@@ -13,7 +13,9 @@ namespace SE.Runtime.Effects
     public sealed partial class EffectsRenderer
     {
         /// <summary>Main-gun blast at the muzzle. premium: the autonomous tank's (cooler, cyan-white flash).</summary>
-        public void TankGunBlast(float3 p, float3 direction, bool premium)
+        /// <remarks>hullDown (posture 6, unit flags bits 17-19; world round 3): the hull sits behind a crest, so the
+        /// overpressure lifts dust only off the crest under the barrel, at turret height, not a ring on open ground.</remarks>
+        public void TankGunBlast(float3 p, float3 direction, bool premium, bool hullDown = false)
         {
             var forward = math.normalizesafe(new float3(direction.x, 0, direction.z), new float3(0, 0, 1));
             var side = new float3(forward.z, 0, -forward.x);
@@ -32,6 +34,15 @@ namespace SE.Runtime.Effects
             Emit(p + forward * .10f, Wind * .1f + forward * .16f + new float3(0, .06f, 0), .10f, .55f, 2.0f, new float3(.58f, .57f, .54f), new float3(.70f, .69f, .67f), .30f, false, 0, 1.2f, .04f);
             // the overpressure kicks a ring of dust off the ground below and ahead of the barrel
             float floor = GroundAt != null ? GroundAt(p.x, p.z) : p.y - .1f;
+            if (hullDown)
+            {
+                for (int k = 0; k < 5; k++)
+                    Emit(p + forward * (.10f + R() * .05f) + side * (R() - .5f) * .12f - new float3(0, .035f, 0), forward * (.22f + R() * .12f) + side * (R() - .5f) * .2f + new float3(0, .05f, 0),
+                        .04f, .22f, 1.1f + R() * .5f, new float3(.55f, .49f, .39f), new float3(.62f, .58f, .50f), .32f, false, 0, 2f, .01f);
+                FlashLight(p, premium ? 1f : .9f);
+                ShakeAt(p, .035f);
+                return;
+            }
             var dust = new float3(p.x, floor + .01f, p.z) + forward * .08f;
             for (int k = 0; k < 6; k++)
             {
@@ -41,7 +52,7 @@ namespace SE.Runtime.Effects
                     new float3(.55f, .49f, .39f), new float3(.62f, .58f, .50f), .30f, false, 0, 2f, .01f);
             }
             FlashLight(p, premium ? 1f : .9f);
-            Shake = Mathf.Max(Shake, .035f);
+            ShakeAt(p, .035f);
         }
 
         /// <summary>A tank round's area blast: a fireball and a ground ring sweeping out to the server's blast radius.</summary>

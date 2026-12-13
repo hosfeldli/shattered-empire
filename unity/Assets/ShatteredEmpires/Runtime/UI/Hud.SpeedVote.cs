@@ -129,7 +129,7 @@ namespace SE.Runtime.UI
                 speedVoteOffer.style.display = DisplayStyle.None;
                 speedVoteCurrent.style.display = DisplayStyle.None;
                 speedVoteActive.style.display = DisplayStyle.Flex;
-                game?.Audio?.Ui("alert");
+                game?.Audio?.Ui("notify");
             }
             svSpeed = speed; svBy = by; svByName = byName; svApprovals = nApprove; svEligible = nEligible; svExpires = expires; svMine = mine;
             string who = by >= 0 ? (by == me ? "You" : CivName(by)) : byName;

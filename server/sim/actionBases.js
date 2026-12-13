@@ -8,7 +8,8 @@ import { moveGroup, stopUnit } from './actionOrders.js';
 import { emit } from './combat.js';
 import { newBaseRing } from './actionEngineers.js';
 import { beginProduction, productionQueues as queuesOf, runProduction } from './actionProduction.js';
-import { baseAirCover, promoteUnits, researchStep, upgradeStep } from './actionUnitUpgrades.js';   // 2026-11-20 (BASE_MENU_REWORK.md)
+import { baseAirCover, promoteUnits, researchStep, upgradeStep } from './actionUnitUpgrades.js';
+import { makeBuilding } from './unitShape.js';   // 2026-11-20 (BASE_MENU_REWORK.md)
 
 const ERA = [0, 1, 2, 4];
 export const canPay = (civ, cost) => ACTION_RESOURCES.every((key) => civ.res[key] >= (cost[key] || 0));
@@ -32,10 +33,11 @@ export function addFacility(game, civ, site, type, tile, { instant = false, poin
   const pos = point || parcel || centerOf(tile), slot = type !== 'town' && !def.field && parcel ? parcel.id : 0;
   tile = parcel?.tile ?? tile;
   const hp = def.hp * (type === 'town' && site.kind === 'metro' ? 1.15 : 1);
-  const b = { id: game.id_(), owner: civ.id, site: site?.id || 0, slot, type, tile, x: pos.x, z: pos.z, radius: def.radius,
+  // Scale Phase 3 (server, perf): every building on one hidden class (unitShape.makeBuilding)
+  const b = makeBuilding({ id: game.id_(), owner: civ.id, site: site?.id || 0, slot, type, tile, x: pos.x, z: pos.z, radius: def.radius,
     hp: instant ? hp : hp * .34, maxHp: hp, done: instant, progress: instant ? 1 : 0, buildTime: duration || def.time,
     yaw: point ? point.yaw || 0 : parcel?.yaw || 0, queues: [], rally: null, readyAt: 0, level: 1, era: ERA[site?.tier || civ.age + 1], fire: 0, lastCombat: -999, missiles: 0, project: null,
-    state: instant ? 'operational' : 'construction' };
+    state: instant ? 'operational' : 'construction' });
   game.buildings.set(b.id, b);
   game.registerBuilding(b);
   if (type === 'town') {
@@ -390,7 +392,11 @@ export const cityAA = (site, game = null) => !!game && baseAirCover(game, site);
 
 /** Income accrues every tick (10 Hz) at the rates productionStep last computed. */
 export function incomeStep(game, dt) {
-  for (const civ of game.civs) if (civ.alive && civ.rates) pay(civ, civ.rates, dt);
+  for (const civ of game.civs) if (civ.alive && civ.rates) {
+    pay(civ, civ.rates, dt);
+    // game-over stats (actionGame.civSummary): total income gathered, materials + energy
+    civ.gathered = (civ.gathered || 0) + (Math.max(0, civ.rates.materials || 0) + Math.max(0, civ.rates.energy || 0)) * dt;
+  }
 }
 
 export function advanceBase(game, civ, site) {
@@ -631,22 +637,32 @@ function completeProject(game, civ, b, p) {
   }
 }
 
+const HELPERS = [];
+function helperRate(game, b) {
+  let helpers = 0;
+  for (const u of game.movers.query(b.x, b.z, b.radius + 1, HELPERS)) if (u.owner === b.owner && u.type === 'engineer' && game.time - u.lastCombat > 4 && !u.attack && distance(u, b) < b.radius + 1) helpers++;
+  return 1 + Math.min(2, helpers) * .20;
+}
+
 export function productionStep(game, dt) {
   const rates = game.civs.map(() => ({ materials: 0, energy: 0 }));
   beginProduction();
   for (const b of game.buildings.values()) {
     const civ = game.civs[b.owner], site = game.siteById.get(b.site), def = ACTION_BUILDINGS[b.type];
-    const helpers = game.movers.query(b.x, b.z, b.radius + 1, []).filter((u) => u.owner === b.owner && u.type === 'engineer' && game.time - u.lastCombat > 4 && !u.attack && distance(u, b) < b.radius + 1).length;
-    const buildRate = 1 + Math.min(2, helpers) * .20;
+    // Scale Phase 2 (perf, exact): the engineer-helper rate (helperRate) is worked out only where it is used (construction,
+    // a repair project) instead of a movers query + filter for every building each step; it is pure and nothing in between
+    // moves units or changes the engineers it counts
     b.fire = Math.max(0, b.fire - dt);
     // field structures are built by the base engineers (actionEngineers.js); perimeter pieces by the HQ project
     if (!b.done && def.field && !b.perimeterSlot) continue;
     if (!b.done) {
+      const buildRate = helperRate(game, b);
       const add = Math.min(1 - b.progress, dt * buildRate / b.buildTime);
       b.progress += add;
       b.hp = Math.min(b.maxHp, b.hp + b.maxHp * .66 * add);
       if (b.progress >= .999999) {
         b.done = true;
+        if (civ) civ.buildingsBuilt = (civ.buildingsBuilt || 0) + 1;   // game-over stats (actionGame.civSummary)
         b.progress = 1;
         b.state = 'operational';
         game.ruins.delete(b.tile);
@@ -674,6 +690,7 @@ export function productionStep(game, dt) {
     if (def.repair) game.repairAround(civ, b, 2.4, def.repair * dt);
     const p = b.project;
     if (p) {
+      const buildRate = p.kind === 'repair' ? helperRate(game, b) : 1;
       p.left = Math.max(0, p.left - dt * (p.kind === 'repair' ? buildRate : 1));
       // W2: a structure under fire (hit in the last 5 s) repairs at 30%, so a besieged headquarters can't out-heal the siege
       if (p.kind === 'repair') b.hp = Math.min(b.maxHp, b.hp + b.maxHp * dt * buildRate / p.total * .83 * (game.time - (b.hitAt ?? -99) < 5 ? .3 : 1));
@@ -890,7 +907,7 @@ function repairInfrastructure(game, civ, engineer) {
       game.world.touch(tile); game.bfVer++;
     }
   }
-  if (changed) game.nav.invalidate(disk(engineer.tile, 1));   // Pass 6: only the caches around the cleared wrecks
+  if (changed) game.nav.invalidate(disk(engineer.tile, 1), 'removed');   // Pass 6: only the caches around the cleared wrecks
 }
 
 // Demolition: the owner tears down a finished facility or field work (never a headquarters), recovering

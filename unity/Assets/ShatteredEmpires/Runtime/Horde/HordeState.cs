@@ -8,7 +8,7 @@ using UnityEngine;
 namespace SE.Runtime.Horde
 {
     /// <summary>The Blight's creature kinds (server sim/hordeDefs.js CREATURES).</summary>
-    public enum CreatureKind { Crawler, Husk, Spitter, Mauler, Broodsac, Colossus, Hive, None }
+    public enum CreatureKind { Crawler, Husk, Spitter, Mauler, Broodsac, Colossus, Hive, Leaper, Bloater, Screamer, Heart, None }
 
     /// <summary>Unit types of the Blight (prefix 'blight_'), cached per type index so the unit renderer can skip them cheaply.</summary>
     public static class HordeTypes
@@ -41,6 +41,10 @@ namespace SE.Runtime.Horde
                 case "blight_broodsac": return CreatureKind.Broodsac;
                 case "blight_colossus": return CreatureKind.Colossus;
                 case "blight_hive": return CreatureKind.Hive;
+                case "blight_leaper": return CreatureKind.Leaper;
+                case "blight_bloater": return CreatureKind.Bloater;
+                case "blight_screamer": return CreatureKind.Screamer;
+                case "blight_heart": return CreatureKind.Heart;
                 default: return CreatureKind.None;
             }
         }
@@ -48,7 +52,8 @@ namespace SE.Runtime.Horde
         public static string Name(CreatureKind k) => k switch
         {
             CreatureKind.Crawler => "Crawler", CreatureKind.Husk => "Husk", CreatureKind.Spitter => "Spitter", CreatureKind.Mauler => "Mauler",
-            CreatureKind.Broodsac => "Broodsac", CreatureKind.Colossus => "Colossus", CreatureKind.Hive => "Blight Hive", _ => "Creature",
+            CreatureKind.Broodsac => "Broodsac", CreatureKind.Colossus => "Colossus", CreatureKind.Hive => "Blight Hive",
+            CreatureKind.Leaper => "Leaper", CreatureKind.Bloater => "Bloater", CreatureKind.Screamer => "Screamer", CreatureKind.Heart => "Heart of the Blight", _ => "Creature",
         };
     }
 
@@ -59,17 +64,39 @@ namespace SE.Runtime.Horde
     public sealed class HordeState
     {
         public const int Prep = 0, Breather = 1, Wave = 2, Over = 3;
-        public struct Hive { public int Id; public float X, Z; public int Radius, Hp; }
+        /// <summary>A nest on the wire: Flag 0 a hive, 1 the Heart (Purge), 2 a burned nest's rot drying up.</summary>
+        public struct Hive { public int Id; public float X, Z; public int Radius, Hp, Flag; }
+        public struct VersusTeam { public int Team, Kills, Spite, Alive; }
+        /// <summary>Modes (server horde.js MODE_INDEX) and difficulty tiers (DIFF_INDEX).</summary>
+        public const int Survival = 0, Holdout = 1, Purge = 2, Versus = 3, Outbreak = 4;
+        public static readonly string[] ModeNames = { "Survival", "Holdout", "Purge", "Versus", "Outbreak" };
+        public static readonly string[] TierNames = { "Recruit", "Veteran", "Nightmare", "Apocalypse" };
         public struct Threat { public float X, Z; public int Count, Heavy; }
+        /// <summary>
+        /// A Blight lane map's approach (server horde.js wire 'ln', once a second): its gate (X, Z), the point before it
+        /// (AX, AZ: the way the horde comes in), the wave it opens and its state: 0 not open yet, 1 open, 2 the next wave
+        /// comes through it, 3 the current wave is coming through it.
+        /// </summary>
+        public struct Lane { public float X, Z, AX, AZ; public int State, Opens; public string Name; }
+        public const int LaneClosed = 0, LaneOpen = 1, LaneNext = 2, LaneActive = 3;
 
         public bool Active;
         public int WaveNo, Phase, Countdown, Left, Live, Cap, Total, Score, Survived;
         public float Level;
         public bool BossNext;
+        /// <summary>Mode and tier; Holdout's last wave (0 otherwise); Purge's hives left, Heart shield % (-1: no Heart) and Heart health %.</summary>
+        public int Mode, Tier = 1, FinalWave, HivesLeft, HeartShield = -1, HeartHp;
+        public readonly List<VersusTeam> Teams = new List<VersusTeam>();
+        /// <summary>The run's end (set with the 'over' phase): won, and how.</summary>
+        public bool Won;
+        public string How = "";
         public int Killed, HivesBurned, Risen, Lost, Peak, Cleared, Bosses;
         public readonly List<Hive> Hives = new List<Hive>();
         public readonly List<Threat> Threats = new List<Threat>();
         public readonly List<Vector2> Burrows = new List<Vector2>();
+        public readonly List<Lane> Lanes = new List<Lane>();
+        /// <summary>Bumped when a lane's state changes (the HUD text and the ground chevrons follow it).</summary>
+        public int LaneRevision;
         public readonly Dictionary<int, int> Elite = new Dictionary<int, int>();
         /// <summary>Bumped when the hive list (positions or blight radii) changes: the corrupted ground is rebuilt.</summary>
         public int HiveRevision;
@@ -79,7 +106,8 @@ namespace SE.Runtime.Horde
         public void Reset()
         {
             Active = false; WaveNo = Phase = Countdown = Left = Live = Total = Score = Survived = 0;
-            Hives.Clear(); Threats.Clear(); Burrows.Clear(); Elite.Clear(); hiveKey = ""; HiveRevision++;
+            Mode = FinalWave = HivesLeft = HeartHp = 0; Tier = 1; HeartShield = -1; Teams.Clear(); Won = false; How = "";
+            Hives.Clear(); Threats.Clear(); Burrows.Clear(); Elite.Clear(); hiveKey = ""; HiveRevision++; Lanes.Clear(); LaneRevision++;
         }
 
         public void Apply(JObject h, float time)
@@ -98,6 +126,18 @@ namespace SE.Runtime.Horde
             Survived = ProtocolDecoder.Int(h["st"]);
             Level = ProtocolDecoder.Float(h["lvl"]);
             BossNext = ProtocolDecoder.Int(h["boss"]) == 1;
+            Mode = ProtocolDecoder.Int(h["md"]);
+            Tier = ProtocolDecoder.Int(h["df"], 1);
+            FinalWave = ProtocolDecoder.Int(h["wv"]);
+            HivesLeft = ProtocolDecoder.Int(h["hl"]);
+            HeartShield = h["hs"] != null ? ProtocolDecoder.Int(h["hs"]) : -1;
+            HeartHp = ProtocolDecoder.Int(h["hh"]);
+            if (h["won"] != null) { Won = ProtocolDecoder.Int(h["won"]) == 1; How = ProtocolDecoder.Str(h["how"]) ?? ""; }
+            Teams.Clear();
+            if (h["vs"] is JArray vs)
+                foreach (var t in vs)
+                    if (t is JArray a && a.Count >= 4)
+                        Teams.Add(new VersusTeam { Team = ProtocolDecoder.Int(a[0]), Kills = ProtocolDecoder.Int(a[1]), Spite = ProtocolDecoder.Int(a[2]), Alive = ProtocolDecoder.Int(a[3]) });
             if (h["hv"] is JArray hv)
             {
                 Hives.Clear();
@@ -105,9 +145,10 @@ namespace SE.Runtime.Horde
                 foreach (var t in hv)
                 {
                     if (!(t is JArray a) || a.Count < 5) continue;
-                    var hive = new Hive { Id = ProtocolDecoder.Int(a[0]), X = ProtocolDecoder.Float(a[1]), Z = ProtocolDecoder.Float(a[2]), Radius = ProtocolDecoder.Int(a[3]), Hp = ProtocolDecoder.Int(a[4]) };
+                    var hive = new Hive { Id = ProtocolDecoder.Int(a[0]), X = ProtocolDecoder.Float(a[1]), Z = ProtocolDecoder.Float(a[2]), Radius = ProtocolDecoder.Int(a[3]), Hp = ProtocolDecoder.Int(a[4]),
+                        Flag = a.Count > 5 ? ProtocolDecoder.Int(a[5]) : 0 };
                     Hives.Add(hive);
-                    key.Append(hive.Id).Append(':').Append(hive.Radius).Append(',');
+                    key.Append(hive.Id).Append(':').Append(hive.X).Append(':').Append(hive.Radius).Append(':').Append(hive.Flag).Append(',');
                 }
                 string k = key.ToString();
                 if (k != hiveKey) { hiveKey = k; HiveRevision++; }
@@ -126,6 +167,20 @@ namespace SE.Runtime.Horde
                 Elite.Clear();
                 foreach (var p in el) if (int.TryParse(p.Key, out int id)) Elite[id] = ProtocolDecoder.Int(p.Value);
             }
+            if (h["ln"] is JArray ln)
+            {
+                var names = h["lnn"] as JArray;
+                bool changed = ln.Count != Lanes.Count;
+                for (int i = 0; i < ln.Count; i++)
+                {
+                    if (!(ln[i] is JArray a) || a.Count < 6) continue;
+                    var lane = new Lane { X = ProtocolDecoder.Float(a[0]), Z = ProtocolDecoder.Float(a[1]), AX = ProtocolDecoder.Float(a[2]), AZ = ProtocolDecoder.Float(a[3]),
+                        State = ProtocolDecoder.Int(a[4]), Opens = ProtocolDecoder.Int(a[5]), Name = names != null && i < names.Count ? ProtocolDecoder.Str(names[i]) ?? "" : "" };
+                    if (i < Lanes.Count) { if (Lanes[i].State != lane.State) changed = true; Lanes[i] = lane; }
+                    else Lanes.Add(lane);
+                }
+                if (changed) LaneRevision++;
+            }
             if (h["stats"] is JObject st)
             {
                 Killed = ProtocolDecoder.Int(st["killed"]); HivesBurned = ProtocolDecoder.Int(st["hives"]); Risen = ProtocolDecoder.Int(st["risen"]);
@@ -134,6 +189,20 @@ namespace SE.Runtime.Horde
         }
 
         public int EliteOf(int id) => Elite.TryGetValue(id, out int e) ? e : 0;
+
+        /// <summary>"the North Pass and the Mill Bridge": the lanes in the given state, or "" (lane maps only; called when the banner changes).</summary>
+        public string LaneNames(int state)
+        {
+            var names = new List<string>();
+            foreach (var l in Lanes) if (l.State == state && !string.IsNullOrEmpty(l.Name)) names.Add(l.Name);
+            if (names.Count <= 1) return names.Count == 1 ? names[0] : "";
+            return string.Join(", ", names.GetRange(0, names.Count - 1)) + " and " + names[names.Count - 1];
+        }
+
+        /// <summary>An Outbreak: The Blight is a side show in a normal match (no wave banners, a compact badge).</summary>
+        public bool IsOutbreak => Active && Mode == Outbreak;
+        public string ModeName => Mode >= 0 && Mode < ModeNames.Length ? ModeNames[Mode] : "Survival";
+        public string TierName => Tier >= 0 && Tier < TierNames.Length ? TierNames[Tier] : "Veteran";
 
         /// <summary>0 (calm) to 1 (a big wave on top of you): drives the music, the gloom and the camera.</summary>
         public float Pressure => !Active ? 0f : Phase == Wave ? Mathf.Clamp01(.45f + .55f * Live / Mathf.Max(20f, Cap * .6f)) : Phase == Over ? 0f : Mathf.Clamp01(.15f + .25f * Live / Mathf.Max(20f, Cap * .6f));

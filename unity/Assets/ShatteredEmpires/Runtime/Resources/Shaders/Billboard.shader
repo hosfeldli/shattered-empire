@@ -26,16 +26,100 @@ Shader "SE/Billboard"
             #pragma multi_compile_fog
             #include "SECommon.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
+            // Particle core (world round 3, 2026-12-12): each particle is written once at birth into a GPU ring and
+            // never touched again; its motion, growth, spin, colour and fade are worked out here in closed form
+            // from its age (EffectsRenderer.ParticleRing).
             struct SEParticle
+            {
+                float4 posBirth;   // xyz start (world), w birth time
+                float4 velLife;    // xyz start velocity (world), w lifetime
+                float4 color0;     // rgb at birth, a opacity
+                float4 color1;     // rgb at death, a kind
+                float4 motion;     // size, grow, drag, rise
+                float4 spin;       // rotation, spin, seed, heat
+                float4 stretch;    // xyz stretch (world), w flags: 1 stretch with velocity, 2 bounce, 4 smoke
+                float4 ground;     // x floor y for a bouncing chunk
+            };
+            StructuredBuffer<SEParticle> _Particles;
+            // a particle as drawn this frame (evaluated from its record and age)
+            struct SEDrawParticle
             {
                 float4 position;   // xyz centre, w size
                 float4 color;      // rgb, a opacity
-                float4 shape;      // x rotation, y softness, z noise seed, w heat (emissive boost)
+                float4 shape;      // x rotation, y unused, z noise seed, w heat (emissive boost)
                 float4 extra;      // xyz stretch vector (world), w kind
             };
-            StructuredBuffer<SEParticle> _Particles;
             float4 _SE_ImageOffset;
             float _SE_SoftParticles;    // 1 while the camera depth texture is available (Shroud.Active)
+            float _SE_FxTime;           // the particle clock
+            float4 _SE_FxRing;          // x ring tail slot, y ring capacity
+            float4 _SE_FxWrap;          // x camera x, y map period, z 1 on a wrapping map
+            float4 _SE_FxWind;          // xyz wind (world)
+            float4 _SE_FxLimits;        // x the largest screen height fraction a smoke puff may cover; y 1 = lit smoke with self-shadow
+
+            // Displacement and velocity under drag k and constant acceleration a over time t (exact for v' = a - k v).
+            void SE_DragMotion(float3 v0, float3 a, float k, float t, out float3 offset, out float3 vel)
+            {
+                k = max(k, 1e-3);
+                float e = exp(-k * t);
+                float k1 = (1 - e) / k;          // integral of e^-k tau
+                float k2 = (t - k1) / k;         // its integral
+                offset = v0 * k1 + a * k2;
+                vel = v0 * e + a * k1;
+            }
+
+            // Where a particle is at age t, and how fast it moves, size and rotation included.
+            void SE_ParticleState(SEParticle p, float t, out float3 pos, out float3 vel, out float size, out float rot)
+            {
+                float life = p.velLife.w, u = saturate(t / life);
+                float flags = p.stretch.w;
+                bool bounce = fmod(flags, 4) >= 2;
+                bool smoke = flags >= 4;
+                bool puff = p.color1.a < .5;
+                float3 a = float3(0, p.motion.w, 0);
+                if (smoke)
+                {
+                    // buoyancy fades as the smoke cools (mean of the fading lift so far), wind shear carries the
+                    // older, higher smoke faster
+                    a.y *= 1 - .5 * u;
+                    a += _SE_FxWind.xyz * (.035 + .06 * saturate(t * .12));
+                }
+                float3 offset;
+                SE_DragMotion(p.velLife.xyz, a, p.motion.z, t, offset, vel);
+                pos = p.posBirth.xyz + offset;
+                float spinTime = puff ? t - .4 * t * t / life : 0;
+                if (bounce)
+                {
+                    // debris: a ballistic arc to the floor (lift ignores the light drag), one dull bounce that skids,
+                    // then it lies still until it fades
+                    float g = min(p.motion.w, -.05), floorY = p.ground.x;
+                    float vy = p.velLife.y, dy = max(p.posBirth.y - floorY, 0);
+                    float t1 = (-vy - sqrt(max(vy * vy - 2 * g * dy, 0))) / g;
+                    if (t > t1)
+                    {
+                        float3 o1, v1;
+                        SE_DragMotion(p.velLife.xyz, float3(0, g, 0), p.motion.z, t1, o1, v1);
+                        float impact = vy + g * t1;
+                        float vy2 = impact < -.12 ? -.22 * impact : 0;
+                        float t2 = -2 * vy2 / g;
+                        float s = min(t - t1, t2);
+                        pos = float3(p.posBirth.x + o1.x + v1.x * .4 * s, floorY + vy2 * s + .5 * g * s * s, p.posBirth.z + o1.z + v1.z * .4 * s);
+                        vel = t - t1 < t2 ? float3(v1.x * .4, vy2 + g * s, v1.z * .4) : 0;
+                        spinTime = t1 + .4 * s;
+                    }
+                    pos.y = max(pos.y, floorY);
+                }
+                else if (smoke)
+                {
+                    // slow eddies (a curl of the seed and age) make neighbouring puffs roll apart
+                    float s0 = p.spin.z, e = s0 + t * .9;
+                    float3 eddy = float3(sin(e * 1.7) - sin(s0 * 1.7), .4 * (sin(e * 1.3 + 1) - sin(s0 * 1.3 + 1)), cos(e * 1.1) - cos(s0 * 1.1));
+                    pos += eddy * p.motion.x * .25;
+                }
+                // billows spread fast, then slowly
+                size = max(.002, p.motion.x + p.motion.y * (puff ? 1.7 * t - .7 * t * t / life : t));
+                rot = p.spin.x + p.spin.y * spinTime;
+            }
 
             struct Attributes { float3 positionOS : POSITION; float2 uv : TEXCOORD0; };
             struct Varyings
@@ -51,10 +135,40 @@ Shader "SE/Billboard"
 
             Varyings vert(Attributes v, uint id : SV_InstanceID)
             {
-                SEParticle p = _Particles[id];
-                Varyings o;
-                float kind = p.extra.w;
+                uint slot = ((uint)_SE_FxRing.x + id) % (uint)max(_SE_FxRing.y, 1);
+                SEParticle rec = _Particles[slot];
+                Varyings o = (Varyings)0;
+                float age = _SE_FxTime - rec.posBirth.w;
+                if (age < 0 || age >= rec.velLife.w)
+                {
+                    // a slot that died out of order (or not yet born): a degenerate triangle, clipped away
+                    o.positionCS = float4(0, 0, -2, 1);
+                    return o;
+                }
+                float u = age / rec.velLife.w;
+                float3 pos, vel; float size, rot;
+                SE_ParticleState(rec, age, pos, vel, size, rot);
+                float kind = rec.color1.a;
+                // the nearest image of the particle on a wrapping map
+                if (_SE_FxWrap.z > .5) pos.x += _SE_FxWrap.y * round((_SE_FxWrap.x - pos.x) / _SE_FxWrap.y);
+                float fade = kind > 1.5 && kind < 2.5 ? 1 - u : u < .1 ? u / .1 : 1 - smoothstep(.4, 1, u);
+                // the old per-particle record, rebuilt: position + size, colour, shape (rot, -, seed, heat), extra (stretch, kind)
+                SEDrawParticle p;
+                p.position = float4(pos, size);
+                p.color = float4(lerp(rec.color0.rgb, rec.color1.rgb, u), rec.color0.a * fade);
+                p.shape = float4(rot, 0, rec.spin.z, rec.spin.w * (1 - u));
+                p.extra = float4(fmod(rec.stretch.w, 2) >= 1 ? vel * .04 : rec.stretch.xyz, kind);
                 float3 centre = p.position.xyz + float3(_SE_ImageOffset.x, 0, 0);
+                // overdraw limits (smoke puffs only): a puff may not cover more than a tier's share of the screen
+                // height, and fades as the camera moves into it
+                if (kind < .5 && p.shape.w <= 0)
+                {
+                    float dist = length(_WorldSpaceCameraPos - centre);
+                    float pixel = (unity_OrthoParams.w > .5 ? 2.0 : 2.0 * dist) / max(abs(UNITY_MATRIX_P._m11) * _ScreenParams.y, 1e-4);
+                    float cap = _SE_FxLimits.x * _ScreenParams.y * pixel;
+                    p.position.w = min(p.position.w, cap);
+                    if (unity_OrthoParams.w < .5) p.color.a *= saturate(dist / max(p.position.w * 2.5, 1e-3) - .4);
+                }
                 float3 world;
                 if (kind > 1.5 && kind < 2.5)
                 {
@@ -68,7 +182,13 @@ Shader "SE/Billboard"
                     float len = max(length(axis), 1e-4);
                     float3 dir = axis / len;
                     float3 toCam = normalize(_WorldSpaceCameraPos - centre);
-                    float3 side = normalize(cross(dir, toCam)) * p.position.w;
+                    // never thinner than about a pixel and a half: sub-pixel tracers shimmered and vanished between
+                    // frames; a widened streak gives up opacity in proportion, so it is not brighter, only stable
+                    float dist = length(_WorldSpaceCameraPos - centre);
+                    float pixel = (unity_OrthoParams.w > .5 ? 2.0 : 2.0 * dist) / max(abs(UNITY_MATRIX_P._m11) * _ScreenParams.y, 1e-4);
+                    float halfWidth = max(p.position.w, pixel * .75);
+                    p.color.a *= p.position.w / halfWidth;
+                    float3 side = normalize(cross(dir, toCam)) * halfWidth;
                     world = centre + dir * (v.positionOS.y * len) + side * v.positionOS.x;
                 }
                 else
@@ -77,7 +197,7 @@ Shader "SE/Billboard"
                     sincos(p.shape.x, s, c);
                     float2 q = float2(v.positionOS.x * c - v.positionOS.y * s, v.positionOS.x * s + v.positionOS.y * c) * p.position.w;
                     // flames stay upright and taller than wide
-                    if (kind > 0.5) q = float2(v.positionOS.x * .52, (v.positionOS.y + .5) * 2.15) * p.position.w;
+                    if (kind > 0.5) q = float2(v.positionOS.x * .72, (v.positionOS.y + .5) * 1.7) * p.position.w;   // battle feel: fuller (was .52 x 2.15, candle cones)
                     float3 right = UNITY_MATRIX_V[0].xyz;
                     float3 up = kind > 0.5 ? float3(0, 1, 0) : UNITY_MATRIX_V[1].xyz;
                     world = centre + right * q.x + up * q.y;
@@ -116,15 +236,19 @@ Shader "SE/Billboard"
                     float curl = fbm(q * .64 + float2(t * .18, -t * .28));
                     float n = fbm(q + float2(curl * 1.3, curl * .5));
                     float center = .5 + sin(uv.y * 6.0 - t * speed + i.shape.z) * uv.y * .10;
-                    float width = lerp(.43, .012, uv.y);
-                    float body = 1 - smoothstep(width * .22, width, abs(uv.x - center) + (n - .48) * .28);
+                    // battle feel (2026-12-12): a fuller, softer tongue (it read as orange shards from the high camera)
+                    float width = lerp(.47, .06, uv.y * uv.y);
+                    float body = 1 - smoothstep(width * .08, width, abs(uv.x - center) + (n - .48) * .24);
                     body *= smoothstep(0.0, .035, uv.y) * (1 - smoothstep(.48 + n * .42, .97, uv.y));
                     body *= smoothstep(.20, .62, n + (1 - uv.y) * .25);
                     float heat = saturate((1 - uv.y) * .85 + n * .40);
                     color = lerp(half3(.34, .018, .002), half3(1, .31, .018), saturate(heat * 1.4));
                     color = lerp(color, half3(1, .72, .24), saturate(heat * 2 - 1.2));
                     color *= .85 + i.shape.w * .25;
-                    a = body * i.color.a;
+                    // a soft glow around the root, so a fire lights the air around it instead of ending in hard edges
+                    float glow = saturate(1 - length(float2((uv.x - .5) * 2.4, (uv.y - .18) * 2.2))) * .5 * smoothstep(0, .2, uv.y);
+                    color = lerp(half3(1, .45, .08), color, saturate(body * 3));
+                    a = saturate(body + glow * glow) * i.color.a;
                     color *= i.color.rgb;
                 }
                 else if (i.kind > 1.5 && i.kind < 2.5)
@@ -168,7 +292,18 @@ Shader "SE/Billboard"
                         float wrapped = pow(saturate(dot(nw, sun) * .5 + .5), 1.6);
                         float3 view = normalize(_WorldSpaceCameraPos - i.positionWS);
                         float behind = pow(saturate(dot(-view, sun)), 6) * (1 - edge) * 2.2;     // forward scattering at thin edges
-                        half3 light = SE_Ambient(nw) * .85 + _MainLightColor.rgb * (wrapped * .85 + behind) * (1 - SE_CloudShadow(i.positionWS));
+                        // lit smoke (particle core, High/Ultra): self-shadowing. The billow density one step toward
+                        // the sun, across the puff, darkens the side the light must cross first, so a column reads
+                        // as a rounded volume with a sunlit flank instead of evenly shaded cut-outs
+                        float self = 1;
+                        if (_SE_FxLimits.y > .5)
+                        {
+                            float2 sun2 = float2(dot(sun, UNITY_MATRIX_V[0].xyz), dot(sun, UNITY_MATRIX_V[1].xyz));
+                            float toward = fbm((d + sun2 * .32) * 2.2 + warp * 1.4 + i.shape.z + float2(0, -t * 0.15));
+                            float core = saturate(1 - length(d + sun2 * .45));
+                            self = lerp(.5, 1.08, saturate(.55 + (n - toward) * 2.4 - core * .3));
+                        }
+                        half3 light = SE_Ambient(nw) * .85 + _MainLightColor.rgb * (wrapped * .85 * self + behind) * (1 - SE_CloudShadow(i.positionWS));
                         color = i.color.rgb * clamp(light, .18, 1.6) * (.86 + (n - .5) * .28);
                     }
                     a = i.color.a * edge;
@@ -180,7 +315,7 @@ Shader "SE/Billboard"
                         a *= saturate((scene - here) / .07);
                     }
                 }
-                return half4(MixFog(SRGBToLinear(saturate(color)) * (1 + min(i.shape.w, 2)), i.fogCoord), saturate(a));
+                return half4(SE_MixFog(SRGBToLinear(saturate(color)) * (1 + min(i.shape.w, 2)), i.fogCoord, SE_SunScatter(i.positionWS)), saturate(a));   // fog lit toward the sun, as on the ground
             }
             ENDHLSL
         }

@@ -16,10 +16,12 @@ namespace SE.Runtime.UI
         public int Rivals = 1;
         public bool Tutorial, Wrap;
         /// <summary>
-        /// Teams and seats: "1v1", "2v2", "3v3", "4v4", "ffa3", "ffa4" (server FORMATS). Null: the old
+        /// Teams and seats: "1v1" to "4v4", "ffa3" to "ffa8" (server FORMATS). Null: the old
         /// free-for-all of 1 + <see cref="Rivals"/>. A catalog map fixes it.
         /// </summary>
         public string Format;
+        /// <summary>A random map's generation options (server `mapGen`: layout, biome, water, relief; docs/maps/PROGRESS.md contract 2). Null: standard.</summary>
+        public Newtonsoft.Json.Linq.JObject MapGen;
         /// <summary>One entry per AI seat in seat order (seat 1 on): its difficulty and personality ("random" allowed).</summary>
         public List<AiSeatOption> Ais = new List<AiSeatOption>();
         /// <summary>
@@ -47,6 +49,18 @@ namespace SE.Runtime.UI
         public const float MinSpeed = .5f, MaxSpeed = 2f, MinRange = .5f, MaxRange = 2f, MinHealth = .25f, MaxHealth = 4f, MinIncome = .25f, MaxIncome = 4f;
         public int StartMaterials = -1, StartEnergy = -1;
         public float UnitSpeed = 1f, UnitRange = 1f, UnitHealth = 1f;
+        /// <summary>
+        /// Blight rules (server matchRules.js RULE_CHOICES; docs/blight/DESIGN.md §2): the mode and difficulty of the Blight
+        /// objective, and an outbreak on the other objectives. Null (or the first value of each list) is the default and is
+        /// not sent. The setup screens clear the pair that does not apply to the chosen victory (MainMenu.Blight.cs).
+        /// </summary>
+        public string BlightMode, BlightDifficulty, BlightOutbreak;
+        public static readonly string[] BlightModes = { "survival", "holdout", "purge", "versus" };
+        public static readonly string[] BlightDifficulties = { "veteran", "recruit", "nightmare", "apocalypse" };
+        public static readonly string[] BlightOutbreaks = { "off", "low", "high" };
+
+        /// <summary>The value when it is one of <paramref name="values"/> and not the default (the first); else null.</summary>
+        public static string Choice(string value, string[] values) => value != null && value != values[0] && System.Array.IndexOf(values, value) > 0 ? value : null;
 
         /// <summary>Per-seat resource multipliers offered by the setup screens.</summary>
         public static readonly float[] IncomeSteps = { .25f, .5f, .75f, 1f, 1.25f, 1.5f, 2f, 3f, 4f };
@@ -68,6 +82,12 @@ namespace SE.Runtime.UI
             Put("unitSpeed", !Mathf.Approximately(UnitSpeed, 1f), Round2(Mathf.Clamp(UnitSpeed, MinSpeed, MaxSpeed)));
             Put("unitRange", !Mathf.Approximately(UnitRange, 1f), Round2(Mathf.Clamp(UnitRange, MinRange, MaxRange)));
             Put("unitHealth", !Mathf.Approximately(UnitHealth, 1f), Round2(Mathf.Clamp(UnitHealth, MinHealth, MaxHealth)));
+            // Blight choices: never an explicit null here (the custom-rules editor would clear them in a lobby; the Blight
+            // pickers send their own null to restore a default)
+            void Pick(string k, string v, string[] values) { var c = Choice(v, values); if (c != null) o[k] = c; }
+            Pick("blightMode", BlightMode, BlightModes);
+            Pick("blightDifficulty", BlightDifficulty, BlightDifficulties);
+            Pick("blightOutbreak", BlightOutbreak, BlightOutbreaks);
             return o;
         }
 
@@ -80,6 +100,10 @@ namespace SE.Runtime.UI
             float F(string k) => o[k] != null && (o[k].Type == Newtonsoft.Json.Linq.JTokenType.Integer || o[k].Type == Newtonsoft.Json.Linq.JTokenType.Float) ? (float)(double)o[k] : 1f;
             r.StartMaterials = I("startMaterials", -1); r.StartEnergy = I("startEnergy", -1);
             r.UnitSpeed = F("unitSpeed"); r.UnitRange = F("unitRange"); r.UnitHealth = F("unitHealth");
+            string S(string k, string[] values) => o[k]?.Type == Newtonsoft.Json.Linq.JTokenType.String ? Choice((string)o[k], values) : null;
+            r.BlightMode = S("blightMode", BlightModes);
+            r.BlightDifficulty = S("blightDifficulty", BlightDifficulties);
+            r.BlightOutbreak = S("blightOutbreak", BlightOutbreaks);
             return r;
         }
 

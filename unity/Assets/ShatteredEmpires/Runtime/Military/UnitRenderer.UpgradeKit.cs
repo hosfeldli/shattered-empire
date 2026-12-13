@@ -35,13 +35,16 @@ namespace SE.Runtime.Military
             KitLight = new float4(.66f, .68f, .66f, 0), KitOlive = new float4(.30f, .33f, .21f, 0), KitTan = new float4(.62f, .53f, .35f, 0),
             KitBrass = new float4(.80f, .62f, .28f, 0), KitYellow = new float4(.86f, .68f, .14f, 0), KitRedBox = new float4(.62f, .20f, .13f, 0),
             KitLens = new float4(.20f, .62f, .70f, .45f), KitFlare = new float4(.95f, .50f, .16f, .35f), KitCyan = new float4(.25f, .80f, .85f, .6f);
-        static readonly float4[] Leaf = { new float4(.23f, .33f, .15f, 0), new float4(.33f, .38f, .19f, 0), new float4(.38f, .33f, .21f, 0), new float4(.18f, .26f, .13f, 0) };
+        // 2026-12-13 (art): duller burlap-and-foliage tones (the saturated greens read as stuck-on leaves)
+        static readonly float4[] Leaf = { new float4(.24f, .27f, .16f, 0), new float4(.30f, .31f, .19f, 0), new float4(.33f, .29f, .20f, 0), new float4(.20f, .23f, .14f, 0) };
         // ghillie strips on a rigged / procedural soldier (model units, ~1.02 tall), in the order they are added by tier
         static readonly float3[] GhillieSpots =
         {
-            new float3(-.12f, .74f, -.05f), new float3(.12f, .74f, -.05f), new float3(0, .66f, -.13f), new float3(0, .95f, -.01f),
-            new float3(-.08f, .55f, -.12f), new float3(.08f, .56f, -.12f), new float3(-.06f, .90f, -.07f), new float3(.06f, .91f, .04f),
-            new float3(-.15f, .47f, .0f), new float3(.15f, .48f, .0f),
+            // 2026-12-13 (art): on the shoulders, the pack, the nape and low on the helmet's back, never over the helmet top
+            // (it hid the team colour) and outside the remodelled soldier's carrier and pack
+            new float3(-.13f, .755f, -.04f), new float3(.13f, .755f, -.04f), new float3(0, .70f, -.215f), new float3(0, .79f, -.1f),
+            new float3(-.075f, .60f, -.22f), new float3(.075f, .62f, -.22f), new float3(-.085f, .86f, -.06f), new float3(.085f, .855f, -.065f),
+            new float3(-.165f, .62f, -.02f), new float3(.165f, .63f, -.02f),
         };
 
         static int KitTier(int equipment) { int t = (equipment >> 24) & 3; return t == 0 ? 1 : t; }
@@ -459,7 +462,7 @@ namespace SE.Runtime.Military
                     var o = GhillieSpots[i];
                     var p = at + math.rotate(rot, new float3(o.x * build, o.y - kitDrop, o.z * build + kitForward) * s);
                     var turn = math.mul(torsoRot, quaternion.EulerZXY(Trait(seed, 30 + i) * .8f - .4f, Trait(seed, 40 + i) * 3f, Trait(seed, 50 + i) * .6f - .3f));
-                    batches[(int)Model.Plate].Add(InstanceData.TRS(p, turn, new float3(.11f, .045f, .13f) * s, Leaf[(seed + i) & 3]));
+                    batches[(int)Model.Plate].Add(InstanceData.TRS(p, turn, new float3(.07f, .02f, .085f) * s, Leaf[(seed + i) & 3]));
                 }
             }
         }

@@ -5,6 +5,8 @@
 //   difficulty and personalities: --difficulty=normal, personalities rotate warlord/merchant/builder per seat.
 //   --teams=0,1 plays every map with those teams instead of the ones it was drawn for (fewer players, other
 //   sides: actionMap.assignStarts seats them), e.g. --teams=0,1 for duels or --teams=0,0,1 for 2 v 1.
+//   --mix=easy,normal,hard gives the seats those difficulties in turn (rotated by seed) and prints a table per
+//   difficulty (wins, seats alive at the end, kills, army value): the difficulty separation check (balance round 3).
 import fs from 'node:fs';
 import os from 'node:os';
 import { Worker } from 'node:worker_threads';
@@ -17,6 +19,7 @@ const maps = mapsArg === 'all' ? MAP_CATALOG : MAP_CATALOG.filter((m) => mapsArg
 const seeds = seedsArg.split(',').map(Number);
 const minutes = Number(minutesArg);
 const difficulty = flags.difficulty || 'normal';
+const mix = flags.mix ? String(flags.mix).split(',') : null;
 const teamOf = flags.teams ? String(flags.teams).split(',').map(Number) : null;
 const poolSize = Math.max(1, Number(flags.workers) || Math.max(1, os.cpus().length - 1));
 
@@ -26,7 +29,7 @@ globalThis.SE_MAP_SIZE = job.size; globalThis.SE_WRAP = false;
 const { ActionGame } = await import(job.sim + 'actionGame.js');
 const { ACTION_UNITS } = await import(job.sim + 'actionDefinitions.js');
 const P = ['warlord', 'merchant', 'builder'];
-const slots = Array.from({ length: job.teamOf ? job.teamOf.length : job.players }, (_, i) => ({ human: false, difficulty: job.difficulty, personality: P[(i + job.seed) % 3] }));
+const slots = Array.from({ length: job.teamOf ? job.teamOf.length : job.players }, (_, i) => ({ human: false, difficulty: job.mix ? job.mix[(i + job.seed) % job.mix.length] : job.difficulty, personality: job.mix ? P[Math.floor(job.seed / job.mix.length) % 3] : P[(i + job.seed) % 3] }));   // --mix: every seat of a match has the same personality (no confound)
 const g = new ActionGame({ id: 'bal-' + job.id + '-' + job.seed, seed: job.seed, map: job.id, slots, ...(job.teamOf ? { teamOf: job.teamOf, teamSize: Math.max(...job.teamOf.map((t) => job.teamOf.filter((x) => x === t).length)) } : {}) });
 const value = (type) => { const c = ACTION_UNITS[type]?.cost || {}; return (c.materials || 0) + (c.energy || 0); };
 const byType = {};
@@ -60,7 +63,7 @@ const sample = () => {
     }
     const sites = g.sites.filter((s) => s.owner === c.id && s.slots).length;
     return { units, ground, air, infantry, armyValue, sites, kills: c.kills || 0, casualties: c.casualties || 0, materials: Math.round(c.res.materials), energy: Math.round(c.res.energy),
-      income: Math.round((c.rates?.materials || 0) * 60), age: c.age, alive: c.alive };
+      income: Math.round((c.rates?.materials || 0) * 60), age: c.age, alive: c.alive, state: c.aiPlan?.state || '', difficulty: c.difficulty, tac: c.aiPlan?.tac?.n || null };
   });
   let field = 0; for (const b of g.buildings.values()) if (b.done !== false && ['barricade', 'trench', 'guard_post', 'bunker', 'city_turret', 'turret', 'fort', 'outpost'].includes(b.type)) field++;
   samples.push({ t: Math.round(g.time), civs, craters: g.craters?.size || 0, wrecks: g.wrecks?.size || 0, field });
@@ -90,7 +93,7 @@ function run(job) {
 }
 
 const jobs = [];
-for (const def of maps) for (const seed of seeds) jobs.push({ id: def.id, size: def.size, players: teamOf ? teamOf.length : def.players, teamSize: def.teamSize, teamOf, seed, minutes, difficulty, sim: SIM });
+for (const def of maps) for (const seed of seeds) jobs.push({ id: def.id, size: def.size, players: teamOf ? teamOf.length : def.players, teamSize: def.teamSize, teamOf, seed, minutes, difficulty, mix, sim: SIM });
 const results = [];
 let next = 0;
 await Promise.all(Array.from({ length: Math.min(poolSize, jobs.length) }, async () => {
@@ -99,7 +102,8 @@ await Promise.all(Array.from({ length: Math.min(poolSize, jobs.length) }, async 
     const r = await run(job);
     results.push(r);
     const s = r.samples?.at(-1);
-    console.error(`${r.map} seed ${r.seed}: ${r.error ? 'ERROR ' + r.error.split('\n')[0] : `${Math.round(r.length / 60)} min${r.over ? ' (over: team ' + r.winner?.team + ')' : ''}, contact ${fmt(r.firstContact)}, units ${s?.civs.map((c) => c.units).join('/')}, kills ${s?.civs.map((c) => c.kills).join('/')}, ${r.wallSeconds}s wall`}`);
+    const tacs = {}; for (const c of s?.civs || []) for (const [k, v] of Object.entries(c.tac || {})) tacs[k] = (tacs[k] || 0) + v;
+    console.error(`${r.map} seed ${r.seed}: ${r.error ? 'ERROR ' + r.error.split('\n')[0] : `${Math.round(r.length / 60)} min${r.over ? ' (over: team ' + r.winner?.team + ')' : ''}, contact ${fmt(r.firstContact)}, units ${s?.civs.map((c) => c.units).join('/')}, states ${s?.civs.map((c) => (c.alive ? c.state || '-' : 'dead') + (mix ? '@' + c.difficulty : '')).join('/')}, kills ${s?.civs.map((c) => c.kills).join('/')}, ${r.wallSeconds}s wall, tactics ${JSON.stringify(tacs)}`}`);
   }
 }));
 
@@ -125,6 +129,23 @@ lines.push('|---|---|---|---|---|---|');
 for (const [k, t] of Object.entries(types).sort((a, b) => b[1].built - a[1].built)) {
   if (!t.built && !t.kills) continue;
   lines.push(`| ${k} | ${t.built} | ${t.lost} | ${t.kills} | ${t.lost ? (t.kills / t.lost).toFixed(2) : '-'} | ${t.lostValue ? (t.killValue / t.lostValue).toFixed(2) : '-'} |`);
+}
+if (mix) {
+  // difficulty separation: per difficulty, matches won, seats alive at the end, kills, losses and army value per seat
+  const per = {};
+  for (const r of results) {
+    const end = r.samples?.at(-1); if (!end) continue;
+    end.civs.forEach((c, i) => {
+      const d = (per[c.difficulty] ??= { seats: 0, wins: 0, alive: 0, kills: 0, casualties: 0, value: 0, value12: 0 });
+      d.seats++; if (c.alive) d.alive++; d.kills += c.kills; d.casualties += c.casualties; d.value += c.armyValue;
+      d.value12 += at(r, 12)?.civs[i]?.armyValue || 0;
+      if (r.over && r.winner?.civ === i) d.wins++;
+    });
+  }
+  lines.push('');
+  lines.push('| Difficulty | Seats | Wins | Alive at end | Kills/seat | Losses/seat | Army value/seat @12 | @end |');
+  lines.push('|---|---|---|---|---|---|---|---|');
+  for (const [k, d] of Object.entries(per)) lines.push(`| ${k} | ${d.seats} | ${d.wins} | ${d.alive} | ${Math.round(d.kills / d.seats)} | ${Math.round(d.casualties / d.seats)} | ${Math.round(d.value12 / d.seats)} | ${Math.round(d.value / d.seats)} |`);
 }
 console.log(lines.join('\n'));
 if (flags.out) fs.writeFileSync(flags.out, JSON.stringify(results));

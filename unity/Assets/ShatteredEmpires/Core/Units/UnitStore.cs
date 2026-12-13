@@ -15,7 +15,11 @@ namespace SE.Core.Units
     /// </summary>
     public sealed class UnitStore
     {
-        public const float InterpDelay = 0.25f;   // seconds of server time drawn behind the newest snapshot
+        // seconds of server time drawn behind the newest snapshot. Motion pass (docs/art/MOTION.md): 0.25 s was 1.25
+        // snapshot periods at 5 Hz, so any late snapshot ran playback into the newest frame (a hold, then a jump)
+        public const float InterpDelay = 0.32f;
+        /// <summary>A/B switch for motion captures (docs/art/MOTION.md): the pre-2026-12-12 stepped clock and linear blends.</summary>
+        public static bool LegacyMotion;
         public const int History = 10;
 
         public struct Record
@@ -68,10 +72,14 @@ namespace SE.Core.Units
         public int MembershipRevision { get; private set; }
         public int Revision { get; private set; }
 
-        // interpolation bracket for the current render time
+        // interpolation bracket for the current render time (i1: age of s1, 0 = newest)
         Frame s0, s1;
         float f = 1f;
         bool single = true;
+        int bracketAge;
+        // the playback clock's estimate of server time: a local clock plus a filtered offset to the snapshot stamps
+        float localClock, clockOffset;
+        bool haveOffset;
         float preparedFor = float.NaN;
 
         HexGrid grid;
@@ -111,6 +119,7 @@ namespace SE.Core.Units
             SlotOf.Clear(); free.Clear(); Paths.Clear(); WorldPaths.Clear(); emerging.Clear();
             frameHead = -1; frameCount = 0; RenderTime = 0; SnapshotCount = 0;
             preparedFor = float.NaN; s0 = s1 = null;
+            localClock = clockOffset = 0f; haveOffset = false;
             MembershipRevision++; Revision++;
         }
 
@@ -151,20 +160,87 @@ namespace SE.Core.Units
         /// <summary>Apply the unit part of one 's' message (port of WorldState.gd apply_snapshot).</summary>
         public void Apply(SnapshotMessage m)
         {
+            if (m.Binary != null) ApplyBinary(m.Binary);
+            else ApplyJsonUnits(m);
+            RecordFrame(m.Time);
+        }
+
+        void Put(in UnitWire a)
+        {
+            if (!SlotOf.TryGetValue(a.Id, out int slot)) slot = Alloc(a.Id);
+            ref var u = ref Records[slot];
+            u.InUse = true;
+            u.Id = a.Id; u.Owner = a.Owner; u.TypeIndex = Types.IndexOf(a.Type);
+            u.Tile = a.Tile; u.Next = a.Next; u.Prog = a.Prog; u.Hp = a.Hp; u.Supply = a.Supply;
+            u.Flags = a.Flags; u.Target = a.Target; u.Formation = a.Formation; u.Veteran = a.Veteran; u.Morale = a.Morale;
+            u.AirState = a.AirState; u.AirMission = a.AirMission; u.AirMissionTile = a.AirMissionTile; u.AirRadius = a.AirRadius;
+            u.Fuel = a.Fuel; u.Stance = a.Stance;
+            u.Motion = a.Motion;
+        }
+
+        // scratch for a full set (no list allocated per full snapshot)
+        readonly List<int> goneScratch = new List<int>();
+
+        void RemoveUnseen()
+        {
+            goneScratch.Clear();
+            foreach (var kv in SlotOf) if (!seen.Contains(kv.Key)) goneScratch.Add(kv.Key);
+            foreach (int id in goneScratch) Remove(id);
+            goneScratch.Clear();
+        }
+
+        /// <summary>
+        /// CP3-NET (snap-bin-v1, docs/performance/PROTOCOL.md §2): the frame's decoded unit section. The JSON part carried
+        /// no unit fields (its 'd' flag says nothing about units here). Moves carry absolute values already resolved by the
+        /// decoder. The section goes back to its pool afterwards.
+        /// </summary>
+        void ApplyBinary(BinaryUnitSection b)
+        {
+            seen.Clear();
+            var units = b.Units;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var a = units[i];
+                if (a.Id < 0) continue;
+                seen.Add(a.Id);
+                Put(in a);
+            }
+            if (b.Full)
+            {
+                RemoveUnseen();
+                WorldPaths.Clear();
+            }
+            var gone = b.Gone;
+            for (int i = 0; i < gone.Count; i++) Remove(gone[i]);
+            var moves = b.Moves;
+            for (int i = 0; i < moves.Count; i++)
+            {
+                var mv = moves[i];
+                if (!SlotOf.TryGetValue(mv.Id, out int ms)) continue;
+                ref var mu = ref Records[ms];
+                mu.Tile = mv.Tile;
+                mu.Motion.Present = true;
+                mu.Motion.X = mv.X; mu.Motion.Z = mv.Z; mu.Motion.Yaw = mv.Yaw;
+                mu.Motion.Vx = mv.Vx; mu.Motion.Vz = mv.Vz; mu.Motion.Cooldown = mv.Cooldown; mu.Motion.Altitude = mv.Altitude;
+            }
+            for (int i = 0; i < b.RouteIds.Count; i++)
+            {
+                var pts = b.Routes[i];
+                if (pts.Length == 0) WorldPaths.Remove(b.RouteIds[i]);
+                else WorldPaths[b.RouteIds[i]] = pts;
+            }
+            for (int i = 0; i < b.RoutesGone.Count; i++) WorldPaths.Remove(b.RoutesGone[i]);
+            b.Release();
+        }
+
+        void ApplyJsonUnits(SnapshotMessage m)
+        {
             seen.Clear();
             foreach (var a in m.Units)
             {
                 if (a.Id < 0) continue;
                 seen.Add(a.Id);
-                if (!SlotOf.TryGetValue(a.Id, out int slot)) slot = Alloc(a.Id);
-                ref var u = ref Records[slot];
-                u.InUse = true;
-                u.Id = a.Id; u.Owner = a.Owner; u.TypeIndex = Types.IndexOf(a.Type);
-                u.Tile = a.Tile; u.Next = a.Next; u.Prog = a.Prog; u.Hp = a.Hp; u.Supply = a.Supply;
-                u.Flags = a.Flags; u.Target = a.Target; u.Formation = a.Formation; u.Veteran = a.Veteran; u.Morale = a.Morale;
-                u.AirState = a.AirState; u.AirMission = a.AirMission; u.AirMissionTile = a.AirMissionTile; u.AirRadius = a.AirRadius;
-                u.Fuel = a.Fuel; u.Stance = a.Stance;
-                u.Motion = a.Motion;
+                Put(in a);
             }
             if (m.Delta)
             {
@@ -176,19 +252,43 @@ namespace SE.Core.Units
             else
             {
                 // a full set: whatever was not listed has left view
-                var gone = new List<int>();
-                foreach (var kv in SlotOf) if (!seen.Contains(kv.Key)) gone.Add(kv.Key);
-                foreach (int id in gone) Remove(id);
+                RemoveUnseen();
                 Paths.Clear();
                 WorldPaths.Clear();
                 foreach (var kv in m.Paths) Paths[kv.Key] = kv.Value;
             }
+            // Scale Phase 2 (snap-compact-v1, server/delta.js): motion-only changes patch the record held, and route
+            // previews drop the points the unit walked past (both only ever follow a full record / route of the unit)
+            var moves = m.Moves;
+            for (int k = 0; k + 6 < moves.Length; k += 7)
+            {
+                if (!SlotOf.TryGetValue((int)moves[k], out int ms)) continue;
+                ref var mu = ref Records[ms];
+                mu.Tile = (int)moves[k + 1];
+                mu.Motion.Present = true;
+                mu.Motion.X = (float)moves[k + 2]; mu.Motion.Z = (float)moves[k + 3]; mu.Motion.Yaw = (float)moves[k + 4];
+                mu.Motion.Vx = (float)moves[k + 5]; mu.Motion.Vz = (float)moves[k + 6];
+            }
+            if (m.WorldPathTrims != null)
+                foreach (var trim in m.WorldPathTrims)
+                {
+                    if (!WorldPaths.TryGetValue(trim.Key, out var held)) continue;
+                    if (trim.Value >= held.Length) { WorldPaths.Remove(trim.Key); continue; }
+                    if (trim.Value <= 0) continue;
+                    var rest = new WorldPoint[held.Length - trim.Value];
+                    Array.Copy(held, trim.Value, rest, 0, rest.Length);
+                    WorldPaths[trim.Key] = rest;
+                }
             foreach (var entry in m.WorldPaths) WorldPaths[entry.Key] = entry.Value;
-            // record this snapshot's positions for every unit we now hold
+        }
+
+        /// <summary>Record this snapshot's positions for every unit now held.</summary>
+        void RecordFrame(float time)
+        {
             frameHead = (frameHead + 1) % History;
             if (frameCount < History) frameCount++;
             var fr = frames[frameHead];
-            fr.Time = m.Time;
+            fr.Time = time;
             fr.Ensure(SlotCount);
             for (int s = 0; s < SlotCount; s++)
             {
@@ -200,18 +300,32 @@ namespace SE.Core.Units
             SnapshotCount++;
             Revision++;
             preparedFor = float.NaN;
+            // Motion pass (docs/art/MOTION.md): where this stamp says server time is against the local clock. Filtered
+            // over ~2.5 s, so arrival jitter and frame quantisation do not reach the playback rate.
+            float sample = time - localClock;
+            if (!haveOffset || Math.Abs(sample - clockOffset) > 1.5f) { clockOffset = sample; haveOffset = true; }
+            else clockOffset += (sample - clockOffset) * .08f;
         }
 
-        /// <summary>Advance the playback clock: it trails the newest snapshot by InterpDelay and eases toward it.</summary>
+        /// <summary>
+        /// Advance the playback clock: it trails the server clock estimate by InterpDelay. Motion pass (docs/art/MOTION.md):
+        /// the target used to be the newest stamp itself, a 5 Hz staircase, and the clock chased it with a gain, so playback
+        /// ran ~25% fast and slow in a sawtooth at the snapshot rate: every unit surged and checked five times a second
+        /// (the "shaky" look). The target is now a continuous line (local clock + filtered offset), so the rate stays even.
+        /// </summary>
         public void AdvanceClock(float dt, float playRate, bool paused)
         {
             if (frameCount == 0) return;
+            float step = dt * (paused ? 0f : playRate);
+            localClock += step;
             float newest = frames[frameHead].Time;
-            float target = newest - InterpDelay;
-            RenderTime += dt * (paused ? 0f : playRate);
+            if (LegacyMotion) { RenderTime += step; float e0 = newest - .25f - RenderTime; if (Math.Abs(e0) > 1.5f) RenderTime = newest - .25f; else RenderTime += e0 * Math.Min(1f, dt * 2.5f); RenderTime = Math.Min(RenderTime, newest); return; }
+            float target = haveOffset ? localClock + clockOffset - InterpDelay : newest - InterpDelay;
+            if (target > newest) target = newest;
+            RenderTime += step;
             float err = target - RenderTime;
             if (Math.Abs(err) > 1.5f) RenderTime = target;
-            else RenderTime += err * Math.Min(1f, dt * 2.5f);
+            else RenderTime += err * Math.Min(1f, dt * 1.2f);
             RenderTime = Math.Min(RenderTime, newest);
         }
 
@@ -225,6 +339,7 @@ namespace SE.Core.Units
             if (frameCount == 0) return;
             int i1 = 0;   // age 0 = newest
             while (i1 < frameCount - 1 && FrameAt(i1 + 1).Time >= RenderTime) i1++;
+            bracketAge = i1;
             s1 = FrameAt(i1);
             if (i1 == frameCount - 1) { s0 = s1; return; }
             single = false;
@@ -258,6 +373,37 @@ namespace SE.Core.Units
             z += (bz - z) * prog;
         }
 
+        /// <summary>
+        /// Client phase 3: the interpolation bracket at the current render time, for jobs that compute
+        /// <see cref="Position"/> for many slots at once (UnitRenderer.Jobs.cs). False when no snapshot is held. With
+        /// <paramref name="single"/> the newest usable frame is in id1 / m1 (id0 / m0 are the same arrays). The arrays
+        /// must only be read, and only until the next <see cref="Apply"/>.
+        /// </summary>
+        public bool Bracket(out int[] id0, out WorldMotion[] m0, out int[] id1, out WorldMotion[] m1, out float t, out bool single)
+            => Bracket(out id0, out m0, out id1, out m1, out t, out single, out _);
+
+        /// <summary>As above, with the bracket's span in seconds (for <see cref="Hermite"/>).</summary>
+        public bool Bracket(out int[] id0, out WorldMotion[] m0, out int[] id1, out WorldMotion[] m1, out float t, out bool single, out float span)
+        {
+            Prepare();
+            t = f; single = this.single;
+            span = s1 != null && s0 != null ? s1.Time - s0.Time : 0f;
+            if (s1 == null) { id0 = id1 = null; m0 = m1 = null; return false; }
+            var a = s0 ?? s1;
+            id0 = a.Id; m0 = a.Motion; id1 = s1.Id; m1 = s1.Motion;
+            return true;
+        }
+
+        /// <summary>Units still sliding out of a facility door (their <see cref="Position"/> is blended).</summary>
+        public int EmergingCount => emerging.Count;
+
+        /// <summary>Copy the ids of units sliding out of a door into <paramref name="into"/> (cleared first).</summary>
+        public void EmergingIds(List<int> into)
+        {
+            into.Clear();
+            foreach (var kv in emerging) into.Add(kv.Key);
+        }
+
         /// <summary>Where the unit in this slot is drawn at the current render time (base image).</summary>
         public void Position(int slot, out float x, out float z)
         {
@@ -279,8 +425,37 @@ namespace SE.Core.Units
             PosIn(s0, slot, u.Id, out float x0, out float z0, out bool ok0);
             if (!ok1) { if (ok0) { x = x0; z = z0; } else Latest(u, out x, out z); return; }
             if (!ok0) { x = x1; z = z1; return; }
+            var ma = s0.Motion[slot]; var mb = s1.Motion[slot];
+            if (ma.Present && mb.Present && !LegacyMotion)
+            {
+                // Motion pass: a Hermite curve through the snapshots with the server velocities as tangents (continuous
+                // velocity across snapshot seams; the linear blend changed speed and direction in a step at each seam)
+                Hermite(x0, z0, ma.Vx, ma.Vz, grid.DxWrap(x0, x1), z1 - z0, mb.Vx, mb.Vz, s1.Time - s0.Time, f, out x, out z);
+                return;
+            }
             x = x0 + grid.DxWrap(x0, x1) * f;
             z = z0 + (z1 - z0) * f;
+        }
+
+        /// <summary>
+        /// Motion pass (docs/art/MOTION.md): the point at t (0..1) on a cubic Hermite curve from (ax, az), with chord (dx, dz)
+        /// over span seconds, using the start and end velocities as tangents. Tangents that disagree with the chord (a stop,
+        /// a sidestep, a nudge, a teleport) are shortened so the curve never overshoots. Plain arithmetic: shared with the
+        /// Burst pass-1 job (UnitRenderer.Jobs.cs), which must give the same answer.
+        /// </summary>
+        public static void Hermite(float ax, float az, float avx, float avz, float dx, float dz, float bvx, float bvz, float span, float t, out float x, out float z)
+        {
+            float chord2 = dx * dx + dz * dz;
+            if (chord2 > 25f || span <= 1e-4f || span > 1f) { x = ax + dx * t; z = az + dz * t; return; }
+            float tax = avx * span, taz = avz * span, tbx = bvx * span, tbz = bvz * span;
+            float lim = 1.25f * (float)Math.Sqrt(chord2) + 1e-4f, lim2 = lim * lim;
+            float la = tax * tax + taz * taz, lb = tbx * tbx + tbz * tbz;
+            if (la > lim2) { float k = lim / (float)Math.Sqrt(la); tax *= k; taz *= k; }
+            if (lb > lim2) { float k = lim / (float)Math.Sqrt(lb); tbx *= k; tbz *= k; }
+            float t2 = t * t, t3 = t2 * t;
+            float h10 = t3 - 2f * t2 + t, h01 = -2f * t3 + 3f * t2, h11 = t3 - t2;
+            x = ax + h10 * tax + h01 * dx + h11 * tbx;
+            z = az + h10 * taz + h01 * dz + h11 * tbz;
         }
 
         /// <summary>
@@ -340,13 +515,31 @@ namespace SE.Core.Units
         public float Facing(int slot)
         {
             Prepare();
-            var u = Records[slot];
+            ref var u = ref Records[slot];   // scale phase 2: no copy of the whole record per call (called per unit per frame)
             if (s1 == null || slot >= s1.Id.Length || s1.Id[slot] != u.Id) return u.Motion.Yaw;
             float to = s1.Motion[slot].Yaw;
             if (single || slot >= s0.Id.Length || s0.Id[slot] != u.Id) return to;
             float from = s0.Motion[slot].Yaw;
-            return from + (float)Math.Atan2(Math.Sin(to - from), Math.Cos(to - from)) * f;
+            float chord = Wrap(to - from);
+            // Motion pass (docs/art/MOTION.md): a monotone cubic through the neighbouring snapshots' headings, so the turn
+            // rate is continuous across seams (the linear blend stepped it at 5 Hz: hulls ticked round in a turn)
+            float span = s1.Time - s0.Time;
+            if (LegacyMotion || span < 1e-4f || Math.Abs(chord) < 1e-5f) return from + chord * f;
+            float m0 = chord, m1 = chord;
+            var older = bracketAge + 2 < frameCount ? FrameAt(bracketAge + 2) : null;
+            if (older != null && slot < older.Id.Length && older.Id[slot] == u.Id && older.Motion[slot].Present && s0.Time - older.Time > 1e-4f)
+                m0 = (chord + Wrap(from - older.Motion[slot].Yaw)) / (s1.Time - older.Time) * span;
+            var newer = bracketAge >= 1 ? FrameAt(bracketAge - 1) : null;
+            if (newer != null && slot < newer.Id.Length && newer.Id[slot] == u.Id && newer.Motion[slot].Present && newer.Time - s1.Time > 1e-4f)
+                m1 = (chord + Wrap(newer.Motion[slot].Yaw - to)) / (newer.Time - s0.Time) * span;
+            // monotone (Fritsch-Carlson): no wobble past the snapshots' headings when a turn starts or stops
+            if (m0 * chord <= 0f) m0 = 0f; else if (Math.Abs(m0) > 3f * Math.Abs(chord)) m0 = 3f * chord;
+            if (m1 * chord <= 0f) m1 = 0f; else if (Math.Abs(m1) > 3f * Math.Abs(chord)) m1 = 3f * chord;
+            float t = f, t2 = t * t, t3 = t2 * t;
+            return from + (t3 - 2f * t2 + t) * m0 + (-2f * t3 + 3f * t2) * chord + (t3 - t2) * m1;
         }
+
+        static float Wrap(float a) => (float)Math.Atan2(Math.Sin(a), Math.Cos(a));
     }
 
     /// <summary>Unit type names mapped to small stable indices for instanced batching.</summary>

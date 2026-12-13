@@ -1,0 +1,244 @@
+# Blight balance
+
+2026-12-12, blight agent. Constants live in `server/sim/hordeDefs.js`; the design in [DESIGN.md](DESIGN.md). The numbers
+below are worked out from the formulas (no simulation yet: the user's rule is development first); the headless runs of
+`tools/blight-sim.mjs` at the end of the pass are reported in §6.
+
+## 1. Pressure and budgets
+
+Pressure `L = (wave − 1) + seconds × tier.level / 240`. **Change:** the clock of the time term now starts with the first
+wave (`h.clockAt`), not at match start: the 75 s build-up no longer counts against the players (wave 1 was L 0.31).
+
+Wave budget `wavePoints = 30 (1 + .7 L)^1.45 × (1 + .55 (players − 1))` × tier budget. **Was** `30 (1 + L)^1.3`.
+Gentler opening, steeper tail:
+
+| Wave (1 player, ~95 s per wave cycle) | 0.7.0 formula | **now** (veteran) | bodies (after elites) | hp × |
+|---|---|---|---|---|
+| 1 | 38 | **30** | 10 | 1.00 |
+| 2 | 110 | **81** | 21 | 1.10 |
+| 3 | 188 | **144** | 28 | 1.20 |
+| 5 | 369 | **301** | 42 | 1.43 |
+| 10 | 916 | **820** | 77 | 2.07 |
+| 15 | 1556 | **1475** | 112 | 2.83 |
+| 20 | 2265 | **2237** | 147 | 3.70 |
+| 25 | 3030 | **3091** | 153 (cap) | 4.69 |
+| 40 | 5588 | **6108** | 153 (cap) | 8.37 |
+
+Per tier (1 player; points / bodies / hp ×):
+
+| Wave | Recruit | Veteran | Nightmare | Apocalypse | Veteran, 4 players (points) |
+|---|---|---|---|---|---|
+| 1 | 21 / 7 / .85 | 30 / 10 / 1.0 | 41 / 13 / 1.15 | 54 / 14 / 1.30 | 80 |
+| 3 | 95 / 27 / 1.01 | 144 / 28 / 1.20 | 211 / 29 / 1.41 | 302 / 30 / 1.61 | 382 |
+| 5 | 194 / 37 / 1.19 | 301 / 42 / 1.43 | 447 / 44 / 1.69 | 652 / 47 / 1.96 | 798 |
+| 10 | 522 / 72 / 1.68 | 820 / 77 / 2.07 | 1233 / 82 / 2.50 | 1814 / 88 / 2.97 | 2174 |
+| 15 | 935 / 105 / 2.27 | 1475 / 112 / 2.83 | 2225 / 120 / 3.48 | 3287 / 128 / 4.20 | 3909 |
+| 20 | 1416 / 130 / 2.94 | 2237 / 147 / 3.70 | 3380 / 158 / 4.61 | 5004 / 169 / 5.63 | 5929 |
+| 25 | 1954 / 130 / 3.69 | 3091 / 153 / 4.69 | 4676 / 175 / 5.90 | 6928 / 198 / 7.26 | 8192 |
+
+Live cap (`capFor`): 180 + 60 per extra player, max 600, × tier (.85 / 1 / 1.15 / 1.3): 1 player 153 / 180 / 207 / 234;
+4 players 306 / 360 / 414 / 468; 8 players (Versus 4v4) 510 / 600. A wave fields at most `min(.85 cap, 14 + 5 L)` bodies;
+strength beyond that becomes elite levels.
+
+## 2. Tension curve (Veteran, solo, targets)
+
+| Phase | Waves | What the player should feel | Check |
+|---|---|---|---|
+| Opening | 1-2 | "I can handle this": 10-20 crawlers against the HQ gun (atk 8, range 2.6) and 2-4 rifle squads | rifle squad ≈ 5 dps at full strength: 3 squads + HQ kill wave 1 (10 × 30 hp) in ~15 s |
+| Build-up | 3-5 | spitters and maulers arrive, walls start to matter | wave 5: 42 bodies, 3-4 maulers (260 × 1.43 hp) ⇒ AT / tanks needed |
+| Mid game | 6-12 | leapers flank, bloaters breach, the first Colossus (wave 5, 10); burrows from wave 8 | a perimeter (2 turrets + 4 sandbags) and 1-2 tanks per front |
+| Climax | 13-25 | screamers frenzy masses, elites, multiple Colossi; the Tide (Holdout) | a full economy and combined arms; most solo runs end here |
+| Endless | 25+ | every body is an elite; survival is about score | strength grows without bound (no stall) |
+
+## 3. Creatures against the human weapons (wave 1 values)
+
+Rifle squad: 12 men, atk 9 per volley, rifle cooldown 1.8 s (≈ 5 dps at full strength, falling as men die). MG bunker:
+sustained ≈ 14.7 dps; perimeter turret ≈ 11.9 dps; tank: 67 per round every 3.5 s with blast .46 and a coax MG (8 per 1.2 s).
+Creatures are `move: 'infantry'`, `def 0`: small arms hit them at full weight, cover does not apply to them.
+
+| Creature | hp | dps | points | rifle squad seconds to kill | bunker seconds | counter | role check |
+|---|---|---|---|---|---|---|---|
+| Crawler | 30 | 3.3 | 3 | 6 | 2 | MG, mortar, tank coax | cheap fodder: dies fast, kills by numbers |
+| Husk | 48 | 3.5 | (risen) | 10 | 3.3 | don't feed infantry | free bodies: the infection's tax |
+| Spitter | 52 | 2.6 + splash .45 | 7 | 10 | 3.5 | outrange (field gun 3.3+, tank 3.5) | punishes clumped infantry behind walls |
+| Mauler | 260 | 11 (44 vs structures) | 16 | 52 | 18 | AT (atk 16, ×.58 vs infantry types), tanks | breaks walls: must be focused |
+| Broodsac | 120 | 2.7 | 12 (+4 crawlers) | 24 | 8 | artillery away from lines | punishes killing it at the wall |
+| **Leaper** | 70 | 8.2 + pounce 27, pins 1.5 s | 9 | 14 | 4.8 | vehicles (not pinned, not infantry), interior guards | flanks round guns: keep a reserve |
+| **Bloater** | 150 | 2.7; burst 60 (×3.5 vs structures: 210) | 14 | 30 | 10 | kill it at range: dud pops at 35 % | one breaches a sandbag wall (240 hp) |
+| **Screamer** | 90 | 2.5; shriek: +30 % speed and damage to all within 3.2 for 6 s, every 13 s | 15 | 18 | 6 | marksmen, mortars, artillery, aircraft | force-multiplier behind the swarm |
+| Colossus | 2400 | slam 45 in .85 (0.9 s wind-up); charge 63 trample, ×5 into a structure | 120 (bonus) | – | – | spread out, side-step, AT + air | a boss with readable moves |
+| **Heart** | 6000 (×1 + .15 L) | – | – | – | – | burn the hives first (shield 25 %) | Purge's final objective; Colossi at 50 % and 25 % |
+
+Composition weights (`compositionWeights`): crawler 10; spitter from L 1 (.6 + .25 L, max 4); mauler from L 2 (.4 + .2 L,
+max 3.5); leaper from L 3 (.3 + .15 L, max 3); broodsac from L 4 (.2 + .12 L, max 2.5); bloater from L 5 (.2 + .1 L, max 2);
+screamer from L 6 (.1 + .06 L, max 1.2).
+
+## 4. Economy
+
+| Payout | Formula | Wave 1 | Wave 5 | Wave 10 | Wave 20 |
+|---|---|---|---|---|---|
+| Supply drop (cleared) | (140 + 32 w) m + (35 + 10 w) e × tier.supply | 172 m / 45 e | 300 / 85 | 460 / 135 | 780 / 235 |
+| Not cleared | half | | | | |
+| Regroup (lost ≥ 8 × .75 × players units in the wave) | × 1.3, breather + 15 s | | | | |
+| Fallen ally | survivors' share × √(squad / alive) | | | | |
+| Hive burned | (260 m + 90 e) × (1 + .08 w) × tier.hiveReward | 281 / 97 | 364 / 126 | 468 / 162 | 676 / 234 |
+
+Infection: a wave may raise at most 30 % of its size as husks (× tier.rise; was 40 %), 0.17 husks per man killed.
+
+Breathers: 40 s − 1.3 s per wave, floor 14 s, × tier.breather (Recruit 52 → 18 s; Apocalypse 26 → 9 s).
+
+## 5. Modes
+
+| Mode | Parameter | Recruit | Veteran | Nightmare | Apocalypse |
+|---|---|---|---|---|---|
+| Holdout | waves to win | 12 | 15 | 20 | 25 |
+| Holdout | The Tide | budget × 1.6, +2 Colossi, no time limit | | | |
+| Purge | hives | 3 + 1 per extra player; regrow every 2nd breather while any live | | | |
+| Purge | time pressure | × 1.6 (the clock is the enemy) | | | |
+| Purge | retaliation surge on each burn | 50 % of a wave budget at 35 % of the cap | | | |
+| Versus | spite | each team's kills since the last wave × .02 → rivals' budget, max +60 % | | | |
+| Versus | sudden death | wave 20+: budget × 1.5 | | | |
+| Outbreak low / high | first hives at | 7 min / 5 min; 1 / 2 hives, max 3 / 5; waves every 150 / 110 s at 45 % / 75 % budget, cap × .5 / .75 | | | |
+
+Score multiplier per tier: .6 / 1 / 1.5 / 2.2. Best runs are kept per map, mode and tier.
+
+## 6. Simulation results (2026-12-12, tools/blight-sim.mjs)
+
+AI defenders on difficulty brutal, pangaea 152, seed 3 (4-player runs seed 5), up to 30 game minutes. Run in a scratch copy
+(D:/Projects/se_scratch/blight) with server/sim/actionOrders.js from HEAD, because the server agent's in-progress copy
+did not parse at the time. **Caveat:** the action AI is not Blight-aware yet (no walls before waves, infantry fed to the
+infection, no hive raids; REQUESTS.md to:combat), so these are a floor, not a human run.
+
+| Mode | Tier | Players | Outcome | Wave | Minutes | Peak / cap | Killed | Lost | Risen | Creature step median / p95 ms | Tick median / p99 ms |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Survival | Recruit | 2 | overrun | 12 | 28.9 | 106 / 204 | 781 | 476 | 113 | 0.11 / 1.37 | 2.76 / 15.3 |
+| Survival | Veteran | 2 | overrun | 6 | 12.5 | 71 / 240 | 214 | 168 | 58 | 0.09 / 0.63 | 0.85 / 9.7 |
+| Survival | Nightmare | 2 | overrun | 4 | 8.6 | 79 / 276 | 73 | 92 | 42 | 0.07 / 0.58 | 0.62 / 7.8 |
+| Survival | Apocalypse | 2 | overrun | 3 | 6.8 | 48 / 312 | 60 | 79 | 37 | 0.07 / 0.57 | 0.55 / 9.5 |
+| Holdout | Veteran | 2 | overrun | 6 / 15 | 12.5 | 109 / 240 | 157 | 140 | 63 | 0.06 / 0.29 | 0.50 / 3.8 |
+| Purge | Veteran | 2 | overrun | 4 | 8.5 | 54 / 240 | 98 | 97 | 42 | 0.05 / 0.21 | 0.40 / 3.5 |
+| Versus | Veteran | 1 v 1 | one side won | 3 | 7.1 | 60 / 240 | 120 | 60 | 42 | 0.06 / 0.22 | 0.44 / 3.5 |
+| Outbreak (high) | – | 4 FFA | domination won by civ 3 | 6 | 15.1 | 98 / 270 | 150 | 129 | 51 | 0.10 / 0.96 | 1.99 / 23.5 |
+| Survival | Nightmare | 4 | overrun | 5 | 9.5 | 123 / 414 | 73 | 169 | 43 | 0.19 / 1.58 | 1.28 / 13.2 |
+| Holdout | Nightmare | 4 | overrun | 5 / 20 | 9.5 | 123 / 414 | 73 | 169 | 43 | 0.17 / 1.35 | 1.27 / 12.8 |
+
+(The Holdout, Purge and Versus rows ran before the husk budget went from 40 % to 30 %; Survival veteran before: wave 6,
+157 killed, 140 lost, 63 risen.) Reading:
+- The tiers order cleanly (Recruit 12 waves / 29 min, Veteran 6, Nightmare 4, Apocalypse 3) and the Blight's own cost is
+  small: the creature step stays under 0.2 ms median and 1.6 ms p95 at 120+ creatures; the flow fields are a few ms
+  every 2.5-5 s. The wave-50 test (240 cap, defended base) still holds the cap with elites.
+- Unaware AI loses 30-50 units a wave from wave 3 and feeds the husks; a human who walls up should last far longer.
+  Retune the opening (budgets for waves 2-5 on Veteran, Purge's 1.6× clock) once the Blight-aware AI lands, with the
+  same harness: `node tools/blight-sim.mjs --mode all --tier all --players 2`.
+- The Outbreak runs as intended: a third party that costs every player units, never decides the match.
+
+## 7. Lane maps (2026-12-13, blight maps agent)
+
+**Tuning** (`HORDE.lanes`, horde.js `startWave`; eased in §8 to budget × 1, siege × 1.25): on a lane map (not Versus) from wave 4 the budget is × 1.1, and the
+strains that break a static line weigh × 1.35 (Maulers and Bloaters breach, Spitters outrange). Why: every wave meets a
+chokepoint that a player can fortify in advance (the gate is announced a whole breather ahead) and nothing flanks it,
+so works earn far more than on an open map. Escalation comes from the map itself: later waves open more gates (one lane
+for waves 1-5, two for 6-10, …, every lane for The Tide), splitting the defence. Hives grow only at lane spawns (lanes
+open or opening within two waves), so burning them means a sortie down a lane.
+
+**Simulations** (tools/blight-sim.mjs, 2 AI defenders on Brutal, seed 3, 30 game minutes max; files in
+D:/Projects/se_scratch/blightmaps/). The wave each run was overrun on; Holdout runs follow Survival exactly until then
+(same seed), so a Holdout cell reads "overrun on wave N of 12/15/20/25":
+
+| Map | Recruit | Veteran | Nightmare | Apocalypse | spawns: closest player / behind a gate |
+|---|---|---|---|---|---|
+| Random (pangaea 152, baseline) | 12 (Holdout 12/12 lost in The Tide) | 7 | 5 | 3 | 0.2 (burrows next to bases: by design on random maps) / – |
+| Hollow Vale | 11 | 5 | 4 | 3 | ≥ 14.6 / 0 |
+| Mill Crossing | 10 | 6 | 4 | 3 | ≥ 15.5 / 0 |
+| Citadel Hill | 10 | 6 | 5 | 4 | ≥ 30.6 / 0 |
+| Saltcliff (after the Shore Road fix) | 12 (Holdout 12/12 lost in The Tide) | 7 | 5 | 4 | ≥ 26.9 / 0 |
+| Last Bastion | 10 | 5 | 5 | 4 | ≥ 14.05 / 0 |
+
+Reading:
+- **The rule holds**: in every run no wave came up within 14 of a player building or ground unit (the closest, 14.05-14.6,
+  are groups pushed out by troops), and none came up nearer the players than a gate.
+- **The AI is a floor, not a human**: the AI defenders survive about as long on lane maps as on random ones (Veteran
+  5-7 waves). They do not use the chokepoints the way a player does: even holding inside the gate in use and building
+  works across it (actionAI.blightStep / fortifyGate) they feed rifle squads to the husks and lose the army in one bad
+  wave. `--human` (300 materials plus 60 % of every supply drop into gate works) did not do better (Veteran: Hollow Vale 5,
+  Mill Crossing 6, Citadel Hill 6, Saltcliff 7; four defenders on Citadel Hill also 6): the money comes out of the army. A player who fortifies the announced gate with bunkers,
+  sandbags and anti-armour, keeps infantry behind the works and brings mortars and tanks for the Maulers and Bloaters
+  should hold far longer; Veteran Holdout (15 waves) is meant to be won that way, and needs a real play test to confirm.
+- **Four AI defenders** (co-op cap 306-414): Recruit Holdout reaches The Tide on all four new maps (lost in it, 12/12) and
+  11/12 on Last Bastion; Veteran Holdout 6-7/15; Recruit Survival wave 12 everywhere; Nightmare Survival on Mill
+  Crossing wave 5 (creature step median 0.05 ms, p95 0.33 ms).
+- **Purge** (2 defenders, Recruit, 20 min): waves 7-8 reached and 2-3 hives burned (Hollow Vale, Citadel Hill), but no Purge won: the AI does not push down a lane to finish the hives.
+- **Survival escalates to an overrun everywhere**: every run ended overrun (the budget and creature toughness grow
+  without bound; from wave 6 two gates are in use at once, from wave 11 three).
+- **Noise**: one seed per cell. Seeds 3-6 on Mill Crossing Recruit Holdout ended on waves 6, 9, 8 and 10 (after the nesting
+  change of hives to lanes opening soon; the table predates it): read differences under ~3 waves as noise.
+- Cost: lane following adds nothing measurable (creature step median ≤ 0.08 ms, p95 ≤ 0.45 ms at 100-160 creatures).
+- Retune when a human run exists: if Veteran Holdout is won with margin, raise `HORDE.lanes.budget` (1.1 → 1.2) before
+  touching the global curve; if it is lost before wave 10, open the second lane later (`opens`).
+
+## 8. Difficulty pass (2026-12-13; user: "the blight difficulty is way too high")
+
+Goal: Recruit relaxed, Veteran winnable for a reasonable player, Nightmare and Apocalypse the real challenge. All modes.
+
+| Knob | Before | After |
+|---|---|---|
+| Wave budget `wavePoints` | 30 (1 + .7 L)^1.45 | **26 (1 + .6 L)^1.4** (still unbounded: Survival always ends) |
+| Time pressure (`hordeLevel`) | +1 level per 4 min | **per 6 min** |
+| Creature hp × / dmg × at level L | 1 + .07 L + .0012 L² / 1 + .045 L | **1 + .06 L + .001 L² / 1 + .04 L** |
+| Strains join at level (spitter, mauler, leaper, broodsac, bloater, screamer) | 1, 2, 3, 4, 5, 6 | **2, 3, 4, 5, 6, 8**, lower weights and caps |
+| Breathers | 40 s − 1.3 / wave, floor 14 | **48 s − 1.2 / wave, floor 20** |
+| Supply drop | 140 + 32 w m, 35 + 10 w e | **160 + 34 w, 40 + 11 w** |
+| Husks a wave may raise | 30 % of its size | **25 %** |
+| Recruit (budget, hp, dmg, clock, prep, breather, rise, supply) | .7, .85, .8, .75, 1.4, 1.3, .6, 1.25 | **.6, .8, .75, .7, 1.5, 1.4, .5, 1.35** |
+| Nightmare | 1.35, 1.15, 1.15, 1.3, .8, .8, 1.3, .9 | **1.4, 1.15, 1.12, 1.25, .85, .85, 1.2, .95** |
+| Apocalypse | 1.8, 1.3, 1.3, 1.6, .65, .65, 1.6, .8 | **1.9, 1.3, 1.25, 1.5, .7, .7, 1.5, .85** |
+| Purge clock / retaliation | × 1.6 / .5 | **× 1.3 / .4** |
+| Versus spite cap | +60 % | **+50 %** |
+| Outbreak budget low / high | .45 / .75 | **.4 / .65** |
+| Lane maps (`HORDE.lanes`) | budget × 1.1, siege × 1.35 | **× 1, siege × 1.25** |
+
+Wave points / creature hp × per tier (1 player, ~95 s per wave cycle; the 4-player column is points):
+
+| Wave | Recruit | Veteran | Nightmare | Apocalypse | Veteran, 4 players | Veteran breather s |
+|---|---|---|---|---|---|---|
+| 1 | 21 / 0.85 → **16 / 0.80** | 30 / 1.00 → **26 / 1.00** | 41 / 1.15 → **36 / 1.15** | 54 / 1.30 → **49 / 1.30** | 80 → **69** | 40 → **48** |
+| 2 | 54 / 0.93 → **33 / 0.86** | 81 / 1.10 → **57 / 1.08** | 116 / 1.28 → **83 / 1.24** | 164 / 1.45 → **116 / 1.41** | 214 → **152** | 39 → **47** |
+| 3 | 95 / 1.01 → **54 / 0.92** | 144 / 1.20 → **95 / 1.16** | 211 / 1.41 → **139 / 1.34** | 302 / 1.61 → **196 / 1.53** | 382 → **251** | 37 → **46** |
+| 5 | 194 / 1.19 → **103 / 1.05** | 301 / 1.43 → **183 / 1.33** | 447 / 1.69 → **270 / 1.55** | 652 / 1.96 → **388 / 1.78** | 798 → **485** | 35 → **43** |
+| 8 | 379 / 1.47 → **191 / 1.25** | 594 / 1.80 → **343 / 1.61** | 890 / 2.16 → **510 / 1.89** | 1307 / 2.54 → **733 / 2.19** | 1574 → **908** | 31 → **40** |
+| 10 | 522 / 1.68 → **257 / 1.40** | 820 / 2.07 → **463 / 1.81** | 1233 / 2.50 → **690 / 2.14** | 1814 / 2.97 → **994 / 2.49** | 2174 → **1228** | 28 → **37** |
+| 15 | 935 / 2.27 → **445 / 1.82** | 1475 / 2.83 → **806 / 2.37** | 2225 / 3.48 → **1204 / 2.83** | 3287 / 4.20 → **1739 / 3.32** | 3909 → **2135** | 22 → **31** |
+| 20 | 1416 / 2.94 → **659 / 2.29** | 2237 / 3.70 → **1196 / 3.02** | 3380 / 4.61 → **1791 / 3.63** | 5004 / 5.63 → **2590 / 4.28** | 5929 → **3170** | 15 → **25** |
+| 25 | 1954 / 3.69 → **896 / 2.81** | 3091 / 4.69 → **1628 / 3.74** | 4676 / 5.90 → **2439 / 4.52** | 6928 / 7.26 → **3530 / 5.37** | 8192 → **4314** | 14 → **20** |
+
+The top tiers' multipliers went up (Nightmare 1.35 → 1.4, Apocalypse 1.8 → 1.9) so they stay a real step above Veteran on
+the lower base curve: Nightmare now sits a little below the old Veteran, Apocalypse a little above it.
+**Simulations, before → after** (tools/blight-sim.mjs, 2 AI defenders on Brutal, seed 3, 30 game minutes; "before" ran
+on a scratch copy of the server with the old numbers restored, D:/Projects/se_scratch/blightmaps/diff/). The wave the
+defenders were overrun on; "≥ N" = still standing when the 30 minutes ran out:
+
+| Map | Mode | Recruit | Veteran | Nightmare | Apocalypse |
+|---|---|---|---|---|---|
+| Random (pangaea 152) | Survival | 12 → **≥ 12** | 7 → **12** | 5 → **7** | 3 → **5** |
+| Random | Holdout | 12/12 → **won (32 min, 45-min run)** | 7/15 → **12/15** | 5/20 → **7/20** | 3/25 → **5/25** |
+| Random | Purge | 8 → **≥ 11** | 5 → **11** | 4 → **6** | 3 → **4** |
+| Random | Versus (1 v 1) | won on wave 4 → **5** | 4 → **4** | 2 → **3** | 2 → **3** |
+| Random | Outbreak high (4 FFA) | the Blight lasted to wave 4 → **7**; the match is decided by domination either way | | | |
+| Hollow Vale | Survival / Holdout | 11 → **≥ 12** (Holdout: lost in The Tide, 12/12) | 5 → **10** | 4 → **5** | 3 → **4** |
+| Saltcliff | Survival / Holdout | 12 → **≥ 12** (Holdout: **won**, 43.7 min) | 7 → **≥ 13** (Holdout 13/15) | 5 → **6** | 4 → **5** |
+| Mill Crossing | Survival / Holdout | 10 → **≥ 12** (Holdout: lost in The Tide) | 6 → **9** (Holdout 45 min: 8/15) | 4 → **6** | 3 → **3** |
+| Citadel Hill | Survival / Holdout | 10 → **≥ 12** (Holdout: **won**, 34.8 min) | 6 → **10** | 5 → **6** | 4 → **5** |
+| Last Bastion | Holdout (45 min) | 10/12 → **12/12, lost in The Tide** | 5 → **7** | | |
+
+(Mill Crossing and Citadel Hill "before" come from the §7 matrix, which ran with the lane tuning at its old strength.)
+
+Reading (AI defenders are clearly weaker than people: they feed infantry to the husks, rarely burn hives, and hold one
+gate at a time):
+- **Recruit is relaxed**: the AI floor reaches The Tide on every map and wins it on three of six; a person should win.
+- **Veteran is winnable**: the AI floor goes from wave 5-7 to wave 8-13 of 15 in Holdout; a reasonable player who
+  fortifies and keeps infantry behind the works should finish it.
+- **Nightmare and Apocalypse stay the challenge**: the AI floor still falls on waves 5-7 and 3-5.
+- Versus, Purge and the Outbreak all ease the same way (Purge's clock was the harshest; × 1.3 now).
+- **Fix found on the way**: The Tide has no time limit, and one Colossus wedged against a cliff kept a won Holdout
+  running forever (Citadel Hill). The Tide now counts as held once it has run 1.5 normal wave limits with at most 3
+  creatures (or 3 %) left (horde.js `phaseStep`).

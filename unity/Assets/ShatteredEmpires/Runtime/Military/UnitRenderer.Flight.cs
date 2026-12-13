@@ -14,17 +14,17 @@ namespace SE.Runtime.Military
     /// </summary>
     public sealed partial class UnitRenderer
     {
-        float[] flPitch = new float[0], flVx = new float[0], flVz = new float[0], flAccel = new float[0];
+        float[] flPitch = new float[0], flVx = new float[0], flVz = new float[0], flAccel = new float[0], flTurn = new float[0];
 
         void EnsureFlight(int n)
         {
             if (flPitch.Length >= n) return;
-            Array.Resize(ref flPitch, n); Array.Resize(ref flVx, n); Array.Resize(ref flVz, n); Array.Resize(ref flAccel, n);
+            Array.Resize(ref flPitch, n); Array.Resize(ref flVx, n); Array.Resize(ref flVz, n); Array.Resize(ref flAccel, n); Array.Resize(ref flTurn, n);
         }
 
         void ResetFlight(int s, float vx, float vz, float altitude)
         {
-            flPitch[s] = 0; flVx[s] = vx; flVz[s] = vz; flAccel[s] = 0;
+            flPitch[s] = 0; flVx[s] = vx; flVz[s] = vz; flAccel[s] = 0; flTurn[s] = 0;
         }
 
         /// <summary>Update the pitch of the aircraft in slot s from its smoothed velocity and climb rate.</summary>
@@ -41,13 +41,17 @@ namespace SE.Runtime.Military
             if (kind == Kind.Heli || kind == Kind.Drone || kind == Kind.Swarm)
             {
                 // cruise attitude grows with speed; accelerating tips the nose down further, braking flares it up
-                float cruise = Mathf.Clamp(v * .045f, 0f, .14f);
-                want = Mathf.Clamp(cruise + flAccel[s] * .075f, -.22f, .32f);
+                // motion pass 3: a touch more of both (a gunship at 2 u/s cruises ~8° nose-down; a hard stop flares ~10°
+                // nose-up), as in Company of Heroes / Iron Harvest helicopters
+                float cruise = Mathf.Clamp(v * .065f, 0f, .19f);
+                want = Mathf.Clamp(cruise + flAccel[s] * .09f, -.26f, .36f);
             }
             else
             {
                 // flight-path angle: nose down in a dive, up in a climb (positive pitch is nose-down)
-                want = Mathf.Clamp(-Mathf.Atan2(climb, Mathf.Max(.5f, v)), -.42f, .42f);
+                // nose-up is limited by airspeed (motion pass 3): a jet still rolling for takeoff while the server already
+                // lifts it no longer stands on its tail (24° nose-up at walking pace); at flying speed the full angle
+                want = Mathf.Clamp(-Mathf.Atan2(climb, Mathf.Max(.5f, v)), -.42f * Mathf.Clamp01(.25f + v / 2f), .42f);
             }
             flPitch[s] = Mathf.Lerp(flPitch[s], want, 1f - Mathf.Exp(-dt * 4f));
         }

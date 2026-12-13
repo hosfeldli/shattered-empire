@@ -39,18 +39,39 @@ namespace SE.Runtime.Cities
                     dirty.Add(world.ChunkOf(site.Tile));
         }
         readonly Dictionary<int, ResourcePickup> pickups = new Dictionary<int, ResourcePickup>();
+        // B5 (client phase 3): SetPickups runs every frame; it allocated a set, a LINQ closure and an array each time
+        readonly HashSet<int> pickupSeen = new HashSet<int>();
+        readonly List<int> pickupGone = new List<int>();
+
         public void SetPickups(IEnumerable<ResourcePickup> records)
         {
-            var next = new HashSet<int>();
-            foreach (var p in records)
-            {
-                next.Add(p.Id);
-                if (!pickups.TryGetValue(p.Id, out var old) || old.Memory != p.Memory || PickupPieces(old) != PickupPieces(p) || old.Resource != p.Resource)
-                    dirty.Add(world.ChunkOf(p.Tile));
-                pickups[p.Id] = p;
-            }
-            foreach (int id in pickups.Keys.Where(id => !next.Contains(id)).ToArray())
-            { dirty.Add(world.ChunkOf(pickups[id].Tile)); pickups.Remove(id); }
+            pickupSeen.Clear();
+            foreach (var p in records) NotePickup(p);
+            DropUnseenPickups();
+        }
+
+        /// <summary>The session's pickup table as it is (no boxed enumerator: the per-frame call binds here).</summary>
+        public void SetPickups(Dictionary<int, ResourcePickup>.ValueCollection records)
+        {
+            pickupSeen.Clear();
+            foreach (var p in records) NotePickup(p);
+            DropUnseenPickups();
+        }
+
+        void NotePickup(in ResourcePickup p)
+        {
+            pickupSeen.Add(p.Id);
+            if (!pickups.TryGetValue(p.Id, out var old) || old.Memory != p.Memory || PickupPieces(old) != PickupPieces(p) || old.Resource != p.Resource)
+                dirty.Add(world.ChunkOf(p.Tile));
+            pickups[p.Id] = p;
+        }
+
+        void DropUnseenPickups()
+        {
+            pickupGone.Clear();
+            foreach (var kv in pickups) if (!pickupSeen.Contains(kv.Key)) pickupGone.Add(kv.Key);
+            foreach (int id in pickupGone) { dirty.Add(world.ChunkOf(pickups[id].Tile)); pickups.Remove(id); }
+            pickupGone.Clear();
         }
 
         /// <summary>Crates (materials) or cells (energy) drawn for a cache: by its full size, fewer as it is emptied.</summary>
@@ -143,6 +164,7 @@ namespace SE.Runtime.Cities
             RoadStrip(a, b, sideA, sideB, -h, h, float.NegativeInfinity, -.001f,
                 restored ? new float3(.31f, .33f, .32f) : new float3(.37f, .36f, .32f), SurfaceKind.Asphalt);
             if (width < .20f) return; // A service apron joins the carriageway without curbs across its mouth.
+            if (!restored) StreetWear(a, b, sideA, sideB, h, -.001f);
             RoadStrip(a, b, sideA, sideB, -h - .055f, -h, float.NegativeInfinity, -.003f, pavement, SurfaceKind.Concrete);
             RoadStrip(a, b, sideA, sideB, -h - .006f, -h, float.NegativeInfinity, .001f, pavement * 1.14f, SurfaceKind.Concrete);
             if (outerPavement)
@@ -151,6 +173,72 @@ namespace SE.Runtime.Cities
                 RoadStrip(a, b, sideA, sideB, h, h + .006f, float.NegativeInfinity, .001f, pavement * 1.14f, SurfaceKind.Concrete);
             }
         }
+
+        /// <summary>
+        /// env-art 2026-12-12: an abandoned street is not a clean strip of asphalt. Per segment (hashed from its position,
+        /// so stable across recomposes): dust and grit drifted against one kerb, patched or broken asphalt in the lane,
+        /// a dark crack line, and now and then masonry fallen into the gutter. A few quads and at most two instances.
+        /// </summary>
+        void StreetWear(float2 a, float2 b, float2 sideA, float2 sideB, float h, float lift)
+        {
+            uint k = unchecked((uint)((int)math.floor(a.x * 53.3f) * 73856093 + (int)math.floor(a.y * 47.9f) * 19349663 + 7));
+            float R(int n) { uint x = (k + (uint)n * 2654435761u); x = (x ^ (x >> 13)) * 1274126177u; return ((x ^ (x >> 16)) & 0xffff) / 65536f; }
+            var dust = new float3(.47f, .43f, .36f);
+            float s = R(1) < .5f ? -1 : 1, drift = .02f + R(2) * .035f;
+            RoadStrip(a, b, sideA, sideB, s > 0 ? h - drift : -h, s > 0 ? h : -h + drift, float.NegativeInfinity, lift + .0004f, dust * (.92f + R(3) * .16f), SurfaceKind.Soil);
+            if (R(4) < .2f)
+            {
+                float t0 = R(5) * .5f, t1 = t0 + .25f + R(6) * .25f;
+                float c = (R(7) - .5f) * h * .8f, w = h * (.25f + R(8) * .35f);
+                bool broken = R(9) < .4f;
+                RoadStrip(math.lerp(a, b, t0), math.lerp(a, b, t1), math.normalizesafe(math.lerp(sideA, sideB, t0)), math.normalizesafe(math.lerp(sideA, sideB, t1)),
+                    c - w, c + w, float.NegativeInfinity, lift + .0002f,
+                    broken ? new float3(.40f, .36f, .30f) : new float3(.24f, .25f, .25f), broken ? SurfaceKind.Soil : SurfaceKind.Asphalt);
+            }
+            if (R(10) < .5f)
+            {
+                float c = (R(11) - .5f) * h * 1.2f;
+                RoadStrip(a, b, sideA, sideB, c - .0035f, c + .0035f, float.NegativeInfinity, lift + .0003f, new float3(.17f, .17f, .17f), SurfaceKind.Asphalt);
+            }
+            if (R(12) < .08f)
+            {
+                var p = math.lerp(a, b, R(13)) + math.lerp(sideA, sideB, .5f) * s * (h - .02f);
+                for (int i = 0; i < 2; i++)
+                {
+                    var q = p + new float2(R(14 + i) - .5f, R(16 + i) - .5f) * .05f;
+                    float size = .018f + R(18 + i) * .024f;
+                    Put(i == 0 ? Part.Brick : Part.Concrete, new float3(q.x, Ground(q.x, q.y) - .004f, q.y), R(20 + i) * 6.28f,
+                        new float3(size, size * .55f, size * .8f), i == 0 ? new float3(.60f, .40f, .31f) : new float3(.58f, .56f, .51f));
+                }
+            }
+            // a cast-iron street lamp on the kerb now and then (StreetLamp_A), arm over the road; some knocked askew
+            if (lampModel && R(22) < .09f)
+            {
+                float ls = R(23) < .5f ? -1 : 1;
+                var side = math.normalizesafe(math.lerp(sideA, sideB, .5f));
+                var p = math.lerp(a, b, .5f) + side * ls * (h + .03f);
+                var toward = -side * ls;
+                float yaw = math.atan2(toward.x, toward.y);
+                float y = Ground(p.x, p.y) - .004f;
+                if (R(24) < .3f)
+                    PutRot(Part.Lamp, new float3(p.x, y, p.y), quaternion.EulerZXY((R(25) - .5f) * .7f, MapSpace.Yaw(yaw), (R(26) - .5f) * .7f), new float3(.13f), new float3(.9f));
+                else Put(Part.Lamp, new float3(p.x, y, p.y), yaw, new float3(.13f), new float3(.9f));
+            }
+            // a burnt-out car abandoned at the kerb (the scout-car wreck model), rarely
+            else if (carModel && R(27) < .03f)
+            {
+                float ls = R(28) < .5f ? -1 : 1;
+                var side = math.normalizesafe(math.lerp(sideA, sideB, .5f));
+                var p = math.lerp(a, b, .5f) + side * ls * (h - .06f);
+                var along = math.normalizesafe(b - a);
+                float yaw = math.atan2(along.x, along.y) + (R(29) - .5f) * .6f;
+                Put(Part.CarWreck, new float3(p.x, Ground(p.x, p.y) - .004f, p.y), yaw, new float3(.13f), new float3(.82f, .78f, .74f));
+            }
+        }
+        static bool? carModelCache;
+        static bool carModel => carModelCache ??= ModelLibrary.Get("Wreck_Light") != null;
+        static bool? lampModelCache;
+        static bool lampModel => lampModelCache ??= ModelLibrary.Get("StreetLamp_A") != null;
 
         /// <summary>Fewest parcels (the headquarters and three sockets) that make a ring compound.</summary>
         const int MinRingParcels = 4;

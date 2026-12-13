@@ -16,6 +16,7 @@ import { serializeBattlefield, restoreBattlefield } from './battlefield.js';
 import { serializeFieldworks, restoreFieldworks } from './fieldworks.js';
 import { battleBacklog } from './battles.js';
 import { restoreHorde, serializeHorde } from './horde.js';
+import { restoreBuilding, restoreUnit } from './unitShape.js';
 
 const WORLD_ARRAYS = ['elev', 'stab', 'moist', 'temp', 'rate', 'stress', 'plate', 'terr', 'res', 'river', 'lake', 'flowDir', 'flow', 'road', 'soil', 'lava', 'ash', 'drought', 'owner', 'ver'];
 const CIV_ARRAYS = ['explored', 'lastOwner', 'visible', 'detect', 'supply', 'airSupply'];
@@ -58,12 +59,16 @@ export function serializeGame(g) {
       // Ticket 4: the match rules and a custom map's generation options (matchRules.js, sketchMaps.js)
       ...(g.rules && { rules: g.rules }), ...(g.mapGen && { mapGen: g.mapGen }), roadProjects: g.roadProjects, armyLimit: g.armyLimit,
       dominance: g.dominance || null, territoryDirty: !!g.territoryDirty, groupJobs: g.groupJobs || [], nextGroupJob: g.nextGroupJob || 0,
+      // Round 6 (adaptive tick rate, stepRate.js): the 2-tick steps taken so far (absent while every step was one tick)
+      stepLog: g.stepLog?.length ? g.stepLog : undefined,
       // Pass 3: convoy pace (actionOrders.unitMotion) reads last tick's lead distance; unsaved, a restored match drove
       // its convoys at a different speed on the first tick and diverged from the uninterrupted one (Infinity -> null)
       convoys: [...(g.convoys || new Map())].map(([id, c]) => [id, Number.isFinite(c.lead) ? c.lead : null, Number.isFinite(c.next) ? c.next : null, c.tick]),
       // Pass 3: units compare a path's u.navVer with the navigation's terrain version (stuck ladder: replan a path planned
       // before a terrain change); the counter restarted on restore, so every moving unit replanned at its first stall check
       navTerrainVersion: g.nav?.terrainVersion ?? 0, nextConvoy: g.nextConvoy || 0,
+      // Scale Phase 3: the recent terrain changes (nav.pathTouched decides stuck-ladder replans from them)
+      navChanges: g.nav?.changeLog || [],
       // BLIGHT survival mode (horde.js): waves, pending spawns, risings, hives, statistics and the shared flow fields
       ...(g.horde ? { horde: serializeHorde(g) } : {}) } } : {}),
     over: g.over, winner: g.winner, log: g.log.slice(-60), navVersion: g.navVersion, nextArmyId: getNextArmyId(),
@@ -102,11 +107,12 @@ export function restoreGame(data) {
   g.rng.setState(data.rng);
   setNextArmyId(Math.max(getNextArmyId(), data.nextArmyId || 1));
   g.roads.load(data.roads); g.roads.traffic = new Map(data.roads.traffic || []);
-  g.units = new Map(data.units.map((u) => [u.id, u]));
+  // Scale Phase 3: units made by makeUnit go back onto the shared hidden class, in the same key order (unitShape.js)
+  g.units = new Map(data.units.map((u) => [u.id, restoreUnit(u)]));
   // buildings whose type has since left the game (seismic stations, stabilizers) are dropped; an action-mode one listed
   // in REMOVED_BUILDINGS (the Armory, 2026-11-20) is refunded below, once the civs are restored
   const retired = action ? data.buildings.filter((b) => Object.hasOwn(REMOVED_BUILDINGS, b.type)) : [];
-  g.buildings = new Map(data.buildings.filter((b) => (action ? ACTION_BUILDINGS : BUILDINGS)[b.type]).map((b) => [b.id, b]));
+  g.buildings = new Map(data.buildings.filter((b) => (action ? ACTION_BUILDINGS : BUILDINGS)[b.type]).map((b) => [b.id, restoreBuilding(b)]));
   g.cities = new Map(data.cities.map((c) => [c.id, { ...c, freight: c.capital ? Infinity : c.freight ?? 0 }]));
   // players' cities run themselves by default now: an older save's untouched advisor becomes autonomous
   for (const c of g.cities.values()) { const gv = c.governor, civ = data.civs[c.owner]; if (gv && civ && civ.human && !gv.chosen && (gv.level === 'advisor' || !gv.level)) { gv.level = 'autonomous'; gv.enabled = true; } }
@@ -173,7 +179,8 @@ export function restoreGame(data) {
     // review S: a running decisive-domination countdown survives a save; the territory refresh flag too
     g.dominance = data.action.dominance || null;
     g.territoryDirty = !!data.action.territoryDirty;
-    g.groupJobs = data.action.groupJobs || []; g.nextGroupJob = data.action.nextGroupJob || 0;   // Pass 3 (actionOrders.groupRouteStep)
+    g.groupJobs = data.action.groupJobs || []; g.nextGroupJob = data.action.nextGroupJob || 0;
+    g.stepLog = data.action.stepLog ? data.action.stepLog.map((r) => [r[0], r[1]]) : undefined;   // Round 6 (stepRate.js)   // Pass 3 (actionOrders.groupRouteStep)
     g.nextConvoy = data.action.nextConvoy || 0;   // Pass 3: convoy ids continue (moveGroup), as in the uninterrupted match
     if (data.action.convoys) g.convoys = new Map(data.action.convoys.map(([id, lead, next, tick]) => [id, { lead: lead ?? Infinity, next: next ?? Infinity, tick }]));
     // 2026-11-18 unit rebalance: a unit whose type changed its health (infantry squads lost HP per man; exo_infantry
@@ -188,7 +195,7 @@ export function restoreGame(data) {
       u.hp = u.hp > 0 ? Math.max(1, Math.round(u.hp / u.maxHp * max * 1000) / 1000) : 0;
       u.maxHp = max;
       if (!d.men) {
-        u.radius = d.radius; delete u.supp; delete u.suppAt; delete u.plates;
+        u.radius = d.radius; u.supp = undefined; u.suppAt = undefined; if (u.plates !== undefined) delete u.plates;   // undefined: keeps the shared class
         if (u.inside) {
           const b = g.buildings.get(u.inside);
           if (b?.garrison) b.garrison = b.garrison.filter((id) => id !== u.id);
@@ -203,6 +210,7 @@ export function restoreGame(data) {
     }
     for (const b of g.buildings.values()) g.targets.add(b);
     if (data.action.navTerrainVersion != null) g.nav.terrainVersion = data.action.navTerrainVersion;
+    if (Array.isArray(data.action.navChanges)) g.nav.changeLog = data.action.navChanges;
     if (data.action.horde) restoreHorde(g, data.action.horde);
   } else g.rebuildTileUnits();
   return g;

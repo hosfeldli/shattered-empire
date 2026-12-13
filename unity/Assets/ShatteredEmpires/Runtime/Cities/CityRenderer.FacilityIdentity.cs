@@ -89,17 +89,21 @@ namespace SE.Runtime.Cities
                 if (asset != null)
                 {
                     var bytes = asset.bytes;
-                    if (bytes.Length >= 12 && bytes[0] == 'S' && bytes[1] == 'E' && bytes[2] == 'M' && bytes[3] == '1')
+                    // SEM1, or SEM2 (base-art 2026-12-12: the Bld_* stages carry the Base tiling atlas): a 48-byte header
+                    // and 8 more bytes per vertex (atlas UV); positions and indices sit at the same relative places
+                    bool sem2 = bytes.Length >= 48 && bytes[3] == '2';
+                    if (bytes.Length >= 12 && bytes[0] == 'S' && bytes[1] == 'E' && bytes[2] == 'M' && (bytes[3] == '1' || sem2))
                     {
                         int v = System.BitConverter.ToInt32(bytes, 4), n = System.BitConverter.ToInt32(bytes, 8);
-                        if (v > 0 && n > 0 && bytes.Length == 12 + v * 40 + n * 4)
+                        int head = sem2 ? 48 : 12, stride = sem2 ? 48 : 40;
+                        if (v > 0 && n > 0 && bytes.Length == head + v * stride + n * 4)
                         {
                             var positions = new Vector3[v];
-                            for (int i = 0, o = 12; i < v; i++, o += 12)
+                            for (int i = 0, o = head; i < v; i++, o += 12)
                                 positions[i] = new Vector3(System.BitConverter.ToSingle(bytes, o), System.BitConverter.ToSingle(bytes, o + 4), System.BitConverter.ToSingle(bytes, o + 8));
                             var index = new int[n];
                             bool ok = true;
-                            for (int i = 0, o = 12 + v * 40; i < n; i++, o += 4) { index[i] = System.BitConverter.ToInt32(bytes, o); ok &= (uint)index[i] < (uint)v; }
+                            for (int i = 0, o = head + v * stride; i < n; i++, o += 4) { index[i] = System.BitConverter.ToInt32(bytes, o); ok &= (uint)index[i] < (uint)v; }
                             if (ok) data = (positions, index);
                         }
                     }

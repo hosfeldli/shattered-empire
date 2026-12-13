@@ -44,13 +44,16 @@ Shader "SE/Terrain"
             float _DetailScale;
             float _DetailStrength;
         CBUFFER_END
-        float _SE_Wetness;   // global rain wetness (regional wetness comes from the ground field)
+        // _SE_Wetness (global rain wetness) is declared in SECommon.hlsl since the weather pass (2026-12-12)
 
         // Territory and base ground (Cities/TerritoryField.cs). Both share one sampler state.
         // _SE_TerritoryTex: rgb team colour (sRGB values), a signed distance to the border (0.5 = border).
         // _SE_BaseGroundTex: r apron ramp, g plaza ramp, b tier/3, a maintained.
         // _SE_TerritoryParams: x enabled, y signed-distance range (world units). Unset (0) disables both.
         TEXTURE2D(_SE_TerritoryTex); SAMPLER(sampler_SE_TerritoryTex);
+        // battle-damage mask (EffectsRenderer.Damage.cs): R churned earth, G scorch, map UV
+        TEXTURE2D(_SE_DamageTex); SAMPLER(sampler_SE_DamageTex);
+        float _SE_DamageOn;
         TEXTURE2D(_SE_BaseGroundTex);
         float4 _SE_TerritoryParams;
         // Ring of influence edge (TerritoryField, 2026-11-18): _SE_InfluenceTex r = signed distance to the edge of the local
@@ -147,6 +150,57 @@ Shader "SE/Terrain"
             half blend = smoothstep(0.20h, 0.80h, SE_Noise(uv * 0.19 + 37.2));
             return lerp(SurfacePhoto(uv, layer), SurfacePhoto(float2(-uv.y, uv.x) + 0.37, layer), blend);
         }
+
+        // env-art 2026-12-12: the ground of an old, abandoned town (unclaimed compounds and urban hexes). Instead of
+        // one pale gravel disc: grey-brown packed earth with gravel spread in drifts, darker trodden earth along the
+        // ring road, broken flagstone paving on the square and in patches near the lots (stones missing, grass in
+        // the joints), and worn turf creeping in toward the edge so the town fades into the countryside.
+        // inside: 0 at the town's edge, 1 well inside; core: 1 on the square inside the ring road, 0 outside.
+        // Returns the albedo; pave is the paved fraction (flat, no tussock relief), green the turf fraction.
+        // xzFw: fwidth(xz), taken by the caller outside any dynamic branch.
+        half3 SE_TownGround(float2 xz, float2 xzFw, half3 turf, half3 earth, half3 aggregate, half inside, half core, half grain,
+            out half pave, out half green)
+        {
+            half n1 = (half)SE_Noise(xz * 1.35 + 5.3), n2 = (half)SE_Noise(xz * 4.6 + 3.1), n3 = (half)SE_Noise(xz * 12.5 + 9.4);
+            // packed earth, less saturated than field soil, mottled; gravel spread in drifts
+            half3 soil = earth * half3(1.12h, 1.02h, .90h);
+            half3 packed = lerp(soil, dot(soil, half3(.3h, .5h, .2h)).xxx * half3(1.04h, 1.0h, .94h), .35h);
+            packed *= lerp(.82h, 1.06h, n2) * (.90h + grain * .20h);
+            half3 gravel = lerp(packed, aggregate * half3(.62h, .60h, .57h), .6h) * (.92h + n3 * .16h);
+            half3 g = lerp(packed, gravel, smoothstep(.55h, .80h, n1 * .55h + n3 * .45h) * .6h);
+            // trodden earth along the ring road (it runs where the square's ramp is half way)
+            half ringBand = saturate(core * (1.0h - core) * 4.0h);
+            g *= 1.0h - ringBand * .16h * (.6h + n2 * .4h);
+
+            // flagstones in running bond, about one metre, antialiased joints; fades out once a stone is under ~3 px
+            float2 cellUv = xz / float2(.062, .044);
+            float row = floor(cellUv.y);
+            cellUv.x += frac(row * .5) + SE_Hash(float2(row, 3.7)) * .3;
+            float2 id = floor(cellUv), f = frac(cellUv);
+            float2 fw = max(xzFw / float2(.062, .044), 1e-4);
+            float2 dEdge = min(f, 1.0 - f);
+            half jointK = (half)(1.0 - saturate(min((dEdge.x - .06) / fw.x, (dEdge.y - .08) / fw.y) + .5));
+            half visible = 1.0h - smoothstep(.18h, .45h, (half)max(fw.x, fw.y));
+            half stoneH = (half)SE_Hash(id);
+            half3 stone = lerp(half3(.30h, .29h, .27h), half3(.42h, .40h, .36h), stoneH) * (.88h + grain * .24h);
+            stone = lerp(stone, stone * half3(1.06h, .98h, .88h), smoothstep(.75h, .95h, (half)SE_Hash(id + 17.3)) * .6h);   // a few warm sandstone flags
+            // where paving lies: the square, plus broken patches near the lots; stones missing at the patch edges
+            half paveField = core * .95h + (n1 - .5h) * .55h + (n2 - .5h) * .25h + inside * .18h - .08h;
+            pave = smoothstep(.42h, .56h, paveField);
+            half missing = step(paveField - .42h, (half)SE_Hash(id + 41.0) * .22h);   // ragged, stone-by-stone patch edge
+            pave *= 1.0h - missing * visible;
+            half3 joint = lerp(packed * .62h, turf * .72h, saturate(.35h + (1.0h - core) * .5h));
+            half3 paving = lerp(stone, joint, jointK);
+            paving = lerp(g * .95h, paving, visible);
+            paving *= 1.0h - smoothstep(.58h, .80h, n3) * .10h;   // grime and old stains
+            g = lerp(g, paving, pave);
+
+            // worn turf creeping in from the edge and in patches through the town, sparing the paving
+            half creep = (1.0h - inside) * 1.25h + (n1 - .5h) * .6h + (n3 - .5h) * .22h + (1.0h - core) * .22h - ringBand * .25h;
+            green = smoothstep(.34h, .62h, creep) * (1.0h - pave * .85h);
+            half3 weeds = turf * lerp(half3(1.02h, 1.0h, .86h), half3(.92h, .98h, .88h), n2);   // tired, slightly yellowed
+            return lerp(g, weeds, green);
+        }
         ENDHLSL
 
         Pass
@@ -162,7 +216,7 @@ Shader "SE/Terrain"
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHTS
             #pragma multi_compile_fog
 
-            struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; half4 color : COLOR; };
+            struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; half4 color : COLOR; half4 biome : TEXCOORD0; };
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
@@ -170,6 +224,7 @@ Shader "SE/Terrain"
                 half3 normalWS : TEXCOORD1;
                 half4 color : TEXCOORD2;
                 float fogCoord : TEXCOORD3;
+                half3 biome : TEXCOORD4;   // biome material weights: x desert, y tundra, z marsh (ChunkMeshJob.HexBiome)
             };
 
             Varyings vert(Attributes v)
@@ -178,6 +233,7 @@ Shader "SE/Terrain"
                 o.positionWS = TransformObjectToWorld(v.positionOS);
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
                 o.color = v.color;
+                o.biome = v.biome.xyz;
                 o.positionCS = TransformWorldToHClip(o.positionWS);
                 o.fogCoord = ComputeFogFactor(o.positionCS.z);
                 return o;
@@ -302,6 +358,61 @@ Shader "SE/Terrain"
                 // cavity: the hollows between tussocks hold shade
                 albedo *= lerp(1.0h, .88h + clump * .12h, grassy * (1.0h - worn));
 
+                // Biome materials (world round 3, maps request: arid maps carry DESERT, boreal TUNDRA, wetland MARSH).
+                // The weights blend across hex edges like the colour, so each material fades in at its border.
+                half3 bw = saturate(i.biome);
+                half2 biomeGrad = 0;
+                half wetBiome = 0;
+                UNITY_BRANCH if (bw.x + bw.y + bw.z > .004h)
+                {
+                    if (bw.x > .004h)
+                    {
+                        // DESERT: sand with broad dune swells (light on the crests, darker troughs), reddish streaks,
+                        // meandering wind ripples close in and pale gravel pans with scattered stones
+                        half dune = m1 * .6h + m2 * .4h;
+                        half3 sand = palette * lerp(half3(.86h, .84h, .82h), half3(1.08h, 1.05h, 1.0h), smoothstep(.30h, .72h, dune));
+                        sand *= lerp(half3(1, 1, 1), half3(1.07h, .99h, .88h), smoothstep(.55h, .82h, tone) * .55h);
+                        float2 rd = float2(.80, .60);
+                        float ph = dot(xz, rd) * 26.0 + (m3 - .5) * 9.0 + (clump - .5) * 3.0;
+                        half rip = (half)sin(ph);
+                        half ripK = microDetail * saturate(1.0h - slope * 2.5h);
+                        sand *= 1.0h + rip * .05h * ripK;
+                        biomeGrad += (half2)(rd * cos(ph)) * .12h * ripK * bw.x;
+                        half pan = smoothstep(.70h, .84h, patch + (grain - .5h) * .22h);
+                        sand = lerp(sand, earth * half3(1.62h, 1.42h, 1.12h) * (.8h + grain * .4h), pan * .5h);
+                        sand = lerp(sand, half3(.13h, .11h, .09h), saturate((grain - .80h) * 6.0h) * microDetail * .5h);
+                        albedo = lerp(albedo, sand * (.92h + grain * .16h), bw.x);
+                        biomeGrad += hummockGrad * .10h * bw.x;
+                    }
+                    if (bw.y > .004h)
+                    {
+                        // TUNDRA: dark olive moss in the damp, pale lichen crusts on the rises, frost-heaved stones and
+                        // old snow lingering in the hollows whatever the weather; a cold cast over all of it
+                        half3 moss = palette * half3(.74h, .84h, .66h);
+                        half3 lichen = palette * half3(1.20h, 1.19h, 1.08h);
+                        half3 tund = lerp(moss, palette, smoothstep(.35h, .62h, clump));
+                        tund = lerp(tund, lichen, smoothstep(.60h, .76h, patch + (grain - .5h) * .3h) * .8h);
+                        tund = lerp(tund, half3(.26h, .26h, .25h) * (.8h + grain * .4h), saturate((grain - .74h) * 5.0h) * microDetail * .6h);
+                        half lingering = smoothstep(.64h, .74h, m2 * .7h + (1.0h - dry) * .2h + (tone - .5h) * .2h) * saturate(1.0h - slope * 2.0h);
+                        tund = lerp(tund, half3(.78h, .80h, .84h), lingering * .85h);
+                        tund *= half3(.96h, .98h, 1.02h);
+                        albedo = lerp(albedo, tund, bw.y);
+                        biomeGrad += tussockGrad * .07h * bw.y;
+                    }
+                    if (bw.z > .004h)
+                    {
+                        // MARSH: wet black-brown peat, yellow-green reed beds in clumps, and standing water in the low
+                        // ground (fed to the surface weather as wetness, so the hollows hold sky-mirroring pools)
+                        half low = smoothstep(.52h, .66h, m1 * .55h + m3 * .45h + (.6h - (half)wp.y) * .15h);
+                        half3 peat = palette * half3(.58h, .56h, .48h);
+                        half3 reeds = palette * half3(1.04h, 1.08h, .76h) * lerp(.8h, 1.15h, clump);
+                        half reedK = smoothstep(.45h, .70h, clump + (grain - .5h) * .3h) * (1.0h - low);
+                        albedo = lerp(albedo, lerp(peat, reeds, reedK), bw.z);
+                        wetBiome = bw.z * lerp(.65h, 1.0h, low);
+                        biomeGrad += tussockGrad * .09h * reedK * bw.z;
+                    }
+                }
+
                 half3 weights = pow(abs(n), 4);
                 weights /= max(dot(weights, half3(1, 1, 1)), .001h);
                 half3 rock = GroundPhoto(wp.zy * .73, 2u) * weights.x
@@ -315,7 +426,17 @@ Shader "SE/Terrain"
                 float4 gf = SE_Ground(wp);
                 half3 aggregate = GroundPhoto(p * 1.26, 3u);
                 half district = smoothstep(.24h, .88h, gf.r) * (1.0h - steep);
-                albedo = lerp(albedo, lerp(earth, aggregate, .54h), district * .74h);
+                // env-art 2026-12-12: urban hexes get the old-town ground (packed earth, broken paving, turf creeping
+                // in toward the hex edges) instead of a flat aggregate wash
+                half townPave = 0;
+                float2 xzFw = abs(gdx) + abs(gdy);
+                UNITY_BRANCH if (district > .003h)
+                {
+                    half tPave, tGreen;
+                    half3 town = SE_TownGround(xz, xzFw, albedo, earth, aggregate, district * .6h, 0, grain, tPave, tGreen);
+                    albedo = lerp(albedo, town, district * .85h);
+                    townPave = tPave * district;
+                }
 
                 // Base compounds: compacted gravel aprons that grow with tier, concrete paving from
                 // tier 2 (wider at tier 3) and the headquarters plaza. Abandoned compounds keep weeds.
@@ -324,13 +445,31 @@ Shader "SE/Terrain"
                 if (territoryOn)
                 {
                     half4 bg = SAMPLE_TEXTURE2D_LOD(_SE_BaseGroundTex, sampler_SE_TerritoryTex, SE_MapUV(wp), 0);
-                    if (bg.r > .01h)
+                    UNITY_BRANCH if (bg.r > .01h && bg.a < .6h)
+                    {
+                        // env-art 2026-12-12: an unclaimed (abandoned) compound is an old town, not a gravel disc: town
+                        // ground with a wide, ragged, mostly green edge that blends into the countryside
+                        half ragged = (SE_Noise(wp.xz * .85 + 1.7) - .5h) * .30h + (SE_Noise(wp.xz * 1.9) - .5h) * .16h + (SE_Noise(wp.xz * 6.1) - .5h) * .06h;
+                        half townMask = smoothstep(.34h, .62h, bg.r + ragged) * (1.0h - steep * .7h);
+                        half inside = saturate((bg.r - .5h) * 2.2h + ragged);
+                        half core = saturate(bg.g / .55h);
+                        half tPave, tGreen;
+                        half3 town = SE_TownGround(xz, xzFw, albedo, earth, aggregate, inside, core, grain, tPave, tGreen);
+                        albedo = lerp(albedo, town, townMask);
+                        townPave = max(townPave, tPave * townMask);
+                        // only the paving is flat and keeps battle scars off; packed earth and turf churn like land
+                        apron = townMask * tPave * .85h;
+                    }
+                    else if (bg.r > .01h)
                     {
                         half ragged = (SE_Noise(wp.xz * 1.9) - .5h) * .26h + (SE_Noise(wp.xz * 6.1) - .5h) * .10h;
                         apron = smoothstep(.44h, .60h, bg.r + ragged) * (1.0h - steep * .7h);
                         half keep = bg.a;
                         half tierN = bg.b * 3.0h;
-                        half3 gravel = lerp(earth, aggregate, .78h) * lerp(.95h, 1.15h, m3) * half3(1.04h, 1.02h, .96h);
+                        // base-art 2026-12-13: a used verge of dirty gravel and trodden earth with darker wheel-worn
+                        // patches (it was a pale beige ring that framed the base slab)
+                        half3 gravel = lerp(earth, aggregate, .50h) * lerp(.80h, 1.0h, m3) * half3(1.0h, .98h, .93h);
+                        gravel = lerp(gravel, earth * half3(.78h, .74h, .68h), smoothstep(.45h, .70h, (half)SE_Noise(wp.xz * 1.3 + 4.1)) * .55h);
                         float2 cell = wp.xz / .46;
                         float2 f = abs(frac(cell) - .5);
                         half seam = smoothstep(.465h, .495h, (half)max(f.x, f.y));
@@ -340,7 +479,9 @@ Shader "SE/Terrain"
                         half paved = smoothstep(pavedEdge, pavedEdge + .08h, bg.r + ragged * .4h) * saturate(tierN - 1.0h) * step(.6h, keep);
                         paved = max(paved, smoothstep(.45h, .62h, bg.g + ragged * .3h) * keep);
                         half3 apronAlbedo = lerp(lerp(albedo, gravel, .55h), gravel, keep);
-                        apronAlbedo = lerp(apronAlbedo, concrete, paved);
+                        // base-art 2026-12-13: a held base's slab is the draped yard overlay (SEBaseYard.hlsl); paving here only showed as a
+                        // pale ring round its ragged rim, so the verge stays dirt and gravel, a little more trodden toward the base
+                        apronAlbedo = lerp(apronAlbedo, apronAlbedo * .90h, paved);
                         // a darker trodden berm where the apron meets the land
                         half berm = saturate(apron * (1.0h - apron) * 4.0h);
                         albedo = lerp(albedo, apronAlbedo, apron) * (1.0h - berm * .10h);
@@ -348,8 +489,15 @@ Shader "SE/Terrain"
                 }
 
                 // No-man's land: the old flat darkening, now torn into clods and furrows.
-                half scar = saturate(gf.g);
                 half clod = SE_Noise(wp.xz * 9.0) * .6h + SE_Noise(wp.xz * 23.0 + 7.7) * .4h;
+                // World round 3: the battle-damage mask. Craters, blasts, scorches and tank traffic stamped on the GPU
+                // add up, so a shelled field reads as one stretch of torn, scorched ground with ragged, clod-broken
+                // edges, on top of the per-hex no-man's land the server reports.
+                half2 dmg = 0;
+                if (_SE_DamageOn > .5) dmg = (half2)SAMPLE_TEXTURE2D_LOD(_SE_DamageTex, sampler_SE_DamageTex, SE_MapUV(wp), 0).rg;
+                half churnMask = smoothstep(.06h, .5h, dmg.r + (clod - .5h) * .22h);
+                half scorchMask = smoothstep(.08h, .55h, dmg.g + (clod - .5h) * .3h);
+                half scar = saturate(max(gf.g, churnMask * (1.0h - apron)));
                 half3 churned = earth * half3(.64h, .61h, .56h) * lerp(.70h, 1.25h, clod);
                 albedo = lerp(albedo, churned, scar * .85h);
                 // Crater bowls (the damage mesh tints its depression toward soil): torn soil inside,
@@ -362,21 +510,27 @@ Shader "SE/Terrain"
                 half3 debris = lerp(aggregate * half3(.85h, .82h, .78h), rock, .35h) * lerp(.75h, 1.25h, SE_Noise(wp.xz * 31.0));
                 albedo = lerp(albedo, churned * .85h, soilness * .6h);
                 albedo = lerp(albedo, scorched, core * .55h);
+                albedo = lerp(albedo, scorched * lerp(1.0h, 1.6h, clod), scorchMask * (1.0h - apron) * .6h);
                 albedo = lerp(albedo, debris, rim * smoothstep(.45h, .75h, clod) * .7h);
 
                 half woodland = saturate((i.color.g - i.color.r) * 7.0h);
                 albedo = lerp(albedo, earth * half3(.82h, .93h, .73h), woodland * nearDetail * .26h * (1.0h - apron));
                 half damp = smoothstep(.60h, .85h, m2) * vegetated * .5h;
                 // ground under falling rain is wet at once (regional rain, WeatherField); the server's wetness builds up slowly
-                half wet = saturate(max(max(_SE_Wetness, gf.b), SE_WeatherAt(wp.xz).g * .85h) + damp * .35h);
-                albedo *= 1.0h - wet * .18h;
+                half wet = saturate(max(max(max(_SE_Wetness, gf.b), SE_WeatherAt(wp.xz).g * .85h), wetBiome) + damp * .35h);
+                // surface weather (world: weather pass 2026-12-12, SEWeatherSurface.hlsl): wet darkening by porosity,
+                // puddles in level hollows with rain rings, lying snow; replaces the flat 18 % darkening
+                half3 swN = n;
+                SESurfaceWeather sw = SE_SurfaceWeather(albedo, swN, wp, wet, lerp(1.0h, .5h, saturate(steep + district * .3h + townPave * .5h)), 1.0h - steep);
+                n = swN;
+                wet = sw.wet;
 
                 half relief = lerp(grassLuma, rockLuma, steep);
                 n = SE_Relief(wp, n, relief, .00012h + steep * .00050h);
                 // Ground relief from the filtered gradients: broad hummocks everywhere on land, tussocks on grass and
                 // grain close in, so the low sun catches the ground instead of a flat wash. Paving stays flat.
-                half land = (half)i.color.a * (1.0h - apron) * (1.0h - district * .7h);
-                half2 groundGrad = hummockGrad * .10h + tussockGrad * (.05h + grassy * (.08h + nearDetail * .10h)) * (1.0h - worn * .5h) + grainGrad * .12h;
+                half land = (half)i.color.a * (1.0h - apron) * (1.0h - max(townPave, district * .3h));
+                half2 groundGrad = hummockGrad * .10h + tussockGrad * (.05h + grassy * (.08h + nearDetail * .10h)) * (1.0h - worn * .5h) + grainGrad * .12h + biomeGrad;
                 n = normalize(n + half3(-groundGrad.x, 0, -groundGrad.y) * land * (1.0h - steep * .6h));
                 UNITY_BRANCH if (nearOn)
                 {
@@ -393,7 +547,8 @@ Shader "SE/Terrain"
                 Light sun = GetMainLight();
                 half sheen = pow(saturate(dot(n, normalize(sun.direction + viewDir))), 80.0h) * wet * .12h;
                 color += sun.color * sheen;
-                color *= 1.0h - SE_CloudShadow(wp);
+                color += SE_WetSheen(sw, n, wp);   // puddles mirror the sky and glint (SEWeatherSurface.hlsl)
+                // cloud shadows: applied to the sun inside SE_Shade (weather fix 2026-12-13), so decals, units and buildings share them
 
                 // Territory: a soft glowing line in the owner's team colour with a faint inward wash.
                 // Thin and quiet up close, wider and clearer at strategic zoom. The distance field runs along

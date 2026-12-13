@@ -204,21 +204,35 @@ namespace SE.Runtime.Cities
             float deck = RoadCurve.Deck(world, tile, -1, -1);
             bool country = !world.IsUrban(tile) && style != StreetStyle.Service;
             var road = StreetColor(tile, -1, cls, false);
+            // roads art 2026-12-13: a country junction is drawn in the road bands' own shading (SERoads.hlsl, disc flag)
+            var kind = style == StreetStyle.Rural ? SurfaceKind.Soil : SurfaceKind.Asphalt;
             if (!OverWater(at))
             {
-                if (country) GroundDisc(at, radius * 1.42f, deck, -.003f, new float3(.50f, .47f, .40f), SurfaceKind.Soil);
-                GroundDisc(at, radius * 1.12f, deck, -.002f,
-                    style == StreetStyle.Rural ? new float3(.47f, .46f, .39f) : country ? new float3(.44f, .43f, .40f) : road * 1.10f,
-                    style == StreetStyle.Rural || country ? SurfaceKind.Soil : SurfaceKind.Concrete);
-                if (pavement) GroundDisc(at, radius + .046f, deck, -.0015f, new float3(.62f, .62f, .58f), SurfaceKind.Concrete);
+                if (country) GroundDisc(at, radius * 2f, deck, -.003f, VergeColor(style), RoadSurface(kind, RoadVerge | RoadDisc));
+                else
+                {
+                    GroundDisc(at, radius * 1.12f, deck, -.002f, style == StreetStyle.Rural ? new float3(.47f, .46f, .39f) : road * 1.10f,
+                        style == StreetStyle.Rural ? SurfaceKind.Soil : SurfaceKind.Concrete);
+                    if (pavement) GroundDisc(at, radius + .046f, deck, -.0015f, new float3(.62f, .62f, .58f), SurfaceKind.Concrete);
+                }
             }
             // above the street surface and its wheel ruts, below the painted lines (which stop at the mouth)
-            GroundDisc(at, radius, deck, .001f, road, style == StreetStyle.Rural ? SurfaceKind.Soil : SurfaceKind.Asphalt);
+            GroundDisc(at, radius, deck, .001f, road, country ? RoadSurface(kind, RoadDisc) : kind);
         }
+
+        // roads art 2026-12-13: surface flags read by SERoads.hlsl (GroundOverlay); the low four bits stay the kind
+        const int RoadBand = 128, RoadVerge = 256, RoadRuined = 512, RoadDisc = 1024, RoadDeck = 2048;
+        static SurfaceKind RoadSurface(SurfaceKind kind, int flags) => (SurfaceKind)((int)kind | RoadBand | flags);
+        /// <summary>The verge band's base tone (gravel shoulder; the grass is the terrain, the ditch the shader's own).</summary>
+        static float3 VergeColor(StreetStyle style) => style == StreetStyle.Rural ? new float3(.50f, .46f, .38f) : new float3(.50f, .48f, .43f);
 
         // A single welded ribbon follows the same curves as traffic. Its cross-section
         // samples the terrain; a road on a slope is no longer a staircase of floating boxes.
-        void StreetRibbon(int tile, float2 start, float2 control, float2 end, int cls, bool broken, int na, int nb)
+        // roads art 2026-12-13: outside town the road is two flagged bands (a verge band under the carriageway band)
+        // shaded by SERoads.hlsl: rutted dirt tracks with a grassy crown, cracked and patched country asphalt with
+        // gravel shoulders, grass verges and ditches, worn by shelling; over water the deck is flagged too and the
+        // structure is the Blender bridge kit (CityRenderer.Bridges.cs). endPier: this piece draws the pier at its end.
+        void StreetRibbon(int tile, float2 start, float2 control, float2 end, int cls, bool broken, int na, int nb, bool endPier = false)
         {
             const int samples = 12;
             var style = StyleOf(tile, cls);
@@ -229,6 +243,22 @@ namespace SE.Runtime.Cities
             bool country = !world.IsUrban(tile) && style != StreetStyle.Rail && style != StreetStyle.Service;
             var curb = new float3(.59f, .60f, .57f);
             var pavement = new float3(.62f, .62f, .58f);
+            var kind = style == StreetStyle.Rural ? SurfaceKind.Soil : SurfaceKind.Asphalt;
+            bool anySpan = false;
+            for (int step = 0; step <= samples; step++)
+                bridgePoint[step] = RoadCurve.Bezier(start, control, end, step / (float)samples, out _);
+            // a span is the road over water, or held clear of the ground by the deck (a crossing's deck is level with its
+            // highest bank, RoadCurve.SpanLevel, so a valley crossing is a viaduct): both get a deck and the bridge kit
+            for (int step = 0; step < samples; step++)
+            {
+                var m = (bridgePoint[step] + bridgePoint[step + 1]) * .5f;
+                anySpan |= bridgeSpan[step] = OverWater(m) || !float.IsNegativeInfinity(deck) && RoadCurve.Height(world, deck, m.x, m.y) - Ground(m.x, m.y) > BridgeLift;
+            }
+            // one dry step between two spans is still bridge (no abutment pair in the middle of a crossing)
+            for (int step = 1; step < samples - 1; step++)
+                if (!bridgeSpan[step] && bridgeSpan[step - 1] && bridgeSpan[step + 1]) bridgeSpan[step] = true;
+            bool kit = anySpan && BridgeKit;
+            bool damaged = kit && world.BridgeDamaged(tile, na);
             for (int step = 0; step < samples; step++)
             {
                 float u0 = step / (float)samples, u1 = (step + 1) / (float)samples;
@@ -236,43 +266,51 @@ namespace SE.Runtime.Cities
                 var b = RoadCurve.Bezier(start, control, end, u1, out var tb);
                 ta = math.normalizesafe(ta, end - start); tb = math.normalizesafe(tb, end - start);
                 var sa = new float2(-ta.y, ta.x); var sb = new float2(-tb.y, tb.x);
-                bool span = OverWater((a + b) * .5f);
-                if (broken && step >= 4 && step <= 7) continue;
+                bool span = bridgeSpan[step];
+                bool gap = broken && BrokenStep(step);
+                // a destroyed country road is cratered and broken up, not cut out; town streets and bridges keep the gap
+                if (gap && (span || !country)) continue;
                 if (style == StreetStyle.Rail)
                 {
-                    RoadStrip(a, b, sa, sb, -half * 1.20f, half * 1.20f, deck, 0, new float3(.43f, .42f, .39f), SurfaceKind.Concrete);
+                    if (!(span && kit)) RoadStrip(a, b, sa, sb, -half * 1.20f, half * 1.20f, deck, 0, new float3(.43f, .42f, .39f), SurfaceKind.Concrete);
+                    else RoadStrip(a, b, sa, sb, -half * 1.20f, half * 1.20f, deck, 0, new float3(.34f, .32f, .29f), SurfaceKind.Soil);   // ballast on the truss deck
                     RoadStrip(a, b, sa, sb, -half * .48f, -half * .35f, deck, .008f, new float3(.49f), SurfaceKind.Armor);
                     RoadStrip(a, b, sa, sb, half * .35f, half * .48f, deck, .008f, new float3(.49f), SurfaceKind.Armor);
                     if (step % 2 == 0)
                         RoadStrip(a, math.lerp(a, b, .18f), sa, sb, -half, half, deck, .003f, new float3(.36f, .32f, .27f), SurfaceKind.Plain);
                     continue;
                 }
+                int ruin = gap ? RoadRuined : 0;
                 if (!span)
                 {
-                    float wobble = Mathf.Sin((a.x + a.y) * 8 + tile) * .022f;
                     if (country)
+                        RoadStrip(a, b, sa, sb, -half * 2f, half * 2f, deck, -.003f, VergeColor(style), RoadSurface(kind, RoadVerge | ruin));
+                    else
                     {
-                        // Roads across open land (the generated links between bases) sit in a dusty
-                        // gravel verge that frays into the field, not on a kerbed concrete apron.
-                        float verge = half * (1.46f + wobble * 2f);
-                        RoadStrip(a, b, sa, sb, -verge, verge, deck, -.003f, new float3(.50f, .47f, .40f), SurfaceKind.Soil);
+                        float wobble = Mathf.Sin((a.x + a.y) * 8 + tile) * .022f;
+                        float shoulder = half * (1.14f + wobble);
+                        RoadStrip(a, b, sa, sb, -shoulder, shoulder, deck, -.002f,
+                            style == StreetStyle.Rural ? new float3(.47f, .46f, .39f) : road * 1.10f,
+                            style == StreetStyle.Rural ? SurfaceKind.Soil : SurfaceKind.Concrete);
                     }
-                    float shoulder = half * (1.14f + wobble);
-                    RoadStrip(a, b, sa, sb, -shoulder, shoulder, deck, -.002f,
-                        style == StreetStyle.Rural ? new float3(.47f, .46f, .39f) : country ? new float3(.44f, .43f, .40f) : road * 1.10f,
-                        style == StreetStyle.Rural || country ? SurfaceKind.Soil : SurfaceKind.Concrete);
                 }
-                RoadStrip(a, b, sa, sb, -half, half, deck, 0, road, style == StreetStyle.Rural ? SurfaceKind.Soil : SurfaceKind.Asphalt);
-                if (!span && style == StreetStyle.Rural)
+                if (span && kit)
+                {
+                    // the deck: planks on a timber bridge, asphalt on the others; the structure is the kit's
+                    var deckColor = style == StreetStyle.Rural ? new float3(.44f, .35f, .25f) : road;
+                    RoadStrip(a, b, sa, sb, -half, half, deck, 0, deckColor,
+                        RoadSurface(style == StreetStyle.Rural ? SurfaceKind.Plain : SurfaceKind.Asphalt, RoadDeck | (damaged || broken ? RoadRuined : 0)));
+                    continue;
+                }
+                RoadStrip(a, b, sa, sb, -half, half, deck, 0, road,
+                    country ? RoadSurface(kind, ruin) : style == StreetStyle.Rural ? SurfaceKind.Soil : SurfaceKind.Asphalt);
+                if (!span && !country && style == StreetStyle.Rural)
                     for (int side = -1; side <= 1; side += 2)   // wheel ruts worn into the track
                         RoadStrip(a, b, sa, sb, side * half * .56f - half * .12f, side * half * .56f + half * .12f, deck, .0008f, road * .74f, SurfaceKind.Soil);
                 // inside a junction mouth the kerbs, pavements and painted lines give way to the crossing street
                 bool mouth = Cleared((a + b) * .5f);
-                if (!span && !mouth && country && style != StreetStyle.Rural && cls >= 2)
-                    for (int side = -1; side <= 1; side += 2)   // painted edge lines keep a country road crisp from above
-                        RoadStrip(a, b, sa, sb, side * (half - .016f) - .003f, side * (half - .016f) + .003f, deck, .0012f, new float3(.80f, .79f, .72f), SurfaceKind.Plain);
-                if (!mouth && cls >= 2 && style != StreetStyle.Service && style != StreetStyle.Rural && step % 4 < 2)
-                    RoadStrip(a, b, sa, sb, -.002f, .002f, deck, .0012f, new float3(.71f, .70f, .62f), SurfaceKind.Plain);
+                if (!mouth && cls >= 2 && style != StreetStyle.Service && style != StreetStyle.Rural && step % 4 < 2 && !gap)
+                    RoadStrip(a, b, sa, sb, -.002f, .002f, deck, .0012f, new float3(.71f, .70f, .62f), country ? RoadSurface(SurfaceKind.Plain, 0) : SurfaceKind.Plain);
                 if (sidewalks && !span && !mouth)
                     for (int side = -1; side <= 1; side += 2)
                     {
@@ -281,12 +319,11 @@ namespace SE.Runtime.Cities
                         lo = side < 0 ? -half - .048f : half + .012f;
                         RoadStrip(a, b, sa, sb, lo, lo + .036f, deck, .005f, pavement, SurfaceKind.Concrete);
                         if (step % 3 == 1)
-                            RoadStrip(a, math.lerp(a, b, .018f), sa, sa, lo, lo + .036f, deck, .0055f, pavement * .82f, SurfaceKind.Plain);
+                            RoadStrip(a, math.lerp(a, b, .18f), sa, sa, lo, lo + .036f, deck, .0055f, pavement * .82f, SurfaceKind.Plain);
                     }
                 if (span)
                 {
-                    // A bridge has visible structural depth, not a ground ribbon
-                    // that happens to pass across the riverbed.
+                    // (no kit models loaded) the old code-built crossing: a slim deck with sides, parapets and piers
                     foreach (int side in new[] { -1, 1 })
                     {
                         var pa = a + sa * (half * side); var pb = b + sb * (half * side);
@@ -296,8 +333,6 @@ namespace SE.Runtime.Cities
                         else streetGeometry.At(-.03f, SurfaceKind.Concrete).Quad(bottomB, bottomA, topA, topB, new Color(.45f, .46f, .43f));
                         streetQuads++;
                     }
-                    // A crossing has one slim deck, parapets and occasional piers.
-                    // Dry approaches retain a normal grounded road cross-section.
                     for (int side = -1; side <= 1; side += 2)
                     {
                         float edge = side * (half + .008f);
@@ -313,6 +348,7 @@ namespace SE.Runtime.Cities
                     }
                 }
             }
+            if (kit) BridgeStructure(tile, na, cls, deck, half, broken, damaged, endPier);
         }
     }
 }

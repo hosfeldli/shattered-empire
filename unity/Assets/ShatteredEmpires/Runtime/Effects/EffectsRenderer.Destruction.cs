@@ -18,7 +18,7 @@ namespace SE.Runtime.Effects
         // rubble and vehicle fragments settle into the ground and are gone two minutes after they fell
         const float RubbleHold = 45f, RubbleFade = 75f;
         const byte StageCollapse = 0, StageSecondary = 1;
-        const byte EmitterSmoke = 0, EmitterFire = 1, EmitterWreck = 2;
+        const byte EmitterSmoke = 0, EmitterFire = 1, EmitterWreck = 2, EmitterAcid = 3;
 
         struct Pending { public float At, Scale, Floor; public float3 Point; public byte Kind; }
         struct Emitter { public float3 Point; public float Size, Age, Life, Next; public byte Kind; }
@@ -31,6 +31,26 @@ namespace SE.Runtime.Effects
 
         float GroundOr(float3 p) => GroundAt != null ? GroundAt(p.x, p.z) : p.y;
 
+        static readonly System.Collections.Generic.Dictionary<string, float> buildingRadius = new System.Collections.Generic.Dictionary<string, float>();
+
+        /// <summary>
+        /// A building type's footprint radius (map units) from the walls the city renderer recorded for it
+        /// (CityRenderer.Footprints), so a collapse throws dust and rubble as wide as the building really is.
+        /// Cached per type once its footprint is known; fallback when the type has not been drawn yet.
+        /// </summary>
+        public static float BuildingRadius(string type, float fallback)
+        {
+            if (string.IsNullOrEmpty(type)) return fallback;
+            if (buildingRadius.TryGetValue(type, out float r)) return r;
+            if (!SE.Runtime.Cities.CityRenderer.Footprints.TryGetValue(type, out var rects) || rects.Count == 0) return fallback;
+            float reach = 0f;
+            foreach (var f in rects)
+                reach = math.max(reach, math.sqrt(f.X * f.X + f.Z * f.Z) + math.sqrt(f.HalfW * f.HalfW + f.HalfD * f.HalfD));
+            r = math.clamp(reach * .85f, .12f, 1.2f);
+            buildingRadius[type] = r;
+            return r;
+        }
+
         /// <summary>
         /// A building collapsing at a map point (e.g. the server's 'demolish' event, or a building destroyed).
         /// scale: the building's footprint radius in map units (about .15 for a hut, .3 a block, .6 a works).
@@ -42,7 +62,7 @@ namespace SE.Runtime.Effects
             var g = new float3(point.x, floor, point.z);
             Blast?.Invoke(g, r * 2f);
             FlashLight(g + new float3(0, .08f, 0), .4f + r);
-            Shake = Mathf.Max(Shake, .1f + r * .25f);
+            ShakeAt(g, .1f + r * .25f);
             // the structure gives way: a dense dust wave bursts out along the ground from its base
             int ring = 7 + (int)(r * 10);   // smoke pass: was 10 + 14r puffs living 3.5-6 s
             for (int k = 0; k < ring; k++)
@@ -97,7 +117,7 @@ namespace SE.Runtime.Effects
                     .008f + R() * .012f, 1.8f + R(), new float3(.42f, .4f, .37f), floor);
             }
             SpillRubble(g, r * .9f, 5 + (int)(r * 10), false);
-            Shake = Mathf.Max(Shake, .04f + r * .06f);
+            ShakeAt(g, .04f + r * .06f);
         }
 
         /// <summary>
@@ -105,12 +125,26 @@ namespace SE.Runtime.Effects
         /// a scorched patch with scattered fragments, and a wreck that burns and cooks off a few secondary explosions.
         /// scale: the vehicle's size class (about .2 for a tank, .12 a light vehicle).
         /// </summary>
-        public void VehicleDestroyed(float3 point, float yaw, float scale)
+        /// <remarks>variant (server kill 'dv', world pass 2026-12-12): 0 a plain kill, 2 a burning wreck (fire and a long
+        /// oily plume for one and a half to two minutes), 4 a turret pop: the ammunition goes up in a tall fireball, the
+        /// turret is thrown high and several cook-offs follow.</remarks>
+        public void VehicleDestroyed(float3 point, float yaw, float scale, int variant = 0)
         {
             float k = math.clamp(scale / .2f, .5f, 1.6f);
             float floor = GroundOr(point);
             var g = new float3(point.x, floor, point.z);
             Explosion(g + new float3(0, .03f, 0), .85f * k);
+            if (variant == 4)
+            {
+                // the magazine: a column of fire out of the turret ring, white at its root
+                for (int i = 0; i < 6; i++)
+                    Emit(g + new float3(0, .06f * k + i * .05f * k, 0), new float3((R() - .5f) * .08f, .9f + R() * .6f, (R() - .5f) * .08f) * k,
+                        .05f * k, .22f * k, .35f + R() * .25f, new float3(1f, .9f, .6f), new float3(.9f, .3f, .05f), .95f, true, 2.4f, 1.6f, -.2f);
+                float lift = yaw + (R() - .5f) * 1.2f;
+                EmitDebris(g + new float3(0, .1f * k, 0), new float3(math.sin(lift) * .25f, 3.4f, math.cos(lift) * .25f) * k, .04f * k, 4f, new float3(.1f, .1f, .09f), floor);
+                FlashLight(g + new float3(0, .2f * k, 0), .8f * k);
+                ShakeAt(g, .16f * k);
+            }
             for (int i = 0; i < 9; i++)
             {
                 float a = R() * 6.283f;
@@ -124,8 +158,9 @@ namespace SE.Runtime.Effects
             EmitDebris(g + new float3(0, .08f * k, 0), new float3(math.sin(ta) * .35f, 2f, math.cos(ta) * .35f) * k, .036f * k, 3.2f, new float3(.12f, .12f, .11f), floor);
             Scorch(g, .24f * k);
             SpillRubble(g, .18f * k, 6 + (int)(k * 4), true);
-            AddEmitter(g + new float3(0, .04f, 0), .15f * k, 35f + R() * 25f, EmitterWreck);
-            int cookOffs = 1 + (int)(R() * 2.6f);
+            float burn = variant == 2 ? 90f + R() * 30f : variant == 4 ? 50f + R() * 25f : 35f + R() * 25f;
+            AddEmitter(g + new float3(0, .04f, 0), (variant == 2 ? .19f : .15f) * k, burn, EmitterWreck);
+            int cookOffs = variant == 4 ? 3 + (int)(R() * 3f) : 1 + (int)(R() * 2.6f);
             float at = 1.2f + R() * 1.5f;
             for (int i = 0; i < cookOffs; i++) { Schedule(StageSecondary, at, g, k, floor); at += 1.5f + R() * 4f; }
         }
@@ -144,13 +179,14 @@ namespace SE.Runtime.Effects
             for (int i = 0; i < 3; i++)
                 EmitDebris(g, new float3(R() - .5f, 1.2f + R(), R() - .5f) * .5f, .008f + R() * .008f, 1.5f, new float3(.22f, .21f, .19f), floor);
             FlashLight(g, .35f);
-            Shake = Mathf.Max(Shake, .05f);
+            ShakeAt(g, .05f);
         }
 
         /// <summary>A charred blast mark on the ground (fades out over three minutes, like the crater marks).</summary>
         public void Scorch(float3 p, float radius)
         {
             float y = GroundOr(p);
+            StampDamage(p, radius * 1.2f, .25f, .7f);   // battle-damage mask: scorched, torn ground that merges with its neighbours
             float shade = .2f + R() * .04f;   // burnt earth (a near-black disc read as a hole in the map)
             var d = InstanceData.TRS(MapSpace.W(new float3(p.x, y, p.z)) + new float3(0, .007f, 0), R() * 6.28f,
                 new float3(radius * 2f, 1, radius * 2f * (.75f + R() * .4f)) * MarkScale, MarkColor(new float3(shade, shade * .9f, shade * .78f), .8f));
@@ -180,6 +216,29 @@ namespace SE.Runtime.Effects
         {
             if (pendingCount >= MaxPending) return;
             pending[pendingCount++] = new Pending { At = delay, Point = point, Scale = scale, Floor = floor, Kind = kind };
+        }
+
+        /// <summary>
+        /// The nearest still-burning effect fire (a burning wreck or a collapse fire) within reach of a map point, for the
+        /// fire-crackle bed (world round 3). Scans the 48 emitters; no allocation.
+        /// </summary>
+        public float3? NearestFire(float3 focus, float reach)
+        {
+            float best = reach * reach; int found = -1;
+            for (int i = 0; i < emitterCount; i++)
+            {
+                ref var e = ref emitters[i];
+                if (e.Kind != EmitterFire && e.Kind != EmitterWreck) continue;
+                if (e.Age > e.Life * .8f) continue;   // all but out
+                float dx = e.Point.x - focus.x, dz = e.Point.z - focus.z;
+                if (viewPeriod > 0f) dx -= viewPeriod * math.round(dx / viewPeriod);
+                float d = dx * dx + dz * dz;
+                if (d < best) { best = d; found = i; }
+            }
+            if (found < 0) return null;
+            var p = emitters[found].Point;
+            if (viewPeriod > 0f) p.x = focus.x + (p.x - focus.x) - viewPeriod * math.round((p.x - focus.x) / viewPeriod);
+            return p;
         }
 
         void AddEmitter(float3 point, float size, float life, byte kind)
@@ -223,7 +282,7 @@ namespace SE.Runtime.Effects
                     new float3(math.cos(a) * .25f, .1f + R() * .12f, math.sin(a) * .25f) * (.5f + r),
                     (.12f + R() * .06f) * (.5f + r), .3f * (.5f + r), 3.5f + R() * 3f, new float3(shade, shade * .95f, shade * .88f), new float3(.6f, .58f, .55f), .55f, false, 0, .9f, .03f);
             }
-            Shake = Mathf.Max(Shake, .04f + r * .08f);
+            ShakeAt(g, .04f + r * .08f);
             Blast?.Invoke(g, r);
         }
 
@@ -248,29 +307,38 @@ namespace SE.Runtime.Effects
                 if (e.Next > 0) continue;
                 // fires die down and smoke thins over the emitter's life
                 float vigour = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.55f, 1f, e.Age / e.Life));
+                // world pass 2026-12-12: zoomed out, plumes billow larger so a burning base or a wrecked column still
+                // reads at strategic zoom (same particle count)
+                float plume = 1f + math.saturate((ViewDistance - 35f) / 110f) * 1.6f;
                 switch (e.Kind)
                 {
                     case EmitterSmoke:
                     {
                         e.Next = .42f + R() * .2f;   // smoke pass: a puff every .42-.62 s living 6.5-9.5 s (was .3-.45 s, 9-13 s)
-                        float g = .20f + R() * .07f;   // final pass: grey, not black (it stacked into sheets that hid units)
-                        Emit(e.Point + new float3((R() - .5f) * e.Size * .4f, 0, (R() - .5f) * e.Size * .4f), Wind * .06f + new float3(0, .16f + R() * .08f, 0),
-                            e.Size * (.5f + R() * .3f), e.Size * .55f, 6.5f + R() * 3f, new float3(g, g * .97f, g * .93f), new float3(.46f, .44f, .41f), .42f * vigour, false, 0, .3f, .045f);
+                        float g = .30f + R() * .07f;   // battle feel (2026-12-12): ash grey-brown that lightens as it thins (black blankets hid the town at mid zoom)
+                        Emit(e.Point + new float3((R() - .5f) * e.Size * .4f, 0, (R() - .5f) * e.Size * .4f), Wind * .1f + new float3(0, .2f + R() * .08f, 0),
+                            e.Size * (.45f + R() * .3f) * plume, e.Size * .6f * plume, 6.5f + R() * 3f, new float3(g, g * .96f, g * .9f), new float3(.6f, .58f, .55f), .32f * vigour, false, 0, .3f, .05f);
                         break;
                     }
                     case EmitterFire:
                         e.Next = .14f + R() * .06f;
                         Fire(e.Point, math.max(.05f, e.Size * vigour), false);
                         break;
+                    case EmitterAcid:
+                        // a Bloater's acid pool (EffectsRenderer.Blight): bubbles popping across it and a low caustic vapour
+                        e.Next = .09f + R() * .07f;
+                        AcidPoolTick(e.Point, e.Size, vigour);
+                        break;
                     default:
                     {
                         // a burning wreck: low flames and a thick, oily black plume
                         e.Next = .16f + R() * .08f;
                         if (vigour > .25f) Fire(e.Point, e.Size * vigour, true);
-                        float g = .13f + R() * .05f;   // dark oily smoke, but no longer a black sheet over the units
-                        // smoke pass: the plume puffs on ~65% of the beats and lives 4.5-6.5 s (was every beat, 6-9 s)
-                        if (R() < .65f) Emit(e.Point + new float3(0, .04f, 0), Wind * .08f + new float3((R() - .5f) * .03f, .2f + R() * .07f, (R() - .5f) * .03f),
-                            .05f, .14f, 4.5f + R() * 2f, new float3(g, g * .95f, g * .9f), new float3(.34f, .33f, .31f), .48f * vigour + .08f, false, 0, .35f, .05f);
+                        float g = .25f + R() * .05f;
+                        // battle feel (2026-12-12): the plume was a low black blob (dark, dense, short-lived). Now a dark oily
+                        // root that rises higher, widens and greys as it thins downwind, so a wreck reads as a burning column
+                        if (R() < .5f) Emit(e.Point + new float3(0, .04f, 0), Wind * .13f + new float3((R() - .5f) * .03f, .3f + R() * .08f, (R() - .5f) * .03f),
+                            .04f * plume, .2f * plume, 5f + R() * 2f, new float3(g, g * .95f, g * .9f), new float3(.56f, .54f, .5f), .24f * vigour + .05f, false, 0, .3f, .07f);
                         break;
                     }
                 }

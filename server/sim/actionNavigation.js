@@ -1,4 +1,5 @@
 import { H, N, T, W, isWater } from './constants.js';
+import { lateFields } from './lateFields.js';
 import { NB, WRAP, center, dist, disk } from './hex.js';
 import { MinHeap } from './world.js';
 import { readFileSync } from 'node:fs';
@@ -14,18 +15,26 @@ export const footprintOf = (type) => FOOTPRINTS[type] || null;
 // vehicles produced in the inner court can always leave (2026-11-16, Rowen: units stuck in bases).
 const SOLID = {};
 for (const [type, rects] of Object.entries(FOOTPRINTS)) SOLID[type] = rects.filter((r) => Math.min(r[2], r[3]) >= .06).map(([x, z, hw, hd, yaw]) => [x, z, hw - .03, hd - .03, yaw]);
-const solidFootprintOf = (type) => SOLID[type] || null;
+// Scale Phase 2, round 5: ActionNavigation's late fields (declared in its constructor)
+const NAV_LATE = Object.freeze(['wreckUsed', 'wreckOdd', 'wreckFlat', 'wreckCells', 'wreckVer', 'roadOnlyCache', 'ringMark', 'primeState', 'markWide',
+  'mark', 'laneCache', 'fastCost', 'failed', 'crowdRadii', 'crowd', 'crossTile', 'crossOdd', 'components', 'changeLog', 'centreCache', 'badSteps',
+  'astar', 'strict', 'softWrecks', 'batch', 'lastFail', 'budgetScale']);
 const NO_OWNER = -99;   // obstacleAt's skipOwner when no side's structures are skipped (owners are >= -1)
 /** The farthest solid wall corner of a building type from its origin (0 without recorded walls). */
 export const footprintReach = (type) => SOLID[type]?.length ? footprintPre(SOLID[type]).reach : 0;
 
 /** True if a disc of radius r at (x, z) touches any recorded wall of building b. */
 export function insideFootprint(b, rects, x, z, r) {
+  return insideFootprintPre(b, rects, footprintPre(rects), x, z, r);
+}
+// Scale Phase 2 (perf, exact): insideFootprint with the footprint's precomputed data passed in (obstacleAt takes it
+// from SOLID_PRE by building type instead of a WeakMap lookup per building per standing test); same arithmetic.
+function insideFootprintPre(b, rects, pre, x, z, r) {
   const dx = dxBetween(b.x, x), dz = z - b.z;
   // NAV_REDESIGN L0 (exact): the footprint's bounding reach (its farthest wall corner from the building's origin)
   // rejects a probe that cannot touch any wall before the rotation and per-wall tests; the walls' sines and cosines are
   // worked out once per footprint. Every probe that is tested gets the same arithmetic as before.
-  const pre = footprintPre(rects), reach = pre.reach + r;
+  const reach = pre.reach + r;
   if (dx * dx + dz * dz >= reach * reach) return false;
   const sn = Math.sin(b.yaw || 0), cs = Math.cos(b.yaw || 0);
   const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
@@ -51,12 +60,17 @@ function footprintPre(rects) {
     for (let i = 0; i < rects.length; i++) {
       const q = rects[i];
       sin[i] = Math.sin(q[4]); cos[i] = Math.cos(q[4]);
-      reach = Math.max(reach, Math.hypot(q[0], q[1]) + Math.hypot(q[2], q[3]));
+      reach = Math.max(reach, hyp(q[0], q[1]) + hyp(q[2], q[3]));
     }
     FOOT_PRE.set(rects, p = { sin, cos, reach: reach + 1e-6 });
   }
   return p;
 }
+// Scale Phase 2 (perf, exact): per building type with solid walls, the wall list (SOLID[type]) and its footprintPre
+// entry (the same object the WeakMap holds for that list). Own keys of SOLID only, so a lookup finds an entry exactly
+// when SOLID has its own entry for the type (building types are plain identifiers, never Object.prototype names).
+const SOLID_PRE = new Map();
+for (const type of Object.keys(SOLID)) SOLID_PRE.set(type, { rects: SOLID[type], pre: footprintPre(SOLID[type]) });
 
 const SQRT3 = Math.sqrt(3), PERIOD = W * SQRT3;
 // the hex's inscribed radius (centres sqrt 3 apart), less a margin for the Float32 tile centres
@@ -113,7 +127,10 @@ export const centerOf = (t) => ({ x: X[t], z: Z[t] });
 export const TILE_X = X, TILE_Z = Z;
 export const wrapX = (x) => WRAP ? ((x % PERIOD) + PERIOD) % PERIOD : x;
 export const dxBetween = (a, b) => { const d = b - a; return WRAP ? d - Math.round(d / PERIOD) * PERIOD : d; };
-export const distance = (a, b) => Math.hypot(dxBetween(a.x, b.x), b.z - a.z);
+// Scale Phase 3 (perf): Math.hypot is several times slower than a square root in V8 and these run millions of times a
+// tick; the results can differ in the last bit (deterministic, the same on every run)
+export function hyp(a, b) { return Math.sqrt(a * a + b * b); }
+export const distance = (a, b) => hyp(dxBetween(a.x, b.x), b.z - a.z);
 
 /** True if a disc of radius r at (x, z) touches building b as drawn: every recorded wall (thin ones too), else its box or radius. */
 export function touchesBuilding(game, b, x, z, r) {
@@ -138,7 +155,7 @@ export const OUTPOST_STRUCTURE_RADIUS = .78;
  */
 export function structureOnSegment(game, a, b, clearance = .14, { outposts = true } = {}) {
   const dx = dxBetween(a.x, b.x), dz = b.z - a.z;
-  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / .08));
+  const steps = Math.max(1, Math.ceil(hyp(dx, dz) / .08));
   for (let i = 0; i <= steps; i++) {
     const x = wrapX(a.x + dx * i / steps), z = a.z + dz * i / steps;
     const t = tileAt(x, z);
@@ -226,6 +243,89 @@ export class SpatialIndex {
   }
 }
 
+/**
+ * Scale Phase 2 (perf, exact): the ground movers' index (game.movers), rebuilt every tick by unitMotion (clear, then add
+ * every ground unit). Same public API and the same results as SpatialIndex(size) for the same calls, in the same order:
+ *  - a cell is SpatialIndex's key k = floor(x / size) * 2048 + floor(z / size). Cells whose canonical pair (the one
+ *    with iz in [-2, 2046)) lies inside the map's grid live in a flat array of reused lists; any other key in a Map,
+ *    exactly as SpatialIndex keeps it. Every pair is mapped through its key, so pairs SpatialIndex would merge (same k)
+ *    share one list here too;
+ *  - add appends, moved removes in place (indexOf + splice) and appends to the new cell, clear empties every list (the
+ *    lists are kept, length 0, instead of a new Map and new arrays every tick);
+ *  - query/read visit cells ix-major then iz, items in list order, with the same wrap reads and the same inclusion test.
+ */
+export class MoverIndex {
+  constructor(size) {
+    this.size = size;
+    const nx = Math.ceil(W * SQRT3 / size) + 6, nz = Math.ceil(H * 1.5 / size) + 6;
+    // canonical cells: ix in [-2, nx - 2), iz in [-2, nz - 2) (nz must stay below 2048 for iz to be canonical)
+    this.nx = nz < 2040 ? nx : 0; this.nz = nz < 2040 ? nz : 0;
+    this.grid = new Array(this.nx * this.nz).fill(null);
+    this.used = []; this.mark = new Uint8Array(this.nx * this.nz);
+    this.far = new Map();
+  }
+  /** The grid slot holding SpatialIndex's key ix * 2048 + iz, or -1 (then the key lives in `far`). */
+  slot(ix, iz) {
+    let gx = ix + 2, gz = iz + 2;
+    if (!(gz >= 0 && gz < this.nz)) {
+      const k = ix * 2048 + iz, c = ((k + 2) % 2048 + 2048) % 2048 - 2;
+      gz = c + 2; gx = (k - c) / 2048 + 2;
+      if (!(gz >= 0 && gz < this.nz)) return -1;
+    }
+    return gx >= 0 && gx < this.nx ? gx * this.nz + gz : -1;
+  }
+  clear() {
+    const used = this.used, grid = this.grid, mark = this.mark;
+    for (let i = 0; i < used.length; i++) { grid[used[i]].length = 0; mark[used[i]] = 0; }
+    used.length = 0;
+    if (this.far.size) this.far.clear();
+  }
+  add(object) {
+    const s = this.size, ix = Math.floor(object.x / s), iz = Math.floor(object.z / s), slot = this.slot(ix, iz);
+    if (slot >= 0) {
+      let list = this.grid[slot];
+      if (!list) list = this.grid[slot] = [];
+      if (!this.mark[slot]) { this.mark[slot] = 1; this.used.push(slot); }
+      list.push(object);
+      return;
+    }
+    const key = ix * 2048 + iz, cell = this.far.get(key);
+    if (cell) cell.push(object); else this.far.set(key, [object]);
+  }
+  moved(object, oldX, oldZ) {
+    const s = this.size, ox = Math.floor(oldX / s), oz = Math.floor(oldZ / s);
+    if (ox * 2048 + oz === Math.floor(object.x / s) * 2048 + Math.floor(object.z / s)) return;
+    const slot = this.slot(ox, oz), cell = slot >= 0 ? this.grid[slot] : this.far.get(ox * 2048 + oz);
+    if (cell) { const i = cell.indexOf(object); if (i >= 0) cell.splice(i, 1); }
+    this.add(object);
+  }
+  query(x, z, radius, out) {
+    out.length = 0;
+    this.read(x, z, radius, out, -Infinity, Infinity);
+    if (WRAP && x - radius < 0) this.read(x + PERIOD, z, radius, out, PERIOD - radius, Infinity);
+    if (WRAP && x + radius >= PERIOD) this.read(x - PERIOD, z, radius, out, -Infinity, radius);
+    return out;
+  }
+  read(x, z, r, out, minX, maxX) {
+    const s = this.size, left = Math.floor((x - r) / s), right = Math.floor((x + r) / s);
+    const top = Math.floor((z - r) / s), bottom = Math.floor((z + r) / s);
+    const rr = r * r, grid = this.grid, nx = this.nx, nz = this.nz, far = this.far;
+    for (let ix = left; ix <= right; ix++) {
+      const gx = ix + 2, inX = gx >= 0 && gx < nx;
+      for (let iz = top; iz <= bottom; iz++) {
+        const gz = iz + 2;
+        let list;
+        if (inX && gz >= 0 && gz < nz) list = grid[gx * nz + gz];
+        else { const slot = this.slot(ix, iz); list = slot >= 0 ? grid[slot] : far.size ? far.get(ix * 2048 + iz) : undefined; }
+        if (list) for (let i = 0; i < list.length; i++) {
+          const item = list[i], ix2 = item.x, dx = ix2 - x, dz = item.z - z;
+          if (ix2 >= minX && ix2 < maxX && dx * dx + dz * dz <= rr) out.push(item);
+        }
+      }
+    }
+  }
+}
+
 // HILLS_MOUNTAINS (2026-11-19, user: "mountains shouldn't be passable, hills are but slower by infantry"): mountain and
 // peak hexes are walls for every ground class (cost() refuses them before roads or slopes are considered); hills cost
 // infantry 1.43 (= 1 / HILL_PACE.infantry, so routes weigh the time a climb takes and go round when that is faster).
@@ -274,6 +374,9 @@ const FAIL_MEMO_TICKS = 30, FAIL_CELL = .25;
 // Pass 6 (localized invalidation): the cheapest coarse step weight (a road hex .66 x the .94 road-edge factor, so the
 // A* estimate dist x .59 never overestimates), and how many hexes off its corridor a failed route's fine stage looked
 const LOWER_STEP = .59, FAIL_MARGIN = 3;
+// Scale Phase 3: terrain versions remembered by pathTouched (older ones count as touching), and how close (world units, a
+// hex is ~1 across) a changed hex must lie to a unit or its path to count
+const CHANGE_LOG = 1024, PATH_TOUCH = 2.2;
 // Pass 6: how long a corridor step the fine stage could not thread is taken as closed for the same class (route())
 const BAD_STEP_TICKS = 50;
 // Pass 6 (routing budget, mayRoute): work: standing tests (canStand calls; a settled coarse hex counts 3) all route()
@@ -281,11 +384,21 @@ const BAD_STEP_TICKS = 50;
 // expire: ticks an admitted unit may take to ask again before it leaves the queue (its need has passed; the slowest
 // deferrable caller, manTrenches, asks every 20 ticks).
 export const ROUTE_BUDGET = Object.freeze({ work: 12000, admit: 6, expire: 25 });
+// Scale Phase 2, round 4: a group-order flow field (primeGroup) is coarse guidance only: every member's fine stage still
+// tests the real ground and structures (lines, local detours, a retry around a step it cannot thread). A field younger
+// than FLOW_STALE ticks is therefore kept through building and wreck changes (invalidateNear); older ones are dropped as
+// before, and a ground change (invalidate without tiles) still drops every field. At 8k units / 4k buildings structures
+// change every few ticks, and 259 of 310 field builds in a 15 s window rebuilt a field just dropped by one (the same
+// order's queued members, routed over the next ticks): ~7 % of tick time. Deterministic (tick counts).
+export const FLOW_STALE = 50;
 // NAV_REDESIGN fallback(): how far (hexes) around an unreachable goal to look for the unit's own region, and how many
 // candidate spots to route to before giving up
 const NEAREST_RINGS = 24, NEAREST_TRIES = 3;
 // line(): sample spacing on road-only hexes (bridge lanes)
 const LANE_STRIDE = .06;
+// Movement quality (2026-12-12): ticks the other side of a single-lane crossing waits before the deck stops admitting the
+// direction it serves (beginTraffic)
+export const TRAFFIC_SWITCH = 40;
 // A wreck blocks movement with the hull the client draws (NAV_BRIDGES.md, "rusted cars", 2026-11-18): the scale of
 // WarzoneRenderer.WreckScale times the extents of WorldMeshes.Wreck (tracks and hull: half 0.44 x 0.50) or
 // LightVehicleWreck (wheels and chassis: half 0.37 x 0.455), oriented by the wreck's yaw. It was a 0.115 disc for every
@@ -299,7 +412,7 @@ export function wreckHull(type) {
     const s = tracked ? .235 : t === 'mech_infantry' || t === 'exo_infantry' ? .22 : ['supply_truck', 'colonist', 'missile_battery', 'air_defense'].includes(t) ? .2
       : t === 'armored_car' ? .19 : t === 'field_gun' ? .16 : t === 'scout_buggy' ? .14 : .17;
     const hw = (tracked ? .44 : .37) * s, hl = (tracked ? .5 : .455) * s;
-    HULLS.set(type, h = { hw, hl, r: Math.hypot(hw, hl) });
+    HULLS.set(type, h = { hw, hl, r: hyp(hw, hl) });
   }
   return h;
 }
@@ -341,6 +454,100 @@ function sameGround(nav, p) {
   return true;
 }
 
+/**
+ * Scale Phase 3 (pathTouched): the hexes whose ground differs from print p (the ground arrays, and both ends of every road
+ * edge added, removed or changed), plus `extra` (the building / wreck hexes of the change, if any); null when that cannot
+ * be told (ring roads or dense-forest table replaced, too many hexes). Read only; the caches are dropped as before.
+ */
+const GROUND_DIFF_MAX = 512;
+/**
+ * Scale Phase 3 (invalidateRoads): when the ground differs from print p in road edges only (every ground array, the ring
+ * roads and the dense-forest table unchanged), the edges' hexes and the changed edges as [a, b, cut] (cut: usable before,
+ * not now); else null.
+ */
+function roadDiff(nav, p) {
+  const w = nav.world;
+  if (p.ring !== nav.game.ringRoads || !!p.dense !== !!w.dense) return null;
+  if (p.dense) for (let i = 0; i < p.dense.length; i++) if (p.dense[i] !== w.dense[i]) return null;
+  for (const name of GROUND_ARRAYS) {
+    if (name === 'road') continue;
+    const a = p[name], b = w[name];
+    if (a.length !== b.length) return null;
+    for (let j = 0; j < a.length; j++) if (a[j] !== b[j] && !(a[j] !== a[j] && b[j] !== b[j])) return null;
+  }
+  const before = new Map(), tiles = new Set(), edges = [];
+  for (let i = 0; i < p.edges.length; i += 3) before.set(p.edges[i], p.edges[i + 2]);   // band: 0 cut, 1 worn, 2 sound
+  const note = (k, cut) => { const a = Math.floor(k / N), b = k % N; tiles.add(a); tiles.add(b); edges.push([a, b, cut]); };
+  let changed = false;
+  for (const [k, e] of nav.roads.edges) {
+    const was = before.get(k), band = roadBand(e);
+    before.delete(k);
+    // the type is part of the print too (roadAt reads it): any change of type or band counts
+    if (was === undefined || was !== band) { note(k, was > 0 && band === 0); changed = true; }
+  }
+  for (const [k, was] of before) { note(k, was > 0); changed = true; }
+  // a type change with the same band: compare types as well
+  for (let i = 0; i < p.edges.length; i += 3) { const e = nav.roads.edges.get(p.edges[i]); if (e && e.type !== p.edges[i + 1]) { note(p.edges[i], false); changed = true; } }
+  if (!changed || tiles.size > GROUND_DIFF_MAX) return null;
+  return { tiles: [...tiles], edges };
+}
+/**
+ * Scale Phase 2, round 4 (invalidateTerrain): when the ground differs from print p only in terrain types, the dense-forest
+ * marks (shelling and fire clearing forest) and road edges (the road array itself, the ring roads, lake, river, flow and
+ * elevation unchanged), the hexes that changed (terrain, forest marks, both ends of every changed edge) and the changed
+ * edges as [a, b, cut]; else null (also when nothing changed or too many hexes did).
+ */
+function terrainDiff(nav, p) {
+  const w = nav.world;
+  if (p.ring !== nav.game.ringRoads || !!p.dense !== !!w.dense) return null;
+  const tiles = new Set(), edges = [];
+  if (p.dense) {
+    if (p.dense.length !== w.dense.length) return null;
+    for (let i = 0; i < p.dense.length; i++) if (p.dense[i] !== w.dense[i]) tiles.add(i);
+  }
+  for (const name of GROUND_ARRAYS) {
+    const a = p[name], b = w[name];
+    if (a.length !== b.length) return null;
+    for (let j = 0; j < a.length; j++) if (a[j] !== b[j] && !(a[j] !== a[j] && b[j] !== b[j])) {
+      if (name !== 'terr' || isWater(a[j]) !== isWater(b[j])) return null;   // water / land: gradients and regions
+      tiles.add(j);
+      if (tiles.size > GROUND_DIFF_MAX) return null;
+    }
+  }
+  const before = new Map();
+  for (let i = 0; i < p.edges.length; i += 3) before.set(p.edges[i], p.edges[i + 1] * 4 + p.edges[i + 2]);
+  const note = (k, cut) => { const a = Math.floor(k / N), b = k % N; tiles.add(a); tiles.add(b); edges.push([a, b, cut]); };
+  for (const [k, e] of nav.roads.edges) {
+    const was = before.get(k), band = roadBand(e);
+    before.delete(k);
+    if (was === undefined || was !== e.type * 4 + band) note(k, was !== undefined && (was & 3) > 0 && band === 0);
+  }
+  for (const [k, was] of before) note(k, (was & 3) > 0);
+  if (!tiles.size || tiles.size > GROUND_DIFF_MAX) return null;
+  return { tiles: [...tiles], edges };
+}
+function groundDiff(nav, p, extra) {
+  const w = nav.world, out = extra ? Array.from(extra) : [];
+  if (p.ring !== nav.game.ringRoads || !!p.dense !== !!w.dense) return null;
+  if (p.dense) for (let i = 0; i < p.dense.length; i++) if (p.dense[i] !== w.dense[i]) { out.push(i); if (out.length > GROUND_DIFF_MAX) return null; }
+  for (const name of GROUND_ARRAYS) {
+    const a = p[name], b = w[name];
+    if (a.length !== b.length) return null;
+    for (let j = 0; j < a.length; j++) if (a[j] !== b[j] && !(a[j] !== a[j] && b[j] !== b[j])) { out.push(j); if (out.length > GROUND_DIFF_MAX) return null; }
+  }
+  const before = new Map();
+  for (let i = 0; i < p.edges.length; i += 3) before.set(p.edges[i], p.edges[i + 1] * 4 + p.edges[i + 2]);
+  const endTiles = (k) => { out.push(Math.floor(k / N), k % N); };
+  for (const [k, e] of nav.roads.edges) {
+    const was = before.get(k);
+    if (was !== e.type * 4 + roadBand(e)) endTiles(k);
+    before.delete(k);
+    if (out.length > GROUND_DIFF_MAX) return null;
+  }
+  for (const k of before.keys()) { endTiles(k); if (out.length > GROUND_DIFF_MAX) return null; }
+  return out;
+}
+
 export class ActionNavigation {
   constructor(game) {
     this.game = game;
@@ -354,6 +561,11 @@ export class ActionNavigation {
     this.work = 0;               // Pass 6: standing tests and coarse nodes so far (routing budget)
     this.budgetWork = null;      // Pass 6: overrides ROUTE_BUDGET.work (tests and benches only)
     this.localLeft = Infinity;   // fine local-grid nodes left to the route() in progress (ROUTE_LOCAL_BUDGET)
+    this.fromStand = 0;          // Scale Phase 2: canMoveXZ's report of the start's standing test (1 / 2) when it ran it
+    this.trafficWait = 0;        // Movement quality: trafficAllows' report of the crossing (and direction) that refused a step
+    // Scale Phase 2, round 5 (perf): the caches and flags set later (lazily), declared so the navigation keeps one hidden
+    // class all match (a late field deoptimised every function depending on its stable map; see ActionGame GAME_LATE)
+    lateFields(this, NAV_LATE);
   }
   /**
    * Item 7 (perf): a group order routes every member through the same corridor, and route()'s fine
@@ -409,17 +621,46 @@ export class ActionNavigation {
     if (this.batch) this.beginBatch();
     this.terrainVersion++;
     const stats = this.game.navStats ??= {};
+    // Scale Phase 3: what changed at each version (pathTouched); a local change keeps its hexes, anything else is null
+    const log = this.changeLog ??= [];
+    const local = !!tiles && !!this.groundPrint && sameGround(this, this.groundPrint);
+    // a ground change (a road finished, forest cleared) logs the hexes it changed, when they can be told (groundDiff)
+    // ('removed': only structure or wrecks taken away; that never blocks a path planned before, so nothing is logged)
+    log.push(this.terrainVersion, local ? (added === 'removed' ? [] : Array.from(tiles)) : this.groundPrint ? groundDiff(this, this.groundPrint, tiles) : null);
+    if (log.length > CHANGE_LOG * 2) log.splice(0, log.length - CHANGE_LOG * 2);
     // Pass 6 (localized invalidation): late in a big match a building was placed or lost every 2-3 game seconds, and
     // each one wiped every corridor, flow field and remembered failure on the map, so chases, replans and AI orders kept
     // paying full searches again. A building or wreck changes only the obstacle lists of its hex and the six around it
     // (game.registerBuilding, wrecksNear); invalidateNear keeps every cached result that change cannot alter.
-    if (tiles && this.groundPrint && sameGround(this, this.groundPrint)) {
+    // Scale Phase 3: a change of road edges alone (a road link finished, a road repaired or cut, no building given): the
+    // caches it can affect are dropped around the edges' hexes instead of everywhere (invalidateRoads)
+    // Scale Phase 2, round 4: also with a building change (tiles given). Roads wear down under traffic between two
+    // invalidations without one of their own (addWear), so a building lost or placed later could find the road bands
+    // changed and took the ground as changed. Both parts are now handled locally: the road edges (invalidateRoads) and the
+    // building's hexes.
+    if (!local && this.groundPrint) {
+      const roads = roadDiff(this, this.groundPrint);
+      if (roads) {
+        stats.roadInvalidate = (stats.roadInvalidate || 0) + 1; this.invalidateRoads(roads);
+        if (tiles) this.invalidateNear(tiles, added === 'added');
+        return;
+      }
+      // Scale Phase 2, round 4: forest cleared by shelling or fire (terrain type and dense-forest marks of a few hexes,
+      // perhaps worn roads too) was the remaining full invalidation (16 of 16 in a 15 s window at 8k units)
+      const terr = terrainDiff(this, this.groundPrint);
+      if (terr) {
+        stats.terrainInvalidate = (stats.terrainInvalidate || 0) + 1; this.invalidateTerrain(terr);
+        if (tiles) this.invalidateNear(tiles, added === 'added');
+        return;
+      }
+    }
+    if (local) {
       stats.localInvalidate = (stats.localInvalidate || 0) + 1;
       this.invalidateNear(tiles, added === 'added');
       return;
     }
     stats.fullInvalidate = (stats.fullInvalidate || 0) + 1;
-    this.corridors.clear(); this.flows.clear(); this.activeFlows.clear(); this.crowdCache = null;
+    this.corridors.clear(); this.flows.clear(); this.activeFlows.clear(); this.crowd = null;
     this.failed?.clear(); this.badSteps?.clear();
     // Pass 3 (perf, late game): most invalidations are a building placed or removed, which leaves the ground itself as
     // it was. The ground-only caches (regions, centre costs, road-only and lane tiles, gradient) are kept when every
@@ -431,6 +672,111 @@ export class ActionNavigation {
     this.groundPrint = groundPrint(this);
     this.groundVersion++;
     this.gradient = null; this.roadOnlyCache = null; this.laneCache = null; this.centreCache = null; this.components = null;
+    this.fastCost = null;
+  }
+
+  /**
+   * Scale Phase 3: road edges changed and nothing else on the ground (roadDiff). At 8k units road links finished about
+   * every five ticks, and each full invalidate dropped every corridor, flow field and failure memo on the map and rebuilt
+   * the regions (the flow fields alone: ~3 rebuilt a tick). Dropped here, and only here:
+   *  - centre costs of the edges' hexes (cost() reads a hex's own edges), lane marks of those hexes and their neighbours
+   *    (nearLane reads the neighbours' roads); road-only marks, gradient and the point-cost cache do not read roads;
+   *  - a class's regions when an edge between two different regions (or a hex whose centre cost changed between finite
+   *    and not) changed, or an edge was cut (that can split a region); else adding a road joins hexes already joined;
+   *  - corridors, flow fields and stepping memos as invalidateNear does for a freed hex (a road only makes ways cheaper or,
+   *    cut, dearer through those hexes), and every failure memo (a region cut-off may have been bridged);
+   *  - the bridge crossings (groundVersion).
+   */
+  invalidateRoads({ tiles, edges }) {
+    const around = [];
+    for (const t of tiles) { around.push(t); for (let d = 0; d < 6; d++) { const n = NB[t * 6 + d]; if (n >= 0) around.push(n); } }
+    const before = new Map();
+    if (this.centreCache) for (const [move, c] of Object.entries(this.centreCache)) for (const t of tiles) before.set(move + ':' + t, c[t]);
+    if (this.centreCache) for (const c of Object.values(this.centreCache)) for (const t of tiles) c[t] = NaN;
+    if (this.laneCache) for (const c of Object.values(this.laneCache)) for (const t of around) c[t] = 0;
+    if (this.components) for (const [move, comp] of Object.entries(this.components)) {
+      const def = move === 'infantry' ? LIGHT_GROUND : { move, radius: .2 };
+      let keep = true;
+      for (const t of tiles) {
+        const was = before.has(move + ':' + t) ? before.get(move + ':' + t) : NaN;
+        const now = this.centreCost(t, def);
+        if (was !== was || Number.isFinite(was) !== Number.isFinite(now) || Number.isFinite(now) !== (comp[t] >= 0)) { keep = false; break; }
+      }
+      for (let i = 0; keep && i < edges.length; i++) {
+        const [a, b, cut] = edges[i];
+        if (cut || comp[a] !== comp[b]) keep = false;
+      }
+      if (!keep) delete this.components[move];
+    }
+    this.failed?.clear();
+    this.invalidateNear(tiles, false);
+    this.groundPrint = groundPrint(this);
+    this.groundVersion++;
+  }
+
+  /**
+   * Scale Phase 2, round 4: terrain types / dense-forest marks of a few hexes changed, and maybe road edges (terrainDiff),
+   * with water, lakes, rivers, flow and elevation unchanged. Dropped here, and only here: centre costs, road-only marks,
+   * lane marks and crowding entries of the changed hexes and their neighbours (each reads at most a hex's own ground and
+   * that of its neighbours; the point-cost cache checks its terrain key itself; the gradient reads elevation and water
+   * only); a class's regions when a hex's centre cost changed between finite and not, or an edge was cut or joins two
+   * regions; every failure memo and stepping memo; corridors and flow fields as invalidateNear does for a freed hex (a way
+   * through the hexes may be cheaper or dearer now); the bridge crossings (groundVersion).
+   */
+  invalidateTerrain({ tiles, edges }) {
+    const mark = new Uint8Array(N), around = [];
+    for (const t of tiles) for (let d = -1; d < 6; d++) { const n = d < 0 ? t : NB[t * 6 + d]; if (n >= 0 && !mark[n]) { mark[n] = 1; around.push(n); } }
+    const before = new Map();
+    if (this.centreCache) for (const [move, c] of Object.entries(this.centreCache)) { for (const t of around) before.set(move + ':' + t, c[t]); for (const t of around) c[t] = NaN; }
+    if (this.roadOnlyCache) for (const c of Object.values(this.roadOnlyCache)) for (const t of around) c[t] = 0;
+    if (this.laneCache) for (const c of Object.values(this.laneCache)) for (const t of around) c[t] = 0;
+    if (this.crowd) for (const C of this.crowd) if (C) for (const t of around) C.codes[t] = null;
+    if (this.components) for (const [move, comp] of Object.entries(this.components)) {
+      const def = move === 'infantry' ? LIGHT_GROUND : { move, radius: .2 };
+      let keep = true;
+      for (const t of around) {
+        const was = before.has(move + ':' + t) ? before.get(move + ':' + t) : NaN;
+        const now = this.centreCost(t, def);
+        if (was !== was || Number.isFinite(was) !== Number.isFinite(now) || Number.isFinite(now) !== (comp[t] >= 0)) { keep = false; break; }
+      }
+      for (let i = 0; keep && i < edges.length; i++) { const [a, b, cut] = edges[i]; if (cut || comp[a] !== comp[b]) keep = false; }
+      if (!keep) delete this.components[move];
+    }
+    this.failed?.clear(); this.badSteps?.clear();
+    this.invalidateNear(tiles, false);
+    this.groundPrint = groundPrint(this);
+    this.groundVersion++;
+  }
+
+  /**
+   * Scale Phase 3: could a change since terrain version `since` affect unit u's remaining path? True for any change that
+   * was not a local building / wreck change (ground, roads, forest), for changes older than the log keeps, and for a
+   * local change whose hexes lie within PATH_TOUCH of the unit or of a segment of its path. The stuck ladder replans a
+   * path "planned before a terrain change" only then: at 8k units a building fell or was placed somewhere on the map
+   * almost every tick, and every unit reaching the ghost rung replanned (~5 strict routes a tick) for changes far away.
+   */
+  pathTouched(u, since) {
+    const log = this.changeLog;
+    if (!log || !log.length || log[0] > since + 1) return true;
+    const path = u.path, r2 = PATH_TOUCH * PATH_TOUCH;
+    for (let i = 0; i < log.length; i += 2) {
+      if (log[i] <= since) continue;
+      const tiles = log[i + 1];
+      if (!tiles) return true;
+      for (let k = 0; k < tiles.length; k++) {
+        const c = tiles[k];
+        if (c < 0) continue;
+        const cx = X[c], cz = Z[c];
+        let ax = u.x, az = u.z;
+        if (dxBetween(cx, ax) ** 2 + (az - cz) ** 2 <= r2) return true;
+        for (let j = 0; j < path.length; j++) {
+          const p = path[j], bx = ax + dxBetween(ax, p.x), bz = p.z;
+          if (segmentDistanceSq(ax + dxBetween(ax, cx), cz, ax, az, bx, bz) <= r2) return true;
+          ax = p.x; az = p.z;
+        }
+      }
+    }
+    return false;
   }
 
   /**
@@ -449,7 +795,9 @@ export class ActionNavigation {
    * crowding()'s cache checks its own signature on every read and is kept.
    */
   /** Pass 6: routing work left in this tick's budget (ROUTE_BUDGET.work); negative once overspent. */
-  budgetLeft() { return (this.budgetWork ?? ROUTE_BUDGET.work) - this.budgetTick().spent; }
+  budgetLeft() { return this.budgetCap() - this.budgetTick().spent; }
+  /** Round 6: the tick's routing budget; a 2-tick step's motion pass routes for both ticks (budgetScale, ActionGame.tick). */
+  budgetCap() { return (this.budgetWork ?? ROUTE_BUDGET.work) * (this.budgetScale || 1); }
 
   /** Pass 6: charge routing work to this tick's budget. */
   spend(work) {
@@ -479,7 +827,7 @@ export class ActionNavigation {
    */
   mayRoute(u) {
     const B = this.budgetTick(), stats = this.game.navStats ??= {};
-    if (B.spent < (this.budgetWork ?? ROUTE_BUDGET.work)) { if (u.routeWait != null) this.served(u, stats); return true; }
+    if (B.spent < this.budgetCap()) { if (u.routeWait != null) this.served(u, stats); return true; }
     if (u.routeWait != null && u.routeFront != null) { this.served(u, stats); stats.routeAdmitted = (stats.routeAdmitted || 0) + 1; return true; }
     if (u.routeWait == null) { this.enqueue(u); stats.routeDeferred = (stats.routeDeferred || 0) + 1; }
     stats.routeRefused = (stats.routeRefused || 0) + 1;
@@ -552,11 +900,13 @@ export class ActionNavigation {
       return false;
     };
     // the hexes within FAIL_MARGIN of a changed one (a failed corridor's fine stage looked that far to either side)
-    let wide = null;
+    // round 5 (perf): the marked hexes are listed in wideList, not as a property on the Uint8Array (a named property on
+    // a typed array changed the shared Uint8Array map: V8 deoptimised every function using a Uint8Array, ~70 at once)
+    let wide = null, wideList = null;
     const widen = () => {
       if (!wide) {
-        wide = this.markWide ??= new Uint8Array(N); wide.list = [];
-        for (const c of list) for (const t of disk(c, FAIL_MARGIN)) if (!wide[t]) { wide[t] = 1; wide.list.push(t); }
+        wide = this.markWide ??= new Uint8Array(N); wideList = [];
+        for (const c of list) for (const t of disk(c, FAIL_MARGIN)) if (!wide[t]) { wide[t] = 1; wideList.push(t); }
       }
       return wide;
     };
@@ -574,6 +924,8 @@ export class ActionNavigation {
       }
       stats.corridorKept = (stats.corridorKept || 0) + kept; stats.corridorDropped = (stats.corridorDropped || 0) + dropped;
       for (const [key, flow] of this.flows) {
+        // Scale Phase 2, round 4: a field younger than FLOW_STALE ticks survives building changes (see FLOW_STALE)
+        if ((this.game.tickN ?? 0) - flow.tick < FLOW_STALE) continue;
         let hit = false;
         for (let i = 0; !hit && i < list.length; i++) {
           const t = list[i];
@@ -607,7 +959,7 @@ export class ActionNavigation {
       }
     } finally {
       for (const t of list) mark[t] = 0;
-      if (wide) { for (const t of wide.list) wide[t] = 0; wide.list = null; }
+      if (wide) { for (const t of wideList) wide[t] = 0; wideList = null; }
     }
   }
 
@@ -660,19 +1012,51 @@ export class ActionNavigation {
   wrecksNear(t) {
     const g = this.game;
     if (!g.wrecks?.size) return undefined;
+    // Scale Phase 2 (perf, exact): the per-hex lists sit in an array indexed by tile (was a Map rebuilt as a new Map);
+    // same lists, same order, rebuilt on the same condition. Keys that are not tiles of the map (a wreck record on an
+    // odd key) still go to a Map, so every lookup answers what the Map did.
+    // Scale Phase 3 (perf, exact): bfVer also moves with smoke, craters, fire and combat intensity (several times a tick in
+    // a big battle). The lists are rebuilt only when the wrecks themselves differ (same records, tiles, positions and air
+    // flags in the same order: then the rebuild would make the same lists), so they keep their identity and crowding()'s
+    // cache, which is validated by that identity, keeps its entries.
+    if (this.wreckVer !== g.bfVer && this.wreckCells && this.sameWrecks(g.wrecks)) this.wreckVer = g.bfVer;
     if (this.wreckVer !== g.bfVer || !this.wreckCells) {
-      const cells = this.wreckCells = new Map();
+      const flat = this.wreckFlat ??= [];
+      flat.length = 0;
+      for (const [tile, list] of g.wrecks) for (const w of list) flat.push(tile, w, w.x, w.z, w.air);
+      const cells = this.wreckCells ??= new Array(N).fill(undefined), used = this.wreckUsed ??= [];
+      for (let i = 0; i < used.length; i++) cells[used[i]] = undefined;
+      used.length = 0;
+      this.wreckOdd = null;
       this.wreckVer = g.bfVer;
       for (const [tile, list] of g.wrecks) for (const w of list) {
         if (w.x == null || w.air) continue;
         for (let d = -1; d < 6; d++) {
           const n = d < 0 ? tile : NB[tile * 6 + d];
           if (n < 0) continue;
-          const c = cells.get(n); if (c) c.push(w); else cells.set(n, [w]);
+          if (Number.isInteger(n) && n < N) {
+            const c = cells[n]; if (c) c.push(w); else { cells[n] = [w]; used.push(n); }
+          } else {
+            const m = this.wreckOdd ??= new Map(), c = m.get(n); if (c) c.push(w); else m.set(n, [w]);
+          }
         }
       }
     }
-    return this.wreckCells.get(t);
+    const c = t >= 0 && t < N ? this.wreckCells[t] : undefined;
+    return c !== undefined || !this.wreckOdd ? c : this.wreckOdd.get(t);
+  }
+
+  /** wrecksNear: the wreck records are those the lists were last built from (wreckFlat), in the same order. */
+  sameWrecks(wrecks) {
+    const flat = this.wreckFlat;
+    if (!flat) return false;
+    let i = 0;
+    for (const [tile, list] of wrecks) for (let k = 0; k < list.length; k++) {
+      const w = list[k];
+      if (i >= flat.length || flat[i] !== tile || flat[i + 1] !== w || flat[i + 2] !== w.x || flat[i + 3] !== w.z || flat[i + 4] !== w.air) return false;
+      i += 5;
+    }
+    return i === flat.length;
   }
 
   /**
@@ -692,11 +1076,21 @@ export class ActionNavigation {
     return v === 2;
   }
 
+  /**
+   * Scale Phase 3 (perf, exact): roads.usable(t, n) behind the per-tile road marks. world.road[t] is the best type among
+   * t's usable edges (RoadNet.refresh, on every set / damage / repair / removal; road types start at 1), so a tile without
+   * a mark has no usable edge and the Map lookup (a key above 2^31, a heap number per call) is skipped.
+   */
+  roadEdge(t, n) {
+    const r = this.world.road;
+    return r[t] && r[n] ? this.roads.usable(t, n) : null;
+  }
+
   /** Whether a coarse step t -> n is physically possible (both tiles stand-able, bridges entered along their road). */
   edgeOk(t, n, def) {
     if (def.air) return true;
     if (!this.roadOnly(t, def) && !this.roadOnly(n, def)) return true;
-    const e = this.roads.usable(t, n);
+    const e = this.roadEdge(t, n);
     return !!e && e.type !== 4;
   }
 
@@ -709,22 +1103,33 @@ export class ActionNavigation {
     if (def.air) return 0;
     const near = this.game.obstaclesAtTile(t), wrecks = this.wrecksNear(t);
     if (!near.length && !wrecks?.length) return 0;
-    const key = t * 4 + (def.radius > .2 ? def.radius > .24 ? 2 : 1 : 0);
+    // Scale Phase 2 (round 2, hash-changing): keyed by the exact body radius (was three radius bands, so a cached value
+    // depended on which radius asked first) and validated by the hex's wreck list itself (wrecksNear builds new lists
+    // whenever the battlefield changes; was the wreck count only), with room for every (hex, radius): a hit is now
+    // exactly a fresh computation, and the 20,000-entry cap that thrashed at 4,000 buildings (cleared ~every tick) is gone.
+    const radii = this.crowdRadii ??= new Map();
+    let ri = radii.get(def.radius);
+    if (ri === undefined) { ri = radii.size; radii.set(def.radius, ri); }
     // Pass 3 (perf, late game): the signature (each building's id and whether it is unfinished or a ruin, then the
     // wreck count) is compared code by code instead of joined into a string on every call. This is called for every
     // node of every coarse search and flow field (~45k times a tick late in a match). A hit is exactly the old test.
+    // Scale Phase 3 (perf, exact): per radius, arrays indexed by hex (value, wreck list, signature codes) instead of a Map
+    // of objects; the same validation (wreck count and list identity, building codes) and the same values
     const wl = wrecks?.length || 0;
-    const cache = this.crowdCache ??= new Map();
-    const hit = cache.get(key);
-    if (hit && hit.wl === wl && hit.codes.length === near.length) {
+    const all = this.crowd ??= [];
+    let C = all[ri];
+    if (!C) C = all[ri] = { v: new Float64Array(N), w: new Array(N).fill(null), wl: new Int32Array(N).fill(-1), codes: new Array(N).fill(null) };
+    let hc = C.codes[t];
+    if (hc && C.wl[t] === wl && C.w[t] === (wrecks || null) && hc.length === near.length) {
       let same = true;
       for (let i = 0; i < near.length; i++) {
         const b = near[i];
-        if (hit.codes[i] !== b.id * 2 + (b.done === false || b.state === 'ruin' ? 1 : 0)) { same = false; break; }
+        if (hc[i] !== b.id * 2 + (b.done === false || b.state === 'ruin' ? 1 : 0)) { same = false; break; }
       }
-      if (same) return hit.value;
+      if (same) return C.v[t];
     }
-    const codes = near.map((b) => b.id * 2 + (b.done === false || b.state === 'ruin' ? 1 : 0));
+    if (!hc || hc.length !== near.length) hc = new Array(near.length);
+    for (let i = 0; i < near.length; i++) { const b = near[i]; hc[i] = b.id * 2 + (b.done === false || b.state === 'ruin' ? 1 : 0); }
     let blocked = 0;
     const cx = X[t], cz = Z[t], soft = this.softWrecks;
     // wrecks always weigh on the coarse cost (routes prefer the clear way), even inside a soft-wreck route
@@ -736,8 +1141,7 @@ export class ActionNavigation {
       }
     } finally { this.softWrecks = soft; }
     const value = blocked / 7;
-    if (cache.size > 20000) cache.clear();
-    cache.set(key, { codes, wl, value });
+    C.v[t] = value; C.w[t] = wrecks || null; C.wl[t] = wl; C.codes[t] = hc;
     return value;
   }
 
@@ -857,20 +1261,43 @@ export class ActionNavigation {
       const starts = group.filter((u) => this.game.defs.UNITS[u.type].move === def.move && !this.game.defs.UNITS[u.type].air)
         .map((u) => tileAt(u.x, u.z)).filter((t) => t >= 0 && t !== goal);
       let flow = this.flows.get(key);
-      if (flow && !flow.complete && starts.some((t) => flow.next[t] < 0)) flow = null;
+      const stats = this.game.navStats ??= {};
+      if (flow && !flow.complete && starts.some((t) => flow.next[t] < 0)) { flow = null; stats.flowUncovered = (stats.flowUncovered || 0) + 1; }
       if (!flow) {
-        const next = new Int32Array(N).fill(-1), weights = new Float64Array(N).fill(Infinity), closed = new Uint8Array(N), heap = new MinHeap();
-        weights[goal] = 0; heap.push(goal, 0); let expanded = 0;
+        // Scale Phase 2 (perf, exact): the search's weights and closed set are reused arrays stamped per search (a
+        // weight not stamped this search reads as the Infinity the fresh array held; every cost compared against one is
+        // finite, so the `cost >= weights[n]` test fails for it exactly as before). `next` is kept by the field: new.
+        const next = new Int32Array(N).fill(-1), heap = new MinHeap();
+        const PS = this.primeState ??= { weights: new Float64Array(N), wGen: new Uint32Array(N), shut: new Uint32Array(N), gen: 0 };
+        if (++PS.gen === 0xffffffff) { PS.wGen.fill(0); PS.shut.fill(0); PS.gen = 1; }
+        const gen = PS.gen, weights = PS.weights, wGen = PS.wGen, shut = PS.shut;
+        // Scale Phase 3 (perf): goal-directed. The search runs from the goal toward the members with the consistent
+        // estimate LOWER_STEP x max(0, hex distance to the members' centre - their spread), so it settles a corridor
+        // toward the group instead of a disk of every hex closer than the farthest member (8k hexes per field at 8k
+        // units). Every settled hex still gets its cheapest way to the goal (consistent estimate), each member's chain of
+        // next[] runs through settled hexes only, and the field is used for no hex it did not settle (complete is false,
+        // so a later order whose members lie outside it builds a new one). Equal-cost ties may pick another of the
+        // equally cheap ways.
+        let ct = -1, spread = 0;
+        if (starts.length) {
+          let sx = 0, sz = 0;
+          for (const s of starts) { sx += dxBetween(X[starts[0]], X[s]); sz += Z[s]; }
+          ct = tileAt(wrapX(X[starts[0]] + sx / starts.length), sz / starts.length);
+          if (ct < 0) ct = starts[0];
+          for (const s of starts) spread = Math.max(spread, dist(s, ct));
+        }
+        const h = (n) => (ct < 0 ? 0 : LOWER_STEP * Math.max(0, dist(n, ct) - spread));
+        weights[goal] = 0; wGen[goal] = gen; heap.push(goal, h(goal)); let expanded = 0;
         const pending = new Set(starts);
-        while (heap.size && (expanded < 4300 || pending.size)) {
-          const t = heap.pop(); if (closed[t]) continue;
-          closed[t] = 1; expanded++; pending.delete(t);
+        while (heap.size && pending.size) {
+          const t = heap.pop(); if (shut[t] === gen) continue;
+          shut[t] = gen; expanded++; pending.delete(t);
           // Pass 3 (perf): stepCost(n, t) is the price of entering t, the same for all six neighbours, so it is worked
           // out once per settled tile (on the first neighbour that passes, exactly where stepCost first asked for it)
           // instead of six times; the neighbour's own tests (stand-able centre, edge) still run per neighbour.
           let enter = NaN;
           for (let d = 0; d < 6; d++) {
-            const n = NB[t * 6 + d]; if (n < 0 || closed[n]) continue;
+            const n = NB[t * 6 + d]; if (n < 0 || shut[n] === gen) continue;
             // flows run goal-outward: the unit will step n -> t
             if (!Number.isFinite(this.centreCost(n, def)) || !this.edgeOk(n, t, def)) continue;
             if (enter !== enter) {
@@ -879,12 +1306,13 @@ export class ActionNavigation {
             }
             const terrain = enter;
             if (!Number.isFinite(terrain)) continue;
-            const cost = weights[t] + terrain * (this.roads.usable(t, n) ? .94 : 1);
-            if (cost >= weights[n]) continue;
-            weights[n] = cost; next[n] = t; heap.push(n, cost);
+            const cost = weights[t] + terrain * (this.roadEdge(t, n) ? .94 : 1);
+            if (wGen[n] === gen && cost >= weights[n]) continue;
+            weights[n] = cost; wGen[n] = gen; next[n] = t; heap.push(n, cost + h(n));
           }
         }
-        flow = { goal, next, complete: !heap.size };
+        flow = { goal, next, complete: !heap.size, tick: this.game.tickN ?? 0 };
+        stats.flowBuilds = (stats.flowBuilds || 0) + 1; stats.flowNodes = (stats.flowNodes || 0) + expanded;
         if (this.flows.size >= 24) this.flows.delete(this.flows.keys().next().value);
         this.flows.set(key, flow);
       }
@@ -907,34 +1335,92 @@ export class ActionNavigation {
           if (n < 0 || !this.roads.usable(t, n)) continue;
           if (span.has(n) && !this.crossings.has(n)) { this.crossings.set(n, group); group.tiles.push(n); }
           else if (!span.has(n)) {
-            const dx = dxBetween(X[t], X[n]), dz = Z[n] - Z[t], length = Math.hypot(dx, dz);
+            const dx = dxBetween(X[t], X[n]), dz = Z[n] - Z[t], length = hyp(dx, dz);
             group.axisX = dx / length; group.axisZ = dz / length;
           }
         }
       }
+      // Scale Phase 2 (perf, exact): a per-tile mark of the crossings' tiles (rebuilt with them, the only writer), so
+      // the per-unit tests below skip the Map lookup on every other tile. crossOdd: a key that is not a tile of the
+      // map, then every lookup goes to the Map as before.
+      const mark = this.crossTile ??= new Uint8Array(N);
+      mark.fill(0); this.crossOdd = false;
+      for (const t of this.crossings.keys()) { if (Number.isInteger(t) && t >= 0 && t < N) mark[t] = 1; else this.crossOdd = true; }
     }
-    for (const crossing of this.crossings.values()) crossing.direction = 0;
+    // Movement quality (2026-12-12): a single-lane crossing serves one direction in batches instead of first-come per
+    // tick. Per tick, from the units' own (saved) state only, so a restored game decides the same:
+    //  - onP / onN: units with an order on the deck lane, by direction of travel;
+    //  - waitP / waitN: the longest wait (u.crossWait, ticks) of units held at this crossing by direction
+    //    (u.waitingCrossing = ±(crossing key + 1), set by unitMotion from nav.trafficWait when refused).
+    // direction: 0 free (the first unit to ask sets it), ±1 served, 2 draining (nobody enters until the deck is clear).
+    // Traffic on the deck keeps its direction until the other side has waited TRAFFIC_SWITCH ticks; then entry closes,
+    // the deck drains, and the empty deck serves the side that has waited longer.
+    for (const crossing of this.crossings.values()) { crossing.direction = 0; crossing.onP = crossing.onN = crossing.waitP = crossing.waitN = 0; }
+    // Scale Phase 2 (perf, exact): with no crossing on the map the loop below changes nothing (it only sets a crossing's
+    // direction); a unit on an unmarked tile has no crossing (Map lookup undefined). Both tests are side-effect free.
+    if (!this.crossings.size) return;
+    const mark = this.crossOdd ? null : this.crossTile;
     for (const u of units.values()) {
-      if (!u.goal || this.game.defs.UNITS[u.type].air) continue;
+      if (!u.goal) continue;
+      const w = u.waitingCrossing;
+      if (typeof w === 'number' && w !== 0) {
+        const held = this.crossings.get(Math.abs(w) - 1), ticks = u.crossWait || 0;
+        if (held) { if (w > 0) { if (ticks > held.waitP) held.waitP = ticks; } else if (ticks > held.waitN) held.waitN = ticks; }
+        continue;
+      }
+      if (mark && mark[u.tile] !== 1) continue;
+      if (this.game.defs.UNITS[u.type].air) continue;
       const crossing = this.crossings.get(u.tile);
-      if (!crossing || crossing.direction || !this.roadAt(u.tile, u.x, u.z, this.game.defs.UNITS[u.type], true)) continue;
+      if (!crossing || !this.roadAt(u.tile, u.x, u.z, this.game.defs.UNITS[u.type], true)) continue;
       const next = u.path[0] || u.goal;
-      crossing.direction = dxBetween(u.x, next.x) * crossing.axisX + (next.z - u.z) * crossing.axisZ >= 0 ? 1 : -1;
+      if (dxBetween(u.x, next.x) * crossing.axisX + (next.z - u.z) * crossing.axisZ >= 0) crossing.onP++; else crossing.onN++;
+    }
+    for (const c of this.crossings.values()) {
+      if (c.onP && c.onN) c.direction = 2;
+      else if (c.onP || c.onN) { const on = c.onP ? 1 : -1; c.direction = (on > 0 ? c.waitN : c.waitP) >= TRAFFIC_SWITCH ? 2 : on; }
+      else if (c.waitP || c.waitN) c.direction = c.waitP >= c.waitN ? 1 : -1;
     }
   }
 
+  /**
+   * May unit u step onto (x, z)? Refused at a crossing serving the other direction (or draining): nav.trafficWait is then
+   * ±(the crossing's key + 1), the sign the unit's direction, for unitMotion to record on the unit (u.waitingCrossing).
+   */
   trafficAllows(u, x, z, def) {
     if (def.air) return true;
-    const crossing = this.crossings.get(tileAt(x, z));
-    if (!crossing || crossing === this.crossings.get(u.tile) || !this.roadAt(tileAt(x, z), x, z, def, true)) return true;
+    // Scale Phase 2 (perf, exact): the step's tile is located once (tileAt is pure) and an unmarked tile has no crossing
+    const t = tileAt(x, z), mark = this.crossOdd ? null : this.crossTile;
+    if (mark && mark[t] !== 1) return true;
+    const crossing = this.crossings.get(t);
+    if (!crossing || crossing === this.crossings.get(u.tile) || !this.roadAt(t, x, z, def, true)) return true;
     const direction = dxBetween(u.x, x) * crossing.axisX + (z - u.z) * crossing.axisZ >= 0 ? 1 : -1;
     if (!crossing.direction) crossing.direction = direction;
-    return crossing.direction === direction;
+    if (crossing.direction === direction) return true;
+    this.trafficWait = (crossing.tiles[0] + 1) * direction;
+    return false;
+  }
+
+  /**
+   * Scale Phase 2 (perf, exact): game.ringRoads.get(t) behind a per-tile mark of its keys. The ring-road table is
+   * written only by ActionGame.setSites, which builds a new Map each time (no other writer in server/), so the mark is
+   * rebuilt when the table's identity (or, as a guard, its size) changes. Keys that are not tiles go through the Map.
+   */
+  ringAt(t) {
+    const rr = this.game.ringRoads;
+    if (!rr) return undefined;
+    if (this.ringFor !== rr || this.ringSize !== rr.size) {
+      const mark = this.ringMark ??= new Uint8Array(N);
+      mark.fill(0); this.ringOdd = false;
+      for (const k of rr.keys()) { if (Number.isInteger(k) && k >= 0 && k < N) mark[k] = 1; else this.ringOdd = true; }
+      this.ringFor = rr; this.ringSize = rr.size;
+    }
+    if (this.ringOdd || this.ringMark[t] === 1) return rr.get(t);
+    return undefined;
   }
 
   roadAt(t, x, z, def, bridgeOnly) {
     if (!bridgeOnly) {
-      const ring = this.game.ringRoads?.get(t);
+      const ring = this.ringAt(t);
       if (ring) for (let i = 0; i < ring.length; i++) {
         const edge = ring[i];
         if (segmentDistanceSq(x, z, edge.a.x, edge.a.z, edge.b.x, edge.b.z) < .15 ** 2) return 2;
@@ -974,9 +1460,31 @@ export class ActionNavigation {
     return false;
   }
 
+  /**
+   * Scale Phase 3 (perf, exact): on a hex without road, river or ring road, cost() does not depend on the point (roadAt is
+   * 0, riverAt false): it is a function of the hex's terrain, lake and dense-forest flags, its gradient (cached, reset
+   * with this cache) and the movement class. Kept per (hex, class) with those flags as the key, so a flag that changes
+   * without an invalidate (a forest cleared) is seen at once, as before. Every standing test asks this.
+   */
   cost(t, x, z, def) {
     if (t < 0) return Infinity;
     if (def.air) return 1;
+    const w = this.world;
+    if (!w.road[t] && !w.river[t] && (!this.game.ringRoads || !this.ringAt(t))) {
+      const cls = def.move === 'infantry' ? 0 : def.move === 'wheeled' ? 1 : def.move === 'tracked' ? 2 : -1;
+      if (cls >= 0) {
+        const F = this.fastCost ??= { v: new Float64Array(N * 3), k: new Uint16Array(N * 3) };
+        const key = 256 | w.terr[t] | (w.lake[t] ? 64 : 0) | (w.dense?.[t] ? 128 : 0), i = t * 3 + cls;
+        if (F.k[i] === key) return F.v[i];
+        const v = this.costRaw(t, x, z, def);
+        F.k[i] = key; F.v[i] = v;
+        return v;
+      }
+    }
+    return this.costRaw(t, x, z, def);
+  }
+
+  costRaw(t, x, z, def) {
     const w = this.world, terrain = w.terr[t];
     if (isWater(terrain) || w.lake[t]) return this.roadAt(t, x, z, def, true) ? 1.15 : Infinity;
     if (isMountain(terrain)) return Infinity;   // HILLS_MOUNTAINS: a wall for every ground class, road or not
@@ -1013,11 +1521,17 @@ export class ActionNavigation {
     for (let i = 0; i < near.length; i++) {
       const b = near[i];
       if (b.id === ignore || b.id === ignoreTarget || b.owner === skipOwner) continue;
-      const def = this.game.defs.BUILDINGS[b.type];
-      if (sight && def?.lowCover) continue;
-      const rects = b.done !== false && b.state !== 'ruin' ? solidFootprintOf(b.type) : null;
-      if (rects) {
-        if (insideFootprint(b, rects, x, z, radius + .015)) return true;
+      // Scale Phase 2 (perf, exact): the walls and their precomputed data come from SOLID_PRE (same lists, same
+      // footprintPre objects); the definition is read only where it is used (sight's low cover, the box test). Both
+      // lookups are side-effect free, so the verdict is unchanged.
+      const solid = b.done !== false && b.state !== 'ruin' ? SOLID_PRE.get(b.type) : undefined;
+      let def;
+      if (sight || !solid) {
+        def = this.game.defs.BUILDINGS[b.type];
+        if (sight && def?.lowCover) continue;
+      }
+      if (solid) {
+        if (insideFootprintPre(b, solid.rects, solid.pre, x, z, radius + .015)) return true;
       } else if (def?.width) {
         const dx = dxBetween(b.x, x), dz = z - b.z, sn = Math.sin(b.yaw || 0), cs = Math.cos(b.yaw || 0);
         const lx = Math.abs(dx * cs - dz * sn) - def.width * .5, lz = Math.abs(dx * sn + dz * cs) - def.depth * .5;
@@ -1054,12 +1568,14 @@ export class ActionNavigation {
 
   line(a, b, def, stride = .28) {
     const dx = dxBetween(a.x, b.x), dz = b.z - a.z;
-    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / stride));
-    const fine = stride > LANE_STRIDE && !def.air ? Math.ceil(Math.hypot(dx, dz) / steps / LANE_STRIDE) : 1;
-    const half = Math.hypot(dx, dz) / steps / 2;
-    let last = a, lastNarrow = fine > 1 ? this.tight(tileAt(a.x, a.z), def) : 0;
+    const steps = Math.max(1, Math.ceil(hyp(dx, dz) / stride));
+    const fine = stride > LANE_STRIDE && !def.air ? Math.ceil(hyp(dx, dz) / steps / LANE_STRIDE) : 1;
+    const half = hyp(dx, dz) / steps / 2;
+    // Scale Phase 2 (perf, exact): the last and next samples are kept as numbers (canMoveXZ) instead of a {x, z}
+    // object per sample; the same coordinates reach the same tests in the same order
+    let lastX = a.x, lastZ = a.z, lastNarrow = fine > 1 ? this.tight(tileAt(a.x, a.z), def) : 0;
     for (let i = 1; i <= steps; i++) {
-      const next = { x: wrapX(a.x + dx * i / steps), z: a.z + dz * i / steps };
+      const nextX = wrapX(a.x + dx * i / steps), nextZ = a.z + dz * i / steps;
       // NAV_BRIDGES (2026-11-18): beside a road-only hex (a bridge, a causeway, a cutting) the passable lane is only
       // ~0.13 either side of the road for a tank. Samples .28 apart could straddle the lane's edge on a diagonal, so
       // a path was accepted that the unit's own small steps could not drive: it stopped at the bridge end, blocked,
@@ -1067,7 +1583,7 @@ export class ActionNavigation {
       // court, or a wreck. On such hexes (tight) the segment is checked at the lane stride; beside structures and
       // wrecks only when the body, grown by half the segment, touches one at the segment's middle (else no point of
       // the segment can).
-      const narrow = fine > 1 ? this.tight(tileAt(next.x, next.z), def) : 0;
+      const narrow = fine > 1 ? this.tight(tileAt(nextX, nextZ), def) : 0;
       let sub = false;
       if (narrow || lastNarrow) {
         const mx = wrapX(a.x + dx * (i - .5) / steps), mz = a.z + dz * (i - .5) / steps;
@@ -1077,35 +1593,46 @@ export class ActionNavigation {
       if (sub) {
         for (let k = 1; k < fine; k++) {
           const f = (i - 1 + k / fine) / steps, x = wrapX(a.x + dx * f), z = a.z + dz * f;
-          if (!this.canMove(last, x, z, def)) return false;
-          last = { x, z };
+          if (!this.canMoveXZ(lastX, lastZ, x, z, def, 0)) return false;
+          lastX = x; lastZ = z;
         }
       }
-      if (!this.canMove(last, next.x, next.z, def)) return false;
-      last = next; lastNarrow = narrow;
+      if (!this.canMoveXZ(lastX, lastZ, nextX, nextZ, def, 0)) return false;
+      lastX = nextX; lastZ = nextZ; lastNarrow = narrow;
     }
     return true;
   }
 
-  canMove(from, x, z, def) {
+  canMove(from, x, z, def) { return this.canMoveXZ(from.x, from.z, x, z, def, 0); }
+
+  /**
+   * Scale Phase 2 (perf, exact): canMove from (fx, fz) as numbers. `fromStand`: the start's own standing test when the
+   * caller already knows it for this start, def and nav.softWrecks (1 stands, 2 does not), else 0: it is worked out
+   * here as before and reported in this.fromStand (unitMotion tries up to a dozen steps from the same spot per tick).
+   * canStand is side-effect free apart from this.work, which only route() reads, as a difference over its own calls.
+   */
+  canMoveXZ(fx, fz, x, z, def, fromStand) {
     if (this.canStand(x, z, def)) return true;
     if (def.air || !Number.isFinite(this.cost(tileAt(x, z), x, z, def))) return false;
     // Escaping is only for a unit that is already overlapping something; a free unit may never use it
     // to slide into a building's footprint (that trapped vehicles inside base compounds).
-    if (this.canStand(from.x, from.z, def)) return false;
+    let stands;
+    if (fromStand) stands = fromStand === 1;
+    else { stands = this.canStand(fx, fz, def); this.fromStand = stands ? 1 : 2; }
+    if (stands) return false;
     // New wrecks may overlap nearby troops. Permit a continuous step out, never farther in.
     // NAV_REDESIGN L0 (exact): the same test over the same obstacles (the hexes of both points and their neighbours;
     // the verdict does not depend on the order or on a hex being seen twice) without building Sets, spread arrays and
     // copied wreck records on every call
     let escaping = false;
-    const ta = tileAt(from.x, from.z), tb = tileAt(x, z);
+    const ta = tileAt(fx, fz), tb = tileAt(x, z);
     for (let s = 0; s < 2; s++) {
       const c = s ? tb : ta;
       if (s && tb === ta) break;
       for (let d = -1; d < 6; d++) {
         const t = d < 0 ? c : c >= 0 ? NB[c * 6 + d] : -1;
         if (d >= 0 && t < 0) continue;
-        const v = this.escapeTile(t, from, x, z, def);
+        const v = this.escapeTileXZ(t, fx, fz, x, z, def);
         if (v < 0) return false;
         if (v > 0) escaping = true;
       }
@@ -1114,7 +1641,9 @@ export class ActionNavigation {
   }
 
   /** canMove's escape rule on one hex's obstacles: -1 the step goes into or deeper into one, 1 it leaves an overlap, 0 clear. */
-  escapeTile(t, from, x, z, def) {
+  escapeTile(t, from, x, z, def) { return this.escapeTileXZ(t, from.x, from.z, x, z, def); }
+
+  escapeTileXZ(t, fx, fz, x, z, def) {
     let escaping = 0;
     const near = this.game.obstaclesAtTile(t);
     for (let i = 0; i < near.length + 1; i++) {
@@ -1131,7 +1660,7 @@ export class ActionNavigation {
           ox = w.x; oz = w.z; or = wreckHull(w.type).r;
         }
         const radius = (or + def.radius) ** 2;
-        const before = dxBetween(from.x, ox) ** 2 + (from.z - oz) ** 2, after = dxBetween(x, ox) ** 2 + (z - oz) ** 2;
+        const before = dxBetween(fx, ox) ** 2 + (fz - oz) ** 2, after = dxBetween(x, ox) ** 2 + (z - oz) ** 2;
         if (after >= radius) continue;
         if (before >= radius || after <= before + 1e-7) return -1;
         escaping = 1;
@@ -1141,12 +1670,14 @@ export class ActionNavigation {
   }
 
   nearest(point, def, max = 1.25, valid = null) {
-    const test = (x, z) => this.canStand(x, z, def) && (!valid || valid(x, z));
-    if (test(point.x, point.z)) return { x: wrapX(point.x), z: point.z };
+    // Scale Phase 2 (perf, exact): the test is written out (no closure per call) and the directions read by index;
+    // same points, same order, same short-circuit (valid only after a standing point)
+    const px = point.x, pz = point.z;
+    if (this.canStand(px, pz, def) && (!valid || valid(px, pz))) return { x: wrapX(px), z: pz };
     for (let r = .22; r <= max + .01; r += .22) {
-      for (const [dx, dz] of DIRECTIONS) {
-        const x = wrapX(point.x + dx * r), z = point.z + dz * r;
-        if (test(x, z)) return { x, z };
+      for (let k = 0; k < 8; k++) {
+        const dir = DIRECTIONS[k], x = wrapX(px + dir[0] * r), z = pz + dir[1] * r;
+        if (this.canStand(x, z, def) && (!valid || valid(x, z))) return { x, z };
       }
     }
     return null;
@@ -1200,7 +1731,7 @@ export class ActionNavigation {
           // cheap, a chord between two tiles that already carry roads (a triangle or a doubled lane at
           // a junction) is dear, and so is a fresh edge running right beside an existing road.
           const w = this.world;
-          if (this.roads.usable(t, n)) weight *= .6;
+          if (this.roadEdge(t, n)) weight *= .6;
           else if (w.road[t] && w.road[n]) weight *= 2.4;
           else if (!w.road[n] && !w.river[n]) for (let k = 0; k < 6; k++) {
             const m = NB[n * 6 + k];
@@ -1208,8 +1739,8 @@ export class ActionNavigation {
           }
           // 2026-11-18 (user rule "defenses offset from roads, except the sandbag barricade"): a new road keeps off
           // the hexes on or beside a field defense where a reasonable way round exists
-          if (!this.roads.usable(t, n) && this.nearDefense(n)) weight *= DEFENSE_ROAD_PENALTY;
-        } else if (this.roads.usable(t, n)) weight *= .94;
+          if (!this.roadEdge(t, n) && this.nearDefense(n)) weight *= DEFENSE_ROAD_PENALTY;
+        } else if (this.roadEdge(t, n)) weight *= .94;
         if (avoid?.has(n)) weight *= AVOID_PENALTY;
         const cost = best[t] + weight;
         if (seen[n] === gen && cost >= best[n]) continue;
@@ -1508,7 +2039,7 @@ export class ActionNavigation {
     heap.clear();
     const px = (k) => wrapX(x0 + (k % grid - mid) * step), pz = (k) => z0 + (((k / grid) | 0) - mid) * step;
     const bx = b.x, bz = b.z;
-    const hOf = (k) => Math.hypot(dxBetween(px(k), bx), bz - pz(k)) / step;
+    const hOf = (k) => hyp(dxBetween(px(k), bx), bz - pz(k)) / step;
     g[start] = 0; parent[start] = -1; seen[start] = gen;
     // the start is the unit's own point (it may stand where it could not step: canMove's escape rule applies)
     memoGen[start] = gen; stand[start] = this.canStand(x0, z0, def) ? 1 : 2;
@@ -1523,8 +2054,8 @@ export class ActionNavigation {
         if (visited++ >= cap) break;
         shut[t] = gen;
         const tx = t % grid, tz = (t / grid) | 0, x = px(t), z = pz(t);
-        const p = { x, z };
-        if ((dxBetween(x, bx) ** 2 + (bz - z) ** 2) < .65 * .65 && this.line(p, b, def, .15)) {
+        // Scale Phase 2 (perf, exact): the cell's point is passed as numbers to localEdge; an object only for line()
+        if ((dxBetween(x, bx) ** 2 + (bz - z) ** 2) < .65 * .65 && this.line({ x, z }, b, def, .15)) {
           const result = [b];
           for (let n = t; n !== start; n = parent[n]) result.push({ x: px(n), z: pz(n) });
           return result.reverse();
@@ -1537,7 +2068,7 @@ export class ActionNavigation {
           if (shut[n] === gen) continue;
           const w = gt + (d & 1 ? 1.414 : 1);
           if (seen[n] === gen && w >= g[n]) continue;
-          if (!this.localEdge(L, gen, p, tStands, n, px(n), pz(n), def)) continue;
+          if (!this.localEdge(L, gen, x, z, tStands, n, px(n), pz(n), def)) continue;
           g[n] = w; parent[n] = t; seen[n] = gen;
           heap.push(n, w + hOf(n));
         }
@@ -1563,35 +2094,36 @@ export class ActionNavigation {
    * memoised per cell for this search (1 stands, 2 does not). pStands: p is known to stand (so the escape rule, which
    * only frees a unit already overlapping something, cannot apply to a step out of it).
    */
-  localEdge(L, gen, p, pStands, n, qx, qz, def) {
+  localEdge(L, gen, pX, pZ, pStands, n, qx, qz, def) {
+    // Scale Phase 2 (perf, exact): p and the running sample as numbers (canMoveXZ), no {x, z} per sample
     const stand = L.stand, memoGen = L.memoGen;
     if (memoGen[n] !== gen) { memoGen[n] = gen; stand[n] = this.canStand(qx, qz, def) ? 1 : 2; }
     // a blocked end cell: the step fails unless the body may escape out of an overlap (canMove), never when p stands
     if (stand[n] === 2 && (pStands || def.air)) return false;
-    const stride = .14, dx = dxBetween(p.x, qx), dz = qz - p.z, len = Math.hypot(dx, dz);
+    const stride = .14, dx = dxBetween(pX, qx), dz = qz - pZ, len = hyp(dx, dz);
     const steps = Math.max(1, Math.ceil(len / stride));
     const fine = !def.air ? Math.ceil(len / steps / LANE_STRIDE) : 1;
     const half = len / steps / 2;
-    let last = p, lastNarrow = fine > 1 ? this.tight(tileAt(p.x, p.z), def) : 0;
+    let lastX = pX, lastZ = pZ, lastNarrow = fine > 1 ? this.tight(tileAt(pX, pZ), def) : 0;
     for (let i = 1; i <= steps; i++) {
       const end = i === steps;
-      const nx = end ? qx : wrapX(p.x + dx * i / steps), nz = end ? qz : p.z + dz * i / steps;
+      const nx = end ? qx : wrapX(pX + dx * i / steps), nz = end ? qz : pZ + dz * i / steps;
       const narrow = fine > 1 ? this.tight(tileAt(nx, nz), def) : 0;
       let sub = false;
       if (narrow || lastNarrow) {
-        const mx = wrapX(p.x + dx * (i - .5) / steps), mz = p.z + dz * (i - .5) / steps;
+        const mx = wrapX(pX + dx * (i - .5) / steps), mz = pZ + dz * (i - .5) / steps;
         sub = narrow === 2 || lastNarrow === 2 || this.obstacleAt(tileAt(mx, mz), mx, mz, def.radius + half + .02);
       }
       if (sub) {
         for (let k = 1; k < fine; k++) {
-          const f = (i - 1 + k / fine) / steps, x = wrapX(p.x + dx * f), z = p.z + dz * f;
-          if (!this.canMove(last, x, z, def)) return false;
-          last = { x, z };
+          const f = (i - 1 + k / fine) / steps, x = wrapX(pX + dx * f), z = pZ + dz * f;
+          if (!this.canMoveXZ(lastX, lastZ, x, z, def, 0)) return false;
+          lastX = x; lastZ = z;
         }
       }
       if (end && stand[n] === 1) return true;
-      if (!this.canMove(last, nx, nz, def)) return false;
-      last = { x: nx, z: nz }; lastNarrow = narrow;
+      if (!this.canMoveXZ(lastX, lastZ, nx, nz, def, 0)) return false;
+      lastX = nx; lastZ = nz; lastNarrow = narrow;
     }
     return true;
   }
@@ -1602,7 +2134,7 @@ export class ActionNavigation {
    * (tower.owner: its base's facilities and defenses do not block it).
    */
   clearShot(a, b, tower = null) {
-    const dx = dxBetween(a.x, b.x), dz = b.z - a.z, steps = Math.ceil(Math.hypot(dx, dz) / .44);
+    const dx = dxBetween(a.x, b.x), dz = b.z - a.z, steps = Math.ceil(hyp(dx, dz) / .44);
     const start = tileAt(a.x, a.z), end = tileAt(b.x, b.z);
     const elev = this.world.elev, lo = (elev[start] ?? 0) + (tower?.rise || 0), hi = elev[end] ?? 0, own = tower ? tower.owner : NO_OWNER;
     for (let i = 1; i < steps; i++) {

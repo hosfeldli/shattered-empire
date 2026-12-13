@@ -411,7 +411,7 @@ namespace SE.Core.World
                     joined++;
                     float mx = nx + HexMath.DxWrap(HexMath.CenterX(n, W), HexMath.CenterX(m, W), Period, wrap) + Trenches[m * 4] - Trenches[tr];
                     float mz = HexMath.CenterZ(m, W) + Trenches[m * 4 + 1] - z;
-                    NearestOnRun(nx, nz, (nx + mx) * .5f, (nz + mz) * .5f, a, Trenches[tr + 3], x, z, ref best, ref px, ref pz, ref dirX, ref dirZ, ref facing, ref depth);
+                    NearestOnRun(nx, nz, (nx + mx) * .5f, (nz + mz) * .5f, a, Trenches[tr + 3], x, z, ref best, ref px, ref pz, ref dirX, ref dirZ, ref facing, ref depth, n, m);
                 }
                 if (joined == 0)
                 {
@@ -431,11 +431,24 @@ namespace SE.Core.World
 
         /// <summary>The run a → b (relative to the query point x, z): keeps it when nearer than the best so far.</summary>
         static void NearestOnRun(float ax, float az, float bx, float bz, float a, float d, float x, float z,
-            ref float best, ref float px, ref float pz, ref float dirX, ref float dirZ, ref float facing, ref float depth)
+            ref float best, ref float px, ref float pz, ref float dirX, ref float dirZ, ref float facing, ref float depth,
+            int fromTile = -1, int toTile = -1)
         {
             float ux = bx - ax, uz = bz - az, len2 = ux * ux + uz * uz;
             float s = len2 > 1e-8f ? Math.Max(0, Math.Min(1, -(ax * ux + az * uz) / len2)) : 0;
             float qx = ax + ux * s, qz = az + uz * s;
+            if (fromTile >= 0 && len2 > 1e-8f)
+            {
+                // a link's half (node to midpoint): the line steps round its traverses (TrenchNetwork.Zig, as drawn)
+                float half = (float)Math.Sqrt(len2);
+                float u = fromTile < toTile ? s * .5f : 1f - s * .5f;
+                float off = TrenchNetwork.Zig(u, half * 2f);
+                if (off != 0f)
+                {
+                    TrenchNetwork.ZigNormal(fromTile, toTile, ux, uz, out float zx, out float zz);
+                    qx += zx * off; qz += zz * off;
+                }
+            }
             float dist = (float)Math.Sqrt(qx * qx + qz * qz);
             if (dist >= best) return;
             best = dist; px = x + qx; pz = z + qz; facing = a; depth = d;

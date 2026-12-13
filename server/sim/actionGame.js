@@ -1,12 +1,13 @@
 import { Game } from './game.js';
 import { DT, N, T } from './constants.js';
 import { ACTION_RULESET } from './rulesets.js';
-import { disk, NB } from './hex.js';
+import { disk, diskOffsets, idx, inBounds, NB, qOf, rOf } from './hex.js';
 import { Scheduler } from './scheduler.js';
 import { addCrater, addSmoke, battlefieldSnapshot, battlefieldStep, rememberBattlefield, smokeAt } from './battlefield.js';
 import { bridgesFor } from './bridges.js';
+import { stageRoads } from './devRoadScenario.js';   // roads art 2026-12-13: dev 'roads' sandbox scenario (captures)
 import { actionDefinitions, ACTION_BUILDINGS, ACTION_UNITS, DOMINANCE, OUTPOST_TYPES } from './actionDefinitions.js';
-import { ActionNavigation, centerOf, distance, dxBetween, footprintReach, SpatialIndex, tileAt, TILE_X, TILE_Z, wrapX } from './actionNavigation.js';
+import { ActionNavigation, centerOf, distance, dxBetween, footprintReach, MoverIndex, SpatialIndex, tileAt, TILE_X, TILE_Z, wrapX } from './actionNavigation.js';
 import { TargetIndex } from './targetIndex.js';
 import { baseStreets, buildActionMap, denseWire, markDenseForest } from './actionMap.js';
 import { deployLine, moveGroup, ownedUnits, reachQuery, STANCES, stanceOf, stopUnit, unitMotion } from './actionOrders.js';
@@ -23,6 +24,7 @@ import { collectOrder, fieldEconomyStep, roadBuild, seedMaterialCaches, visibleC
 import { staffBase, terrainOrder } from './actionEngineers.js';
 import { menOf } from './actionUpgrades.js';
 // 2026-11-20 base menu rework (BASE_MENU_REWORK.md): per-building upgrades, their sight mechanics, outpost plots
+import { behaviourBits } from './behaviour.js';
 import { centreTurret, concealed, detectRadius, engineerUpgrade, kitBits, perimeterUpgrade, unitUpgrade, visionBonus } from './actionUnitUpgrades.js';
 import { engineerWire } from './actionEngineers.js';
 import { outpostBuild } from './actionOutposts.js';
@@ -33,13 +35,72 @@ import { voteWire } from './speedVote.js';
 import { HORDE_OBJECTIVE, hordeOutcome, hordeStep, hordeWire, setupHorde } from './horde.js';   // BLIGHT survival mode (HORDE_MODE.md)
 import { applyUnitRules, normalizeRules, startResources } from './matchRules.js';   // Ticket 4: game creation settings
 import { forestLevelOf, mapStyleOf, sketchGen } from './sketchMaps.js';
+import { makeUnit } from './unitShape.js';   // Scale Phase 3: one hidden class for every unit
+import { SOA_K } from '../snapBinary.js';
+import { recordStep } from './stepRate.js';   // Round 6: adaptive tick rate
+import { lateFields, mutableCounters } from './lateFields.js';   // round 5: one hidden class for the game, nav, civs   // Scale Phase 2, round 5: the snapshot thread's unit table layout
 
 const round = (n, f = 100) => Math.round(n * f) / f;
+// Scale Phase 2, round 5: the game object's late fields (declared in the constructor: one hidden class all match)
+const GAME_LATE = Object.freeze(['convoys', 'groupSpent', 'garrisonQueue', 'energyCacheAt', 'forestPending', 'forestCleared', 'forestNavDirty',
+  'forestNavAt', 'impactHealAt', 'impactCount', 'territoryDirty', 'dominance', 'fogOld', 'fogRadii', 'visViewOf', 'visTeams', 'visState',
+  'visSources', 'visPasses', 'obstacleLists', 'snapShare', 'tileScans', 'wpqCache', 'wireIndex', 'allSeen', 'snapStrings', 'snapPool',
+  'snapVerify', 'soaViewers', 'flatViewers', 'observer', 'horde', 'speedVote', 'pendingSpeed', 'resumeSpeed', 'sandbox', 'sandboxReveal', 'adaptive',
+  'navSpan', 'stepLog']);
+/** navStats with every counter the navigation and motion code keep (round 5: one hidden class; 0 reads as the old absent). */
+export function newNavStats() {
+  return mutableCounters({ fullInvalidate: 0, localInvalidate: 0, roadInvalidate: 0, terrainInvalidate: 0, corridorKept: 0, corridorDropped: 0,
+    motionIdle: 0, motionSkip: 0, motionSteps: 0, motionSide: 0, motionBlocked: 0, flowBuilds: 0, flowNodes: 0, routeShared: 0,
+    routeRetry: 0, cutOff: 0, routeDeferred: 0, routeRefused: 0, routeWaitTicks: 0, routeWaitMax: 0, routeAdmitted: 0, memoKept: 0,
+    memoDropped: 0, routeSoft: 0, routeBadStep: 0, routeMemo: 0, slotMemo: 0, stuck: undefined, stuckLog: undefined });
+}
 const VALID_SCENARIOS = new Set(['domination', 'control', 'operation', HORDE_OBJECTIVE]);
 // Starting resources (lobby / New Skirmish option startRes); 'standard' is the classic opening.
 export const START_RES = { low: { materials: 300, energy: 50 }, standard: { materials: 500, energy: 100 }, high: { materials: 1500, energy: 500 }, max: { materials: 5000, energy: 2000 } };
 const MAX_TEAMS = 12;
 const FOG_GENERATION = 8000;   // fogTiles cache: entries per generation (two generations kept)
+let FOG_SCRATCH = new Int32Array(1024);   // fogTiles: one reusable buffer for a miss (copied out with slice)
+
+// Scale Phase 2: a source's stamp on / off its team's tile counts (refreshVisibility). vt / dt: fogTiles arrays (dt null:
+// a site without radar reveals but does not detect); tile: the source's own tile, which reveal() always sets.
+function visPut(st, vt, tile, dt) {
+  const v = st.v, vb = st.vb, on = st.on;
+  for (let i = 0; i < vt.length; i++) { const t = vt[i]; if (v[t]++ === 0) { vb[t] = 1; on.push(t); } }
+  const own = tile >= 0 && tile < N;
+  if (own && v[tile]++ === 0) { vb[tile] = 1; on.push(tile); }
+  if (!dt) return;
+  const d = st.d, db = st.db;
+  for (let i = 0; i < dt.length; i++) { const t = dt[i]; if (d[t]++ === 0) db[t] = 1; }
+  if (own && d[tile]++ === 0) db[tile] = 1;
+}
+// Scale Phase 2, round 5 (snapshot thread): a viewer's entry list scratch (unitSnapshot soa) and an air record's fields in
+// the round's unit table (as snapBinary.js fields() reads the JSON record's [18]: flag, then seven integers)
+let SOA_ENTS = new Int32Array(4096);
+const grow = (a) => { const g = new Int32Array(a.length * 2); g.set(a); return g; };
+function soaAir(buf, at, a) {
+  if (Array.isArray(a)) { buf[at] = 1; for (let j = 0; j < 7; j++) buf[at + 1 + j] = a[j] | 0; }
+  else for (let j = 0; j < 8; j++) buf[at + j] = 0;
+}
+// an own unit's route preview for the wire ('wp'): its next 18 waypoints, centi-unit precision
+const unitRoute = (u) => u.path.slice(0, 18).map((p) => [round(p.x, 100), round(p.z, 100)]);
+// the same preview as flat integers [x0, z0, x1, z1, ...] (x100) for binary viewers (snapBinary.js)
+function unitRouteFlat(u) {
+  const n = Math.min(18, u.path.length), a = new Int32Array(n * 2);
+  for (let i = 0; i < n; i++) { const p = u.path[i]; a[2 * i] = Math.round(p.x * 100); a[2 * i + 1] = Math.round(p.z * 100); }
+  return a;
+}
+
+function visTake(r) {
+  const st = r.st, v = st.v, vb = st.vb, vt = r.vt, tile = r.tile;
+  for (let i = 0; i < vt.length; i++) { const t = vt[i]; if (--v[t] === 0) vb[t] = 0; }
+  const own = tile >= 0 && tile < N;
+  if (own && --v[tile] === 0) vb[tile] = 0;
+  const dt = r.dt;
+  if (!dt) return;
+  const d = st.d, db = st.db;
+  for (let i = 0; i < dt.length; i++) { const t = dt[i]; if (--d[t] === 0) db[t] = 0; }
+  if (own && --d[tile] === 0) db[tile] = 0;
+}
 const VEHICLE_SPAWN_GAP = .035;
 // A new unit's place along its facility's front (spawn / doorPoint): the door, then alternately right and left of it,
 // in steps of the unit's width.
@@ -79,7 +140,8 @@ export class ActionGame extends Game {
     Object.defineProperty(this.defs, 'MATCH_RULES', { enumerable: true, configurable: true,
       get: () => ({ ...this.rules, income: this.civs.map((c) => c.income ?? 1) }) });
     this.defs.MAP_STYLE = mapStyleOf(this.mapGen);
-    this.scenario = VALID_SCENARIOS.has(options.objective) ? options.objective : 'domination';
+    // a Blight lane map (mapCatalog hordeOnly: no symmetry, lanes) is only ever played against the Blight
+    this.scenario = this.world.mapDef?.hordeOnly ? 'horde' : VALID_SCENARIOS.has(options.objective) ? options.objective : 'domination';
     this.tutorial = !!options.tutorial;
     this.tutorialSite = 0;
     // a hand-authored map fixes the teams it was drawn for (mapCatalog.js); 'random' is procedural
@@ -89,7 +151,7 @@ export class ActionGame extends Game {
     const def = this.world.mapDef, asDrawn = def && this.civs.length === def.players && !Array.isArray(options.teamOf);
     this.teamSize = asDrawn ? def.teamSize : Number.isInteger(options.teamSize) ? Math.min(4, Math.max(1, options.teamSize)) : 1;
     this.nav = new ActionNavigation(this);
-    this.movers = new SpatialIndex(.76);
+    this.movers = new MoverIndex(.76);   // Scale Phase 2: flat-grid mover index, same query order (actionNavigation.js)
     this.targets = new TargetIndex(3.2, this);   // Pass 7: per-side cells for target acquisition (targetIndex.js)
     this.buildingCells = new Map();
     this.materialCaches = new Map();
@@ -101,6 +163,13 @@ export class ActionGame extends Game {
     this.engagements = new Map();
     this.reports = [];
     this.groupJobs = [];   // Pass 3: members of large group orders still to be routed (actionOrders.groupRouteStep)
+    // Scale Phase 2, round 5 (perf): every field the match sets on the game object later (lazily, `??=` or on first use) is
+    // declared here, so the object keeps one hidden class all match. Each late field was a map transition of a "stable"
+    // map that nearly all optimised code depends on: V8 deoptimised dozens of hot functions each time (--trace-deopt:
+    // "dependent prototype chain changed", ~400 per 80 ticks at scale; tools/scale-bench.mjs --keywatch finds new ones).
+    // undefined reads exactly as an absent field (no `in` / hasOwn / Object.keys use on the game).
+    this.navStats ??= newNavStats();
+    lateFields(this, GAME_LATE);
     const startRes = startResources(START_RES[options.startRes] || START_RES.standard, this.rules);
     // explicit teams (a lobby with closed seats: uneven sides); otherwise team = seat / team size
     const teamOf = Array.isArray(options.teamOf) && options.teamOf.length === this.civs.length && options.teamOf.every((t) => Number.isInteger(t) && t >= 0 && t < MAX_TEAMS) ? options.teamOf : null;
@@ -127,7 +196,8 @@ export class ActionGame extends Game {
         this.spawn(this.civs[1], 'militia', site, 1.3);
       }
     }
-    if (this.scenario === HORDE_OBJECTIVE) setupHorde(this, options);
+    // the Blight (horde.js): every 'horde' match, and Outbreak (rules.blightOutbreak) as a third party in the other objectives
+    if (this.scenario === HORDE_OBJECTIVE || this.rules?.blightOutbreak) setupHorde(this, options);
     this.refreshTerritory();
     this.refreshVisibility();
   }
@@ -135,7 +205,8 @@ export class ActionGame extends Game {
   /** The action ruleset's per-civ state (also used for The Blight's civ in horde mode: horde.setupHorde). */
   initCiv(civ, startRes, teamOf = null) {
     // horde mode: every player on one side against The Blight (its own civ, added last by setupHorde)
-    civ.team = this.scenario === HORDE_OBJECTIVE ? (civ.horde ? 11 : 0) : teamOf ? teamOf[civ.id] : Math.floor(civ.id / this.teamSize);
+    // (Blight Versus, rules.blightMode 'versus', keeps the format's teams: each side holds out against the same Blight)
+    civ.team = this.scenario === HORDE_OBJECTIVE && this.rules?.blightMode !== 'versus' ? (civ.horde ? 11 : 0) : teamOf ? teamOf[civ.id] : Math.floor(civ.id / this.teamSize);
     civ.res = { ...startRes };
     // Ticket 4: this player's resource multiplier (lobby seat income; 1 = standard), on income and cache pickups
     const income = this.slotsDef?.[civ.id]?.income;
@@ -195,11 +266,12 @@ export class ActionGame extends Game {
   }
 
   registerBuilding(b) {
+    this.buildingsVer = (this.buildingsVer || 0) + 1;   // Scale Phase 2: building-set version (actionAir refuel cache; not saved)
     for (const tile of [b.tile, ...Array.from({ length: 6 }, (_, d) => NB[b.tile * 6 + d])]) {
       if (tile < 0) continue;
       if (!this.buildingCells.has(tile)) this.buildingCells.set(tile, new Set());
       this.buildingCells.get(tile).add(b.id);
-      this.obstacleLists?.delete(tile);
+      if (this.obstacleLists) this.obstacleLists[tile] = undefined;
     }
     this.tileB[b.tile] = b.id;
   }
@@ -208,12 +280,13 @@ export class ActionGame extends Game {
   // registered or removed there). Navigation asks this on every standing test; it was three fresh arrays each time.
   // Callers must not mutate the result.
   obstaclesAtTile(tile) {
-    const lists = this.obstacleLists ??= new Map();
-    let list = lists.get(tile);
+    // Scale Phase 2 (perf): an array indexed by tile instead of a Map (one lookup per standing test)
+    const lists = this.obstacleLists ??= new Array(N);
+    let list = lists[tile];
     if (!list) {
       const cell = this.buildingCells.get(tile);
       list = cell ? [...cell].map((id) => this.buildings.get(id)).filter(Boolean) : NO_OBSTACLES;
-      lists.set(tile, list);
+      lists[tile] = list;
     }
     return list;
   }
@@ -223,16 +296,17 @@ export class ActionGame extends Game {
     for (const b of this.buildings.values()) this.registerBuilding(b);
   }
   removeBuilding(b) {
+    this.buildingsVer = (this.buildingsVer || 0) + 1;
     this.buildings.delete(b.id);
     if (b.done && ACTION_BUILDINGS[b.type]?.claims) this.territoryDirty = true;   // its claim goes at the next step
     for (const tile of [b.tile, ...Array.from({ length: 6 }, (_, d) => NB[b.tile * 6 + d])]) {
-      this.obstacleLists?.delete(tile);
+      if (this.obstacleLists) this.obstacleLists[tile] = undefined;
       const set = this.buildingCells.get(tile); if (!set) continue;
       set.delete(b.id); if (!set.size) this.buildingCells.delete(tile);
     }
     this.tileB[b.tile] = this.buildingAtTile(b.tile)?.id ?? -1;
     this.world.touch(b.tile);
-    this.nav.invalidate([b.tile]);   // Pass 6: only the caches around the building (actionNavigation.invalidateNear)
+    this.nav.invalidate([b.tile], 'removed');   // Pass 6: only the caches around the building (actionNavigation.invalidateNear)
     if (b.garrison?.length) ejectAll(this, b);   // W4: occupants step out (hurt when it was destroyed)
   }
 
@@ -263,14 +337,16 @@ export class ActionGame extends Game {
     if (!point) return null;
     // Ticket 4: the match's unit health multiplier scales each new unit (the definitions keep their armour classes)
     const health = this.rules?.unitHealth ?? 1, hp = health === 1 ? d.hp : Math.max(1, Math.round(d.hp * health));
-    const u = { id: this.id_(), owner: civ.id, type, isUnit: true, ...point, tile: tileAt(point.x, point.z),
+    // Scale Phase 3: every unit on one hidden class (unitShape.js); the literal below gives the spawn values
+    const u = makeUnit({ id: this.id_(), owner: civ.id, type, isUnit: true, ...point, tile: tileAt(point.x, point.z),
       yaw: Math.atan2(dxBetween(from.x, point.x), point.z - from.z), vx: 0, vz: 0, speed: 0,
       hp, maxHp: hp, radius: d.radius, mode: 'guard', goal: null, path: [], orders: [], lastCombat: -999,
       readyAt: 0, abilityReady: 0, abilityUntil: 0, blocked: 0, target: 0, kills: 0,
       altitude: d.air ? from.type === 'airfield' || from.type === 'advanced_lab' ? .06 : d.alt === 'high' ? 2 : .8 : 0,
-      airBase: d.air && from.type ? from.id : 0, grounded: false, formation: 0 };
+      airBase: d.air && from.type ? from.id : 0, grounded: false, formation: 0 });
     this.units.set(u.id, u);
     if (!d.air) this.movers.add(u);
+    if (this.time > 0) civ.unitsBuilt = (civ.unitsBuilt || 0) + 1;   // game-over stats (civSummary); not the starting army
     return u;
   }
 
@@ -342,6 +418,8 @@ export class ActionGame extends Game {
 
   loseBuilding(b) {
     if (!this.buildings.has(b.id)) return;
+    const loser = this.civs[b.owner];
+    if (loser?.alive) loser.buildingsLost = (loser.buildingsLost || 0) + 1;   // game-over stats (civSummary)
     const site = this.siteById.get(b.site);
     if (b.slot && site) (site.history ??= {})[b.slot] = { type: b.type, owner: b.owner, at: this.time };
     this.removeBuilding(b);
@@ -555,11 +633,22 @@ export class ActionGame extends Game {
     let tiles = this.fogCache.get(key);
     if (!tiles && this.fogOld) { tiles = this.fogOld.get(key); if (tiles) this.fogKeep(key, tiles); }
     if (!tiles) {
-      const around = disk(tile, Math.ceil(radius / 1.49) + 1), cx = quantX * .5, cz = quantZ * .5, limit = radius + .38;
-      const keep = new Int32Array(around.length);
+      // Scale Phase 2 (perf): a miss walks disk()'s cached offsets in disk()'s order (no tile list allocated) and
+      // settles each tile on the squared distance; only a tile within a relative 1e-9 of the limit asks Math.hypot,
+      // so every decision is the hypot one, as before (same tiles, same order)
+      const offs = diskOffsets(tile, Math.ceil(radius / 1.49) + 1), q0 = qOf(tile), r0 = rOf(tile);
+      const cx = quantX * .5, cz = quantZ * .5, limit = radius + .38;
+      const lo2 = (limit * (1 - 1e-9)) ** 2, hi2 = (limit * (1 + 1e-9)) ** 2;
+      if (FOG_SCRATCH.length < offs.length) FOG_SCRATCH = new Int32Array(offs.length * 2);
+      const keep = FOG_SCRATCH;
       let n = 0;
       // same arithmetic as distance({ x: cx, z: cz }, centerOf(t)) <= limit
-      for (let i = 0; i < around.length; i++) { const t = around[i]; if (Math.hypot(dxBetween(cx, TILE_X[t]), TILE_Z[t] - cz) <= limit) keep[n++] = t; }
+      for (let i = 0; i < offs.length; i++) {
+        const o = offs[i], q = q0 + o[0], r = r0 + o[1];
+        if (!inBounds(q, r)) continue;
+        const t = idx(q, r), dx = dxBetween(cx, TILE_X[t]), dz = TILE_Z[t] - cz, s = dx * dx + dz * dz;
+        if (s <= lo2 || s < hi2 && Math.hypot(dx, dz) <= limit) keep[n++] = t;
+      }
       tiles = keep.slice(0, n);
       this.fogKeep(key, tiles);
     }
@@ -579,30 +668,47 @@ export class ActionGame extends Game {
   // S2 (perf): every source used to be stamped into each living member of its team. Each team's vision
   // is now stamped once (into its first living member's arrays) and copied to the other members; civs
   // with no living team member see nothing, as before. The result is byte-identical (test/visibility-equivalence).
+  //
+  // Scale Phase 2 (perf): counted, incremental stamping. Each team keeps a count per tile of the sources whose reveal
+  // covers it (visible and detect apart) and the 0/1 buffers derived from them (count > 0). A source remembers what it
+  // stamped (the fogTiles arrays, its tile, its team); a pass re-stamps only a source whose stamp changed (moved half
+  // a unit, changed tile, radius or team): it takes its old tiles off and puts the new ones on. Idle units and all
+  // buildings cost a key computation and nothing else; sources that are gone are taken off at the end of the pass.
+  // The buffers are the union of the stamps, exactly what fill(0) + stamping every source gave, and each living civ
+  // copies its team's buffers as the non-lead members used to copy the lead's (S2).
+  // Each pass also lists the tiles that turned visible (st.on) for the snapshot tile scan (game.js viewerSnapshot).
   refreshVisibility() {
     const teams = this.visTeams ??= new Map();
     teams.clear();
     for (const civ of this.civs) {
       if (!civ.alive) { civ.visible.fill(0); civ.detect.fill(0); continue; }
-      const lead = teams.get(civ.team);
-      if (lead) continue;
-      civ.visible.fill(0); civ.detect.fill(0);
-      teams.set(civ.team, civ);
+      if (!teams.has(civ.team)) teams.set(civ.team, civ);
+    }
+    const gen = this.visGen = (this.visGen || 0) + 1;
+    const states = this.visState ??= new Map(), recs = this.visSources ??= new Map();
+    for (const team of teams.keys()) {
+      let st = states.get(team);
+      if (!st) states.set(team, st = { v: new Uint32Array(N), d: new Uint32Array(N), vb: new Uint8Array(N), db: new Uint8Array(N), on: [], gen: 0, b64: null, b64Gen: -1 });
+      st.on.length = 0; st.gen = gen;
     }
     // Pass 7 diagnostics: telemetry sub-timings (game.tm is the probe's read-only sink; absent in tests and benches)
     const tm = this.tm, t0 = tm ? performance.now() : 0;
-    for (const source of this.units.values()) this.revealSource(source, teams);
-    for (const source of this.buildings.values()) this.revealSource(source, teams);
+    for (const source of this.units.values()) this.revealSource(source, teams, recs, gen);
+    for (const source of this.buildings.values()) this.revealSource(source, teams, recs, gen);
     for (const s of this.sites) if (s.owner >= 0) {
-      const lead = teams.get(this.civs[s.owner]?.team);
-      if (!lead) continue;
+      const team = this.civs[s.owner]?.team;
+      if (!teams.get(team)) continue;
       const radar = !s.slots && OUTPOST_TYPES[s.kind].vision;
-      this.reveal(s, radar || (s.slots ? 3.8 : 2.5), lead.visible);
-      if (radar) this.reveal(s, radar, lead.detect);
+      this.visStamp(s, states.get(team), this.fogTiles(s, radar || (s.slots ? 3.8 : 2.5)), radar ? this.fogTiles(s, radar) : null, recs, gen);
     }
+    for (const [source, r] of recs) if (r.gen !== gen) { visTake(r); recs.delete(source); }
+    // what each living civ sees; the snapshot scan may use a team's turned-on list only where nothing below overrides it
+    const viewOf = this.visViewOf ??= new Map();
+    viewOf.clear();
     for (const civ of this.civs) if (civ.alive) {
-      const lead = teams.get(civ.team);
-      if (lead !== civ) { civ.visible.set(lead.visible); civ.detect.set(lead.detect); }
+      const st = states.get(civ.team);
+      civ.visible.set(st.vb); civ.detect.set(st.db);
+      if (!(this.sandboxReveal && civ.human) && !(this.tutorial && civ.human && this.tutorialSite)) viewOf.set(civ.id, st);
     }
     const t1 = tm ? performance.now() : 0;
     this.wireIndex = null;   // Pass 7: one siteCount index for every civ's site intel below (nothing here adds or moves units)
@@ -610,10 +716,24 @@ export class ActionGame extends Game {
       if (!civ.alive) continue;
       if (this.sandboxReveal && civ.human) { civ.visible.fill(1); civ.detect.fill(1); }
       if (this.tutorial && civ.human && this.tutorialSite) this.reveal(this.siteById.get(this.tutorialSite), 2.2, civ.visible);
-      for (let t = 0; t < N; t++) if (civ.visible[t]) {
+      // Scale Phase 2 (perf, exact): explored / lastOwner change only on a tile that turned visible this pass (st.on) or
+      // whose owner moved (every owner write goes through world.touch, recorded in touchRing). While this civ's previous
+      // pass was the one before this, its buffers are its team's (viewOf) and the ring holds every touch since, only
+      // those tiles are visited; anything else walks all N, as before.
+      // (kept on the game, not the civ: civ objects are serialized whole into saves and stateHash)
+      const passes = this.visPasses ??= new Map();
+      let pv = passes.get(civ);
+      if (!pv) passes.set(civ, pv = { gen: -1, touches: -1, st: null });
+      const w = this.world, ring = w.touchRing, st = viewOf.get(civ.id);
+      if (st && pv.st === st && pv.gen === gen - 1 && ring && pv.touches >= 0 && w.touches - pv.touches <= ring.length) {
+        const on = st.on, vis = civ.visible, mask = ring.length - 1;
+        for (let j = 0; j < on.length; j++) { const t = on[j]; if (vis[t]) { civ.explored[t] = 1; civ.lastOwner[t] = w.owner[t]; } }
+        for (let n = pv.touches; n < w.touches; n++) { const t = ring[n & mask]; if (vis[t]) { civ.explored[t] = 1; civ.lastOwner[t] = w.owner[t]; } }
+      } else for (let t = 0; t < N; t++) if (civ.visible[t]) {
         civ.explored[t] = 1;
         civ.lastOwner[t] = this.world.owner[t];
       }
+      pv.gen = gen; pv.st = st || null; pv.touches = w.touches;
       for (const s of this.sites) if (civ.visible[s.tile]) civ.siteIntel.set(s.id, this.siteWire(s, civ, true));
       for (const [tile] of civ.ruinIntel) if (civ.visible[tile] && !this.ruins.has(tile)) civ.ruinIntel.delete(tile);
       for (const [tile, r] of this.ruins) if (civ.visible[tile]) civ.ruinIntel.set(tile, r.type);
@@ -623,9 +743,47 @@ export class ActionGame extends Game {
     if (tm) { const t2 = performance.now(); tm.span('visibility.stamp', t1 - t0); tm.span('visibility.civs', t2 - t1); }
   }
 
-  revealSource(source, teams) {
+  revealSource(source, teams, recs = null, gen = 0) {
     const own = this.civs[source.owner], lead = teams.get(own.team);
     if (!lead) return;
+    const vision = this.sourceVision(source);
+    const d = source.isUnit ? ACTION_UNITS[source.type] : ACTION_BUILDINGS[source.type];
+    const scan = d.ability === 'scan' && source.abilityUntil > this.time;
+    const detR = scan ? vision : Math.max(1.52, detectRadius(source));
+    if (recs) {
+      // Scale Phase 2 (perf, exact): fogTiles is a pure function of (tile, position quantised to half a unit, radius). A
+      // source whose inputs are all the same as at its last stamp (most units and every building between passes) keeps
+      // its stamp without the two cache lookups; the arrays it holds have exactly the tiles a lookup would return.
+      const st = this.visState.get(own.team), r = recs.get(source);
+      const qx = Math.round(source.x * 2), qz = Math.round(source.z * 2);
+      if (r && r.st === st && r.tile === source.tile && r.qx === qx && r.qz === qz && r.rv === vision && r.rd === detR) { r.gen = gen; return; }
+      this.visStamp(source, st, this.fogTiles(source, vision), this.fogTiles(source, detR), recs, gen);
+      const nr = recs.get(source); nr.qx = qx; nr.qz = qz; nr.rv = vision; nr.rd = detR;
+      return;
+    }
+    const vt = this.fogTiles(source, vision), dt = this.fogTiles(source, detR);
+    // (no records: stamp straight into the lead's buffers, as before)
+    for (let i = 0; i < vt.length; i++) lead.visible[vt[i]] = 1;
+    lead.visible[source.tile] = 1;
+    for (let i = 0; i < dt.length; i++) lead.detect[dt[i]] = 1;
+    lead.detect[source.tile] = 1;
+  }
+
+  // Scale Phase 2: put a source's stamp on its team's counts (taking its previous one off when it changed)
+  visStamp(source, st, vt, dt, recs, gen) {
+    const tile = source.tile;
+    let r = recs.get(source);
+    if (r) {
+      r.gen = gen;
+      if (r.st === st && r.vt === vt && r.dt === dt && r.tile === tile) return;
+      visTake(r);
+    } else recs.set(source, r = { gen, st, vt, dt, tile, qx: NaN, qz: NaN, rv: NaN, rd: NaN });   // q*/r*: revealSource's input key
+    r.st = st; r.vt = vt; r.dt = dt; r.tile = tile;
+    visPut(st, vt, tile, dt);
+  }
+
+  // a source's vision radius this pass (as revealSource has always computed it)
+  sourceVision(source) {
     const d = source.isUnit ? ACTION_UNITS[source.type] : ACTION_BUILDINGS[source.type];
     let vision = d.vision || 5.1;
     if (!d.air && this.world.terr[source.tile] === T.HILLS) vision += 1.05;
@@ -634,17 +792,33 @@ export class ActionGame extends Game {
     if (scan) vision += 3.5;
     vision += visionBonus(source);   // detection upgrades (BASE_MENU_REWORK.md)
     // (the Networked Command vision net, +1.5 vision and 2.5-hex detection, went with the Armory, 2026-11-20)
-    this.reveal(source, vision, lead.visible);
-    this.reveal(source, scan ? vision : Math.max(1.52, detectRadius(source)), lead.detect);
+    return vision;
   }
 
-  tick() {
+  /**
+   * One step of `span` ticks (Round 6, adaptive tick rate: sim/stepRate.js). Every system runs once per tick exactly as
+   * before, except unit motion: in a 2-tick step ground units integrate once over both ticks (navSpan 2 on the first
+   * tick) and the second tick only flies the aircraft (navSpan 0). The span is recorded in game.stepLog (saved), so a
+   * replay of the same commands and spans gives the identical game. tick() alone is the classic 0.1 s tick.
+   */
+  tick(span = 1) {
     if (this.over) return;
+    span = span === 2 ? 2 : 1;
     applyUnitRules(this.rules);   // Ticket 4: another game in this process may have scaled the shared unit table
+    recordStep(this, span);
+    for (let k = 0; k < span && !this.over; k++) {
+      this.navSpan = k ? 0 : span;
+      this.nav.budgetScale = k ? 1 : span;   // the motion pass routes for the whole step (actionNavigation budgetCap)
+      this.tickOnce();
+    }
+    this.navSpan = 1; this.nav.budgetScale = 1;
+  }
+
+  tickOnce() {
     this.tickN++;
     this.time = this.tickN * DT;
     if (!this.sched) this.sched = new Scheduler([
-      { name: 'navigation', fn: () => unitMotion(this), budget: 15 },
+      { name: 'navigation', fn: () => unitMotion(this, this.navSpan ?? 1), budget: 15 },
       { name: 'combat', fn: () => actionCombat(this), budget: 15 },
       { name: 'capture', every: 2, fn: () => this.captureStep(DT * 2), budget: 4 },
       { name: 'garrison', every: 2, phase: 1, fn: () => garrisonStep(this), budget: 1 },
@@ -706,15 +880,17 @@ export class ActionGame extends Game {
       this.refreshTerritory();
       this.notify(-1, `${civ.name} has fallen.`, { kind: 'fall' });
     }
-    if (this.horde) { hordeOutcome(this); return; }   // endless: the run ends only when every player has fallen
-    const alive = this.civs.filter((c) => c.alive);
+    // the Blight modes decide their own outcome (horde.js); in an Outbreak the normal rules apply without The Blight
+    if (this.horde && hordeOutcome(this)) return;
+    const alive = this.civs.filter((c) => c.alive && !c.horde);
     const teams = new Set(alive.map((c) => c.team));
     if (teams.size <= 1) {
       if (alive.length) this.endGame(alive[0], 'Military Domination');
       else {
         this.over = true;
         this.winner = { civ: -1, name: 'Draw', how: 'Both sides lost command' };
-        this.outbox.push([-1, { t: 'over', winner: this.winner }]);
+        // the post-match summary shows the same table on a draw (REQUESTS.md, ui)
+        this.outbox.push([-1, { t: 'over', winner: this.winner, stats: this.civs.filter((c) => !c.isRebel).map((c) => this.civSummary(c)) }]);
       }
       return;
     }
@@ -764,7 +940,9 @@ export class ActionGame extends Game {
   civSummary(c) {
     const sites = this.sites.filter((s) => s.owner === c.id && headquarters(this, s)?.done).length;
     return { id: c.id, name: c.name, team: c.team, alive: c.alive, cities: sites, age: c.age, kills: c.kills,
-      casualties: c.casualties, posture: c.aiPlan?.state, score: sites * 40 + c.kills * 3 };
+      casualties: c.casualties, posture: c.aiPlan?.state, score: sites * 40 + c.kills * 3,
+      // game-over stats (REQUESTS.md, ui): units produced, structures completed and lost, income gathered (materials + energy)
+      unitsBuilt: c.unitsBuilt || 0, buildingsBuilt: c.buildingsBuilt || 0, buildingsLost: c.buildingsLost || 0, resources: Math.round(c.gathered || 0) };
   }
 
   point(raw, tile) {
@@ -779,7 +957,7 @@ export class ActionGame extends Game {
   command(civId, cmd) {
     applyUnitRules(this.rules);
     const civ = this.civs[civId];
-    if (!civ?.alive || this.over) return { error: 'Your faction is no longer active.' };
+    if (!civ?.alive || this.over) return { error: 'Your faction is no longer active.', code: 'inactive' };
     // base engineers (u.auto) are automatic: player and AI orders never move them
     const p = this.point(cmd.point || cmd, cmd.tile), group = ownedUnits(this, civ, cmd.units).filter((u) => !u.auto);
     if (['move', 'capture', 'attack', 'hold', 'withdraw', 'deploy', 'collect'].includes(cmd.c)) for (const u of group) {
@@ -791,7 +969,7 @@ export class ActionGame extends Game {
     const site = this.siteById.get(cmd.site) || this.siteById.get(this.buildings.get(cmd.id)?.site);
     switch (cmd.c) {
       case 'move': {
-        if (!p) return { error: 'Choose a destination.' };
+        if (!p) return { error: 'Choose a destination.', code: 'no_point' };
         // VISION (2026-11-20): an order into undiscovered ground never says whether it can be reached (moveGroup opts.unknown)
         const unknown = !civ.explored[tileAt(p.x, p.z)];
         const moved = moveGroup(this, group, p, { mode: cmd.attackMove ? 'assault' : 'move', queue: cmd.queue === true, ...(unknown && { unknown: true }) });
@@ -802,14 +980,14 @@ export class ActionGame extends Game {
       }
       case 'collect': return collectOrder(this, civ, group, cmd.cache, cmd.queue === true);
       case 'capture': {
-        if (!site || !civ.siteIntel.has(site.id) && !civ.visible[site.tile]) return { error: 'Scout that objective first.' };
+        if (!site || !civ.siteIntel.has(site.id) && !civ.visible[site.tile]) return { error: 'Scout that objective first.', code: 'hidden' };
         return moveGroup(this, group, site, { mode: 'assault', exact: true, queue: cmd.queue === true, capture: site.id });
       }
       case 'attack': {
         const target = this.units.get(cmd.target) || this.buildings.get(cmd.target);
-        if (!target || !this.hostile(civ.id, target.owner) || !this.sees(civ, target)) return { error: 'Select a visible hostile target.' };
+        if (!target || !this.hostile(civ.id, target.owner) || !this.sees(civ, target)) return { error: 'Select a visible hostile target.', code: 'no_target' };
         const eligible = group.filter((u) => canEngage(u, target));
-        if (!eligible.length) return { error: 'Selected weapons cannot engage that target.' };
+        if (!eligible.length) return { error: 'Selected weapons cannot engage that target.', code: 'cannot_engage' };
         let ordered = 0;
         for (const u of eligible) {
           if (cmd.queue === true && (u.goal || u.attack || u.airOrder)) {
@@ -823,24 +1001,24 @@ export class ActionGame extends Game {
           u.airOrder = null;
           ordered++;
         }
-        return ordered ? {} : { error: 'The order queue is full.' };
+        return ordered ? {} : { error: 'The order queue is full.', code: 'queue_full' };
       }
       case 'deploy': {
         const points = (Array.isArray(cmd.points) ? cmd.points : []).slice(0, 96).map((v) => this.point(v)).filter(Boolean);
-        if (points.length < 2) return { error: 'Draw a battle line.' };
+        if (points.length < 2) return { error: 'Draw a battle line.', code: 'no_line' };
         return deployLine(this, group, points, { mode: cmd.behavior === 'attackMove' ? 'assault' : 'guard', reverse: cmd.reverse === true,
           unknown: (q) => !civ.explored[tileAt(q.x, q.z)],   // VISION: no reachability answer for undiscovered ground
           preview: cmd.preview === true, queue: cmd.queue === true });
       }
       case 'stance': {
         // {c:'stance', units, stance:'aggressive'|'defensive'|'holdFire'}; current orders continue
-        if (!STANCES.includes(cmd.stance)) return { error: 'Choose aggressive, defensive or hold fire.' };
-        if (!group.length) return { error: 'Select units to set a stance.' };
+        if (!STANCES.includes(cmd.stance)) return { error: 'Choose aggressive, defensive or hold fire.', code: 'bad_stance' };
+        if (!group.length) return { error: 'Select units to set a stance.', code: 'no_units' };
         for (const u of group) { u.stance = cmd.stance; u.pursuit = null; }
         return { stance: cmd.stance, units: group.length };
       }
       case 'reach':
-        if (!p) return { error: 'Choose a destination.' };
+        if (!p) return { error: 'Choose a destination.', code: 'no_point' };
         // VISION (2026-11-20): reachability of undiscovered ground is unseen terrain: always answered "reachable"
         if (!civ.explored[tileAt(p.x, p.z)]) return { reply: { t: 'ack', reach: { ok: true, all: true, reachable: group.length, units: group.length, reason: null, unknown: true } } };
         return reachQuery(this, group, p, cmd.move);
@@ -851,7 +1029,7 @@ export class ActionGame extends Game {
       case 'withdraw': {
         const back = p || this.sites.filter((s) => s.slots && s.owner === civ.id && headquarters(this, s)?.done)
           .sort((a, b) => group.length ? distance(a, group[0]) - distance(b, group[0]) : a.id - b.id)[0];
-        return back ? moveGroup(this, group, back, { mode: 'move' }) : { error: 'Choose a retreat point.' };
+        return back ? moveGroup(this, group, back, { mode: 'move' }) : { error: 'Choose a retreat point.', code: 'no_point' };
       }
       case 'establish': return establish(this, civ, site);
       case 'baseBuild': return construct(this, civ, site, cmd.type, cmd.slot ?? cmd.tile);
@@ -865,7 +1043,7 @@ export class ActionGame extends Game {
       }
       case 'trenchWorld': {
         const points = (Array.isArray(cmd.points) ? cmd.points : []).slice(0, 72).map((v) => this.point(v)).filter(Boolean);
-        return points.length >= 2 ? trenchLine(this, civ, points, cmd.reverse === true, cmd.preview === true) : { error: 'Draw a trench line.' };
+        return points.length >= 2 ? trenchLine(this, civ, points, cmd.reverse === true, cmd.preview === true) : { error: 'Draw a trench line.', code: 'no_line' };
       }
       case 'advance': return advanceBase(this, civ, site);
       case 'research': return startUpgrade(this, civ, cmd.tech, cmd.id || 0);
@@ -888,12 +1066,12 @@ export class ActionGame extends Game {
       }
       case 'group': {
         const id = cmd.group;
-        if (!Number.isInteger(id) || id < 1 || id > 9) return { error: 'Choose a control group from 1 to 9.' };
+        if (!Number.isInteger(id) || id < 1 || id > 9) return { error: 'Choose a control group from 1 to 9.', code: 'bad_group' };
         civ.groups.set(id, { id, units: group.map((u) => u.id) });
         return {};
       }
       case 'rallyGroup': {
-        if (!civ.groups.has(cmd.group)) return { error: 'Save a control group first.' };
+        if (!civ.groups.has(cmd.group)) return { error: 'Save a control group first.', code: 'no_group' };
         const ids = Array.isArray(cmd.buildings) ? cmd.buildings.slice(0, 40) : [];
         for (const id of ids) {
           const b = this.buildings.get(id);
@@ -909,7 +1087,7 @@ export class ActionGame extends Game {
       case 'demolish': return demolish(this, civ, cmd.id);
       case 'cancelConstruction': return cancelConstruction(this, civ, cmd.id ?? cmd.building);
       case 'rally': {
-        if (!p) return { error: 'Choose a rally point.' };
+        if (!p) return { error: 'Choose a rally point.', code: 'no_point' };
         const ids = Array.isArray(cmd.buildings) ? cmd.buildings.slice(0, 40) : [cmd.id ?? cmd.building];
         // rally action: {action:'move'|'attackMove'} or {attackMove:bool}; unspecified keeps the old attack-move
         const rallyMode = cmd.action === 'move' || cmd.attackMove === false && cmd.action !== 'attackMove' ? 'move' : 'assault';
@@ -918,15 +1096,15 @@ export class ActionGame extends Game {
           const b = this.buildings.get(id);
           if (b?.owner === civ.id && b.done && ACTION_BUILDINGS[b.type].trains) { b.rally = p; b.rallyMode = rallyMode; count++; }
         }
-        return count ? {} : { error: 'Select production facilities.' };
+        return count ? {} : { error: 'Select production facilities.', code: 'no_facility' };
       }
       case 'ability': return useAbility(this, civ, group, cmd.ability, p);
       case 'patrol': return patrolCommand(this, civ, group, cmd);
       case 'airMission': {
         const air = group.filter((u) => ACTION_UNITS[u.type].air);
-        if (!air.length) return { error: 'Select aircraft.' };
+        if (!air.length) return { error: 'Select aircraft.', code: 'no_aircraft' };
         if (cmd.mission === 'return') { for (const u of air) this.returnAircraft(u); return {}; }
-        if (!p || !['patrol', 'scout', 'strike', 'intercept', 'support'].includes(cmd.mission)) return { error: 'Choose a flight objective.' };
+        if (!p || !['patrol', 'scout', 'strike', 'intercept', 'support'].includes(cmd.mission)) return { error: 'Choose a flight objective.', code: 'no_point' };
         if (cmd.mission === 'patrol') return patrolCommand(this, civ, group, { points: [p] });
         let dispatched = 0;
         for (const u of air) {
@@ -937,7 +1115,7 @@ export class ActionGame extends Game {
           u.airOrder = { kind: cmd.mission, point: p, phase: 0 };
           dispatched++;
         }
-        return dispatched ? { dispatched } : { error: 'Selected aircraft cannot perform that mission.' };
+        return dispatched ? { dispatched } : { error: 'Selected aircraft cannot perform that mission.', code: 'cannot_engage' };
       }
       case 'upgradeBuilding': return upgradeBuilding(this, civ, cmd.id);
       case 'unitUpgrade': return unitUpgrade(this, civ, cmd.id ?? cmd.building, cmd.unit ?? cmd.type);
@@ -952,22 +1130,22 @@ export class ActionGame extends Game {
         return terrainOrder(this, civ, cmd.op, p, cmd.preview === true, stroke, Number(cmd.radius), cmd.amount == null ? 1 : Number(cmd.amount));
       }
       case 'missileBuild': return missileCommand(this, civ, cmd.id, null);
-      case 'missileLaunch': return p ? missileCommand(this, civ, cmd.id, p) : { error: 'Choose a strategic target.' };
-      case 'sandbox': return this.sandbox && cmd.op === 'scenario' ? this.stageScenario(cmd.key) : { error: 'This action requires the combat sandbox.' };
-      default: return { error: 'This command is unavailable in the action RTS ruleset.' };
+      case 'missileLaunch': return p ? missileCommand(this, civ, cmd.id, p) : { error: 'Choose a strategic target.', code: 'no_point' };
+      case 'sandbox': return this.sandbox && cmd.op === 'scenario' ? this.stageScenario(cmd.key) : { error: 'This action requires the combat sandbox.', code: 'unavailable' };
+      default: return { error: 'This command is unavailable in the action RTS ruleset.', code: 'unavailable' };
     }
   }
 
   stageScenario(key) {
-    const count = { rifles: 10, mixed: 20, armor: 18, artillery: 24, air: 24, strategic: 30, stronghold: 36, large: 30, massive: 500, stress: 1000, tanks: 30 }[key];
+    const count = { rifles: 10, mixed: 20, armor: 18, artillery: 24, air: 24, strategic: 30, stronghold: 36, nuke: 30, large: 30, massive: 500, stress: 1000, tanks: 30, showcase: 36, review: 20, roads: 8 }[key];
     if (!Number.isInteger(count)) return { error: 'Unknown combat scenario.' };
-    if (key === 'stronghold') {
+    if (key === 'stronghold' || key === 'nuke') {   // 2026-12-13 'nuke': the same bases, the silo first and armed (nuke captures)
       // An explicit sandbox setup: developed bases and equipment can be inspected
       // alongside the real terrain, streets and authoritative combined-arms battle.
       const civ = this.civs[0], home = this.sites.find((s) => s.owner === civ.id && s.hq) || this.sites.find((s) => s.slots);
       const sites = this.sites.filter((s) => s.slots && (s.owner === civ.id || s.owner < 0))
         .sort((a, b) => distance(a, home) - distance(b, home)).slice(0, 3);
-      const pending = ['motor_works', 'power_plant', 'airfield', 'heavy_weapons', 'advanced_lab', 'missile_silo', 'barracks', 'depot'];
+      const pending = key === 'nuke' ? ['advanced_lab', 'missile_silo', 'motor_works', 'power_plant', 'barracks', 'depot', 'airfield', 'heavy_weapons'] : ['motor_works', 'power_plant', 'airfield', 'heavy_weapons', 'advanced_lab', 'missile_silo', 'barracks', 'depot'];
       civ.age = 2; civ.res = { materials: 4500, energy: 1800 };
       for (const site of sites) {
         site.owner = civ.id; site.tier = 3;
@@ -982,11 +1160,16 @@ export class ActionGame extends Game {
     this.movers.clear();
     this.projectiles.clear();
     const center = this.sites.find((s) => s.kind === 'metro') || this.sites.find((s) => s.owner < 0);
+    const roadsStaged = key === 'roads' ? stageRoads(this, center) : null;   // roads art: a road network and bridges to judge
     const rosters = {
       rifles: ['rifle_squad'], armor: ['tank', 'mech_infantry', 'anti_armor'], artillery: ['mortar_team', 'rifle_squad', 'sp_artillery'],
       air: ['helicopter', 'fighter', 'air_defense', 'recon_drone', 'bomber'],
       mixed: ['rifle_squad', 'scout_buggy', 'engineer', 'tank', 'mortar_team'],
       tanks: ['tank', 'rifle_squad', 'autonomous_tank', 'rifle_squad'],   // 2026-11-20 tank pass: main gun blasts and the coax MG
+      // 2026-12-12 visual showcase (docs/agents/SHOWCASE.md): a combined-arms engagement for capture work
+      // 2026-12-13 unit-art review: the wheeled vehicles, field gun, SP gun, IFV and drones side by side
+      review: ['supply_truck', 'field_gun', 'missile_battery', 'air_defense', 'mech_infantry', 'sp_artillery', 'recon_drone', 'oneway_drone', 'armored_car', 'rifle_squad'],
+      showcase: ['rifle_squad', 'tank', 'rifle_squad', 'mech_infantry', 'mortar_team', 'rifle_squad', 'anti_armor', 'sp_artillery', 'rifle_squad', 'helicopter', 'armored_car', 'fighter'],
     };
     const types = rosters[key] || ['rifle_squad', 'rifle_squad', 'tank', 'armored_car', 'mortar_team', 'sp_artillery', 'helicopter', 'air_defense'];
     const ids = [[], []], cols = Math.ceil(Math.sqrt(count * 1.5));
@@ -1000,7 +1183,7 @@ export class ActionGame extends Game {
     }
     for (const id of ids[1]) this.units.get(id).mode = 'guard';
     this.refreshVisibility();
-    if (key === 'stronghold') {
+    if (key === 'stronghold' || key === 'nuke') {   // 2026-12-13 'nuke': the same bases, the silo first and armed (nuke captures)
       const civ = this.civs[0], home = this.sites.find((s) => s.owner === civ.id && s.hq);
       if (home) fortifyBase(this, civ, home);
       const point = { x: wrapX(center.x - 4.8), z: center.z };
@@ -1010,28 +1193,198 @@ export class ActionGame extends Game {
         moveGroup(this, infantry, point, { mode: 'guard' });
       }
     }
-    return { reply: { t: 'ack', scenario: { name: key, arena: center.tile, A: ids[0], B: ids[1] } } };
+    if (key === 'nuke') for (const b of this.buildings.values()) if (b.owner === 0 && b.type === 'missile_silo') { b.missiles = 1; b.project = null; }
+    return { reply: { t: 'ack', scenario: { name: key, arena: center.tile, A: ids[0], B: ids[1], roads: roadsStaged } } };
   }
 
   unitSnapshot(civ, view) {
     const units = [], wp = {};
     // extra[7] carried civ-wide equipment bits; none remain (troop upgrades removed 2026-11-19, Networked Command
     // 2026-11-20), so it is always 0 (kept so the record layout does not shift)
-    for (const u of this.units.values()) {
-      if (!view.god && !this.sees(civ, u)) continue;
-      const own = u.owner === civ.id || view.god;
-      const d = ACTION_UNITS[u.type];
-      const target = this.units.get(u.target) || this.buildings.get(u.target);
-      units.push([u.id, u.owner, u.type, u.tile, -1, 0, Math.round(u.hp / u.maxHp * 100), 100,
-        (this.time - u.lastCombat < 1.5 ? 1 : 0) | (u.blocked > 9 ? 16 : 0) | (d.cat === 'artillery' && !u.goal ? 64 : 0) | (u.waitingCrossing ? 128 : 0) | (u.assisting ? 256 : 0) |
-          (u.deployed ? 512 : 0) | (u.setupUntil ? 1024 : 0) | (u.braced && !u.goal ? 2048 : 0) | (u.auto ? 4096 : 0) | (u.inside ? 16384 : 0),
-        own ? u.mode : null, STANCES.indexOf(stanceOf(u)), own && target && (view.god || this.sees(civ, target)) ? u.target : 0, 0, 100, Math.min(3, Math.floor(u.kills / 4)), 0, 0, 0,
-        d.air ? airWire(u, own, this) : null, -1,
-        [round(u.x, 1000), round(u.z, 1000), round(u.yaw, 1000), round(u.vx), round(u.vz), own ? round(Math.max(0, u.abilityReady - this.time), 2) : 0,
-          round(u.altitude || 0, 1000), kitBits(u), menOf(u)]]);   // extra[7]: the upgrade kit the client draws
-      if (own && u.path.length) wp[u.id] = u.path.slice(0, 18).map((p) => [round(p.x, 100), round(p.z, 100)]);
+    // Scale Phase 2 (perf): inside game.snapshots() a record depends only on (unit, owner view, target shown), so each
+    // variant is built once per round and the same array goes to every viewer (delta.js caches its JSON by identity).
+    // Outside a round (direct calls) records are built per call, as before.
+    // round 5: a snapshot-thread viewer outside a round (a welcome, a spectator's reset) gets a share of its own
+    const share = this.snapShare ?? (view.soa ? { list: null, bld: new Map() } : null);
+    // Scale Phase 2 (perf): binary viewers (view.flat, snapBinary.js) get each route preview as one flat Int32Array of
+    // the same quantised points (x100, as round(p, 100) rounds them) instead of 18 small arrays per unit per round
+    const flat = !!view.flat, wpq = flat ? {} : null;
+    // Scale Phase 2 (perf, exact): sees() for a rival's unit on a tile this civ does not see is false (not allied, no
+    // sandbox reveal, then !visible[tile]); that is most of the world for a fog-of-war viewer, so it is settled here
+    // before the call. Same verdict as sees(): allied() is a === b or same team, as below.
+    const vis = civ?.visible, myTeam = civ ? this.civs[civ.id]?.team : undefined, reveal = !!(this.sandboxReveal && civ?.human);
+    if (share && view.soa) {
+      // Scale Phase 2, round 5: the snapshot thread (server/snapPipeline.js). No JSON records: the round's unit table
+      // (snapTable, every unit's record fields quantised once) plus this viewer's list of (slot, variant, route) entries,
+      // made by the same filter as below. The binary unit section is encoded from them on the helper thread.
+      const L = share.list ??= this.snapList();
+      const T = L.soa ??= this.snapTable(L);
+      const list = L.units, team = L.team, owner = L.owner, tile = L.tile, dead = L.dead, flags = L.flags, n = list.length, cid = civ?.id, god = !!view.god;
+      const coarse = !god && !reveal && !!vis && myTeam !== undefined;
+      const verify = !!this.snapVerify, vq = verify ? {} : null;
+      let m = 0;
+      for (let i = 0; i < n; i++) {
+        const uo = owner[i];
+        const mine = uo === cid, friend = mine || uo >= 0 && cid >= 0 && team[i] === myTeam && myTeam !== undefined;
+        if (!god) {
+          if (coarse && !mine && !vis[tile[i]] && !friend) continue;
+          if (friend ? dead[i] === 1 : !this.sees(civ, list[i])) continue;
+        }
+        const own = mine || god;
+        if (!own) { if (m === SOA_ENTS.length) SOA_ENTS = grow(SOA_ENTS); SOA_ENTS[m++] = i * 8; if (verify) units.push(L.r0[i] ??= this.unitRecord(list[i], false, false)); continue; }
+        const u = list[i];
+        let shown = false;
+        if (flags[i] & 1) {
+          let target = L.tgt[i];
+          if (target === undefined) L.tgt[i] = target = this.units.get(u.target) || this.buildings.get(u.target) || null;
+          shown = !!target && (god || this.sees(civ, target));
+        }
+        const route = (flags[i] & 2) !== 0;
+        if (route) { let r = L.wpq[i]; if (r === undefined) { L.wpq[i] = r = this.routeFlatCached(u); T.routes.set(u.id, r); } }
+        if (m === SOA_ENTS.length) SOA_ENTS = grow(SOA_ENTS);
+        SOA_ENTS[m++] = i * 8 + (shown ? 2 : 1) + (route ? 4 : 0);
+        if (verify) { units.push((shown ? L.r2 : L.r1)[i] ??= this.unitRecord(u, true, shown)); if (route) vq[u.id] = L.wpq[i]; }
+      }
+      // verify (tools/scale-bench.mjs --verify): the JSON records and previews too, for binaryEncoder's reference frames
+      return verify ? { units, paths: {}, wp: {}, wpq: vq, ulist: SOA_ENTS.slice(0, m), usoa: T } : { units: [], paths: {}, wp: {}, ulist: SOA_ENTS.slice(0, m), usoa: T };
     }
-    return { units, paths: {}, wp };
+    if (share) {
+      // Scale Phase 2, round 4 (perf, exact): one pass over the units per round builds a dense list (same order as
+      // this.units), each unit's owner team and slots for its three record variants; every viewer then walks the arrays
+      // instead of the Map iterator plus a Map lookup per shown unit (unitSnapshot was ~45 % of snapshot time at 8k
+      // units: 9 viewers x 8k units a round). Same filter, same records, same order.
+      const L = share.list ??= this.snapList();
+      const list = L.units, team = L.team, owner = L.owner, tile = L.tile, dead = L.dead, flags = L.flags, n = list.length, cid = civ?.id, god = !!view.god, units2 = units;
+      const coarse = !god && !reveal && !!vis && myTeam !== undefined;
+      for (let i = 0; i < n; i++) {
+        const uo = owner[i];
+        const mine = uo === cid, friend = mine || uo >= 0 && cid >= 0 && team[i] === myTeam && myTeam !== undefined;
+        if (!god) {
+          if (coarse && !mine && !vis[tile[i]] && !friend) continue;
+          if (friend ? dead[i] === 1 : !this.sees(civ, list[i])) continue;   // sees(): an allied unit is seen while alive
+        }
+        const own = mine || god, u = list[i];
+        let shown = false;
+        if (own && flags[i] & 1) {
+          let target = L.tgt[i];
+          if (target === undefined) L.tgt[i] = target = this.units.get(u.target) || this.buildings.get(u.target) || null;
+          shown = !!target && (god || this.sees(civ, target));
+        }
+        const recs = own ? shown ? L.r2 : L.r1 : L.r0;
+        units2.push(recs[i] ??= this.unitRecord(u, own, shown));
+        if (own && flags[i] & 2) {
+          if (flat) { let r = L.wpq[i]; if (r === undefined) L.wpq[i] = r = this.routeFlatCached(u); wpq[u.id] = r; }
+          else { let r = L.wp[i]; if (r === undefined) L.wp[i] = r = unitRoute(u); wp[u.id] = r; }
+        }
+      }
+      return flat ? { units, paths: {}, wp, wpq } : { units, paths: {}, wp };
+    }
+    for (const u of this.units.values()) {
+      if (!view.god) {
+        if (!reveal && vis && myTeam !== undefined && u.owner !== civ.id && !vis[u.tile] && !(u.owner >= 0 && civ.id >= 0 && this.civs[u.owner]?.team === myTeam)) continue;
+        if (!this.sees(civ, u)) continue;
+      }
+      const own = u.owner === civ.id || view.god;
+      const target = own ? this.units.get(u.target) || this.buildings.get(u.target) : undefined;
+      const shown = !!(own && target && (view.god || this.sees(civ, target)));
+      {
+        units.push(this.unitRecord(u, own, shown));
+        if (own && u.path.length) { if (flat) wpq[u.id] = unitRouteFlat(u); else wp[u.id] = unitRoute(u); }
+      }
+    }
+    return flat ? { units, paths: {}, wp, wpq } : { units, paths: {}, wp };
+  }
+
+  /** Scale Phase 2, round 4: a snapshot round's dense unit list (unitSnapshot): units in Map order, owner teams, record slots. */
+  // Round 5 (perf, exact): also each unit's owner, tile, hp <= 0 and (flags) target set / path non-empty, read by every
+  // viewer's filter from these arrays instead of from 8k unit objects per viewer (the filter was memory-bound). Float64
+  // for owner / tile keeps an undefined or fractional value's comparisons as they were (NaN compares false).
+  snapList() {
+    const n = this.units.size, units = new Array(n), team = new Array(n);
+    const owner = new Float64Array(n), tile = new Float64Array(n), dead = new Uint8Array(n), flags = new Uint8Array(n);
+    let i = 0;
+    for (const u of this.units.values()) {
+      units[i] = u; team[i] = u.owner >= 0 ? this.civs[u.owner]?.team : undefined;
+      owner[i] = u.owner; tile[i] = u.tile; dead[i] = u.hp <= 0 ? 1 : 0; flags[i] = (u.target ? 1 : 0) | (u.path.length ? 2 : 0);
+      i++;
+    }
+    return { units, team, owner, tile, dead, flags, r0: new Array(n), r1: new Array(n), r2: new Array(n), wp: new Array(n), wpq: new Array(n), tgt: new Array(n) };
+  }
+
+  /**
+   * Scale Phase 2, round 4 (perf, exact): unitRouteFlat across snapshot rounds. The flat preview depends only on the first 18
+   * points of u.path; points are never changed in place, and a path array changes only by shift / push / a new array, so
+   * the same array with the same length and the same first and last point objects holds the same first 18 points. The
+   * cached Int32Array is shared read-only (the binary encoder keeps it as the client's copy and compares it).
+   */
+  routeFlatCached(u) {
+    const cache = this.wpqCache ??= new Map(), p = u.path, n = p.length;
+    const c = cache.get(u.id);
+    if (c && c.path === p && c.len === n && c.first === p[0] && c.last === p[n - 1]) return c.a;
+    const a = unitRouteFlat(u);
+    if (c) { c.path = p; c.len = n; c.first = p[0]; c.last = p[n - 1]; c.a = a; }
+    else cache.set(u.id, { path: p, len: n, first: p[0], last: p[n - 1], a });
+    if (cache.size > this.units.size * 2 + 1024) for (const id of cache.keys()) if (!this.units.has(id)) cache.delete(id);
+    return a;
+  }
+
+  /** A unit record's flags field [8] (unitRecord, snapTable). */
+  unitFlags(u, d) {
+    return (this.time - u.lastCombat < 1.5 ? 1 : 0) | (u.blocked > 9 ? 16 : 0) | (d.cat === 'artillery' && !u.goal ? 64 : 0) | (u.waitingCrossing ? 128 : 0) | (u.assisting ? 256 : 0) |
+      (u.deployed ? 512 : 0) | (u.setupUntil ? 1024 : 0) | (u.braced && !u.goal ? 2048 : 0) | (u.auto ? 4096 : 0) | (u.inside ? 16384 : 0) | behaviourBits(u, this.time);   // bits 17-21: posture + suppression (behaviour.js)
+  }
+
+  /** Scale Phase 2, round 5: a wire string's id in the match's append-only table (snapTable; 0 = null / undefined). */
+  snapGid(s) {
+    const T = this.snapStrings ??= { map: new Map(), list: [null] };
+    if (s == null) return 0;
+    let g = T.map.get(s);
+    if (g === undefined) { g = T.list.length; T.map.set(s, g); T.list.push(s); }
+    return g;
+  }
+
+  /**
+   * Scale Phase 2, round 5: the snapshot round's unit table for the snapshot thread (snapBinary.js SOA layout): per unit
+   * in snapList order, every field its three record variants carry, quantised as the binary encoder quantises the
+   * JSON record (Math.round(round(v, s) * s) === Math.round(v * s)). Built once per round, sent to the helper thread
+   * (snapPipeline.js); `routes` collects the route previews (unit id -> flat Int32Array) the round's viewers refer to.
+   */
+  snapTable(L) {
+    const list = L.units, n = list.length, K = SOA_K;
+    const buf = this.snapPool?.take(n * K) ?? new Int32Array(n * K);
+    const time = this.time;
+    for (let i = 0; i < n; i++) {
+      const u = list[i], d = ACTION_UNITS[u.type], b = i * K, ah = this.ahead(u);
+      buf[b] = u.id; buf[b + 1] = u.owner; buf[b + 2] = this.snapGid(u.type); buf[b + 3] = u.tile;
+      buf[b + 4] = Math.round(u.hp / u.maxHp * 100); buf[b + 5] = this.unitFlags(u, d);
+      buf[b + 6] = STANCES.indexOf(stanceOf(u)); buf[b + 7] = Math.min(3, Math.floor(u.kills / 4));
+      buf[b + 8] = Math.round((ah ? wrapX(u.x - u.vx * ah) : u.x) * 1000); buf[b + 9] = Math.round((ah ? u.z - u.vz * ah : u.z) * 1000); buf[b + 10] = Math.round(u.yaw * 1000);
+      buf[b + 11] = Math.round(u.vx * 100); buf[b + 12] = Math.round(u.vz * 100); buf[b + 13] = Math.round((u.altitude || 0) * 1000);
+      buf[b + 14] = kitBits(u) | 0; buf[b + 15] = menOf(u) | 0;
+      buf[b + 16] = this.snapGid(u.mode); buf[b + 17] = Math.round(Math.max(0, u.abilityReady - time) * 2); buf[b + 18] = u.target || 0;
+      if (d.air) { soaAir(buf, b + 19, airWire(u, false, this)); soaAir(buf, b + 27, airWire(u, true, this)); }
+      else { for (let j = 19; j < 35; j++) buf[b + j] = 0; }
+    }
+    // strings: the match's string table (snapGid), append-only; the pipeline sends the helper what it has not seen yet
+    return { buf, n, routes: new Map(), strings: (this.snapStrings ??= { map: new Map(), list: [null] }).list };
+  }
+
+  /**
+   * Round 6 (adaptive tick rate): seconds a unit's motion runs ahead of game time (a cruiser's parity step moves it
+   * through the next step too, actionOrders.unitMotion). Snapshots show it where it is at game time (back along its
+   * velocity), so every unit in a snapshot is stamped with the same time and the client's interpolation stays even.
+   */
+  ahead(u) { return u.motionTo > this.tickN ? (u.motionTo - this.tickN) * DT : 0; }
+
+  // one unit's wire record (a fresh array: shared records must never be changed after they are built)
+  unitRecord(u, own, shown) {
+    const d = ACTION_UNITS[u.type], ah = this.ahead(u);
+    return [u.id, u.owner, u.type, u.tile, -1, 0, Math.round(u.hp / u.maxHp * 100), 100,
+      this.unitFlags(u, d),
+      own ? u.mode : null, STANCES.indexOf(stanceOf(u)), shown ? u.target : 0, 0, 100, Math.min(3, Math.floor(u.kills / 4)), 0, 0, 0,
+      d.air ? airWire(u, own, this) : null, -1,
+      [round(ah ? wrapX(u.x - u.vx * ah) : u.x, 1000), round(ah ? u.z - u.vz * ah : u.z, 1000), round(u.yaw, 1000), round(u.vx), round(u.vz), own ? round(Math.max(0, u.abilityReady - this.time), 2) : 0,
+        round(u.altitude || 0, 1000), kitBits(u), menOf(u)]];   // extra[7]: the upgrade kit the client draws
   }
 
   // Pass 7 (perf): own perimeter defences / base engineers of a site. Inside a batch of siteWire calls (wireIndex !==
@@ -1040,13 +1393,43 @@ export class ActionGame extends Game {
   siteCount(kind, site, owner) {
     if (this.wireIndex === undefined) return kind === 'def' ? [...this.buildings.values()].filter((b) => b.site === site && b.owner === owner && b.perimeterSlot).length
       : [...this.units.values()].filter((u) => u.auto && u.home === site && u.owner === owner).length;
+    return this.wireIx()[kind].get(site + ':' + owner) || 0;
+  }
+
+  /**
+   * Pass 7 / Scale Phase 3: the per-batch index of siteWire's whole-list scans: perimeter defences and base engineers per
+   * (site, owner), each site's occupied ring slots (openSlots) and the (site, owner) pairs with an anti-aircraft perimeter
+   * defence (baseAirCover). Built on first use in a batch; the batch is one snapshot round (shared by every viewer) or
+   * one refreshVisibility site loop. Nothing changes buildings or units inside a batch.
+   */
+  wireIx() {
     let ix = this.wireIndex;
     if (!ix) {
-      ix = this.wireIndex = { def: new Map(), eng: new Map() };
-      for (const b of this.buildings.values()) if (b.perimeterSlot) { const k = b.site + ':' + b.owner; ix.def.set(k, (ix.def.get(k) || 0) + 1); }
+      ix = this.wireIndex = { def: new Map(), eng: new Map(), slots: new Map(), aa: new Set() };
+      for (const b of this.buildings.values()) {
+        if (b.perimeterSlot) {
+          const k = b.site + ':' + b.owner; ix.def.set(k, (ix.def.get(k) || 0) + 1);
+          if (b.done && b.path === 'aa' && (b.level || 1) >= 2) ix.aa.add(k);
+        }
+        if (b.slot) { let set = ix.slots.get(b.site); if (!set) ix.slots.set(b.site, set = new Set()); set.add(b.slot); }
+      }
       for (const u of this.units.values()) if (u.auto) { const k = u.home + ':' + u.owner; ix.eng.set(k, (ix.eng.get(k) || 0) + 1); }
     }
-    return ix[kind].get(site + ':' + owner) || 0;
+    return ix;
+  }
+
+  /** openSlots(this, s), from the batch index when inside a batch (same list). */
+  openSlotsWire(s) {
+    if (this.wireIndex === undefined) return openSlots(this, s);
+    const occupied = this.wireIx().slots.get(s.id), count = Math.min(7, 3 + (s.tier - 1) * 2);
+    return s.slots.slice(0, count).filter((id) => !occupied?.has(id));
+  }
+
+  /** cityAA(s, this) = baseAirCover, from the batch index when inside a batch (same verdict). */
+  airCoverWire(s) {
+    if (this.wireIndex === undefined) return cityAA(s, this);
+    if ((headquarters(this, s)?.gun || 0) >= 2) return true;
+    return this.wireIx().aa.has(s.id + ':' + s.owner);
   }
 
   siteWire(s, civ, live, god = false) {
@@ -1056,8 +1439,8 @@ export class ActionGame extends Game {
       by: live ? s.by : -1, capture: live ? round(s.progress / s.captureTime * 100, 1) : 0, contested: live && s.contested, decaying: live && !!s.decaying,
       hq: hq?.id || 0, operational: !!hq?.done, build: hq ? round(hq.progress * 100, 1) : 0, tier: s.tier,
       defenseCount: own ? this.siteCount('def', s.id, civ.id) : undefined,
-      slots: own && s.slots ? openSlots(this, s) : undefined, capacity: s.slots ? Math.min(7, 3 + (s.tier - 1) * 2) : undefined,
-      defenseLevel: s.slots ? s.defenseLevel || 1 : undefined, aa: s.slots && cityAA(s, this) ? 1 : undefined, founded: s.founded ? 1 : undefined,
+      slots: own && s.slots ? this.openSlotsWire(s) : undefined, capacity: s.slots ? Math.min(7, 3 + (s.tier - 1) * 2) : undefined,
+      defenseLevel: s.slots ? s.defenseLevel || 1 : undefined, aa: s.slots && this.airCoverWire(s) ? 1 : undefined, founded: s.founded ? 1 : undefined,
       engineers: own && s.slots ? this.siteCount('eng', s.id, s.owner) : undefined,
       ...(own && s.slots ? engineerWire(this, s) : {}),   // engQuota, engLevel, engNext (BASE_MENU_REWORK.md §5)
       // road spokes leaving the hub: hex directions (0-5, the server's NB order) of usable road edges at the
@@ -1087,12 +1470,26 @@ export class ActionGame extends Game {
     // review S: income accrues every tick (R22) but the full econ block goes out once a second; every 5 Hz
     // snapshot also carries the stockpile so the resource bar can count up smoothly between econ updates.
     if (!econ && civ) msg.res = { materials: Math.floor(civ.res.materials), energy: Math.floor(civ.res.energy) };
-    this.wireIndex = null;   // Pass 7: one siteCount index for the whole list
+    // Pass 7: one siteWire index for the whole list; Scale Phase 3: for the whole snapshot round (every viewer)
+    this.wireIndex = this.snapShare ? this.snapShare.wireIndex ?? null : null;
+    // Scale Phase 2 (perf): a live site seen by a viewer that does not own it, with every parcel tile in its view, has the
+    // same record for every such viewer (siteWire reads the viewer only through `own` and civ.visible of the parcels), so
+    // it is built once per round and shared (delta.js keys its JSON once). Own sites, the god view and partly seen
+    // parcels are built per viewer as before.
+    const shareSites = this.snapShare ? this.snapShare.sites ??= new Map() : null;
     msg.sites = this.sites.flatMap((s) => {
-      if (view.god || s.owner === civ.id || view.vis[s.tile]) return [this.siteWire(s, civ, true, view.god)];
+      if (view.god || s.owner === civ.id || view.vis[s.tile]) {
+        if (shareSites && !view.god && s.owner !== civ.id && (!s.parcels || s.parcels.every((p) => civ.visible[p.tile]))) {
+          let r = shareSites.get(s.id);
+          if (!r) shareSites.set(s.id, r = this.siteWire(s, civ, true, false));
+          return [r];
+        }
+        return [this.siteWire(s, civ, true, view.god)];
+      }
       const memory = civ.siteIntel.get(s.id);
       return memory ? [{ ...memory, slots: undefined, by: -1, capture: 0, contested: false, decaying: false, memory: true }] : [];
     });
+    if (this.snapShare) this.snapShare.wireIndex = this.wireIndex;
     this.wireIndex = undefined;
     if (econ) msg.trenchWorld = [...this.fieldworks.values()].filter((f) => view.god || f.owner === civ.id || view.vis[f.tile])
       .map((f) => [f.tile, f.x, f.z, f.facing, trenchRoadMask(this, f.tile)]);
@@ -1102,10 +1499,26 @@ export class ActionGame extends Game {
   econSnapshot(civ, view) {
     const vis = view.vis, god = view.god;
     const buildings = [];
+    // Scale Phase 2 (perf): inside game.snapshots() a building's record depends only on (building, own), so each variant
+    // is built once per round and shared by every viewer (delta.js keys its JSON once per record). Never mutated after.
+    const share = this.snapShare?.bld;
     for (const b of this.buildings.values()) {
       if (!god && b.owner !== civ.id && !vis[b.tile]) continue;
-      const own = god || b.owner === civ.id, site = this.siteById.get(b.site), q = b.queues?.length, p = b.project;
-      buildings.push({ id: b.id, o: b.owner, ty: b.type, t: b.tile, px: b.x, pz: b.z, yaw: b.yaw, hp: round(b.hp / b.maxHp * 100, 1),
+      const own = god || b.owner === civ.id;
+      if (share) {
+        let slot = share.get(b.id);
+        if (!slot) share.set(b.id, slot = [null, null]);
+        buildings.push(slot[own ? 1 : 0] ??= this.buildingRecord(b, own));
+      } else buildings.push(this.buildingRecord(b, own));
+    }
+    return this.econRest(civ, view, buildings);
+  }
+
+  // one building's econ record (a fresh object: shared records must never be changed after they are built)
+  buildingRecord(b, own) {
+    {
+      const site = this.siteById.get(b.site), q = b.queues?.length, p = b.project;
+      return ({ id: b.id, o: b.owner, ty: b.type, t: b.tile, px: b.x, pz: b.z, yaw: b.yaw, hp: round(b.hp / b.maxHp * 100, 1),
         d: b.done ? 1 : 0, p: round(b.progress * 100, 1), st: b.state, lv: b.level, ea: b.era, ti: site?.tier || this.civs[b.owner].age + 1, slot: b.slot,
         pa: b.path, gn: b.gun || undefined, ps: b.perimeterSlot || undefined, ol: b.outpost || undefined, pi: b.plot || undefined,   // base menu rework
         f: b.fire > 0 ? 1 : 0, a: b.done && (ACTION_BUILDINGS[b.type].materials || ACTION_BUILDINGS[b.type].energy || q) ? 1 : 0,
@@ -1116,6 +1529,10 @@ export class ActionGame extends Game {
           // W4 garrison: occupant unit ids in entry order (the first def.firingSlots fire) and the exit rally point
           gar: garrisonWire(this, b), ge: b.exitRally ? [round(b.exitRally.x), round(b.exitRally.z)] : undefined } : {}) });
     }
+  }
+
+  econRest(civ, view, buildings) {
+    const vis = view.vis, god = view.god;
     if (!god && civ.seenB) for (const b of civ.seenB.values()) if (!vis[b.t]) buildings.push({ ...b, mem: 1 });
     const cities = this.sites.filter((s) => s.slots && s.hq && (god || s.owner === civ.id || vis[s.tile])).map((s) =>
       ({ id: s.id, o: s.owner, n: s.name, t: s.tile, ti: s.tier, r: s.tier, cap: s.start === s.owner ? 1 : 0 }));
@@ -1134,13 +1551,18 @@ export class ActionGame extends Game {
     };
     const civs = this.civs.map((c) => ({ id: c.id, name: c.name, color: c.color, team: c.team, alive: c.alive, human: c.human,
       ...(c.id === civ.id || god ? { age: c.age, summary: this.civSummary(c), posture: c.aiPlan?.state } : {}) }));
-    const ms = [...this.projectiles.values()].filter((p) => p.strategic && (god || p.owner === civ.id || vis[p.to]))
-      .map((p) => ({ id: p.id, t: p.to, x: p.x, z: p.z, left: Math.max(0, round(p.arrive - this.time)) }));
+    // 2026-12-13 (nuke pass): strategic missiles in flight, for the launcher, anyone warned at launch (forces in the blast)
+    // and anyone who sees the aim point: aim x/z, seconds left, total flight f, blast r, owner o, launch point ax/az
+    // (`left` counts to the planned impact; an intercepted missile simply disappears). fz: live fallout zones [x, z, s left].
+    const ms = [...this.projectiles.values()].filter((p) => p.strategic && (god || p.owner === civ.id || vis[p.to] || p.warn?.includes(civ.id)))
+      .map((p) => ({ id: p.id, t: p.to, x: p.x, z: p.z, left: Math.max(0, round((p.land ?? p.arrive) - this.time)),
+        f: p.land != null ? round(p.land - p.at) : undefined, r: p.radius, o: p.owner, ax: round(p.ax), az: round(p.az) }));
+    const fz = this.fallout?.size ? [...this.fallout.values()].filter((z) => Array.isArray(z) && z[2] > this.time).map((z) => [round(z[0]), round(z[1]), round(z[2] - this.time)]) : undefined;
     // B: player construction projects the engineers are working through (roads and terrain works)
     const projects = this.roadProjects.filter((p) => !p.auto && (god || p.owner === civ.id)).map((p) => ({ id: p.id || 0, o: p.owner,
       kind: p.kind === 'terrain' ? 'terrain' : 'road', op: p.op, t: p.tile, tiles: p.kind === 'terrain' ? p.tiles : undefined,
       edges: p.kind === 'terrain' ? undefined : p.edges.map((e) => [e.a, e.b]), p: round((1 - p.left / (p.total || p.left || 1)) * 100, 1) }));
-    return { econ, buildings, cities, civs, ruins, bridges: bridgesFor(this, civ, vis), ms, projects,
+    return { econ, buildings, cities, civs, ruins, bridges: bridgesFor(this, civ, vis), ms, fz, projects,
       bf: battlefieldSnapshot(this, vis, view.explored, civ.battlefieldMemory, god),
       ...(god && civ.aiPlan ? { actionPlan: civ.aiPlan } : {}) };
   }

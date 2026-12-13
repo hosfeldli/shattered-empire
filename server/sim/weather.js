@@ -98,6 +98,11 @@ export class Weather {
     this.cw = Math.ceil(W / CELL); this.ch = Math.ceil(H / CELL); this.n = this.cw * this.ch;
     const F = () => new Float32Array(this.n);
     this.cloud = F(); this.humid = F(); this.rain = F(); this.fog = F(); this.wet = F(); this.storm = F(); this.temp = F(); this.sea = F(); this.relief = F(); this.riv = F();
+    // cold (0..1: precipitation falls as snow above .5) and lying snow cover (builds under snowfall, melts in the warm)
+    this.cold = F(); this.snowCover = F();
+    // per-step scratch (step() runs every 5 s; no allocation there)
+    this.nh = F(); this.nc = F(); this.ns = F(); this.lift = F(); this.sc = F(); this.sr = F(); this.ss = F();
+    this.wnd = [0, 0, 0]; this.wsys = [0, 0];
     this.windA = 0; this.windS = 0.5;          // direction (radians, 0 = blowing east) and strength 0..1
     this.rng = mulberry32((seed ^ 0x5eed7) >>> 0);
     this.acc = 0; this.ver = 0;
@@ -122,7 +127,7 @@ export class Weather {
       if (w.river[i]) this.riv[c]++;
       this.temp[c] += w.temp ? w.temp[i] : 0.5;
     }
-    for (let c = 0; c < this.n; c++) { const k = Math.max(1, cnt[c]); this.sea[c] /= k; this.relief[c] /= k; this.temp[c] /= k; this.riv[c] = Math.min(1, this.riv[c] / 6); }
+    for (let c = 0; c < this.n; c++) { const k = Math.max(1, cnt[c]); this.sea[c] /= k; this.relief[c] /= k; this.temp[c] /= k; this.riv[c] = Math.min(1, this.riv[c] / 6); this.cold[c] = smooth(0.3, 0.14, this.temp[c]); }
   }
   cellOf(i) { const q = i % W, r = (i / W) | 0; return ((r / CELL) | 0) * this.cw + ((q / CELL) | 0); }
 
@@ -146,10 +151,10 @@ export class Weather {
     this.stepCyclones(vx, vy);
     this.stepSystems(vx, vy);
     // advect humidity, cloud and storm along the wind field (semi-Lagrangian: sample upstream)
-    const nh = new Float32Array(n), nc = new Float32Array(n), ns = new Float32Array(n), lift = new Float32Array(n);
+    const nh = this.nh, nc = this.nc, ns = this.ns, lift = this.lift;
     for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
-      const c = y * cw + x, [ux, uy, lf] = this.windAt(x, y, vx, vy), sx = x - ux, sy = y - uy;
-      nh[c] = this.sample(this.humid, sx, sy); nc[c] = this.sample(this.cloud, sx, sy); ns[c] = this.sample(this.storm, sx, sy); lift[c] = lf;
+      const c = y * cw + x, wv = this.windAt(x, y, vx, vy), sx = x - wv[0], sy = y - wv[1];
+      nh[c] = this.sample(this.humid, sx, sy); nc[c] = this.sample(this.cloud, sx, sy); ns[c] = this.sample(this.storm, sx, sy); lift[c] = wv[2];
     }
     // fronts: now and then a band of humid, cloudy air enters on the upwind side (storms come only from the
     // scheduled storm systems)
@@ -158,7 +163,8 @@ export class Weather {
       for (let k = -len; k <= len; k++) for (const dx of [0, 1]) { const y = Math.max(0, Math.min(ch - 1, y0 + k)), c = y * cw + ((x0 + dx) % cw); nh[c] = Math.min(1, nh[c] + 0.25); nc[c] = Math.min(1, nc[c] + 0.3); }
     }
     // the storm systems' own cloud, rain and storm, stamped over the drifting background
-    const sc = new Float32Array(n), sr = new Float32Array(n), ss = new Float32Array(n);
+    const sc = this.sc, sr = this.sr, ss = this.ss;
+    sc.fill(0); sr.fill(0); ss.fill(0);
     if (this.systems.length) this.stampSystems(sc, sr, ss);
     for (let c = 0; c < n; c++) {
       const temp = this.temp[c] - 0.12 * Math.cos(season * Math.PI * 2);     // a seasonal swing
@@ -183,8 +189,12 @@ export class Weather {
       // fog: humid, calm air over wet ground, rivers and coasts, under little cloud
       const fogTarget = clamp01((h - 0.47) * 4 * (1.1 - this.windS) * (0.35 + this.riv[c] + this.sea[c] * 0.5 + this.wet[c] * 0.5) * (1 - pr) * (1 - cl * 0.6));
       this.fog[c] = this.fog[c] + (fogTarget - this.fog[c]) * 0.3;
-      this.snowCold = this.snowCold || new Float32Array(n);
-      this.snowCold[c] = temp < 0.22 ? 1 : 0;
+      // cold: a soft band around the freezing line (snow falls above .5); lying snow builds under snowfall and
+      // melts away in the warm, faster under rain (presentation only: the client whitens the ground with it)
+      const cold = smooth(0.3, 0.14, temp);
+      this.cold[c] = cold;
+      const fall = cold > 0.5 ? pr : 0;
+      this.snowCover[c] = clamp01(this.snowCover[c] + fall * 0.06 - (cold < 0.5 ? 0.02 + pr * 0.04 : 0.002));
     }
     this.ver++;
     return true;
@@ -335,8 +345,9 @@ export class Weather {
       ux += tx * v - (dx / d) * v * 0.3; uy += ty * v - (dy / d) * v * 0.3;   // swirl, spiralling inward
       lift = Math.max(lift, cy.s * Math.exp(-k * k));
     }
-    if (this.systems.length) { const o = [ux, uy]; this.systemWind(x, y, o); ux = o[0]; uy = o[1]; }
-    return [ux, uy, lift];
+    if (this.systems.length) { const o = this.wsys; o[0] = ux; o[1] = uy; this.systemWind(x, y, o); ux = o[0]; uy = o[1]; }
+    const r = this.wnd; r[0] = ux; r[1] = uy; r[2] = lift;   // shared scratch: read before the next call
+    return r;
   }
 
   // ---- gameplay hooks (cheap; called from movement and vision)
@@ -350,21 +361,22 @@ export class Weather {
   // what clients draw: one byte per field per cell, plus the wind
   snapshot() {
     const pack = (f) => Buffer.from(f.map((v) => Math.round(v * 255))).toString('base64');
-    const snow = Buffer.from((this.snowCold || new Float32Array(this.n))).toString('base64');
+    // snow: cold 0..255 (one byte per cell like the others; was a base64 Float32Array of 0/1), snowc: lying snow cover
     return { v: this.ver, cw: this.cw, ch: this.ch, cell: CELL, wind: [+this.windA.toFixed(3), +this.windS.toFixed(3)],
-      cy: this.cyclones.map((c) => [c.id, +c.x.toFixed(2), +c.y.toFixed(2), +c.r.toFixed(2), +c.s.toFixed(3), c.spin]), cloud: pack(this.cloud), rain: pack(this.rain), fog: pack(this.fog), wet: pack(this.wet), storm: pack(this.storm), snow,
+      cy: this.cyclones.map((c) => [c.id, +c.x.toFixed(2), +c.y.toFixed(2), +c.r.toFixed(2), +c.s.toFixed(3), c.spin]), cloud: pack(this.cloud), rain: pack(this.rain), fog: pack(this.fog), wet: pack(this.wet), storm: pack(this.storm),
+      snow: pack(this.cold), snowc: pack(this.snowCover),
       // storm systems: enough for the client to rebuild the field and forecast the track (systemProfile, systemTrackAt)
       sys: this.systems.map((y) => ({ id: y.id, k: y.kind, x: +y.x.toFixed(2), z: +y.z.toFixed(2), h: +y.h.toFixed(5), v: +y.v.toFixed(5), t: +y.turn.toFixed(6), r: +y.r.toFixed(2), s: +y.s.toFixed(3), sp: y.spin, a: y.age, l: +y.life.toFixed(1), n: y.name })) };
   }
 
   serialize() {
     const b = (f) => Buffer.from(f.buffer.slice(0)).toString('base64');
-    return { cloud: b(this.cloud), humid: b(this.humid), rain: b(this.rain), fog: b(this.fog), wet: b(this.wet), storm: b(this.storm), windA: this.windA, windS: this.windS, rng: this.rng.getState(), acc: this.acc, ver: this.ver, cyclones: this.cyclones, nextCy: this.nextCy, systems: this.systems.map((y) => ({ ...y })), nextSys: this.nextSys, sysAt: this.sysAt };
+    return { cloud: b(this.cloud), humid: b(this.humid), rain: b(this.rain), fog: b(this.fog), wet: b(this.wet), storm: b(this.storm), snowc: b(this.snowCover), windA: this.windA, windS: this.windS, rng: this.rng.getState(), acc: this.acc, ver: this.ver, cyclones: this.cyclones, nextCy: this.nextCy, systems: this.systems.map((y) => ({ ...y })), nextSys: this.nextSys, sysAt: this.sysAt };
   }
   load(o) {
     if (!o) return;
     const f = (s, dst) => { if (!s) return; const buf = Buffer.from(s, 'base64'); const arr = new Float32Array(buf.buffer, buf.byteOffset, buf.byteLength / 4); if (arr.length === dst.length) dst.set(arr); };
-    f(o.cloud, this.cloud); f(o.humid, this.humid); f(o.rain, this.rain); f(o.fog, this.fog); f(o.wet, this.wet); f(o.storm, this.storm);
+    f(o.cloud, this.cloud); f(o.humid, this.humid); f(o.rain, this.rain); f(o.fog, this.fog); f(o.wet, this.wet); f(o.storm, this.storm); f(o.snowc, this.snowCover);
     this.windA = o.windA ?? this.windA; this.windS = o.windS ?? this.windS; if (o.rng != null) this.rng.setState(o.rng); this.acc = o.acc || 0; this.ver = o.ver || 0;
     this.cyclones = Array.isArray(o.cyclones) ? o.cyclones : []; this.nextCy = o.nextCy || 1;
     // saves from before storm systems: none alive, the first one due a few minutes after the restore

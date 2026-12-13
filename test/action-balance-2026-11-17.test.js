@@ -41,9 +41,12 @@ test('tracked armour takes half the small-arms rate; tanks fire HE at infantry',
   const tank = g.spawn(g.civs[0], 'tank', { x: s.x + 4, z: s.z }, .2), car = g.spawn(g.civs[0], 'armored_car', { x: s.x + 4, z: s.z + 2 }, .2);
   const squad = g.spawn(g.civs[1], 'rifle_squad', { x: s.x + 6, z: s.z }, .2);
   const hit = (u) => { const before = u.hp; damageActionTarget(g, u, squad, 60, 'rifle'); const d = before - u.hp; u.hp = u.maxHp; return d; };
-  // 60 x .35 (vsArmor) = 21; tank: x .5 = 10.5 - def 18 x .2 = 6.9 -> 7; car: 21 - 9 x .2 = 19
-  assert.equal(hit(tank), 7);
-  assert.equal(hit(car), 19);
+  // 60 x .35 (vsArmor) = 21; tank: x .5 = 10.5 - def 18 x .2 = 6.9 -> 7; car: 21 - 9 x .2 = 19 (before armour facing)
+  // 2026-12-12 (combat, armour facing, intended): rifles (pen 1) never penetrate an MBT and bounce at .35 of that -> 1;
+  // an armoured car's hull (front 4, sides 3) stops them too, or nearly (a side hit may penetrate), so at most the old 19
+  assert.ok(hit(tank) <= 2, 'rifle rounds bounce off a tank');
+  const c = hit(car);
+  assert.ok(c >= 1 && c <= 19, `car took ${c}`);
   assert.equal(ACTION_UNITS.tank.hp, 495);   // 2026-11-20 tank pass: 330 -> 495
   assert.equal(ACTION_UNITS.autonomous_tank.hp, 760);   // 2026-11-20 tank pass: 480 -> 760
   assert.ok(ACTION_UNITS.tank.vsInfantry > 1 && ACTION_UNITS.autonomous_tank.vsInfantry > 1);

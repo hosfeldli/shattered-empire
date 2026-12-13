@@ -20,3 +20,15 @@ Horde_Colossus2 424 696
 Horde_Hive0 5230 9999
 Horde_Hive1 1522 2800
 Horde_Hive2 433 606
+Horde_Leaper0 1806 3600
+Horde_Leaper1 531 1050
+Horde_Leaper2 298 426
+Horde_Bloater0 1902 3800
+Horde_Bloater1 552 1100
+Horde_Bloater2 248 408
+Horde_Screamer0 1820 3600
+Horde_Screamer1 545 1050
+Horde_Screamer2 358 534
+Horde_Heart0 6266 12000
+Horde_Heart1 1831 3400
+Horde_Heart2 471 620

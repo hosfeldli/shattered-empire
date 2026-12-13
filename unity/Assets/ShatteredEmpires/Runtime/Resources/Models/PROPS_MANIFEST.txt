@@ -1,0 +1,19 @@
+Built by tools/blender/build_props.py (name vertices triangles)
+Wreck_Tank 4649 3496
+Wreck_TankHull 4929 3536
+Wreck_TankTurret 629 462
+Wreck_Apc 2989 2364
+Wreck_Truck 3269 2242
+Wreck_Light 1064 888
+Wreck_Gun 855 680
+Wreck_Heli 689 622
+Wreck_Jet 738 736
+Wreck_Tank_lod1 2000 1048
+Wreck_TankHull_lod1 2134 1092
+Wreck_TankTurret_lod1 192 138
+Wreck_Apc_lod1 1177 720
+Wreck_Truck_lod1 1546 750
+Wreck_Light_lod1 585 306
+Wreck_Gun_lod1 334 204
+Wreck_Heli_lod1 338 186
+Wreck_Jet_lod1 345 232

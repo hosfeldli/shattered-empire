@@ -31,6 +31,8 @@ namespace SE.Runtime.Cities
         {
             "town", "town_t2", "town_t3", "barracks", "motor_works", "heavy_weapons", "airfield", "power_plant", "depot",
             "advanced_lab", "missile_silo",
+            // base-art 2026-12-13: yard clutter between a held base's sockets (CityRenderer.BasePresentation.cs YardClutter)
+            "yard_motorpool", "yard_supply", "yard_comms",
             "barricade", "guard_post", "bunker", "turret", "aa_battery", "city_turret", "fort", "sensor_post", "artillery_post", "repair_point",
         };
         const int StageCount = 4;
@@ -50,6 +52,14 @@ namespace SE.Runtime.Cities
             if (!loLoaded[slot]) { loLoaded[slot] = true; stagedLo[slot] = ModelLibrary.Get(StagedName(slot) + "_lo"); }
             return stagedLo[slot];
         }
+        static Mesh[] stagedLod2;
+        static bool[] lod2Loaded;
+        /// <summary>Art round 2: every stage's far LOD (Bld_*_s&lt;N&gt;_lod2, 5-20 % of the stage), the GPU LOD after _lo (CityRenderer.Regions.cs).</summary>
+        static Mesh Lod2Mesh(int slot)
+        {
+            if (!lod2Loaded[slot]) { lod2Loaded[slot] = true; stagedLod2[slot] = ModelLibrary.Get(StagedName(slot) + "_lod2"); }
+            return stagedLod2[slot];
+        }
         static Dictionary<string, int> stagedIndex;
 
         /// <summary>Cells nearer the logical eye than this draw the full staged meshes, further ones their LOD.</summary>
@@ -64,6 +74,7 @@ namespace SE.Runtime.Cities
             if (stagedHi != null) return;
             stagedHi = new Mesh[ModelSlots]; stagedLo = new Mesh[ModelSlots];
             hiLoaded = new bool[ModelSlots]; loLoaded = new bool[ModelSlots];
+            stagedLod2 = new Mesh[ModelSlots]; lod2Loaded = new bool[ModelSlots];
             stagedIndex = new Dictionary<string, int>();
             for (int k = 0; k < StagedKeys.Length; k++) stagedIndex[StagedKeys[k]] = k;
         }
@@ -110,7 +121,7 @@ namespace SE.Runtime.Cities
             {
                 int slot = i - (int)Part.Count;
                 // the real mesh is passed at draw time (HiMesh/LoMesh, loaded on first use); Box only if a model is missing
-                var batch = new InstanceBatch(MeshKit.Box, material, 16);
+                var batch = new InstanceBatch(MeshKit.Box, material, 16) { Sink = CitySink };   // client phase 3 (CityRenderer.Regions.cs)
                 if (cell.Preview) batch.Shadows = UnityEngine.Rendering.ShadowCastingMode.Off;
                 batch.Bounds = cell.Batches[0].Bounds;
                 next[i] = batch;
@@ -186,14 +197,20 @@ namespace SE.Runtime.Cities
             float3 Map(float3 at) => new float3(cc.X + at.x * cs + at.z * sn, cc.GroundY + at.y, cc.Z - at.x * sn + at.z * cs);
             int stage = c.Stage;
             var team = c.Civ * c.Tint;
-            var accent = FacilityAccent(type, out var a) ? a * c.Tint : team;
+            // base-art 2026-12-12 (stylised realism): accents and team bands are weathered paint, not neon. The accent is
+            // pulled 40 % toward a dirty grey and barely lit; team bands 25 % toward grey and unlit. Insignia plates (marks),
+            // flags and beacons keep the full team colour, so ownership still reads at RTS zoom.
+            var dirt = new float3(.50f, .50f, .47f);
+            // base-art 2026-12-13: faded stencil paint (72 % toward the dirt grey, unlit), the type still tells apart up close
+            var accent = FacilityAccent(type, out var a) ? math.lerp(a, dirt, .72f) * c.Tint : team;
+            var teamPaint = math.lerp(c.Civ, dirt, .45f) * c.Tint;
             for (int i = 0; i < l.Marks.Count; i++)
-                if (l.MarkMax[i] >= stage) Put(Part.Box, Map(l.Marks[i].at) - new float3(0, l.Marks[i].size.y * .5f, 0), c.Yaw, l.Marks[i].size, team, .25f);
+                if (l.MarkMax[i] >= stage) Put(Part.Box, Map(l.Marks[i].at) - new float3(0, l.Marks[i].size.y * .5f, 0), c.Yaw, l.Marks[i].size, team, .15f);
             foreach (var f in l.Flags) if (f.w >= stage) Flag(c, f.x, f.y, f.z);
             for (int i = 0; i < l.Smoke.Count; i++)
                 if (l.SmokeMax[i] >= stage) Stack(c, l.Smoke[i].at.x, l.Smoke[i].at.z, l.Smoke[i].at.y, l.Smoke[i].steam, l.Smoke[i].size);
             foreach (var (at, size, glow, max) in l.Accents)
-                if (max >= stage) Put(Part.Box, Map(at), c.Yaw, size, accent, glow);
+                if (max >= stage) Put(Part.Box, Map(at), c.Yaw, size, accent, 0f);
             foreach (var (at, radius, h, segs, gap, glow, isAccent, max) in l.Bands)
             {
                 if (max < stage || segs <= 0) continue;
@@ -202,7 +219,7 @@ namespace SE.Runtime.Cities
                 {
                     float ang = (k + (gap > 0 ? 0f : .5f)) * 2f * math.PI / segs;
                     math.sincos(ang, out float s, out float co);
-                    Put(Part.Box, Map(at + new float3(s * radius, 0, co * radius)), c.Yaw + ang, new float3(chord, h, .012f), isAccent ? accent : team, glow);
+                    Put(Part.Box, Map(at + new float3(s * radius, 0, co * radius)), c.Yaw + ang, new float3(chord, h * .7f, .012f), isAccent ? accent : teamPaint, 0f);
                 }
             }
             foreach (var (at, size, glow, max) in l.Beacons)

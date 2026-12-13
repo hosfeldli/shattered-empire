@@ -27,7 +27,15 @@ export const capacityOf = (b) => ACTION_BUILDINGS[b?.type]?.garrison || 0;
 const occupants = (b) => b.garrison || (b.garrison = []);
 
 function unindex(index, o) {
-  const cell = index.cells.get(index.key(o.x, o.z));
+  // Scale Phase 2 (exact): the target index keeps its own cell storage (targetIndex.js unindex: the same first entry in
+  // the cell o's position keys to, from the plain list and its side list)
+  if (index.hostileQuery) { index.unindex(o); return; }
+  let cell;
+  if (index.grid) {
+    // Scale Phase 2 MoverIndex (actionNavigation.js): flat grid of reused lists plus a `far` map, no `cells`
+    const s = index.size, ix = Math.floor(o.x / s), iz = Math.floor(o.z / s), slot = index.slot(ix, iz);
+    cell = slot >= 0 ? index.grid[slot] : index.far.get(ix * 2048 + iz);
+  } else cell = index.cells.get(index.key(o.x, o.z));
   if (!cell) return;
   const i = cell.indexOf(o);
   if (i >= 0) cell.splice(i, 1);

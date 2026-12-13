@@ -162,44 +162,89 @@ namespace SE.Runtime.UI
             foreach (var update in cmdCardLive) update();
         }
 
-        VisualElement CardHeader(string icon, string title, out Label name)
+        /// <summary>
+        /// The header of a building, site or cache card (C1, 2026-12-12), laid out like the unit panel's: a 48 px portrait
+        /// (the subject's icon, an owner edge for anything not yours, level pips along its bottom), the name, and a
+        /// one-line status under it. Live parts (the status, the pips) are set through <see cref="SetCardSub"/> and
+        /// <see cref="SetCardPips"/>, which touch the elements only when the value changed.
+        /// </summary>
+        sealed class CardHead
         {
-            var head = UiKit.El("se-cmd-card-head", card);
-            head.style.flexDirection = FlexDirection.Row; head.style.alignItems = Align.Center; head.style.height = 32;
-            var glyph = new IconElement(icon ?? "", "se-cmd-card-icon");
-            glyph.style.width = 24; glyph.style.height = 24; glyph.style.flexShrink = 0;
-            head.Add(glyph);
-            name = UiKit.Text(title, "se-cmd-card-name", head);
-            name.style.flexGrow = 1; name.style.flexShrink = 1; name.style.overflow = Overflow.Hidden;
-            name.style.textOverflow = TextOverflow.Ellipsis; name.style.whiteSpace = WhiteSpace.NoWrap;
-            return head;
+            public VisualElement Root, Portrait, Pips;
+            public Label Name, Sub;
+            public string SubShown;
+            public int Level = -1, Max = -1;
         }
 
-        Label CardLine(string cls = "se-cmd-card-line")
+        CardHead CardHeader(string icon, string title, string sub = null, int owner = int.MinValue)
         {
-            var line = UiKit.Text("", cls, card);
-            line.style.whiteSpace = WhiteSpace.NoWrap; line.style.overflow = Overflow.Hidden; line.style.textOverflow = TextOverflow.Ellipsis;
-            return line;
+            var h = new CardHead();
+            h.Root = UiKit.El("se-card-head", card);
+            h.Portrait = UiKit.El("se-sel-portrait", h.Root);
+            h.Portrait.Add(new IconElement(icon ?? "", "se-sel-portrait-icon"));
+            if (owner != int.MinValue && owner != session.CivId) h.Portrait.style.borderLeftColor = UiKit.RelationColor(session, owner);
+            var titles = UiKit.El("se-sel-titles", h.Root);
+            h.Name = UiKit.Text(title, "se-sel-title", titles);
+            h.Sub = UiKit.Text("", "se-sel-sub", titles);
+            SetCardSub(h, sub);
+            return h;
         }
 
-        /// <summary>A 4 px bar with a caption beside it; value 0..100 (or below 0 to hide the row).</summary>
+        /// <summary>The status line under the name (hidden when empty); the full text is the tooltip when it is cut off.</summary>
+        static void SetCardSub(CardHead h, string sub)
+        {
+            sub ??= "";
+            if (sub == h.SubShown) return;
+            h.SubShown = sub;
+            h.Sub.text = sub;
+            h.Sub.tooltip = sub.Length > 40 ? sub : null;
+            h.Sub.style.display = sub.Length > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
+        /// <summary>Level (or tier) pips along the portrait's bottom edge: <paramref name="level"/> of <paramref name="max"/> lit; max 0 hides them.</summary>
+        static void SetCardPips(CardHead h, int level, int max)
+        {
+            max = Mathf.Clamp(max, 0, 5);
+            level = Mathf.Clamp(level, 0, max);
+            if (level == h.Level && max == h.Max) return;
+            if (max != h.Max)
+            {
+                h.Max = max;
+                if (h.Pips == null) { h.Pips = UiKit.El("se-card-pips", h.Portrait); h.Pips.pickingMode = PickingMode.Ignore; }
+                h.Pips.Clear();
+                for (int k = 0; k < max; k++) UiKit.El("se-card-pip", h.Pips).pickingMode = PickingMode.Ignore;
+                h.Pips.style.display = max > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+            h.Level = level;
+            for (int k = 0; k < h.Pips.childCount; k++) h.Pips[k].EnableInClassList("se-card-pip--on", k < level);
+        }
+
+        Label CardLine(string cls = "se-cmd-card-line") => UiKit.Text("", cls, card);
+
+        /// <summary>A 4 px bar with a caption beside it; value 0..100 (or below 0 to hide the row). Touches styles only on change.</summary>
         void CardBar(Func<float> value, Func<string> caption, Func<Color> color = null)
         {
             var row = UiKit.El("se-cmd-bar-row", card);
-            row.style.flexDirection = FlexDirection.Row; row.style.alignItems = Align.Center; row.style.height = 20;
             var track = UiKit.El("se-cmd-bar", row);
-            track.style.flexGrow = 1; track.style.height = 4;
             var fill = UiKit.El("se-cmd-bar-fill", track);
-            fill.style.height = 4;
             var text = UiKit.Text("", "se-cmd-bar-caption", row);
-            text.style.width = 190; text.style.flexShrink = 0; text.style.unityTextAlign = TextAnchor.MiddleRight;
-            text.style.whiteSpace = WhiteSpace.NoWrap; text.style.overflow = Overflow.Hidden; text.style.textOverflow = TextOverflow.Ellipsis;
+            float shownValue = float.NaN; bool shownHidden = false; Color shownColor = Color.clear;
+            int snap = -1;
             cmdCardLive.Add(() =>
             {
+                // every bar reads snapshot data (health, progress, works, fuel): the caption string is built once per
+                // snapshot, not every frame
+                if (snap == session.Snapshots) return;
+                snap = session.Snapshots;
                 float v = value();
-                row.style.visibility = v < 0 ? Visibility.Hidden : Visibility.Visible;
-                fill.style.width = Length.Percent(Mathf.Clamp(v, 0, 100));
-                if (color != null) fill.style.backgroundColor = color();
+                bool hidden = v < 0;
+                if (hidden != shownHidden)
+                {
+                    shownHidden = hidden;
+                    row.style.visibility = hidden ? new StyleEnum<Visibility>(Visibility.Hidden) : new StyleEnum<Visibility>(StyleKeyword.Null);   // inherit: the hidden interface (F10) hides it too
+                }
+                if (!(Mathf.Abs(v - shownValue) < .05f)) { shownValue = v; fill.style.width = Length.Percent(Mathf.Clamp(v, 0, 100)); }
+                if (color != null) { var c = color(); if (c != shownColor) { shownColor = c; fill.style.backgroundColor = c; } }
                 string t = caption?.Invoke() ?? "";
                 if (text.text != t) text.text = t;
             });
@@ -217,19 +262,21 @@ namespace SE.Runtime.UI
         void PickupCard()
         {
             if (!session.Pickups.TryGetValue(commander.SelectedPickup, out var pickup))
-            { CardHeader("materials", "Materials collected", out _); return; }
+            { CardHeader("materials", "Materials collected", "Picked up by your troops"); return; }
             bool energy = pickup.Resource == "energy";
-            var head = CardHeader(energy ? "energy" : "materials", $"{(energy ? "Energy" : "Materials")} cache", out _);
-            // gradual collection (2026-11-19): what is left, live, and the pace (5 a second per unit at the cache)
-            int id = pickup.Id;
-            var meta = UiKit.Text("", "se-cmd-card-meta", head);
+            var head = CardHeader(energy ? "energy" : "materials", $"{(energy ? "Energy" : "Materials")} cache");
+            // gradual collection (2026-11-19): what is left, live, and the pace (5 a second per unit at the cache);
+            // rebuilt only when one of the shown numbers changed
+            int id = pickup.Id, shownAmount = -1, shownCollecting = -1; bool shownMemory = false, shownGone = false;
             void Refresh()
             {
-                if (!session.Pickups.TryGetValue(id, out var p)) { meta.text = "Collected"; return; }
+                if (!session.Pickups.TryGetValue(id, out var p)) { if (!shownGone) { shownGone = true; SetCardSub(head, "Collected"); } return; }
+                if (p.Amount == shownAmount && p.Collecting == shownCollecting && p.Memory == shownMemory) return;
+                shownAmount = p.Amount; shownCollecting = p.Collecting; shownMemory = p.Memory;
                 string left = p.Max > 0 && p.Max != p.Amount ? $"{p.Amount} / {p.Max} left" : $"{p.Amount} {(energy ? "Energy" : "Materials")}";
-                meta.text = p.Memory ? left + " · last seen" : p.Collecting > 0
+                SetCardSub(head, p.Memory ? left + " · last seen" : p.Collecting > 0
                     ? $"{left} · {p.Collecting} unit{(p.Collecting == 1 ? "" : "s")} collecting, +{5 * p.Collecting}/s"
-                    : $"{left} · units collect 5 a second each";
+                    : $"{left} · units collect 5 a second each");
             }
             Refresh();
             cmdCardLive.Add(Refresh);
@@ -239,55 +286,64 @@ namespace SE.Runtime.UI
         {
             bool own = site.Owner == session.CivId;
             string glyph = site.IsBase ? own && site.Headquarters != 0 ? "hq" : "house" : OutpostGlyph(site.Kind);
-            var head = CardHeader(glyph, site.Name, out _);
+            int siteId = site.Id;
+            // the portrait's edge names the owner (not yours); the line under the name says the site's state in words
+            var head = CardHeader(glyph, site.Name, null, site.Owner < 0 ? int.MinValue : site.Owner);
+            head.Portrait.tooltip = site.IsBase ? "A base site: capture its command zone, then establish a base" : "An outpost site";
+            string shownStatus = null;
+            int statusSnap = -1;
+            void LiveStatus(Func<ObjectiveSite, string> text) => cmdCardLive.Add(() =>
+            {
+                if (statusSnap == session.Snapshots) return;   // sites change with the snapshot only
+                statusSnap = session.Snapshots;
+                if (!session.Objectives.TryGetValue(siteId, out var s)) return;
+                string t = text(s);
+                if (t != shownStatus) { shownStatus = t; SetCardSub(head, t); }
+            });
             if (!own || !site.IsBase)
             {
-                // enemy or neutral site: owner dot + name, capture/contested bar
-                var dot = UiKit.El("se-cmd-owner-dot", head);
-                dot.style.width = 10; dot.style.height = 10; dot.style.flexShrink = 0; dot.SendToBack();
-                dot.style.backgroundColor = UiKit.RelationColor(session, site.Owner);
-                var owner = UiKit.Text(site.Owner < 0 ? "Unclaimed" : own ? "Yours" : FactionName(site.Owner), "se-cmd-card-meta", head);
-                owner.style.flexShrink = 0;
-                int id = site.Id;
-                CaptureBar(id, false);
+                // enemy or neutral site: who holds it (with the capture state while it is being taken), capture bar
+                string holder = site.Owner < 0 ? "Unclaimed" : own ? "Yours" : FactionName(site.Owner);
+                LiveStatus(s => s.Contested || s.Capture > 0 ? holder + " · " + CaptureText(s) : holder);
+                CaptureBar(siteId, false);
                 return;
             }
-            int siteId = site.Id;
             if (site.Headquarters == 0)
             {
-                var line = CardLine();
-                cmdCardLive.Add(() => { string t = session.Objectives.TryGetValue(siteId, out var s) ? SiteStatus(s) : ""; if (line.text != t) line.text = t; });
+                LiveStatus(SiteStatus);
                 CaptureBar(siteId, true);
                 return;
             }
             if (!site.Operational)
             {
+                SetCardSub(head, "Rebuilding the headquarters");
                 CardBar(() => session.Objectives.TryGetValue(siteId, out var s) ? s.Build : 0, () => session.Objectives.TryGetValue(siteId, out var s) ? $"Reconstructing {s.Build:0}%" : "");
                 return;
             }
-            // own base: tier pips · income · sockets; HQ condition bar
+            // own base: tier pips on the portrait, "Tier II headquarters" under the name; a row with income and sockets;
+            // HQ condition bar. Income sums the base's buildings, so it is recomputed only when a snapshot arrives.
             var info = UiKit.El("se-cmd-base-row", card);
-            info.style.flexDirection = FlexDirection.Row; info.style.alignItems = Align.Center; info.style.height = 22;
-            var pips = UiKit.El("se-cmd-pips", info);
-            pips.style.flexDirection = FlexDirection.Row; pips.style.width = 40; pips.style.flexShrink = 0;
-            var pipEls = new VisualElement[3];
-            for (int k = 0; k < 3; k++)
-            {
-                pipEls[k] = UiKit.El("se-cmd-pip", pips);
-                pipEls[k].style.width = 6; pipEls[k].style.height = 6; pipEls[k].style.marginRight = 2;
-            }
-            var income = UiKit.Text("", "se-cmd-card-line", info);
-            income.style.flexGrow = 1;
-            var sockets = UiKit.Text("", "se-cmd-card-meta", info);
-            sockets.style.width = 90; sockets.style.unityTextAlign = TextAnchor.MiddleRight;
+            var income = UiKit.Text("", "se-cmd-card-line se-cmd-base-income", info);
+            var sockets = UiKit.Text("", "se-cmd-card-meta se-cmd-base-sockets", info);
+            int snap = -1, shownTier = -1;
             cmdCardLive.Add(() =>
             {
+                if (snap == session.Snapshots) return;
+                snap = session.Snapshots;
                 if (!session.Objectives.TryGetValue(siteId, out var s)) return;
-                for (int k = 0; k < 3; k++) pipEls[k].style.backgroundColor = k < s.Tier ? UiKit.Token("friendly") : new Color(1, 1, 1, .18f);
+                SetCardPips(head, s.Tier, 3);
+                if (s.Tier != shownTier)
+                {
+                    shownTier = s.Tier;
+                    SetCardSub(head, $"Tier {Tier(s.Tier)} headquarters");
+                    head.Portrait.tooltip = $"Base tier {Tier(s.Tier)} of III: raise it from the base wheel's top segment";
+                }
                 var (m, e) = BaseIncome(siteId);
-                income.text = $"+{m:0.0}/s Materials · +{e:0.0}/s Energy";
+                string t = $"+{m:0.0}/s Materials · +{e:0.0}/s Energy";
+                if (income.text != t) income.text = t;
                 int used = Mathf.Max(0, s.Capacity - (s.Slots?.Length ?? 0));
-                sockets.text = $"{used}/{s.Capacity} used";
+                t = $"{used}/{s.Capacity} pads used";
+                if (sockets.text != t) sockets.text = t;
             });
             int hqId = site.Headquarters;
             if (session.Structures.Buildings.TryGetValue(hqId, out var hqRecord) && GarrisonCapacity(hqRecord.Type) > 0) GarrisonPanel(hqId);
@@ -303,23 +359,17 @@ namespace SE.Runtime.UI
         void CaptureBar(int siteId, bool securing)
         {
             var row = UiKit.El("se-cmd-bar-row", card);
-            row.style.flexDirection = FlexDirection.Row; row.style.alignItems = Align.Center; row.style.height = 20;
-            var glyph = new IconElement("", "se-cmd-card-icon");
-            glyph.style.width = 14; glyph.style.height = 14; glyph.style.flexShrink = 0; glyph.style.marginRight = 6;
+            var glyph = new IconElement("", "se-cmd-bar-glyph");
             row.Add(glyph);
             var track = UiKit.El("se-cmd-bar", row);
-            track.style.flexGrow = 1; track.style.height = 4;
             var fill = UiKit.El("se-cmd-bar-fill", track);
-            fill.style.height = 4;
-            var text = UiKit.Text("", "se-cmd-bar-caption", row);
-            text.style.width = 230; text.style.flexShrink = 0; text.style.unityTextAlign = TextAnchor.MiddleRight;
-            text.style.whiteSpace = WhiteSpace.NoWrap; text.style.overflow = Overflow.Hidden; text.style.textOverflow = TextOverflow.Ellipsis;
+            var text = UiKit.Text("", "se-cmd-bar-caption se-cmd-bar-caption--wide", row);
             int shownState = -2; float shownCapture = -1f; bool shownVisible = true;
             cmdCardLive.Add(() =>
             {
                 bool found = session.Objectives.TryGetValue(siteId, out var s);
                 bool visible = found && (securing ? s.Capture > 0 && s.Capture < 100 || s.Contested : s.Capture > 0 || s.Contested);
-                if (visible != shownVisible) { shownVisible = visible; row.style.visibility = visible ? Visibility.Visible : Visibility.Hidden; }
+                if (visible != shownVisible) { shownVisible = visible; row.style.visibility = visible ? new StyleEnum<Visibility>(StyleKeyword.Null) : new StyleEnum<Visibility>(Visibility.Hidden); }
                 if (!visible) return;
                 int state = CaptureState(s);
                 if (state == shownState && Mathf.Abs(s.Capture - shownCapture) < .05f) return;
@@ -364,13 +414,30 @@ namespace SE.Runtime.UI
             var first = selected[0];
             string title = selected.Length == 1 ? NameOf("BUILDINGS", first.Type) : $"{selected.Length} × {NameOf("BUILDINGS", first.Type)}";
             if (selected.Any(b => b.Type != first.Type)) title = $"{selected.Length} facilities";
-            var head = CardHeader(Icons.BuildingKind(first.Type), title, out _);
-            if (first.Owner != session.CivId)
+            bool mixed = selected.Any(b => b.Type != first.Type);
+            var head = CardHeader(Icons.BuildingKind(first.Type), title, null, first.Owner);
+            // the portrait's tooltip holds the definition's numbers (health, weapon, range, claims, garrison, what it trains)
+            if (!mixed) head.Portrait.tooltip = StructureInfo(first.Type);
+            // levels: pips on the portrait (the lowest level among several of one type) and words under the name
+            var levelDef = mixed ? null : Defs?["BUILDINGS"]?[first.Type]?["levels"] as JObject;
+            int maxLevel = levelDef != null ? ProtocolDecoder.Int(levelDef["max"], 3) : 0;
+            int[] ids = selected.Select(b => b.Id).ToArray();
+            string owner = first.Owner == session.CivId ? null : FactionName(first.Owner);
+            int buildingSnap = -1;
+            cmdCardLive.Add(() =>
             {
-                var dot = UiKit.El("se-cmd-owner-dot", head);
-                dot.style.width = 10; dot.style.height = 10; dot.style.flexShrink = 0;
-                dot.style.backgroundColor = UiKit.RelationColor(session, first.Owner);
-            }
+                if (buildingSnap == session.Snapshots) return;
+                buildingSnap = session.Snapshots;
+                int level = int.MaxValue; bool building = false;
+                foreach (int id in ids)
+                    if (session.Structures.Buildings.TryGetValue(id, out var b)) { level = Mathf.Min(level, Mathf.Max(1, b.Level)); building |= !b.Done; }
+                if (level == int.MaxValue) level = 1;
+                if (maxLevel > 0) SetCardPips(head, level, maxLevel);
+                string sub = building ? "Under construction"
+                    : maxLevel > 0 ? (ids.Length > 1 ? $"Level {level}+ of {maxLevel}" : $"Level {level} of {maxLevel}") : null;
+                if (owner != null) sub = sub != null ? owner + " · " + sub : owner;
+                SetCardSub(head, sub);
+            });
             int firstId = first.Id;
             CardBar(() =>
             {
@@ -401,31 +468,21 @@ namespace SE.Runtime.UI
         /// </summary>
         void GarrisonPanel(int buildingId)
         {
-            var head = UiKit.El("se-cmd-bar-row", card);
-            head.style.flexDirection = FlexDirection.Row; head.style.alignItems = Align.Center; head.style.height = 24;
-            var glyph = new IconElement("bunker", "se-cmd-card-icon");
-            glyph.style.width = 16; glyph.style.height = 16; glyph.style.flexShrink = 0; glyph.style.marginRight = 6;
-            head.Add(glyph);
-            var summary = UiKit.Text("", "se-cmd-card-line", head);
-            summary.style.flexGrow = 1; summary.style.flexShrink = 1;
-            summary.style.overflow = Overflow.Hidden; summary.style.textOverflow = TextOverflow.Ellipsis; summary.style.whiteSpace = WhiteSpace.NoWrap;
+            var head = UiKit.El("se-cmd-bar-row se-cmd-panel-head", card);
+            head.Add(new IconElement("bunker", "se-cmd-panel-glyph"));
+            var summary = UiKit.Text("", "se-cmd-card-line se-cmd-grow", head);
             SmallButton("Exit rally", null, () => BeginGarrisonExitRally(buildingId), "Set where squads go when they step out (click the ground)", head, 70);
             var clearRally = SmallButton(null, "close", () => ClearGarrisonExitRally(buildingId), "Clear the exit rally point", head, 22);
             var eject = SmallButton("Eject all", null, () => Ungarrison(buildingId), "Every squad steps out", head, 64);
-            var chipsRow = UiKit.El("se-cmd-queue", card);
-            chipsRow.style.flexDirection = FlexDirection.Row; chipsRow.style.alignItems = Align.Center; chipsRow.style.height = 30;
+            var chipsRow = UiKit.El("se-cmd-queue se-cmd-chips", card);
             var chips = new VisualElement[GarrisonChips];
             var chipIcons = new IconElement[GarrisonChips];
             var chipUnit = new int[GarrisonChips];
             for (int k = 0; k < GarrisonChips; k++)
             {
                 int index = k;
-                var chip = UiKit.El("se-cmd-queue-item", chipsRow);
-                chip.style.width = 30; chip.style.height = 28; chip.style.marginRight = 4;
-                chip.style.borderTopWidth = 2; chip.style.borderTopColor = Color.clear;
-                chip.style.backgroundColor = new Color(1, 1, 1, .06f);
-                var icon = new IconElement("", "se-cmd-queue-icon");
-                icon.style.width = 22; icon.style.height = 22;
+                var chip = UiKit.El("se-cmd-queue-item se-cmd-chip", chipsRow);
+                var icon = new IconElement("", "se-cmd-chip-icon");
                 chip.Add(icon);
                 chip.RegisterCallback<PointerDownEvent>(e =>
                 {
@@ -437,8 +494,7 @@ namespace SE.Runtime.UI
                 });
                 chips[k] = chip; chipIcons[k] = icon;
             }
-            var none = UiKit.Text("Empty · select infantry squads and right-click this structure (or Garrison on their wheel)", "se-cmd-card-meta", chipsRow);
-            none.style.marginLeft = 0;
+            var none = UiKit.Text("Empty · select infantry squads and right-click this structure (or Garrison on their wheel)", "se-cmd-card-meta se-cmd-flush", chipsRow);
             int snap = -1; string shownSummary = null; bool shownRally = true, shownAny = true;
             var shownChip = new int[GarrisonChips];
             for (int k = 0; k < GarrisonChips; k++) shownChip[k] = -1;
@@ -464,7 +520,7 @@ namespace SE.Runtime.UI
                     string type = UnitTypeOf(id) ?? "";
                     chipIcons[k].Kind = type;
                     bool firing = k < slots;
-                    chips[k].style.borderTopColor = firing ? UiKit.Token("warn") : Color.clear;
+                    chips[k].EnableInClassList("se-cmd-chip--firing", firing);   // a brass-warm top edge: this squad shoots
                     chips[k].tooltip = (type.Length > 0 ? NameOf("UNITS", type) : "Squad") + (firing ? "\nIn a firing slot: shoots from the structure" : "\nSheltered: protected, not firing")
                         + "\nClick: select · right-click: eject";
                 }
@@ -497,8 +553,8 @@ namespace SE.Runtime.UI
         static UnityEngine.UIElements.Button SmallButton(string label, string icon, Action click, string tooltip, VisualElement parent, float width)
         {
             var b = string.IsNullOrEmpty(label) ? UiKit.IconButton(icon, click, tooltip, parent, 22) : UiKit.Button(label, click, parent, null, null);
-            b.style.height = 22; b.style.minHeight = 22; b.style.width = width; b.style.minWidth = width;
-            b.style.marginLeft = 3; b.style.paddingLeft = 2; b.style.paddingRight = 2; b.style.fontSize = 11;
+            b.AddToClassList("se-cmd-small");   // 22 high, compact padding, 11 px text (SE.Command.uss)
+            b.style.width = width; b.style.minWidth = width;   // per button: fits its own label
             b.focusable = false;
             if (!string.IsNullOrEmpty(tooltip)) b.tooltip = tooltip;
             return b;
@@ -513,26 +569,19 @@ namespace SE.Runtime.UI
         void ProductionPanel(int[] trainerIds)
         {
             // header: label · capacity split bar · caption · Repeat tag · Clear
-            var head = UiKit.El("se-cmd-bar-row", card);
-            head.style.flexDirection = FlexDirection.Row; head.style.alignItems = Align.Center; head.style.height = 24;
-            var label = UiKit.Text("Production", "se-cmd-card-meta", head);
-            label.style.marginLeft = 0; label.style.flexShrink = 0;
-            var bar = UiKit.El("se-cmd-bar", head);
-            bar.style.flexGrow = 1; bar.style.height = 5; bar.style.flexDirection = FlexDirection.Row; bar.style.overflow = Overflow.Hidden;
+            var head = UiKit.El("se-cmd-bar-row se-cmd-panel-head", card);
+            UiKit.Text("Production", "se-cmd-card-meta se-cmd-flush", head);
+            var bar = UiKit.El("se-cmd-bar se-cmd-share", head);
             bar.tooltip = "Production capacity: one budget per building. Units are produced one at a time in the order they were queued " +
                 "(high priority first); a queue that is waiting for funds passes its turn to the next. Coloured parts: the queues producing now; dark: unused.";
             var segments = new VisualElement[ShareColors.Length];
             for (int k = 0; k < segments.Length; k++)
             {
-                segments[k] = UiKit.El(null, bar);
-                segments[k].style.height = 5; segments[k].style.backgroundColor = ShareColors[k];
-                segments[k].style.width = 0;
+                segments[k] = UiKit.El("se-cmd-share-part", bar);
+                segments[k].style.backgroundColor = ShareColors[k];   // data colour: which queue
             }
-            var caption = UiKit.Text("", "se-cmd-bar-caption", head);
-            caption.style.width = 170; caption.style.flexShrink = 0; caption.style.unityTextAlign = TextAnchor.MiddleRight;
-            caption.style.whiteSpace = WhiteSpace.NoWrap; caption.style.overflow = Overflow.Hidden; caption.style.textOverflow = TextOverflow.Ellipsis;
+            var caption = UiKit.Text("", "se-cmd-bar-caption se-cmd-bar-caption--narrow", head);
             var tag = UiKit.Text("Repeat", "se-cmd-tag", head);
-            tag.style.marginLeft = 6; tag.style.flexShrink = 0;
             var clear = SmallButton("Clear", null, () => QueueClear(HostsFor(trainerIds, null)),
                 "Clear the whole queue" + (trainerIds.Length > 1 ? $" of all {trainerIds.Length} buildings" : "") + "\nResources already spent are not refunded.", head, 46);
             var rows = new QueueRow[QueueRows];
@@ -606,26 +655,16 @@ namespace SE.Runtime.UI
         QueueRow MakeQueueRow(int[] trainerIds)
         {
             var row = new QueueRow();
-            row.Root = UiKit.El("se-cmd-queue", card);
-            row.Root.style.flexDirection = FlexDirection.Row; row.Root.style.alignItems = Align.Center; row.Root.style.height = 26;
-            row.Swatch = UiKit.El(null, row.Root);
-            row.Swatch.style.width = 4; row.Swatch.style.height = 18; row.Swatch.style.marginRight = 4; row.Swatch.style.flexShrink = 0;
-            row.Icon = new IconElement("", "se-cmd-queue-icon");
-            row.Icon.style.width = 20; row.Icon.style.height = 20; row.Icon.style.flexShrink = 0;
+            row.Root = UiKit.El("se-cmd-queue se-cmd-qrow", card);
+            row.Swatch = UiKit.El("se-cmd-qrow-swatch", row.Root);
+            row.Icon = new IconElement("", "se-cmd-qrow-icon");
             row.Root.Add(row.Icon);
-            row.Name = UiKit.Text("", "se-cmd-card-line", row.Root);
-            row.Name.style.width = 128; row.Name.style.flexShrink = 0; row.Name.style.marginLeft = 4;
-            row.Name.style.overflow = Overflow.Hidden; row.Name.style.textOverflow = TextOverflow.Ellipsis; row.Name.style.whiteSpace = WhiteSpace.NoWrap;
-            var track = UiKit.El("se-cmd-bar", row.Root);
-            track.style.width = 56; track.style.height = 4; track.style.flexShrink = 0;
+            row.Name = UiKit.Text("", "se-cmd-card-line se-cmd-qrow-name", row.Root);
+            var track = UiKit.El("se-cmd-bar se-cmd-qrow-bar", row.Root);
             row.Fill = UiKit.El("se-cmd-bar-fill", track);
-            row.Fill.style.height = 4; row.Fill.style.width = 0;
-            row.StateIcon = new IconElement("", "se-cmd-queue-icon");
-            row.StateIcon.style.width = 14; row.StateIcon.style.height = 14; row.StateIcon.style.flexShrink = 0; row.StateIcon.style.marginLeft = 2;
+            row.StateIcon = new IconElement("", "se-cmd-qrow-state-icon");
             row.Root.Add(row.StateIcon);
-            row.State = UiKit.Text("", "se-cmd-card-line", row.Root);
-            row.State.style.flexGrow = 1; row.State.style.flexShrink = 1; row.State.style.marginLeft = 4;
-            row.State.style.overflow = Overflow.Hidden; row.State.style.textOverflow = TextOverflow.Ellipsis; row.State.style.whiteSpace = WhiteSpace.NoWrap;
+            row.State = UiKit.Text("", "se-cmd-card-line se-cmd-qrow-state", row.Root);
             var r = row;
             row.Priority = SmallButton("Normal", null, () => { if (r.Type != null) QueuePriority(HostsFor(trainerIds, null), r.Type, (Mathf.Max(0, r.PriorityShown) + 1) % 3); },
                 "Priority: low → normal → high\nHigher priorities take the building's production capacity first.", row.Root, 58);
@@ -686,113 +725,7 @@ namespace SE.Runtime.UI
             _ => Defs?["TECHS"]?[project] != null ? NameOf("TECHS", project) : "Upgrading"
         };
 
-        void UnitStatusCard()
-        {
-            var selected = units.Selected.Where(id => session.Units.TryGet(id, out _)).Select(id => { session.Units.TryGet(id, out var u); return u; }).ToArray();
-            if (selected.Length == 0) return;
-            var groups = selected.GroupBy(u => session.Units.Types.Name(u.TypeIndex)).OrderByDescending(g => g.Count()).ToArray();
-            card.AddToClassList("se-sel-panel");
-            // head: "N units selected" · Attack move · F · Stance: X (mockup 2026-11-16)
-            var head = UiKit.El("se-sel-head", card);
-            UiKit.Text(selected.Length == 1 ? NameOf("UNITS", groups[0].Key) : $"{selected.Length} units selected", "se-sel-title", head);
-            if (!session.Spectator && selected.Any(u => u.Owner == session.CivId))
-            {
-                var attack = UiKit.Button("Attack move · " + HudKey("attack", "F"), () => commander.ArmAttackMove(), head, "attack_move", "se-sel-order se-sel-attack");
-                attack.tooltip = "Attack move (" + HudKey("attack", "F") + ")\nClick a destination: the units advance and engage every enemy on the way. Shift keeps it armed. Double-tap for every combat unit on screen.";
-                var stance = UiKit.Button("Stance: —", () => commander.CycleStance(), head, "hold", "se-sel-order se-sel-stance");
-                attack.focusable = false; stance.focusable = false;   // Space / Enter must not re-click them
-                stance.tooltip = "Stance (" + HudKey("stance", "V") + ")\nAggressive chases enemies near its post, then returns; Defensive fires at anything in range but never chases; Hold fire never shoots first (orders still fire).";
-                string shownStance = null;
-                bool shownArmed = false;
-                cmdCardLive.Add(() =>
-                {
-                    string s = commander.SelectionHolding ? "hold" : commander.SelectionStance;
-                    if (s != shownStance) { shownStance = s; UiKit.SetText(stance, "Stance: " + Session.Commander.StanceLabel(s)); }
-                    bool armed = commander.AttackMoveArmed;
-                    if (armed != shownArmed) { shownArmed = armed; attack.EnableInClassList("selected", armed); }
-                });
-            }
-            // a box per unit type (icon, name, ×count); below six units, one box per unit with its condition
-            var grid = UiKit.El("se-sel-grid", card);
-            const int MaxBoxes = 6;
-            if (selected.Length < 6)
-            {
-                foreach (var u in selected)
-                {
-                    int id = u.Id;
-                    string type = session.Units.Types.Name(u.TypeIndex);
-                    var count = SelectionBox(grid, type, NameOf("UNITS", type), "", new[] { id });
-                    int shownHp = -1;
-                    cmdCardLive.Add(() =>
-                    {
-                        int hp = session.Units.TryGet(id, out var r) ? r.Hp : 0;
-                        if (hp == shownHp) return;
-                        shownHp = hp;
-                        count.text = hp + "%";
-                        count.EnableInClassList("se-sel-count--hurt", hp <= 60);
-                    });
-                }
-            }
-            else
-            {
-                int shown = groups.Length > MaxBoxes ? MaxBoxes - 1 : groups.Length;
-                for (int k = 0; k < shown; k++)
-                    SelectionBox(grid, groups[k].Key, NameOf("UNITS", groups[k].Key), "×" + groups[k].Count(), groups[k].Select(u => u.Id).ToArray());
-                if (groups.Length > shown)
-                {
-                    int rest = groups.Skip(shown).Sum(g => g.Count());
-                    SelectionBox(grid, "", $"{groups.Length - shown} more types", "×" + rest);
-                }
-            }
-            CardBar(SelectionHp, () => $"Condition {SelectionHp():0}%", () => HealthColor(SelectionHp()));
-            AirFuelCardBar();   // Hud.Air.cs (D): lowest fuel among selected aircraft
-            var movement = CardLine("se-cmd-card-line se-cmd-card-warn");
-            movement.style.display = DisplayStyle.None;
-            string shownMovement = "";
-            cmdCardLive.Add(() =>
-            {
-                int queued = 0, blocked = 0, settingUp = 0;
-                foreach (int id in units.Selected) if (session.Units.TryGet(id, out var u))
-                {
-                    if ((u.Flags & 128) != 0) queued++;
-                    else if ((u.Flags & 16) != 0) blocked++;
-                    if ((u.Flags & 1024) != 0) settingUp++;
-                }
-                string text = queued > 0 ? $"{queued} queued at a crossing" : blocked > 0 ? $"{blocked} rerouting around obstacles" : settingUp > 0 ? $"{settingUp} setting up" : "";
-                if (text == shownMovement) return;
-                shownMovement = text;
-                movement.text = text;
-                movement.style.display = text.Length > 0 ? DisplayStyle.Flex : DisplayStyle.None;
-            });
-        }
-
-        /// <summary>
-        /// One box of the selection panel: the unit glyph in a well, the name and a count (or condition). Returns the
-        /// count label. A click narrows the selection to the box's units; Shift-click drops them from it.
-        /// </summary>
-        Label SelectionBox(VisualElement grid, string type, string name, string count, int[] ids = null)
-        {
-            var box = UiKit.El("se-sel-box", grid);
-            var well = UiKit.El("se-sel-well", box);
-            if (!string.IsNullOrEmpty(type)) well.Add(new IconElement(type, "se-sel-icon"));
-            var text = UiKit.El("se-sel-box-text", box);
-            var label = UiKit.Text(name, "se-sel-name", text);
-            label.style.whiteSpace = WhiteSpace.Normal;
-            var c = UiKit.Text(count, "se-sel-count", text);
-            if (!string.IsNullOrEmpty(type)) box.tooltip = name + "\n" + UnitRole(type) + (ids != null ? "\nClick: select only these · Shift-click: remove them" : "");
-            if (ids != null && ids.Length > 0)
-            {
-                box.AddToClassList("se-sel-box--pick");
-                box.RegisterCallback<ClickEvent>(e =>
-                {
-                    if (e.button != 0) return;
-                    if (e.shiftKey) commander.SelectUnits(units.Selected.Where(id => Array.IndexOf(ids, id) < 0).ToArray());
-                    else commander.SelectUnits(ids);
-                    e.StopPropagation();
-                });
-            }
-            return c;
-        }
+        // The unit selection panel (UnitStatusCard: header, tiles / type boxes, state readout, order strip) is in Hud.Selection.cs.
 
         // ------------------------------------------------------------------ world markers (B5)
         sealed class SiteBadge : VisualElement

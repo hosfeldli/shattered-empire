@@ -93,8 +93,11 @@ namespace SE.Runtime.App
             if (scaleZoom > 0)
             {
                 int front = scale.FrontTile(scaleFront);
-                rts.Focus = new Vector3(session.World.Grid.CenterX(front), rts.Focus.y, session.World.Grid.CenterZ(front));
-                rts.Distance = rts.TargetDistance = scaleZoom; rts.Apply();
+                // motion captures (docs/art/MOTION.md): an optional follow point (map x, z, zoom) replaces the front
+                var follow = StressFocus?.Invoke();
+                rts.Focus = follow.HasValue ? new Vector3(follow.Value.x, rts.Focus.y, follow.Value.y)
+                    : new Vector3(session.World.Grid.CenterX(front), rts.Focus.y, session.World.Grid.CenterZ(front));
+                rts.Distance = rts.TargetDistance = follow.HasValue && follow.Value.z > 0 ? follow.Value.z : scaleZoom; rts.Apply();
                 segment = "fixed@" + scaleZoom;
             }
             else scaleTour.Update(dt, rts, out segment);
@@ -117,6 +120,8 @@ namespace SE.Runtime.App
                 if (!Application.isEditor) Application.Quit();
             }
         }
+        /// <summary>Stress scene with a fixed zoom: when set and returning a value, the camera holds (x, z) at zoom z (map units; z &lt;= 0 keeps the zoom).</summary>
+        public static Func<Vector3?> StressFocus;
         float scaleEnd = -1f, scaleShotAt;
         string scaleShots, scaleShotSegment;
 
@@ -187,6 +192,12 @@ namespace SE.Runtime.App
               .Append("  units ").Append(drawMs[3].ToString("0.0")).Append("  fx ").Append(drawMs[4].ToString("0.0"))
               .Append("   units pos ").Append(units.PositionsMs.ToString("0.0")).Append(" build ").Append(units.BuildMs.ToString("0.0")).Append(" upload ").Append(units.UploadMs.ToString("0.0"))
               .Append("   apply ").Append(session.ApplyMs.ToString("0.0")).Append('\n');
+            // client phase 3: merged city regions, GPU-culled batch images, binary snapshot frames
+            sb.Append("phase3  city regions ").Append(city.RegionsDrawn).Append(" / ").Append(city.RegionsDrawn + city.RegionsCulled)
+              .Append("  gpu cull images ").Append(SE.Runtime.Rendering.GpuCulling.LastFrameBatches).Append(" (").Append(SE.Runtime.Rendering.GpuCulling.LastFrameInstances).Append(" inst)");
+            var link = session.Net?.Link;
+            if (link != null) sb.Append("  snap-bin ").Append(session.Net.BinarySnapshots ? "on" : "off").Append(" frames ").Append(link.BinaryFramesIn).Append(" errors ").Append(link.BinaryErrors);
+            sb.Append('\n');
             if (scale != null)
                 sb.Append("<color=#e0b050>stress scene: synthetic server step ").Append(ScaleSimMs.ToString("0.0")).Append(" ms + snapshot apply ").Append(ScaleApplyMs.ToString("0.0"))
                   .Append(" ms run on this thread</color>   city cells pending ").Append(city.DirtyCount).Append('\n');

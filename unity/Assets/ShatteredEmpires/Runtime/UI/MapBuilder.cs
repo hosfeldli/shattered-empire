@@ -48,6 +48,8 @@ namespace SE.Runtime.UI
         {
             ("forest", 1.0), ("dense", "normal"), ("season", "summer"), ("treeHeight", 1.0), ("hillHeight", .5), ("hillGradient", .5), ("ruins", "mixed"),
             ("rivers", true), ("lakes", true), ("cities", true), ("outposts", true), ("caches", true), ("streets", true), ("power", 1.0),
+            // maps round 1 (2026-12-12): biome, water, lowland relief (cover features removed 2026-12-13); layout is for procedural random maps only
+            ("biome", "temperate"), ("water", 1.0), ("relief", 1.0), ("layout", "auto"),
         };
         /// <summary>Generation options that differ from the standard (null or empty: the standard generator).</summary>
         public JObject Gen;
@@ -422,6 +424,8 @@ namespace SE.Runtime.UI
         readonly Action<MapSketch> use;
         readonly VisualElement canvas, markers;
         readonly Label info;
+        // maps round 1: the seats' nearest-rival distances (MapSketch.Metrics), refreshed when a stroke or placement ends
+        readonly Label fair;
         readonly TextField nameField;
         readonly Segmented sizeSeg;
         readonly List<Label> slotNames = new List<Label>();
@@ -434,6 +438,12 @@ namespace SE.Runtime.UI
         int brush = 2;
         bool painting;
         Vector2 last;
+        // maps round 1: symmetry painting: "none", "mirror-x" (left-right), "mirror-y" (top-bottom), "half" (half-turn),
+        // "rot3" / "rot4" (3- and 4-fold turns about the grid centre in world-aspect space). Every stroke, base and point of
+        // interest is repeated at its images; the images of a point (itself first) land in imgU / imgV (no allocation).
+        string symmetry = "none";
+        Segmented symB;
+        readonly double[] imgU = new double[4], imgV = new double[4];
 
         static readonly Color32 DeepC = new Color32(40, 66, 84, 255), ShallowC = new Color32(70, 106, 120, 255);
         // land, the generated foothills beside a range, painted hills (olive downs), mountains (rock) and their snowy hearts
@@ -479,6 +489,10 @@ namespace SE.Runtime.UI
             info = new Label("");
             info.AddToClassList("se-builder-info");
             left.Add(info);
+            fair = new Label("");
+            fair.AddToClassList("se-builder-info");
+            fair.tooltip = "Land steps from each starting base to its nearest rival (over land and hills, as the lobby seats players). A spread above 15% gives some players a closer enemy than others: use a symmetry to paint fair maps.";
+            left.Add(fair);
             canvas.RegisterCallback<PointerDownEvent>(OnDown);
             canvas.RegisterCallback<PointerMoveEvent>(OnMove);
             canvas.RegisterCallback<PointerUpEvent>(OnUp);
@@ -535,6 +549,11 @@ namespace SE.Runtime.UI
             foreach (var k in MapSketch.PoiKinds) { var seg = poiA.Segment("poi:" + k.id) ?? poiB.Segment("poi:" + k.id); if (seg != null) seg.tooltip = k.tip; }
             Label("Brush size", right);
             UiKit.Segmented(Opts(("1", "S"), ("2", "M"), ("4", "L"), ("7", "XL")), brush.ToString(), v => brush = int.TryParse(v, out int b) ? b : 2, right, 64);
+            // maps round 1: symmetry painting: strokes, bases and points of interest are repeated at their images
+            Label("Symmetry", right);
+            var sym = UiKit.Segmented(Opts(("none", "Off"), ("mirror-x", "Left-right"), ("mirror-y", "Top-bottom")), symmetry, v => { symmetry = v; symB.Value = ""; }, right, 107);
+            symB = UiKit.Segmented(Opts(("half", "Half-turn"), ("rot3", "3-fold"), ("rot4", "4-fold")), "", v => { symmetry = v; sym.Value = ""; }, right, 107);
+            sym.tooltip = symB.tooltip = "Repeat every stroke, base and point of interest at its symmetric images, for fair competitive maps. Half-turn suits two teams; 3-fold and 4-fold suit free-for-alls of 3 and 4 (or 6 and 8) players.";
             Label("Map size", right);
             var sizes = new List<(string id, string label, string icon)>();
             foreach (var s in MapSketch.Sizes) sizes.Add((s.id, s.label, null));
@@ -621,6 +640,12 @@ namespace SE.Runtime.UI
         static readonly (string id, string label)[] TreeOpts = { ("0.75", "Short"), ("1", "Standard"), ("1.3", "Tall"), ("1.6", "Towering") };
         static readonly (string id, string label)[] RuinOpts = { ("mixed", "Mixed"), ("city", "City"), ("residential", "Housing"), ("farm", "Farm") };
         static readonly (string id, string label)[] PowerOpts = { ("0", "None"), ("0.5", "Few"), ("1", "Normal"), ("2", "Many"), ("3", "Plenty") };
+        // maps round 1
+        static readonly (string id, string label)[] BiomeOptsA = { ("temperate", "Temperate"), ("arid", "Arid"), ("boreal", "Boreal") };
+        static readonly (string id, string label)[] BiomeOptsB = { ("wetland", "Wetland"), ("highland", "Highland"), ("autumn", "Autumn") };
+        static readonly (string id, string label)[] AmountOpts = { ("0", "Dry"), ("0.5", "Little"), ("1", "Normal"), ("1.5", "Much"), ("2", "Abundant") };
+        static readonly (string id, string label)[] ReliefOpts = { ("0", "Flat"), ("0.5", "Gentle"), ("1", "Normal"), ("1.5", "Rolling"), ("2", "Rugged") };
+        Segmented biomeA, biomeB;
 
         static string Num(double v) => v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
         static double ParseNum(string s) => double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v) ? v : 1;
@@ -668,6 +693,18 @@ namespace SE.Runtime.UI
                 "City: metropolitan and industrial ruins; Residential: provincial towns; Farm: farmsteads (their supply cache restocks); Mixed: from the ground";
             Label("Power supplies (energy caches over time)", g);
             UiKit.Segmented(Opts(PowerOpts), Nearest(PowerOpts, sketch.GenNum("power")), v => sketch.SetGen("power", ParseNum(v)), g, 64);
+            // maps round 1: biome, water and lowland relief (server sketchMaps.js SKETCH_GEN)
+            Label("Biome", g);
+            biomeA = UiKit.Segmented(Opts(BiomeOptsA), sketch.GenStr("biome"), v => { sketch.SetGen("biome", v); biomeB.Value = ""; }, g, 107);
+            biomeB = UiKit.Segmented(Opts(BiomeOptsB), sketch.GenStr("biome"), v => { sketch.SetGen("biome", v); biomeA.Value = ""; }, g, 107);
+            biomeA.tooltip = biomeB.tooltip =
+                "The climate: Arid dries the land into plains and desert; Boreal is cold, with tundra on the heights; Wetland brings marsh and lakes; Highland rolls up into hills; Autumn colours the woods";
+            Label("Water (rivers and lakes)", g);
+            UiKit.Segmented(Opts(AmountOpts), Nearest(AmountOpts, sketch.GenNum("water")), v => sketch.SetGen("water", ParseNum(v)), g, 64).tooltip =
+                "How many and how large the rivers and lakes are (Dry: none at all)";
+            Label("Lowland relief", g);
+            UiKit.Segmented(Opts(ReliefOpts), Nearest(ReliefOpts, sketch.GenNum("relief")), v => sketch.SetGen("relief", ParseNum(v)), g, 64).tooltip =
+                "How rolling the open land is: knolls and swells give infantry cover and break lines of sight";
             Label("Generate", g);
             void Toggle(string key, string label, string tip)
             {
@@ -731,10 +768,50 @@ namespace SE.Runtime.UI
             if (!painting) return;
             painting = false;
             if (canvas.HasPointerCapture(e.pointerId)) canvas.ReleasePointer(e.pointerId);
+            UpdateFair();
             e.StopPropagation();
         }
 
+        /// <summary>
+        /// Maps round 1: the symmetric images of (u, v) under the chosen symmetry, the point itself first, into imgU / imgV;
+        /// returns how many there are. Turns are about the grid centre in world-aspect space (a cell is Aspect times wider
+        /// than tall), as the server measures the world; an image off the map is dropped.
+        /// </summary>
+        int Images(double u, double v)
+        {
+            imgU[0] = u; imgV[0] = v;
+            int n = 1;
+            void Add(double iu, double iv)
+            {
+                if (iu < 0 || iu > 1 || iv < 0 || iv > 1) return;
+                imgU[n] = iu; imgV[n] = iv; n++;
+            }
+            switch (symmetry)
+            {
+                case "mirror-x": Add(1 - u, v); break;
+                case "mirror-y": Add(u, 1 - v); break;
+                case "half": Add(1 - u, 1 - v); break;
+                case "rot3":
+                case "rot4":
+                    int k = symmetry == "rot3" ? 3 : 4;
+                    double x = (u - .5) * MapSketch.Aspect, y = v - .5;
+                    for (int i = 1; i < k; i++)
+                    {
+                        double a = i * 2 * Math.PI / k, c = Math.Cos(a), s = Math.Sin(a);
+                        Add(.5 + (x * c - y * s) / MapSketch.Aspect, .5 + x * s + y * c);
+                    }
+                    break;
+            }
+            return n;
+        }
+
         void Stamp(double u, double v)
+        {
+            int n = Images(u, v);
+            for (int i = 0; i < n; i++) StampAt(imgU[i], imgV[i]);
+        }
+
+        void StampAt(double u, double v)
         {
             byte cls = tool == "ocean" ? MapSketch.Ocean : tool == "mountain" ? MapSketch.Mountain : tool == "hills" ? MapSketch.Hills : MapSketch.Land;
             float cx = (float)(u * sketch.W), cy = (float)(v * sketch.H), rad = brush - .5f;
@@ -764,9 +841,22 @@ namespace SE.Runtime.UI
             if (under == MapSketch.Mountain) { Say("Mountains are impassable: place bases on land or hills"); return; }
             foreach (var b in sketch.Bases) if (Gap(b, u, v) < .1) { Say("Too close to another base"); return; }
             Push();
-            sketch.Bases.Add(new Vector2Double(MapSketch.Round4(u), MapSketch.Round4(v)));
+            // maps round 1: the base and its symmetric images (an image on sea, mountain or beside a base is skipped)
+            int n = Images(u, v), placed = 0;
+            for (int i = 0; i < n && sketch.Bases.Count < MapSketch.MaxBases; i++)
+            {
+                double iu = imgU[i], iv = imgV[i];
+                byte cell = sketch.Cells[sketch.CellOf(iu, iv)];
+                if (cell == MapSketch.Ocean || cell == MapSketch.Mountain) continue;
+                bool close = false;
+                foreach (var b in sketch.Bases) if (Gap(b, iu, iv) < .1) { close = true; break; }
+                if (close) continue;
+                sketch.Bases.Add(new Vector2Double(MapSketch.Round4(iu), MapSketch.Round4(iv)));
+                placed++;
+            }
             sketch.SyncOwners();   // a new base starts neutral when the bases are assigned to teams
             Redraw();
+            if (placed < n) Say($"{n - placed} symmetric base{(n - placed == 1 ? "" : "s")} did not fit (sea, mountain, another base or the base limit)");
         }
 
         void PlacePoi(double u, double v, string kind)
@@ -778,8 +868,22 @@ namespace SE.Runtime.UI
             foreach (var b in sketch.Bases) if (Gap(b, u, v) < .06) { Say("Too close to a base"); return; }
             foreach (var p in sketch.Pois) if (Gap(new Vector2Double(p.U, p.V), u, v) < .035) { Say("Too close to another point of interest"); return; }
             Push();
-            sketch.Pois.Add(new MapSketch.Poi { U = MapSketch.Round4(u), V = MapSketch.Round4(v), Kind = kind });
+            // maps round 1: the point and its symmetric images (an image that does not fit is skipped)
+            int n = Images(u, v), placed = 0;
+            for (int i = 0; i < n && sketch.Pois.Count < MapSketch.MaxPois; i++)
+            {
+                double iu = imgU[i], iv = imgV[i];
+                byte cell = sketch.Cells[sketch.CellOf(iu, iv)];
+                if (cell == MapSketch.Ocean || cell == MapSketch.Mountain && kind != "cache" && kind != "power") continue;
+                bool close = false;
+                foreach (var b in sketch.Bases) if (Gap(b, iu, iv) < .06) { close = true; break; }
+                foreach (var p in sketch.Pois) if (Gap(new Vector2Double(p.U, p.V), iu, iv) < .035) { close = true; break; }
+                if (close) continue;
+                sketch.Pois.Add(new MapSketch.Poi { U = MapSketch.Round4(iu), V = MapSketch.Round4(iv), Kind = kind });
+                placed++;
+            }
             Redraw();
+            if (placed < n) Say($"{n - placed} symmetric point{(n - placed == 1 ? "" : "s")} did not fit");
         }
 
         void RemoveBase(double u, double v)
@@ -880,6 +984,32 @@ namespace SE.Runtime.UI
             }
             message = null;
             UpdateInfo();
+            if (!painting) UpdateFair();
+        }
+
+        /// <summary>
+        /// Maps round 1: the fairness readout: each base's land steps to its nearest rival base (MapSketch.Metrics, the
+        /// server's sketchMetrics), with a warning when they differ by more than 15%. Run when a stroke or placement ends.
+        /// </summary>
+        void UpdateFair()
+        {
+            int n = sketch.Bases.Count;
+            if (n < 2) { fair.text = "Fairness: place two or more bases"; fair.EnableInClassList("se-builder-info--warn", false); return; }
+            var (steps, _) = sketch.Metrics();
+            double lo = double.MaxValue, hi = 0;
+            bool cut = false;
+            for (int i = 0; i < n; i++)
+            {
+                double near = double.MaxValue;
+                for (int j = 0; j < n; j++) if (j != i) near = Math.Min(near, steps[i, j]);
+                if (near >= 1e4) cut = true;
+                lo = Math.Min(lo, near); hi = Math.Max(hi, near);
+            }
+            double spread = hi > 0 ? (hi - lo) / hi : 0;
+            bool warn = cut || spread > .15;
+            fair.text = cut ? "Fairness: a base has no land route to any rival (it is cut off)"
+                : $"Fairness: nearest rival {Mathf.RoundToInt((float)lo)} to {Mathf.RoundToInt((float)hi)} cells ({Mathf.RoundToInt((float)(spread * 100))}% apart){(warn ? ": some players start much closer to an enemy" : ": even")}";
+            fair.EnableInClassList("se-builder-info--warn", warn);
         }
 
         void UpdateInfo()

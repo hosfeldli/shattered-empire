@@ -40,7 +40,7 @@ namespace SE.Runtime.UI
         {
             root = rootElement; session = s; commander = c; units = u; game = actions;
             // one shared sheet (tokens and shell) then each owner's sheet; a missing sheet is skipped
-            foreach (var path in new[] { "UI/SE", "UI/SE.Command", "UI/SE.Minimap", "UI/SE.Menu" })
+            foreach (var path in new[] { "UI/SE", "UI/SE.Command", "UI/SE.Minimap", "UI/SE.Menu", "UI/SE.Hud", "UI/SE.Feedback" })
             {
                 var sheet = Resources.Load<StyleSheet>(path);
                 if (sheet != null && !root.styleSheets.Contains(sheet)) root.styleSheets.Add(sheet);
@@ -62,6 +62,12 @@ namespace SE.Runtime.UI
             commander.SelectionChanged += () => { cardSignature = ""; };
             // one ground marker per order (Commander.Markers.cs): green move, red attack move / attack, fading in 1.5 s
             commander.OrderIssued += (kind, point) => Session.Commander.AddOrderMarker(kind, point);
+            // order feedback sounds (Settings › Interface › Order sounds): a soft confirm per order, a denied tone per refusal (the
+            // audio director drops cues closer than 35 ms, so a burst of refusals makes one sound)
+            commander.OrderIssued += (kind, point) => { if (App.GameSettings.OrderSounds) game?.Audio?.Ui("confirm", .5f); };
+            // order acknowledged: the selected units' rings pulse once (UnitRenderer.Readability.cs)
+            commander.OrderIssued += (kind, point) => SE.Runtime.Military.UnitRenderer.OrderPulseAt = Time.unscaledTime;
+            commander.Refused += _ => { if (App.GameSettings.OrderSounds) game?.Audio?.Ui("denied", .6f); HintOnRefusal(); };
         }
 
         // ------------------------------------------------------------------ helpers
@@ -136,6 +142,7 @@ namespace SE.Runtime.UI
         {
             if (root.panel == null) return false;
             var p = RuntimePanelUtils.ScreenToPanel(root.panel, new Vector2(screen.x, Screen.height - screen.y));
+            if (hudHidden) return false;   // the interface is hidden (Hud.Navigation.cs): the whole screen is the battlefield
             var picked = PickCached(p);
             return picked != null && picked != root;
         }
@@ -192,6 +199,8 @@ namespace SE.Runtime.UI
             // the minimap: always shown with the game (both rulesets); it styles itself (SE.Minimap.uss)
             Map = new Minimap(session); Map.style.display = DisplayStyle.None;
             Map.OrderAt = (x, z, queue) => { if (units.Selected.Count > 0) commander.MinimapOrder(x, z, queue); };
+            BuildTeamPings();   // Hud.Pings.cs: Alt+click pings the team
+            BuildPostMatch();   // Hud.PostMatch.cs: the summary after game over
             root.Add(Map);
             BuildConsole();   // Hud.Console.cs: the docked minimap console (era, resources, idle, attack banner) and the Build/Terrain dock
             BuildCommandUi();   // Hud.Base.cs (Impl-2): wheels, defense bar, tool chip
@@ -219,7 +228,7 @@ namespace SE.Runtime.UI
                 if (Input.InputFacade.Action("research")) Toggle("research");
                 if (Input.InputFacade.Action("overview")) Toggle("overview");
             }
-            if (Input.InputFacade.Action("alert") && session.LastAlertTile >= 0) game.FocusTile(session.LastAlertTile, 22f);
+            NavigationKeys(now);   // Hud.Navigation.cs: alert cycling, camera bookmarks, idle units, event log, hide interface
         }
 
         /// <summary>Opens or closes a legacy side panel (the action ruleset has no side panels).</summary>
@@ -237,6 +246,7 @@ namespace SE.Runtime.UI
         {
             var d = on ? DisplayStyle.Flex : DisplayStyle.None;
             bool legacy = session.Welcome != null && !session.ActionRts;
+            if (!on) { SetHudHidden(false); CloseEventLog(); }   // Hud.Navigation.cs (before the feed is hidden: closing the log restores it)
             topbar.style.display = d; feed.style.display = d;
             rail.style.display = on && legacy ? DisplayStyle.Flex : DisplayStyle.None;
             Map.style.display = d;
@@ -350,14 +360,45 @@ namespace SE.Runtime.UI
         static readonly string[] LoadingStages = { "Connecting to the server", "Generating the world", "Synchronising the world", "Building the landscape", "Entering the match" };
 
         /// <summary>The loading screen: a quiet strip of real stages over the world (stage −1 hides it).</summary>
+        VisualElement loadingMap;
+        Label loadingMapName, loadingTip;
+
+        /// <summary>One tip per loading screen (keys filled in from the player's bindings).</summary>
+        static readonly string[] LoadingTips =
+        {
+            "Anti-armour squads beat tanks, decisively from the side or rear. Tanks beat infantry in the open.",
+            "Troops in cover take less damage: woods, hills, ruins, craters, trenches and buildings all count.",
+            "{alert} jumps to the latest attack; press it again for the one before.",
+            "{idle_units} selects every idle unit. Ctrl+1–9 saves a control group, 1–9 recalls it.",
+            "A unit's ring turns amber when it is suppressed and red when it is pinned: pull it back or flank the shooter.",
+            "Alt+click the minimap to ping your team.",
+            "Hover a wheel wedge to see what it does, what it costs and why it is locked.",
+            "{toggle_hud} hides the interface for a clear view of the battle.",
+            "Upgrading a base's tier unlocks more building sites and the next units.",
+            "Air defence protects against helicopters and Warthogs; aircraft are deadly to armour.",
+        };
+
         public void ShowLoading(int stage)
         {
             if (loading == null)
             {
                 loading = UiKit.Fx(El("loading glass", root), "se-fx--cup");
                 L("SHATTERED EMPIRES", "loading-title", loading);
+                // the map you picked (a map picker's last preview, if it is recent) and a tip (UI pass 2026-12-12)
+                loadingMap = El("loading-map", loading);
+                loadingMapName = L("", "loading-map-name", loading);
                 foreach (var s in LoadingStages) loadingSteps.Add(L(s, "loading-step", loading));
                 var bar = El("loading-bar", loading); El("loading-bar-run", bar);
+                loadingTip = L("", "loading-tip", loading);
+            }
+            if (stage >= 0 && !UiKit.IsShown(loading))
+            {
+                bool recent = MapPreview.LastPreview != null && Time.realtimeSinceStartup - MapPreview.LastPreviewAt < 180f;
+                loadingMap.style.backgroundImage = recent ? new StyleBackground(MapPreview.LastPreview) : new StyleBackground(StyleKeyword.None);
+                loadingMap.style.display = recent ? DisplayStyle.Flex : DisplayStyle.None;
+                loadingMapName.text = recent ? MapPreview.LastPreviewName : "";
+                loadingMapName.style.display = recent && !string.IsNullOrEmpty(MapPreview.LastPreviewName) ? DisplayStyle.Flex : DisplayStyle.None;
+                loadingTip.text = "Tip: " + Input.InputFacade.Expand(LoadingTips[UnityEngine.Random.Range(0, LoadingTips.Length)]);
             }
             UiKit.SetShown(loading, stage >= 0);
             for (int i = 0; i < loadingSteps.Count; i++)
@@ -411,9 +452,17 @@ namespace SE.Runtime.UI
             if (MenuVisible)
             {
                 if (Input.InputFacade.Pressed(KeyCode.Escape) && !SettingsView.Capturing) mainMenu.HandleEscape();
+                // keyboard navigation: the first Up / Down puts the focus on the menu's first (last) button; after that UI Toolkit's
+                // own navigation moves it and Enter presses it (MainMenu.NavigateFocus only acts while nothing in the menu is focused)
+                if (!SettingsView.Capturing && !Input.InputFacade.Typing && !mainMenu.HasFocus)
+                {
+                    if (Input.InputFacade.Pressed(KeyCode.DownArrow)) mainMenu.NavigateFocus(1);
+                    else if (Input.InputFacade.Pressed(KeyCode.UpArrow)) mainMenu.NavigateFocus(-1);
+                }
                 return;
             }
             if (!session.Ready) return;
+            UpdateHudHidden();   // Hud.Navigation.cs
             UpdateShell(time);   // Hud.Shell.cs: clock, chip hover, popover
             if (session.ActionRts) UpdateConsole(time);   // Hud.Console.cs: minimap console and dock
             UpdateToast(time);
@@ -428,6 +477,8 @@ namespace SE.Runtime.UI
             Shortcuts();
             TileReadout();
             if (session.ActionRts) ActionTutorial(time); else Tutorial(time);
+            UpdateHints(time);   // Hud.Onboarding.cs: one-time gameplay hints
+            TallyArmy(time);     // Hud.PostMatch.cs: army size every 10 s for the summary timeline
             if (time < refreshAt) return;
             refreshAt = time + 0.25f;
             Refresh(false);
@@ -715,6 +766,7 @@ namespace SE.Runtime.UI
                 var (t, text, level) = notes[i];
                 var meta = i < session.NoteMeta.Count ? session.NoteMeta[i] : default;
                 if (text.StartsWith("(earlier)")) continue;
+                LogEvent(text, level, meta.Tile);   // every note goes to the event log (Hud.Navigation.cs)
                 bool outcome = meta.Kind == "result" || !string.IsNullOrEmpty(meta.Title);
                 if (outcome && !session.ActionRts) ResultCard(meta.Title ?? "Outcome", text, meta.Tile);
                 // §30: a unit that gave up on its destination (server quiet note after 60 s, e.g. infantry facing dense

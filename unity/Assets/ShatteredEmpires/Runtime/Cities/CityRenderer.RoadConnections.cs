@@ -19,6 +19,8 @@ namespace SE.Runtime.Cities
             public SurfaceKind Surface = SurfaceKind.Asphalt;
             /// <summary>A junction apron (radius) at Points[0] instead of a lane: drawn as a disc, not published as a lane.</summary>
             public float Apron;
+            /// <summary>env-art: the socket id a docking causeway leads to (-1: not a causeway). Unheld compounds draw it as a lot apron.</summary>
+            public int Lot = -1;
         }
 
         /// <summary>The hex base height under a map point (no craters or relief: a stable input for road layout).</summary>
@@ -70,7 +72,7 @@ namespace SE.Runtime.Cities
                 var points = new float2[12];
                 for (int k = 0; k < points.Length; k++) points[k] = math.lerp(nodes[i], end, k / (float)(points.Length - 1));
                 result.Add(new CompoundRoute { Points = points, Width = .19f, EndWidth = .24f, Pavement = false,
-                    BaseColor = CausewayConcrete, EndColor = CausewayConcrete, Surface = SurfaceKind.Concrete });
+                    BaseColor = CausewayConcrete, EndColor = CausewayConcrete, Surface = SurfaceKind.Concrete, Lot = lots[i].Id });
             }
             float clear = FoundationRadius(origin, lots) + .16f;
 

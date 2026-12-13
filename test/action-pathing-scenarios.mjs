@@ -11,6 +11,10 @@
 const root = new URL('../server/sim/', import.meta.url);
 const load = (file) => import(new URL(file, root).href);
 
+// Maps round 1 (2026-12-12): random maps now come from procMaps.js; these scenarios and the regressions built on them
+// (fixed seeds with known rivers, bridges and hills) keep the former terrain generator.
+globalThis.SE_LEGACY_TERRAIN = true;
+
 export async function loadSim() {
   const [{ ActionGame }, defs, nav, constants, hex, world, bases, orders] = await Promise.all([
     load('actionGame.js'), load('actionDefinitions.js'), load('actionNavigation.js'), load('constants.js'), load('hex.js'), load('world.js'),
@@ -141,8 +145,11 @@ export function runOrder(sim, g, units, point, { attackMove = false, seconds = 1
     for (const u of units) {
       const p = last.get(u.id), step = sim.distance(p, u);
       travelled.set(u.id, travelled.get(u.id) + step);
-      if (u.goal && step > 1e-5) speedSamples.get(u.id).push(step / sim.DT);
-      if (u.goal && step < 1e-5) blockedTicks.set(u.id, blockedTicks.get(u.id) + 1);
+      // Scale Phase 2 activity tier: a cruising unit moves every second tick with a doubled step and keeps its velocity
+      // on the tick between, so speed is read from the velocity the move set, not from one tick's displacement
+      const v = Math.hypot(u.vx || 0, u.vz || 0);
+      if (u.goal && step > 1e-5) speedSamples.get(u.id).push(v);
+      if (u.goal && step < 1e-5 && v < 1e-5) blockedTicks.set(u.id, blockedTicks.get(u.id) + 1);
       last.set(u.id, { x: u.x, z: u.z });
       if (!arrival.has(u.id) && !u.goal && u.hp > 0 && sim.distance(u, point) <= radius) arrival.set(u.id, (tick + 1) * sim.DT);
     }

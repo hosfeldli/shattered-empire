@@ -3,7 +3,9 @@ namespace SE.Runtime
     /// <summary>
     /// Diagnostic switches for A/B performance measurements (docs/performance). Each one restores the code path that
     /// an optimisation replaced, so one build can measure before and after under identical conditions. Set from the
-    /// command line with -perf-legacy geometry,streets,spoil,territory,basekey,trees,unitcull,compose,decode (or all); all off in normal play.
+    /// command line with -perf-legacy geometry,streets,spoil,territory,basekey,trees,unitcull,compose,decode,unitbounds,unitlod,turrets,unitui,
+    /// cascades,gpucull,cityregions,unitjobs,unitemit,snapbin
+    /// (or all); all off in normal play.
     /// </summary>
     public static class PerfFlags
     {
@@ -23,6 +25,24 @@ namespace SE.Runtime
         public static bool LegacyUnitCull;
         /// <summary>Pass 2: compose each dirty city cell start to finish in one frame, coupled base cells together (no time slicing, CityRenderer.Slicing.cs).</summary>
         public static bool LegacyCompose;
+        /// <summary>Scale phase 2: unit batches keep the fixed 1e5 bounds (drawn by the camera and every shadow cascade wherever they are).</summary>
+        public static bool LegacyUnitBounds;
+        /// <summary>Scale phase 2: no unit distance LOD (full figures and detailed vehicles across the tactical view), no unit shadow cut, no strategic badge culling.</summary>
+        public static bool LegacyUnitLod;
+        /// <summary>Scale phase 2: every defense turret head on the map built and drawn each frame with 1e5 bounds (CityRenderer.Defenses.cs).</summary>
+        public static bool LegacyTurrets;
+        /// <summary>Scale phase 2: per-unit UI loops (hover pick, health bars, cursor, engine sounds) walk every unit, off-screen ones included.</summary>
+        public static bool LegacyUnitUi;
+        /// <summary>Client phase 3: the URP asset's cascade splits as they are (not remapped past the telephoto offset; Atmosphere.FollowCascadeSplits), and 2 cascades on every tier.</summary>
+        public static bool LegacyCascades;
+        /// <summary>Client phase 3: batches marked GpuCull draw every instance with RenderMeshPrimitives (no compute frustum / distance cull, no GPU LOD lists; GpuCulling.cs).</summary>
+        public static bool LegacyGpuCull;
+        /// <summary>Client phase 3: city cells drawn one batch per part per cell (no merged region batches, CityRenderer.Regions.cs).</summary>
+        public static bool LegacyCityRegions;
+        /// <summary>Client phase 3: unit pass 1 (positions, phases, squad springs) on the main thread for every slot, no Burst job (UnitRenderer.Jobs.cs).</summary>
+        public static bool LegacyUnitJobs;
+        /// <summary>Client phase 3 (B1): unit pass 2 builds every instance on the main thread (ground heights, simple squad figures, hull + turret bodies and team rings; no Burst emission, UnitRenderer.Emit.cs).</summary>
+        public static bool LegacyUnitEmit;
 
         public static void Parse(string list)
         {
@@ -39,7 +59,21 @@ namespace SE.Runtime
                 if (all || k == "trees") LegacyTrees = true;
                 if (all || k == "unitcull") LegacyUnitCull = true;
                 if (all || k == "compose") LegacyCompose = true;
+                if (all || k == "unitbounds") LegacyUnitBounds = true;
+                if (all || k == "unitlod") LegacyUnitLod = true;
+                if (all || k == "turrets") LegacyTurrets = true;
+                if (all || k == "unitui") LegacyUnitUi = true;
+                if (all || k == "cascades") LegacyCascades = true;
+                if (all || k == "gpucull") LegacyGpuCull = true;
+                if (all || k == "cityregions") LegacyCityRegions = true;
+                if (all || k == "unitjobs") LegacyUnitJobs = true;
+                if (all || k == "unitemit") LegacyUnitEmit = true;
                 if (all || k == "decode") SE.Core.Protocol.ProtocolDecoder.LegacyDecode = true;
+                if (all || k == "snapbin")
+                {
+                    SE.Net.GameConnection.LegacyNoBinary = true;   // client phase 3: no snap-bin-v1 in the hello
+                    SE.Core.Stress.StressScale.LegacyJsonUnits = true;   // B5: the stress scene's units as JSON-shaped arrays again
+                }
             }
         }
 
@@ -48,6 +82,8 @@ namespace SE.Runtime
             (LegacyTerritory ? "territory," : "") + (LegacyBaseKey ? "basekey," : "") +
             (LegacyTrees ? "trees," : "") + (LegacyUnitCull ? "unitcull," : "") +
             (LegacyCompose ? "compose," : "") +
-            (SE.Core.Protocol.ProtocolDecoder.LegacyDecode ? "decode," : "");
+            (LegacyUnitBounds ? "unitbounds," : "") + (LegacyUnitLod ? "unitlod," : "") +
+            (LegacyTurrets ? "turrets," : "") + (LegacyUnitUi ? "unitui," : "") + (LegacyCascades ? "cascades," : "") + (LegacyGpuCull ? "gpucull," : "") + (LegacyCityRegions ? "cityregions," : "") + (LegacyUnitJobs ? "unitjobs," : "") + (LegacyUnitEmit ? "unitemit," : "") +
+            (SE.Core.Protocol.ProtocolDecoder.LegacyDecode ? "decode," : "") + (SE.Net.GameConnection.LegacyNoBinary ? "snapbin," : "");
     }
 }

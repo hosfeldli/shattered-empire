@@ -1,0 +1,128 @@
+// Headless Blight simulations (docs/blight/BALANCE.md): every mode x tier with AI defenders, until the run ends or a
+// time limit. Prints one row per run: outcome, waves, peak creatures, kills by type, losses, husks, hives burned, and
+// the cost of the Blight's step (median / p95 ms of the flow fields and of the creatures) and of the whole tick.
+//
+//   node tools/blight-sim.mjs [--mode survival|holdout|purge|versus|outbreak|all] [--tier veteran|...|all]
+//        [--players 2] [--ai brutal] [--minutes 30] [--seed 3] [--outbreak high] [--size 152] [--json out.json]
+//        [--map hollow_vale]   (a catalog map: its own size; Blight lane maps report spawns per lane)
+//        [--human]   (lane maps: a human-like defence; each defender puts 300 materials of its start and 60 % of every
+//                     supply drop into works across the gate the next wave comes through (actionAI.fortifyGate), the rest
+//                     into its army as the AI plays it)
+//
+// Every run also checks where the waves came up (2026-12-13, blight maps): `clear` is the smallest distance from a
+// spawn ('spawn', 'roar', 'burrow' events) to any player building or ground unit (horde.js SPAWN_CLEAR is 14), and
+// on a lane map `behind` counts spawns nearer the players' starts than the nearest gate (must be 0).
+//
+// --mode outbreak runs a domination match with rules.blightOutbreak (--outbreak low|high).
+import { performance } from 'node:perf_hooks';
+
+const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : d; };
+const MODES = arg('mode', 'all') === 'all' ? ['survival', 'holdout', 'purge', 'versus', 'outbreak'] : arg('mode', 'survival').split(',');
+const TIERS = arg('tier', 'veteran') === 'all' ? ['recruit', 'veteran', 'nightmare', 'apocalypse'] : arg('tier', 'veteran').split(',');
+const PLAYERS = +arg('players', 2), AI = arg('ai', 'brutal'), MINUTES = +arg('minutes', 30), SEED = +arg('seed', 3), OUTBREAK = arg('outbreak', 'high');
+const MAP = arg('map', ''), JSON_OUT = arg('json', ''), HUMAN = process.argv.includes('--human');
+const { MAPS_BY_ID } = await import('../server/sim/mapCatalog.js');
+if (MAP && !MAPS_BY_ID[MAP]) throw new Error(`unknown map ${MAP}`);
+const SIZE = MAP ? MAPS_BY_ID[MAP].size : +arg('size', 152);
+
+globalThis.SE_MAP_SIZE = SIZE; globalThis.SE_WRAP = false;
+const SIM = '../server/sim/';
+const { ActionGame } = await import(SIM + 'actionGame.js');
+const { PROFILE, laneHold } = await import(SIM + 'horde.js');
+const { fortifyGate } = await import(SIM + 'actionAI.js');
+
+const q = (a, p) => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(s.length * p))]; };
+const r2 = (n) => Math.round(n * 100) / 100;
+
+function runOne(mode, tier) {
+  const versus = mode === 'versus', outbreak = mode === 'outbreak';
+  const players = versus ? Math.max(2, PLAYERS) : PLAYERS;
+  const slots = Array.from({ length: players }, (_, i) => ({ human: false, difficulty: AI, personality: ['builder', 'warlord', 'merchant'][(i + SEED) % 3] }));
+  const rules = outbreak ? { blightOutbreak: OUTBREAK } : { blightMode: mode, blightDifficulty: tier };
+  const g = new ActionGame({ id: `blight-${mode}-${tier}`, seed: SEED, style: 'pangaea', objective: outbreak ? 'domination' : 'horde',
+    teamSize: versus ? Math.max(1, players / 2) : outbreak ? 1 : players, slots, rules, ...(MAP && { map: MAP }) });
+  const h = g.horde;
+  // spawn safety: every wave's spawn point against the players' buildings and ground units at that moment
+  let seq = g.eventSeq, clear = Infinity, behind = 0, spawns = 0;
+  const perLane = {};
+  const gateR = h.lanes?.length ? Math.min(...h.lanes.map((L) => Math.hypot(L.gx - h.cx, L.gz - h.cz))) : 0;
+  const checkSpawns = () => {
+    for (let k = g.events.length - 1; k >= 0 && g.events[k].i > seq; k--) {
+      const e = g.events[k];
+      if (e.k !== 'horde' || (e.o !== 'spawn' && e.o !== 'roar' && e.o !== 'burrow')) continue;
+      spawns++;
+      let d = Infinity;
+      for (const b of g.buildings.values()) if (!g.civs[b.owner]?.horde && b.hp > 0) d = Math.min(d, Math.hypot(b.x - e.bx, b.z - e.bz));
+      for (const u of g.units.values()) if (!g.civs[u.owner]?.horde && u.hp > 0 && !u.inside && !(u.altitude > 0)) d = Math.min(d, Math.hypot(u.x - e.bx, u.z - e.bz));
+      clear = Math.min(clear, d);
+      if (gateR && Math.hypot(e.bx - h.cx, e.bz - h.cz) < gateR) behind++;
+      if (h.lanes?.length) {
+        let best = 0, bd = Infinity;
+        h.lanes.forEach((L, i) => { const dd = Math.hypot(L.x - e.bx, L.z - e.bz); if (dd < bd) { bd = dd; best = i; } });
+        perLane[h.lanes[best].key] = (perLane[h.lanes[best].key] || 0) + 1;
+      }
+    }
+    seq = g.eventSeq;
+  };
+  PROFILE.on = true; PROFILE.field.length = 0; PROFILE.creatures.length = 0; PROFILE.settled.length = 0;
+  const ticks = [], waves = [];
+  let lastWave = 0, waveAt = 0;
+  const end = MINUTES * 60 * 10;
+  const works = {}, before = {};
+  let lastPhase = h.phase;
+  for (let i = 0; i < end && !g.over; i++) {
+    const t0 = performance.now();
+    g.tick();
+    ticks.push(performance.now() - t0);
+    g.outbox.length = 0;
+    checkSpawns();
+    if (HUMAN && h.lanes?.length) {
+      // the works budget: 300 at the start, then 60 % of each supply drop (a drop lands when a breather starts)
+      if (h.phase !== lastPhase) {
+        if (h.phase === 'breather' && lastPhase === 'wave') for (const c of g.civs) if (!c.horde) works[c.id] = (works[c.id] || 0) + Math.max(0, c.res.materials - (before[c.id] ?? c.res.materials)) * .6;
+        lastPhase = h.phase;
+      }
+      for (const c of g.civs) if (!c.horde) before[c.id] = c.res.materials;
+      if (h.phase !== 'wave' && i % 30 === 7) for (const c of g.civs) {
+        if (c.horde || !c.alive || !c.aiPlan) continue;
+        const hold = laneHold(g, g.sites[c.id]);
+        if (!hold) continue;
+        for (let k = 0; k < 3; k++) {
+          const m0 = c.res.materials;
+          if ((works[c.id] ??= 300) < 20 || !fortifyGate(g, c, c.aiPlan, hold, Math.max(0, m0 - works[c.id]))) break;
+          works[c.id] -= m0 - c.res.materials;
+        }
+        before[c.id] = c.res.materials;
+      }
+    }
+    if (h.wave !== lastWave) {
+      if (lastWave) waves.push({ wave: lastWave, seconds: r2(g.time - waveAt), lostSoFar: h.stats.lost });
+      lastWave = h.wave; waveAt = g.time;
+    }
+  }
+  PROFILE.on = false;
+  const s = h.stats;
+  return {
+    map: MAP || 'random', human: HUMAN, mode, tier: outbreak ? OUTBREAK : tier, players, ai: AI, seed: SEED, minutes: r2(g.time / 60), over: !!g.over,
+    spawns, clear: r2(clear), behind, perLane,
+    outcome: g.over ? (g.winner?.horde?.won ? 'won' : g.winner?.civ === h.civ ? 'overrun' : `winner civ ${g.winner?.civ} (${g.winner?.how})`) : 'time limit',
+    how: g.winner?.how || '', wave: h.wave, final: h.final || 0, cleared: s.cleared, score: s.score, peak: s.peak, cap: h.cap, killed: s.killed, kills: s.kills,
+    lost: s.lost, risen: s.risen, hivesBurned: s.hivesBurned, hivesLeft: h.hives.length, bosses: s.bosses,
+    fieldMs: { median: r2(q(PROFILE.field, .5)), p95: r2(q(PROFILE.field, .95)) },
+    creatureMs: { median: r2(q(PROFILE.creatures, .5)), p95: r2(q(PROFILE.creatures, .95)) },
+    tickMs: { median: r2(q(ticks, .5)), p99: r2(q(ticks, .99)) },
+    waves: waves.slice(-6),
+  };
+}
+
+const results = [];
+for (const mode of MODES) for (const tier of mode === 'outbreak' ? ['-'] : TIERS) {
+  const t0 = performance.now();
+  const r = runOne(mode, tier);
+  r.wallSeconds = r2((performance.now() - t0) / 1000);
+  results.push(r);
+  console.log(`${mode.padEnd(9)} ${String(r.tier).padEnd(10)} ${r.outcome.padEnd(12)} wave ${String(r.wave).padStart(3)}${r.final ? '/' + r.final : ''}  ${r.minutes} min  peak ${r.peak}/${r.cap}  killed ${r.killed}  lost ${r.lost}  risen ${r.risen}  hives burned ${r.hivesBurned}  ` +
+    `field ${r.fieldMs.median}/${r.fieldMs.p95} ms  creatures ${r.creatureMs.median}/${r.creatureMs.p95} ms  tick ${r.tickMs.median}/${r.tickMs.p99} ms  (${r.wallSeconds} s)` +
+    `  spawns ${r.spawns} clear ${r.clear} behind ${r.behind}${Object.keys(r.perLane).length ? ' lanes ' + JSON.stringify(r.perLane) : ''}`);
+}
+if (JSON_OUT) { const fs = await import('node:fs'); fs.writeFileSync(JSON_OUT, JSON.stringify(results, null, 2)); }

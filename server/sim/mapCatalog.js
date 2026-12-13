@@ -35,7 +35,10 @@ const polar = (size) => (deg, r) => {
   const a = deg * Math.PI / 180;
   return [+(.5 + r * Math.cos(a) / (Math.sqrt(3) * size)).toFixed(5), +(.5 + r * Math.sin(a) / (1.5 * size)).toFixed(5)];
 };
-const P96 = polar(96), P104 = polar(104), P112 = polar(112);
+const P96 = polar(96), P104 = polar(104), P112 = polar(112), P160 = polar(160), P192 = polar(192);
+// [u, v] of the point x world units east and z south of the centre on a map of `size` (the free-form Blight maps)
+const offset = (size) => (x, z) => [+(.5 + x / (Math.sqrt(3) * size)).toFixed(5), +(.5 + z / (1.5 * size)).toFixed(5)];
+const O112 = offset(112);
 
 import { MAP_PREVIEWS } from './mapPreviews.js';
 
@@ -846,7 +849,466 @@ export const MAP_CATALOG = [
       ['home', 'foot'], ['home', P104(180, 30), 'summit'], ['home', 'corner', '~home'],
     ],
   },
+  // ---- Maps round 1 (2026-12-12): the 8-player scale, six-player free-for-all and a Blight map ------------------------
+  // Sectors with two seats (symmetry 3 or 4, players = 2 x symmetry) are authored mirror-symmetric about the sector's
+  // axis (180°), so both seats of a sector get the same ground; every seat has one neighbour across a ridge (two ways
+  // round it) and one across a border river (a ford upstream, bridges downstream).
+  {
+    id: 'compass_rose', name: 'Compass Rose', players: 8, teamSize: 1, size: 192, style: 'continents', symmetry: 4,
+    description: 'Free for all, eight players. Eight realms ring the Rose, a low plateau in the centre. Each pair of realms shares a market town and a harbour on either side of a mountain spur; border rivers run between the pairs, fordable near the Rose and bridged toward the sea.',
+    base: { elev: .14, moist: .45 },
+    noise: { elev: .05, moist: .16, scale: 9, moistScale: 8, warp: 7, warpScale: 18, knolls: { amp: 2.4, scale: 7, above: .1 } },
+    border: 5,
+    ops: [
+      // the Rose: a low plateau of open hills in the centre
+      { op: 'elev', mode: 'max', value: .36, soft: 6, circle: P192(0, 0), r: 14 },
+      // the spur between the sector's two seats, ending short of the market town and the harbour
+      { op: 'ridge', line: [P192(180, 68), P192(180, 88)], w: 3.2, h: .72, soft: 3 },
+      // uplands behind both seats
+      { op: 'elev', mode: 'max', value: .4, soft: 5, circle: P192(150, 104), r: 6 },
+      { op: 'elev', mode: 'max', value: .4, soft: 5, circle: P192(210, 104), r: 6 },
+      // woods on the inner approaches and the outer flanks; open fields around the starts and in the centre
+      { op: 'moist', value: .68, soft: 3, ellipse: P192(166, 64), rx: 6, rz: 4, rot: .4 },
+      { op: 'moist', value: .68, soft: 3, ellipse: P192(194, 64), rx: 6, rz: 4, rot: -.4 },
+      { op: 'moist', value: .68, soft: 3, circle: P192(140, 92), r: 5 },
+      { op: 'moist', value: .68, soft: 3, circle: P192(220, 92), r: 5 },
+      { op: 'moist', value: .34, soft: 4, circle: P192(157.5, 80), r: 7 },
+      { op: 'moist', value: .34, soft: 4, circle: P192(202.5, 80), r: 7 },
+      { op: 'moist', value: .32, soft: 4, circle: P192(0, 0), r: 18 },
+      // the border river from the plateau's foot to the sea (between this sector and the next clockwise)
+      { op: 'river', path: [P192(225, 24), P192(224, 50), P192(226, 80), P192(225, 110), P192(225, 140), P192(225, 174)], flow: [76, 190], fords: [P192(224, 50)] },
+    ],
+    sites: [
+      { key: 'a', at: P192(157.5, 80), kind: 'industrial', name: 'Thornwick', start: 0 },
+      { key: 'b', at: P192(202.5, 80), kind: 'military', name: 'Saltmere', start: 1 },
+      { key: 'town', at: P192(180, 48), kind: 'town', name: 'West Market' },
+      { key: 'port', at: P192(180, 108), kind: 'coastal', name: 'Gull Harbour' },
+      { key: 'rose', at: P192(0, 0), kind: 'metro', name: 'The Rose', center: true },
+    ],
+    names: { a: ['Ashford', 'Kestrel', 'Morrow'], b: ['Ironmere', 'Dunholm', 'Larkspur'], town: ['North Market', 'East Market', 'South Market'],
+      port: ['Tern Harbour', 'Seal Harbour', 'Heron Harbour'] },
+    outposts: [
+      { at: P192(165, 100), kind: 'energy' },
+      { at: P192(195, 100), kind: 'energy' },
+      { at: P192(160, 56), kind: 'supply' },
+      { at: P192(200, 56), kind: 'supply' },
+      { at: P192(214, 62), kind: 'defense' },
+      { at: P192(146, 62), kind: 'defense' },
+      { at: P192(180, 28), kind: 'radar' },
+    ],
+    roads: [
+      ['a', 'town', 'rose'], ['b', 'town'], ['a', 'port', 'b'], ['b', P192(225, 66), '~a'],
+    ],
+  },
+  {
+    id: 'iron_front', name: 'Iron Front', players: 8, teamSize: 4, size: 184, style: 'continents',
+    description: 'Four against four along a broad front. Two mountain spines split no-man\'s-land into a northern, a central and a southern lane; each side has a river guarding one flank, fordable near the spine and bridged toward the coast. The Ironworks holds the central gap.',
+    base: { elev: .14, moist: .45 },
+    noise: { elev: .05, moist: .16, scale: 9, moistScale: 8, warp: 8, warpScale: 18, knolls: { amp: 2.4, scale: 7, above: .1 } },
+    border: 6,
+    ops: [
+      // the northern spine (its twin splits the south lane from the centre)
+      { op: 'ridge', line: [[.5, .27], [.5, .41]], w: 4, h: .8, soft: 3 },
+      // uplands behind the line of starts
+      { op: 'elev', mode: 'max', value: .4, soft: 6, ellipse: [.04, .5], rx: 5, rz: 22, rot: 0 },
+      // cover: woods on the lane approaches, open fields around the starts and in the central gap
+      { op: 'moist', value: .68, soft: 4, ellipse: [.2, .27], rx: 6, rz: 4, rot: .3 },
+      { op: 'moist', value: .68, soft: 4, ellipse: [.2, .73], rx: 6, rz: 4, rot: -.3 },
+      { op: 'moist', value: .68, soft: 3, ellipse: [.4, .44], rx: 4, rz: 3, rot: 0 },
+      { op: 'moist', value: .34, soft: 4, circle: [.11, .16], r: 6 },
+      { op: 'moist', value: .34, soft: 4, circle: [.13, .39], r: 6 },
+      { op: 'moist', value: .34, soft: 4, circle: [.13, .61], r: 6 },
+      { op: 'moist', value: .34, soft: 4, circle: [.11, .84], r: 6 },
+      { op: 'moist', value: .32, soft: 4, circle: [.5, .5], r: 10 },
+      // the Ashwater: from the spine's shoulder north-west to the north coast (its twin runs to the south coast)
+      { op: 'river', path: [[.45, .31], [.41, .23], [.39, .13], [.38, .04], [.38, -.02]], flow: [72, 180], fords: [[.41, .23]] },
+    ],
+    sites: [
+      { key: 's0', at: [.11, .16], kind: 'industrial', name: 'Northwall', start: 0 },
+      { key: 's1', at: [.13, .39], kind: 'military', name: 'Graycastle', start: 1 },
+      { key: 's2', at: [.13, .61], kind: 'military', name: 'Redcastle', start: 2 },
+      { key: 's3', at: [.11, .84], kind: 'coastal', name: 'Southwall', start: 3 },
+      { key: 'mid', at: [.25, .5], kind: 'town', name: 'Midmarch' },
+      { key: 'fwN', at: [.33, .22], kind: 'military', name: 'North Redoubt' },
+      { key: 'fwS', at: [.33, .78], kind: 'research', name: 'South Works' },
+      { key: 'core', at: [.5, .5], kind: 'metro', name: 'The Ironworks', center: true },
+    ],
+    names: { s0: 'Southwall East', s1: 'Blackcastle', s2: 'Whitecastle', s3: 'Northwall East', mid: 'Eastmarch', fwN: 'South Redoubt', fwS: 'North Works' },
+    outposts: [
+      { at: [.06, .27], kind: 'energy' },
+      { at: [.06, .73], kind: 'energy' },
+      { at: [.22, .1], kind: 'supply' },
+      { at: [.22, .9], kind: 'supply' },
+      { at: [.42, .5], kind: 'radar' },
+      { at: [.45, .18], kind: 'defense' },
+      { at: [.45, .82], kind: 'defense' },
+      { at: [.18, .5], kind: 'repair' },
+    ],
+    roads: [
+      ['s0', 's1', 's2', 's3'], ['s0', 'fwN'], ['s3', 'fwS'], ['s1', 'mid', 's2'], ['mid', 'core'], ['fwN', [.5, .2], '~fwS'],
+    ],
+  },
+  {
+    id: 'six_realms', name: 'Six Realms', players: 6, teamSize: 1, size: 160, style: 'continents', symmetry: 3,
+    description: 'Free for all, six players. Six realms around the Crownfield. Each pair of realms shares a market town and a harbour on either side of a mountain spur; border rivers divide the pairs, with a ford near the centre.',
+    base: { elev: .14, moist: .45 },
+    noise: { elev: .05, moist: .16, scale: 8, moistScale: 7, warp: 7, warpScale: 16, knolls: { amp: 2.4, scale: 6, above: .1 } },
+    border: 5,
+    ops: [
+      { op: 'elev', mode: 'max', value: .36, soft: 5, circle: P160(0, 0), r: 12 },
+      { op: 'ridge', line: [P160(180, 50), P160(180, 80)], w: 3.4, h: .74, soft: 3 },
+      { op: 'elev', mode: 'max', value: .4, soft: 5, circle: P160(146, 86), r: 5 },
+      { op: 'elev', mode: 'max', value: .4, soft: 5, circle: P160(214, 86), r: 5 },
+      { op: 'moist', value: .68, soft: 3, ellipse: P160(166, 56), rx: 5, rz: 4, rot: .4 },
+      { op: 'moist', value: .68, soft: 3, ellipse: P160(194, 56), rx: 5, rz: 4, rot: -.4 },
+      { op: 'moist', value: .68, soft: 3, circle: P160(136, 78), r: 4.5 },
+      { op: 'moist', value: .68, soft: 3, circle: P160(224, 78), r: 4.5 },
+      { op: 'moist', value: .34, soft: 4, circle: P160(150, 66), r: 6 },
+      { op: 'moist', value: .34, soft: 4, circle: P160(210, 66), r: 6 },
+      { op: 'moist', value: .32, soft: 4, circle: P160(0, 0), r: 14 },
+      // the border river toward the next sector clockwise
+      { op: 'river', path: [P160(240, 20), P160(239, 42), P160(241, 66), P160(240, 92), P160(240, 130)], flow: [74, 180], fords: [P160(239, 42)] },
+    ],
+    sites: [
+      { key: 'a', at: P160(150, 66), kind: 'industrial', name: 'Highmoor', start: 0 },
+      { key: 'b', at: P160(210, 66), kind: 'military', name: 'Lowmoor', start: 1 },
+      { key: 'town', at: P160(180, 40), kind: 'town', name: 'West Fair' },
+      { key: 'port', at: P160(180, 92), kind: 'coastal', name: 'Westhaven' },
+      { key: 'crown', at: P160(0, 0), kind: 'metro', name: 'The Crownfield', center: true },
+    ],
+    names: { a: ['Brightmoor', 'Fenmoor'], b: ['Darkmoor', 'Stonemoor'], town: ['North Fair', 'South Fair'], port: ['Northhaven', 'Southhaven'] },
+    outposts: [
+      { at: P160(163, 86), kind: 'energy' },
+      { at: P160(197, 86), kind: 'energy' },
+      { at: P160(158, 38), kind: 'supply' },
+      { at: P160(202, 38), kind: 'supply' },
+      { at: P160(232, 50), kind: 'defense' },
+      { at: P160(128, 50), kind: 'defense' },
+      { at: P160(180, 22), kind: 'radar' },
+    ],
+    roads: [
+      ['a', 'town', 'crown'], ['b', 'town'], ['a', 'port', 'b'], ['b', P160(240, 58), '~a'],
+    ],
+  },
+  {
+    id: 'last_bastion', name: 'Last Bastion', players: 4, teamSize: 2, size: 104, style: 'continents', horde: true,
+    // Blight: hives grow in the wild corners outside the ring (sector-0 points; the half-turn adds their twins)
+    hiveZones: [P104(130, 70), P104(230, 70)],
+    // 2026-12-13 (Blight lanes): in a Blight match the hordes come through the gates (the half-turn adds the east and
+    // south gates): the west and east gates from the first wave, the north and south gates from wave 4
+    lanes: [
+      { key: 'west', name: 'the West Gate', names: ['the East Gate'], spawn: P104(204, 72), path: [P104(190, 58), P104(181, 46), P104(181, 31)], opens: 1, width: 7 },
+      { key: 'north', name: 'the North Gate', names: ['the South Gate'], spawn: P104(246, 72), path: [P104(260, 58), P104(270, 46), P104(270, 31)], opens: 4, width: 7 },
+    ],
+    description: 'Made for the Blight. A ring of cliffs walls in a sheltered basin where all four capitals stand close together; four gates breach the ring, and the rivers run out through the east and west gates. Hold the gates and the hordes from the wild corners have to come to you. As a 2v2 it is a close-quarters brawl for the basin.',
+    base: { elev: .14, moist: .46 },
+    noise: { elev: .05, moist: .16, scale: 7, moistScale: 6, warp: 7, warpScale: 14, knolls: { amp: 2.4, scale: 5, above: .1 } },
+    border: 5,
+    ops: [
+      // the ring of cliffs (west half; the half-turn paints the east), broken at the west gate and, between the halves,
+      // at the north and south gates
+      { op: 'ridge', line: [P104(102, 40), P104(117, 40), P104(132, 40), P104(147, 40), P104(162, 40)], w: 3, h: .84, soft: 3 },
+      { op: 'ridge', line: [P104(198, 40), P104(213, 40), P104(228, 40), P104(243, 40), P104(258, 40)], w: 3, h: .84, soft: 3 },
+      // the basin floor stays low and open; the wild outside is broken, wooded country
+      { op: 'elev', mode: 'min', value: .2, soft: 4, circle: P104(0, 0), r: 30 },
+      { op: 'moist', value: .34, soft: 4, circle: P104(150, 22), r: 6 },
+      { op: 'moist', value: .34, soft: 4, circle: P104(210, 22), r: 6 },
+      { op: 'moist', value: .66, soft: 2, ellipse: P104(165, 32), rx: 3, rz: 2.5, rot: 0 },
+      { op: 'moist', value: .72, soft: 4, ellipse: P104(135, 62), rx: 8, rz: 5, rot: .6 },
+      { op: 'moist', value: .72, soft: 4, ellipse: P104(225, 62), rx: 8, rz: 5, rot: -.6 },
+      { op: 'elev', mode: 'max', value: .4, soft: 4, circle: P104(110, 64), r: 4 },
+      { op: 'elev', mode: 'max', value: .4, soft: 4, circle: P104(250, 64), r: 4 },
+      // the Westrun: from beside the Bastion out through the west gate to the sea (its twin leaves by the east gate)
+      { op: 'river', path: [P104(180, 9), P104(180, 22), P104(180, 40), P104(180, 62), P104(180, 96)], flow: [70, 170], fords: [P104(180, 22)] },
+    ],
+    sites: [
+      { key: 'a', at: P104(150, 22), kind: 'industrial', name: 'Holdfast', start: 0 },
+      { key: 'b', at: P104(210, 22), kind: 'military', name: 'Keepwatch', start: 1 },
+      { key: 'fa', at: P104(125, 60), kind: 'farm', name: 'Hollow Farm' },
+      { key: 'fb', at: P104(235, 60), kind: 'farm', name: 'Crow Farm' },
+      { key: 'core', at: P104(0, 0), kind: 'metro', name: 'The Bastion', center: true },
+    ],
+    names: { a: 'Ironhold', b: 'Wardwatch', fa: 'Ash Farm', fb: 'Rook Farm' },
+    outposts: [
+      { at: P104(160, 30), kind: 'energy' },
+      { at: P104(200, 30), kind: 'supply' },
+      { at: P104(172, 47), kind: 'defense' },
+      { at: P104(270, 44), kind: 'defense' },
+      { at: P104(140, 56), kind: 'radar' },
+    ],
+    roads: [
+      ['a', 'core'], ['b', 'core'], ['a', 'b'], ['a', 'fa'], ['b', 'fb'],
+    ],
+  },
+  // ---------------------------------------------------------------------------------------------------
+  // Blight lane maps (2026-12-13, docs/blight/DESIGN.md §8, docs/maps/CATALOG.md). Drawn once, without symmetry
+  // (`symmetry: 1`, `hordeOnly`: every seat is on one co-op side, so there is no rival to be fair to). The players hold a
+  // walled heartland; the hordes come only down the authored `lanes`: each from its `spawn` (where its waves and hives
+  // appear) along its `path` to the gate (the last point), the first time on wave `opens`; `width` (hexes, default 5) is
+  // the half-width of its last stretch, which must hold every way in (test/blight-lanes.test.js). actionMap.blightLanes checks
+  // that every spawn lies beyond its gate, seen from the starts; horde.js keeps every spawn clear of the players.
+  // Coordinates: O112(x, z), world units east and south of the centre.
+  {
+    id: 'hollow_vale', name: 'Hollow Vale', players: 4, teamSize: 1, size: 112, style: 'continents', symmetry: 1, horde: true, hordeOnly: true,
+    description: 'Blight co-op. A fortified valley walled by mountains from sea to sea. The North Pass is open from the first wave; the South Pass opens on wave 3, behind the valley stream. Farms and forges fill the valley floor; two outlying towns lie beyond the passes, toward the hives.',
+    base: { elev: .16, moist: .46 },
+    noise: { elev: .04, moist: .14, scale: 8, moistScale: 7, warp: 6, warpScale: 16, knolls: { amp: 2.2, scale: 6, above: .12 } },
+    border: 5,
+    ops: [
+      // the valley floor: low and open
+      { op: 'elev', mode: 'min', value: .22, soft: 5, ellipse: O112(0, 2), rx: 74, rz: 26, rot: 0 },
+      // the north wall (sea to sea) and the North Pass between its ends, a corridor of cliffs
+      { op: 'ridge', line: [O112(-112, -35), O112(-70, -38), O112(-30, -36), O112(-10, -37)], w: 5, h: .92, soft: 3 },
+      { op: 'ridge', line: [O112(10, -37), O112(30, -36), O112(70, -38), O112(112, -35)], w: 5, h: .92, soft: 3 },
+      { op: 'ridge', line: [O112(-10, -37), O112(-10, -48), O112(-14, -56)], w: 4, h: .88, soft: 3 },
+      { op: 'ridge', line: [O112(10, -37), O112(10, -48), O112(14, -56)], w: 4, h: .88, soft: 3 },
+      // the south wall and the South Pass (east of centre)
+      { op: 'ridge', line: [O112(-112, 41), O112(-70, 38), O112(-20, 40), O112(0, 39)], w: 5, h: .92, soft: 3 },
+      { op: 'ridge', line: [O112(20, 39), O112(46, 40), O112(80, 38), O112(112, 41)], w: 5, h: .92, soft: 3 },
+      { op: 'ridge', line: [O112(0, 39), O112(0, 50), O112(-3, 58)], w: 4, h: .88, soft: 3 },
+      { op: 'ridge', line: [O112(20, 39), O112(20, 50), O112(23, 58)], w: 4, h: .88, soft: 3 },
+      // sea bays where the walls meet the coast (the coast lowers a cliff: no shore path round a wall's end)
+      { op: 'elev', mode: 'min', value: -.3, soft: 2, circle: O112(-94, -36), r: 9 },
+      { op: 'elev', mode: 'min', value: -.3, soft: 2, circle: O112(94, -36), r: 9 },
+      { op: 'elev', mode: 'min', value: -.3, soft: 2, circle: O112(-94, 40), r: 9 },
+      { op: 'elev', mode: 'min', value: -.3, soft: 2, circle: O112(94, 40), r: 9 },
+      // high ground inside each pass: gun platforms either side of the mouth
+      { op: 'elev', mode: 'max', value: .42, soft: 3, circle: O112(-16, -28), r: 4 },
+      { op: 'elev', mode: 'max', value: .42, soft: 3, circle: O112(16, -28), r: 4 },
+      { op: 'elev', mode: 'max', value: .42, soft: 3, circle: O112(-6, 32), r: 3.5 },
+      { op: 'elev', mode: 'max', value: .42, soft: 3, circle: O112(26, 32), r: 3.5 },
+      // cover: woods on the valley flanks, open fields round the starts; beyond the passes, woods and hive meadows
+      { op: 'moist', value: .34, soft: 4, circle: O112(0, 0), r: 24 },
+      { op: 'moist', value: .68, soft: 3, ellipse: O112(-36, -22), rx: 7, rz: 4, rot: .2 },
+      { op: 'moist', value: .68, soft: 3, ellipse: O112(38, -22), rx: 7, rz: 4, rot: -.2 },
+      { op: 'moist', value: .68, soft: 3, ellipse: O112(-70, 4), rx: 6, rz: 8, rot: 0 },
+      { op: 'moist', value: .68, soft: 3, ellipse: O112(70, 4), rx: 6, rz: 8, rot: 0 },
+      { op: 'moist', value: .7, soft: 3, ellipse: O112(-40, -54), rx: 12, rz: 6, rot: .1 },
+      { op: 'moist', value: .7, soft: 3, ellipse: O112(48, -56), rx: 10, rz: 6, rot: -.1 },
+      { op: 'moist', value: .7, soft: 3, ellipse: O112(-46, 56), rx: 10, rz: 6, rot: -.1 },
+      { op: 'moist', value: .7, soft: 3, ellipse: O112(52, 56), rx: 10, rz: 6, rot: .1 },
+      { op: 'moist', value: .36, soft: 4, circle: O112(2, -65), r: 9 },
+      { op: 'moist', value: .36, soft: 4, circle: O112(12, 65), r: 9 },
+      // the valley stream: from the east wall across the valley to the western sea, below the starts
+      { op: 'river', path: [O112(66, 30), O112(40, 25), O112(10, 23), O112(-20, 25), O112(-50, 22), O112(-80, 22), O112(-100, 22)], flow: [66, 150],
+        fords: [O112(10, 23), O112(-50, 22)] },
+    ],
+    sites: [
+      { key: 'a', at: O112(-16, -10), kind: 'industrial', name: 'Valehold', start: 0 },
+      { key: 'b', at: O112(16, -10), kind: 'military', name: 'Passwatch', start: 1 },
+      { key: 'c', at: O112(-16, 10), kind: 'town', name: 'Millbank', start: 2 },
+      { key: 'd', at: O112(16, 10), kind: 'farm', name: 'Greenhollow', start: 3 },
+      { key: 'west', at: O112(-54, 2), kind: 'farm', name: 'Westmead' },
+      { key: 'east', at: O112(54, 2), kind: 'industrial', name: 'Eastforge' },
+      { key: 'north', at: O112(-46, -60), kind: 'town', name: 'Highfold' },
+      { key: 'south', at: O112(54, 62), kind: 'farm', name: 'Low Barrow' },
+    ],
+    outposts: [
+      { at: O112(0, -24), kind: 'defense' },
+      { at: O112(10, 30), kind: 'defense' },
+      { at: O112(-34, -12), kind: 'energy' },
+      { at: O112(34, -12), kind: 'supply' },
+      { at: O112(0, 0), kind: 'radar' },
+      { at: O112(-34, 14), kind: 'repair' },
+      { at: O112(36, 14), kind: 'energy' },
+      { at: O112(-24, -62), kind: 'radar' },
+    ],
+    roads: [['a', 'b'], ['a', 'c'], ['b', 'd'], ['c', 'd'], ['a', 'west'], ['b', 'east'], ['b', O112(0, -30), 'north'], ['d', O112(10, 32), 'south']],
+    lanes: [
+      { key: 'north', name: 'the North Pass', spawn: O112(2, -66), path: [O112(0, -56), O112(0, -44), O112(0, -31)], opens: 1 },
+      { key: 'south', name: 'the South Pass', spawn: O112(12, 66), path: [O112(10, 57), O112(10, 46), O112(10, 33)], opens: 3 },
+    ],
+  },
+  {
+    id: 'mill_crossing', name: 'Mill Crossing', players: 4, teamSize: 1, size: 112, style: 'continents', symmetry: 1, horde: true, hordeOnly: true,
+    description: 'Blight co-op. A river town on an island between two arms of the Mere. Three narrow crossings are the only ways on: the Mill Bridge from the first wave, the Ferry Causeway from wave 3, the Stone Bridge from wave 6. Mills, farms and a weir town fill the island.',
+    base: { elev: .15, moist: .48 },
+    noise: { elev: .04, moist: .14, scale: 8, moistScale: 7, warp: 6, warpScale: 16, knolls: { amp: 2.2, scale: 6, above: .12 } },
+    border: 5,
+    ops: [
+      { op: 'elev', mode: 'min', value: .22, soft: 4, ellipse: O112(0, 0), rx: 62, rz: 26, rot: 0 },
+      // the north arm of the Mere, broken at the Mill Bridge (west) and the Stone Bridge (east)
+      { op: 'elev', mode: 'min', value: -.12, soft: 2, line: [O112(-112, -8), O112(-82, -20), O112(-58, -31), O112(-41, -36)], w: 4 },
+      { op: 'elev', mode: 'min', value: -.12, soft: 2, line: [O112(-21, -38), O112(0, -38), O112(22, -37), O112(30, -36)], w: 4 },
+      { op: 'elev', mode: 'min', value: -.12, soft: 2, line: [O112(50, -34), O112(64, -30), O112(84, -20), O112(112, -8)], w: 4 },
+      // the south arm, broken at the Ferry Causeway
+      { op: 'elev', mode: 'min', value: -.12, soft: 2, line: [O112(-112, 8), O112(-84, 20), O112(-60, 31), O112(-30, 37), O112(-10, 38)], w: 4 },
+      { op: 'elev', mode: 'min', value: -.12, soft: 2, line: [O112(10, 38), O112(30, 37), O112(60, 31), O112(84, 20), O112(112, 8)], w: 4 },
+      // the crossings: low, level necks
+      { op: 'elev', mode: 'set', value: .16, soft: 2, circle: O112(-31, -37), r: 4 },
+      { op: 'elev', mode: 'set', value: .16, soft: 2, circle: O112(40, -35), r: 4 },
+      { op: 'elev', mode: 'set', value: .16, soft: 2, circle: O112(0, 38), r: 4 },
+      // high ground inside the crossings (gun platforms), banks and orchards
+      { op: 'elev', mode: 'max', value: .42, soft: 3, circle: O112(-20, -25), r: 3.5 },
+      { op: 'elev', mode: 'max', value: .42, soft: 3, circle: O112(30, -24), r: 3.5 },
+      { op: 'elev', mode: 'max', value: .42, soft: 3, circle: O112(-10, 27), r: 3.5 },
+      { op: 'elev', mode: 'max', value: .42, soft: 3, circle: O112(10, 27), r: 3.5 },
+      { op: 'moist', value: .34, soft: 4, circle: O112(0, 0), r: 22 },
+      { op: 'moist', value: .68, soft: 3, ellipse: O112(-44, -20), rx: 6, rz: 3.5, rot: .4 },
+      { op: 'moist', value: .68, soft: 3, ellipse: O112(48, -16), rx: 6, rz: 3.5, rot: -.4 },
+      { op: 'moist', value: .68, soft: 3, ellipse: O112(-30, 24), rx: 6, rz: 3.5, rot: -.3 },
+      { op: 'moist', value: .7, soft: 3, ellipse: O112(-10, -58), rx: 14, rz: 6, rot: 0 },
+      { op: 'moist', value: .7, soft: 3, ellipse: O112(70, -50), rx: 8, rz: 6, rot: 0 },
+      { op: 'moist', value: .7, soft: 3, ellipse: O112(30, 58), rx: 14, rz: 6, rot: 0 },
+      { op: 'moist', value: .7, soft: 3, ellipse: O112(-70, 50), rx: 8, rz: 6, rot: 0 },
+      { op: 'moist', value: .36, soft: 4, circle: O112(-40, -66), r: 8 },
+      { op: 'moist', value: .36, soft: 4, circle: O112(48, -66), r: 8 },
+      { op: 'moist', value: .36, soft: 4, circle: O112(-6, 66), r: 8 },
+      // the mill race: from a spring by the east fields down to the south arm
+      { op: 'river', path: [O112(30, 8), O112(36, 16), O112(42, 25), O112(47, 36)], flow: [60, 120], fords: [O112(36, 16)] },
+    ],
+    sites: [
+      { key: 'a', at: O112(-20, -6), kind: 'industrial', name: 'Millford', start: 0 },
+      { key: 'b', at: O112(6, -15), kind: 'military', name: 'Bridgewatch', start: 1 },
+      { key: 'c', at: O112(-6, 15), kind: 'town', name: 'Ferryside', start: 2 },
+      { key: 'd', at: O112(20, 6), kind: 'farm', name: 'Wheatley', start: 3 },
+      { key: 'west', at: O112(-52, 0), kind: 'farm', name: 'Westmill' },
+      { key: 'east', at: O112(54, -4), kind: 'industrial', name: 'Eastweir' },
+      { key: 'north', at: O112(20, -60), kind: 'town', name: 'Northbank' },
+      { key: 'south', at: O112(-36, 58), kind: 'farm', name: 'Southbank' },
+    ],
+    outposts: [
+      { at: O112(-26, -24), kind: 'defense' },
+      { at: O112(36, -22), kind: 'defense' },
+      { at: O112(0, 28), kind: 'defense' },
+      { at: O112(-36, -14), kind: 'energy' },
+      { at: O112(36, -8), kind: 'supply' },
+      { at: O112(-2, 1), kind: 'radar' },
+      { at: O112(-36, 12), kind: 'repair' },
+      { at: O112(-56, -56), kind: 'radar' },
+    ],
+    roads: [['a', 'b'], ['a', 'c'], ['b', 'd'], ['c', 'd'], ['a', 'west'], ['d', 'east'], ['b', O112(-30, -37), 'north'], ['c', O112(0, 38), 'south']],
+    lanes: [
+      { key: 'mill', name: 'the Mill Bridge', spawn: O112(-40, -66), path: [O112(-36, -52), O112(-31, -38), O112(-27, -27)], opens: 1 },
+      { key: 'ferry', name: 'the Ferry Causeway', spawn: O112(-6, 66), path: [O112(-2, 52), O112(0, 39), O112(0, 27)], opens: 3 },
+      { key: 'stone', name: 'the Stone Bridge', spawn: O112(48, -66), path: [O112(44, -50), O112(40, -36), O112(36, -26)], opens: 6 },
+    ],
+  },
+  {
+    id: 'citadel_hill', name: 'Citadel Hill', players: 4, teamSize: 1, size: 112, style: 'continents', symmetry: 1, horde: true, hordeOnly: true,
+    description: 'Blight co-op. A citadel on a cliff-ringed hill with every capital on the summit. Three roads climb to it: the West Road from the first wave, the Quarry Road from wave 2, the Mill Road from wave 5. Two lowland towns below the cliffs are worth the risk.',
+    base: { elev: .12, moist: .46 },
+    noise: { elev: .04, moist: .14, scale: 8, moistScale: 7, warp: 6, warpScale: 16, knolls: { amp: 2.2, scale: 6, above: .12 } },
+    border: 5,
+    ops: [
+      // the summit: a level hill-top inside a ring of cliffs broken by three ramps (west, north-east, south-east)
+      { op: 'elev', mode: 'max', value: .32, soft: 3, circle: P112(0, 0), r: 34 },
+      { op: 'ridge', line: [192, 204, 216, 228, 240, 252, 264, 276, 288].map((a) => P112(a, 37)), w: 4, h: .92, soft: 3 },
+      { op: 'ridge', line: [312, 324, 336, 348, 360, 372, 384, 396, 408].map((a) => P112(a % 360, 37)), w: 4, h: .92, soft: 3 },
+      { op: 'ridge', line: [72, 84, 96, 108, 120, 132, 144, 156, 168].map((a) => P112(a, 37)), w: 4, h: .92, soft: 3 },
+      ...[180, 300, 60].flatMap((a) => [
+        { op: 'elev', mode: 'max', value: .28, soft: 2, circle: P112(a, 39), r: 4.5 },
+        { op: 'elev', mode: 'max', value: .23, soft: 2, circle: P112(a, 43), r: 4.5 },
+        { op: 'elev', mode: 'max', value: .18, soft: 2, circle: P112(a, 47), r: 4.5 },
+        // hills either side of each ramp's head
+        { op: 'elev', mode: 'max', value: .42, soft: 2, circle: P112(a - 16, 29), r: 3 },
+        { op: 'elev', mode: 'max', value: .42, soft: 2, circle: P112(a + 16, 29), r: 3 },
+      ]),
+      // cover: an open summit, woods on the lowland between the roads, hive meadows at the roads' far ends
+      { op: 'moist', value: .34, soft: 4, circle: P112(0, 0), r: 26 },
+      { op: 'moist', value: .7, soft: 3, ellipse: P112(240, 56), rx: 10, rz: 5, rot: .9 },
+      { op: 'moist', value: .7, soft: 3, ellipse: P112(120, 56), rx: 10, rz: 5, rot: -.9 },
+      { op: 'moist', value: .7, soft: 3, ellipse: P112(0, 62), rx: 5, rz: 10, rot: 0 },
+      { op: 'moist', value: .66, soft: 3, ellipse: P112(150, 66), rx: 7, rz: 4, rot: .5 },
+      { op: 'moist', value: .36, soft: 4, circle: P112(180, 74), r: 8 },
+      { op: 'moist', value: .36, soft: 4, circle: P112(300, 74), r: 8 },
+      { op: 'moist', value: .36, soft: 4, circle: P112(60, 74), r: 8 },
+      // a river across the south-west lowland to the sea
+      { op: 'river', path: [P112(112, 46), P112(110, 58), P112(106, 68), P112(104, 84)], flow: [64, 140], fords: [P112(110, 58)] },
+    ],
+    sites: [
+      { key: 'a', at: O112(-14, -14), kind: 'industrial', name: 'Highkeep', start: 0, pad: .32 },
+      { key: 'b', at: O112(14, -14), kind: 'military', name: 'Watchcrest', start: 1, pad: .32 },
+      { key: 'c', at: O112(-14, 14), kind: 'town', name: 'Stairhold', start: 2, pad: .32 },
+      { key: 'd', at: O112(14, 14), kind: 'farm', name: 'Summerhill', start: 3, pad: .32 },
+      { key: 'core', at: O112(0, 0), kind: 'metro', name: 'The Citadel', pad: .32 },
+      { key: 'west', at: P112(204, 56), kind: 'town', name: 'Westgate Market' },
+      { key: 'east', at: P112(0, 58), kind: 'farm', name: 'Eastvale' },
+    ],
+    outposts: [
+      { at: P112(180, 30), kind: 'defense' },
+      { at: P112(300, 30), kind: 'defense' },
+      { at: P112(60, 30), kind: 'defense' },
+      { at: P112(120, 28), kind: 'energy' },
+      { at: P112(240, 28), kind: 'supply' },
+      { at: P112(0, 28), kind: 'radar' },
+      { at: P112(150, 54), kind: 'repair' },
+      { at: P112(330, 54), kind: 'radar' },
+    ],
+    roads: [['a', 'core'], ['b', 'core'], ['c', 'core'], ['d', 'core'], ['a', P112(180, 34), 'west'], ['d', P112(60, 34), 'east']],
+    lanes: [
+      { key: 'west', name: 'the West Road', spawn: P112(178, 76), path: [P112(180, 62), P112(180, 50), P112(180, 31)], opens: 1 },
+      { key: 'quarry', name: 'the Quarry Road', spawn: P112(300, 76), path: [P112(300, 62), P112(300, 50), P112(300, 31)], opens: 2 },
+      { key: 'mill', name: 'the Mill Road', spawn: P112(60, 76), path: [P112(60, 62), P112(60, 50), P112(60, 31)], opens: 5 },
+    ],
+  },
+  {
+    id: 'saltcliff', name: 'Saltcliff', players: 4, teamSize: 1, size: 112, style: 'continents', symmetry: 1, horde: true, hordeOnly: true,
+    description: 'Blight co-op. A harbour bastion with the sea at its back, so the Blight comes only from the land. A mountain wall shuts out the moors; the King\'s Gate opens on wave 1, the Shore Road on wave 3, the Cliff Path on wave 6. The harbour and two coastal towns are yours to hold.',
+    base: { elev: .15, moist: .46 },
+    noise: { elev: .04, moist: .14, scale: 8, moistScale: 7, warp: 6, warpScale: 16, knolls: { amp: 2.2, scale: 6, above: .12 } },
+    border: 5,
+    ops: [
+      // the sea to the south, with a headland under the harbour; inlets close the coast at both ends of the wall
+      { op: 'elev', mode: 'min', value: -.3, soft: 5, poly: [O112(-120, 33), O112(-70, 35), O112(-40, 42), O112(-14, 44), O112(14, 41), O112(40, 43), O112(70, 35), O112(120, 33), O112(120, 100), O112(-120, 100)] },
+      { op: 'elev', mode: 'min', value: .22, soft: 4, ellipse: O112(0, 6), rx: 64, rz: 24, rot: 0 },
+      // the wall: the Shore Road at its west end, the King's Gate in the middle, the Cliff Path in the east
+      { op: 'ridge', line: [O112(-60, -26), O112(-46, -28), O112(-26, -30), O112(-9, -29)], w: 6, h: .92, soft: 3 },
+      { op: 'ridge', line: [O112(9, -29), O112(26, -30), O112(43, -28)], w: 6, h: .92, soft: 3 },
+      { op: 'ridge', line: [O112(59, -26), O112(76, -22), O112(100, -20)], w: 6, h: .92, soft: 3 },
+      { op: 'ridge', line: [O112(-9, -29), O112(-10, -42), O112(-14, -50)], w: 4, h: .88, soft: 3 },
+      { op: 'ridge', line: [O112(9, -29), O112(10, -42), O112(14, -50)], w: 4, h: .88, soft: 3 },
+      // inlets close the coast at both ends of the wall (after the wall: the coast lowers a cliff into a shore path)
+      { op: 'elev', mode: 'min', value: -.3, soft: 3, ellipse: O112(-92, -22), rx: 12, rz: 30, rot: 0 },
+      { op: 'elev', mode: 'min', value: -.3, soft: 2, circle: O112(94, -20), r: 10 },
+      // gun platforms inside the gates; the harbour headland
+      { op: 'elev', mode: 'max', value: .42, soft: 3, circle: O112(-14, -19), r: 3.5 },
+      { op: 'elev', mode: 'max', value: .42, soft: 3, circle: O112(14, -19), r: 3.5 },
+      { op: 'elev', mode: 'max', value: .42, soft: 3, circle: O112(-54, -6), r: 3.5 },
+      { op: 'elev', mode: 'max', value: .42, soft: 3, circle: O112(56, -10), r: 3.5 },
+      // cover and open ground; the moors beyond the wall
+      { op: 'moist', value: .34, soft: 4, circle: O112(0, 6), r: 26 },
+      { op: 'moist', value: .68, soft: 3, ellipse: O112(-40, -14), rx: 6, rz: 3.5, rot: .2 },
+      { op: 'moist', value: .68, soft: 3, ellipse: O112(30, -16), rx: 6, rz: 3.5, rot: -.2 },
+      { op: 'moist', value: .68, soft: 3, ellipse: O112(-46, 24), rx: 6, rz: 4, rot: 0 },
+      { op: 'moist', value: .7, soft: 3, ellipse: O112(-30, -54), rx: 12, rz: 6, rot: .2 },
+      { op: 'moist', value: .7, soft: 3, ellipse: O112(34, -56), rx: 12, rz: 6, rot: -.2 },
+      { op: 'moist', value: .36, soft: 4, circle: O112(4, -66), r: 8 },
+      { op: 'moist', value: .36, soft: 4, circle: O112(-64, -64), r: 8 },
+      { op: 'moist', value: .36, soft: 4, circle: O112(62, -64), r: 8 },
+      // the Saltburn: down from under the wall to the sea, between the bastion and the eastern town
+      { op: 'river', path: [O112(38, -18), O112(40, 0), O112(42, 18), O112(44, 44)], flow: [62, 140], fords: [O112(40, 2)] },
+    ],
+    sites: [
+      { key: 'a', at: O112(-22, -6), kind: 'industrial', name: 'Saltkeep', start: 0 },
+      { key: 'b', at: O112(22, -6), kind: 'military', name: 'Gatehold', start: 1 },
+      { key: 'c', at: O112(-24, 16), kind: 'town', name: 'Netley', start: 2 },
+      { key: 'd', at: O112(22, 16), kind: 'farm', name: 'Brinefield', start: 3 },
+      { key: 'harbour', at: O112(0, 22), kind: 'coastal', name: 'Saltcliff Harbour' },
+      { key: 'west', at: O112(-56, 8), kind: 'farm', name: 'Westcove' },
+      { key: 'east', at: O112(58, 4), kind: 'industrial', name: 'Eastcliff' },
+      { key: 'north', at: O112(0, -58), kind: 'town', name: 'Moorgate' },
+    ],
+    outposts: [
+      { at: O112(0, -18), kind: 'defense' },
+      { at: O112(-58, -14), kind: 'defense' },
+      { at: O112(50, -16), kind: 'defense' },
+      { at: O112(-40, -6), kind: 'energy' },
+      { at: O112(8, 4), kind: 'supply' },
+      { at: O112(-40, 24), kind: 'radar' },
+      { at: O112(54, 22), kind: 'repair' },
+      { at: O112(-30, -60), kind: 'radar' },
+    ],
+    roads: [['a', 'b'], ['a', 'c'], ['b', 'd'], ['c', 'harbour', 'd'], ['c', 'west'], ['b', 'east'], ['a', O112(0, -24), 'north']],
+    lanes: [
+      { key: 'king', name: 'the King\'s Gate', spawn: O112(4, -66), path: [O112(0, -54), O112(0, -40), O112(0, -21)], opens: 1 },
+      { key: 'shore', name: 'the Shore Road', spawn: O112(-64, -64), path: [O112(-72, -46), O112(-73, -30), O112(-71, -20), O112(-62, -12)], opens: 3 },
+      { key: 'cliff', name: 'the Cliff Path', spawn: O112(62, -64), path: [O112(56, -46), O112(51, -30), O112(46, -16)], opens: 6 },
+    ],
+  },
 ];
+// a lane map's hives grow at its lane spawns (actionMap.mapHints)
+for (const m of MAP_CATALOG) if (m.lanes && !m.hiveZones) m.hiveZones = m.lanes.map((l) => l.spawn);
 
 export const MAPS_BY_ID = Object.fromEntries(MAP_CATALOG.map((m) => [m.id, m]));
 
@@ -857,5 +1319,5 @@ export const mapMode = (m) => (m.players === m.teamSize * 2 ? `${m.teamSize}v${m
 export function mapList() {
   return [{ id: 'random', name: 'Random', players: 0, teamSize: 0, size: 0, description: 'A new procedurally generated world for any number of players.' },
     ...MAP_CATALOG.map((m) => ({ id: m.id, name: m.name, players: m.players, teamSize: m.teamSize, size: m.size, mode: mapMode(m),
-      ffa: m.players !== m.teamSize * 2, description: m.description, preview: MAP_PREVIEWS[m.id] || null }))];
+      ffa: m.players !== m.teamSize * 2, ...(m.horde && { horde: true }), ...(m.hordeOnly && { hordeOnly: true }), ...(m.lanes && { lanes: m.lanes.length * (m.symmetry || 2) }), description: m.description, preview: MAP_PREVIEWS[m.id] || null }))];
 }

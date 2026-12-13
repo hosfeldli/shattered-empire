@@ -63,6 +63,43 @@ namespace SE.Core.World
 
         static float Clamp01(float v) => v < 0f ? 0f : v > 1f ? 1f : v;
 
+        /// <summary>Largest sideways swing of the traverse zig-zag (map units, ~.8 m).</summary>
+        public const float ZigAmplitude = .03f;
+
+        /// <summary>
+        /// Traverses (trenches agent, 2026-12-13): a dug link does not run dead straight but steps from fire bay to
+        /// fire bay round traverse blocks, a softened square wave about the straight link. u is the position along the
+        /// whole link, 0 at its lower-numbered tile and 1 at the other; the result is the sideways offset along the
+        /// link's canonical normal (see <see cref="ZigNormal"/>). Zero at both nodes (junctions and corners stay
+        /// straight); links shorter than .9 stay straight. Shared by TrenchRenderer (the drawn works) and
+        /// TerrainView.TrenchNearest (where troops stand, the ground scar), so the men stand in the bays drawn.
+        /// </summary>
+        public static float Zig(float u, float linkLength)
+        {
+            if (linkLength < .9f || u <= 0f || u >= 1f) return 0f;
+            int waves = Math.Max(2, (int)Math.Round(linkLength / .44f));
+            float s = (float)Math.Sin(Math.PI * waves * u);
+            // a softened square wave (k s / sqrt(1 + k² s²), normalised; Burst-safe: ChunkMeshJob reads it)
+            const float k = 2.2f;
+            float sq = k * s / (float)Math.Sqrt(1f + k * k * s * s) * ((float)Math.Sqrt(1f + k * k) / k);
+            float e0 = Clamp01(u / .12f), e1 = Clamp01((1f - u) / .12f);
+            e0 = e0 * e0 * (3f - 2f * e0); e1 = e1 * e1 * (3f - 2f * e1);
+            return ZigAmplitude * sq * e0 * e1;
+        }
+
+        /// <summary>
+        /// The canonical normal of link a-b for <see cref="Zig"/>: (dx, dz) is the link's direction from node a toward
+        /// node b; the normal is taken from the lower-numbered tile's end, so both halves of a link agree.
+        /// </summary>
+        public static void ZigNormal(int tileA, int tileB, float dx, float dz, out float nx, out float nz)
+        {
+            float l = (float)Math.Sqrt(dx * dx + dz * dz);
+            if (l < 1e-6f) { nx = nz = 0f; return; }
+            dx /= l; dz /= l;
+            if (tileA > tileB) { dx = -dx; dz = -dz; }
+            nx = -dz; nz = dx;
+        }
+
         /// <summary>The enemy-side facing (map radians, atan2(dx, dz)) of a record, also for records without a position.</summary>
         public static float FacingOf(in TrenchRecord t)
         {

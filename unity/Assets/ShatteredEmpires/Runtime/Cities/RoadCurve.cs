@@ -314,6 +314,9 @@ namespace SE.Runtime.Cities
             return Mathf.Max(0.05f, len);
         }
 
+        /// <summary>How high a bridge deck stands above the water (roads art 2026-12-13: .055 → .07, so arches and girders show).</summary>
+        public const float DeckClearance = .07f;
+
         public static bool IsWet(WorldModel w, int t) => t >= 0 && (w.IsRiver(t) || w.View.Water[t] > -1e8f);
 
         static WorldModel bridgeWorld;
@@ -331,7 +334,7 @@ namespace SE.Runtime.Cities
             {
                 int tile = queue[k];
                 float water = w.View.Water[tile] > -1e8f ? w.View.Water[tile] : w.Height[tile] + WorldModel.RiverDepth;
-                level = Mathf.Max(level, water + .055f);
+                level = Mathf.Max(level, water + DeckClearance);
                 for (int d = 0; d < 6; d++)
                 {
                     int n = w.Grid.Nb[tile * 6 + d];
@@ -339,7 +342,9 @@ namespace SE.Runtime.Cities
                     if (IsWet(w, n)) { if (visited.Add(n) && queue.Count < 96) queue.Add(n); }
                     else
                     {
-                        var bank = Centre(w, n);
+                        // roads art 2026-12-13: the bank where the road meets it (the shared edge), not the far bank hex's
+                        // centre, so a crossing below a hillside is not lifted to the hill's height on a long viaduct
+                        var bank = Mid(w, tile, d);
                         level = Mathf.Max(level, w.GroundHeight(bank.x, bank.y) + .008f);
                     }
                 }
@@ -357,7 +362,7 @@ namespace SE.Runtime.Cities
 
         static float DeckAt(WorldModel w, int tile) => !IsWet(w, tile) ? float.NegativeInfinity
             : w.Road[tile] != 0 ? SpanLevel(w, tile)
-            : (w.View.Water[tile] > -1e8f ? w.View.Water[tile] : w.Height[tile] + WorldModel.RiverDepth) + .055f;
+            : (w.View.Water[tile] > -1e8f ? w.View.Water[tile] : w.Height[tile] + WorldModel.RiverDepth) + DeckClearance;
 
         public static float SupportHeight(WorldModel w, float x, float z)
         {

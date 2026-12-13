@@ -8,7 +8,12 @@ import { ownedStarts, sketchGen, sketchMetrics } from './sketchMaps.js';
 
 const NAMES = ['Ironford', 'Ashby Crossing', 'Gantry', 'Saltreach', 'Signal Point', 'Northlight', 'Hollowgate',
   'Cinderhold', 'Pylon Ridge', 'Dry Dock', 'Ember Station', 'Scrapton', 'Clearwater', 'Terminal', 'Quarry Nine',
-  'Copperline', 'Last Bridge', 'Waystation', 'Coldwater', 'Cedar Valley', 'Breakwater', 'New Haven', 'Rustwater', 'Fallow Yard'];
+  'Copperline', 'Last Bridge', 'Waystation', 'Coldwater', 'Cedar Valley', 'Breakwater', 'New Haven', 'Rustwater', 'Fallow Yard',
+  // maps round 2: enough names for the 6-8 player maps' larger city counts (MAX_CITIES)
+  'Millbrook', 'Stonegate', 'Redfern', 'Harrow Cross', 'Lantern Hill', 'Brackwater', 'Ashgrove', 'Kettle Ford', 'Greywell',
+  'Thornbury', 'Old Quarry', 'Pikestaff', 'Marrowdale', 'Sedge End', 'Coppice', 'Highfold'];
+/** Maps round 2: the most main sites a generated map carries (each needs its own name). */
+const MAX_CITIES = Math.min(NAMES.length, 34);
 const land = (w, t) => t >= 0 && !isWater(w.terr[t]) && !w.lake[t] && w.terr[t] < T.MOUNTAIN;
 const parcel = (w, t) => land(w, t) && !w.river[t] && w.terr[t] !== T.MARSH;
 
@@ -197,7 +202,7 @@ export function buildActionMap(game) {
   const starts = sketch ? sketch.bases.length : civs.length;
   // Bigger maps carry proportionally more cities and outposts, so larger armies have more to fight over.
   const density = Math.min(1.8, .55 + W / 140);
-  const desired = Math.min(24, Math.round((4 + starts * 2) * density));
+  const desired = Math.min(MAX_CITIES, Math.round((4 + starts * 2) * density));
   // a procedural world plays on its largest landmass; a sketch's bases may stand on any painted continent
   // or island (only the largest one gave a base on a second continent a site on the first)
   const area = sketch ? districts(w).flat() : districts(w)[0] || [];
@@ -214,9 +219,16 @@ export function buildActionMap(game) {
   // Bases stand clearly apart: the minimum gap between city ruins grows with the world (the compact
   // 64-hex test/sandbox map keeps its original spacing), and starts sit on a wider ring.
   const gap = W <= 64 ? 6.2 : Math.min(13, 8.2 + (W - 80) * .045);
-  const goalRadius = (starts <= 2 ? 20 : starts <= 4 ? 24 : 31) * Math.max(1, W / 90) * (W <= 64 ? 1 : 1.18);
+  // maps round 1: a Blight (horde) match seats its co-op players together around the middle, so the hordes come at one
+  // shared heartland down readable approaches (game.mapHints) instead of picking off scattered bases
+  const horde = game.scenario === 'horde' && !sketch;
+  const goalRadius = horde ? (starts <= 1 ? 0 : gap * .75 / Math.sin(Math.PI / starts))
+    : (starts <= 2 ? 20 : starts <= 4 ? 24 : 31) * Math.max(1, W / 90) * (W <= 64 ? 1 : 1.18);
+  // maps round 1: a procedural world's planned layout (procMaps.js; docs/maps/PROGRESS.md contract 3)
+  const layout = !sketch && !horde && w.layout?.anchors?.length >= starts ? w.layout : null;
   const central = candidates.reduce((a, b) => {
-    const rating = (p) => p.score + p.noise * .4 - Math.hypot(qOf(p.tile) - W / 2, rOf(p.tile) - H / 2) * .15
+    const off = (p) => (layout ? distance(p, layout.center) / Math.sqrt(3) : Math.hypot(qOf(p.tile) - W / 2, rOf(p.tile) - H / 2));
+    const rating = (p) => p.score + p.noise * .4 - off(p) * .15
       + Math.min(18, disk(p.tile, 4).filter((t) => parcel(w, t)).length) * .09;
     return rating(b) > rating(a) ? b : a;
   });
@@ -261,6 +273,18 @@ export function buildActionMap(game) {
   }
   const autoCities = gen?.cities !== false;
   for (let i = 0; i < starts && !sketch; i++) {
+    if (layout) {
+      // the planned anchor: the buildable, road-reachable candidate nearest it, kept well apart from the other starts
+      const at = layout.anchors[i];
+      let best = null, bd = Infinity;
+      for (const c of candidates) {
+        if (occupied.has(c.tile) || !reach[c.tile] || !locations.every((o) => distance(o, c) >= gap * 1.6)) continue;
+        const d = distance(at, c) - c.score * .2;
+        if (d < bd || d === bd && c.tile < best.tile) { bd = d; best = c; }
+      }
+      // (the ring fallback below ignores the plan's bearings, so even a candidate several gaps off the anchor is better)
+      if (best && bd < gap * 5) { locations.push({ ...best, start: i }); occupied.add(best.tile); continue; }
+    }
     const a = angle + i * Math.PI * 2 / starts, tx = Math.cos(a), tz = Math.sin(a);
     const broad = candidates.filter((p) => disk(p.tile, 1).filter((n) => parcel(w, n)).length >= 6);
     const ranked = (broad.length >= starts ? broad : candidates).filter((p) => !occupied.has(p.tile)).map((p) => {
@@ -286,11 +310,15 @@ export function buildActionMap(game) {
     locations.push({ ...start, start: i });
     occupied.add(start.tile);
   }
+  // maps round 1: even out the ground distances between the starts (procedural maps; a sketch's bases are the player's)
+  if (!sketch && !horde && starts >= 2) balanceStarts(w, locations, candidates, reach, occupied, gap);
   if (autoCities && !occupied.has(central.tile) && (!sketch || locations.every((o) => distance(o, central) >= gap * 1.5))) { locations.push(central); occupied.add(central.tile); }
   // Give each start a nearby expansion with room to maneuver, then fill the contested region.
   for (let i = 0; i < starts && autoCities && locations.length < desired; i++) {
     const start = locations[i];
-    const preferred = { x: start.x + dxBetween(start.x, central.x) * .48, z: start.z + (central.z - start.z) * .48 };
+    // a procedural layout plans each seat's natural expansion; otherwise half way toward the centre
+    const planned = layout?.expansions?.filter((e) => e.seat === i).sort((a, b) => distance(a, start) - distance(b, start))[0];
+    const preferred = planned || { x: start.x + dxBetween(start.x, central.x) * .48, z: start.z + (central.z - start.z) * .48 };
     // the best-ranked candidate (score, then tile), found in one pass rather than by sorting them all
     let p = null, top = -Infinity;
     for (const c of candidates) {
@@ -300,19 +328,32 @@ export function buildActionMap(game) {
     }
     if (p) { locations.push(p); occupied.add(p.tile); }
   }
+  // maps round 1: the fill keeps every seat's share even: a site nearer one start than any other (its 'region') costs
+  // more the more sites that seat's region already holds than the poorest seat's; sites about equally near two or
+  // more starts are contested and free
+  const region = new Array(starts).fill(0);
+  // regions by ground steps (the fairness report's measure), so a city across a river or a ridge counts for the seat
+  // that actually reaches it first
+  const regionOf = starts >= 2 ? groundRegions(w, locations.slice(0, starts).map((l) => l.tile)) : () => -1;
+  for (let k = starts; k < locations.length; k++) { const r = regionOf(locations[k]); if (r >= 0) region[r]++; }
   while (autoCities && locations.length < desired) {
     let p = null, top = -Infinity;
+    const poorest = Math.min(...region);
     for (const c of candidates) {
       if (!reach[c.tile]) continue;
       let sep = Infinity;
       for (const o of locations) { const d = distance(o, c); if (d < sep) sep = d; if (d < gap) break; }
       if (sep < gap) continue;
-      const score = c.score * 1.5 + c.noise + Math.min(gap * 2.1, sep) * .41 - Math.max(0, distance(c, central) - goalRadius * 1.13) * .7;
+      const r = starts >= 2 ? regionOf(c) : -1;
+      const score = c.score * 1.5 + c.noise + Math.min(gap * 2.1, sep) * .41 - Math.max(0, distance(c, central) - goalRadius * 1.13) * .7
+        - (r >= 0 ? (region[r] - poorest) * 6 : 0);
       if (score > top || score === top && c.tile < p.tile) { top = score; p = c; }
     }
     if (!p) break;
     locations.push(p);
     occupied.add(p.tile);
+    const r = starts >= 2 ? regionOf(p) : -1;
+    if (r >= 0) region[r]++;
   }
   if (sketch) {
     // Seat the civs on the bases (chooseStarts over the sketch's own metrics, as the lobby preview does):
@@ -349,11 +390,27 @@ export function buildActionMap(game) {
   gradeSites(w, sites);
   game.nav.invalidate();
   const outposts = ['energy', 'supply', 'radar', 'repair', 'defense'];
-  const count = gen?.outposts === false ? 0 : Math.min(28, Math.round((starts * 2 + 3) * density));
+  const count = gen?.outposts === false ? 0 : Math.min(34, Math.round((starts * 2 + 3) * density));
   // Outposts keep their distance from the cities in proportion to the wider base spacing.
   const spread = gap / 6.2;
+  // maps round 1: every seat's ground region gets the same number of outposts. The first `starts` are each seat's
+  // energy plant beside its own start; after that the seat with the fewest outposts takes the next one, from a city in
+  // its region in turn, and when every seat is level a contested city (no seat clearly nearer) takes it.
+  const seatTiles = sites.filter((s) => s.start !== undefined).map((s) => s.tile);
+  const outRegion = seatTiles.length >= 2 ? groundRegions(w, seatTiles) : () => -1;
+  const mains = sites.slice(0, locations.length), mainRegion = mains.map((s) => outRegion(s.tile));
+  const contested = mains.filter((_, k) => mainRegion[k] < 0);
+  const outCount = new Array(seatTiles.length).fill(0), turn = new Array(seatTiles.length).fill(0);
+  let contestedTurn = 0;
+  const pickBase = (i) => {
+    if (i < starts || seatTiles.length < 2) return sites[i % locations.length];
+    const min = Math.min(...outCount);
+    if (contested.length && outCount.every((v) => v === min)) return contested[contestedTurn++ % contested.length];
+    const seat = outCount.indexOf(min), own = mains.filter((_, k) => mainRegion[k] === seat);
+    return own.length ? own[turn[seat]++ % own.length] : sites[i % locations.length];
+  };
   for (let i = 0; i < count; i++) {
-    const base = sites[i % locations.length];
+    const base = pickBase(i);
     let p = null, top = Infinity;
     for (const c of candidates) {
       const d = distance(c, base);
@@ -366,6 +423,8 @@ export function buildActionMap(game) {
     if (!p) continue;
     const kind = i < starts ? 'energy' : outposts[(i - starts + 1) % outposts.length], info = OUTPOST_TYPES[kind];
     occupied.add(p.tile);
+    const pr = outRegion(p.tile);
+    if (pr >= 0) outCount[pr]++;
     sites.push({ id: sites.length + 1, tile: p.tile, x: p.x, z: p.z, name: info.name, kind, ruin: info.ruin,
       radius: .91, captureTime: CAPTURE.outpost, owner: -1, by: -1, progress: 0, last: 0, contested: false, claimedAt: -1 });
   }
@@ -419,6 +478,7 @@ export function buildActionMap(game) {
   if (!sketch) compactBattlefield(game, sites, corridors);
   for (const site of sites) game.addRuin(site.tile, site.ruin, -1, site.name);
   game.nav.invalidate();
+  finishMap(game, sites);
   return sites;
 }
 
@@ -434,6 +494,248 @@ function reachable(game, from, def) {
     seen[n] = 1; queue.push(n);
   }
   return seen;
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Maps round 1 (docs/maps/PROGRESS.md): spawn fairness, the fairness report and the Blight hints.
+
+const far = (v) => (v < 0 ? 1e7 : v);
+
+/**
+ * Even out the starts' march distances (procedural maps; travelField). Each round tries moving the seat whose nearest
+ * rival is closest away from it (within ~1.3 city gaps) and the seat whose nearest rival is farthest toward it (within
+ * ~2.2 gaps), and keeps the move that brings every seat's nearest-rival distance closest together. Stops below a 6%
+ * spread; at most 8 rounds of 16 trial floods (usually none: the plan is already fair).
+ */
+function balanceStarts(w, locations, candidates, reach, occupied, gap) {
+  const P = locations.length;
+  let fields = locations.map((l) => travelField(w, l.tile));
+  const nearestOf = (fs, locs) => locs.map((_, i) => { let m = Infinity; for (let j = 0; j < P; j++) if (j !== i) m = Math.min(m, far(fs[i][locs[j].tile])); return m; });
+  const spreadOf = (near) => (Math.max(...near) - Math.min(...near)) / Math.max(1, Math.max(...near));
+  let near = nearestOf(fields, locations), spread = spreadOf(near);
+  for (let round = 0; round < 8 && spread > .06; round++) {
+    // two trials a round: the seat with the closest rival steps away from it, the seat with the farthest steps toward it
+    let best = null;
+    for (const away of [true, false]) {
+      const i = near.indexOf(away ? Math.min(...near) : Math.max(...near));
+      let j = -1, dj = Infinity;
+      for (let k = 0; k < P; k++) if (k !== i && far(fields[i][locations[k].tile]) < dj) { dj = far(fields[i][locations[k].tile]); j = k; }
+      const me = locations[i], rival = locations[j], now = distance(me, rival);
+      const shortlist = candidates.filter((c) => !occupied.has(c.tile) && reach[c.tile] && distance(c, me) <= gap * (away ? 1.3 : 2.2)
+        && (away ? distance(c, rival) > now : distance(c, rival) < now) && locations.every((o, k) => k === i || distance(o, c) >= gap * 1.6))
+        .sort((a, b) => (away ? distance(b, rival) - distance(a, rival) : distance(a, rival) - distance(b, rival)) || a.tile - b.tile).slice(0, 8);
+      for (const c of shortlist) {
+        const f = travelField(w, c.tile), locs = locations.slice(), fs = fields.slice();
+        locs[i] = { ...me, ...c, start: me.start }; fs[i] = f;
+        const n = nearestOf(fs, locs), s = spreadOf(n);
+        if (s < spread - .01 && (!best || s < best.s)) best = { s, n, locs, fs, c, i, from: me.tile };
+      }
+    }
+    if (!best) break;
+    occupied.delete(best.from); occupied.add(best.c.tile);
+    locations[best.i] = best.locs[best.i]; fields = best.fs; near = best.n; spread = best.s;
+  }
+}
+
+/**
+ * March distance field from `from` for fairness work, in tenths of a hex step (-1: unreachable). Counting plain hex
+ * steps overstates routes that run between the hex axes by up to 15% (units move in straight lines, not hex steps), so
+ * this is a 12-neighbour chamfer: a step to a neighbour costs 10, a step to one of the six 'diagonal' hexes at sqrt(3)
+ * costs 17 when both hexes between are passable. Within about 3% of the straight-line march in every direction. Same
+ * ground as groundField (land, and rivers counted crossable). Dial's bucket queue: O(N).
+ */
+function travelField(w, from) {
+  const d = new Int32Array(N).fill(-1), best = new Int32Array(N).fill(0x7fffffff);
+  const B = 18, buckets = Array.from({ length: B }, () => []);
+  const ok = (n) => n >= 0 && (land(w, n) || (w.river[n] && !w.lake[n] && !isWater(w.terr[n])));
+  let pending = 0;
+  const relax = (n, v) => { if (d[n] < 0 && v < best[n]) { best[n] = v; buckets[v % B].push(n); pending++; } };
+  relax(from, 0);
+  for (let cur = 0; pending > 0; cur++) {
+    const bucket = buckets[cur % B];
+    while (bucket.length) {
+      const t = bucket.pop(); pending--;
+      if (d[t] >= 0 || best[t] !== cur) continue;
+      d[t] = cur;
+      for (let k = 0; k < 6; k++) {
+        const a = NB[t * 6 + k];
+        if (!ok(a)) continue;
+        relax(a, cur + 10);
+        const k1 = (k + 1) % 6, b = NB[t * 6 + k1];
+        if (!ok(b)) continue;
+        const c = NB[a * 6 + k1];
+        if (ok(c)) relax(c, cur + 17);
+      }
+    }
+  }
+  return d;
+}
+
+/** Margin (tenths of a hex step, travelField) within which a site counts as contested rather than one seat's. */
+const CONTEST_STEPS = 25;
+
+/**
+ * Ground regions of the seats at `tiles`: returns region(p) (a tile or anything with .tile) = the seat strictly nearer
+ * than every other by more than CONTEST_STEPS ground steps, or -1 (contested or unreachable). One flood per seat.
+ */
+function groundRegions(w, tiles) {
+  const fields = tiles.map((t) => travelField(w, t));
+  return (p) => {
+    const t = typeof p === 'number' ? p : p.tile;
+    let best = -1, bd = Infinity, second = Infinity;
+    for (let i = 0; i < fields.length; i++) { const d = far(fields[i][t]); if (d < bd) { second = bd; bd = d; best = i; } else if (d < second) second = d; }
+    return bd >= 1e7 || second - bd <= CONTEST_STEPS ? -1 : best;
+  };
+}
+
+/** The finishing steps every map path shares: Blight hints, fairness report. */
+function finishMap(game, sites) {
+  game.mapHints = mapHints(game, sites);
+  game.mapReport = fairnessReport(game, sites);
+}
+
+/**
+ * Fairness of a built map (docs/maps/PROGRESS.md contract 4), for tests and tools/map-fairness.mjs (not saved, not
+ * sent). Ground steps are a heavy vehicle's march with rivers counted crossable (groundField). A site belongs to a
+ * seat's region when it is strictly nearer (in steps) to that seat than to any rival seat; ties are contested.
+ */
+export function fairnessReport(game, sites = game.sites || []) {
+  const w = game.world;
+  const seats = sites.filter((s) => s.start !== undefined && s.start !== null).sort((a, b) => a.start - b.start);
+  const teamOf = (s) => game.civs?.[s.start]?.team ?? s.start;
+  const fields = seats.map((s) => travelField(w, s.tile));
+  const regionOf = (t) => {
+    let best = -1, bd = Infinity, second = Infinity;
+    for (let i = 0; i < seats.length; i++) { const d = far(fields[i][t]); if (d < bd) { second = bd; bd = d; best = i; } else if (d < second) second = d; }
+    return bd >= 1e7 || second - bd <= CONTEST_STEPS ? -1 : best;
+  };
+  const count = (list) => { const n = new Array(seats.length).fill(0); for (const t of list) { const r = regionOf(t); if (r >= 0) n[r]++; } return n; };
+  const expansions = count(sites.filter((s) => s.slots && (s.start === undefined || s.start === null)).map((s) => s.tile));
+  const outposts = count(sites.filter((s) => !s.slots).map((s) => s.tile));
+  const caches = game.materialCaches?.size ? count([...game.materialCaches.values()].filter((c) => !c.spawned).map((c) => c.tile)) : null;
+  const per = seats.map((s, i) => {
+    // march distances in hex steps (travelField tenths, rounded to a tenth of a step); 1e6: unreachable
+    const rivalSteps = seats.filter((o) => teamOf(o) !== teamOf(s)).map((o) => far(fields[i][o.tile]) / 10);
+    let open = 0, forest = 0, hills = 0;
+    for (const t of disk(s.tile, 9)) {
+      const tr = w.terr[t];
+      if (tr === T.GRASS || tr === T.PLAINS) open++; else if (tr === T.FOREST) forest++; else if (tr === T.HILLS) hills++;
+    }
+    return { seat: s.start, tile: s.tile, rivalSteps, nearestRival: rivalSteps.length ? Math.min(...rivalSteps) : 0,
+      expansions: expansions[i], outposts: outposts[i], ...(caches && { caches: caches[i] }), openHexes: open, forestHexes: forest, hillHexes: hills };
+  });
+  const rel = (v) => (v.length ? (Math.max(...v) - Math.min(...v)) / Math.max(1, Math.max(...v)) : 0);
+  const abs = (v) => (v.length ? Math.max(...v) - Math.min(...v) : 0);
+  // with allies, regions are shared between them: compare the teams' totals (each team's seats summed)
+  const teams = [...new Set(seats.map(teamOf))];
+  const byTeam = (v) => (teams.length < seats.length ? teams.map((t) => seats.reduce((a, s, i) => a + (teamOf(s) === t ? v[i] : 0), 0)) : v);
+  const spread = { nearestRival: +rel(per.map((p) => p.nearestRival)).toFixed(3), expansions: abs(byTeam(expansions)), outposts: abs(byTeam(outposts)),
+    openHexes: +rel(per.map((p) => p.openHexes)).toFixed(3), cover: +rel(per.map((p) => p.forestHexes + p.hillHexes)).toFixed(3) };
+  const warnings = [];
+  if (per.some((p) => p.rivalSteps.some((v) => v >= 1e6))) warnings.push('a seat cannot reach a rival on the ground');
+  if (spread.nearestRival > .15) warnings.push(`nearest-rival distances differ by ${Math.round(spread.nearestRival * 100)}%`);
+  if (spread.expansions > 1) warnings.push(`expansions per seat differ by ${spread.expansions}`);
+  if (spread.outposts > 2) warnings.push(`outposts per seat differ by ${spread.outposts}`);
+  return { seats: per, spread, ok: !warnings.length, warnings };
+}
+
+/**
+ * Blight hints (docs/maps/PROGRESS.md contract 5, read by horde.js): `hiveZones`, 3-6 tiles of open, dry ground far
+ * from every start (by ground steps) and well apart from each other, and `approaches`, tiles sampled along the ground
+ * routes from those zones to the nearest start (every third step), so waves come down readable lanes.
+ */
+export function mapHints(game, sites = game.sites || []) {
+  const w = game.world;
+  const seats = sites.filter((s) => s.start !== undefined && s.start !== null).map((s) => s.tile);
+  if (!seats.length) return { hiveZones: [], approaches: [] };
+  const d = new Int32Array(N).fill(-1), parent = new Int32Array(N).fill(-1), queue = new Int32Array(N);
+  let head = 0, tail = 0, top = 0;
+  for (const s of seats) if (d[s] < 0) { d[s] = 0; queue[tail++] = s; }
+  while (head < tail) {
+    const t = queue[head++];
+    for (let k = 0; k < 6; k++) {
+      const n = NB[t * 6 + k];
+      if (n < 0 || d[n] >= 0 || !(land(w, n) || (w.river[n] && !w.lake[n] && !isWater(w.terr[n])))) continue;
+      d[n] = d[t] + 1; parent[n] = t; queue[tail++] = n; if (d[n] > top) top = d[n];
+    }
+  }
+  const siteNear = new Uint8Array(N);
+  for (const s of sites) for (const t of disk(s.tile, 3)) if (t >= 0) siteNear[t] = 1;
+  const floor = Math.max(10, Math.round(top * .55));
+  const pool = [];
+  for (let t = 0; t < N; t++) if (d[t] >= floor && parcel(w, t) && w.terr[t] !== T.FOREST && !siteNear[t]) pool.push(t);
+  pool.sort((a, b) => d[b] - d[a] || a - b);
+  const spacing = Math.max(10, Math.round(W * .12)), want = Math.min(6, Math.max(3, seats.length + 2));
+  const hiveZones = [];
+  for (const t of pool) {
+    if (hiveZones.length >= want) break;
+    if (hiveZones.every((z) => dist(z, t) >= spacing)) hiveZones.push(t);
+  }
+  const approaches = [], seen = new Uint8Array(N);
+  // a Blight-designed catalog map names its hive zones (sector 0; turned onto every sector): those come first
+  const def = w.mapDef;
+  if (def?.hiveZones?.length) {
+    const n = symmetryOf(def), named = [];
+    for (const uv of def.hiveZones) for (let k = 0; k < n; k++) {
+      const p = rotatePoint(mapPoint(uv), k, n), t0 = tileAt(p.x, p.z);
+      const t = t0 >= 0 ? nearestLand(w, t0, (x) => d[x] >= 0 && parcel(w, x)) : -1;
+      if (t >= 0 && !named.includes(t)) named.push(t);
+    }
+    hiveZones.unshift(...named.filter((t) => !hiveZones.includes(t)));
+    hiveZones.length = Math.min(hiveZones.length, Math.max(named.length, want));
+  }
+  // 2026-12-13 (blight maps): a lane map's predefined approaches replace the generic hints: the hives grow at the lane
+  // spawns and the approaches are the lanes' own paths
+  const lanes = def?.lanes?.length ? blightLanes(game, def, d) : null;
+  if (lanes) {
+    hiveZones.length = 0;
+    for (const l of lanes) { if (!hiveZones.includes(l.spawn)) hiveZones.push(l.spawn); for (const t of l.path) if (!seen[t]) { seen[t] = 1; approaches.push(t); } }
+    return { hiveZones, approaches, lanes };
+  }
+  for (const z of hiveZones) for (let t = z, k = 0; t >= 0 && d[t] > 3; t = parent[t], k++) if (k % 3 === 0 && !seen[t]) { seen[t] = 1; approaches.push(t); }
+  return { hiveZones, approaches };
+}
+
+/**
+ * The far-side rule of a Blight lane (docs/blight/DESIGN.md §8), checked when a lane map is built (an authoring error
+ * throws): seen from the middle of the authored starts, a lane's spawn lies beyond its gate (farther out by beyondGate,
+ * within maxAngle of the gate's bearing, and stepsBeyond more ground steps from the nearest seat than the gate), and no
+ * spawn is within minFromStart of any start. horde.js adds the live check (no player building or unit near a spawn).
+ */
+export const LANE_RULE = { beyondGate: 15, maxAngle: Math.PI / 3, stepsBeyond: 8, minFromStart: 40 };
+const LANE_WALKER = { move: 'infantry', radius: .3 };
+
+/**
+ * A Blight lane map's lanes (mapCatalog `lanes`, turned onto every sector of a symmetric map), resolved to tiles:
+ * [{ key, name, opens (first wave it is used), spawn (tile: waves and hives come from here), path (waypoint tiles from
+ * the spawn inward; the last one is the gate into the defended ground), gate }]. `d`: ground steps from the seats.
+ */
+export function blightLanes(game, def, d) {
+  const w = game.world, n = symmetryOf(def);
+  const starts = siteTiles(def).half.filter((s) => s.start !== undefined).flatMap((s) => Array.from({ length: n }, (_, k) => rotatePoint(mapPoint(s.at), k, n)));
+  const c = { x: starts.reduce((a, p) => a + p.x, 0) / starts.length, z: starts.reduce((a, p) => a + p.z, 0) / starts.length };
+  const walk = (t) => d[t] >= 0 && land(w, t) && !w.river[t];
+  const at = (uv, k) => { const p = rotatePoint(mapPoint(uv), k, n), t = tileAt(p.x, p.z); return t >= 0 ? nearestLand(w, t, walk) : -1; };
+  const out = [];
+  for (let k = 0; k < n; k++) for (const lane of def.lanes) {
+    const spawn = at(lane.spawn, k), path = lane.path.map((uv) => at(uv, k));
+    if (spawn < 0 || !path.length || path.some((t) => t < 0)) throw new Error(`${def.name}: a point of lane ${lane.key} is not on open ground the seats can reach`);
+    const gate = path[path.length - 1], S = centerOf(spawn), G = centerOf(gate);
+    const ds = distance(S, c), dg = distance(G, c);
+    const cos = ((G.x - c.x) * (S.x - c.x) + (G.z - c.z) * (S.z - c.z)) / Math.max(1e-6, ds * dg);
+    if (ds < dg + LANE_RULE.beyondGate || cos < Math.cos(LANE_RULE.maxAngle) || d[spawn] < d[gate] + LANE_RULE.stepsBeyond || starts.some((p) => distance(p, S) < LANE_RULE.minFromStart))
+      throw new Error(`${def.name}: lane ${lane.key} must start on the far side of its gate, away from every start`);
+    // every leg, spawn to gate, is open ground in a straight line (creatures walk the legs; horde.js)
+    const legs = [S, ...path.map((t) => centerOf(t))];
+    for (let i = 1; i < legs.length; i++) {
+      const a = legs[i - 1], b = legs[i], n = Math.ceil(distance(a, b) / .5);
+      for (let j = 1; j < n; j++) if (!game.nav.canStand(a.x + (b.x - a.x) * j / n, a.z + (b.z - a.z) * j / n, LANE_WALKER))
+        throw new Error(`${def.name}: leg ${i} of lane ${lane.key} is not open ground in a straight line`);
+    }
+    out.push({ key: k ? `${lane.key}${k + 1}` : lane.key, name: k ? lane.names?.[k - 1] || `${lane.name} ${k + 1}` : lane.name, opens: Math.max(1, lane.opens | 0 || 1),
+      width: lane.width || 5, spawn, gate, path });
+  }
+  return out;
 }
 
 export const ROAD_SEARCH = N;
@@ -474,12 +776,15 @@ export function compoundSpokes(game, site) {
   }
   const count = (from) => [0, 2, 4].filter((k) => spokes[from + k]).length;
   // ties: the triple with a spoke toward the map centre, so a half-turned twin base takes the half-turned star
-  const c = centerOf(site.tile), mid = { x: W * Math.sqrt(3) / 2, z: H * .75 };
-  let inward = 0, top = -Infinity;
+  const c = centerOf(site.tile), mid = { x: Math.sqrt(3) * (W - .5) / 2, z: 1.5 * (H - 1) / 2 };   // the exact centre (the half-turn's pivot)
+  let inward = 0, top = -Infinity, side = -Infinity;
   for (let d = 0; d < 6; d++) {
     const n = NB[site.tile * 6 + d]; if (n < 0) continue;
-    const p = centerOf(n), dot = dxBetween(c.x, p.x) * dxBetween(c.x, mid.x) + (p.z - c.z) * (mid.z - c.z);
-    if (dot > top) { top = dot; inward = d; }
+    const p = centerOf(n), ax = dxBetween(c.x, p.x), az = p.z - c.z, bx = dxBetween(c.x, mid.x), bz = mid.z - c.z;
+    const dot = ax * bx + az * bz, cross = ax * bz - az * bx;
+    // two directions equally inward: the one on the same turning side (the cross product keeps its sign under the
+    // half-turn, so the twin picks the turned direction)
+    if (dot > top + 1e-3 || Math.abs(dot - top) <= 1e-3 && cross > side) { top = dot; side = cross; inward = d; }
   }
   const first = count(0) !== count(1) ? (count(0) > count(1) ? 0 : 1) : inward % 2;
   const edges = [];
@@ -818,6 +1123,7 @@ function buildAuthoredMap(game, def) {
   w.starts = sites.slice(0, game.civs.length).map((s) => s.tile);
   for (const site of sites) game.addRuin(site.tile, site.ruin, -1, site.name);
   game.nav.invalidate();
+  finishMap(game, sites);
   return sites;
 }
 
@@ -914,6 +1220,7 @@ function buildRotatedMap(game, def) {
   w.starts = sites.slice(0, game.civs.length).map((s) => s.tile);
   for (const site of sites) game.addRuin(site.tile, site.ruin, -1, site.name);
   game.nav.invalidate();
+  finishMap(game, sites);
   return sites;
 }
 
@@ -968,5 +1275,8 @@ export function mapPreview(game, size = PREVIEW_SIZE) {
     bases: game.sites.filter((s) => s.slots && s.start === undefined).map((s) => { const [u, v] = at(s); return { u, v, name: s.name, kind: s.kind }; }),
     outposts: game.sites.filter((s) => !s.slots).map((s) => { const [u, v] = at(s); return { u, v, kind: s.kind }; }),
     startSteps: metrics.steps, startReach: metrics.reach,
+    // Blight lane maps: each approach from its spawn to its gate (the lobby draws them as arrows)
+    ...(game.mapHints?.lanes?.length && { lanes: game.mapHints.lanes.map((l) => ({ name: l.name, opens: l.opens,
+      path: [l.spawn, ...l.path].map((t) => at(centerOf(t))) })) }),
   };
 }

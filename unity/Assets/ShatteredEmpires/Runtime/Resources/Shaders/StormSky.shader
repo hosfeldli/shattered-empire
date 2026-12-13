@@ -194,7 +194,7 @@ Shader "SE/StormSky"
 
                 // ---- what is here: the background weather and the dominant storm system
                 half4 wx = SE_WeatherAt(p);
-                float bgCov = smoothstep(0.2, 0.9, wx.r) * _Sky2.y;
+                float bgCov = saturate((wx.r - 0.05) * 1.6) * _Sky2.y;   // scattered fair-weather cumulus from light cloud (matches SE_CloudShadow)
                 int n = (int)_SE_WxSysN.x, dom = -1;
                 float best = 0.004;
                 half3 sysF = 0; half arms = 0;
@@ -375,6 +375,19 @@ Shader "SE/StormSky"
                 c *= (half)(1 - rain * 0.1);
                 // thin edges catch a little light; sunlit rims (the eyewall's far inner face)
                 c += sunCol * (half)(saturate(1 - d * 1.8) * relief * 0.08 + hi);
+                // World round 3: view-dependent light. Silver lining: looking toward the sun, thin cloud edges blaze with
+                // forward-scattered light (a sharp Henyey-Greenstein-like lobe, strongest where the cloud is thinnest).
+                // Powder: seen with the sun behind the viewer, the thin sunlit fringes of dense cloud darken a little
+                // (light entering a cloud scatters inward before it can come back), so billows read as rounded volumes.
+                float3 toEye = normalize(_WorldSpaceCameraPos - i.world);
+                float3 sunW = normalize(_MainLightPosition.xyz);
+                float cosT = dot(-toEye, sunW);                         // 1: looking straight into the sun
+                float thin = saturate(1 - d * 1.6);
+                float lobe = pow(saturate(cosT), 10) * 2.2 + pow(saturate(cosT), 3) * 0.35;
+                float silver = lobe * thin * (0.35 + 0.65 * smoothstep(0.02, 0.25, d)) * (1 - storm * 0.7);
+                c += sunCol * (half)silver;
+                float powder = 1 - exp(-d * 5.0);
+                c *= (half)lerp(1.0, 0.72 + 0.28 * powder, relief * 0.55 * saturate(0.5 - cosT * 0.5));
                 c = lerp(c, c * half3(0.86h, 0.88h, 0.95h), (half)(storm * 0.4));
                 // high veil: pale, flat, faintly shaded on the lee
                 half3 veil = (half3(0.9h, 0.92h, 0.96h) * sunCol * 0.82h + amb * 0.3h);

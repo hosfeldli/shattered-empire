@@ -992,6 +992,7 @@ namespace SE.Runtime.UI
                 Name = () => session.Objectives.TryGetValue(siteId, out var s) && s.Tier < 3 ? $"Upgrade to Tier {TierLabels[Mathf.Clamp(s.Tier, 0, 2)]}" : "Tier III headquarters",
                 Cost = next?["cost"], Seconds = ProtocolDecoder.Int(next?["time"]),
                 Enabled = () => session.Objectives.TryGetValue(siteId, out var s) && s.Tier < 3 && HqOf(siteId).Project == null,
+                Info = () => session.Objectives.TryGetValue(siteId, out var s) && s.Tier < 3 ? TierUnlocks(s.Tier + 1) : null,   // Hud.CombatInfo.cs
                 Reason = () =>
                 {
                     if (!session.Objectives.TryGetValue(siteId, out var s)) return "";
@@ -1172,6 +1173,7 @@ namespace SE.Runtime.UI
                 list.Add(new RadialItem
                 {
                     Id = "facility:" + type, Icon = Icons.BuildingKind(type), Title = NameOf("BUILDINGS", type), Cost = d["cost"], Seconds = ProtocolDecoder.Int(d["time"]),
+                Info = () => StructureInfo(type),   // Hud.CombatInfo.cs: what it trains, health
                     Detail = () => ProtocolDecoder.Str(d["desc"], ""),
                     Enabled = () => Lock() == null,
                     Reason = Lock,
@@ -1458,6 +1460,7 @@ namespace SE.Runtime.UI
             return new RadialItem
             {
                 Id = "train:" + type, Icon = type, Title = NameOf("UNITS", type), Cost = cost, Seconds = ProtocolDecoder.Int(d?["time"]),
+                Info = () => UnitInfo(type),   // Hud.CombatInfo.cs: counters, armour, stats on the side card
                 CostAdvisory = true,
                 Detail = () =>
                 {
@@ -1932,6 +1935,7 @@ namespace SE.Runtime.UI
                 Id = "build:" + key, Icon = newBase ? "new_base" : Icons.BuildingKind(key), Title = name,
                 Cost = d?["cost"], Seconds = ProtocolDecoder.Int(d?["time"]),
                 Detail = () => desc,
+                Info = () => StructureInfo(type),   // Hud.CombatInfo.cs: health, weapon, range, territory claimed
                 Enabled = () => Defs?["BUILDINGS"]?[type] != null && tier <= Age + 1,
                 Reason = () => Defs?["BUILDINGS"]?[type] == null ? "Not available on this server" : tier > Age + 1 ? $"Requires Tier {Tier(tier)}"
                     : newBase ? "Inside your territory, on or beside a road" : neutralGround ? "Your land or neutral ground · , . rotate · Shift places several" : "Inside your territory · , . rotate · Shift places several",

@@ -28,6 +28,7 @@ Shader "SE/HordeLit"
         _Jaw ("Jaw gape", Float) = .04
         _Still ("Rooted (hive: no gait or heading motion)", Float) = 0
         _Gloss ("Wet gloss", Range(0, 1)) = .45
+        _Windup ("Telegraph pose: crouch, swell, pitch (+ forward)", Vector) = (.1, .05, .1, 0)
     }
     SubShader
     {
@@ -41,13 +42,13 @@ Shader "SE/HordeLit"
             float4 posYaw;   // xyz world position (feet), w Unity yaw (radians)
             float4 motion;   // x scale, y gait phase (radians), z moving 0..1, w seed
             float4 events;   // x strike time, y rise time, z elite level, w health 0..1
-            float4 extra;    // x engaged (1/0), yzw spare
+            float4 extra;    // x engaged (1/0), y wind-up start time, z wind-up seconds (0: none), w frenzied until (time)
         };
         StructuredBuffer<HordeInstance> _Horde;
         float _HordeTime;
         float _LegStride, _LegLift, _Bob, _Twitch, _JerkAmp, _JerkRate, _SacAmp, _SacRate, _Breathe, _BreatheRate;
         float _Tremor, _Sway, _Jaw, _Still, _Gloss;
-        float4 _ArmPivot;
+        float4 _ArmPivot, _Windup;
 
         uint SE_Pcg(uint v)
         {
@@ -102,6 +103,13 @@ Shader "SE/HordeLit"
             float active = st >= 0 && st < 1 ? 1.0 : 0.0;
             float rear = active * smoothstep(0, .26, st) * (1 - smoothstep(.26, .4, st));
             float slam = active * smoothstep(.28, .4, st) * (1 - smoothstep(.55, 1, st));
+            // telegraph (blight 2026-12-12): over a wind-up the creature coils, swells and rears (per-kind _Windup), held
+            // to the end, then released by the strike / leap / burst the server resolves; frenzy: redder and twitchier
+            float wt = h.extra.z > 0 ? (T - h.extra.y) / h.extra.z : -1;
+            float wk = wt >= 0 && wt < 1.15 ? smoothstep(0, .85, saturate(wt)) : 0;
+            float quiver = wk * SE_VNoise(T * 31, seed + 2) * .5;
+            float frenzy = T < h.extra.w ? 1.0 : 0.0;
+            rear = max(rear, wk * .8);
 
             // ---- local deformation by region
             if (region == 1)        // legs: step and lift with the gait, scrabble when idle, splay on the slam
@@ -148,9 +156,11 @@ Shader "SE/HordeLit"
 
             // ---- whole body: breathing, bob, lunge, rising out of the ground
             p.y *= 1 + sin(T * _BreatheRate + seed * 2) * _Breathe;
+            p *= 1 + wk * _Windup.y * (1 + quiver * .3);            // the swell (a bloater most of all)
+            p.y *= 1 - wk * _Windup.x;                               // the coil
             float mobile = 1 - still;
             float bob = abs(sin(phase)) * _Bob * moving * mobile;
-            float pitch = (sin(phase * 2) * .08 * moving + SE_VNoise(T * 3, seed + 5) * .05 + (-rear * .35 + slam * .5) * lungeK) * mobile;
+            float pitch = (sin(phase * 2) * .08 * moving + SE_VNoise(T * 3, seed + 5) * .05 + (-rear * .35 + slam * .5) * lungeK + wk * _Windup.z) * mobile;
             float roll = (sin(phase) * .1 * moving + SE_VNoise(T * 11, seed + 9) * .04) * mobile;
             float lungeZ = (slam * .3 - rear * .08) * lungeK * mobile;
             float sink = 0;
@@ -166,7 +176,7 @@ Shader "SE/HordeLit"
             float jt = T * _JerkRate + seed * 3.7;
             float since = frac(jt) / max(_JerkRate, .01);
             float jerk = (SE_Hash(floor(jt) + seed * 101) - .5) * _JerkAmp * exp(-since * 7);
-            float yaw = h.posYaw.w + (SE_VNoise(T * 9, seed) * _Twitch + jerk) * mobile;
+            float yaw = h.posYaw.w + (SE_VNoise(T * 9, seed) * _Twitch * (1 + frenzy * 1.5) + jerk + quiver * .1) * mobile;
             p = SE_RotY(SE_RotX(SE_RotZ(p, roll), pitch), yaw);
             n = SE_RotY(SE_RotX(SE_RotZ(n, roll), pitch), yaw);
             positionWS = h.posYaw.xyz + p * scale;
@@ -177,6 +187,8 @@ Shader "SE/HordeLit"
             float3 tint = lerp(float3(1, 1, 1), float3(.95, .5, .45), e * .8);
             if (health < .4) tint = lerp(tint, float3(1.1, .62, .58), (.4 - health) * 1.25);
             float eliteGlow = elite > 0 ? .25 + .15 * sin(T * 5 + seed) : 0;
+            tint = lerp(tint, float3(1.25, .55, .42), frenzy * .55);
+            eliteGlow += frenzy * (.2 + .2 * sin(T * 14 + seed)) + wk * (.35 + .35 * sin(T * 22 + seed));
             glow = saturate(1 - vcolor.a);
             float throb = .55 + .45 * sin(T * 3.2 + seed * 7 + ph * 6.2832);
             color = float4(SE_BlightGrade(vcolor.rgb, saturate(1 - vcolor.a)) * tint,eliteGlow + glow * (.6 + .9 * throb + rear * 1.5));

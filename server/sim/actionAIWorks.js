@@ -148,13 +148,18 @@ export function threatAxes(game, civ, s, w = civ.aiPlan?.works || { attacks: [] 
     if (o >= 0 && o !== civ.id && game.hostile(civ.id, o)) sectors[Math.floor(((bearing(s, centerOf(t)) + TWO_PI) % TWO_PI) / (Math.PI / 3)) % 6]++;
   }
   sectors.forEach((n, i) => { if (n) cands.push({ a: (i + .5) * Math.PI / 3, w: Math.min(1.5, n * .12), kind: 'border' }); });
+  // Blight lane maps (2026-12-13, blight maps): the gates the hordes must come through are the axes that matter
+  for (const L of game.horde?.lanes || []) {
+    const g = { x: L.gx, z: L.gz }, d = distance(s, g);
+    if (d < 30) cands.push({ a: bearing(s, g), w: 3, kind: 'lane', gate: round2(d) });
+  }
   if (!cands.length) cands.push({ a: bearing(s, centerOf(idx(W >> 1, H >> 1))), w: .5, kind: 'centre' });
   cands.sort((x, y) => y.w - x.w || x.a - y.a);
   const axes = [];
   for (const c of cands) {
     const near = axes.find((x) => angDiff(x.a, c.a) < .62);
-    if (near) { near.w += c.w; if (!near.kinds.includes(c.kind)) near.kinds.push(c.kind); if (c.road != null && near.road == null) near.road = c.road; }
-    else axes.push({ a: c.a, w: c.w, kinds: [c.kind], road: c.road ?? null });
+    if (near) { near.w += c.w; if (!near.kinds.includes(c.kind)) near.kinds.push(c.kind); if (c.road != null && near.road == null) near.road = c.road; if (c.gate && !near.gate) near.gate = c.gate; }
+    else axes.push({ a: c.a, w: c.w, kinds: [c.kind], road: c.road ?? null, ...(c.gate && { gate: c.gate }) });
   }
   axes.sort((x, y) => y.w - x.w || x.a - y.a);
   // a road-only axis is worth defending only when nothing threatens from elsewhere (or for the stronger AIs)
@@ -164,6 +169,7 @@ export function threatAxes(game, civ, s, w = civ.aiPlan?.works || { attacks: [] 
     const choke = chokeAlong(game, civ, s, x.a);
     x.choke = choke ? { d: round2(choke.d), kind: choke.kind } : null;
     x.d = round2(choke && choke.d <= 8.8 ? Math.max(ring, choke.d - .9) : ring);
+    if (x.gate) x.d = round2(Math.max(ring, x.gate - 2.5));   // a Blight gate: hold it just inside
     x.a = round2(x.a); x.w = round2(x.w);
   }
   return kept;
@@ -327,7 +333,7 @@ function defendBase(game, civ, p, w, b, ctx, s, plan, main) {
         if (ctx.tries <= 0) break;
         const spot = along(s, x.a, x.d, side);
         if (present.some((o) => distance(o, spot) < 1)) continue;
-        if (place(game, civ, w, b, ctx, type, spot, x.a, { forward: false })) { total++; break; }
+        if (place(game, civ, w, b, ctx, type, spot, x.a, { forward: !!x.gate })) { total++; break; }
       }
       if (ctx.builds === before && !affordable(b, w, ACTION_BUILDINGS[type].cost)) waiting = true;
     }

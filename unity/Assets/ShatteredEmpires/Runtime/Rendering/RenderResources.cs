@@ -27,6 +27,7 @@ namespace SE.Runtime.Rendering
             if (Instanced != null) return;
             Shader.SetGlobalFloat("_SE_CityPower", 1);
             Shader.SetGlobalFloat("_SE_Glare", 1);
+            GpuCulling.BindDefaults();   // client phase 3: InstancedLit reads _SE_Visible / _SE_VisibleParams; bound before any draw
             Instanced = Make("Shaders/InstancedLit", "SE Instanced");
             InstancedGloss = Make("Shaders/InstancedLit", "SE Instanced Gloss");
             InstancedGloss.SetFloat("_Gloss", 0.6f);

@@ -6,14 +6,16 @@
 //   2 water depth  sea: -elev * 400 (at least 1), lake: 24, river: 8 per flow bucket, else 0
 //   3 flags        river | lake<<1 | volcanic soil<<2 | ruin<<3 | drought<<4 | ash<<5 | lava<<6
 //   4 deposit      resource id (RES.*) | river flow bucket<<4
-//   5 flow         river flow direction + 1 (0 = none)
+//   5 flow         flowDir + 1: bits 0-2 river flow direction + 1 (0 = none). Bits 3-7 are always 0: they carried the
+//                  map cover feature until the countryside cover layer was removed (2026-12-13); the layout is unchanged,
+//                  so GEO_VERSION stays 2. Clients read flow as b5 & 7.
 // Fog of war: the initial sync carries every explored tile and nothing else; afterwards a tile is
 // re-sent only while the viewer can see it, so land that changes out of sight keeps its last-known
 // shape until it is seen again (the same rule as the tile records). The client keeps no rules.
 import { N, W, H, T } from './constants.js';
 import { RIVER_FLOW } from './world.js';
 
-export const GEO_VERSION = 1;
+export const GEO_VERSION = 2;
 export const GEO_CHUNK = 16;
 export const GEO_STRIDE = 6;
 const CW = Math.ceil(W / GEO_CHUNK), CH = Math.ceil(H / GEO_CHUNK);

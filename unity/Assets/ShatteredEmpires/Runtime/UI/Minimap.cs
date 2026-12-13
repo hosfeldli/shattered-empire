@@ -105,6 +105,52 @@ namespace SE.Runtime.UI
         public Action<float, float> FocusMap;
         /// <summary>Right-click on the map: order the selection to map (x, z); the flag queues (Shift).</summary>
         public Action<float, float, bool> OrderAt;
+        /// <summary>Alt+click on the map: a team ping at map (x, z) (sent to the server, which relays it to the team).</summary>
+        public Action<float, float> PingAt;
+        /// <summary>
+        /// Extra marks over the minimap from another system (blight-ui 2026-12-13: the Blight's gates, masses and nests,
+        /// Horde/HordeMinimap.cs), drawn after the sites and before the pings. Project with <see cref="MapToPanel"/>.
+        /// Returns true while it animates (the marks layer is then repainted every frame).
+        /// </summary>
+        public Func<Painter2D, float, bool> Overlay;
+        bool overlayAnimating;
+
+        /// <summary>Map (x, z) to the marks layer (the first wrap copy); false when it falls outside the circle (by <paramref name="margin"/>).</summary>
+        public bool MapToPanel(float x, float z, float margin, out Vector2 at)
+        {
+            at = default;
+            var g = grid;
+            if (g == null) return false;
+            if (ProjectX(g.Wrap ? g.BaseX(x) : x, margin, out float a, out _) == 0) return false;
+            at = new Vector2(a, mapTop + z * scale);
+            return InCircle(at.x, at.y, margin);
+        }
+        /// <summary>Minimap filters (the filter button on the console, Hud.Navigation.cs): unit dots, objectives and bases, weather. Saved per player.</summary>
+        public static bool ShowUnits = PlayerPrefs.GetInt("se.minimap.units", 1) != 0, ShowSites = PlayerPrefs.GetInt("se.minimap.sites", 1) != 0, ShowWeather = PlayerPrefs.GetInt("se.minimap.weather", 1) != 0;
+
+        /// <summary>Applies a filter change: saves it and repaints the layers.</summary>
+        public void SetFilters(bool units, bool sites, bool weather)
+        {
+            ShowUnits = units; ShowSites = sites; ShowWeather = weather;
+            PlayerPrefs.SetInt("se.minimap.units", units ? 1 : 0); PlayerPrefs.SetInt("se.minimap.sites", sites ? 1 : 0); PlayerPrefs.SetInt("se.minimap.weather", weather ? 1 : 0);
+            PlayerPrefs.Save();
+            dots.MarkDirtyRepaint(); marks.MarkDirtyRepaint(); storms.MarkDirtyRepaint();
+        }
+
+        /// <summary>
+        /// Territory tint and the fog dimming are baked into the terrain texture (<see cref="Redraw"/>, 2 Hz); these filters
+        /// skip them there. Unexplored ground stays black either way (hiding fog never reveals anything).
+        /// </summary>
+        public static bool ShowTerritory = PlayerPrefs.GetInt("se.minimap.territory", 1) != 0, ShowFog = PlayerPrefs.GetInt("se.minimap.fog", 1) != 0;
+
+        /// <summary>Applies a territory / fog filter change: saves it and re-bakes the texture on the next tick.</summary>
+        public void SetTerrainFilters(bool territory, bool fog)
+        {
+            ShowTerritory = territory; ShowFog = fog;
+            PlayerPrefs.SetInt("se.minimap.territory", territory ? 1 : 0); PlayerPrefs.SetInt("se.minimap.fog", fog ? 1 : 0);
+            PlayerPrefs.Save();
+            drawAt = 0f;   // the 2 Hz re-bake runs on the next tick
+        }
         /// <summary>One of our units or buildings started taking damage at map (x, z) (at most every 2.5 s; also pinged).</summary>
         public Action<float, float> UnderAttack;
 
@@ -255,6 +301,12 @@ namespace SE.Runtime.UI
         void OnDown(PointerDownEvent e)
         {
             if (!Inside(e.localPosition, out var c)) return;
+            if (e.button == 0 && e.altKey && PingAt != null)
+            {
+                if (ToMap(c, out float px, out float pz)) PingAt(px, pz);
+                e.StopPropagation();
+                return;
+            }
             if (e.button == 0)
             {
                 dragging = true;
@@ -297,6 +349,9 @@ namespace SE.Runtime.UI
             if (g == null || tile < 0 || tile >= g.N) return;
             AddPing(g.CenterX(tile), g.CenterZ(tile), PingAlert);
         }
+
+        /// <summary>A team ping (an ally's or our own) at map (x, z), in the pinging player's colour.</summary>
+        public void TeamPing(float x, float z, Color32 c) => AddPing(x, z, c);
 
         void AddPing(float x, float z, Color32 c)
         {
@@ -399,7 +454,7 @@ namespace SE.Runtime.UI
             // regenerate the meshes only when they change: dots move at the 8 Hz gather (or when a wrapping map
             // scrolls); marks also follow the camera footprint and animate only while a ping or contest pulses
             if (gathered || scrolled) dots.MarkDirtyRepaint();
-            if (gathered || scrolled || footMoved || anyContested || AnyPing()) marks.MarkDirtyRepaint();
+            if (gathered || scrolled || footMoved || anyContested || overlayAnimating || AnyPing()) marks.MarkDirtyRepaint();
             // storm systems turn and pulse: redrawn every frame while one is shown (a few quads and short paths)
             int stormCount = Storms != null ? Storms.Count : 0;
             if (stormCount > 0 || stormsShown) storms.MarkDirtyRepaint();
@@ -498,6 +553,7 @@ namespace SE.Runtime.UI
             if (px == null || px.Length != g.N) return;
             int lastOwner = int.MinValue;
             Color civ = default;
+            bool territory = ShowTerritory, fog = ShowFog;   // filters (SetTerrainFilters)
             for (int i = 0; i < g.N; i++)
             {
                 int q = i % g.W, r = i / g.W;
@@ -506,14 +562,14 @@ namespace SE.Runtime.UI
                 Color c = Terrain(w, i);
                 if (w.IsUrban(i)) c = Color.Lerp(c, new Color(0.82f, 0.8f, 0.74f), 0.45f);
                 int owner = w.Owner[i];
-                if (owner >= 0)
+                if (owner >= 0 && territory)
                 {
                     if (owner != lastOwner) { civ = Rel(owner); lastOwner = owner; }
                     bool border = false;
                     for (int d = 0; d < 6 && !border; d++) { int n = g.Nb[i * 6 + d]; border = n >= 0 && w.Owner[n] != owner; }
                     c = Color.Lerp(c, civ, border ? 0.85f : 0.25f);
                 }
-                if (!w.IsVisible(i)) c *= 0.55f;   // known but not seen now
+                if (fog && !w.IsVisible(i)) c *= 0.55f;   // known but not seen now
                 c.a = 1f;
                 px[p] = c;
             }
@@ -702,7 +758,7 @@ namespace SE.Runtime.UI
 
         void DrawDots(MeshGenerationContext ctx)
         {
-            if (grid == null || dotCount == 0) return;
+            if (grid == null || dotCount == 0 || !ShowUnits) return;
             emitCount = 0;
             for (int i = 0; i < dotCount && emitCount < MaxEmit; i++)
             {
@@ -752,6 +808,7 @@ namespace SE.Runtime.UI
             // objectives and bases, shape-coded
             foreach (var pair in session.Objectives)
             {
+                if (!ShowSites) break;   // filter (objectives and bases)
                 var site = pair.Value;
                 float sx = site.X, sz = site.Z;
                 if (sx == 0 && sz == 0 && site.Tile >= 0 && site.Tile < g.N) { sx = g.CenterX(site.Tile); sz = g.CenterZ(site.Tile); }
@@ -792,6 +849,10 @@ namespace SE.Runtime.UI
                     else { p.strokeColor = FootColor; p.lineWidth = 1.5f; p.lineJoin = LineJoin.Round; p.Stroke(); }
                 }
             }
+
+            // another system's marks (the Blight's gates and masses)
+            overlayAnimating = false;
+            if (Overlay != null) overlayAnimating = Overlay(p, now);
 
             // alert pings: an expanding ring 12 → 36 across over 1.2 s
             for (int i = 0; i < MaxPings; i++)
@@ -904,7 +965,7 @@ namespace SE.Runtime.UI
         void DrawStorms(MeshGenerationContext ctx)
         {
             var g = grid; var sys = Storms;
-            if (g == null || sys == null || sys.Count == 0 || !session.World.Ready) return;
+            if (g == null || sys == null || sys.Count == 0 || !session.World.Ready || !ShowWeather) return;
             if (hurricaneTex == null) hurricaneTex = BuildStormTex(true);
             if (squallTex == null) squallTex = BuildStormTex(false);
             var p = ctx.painter2D;

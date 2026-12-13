@@ -86,6 +86,7 @@ namespace SE.Runtime.Military
         // Positioned buildings by every tile their walls can reach (a hex may hold several buildings).
         readonly Dictionary<int, List<SE.Core.Protocol.BuildingRecord>> footprints = new Dictionary<int, List<SE.Core.Protocol.BuildingRecord>>();
         int footprintRevision = -1, footprintEpoch = -1;
+        readonly Stack<List<SE.Core.Protocol.BuildingRecord>> footprintPool = new Stack<List<SE.Core.Protocol.BuildingRecord>>();
         public int Instances { get; private set; }
         /// <summary>Last frame's cost by phase (diagnostics and stall attribution).</summary>
         public double PositionsMs, BuildMs, UploadMs;
@@ -98,6 +99,70 @@ namespace SE.Runtime.Military
         // only a few pixels tall and read as gone; a badge is always drawn at least a dozen pixels wide
         public float OperationalDistance = 26f, StrategicDistance = 52f;
         static readonly Vector3 Up = Vector3.up;
+
+        // ------------------------------------------------------------------ scale phase 2 (2026-12-12): distance LOD
+        // Set from the graphics settings ("Large battle detail", GameSettings.BattleDetail, GameBootstrap.ApplyQuality).
+        // Distances are from the logical eye (ViewLod), in world units; infinity keeps the pre-phase-2 behaviour.
+        /// <summary>Squads drawn man for man as rigged soldiers, and vehicles as their detailed models, only this close to the eye.</summary>
+        public float FullDetailDistance = float.PositiveInfinity;
+        /// <summary>Detailed vehicle models (tracks, wheels, turrets as parts) only this close to the eye.</summary>
+        public float VehicleDetailDistance = float.PositiveInfinity;
+        /// <summary>Simple figures drawn for a squad beyond <see cref="FullDetailDistance"/> (was 4).</summary>
+        public int SimpleFigures = 4;
+        /// <summary>Beyond this eye distance a squad is drawn with at most two simple figures.</summary>
+        public float SparseFigureDistance = float.PositiveInfinity;
+        /// <summary>Units further than this from the eye cast no shadows (InstanceBatch shadow cut).</summary>
+        public float ShadowLodDistance = float.PositiveInfinity;
+        readonly ShadowCut shadowCut = new ShadowCut();
+        // per slot: the frame the unit was skipped by the view test (UI picking skips those) and the eye distance squared
+        int[] culledFrame = new int[0];
+        float eyeDistSq;
+        int squadFigureCap = 4;
+
+        static float Sq(float v) => v * v;
+
+        /// <summary>
+        /// The "Large battle detail" tiers (GameSettings.BattleDetail, 0 low .. 3 ultra). A rigged soldier is ~0.07 world
+        /// units tall: about 105 / eye distance pixels at 1080p, so beyond ~24 he is under 5 px and four simple figures
+        /// read the same as twelve rigs. Ultra keeps the pre-phase-2 look (everything in view in full detail, all shadows).
+        /// </summary>
+        public void ApplyBattleDetail(int tier)
+        {
+            const float Inf = float.PositiveInfinity;
+            switch (tier)
+            {
+                case 0: FullDetailDistance = 10f; VehicleDetailDistance = 14f; SimpleFigures = 2; SparseFigureDistance = 30f; ShadowLodDistance = 14f; break;
+                case 1: FullDetailDistance = 16f; VehicleDetailDistance = 22f; SimpleFigures = 3; SparseFigureDistance = 42f; ShadowLodDistance = 22f; break;
+                case 2: FullDetailDistance = 24f; VehicleDetailDistance = 34f; SimpleFigures = 4; SparseFigureDistance = 60f; ShadowLodDistance = 34f; break;
+                default: FullDetailDistance = Inf; VehicleDetailDistance = Inf; SimpleFigures = 4; SparseFigureDistance = Inf; ShadowLodDistance = Inf; break;
+            }
+            // client phase 3 (B9): where rigged figures switch to the art agent's LOD 1 / LOD 2 meshes (GPU-selected; the
+            // array is shared by the soldier batches, so it is updated in place). ~10 px tall at 10 units, ~6 px at 18.
+            SoldierLodDistances[0] = tier <= 0 ? 6f : tier == 1 ? 8f : tier == 2 ? 10f : 14f;
+            SoldierLodDistances[1] = tier <= 0 ? 10f : tier == 1 ? 14f : tier == 2 ? 18f : 26f;
+            ApplyMergedLodDistances(tier);   // merged vehicle / aircraft lod1 -> lod2 (UnitRenderer.MergedLods.cs)
+        }
+
+        /// <summary>LOD 1 / LOD 2 start distances of the rigged soldier batches (eye distance, world units).</summary>
+        readonly float[] SoldierLodDistances = { 10f, 18f };
+
+        /// <summary>True when the unit in this slot was outside the view in the last frame (not drawn; its screen point is off screen).</summary>
+        public bool WasCulled(int slot, int id) => slot >= 0 && slot < culledFrame.Length && culledFrame[slot] == frameNo && slot < ids.Length && ids[slot] == id;
+
+        /// <summary>Tight per-frame bounds on every unit batch (PerfFlags.LegacyUnitBounds restores the 1e5 bounds).</summary>
+        void ConfigureBatches(bool auto)
+        {
+            foreach (var b in batches) b.AutoBounds = auto;
+            foreach (var b in details) b.AutoBounds = auto;
+            foreach (var b in soldiers) if (b != null) b.AutoBounds = auto;
+            foreach (var b in merged) if (b != null) b.AutoBounds = auto;
+            foreach (var b in soldierTeam) if (b != null) b.AutoBounds = auto;
+            foreach (var b in stanceRings) if (b != null) b.AutoBounds = auto;
+            if (glyphs != null) glyphs.AutoBounds = auto;
+            if (badgeDiscs != null) badgeDiscs.AutoBounds = auto;
+            if (badgePlates != null) badgePlates.AutoBounds = auto;
+            if (badgeRings != null) badgeRings.AutoBounds = auto;
+        }
 
         // Rigged, animated infantry (Blender, tools/blender/build_soldiers.py), one batch per role:
         // Rifle, Engineer, Militia, Special, Exo, AntiArmor, MortarCrew (the Detail torso order).
@@ -150,8 +215,18 @@ namespace SE.Runtime.Military
             {
                 rigs[r] = SoldierRig.Load(r);
                 if (rigs[r] != null)
-                    soldiers[r] = new InstanceBatch(rigs[r].Mesh, rigs[r].Material, 128) { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), Buffering = 3 };
+                    soldiers[r] = new InstanceBatch(rigs[r].Mesh, rigs[r].Material, 128)
+                    {
+                        Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), Buffering = 3,
+                        // client phase 3 (B9): the art agent's soldier LODs, picked per figure on the GPU by eye distance
+                        GpuCull = true, Lods = new[] { rigs[r].Lods[1], rigs[r].Lods[2] }, LodDistances = SoldierLodDistances,
+                    };
             }
+            // scale phase 2: far units cast no shadows (the cut is enabled per frame from the graphics settings)
+            foreach (var b in batches) b.ShadowCut = shadowCut;
+            foreach (var b in details) b.ShadowCut = shadowCut;
+            foreach (var b in soldiers) if (b != null) b.ShadowCut = shadowCut;
+            CreateMergedLods();   // UnitRenderer.MergedLods.cs (sets the shadow cut itself)
             CreateReadability();
         }
 
@@ -217,8 +292,9 @@ namespace SE.Runtime.Military
             Array.Resize(ref stillFor, s); Array.Resize(ref coverBlend, s); Array.Resize(ref trenchIn, s); Array.Resize(ref deployState, s);
             Array.Resize(ref coverArmor, s);
             Array.Resize(ref coverDx, s * MaxFigures); Array.Resize(ref coverDz, s * MaxFigures);
+            Array.Resize(ref culledFrame, s);
             EnsureReadability(s);
-            EnsureInfantry(s);
+            EnsureInfantry(s); EnsureFormation(s); EnsureVehicleMotion(s);
             int old = ids.Length;
             Array.Resize(ref ids, s);
             for (int i = old; i < s; i++) ids[i] = -1;
@@ -265,6 +341,15 @@ namespace SE.Runtime.Military
             return troop ? paint * 1.12f + 0.02f : paint * 1.1f;
         }
 
+        /// <summary>Capture aid (art): equipment bits added to every rigged soldier, to review the barracks kit in the showcase
+        /// (`UnitRenderer.DebugKit = 32 | 64 | 128 | 256` from a script eval). 0 in play.</summary>
+        public static int DebugKit;
+
+        /// <summary>The operational figure's instance colour: the team colour for the atlas figure (its headgear takes it, the
+        /// uniform a light cast; art 2026-12-13), else the old 45 % team blend over the whole box figure.</summary>
+        static float4 SimpleFigureColor(float4 body, float3 team) => new float4(simpleAtlas ? team : math.lerp(body.xyz, team, .45f), 0);
+        static readonly bool simpleAtlas = ModelLibrary.UsesAtlas("SoldierSimple0");
+
         static float Approach(float a, float b, float rate)
         {
             float d = Mathf.DeltaAngle(a * Mathf.Rad2Deg, b * Mathf.Rad2Deg) * Mathf.Deg2Rad;
@@ -276,9 +361,11 @@ namespace SE.Runtime.Military
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             frameDt = Mathf.Clamp(dt, 0f, .1f);
             frameNo++;
+            ConfigureBatches(!PerfFlags.LegacyUnitBounds);   // scale phase 2: tight bounds (set before Clear resets the tracking)
             foreach (var b in batches) b.Clear();
             foreach (var b in details) b.Clear();
             foreach (var b in soldiers) b?.Clear();
+            ClearMerged();
             BeginReadability(civColor);
             Badges.Clear(); badgeIndex.Clear();
             armorCount = 0;
@@ -287,30 +374,66 @@ namespace SE.Runtime.Military
             var view = world.View;
             if (structures != null && (footprintRevision != structures.Revision || footprintEpoch != world.Epoch))
             {
-                footprintRevision = structures.Revision; footprintEpoch = world.Epoch; footprints.Clear();
+                footprintRevision = structures.Revision; footprintEpoch = world.Epoch;
+                // B5: the per-tile lists are pooled (a revision bump, several a second in a big battle, rebuilt ~4,000 lists)
+                foreach (var old in footprints.Values) { old.Clear(); footprintPool.Push(old); }
+                footprints.Clear();
                 foreach (var b in structures.Buildings.Values)
                 {
                     if (!b.HasPosition || b.Memory) continue;
                     int tile = HexMath.TileAt(b.X, b.Z, view.W, view.H, view.Wrap != 0);
                     if (tile < 0) continue;
-                    if (!footprints.TryGetValue(tile, out var list)) footprints[tile] = list = new List<SE.Core.Protocol.BuildingRecord>();
+                    if (!footprints.TryGetValue(tile, out var list))
+                        footprints[tile] = list = footprintPool.Count > 0 ? footprintPool.Pop() : new List<SE.Core.Protocol.BuildingRecord>();
                     list.Add(b);
                 }
             }
             Ensure(store.SlotCount);
             int level = camDist > StrategicDistance ? 0 : camDist > OperationalDistance ? 1 : 2;
             var viewCam = Camera.main;
+            airEyeOk = viewCam != null;
+            if (airEyeOk) airEye = viewCam.transform.position;
             bool cullView = !PerfFlags.LegacyUnitCull && viewCam != null;
             if (cullView) GeometryUtility.CalculateFrustumPlanes(viewCam, viewPlanes);
             Culled = 0;
             float vehicleScale = WorldScale.Vehicle;
             float markerScale = Mathf.Clamp(camDist * 0.0065f, 0.3f, 2.4f);
-            int drawn = 0;
+            // scale phase 2: distance LOD from the logical eye (ViewLod), and the shadow cut on the unit batches
+            bool lod = !PerfFlags.LegacyUnitLod && viewCam != null;
+            Vector3 eyeU = viewCam != null ? ViewLod.EyeOr(viewCam) : Vector3.zero;
+            float fullD2 = lod ? Sq(FullDetailDistance) : float.PositiveInfinity;
+            float vehicleD2 = lod ? Sq(VehicleDetailDistance) : float.PositiveInfinity;
+            float sparseD2 = lod ? Sq(SparseFigureDistance) : float.PositiveInfinity;
+            int simpleFigures = lod ? Mathf.Clamp(SimpleFigures, 1, 4) : 4;
+            shadowCut.Enabled = lod && !float.IsInfinity(ShadowLodDistance);
+            shadowCut.Eye = new float3(eyeU.x, eyeU.y, eyeU.z);
+            shadowCut.RadiusSq = Sq(ShadowLodDistance);
+            mergedOn = !PerfFlags.LegacyUnitLod;   // merged vehicle LODs (UnitRenderer.MergedLods.cs); unitlod keeps the stand-ins
+            mergedFarView = camDist > VehicleLodDistances[0];
+            // strategic badges are wide: a larger margin so a badge straddling the screen edge is still built
+            float cullMargin = level == 0 ? CullMargin + markerScale * 3f : CullMargin;
             // pass 1: positions (base image) for every live slot, so turrets can aim at other units
-            for (int s = 0; s < store.SlotCount; s++)
+            if (PerfFlags.LegacyUnitJobs)
+            {
+                for (int s = 0; s < store.SlotCount; s++)
+                {
+                    ref var u = ref store.Records[s];
+                    if (!u.InUse || SE.Runtime.Horde.HordeTypes.Is(store.Types, u.TypeIndex)) continue;   // the Blight draws itself (HordeRenderer)
+                    Pass1Slot(s, store, grid, time, dt);
+                }
+            }
+            else Pass1Jobs(store, grid, time, dt);   // client phase 3: Burst job over the plain ground slots (UnitRenderer.Jobs.cs)
+            long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
+            PassTwo(store, world, structures, civColor, camX, focus, camDist, time, dt, t0, t1, grid, view, level, cullView, vehicleScale, markerScale,
+                eyeU, fullD2, vehicleD2, sparseD2, simpleFigures, cullMargin);
+        }
+
+        /// <summary>Pass 1 for one slot on the main thread: new slots, aircraft, units emerging from a door, and (with
+        /// -perf-legacy unitjobs) every slot.</summary>
+        void Pass1Slot(int s, UnitStore store, HexGrid grid, float time, float dt)
+        {
             {
                 ref var u = ref store.Records[s];
-                if (!u.InUse || SE.Runtime.Horde.HordeTypes.Is(store.Types, u.TypeIndex)) continue;   // the Blight draws itself (HordeRenderer)
                 bool fresh = ids[s] != u.Id;
                 float oldX = px[s], oldZ = pz[s];
                 if (fresh)
@@ -333,12 +456,16 @@ namespace SE.Runtime.Military
                     srvSpeed[s] = 0; airAlt[s] = u.Motion.Present ? u.Motion.Altitude : 0;
                 }
                 store.Position(s, out px[s], out pz[s]);
-                if (!fresh && dt > 0f)
+                // an aircraft on server motion: oldX is where it was drawn (FlySnapshot's dead-reckoned track), not the
+                // interpolated point just read, so this difference was noise (its speed swung 1-3 u/s at 2 u/s cruise and
+                // shook the hover bob and pitch); FlySnapshot sets its speed from the track instead (motion pass 3)
+                if (!fresh && dt > 0f && !(u.Motion.Present && IsAir(kindOf[s])))
                 {
                     float dx = grid.DxWrap(oldX, px[s]), dz = pz[s] - oldZ;
                     speed[s] = Mathf.Lerp(speed[s], Mathf.Min(4f, Mathf.Sqrt(dx * dx + dz * dz) / dt), 1f - Mathf.Exp(-dt * 10f));
-                    wheelPhase[s] = (wheelPhase[s] + Mathf.Sqrt(dx * dx + dz * dz) / .0247f) % (Mathf.PI * 2f);
-                    treadTravel[s] += Mathf.Sqrt(dx * dx + dz * dz);
+                    float rolled = Mathf.Sqrt(dx * dx + dz * dz) * (SE.Core.Units.UnitFlags.Reversing(u.Flags) ? -1f : 1f);   // reversing vehicles roll their wheels / tracks backwards (combat behaviour bits)
+                    wheelPhase[s] = (wheelPhase[s] + rolled / .0247f) % (Mathf.PI * 2f);
+                    treadTravel[s] += rolled;
                     gaitPhase[s] = (gaitPhase[s] + Mathf.Sqrt(dx * dx + dz * dz) / (kindOf[s] == Kind.Exo ? .068f : .056f) * math.PI * 2) % (math.PI * 2);
                 }
                 if (IsFoot(kindOf[s])) TrackFoot(s, fresh, oldX, oldZ, u.Hp, grid, dt, time);   // UnitRenderer.Infantry.cs
@@ -358,9 +485,22 @@ namespace SE.Runtime.Military
                     }
                 }
             }
-            long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
-            for (int s = 0; s < store.SlotCount; s++)
+        }
+
+        unsafe void PassTwo(UnitStore store, WorldModel world, StructureStore structures, Func<int, float4> civColor, float camX, Vector3 focus, float camDist, float time, float dt,
+            long t0, long t1, HexGrid grid, TerrainView view, int level, bool cullView, float vehicleScale, float markerScale,
+            Vector3 eyeU, float fullD2, float vehicleD2, float sparseD2, int simpleFigures, float cullMargin)
+        {
+            int drawn = 0;
+            BuildAvoidance(store, focus, camDist, level);   // men step round vehicles, other squads and trees (UnitRenderer.Formation.cs)
+            // client phase 3 (B1, UnitRenderer.Emit.cs): cull and ground heights up front (Burst), simple instances queued for
+            // the Burst emitter; -perf-legacy unitemit builds everything here as before
+            emitting = !PerfFlags.LegacyUnitEmit;
+            int visible = store.SlotCount;
+            if (emitting) { BeginEmit(); visible = GroundPrepass(store, world, grid, view, camX, level, cullView, cullMargin, markerScale, camDist); }
+            for (int it = 0; it < visible; it++)
             {
+                int s = emitting ? visSlot[it] : it;
                 ref var u = ref store.Records[s];
                 if (!u.InUse || SE.Runtime.Horde.HordeTypes.Is(store.Types, u.TypeIndex)) continue;   // the Blight draws itself (HordeRenderer)
                 // garrisoned squads are inside their structure (server flag 16384, actionGarrison.js): not drawn
@@ -371,19 +511,31 @@ namespace SE.Runtime.Military
                 float fx = grid.DxWrap(focus.x, x), fz = z - focus.z;
                 bool close = level == 2 && fx * fx + fz * fz < (camDist + 3f) * (camDist + 3f);
                 int tile = u.Tile;
+                float tileHeight = tile >= 0 && tile < grid.N ? view.Height[tile] : 0f;
                 // perf pass 2: below strategic zoom every unit on the map used to be built as a detailed model or a
                 // squad of rigged figures (and drawn, with shadows) wherever it was; only those in view are now.
                 // The margin covers shadows cast into the frame and men stepping in at the screen edge.
-                if (cullView && level > 0 && !IsAir(kind))
+                // Scale phase 2: strategic badges are culled too (wider margin); LegacyUnitCull turns all culling off,
+                // LegacyUnitLod only the strategic part.
+                if (!emitting && cullView && (level > 0 || !PerfFlags.LegacyUnitLod) && !IsAir(kind))   // emitting: culled in GroundPrepass
                 {
-                    var wp = new Vector3(x, tile >= 0 && tile < grid.N ? view.Height[tile] : 0f, -z);
+                    var wp = new Vector3(x, tileHeight, -z);
                     bool inView = true;
-                    for (int k = 0; k < 6 && inView; k++) inView = viewPlanes[k].GetDistanceToPoint(wp) > -CullMargin;
-                    if (!inView) { Culled++; continue; }
+                    for (int k = 0; k < 6 && inView; k++) inView = viewPlanes[k].GetDistanceToPoint(wp) > -cullMargin;
+                    if (!inView) { Culled++; culledFrame[s] = frameNo; continue; }
                 }
-                float ground = view.GroundHeight(x, z);
+                {
+                    float ex = x - eyeU.x, ey = tileHeight - eyeU.y, ez = -z - eyeU.z;
+                    eyeDistSq = ex * ex + ey * ey + ez * ez;
+                }
+                // scale phase 2: full detail (rigged soldiers man for man, vehicles as parts) only near the eye
+                bool closeVehicle = close && eyeDistSq < vehicleD2;
+                if (close && eyeDistSq >= fullD2) close = false;
+                squadFigureCap = eyeDistSq >= sparseD2 ? Math.Min(2, simpleFigures) : simpleFigures;
+                float ground = emitting ? visGround[it] : view.GroundHeight(x, z);   // emitting: GroundJob did all of this
                 // vehicles and troops cross bridges on the deck, not the river bed
-                if (tile >= 0 && tile < grid.N && world.Road[tile] != 0 && (world.IsRiver(tile) || view.Water[tile] > -1e8f))
+                if (emitting) { }
+                else if (tile >= 0 && tile < grid.N && world.Road[tile] != 0 && (world.IsRiver(tile) || view.Water[tile] > -1e8f))
                     ground = Mathf.Max(ground, RoadCurve.SupportHeight(world, x, z));
                 else if (tile >= 0 && tile < grid.N && world.Road[tile] != 0)
                     ground = Mathf.Max(ground, RoadCurve.SupportHeight(world, x, z));
@@ -420,8 +572,9 @@ namespace SE.Runtime.Military
                 turnRate[s] = Mathf.Lerp(turnRate[s], Mathf.DeltaAngle(previousFacing * Mathf.Rad2Deg, yaw[s] * Mathf.Rad2Deg) * Mathf.Deg2Rad / Mathf.Max(.001f, dt), 1 - Mathf.Exp(-dt * 8));
                 // Turrets traverse at a believable rate (a main-gun turret ~45°/s, light mounts faster),
                 // independently of the hull: a tank keeps its gun on the target while it drives past.
-                float traverse = kind == Kind.Tank || kind == Kind.AutoTank ? .8f : kind == Kind.SpGun ? .45f : HasTurret(kind) ? 1.6f : 3.5f;
-                turret[s] = Approach(turret[s], wantTurret, dt * traverse);
+                // Motion pass: the turret is a heavy mass on a traverse motor (UnitRenderer.Vehicles.cs TurretSlew): it
+                // accelerates up to its rate and decelerates onto the target, instead of snapping between full rate and none.
+                TurretSlew(s, kind, wantTurret, time, dt);
                 float4 team = civColor(u.Owner);
                 float hp = Mathf.Clamp01(u.Hp / 100f);
                 float4 body = new float4(Paint(u.Owner, kind, team.xyz) * (0.84f + 0.16f * hp), 0);
@@ -432,15 +585,21 @@ namespace SE.Runtime.Military
                 bool hostile = !IsAir(kind) && IsHostile != null && IsHostile(u.Owner);
                 // engineers carry no team circle (user request 2026-11-18): only the selection ring when selected
                 bool ringless = torsoOf[s] == Detail.Engineer && !selectedUnit;
-                if (level > 0 && (selectedUnit || !IsAir(kind)))
+                // battle-feel declutter (2026-12-12, user: "without too much clutter"): close in, the team reads from the
+                // models (helmets, shoulders, hull paint), so a ground ring is drawn only for the selection and the unit
+                // under the cursor; from TeamRingDistance out, where models shrink, a faint team ring fades back in.
+                // Enemy role glyphs likewise appear only when hovered or zoomed out to GlyphDistance.
+                bool hovered = u.Id == HoverId;
+                bool marked = selectedUnit || hovered;
+                if (level > 0 && (selectedUnit || !IsAir(kind)) && (marked || camDist >= TeamRingDistance))
                 {
-                    // whose unit it is, at a glance and at any zoom: the team outline circle (or the selection ring)
-                    if (!ringless) GroundRing(x, RingGround(view, x, ground, z, s), z, s, team, selectedUnit, camDist, RingStyleOf(u.Stance, u.Flags));
-                    // and what it is, over every enemy: a role glyph
-                    if (hostile) RoleGlyph(s, kind, p, team, camDist);
+                    // whose unit it is: the team outline circle (or the selection ring)
+                    if (!ringless) GroundRing(x, emitting ? visRingGround[it] : RingGround(view, x, ground, z, s), z, s, team, selectedUnit, camDist, marked ? RingStyleOf(u.Stance, u.Flags) : RingSolid, u.Flags, marked);
+                    // and what it is: a role glyph over an enemy under the cursor, or over every enemy when zoomed out
+                    if (hostile && (hovered || camDist >= GlyphDistance)) RoleGlyph(s, kind, p, team, camDist);
                 }
                 else if (selectedUnit)
-                    batches[(int)Model.Ring].Add(T(new float3(x, ground + 0.015f, z), 0, new float3(markerScale * 1.4f), new float4(.54f, .86f, .65f, .18f)));
+                    Put(Model.Ring, new float3(x, ground + 0.015f, z), 0, new float3(markerScale * 1.4f), new float4(.54f, .86f, .65f, .18f));
                 if (level == 0)
                 {
                     // strategic (bible §29): one badge per type of unit on a hex, shaped by role (circle:
@@ -456,7 +615,7 @@ namespace SE.Runtime.Military
                     float m = markerScale;
                     // 2026-11-19 (dots under the terrain): on the highest ground under the whole badge (its team circle,
                     // m * 1.15 across the radius) plus a zoom-scaled clearance, drawn depth-blind (UnitRenderer.Badges.cs)
-                    var bp = cat == 2 ? p + new float3(0, alt, 0) : new float3(p.x, BadgeGround(view, x, z, ground, m * 1.15f, camDist), p.z);
+                    var bp = cat == 2 ? p + new float3(0, alt, 0) : new float3(p.x, emitting ? visRingGround[it] : BadgeGround(view, x, z, ground, m * 1.15f, camDist), p.z);   // B1: GroundJob
                     var discs = badgeDiscs ?? batches[(int)Model.Disc];
                     var plates = badgePlates ?? batches[(int)Model.Plate];
                     switch (cat)
@@ -474,9 +633,10 @@ namespace SE.Runtime.Military
                             plates.Add(T(bp + new float3(0, m * 0.04f, 0), 0.785f, new float3(m * 1.05f, m * 0.08f, m * 1.05f), mc));
                             break;
                     }
-                    if (cat != 2)
+                    // battle-feel declutter (2026-12-12): the badge's own dark rim and team fill carry the side at strategic
+                    // zoom; the extra team circle and an enemy glyph on every badge are drawn only for the hovered unit
+                    if (cat != 2 && u.Id == HoverId)
                     {
-                        // the team outline circle stays on at strategic zoom, around the badge
                         (badgeRings ?? batches[(int)Model.Ring]).Add(T(bp + new float3(0, 0.012f, 0), 0, new float3(m * 2.3f), new float4(TeamWear(team.xyz), .3f)));
                         if (hostile) RoleGlyph(s, kind, p, team, camDist);
                     }
@@ -486,11 +646,12 @@ namespace SE.Runtime.Military
                 }
                 // 2026-11-20 tank pass: both tanks are drawn 25% larger (the server hitbox is unchanged)
                 float sc = vehicleScale * (kind == Kind.Tank || kind == Kind.AutoTank ? TankVisualScale : 1f);
+                attView = view; attPosture = (int)((u.Flags >> 17) & 7);   // hull attitude for the merged LOD (UnitRenderer.Vehicles.cs)
                 if (KitBegin(s, kind, p, sc, body, team, u.Motion.Equipment)) continue;   // upgrade kit; the engineer's utility car (UnitRenderer.UpgradeKit.cs)
                 if (kind == Kind.Launcher) LauncherStep(s, u.Flags, moving);   // pod and stabilisers (UnitRenderer.Launcher.cs)
-                if (close && kind != Kind.Infantry && kind != Kind.Mortar && kind != Kind.Exo && !IsAir(kind))
+                if (closeVehicle && kind != Kind.Infantry && kind != Kind.Mortar && kind != Kind.Exo && !IsAir(kind))
                 {
-                    AddVehicle(kind, s, p, sc, body, team, shotAge, view, moving, u.Motion.Equipment);
+                    AddVehicle(kind, s, p, sc, body, team, shotAge, view, moving, u.Motion.Equipment, (int)((u.Flags >> 17) & 7));
                     if (kind == Kind.FieldGun) AddCrew(u.Id, p, yaw[s], 3, body, time, view, x, z);
                     continue;
                 }
@@ -514,76 +675,92 @@ namespace SE.Runtime.Military
                         bool keepValid = keptArmor >= 0 && keptArmor < store.SlotCount && store.Records[keptArmor].InUse && coverBlend[s] > 0f && !moving;
                         coverArmor[s] = underFire && !moving && kind != Kind.Mortar ? FindCoverArmor(s, u.Owner, store, grid) : keepValid ? keptArmor : -1;
                         int deployHint = (u.Flags & DeployedFlag) != 0 ? 2 : (u.Flags & SettingUpFlag) != 0 ? 1 : 0;
-                        AddSquad(s, u.Id, kind, p, yaw[s], close ? 2 : 1, moving, target > 0 || shotAge < 2.4f, time, dt, shotAge, body, ground, view, x, z, u.Motion.Equipment,
-                            (u.Flags & 256) != 0, underFire, threat, deployHint, AliveMen(s, u.Id, u.Hp));
+                        if (emitting && !close)   // B1: simple figures built by the Burst emitter (UnitRenderer.Emit.cs SquadJob)
+                            PushSquad(s, u.Id, kind, x, z, ground, yaw[s], moving, target > 0 || shotAge < 2.4f, shotAge, body, u.Motion.Equipment,
+                                (u.Flags & 256) != 0, underFire, threat, deployHint, AliveMen(s, u.Id, u.Hp), (u.Flags >> 17) & 7, (u.Flags >> 20) & 3, view);
+                        else
+                            AddSquad(s, u.Id, kind, p, yaw[s], close ? 2 : 1, moving, target > 0 || shotAge < 2.4f, time, dt, shotAge, body, ground, view, x, z, u.Motion.Equipment,
+                                (u.Flags & 256) != 0, underFire, threat, deployHint, AliveMen(s, u.Id, u.Hp), (u.Flags >> 17) & 7, (u.Flags >> 20) & 3);
                         break;
                     }
                     case Kind.Tank:
                     case Kind.AutoTank:
                     case Kind.SpGun:
                     {
+                        if (MergedVehicle(kind, s, p, sc, body, team, shotAge)) break;   // merged LOD (UnitRenderer.MergedLods.cs)
                         float k = kind == Kind.AutoTank ? 1.18f : 1f;
                         var tint = kind == Kind.AutoTank ? new float4(body.xyz, 0.05f) : body;
                         bool auto = kind == Kind.AutoTank;
-                        batches[(int)(auto ? Model.AutoHull : Model.Hull)].Add(T(p, yaw[s], new float3(sc * k * .64f, sc * k, sc * k * 1.12f), tint));   // true proportions (see AddVehicle)
-                        batches[(int)(auto ? Model.AutoTurret : Model.Turret)].Add(T(p + RecoilOffset(turret[s], BarrelRecoil(kind, shotAge) * .4f * sc * k), turret[s], new float3(sc * k * .8f, sc * k, sc * k * (kind == Kind.SpGun ? 1.5f : 1f)), tint));   // recoil: UnitRenderer.Recoil.cs
+                        Put(auto ? Model.AutoHull : Model.Hull, p, yaw[s], new float3(sc * k * .64f, sc * k, sc * k * 1.12f), tint);   // true proportions (see AddVehicle)
+                        Put(auto ? Model.AutoTurret : Model.Turret, p + RecoilOffset(turret[s], BarrelRecoil(kind, shotAge) * .4f * sc * k), turret[s], new float3(sc * k * .8f, sc * k, sc * k * (kind == Kind.SpGun ? 1.5f : 1f)), tint);   // recoil: UnitRenderer.Recoil.cs
                         break;
                     }
                     case Kind.Apc:
-                        batches[(int)Model.Apc].Add(T(p, yaw[s], new float3(sc), body));
+                        if (MergedVehicle(kind, s, p, sc, body, team, shotAge)) break;
+                        Put(Model.Apc, p, yaw[s], new float3(sc), body);
                         break;
                     case Kind.Ifv:
+                        if (MergedVehicle(kind, s, p, sc, body, team, shotAge)) break;
                         // operational zoom: a shorter, taller tank hull under a small turret (the IFV mesh is drawn close up)
-                        batches[(int)Model.Hull].Add(T(p, yaw[s], new float3(sc * .64f, sc * 1.12f, sc * 1.0f), body));
-                        batches[(int)Model.Turret].Add(T(p + new float3(0, sc * .06f, 0), turret[s], new float3(sc * .55f, sc * .8f, sc * .62f), body));
+                        Put(Model.Hull, p, yaw[s], new float3(sc * .64f, sc * 1.12f, sc * 1.0f), body);
+                        Put(Model.Turret, p + new float3(0, sc * .06f, 0), turret[s], new float3(sc * .55f, sc * .8f, sc * .62f), body);
                         break;
                     case Kind.ArmoredCar:
                     {
+                        if (MergedVehicle(kind, s, p, sc, body, team, shotAge)) break;
                         // the gun truck at true scale (as close up), its roof mount turning on the ring
-                        batches[(int)Model.Car].Add(T(p, yaw[s], new float3(sc), body));
+                        Put(Model.Car, p, yaw[s], new float3(sc), body);
                         var ringAt = MapSpace.W(p) + math.rotate(quaternion.RotateY(MapSpace.Yaw(yaw[s])), CarRing * sc);
-                        batches[(int)Model.CarGun].Add(InstanceData.TRS(ringAt, quaternion.RotateY(MapSpace.Yaw(turret[s])), new float3(sc), body));
+                        PutQ(Model.CarGun, ringAt, quaternion.RotateY(MapSpace.Yaw(turret[s])), new float3(sc), body);
                     }
                         break;
                     case Kind.Buggy:
-                        batches[(int)Model.Buggy].Add(T(p, yaw[s], new float3(sc * 0.75f), body));
+                        if (MergedVehicle(kind, s, p, sc, body, team, shotAge)) break;
+                        Put(Model.Buggy, p, yaw[s], new float3(sc * 0.75f), body);
                         break;
                     case Kind.Truck:
-                        batches[(int)Model.Truck].Add(T(p, yaw[s], new float3(sc * 0.9f), body));
+                        if (MergedVehicle(kind, s, p, sc, body, team, shotAge)) break;
+                        Put(Model.Truck, p, yaw[s], new float3(sc * 0.9f), body);
                         break;
                     case Kind.FieldGun:
-                        batches[(int)Model.Gun].Add(T(p + RecoilOffset(yaw[s], BodyRecoil(kind, shotAge) * sc), yaw[s], new float3(sc * 0.85f), body));   // recoil: UnitRenderer.Recoil.cs
-                        if (level == 2) AddCrew(u.Id, p, yaw[s], 3, body, time, view, x, z);
+                        if (!MergedVehicle(kind, s, p, sc, body, team, shotAge))
+                            Put(Model.Gun, p + RecoilOffset(yaw[s], BodyRecoil(kind, shotAge) * sc), yaw[s], new float3(sc * 0.85f), body);   // recoil: UnitRenderer.Recoil.cs
+                        if (level == 2 && eyeDistSq < fullD2) AddCrew(u.Id, p, yaw[s], 3, body, time, view, x, z);
                         break;
                     case Kind.Launcher:
-                        batches[(int)Model.Launcher].Add(T(p, yaw[s], new float3(sc), body));
+                        if (MergedVehicle(kind, s, p, sc, body, team, shotAge)) break;   // pod lowered only (else the stand-in and its rig)
+                        Put(Model.Launcher, p, yaw[s], new float3(sc), body);
                         AddLauncherRig(s, MapSpace.W(p), quaternion.RotateY(MapSpace.Yaw(yaw[s])), sc, body, true);
                         break;
                     case Kind.AirDefense:
-                        batches[(int)Model.Truck].Add(T(p, yaw[s], new float3(sc * 0.95f), body));
-                        batches[(int)Model.Turret].Add(T(p + new float3(0, sc * 0.05f, 0), turret[s], new float3(sc * 0.6f, sc * 0.6f, sc * 0.4f), body));
+                        if (MergedVehicle(kind, s, p, sc, body, team, shotAge)) break;
+                        Put(Model.Truck, p, yaw[s], new float3(sc * 0.95f), body);
+                        Put(Model.Turret, p + new float3(0, sc * 0.05f, 0), turret[s], new float3(sc * 0.6f, sc * 0.6f, sc * 0.4f), body);
                         break;
                     default:
-                        AddAircraft(kind, s, u.Id, p, level, close, time, body, u.Motion.Present ? Mathf.Max(0f, airAlt[s]) : -1f);
+                        AddAircraft(kind, s, u.Id, p, level, closeVehicle, time, AtlasAir(kind) ? TeamMarking(team) : body, u.Motion.Present ? Mathf.Max(0f, airAlt[s]) : -1f);
                         break;
                 }
                 OperationalKit(kind, s, p, sc, u.Motion.Equipment, level);   // UnitRenderer.UpgradeKit.cs
             }
+            if (emitting) { FinishEmit(view, time, dt); emitting = false; }   // B1: squads, sort, one append per batch half
             BuildingGlyphs(structures, world, civColor, camX, focus, camDist, time);   // §37 building-type cards (UnitRenderer.BuildingGlyphs.cs)
             DrawCasualties(time, world, focus, camDist);
             long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
             foreach (var b in batches) b.Upload();
             foreach (var b in details) b.Upload();
             foreach (var b in soldiers) b?.Upload();
+            UploadMerged();
             UploadReadability();
             long t3 = System.Diagnostics.Stopwatch.GetTimestamp();
             double f = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             PositionsMs = (t1 - t0) * f; BuildMs = (t2 - t1) * f; UploadMs = (t3 - t2) * f;
             Drawn = drawn;
             int inst = 0;
-            foreach (var b in batches) inst += b.Count;
-            foreach (var b in details) inst += b.Count;
-            foreach (var b in soldiers) if (b != null) inst += b.Count;
+            foreach (var b in batches) inst += b.TotalCount;
+            foreach (var b in details) inst += b.TotalCount;
+            foreach (var b in soldiers) if (b != null) inst += b.TotalCount;
+            inst += MergedInstances();
             inst += ReadabilityInstances();
             Instances = inst;
             // forget shots nobody remembers any more
@@ -593,6 +770,8 @@ namespace SE.Runtime.Military
 
         // Rigged figure poses. Auto picks walk / run / aim / fire / idle from motion and combat.
         const int PoseAuto = 0, PoseKneel = 1, PoseDeploy = 2, PoseHop = 3, PoseDash = 4;
+        // 2026-12-12 (docs/art/ANIMATION.md §5): server postures and suppression, and engineers at work
+        const int PoseProne = 5, PoseCrawl = 6, PoseCower = 7, PoseRetreat = 8, PoseDive = 9, PoseWork = 10;
 
         /// <summary>The friendly armoured vehicle (slot) close to this squad and still enough to shelter behind, or -1.</summary>
         int FindCoverArmor(int s, int owner, UnitStore store, HexGrid grid)
@@ -634,17 +813,19 @@ namespace SE.Runtime.Military
         /// </summary>
         unsafe void AddSquad(int slot, int id, Kind kind, float3 p, float facing, int level, bool moving, bool fighting, float time,
             float dt, float shotAge, float4 body, float ground, SE.Core.World.TerrainView view, float x, float z, int equipment, bool assisting,
-            bool underFire, float2 threat, int deployHint, int alive = 6)
+            bool underFire, float2 threat, int deployHint, int alive = 6, int posture = 0, int suppression = 0)
         {
             // up close every man of the squad at full strength has his place and the fallen are left out (the rest
             // keep theirs); further out a few stand for the squad
             int full = Math.Max(1, Math.Min(MaxFigures, (int)menMax[slot]));
             alive = Math.Max(1, Math.Min(full, alive));
-            int figures = level == 2 ? full : Math.Min(alive, kind == Kind.Exo ? 2 : 4);
+            // further out a few simple figures stand for the squad (scale phase 2: how many follows the graphics settings)
+            int figures = level == 2 ? full : Math.Min(alive, kind == Kind.Exo ? Math.Min(2, squadFigureCap) : squadFigureCap);
             float scale = kind == Kind.Exo ? WorldScale.Soldier * 1.20f : WorldScale.Soldier;
             spread[slot] = Mathf.Lerp(spread[slot], fighting ? 1f : 0f, 1f - Mathf.Exp(-dt * 3.5f));
             int known = BeginFigures(slot, figures);   // per-soldier motion state (UnitRenderer.Infantry.cs)
-            float rigCycle = kind == Kind.Exo ? .068f : .056f;
+            if (posture != postureSeen[slot]) { postureSeen[slot] = posture; postureAt[slot] = time; }
+            float rigCycle = RigCycleUnit * scale;   // ground per turn of a man's rig phase (AddRigged locks each gait clip to it)
             math.sincos(facing, out float sn, out float cs);
             bool trench = TryTrenchFrame(view, x, z, out float trenchX, out float trenchZ, out float trenchDirX, out float trenchDirZ, out float trenchFacing, out float trenchBlend);
             var model = kind == Kind.Exo ? Model.Exo : Model.Soldier;
@@ -682,22 +863,29 @@ namespace SE.Runtime.Military
             var across = new float2(threat.y, -threat.x);
             float threatYaw = Mathf.Atan2(threat.x, threat.y);
             bool reloadCycle = shotCounts.TryGetValue(id, out int shots) && shots > 0 && shots % 8 == 0;
+            // loose squads (UnitRenderer.Formation.cs): halted at ease they loosen into a knot; the file bends along the trail
+            float settle = moving || fighting ? 0f : math.smoothstep(.6f, 2.5f, stillFor[slot]);
+            float squadSpeed = math.sqrt(sqVx[slot] * sqVx[slot] + sqVz[slot] * sqVz[slot]);
+            float squadReach = SquadReach(RingReach(slot), spread[slot], cover);   // in contact the men fan out past the ring (Formation.cs)
+            fixed (float* trailRing = trailYaw, trailTime = trailAt)
+            {
+            TrailStep(trailRing, trailTime, slot, facing, time, known == 0);
+            float3* obs = stackalloc float3[MaxObstacles];
+            int nObs;
+            fixed (int* ah = avoidHead, an = avoidNext) fixed (float* ar = avoidRadius, avx = avoidX, avz = avoidZ)
+                nObs = GatherObstacles(slot, sqX[slot], sqZ[slot], ah, an, ar, avx, avz, view.Period, view.Wrap != 0, obs);
             for (int f = 0; f < figures; f++)
             {
                 if (level == 2 && alive < full && Fallen(f, id, full, alive)) continue;   // a casualty: his place stays empty
-                // both formations are centred on the squad's position and sized to stand inside its fixed team ring
-                // (SquadRingReach): a column in pairs, or a staggered double line when fighting
-                int rows = (figures + 1) / 2;
-                float rowGap = Mathf.Min(.122f, 2f * (SquadRingReach - .06f) / Mathf.Max(1, rows - 1));
-                float2 column = new float2(f % 2 == 0 ? -.057f : .057f, ((rows - 1) * .5f - f / 2) * rowGap);
-                float colGap = Mathf.Min(.087f, 2f * (SquadRingReach - .045f) / Mathf.Max(1, figures - 1));
-                float2 line = new float2((f - (figures - 1) * .5f) * colGap, (f % 2 == 0 ? .0335f : -.0335f));
-                float2 o = math.lerp(column, line, spread[slot]) * (level == 2 ? 1f : 1.25f);
-                // jitter so squads never look stamped
-                float j = (id * 7 + f * 13) % 17 / 17f - 0.5f;
-                o += new float2(j * 0.04f, -j * 0.03f);
+                // centred on the squad's position and sized to stand inside its fixed team ring (SquadRingReach): a loose
+                // file on the move, a ragged firing line when fighting, a knot at ease; every man wanders about his place
+                float2 o = SquadSlot(f, figures, id, spread[slot], settle, time, math.max(SquadRingReach, squadReach)) * (level == 2 ? 1f : 1.25f);
+                float j = (id * 7 + f * 13) % 17 / 17f - 0.5f;   // per-man facing spread (below)
                 if (mortar && setup > 0f) o = math.lerp(o, CrewSpot(f), setup);
-                float ox = o.x * cs + o.y * sn, oz = -o.x * sn + o.y * cs;
+                // the men behind the centre turn where the squad turned (its heading when it was where they are)
+                float slotYaw = TrailFacing(trailRing, trailTime, slot, facing, time, math.max(0f, -o.y) / math.max(.04f, squadSpeed) * (1f - spread[slot]));
+                math.sincos(slotYaw, out float ssn, out float scs);
+                float ox = o.x * scs + o.y * ssn, oz = -o.x * ssn + o.y * scs;
                 float fx = x + ox, fz = z + oz;
                 int seed = id * 31 + f * 7;
                 float order = Trait(seed, 12);   // who reacts first
@@ -721,7 +909,7 @@ namespace SE.Runtime.Military
                     for (int c = 0; c < 4; c++)
                     {
                         float a = turn + c * 1.5708f;
-                        float cdx = Mathf.Sin(a) * .065f, cdz = Mathf.Cos(a) * .065f;
+                        float cdx = Mathf.Sin(a) * .085f, cdz = Mathf.Cos(a) * .085f;   // motion pass 3: a longer dash (the reach opens in contact)
                         float score = view.GroundHeight(fx + cdx, fz + cdz) + (cdx * threat.x + cdz * threat.y) * .03f;
                         if (score < bestScore) { bestScore = score; bestX = cdx; bestZ = cdz; }
                     }
@@ -755,11 +943,13 @@ namespace SE.Runtime.Military
                 // every man stands inside the squad's fixed team ring (cover dashes, trench places and the slide out of
                 // walls included): pulled straight in toward the centre if he would stand beyond it
                 {
-                    float rx = fx - x, rz = fz - z, r2 = rx * rx + rz * rz, reach = RingReach(slot);
+                    float rx = fx - x, rz = fz - z, r2 = rx * rx + rz * rz, reach = squadReach;
                     if (r2 > reach * reach) { float k = reach / math.sqrt(r2); fx = x + rx * k; fz = z + rz * k; }
+                    // and steps round a vehicle or another squad standing in his way (UnitRenderer.Formation.cs)
+                    if (nObs > 0 && trenchBlend < .5f) { float ax = fx - x, az = fz - z; AvoidObstacles(ref ax, ref az, obs, nObs, seed); fx = x + ax; fz = z + az; }
                 }
                 // each man moves to that place on a spring of his own, on his own gait (UnitRenderer.Infantry.cs)
-                var gait = FollowFigure(slot, f, seed, known, x, z, ref fx, ref fz, RingReach(slot), rigCycle, dt, time, out float rigStride, out float rigPhase);
+                var gait = FollowFigure(slot, f, seed, known, x, z, ref fx, ref fz, squadReach, rigCycle, dt, time, out float rigStride, out float rigPhase);
                 float fy = level == 2 || trench ? view.GroundHeight(fx, fz) : ground;
                 // manning a trench: stood on its floor between the parapet and the parados, facing the enemy side. Each
                 // man drops in on his own beat with a little hop. 2026-11-18: the trench floor is the shared ground itself
@@ -770,7 +960,7 @@ namespace SE.Runtime.Military
                 bool hopping = trenchShift && drop > .02f && drop < .98f;
                 float hopLift = hopping ? Mathf.Sin(drop * Mathf.PI) * .012f : 0f;
                 var foot = new float3(fx, trench ? fy + bowl * (1f - stand) + .004f * stand + hopLift : Mathf.Max(fy, ground - 0.05f), fz);
-                float figureFacing = stand > .5f ? trenchFacing + j * .25f : facing + j * .20f;
+                float figureFacing = stand > .5f ? trenchFacing + j * .25f : facing + j * .20f + settle * (Trait(seed, 44) - .5f) * 1.8f;   // at ease each man faces his own way
                 int pose = PoseAuto;
                 float poseTime = 0f;
                 if (!moving)
@@ -792,6 +982,20 @@ namespace SE.Runtime.Military
                     }
                     else if (myCover >= .98f) { pose = PoseKneel; figureFacing = threatYaw + j * .15f; }
                     else if (fighting && stand < .5f && Trait(seed, 14) < .35f) pose = PoseKneel;
+                    else if (assisting && kind == Kind.Infantry) pose = PoseWork;   // an engineer building or repairing
+                }
+                // the server's posture and suppression (unit flags bits 17-21, docs/art/ANIMATION.md §5) win over the
+                // client's own derivation, except a trench hop and a mortar crew at its tube; each man reacts on his own beat
+                // (UnitRenderer.Posture.cs, shared with the Burst SquadJob: prone by drawn speed, per-man blast reactions)
+                float hitAge = time - hitAt[slot];
+                if (pose != PoseHop && pose != PoseDeploy && (posture != 0 || suppression >= 3))
+                {
+                    int before = pose;
+                    float flinch = -1f;
+                    if (LegacyPosture) pose = before = LegacyPostureReaction(pose, posture, suppression, moving, time, time - postureAt[slot], order, ref poseTime);
+                    else pose = PostureReaction(pose, posture, suppression, moving, squadSpeed, time - postureAt[slot], order, seed, ref poseTime, out flinch);
+                    if (pose == PoseDash && before != PoseDash) poseTime = time * 1.45f + order;   // the dash's clock when he is not moving himself
+                    if (flinch >= 0f && flinch < hitAge) hitAge = flinch;
                 }
                 // turned at an eased, limited rate; along his own path when free to (UnitRenderer.Infantry.cs)
                 figureFacing = SteerFigure(slot, f, seed, figureFacing, pose == PoseAuto && !fighting && stand < .5f && !(mortar && setup > .05f),
@@ -799,7 +1003,7 @@ namespace SE.Runtime.Military
                 if (level == 2)
                 {
                     AddFigure(torsoOf[slot], foot, figureFacing, scale, body, rigStride, Mathf.Max(spread[slot], stand * .6f),
-                        rigPhase, shotAge, equipment, view, assisting, reloadCycle, seed, pose, poseTime, gait);
+                        rigPhase, shotAge, equipment, view, assisting, reloadCycle, seed, pose, poseTime, gait, slot * MaxFigures + f, hitAge);
                     if (mortar && f == 0 && setup < .15f)
                     {
                         // packed: the tube rides on the loader's back
@@ -811,10 +1015,11 @@ namespace SE.Runtime.Military
                 else
                     // too small for helmets and shoulders to read: the simple figure carries the team colour itself
                 {
-                    AddSimpleFigure(model, foot, figureFacing + j * 0.1f, scale, new float4(math.lerp(body.xyz, figureTeam, .45f), 0), gait);
+                    AddSimpleFigure(model, foot, figureFacing + j * 0.1f, scale, SimpleFigureColor(body, figureTeam), gait);
                     SimpleKit(foot, figureFacing + j * 0.1f, scale, equipment, torsoOf[slot]);   // UnitRenderer.UpgradeKit.cs
                 }
             }
+            }   // fixed (trail)
             if (mortar && level == 2 && setup > .15f)
             {
                 // the tube is laid on the ground, then raised on its baseplate and bipod; each round kicks it down
@@ -877,6 +1082,9 @@ namespace SE.Runtime.Military
         /// speed changes), the firing clip on a fresh shot, aiming while engaged, otherwise idle breathing
         /// and scanning. Per-figure offsets keep a squad from moving in lockstep.
         /// </summary>
+        /// <summary>The rigged gait phase advances one turn per this many rig units of ground (x the figure scale).</summary>
+        const float RigCycleUnit = .8f;
+
         static float Trait(int seed, int k) => math.frac(math.sin(seed * 12.9898f + k * 78.233f) * 43758.5453f);
 
         /// <summary>
@@ -885,78 +1093,199 @@ namespace SE.Runtime.Military
         /// brings his rifle up when nothing is happening, and how quickly he reacts to a volley (so a squad's
         /// shots ripple instead of firing as one). Kit from the barracks upgrades is worn on the body.
         /// </summary>
+        /// <summary>A stance's clip this frame: its shot after his reaction delay, its reload after a magazine's worth of shots, else the hold.</summary>
+        static SoldierRig.Clip Stance(SoldierRig.Clip hold, SoldierRig.Clip fire, SoldierRig.Clip reload, bool firing, bool reloading, float shotAge,
+            float reaction, float reloadAt, SoldierRig rig)
+        {
+            if (firing) return fire;
+            if (reloading && shotAge - reloadAt < rig.Duration(reload)) return reload;
+            return hold;
+        }
+
         void AddRigged(int role, float3 foot, float facing, float scale, float4 color, float stride, float aim, float phase, float shotAge, int seed = 0, int equipment = 0,
-            int pose = PoseAuto, float poseTime = 0f)
+            int pose = PoseAuto, float poseTime = 0f, int fig = -1, bool reloadCycle = false, float hitAge = -1f, in TerrainView groundView = default)
         {
             var rig = rigs[role];
+            equipment |= DebugKit;
             float height = .95f + Trait(seed, 1) * .11f, build = .96f + Trait(seed, 2) * .09f;
-            float cadence = .92f + Trait(seed, 3) * .16f, reaction = Trait(seed, 4) * .22f;
-            float cycle = phase / (2 * Mathf.PI) * cadence;
-            float now = Time.time + Trait(seed, 5) * 40f;
-            float frame;
+            // per-man look (art 2026-12-13): the shader reads his seed from the height-to-build ratio of the instance scale,
+            // snapped to 1/2000 so it survives rotation exactly (InstancedLit SE_ManSeed: skin tone, kit and variant parts)
+            height = build * ((math.floor(height / build * 2000f) + .5f) / 2000f);
+            float reaction = Trait(seed, 4) * .22f;
+            // gaits are locked to the ground (2026-12-13, run skating): phase advances one turn per RigCycleUnit x scale of
+            // ground; each clip plays one loop per its own baked travel, scaled by his build (the instance x/z scale), so the
+            // planted foot stays put at any speed and in every gait (taller, broader men take longer strides, fewer of them)
+            float cycle = phase / (2 * Mathf.PI);
+            float Locked(SoldierRig.Clip c) { float t = SoldierRig.Travel(rig.Resolve(c)); return t > 0f ? cycle * RigCycleUnit / (t * build) : cycle; }
+            float clock = Time.time, now = clock + Trait(seed, 5) * 40f;
+            float frame, layer = -1f;   // layer: an upper-body clip frame over the main one (fire on the move, flinch)
+            int key;                    // which clip is showing (a change starts a crossfade)
             float look = 0;
-            // kit offsets follow the torso down when he kneels or leans over the tube
+            // kit offsets follow the torso down when he kneels or leans over the tube; prone men carry none
             float kitDrop = 0f, kitForward = 0f, kitLean = 0f;
-            switch (pose)
+            bool kit = true;
+            // the stance he is in, and a transition clip when it changes (docs/art/ANIMATION.md §3, §5)
+            int stance = pose == PoseKneel || pose == PoseDeploy || pose == PoseWork || pose == PoseCower ? 1
+                : pose == PoseProne || pose == PoseCrawl || pose == PoseDive ? 2 : 0;
+            int trans = -1;
+            if (fig >= 0)
+            {
+                if (figStance[fig] < 0) figStance[fig] = stance;
+                else if (figStance[fig] != stance)
+                {
+                    figTrans[fig] = (int)(stance == 2 ? (pose == PoseDive ? SoldierRig.Clip.Dive : SoldierRig.Clip.ToProne)
+                        : figStance[fig] == 2 ? SoldierRig.Clip.FromProne : stance == 1 ? SoldierRig.Clip.ToKneel : SoldierRig.Clip.FromKneel);
+                    figTransAt[fig] = clock; figStance[fig] = stance;
+                }
+                trans = figTrans[fig];
+                if (trans >= 0 && clock - figTransAt[fig] >= rig.Duration((SoldierRig.Clip)trans)) trans = figTrans[fig] = -1;
+            }
+            bool firing = aim > .25f && shotAge >= reaction && shotAge < reaction + rig.Duration(SoldierRig.Clip.Fire);
+            float reloadAt = reaction + .35f;
+            bool reloading = reloadCycle && shotAge >= reloadAt;   // the clip itself ends the window
+            if (trans >= 0)
+            {
+                frame = rig.Frame((SoldierRig.Clip)trans, clock - figTransAt[fig]);
+                key = 100 + trans;
+                kit = stance != 2 && trans != (int)SoldierRig.Clip.FromProne;
+            }
+            else switch (pose)
             {
                 case PoseDash:
-                    frame = rig.Cycle(SoldierRig.Clip.Run, poseTime);
+                    // on the move his strides are locked to the ground he covers (UnitRenderer.Posture.cs DashLock); a dash
+                    // on the spot (cover shuffle with no motion yet) runs on its own clock
+                    frame = rig.Cycle(SoldierRig.Clip.Dash, stride > .08f && !LegacyPosture ? Locked(SoldierRig.Clip.Dash) : poseTime); key = (int)SoldierRig.Clip.Dash;
+                    break;
+                case PoseRetreat:
+                    frame = rig.Cycle(SoldierRig.Clip.Retreat, Locked(SoldierRig.Clip.Retreat)); key = (int)SoldierRig.Clip.Retreat;   // two strides per clip
                     break;
                 case PoseHop:
-                    frame = rig.Has(SoldierRig.Clip.Hop) ? rig.Frame(SoldierRig.Clip.Hop, poseTime * rig.Duration(SoldierRig.Clip.Hop)) : rig.Cycle(SoldierRig.Clip.Walk, poseTime);
+                    frame = rig.Frame(SoldierRig.Clip.Hop, poseTime * rig.Duration(SoldierRig.Clip.Hop)); key = (int)SoldierRig.Clip.Hop;
                     break;
                 case PoseKneel:
-                    frame = rig.Has(SoldierRig.Clip.Kneel) ? rig.Frame(SoldierRig.Clip.Kneel, now * (.8f + Trait(seed, 6) * .4f)) : rig.Frame(SoldierRig.Clip.Aim, now);
+                {
+                    var c = Stance(SoldierRig.Clip.Kneel, SoldierRig.Clip.KneelFire, SoldierRig.Clip.KneelReload, firing, reloading, shotAge, reaction, reloadAt, rig);
+                    frame = c == SoldierRig.Clip.Kneel ? rig.Frame(c, now * (.8f + Trait(seed, 6) * .4f)) : rig.Frame(c, shotAge - (c == SoldierRig.Clip.KneelFire ? reaction : reloadAt));
+                    key = (int)c;
                     if (rig.Has(SoldierRig.Clip.Kneel)) { kitDrop = .19f; kitLean = .1f; }
                     look = Mathf.Sin(now * .3f) * .04f;
                     break;
+                }
+                case PoseProne:
+                case PoseDive:
+                {
+                    if (pose == PoseDive && poseTime < rig.Duration(SoldierRig.Clip.Dive)) { frame = rig.Frame(SoldierRig.Clip.Dive, poseTime); key = (int)SoldierRig.Clip.Dive; kit = false; break; }
+                    var c = Stance(SoldierRig.Clip.Prone, SoldierRig.Clip.ProneFire, SoldierRig.Clip.ProneReload, firing, reloading, shotAge, reaction, reloadAt, rig);
+                    frame = c == SoldierRig.Clip.Prone ? rig.Frame(c, now * (.8f + Trait(seed, 6) * .4f)) : rig.Frame(c, shotAge - (c == SoldierRig.Clip.ProneFire ? reaction : reloadAt));
+                    key = (int)c; kit = !rig.Has(SoldierRig.Clip.Prone);
+                    break;
+                }
+                case PoseCrawl:
+                    frame = rig.Cycle(SoldierRig.Clip.Crawl, LegacyPosture ? cycle * 1.6f : Locked(SoldierRig.Clip.Crawl)); key = (int)SoldierRig.Clip.Crawl; kit = !rig.Has(SoldierRig.Clip.Crawl);
+                    break;
+                case PoseCower:
+                    frame = rig.Frame(SoldierRig.Clip.Cower, now * (.9f + Trait(seed, 6) * .2f)); key = (int)SoldierRig.Clip.Cower;
+                    if (rig.Has(SoldierRig.Clip.Cower)) { kitDrop = .24f; kitForward = .05f; kitLean = .65f; }
+                    break;
+                case PoseWork:
+                    frame = rig.Frame(SoldierRig.Clip.Work, now * (.9f + Trait(seed, 6) * .25f)); key = (int)SoldierRig.Clip.Work;
+                    if (rig.Has(SoldierRig.Clip.Work)) { kitDrop = .19f; kitForward = .04f; kitLean = .45f; }
+                    break;
                 case PoseDeploy:
-                    frame = rig.Has(SoldierRig.Clip.Deploy) ? rig.Frame(SoldierRig.Clip.Deploy, now * (.9f + Trait(seed, 6) * .2f)) : rig.Frame(SoldierRig.Clip.Aim, now);
+                    frame = rig.Frame(SoldierRig.Clip.Deploy, now * (.9f + Trait(seed, 6) * .2f)); key = (int)SoldierRig.Clip.Deploy;
                     if (rig.Has(SoldierRig.Clip.Deploy)) { kitDrop = .21f; kitForward = .04f; kitLean = .5f; }
                     break;
                 default:
-                    if (stride > .08f) frame = rig.Cycle(stride > .72f ? SoldierRig.Clip.Run : SoldierRig.Clip.Walk, cycle);
-                    else if (shotAge >= reaction && shotAge < reaction + .2f && aim > .25f) frame = rig.Frame(SoldierRig.Clip.Fire, shotAge - reaction);
-                    else if (aim > .25f) { frame = rig.Frame(SoldierRig.Clip.Aim, now * (.8f + Trait(seed, 6) * .4f)); look = Mathf.Sin(now * .35f) * .05f; }
+                    if (stride > .08f)
+                    {
+                        // advancing while engaged: weapon up (walk_aim), each shot layered over the upper body
+                        bool advance = aim > .25f && stride <= .72f && rig.Has(SoldierRig.Clip.WalkAim);
+                        var gaitClip = stride > .72f ? SoldierRig.Clip.Run : advance ? SoldierRig.Clip.WalkAim : SoldierRig.Clip.Walk;
+                        frame = rig.Cycle(gaitClip, Locked(gaitClip)); key = (int)gaitClip;
+                        if (advance && firing) layer = rig.Frame(SoldierRig.Clip.Fire, shotAge - reaction);
+                    }
+                    else if (aim > .25f)
+                    {
+                        var c = Stance(SoldierRig.Clip.Aim, SoldierRig.Clip.Fire, SoldierRig.Clip.Reload, firing, reloading, shotAge, reaction, reloadAt, rig);
+                        frame = c == SoldierRig.Clip.Aim ? rig.Frame(c, now * (.8f + Trait(seed, 6) * .4f)) : rig.Frame(c, shotAge - (c == SoldierRig.Clip.Fire ? reaction : reloadAt));
+                        key = (int)c;
+                        if (c == SoldierRig.Clip.Aim) look = Mathf.Sin(now * .35f) * .05f;
+                    }
                     else
                     {
-                        // at ease: calm idle; the head and shoulders only drift a little, slowly (no scanning, no rifle raising)
-                        frame = rig.Frame(SoldierRig.Clip.Idle, now * (.85f + Trait(seed, 8) * .3f));
+                        // at ease: calm idle, now and then looking around or checking his weapon (each man on his own
+                        // schedule, re-picked every 9-15 s); the head and shoulders only drift a little
+                        float span = 9f + 6f * Trait(seed, 16);
+                        float pick = Trait(seed * 7 + (int)(now / span), 17);
+                        var c = pick < .6f ? SoldierRig.Clip.Idle : pick < .8f ? SoldierRig.Clip.IdleLook : SoldierRig.Clip.IdleCheck;
+                        frame = rig.Frame(c, now * (.85f + Trait(seed, 8) * .3f));
+                        key = (int)rig.Resolve(c);
                         look = Mathf.Sin(now * (.05f + Trait(seed, 9) * .04f)) * .07f;
                     }
                     break;
             }
+            // hit but alive: a flinch over the upper body (most men; never over a transition or a dive)
+            if (layer < 0f && trans < 0 && pose != PoseDive && hitAge >= 0f && hitAge < rig.Duration(SoldierRig.Clip.Flinch) && Trait(seed, 18) < .65f
+                && rig.Has(SoldierRig.Clip.Flinch))
+                layer = rig.Frame(SoldierRig.Clip.Flinch, hitAge);
+            // crossfade from the frame shown when the clip changed (0.2 s), else the upper-body layer
+            float frameB = 0f, weight = 0f;
+            bool upper = false;
+            if (fig >= 0)
+            {
+                if (figClip[fig] != key)
+                {
+                    if (figClip[fig] >= 0) { figFrom[fig] = figLast[fig]; figFadeAt[fig] = clock; } else figFadeAt[fig] = -10f;
+                    figClip[fig] = key;
+                }
+                figLast[fig] = frame;
+                float fade = 1f - (clock - figFadeAt[fig]) / .2f;
+                if (fade > 0f) { frameB = figFrom[fig]; weight = fade * fade * (3f - 2f * fade); }
+            }
+            if (weight <= .004f && layer >= 0f) { frameB = layer; weight = 1f; upper = true; }
             facing += look;
             var rot = quaternion.RotateY(MapSpace.Yaw(facing));
+            // lying down (prone, crawl, dive, and through to_prone / from_prone): along the ground's slope, never into it
+            // (UnitRenderer.Posture.cs LieOnGround; 2026-12-13, user: men sticking out of hillsides and clipping under them)
+            float lie = stance == 2 && trans < 0 ? 1f : 0f;
+            if (trans >= 0 && fig >= 0)
+            {
+                float t = math.saturate((clock - figTransAt[fig]) / math.max(.01f, rig.Duration((SoldierRig.Clip)trans)));
+                lie = trans == (int)SoldierRig.Clip.FromProne ? 1f - t : stance == 2 ? t : 0f;
+            }
+            if (lie > 0f && groundView.IsValid && !LegacyPosture) { rot = LieOnGround(groundView, foot, facing, scale * height, lie, false, out float lieY); foot.y = lieY; }
             var at = MapSpace.W(foot);
-            var figure = InstanceData.TRS(at, rot, new float3(scale * build, scale * height, scale * build), new float4(color.xyz, 2 + frame));
+            var figure = InstanceData.TRS(at, rot, new float3(scale * build, scale * height, scale * build), SoldierRig.Blend(color.xyz, frame, frameB, weight, upper));
             soldiers[role].Add(figure);
-            AddTeamGear(role, figure, frame);   // helmet and shoulders in the team colour
+            AddTeamGear(role, figure, frame, frameB, weight, upper);   // helmet and shoulders in the team colour
+            if (!kit) return;   // lying down: the worn kit plates follow a standing torso, so they are left off
             if ((equipment & (KitArmour | KitCamo)) != 0) RiggedKit(role, at, rot, scale * height, build, kitDrop, kitForward, kitLean, equipment, seed);   // UnitRenderer.UpgradeKit.cs
             if ((equipment & (32 | 64 | 128 | 256)) == 0) return;
             // barracks kit, worn on the torso (offsets in model units, ~1.02 tall)
             float s = scale * height;
-            var kit = new float4(.20f, .22f, .17f, 0);
+            var kitTint = new float4(.20f, .22f, .17f, 0);
             var torsoRot = kitLean != 0f ? math.mul(rot, quaternion.RotateX(kitLean)) : rot;
             float3 P(float x, float y, float z) => at + math.rotate(rot, new float3(x * build, y - kitDrop, z * build + kitForward) * s);
-            if ((equipment & 128) != 0)   // body armour: plate carrier front and back
+            // 2026-12-13 (art, the remodelled soldier already wears a plate carrier, pouches and a pack): the kit sits ON them.
+            if ((equipment & 128) != 0)   // body armour: a heavier front plate over the carrier's top and deltoid guards
             {
-                batches[(int)Model.Plate].Add(InstanceData.TRS(P(0, .66f, .085f), torsoRot, new float3(.20f, .21f, .045f) * s, kit));
-                batches[(int)Model.Plate].Add(InstanceData.TRS(P(0, .67f, -.09f), torsoRot, new float3(.19f, .20f, .04f) * s, kit));
-            }
-            if ((equipment & 32) != 0)    // grenades on the belt
+                batches[(int)Model.Plate].Add(InstanceData.TRS(P(0, .705f, .118f), torsoRot, new float3(.17f, .085f, .028f) * s, kitTint));
                 for (int g = -1; g <= 1; g += 2)
-                    batches[(int)Model.Plate].Add(InstanceData.TRS(P(g * .075f, .52f, .095f), torsoRot, new float3(.045f, .055f, .045f) * s, new float4(.26f, .30f, .20f, 0)));
-            if ((equipment & 64) != 0 && (role == 0 || role == 2 || role == 3) && Trait(seed, 10) < .5f)   // a disposable rocket slung across the back
-                batches[(int)Model.Plate].Add(InstanceData.TRS(P(.03f, .70f, -.15f), math.mul(torsoRot, quaternion.RotateZ(.55f)), new float3(.055f, .62f, .055f) * s, new float4(.30f, .33f, .24f, 0)));
-            if ((equipment & 256) != 0 && Trait(seed, 11) < .2f && pose != PoseDeploy)   // the squad's marksman: a long scope on his rifle
-                batches[(int)Model.Plate].Add(InstanceData.TRS(P(.06f, .83f, .30f), rot, new float3(.022f, .024f, .16f) * s, new float4(.12f, .12f, .12f, 0)));
+                    batches[(int)Model.Plate].Add(InstanceData.TRS(P(g * .158f, .735f, -.005f), math.mul(torsoRot, quaternion.RotateZ(-g * .38f)), new float3(.07f, .026f, .105f) * s, kitTint));
+            }
+            if ((equipment & 32) != 0)    // grenades clipped to the belt front
+                for (int g = -1; g <= 1; g += 2)
+                    batches[(int)Model.Plate].Add(InstanceData.TRS(P(g * .07f, .515f, .118f), torsoRot, new float3(.036f, .046f, .036f) * s, new float4(.26f, .30f, .20f, 0)));
+            if ((equipment & 64) != 0 && (role == 0 || role == 2 || role == 3) && Trait(seed, 10) < .5f)   // a disposable rocket strapped across the back of the pack
+                batches[(int)Model.Plate].Add(InstanceData.TRS(P(.03f, .69f, -.222f), math.mul(torsoRot, quaternion.RotateZ(.55f)), new float3(.048f, .56f, .048f) * s, new float4(.30f, .33f, .24f, 0)));
+            // the marksman's long scope is not drawn on the rig: the modelled carbine already carries an optic, and a box on
+            // the torso cannot follow the weapon through the clips (it floated above the muzzle)
         }
 
         unsafe void AddFigure(Detail torso, float3 foot, float facing, float scale, float4 color, float stride, float aim, float phase, float shotAge, int equipment, TerrainView groundView = default, bool assisting = false, bool reloadCycle = false, int seed = 0,
-            int pose = PoseAuto, float poseTime = 0f, in FigureGait gait = default)
+            int pose = PoseAuto, float poseTime = 0f, in FigureGait gait = default, int fig = -1, float hitAge = -1f)
         {
-            if (RigFor(torso, out int rigRole) != null) { AddRigged(rigRole, foot, facing, scale, color, stride, aim, phase, shotAge, seed, equipment, pose, poseTime); return; }
+            if (RigFor(torso, out int rigRole) != null) { AddRigged(rigRole, foot, facing, scale, color, stride, aim, phase, shotAge, seed, equipment, pose, poseTime, fig, reloadCycle, hitAge, groundView); return; }
             // the procedural figure: a full walk/run cycle on the soldier's own motion when AddSquad supplies it,
             // otherwise approximated from the pose (UnitRenderer.Infantry.cs)
             ProceduralFigure(torso, foot, facing, scale, color, stride, aim, phase, shotAge, equipment, groundView, assisting, reloadCycle, seed, pose, poseTime, gait);
@@ -986,44 +1315,15 @@ namespace SE.Runtime.Military
         }
 
         void AddVehicle(Kind kind, int slot, float3 p, float scale, float4 body, float4 team, float shotAge,
-            SE.Core.World.TerrainView view, bool moving, int equipment)
+            SE.Core.World.TerrainView view, bool moving, int equipment, int posture = 0)
         {
             float facing = yaw[slot];
             math.sincos(facing, out float sn, out float cs);
-            float h = scale * .43f;
-            float f = view.GroundHeight(p.x + sn * h, p.z + cs * h) - view.GroundHeight(p.x - sn * h, p.z - cs * h);
-            float r = view.GroundHeight(p.x + cs * h, p.z - sn * h) - view.GroundHeight(p.x - cs * h, p.z + sn * h);
-            float pitch = Mathf.Clamp(-f / (h * 2), -.25f, .25f);
-            float roll = Mathf.Clamp(r / (h * 2), -.24f, .24f);
             bool tracked = kind == Kind.Tank || kind == Kind.AutoTank || kind == Kind.SpGun || kind == Kind.Ifv;
-            // Weight: the hull rides a spring-damper suspension instead of snapping to the ground. Heavy tracked
-            // hulls are stiff and slow to settle; wheeled vehicles are softer and bounce. Acceleration squats the
-            // tail, braking dips the nose, turning leans the body outward, and the main gun rocks the hull back.
-            float dt = frameDt;
-            if (dt > 0f)
-            {
-                float accel = (speed[slot] - lastSpeed[slot]) / dt;
-                lastSpeed[slot] = speed[slot];
-                float targetPitch = pitch - Mathf.Clamp(accel * (tracked ? .010f : .016f), -.06f, .06f);
-                float targetRoll = roll + Mathf.Clamp(turnRate[slot] * speed[slot] * (tracked ? .05f : .09f), -.07f, .07f);
-                if (!moving) targetPitch += Mathf.Sin(Time.time * 31f + slot) * .0015f;   // idling engine shudder
-                float stiffness = tracked ? 55f : 75f, damping = tracked ? 11f : 7.5f;
-                if (shotAge >= 0f && shotAge < .1f && Time.time - kickedAt[slot] > .4f && kind != Kind.Buggy && kind != Kind.Truck)
-                {
-                    kickedAt[slot] = Time.time;
-                    // recoil: the hull pitches away from the gun's line of fire
-                    float rel = Mathf.DeltaAngle(facing * Mathf.Rad2Deg, turret[slot] * Mathf.Rad2Deg) * Mathf.Deg2Rad;
-                    float power = HullKick(kind, tracked);   // UnitRenderer.Recoil.cs: artillery hardest, the gun truck's MG barely
-                    pitchRate[slot] -= Mathf.Cos(rel) * power;
-                    rollRate[slot] -= Mathf.Sin(rel) * power;
-                }
-                pitchRate[slot] += (stiffness * (targetPitch - suspensionPitch[slot]) - damping * pitchRate[slot]) * dt;
-                rollRate[slot] += (stiffness * (targetRoll - suspensionRoll[slot]) - damping * rollRate[slot]) * dt;
-                suspensionPitch[slot] = Mathf.Clamp(suspensionPitch[slot] + pitchRate[slot] * dt, -.32f, .32f);
-                suspensionRoll[slot] = Mathf.Clamp(suspensionRoll[slot] + rollRate[slot] * dt, -.3f, .3f);
-            }
-            var rot = quaternion.EulerZXY(suspensionPitch[slot], MapSpace.Yaw(facing), suspensionRoll[slot]);
+            var rot = HullAttitude(kind, slot, p, scale, shotAge, view, moving, posture, out float heave);   // UnitRenderer.Vehicles.cs
+            p.y += heave;
             p += RecoilOffset(HasTurret(kind) ? turret[slot] : facing, BodyRecoil(kind, shotAge) * scale);   // run-back (UnitRenderer.Recoil.cs)
+            if (posture == 6 && tracked) p.y -= .022f * scale;   // hull-down: settled low in its scrape
             var at = MapSpace.W(p);
             Detail model = kind switch
             {
@@ -1041,7 +1341,11 @@ namespace SE.Runtime.Military
             // the autonomous tank in dark gunmetal with glowing trim
             bool tank = kind == Kind.Tank || kind == Kind.AutoTank;
             var trim = tank ? TankTrimColor(kind, team) : default;
-            if (tank) paint = new float4(math.lerp(paint.xyz, kind == Kind.AutoTank ? new float3(.30f, .32f, .35f) : new float3(.42f, .43f, .36f), kind == Kind.AutoTank ? .7f : .6f), 0);
+            if (tank) paint = VehiclePaint(kind, body);   // shared with the merged LOD (UnitRenderer.MergedLods.cs)
+            // atlas vehicles (art 2026-12-12): paint and camouflage come from the texture; the instance colour is the team
+            // colour, which only reaches the atlas's marking texels; no trim overlays or glacis plates
+            bool atlas = AtlasVehicle(kind);
+            if (atlas) { paint = TeamMarking(team); tank = kind == Kind.AutoTank; }   // the autonomous tank keeps its emissive light strips
             details[(int)model].Add(InstanceData.TRS(at, rot, prop * scale, paint));
             VehicleKit(kind, slot, at, rot, scale, equipment, true);   // upgrade kit (UnitRenderer.UpgradeKit.cs)
             if (tank) details[(int)(kind == Kind.AutoTank ? Detail.AutoTrim : Detail.TankTrim)].Add(InstanceData.TRS(at, rot, prop * scale, trim));
@@ -1051,7 +1355,7 @@ namespace SE.Runtime.Military
             {
                 for (int side = -1; side <= 1; side += 2) for (int link = 0; link < 26; link++)
                 {
-                    float travel = treadTravel[slot] / math.max(.01f, scale);
+                    float travel = (treadTravel[slot] + side * treadTurn[slot]) / math.max(.01f, scale);   // a pivot turns the tracks against each other (UnitRenderer.Vehicles.cs)
                     TrackPoint(link / 26f + travel / (1.48f + math.PI * .218f), out float ty, out float tz, out float tangentAngle);
                     var center = at + math.rotate(rot, new float3(side * .434f, ty, tz) * prop * scale);
                     var tangent = math.mul(rot, quaternion.RotateX(tangentAngle));
@@ -1078,7 +1382,7 @@ namespace SE.Runtime.Military
                     float y = (tracked ? .106f : gunTruck ? CarWheelY : .104f) + response;
                     var pivot = at + math.rotate(rot, new float3(side * axleWidth, y, z) * prop * scale);
                     float steer = !tracked && a >= axles - 1 ? Mathf.Clamp(-turnRate[slot] * .34f, -.49f, .49f) : 0;
-                    var wheel = math.mul(rot, math.mul(quaternion.RotateY(steer), quaternion.RotateX(wheelPhase[slot] / wheelScale)));
+                    var wheel = math.mul(rot, math.mul(quaternion.RotateY(steer), quaternion.RotateX((wheelPhase[slot] + (tracked ? side * treadTurn[slot] / .0247f : 0f)) / wheelScale)));
                     DetailPart(tracked ? Detail.RoadWheel : Detail.Wheel, pivot, wheel, scale * wheelScale, new float4(.71f, .73f, .70f, 0));
                 }
             if (gunTruck)
@@ -1113,11 +1417,11 @@ namespace SE.Runtime.Military
             }
             // team markings: a pair of bold squares on the glacis, readable from the RTS camera
             var wear = new float4(TeamWear(team.xyz), .12f);
-            if (tank) return;   // the tanks carry their colours in their trim
+            if (tank || atlas) return;   // the tanks carry their colours in their trim, atlas vehicles in their texture
             for (int side = -1; side <= 1; side += 2)
             {
                 var marking = at + math.rotate(rot, gunTruck ? new float3(side * .17f, .296f, .33f) * scale   // on the gun truck's hood
-                    : new float3(side * .17f, tracked ? .287f : .246f, .36f) * scale);
+                    : new float3(side * .17f, kind == Kind.Ifv ? .379f : tracked ? .287f : .246f, .36f) * scale);   // the IFV's front deck is at .375 (build_support.py)
                 batches[(int)Model.Plate].Add(InstanceData.TRS(marking, rot, new float3(.1f, .008f, .09f) * scale, wear));
             }
         }
@@ -1256,17 +1560,24 @@ namespace SE.Runtime.Military
             float limit, bankMax;
             switch (kind)
             {
-                case Kind.Fighter: limit = 3.2f; bankMax = 1.0f; break;
-                case Kind.Bomber: limit = 1.6f; bankMax = .6f; break;
-                case Kind.Heli: limit = 3.5f; bankMax = .32f; break;
+                case Kind.Fighter: limit = 3.2f; bankMax = .96f; break;   // air-movement pass: the server's bank limits (PROTOCOL.md §6)
+                case Kind.Bomber: limit = 1.6f; bankMax = .8f; break;
+                case Kind.Heli: limit = 3.5f; bankMax = .45f; break;   // motion pass 3: a gunship banks ~24° in a hard turn (it sat at 18° in every turn)
                 default: limit = 4f; bankMax = .55f; break;
             }
             float want = v > .05f ? Mathf.Atan2(vx, vz) : store.Facing(s);
-            float before = airH[s];
-            airH[s] = Approach(airH[s], want, dt * limit);
-            float rate = Mathf.DeltaAngle(before * Mathf.Rad2Deg, airH[s] * Mathf.Rad2Deg) * Mathf.Deg2Rad / dt;
-            float bankWant = Mathf.Clamp(Mathf.Atan(rate * Mathf.Max(.3f, v) * .6f), -bankMax, bankMax);
-            airBank[s] = Mathf.Lerp(airBank[s], bankWant, 1f - Mathf.Exp(-dt * 5f));
+            // motion pass (docs/art/MOTION.md): the heading turns with an eased turn rate of its own (it used to jump
+            // between none and the full limit, so the bank snapped in and out); roll-in and roll-out now take time, as
+            // with a real aircraft, and the bank is the coordinated-turn angle for that rate and speed
+            float err = Mathf.DeltaAngle(airH[s] * Mathf.Rad2Deg, want * Mathf.Rad2Deg) * Mathf.Deg2Rad;
+            float rateWant = Mathf.Clamp(err * (kind == Kind.Heli ? 3f : 2.4f), -limit, limit);
+            flTurn[s] += (rateWant - flTurn[s]) * (1f - Mathf.Exp(-dt * (kind == Kind.Bomber ? 2.5f : 4f)));
+            airH[s] += flTurn[s] * dt;
+            float rate = flTurn[s];
+            // coordinated turn with the server flight model's gravity AIR_G = 4 (PROTOCOL.md §6): a 64°/s loiter turn at
+            // 3.2 u/s is a ~42° bank, a hard 90°/s break 55° (with .8 every jet turn pinned at the limit)
+            float bankWant = Mathf.Clamp(Mathf.Atan(rate * Mathf.Max(.3f, v) * .25f), -bankMax, bankMax);
+            airBank[s] = Mathf.Lerp(airBank[s], bankWant, 1f - Mathf.Exp(-dt * 6f));
             speed[s] = Mathf.Lerp(speed[s], v, 1f - Mathf.Exp(-dt * 6f));
             px[s] = airX[s]; pz[s] = airZ[s];
         }
@@ -1286,7 +1597,33 @@ namespace SE.Runtime.Military
             float pitch = AirPitch(slot, kind) * flightBlend;
             var pos = p + new float3(0, alt + HoverBob(slot, kind, time, phase) * flightBlend, 0);
             var rot = quaternion.EulerZXY(pitch, MapSpace.Yaw(heading), -bank);   // map heading into Unity space; mirroring flips the roll
-            float s = altitude >= 0 ? 1f : level == 2 ? 1f : 1.5f;
+            // motion pass (docs/art/MOTION.md): aircraft were drawn ~1.3-1.4x true size beside the ground units (a fighter
+            // spanned two tank lengths); trimmed toward true scale, the helicopter least (its rotor disc carries it)
+            float s = (altitude >= 0 ? 1f : level == 2 ? 1f : 1.5f) * (kind == Kind.Fighter ? .74f : kind == Kind.Bomber ? .8f : kind == Kind.Heli ? .88f : 1f);
+            // perspective compensation (art 2026-12-12): at the close zooms an aircraft at altitude is much nearer the eye
+            // than the ground it flies over, so it looked several times its true size beside the tanks (a Warthog as long
+            // as a four-storey building). Scale it by its eye distance over the ground point's, mostly, so it reads at its
+            // true size relative to the ground units; a little of the depth cue is kept.
+            if (airEyeOk && alt > .02f)
+            {
+                float dAir = math.distance(airEye, (float3)MapSpace.W(pos)), dGround = math.distance(airEye, (float3)MapSpace.W(p));
+                s *= math.lerp(1f, math.clamp(dAir / math.max(dGround, 1e-3f), .4f, 1f), .85f);
+            }
+            var heliColor = AtlasAir(kind) ? body : new float4(body.xyz * 1.35f + .07f, 0);   // atlas airframes: the team marking colour as is
+            // beyond the detail distance: the merged LOD with the detailed model's transform (UnitRenderer.MergedLods.cs);
+            // its helicopter LODs have no rotors, so the detailed main rotor turns over it
+            var lodAir = close ? null : MergedAir(kind, slot);
+            if (lodAir != null)
+            {
+                float ms = (kind == Kind.Heli ? .28f : kind == Kind.Fighter ? .48f : kind == Kind.Bomber ? .64f : .12f) * s;
+                var mat = MapSpace.W(pos);
+                lodAir.Add(InstanceData.TRS(mat, rot, new float3(ms), kind == Kind.Heli ? heliColor : body));
+                if (kind == Kind.Heli)
+                    DetailPart(Detail.Rotor, mat + math.rotate(rot, new float3(0, .316f, .08f) * ms),
+                        math.mul(rot, quaternion.RotateY(time * (19f + flightBlend * 32f) + phase)), ms * 1.55f, new float4(.75f, .77f, .72f, 0));
+                AirKit(kind, slot, pos, rot, s, close, a);
+                return;
+            }
             switch (kind)
             {
                 case Kind.Heli:
@@ -1294,7 +1631,7 @@ namespace SE.Runtime.Military
                     {
                         float scale = .28f * s;
                         var center = MapSpace.W(pos);
-                        DetailPart(Detail.Helicopter, center, rot, scale, new float4(body.xyz * 1.35f + .07f, 0));
+                        DetailPart(Detail.Helicopter, center, rot, scale, heliColor);
                         DetailPart(Detail.Rotor, center + math.rotate(rot, new float3(0, .316f, .08f) * scale),
                             math.mul(rot, quaternion.RotateY(time * (19f + flightBlend * 32f) + phase)), scale * 1.55f, new float4(.75f, .77f, .72f, 0));
                         var tail = center + math.rotate(rot, new float3(.052f, .28f, -.65f) * scale);
@@ -1339,6 +1676,7 @@ namespace SE.Runtime.Military
             foreach (var b in batches) b.Draw();
             foreach (var b in details) b.Draw();
             foreach (var b in soldiers) b?.Draw();
+            DrawMerged();
             DrawReadability();
         }
 
@@ -1356,7 +1694,9 @@ namespace SE.Runtime.Military
             foreach (var b in batches) b.Dispose();
             foreach (var b in details) b.Dispose();
             foreach (var b in soldiers) b?.Dispose();
+            DisposeMerged();
             DisposeReadability();
+            DisposeEmit();   // B1 (UnitRenderer.Emit.cs)
             foreach (var r in rigs) r?.Dispose();
         }
     }

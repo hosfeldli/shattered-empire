@@ -22,6 +22,7 @@ export const HORDE_COLOR = '#8fae2c';   // sickly yellow-green, outside every te
  */
 export const CREATURES = {
   blight_crawler: { name: 'Crawler', glyph: 'CR', role: 'swarm', hp: 30, dmg: 3, cd: .9, speed: 1.18, radius: .1, reach: .16, vsB: .35, points: 3, aggro: 3.4, vision: 4.6,
+    climb: { time: 1.4, pile: 3 },   // piles against a wall: once pile are stuck at it, each climbs over in time s
     desc: 'A skittering knot of claws and exposed sinew. Fast, fragile and never alone.' },
   blight_husk: { name: 'Husk', glyph: 'HU', role: 'swarm', hp: 48, dmg: 3.5, cd: 1, speed: .95, radius: .12, reach: .16, vsB: .4, points: 4, aggro: 3.2, vision: 4.4,
     desc: 'A fallen soldier the Blight has raised. It still wears the uniform.' },
@@ -32,7 +33,20 @@ export const CREATURES = {
   blight_broodsac: { name: 'Broodsac', glyph: 'BS', role: 'carrier', hp: 120, dmg: 3, cd: 1.1, speed: .66, radius: .2, reach: .18, vsB: .3, points: 12, aggro: 2.4, vision: 4.2,
     brood: 4, desc: 'A lurching, translucent bladder packed with unborn crawlers. Kill it and they spill out.' },
   blight_colossus: { name: 'Colossus', glyph: 'CO', role: 'boss', hp: 2400, dmg: 45, cd: 2.4, speed: .6, radius: .38, reach: .3, vsB: 5, points: 120, aggro: 3, vision: 5.5,
-    slam: .85, desc: 'A walking mountain of fused bodies. Its slam flattens squads and bunkers alike.' },
+    slam: .85, slamWindup: .9, charge: { range: 5, min: 2, windup: 1.3, cd: 16, speed: 2.6, dmg: 1.4, width: .6 }, desc: 'A walking mountain of fused bodies. Its slam flattens squads and bunkers alike.' },
+  // 2026-12-12 round 1 (docs/blight/DESIGN.md): special creatures with readable telegraphs. First-pass numbers; the
+  // balance pass owns them. Ability blocks: windup = telegraph seconds (a 'windup' event goes out first), cd = cooldown.
+  blight_leaper: { name: 'Leaper', glyph: 'LP', role: 'leaper', hp: 70, dmg: 9, cd: 1.1, speed: 1.3, radius: .12, reach: .16, vsB: .3, points: 9, aggro: 4.2, vision: 5.2,
+    pounce: { range: 3.2, min: 1.2, windup: .8, cd: 9, dmg: 3, pin: 1.5 },
+    desc: 'A long-limbed stalker that skirts your guns, coils, and pounces over walls onto the men behind them.' },
+  blight_bloater: { name: 'Bloater', glyph: 'BL', role: 'bomber', hp: 150, dmg: 4, cd: 1.5, speed: .55, radius: .2, reach: .2, vsB: .5, points: 14, aggro: 2.6, vision: 4.2,
+    blast: { radius: 1.1, windup: 1.4, dmg: 60, vsB: 3.5, dud: .35 },
+    desc: 'A waddling sack of caustic gas. It swells against your walls and bursts; shoot it early and it pops short.' },
+  blight_screamer: { name: 'Screamer', glyph: 'SC', role: 'support', hp: 90, dmg: 3, cd: 1.2, speed: .8, radius: .13, reach: .16, vsB: .3, points: 15, aggro: 4.6, vision: 6,
+    shriek: { radius: 3.2, windup: 1.2, cd: 13, duration: 6, speed: 1.3, dmg: 1.3, keep: 3.4 },
+    desc: 'A gaunt thing with a split throat. Its shriek sends every creature around it into a frenzy. Kill it first.' },
+  blight_heart: { name: 'Heart of the Blight', glyph: 'HT', role: 'heart', hp: 6000, dmg: 0, cd: 99, speed: 0, radius: .8, reach: 0, vsB: 0, points: 0, aggro: 0, vision: 7,
+    shield: .25, desc: 'The root of the infection. While any hive still beats it shrugs off most harm. Burn the hives, then burn it.' },
   blight_hive: { name: 'Blight Hive', glyph: 'HV', role: 'hive', hp: 900, dmg: 0, cd: 99, speed: 0, radius: .5, reach: 0, vsB: 0, points: 0, aggro: 0, vision: 5.5,
     desc: 'A pulsing mound of rot that births the waves and corrupts the ground around it. Burn it for supplies.' },
 };
@@ -57,9 +71,11 @@ for (const [key, c] of Object.entries(CREATURES)) {
  * `breather.min`. Everything else scales smoothly without an upper bound.
  */
 export const HORDE = {
-  cap: 160,
+  cap: 180,                // one player; + capPerPlayer per extra player, at most capMax (capFor)
+  capPerPlayer: 60,
+  capMax: 600,
   prep: 75,
-  breather: { first: 40, min: 14, perWave: 1.3 },
+  breather: { first: 48, min: 20, perWave: 1.2 },   // 2026-12-13: was 40 / 14 / 1.3
   bossEvery: 5,
   burrowFrom: 8,           // waves from which some groups tunnel up close to a base
   hiveFirst: 2,            // hives at the start (+1 per extra player, at most hiveMax)
@@ -68,28 +84,78 @@ export const HORDE = {
   blightRadius: { start: 2, max: 7, grow: 30 },   // hexes; +1 hex every `grow` seconds up to max + wave / 6
   riseDelay: 3.5,          // seconds from an infantry squad's death to its husks standing up
   maxWaveSeconds: 80,      // + 2.5 s per wave: after this the next breather starts even with stragglers alive
-  supply: { materials: 140, energy: 35, perWaveMaterials: 32, perWaveEnergy: 10 },
+  supply: { materials: 160, energy: 40, perWaveMaterials: 34, perWaveEnergy: 11 },   // 2026-12-13: was 140 / 35 / 32 / 10
   hiveReward: { materials: 260, energy: 90, score: 600 },
+  // Blight lane maps (2026-12-13, docs/blight/BALANCE.md §7): every wave meets a fortified chokepoint, with no flank to
+  // turn, so from wave `from` the budget is a little higher and the strains that break static lines (maulers and
+  // bloaters breach, spitters outrange) weigh more
+  lanes: { from: 4, budget: 1, siege: 1.25 },   // 2026-12-13 difficulty pass: was budget 1.1, siege 1.35
 };
+
+/**
+ * Difficulty tiers (rules.blightDifficulty; docs/blight/DESIGN.md). Multipliers on the veteran (standard) game:
+ * budget = wave points, hp / dmg = creature health and damage, level = how fast the time term of the pressure grows,
+ * prep / breather = build-up and breather lengths, rise = husks per fallen man, supply / hiveReward = payouts,
+ * cap = live-creature cap. First-pass numbers; the balance pass owns them.
+ */
+export const BLIGHT_DIFFICULTY = {
+  // 2026-12-13 difficulty pass (user: "way too high"): Recruit relaxed, Veteran winnable, Nightmare / Apocalypse the challenge
+  recruit: { name: 'Recruit', budget: .6, hp: .8, dmg: .75, level: .7, prep: 1.5, breather: 1.4, rise: .5, supply: 1.35, hiveReward: 1.3, cap: .85 },
+  veteran: { name: 'Veteran', budget: 1, hp: 1, dmg: 1, level: 1, prep: 1, breather: 1, rise: 1, supply: 1, hiveReward: 1, cap: 1 },
+  nightmare: { name: 'Nightmare', budget: 1.4, hp: 1.15, dmg: 1.12, level: 1.25, prep: .85, breather: .85, rise: 1.2, supply: .95, hiveReward: .9, cap: 1.15 },
+  apocalypse: { name: 'Apocalypse', budget: 1.9, hp: 1.3, dmg: 1.25, level: 1.5, prep: .7, breather: .7, rise: 1.5, supply: .85, hiveReward: .8, cap: 1.3 },
+};
+export const difficultyOf = (key) => BLIGHT_DIFFICULTY[key] || BLIGHT_DIFFICULTY.veteran;
+
+/**
+ * Modes (rules.blightMode under the 'horde' objective; rules.blightOutbreak in the other objectives). First-pass numbers.
+ *  survival: endless, score.  holdout: survive the set number of waves (per difficulty), the last one is The Tide.
+ *  purge: burn every hive, then the Heart.  versus: teams hold out against the same Blight; kills send spite at rivals.
+ *  outbreak: a third party in a normal match (low / high).
+ */
+export const BLIGHT_MODES = {
+  survival: { name: 'Survival' },
+  holdout: { name: 'Holdout', waves: { recruit: 12, veteran: 15, nightmare: 20, apocalypse: 25 }, tideBosses: 2, tideBudget: 1.6 },
+  purge: { name: 'Purge', hives: 3, hivesPerPlayer: 1, heartShield: .25, levelRate: 1.3, regrowEvery: 2, retaliation: .4 },   // 12-13: was 1.6 / .5
+  versus: { name: 'Versus', spitePerScore: .02, spiteMax: .5, suddenDeathWave: 20, suddenDeath: 1.5 },   // 12-13: spiteMax was .6
+  outbreak: {
+    low: { name: 'Outbreak (low)', firstAt: 420, hives: 1, hivesMax: 3, cycle: 150, budget: .4, cap: .5 },     // 12-13: budget was .45
+    high: { name: 'Outbreak (high)', firstAt: 300, hives: 2, hivesMax: 5, cycle: 110, budget: .65, cap: .75 },  // 12-13: was .75
+  },
+};
+
+/** Live-creature cap for a match: grows with the players (huge hordes for big squads), scaled by difficulty and mode. */
+export function capFor(players, diff = BLIGHT_DIFFICULTY.veteran, scale = 1) {
+  const base = HORDE.cap + HORDE.capPerPlayer * Math.max(0, Math.min(8, players) - 1);
+  return Math.max(40, Math.min(HORDE.capMax, Math.round(base * (diff.cap || 1) * scale)));
+}
 
 /** Pressure level: wave number plus elapsed time (one extra level every four minutes). 0 at the first wave. */
 export function hordeLevel(wave, seconds = 0) {
-  return Math.max(0, wave - 1) + Math.max(0, seconds) / 240;
+  // 2026-12-13 (user: "the blight difficulty is way too high"): one extra level every 6 minutes (was 4)
+  return Math.max(0, wave - 1) + Math.max(0, seconds) / 360;
 }
 
 /** Scaling multipliers at pressure level L. hp and damage grow without bound; speed approaches +35%. */
 export function hordeScale(L) {
   return {
-    hp: 1 + .07 * L + .0012 * L * L,
-    dmg: 1 + .045 * L,
+    hp: 1 + .06 * L + .001 * L * L,      // 2026-12-13: was .07 L + .0012 L²
+    dmg: 1 + .04 * L,                    // was .045 L
     speed: 1 + .35 * (1 - Math.exp(-L / 18)),
   };
 }
 
-/** A wave's spawn budget in points: grows as (1 + L)^1.3, more for more players (co-op). */
+/**
+ * A wave's spawn budget in points, more for more players (co-op). 2026-12-12 (docs/blight/BALANCE.md): 30 (1 + .7 L)^1.45
+ * (was 30 (1 + L)^1.3): a gentler opening (wave 2 ~70 points, was ~110; wave 3 ~130, was ~190) so the first waves are
+ * winnable with the starting army and a few squads, and a steeper late curve (wave 40 ~4,300) so a big economy is
+ * still tested.
+ */
 export function wavePoints(L, players = 1) {
   const coop = 1 + .55 * Math.max(0, Math.min(8, players) - 1);
-  return Math.round(30 * Math.pow(1 + L, 1.3) * coop);
+  // 2026-12-13 (difficulty pass): 26 (1 + .6 L)^1.4, about 35-45 % below the 12-12 curve through the mid game; still
+  // without bound, so Survival always ends in an overrun
+  return Math.round(26 * Math.pow(1 + .6 * Math.max(0, L), 1.4) * coop);
 }
 
 /** How many creatures one wave may field at once (before elite conversion), never above the live cap. */
@@ -97,13 +163,19 @@ export function waveCountLimit(L, cap = HORDE.cap) {
   return Math.max(8, Math.min(Math.floor(cap * .85), Math.round(14 + 5 * L)));
 }
 
+const SIEGE = new Set(['blight_mauler', 'blight_bloater', 'blight_spitter']);
+
 /** Composition weights at level L (crawlers always dominate early; heavier strains join as pressure rises). */
 export function compositionWeights(L) {
   return {
     blight_crawler: 10,
-    blight_spitter: L >= 1 ? Math.min(4, .6 + .25 * L) : 0,
-    blight_mauler: L >= 2 ? Math.min(3.5, .4 + .2 * L) : 0,
-    blight_broodsac: L >= 4 ? Math.min(2.5, .2 + .12 * L) : 0,
+    // 2026-12-13 (difficulty pass): every strain a level or two later and rarer (specials most)
+    blight_spitter: L >= 2 ? Math.min(3.5, .4 + .22 * L) : 0,
+    blight_mauler: L >= 3 ? Math.min(3, .3 + .18 * L) : 0,
+    blight_broodsac: L >= 5 ? Math.min(2, .15 + .1 * L) : 0,
+    blight_leaper: L >= 4 ? Math.min(2.4, .2 + .12 * L) : 0,
+    blight_bloater: L >= 6 ? Math.min(1.6, .15 + .08 * L) : 0,
+    blight_screamer: L >= 8 ? Math.min(1, .08 + .05 * L) : 0,
   };
 }
 
@@ -127,9 +199,9 @@ export const eliteSize = (e) => Math.min(1.6, 1 + .12 * e);
  * larger than the count limit, promotes the cheapest creatures to the next elite level (two of a level merge into one
  * of the next). The total strength (points) is preserved; only the count is bounded. Returns [[type, elite], ...].
  */
-export function planRoster(L, players, rand, cap = HORDE.cap) {
-  let budget = wavePoints(L, players);
-  const weights = Object.entries(compositionWeights(L)).filter(([, w]) => w > 0);
+export function planRoster(L, players, rand, cap = HORDE.cap, budgetMul = 1, siege = 1) {
+  let budget = Math.round(wavePoints(L, players) * budgetMul);
+  const weights = Object.entries(compositionWeights(L)).filter(([, w]) => w > 0).map(([k, w]) => [k, SIEGE.has(k) ? w * siege : w]);
   const total = weights.reduce((s, [, w]) => s + w, 0);
   const roster = [];
   while (budget >= CREATURES.blight_crawler.points) {
@@ -185,6 +257,10 @@ export function fitRoster(roster, limit) {
 export function rosterPoints(roster) {
   return roster.reduce((s, [type, e]) => s + CREATURES[type].points * Math.pow(2, e), 0);
 }
+
+/** Score multiplier of a difficulty tier (best-run tables are kept per mode and tier). */
+export const SCORE_MULT = { recruit: .6, veteran: 1, nightmare: 1.5, apocalypse: 2.2 };
+export const scoreMultiplier = (key) => SCORE_MULT[key] ?? 1;
 
 /** Score for killing a creature. */
 export const killScore = (type, elite) => Math.round((CREATURES[type]?.points || 1) * 5 * Math.pow(2, elite || 0));

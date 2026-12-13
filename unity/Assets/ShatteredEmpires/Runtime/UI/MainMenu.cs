@@ -88,6 +88,35 @@ namespace SE.Runtime.UI
         }
 
         /// <summary>Pop one page. Leaving the lobby page leaves the lobby. False at the root (nothing to do).</summary>
+        // ------------------------------------------------------------------ keyboard navigation (UI pass 2026-12-12)
+        readonly List<UnityEngine.UIElements.Button> navButtons = new List<UnityEngine.UIElements.Button>(32);
+
+        /// <summary>Up / Down move the focus through the visible, enabled buttons of the menu in reading order (wrapping).</summary>
+        public void NavigateFocus(int dir)
+        {
+            navButtons.Clear();
+            this.Query<UnityEngine.UIElements.Button>().ForEach(b =>
+            {
+                if (b.enabledInHierarchy && b.resolvedStyle.display != DisplayStyle.None && b.resolvedStyle.visibility == Visibility.Visible
+                    && b.worldBound.width > 0 && b.worldBound.height > 0) navButtons.Add(b);
+            });
+            if (navButtons.Count == 0) return;
+            navButtons.Sort((a, b) =>
+            {
+                float dy = a.worldBound.yMin - b.worldBound.yMin;
+                return Mathf.Abs(dy) > 4f ? dy.CompareTo(0f) : a.worldBound.xMin.CompareTo(b.worldBound.xMin);
+            });
+            var focused = panel?.focusController?.focusedElement as UnityEngine.UIElements.Button;
+            int at = focused != null ? navButtons.IndexOf(focused) : -1;
+            int next = at < 0 ? (dir > 0 ? 0 : navButtons.Count - 1) : ((at + dir) % navButtons.Count + navButtons.Count) % navButtons.Count;
+            var target = navButtons[next];
+            target.focusable = true;
+            target.Focus();
+        }
+
+        /// <summary>True while an element inside the menu has the keyboard focus.</summary>
+        public bool HasFocus => panel?.focusController?.focusedElement is VisualElement f && (f == this || Contains(f));
+
         public bool HandleEscape()
         {
             if (ReleaseNotes.Close()) return true;
@@ -365,7 +394,7 @@ namespace SE.Runtime.UI
             ("domination", "Destroy every rival headquarters."),
             ("control", "Hold most of the command zones for a while."),
             ("operation", "Secure the operation's objective first."),
-            ("horde", "Blight survival: everyone on one side against endless waves of infected creatures. The format sets the squad (1v1 solo, 2v2 with an ally)."),
+            ("horde", "Blight: fight waves of infected creatures; choose the mode and difficulty below. The format sets the squad (1v1 solo, 2v2 with an ally)."),
         };
 
         static string HelpFor((string id, string text)[] table, string id)
@@ -375,8 +404,31 @@ namespace SE.Runtime.UI
         }
 
         // formats offered by New Skirmish and the lobby (server FORMATS in matches.js)
-        static readonly (string id, string label)[] Formats =
-            { ("1v1", "1v1"), ("2v2", "2v2"), ("3v3", "3v3"), ("4v4", "4v4"), ("ffa3", "FFA 3"), ("ffa4", "FFA 4") };
+        static readonly (string id, string label)[] TeamFormats = { ("1v1", "1v1"), ("2v2", "2v2"), ("3v3", "3v3"), ("4v4", "4v4") };
+        static readonly (string id, string label)[] FfaFormats = { ("ffa3", "3"), ("ffa4", "4"), ("ffa5", "5"), ("ffa6", "6"), ("ffa7", "7"), ("ffa8", "8") };
+
+        /// <summary>
+        /// The format picker (UI pass 2026-12-12): two labelled rows, "Teams" (1v1 to 4v4) and "Free for all" (3 to 8 players), so
+        /// every server format fits without a ten-segment row. Value highlights the format in whichever row holds it.
+        /// </summary>
+        sealed class FormatPicker : VisualElement
+        {
+            readonly Segmented teams, ffa;
+            public FormatPicker(string value, Action<string> pick, VisualElement parent)
+            {
+                Action<string> choose = v => { Value = v; pick(v); };   // one highlight across both rows
+                AddToClassList("se-format-picker");
+                var t = new VisualElement(); t.AddToClassList("se-format-row"); Add(t);
+                var tl = new Label("Teams"); tl.AddToClassList("se-format-caption"); t.Add(tl);
+                teams = UiKit.Segmented(Options(TeamFormats), value, choose, t, 58);
+                var f = new VisualElement(); f.AddToClassList("se-format-row"); Add(f);
+                var fl = new Label("Free for all"); fl.AddToClassList("se-format-caption"); f.Add(fl);
+                ffa = UiKit.Segmented(Options(FfaFormats), value, choose, f, 38);
+                tooltip = "Teams: two sides of equal size. Free for all: every player for themselves (3 to 8 players; pick a large or huge map for 7 or 8).";
+                parent?.Add(this);
+            }
+            public string Value { get => teams.Value ?? ffa.Value; set { teams.Value = value; ffa.Value = value; } }
+        }
         static readonly string[] DifficultyIds = { "easy", "normal", "hard", "expert", "brutal" };
         static readonly string[] DifficultyNames = { "Relaxed", "Standard", "Hard", "Expert", "Brutal" };
         static readonly string[] PersonalityIds = { "random", "warlord", "merchant", "builder" };
@@ -412,7 +464,7 @@ namespace SE.Runtime.UI
             return b;
         }
 
-        Segmented skirmishFormatSeg;
+        FormatPicker skirmishFormatSeg;
         VisualElement skirmishAiList, skirmishRandomBox;
         Label skirmishSides;
         MapPicker skirmishPicker;
@@ -470,7 +522,7 @@ namespace SE.Runtime.UI
 
             // ---- sides: the format, then one row per seat (you, allies, rivals) with each AI's settings
             Section(watching ? "Nations" : "Sides", left, true);
-            skirmishFormatSeg = UiKit.Segmented(Options(Formats), SkirmishFormat, v => SetSkirmishFormat(v), left, 66);
+            skirmishFormatSeg = new FormatPicker(SkirmishFormat, v => SetSkirmishFormat(v), left);
             skirmishAiList = Box("se-ai-list se-ai-list--seats", left);
             skirmishSides = Line("", "se-menu-help-line", left);
             Line("Every AI", "se-menu-label", left);
@@ -489,9 +541,23 @@ namespace SE.Runtime.UI
             Section("Rules", left);
             Line("Victory", "se-menu-label", left);
             Label victoryHelp = null;
-            UiKit.Segmented(Options(VictoryOptions), skirmish.Objective,
-                v => { skirmish.Objective = v; if (victoryHelp != null) victoryHelp.text = HelpFor(VictoryHelp, v); }, left, 99);   // four victory options (Blight added) in the formats row width
+            Action blightRefresh = null;
+            skirmish.Rules ??= new MatchRulesOptions();
+            skirmishVictorySeg = UiKit.Segmented(Options(VictoryOptions), skirmish.Objective,
+                v =>
+                {
+                    skirmish.Objective = v;
+                    if (victoryHelp != null) victoryHelp.text = HelpFor(VictoryHelp, v);
+                    ClearInapplicableBlight(skirmish.Rules, v);   // MainMenu.Blight.cs
+                    blightRefresh?.Invoke();
+                }, left, 99);   // four victory options (Blight added) in the formats row width
             victoryHelp = Line(HelpFor(VictoryHelp, skirmish.Objective), "se-menu-help-line", left);
+            skirmishVictoryHelp = victoryHelp;
+            ClearInapplicableBlight(skirmish.Rules, skirmish.Objective);
+            // Blight mode and difficulty (Victory = Blight) or an outbreak (other victories); a Blight lane map locks Victory
+            blightRefresh = BlightOptions(left, () => skirmish.Objective, () => skirmish.Rules, (k, val) => SetBlightRule(skirmish.Rules ??= new MatchRulesOptions(), k, val),
+                () => FindMap(skirmish.Map)?.HordeOnly == true);
+            skirmishBlightRefresh = blightRefresh;
             Line("Starting resources", "se-menu-label", left);
             Label resHelp = null;
             UiKit.Segmented(Options(StartResOptions), string.IsNullOrEmpty(skirmish.StartRes) ? "standard" : skirmish.StartRes,
@@ -520,6 +586,7 @@ namespace SE.Runtime.UI
             seedField.RegisterValueChangedCallback(e => skirmish.Seed = (e.newValue ?? "").Trim());
             Btn("Roll", () => seedField.value = UnityEngine.Random.Range(1, 999999).ToString(), seedRow).tooltip = "A random seed you can note down and share";
             UiKit.IconButton("close", () => seedField.value = "", "Clear the seed", seedRow, 36);
+            GenerationOptions(skirmishRandomBox, () => skirmish.MapGen, g => skirmish.MapGen = g);   // MainMenu.Generation.cs
 
             if (!watching)
             {
@@ -677,6 +744,7 @@ namespace SE.Runtime.UI
         void SyncSkirmish()
         {
             EnsureSkirmishAis();
+            SkirmishBlightMapLock();   // MainMenu.Blight.cs: a Blight lane map forces and locks Victory: Blight
             if (skirmishFormatSeg != null) skirmishFormatSeg.Value = SkirmishFormat;
             if (skirmishRandomBox != null) skirmishRandomBox.style.display = SkirmishRandom ? DisplayStyle.Flex : DisplayStyle.None;
             if (skirmishPicker != null)
@@ -782,7 +850,7 @@ namespace SE.Runtime.UI
             host.tooltip = "Open a match lobby; choose the map, teams, AI and rules there, then share its code or invite Steam friends";
             Line("Opening format (change it in the lobby)", "se-menu-help-line", p.Content);
             // the format to open with (the host can change it, the map and the AI seats in the lobby)
-            UiKit.Segmented(Options(Formats), hostFormat, v => hostFormat = v, p.Content, 66).AddToClassList("se-menu-team-size");
+            new FormatPicker(hostFormat, v => hostFormat = v, p.Content).AddToClassList("se-menu-team-size");
 
             Section("Join", p.Content);
             Item("overview", "Browse public lobbies", () => Go("browse"), p.Content).tooltip = "Lobbies their hosts listed publicly on this server";
@@ -891,7 +959,7 @@ namespace SE.Runtime.UI
             browseNote.text = shown == 0 ? "No public lobbies right now. Host one and set it to Public, or join a friend by code." : $"{shown} public lobb{(shown == 1 ? "y" : "ies")} · updated every few seconds";
         }
 
-        static readonly (string id, string text)[] VictoryHelpShort = { ("domination", "Domination"), ("control", "Territory"), ("operation", "Operation"), ("horde", "Blight survival") };
+        static readonly (string id, string text)[] VictoryHelpShort = { ("domination", "Domination"), ("control", "Territory"), ("operation", "Operation"), ("horde", "Blight") };
 
         void UpdateMultiplayer()
         {
@@ -1098,10 +1166,13 @@ namespace SE.Runtime.UI
 
         // ------------------------------------------------------------------ lobby (B16)
         MatchRoom lobby;
+        Action lobbyGenRefresh;   // MainMenu.Generation.cs: re-reads the room's mapGen
+        Action lobbyBlightRefresh;   // MainMenu.Blight.cs: re-reads the room's Blight rules and victory
         string lobbyCode = "", lobbyMapName = "";
         Label lobbyTitle, lobbyCodeLabel, lobbyMap, lobbySocial, lobbyWaiting, lobbySides, lobbyRules, lobbySpectatorNames;
         VisualElement lobbySeats, lobbyFormatRow, lobbyRulesHost, lobbyRandomBox;
-        Segmented lobbyFormatSeg, lobbyVictorySeg, lobbyResSeg, lobbyStyleSeg, lobbySizeSeg;
+        FormatPicker lobbyFormatSeg;
+        Segmented lobbyVictorySeg, lobbyResSeg, lobbyStyleSeg, lobbySizeSeg;
         Label lobbyFormatLabel;
         MapPicker lobbyPicker;
         Button lobbyStart, lobbyReady, lobbyInvite, lobbyVisibility, lobbyWatch;
@@ -1128,7 +1199,7 @@ namespace SE.Runtime.UI
             // format: the host picks it; everyone else sees it
             lobbyFormatRow = Box("se-lobby-format-row", p.Content);
             Line("Format", "se-menu-label se-lobby-format-caption", lobbyFormatRow);
-            lobbyFormatSeg = UiKit.Segmented(Options(Formats), lobby?.Format ?? "1v1", v => game.SendLobby(LobbyMessages.Mode(v)), lobbyFormatRow, 66);
+            lobbyFormatSeg = new FormatPicker(lobby?.Format ?? "1v1", v => game.SendLobby(LobbyMessages.Mode(v)), lobbyFormatRow);
             lobbyFormatLabel = Line("", "se-lobby-format", lobbyFormatRow);
 
             var columns = Box("se-menu-columns", p.Content);
@@ -1156,9 +1227,17 @@ namespace SE.Runtime.UI
             lobbyStyleSeg = UiKit.Segmented(Options(StyleOptions), "pangaea", v => game.SendLobby(LobbyMessages.Option("style", v)), lobbyRandomBox, 99);
             Line("World size", "se-menu-label", lobbyRandomBox);
             lobbySizeSeg = UiKit.Segmented(Options(LobbySizeOptions), "auto", v => game.SendLobby(LobbyMessages.Option("size", v)), lobbyRandomBox, 79);
+            lobbyGenRefresh = GenerationOptions(lobbyRandomBox, () => lobby?.MapGen, g => game.SendLobby(LobbyMessages.Option("mapGen", g ?? (JToken)JValue.CreateNull())));
             Section("Rules", lobbyRulesHost);
             Line("Victory", "se-menu-label", lobbyRulesHost);
-            lobbyVictorySeg = UiKit.Segmented(Options(VictoryOptions), "domination", v => game.SendLobby(LobbyMessages.Option("objective", v)), lobbyRulesHost, 99);   // four victory options (Blight added) in the formats row width
+            lobbyVictorySeg = UiKit.Segmented(Options(VictoryOptions), "domination", v =>
+            {
+                game.SendLobby(LobbyMessages.Option("objective", v));
+                ClearLobbyBlight(MatchRulesOptions.FromJson(lobby?.Rules), v);   // MainMenu.Blight.cs
+            }, lobbyRulesHost, 99);   // four victory options (Blight added) in the formats row width
+            // Blight mode and difficulty, or an outbreak (MainMenu.Blight.cs); the room's update moves the highlights
+            lobbyBlightRefresh = BlightOptions(lobbyRulesHost, () => lobby?.Objective ?? "domination", () => MatchRulesOptions.FromJson(lobby?.Rules), SendBlightRule,
+                () => FindMap(lobby?.Map)?.HordeOnly == true);
             Line("Starting resources", "se-menu-label", lobbyRulesHost);
             lobbyResSeg = UiKit.Segmented(Options(StartResOptions), "standard", v => game.SendLobby(LobbyMessages.Option("startRes", v)), lobbyRulesHost, 99);
             lobbyRulesEditorHost = Box("se-lobby-rules-custom", lobbyRulesHost);   // Ticket 4 (MainMenu.Rules.cs)
@@ -1295,13 +1374,16 @@ namespace SE.Runtime.UI
                         SeatRow(r, i, team, random);
                     }
                 }
-                foreach (var s in r.Seats) if (s.Human && s.Taken) humans++;
+                int readyHumans = 0;
+                foreach (var s in r.Seats) if (s.Human && s.Taken) { humans++; if (s.Ready) readyHumans++; }
                 // a custom map: the host assigns the bases to teams (sent as the room's sketch; guests see it)
                 if (r.Map == "custom" && lobbySketch != null)
                     BaseOwnerRows(lobbySeats, lobbySketch, r.Seats.Count, teamSize, closedMask, teamSize == 1 && teams > 2, isHost,
                         next => game.SendLobby(LobbyMessages.CustomMap(next.Encode())));
                 var lm = r.Map == "custom" ? lobbyCustom : FindMap(r.Map);
-                lobbySides.text = SidesText(perTeam, format.StartsWith("ffa", StringComparison.Ordinal)) +
+                // who is ready, in words (the per-row icon is small): "2 of 3 players ready"
+                string readyText = humans > 1 ? $" · {readyHumans} of {humans} players ready" : "";
+                lobbySides.text = SidesText(perTeam, format.StartsWith("ffa", StringComparison.Ordinal)) + readyText +
                     (isHost ? " · Close leaves an empty seat out (uneven sides)" : "") +
                     (lm != null && lm.Players > r.Seats.Count ? $" · {lm.Name} has {lm.Players} starts; the spare ones stay neutral" : "");
             }
@@ -1335,13 +1417,19 @@ namespace SE.Runtime.UI
             if (r != null)
             {
                 lobbyVictorySeg.Value = r.Objective;
+                LockVictory(lobbyVictorySeg, FindMap(r.Map)?.HordeOnly == true);   // MainMenu.Blight.cs
                 lobbyResSeg.Value = r.StartRes;
                 lobbyStyleSeg.Value = string.IsNullOrEmpty(r.Style) ? "pangaea" : r.Style;
                 lobbySizeSeg.Value = string.IsNullOrEmpty(r.SizeKey) ? "auto" : r.SizeKey;
+                lobbyGenRefresh?.Invoke();
+                lobbyBlightRefresh?.Invoke();
             }
-            string customRules = r == null ? "" : MatchRulesOptions.FromJson(r.Rules).Summary();   // Ticket 4
+            var roomRules = r == null ? null : MatchRulesOptions.FromJson(r.Rules);
+            string customRules = roomRules == null ? "" : roomRules.Summary();   // Ticket 4
+            string blightRules = roomRules == null ? "" : BlightSummary(roomRules, r.Objective);
+            if (blightRules.Length > 0) customRules = customRules.Length > 0 ? blightRules + " · " + customRules : blightRules;
             lobbyRules.text = r == null ? "" : $"Victory: {OptionLabel(VictoryOptions, r.Objective)} · Start: {OptionLabel(StartResOptions, r.StartRes)}" +
-                (random ? $" · World: {OptionLabel(StyleOptions, string.IsNullOrEmpty(r.Style) ? "pangaea" : r.Style)}" : "") +
+                (random ? $" · World: {OptionLabel(StyleOptions, string.IsNullOrEmpty(r.Style) ? "pangaea" : r.Style)}" + (GenerationSummary(r.MapGen) is string gs && gs.Length > 0 ? " · " + gs : "") : "") +
                 (customRules.Length > 0 ? " · " + customRules : "");
             if (isHost) SyncLobbyRulesEditor(r);
             lobbyRules.tooltip = r == null ? null : HelpFor(VictoryHelp, r.Objective) + " " + HelpFor(StartResHelp, r.StartRes);
@@ -1388,16 +1476,18 @@ namespace SE.Runtime.UI
         void SeatRow(MatchRoom r, int i, VisualElement parent, bool random)
         {
             var s = r.Seats[i];
-            var row = Box("se-lobby-seat", parent);
+            var row = Box("se-lobby-seat se-lobby-seat--team", parent);
             bool you = i == r.You, host = r.IsHost;
             int seat = i;
+            // the team's colour as the row's left edge (L2): sides read at a glance, not only from the team head's swatch
+            if (!s.Closed) row.style.borderLeftColor = (Color)MapPreview.TeamColor(Mathf.Max(0, s.Team));
             var dot = Box("se-lobby-dot", row);
             if (s.Closed)
             {
                 row.AddToClassList("se-lobby-seat--closed");
                 dot.AddToClassList("se-lobby-dot--open");
                 Line("Empty · left out of the match", "se-lobby-seat-name se-lobby-seat-name--open", row);
-                if (host) SmallButton("Open", () => game.SendLobby(LobbyMessages.CloseSeat(seat, false)), row, "Open this seat again for a player or an AI");
+                if (host) SmallButton("Open", () => game.SendLobby(LobbyMessages.CloseSeat(seat, false)), row, "Host: open this seat again for a player or an AI").AddToClassList("se-lobby-host-action");
                 return;
             }
             dot.EnableInClassList("se-lobby-dot--you", you);
@@ -1429,9 +1519,9 @@ namespace SE.Runtime.UI
             {
                 if (host)
                 {
-                    SmallButton("+ AI", () => game.SendLobby(LobbyMessages.AddAi(seat, "normal")), row, "Fill this seat with an AI");
+                    SmallButton("+ AI", () => game.SendLobby(LobbyMessages.AddAi(seat, "normal")), row, "Host: fill this seat with an AI").AddToClassList("se-lobby-host-action");
                     SmallButton("Close", () => game.SendLobby(LobbyMessages.CloseSeat(seat, true)), row,
-                        "Leave this seat out of the match (uneven sides: 2 v 1, 3 v 2 …)");
+                        "Host: leave this seat out of the match (uneven sides: 2 v 1, 3 v 2 …)").AddToClassList("se-lobby-host-action");
                 }
                 if (r.You >= 0) SmallButton("Sit", () => game.SendLobby(LobbyMessages.Seat(seat)), row, "Move to this seat");
                 else if (r.Spectator) SmallButton("Sit", () => game.SendLobby(LobbyMessages.Sit(seat)), row, "Leave the spectator seats and play here");
@@ -1442,7 +1532,7 @@ namespace SE.Runtime.UI
                 if (host && !you && r.Teams > 1)
                 {
                     int next = (s.Team + 1) % r.Teams;
-                    SmallButton("Team ›", () => game.SendLobby(LobbyMessages.Team(next, seat)), row, $"Move {s.Name} to team {next + 1} (swaps with a free seat there)");
+                    SmallButton("Team ›", () => game.SendLobby(LobbyMessages.Team(next, seat)), row, $"Host: move {s.Name} to team {next + 1} (swaps with a free seat there)").AddToClassList("se-lobby-host-action");
                 }
                 var ready = new IconElement(s.Ready ? "check" : "queued");
                 ready.AddToClassList("se-lobby-ready");

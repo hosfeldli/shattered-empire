@@ -1109,3 +1109,817 @@ destroy a preview texture still shown on a menu page once more than 128 distinct
 (the page shows it again when it redraws). M8-2 removes markers of sites the session no longer lists; a site that
 briefly leaves `Objectives` gets a new marker when it returns. The frame-time creep is attributed to M8-1 by inference;
 if `untracked` ms still rises in the next release, look at UI Toolkit repaint and render-thread submission next.
+
+# Scale Phase 2: client rendering and CPU (2026-12-12)
+
+Target: 8 civs x 1,000 units and ~4,000 buildings at >= 30 FPS on the reference PC (i5-8600K, RX 7600 XT, 1080p).
+Built from the Phase 1 client notes (SCALE_PHASE1_PROFILE.md section 3) and from reading the code; **nothing here
+is measured yet** (the user's rule: all development first, then the compile pass and the benchmark). Every
+change has a `-perf-legacy` switch for back-to-back runs.
+
+## Changes
+
+**C1 Tight unit bounds** (`Runtime/Rendering/InstanceBatch.cs`, `Runtime/Military/UnitRenderer.cs`). New
+`InstanceBatch.AutoBounds`: `Add` tracks the min/max translation and the largest instance scale (squared Frobenius
+norm of the 3x3), and the draw's `worldBounds` is that box padded by the mesh radius times the scale. Every unit
+batch (models, detailed parts, rigged soldiers, team gear, glyphs, stance rings, badges) turns it on each frame;
+before, all of them used 1e5 bounds, so the camera and both shadow cascades drew them wherever they were. Only
+for batches filled through `Add` (nothing in `Military/` writes `Data` directly). Legacy: `-perf-legacy unitbounds`.
+
+**C2 Shadow LOD** (`InstanceBatch.ShadowCut`, shared per renderer). With the cut enabled, an instance further than
+`ShadowLodDistance` from the logical eye (`ViewLod.Eye`) goes to the batch's lazily created far half, a second
+`InstanceBatch` (own GPU buffers, shadows off, own tight bounds). Batches that cast no shadows never split. Units
+near the eye are unchanged; far units stop being drawn into the shadow map (2 cascades, `SE_URP.asset`).
+
+**C3 Distance LOD for squads and vehicles** (`UnitRenderer.Update` / `AddSquad`). Below operational zoom, "close"
+used to be "within camDist + 3 of the focus", i.e. every squad in view at middle zoom (20) was built as 4-12 rigged
+VAT soldiers plus team gear and kit, and every vehicle as ~40-70 parts (52 track links for a tank). Now, measured
+from the logical eye: rigged soldiers (and field-gun crews) only within `FullDetailDistance`, detailed vehicles and
+aircraft within `VehicleDetailDistance`; beyond, the existing operational models (simple figures, hull + turret).
+The simple-figure count per squad is `SimpleFigures` (was a fixed 4), and beyond `SparseFigureDistance` at most 2.
+A soldier is ~0.07 units tall, about 105 / eyeDistance px at 1080p with the telephoto camera's 0.36 half-tangent:
+under 5 px beyond 22.
+
+**C4 Strategic badge culling.** The frustum test (Pass 2) skipped strategic zoom, so every unit on the map built a
+badge (8 ground samples each in `BadgeGround`) every frame. It now applies there too, with a margin of
+`CullMargin + 3 x markerScale` so a badge straddling the screen edge is kept. Units culled at any level are stamped
+per slot (`UnitRenderer.WasCulled(slot, id)`) for the UI (C6).
+
+Legacy for C2-C4: `-perf-legacy unitlod` (also leaves strategic badges unculled; `unitcull` still turns all unit
+culling off).
+
+**C5 Turret heads** (`Runtime/Cities/CityRenderer.Defenses.cs`). `AnimateTurrets` built every defense head on the map
+each frame into batches with 1e5 bounds, drawn with shadows at every visible wrap image (on a wrapping map, up to
+3x). With field defences along every front (thousands at 4,000 buildings) that was the largest building-side
+per-frame cost. Aim still advances for every mount; only heads inside last frame's frustum (wrap-aware
+`WrapImages.For`, padded 3 units) are added, and the head batches use `AutoBounds`. Legacy: `-perf-legacy turrets`.
+City cells were checked: `CityRenderer.Draw` already frustum-tests each cell before its batches, and static cell
+batches upload only when dirty (`InstanceBatch.Upload`), so nothing changed there.
+
+**C6 Per-unit UI loops** (`UI/Hud.Overlay.cs`, `UI/Hud.HoverCard.cs`, `Session/Commander.cs` `ScreenOf`,
+`Audio/AudioDirector.cs`). Health bars (every hurt or engaged unit at zoom < 45: nearly all of them in a big
+battle), the hover pick (all units every 0.1 s), and the cursor / click picks (`ScreenOf`) now skip units the
+renderer culled last frame before the dictionary lookup, ground height and `WorldToScreenPoint` (the cull margin is
+>= 35 px at the zooms where these run, wider than the 18-19 px pick radii). Engine sounds kept a list of every
+engine in reach (all of them at far zoom) and sorted it each frame; they now keep only the nearest
+`engines.Count` in a small insertion-sorted list, and the clip per unit type is cached (no `UnitTypes.Name` lock
+and string switch per unit). Legacy: `-perf-legacy unitui`. The minimap was already gathered at 8 Hz.
+
+**C7** `UnitStore.Facing` read the unit record by value (a ~200-byte struct copy per call, per unit per frame); now
+by `ref`.
+
+## Graphics setting
+
+`GameSettings.BattleDetail` ("Large battle detail", Settings > Graphics, Low / Medium / High / Ultra), filled by the
+presets (low 0, medium 1, high 2, ultra 3; before it is saved it follows the saved preset). Applied in
+`GameBootstrap.ApplyQuality` through `UnitRenderer.ApplyBattleDetail`; `-battle-detail N` overrides it for
+benchmarks. Distances in world units from the logical eye:
+
+| tier | full figures | detailed vehicles | simple figures | sparse (2 figures) beyond | unit shadows to |
+|---|---|---|---|---|---|
+| Low | 10 | 14 | 2 | 30 | 14 |
+| Medium | 16 | 22 | 3 | 42 | 22 |
+| High (default) | 24 | 34 | 4 | 60 | 34 |
+| Ultra | all | all | 4 | never | all (as before) |
+
+Near the camera High looks as before; at middle zoom (20) the far half of the view switches to simple figures.
+
+## Expected effect (estimates, to be measured)
+
+- Main thread, unit build: at middle zoom the in-view squads drop from 4-12 rigged figures (each with gait,
+  facing, ground sample, team gear and kit) to 4 simple ones for the far half: roughly -40 % of `units` build time
+  there. Strategic zoom: badges for in-view units only (a far view shows perhaps a third of an 8-civ map), ~-60 %
+  of the second pass. Pass 1 (interpolation, squad springs) still runs for all units (continuity), est. 1.5-2.5 ms
+  at 8k; see "Not done".
+- Draw submission: +1 draw per split batch (near/far) and per head type; batch counts stay in the tens, so
+  submission cost is about flat; fewer instances uploaded at middle zoom.
+- GPU: shadow passes stop drawing far units and every off-screen turret head; with tight bounds, empty-of-view
+  batches are culled; middle zoom draws far fewer VAT vertices (rigs to simple figures). Expected the largest win,
+  several ms at middle zoom.
+- UI: health bars / hover / cursor picks scale with units in view, not units on the map (est. 1-3 ms at 8k when a
+  battle is in contact); audio engine picks O(n) with no sort.
+
+## Not done (follow-up)
+
+- Burst jobs over SoA for pass 1 (interpolation and the squad spring): the per-slot state lives in ~40 managed
+  arrays and `UnitStore` keeps managed records and a frame history; moving it needs a NativeArray mirror of the
+  snapshot frames (the lead's compact `um` deltas are a natural place to fill one). Worth it if pass 1 shows > 2 ms.
+- GPU-driven culling (`RenderMeshIndirect` + compute frustum test) and crowd impostors / a merged squad mesh: both
+  need shader work (InstancedLit / the VAT soldier shader reading a visible-index buffer), left to the shader owner.
+- Per-chunk unit batches (so a cascade only draws its own region): the shadow cut covers most of it; revisit if
+  the near cascade still dominates at close zoom.
+- Fog: client fog/shroud is per tile from the server's visibility and does not scale with unit count.
+
+## How to measure
+
+`ShatteredEmpires.exe -mode stress -stress-scale -stress-civs 8 -stress-units 1000 -stress-buildings 4000 -shots D:/Projects/se_scratch/scale -stress-quit -perf-out D:/Projects/se_scratch/scale/phase2.json`
+(standalone Development player, 1080p). Read the three "SCALE segment" lines (far 80, middle 20, close 2.5): average
+and 1 % low FPS, main / render / GPU ms, draw calls and SetPass calls, units drawn / culled / instances. Repeat with
+`-perf-legacy unitbounds,unitlod,turrets,unitui` for the before numbers, and with `-battle-detail 3` for Ultra.
+
+## Compile risks
+
+Not compiled. Look first at: `InstanceBatch.Add` (object initializer `Bounds = Bounds` / `Buffering = Buffering`
+copies from the parent, intended), the field named `ShadowCut` of type `ShadowCut`, `UnitRenderer.ConfigureBatches`
+(touches partial-class fields `soldierTeam`, `stanceRings`, `glyphs`, `badge*`), and `AudioDirector.EngineClipOf`.
+
+# Scale Phase 2: server visibility, snapshot scan and compact unit deltas (2026-12-12, lead; server handed over)
+
+Plan: SCALE_PHASE1_PROFILE.md §4.1 and §4.4 (order of work, steps 1–2). Nothing was run: no tests, no bench, no syntax
+check (the user's rule). Midway through, the scope changed: a dedicated server agent now owns server/ and the wire
+protocol, and this agent moved to the client. What was written, the open items and the risks are in
+[HANDOFF_SERVER.md](HANDOFF_SERVER.md).
+
+## Changes
+
+| # | Files | Change | Intended effect |
+|---|---|---|---|
+| SP2-1 | `server/sim/actionGame.js` (`refreshVisibility`, `revealSource`, `sourceVision`, `visStamp`, `visPut` / `visTake`), `server/sim/hex.js` (`diskOffsets`) | **Counted, incremental visibility.** Per-team tile counts (visible / detect) and 0/1 buffers. A source is re-stamped only when its fogTiles key (half-unit position, tile, radius) or its team changed; gone sources are taken off. Each pass lists the tiles that turned visible. | Exact (the union of the same stamps). Idle units and all 4,000 buildings cost one key each instead of a disk stamp. Estimate at 8k: 141 ms per pass → ~25–40 ms (moving units still miss the fog cache). |
+| SP2-2 | same, `fogTiles` | **Allocation-free fog-cache miss.** Walks disk()'s cached offsets in disk() order into a scratch buffer and decides on squared distance; `Math.hypot` only within a relative 1e-9 of the limit. | Exact decisions; removes two arrays per miss (`fogTiles` was 58 % of visibility). |
+| SP2-3 | `server/sim/world.js` (`touchRing`), `server/sim/game.js` `viewerSnapshot` | **No per-viewer N scan.** A viewer checks only the tiles touched since its last scan plus the team's turned-on list. Full scan on a full sync, the stability flag turning on, a skipped round, a ring overflow, a sandbox or tutorial override, or the legacy ruleset. The visibility bitmap is packed once per team per pass. | `viewerSnapshot` self time was 32 % of snapshot build (about 16 ms per round at 9 viewers) → ~1 ms. |
+| SP2-4 | `server/sim/game.js` `snapshots` / `snapshotsInner`, `actionGame.js` `unitSnapshot` / `unitRecord` / `unitRoute`, `server/delta.js` (`keyOf`) | **Unit records shared between viewers within a round**, and their JSON cached by identity in the delta encoder. | `unitSnapshot` (27 % of build) and keyed delta (20.6 ms) are paid once per unit instead of once per viewer: roughly 40 → 15 ms per round at 9 viewers. |
+| SP2-5 | `server/delta.js`, `server/worker.js`, `server/protocol.js`; client `Core/Protocol/Messages.cs`, `ProtocolDecoder.cs`, `Core/Units/UnitStore.cs`, `Net/GameConnection.cs`, `Runtime/App/GameBootstrap.Interest.cs` (new), one hook line in `GameBootstrap.cs` | **Capability `snap-compact-v1`.** `um` carries motion-only unit changes ([id, tile, x, z, yaw, vx, vz]); `wpt` trims route previews; camera interest (`{c:'view'}` about twice a second; motion outside the view + 6 units at 1 Hz); the full unit refresh every 300 rounds instead of 50. Old clients and the Godot client do not ask for it and are unchanged. | Per player at 8k: `units` 138 KB per round → ~50 KB (moving units at ~40 B instead of ~120 B), and ~15 KB with interest at operational zoom. `wp` 178 KB → ~20–30 KB (a resend about every 8 walked points instead of every point). Estimate 824 → ~150–250 KB/s raw, 156 → ~35–60 KB/s deflated. Spectators get no interest (shared channel). |
+
+## Verification still to do (server agent)
+stateHash / `visibility-equivalence` / econ-delta suites; a round-trip test of `um` / `wpt` against a reference
+receiver; `tools/scale-bench.mjs --per=1000 --buildings=4000` for the `visibility`, `snapshot build`, `keyed delta`
+rows and the per-viewer bytes (the harness creates encoders itself: pass `compact: true, dx` to measure SP2-5).
+
+# Scale Phase 2: server engine (2026-12-12, server agent)
+
+Scope: the server engine (performance, movement execution, networking, reliability). Target: 8-player FFA, 8,000 units,
+4,000 buildings, tick well under 25 % of its 100 ms budget. Builds on the handed-over work above (visibility, tile scan,
+shared records, snap-compact-v1). **Nothing has been run yet** (user rule: all development first); the final test suite and
+scale-bench run, with before / after numbers, will be added under "Results" below.
+
+## Round 1: exact speed-ups (intended hash-neutral)
+
+| # | Files | Change | Why exact | Estimate at 8k / 4k |
+|---|---|---|---|---|
+| S1 | `actionNavigation.js` `MoverIndex` (new), `actionGame.js` (`this.movers`) | Movers index on a flat grid of reused lists (Map only for off-grid keys); `clear()` empties lists instead of a new Map + thousands of arrays per tick | same keys, cell visit order, insertion order, `indexOf`+`splice` moves, wrap reads and inclusion test as SpatialIndex | 3–6 ms/tick + GC |
+| S2 | `actionOrders.js` `unitMotion` | `unitsOk` / `groundOk` / `allowed` closures → module functions over a `STEER` scratch; `near.find` / `near.some` → loops; start-point `canStand` memo across a unit's step tries; push-through reuses the first test's ground / bodies verdicts; convoy stale sweep once per tick | same tests, same order, same arithmetic; memo valid because nothing moves between one unit's tests | ~30k closures/tick gone; unitMotion 152 → ~110–125 ms |
+| S3 | `actionNavigation.js` | `obstacleAt` via `SOLID_PRE` (no WeakMap per building per test); `wrecksNear` array by tile; `ringAt` tile mark; crossings tile mark + early exit in `beginTraffic`, one `tileAt` in `trafficAllows`; `canMoveXZ` / `escapeTileXZ` / numbers in `line` and `localEdge`; `nearest` without closure; `primeGroup` generation-stamped weights; `crowding` signature loop | pure lookups replaced by equivalent ones, same order; routing work counter unchanged | 5–10 % of navigation |
+| S4 | `actionGame.js` `obstaclesAtTile` | per-tile array instead of Map | same lists, same invalidation points | 1 Map lookup per standing test |
+| S5 | `targetIndex.js` | allocation-free cells (dense grid + Map), generation clear, side lists as arrays in first-add order; `unindex()` keeps side lists in step with garrison entry | same query order and ranks | 2–4 ms/tick + GC |
+| S6 | `actionCombat.js` | `hostileNear()` (hostile-side query with rank tie-breaks) for nearestHostile / coax / ATGM searches; scratch arrays; frozen `NOT_AIR` | skipped entries are own-side, rejected first before; every `sees()` call kept (camouflage `hiddenAt` side effect) | 5–10 ms/tick |
+| S7 | `actionAir.js` `nearestRefuel` | cached list of refuelling buildings (`game.buildingsVer`, new counter bumped in `registerBuilding` / `removeBuilding`) instead of all buildings per aircraft | same order (game.buildings), live owner / done / hp checks, building type and owner immutable | 15–18 ms/tick |
+| S8 | `actionEngineers.js` | parallel arrays, typed z-buckets with counting sort, lazy job danger | same sets, boolean answers | 4–6 ms/tick |
+| S9 | `actionBases.js` `productionStep` (unowned, short claim) | engineer-helper rate (`helperRate`) only for buildings under construction or with a repair project | pure; nothing in between moves units | most of production's 4 ms |
+| S10 | `actionGame.js` `refreshVisibility` / `revealSource` | a source whose (team, tile, half-unit position, vision radius, detect radius) is unchanged keeps its stamp without the two fogTiles lookups; explored / lastOwner updated from the pass's turned-on tiles plus the touch ring instead of all N per civ (full scan as fallback) | fogTiles is a pure function of that key; owner writes all go through world.touch | visibility pass a few ms → ~1 ms |
+| S11 | `actionGame.js` `unitSnapshot` | rival units on tiles the viewer does not see are rejected before `sees()` | the same verdict sees() gives | 64k `sees` calls per round → visible ones only |
+| S12 | `actionGame.js` `econSnapshot` / `buildingRecord` / `econRest`, `viewerSnapshot` sites, `delta.js` (`keyedList`, `siteAnchored`) | building records (own / public) and fully seen non-own site records built once per round and shared; anchored site copies cached per (record, time); keyed lists take JSON from the identity cache and no longer stringify the whole building list per viewer | same records, same deltas | econ round per viewer: ~1 MB stringify gone |
+
+## Round 1: protocol and server behaviour
+
+| # | Files | Change |
+|---|---|---|
+| P1 | `server/snapBinary.js` (new), `worker.js`, `protocol.js`, `game.js` / `actionGame.js` (`view.flat`, `wpq`), `docs/performance/PROTOCOL.md` §2 | **`snap-bin-v1`**: one binary frame per snapshot: JSON part (keyed econ fields as before) + varint unit section (string table, full records, masked motion deltas against the client's copy, gone ids, route previews as trim + append). Camera interest as in snap-compact-v1. Frames are transferred (not copied) to the main thread. Reference decoder `binaryApply`. Client decoder: client-perf (REQUESTS.md). |
+| P2 | `worker.js`, `actionGame.js` `command`, PROTOCOL.md §5 | Team pings (`{c:'ping', x, z}` → `{t:'ping', from, x, z, time}` to the sender's team, 4 per 2 s); refusal `code` on every refusal ack. |
+| P3 | `matches.js`, `persist.js`, PROTOCOL.md §6 | Lobby formats `ffa7` / `ffa8`; random-map `mapGen` options validated with `parseGen` and passed to the worker; `world.feat` saved. |
+| P4 | `matches.js`, `tools/scale-bench.mjs` | Worker young generation 96 MB on maps ≥ 192 (48 MB otherwise): per-round garbage dies in the nursery. |
+| P5 | `worker.js` | Autosave spacing ×3 when the last serialize + stringify took over 60 ms (huge matches stall a tick every 3 min instead of every minute). |
+| P6 | `tools/scale-bench.mjs` | `--wire=bin|compact|keyed` (default bin), players' camera rects (`--view=0` off), `autosaveMaxMs`, `tickPlusSnapshots`. |
+
+## Round 1: movement quality (deliberate behaviour changes: the stateHash changes)
+
+| # | Where | Change | Player-visible effect |
+|---|---|---|---|
+| M1 | `actionOrders.unitMotion` | no collision re-route when the ground ahead is clear and only units' bodies block (route() ignores units: it returned the same path) | fewer stalls in crowds; much less routing at 8k |
+| M2 | same | a blocked vehicle keeps its avoid side 3 s (was flipped every 0.9 s) | no weaving |
+| M3 | same | the sidestep that worked last tick is tried first (`u.sideStep`, new saved unit field) | infantry in crowds stop flicking left / right |
+| M4 | same | idle allied infantry in a blocked unit's way step .08 off the mover's line, to the side they already stand on | columns flow through idle squads without twitching |
+| M5 | `actionNavigation.beginTraffic` / `trafficAllows`, `unitMotion` | single-lane crossings serve one direction in batches; after the other side has waited `TRAFFIC_SWITCH` (40) ticks the deck drains and switches (`u.waitingCrossing` now holds ±(crossing key + 1)) | no 8 s standoffs and ghosting at bridges |
+| M6 | same, convoy pace | lagging convoy members blend from convoy to own pace over 1.3–3.0 of lag | no accordion |
+| M7 | same | combat behaviour hooks: `u.paceMul` (posture pace) and `u.reverse` (vehicles back away at half pace, hull facing the threat) | prone crawl, rushes, tanks reversing out of danger |
+| M8 | `actionOrders.stallCheck`, `freeSlotNear` | at stall tick 12 near the goal (not capturing / attacking), a unit whose goal point is held by an idle ally re-targets the nearest free standable, straight-line-reachable point around it (rings .3 / .6 / .9) | late arrivals stop cleanly beside the group instead of circling |
+
+## Round 2 (2026-12-12): activity tiers, presence gating, autosave off-thread, crowding cache, ghost window
+
+| # | Files | Change | Hash | Estimate at 8k / 4k |
+|---|---|---|---|---|
+| R2-1 | `actionOrders.js` (`buildPresence`, `hostileAround`, `cruising`, `unitMotion`) | **Activity tier.** A per-tick presence grid (8-unit cells, a bit per team; units and structures). A ground unit cruising along its route with no other side in the 5 × 5 cells around it (16–24 units), not blocked, ≥ 3 from its goal, not on a crossing, not in a convoy, not chasing, reversing, ghosting or pushing past a wreck, moves only on ticks of its parity ((tick + id) % 2) with a doubled time step (speed, turn, step, velocity). Near the enemy, in crowds and when arriving: full rate. | changes (positions integrate at 5 Hz for cruisers); deterministic | moving rear / marching units at half cost: unitMotion −15–30 % |
+| R2-2 | `targetIndex.js` (`presMark`, `dilate`, `quietAround`), `actionCombat.js` (`acquire`, `hostileNear`; 2-line claim) | **Hostile-presence gating.** The target index marks a side bit per 4-unit cell as it is rebuilt and dilates the marks by 4 cells (once per tick, lazily, separable). A search whose reach (+3 slack for positions that move inside the combat step) has no other side's mark returns its empty result without reading cells. | exact (same empty result, no `sees()` was reached before either) | idle structures and rear units: acquire / stanceStep / coax nearly free; combat −20–40 % |
+| R2-3 | `server/saveWorker.js` (new), `worker.js` `saveAsync` | **Autosave off the tick thread.** The tick thread serializes and structured-clones the state into a helper thread (postMessage); JSON.stringify + gzip run there. Fallback to the old path if the clone fails or the helper dies. Same JSON (plain data, no toJSON). | none (saves only) | ~140 ms stall → ~40–70 ms (clone); bench field `memory.autosaveTickThreadMs` |
+| R2-4 | `actionNavigation.js` `crowding` | **Crowding cache**: keyed by exact body radius (was 3 bands: a value depended on which radius asked first) and validated by the hex's wreck list identity (was the count); the 20,000-entry cap (cleared about every tick at 4,000 buildings) is now a 600,000 backstop. A hit equals a fresh computation. | changes (history-independent now) | most of crowding's ~8 % of navigation |
+| R2-5 | `actionOrders.js` `stallCheck` | stuck-ladder ghost window 2.5 → 1.5 s (units drifted visibly through crowds) | changes | — |
+Backlog (next rounds): graceful stuck give-up (halt at the nearest reachable point toward the goal), a third activity tier
+(idle units' per-tick work), AI planning cost at 8k (combat agent's area), spectator interest (shared channel).
+## Round 3 (2026-12-12, server agent, measured): profile-driven
+
+All numbers: `node tools/scale-bench.mjs --per=1000 --buildings=4000 --seconds=40 --warm=10` (wire=bin, worker thread),
+ms per tick (interval). The machine is shared with other agents (Unity, Blender), so single runs vary by ~10-20 %;
+`cpuS` / `wallS` show the contention. Profiles: `node --cpu-prof ... --inproc`, summarised per function.
+
+| Step | tick mean | unitMotion | path | combat | visibility | snapBuild | ticks/s |
+|---|---|---|---|---|---|---|---|
+| Checkpoint (rounds 1-2) | 366 (grew 160 → 366) | 221.7 | 74.8 | 40.8 | 16.1 | 62.4 | 2.1 |
+| R3-1..R3-4 | 213 (flat) | 116.1 | 52.1 | 23.5 | 9.3 | 37.8 | 3.6 |
+| + R3-5..R3-9 | 207 | 111.5 | 52.2 | 23.0 | 9.0 | 37.1 | 3.7 |
+| + R3-10..R3-13 | 177 | 87.3 | 47.4 | 21.4 | 9.0 | 35.7 | 4.2 |
+| + R3-14..R3-21 (best run, cpuS ≈ wallS) | **167 (flat)** | 82.0 | 41.7 | 23.5 | 7.7 | 28.2 | **4.6** |
+| same code, loaded machine (cpuS 89 / wallS 106) | 201 | 99.1 | 48.9 | 27.6 | 10.0 | 35.7 | 3.8 |
+
+Interval (tick + 5 Hz snapshots + deflate) 477 → 218 ms mean, p95 869 → 323, max 1,901 → 649. snapDelta 15.7 → 8.9,
+autosave on the tick thread 378 → 160-186 ms, heap peak ~240 MB, 45 KB/s per player on the wire.
+
+| # | Files | Change | Hash |
+|---|---|---|---|
+| R3-1 | `server/sim/unitShape.js` (new), `actionGame.spawn`, `persist.js` restore, `actionUnitUpgrades.js` (one line, claim) | **One hidden class for every unit.** The profile showed ~80 hidden classes among 128 units of an AI game (fields added on first write: stall ladder, convoy, posture, suppression, chase ...), so every property read in every hot loop was megamorphic, and it got worse as a match ran (the checkpoint's tick growth). `makeUnit` builds a unit from one literal holding all 133 known fields (absent ones `undefined`); `restoreUnit` puts saved units back on it in the same key order; `delete u.mods` became `= undefined`. | key order of unit JSON changes (deterministic; save → restore hash equal) |
+| R3-2 | `actionNavigation.wrecksNear` / `sameWrecks` | wreck lists rebuilt only when the wreck records change (bfVer also moves with smoke, intensity, craters); keeps the lists' identity, so `crowding()`'s cache stops missing every tick | exact |
+| R3-3 | `actionNavigation.roadEdge` | `roads.usable` behind the per-tile road marks (the Map key a·N+b is above 2^31: a heap number per lookup) in flows, A* and `edgeOk` | exact |
+| R3-4 | `server/worker.js`, `server/saveWorker.js` (removed), bench | autosave helper removed: its structured clone cost the tick thread 378 ms against 161 ms for serialize + stringify (gzip stays on the libuv pool) | none |
+| R3-5 | `actionNavigation.cost` / `costRaw` | on a hex without road, river or ring road the cost is cached per (hex, class), keyed by its terrain / lake / dense flags | exact |
+| R3-6 | `actionNavigation.crowding` | cache in typed arrays per radius (value, wreck list, codes) instead of a Map of objects; same validation | exact |
+| R3-7 | `actionNavigation.invalidate` / `pathTouched` / `groundDiff`, `actionOrders.stallCheck`, `persist.js` (`navChanges`) | a terrain-change log (256 versions; hexes of local changes and of ground diffs). The ghost rung replans a path "planned before a terrain change" only when a change lies within 2.2 of the unit or its path (was: any change anywhere, ~5 strict routes a tick) | behaviour (fewer replans); saved, so restore-exact |
+| R3-8 | `actionNavigation.primeGroup` | flow fields goal-directed (A* order with a consistent estimate toward the members' centre minus their spread) and stopped once every member is settled (was ≥ 4,300 nodes and a disk to the farthest member): 8.3k → 5.7k nodes per field | equal-cost ties may differ |
+| R3-9 | `actionOrders.unitMotion` | a vehicle's look-ahead query is reused for its step query when it covers it (filtered to the step radius in `steerUnits`, `foeNear`, the yield loop) | exact |
+| R3-10 | `actionOrders` (`buildPresence`, `hostileAround`, `cruising`, `convoyOf`) | **the activity tier now applies**: it never did at scale (0 of ~6,000 moving units a tick: every 40 × 40 block held another side's building). Presence is hostile units only, 3 × 3 cells (8-16 units); convoy members cruise too (resting members still count toward the convoy lead). ~1,700 units a tick now rest | behaviour (half-rate integration in quiet country) |
+| R3-11 | same | **blocked tier**: a unit held 4+ ticks searches its sidesteps on its parity ticks only | behaviour |
+| R3-12 | same | Blight Leaper pin (`u.pinnedUntil`): a pinned unit stands (REQUESTS.md) | behaviour (new) |
+| R3-13 | `navStats.motion*`, `flowBuilds`, `flowNodes`; bench `nav` field | counters (idle / resting / steps / sidestep searches / blocked per tick; flow fields built) | none |
+| R3-14 | `unitShape.makeBuilding` / `restoreBuilding`, `actionBases.addFacility` (claim), `persist.js` | buildings on one hidden class too (8-14 classes before) | key order of building JSON changes |
+| R3-15 | `actionNavigation` (`hyp`, `distance`), `actionOrders` | `Math.hypot` → `Math.sqrt(a² + b²)` in navigation and motion (hypot is several times slower in V8) | last-bit differences (deterministic) |
+| R3-16 | `actionNavigation.invalidate` / `roadDiff` / `invalidateRoads` | **a road-only ground change is local**: road links finished every ~5 ticks and each full invalidate dropped every corridor, flow field and memo and the regions (measured: 122 of 164 flow-field rebuilds). Now: centre costs of the edges' hexes, lane marks around them, the regions of a class only when an edge joins two regions / is cut / a hex's passability changed, the failure memo, and invalidateNear for the rest | exact (caches equal fresh computation) |
+| R3-17 | `actionGame.removeBuilding`, `actionBases` wreck clearing (claim): `invalidate(tiles, 'removed')` | removals are not logged for pathTouched (taking structure away never blocks a path); log kept 1,024 versions | behaviour (fewer ghost-rung replans) |
+| R3-18 | `actionOrders.unitMotion` | blocked tier moved before the step: a unit blocked 4+ ticks does nothing but count and run its stuck ladder on off-parity ticks | behaviour |
+| R3-19 | `actionGame.wireIx` / `openSlotsWire` / `airCoverWire` | siteWire's per-site scans of all 4,000 buildings (openSlots, baseAirCover) from one index per snapshot round, shared by every viewer (was per viewer, and those two per site) | exact |
+| R3-20 | `actionEngineers.assess` (claim) | a civ's threat buckets built on the first job that needs them | exact |
+| R3-21 | `actionOrders` | convoy record helper `convoyOf` (fix: `game.convoys` read before it existed, TypeError in a fresh game) | — |
+
+Other: game-over `stats` gained `unitsBuilt`, `buildingsBuilt`, `buildingsLost`, `resources` (actionGame.civSummary;
+counters in spawn, loseBuilding, actionBases production / income, actionEngineers.completeField) and the draw message
+carried them. Tests: the speed tests (#65 "one cruising speed", #289 "hills") measured speed as one tick's displacement,
+which reads 2× for a resting cruiser; the harness (`test/action-pathing-scenarios.mjs`) now reads the unit's velocity.
+
+**Test status (end of round 3):** `node --test test/*.test.js` 617 / 617 pass, `test/perf/load.test.js` passes. #498
+(protocol end-to-end with restart) passes again (the save helper is gone).
+
+### Handoff (server engine, end of round 3)
+
+Where the time goes now (best run, ms per tick): unitMotion 82 (of which: own loop ~18, step / sidestep standing and body
+tests ~13, mover-index queries ~6, flow fields for queued group orders ~10, presence + tier checks ~4; the rest spread),
+routes 42 (~15 a tick: about half queued group-order members, which are never deferred, half stuck-ladder / blocked
+replans; lowering ROUTE_BUDGET.work to 6,000 did NOT lower it: the budget is not what binds), combat 23 (actionCombat's
+own loop ~7, target index build ~5), snapshots 28 build + 9 encode per interval (unitRecord for 8k units every round,
+binary encode per viewer), field economy 11 (engineers' threat lists), visibility 8. GC ~5.
+
+The 10 ticks/s target (interval ≤ 100 ms with snapshots) is NOT met: 4.6 ticks/s best, 3.8 on a loaded machine. Next, in
+order of expected gain:
+1. **Group-order routing** (~20 ms): the scale bench re-orders ~3 groups of 40 a second; members past GROUP_ROUTE.now are
+   routed 16 a tick, each a full fine route. Members of one group share start area and goal: route the first, then join
+   the others to its corridor (the batch memo exists; check its hit rate), or route members along the leader's path with
+   a local link (formation-follow). Flow fields: ~1.5 built a tick still (`nav.flowBuilds`).
+2. **Stuck-ladder replans** (~3 strict routes a tick from the ghost rung, `stuck.invalidated`): additions near the
+   path (rebuilt buildings at the fronts) still trigger them; consider replanning only when the path's next few
+   waypoints are blocked (a line() test) instead of on any nearby change.
+3. **unitMotion per-unit cost**: ~4,700 units step every tick at full rate (`motionSteps`; 1,900 rest by the tiers).
+   Units near enemies are excluded from the cruise tier; a 5 Hz tier for every unit not in contact (no target, not
+   blocked, not arriving) would halve most of the rest. Idle units (~800) are already cheap.
+4. **Snapshots**: cache unit records across rounds for units whose record inputs did not change (idle / holding units),
+   and encode the binary unit section once per distinct view where viewers share it (allies).
+5. **Combat** (combat agent's file, by claim): the per-unit loop in `actionCombat` and the target index rebuild.
+6. Spare cores: the match worker is one thread. At 8k units the simulation could split navigation (per-unit motion of
+   non-interacting regions) or snapshot encoding onto helper threads; this is the only route to 10 Hz with headroom.
+
+Counters to watch in the bench JSON (`nav`): motionIdle / motionSkip / motionSteps / motionSide / motionBlocked,
+flowBuilds / flowNodes, roadInvalidate / localInvalidate / fullInvalidate, stuck.*. Unit and building fields: add any new
+field to UNIT_KEYS / BUILDING_KEYS in `server/sim/unitShape.js` (an unlisted field still works but splits the class), and
+never `delete` a unit or building field (assign undefined).
+
+## Round 4 (2026-12-12, server agent, measured): routing, snapshot scan, invalidation, vehicle motion
+
+Same bench and flags as round 3. The machine was shared all round (Unity / Blender agents): runs vary from ~5 % to 2.5x
+in wall time; `cpuS` vs `wallS` shows it. Compare runs whose cpuS ≈ wallS, or normalise by `combat` (code unchanged
+this round: 25-27 ms on a quiet machine). The bench is deterministic: the `nav` counters of two runs of the same code are
+identical, so behaviour changes can be checked exactly even when the timings are noisy.
+
+| Run | load (cpuS / wallS) | ticks/s | tick | interval | unitMotion | path | routes/tick | combat | snapBuild | snapDelta |
+|---|---|---|---|---|---|---|---|---|---|---|
+| start of round (`r4/base1`) | 92 / 100 | 4.00 | 190 | 250 | 94.1 | 46.4 | 14.4 | 26.6 | 33.1 | 10.7 |
+| R4-1..R4-6 (`r4/s4d`, quiet) | 72 / 76 | **5.29** | **143** | 189 | 77.8 | 19.2 | 15.1 | 25.0 | 23.3 | 8.0 |
+| end, with vehicle motion R4-9 (`r4/g2`, quiet) | 73 / 81 | 4.95 | 155 | 202 | 90.9 | 13.0 | 14.9 | 27.1 | 26.1 | 9.3 |
+| end, same code, loaded (`r4/g1`) | 73 / 194 | 2.07 | 376 | 484 | 223 | 32 | 14.9 | 62.7 | 58.0 | 20.3 |
+
+JSON: `D:/Projects/se_scratch/server/r4/*.json`. Route time 46 → 13 ms; snapshot build 33 → 23-26 ms; full route-cache
+invalidations 41 → 1 per window. The vehicle realism items (R4-9, asked by the lead / motion agent) cost ~8-12 ms of
+unitMotion (a standing test per vehicle per tick for the look-ahead, and tanks now keep moving through corners).
+
+| # | Files | Change | Hash |
+|---|---|---|---|
+| R4-1 | `actionOrders.cruising` | **Half-rate tier for every unit not in contact**: no target, no shot fired / taken for 2.5 s (`CONTACT_S`), no posture pace (`paceMul`), no hostile in its own 8-unit presence cell (was: none in the 3 × 3 cells). Still full rate: blocked, ghosting, wreck / crossing passes, reversing, last leg, within 3 of the goal. motionSteps −15-20 %. | behaviour |
+| R4-2 | `actionOrders.groupRoute` / `shareRoute` / `shareLead`, `moveGroupBatched`, `groupRouteStep`, `deployLine` | **Shared routes for group orders**: a member starting within 4 of a leader of the same order (same movement class) whose slot is within 3 of the leader's goal joins the leader's current path (line test to one of its first 4 waypoints, the waypoints, line test from one of the last 4 to its slot; a smaller-bodied leader's legs re-tested for this body). Leaders are unit ids (`ctx.leads`, last 12), saved with a queued job (`job.leads`) so a restored match routes its queue the same way. ~45 % of group routes shared in the bench (mixed groups). | behaviour |
+| R4-3 | `actionOrders.stallCheck` / `aheadClear` | ghost-rung replan only when the change near the path closed the stretch ahead (strict line tests of the next 3 legs); `navVer` kept so a later stall re-checks. Measured: these replans were ~45 % of route time. Counter `stuck.aheadClear`. | behaviour |
+| R4-4 | `actionOrders.localSplice`, `replan`, blocked re-route in `unitMotion` | **Local replans**: a stuck / blocked unit re-plans only to the first waypoint ≥ 5 ahead (strict route) and keeps the rest of its path; full replan only when that fails or the waypoint lies in another region (O(1) `componentOf`, keeps the stuck-recovery route bound). The blocked re-route also skips the search when the next legs are clear (`stuck.blockedClear`). Counter `stuck.localReplan`. | behaviour |
+| R4-5 | `actionGame.unitSnapshot` / `snapList` / `routeFlatCached`, `game.js` snapShare, `snapBinary` | snapshot round: one dense unit list per round (Map order, owner teams, record slots, target slots) walked by every viewer instead of the Map iterator + a Map lookup per shown unit; route previews cached across rounds by (path array, length, first and last point) and the binary encoder skips an identical preview by identity | exact |
+| R4-6 | `actionNavigation.invalidate` / `terrainDiff` / `invalidateTerrain`; `FLOW_STALE` in `invalidateNear` | **No more map-wide cache wipes from forest damage**: shelling / fire clearing forest (terrain type + dense marks of a few hexes, maybe worn road bands) was every remaining full invalidation (16 of 16 measured). Now local: centre costs, road-only / lane marks and crowding entries of the hexes and their neighbours, regions only when passability changed, memos, corridors / flows as for a freed hex. Road-band changes found together with a building change are handled locally too. Flow fields younger than 50 ticks (`FLOW_STALE`) survive building changes (coarse guidance; the fine stage still checks everything). Test `nav-route-budget` "flow field is dropped exactly…" updated for FLOW_STALE. | caches; flows behaviour |
+| R4-7 | — (tried, reverted) | flow cache 24 → 96 LRU: no fewer builds (they are new goals); blocked units at 2.5 Hz after 12 ticks: no measurable gain | — |
+| R4-8 | tests | `stuck-recovery` "no way forward gives up" was over its route bound with R4-4 (local + full attempt per replan): fixed in code (region check), not in the test | — |
+| R4-9 | `actionOrders.unitMotion` (REQUESTS.md, motion) | **Vehicle realism**: swerve scaled by the blocker's closeness / centrality (.2-1 of .70 rad, fade .30); tracked turn .9 rad/s with corner floor .2 and step floor .15 under 1.1 rad heading error (they roll round bends, pivot only for sharp turns); wheeled yaw floor .1 rad/s at rest; pure-pursuit look-ahead `clamp(speed·.6, .25, .6)` along the path when the chord's midpoint is standable, waypoints passed inside a corner count as reached. 90° corner: tank ≤ 52 °/s, never stops; armoured car ≥ .13 speed. | behaviour |
+
+**Tests (end of round 4):** `node --test test/*.test.js` 616 pass, 1 skipped, 0 fail (`r4/test4.log`). Under heavy machine
+load two timing tests can fail: `protocol.test.js` (25 s timeout; passes alone in ~10 s) and `review-s-longroute`
+("order resolved in 1503 ms" vs a 1,500 ms bound; passes alone).
+
+### Handoff (server engine, end of round 4)
+
+The 10 ticks/s target is **not met**: best quiet run 5.3 ticks/s (143 ms tick) before the vehicle items, 4.95 after.
+Single-thread headroom is now small: unitMotion ~80-90 (own loop and steer tests ~60 % of it, flow fields ~10 %, routes
+~13), combat 25, field economy 12, visibility 8, snapshots ~35 per round. **Threading was not started** this round
+(the cheaper single-thread wins and the lead's vehicle requests came first); it is the only route left to 10 Hz.
+
+Plan for the successor, in order:
+1. **Snapshot thread** (no determinism risk, ~15-18 ms per interval): per round write every unit's quantised record
+   fields once into a SharedArrayBuffer (double-buffered SoA: id, owner, team, tile, x, z, yaw, vx, vz, hp %, flags, mode
+   and type indices, stance, target, vet, alt, kit, men, own-only fields; a route-preview pool), plus each team's
+   `visible` / `detect` bytes and a per-unit "rival-visible" verdict per team (sees() is cheap: only units on visible
+   tiles get it). A helper thread owns the binaryEncoders (worker.js `deltas`) and builds each viewer's unit section from
+   the arrays; the match thread keeps the JSON (econ) part and posts it. scale-bench.mjs needs the same path (claim).
+2. **Parallel motion**: needs unitMotion split into (a) a pure kinematic step per unit (heading, pace, turn, step
+   proposal, ground and body tests) over SoA positions read at tick start, run in workers per spatial band, and (b) a
+   sequential apply pass in id order that re-checks only conflicting proposals, then the decision parts (stuck ladder,
+   routes, convoy, yields) on the match thread. Workers need a replica of the standing tests (terrain, structures,
+   wrecks: an obstacle grid in a SAB updated from invalidate()). Behaviour change (Jacobi instead of in-order updates);
+   deterministic because the apply order is fixed.
+3. **V8 deopt churn** (cheap lead worth an hour): `--trace-deopt` shows ~380 "dependent prototype chain changed"
+   deoptimisations in ~80 ticks after setup, across unitMotion, stallCheck, actionCombat, refreshVisibility... (not
+   builtin prototypes: freezing Object / Array / Map / Set / Function.prototype and the classes' prototypes changed
+   nothing). unitMotion keeps going back to Maglev; finding the object that keeps changing could be worth 10-20 %.
+4. Smaller: snapshot record cache across rounds for unchanged units (unitRecord ~14 % of a round); field economy
+   (engineers' `threatsFor` / `armedList`); combat (combat agent's file, by claim); autosave stringify (~160-190 ms
+   every 3 min on the tick thread; units are serialised by reference, so it cannot be chunked without a copy).
+
+Counters added: `routeShared`, `stuck.aheadClear`, `stuck.blockedClear`, `stuck.localReplan`, `terrainInvalidate`.
+
+## Round 5 (2026-12-12, server agent, measured): snapshot thread, deopt source, engineers; motion threading assessed
+
+Bench settings as before (`--per=1000 --buildings=4000 --seconds=40 --warm=10`, wire=bin, worker). Output files are in
+`D:/Projects/se_scratch/server/r5/`. Every run below has the same `nav` counters as the baseline, so nothing changed in
+behaviour this round.
+
+| Run | load (cpuS / wallS) | ticks/s | interval mean / p95 | tick | unitMotion | combat | fieldEconomy | snapBuild | snapDelta (main thread) | snapshot thread | tick + snapshots |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| start (`base1`) | 71 / 77 | 5.21 | 192 / 293 | 145 | 85.1 | 25.3 | 11.6 | 25.6 | 8.5 | — | 179 |
+| R5-1..R5-4 (`t1`) | 67 / 72 | 5.72 | 175 / 254 | 147 | 88.8 | 27.3 | 7.9 | 16.2 | 3.3 | 7.2 (off-thread) | 167 |
+| same code, quieter machine (`t2`) | 55 / 58 | 7.08 | 141 / 206 | 119 | 71.6 | 22.3 | 6.0 | 13.2 | 2.6 | 5.7 (off-thread) | 135 |
+
+**Reading the runs:**
+- **`t1` against `base1`** is the like-for-like comparison: similar load, tick code almost unchanged.
+  - Snapshot work on the tick thread fell from 34.2 to 19.5 ms per interval.
+  - Field economy fell by 3.7 ms.
+  - The interval fell by 17 ms.
+- **`t2`** ran the same code as `t1` on a quieter machine. Its CPU time was 18 % lower and every system got faster by about the same share. It shows the ceiling on a quiet machine, not a gain from code.
+- **Byte identity** (`--verify`, `st-verify2`): all 2,250 frames matched binaryEncoder's.
+
+**Changes:**
+
+- **R5-1: snapshot thread.** Hash: none.
+  - Files:
+    - new: `server/snapPipeline.js`, `server/snapHelper.js`;
+    - `snapBinary.js`: `binaryJsonPart`, `binaryUnitEncoder`, `SOA`, `viewRect`, and `binaryEncoder(msg, now)`;
+    - `worker.js`; `game.js` (`view.soa`);
+    - `actionGame.js`: `snapTable`, `snapGid`, `unitFlags` and the soa branch of `unitSnapshot`.
+  - **Unit table:** each round, the match thread writes every unit's record fields once, already quantised, into a table of 35 ints per unit (`snapTable`). The buffer comes from a pool; it is transferred to the helper and returned.
+  - **Viewer lists:** for each binary viewer, the match thread writes an Int32 list of entries using the same filter as before. Each entry holds:
+    - the unit's slot;
+    - its variant: rival, own, or own with its target shown;
+    - a route flag.
+  - Binary viewers get no JSON unit records at all.
+  - **Match thread's half:** the round counter, the full and dict-reset flags, and the keyed JSON part as bytes.
+  - **Helper's half:** it keeps what each client holds (held records, routes, string table, camera rect) and writes the whole frame. Changed route previews (cached by identity) and new strings go to it incrementally.
+  - **Ordering:** `encode` returns a `Pending`. `worker.flush` sends nothing queued after an unresolved one, so each connection's messages stay in order. For example, a welcome still goes out before its first frame, and spectator resets keep their place.
+  - **Failure:** if the helper fails, every viewer falls back to `binaryEncoder` on the match thread. Each gets a fresh encoder, so the client receives a full set first.
+  - `SE_SNAP_THREAD=0` turns the snapshot thread off.
+  - The camera rect's expiry uses the round's wall clock, passed from the match thread.
+- **R5-2: per-viewer filter on typed arrays.** Files: `actionGame.snapList` and both `unitSnapshot` branches. Hash: exact.
+  - The filter reads owner, tile, dead, target-set and path-set from typed arrays filled once per round.
+  - Before, it read 9 × 8k unit objects a round and was memory-bound.
+- **R5-3: engineers' threat lists.** Files: `actionEngineers.threatsFor` / `armedList`, under a short claim, now released (see REQUESTS.md). Hash: exact.
+  - Armed units' liveness and owners come from arrays taken in `armedList`.
+  - `hostile()` is asked once per owner per civ.
+- **R5-4: the "dependent prototype chain changed" deopts.** Hash: none. undefined reads as absent, and civ JSON order is unchanged on restore.
+  - Files:
+    - new: `sim/lateFields.js`;
+    - `actionGame.js` (`GAME_LATE`, `newNavStats`), `actionNavigation.js` (`NAV_LATE`, `widen`);
+    - `game.js` (`CIV_LATE` in `makeCiv`), `actionOrders.js` (stuck counters).
+  - **How they were found:** `--trace-deopt --trace-generalization`, plus two new bench flags:
+    - `--markers` prints a marker before each system through V8's own stdout, so the markers interleave with V8's traces;
+    - `--keywatch` reports long-lived objects that gain keys while a system runs.
+  - **Cause:** V8 compiles hot code against "stable" maps. Any change to the map of an object that code depends on deoptimises every dependent function at once. The changes seen were:
+    - a field added for the first time mid-match;
+    - a declared field's first write (const → mutable);
+    - Smi → double.
+  - **Sources found:**
+    - about 30 late fields on the game object;
+    - about 25 on the navigation;
+    - 10 on every civ;
+    - navStats and stuck counters, which were added when first hit;
+    - a named property (`list`) put on a `Uint8Array` in `invalidateNear`. This changed the shared Uint8Array map and deoptimised 67-75 functions at once.
+  - **Fix:**
+    - The constructors now declare those fields as mutable (`lateFields` writes each one twice there).
+    - Civs keep their save key order, because restored civs are built by `makeCiv` too.
+    - The typed-array property moved to a local.
+  - **Result:** on a small bench (`--per=200 --buildings=800 --size=128`, 250 ticks after setup), these deopts fell from 426 to 157.
+- **R5-5: bench tooling.** File: `tools/scale-bench.mjs`, under a claim, now released.
+  - New flags:
+    - `--snapthread=0`;
+    - `--verify`, a byte compare against binaryEncoder;
+    - `--markers` and `--keywatch`;
+    - `--savebreak`: stringify ms and KB per save field and per unit field.
+  - New output: `snapThread` / `snapThreadMax`, the helper's ms.
+  - A `globalThis.__seFreeze` hook, for a debug `--import` script that freezes constants to catch runtime writes.
+
+**Remaining deopt bursts.** These are one-time and in other agents' files (requests are in REQUESTS.md):
+- building `fire` going from Smi to double (around tick 65, in production);
+- sites gaining `decaying`, `engineerHq`, `engineerAt` and `history`. Sites are saved as plain JSON, so declaring these fields needs a reshape on restore to keep the stateHash key order;
+- weather fields (around tick 48).
+
+At 8k, R5-4 did not move the measured tick (`t1`). So round 4's "~380 deopts per 80 ticks" were mostly early-match generalizations. The fix removes the bursts, not a steady cost.
+
+**Autosave: not changed.**
+- **Where the time goes** (`--savebreak` at 8k): the whole save takes 158 ms to stringify.
+  - Units: 123 ms (15 MB). Paths are about 30 % of that; the rest is about 60 numeric fields.
+  - Civs: 11 ms.
+  - World arrays: 6 ms.
+- **Tried:** packing units into columns. Tags plus Float64 numbers, plus flat path points as base64 (exact bits), with restore rebuilding units in UNIT_KEYS order. It passed a save → restore → run-on stateHash test.
+- **Result:** it was slower. Packing took 196 ms against 123 ms for JSON.stringify; `Object.values` per unit alone costs more than V8's native stringify of the same units. It was reverted.
+- **Why chunking doesn't help:** spreading the save across ticks needs a consistent copy, because paths and other nested values are changed in place. Every copy method measured costs more than the stringify: structured clone 378 ms, JS packing 196 ms.
+- **Left as is:** `autosaveEvery()` already spaces the save to once every 3 minutes at this size.
+
+**Parallel motion: assessed, not started.**
+- **Profile of unitMotion at 8k** (without routes):
+
+  | Part | Share |
+  |---|---|
+  | own loop (per-unit decisions, memory-bound on ~1 KB unit objects) | 29 % |
+  | ground standing tests (`canMoveXZ` / `canStand` / `obstacleAt` / `cost`) | 17 % |
+  | flow fields | 12 % |
+  | mover index queries | 11 % |
+  | body tests | 8 % |
+  | presence | 5 % |
+  | aircraft | 3 % |
+  | stuck ladder | 3 % |
+
+- **What a parallel step needs.** Workers cannot touch unit objects, so it needs all of the following:
+  - (a) a struct-of-arrays copy of the movers every tick;
+  - (b) worker replicas of everything the standing test reads: terrain cost (including roads, rivers, gradient and dense forest), per-tile structure footprints, wrecks, soft-wreck mode and crossings. They must be kept in step through `invalidate()`;
+  - (c) the step logic rewritten as a pure function, plus a fixed-order apply pass.
+- **Determinism:** it can be made deterministic. Proposals come from tick-start state, are applied in id order, and conflicts re-run sequentially.
+- **Costs:**
+  - It is a Jacobi update instead of today's in-order update, so every hash and many movement tests change.
+  - The parallel share is at most the ground, body and query part: about 35 % of unitMotion, roughly 30 ms. More needs the decision code ported too.
+- **Cheaper alternative evaluated first:** a "ground oracle". Workers precompute `canMoveXZ` for each unit's predicted step points, and the match thread uses an answer only when the point matches exactly, so results are identical by construction. Its upper bound is about 14 ms, and it still needs the full replica from (b).
+- **Recommendation for the next round, in order:**
+  1. Move the snapshot build's remaining per-viewer econ part (~13 ms) onto the helper. Building and site records are shared per round, so their JSON can be made once there.
+  2. Build the replica of the static ground as a prerequisite, and measure it against `canStand` on the match thread. Terrain cost per class and structure footprints go into SAB grids; wrecks go into a small diffed list.
+  3. Only then build the SoA motion step.
+
+### Handoff (server engine, end of round 5)
+
+**Target:** 10 ticks/s is **not met**.
+- Like for like: 5.2 → 5.7 ticks/s (`t1`).
+- On a quiet machine: 7.1 ticks/s (`t2`).
+
+**Where the time goes:** the tick itself is now almost all of the interval. It is about 120 ms on a quiet machine and about 145 ms loaded:
+
+| System | ms per tick |
+|---|---|
+| unitMotion | 72-89 |
+| combat | 22-27 |
+| path | 10-12 |
+| visibility | 7-9 |
+| field economy | 6-8 |
+
+Snapshot work left on the tick thread is about 16 ms per interval: build 13, JSON half 3.
+
+**Tests:** `node --test test/*.test.js` gives 616 pass, 1 skipped, 0 fail (`r5/test2.log`).
+
+**Tooling for the next agent:**
+- Run `--verify` after any snapshot change.
+- For deopt hunting, use `--markers` / `--keywatch` with `--trace-deopt --trace-generalization`.
+- New long-lived fields go into `GAME_LATE` / `NAV_LATE` / `CIV_LATE`. Unit and building fields go into unitShape.js, as before.
+
+## Round 6 (2026-12-13, server agent, measured): adaptive tick rate
+
+The user's decision: no parallel-motion rewrite; huge matches should degrade their update rate gracefully instead of
+falling behind real time, with game rules unchanged at any rate and the simulation deterministic.
+
+**Design** (`server/sim/stepRate.js`, new):
+- Game time stays the 0.1 s tick: `tickN`, `time = tickN × DT` and every rule written against them (cooldowns, projectile
+  arrival, economy, timers, the `(tickN + id) % k` slot cadences in combat, AI, engineers, horde) are untouched.
+- A **step** covers 1 or 2 ticks (`ActionGame.tick(span)`). Every scheduler system runs once per tick exactly as before,
+  except **ground unit motion**, which integrates once per step: `unitMotion(game, 2)` on the step's first tick moves
+  ground units through both ticks, `unitMotion(game, 0)` on its second tick flies only the aircraft (their flight model
+  stays at 10 Hz). Motion is the only system that was not already time-sliced, and ~60 % of the tick at 8k.
+- **Per-unit coverage** (`u.motionTo`, new unit field in UNIT_KEYS): the last tick a unit's motion has been integrated
+  through. Every motion pass moves a unit through exactly the ticks it has not moved through yet (dt = DT × 1-4), so
+  mixing 1- and 2-tick steps, and the activity tiers within them, never loses or repeats a tick. This also fixes a
+  pre-existing ±0.1 s per tier change (a unit entering the cruise tier off-parity lost a tick; leaving it repeated one).
+- **Activity tiers by step** (built on rounds 2-4): parity is per step (`tick + id` at 1-tick steps, `tick/2 + id` at
+  2-tick steps). Units in contact (target, shot within 2.5 s, hostile in the 8-unit cell, arriving, blocked < 4 ticks)
+  move every step; quiet cruisers move every other step through the next step too (2× the step's dt: 5 Hz at 1-tick
+  steps, 2.5 Hz at 2-tick steps for cruisers up to `CRUISE_SLOW` = 1 u/s, so a step stays ≤ ~0.4 units as a 10 Hz
+  cruiser step already was); units held 4+ ticks try every other step. The tick counters behind the stuck / jam
+  heuristics count ticks at any rate: `blocked`, `crossWait`, `wreckHeld` advance by the ticks covered, the slot tests
+  on them (`% 7`, `% 13`, `% 30`, convoy sweep `% 200`) test the step's whole window (`slotIn`), and `stallCheck` runs
+  once per covered tick. Route budgets scale with the step (`nav.budgetScale`, `groupRouteStep(game, span)`).
+- **Snapshots stamp exact game time**: a cruiser that moved one step ahead is sent at its position *at* the snapshot's
+  `time`, back along its velocity (`ActionGame.ahead`, both the JSON record and the snapshot-thread table, so
+  `--verify` stays byte-identical). At 2.5 Hz cruisers this removes a stair-step the client would otherwise draw.
+- **Pacing** (`StepClock`, used by `server/worker.js` and the bench): each 100 ms interval owes the real time since the
+  last one as ticks. A 1-tick step runs while the backlog is under 2 ticks or the measured 1-tick cost clears it in the
+  interval budget (85 ms); otherwise a 2-tick step. Mixed steps give any motion rate between 5 and 10 Hz while game
+  time keeps pace with real time. A backlog beyond `2 × speed + 2` ticks is dropped (the match then runs slower than
+  real time, as before, and `pace` reports it). `SE_ADAPTIVE_RATE=0` restores the old loop; `SE_STEP_SPAN=1|2` holds
+  every step at one span (client checks).
+- **Determinism**: the spans depend on the wall clock, so they are recorded in `game.stepLog` (runs of 2-tick steps
+  `[tickBefore, count]`), saved in `action.stepLog`; `spanAt(log, tick)` replays them. Given the same commands and spans
+  the game is identical (test: replay from the log, and save → restore → continue, equal stateHash).
+- **Snapshots** (worker): one round per 0.2 s of game time and at most one per 150 ms of wall time (5 Hz at any step
+  rate and speed), always after a whole step; econ every 5th round. `perf.hz` (econ) = steps per wall second.
+  PROTOCOL.md §7.
+
+**Files:** new `server/sim/stepRate.js`, `test/adaptive-tick-rate-2026-12-13.test.js`; `server/sim/actionGame.js`
+(`tick(span)`, `tickOnce`, `ahead`, GAME_LATE `navSpan` / `stepLog`), `actionOrders.js` (`unitMotion(game, span)`,
+`groupRouteStep(game, span)`, `CRUISE_SLOW`), `actionNavigation.js` (`budgetCap`, NAV_LATE `budgetScale`),
+`unitShape.js` (`motionTo`), `persist.js` (`stepLog`), `server/worker.js` (StepClock loop, snapshot cadence),
+`server/perfStats.js` (`hz`), `tools/scale-bench.mjs` (claim: `--rate=adaptive|fixed`, virtual real-time clock, new
+`pace` fields), docs/performance/PROTOCOL.md §7, release note (Performance).
+
+**Measured** (`node tools/scale-bench.mjs --per=1000 --buildings=4000 --seconds=40 --warm=10`, worker thread; JSON in
+`D:/Projects/se_scratch/server/r6/`). The bench now runs the worker's StepClock on a virtual real-time clock (an interval
+takes max(100 ms, its work); `--rate=fixed` is the rounds 1-5 loop). Costs are ms per game tick (0.1 s). The machine
+was heavily shared all session (Unity, Blender); like-for-like pairs ran back to back and are compared by their load
+(cpuS / wallS) and by combat, whose per-tick work is the same in both modes.
+
+| Run | mode | load cpuS / wallS | sim speed | ticks/s | motion steps/s | 2-tick steps | interval mean / p95 / max | step gap p50 / p95 / max | unitMotion | combat | tick + snapshots |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `f1` (quieter) | fixed | 55.8 / 56.6 | 0.73 | 7.3 | 7.3 | 0 % | 138 / 193 / 667 | 132 / 187 / 583 | 69.3 | 21.9 | 131 |
+| `a3` | adaptive | 52.4 / 58.8 | **0.70** | 7.0 | 3.5 | 100 % | 285 / 402 / 891 | 273 / 386 / 831 | **53.7** | 28.2 | **134** |
+| `f3` (same load as a3) | fixed | 68.2 / 76.0 | 0.54 | 5.4 | 5.4 | 0 % | 186 / 278 / 976 | 172 / 290 / 891 | 94.2 | 29.1 | 176 |
+| `a4` (very loaded) | adaptive | 57.5 / 124.8 | 0.33 | 3.3 | 1.7 | 100 % | 603 / 1,384 / 2,022 | 523 / 1,285 / 2,102 | 112 | 62.0 | 285 |
+| `f4` (very loaded) | fixed | 74.9 / 195.7 | 0.21 | 2.1 | 2.1 | 0 % | 473 / 908 / 3,155 | 400 / 968 / 2,985 | 237 | 72.9 | 450 |
+
+**Reading:**
+- Like for like (`a3` / `f3`, same load, combat 28 / 29): **sim speed 0.54 → 0.70 (+30 %)**, tick + snapshots per game
+  tick 176 → 134 ms (−24 %), unit motion per game tick 94 → 54 ms (−43 %). `a4` / `f4` (machine starved): 0.21 → 0.33.
+- A CPU profile over the same game time (in-process, 8 + 15 s) agrees: navigation 20.7 → 12.4 CPU s (−40 %), combat,
+  snapshots and visibility unchanged; whole process −25 % CPU per game second.
+- Scaled to `f1`'s quieter machine state (fixed 131 ms per tick), adaptive is ≈ 100 ms per game tick: about real time.
+  On this shared machine it did not reach it: every adaptive run ran at 100 % 2-tick steps, 0.70 of real time, with
+  ~165 ticks a window dropped (backlog beyond what 2-tick steps absorb).
+- Smoothness: the motion rate per real second varied 1-5 (sd 0.6) in `a3` against 5-9 (sd 0.74, but at 7 Hz) in `f3`;
+  snapshot gaps p50 / p95 274 / 386 ms against 352 / 517 ms fixed (snapshots follow game time now, so the slower fixed
+  loop also sent fewer).
+- Why not more: in a 2-tick step every other system still runs twice (combat 2 × ~25 ms, visibility, field economy,
+  production as before), and motion was already mostly sliced (cruisers and jammed units ran at 5 Hz since rounds 2-4),
+  so halving the step rate halves only the contact units' share. A 2-tick step costs ~1.9 × a 1-tick step at 8k.
+
+**Behaviour changes** (deterministic; stateHash changes): the coverage fix above (a unit changing tier no longer gains or
+loses a tick), cruisers' stuck watchdog now counts every tick it covers (was one count per cruise step), 2-tick steps when
+the server is behind. Game rules (damage, cooldowns, projectile flight, income, production, capture, timers, victory)
+are per tick at any rate. Blight creatures (hordeStep) and aircraft still run every tick.
+
+**Tests:** new `adaptive-tick-rate-2026-12-13.test.js` (6): step-log round trip and slot windows; `tick()` is the classic
+tick; mixed spans replay from the log and survive save → restore (equal stateHash); game time, resources and timers
+identical at 1-tick, 2-tick and mixed steps; a unit covers the same ground at 5 and 10 Hz with per-second velocity;
+StepClock keeps real time at 40 / 115 / 150 ms ticks and degrades past that.
+
+**Full suite** (`node --test test/*.test.js`, `r6/test1.log`): 631 tests, 623 pass, 1 skipped, 7 fail, none from this
+round: six are the maps agent's authored-map checks in flight (`action-maps` "deterministic, point-symmetric ..." for
+Citadel Hill, Hollow Vale, Mill Crossing, Saltcliff and the lobby list: team arrays; `action-maps-wave3` catalog preview
+`cells` undefined; none of them ticks a game), and `protocol.test.js` "end-to-end ... restart" timed out at 25.8 s under
+load and passes alone (9.6 s), as in round 4. No existing test needed changing.
+
+**Snapshot byte identity:** `--verify` (4k units, 92 % 2-tick steps, ahead-corrected cruisers): 612 frames, 0 mismatches.
+
+**Client smoothness check: Unity part NOT done.** The editor lock was held by other agents (unit-art, defences,
+prone-fix) for the whole of the check window (~75 min), so no Play Mode session ran. Ready to run: start two servers,
+`PORT=8097 HOST=127.0.0.1 SE_STEP_SPAN=2 node server/index.js` (5 Hz motion) and `PORT=8098 ... SE_STEP_SPAN=1` (10 Hz);
+under the lock, `Showcase.Start(11, "showcase", 8097)`, `Follow("Tank")`, `Drive("8,0")`, `Log("rate5_tank", 8, .05,
+"server")`, then the same on 8098, and compare the spread of `drawn` against `v` (docs/agents/SHOWCASE.md).
+In its place, a proxy of the client (`D:/Projects/se_scratch/server/r6/smooth.mjs`): snapshots every 0.2 s of game time
+from a sandbox battle at a fixed span, replayed through UnitStore's cubic Hermite (positions + velocity tangents) at
+60 fps; drawn-speed change per frame of moving ground units:
+
+| scenario | 10 Hz (span 1) | 5 Hz (span 2) |
+|---|---|---|
+| showcase (36 a side): mean |Δspeed| per frame / frames jumping > 25 % | 0.0061 u/s / 1.1 % | 0.0079 / 2.3 % |
+| massive (500 a side) | 0.0094 / 3.1 % | 0.0125 / 3.0 % |
+
+At 5 Hz the drawn speed is ~30 % less even frame to frame (velocity changes in 0.2 s steps instead of 0.1), with no
+stair-steps (snapshot cadence and stamps are the same at both rates); the ahead correction made no difference in these
+fights (few cruisers) and is there for marching columns at 2.5 Hz.
+
+### Handoff (server engine, end of round 6)
+
+- **Where it stands:** the adaptive rate works and is deterministic; like for like it is +30 % game speed at 8k / 4k.
+  On this shared machine an 8k / 4k match still runs at ~0.7 of real time at 5 Hz motion (all steps 2-tick); on the
+  quieter machine state of `f1` the estimate is ~1.0. The 10 ticks/s *game time* target is therefore close; 10 Hz
+  *motion* in an 8k battle is not.
+- **Next, in order of expected gain:**
+  1. **Combat once per 2-tick step** (combat agent's file; ~25 ms per tick, run twice per step): run `actionCombat` on
+     the step's first tick over the step's window: rebuild the target index once, test the per-unit slots with
+     `slotIn(tickN + id, k, span)` and compare `readyAt` with the slot's own time so the fire rate is unchanged;
+     projectiles resolve against the step's end time (arrival times are absolute, so impacts land on the same tick or
+     within the step). Expected ~8-12 ms per game tick.
+  2. Visibility and field economy already run every 4th / 2nd tick; at 2-tick steps they could take the step's window
+     too (no gain per game second; only steadier steps).
+  3. A 3-tick span (3.3 Hz) is NOT recommended: a fast vehicle would step ~0.6 units, past the body tests' scale.
+  4. Client: widen `UnitStore.InterpDelay` from the observed snapshot gap (or `perf.hz`) under load (REQUESTS.md).
+- Tooling: `scale-bench.mjs --rate=fixed` for deterministic A/B of behaviour (identical `nav` counters between runs of
+  the same code); the default adaptive mode reports `pace.simSpeed`, `stepsPerSecond`, `twoTickSteps`, `stepGapMs`,
+  `stepsPerSecondWindow`, `snapshotGapMs`, `droppedTicks`. Compare adaptive and fixed back to back, and by `combat`.
+
+# Client Phase 3 (2026-12-12, client-perf)
+
+Lead client-perf agent, continuing Scale Phase 2. Nothing compiled or run (user rule); every item has a `-perf-legacy`
+switch. The four subagents of the first round were stopped by a usage limit; their half-written work was finished or
+repaired inline (user rule since then: no subagents). Catalog and backlog: [CLIENT_COSTS.md](CLIENT_COSTS.md).
+
+## CP3-NET: snap-bin-v1 client (PROTOCOL.md §2)
+- `Core/Protocol/BinarySnapshot.cs` (new): `BinarySnapshotDecoder` (one per connection, stateful: string table, held
+  quantised motion per unit, held quantised route previews; strictly in arrival order on the receive thread; skips and
+  counts records for unknown units) and `BinaryUnitSection` (pooled lists: full records as `UnitWire`, moves as absolute
+  values incl. ability cooldown and altitude, routes as resolved point arrays, gone lists).
+- `Net/WebSocketLink.cs`: receives into one pooled reassembly buffer (no MemoryStream, no per-message string); binary
+  frames: header check (magic, version 1, json length), unit section decoded at once, JSON part decoded inline or on
+  the pool from a pooled byte copy; the section rides on its `SnapshotMessage.Binary`. Bad header / malformed section /
+  unknown units raise a resync request. `BinaryFramesIn`, `BinaryErrors` for the readout.
+- `Core/Protocol/ProtocolDecoder.cs`: `Decode(byte[], offset, count)` through a pooled char buffer and a reusable
+  TextReader (per thread); text frames no longer become strings.
+- `Net/GameConnection.cs`: asks for `snap-bin-v1`; `BinarySnapshots`; sends `{c:'resync'}` (at most every 2 s) when the
+  link asks. `-perf-legacy snapbin` leaves the cap out (`GameConnection.LegacyNoBinary`, set by PerfFlags.Parse).
+- `Core/Units/UnitStore.cs`: `Apply` split into `ApplyJsonUnits` / `ApplyBinary` / `RecordFrame`; binary FULL clears units
+  and route previews; the section is returned to its pool. The full-set path no longer allocates a list.
+- Expected: per player unit bytes ~5-10x below `um` (server estimate); client decode of the unit section is a varint
+  loop (well under 1 ms for 1,000 changed units), and the JSON part shrinks to the econ / tile fields.
+- Compile risks: `Put(in a)` on a foreach variable; `BinaryUnitSection` namespace (SE.Core.Protocol) seen from UnitStore.
+
+## CP3-GPU: compute-culled indirect draws
+- `Runtime/Rendering/GpuCulling.cs` (new), `Runtime/Resources/Shaders/SECull.compute` (new): per drawn image a Clear
+  kernel resets up to 6 IndirectDrawIndexedArgs, a Cull kernel (64 threads) tests each instance's bounding sphere
+  against the camera frustum, swept along the sun direction so off-screen casters keep their on-screen shadows;
+  optional max distance, up to 3 distance LODs, and a no-shadow distance (separate lists drawn without shadows).
+- `InstanceBatch`: opt-in `GpuCull` (+ `Lods`, `LodDistances`, `MaxDistance`, `NoShadowDistance`, `CasterHeight`); used
+  when the batch has >= 256 instances, its material is SE/InstancedLit, and the view was set this frame
+  (`WrapImages.Begin` → `GpuCulling.SetView`). Up to 4 image slots per batch per frame; grows its lists only before the
+  frame's first draw. Draws with `Graphics.RenderMeshIndirect(rp, mesh, args, 1, list)`.
+- `InstancedLit.shader` (world's, claimed): `SE_InstanceIndex(id)` reads `_SE_Visible[_SE_VisibleParams.y + id]` when
+  `_SE_VisibleParams.x` is 1; globals bound to a dummy in `RenderResources.Load` (`GpuCulling.BindDefaults`).
+- Enabled on: warzone part batches and trench details (map-wide 1e5 bounds, drawn at every wrap image and cascade),
+  terrain tree batches. Legacy: `-perf-legacy gpucull`.
+- Hi-Z occlusion: not done. The match camera is a telephoto looking down at 40-60 degrees; little of the scene hides
+  another (buildings are low next to the view's depth range), so a depth pyramid + second cull pass would cost ~0.3 ms
+  of GPU for a few percent of instances. Revisit only for the low close-up battlefield camera.
+- Compile/runtime risks: the args buffer is `IndirectArguments | Raw` with stride 4 (5 uints per command) and
+  `startCommand = list`; check Unity offsets startCommand by 20 bytes on DX11/DX12 (if not, use one args buffer per
+  list). `GetIndexCount/GetIndexStart/GetBaseVertex` are uint → Vector4 floats.
+
+## CP3-SHADOW: cascade splits past the telephoto offset
+- `Runtime/Effects/Atmosphere.cs` (world's, small edit): `FollowCascadeSplits` remaps the asset's split fractions onto
+  the band past `ViewLod.EyeOffset`. At strategic zoom (offset ~78, shadow distance 208) the near cascade (0.25 = 52
+  units) ended before the first visible ground, so one cascade did all the work at half resolution.
+- `GameBootstrap.ApplyQuality`: 4 cascades on the 4096 shadow tier (Ultra), 2 below (world's request).
+  Legacy: `-perf-legacy cascades`.
+
+## CP3-CITY: merged region batches
+- `Runtime/Cities/CityRenderer.Regions.cs` (new), hook in `CityRenderer.Draw`, disposal on world change / Dispose.
+  Cells (one per 16x16-hex terrain chunk) are grouped into regions of `RegionChunks` = 4 x 4 chunks. Per region and
+  batch index, one merged InstanceBatch (same mesh / material as the cells' batch) is re-gathered with
+  `InstanceBatch.Append` (memcpy) only when a member's batch changed: a running signature of the members' batch
+  identity, `InstanceBatch.Version` (new; bumped by Clear, Add, Append, MarkDirty) and count. Merged batches use
+  `GpuCull`, which brings back per-instance frustum culling inside the larger bounds. Staged models pick hi / lo meshes
+  per region instead of per cell. Streets stay per cell (one mesh each), behind the old per-cell test.
+- Draws: a cell had up to ~45 part batches + staged model batches, each a draw per wrap image, per pass (camera + 2
+  cascades). With ~16 x 16 = 256 chunks and bases / defences over most of a 256 map, a strategic view (~100 cells)
+  submitted roughly 100 x ~10 non-empty batches x 3 passes = ~3,000 draws; regions cut that ~10-16x (est. 200-300).
+  Main-thread submission ~1 ms per 1,000 draws (RenderMeshPrimitives + URP culling): est. -2 to -3 ms at strategic
+  zoom, less at middle zoom (fewer cells in view). The signature loop costs ~0.2-0.3 ms at strategic zoom (Mono).
+- Legacy: `-perf-legacy cityregions`. Risks: a cell writing `Data` directly without `MarkDirty` would not re-gather
+  (CityRenderer.Catalog.cs and Slicing.cs call MarkDirty; checked); a region of preview cells (shadows off) would take
+  the first member's shadow mode (preview cells are not in `cells`).
+
+## CP3-JOBS: unit pass 1 as a Burst job
+- `Runtime/Military/UnitRenderer.Jobs.cs` (new); `UnitRenderer.Update` split into pass 1 (`Pass1Slot` per slot, or
+  `Pass1Jobs`) and `PassTwo` (unchanged body); `UnitStore.Bracket`, `EmergingCount`, `EmergingIds` (new).
+- Pass 1 ran for every unit on the map every frame. The Burst job (`IJobFor`, parallel, batches of 128) does known
+  ground slots with continuous motion: interpolated position (UnitStore.Position arithmetic), speed, wheel / tread /
+  gait phases, the squad spring (TrackFoot) and the stand-still timer, reading the managed arrays pinned in place
+  (`UnsafeUtility.PinGCArrayAndGetDataAddress`). New slots, aircraft, emerging units and slots without continuous
+  motion run the managed path before / after the job. Est. 8,000 units: ~2-4 ms (Mono) → ~0.3 ms of a worker plus
+  ~0.2 ms of managed pre/post loops on the main thread.
+- Legacy: `-perf-legacy unitjobs`. Risks: `Kind[]` pinned as `int*` (enum is int-based); aircraft now read other
+  units' positions from before the job (they run first): turrets / aircraft aim one frame behind at most.
+
+## CP3-MISC
+- `Core/Units/UnitFlags.cs` (new): posture (bits 17-19) and suppression (bits 20-21) of the unit flags (combat's
+  behaviour wire). Reversing vehicles now roll wheels and tracks backwards (both pass 1 paths). Posture clips wait for
+  the art agent's bakes.
+- F3 stress readout (`GameBootstrap.Scale.cs`): a "phase3" line with city regions drawn / total, GPU-culled batch
+  images and instances, and snap-bin state, frames and errors.
+- `Tests/BinarySnapshotTests.cs` (new, EditMode): a FULL frame (string table, full record, kind-0 route), a delta
+  (move, kind-1 route) and an unknown-unit move with gone lists.
+- Progress, backlog and the benchmark procedure: CLIENT_COSTS.md.
+
+## CP3-B9: soldier LODs (art's Soldier*_lod1/_lod2)
+- `UnitRenderer` soldier batches and team-overlay batches (`UnitRenderer.Readability.cs`): `GpuCull = true`,
+  `Lods = { rig.Lods[1], rig.Lods[2] }` / `TeamLods`, `LodDistances = SoldierLodDistances` (shared array, set per tier in
+  `ApplyBattleDetail`: LOD 1 from 6 / 8 / 10 / 14, LOD 2 from 10 / 14 / 18 / 26 world units for Low .. Ultra). The GPU
+  path picks the LOD per figure; with fewer than 256 figures in a batch the CPU path draws LOD 0 (few figures: cheap).
+- `InstanceBatch`: the ShadowCut far half now inherits GpuCull, Lods, LodDistances and MaxDistance.
+- Risk: LOD meshes must keep the bone index in uv0.x (VAT skinning); `SoldierRig.Load` falls back to LOD 0 when a file
+  is missing. Legacy: `-perf-legacy gpucull` (LOD 0 everywhere).
+
+## CP3-B2: region re-hash only on change
+- `InstanceBatch.Sink` (shared `StrongBox<int>`, bumped with `Version`); every city cell batch (CreateCell,
+  EnsureModelBatches) shares `CityRenderer.CitySink`, and `PresentBackCell` bumps it on a swap. A region re-hashes
+  its members only when the sink moved or its member count changed; otherwise it draws its merged batches as they are.
+  Removes the ~0.2-0.3 ms per-frame member scan at strategic zoom while nothing is being composed.
+
+## CP3-B1: Burst instance emission in unit pass 2 (`-perf-legacy unitemit`)
+- `Runtime/Military/UnitRenderer.Emit.cs` (new); hooks in `UnitRenderer.PassTwo`, `UnitRenderer.Readability.GroundRing`
+  (claimed and released), `InstanceBatch` (`AppendRange`, `FarHalf`), `PerfFlags.LegacyUnitEmit`.
+- **Ground pre-pass:** the managed loop that used to cull inside pass 2 now runs first (`GroundPrepass`: same frustum
+  test, `Culled` / `culledFrame` as before) and records the visible slots; the road support height (managed road curves)
+  is taken only on road tiles. A parallel Burst job (`GroundJob`) computes each visible unit's ground (water, decks) and
+  its team ring height (`RingGround`'s four extra samples). `TerrainView.GroundHeight` was the most expensive call of
+  pass 2 on Mono (sector triangulation, shore smoothing, crater loop): five per ringed unit.
+- **Records instead of instances:** the hull + turret / single-body vehicle cases, the selection ring and every team /
+  stance / combat-state ring go through `Put` / `PutQ` / `PutRing` (an `EmitPrim`: target batch, Unity position, yaw or
+  quaternion, scale, colour). Squads drawn as simple figures (level 1, or level 2 beyond the full-detail distance) push an
+  `EmitSquad` with everything AddSquad's level-1 path read from managed state (cover vehicle position, threat, alive men,
+  posture, colour, figure cap, ring reach).
+- **`SquadJob` (Burst, parallel per squad):** AddSquad's level-1 branch with FollowFigure, SteerFigure, AddSimpleFigure
+  and SimpleKit, on the same per-slot / per-man state arrays (pinned), so a squad crossing into full detail keeps its
+  springs, headings and gait phases. Up to 16 instances per squad.
+- **`SortJob` (Burst):** builds the primitive instances (TRS), buckets every instance by target batch and by the shared
+  shadow cut (near half / far no-shadow half), and tracks each bucket's bounds and largest scale exactly as
+  `InstanceBatch.Add` did; each bucket lands with one `AppendRange` (memcpy) into the batch or its `FarHalf()`.
+- Stays managed: rigged close-up figures and their kit, detailed vehicles, aircraft, strategic badge instances (their
+  ground is from the job), role glyphs, upgrade kit, launcher rig, crews, building glyphs, casualties.
+- Expected (unmeasured): at middle zoom with ~1,500-2,000 units in view, pass 2 loses ~5 ground queries per unit and the
+  per-figure managed work: est. -3 to -6 ms main thread on Mono (more than the -2 to -4 of the spec, because the ground
+  queries moved too); the jobs cost ~0.5 ms of workers. Strategic zoom: the badges' `BadgeGround` (8 ground samples per
+  new badge, thousands at 8,000 units) also runs in `GroundJob` (`visRingR < 0` selects it): est. -2 to -5 ms.
+- Risks: (1) the job duplicates AddSquad level 1 + FollowFigure / SteerFigure / AddSimpleFigure / SimpleKit: a later edit
+  there must be mirrored in `SquadJob` (comment at both ends); (2) `Trait`'s `sin` of large arguments differs between
+  Burst (float) and Mono (double), so per-man traits (lag, stiffness, who kneels) of a squad differ between the two paths
+  and change once when a squad crosses the full-detail distance (state carries over; at most a small step); (3) a mortar
+  team's ammunition crates (`OperationalKit`) read `deployState` one frame late; (4) `TerrainView` is passed to the jobs
+  behind one pointer (`viewBox`, Malloc'd) because a struct of pointers inside a job struct trips the job field check
+  (ChunkMeshJob avoids it the same way); (5) instance order inside a batch changed (draw-order only, no visual effect).
+
+## CP3-B3: building LODs on the merged city regions
+- `CityRenderer.Regions.cs`: staged building models (`Bld_*_s<stage>`) are now merged under their real hi mesh (their cell
+  batches hold a placeholder box and got the mesh as a draw override, which also kept them off the GPU-cull path) with
+  `Lods = { Bld_*_lo }` and `LodDistances = { ModelLoDistance }`: on the GPU path each instance picks hi / lo by its own eye
+  distance (and is frustum-culled); below `GpuCulling.MinInstances` or with `-perf-legacy gpucull` the region-wide hi / lo
+  swap is kept (`InstanceBatch.GpuPath`, new).
+- Authored base / defence parts (`Base_*`, `Def_*`): `AuthoredLods` looks up `ModelLibrary.GetLod(name, 1 / 2)` from the
+  mesh's own name and sets `Lods` / `LodDistances = { ModelLoDistance, 2.5 x }` when the art agent's `_lod1` / `_lod2`
+  exist. None exist yet (REQUESTS.md, to:art), so parts are unchanged today and pick the LODs up when they land.
+- Risk: the staged merged batch's GPU bounds sphere is the hi mesh's (as intended); `-perf-legacy cityregions` keeps the
+  per-cell path untouched.
+
+## CP3-B5: per-frame allocations (client-perf code)
+- `CityRenderer.Rings.SetPickups` (called every frame): a new HashSet, a LINQ closure and an array per call, plus a boxed
+  enumerator → reused set / list and an overload taking `Dictionary.ValueCollection` (GameBootstrap's call binds to it).
+- `CityRenderer.Update` compose ordering: `scratch.Sort` / `RemoveAll` lambdas captured the camera and allocated a closure
+  every frame a cell was dirty (most of a battle) → cached delegates over fields.
+- `UnitRenderer` building footprints: every `StructureStore.Revision` bump rebuilt ~4,000 per-tile lists → pooled.
+- `Core/Stress/StressScale` (benchmark harness): units now go out as a pooled `BinaryUnitSection` (full records for new /
+  changed owner or hp, motion records otherwise), as the live client receives them with snap-bin-v1, instead of a fresh
+  `UnitWire[]` of every changed record plus a list and a set five times a second (several MB of garbage a second at
+  8,000 units that the benchmark would have charged to GC); the per-frame `dead` list in `Fight` is reused.
+  `-perf-legacy snapbin` also restores the JSON-shaped stress snapshots (`StressScale.LegacyJsonUnits`).
+- Left for other agents (REQUESTS.md): HUD selection card LINQ / live label strings (ui).
+
+## CP3-PROTO: client protocol check
+- PROTOCOL.md §1-6 against the client: snap-bin-v1 (CP3-NET), view interest (`GameConnection.SendView`), refusal codes
+  (`ServerMessage.ErrorCode`), team pings (ui reads `{t:'ping'}` from `Raw`, Hud.Pings.cs), flag bits 17-21 incl.
+  hull-down 6 / reversing 7 (`UnitFlags`), `hit.ar` / `kill.dv` (world, CombatEvent), geo byte 5 (maps, WorldModel). Nothing
+  undecoded. The blight agent's creature-lean record is not in the protocol yet (server decision pending).
+
+## CP3-LODART: art's vehicle, aircraft, building and head LODs (2026-12-12, integration agent for client-perf; untested)
+- **Vehicles and aircraft** (`UnitRenderer.MergedLods.cs`, new partial): one `InstanceBatch` per merged model (`VLod`:
+  Tank, TankTrim, Autonomous, AutoTrim, Howitzer, Ifv, Carrier, ArmoredCar, CargoTruck, RocketTruck, AirDefense, Scout,
+  FieldGun, Warthog, Bomber, Helicopter, ReconDrone, StrikeDrone), mesh `<Name>_lod1`, `Lods = {<Name>_lod2}`, GpuCull,
+  `LodDistances = VehicleLodDistances` (lod2 from 24 / 34 / 48 / 70 by battle-detail tier, set in `ApplyBattleDetail`).
+  A missing `_lod1` leaves the batch null and the old path draws. Where PassTwo drew an operational stand-in (beyond
+  `VehicleDetailDistance` or at level 1) `MergedVehicle` puts one instance with the detailed hull's transform (tracked
+  .64 / 1 / 1.12, AutoTank 1.12, Buggy / FieldGun .84, body recoil, `VehiclePaint` now shared with AddVehicle) on the
+  ground yaw (suspension is not simulated out there), plus the trim LOD for tanks. Ground vehicles go through the Burst
+  emitter (`PutLod`; targets `VLodTarget0 = Model.Count + 6 ..`, `EmitTargetCount` grew), so the SortJob splits them by
+  the shadow cut like the stand-ins. Aircraft (`AddAircraft`, managed as before) add directly; the helicopter draws the
+  detailed main rotor over its rotorless LOD. A missile battery with its pod up keeps the stand-in and rig. CPU fallback
+  (a batch under `GpuCulling.MinInstances`): the whole batch swaps to lod2 once `camDist` passes the lod2 distance.
+  `-perf-legacy unitlod` keeps the stand-ins. Not used: Mortar_lod (close-up crew part), CivilianCar_lod (traffic).
+- **Buildings** (`CityRenderer.Regions.cs` / `StagedModels.cs`): staged region batches get `Lods = {_lo, _lod2}` at
+  `ModelLoDistance` / 2.5x (`StagedLodDistances`), or `{_lod2}` at 2.5x (`StagedFarDistances`) for light stages without
+  `_lo`; `Lod2Mesh` loads lazily; `SetLodDistances` refreshes all shared arrays. CPU fallback unchanged (hi / lo).
+- **Bases and defences**: `AuthoredLods` already matched `Base_*` / `Def_*` bodies by name ("<name> (Blender)" →
+  `<name>_lod1/_lod2`). The turret heads are not in region batches; `HeadBatch` now gives them the same GPU LODs.
+- Compile risks: `UnitRenderer.MergedLods.cs` (new file; nested `VLod` enum, `const` chain `EmitTargetCount` → `VLodCount`,
+  named argument `meshOverride:` on `InstanceBatch.Draw`), `AddAircraft` early return, `HeadBatch` initializer.
+- Visual checks: vehicles crossing `VehicleDetailDistance` (no jump in size or colour; the hull loses its pitch / roll),
+  tank trim on the LOD, helicopter rotor height on the LOD, launchers raising the pod, mid-zoom building and head popping.

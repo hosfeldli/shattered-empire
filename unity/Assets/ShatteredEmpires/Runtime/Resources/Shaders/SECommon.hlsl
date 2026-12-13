@@ -26,7 +26,8 @@ float4 SE_Ground(float3 positionWS) { return SAMPLE_TEXTURE2D_LOD(_SE_GroundTex,
 
 // drifting cloud shadows: x = cover (0..1), y = wind x, z = wind z, w = speed
 float4 _SE_Clouds;
-float4 _SE_Wind; // world-space x/z vector, strength
+float4 _SE_Wind; // world-space x/z vector, z strength, w gust 0..1 (Atmosphere)
+float _SE_Wetness;   // camera-local rain wetness (Atmosphere); regional wetness is in the weather field
 float _SE_Glare;
 float _SE_CityPower;
 half4 _SE_AmbientSky, _SE_AmbientEquator, _SE_AmbientGround;
@@ -68,6 +69,19 @@ half4 SE_WeatherAt(float2 xzWS)
     float2 uv = float2(xzWS.x, -xzWS.y) * _SE_WxScale.xy;
     half4 a = SAMPLE_TEXTURE2D_LOD(_SE_WxPrev, sampler_SE_WxPrev, uv + _SE_WxAdvect.xy, 0);
     half4 b = SAMPLE_TEXTURE2D_LOD(_SE_WxNext, sampler_SE_WxPrev, uv + _SE_WxAdvect.zw, 0);
+    return lerp(a, b, (half)_SE_WxParams.x);
+}
+
+// The second weather pair (WeatherField.cs, same blend and advection): r fog, g cold (snow falls above .5),
+// b lying snow cover, a unused.
+TEXTURE2D(_SE_WxPrev2);
+TEXTURE2D(_SE_WxNext2);
+half4 SE_WeatherAt2(float2 xzWS)
+{
+    if (_SE_WxParams.z < 0.5) return 0;
+    float2 uv = float2(xzWS.x, -xzWS.y) * _SE_WxScale.xy;
+    half4 a = SAMPLE_TEXTURE2D_LOD(_SE_WxPrev2, sampler_SE_WxPrev, uv + _SE_WxAdvect.xy, 0);
+    half4 b = SAMPLE_TEXTURE2D_LOD(_SE_WxNext2, sampler_SE_WxPrev, uv + _SE_WxAdvect.zw, 0);
     return lerp(a, b, (half)_SE_WxParams.x);
 }
 
@@ -175,21 +189,56 @@ half SE_StrikeLight(float3 positionWS)
         if (amp <= 0 || age < 0 || age > 0.7) continue;
         float2 d = positionWS.xz - _SE_Strikes[i].xz;
         float k = saturate(1.0 - dot(d, d) * (1.0 / (24.0 * 24.0)));
-        float flick = 0.55 + 0.45 * sin(age * 71.0 + i * 1.7);
-        f += (half)(amp * exp(-age * 6.5) * k * k * flick);
+        // a real flash is a dim leader, then two to four return strokes ~60-120 ms apart, each a sharp spike
+        // with a short afterglow; the stroke times vary per strike (seeded by its slot and start time)
+        float seed = frac(_SE_Strikes[i].w * 0.6180339 + i * 0.37);
+        float t1 = 0.05 + seed * 0.03, t2 = t1 + 0.07 + seed * 0.06, t3 = t2 + 0.09 + frac(seed * 7.3) * 0.08;
+        float strokes = 0.25 * saturate(age * 25.0) * exp(-age * 9.0)
+            + (age >= t1 ? exp(-(age - t1) * 30.0) : 0)
+            + (age >= t2 ? 0.75 * exp(-(age - t2) * 34.0) : 0)
+            + (seed > 0.35 && age >= t3 ? 0.55 * exp(-(age - t3) * 26.0) : 0);
+        f += (half)(amp * k * k * strokes * 1.4);
     }
     return f * (half)_SE_WxParams.y;
 }
 
+// Drifting cloud shadows (weather fix 2026-12-13: "no indication of clouds"). With the regional weather live, the
+// shadow is the cloud deck's own fair-weather/overcast field (StormSky.shader, background layer) read where the sun
+// ray through this point meets the deck (SE_SKY_Y): the same noise texture, scale, warp and drift, so at strategic
+// zoom every visible cloud sits over its shadow, and close in the same shadows still drift across the ground. Broken
+// cloud gives crisp moving patches; overcast an almost even shade with brighter gaps. Returns how much direct sun
+// is blocked (0..~.8): SE_Shade applies it to the main light only, so ambient light stays.
+// Cost: one weather fetch pair, then three noise fetches only where there is cloud.
 half SE_CloudShadow(float3 positionWS)
 {
-    // the regional cloud where the weather texture is live (WeatherField), the camera's cover otherwise
-    float cover = _SE_WxParams.z > 0.5 ? SE_WeatherAt(positionWS.xz).r : _SE_Clouds.x;
-    if (cover <= 0.01) return 0;
-    float2 p = positionWS.xz * 0.045 - _SE_Clouds.yz;   // yz: integrated wind drift (Atmosphere)
-    float n = SE_CloudNoise(p) * 0.6 + SE_CloudNoise(p * 2.3 + 7.1) * 0.4;
-    return smoothstep(1.0 - cover * 0.85, 1.05 - cover * 0.6, n) * 0.5;
+    if (_SE_WxParams.z > 0.5)
+    {
+        float3 L = _MainLightPosition.xyz;
+        float2 ps = positionWS.xz + L.xz * (max(SE_SKY_Y - positionWS.y, 0.0) / max(L.y, 0.35));
+        half4 wxs = SE_WeatherAt(ps);
+        half cover = saturate((wxs.r - 0.05h) * 1.6h) * 0.82h;   // StormSky.shader bgCov
+        if (cover <= 0.01h) return 0;
+        float2 uv = ps * 0.0105 - _SE_Clouds.yz * 0.23;
+        float t = _SE_WxParams.w;
+        half4 w = SAMPLE_TEXTURE2D_LOD(_SE_CloudNoiseTex, sampler_SE_CloudNoiseTex, uv * 0.31 + 0.21, 2);
+        float2 q = uv + (w.rg - 0.5h) * 0.2;
+        half4 a = SAMPLE_TEXTURE2D_LOD(_SE_CloudNoiseTex, sampler_SE_CloudNoiseTex, q, 1);
+        half4 b = SAMPLE_TEXTURE2D_LOD(_SE_CloudNoiseTex, sampler_SE_CloudNoiseTex, q * 2.73 + float2(t * 0.011, -t * 0.007), 2);
+        half n = (a.r * 0.45h + a.b * 0.55h) * 0.6h + (b.b * 0.55h + b.g * 0.45h) * 0.26h + 0.07h;
+        half body = smoothstep(1.0h - cover, 1.0h - cover + 0.3h, n) * smoothstep(0.0h, 0.12h, cover);
+        // under storms SE_StormShade already darkens everything: the cloud pattern stays, weaker
+        return body * 0.8h * (1.0h - wxs.b * 0.5h) * (half)_SE_WxParams.y;
+    }
+    // the menu and replays without a weather field: the camera's cover, value noise
+    float c = _SE_Clouds.x;
+    if (c <= 0.01) return 0;
+    float2 p = positionWS.xz * 0.045 - _SE_Clouds.yz;
+    float nn = SE_CloudNoise(p) * 0.6 + SE_CloudNoise(p * 2.3 + 7.1) * 0.4;
+    return smoothstep(1.0 - c * 0.85, 1.05 - c * 0.6, nn) * 0.8;
 }
+
+// wet ground, puddles, rain ripples and snow cover (SE_SurfaceWeather, SE_WetSheen)
+#include "SEWeatherSurface.hlsl"
 
 half3 SE_Shade(half3 albedo, float3 positionWS, half3 normalWS, half emission)
 {
@@ -200,6 +249,7 @@ half3 SE_Shade(half3 albedo, float3 positionWS, half3 normalWS, half emission)
     // wrapped diffuse keeps shadowed faces readable at strategic zoom
     half wrapDiffuse = saturate((dot(normalWS, mainLight.direction) + 0.35h) / 1.35h);
     half3 light = mainLight.color * (ndl * 0.75h + wrapDiffuse * 0.25h) * (mainLight.shadowAttenuation * mainLight.distanceAttenuation);
+    light *= 1.0h - SE_CloudShadow(positionWS);   // drifting cloud shadows dim the sun only (weather fix 2026-12-13)
     #if defined(_ADDITIONAL_LIGHTS)
     uint count = GetAdditionalLightsCount();
     LIGHT_LOOP_BEGIN(count)
@@ -214,6 +264,76 @@ half3 SE_Shade(half3 albedo, float3 positionWS, half3 normalWS, half emission)
 
 float4 _SE_ShroudLit;   // the shroud's sunlit colour (Shroud.cs); w unused
 float _SE_ShroudOn;     // 1 while unexplored ground is shrouded
+
+// Forward scattering toward the sun for haze and fog (ALU only): broad and narrow lobes, weaker under cloud.
+half3 SE_SunScatter(float3 positionWS)
+{
+    float3 v = normalize(positionWS - _WorldSpaceCameraPos);
+    half s = (half)saturate(dot(v, _MainLightPosition.xyz));
+    half s2 = s * s, s4 = s2 * s2, s8 = s4 * s4;
+    half lobe = s8 * .10h + s8 * s8 * s8 * .14h;
+    return _MainLightColor.rgb * half3(1.0h, .86h, .66h) * lobe * (1.0h - (half)_SE_Clouds.x * .8h) * (half)_SE_Glare;
+}
+
+// MixFog with the fog colour lit by the sun glow.
+half3 SE_MixFog(half3 color, float fogCoord, half3 glow)
+{
+    #if defined(FOG_LINEAR) || defined(FOG_EXP) || defined(FOG_EXP2)
+    return MixFogColor(color, (half3)(unity_FogColor.rgb + glow), (half)fogCoord);
+    #else
+    return color;
+    #endif
+}
+
+// Specular response of the instanced world (units, buildings, props; SE/InstancedLit): normalised Blinn-Phong
+// sun highlight with Schlick Fresnel, and the sky reflected at grazing angles so hulls, roofs and glazing catch the
+// light along their edges instead of reading as flat colour. ALU only: no textures, no per-instance data.
+half3 SE_Specular(half3 n, half3 v, Light sun, half smoothness, half shadow)
+{
+    half nv = saturate(dot(n, v));
+    half3 h = SafeNormalize(sun.direction + v);
+    half nh = saturate(dot(n, h)), nl = saturate(dot(n, sun.direction));
+    half e = exp2(smoothness * 9.0h + 2.0h);
+    half fresnelH = .04h + .96h * pow(1.0h - saturate(dot(h, v)), 5.0h);
+    half spec = pow(nh, e) * (e + 8.0h) * (1.0h / 25.13h) * fresnelH * nl * shadow;
+    half fresnel = .04h + .96h * pow(1.0h - nv, 5.0h);
+    half3 sky = SE_Ambient(reflect(-v, n));
+    return sun.color * spec * (half)_SE_Glare + sky * fresnel * lerp(.12h, .55h, smoothness);
+}
+
+// A cool sky rim on troops and vehicles so they separate from the ground at operational zoom (strongest there,
+// gone in the low close view where the models carry themselves).
+half3 SE_UnitRim(half3 n, half3 v, float3 positionWS)
+{
+    half rim = pow(1.0h - saturate(dot(n, v)), 3.0h);
+    half up = saturate(n.y * .5h + .6h);
+    half zoom = (half)smoothstep(1.5, 6.0, SE_ViewDistance(positionWS));
+    return _SE_AmbientSky.rgb * rim * up * zoom * .22h;
+}
+
+// Ground fog banks (weather pass, 2026-12-12): the server's fog channel (SE_WeatherAt2.r: humid, calm air over wet
+// ground, rivers and coasts) pools below a ceiling set from the ground height at the view (Atmosphere), so it fills
+// valleys and river bottoms while hills and ridges stand clear. Banks are broken into drifting lobes by two octaves of
+// noise moving with the integrated wind, thicken with distance through the layer, and are held thinner at strategic
+// zoom so units stay readable. Two texture fetches and two noise lookups, only where fog is present.
+float4 _SE_FogBank;   // x ceiling (world y), y layer thickness (world units), z strength (0..1, player weather setting), w unused
+half3 SE_FogBank(half3 color, float3 positionWS, float range, half3 glow)
+{
+    if (_SE_WxParams.z < 0.5 || _SE_FogBank.z <= 0.001) return color;
+    half fog = SE_WeatherAt2(positionWS.xz).r;
+    if (fog <= 0.02h) return color;
+    float ceiling = _SE_FogBank.x + fog * _SE_FogBank.y * 0.6;
+    float below = (ceiling - positionWS.y) / max(_SE_FogBank.y, 0.1);
+    if (below <= -0.25) return color;
+    float2 p = positionWS.xz * 0.09 - _SE_Clouds.yz * 2.2;
+    float lobes = SE_CloudNoise(p) * 0.65 + SE_CloudNoise(p * 2.7 + 3.1) * 0.35;
+    half depth = (half)saturate(below + 0.25 + (lobes - 0.5) * 0.9);
+    half thick = (half)saturate(range * 0.035 + 0.2);
+    half zoom = (half)lerp(1.0, 0.45, saturate((SE_ViewDistance(positionWS) - 40.0) / 120.0));
+    half amount = saturate(fog * 1.3h) * depth * depth * thick * zoom * (half)_SE_FogBank.z * 0.85h;
+    half3 fogColor = _SE_HazeColor.rgb * 1.08h + _SE_AmbientSky.rgb * 0.18h + glow * 0.7h;
+    return lerp(color, fogColor, amount);
+}
 
 half3 SE_ApplyFog(half3 color, float3 positionWS, float fogCoord)
 {
@@ -249,7 +369,11 @@ half3 SE_ApplyFog(half3 color, float3 positionWS, float fogCoord)
     float range = distance(_WorldSpaceCameraPos, positionWS);
     half lowMist = exp(-max(0.0, positionWS.y - .5) * .32);
     half haze = (1.0h - exp(-max(0.0, range - _SE_Haze.y) * _SE_Haze.x)) * lowMist * .16h;
-    return MixFog(lerp(color, _SE_HazeColor.rgb, haze), fogCoord);
+    // Aerial perspective (visual fidelity pass, 0.8.0): looking toward the sun the distant haze and fog glow warm
+    // with forward-scattered light, matching the sky shader's sun glow; away from the sun they stay cool.
+    half3 glow = SE_SunScatter(positionWS);
+    color = SE_FogBank(color, positionWS, range, glow);
+    return SE_MixFog(lerp(color, _SE_HazeColor.rgb + glow * .5h, haze), fogCoord, glow);
 }
 
 // clamp shadow casters to the near plane (URP's shadow caster convention)

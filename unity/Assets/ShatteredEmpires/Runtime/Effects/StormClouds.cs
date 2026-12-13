@@ -74,7 +74,7 @@ namespace SE.Runtime.Effects
             Strikes(field, focusMap, camDistance, period, time, dt, simRate, intensity, groundAt);
 
             var fw = MapSpace.W(focusMap);
-            float fade = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(26f, 62f, camDistance)) * Mathf.Clamp01(intensity);
+            float fade = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(22f, 50f, camDistance)) * Mathf.Clamp01(intensity);
             if (fade > .004f)
             {
                 // where the line of sight to the focus crosses the cloud layer: thinned at mid zoom so the clouds never cover the battle
@@ -85,7 +85,7 @@ namespace SE.Runtime.Effects
                 float holeR = camDistance * .5f + 10f;
                 int mx = Mathf.Max(1, Mathf.RoundToInt(period / sx)), mz = 1024;
                 // rain shafts read from the side: strongest at mid zoom, gone at strategic zoom where the cloud deck covers them
-                float curtainFade = fade * Mathf.SmoothStep(0, 1, Mathf.InverseLerp(40f, 80f, camDistance)) * (1f - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(120f, 190f, camDistance)));
+                float curtainFade = fade * Mathf.SmoothStep(0, 1, Mathf.InverseLerp(24f, 50f, camDistance)) * (1f - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(120f, 190f, camDistance)));
                 if (curtainFade > .004f)
                     curtainCount = Window(curtainBlock, camDistance > 140f ? 2 : 1, Mathf.Min(camDistance * 2f + 40f, 700f), sx, sz, mx, mz, fw, curtainFade, holeStrength, hole, holeR, 1, wrap, period, depth);
             }

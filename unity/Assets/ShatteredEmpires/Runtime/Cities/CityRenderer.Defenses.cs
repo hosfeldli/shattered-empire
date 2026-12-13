@@ -197,7 +197,7 @@ namespace SE.Runtime.Cities
                     for (int k = 0, plateMax = layout.PlateMax[i]; k < level && plateMax >= c.Stage; k++)
                     {
                         var at = layout.Plates[i] + new float3((k - (level - 1) * .5f) * .024f, -.016f, .006f);
-                        Put(Part.Box, Map(at), c.Yaw, new float3(.014f, .032f, .006f), team, .55f);
+                        Put(Part.Box, Map(at), c.Yaw, new float3(.014f, .032f, .006f), team, .12f);
                     }
                 if (recording != null) foreach (var w in layout.Walls) if (!recording.Contains(w)) recording.Add(w);
             }
@@ -215,17 +215,19 @@ namespace SE.Runtime.Cities
                 if (!mounts.TryGetValue(b.Id, out var mount)) mounts[b.Id] = mount = new TurretMount { Aim = c.Yaw };
                 mount.Pivot = Map(pivot); mount.Rest = c.Yaw; mount.Head = head; mount.Kind = kind.Kind; mount.Level = level;
                 mount.Memory = b.Memory;
-                mount.Color = math.lerp(new float3(.86f, .87f, .82f), c.Civ, .55f) * c.Tint;
+                // defences 2026-12-13: heads are painted olive drab in the model (Base atlas); the team colour only tints them
+                // faintly (team colour lives in the small plates, marks and flags), it no longer paints the whole gun
+                mount.Color = math.lerp(new float3(1f, 1f, .97f), c.Civ, .1f) * c.Tint;
                 UpgradeMount(b, mount, level);   // perimeter path heads, outpost radar (CityRenderer.UpgradeKit.cs)
             }
             return true;
         }
 
-        /// <summary>Level 2: a ring of blast blocks with a gap at the back. Level 3: taller blocks with a team band.</summary>
+        /// <summary>Level 2: a ring of blast blocks with a gap at the back. Level 3: taller blocks with a concrete coping.</summary>
         void BlastRing(in Ctx c, float radius, int level, float3 team)
         {
             const int Count = 14;
-            var stone = new float3(.63f, .62f, .57f) * c.Tint;
+            var stone = new float3(.54f, .53f, .49f) * c.Tint;   // defences 2026-12-13: weathered, matches the base yard
             float height = level >= 3 ? .085f : .05f;
             for (int k = 0; k < Count; k++)
             {
@@ -236,7 +238,8 @@ namespace SE.Runtime.Cities
                 float y = Ground(x, z) - .012f;
                 float chord = 2 * math.PI * radius / Count * .78f;
                 Put(Part.Concrete, new float3(x, y, z), a, new float3(chord, height, .045f), stone);
-                if (level >= 3) Put(Part.Box, new float3(x, y + height, z), a, new float3(chord * .9f, .009f, .047f), team, .35f);
+                // defences 2026-12-13: level 3 caps the blocks with a weathered concrete coping (was a lit team band)
+                if (level >= 3) Put(Part.Concrete, new float3(x, y + height, z), a, new float3(chord * .94f, .012f, .052f), stone * .9f);
             }
         }
 
@@ -285,7 +288,13 @@ namespace SE.Runtime.Cities
         {
             if (headBatches.TryGetValue(name, out var batch)) return batch;
             var mesh = ModelLibrary.Get(name);
-            batch = mesh == null ? null : new InstanceBatch(mesh, RenderResources.Instanced, 32) { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f) };
+            // art round 2: the heads' own _lod1 / _lod2 as GPU LODs (used once a head type has enough instances for the GPU path)
+            var lods = AuthoredLods(mesh);
+            batch = mesh == null ? null : new InstanceBatch(mesh, RenderResources.Instanced, 32)
+            {
+                Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f),
+                GpuCull = lods != null, Lods = lods, LodDistances = PartLodDistances,
+            };
             headBatches[name] = batch;
             return batch;
         }
@@ -298,7 +307,11 @@ namespace SE.Runtime.Cities
         {
             float dt = float.IsNaN(turretClock) ? 0 : math.clamp(time - turretClock, 0, .25f);
             turretClock = time;
-            foreach (var batch in headBatches.Values) batch?.Clear();
+            // scale phase 2: with ~2,000 field defences on a big map every head was built and drawn (1e5 bounds, every
+            // shadow cascade, at every wrap image) each frame. Aim still advances for all; only heads in view (last
+            // frame's frustum, padded) are built, and the batches take tight bounds. PerfFlags.LegacyTurrets: as before.
+            bool cullHeads = !PerfFlags.LegacyTurrets && turretImages != null;
+            foreach (var batch in headBatches.Values) if (batch != null) { batch.AutoBounds = cullHeads; batch.Clear(); }
             staleMounts.Clear();
             foreach (var pair in mounts)
             {
@@ -325,6 +338,12 @@ namespace SE.Runtime.Cities
                 // recoil (effects pass, 2026-11-18): the head runs back along its aim on each shot, then returns
                 float back = m.Memory ? 0 : HeadRecoil(m.Kind, time - m.ShotAt);
                 var pivot = m.Pivot - new float3(math.sin(m.Aim), 0, math.cos(m.Aim)) * back;
+                if (cullHeads)
+                {
+                    var at = MapSpace.W(pivot);
+                    var hb = new Bounds(new Vector3(at.x, at.y, at.z), Vector3.one * (m.Scale * 2f + 3f));
+                    if (turretImages.For(hb, out _, out _, out _) == 0) continue;
+                }
                 batch.Add(InstanceData.TRS(MapSpace.W(pivot), MapSpace.Yaw(m.Aim), new float3(m.Scale), new float4(m.Color, 0)));
                 if (m.Kit != 0) MountKit(m, pivot, time, pair.Key);   // CityRenderer.UpgradeKit.cs
             }
@@ -360,8 +379,12 @@ namespace SE.Runtime.Cities
             return amount * math.exp(-age * settle) * (1f - math.exp(-age * 120f));
         }
 
+        // the wrap images (frustum) of the last draw, for culling turret heads while animating them (scale phase 2)
+        WrapImages turretImages;
+
         void DrawTurrets(WrapImages images)
         {
+            turretImages = images;
             foreach (var batch in headBatches.Values) if (batch != null && batch.Count > 0) batch.DrawImages(images);
         }
 

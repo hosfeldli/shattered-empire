@@ -41,20 +41,28 @@ namespace SE.Runtime.Battlefields
         const float WallFoot = .034f;       // revetment foot
         const float WallTop = .041f;        // revetment top = inner edge of the crest
         const float CrestOuter = .075f;     // outer edge of the bank's crest
-        const float ToeFront = TerrainView.TrenchWorksReach - .005f, ToeRear = .13f;
+        const float ToeFront = TerrainView.TrenchWorksReach - .005f, ToeRear = .11f;
         const float ParapetHeight = .050f, ParadosHeight = .034f, StepHeight = .017f;
         const float FloorLift = .0016f;     // the floor floats this far above the terrain mesh
         const float ToeSink = .004f;        // the banks' outer edge tucks under the ground
         const float Flatten = .0015f;       // banks pressed into another link's slot end this far below its floor
         const float RoadClearance = .075f;  // how close outside a carriageway's edge the cut may come
 
-        static readonly float3 Mud = new float3(.19f, .15f, .11f), Board = new float3(.42f, .33f, .22f), StepEarth = new float3(.23f, .18f, .13f);
-        static readonly float3 RevetFoot = new float3(.20f, .16f, .115f), RevetTop = new float3(.36f, .29f, .20f);
-        static readonly float3 Crest = new float3(.31f, .25f, .18f), CrestOut = new float3(.29f, .235f, .165f), Toe = new float3(.21f, .18f, .13f);
-        static readonly float3 Concrete = new float3(.46f, .45f, .42f), ConcreteFoot = new float3(.30f, .30f, .28f);
+        // trenches agent 2026-12-13: the cut reads as a dark slot between lighter spoil banks (the walls behind the
+        // revetment are wet dark earth; the timber, sheet, bags and duckboards are Blender Fw_* instances on the atlas)
+        static readonly float3 Mud = new float3(.16f, .125f, .09f), Board = new float3(.20f, .16f, .115f), StepEarth = new float3(.19f, .15f, .11f);
+        static readonly float3 RevetFoot = new float3(.11f, .085f, .065f), RevetTop = new float3(.17f, .135f, .10f);
+        static readonly float3 Crest = new float3(.34f, .275f, .195f), CrestOut = new float3(.31f, .25f, .175f), Toe = new float3(.26f, .235f, .165f);
+        static readonly float3 Concrete = new float3(.46f, .45f, .42f);
         static readonly float3 Steel = new float3(.29f, .30f, .29f);
 
-        enum Detail { Bags, Boxes, Wire, Count }
+        enum Detail { Bags, Boxes, Wire, Planks, Sheet, Duck, Dugout, MgNest, Foxhole, Spoil, Debris, Count }
+        // the Blender kit (tools/blender/build_fieldworks.py, modelled at ten times map scale: drawn at .1), LOD distances
+        // and how far each kind is drawn at all (0: always); Boxes stays the code cube (posts, tape, plates, sign posts)
+        static readonly string[] DetailModel = { "Fw_bags", null, "Fw_wire", "Fw_planks", "Fw_sheet", "Fw_duck", "Fw_dugout", "Fw_mgnest", "Fw_foxhole", "Fw_spoil", "Fw_debris" };
+        static readonly float[] DetailMaxDistance = { 0f, 60f, 70f, 45f, 45f, 32f, 0f, 0f, 90f, 0f, 70f };
+        static readonly float[] DetailLodDistances = { 12f, 26f };
+        const float Kit = .1f;              // the kit's scale
         enum End { Open, Round, Square }
 
         struct Arm
@@ -66,6 +74,13 @@ namespace SE.Runtime.Battlefields
             public float2 EdgeFacing;   // enemy side at the far end (shared by both halves of a link)
             public End Far;
             public bool Planned;
+            // a link to a neighbouring node: its whole length, whether this node is its lower-numbered end, and the
+            // canonical normal of its traverse zig-zag (TrenchNetwork.Zig); LinkLen 0 = a straight arm
+            public float LinkLen;
+            public bool Lower;
+            public float2 Nc;
+            public float4 Slumps;       // shell damage: where the works have caved in (distance from the node; < 0 none)
+            public float NestS, DugoutS; // an MG nest on the front crest / a dugout in the rear wall at this distance (< 0 none)
         }
 
         sealed class NodeGeo
@@ -77,13 +92,15 @@ namespace SE.Runtime.Battlefields
             public readonly List<Color32> Col = new List<Color32>();
             public readonly List<byte> Kind = new List<byte>();
             public readonly List<int> Idx = new List<int>();
-            public readonly List<InstanceData>[] Items = { new List<InstanceData>(), new List<InstanceData>(), new List<InstanceData>() };
+            public readonly List<InstanceData>[] Items = NewItems();
+            static List<InstanceData>[] NewItems() { var a = new List<InstanceData>[(int)Detail.Count]; for (int i = 0; i < a.Length; i++) a[i] = new List<InstanceData>(); return a; }
             public void Clear() { Pos.Clear(); Nrm.Clear(); Col.Clear(); Kind.Clear(); Idx.Clear(); foreach (var l in Items) l.Clear(); }
 
             // the finished node packed for joining (a memcpy per node instead of per-element list reads)
             public Vtx[] Verts = Array.Empty<Vtx>();   // P in map space (the group origin is subtracted when joined)
             public int[] Indices = Array.Empty<int>();
-            public readonly InstanceData[][] Details = { Array.Empty<InstanceData>(), Array.Empty<InstanceData>(), Array.Empty<InstanceData>() };
+            public readonly InstanceData[][] Details = NewDetails();
+            static InstanceData[][] NewDetails() { var a = new InstanceData[(int)Detail.Count][]; for (int i = 0; i < a.Length; i++) a[i] = Array.Empty<InstanceData>(); return a; }
 
             public void Bake()
             {
@@ -163,6 +180,7 @@ namespace SE.Runtime.Battlefields
         float2 curP;
         int curSeed;
         bool curReinforced;
+        float curDamage;    // 0 intact .. 1 nearly levelled (1 - hp / 100)
         readonly List<Arm> arms = new List<Arm>();
         readonly List<Sec> secPool = new List<Sec>();
         readonly List<float> ts = new List<float>();
@@ -178,9 +196,23 @@ namespace SE.Runtime.Battlefields
             world = w;
             this.defenceAt = defenceAt;
             this.buildingOwnerAt = buildingOwnerAt;
-            Mesh[] meshes = { MeshKit.Sandbags, MeshKit.Box, MeshKit.Coil };
             for (int i = 0; i < details.Length; i++)
-                details[i] = new InstanceBatch(meshes[i], RenderResources.Instanced, 256) { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f) };
+            {
+                string name = DetailModel[i];
+                var mesh = name != null ? ModelLibrary.Get(name) : null;
+                var batch = details[i] = new InstanceBatch(mesh ?? MeshKit.Box, RenderResources.Instanced, 256)
+                {
+                    Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), GpuCull = true,   // client-perf: compute-culled (map-wide bounds)
+                    MaxDistance = DetailMaxDistance[i],
+                };
+                if (mesh != null)
+                {
+                    var l1 = ModelLibrary.GetLod(name, 1); var l2 = ModelLibrary.GetLod(name, 2);
+                    if (l1 != null && l2 != null) { batch.Lods = new[] { l1, l2 }; batch.LodDistances = DetailLodDistances; }
+                }
+                // small pieces cast no shadow past battle zoom (the banks' shadow carries the line)
+                if (i == (int)Detail.Duck || i == (int)Detail.Planks || i == (int)Detail.Sheet || i == (int)Detail.Wire) batch.NoShadowDistance = 20f;
+            }
         }
 
         static float Hash(int a, int b)
@@ -275,6 +307,7 @@ namespace SE.Runtime.Battlefields
             h = Mix(h, (uint)r.Tile); h = Mix(h, (uint)r.Owner); h = Mix(h, (uint)r.Progress); h = Mix(h, (uint)r.State);
             h = Mix(h, (uint)r.Route); h = Mix(h, (uint)r.RoadMask); h = Mix(h, (uint)r.Dir);
             h = Mix(h, (uint)((r.Reinforced ? 1 : 0) | (r.HasPosition ? 2 : 0)));
+            h = Mix(h, (uint)(r.Hp / 8));   // shell damage (2026-12-13: caved-in works), in steps so a scratch rebuilds nothing
             h = MixF(h, r.X); h = MixF(h, r.Z); return MixF(h, r.Facing);
         }
 
@@ -550,10 +583,12 @@ namespace SE.Runtime.Battlefields
                 bool known = world.Known[nb] != 0;
                 float otherBuilt = TrenchNetwork.ProgressOf(o), half = length * .5f;
                 TrenchNetwork.HalfDug(tile, built, nb, otherBuilt, known, out float from, out float to);
+                TrenchNetwork.ZigNormal(tile, nb, delta.x, delta.y, out float zx, out float zz);
                 arms.Add(new Arm
                 {
                     Dir = delta / length, Length = half, DugStart = to > from ? from * half : 0, Dug = to > from ? to * half : 0,
                     EdgeFacing = edgeFacing, Far = TrenchNetwork.MeetsOpen(built, otherBuilt, known) ? End.Open : End.Round, Planned = to <= from,
+                    LinkLen = length, Lower = tile < nb, Nc = new float2(zx, zz), Slumps = -1, NestS = -1, DugoutS = -1,
                 });
             }
             if (!t.HasPosition)
@@ -572,6 +607,8 @@ namespace SE.Runtime.Battlefields
                 AddArm(-across, .42f, facing, planned, built, End.Round);
             }
             RoadStubs(t, tile, p, facing, planned, built);
+            curDamage = t.Progress >= 100 ? math.saturate(1f - t.Hp / 100f) : 0f;
+            Furnish(built);
 
             // the links: dug stretches (split where a road crosses), steel plates on the road, tape where still planned
             for (int i = 0; i < arms.Count; i++) ArmWorks(i, facing);
@@ -595,6 +632,15 @@ namespace SE.Runtime.Battlefields
                 }
                 if (angles.Count >= 3)   // a sign post at the crossing
                     Box(new float3(p.x, MeshSurface(p.x, p.y) + FloorLift, p.y), 0, 0, new float3(.005f, .045f, .005f), new float3(.40f, .32f, .22f));
+                // a listening post: a one-man foxhole out beyond the wire on the enemy side of some finished nodes
+                if (built >= 1 && Hash(curSeed, 53) > .80f)
+                {
+                    float side = Hash(curSeed, 56) - .5f;
+                    var hole = p + facing * (ToeFront + .24f) + new float2(-facing.y, facing.x) * side * .25f;
+                    int ht = HexMath.TileAt(hole.x, hole.y, world.View.W, world.View.H, world.View.Wrap != 0);
+                    if (ht >= 0 && world.Known[ht] != 0 && RoadGap(hole) >= RoadClearance)
+                        Item(Detail.Foxhole, new float3(hole.x, MeshSurface(hole.x, hole.y) - .002f, hole.y), YawForX(facing), 0, 0, Kit * (.9f + .2f * Hash(curSeed, 57)), new float3(1));
+                }
             }
             // vertex normals: the sum of the faces around each vertex
             for (int i = 0; i < geo.Nrm.Count; i++) geo.Nrm[i] = math.normalizesafe(geo.Nrm[i], new float3(0, 1, 0));
@@ -602,7 +648,67 @@ namespace SE.Runtime.Battlefields
         }
 
         void AddArm(float2 dir, float length, float2 edgeFacing, bool planned, float built, End far)
-            => arms.Add(new Arm { Dir = dir, Length = length, Dug = planned ? 0 : length * built, EdgeFacing = edgeFacing, Far = built >= 1 ? far : End.Round, Planned = planned });
+            => arms.Add(new Arm { Dir = dir, Length = length, Dug = planned ? 0 : length * built, EdgeFacing = edgeFacing, Far = built >= 1 ? far : End.Round, Planned = planned, Slumps = -1, NestS = -1, DugoutS = -1 });
+
+        /// <summary>
+        /// Per node, from its tile hash and damage: where shellfire has caved the works in (up to three slumps per arm,
+        /// more as hp falls), and which finished nodes carry a set piece (a dugout entrance in the rear wall, an MG nest
+        /// on the front crest). Presentation only; the same record always furnishes the same way.
+        /// </summary>
+        void Furnish(float built)
+        {
+            bool dugout = built >= 1 && Hash(curSeed, 51) < .45f, nest = built >= 1 && Hash(curSeed, 52) is >= .45f and < .80f;
+            for (int i = 0; i < arms.Count; i++)
+            {
+                var a = arms[i];
+                a.Slumps = -1; a.NestS = a.DugoutS = -1;
+                if (a.Far == End.Square && a.LinkLen <= 0) { arms[i] = a; continue; }   // road stubs stay plain
+                if (curDamage > .12f)
+                {
+                    int n = math.min(3, (int)(curDamage * 3.4f + Hash(curSeed, 90 + i) * .9f));
+                    var sl = new float4(-1);
+                    for (int j = 0; j < n; j++) sl[j] = math.max(a.DugStart, 0) + (a.Dug - math.max(a.DugStart, 0)) * (.12f + .76f * Hash(curSeed * 3 + i, 60 + j));
+                    a.Slumps = sl;
+                }
+                bool long_ = a.Dug - a.DugStart > .36f && a.DugStart < 1e-4f;
+                if (dugout && long_) { a.DugoutS = .30f + .08f * Hash(curSeed, 54); dugout = false; }
+                else if (nest && long_) { a.NestS = .24f + .06f * Hash(curSeed, 55); nest = false; }
+                arms[i] = a;
+            }
+        }
+
+        /// <summary>How much of the works has caved in at distance s along arm a (0 none .. 1 the middle of a slump).</summary>
+        static float Slump(in Arm a, float s)
+        {
+            float v = 0f;
+            for (int j = 0; j < 4; j++)
+            {
+                float sj = a.Slumps[j];
+                if (sj < 0f) continue;
+                float d = (s - sj) / .055f;
+                v = math.max(v, 1f - d * d);
+            }
+            return math.smoothstep(0f, 1f, v);
+        }
+
+        /// <summary>The centre line of arm a at distance s from the node: straight, plus a link's traverse zig-zag.</summary>
+        float2 Center(in Arm a, float s)
+        {
+            var c = curP + a.Dir * s;
+            if (a.LinkLen > 0f)
+            {
+                float u = a.Lower ? s / a.LinkLen : 1f - s / a.LinkLen;
+                c += a.Nc * TrenchNetwork.Zig(u, a.LinkLen);
+            }
+            return c;
+        }
+
+        /// <summary>The bank's crest height on a side (frontness w), along the arm (a little lumpy) and after shelling.</summary>
+        float BankAt(float w, float along, float slump)
+        {
+            float lump = 1f + .07f * math.sin(along * 41f + curSeed) + .05f * math.sin(along * 97f + curSeed * 3);
+            return math.lerp(ParadosHeight, ParapetHeight, w) * lump * (1f - .12f * curDamage) * (1f - .55f * slump);
+        }
 
         /// <summary>
         /// The server never digs on a road hex (a road leaves a gap in the line) and flags the node's road
@@ -664,13 +770,13 @@ namespace SE.Runtime.Battlefields
             if (arm.Dug - arm.DugStart > .015f)
             {
                 // march along the dug stretch, splitting it where it runs onto a road
-                float s0 = arm.DugStart; bool onRoad = RoadGap(curP + arm.Dir * s0) < RoadClearance;
+                float s0 = arm.DugStart; bool onRoad = RoadGap(Center(arm, s0)) < RoadClearance;
                 const float probe = .02f;
                 for (float s = s0 + probe; ; s += probe)
                 {
                     bool last = s >= arm.Dug;
                     float at = math.min(s, arm.Dug);
-                    bool road = !last && RoadGap(curP + arm.Dir * at) < RoadClearance;
+                    bool road = !last && RoadGap(Center(arm, at)) < RoadClearance;
                     if (road == onRoad && !last) continue;
                     float s1 = last ? arm.Dug : at - probe * .5f;
                     if (onRoad) Plates(arm, s0, s1, yaw);
@@ -696,7 +802,7 @@ namespace SE.Runtime.Battlefields
             float step = (s1 - s0) / pieces;
             for (int k = 0; k < pieces; k++)
             {
-                var m = curP + arm.Dir * (s0 + (k + .5f) * step);
+                var m = Center(arm, s0 + (k + .5f) * step);
                 Box(new float3(m.x, RoadCurve.Height(world, float.NegativeInfinity, m.x, m.y) + .0004f, m.y), yaw, 0,
                     new float3(.082f, .0025f, step * 1.01f), Steel * (.92f + .16f * Hash(curSeed + k, 7)));
             }
@@ -760,17 +866,24 @@ namespace SE.Runtime.Battlefields
         /// side (unit, map) from centre c. Frontness (how squarely the side faces the enemy) sets the bank's height,
         /// the fire step and the toe's reach.
         /// </summary>
-        void Side(Sec sec, int b, float2 c, float2 side, float2 facing, int self, float wobble)
+        void Side(Sec sec, int b, float2 c, float2 side, float2 facing, int self, float wobble, float along = 0f, float slump = 0f, float notch = 0f)
         {
             float w = math.smoothstep(-.25f, .25f, math.dot(side, facing));
-            float bank = math.lerp(ParadosHeight, ParapetHeight, w), step = StepHeight * w * w, toe = math.lerp(ToeRear, ToeFront, w);
+            // an MG nest's seat: the parapet is cut down where the nest sits on it (ArmDetails)
+            float cut = 1f - .4f * notch * w;
+            // 2026-12-13: a lumpy crest, lowered by shelling; a caved-in stretch spills its bank into the cut and over the toe
+            float bank = BankAt(w, along, slump) * cut, step = StepHeight * w * w * (1f - slump), toe = math.lerp(ToeRear, ToeFront, w) * (1f + .35f * slump);
             bool hard = curReinforced;
-            var crest = (hard ? math.lerp(Crest, Concrete, .25f) : Crest) * (.9f + .2f * wobble);
-            Point(sec, b + 0, c + side * FloorHalf, FloorLift, StepEarth * .9f, SurfaceKind.Soil, self);
-            Point(sec, b + 1, c + side * StepOuter, FloorLift + step, StepEarth, SurfaceKind.Soil, self);
-            Point(sec, b + 2, c + side * WallFoot, FloorLift + step, hard ? ConcreteFoot : RevetFoot, SurfaceKind.Plain, self);
-            Point(sec, b + 3, c + side * WallTop, bank, (hard ? Concrete : RevetTop) * (.92f + .16f * wobble), SurfaceKind.Plain, self);
-            Point(sec, b + 4, c + side * WallTop, bank, crest, SurfaceKind.Soil, self);
+            var crest = (hard ? math.lerp(Crest, Concrete, .18f) : Crest) * (.9f + .2f * wobble);
+            float3 wallFoot = math.lerp(RevetFoot, Mud, slump), wallTop = math.lerp(RevetTop, Mud * 1.2f, slump);
+            // fresh spoil darkens toward scorched earth as the works are shelled
+            crest = math.lerp(crest, Mud * 1.15f, math.saturate(slump + curDamage * .35f));
+            float spill = .010f * slump;   // fallen earth lifts the fire step and the foot of the wall
+            Point(sec, b + 0, c + side * FloorHalf, FloorLift + spill * .5f, StepEarth * .9f, SurfaceKind.Soil, self);
+            Point(sec, b + 1, c + side * StepOuter, FloorLift + step + spill, StepEarth, SurfaceKind.Soil, self);
+            Point(sec, b + 2, c + side * WallFoot, FloorLift + step + spill, wallFoot, SurfaceKind.Soil, self);
+            Point(sec, b + 3, c + side * (WallTop + .012f * slump), bank, wallTop * (.92f + .16f * wobble), SurfaceKind.Soil, self);
+            Point(sec, b + 4, c + side * (WallTop + .012f * slump), bank, crest, SurfaceKind.Soil, self);
             Point(sec, b + 5, c + side * CrestOuter, bank * .93f, CrestOut * (.92f + .16f * wobble), SurfaceKind.Soil, self);
             Point(sec, b + 6, c + side * toe, -ToeSink, Toe, SurfaceKind.Soil, -1);
         }
@@ -798,16 +911,20 @@ namespace SE.Runtime.Battlefields
         void ArmSection(Sec sec, int i, float2 nodeFacing, float s, int index)
         {
             var arm = arms[i];
-            var c = curP + arm.Dir * s;
+            var c = Center(arm, s);
             var n = new float2(-arm.Dir.y, arm.Dir.x);
             var f = FacingAt(arm, nodeFacing, s);
-            float wobble = Hash(curSeed * 7 + i, index);
-            // the duckboards: a lighter walk down the middle, slats read as alternating shades
-            Floor(sec, 0, c + n * FloorHalf, FloorLift, Mud * (.9f + .2f * wobble), SurfaceKind.Soil);
-            Floor(sec, 1, c, FloorLift + .0006f, Board * (index % 2 == 0 ? 1f : .78f), SurfaceKind.Plain);
-            Floor(sec, 2, c - n * FloorHalf, FloorLift, Mud * (.9f + .2f * wobble), SurfaceKind.Soil);
-            Side(sec, 3, c, n, f, i, wobble);
-            Side(sec, 10, c, -n, f, i, wobble);
+            float wobble = Hash(curSeed * 7 + i, index), slump = Slump(arm, s);
+            // the floor: trodden mud (the duckboards are Fw_duck instances laid on it, ArmDetails), a caved-in stretch
+            // half filled with the bank that fell into it
+            float fill = .006f * slump;
+            Floor(sec, 0, c + n * FloorHalf, FloorLift + fill, Mud * (.9f + .2f * wobble), SurfaceKind.Soil);
+            Floor(sec, 1, c, FloorLift + fill * 1.2f, math.lerp(Board, Mud, slump), SurfaceKind.Soil);
+            Floor(sec, 2, c - n * FloorHalf, FloorLift + fill, Mud * (.9f + .2f * wobble), SurfaceKind.Soil);
+            float front = math.dot(n, f) > 0 ? 1f : .55f;   // the parapet takes the shells' brunt
+            float notch = arm.NestS >= 0f ? math.saturate(1f - math.abs(s - arm.NestS) / .05f) : 0f;
+            Side(sec, 3, c, n, f, i, wobble, s, slump * front, notch);
+            Side(sec, 10, c, -n, f, i, wobble, s, slump * (1.55f - front), notch);
             sec.InL = U(-n); sec.InR = U(n);
         }
 
@@ -832,7 +949,7 @@ namespace SE.Runtime.Battlefields
             ts.Add(s0);
             for (float s = s0; s < s1 - 1e-4f;)
             {
-                s = math.min(s1, s + (s < .2f ? .02f : .05f));
+                s = math.min(s1, s + (s < .2f ? .02f : arm.LinkLen > 0f || arm.Slumps.x >= 0f ? .025f : .05f));   // finer along traverses and slumps
                 ts.Add(s);
             }
             for (int pass = 0; pass < 2; pass++)
@@ -840,7 +957,7 @@ namespace SE.Runtime.Battlefields
                 {
                     float a = ts[k], b = ts[k + 1];
                     if (b - a < .012f) continue;
-                    var pa = curP + arm.Dir * a; var pb = curP + arm.Dir * b; var pm = (pa + pb) * .5f;
+                    var pa = Center(arm, a); var pb = Center(arm, b); var pm = Center(arm, (a + b) * .5f);
                     float bend = MeshSurface(pm.x, pm.y) - (MeshSurface(pa.x, pa.y) + MeshSurface(pb.x, pb.y)) * .5f;
                     if (math.abs(bend) > .0012f) ts.Insert(k + 1, (a + b) * .5f);
                 }
@@ -850,18 +967,18 @@ namespace SE.Runtime.Battlefields
             Bands(count, LStep, 1); Bands(count, LWall, 1); Bands(count, LBank, 1);
             Bands(count, RStep, 2); Bands(count, RWall, 2); Bands(count, RBank, 2);
             float yaw = math.atan2(arm.Dir.x, arm.Dir.y);
-            if (start == End.Square) SquareEnd(secPool[0], -arm.Dir, curP + arm.Dir * s0, yaw, i);
+            if (start == End.Square) SquareEnd(secPool[0], -arm.Dir, Center(arm, s0), yaw, i);
             if (start == End.Round)
             {
                 // the digging face of a stretch dug from the far side: the profile swept round its near end
                 float a = math.atan2(arm.Dir.y, arm.Dir.x);
-                Fan(curP + arm.Dir * s0, a + math.PI * .5f, math.PI, FacingAt(arm, nodeFacing, s0), i, 70 + i);
+                Fan(Center(arm, s0), a + math.PI * .5f, math.PI, FacingAt(arm, nodeFacing, s0), i, 70 + i);
             }
-            if (end == End.Square) SquareEnd(secPool[count - 1], arm.Dir, curP + arm.Dir * s1, yaw, i);
+            if (end == End.Square) SquareEnd(secPool[count - 1], arm.Dir, Center(arm, s1), yaw, i);
             if (end == End.Round)
             {
                 float a = math.atan2(arm.Dir.y, arm.Dir.x);
-                Fan(curP + arm.Dir * s1, a - math.PI * .5f, math.PI, FacingAt(arm, nodeFacing, s1), i, 40 + i);
+                Fan(Center(arm, s1), a - math.PI * .5f, math.PI, FacingAt(arm, nodeFacing, s1), i, 40 + i);
             }
             ArmDetails(i, nodeFacing, s0, s1, start, end, yaw);
         }
@@ -954,19 +1071,29 @@ namespace SE.Runtime.Battlefields
         }
 
         // ---------------------------------------------------------------- details
-        static float3 BagColor(bool reinforced) => reinforced ? new float3(.60f, .59f, .56f) : new float3(.66f, .60f, .46f);
+        // tints over the kit's own baked colours (vertex colour x Base atlas): reinforced works use greyer, newer bags
+        static float3 BagTint(bool reinforced) => reinforced ? new float3(.74f, .76f, .78f) : new float3(.80f, .77f, .72f);
 
-        void Bags(float3 mapPos, float mapYaw, float pitch, float3 size, int self, float shade = 1f)
-            => cur.Items[(int)Detail.Bags].Add(InstanceData.TRS(MapSpace.W(mapPos), quaternion.EulerZXY(pitch, MapSpace.Yaw(mapYaw), 0), size,
-                new float4(BagColor(curReinforced) * shade, 0)));
+        void Item(Detail d, float3 mapPos, float mapYaw, float pitch, float roll, float3 size, float3 color)
+            => cur.Items[(int)d].Add(InstanceData.TRS(MapSpace.W(mapPos), quaternion.EulerZXY(pitch, MapSpace.Yaw(mapYaw), roll), size, new float4(color, 0)));
+
+        void Item(Detail d, float3 mapPos, float mapYaw, float pitch, float roll, float size, float3 color)
+            => Item(d, mapPos, mapYaw, pitch, roll, new float3(size), color);
+
+        /// <summary>The yaw (map) that turns a kit piece's +X toward map direction f (its +Z then runs along the line).</summary>
+        static float YawForX(float2 f) => math.atan2(f.y, -f.x);
 
         void Box(float3 mapPos, float mapYaw, float pitch, float3 size, float3 color)
             => cur.Items[(int)Detail.Boxes].Add(InstanceData.TRS(MapSpace.W(mapPos), quaternion.EulerZXY(pitch, MapSpace.Yaw(mapYaw), 0), size, new float4(color, 0)));
 
         /// <summary>
-        /// Along a dug stretch: sandbag courses on the parapet's crest in fire bays (gaps between them are the
-        /// loopholes), a few bags on the parados, revetment posts on the fire step's wall, and (reinforced) wire
-        /// out in front. Nothing is set where the bank is pressed into another link's slot.
+        /// Along a dug stretch (trenches agent, 2026-12-13; Blender kit, tools/blender/build_fieldworks.py), bay by bay:
+        /// duckboards down the floor; plank (or, on reinforced works and here and there, corrugated-sheet) revetment on
+        /// both walls; sandbag courses on the parapet's crest (every bay in front, every third behind); spoil heaps
+        /// beyond the parados; a concertina belt out in front (a double belt on reinforced works); an MG nest and a
+        /// dugout entrance where Furnish put them. Shelling (curDamage, the arm's slumps) knocks bags off, tilts and
+        /// strips the revetment, breaks the duckboards and the wire, and piles wreckage where the works caved in.
+        /// Nothing is set where the works are pressed into another link's slot.
         /// </summary>
         void ArmDetails(int i, float2 nodeFacing, float s0, float s1, End start, End end, float yaw)
         {
@@ -974,51 +1101,114 @@ namespace SE.Runtime.Battlefields
             var n = new float2(-arm.Dir.y, arm.Dir.x);
             const float bay = .12f;
             float from = s0 + (start == End.Open ? .07f : .045f), to = s1 - (end == End.Open ? .01f : .045f);
+            var tint = BagTint(curReinforced);
             int k = 0;
             for (float s = from; s <= to; s += bay, k++)
             {
-                var c = curP + arm.Dir * s;
+                var c = Center(arm, s);
                 var f = FacingAt(arm, nodeFacing, s);
+                float slump = Slump(arm, s);
+                // duckboards: two to a bay, laid on the floor along the (zig-zagging) line
+                for (int d = 0; d < 2; d++)
+                {
+                    float sd = s + (d - .5f) * bay * .5f;
+                    if (sd < s0 + .03f || sd > s1 - .03f || Slump(arm, sd) > .2f || Hash(curSeed * 29 + k, d + i * 7) < curDamage * .55f) continue;
+                    var a0 = Center(arm, sd - .03f); var a1 = Center(arm, sd + .03f);
+                    if (InOtherSlot(a0, i) || InOtherSlot(a1, i)) continue;
+                    float h0 = MeshSurface(a0.x, a0.y), h1 = MeshSurface(a1.x, a1.y);
+                    var m = (a0 + a1) * .5f; var along = a1 - a0;
+                    float wob = Hash(curSeed * 31 + k, d + i * 5);
+                    Item(Detail.Duck, new float3(m.x, (h0 + h1) * .5f + FloorLift - .003f, m.y), math.atan2(along.x, along.y) + (wob - .5f) * (.06f + curDamage * .4f),
+                        -math.atan2(h1 - h0, math.length(along)), (wob - .5f) * .05f, Kit, new float3(.9f + .2f * wob));
+                }
                 for (int side = -1; side <= 1; side += 2)
                 {
                     var sv = n * side;
                     float w = math.smoothstep(-.25f, .25f, math.dot(sv, f));
-                    float bank = math.lerp(ParadosHeight, ParapetHeight, w), step = StepHeight * w * w;
+                    float sl = slump * (w > .5f ? 1f : .55f);
+                    float bank = BankAt(w, s, sl), step = StepHeight * w * w * (1f - sl);
                     bool front = w > .5f;
                     float wobble = Hash(curSeed * 17 + k, side + 3 + i * 5);
-                    // sandbags on the crest: every bay in front (continuous on a reinforced line), every third behind
-                    if (front || k % 3 == 1)
+                    float sideYaw = YawForX(sv);
+                    bool nest = front && arm.NestS >= 0f && math.abs(s - arm.NestS) < .085f;
+                    bool dugout = !front && arm.DugoutS >= 0f && math.abs(s - arm.DugoutS) < .07f;
+                    // revetment: one panel per bay on each wall, leaning back with the wall (stripped where it caved in)
+                    var foot = c + sv * (WallFoot - .001f);
+                    var footA = Center(arm, s - bay * .45f) + sv * WallFoot; var footB = Center(arm, s + bay * .45f) + sv * WallFoot;
+                    if (sl < .35f && !dugout && !InOtherSlot(foot, i) && !InOtherSlot(footA, i) && !InOtherSlot(footB, i) && Hash(curSeed * 37 + k, side + i * 3) > curDamage * .35f)
                     {
-                        float length = front ? (curReinforced ? .112f : .082f) : .056f;
+                        float y = MeshSurface(foot.x, foot.y) + FloorLift + step;
+                        float height = math.max(.012f, bank - step);
+                        bool sheet = curReinforced || Hash(curSeed * 41 + k, side + i) < .22f;
+                        float ha = MeshSurface(footA.x, footA.y), hb = MeshSurface(footB.x, footB.y);
+                        var run = footB - footA;
+                        float lean = math.atan2(WallTop - WallFoot, height) + (wobble - .5f) * curDamage * .6f;
+                        // +X of the panel faces the earth behind it (outward, sv): its top leans that way
+                        Item(sheet ? Detail.Sheet : Detail.Planks, new float3(foot.x, y - .002f, foot.y), YawForX(sv),
+                            -math.atan2(hb - ha, math.length(run)) * side, -lean, new float3(Kit, height / .035f * Kit, math.length(run) / .108f * Kit), new float3(.9f + .2f * wobble));
+                    }
+                    // sandbags on the crest: every bay in front (continuous on a reinforced line), every third behind
+                    if ((front || k % 3 == 1) && !nest && sl < .3f && Hash(curSeed * 43 + k, side + i * 9) > curDamage * .6f)
+                    {
+                        float length = front ? (curReinforced ? .112f : .088f) : .062f;
                         var mid = c + sv * ((WallTop + CrestOuter) * .5f - .006f);
-                        var a = mid - arm.Dir * length * .5f; var b = mid + arm.Dir * length * .5f;
+                        var a = Center(arm, s - length * .5f) + sv * ((WallTop + CrestOuter) * .5f - .006f);
+                        var b = Center(arm, s + length * .5f) + sv * ((WallTop + CrestOuter) * .5f - .006f);
                         if (!InOtherSlot(mid, i) && !InOtherSlot(a, i) && !InOtherSlot(b, i))
                         {
                             float ha = MeshSurface(a.x, a.y), hb = MeshSurface(b.x, b.y);
-                            float y = (ha + hb) * .5f + bank * .955f - .006f;
-                            Bags(new float3(mid.x, y, mid.y), yaw, -math.atan2(hb - ha, length),
-                                new float3(.03f, front ? .017f : .012f, length), i, .9f + .2f * wobble);
+                            float y = (ha + hb) * .5f + bank * .93f - .007f;
+                            var run = b - a;
+                            Item(Detail.Bags, new float3(mid.x, y, mid.y), math.atan2(run.x, run.y) + (wobble - .5f) * (.05f + curDamage * .3f), -math.atan2(hb - ha, length),
+                                (wobble - .5f) * curDamage * .3f, new float3(Kit * (front ? 1.05f : .9f), Kit * (front ? 1f : .8f), math.length(run) / .082f * Kit), tint * (.92f + .16f * wobble));
                         }
                     }
-                    // revetment posts on the firing wall
-                    if (front || k % 2 == 0)
+                    // spoil heaps thrown up beyond the parados
+                    if (!front && w < .25f && k % 3 == 2 && Hash(curSeed * 47 + k, side + i) < .75f)
                     {
-                        var post = c + arm.Dir * (bay * .5f) + sv * (WallFoot + .002f);
-                        if (s + bay * .5f < to && !InOtherSlot(post, i))
+                        var sp = c + sv * (ToeRear * .78f + .025f);
+                        if (RoadGap(sp) >= RoadClearance && !InOtherSlot(sp, i))
                         {
-                            float y = MeshSurface(post.x, post.y) + FloorLift + step;
-                            Box(new float3(post.x, y - .002f, post.y), yaw, 0, new float3(.005f, bank - step + .004f, .005f), new float3(.30f, .24f, .17f) * (.9f + .2f * wobble));
+                            float h = Hash(curSeed * 53 + k, i);
+                            Item(Detail.Spoil, new float3(sp.x, MeshSurface(sp.x, sp.y) - .003f, sp.y), yaw + (h - .5f) * .7f, 0, 0,
+                                new float3(Kit * (.7f + .5f * h), Kit * (.6f + .6f * wobble), Kit * (.8f + .6f * h)), new float3(.92f + .14f * wobble));
                         }
                     }
-                    // a reinforced line's wire belt out in front
-                    if (front && curReinforced && k % 3 == 1)
+                    // the wire belt: straight out in front, beyond the reach of the traverses (gappy on earthworks)
+                    if (front && (curReinforced ? k % 2 == 0 : k % 3 == 1))
                     {
-                        var wire = c + sv * (ToeFront + .05f);
-                        if (RoadGap(wire) >= .02f && !InOtherSlot(wire, i))
-                            cur.Items[(int)Detail.Wire].Add(InstanceData.TRS(MapSpace.W(new float3(wire.x, MeshSurface(wire.x, wire.y), wire.y)),
-                                MapSpace.Yaw(yaw + math.PI * .5f), new float3(.23f, .11f, .11f), new float4(.78f, .77f, .72f, 0)));
+                        for (int row = 0; row < (curReinforced ? 2 : 1); row++)
+                        {
+                            var wire = curP + arm.Dir * (s + row * bay * .5f) + sv * (ToeFront + .065f + TrenchNetwork.ZigAmplitude + row * .07f);
+                            if (RoadGap(wire) < .03f || InOtherSlot(wire, i) || Hash(curSeed * 59 + k, row + i * 3) < curDamage * .5f) continue;
+                            float h = Hash(curSeed * 61 + k, row);
+                            Item(Detail.Wire, new float3(wire.x, MeshSurface(wire.x, wire.y) - .002f, wire.y), yaw + (h - .5f) * .25f, 0, (h - .5f) * curDamage * .5f,
+                                new float3(Kit, Kit * (.85f + .3f * h - curDamage * .3f), Kit * (.9f + .2f * h)), new float3(.95f));
+                        }
+                    }
+                    // an MG nest on the front crest, its open back to the trench
+                    if (nest && math.abs(s - arm.NestS) < bay * .5f)
+                    {
+                        var at = Center(arm, arm.NestS) + sv * (WallTop + .002f);
+                        float y = MeshSurface(at.x, at.y) + BankAt(w, arm.NestS, 0) * .62f;
+                        Item(Detail.MgNest, new float3(at.x, y, at.y), sideYaw, 0, 0, Kit * (1f - .15f * curDamage), new float3(1f));
+                    }
+                    // a dugout entrance in the rear wall, its doorway on the trench
+                    if (dugout && math.abs(s - arm.DugoutS) < bay * .5f)
+                    {
+                        var at = Center(arm, arm.DugoutS) + sv * (WallFoot - .002f);
+                        Item(Detail.Dugout, new float3(at.x, MeshSurface(at.x, at.y) + FloorLift, at.y), sideYaw, 0, 0, Kit, new float3(1f));
                     }
                 }
+            }
+            // where the works caved in: split boards, a snapped post, burst bags and clods across the floor
+            for (int j = 0; j < 4; j++)
+            {
+                float sj = arm.Slumps[j];
+                if (sj < s0 || sj > s1) continue;
+                var c = Center(arm, sj);
+                float h = Hash(curSeed * 67 + j, i);
+                Item(Detail.Debris, new float3(c.x, MeshSurface(c.x, c.y) + FloorLift, c.y), yaw + (h - .5f) * 2f, 0, 0, Kit * (.85f + .3f * h), new float3(.9f + .2f * h));
             }
         }
     }

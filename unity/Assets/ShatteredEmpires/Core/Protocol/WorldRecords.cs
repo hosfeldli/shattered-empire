@@ -145,6 +145,8 @@ namespace SE.Core.Protocol
         public int Version, CellsW, CellsH, Cell = 8;
         public float WindAngle, WindSpeed;
         public byte[] Cloud, Rain, Fog, Wet, Storm;
+        /// <summary>Cold (0..255; precipitation falls as snow above 128) and lying snow cover, one byte per cell (server weather.js 'snow', 'snowc').</summary>
+        public byte[] Snow, SnowCover;
         /// <summary>Live storm systems (server weather.js snapshot 'sys'); empty most of the match.</summary>
         public StormSystemRecord[] Systems = Array.Empty<StormSystemRecord>();
 
@@ -300,7 +302,10 @@ namespace SE.Core.Protocol
             {
                 Version = I(wx["v"]), CellsW = I(wx["cw"]), CellsH = I(wx["ch"]), Cell = I(wx["cell"], 8),
                 Cloud = B("cloud"), Rain = B("rain"), Fog = B("fog"), Wet = B("wet"), Storm = B("storm"),
+                Snow = B("snow"), SnowCover = B("snowc"),
             };
+            // servers before 0.8.0 sent 'snow' as a Float32Array (four bytes a cell): ignore it rather than misread it
+            if (w.Snow != null && w.Snow.Length != w.CellsW * w.CellsH) w.Snow = null;
             if (wx["wind"] is JArray wind && wind.Count >= 2) { w.WindAngle = ProtocolDecoder.Float(wind[0]); w.WindSpeed = ProtocolDecoder.Float(wind[1]); }
             if (wx["sys"] is JArray sys && sys.Count > 0)
             {

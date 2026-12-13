@@ -23,6 +23,7 @@ namespace SE.Runtime.Landscape
             public bool HasMesh, Dirty, Building, HasWater;
             public float OriginX;
             public InstanceBatch TreesA, TreesB, Grass, Understory;
+            public InstanceBatch TreesC, TreesD;   // oak, poplar (art round 2; empty when not authored)
         }
 
         sealed class Pending
@@ -33,7 +34,7 @@ namespace SE.Runtime.Landscape
             public NativeArray<byte> Blocked;
             public NativeArray<uint> TreeScars;
             public NativeArray<ulong> GrassScars;
-            public NativeArray<InstanceData> TreesA, TreesB, Grass, Understory;
+            public NativeArray<InstanceData> TreesA, TreesB, Grass, Understory, TreesC, TreesD;
             public NativeArray<int> Counts;
             public NativeArray<float> Bounds;
         }
@@ -51,6 +52,22 @@ namespace SE.Runtime.Landscape
         public float LodDistance = 70f, TreeDistance = 110f, TreeShadowDistance = 45f;
         /// <summary>Tree LOD bands (distance from the camera to the chunk): authored mesh, Blender low LOD, distant silhouette, single-crown speck.</summary>
         public float TreeLoDistance = 18f, TreeFarDistance = 55f, TreeSpeckDistance = 150f;
+        // GPU LODs of the near band (eye distance; updated each Draw from the bands above): Lo, then the cross-card _lod2
+        readonly float[] treeLodDistances = { 18f, 55f };
+
+        // Art round 2 species (tools/blender/build_trees.py): oak and poplar, each with Lo and a cross-card _lod2; null when not authored
+        static Mesh oak, oakLo, oakFar, poplar, poplarLo, poplarFar;
+        static bool speciesLoaded;
+        static int SpeciesMask()
+        {
+            if (!speciesLoaded)
+            {
+                speciesLoaded = true;
+                oak = ModelLibrary.Get("TreeOak"); oakLo = ModelLibrary.GetLod("TreeOak", 1); oakFar = ModelLibrary.GetLod("TreeOak", 2);
+                poplar = ModelLibrary.Get("TreePoplar"); poplarLo = ModelLibrary.GetLod("TreePoplar", 1); poplarFar = ModelLibrary.GetLod("TreePoplar", 2);
+            }
+            return (oak != null ? 1 : 0) | (poplar != null ? 2 : 0);
+        }
         public float TreeDensity = 1f;
         /// <summary>Ticket 4: a custom map's tree season (0 summer, 1 autumn, 2 winter, 3 spring) and tree height (server defs.MAP_STYLE).
         /// Set through <see cref="SetMapStyle"/>, which rebuilds the chunks when either changes.</summary>
@@ -244,7 +261,9 @@ namespace SE.Runtime.Landscape
                 TreesB = new NativeArray<InstanceData>(cs * cs * 12, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
                 Grass = new NativeArray<InstanceData>(cs * cs * 64, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
                 Understory = new NativeArray<InstanceData>(cs * cs * 6, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
-                Counts = new NativeArray<int>(4, Allocator.Persistent),
+                TreesC = new NativeArray<InstanceData>(cs * cs * 8, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
+                TreesD = new NativeArray<InstanceData>(cs * cs * 8, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
+                Counts = new NativeArray<int>(6, Allocator.Persistent),
                 Bounds = new NativeArray<float>(6, Allocator.Persistent),
             };
             for (int lr = 0; lr < cs; lr++)
@@ -269,6 +288,7 @@ namespace SE.Runtime.Landscape
                 W = world.Grid.W, H = world.Grid.H, WrapFlag = world.Grid.Wrap ? 1 : 0, Period = world.Grid.Period,
                 Cx = cx, Cy = cy, Cs = cs, Seed = seed, OriginX = ch.OriginX, TreeDensity = TreeDensity, Season = Season, TreeHeight = TreeHeight,
                 Meshes = p.Meshes, Layout = layout, Blocked = p.Blocked, TreeScars = p.TreeScars, GrassScars = p.GrassScars, StickyScars = PerfFlags.LegacyTrees ? 0 : 1, TreesA = p.TreesA, TreesB = p.TreesB, Grass = p.Grass, Understory = p.Understory, Counts = p.Counts, BoundsOut = p.Bounds,
+                TreesC = p.TreesC, TreesD = p.TreesD, Species = SpeciesMask(),
             };
             p.Handle = job.Schedule();
             pending.Add(p);
@@ -312,15 +332,22 @@ namespace SE.Runtime.Landscape
                 ch.HasWater = ch.Water.vertexCount > 0;
                 if (ch.TreesA == null)
                 {
-                    ch.TreesA = new InstanceBatch(MeshKit.Deciduous, RenderResources.TreeFoliage, 256);
-                    ch.TreesB = new InstanceBatch(MeshKit.Conifer, RenderResources.TreeFoliage, 256);
+                    // client-perf: compute-culled; in the near band (no band override) each tree also picks Lo / _lod2 on the GPU
+                    ch.TreesA = new InstanceBatch(MeshKit.Deciduous, RenderResources.TreeFoliage, 256) { GpuCull = true, Lods = new[] { MeshKit.DeciduousLo, MeshKit.DeciduousFar }, LodDistances = treeLodDistances };
+                    ch.TreesB = new InstanceBatch(MeshKit.Conifer, RenderResources.TreeFoliage, 256) { GpuCull = true, Lods = new[] { MeshKit.ConiferLo, MeshKit.ConiferFar }, LodDistances = treeLodDistances };
+                    SpeciesMask();
+                    ch.TreesC = new InstanceBatch(oak != null ? oak : MeshKit.Deciduous, RenderResources.TreeFoliage, 64) { GpuCull = true, Lods = new[] { oakLo, oakFar }, LodDistances = treeLodDistances };
+                    ch.TreesD = new InstanceBatch(poplar != null ? poplar : MeshKit.Deciduous, RenderResources.TreeFoliage, 64) { GpuCull = true, Lods = new[] { poplarLo, poplarFar }, LodDistances = treeLodDistances };
                     ch.Grass = new InstanceBatch(MeshKit.Grass, RenderResources.GroundCover, 512);
                     ch.Understory = new InstanceBatch(MeshKit.Understory, RenderResources.Foliage, 128);
                 }
-                int oldTrees = ch.TreesA.Count + ch.TreesB.Count, newTrees = p.Counts[0] + p.Counts[1];
+                int oldTrees = ch.TreesA.Count + ch.TreesB.Count + ch.TreesC.Count + ch.TreesD.Count, newTrees = p.Counts[0] + p.Counts[1] + p.Counts[4] + p.Counts[5];
                 if (oldTrees > 0 || newTrees > 0) { TreeRefills++; TreeChurn += System.Math.Abs(newTrees - oldTrees); if (newTrees > oldTrees && ch.HasMesh) TreesRegrown += newTrees - oldTrees; }
                 Fill(ch.TreesA, p.TreesA, p.Counts[0], bounds);
                 Fill(ch.TreesB, p.TreesB, p.Counts[1], bounds);
+                Fill(ch.TreesC, p.TreesC, p.Counts[4], bounds);
+                Fill(ch.TreesD, p.TreesD, p.Counts[5], bounds);
+                TreeVersion++;   // TreePoints readers (infantry avoidance) re-read
                 Fill(ch.Grass, p.Grass, p.Counts[2], bounds);
                 Fill(ch.Understory, p.Understory, p.Counts[3], bounds);
                 // keep what the job destroyed (scars only ever gain bits; this chunk owns these tiles)
@@ -340,7 +367,53 @@ namespace SE.Runtime.Landscape
                 ChunksBuilt++;
             }
             else p.Meshes.Dispose();
-            p.Blocked.Dispose(); p.TreeScars.Dispose(); p.GrassScars.Dispose(); p.TreesA.Dispose(); p.TreesB.Dispose(); p.Grass.Dispose(); p.Understory.Dispose(); p.Counts.Dispose(); p.Bounds.Dispose();
+            p.Blocked.Dispose(); p.TreeScars.Dispose(); p.GrassScars.Dispose(); p.TreesA.Dispose(); p.TreesB.Dispose(); p.Grass.Dispose(); p.Understory.Dispose(); p.TreesC.Dispose(); p.TreesD.Dispose(); p.Counts.Dispose(); p.Bounds.Dispose();
+        }
+
+        /// <summary>Bumped whenever a chunk's trees are rebuilt (TreePoints results may have changed).</summary>
+        public int TreeVersion { get; private set; }
+
+        /// <summary>
+        /// Trunks of the built trees within <paramref name="radius"/> of map point (x, z), for infantry avoidance (motion
+        /// agent, UnitRenderer.Formation.cs): dst gets (map x in the base image, map z, trunk radius), nearest chunks'
+        /// trees first, up to its length. Reads the chunks' tree batches; allocates nothing.
+        /// </summary>
+        public int TreePoints(float x, float z, float radius, Unity.Mathematics.float3[] dst)
+        {
+            int n = 0;
+            if (dst == null || chunks.Length == 0 || !world.Ready) return 0;
+            var g = world.Grid;
+            float r2 = radius * radius;
+            foreach (var ch in chunks)
+            {
+                if (ch == null || ch.TreesA == null || !ch.HasMesh) continue;
+                // the chunk's bounds (Unity space: map z negated) against the query disc, wrap-aware in x
+                var b = ch.Bounds;
+                float cdx = Mathf.Abs(g.DxWrap(x, b.center.x)) - b.extents.x, cdz = Mathf.Abs(-z - b.center.z) - b.extents.z;
+                if (cdx > radius || cdz > radius) continue;
+                n = TreeTrunks(ch.TreesA, x, z, r2, dst, n, g);
+                n = TreeTrunks(ch.TreesB, x, z, r2, dst, n, g);
+                n = TreeTrunks(ch.TreesC, x, z, r2, dst, n, g);
+                n = TreeTrunks(ch.TreesD, x, z, r2, dst, n, g);
+                if (n >= dst.Length) break;
+            }
+            return n;
+        }
+
+        static int TreeTrunks(InstanceBatch batch, float x, float z, float r2, Unity.Mathematics.float3[] dst, int n, HexGrid g)
+        {
+            if (batch == null || batch.Count == 0) return n;
+            var data = batch.Data;
+            for (int i = 0; i < batch.Count && n < dst.Length; i++)
+            {
+                var d = data[i];
+                float tx = d.Row0.w, tz = -d.Row2.w;
+                float dx = g.DxWrap(x, tx), dz = tz - z;
+                if (dx * dx + dz * dz > r2) continue;
+                float width = Mathf.Sqrt(d.Row0.x * d.Row0.x + d.Row2.x * d.Row2.x);   // the tree's horizontal scale
+                dst[n++] = new Unity.Mathematics.float3(tx, tz, .03f * width);
+            }
+            return n;
         }
 
         static void Fill(InstanceBatch batch, NativeArray<InstanceData> src, int count, Bounds bounds)
@@ -356,6 +429,7 @@ namespace SE.Runtime.Landscape
         public void Draw(WrapImages images, Vector3 cameraPos)
         {
             DrawnChunks = 0; TreeInstancesDrawn = 0; TreeShadowInstances = 0;
+            treeLodDistances[0] = TreeLoDistance; treeLodDistances[1] = TreeFarDistance;
             if (ViewLod.Valid) cameraPos = ViewLod.Eye;   // detail bands follow the zoom, not the telephoto eye
             var terrainParams = new RenderParams(RenderResources.Terrain) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
             var waterParams = new RenderParams(RenderResources.Water) { shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true };
@@ -389,11 +463,16 @@ namespace SE.Runtime.Landscape
                     {
                         var shadows = dist < TreeShadowDistance ? ShadowCastingMode.On : ShadowCastingMode.Off;
                         if (dist >= TreeDistance) dist = Mathf.Max(dist, TreeSpeckDistance);
-                        ch.TreesA.Shadows = shadows; ch.TreesB.Shadows = shadows;
-                        int trees = ch.TreesA.Count + ch.TreesB.Count;
+                        ch.TreesA.Shadows = shadows; ch.TreesB.Shadows = shadows; ch.TreesC.Shadows = shadows; ch.TreesD.Shadows = shadows;
+                        int trees = ch.TreesA.Count + ch.TreesB.Count + ch.TreesC.Count + ch.TreesD.Count;
                         TreeInstancesDrawn += trees; if (shadows == ShadowCastingMode.On) TreeShadowInstances += trees;
                         ch.TreesA.Draw(off, k, meshOverride: dist < TreeLoDistance ? null : dist < TreeFarDistance ? MeshKit.DeciduousLo : dist < TreeSpeckDistance ? MeshKit.DeciduousFar : MeshKit.DeciduousSpeck);
                         ch.TreesB.Draw(off, k, meshOverride: dist < TreeLoDistance ? null : dist < TreeFarDistance ? MeshKit.ConiferLo : dist < TreeSpeckDistance ? MeshKit.ConiferFar : MeshKit.ConiferSpeck);
+                        // oak and poplar (art round 2): the same bands with their own Lo and cross-card _lod2
+                        if (ch.TreesC.Count > 0)
+                            ch.TreesC.Draw(off, k, meshOverride: dist < TreeLoDistance ? null : dist < TreeFarDistance ? oakLo : dist < TreeSpeckDistance ? oakFar : MeshKit.DeciduousSpeck);
+                        if (ch.TreesD.Count > 0)
+                            ch.TreesD.Draw(off, k, meshOverride: dist < TreeLoDistance ? null : dist < TreeFarDistance ? poplarLo : dist < TreeSpeckDistance ? poplarFar : MeshKit.DeciduousSpeck);
                     }
                     if (dist < 28f * Mathf.Clamp(TreeDensity, .55f, 1.1f))
                     { ch.Grass.Shadows = ShadowCastingMode.Off; ch.Grass.Draw(off, k); }
@@ -408,7 +487,7 @@ namespace SE.Runtime.Landscape
         {
             if (c == null) return;
             if (c.Hi != null) { Object.Destroy(c.Hi); Object.Destroy(c.Lo); Object.Destroy(c.Water); }
-            c.TreesA?.Dispose(); c.TreesB?.Dispose(); c.Grass?.Dispose(); c.Understory?.Dispose();
+            c.TreesA?.Dispose(); c.TreesB?.Dispose(); c.TreesC?.Dispose(); c.TreesD?.Dispose(); c.Grass?.Dispose(); c.Understory?.Dispose();
         }
 
         public void Dispose()

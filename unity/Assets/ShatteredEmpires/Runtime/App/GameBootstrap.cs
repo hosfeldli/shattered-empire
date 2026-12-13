@@ -184,6 +184,7 @@ namespace SE.Runtime.App
             units = new UnitRenderer();
             units.InTrench = t => warzone.HasTrench(t);
             units.IsHostile = owner => session.IsHostile(owner);   // enemy role glyphs (J)
+            units.Trees = terrain;   // men step round tree trunks (motion pass 3, UnitRenderer.Formation.cs)
             fx = new EffectsRenderer();
             wildlife = new Wildlife();
             fx.Blast += wildlife.Disturb;
@@ -199,7 +200,7 @@ namespace SE.Runtime.App
             session.GeometryBusy = terrain.PollBusy;
             session.Welcomed += OnWelcomed;
             session.Other += OnOther;
-            if (!bench) audioDirector = new AudioDirector(cam);
+            if (!bench) { audioDirector = new AudioDirector(cam); audioDirector.NearestEffectFire = focus => fx?.NearestFire(focus, 6f); }   // world: crackle near effect fires
             if (audioDirector != null) atmosphere.Thunder += delay => audioDirector.Play("thunder", new float3(rts.Focus.x, 4, rts.Focus.z), 0.8f, 30f, 3, rts.Distance, delay);
             if (audioDirector != null) weather.Strike += (at, delay, loudness) => audioDirector.Thunder(at, delay, loudness, rts.Distance);
             if (!opts.Has("no-ui")) BuildInterface();
@@ -297,6 +298,9 @@ namespace SE.Runtime.App
                 int shadows = GameSettings.ShadowQuality;
                 if (shadows > 0) urp.mainLightShadowmapResolution = shadows == 1 ? 1024 : shadows == 2 ? 2048 : 4096;
                 urp.shadowDistance = GameSettings.ShadowDistance;
+                // client phase 3: 4 cascades on the 4096 shadow tier (Ultra), 2 otherwise; the splits follow the telephoto
+                // offset (Atmosphere.FollowCascadeSplits), so the near cascades cover visible ground
+                urp.shadowCascadeCount = shadows >= 3 && !PerfFlags.LegacyCascades ? 4 : 2;
                 urp.msaaSampleCount = aa == "msaa4" ? 4 : aa == "msaa2" ? 2 : 1;
                 urp.renderScale = GameSettings.RenderScale;
             }
@@ -307,9 +311,11 @@ namespace SE.Runtime.App
                 camData.antialiasing = aa == "off" ? AntialiasingMode.None : aa == "fxaa" ? AntialiasingMode.FastApproximateAntialiasing : AntialiasingMode.SubpixelMorphologicalAntiAliasing;
                 camData.renderPostProcessing = GameSettings.PostProcessing;
             }
+            atmosphere?.ApplyQuality(GameSettings.AmbientOcclusion, GameSettings.PostProcessing && GameSettings.DepthOfField, GameSettings.ShadowQuality);
             terrain.TreeDensity = GameSettings.VegetationDensity; terrain.TreeDistance = GameSettings.VegetationDistance; terrain.LodDistance = GameSettings.TerrainDetail;
             fx.Intensity = GameSettings.EffectsQuality;
             units.OperationalDistance = GameSettings.UnitDetail;
+            units.ApplyBattleDetail(opts.Has("battle-detail") ? Mathf.Clamp(opts.Int("battle-detail", GameSettings.BattleDetail), 0, 3) : GameSettings.BattleDetail);   // scale phase 2
             // launch options (-vsync, benchmarks) keep their own timing
             if (!(opts.Has("vsync") || opts.Has("perf") || opts.Get("mode") == "stress"))
             {
@@ -407,6 +413,7 @@ namespace SE.Runtime.App
                     if (!string.IsNullOrEmpty(c.StartRes)) msg["startRes"] = c.StartRes;
                     if (!string.IsNullOrEmpty(c.Map) && c.Map != "random") msg["map"] = c.Map;
                     if (c.Map == "custom" && c.Sketch != null) msg["sketch"] = c.Sketch;   // the map builder's sketch
+                    if ((string.IsNullOrEmpty(c.Map) || c.Map == "random") && c.MapGen != null && c.MapGen.Count > 0) msg["mapGen"] = c.MapGen;   // random-map generation options (MainMenu.Generation.cs)
                     if (int.TryParse(c.Seed, out int s)) msg["seed"] = s;
                     msg["title"] = c.Tutorial ? "Tutorial" : $"{playerName} · {c.Style}";
                     // New Skirmish: a format (teams or free-for-all) and each AI's difficulty and personality, in seat order
@@ -532,9 +539,12 @@ namespace SE.Runtime.App
             pendingCampaign = new CampaignOptions { Style = options.Style, MapSize = options.MapSize, Difficulty = options.Difficulty,
                 Seed = options.Seed, Rivals = options.Rivals, Tutorial = options.Tutorial, Wrap = options.Wrap, Objective = options.Objective, Map = options.Map,
                 Format = options.Format, StartRes = options.StartRes, Sketch = options.Sketch,
-                Observe = options.Observe, Speed = options.Speed, ObserverFog = options.ObserverFog };
+                Observe = options.Observe, Speed = options.Speed, ObserverFog = options.ObserverFog,
+                // blight-ui 2026-12-13: the rules (Blight mode and difficulty, stockpiles, speeds), the generation options and the
+                // incomes were dropped here, so the menu's choices never reached the server
+                Rules = options.Rules?.Clone() ?? new MatchRulesOptions(), MapGen = options.MapGen, PlayerIncome = options.PlayerIncome };
             if (options.Ais != null)
-                foreach (var ai in options.Ais) pendingCampaign.Ais.Add(new AiSeatOption { Difficulty = ai.Difficulty, Personality = ai.Personality, Closed = ai.Closed });
+                foreach (var ai in options.Ais) pendingCampaign.Ais.Add(new AiSeatOption { Difficulty = ai.Difficulty, Personality = ai.Personality, Closed = ai.Closed, Income = ai.Income });
             // Watch AI Match uses the same setup with every seat an AI (server mode 'observe', WATCH_SETUP.md)
             StartMatch(options.Observe ? "observe" : "ai", "");
         }
@@ -795,15 +805,17 @@ namespace SE.Runtime.App
             int before = session.Snapshots + session.GeoMessages;
             using (NetMarker.Auto()) net?.Update(4.0);
             stallNet = Ms(tn); stallMsgs = session.Snapshots + session.GeoMessages - before;
+            StepShowcase();   // GameBootstrap.Showcase.cs (inert unless the visual showcase is running)
             if (phase == Phase.Connecting && net != null && net.State == GameConnection.Status.Retrying) hud?.ShowMenu(true, "Cannot reach " + serverUrl + "; retrying…");
             else if (phase == Phase.Connecting && !(hud?.MenuVisible ?? true)) hud?.ShowLoading(LoadingStage());
             StepDescent(dt);
             StepLobbyClosed();
             if (stress != null) StepStress(dt);
             StepStressScale(dt);   // scale pass: 8k-unit stress scene (GameBootstrap.Scale.cs)
+            StepInterest();        // Scale Phase 2: camera rect for snapshot interest (GameBootstrap.Interest.cs)
             if (phase == Phase.Menu) { AnimateMenuWorld(); rts.Yaw += dt * .4f; rts.Apply(); }
-            if (InputFacade.Pressed(KeyCode.F3)) showDiag = !showDiag;
-            if (InputFacade.Pressed(KeyCode.F10)) hideUi = !hideUi;
+            if (InputFacade.Action("diagnostics")) showDiag = !showDiag;   // rebindable (Settings › Controls), default F3
+            hideUi = hud != null && hud.InterfaceHidden;            // the HUD's hide-interface key (F10) also hides the readout
             long tp = Stopwatch.GetTimestamp();
             if (session.Ready) Present(dt);
             if (!reviewStarted && opts.Has("review") && time > 5 && (phase == Phase.Menu || phase == Phase.Playing && session.Snapshots >= 8))
@@ -849,6 +861,7 @@ namespace SE.Runtime.App
             { if (reviewCapturing) rts.UserControl = false; rts.Update(dt); }
             // comfort settings: shake, flashes, edge pan, pan speed, weather, marker contrast
             rts.Shake = fx.Shake * GameSettings.ShakeScale;
+            fx.ViewFocus = new float3(rts.Focus.x, rts.Focus.y, rts.Focus.z); fx.ViewDistance = rts.Distance;   // blasts shake by proximity to the view
             if (GameSettings.ReducedMotion) fx.Flash = Mathf.Min(fx.Flash, 0.15f);
             rts.EdgePan = GameSettings.EdgePan;
             rts.PanSpeed = GameSettings.CameraSpeed;
@@ -942,7 +955,7 @@ namespace SE.Runtime.App
             DrawMark(0, ref td);
             shroud?.Draw(cam, phase == Phase.Playing && world.Ready, fog.Enabled, world.Grid.Wrap, new Vector2(atmosphere.WindMap.x, atmosphere.WindMap.z), dt, atmosphere.Dim);
             atmosphere.NeedsDepth = shroud != null && shroud.Active;
-            Shader.SetGlobalFloat("_SE_SoftParticles", atmosphere.NeedsDepth ? 1 : 0);
+            Shader.SetGlobalFloat("_SE_SoftParticles", atmosphere.DepthAvailable ? 1 : 0);   // the shroud or ambient occlusion keeps the depth copy
             city.Draw(images);
             DrawMark(1, ref td);
             warzone.Draw(images);
@@ -1034,9 +1047,13 @@ namespace SE.Runtime.App
                     if (w.IsUrban(t) || HasBuilding(t)) urban++;
                     if (w.IsRiver(t) || (w.GeoFlags[t] & 128) != 0) river = 1;
                 }
-            float wind = Mathf.Clamp01(atmosphere.WindMap.x * atmosphere.WindMap.x + atmosphere.WindMap.z * atmosphere.WindMap.z);
+            // world pass 2026-12-12: gusts lift the wind bed; falling snow is quiet (no rain bed); the distant-battle bed
+            // follows the fighting around the view (EffectsRenderer.BattleIntensityNear)
+            float wind = Mathf.Clamp01(atmosphere.WindMap.x * atmosphere.WindMap.x + atmosphere.WindMap.z * atmosphere.WindMap.z + atmosphere.Gust * .25f);
+            var audioFocus = new float3(rts.Focus.x, rts.Focus.y, rts.Focus.z);
+            audioDirector.BattleNear = fx.BattleIntensityNear(audioFocus, Mathf.Max(12f, rts.Distance * .8f));
             audioDirector.Update(dt, session.Units, id => units.TryGetPosition(session.Units, id, out var p) ? p : (Vector2?)null, w,
-                new float3(rts.Focus.x, rts.Focus.y, rts.Focus.z), rts.Distance, n > 0 ? urban / n : 0, river, atmosphere.Rain, wind, session.Structures, warzone.BurningWrecks);
+                audioFocus, rts.Distance, n > 0 ? urban / n : 0, river, atmosphere.Rain * (1f - Mathf.Clamp01((atmosphere.Cold - .4f) * 5f)), wind, session.Structures, warzone.BurningWrecks);
         }
 
         bool HasBuilding(int tile)
@@ -1114,6 +1131,17 @@ namespace SE.Runtime.App
                             audioDirector?.Play("mg", coax, 0.55f, 2f, 1, rts.Distance);
                             break;
                         }
+                        // battle feel (2026-12-12): a rifle squad's shot event is the whole squad firing: a volley spread over its
+                        // men and a third of a second, with dust where misses land (EffectsRenderer.Combat.cs Volley)
+                        if (!e.Marksman && e.BurstRound <= 0 && store.TryGet(e.Shooter, out var squad)
+                            && store.Types.Name(squad.TypeIndex) is "rifle_squad" or "militia" or "special_forces" or "anti_armor")
+                        {
+                            int men = squad.Motion.Present && squad.Motion.Men > 0 ? squad.Motion.Men : 6;
+                            fx.Volley(p, target, Mathf.Clamp(men / 2 + 1, 2, 7), .32f, .6f, world.GroundHeight(target.x, target.z));
+                            units.NoteShot(e.Shooter, e.Target, time, new Vector2(target.x, target.z));
+                            audioDirector?.Play(sound, p, 0.5f, 1.5f, 1, rts.Distance);
+                            break;
+                        }
                         fx.Muzzle(p, heavy, target-p);
                         if (e.Marksman) { NoteUpgradeFx(2, p); fx.MarksmanShot(p, target); }   // Designated Marksmen: one long precision shot (J)
                         else if (e.BurstRound > 0)
@@ -1124,6 +1152,8 @@ namespace SE.Runtime.App
                             var spread = new float3(UnityEngine.Random.value - .5f, UnityEngine.Random.value * .5f, UnityEngine.Random.value - .5f) * .06f;
                             fx.Tracer(p + (target - p) * .05f, target + spread, false);
                         }
+                        // battle feel: machine guns and autocannons fire bursts, not single rounds
+                        else if (sound == "mg" || sound == "autocannon") fx.Burst(p, target, sound == "mg" ? 5 : 3, sound == "mg" ? .45f : .5f, sound == "autocannon", world.GroundHeight(target.x, target.z));
                         else fx.Tracer(p, target, heavy);
                         units.NoteShot(e.Shooter, e.Target, time, new Vector2(target.x, target.z));
                         audioDirector?.Play(sound, p, heavy ? 0.9f : 0.5f, heavy ? 4f : 1.5f, heavy ? 2 : 1, rts.Distance);
@@ -1138,7 +1168,9 @@ namespace SE.Runtime.App
                     case "launch":
                     {
                         var p = EventPoint(e, true, .08f);
-                        if (!Near(p, reach)) break;
+                        bool warheadLaunch = ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon]) == "warhead" && e.Flight > 3f;   // nuke pass: a strategic launch is always presented (its arc crosses the map)
+                        if (!warheadLaunch && !Near(p, reach)) break;
+                        if (warheadLaunch && session.Structures.Buildings.ContainsKey(e.Shooter)) { city?.SiloLaunched(e.Shooter); fx.SiloLaunchPrep(p);audioDirector?.Play("explosion_big", p, 1f, 20f, 4, rts.Distance); }
                         var target = EventPoint(e, false, .05f);
                         p = WeaponMuzzle(e.Shooter, p, target);
                         string weapon = ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon], "cannon");
@@ -1154,7 +1186,7 @@ namespace SE.Runtime.App
                         if (emplacement && weapon == "howitzer") fx.ArtilleryBlast(p, target - p);
                         // a tank's main gun (2026-11-20 tank pass): a big muzzle blast, cyan-white on the autonomous tank
                         else if (weapon == "cannon" && session.Units.TryGet(e.Shooter, out var gunner) && session.Units.Types.Name(gunner.TypeIndex).Contains("tank"))
-                            fx.TankGunBlast(p, target - p, session.Units.Types.Name(gunner.TypeIndex) == "autonomous_tank");
+                            fx.TankGunBlast(p, target - p, session.Units.Types.Name(gunner.TypeIndex) == "autonomous_tank", ((gunner.Flags >> 17) & 7) == 6);   // world: hull-down (posture 6) dust only at the crest
                         fx.Projectile(e.Grenade ? p + new float3(0, .02f, 0) : p, target, weapon, e.Flight, emplacement);
                         units.NoteShot(e.Shooter, e.Target, time, new Vector2(target.x, target.z));
                         audioDirector?.Play(weapon == "cannon" || weapon == "howitzer" || weapon == "atgun" || weapon == "fortgun" ? "cannon" : "launch", p, 0.9f, 5f, 2, rts.Distance);
@@ -1186,8 +1218,22 @@ namespace SE.Runtime.App
                     case "hit":
                         if (store.TryGet(e.Target, out var victim) && victim.Owner == session.CivId)
                         { var vp = EventPoint(e, false, 0); hud?.NoteUnderFire(e.Target, new Vector3(vp.x, vp.y, vp.z), false, time); }
-                        if (e.Armoured) { var ap = EventPoint(e, false, .035f); NoteUpgradeFx(3, ap); if (Near(ap, reach)) fx.ArmourSave(ap); }   // body armour saved a man (J)
-                        if (e.Damage >= 8 && UnityEngine.Random.value < 0.5f)
+                    {
+                        string struckType = store.TryGet(e.Target, out var struck) ? store.Types.Name(struck.TypeIndex) : "";
+                        bool armour = struckType.Contains("tank") || struckType.Contains("car") || struckType.Contains("truck") || struckType.Contains("artillery")
+                            || struckType == "mech_infantry" || struckType == "air_defense" || struckType == "missile_battery" || struckType == "exo_infantry";
+                        // armour results on vehicles (server 'ar', world pass 2026-12-12): 1 bounced, 2 frontal, 3 side/rear penetration
+                        if (armour && e.ArmourResult > 0)
+                        {
+                            var ap = EventPoint(e, false, .035f);
+                            if (Near(ap, reach))
+                            {
+                                var from = EventPoint(e, true, .05f);
+                                if (e.ArmourResult == 1) fx.Ricochet(ap, from); else fx.Penetration(ap, from, e.ArmourResult == 3);
+                            }
+                        }
+                        else if (e.Armoured) { var ap = EventPoint(e, false, .035f); NoteUpgradeFx(3, ap); if (Near(ap, reach)) fx.ArmourSave(ap); }   // body armour saved a man (J)
+                        if (e.Damage >= 8 && !(armour && e.ArmourResult == 1) && UnityEngine.Random.value < 0.5f)
                         {
                             var p = EventPoint(e, false, .035f);
                             if (Near(p, reach)) fx.Impact(p, .3f, 2, true);
@@ -1196,21 +1242,23 @@ namespace SE.Runtime.App
                         {
                             // Rounds striking home: ricochets off armour, thuds into earth or masonry.
                             var p = EventPoint(e, false, .03f);
-                            string struckType = store.TryGet(e.Target, out var struck) ? store.Types.Name(struck.TypeIndex) : "";
-                            bool armour = struckType.Contains("tank") || struckType.Contains("car") || struckType.Contains("truck") || struckType.Contains("artillery")
-                                || struckType == "mech_infantry" || struckType == "air_defense" || struckType == "missile_battery" || struckType == "exo_infantry";
                             bool masonry = e.To >= 0 && e.To < world.Grid.N && (e.To >> 3) < world.Urban.Length && world.IsUrban(e.To);
                             audioDirector?.Strike(p, armour, masonry, rts.Distance);
                         }
                         break;
+                    }
                     case "bhit":
                     {
-                        if (session.Structures.Buildings.TryGetValue(e.Target, out var struckBuilding) && struckBuilding.Owner == session.CivId)
+                        bool knownBuilding = session.Structures.Buildings.TryGetValue(e.Target, out var struckBuilding);
+                        if (knownBuilding && struckBuilding.Owner == session.CivId)
                         { var bp = EventPoint(e, false, 0); hud?.NoteUnderFire(e.Target, new Vector3(bp.x, bp.y, bp.z), true, time); }
                         var p = EventPoint(e, false, .1f);
                         if (!Near(p, reach)) break;
-                        if (e.Outcome == "destroyed") fx.BuildingCollapse(p, .35f); else fx.Explosion(p, 0.7f);
-                        audioDirector?.Play(e.Outcome == "destroyed" ? "collapse" : "explosion", p, 1f, 6f, 3, rts.Distance);
+                        // collapse as wide as the building really is (its recorded footprint; world pass 2026-12-12)
+                        float collapseRadius = EffectsRenderer.BuildingRadius(knownBuilding ? struckBuilding.Type : null, .35f);
+                        if (e.Outcome == "destroyed") fx.BuildingCollapse(p, collapseRadius); else fx.Explosion(p, 0.7f);
+                        if (e.Outcome == "destroyed") audioDirector?.Collapse(p, collapseRadius, rts.Distance);   // world: crack, fall, settle
+                        else audioDirector?.Play("explosion", p, 1f, 6f, 3, rts.Distance);
                         break;
                     }
                     case "kill":
@@ -1219,14 +1267,14 @@ namespace SE.Runtime.App
                         var p = EventPoint(e, false, 0);
                         p.y = world.GroundHeight(p.x, p.z);
                         var t = e.UnitType ?? "";
-                        units.NoteCasualty(e.Target, t, e.Owner, p, world.Epoch, time);
+                        units.NoteCasualty(e.Target, t, e.Owner, p, world.Epoch, time, e.DeathVariant);   // art: death clip by cause
                         if (t.Contains("tank") || t.Contains("car") || t.Contains("truck") || t.Contains("buggy") || t.Contains("artillery") || t == "mech_infantry" || t == "exo_infantry" || t == "air_defense" || t == "missile_battery")
                         {
                             if (!session.ActionRts) fx.Wreck(p, UnityEngine.Random.value * 6.28f, 0.16f);
                             if (Near(p, reach))
                             {
                                 float size = t.Contains("tank") || t.Contains("artillery") || t == "missile_battery" ? .22f : t.Contains("buggy") ? .12f : .17f;
-                                fx.VehicleDestroyed(p, UnityEngine.Random.value * 6.28f, size);
+                                fx.VehicleDestroyed(p, UnityEngine.Random.value * 6.28f, size, e.DeathVariant);   // dv: 2 burning wreck, 4 turret pop
                                 audioDirector?.Play("explosion_big", p, 1f, 6f, 3, rts.Distance);
                             }
                         }
@@ -1240,7 +1288,8 @@ namespace SE.Runtime.App
                     case "demolish":
                     {
                         var p = EventPoint(e, false, 0);
-                        if (Near(p, reach)) { fx.BuildingCollapse(p, .3f); audioDirector?.Play("collapse", p, 1f, 6f, 3, rts.Distance); }
+                        string razedType = session.Structures.Buildings.TryGetValue(e.Target, out var razed) ? razed.Type : e.UnitType;
+                        if (Near(p, reach)) { float rr = EffectsRenderer.BuildingRadius(razedType, .3f); fx.BuildingCollapse(p, rr); audioDirector?.Collapse(p, rr, rts.Distance); }
                         break;
                     }
                     case "mimpact":
@@ -1249,7 +1298,13 @@ namespace SE.Runtime.App
                         var p = EventPoint(e, false, 0);
                         fx.Strategic(p, e.Half ? 0.5f : 1f, e.Half ? 0f : e.Radius);   // sized to the blast radius (r, NUKES.md)
                         KnockTrees(fx.LastShock);   // GameBootstrap.Shock.cs (effects pass)
-                        audioDirector?.Play("strategic", p, 1f, 60f, 5, rts.Distance);
+                        if (e.Half) audioDirector?.Play("strategic", p, 1f, 60f, 5, rts.Distance);
+                        else
+                        {
+                            // nuke pass (2026-12-13): the sound and the shock arrive after their travel time; the ground keeps the scars
+                            float delay = audioDirector != null ? audioDirector.Nuke(p, fx.ViewFocus, rts.Distance) : 0f;
+                            fx.NukeAftermath(p, e.Radius > 0 ? e.Radius : 7.5f, delay);
+                        }
                         break;
                     }
                     case "mintercept": PresentIntercept(e); break;   // GameBootstrap.Shock.cs (effects pass)
@@ -1257,6 +1312,7 @@ namespace SE.Runtime.App
             }
             session.Events.Clear();
             UpdateGunRuns(Time.deltaTime);   // bursts in progress walk their impacts (GameBootstrap.GunRun.cs)
+            UpdateNuke(Time.deltaTime);   // inbound sirens, fallout haze, armed silo steam (GameBootstrap.Nuke.cs)
             // a building model dropping to a worse destruction stage: a dust burst over the swap (CityRenderer.StagedModels.cs)
             if (city.StageDust.Count > 0)
             {
@@ -1306,17 +1362,29 @@ namespace SE.Runtime.App
                 foreach (var p in warzone.BurningWrecks) if (Near(p, reach)) fx.Fire(p, 0.15f);
                 if (rts.Distance < 32)
                 {
-                    int budget = 0;
+                    int budget = 0, kicks = 0;
                     for (int slot = 0; slot < store.SlotCount && budget < 24; slot++)
                     {
                         ref var unit = ref store.Records[slot];
-                        if (!unit.InUse || !unit.Motion.Present || IsAirTarget(unit.Id)) continue;
+                        if (!unit.InUse || IsAirTarget(unit.Id)) continue;
                         string type = store.Types.Name(unit.TypeIndex);
-                        if (type.Contains("squad") || type.Contains("infantry") || type == "engineer" || type == "militia" || type == "anti_armor" || type == "special_forces" || type == "mortar_team") continue;
+                        if (type.Contains("squad") || type.Contains("infantry") || type == "engineer" || type == "militia" || type == "anti_armor" || type == "special_forces" || type == "mortar_team")
+                        {
+                            // a pinned squad (server suppression 2-3, unit flag bits 20-21): rounds kicking up the dirt around it
+                            int suppression = (unit.Flags >> 20) & 3;
+                            if (suppression >= 2 && kicks < 12 && units.TryGetPosition(store, unit.Id, out var sq))
+                            {
+                                var at = new float3(sq.x, world.GroundHeight(sq.x, sq.y), sq.y);
+                                if (Near(at, 17)) { fx.SuppressionKicks(at, suppression, at.y); audioDirector?.SuppressionCrack(at, suppression, rts.Distance); kicks++; }
+                            }
+                            continue;
+                        }
+                        if (!unit.Motion.Present) continue;
                         if (!units.TryGetPosition(store, unit.Id, out var xz)) continue;
                         var position = new float3(xz.x, world.GroundHeight(xz.x, xz.y), xz.y);
                         if (!Near(position, 17)) continue;
                         fx.EngineTrail(position, new float3(unit.Motion.Vx, 0, unit.Motion.Vz), unit.Hp < 35, atmosphere.Rain < .35f);
+                        fx.TrackMark(position, new float3(unit.Motion.Vx, 0, unit.Motion.Vz), type.Contains("tank") || type.Contains("artillery") ? .16f : .12f, atmosphere.Wet);   // tracks and ruts (world pass)
                         budget++;
                     }
                 }
@@ -1402,7 +1470,7 @@ namespace SE.Runtime.App
                 sb.Append("backlog ").Append(net.Link.Backlog).Append(" decode ").Append(net.Link.LastDecodeMs.ToString("0.0")).Append(" ms  in ").Append((net.Link.BytesIn / 1048576.0).ToString("0.0")).Append(" MB\n");
                 sb.Append("commands in flight ").Append(net.Commands.InFlight).Append("  ack p95 ").Append(net.Commands.AckMs.Percentile(0.95).ToString("0")).Append(" ms  timeouts ").Append(net.Commands.Timeouts).Append('\n');
             }
-            sb.Append("GPU ").Append(SystemInfo.graphicsDeviceName).Append("  F3 diagnostics  F10 hide");
+            sb.Append("GPU ").Append(SystemInfo.graphicsDeviceName).Append("  ").Append(InputFacade.KeyLabel("diagnostics")).Append(" readout  ").Append(InputFacade.KeyLabel("toggle_hud")).Append(" hide");
             return sb.ToString();
         }
     }

@@ -29,9 +29,15 @@ namespace SE.Runtime.Effects
             if (f.Interceptor) return math.lerp(f.From, f.To, t) + Up * (4 * f.Arc * t * (1 - t));
             if (f.Strategic)
             {
-                // boost out of the silo almost straight up, a high arc, a steep re-entry
-                float h = t * t * (3 - 2 * t);
-                return math.lerp(f.From, f.To, h) + Up * (4 * f.Arc * t * (1 - t));
+                // nuke pass (2026-12-13): the first ~1.6 s it climbs slowly out of the open shaft on its booster, then
+                // boosts almost straight up, flies a high arc and re-enters steeply
+                // nuke VFX pass: it starts down in the shaft under the blast doors (CityRenderer.SiloDoors slides them open
+                // over the first .7 s) and its nose clears the door line at ~.8 s
+                float rise = math.min(.14f, 2f / math.max(1f, f.Duration));
+                if (t < rise) { float e = t / rise; return f.From + Up * (-.36f + 1.26f * math.pow(e, 2.5f)); }
+                float u = (t - rise) / (1f - rise);
+                float h = u * u * (3 - 2 * u);
+                return math.lerp(f.From + Up * .9f * (1f - u), f.To, h) + Up * (4 * f.Arc * u * (1 - u));
             }
             if (f.Missile)
             {
@@ -53,7 +59,7 @@ namespace SE.Runtime.Effects
             Emit(nozzle, float3.zero, flare, 0, .045f, new float3(1f, .96f, .82f), new float3(1f, .62f, .26f), 1f, true, 2.6f, 0, 0, Streak, -heading * (strategic ? .9f : interceptor ? .16f : .22f));
             Emit(nozzle, float3.zero, flare * 2.6f, 0, .05f, new float3(1f, .80f, .48f), new float3(1f, .46f, .16f), .55f, true, 1.6f);
             // the smoke trail, by distance travelled
-            float spacing = (strategic ? .2f : interceptor ? .06f : .07f) / math.max(.35f, Intensity);
+            float spacing = (strategic ? .12f : interceptor ? .06f : .07f) / math.max(.35f, Intensity);
             f.TrailDistance += moved;
             float t = f.Age / f.Duration;
             int n = 0;
@@ -65,8 +71,15 @@ namespace SE.Runtime.Effects
                 if (strategic)
                 {
                     bool boost = t < .14f;   // the thick plume while it claws out of the silo
-                    Emit(at + RandDir() * .03f, Wind * .06f + RandDir() * .03f, boost ? .22f : .11f, boost ? .5f : .2f, (boost ? 12f : 8f) + R() * 3.5f,
-                        new float3(.86f + g, .86f + g, .84f + g), new float3(.66f, .67f, .68f), boost ? .62f : .5f, false, 0, .5f, .01f);
+                    // nuke pass: a contrail that hangs along the arc, spreading with the wind. Nuke VFX pass: thin, bright and
+                    // fading as it spreads (20-29 s puffs grown to .58 at .5 opacity merged into a heavy grey band over the map
+                    // at strategic zoom): the boost column stays thick and lasts, the arc's trail is a white line gone in ~12 s
+                    if (boost)
+                        Emit(at + RandDir() * .03f, Wind * .05f + RandDir() * .03f, .26f, .5f, 16f + R() * 5f,
+                            new float3(.88f + g, .88f + g, .86f + g), new float3(.70f, .71f, .72f), .55f, false, 0, .5f, .01f);
+                    else
+                        Emit(at + RandDir() * .015f, Wind * .04f + RandDir() * .012f, .1f, .16f, 9f + R() * 4f,
+                            new float3(.95f, .95f, .94f), new float3(.80f, .81f, .83f), .34f, false, 0, .5f, .004f);
                 }
                 else if (interceptor)
                     Emit(at, Wind * .05f + RandDir() * .01f, .022f, .07f, 2.2f + R(),
@@ -113,7 +126,7 @@ namespace SE.Runtime.Effects
                 Emit(from, v, .006f, 0, .3f + R() * .3f, new float3(1f, .85f, .5f), new float3(1f, .4f, .1f), 1f, true, 2f, .8f, -1.5f, Streak, default, true);
             }
             if (!strategic) return;
-            Shake = math.max(Shake, .25f);
+            ShakeAt(from, .6f);   // nuke pass: by distance
             for (int k = 0; k < 6; k++)   // steam and smoke welling up out of the silo after the missile has gone
                 Emit(floor + new float3(0, k * .08f, 0), new float3(0, .25f + R() * .15f, 0), .2f, .35f, 7f + R() * 4f,
                     new float3(.9f, .9f, .9f), new float3(.72f, .73f, .74f), .45f, false, 0, .4f, .04f);

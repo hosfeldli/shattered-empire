@@ -138,7 +138,9 @@ function lineMods(d, tier) {
 /** Sets a unit's mods and rescales its health to the new maximum (base hp x mods.hp), keeping its health fraction. */
 export function setMods(u, mods) {
   const d = ACTION_UNITS[u.type];
-  if (mods) u.mods = mods; else delete u.mods;
+  // Scale Phase 3 (server, perf): cleared to undefined, not deleted (a delete drops the unit off the shared hidden class,
+  // unitShape.js); reads, saves and stateHash see the same as an absent field
+  if (mods) u.mods = mods; else u.mods = undefined;
   const max = unitHp(d) * (mods?.hp || 1);   // Ticket 4: the match's unit health multiplier (matchRules.js)
   if (u.maxHp > 0 && Math.abs(max - u.maxHp) > 1e-6) {
     u.hp = u.hp > 0 ? Math.max(1e-3, Math.round(u.hp / u.maxHp * max * 1000) / 1000) : 0;

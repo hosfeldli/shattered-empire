@@ -12,7 +12,7 @@
 import { N, T, isWater } from './constants.js';
 import { disk, dist as hexDist, hexLine } from './hex.js';
 import { ACTION_BUILDINGS, ACTION_UNITS, CAPTURE, RUIN_TYPES, TERRAIN_WORKS } from './actionDefinitions.js';
-import { centerOf, distance, HEAVY_GROUND, tileAt } from './actionNavigation.js';
+import { centerOf, distance, dxBetween, HEAVY_GROUND, tileAt, TILE_Z } from './actionNavigation.js';
 import { baseStreets, isBridgeSegment, planRing, ROAD_SEARCH } from './actionMap.js';
 import { roadBuild } from './actionEconomy.js';
 import { addFacility, canPay, connectSiteRoads, headquarters } from './actionBases.js';
@@ -117,74 +117,116 @@ const projectPoint = (game, p) => {
 // armed unit or finished defense is marked dangerous and not taken (repairs at the engineer's own base excepted, see
 // pickJob). Nothing is cancelled: the work is picked up again once the ground is retaken or the threat has gone.
 const DANGER_PAD = 1.6;
+// Scale Phase 2 (perf, exact): the threats come out bucketed by z (counting sort into ZBIN-high bins: { x, z, r typed
+// arrays, start[bin], n }) instead of an index array sorted with a comparator (~2,000 threats per civ at scale);
+// underThreat scans the bins around the point and applies the same z band cut, box test and distance test as before, so
+// it answers the same (it only asks whether ANY threat reaches the point; order never mattered).
+// Scale Phase 2, round 5 (server, perf, exact): the armed units' liveness and owners come from armedList's arrays (taken
+// at the start of this engineerStep: nothing in it kills a unit, revives one or changes an owner; fix / repair only raise
+// the hp of living targets) and hostility per owner is asked once per civ (hostile() is a pure lookup). threatsFor read
+// 8 x ~6,000 unit objects a call, memory-bound; buildings are still read live (completion can change inside the step).
+const HOSTILE = new Int8Array(64);
 function threatsFor(game, civ, armed = armedList(game)) {
-  const out = [], seen = civ.visible;
-  for (const a of armed.units) {
-    const v = a.e;
-    if (v.hp <= 0 || !game.hostile(v.owner, civ.id)) continue;
-    if (seen && !seen[a.tile]) continue;
-    out.push(a.x, a.z, a.r);   // long-range guns: only their near reach counts
+  const seen = civ.visible, tx = T_X, tz = T_Z, tr = T_R, uo = armed.uo, ua = armed.ua, ut = armed.ut, H = HOSTILE;
+  H.fill(-1);
+  let n = 0;
+  for (let i = 0; i < ua.length; i++) {
+    if (!ua[i]) continue;
+    const o = uo[i];
+    let h;
+    if (Number.isInteger(o) && o >= -1 && o < H.length - 1) { h = H[o + 1]; if (h < 0) h = H[o + 1] = game.hostile(o, civ.id) ? 1 : 0; }
+    else h = game.hostile(o, civ.id) ? 1 : 0;
+    if (!h) continue;
+    if (seen && !seen[ut[i]]) continue;
+    tx[n] = armed.ux[i]; tz[n] = armed.uz[i]; tr[n] = armed.ur[i]; n++;   // long-range guns: only their near reach counts
   }
-  for (const a of armed.buildings) {
-    const b = a.e;
+  for (let i = 0; i < armed.be.length; i++) {
+    const b = armed.be[i];
     if (b.hp <= 0 || !b.done || !game.hostile(b.owner, civ.id)) continue;
-    if (seen && !seen[a.tile]) continue;
-    out.push(a.x, a.z, a.r);
+    if (seen && !seen[armed.bt[i]]) continue;
+    tx[n] = armed.bx[i]; tz[n] = armed.bz[i]; tr[n] = armed.br[i]; n++;
   }
-  return sortThreats(out);
+  return bucketThreats(n);
 }
 // Pass 7 (perf): the armed units and defences, with their tile and danger radius, listed once per engineerStep instead of
 // once per civ (threatsFor scanned every unit and building, with a tileAt each, 8 times every other tick in a 4v4).
 // Liveness, completion and ownership are still read live per civ; positions do not change inside engineerStep, and a
 // list taken before any entity was created since (game.nextId) is rebuilt, so every civ sees exactly what it saw before.
+// Scale Phase 2 (perf, exact): parallel arrays (entity, x, z, tile, radius) instead of one object per armed entity; the
+// same entities in the same order with the same values.
 function armedList(game) {
-  const units = [], buildings = [], owned = new Map();
+  const owned = new Map();
+  const ue = [], ux = [], uz = [], ut = [], ur = [], be = [], bx = [], bz = [], bt = [], br = [];
   const own = (o) => owned.get(o) || (owned.set(o, { units: [], buildings: [] }).get(o));
   for (const b of game.buildings.values()) own(b.owner).buildings.push(b);   // rawJobsFor's candidates, in map order
   for (const v of game.units.values()) {
     own(v.owner).units.push(v);
     const d = ACTION_UNITS[v.type];
     if (!d?.atk || d.air || v.type === 'engineer') continue;
-    units.push({ e: v, x: v.x, z: v.z, tile: tileAt(v.x, v.z), r: Math.min(4.2, Math.max(2.2, d.range || 0)) + DANGER_PAD });
+    ue.push(v); ux.push(v.x); uz.push(v.z); ut.push(tileAt(v.x, v.z)); ur.push(Math.min(4.2, Math.max(2.2, d.range || 0)) + DANGER_PAD);
   }
   for (const b of game.buildings.values()) {
     const d = ACTION_BUILDINGS[b.type];
     if (!d?.attack || b.type === 'aa_battery') continue;
-    buildings.push({ e: b, x: b.x, z: b.z, tile: tileAt(b.x, b.z), r: Math.min(4.2, d.range || 2) + DANGER_PAD });
+    be.push(b); bx.push(b.x); bz.push(b.z); bt.push(tileAt(b.x, b.z)); br.push(Math.min(4.2, d.range || 2) + DANGER_PAD);
   }
-  return { units, buildings, owned, at: game.nextId, nu: game.units.size, nb: game.buildings.size };
+  const total = ue.length + be.length;
+  if (T_X.length < total) { const cap = Math.max(total, T_X.length * 2); T_X = new Float64Array(cap); T_Z = new Float64Array(cap); T_R = new Float64Array(cap); T_B = new Int32Array(cap); }
+  const ua = new Uint8Array(ue.length), uo = new Array(ue.length);
+  for (let i = 0; i < ue.length; i++) { ua[i] = ue[i].hp <= 0 ? 0 : 1; uo[i] = ue[i].owner; }
+  return { ue, ux, uz, ut, ur, ua, uo, be, bx, bz, bt, br, owned, at: game.nextId, nu: game.units.size, nb: game.buildings.size };
 }
-// Pass 7 (perf): threats sorted by z, so underThreat only looks at the z band a threat could reach (every radius is at
-// most THREAT_R). It only asks whether ANY threat reaches the point, so the order does not change the answer.
+// Pass 7 (perf): underThreat only looks at the z band a threat could reach (every radius is at most THREAT_R).
 const THREAT_R = 4.2 + DANGER_PAD;
-function sortThreats(flat) {
-  const n = flat.length / 3, idx = Array.from({ length: n }, (_, i) => i).sort((a, b) => flat[a * 3 + 1] - flat[b * 3 + 1]);
-  const out = new Float64Array(flat.length);
-  for (let k = 0; k < n; k++) { const i = idx[k]; out[k * 3] = flat[i * 3]; out[k * 3 + 1] = flat[i * 3 + 1]; out[k * 3 + 2] = flat[i * 3 + 2]; }
-  return out;
+// threatsFor's gathering scratch (grown by armedList to the armed count) and the z bins
+let T_X = new Float64Array(1024), T_Z = new Float64Array(1024), T_R = new Float64Array(1024), T_B = new Int32Array(1024);
+const ZBIN = 2;
+const ZBINS = (() => { let m = 0; for (let i = 0; i < TILE_Z.length; i++) if (TILE_Z[i] > m) m = TILE_Z[i]; return Math.floor(m / ZBIN) + 3; })();
+/** z's bin, clamped to the bins (monotone in z; NaN goes to bin 0). */
+const zBin = (z) => { const b = Math.floor(z / ZBIN); return b >= 0 ? (b < ZBINS ? b : ZBINS - 1) : 0; };
+function bucketThreats(n) {
+  const start = new Int32Array(ZBINS + 1), x = new Float64Array(n), z = new Float64Array(n), r = new Float64Array(n);
+  for (let i = 0; i < n; i++) { const b = zBin(T_Z[i]); T_B[i] = b; start[b + 1]++; }
+  for (let b = 0; b < ZBINS; b++) start[b + 1] += start[b];
+  const fill = start.slice(0, ZBINS);
+  for (let i = 0; i < n; i++) { const k = fill[T_B[i]]++; x[k] = T_X[i]; z[k] = T_Z[i]; r[k] = T_R[i]; }
+  return { x, z, r, start, n };
 }
 const hostileGround = (game, civ, x, z) => { const o = game.world.owner[tileAt(x, z)]; return o >= 0 && game.hostile(o, civ.id); };
 function underThreat(game, threats, x, z, pad = 0) {
-  // first threat with z >= z - THREAT_R (binary search), stop past z + THREAT_R
-  const band = THREAT_R + pad;
-  let lo = 0, hi = threats.length / 3;
-  while (lo < hi) { const m = (lo + hi) >> 1; if (threats[m * 3 + 1] < z - band) lo = m + 1; else hi = m; }
-  for (let i = lo * 3; i < threats.length; i += 3) {
-    if (threats[i + 1] > z + band) break;
-    const r = threats[i + 2] + pad;
-    if (Math.abs(game.dx(threats[i], x)) > r || Math.abs(threats[i + 1] - z) > r) continue;
-    if (distance({ x: threats[i], z: threats[i + 1] }, { x, z }) <= r) return true;
+  // the threats with z in [z - band, z + band] (the band the sorted scan used to cut), from the bins around it (one
+  // spare bin each side: the bins are a superset, the explicit band test below keeps exactly the old set)
+  const band = THREAT_R + pad, lo = z - band, hi = z + band, tx = threats.x, tz = threats.z, tr = threats.r;
+  const b0 = Math.max(0, zBin(lo) - 1), b1 = Math.min(ZBINS - 1, zBin(hi) + 1);
+  for (let i = threats.start[b0], e = threats.start[b1 + 1]; i < e; i++) {
+    const qz = tz[i];
+    if (qz < lo || qz > hi) continue;
+    const r = tr[i] + pad;
+    if (Math.abs(game.dx(tx[i], x)) > r || Math.abs(qz - z) > r) continue;
+    if (Math.hypot(dxBetween(tx[i], x), z - qz) <= r) return true;   // = distance({ x: tx, z: qz }, { x, z })
   }
   return false;
 }
-const dangerous = (j, hq) => j.danger && !(hq && (j.kind === 'repair' || j.kind === 'fix') && distance(hq, j) <= hq.radius + 3);
+// Scale Phase 2 (perf, exact): a job's danger / near flags are worked out on first need (assess) instead of for every job
+// in jobsFor. They depend only on the civ's threat buckets (fixed once built) and the job's point (fixed), so a late
+// answer is the answer jobsFor would have stored; most jobs (damaged vehicles across the map, far repairs) are dropped by
+// pickJob's distance rules before anything reads them.
+function assess(game, j) {
+  if (j.risk !== -1) return;
+  j.risk = 0;
+  // Scale Phase 3 (server, perf, exact): the civ's threat buckets are built on the first job that needs them (most civs'
+  // jobs are dropped by pickJob's distance rules first); nothing threatsFor reads changes inside engineerStep
+  const L = j.th, t = L.t ??= threatsFor(game, L.civ, L.armed);
+  if (t.n && underThreat(game, t, j.x, j.z)) j.danger = true;
+  else if (t.n && underThreat(game, t, j.x, j.z, 2)) j.near = true;   // close to it: ranked lower
+}
+const dangerous = (game, j, hq) => (assess(game, j), j.danger) && !(hq && (j.kind === 'repair' || j.kind === 'fix') && distance(hq, j) <= hq.radius + 3);
 
 function jobsFor(game, civ, armed) {
-  const jobs = [], threats = threatsFor(game, civ, armed);
+  const jobs = [], threats = { civ, armed, t: null };   // built lazily by assess()
   for (const j of rawJobsFor(game, civ, armed?.owned.get(civ.id))) {
     if (j.kind !== 'fix' && hostileGround(game, civ, j.x, j.z)) continue;
-    if (threats.length && underThreat(game, threats, j.x, j.z)) j.danger = true;
-    else if (threats.length && underThreat(game, threats, j.x, j.z, 2)) j.near = true;   // close to it: ranked lower
+    j.th = threats; j.risk = -1;   // danger / near: assess() on first need
     jobs.push(j);
   }
   return jobs;
@@ -240,11 +282,13 @@ function pickJob(game, u, hq, jobs, load, homes = null) {
   let best = null, score = Infinity;
   for (const j of jobs) {
     if (u.skip === j.key && u.skipUntil > game.time) continue;
-    if (dangerous(j, hq)) continue;
+    // Scale Phase 2 (perf, exact): the danger test after the load and distance rules (all of them side-effect free
+    // filters, so the order does not change which jobs remain), so far jobs are never assessed
     const n = load.get(j.key) || 0;
     if (n >= (j.kind === 'fix' || j.kind === 'trench' ? 1 : 3)) continue;
     const fromHome = hq ? distance(hq, j) : 0;
     if (j.kind === 'fix' && fromHome > 9 || j.kind === 'repair' && fromHome > 14) continue;
+    if (dangerous(game, j, hq)) continue;
     if (hq && homes && homes.length > 1 && BUILD_KINDS.has(j.kind)) {
       if (j.nearHome === undefined) { let m = Infinity; for (const h of homes) m = Math.min(m, distance(h, j)); j.nearHome = m; }
       if (fromHome > j.nearHome + FAR_JOB_SLACK) continue;
@@ -265,6 +309,7 @@ function goNear(game, u, target, reach) {
 export function completeField(game, b) {
   const def = ACTION_BUILDINGS[b.type];
   b.done = true; b.progress = 1; b.state = 'operational';
+  if (game.civs[b.owner]) game.civs[b.owner].buildingsBuilt = (game.civs[b.owner].buildingsBuilt || 0) + 1;   // game-over stats
   game.ruins.delete(b.tile);
   game.world.touch(b.tile);
   game.clearFootprint(b);   // units standing on the finished structure step out
@@ -312,7 +357,7 @@ function runEngineer(game, civ, u, jobs, byKey, load, working, dt, homes = null)
     return;
   }
   let job = u.job ? byKey.get(u.job) : null;
-  if (job && dangerous(job, hq)) {             // the way or the site turned dangerous: drop it and pick something safe
+  if (job && dangerous(game, job, hq)) {             // the way or the site turned dangerous: drop it and pick something safe
     load.set(job.key, Math.max(0, (load.get(job.key) || 1) - 1));
     job = null; if (u.goal) stopUnit(game, u);
   }

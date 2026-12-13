@@ -1,0 +1,293 @@
+/* HUD: selection card, command card, control groups, production queue, result/post-match card hooks.
+   Owner: ui (HUD and command card). Uses the --se-* tokens from SE.uss only. */
+
+/* ---------------------------------------------------------------- unit selection panel (Hud.Selection.cs)
+   Bottom-right, 560 wide, at most 300 high (Hud.Action.cs SelectionPanel*). Header 48, up to three rows of
+   44-high tiles, the condition bar and a 40-high order strip. */
+.se-sel-panel .se-sel-head { height: 48px; margin-bottom: 6px; }
+.se-sel-portrait {
+    width: 48px; height: 48px; flex-shrink: 0; margin-right: 10px;
+    align-items: center; justify-content: center;
+    background-color: rgba(255, 255, 255, 0.06);
+    border-width: 1px; border-left-width: 3px; border-color: var(--se-line); border-left-color: var(--se-accent-dim);
+    border-radius: var(--se-radius-small);
+}
+.se-sel-portrait-icon { width: 36px; height: 28px; }
+.se-sel-vet {
+    position: absolute; right: 2px; bottom: 1px; padding: 0 3px; margin: 0;
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 11px; color: var(--se-accent);
+    background-color: rgba(8, 12, 14, 0.85); border-radius: 2px;
+}
+.se-sel-titles { flex-grow: 1; flex-shrink: 1; justify-content: center; overflow: hidden; }
+.se-sel-titles .se-sel-title { flex-grow: 0; }
+.se-sel-sub { font-size: 12px; color: var(--se-text-dim); padding: 0; margin: 2px 0 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.se-sel-state {
+    flex-shrink: 0; max-width: 220px; height: 24px; margin-left: 8px; padding: 0 8px;
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 12px; -unity-text-align: middle-center;
+    color: var(--se-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    background-color: rgba(255, 255, 255, 0.06); border-width: 1px; border-color: var(--se-line); border-radius: 12px;
+}
+.se-sel-state--warn { color: var(--se-warn); border-color: rgba(240, 188, 86, 0.55); background-color: rgba(70, 54, 20, 0.7); }
+.se-sel-state--bad { color: rgb(255, 170, 150); border-color: rgba(242, 116, 96, 0.7); background-color: rgba(80, 26, 18, 0.75); }
+.se-sel-state--good { color: var(--se-good); border-color: rgba(142, 212, 132, 0.45); background-color: rgba(24, 52, 30, 0.7); }
+
+/* building, site and cache cards (Hud.Action.cs CardHeader): the same portrait header as the unit panel, with level
+   or tier pips along the portrait's bottom edge (brass: progress, not ownership; the left edge carries the owner) */
+.se-card-head { flex-direction: row; align-items: center; height: 48px; margin-bottom: 6px; }
+.se-card-pips { position: absolute; left: 6px; bottom: 3px; flex-direction: row; }
+.se-card-pip {
+    width: 6px; height: 6px; margin-right: 2px; border-radius: 1px;
+    background-color: rgba(255, 255, 255, 0.18); border-width: 1px; border-color: rgba(8, 12, 14, 0.6);
+}
+.se-card-pip--on { background-color: var(--se-accent); }
+
+/* one tile per unit (selections of up to 24) */
+.se-sel-grid--tiles { margin-bottom: 2px; }
+.se-sel-tile {
+    width: 40px; height: 44px; margin: 0 4px 4px 0; padding-top: 3px;
+    align-items: center;
+    background-color: rgba(255, 255, 255, 0.04);
+    border-width: 1px; border-color: var(--se-line); border-radius: var(--se-radius-small);
+    transition-property: background-color, border-color, scale; transition-duration: 0.12s;
+}
+.se-sel-tile:hover { background-color: rgba(255, 255, 255, 0.1); border-color: rgba(226, 182, 96, 0.6); scale: 1.05 1.05; }
+.se-sel-tile:active { scale: 0.95 0.95; }
+.se-sel-tile-icon { width: 30px; height: 24px; }
+.se-sel-tile-vet {
+    position: absolute; right: 2px; top: 1px; padding: 0; margin: 0;
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 9px; color: var(--se-accent);
+}
+.se-sel-tile-hp { position: absolute; left: 4px; right: 4px; bottom: 4px; height: 4px; background-color: rgba(0, 0, 0, 0.55); border-radius: 1px; }
+.se-sel-tile-hp-fill { height: 4px; width: 100%; border-radius: 1px; background-color: var(--se-good); }
+.se-sel-box-hp { position: relative; left: 0; right: 0; bottom: 0; margin-top: 3px; }
+/* combat state as an edge colour (the readout in the header says it in words) */
+.se-sel-tile--shaken { border-color: rgba(240, 188, 86, 0.55); }
+.se-sel-tile--suppressed { border-color: var(--se-warn); background-color: rgba(70, 54, 20, 0.55); }
+.se-sel-tile--pinned { border-color: var(--se-bad); background-color: rgba(80, 26, 18, 0.6); }
+.se-sel-tile--cover { border-bottom-color: var(--se-good); }
+.se-sel-tile--lost { opacity: 0.3; }
+
+/* ---------------------------------------------------------------- order strip */
+.se-sel-cmds {
+    flex-direction: row; align-items: center; height: 40px; margin-top: 6px; padding-top: 4px;
+    border-top-width: 1px; border-color: var(--se-line);
+}
+.se-sel-cmds-divider { width: 1px; height: 24px; margin: 0 6px; background-color: var(--se-line); }
+.se-sel-cmd { margin-right: 4px; overflow: hidden; }
+.se-sel-cmd--attack { border-color: rgba(242, 116, 96, 0.6); }
+.se-sel-cmd--attack:hover { border-color: var(--se-bad); }
+.se-sel-cmd--attack.selected { background-color: rgba(120, 40, 30, 0.92); border-color: var(--se-bad); }
+.se-sel-cmd--off { opacity: 0.45; }
+.se-sel-cmd--off:hover { opacity: 0.7; }
+.se-sel-keycap {
+    position: absolute; right: 1px; top: 1px; min-width: 11px; height: 11px; padding: 0 2px; margin: 0;
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 9px; -unity-text-align: middle-center;
+    color: rgba(232, 226, 210, 0.85); background-color: rgba(8, 12, 14, 0.8); border-radius: 2px;
+}
+.se-sel-cmd-cool { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background-color: rgba(8, 12, 14, 0.65); }
+.se-sel-cmd-cool-text {
+    position: absolute; left: 0; right: 0; top: 0; bottom: 0; padding: 0; margin: 0;
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 13px; -unity-text-align: middle-center; color: var(--se-text);
+}
+.se-calm .se-sel-tile, .se-calm .se-sel-tile:hover, .se-calm .se-sel-tile:active { transition-duration: 0s; scale: 1 1; }
+
+/* ---------------------------------------------------------------- post-match summary (Hud.PostMatch.cs) */
+.se-post { background-color: rgba(4, 7, 8, 0.68); }
+.se-post-frame {
+    width: 760px; max-width: 92%; max-height: 90%; padding: 22px 26px 18px 26px;
+    border-top-width: 3px; border-top-color: var(--se-accent);
+}
+.se-post-frame--won { border-top-color: var(--se-good); }
+.se-post-frame--lost { border-top-color: var(--se-bad); }
+.se-post-result {
+    -unity-font: resource("Fonts/CormorantGaramond"); font-size: 46px; letter-spacing: 6px; color: rgb(242, 230, 198);
+    -unity-text-align: middle-center; padding: 0; margin: 0;
+}
+.se-post-frame--won .se-post-result { color: rgb(214, 236, 196); }
+.se-post-frame--lost .se-post-result { color: rgb(246, 182, 168); }
+.se-post-how { font-size: 14px; color: var(--se-text-dim); -unity-text-align: middle-center; white-space: normal; padding: 0; margin: 4px 0 16px 0; }
+.se-post-table { margin-bottom: 10px; }
+.se-post-team {
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 11px; letter-spacing: 1.5px; color: var(--se-accent);
+    padding: 0; margin: 10px 0 2px 6px;
+}
+.se-post-row { flex-direction: row; align-items: center; height: 32px; border-bottom-width: 1px; border-color: var(--se-line); }
+.se-post-row--head { height: 24px; border-bottom-color: rgba(255, 255, 255, 0.16); }
+.se-post-row--head .se-post-cell { font-size: 11px; letter-spacing: 1px; color: var(--se-text-dim); }
+.se-post-row--you { background-color: rgba(226, 182, 96, 0.08); }
+.se-post-cell { padding: 0 6px; margin: 0; font-size: 14px; color: var(--se-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.se-post-name { flex-grow: 1; flex-shrink: 1; flex-direction: row; align-items: center; }
+.se-post-name-text { padding: 0; margin: 0; font-size: 14px; color: var(--se-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.se-post-dot { width: 10px; height: 10px; border-radius: 5px; margin-right: 8px; flex-shrink: 0; }
+.se-post-num { width: 84px; flex-shrink: 0; -unity-text-align: middle-right; -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); }
+.se-post-score { color: var(--se-accent); }
+.se-post-note { font-size: 12px; color: var(--se-text-dim); padding: 0; margin: 0 0 8px 6px; }
+.se-post-chart-head { flex-direction: row; align-items: flex-end; margin-top: 6px; }
+.se-post-chart-title { -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 11px; letter-spacing: 1.5px; color: var(--se-accent); padding: 0; margin: 0; flex-grow: 1; }
+.se-post-chart-meta { font-size: 12px; color: var(--se-text-dim); padding: 0; margin: 0; }
+.se-post-chart { height: 90px; margin: 4px 0 12px 0; background-color: rgba(255, 255, 255, 0.03); border-radius: var(--se-radius-small); }
+.se-post-buttons { flex-direction: row; justify-content: flex-end; }
+.se-post-button { margin-left: 8px; min-width: 150px; }
+
+/* ---------------------------------------------------------------- Blight HUD (Horde/HordeHud.cs; blight-ui 2026-12-13)
+   The wave panel under the clock, announcements, edge markers and the end card, in the HUD's language: glass, Barlow
+   for numbers and labels, Cormorant for the big lines. Blight colours stay restrained: rot green for the calm, amber
+   for warnings, red only for danger (the wave, The Tide, the last ten seconds). */
+.se-blight-text { -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); }
+.se-blight-display { -unity-font: resource("Fonts/CormorantGaramond"); letter-spacing: 4px; }
+.se-blight-hud { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.se-blight-hud Label { padding: 0; margin: 0; }
+/* (the rule above outranks single classes: labels with their own margins or padding below are prefixed with .se-blight-hud) */
+.se-blight-edges { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.se-blight-edge-count {
+    position: absolute; left: 0; top: 0; width: 40px; height: 18px; border-radius: 9px; background-color: rgba(4, 6, 4, 0.62);
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 14px; -unity-text-align: middle-center;
+    -unity-text-outline-width: 1px; -unity-text-outline-color: rgba(0, 0, 0, 0.85);
+}
+
+/* the wave panel */
+.se-blight-panel {
+    position: absolute; left: 50%; top: 48px; width: 460px; translate: -50% 0;
+    padding: 6px 12px 8px 12px;
+    background-color: rgba(10, 14, 11, 0.9); border-width: 1px; border-color: var(--se-line); border-radius: var(--se-radius);
+    border-top-width: 2px; border-top-color: rgba(150, 182, 84, 0.55);
+    transition-property: border-top-color, top; transition-duration: 0.3s;
+}
+.se-blight-panel--wave { border-top-color: rgba(228, 98, 76, 0.85); }
+.se-blight-panel--tide { border-top-color: rgb(238, 72, 52); background-color: rgba(30, 10, 8, 0.92); }
+.se-blight-panel--won { border-top-color: var(--se-good); }
+.se-blight-panel--lost { border-top-color: var(--se-bad); }
+.se-blight-panel--outbreak { width: 340px; }
+.se-blight-caption { flex-direction: row; align-items: center; height: 14px; margin-bottom: 3px; }
+.se-blight-caption-text {
+    flex-grow: 1; -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 10px; letter-spacing: 1.6px;
+    color: rgb(150, 176, 98); white-space: nowrap;
+}
+.se-blight-caption-right {
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 11px; letter-spacing: 0.8px; color: var(--se-text-dim);
+    white-space: nowrap; -unity-text-align: middle-right;
+}
+.se-blight-head { flex-direction: row; align-items: center; height: 40px; }
+.se-blight-sigil { width: 26px; height: 26px; margin-right: 10px; flex-shrink: 0; }
+.se-blight-divider { width: 1px; height: 28px; background-color: var(--se-line); margin: 0 12px; flex-shrink: 0; }
+.se-blight-slot { justify-content: center; }
+.se-blight-slot--wave { width: 92px; flex-shrink: 0; }
+.se-blight-slot--phase { flex-grow: 1; }
+.se-blight-slot--count { width: 92px; flex-shrink: 0; align-items: flex-end; }
+.se-blight-kicker {
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 10px; letter-spacing: 1.4px; color: var(--se-text-dim);
+    white-space: nowrap; height: 13px;
+}
+.se-blight-wave-line { flex-direction: row; align-items: flex-end; height: 26px; }
+.se-blight-wave { -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 24px; color: var(--se-text); height: 26px; -unity-text-align: lower-left; }
+.se-blight-hud .se-blight-wave-of { -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 14px; color: var(--se-text-dim); margin-left: 4px; margin-bottom: 3px; }
+.se-blight-value { -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 20px; color: var(--se-text); height: 26px; -unity-text-align: middle-left; white-space: nowrap; }
+.se-blight-slot--count .se-blight-value, .se-blight-slot--count .se-blight-kicker { -unity-text-align: middle-right; }
+.se-blight-panel--wave .se-blight-slot--phase .se-blight-kicker, .se-blight-panel--tide .se-blight-slot--phase .se-blight-kicker { color: rgb(236, 128, 104); }
+.se-blight-panel--urgent .se-blight-slot--phase .se-blight-value, .se-blight-panel--urgent .se-blight-slot--phase .se-blight-kicker { color: var(--se-bad); }
+.se-blight-panel--tide .se-blight-wave, .se-blight-panel--tide .se-blight-slot--phase .se-blight-value { color: rgb(250, 196, 180); }
+.se-blight-bar { height: 3px; margin-top: 5px; border-radius: 2px; background-color: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.se-blight-bar-fill { height: 100%; width: 0; background-color: rgb(150, 182, 84); transition-property: width, background-color; transition-duration: 0.4s; transition-timing-function: ease-out; }
+.se-blight-bar--wave .se-blight-bar-fill { background-color: rgb(228, 98, 76); }
+.se-blight-panel--urgent .se-blight-bar-fill { background-color: var(--se-bad); }
+.se-blight-row { flex-direction: row; align-items: center; min-height: 20px; margin-top: 5px; }
+.se-blight-row-glyph { width: 14px; height: 14px; margin-right: 8px; flex-shrink: 0; }
+.se-blight-row-text { flex-grow: 1; flex-shrink: 1; font-size: 13px; color: var(--se-text); white-space: normal; }
+.se-blight-hud .se-blight-row-meta { -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 11px; letter-spacing: 0.8px; color: var(--se-text-dim); white-space: nowrap; margin-left: 8px; }
+.se-blight-pips { height: 14px; flex-shrink: 0; }
+.se-blight-heart { flex-direction: row; align-items: center; margin-left: auto; }
+.se-blight-meter { width: 84px; height: 5px; border-radius: 3px; background-color: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.se-blight-meter-fill { height: 100%; width: 0; background-color: rgb(196, 210, 150); transition-property: width; transition-duration: 0.4s; }
+.se-blight-meter--hp .se-blight-meter-fill { background-color: rgb(228, 98, 76); }
+.se-blight-lane .se-blight-row-text { color: rgb(240, 196, 110); -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); }
+.se-blight-lane--active .se-blight-row-text { color: rgb(240, 140, 112); }
+.se-blight-versus { flex-wrap: wrap; }
+.se-blight-team {
+    flex-direction: row; align-items: center; height: 22px; padding: 0 8px; margin: 0 6px 2px 0;
+    background-color: rgba(255, 255, 255, 0.05); border-radius: var(--se-radius-small); border-width: 1px; border-color: var(--se-line);
+}
+.se-blight-team--mine { border-color: rgba(74, 150, 255, 0.6); }
+.se-blight-team--fallen { opacity: 0.5; }
+.se-blight-team-dot { width: 8px; height: 8px; border-radius: 4px; margin-right: 6px; }
+.se-blight-hud .se-blight-team-name { -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 11px; letter-spacing: 0.8px; color: var(--se-text); margin-right: 8px; }
+.se-blight-team-kills { font-size: 12px; color: var(--se-text-dim); }
+.se-blight-hud .se-blight-team-spite { font-size: 12px; color: rgb(240, 150, 90); margin-left: 6px; }
+
+/* announcements: a kicker between two rules, a Cormorant title and a line, on a soft band across the upper third */
+.se-blight-ann {
+    position: absolute; left: 50%; width: 1100px; max-width: 100%; translate: -50% 0; top: 19%; height: 150px;
+    align-items: center; justify-content: center;
+    -unity-background-scale-mode: stretch-to-fill;
+}
+.se-blight-ann-kicker-line { flex-direction: row; align-items: center; margin-bottom: 4px; }
+.se-blight-ann-rule { width: 64px; height: 2px; }
+.se-blight-hud .se-blight-ann-kicker {
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 15px; letter-spacing: 3px; margin: 0 12px;
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95); -unity-text-outline-width: 0.5px; -unity-text-outline-color: rgba(0, 0, 0, 0.8);
+}
+.se-blight-ann-title {
+    -unity-font: resource("Fonts/CormorantGaramond"); font-size: 52px; letter-spacing: 6px; color: rgb(242, 232, 212);
+    -unity-text-align: middle-center; -unity-text-outline-width: 0.6px; -unity-text-outline-color: rgba(0, 0, 0, 0.85);
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+}
+.se-blight-ann--danger .se-blight-ann-title { color: rgb(250, 214, 200); }
+.se-blight-ann--good .se-blight-ann-title { color: rgb(226, 238, 204); }
+.se-blight-hud .se-blight-ann-sub {
+    font-size: 17px; color: rgb(226, 222, 208); -unity-text-align: middle-center; margin-top: 2px;
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95);
+    -unity-text-outline-width: 0.5px; -unity-text-outline-color: rgba(0, 0, 0, 0.8);
+}
+
+/* the end card */
+.se-blight-end-wrap { position: absolute; left: 0; top: 0; right: 0; bottom: 0; align-items: center; justify-content: center; background-color: rgba(4, 7, 6, 0.42); }
+.se-blight-end { width: 560px; max-width: 92%; padding: 18px 24px 16px 24px; border-top-width: 3px; border-top-color: rgb(150, 182, 84); }
+.se-blight-end--lost { border-top-color: var(--se-bad); }
+.se-blight-end-top { flex-direction: row; align-items: center; justify-content: center; }
+.se-blight-end-glyph { width: 30px; height: 30px; margin-right: 12px; }
+.se-blight-end-result { -unity-font: resource("Fonts/CormorantGaramond"); font-size: 46px; letter-spacing: 6px; color: rgb(226, 238, 204); }
+.se-blight-end--lost .se-blight-end-result { color: rgb(246, 182, 168); }
+.se-blight-hud .se-blight-end-how { font-size: 14px; color: var(--se-text-dim); -unity-text-align: middle-center; white-space: normal; margin-top: 2px; }
+.se-blight-end-chips { flex-direction: row; justify-content: center; margin: 10px 0 14px 0; }
+.se-blight-hud .se-blight-end-chip {
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 11px; letter-spacing: 1.4px; color: rgb(170, 196, 112);
+    height: 22px; padding: 0 10px; margin: 0 4px; -unity-text-align: middle-center;
+    border-width: 1px; border-color: rgba(150, 182, 84, 0.4); border-radius: 11px; background-color: rgba(150, 182, 84, 0.08);
+}
+.se-blight-end-tiles { flex-direction: row; margin-bottom: 12px; }
+.se-blight-end-tile {
+    flex-grow: 1; flex-basis: 0; height: 64px; margin: 0 4px; padding: 8px 10px; justify-content: center;
+    background-color: rgba(255, 255, 255, 0.04); border-radius: var(--se-radius-small); border-width: 1px; border-color: var(--se-line);
+}
+.se-blight-end-tile-label { -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 10px; letter-spacing: 1.4px; color: var(--se-text-dim); }
+.se-blight-end-tile-value { -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 24px; color: var(--se-text); }
+.se-blight-end-tile-badge { -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 10px; letter-spacing: 1px; color: var(--se-accent); }
+.se-blight-end-grid { flex-direction: row; margin: 0 4px; }
+.se-blight-end-col { flex-grow: 1; flex-basis: 0; margin: 0 6px; }
+.se-blight-end-line { flex-direction: row; justify-content: space-between; height: 24px; align-items: center; border-bottom-width: 1px; border-color: var(--se-line); }
+.se-blight-end-line-label { font-size: 13px; color: var(--se-text-dim); }
+.se-blight-end-line-value { -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 14px; color: var(--se-text); }
+.se-blight-hud .se-blight-end-kills { font-size: 12px; color: var(--se-text-dim); white-space: normal; margin: 8px 10px 0 10px; -unity-text-align: middle-center; }
+.se-blight-hud .se-blight-end-label { -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 11px; letter-spacing: 1.5px; color: var(--se-accent); margin: 14px 10px 4px 10px; }
+.se-blight-end-best { margin: 0 4px 12px 4px; }
+.se-blight-end-best-row { flex-direction: row; align-items: center; height: 24px; padding: 0 6px; border-radius: 3px; }
+.se-blight-end-best-row--this { background-color: rgba(226, 182, 96, 0.1); }
+.se-blight-end-best-row--this Label { color: var(--se-accent); }
+.se-blight-end-best-rank { width: 24px; font-size: 13px; color: var(--se-text-dim); }
+.se-blight-end-best-score { width: 110px; -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 14px; color: var(--se-text); }
+.se-blight-end-best-cell { width: 90px; font-size: 13px; color: var(--se-text-dim); }
+.se-blight-end-best-date { flex-grow: 1; font-size: 12px; color: var(--se-text-dim); -unity-text-align: middle-right; }
+.se-blight-end-buttons { flex-direction: row; justify-content: flex-end; align-items: center; }
+.se-blight-hud .se-blight-end-hint {
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 9px; color: var(--se-text-dim);
+    padding: 1px 5px; margin-right: 8px; border-width: 1px; border-color: var(--se-line); border-radius: 3px; background-color: rgba(0, 0, 0, 0.35);
+}
+.se-blight-end-button { min-width: 150px; }
+
+/* ---------------------------------------------------------------- loading card additions (Hud.ShowLoading) */
+.loading-map {
+    width: 300px; height: 170px; align-self: center; margin: 6px 0 4px 0;
+    -unity-background-scale-mode: scale-to-fit;
+    background-color: rgba(0, 0, 0, 0.25); border-width: 1px; border-color: var(--se-line); border-radius: var(--se-radius-small);
+}
+.loading-map-name { -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 13px; color: var(--se-accent); -unity-text-align: middle-center; padding: 0; margin: 0 0 6px 0; }
+.loading-tip { font-size: 13px; color: var(--se-text-dim); white-space: normal; -unity-text-align: middle-center; padding: 0; margin: 8px 0 0 0; max-width: 420px; align-self: center; }

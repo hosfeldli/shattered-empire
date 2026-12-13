@@ -4,8 +4,10 @@ import { NB, idx, qOf, rOf, dist, disk, WRAP, dqWrap } from './hex.js';
 import { mulberry32, fbm, hash2 } from './rng.js';
 import { authoredMap, generateAuthored } from './authoredMaps.js';
 import { paintSketchWorld } from './sketchMaps.js';
+import { generateProcedural } from './procMaps.js';
 
 export const RIVER_FLOW = 42;
+export const TOUCH_RING = 1 << 16;   // world.touchRing length (a power of two)
 export const WORLD_STYLES = { continents: { plates: 11, land: 0.42, cont: 0.45 }, pangaea: { plates: 8, land: 0.55, cont: 0.7 }, archipelago: { plates: 18, land: 0.34, cont: 0.4 }, inlandSea: { plates: 10, land: 0.56, cont: 0.75 } };
 
 // Noise that tiles horizontally: two copies one world-width apart, cross-faded, so the seam
@@ -42,6 +44,9 @@ export class World {
     this.owner = new Int8Array(N).fill(-1);
     this.ver = new Uint16Array(N).fill(1);
     this.touches = 0;                     // count of touch() calls (not saved): lets a viewer skip an unchanged tile scan
+    // Scale Phase 2: the last TOUCH_RING touched tiles in touch order (touchRing[n & mask] = tile of the n-th touch), so
+    // a viewer's snapshot scans only the tiles touched since its last scan (game.js viewerSnapshot). Not saved.
+    this.touchRing = new Int32Array(TOUCH_RING);
     this.dirty = new Set();
     this.wiped = new Set();               // tiles whose roads must be obliterated (consumed by Game)
     this.volcanoes = [];
@@ -49,7 +54,7 @@ export class World {
     this.faultTiles = [];
   }
 
-  touch(i) { this.ver[i] = (this.ver[i] + 1) & 0xffff || 1; this.dirty.add(i); this.touches++; }
+  touch(i) { this.ver[i] = (this.ver[i] + 1) & 0xffff || 1; this.dirty.add(i); this.touchRing[this.touches & (TOUCH_RING - 1)] = i; this.touches++; }
 
   generate(nCivs) {
     // a hand-authored map (mapCatalog.js) replaces the whole procedural pipeline
@@ -57,6 +62,10 @@ export class World {
     if (authored) return generateAuthored(this, authored);
     // a map-builder sketch (sketchMaps.js) paints the relief; the natural pipeline below fills in the rest
     if (this.opts.map === 'custom' && this.opts.sketch) { paintSketchWorld(this, this.opts.sketch); return this.finishTerrain(nCivs); }
+    // maps round 1: a bounded action battlefield (not the 64-hex sandbox / test island) gets the RTS generator, which
+    // paints a planned, seat-fair relief and finishes it itself (procMaps.js, docs/maps/PROGRESS.md contract 3)
+    // (globalThis.SE_LEGACY_TERRAIN keeps the former generator: the nav regression scenarios were measured on its terrain)
+    if (!WRAP && W > 64 && !globalThis.SE_LEGACY_TERRAIN) return generateProcedural(this, nCivs, this.opts.mapGen);
     const rng = this.rng, seed = this.seed;
     // --- Tectonic plates (warped Voronoi)
     const styleKeys = Object.keys(WORLD_STYLES);
@@ -169,12 +178,14 @@ export class World {
         if (lap) humid[i] = h;
       }
     } else humid.fill(0.6);
+    // maps round 1: a map-builder sketch's biome biases moisture and temperature (sketchMaps.climateOf)
+    const cm = this.climate?.moist || 0, ct = this.climate?.temp || 0;
     for (let i = 0; i < N; i++) {
       const q = qOf(i), r = rOf(i);
-      this.moist[i] = Math.max(0, Math.min(1, pfbm(q, r, 18, seed + 21) * 0.7 + 0.3 * humid[i] + 0.3 * Math.exp(-waterDist[i] / 7) - 0.1));
+      this.moist[i] = Math.max(0, Math.min(1, pfbm(q, r, 18, seed + 21) * 0.7 + 0.3 * humid[i] + 0.3 * Math.exp(-waterDist[i] / 7) - 0.1 + cm));
       // latitude: warm at the equator (mid-map), cold toward both poles
       const lat = WRAP ? 1 - Math.abs(r / H - 0.5) * 2 : r / H;
-      this.temp[i] = 0.15 + 0.8 * lat - Math.max(0, this.elev[i]) * 0.45 + (pfbm(q, r, 30, seed + 31) - 0.5) * 0.3;
+      this.temp[i] = 0.15 + 0.8 * lat - Math.max(0, this.elev[i]) * 0.45 + (pfbm(q, r, 30, seed + 31) - 0.5) * 0.3 + ct;
     }
     this.recomputeHydrology(true);
     for (let i = 0; i < N; i++) this.classify(i);
@@ -257,7 +268,7 @@ export class World {
     for (let i = 0; i < N; i++) {
       const land = this.elev[i] >= 0;
       // Ticket 4: a map-builder sketch may turn lakes or rivers off (sketchMaps.js gen)
-      const lake = land && !this.noLakes && filled[i] - this.elev[i] > 0.045 && flow[i] > 8 ? 1 : 0;
+      const lake = land && !this.noLakes && filled[i] - this.elev[i] > 0.045 / (this.lakeScale || 1) && flow[i] > 8 ? 1 : 0;
       const riv = land && !lake && !this.noRivers && flow[i] > RIVER_FLOW ? 1 : 0;
       if (riv !== this.river[i] || lake !== this.lake[i]) {
         this.river[i] = riv; this.lake[i] = lake;

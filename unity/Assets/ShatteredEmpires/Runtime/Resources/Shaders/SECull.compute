@@ -1,0 +1,80 @@
+// GPU-driven culling for InstanceBatch (client phase 3, GpuCulling.cs). Per draw image:
+//   Clear: writes the indexed indirect args of every visible list (index count, 0 instances, start index, base vertex, 0).
+//   Cull:  one thread per instance. Bounding sphere (mesh bounds centre through the 3x4 rows, radius x largest axis scale)
+//          against the six camera frustum planes, the sphere swept along the sun's travel direction so off-screen casters
+//          whose shadow lands on screen are kept; optional distance cut and up to three distance LODs from the logical
+//          (telephoto) eye; instances past the shadow distance go to a second set of lists drawn without shadows.
+//          Survivors are appended to their list (atomic add on the args' instance count) as indices into _Instances.
+// Args layout (GraphicsBuffer.IndirectDrawIndexedArgs on D3D11/D3D12/Vulkan): 5 uints, 20 bytes per list.
+#pragma kernel Clear
+#pragma kernel Cull
+
+struct SEInstance { float4 row0, row1, row2, color; };
+StructuredBuffer<SEInstance> _Instances;
+RWStructuredBuffer<uint> _Visible;   // list k occupies [k * _Cap, (k + 1) * _Cap)
+// motion pass (2026-12-12): a typed uint view of an IndirectArguments buffer. The buffer was IndirectArguments | Raw for a
+// byte-address view, and that combination failed to create its views on this D3D (SRV/UAV E_INVALIDARG), so culled lists
+// could draw with unwritten args.
+RWBuffer<uint> _Args;
+
+float4 _Planes[6];   // xyz inward normal, w distance (Unity frustum planes)
+float4 _Eye;         // xyz logical eye, w world-wrap image offset (x) of this draw
+float4 _Sweep;       // xyz sun travel direction / max(-y, .25), w caster height (0: twice the instance radius)
+float4 _Shape;       // xyz mesh bounds centre (object space), w object-space radius
+float4 _Ranges;      // x max distance², y no-shadow distance², z LOD count, w 1 = sweep for shadow casters
+float4 _LodDistSq;   // x LOD0->1 distance², y LOD1->2 distance²
+float4 _LodArgs[6];  // per list: index count, start index, base vertex
+int _Count, _Cap, _Lists;
+float _Margin;
+
+[numthreads(8, 1, 1)]
+void Clear(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= (uint)_Lists) return;
+    uint o = id.x * 5;
+    float4 a = _LodArgs[id.x];
+    _Args[o] = (uint)(a.x + .5);
+    _Args[o + 1] = 0u;
+    _Args[o + 2] = (uint)(a.y + .5);
+    _Args[o + 3] = (uint)(a.z + .5);
+    _Args[o + 4] = 0u;
+}
+
+[numthreads(64, 1, 1)]
+void Cull(uint3 id : SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= (uint)_Count) return;
+    SEInstance inst = _Instances[i];
+    float3 c = float3(dot(inst.row0.xyz, _Shape.xyz) + inst.row0.w,
+                      dot(inst.row1.xyz, _Shape.xyz) + inst.row1.w,
+                      dot(inst.row2.xyz, _Shape.xyz) + inst.row2.w);
+    c.x += _Eye.w;
+    float3 c0 = float3(inst.row0.x, inst.row1.x, inst.row2.x);
+    float3 c1 = float3(inst.row0.y, inst.row1.y, inst.row2.y);
+    float3 c2 = float3(inst.row0.z, inst.row1.z, inst.row2.z);
+    float scaleSq = max(max(dot(c0, c0), dot(c1, c1)), dot(c2, c2));
+    float r = _Shape.w * sqrt(scaleSq) + _Margin;
+
+    float3 e = c - _Eye.xyz;
+    float dsq = dot(e, e);
+    if (dsq > _Ranges.x) return;
+    bool noShadow = dsq > _Ranges.y;
+    float3 s = (!noShadow && _Ranges.w > .5) ? _Sweep.xyz * (_Sweep.w > 0 ? _Sweep.w : 2.0 * r) : float3(0, 0, 0);
+
+    [unroll] for (int k = 0; k < 6; k++)
+    {
+        float d0 = dot(_Planes[k].xyz, c) + _Planes[k].w;
+        float d1 = d0 + dot(_Planes[k].xyz, s);
+        if (max(d0, d1) < -r) return;
+    }
+
+    int lods = (int)(_Ranges.z + .5);
+    uint lod = 0;
+    if (lods > 1 && dsq > _LodDistSq.x) lod = 1;
+    if (lods > 2 && dsq > _LodDistSq.y) lod = 2;
+    uint list = lod + (noShadow ? (uint)lods : 0u);
+    uint slot;
+    InterlockedAdd(_Args[list * 5 + 1], 1u, slot);
+    _Visible[list * (uint)_Cap + slot] = i;
+}

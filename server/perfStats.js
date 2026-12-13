@@ -1,7 +1,9 @@
 // SCALE Phase 1 (2026-11-20): a compact per-second server cost block for the client's performance readout (F3).
 // Carried on econ messages as `perf` (1 Hz, every viewer):
-//   { tps, target, ms: { tick, path, sim, combat, vis, ai, econ, net } }
-//   tps    : ticks per wall second over the last few seconds (the loop's real rate)
+//   { tps, target, hz, ms: { tick, path, sim, combat, vis, ai, econ, net } }
+//   tps    : ticks per wall second over the last few seconds (the loop's real rate; game time = tps / 10 per second)
+//   hz     : steps per wall second over the same window (Round 6, adaptive tick rate: a step is 1 or 2 ticks, so hz is
+//            the unit motion rate, 5-10 at speed 1; equals tps when every step is one tick)
 //   target : 10 x speed (what the match asked for)
 //   ms     : mean wall ms per tick over the last econ period, by system group:
 //            path   = every nav.route() call, whichever system made it (scheduler.current)
@@ -33,11 +35,11 @@ export function createPerfStats(game) {
   const ring = [];   // [wallMs, ticks] for tps
   const total = (name) => game.sched?.stats.get(name)?.total || 0;
   return {
-    /** After each loop interval: `n` ticks ran in `ms` wall (the whole interval). */
-    interval(n, ms) {
+    /** After each loop interval: `n` ticks in `steps` steps ran in `ms` wall (the whole interval). */
+    interval(n, ms, steps = n) {
       wrap();
       ticks += n; tickMs += ms;
-      ring.push([performance.now(), n]); if (ring.length > 30) ring.shift();
+      ring.push([performance.now(), n, steps]); if (ring.length > 30) ring.shift();
     },
     /** Snapshot build + encode wall ms in this interval. */
     net(ms) { net += ms; },
@@ -50,8 +52,8 @@ export function createPerfStats(game) {
       const own = (names) => names.reduce((a, k) => a + Math.max(0, d(k) - rd(k)), 0);
       let path = 0; for (const [k, v] of route) path += v - (lastRoute.get(k) || 0);
       const per = (x) => r1(x / ticks);
-      let tw = 0, tn = 0; if (ring.length > 1) { tw = ring[ring.length - 1][0] - ring[0][0]; for (let i = 1; i < ring.length; i++) tn += ring[i][1]; }
-      lastBlock = { tps: tw > 0 ? r1(tn * 1000 / tw) : null, target: 10 * (speed || 0),
+      let tw = 0, tn = 0, sn = 0; if (ring.length > 1) { tw = ring[ring.length - 1][0] - ring[0][0]; for (let i = 1; i < ring.length; i++) { tn += ring[i][1]; sn += ring[i][2]; } }
+      lastBlock = { tps: tw > 0 ? r1(tn * 1000 / tw) : null, target: 10 * (speed || 0), hz: tw > 0 ? r1(sn * 1000 / tw) : null,
         ms: { tick: per(d('tick')), path: per(path), sim: per(own(SIM_SYSTEMS)), combat: per(own(['combat'])), vis: per(d('visibility')), ai: per(own(['ai'])), econ: per(own(ECON_SYSTEMS)), net: per(net) } };
       lastAt = game.tickN;
       lastSys = new Map([...sched.stats].map(([k, s]) => [k, s.total || 0])); lastRoute = new Map(route);

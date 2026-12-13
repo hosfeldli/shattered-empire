@@ -6,39 +6,87 @@ namespace SE.Runtime.Rendering
     /// <summary>
     /// A rigged, animated infantry model from tools/blender/build_soldiers.py: the rest mesh
     /// (Models/Soldier&lt;role&gt;, uv0.x = bone) and its baked bone animation (Models/SoldierAnim&lt;role&gt;,
-    /// SEA1), uploaded as a float texture that SE/InstancedLit samples per vertex. Each instance chooses
-    /// its own frame (instance colour alpha = 2 + frame), so every soldier animates independently in one
-    /// instanced draw.
+    /// SEA2 or the older SEA1), uploaded as a float texture that SE/InstancedLit samples per vertex. Each
+    /// instance chooses its own frame (instance colour alpha = 2 + frame), so every soldier animates
+    /// independently in one instanced draw. Two-pose blends (crossfades and upper-body layers) use the
+    /// encoding of docs/art/ANIMATION.md §4 (<see cref="Blend"/>).
     /// </summary>
     public sealed class SoldierRig : IDisposable
     {
         /// <summary>
-        /// Baked clips. Kneel, Hop and Deploy were added later: an older bake lacks them, so callers check
-        /// <see cref="Has"/> and fall back (Kneel/Deploy to Aim, Hop to Walk).
+        /// Baked clips (docs/art/ANIMATION.md §3). The first nine are the 2026-11 set; an older bake lacks the
+        /// rest, so every lookup goes through <see cref="Resolve"/>, which falls back to the closest clip baked.
         /// </summary>
-        public enum Clip { Idle, Walk, Run, Aim, Fire, Die, Kneel, Hop, Deploy }
+        public enum Clip
+        {
+            Idle, Walk, Run, Aim, Fire, Die, Kneel, Hop, Deploy,
+            IdleLook, IdleCheck, WalkAim, Dash, Retreat, Dive, Crawl, Reload, KneelFire, KneelReload,
+            Prone, ProneFire, ProneReload, ToKneel, FromKneel, ToProne, FromProne, Cower, Flinch, Throw, Work,
+            DieFwd, DieSpin, DieBlast, DieKneel, DieProne, DieBurn,
+        }
+        public const int ClipCount = (int)Clip.DieBurn + 1;
         public struct ClipInfo { public int Start, Count; public float Fps; public bool Loop; }
 
         public Mesh Mesh;
         /// <summary>Team-colour overlay (helmet / cap, shoulder pads) on the same bones (Models/SoldierTeam&lt;role&gt;), or null.</summary>
         public Mesh TeamMesh;
+        /// <summary>Levels of detail on the same bones (index 0 = <see cref="Mesh"/>; missing levels repeat the level above).</summary>
+        public readonly Mesh[] Lods = new Mesh[3], TeamLods = new Mesh[3];
         public Material Material;
         public Texture2D Animation;
-        public readonly ClipInfo[] Clips = new ClipInfo[9];
+        public readonly ClipInfo[] Clips = new ClipInfo[ClipCount];
+        /// <summary>Bit b set when deform bone b belongs to the upper body (the layered blend's mask).</summary>
+        public int UpperMask;
 
-        static readonly string[] ClipNames = { "idle", "walk", "run", "aim", "fire", "die", "kneel", "hop", "deploy" };
+        static readonly string[] ClipNames =
+        {
+            "idle", "walk", "run", "aim", "fire", "die", "kneel", "hop", "deploy",
+            "idle_look", "idle_check", "walk_aim", "dash", "retreat", "dive", "crawl", "reload", "kneel_fire", "kneel_reload",
+            "prone", "prone_fire", "prone_reload", "to_kneel", "from_kneel", "to_prone", "from_prone", "cower", "flinch", "throw", "work",
+            "die_fwd", "die_spin", "die_blast", "die_kneel", "die_prone", "die_burn",
+        };
 
-        /// <summary>Whether this bake contains the clip.</summary>
+        // Fallback for a clip missing from the bake (ANIMATION.md §3), followed until a baked clip is found.
+        static readonly Clip[] Fallback =
+        {
+            Clip.Idle, Clip.Idle, Clip.Walk, Clip.Idle, Clip.Aim, Clip.Idle, Clip.Aim, Clip.Walk, Clip.Kneel,
+            Clip.Idle, Clip.Idle, Clip.Walk, Clip.Run, Clip.Run, Clip.Prone, Clip.Prone, Clip.Aim, Clip.Fire, Clip.Kneel,
+            Clip.Kneel, Clip.Prone, Clip.Prone, Clip.Kneel, Clip.Aim, Clip.Prone, Clip.Aim, Clip.Kneel, Clip.Aim, Clip.Aim, Clip.Deploy,
+            Clip.Die, Clip.Die, Clip.Die, Clip.Die, Clip.Die, Clip.DieFwd,
+        };
+
+        static readonly int UpperMaskId = Shader.PropertyToID("_SE_UpperMask");
+
+        /// <summary>Whether this bake contains the clip itself (not a fallback).</summary>
         public bool Has(Clip clip) => Clips[(int)clip].Count > 0;
 
-        /// <summary>The clip's length in seconds (0 when absent).</summary>
+        /// <summary>The clip to play for <paramref name="clip"/>: itself when baked, else its closest baked fallback.</summary>
+        public Clip Resolve(Clip clip)
+        {
+            for (int guard = 0; guard < 6 && Clips[(int)clip].Count <= 0; guard++) clip = Fallback[(int)clip];
+            return clip;
+        }
+
+        /// <summary>
+        /// Ground a gait clip covers per loop, in rig units (the soldier stands ~.96 tall): 2 x stride / planted share in
+        /// tools/blender/build_soldiers.py, whose gaits are keyed every frame so the planted foot moves back at one constant
+        /// speed (2026-12-13; the retreat loop holds two strides). The renderer plays a gait clip at this distance per loop,
+        /// so the planted foot stays put on the ground. 0 for clips that are not gaits.
+        /// </summary>
+        public static float Travel(Clip clip) => clip switch
+        {
+            Clip.Walk => .6071f, Clip.WalkAim => .5f, Clip.Run => 1.3636f, Clip.Dash => 1.35f, Clip.Retreat => 2.7273f, Clip.Crawl => .28f,
+            _ => 0f,
+        };
+
+        /// <summary>The clip's length in seconds (0 when nothing is baked for it).</summary>
         public float Duration(Clip clip)
         {
-            var c = Clips[(int)clip];
+            var c = Clips[(int)Resolve(clip)];
             return c.Count > 0 && c.Fps > 0 ? c.Count / c.Fps : 0;
         }
 
-        /// <summary>The role's rig, or null when its model or animation is missing or unreadable.</summary>
+        /// <summary>The rig of a role, or null when its model or animation is missing or unreadable.</summary>
         public static SoldierRig Load(int role)
         {
             var mesh = ModelLibrary.Get("Soldier" + role);
@@ -47,6 +95,11 @@ namespace SE.Runtime.Rendering
             try
             {
                 var rig = new SoldierRig { Mesh = mesh, TeamMesh = ModelLibrary.Get("SoldierTeam" + role) };
+                for (int l = 0; l < 3; l++)
+                {
+                    rig.Lods[l] = ModelLibrary.GetLod("Soldier" + role, l) ?? mesh;
+                    rig.TeamLods[l] = rig.TeamMesh != null ? ModelLibrary.GetLod("SoldierTeam" + role, l) ?? rig.TeamMesh : null;
+                }
                 rig.Decode(asset.bytes, role);
                 Resources.UnloadAsset(asset);
                 return rig;
@@ -60,16 +113,21 @@ namespace SE.Runtime.Rendering
 
         void Decode(byte[] d, int role)
         {
-            if (d.Length < 16 || d[0] != 'S' || d[1] != 'E' || d[2] != 'A' || d[3] != '1') throw new FormatException("not SEA1");
+            bool sea2 = d.Length >= 20 && d[0] == 'S' && d[1] == 'E' && d[2] == 'A' && d[3] == '2';
+            bool sea1 = d.Length >= 16 && d[0] == 'S' && d[1] == 'E' && d[2] == 'A' && d[3] == '1';
+            if (!sea1 && !sea2) throw new FormatException("not SEA1/SEA2");
             int bones = BitConverter.ToInt32(d, 4), frames = BitConverter.ToInt32(d, 8), clips = BitConverter.ToInt32(d, 12);
-            int o = 16;
+            int o = sea2 ? 20 : 16;
+            // SEA1 is the 14-bone 2026-11 skeleton: chest, head, both arms and the weapon form the upper body
+            UpperMask = sea2 ? BitConverter.ToInt32(d, 16) : (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 13);
             for (int c = 0; c < clips; c++, o += 32)
             {
                 string name = System.Text.Encoding.ASCII.GetString(d, o, 16).TrimEnd('\0');
                 int index = Array.IndexOf(ClipNames, name);
                 if (index < 0) continue;
+                int flags = BitConverter.ToInt32(d, o + 28);
                 Clips[index] = new ClipInfo { Start = BitConverter.ToInt32(d, o + 16), Count = BitConverter.ToInt32(d, o + 20),
-                    Fps = BitConverter.ToSingle(d, o + 24), Loop = BitConverter.ToInt32(d, o + 28) != 0 };
+                    Fps = BitConverter.ToSingle(d, o + 24), Loop = (flags & 1) != 0 };
             }
             int floats = bones * frames * 12;
             if (bones <= 0 || frames <= 0 || d.Length != o + floats * 4) throw new FormatException("size mismatch");
@@ -83,23 +141,41 @@ namespace SE.Runtime.Rendering
             Material = new Material(RenderResources.Instanced) { name = "SE Soldier " + role, enableInstancing = true, hideFlags = HideFlags.DontUnloadUnusedAsset };
             Material.SetFloat("_Skinned", 1);
             Material.SetTexture("_SE_AnimTex", Animation);
+            Material.SetFloat(UpperMaskId, UpperMask);   // an exact integer below 2^24
         }
 
         /// <summary>The baked frame (fractional) for a clip at a time in seconds (loops or holds the last frame).</summary>
         public float Frame(Clip clip, float seconds)
         {
-            var c = Clips[(int)clip];
+            var c = Clips[(int)Resolve(clip)];
             if (c.Count <= 0) return 0;
             float f = seconds * c.Fps;
-            f = c.Loop ? Mathf.Repeat(f, c.Count) : Mathf.Min(f, c.Count - 1.001f);
+            f = c.Loop ? Mathf.Repeat(f, c.Count) : Mathf.Clamp(f, 0f, c.Count - 1.001f);
             return c.Start + f;
         }
 
-        /// <summary>A looping clip at a cycle phase in [0, 1) (gaits follow the distance walked, not the clock).</summary>
+        /// <summary>A clip at a phase in [0, 1) (gaits follow the distance walked, not the clock; one-shots clamp).</summary>
         public float Cycle(Clip clip, float phase01)
         {
-            var c = Clips[(int)clip];
-            return c.Start + Mathf.Repeat(phase01, 1f) * c.Count;
+            var c = Clips[(int)Resolve(clip)];
+            if (c.Count <= 0) return 0;
+            float p = c.Loop ? Mathf.Repeat(phase01, 1f) : Mathf.Clamp(phase01, 0f, .999f);
+            return c.Start + p * c.Count;
+        }
+
+        /// <summary>
+        /// The instance colour for a soldier (docs/art/ANIMATION.md §4): frame A with weight 1 - w, frame B with weight
+        /// w, over the whole body or (upperOnly) only the bones in <see cref="UpperMask"/>. With w ≈ 0 it is the
+        /// plain encoding (rgb tint, alpha 2 + frame), so a figure that is not blending costs nothing extra in the shader.
+        /// </summary>
+        public static Vector4 Blend(Vector3 tint, float frameA, float frameB, float w, bool upperOnly)
+        {
+            if (w <= .004f) return new Vector4(tint.x, tint.y, tint.z, 2f + frameA);
+            int r = Mathf.Clamp(Mathf.RoundToInt(tint.x * 255f), 0, 255), g = Mathf.Clamp(Mathf.RoundToInt(tint.y * 255f), 0, 255),
+                b = Mathf.Clamp(Mathf.RoundToInt(tint.z * 255f), 0, 255);
+            float packed = r * 65536 + g * 256 + b;
+            float weight = Mathf.Clamp01(w);
+            return new Vector4(packed, -(2f + frameB), upperOnly ? 2f + weight : weight, 2f + frameA);
         }
 
         public void Dispose()

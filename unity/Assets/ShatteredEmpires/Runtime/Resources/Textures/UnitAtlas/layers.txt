@@ -1,0 +1,20 @@
+# Unit texture atlas layers (ModelLibrary: Texture2DArray _SE_UnitAtlas, one PNG per layer, all identical import settings).
+# Order is the array index; models name their layer, so reordering is safe.
+Tank
+Ifv
+Autonomous
+Howitzer
+Carrier
+ArmoredCar
+CargoTruck
+RocketTruck
+AirDefense
+Scout
+FieldGun
+Warthog
+Helicopter
+Bomber
+Infantry
+Base
+ReconDrone
+StrikeDrone

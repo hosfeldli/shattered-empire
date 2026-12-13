@@ -1,8 +1,8 @@
 import { N, T } from './constants.js';
 import { WEAPON_KEYS, WEAPONS, weaponVs as baseVs } from './weapons.js';
-import { ACTION_BUILDINGS, ACTION_UNITS, MISSILE_PROJECT, nukeFalloff, OUTPOST_TYPES } from './actionDefinitions.js';
+import { ACTION_BUILDINGS, ACTION_UNITS, MISSILE_PROJECT, nukeFalloff, nukeFlight, OUTPOST_TYPES } from './actionDefinitions.js';
 import { disk } from './hex.js';
-import { addCrater, addIntensity, addSmoke, addWreck, scarCover } from './battlefield.js';
+import { addCrater, addIntensity, addSmoke, addWreck, scarCover, smokeAt } from './battlefield.js';
 import { blastForest, blastTrees } from './shockwave.js';
 import { emit } from './combat.js';
 import { centerOf, distance, dxBetween, tileAt, trenchPosition, wrapX } from './actionNavigation.js';
@@ -14,10 +14,15 @@ import { firingSlot, garrisonRange, shelterBlast, sightFrom } from './actionGarr
 import { GARRISON } from './actionDefinitions.js';
 // 2026-11-20 per-building upgrades (BASE_MENU_REWORK.md): the mechanics' combat hooks
 import { afterFire, afterHit, blastRadius, fireMul, incoming, rofMul, salvoExtra, structureDef, suppressMul } from './actionUnitUpgrades.js';
+// 2026-12-12 troop micro behaviour (combat agent): postures, armour facing, blast reactions (behaviour.js)
+import { behaviourStep } from './behaviour.js';
+import { onBlastNear, postureDefence } from './infantryBehaviour.js';
+import { armourFacing, armourResult, faceTarget } from './vehicleBehaviour.js';
 
 const VID = Object.fromEntries(WEAPON_KEYS.map((key, index) => [key, index]));
 const unitOf = (obj) => obj?.isUnit ? ACTION_UNITS[obj.type] : null;
 const alive = (obj) => obj && obj.hp > 0;
+const NOT_AIR = Object.freeze({ air: false });   // Scale Phase 2 (perf, exact): the `{ air: false }` weaponVs reads, made once
 // W2 (2026-11-16): in the action ruleset small arms and machine guns also engage low-flying aircraft (helicopters,
 // drones) at a heavy penalty, so helicopters are no longer immune to everything but dedicated AA. The shared
 // WEAPONS table (legacy ruleset) is unchanged.
@@ -33,11 +38,14 @@ function attackRange(game, actor, def, target) {
 
 function hitChance(game, shooter, profile, target, range) {
   const d = unitOf(target);
-  if (!weaponVs(profile, d || { air: false })) return false;
+  if (!weaponVs(profile, d || NOT_AIR)) return false;
   const len = distance(shooter, target);
   if (len > range) return false;
   // 2026-11-19 minimum range (def.minRange, the missile battery): nothing inside the dead zone is engaged
   if (len < (unitOf(shooter)?.minRange || 0)) return false;
+  // smoke blinds both ways (round 2): sees() hides a unit in thick smoke from its rivals, and a direct-fire shooter in
+  // thick smoke cannot pick out a target beyond its own hex either (it used to fire out of the screen unseen)
+  if (!WEAPONS[profile].arc && shooter.tile !== target.tile && game.smoke?.size && smokeAt(game, shooter.tile) >= .55 && !unitOf(shooter)?.air && !d?.air) return false;   // (aircraft stand clear above it)
   return WEAPONS[profile].arc || unitOf(shooter)?.air || d?.air || game.nav.clearShot(sightFrom(game, shooter), target, towerOf(shooter));
 }
 // 2026-11-20: a raised gun tower (def.tower: its eye height) sees over low rises and over its own side's structures
@@ -49,6 +57,8 @@ function cover(game, target, source, indirect) {
   const tile = target.tile, w = game.world;
   let c = w.terr[tile] === T.FOREST ? (d.move === 'infantry' ? .22 : .09) : w.terr[tile] === T.HILLS ? .13 : 0;
   if (game.urban[tile] && d.move === 'infantry') c = Math.max(c, .18);
+  // rubble of a destroyed structure (game.ruins): broken walls and debris to fight from (2026-12-12)
+  if (d.move === 'infantry' && game.ruins?.has(tile)) c = Math.max(c, .3);
   if (d.move === 'infantry') {
     c = Math.max(c, scarCover(game, tile));
     const trench = trenchPosition(game, target, target.owner, .13);
@@ -62,18 +72,31 @@ function cover(game, target, source, indirect) {
     // tank or carrier (within half a hex, on the side away from the fire) take reduced fire.
     const armor = armorShield(game, target, source);
     if (armor) c = Math.max(c, indirect ? .12 : .34);
-    for (const b of game.obstaclesAtTile(tile)) if (b.done && game.allied(target.owner, b.owner) &&
-      ACTION_BUILDINGS[b.type].cover && distance(b, target) <= b.radius + .45) c = Math.max(c, ACTION_BUILDINGS[b.type].cover);
+    for (const b of game.obstaclesAtTile(tile)) {
+      if (!b.done) continue;
+      const bd = ACTION_BUILDINGS[b.type], gap = distance(b, target);
+      if (bd.cover && game.allied(target.owner, b.owner) && gap <= b.radius + .45) c = Math.max(c, bd.cover);
+      // 2026-12-12: any structure (anyone's) between the squad and a direct-fire shooter is a wall to crouch behind
+      else if (!indirect && gap <= b.radius + .3) {
+        const bx = dxBetween(target.x, b.x), bz = b.z - target.z, sx = dxBetween(target.x, source.x), sz = source.z - target.z;
+        if ((bx * sx + bz * sz) / ((Math.hypot(bx, bz) * Math.hypot(sx, sz)) || 1) > .45) c = Math.max(c, .3);
+      }
+    }
   }
   for (const s of game.sites) if (!s.slots && s.owner === target.owner && OUTPOST_TYPES[s.kind].cover && distance(s, target) <= s.radius + .45)
     c = Math.max(c, OUTPOST_TYPES[s.kind].cover);
   return c;
 }
 
+const SHIELD_NEAR = [];
+/** Cover a unit would have against fire from `source` (behaviour: infantry pick their posture from it). */
+export const coverAt = (game, u, source, indirect) => cover(game, u, source, indirect);
+const DENSITY_NEAR = [];
 const ARMOR = (d) => d && !d.air && (d.move === 'tracked' || d.move === 'wheeled') && d.cat !== 'artillery' && d.hp >= 150;
 function armorShield(game, unit, source) {
   const sx = dxBetween(unit.x, source.x), sz = source.z - unit.z, sl = Math.hypot(sx, sz) || 1;
-  for (const v of game.movers.query(unit.x, unit.z, .55, [])) {
+  // Scale Phase 2 (perf, exact): a reused result array (the loop runs no other movers query) instead of one per hit
+  for (const v of game.movers.query(unit.x, unit.z, .55, SHIELD_NEAR)) {
     if (v === unit || v.hp <= 0 || v.owner !== unit.owner || !ARMOR(ACTION_UNITS[v.type])) continue;
     const vx = dxBetween(unit.x, v.x), vz = v.z - unit.z, vl = Math.hypot(vx, vz);
     if (vl < .5 && (vx * sx + vz * sz) / (vl * sl || 1) > .55) return v;
@@ -93,6 +116,7 @@ export function structureArmour(target, weapon, kit) {
   return FORTIFIED_VS[weapon] ?? 1;
 }
 
+let BLAST_AIM = 0;   // the unit a resolving blast was aimed at (resolveProjectiles)
 export function damageActionTarget(game, target, source, amount, weapon, indirect = false, blast = 0) {
   if (!alive(target) || !game.hostile(source.owner, target.owner)) return;
   const d = unitOf(target), profile = WEAPONS[weapon];
@@ -100,7 +124,7 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
   if (!d && blast > 0 && target.garrison?.length) shelterBlast(game, target, source, amount, weapon, blast, damageActionTarget);
   // suppression (W3): every round that reaches a squad pins it a little, whether or not it hurts
   if (d?.move === 'infantry' && d.men > 1 && profile?.supp) suppress(target, game.time, profile.supp * (blast > 0 ? 1.5 : 1) * suppressMul(game, target, source));
-  let mult = profile ? weaponVs(weapon, d || { air: false }) : 1;
+  let mult = profile ? weaponVs(weapon, d || NOT_AIR) : 1;
   if (mult && target.mods) mult *= incoming(game, target, source, weapon);   // body armour, reactive armour, flares
   if (!mult) return;
   // the low, slow Warthog (def.aaVulnerable) takes extra damage from anti-aircraft weapons
@@ -111,11 +135,16 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
   else if (d?.move === 'infantry' && weapon === 'atgun') mult *= .58;
   if (!d) mult *= structureArmour(target, weapon, source.kit);
   if (d) mult *= 1 - cover(game, target, source, indirect);
+  // behaviour (2026-12-12): a squad's posture (prone, rushing) and where a round strikes a hull (front / side / rear)
+  if (d?.move === 'infantry') mult *= postureDefence(game, target, indirect, blast, source);
+  else if (d && !d.air) mult *= armourFacing(game, target, d, source, weapon, indirect);
+  const ar = d && !d.air && d.move !== 'infantry' ? armourResult() : 0;
+  if (d?.lowProfile && target.deployed) mult *= d.lowProfile;   // a set-up field gun, low behind its shield (2026-12-12)   // 1 bounced, 2 frontal / 3 flank penetration
   let damage = Math.max(1, Math.round(amount * mult - (d?.def || 0) * .20));
   // squads lose men one at a time, a hit killing at most its weapon's cap (actionUpgrades.squadHit, W3)
   if (d?.move === 'infantry' && d.men > 1 && damage > 0) {
     const shooter = game.units.get(source.id);
-    damage = squadHit(game, target, d, weapon, damage, blast, !!(shooter && ACTION_UNITS[shooter.type]?.vsInfantry));
+    damage = squadHit(game, target, d, weapon, damage, blast, !!(shooter && ACTION_UNITS[shooter.type]?.vsInfantry) && (!blast || target.id === BLAST_AIM));
   }
   if (damage <= 0) { target.lastCombat = game.time; return; }
   target.hp = Math.max(0, target.hp - damage);
@@ -131,10 +160,11 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
       if (game.civs[source.owner]) game.civs[source.owner].kills++;
       const unit = game.units.get(source.id);
       if (unit) unit.kills++;
-      if (!d.air || target.z >= 0) addWreck(game, tile, target.type, target.owner, { x: target.x, z: target.z, yaw: target.yaw, air: d.air });
-      emit(game, { k: 'kill', a: source.tile, b: tile, s: source.id, t: target.id, ow: target.owner, ty: target.type, bx: target.x, bz: target.z });
-    } else if (damage >= 6 && (game.tickN + target.id) % 3 === 0)
-      emit(game, { k: 'hit', a: source.tile, b: tile, s: source.id, t: target.id, w: VID[weapon], d: damage, bx: target.x, bz: target.z });
+      const dv = deathVariant(d, profile, weapon, blast, damage, target.maxHp, ar);
+      if (!d.air || target.z >= 0) addWreck(game, tile, target.type, target.owner, { x: target.x, z: target.z, yaw: target.yaw, air: d.air, burn: WRECK_BURN[dv] });
+      emit(game, { k: 'kill', a: source.tile, b: tile, s: source.id, t: target.id, ow: target.owner, ty: target.type, bx: target.x, bz: target.z, dv });
+    } else if ((damage >= 6 || ar === 1) && (game.tickN + target.id) % 3 === 0)
+      emit(game, { k: 'hit', a: source.tile, b: tile, s: source.id, t: target.id, w: VID[weapon], d: damage, bx: target.x, bz: target.z, ar: ar || undefined });
   } else {
     if (target.hp < target.maxHp * .35) target.fire = Math.max(target.fire, 9);
     emit(game, { k: 'bhit', a: source.tile, b: tile, s: source.id, t: target.id, d: damage, bx: target.x, bz: target.z, o: target.hp <= 0 ? 'destroyed' : 'damaged' });
@@ -143,11 +173,29 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
   addIntensity(game, tile, Math.min(6, damage * .045));
 }
 
+// ---- Death variants (2026-12-12, combat: "varied deaths"). The kill event's `dv` picks the death the client plays:
+// 0 shot down (small arms), 1 thrown by a blast, 2 burning (a penetrated vehicle brews up), 3 crushed (reserved: run over),
+// 4 catastrophic (turret pop / ammo cook-off: a heavy overkill, a flank penetration by a heavy round, a bomb or missile).
+// The wreck's burn time follows it (seconds of fire and smoke on the client).
+export const DV = { SHOT: 0, BLAST: 1, BURN: 2, CRUSH: 3, CATASTROPHIC: 4 };
+const WRECK_BURN = [30, 35, 60, 20, 90];
+const HEAVY_KILL = new Set(['bombs', 'warhead', 'missile', 'drone_strike']);
+function deathVariant(d, profile, weapon, blast, damage, maxHp, ar) {
+  if (d.move === 'infantry') return blast > 0 || (profile?.he || 0) >= 1 ? DV.BLAST : DV.SHOT;
+  if (d.air) return DV.BLAST;
+  if (HEAVY_KILL.has(weapon) || damage >= maxHp * .45 || ar === 3 && (profile?.pen || 0) >= 16) return DV.CATASTROPHIC;
+  if (ar >= 2 || (profile?.pen || 0) >= 12) return DV.BURN;
+  return blast > 0 ? DV.BLAST : DV.BURN;
+}
+
 function projectile(game, shooter, target, weapon, damage, radius = null) {
   const w = WEAPONS[weapon], index = VID[weapon];
   const flight = (w?.flight || .7) + Math.min(.65, distance(shooter, target) * .04);
   const id = game.id_();
   const point = { x: target.x, z: target.z };
+  // 2026-12-12 (counter web): direct-fire gunners lead a moving ground target (its velocity over the flight time); aimed at
+  // where it stood, AT rounds flew behind tanks charging at them and most missed
+  if (!w?.arc && !w?.guided && target.isUnit && (target.vx || target.vz) && !unitOf(target)?.air) { point.x = wrapX(point.x + target.vx * flight); point.z += target.vz * flight; }
   const t = tileAt(point.x, point.z);
   if (t < 0) return;
   game.projectiles.set(id, {
@@ -220,16 +268,83 @@ export function bombard(game, shooter, point, bonus = 1) {
   shooter.lastCombat = game.time;
 }
 
+// 2026-12-13 (nuke pass, docs/balance/NUKE.md): a launch is a global event. Every player hears of it at once; the
+// players with anything inside the blast (plus anyone who sees the aim point) are warned of the target and see it on
+// the map (snapshot `ms`, p.warn) for the whole 18-26 s flight. Interception is decided at MISSILE_PROJECT.decide of
+// the flight (p.mint null until then), so air defence moved under the path in time counts. AI players scatter.
 export function launchStrategic(game, b, point) {
-  const id = game.id_();
-  const flight = 5 + distance(b, point) * .09;
+  const M = MISSILE_PROJECT, id = game.id_();
+  const flight = nukeFlight(distance(b, point));
   const t = tileAt(point.x, point.z);
+  const warn = strategicWarned(game, b.owner, point);
   game.projectiles.set(id, { id, owner: b.owner, shooter: b.id, from: b.tile, ax: b.x, az: b.z, to: t, ...point,
-    strategic: true, weapon: 'warhead', damage: MISSILE_PROJECT.damage, radius: MISSILE_PROJECT.radius, arrive: game.time + flight, target: 0 });
+    strategic: true, weapon: 'warhead', damage: M.damage, radius: M.radius, arrive: game.time + flight, target: 0,
+    at: game.time, land: game.time + flight, decide: game.time + flight * M.decide, mint: null, warn });
   emit(game, { k: 'launch', a: b.tile, b: t, s: b.id, ax: b.x, az: b.z, bx: point.x, bz: point.z, f: flight, w: VID.warhead });
-  for (const civ of game.civs) if (civ.visible[t] || civ.id === b.owner)
-    game.notify(civ.id, 'Strategic missile inbound.', { kind: 'warning', tile: t, level: 'critical' });
-  armIntercept(game, game.projectiles.get(id), game.time);
+  const secs = Math.round(flight);
+  for (const civ of game.civs) {
+    if (!civ.alive || civ.horde) continue;
+    if (civ.id === b.owner) game.notify(civ.id, `Strategic missile launched. Impact in ${secs} s.`, { kind: 'warning', tile: t, level: 'critical' });
+    else if (warn.includes(civ.id)) game.notify(civ.id, `NUCLEAR MISSILE INBOUND: impact in ${secs} s. Scatter your forces from the marked zone.`, { kind: 'warning', tile: t, level: 'critical' });
+    else game.notify(civ.id, 'Strategic missile launch detected.', { kind: 'warning', tile: b.tile, level: 'critical' });
+  }
+  strategicDodge(game, game.projectiles.get(id));
+}
+
+/** Civs (other than the launcher) with a unit or structure within the blast radius + 3 of `point`, or eyes on it. */
+function strategicWarned(game, owner, point) {
+  const out = [], t = tileAt(point.x, point.z);
+  for (const v of game.targets.query(point.x, point.z, MISSILE_PROJECT.radius + 3, [])) if (v.owner !== owner && v.owner >= 0 && !out.includes(v.owner) && alive(v)) out.push(v.owner);
+  for (const civ of game.civs) if (civ.id !== owner && !out.includes(civ.id) && civ.visible?.[t]) out.push(civ.id);
+  return out.sort((a, b) => a - b);
+}
+
+/** AI players scatter their ground troops out of an inbound strike (at launch, and again at the decision point). */
+function strategicDodge(game, p) {
+  const R = MISSILE_PROJECT.radius, sectors = new Map();
+  for (const u of game.units.values()) {
+    const civ = game.civs[u.owner];
+    if (!civ || civ.human || civ.horde || u.auto || u.inside || u.owner === p.owner || !game.hostile(p.owner, u.owner)) continue;
+    const d = ACTION_UNITS[u.type];
+    if (d.air) continue;
+    const dx = dxBetween(p.x, u.x), dz = u.z - p.z;
+    if (dx * dx + dz * dz > (R + 1) ** 2) continue;
+    const s = (Math.round(Math.atan2(dz, dx) / (Math.PI / 3)) + 6) % 6, key = u.owner * 8 + s;
+    (sectors.get(key) || sectors.set(key, []).get(key)).push(u.id);
+  }
+  for (const [key, ids] of [...sectors].sort((a, b) => a[0] - b[0])) {
+    const a = (key % 8) * Math.PI / 3, point = { x: wrapX(p.x + Math.cos(a) * (R + 3)), z: p.z + Math.sin(a) * (R + 3) };
+    game.command(Math.floor(key / 8), { c: 'move', units: ids, point });
+  }
+}
+
+/** The deferred interception decision (MISSILE_PROJECT.decide of the flight); a kill happens at MISSILE_DEFENSE.at. */
+function decideStrategic(game, p) {
+  const v = interceptMissile(game, p);
+  p.mint = 0;
+  strategicDodge(game, p);
+  if (!v) return;
+  const k = MISSILE_DEFENSE.at, ix = wrapX(p.ax + dxBetween(p.ax, p.x) * k), iz = p.az + (p.z - p.az) * k;
+  p.mint = { by: v.id, x: ix, z: iz, vx: v.x, vz: v.z };
+  p.arrive = p.at + (p.arrive - p.at) * k;
+}
+
+// Fallout (2026-12-13): game.fallout (the legacy Map, saved by persist.js) holds, per detonation, [x, z, until, owner].
+// Once a second every hostile ground unit outside a structure within falloutRadius loses falloutDps of its max HP, fading
+// to nothing by `until` (armour's def subtracts, so vehicles barely notice; squads lose men).
+const FALLOUT_NEAR = [];
+function falloutStep(game) {
+  const M = MISSILE_PROJECT;
+  for (const [key, z] of game.fallout) {
+    const [x, zz, until, owner] = z;
+    if (game.time >= until) { game.fallout.delete(key); continue; }
+    const fade = (until - game.time) / M.fallout, source = { id: 0, owner, tile: tileAt(x, zz), x, z: zz };
+    for (const v of game.targets.query(x, zz, M.falloutRadius, FALLOUT_NEAR)) {
+      if (!v.isUnit || v.inside || unitOf(v)?.air || !alive(v) || !game.hostile(owner, v.owner)) continue;
+      if (Math.hypot(dxBetween(x, v.x), v.z - zz) > M.falloutRadius) continue;
+      damageActionTarget(game, v, source, v.maxHp * M.falloutDps * fade, 'fallout', true, 0);
+    }
+  }
 }
 
 // ---- Strategic blast (2026-11-19, docs/gameplay-overhaul/NUKES.md) ----
@@ -253,7 +368,8 @@ function strategicBlast(game, aim, source, near) {
   for (const { v, f } of hit) {
     if (!alive(v) || (v.isUnit ? !game.units.has(v.id) : !game.buildings.has(v.id))) continue;   // gone with its headquarters
     if (v.isUnit) { damageActionTarget(game, v, source, M.damage * f, 'warhead', true, M.radius); continue; }
-    const share = isHeadquarters(v) ? M.hq : M.structure;
+    // 2026-12-13: fortified structures other than the headquarters (bunkers, forts, AA, the silo) are hardened
+    const share = isHeadquarters(v) ? M.hq : M.structure * (ACTION_BUILDINGS[v.type]?.armor === 'fortified' ? M.hardened : 1);
     damageActionTarget(game, v, source, (v.maxHp || v.hp) * share * f, 'warhead', true, M.radius);
     const site = game.siteById?.get(v.site);
     if (site && isHeadquarters(v) && game.civs[v.owner] && !struck.has(site.id)) {
@@ -282,6 +398,7 @@ function strategicGround(game, t, aim) {
 
 function resolveProjectiles(game, near) {
   for (const p of game.projectiles.values()) {
+    if (p.mint === null && p.decide <= game.time) decideStrategic(game, p);   // 2026-12-13: the deferred interception decision
     if (p.arrive > game.time + .00001) continue;
     game.projectiles.delete(p.id);
     // §44: a missile shot down at launch-time decision ends here, short of its target
@@ -305,8 +422,19 @@ function resolveProjectiles(game, near) {
       for (const v of game.targets.query(aim.x, aim.z, p.radius + .57, near)) {
         if (unitOf(v)?.air || !alive(v)) continue;
         const range = Math.max(0, distance(aim, v) - v.radius);
-        if (range > p.radius) continue;
-        damageActionTarget(game, v, source, p.damage * (1 - range / p.radius * .66), p.weapon, true, p.radius);
+        const squad = v.isUnit && ACTION_UNITS[v.type].move === 'infantry';
+        // behaviour: a squad the blast misses narrowly still hits the dirt (onBlastNear); one it hits reacts if it lives
+        if (range > p.radius) { if (squad) onBlastNear(game, v, aim, p.radius, source); continue; }
+        // 2026-12-12 (counter web): a squad the round was not aimed at is caught by the edge of the blast only: the lethal core
+        // over it shrinks with its distance (killCap reads the radius), and a tank's HE kill floor is for the aimed squad alone
+        BLAST_AIM = p.target;
+        const edge = squad && v.id !== p.target ? Math.max(.08, p.radius - range) : p.radius;
+        // a direct-fire round's blast (a tank's HE) only sprays fragments over vehicles and guns it was not aimed at
+        // (and it strikes hulls from the side it was fired from, not from above: indirect only for arcing fire; it was
+        // always true, so every tank round met the thin roof armour of the tank it hit)
+        const frag = !w.arc && v.isUnit && !squad && v.id !== p.target ? .25 : 1;
+        damageActionTarget(game, v, source, p.damage * frag * (1 - range / p.radius * .66), p.weapon, !!w.arc, edge);
+        if (squad && alive(v)) onBlastNear(game, v, aim, p.radius, source);
       }
     } else if (alive(target) && distance(aim, target) <= target.radius + .32)
       damageActionTarget(game, target, source, p.damage, p.weapon, !!w.arc);
@@ -318,12 +446,14 @@ function resolveProjectiles(game, near) {
     if (p.radius > 0 || ['cannon', 'atgun', 'fortgun', 'rockets'].includes(p.weapon))
       addCrater(game, t, p.strategic ? 2.6 : p.radius > .6 ? .63 : p.radius > 0 ? .4 : .26, p.strategic ? 'strategic' : p.weapon === 'mortar' ? 'mortar' : p.weapon === 'bombs' ? 'bomb' : p.weapon === 'missile' ? 'missile' : 'shell',
         { x: dxBetween(ctr.x, aim.x), z: aim.z - ctr.z });
-    if (p.radius > 0) addSmoke(game, t, p.strategic ? .89 : .36, p.strategic ? 50 : 13);
+    // round 2: a direct-fire round's burst (tank HE, ATGM) leaves a thin, short puff; a few of them used to screen the hex
+    // they hit (.55 hides a unit), so the more a target was hit the less its attackers could see it
+    if (p.radius > 0) addSmoke(game, t, p.strategic ? .89 : w.arc ? .36 : .18, p.strategic ? 50 : w.arc ? 13 : 7);
     // effects pass (2026-11-18): a warhead flattens the forest in its core and fells more along its height-aware
     // shock front (shockwave.js); a heavy conventional blast may fell the forest on the hex it hits
     if (p.strategic) blastForest(game, aim.x, aim.z);
     else if (p.radius > 0) blastTrees(game, t, p.radius, aim.x, aim.z);
-    if (p.strategic) { strategicGround(game, t, aim); continue; }
+    if (p.strategic) { strategicGround(game, t, aim); game.fallout?.set(p.id, [aim.x, aim.z, game.time + MISSILE_PROJECT.fallout, p.owner]); continue; }
     if (p.radius >= 1.0) {
       game.roads.damageTile(t, 16, game.rng, .7);
       game.nav.invalidate();
@@ -385,6 +515,26 @@ function fire(game, actor, def, target) {
 // the nearest (one spatial query, only while the gun is ready). Hold fire silences it unless the unit is attacking
 // infantry by order. Event: an ordinary 'fire' (hitscan) with w = the coax weapon index.
 const COAX = VID.coax;
+// Scale Phase 2 (perf, exact): the hostile-side scans below (coax, ATGM, nearestHostile) read only the other sides of the
+// target index (TargetIndex.hostileQuery with SpatialIndex.read's position test), into a reused array per caller instead
+// of a fresh `[]`. Every entry they skip is on the actor's own side (same team, or the same negative owner), which
+// game.hostile() rejects before any other test, so every test that ran on a hostile entry (sees() included: camouflage
+// stamps hiddenAt there) still runs on it, with the same result. The pick is the lowest score, ties to the lowest rank
+// (the entry's position in query()'s order), which is the entry the old `<` walk over query() kept. hostileRanks[i] is
+// out[i]'s rank (null: no side index, ranks are positions). Callers read it before any other query.
+let hostileRanks = null;
+const COAX_NEAR = [], ATGM_NEAR = [], HOSTILE_NEAR = [];
+function hostileNear(game, actor, x, z, r, out) {
+  const ix = game.targets;
+  if (!ix.hostileQuery) { hostileRanks = null; return ix.query(x, z, r, out); }
+  const side = ix.sideOf(actor.owner);
+  // Scale Phase 2, round 2 (exact): no other side's entry within reach this tick (targetIndex quietAround): the empty
+  // result hostileQuery would give, without reading the cells
+  if (ix.quietAround?.(x, z, r, side)) { out.length = 0; ix.ranks.length = 0; hostileRanks = ix.ranks; return out; }
+  ix.hostileQuery(x, z, r, out, side, true);
+  hostileRanks = ix.ranks;
+  return out;
+}
 function coaxStep(game, u, def) {
   const spec = def.coax;
   if ((u.coaxReady || 0) > game.time || (game.tickN + u.id) % 3 !== 1) return;
@@ -395,11 +545,15 @@ function coaxStep(game, u, def) {
   let pick = main && usable(main) ? main : null;
   if (!pick && stanceOf(u) === 'holdFire' && !(u.goal && u.mode === 'assault')) return;
   if (!pick) {
-    let best = Infinity;
-    for (const v of game.targets.query(u.x, u.z, spec.range + .2, [])) {
+    // Scale Phase 2 (perf, exact): other sides only (hostileNear); same tests on every hostile entry, nearest wins and a
+    // tie goes to the entry the full query listed first (its rank), as walking query() with `<` did
+    let best = Infinity, bestRank = Infinity;
+    const list = hostileNear(game, u, u.x, u.z, spec.range + .2, COAX_NEAR), ranks = hostileRanks;
+    for (let i = 0; i < list.length; i++) {
+      const v = list[i], rank = ranks ? ranks[i] : i;
       if (!v.isUnit || !usable(v)) continue;
       const d = distance(u, v);
-      if (d < best) { best = d; pick = v; }
+      if (d < best || d === best && pick && rank < bestRank) { best = d; pick = v; bestRank = rank; }
     }
   }
   if (!pick) return;
@@ -421,11 +575,14 @@ export function fireAtgm(game, actor, def, target) {
   const usable = (v) => alive(v) && game.hostile(actor.owner, v.owner) && atgmTarget(v) && distance(actor, v) <= spec.range && game.sees(civ, v) && game.nav.clearShot(actor, v);
   let pick = usable(target) ? target : null;
   if (!pick) {
-    let score = Infinity;
-    for (const v of game.targets.query(actor.x, actor.z, spec.range, [])) {
+    // Scale Phase 2 (perf, exact): other sides only, ties to the lower rank (see hostileNear)
+    let score = Infinity, bestRank = Infinity;
+    const list = hostileNear(game, actor, actor.x, actor.z, spec.range, ATGM_NEAR), ranks = hostileRanks;
+    for (let i = 0; i < list.length; i++) {
+      const v = list[i], rank = ranks ? ranks[i] : i;
       if (!usable(v)) continue;
       const s = distance(actor, v) + (v.isUnit ? 0 : 1.5);   // armour first, then bunkers
-      if (s < score) { score = s; pick = v; }
+      if (s < score || s === score && pick && rank < bestRank) { score = s; pick = v; bestRank = rank; }
     }
   }
   if (!pick) return;
@@ -452,7 +609,9 @@ function seekCover(game, u, target) {
   const score = (p) => {
     const range = distance(p, target);
     if (range > def.range || range < (infantry ? .38 : .7) || !game.nav.clearShot(p, target)) return -100;
-    const density = game.movers.query(p.x, p.z, .42, []).filter((v) => v.id !== u.id && game.allied(v.owner, u.owner)).length;
+    // squads spread out: fewer friendly bodies near a spot score higher (a counting loop over a reused array)
+    let density = 0;
+    for (const v of game.movers.query(p.x, p.z, .42, DENSITY_NEAR)) if (v.id !== u.id && game.allied(v.owner, u.owner)) density++;
     return cover(game, { ...u, ...p, tile: tileAt(p.x, p.z) }, target, false) * 2 - density * .20
       - Math.abs(range - def.range * .76) * .12 - distance(u, p) * .06;
   };
@@ -485,8 +644,14 @@ function seekCover(game, u, target) {
   u.goal = best; u.path = path; u.blocked = 0; u.coverAnchor = anchor;
 }
 
+// Round 3 (balance and AI, 2026-12-13): AI focus fire by difficulty. An AI-owned shooter choosing its own target prefers a
+// damaged one (score - focus x the share of health lost), so its units finish what they hit instead of spreading their
+// fire. Humans and the Blight 0 (their acquisition is unchanged); set per tick in actionCombat (no per-shot lookup).
+const FOCUS = { easy: 0, normal: .25, hard: .55, expert: .7, brutal: .8 };
+const focusBy = new Float64Array(256);
 function acquire(game, actor, def, near) {
   const civ = game.civs[actor.owner];
+  const focus = actor.owner >= 0 && actor.owner < 256 ? focusBy[actor.owner] : 0;
   const range = def.range + structureRange(actor) + garrisonRange(actor) + (def.ability === 'intercept' && actor.abilityUntil > game.time ? 1.7 : .45);
   let best = null, score = Infinity, bestRank = Infinity;
   const profile = WEAPONS[def.weapon];
@@ -495,6 +660,9 @@ function acquire(game, actor, def, near) {
   // score is worked out first, and a candidate that cannot beat the best so far is skipped before the visibility, range
   // and line-of-sight checks (all side-effect free). The target chosen is the same as walking the full list.
   const ix = game.targets, side = ix.hostileQuery ? ix.sideOf(actor.owner) : undefined;
+  // Scale Phase 2, round 2 (exact): nothing of another side within reach this tick: no candidate, so no target (and no
+  // sees() call, as before)
+  if (side !== undefined && ix.quietAround?.(actor.x, actor.z, range, side)) return null;
   const list = side !== undefined ? ix.hostileQuery(actor.x, actor.z, range, near, side) : ix.query(actor.x, actor.z, range, near);
   const ranks = side !== undefined ? ix.ranks : null;
   for (let i = 0; i < list.length; i++) {
@@ -502,7 +670,8 @@ function acquire(game, actor, def, near) {
     if (!alive(v) || !game.hostile(actor.owner, v.owner)) continue;
     const targetDef = unitOf(v), armored = targetDef?.move === 'tracked' || targetDef?.move === 'wheeled';
     const counter = targetDef?.air ? weaponVs(def.weapon, targetDef) * .20 : armored && profile?.vsArmor >= 1.1 ? .48 : 0;
-    const d = distance(actor, v) + (targetDef ? 0 : .31) - counter - (v.id === actor.target ? .26 : 0) - (v.hp < 20 ? .18 : 0);
+    const d = distance(actor, v) + (targetDef ? 0 : .31) - counter - (v.id === actor.target ? .26 : 0) - (v.hp < 20 ? .18 : 0) -
+      (focus > 0 && v.maxHp > 0 ? focus * (1 - v.hp / v.maxHp) : 0);
     if (!(d < score || (d === score && rank < bestRank))) continue;
     if (!game.sees(civ, v)) continue;
     const r = attackRange(game, actor, def, v);
@@ -575,12 +744,15 @@ function manTrenches(game) {
 const PURSUIT_LEASH = 4.5;
 function nearestHostile(game, u, def, radius) {
   const civ = game.civs[u.owner];
-  let best = null, score = Infinity;
-  for (const v of game.targets.query(u.x, u.z, radius, [])) {
-    if (!alive(v) || !game.hostile(u.owner, v.owner) || !game.sees(civ, v) || !weaponVs(def.weapon, unitOf(v) || { air: false })) continue;
+  let best = null, score = Infinity, bestRank = Infinity;
+  // Scale Phase 2 (perf, exact): other sides only, ties to the lower rank (see hostileNear)
+  const list = hostileNear(game, u, u.x, u.z, radius, HOSTILE_NEAR), ranks = hostileRanks;
+  for (let i = 0; i < list.length; i++) {
+    const v = list[i], rank = ranks ? ranks[i] : i;
+    if (!alive(v) || !game.hostile(u.owner, v.owner) || !game.sees(civ, v) || !weaponVs(def.weapon, unitOf(v) || NOT_AIR)) continue;
     if (def.defensiveOnly && !v.isUnit) continue;
     const d = distance(u, v) + (v.isUnit ? 0 : .6);
-    if (d < score) { score = d; best = v; }
+    if (d < score || d === score && best && rank < bestRank) { score = d; best = v; bestRank = rank; }
   }
   return best;
 }
@@ -642,14 +814,17 @@ function pendingBombard(game, u, def) {
 }
 
 export function actionCombat(game) {
+  for (const c of game.civs) if (c.id >= 0 && c.id < 256) focusBy[c.id] = c.human || c.horde ? 0 : FOCUS[c.difficulty] || 0;
   manTrenches(game);
   const near = [];
   game.targets.clear();
   for (const u of game.units.values()) if (!u.inside) game.targets.add(u);   // W4: occupants are not targets
   for (const b of game.buildings.values()) game.targets.add(b);
+  behaviourStep(game);   // 2026-12-12: time-sliced posture decisions (behaviour.js), before anyone fires this tick
   const tm = game.tm, t0 = tm ? performance.now() : 0;   // Pass 7 diagnostics: projectile sub-timing for telemetry
   resolveProjectiles(game, near);
   if (tm) tm.span('combat.projectiles', performance.now() - t0);
+  if (game.fallout?.size && game.tickN % 10 === 0) falloutStep(game);   // 2026-12-13: strategic fallout, once a second
   for (const u of game.units.values()) {
     const def = ACTION_UNITS[u.type];
     if (u.inside) { garrisonShot(game, u, def, near); continue; }
@@ -678,7 +853,8 @@ export function actionCombat(game) {
     if (!target && (stanceOf(u) !== 'holdFire' || u.goal && u.mode === 'assault')) target = acquire(game, u, def, near);
     u.target = target?.id || 0;
     if (target) {
-      if (!u.goal && !def.air) u.yaw = Math.atan2(dxBetween(u.x, target.x), target.z - u.z);
+      // behaviour: infantry and guns turn bodily; a turreted vehicle keeps its hull angled and lets the turret traverse
+      if (!u.goal && !def.air) { if (def.move === 'infantry') u.yaw = Math.atan2(dxBetween(u.x, target.x), target.z - u.z); else if (faceTarget(game, u, def, target) === false) continue; }
       // Mortars and towed guns halt (unitMotion holds them while a target is in range), set up, then fire.
       if (def.setup && !u.deployed) {
         if (!u.setupUntil) u.setupUntil = game.time + def.setup;
@@ -709,6 +885,6 @@ export function actionCombat(game) {
 export function canEngage(unit, target) {
   const def = ACTION_UNITS[unit.type];
   if (def.defensiveOnly && (!target.isUnit || distance(unit, target) > def.range + .4)) return false;
-  return !!def.weapon && !!weaponVs(def.weapon, unitOf(target) || { air: false });
+  return !!def.weapon && !!weaponVs(def.weapon, unitOf(target) || NOT_AIR);
 }
 

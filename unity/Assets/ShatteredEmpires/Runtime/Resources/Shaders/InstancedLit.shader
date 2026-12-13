@@ -11,6 +11,7 @@ Shader "SE/InstancedLit"
         _Cull ("Cull", Float) = 2
         _LeavesTex ("Leafy branch cutout", 2D) = "white" {}
         _Skinned ("Skinned (bone animation texture)", Float) = 0
+        _SE_UpperMask ("Upper-body bone mask (skinned blends)", Float) = 0
         _ZTest ("ZTest (forward pass; 4 = LessEqual, 8 = Always for map markers)", Float) = 4
     }
     SubShader
@@ -29,6 +30,11 @@ Shader "SE/InstancedLit"
             float4 color;  // rgb albedo, a = emission
         };
         StructuredBuffer<SEInstance> _Instances;
+        // GPU culling (client-perf, Runtime/Rendering/GpuCulling.cs): an indirect draw reads its instances through the
+        // visible-index list written by SECull.compute (x = 1: use it, y = this list's first element); otherwise id as is
+        StructuredBuffer<uint> _SE_Visible;
+        float4 _SE_VisibleParams;
+        uint SE_InstanceIndex(uint id) { return _SE_VisibleParams.x > .5 ? _SE_Visible[(uint)_SE_VisibleParams.y + id] : id; }
         float4 _SE_ImageOffset;   // x: world-wrap image shift for this draw
         float _Gloss;
         float _Surface;
@@ -45,22 +51,90 @@ Shader "SE/InstancedLit"
             int x = bone * 3;
             return float3x4(_SE_AnimTex.Load(int3(x, frame, 0)), _SE_AnimTex.Load(int3(x + 1, frame, 0)), _SE_AnimTex.Load(int3(x + 2, frame, 0)));
         }
-        void SE_Skin(float frame, float bone, inout float3 p, inout float3 n)
+        // Two-pose blends (docs/art/ANIMATION.md §4, 2026-12-12): when the instance colour's g is negative, r is the
+        // tint packed as R8*65536 + G8*256 + B8, -g is 2 + frame B, and b is B's weight over the whole body (0..1) or,
+        // as 2 + weight, over the upper-body bones only (_SE_UpperMask, from the bake). The legacy encoding is unchanged.
+        float _SE_UpperMask;
+        float3x4 SE_FrameMatrix(int bone, float frame)
         {
             int f0 = (int)floor(frame); float t = frame - f0;
-            int b = (int)(bone + .5);
-            float3x4 m = SE_BoneMatrix(b, f0) * (1 - t) + SE_BoneMatrix(b, f0 + 1) * t;
+            return SE_BoneMatrix(bone, f0) * (1 - t) + SE_BoneMatrix(bone, f0 + 1) * t;
+        }
+        // Smooth skinning (art, 2026-12-12, tools/blender/se_skin.py): uv0.y = 0 keeps the vertex rigid to bone uv0.x;
+        // otherwise floor(uv0.y) - 1 is a second bone and frac(uv0.y) its weight (<= .5), blended linearly with the first.
+        void SE_Skin(float frame, float2 bone, inout float3 p, inout float3 n)
+        {
+            float3x4 m = SE_FrameMatrix((int)(bone.x + .5), frame);
+            if (bone.y >= 1)
+            {
+                float w2 = frac(bone.y);
+                m = m * (1 - w2) + SE_FrameMatrix((int)bone.y - 1, frame) * w2;
+            }
+            p = mul(m, float4(p, 1));
+            n = mul((float3x3)m, n);
+        }
+        float3x4 SE_PoseBlend(int b, float frameA, float frameB, float wb)
+        {
+            bool upperOnly = wb >= 1.5;
+            float w = saturate(upperOnly ? wb - 2 : wb);
+            if (upperOnly && ((((uint)(_SE_UpperMask + .5)) >> (uint)b) & 1u) == 0u) w = 0;
+            float3x4 m = SE_FrameMatrix(b, frameA);
+            if (w > 0) m = m * (1 - w) + SE_FrameMatrix(b, frameB) * w;
+            return m;
+        }
+        void SE_SkinBlend(float frameA, float frameB, float wb, float2 bone, inout float3 p, inout float3 n)
+        {
+            float3x4 m = SE_PoseBlend((int)(bone.x + .5), frameA, frameB, wb);
+            if (bone.y >= 1)
+            {
+                float w2 = frac(bone.y);
+                m = m * (1 - w2) + SE_PoseBlend((int)bone.y - 1, frameA, frameB, wb) * w2;
+            }
             p = mul(m, float4(p, 1));
             n = mul((float3x3)m, n);
         }
 
+        // Per-man variety (art 2026-12-13, docs/art/ANIMATION.md §4b, tools/blender/se_soldier.py VARIANT). The seed is the
+        // man's height-to-build ratio, which AddRigged snaps to 1/2000 steps, so it is stable under any rotation and needs no
+        // extra instance data. A skinned vertex's colour alpha below 1 carries a code = mode * 32 + bit: mode 0 shows the
+        // part when the bit is set, 1 hides it, 2 turns the uniform to skin (rolled sleeves), 3 stubble, 4 alternate kit
+        // colour. A hidden part collapses to its bone's origin (zero-area triangles).
+        uint SE_Hash(uint h) { h = h * 747796405u + 2891336453u; h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u; return (h >> 22u) ^ h; }
+        uint SE_ManSeed(uint id)
+        {
+            SEInstance inst = _Instances[SE_InstanceIndex(id)];
+            float sx = length(float3(inst.row0.x, inst.row1.x, inst.row2.x)), sy = length(float3(inst.row0.y, inst.row1.y, inst.row2.y));
+            return SE_Hash((uint)floor(sy / max(sx, 1e-6) * 2000.0));
+        }
+        float SE_ManRandom(uint seed, uint k) { return (SE_Hash(seed + k * 2654435769u) & 65535u) / 65536.0; }
+        // odds of each bit: no glasses (hide), goggles, rolled sleeves, grenade pouches, no bedroll (hide), stubble, scarf,
+        // no knee pads (hide), ranger-green pouches
+        static const float SE_VariantOdds[9] = { .6, .35, .35, .5, .4, .45, .3, .2, .4 };
+        // returns the mode (0-4, 7 = no code) and whether its bit is set for this man; collapses hidden parts
+        uint SE_Variant(uint id, float alpha, inout float3 positionOS, out bool on, out uint seed)
+        {
+            on = false; seed = 0;
+            if (_Skinned < .5 || alpha > .998) return 7u;
+            uint code = (uint)(alpha * 255 + .5), mode = code >> 5, bit = code & 31u;
+            seed = SE_ManSeed(id);
+            on = SE_ManRandom(seed, bit + 1u) < SE_VariantOdds[min(bit, 8u)];
+            if (mode == 0u && !on || mode == 1u && on) positionOS = 0;
+            return mode;
+        }
+
         void SE_InstanceTransform(uint id, float3 positionOS, float3 normalOS, float2 uv, out float3 positionWS, out float3 normalWS, out float4 color)
         {
-            SEInstance inst = _Instances[id];
+            SEInstance inst = _Instances[SE_InstanceIndex(id)];
             float4 instanceColor = inst.color;
             if (_Skinned > .5 && instanceColor.a >= 1.5)
             {
-                SE_Skin(instanceColor.a - 2, uv.x, positionOS, normalOS);
+                if (instanceColor.g < 0)
+                {
+                    uint packed = (uint)(instanceColor.r + .5);
+                    SE_SkinBlend(instanceColor.a - 2, -instanceColor.g - 2, instanceColor.b, uv, positionOS, normalOS);
+                    instanceColor.rgb = float3((packed >> 16) & 255u, (packed >> 8) & 255u, packed & 255u) / 255.0;
+                }
+                else SE_Skin(instanceColor.a - 2, uv, positionOS, normalOS);
                 instanceColor.a = 0;
             }
             float3x4 m = float3x4(inst.row0, inst.row1, inst.row2);
@@ -69,9 +143,15 @@ Shader "SE/InstancedLit"
             {
                 float h = max(0.0, positionOS.y);
                 float phase = dot(float2(inst.row0.w, inst.row2.w), float2(.74, 1.21));
-                float gust = .55 + .45 * sin(_Time.y * .63 + phase * .37);
-                float sway = sin(_Time.y * 1.8 + phase) * .7 + sin(_Time.y * 3.7 + phase * 1.43) * .3;
                 float2 wind = _SE_Wind.xy / max(.15, length(_SE_Wind.xy));
+                // gust fronts (weather pass, 2026-12-12): bands of stronger wind roll downwind across the field, so
+                // neighbouring trees bow together and the wave visibly travels; their strength follows the eased gust
+                // (_SE_Wind.w, stronger in storms)
+                float along = dot(positionWS.xz, wind);
+                float front = .5 + .5 * sin(along * .32 - _Time.y * (1.1 + min(_SE_Wind.z, 3) * .45) + sin(dot(positionWS.xz, float2(-wind.y, wind.x)) * .11) * 1.7);
+                front *= front;
+                float gust = (.5 + .45 * sin(_Time.y * .63 + phase * .37)) * .55 + front * lerp(.35, 1.25, saturate(_SE_Wind.w));
+                float sway = sin(_Time.y * 1.8 + phase) * .7 + sin(_Time.y * 3.7 + phase * 1.43) * .3;
                 float weight = _Wind > 1.5 ? h * .9 : h * h;
                 float bend = weight * (.006 + min(_SE_Wind.z, 3) * .012) * (gust + sway * .36);
                 positionWS.xz += bend * wind;
@@ -102,7 +182,12 @@ Shader "SE/InstancedLit"
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHTS
             #pragma multi_compile_fog
 
-            struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; float4 vcolor : COLOR; float2 uv : TEXCOORD0; float2 surface : TEXCOORD1; };
+            // Texture atlas (art, 2026-12-12; ModelLibrary SEM2, tools/blender/se_atlas.py): uv1.y = layer + 1 of the global
+            // _SE_UnitAtlas array (0 = the vertex-colour path, every SEM1 model), uv2 = atlas coordinates. RGB is the baked
+            // albedo in vertex-colour space (paint, camouflage, AO, grime, wear, stencils); A is the team mask, where the
+            // instance colour (the team colour for atlas models) multiplies the paint. The vertex colour still multiplies.
+            TEXTURE2D_ARRAY(_SE_UnitAtlas); SAMPLER(sampler_SE_UnitAtlas);
+            struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; float4 vcolor : COLOR; float2 uv : TEXCOORD0; float2 surface : TEXCOORD1; float2 atlasUV : TEXCOORD2; };
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
@@ -114,28 +199,72 @@ Shader "SE/InstancedLit"
                 half3 materialNormal : TEXCOORD5;
                 nointerpolation uint surface : TEXCOORD6;
                 float2 uv : TEXCOORD7;
+                float2 atlasUV : TEXCOORD8;
+                nointerpolation half4 team : TEXCOORD9;   // rgb team colour, a = atlas layer + 1 (0: no atlas)
+                nointerpolation float atlasTile : TEXCOORD10;   // tiling mode: tile index of a 4 x 4 grid, -1 = unique UVs
             };
 
             Varyings vert(Attributes v, uint instanceID : SV_InstanceID)
             {
                 Varyings o;
                 float3 p, n; float4 c;
+                bool varOn; uint seed;
+                uint varMode = SE_Variant(instanceID, v.vcolor.a, v.positionOS, varOn, seed);
                 SE_InstanceTransform(instanceID, v.positionOS, v.normalOS, v.uv, p, n, c);
+                // Tread scrolling hook (world round 3, art request): an instance whose colour alpha is -1 or below carries
+                // its track travel, travel = -(a + 1) in model units (emission 0). Tread faces (surface 14, the tread band)
+                // scroll their link pattern by it along uv.y (model units along the run). Send travel modulo a multiple of
+                // the link pitch (.045), e.g. 7.2, to keep float precision.
+                float treadTravel = 0;
+                if (c.a <= -1) { treadTravel = -c.a - 1; c.a = 0; }
                 o.positionWS = p;
                 o.normalWS = n;
                 // vertex colour tints parts of a mesh (windows, tracks, roofs); white keeps the instance colour
                 // Bark keeps its own warm albedo rather than inheriting a green canopy tint.
                 half3 tint = v.surface.x == 13 || _Wind > .5 && v.vcolor.r > v.vcolor.g * 1.15 ? half3(1, 1, 1) : c.rgb;
+                // atlas vertices: the paint comes from the atlas, the instance colour only reaches the team-masked texels
+                bool atlas = v.surface.y > .5;
+                o.team = half4(c.rgb, atlas ? (half)v.surface.y : 0);
+                o.atlasUV = v.atlasUV;
+                // tiling mode (art 2026-12-12, for buildings): an atlas vertex with uv0.y <= -1 repeats tile (-uv0.y - 1) of
+                // its layer, a 4 x 4 grid of 256 px tiles (8 px gutters), at atlasUV in repeats; uv0 is free on unskinned models
+                o.atlasTile = atlas && _Skinned < .5 && v.uv.y < -.5 ? -v.uv.y - 1 : -1;
+                if (atlas) tint = half3(1, 1, 1);
                 o.color = half4(tint * v.vcolor.rgb, c.a * v.vcolor.a);
+                if (varMode != 7u || _Skinned > .5 && atlas && c.a <= 0)
+                {
+                    // per-man look on skinned soldiers: skin tone, uniform wear and camouflage placement, variant parts
+                    if (varMode == 7u) seed = SE_ManSeed(instanceID);
+                    float r = SE_ManRandom(seed, 20u);
+                    half3 tone = r < .22 ? half3(1.07h, 1.07h, 1.09h) : r < .42 ? half3(1, 1, 1) : r < .6 ? half3(.9h, .85h, .8h)
+                        : r < .76 ? half3(.76h, .69h, .62h) : r < .9 ? half3(.56h, .48h, .42h) : half3(.4h, .33h, .29h);
+                    if (v.surface.x == 13) o.color.rgb *= tone;
+                    if (varMode == 2u && varOn)
+                    {
+                        // rolled sleeve: bare forearm (the baked uniform AO kept, skin colour, skin material)
+                        o.color.rgb = half3(.80h, .62h, .48h) * tone * saturate(v.vcolor.r / .93h);
+                        atlas = false; o.team.a = 0; v.surface.x = 13;
+                    }
+                    else if (varMode == 3u && varOn) o.color.rgb *= half3(.78h, .74h, .72h);
+                    else if (varMode == 4u && varOn) o.color.rgb *= half3(.66h, .8h, .8h);
+                    if (atlas && v.atlasUV.x < .5)
+                    {
+                        // the uniform: faded or fresh, the camouflage mirrored and moved per man
+                        o.color.rgb *= (half)(.9 + .17 * SE_ManRandom(seed, 21u));
+                        if (SE_ManRandom(seed, 22u) < .5) o.atlasUV.x = .5 - o.atlasUV.x;
+                        if (SE_ManRandom(seed, 23u) < .5) o.atlasUV.y += .5;
+                    }
+                }
                 o.positionCS = TransformWorldToHClip(p);
                 o.fogCoord = ComputeFogFactor(o.positionCS.z);
-                SEInstance inst = _Instances[instanceID];
+                SEInstance inst = _Instances[SE_InstanceIndex(instanceID)];
                 float3 s = float3(length(float3(inst.row0.x, inst.row1.x, inst.row2.x)),
                     length(float3(inst.row0.y, inst.row1.y, inst.row2.y)), length(float3(inst.row0.z, inst.row1.z, inst.row2.z)));
                 o.materialPos = v.positionOS * s;
                 o.materialNormal = v.normalOS;
                 o.surface = (uint)max(v.surface.x, _Surface);
                 o.uv = v.uv;
+                if (o.surface == 14u) o.uv.y += treadTravel;
                 return o;
             }
 
@@ -147,6 +276,23 @@ Shader "SE/InstancedLit"
                 half photoVariation = 1.0h;
                 half smoothness = _Gloss;
                 half coverage = 1;
+                bool atlased = i.team.a > .5h;
+                if (atlased)
+                {
+                    half4 paint;
+                    if (i.atlasTile >= 0)
+                    {
+                        // repeat inside the tile's inner 240 px; gradients from the unwrapped coordinates (no seam at the wrap)
+                        float t = floor(i.atlasTile + .5);
+                        float2 cell = float2(fmod(t, 4), floor(t / 4));
+                        const float inner = 240.0 / 1024.0, gutter = 8.0 / 1024.0;
+                        float2 uvT = cell * .25 + gutter + frac(i.atlasUV) * inner;
+                        paint = SAMPLE_TEXTURE2D_ARRAY_GRAD(_SE_UnitAtlas, sampler_SE_UnitAtlas, uvT, i.team.a - 1,
+                            ddx(i.atlasUV) * inner, ddy(i.atlasUV) * inner);
+                    }
+                    else paint = SAMPLE_TEXTURE2D_ARRAY(_SE_UnitAtlas, sampler_SE_UnitAtlas, i.atlasUV, i.team.a - 1);
+                    albedo *= paint.rgb * lerp(half3(1, 1, 1), i.team.rgb, paint.a);
+                }
                 if (i.surface == 12u)
                 {
                     half4 leaf = SAMPLE_TEXTURE2D(_LeavesTex, sampler_LeavesTex, i.uv);
@@ -155,6 +301,20 @@ Shader "SE/InstancedLit"
                     albedo *= .72h + saturate(leaf.rgb) * 1.15h;
                 }
                 else if (i.surface == 13u) smoothness = .14h;
+                else if (i.surface == 14u)
+                {
+                    // tread band (world round 3): steel links with raised grousers and pins, scrolling with the track
+                    // travel (vert); the grouser tops are worn bright, the gaps hold dirt. Mip-safe: the pattern fades to
+                    // its mean once a link is under about two pixels.
+                    float pitch = .045;
+                    float ph = frac(i.uv.y / pitch);
+                    float blur = saturate(fwidth(i.uv.y) / pitch * 1.5);
+                    half grouser = (half)lerp(smoothstep(.02, .10, ph) * (1 - smoothstep(.46, .56, ph)), .5, blur);
+                    half pin = (half)((1 - smoothstep(.0, .05, abs(ph - .78))) * (1 - blur));
+                    albedo *= lerp(.50h, 1.05h, grouser) * (1.0h - pin * .3h);
+                    smoothness = lerp(.06h, .30h, grouser);
+                    n = SE_Relief(i.positionWS, n, grouser, .0005h);
+                }
                 else if (i.surface == 6u || i.surface == 8u)
                 {
                     half2 material = SE_UnitMaterial(i.materialPos,i.materialNormal,i.surface);
@@ -182,19 +342,28 @@ Shader "SE/InstancedLit"
                 }
                 bool vegetation = _Wind > .5;
                 if (vegetation) smoothness = 0;
+                // surface weather (world: weather pass 2026-12-12, SEWeatherSurface.hlsl): rain-dark, glossier materials
+                // and snow on roofs, hulls and canopies; no puddles on models. Only where the regional weather is live.
+                if (_SE_WxParams.z > .5)
+                {
+                    half metal = i.surface == 6u || i.surface == 8u ? 1.0h : 0.0h;
+                    SESurfaceWeather sw = SE_SurfaceWeather(albedo, n, i.positionWS, _SE_Wetness, vegetation ? .3h : lerp(.55h, .15h, metal), 0);
+                    smoothness = max(smoothness, (half)sw.gloss * (vegetation ? .3h : 1.0h));
+                }
                 half3 color = SE_Shade(SRGBToLinear(saturate(albedo)) * photoVariation, i.positionWS, n, vegetation ? 0 : i.color.a * _SE_CityPower);
                 half3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));
                 Light sun = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
                 if (_Wind > .5)
                     color += SRGBToLinear(saturate(albedo)) * sun.color * .08h * saturate(dot(-n, sun.direction)) * sun.shadowAttenuation;
-                half spec = pow(saturate(dot(n, normalize(sun.direction + viewDir))), lerp(12.0h, 78.0h, smoothness))
-                    * smoothness * smoothness * sun.shadowAttenuation;
                 if (i.surface == 9u)
                 {
                     half fresnel = pow(1.0h - saturate(dot(n, viewDir)), 4.0h);
                     color += lerp(half3(0.05h, 0.07h, 0.09h), SE_Ambient(reflect(-viewDir, n)), fresnel) * 0.23h;
                 }
-                color += sun.color * spec * _SE_Glare;
+                // visual fidelity pass (0.8.0): energy-normalised sun highlight with Fresnel plus sky reflection at
+                // grazing angles (SECommon.hlsl), and a cool rim on troop and vehicle materials for readability
+                if (!vegetation) color += SE_Specular(n, viewDir, sun, smoothness, sun.shadowAttenuation);
+                if (i.surface == 6u || i.surface == 8u) color += SE_UnitRim(n, viewDir, i.positionWS);
                 // Tiny cutout geometry must never introduce invalid HDR values into the
                 // bloom pyramid. Vegetation is diffuse and cannot become an emissive flare.
                 if (any(isnan(color)) || any(isinf(color))) color = SRGBToLinear(saturate(albedo)) * .35h;
@@ -214,11 +383,12 @@ Shader "SE/InstancedLit"
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
-            struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float2 surface : TEXCOORD1; };
+            struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; float4 vcolor : COLOR; float2 uv : TEXCOORD0; float2 surface : TEXCOORD1; };
             struct DepthVaryings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation uint surface : TEXCOORD1; };
             DepthVaryings vert(Attributes v, uint instanceID : SV_InstanceID)
             {
-                float3 p, n; float4 c;
+                float3 p, n; float4 c; bool varOn; uint seed;
+                SE_Variant(instanceID, v.vcolor.a, v.positionOS, varOn, seed);
                 SE_InstanceTransform(instanceID, v.positionOS, v.normalOS, v.uv, p, n, c);
                 DepthVaryings o; o.positionCS = SE_ShadowPositionCS(p, n); o.uv = v.uv; o.surface = (uint)v.surface.x; return o;
             }
@@ -235,11 +405,12 @@ Shader "SE/InstancedLit"
             #pragma target 4.5
             #pragma vertex vert
             #pragma fragment frag
-            struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float2 surface : TEXCOORD1; };
+            struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; float4 vcolor : COLOR; float2 uv : TEXCOORD0; float2 surface : TEXCOORD1; };
             struct DepthVaryings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation uint surface : TEXCOORD1; };
             DepthVaryings vert(Attributes v, uint instanceID : SV_InstanceID)
             {
-                float3 p, n; float4 c;
+                float3 p, n; float4 c; bool varOn; uint seed;
+                SE_Variant(instanceID, v.vcolor.a, v.positionOS, varOn, seed);
                 SE_InstanceTransform(instanceID, v.positionOS, v.normalOS, v.uv, p, n, c);
                 DepthVaryings o; o.positionCS = TransformWorldToHClip(p); o.uv = v.uv; o.surface = (uint)v.surface.x; return o;
             }

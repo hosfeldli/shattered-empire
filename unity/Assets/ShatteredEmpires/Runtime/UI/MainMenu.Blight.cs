@@ -1,0 +1,183 @@
+using System;
+using Newtonsoft.Json.Linq;
+using SE.Runtime.Social;
+using UnityEngine.UIElements;
+
+namespace SE.Runtime.UI
+{
+    /// <summary>
+    /// Blight rules in the match setup (UI pass 2026-12-12; server matchRules.js RULE_CHOICES, docs/blight/DESIGN.md §2):
+    /// with Victory = Blight, a Mode (Survival, Holdout, Purge, Versus) and a Difficulty (Recruit, Veteran, Nightmare,
+    /// Apocalypse); with any other victory, an Outbreak (Off, Low, High) that adds The Blight as a third party. Shown in
+    /// New Skirmish, Watch AI Match and the lobby host's rules, under Victory, with a one-line help under each row. Only
+    /// non-default values are sent; switching the victory clears the pair that no longer applies.
+    /// </summary>
+    public sealed partial class MainMenuView
+    {
+        static readonly (string id, string label)[] BlightModeOptions =
+        {
+            ("survival", "Survival"), ("holdout", "Holdout"), ("purge", "Purge"), ("versus", "Versus"),
+        };
+        static readonly (string id, string text)[] BlightModeHelp =
+        {
+            ("survival", "Endless waves that keep growing. There is no win: hold out as long as you can for the best score."),
+            ("holdout", "Hold until relief comes: survive a set number of waves (12 to 25 by difficulty), then the final Tide."),
+            ("purge", "Take the fight to the rot: burn every hive, then the Heart of the Blight. Each burned hive enrages the rest."),
+            ("versus", "Teams against the same horde: your kills strengthen the waves sent at your rivals. Last team standing wins. Needs two or more teams."),
+        };
+        static readonly (string id, string label)[] BlightDifficultyOptions =
+        {
+            ("recruit", "Recruit"), ("veteran", "Veteran"), ("nightmare", "Nightmare"), ("apocalypse", "Apocalypse"),
+        };
+        static readonly (string id, string text)[] BlightDifficultyHelp =
+        {
+            ("veteran", "The standard Blight."),
+            ("recruit", "Smaller, weaker waves and longer breathers, for learning and relaxed co-op. Score ×0.6."),
+            ("nightmare", "Bigger, tougher waves, shorter breathers and more of the fallen rise again. Score ×1.5."),
+            ("apocalypse", "Overwhelming hordes with little time between them. Score ×2.2."),
+        };
+        static readonly (string id, string label)[] BlightOutbreakOptions = { ("off", "Off"), ("low", "Low"), ("high", "High") };
+        static readonly (string id, string text)[] BlightOutbreakHelp =
+        {
+            ("off", "No Blight: a normal war."),
+            ("low", "Hives erupt in neutral land from minute 7 and send slow waves at whoever is nearest. Burning a hive pays out."),
+            ("high", "Hives erupt from minute 5 and send bigger, faster waves at whoever is nearest. Burning a hive pays out."),
+        };
+
+        /// <summary>
+        /// Builds the Blight rows into <paramref name="parent"/>. <paramref name="objective"/> returns the chosen victory;
+        /// <paramref name="get"/> the current rules; <paramref name="set"/> receives a rule key and its value (null restores
+        /// the default). Returns a refresh action that re-reads both and moves the highlights (victory change, lobby update).
+        /// </summary>
+        Action BlightOptions(VisualElement parent, Func<string> objective, Func<MatchRulesOptions> get, Action<string, string> set, Func<bool> laneMap = null)
+        {
+            var box = Box("se-menu-blight", parent);
+            var hordeRows = Box(null, box);
+            var outbreakRows = Box(null, box);
+            string Cur(Func<MatchRulesOptions, string> field, string[] values) { var r = get(); return (r != null ? MatchRulesOptions.Choice(field(r), values) : null) ?? values[0]; }
+
+            Line("Blight mode", "se-menu-label", hordeRows);
+            Label modeHelp = null;
+            var mode = UiKit.Segmented(Options(BlightModeOptions), Cur(r => r.BlightMode, MatchRulesOptions.BlightModes),
+                v => { set("blightMode", MatchRulesOptions.Choice(v, MatchRulesOptions.BlightModes)); modeHelp.text = HelpFor(BlightModeHelp, v); }, hordeRows, 96);
+            modeHelp = Line(HelpFor(BlightModeHelp, mode.Value), "se-menu-help-line", hordeRows);
+
+            Line("Blight difficulty", "se-menu-label", hordeRows);
+            Label difficultyHelp = null;
+            var difficulty = UiKit.Segmented(Options(BlightDifficultyOptions), Cur(r => r.BlightDifficulty, MatchRulesOptions.BlightDifficulties),
+                v => { set("blightDifficulty", MatchRulesOptions.Choice(v, MatchRulesOptions.BlightDifficulties)); difficultyHelp.text = HelpFor(BlightDifficultyHelp, v); }, hordeRows, 96);
+            difficultyHelp = Line(HelpFor(BlightDifficultyHelp, difficulty.Value), "se-menu-help-line", hordeRows);
+
+            Line("Blight outbreak", "se-menu-label", outbreakRows);
+            Label outbreakHelp = null;
+            var outbreak = UiKit.Segmented(Options(BlightOutbreakOptions), Cur(r => r.BlightOutbreak, MatchRulesOptions.BlightOutbreaks),
+                v => { set("blightOutbreak", MatchRulesOptions.Choice(v, MatchRulesOptions.BlightOutbreaks)); outbreakHelp.text = HelpFor(BlightOutbreakHelp, v); }, outbreakRows, 96);
+            outbreakHelp = Line(HelpFor(BlightOutbreakHelp, outbreak.Value), "se-menu-help-line", outbreakRows);
+
+            void Refresh()
+            {
+                bool horde = objective() == "horde";
+                // a Blight lane map is co-op only: Versus is not offered there (blight-ui 2026-12-13)
+                bool lanes = laneMap?.Invoke() == true;
+                var versus = mode.Segment("versus");
+                if (versus != null)
+                {
+                    versus.SetEnabled(!lanes);
+                    versus.tooltip = lanes ? "Unavailable: this map is played co-op against the Blight (Survival, Holdout or Purge)" : null;
+                }
+                if (lanes && horde && Cur(r => r.BlightMode, MatchRulesOptions.BlightModes) == "versus") set("blightMode", null);
+                hordeRows.style.display = horde ? DisplayStyle.Flex : DisplayStyle.None;
+                outbreakRows.style.display = horde ? DisplayStyle.None : DisplayStyle.Flex;
+                mode.Value = Cur(r => r.BlightMode, MatchRulesOptions.BlightModes); modeHelp.text = HelpFor(BlightModeHelp, mode.Value);
+                difficulty.Value = Cur(r => r.BlightDifficulty, MatchRulesOptions.BlightDifficulties); difficultyHelp.text = HelpFor(BlightDifficultyHelp, difficulty.Value);
+                outbreak.Value = Cur(r => r.BlightOutbreak, MatchRulesOptions.BlightOutbreaks); outbreakHelp.text = HelpFor(BlightOutbreakHelp, outbreak.Value);
+            }
+            Refresh();
+            return Refresh;
+        }
+
+        Segmented skirmishVictorySeg;
+        Label skirmishVictoryHelp;
+        Action skirmishBlightRefresh;
+
+        /// <summary>
+        /// A Blight lane map (catalog <c>hordeOnly</c>) is played only against the Blight, and the server forces that
+        /// objective (matches.js): while one is picked, Victory switches to Blight and the other victories are locked, with
+        /// the reason on hover and in the help line (blight-ui 2026-12-13, for the blight-maps request).
+        /// </summary>
+        void SkirmishBlightMapLock()
+        {
+            if (skirmishVictorySeg == null) return;
+            bool lanes = FindMap(skirmish.Map)?.HordeOnly == true;
+            LockVictory(skirmishVictorySeg, lanes);
+            if (lanes && skirmish.Objective != "horde")
+            {
+                skirmish.Objective = "horde";
+                skirmishVictorySeg.Value = "horde";
+                ClearInapplicableBlight(skirmish.Rules, "horde");
+            }
+            if (skirmishVictoryHelp != null)
+                skirmishVictoryHelp.text = lanes ? "This map is played only against the Blight: pick Survival, Holdout or Purge below." : HelpFor(VictoryHelp, skirmish.Objective);
+            skirmishBlightRefresh?.Invoke();
+        }
+
+        /// <summary>Greys out every victory but Blight while a Blight lane map is picked (or frees them again).</summary>
+        static void LockVictory(Segmented seg, bool lanes)
+        {
+            if (seg == null) return;
+            foreach (var (id, _) in VictoryOptions)
+            {
+                var b = seg.Segment(id);
+                if (b == null || id == "horde") continue;
+                b.SetEnabled(!lanes);
+                b.tooltip = lanes ? "Unavailable: this map is played only against the Blight" : null;
+            }
+        }
+
+        /// <summary>New Skirmish / Watch AI: a Blight rule into the local rules.</summary>
+        static void SetBlightRule(MatchRulesOptions rules, string key, string value)
+        {
+            if (key == "blightMode") rules.BlightMode = value;
+            else if (key == "blightDifficulty") rules.BlightDifficulty = value;
+            else if (key == "blightOutbreak") rules.BlightOutbreak = value;
+        }
+
+        /// <summary>The Blight pair that no longer applies after a victory change is cleared (local rules).</summary>
+        static void ClearInapplicableBlight(MatchRulesOptions rules, string objective)
+        {
+            if (rules == null) return;
+            if (objective == "horde") rules.BlightOutbreak = null;
+            else { rules.BlightMode = null; rules.BlightDifficulty = null; }
+        }
+
+        /// <summary>Lobby host: one Blight rule to the server (null restores the default; the server merges it into the room's rules).</summary>
+        void SendBlightRule(string key, string value) =>
+            game.SendLobby(LobbyMessages.Rules(new JObject { [key] = value != null ? (JToken)value : JValue.CreateNull() }));
+
+        /// <summary>Lobby host: after a victory change, clear the Blight rules that no longer apply (only those that are set).</summary>
+        void ClearLobbyBlight(MatchRulesOptions current, string objective)
+        {
+            if (current == null) return;
+            var o = new JObject();
+            if (objective == "horde") { if (current.BlightOutbreak != null) o["blightOutbreak"] = JValue.CreateNull(); }
+            else
+            {
+                if (current.BlightMode != null) o["blightMode"] = JValue.CreateNull();
+                if (current.BlightDifficulty != null) o["blightDifficulty"] = JValue.CreateNull();
+            }
+            if (o.Count > 0) game.SendLobby(LobbyMessages.Rules(o));
+        }
+
+        /// <summary>"Blight: Holdout, Nightmare" or "Outbreak: High" for the lobby summary; empty when everything is default.</summary>
+        static string BlightSummary(MatchRulesOptions r, string objective)
+        {
+            if (r == null) return "";
+            if (objective == "horde")
+            {
+                string m = OptionLabel(BlightModeOptions, r.BlightMode ?? "survival"), d = OptionLabel(BlightDifficultyOptions, r.BlightDifficulty ?? "veteran");
+                return $"Blight: {m}, {d}";
+            }
+            return r.BlightOutbreak != null ? "Blight outbreak: " + OptionLabel(BlightOutbreakOptions, r.BlightOutbreak) : "";
+        }
+    }
+}

@@ -139,7 +139,7 @@ export const ACTION_UNITS = {
   // Not trainable: every base fields its own automatic engineers (actionEngineers.js), free and uncommandable.
   engineer: unit('engineer', 'barracks', 1, 100, 25, 2, { ability: 'repair', radius: .122, atk: 4, range: 1.2, weapon: 'pistol', defensiveOnly: true, time: 15, auto: true }),
   // W3: 5 men (was 3): 100/25 -> 110/30, atk 15 -> 18, 18 -> 16 s
-  anti_armor: unit('anti_armor', 'barracks', 1, 110, 30, 3, { name: 'Anti-Armor Squad', glyph: 'AT', weapon: 'atgun', atk: 16, range: 3.25, antiBuilding: .72, ability: 'focused_fire', time: 15 }),   // 2026-11-18: atk 18 -> 16, 16 -> 15 s, 26 -> 22 HP per man
+  anti_armor: unit('anti_armor', 'barracks', 1, 110, 30, 3, { name: 'Anti-Armor Squad', glyph: 'AT', weapon: 'atgun', atk: 16, range: 3.25, antiBuilding: .72, ability: 'focused_fire', time: 15 }),   // 2026-12-12 (combat balance): atk 16 -> 22 below (ACTION_BALANCE). 2026-11-18: atk 18 -> 16, 16 -> 15 s, 26 -> 22 HP per man
   // 2026-11-17: mortar 120/30 -> 150/45, fires every 4.5 s (was 3.0), 80 -> 120 HP (40 per man), shell atk 13 -> 15
   // (sustained fire -23%: a heavier, slower bomb that still digs entrenched infantry out)
   mortar_team: unit('mortar_team', 'barracks', 1, 150, 45, 3, { ability: 'bombard', time: 21, fireCooldown: 4.5, hp: 120, atk: 15 }),
@@ -269,11 +269,51 @@ for (const def of Object.values(ACTION_BUILDINGS)) if (def.trains) def.productio
 // (130 -> 80), special forces 30 -> 26 (240 -> 208), anti-armor 26 -> 22 (130 -> 110); mortar 30 unchanged.
 // exo_infantry left both tables: it is an Infantry Fighting Vehicle now (no men, no squad casualties).
 export const SQUAD_MEN = { rifle_squad: 12, militia: 10, special_forces: 8, anti_armor: 5, mortar_team: 4, engineer: 1 };
-export const SQUAD_HP_PER_MAN = { rifle_squad: 9, militia: 8, special_forces: 26, anti_armor: 22, mortar_team: 30 };
+// 2026-12-12 (counter web, round 2): anti_armor 22 -> 26 per man (110 -> 130): a dispersed team, each man a separate
+// target for a tank's HE; at 22 a team lost 40% to every round and could not live long enough to kill its MBT
+// special_forces 26 -> 32 per man (208 -> 256, round 2: body armour; see ACTION_BALANCE)
+export const SQUAD_HP_PER_MAN = { rifle_squad: 9, militia: 8, special_forces: 32, anti_armor: 26, mortar_team: 30 };
 for (const [key, men] of Object.entries(SQUAD_MEN)) ACTION_UNITS[key].men = men;
 for (const [key, per] of Object.entries(SQUAD_HP_PER_MAN)) ACTION_UNITS[key].hp = SQUAD_MEN[key] * per;
 // Heavy tracked hulls flatten forest they drive through (battlefield.js forest clearing, R5).
 for (const key of ['tank', 'autonomous_tank', 'sp_artillery']) ACTION_UNITS[key].clearsForest = true;
+
+// 2026-12-12 combat balance pass (docs/balance/DESIGN.md, before/after in docs/balance/CATALOG.md). Applied last so the
+// history comments above stay readable; every number here is the live value.
+//   anti_armor atk 16 -> 22 (round 2: 23): with armour facing (vehicleBehaviour.js) an AT team must beat an MBT at equal cost frontally
+//     and decisively from a flank; it was losing 3 teams to one tank (one HE round wiped a team)
+//   autonomous_tank: round 1 cut it (range 4.3, hp 700, atk 85); REVERTED in round 2 to 4.95 / 760 / 100. Round 1 measured
+//     it while every tank round wrongly struck the roof (blasts counted as indirect fire), and with that fixed the cut unit
+//     lost 0/3 to two MBTs (combat-sim); the original numbers fight two MBTs evenly. Round 1 note: with its frontal armour it took 62 s for an MBT to kill it
+//     head-on; now 1.63 MBTs (its price) narrowly beat one, while it keeps the reach, the twin coax and the best armour.
+//     Range: it outranged every direct-fire counter (AT 3.3, IFV missile 3.6, field gun 5.1 only
+//     just) and was the best ground unit by 2.6x in DPS ratio; it stays the longest-reaching tank
+//   helicopter atk 22 -> 28: rockets from above meet top armour, but at 33 s to kill an MBT it was no armour counter for
+//     its price (540 vs 495); now ~21 s, with fuel, ammo and AA as its limits
+//   anti_armor range 3.25 -> 3.35 (round 2): nearly level with the MBT's gun (3.49; the perimeter turret's 3.4 still outranges
+//     all infantry), so tanks no longer open every fight against
+//     their counter with free rounds from beyond its reach
+//   field_gun atk 27 -> 33, hp 130 -> 170 and lowProfile .5 (round 2): a set-up gun sits low behind its shield in a scrape and takes half of
+//     every hit (actionCombat.damageActionTarget); three guns lost 5/5 to two MBTs at equal value, one HE round crippling two
+//   rifle_squad atk 9 -> 10 (round 2): 25 militia beat 15 rifles at equal value (militia carry more HP and fire per cost);
+//     the line squad must win the infantry fight it is bought for, on its range
+//   special_forces atk 24 -> 28, cost 140/45 -> 125/40, 32 HP a man, marksmen (no accuracy fall-off with range,
+//     actionUpgrades.squadFirepower) (round 2): at equal value the elite lost 3/3 to rifles, having less HP and fire per cost
+//   mech_infantry atk 17 -> 15, hp 190 -> 170 (round 2): the carrier beat the IFV that costs 1.5x it (combat-sim) and traded at 1.85x its
+//     value in AI-vs-AI games; it stays the quick anti-infantry hull (still 3/3 against rifles at equal value)
+//   exo_infantry (IFV) ATGM cooldown 10 -> 6.5, autocannon atk 15 -> 13 (round 2): its missile is what sets it apart from the
+//     carrier; it lost 3/4 to carriers at equal value. The cannon cut keeps its anti-infantry value where it was strong
+Object.assign(ACTION_UNITS.exo_infantry.atgm, { cooldown: 6.5 });
+const ACTION_BALANCE = { exo_infantry: { atk: 14 }, mech_infantry: { atk: 15, hp: 170 }, rifle_squad: { atk: 10 }, special_forces: { atk: 28, cost: { materials: 125, energy: 40 } }, anti_armor: { atk: 25, range: 3.35 }, field_gun: { atk: 33, lowProfile: .5, hp: 170 }, helicopter: { atk: 28 } };
+for (const [key, patch] of Object.entries(ACTION_BALANCE)) Object.assign(ACTION_UNITS[key], patch);
+//   mech_infantry (carrier) 195/65 -> 165/50 and 15% faster: the IFV (235/85) is the carrier plus an ATGM and a thicker
+//     glacis, so the carrier's job is the cheap, quick anti-infantry hull that keeps up with a raid (its upgrade sprints)
+Object.assign(ACTION_UNITS.mech_infantry, { cost: { materials: 165, energy: 50 }, speed: +(ACTION_UNITS.mech_infantry.speed * 1.15).toFixed(2) });
+for (const t of ACTION_UNITS.mech_infantry.upgrade?.tiers || []) t.cost = unitUpgradeCost(ACTION_UNITS.mech_infantry.cost, t.tier);   // re-priced from the new cost
+// round 3 (2026-12-13, AI-vs-AI: armoured cars traded at 0.56x their value): armoured car 125/30 -> 110/25, the cheap fast
+//   anti-infantry raider and scout; it still dies to any AT weapon (the AI stops buying it against AT-heavy armies)
+Object.assign(ACTION_UNITS.armored_car, { cost: { materials: 110, energy: 25 } });
+for (const t of ACTION_UNITS.armored_car.upgrade?.tiers || []) t.cost = unitUpgradeCost(ACTION_UNITS.armored_car.cost, t.tier);
 
 export const TIERS = [
   { name: 'Reclamation', label: 'I', desc: 'Infantry, reconnaissance and early defenses.' },
@@ -352,8 +392,20 @@ export const ACTION_RESOURCES = ['materials', 'energy'];
 // share of their own max HP: `structure` x falloff (ring facilities and defenses in the core are destroyed), a
 // headquarters `hq` x falloff (a direct hit leaves the command centre on a tenth of its HP with the city around it
 // gone). `radius` is the outer ring: the AI's own-forces safety check and the client's targeting circle use it.
-export const MISSILE_PROJECT = { cost: cost(1440, 1140), time: 52, range: 58, radius: 7.5, core: 3.2, damage: 1500,
-  structure: 1.05, hq: .9, edge: .1, falloff: 1.6 };
+// 2026-12-13 (nuke pass, docs/balance/NUKE.md; user: "a fun late-game decisive tool, not an instant win"):
+// - charge 52 -> 120 s (the silo's long assembly is the cooldown: one missile at a time per silo);
+// - flight 5 + .09 d (7-10 s) -> nukeFlight(d) = 14 + .2 d (18-26 s): a global launch warning, and the victim sees the
+//   aim point and its blast rings long enough to scatter, dig in or move air defence under the path;
+// - interception is decided at `decide` (60 %) of the flight, not at launch: interceptors that arrive in time count;
+// - structures: 1.05 -> .82 of max HP in the core (a facility at full health survives on ~18 %, a damaged one falls),
+//   headquarters .9 -> .72; fortified structures (bunkers, forts, the silo, AA, the HQ) take `hardened` (x .7) of that;
+// - fallout: `fallout` seconds of contamination within `falloutRadius` of ground zero, hurting hostile ground troops
+//   (`falloutDps` of their max HP a second, fading out); armour shrugs most of it off, infantry suffer.
+export const MISSILE_PROJECT = { cost: cost(1440, 1140), time: 120, range: 58, radius: 7.5, core: 3.2, damage: 1500,
+  structure: .82, hq: .72, hardened: .7, edge: .1, falloff: 1.6, flightBase: 14, flightPerUnit: .2, decide: .6,
+  fallout: 60, falloutRadius: 4.2, falloutDps: .012 };
+/** Seconds a strategic missile flies `d` world units (the warning its target gets). */
+export const nukeFlight = (d, m = MISSILE_PROJECT) => m.flightBase + d * m.flightPerUnit;
 /** Share of the full strategic blast `d` world units from ground zero: 1 in the core, `edge` at the rim, 0 beyond. */
 export function nukeFalloff(d, m = MISSILE_PROJECT) {
   if (d <= m.core) return 1;

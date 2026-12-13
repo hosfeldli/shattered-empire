@@ -42,15 +42,15 @@ namespace SE.Runtime.Input
             new ActionDef { Id = "pan_right", Label = "Camera: pan right", Default = KeyCode.RightArrow, Wasd = KeyCode.D },
             new ActionDef { Id = "rotate_left", Label = "Camera: rotate left (or Alt + drag)", Default = KeyCode.Comma },
             new ActionDef { Id = "rotate_right", Label = "Camera: rotate right (or Alt + drag)", Default = KeyCode.Period },
-            new ActionDef { Id = "group_1", Label = "Control group 1 (Ctrl: assign)", Default = KeyCode.Alpha1 },
-            new ActionDef { Id = "group_2", Label = "Control group 2 (Ctrl: assign)", Default = KeyCode.Alpha2 },
-            new ActionDef { Id = "group_3", Label = "Control group 3 (Ctrl: assign)", Default = KeyCode.Alpha3 },
-            new ActionDef { Id = "group_4", Label = "Control group 4 (Ctrl: assign)", Default = KeyCode.Alpha4 },
-            new ActionDef { Id = "group_5", Label = "Control group 5 (Ctrl: assign)", Default = KeyCode.Alpha5 },
-            new ActionDef { Id = "group_6", Label = "Control group 6 (Ctrl: assign)", Default = KeyCode.Alpha6 },
-            new ActionDef { Id = "group_7", Label = "Control group 7 (Ctrl: assign)", Default = KeyCode.Alpha7 },
-            new ActionDef { Id = "group_8", Label = "Control group 8 (Ctrl: assign)", Default = KeyCode.Alpha8 },
-            new ActionDef { Id = "group_9", Label = "Control group 9 (Ctrl: assign)", Default = KeyCode.Alpha9 },
+            new ActionDef { Id = "group_1", Label = "Control group 1 (Ctrl: assign; Ctrl+Shift: add the selection; Shift: add the group to the selection)", Default = KeyCode.Alpha1 },
+            new ActionDef { Id = "group_2", Label = "Control group 2 (Ctrl: assign; Ctrl+Shift: add the selection; Shift: add the group to the selection)", Default = KeyCode.Alpha2 },
+            new ActionDef { Id = "group_3", Label = "Control group 3 (Ctrl: assign; Ctrl+Shift: add the selection; Shift: add the group to the selection)", Default = KeyCode.Alpha3 },
+            new ActionDef { Id = "group_4", Label = "Control group 4 (Ctrl: assign; Ctrl+Shift: add the selection; Shift: add the group to the selection)", Default = KeyCode.Alpha4 },
+            new ActionDef { Id = "group_5", Label = "Control group 5 (Ctrl: assign; Ctrl+Shift: add the selection; Shift: add the group to the selection)", Default = KeyCode.Alpha5 },
+            new ActionDef { Id = "group_6", Label = "Control group 6 (Ctrl: assign; Ctrl+Shift: add the selection; Shift: add the group to the selection)", Default = KeyCode.Alpha6 },
+            new ActionDef { Id = "group_7", Label = "Control group 7 (Ctrl: assign; Ctrl+Shift: add the selection; Shift: add the group to the selection)", Default = KeyCode.Alpha7 },
+            new ActionDef { Id = "group_8", Label = "Control group 8 (Ctrl: assign; Ctrl+Shift: add the selection; Shift: add the group to the selection)", Default = KeyCode.Alpha8 },
+            new ActionDef { Id = "group_9", Label = "Control group 9 (Ctrl: assign; Ctrl+Shift: add the selection; Shift: add the group to the selection)", Default = KeyCode.Alpha9 },
             new ActionDef { Id = "select_local", Label = "Select your units on screen (Ctrl: every unit; Shift adds)", Default = KeyCode.A, Wasd = KeyCode.Q },
             new ActionDef { Id = "select_production", Label = "Select every production building (Ctrl: every building; Shift adds)", Default = KeyCode.E },
             new ActionDef { Id = "attack", Label = "Attack move, then click (twice: units on screen; Ctrl: whole army)", Default = KeyCode.F },
@@ -61,7 +61,15 @@ namespace SE.Runtime.Input
             new ActionDef { Id = "follow", Label = "Follow selection with the camera", Default = KeyCode.G },
             new ActionDef { Id = "flip", Label = "Flip battle-line facing (while drawing)", Default = KeyCode.F },
             new ActionDef { Id = "back", Label = "Camera: back to previous view", Default = KeyCode.Backspace },
-            new ActionDef { Id = "alert", Label = "Camera: jump to latest alert", Default = KeyCode.Space },
+            new ActionDef { Id = "alert", Label = "Camera: jump to latest alert (press again for the one before)", Default = KeyCode.Space },
+            new ActionDef { Id = "camera_1", Label = "Camera bookmark 1 (Ctrl: save the view here)", Default = KeyCode.F5 },
+            new ActionDef { Id = "camera_2", Label = "Camera bookmark 2 (Ctrl: save the view here)", Default = KeyCode.F6 },
+            new ActionDef { Id = "camera_3", Label = "Camera bookmark 3 (Ctrl: save the view here)", Default = KeyCode.F7 },
+            new ActionDef { Id = "camera_4", Label = "Camera bookmark 4 (Ctrl: save the view here)", Default = KeyCode.F8 },
+            new ActionDef { Id = "idle_units", Label = "Select idle units, jump to the next (Ctrl: select only)", Default = KeyCode.F1 },
+            new ActionDef { Id = "event_log", Label = "Event log (recent alerts; click one to jump)", Default = KeyCode.L },
+            new ActionDef { Id = "toggle_hud", Label = "Hide or show the interface", Default = KeyCode.F10 },
+            new ActionDef { Id = "diagnostics", Label = "Performance readout (frame rate and diagnostics)", Default = KeyCode.F3 },
             new ActionDef { Id = "commands", Label = "Unit command wheel (optional)", Default = KeyCode.C },
             new ActionDef { Id = "upgrade_base", Label = "Upgrade base tier (base wheel open)", Default = KeyCode.U },
             new ActionDef { Id = "build", Label = "Build wheel", Default = KeyCode.B },
@@ -88,7 +96,12 @@ namespace SE.Runtime.Input
         // moves from A to F (as in the WASD scheme); WASD scheme: Q selects. E selects production in both. A player's
         // own binds are never overwritten: a new or moved default that lands on a key the player already gave to
         // another action is pinned instead (attack move stays on A, a new select action starts unbound).
-        const int BindingVersion = 5;
+        // 2026-12-12 (v6): camera bookmarks (F5–F8), idle units (F1), event log (L) and hide interface (F10). New
+        // actions whose default lands on a key the player already gave to another action start unbound instead.
+        // 2026-12-12 (v7): the performance readout (F3) became a rebindable action (it was hard-wired, and F10 also hid it).
+        const int BindingVersion = 7;
+        static readonly string[] V6Actions = { "camera_1", "camera_2", "camera_3", "camera_4", "idle_units", "event_log", "toggle_hud" };
+        static readonly string[] V7Actions = { "diagnostics" };
         static bool migrated;
         static void Migrate()
         {
@@ -106,7 +119,9 @@ namespace SE.Runtime.Input
                 foreach (var a in Actions) if (PlayerPrefs.HasKey("se.key." + a.Id)) custom = true;
                 SE.Runtime.App.GameSettings.WasdCameraKeys = saved == 3 && custom;
             }
-            MigrateSelectionKeys(SE.Runtime.App.GameSettings.WasdCameraKeys);
+            if (saved < 5) MigrateSelectionKeys(SE.Runtime.App.GameSettings.WasdCameraKeys);
+            if (saved < 6) PinNewActions(V6Actions, SE.Runtime.App.GameSettings.WasdCameraKeys);
+            PinNewActions(V7Actions, SE.Runtime.App.GameSettings.WasdCameraKeys);
             PlayerPrefs.SetInt("se.keys.version", BindingVersion);
             PlayerPrefs.Save();
         }
@@ -129,6 +144,20 @@ namespace SE.Runtime.Input
                 var a = Def(id);
                 if (a == null || PlayerPrefs.HasKey("se.key." + id)) continue;
                 if (TakenByCustom(id, SchemeDefault(a))) PlayerPrefs.SetInt("se.key." + id, (int)KeyCode.None);
+            }
+        }
+
+        /// <summary>New actions: keep every custom bind; a new default that collides with one starts unbound (None).</summary>
+        static void PinNewActions(string[] ids, bool wasd)
+        {
+            foreach (var id in ids)
+            {
+                var a = Def(id);
+                if (a == null || PlayerPrefs.HasKey("se.key." + id)) continue;
+                var key = wasd && a.Wasd != KeyCode.None ? a.Wasd : a.Default;
+                foreach (var other in Actions)
+                    if (other.Id != id && PlayerPrefs.HasKey("se.key." + other.Id) && (KeyCode)PlayerPrefs.GetInt("se.key." + other.Id, 0) == key)
+                    { PlayerPrefs.SetInt("se.key." + id, (int)KeyCode.None); break; }
             }
         }
 

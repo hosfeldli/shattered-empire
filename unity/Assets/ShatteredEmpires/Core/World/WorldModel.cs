@@ -114,7 +114,7 @@ namespace SE.Core.World
                 Array.Clear(Geo, 0, Geo.Length); Array.Clear(Known, 0, Known.Length);
                 Array.Clear(Biome, 0, Biome.Length); Array.Clear(GeoFlags, 0, GeoFlags.Length);
                 Array.Clear(Height, 0, Height.Length); Array.Clear(Terrain, 0, Terrain.Length);
-                Array.Clear(Road, 0, Road.Length); Array.Clear(TileFlags, 0, TileFlags.Length);
+                Array.Clear(Road, 0, Road.Length); Array.Clear(TileFlags, 0, TileFlags.Length); damagedBridges.Clear();
                 Array.Clear(Resource, 0, Resource.Length); Array.Clear(ServerColor, 0, ServerColor.Length);
                 Array.Clear(Visible, 0, Visible.Length); Array.Clear(Urban, 0, Urban.Length);
                 Array.Clear(Impacts, 0, Impacts.Length); Array.Clear(ImpactCounts, 0, ImpactCounts.Length);
@@ -336,7 +336,9 @@ namespace SE.Core.World
         public float Elevation(int i) => Geo[i * GeoStride] / 127.5f - 1f;
         public int Deposit(int i) => Geo[i * GeoStride + 4] & 15;
         public int FlowBucket(int i) => Geo[i * GeoStride + 4] >> 4;
-        public int FlowDir(int i) => Geo[i * GeoStride + 5] - 1;
+        // geo byte 5 (GEO_VERSION 2): low 3 bits river flow dir + 1 (0 = none); the high bits are 0 (they carried the map
+        // cover features, removed 2026-12-13)
+        public int FlowDir(int i) => (Geo[i * GeoStride + 5] & 7) - 1;
         public bool IsLake(int i) => (GeoFlags[i] & 2) != 0;
         public bool IsRiver(int i) => (GeoFlags[i] & 1) != 0;
         public bool IsSea(int i) => Biome[i] <= 1 && (GeoFlags[i] & 2) == 0;
@@ -539,6 +541,35 @@ namespace SE.Core.World
         public int RoadClass(int i, int d) => (Road[i] >> (d * 4)) & 7;
         /// <summary>Whether the road on edge d of hex i is destroyed (condition 0).</summary>
         public bool RoadBroken(int i, int d) => ((Road[i] >> (d * 4)) & 8) != 0;
+
+        // roads art 2026-12-13: bridge condition for the bridge art. The tile records carry only 'destroyed' (RoadBroken);
+        // the econ snapshot's `bridges` list ([a, b, type, cond] per visible bridge edge) says which are damaged (cond
+        // below 50: slow, still usable), and CityRenderer draws those spans with their damaged models.
+        readonly HashSet<long> damagedBridges = new HashSet<long>();
+        readonly HashSet<long> bridgeScratch = new HashSet<long>();
+        static long EdgeKey(int a, int b) => a < b ? (long)a << 32 | (uint)b : (long)b << 32 | (uint)a;
+
+        /// <summary>Whether the bridge edge between hexes a and b is damaged (condition 1..49).</summary>
+        public bool BridgeDamaged(int a, int b) => a >= 0 && b >= 0 && damagedBridges.Count > 0 && damagedBridges.Contains(EdgeKey(a, b));
+
+        /// <summary>Apply the damaged bridge edges (flattened a, b pairs); touches the cells of every edge that changed.</summary>
+        public void ApplyBridges(int[] damaged, HashSet<int> cells)
+        {
+            bridgeScratch.Clear();
+            for (int k = 0; k + 1 < damaged.Length; k += 2)
+                if (damaged[k] >= 0 && damaged[k] < Grid.N && damaged[k + 1] >= 0 && damaged[k + 1] < Grid.N) bridgeScratch.Add(EdgeKey(damaged[k], damaged[k + 1]));
+            if (bridgeScratch.SetEquals(damagedBridges)) return;
+            foreach (long e in damagedBridges) if (!bridgeScratch.Contains(e)) TouchEdge(e, cells);
+            foreach (long e in bridgeScratch) if (!damagedBridges.Contains(e)) TouchEdge(e, cells);
+            damagedBridges.Clear(); damagedBridges.UnionWith(bridgeScratch);
+            RoadRevision++;
+        }
+
+        void TouchEdge(long e, HashSet<int> cells)
+        {
+            if (cells == null) return;
+            TouchAround((int)(e >> 32), cells); TouchAround((int)(e & 0xffffffff), cells);
+        }
 
         public float GroundHeight(float x, float z) => view.GroundHeight(x, z);
     }

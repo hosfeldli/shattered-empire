@@ -24,8 +24,9 @@ namespace SE.Runtime.Effects
         int flightCount;
         InstanceBatch missileBodies;
         public float3 Wind;
-        readonly Light[] flashLights = new Light[4];
-        readonly float[] flashLife = new float[4];
+        // battle feel (2026-12-12): 8 pooled lights (was 4) so a firefight's blasts and big guns light the ground around them
+        readonly Light[] flashLights = new Light[8];
+        readonly float[] flashLife = new float[8];
         GameObject lightRoot;
 
         void FlashLight(float3 point, float scale)
@@ -44,9 +45,9 @@ namespace SE.Runtime.Effects
             int slot = 0;
             for (int i = 1; i < flashLights.Length; i++) if (flashLife[i] < flashLife[slot]) slot = i;
             flashLights[slot].transform.position = MapSpace.W(point + new float3(0, .15f, 0));
-            flashLights[slot].intensity = 1.4f + scale * 2;
-            flashLights[slot].range = .65f + scale * 1.3f;
-            flashLights[slot].enabled = true; flashLife[slot] = .12f;
+            flashLights[slot].intensity = 1.6f + scale * 2.2f;
+            flashLights[slot].range = .8f + scale * 1.4f;   // battle feel: a little wider than before (.65 + 1.3); 1 + 2 washed a whole town orange
+            flashLights[slot].enabled = true; flashLife[slot] = .16f;
         }
 
         public void EngineTrail(float3 point, float3 velocity, bool damaged, bool dusty)
@@ -119,7 +120,7 @@ namespace SE.Runtime.Effects
                 }
                 if (f.Rocket)
                     missileBodies.Add(InstanceData.TRS(MapSpace.W(p), quaternion.LookRotationSafe(MapSpace.W(heading), new float3(0, 1, 0)),
-                        new float3(f.Warhead ? .44f : .085f), new float4(.93f, .92f, .86f, 0)));
+                        new float3(f.Warhead ? .44f : .04f), new float4(.93f, .92f, .86f, 0)));
                 float size = f.Warhead ? .055f : f.Strategic ? .035f : f.Rocket ? .016f : .007f;
                 Emit(p, float3.zero, size, 0, .04f, new float3(1, .84f, .5f), new float3(1, .50f, .18f), 1, true,
                     f.Rocket ? 2f : 1f, 0, 0, Streak, -heading * (f.Warhead ? .65f : f.Rocket ? .12f : .07f));
@@ -143,6 +144,85 @@ namespace SE.Runtime.Effects
             EndShells();
         }
 
+        /// <summary>
+        /// A squad's volley (battle feel, 2026-12-12): the server sends one 'fire' event per squad shot, which drew one thin
+        /// tracer for twelve men. This spreads `shots` rounds over the squad's frontage and over `window` seconds (delayed
+        /// births, no timers): a pin-prick muzzle flash at each rifle, a tracer on most rounds, and dust kicked up where the
+        /// misses land around the target. Pooled particles only; 3-5 per round.
+        /// </summary>
+        /// <summary>Diagnostics (showcase): small-arms shots presented (volley rounds and single tracers) since start.</summary>
+        public int ShotsPresented;
+
+        public void Volley(float3 centre, float3 target, int shots, float spread, float window, float groundY)
+        {
+            ShotsPresented += shots;
+            var d = target - centre;
+            float len = math.length(new float2(d.x, d.z));
+            if (len < .08f) return;
+            var along = new float3(d.x / len, 0, d.z / len);
+            var side = new float3(along.z, 0, -along.x);
+            float tracerSize = TracerWidth(false);
+            AddHeat(centre, .012f * shots);   // the battle haze builds over sustained small-arms fire too
+            for (int k = 0; k < shots; k++)
+            {
+                emitDelay = R() * window;
+                var from = centre + side * (R() - .5f) * spread + along * (R() - .5f) * spread * .45f;
+                var miss = side * (R() - .5f) * .22f + along * (R() - .3f) * .25f;
+                var to = target + miss;
+                to.y = math.lerp(target.y, groundY, R() * .7f);
+                var dir = math.normalizesafe(to - from);
+                Emit(from + dir * .012f, float3.zero, .007f, 0, .04f, new float3(1f, .86f, .5f), new float3(1f, .45f, .12f), .9f, true, 1.4f, 0, 0, Streak, dir * .03f);
+                float dist = math.length(to - from);
+                const float speed = 16f;
+                if (R() < .7f)
+                    Emit(from, dir * speed, tracerSize, 0, dist / speed, new float3(1f, .9f, .58f), new float3(1f, .58f, .22f), .95f, true, 2.6f, 0, 0, Streak, dir * TracerLength(false));
+                // a miss kicks dust where it lands
+                if (R() < .55f)
+                {
+                    emitDelay += dist / speed;
+                    var ground = new float3(to.x, groundY + .006f, to.z);
+                    Emit(ground, new float3((R() - .5f) * .08f, .22f + R() * .2f, (R() - .5f) * .08f), .014f, .05f, .45f + R() * .3f,
+                        new float3(.52f, .46f, .36f), new float3(.62f, .58f, .5f), .55f, false, 0, 2.2f, -.6f);
+                }
+            }
+            emitDelay = 0f;
+        }
+
+        /// <summary>Tracer thickness: readable at mid zoom (a hairline below ~1.5 px vanished), growing gently with distance.</summary>
+        float TracerWidth(bool heavy) => (heavy ? .015f : .0105f) * math.clamp(math.sqrt(ViewDistance / 6f), 1f, 3.2f);
+
+        /// <summary>
+        /// A machine-gun or autocannon burst (battle feel): rounds tracers walked over window seconds from one muzzle, each
+        /// a little off the last, with a flicker of flash at the muzzle for each, so one server shot reads as a sustained burst.
+        /// </summary>
+        public void Burst(float3 from, float3 target, int rounds, float window, bool heavy, float groundY)
+        {
+            var d = target - from;
+            float len = math.length(d);
+            if (len < .08f) return;
+            var dir = d / len;
+            var side = math.normalizesafe(new float3(dir.z, 0, -dir.x));
+            ShotsPresented += rounds;
+            AddHeat(from, (heavy ? .02f : .01f) * rounds);
+            float speed = heavy ? 12f : 17f, width = TracerWidth(heavy), length = TracerLength(heavy);
+            for (int k = 0; k < rounds; k++)
+            {
+                emitDelay = window * k / math.max(1, rounds - 1) + R() * .02f;
+                var to = target + side * (R() - .5f) * .14f + new float3(0, (R() - .5f) * .03f, 0);
+                var rd = math.normalizesafe(to - from);
+                Emit(from + rd * .015f, float3.zero, heavy ? .016f : .01f, 0, .035f, new float3(1f, .86f, .5f), new float3(1f, .45f, .12f), .95f, true, 1.6f, 0, 0, Streak, rd * (heavy ? .07f : .04f));
+                Emit(from, rd * speed, width, 0, math.length(to - from) / speed, heavy ? new float3(1f, .75f, .4f) : new float3(1f, .9f, .58f), new float3(1f, .58f, .22f), .95f, true, 2.6f, 0, 0, Streak, rd * length);
+                if (R() < .5f)
+                {
+                    emitDelay += math.length(to - from) / speed;
+                    Emit(new float3(to.x, groundY + .006f, to.z), new float3((R() - .5f) * .08f, .22f + R() * .2f, (R() - .5f) * .08f), heavy ? .02f : .014f, .05f, .45f + R() * .3f,
+                        new float3(.52f, .46f, .36f), new float3(.62f, .58f, .5f), .55f, false, 0, 2.2f, -.6f);
+                }
+            }
+            emitDelay = 0f;
+        }
+        float TracerLength(bool heavy) => (heavy ? .26f : .2f) * math.clamp(math.sqrt(ViewDistance / 6f), 1f, 2.6f);
+
         public void Impact(float3 p, float scale, int biome, bool armor = false)
         {
             // Water produces spray; armored impacts produce sparks; earth and rock throw different debris.
@@ -154,7 +234,7 @@ namespace SE.Runtime.Effects
                 Emit(p + new float3(0, .015f, 0), float3.zero, .1f, scale * 1.4f, 1.6f, new float3(.73f, .84f, .85f), new float3(.63f, .72f, .75f), .45f, false, 0, 0, 0, Ring);
                 return;
             }
-            Explosion(p, scale * (armor ? .40f : .78f));
+            Explosion(p, scale * (armor ? .40f : .9f));   // battle feel: shell impacts a little heavier (was .78)
             var color = armor ? new float3(.49f, .48f, .42f) : biome >= 9 ? new float3(.49f, .47f, .43f) : biome == 5 ? new float3(.69f, .58f, .39f) : new float3(.40f, .34f, .24f);
             for (int k = 0; k < 7 * Intensity; k++)
             {

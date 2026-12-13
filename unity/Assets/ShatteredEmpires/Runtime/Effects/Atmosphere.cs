@@ -22,6 +22,7 @@ namespace SE.Runtime.Effects
         static readonly int WindId = Shader.PropertyToID("_SE_Wind");
         static readonly int RainId = Shader.PropertyToID("_SE_Rain");
         static readonly int WetId = Shader.PropertyToID("_SE_Wetness");
+        static readonly int FogBankId = Shader.PropertyToID("_SE_FogBank");
         static readonly int GlareId = Shader.PropertyToID("_SE_Glare"), HazeId = Shader.PropertyToID("_SE_Haze"), HazeColorId = Shader.PropertyToID("_SE_HazeColor"),
             AmbientSkyId = Shader.PropertyToID("_SE_AmbientSky"), AmbientEquatorId = Shader.PropertyToID("_SE_AmbientEquator"), AmbientGroundId = Shader.PropertyToID("_SE_AmbientGround"),
             HorizonId = Shader.PropertyToID("_Horizon"), OvercastId = Shader.PropertyToID("_Overcast"), FlashId = Shader.PropertyToID("_Flash");
@@ -42,8 +43,16 @@ namespace SE.Runtime.Effects
         ChromaticAberration aberration;
         UniversalAdditionalCameraData cameraData;
         LensDistortion lens;
+        SplitToning split;
+        ShadowsMidtonesHighlights tones;
+        DepthOfField dof;
         public float Glare = 1;
         public float Cloud, Rain, Storm, Fog, Wet;
+        /// <summary>At the view, eased (weather pass 2026-12-12): Cold 0..1 (precipitation falls as snow above .5), lying
+        /// SnowCover 0..1, and Gust 0..1 (slow eased gusting, stronger in storms; also _SE_Wind.w).</summary>
+        public float Cold, SnowCover, Gust;
+        float gustTarget, gustAt;
+        float fogBankY; bool fogBankInit;
         // mood overrides for cinematic shots (dusk, night, dawn); defaults leave the day untouched
         public float Dim = 1f, SunTintAmount = 0f, SunElevation = -1f, SunAzimuth = -32f;
         /// <summary>The volumetric shroud reads scene depth; the depth copy is requested only while it draws.</summary>
@@ -148,6 +157,15 @@ namespace SE.Runtime.Effects
             Grain = profile.Add<FilmGrain>(true); Grain.intensity.Override(0f);
             aberration = profile.Add<ChromaticAberration>(true); aberration.intensity.Override(0f);
             lens = profile.Add<LensDistortion>(true); lens.intensity.Override(0f); lens.scale.Override(1f);
+            // Visual fidelity pass (0.8.0): a restrained filmic grade. Shadows lean cool and highlights warm (split
+            // toning), deep shadows keep a little lift so dark hulls still read; all of it is baked into the colour
+            // grading LUT, so it costs nothing per pixel beyond the LUT lookup the grade already does.
+            split = profile.Add<SplitToning>(true);
+            split.shadows.Override(new Color(.45f, .5f, .56f)); split.highlights.Override(new Color(.56f, .52f, .45f)); split.balance.Override(12f);
+            tones = profile.Add<ShadowsMidtonesHighlights>(true);
+            tones.shadows.Override(new Vector4(.97f, .99f, 1.03f, .015f)); tones.midtones.Override(new Vector4(1f, 1f, 1f, 0f)); tones.highlights.Override(new Vector4(1.02f, 1f, .97f, 0f));
+            // Close-zoom depth of field: a half-resolution Gaussian far blur, only in the low battlefield view.
+            dof = profile.Add<DepthOfField>(true); dof.mode.Override(DepthOfFieldMode.Off);
             var go = new GameObject("SE Post Volume");
             volume = go.AddComponent<Volume>();
             volume.isGlobal = true; volume.priority = 10; volume.sharedProfile = profile;
@@ -158,7 +176,7 @@ namespace SE.Runtime.Effects
         public void Update(WorldModel world, WeatherState wx, float3 focusMap, float camDistance, EffectsRenderer fx, float time, float dt)
         {
             // weather at the camera, eased so passing fronts change the light gradually
-            float tc = 0.15f, tr = 0, ts = 0, tf = 0, tw = 0;
+            float tc = 0.15f, tr = 0, ts = 0, tf = 0, tw = 0, tcold = Cold, tcover = 0;
             if (wx != null && world.Ready)
             {
                 int tile = world.Grid.TileAt(focusMap.x, focusMap.z);
@@ -167,13 +185,25 @@ namespace SE.Runtime.Effects
                     int w = world.Grid.W;
                     tc = wx.Sample(wx.Cloud, tile, w); tr = wx.Sample(wx.Rain, tile, w); ts = wx.Sample(wx.Storm, tile, w);
                     tf = wx.Sample(wx.Fog, tile, w); tw = wx.Sample(wx.Wet, tile, w);
+                    tcold = wx.Sample(wx.Snow, tile, w); tcover = wx.Sample(wx.SnowCover, tile, w);
                 }
                 float a = wx.WindAngle;
-                WindMap = new float3(math.cos(a), 0, math.sin(a)) * math.max(0.15f, wx.WindSpeed) + ExtraWind;   // plus a storm system's own wind at the focus
+                var windTarget = new float3(math.cos(a), 0, math.sin(a)) * math.max(0.15f, wx.WindSpeed) + ExtraWind;   // plus a storm system's own wind at the focus
+                // eased (weather pass 2026-12-12): a new snapshot or a passing storm system turns the wind over a few
+                // seconds instead of snapping every particle, tree and cloud to the new direction
+                WindMap = math.lerp(WindMap, windTarget, 1f - Mathf.Exp(-dt * 0.6f));
             }
             float k = 1f - Mathf.Exp(-dt * 0.8f);
             Cloud = Mathf.Lerp(Cloud, tc, k); Rain = Mathf.Lerp(Rain, tr, k); Storm = Mathf.Lerp(Storm, ts, k);
             Fog = Mathf.Lerp(Fog, tf, k); Wet = Mathf.Lerp(Wet, Mathf.Max(tw, tr), k);
+            Cold = Mathf.Lerp(Cold, tcold, k); SnowCover = Mathf.Lerp(SnowCover, tcover, k);
+            // gusts: a new target every few seconds (stronger and more frequent in storms), eased toward
+            if (time >= gustAt)
+            {
+                gustAt = time + 2.5f + R() * 5f * (1f - Storm * .6f);
+                gustTarget = Mathf.Clamp01(R() * (.45f + Storm * .55f) + Storm * .35f + Mathf.Clamp01(math.length(WindMap) - .6f) * .2f);
+            }
+            Gust = Mathf.Lerp(Gust, gustTarget, 1f - Mathf.Exp(-dt * 1.3f));
             float overcast = Mathf.Clamp01(Cloud * 0.85f + Storm * 0.4f);
             // With the regional weather drawn (WeatherPresenter), storms darken the ground where they are, so the
             // camera's own sample dims the whole view less the further out it is: at strategic zoom a storm must
@@ -199,7 +229,8 @@ namespace SE.Runtime.Effects
             aberration.intensity.Override(Mathf.Clamp01(kick * .55f + Storm * .04f));
             lens.intensity.Override(-kick * .22f);
             lens.scale.Override(1f - kick * .03f);
-            bloom.intensity.Override(.065f * Mathf.Clamp01(Glare));
+            // a little more bloom than before (.065): muzzle flashes, tracers, fires and blasts glow; sunlit concrete stays below the threshold
+            bloom.intensity.Override(.1f * Mathf.Clamp01(Glare)); bloom.scatter.Override(.55f);
             Shader.SetGlobalFloat(GlareId, Mathf.Clamp01(Glare));
             sun.intensity = (Mathf.Lerp(1.38f, .78f, overcast) + flash * 2.5f) * Dim;
             sun.color = Color.Lerp(Color.Lerp(new Color(1f, .97f, .92f), new Color(.93f, .96f, 1f), overcast), SunTint, SunTintAmount);
@@ -237,20 +268,70 @@ namespace SE.Runtime.Effects
             grading.saturation.Override(Mathf.Lerp(-5f, -15f, overcast));
             grading.postExposure.Override(Exposure + flash * .8f + kick * .35f);
             grading.contrast.Override(Mathf.Lerp(8f, 4f, overcast));
-            vignette.intensity.Override(.035f + Storm * .04f);
+            // a soft frame close in (the battlefield view), almost none at strategic zoom where the edges matter
+            vignette.intensity.Override(Mathf.Lerp(.15f, .05f, Mathf.InverseLerp(4f, 60f, camDistance)) + Storm * .04f);
+            UpdateDepthOfField(camDistance, eyeOffset);
+            UpdateAmbientOcclusion(camDistance, eyeOffset);
+            // sun shafts (world round 3, Ultra): beams through cloud gaps and past ridges and buildings in the low views
+            if (shaftsAllowed && sun != null)
+            {
+                shafts ??= new SunShafts();
+                float elevation = Mathf.Asin(Mathf.Clamp(-sun.transform.forward.y, -1f, 1f)) * Mathf.Rad2Deg;
+                shafts.Draw(cam, DepthAvailable, .28f * Mathf.Clamp01(1f - overcast * 1.1f) * Dim, elevation, camDistance);
+            }
             var windU = MapSpace.W(WindMap);
             // Cloud fields drift by an integrated offset (wind x time would jump whenever the wind changed);
             // shadows on the land, the volumetric cumulus and the shroud all read the same offset.
             cloudDrift += new Vector2(windU.x, windU.z) * (dt * .02f);
             if (cloudDrift.sqrMagnitude > 1e6f) cloudDrift = Vector2.zero;
             Shader.SetGlobalVector(CloudsId, new Vector4(Mathf.Clamp01(Cloud), cloudDrift.x, cloudDrift.y, 0f));
-            Shader.SetGlobalVector(WindId, new Vector4(windU.x, windU.z, math.length(WindMap), 0));
+            Shader.SetGlobalVector(WindId, new Vector4(windU.x, windU.z, math.length(WindMap), Gust));
             Shader.SetGlobalFloat(RainId, Rain);
             // regional wetness is in the ground field; the camera's rain wets everything only up close, where it is falling on the view
             Shader.SetGlobalFloat(WetId, Wet * 0.5f * (RegionalWeather ? Mathf.Clamp01(1f - (camDistance - 15f) / 50f) : 1f));
             if (world != null && groundWorld != world) { groundWorld = world; groundAt = world.GroundHeight; }
-            if (fx != null && Rain > 0.05f && camDistance < 140f && world.Ready && VisualIntensity > 0.01f)
+            // ground fog banks (SECommon SE_FogBank): the layer's ceiling follows the ground at the view, eased so it
+            // does not jump while panning over ridges; the fog then fills what lies below it (valleys, river bottoms)
+            if (groundAt != null && world != null && world.Ready)
+            {
+                float groundY = groundAt(focusMap.x, focusMap.z);
+                fogBankY = fogBankInit ? Mathf.Lerp(fogBankY, groundY, 1f - Mathf.Exp(-dt * .35f)) : groundY;
+                fogBankInit = true;
+            }
+            Shader.SetGlobalVector(FogBankId, new Vector4(fogBankY + .35f, 1.1f + Fog * .9f, RegionalWeather ? Mathf.Clamp01(VisualIntensity) : 0f, 0f));
+            // Rain and snow (weather pass, 2026-12-12): with the regional weather the drops are drawn on the GPU under the
+            // rain cells (Precipitation); the effects pool only adds splash rings close in. Without it, the CPU streaks.
+            bool ready = world != null && world.Ready;
+            if (RegionalWeather && ready)
+            {
+                if (camDistance <= Precipitation.MaxZoom)
+                {
+                    float near = Mathf.Max(Rain, Storm * .8f, PrecipitationNear(focusMap, Precipitation.Reach(camDistance)));
+                    precipitation.Draw(focusMap, fogBankY, camDistance, near, VisualIntensity, dt);
+                }
+                // splash rings only where they read (close and battle zoom), thinning out by zoom 22
+                if (fx != null && Rain > 0.05f && Cold < .5f && camDistance < 22f && VisualIntensity > 0.01f)
+                    fx.Rain(focusMap, Rain * VisualIntensity * Mathf.Clamp01((22f - camDistance) / 10f), WindMap, groundAt, Mathf.Clamp(camDistance * 0.55f, 1.5f, 12f), true);
+            }
+            else if (fx != null && Rain > 0.05f && camDistance < 40f && ready && VisualIntensity > 0.01f)
                 fx.Rain(focusMap, Rain * VisualIntensity * Mathf.Lerp(1f, 0.3f, camDistance / 140f), WindMap, groundAt, Mathf.Clamp(camDistance * 0.55f, 4f, 30f));
+        }
+
+        readonly Precipitation precipitation = new Precipitation();
+
+        /// <summary>The strongest rain or storm at the corners of the precipitation box (map coordinates), so a rain
+        /// curtain at the edge of the view is drawn even while the focus itself is dry.</summary>
+        static float PrecipitationNear(float3 focusMap, float half)
+        {
+            var f = WeatherField.Current;
+            if (f == null || !f.Active) return 0f;
+            float best = 0f;
+            for (int k = 0; k < 4; k++)
+            {
+                float x = focusMap.x + ((k & 1) == 0 ? -half : half), z = focusMap.z + ((k & 2) == 0 ? -half : half);
+                best = Mathf.Max(best, f.Sample(WeatherField.Channel.Rain, x, z), f.Sample(WeatherField.Channel.Storm, x, z) * .8f);
+            }
+            return best;
         }
 
         // URP measures the shadow distance from the real eye. The quality preset's distance is kept as the
@@ -269,6 +350,25 @@ namespace SE.Runtime.Effects
             shadowSet = shadowBase + eyeOffset;
             if (Mathf.Abs(urp.shadowDistance - shadowSet) > .5f) urp.shadowDistance = shadowSet;
             else shadowSet = urp.shadowDistance;
+            FollowCascadeSplits(urp, eyeOffset);
+        }
+
+        // Client Phase 3 (client-perf): URP splits the cascades as fractions of the whole shadow distance, measured from the
+        // real eye. With the telephoto camera standing EyeOffset back (about 78 units at strategic zoom), the near cascade
+        // (0.25 of 208) ended before the first visible ground, so one cascade did all the work at half the resolution. The
+        // splits are now the asset's fractions of the shadowed band past the offset. -perf-legacy cascades keeps the asset's.
+        static readonly Vector3 Base4Split = new Vector3(.067f, .2f, .467f);
+        const float Base2Split = .25f;
+        float cascadeOffset = -1f;
+        void FollowCascadeSplits(UniversalRenderPipelineAsset urp, float eyeOffset)
+        {
+            if (SE.Runtime.PerfFlags.LegacyCascades || shadowBase <= 0f) return;
+            if (Mathf.Abs(eyeOffset - cascadeOffset) < .25f) return;
+            cascadeOffset = eyeOffset;
+            float total = shadowBase + eyeOffset;
+            float Remap(float s) => Mathf.Clamp((eyeOffset + s * shadowBase) / total, .01f, .99f);
+            urp.cascade2Split = Remap(Base2Split);
+            urp.cascade4Split = new Vector3(Remap(Base4Split.x), Remap(Base4Split.y), Remap(Base4Split.z));
         }
 
         void RestoreShadowDistance()
@@ -277,9 +377,133 @@ namespace SE.Runtime.Effects
             if (urp != null && shadowBase > 0) urp.shadowDistance = shadowBase;
         }
 
+        // ------------------------------------------------------------------ quality-scaled screen effects
+        int aoTier = 1;
+        bool dofAllowed = true;
+        int shadowTier = 2;
+
+        /// <summary>
+        /// Graphics settings (GameBootstrap.ApplyQuality): ambient occlusion 0 off / 1 half resolution, 4 samples /
+        /// 2 full resolution, 8 samples; depth of field in the close view; the sun's soft-shadow filter (High on the
+        /// High shadow setting, the pipeline's Medium otherwise).
+        /// </summary>
+        public void ApplyQuality(int ambientOcclusion, bool depthOfField, int shadows)
+        {
+            aoTier = Mathf.Clamp(ambientOcclusion, 0, 2);
+            dofAllowed = depthOfField;
+            shadowTier = shadows;
+            shaftsAllowed = UltraPreset = SE.Runtime.App.GameSettings.GraphicsPreset == "ultra";
+            aoApplied = -1;   // re-apply the tier on the next update
+            var light = sun != null ? sun.GetUniversalAdditionalLightData() : null;
+            if (light != null) light.softShadowQuality = shadowTier >= 3 ? SoftShadowQuality.High : SoftShadowQuality.UsePipelineSettings;
+        }
+
+        void UpdateDepthOfField(float camDistance, float eyeOffset)
+        {
+            // fades in below zoom 7 (the low battlefield camera is below 2.6): the blur starts a little behind the
+            // focus and reaches full strength several zooms further back, so the ground at the focus stays sharp
+            float k = dofAllowed && !cam.orthographic ? Mathf.InverseLerp(7f, 3f, camDistance) : 0f;
+            if (k <= 0f)
+            {
+                if (dof.mode.value != DepthOfFieldMode.Off) dof.mode.Override(DepthOfFieldMode.Off);
+                return;
+            }
+            float eye = camDistance + eyeOffset;
+            float start = eye + camDistance * Mathf.Lerp(12f, .9f, k);
+            if (dof.mode.value != DepthOfFieldMode.Gaussian) dof.mode.Override(DepthOfFieldMode.Gaussian);
+            dof.gaussianStart.Override(start);
+            dof.gaussianEnd.Override(start + camDistance * Mathf.Lerp(30f, 7f, k));
+            dof.gaussianMaxRadius.Override(1f);
+            dof.highQualitySampling.Override(aoTier >= 2);
+        }
+
+        // URP's SSAO renderer feature (SE_Renderer) keeps its settings internal; they are reached once by reflection
+        // and written only when a value moves by a few percent (a zoom bucket), so nothing is allocated per frame.
+        SunShafts shafts;
+        bool shaftsAllowed;   // the Ultra preset (ApplyQuality)
+        /// <summary>The Ultra preset is active (set by ApplyQuality): sun shafts, and the full-resolution shroud (Shroud.cs).</summary>
+        public static bool UltraPreset { get; private set; }
+        ScreenSpaceAmbientOcclusion[] aoFeatures;
+        object[] aoSettings;
+        System.Reflection.FieldInfo aoRadius, aoFalloff, aoIntensity, aoDownsample, aoSamples;
+        int aoApplied = -1;
+        /// <summary>The camera depth texture exists this frame (the shroud asks for it; ambient occlusion copies it): soft particles can use it.</summary>
+        public bool DepthAvailable => NeedsDepth || (aoFeatures != null && aoActive && aoTier > 0);
+        float aoShownRadius = -1f, aoShownFalloff = -1f, aoShownIntensity = -1f;
+        bool aoActive = true, aoLooked;
+
+        void FindAmbientOcclusion()
+        {
+            aoLooked = true;
+            try
+            {
+                aoFeatures = Resources.FindObjectsOfTypeAll<ScreenSpaceAmbientOcclusion>();
+                if (aoFeatures == null || aoFeatures.Length == 0) { aoFeatures = null; return; }
+                aoActive = aoFeatures[0].isActive;
+                const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+                var settingsField = typeof(ScreenSpaceAmbientOcclusion).GetField("m_Settings", F);
+                if (settingsField == null) return;
+                aoSettings = new object[aoFeatures.Length];
+                for (int i = 0; i < aoFeatures.Length; i++) aoSettings[i] = settingsField.GetValue(aoFeatures[i]);
+                var t = settingsField.FieldType;
+                aoRadius = t.GetField("Radius", F); aoFalloff = t.GetField("Falloff", F); aoIntensity = t.GetField("Intensity", F);
+                aoDownsample = t.GetField("Downsample", F); aoSamples = t.GetField("Samples", F);
+            }
+            catch (Exception e) { Debug.LogWarning("Ambient occlusion settings unavailable: " + e.Message); aoSettings = null; }
+        }
+
+        void SetAo(System.Reflection.FieldInfo f, object value)
+        {
+            if (f == null || aoSettings == null) return;
+            for (int i = 0; i < aoSettings.Length; i++) if (aoSettings[i] != null) f.SetValue(aoSettings[i], value);
+        }
+
+        void UpdateAmbientOcclusion(float camDistance, float eyeOffset)
+        {
+            if (!aoLooked) FindAmbientOcclusion();
+            if (aoFeatures == null) return;
+            // Half-precision depth in URP's SSAO cannot resolve contact detail once the telephoto eye is hundreds of
+            // units away, and the shade is a few pixels wide there anyway: off beyond zoom 95 (that also saves its cost).
+            bool active = aoTier > 0 && camDistance < 95f;
+            if (active != aoActive)
+            {
+                aoActive = active;
+                for (int i = 0; i < aoFeatures.Length; i++) if (aoFeatures[i] != null) aoFeatures[i].SetActive(active);
+            }
+            if (!active || aoSettings == null) return;
+            if (aoApplied != aoTier)
+            {
+                aoApplied = aoTier;
+                SetAo(aoDownsample, aoTier < 2);
+                if (aoSamples != null) SetAo(aoSamples, Enum.ToObject(aoSamples.FieldType, aoTier >= 2 ? 1 : 2));   // Medium (8) : Low (4)
+                aoShownRadius = aoShownFalloff = aoShownIntensity = -1f;
+            }
+            // the radius follows the zoom so the shade keeps about the same width on screen: a soldier's contact
+            // shadow close in, the foot of a building block at operational zoom
+            float radius = Mathf.Clamp(camDistance * .0055f, .03f, .45f);
+            float eye = camDistance + eyeOffset;
+            float falloff = eye * 4f + 20f;   // URP fades AO linearly with depth: the focus keeps ~3/4 of it
+            float intensity = Mathf.Lerp(.95f, .6f, Mathf.InverseLerp(10f, 95f, camDistance));
+            if (Mathf.Abs(radius - aoShownRadius) > aoShownRadius * .06f) { aoShownRadius = radius; SetAo(aoRadius, radius); }
+            if (Mathf.Abs(falloff - aoShownFalloff) > aoShownFalloff * .08f) { aoShownFalloff = falloff; SetAo(aoFalloff, falloff); }
+            if (Mathf.Abs(intensity - aoShownIntensity) > .03f) { aoShownIntensity = intensity; SetAo(aoIntensity, intensity); }
+        }
+
+        /// <summary>The renderer asset is shared (and saved in the editor): put back what SE_Renderer.asset holds.</summary>
+        void RestoreAmbientOcclusion()
+        {
+            if (aoFeatures == null) return;
+            for (int i = 0; i < aoFeatures.Length; i++) if (aoFeatures[i] != null) aoFeatures[i].SetActive(true);
+            SetAo(aoRadius, .12f); SetAo(aoFalloff, 400f); SetAo(aoIntensity, .85f); SetAo(aoDownsample, true);
+            if (aoSamples != null) SetAo(aoSamples, Enum.ToObject(aoSamples.FieldType, 2));
+        }
+
         public void Dispose()
         {
             RestoreShadowDistance();
+            RestoreAmbientOcclusion();
+            precipitation.Dispose();
+            shafts?.Dispose();
             if (volume != null) UnityEngine.Object.Destroy(volume.gameObject);
             if (profile != null) UnityEngine.Object.Destroy(profile);
         }

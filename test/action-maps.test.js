@@ -62,12 +62,30 @@ const route = (a, b) => Math.round(Math.min(drive(a, b), ...hubs.filter((m) => m
 const seats = [...starts].sort((a, b) => a.start - b.start);
 const rivals = seats.map((s) => seats.filter((o) => o !== s).map((o) => route(s.tile, o.tile)).sort((a, b) => a - b));
 const preview = mapPreview(g);
+// Blight lane maps (2026-12-13): with each gate's last stretch blocked (the lane's width), no spawn may reach a start on
+// foot: the gates are the only ways in
+const { NB } = await import(workerData.sim + 'hex.js');
+const laneLeaks = [];
+const lanes = g.mapHints?.lanes || [];
+if (lanes.length) {
+  const MOVE = { move: 'infantry', radius: .12 }, block = new Uint8Array(N), startSet = new Set(starts.map((s) => s.tile));
+  const segd = (p, a, b) => { const dx = b.x - a.x, dz = b.z - a.z, l = dx * dx + dz * dz || 1; const k = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / l)); return Math.hypot(p.x - a.x - dx * k, p.z - a.z - dz * k); };
+  for (const l of lanes) { const a = centerOf(l.path[l.path.length - 2] ?? l.spawn), b = centerOf(l.gate); for (let t = 0; t < N; t++) if (segd(centerOf(t), a, b) <= l.width * 1.732) block[t] = 1; }
+  for (const l of lanes) {
+    const seen = new Uint8Array(N), q = [l.spawn]; seen[l.spawn] = 1;
+    for (let k = 0; k < q.length; k++) {
+      const t = q[k];
+      if (startSet.has(t)) { laneLeaks.push(l.key); break; }
+      for (let d = 0; d < 6; d++) { const m = NB[t * 6 + d]; if (m >= 0 && !seen[m] && !block[m] && Number.isFinite(g.nav.centreCost(m, MOVE)) && g.nav.edgeOk(t, m, MOVE)) { seen[m] = 1; q.push(m); } }
+    }
+  }
+}
 let error = null;
 try { for (let i = 0; i < 600; i++) g.tick(); } catch (e) { error = String(e.stack || e); }
 parentPort.postMessage({ genMs, asym, same, unreachable, unroadable, rivers, fords, bridges, error, mapId: g.mapId, teamSize: g.teamSize,
   starts: starts.map((s) => ({ start: s.start, owner: s.owner, hq: !!g.buildings.get(s.hq) })), main: g.sites.filter((s) => s.slots).length,
   outposts: g.sites.filter((s) => !s.slots).length, rings: g.sites.filter((s) => s.slots).every((s) => s.parcels.length === 9),
-  wstarts: w.starts.length, teams: g.civs.map((c) => c.team), units: g.units.size, rivals, preview });
+  wstarts: w.starts.length, teams: g.civs.map((c) => c.team), units: g.units.size, rivals, preview, lanes: lanes.length, laneLeaks, scenario: g.scenario });
 `;
 
 function build(def) {
@@ -85,8 +103,9 @@ test('the lobby lists the authored maps with their team sizes, after the procedu
   for (const size of [1, 2, 3]) assert.ok(MAP_CATALOG.some((m) => m.teamSize === size), `a ${size}v${size} map`);
   for (const m of MAP_CATALOG) {
     const ffa = (m.symmetry ?? 2) !== 2;
-    if (ffa) assert.ok(m.teamSize === 1 && m.players === m.symmetry, `${m.id}: a free-for-all map seats one player per turned sector`);
-    else assert.equal(m.players, m.teamSize * 2);
+    // maps round 1: a turned sector may hold two seats (Six Realms, Compass Rose)
+    if (ffa) assert.ok(m.teamSize === 1 && m.players % m.symmetry === 0, `${m.id}: a free-for-all map seats the same number of players in every turned sector`);
+    else if (!m.hordeOnly) assert.equal(m.players, m.teamSize * 2);
     assert.equal(m.size % 2, 0, 'an even number of rows keeps the half-turn exact');
     const entry = list.find((x) => x.id === m.id);
     assert.ok(entry && entry.name && entry.description && entry.mode === mapMode(m) && entry.ffa === ffa);
@@ -104,6 +123,14 @@ test('the lobby lists the authored maps with their team sizes, after the procedu
     assert.ok(maps.length >= 2, `at least two ${mode} maps`);
     for (const m of maps) assert.ok(m.size >= lo && m.size <= hi, `${m.id} is ${m.size}, ${mode} maps are ${lo}-${hi}`);
   }
+  // maps round 1: the six- and eight-player formats (ffa8 needs the server's ffa7 / ffa8 lobby formats) have one map each
+  for (const [mode, [lo, hi]] of Object.entries({ '4v4': [176, 200], ffa6: [150, 170], ffa8: [176, 200] })) {
+    const maps = MAP_CATALOG.filter((m) => mapMode(m) === mode);
+    assert.ok(maps.length >= 1, `at least one ${mode} map`);
+    for (const m of maps) assert.ok(m.size >= lo && m.size <= hi, `${m.id} is ${m.size}, ${mode} maps are ${lo}-${hi}`);
+  }
+  // a Blight-designed map names its hive zones, away from the centre
+  for (const m of MAP_CATALOG.filter((x) => x.horde)) assert.ok(m.hiveZones?.length && m.hiveZones.every(([u, v]) => Math.hypot(u - .5, v - .5) > .2), `${m.id} hive zones`);
 });
 
 for (const def of MAP_CATALOG) {
@@ -112,9 +139,19 @@ for (const def of MAP_CATALOG) {
     assert.equal(r.error, null, r.error);
     assert.equal(r.mapId, def.id);
     assert.equal(r.teamSize, def.teamSize);
-    assert.deepEqual(r.teams, Array.from({ length: def.players }, (_, i) => Math.floor(i / def.teamSize)));
+    // a Blight lane map (hordeOnly, no symmetry) is always a Blight match: every seat on one side, The Blight last
+    if (def.hordeOnly) {
+      assert.equal(r.scenario, 'horde');
+      assert.deepEqual(r.teams, [...Array.from({ length: def.players }, () => 0), 11]);
+    } else assert.deepEqual(r.teams, Array.from({ length: def.players }, (_, i) => Math.floor(i / def.teamSize)));
     assert.ok(r.same, 'the same map is the same ground, sites and roads whatever the match seed');
-    if ((def.symmetry ?? 2) === 2) {
+    if (def.lanes) {
+      assert.equal(r.lanes, def.lanes.length * (def.symmetry || 2), 'every authored lane resolves (turned onto every sector)');
+      assert.deepEqual(r.laneLeaks, [], 'the gates are the only ways from the hive land to the starts');
+    }
+    if (def.symmetry === 1) {
+      // drawn once: no rival to be fair to (every seat is on the co-op side)
+    } else if ((def.symmetry ?? 2) === 2) {
       // only the single central objective (not mirrored onto itself) may differ from its half-turn
       assert.ok(r.asym <= 40, `${r.asym} tiles break the symmetry`);
     } else {

@@ -35,3 +35,11 @@
     right: 0;
     bottom: 0;
 }
+
+/* minimap filters (Hud.Navigation.cs): the button mirrors the defensive-ranges toggle (left 172, top 44) around the
+   event-log button (left 113, top 38); the panel opens where the event log does (above the console). */
+.se-filter-button { left: 54px; top: 44px; width: 30px; height: 30px; border-radius: 15px; }
+.se-filter-button--active { border-color: var(--se-warn); }
+.se-mm-filters { position: absolute; left: 16px; bottom: 272px; width: 280px; padding: 8px 10px; }
+.se-hud--action .se-mm-filters { bottom: 336px; }
+.se-mm-filters .se-log-title { margin-bottom: 4px; }

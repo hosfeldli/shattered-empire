@@ -30,6 +30,13 @@ namespace SE.Runtime.Military
         float[] relX = new float[0], relZ = new float[0], relVx = new float[0], relVz = new float[0];
         float[] figVx = new float[0], figVz = new float[0], figHead = new float[0], figTurn = new float[0];
         float[] figGait = new float[0], figRig = new float[0], figLoco = new float[0], figRun = new float[0], figKneel = new float[0], figLean = new float[0];
+        // rigged clip playback (AddRigged, docs/art/ANIMATION.md §5): the clip showing and the crossfade from the frame
+        // shown when it changed; the stance (0 stand, 1 kneel, 2 prone; -1 unknown) and a transition clip playing (-1 none)
+        int[] figClip = new int[0], figStance = new int[0], figTrans = new int[0];
+        float[] figFadeAt = new float[0], figFrom = new float[0], figLast = new float[0], figTransAt = new float[0];
+        // per slot: the server posture last seen and when it changed (each man reacts on his own beat after that)
+        int[] postureSeen = new int[0];
+        float[] postureAt = new float[0];
         int frameNo;
 
         /// <summary>A soldier's own motion this frame, for the procedural figure (Valid false: derive from the pose).</summary>
@@ -76,6 +83,11 @@ namespace SE.Runtime.Military
             Array.Resize(ref figVx, n); Array.Resize(ref figVz, n); Array.Resize(ref figHead, n); Array.Resize(ref figTurn, n);
             Array.Resize(ref figGait, n); Array.Resize(ref figRig, n); Array.Resize(ref figLoco, n); Array.Resize(ref figRun, n);
             Array.Resize(ref figKneel, n); Array.Resize(ref figLean, n);
+            Array.Resize(ref postureSeen, s); Array.Resize(ref postureAt, s);
+            int oldFigures = figClip.Length;
+            Array.Resize(ref figClip, n); Array.Resize(ref figStance, n); Array.Resize(ref figTrans, n);
+            Array.Resize(ref figFadeAt, n); Array.Resize(ref figFrom, n); Array.Resize(ref figLast, n); Array.Resize(ref figTransAt, n);
+            for (int i = oldFigures; i < n; i++) { figClip[i] = -1; figStance[i] = -1; figTrans[i] = -1; figFadeAt[i] = -10f; }
         }
 
         /// <summary>
@@ -145,7 +157,7 @@ namespace SE.Runtime.Military
             float leg = .467f * WorldScale.Soldier;   // hip-to-ankle length, the unit of stride
             float t0 = Trait(seed, 20), t1 = Trait(seed, 21), t2 = Trait(seed, 22), t3 = Trait(seed, 23);
             // the file stretches on the move, the last men start late and close up when the squad halts
-            float lag = .05f + .09f * t3;
+            float lag = .04f + .16f * t3;   // motion pass: wider, so the file stretches and closes up man by man
             float ox = fx - x - vx * lag, oz = fz - z - vz * lag;
             float pvx = figVx[i], pvz = figVz[i];
             if (f >= known)
@@ -155,13 +167,14 @@ namespace SE.Runtime.Military
                 float r0 = Mathf.Sqrt(vx * vx + vz * vz) / leg;
                 figHead[i] = float.NaN;   // SteerFigure takes the wanted heading on the first frame
                 figTurn[i] = 0; figGait[i] = t1 * Tau; figRig[i] = t0 * Tau; figLean[i] = 0; figKneel[i] = 0;
+                figClip[i] = -1; figStance[i] = -1; figTrans[i] = -1; figFadeAt[i] = -10f;   // starts in his pose, no fade
                 figLoco[i] = math.smoothstep(.3f, 1.4f, r0);
                 figRun[i] = math.smoothstep(3.5f, 9f, r0);
             }
             else
             {
                 float sdt = Mathf.Min(dt, .05f);
-                float w = 4.5f + 3f * t2;
+                float w = 3.2f + 4.6f * t2;   // motion pass: a wider spread of reaction, so men start and stop on their own beats
                 relVx[i] += (w * w * (ox - relX[i]) - 2f * w * relVx[i]) * sdt;
                 relVz[i] += (w * w * (oz - relZ[i]) - 2f * w * relVz[i]) * sdt;
                 float rv = relVx[i] * relVx[i] + relVz[i] * relVz[i];
@@ -188,7 +201,7 @@ namespace SE.Runtime.Military
             if (dt > 0f)
             {
                 figGait[i] = (figGait[i] + spd * dt / strideLength * Tau) % Tau;
-                figRig[i] = (figRig[i] + spd * dt / rigCycle * Tau) % Tau;
+                figRig[i] = (figRig[i] + spd * dt / rigCycle * Tau) % (Tau * 256f);   // many turns: the gait clips scale it by their own lock (AddRigged), so a wrap at one turn would jump the frame
             }
             rigStride = figLoco[i] * math.saturate(spd / .11f);
             rigPhase = figRig[i];

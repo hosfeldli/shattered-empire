@@ -265,8 +265,16 @@ def generator():
     mark(t, -.18, .042, .2, .14, .025, .006)
     return a
 
-built = [headquarters(), barracks(), supply_center(), vehicle_works(), generator()]
+def build_all(): return [headquarters(), barracks(), supply_center(), vehicle_works(), generator()]
+
+built = build_all()
 with open(os.path.join(OUT, 'BaseLayout.txt'), 'w') as fh: fh.write('\n'.join(layout) + '\n')
+# 2026-12-12 (art round 2, client-perf request): Base_<type>_lod1 / _lod2, same frame and footprint (se_lod.export_lods
+# re-runs the builders in the cheap-part mode; the layout records are not rewritten).
+import se_lod
+_snap = list(layout)
+se_lod.export_lods(build_all)
+layout[:] = _snap
 print('[se] wrote %d base models and %d layout records to %s' % (len(built), len(layout), OUT))
 
 # Live preview in the open Blender session (skipped headless).

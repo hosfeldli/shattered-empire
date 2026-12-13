@@ -60,6 +60,8 @@ namespace SE.Runtime.Social
         public readonly List<MatchRoomSeat> Seats = new List<MatchRoomSeat>();
         /// <summary>Match rules (host 'options'): victory, starting resources, a random world's style and size key, public listing.</summary>
         public string Objective = "domination", StartRes = "standard", Style = "", SizeKey = "";
+        /// <summary>A random map's generation options (server `mapGen`, sketchMaps.js parseGen; only keys that differ from the standard), or null.</summary>
+        public JObject MapGen;
         public bool Public;
         /// <summary>You watch this lobby from a spectator seat (You is -1).</summary>
         public bool Spectator;
@@ -91,6 +93,7 @@ namespace SE.Runtime.Social
                 StartRes = Str(raw["startRes"], "standard"),
                 Style = Str(raw["style"]),
                 SizeKey = Str(raw["size"]),
+                MapGen = raw["mapGen"] as JObject,
                 Public = Bool(raw["public"]),
                 Spectator = Bool(raw["spectator"]),
                 Sketch = raw["sketch"] as JObject,

@@ -39,6 +39,11 @@ namespace SE.Runtime.Audio
         readonly System.Random rng = new System.Random(3);
         public float Master = 1f, Effects = 1f, Ambience = .65f, MusicVolume = .4f;
         float time, battleHeat, voiceGain = 1, environmentAt;
+        /// <summary>How much fighting is around the view (EffectsRenderer.BattleIntensityNear; world pass 2026-12-12): drives
+        /// the distant-battle rumble bed, which rises as the camera pulls back while single shots thin out.</summary>
+        public float BattleNear;
+        // a big blast close to the listener briefly ducks small arms and the ambience beds (sidechain), then releases
+        float duck, zoomOutMix;
         float urbanEcho, casualtyAt, uiAt, dread;
         readonly Dictionary<string, AudioSource> scores = new Dictionary<string, AudioSource>();
         readonly Dictionary<string, AudioClip> lastTrack = new Dictionary<string, AudioClip>();
@@ -47,6 +52,8 @@ namespace SE.Runtime.Audio
         public AudioDirector(Camera cam)
         {
             RecordedAudio.Load();
+            // world round 3: the crack, staged collapse and fire-crackle cues, synthesized where no recording exists
+            AudioSynth.FillWorldCues(RecordedAudio.Shots, RecordedAudio.Loops);
             root = new GameObject("SE Audio");
             cameraTransform = cam.transform;
             previousListener = cam.GetComponent<AudioListener>();
@@ -76,8 +83,8 @@ namespace SE.Runtime.Audio
                 if (RecordedAudio.Loops.TryGetValue("tracks", out var trackClip)) tracks.clip = trackClip;
                 engines.Add(new Engine { Src = s, Tracks = tracks, Lp = go.AddComponent<AudioLowPassFilter>() });
             }
-            foreach (var name in new[] { "wind", "rain", "river", "industry", "nature", "river_close", "construction", "city", "fire", "dread", "storm", "rain_heavy", "coast", "fire_large" })
-                beds[name] = Bed(RecordedAudio.Loops.TryGetValue(name, out var clip) ? clip : null,
+            foreach (var name in new[] { "wind", "rain", "river", "industry", "nature", "river_close", "construction", "city", "fire", "dread", "storm", "rain_heavy", "coast", "fire_large", "battle" })
+                beds[name] = Bed(RecordedAudio.Loops.TryGetValue(name, out var clip) ? clip : name == "battle" ? AudioSynth.BattleLoop : null,
                     name == "river" || name == "river_close" || name == "industry" || name == "construction" || name == "city" || name == "fire" || name == "coast" || name == "fire_large");
             ui = root.AddComponent<AudioSource>(); ui.playOnAwake = false; ui.spatialBlend = 0f; ui.priority = 0;
             music = root.AddComponent<AudioSource>();
@@ -142,8 +149,34 @@ namespace SE.Runtime.Audio
                     PlayVoice("shell", mapPos, .32f, 1f, 0, camDistance, delay + .22f + (float)rng.NextDouble() * .35f);
             }
             if (name == "explosion_big" || name == "strategic" || name == "collapse")
+            {
                 PlayVoice("rumble", mapPos, volume * .65f, minDistance * 3f, 0, camDistance, travel + .04f);
+                if (d < 18f + camDistance * .15f) duck = Mathf.Max(duck, name == "strategic" ? 1f : .7f);
+            }
         }
+
+        /// <summary>
+        /// A strategic detonation (nuke pass, 2026-12-13): the flash is instant, the sound is not. Its crack, a deep
+        /// double rumble and a rolling thunder tail arrive after a stylised travel time from the view focus (about 35
+        /// map units a second, at most 3.5 s), so a strike seen from afar goes silent before the ground shakes.
+        /// Everything ducks for it. Returns the delay, so the camera can shake as the shock arrives.
+        /// </summary>
+        public float Nuke(float3 mapPos, float3 focus, float camDistance)
+        {
+            float dx = mapPos.x - focus.x, dz = mapPos.z - focus.z;
+            float delay = Mathf.Min(3.5f, Mathf.Sqrt(dx * dx + dz * dz) / 35f);
+            float near = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dz * dz) / 120f);
+            PlayVoice("strategic", mapPos, 1f, 80f, 5, camDistance, delay);
+            PlayVoice("rumble", mapPos, Mathf.Lerp(.7f, 1.1f, near), 120f, 4, camDistance, delay + .05f);
+            PlayVoice("rumble", mapPos, Mathf.Lerp(.5f, .9f, near), 120f, 3, camDistance, delay + 1.7f);
+            PlayVoice("thunder", mapPos, Mathf.Lerp(.6f, 1f, near), 80f, 3, camDistance, delay + 3.2f);
+            PlayVoice("distant_blast", mapPos, .7f, 120f, 2, camDistance, delay + 6.5f);   // the cloud's long roll
+            duck = Mathf.Max(duck, 1f);
+            return delay;
+        }
+
+        /// <summary>The air-raid siren for an inbound strategic strike (nuke pass), played at the view focus.</summary>
+        public void Siren(float3 focus, float camDistance, float volume = 1f) => PlayVoice("siren", focus, volume, 400f, 5, camDistance, 0);
 
         /// <summary>Strongest storm within earshot of the camera focus (0..1), set by the weather presentation.</summary>
         public float StormNear;
@@ -165,6 +198,34 @@ namespace SE.Runtime.Audio
             if (Vector3.Distance(listener.position, MapSpace.W(mapPos)) > 16f + camDistance * .1f) return;
             PlayVoice(armour ? "ricochet" : masonry ? "impact_stone" : "impact_dirt", mapPos, armour ? .38f : .3f, 1.2f, 0, camDistance);
         }
+
+        /// <summary>
+        /// Rounds cracking overhead around a pinned squad (world round 3; suppression 2-3): the supersonic snap of near
+        /// misses, close in only, a few a second at most, more under heavier suppression. Never steals a voice.
+        /// </summary>
+        public void SuppressionCrack(float3 mapPos, int level, float camDistance)
+        {
+            if (camDistance > 40f || rng.NextDouble() > (level >= 3 ? .55 : .3)) return;
+            if (Vector3.Distance(listener.position, MapSpace.W(mapPos)) > 14f + camDistance * .1f) return;
+            var at = mapPos + new float3((float)rng.NextDouble() - .5f, .05f, (float)rng.NextDouble() - .5f) * .6f;
+            PlayVoice("crack", at, .3f + level * .06f, 1.2f, 0, camDistance, (float)rng.NextDouble() * .12f);
+        }
+
+        /// <summary>
+        /// A building coming down in stages (world round 3): the structure cracks and groans, the mass falls with the
+        /// collapse rumble a moment later (longer for bigger buildings), then debris trickles and settles.
+        /// </summary>
+        public void Collapse(float3 mapPos, float radius, float camDistance)
+        {
+            float big = Mathf.Clamp01(radius / .8f);
+            PlayVoice("collapse_crack", mapPos, .8f, 4f, 2, camDistance);
+            Play("collapse", mapPos, 1f, 6f, 3, camDistance, .35f + big * .35f);
+            PlayVoice("collapse_settle", mapPos, .55f + big * .2f, 3f, 1, camDistance, 1.6f + big * 1.2f);
+        }
+
+        /// <summary>Nearest fire drawn by the effects (burning wrecks, collapse fires) within the fire bed's reach of a
+        /// focus, if any (set once by the game; world round 3), so the crackle follows effect fires as well as server ones.</summary>
+        public Func<float3, float3?> NearestEffectFire;
 
         /// <summary>A soldier falls nearby. Rare and close-range only, so it lands instead of repeating.</summary>
         public void Casualty(float3 mapPos, float camDistance)
@@ -209,6 +270,8 @@ namespace SE.Runtime.Audio
             v.Src.minDistance = Mathf.Clamp(minDistance * .45f, .7f, 12f) * Mathf.Max(1f, camDistance / 65f);
             v.Src.maxDistance = reach;
             v.Gain = volume * (name.StartsWith("rifle") || name.StartsWith("mg") ? .42f : name.StartsWith("ui_") ? .3f : .60f);
+            // zoomed out, single small-arms shots melt into the battle bed instead of chattering over it
+            if (name.StartsWith("rifle") || name.StartsWith("mg") || name == "pistol") v.Gain *= 1f - zoomOutMix * .55f;
             v.Src.volume = v.Gain * Effects * Master * voiceGain;
             // The committed autocannon clip is a slowed cannon take; the recorded bursts play at their own pitch.
             v.Src.pitch = name == "strategic" ? .64f : v.Src.clip.name == "cannon_01" && name == "autocannon" ? 1.28f : name == "flak" ? 1.25f : .97f + (float)rng.NextDouble() * .06f;
@@ -252,12 +315,18 @@ namespace SE.Runtime.Audio
             listener.SetPositionAndRotation((Vector3)MapSpace.W(focusMap) + new Vector3(0, Mathf.Clamp(camDistance * .065f, 1.2f, 6f), 0), cameraTransform.rotation);
             int active = 0; foreach (var v in voices) if (v.Src.isPlaying) active++;
             voiceGain = Mathf.Lerp(voiceGain, 1f / Mathf.Sqrt(1 + active * .13f), 1 - Mathf.Exp(-dt * 4));
-            foreach (var v in voices) if (v.Src.isPlaying) v.Src.volume = v.Gain * Effects * Master * voiceGain;
+            duck = Mathf.Max(0f, duck - dt * 2.2f);
+            zoomOutMix = Mathf.Clamp01((camDistance - 35f) / 110f);
+            foreach (var v in voices) if (v.Src.isPlaying) v.Src.volume = v.Gain * Effects * Master * voiceGain * (v.Priority >= 3 ? 1f : 1f - duck * .55f);
             battleHeat = Mathf.Max(0, battleHeat - dt * 0.15f);
             if (units != null && world.Ready) Engines(units, unitPos, world, focusMap, camDistance);
             float close = Mathf.Clamp01(1f - (camDistance - 8f) / 70f);
             float strategic = Mathf.Clamp01((camDistance - 60f) / 140f);
-            float a = Ambience * Master;
+            float a = Ambience * Master * (1f - duck * .4f);
+            // the distant battle: a low continuous roll of gunfire and blasts that follows the fighting in and around
+            // the view, louder as the camera pulls back (where it replaces the single shots), always under the close detail
+            float battle = Mathf.Clamp01(BattleNear * .55f) * Mathf.Lerp(.45f, 1f, zoomOutMix);
+            Fade("battle", battle * .42f * Ambience * Master, dt * .6f);
             Fade("wind", (.08f + wind * .15f) * a, dt);
             Fade("nature", close * (1f - urbanNear) * (1f - rain) * .26f * a * (1 - battleHeat * .65f) * (1 - cinematicCityGain), dt);
             Fade("river", localRiver ? close * riverNear * .32f * a : 0, dt);
@@ -328,21 +397,29 @@ namespace SE.Runtime.Audio
             // the eight loudest nearby engines (aircraft count from further away)
             var picks = enginePicks; picks.Clear();
             float reach = Mathf.Max(20f, camDistance * 1.5f);
+            // scale phase 2: only the nearest engines.Count are kept (a small insertion-sorted list) instead of listing
+            // and sorting every engine in reach (thousands at strategic zoom in a big battle), and the engine clip is
+            // cached per unit type (no lock and string switch per unit per frame)
+            int keepMax = engines.Count;
             for (int s = 0; s < units.SlotCount; s++)
             {
                 ref var u = ref units.Records[s];
                 if (!u.InUse) continue;
-                string type = units.Types.Name(u.TypeIndex);
-                string clip = EngineClip(type);
+                string clip = EngineClipOf(units, u.TypeIndex);
                 if (clip == null) continue;
                 var p = unitPos(u.Id);
                 if (p == null) continue;
                 float dx = world.Grid.DxWrap(focusMap.x, p.Value.x), dz = p.Value.y - focusMap.z;
                 float d = Mathf.Sqrt(dx * dx + dz * dz) * (clip == "jet" || clip == "rotor" ? 0.6f : 1f);
                 if (d > reach) continue;
-                picks.Add((d, u.Id, clip));
+                if (PerfFlags.LegacyUnitUi) { picks.Add((d, u.Id, clip)); continue; }
+                if (picks.Count >= keepMax && (keepMax == 0 || d >= picks[picks.Count - 1].d)) continue;
+                int at = picks.Count;
+                while (at > 0 && picks[at - 1].d > d) at--;
+                picks.Insert(at, (d, u.Id, clip));
+                if (picks.Count > keepMax) picks.RemoveAt(picks.Count - 1);
             }
-            picks.Sort((x, y) => x.d.CompareTo(y.d));
+            if (PerfFlags.LegacyUnitUi) picks.Sort((x, y) => x.d.CompareTo(y.d));
             var keep = engineKeep; keep.Clear();
             for (int k = 0; k < Math.Min(engines.Count, picks.Count); k++) keep.Add(picks[k].id);
             foreach (var e in engines) if (e.Unit >= 0 && !keep.Contains(e.Unit)) { e.Unit = -1; e.Src.Stop(); e.Tracks.Stop(); }
@@ -411,6 +488,11 @@ namespace SE.Runtime.Audio
                 float d = math.distancesq(fire.xz, focus.xz); if (d > fireDistance) continue;
                 fireDistance = d; localFire = true; beds["fire"].transform.position = MapSpace.W(fire);
             }
+            if (NearestEffectFire?.Invoke(focus) is float3 effectFire)
+            {
+                float d = math.distancesq(effectFire.xz, focus.xz);
+                if (d < fireDistance) { fireDistance = d; localFire = true; beds["fire"].transform.position = MapSpace.W(effectFire); }
+            }
             if (structures == null) return;
             foreach (var b in structures.Buildings.Values)
             {
@@ -425,6 +507,22 @@ namespace SE.Runtime.Audio
                 if (dist >= best) continue; best = dist; localIndustry = true;
                 beds["industry"].transform.position = MapSpace.W(new float3(x, world.GroundHeight(x, z) + .10f, z));
             }
+        }
+
+        // engine clip per unit type index (null: no engine); filled on first use of each index
+        string[] engineClipByType = new string[0];
+        bool[] engineClipKnown = new bool[0];
+
+        string EngineClipOf(UnitStore units, int typeIndex)
+        {
+            if (typeIndex < 0) return EngineClip(units.Types.Name(typeIndex));
+            if (typeIndex >= engineClipKnown.Length)
+            {
+                int n = Math.Max(typeIndex + 1, engineClipKnown.Length * 2);
+                Array.Resize(ref engineClipByType, n); Array.Resize(ref engineClipKnown, n);
+            }
+            if (!engineClipKnown[typeIndex]) { engineClipByType[typeIndex] = EngineClip(units.Types.Name(typeIndex)); engineClipKnown[typeIndex] = true; }
+            return engineClipByType[typeIndex];
         }
 
         static string EngineClip(string type)

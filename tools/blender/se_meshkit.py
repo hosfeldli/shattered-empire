@@ -47,7 +47,23 @@ PAL = {
     # 'glow' is exempt from the instance tint (SKIN surface), so lenses stay cyan and glow where the instance emits
     'trim':   ((.96, .96, .94), ARMOR),
     'glow':   ((.55, .95, 1.0), SKIN),
+    # atlas-textured vehicles (se_atlas.py, 2026-12-12): extra keys; their real look is the atlas bake (se_atlas.SPEC)
+    'tarp':   ((.34, .35, .25), FABRIC),
+    'jerry':  ((.30, .33, .22), ARMOR),
+    'cable':  ((.22, .21, .19), ARMOR),
+    'team':   ((.90, .90, .88), ARMOR),
 }
+
+
+# Level-of-detail build mode (2026-12-12, art round 2): builders run unchanged while DETAIL[0] > 0, and every part
+# is made cheaper: no chamfers, fewer segments on cylinders, lathes and ellipsoids. se_lod.py sets it while it
+# re-runs the builders to assemble the merged low LODs. 0 (the default) changes nothing.
+DETAIL = [0]
+
+def _segs(n, floor=4):
+    d = DETAIL[0]
+    if d <= 0: return n
+    return max(floor, int(round(n * (.5 if d == 1 else .34))))
 
 
 class Asset:
@@ -71,6 +87,7 @@ class Asset:
     def ellipsoid(self, c, r, key='cloth', segs=12, rings=8):
         """Ellipsoid centred at c with radii r (organic forms: heads, muscles, padding)."""
         before = set(self.bm.faces)
+        segs, rings = _segs(segs, 6), _segs(rings, 4)
         res = bmesh.ops.create_uvsphere(self.bm, u_segments=segs, v_segments=rings, radius=1)
         for v in res['verts']:
             v.co = Vector((c[0] + v.co.x * r[0], c[1] + v.co.y * r[1], c[2] + v.co.z * r[2]))
@@ -89,7 +106,7 @@ class Asset:
 
     def _finish(self, geom_faces, key, bevel):
         self._tag(geom_faces, key)
-        if bevel > 0:
+        if bevel > 0 and DETAIL[0] <= 0:
             edges = {e for f in geom_faces for e in f.edges}
             sharp = [e for e in edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(30)]
             if sharp:
@@ -141,6 +158,7 @@ class Asset:
         d = Vector({'x': (1, 0, 0), 'y': (0, 1, 0), 'z': (0, 0, 1)}[axis]) if isinstance(axis, str) else Vector(axis).normalized()
         rot = Vector((0, 0, 1)).rotation_difference(d).to_matrix().to_4x4()
         m = Matrix.Translation(Vector(c) + d * length * .5) @ rot
+        segs = _segs(segs, 5)
         bmesh.ops.create_cone(self.bm, cap_ends=caps, cap_tris=False, segments=segs, radius1=r1, radius2=r2,
                               depth=length, matrix=m)
         faces = [f for f in self.bm.faces if f not in before]
@@ -155,6 +173,7 @@ class Asset:
         before = set(self.bm.faces)
         d = Vector({'x': (1, 0, 0), 'y': (0, 1, 0), 'z': (0, 0, 1)}[axis])
         rot = Vector((0, 0, 1)).rotation_difference(d).to_matrix()
+        segs = _segs(segs, 6)
         rings = []
         for (rad, t) in profile:
             if rad < 1e-5:   # a pole: one vertex, joined with triangles
@@ -184,8 +203,103 @@ class Asset:
         for s in (-1, 1): build(s)
         return self
 
+    # -------------------------------------------------------------- level-of-detail assembly (se_lod.py)
+    def merge(self, src, matrix=None, skip=None):
+        """Copy another (unexported) asset's geometry into this one through a 4x4 matrix, keeping palette keys and
+        bones. A matrix with a negative determinant (a mirror) has its faces re-wound so they still face out.
+        skip(key) -> True leaves out faces of that palette key (e.g. 'glow' lenses that belong to another mesh)."""
+        m = matrix if matrix is not None else Matrix.Identity(4)
+        flip = m.to_3x3().determinant() < 0
+        vmap = {}
+        for v in src.bm.verts:
+            vmap[v] = self.bm.verts.new(m @ v.co)
+        for f in src.bm.faces:
+            key = src.keys[f[src.mat]]
+            if skip and skip(key): continue
+            vs = [vmap[v] for v in f.verts]
+            if flip: vs.reverse()
+            try:
+                g = self.bm.faces.new(vs)
+            except ValueError:
+                continue
+            g[self.mat] = self.keys.index(key)
+            g[self.bone_layer] = f[src.bone_layer]
+        return self
+
+    def islands(self):
+        """Connected face groups (each primitive part is one)."""
+        seen, out = set(), []
+        for f in self.bm.faces:
+            if f in seen: continue
+            seen.add(f); stack, isl = [f], []
+            while stack:
+                g = stack.pop(); isl.append(g)
+                for e in g.edges:
+                    for h in e.link_faces:
+                        if h not in seen:
+                            seen.add(h); stack.append(h)
+            out.append(isl)
+        return out
+
+    def drop_small(self, min_long, min_thin):
+        """Remove parts too small to read at a LOD's distance: an island goes when its longest extent is under
+        min_long, or it is thinner than min_thin (antennas, rails, bolts, thin cables). Thickness is surface area over
+        three times the length (about a rod's diameter, two thirds of a plate's width), so a leaning rod whose box is
+        wide still counts as thin."""
+        kill = []
+        for isl in self.islands():
+            vs = {v for g in isl for v in g.verts}
+            ext = sorted(max(v.co[k] for v in vs) - min(v.co[k] for v in vs) for k in range(3))
+            area = sum(g.calc_area() for g in isl)
+            if ext[2] < min_long or area / (3 * max(ext[2], 1e-6)) < min_thin: kill.extend(isl)
+        if kill: bmesh.ops.delete(self.bm, geom=kill, context='FACES')
+        return self
+
+    def tri_count(self):
+        return sum(len(f.verts) - 2 for f in self.bm.faces)
+
+    def decimate(self, target):
+        """Collapse-decimate to about `target` triangles when over it. Palette keys and bones are carried over from
+        the nearest original face, so they survive whatever the modifier does to attributes."""
+        tris = self.tri_count()
+        if tris <= target: return self
+        import bpy
+        bmesh.ops.triangulate(self.bm, faces=self.bm.faces[:])
+        self.bm.faces.ensure_lookup_table()
+        src = BVHTree.FromBMesh(self.bm)
+        keys = [(f[self.mat], f[self.bone_layer]) for f in self.bm.faces]
+        me = bpy.data.meshes.new(self.name + '_dec')
+        self.bm.to_mesh(me)
+        ob = bpy.data.objects.new(self.name + '_dec', me)
+        bpy.context.scene.collection.objects.link(ob)
+        mod = ob.modifiers.new('dec', 'DECIMATE')
+        mod.ratio = max(.02, target / tris)
+        dg = bpy.context.evaluated_depsgraph_get()
+        ev = ob.evaluated_get(dg)
+        out = ev.to_mesh()
+        nb = bmesh.new(); nb.from_mesh(out)
+        ev.to_mesh_clear()
+        bpy.data.objects.remove(ob); bpy.data.meshes.remove(me)
+        pal = nb.faces.layers.int.get('pal')
+        bone = nb.faces.layers.int.get('bone')
+        if pal is None or bone is None:
+            # the modifier dropped the face attributes: take them from the nearest original face
+            pal = pal or nb.faces.layers.int.new('pal')
+            bone = bone or nb.faces.layers.int.new('bone')
+            for f in nb.faces:
+                _, _, idx, _ = src.find_nearest(f.calc_center_median())
+                if idx is not None:
+                    f[pal], f[bone] = keys[idx]
+        self.bm.free()
+        self.bm, self.mat, self.bone_layer = nb, pal, bone
+        return self
+
     # -------------------------------------------------------------- bake + export
-    def export(self, path, ao_radius=.09, ao_rays=20, ao_strength=.62, ground_ao=None):
+    def export(self, path, ao_radius=.09, ao_rays=20, ao_strength=.62, ground_ao=None, split_angle=38, atlas=None):
+        """atlas (base-art 2026-12-12, opt-in): (layer, rule) writes SEM2 in the InstancedLit tiling mode. rule(key,
+        surface, face normal) -> (tile 0..15, repeat size in model units) or None (that face stays on the vertex-colour
+        path). Tiled faces get box-projected UVs (the dominant normal axis), offset by +64 so they stay positive (the
+        decoder treats u < -0.5 as untextured); the vertex colour (palette x AO) still multiplies the texture."""
         bm = self.bm
         bmesh.ops.triangulate(bm, faces=bm.faces[:])
         bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
@@ -200,7 +314,8 @@ class Asset:
             u1, u2 = (k + rnd.random()) / ao_rays, rnd.random()
             r, phi = math.sqrt(u1), 2 * math.pi * u2
             dirs.append(Vector((r * math.cos(phi), r * math.sin(phi), math.sqrt(max(0., 1 - u1)))))
-        cos_split = math.cos(math.radians(38))
+        # split_angle (2026-12-12, opt-in): organic low-poly parts (soldiers' 8-sided limbs) pass ~60 to shade round
+        cos_split = math.cos(math.radians(split_angle))
         verts, index, lookup, ao_cache = [], [], {}, {}
         # Hits closer than this are coincident or touching geometry (a slab laid on a deck, a band on a drum):
         # not occlusion. Without it, coplanar roof decks baked to near-black.
@@ -231,28 +346,51 @@ class Asset:
             ao_cache[key] = o
             return o
 
+        tiling = {}   # vertex index in verts -> (tile, u, v)
         for f in bm.faces:
-            col, surf = PAL[self.keys[f[self.mat]]]
+            fkey = self.keys[f[self.mat]]
+            col, surf = PAL[fkey]
             bone = f[self.bone_layer]
+            tl = atlas[1](fkey, surf, f.normal) if atlas else None
+            if tl is not None:
+                fn = f.normal; ax = max(range(3), key=lambda i: abs(fn[i]))
+                pu, pv = ((0, 1), (1, 2), (0, 2))[(2, 0, 1).index(ax)]   # z: (x, y); x: (y, z); y: (x, z)
             for v in f.verts:
                 n = corner_normal(v, f)
                 ao = occlusion(v.co, n)
                 shade = 1 - ao * ao_strength
-                c = tuple(max(0, min(255, int(round(ch * shade * 255)))) for ch in col)
-                key = (v.index, round(n.x, 3), round(n.y, 3), round(n.z, 3), c, surf, bone)
+                # env-art 2026-12-12: optional per-vertex colour (smooth burn / grime gradients); absent = palette colour
+                vcol = self.colour_fn(fkey, v.co, n, col) if getattr(self, 'colour_fn', None) else col
+                c = tuple(max(0, min(255, int(round(ch * shade * 255)))) for ch in vcol)
+                uvk = None
+                if tl is not None:
+                    uvk = (tl[0], round(v.co[pu] / tl[1] + 64, 5), round(v.co[pv] / tl[1] + 64, 5))
+                key = (v.index, round(n.x, 3), round(n.y, 3), round(n.z, 3), c, surf, bone, uvk)
                 i = lookup.get(key)
                 if i is None:
                     i = len(verts); lookup[key] = i
                     verts.append((v.co.copy(), n, c, surf, bone))
+                    if uvk is not None: tiling[i] = uvk
                 index.append(i)
         with open(path, 'wb') as fh:
-            fh.write(b'SEM1'); fh.write(struct.pack('<II', len(verts), len(index)))
+            if atlas:
+                name = atlas[0].encode('ascii')[:35]
+                fh.write(b'SEM2'); fh.write(struct.pack('<II', len(verts), len(index)))
+                fh.write(name + b'\0' * (36 - len(name)))
+            else:
+                fh.write(b'SEM1'); fh.write(struct.pack('<II', len(verts), len(index)))
             for p, _, _, _, _ in verts: fh.write(struct.pack('<3f', p.x, p.z, p.y))
             for _, n, _, _, _ in verts: fh.write(struct.pack('<3f', n.x, n.z, n.y))
             for _, _, c, _, _ in verts: fh.write(struct.pack('<4B', c[0], c[1], c[2], 255))
             for _, _, _, s, _ in verts: fh.write(struct.pack('<f', float(s)))
-            # uv0.x = deform bone index for skinned assets (0 for rigid models).
-            for _, _, _, _, b in verts: fh.write(struct.pack('<2f', float(b), 0.))
+            # uv0.x = deform bone index for skinned assets (0 for rigid models); uv0.y = -(tile + 1) on tiled vertices.
+            for i, (_, _, _, _, b) in enumerate(verts):
+                t = tiling.get(i)
+                fh.write(struct.pack('<2f', float(b), -(t[0] + 1.) if t else 0.))
+            if atlas:
+                for i in range(len(verts)):
+                    t = tiling.get(i)
+                    fh.write(struct.pack('<2f', t[1], t[2]) if t else struct.pack('<2f', -1., -1.))
             fh.write(struct.pack('<%dI' % len(index), *index))
         self.baked = verts, index
         bm.free()

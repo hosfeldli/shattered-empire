@@ -1,0 +1,120 @@
+using SE.Runtime.UI;
+using UnityEngine;
+using UnityEngine.UIElements;
+using G = SE.Runtime.Horde.HordeGlyphs;
+
+namespace SE.Runtime.Horde
+{
+    /// <summary>
+    /// The Blight on the minimap (blight-ui 2026-12-13), drawn through <see cref="Minimap.Overlay"/>:
+    /// <list type="bullet">
+    /// <item>lane maps: each open gate's approach as a line into the gate with an arrowhead; the gate the next wave comes
+    /// through pulses amber between waves, the gate in use is red during a wave, other open gates are faint;</item>
+    /// <item>during a wave, the largest creature masses as soft red blots sized by their count (a darker core for heavies);</item>
+    /// <item>tunnelling warnings as small pulsing triangles; Purge's Heart as a ring (shielded) or a red pulsing ring (exposed).</item>
+    /// </list>
+    /// A few paths per frame while it shows; nothing is allocated.
+    /// </summary>
+    public sealed class HordeMinimap
+    {
+        readonly HordeState state;
+        Minimap map;
+        public readonly System.Func<Painter2D, float, bool> Draw;
+
+        public HordeMinimap(HordeState s)
+        {
+            state = s;
+            Draw = Paint;
+        }
+
+        /// <summary>Hooks onto (or off) the minimap; idempotent.</summary>
+        public void Attach(Minimap m, bool on)
+        {
+            if (on)
+            {
+                if (map != m && map != null && map.Overlay == Draw) map.Overlay = null;
+                map = m;
+                if (m != null && m.Overlay != Draw) m.Overlay = Draw;
+            }
+            else if (map != null)
+            {
+                if (map.Overlay == Draw) map.Overlay = null;
+                map = null;
+            }
+        }
+
+        bool Paint(Painter2D p, float now)
+        {
+            var s = state;
+            var m = map;
+            if (m == null || !s.Active) return false;
+            bool anim = false;
+            float pulse = .5f + .5f * Mathf.Sin(now * 5f);
+            bool between = s.Phase == HordeState.Prep || s.Phase == HordeState.Breather;
+
+            // gates and their approaches
+            foreach (var l in s.Lanes)
+            {
+                if (l.State == HordeState.LaneClosed) continue;
+                bool next = l.State == HordeState.LaneNext && between, active = l.State == HordeState.LaneActive;
+                if (!m.MapToPanel(l.X, l.Z, 6f, out var gate)) continue;
+                Color col = active ? G.Danger : next ? G.Amber : new Color(G.RotDim.r, G.RotDim.g, G.RotDim.b, .55f);
+                bool hasFrom = m.MapToPanel(l.AX, l.AZ, 40f, out var from);
+                var dir = hasFrom ? gate - from : Vector2.down;
+                float len = dir.magnitude;
+                dir = len > .5f ? dir / len : Vector2.down;
+                if (hasFrom && len > 4f)
+                {
+                    p.strokeColor = new Color(col.r, col.g, col.b, (next || active ? .85f : .45f) * col.a); p.lineWidth = next || active ? 2f : 1.2f; p.lineCap = LineCap.Round;
+                    p.BeginPath(); p.MoveTo(from); p.LineTo(gate - dir * 4f); p.Stroke();
+                }
+                if (next || active)
+                {
+                    G.Arrow(p, gate, dir, 7f, new Color(col.r, col.g, col.b, 1f));
+                    p.strokeColor = new Color(col.r, col.g, col.b, .35f + .55f * pulse); p.lineWidth = 1.5f;
+                    p.BeginPath(); p.Arc(gate, 8f + 3f * pulse, 0f, 360f); p.ClosePath(); p.Stroke();
+                    anim = true;
+                }
+                else G.Arrow(p, gate, dir, 5f, col);
+            }
+
+            // the creature masses during a wave
+            if (s.Phase == HordeState.Wave)
+            {
+                int n = 0;
+                foreach (var t in s.Threats)
+                {
+                    if (n++ >= 8) break;
+                    if (t.Count < 3 && t.Heavy == 0) continue;
+                    if (!m.MapToPanel(t.X, t.Z, 4f, out var c)) continue;
+                    float r = Mathf.Clamp(2.5f + Mathf.Sqrt(t.Count) * .8f, 3f, 11f);
+                    G.Disc(p, c, r, new Color(G.Danger.r, G.Danger.g, G.Danger.b, .28f));
+                    p.strokeColor = new Color(G.Danger.r, G.Danger.g, G.Danger.b, .8f); p.lineWidth = 1.2f;
+                    p.BeginPath(); p.Arc(c, r, 0f, 360f); p.ClosePath(); p.Stroke();
+                    if (t.Heavy > 0) G.Disc(p, c, Mathf.Min(3.5f, r * .45f), new Color(.5f, .08f, .05f, .95f));
+                }
+            }
+
+            // tunnels about to open
+            foreach (var b in s.Burrows)
+            {
+                if (!m.MapToPanel(b.x, b.y, 4f, out var c)) continue;
+                G.Draw(p, G.Kind.Warn, c, 5f + pulse, new Color(G.Ember.r, G.Ember.g, G.Ember.b, .7f + .3f * pulse));
+                anim = true;
+            }
+
+            // Purge: the Heart
+            foreach (var h in s.Hives)
+            {
+                if (h.Flag != 1 || !m.MapToPanel(h.X, h.Z, 6f, out var c)) continue;
+                bool exposed = s.HivesLeft == 0;
+                var col = exposed ? G.Danger : G.Rot;
+                p.strokeColor = new Color(col.r, col.g, col.b, exposed ? .5f + .5f * pulse : .85f); p.lineWidth = 2f;
+                p.BeginPath(); p.Arc(c, exposed ? 6f + 2f * pulse : 6f, 0f, 360f); p.ClosePath(); p.Stroke();
+                G.Disc(p, c, 2.4f, col);
+                anim |= exposed;
+            }
+            return anim;
+        }
+    }
+}

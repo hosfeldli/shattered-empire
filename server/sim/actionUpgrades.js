@@ -33,6 +33,11 @@ export const SQUAD = {
   suppressFire: .35,        // a fully suppressed squad (100) fires at 1 - this
 };
 const CREW_SERVED = new Set(['mortar_team']);   // one tube: full rate while two men can work it
+// 2026-12-12 (combat, counter web): an anti-armour team's launchers stay manned while three of its five men stand (the
+// loaders and spotters fall first); below that each launcher left fires at its share. It was losing half its fire with
+// its second man, so tanks beat their own counter at equal cost
+const TEAM_WEAPON = { anti_armor: 3 };
+const MARKSMEN = new Set(['special_forces']);   // elite: no accuracy fall-off over the outer part of the range (round 2)
 
 const perManOf = (u, men) => u.maxHp / men;
 
@@ -68,7 +73,12 @@ export function killCap(u, weapon, blast, alive, heavy = false) {
     const share = Math.min(1, (blast * SQUAD.lethalShare / spread) ** 2);
     const cap = Math.max(1, Math.min(alive, Math.ceil(alive * share - 1e-9)));
     // 2026-11-20 tank pass: a tank's HE blast (def.blast with def.vsInfantry) kills at least 3 x its HE share (cannon: 6)
-    return heavy ? Math.min(alive, Math.max(cap, Math.max(1, Math.round((WEAPONS[weapon]?.he || 0) * 5)) * 3)) : cap;
+    // 2026-12-12 (combat balance): was max(cap, 3 x HE share) = 6 men, which wiped a whole anti-armour team (5 men) with
+    // one round, so tanks beat their own counter at equal cost. Now at most 45% of the men still standing (rifle 6 of
+    // 12 as before, AT team 3 of 5, special forces 4 of 8)
+    // 2026-12-12 (counter web, round 2): 40% rounded (AT team 2 of 5, rifles 5 of 12, special forces 3 of 8): at 3 of 5 an
+    // MBT pair still out-traded six AT teams at equal cost (combat-sim)
+    return heavy ? Math.min(alive, Math.max(cap, Math.round(alive * .4))) : cap;
   }
   const w = WEAPONS[weapon];
   if (!w) return alive;
@@ -110,8 +120,8 @@ export function squadFirepower(u, game = null, def = null, target = null) {
   const men = def?.men || 0;
   if (men <= 1) return 1;
   const alive = menOf(u);
-  let f = CREW_SERVED.has(u.type) ? (alive >= 2 ? 1 : alive ? .6 : 0) : alive / men;
-  if (target && def.range > 0 && WEAPONS[def.weapon]?.mode === 'hitscan') {
+  let f = CREW_SERVED.has(u.type) ? (alive >= 2 ? 1 : alive ? .6 : 0) : TEAM_WEAPON[u.type] ? Math.min(1, alive / TEAM_WEAPON[u.type]) : alive / men;
+  if (target && def.range > 0 && WEAPONS[def.weapon]?.mode === 'hitscan' && !MARKSMEN.has(u.type)) {
     const r = distance(u, target) / def.range;
     const k = Math.max(0, Math.min(1, (r - SQUAD.accuracyNear) / (1 - SQUAD.accuracyNear)));
     f *= 1 - (1 - SQUAD.accuracyFar) * k;

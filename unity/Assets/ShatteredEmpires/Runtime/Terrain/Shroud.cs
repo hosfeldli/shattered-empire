@@ -1,5 +1,8 @@
 using UnityEngine;
+using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.RenderGraphModule;
+using UnityEngine.Rendering.Universal;
 
 namespace SE.Runtime.Landscape
 {
@@ -31,6 +34,14 @@ namespace SE.Runtime.Landscape
         Camera target;
         Matrix4x4 rayOrigins, rayDirections;
         public bool Active { get; private set; }
+        /// <summary>
+        /// World round 3: march the bank at half resolution and composite it with a depth-aware upsample (a render
+        /// graph pass enqueued on the camera's URP renderer) below the Ultra preset; Ultra keeps the full-resolution
+        /// draw. About a quarter of the march cost; the shroud is the largest full-screen cost on Low to High.
+        /// </summary>
+        public bool HalfResolution => !SE.Runtime.Effects.Atmosphere.UltraPreset;
+        ShroudHalfPass halfPass;
+        bool halfQueued;
 
         public Shroud()
         {
@@ -71,6 +82,9 @@ namespace SE.Runtime.Landscape
             Shader.SetGlobalFloat(ToneId, BankTone);
             Shader.SetGlobalVector(WindId, new Vector4(drift.x, Time.time, drift.y, 0));
             SetRays(cam);
+            // half resolution: the pass is enqueued in BeginCamera; the plain draw is the fallback when that fails
+            halfQueued = HalfResolution && material.passCount >= 3 && cam.GetUniversalAdditionalCameraData()?.scriptableRenderer != null;
+            if (halfQueued) return;
             Graphics.RenderMesh(new RenderParams(material) { camera = cam, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false,
                 worldBounds = new Bounds(cam.transform.position, Vector3.one * 1e5f) }, triangle, 0, Matrix4x4.identity);
         }
@@ -78,7 +92,67 @@ namespace SE.Runtime.Landscape
         // Re-derive the rays just before the camera renders, in case it moved after Draw (late camera updates).
         void BeginCamera(ScriptableRenderContext context, Camera cam)
         {
-            if (Active && cam == target && material != null) SetRays(cam);
+            if (!Active || cam != target || material == null) return;
+            SetRays(cam);
+            if (!halfQueued) return;
+            halfPass ??= new ShroudHalfPass(material, triangle);
+            cam.GetUniversalAdditionalCameraData().scriptableRenderer.EnqueuePass(halfPass);
+        }
+
+        /// <summary>
+        /// The half-resolution shroud (world round 3): pass 1 of SE/Shroud marches into a half-size colour target and an
+        /// eye-depth target, then pass 2 composites it over the camera colour with a bilateral upsample against the
+        /// full-resolution depth, so the bank edge stays sharp on hills, buildings and units. It runs before transparents,
+        /// as the full-resolution draw did (queue Transparent-40), after URP has copied the depth.
+        /// </summary>
+        sealed class ShroudHalfPass : ScriptableRenderPass
+        {
+            static readonly int HalfId = Shader.PropertyToID("_SE_ShroudHalf");
+            static readonly int HalfDepthId = Shader.PropertyToID("_SE_ShroudHalfDepth");
+            static readonly int TargetId = Shader.PropertyToID("_SE_ShroudTarget");
+            readonly Material material;
+            readonly Mesh triangle;
+            class PassData { public Material Material; public Mesh Triangle; public int Pass; }
+
+            public ShroudHalfPass(Material material, Mesh triangle)
+            {
+                this.material = material; this.triangle = triangle;
+                renderPassEvent = RenderPassEvent.BeforeRenderingTransparents;
+                ConfigureInput(ScriptableRenderPassInput.Depth);
+            }
+
+            public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
+            {
+                var resources = frameData.Get<UniversalResourceData>();
+                var camera = frameData.Get<UniversalCameraData>();
+                if (!resources.cameraDepthTexture.IsValid() || !resources.activeColorTexture.IsValid()) return;
+                var full = camera.cameraTargetDescriptor;
+                int w = Mathf.Max(1, (full.width + 1) / 2), h = Mathf.Max(1, (full.height + 1) / 2);
+                material.SetVector(TargetId, new Vector4(1f / w, 1f / h, w, h));
+                var color = renderGraph.CreateTexture(new TextureDesc(w, h)
+                    { colorFormat = GraphicsFormat.R16G16B16A16_SFloat, filterMode = FilterMode.Point, clearBuffer = false, name = "SE shroud half" });
+                var depth = renderGraph.CreateTexture(new TextureDesc(w, h)
+                    { colorFormat = GraphicsFormat.R32_SFloat, filterMode = FilterMode.Point, clearBuffer = false, name = "SE shroud half depth" });
+                using (var builder = renderGraph.AddRasterRenderPass<PassData>("SE shroud (half resolution)", out var data))
+                {
+                    data.Material = material; data.Triangle = triangle; data.Pass = 1;
+                    builder.SetRenderAttachment(color, 0, AccessFlags.Write);
+                    builder.SetRenderAttachment(depth, 1, AccessFlags.Write);
+                    builder.UseTexture(resources.cameraDepthTexture, AccessFlags.Read);
+                    builder.SetGlobalTextureAfterPass(color, HalfId);
+                    builder.SetGlobalTextureAfterPass(depth, HalfDepthId);
+                    builder.SetRenderFunc((PassData d, RasterGraphContext ctx) => ctx.cmd.DrawMesh(d.Triangle, Matrix4x4.identity, d.Material, 0, d.Pass));
+                }
+                using (var builder = renderGraph.AddRasterRenderPass<PassData>("SE shroud composite", out var data))
+                {
+                    data.Material = material; data.Triangle = triangle; data.Pass = 2;
+                    builder.SetRenderAttachment(resources.activeColorTexture, 0, AccessFlags.ReadWrite);
+                    builder.UseTexture(color, AccessFlags.Read);
+                    builder.UseTexture(depth, AccessFlags.Read);
+                    builder.UseTexture(resources.cameraDepthTexture, AccessFlags.Read);
+                    builder.SetRenderFunc((PassData d, RasterGraphContext ctx) => ctx.cmd.DrawMesh(d.Triangle, Matrix4x4.identity, d.Material, 0, d.Pass));
+                }
+            }
         }
 
         /// <summary>

@@ -50,7 +50,11 @@ namespace SE.Runtime.Military
             for (int r = 0; r < rigs.Length; r++)
                 if (rigs[r] != null && rigs[r].TeamMesh != null)
                     soldierTeam[r] = new InstanceBatch(rigs[r].TeamMesh, rigs[r].Material, 128)
-                    { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), Buffering = 3, Shadows = ShadowCastingMode.Off };
+                    {
+                        Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), Buffering = 3, Shadows = ShadowCastingMode.Off,
+                        // client phase 3 (B9): team overlay LODs follow the body's (same distances)
+                        GpuCull = true, Lods = new[] { rigs[r].TeamLods[1], rigs[r].TeamLods[2] }, LodDistances = SoldierLodDistances,
+                    };
             CreateStanceRings();   // UnitRenderer.Stance.cs
             CreateBadges();        // UnitRenderer.Badges.cs
             glyphs = new InstanceBatch(MeshKit.Box, RenderResources.Instanced, 256)
@@ -63,9 +67,27 @@ namespace SE.Runtime.Military
             if (ringSize.Length < s) Array.Resize(ref ringSize, s);
         }
 
+        /// <summary>
+        /// When the player last gave an order (unscaled time; set by the HUD on Commander.OrderIssued). Every selected
+        /// unit's ring sends out one expanding pulse for <see cref="OrderPulseSeconds"/>, so an order reads as received
+        /// (SC2 / CoH3). One timestamp, not one per unit: an order always goes to the current selection.
+        /// </summary>
+        public static float OrderPulseAt = -10f;
+        /// <summary>The unit under the cursor (set by the HUD's hover pick; 0 = none): it shows its ring and, if hostile, its glyph.</summary>
+        public static int HoverId;
+        /// <summary>Camera distance from which every ground unit gets its faint team ring again (closer: selected / hovered only).</summary>
+        public static float TeamRingDistance = 30f;
+        /// <summary>Camera distance from which every enemy shows its role glyph (closer: only the hovered one).</summary>
+        public static float GlyphDistance = 38f;
+        const float OrderPulseSeconds = .4f;
+        // this frame's pulse progress 0..1, or -1 when no pulse is running (BeginReadability)
+        float orderPulse = -1f;
+
         void BeginReadability(Func<int, float4> civColor)
         {
             lastCivColor = civColor;
+            float age = Time.unscaledTime - OrderPulseAt;
+            orderPulse = age >= 0f && age < OrderPulseSeconds ? age / OrderPulseSeconds : -1f;
             foreach (var b in soldierTeam) b?.Clear();
             glyphs?.Clear();
             ClearStanceRings(); ClearBadges();
@@ -152,8 +174,17 @@ namespace SE.Runtime.Military
         /// The team outline circle under a ground unit. It keeps a minimum on-screen size as the camera pulls back,
         /// so troops are easy to find at any zoom; the selection ring replaces it when selected.
         /// </summary>
-        void GroundRing(float x, float ground, float z, int slot, float4 team, bool selected, float camDist, int style = RingSolid)
+        void GroundRing(float x, float ground, float z, int slot, float4 team, bool selected, float camDist, int style = RingSolid, int flags = 0, bool marked = true)
         {
+            // combat state on the ring (ui, 2026-12-12; flag bits 17-19 posture, 20-21 suppression, server behaviour.js):
+            // suppressed: the ring turns amber; pinned or broken: red; in cover or hull-down: a faint green inner ring.
+            // Shaken (level 1) is left alone so a skirmish does not light up every ring. No per-unit cost beyond one
+            // extra instance for units in cover.
+            int posture = (flags >> 17) & 7, supp = (flags >> 20) & 3;
+            // declutter (battle feel, 2026-12-12): combat-state rings only on the selection and the hovered unit; the
+            // zoomed-out team rings of everything else stay plain and faint (the selection panel shows the state too)
+            if (!marked) posture = supp = 0;
+            bool pinned = supp == 3 || posture == 4, suppressed = supp == 2;
             // one fixed world size per unit footprint (RingSizeOf), centred on the unit's (interpolated) position: it
             // never follows the men's spread, casualties or formation. A squad's men are kept inside it (RingReach,
             // AddSquad). Only far out does a minimum on-screen size take over, and that changes only with the zoom.
@@ -161,14 +192,39 @@ namespace SE.Runtime.Military
             bool wide = baseSize >= .5f;
             float size = Mathf.Max(baseSize, camDist * (wide ? .0105f : .0095f)) * (HighContrast ? 1.15f : 1f);
             float lift = .012f + camDist * .0009f;   // 2026-11-19: more clearance with distance (the coarse terrain LOD far out)
+            // unmarked team rings (zoomed out) fade in over 30-40 and stay faint; hovered rings read clearly
+            float teamAlpha = HighContrast ? .9f : marked ? .42f : .22f * Mathf.Clamp01((camDist - TeamRingDistance) / 10f + .25f);
             var colour = selected ? new float4(.54f, .92f, .62f, .35f)
-                : new float4(TeamWear(team.xyz), HighContrast ? .9f : .3f);
+                : new float4(TeamWear(team.xyz), teamAlpha);
             // a wide (squad) ring uses the thin band, the same line weight as a vehicle's ring
             // the stance shows in the outline's style (UnitRenderer.Stance.cs): solid, dashed, double or dotted
             var batch = StanceRing(style, wide) ?? batches[(int)(wide ? Model.RingThin : Model.Ring)];
             // a broken outline shows less colour: a touch more opaque so it reads as strongly as a solid ring
             if (style == RingDashed || style == RingDotted) colour.w = Mathf.Min(1f, colour.w + (HighContrast ? 0f : .12f));
-            batch.Add(T(new float3(x, ground + lift, z), 0, new float3(selected && !wide ? size * 1.12f : size), colour));
+            if (pinned) colour = new float4(.95f, .34f, .27f, Mathf.Max(colour.w, .55f));
+            else if (suppressed) colour = new float4(.95f, .74f, .32f, Mathf.Max(colour.w, .45f));
+            PutRing(batch, RingTarget(style, wide), new float3(x, ground + lift, z), new float3(selected && !wide ? size * 1.12f : size), colour);   // B1: through the Burst emitter (UnitRenderer.Emit.cs)
+            var plain = batches[(int)(wide ? Model.RingThin : Model.Ring)]; int plainT = (int)(wide ? Model.RingThin : Model.Ring);
+            var at = new float3(x, ground + lift, z);
+            float drawn = selected && !wide ? size * 1.12f : size;
+            // shape, not only colour (colourblind players): one outer halo ring when suppressed, two when pinned or broken
+            if (pinned || suppressed) PutRing(plain, plainT, at, new float3(drawn * 1.14f), new float4(colour.xyz, colour.w * .7f));
+            if (pinned) PutRing(plain, plainT, at, new float3(drawn * 1.28f), new float4(colour.xyz, colour.w * .5f));
+            if (!pinned && !suppressed && (posture == 1 || posture == 6))
+                PutRing(plain, plainT, at, new float3(size * .82f), new float4(.56f, .86f, .58f, .28f));
+            // selection polish: a soft inner glow band, and a second line far out so the selection reads at strategic zoom
+            // (alpha stays at or under 1, below the bloom threshold: HANDOFF_UI.md)
+            if (selected)
+            {
+                PutRing(plain, plainT, at, new float3(drawn * .9f), new float4(.54f, .92f, .62f, .14f));
+                if (camDist > 60f) PutRing(plain, plainT, at, new float3(drawn * 1.06f), new float4(.54f, .92f, .62f, .3f));
+                // order acknowledged: one ring grows out of the selection ring and fades (ease-out; one instance per selected unit)
+                if (orderPulse >= 0f)
+                {
+                    float t = 1f - (1f - orderPulse) * (1f - orderPulse);
+                    PutRing(plain, plainT, at, new float3(drawn * (1.02f + .38f * t)), new float4(.62f, .95f, .68f, .5f * (1f - orderPulse)));
+                }
+            }
         }
 
         // ------------------------------------------------------------------ role glyphs
@@ -279,6 +335,16 @@ namespace SE.Runtime.Military
             if (batch == null) return;
             var d = body;
             d.Color = new float4(figureTeam, 2 + frame);
+            batch.Add(d);
+        }
+
+        /// <summary>The overlay with the body's two-pose blend (docs/art/ANIMATION.md §4), in the team colour.</summary>
+        void AddTeamGear(int role, in InstanceData body, float frameA, float frameB, float weight, bool upperOnly)
+        {
+            var batch = soldierTeam[role];
+            if (batch == null) return;
+            var d = body;
+            d.Color = SoldierRig.Blend(figureTeam, frameA, frameB, weight, upperOnly);
             batch.Add(d);
         }
     }

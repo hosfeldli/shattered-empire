@@ -4,7 +4,7 @@
 # the origin facing +Y (Unity +Z); turrets turn about the vertical axis through the origin; barrels
 # start at their trunnion and run along +Y; wheels are centred and roll about X; the main rotor sits on
 # its hub at the origin. Every model is a real solid with chamfered edges and baked ambient occlusion.
-import sys, os, math
+import sys, os, math, bmesh
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from se_meshkit import Asset
 from mathutils import Vector
@@ -13,7 +13,21 @@ out = sys.argv[sys.argv.index('--') + 1] if '--' in sys.argv else os.path.join(o
 os.makedirs(out, exist_ok=True)
 built = []
 
+# Optional name filter (2026-12-12): extra arguments after the models dir build only those models
+# (their builders still run; the rest are not written). e.g. -- <models dir> Bomber Bomber_lod1 Bomber_lod2
+ONLY = set(sys.argv[sys.argv.index('--') + 2:]) if '--' in sys.argv else set()
+
+# 2026-12-12: models moved to the texture-atlas pipeline (SEM2, se_atlas.py) are written by their own scripts
+# (build_tank_atlas.py, build_atlas_vehicles.py); this script must not overwrite them with the vertex-colour versions.
+def _atlas_owned():
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ATLAS_MODELS.txt')
+    return {l.strip() for l in open(p).read().splitlines() if l.strip() and not l.startswith('#')} if os.path.exists(p) else set()
+ATLAS_OWNED = _atlas_owned()
+
 def save(a, **kw):
+    if ONLY and a.name not in ONLY: return
+    if a.name in ATLAS_OWNED:
+        print('[se] %-18s skipped (atlas model, see ATLAS_MODELS.txt)' % a.name); return
     v, t = a.export(os.path.join(out, a.name + '.bytes'), **kw)
     built.append((a.name, v, t))
     print('[se] %-18s %6d verts %6d tris' % (a.name, v, t))
@@ -210,7 +224,22 @@ def truck_wheel(name):
     for k in range(8):
         ang = k / 8 * math.tau
         a.cyl((w * .9, math.cos(ang) * R * .32, math.sin(ang) * R * .32), 'x', .007, .006, .012, 'dark', segs=6, bevel=0)
+    a.colour_fn = tyre_colour(R)
     save(a)
+
+
+def tyre_colour(R):
+    """2026-12-13 (tyres read as flat black blocks): rubber shaded by where it is on the tyre, before AO and the renderer's
+    tint: a dusty, worn tread (lighter on the lugs' faces), a dark sidewall with a lighter moulded lettering band and
+    a dusty shoulder. Radial only, so it reads the same at any wheel spin."""
+    def fn(key, co, n, col):
+        if key != 'rubber': return col
+        r = math.hypot(co.y, co.z) / R
+        if r > .955: return (.36, .33, .28) if abs(n.x) < .5 else (.30, .28, .24)       # tread face, lug sides
+        if r > .88: return (.27, .255, .225)                                              # shoulder: dust and wear
+        if .70 < r < .78: return (.25, .25, .24)                                          # moulded lettering band
+        return (.19, .19, .18)                                                            # sidewall
+    return fn
 
 # ======================================================================= wheeled armour and trucks
 def carrier(name):
@@ -246,6 +275,27 @@ def carrier(name):
     for s in (-1, 1):
         for k in range(3): a.cyl((s * .07, -.10, .47 + k * .016), (s, -.3, .5), .009, .009, .04, 'dark', segs=6)
     a.beam((-.24, -.40, .41), (-.245, -.405, .66), .0025, 'dark')
+    # 2026-12-13 (unit art): field stowage and crew detail. Roof bins along the rear edges with a tarp roll and kit bags,
+    # jerry cans either side of the ramp, pioneer tools along the roof's front edge, tow cables along the lower flanks,
+    # the commander's hatch beside the weapon station and a second whip antenna.
+    for s in (-1, 1):
+        a.box((s * .245, -.33, .44), (.08, .26, .04), 'edge', bevel=.004)
+        a.box((s * .245, -.33, .462), (.084, .264, .006), 'dark', bevel=.001)                    # bin lids
+        a.box((s * .22, -.535, .34), (.06, .03, .085), 'jerry', bevel=.004)
+        a.box((s * .22, -.535, .34), (.012, .034, .07), 'dark', bevel=0)                       # can strap
+        a.beam((s * .31, .32, .245), (s * .31, -.40, .245), .0055, 'cable', segs=6)
+        a.beam((s * .31, .32, .232), (s * .31, -.40, .232), .0055, 'cable', segs=6)
+        a.cyl((s * .31, .335, .238), 'x', .012, .012, .012, 'cable', segs=8)
+    a.cyl((-.245, -.33, .49), 'y', .024, .024, .22, 'tarp', segs=12, bevel=.004)
+    a.box((.245, -.40, .485), (.07, .08, .04), 'canvas', bevel=.012)                          # kit bags on the bin
+    a.box((.23, -.27, .48), (.06, .06, .035), 'tarp', bevel=.01)
+    a.beam((-.26, .175, .433), (-.06, .175, .433), .006, 'wood', segs=6)                       # shovel
+    a.box((-.035, .175, .433), (.045, .006, .034), 'steel', bevel=.002)
+    a.beam((.04, .15, .433), (.22, .15, .433), .006, 'wood', segs=6)                           # axe
+    a.box((.225, .15, .433), (.012, .045, .02), 'steel', bevel=.002)
+    a.cyl((-.16, .05, .425), 'z', .046, .044, .014, 'edge', segs=16)                          # commander's hatch
+    for k in range(3): a.box((-.16 + (k - 1) * .03, .1, .434), (.02, .01, .016), 'optic', bevel=0)
+    a.beam((.24, -.42, .41), (.245, -.425, .64), .0025, 'dark')
     save(a, ground_ao=.09)
 
 # Light 4x4 gun truck ("armored car"). The wheels are drawn by the client (the shared 'Wheel' model at 1.15x,
@@ -488,6 +538,47 @@ def fighter(name, bomber=False):
     a.box((0, -.52, .17), (.014, .06, .004), 'dark', bevel=0)
     save(a)
 
+def bomber(name, detail=0):
+    """Stealth bomber (2026-12-12 remodel; the old one was a 420-triangle slab). The same blended flying-wing plan
+    (nose +Y .62, span +-.8, sawtooth trailing edge), now with a raised centre body, two engine nacelle humps
+    with intake lips and recessed exhaust troughs, split elevons and panel plates in a second tone, a faceted
+    windscreen and wingtip lights. detail 1 drops the small parts and bevels, detail 2 keeps the plan and the hump."""
+    a = Asset(name)
+    bev = (lambda b: b) if detail == 0 else (lambda b: 0)
+    plan = [(0, .62), (.78, -.12), (.80, -.20), (.60, -.15), (.42, -.32), (.22, -.18), (0, -.36),
+            (-.22, -.18), (-.42, -.32), (-.60, -.15), (-.80, -.20), (-.78, -.12)]
+    a.prism(plan, 'z', -.03, .015, 'paint', bevel=bev(.01))
+    # centre body: a broad low hump blending into the wing, then the cockpit ridge on it
+    a.prism([(0, .56), (.24, .08), (.17, -.24), (0, -.30), (-.17, -.24), (-.24, .08)], 'z', .015, .07, 'paint', bevel=bev(.02), inset=(.72, .86))
+    if detail == 2:
+        save(a, ao_radius=.05, ao_rays=6)
+        return
+    a.prism([(0, .46), (.09, .30), (.07, .14), (-.07, .14), (-.09, .30)], 'z', .07, .1, 'paint', bevel=bev(.012), inset=(.7, .8))
+    # faceted windscreen: two raked glass panes and a dark frame between them
+    for s in (-1, 1):
+        a.prism([(0, .42), (s * .075, .31), (s * .05, .24), (0, .27)], 'z', .098, .104, 'glass', bevel=0)
+    a.box((0, .33, .104), (.008, .16, .004), 'dark', bevel=0)
+    for s in (-1, 1):
+        # engine nacelle hump over each intake, intake lip in front, exhaust trough behind (heat-shield plate)
+        a.prism([(s * .1, .14), (s * .25, .1), (s * .27, -.18), (s * .12, -.2)], 'z', .015, .06, 'paint', bevel=bev(.015), inset=(.75, .85))
+        a.prism([(s * .13, .155), (s * .24, .118), (s * .235, .095), (s * .135, .13)], 'z', .035, .062, 'dark', bevel=0)
+        a.prism([(s * .13, -.2), (s * .26, -.19), (s * .25, -.28), (s * .14, -.29)], 'z', .012, .02, 'dark', bevel=0)
+        a.prism([(s * .145, -.21), (s * .245, -.2), (s * .24, -.26), (s * .15, -.27)], 'z', .02, .024, 'steel', bevel=0)
+        # split elevons and outboard drag rudders along the sawtooth trailing edge, a shade darker than the skin
+        a.prism([(s * .43, -.3), (s * .58, -.155), (s * .6, -.135), (s * .45, -.275)], 'z', .012, .019, 'edge', bevel=0)
+        a.prism([(s * .62, -.145), (s * .78, -.19), (s * .78, -.165), (s * .63, -.125)], 'z', .012, .019, 'edge', bevel=0)
+        a.prism([(s * .24, -.19), (s * .4, -.3), (s * .42, -.28), (s * .26, -.17)], 'z', .012, .019, 'edge', bevel=0)
+        if detail == 0:
+            # wing panels (second tone), wingtip navigation lights, upper fuel-door and antenna details
+            a.prism([(s * .32, .2), (s * .6, -.02), (s * .55, -.06), (s * .3, .14)], 'z', .012, .017, 'edge', bevel=0)
+            a.box((s * .79, -.16, .0), (.012, .03, .01), 'tail' if s < 0 else 'glass', bevel=0)
+            a.box((s * .05, .18, .1), (.02, .03, .004), 'dark', bevel=0)
+            a.box((s * .2, -.05, .062), (.03, .05, .004), 'edge', bevel=0)
+    if detail == 0:
+        a.box((0, -.12, .072), (.006, .08, .012), 'dark', bevel=0)     # dorsal antenna blade
+        a.box((0, -.05, -.034), (.16, .22, .006), 'edge', bevel=0)     # bomb-bay doors (seen banking)
+    save(a, ao_radius=.06, ao_rays=12 if detail == 0 else 6)
+
 def warthog(name):
     """The Warthog ground-attack jet (unit 'fighter'): straight low wing, twin engine pods on the rear
     fuselage, twin fins at the tips of the tailplane, the 30 mm rotary cannon jutting from under the nose,
@@ -537,8 +628,15 @@ def helicopter(name):
     # Narrow armoured fuselage with stepped tandem cockpits.
     a.lathe([(0, .467), (.05, .45), (.09, .38), (.12, .25), (.13, .10), (.13, -.05), (.11, -.18), (.07, -.30), (.04, -.36)],
             'y', 'paint', segs=14, center=(0, 0, .14))
-    a.prism([(.40, .18), (.33, .28), (.20, .30), (.16, .24), (.08, .33), (-.06, .33), (-.08, .22)], 'x', -.075, .075, 'glass', bevel=.004)
-    a.box((0, .17, .33), (.15, .06, .01), 'paint', bevel=.003)       # canopy frame bar
+    # 2026-12-13: stepped tandem canopy as a faceted glass bubble (it was a flat-sided glass block) with frame hoops, a
+    # spine over the pilot and the blast shield between the seats; tinted glass (se_atlas SPEC 'glass')
+    front = [(.40, .028, .17, .20), (.36, .055, .19, .255), (.31, .07, .20, .285), (.24, .074, .20, .30), (.175, .074, .20, .30)]
+    rear = [(.175, .078, .20, .30), (.15, .082, .20, .325), (.08, .084, .20, .338), (.0, .082, .20, .336), (-.06, .07, .20, .315), (-.095, .04, .20, .27)]
+    canopy_loft(a, front, 'glass'); canopy_loft(a, rear, 'glass')
+    for st in ((.31, .07, .20, .285), (.175, .08, .20, .328), (.04, .085, .20, .34)):
+        canopy_hoop(a, st, .009, 'paint')
+    a.box((0, .045, .338), (.012, .19, .008), 'paint', bevel=.002)   # spine over the pilot
+    a.box((0, .25, .297), (.01, .13, .006), 'paint', bevel=.002)       # spine over the gunner
     # Engine nacelles and exhaust suppressors either side of the mast.
     for s in (-1, 1):
         a.cyl((s * .12, -.10, .26), 'y', .05, .045, .22, 'paint', segs=14)
@@ -571,21 +669,79 @@ def helicopter(name):
     a.box((0, -.71, .21), (.008, .03, .02), 'tail', bevel=0)
     save(a)
 
+def canopy_section(st, n=9):
+    """An arch over the fuselage at station st = (y, half width, base z, top z): a superellipse from side to side."""
+    y, w, zb, zt = st
+    out = []
+    for k in range(n):
+        t = math.pi * k / (n - 1)
+        c, s_ = math.cos(t), math.sin(t)
+        out.append(Vector((w * math.copysign(abs(c) ** .7, c), y, zb + (zt - zb) * s_ ** .55)))
+    return out
+
+
+def _loft(a, rings, key, cap0=True, cap1=True, closed=False):
+    """Faces between rings of equal length (open strips unless closed), with optional n-gon end caps."""
+    before = set(a.bm.faces)
+    R = [[a.bm.verts.new(p) for p in r] for r in rings]
+    n = len(R[0])
+    for i in range(len(R) - 1):
+        for k in range(n if closed else n - 1):
+            kk = (k + 1) % n
+            a.bm.faces.new((R[i][k], R[i][kk], R[i + 1][kk], R[i + 1][k]))
+    if cap0: a.bm.faces.new(list(reversed(R[0])))
+    if cap1: a.bm.faces.new(R[-1])
+    faces = [f for f in a.bm.faces if f not in before]
+    bmesh.ops.recalc_face_normals(a.bm, faces=faces)
+    return a._finish(faces, key, 0)
+
+
+def canopy_loft(a, stations, key):
+    _loft(a, [canopy_section(st) for st in stations], key)
+
+
+def canopy_hoop(a, st, width, key):
+    """A frame hoop standing proud of the glass at a station."""
+    y, w, zb, zt = st
+    _loft(a, [canopy_section((y - width * .5, w + .004, zb, zt + .004)), canopy_section((y + width * .5, w + .004, zb, zt + .004))], key, False, False)
+
+
+def aerofoil(chord, thick, n=4):
+    """A symmetric aerofoil (NACA 00xx thickness) as a closed ring: leading edge at +x, n points a side."""
+    pts = []
+    xs = [(1 - math.cos(math.pi * i / n)) * .5 for i in range(n + 1)]   # cosine spacing: round nose, sharp tail
+    def half(x): return 5 * thick * (.2969 * math.sqrt(x) - .126 * x - .3516 * x * x + .2843 * x ** 3 - .1036 * x ** 4)
+    for x in xs: pts.append((.5 - x, half(x)))                        # upper, nose to tail
+    for x in reversed(xs[1:-1]): pts.append((.5 - x, -half(x)))      # lower, tail back to the nose
+    return [(px * chord, pz * chord) for px, pz in pts]
+
+
 def rotor(name):
+    """2026-12-13: four aerofoil blades (cambered-thickness section, taper, wash-out twist, a slight droop and a swept,
+    light-painted tip) on a hub with blade grips and pitch links (the blades were flat planks)."""
     a = Asset(name)
     a.cyl((0, 0, 0), 'z', .07, .05, .045, 'dark', segs=16)
     a.cyl((0, 0, .045), 'z', .03, .02, .02, 'steel', segs=12)
+    a.cyl((0, 0, -.02), 'z', .055, .055, .012, 'steel', segs=14)           # swashplate
     for k in range(4):
         ang = k * math.pi / 2
         c, s = math.cos(ang), math.sin(ang)
-        # Tapered, slightly twisted blade from root to tip.
-        root, tip = .06, .59
-        w0, w1 = .045, .032
-        px, py = -s, c
-        quad = [(c * root + px * w0 * .5, s * root + py * w0 * .5), (c * tip + px * w1 * .5, s * tip + py * w1 * .5),
-                (c * tip - px * w1 * .5, s * tip - py * w1 * .5), (c * root - px * w0 * .5, s * root - py * w0 * .5)]
-        a.prism(quad, 'z', .022, .030, 'dark', bevel=0)
-        a.box((c * (tip - .02), s * (tip - .02), .026), (.04, .04, .009), 'edge', bevel=0)   # tip cap
+        span = Vector((c, s, 0)); chordv = Vector((-s, c, 0)); up = Vector((0, 0, 1))
+        # blade grip and pitch link at the root
+        a.box(tuple(span * .075 + up * .026), (.05 if abs(c) > .5 else .03, .05 if abs(s) > .5 else .03, .016), 'steel', bevel=.003)
+        a.beam(tuple(span * .05 + chordv * .02 - up * .02), tuple(span * .07 + chordv * .022 + up * .02), .004, 'steel')
+        rings, tips = [], []
+        for r, ch, tw, sweep in ((.07, .044, .16, 0), (.16, .042, .13, 0), (.32, .039, .09, 0), (.48, .035, .05, 0),
+                                 (.555, .033, .03, .004), (.59, .016, .02, .016)):
+            ring = []
+            for px, pz in aerofoil(ch, .12, 3):
+                # pitch: leading edge up by the wash-out twist; the swept tip trails the chord line
+                x2 = px * math.cos(tw) - pz * math.sin(tw); z2 = px * math.sin(tw) + pz * math.cos(tw)
+                droop = -.012 * (r / .59) ** 2
+                ring.append(span * r + chordv * (x2 - sweep) + up * (.026 + z2 + droop))
+            (tips if r > .5 else rings).append(ring)
+        _loft(a, rings + tips[:1], 'dark')
+        _loft(a, tips, 'edge')    # light-painted tip (it marks the disc when spinning)
     save(a, ao_rays=8)
 
 # ======================================================================= small arms
@@ -622,10 +778,25 @@ barrel('HowitzerBarrel', artillery=True)
 road_wheel('RoadWheel'); truck_wheel('Wheel')
 carrier('Carrier'); armored_car('ArmoredCar'); armored_car_lo('ArmoredCarLo'); armored_car_mount('ArmoredCarMount')
 cargo_truck('CargoTruck', 'cargo'); cargo_truck('RocketTruck', 'rocket'); rocket_pod('RocketPod'); cargo_truck('AirDefense', 'radar')
-fighter('Fighter'); fighter('Bomber', bomber=True); warthog('Warthog')
+fighter('Fighter'); warthog('Warthog')
+for level, suffix in enumerate(('', '_lod1', '_lod2')): bomber('Bomber' + suffix, level)
 helicopter('Helicopter'); rotor('Rotor')
 rifle('Rifle')
-with open(os.path.join(out, 'MANIFEST.txt'), 'w') as fh:
+# 2026-12-12 (art round 2): the support and light vehicles that were code-built (IFV, scout, field gun, mortar,
+# drones, civilian car), then the merged low LODs of every vehicle and aircraft (se_lod.py).
+from build_support import build_all as build_support
+build_support(save)
+import se_lod
+se_lod.build_all(save, globals())
+# The manifest keeps the entries of models not rebuilt this run (a name-filtered build updates only its own lines).
+manifest = os.path.join(out, 'MANIFEST.txt')
+rows = {}
+if os.path.exists(manifest):
+    for line in open(manifest).read().splitlines()[1:]:
+        p = line.split()
+        if len(p) == 3: rows[p[0]] = (int(p[1]), int(p[2]))
+for n, v, t in built: rows[n] = (v, t)
+with open(manifest, 'w') as fh:
     fh.write('Built by tools/blender/build_military.py\n')
-    for n, v, t in built: fh.write('%s %d %d\n' % (n, v, t))
+    for n, (v, t) in rows.items(): fh.write('%s %d %d\n' % (n, v, t))
 print('[se] wrote %d models to %s' % (len(built), out))

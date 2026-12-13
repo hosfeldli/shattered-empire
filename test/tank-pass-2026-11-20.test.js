@@ -78,11 +78,15 @@ test('a tank round is an area blast: it hits the squad beside its target, and th
   assert.ok(a.hp < a.maxHp && b.hp < b.maxHp, `both squads hit (${a.hp}, ${b.hp})`);
 });
 
-test('a tank HE blast kills more men than the old direct hit cap (6 for the cannon)', () => {
+test('a tank HE blast kills up to 40% of the men standing, more than other blasts of its size', () => {
   const halted = { goal: null, maxHp: 108, hp: 108 };
-  assert.equal(killCap(halted, 'cannon', .46, 12, true), 6);
-  assert.ok(killCap(halted, 'cannon', .46, 12, false) < 6, 'other blasts keep the radius rule');
-  assert.equal(killCap(halted, 'cannon', .46, 3, true), 3);
+  // 2026-12-12 combat (intended, docs/balance/LOG.md): the HE floor is 40% of the men standing, rounded (was 3 x HE share = 6,
+  // which wiped a 5-man AT team per round and let MBTs beat their own counter). Rifles 5 of 12, AT team 2 of 5, 1 of 3;
+  // it still beats the plain radius rule for a full rifle squad
+  assert.equal(killCap(halted, 'cannon', .46, 12, true), 5);
+  assert.ok(killCap(halted, 'cannon', .46, 12, false) < 5, 'other blasts keep the radius rule');
+  assert.equal(killCap(halted, 'cannon', .46, 5, true), 2);
+  assert.equal(killCap(halted, 'cannon', .46, 3, true), 1);
 });
 
 test('the coaxial machine gun fires on its own at nearby infantry, never at vehicles', () => {

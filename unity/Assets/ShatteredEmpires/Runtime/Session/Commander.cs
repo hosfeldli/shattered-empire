@@ -135,6 +135,9 @@ namespace SE.Runtime.Session
             ref var u = ref session.Units.Records[slot];
             // W4: a garrisoned squad (flag 16384) is hidden inside its structure; clicks there pick the structure
             if ((u.Flags & GarrisonedFlag) != 0) return false;
+            // scale phase 2: a unit the renderer found outside the view last frame projects off screen (its cull margin
+            // is wider than the 18-19 px pick radius); skip the lookup and projection
+            if (!PerfFlags.LegacyUnitUi && units.WasCulled(slot, u.Id)) return false;
             if (!units.TryGetPosition(session.Units, u.Id, out var xz)) return false;
             var g = session.World.Grid;
             float x = g.NearX(xz.x, cam.Focus.x);
@@ -439,7 +442,7 @@ namespace SE.Runtime.Session
             for (int k = 1; k <= 9; k++)
             {
                 if (!InputFacade.Action("group_" + k)) continue;
-                if (InputFacade.Ctrl) { AssignGroup(k); continue; }
+                if (InputFacade.Ctrl) { if (InputFacade.Shift) AddToGroup(k); else AssignGroup(k); continue; }   // Ctrl+Shift adds (Commander.Hotkeys.cs)
                 if (session.ActionRts && session.Econ?["groups"] is JArray savedGroups)
                 {
                     foreach (var group in savedGroups) if (ProtocolDecoder.Int(group["id"]) == k && group["units"] is JArray roster)

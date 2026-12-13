@@ -9,52 +9,55 @@ namespace SE.Runtime.Effects
     /// <summary>
     /// A simulated mushroom cloud (strategic strikes, reactor failures), evolving over most of a minute.
     ///
-    /// 2026-11-19 (user: "the smoke should not be so dotted, it should be a solid plume"): the stem, cap and base
-    /// surge are no longer ~190 separate soft puffs (each lit as its own ball, so the cloud read as dots) but one
-    /// continuous volume: a lathe mesh rebuilt each frame from the cloud's profile and drawn with SE/NukePlume
-    /// (one draw, two passes, per wrap image), which billows it with advected 3D noise, bump-lights it, glows it
-    /// from the fireball inside and erodes it into wisps as it dies. The profile:
-    ///  · the cap is a torus that climbs fast, then slows and spreads (its rolling circulation is the noise
-    ///    flowing out over the top and down the rim), domed over the middle so the volume stays closed;
-    ///  · the stem rises out of a flared foot, narrows and leans downwind as the cloud drifts;
-    ///  · a low ground surge rolls outward to about the blast radius and settles;
-    ///  · early on everything is lit from within (orange fire under soot), cooling to brown-grey.
-    /// Particles remain only for what is not a solid: the brief white condensation collar (a dense, overlapping
-    /// ring) and the firestorm flames around the base. No allocation after the first cloud.
+    /// Nuke VFX pass (2026-12-13; user: the cloud was "a lumpy, brown, plastic-looking mass with a crinkled noise
+    /// texture"): the 2026-11-19 lathe mesh is replaced by a ray-marched volume (SE/NukePlume). Each cloud is one box
+    /// draw; its shape is analytic and set here each frame from the cloud's age, and the shader billows it with a baked
+    /// 3D noise, lights it from the sun with self-shadowing and from the fireball inside. The timeline, in cloud units
+    /// (one unit is `Scale` world units; a strategic warhead is ~1.6):
+    ///  · 0-1.6 s: the white-hot fireball (flash) at ~.7 above the ground; a Wilson condensation shell flashes out round
+    ///    it and clears from below by ~3.5 s;
+    ///  · the cap climbs fast, then slows and spreads into a toroidal cap whose smoke turns round the tube (up the
+    ///    middle, out over the top, down the rim, in underneath), fiery inside and cooling under a skin of soot to
+    ///    grey-brown smoke over ~10 s;
+    ///  · the stem is dust drawn up from a flared foot into the cap (its noise rises), leaning downwind as it drifts;
+    ///    a condensation skirt rings it below the cap from ~1.5 s to ~16 s, a thin ice veil (pileus) tops the cap early;
+    ///  · the base surge rolls outward over the ground to about the blast radius and settles;
+    ///  · after ~25 s the cloud thins from its edges into wisps and fades by 46 s.
+    /// Particles remain for the firestorm round the base. Cost: one box draw per live cloud and wrap image; the ray
+    /// march's steps follow the Effects quality (<see cref="Intensity"/>). No allocation after the first cloud.
     /// </summary>
     public sealed partial class EffectsRenderer
     {
-        sealed class Mushroom { public float3 Base; public float Scale, Age, Seed; public float3 Drift; }
+        sealed class Mushroom
+        {
+            public float3 Base; public float Scale, Age, Seed; public float3 Drift;
+            public float Roll, Rise, SurgeRoll;   // integrated circulation: cap roll angle, stem rise, surge roll angle
+        }
         const int MushroomLimit = 4;
         const float MushroomLife = 46f;
-        // lathe resolution: around the axis, points along the stem + cap profile, points along the surge profile
-        const int PlumeAround = 56, PlumeMain = 44, PlumeSurge = 14, PlumeRows = PlumeMain + PlumeSurge;
-        const int PlumeVerts = PlumeAround * PlumeRows, PlumeQuads = PlumeAround * (PlumeMain - 1 + PlumeSurge - 1);
         readonly Mushroom[] mushrooms = new Mushroom[MushroomLimit];
         int mushroomCount;
 
-        Mesh plumeMesh;
+        Mesh plumeBox;
         Material plumeMaterial;
+        Texture3D plumeNoise;
         readonly MaterialPropertyBlock plumeBlock = new MaterialPropertyBlock();
-        Vector3[] plumeVertices, plumeNormals;
-        Vector4[] plumeTangents, plumeData, plumeBase;
-        Color[] plumeColors;
-        int[] plumeIndices;
+        // per live cloud, this frame: the box (world centre, size) and the shader's eight vectors
+        readonly Bounds[] plumeBounds = new Bounds[MushroomLimit];
+        readonly Vector4[,] plumeParams = new Vector4[MushroomLimit, 8];
         int plumeLive;
-        Bounds plumeBounds;
-        // per frame scratch: the key points of a profile and the sampled profile (radius, height, attributes)
-        readonly float2[] plumeKeys = new float2[10];
-        readonly float4[] plumeKeyAttr = new float4[10];       // heat, alpha, billow amplitude, flow speed
-        readonly float2[] profilePoint = new float2[PlumeMain];
-        readonly float2[] profileTangent = new float2[PlumeMain];
-        readonly float4[] profileAttr = new float4[PlumeMain];
-        readonly float[] ringCos = new float[PlumeAround], ringSin = new float[PlumeAround], ringGround = new float[PlumeAround];
+        static readonly int[] PlumeIds =
+        {
+            Shader.PropertyToID("_C0"), Shader.PropertyToID("_C1"), Shader.PropertyToID("_C2"), Shader.PropertyToID("_C3"),
+            Shader.PropertyToID("_C4"), Shader.PropertyToID("_C5"), Shader.PropertyToID("_C6"), Shader.PropertyToID("_C7"),
+        };
+        static readonly int PlumeNoiseId = Shader.PropertyToID("_SE_CloudNoise"), PlumeQualityId = Shader.PropertyToID("_SE_PlumeQuality");
 
         /// <summary>Start a rolling mushroom cloud at a map position (scale 1 = the old 2.7-radius warhead's size).</summary>
         public void MushroomCloud(float3 mapPos, float scale)
         {
             if (mushroomCount >= MushroomLimit) { for (int i = 1; i < mushroomCount; i++) mushrooms[i - 1] = mushrooms[i]; mushroomCount--; }
-            mushrooms[mushroomCount++] = new Mushroom { Base = MapSpace.W(mapPos), Scale = scale, Seed = R() * 100f };
+            mushrooms[mushroomCount++] = new Mushroom { Base = MapSpace.W(mapPos), Scale = scale, Seed = R() * 7f };
             Distortion(mapPos, 24f * scale, 3.2f, 1f);
         }
 
@@ -62,35 +65,23 @@ namespace SE.Runtime.Effects
         {
             var wind = MapSpace.W(Wind);
             plumeLive = 0;
-            float3 lo = new float3(float.MaxValue), hi = new float3(float.MinValue);
             for (int m = 0; m < mushroomCount; m++)
             {
                 var c = mushrooms[m];
                 c.Age += dt;
                 if (c.Age >= MushroomLife) { mushrooms[m--] = mushrooms[--mushroomCount]; continue; }
-                c.Drift += new float3(wind.x, 0, wind.z) * dt * .05f * math.saturate(c.Age / 8f);
-                float t = c.Age, s = c.Scale;
-                float grow = 1 - math.exp(-t / 4.5f), spread = 1 - math.exp(-t / 7f);
-                float height = s * (.7f + 3.6f * grow);                       // cap centre above the ground
-                float fade = 1 - math.smoothstep(MushroomLife * .6f, MushroomLife, t);
-                BuildPlume(plumeLive++, c, t, s, grow, spread, height, fade, ref lo, ref hi);
-                // --- condensation collar: a white ring flashing outward at mid-height between 0.6 s and 3.2 s.
-                // Dense and overlapping (every blob wider than the gap to the next), so it reads as one band.
-                if (t > .6f && t < 3.2f)
-                {
-                    float k = (t - .6f) / 2.6f, ringR = s * (1.2f + 4f * k);
-                    const int collar = 72;
-                    float size = math.max(s * .4f, ringR * 6.283f / collar * 2.4f);
-                    for (int i = 0; i < collar; i++)
-                    {
-                        float a = i * 6.283f / collar;
-                        var p = c.Base + c.Drift * .6f + new float3(math.cos(a) * ringR, height * .62f, math.sin(a) * ringR);
-                        WriteBlob(p, size, new float3(.95f, .96f, .97f), .22f * (1 - k), a, i, 0, camX, period, wrap);
-                    }
-                }
+                float t = c.Age;
+                // drift: the top leans downwind (cloud units, applied by height in the shader)
+                c.Drift += new float3(wind.x, 0, wind.z) * dt * .05f * math.saturate(t / 8f) / math.max(c.Scale, .1f);
+                // the circulation slows as the cloud spends its heat
+                c.Roll += dt * (1.1f * math.exp(-t / 9f) + .12f);
+                c.Rise += dt * (1.3f * math.exp(-t / 10f) + .18f);
+                c.SurgeRoll += dt * (1.6f * math.exp(-t / 4f) + .08f);
+                BuildPlume(plumeLive++, c, t);
                 // --- firestorm around the base (pooled flame particles, rate limited)
                 if (t < 26f && Intensity > .2f && R() < .7f)
                 {
+                    float s = c.Scale;
                     float a = R() * 6.283f, d = s * (.4f + R() * 2.8f) * math.saturate(t / 4f + .2f);
                     var wp = c.Base + new float3(math.cos(a) * d, 0, math.sin(a) * d);
                     var map = new float3(wp.x, wp.y, -wp.z);
@@ -99,194 +90,96 @@ namespace SE.Runtime.Effects
                 }
                 mushrooms[m] = c;
             }
-            if (plumeLive == 0 || plumeMesh == null) return;
-            plumeMesh.Clear(false);
-            int n = plumeLive * PlumeVerts;
-            plumeMesh.SetVertices(plumeVertices, 0, n);
-            plumeMesh.SetNormals(plumeNormals, 0, n);
-            plumeMesh.SetTangents(plumeTangents, 0, n);
-            plumeMesh.SetColors(plumeColors, 0, n);
-            plumeMesh.SetUVs(0, plumeData, 0, n);
-            plumeMesh.SetUVs(1, plumeBase, 0, n);
-            plumeMesh.SetIndices(plumeIndices, 0, plumeLive * PlumeQuads * 6, MeshTopology.Triangles, 0, false);
-            plumeBounds = new Bounds((Vector3)((lo + hi) * .5f), (Vector3)(hi - lo + 2f));   // + the billows' reach
-            plumeMesh.bounds = plumeBounds;
         }
 
         void EnsurePlume()
         {
-            if (plumeMesh != null) return;
-            plumeMesh = new Mesh { name = "Mushroom cloud volumes", indexFormat = IndexFormat.UInt32 };
-            plumeMesh.MarkDynamic();
+            if (plumeMaterial != null) return;
+            plumeBox = Resources.GetBuiltinResource<Mesh>("Cube.fbx");   // a closed unit cube, -0.5..0.5
             var shader = Resources.Load<Shader>("Shaders/NukePlume");
             if (shader == null) Debug.LogError("Shattered Empires: missing shader Shaders/NukePlume");
             plumeMaterial = new Material(shader != null ? shader : Shader.Find("Universal Render Pipeline/Unlit")) { name = "SE mushroom cloud" };
-            int verts = PlumeVerts * MushroomLimit;
-            plumeVertices = new Vector3[verts]; plumeNormals = new Vector3[verts];
-            plumeTangents = new Vector4[verts]; plumeData = new Vector4[verts]; plumeBase = new Vector4[verts];
-            plumeColors = new Color[verts];
-            plumeIndices = new int[PlumeQuads * 6 * MushroomLimit];
-            for (int j = 0; j < PlumeAround; j++) { float a = j * 2 * math.PI / PlumeAround; ringCos[j] = math.cos(a); ringSin[j] = math.sin(a); }
-            int q = 0;
-            for (int m = 0; m < MushroomLimit; m++)
-            {
-                int block = m * PlumeVerts;
-                for (int row = 0; row < PlumeRows - 1; row++)
-                {
-                    if (row == PlumeMain - 1) continue;   // the main profile and the surge are separate sheets
-                    for (int j = 0; j < PlumeAround; j++)
-                    {
-                        int j1 = (j + 1) % PlumeAround;
-                        int a = block + row * PlumeAround + j, b = block + row * PlumeAround + j1;
-                        int c = block + (row + 1) * PlumeAround + j1, d = block + (row + 1) * PlumeAround + j;
-                        plumeIndices[q++] = a; plumeIndices[q++] = d; plumeIndices[q++] = c;
-                        plumeIndices[q++] = a; plumeIndices[q++] = c; plumeIndices[q++] = b;
-                    }
-                }
-            }
+            // the baked tiling noise (tools/fx/bake-cloud-noise.mjs): 64^3 RGBA8, x fastest
+            var bytes = Resources.Load<TextAsset>("Textures/CloudNoise3D");
+            const int N = 64;
+            plumeNoise = new Texture3D(N, N, N, TextureFormat.RGBA32, false) { name = "SE cloud noise", wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Bilinear };
+            if (bytes != null && bytes.bytes.Length == N * N * N * 4) plumeNoise.SetPixelData(bytes.bytes, 0);
+            else Debug.LogError("Shattered Empires: missing or malformed Textures/CloudNoise3D");
+            plumeNoise.Apply(false, true);
+            if (bytes != null) Resources.UnloadAsset(bytes);
+            plumeMaterial.SetTexture(PlumeNoiseId, plumeNoise);
         }
 
-        /// <summary>Catmull-Rom through the key points (k of them) sampled at `count` points, attributes linear.</summary>
-        void SampleProfile(int k, int count)
-        {
-            for (int i = 0; i < count; i++)
-            {
-                float u = i / (float)(count - 1) * (k - 1);
-                int seg = math.min((int)u, k - 2);
-                float f = u - seg;
-                float2 p0 = plumeKeys[math.max(seg - 1, 0)], p1 = plumeKeys[seg], p2 = plumeKeys[seg + 1], p3 = plumeKeys[math.min(seg + 2, k - 1)];
-                float f2 = f * f, f3 = f2 * f;
-                profilePoint[i] = .5f * (2 * p1 + (p2 - p0) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f2 + (3 * p1 - p0 - 3 * p2 + p3) * f3);
-                float2 d = .5f * ((p2 - p0) + 2 * (2 * p0 - 5 * p1 + 4 * p2 - p3) * f + 3 * (3 * p1 - p0 - 3 * p2 + p3) * f2);
-                profileTangent[i] = math.lengthsq(d) > 1e-10f ? math.normalize(d) : new float2(0, 1);
-                profileAttr[i] = math.lerp(plumeKeyAttr[seg], plumeKeyAttr[seg + 1], f);
-            }
-        }
-
-        void BuildPlume(int slot, Mushroom c, float t, float s, float grow, float spread, float height, float fade, ref float3 lo, ref float3 hi)
+        void BuildPlume(int slot, Mushroom c, float t)
         {
             EnsurePlume();
-            float major = s * (.45f + 1.55f * spread);                    // ring radius of the cap torus
-            float minor = s * (.38f + .62f * spread);                     // its tube radius
-            float heat = math.saturate(1.25f - t / 9f);                   // inner fire, fading
-            float flash = math.saturate(1 - t / 1.6f);                    // the white-hot fireball of the first moments
-            float stem = math.saturate(t / 2.5f);                         // the stem forms as the fireball lifts off
-            float topR = s * (.26f + .14f * spread) * stem, footR = s * (.5f + .55f * spread) * stem;
-            float erode = math.smoothstep(MushroomLife * .5f, MushroomLife, t) * .8f;
-            float freq = 1.5f / s, roll = .07f * s;
-            float3 smokeDark = math.lerp(new float3(.30f, .27f, .24f), new float3(.50f, .47f, .43f), spread * .7f);
-            float3 dust = new float3(.47f, .41f, .34f);
-            float capAlpha = .97f * fade, stemAlpha = .93f * fade * math.saturate(t * 1.5f);
-            float capHeat = heat * .9f + flash * 2.2f;
-            // ---- the stem and cap: one profile from the flared foot up the stem, out under the cap, round the
-            // rim and over the dome to the axis. attr: heat, alpha, billow amplitude, flow speed (+ along the profile)
-            int k = 0;
-            void Key(float r, float y, float h, float a, float amp, float flow) { plumeKeys[k] = new float2(r, y); plumeKeyAttr[k++] = new float4(h, a, amp, flow); }
-            float capBase = height - minor * .85f;
-            Key(footR * 1.3f, -.06f * s, heat * .5f, stemAlpha * .55f, footR * .3f, roll);
-            Key(footR * .8f, capBase * .14f, heat * .45f, stemAlpha, footR * .3f, roll * 1.4f);
-            Key(math.lerp(footR, topR, .65f), capBase * .5f, heat * .35f, stemAlpha, topR * .45f, roll * 1.6f);
-            Key(topR, capBase, heat * .5f + flash, stemAlpha, topR * .5f, roll);
-            Key(major * .6f, height - minor * .95f, capHeat * 1.25f, capAlpha, minor * .3f, -roll);
-            Key(major + minor * .72f, height - minor * .6f, capHeat * 1.1f, capAlpha, minor * .34f, -roll);
-            Key(major + minor, height, capHeat * .7f, capAlpha, minor * .34f, -roll);
-            Key(major + minor * .6f, height + minor * .78f, capHeat * .35f, capAlpha, minor * .32f, -roll);
-            Key(major * .45f, height + minor * .97f, capHeat * .3f, capAlpha, minor * .28f, -roll);
-            Key(0, height + minor * .9f, capHeat * .3f, capAlpha, minor * .2f, -roll);
-            SampleProfile(k, PlumeMain);
-            int block = slot * PlumeVerts;
-            float topY = height + minor;
-            for (int i = 0; i < PlumeMain; i++)
-            {
-                float2 pt = profilePoint[i], tg = profileTangent[i];
-                var at = profileAttr[i];
-                float lean = math.saturate(pt.y / math.max(topY, .01f));
-                float3 centre = c.Base + c.Drift * lean;
-                bool capPart = i >= PlumeMain * 3 / 10;
-                float3 albedo = capPart ? smokeDark : math.lerp(dust, smokeDark, lean);
-                WriteRing(block + i * PlumeAround, centre, pt, tg, at, albedo, c, t, freq, erode, ref lo, ref hi);
-            }
-            // ---- the base surge: from the outer ground edge, up over its rolling front and in to the axis
-            float reach = s * (.5f + 4.1f * (1 - math.exp(-t / 3f)));
-            float rs = s * (.28f + .37f * (1 - math.exp(-t / 4f)));
-            float surgeFade = fade * math.saturate(1.4f - t / 18f) * math.saturate(t * 3f);
-            k = 0;
-            Key(reach + rs * .9f, -.06f * s, 0, .35f * surgeFade, rs * .2f, -roll * 2);
-            Key(reach + rs * .55f, rs * .85f, flash * .5f, .75f * surgeFade, rs * .45f, -roll * 2);
-            Key(reach - rs * .3f, rs * 1.25f, flash * .5f, .8f * surgeFade, rs * .5f, -roll * 2);
-            Key(reach - rs * 1.4f, rs * .75f, 0, .55f * surgeFade, rs * .4f, -roll);
-            Key(reach * .5f, rs * .4f, 0, .3f * surgeFade, rs * .3f, -roll * .5f);
-            Key(0, rs * .35f, 0, .25f * surgeFade, rs * .25f, 0);
-            SampleProfile(k, PlumeSurge);
-            // the surge hugs the ground: the terrain under its front, per direction, blended in from the axis
-            for (int j = 0; j < PlumeAround; j++)
-            {
-                float3 w = c.Base + new float3(ringCos[j], 0, ringSin[j]) * reach;
-                ringGround[j] = GroundAt != null ? GroundAt(w.x, -w.z) - c.Base.y : 0;
-            }
-            for (int i = 0; i < PlumeSurge; i++)
-            {
-                float lift = math.saturate(profilePoint[i].x / math.max(reach, .01f));
-                WriteRing(block + (PlumeMain + i) * PlumeAround, c.Base, profilePoint[i], profileTangent[i], profileAttr[i], dust, c, t, freq * 1.3f, erode, ref lo, ref hi, lift);
-            }
-        }
-
-        /// <summary>One ring of the lathe: the profile point (radius, height) swept round the axis at `centre`.</summary>
-        void WriteRing(int start, float3 centre, float2 pt, float2 tg, float4 at, float3 albedo, Mushroom c, float age, float freq, float erode,
-            ref float3 lo, ref float3 hi, float groundLift = -1)
-        {
-            var color = new Color(albedo.x, albedo.y, albedo.z, at.y);
-            var data = new Vector4(at.x, at.z, freq, erode);
-            var basis = new Vector4(c.Base.x, c.Base.y, c.Base.z, c.Seed);
-            float2 n2 = new float2(tg.y, -tg.x);                         // outward normal in the profile plane
-            for (int j = 0; j < PlumeAround; j++)
-            {
-                float cs = ringCos[j], sn = ringSin[j];
-                float y = pt.y + (groundLift >= 0 ? ringGround[j] * groundLift : 0);
-                var p = centre + new float3(cs * pt.x, y, sn * pt.x);
-                int v = start + j;
-                plumeVertices[v] = p;
-                plumeNormals[v] = new Vector3(cs * n2.x, n2.y, sn * n2.x);
-                var flow = new float3(cs * tg.x, tg.y, sn * tg.x) * at.w;
-                plumeTangents[v] = new Vector4(flow.x, flow.y, flow.z, age);
-                plumeColors[v] = color;
-                plumeData[v] = data;
-                plumeBase[v] = basis;
-                lo = math.min(lo, p); hi = math.max(hi, p);
-            }
+            float s = c.Scale;
+            float grow = 1 - math.exp(-t / 4.5f), spread = 1 - math.exp(-t / 7f);
+            float H = .75f + 3.5f * grow;                                   // cap centre above the ground
+            float R = .2f + 1.75f * spread;                                 // torus ring radius
+            float r = .5f + .55f * spread;                                  // tube radius (the early fireball is the tube round a tiny ring)
+            float heat = math.pow(math.saturate(1f - t / 11f), 1.4f);       // the inner fire, glowing for ~10 s
+            float flash = math.saturate(1 - t / 1.6f);                      // the white-hot fireball of the first moments
+            float stemForm = math.saturate((t - .4f) / 3.5f);               // the stem is drawn up as the fireball lifts off
+            float topR = (.3f + .22f * spread), footR = (.45f + .6f * spread);
+            float fade = 1 - math.smoothstep(MushroomLife * .62f, MushroomLife, t);
+            float erode = math.smoothstep(MushroomLife * .45f, MushroomLife, t) * .9f;
+            float reach = .5f + 4.1f * (1 - math.exp(-t / 3f)), rs = .3f + .4f * (1 - math.exp(-t / 4f));
+            float surge = math.saturate(t * 3f) * math.saturate(1.25f - t / 16f);
+            float wilson = math.smoothstep(.2f, .5f, t) * (1 - math.smoothstep(1.4f, 2.8f, t));
+            float wilsonR = .9f + 2.0f * (1 - math.exp(-math.max(0, t - .2f) / .7f));
+            float skirt = math.smoothstep(1.4f, 3f, t) * (1 - math.smoothstep(9f, 17f, t));
+            float skirtR = topR + .55f + .9f * (1 - math.exp(-math.max(0, t - 1.4f) / 3f));
+            float skirtY = (H - .55f * r) * .62f;
+            float pileus = math.smoothstep(1.6f, 3f, t) * (1 - math.smoothstep(6f, 12f, t));
+            float cooled = math.saturate(t / 14f);
+            var drift = c.Drift;
+            plumeParams[slot, 0] = new Vector4(c.Base.x, c.Base.y, c.Base.z, s);
+            plumeParams[slot, 1] = new Vector4(t, c.Seed, fade, erode);
+            plumeParams[slot, 2] = new Vector4(H, R, r, heat);
+            plumeParams[slot, 3] = new Vector4(topR, footR, flash, stemForm);
+            plumeParams[slot, 4] = new Vector4(reach, rs, surge, c.Roll);
+            plumeParams[slot, 5] = new Vector4(drift.x, drift.y, drift.z, wilson);
+            plumeParams[slot, 6] = new Vector4(wilsonR, skirt, skirtR, skirtY);
+            plumeParams[slot, 7] = new Vector4(pileus, c.Rise, c.SurgeRoll, cooled);
+            // the box: everything the shape can reach (billows add ~.5), the lean included
+            float half = math.max(math.max(R + r, reach + rs), math.max(wilson > 0 ? wilsonR : 0, pileus > 0 ? R + r + .5f : 0)) + .7f;
+            float top = math.max(H + r * 1.1f + (pileus > 0 ? .7f : 0), wilson > 0 ? .75f + wilsonR : 0) + .6f;
+            float3 lo = new float3(-half + math.min(0, drift.x), -.4f, -half + math.min(0, drift.z));
+            float3 hi = new float3(half + math.max(0, drift.x), top, half + math.max(0, drift.z));
+            plumeBounds[slot] = new Bounds((Vector3)(c.Base + (lo + hi) * .5f * s), (Vector3)((hi - lo) * s));
         }
 
         void DrawMushrooms(WrapImages images)
         {
-            if (plumeLive == 0 || plumeMesh == null || plumeMaterial == null) return;
-            int n = images.For(plumeBounds, out float a, out float b, out float c);
-            void Draw(float shift)
+            if (plumeLive == 0 || plumeMaterial == null) return;
+            // the march by Effects quality: Low (.25) 36 steps of .2 and 2 light steps, no detail; High (1+) up to 96 of .1, 4 light steps
+            float tier = math.saturate((Intensity - .25f) / 1f);
+            plumeMaterial.SetTexture(PlumeNoiseId, plumeNoise);   // re-bound every frame: a shader reload drops undeclared properties
+            plumeMaterial.SetVector(PlumeQualityId, new Vector4(math.round(math.lerp(36, 96, tier)), math.lerp(.2f, .1f, tier),
+                tier < .3f ? 2 : tier < .7f ? 3 : 4, tier >= .3f ? 1 : 0));
+            for (int m = 0; m < plumeLive; m++)
             {
-                plumeBlock.SetVector(ImageOffsetId, new Vector4(shift, 0, 0, 0));
-                var bounds = plumeBounds; bounds.center += new Vector3(shift, 0, 0);
-                Graphics.RenderMesh(new RenderParams(plumeMaterial) { worldBounds = bounds, matProps = plumeBlock,
-                    shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false }, plumeMesh, 0, Matrix4x4.identity);
+                var box = plumeBounds[m];
+                int n = images.For(box, out float a, out float b, out float c);
+                for (int k = 0; k < n; k++)
+                {
+                    float shift = k == 0 ? a : k == 1 ? b : c;
+                    for (int i = 0; i < 8; i++) plumeBlock.SetVector(PlumeIds[i], plumeParams[m, i]);
+                    var p0 = plumeParams[m, 0];
+                    plumeBlock.SetVector(PlumeIds[0], new Vector4(p0.x + shift, p0.y, p0.z, p0.w));
+                    var bounds = box; bounds.center += new Vector3(shift, 0, 0);
+                    Graphics.RenderMesh(new RenderParams(plumeMaterial) { worldBounds = bounds, matProps = plumeBlock,
+                        shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false },
+                        plumeBox, 0, Matrix4x4.TRS(bounds.center, Quaternion.identity, bounds.size));
+                }
             }
-            if (n > 0) Draw(a); if (n > 1) Draw(b); if (n > 2) Draw(c);
         }
 
         void DisposeMushrooms()
         {
-            if (plumeMesh != null) Object.Destroy(plumeMesh);
             if (plumeMaterial != null) Object.Destroy(plumeMaterial);
-        }
-
-        void WriteBlob(float3 p, float size, float3 color, float alpha, float rot, float seed, float heat, float camX, float period, bool wrap)
-        {
-            if (alpha <= .005f || alphaCount >= Budget) return;
-            float x = wrap ? HexMath.NearX(p.x, camX, period, true) : p.x;
-            alphaData[alphaCount++] = new ParticleGpu
-            {
-                Position = new float4(x, p.y, p.z, size),
-                Color = new float4(color, alpha),
-                Shape = new float4(rot, .55f, seed, heat),
-                Extra = new float4(0, 0, 0, Puff),
-            };
+            if (plumeNoise != null) Object.Destroy(plumeNoise);
         }
     }
 }

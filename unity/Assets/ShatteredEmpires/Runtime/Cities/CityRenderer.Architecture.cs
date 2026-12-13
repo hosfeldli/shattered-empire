@@ -36,6 +36,9 @@ namespace SE.Runtime.Cities
                 new float3(.55f, .55f, .51f) * c.Tint);
         }
 
+        static bool? yardModel;
+        static bool YardModel => yardModel ??= Rendering.ModelLibrary.Get("TownYard_A") != null;
+
         void HistoricalBlock(in BaseParcel parcel, string kind)
         {
             int seed = DistrictPlanner.StableHash(Seed, parcel.Id, 731);
@@ -45,7 +48,9 @@ namespace SE.Runtime.Cities
             if (HistoricalFacility(c, parcel.PreviousType)) return;
             bool industrial = kind == "industrial" || kind == "military" || kind == "coastal";
             float width = industrial ? .68f : .49f;
-            Module(c, Part.Shell, -.12f, -.22f, new float3(width, industrial ? .29f : .23f, .47f), new float3(.89f, .88f, .83f));
+            // env-art 2026-12-12: the lot round a ruined house: garden walls, a fence, beds, a path and clutter (TownYard_A)
+            if (!industrial && YardModel) Module(c, Part.Yard, 0, 0, new float3(.98f, .12f, .98f), new float3(.92f));
+            Module(c, industrial ? Part.ShellD : Part.Shell, -.12f, -.22f, new float3(width, industrial ? .29f : .31f, .47f), new float3(.89f, .88f, .83f));
             Module(c, Part.Collapse, .22f, .18f, new float3(.39f, .16f, .32f), new float3(.88f), .08f);
             if (!industrial && Hash(seed, 5) > .46f)
                 Module(c, Part.Shell, .29f, -.21f, new float3(.28f, .18f, .37f), new float3(.85f, .88f, .82f));

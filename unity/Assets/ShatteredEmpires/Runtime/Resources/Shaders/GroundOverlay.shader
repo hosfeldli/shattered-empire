@@ -27,6 +27,8 @@ Shader "SE/GroundOverlay"
         HLSLINCLUDE
         #include "SECommon.hlsl"
         #include "SESurfaces.hlsl"
+        #include "SEBaseYard.hlsl"
+        #include "SERoads.hlsl"   // roads art 2026-12-13: country roads, verges, ditches, bridge decks
         struct SEInstance { float4 row0, row1, row2, color; };
         StructuredBuffer<SEInstance> _Instances;
         float4 _SE_ImageOffset;
@@ -81,6 +83,7 @@ Shader "SE/GroundOverlay"
                 float fogCoord : TEXCOORD3;
                 float3 materialPos : TEXCOORD4;
                 nointerpolation uint surface : TEXCOORD5;
+                float2 uv : TEXCOORD6;
             };
 
             Varyings vert(Attributes v, uint id : SV_InstanceID)
@@ -99,6 +102,7 @@ Shader "SE/GroundOverlay"
                 o.fogCoord = ComputeFogFactor(TransformWorldToHClip(p).z);
                 o.materialPos = v.positionOS;
                 o.surface = (uint)v.surface.x;
+                o.uv = v.uv;
                 return o;
             }
 
@@ -108,22 +112,39 @@ Shader "SE/GroundOverlay"
                 half3 albedo = i.color.rgb;
                 half photoVariation = 1.0h;
                 half smoothness = _Gloss;
-                if (i.surface != 0u)
+                // base-art 2026-12-13: bits 16/32/64 flag a held base's yard surfaces (SEBaseYard.hlsl); the low bits are the kind
+                uint kind = i.surface & 15u;
+                if (i.surface >= 128u)
                 {
-                    half4 surface = SE_Surface(i.materialPos, n, i.surface);
-                    smoothness = surface.b;
-                    if (SE_HasPhoto(i.surface))
+                    // roads art 2026-12-13: bit 128 flags a country road band (SERoads.hlsl); the low bits are the kind
+                    half roadHeight = 1.0h, roadGloss = smoothness;
+                    albedo = SE_Road(albedo, i.positionWS, i.surface, i.uv, roadHeight, roadGloss);
+                    smoothness = roadGloss;
+                    n = SE_Relief(i.positionWS, n, roadHeight, .0010h);
+                }
+                else if (i.surface >= 16u)
+                {
+                    half yardHeight = 1.0h, yardGloss = smoothness;
+                    albedo = SE_BaseYard(albedo, i.positionWS, i.surface, i.uv, yardHeight, yardGloss);
+                    smoothness = yardGloss;
+                    n = SE_Relief(i.positionWS, n, yardHeight, .0009h);
+                }
+                if (kind != 0u)
+                {
+                    half4 surface = SE_Surface(i.materialPos, n, kind);
+                    smoothness = i.surface >= 16u ? smoothness : surface.b;
+                    if (SE_HasPhoto(kind))
                     {
-                        half3 photo = SE_Architecture(i.materialPos, n, i.surface);
+                        half3 photo = SE_Architecture(i.materialPos, n, kind);
                         half luminance = dot(photo, half3(.25h, .60h, .15h));
-                        half average = i.surface == 1u ? .32h : i.surface == 2u ? .13h : i.surface == 3u ? .25h : .15h;
-                        photoVariation = clamp(luminance / average, i.surface == 2u ? .60h : .82h, i.surface == 2u ? 1.42h : 1.20h);
-                        n = SE_Relief(i.positionWS, n, luminance, i.surface == 2u ? .0007h : .0003h);
+                        half average = kind == 1u ? .32h : kind == 2u ? .13h : kind == 3u ? .25h : .15h;
+                        photoVariation = clamp(luminance / average, kind == 2u ? .60h : .82h, kind == 2u ? 1.42h : 1.20h);
+                        n = SE_Relief(i.positionWS, n, luminance, kind == 2u ? .0007h : .0003h);
                     }
                     else
                     {
                         albedo *= (0.58h + surface.r * 0.53h) * (1.0h - surface.a * 0.15h);
-                        n = SE_Relief(i.positionWS, n, surface.g, i.surface == 8u ? .00035h : .0015h);
+                        n = SE_Relief(i.positionWS, n, surface.g, kind == 8u ? .00035h : .0015h);
                     }
                 }
                 half3 color = SE_Shade(SRGBToLinear(saturate(albedo)) * photoVariation, i.positionWS, n, i.color.a * _SE_CityPower);

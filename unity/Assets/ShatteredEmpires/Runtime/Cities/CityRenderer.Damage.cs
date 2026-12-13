@@ -129,8 +129,16 @@ namespace SE.Runtime.Cities
             {
                 float a = Hash(seed, 470 + i) * 6.283f, d = .32f + Hash(seed, 480 + i) * .22f;
                 var at = World(math.sin(a) * d, math.cos(a) * d, 0);
+                // env-art round 2: one flat dark disc read as a hard octagon on the base concrete; a few small, overlapping
+                // spills of dust and grit in varied tones read as debris thrown out of the building
                 if (!OverWater(at.xz))
-                    GroundSector(at.xz, 0, .07f + Hash(seed, 490 + i) * .08f * band, 0, 2 * math.PI, -.0009f, new float3(.33f, .30f, .26f), SurfaceKind.Soil);
+                    for (int j = 0; j < 3; j++)
+                    {
+                        float ja = Hash(seed, 491 + i * 7 + j) * 6.283f, jd = j == 0 ? 0 : .03f + Hash(seed, 492 + i * 7 + j) * .04f * band;
+                        var p = at.xz + new float2(math.sin(ja), math.cos(ja)) * jd;
+                        float rad = (.03f + Hash(seed, 490 + i * 7 + j) * .035f) * (.8f + band * .2f);
+                        GroundSector(p, 0, rad, 0, 2 * math.PI, -.0009f + j * .0001f, new float3(.44f, .41f, .36f) * (.86f + Hash(seed, 493 + i * 7 + j) * .18f), SurfaceKind.Soil);
+                    }
             }
             int heaps = band == 1 ? 2 : band == 2 ? 4 : 6;
             for (int i = 0; i < heaps; i++)

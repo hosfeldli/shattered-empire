@@ -1,0 +1,317 @@
+{
+  "schema": 1,
+  "version": "0.8.0",
+  "date": "2026-12-13",
+  "title": "A battlefield remade",
+  "summary": "The Blight grows into four modes with four difficulty tiers and three new creatures, and can now break out in ordinary matches. Infantry fight like soldiers and armour has a front, sides and rear, so cover, flanks and suppression matter. The battlefield looks and sounds far richer, the interface explains much more, random maps are planned for fair starts, and large battles run smoother.",
+  "since": {
+    "version": "0.7.0",
+    "commit": "97b59f7"
+  },
+  "sections": [
+    {
+      "heading": "Highlights",
+      "category": "gameplay",
+      "blocks": [
+        {
+          "type": "bullets",
+          "items": [
+            "The Blight has four modes (Survival, Holdout, Purge and Versus), four difficulty tiers and three new creatures that give away their attacks, and it can now break out in normal matches.",
+            "Troops fight like soldiers: they take cover, go prone, advance in bounds, and squads can break under fire and rally later, with a much larger set of animations to show it.",
+            "Armour has a front, sides and rear: rounds bounce or punch through, tanks fight hull-down, and anti-tank squads and field guns can now stop an armoured attack.",
+            "A more cinematic battlefield: contact shade, blasts that light the ground, fog pooling in valleys, rain and snow where the weather is, wet ground, lasting battle scars and the rumble of distant fighting.",
+            "Easier to read and command: an event log, ground rings for suppression and cover, side cards on the command wheels, a redesigned selection panel with order buttons, team pings and camera bookmarks.",
+            "Random maps are planned for fair starts, with seven layouts, new cover and biome choices, and there are four new maps, including Compass Rose for 8-player free-for-all.",
+            "Big battles run smoother and send far less data, with a new Large battle detail setting."
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "The Blight: new modes, new horrors",
+      "category": "gameplay",
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Blight matches now have four modes and four difficulty tiers, the Blight can break out in a normal match, and three new creatures each give away their attack a moment before it lands. Pick the mode and difficulty next to Victory: Blight in New Skirmish, a lobby or Watch AI."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Survival: the endless run from 0.7.0. A squad that bled badly in a wave now gets a longer breather and a bigger supply drop. When an ally falls, the survivors share their drop.",
+            "Holdout: survive a set number of waves (12 on Recruit, 15 on Veteran, 20 on Nightmare, 25 on Apocalypse). The last wave is The Tide, when every hive empties at once with extra Colossi and no time limit. Clear it and you win.",
+            "Purge: take the fight to them. Burn every hive, then the Heart of the Blight, which shrugs off most damage while any hive still beats. Hives grow back, every burned hive makes the others lash out, and the pressure climbs faster with time.",
+            "Versus: each team holds its own base against the same Blight. Your kills add spite to the creatures sent at your rivals. The last team standing wins.",
+            "Blight outbreak (Off, Low or High) for the other victory types: after a few minutes, hives break out of neutral ground and send creatures at whoever is nearest. Whoever burns a hive takes its payout.",
+            "Difficulty: Recruit, Veteran (the old balance), Nightmare and Apocalypse set wave size, creature toughness, how fast pressure builds, breathers, how many of your fallen rise and payouts. Harder tiers score more; best runs are kept per map, mode and tier.",
+            "New creatures: the Leaper skirts round your guns and pounces over walls to pin a squad. The Bloater waddles up and bursts against your walls (shoot it early and it pops short). The Screamer hangs back, and its shriek sends nearby creatures into a frenzy.",
+            "Big attacks are announced: a ground ring fills from amber to red before a Colossus slam, a Bloater burst or a shriek, a reticle marks a Leaper's landing, and a lane shows a Colossus charge. Step out to dodge. The Colossus now charges and tramples defences.",
+            "Hordes act like hordes: waves surge in up to three bodies and some go round your flanks, creatures spread round a building, Crawlers pile against sandbag walls and climb over, a breach pulls the swarm through, and survivors frenzy in a wave's last seconds.",
+            "Bigger hordes: up to 180 creatures alive at once for one player, and 60 more for each extra player (600 at most), scaled by difficulty.",
+            "Easier Blight: waves are about a third smaller through the mid game, toughness grows slower, specials come later, breathers run longer and supply drops are bigger. Recruit is relaxed, Veteran winnable; Nightmare and Apocalypse are the challenge.",
+            "The rot spreads with a ragged, glowing edge and dries up over about 20 seconds when its hive burns. A chorus rises with the number of creatures alive, and frenzied creatures glow red and twitch.",
+            "Blight lane maps: waves come only through the marked gates, from beyond them, never behind you or near your base. The HUD, the minimap and chevrons on the ground show which gate the next wave uses, and later waves open more gates.",
+            "The HUD shows the mode, the difficulty and the mode's goal: Holdout's wave count and the coming Tide, Purge's hives left and the Heart's shield, both Versus teams' kills and spite. Holdout and Purge end on a victory screen when you win."
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Combat",
+      "category": "gameplay",
+      "blocks": [
+        {
+          "type": "bullets",
+          "items": [
+            "Troops fight like soldiers: squads kneel behind cover, go prone under heavy fire, crawl when pinned, hit the dirt when a shell lands close and scatter out of a barrage. On an attack-move they advance in bounds, half sprinting while the rest cover them.",
+            "Squads can break: pinned with few men left, or after losing many men at once, a squad falls back and stops shooting, then rallies once the firing stops and carries on. A new order takes effect at once; Hold Position squads never break.",
+            "Armour has a front, sides and a rear. Rounds that fail to penetrate bounce off in sparks and do little; side and rear hits go through. Rifles and machine guns no longer chip a tank down. Artillery and aircraft strike the thin roof.",
+            "Tanks turn their turret to the target and fire once it is laid, keep the hull angled to the enemy, take hull-down spots behind rises and wrecks, and back away from a threat instead of turning their rear to it.",
+            "Units under fire from an enemy they cannot see (behind a rise or in smoke) move up to find a line of sight. Smoke now blinds both ways: troops inside a screen cannot pick out targets outside it either.",
+            "Gunners lead moving targets, so anti-tank rounds no longer fly behind a charging tank. A tank shell is aimed at one squad: neighbours only catch the edge of the blast, and nearby vehicles only take fragments.",
+            "More cover to fight from: ruins of destroyed buildings, wrecks, craters and any structure standing between a squad and the shooter.",
+            "Varied deaths: infantry shot or thrown by blasts; vehicles that brew up and burn for a minute, or go up in a catastrophic explosion that can throw a turret clear. Each wreck matches what was destroyed.",
+            "Anti-tank squads trade evenly with tanks head-on and win decisively from a flank: attack 16 to 25, reach 3.25 to 3.35, 26 health a man (was 22), launchers stay manned down to three men, and a tank shell kills at most 40% of the men standing.",
+            "Field guns: attack 27 to 33, health 130 to 170, and a set-up gun sits low behind its shield and takes half damage. A gun line now holds against a tank attack of equal cost.",
+            "Rifle squads attack 9 to 10, so they beat militia at equal cost. Special forces: attack 24 to 28, 32 health a man (was 26), cheaper (125 materials, 40 energy) and no accuracy loss at long range.",
+            "IFV: missile reload 10 to 6.5 s, cannon attack 15 to 14; it now beats carriers at equal cost. Carrier: cheaper (165/50) and 15% faster, attack 17 to 15, health 190 to 170. Armoured car cheaper (110/25). Attack helicopter attack 22 to 28.",
+            "AI opponents answer what they scout, flank tanks with anti-tank teams, send armour to help pinned squads, focus fire, pull damaged vehicles back (Hard and up), reinforce in groups rather than one by one, and press home assaults so matches reach an end.",
+            "Blight modes: AI allies fortify before each wave, pull their army back to the base when a wave hits (on lane maps, to the gate it comes through, which they fortify), save for Tier II before expanding, and burn hives."
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "A richer, more cinematic battlefield",
+      "category": "visuals",
+      "blocks": [
+        {
+          "type": "bullets",
+          "items": [
+            "Ambient occlusion: buildings, vehicles and troops sit in soft contact shade where they meet the ground and each other, so battles look grounded instead of pasted on. It follows the zoom and turns off at strategic zoom, where it would not show.",
+            "Explosions, tank guns and collapsing buildings light up the ground, walls and units around them for an instant, and tank and artillery guns flash a short white-hot fireball at the muzzle.",
+            "Vehicles, buildings and props catch the light: a sharp highlight on smooth armour and glass, and the sky reflected on edges seen at a glancing angle. Troops and vehicles carry a faint cool rim so they stand out from the ground at operational zoom.",
+            "Looking toward the sun, distant haze and fog glow warm with backlit light; away from it they stay cool and blue.",
+            "A restrained film grade: slightly cool shadows, warm highlights and a touch of lift in the darkest shadows so dark hulls still read. Bloom is a little stronger, so muzzle flashes, tracers, fires and blasts glow.",
+            "In the low close-up battlefield view the far background softens out of focus (depth of field). A soft vignette frames the close view and fades away as you zoom out.",
+            "Tracers and rain streaks no longer shimmer or vanish when they are thinner than a pixel: they keep a steady width and fade instead.",
+            "New graphics settings: Ambient occlusion (Off, On, High) and Depth of field. The High and Ultra presets turn both on (Ultra at full resolution); Low and Medium leave them off. High shadows now use the sun's finest soft-shadow filter.",
+            "Towns look like real bombed-out towns: five styles of brick, plaster and timber-framed house (mirrored and weathered differently, so streets never repeat), gardens, factory halls and rubble heaps, on old paving, trodden earth and creeping turf.",
+            "Ruins keep jagged walls over lumpy rubble; abandoned streets and forecourts gather dust, broken flags, ruts and rubble. Wrecks show soot, rust, torn plates, open hatches and scattered debris, and a tank that lost its turret leaves an open, burnt-out hull.",
+            "Your headquarters is a grounded command post: a concrete bunker with firing slits, sandbagged MG nests, a camouflage net, a radio mast and an observation tower. Damage shows: the tower is holed first, then half the command block caves in and the mast falls.",
+            "Bases look like real military bases: cracked, oil-stained concrete with tar patches and tyre marks that breaks up into gravel at the edge, kerbed roads, faded stencilled markings, and team colour kept to flags, insignia and a few panels.",
+            "Base buildings rebuilt: Nissen huts and a drill yard at the barracks, twin sheds and a gantry crane over an oily apron at the vehicle works, a revetment at the airfield, a fuel farm and ammo bunker at the depot. Trucks, supplies and radio masts fill the yard.",
+            "Defences rebuilt as fortifications: earth-banked pillboxes with hooded slits, sandbagged gun pits behind dragon's teeth, timber watchtowers, wire and hedgehogs, gabion outposts. Each gun shows its weapon (MG, anti-tank, flak, howitzer) and wrecks properly."
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Troops, vehicles and creatures",
+      "category": "visuals",
+      "blocks": [
+        {
+          "type": "bullets",
+          "items": [
+            "Soldiers have many more animations: firing standing, kneeling and prone, reloading in each stance, crawling, a crouched sprint when bounding, a backward-glancing run when breaking, hitting the dirt, cowering when pinned, grenade throws and engineers at work.",
+            "Men move between stances properly: they drop to a knee, go down onto their elbows and push themselves back up, instead of snapping from one pose to the next. Every change of animation blends smoothly.",
+            "Squads advancing in contact keep their rifles shouldered and fire on the move. A man who is hit but survives flinches, and at rest men look around now and then or check their weapons, each on his own schedule.",
+            "Deaths depend on the cause: men thrown by an explosion, struck down while burning, or falling backward, forward or spinning from a rifle hit. A man shot while kneeling slumps sideways, and one shot while prone stays down.",
+            "Infantry remodelled as real soldiers: true-to-life proportions, faces, gloved hands that grip proper rifles, plate carriers, packs and boots, one smoothly bending body, and the rifle at the cheek when aiming. Tanks carry a slimmer, modern gun.",
+            "The stealth bomber has a new, more detailed model: engine nacelles and intakes, exhaust troughs, two-tone control surfaces and a faceted cockpit. Helicopters have a tinted, framed canopy and shaped rotor blades.",
+            "New vehicle models: the infantry fighting vehicle is tall and slab-sided, with armour tiles, a rear ramp and a small autocannon and missile turret; the scout car is an open buggy with a roll cage and mounted machine gun; city traffic drives saloon cars.",
+            "New gun and drone models: the field gun is a towed howitzer with a split trail and a gun shield, the mortar sits on a baseplate and bipod, the recon drone is a quadcopter and the strike drone a delta-wing attack drone, both in grey paint.",
+            "Tanks sit low and nose up when they are hull-down behind a crest. Wheeled vehicles roll on tyres with tread and sidewalls, and windscreens are tinted glass. Running soldiers' feet no longer slide over the ground.",
+            "The four new Blight creatures have sculpted models: the Leaper's folded hind legs rise above its back, the Bloater is a swollen sack glowing green inside, the Screamer has a glowing throat and four-way jaw, and the Heart is a bone-caged mound.",
+            "Forests and fields look varied: oaks stand in meadows and poplars line rivers and roads among broadleaves and firs; crowns look solid from the side, and distant woods keep a leafy outline instead of turning into smooth blobs.",
+            "Vehicles and aircraft wear real paint: camouflage with worn edges, dust and streaks, and team colour only on markings such as turret panels and roundels. Soldiers wear camouflage, helmets a cloth cover with a narrow team band. New tank and SP gun models.",
+            "Aircraft keep their true size beside tanks and soldiers when they fly low over the camera, and show panel lines; helicopters carry team panels on their stub wings. Infantry carriers carry stowage, tools, jerry cans and a commander's hatch.",
+            "No two soldiers look alike: skin tones, rolled sleeves, goggles, glasses, scarves, stubble and pouches vary man by man, kit keeps its own colours, barracks upgrades sit on the new uniforms, and distant soldiers are small versions of the new models."
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Weather, ground and sky",
+      "category": "visuals",
+      "blocks": [
+        {
+          "type": "bullets",
+          "items": [
+            "Fog banks: on humid, calm days fog pools in valleys, river bottoms and along coasts while hills stand clear, drifting with the wind. Fog that costs your troops a hex of vision is now visible where it lies.",
+            "Rain and snow fall where the weather is, under storm cells and squall lines, and stay a light veil at every zoom: no streaks across the screen up close, and at strategic zoom rain shows as curtains, dark skies and wet ground.",
+            "Wet and snowy ground: rain darkens soil and makes roofs, hulls and roads glisten, puddles collect in level hollows with rings from the falling drops, and lying snow builds on the ground, roofs and vehicles during cold spells and melts when it warms.",
+            "Lightning flickers like the real thing: a faint leader followed by several bright strokes that light up the ground around the strike.",
+            "Clouds you can see coming: their shadows drift across the ground at every zoom, a cloud layer shows over the map from operational zoom out (thinning over the spot you watch), and cloud edges glow with a silver lining toward the sun.",
+            "Wind gusts roll across forests and fields as visible waves and turn gradually when the weather changes. Gusts and storms roughen lakes and the sea, with whitecaps in storms and rain rings on the water.",
+            "Deserts, tundra and marshes look like themselves: sand with dunes, ripples and gravel pans; mossy tundra with pale lichen, frost-heaved stones and old snow in the hollows; and marshes of dark peat, reed beds and standing water that mirrors the sky.",
+            "Tanks and trucks leave tread marks and ruts behind them, darker and deeper on wet ground, that fade after a couple of minutes.",
+            "Country roads look lived-in: rutted dirt tracks with a grassy crown, cracked and patched asphalt with gravel shoulders and ditches, torn up by shelling. Bridges are stone arches, steel girders, timber trestles or rail trusses, visibly damaged or collapsed.",
+            "Battle scars build up: craters, blasts, burning wrecks and heavy traffic tear up and scorch the ground, and where fighting keeps going they merge into one stretch of churned no-man's land. The ground slowly recovers once the fighting moves on.",
+            "The fog of war over unexplored ground costs much less to draw below Ultra, with its edges kept sharp against hills, buildings and units.",
+            "Trenches look dug in: dark walls revetted with planks or corrugated sheet, duckboards, sandbagged parapets, zig-zag fire bays, spoil heaps, wire belts, dugouts, MG nests and foxholes. Shelled stretches cave in, losing bags, timber and wire."
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Explosions, effects and sound",
+      "category": "visuals",
+      "blocks": [
+        {
+          "type": "bullets",
+          "items": [
+            "Armour you can read: a round that bounces off a tank throws a fan of sparks and does no harm; a penetration punches a white-hot jet into the hull, and a side or rear hit also blows out spall and smoke.",
+            "Firefights feel heavier: a rifle squad fires as a ragged volley with dust kicked up where misses land, machine guns fire bursts, tracers stay visible at battle zoom, and blasts open with a white-hot flash and a dust ring racing across the ground.",
+            "Fires burn as a glowing mass with tongues of flame instead of orange spikes, wreck smoke rises in taller grey-brown columns rather than black blobs, and the camera shake from nearby blasts is a slower thump instead of a buzz.",
+            "Vehicles die in different ways: some burn for a long time with a heavy plume, and some lose their turret when the ammunition goes up in a column of fire followed by several cook-offs.",
+            "Pinned squads: rounds kick up dirt all around a suppressed squad, and you can hear them cracking overhead.",
+            "Big fights leave a haze: sustained battles raise a low pall of dust and powder smoke that drifts downwind and clears when the front goes quiet.",
+            "Explosions and burning wrecks still read at strategic zoom: fireballs and smoke plumes grow as you pull back, and blasts far outside your view cost less to draw.",
+            "Smoke, fire, sparks and debris are animated on the graphics card, so huge battles show more of them at less cost. On High and Ultra effects, smoke columns are shaded as rounded clouds with a sunlit side, and smoke no longer fills the screen up close.",
+            "Collapsing buildings throw dust and rubble as wide as the building actually is, not one fixed size for every building.",
+            "Blight attacks look the part: a Bloater bursts in a caustic green cloud and leaves an acid pool that bubbles for a few seconds, and a Screamer's shriek sends a shimmering ring of spores across the ground it frenzies.",
+            "Leapers and charging Colossi kick up dust where they take off, land and run; broken walls spray masonry, Crawlers kick grit off the wall tops they climb, surges raise a haze over the mass, and rot dries and flakes away when its hive burns.",
+            "The sound of battle: a distant rumble of gunfire follows the fighting around your view and grows as you zoom out, where single rifle shots fade into it. Big blasts close by briefly drown out small arms and the ambience.",
+            "Buildings come down in stages you can hear (a crack and a groan, the roar of the fall, then rubble settling), and burning wrecks crackle when you zoom in on them.",
+            "Nuclear strikes reworked: a 2-minute charge, then the silo doors slide open for a 17-26 s flight everyone is warned of. Air defence counts until late; a hit cripples a base without erasing it under a rolling, fiery mushroom cloud, and fallout lingers a minute."
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Reading the battle",
+      "category": "interface",
+      "blocks": [
+        {
+          "type": "bullets",
+          "items": [
+            "Event log: press L, or the new list button on the minimap, to see the last 40 notices with their match time, and click one to jump there. Repeats fold into one line (×3), and a red count on the button shows alerts you have not seen yet.",
+            "Less clutter: up close, troops and vehicles carry their team colour themselves; ground rings (with combat state: amber suppressed, red pinned, green in cover) show only on your selection and the unit under the cursor, and return faintly when zoomed out.",
+            "Health bars appear on your selection, the unit under the cursor and units taking hits; enemy role symbols show on hover or when zoomed out; and units under fire in view no longer pulse red rings (arrows still point to attacks off screen).",
+            "Selected units have a soft inner glow on their ring, and a thicker ring when the camera is far out, so a selection is easy to find at strategic zoom. When you give an order, their rings send out a quick pulse so you can see it was received.",
+            "Hovering a unit shows its combat state (Pinned down, Suppressed, Broken, In cover, Hull-down), its veterancy, what it is strong and weak against and, for vehicles, its armour at the front, sides and rear.",
+            "Team pings: Alt+click the minimap to flash a ring there for your whole team. Allies' pings show in their colour with a quiet sound and go into the event log, where a click jumps there.",
+            "New setting, Interface › Alert sounds: turn off the sound that comes with the under-attack banner and team pings. The under-attack banner's sound was silent before; it now plays.",
+            "Minimap filters: the new layers button on the minimap's top edge switches unit dots, objectives and bases, weather, territory colours and fog dimming on and off. Your choice is remembered, and the button's rim turns amber while something is hidden.",
+            "Clearer refusals: a refused order now says why in plain words (\"That target is hidden in the fog · scout it first\") with a short denied sound, and every order plays a soft confirm. Settings › Interface › Order sounds turns both off.",
+            "Gameplay hints: short tips the first time something happens (your first selection, the first attack on you, idle units, a refused order). Each shows once; click to dismiss. Settings › Interface › Gameplay hints turns them off or shows them all again.",
+            "After a match, a summary screen shows the result, how it was decided and how long it took, each player's bases, kills, losses and score by team, and a chart of your army size. Keep watching or Escape closes it; Main menu leaves.",
+            "New Blight HUD: a compact wave panel under the clock (wave, countdown, creatures left, objective, hives and the Heart's shield, Versus spite), brief wave banners, drawn threat arrows, gates and hordes on the minimap, and a results card Escape closes."
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Command wheels and selection panel",
+      "category": "interface",
+      "blocks": [
+        {
+          "type": "bullets",
+          "items": [
+            "Command wheels explain themselves: hovering a wedge opens a side card with its description, cost, build time, key (even one you set) and why it can't be used. For units it adds strengths, weaknesses, armour by facing, health, range, weapon and speed.",
+            "The side card also covers buildings (a defence's health, weapon, damage, range and territory; a facility's health and the units it trains), base tiers (what they unlock) and unit upgrades (all three tiers, marking those you own and the next).",
+            "Wedges look different by state: locked ones are dimmed with a lock (something is missing), ones you can't afford yet are tinted red without a lock (they unlock as resources come in), and finished upgrades show a green check.",
+            "Wedges show their number key as a keycap. Numbers belong to positions (1 at 12 o'clock, then clockwise), so a wedge keeps its number (B then 5 is always the same build), and the command you used last is lit brass for a one-key repeat.",
+            "Redesigned selection panel: a portrait and role line for the main type, a tile per unit (up to 24) with health and veterancy, or a box per type for big selections. Click a tile to keep only that unit, Shift-click to drop it; add Ctrl to do the same by type.",
+            "The panel says what your troops are going through: Pinned down, Suppressed, Shaken, Broken (falling back), In cover or Hull-down, and tiles get a coloured edge while a unit is under fire.",
+            "Order buttons on the selection panel: attack move, hold, withdraw, dig in, the three stances (the current one lit), each ability with its cooldown, and the command wheel. Each shows its key, and one that can't be used says why.",
+            "Buildings, bases and caches get the unit panel header: a portrait edged in the owner's colour, level pips or base tier, and a status line (level, capture progress, what is left in a cache). Hover the portrait for health, weapon, range and what it trains."
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Camera, keys, settings and match setup",
+      "category": "interface",
+      "blocks": [
+        {
+          "type": "bullets",
+          "items": [
+            "Zooming in now tilts the view gently toward the horizon (about 7 degrees between operational and close zoom), so you see more of the sides of buildings and vehicles; strategic zoom keeps its fixed angle.",
+            "Camera shake now comes only from blasts, tank fire and collapses near the middle of the screen, not from anywhere on the map, and big blasts close by add a slight twist. Reduced motion and the screen shake setting still turn it off.",
+            "Camera bookmarks: Ctrl+F5 to Ctrl+F8 save the current view (position, zoom and turn) and F5 to F8 cut straight back to it. Bookmarks last for the match; Backspace still returns to where you were.",
+            "New keys: Space cycles alerts, newest first (press again within three seconds for the one before); F1 selects every idle unit and jumps to one (Ctrl+F1 without moving); Ctrl+Shift+1–9 adds the selection to a control group.",
+            "F10 hides the whole interface for a clear view (selection circles and order markers stay); F10, Escape, a menu or pausing brings it back. The performance readout (F3) is now its own key in Settings › Controls.",
+            "Every new key can be changed in Settings › Controls. If you had already put one of your own shortcuts on F1, F3, F5–F8, F10 or L, yours is kept and the new action starts without a key.",
+            "Menus work from the keyboard: the arrows move a brass-outlined focus and Enter presses it. Settings has a search box that finds matching settings and keys from every tab, and Settings › Controls lists the keys in groups.",
+            "New setting, Interface › Team colours (from the next match): Colourblind-safe keeps you blue, allies pale cyan and rivals orange, vermilion, yellow, pink and brown, which stay distinct with red-green or blue-yellow colour blindness.",
+            "New Skirmish and the lobby offer every format: Teams (1v1 to 4v4) and Free for all with 3 to 8 players, on two rows. Pick a large or huge world for 7 or 8 players.",
+            "Random worlds can be shaped before the match: Layout (open, lanes, highlands, rivers, lakes, islands, canyons), Biome (temperate, arid, boreal, wetland, highland, autumn), and how much water, relief and cover. In a lobby the host sets them.",
+            "Blight setup: with Victory: Blight, pick a mode and a difficulty (they now really apply, as do custom rules and map options); otherwise a Blight outbreak (Off, Low, High). A Blight lane map locks Victory to Blight.",
+            "Every match setup choice has a one-line explanation, and the Field Guide has two new pages on the Blight's modes and creatures.",
+            "The lobby says how many players are ready (\"2 of 3 players ready\") next to the sides summary. Each seat row has its team's colour along its left edge, and the buttons only the host can use have a brass edge.",
+            "The loading card shows the map you picked and a tip."
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Performance",
+      "category": "performance",
+      "blocks": [
+        {
+          "type": "bullets",
+          "items": [
+            "Smoother frame rate in large battles: units, their shadows and defence turrets outside the view are no longer drawn, and distant squads, vehicles, aircraft, buildings and trees switch to simpler models while those near the camera keep full detail.",
+            "Cities, bases, defences, craters, wrecks, trenches and forests are drawn in fewer, larger batches, and unit movement, the ground under units, team rings and map markers are worked out on several CPU cores, so mid-zoom battles run lighter.",
+            "Hovering, selecting, health bars and engine sounds no longer slow down as armies grow.",
+            "Big matches send far less data: a moving unit costs a few bytes per update, route previews are trimmed as units walk instead of being resent, and units far outside your view update once a second (they catch up the moment you look).",
+            "New graphics setting, Large battle detail (Low to Ultra): how far from the camera soldiers are drawn man for man, vehicles in full detail, and units cast shadows. The presets set it to match; Ultra keeps every unit in full detail, as before.",
+            "The server runs an eight-player match with 8,000 units and 4,000 buildings more than twice as fast as in 0.7, and no longer slows down as a battle goes on. Units marching behind the lines or waiting in a jam cost very little.",
+            "Huge matches keep to real time: when the server cannot finish a full update in time, units move in larger steps (down to 5 a second, quiet units first) while combat, economy and timers stay exact, instead of the whole match slowing down.",
+            "Crash-recovery saves in huge matches happen less often (every three minutes instead of every minute) and are compressed in the background, so the short pause they cause is rare.",
+            "Shadows look sharper when zoomed out: the detailed shadow band now starts where the ground you see begins, instead of being spent on empty air in front of the camera. Ultra shadows use four shadow bands.",
+            "Buildings far from the camera switch to their simpler models one by one rather than a whole district at a time, and off-screen buildings are skipped earlier.",
+            "Fewer small hitches from memory clean-up during long battles."
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Movement",
+      "category": "gameplay",
+      "blocks": [
+        {
+          "type": "bullets",
+          "items": [
+            "Units held up only by other troops no longer keep re-planning the same route: they wait, step round, or squeeze past, so crowds clear faster. Large group orders get every member moving sooner in big battles.",
+            "Vehicles blocked in traffic keep to one side instead of weaving left and right, and infantry in a crowd no longer flick from side to side.",
+            "Idle squads standing in a column's way now step smoothly off its line instead of twitching on the spot.",
+            "Single-lane bridges and causeways take traffic in turns: once one side has waited about four seconds, the crossing clears and lets them over, instead of long stand-offs ending with units driving through each other.",
+            "Convoys close up smoothly instead of bunching and stretching like an accordion.",
+            "A unit that reaches its group's destination and finds its spot taken stops at the nearest free spot instead of circling.",
+            "Troops crawl, rush and fall back at the pace of their posture: prone men get up and rush when ordered on instead of sliding along flat, and only men near a blast hit the dirt while the rest duck or flinch. Tanks back away from a threat front armour first.",
+            "No more shaky units: movement plays back at an even pace on smooth curves between server updates, so troops and vehicles no longer surge and check five times a second, and hulls turn smoothly instead of ticking round.",
+            "Squads move as loose groups of men, not a stamped double file: each soldier keeps his own spacing and wanders about his place, the file bends round corners behind its lead, and halted squads loosen into a relaxed knot.",
+            "Vehicles have weight at every zoom: hulls tilt with the ground, squat when pulling away, dip when braking, lean out of turns and ride bumps on their springs, and a tank turning on the spot runs its tracks against each other.",
+            "Aircraft fly like aircraft, drawn near true size: jets roll down the runway to lift off, land down a glide slope, circle wide racetracks and dive, fire and pull out on each pass; helicopters lift off, bank through turns and slow into a hover.",
+            "Vehicles drive round corners in smooth arcs: trucks and cars no longer spin on the spot, tanks roll round bends instead of stopping to pivot, and cars stop weaving among friendly vehicles. Soldiers step round vehicles, squads and trees one man at a time.",
+            "Squads in a firefight spread out to three or four metres between men and dash further to cover, instead of bunching inside their selection ring.",
+            "Turrets swing with weight, speeding up and settling onto a new target instead of snapping round, and distant tanks and guns turn their turrets too. Helicopters dip their nose at speed and flare to stop."
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Maps",
+      "category": "gameplay",
+      "blocks": [
+        {
+          "type": "bullets",
+          "items": [
+            "Random maps are now planned battlefields: every player gets the same ground around their start (uplands behind, woods on the flanks, a safe expansion toward the centre), with even distances to the nearest rival and a fair share of nearby cities and outposts.",
+            "Seven random-map layouts: Open fields, Lanes (mountain spines with passes), Canyons, Highlands (a central plateau, one ramp per player), Rivers (fordable near the centre, bridged toward the sea), Lakes and Islands. Slopes are softer and rivers run in valleys.",
+            "New maps: Compass Rose (8-player free-for-all), Iron Front (4 v 4), Six Realms (6-player free-for-all) and Last Bastion, a walled basin with four gates made for the Blight.",
+            "Blight games seat the allied players together, and the hives grow on far, open ground with clear approaches to defend.",
+            "Four Blight co-op maps for 1 to 4 players: Hollow Vale (a valley fort with two passes), Mill Crossing (a river town with three crossings), Citadel Hill (three roads up a walled hill) and Saltcliff (a harbour attacked only from the land).",
+            "Map builder: new Biome, Water and Lowland relief options; symmetry painting (left-right, top-bottom, half-turn, 3- and 4-fold) for fair maps; and a fairness readout of each base's distance to its nearest rival.",
+            "Six- to eight-player random maps carry more neutral cities and outposts (up to 34 of each), so big free-for-alls have more to fight over.",
+            "Rivers on the hand-made maps run in proper valleys."
+          ]
+        }
+      ]
+    }
+  ],
+  "fixes": []
+}

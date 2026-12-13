@@ -26,11 +26,44 @@ from se_meshkit import Asset, PAL, CONCRETE, BRICK, SHEET, ASPHALT, FABRIC, PLAI
 GLASS_KEYS = {'window', 'glass', 'optic', 'lamp', 'tail', 'glassb'}
 
 
+# Base-art 2026-12-12: the "Base" tiling atlas layer (tools/blender/build_base_atlas.py). Palette keys map onto its
+# tiles (tile, repeat size in model units; vertical / horizontal faces may differ); the rest falls back by surface kind.
+# Flat paint (hazard stripes, emblems, signs, lamps, glass) stays on the vertex-colour path.
+BASE_KEYS = {
+    'roof_tar': (2, .30), 'tarmac': (12, .40), 'apron': (1, .40), 'sandbag': (6, .12), 'sandbag2': (6, .12),
+    'gabion': (6, .16), 'camonet': (8, .18), 'timber': (7, .20), 'crate': (7, .14), 'rust': (9, .22),
+    'earth': (10, .30), 'grass': (10, .30), 'ore': (10, .30), 'coal': (10, .30), 'rubble': (10, .25), 'rubble2': (10, .25),
+    'roofl': (2, .30), 'roof_lab': (13, .28), 'interior': (15, .30), 'frame': (9, .20), 'scorch': (10, .30),
+}
+BASE_FLAT = {'hazard', 'white', 'stripe', 'emb_rim', 'emb_ink', 'crane', 'lamp', 'slit', 'grille', 'dark', 'glow', 'trim', 'team'}
+
+
+def base_atlas_rule(key, surf, n):
+    b = key.split('~')[0]
+    if b in GLASS_KEYS or b in BASE_FLAT or b.startswith('acc_'): return None
+    if b in BASE_KEYS: return BASE_KEYS[b]
+    up = abs(n.z) > .7
+    if surf == CONCRETE: return (1, .40) if up else (0, .30)
+    if surf == BRICK: return (2, .30) if up else (4, .24)
+    if surf == SHEET: return (13, .28) if up else (3, .25)
+    if surf == ASPHALT: return (12, .40)
+    if surf == FABRIC: return (6, .14)
+    if surf == ARMOR: return (5, .30)
+    if surf == ROCK: return (10, .25)
+    if surf == SOIL: return (10, .30)
+    if surf == PLAIN: return (15, .30)
+    return None
+
+
+BASE_ATLAS = ('Base', base_atlas_rule)
+
+
 def finalize_palette():
     """Add the damage palette and charred variants (key~1 scorched, key~2 burnt) of every key. Call once after
     all PAL.update calls and before any Asset is created (an Asset snapshots the key list)."""
     PAL.update({
-        'interior': ((.42, .39, .35), CONCRETE), 'rubble': ((.60, .57, .52), ROCK), 'rubble2': ((.52, .48, .42), ROCK),
+        # base-art 2026-12-12: interiors darker (.42 -> .27) so blast holes read as voids at RTS distance
+        'interior': ((.27, .25, .23), CONCRETE), 'rubble': ((.60, .57, .52), ROCK), 'rubble2': ((.52, .48, .42), ROCK),
         'frame': ((.50, .44, .37), ARMOR), 'scorch': ((.34, .32, .29), SOIL),
     })
     for k in [k for k in PAL.keys() if '~' not in k]:
@@ -71,6 +104,35 @@ def ring_band(a, r0, r1, z0, z1, key, segs=24, taper=1.0, cx=0., cy=0.):
         for k in range(segs):
             kk = (k + 1) % segs
             bm.faces.new((A[k], A[kk], B[kk], B[k]))
+    faces = [f for f in bm.faces if f not in before]
+    bmesh.ops.recalc_face_normals(bm, faces=faces)
+    return a._finish(faces, key, 0)
+
+
+def berm_band(a, r0, r1, h, key='earth', a0=-math.pi, a1=math.pi, segs=16, cx=0., cy=0., seed=1, crest=.38):
+    """Defences agent 2026-12-13: piled earth along an arc (0 = +Y, clockwise in plan) or a full ring: inner foot r0,
+    outer foot r1, crest at r0 + crest * (r1 - r0) and height h (lumpy per segment). A partial arc slopes down to the
+    ground at both ends, so a gun pit's bank can stay open at the rear and a bunker's front."""
+    bm = a.bm; before = set(bm.faces)
+    full = a1 - a0 > 6.25
+    n = max(3, segs)
+    rings = []
+    for k in range(n + (0 if full else 1)):
+        t = a0 + (a1 - a0) * k / n
+        lump = .8 + .4 * vnoise((math.sin(t) * 3, math.cos(t) * 3, 0), 1.7, seed)
+        if not full: lump *= min(1., math.sin(math.pi * k / n) * 2.2) * .9 + .1
+        hk = h * lump; rc = r0 + (r1 - r0) * crest
+        s, c = math.sin(t), math.cos(t)
+        prof = [(r0, -.02), (r1, -.02), (rc + (r1 - rc) * .45, hk * .62), (rc, hk), (r0 + (rc - r0) * .3, hk * .9)]
+        rings.append([bm.verts.new((cx + s * r, cy + c * r, z)) for (r, z) in prof])
+    m = len(rings[0])
+    for k in range(len(rings) - (0 if full else 1)):
+        A, B = rings[k], rings[(k + 1) % len(rings)]
+        for i in range(m):
+            j = (i + 1) % m
+            bm.faces.new((A[i], A[j], B[j], B[i]))
+    if not full:
+        bm.faces.new(list(reversed(rings[0]))); bm.faces.new(rings[-1])
     faces = [f for f in bm.faces if f not in before]
     bmesh.ops.recalc_face_normals(bm, faces=faces)
     return a._finish(faces, key, 0)
@@ -155,6 +217,7 @@ class Rec:
     def lathe(self, *a, **k): return self._add('lathe', a, k)
     def ellipsoid(self, *a, **k): return self._add('ellipsoid', a, k)
     def ring(self, *a, **k): return self._add('ring', a, k)
+    def berm(self, *a, **k): return self._add('berm', a, k)
     def rbox(self, *a, **k): return self._add('rbox', a, k)
 
     def obox(self, cx, cy, z0, z1, w, d, ang, key, bevel=.004, role=None):
@@ -248,6 +311,9 @@ def _replay(a, kind, args, kw, lod, flat=False):
         a.lathe(*args, **kw)
     elif kind == 'ellipsoid':
         a.ellipsoid(*args, **kw)
+    elif kind == 'berm':
+        if lod: kw['segs'] = max(4, kw.get('segs', 16) // 2)
+        berm_band(a, *args, **kw)
     elif kind == 'ring':
         if lod and 'segs' in kw: kw['segs'] = max(8, kw['segs'] // 2)
         ring_band(a, *args, **kw)
@@ -256,10 +322,10 @@ def _replay(a, kind, args, kw, lod, flat=False):
 
 
 def _key_arg(kind, args, kw):
-    pos = {'box': 2, 'prism': 4, 'cyl': 5, 'beam': 3, 'lathe': 2, 'ellipsoid': 2, 'ring': 4, 'rbox': 3}[kind]
+    pos = {'box': 2, 'prism': 4, 'cyl': 5, 'beam': 3, 'lathe': 2, 'ellipsoid': 2, 'ring': 4, 'rbox': 3, 'berm': 3}[kind]
     if 'key' in kw: return kw['key']
     if len(args) > pos: return args[pos]
-    return {'box': 'paint', 'prism': 'paint', 'cyl': 'steel', 'beam': 'steel', 'lathe': 'steel', 'ellipsoid': 'cloth', 'ring': 'concrete', 'rbox': 'rubble'}[kind]
+    return {'box': 'paint', 'prism': 'paint', 'cyl': 'steel', 'beam': 'steel', 'lathe': 'steel', 'ellipsoid': 'cloth', 'ring': 'concrete', 'rbox': 'rubble', 'berm': 'earth'}[kind]
 
 
 def _infer_role(kind, key, lo, hi):
@@ -342,7 +408,12 @@ class Builder:
         a, rec = self.a, self.rec
         for i, (kind, args, kw, role) in enumerate(rec.parts):
             a.pid = i
-            _replay(a, kind, args, kw, self.lod, self.stage > 0)
+            # defences 2026-12-13: rec.keep_detail_bevels keeps small parts (sandbags, crates) bevelled in the damage stages,
+            # so a wall of bags does not turn into bricks at 60 % health; only the shells that get cut are built flat
+            flat = self.stage > 0
+            if flat and getattr(rec, 'keep_detail_bevels', False) and rec.info is not None and i < len(rec.info) and rec.info[i] is not None:
+                flat = rec.info[i].role in ('shell', 'tall')
+            _replay(a, kind, args, kw, self.lod, flat)
         groups = _faces_by_pid(a)
         if rec.info is None:
             info = []
@@ -379,21 +450,52 @@ class Builder:
         rbox(self.a, (x, y, size[2] * .3), size, ((r.random() - .5) * .9, (r.random() - .5) * .9, r.random() * 6.28), key)
 
     def heap(self, x, y, rx, ry, h, keys, n):
-        """A rubble mound with chunks on it."""
+        """A rubble mound with chunks on it. env-art 2026-12-12: a lumpy heightfield disc (rubble slopes, a flattish
+        crest, lumps) instead of a smooth ellipsoid, chunks sitting ON its surface and sized with the mound, so a heap
+        reads as broken masonry rather than a grey dome."""
         self.new_pid()
-        segs = 7 if self.lod else 9
-        self.a.ellipsoid((x, y, 0), (rx, ry, h), 'rubble' if self.rnd.random() < .6 else 'rubble2', segs=segs, rings=4)
+        a, r = self.a, self.rnd
+        seed = int(abs(x) * 977 + abs(y) * 311 + rx * 53) + self.rec.seed
+
+        def hf(px, py):
+            d = min(1., math.hypot((px - x) / max(rx, 1e-4), (py - y) / max(ry, 1e-4)))
+            base = max(0., 1 - d ** 2.2) ** .75
+            lump = .62 + .76 * vnoise((px, py, 0), 7, seed) * (.6 + .4 * vnoise((px, py, 0), 19, seed + 1))
+            return h * base * lump
+
+        segs, rings = (9, 2) if self.lod else (14, 4)
+        bm = a.bm
+        grid = []
+        for ri in range(rings + 1):
+            rr = ri / rings
+            ring = []
+            for k in range(segs if ri > 0 else 1):
+                ang = k / segs * math.tau + (ri % 2) * math.pi / segs
+                wob = 1 + (vnoise((math.cos(ang), math.sin(ang), 0), 2.3, seed + 2) - .5) * .45
+                px, py = x + math.cos(ang) * rx * rr * wob, y + math.sin(ang) * ry * rr * wob
+                ring.append(bm.verts.new((px, py, hf(px, py) if ri < rings else 0.)))
+            grid.append(ring)
+        faces = [bm.faces.new((grid[0][0], grid[1][k], grid[1][(k + 1) % segs])) for k in range(segs)]
+        for ri in range(1, rings):
+            A, B = grid[ri], grid[ri + 1]
+            for k in range(segs):
+                kk = (k + 1) % segs
+                faces.append(bm.faces.new((A[k], B[k], B[kk], A[kk])))
+        bmesh.ops.recalc_face_normals(bm, faces=faces)
+        mk = keys[0] if keys and keys[0].split('~')[0] in PAL else 'rubble2'
+        a._tag(faces, 'rubble2' if r.random() < .5 else mk.split('~')[0] + '~2')
         if self.lod: n = max(2, n // 2)
+        grow = 1 + rx * 2.0
         for k in range(n):
-            ang = self.rnd.random() * 6.283; d = math.sqrt(self.rnd.random())
+            ang = r.random() * 6.283; d = math.sqrt(r.random()) * .97
             px, py = x + math.cos(ang) * rx * d, y + math.sin(ang) * ry * d
-            top = h * max(0., 1 - d * d) ** .5
             key = keys[k % len(keys)]
             self.new_pid()
-            s = .014 + self.rnd.random() * .028
-            r = self.rnd
-            size = (s * (.7 + r.random() * .8), s * (.6 + r.random() * .7), s * (.4 + r.random() * .4))
-            rbox(self.a, (px, py, top * .8 + size[2] * .2), size, ((r.random() - .5) * 1.2, (r.random() - .5) * 1.2, r.random() * 6.28), key)
+            s = (.014 + r.random() * .028) * grow
+            flat = key.split('~')[0] in ('roofm', 'roofl', 'concrete', 'concrete2', 'concrete3', 'siding', 'sidingd') or key.startswith('roof')
+            size = (s * (.8 + r.random() * 1.0), s * (.6 + r.random() * .7), s * (.22 if flat else (.4 + r.random() * .3)))
+            lie = .3 if flat else 1.0
+            rbox(a, (px, py, hf(px, py) + size[2] * .15), size, ((r.random() - .5) * lie, (r.random() - .5) * lie, r.random() * 6.28), key)
 
     def slab(self, x, y, z, w, d, t, tilt, yaw, key):
         self.new_pid()
@@ -551,6 +653,18 @@ class Builder:
             base = key.split('~')[0]
             n = int(3 + r * 32)
             self.heap(x, y, r * .9, r * .75, .025 + r * .22, [base + '~1', 'rubble', base], n)
+        # env-art 2026-12-12: scorch as a smooth per-vertex gradient round each blast (se_meshkit Asset.colour_fn)
+        # instead of a hard per-triangle switch between the ~1 and ~2 keys, which mottled refined roofs like camouflage
+        def scorch(key, p, n, col, blasts=blasts, seed=seed):
+            if '~' not in key: return col
+            b0 = key.split('~')[0]
+            if b0 not in PAL: return col
+            clean, burnt = PAL[b0][0], PAL[b0 + '~2'][0]
+            m = min((bl.nd(p) for bl in blasts), default=9.)
+            t = max(0., min(1., (1.45 - m) / .8)) * (.7 + .6 * vnoise(p, 24, seed))
+            t = max(0., min(1., t))
+            return tuple(c + (d - c) * t for c, d in zip(clean, burnt))
+        self.a.colour_fn = scorch
 
     # ---- stage 3
     def ruin(self):
@@ -591,7 +705,10 @@ class Builder:
                     bmesh.ops.delete(a.bm, geom=faces, context='FACES')
                     continue
                 h = p.size.z
-                cut = max(p.lo.z, 0.) + min(.17, max(.03, h * (.16 + self.rnd.random() * .3)))
+                # env-art 2026-12-12: the shells of a destroyed building stand as jagged walls up to about half their
+                # height (one in four to two thirds), not stubs at a uniform knee height, so the ruin keeps a silhouette
+                frac = .28 + self.rnd.random() * .26 + (.18 if self.rnd.random() < .25 else 0.)
+                cut = max(p.lo.z, 0.) + min(.30, max(.04, h * frac))
                 if h < .07: cut = p.hi.z   # low walls and plinth-like solids keep their height
             if cut >= p.hi.z - .005:
                 for f in faces: _char(a, f, 1)
@@ -612,7 +729,10 @@ class Builder:
             if dead: bmesh.ops.delete(a.bm, geom=dead, context='FACES')
             _interior(a, p.idx)
             for f in [f for f in a.bm.faces if f[a.pidl] == p.idx]:
-                _char(a, f, 2 if f.calc_center_median().z > cut - .04 else 1)
+                # soot at the broken tops and in noise patches; the rest keeps its own colour (a ruin is not all ash)
+                q = f.calc_center_median()
+                if q.z > cut - .035: _char(a, f, 2)
+                elif vnoise(q, 11, seed) < .42: _char(a, f, 1)
         # mounds over every hall, chunks, fallen slabs and bent frame stubs
         for p in shells:
             s = p.size
@@ -627,12 +747,15 @@ class Builder:
                     self.slab(c.x + (self.rnd.random() - .5) * s.x * .6, c.y + (self.rnd.random() - .5) * s.y * .6, h * .7,
                               .06 + self.rnd.random() * .1, .05 + self.rnd.random() * .08, .012, (self.rnd.random() - .5) * .9, self.rnd.random() * 6.28,
                               (base if base in ('roofm', 'concrete', 'concrete2', 'roofl') else 'concrete') + '~1')
-                for k in range(2 + int(s.x * s.y * 6)):
+                for k in range(2 + int(s.x * s.y * 6)) if not getattr(rec, 'ruin_extra', None) else ():
                     side = self.rnd.randrange(4)
                     t = self.rnd.random()
                     x = p.lo.x + .02 + (s.x - .04) * (t if side < 2 else (0 if side == 2 else 1))
                     y = p.lo.y + .02 + (s.y - .04) * (t if side >= 2 else (0 if side == 0 else 1))
                     self.column(x, y, 0, h + .04 + self.rnd.random() * .14, .6 if self.rnd.random() < .5 else 0, self.rnd.random() * 6.28)
+        # base-art 2026-12-12: an optional hand-made ruin dressing (rec.ruin_extra(builder)): mounds where upper storeys
+        # fell, a toppled mast, slabs; used where the generic pass leaves a building flat (the command post)
+        if getattr(rec, 'ruin_extra', None): rec.ruin_extra(self)
 
 
 def _protected(rec, q):

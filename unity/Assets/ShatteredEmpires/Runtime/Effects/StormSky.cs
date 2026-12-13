@@ -41,20 +41,24 @@ namespace SE.Runtime.Effects
             draw = false;
             if (material == null || field == null || !field.Active) return;
             if (noise != null) Shader.SetGlobalTexture(NoiseId, noise);
-            float zoom = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(28f, 70f, camDistance));
-            float opacity = zoom * Mathf.Lerp(.55f, 1f, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(80f, 170f, camDistance))) * Mathf.Clamp01(intensity);
+            // weather fix 2026-12-13 ("no indication of clouds"): the deck shows from zoom ~24 (it was 28..70 at half strength),
+            // so the clouds over the map read at operational and strategic zoom; the hole keeps the focus clear
+            float zoom = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(24f, 55f, camDistance));
+            float opacity = zoom * Mathf.Lerp(.5f, .85f, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(70f, 160f, camDistance))) * Mathf.Clamp01(intensity);
             if (opacity <= .004f) return;
             var fw = MapSpace.W(focusMap);
             // where the line of sight to the focus crosses the deck: a hole at mid zoom so the deck never covers the battle
             float t = eye.y - fw.y > 1f ? Mathf.Clamp01((DeckY - fw.y) / (eye.y - fw.y)) : 0f;
             var hole = new Vector2(fw.x + (eye.x - fw.x) * t, fw.z + (eye.z - fw.z) * t);
-            float holeStrength = 1f - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(85f, 180f, camDistance));
+            // the hole was a full clearing as wide as the view up to zoom 85, so no cloud ever showed over the map: now it is a
+            // thinning that relaxes with the zoom (the focus stays readable through a light veil at strategic zoom)
+            float holeStrength = 1f - .5f * Mathf.SmoothStep(0, 1, Mathf.InverseLerp(30f, 90f, camDistance));
             float half = Mathf.Min(camDistance * 2.6f + 90f, 1400f);
             // fair-weather cloud is a thinner veil than the storm systems, and thinner still up close
-            float background = Mathf.Lerp(.55f, .85f, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(60f, 170f, camDistance)));
+            float background = .82f;   // the same coverage scale the ground shadows use (SECommon SE_CloudShadow)
             block.SetVector(Sky0, new Vector4(fw.x, fw.z, half, DeckY));
             block.SetVector(Sky1, new Vector4(opacity, holeStrength, hole.x, hole.y));
-            block.SetVector(Sky2, new Vector4(camDistance * .5f + 12f, background, field.Depth, wrap ? 1 : 0));
+            block.SetVector(Sky2, new Vector4(camDistance * .34f + 6f, background, field.Depth, wrap ? 1 : 0));
             block.SetVector(Sky3, new Vector4(field.Period, 0, 0, 0));
             draw = true;
         }

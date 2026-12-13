@@ -195,6 +195,10 @@ namespace SE.Core.Protocol
         public bool Half;
         /// <summary>Barracks upgrades (server actionUpgrades.js): a grenade lob (gr), a squad AT rocket (rk), a marksman shot (mk), a hit absorbed by body armour (ar).</summary>
         public bool Grenade, Rocket, Marksman, Armoured;
+        /// <summary>The raw 'ar' value: on a vehicle hit (combat 2026-12-12) 1 bounced / no penetration, 2 frontal penetration,
+        /// 3 side or rear penetration; on infantry 1 means body armour absorbed it (Armoured). And the 'dv' death variant on
+        /// kills (0 plain, 2 burning wreck, 4 turret pop / ammunition cook-off).</summary>
+        public int ArmourResult, DeathVariant;
         /// <summary>2026-11-18: a sustained-burst round from a bunker MG (bu: its place in the burst, 1..shots; 0 = a single volley) and an IFV anti-tank missile launch (tw).</summary>
         public int BurstRound;
         public bool Tow;
@@ -227,6 +231,17 @@ namespace SE.Core.Protocol
         public int[] PathsGone = System.Array.Empty<int>();
         public Dictionary<int, WorldPoint[]> WorldPaths = new Dictionary<int, WorldPoint[]>();
         public int[] WorldPathsGone = System.Array.Empty<int>();
+        /// <summary>Scale Phase 2 (capability snap-compact-v1, 'um'): motion-only changes of units the client already
+        /// holds, flat: [id, tile, x, z, yaw, vx, vz] per unit. Empty when absent.</summary>
+        public double[] Moves = System.Array.Empty<double>();
+        /// <summary>Scale Phase 2 ('wpt'): unit id -> number of route-preview points walked past (drop from the front).</summary>
+        public Dictionary<int, int> WorldPathTrims;
+        /// <summary>
+        /// CP3-NET (capability snap-bin-v1, docs/performance/PROTOCOL.md §2): the frame's binary unit section, decoded on the
+        /// receive thread. When set, the unit fields above are empty and ignored (the JSON part has none) and UnitStore.Apply
+        /// applies this instead, then returns it to its pool and clears this field (the message owns it until then).
+        /// </summary>
+        public BinaryUnitSection Binary;
         public ObjectiveSite[] Objectives;
         public ResourcePickup[] Pickups;
         public TileRecord[] Tiles;
@@ -242,6 +257,10 @@ namespace SE.Core.Protocol
         public CityRecord[] Cities;
         public JToken Fieldworks;
         public JObject Battlefield;
+        /// <summary>2026-12-13 (nuke pass): strategic missiles in flight this player may see (econ `ms`: id, x, z, left, f, r, o, ax, az) and live fallout zones (`fz`: [x, z, seconds left]).</summary>
+        public JArray StrategicMissiles, FalloutZones;
+        /// <summary>Roads art 2026-12-13: damaged bridge edges (econ `bridges` with condition 1..49), flattened a, b pairs; null when absent.</summary>
+        public int[] DamagedBridges;
         public JObject Observer;
         /// <summary>B7 (2026-11-19): the server's measured pace on econ snapshots (simulated s per real s); -1 when absent.</summary>
         public float Pace = -1;

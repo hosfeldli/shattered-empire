@@ -21,7 +21,16 @@ namespace SE.Runtime.Cities
         enum Part { Box, Roof, Cylinder, Cone, Skyscraper, Silo, Chimney, Crane, Ship, Broken, Dome, Car, Truck,
             Concrete, Brick, Siding, Glass, Asphalt, MetalRoof, Shell, Collapse, Tree, Dish, Wire, TankObstacle, StrategicHatch, Sandbag,
             BaseTown, BaseBarracks, BaseDepot, BaseMotorWorks, BasePower,
-            DefBarricade, DefGuardPost, DefBunker, DefAtBase, DefAaBase, DefMgBase, DefFort, DefSensor, DefArtilleryBase, DefRepair, DefWall, Count }
+            DefBarricade, DefGuardPost, DefBunker, DefAtBase, DefAaBase, DefMgBase, DefFort, DefSensor, DefArtilleryBase, DefRepair, DefWall,
+            // env-art 2026-12-12: variants of the authored town ruin kit (tools/blender/build_town.py), picked per instance in Put
+            ShellB, ShellC, CollapseB, Yard, ShellD, Lamp, CarWreck,
+            // env-art round 2: two more house styles, a burnt timber mound, and every house / mound / hall mirrored (_M models)
+            ShellE, ShellF, CollapseC, ShellM, ShellBM, ShellCM, ShellEM, ShellFM, CollapseM, CollapseCM, ShellDM,
+            // roads art 2026-12-13: the bridge kit (tools/blender/build_bridges.py; CityRenderer.Bridges.cs), meshes in this order
+            BrStoneBay, BrStoneBayD, BrStoneRail, BrStoneRailD, BrStonePier, BrStoneAbut, BrStoneFallen,
+            BrSteelBay, BrSteelBayD, BrSteelRail, BrSteelRailD, BrSteelPier, BrConcAbut, BrSteelFallen,
+            BrTimberBay, BrTimberBayD, BrTimberRail, BrTimberRailD, BrTimberPier, BrTimberAbut, BrTimberFallen,
+            BrTrussBay, BrTrussBayD, BrSteelCap, Count }
 
         sealed class Cell
         {
@@ -106,6 +115,7 @@ namespace SE.Runtime.Cities
                 AbandonComposeJob();   // a sliced compose of the old world is dropped (CityRenderer.Slicing.cs)
                 foreach (var c in cells.Values) DisposeCell(c);
                 cells.Clear();
+                DisposeRegions();   // client phase 3 (CityRenderer.Regions.cs)
                 DisposeBackCells();
                 Stacks.Clear();
                 // memory pass 8: per-building state of the old world (ids are reused by the next match)
@@ -155,16 +165,15 @@ namespace SE.Runtime.Cities
             // (expensive) base first re-queued it every frame and starved its neighbours: a ~50 ms livelock.
             baseCells.Clear();
             if (ActionRts) foreach (var site in objectiveByTile.Values) if (site.IsBase) baseCells.Add(world.ChunkOf(site.Tile));
-            scratch.Sort((a, b) =>
-            {
-                int ba = baseCells.Contains(a) ? 1 : 0, bb = baseCells.Contains(b) ? 1 : 0;
-                return ba != bb ? ba.CompareTo(bb) : CellDistance(a, cameraPos, period).CompareTo(CellDistance(b, cameraPos, period));
-            });
+            // B5: cached delegates (the lambdas captured the camera and allocated a closure every frame a cell was dirty)
+            sortCamera = cameraPos; sortPeriod = period;
+            cellOrder ??= CellOrder;
+            scratch.Sort(cellOrder);
             // A base compound costs 15-170 ms to compose (road network and presentation), and every shell
             // landing in its cell re-dirties it: base cells recompose at most once per BaseRecomposeSeconds
             // (they stay dirty meanwhile), so a battle at a base is not a stream of long frames.
             float clock = Time.realtimeSinceStartup;
-            if (clock - lastBaseCompose < Math.Max(BaseRecomposeSeconds, baseHold)) scratch.RemoveAll(c => baseCells.Contains(c) && baseComposedOnce.Contains(c));
+            if (clock - lastBaseCompose < Math.Max(BaseRecomposeSeconds, baseHold)) scratch.RemoveAll(heldBase ??= HeldBase);
             int n = Math.Min(MaxCellsPerFrame, scratch.Count);
             Array.Clear(hasBuilding, 0, hasBuilding.Length);
             foreach (var b in structures.Buildings.Values) if (b.Tile >= 0 && b.Tile < hasBuilding.Length) hasBuilding[b.Tile] = true;
@@ -213,6 +222,17 @@ namespace SE.Runtime.Cities
             }
         }
 
+        Vector3 sortCamera;
+        float sortPeriod;
+        Comparison<int> cellOrder;
+        Predicate<int> heldBase;
+        int CellOrder(int a, int b)
+        {
+            int ba = baseCells.Contains(a) ? 1 : 0, bb = baseCells.Contains(b) ? 1 : 0;
+            return ba != bb ? ba.CompareTo(bb) : CellDistance(a, sortCamera, sortPeriod).CompareTo(CellDistance(b, sortCamera, sortPeriod));
+        }
+        bool HeldBase(int c) => baseCells.Contains(c) && baseComposedOnce.Contains(c);
+
         float CellDistance(int c, Vector3 cam, float period)
         {
             int cs = WorldModel.ChunkSize;
@@ -237,14 +257,23 @@ namespace SE.Runtime.Cities
             if (satelliteDish == null) satelliteDish = WorldMeshes.SatelliteDish();
             var cell = new Cell { Preview = preview };
             Mesh[] meshes ={ MeshKit.Box, MeshKit.Roof, MeshKit.Cylinder, MeshKit.Cone, MeshKit.Skyscraper, MeshKit.Silo,
-                MeshKit.Chimney, MeshKit.Crane, MeshKit.ShipHull, MeshKit.BrokenTower, MeshKit.Dome, MeshKit.Car, MilitaryMeshes.CargoTruck,
-                MeshKit.Box, MeshKit.Box, MeshKit.Box, MeshKit.Box, MeshKit.Box, MeshKit.Roof, MeshKit.RuinShell, MeshKit.CollapsedBlock, MeshKit.Deciduous, satelliteDish, MeshKit.Coil, MeshKit.TankObstacle, MeshKit.StrategicHatch, MeshKit.Sandbag,
+                MeshKit.Chimney, MeshKit.Crane, MeshKit.ShipHull, ModelLibrary.Or("RuinFrame_A", MeshKit.BrokenTower), MeshKit.Dome, MeshKit.Car, MilitaryMeshes.CargoTruck,
+                MeshKit.Box, MeshKit.Box, MeshKit.Box, MeshKit.Box, MeshKit.Box, MeshKit.Roof, ModelLibrary.Or("RuinHouse_A", MeshKit.RuinShell),
+                ModelLibrary.Or("RubbleMound_A", MeshKit.CollapsedBlock), MeshKit.Deciduous, satelliteDish, MeshKit.Coil, MeshKit.TankObstacle, MeshKit.StrategicHatch, MeshKit.Sandbag,
                 AuthoredMesh(Part.BaseTown, MeshKit.Box), AuthoredMesh(Part.BaseBarracks, MeshKit.Box), AuthoredMesh(Part.BaseDepot, MeshKit.Box),
                 AuthoredMesh(Part.BaseMotorWorks, MeshKit.Box), AuthoredMesh(Part.BasePower, MeshKit.Box),
                 AuthoredMesh(Part.DefBarricade, MeshKit.Box), AuthoredMesh(Part.DefGuardPost, MeshKit.Box), AuthoredMesh(Part.DefBunker, MeshKit.Box),
                 AuthoredMesh(Part.DefAtBase, MeshKit.Box), AuthoredMesh(Part.DefAaBase, MeshKit.Box), AuthoredMesh(Part.DefMgBase, MeshKit.Box),
                 AuthoredMesh(Part.DefFort, MeshKit.Box), AuthoredMesh(Part.DefSensor, MeshKit.Box), AuthoredMesh(Part.DefArtilleryBase, MeshKit.Box),
-                AuthoredMesh(Part.DefRepair, MeshKit.Box), AuthoredMesh(Part.DefWall, MeshKit.Box) };
+                AuthoredMesh(Part.DefRepair, MeshKit.Box), AuthoredMesh(Part.DefWall, MeshKit.Box),
+                ModelLibrary.Or("RuinHouse_B", MeshKit.RuinShell), ModelLibrary.Or("RuinHouse_C", MeshKit.RuinShell),
+                ModelLibrary.Or("RubbleMound_B", MeshKit.CollapsedBlock), ModelLibrary.Or("TownYard_A", MeshKit.Box), ModelLibrary.Or("RuinHall_A", MeshKit.RuinShell), ModelLibrary.Or("StreetLamp_A", MeshKit.Cylinder), ModelLibrary.Or("Wreck_Light", MeshKit.Box),
+                ModelLibrary.Or("RuinHouse_D", MeshKit.RuinShell), ModelLibrary.Or("RuinHouse_E", MeshKit.RuinShell), ModelLibrary.Or("RubbleMound_C", MeshKit.CollapsedBlock),
+                ModelLibrary.Or("RuinHouse_A_M", MeshKit.RuinShell), ModelLibrary.Or("RuinHouse_B_M", MeshKit.RuinShell), ModelLibrary.Or("RuinHouse_C_M", MeshKit.RuinShell),
+                ModelLibrary.Or("RuinHouse_D_M", MeshKit.RuinShell), ModelLibrary.Or("RuinHouse_E_M", MeshKit.RuinShell),
+                ModelLibrary.Or("RubbleMound_A_M", MeshKit.CollapsedBlock), ModelLibrary.Or("RubbleMound_C_M", MeshKit.CollapsedBlock), ModelLibrary.Or("RuinHall_A_M", MeshKit.RuinShell) };
+            // roads art 2026-12-13: the bridge kit after the town kit (Part.BrStoneBay onward)
+            { var kit = BridgeMeshes(); int at = meshes.Length; System.Array.Resize(ref meshes, at + kit.Length); kit.CopyTo(meshes, at); }
             for (int i = 0; i < cell.Batches.Length; i++)
             {
                 SurfaceKind material = (Part)i switch
@@ -258,7 +287,7 @@ namespace SE.Runtime.Cities
                     Part.Roof => SurfaceKind.RoofTile,
                     _ => SurfaceKind.Plain
                 };
-                var batch = new InstanceBatch(meshes[i], (Part)i == Part.Tree ? RenderResources.TreeFoliage : RenderResources.Surface(material), i >= (int)Part.Concrete ? 24 : 64);
+                var batch = new InstanceBatch(meshes[i], (Part)i == Part.Tree ? RenderResources.TreeFoliage : RenderResources.Surface(material), i >= (int)Part.Concrete ? 24 : 64) { Sink = CitySink };
                 if (preview) batch.Shadows = UnityEngine.Rendering.ShadowCastingMode.Off;
                 cell.Batches[i] = batch;
             }
@@ -273,12 +302,52 @@ namespace SE.Runtime.Cities
         void Put(Part part, float3 mapPos, float mapYaw, float3 size, float3 color, float emission = 0)
         {
             if (part == Part.Car || part == Part.Truck) return;
+            if (part is Part.Shell or Part.Collapse or Part.Broken or Part.ShellD) RuinKit(ref part, mapPos, ref size, ref color);
             var p = MapSpace.W(mapPos);
             var data = InstanceData.TRS(p, MapSpace.Yaw(mapYaw), size, new float4(color, emission));
             current.Batches[(int)part].Add(data);
             instanceTap?.Add(((int)part, data));
             float r = math.max(size.x, size.z);
             bmin = math.min(bmin, p - new float3(r, 0, r)); bmax = math.max(bmax, p + new float3(r, size.y, r));
+        }
+
+        /// <summary>
+        /// env-art 2026-12-12: the town ruin kit (tools/blender/build_town.py) is authored at real proportions and normalized
+        /// to the unit box, height ratio H (houses .66, mounds .42, the concrete frame 2.4). A recipe size that squashes or
+        /// stretches it far from H is pulled back toward it (visual height only; footprints keep x/z), and houses and mounds
+        /// pick a variant from the instance position (stable across recomposes).
+        /// </summary>
+        static void RuinKit(ref Part part, float3 mapPos, ref float3 size, ref float3 color)
+        {
+            float w = math.sqrt(math.max(size.x * size.z, 1e-6f));
+            float natural = part == Part.Shell ? .66f : part == Part.ShellD ? .5f : part == Part.Collapse ? .42f : 2.4f;
+            size.y = math.clamp(size.y, w * natural * .8f, w * natural * 1.25f);
+            uint h = unchecked((uint)((int)math.floor(mapPos.x * 37.1f) * 73856093 + (int)math.floor(mapPos.z * 41.3f) * 19349663));
+            h = (h ^ (h >> 13)) * 1274126177u;
+            float v = ((h ^ (h >> 16)) & 0xffff) / 65536f;
+            uint h2 = (h ^ (h >> 16)) * 2246822519u;
+            bool mirror = (h2 & 0x10000u) != 0;
+            // env-art round 2: five house styles, three mounds, each one way round or mirrored (_M), so a street of
+            // ruins never shows the same model twice the same way
+            if (part == Part.Shell)
+            {
+                int k = (int)(v * 5f);
+                part = k switch
+                {
+                    0 => mirror ? Part.ShellM : Part.Shell,
+                    1 => mirror ? Part.ShellBM : Part.ShellB,
+                    2 => mirror ? Part.ShellCM : Part.ShellC,
+                    3 => mirror ? Part.ShellEM : Part.ShellE,
+                    _ => mirror ? Part.ShellFM : Part.ShellF,
+                };
+            }
+            else if (part == Part.Collapse)
+                part = v < .3f ? Part.CollapseB : v < .62f ? (mirror ? Part.CollapseCM : Part.CollapseC) : (mirror ? Part.CollapseM : Part.Collapse);
+            else if (part == Part.ShellD && mirror) part = Part.ShellDM;
+            // and a per-instance colour drift (the baked palette carries the material; this shifts weathering and age):
+            // value .88-1.06, a little warmer or cooler
+            float tone = ((h2 >> 4) & 0xff) / 255f, warm = (((h2 >> 12) & 0xff) / 255f - .5f) * .08f;
+            color *= (.88f + tone * .18f) * new float3(1 + warm, 1, 1 - warm);
         }
 
         internal static float Hash(int a, int b)
@@ -505,7 +574,7 @@ namespace SE.Runtime.Cities
             {
                 int d = e[i], cls = world.RoadClass(t, d);
                 float2 m = RoadCurve.Mid(world, t, d);
-                StreetPiece(t, m, RoadCurve.HalfControl(world, t, d, node), node, cls, world.RoadBroken(t, d), g.Nb[t * 6 + d], -1, 4);
+                StreetPiece(t, m, RoadCurve.HalfControl(world, t, d, node), node, cls, world.RoadBroken(t, d), g.Nb[t * 6 + d], -1, 4, i == 0);   // roads art: one pier at the junction
             }
             streetClear.Clear();
             // a junction (or turning circle) where streets meet: rounded, never a square plaza; railways
@@ -579,8 +648,8 @@ namespace SE.Runtime.Cities
         /// pale concrete for industrial service roads, ballast, sleepers and rails for railways, and on
         /// bridges a deck with railings, piers and abutments.
         /// </summary>
-        void StreetPiece(int t, float2 p0, float2 c, float2 p2, int cls, bool broken, int na, int nb, int pieces)
-            => StreetRibbon(t, p0, c, p2, cls, broken, na, nb);
+        void StreetPiece(int t, float2 p0, float2 c, float2 p2, int cls, bool broken, int na, int nb, int pieces, bool endPier = false)
+            => StreetRibbon(t, p0, c, p2, cls, broken, na, nb, endPier);
 
         void ComposeBuilding(in BuildingRecord b)
         {
@@ -1900,7 +1969,8 @@ namespace SE.Runtime.Cities
         public void Draw(WrapImages images)
         {
             CellsDrawn = CellsCulled = 0;
-            foreach (var cell in cells.Values)
+            if (!PerfFlags.LegacyCityRegions) DrawRegions(images);   // client phase 3: merged region batches (CityRenderer.Regions.cs)
+            else foreach (var cell in cells.Values)
             {
                 if (!cell.Any) continue;
                 // One frustum test for the whole cell (its bounds hold every batch and the street mesh)
@@ -1916,6 +1986,7 @@ namespace SE.Runtime.Cities
             activityBoxes?.DrawImages(images);
             activityRotors?.DrawImages(images); activityDishes?.DrawImages(images);
             DrawTurrets(images);
+            DrawSiloDoors(images);   // CityRenderer.SiloDoors.cs
         }
 
         void DisposeCell(Cell c)
@@ -1930,10 +2001,12 @@ namespace SE.Runtime.Cities
             foreach (var c in cells.Values) DisposeCell(c);
             if (ghost != null) DisposeCell(ghost);
             cells.Clear();
+            DisposeRegions();
             DisposeBackCells();
             activityBoxes?.Dispose();
             activityRotors?.Dispose(); activityDishes?.Dispose();
             DisposeTurrets();
+            DisposeSiloDoors();
             Territory.Dispose();
         }
     }

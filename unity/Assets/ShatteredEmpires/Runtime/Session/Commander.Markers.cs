@@ -169,8 +169,8 @@ namespace SE.Runtime.Session
         // ------------------------------------------------------------------ readable refusals (review U)
         /// <summary>
         /// A server refusal as the player should read it. Placement refusals carry a <c>code</c> (territory, road,
-        /// spacing, ring, era, foundation; actionBases.js / actionEconomy.js). The command ack can drop the code
-        /// (worker.js forwards only <c>error</c>), so a missing code is recognised from the server's text.
+        /// spacing, ring, era, foundation; actionBases.js / actionEconomy.js); since 2026-12-12 every command refusal carries
+        /// one (PROTOCOL.md §5). A missing code (older server) is still recognised from the server's text.
         /// </summary>
         public static string ReadableError(ServerMessage reply) => reply == null ? null : ReadableError(reply.Error, reply.ErrorCode);
 
@@ -194,6 +194,24 @@ namespace SE.Runtime.Session
                 case "era": return error.TrimEnd('.') + " · upgrade a base's tier to reach the next era";
                 case "foundation": return "Roads can't cross a base foundation · the base links its own roads to the hub";
                 case "blocked": return BlockedReason(error);
+                // command refusals (server action switch and worker acks, docs/performance/PROTOCOL.md §5)
+                case "inactive": return "Your faction is out of the match · orders can't be given";
+                case "no_point": return "Can't go there · pick a point on reachable ground";
+                case "hidden": return "That target is hidden in the fog · scout it first";
+                case "no_target": return "Nothing to target there · click an enemy unit or building";
+                case "cannot_engage": return "These units can't attack that target · it needs a different weapon (anti-air, anti-tank or artillery)";
+                case "queue_full": return "Queue full · wait for the current orders or production to finish";
+                case "no_line": return "Draw a longer line · drag across the ground while placing the battle line";
+                case "bad_stance": return "Unknown stance";
+                case "no_units": return "None of the selected units can take that order";
+                case "bad_group": case "no_group": return "That group no longer exists · select the units again";
+                case "no_facility": return "No building that can do that · build or repair the right facility first";
+                case "no_aircraft": return "No aircraft selected or ready · select aircraft that are fuelled and armed";
+                case "unavailable": return string.IsNullOrEmpty(error) || error == "unavailable" ? "Not available right now" : error;
+                case "speed": return string.IsNullOrEmpty(error) || error == "speed" ? "The game speed can't change now" : error;
+                case "not_allowed": return "Pausing isn't allowed in this multiplayer match";
+                case "spectator": return "Spectators can't give orders";
+                case "rate": return "Too many pings · wait a moment";
                 default: return error;
             }
         }

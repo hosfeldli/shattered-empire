@@ -182,8 +182,8 @@ test('the simulation applies the rules, the generation options and the placed po
   assert.equal(r.lakes, 0, 'no lakes');
   assert.equal(r.dense, 0, 'no dense forest');
   assert.ok(std.rivers > 0, 'the standard generator makes rivers on the same land');
-  assert.deepEqual(r.style, { season: 'autumn', treeHeight: 1.3 });
-  assert.deepEqual(std.style, { season: 'summer', treeHeight: 1 });
+  assert.deepEqual(r.style, { season: 'autumn', treeHeight: 1.3, biome: 'temperate' });
+  assert.deepEqual(std.style, { season: 'summer', treeHeight: 1, biome: 'temperate' });
   assert.ok(r.kinds.length > 0 && r.kinds.every((k) => k === 'farm' || k === 'metro'), `farm ruins (the metropolis stays): ${r.kinds}`);
   // points of interest: the placed city, the radar (generated outposts off), the cache and the power supply
   assert.ok(r.cities.some((c) => near(c, [.5, .15]) < .08), 'the placed city');

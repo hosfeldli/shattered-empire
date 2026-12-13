@@ -173,8 +173,13 @@ namespace SE.Runtime.UI
                 ref var u = ref store.Records[s];
                 if (!u.InUse || (u.Flags & InsideFlag) != 0) continue;   // W4: garrisoned squads are hidden inside their structure
                 bool selected = units.Selected.Contains(u.Id);
-                bool hurt = u.Hp < 100, contact = u.Target > 0, fired = underFire.ContainsKey(u.Id);
-                if (!selected && !(close && (hurt || contact)) && !fired) continue;
+                // battle-feel declutter (2026-12-12): a bar for the selection and the unit under the cursor, and for a
+                // damaged unit only while it is being hit (a few seconds), close in; not for every unit in contact
+                bool hovered = u.Id == hoverId, fired = underFire.ContainsKey(u.Id);
+                if (!selected && !hovered && !(close && fired && u.Hp < 100)) continue;
+                // scale phase 2: in a big battle nearly every unit is hurt or in contact; skip those the renderer found
+                // outside the view (their bar would be off screen) before the position lookup and projection
+                if (!PerfFlags.LegacyUnitUi && units.WasCulled(s, u.Id)) continue;
                 var at = unitAt(u.Id);
                 if (at == null) continue;
                 var sp = toScreen(at.Value + new Vector3(0, .28f, 0));
@@ -225,6 +230,8 @@ namespace SE.Runtime.UI
                 var sp = toScreen(at + new Vector3(0, .1f, 0));
                 float pulse = .5f + .5f * Mathf.Sin(time * 9f);
                 bool onScreen = sp.z > 0 && sp.x > 30 && sp.y > 60 && sp.x < Screen.width - 30 && sp.y < Screen.height - 60;
+                // declutter: in view, the fight itself shows a unit is under fire; the pulsing ring stays for buildings
+                if (onScreen && !pair.Value.building) continue;
                 if (onScreen) battleOverlay.Rings.Add((ToPanel(sp), new Color(.96f, .3f, .24f, (1 - age / 3.5f) * (.5f + .5f * pulse)), pair.Value.building ? 26f : 12f + pulse * 4f));
                 else
                 {

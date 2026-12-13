@@ -30,6 +30,13 @@
     --se-radius: 6px;
     --se-radius-small: 4px;
     --se-gap: 8px;
+    /* spacing scale (4 px grid; DESIGN_SYSTEM.md) */
+    --se-space-1: 4px;
+    --se-space-2: 8px;
+    --se-space-3: 12px;
+    --se-space-4: 16px;
+    --se-space-6: 24px;
+    --se-focus: rgba(226, 182, 96, 0.9);
 }
 
 .se-root { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
@@ -818,3 +825,56 @@
 .se-notes-fixes { margin-top: 14px; }
 .se-notes-fixes .se-notes-bullet { font-size: 13px; color: var(--se-text-dim); }
 .se-notes-foot { flex-direction: row; justify-content: flex-end; align-items: center; margin-top: 8px; flex-shrink: 0; }
+
+/* ================================================================ getting around (UI pass 2026-12-12, UI/Hud.Navigation.cs)
+   The event log opens where the transient notices appear (above the minimap console), never over the middle of the field. */
+.se-log-button { left: 113px; top: 38px; width: 30px; height: 30px; border-radius: 15px; }
+.se-log-glyph { width: 14px; height: 14px; }
+.se-log-badge {
+    position: absolute; right: -6px; top: -6px; min-width: 16px; height: 16px; padding: 0 4px; margin: 0;
+    border-radius: 8px; background-color: rgb(196, 62, 44); color: rgb(255, 244, 230);
+    font-size: 10px; -unity-font-style: bold; -unity-text-align: middle-center;
+}
+.se-log { position: absolute; left: 16px; bottom: 272px; width: 360px; max-height: 58%; padding: 8px 8px 6px 8px; }
+.se-hud--action .se-log { bottom: 336px; }
+.se-log-head { flex-direction: row; align-items: center; margin-bottom: 4px; flex-shrink: 0; }
+.se-log-title { -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 13px; letter-spacing: 1.5px; color: var(--se-accent); flex-grow: 1; }
+.se-log-meta { font-size: 11px; color: var(--se-text-dim); margin-right: 6px; }
+.se-log-close { flex-shrink: 0; }
+.se-log-empty { font-size: 12px; color: var(--se-text-dim); white-space: normal; margin: 6px 2px; }
+.se-log-row {
+    flex-direction: row; align-items: center; min-height: 26px; margin-top: 2px; padding-right: 6px; flex-shrink: 0;
+    border-radius: var(--se-radius-small); background-color: rgba(255, 255, 255, 0.03); overflow: hidden;
+    transition-property: background-color; transition-duration: 0.12s;
+}
+.se-log-row--go:hover { background-color: var(--se-surface-hover); }
+.se-log-bar { width: 3px; align-self: stretch; background-color: rgba(150, 164, 160, 0.5); flex-shrink: 0; }
+.se-log-row--major .se-log-bar { background-color: var(--se-warn); }
+.se-log-row--critical .se-log-bar { background-color: var(--se-bad); }
+.se-log-row--critical { background-color: rgba(120, 34, 22, 0.35); }
+.se-log-time { width: 46px; flex-shrink: 0; margin: 0 0 0 6px; font-size: 11px; color: var(--se-text-dim); -unity-text-align: middle-left; }
+.se-log-text { flex-grow: 1; flex-shrink: 1; margin: 3px 6px; font-size: 12px; white-space: normal; max-height: 32px; overflow: hidden; text-overflow: ellipsis; }
+.se-log-go { flex-shrink: 0; font-size: 11px; color: var(--se-accent); margin: 0; opacity: 0.6; }
+.se-log-row--go:hover .se-log-go { opacity: 1; }
+.se-log-hint { font-size: 11px; color: var(--se-text-dim); margin: 6px 2px 0 2px; white-space: normal; flex-shrink: 0; }
+.se-calm .se-log-row { transition-duration: 0s; }
+
+/* hide interface (F10): a transparent veil over everything swallows interface clicks; the hint fades after 2.6 s */
+.se-hud-veil { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0); }
+.se-hud-veil-hint {
+    position: absolute; left: 50%; top: 18px; padding: 6px 14px; border-radius: var(--se-radius);
+    background-color: var(--se-surface-0); color: var(--se-text); font-size: 13px;
+}
+
+/* ================================================================ type scale (DESIGN_SYSTEM.md; UI pass 2026-12-12)
+   Use these on new text instead of ad-hoc sizes. Display and title use Cormorant; everything functional uses Barlow. */
+.se-t-display { -unity-font: resource("Fonts/CormorantGaramond"); font-size: 46px; letter-spacing: 4px; color: rgb(242, 230, 198); }
+.se-t-title { -unity-font: resource("Fonts/CormorantGaramond"); font-size: 26px; color: rgb(242, 230, 198); }
+.se-t-heading { -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 16px; color: rgb(234, 204, 140); letter-spacing: 0.3px; }
+.se-t-label { -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 11px; letter-spacing: 1.5px; color: var(--se-accent); }
+.se-t-body { font-size: 14px; color: var(--se-text); white-space: normal; }
+.se-t-caption { font-size: 12px; color: var(--se-text-dim); white-space: normal; }
+.se-t-numeric { -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 14px; color: var(--se-text); -unity-text-align: middle-right; }
+
+/* keyboard focus: one brass ring for every focusable control */
+.se-btn:focus, .se-segmented .se-btn:focus, .se-menu-field:focus { border-color: var(--se-focus); border-width: 1px; }

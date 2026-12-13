@@ -16,13 +16,14 @@
 //    massed army, never with own troops in the blast; the operation's assault is timed to the impact.
 // Determinism: no randomness at all (ties break on ids). Cost: per planning tick O(own units + seen enemies + sites);
 // corridors are cached per operation (7 nav.nearest probes), region checks use the nav's cached components.
-import { ACTION_BUILDINGS, ACTION_UNITS, MISSILE_PROJECT, TIERS } from './actionDefinitions.js';
+import { ACTION_BUILDINGS, ACTION_UNITS, MISSILE_PROJECT, nukeFlight, TIERS } from './actionDefinitions.js';
 import { W } from './constants.js';
 import { WRAP } from './hex.js';
 import * as basesApi from './actionBases.js';
 import * as engineersApi from './actionEngineers.js';
 import { distance, tileAt, wrapX } from './actionNavigation.js';
 import { GROUND_PACE, moveGroup as orderGroup } from './actionOrders.js';
+import { battleForce } from './actionAITactics.js';   // round 3: strength with armour and posture (used at run time only)
 
 const { advanceBase, construct, demolish, facilitiesAt, headquarters, openSlots } = basesApi;
 
@@ -394,7 +395,10 @@ function poolOf(game, civ, p, owned) {
   const guard = p.guard && p.guard.until > game.time ? new Set(p.guard.ids) : null;
   return owned.filter((u) => !u.grounded && u.airOrder?.kind !== 'return' && !wounded.has(u.id) && u.id !== p.scoutId && !pickets.has(u.id) &&
     !guard?.has(u.id) && ACTION_UNITS[u.type].ability !== 'repair' && u.type !== 'engineer' && ACTION_UNITS[u.type].atk > 0 &&
-    u.type !== 'scout_buggy' && u.type !== 'recon_drone');
+    u.type !== 'scout_buggy' && u.type !== 'recon_drone' &&
+    // round 3 (militia traded at 0.27x their value in assaults): militia are the home guard, the pickets and the cheap
+    // capture squads of expansions (planActionAI), never assault troops
+    u.type !== 'militia');
 }
 
 const ROLE_ORDER = (u) => artillery(u) ? 3 : ACTION_UNITS[u.type].move === 'infantry' ? 2 : isAir(u) ? 4 : 1;
@@ -477,8 +481,12 @@ function nextLeg(f, u) {
  */
 function march(game, f, units, target, now = false) {
   const ahead = [], legs = new Map();
+  // round 3 (AI-vs-AI trace, Compass Rose: an 8-minute Final Assault never scratched the headquarters): once a force has
+  // stepped off, members already at the objective fight there. They used to be sent back to their rally, and a flank's
+  // rally leg is a plain move, so a dozen troops stood next to the enemy headquarters without firing a shot.
+  const stepped = f.goAt != null && game.time >= f.goAt;
   for (const u of units) {
-    const leg = isAir(u) ? null : nextLeg(f, u);
+    const leg = isAir(u) || stepped && distance(u, target) < 7 ? null : nextLeg(f, u);
     if (!leg) ahead.push(u); else { const list = legs.get(leg) || []; list.push(u); legs.set(leg, list); }
   }
   let ordered = false;
@@ -534,7 +542,7 @@ function engage(game, civ, p, f, units, target, enemy) {
         game.command(civ.id, { c: 'ability', ability: 'bombard', units: [u.id], point: { x: front.x, z: front.z } });
       f.threatAt = game.time; progress();
     }
-  } else if (emplacements.length && local.length >= 3 && game.time - (f.attackAt ?? -30) > 13) {
+  } else if (emplacements.length && local.length >= 3 && game.time - (f.attackAt ?? -30) > 8) {
     const gap = new Map(emplacements.map((b) => [b, closest(local, b)]));
     const nearest = emplacements.sort((a, b) => gap.get(a) - gap.get(b) || a.id - b.id)[0];
     const fresh = local.filter((u) => u.attack !== nearest.id);
@@ -542,7 +550,7 @@ function engage(game, civ, p, f, units, target, enemy) {
     f.attackAt = game.time;
     if (nearest.hp < (f.lastEmplacementHp ?? Infinity)) progress();
     f.lastEmplacementHp = nearest.hp;
-  } else if (local.length >= 3 && game.time - (f.attackAt ?? -30) > 13) {
+  } else if (local.length >= 3 && game.time - (f.attackAt ?? -30) > 8) {
     const fresh = local.filter((u) => u.attack !== visible.id);
     if (fresh.length) game.command(civ.id, { c: 'attack', target: visible.id, units: fresh.map((u) => u.id) });
     for (const u of local) if (ACTION_UNITS[u.type].ability === 'bombard') game.command(civ.id, { c: 'ability', ability: 'bombard', units: [u.id], point: target });
@@ -552,7 +560,12 @@ function engage(game, civ, p, f, units, target, enemy) {
   }
   if (local.length < Math.min(5, units.length)) return false;
   const late = units.filter((u) => !u.goal && !u.attack && distance(u, target) >= 10);
-  if (late.length && game.time > (f.reinforceAt || 0)) {
+  // round 3 (no trickle attacks): reinforcements go in as a group of three or more (four on Relaxed), or after
+  // waiting 30 s; single units walking into the siege one by one were fed to the defence
+  if (!late.length) f.lateSince = null; else f.lateSince ??= game.time;
+  const batch = late.length >= (civ.difficulty === 'easy' ? 4 : 3) || game.time - (f.lateSince ?? game.time) > 30;
+  if (late.length && batch && game.time > (f.reinforceAt || 0)) {
+    f.lateSince = null;
     // reinforcements come in along this force's own axis (via its rally), not down the shortest route from home.
     // 2026-11-20: the march goes out now (not on the force's march timer: the muster's last march order a few seconds
     // earlier held it back while reinforceAt still moved on 14 s, so fresh units stood idle at home for up to 25 s), and
@@ -598,7 +611,7 @@ function runRaid(game, civ, p, op, f, units, home, target, enemy) {
     return;
   }
   const opposed = nearAny(enemy, units, 5);
-  if (opposed.length && sumStrength(opposed) > sumStrength(units) * 1.3) {
+  if (opposed.length && battleForce(game, opposed, units) > battleForce(game, units, opposed) * 1.3) {
     p.raidAvoid[raid.id] = game.time + 180;
     f.raid = null;
     moveGroup(game, units, lerp(game, home, target, .2), { mode: 'move', urgent: true });
@@ -731,7 +744,7 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
     if (game.time < (f.goAt || 0)) { march(game, f, units, target); p.progressAt = Math.max(p.progressAt, game.time - 1); continue; }
     // a force beaten back regroups at its rally (the others carry on); after two setbacks it folds into the main force
     const opposed = nearAny(enemy, units, 5.5);
-    if (units.length >= 3 && opposed.length >= 3 && sumStrength(opposed) > sumStrength(units) * 1.85 && game.time > (f.regroupUntil || 0)) {
+    if (units.length >= 3 && opposed.length >= 3 && battleForce(game, opposed, units) > battleForce(game, units, opposed) * 1.85 && game.time > (f.regroupUntil || 0)) {
       f.regroupUntil = game.time + 25; f.setbacks = (f.setbacks || 0) + 1;
       moveGroup(game, units.filter((u) => !isAir(u)), f.rally, { mode: 'move', urgent: true });
       if (f.role === 'flank' && f.setbacks >= 2) {
@@ -845,7 +858,7 @@ export function strategicProgram(game, civ, p, owned, enemy, bases) {
   n.launches++;
   n.next = game.time + prof.cooldown;
   n.aim = null;
-  const flight = 5 + distance(silo, strike) * .09;
+  const flight = nukeFlight(distance(silo, strike));   // 2026-12-13: the nuke pass's longer flight
   if (p.op && strike.site === p.op.target) {
     // follow-up: the assault steps off so that it arrives just after the impact
     p.op.impact = game.time + flight;

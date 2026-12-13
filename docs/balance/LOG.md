@@ -1,0 +1,139 @@
+# Combat log (combat agent: combat feel, micro behaviour, balance, AI)
+
+Technical log, newest last. Player-facing changes also go to docs/releases/0.8.0/notes.json.
+
+## 2026-12-12 — Round 1 scaffold (combat lead)
+- New `server/sim/behaviour.js`: posture enum, wire bits (unit flags bits 17-19 posture, 20-21 suppression level), time-sliced
+  `behaviourStep` (each ground unit thinks every 5 ticks). Stubs `infantryBehaviour.js`, `vehicleBehaviour.js`.
+- Hooks in `actionCombat.js`: `behaviourStep` at the start of `actionCombat`; `postureDefence` / `armourFacing` multipliers in
+  `damageActionTarget`; `onBlastNear` for squads in or near a blast in `resolveProjectiles`; `faceTarget` replaces the hull snap
+  for halted vehicles about to fire.
+- `actionGame.unitRecord` (server-owned, short claim): `| behaviourBits(u, time)` on the flags field.
+- Requests filed: server (ratify wire bits, `u.paceMul` / `u.reverse` in unitMotion, `NOT_AIR` undefined in nearestHostile),
+  client-perf (decode), art (animation states, death variants), world (armour-result and death-variant effects), ui (state readout).
+
+## 2026-12-12 — Round 1 (inline after the subagent stop)
+- Subagents were stopped by a usage limit before writing anything; their files were unchanged (verified with git diff).
+  New rule: no subagents; the combat lead works inline.
+- Armour facing (`server/sim/armour.js` tables + `vehicleBehaviour.armourFacing`): per-vehicle front/side/rear/top armour,
+  weapon `pen` (weapons.js), obliquity in the front arc, penetration chance by margin, bounce .35, facing multipliers
+  .9/1.15/1.45/1.2, hull-down front ×.65 +3 armour. `hit.ar` event field; bounces emitted even under 6 damage.
+- Turret traverse and hull angling (`faceTarget`, returns false until laid → actionCombat skips the shot); hull-down search
+  and reverse flag (`vehicleThink`).
+- Infantry postures, bounding overwatch, breaking/rallying, dive and scatter (`infantryBehaviour.js`), u.paceMul for
+  unitMotion (server request pending).
+- actionCombat: `coverAt` export; map feature cover (removed 2026-12-13 with the cover features), ruins rubble cover (.30), directional structure cover (.30);
+  allocation-free density count in seekCover; death variants `kill.dv` and wreck burn time.
+- actionUpgrades.killCap: a tank HE round kills at most 45% of the men standing (was 6 flat).
+- Data (actionDefinitions ACTION_BALANCE): anti_armor atk 22, helicopter atk 28, autonomous_tank range 4.3 / hp 700 / atk 85.
+- tools/balance-catalog.mjs: static catalog generator; docs/balance/CATALOG.md and DESIGN.md written.
+- AI (actionAI.js): skill-scaled counters (AT/field gun/IFV vs armour, tanks/carriers vs infantry swarms, artillery vs
+  defences); Blight civ excluded from rivals; fortify in horde prep/breather. docs/balance/AI.md.
+- Carrier (mech_infantry) 165/50, speed ×1.15, upgrade tiers re-priced.
+- tools/combat-sim.mjs: equal-value duel harness (behaviour and event counters).
+- Blight AI (actionAI.blightStep), `armour` on unit definitions (armour.js), PROTOCOL.md §6 hull-down decode + hit.ar / kill.dv.
+
+## 2026-12-12 — Round 2 (new combat lead; sims and tests allowed)
+Checkpoint: garrison suite crashed, AT lost to tanks 0/3 even on the flank, field guns 0/3, 20 test failures, Blight AI
+burned no hives. Tools: `tools/combat-sim.mjs` gained `--diag` (damage / hits / armour results per shooter→target pair,
+shots, alive and targeting seconds), `--gap` (start distance, default 5 so range matters; was a fixed 3.2), a `hold`
+layout (side A receives the attack) and a flank layout that starts just inside the flanker's range.
+
+Bugs found and fixed (regressions, not balance):
+- `actionGarrison.unindex` read `index.cells`, which the server's Scale Phase 2 `MoverIndex` no longer has → every
+  garrison entry threw (#269–#278). It now reads the flat grid / `far` map.
+- Every blast (tank HE has `def.blast`) was resolved with `indirect = true`, so tank rounds struck the 5-thick ROOF of the
+  tank they hit and blast cover rules applied to direct fire. Now `indirect = w.arc`.
+- A tank's HE kill floor applied to every squad in the blast, not just the aimed one: one round took 2 men from each of
+  3–4 AT teams .45 apart. Now the floor is for the aimed squad; others are caught by the blast edge (`radius - range`
+  feeds killCap), and vehicles/guns the round was not aimed at take fragments only (×.25).
+- Projectiles aimed where the target stood: AT rounds flew behind charging tanks. Direct-fire, unguided projectiles now
+  lead a moving ground target by velocity × flight.
+- Blast smoke screened the hit unit's own hex (.36 per blast, ≥.55 hides): the more a target was hit, the less its
+  attackers saw it, while it kept firing out. Direct-fire blasts now leave .18 for 7 s, and a direct-fire shooter in thick
+  smoke cannot engage outside its hex (air targets exempt).
+- Hull-down search could move a tank 1.2 closer to the threat (brought it into coax range, #566). Now ≤ .25 closer.
+- A 5-man AT team broke (RETREAT, no fire) after any 2 losses under suppression; sudden-loss break now needs ≥ 3 men.
+New behaviour: `vehicleBehaviour.seekShooter` (vehicles and squads): idle, not braced / hold fire, hit by direct fire
+from a shooter it cannot see within 2.5 s → moves up to 1.2 toward the fire to find a line of sight (once per 6 s).
+
+Balance (ACTION_BALANCE / SQUAD_HP_PER_MAN / PEN):
+| Item | Before | After | Why |
+|---|---|---|---|
+| atgun pen | 19 | 22 | angled glacis at 25–50° is 16.6–22.5 effective; most AT rounds bounced |
+| anti_armor atk / range / HP per man | 22 / 3.25 / 22 | 23 / 3.35 / 26 | lost to MBTs at equal value; 3.35 keeps the turret (3.4) outranging infantry |
+| AT team fire | men/5 | full while ≥ 3 men (`TEAM_WEAPON`) | launchers stay manned |
+| tank HE kill floor | ceil(45%) of men standing | round(40%), aimed squad only | AT team 2 of 5, rifles 5 of 12 |
+| field_gun atk / hp / lowProfile | 27 / 130 / – | 33 / 170 / .5 when set up | lost 3/3 to tanks |
+| autonomous_tank | round 1: 4.3 / 700 / 85 | reverted to 4.95 / 760 / 100 | round 1 tuned it under the roof-armour bug; cut unit lost 0/3 to 2 MBTs |
+| rifle_squad atk | 9 | 10 | lost to militia at equal value |
+| special_forces | 24 atk, 26/man, 140/45 | 28 atk, 32/man, 125/40, marksmen | lost 3/3 to rifles at equal value |
+| exo_infantry (IFV) | atk 15, ATGM 10 s | atk 13, ATGM 6.5 s | lost to carriers; AI log 2.2× value |
+| mech_infantry | atk 17, hp 190 | atk 15, hp 170 | AI log 1.85× value |
+
+Tests updated as intended balance (comments in the tests): #8 (rifles bounce off armour), #98/#96/#97 (IFV numbers,
+missile by facing), #100 (infantry numbers), #565 (HE floor 40%). Fixed by code: garrison suite, #561–#563 (autonomous
+revert), #566 (hull-down), AA flak test (smoke exemption for air targets).
+
+AI: blightStep rewritten (hold the base in co-op waves, hive strike groups from public hive positions, strike group
+excluded from operations), tier II before expansion and expansions within 18 in co-op Blight modes, Tier II horde
+composition (SP guns, carriers/tanks), vehicle works saves for a tank instead of buying the cheaper hull.
+
+## 2026-12-13 — Prone motion and blast reactions (prone-fix agent, user reports)
+User: "prone movement ... they are just sliding around at full speed" and "whenever an explosion goes off everyone just
+lays down". Code: `server/sim/infantryBehaviour.js`, `actionOrders.unitMotion` (claimed), client
+`UnitRenderer.Posture.cs`. Test: `test/prone-motion-2026-12-13.test.js`.
+- **Sliding (cause):** a posture's hold (PRONE 1.5 s halted, 2.5 s after a dive) blocked the switch to STAND/RUSH when a
+  move order came, so the squad lay PRONE with `paceMul` undefined (full pace); a dive or prone set between two thinks
+  (0.5 s) likewise ran at full pace; and the braking limit scales with the new pace, so a squad dropping to a crawl slid on
+  for ~1-3 s. Fix: a moving, unpinned prone/diving squad rises (RUSH, pace .2 for one think, then normal); pinned forces
+  PRONE + crawl; unitMotion caps posture 2 at crawl and 5 at .1 and clamps speed at once. Crawl pace .35 → .25.
+- **Everyone lying down (cause):** every squad within blast radius + .57 of any impact dove (artillery .92 → 1.5 map units,
+  several squads per shell), then lay PRONE 2.5 s; a halted squad "shelled" in the last 6 s also went PRONE. Fix: dive only
+  when the squad centre is within radius × .45 + .12 (artillery .53, tank HE .33); after a dive a halted squad is PRONE only
+  if suppressed (else COVER); shelled-prone needs ≥ 2 blasts in 8 s. Squads further off are still suppressed (+10).
+- **Balance:** PRONE/DIVE blast damage ×.55 now applies to fewer squads after a single stray round. Under a real barrage
+  the near-miss suppression (+10 a round, +22-34 on hits) reaches 40 within 2-3 rounds and the second round meets the
+  shelled-prone rule, so sustained artillery still finds squads down; only the first round of a barrage on a distant squad
+  is slightly deadlier. No numbers changed; watch mortar/howitzer value vs infantry in the next balance sim.
+
+## 2026-12-13 — Strategic missile: decisive, telegraphed, counterable (nuke agent; NUKE.md)
+User: don't forget the nuclear missile's visuals and balance; a fun late-game decisive tool, not an instant win.
+Code: actionDefinitions `MISSILE_PROJECT` / `nukeFlight`; actionCombat `launchStrategic`, `strategicWarned`,
+`strategicDodge`, `decideStrategic`, `falloutStep`, hardening in `strategicBlast`; actionGame snapshot `ms` (warn list,
+total flight, radius, owner, launch point) and `fz`, sandbox scenario `nuke`; actionAIOps impact timing.
+- Charge 52 → 120 s. Flight 5 + .09 d (6–10 s) → 14 + .2 d (17–26 s). Global launch notice; the warned see the target.
+- Interception decided at 60 % of the flight (was at launch); interceptors moved in during the warning count.
+- Structures .82 (was 1.05: everything in the core erased), hardened fortified ×.7, HQ .72 (was .9: left on 10 %, now 28 %).
+- Fallout zone 60 s / 4.2 / 1.2 % max HP per second (new). AI troops scatter from inbound strikes (new).
+- Probe: a full-health base keeps its HQ on 28 % and its facilities on 18 %, and a second warhead finishes it; a clumped army
+  dies, the same army scattering on the warning keeps 75 % of its HP; interception with 1 / 2 / 4 air defence vehicles is
+  6 / 8 / 14 of 20.
+- Tests: nukes-2026-11-19 (direct-hit expectations updated; warning, late interceptors, fallout, hardening and AI dodge
+  added); action-w3-squads-world missile defence (decided in flight, not at launch).
+
+## 2026-12-13 — Round 3: balance and AI pass (partial, shipped in 0.8.0)
+Sims: `D:/Projects/se_scratch/balance3/` (combat-before.log, ab-*-before.log, blight-before.log, ab-normal-r2*.log, ab-mix-*.log).
+- **Data:** anti_armor atk 23 → 25 (combat-sim AT vs tank front 0/3 → 3/2/1 over 6 seeds after the posture changes; flank
+  6/0); exo_infantry atk 13 → 14 (IFV vs carrier 1/2 → 5/1); armored_car 125/30 → 110/25, upgrade tiers re-priced (traded
+  at 0.56× in AI play). Tests updated: action-units-defenses-2026-11-18 (IFV and AT numbers, commented).
+- **Stalemates:** a launched task force sent members that had reached the objective back to their rally (a plain move on a
+  flank's leg), so a Compass Rose Final Assault stood beside the enemy HQ for 8 minutes without firing. Fixed in
+  actionAIOps.march; siege attack orders every 8 s (was 13). Closing escalates with time (minute 19 at parity, minute 23
+  with any 16-strong army); Standard+ ranks weakly held objectives first. 35-min runs, 6 large maps × 2 seeds: 7/12 decided,
+  the rest down to 2–4 survivors (at 25 min: 3/8, baseline 4/8; eliminations up).
+- **AI tactics (new actionAITactics.js):** AT squads flank tanks (Standard+; IFVs and tanks too at Hard+); armour and mortars
+  support pinned or broken squads; mortars and SP guns step back when enemies close; damaged vehicles pull back (Hard+);
+  broken squads are never re-ordered; `battleForce` (armour and posture aware) replaces attack × health in the withdraw,
+  regroup and raid checks; AI focus fire in actionCombat.acquire (Standard .25 … Brutal .8; humans and the Blight 0).
+- **AI other:** reinforcements go in groups of 3+ (4 on Relaxed) or after 30 s; militia never join assaults; no armoured
+  cars against AT-heavy enemies; lost scouts replaced after 2 min; Hard+ counter-attacks after repelling an attack and
+  evacuates wounded at 38 %; Relaxed opens at 7 min, never all-ins early and rests 50 s after a beaten attack; savings for
+  an unsettled HQ and the next tier hold unless the army is badly short; a lone scout no longer recalls the whole army.
+- **Results (normal, 8 maps, 25 min, value killed / lost):** mortar 0.37 → 0.40–0.65, militia 0.27 → 0.24, armoured car
+  0.56 (unchanged before the price cut), IFV 1.18 → 0.90–1.08, tank 2.8, AT 2.0–2.2. Blight-sim Veteran (baseline only):
+  overrun at waves 11–12, 7–8 hives burned.
+- **Open (next update):** Relaxed beats Standard ~15–4 in 2-player mixed matches (`--mix=easy,normal`, same personality per
+  match); Hard vs Standard about even. Single-feature ablations (works, evacuation, tactics, counters, opening, profiles,
+  focus) do not explain it; Relaxed settles its second HQ and reaches Tier II earlier. Not done: combat once per 2-tick step,
+  ruin footprints in navigation (ruins have no server footprint), post-change blight-sim, docs AI.md / DESIGN.md.

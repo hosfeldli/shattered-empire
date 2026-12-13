@@ -161,17 +161,19 @@ def turret_trim(save):
 
 def tank_barrel(save):
     a = Asset('GunBarrel')
-    L, r = .80, .040
-    prof = [(0, 0), (r * 1.8, 0), (r * 1.8, .06), (r * 1.3, .08), (r * 1.3, .40), (r * 1.62, .43), (r * 1.62, .53), (r * 1.25, .56),
-            (r * 1.12, L - .09), (r * 1.0, L - .09), (r * .95, L)]
-    a.lathe(prof, 'y', 'paint', segs=16)
-    a.lathe([(r * .72, L - .001), (r * .66, L - .05)], 'y', 'dark', segs=16)
-    for t in (.16, .30):
-        a.lathe([(r * 1.36, t), (r * 1.5, t + .006), (r * 1.5, t + .02), (r * 1.36, t + .026)], 'y', 'steel', segs=16)
-    # a big, unmistakable muzzle brake
-    a.box((0, L - .045, 0), (r * 3.4, .09, r * 2.2), 'dark', bevel=.008)
-    for s in (-1, 1):
-        a.box((s * r * 1.72, L - .045, 0), (.006, .06, r * 1.6), 'grille', bevel=0)
+    # 2026-12-12 (stylised realism): a modern smoothbore instead of the fat stub with a giant brake: a long, slightly
+    # tapering tube in thermal-sleeve sections with clamp bands, a fume extractor two fifths along, a plain muzzle
+    # with the muzzle-reference sensor on top. Same length and trunnion (the effects place the flash at L).
+    L, r = .80, .027
+    prof = [(0, 0), (r * 2.3, 0), (r * 2.3, .05), (r * 1.7, .075), (r * 1.55, .09), (r * 1.5, .30), (r * 1.95, .33), (r * 2.0, .40),
+            (r * 1.9, .44), (r * 1.42, .47), (r * 1.3, L - .03), (r * 1.38, L - .025), (r * 1.38, L - .004), (r * 1.22, L)]
+    a.lathe(prof, 'y', 'paint', segs=18)
+    a.lathe([(r * .82, L - .001), (r * .8, L - .04)], 'y', 'dark', segs=14)                      # bore
+    for t in (.18, .52, .64):                                                                       # sleeve clamp bands
+        rr = r * (1.5 if t < .3 else 1.36)
+        a.lathe([(rr, t), (rr + .004, t + .003), (rr + .004, t + .013), (rr, t + .016)], 'y', 'edge', segs=18)
+    a.box((0, L - .03, r * 1.38 + .008), (.016, .02, .012), 'dark', bevel=.002)                     # muzzle reference sensor
+    a.box((0, .44, r * 1.95 + .004), (.012, .26, .004), 'dark', bevel=0)                            # sensor cable run
     save(a)
 
 # ======================================================================= autonomous tank

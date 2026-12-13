@@ -34,6 +34,11 @@ namespace SE.Runtime.UI
         /// upgrade at 0°, sockets, perimeter near the bottom); null = automatic (in order, clockwise from the top).
         /// </summary>
         public float? Angle;
+        /// <summary>Already done (researched, built, fully upgraded): drawn with a check instead of a lock. Null: recognised from a
+        /// disabled item's reason ("complete", "Maximum level", "Fully upgraded").</summary>
+        public Func<bool> Done;
+        /// <summary>Longer help for the side card beside the wheel (stats, what it unlocks, the effect of each level); optional.</summary>
+        public Func<string> Info;
         /// <summary>Hover enter/leave, for world highlights.</summary>
         public Action<bool> Hover;
         /// <summary>Dynamic title (overrides <see cref="Title"/>).</summary>
@@ -119,20 +124,25 @@ namespace SE.Runtime.UI
         /// <summary>One of the nine segments: an item, the next-page segment, or empty.</summary>
         struct Slot { public RadialItem Item; public float Mid; public bool More, Empty; public int Key; }
         /// <summary>The item callbacks sampled at 10 Hz (painting and the children read these, never the callbacks).</summary>
-        struct SlotState { public bool Usable, Active; public int Badge; public float Cooldown, Progress; public string Caption, Status; }
+        struct SlotState { public bool Usable, Active; public int Badge, Look;   // Look: 0 ready, 1 locked, 2 unaffordable, 3 done
+            public float Cooldown, Progress; public string Caption, Status; }
 
         readonly Func<string, int> have;
         readonly List<Level> levels = new List<Level>();
         readonly Slot[] slots = new Slot[Segments];
         readonly List<(RadialItem item, float angle)> arc = new List<(RadialItem, float)>();
         readonly IconElement[] icons = new IconElement[Segments], locks = new IconElement[Segments], statusIcons = new IconElement[Segments];
-        readonly Label[] badges = new Label[Segments], captions = new Label[Segments];
+        readonly Label[] badges = new Label[Segments], captions = new Label[Segments], keycaps = new Label[Segments];   // keycaps: the wedge's digit (UI pass 2026-12-12)
         readonly int[] badgeShown = new int[Segments];
         readonly List<IconElement> arcIcons = new List<IconElement>();
         // centre circle: name, description, cost, reason
         readonly VisualElement info, infoCost;
         readonly IconElement infoGlyph, infoMaterialsIcon, infoEnergyIcon;
         readonly Label infoName, infoDetail, infoMaterials, infoEnergy, infoTime, infoKey, infoReason;
+        // the side card (UI pass 2026-12-12): the hovered wedge's full text beside the ring, so nothing is clipped to the hub
+        readonly VisualElement side;
+        readonly Label sideName, sideDetail, sideInfo, sideMeta, sideReason;
+        bool sideLeft, sidePlaced;
 
         IList<RadialItem> outerArc;
         RadialItem hub;
@@ -241,6 +251,8 @@ namespace SE.Runtime.UI
                 badge.style.position = Position.Absolute; badge.style.width = 24; badge.style.height = 15;
                 var caption = new Label("") { pickingMode = PickingMode.Ignore }; caption.AddToClassList("se-radial-caption"); Add(caption); captions[i] = caption;
                 caption.style.position = Position.Absolute; caption.style.width = 36; caption.style.height = 14;
+                var keycap = new Label("") { pickingMode = PickingMode.Ignore }; keycap.AddToClassList("se-radial-keycap"); Add(keycap); keycaps[i] = keycap;
+                keycap.style.position = Position.Absolute; keycap.style.width = 13; keycap.style.height = 13; keycap.style.display = DisplayStyle.None;
                 icon.style.display = DisplayStyle.None; badge.style.display = DisplayStyle.None; caption.style.display = DisplayStyle.None; lockIcon.style.display = DisplayStyle.None;
             }
 
@@ -253,6 +265,16 @@ namespace SE.Runtime.UI
             info.style.flexDirection = FlexDirection.Column; info.style.alignItems = Align.Center; info.style.justifyContent = Justify.Center;
             info.style.overflow = Overflow.Hidden;
             Add(info);
+            side = new VisualElement { pickingMode = PickingMode.Ignore };
+            side.AddToClassList("se-radial-side");
+            side.style.position = Position.Absolute; side.style.top = Half - 96; side.style.width = 260;
+            side.style.display = DisplayStyle.None;
+            Add(side);
+            sideName = MakeLabel(side, "se-radial-side-name");
+            sideDetail = MakeLabel(side, "se-radial-side-detail");
+            sideInfo = MakeLabel(side, "se-radial-side-info");
+            sideMeta = MakeLabel(side, "se-radial-side-meta");
+            sideReason = MakeLabel(side, "se-radial-side-reason");
             infoGlyph = new IconElement("", "se-radial-hub-icon");
             infoGlyph.style.position = Position.Relative; infoGlyph.style.width = 24; infoGlyph.style.height = 24; infoGlyph.style.flexShrink = 0; infoGlyph.style.marginBottom = 2;
             info.Add(infoGlyph);
@@ -702,12 +724,12 @@ namespace SE.Runtime.UI
                 // the next-page segment only when a second page is needed: the last segment (11 o'clock)
                 if (pages > 1) slots[Segments - 1] = new Slot { More = true, Mid = SegmentAngle(Segments - 1) };
             }
-            // digits 1–9 clockwise from 12 o'clock over the item segments (next page is 0)
-            int key = 0;
+            // digits by position: segment 1 at 12 o'clock, clockwise to 9 (the next-page segment is 0). A wedge keeps its digit
+            // when others appear or disappear, so "B then 5" is always the same build (muscle memory, as SC2 grid keys).
             for (int i = 0; i < Segments; i++)
             {
                 if (slots[i].Empty) continue;
-                slots[i].Key = slots[i].More ? 0 : ++key;
+                slots[i].Key = slots[i].More ? 0 : i + 1;
             }
             EnsureArcPool();
             PlaceChildren();
@@ -727,14 +749,21 @@ namespace SE.Runtime.UI
         /// <summary>Positions and glyphs of the children: only when the ring's layout changes.</summary>
         void PlaceChildren()
         {
+            lastPick.TryGetValue(LastPickKey, out var last);
             for (int i = 0; i < Segments; i++)
             {
                 var s = slots[i];
                 bool show = !s.Empty;
                 Show(icons[i], show);
-                if (!show) { Show(locks[i], false); Show(statusIcons[i], false); Show(badges[i], false); Show(captions[i], false); continue; }
+                if (!show) { Show(locks[i], false); Show(statusIcons[i], false); Show(badges[i], false); Show(captions[i], false); Show(keycaps[i], false); continue; }
+                // the digit as a small keycap at the wedge's outer-left, so the keys can be learned by looking;
+                // the command used last on this kind of wheel has a brass keycap (W1)
+                keycaps[i].text = s.Key.ToString();
+                keycaps[i].EnableInClassList("se-radial-keycap--last", last != null && !s.More && s.Item != null && SE.Runtime.Input.ButtonHotkeys.WheelId(s.Item.Id) == last);
+                Show(keycaps[i], true);
                 var ip = At(IconRadius, s.Mid);
                 Place(icons[i], ip.x, ip.y, IconSize);
+                keycaps[i].style.left = ip.x - 25f; keycaps[i].style.top = ip.y - 21f;
                 icons[i].Kind = s.More ? "more" : s.Item.Icon ?? "";
                 Place(locks[i], ip.x + 14f, ip.y - 14f, 12);
                 Place(statusIcons[i], ip.x + 15f, ip.y - 15f, 13);
@@ -775,9 +804,10 @@ namespace SE.Runtime.UI
                     Caption = item.Caption?.Invoke(),
                     Status = item.StatusIcon?.Invoke(),
                 };
+                next.Look = LookOf(item);
                 ref var prev = ref state[i];
                 if (prev.Usable != next.Usable || prev.Active != next.Active || prev.Cooldown != next.Cooldown || prev.Progress != next.Progress
-                    || prev.Status != next.Status) changed = true;
+                    || prev.Status != next.Status || prev.Look != next.Look) changed = true;
                 prev = next;
                 if (item.Pulse) anyPulse = true;
             }
@@ -803,12 +833,19 @@ namespace SE.Runtime.UI
                 ref var st = ref state[i];
                 bool hi = hover == i || HighlightId != null && HighlightId == item.Id;
                 var tint = hi ? Color.white : TextColor;
-                if (!st.Usable) tint.a = .4f;
+                // four looks (UI pass 2026-12-12): ready; locked (dim + lock: a prerequisite is missing); unaffordable (warm tint,
+                // no lock: it unlocks by itself as resources come in); done (soft + green check: nothing left to do here)
+                if (st.Look == 1) tint.a = .38f;
+                else if (st.Look == 2) tint = hi ? new Color(1f, .78f, .72f, 1f) : new Color(1f, .62f, .55f, .78f);
+                else if (st.Look == 3) tint.a = .55f;
+                else if (!st.Usable) tint.a = .4f;
                 icons[i].Tint = tint;
-                Show(locks[i], !st.Usable && item.Icon != "lock");
-                // a state glyph (waiting for resources, paused, exit blocked …) where the lock would sit; the lock wins
-                bool status = st.Usable && !string.IsNullOrEmpty(st.Status);
-                if (status) statusIcons[i].Kind = st.Status;
+                Show(locks[i], st.Look == 1 && item.Icon != "lock");
+                keycaps[i].EnableInClassList("se-radial-keycap--off", st.Look == 1 || st.Look == 3);
+                keycaps[i].EnableInClassList("se-radial-keycap--poor", st.Look == 2);
+                // a state glyph (waiting for resources, paused, exit blocked …, or the done check) where the lock would sit; the lock wins
+                bool status = st.Look == 3 || st.Usable && !string.IsNullOrEmpty(st.Status);
+                if (status) { statusIcons[i].Kind = st.Look == 3 ? "check" : st.Status; statusIcons[i].Tint = st.Look == 3 ? Good : Warn; }
                 Show(statusIcons[i], status);
                 int badge = st.Badge > 99 ? 99 : st.Badge;
                 if (badge > 0 && badgeShown[i] != badge) { badgeShown[i] = badge; badges[i].text = "×" + badge; }
@@ -839,6 +876,18 @@ namespace SE.Runtime.UI
             }
             return true;
         }
+
+        /// <summary>0 ready, 1 locked (disabled), 2 unaffordable (enabled, short of resources, not advisory), 3 done.</summary>
+        int LookOf(RadialItem item)
+        {
+            bool enabled = item.Enabled?.Invoke() ?? true;
+            if (item.Done != null ? item.Done() : !enabled && IsDoneReason(item.Reason?.Invoke())) return 3;
+            if (!enabled) return 1;
+            return item.CostAdvisory || Affordable(item.Cost, out _) ? 0 : 2;
+        }
+
+        static bool IsDoneReason(string r) => !string.IsNullOrEmpty(r) && (r.IndexOf("complete", StringComparison.OrdinalIgnoreCase) >= 0
+            || r.StartsWith("Maximum level", StringComparison.Ordinal) || r.StartsWith("Fully upgraded", StringComparison.Ordinal) || r.StartsWith("Already", StringComparison.Ordinal));
 
         bool Usable(RadialItem item)
         {
@@ -956,7 +1005,23 @@ namespace SE.Runtime.UI
             if (item.Confirm && armedId != item.Id) { armedId = item.Id; armedUntil = now + 4f; paintDirty = true; return; }
             if (armedId != null) paintDirty = true;
             armedId = null;
+            RememberPick(item);
             item.Click?.Invoke(new RadialClick { Shift = shift, Ctrl = ctrl, Alt = alt });
+        }
+
+        // ------------------------------------------------------------------ last used (W1, 2026-12-12)
+        // Per wheel kind (hub icon) and ring depth, the command used last, as its bindable id (numbers stripped, so the
+        // same command on another building of the type matches). Its keycap is lit brass when the wheel opens again,
+        // so a repeated action is one glance and one key. Session memory only; written on a click, read on layout.
+        readonly Dictionary<string, string> lastPick = new Dictionary<string, string>();
+        string LastPickKey => hubIcon + "|" + Depth;
+
+        void RememberPick(RadialItem item)
+        {
+            string id = SE.Runtime.Input.ButtonHotkeys.WheelId(item?.Id);
+            if (id == null) return;
+            lastPick[LastPickKey] = id;
+            layoutValid = false;   // move the mark now (PlaceChildren)
         }
 
         // ------------------------------------------------------------------ centre circle
@@ -1010,6 +1075,43 @@ namespace SE.Runtime.UI
                 if (!flashShown) SetText(infoReason, reason);
                 Show(infoReason, !string.IsNullOrEmpty(reason) || flashShown);
             }
+            UpdateSide(item, key);
+        }
+
+        /// <summary>
+        /// The side card beside the ring for the hovered wedge: its title, full description, the optional longer help, cost,
+        /// time and key in one line, and why it is unavailable. Placed right of the ring, or left when that would leave the screen.
+        /// </summary>
+        void UpdateSide(RadialItem item, int key)
+        {
+            bool show = item != null && hover >= 0 && hover < Segments && !slots[hover].More;
+            if (!show) { Show(side, false); return; }
+            float screenW = panel?.visualTree?.layout.width ?? 1920f;
+            bool left = centre.x + (HotRadius + 280f) * zoom > screenW;
+            if (!sidePlaced || left != sideLeft)
+            {
+                sidePlaced = true; sideLeft = left;
+                side.style.left = left ? Half - HotRadius - 268f : Half + HotRadius + 8f;
+            }
+            SetText(sideName, item.TitleText);
+            string detail = item.Detail?.Invoke();
+            SetText(sideDetail, detail); Show(sideDetail, !string.IsNullOrEmpty(detail));
+            string info = item.Info?.Invoke();
+            SetText(sideInfo, info); Show(sideInfo, !string.IsNullOrEmpty(info));
+            int materials = 0, energy = 0;
+            if (item.Cost is JObject cost) { materials = Mathf.RoundToInt(ProtocolDecoder.Float(cost["materials"])); energy = Mathf.RoundToInt(ProtocolDecoder.Float(cost["energy"])); }
+            string meta = (materials > 0 ? materials.ToString("N0") + " materials  " : "") + (energy > 0 ? energy.ToString("N0") + " energy  " : "")
+                + (item.Seconds > 0 ? item.Seconds + " s  " : "") + (key > 0 ? "key " + key : !string.IsNullOrEmpty(item.Hotkey) ? "key " + item.Hotkey : "");
+            // a key the player gave this command in Settings › Controls › Buttons (works without opening the wheel)
+            string wheelId = SE.Runtime.Input.ButtonHotkeys.WheelId(item.Id);
+            if (wheelId != null && SE.Runtime.Input.ButtonHotkeys.TryGet(wheelId, out var chord))
+                meta = meta.TrimEnd() + (meta.Length > 0 ? "  ·  " : "") + "your key " + SE.Runtime.Input.ButtonHotkeys.ChordName(chord);
+            if (wheelId != null && lastPick.TryGetValue(LastPickKey, out var last) && last == wheelId)
+                meta = meta.TrimEnd() + (meta.Length > 0 ? "  ·  " : "") + "used last";
+            SetText(sideMeta, meta.TrimEnd()); Show(sideMeta, meta.Length > 0);
+            string reason = ReasonFor(item);
+            SetText(sideReason, reason); Show(sideReason, !string.IsNullOrEmpty(reason));
+            Show(side, true);
         }
 
         void ShowCost(int materials, int energy, int seconds, string keyText)

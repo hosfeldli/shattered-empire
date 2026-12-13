@@ -109,6 +109,10 @@ namespace SE.Runtime.Rendering
             Helicopter = ModelLibrary.Or("Helicopter", Helicopter); Rotor = ModelLibrary.Or("Rotor", Rotor);
             Rifle = ModelLibrary.Or("Rifle", Rifle);
             Ifv = ModelLibrary.Or("Ifv", Ifv); IfvTurret = ModelLibrary.Or("IfvTurret", IfvTurret);
+            // art round 2 (2026-12-12, tools/blender/build_support.py): the last code-built vehicles, same pivots as below
+            Scout = ModelLibrary.Or("Scout", Scout); FieldGun = ModelLibrary.Or("FieldGun", FieldGun); Mortar = ModelLibrary.Or("Mortar", Mortar);
+            ReconDrone = ModelLibrary.Or("ReconDrone", ReconDrone); StrikeDrone = ModelLibrary.Or("StrikeDrone", StrikeDrone);
+            CivilianCar = ModelLibrary.Or("CivilianCar", CivilianCar);
         }
 
         /// <summary>

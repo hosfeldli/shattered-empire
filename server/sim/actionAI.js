@@ -1,8 +1,8 @@
-import { T } from './constants.js';
+import { T, aiProfile } from './constants.js';
 import { NB, disk } from './hex.js';
 import { ACTION_BUILDINGS, ACTION_UNITS, MISSILE_PROJECT, TIERS, trainsAt } from './actionDefinitions.js';
 import { aiOutpost, aiUpgrades } from './actionAIUpgrades.js';   // 2026-11-20 per-building upgrades and outposts (BASE_MENU_REWORK.md §8)
-import { advanceBase, armyCapacity, canPay, construct, demolish, establish, facilitiesAt, fieldCost, fortifyBase, headquarters, openSlots, train,
+import { advanceBase, armyCapacity, canPay, construct, constructDefense, demolish, establish, facilitiesAt, fieldCost, fortifyBase, headquarters, openSlots, train,
   upgradeBuilding, settlementCost } from './actionBases.js';
 import { productionCommitment, queuedCount } from './actionProduction.js';
 import { centerOf, distance, tileAt } from './actionNavigation.js';
@@ -10,6 +10,8 @@ import { GROUP_ROUTE } from './actionOrders.js';
 import { aiOrders, bridgeToward, canReach, cutOff, enemyGrid, moveGroup, knownDefences, leavePicket, managePickets, nearAny, needsOrder, picketIds, runOperation, secureSite,
   strategicProgram } from './actionAIOps.js';
 import { aiEmergencyWorks, aiWorks } from './actionAIWorks.js';
+import { laneHold } from './horde.js';   // Blight lane maps: where to hold for the coming wave (2026-12-13, blight maps)
+import { aiTactics, battleForce } from './actionAITactics.js';   // round 3 (2026-12-13): flanks, support for pinned squads, pull-backs
 
 const force = (u) => ACTION_UNITS[u.type].atk * Math.max(.25, u.hp / u.maxHp);
 // brutal's surplus fill (balance pass 2026-11-18): materials kept above the reserve before an idle facility trains
@@ -115,7 +117,8 @@ function buildArmy(game, civ, bases, own, observed, p) {
   const ground = observed.filter((u) => !ACTION_UNITS[u.type].air);
   const enemyArmor = ground.filter((u) => ['wheeled', 'tracked'].includes(ACTION_UNITS[u.type].move)).length;
   const enemyAir = observed.length - ground.length;
-  const defensive = p.state === 'Defending';
+  // 2026-12-12 (blight request): before each Blight wave the AI fortifies (walls, bunkers) like a defender
+  const defensive = p.state === 'Defending' || (game.horde?.phase === 'prep' || game.horde?.phase === 'breather');
   const highest = civ.age + 1, starved = energyBound(game, civ);
   for (const s of bases) {
     const hq = headquarters(game, s);
@@ -153,8 +156,20 @@ function buildArmy(game, civ, bases, own, observed, p) {
   // Saving for a new headquarters or the next tier never starves the army below its floor (which grows
   // with the match), so the AI keeps fielding troops instead of banking materials for minutes at a time.
   const belowFloor = own.length < armyFloor(game);
-  const reserveForBase = !belowFloor && p.state === 'Expanding' && game.siteById.get(p.target)?.owner === civ.id && !game.siteById.get(p.target)?.hq;
-  const reserveForTier = !belowFloor && highest === 1 && game.time > 135 && !headquarters(game, bases[0])?.project;
+  // round 3 (difficulty trace: a Standard AI raided all game stayed below its floor and in "Defending", spent every material
+  // on rifle squads and was still at Tier I at minute 12 with 700 energy banked, while a Relaxed AI teched at minute 5):
+  // saving for a settlement or the next tier stops only while the army is badly short (under 70 % of its floor, or below
+  // the floor in the first five minutes), not whenever it is a squad or two under it or a raid is being fought off
+  const pressed = belowFloor && (own.length < armyFloor(game) * .7 || game.time < 300);
+  // round 2 (blight-sim): in the co-op Blight modes the next tier comes before another settlement; the AI expanded all
+  // game at tier I with 500 energy unspent, and infantry alone cannot hold wave 5
+  const hordeCoop = !!game.horde && game.horde.mode !== 'versus' && game.horde.mode !== 'outbreak';
+  // round 3 (difficulty trace: a Standard AI captured a city ruin at minute 3, moved on to the next target and never saved
+  // the 400/120 of its headquarters, so it fought on half the income of a Relaxed AI): the AI saves for the headquarters of
+  // any settlement it holds without one, not only while that settlement is its current target
+  const unsettled = bases.find((s) => !s.hq && !s.contested);
+  const reserveForBase = !pressed && !!unsettled && !(hordeCoop && highest === 1 && game.time > 135);
+  const reserveForTier = !pressed && highest === 1 && game.time > 135 && !headquarters(game, bases[0])?.project;
   // the settlement price includes the claim road planned at capture (ROADS_AND_CLAIMS.md)
   // AI_OPERATIONS.md: a stalemate's strategic programme banks the missile price (silo / missile) above the army floor
   // (also while defending: stalemates are full of raids, and spending the bank on each one kept the missile out of
@@ -167,7 +182,7 @@ function buildArmy(game, civ, bases, own, observed, p) {
   const step = p.nuke?.saving && p.nuke.reserve;
   const materialsBanked = step && civ.res.materials >= (step.materials || 0) + 400 && own.length >= armyFloor(game) * .6;
   const nukeReserve = step && (own.length >= bankAt || materialsBanked) ? step : null;
-  const minimum = nukeReserve ? nukeReserve.materials || 0 : defensive || belowFloor ? 0 : reserveForBase ? settlementCost(game, civ, game.siteById.get(p.target).claimRoad).materials : reserveForTier && own.length >= 7 ? TIERS[1].cost.materials : 38;
+  const minimum = nukeReserve ? nukeReserve.materials || 0 : pressed || defensive && belowFloor ? 0 : reserveForBase ? settlementCost(game, civ, unsettled.claimRoad).materials : reserveForTier && own.length >= 7 ? TIERS[1].cost.materials : 38;
   const armorCount = own.filter((u) => ACTION_UNITS[u.type].move === 'tracked' || ACTION_UNITS[u.type].air && ACTION_UNITS[u.type].atk > 0).length;
   const needsArmor = highest >= 2 && armorCount < Math.max(3, own.length * .22);
   // Urgent picks first (a minimum infantry screen, one scout, answers to enemy air and armour), then the
@@ -175,16 +190,39 @@ function buildArmy(game, civ, bases, own, observed, p) {
   // spammed infantry; now each facility trains whatever its share of the target army is shortest of.
   const preferred = [];
   if (count('rifle_squad') + count('militia') < 4 || own.length < 6) preferred.push('rifle_squad');
-  if (count('scout_buggy') === 0) preferred.push('scout_buggy');
+  // round 3: a lost scout is replaced after two minutes, not at once (222 buggies were built and 192 lost in 8 matches)
+  if (count('scout_buggy') === 0 && game.time - (p.scoutBuiltAt ?? -1e9) > 120) preferred.push('scout_buggy');
   // 2026-11-20: a small militia screen from the headquarters and outposts (their only infantry), never a militia army
   if (game.time > 480 && count('militia') < 1 + bases.length && civ.res.materials > 400) preferred.push('militia');
   // W2: air defence answers the enemy air seen recently (p.enemyAir decays over ~2 min): one AA vehicle per two
   // enemy aircraft (up to 6); upgraded city perimeters add AA in developBases (Warthogs cannot intercept).
   const airSeen = Math.max(enemyAir, p.enemyAir || 0);
   if (airSeen >= 1 && count('air_defense') < Math.min(6, Math.ceil(airSeen * .5))) preferred.push('air_defense');
-  if (enemyArmor > count('tank') + count('anti_armor') + count('autonomous_tank') + count('field_gun')) preferred.push('anti_armor', 'tank');
+  // 2026-12-12 (combat): counters scale with skill.counter (Relaxed 0 keeps the plain rule). With armour facing, rifles and
+  // MGs bounce off armour, so armour must be answered by AT weapons; massed infantry by HE and autocannons; scouted
+  // defences by indirect fire.
+  const counter = aiProfile(civ).skill.counter || 0;
+  const atCap = count('anti_armor') + count('tank') + 1.5 * count('field_gun') + count('exo_infantry') + 1.5 * count('autonomous_tank');
+  if (enemyArmor * (1 + .8 * counter) > atCap) preferred.push(...(counter >= .35 && highest >= 2 ? ['anti_armor', 'field_gun', 'exo_infantry'] : ['anti_armor', 'tank']));
+  const enemyInf = ground.length - enemyArmor;
+  if (counter >= .35 && enemyInf >= 8 && enemyInf > ground.length * .6 && count('tank') + count('mech_infantry') + count('mortar_team') < enemyInf * .25 * (1 + counter))
+    preferred.push(...(highest >= 2 ? ['tank', 'mech_infantry'] : ['mortar_team']));
+  if (counter >= .5 && count('mortar_team') + count('sp_artillery') + count('missile_battery') < 2 && knownDefences(game, civ, p)?.length >= 3)
+    preferred.push(highest >= 2 ? 'sp_artillery' : 'mortar_team');
+  // round 2 (blight-sim): against the Blight the answer to swarms is area fire and armour, every wave, not only while a swarm
+  // is in sight at planning time (the AI fielded rifle squads alone and banked its energy): from Tier II an SP gun per eight
+  // units and carriers and tanks for a fifth of the army (tier I mortars were tried: they cost the screen, blight-sim A/B)
+  if (game.horde) {
+    if (highest >= 2 && count('sp_artillery') < own.length / 8) preferred.push('sp_artillery');
+    if (highest >= 2 && count('tank') + count('mech_infantry') + count('autonomous_tank') < own.length / 5) preferred.push('mech_infantry', 'tank');
+  }
   const airPick = airChoice(own, count, airSeen, highest);
-  const comp = compositionPick(own, count, highest, civ.personality);
+  const pick = compositionPick(own, count, highest, civ.personality);
+  // round 3 (armoured cars traded at 0.56x their value): Standard+ stops buying armoured cars, the anti-infantry raider,
+  // once a fifth of the enemy ground force it sees is anti-tank (AT squads, tanks, field guns, IFVs)
+  const enemyAT = ground.filter((u) => ['anti_armor', 'tank', 'field_gun', 'exo_infantry', 'autonomous_tank'].includes(u.type)).length;
+  const noCars = counter >= .35 && enemyAT >= 3 && enemyAT > ground.length * .2;
+  const comp = noCars ? (facility, allowOver) => pick(facility, allowOver).filter((t) => t !== 'armored_car') : pick;
   // W1: production is paid progressively as it is built, so what is already queued is a commitment against the
   // stockpile: the AI queues only what the stock left after those commitments can sustain, keeps at most two items
   // per facility, and gives urgent answers (air defence, anti-armour) high priority and scouts low priority.
@@ -216,7 +254,13 @@ function buildArmy(game, civ, bases, own, observed, p) {
     if (!type && b.type === 'airfield' && airPick && affordable(airPick)) type = airPick;
     // the most under-represented role this facility can train; a facility whose roles are all at or over their
     // share waits (saving materials for the vehicle works), except barracks while no vehicle facility exists yet
-    if (!type) type = comp(b.type, highest < 2 || !facilities.some((f) => !light(f) && f.type !== 'airfield')).find(affordable);
+    if (!type) {
+      const order = comp(b.type, highest < 2 || !facilities.some((f) => !light(f) && f.type !== 'airfield'));
+      // round 2 (AI-vs-AI log: 20 tanks built in 46 matches, at 5.5x their value): when a tank tops the list but is not
+      // yet affordable, the vehicle works saves for it (from half its price) instead of buying the cheaper hull below it
+      const top = order[0], heavy = (top === 'tank' || top === 'autonomous_tank') && !affordable(top);
+      type = heavy && stock.materials >= ACTION_UNITS[top].cost.materials * .5 ? null : order.find(affordable);
+    }
     // balance pass 2026-11-18: brutal never lets a facility idle on a surplus beyond its reserves. It trains its most
     // under-represented role even over that role's share and, when energy runs short (energy, not materials, limits an
     // AI's late game), a barracks turns the materials into rifle squads.
@@ -226,9 +270,123 @@ function buildArmy(game, civ, bases, own, observed, p) {
     }
     if (type && !train(game, civ, [b.id], type, 1, false, type === 'scout_buggy' ? 0 : urgent.has(type) ? 2 : 1).error) {
       stock.materials -= ACTION_UNITS[type].cost.materials || 0; stock.energy -= ACTION_UNITS[type].cost.energy || 0;
+      if (type === 'scout_buggy') p.scoutBuiltAt = game.time;
     }
   }
   // (no upgrades to research: the troop upgrades went 2026-11-19, the Armory and its command upgrades 2026-11-20)
+}
+
+// ---- Blight modes (2026-12-12, blight request; docs/blight/DESIGN.md) ----
+// Round 2 (combat lead, blight-sim: Veteran Survival overrun at wave 6 and no hive ever burned):
+// - Hold: in the co-op modes (survival, holdout, purge: no rival players) the whole ground army, operations included,
+//   gathers on the headquarters during a wave (attack-moving, so it fights on the way) and the planner runs no
+//   operations then; the wave meets one army behind the works instead of squads strung out to the expansions. In versus
+//   and outbreak games (rival players) only idle infantry fall back, as before (husks).
+// - Burn: hive positions are public (every player is told where a hive erupts), so an army above its floor sends a strike
+//   group to the nearest hive (or the Heart) within 60, whatever the phase: vehicles and guns first, infantry only to make
+//   up the numbers (husks). The group is exempt from the recall and is relieved when it falls below three units or its
+//   target dies; a new strike waits 20 s.
+// Returns true while the planner should skip its operations (a co-op wave).
+const BLIGHT_STRIKE = { reach: 60, min: 6, max: 16, maxInfantry: 8, cooldown: 20 };
+function blightStep(game, civ, owned, enemy, home, p) {
+  const h = game.horde;
+  if (!home) return false;
+  const coop = h.mode !== 'versus' && h.mode !== 'outbreak';
+  const wave = h.phase === 'wave';
+  if (game.time < (p.blightAt || 0)) return coop && wave;
+  p.blightAt = game.time + 6;
+  const byId = new Map(owned.map((u) => [u.id, u]));
+  // ---- the strike group on a hive ----
+  const strike = p.hiveStrike;
+  if (strike) {
+    const hive = game.units.get(strike.hive);
+    strike.ids = strike.ids.filter((id) => byId.has(id));
+    if (!hive || hive.hp <= 0 || strike.ids.length < 3 || game.time - strike.at > 240) {
+      const left = strike.ids.map((id) => byId.get(id)).filter((u) => !u.inside);
+      if (left.length) moveGroup(game, left, home, { mode: 'assault' });
+      p.hiveStrike = null; p.strikeReady = game.time + BLIGHT_STRIKE.cooldown;
+    } else {
+      const idle = strike.ids.map((id) => byId.get(id)).filter((u) => !u.goal && !u.attack && !u.inside);
+      if (idle.length) {
+        if (game.sees(civ, hive)) game.command(civ.id, { c: 'attack', target: hive.id, units: idle.map((u) => u.id) });
+        else moveGroup(game, idle, hive, { mode: 'assault' });
+      }
+    }
+  }
+  const striking = new Set(p.hiveStrike?.ids || []);
+  // ---- hold the base during a wave ----
+  // Blight lane maps (2026-12-13): hold just inside the gate the wave comes through (from the last 15 s of the breather,
+  // when the gate is announced), not on the headquarters, so the swarm meets the army in the chokepoint
+  const lane = coop ? laneHold(game, home) : null;
+  if (wave || (lane && h.phaseEnd - game.time < 15)) {
+    const hold = lane || home;
+    const ground = owned.filter((u) => !ACTION_UNITS[u.type].air && !u.inside && !striking.has(u.id) && ACTION_UNITS[u.type].weapon);
+    const back = coop
+      ? ground.filter((u) => distance(u, hold) > 4.5 && !(u.goal && distance(u.goal, hold) < 4))
+      : ground.filter((u) => ACTION_UNITS[u.type].move === 'infantry' && !u.goal && !u.attack && distance(u, home) > 3.5 && !(p.troops || []).includes(u.id));
+    if (back.length) moveGroup(game, back.slice(0, 24), hold, { mode: coop ? 'assault' : 'move' });
+    if (coop && p.troops?.length) p.troops = [];
+  }
+  // ---- Blight lane maps: between waves, fortify the gate the next one comes through ----
+  if (lane && !wave) fortifyGate(game, civ, p, lane);
+  // ---- launch a strike ----
+  if (!p.hiveStrike && game.time >= (p.strikeReady || 0) && owned.length >= armyFloor(game)) {
+    let hive = null, best = BLIGHT_STRIKE.reach;
+    for (const v of game.units.values()) {
+      if (v.owner !== h.civ || (v.type !== 'blight_hive' && v.type !== 'blight_heart') || v.hp <= 0) continue;
+      const d = distance(v, home);
+      if (d < best || d === best && hive && v.id < hive.id) { best = d; hive = v; }
+    }
+    if (hive) {
+      const armed = owned.filter((u) => { const d = ACTION_UNITS[u.type]; return !d.air && d.weapon && !u.inside && !d.defensiveOnly && d.cat !== 'artillery'; });
+      const heavy = armed.filter((u) => ACTION_UNITS[u.type].move !== 'infantry');
+      const foot = armed.filter((u) => ACTION_UNITS[u.type].move === 'infantry' && u.type !== 'mortar_team' && u.hp > u.maxHp * .6);
+      const group = heavy.slice(0, BLIGHT_STRIKE.max);
+      // infantry make up the numbers only from a surplus over the floor, so the base keeps its defenders
+      const spare = Math.max(0, owned.length - armyFloor(game) - group.length);
+      for (const u of foot) { if (group.length >= BLIGHT_STRIKE.max || group.length - heavy.length >= Math.min(BLIGHT_STRIKE.maxInfantry, spare)) break; group.push(u); }
+      if (group.length >= BLIGHT_STRIKE.min) {
+        p.hiveStrike = { hive: hive.id, ids: group.map((u) => u.id), at: game.time };
+        if (p.troops?.length) { const s = new Set(p.hiveStrike.ids); p.troops = p.troops.filter((id) => !s.has(id)); }
+        if (game.sees(civ, hive)) game.command(civ.id, { c: 'attack', target: hive.id, units: p.hiveStrike.ids });
+        else moveGroup(game, group, hive, { mode: 'assault' });
+        note(game, p, 'Strike on a Blight hive.');
+      }
+    }
+  }
+  return coop && wave;
+}
+
+/**
+ * Blight lane maps (2026-12-13, blight maps): the works a defender puts across a gate, in order: [type, across, out]
+ * (world units along the gate line and outward from the hold point). One per blightStep pass while the money lasts (a
+ * reserve stays for the army); a slot whose structure was lost is built again. True when it ordered one. Inside the ring of influence first:
+ * a slot outside it steps back toward the base before it pays the surcharge.
+ */
+const GATE_WORKS = [['bunker', 0, 1.2], ['barricade', -1.7, 2.4], ['barricade', 1.7, 2.4], ['city_turret', -2.8, .2], ['city_turret', 2.8, .2],
+  ['turret', 0, -.6], ['bunker', -2.2, -1.6], ['bunker', 2.2, -1.6], ['barricade', 0, 3.4], ['artillery_post', 0, -4.5]];
+export function fortifyGate(game, civ, p, hold, reserve = 150) {
+  const yaw = Math.atan2(hold.ox, hold.oz);
+  for (const [type, side, out] of GATE_WORKS) {
+    const def = ACTION_BUILDINGS[type];
+    if (!def || def.tier > civ.age + 1) continue;
+    const want = { x: hold.x + hold.ox * out - hold.oz * side, z: hold.z + hold.oz * out + hold.ox * side };
+    let mine = false;
+    for (const b of game.buildings.values()) if (b.owner === civ.id && ACTION_BUILDINGS[b.type]?.field && distance(b, want) < 1.1) { mine = true; break; }
+    if (mine) continue;
+    let at = null;
+    for (const back of [0, 2.5, 5]) {
+      const dry = constructDefense(game, civ, type, { x: want.x - hold.ox * back, z: want.z - hold.oz * back }, true, yaw);
+      const pl = dry.reply?.placement;
+      if (pl && (!at || (at.surcharge || 1) > 1)) at = pl;
+      if (pl && (pl.surcharge || 1) <= 1) break;
+      if (dry.code === 'funds' || dry.code === 'influence') return false;   // wait for the money
+    }
+    if (!at) continue;   // no ground for this one: the next
+    if (civ.res.materials < (at.cost.materials || 0) + reserve || civ.res.energy < (at.cost.energy || 0) + reserve * .25) return false;
+    return !constructDefense(game, civ, type, { x: at.x, z: at.z }, false, yaw).error;
+  }
+  return false;
 }
 
 function frontier(game, civ, start, p) {
@@ -295,8 +453,10 @@ function evacuateWounded(game, civ, own, home, p) {
   p.evacAt = game.time + 4;
   // the base's automatic engineers (not in `own`) or a support truck patch them up at home
   if (![...game.units.values()].some((u) => u.owner === civ.id && ACTION_UNITS[u.type].ability === 'repair' && distance(u, home) < 6)) return;
+  // round 3: Hard+ sends its damaged units back earlier (38 % health), so a lost fight costs it fewer units
+  const below = (aiProfile(civ).skill.level || 0) >= 2 ? .38 : .3;
   const out = own.filter((u) => !ACTION_UNITS[u.type].air && ACTION_UNITS[u.type].ability !== 'repair' && !p.wounded.includes(u.id) &&
-    u.hp < u.maxHp * .3 && game.time - (u.lastCombat ?? -99) < 6 && distance(u, home) > 5).slice(0, 6);
+    u.hp < u.maxHp * below && game.time - (u.lastCombat ?? -99) < 6 && distance(u, home) > 5 && !(u.brokenUntil > game.time)).slice(0, 6);
   if (!out.length) return;
   const ids = out.map((u) => u.id);
   if (game.command(civ.id, { c: 'withdraw', units: ids }).error) return;
@@ -307,7 +467,7 @@ function evacuateWounded(game, civ, own, home, p) {
 // (artillery standoff positioning now lives with the task forces: actionAIOps.positionArtillery)
 
 function troopsFor(p, own, n, requireCapture, game = null) {
-  const wounded = new Set(p.wounded || []), pickets = picketIds(p);
+  const wounded = new Set([...(p.wounded || []), ...(p.hiveStrike?.ids || [])]), pickets = picketIds(p);   // + a Blight hive strike group
   // AI_OPERATIONS.md: squads holding a capture that is under way are not recalled (a defence used to pull them off a
   // ruin at 14-17 of 20 s, and the progress decayed)
   const keep = game && p.keepCapture && game.siteById.get(p.keepCapture.site);
@@ -479,8 +639,11 @@ function plan(game, civ) {
   if (stage === 0) developBases(game, civ, bases, owned, p);
   else aiWorks(game, civ, bases, owned, enemy, p);
   tacticalSupport(game, civ, owned, enemy);
+  const blightHold = !!game.horde && blightStep(game, civ, owned, enemy, home, p);
   if (civ.difficulty !== 'easy') evacuateWounded(game, civ, owned, home, p);
   managePickets(game, civ, p, owned, enemy);
+  aiTactics(game, civ, owned, enemy, p);   // round 3: battle tactics by difficulty (actionAITactics.js)
+  if (blightHold) return;   // a co-op Blight wave: the army holds the base (blightStep), no operations
 
   // Retreats commit for a bounded period. The operation cannot flip back into attack
   // on the next planning tick, and threat estimates use observed forces only.
@@ -493,17 +656,24 @@ function plan(game, civ) {
   const committed = owned.filter((u) => troopSet.has(u.id));
   const opposed = nearAny(enemy, committed, 5.5);
   // a Final Assault (a concentrated attack on an objective judged assailable) is only broken off at 2.4x
+  // round 3: strength judged by battleForce (armour against the weapons that can hurt it, posture), not attack x health
   const outmatched = committed.length >= 3 && opposed.length >= 3 &&
-    opposed.reduce((n, u) => n + force(u), 0) > committed.reduce((n, u) => n + force(u), 0) * (p.state === 'Final Assault' ? 2.4 : 1.85);
+    battleForce(game, opposed, committed) > battleForce(game, committed, opposed) * (p.state === 'Final Assault' ? 2.4 : 1.85);
   if (outmatched && !grid.any(home, 4)) {
     if ((p.state === 'Attacking' || p.state === 'Final Assault') && p.target) failed(game, p, p.target);
-    game.command(civ.id, { c: 'withdraw', units: committed.map((u) => u.id) });
-    objective(game, p, 'Recovering'); p.recoverUntil = game.time + 23;
+    // round 3: a broken squad keeps falling back on its own (an order would cancel the break)
+    game.command(civ.id, { c: 'withdraw', units: committed.filter((u) => !(u.brokenUntil > game.time)).map((u) => u.id) });
+    // Relaxed takes a long breather after a beaten attack (the player gets time to counter); the others regroup faster
+    objective(game, p, 'Recovering'); p.recoverUntil = game.time + (civ.difficulty === 'easy' ? 50 : 23);
     note(game, p, 'Withdrawing to repair and gather a mixed reinforcement force.');
     return;
   }
 
-  const defended = bases.find((s) => grid.any(s, civ.difficulty === 'easy' ? 4.8 : 6.3));
+  // round 3: a lone scout or an unarmed truck at a base no longer recalls the whole army (one buggy could pull an AI's
+  // army home, and the recall cost Standard its economy: Relaxed, with a smaller radius, out-teched it); it takes two
+  // armed ground units or one with real punch (a tank, an armoured car)
+  const raiders = (s, r) => { let n = 0, f = 0; for (const u of grid.near(s, r)) { const d = ACTION_UNITS[u.type]; if (d.atk > 0 && (!d.air || d.atk >= 20)) { n++; f += force(u); } } return n >= 2 || f >= 11; };
+  const defended = bases.find((s) => raiders(s, civ.difficulty === 'easy' ? 4.8 : 6.3));
   const enemiesNearHome = defended ? grid.near(defended, 7) : [];
   // A raid on a base that a large army can absorb is met by a proportional garrison while the main
   // operation continues; a real threat recalls everything.
@@ -545,14 +715,21 @@ function plan(game, civ) {
     }
     return;
   }
-  if (p.state === 'Defending') objective(game, p, 'Recovering');
+  if (p.state === 'Defending') { objective(game, p, 'Recovering'); p.repelledAt = game.time; }
   const attackCount = civ.difficulty === 'easy' ? 17 : 13;
-  const opening = civ.difficulty === 'easy' ? 360 : ['expert', 'brutal'].includes(civ.difficulty) ? 240 : 300;
+  const opening = civ.difficulty === 'easy' ? 420 : ['expert', 'brutal'].includes(civ.difficulty) ? 240 : 300;
+  const level = aiProfile(civ).skill.level || 0;
+  // round 3 (timed push, Hard+): an attack just beaten off at home is answered at once while the attacker is weak, if
+  // the army is still most of an attack force and at least the strongest force it has seen recently
+  const counterPush = level >= 2 && game.time - (p.repelledAt ?? -1e9) < 45 && owned.length >= attackCount * .8 && sumForce(owned) >= (p.enemyPeak || 0) * .9;
   // W2: closing out. From minute 12 with clear field superiority (a 24-strong army, 1.8x the strongest enemy force
   // seen recently), or past minute 16 with a 30-strong army, the AI stops expanding and commits to a Final Assault
   // on the weakest enemy headquarters, keeps feeding it reinforcements and stays on that target until it falls
   // (or the assault is beaten back).
-  const closing = game.time > 720 && (owned.length >= 24 && sumForce(owned) > Math.max(p.enemyPeak, 1) * 1.8 || game.time > 960 && owned.length >= 30);
+  // round 3 (no stalemates: 4 of 8 large-map AI matches were undecided at 25 min): the bar falls as the match ages, to a
+  // 22-strong army at parity from minute 19 and any 16-strong army from minute 23, so every match builds to a conclusion
+  const closing = game.time > 720 && (owned.length >= 24 && sumForce(owned) > Math.max(p.enemyPeak, 1) * 1.8 || game.time > 960 && owned.length >= 30 ||
+    game.time > 1140 && owned.length >= 22 && sumForce(owned) > (p.enemyPeak || 0) * .9 || game.time > 1380 && owned.length >= 16);
   const final = p.state === 'Final Assault';
   if (p.target && (p.failures >= (final ? 5 : 3) || game.time - p.progressAt > (final ? 150 : 85))) {
     if (p.state === 'Attacking' || final) failed(game, p, p.target);
@@ -562,9 +739,15 @@ function plan(game, civ) {
     objective(game, p, 'Recovering');
   }
   // (the region lookup only for sites chooseExpansion can take: a fresh region table costs a flood fill)
-  const expansion = chooseExpansion(game, civ, known.filter((s) => !s.hq && (s.owner < 0 || game.hostile(civ.id, s.owner)) && (s.id !== p.avoid || game.time > p.avoidUntil) &&
+  // round 2 (blight-sim): in the co-op Blight modes only settlements within 18 of the main base, which one army can hold
+  const nearOnly = game.horde && game.horde.mode !== 'versus' && game.horde.mode !== 'outbreak';
+  // Blight lane maps (2026-12-13): everything inside the gates is held ground (nearer the players' middle than any gate)
+  const lanes = nearOnly ? game.horde.lanes : null, inside = lanes?.length ? Math.min(...lanes.map((L) => Math.hypot(L.gx - game.horde.cx, L.gz - game.horde.cz))) - 4 : 0;
+  const heldGround = (s) => distance(s, home) < 18 || inside > 0 && Math.hypot(s.x - game.horde.cx, s.z - game.horde.cz) < inside;
+  const expansion = chooseExpansion(game, civ, known.filter((s) => !s.hq && (s.owner < 0 || game.hostile(civ.id, s.owner)) && (!nearOnly || heldGround(s)) && (s.id !== p.avoid || game.time > p.avoidUntil) &&
     canReach(game, { type: 'rifle_squad', x: home.x, z: home.z }, s)), home, enemy);
-  const rival = (id) => id >= 0 && game.hostile(civ.id, id) && game.civs[id]?.alive;
+  // 2026-12-12 (blight request): The Blight's civ (civ.horde) has no bases to plan operations against
+  const rival = (id) => id >= 0 && game.hostile(civ.id, id) && game.civs[id]?.alive && !game.civs[id].horde;
   const enemyBases = known.filter((s) => s.hq && rival(s.owner) && (s.id !== p.avoid || game.time > p.avoidUntil));
   // W2: a rival's capital that was never scouted is presumed to be held by that rival (start positions are known)
   for (const c of game.civs) {
@@ -582,7 +765,10 @@ function plan(game, civ) {
   const strikeForce = armyForce * .85;
   const defenceAt = (s) => garrisonAt(s) + defences.reduce((n, d) => n + (distance(d, s) < 6 ? (d.atk ?? 18) * 1.4 : 0), 0);
   const odds = (s) => strikeForce / Math.max(1, defenceAt(s) * 1.2);
-  const rank = (s) => distance(s, home) + (closing ? Math.min(40, defenceAt(s) / Math.max(1, strikeForce) * 30) + (enemyBases.filter((o) => o.owner === s.owner).length - 1) * 5 : 0) -
+  // round 3: Standard+ weighs how well held an objective is (and how close its owner is to elimination) at any time, not
+  // only when closing, so it goes for the weak rival rather than the nearest fortress
+  const rank = (s) => distance(s, home) + (closing ? Math.min(40, defenceAt(s) / Math.max(1, strikeForce) * 30) + (enemyBases.filter((o) => o.owner === s.owner).length - 1) * 5 :
+    level >= 1 ? Math.min(15, defenceAt(s) / Math.max(1, strikeForce) * 12) + (enemyBases.filter((o) => o.owner === s.owner).length - 1) * 2 : 0) -
     (s.id === p.target ? 12 : 0) + (p.failedAt?.[s.id] || 0) * 9 + defences.filter((d) => distance(d, s) < 6).length * 1.5;
   // perf: one rank per site (the comparator filtered the enemy and defence lists twice per comparison)
   const ranks = new Map(enemyBases.map((s) => [s, rank(s)]));
@@ -599,10 +785,18 @@ function plan(game, civ) {
   if (target && closing && assailable && p.state === 'Attacking' && enemyBases[0].id === target.id) objective(game, p, 'Final Assault', target.id);
   // Do not march into a defence that is visibly stronger than the army that would attack it.
   const garrison = enemyBases[0] ? garrisonAt(enemyBases[0]) : 0;
-  const canAssault = owned.length >= attackCount && game.time > opening && sumForce(owned) * .85 > garrison * 1.2;
+  // round 3 (difficulty separation: Relaxed beat Standard 14-0 in 2-player AI matches): Standard+ judges an unscouted
+  // objective by the strongest enemy force it has seen recently, not as empty, so it no longer throws its army at a
+  // defended headquarters at minute 7. The bar falls after minute 15. Relaxed keeps the old, readable mistake.
+  const expected = level >= 1 ? Math.max(garrison, (p.enemyPeak || 0) * (game.time < 900 ? .9 : .6)) : garrison;
+  const canAssault = owned.length >= (level >= 1 ? Math.max(attackCount, armyFloor(game)) : attackCount) && game.time > opening && sumForce(owned) * .85 > expected * 1.2 ||
+    counterPush && owned.length >= 8;
+  if (counterPush && !p.target && enemyBases.length && !p.pushNoted) { p.pushNoted = true; note(game, p, 'Counter-attack while the enemy regroups.'); }
+  if (!counterPush) p.pushNoted = false;
   if (!target) {
     if (expansion && (!closing || !assailable) && (bases.length < 3 || !canAssault || !enemyBases.length || closing)) objective(game, p, bases.length ? 'Expanding' : 'Recovering', expansion.id);
-    else if ((canAssault || closing) && enemyBases.length) objective(game, p, closing && assailable || enemyBases.length === 1 && owned.length >= 19 ? 'Final Assault' : 'Attacking', enemyBases[0].id);
+    else if ((canAssault || closing) && enemyBases.length) // round 3: Relaxed never all-ins before it is closing (it breaks off a losing attack at 1.85x, not 2.4x)
+      objective(game, p, closing && assailable || enemyBases.length === 1 && owned.length >= 19 && level >= 1 ? 'Final Assault' : 'Attacking', enemyBases[0].id);
     else if (game.time > 40) objective(game, p, 'Preparing');
     target = known.find((s) => s.id === p.target) || enemyBases.find((s) => s.presumed && s.id === p.target);
   }

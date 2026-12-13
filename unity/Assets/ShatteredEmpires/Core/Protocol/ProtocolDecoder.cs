@@ -59,16 +59,72 @@ namespace SE.Core.Protocol
             public void Return(char[] array) { if (array != null && free.Count < 8) free.Push(array); }
         }
 
+        /// <summary>
+        /// A TextReader over a rented char buffer (CP3-NET): messages decoded from the socket's UTF-8 bytes no longer
+        /// become a string first (a large snapshot was a 2-bytes-per-char string per message). One per thread.
+        /// </summary>
+        sealed class CharArrayReader : System.IO.TextReader
+        {
+            char[] a;
+            int pos, end;
+            public void Set(char[] chars, int length) { a = chars; pos = 0; end = length; }
+            public override int Peek() => pos < end ? a[pos] : -1;
+            public override int Read() => pos < end ? a[pos++] : -1;
+            public override int Read(char[] buffer, int index, int count)
+            {
+                int n = Math.Min(count, end - pos);
+                if (n <= 0) return 0;
+                Array.Copy(a, pos, buffer, index, n);
+                pos += n;
+                return n;
+            }
+        }
+        [ThreadStatic] static CharArrayReader utf8Reader;
+
         public static ServerMessage Decode(string text)
         {
             var sw = Stopwatch.StartNew();
-            var m = new ServerMessage { Bytes = text.Length };
             JObject o;
-            using (var reader = new JsonTextReader(new System.IO.StringReader(text)) { DateParseHandling = DateParseHandling.None, FloatParseHandling = FloatParseHandling.Double })
+            using (var tr = new System.IO.StringReader(text)) o = Load(tr);
+            return FromObject(o, text.Length, sw);
+        }
+
+        /// <summary>
+        /// Decode one message from UTF-8 bytes (a text frame, or the JSON part of a snap-bin-v1 frame) without building a
+        /// string: the bytes are decoded into a pooled char buffer that the JSON reader reads directly.
+        /// </summary>
+        public static ServerMessage Decode(byte[] utf8, int offset, int count)
+        {
+            var sw = Stopwatch.StartNew();
+            var reader = utf8Reader ??= new CharArrayReader();
+            var buffer = System.Buffers.ArrayPool<char>.Shared.Rent(Math.Max(16, count));   // UTF-8 never gives more chars than bytes
+            JObject o;
+            try
+            {
+                int n = System.Text.Encoding.UTF8.GetChars(utf8, offset, count, buffer, 0);
+                reader.Set(buffer, n);
+                o = Load(reader);
+            }
+            finally
+            {
+                reader.Set(null, 0);
+                System.Buffers.ArrayPool<char>.Shared.Return(buffer);
+            }
+            return FromObject(o, count, sw);
+        }
+
+        static JObject Load(System.IO.TextReader input)
+        {
+            using (var reader = new JsonTextReader(input) { DateParseHandling = DateParseHandling.None, FloatParseHandling = FloatParseHandling.Double, CloseInput = false })
             {
                 if (!LegacyDecode) { reader.PropertyNameTable = names ??= new InternTable(); reader.ArrayPool = chars ??= new CharPool(); }
-                o = JObject.Load(reader, LoadSettings);
+                return JObject.Load(reader, LoadSettings);
             }
+        }
+
+        static ServerMessage FromObject(JObject o, int bytes, Stopwatch sw)
+        {
+            var m = new ServerMessage { Bytes = bytes };
             m.Raw = o;
             m.T = Str(o["t"], "");
             m.Rid = Int(o["rid"], -1);
@@ -255,6 +311,23 @@ namespace SE.Core.Protocol
                         if (point is JArray p && p.Count >= 2) route.Add(new WorldPoint(Float(p[0]), Float(p[1])));
                     s.WorldPaths[id] = route.ToArray();
                 }
+            // Scale Phase 2 (snap-compact-v1): motion-only unit changes and route-preview trims (server/delta.js)
+            if (o["um"] is JArray moves && moves.Count >= 7)
+            {
+                var flat = new double[moves.Count - moves.Count % 7];
+                for (int k = 0; k < flat.Length; k++)
+                {
+                    var v = moves[k];
+                    flat[k] = v.Type == JTokenType.Integer ? (long)v : v.Type == JTokenType.Float ? (double)v : 0d;
+                }
+                s.Moves = flat;
+            }
+            if (o["wpt"] is JObject trims)
+            {
+                s.WorldPathTrims = new Dictionary<int, int>(trims.Count);
+                foreach (var t in trims.Properties())
+                    if (int.TryParse(t.Name, NumberStyles.Integer, CultureInfo.InvariantCulture, out int id)) s.WorldPathTrims[id] = Int(t.Value);
+            }
             if (o["sites"] is JArray sites)
             {
                 s.Objectives = Sites(sites, s.Time);
@@ -306,6 +379,7 @@ namespace SE.Core.Protocol
                         Altitude = Float(e["y"]), Bursts = Floats(e["p"]),
                         Grenade = Int(e["gr"]) == 1, Rocket = Int(e["rk"]) == 1, Marksman = Int(e["mk"]) == 1, Armoured = Int(e["ar"]) == 1,
                         BurstRound = Int(e["bu"]), Tow = Int(e["tw"]) == 1,
+                        ArmourResult = Int(e["ar"]), DeathVariant = Int(e["dv"]),
                     };
                 }
             }
@@ -331,6 +405,14 @@ namespace SE.Core.Protocol
                 s.Econ = econ;
                 s.Fieldworks = o["fw"];
                 s.Battlefield = o["bf"] as JObject;
+                s.StrategicMissiles = o["ms"] as JArray; s.FalloutZones = o["fz"] as JArray;   // nuke pass 2026-12-13
+                if (o["bridges"] is JArray bridges)   // roads art 2026-12-13: [a, b, type, cond]; keep the damaged ones
+                {
+                    var damaged = new List<int>();
+                    foreach (var token in bridges)
+                        if (token is JArray e && e.Count >= 4) { int cond = Int(e[3]); if (cond > 0 && cond < 50) { damaged.Add(Int(e[0])); damaged.Add(Int(e[1])); } }
+                    s.DamagedBridges = damaged.ToArray();
+                }
                 s.Trenches = WorldRecordDecoder.Trenches(s.Fieldworks);
                 if (s.Trenches != null && o["trenchWorld"] is JArray trenchWorld)
                 {

@@ -13,12 +13,17 @@ namespace SE.Runtime.Cities
             if (activityBoxes == null)
             {
                 var bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f);
+                // the dish mesh is built lazily by the first CreateCell; Animate runs from the first frame, before any
+                // structure has made a cell, so it built its dish batch on a null mesh and threw ArgumentNullException:
+                // mesh from Draw once a dish came into view (motion agent, 2026-12-12)
+                if (satelliteDish == null) satelliteDish = WorldMeshes.SatelliteDish();
                 activityBoxes = new InstanceBatch(MeshKit.Box, RenderResources.Instanced, 512) { Bounds = bounds };
                 activityRotors = new InstanceBatch(MilitaryMeshes.Rotor, RenderResources.Instanced, 64) { Bounds = bounds };
                 activityDishes = new InstanceBatch(satelliteDish, RenderResources.Instanced, 32) { Bounds = bounds };
             }
             activityBoxes.Clear(); activityRotors.Clear(); activityDishes.Clear();
             AnimateTurrets(time);   // turret heads draw at every zoom, before the close-range cut below
+            AnimateSiloDoors();     // so do the silo blast doors (CityRenderer.SiloDoors.cs)
             float windSpeed = math.clamp(math.length(wind), .1f, 3f);
             var direction = math.normalizesafe(new float2(wind.x, wind.z), new float2(1, .3f));
             float flagYaw = math.atan2(-direction.y, direction.x);

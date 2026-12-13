@@ -13,12 +13,18 @@ namespace SE.Runtime.Effects
     /// it, and the CPU samples the same interpolation for audio, notices and the minimap.
     /// The textures are rewritten only when a new snapshot arrives; per frame only five shader globals change.
     /// </summary>
+    /// <remarks>A second pair (_SE_WxPrev2/_SE_WxNext2, SECommon SE_WeatherAt2) carries r fog, g cold (snow falls), b lying
+    /// snow cover, a unused, with the same blend and advection.</remarks>
     public sealed class WeatherField : IDisposable
     {
         static readonly int PrevId = Shader.PropertyToID("_SE_WxPrev"), NextId = Shader.PropertyToID("_SE_WxNext"),
+            Prev2Id = Shader.PropertyToID("_SE_WxPrev2"), Next2Id = Shader.PropertyToID("_SE_WxNext2"),
             ParamsId = Shader.PropertyToID("_SE_WxParams"), ScaleId = Shader.PropertyToID("_SE_WxScale"), AdvectId = Shader.PropertyToID("_SE_WxAdvect");
 
-        Texture2D prevTex, nextTex;
+        /// <summary>The field the presenter updated last (Atmosphere reads the camera's weather from it, so the light follows the same eased, advected field the shaders draw).</summary>
+        public static WeatherField Current { get; private set; }
+
+        Texture2D prevTex, nextTex, prevTex2, nextTex2;
         Color32[] px = Array.Empty<Color32>();
         WeatherState prev, next;
         int version = int.MinValue, revision = -1;
@@ -49,6 +55,7 @@ namespace SE.Runtime.Effects
         public void Update(WeatherState wx, int wxRevision, int w, int h, float gridPeriod, float gridDepth, float time, float intensity)
         {
             mapW = w; mapH = h; period = Mathf.Max(1f, gridPeriod); depth = Mathf.Max(1f, gridDepth);
+            Current = this;
             if (wx == null || wx.CellsW <= 0 || wx.CellsH <= 0)
             {
                 if (next != null) { prev = next = null; version = int.MinValue; }
@@ -70,7 +77,9 @@ namespace SE.Runtime.Effects
                 Upload(first);
             }
             revision = wxRevision;
-            Blend = receivedAt < 0 ? 1f : Mathf.Clamp01((time - receivedAt) / Mathf.Max(.5f, interval));
+            // the blend completes a little before the next snapshot is due, so a snapshot arriving early (jitter)
+            // restarts from a finished blend instead of jumping from a half-done one
+            Blend = receivedAt < 0 ? 1f : Mathf.Clamp01((time - receivedAt) / Mathf.Max(.5f, interval * .9f));
             // the server's prevailing flow per step (weather.js step: vx, vy in cells)
             float spd = .25f + next.WindSpeed * .55f;
             StepCells = new Vector2(Mathf.Cos(next.WindAngle) * spd, Mathf.Sin(next.WindAngle) * spd * .6f);
@@ -86,28 +95,34 @@ namespace SE.Runtime.Effects
             int cw = next.CellsW, ch = next.CellsH, n = cw * ch;
             if (nextTex == null || nextTex.width != cw || nextTex.height != ch)
             {
-                Destroy(ref prevTex); Destroy(ref nextTex);
+                Destroy(ref prevTex); Destroy(ref nextTex); Destroy(ref prevTex2); Destroy(ref nextTex2);
                 prevTex = Make(cw, ch, "SE weather prev"); nextTex = Make(cw, ch, "SE weather next");
+                prevTex2 = Make(cw, ch, "SE weather prev 2"); nextTex2 = Make(cw, ch, "SE weather next 2");
                 first = true;
             }
             if (px.Length != n) px = new Color32[n];
-            if (first) { Fill(prev, prevTex); Fill(next, nextTex); }
+            if (first) { Fill(prev, prevTex, false); Fill(next, nextTex, false); Fill(prev, prevTex2, true); Fill(next, nextTex2, true); }
             else
             {
                 // the previous "next" becomes "prev" without re-uploading it
                 var t = prevTex; prevTex = nextTex; nextTex = t;
-                Fill(next, nextTex);
+                t = prevTex2; prevTex2 = nextTex2; nextTex2 = t;
+                Fill(next, nextTex, false); Fill(next, nextTex2, true);
             }
             Shader.SetGlobalTexture(PrevId, prevTex);
             Shader.SetGlobalTexture(NextId, nextTex);
+            Shader.SetGlobalTexture(Prev2Id, prevTex2);
+            Shader.SetGlobalTexture(Next2Id, nextTex2);
             Revision++;
         }
 
-        void Fill(WeatherState s, Texture2D tex)
+        void Fill(WeatherState s, Texture2D tex, bool second)
         {
             int n = s.CellsW * s.CellsH;
-            for (int i = 0; i < n; i++)
-                px[i] = new Color32(B(s.Cloud, i), B(s.Rain, i), B(s.Storm, i), B(s.Wet, i));
+            if (second)
+                for (int i = 0; i < n; i++) px[i] = new Color32(B(s.Fog, i), B(s.Snow, i), B(s.SnowCover, i), 0);
+            else
+                for (int i = 0; i < n; i++) px[i] = new Color32(B(s.Cloud, i), B(s.Rain, i), B(s.Storm, i), B(s.Wet, i));
             tex.SetPixels32(px);
             tex.Apply(false, false);
         }
@@ -122,9 +137,13 @@ namespace SE.Runtime.Effects
         static void Destroy(ref Texture2D t) { if (t != null) UnityEngine.Object.Destroy(t); t = null; }
 
         // ------------------------------------------------------------------ CPU sampling (same as the shaders)
-        public enum Channel { Cloud, Rain, Storm, Wet }
+        public enum Channel { Cloud, Rain, Storm, Wet, Fog, Snow, SnowCover }
 
-        static byte[] Field(WeatherState s, Channel c) => c == Channel.Cloud ? s.Cloud : c == Channel.Rain ? s.Rain : c == Channel.Storm ? s.Storm : s.Wet;
+        static byte[] Field(WeatherState s, Channel c) => c switch
+        {
+            Channel.Cloud => s.Cloud, Channel.Rain => s.Rain, Channel.Storm => s.Storm, Channel.Wet => s.Wet,
+            Channel.Fog => s.Fog, Channel.Snow => s.Snow, _ => s.SnowCover,
+        };
 
         /// <summary>The shown (interpolated, advected) value at a map position (x east, z south), 0..1.</summary>
         public float Sample(Channel c, float mapX, float mapZ)
@@ -182,6 +201,10 @@ namespace SE.Runtime.Effects
             return At(next.Storm, cy * next.CellsW + cx);
         }
 
-        public void Dispose() { Destroy(ref prevTex); Destroy(ref nextTex); }
+        public void Dispose()
+        {
+            Destroy(ref prevTex); Destroy(ref nextTex); Destroy(ref prevTex2); Destroy(ref nextTex2);
+            if (Current == this) Current = null;
+        }
     }
 }

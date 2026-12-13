@@ -16,7 +16,17 @@ namespace SE.Net
     {
         public const int Protocol = 2;
         /// <summary>econ-delta-v1 (Pass 4): sites, buildings and battlefield as versioned keyed deltas (ClientSession applies them).</summary>
-        public static readonly string[] WantCaps = { "geo", "udelta", "action-rts", "ring-cities-v1", "econ-delta-v1" };
+        /// <summary>snap-compact-v1 (Scale Phase 2): motion-only unit deltas 'um', route trims 'wpt', camera interest (<see cref="SendView"/>).</summary>
+        /// <summary>snap-bin-v1 (client phase 3, docs/performance/PROTOCOL.md §2): snapshots as one binary frame (JSON part + varint unit section).</summary>
+        public static readonly string[] WantCaps = { "geo", "udelta", "action-rts", "ring-cities-v1", "econ-delta-v1", "snap-compact-v1", "snap-bin-v1" };
+        /// <summary>The same without snap-bin-v1 (-perf-legacy snapbin, set by the runtime before connecting).</summary>
+        static readonly string[] WantCapsNoBinary = { "geo", "udelta", "action-rts", "ring-cities-v1", "econ-delta-v1", "snap-compact-v1" };
+        public const string CompactCap = "snap-compact-v1", BinaryCap = "snap-bin-v1";
+        /// <summary>Leave snap-bin-v1 out of the hello (A/B runs: -perf-legacy snapbin).</summary>
+        public static bool LegacyNoBinary;
+        /// <summary>The server agreed to binary snapshot frames on this connection.</summary>
+        public bool BinarySnapshots => Array.IndexOf(Capabilities, BinaryCap) >= 0;
+        double resyncSentAt = -10.0;
         public const string ClientName = "unity-native/0.1";
 
         public enum Status { Idle, Connecting, Open, Ready, Closed, Retrying }
@@ -90,10 +100,17 @@ namespace SE.Net
                 {
                     SetState(Status.Open);
                     retry = 0;
-                    SendRaw(new JObject { ["t"] = "hello", ["proto"] = Protocol, ["caps"] = new JArray(WantCaps), ["client"] = ClientName,
+                    SendRaw(new JObject { ["t"] = "hello", ["proto"] = Protocol, ["caps"] = new JArray(LegacyNoBinary ? WantCapsNoBinary : WantCaps), ["client"] = ClientName,
                         ["build"] = ClientBuild, ["version"] = ClientVersion, ["platform"] = ClientPlatform }, true);
                 }
                 link.Drain(OnMessage, budgetMs);
+                // snap-bin-v1 (PROTOCOL.md §2.7): the receive loop dropped a frame or skipped records for units it does not
+                // hold; ask once (at most every 2 s) for the keyed fields whole (the unit section heals by its FULL refresh)
+                if (link.TakeResyncRequest() && State == Status.Ready && now - resyncSentAt > 2.0)
+                {
+                    resyncSentAt = now;
+                    Command(new JObject { ["c"] = "resync" });
+                }
                 if (State == Status.Ready && now - pingAt > 2.0)
                 {
                     pingAt = now;
@@ -205,6 +222,16 @@ namespace SE.Net
             int rid = Commands.Register(command, callback, clock());
             Send(new JObject { ["t"] = "obsCmd", ["rid"] = rid, ["cmd"] = command });
             return rid;
+        }
+
+        /// <summary>Scale Phase 2: the player's camera rect on the ground (world units, server map coordinates) for snapshot
+        /// interest (server/delta.js). Fire and forget: no request id, no reply, never queued; only when the server
+        /// negotiated snap-compact-v1. Players only: a spectator's commands go through <see cref="ObserverCommand"/>.</summary>
+        public void SendView(float x, float z, float halfWidth, float halfHeight)
+        {
+            if (State != Status.Ready || Array.IndexOf(Capabilities, CompactCap) < 0) return;
+            var cmd = new JObject { ["c"] = "view", ["x"] = Math.Round(x, 1), ["z"] = Math.Round(z, 1), ["hw"] = Math.Round(halfWidth, 1), ["hh"] = Math.Round(halfHeight, 1) };
+            link.Send(new JObject { ["t"] = "cmd", ["cmd"] = cmd }.ToString(Formatting.None), false);
         }
 
         void SendRaw(JObject o, bool high) => link.Send(o.ToString(Formatting.None), high);

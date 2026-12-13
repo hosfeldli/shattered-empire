@@ -1,4 +1,8 @@
 import { LEGACY_RULESET, nativeRules, validateRuleset, normalizeNativeCiv, nativeDefinitions, tempo, movementRate, techEnabled, timedWorks, REMOVED_COMMANDS } from './rulesets.js';
+import { lateFields } from './lateFields.js';
+// round 5: civ fields set later in a match (makeCiv declares them mutable: one hidden class per civ all match). undefined
+// is not saved (JSON) and reads as absent; a restored civ is built by makeCiv too, so its key order (stateHash) is the same.
+const CIV_LATE = Object.freeze(['underAttackAt', 'buildingsLost', 'buildingsBuilt', 'bfHealAt', 'catchUp', 'evSeq', 'godTouches', 'godNav', 'urbanVer', 'wxVer']);
 import { rivalIntel } from './rivals.js';
 // Authoritative match simulation. One Game per match; clients only send intents.
 import { Scheduler } from './scheduler.js';
@@ -113,7 +117,7 @@ const AUTO_TECH_ORDER = (() => {
 })();
 
 export class Game {
-  constructor({ id, seed = (Math.random() * 2 ** 31) | 0, slots, rebels = true, restore = null, style = null, ruleset = LEGACY_RULESET, map = null, sketch = null }) {
+  constructor({ id, seed = (Math.random() * 2 ** 31) | 0, slots, rebels = true, restore = null, style = null, ruleset = LEGACY_RULESET, map = null, sketch = null, mapGen = null }) {
     this.id = id;
     this.ruleset = validateRuleset(ruleset);
     this.seed = seed;
@@ -122,7 +126,7 @@ export class Game {
     this.defs = { ...GAME_DEFS, RESOURCE_INFO, PLACE_INFO, SITE_HINT, LEDGER_CATS, AIR_STATES, MISSIONS, PATH_FAIL, PATH_FAIL_CODES, LEVELS: { max: MAX_LEVEL, jobs: LEVEL_JOBS, out: LEVEL_OUT, age: LEVEL_AGE, tiers: CITY_TIERS }, CITY_STATES, REBUILD_COST, BRIDGE_CLASSES, MISSILE: { cost: MISSILE.cost, build: MISSILE.build, store: MISSILE.store, range: MISSILE.range } };
     if (nativeRules(this)) this.defs = nativeDefinitions(this.defs, this.ruleset);
     this.rng = mulberry32(seed ^ 0x9e3779b9);
-    this.world = new World(seed, { style, map, sketch });
+    this.world = new World(seed, { style, map, sketch, mapGen });   // mapGen: a random map's generation options (procMaps.js)
     this.world.generate(slots.length);
     this.roads = new RoadNet(this.world);
     this.time = 0; this.tickN = 0; this.nextId = 1; this.stats = { pathFail: 0, deadlocks: 0 };
@@ -158,7 +162,7 @@ export class Game {
   }
 
   makeCiv(id, slot) {
-    return {
+    return lateFields({
       id, name: slot.name || CIV_NAMES[id % CIV_NAMES.length], leader: slot.leader || (slot.human ? 'Player' : 'AI'), color: CIV_COLORS[id % CIV_COLORS.length],
       human: !!slot.human, isAI: !slot.human, isRebel: false, personality: resolvePersonality(slot.personality,id), difficulty: DIFFICULTY[slot.difficulty] ? slot.difficulty : 'normal', fairPlay: slot.fairPlay !== false, diffProfile: 'v2',
       alive: true, connected: false, token: null,
@@ -169,7 +173,7 @@ export class Game {
       knownVer: new Uint16Array(N), knownOwner: new Int8Array(N).fill(-2), visible: new Uint8Array(N), detect: new Uint8Array(N), supply: new Uint8Array(N), airSupply: new Uint8Array(N),
       explored: new Uint8Array(N), lastOwner: new Int8Array(N).fill(-2), knownCities: new Map(), battlefieldMemory: new Map(), intel: {},
       visKey: '', proposals: [], wonder: null, armies: new Map(), cmdlog: [],
-    };
+    }, CIV_LATE);
   }
 
   setupStart(civ, tile) {
@@ -817,6 +821,13 @@ export class Game {
   // Per-viewer snapshots. A viewer is a civ (fog-filtered) or the spectator (whole map, or a
   // followed civ's fog). Each viewer keeps its own "already sent" tile versions.
   snapshots(onlyCiv = null, econFlag = undefined, skip = null) {
+    // Scale Phase 2: within one call nothing in the simulation moves, so per-unit wire records can be built once and
+    // shared by every viewer (ActionGame.unitSnapshot); the share lives only for this call
+    this.snapShare = { list: null, bld: new Map() };   // list: ActionGame.snapList (round 4)
+    try { return this.snapshotsInner(onlyCiv, econFlag, skip); } finally { this.snapShare = null; }
+  }
+
+  snapshotsInner(onlyCiv, econFlag, skip) {
     const out = [];
     const full = onlyCiv !== null;
     const econ = econFlag ?? (this.tickN % 10 === 0 || full);
@@ -825,7 +836,9 @@ export class Game {
       if (full ? civ.id !== onlyCiv : !civ.connected) continue;
       if (!full && skip && skip.has(civ.id)) continue;            // backed-up connection: hold, keep deltas
       const catchUp = !full && civ.catchUp; if (catchUp) civ.catchUp = false;
-      out.push([civ.id, this.viewerSnapshot(civ, { civ, vis: civ.visible, explored: civ.explored, god: false }, full, econ || catchUp)]);
+      // flat: this viewer's encoder is binary (worker.js game.flatViewers): flat quantised route previews (ActionGame 'wpq')
+      // soa: the viewer's unit section is encoded on the snapshot thread (game.soaViewers: worker.js / snapPipeline.js)
+      out.push([civ.id, this.viewerSnapshot(civ, { civ, vis: civ.visible, explored: civ.explored, god: false, flat: !!this.flatViewers?.has(civ.id), soa: !!this.soaViewers?.has(civ.id) }, full, econ || catchUp)]);
     }
     if (!full && this.observer && this.observer.connected && !(skip && skip.has(-2))) {
       const catchUp = !!this.observer.catchUp; if (catchUp) this.observer.catchUp = false;   // a resync / drained connection
@@ -850,7 +863,8 @@ export class Game {
     const o = this.setObserver();
     const civ = this.civs[o.follow];
     if (!this.allSeen) this.allSeen = new Uint8Array(N).fill(1);
-    const view = o.fog ? { civ, vis: civ.visible, explored: civ.explored, god: false, known: o, observer: true } : { civ, vis: this.allSeen, explored: this.allSeen, god: true, known: o, observer: true };
+    const flat = !!this.flatViewers?.has(-2), soa = !!this.soaViewers?.has(-2);
+    const view = o.fog ? { civ, vis: civ.visible, explored: civ.explored, god: false, known: o, observer: true, flat, soa } : { civ, vis: this.allSeen, explored: this.allSeen, god: true, known: o, observer: true, flat, soa };
     return this.viewerSnapshot(civ, view, full, econ);
   }
 
@@ -887,14 +901,35 @@ export class Game {
     // versions move only through world.touch() and owners with a touch() (action) or a navVersion bump (legacy
     // economy), so while neither counter moved since the last god-view scan nothing can have changed: skip the N loop.
     const unchanged = view.god && !full && k.knownStab === true && k.godTouches === w.touches && k.godNav === this.navVersion;
-    if (!unchanged) for (let i = 0; i < N; i++) {
+    const scanTile = (i) => {
       const lost = k.knownOwner[i] === civ.id && w.owner[i] !== civ.id;
-      if (!vis[i] && !(full && explored[i]) && !lost) continue;
+      if (!vis[i] && !(full && explored[i]) && !lost) return;
       if (k.knownVer[i] !== w.ver[i] || k.knownOwner[i] !== w.owner[i] || (stabOK && k.knownStab !== true)) {
         k.knownVer[i] = w.ver[i]; k.knownOwner[i] = w.owner[i];
         tiles.push(tileRecord(w, i, stabOK, this.roads.packTile(i), this.ruins.has(i)));
       }
-    }
+    };
+    // Scale Phase 2 (perf): every viewer scanned all N tiles every round (a third of snapshot build at 8 players on a
+    // 256 map). A tile goes out when it is in view (or lost) and its version or owner moved since this viewer last got
+    // it. Between two rounds that can only be (a) a tile touched since (world.touchRing; in the action ruleset every
+    // version and owner change goes through world.touch) or (b) a tile that came into view since (the visibility
+    // pass's turned-on list, st.on). So, while this viewer's last scan saw the previous visibility pass or the current
+    // one and the ring still holds every touch since, only those tiles are checked; anything else (first or full
+    // sync, stability turned on, a skipped round, a sandbox / tutorial override, the legacy ruleset) scans all N, as before.
+    const scans = this.tileScans ??= new WeakMap();
+    let sc = scans.get(k);
+    if (!sc) scans.set(k, sc = { touches: -1, st: null, gen: -1 });
+    const st = view.god ? null : this.visViewOf?.get(civ.id) ?? null;
+    let partial = false;
+    if (!full && !unchanged && this.visViewOf && (!stabOK || k.knownStab === true) && w.touchRing && sc.touches >= 0 && w.touches - sc.touches <= w.touchRing.length)
+      partial = view.god ? sc.st === null : st !== null && sc.st === st && (sc.gen === st.gen || sc.gen === st.gen - 1);
+    if (unchanged) { /* nothing can have changed */ }
+    else if (partial) {
+      const ring = w.touchRing, mask = ring.length - 1;
+      for (let n = sc.touches; n < w.touches; n++) scanTile(ring[n & mask]);
+      if (st && sc.gen !== st.gen) for (let j = 0; j < st.on.length; j++) scanTile(st.on[j]);
+    } else for (let i = 0; i < N; i++) scanTile(i);
+    sc.touches = w.touches; sc.st = st; sc.gen = st ? st.gen : -1;
     if (stabOK) k.knownStab = true;
     if (view.god) { k.godTouches = w.touches; k.godNav = this.navVersion; } else k.godTouches = -1;
     // combat events since this viewer's last delivery (a fresh view starts from now)
@@ -903,7 +938,12 @@ export class Game {
     k.evSeq = this.eventSeq;
     let visB64;
     // the god view's bitmap is all ones and never changes: pack it once per (re)start, not every round
-    const key = view.god && k.visKey === GOD_VIS ? GOD_VIS : packBits(vis).toString('base64');
+    // Scale Phase 2: a team's bitmap is packed once per visibility pass and shared by its members' viewers (st is set only
+    // where civ.visible is exactly the team buffer)
+    let key;
+    if (view.god && k.visKey === GOD_VIS) key = GOD_VIS;
+    else if (st) { if (st.b64Gen !== st.gen) { st.b64 = packBits(st.vb).toString('base64'); st.b64Gen = st.gen; } key = st.b64; }
+    else key = packBits(vis).toString('base64');
     if (key !== k.visKey) { k.visKey = view.god ? GOD_VIS : key; visB64 = key; }
     const msg = { t: 's', time: +this.time.toFixed(1), tick: this.tickN, ...this.unitSnapshot(civ, view) };
     if (ev.length) msg.ev = ev;

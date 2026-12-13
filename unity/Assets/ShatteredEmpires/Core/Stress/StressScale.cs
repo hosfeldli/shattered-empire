@@ -323,7 +323,8 @@ namespace SE.Core.Stress
             // about 25 shots a second per 1,000 units (the old stress scene's rate), only between units within range
             fireAt -= dt;
             float interval = .04f * 1000f / Math.Max(1000, units.Count);
-            var dead = new List<int>();
+            var dead = deadScratch;   // B5: reused (was a new list every frame)
+            dead.Clear();
             while (fireAt <= 0)
             {
                 fireAt += interval;
@@ -419,31 +420,67 @@ namespace SE.Core.Stress
         }
 
         // ------------------------------------------------------------------ wire
+        /// <summary>
+        /// B5 (client phase 3): unit records go out as a pooled snap-bin-v1 unit section (<see cref="BinaryUnitSection"/>:
+        /// full records when owner / hp changed or on a FULL frame, motion records otherwise), as the live client receives
+        /// them by default, instead of fresh arrays of every changed record five times a second (several MB of garbage a
+        /// second at 8,000 units, which the benchmark then measured as GC). -perf-legacy snapbin restores the JSON shape.
+        /// </summary>
+        public static bool LegacyJsonUnits;
+        readonly List<UnitWire> unitScratch = new List<UnitWire>();
+        readonly HashSet<int> nowScratch = new HashSet<int>();
+        readonly List<int> goneScratch = new List<int>(), deadScratch = new List<int>();
+        readonly Dictionary<int, long> sentState = new Dictionary<int, long>();
+
         SnapshotMessage Snapshot()
         {
             tick += 2;
             bool full = snapshots++ % 50 == 0;
             var msg = new SnapshotMessage { Time = time, Tick = tick, Delta = !full };
-            var list = new List<UnitWire>(full ? units.Count : units.Count / 2);
-            var now = new HashSet<int>();
+            var bin = LegacyJsonUnits ? null : BinaryUnitSection.Rent();
+            if (bin != null) bin.Full = full;
+            var list = bin != null ? bin.Units : unitScratch;
+            list.Clear();
+            var now = nowScratch;
+            now.Clear();
             foreach (var u in units)
             {
                 now.Add(u.Id);
                 long key = unchecked((((long)(u.X * 50) * 65537 + (long)(u.Z * 50)) * 131 + u.Hp) * 7 + u.Owner);
-                if (!full && sentKey.TryGetValue(u.Id, out long old) && old == key) continue;
+                bool known = sentKey.TryGetValue(u.Id, out long old);
+                if (!full && known && old == key) continue;
                 sentKey[u.Id] = key;
+                long state = (long)u.Hp * 64 + u.Owner;
+                bool sameState = sentState.TryGetValue(u.Id, out long oldState) && oldState == state;
+                sentState[u.Id] = state;
+                int tile = g.TileAt(u.X, u.Z);
+                if (bin != null && !full && known && sameState)
+                {
+                    // only the motion changed: a motion record, as snap-bin-v1 sends it
+                    bin.Moves.Add(new BinaryMove { Id = u.Id, Tile = tile, X = u.X, Z = u.Z, Yaw = u.Yaw, Vx = u.Vx, Vz = u.Vz, Altitude = u.Air ? 1.4f : 0 });
+                    continue;
+                }
                 list.Add(new UnitWire
                 {
-                    Id = u.Id, Owner = u.Owner, Type = u.Type, Tile = g.TileAt(u.X, u.Z), Next = -1, Hp = u.Hp, Supply = 100, AirState = u.Air ? 2 : -1,
+                    Id = u.Id, Owner = u.Owner, Type = u.Type, Tile = tile, Next = -1, Hp = u.Hp, Supply = 100, AirState = u.Air ? 2 : -1,
                     AirMission = -1, AirMissionTile = -1, Fuel = -1,
                     Motion = new WorldMotion { Present = true, X = u.X, Z = u.Z, Yaw = u.Yaw, Vx = u.Vx, Vz = u.Vz, Altitude = u.Air ? 1.4f : 0, Men = -1 },
                 });
             }
-            var gone = new List<int>();
+            var gone = goneScratch;
+            gone.Clear();
             foreach (var id in sentKey.Keys) if (!now.Contains(id)) gone.Add(id);
-            foreach (var id in gone) sentKey.Remove(id);
-            if (!full) msg.Gone = gone.ToArray();
-            msg.Units = list.ToArray();
+            foreach (var id in gone) { sentKey.Remove(id); sentState.Remove(id); }
+            if (bin != null)
+            {
+                if (!full) bin.Gone.AddRange(gone);
+                msg.Binary = bin;   // UnitStore.Apply reads the section and returns it to the pool
+            }
+            else
+            {
+                if (!full) msg.Gone = gone.ToArray();
+                msg.Units = list.ToArray();
+            }
             if (pending.Count > 0) { msg.Events = pending.ToArray(); pending.Clear(); }
             if (full) msg.Objectives = sites.ToArray();
             econAt -= .2f;

@@ -415,8 +415,29 @@ namespace SE.Runtime.UI
             var dom = Econ?["dominance"] as JArray;
             int team = dom != null && dom.Count >= 2 ? ProtocolDecoder.Int(dom[0], -1) : -1;
             int left = team >= 0 ? Mathf.Max(0, ProtocolDecoder.Int(dom[1])) : -1;
+            // 2026-12-13 (nuke pass): with no domination countdown the banner counts down the nearest strategic strike this
+            // player can see (ours, or one inbound on forces of ours: econ `ms`, ClientSession.StrategicMissiles)
+            int nukeLeft = -1; bool nukeOurs = false;
+            if (team < 0 && session.StrategicMissiles != null)
+                foreach (var m in session.StrategicMissiles)
+                {
+                    int s = Mathf.CeilToInt(Mathf.Max(0f, ProtocolDecoder.Float(m["left"]) - (Time.time - session.StrategicAt)));
+                    if (s > 0 && (nukeLeft < 0 || s < nukeLeft)) { nukeLeft = s; nukeOurs = ProtocolDecoder.Int(m["o"], -1) == session.CivId; }
+                }
+            if (nukeLeft > 0) { team = -2 - (nukeOurs ? 1 : 0); left = nukeLeft; }
             if (team == shownDomTeam && left == shownDomSeconds) return;
             shownDomTeam = team; shownDomSeconds = left;
+            if (team <= -2)
+            {
+                dominanceTitle.text = nukeOurs ? $"STRATEGIC MISSILE IN FLIGHT · IMPACT IN 0:{left:00}" : $"NUCLEAR STRIKE INBOUND · IMPACT IN 0:{left:00}";
+                dominanceText.text = nukeOurs ? "Keep your own forces out of the marked blast zone" : "Scatter out of the red zone, shelter troops in bunkers, or bring air defence under its path";
+                dominanceBanner.EnableInClassList("se-dominance--ours", nukeOurs);
+                dominanceBanner.EnableInClassList("se-dominance--enemy", !nukeOurs);
+                UiKit.Show(dominanceBanner);
+                focusPill.style.top = 116;
+                root.EnableInClassList("se-hud--dominance", true);
+                return;
+            }
             if (team < 0)
             {
                 UiKit.Hide(dominanceBanner);
@@ -891,12 +912,19 @@ namespace SE.Runtime.UI
             if (SettingsView.Capturing) return;
             // 2. the commander consumed it this frame (tool, battle line)
             if (commander.EscapeFrame == Time.frameCount) return;
+            // the Blight end card (Horde/HordeHud.cs): Escape is Continue (the summary follows)
+            if (pauseDimmer == null && SE.Runtime.Horde.HordeHud.CloseEndCard(root)) return;
+            // the post-match summary (Hud.PostMatch.cs): Escape is "Keep watching"
+            if (postMatch != null && postMatch.parent != null && pauseDimmer == null) { UiKit.HideAndRemove(postMatch); postMatch = null; return; }
             // (the commander runs after the HUD: a running tool or battle line is its Escape this frame)
             if (pauseDimmer == null && (commander.Current != Session.Commander.Mode.Select || commander.DrawingLine)) return;
             // 3. pause menu: back one page, at the root resume
             if (pauseDimmer != null) { PopPause(); return; }
             // 4. a pinned or hovered breakdown / observer popover
             if (popover != null && UiKit.IsShown(popover)) { ClosePopover(); return; }
+            // 4b. the hidden interface comes back, then the event log closes (Hud.Navigation.cs)
+            if (hudHidden) { SetHudHidden(false); return; }
+            if (CloseEventLog() || CloseMinimapFilters()) return;
             // 5. picker → sub-ring → armed defense bar → wheel (Hud.Base.cs)
             if (session.ActionRts && CloseCommandContext()) return;
             // 6. a legacy side panel

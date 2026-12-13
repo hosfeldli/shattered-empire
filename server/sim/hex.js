@@ -93,6 +93,14 @@ export function disk(center, rad) {
   return res;
 }
 
+/** Scale Phase 2: disk()'s cached [dq, dr] offsets for this centre's row parity (the same list, same order). Callers
+ *  apply them as disk() does: `q0 + dq, r0 + dr`, kept when inBounds, index idx(q, r). Not to be mutated. */
+export function diskOffsets(center, rad) {
+  const key = rad * 2 + (rOf(center) & 1);
+  if (!diskCache.has(key)) disk(center, rad);
+  return diskCache.get(key);
+}
+
 // Write `val` into arr for every tile within rad of center, without allocating (vision, fog).
 export function stamp(arr, center, rad, val = 1) {
   const r0 = rOf(center), q0 = qOf(center);

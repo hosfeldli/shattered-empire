@@ -17,6 +17,12 @@ namespace SE.Runtime.UI
         public int Players = 2, TeamSize = 1, Size;
         /// <summary>The top-down preview grid, or null when the server sends none.</summary>
         public MapPreviewData Preview;
+        /// <summary>
+        /// Drawn for the Blight (server mapCatalog `horde`); HordeOnly: a Blight co-op lane map, played only against the
+        /// Blight (the server sets that victory); Lanes: its approaches (0 without).
+        /// </summary>
+        public bool Horde, HordeOnly;
+        public int Lanes;
 
         public int Teams => Mathf.Max(2, Players / Mathf.Max(1, TeamSize));
         /// <summary>The lobby format id this map was drawn for ("2v2", "ffa4").</summary>
@@ -46,6 +52,9 @@ namespace SE.Runtime.UI
                 Players = players,
                 TeamSize = team,
                 Size = MapPreview.Int(o["size"], 0),
+                Horde = o["horde"]?.Type == JTokenType.Boolean && (bool)o["horde"],
+                HordeOnly = o["hordeOnly"]?.Type == JTokenType.Boolean && (bool)o["hordeOnly"],
+                Lanes = MapPreview.Int(o["lanes"], 0),
             };
             try { e.Preview = MapPreviewData.Parse(o["preview"], e); }
             catch (Exception ex) { Debug.LogWarning($"Map {id}: unreadable preview ({ex.Message})"); e.Preview = null; }
@@ -84,6 +93,8 @@ namespace SE.Runtime.UI
         /// <summary>Row-major colours (row 0 = north), already resolved from the terrain classes.</summary>
         public Color32[] Colors;
         public readonly List<MapMarker> Starts = new List<MapMarker>(), Bases = new List<MapMarker>(), Outposts = new List<MapMarker>();
+        /// <summary>Blight lane maps: each approach as normalised [u, v] points from its spawn to its gate.</summary>
+        public readonly List<Vector2[]> Lanes = new List<Vector2[]>();
         /// <summary>
         /// Seating metrics of the starts (server actionMap.startMetrics, in preview order): ground steps between
         /// starts and the mean steps from each to its three nearest neutral bases. Null on an older server.
@@ -119,6 +130,14 @@ namespace SE.Runtime.UI
             Markers(o["bases"] ?? o["sites"], p, map, p.Bases, 0);
             Markers(o["outposts"], p, map, p.Outposts, 0);
             p.Metrics(o["startSteps"] as JArray, o["startReach"] as JArray);
+            if (o["lanes"] is JArray lanes)
+                foreach (var l in lanes)
+                {
+                    if (!(l?["path"] is JArray path) || path.Count < 2) continue;
+                    var pts = new Vector2[path.Count];
+                    for (int i = 0; i < path.Count; i++) pts[i] = path[i] is JArray uv && uv.Count >= 2 ? new Vector2(MapPreview.Float(uv[0]), MapPreview.Float(uv[1])) : Vector2.zero;
+                    p.Lanes.Add(pts);
+                }
             if (o["startOwners"] is JArray owners && owners.Count == p.Starts.Count)
             {
                 p.StartOwners = new int[owners.Count];
@@ -269,6 +288,11 @@ namespace SE.Runtime.UI
 
     public static class MapPreview
     {
+        /// <summary>The preview most recently shown by a map picker (and its name): the loading card shows it while the match starts.</summary>
+        public static Texture2D LastPreview;
+        public static string LastPreviewName = "";
+        public static float LastPreviewAt = -999f;
+
         /// <summary>Lobby format id: "NvN" for two teams, "ffaN" for one-seat teams.</summary>
         public static string FormatId(int teamSize, int teams) => teamSize > 1 || teams == 2 ? $"{teamSize}v{teamSize}" : $"ffa{teams}";
         /// <summary>"2v2", "FFA 4" (1v1v1v1 reads worse at a glance).</summary>
@@ -605,6 +629,14 @@ namespace SE.Runtime.UI
                 for (int x = 0; x < tw; x++) px[y * tw + x] = p.Colors[row * p.W + Mathf.Min(p.W - 1, x * p.W / tw)];
             }
             float unit = Mathf.Max(tw, th) / 64f;
+            // Blight lane maps: each approach in blood red, from a dark spawn blot to its gate
+            var laneRed = new Color32(196, 44, 32, 255);
+            foreach (var lane in p.Lanes)
+            {
+                for (int i = 1; i < lane.Length; i++) Segment(px, tw, th, lane[i - 1], lane[i], .9f * unit, laneRed);
+                Disc(px, tw, th, new MapMarker { U = lane[0].x, V = lane[0].y }, 2.4f * unit, new Color32(70, 18, 14, 255), laneRed, .7f * unit);
+                Ring(px, tw, th, new MapMarker { U = lane[lane.Length - 1].x, V = lane[lane.Length - 1].y }, 2.2f * unit, .8f * unit, laneRed);
+            }
             foreach (var m in p.Outposts) Disc(px, tw, th, m, 1.4f * unit, new Color32(40, 40, 34, 255), new Color32(214, 200, 150, 255), 0.6f * unit);
             foreach (var m in p.Bases) Disc(px, tw, th, m, 2.2f * unit, new Color32(30, 30, 28, 255), new Color32(196, 188, 168, 255), 0.9f * unit);
             for (int i = 0; i < p.Starts.Count; i++)
@@ -623,6 +655,21 @@ namespace SE.Runtime.UI
             tex.SetPixels32(px);
             tex.Apply(false, false);
             return tex;
+        }
+
+        /// <summary>A thick line between two normalised [u, v] points (v down).</summary>
+        static void Segment(Color32[] px, int tw, int th, Vector2 a, Vector2 b, float half, Color32 colour)
+        {
+            float ax = a.x * (tw - 1), ay = (1f - a.y) * (th - 1), bx = b.x * (tw - 1), by = (1f - b.y) * (th - 1);
+            float dx = bx - ax, dy = by - ay, l2 = Mathf.Max(1e-4f, dx * dx + dy * dy);
+            int x0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(ax, bx) - half)), x1 = Mathf.Min(tw - 1, Mathf.CeilToInt(Mathf.Max(ax, bx) + half));
+            int y0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(ay, by) - half)), y1 = Mathf.Min(th - 1, Mathf.CeilToInt(Mathf.Max(ay, by) + half));
+            for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
+                {
+                    float k = Mathf.Clamp01(((x - ax) * dx + (y - ay) * dy) / l2), ex = ax + dx * k - x, ey = ay + dy * k - y;
+                    if (ex * ex + ey * ey <= half * half) px[y * tw + x] = colour;
+                }
         }
 
         static void Ring(Color32[] px, int tw, int th, MapMarker m, float r, float width, Color32 colour)
@@ -759,7 +806,7 @@ namespace SE.Runtime.UI
                             bool recommended = Recommended(m);
                             if (recommended != (pass == 0)) continue;
                             if (showAll || Seats <= 0 || m.Fits(Seats) || m.Id == Selected)
-                                Row(m.Id, m.Name, MapPreview.FormatLabel(m.Format) + " · designed for " + m.Players, Tip(m), recommended);
+                                Row(m.Id, m.Name, m.HordeOnly ? $"Blight co-op · 1-{m.Players}" : MapPreview.FormatLabel(m.Format) + " · designed for " + m.Players, Tip(m), recommended, m.Horde);
                         }
                 }
             }
@@ -774,10 +821,10 @@ namespace SE.Runtime.UI
             string fit = Seats <= 0 ? "" : Recommended(m) ? "Recommended: drawn for this format. " : m.Fits(Seats)
                 ? $"Drawn for {MapPreview.FormatLabel(m.Format)} ({m.Players} players); {Seats} play here, the spare starts stay neutral. "
                 : $"Only {m.Players} starts: choosing it switches to {MapPreview.FormatLabel(m.Format)}. ";
-            return fit + m.Description;
+            return fit + m.Description + (m.HordeOnly ? " Played only against the Blight (Survival, Holdout or Purge); the hordes come down the marked lanes." : "");
         }
 
-        void Row(string id, string name, string mode, string tip, bool recommended)
+        void Row(string id, string name, string mode, string tip, bool recommended, bool blight = false)
         {
             var row = new Button { text = "" };
             row.AddToClassList("se-map-option");
@@ -797,6 +844,20 @@ namespace SE.Runtime.UI
                 badge.style.flexShrink = 0;
                 badge.style.unityTextAlign = TextAnchor.MiddleCenter;
                 row.Add(badge);
+            }
+            if (blight)
+            {
+                // a map drawn for the Blight (zombie co-op): sickly green, like the Blight HUD
+                var tag = new Label("Blight");
+                tag.style.fontSize = 11;
+                tag.style.color = (Color)new Color32(184, 214, 76, 255);
+                tag.style.backgroundColor = (Color)new Color32(143, 174, 44, 40);
+                tag.style.borderTopLeftRadius = tag.style.borderTopRightRadius = tag.style.borderBottomLeftRadius = tag.style.borderBottomRightRadius = 3;
+                tag.style.paddingLeft = tag.style.paddingRight = 5;
+                tag.style.marginLeft = tag.style.marginRight = 6;
+                tag.style.flexShrink = 0;
+                tag.style.unityTextAlign = TextAnchor.MiddleCenter;
+                row.Add(tag);
             }
             var md = new Label(mode);
             md.AddToClassList("se-map-mode");
@@ -819,6 +880,7 @@ namespace SE.Runtime.UI
             var tex = m != null ? MapPreview.Texture(m, Seats, string.IsNullOrEmpty(Format) ? 1 : MapPreview.TeamSizeOf(Format), ClosedSeats) : unknownMap ? null
                 : MapPreview.RandomTexture(Mathf.Max(2, Seats), string.IsNullOrEmpty(Format) ? 1 : MapPreview.TeamSizeOf(Format), RandomStyle, ClosedSeats);
             image.style.backgroundImage = tex != null ? new StyleBackground(tex) : new StyleBackground(StyleKeyword.None);
+            MapPreview.LastPreviewAt = Time.realtimeSinceStartup; MapPreview.LastPreview = tex; MapPreview.LastPreviewName = m != null ? m.Name : unknownMap ? "" : "Random world";
             image.EnableInClassList("se-map-preview--none", tex == null);
             placeholder.text = tex != null ? "" : m == null ? "?" : MapPreview.FormatLabel(m.Format);
             placeholder.style.display = tex != null ? DisplayStyle.None : DisplayStyle.Flex;

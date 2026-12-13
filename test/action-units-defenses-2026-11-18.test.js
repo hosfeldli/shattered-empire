@@ -73,14 +73,16 @@ test('exo_infantry is an Infantry Fighting Vehicle: tracked, autocannon, anti-ta
   assert.equal(d.facility, 'motor_works');
   assert.ok(ACTION_BUILDINGS.motor_works.trains.includes('exo_infantry') && !ACTION_BUILDINGS.barracks.trains.includes('exo_infantry'));
   assert.equal(d.weapon, 'autocannon');
-  assert.deepEqual(d.atgm, { damage: 62, cooldown: 10, range: 3.6 });
+  // 2026-12-12 combat round 2 (intended): missile reload 10 -> 6.5 s, autocannon 15 -> 13 (docs/balance/LOG.md)
+  assert.deepEqual(d.atgm, { damage: 62, cooldown: 6.5, range: 3.6 });
   assert.equal(d.capture, false, 'vehicles do not capture or garrison');
   assert.equal(d.men, undefined, 'no men: not in the squad casualty model');
   assert.ok(!('exo_infantry' in SQUAD_MEN) && !('exo_infantry' in SQUAD_HP_PER_MAN));
   assert.ok(!d.clearsForest, 'a light hull does not flatten forest');
   // cost and time between the carrier and the tank (2026-11-18 tuning: atk 18 -> 15, 215/75 -> 235/85)
   assert.deepEqual(d.cost, { materials: 235, energy: 85 });   // tuned after the sims: the tank's materials, a little more energy
-  assert.equal(d.atk, 15); assert.equal(d.hp, 240);   // tuned with the sims (were 18 and 270)
+  // balance round 3, 2026-12-13 (intended, docs/balance/LOG.md): autocannon 13 -> 14 (IFV vs carrier at equal value)
+  assert.equal(d.atk, 14); assert.equal(d.hp, 240);   // tuned with the sims (were 18 and 270); atk 15 -> 13 combat round 2
   assert.ok(d.cost.materials > apc.cost.materials && d.cost.materials <= tank.cost.materials);
   assert.ok(d.time >= apc.time && d.time <= tank.time);
   assert.ok(d.hp > apc.hp && d.hp < tank.hp);
@@ -114,7 +116,7 @@ test('the IFV autocannon chews through infantry; its missile goes for armour on 
   assert.ok(bursts.length >= 8, `the autocannon fires (${bursts.length})`);
   assert.ok(launches.length >= 2, `missiles launched (${launches.length})`);
   assert.ok(launches.every((l) => l.target === tank.id && l.w === 'missile'), 'missiles only at armour');
-  for (let k = 1; k < launches.length; k++) assert.ok(launches[k].t - launches[k - 1].t >= 10 - 1e-6, 'one missile per 10 s reload');
+  for (let k = 1; k < launches.length; k++) assert.ok(launches[k].t - launches[k - 1].t >= ACTION_UNITS.exo_infantry.atgm.cooldown - 1e-6, 'one missile per reload (6.5 s since combat round 2)');
 });
 
 test('IFV damage: autocannon vs a rifle squad, missile vs a tank, rifles barely scratch it', () => {
@@ -123,14 +125,16 @@ test('IFV damage: autocannon vs a rifle squad, missile vs a tank, rifles barely 
   const ifv = g.spawn(g.civs[0], 'exo_infantry', { x: s.x + 4, z: s.z }, .05);
   const tank = g.spawn(g.civs[1], 'tank', { x: s.x + 6, z: s.z }, .05);
   const squad = g.spawn(g.civs[1], 'rifle_squad', { x: s.x + 6, z: s.z + 1 }, .05);
-  // one autocannon burst (atk 15 x 1.65) kills at least two 9-HP riflemen
+  // one autocannon burst (atk 13 x 1.65 since combat round 2) kills at least two 9-HP riflemen
   const men = menOf(squad);
-  damageActionTarget(g, squad, ifv, 15 * 1.65, 'autocannon');
+  damageActionTarget(g, squad, ifv, ACTION_UNITS.exo_infantry.atk * 1.65, 'autocannon');
   assert.ok(menOf(squad) <= men - 2, `${men} -> ${menOf(squad)} men`);
-  // a missile (62 x vsArmor 1.3 - def 18 x .2 = 77) takes nearly a quarter of a tank
+  // a missile (62 x vsArmor 1.3 - def 18 x .2 = 77) takes nearly a quarter of a tank. 2026-12-12 armour facing (intended):
+  // the missile (pen 22) always penetrates and the hull it strikes scales it (front .9, side 1.15, rear 1.45), so 69..113
   const before = tank.hp;
   damageActionTarget(g, tank, ifv, ACTION_UNITS.exo_infantry.atgm.damage, 'missile');
-  assert.equal(before - tank.hp, Math.round(62 * 1.3 - 18 * .2));
+  const took = before - tank.hp;
+  assert.ok([.9, 1.15, 1.45].some((f) => took === Math.round(62 * 1.3 * f - 18 * .2)), `missile did ${took}`);
   // a rifle volley at the IFV: x .35 vsArmor x .5 tracked
   const hp = ifv.hp;
   damageActionTarget(g, ifv, squad, 9 * 1.65, 'rifle');
@@ -157,10 +161,13 @@ test('a save from before the change: an exo squad loads as an IFV at the same he
 // ------------------------------------------------------------------ infantry as grunts
 test('line infantry are cheap, quick and frail; specialists stay valuable', () => {
   const r = ACTION_UNITS.rifle_squad, m = ACTION_UNITS.militia, at = ACTION_UNITS.anti_armor, sf = ACTION_UNITS.special_forces;
-  assert.equal(r.hp, 12 * 9); assert.equal(r.cost.materials, 65); assert.equal(r.time, 7); assert.equal(r.atk, 9);
+  // 2026-12-12 combat round 2 (intended, docs/balance/LOG.md): rifle atk 9 -> 10; AT 23 atk / 26 HP a man;
+  // special forces 28 atk / 32 HP a man
+  assert.equal(r.hp, 12 * 9); assert.equal(r.cost.materials, 65); assert.equal(r.time, 7); assert.equal(r.atk, 10);
   assert.equal(m.hp, 10 * 8); assert.equal(m.cost.materials, 40); assert.equal(m.time, 5); assert.equal(m.atk, 6);
-  assert.equal(at.hp, 5 * 22); assert.equal(at.atk, 16);
-  assert.equal(sf.hp, 8 * 26); assert.equal(sf.atk, 24);
+  // balance round 3, 2026-12-13 (intended, docs/balance/LOG.md): AT atk 23 -> 25 (lost frontally to tanks after the posture changes)
+  assert.equal(at.hp, 5 * 26); assert.equal(at.atk, 25);
+  assert.equal(sf.hp, 8 * 32); assert.equal(sf.atk, 28);
   assert.equal(ACTION_UNITS.mortar_team.hp, 120);
   // specialists cost clearly more per squad than the line
   for (const sp of [at, sf, ACTION_UNITS.mortar_team]) assert.ok(sp.cost.materials > r.cost.materials * 1.6);

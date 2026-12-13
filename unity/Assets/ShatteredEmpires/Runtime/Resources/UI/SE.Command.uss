@@ -76,20 +76,58 @@
     padding: 10px 12px;
     overflow: hidden;
 }
-.se-cmd-card-head { height: 32px; }
 .se-cmd-card-icon { margin-right: 8px; }
-.se-cmd-card-name { font-size: 16px; color: rgb(234, 204, 140); -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); padding: 0; margin: 0; }
 .se-cmd-card-meta { font-size: 13px; color: var(--se-text-dim); padding: 0; margin: 0 8px; }
-.se-cmd-card-line { font-size: 13px; color: var(--se-text); height: 20px; padding: 0; margin: 0; -unity-text-align: middle-left; }
-.se-cmd-card-warn { color: var(--se-warn); }
-.se-cmd-owner-dot {
-    border-top-left-radius: 5px; border-top-right-radius: 5px; border-bottom-left-radius: 5px; border-bottom-right-radius: 5px;
-    margin: 0 8px;
+.se-cmd-card-line {
+    font-size: 13px; color: var(--se-text); height: 20px; padding: 0; margin: 0; -unity-text-align: middle-left;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.se-cmd-bar { background-color: rgba(255, 255, 255, 0.10); margin-right: 10px; }
-.se-cmd-bar-fill { background-color: var(--se-good); }
-.se-cmd-bar-caption { font-size: 13px; color: var(--se-text-dim); padding: 0; margin: 0; }
-.se-cmd-pip { background-color: var(--se-friendly); }
+.se-cmd-card-warn { color: var(--se-warn); }
+/* bar rows (Hud.Action.cs CardBar, CaptureBar): a 4 px track that takes the free width and a caption on the right */
+.se-cmd-bar-row { flex-direction: row; align-items: center; height: 20px; }
+.se-cmd-bar { height: 4px; background-color: rgba(255, 255, 255, 0.10); margin-right: 10px; }
+.se-cmd-bar-row > .se-cmd-bar { flex-grow: 1; }
+.se-cmd-bar-fill { height: 100%; width: 0; background-color: var(--se-good); }
+.se-cmd-bar-caption {
+    width: 190px; flex-shrink: 0; font-size: 13px; color: var(--se-text-dim); padding: 0; margin: 0;
+    -unity-text-align: middle-right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.se-cmd-bar-caption--wide { width: 230px; }
+.se-cmd-bar-glyph { width: 14px; height: 14px; flex-shrink: 0; margin-right: 6px; }
+/* own base row: income on the left, pads on the right */
+.se-cmd-base-row { flex-direction: row; align-items: center; height: 22px; }
+.se-cmd-base-income { flex-grow: 1; flex-shrink: 1; }
+.se-cmd-base-sockets { width: 110px; flex-shrink: 0; -unity-text-align: middle-right; margin-right: 0; }
+.se-cmd-bar-caption--narrow { width: 170px; }
+.se-cmd-grow { flex-grow: 1; flex-shrink: 1; }
+.se-cmd-flush { margin-left: 0; }
+/* panel heads on the card (garrison, production): 24 high, a 16 px glyph, compact buttons on the right */
+.se-cmd-panel-head { height: 24px; }
+.se-cmd-panel-glyph { width: 16px; height: 16px; flex-shrink: 0; margin-right: 6px; }
+.se-cmd-small, .se-cmd-card .se-cmd-small {
+    height: 22px; min-height: 22px; margin: 0 0 0 3px; padding: 0 2px; font-size: 11px;
+}
+/* garrison chips: one per occupant; a warm top edge marks a firing slot */
+.se-cmd-chips { flex-direction: row; align-items: center; height: 30px; }
+.se-cmd-chip {
+    width: 30px; height: 28px; margin-right: 4px; justify-content: center;
+    background-color: rgba(255, 255, 255, 0.06); border-top-width: 2px; border-top-color: rgba(0, 0, 0, 0);
+    border-radius: var(--se-radius-small);
+}
+.se-cmd-chip:hover { background-color: var(--se-surface-hover); }
+.se-cmd-chip--firing { border-top-color: var(--se-warn); }
+.se-cmd-chip-icon { width: 22px; height: 22px; }
+/* production: the capacity split bar (coloured parts per queue) and one row per unit-type queue */
+.se-cmd-share { height: 5px; flex-direction: row; overflow: hidden; }
+.se-cmd-share-part { height: 5px; width: 0; }
+.se-cmd-tag { margin-left: 6px; flex-shrink: 0; }
+.se-cmd-qrow { flex-direction: row; align-items: center; height: 26px; }
+.se-cmd-qrow-swatch { width: 4px; height: 18px; margin-right: 4px; flex-shrink: 0; border-radius: 1px; }
+.se-cmd-qrow-icon { width: 20px; height: 20px; flex-shrink: 0; }
+.se-cmd-qrow-name { width: 128px; flex-shrink: 0; margin-left: 4px; }
+.se-cmd-qrow-bar { width: 56px; flex-shrink: 0; }
+.se-cmd-qrow-state-icon { width: 14px; height: 14px; flex-shrink: 0; margin-left: 2px; }
+.se-cmd-qrow-state { flex-grow: 1; flex-shrink: 1; margin-left: 4px; }
 .se-cmd-unit-chip-count { font-size: 13px; color: var(--se-text); padding: 0 0 0 2px; margin: 0; }
 .se-cmd-queue-item { align-items: center; }
 .se-cmd-queue-progress { background-color: var(--se-good); align-self: flex-start; }
@@ -107,3 +145,30 @@
     background-color: rgba(8, 12, 14, 0.70);
     border-top-left-radius: 3px; border-top-right-radius: 3px; border-bottom-left-radius: 3px; border-bottom-right-radius: 3px;
 }
+
+/* wedge keycap (RadialMenu keycaps): the wedge's digit, fixed by position (1 at 12 o'clock, clockwise; 0 next page) */
+.se-radial-keycap {
+    padding: 0; margin: 0;
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 9px; -unity-text-align: middle-center;
+    color: rgba(232, 226, 210, 0.8);
+    background-color: rgba(8, 12, 14, 0.78);
+    border-width: 1px; border-color: rgba(255, 255, 255, 0.12); border-radius: 2px;
+}
+.se-radial-keycap--off { color: rgba(232, 226, 210, 0.4); }
+.se-radial-keycap--poor { color: rgb(255, 170, 150); border-color: rgba(242, 116, 96, 0.5); }
+/* the command used last on this kind of wheel (RadialMenu W1): brass keycap, dark digit */
+.se-radial-keycap--last { color: rgb(24, 20, 12); background-color: var(--se-accent); border-color: var(--se-accent); }
+.se-radial-keycap--last.se-radial-keycap--off { color: rgba(24, 20, 12, 0.6); background-color: var(--se-accent-dim); }
+
+/* side card beside the ring (RadialMenu.UpdateSide): the hovered wedge's full text */
+.se-radial-side {
+    padding: 9px 12px 10px 12px;
+    background-color: var(--se-surface-1);
+    border-width: 1px; border-color: var(--se-line); border-left-width: 3px; border-left-color: var(--se-accent);
+    border-radius: var(--se-radius);
+}
+.se-radial-side-name { -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 15px; color: rgb(234, 204, 140); white-space: normal; padding: 0; margin: 0 0 3px 0; }
+.se-radial-side-detail { font-size: 13px; color: var(--se-text); white-space: normal; padding: 0; margin: 0 0 4px 0; }
+.se-radial-side-info { font-size: 12px; color: var(--se-text-dim); white-space: normal; padding: 0; margin: 0 0 4px 0; }
+.se-radial-side-meta { -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 12px; color: var(--se-accent); padding: 0; margin: 0; }
+.se-radial-side-reason { font-size: 12px; color: var(--se-bad); white-space: normal; padding: 0; margin: 4px 0 0 0; }

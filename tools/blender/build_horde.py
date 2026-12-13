@@ -371,6 +371,159 @@ def hive():
     return P
 
 
+# ---------------------------------------------------------------- the 2026-12-12 newcomers (art round 2)
+# Layouts follow the code-built stand-ins in Runtime/Horde/HordeMeshes.cs (kinds 7-10) so HordeRenderer's per-kind
+# pivots and telegraph poses (_ArmPivot, _Windup in SE/HordeLit) fit: the leaper's forelimb shoulder (.12, .4, .22),
+# the screamer's shoulder (.12, .74, 0); the leaper coils (y squash), the bloater swells (uniform), the screamer rears.
+
+def leaper():
+    """A lean stalker built to pounce: a low, narrow body slung between huge folded hind legs whose knees rise above
+    its back (the coil reads in silhouette), raking hooked forelimbs, a long head split into two pincer jaws that
+    open sideways, a row of quills and a whip tail."""
+    P = [Blob((0, .38, 0), (.13, .11, .36), 'fleshdark'),
+         Blob((0, .45, -.1), (.1, .08, .21), 'bruise'),
+         Blob((0, .36, .22), (.11, .1, .14), 'flesh'),
+         Blob((0, .33, -.3), (.12, .1, .13), 'fleshdark'),
+         Blob((.05, .43, .1), (.05, .04, .06), 'pus', glow=.4, lod2=False),
+         Tube([(0, .4, .3, .06), (0, .42, .38, .055)], 'flesh', HEAD, (0, .6)),
+         Blob((0, .42, .45), (.075, .062, .15), 'flesh', HEAD, 1.),
+         Blob((0, .47, .42), (.05, .03, .09), 'bone', HEAD, 1.)]
+    for e in ((.045, .45, .52), (-.045, .45, .52), (.06, .43, .47), (-.06, .43, .47)):
+        P.append(Blob(e, (.016, .016, .014), 'eye', HEAD, 1., glow=1., lod2=False))
+    for s in (-1, 1):
+        # the split head: two pincer halves that open sideways (jaw phase 0 -> -x, .5 -> +x)
+        P.append(Tube([(s * .03, .4, .55, .03), (s * .06, .39, .64, .018), (s * .035, .37, .72, .004)], 'bone', JAW, (.3, 1, 1), 0. if s < 0 else .5))
+        P.append(Blob((s * .035, .36, .56), (.03, .025, .05), 'gum', JAW, .6, 0. if s < 0 else .5, lod2=False))
+        ph = 0. if s > 0 else .5
+        # hind legs: a thick thigh folded high, a long shin back down to the heel, a hooked foot
+        hip, knee, heel, foot = (s * .12, .36, -.28), (s * .3, .7, -.1), (s * .34, .22, -.48), (s * .36, 0, -.32)
+        P.append(Tube([hip + (.07,), ((hip[0] + knee[0]) * .5, (hip[1] + knee[1]) * .5 + .02, (hip[2] + knee[2]) * .5, .06), knee + (.04,)], 'fleshdark', LEG, (0, .25, .45), ph))
+        P.append(Tube([knee + (.038,), heel + (.026,)], 'bruise', LEG, (.45, .8), ph))
+        P.append(Tube([heel + (.026,), foot + (.008,)], 'bone', LEG, (.8, 1), ph))
+        P.append(Blob(knee, (.045, .045, .045), 'bone', LEG, .45, ph))
+        P.append(Tube([(s * .2, .5, -.2, .014), (s * .33, .46, -.3, .01)], 'sinew', LEG, (.3, .6), ph, lod2=False))   # hamstring
+        for d in (-1, 1):
+            P.append(Tube([foot + (.012,), (foot[0] + d * .04, 0, foot[2] + .1, .003)], 'bone', LEG, (1,), ph, lod2=False))
+        # forelimbs: raking hooks (arm region, swing about the shoulder (.12, .4, .22))
+        sh, el, tip = (s * .12, .4, .22), (s * .22, .22, .4), (s * .2, .0, .58)
+        P.append(Tube([sh + (.035,), el + (.025,)], 'flesh', ARM, (0, .7)))
+        P.append(Tube([el + (.022,), tip + (.004,)], 'bone', ARM, (.7, 1)))
+        P.append(Tube([el + (.014,), (s * .3, .28, .5, .003)], 'bone', ARM, (.7, 1), lod2=False))   # a second hook
+    for k in range(5):
+        P.append(Tube([(0, .47, -.3 + k * .13, .022), (0, .62 + (k % 2) * .04, -.38 + k * .13, .003)], 'bone', SPINE, (0, 1), k * .2, lod2=k % 2 == 0))
+    P.append(Tube([(0, .34, -.38, .045), (0, .32, -.6, .03), (.03, .27, -.8, .014), (0, .24, -.92, .004)], 'fleshdark', SPINE, (0, .5, .9, 1), .5))
+    return P
+
+
+def bloater():
+    """A waddling gas bag: a huge taut sack of pale membrane, translucent and lit green from within, bulging boils and
+    veins over it, a tiny head and mouth hung at the front and four stumpy legs under it. It swells to burst."""
+    P = [Blob((0, .5, 0), (.42, .4, .44), 'membrane', SAC, 1., glow=.38),
+         Blob((0, .36, .05), (.32, .22, .33), 'bile', SAC, .8, .5, glow=.85),
+         Blob((0, .82, -.06), (.16, .08, .16), 'bruise', SAC, 1., .2),
+         Blob((0, .9, -.07), (.06, .035, .06), 'gum', JAW, 1., .25, glow=.3),
+         Blob((0, .62, .44), (.085, .075, .08), 'fleshdark', HEAD, 1.),
+         Blob((0, .57, .51), (.05, .04, .03), 'gum', JAW, 1., .75, glow=.3)]
+    for s in (-1, 1): P.append(Blob((s * .04, .65, .5), (.014, .014, .012), 'eye', HEAD, 1., glow=1., lod2=False))
+    for k in range(8):
+        a = k * .785 + .2
+        p = (math.sin(a) * .37, .6 + math.cos(a * 2.3) * .12, math.cos(a) * .37)
+        P.append(Blob(p, (.08, .065, .08), 'biledark', SAC, 1., k / 8, glow=.55, lod2=k % 2 == 0))
+        P.append(Blob((p[0] * 1.08, p[1] + .03, p[2] * 1.08), (.03, .03, .03), 'pus', SAC, 1., k / 8, glow=1., lod2=False))
+    c, r = (0, .5, 0), (.425, .405, .445)
+    for k in range(7):   # veins along the meridians, riding the swell
+        phi = k * .9
+        pts = []
+        for j in range(5):
+            th = .3 + j * .5
+            pts.append((c[0] + r[0] * math.sin(th) * math.sin(phi), c[1] + r[1] * math.cos(th), c[2] + r[2] * math.sin(th) * math.cos(phi), .012))
+        P.append(Tube(pts, 'sinew', SAC, (1,), k / 7, lod2=False))
+    for s in (-1, 1):
+        for z, ph in ((.12, 0. if s > 0 else .5), (-.16, .5 if s > 0 else 0.)):
+            P.append(Tube([(s * .2, .24, z, .075), (s * .23, .1, z + .01, .06), (s * .24, 0, z + .02, .05)], 'fleshdark', LEG, (0, .6, 1), ph))
+            P.append(Blob((s * .24, .02, z + .05), (.06, .025, .07), 'bone', LEG, 1., ph, lod2=False))
+        # vestigial arms hanging off the sack's front
+        P.append(Tube([(s * .18, .5, .36, .025), (s * .22, .36, .44, .016), (s * .2, .3, .46, .005)], 'flesh', ARM, (0, .7, 1), lod2=False))
+    for k in range(4):   # slime strands under the belly
+        a = k * 1.57 + .5
+        x, z = math.sin(a) * .14, math.cos(a) * .14
+        P.append(Tube([(x, .16, z, .02), (x * 1.1, .08, z * 1.1, .01), (x, .03, z * 1.2, .004)], 'bile', SPINE, (0, .6, 1), k * .25, glow=.4, lod2=False))
+    return P
+
+
+def screamer():
+    """A gaunt, upright herald: stick legs, a narrow ribbed torso, long arms ending in splayed claws, a long throat
+    with a glowing vocal sac, and a head that splits four ways into a gaping trumpet of jaws; a crest of quills."""
+    P = [Blob((0, .6, 0), (.11, .19, .09), 'flesh'),
+         Blob((0, .66, .05), (.08, .1, .06), 'bruise'),
+         Blob((0, .46, -.01), (.09, .07, .08), 'fleshdark'),
+         Tube([(0, .76, .02, .05), (0, .88, .07, .045), (0, 1., .12, .04)], 'fleshdark', HEAD, (0, .4, .7)),
+         Blob((0, .94, .13), (.065, .085, .06), 'bile', SAC, 1., glow=.9),
+         Blob((0, 1.06, .16), (.065, .06, .075), 'flesh', HEAD, 1.),
+         Blob((0, 1.1, .13), (.05, .03, .05), 'bone', HEAD, 1.)]
+    for k in range(4):   # ribs wrapping the chest
+        y = .54 + k * .06
+        for s in (-1, 1):
+            P.append(Tube([(s * .02, y, .08, .011), (s * .11, y + .02, .04, .009), (s * .12, y + .03, -.04, .005)], 'bone', lod2=False))
+    # the trumpet of jaws: upper (opens up), lower (down), and two side flaps (out to -x / +x)
+    for ph, (dx, dy) in ((.25, (0, 1)), (.75, (0, -1)), (0., (-1, 0)), (.5, (1, 0))):
+        P.append(Tube([(dx * .03, 1.05 + dy * .025, .21, .028), (dx * .06, 1.05 + dy * .06, .29, .016), (dx * .07, 1.05 + dy * .08, .35, .004)],
+                      'bone' if dy >= 0 else 'sinew', JAW, (.3, 1, 1), ph))
+    P.append(Blob((0, 1.05, .22), (.035, .035, .03), 'gum', JAW, .5, .75, glow=.4))
+    for e in ((.035, 1.09, .2), (-.035, 1.09, .2)):
+        P.append(Blob(e, (.012, .012, .01), 'eye', HEAD, 1., glow=1., lod2=False))
+    for s in (-1, 1):
+        ph = 0. if s > 0 else .5
+        P.append(Tube([(s * .06, .44, 0, .045), (s * .08, .22, .05, .032), (s * .08, .03, -.02, .026)], 'fleshdark', LEG, (0, .5, 1), ph))
+        P.append(Blob((s * .08, .02, .02), (.035, .02, .06), 'bone', LEG, 1., ph))
+        # arms: shoulder (.12, .74, 0) -> elbow -> wrist, three long claws
+        P.append(Blob((s * .11, .74, 0), (.04, .04, .04), 'fleshdark'))
+        P.append(Tube([(s * .12, .74, 0, .03), (s * .22, .44, .1, .022), (s * .24, .28, .16, .018)], 'flesh', ARM, (0, .7, 1)))
+        for d in (-1, 0, 1):
+            P.append(Tube([(s * .24, .28, .16, .012), (s * (.25 + d * .025), .16, .2 + d * .02, .003)], 'bone', ARM, (1,), lod2=d == 0))
+    for k in range(6):   # crest of quills down the back, longest at the shoulders
+        P.append(Tube([(0, .5 + k * .08, -.08, .022), ((k % 2 - .5) * .1, .66 + k * .1, -.3 - (k == 3) * .06, .003)], 'bone', SPINE, (0, 1), k / 6, lod2=k % 2 == 0))
+    return P
+
+
+def heart():
+    """The Heart of the Blight: a hive-like mound of rot split open over a beating core of glowing sinew, the split
+    ringed by fused ribs arching up over it like a cage, pustules and veins over the lobes, roots spreading out."""
+    P = [Blob((0, 0, 0), (.55, .4, .55), 'rot'),
+         Blob((.22, .12, -.16), (.34, .36, .3), 'bruise'),
+         Blob((-.22, .08, .16), (.32, .3, .32), 'fleshdark'),
+         Blob((.08, .06, .3), (.26, .24, .24), 'rot'),
+         Blob((-.12, .1, -.3), (.26, .28, .24), 'fleshdark'),
+         Blob((0, .36, 0), (.3, .12, .3), 'gum'),
+         Blob((0, .44, 0), (.24, .26, .24), 'sinew', SAC, 1., glow=.6),
+         Blob((0, .5, 0), (.15, .17, .15), 'bile', SAC, 1., .5, glow=1.),
+         Blob((.06, .56, .06), (.06, .07, .06), 'pus', SAC, 1., .25, glow=1., lod2=False)]
+    for k in range(9):   # the rib cage: fused bone arches from the lip of the split up over the core
+        a = k * .698
+        base = (math.sin(a) * .34, .14, math.cos(a) * .34)
+        mid = (math.sin(a) * .36, .58 + (k % 3) * .05, math.cos(a) * .36)
+        tip = (math.sin(a + .2) * .17, .9 + (k % 3) * .08, math.cos(a + .2) * .17)
+        P.append(Tube([base + (.055,), mid + (.035,), tip + (.008,)], 'bone', SPINE, (0, .5, 1), k / 9, lod2=True))
+    rnd = random.Random(9)
+    for k in range(12):
+        a, b = k * .55 + .2, .55 + (k % 4) * .25
+        p = (math.sin(a) * math.sin(b) * .56, math.cos(b) * .4 + .02, math.cos(a) * math.sin(b) * .56)
+        rad = .05 + rnd.random() * .045
+        P.append(Blob(p, (rad, rad * .9, rad), 'pus', SAC, 1., k / 12, glow=1., lod2=k % 3 == 0))
+    for k in range(8):
+        a = k * .8 + .1
+        pts = []
+        for j in range(5):
+            b = .2 + j * .32
+            pts.append((math.sin(a + j * .08) * math.sin(b) * .57, math.cos(b) * .41, math.cos(a + j * .08) * math.sin(b) * .57, .02))
+        P.append(Tube(pts, 'sinew', SAC, (1,), k / 8, lod2=False))
+    for k in range(9):
+        a = k * .7 + .4
+        P.append(Tube([(math.sin(a) * .45, .0, math.cos(a) * .45, .08), (math.sin(a + .1) * .7, -.01, math.cos(a + .1) * .7, .045),
+                       (math.sin(a - .05) * .92, -.03, math.cos(a - .05) * .92, .014)], 'rot', lod2=k % 2 == 0))
+    return P
+
+
 # name: (builder, voxel size, LOD0 tris, LOD1 tris, cut below y)
 CREATURES = {
     'Crawler': (crawler, .0065, 3600, 1000, None),
@@ -380,6 +533,10 @@ CREATURES = {
     'Broodsac': (broodsac, .0075, 3600, 1000, None),
     'Colossus': (colossus, .0085, 9000, 2600, None),
     'Hive': (hive, .0095, 10000, 2800, -.04),
+    'Leaper': (leaper, .006, 3600, 1050, None),
+    'Bloater': (bloater, .0085, 3800, 1100, None),
+    'Screamer': (screamer, .006, 3600, 1050, None),
+    'Heart': (heart, .0105, 12000, 3400, -.04),
 }
 
 
@@ -582,7 +739,14 @@ for name, (fn, voxel, t0, t1, cut) in CREATURES.items():
         built.append((fname, v, t))
         print('[se] %-18s %6d verts %6d tris' % (fname, v, t))
         bm.free()
-with open(os.path.join(OUT, 'HORDE_MANIFEST.txt'), 'w') as fh:
+manifest = os.path.join(OUT, 'HORDE_MANIFEST.txt')
+rows = {}
+if os.path.exists(manifest):   # a name-filtered build keeps the other creatures' lines
+    for line in open(manifest).read().splitlines()[1:]:
+        p = line.split()
+        if len(p) == 3: rows[p[0]] = (int(p[1]), int(p[2]))
+for n, v, t in built: rows[n] = (v, t)
+with open(manifest, 'w') as fh:
     fh.write('Built by tools/blender/build_horde.py (name vertices triangles)\n')
-    for n, v, t in built: fh.write('%s %d %d\n' % (n, v, t))
+    for n, (v, t) in rows.items(): fh.write('%s %d %d\n' % (n, v, t))
 print('[se] wrote %d horde models to %s' % (len(built), OUT))

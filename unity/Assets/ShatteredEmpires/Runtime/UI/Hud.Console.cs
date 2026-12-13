@@ -89,6 +89,7 @@ namespace SE.Runtime.UI
             zoomButton.Add(new Glyph("zoom", "se-zoom-glyph"));
             console.Add(zoomButton);
             BuildDefenseRangeButton();   // the defensive ranges toggle (Hud.DefenseRanges.cs)
+            BuildEventLog();   // the event log button and panel (Hud.Navigation.cs)
 
             if (Map != null) Map.UnderAttack = OnUnderAttack;
 
@@ -175,6 +176,9 @@ namespace SE.Runtime.UI
                 dockBuild.tooltip = "Build\nDefenses, roads, trenches, outposts and new bases. Defenses, sandbags, roads and trenches can also go on neutral ground.";
                 dockTerrain.tooltip = "Terrain (" + HudKey("terrain", "T") + ")\nPick raise, lower, flatten or smooth, then drag across your own territory like a brush (" + HudKey("brush_smaller", "[") + " " + HudKey("brush_larger", "]") + " or Ctrl + wheel: size). The cost grows with the hexes painted.";
                 zoomButton.tooltip = "Local view (" + HudKey("minimap_zoom", "Z") + ")\nCycle the minimap: whole map, the area around the camera, then a closer view.";
+                idleButton.tooltip = "Idle units (" + HudKey("idle_units", "F1") + ")\nSelects every idle unit and jumps to one; again for the next. Ctrl+" + HudKey("idle_units", "F1") + " selects without moving the camera.";
+                productionButton.tooltip = "All production (" + HudKey("select_production", "E") + ")\nSelect every production building: units queued from the wheel are spread across all of them.";
+                logUnreadShown = -1; UpdateLogBadge();   // refresh the log button's tooltip with the current keys
             }
         }
 
@@ -314,7 +318,8 @@ namespace SE.Runtime.UI
             attackHint.text = HudKey("alert", "Space") + " to jump";
             UiKit.Show(attackBanner);
             attackUntil = now + 6f;
-            game?.Audio?.Ui("alert");
+            if (App.GameSettings.AlertSounds) game?.Audio?.Ui("notify");
+            LogEvent(attackText.text, "critical", tile);   // the event log (Hud.Navigation.cs)
         }
 
         void JumpToAlert()
@@ -393,6 +398,25 @@ namespace SE.Runtime.UI
                     case "zoom":
                         p.BeginPath(); p.Arc(c + new Vector2(-s * .15f, -s * .15f), s * .5f, 0f, 360f); p.ClosePath(); p.Stroke();
                         p.BeginPath(); p.MoveTo(c + new Vector2(s * .22f, s * .22f)); p.LineTo(c + new Vector2(s * .75f, s * .75f)); p.Stroke();
+                        break;
+                    case "log":   // the event log: three ruled lines with a bullet each
+                        for (int k = -1; k <= 1; k++)
+                        {
+                            float y = c.y + k * s * .55f;
+                            p.BeginPath(); p.Arc(new Vector2(c.x - s * .62f, y), s * .12f, 0f, 360f); p.ClosePath(); p.Fill();
+                            p.BeginPath(); p.MoveTo(new Vector2(c.x - s * .3f, y)); p.LineTo(new Vector2(c.x + s * .78f, y)); p.Stroke();
+                        }
+                        break;
+                    case "layers":   // minimap filters: two stacked map sheets (diamonds)
+                        for (int k = 1; k >= 0; k--)
+                        {
+                            var o = c + new Vector2(0, (k - .5f) * s * .6f);
+                            p.BeginPath();
+                            p.MoveTo(o + new Vector2(0, -s * .42f)); p.LineTo(o + new Vector2(s * .85f, 0));
+                            p.LineTo(o + new Vector2(0, s * .42f)); p.LineTo(o + new Vector2(-s * .85f, 0)); p.ClosePath();
+                            if (k == 0) { p.fillColor = new Color(Tint.r, Tint.g, Tint.b, .35f); p.Fill(); }
+                            p.Stroke();
+                        }
                         break;
                     case "dot":
                         p.fillColor = new Color(.95f, .36f, .28f);

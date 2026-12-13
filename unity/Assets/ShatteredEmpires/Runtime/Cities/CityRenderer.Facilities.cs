@@ -303,76 +303,26 @@ namespace SE.Runtime.Cities
         /// </summary>
         void DefenseSignature(in Ctx c, in BuildingRecord b, int level)
         {
+            // defences 2026-12-13: the silhouette features this used to add (the bunker dome, dragon's teeth, the AA director
+            // mast and dish, the perimeter turret's searchlight mast, the radar dish, the artillery net) are modelled in the
+            // staged bodies now (tools/blender/build_defense_bodies.py). What stays are small team markers, unlit or faint.
             float glow = b.Memory ? 0f : 1f;
-            var team = c.Civ;
-            var concrete = new float3(.70f, .69f, .64f);
+            var team = math.lerp(c.Civ, new float3(.5f, .5f, .47f), .25f);
             switch (b.Type)
             {
                 case "barricade": case "sandbags":
-                    // low and long: striped marker posts at both ends with team caps
-                    for (int s = -1; s <= 1; s += 2)
-                    {
-                        Sig(c, Part.Box, s * .25f, -.07f, 0, new float3(.018f, .10f, .018f), Hazard);
-                        Sig(c, Part.Box, s * .25f, -.07f, .04f, new float3(.02f, .02f, .02f), PaintDark);
-                        Sig(c, Part.Box, s * .25f, -.07f, .10f, new float3(.026f, .022f, .026f), team, 0, .5f * glow);
-                    }
-                    return;
-                case "guard_post": case "watchtower":
-                    // the tallest thin silhouette: a mast and a team beacon over the cabin roof
-                    Sig(c, Part.Cylinder, 0, 0, .56f, new float3(.008f, .07f, .008f), SteelGrey);
-                    Sig(c, Part.Box, 0, 0, .625f, new float3(.034f, .034f, .034f), team, 0, 1.2f * glow);
-                    break;
-                case "bunker":
-                    // a squat concrete dome over the pillbox, a team cap and a periscope: "pillbox" at any zoom
-                    Sig(c, Part.Dome, 0, 0, .185f, new float3(.30f, .065f, .30f), concrete * .92f);
-                    Sig(c, Part.Cylinder, 0, 0, .245f, new float3(.12f, .012f, .12f), team, 0, .35f * glow);
-                    Sig(c, Part.Cylinder, .05f, -.03f, .24f, new float3(.012f, .035f, .012f), PaintDark);
-                    break;
-                case "turret": case "at_emplacement":
-                    // anti-armour: a row of dragon's teeth across the field of fire
-                    for (int k = -2; k <= 2; k++)
-                        Sig(c, Part.Cone, k * .085f, .385f - math.abs(k) * .025f, 0, new float3(.06f, .075f, .06f), concrete, k * .4f);
-                    break;
-                case "aa_battery":
-                    // anti-air: a fire-director mast with a sky-facing dish behind the guns, a team band on the mast
-                    Sig(c, Part.Cylinder, 0, -.25f, .04f, new float3(.016f, .38f, .016f), SteelGrey);
-                    Sig(c, Part.Box, 0, -.25f, .30f, new float3(.03f, .03f, .03f), team, 0, .5f * glow);
-                    Sig(c, Part.Dish, 0, -.25f, .40f, new float3(.16f, .10f, .16f), concrete, math.PI);
-                    break;
-                case "city_turret":
-                    // perimeter MG: a team disc round the cupola and a searchlight mast at the rear
-                    Sig(c, Part.Cylinder, 0, 0, .07f, new float3(.27f, .008f, .27f), team, 0, .3f * glow);
-                    Sig(c, Part.Cylinder, 0, -.19f, 0, new float3(.009f, .24f, .009f), SteelGrey);
-                    Sig(c, Part.Box, 0, -.185f, .235f, new float3(.03f, .022f, .03f), new float3(.95f, .92f, .78f), 0, .9f * glow);
-                    break;
-                case "fort": case "outpost":
-                    // a team cap on each of the six bastions: the star outline reads as the owner's
-                    for (int k = 0; k < 6; k++)
-                    {
-                        float a = math.PI / 6 + k * math.PI / 3;
-                        Sig(c, Part.Cylinder, -math.sin(a) * .47f, math.cos(a) * .47f, .165f, new float3(.15f, .014f, .15f), team, 0, .35f * glow);
-                    }
+                    // a small painted team tag on the end stake (the wall itself carries no colour)
+                    Sig(c, Part.Box, .25f, -.07f, .045f, new float3(.008f, .012f, .004f), team, 0, .1f * glow);
                     break;
                 case "sensor_post":
-                    // radar: a dish on the mast head and a team beacon above it
-                    Sig(c, Part.Dish, 0, 0, .565f, new float3(.20f, .13f, .20f), concrete);
-                    Sig(c, Part.Cylinder, 0, 0, .565f, new float3(.006f, .12f, .006f), SteelGrey);
-                    Sig(c, Part.Box, 0, 0, .675f, new float3(.026f, .026f, .026f), team, 0, 1.1f * glow);
-                    break;
-                case "artillery_post":
-                    // a camouflage net on poles over the ammunition bunker behind the gun, its front edge in the team colour
-                    for (int sx = -1; sx <= 1; sx += 2)
-                        for (int sz = 0; sz < 2; sz++)
-                            Sig(c, Part.Cylinder, sx * .15f, -.20f - sz * .20f, 0, new float3(.008f, .17f, .008f), new float3(.45f, .37f, .26f));
-                    Sig(c, Part.Box, 0, -.30f, .165f, new float3(.36f, .012f, .26f), Olive * .9f, 0);
-                    Sig(c, Part.Box, .06f, -.31f, .175f, new float3(.22f, .010f, .16f), Olive * 1.12f, .35f);
-                    Sig(c, Part.Box, 0, -.17f, .155f, new float3(.36f, .022f, .012f), team, 0, .4f * glow);
+                    // a small team aircraft-warning lamp on the mast head
+                    Sig(c, Part.Box, 0, 0, .64f, new float3(.016f, .016f, .016f), team, 0, .5f * glow);
                     break;
                 case "repair_point":
-                    // a repair sign on the gantry: a team plate with a white cross
-                    Sig(c, Part.Box, 0, .0f, .327f, new float3(.11f, .11f, .010f), team, 0, .35f * glow);
-                    Sig(c, Part.Box, 0, .007f, .365f, new float3(.075f, .022f, .006f), White, 0, .3f * glow);
-                    Sig(c, Part.Box, 0, .007f, .3445f, new float3(.022f, .065f, .006f), White, 0, .3f * glow);
+                    // the repair sign on the gantry: a small team plate with a white cross
+                    Sig(c, Part.Box, 0, .0f, .327f, new float3(.09f, .09f, .008f), team, 0, .1f * glow);
+                    Sig(c, Part.Box, 0, .006f, .36f, new float3(.06f, .018f, .005f), White * .85f, 0, .1f * glow);
+                    Sig(c, Part.Box, 0, .006f, .3425f, new float3(.018f, .052f, .005f), White * .85f, 0, .1f * glow);
                     break;
             }
             DefenseRim(c, b, level);
@@ -396,9 +346,10 @@ namespace SE.Runtime.Cities
             bool padded = b.City <= 0 && ActionRts && b.Id >= 0;
             float pad = b.Type == "city_turret" || b.Type == "turret" ? .22f : .34f;
             if (padded && pad >= r - .03f) return;
-            var team = c.Civ * c.Tint;
+            // defences 2026-12-13: a thin, half-worn painted line (was a bright .026 team ring round every emplacement)
+            var team = math.lerp(c.Civ, new float3(.5f, .5f, .47f), .45f) * c.Tint;
             if (!padded) GroundSector(p, 0, r, 0, 2 * math.PI, -.0036f, PadConcrete * c.Tint, Rendering.SurfaceKind.Concrete, 12);
-            GroundSector(p, r, r + .026f, 0, 2 * math.PI, -.0012f, team, Rendering.SurfaceKind.Plain, 16);
+            GroundSector(p, r, r + .012f, 0, 2 * math.PI, -.0012f, team, Rendering.SurfaceKind.Plain, 16);
         }
 
         /// <summary>

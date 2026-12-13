@@ -1,0 +1,248 @@
+# Vehicles moved onto the texture atlas (2026-12-12, art lead): the IFV, autonomous tank, SP gun and the wheeled
+# vehicles keep their builders' geometry (build_support.py, build_tanks.py, build_military.py) but are baked through
+# se_atlas: three-tone camouflage, AO, edge wear, dust and streaks in a texture layer, team colour as markings (atlas
+# mask) instead of a team-tinted hull, and merged LODs that carry the same texture.
+#   live:      node tools/blender/live.mjs code "VEH=['Ifv']; exec(open(r'<this>').read())"
+#   headless:  powershell -File tools/blender/run-headless.ps1 tools/blender/build_atlas_vehicles.py <Models> <UnitAtlas> Ifv Carrier ...
+#
+# Parts are placed in DRAWN space through the renderer's transforms (UnitRenderer.AddVehicle) for the bake and the
+# merged LODs, and exported back into their own model space (se_atlas.export: (drawn - origin) / scale).
+import sys, os, math, importlib
+HERE = os.path.dirname(os.path.abspath(__file__)) if '__file__' in globals() else r'D:/Projects/shattered_empires/tools/blender'
+sys.path.insert(0, HERE)
+import bpy
+from mathutils import Matrix, Vector
+import se_meshkit, se_atlas, build_tanks, build_support, build_tank_atlas
+for _m in (se_meshkit, se_atlas, build_tanks, build_support, build_tank_atlas): importlib.reload(_m)
+
+ROOT = r'D:/Projects/shattered_empires/unity/Assets/ShatteredEmpires/Runtime/Resources'
+PROP = (.64, 1.12, 1.)
+
+
+def military():
+    """build_military.py's builders without running its module-level build (exec of the definitions only)."""
+    path = os.path.join(HERE, 'build_military.py')
+    src = open(path).read()
+    cut = src.index('\nfrom build_tanks import build_all as build_tanks')
+    ns = {'__file__': path, '__name__': 'build_military_defs'}
+    old = sys.argv
+    sys.argv = ['x', '--', os.path.join(os.environ.get('TEMP', '.'), 'se_military_scratch')]
+    try: exec(compile(src[:cut], path, 'exec'), ns)
+    finally: sys.argv = old
+    return ns
+
+
+def capture(call):
+    got = {}
+    call(lambda a, **kw: got.__setitem__(a.name, a))
+    return got
+
+
+def mil(ns, fn, *args, **kw):
+    got = {}
+    old = ns['save']; ns['save'] = lambda a, **k: got.__setitem__(a.name, a)
+    try: ns[fn](*args, **kw)
+    finally: ns['save'] = old
+    return list(got.values())[0]
+
+
+def one(f, name=None):
+    got = capture(lambda s: f(s) if name is None else f(s, name))
+    return list(got.values())[0]
+
+
+# ------------------------------------------------------------------ vehicle table
+# parts: (export name, asset thunk, scale (x, y fwd, z), origin (drawn), elevation about x for the bake/LOD pose)
+# gear: running gear for the merged LODs: ('tracked',) or ('wheeled', track, axle ys, z, wheel scale)
+# markings: team-mask shapes in drawn space (se_atlas._shape_mask); only camouflaged surfaces take them
+MK_HOWITZER = [('box', (0, -.15, .585), (.12, .10, .04), 0),        # cabin roof panel
+               ('box', (0, -.12, .45), (.30, .20, .03), 0)]         # cabin flank band
+MK_CARRIER = [('box', (0, -.30, .45), (.15, .10, .08), 0),          # roof, behind the weapon station
+              ('box', (.36, -.05, .30), (.03, .12, .05), 0), ('box', (-.36, -.05, .30), (.03, .12, .05), 0)]   # flank doors
+MK_CAR = [('box', (.17, .33, .296), (.05, .045, .04), 0), ('box', (-.17, .33, .296), (.05, .045, .04), 0)]     # hood plates
+MK_CAB = [('box', (0, .38, .47), (.15, .09, .05), 0),               # cab roof
+          ('box', (.334, .36, .33), (.03, .07, .05), 0), ('box', (-.334, .36, .33), (.03, .07, .05), 0)]       # cab doors
+MK_SCOUT = [('disc', (0, .30, .30), .065, .09)]                     # roundel on the hood
+MK_WARTHOG = [('disc', (.40, .02, .03), .058, .12), ('disc', (-.40, .02, .03), .058, .12),   # wing-top roundels
+              ('box', (.27, -.54, .12), (.03, .06, .07), 0), ('box', (-.27, -.54, .12), (.03, .06, .07), 0)]   # tail fins
+MK_HELI = [('box', (0, -.36, .2), (.07, .045, .3), 0),             # tail-boom band
+           ('box', (0, -.615, .2), (.16, .035, .3), 0),             # horizontal stabiliser
+           ('box', (.2, .01, .12), (.045, .05, .025), 0), ('box', (-.2, .01, .12), (.045, .05, .025), 0)]   # stub-wing tops (2026-12-13)
+MK_RECON = [('box', (0, .0, .075), (.07, .13, .04), 0)]       # top deck panel (2026-12-13: drones on the atlas)
+MK_STRIKE = [('disc', (.30, -.10, .02), .05, .06), ('disc', (-.30, -.10, .02), .05, .06)]   # wing-top roundels
+MK_BOMBER = [('disc', (.45, -.08, .03), .075, .15), ('disc', (-.45, -.08, .03), .075, .15)]   # wing-top roundels
+
+
+def table(ns):
+    T = {}
+    T['Ifv'] = dict(
+        parts=[('Ifv', lambda: one(build_support.ifv_hull), PROP, (0, 0, 0), 0),
+               ('IfvTurret', lambda: one(build_support.ifv_turret), (.86, 1, 1), (0, .02, 0), 0)],
+        gear=('tracked',), ground=.0,
+        markings=[('box', (0, -.43, .445), (.15, .075, .03), 0),                   # troop roof: rear panel across both hatches
+                  ('box', (.335, -.10, .33), (.03, .45, .028), 0), ('box', (-.335, -.10, .33), (.03, .45, .028), 0),   # skirt bands
+                  ('box', (.17, .40, .385), (.05, .06, .03), 0), ('box', (-.17, .40, .385), (.05, .06, .03), 0)],      # front deck plates
+        cull=lambda c, n: n.z < -.9 and c.z < .095, seed=1.7)
+    T['Autonomous'] = dict(
+        parts=[('Autonomous', lambda: one(build_tanks.auto_hull), PROP, (0, 0, 0), 0),
+               ('RemoteTurret', lambda: one(build_tanks.auto_turret), (.8, 1, 1), (0, 0, 0), 0),
+               ('AutoBarrel', lambda: one(build_tanks.auto_barrel), (1, 1, 1), (0, .17, .362), 0)],
+        gear=('tracked',), ground=.0,
+        markings=[],   # its team colour is the emissive light strips (AutoTrim / RemoteTrim, still drawn)
+        cull=lambda c, n: n.z < -.9 and c.z < .095, seed=3.1)
+    T['Howitzer'] = dict(
+        parts=[('Howitzer', build_tank_atlas.spg_hull, PROP, (0, 0, 0), 0, True),   # 2026-12-12: remodelled in drawn space
+               ('HowitzerTurret', build_tank_atlas.spg_turret, (.8, 1, 1), (0, 0, 0), 0, True),
+               ('HowitzerBarrel', build_tank_atlas.spg_barrel, (1, 1, 1), (0, .17, .455), .25)],
+        gear=('tracked',), ground=.0, markings=MK_HOWITZER, cull=lambda c, n: n.z < -.9 and c.z < .095, seed=5.3)
+    T['Carrier'] = dict(
+        parts=[('Carrier', lambda: mil(ns, 'carrier', 'Carrier'), (1, 1, 1), (0, 0, 0), 0)],
+        gear=('wheeled', .30, [-.38 + (.36 + .38) * i / 3 for i in range(4)], .104, 1.), ground=.0, markings=MK_CARRIER,
+        cull=lambda c, n: n.z < -.9 and c.z < .1, seed=7.9)
+    T['ArmoredCar'] = dict(
+        parts=[('ArmoredCar', lambda: mil(ns, 'armored_car', 'ArmoredCar'), (1, 1, 1), (0, 0, 0), 0),
+               ('ArmoredCarMount', lambda: mil(ns, 'armored_car_mount', 'ArmoredCarMount'), (1, 1, 1), (0, -.06, .447), 0)],
+        gear=('wheeled', .27, [-.31, .31], .12, 1.15), ground=.0, markings=MK_CAR,
+        cull=lambda c, n: n.z < -.9 and c.z < .1, seed=9.2)
+    T['CargoTruck'] = dict(
+        parts=[('CargoTruck', lambda: mil(ns, 'cargo_truck', 'CargoTruck', 'cargo'), (1, 1, 1), (0, 0, 0), 0)],
+        gear=('wheeled', .277, [-.38, -.01, .36], .104, 1.), ground=.0, markings=MK_CAB,
+        cull=lambda c, n: n.z < -.9 and c.z < .1, seed=11.4)
+    T['RocketTruck'] = dict(
+        parts=[('RocketTruck', lambda: mil(ns, 'cargo_truck', 'RocketTruck', 'rocket'), (1, 1, 1), (0, 0, 0), 0),
+               ('RocketPod', lambda: mil(ns, 'rocket_pod', 'RocketPod'), (1, 1, 1), (0, -.46, .20), 0)],
+        gear=('wheeled', .277, [-.38, -.01, .36], .104, 1.), ground=.0, markings=MK_CAB,
+        cull=lambda c, n: n.z < -.9 and c.z < .1, seed=13.6)
+    T['AirDefense'] = dict(
+        parts=[('AirDefense', lambda: mil(ns, 'cargo_truck', 'AirDefense', 'radar'), (1, 1, 1), (0, 0, 0), 0)],
+        gear=('wheeled', .277, [-.38, -.01, .36], .104, 1.), ground=.0, markings=MK_CAB,
+        cull=lambda c, n: n.z < -.9 and c.z < .1, seed=15.8)
+    T['Scout'] = dict(
+        parts=[('Scout', lambda: one(build_support.scout), (.84, .84, .84), (0, 0, 0), 0)],
+        gear=('wheeled', .239 * .84, [-.38 * .84, .36 * .84], .104 * .84, .84), ground=.0, markings=MK_SCOUT,
+        cull=lambda c, n: n.z < -.9 and c.z < .08, seed=17.1)
+    T['Warthog'] = dict(
+        parts=[('Warthog', lambda: mil(ns, 'warthog', 'Warthog'), (1, 1, 1), (0, 0, 0), 0)],
+        gear=None, ground=-1.0, markings=MK_WARTHOG, cull=None, seed=21.0, camo=se_atlas.CAMO_AIR, camo_scale=1.6, panels=.32)
+    T['Helicopter'] = dict(
+        parts=[('Helicopter', lambda: mil(ns, 'helicopter', 'Helicopter'), (1, 1, 1), (0, 0, 0), 0)],
+        gear=None, ground=-1.0, markings=MK_HELI, cull=None, seed=23.0, camo=se_atlas.CAMO_HELI, camo_scale=2.2, panels=.3)
+    T['Bomber'] = dict(
+        parts=[('Bomber', lambda: mil(ns, 'bomber', 'Bomber', 0), (1, 1, 1), (0, 0, 0), 0)],
+        gear=None, ground=-1.0, markings=MK_BOMBER, cull=None, seed=25.0, camo=se_atlas.CAMO_AIR, camo_scale=1.2, panels=.32,
+        lod=(260, 110))   # 2026-12-13: the flying wing is 634 triangles; the shared aircraft budget left lod1 at 586
+    T['ReconDrone'] = dict(
+        parts=[('ReconDrone', lambda: one(build_support.recon_drone), (1, 1, 1), (0, 0, 0), 0)],
+        gear=None, ground=-1.0, markings=MK_RECON, cull=None, seed=27.0, camo=se_atlas.CAMO_AIR, camo_scale=3.0, lod=(420, 110))
+    T['StrikeDrone'] = dict(
+        parts=[('StrikeDrone', lambda: one(build_support.strike_drone), (1, 1, 1), (0, 0, 0), 0)],
+        gear=None, ground=-1.0, markings=MK_STRIKE, cull=None, seed=29.0, camo=se_atlas.CAMO_AIR, camo_scale=2.4, panels=.3, lod=(300, 110))
+    T['FieldGun'] = dict(
+        parts=[('FieldGun', lambda: one(build_support.field_gun), (.84, .84, .84), (0, 0, 0), 0)],
+        gear=None, ground=.0, markings=[], cull=None, seed=19.3)
+    return T
+
+
+def _place(ob, scale, origin, elev):
+    ob.matrix_world = Matrix.Translation(origin) @ Matrix.Rotation(elev, 4, 'X') @ Matrix.Diagonal(tuple(scale) + (1,))
+
+
+def build(name, ns=None):
+    ns = ns or military()
+    spec = table(ns)[name]
+    scene = bpy.data.scenes.get('Atlas_' + name) or bpy.data.scenes.new('Atlas_' + name)
+    if bpy.context.window: bpy.context.window.scene = scene
+    for ob in list(scene.collection.all_objects): bpy.data.objects.remove(ob, do_unlink=True)
+    coll = scene.collection
+    parts = []
+    for i, part in enumerate(spec['parts']):
+        pname, thunk, scale, origin, elev = part[:5]
+        drawn = len(part) > 5 and part[5]   # the asset is already modelled in drawn space
+        asset = thunk()
+        asset.name = pname
+        if i == 0 and spec.get('cull'):
+            # cull rule in model space for the hull (its belly): the hull sits on z 0 in both spaces
+            se_atlas.cull(asset, spec['cull'])
+        ob = se_atlas.to_object(asset, pname, coll)
+        if not drawn: _place(ob, scale, origin, elev)
+        se_atlas.sel([ob]); bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+        # keep the drawn placement as the matrix (translation/rotation) for export; scale is applied into the mesh
+        ob['sa_scale'] = list(scale); ob['sa_origin'] = list(origin); ob['sa_elev'] = elev
+        parts.append(ob)
+    extras, lod_only = [], []
+    gear = spec.get('gear')
+    if gear and gear[0] == 'tracked':
+        w = se_atlas.to_object(build_tank_atlas.road_wheel(), name + 'Wheel', coll)
+        w.location = (-build_tank_atlas.WHEEL_X, build_tank_atlas.WHEEL_Z[2], build_tank_atlas.WHEEL_Y)
+        t = se_atlas.to_object(build_tank_atlas.track_loop(), name + 'Track', coll)
+        extras += [w, t]
+        for s in (-1, 1):
+            for z in build_tank_atlas.WHEEL_Z:
+                d = bpy.data.objects.new(name + 'Wheel_dup', w.data); coll.objects.link(d)
+                d.location = (s * build_tank_atlas.WHEEL_X, z, build_tank_atlas.WHEEL_Y); lod_only.append(d)
+    elif gear and gear[0] == 'wheeled':
+        _, track, ys, zc, ws = gear
+        wa = mil(ns, 'truck_wheel', 'LodWheel')
+        w = se_atlas.to_object(wa, name + 'Wheel', coll)
+        w.scale = (ws, ws, ws); w.location = (-track, ys[0], zc)
+        extras.append(w)
+        for s in (-1, 1):
+            for y in ys:
+                d = bpy.data.objects.new(name + 'Wheel_dup', w.data); coll.objects.link(d)
+                d.scale = (ws, ws, ws); d.location = (s * track, y, zc); lod_only.append(d)
+    return spec, parts, extras, lod_only
+
+
+def run(name, models_dir, atlas_dir, bake=True, export=True, ns=None):
+    spec, parts, extras, lod_only = build(name, ns)
+    bpy.ops.mesh.primitive_plane_add(size=6, location=(0, 0, min(0., spec.get('ground', 0)))); ground = bpy.context.active_object; ground.name = 'Ground'
+    weights = {e.name: (.25 if e.name.endswith('Track') else 1.0) for e in extras}
+    se_atlas.pack(parts + extras, margin=.004, weights=weights)
+    if bake:
+        se_atlas.bake(parts + extras, name, atlas_dir, size=1024, markings=spec['markings'], ground=spec.get('ground', 0), seed=spec.get('seed', 0), camo=spec.get('camo'), camo_scale=spec.get('camo_scale', 1.9), panels=spec.get('panels', 0.0))
+    ground.hide_set(True); ground.hide_render = True
+    out = []
+    if export:
+        for ob in parts:
+            scale, origin, elev = ob['sa_scale'], ob['sa_origin'], ob['sa_elev']
+            rot = Matrix.Rotation(elev, 3, 'X') if elev else None
+            v, t = se_atlas.export(ob, os.path.join(models_dir, ob.name + '.bytes'), name, tuple(scale), tuple(origin), rot)
+            out.append((ob.name, v, t)); print('[se] %-16s %6d verts %6d tris' % (ob.name, v, t))
+        hull_scale = tuple(parts[0]['sa_scale'])
+        allp = parts + extras + lod_only
+        allp = [o for o in allp if not o.name.endswith('Track')] + [o for o in allp if o.name.endswith('Track')]
+        budget = spec.get('lod') or ((1800, 480) if spec.get('gear') and spec['gear'][0] == 'tracked' else (1300, 340))
+        l1 = se_atlas.lod(allp, 1, name + '_lod1', min_long=.035, target=budget[0])
+        v, t = se_atlas.export(l1, os.path.join(models_dir, name + '_lod1.bytes'), name, hull_scale); out.append((name + '_lod1', v, t))
+        l2 = se_atlas.lod(allp, 1, name + '_lod2', min_long=.08, target=budget[1])
+        v, t = se_atlas.export(l2, os.path.join(models_dir, name + '_lod2.bytes'), name, hull_scale); out.append((name + '_lod2', v, t))
+        print('[se] %s lods %s' % (name, out[-2:]))
+        l1.hide_set(True); l2.hide_set(True)
+        if spec.get('gear') and spec['gear'][0] == 'tracked' and len(parts) > 1:
+            # split-turret merged LODs (motion's MergedVehicle): hull + running gear in hull space, turret + gun in drawn
+            # space on the swivel (uniform scale)
+            base = [parts[0]] + extras + lod_only
+            top = parts[1:]
+            for L, (tb, tt, ml) in ((1, (1100, 700, .035)), (2, (340, 180, .08))):
+                b = se_atlas.lod(base, 1, '%sBase_lod%d' % (name, L), min_long=ml, target=tb,
+                                 drop=(lambda o: 'Wheel' in o.name) if L == 2 else None)
+                v, t = se_atlas.export(b, os.path.join(models_dir, b.name + '.bytes'), name, hull_scale); out.append((b.name, v, t)); b.hide_set(True)
+                tp = se_atlas.lod(top, 1, '%sTop_lod%d' % (name, L), min_long=ml, target=tt)
+                v, t = se_atlas.export(tp, os.path.join(models_dir, tp.name + '.bytes'), name, (1, 1, 1)); out.append((tp.name, v, t)); tp.hide_set(True)
+    return out
+
+
+def main(names, models_dir, atlas_dir, bake=True, export=True):
+    ns = military()
+    res = []
+    for n in names: res += run(n, models_dir, atlas_dir, bake, export, ns)
+    return res
+
+
+if __name__ == '__main__' and '--' in sys.argv:
+    args = sys.argv[sys.argv.index('--') + 1:]
+    main(args[2:], args[0], args[1])
+elif 'VEH' in globals():
+    RESULT = main(VEH, globals().get('MODELS', os.path.join(ROOT, 'Models')), globals().get('ATLAS', os.path.join(ROOT, 'Textures', 'UnitAtlas')),
+                  bake='nobake' not in globals().get('FLAGS', ''), export='noexport' not in globals().get('FLAGS', ''))
+    print(RESULT)

@@ -22,7 +22,19 @@ namespace SE.Runtime.Battlefields
     /// </summary>
     public sealed unsafe class WarzoneRenderer : IDisposable
     {
-        enum Part { Floor, Bag, Plank, Coil, Post, Stump, Debris, Wreck, LightWreck, GunWreck, AirWreck, Branch, TankObstacle, Scorch, Count }
+        enum Part
+        {
+            Floor, Bag, Plank, Coil, Post, Stump, Debris, Wreck, LightWreck, GunWreck, AirWreck, Branch, TankObstacle, Scorch,
+            // typed wrecks (art round 2, tools/blender/build_props.py), each with a _lod1; empty when not authored
+            WreckTank, WreckTurret, WreckApc, WreckTruck, WreckLight, WreckGun, WreckHeli, WreckJet,
+            WreckTankHull,   // env-art round 2: the hull a turret was blown off (open, burnt-out ring), drawn with WreckTurret beside it
+            Count
+        }
+        const int FirstTyped = (int)Part.WreckTank, TypedCount = (int)Part.Count - FirstTyped;
+        static readonly string[] TypedNames = { "Wreck_Tank", "Wreck_TankTurret", "Wreck_Apc", "Wreck_Truck", "Wreck_Light", "Wreck_Gun", "Wreck_Heli", "Wreck_Jet", "Wreck_TankHull" };
+        readonly bool[] typedReady = new bool[TypedCount];
+        /// <summary>Eye distance where a typed wreck drops to its _lod1 (GPU path).</summary>
+        static readonly float[] WreckLodDistances = { 28f };
 
         readonly InstanceBatch[] batches = new InstanceBatch[(int)Part.Count];
         readonly WorldModel world;
@@ -40,12 +52,25 @@ namespace SE.Runtime.Battlefields
         {
             world = w;
             Works = new TrenchRenderer(w, t => DefenceAt(t), t => BuildingOwnerAt(t));
-            Mesh[] meshes = { MeshKit.Box, MeshKit.Sandbags, MeshKit.Box, MeshKit.Coil, MeshKit.Cylinder, WorldMeshes.SnappedTree(), MeshKit.Box, MeshKit.Wreck,
+            var meshes = new Mesh[(int)Part.Count];
+            Mesh[] generic = { MeshKit.Box, MeshKit.Sandbags, MeshKit.Box, MeshKit.Coil, MeshKit.Cylinder, WorldMeshes.SnappedTree(), MeshKit.Box, MeshKit.Wreck,
                 WorldMeshes.LightVehicleWreck(), MeshKit.Wreck, WorldMeshes.AircraftWreck(), WorldMeshes.FallenBranch(), MeshKit.TankObstacle,
                 MeshKit.Disc };
+            Array.Copy(generic, meshes, generic.Length);
             foreach (int index in new[] { 5, 8, 10, 11 }) ownedMeshes.Add(meshes[index]);
+            var typedLod = new Mesh[TypedCount];
+            for (int k = 0; k < TypedCount; k++)
+            {
+                var m = ModelLibrary.Get(TypedNames[k]);
+                typedReady[k] = m != null;
+                meshes[FirstTyped + k] = m != null ? m : MeshKit.Wreck;   // placeholder: a missing type is never filled (the generic hull draws)
+                var lod = m != null ? ModelLibrary.Get(TypedNames[k] + "_lod1") : null;
+                typedLod[k] = lod;
+            }
             for (int i = 0; i < batches.Length; i++)
-                batches[i] = new InstanceBatch(meshes[i], RenderResources.Instanced, 256) { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f) };
+                batches[i] = new InstanceBatch(meshes[i], RenderResources.Instanced, 256) { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), GpuCull = true };   // client-perf: compute-culled (map-wide bounds)
+            for (int k = 0; k < TypedCount; k++)
+                if (typedLod[k] != null) { batches[FirstTyped + k].Lods = new[] { typedLod[k] }; batches[FirstTyped + k].LodDistances = WreckLodDistances; }
             batches[(int)Part.Floor].Shadows = ShadowCastingMode.Off;
             batches[(int)Part.Plank].Shadows = ShadowCastingMode.Off;
             batches[(int)Part.Scorch].Shadows = ShadowCastingMode.Off;
@@ -132,7 +157,7 @@ namespace SE.Runtime.Battlefields
         /// <summary>Wreck size by vehicle type (the same scale the living vehicle is drawn at, never oversized).</summary>
         static float WreckScale(string type, bool air)
         {
-            if (air) return type == "bomber" ? .34f : type == "helicopter" ? .22f : .26f;
+            if (air) return type == "bomber" ? .34f : type == "helicopter" ? .22f : type.EndsWith("drone") || type == "strike_swarm" ? .1f : .26f;
             if (type.Contains("tank") || type == "sp_artillery") return .235f;
             if (type == "mech_infantry" || type == "exo_infantry") return .22f;   // exo_infantry: the IFV (2026-11-18)
             if (type == "supply_truck" || type == "colonist" || type == "missile_battery" || type == "air_defense") return .2f;
@@ -142,14 +167,27 @@ namespace SE.Runtime.Battlefields
             return .17f;
         }
 
+        /// <summary>The typed wreck model for a dead unit's type (art round 2, CATALOG.md), or Part.Count for none.</summary>
+        static Part TypedWreck(string type) => type switch
+        {
+            "tank" or "autonomous_tank" or "sp_artillery" => Part.WreckTank,
+            "mech_infantry" or "exo_infantry" or "armored_car" => Part.WreckApc,
+            "supply_truck" or "colonist" or "missile_battery" or "air_defense" => Part.WreckTruck,
+            "scout_buggy" => Part.WreckLight,
+            "field_gun" => Part.WreckGun,
+            "helicopter" => Part.WreckHeli,
+            "fighter" or "bomber" or "recon_drone" or "oneway_drone" or "strike_swarm" => Part.WreckJet,
+            _ => Part.Count,
+        };
+
         /// <summary>
         /// A wreck resting on the ground: its pitch and roll follow the terrain under its hull, and it is bedded in
         /// (the mean ground under its footprint, a little sunk) rather than floating on the centre sample.
         /// </summary>
-        void PlaceWreck(Part part, float x, float z, float yaw, float s, float3 color, out float groundY)
+        void PlaceWreck(Part part, bool air, float x, float z, float yaw, float s, float3 color, out float groundY)
         {
             math.sincos(yaw, out float sn, out float cs);
-            float halfLength = s * (part == Part.AirWreck ? .45f : .45f), halfWidth = s * (part == Part.AirWreck ? .25f : .3f);
+            float halfLength = s * .45f, halfWidth = s * (air ? .25f : .3f);
             float front = Surface(x + sn * halfLength, z + cs * halfLength), back = Surface(x - sn * halfLength, z - cs * halfLength);
             float right = Surface(x + cs * halfWidth, z - sn * halfWidth), left = Surface(x - cs * halfWidth, z + sn * halfWidth);
             float centre = Surface(x, z);
@@ -159,7 +197,7 @@ namespace SE.Runtime.Battlefields
             pitch += (Hash((int)(x * 97f), (int)(z * 89f)) - .5f) * .06f;
             roll += (Hash((int)(z * 83f), (int)(x * 79f)) - .5f) * .08f;
             groundY = Mathf.Min(centre, (front + back + right + left + centre) * .2f);
-            float sink = part == Part.AirWreck ? .002f : s * .03f;
+            float sink = air ? .002f : s * .03f;
             var rot = quaternion.EulerZXY(pitch, MapSpace.Yaw(yaw), roll);
             PutQ(part, new float3(x, groundY - sink, z), rot, new float3(s, s * .92f, s), color);
         }
@@ -442,25 +480,47 @@ namespace SE.Runtime.Battlefields
             var g = world.Grid;
             float x = w.HasPosition ? w.X : g.CenterX(w.Tile) + (Hash(w.Tile, n) - 0.5f) * 0.9f, z = w.HasPosition ? w.Z : g.CenterZ(w.Tile) + (Hash(n, w.Tile) - 0.5f) * 0.9f;
             string wreckType = w.Type ?? "";
-            var part = wreckType == "sp_artillery" ? Part.GunWreck : wreckType == "fighter" || wreckType == "bomber" || wreckType == "helicopter" ? Part.AirWreck
+            // the dead unit's own wreck model when art has made it (typed), else the generic hulls as before
+            var typed = TypedWreck(wreckType);
+            bool useTyped = typed != Part.Count && typedReady[(int)typed - FirstTyped];
+            var part = useTyped ? typed
+                : wreckType == "sp_artillery" ? Part.GunWreck : wreckType == "fighter" || wreckType == "bomber" || wreckType == "helicopter" ? Part.AirWreck
                 : wreckType.Contains("tank") ? Part.Wreck : Part.LightWreck;
-            float s = WreckScale(wreckType, part == Part.AirWreck);
+            bool air = part == Part.AirWreck || part == Part.WreckHeli || part == Part.WreckJet;
+            float s = WreckScale(wreckType, air);
             float wreckYaw = w.HasPosition ? w.Yaw : Hash(w.Tile, n + 7) * 6.28f;
             // burnt out: blackened, the paint gone to rust-brown; still burning ones darker still
             float char0 = .45f + Hash(w.Tile * 7 + n, 3) * .12f - (w.Burning ? .1f : 0f);
             var burnt = new float3(char0, char0 * .9f, char0 * .82f);
-            PlaceWreck(part, x, z, wreckYaw, s, burnt, out float y);
+            // typed models carry their burnt palette (rust, soot, ash, surviving paint low down): only a light char tint
+            // (env-art round 2: 40 % flattened the baked burn gradients to one brown)
+            if (useTyped) burnt = math.lerp(new float3(1f), burnt, .22f);
+            // a catastrophic kill threw the turret clear (no kill detail reaches the client: about one tank wreck in four);
+            // the hull is then the turretless one with its open, burnt-out ring
+            bool thrown = part == Part.WreckTank && typedReady[(int)Part.WreckTurret - FirstTyped] && (wreckType == "tank" || wreckType == "autonomous_tank")
+                && Hash(w.Tile * 5 + n, 21) < .25f;
+            var hullPart = thrown && typedReady[(int)Part.WreckTankHull - FirstTyped] ? Part.WreckTankHull : part;
+            PlaceWreck(hullPart, air, x, z, wreckYaw, s, burnt, out float y);
+            if (thrown)
+            {
+                float ta = Hash(n, w.Tile + 23) * 6.283f, tr = s * (1f + Hash(w.Tile + 3, n) * 2f);
+                float tx = x + Mathf.Sin(ta) * tr, tz = z + Mathf.Cos(ta) * tr;
+                PutQ(Part.WreckTurret, new float3(tx, Surface(tx, tz) - s * .01f, tz), quaternion.RotateY(MapSpace.Yaw(Hash(w.Tile, n + 29) * 6.283f)), new float3(s), burnt);
+            }
             // the scorched patch it burned out on, and fragments thrown around it
             PutScorch(new float3(x, y + .004f, z), wreckYaw, new float3(s * 1.9f, 1f, s * 2.3f), new float4(.26f, .22f, .17f, .78f));   // soft burnt earth, not a black blob
             if (part == Part.GunWreck)
                 Put(Part.Plank, new float3(x + math.sin(wreckYaw) * .055f, y + .05f, z + math.cos(wreckYaw) * .055f), wreckYaw,
                     new float3(.014f, .014f, .26f), new float3(.20f, .20f, .18f));
-            for (int k = 0; k < 5; k++)
+            // env-art round 2: typed wrecks carry their own debris skirt (torn plates, links, a wheel, cans); the loose
+            // box fragments read as flat grey tiles, so only two small, dark ones stay for them
+            int fragments = useTyped ? 2 : 5;
+            for (int k = 0; k < fragments; k++)
             {
                 float fa = Hash(w.Tile + n, k) * 6.283f, fr = s * (.6f + Hash(n + k, w.Tile) * .9f);
-                float fx = x + Mathf.Cos(fa) * fr, fz = z + Mathf.Sin(fa) * fr, piece = s * (.05f + Hash(k, n + 5) * .08f);
+                float fx = x + Mathf.Cos(fa) * fr, fz = z + Mathf.Sin(fa) * fr, piece = s * (.05f + Hash(k, n + 5) * .08f) * (useTyped ? .6f : 1f);
                 var tumble = quaternion.EulerZXY((Hash(k, n) - .5f) * .8f, fa * 3f, (Hash(n, k + 2) - .5f) * .8f);
-                PutQ(Part.Debris, new float3(fx, Surface(fx, fz) + piece * .1f, fz), tumble, new float3(piece * 1.4f, piece * .35f, piece), new float3(.30f, .28f, .25f));
+                PutQ(Part.Debris, new float3(fx, Surface(fx, fz) + piece * .1f, fz), tumble, new float3(piece * 1.4f, piece * .35f, piece), useTyped ? new float3(.20f, .18f, .16f) : new float3(.30f, .28f, .25f));
             }
             if (w.Burning) burning.Add(new float3(x, y + 0.05f, z));
         }

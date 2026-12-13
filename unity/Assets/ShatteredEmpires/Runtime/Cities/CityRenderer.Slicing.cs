@@ -63,6 +63,7 @@ namespace SE.Runtime.Cities
             var next = backCells[id];
             if (cells.TryGetValue(id, out var shown)) backCells[id] = shown; else backCells.Remove(id);
             cells[id] = next;
+            CitySink.Value++;   // client phase 3: merged regions re-gather (CityRenderer.Regions.cs)
         }
 
         void DisposeBackCells()
@@ -423,27 +424,106 @@ namespace SE.Runtime.Cities
                 {
                     // under the carriageways (lift below 0), in the ring road's asphalt
                     var tone = restored ? route.BaseColor : math.lerp(route.BaseColor, new float3(.36f, .35f, .31f), .30f);
-                    GroundDisc(route.Points[0], route.Apron, float.NegativeInfinity, -.0006f, tone, SurfaceKind.Asphalt);
+                    GroundDisc(route.Points[0], route.Apron, float.NegativeInfinity, -.0006f, tone, restored ? Yard(SurfaceKind.Asphalt) : SurfaceKind.Asphalt);
                     continue;
                 }
+                if (!restored && route.Lot >= 0) { LotApron(route); if (ComposeOverBudget) yield return false; continue; }   // env-art
                 for (int k = 0; k + 1 < route.Points.Length; k++)
                 {
                     var a = route.Points[k]; var b = route.Points[k + 1]; var sa = RouteSide(route, k); var sb = RouteSide(route, k + 1);
                     float ha = RouteHalf(route, k), hb = RouteHalf(route, k + 1), t = (k + .5f) / (route.Points.Length - 1);
                     var color = math.lerp(route.BaseColor, route.EndColor, math.smoothstep(.3f, 1, t));
-                    if (!restored) color = math.lerp(color, new float3(.36f, .35f, .31f), .30f);
-                    CompoundBand(a, b, sa, sb, -ha, ha, -hb, hb, 0, color, route.Surface);
+                    if (!restored) color = math.lerp(color, new float3(.36f, .35f, .31f), route.Surface == SurfaceKind.Asphalt ? .30f : .55f);   // env-art: dusty, weathered lot aprons
+                    // base-art 2026-12-13: a held base's lanes are weathered yard roads (kerbed causeways, worn asphalt)
+                    CompoundBand(a, b, sa, sb, -ha, ha, -hb, hb, 0, color, restored ? Yard(route.Surface, LaneBit) : route.Surface);
+                    if (!restored && ha > .05f) StreetWear(a, b, sa, sb, math.min(ha, hb), 0);   // env-art: abandoned streets and aprons
                     if (ComposeOverBudget) yield return false;
                     if (!route.Pavement) continue;
                     float pavement = math.lerp(.05f, route.EndPavement, math.smoothstep(.65f, 1, t));
                     if (pavement < .003f) continue;
+                    // base-art 2026-12-13: held-base verges are dirty kerb concrete, not the palest strip on the map
+                    var verge = restored ? new float3(.47f, .465f, .44f) : new float3(.55f, .56f, .52f);
+                    var kerb = restored ? new float3(.54f, .535f, .50f) : new float3(.63f, .64f, .59f);
+                    var vergeKind = restored ? Yard(SurfaceKind.Concrete) : SurfaceKind.Concrete;
                     for (int side = -1; side <= 1; side += 2)
                     {
                         var middle = (a + b + (sa * (ha + .025f) + sb * (hb + .025f)) * side) * .5f;
                         if (CrossesLane(middle, r)) continue;
-                        CompoundBand(a, b, sa, sb, side * ha, side * (ha + pavement), side * hb, side * (hb + pavement), .0045f, new float3(.55f, .56f, .52f), SurfaceKind.Concrete);
-                        CompoundBand(a, b, sa, sb, side * ha, side * (ha + .006f), side * hb, side * (hb + .006f), .0055f, new float3(.63f, .64f, .59f), SurfaceKind.Concrete);
+                        CompoundBand(a, b, sa, sb, side * ha, side * (ha + pavement), side * hb, side * (hb + pavement), .0045f, verge, vergeKind);
+                        CompoundBand(a, b, sa, sb, side * ha, side * (ha + .006f), side * hb, side * (hb + .006f), .0055f, kerb, vergeKind);
                     }
+                }
+            }
+        }
+
+        /// <summary>
+        /// env-art 2026-12-12: in an unheld compound the docking causeway from the ring road to a socket is not a clean
+        /// concrete slab but whatever the old town left there, hashed per lot (stable across recomposes): a broken flagged
+        /// forecourt with slabs missing, a rutted earth track, a narrow garden footpath through the turf, or a plot strewn
+        /// with rubble. A few quads and at most five instances per lot.
+        /// </summary>
+        void LotApron(CompoundRoute route)
+        {
+            var pts = route.Points;
+            int n = pts.Length;
+            var end = pts[n - 1];
+            uint key = unchecked((uint)((int)math.floor(end.x * 61.7f) * 73856093 + (int)math.floor(end.y * 59.3f) * 19349663 + route.Lot * 83492791));
+            float R(int i) { uint x = key + (uint)i * 2654435761u; x = (x ^ (x >> 13)) * 1274126177u; return ((x ^ (x >> 16)) & 0xffff) / 65536f; }
+            float pick = R(0);
+            var earth = new float3(.39f, .34f, .27f) * (.92f + R(1) * .14f);
+            if (pick < .32f)
+            {
+                // forecourt: old flags in bands across the run, some lifted or gone (earth shows), a weathered grey
+                var flag = new float3(.38f, .36f, .32f) * (.9f + R(2) * .12f);
+                for (int k = 0; k + 1 < n; k++)
+                {
+                    float ha = RouteHalf(route, k) * .95f, hb = RouteHalf(route, k + 1) * .95f;
+                    var sa = RouteSide(route, k); var sb = RouteSide(route, k + 1);
+                    float r = R(10 + k);
+                    if (r < .35f) CompoundBand(pts[k], pts[k + 1], sa, sb, -ha * .8f, ha * .7f, -hb * .7f, hb * .8f, .0004f, earth, SurfaceKind.Soil);
+                    else CompoundBand(pts[k], pts[k + 1], sa, sb, -ha, ha, -hb, hb, .0004f, flag * (.88f + r * .2f), SurfaceKind.Concrete);
+                }
+                StreetWear(pts[0], pts[n / 2], RouteSide(route, 0), RouteSide(route, n / 2), RouteHalf(route, 0), .0004f);
+            }
+            else if (pick < .58f)
+            {
+                // a rutted earth track: two darker wheel ruts in a strip of packed soil
+                for (int k = 0; k + 1 < n; k++)
+                {
+                    var sa = RouteSide(route, k); var sb = RouteSide(route, k + 1);
+                    float w = .062f + R(30 + k) * .012f;
+                    CompoundBand(pts[k], pts[k + 1], sa, sb, -w, w, -w, w, .0004f, earth, SurfaceKind.Soil);
+                    for (int s = -1; s <= 1; s += 2)
+                        CompoundBand(pts[k], pts[k + 1], sa, sb, s * .030f - .009f, s * .030f + .009f, s * .030f - .009f, s * .030f + .009f, .0007f, earth * .74f, SurfaceKind.Soil);
+                }
+            }
+            else if (pick < .80f)
+            {
+                // a garden footpath through the turf, wavering a little
+                float sway = (R(3) - .5f) * .05f;
+                for (int k = 0; k + 1 < n; k++)
+                {
+                    var sa = RouteSide(route, k); var sb = RouteSide(route, k + 1);
+                    float oa = sway * math.sin(k * .55f), ob = sway * math.sin((k + 1) * .55f);
+                    CompoundBand(pts[k], pts[k + 1], sa, sb, oa - .022f, oa + .022f, ob - .022f, ob + .022f, .0004f, earth * 1.08f, SurfaceKind.Soil);
+                }
+            }
+            else
+            {
+                // a plot strewn with rubble: trampled soil and broken brick and concrete thrown out of the house
+                for (int k = n / 3; k + 1 < n; k++)
+                {
+                    float ha = RouteHalf(route, k) * .9f, hb = RouteHalf(route, k + 1) * .9f;
+                    CompoundBand(pts[k], pts[k + 1], RouteSide(route, k), RouteSide(route, k + 1), -ha, ha, -hb, hb, .0004f, earth * .95f, SurfaceKind.Soil);
+                }
+                var side = RouteSide(route, n - 1);
+                for (int i = 0; i < 5; i++)
+                {
+                    var q = math.lerp(pts[n / 3], end, .25f + R(40 + i) * .75f) + side * (R(50 + i) - .5f) * .22f;
+                    float size = .022f + R(60 + i) * .03f;
+                    bool brick = R(70 + i) < .6f;
+                    Put(brick ? Part.Brick : Part.Concrete, new float3(q.x, Ground(q.x, q.y) - .005f, q.y), R(80 + i) * 6.28f,
+                        new float3(size, size * (.4f + R(90 + i) * .3f), size * .8f), brick ? new float3(.58f, .38f, .29f) : new float3(.56f, .54f, .49f));
                 }
             }
         }
@@ -461,18 +541,21 @@ namespace SE.Runtime.Cities
             float foundation = FoundationRadius(origin, lots);
 
             // the shared round foundation, its kerb and a darker skirt where it meets the land
-            GroundSector(origin, 0, foundation, 0, 2 * math.PI, -.0050f, FoundationConcrete * memory, SurfaceKind.Concrete);
-            GroundSector(origin, foundation, foundation + .10f, 0, 2 * math.PI, -.0049f, new float3(.47f, .46f, .42f) * memory, SurfaceKind.Concrete);
-            GroundSector(origin, foundation - .055f, foundation - .02f, 0, 2 * math.PI, -.0048f, KerbConcrete * memory, SurfaceKind.Concrete);
+            // base-art 2026-12-13: weathered yard slab (SEBaseYard.hlsl) whose rim breaks up into gravel and dirt over the
+            // terrain's verge instead of a kerbed disc ending in a hard circle
+            GroundSector(origin, 0, foundation - .14f, 0, 2 * math.PI, -.0050f, FoundationConcrete * memory, Yard(SurfaceKind.Concrete));
+            GroundBand(origin, foundation - .40f, foundation + .16f, -.0049f, FoundationConcrete * memory, Yard(SurfaceKind.Concrete, EdgeBit));
 
             // the hub: plaza, a dark collar round the HQ podium, the team ring and lamps
-            GroundSector(origin, 0, .92f, 0, 2 * math.PI, -.0035f, FoundationConcrete * .93f * memory, SurfaceKind.Concrete);
-            GroundSector(origin, .62f, .70f, 0, 2 * math.PI, -.0030f, PaintDark * 1.6f * memory, SurfaceKind.Asphalt);
-            GroundSector(origin, .71f, .78f, 0, 2 * math.PI, -.0015f, team * memory, SurfaceKind.Plain);
+            GroundSector(origin, 0, .92f, 0, 2 * math.PI, -.0035f, FoundationConcrete * .95f * memory, Yard(SurfaceKind.Concrete));
+            GroundSector(origin, .62f, .70f, 0, 2 * math.PI, -.0030f, PaintDark * 1.6f * memory, Yard(SurfaceKind.Asphalt));
+            // base-art 2026-12-12/13: a worn, chipped painted line, mostly gone grey (bases read toy-like); ownership reads
+            // from the flags, the insignia and the territory border
+            GroundSector(origin, .735f, .752f, 0, 2 * math.PI, -.0015f, math.lerp(team, new float3(.62f, .60f, .55f), .55f) * memory, Yard(SurfaceKind.Plain));
             for (int k = 0; k < 8; k++)
             {
                 float a = k * math.PI * .25f + math.PI * .125f;
-                GroundLight(origin + Polar(a) * .87f, a, new float3(.03f, .012f, .03f), team, .9f * glow);
+                GroundLight(origin + Polar(a) * .87f, a, new float3(.026f, .010f, .026f), new float3(1f, .86f, .62f), .45f * glow);
             }
 
             if (ComposeOverBudget) yield return false;
@@ -503,6 +586,8 @@ namespace SE.Runtime.Cities
                 if (tier >= 2) SocketWall(center, lot.Yaw, w, d, tier, team, memory, glow, i);
                 if (ComposeOverBudget) yield return false;
             }
+
+            YardClutter(site, lots, origin, memory);   // base-art 2026-12-13
 
             // tier 3: plaza flags in the team colour
             if (tier >= 3)

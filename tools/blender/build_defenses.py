@@ -10,6 +10,13 @@ HERE = os.path.dirname(os.path.abspath(__file__)) if '__file__' in globals() els
 sys.path.insert(0, HERE)
 import se_meshkit; importlib.reload(se_meshkit)
 from se_meshkit import Asset, PAL, CONCRETE, SHEET, FABRIC, PLAIN, GLASS, SOIL, ARMOR
+import se_buildkit; importlib.reload(se_buildkit)
+# defences agent 2026-12-13: the static bodies are the staged Bld_* models (build_buildings.py -> build_defense_bodies.py);
+# their Def_* bodies (construction sites, fallbacks) are copies of the s0 stage. This script writes the turret heads, the
+# perimeter T-wall and the trench post (Base atlas tiles), and DefenseLayout.txt. SE_BODIES = True writes the old bodies.
+BODY_NAMES = {'Def_barricade', 'Def_guard_post', 'Def_bunker', 'Def_at_base', 'Def_aa_base', 'Def_mg_base', 'Def_fort',
+              'Def_sensor_post', 'Def_artillery_base', 'Def_repair_point'}
+WRITE_BODIES = bool(globals().get('SE_BODIES'))
 
 if 'SE_OUT' in globals(): OUT = SE_OUT
 elif '--' in sys.argv: OUT = sys.argv[sys.argv.index('--') + 1]
@@ -22,6 +29,8 @@ PAL.update({
     'timber': ((.52, .40, .27), PLAIN), 'olive': ((.47, .51, .38), ARMOR), 'gun': ((.30, .31, .30), ARMOR),
     'hazard': ((.86, .66, .16), PLAIN), 'crate': ((.52, .41, .26), PLAIN), 'roofm': ((.60, .63, .61), SHEET),
     'slit': ((.08, .08, .08), PLAIN), 'window': ((.30, .42, .48), GLASS),
+    'conc_hq': ((.60, .59, .55), CONCRETE), 'conc_hq2': ((.53, .52, .49), CONCRETE), 'conc_d': ((.47, .46, .43), CONCRETE),
+    'olive': ((.42, .45, .33), ARMOR), 'olive2': ((.36, .39, .29), ARMOR), 'gun': ((.27, .28, .27), ARMOR),
 })
 layout = []
 def wall(t, x, y, w, d, yaw=0.): layout.append('wall %s %.4f %.4f %.4f %.4f %.4f' % (t, x, y, w / 2, d / 2, yaw))
@@ -31,7 +40,8 @@ def mount(t, x, y, h): layout.append('mount %s %.4f %.4f %.4f' % (t, x, y, h))
 built = []
 
 def save(a, ao=.06):
-    v, f = a.export(os.path.join(OUT, a.name + '.bytes'), ao_radius=ao, ao_rays=14)
+    if a.name in BODY_NAMES and not WRITE_BODIES: built.append(a); return a
+    v, f = a.export(os.path.join(OUT, a.name + '.bytes'), ao_radius=ao, ao_rays=14, atlas=se_buildkit.BASE_ATLAS)
     print('[se] %-22s %5d verts %5d tris' % (a.name, v, f))
     built.append(a)
     return a
@@ -295,12 +305,24 @@ def repair_point():
     wall(t, -.2, -.19, .09, .06)
 
 def perimeter_wall():
-    """One T-wall section for tier walls around the sockets: the client lays them in runs."""
+    """One T-wall section for tier walls around the sockets: the client lays them in runs (scaled along x)."""
     a = Asset('Def_wall')
-    a.prism([(-.13, -.06), (.13, -.06), (.13, .06), (-.13, .06)], 'z', -.02, .018, 'concrete2', bevel=.004)
-    a.prism([(-.125, -.022), (.125, -.022), (.125, .022), (-.125, .022)], 'z', .018, .13, 'concrete', bevel=.005, inset=(1, .7))
-    a.box((0, 0, .126), (.25, .028, .008), 'concrete2', bevel=.002)
-    for s in (-1, 1): a.box((s * .125, 0, .07), (.006, .034, .1), 'sandbag2', bevel=0)
+    # defences 2026-12-13: two precast T-wall slabs per section in the base's weathered concrete: an inverted-T profile
+    # (a wide foot, a stem tapering to the top), chipped top corners, a lifting loop, a pour line, a stencil plate, a
+    # drainage slot; same footprint (.26 x .12) and height (.13) as before
+    for k, (x0, x1) in enumerate(((-.13, -.002), (.002, .13))):
+        cx = (x0 + x1) * .5; w = x1 - x0
+        top = .13 - k * .004
+        prof = [(-.06, -.02), (.06, -.02), (.06, .006), (.024, .016), (.016, top - .006), (.01, top), (-.01, top), (-.016, top - .006), (-.024, .016), (-.06, .006)]
+        a.prism(prof, 'x', x0 + .002, x1 - .002, 'conc_hq', bevel=.002)
+        for s in (-1, 1):                                                                 # chipped top corners
+            ex = x0 + .006 if s < 0 else x1 - .006
+            a.box((ex, 0, top - .004), (.012, .024, .01), 'conc_hq2', bevel=.002)
+            a.box((cx, s * .0205, .062), (w * .92, .002, .003), 'conc_d', bevel=0)          # pour line
+        a.box((cx - w * .18, .0215, .045), (w * .34, .002, .022), 'concrete2', bevel=0)       # stencil plate (one face)
+        a.box((cx + w * .22, -.0215, .03), (.004, .002, .034), 'olive', bevel=0)            # painted tally stripe
+        a.lathe([(.006, -.003), (.006, .003)], 'y', 'gun', segs=6, center=(cx, 0, top + .006))   # lifting loop
+        a.box((cx, 0, .004), (.02, .116, .008), 'slit', bevel=0)                              # drainage slot under the foot
     save(a, ao=.04)
 
 def trench_post():
@@ -311,84 +333,157 @@ def trench_post():
     save(a, ao=.04)
 
 # ------------------------------------------------------------------ turret heads (pivot at the origin)
+# defences agent 2026-12-13: remodelled so each head names its weapon at RTS zoom (the MG head was a plain dome).
+# Kept: pivot at the origin, +Y forward, and the muzzle points CityRenderer.Defenses.TryMuzzle uses (forward, up):
+# AT .35 (L1) / .39 (L2+), .07; AA .19, .30; MG .20, .045; fort .42, .055; artillery .46, .23.
+# Painted olive drab (the client tints the head only faintly with the team colour); bare gun steel; Base atlas tiles.
+def gun_tube(a, base, d, length, r0, r1, brake=None, key='gun', segs=10):
+    """A gun tube from base along d with an optional muzzle brake ('double' baffles or 'slot')."""
+    d = unit(d)
+    a.cyl(base, d, r0, r1, length, key, segs=segs, bevel=0)
+    tip = tuple(base[i] + d[i] * length for i in range(3))
+    if brake == 'double':
+        for k in (0, 1):
+            p = tuple(tip[i] - d[i] * (.012 + k * .016) for i in range(3))
+            a.cyl(p, d, r1 * 1.45, r1 * 1.45, .008, 'gun', segs=10, bevel=0)
+        a.cyl(tuple(tip[i] - d[i] * .03 for i in range(3)), d, r1 * 1.15, r1 * 1.15, .03, 'gun', segs=10, bevel=0)
+    elif brake == 'slot':
+        a.cyl(tuple(tip[i] - d[i] * .024 for i in range(3)), d, r1 * 1.55, r1 * 1.55, .024, 'gun', segs=8, bevel=0)
+    return tip
+
+def mg_gun(a, x, y, z, length=.135, jacket=True):
+    """A belt-fed MG on the head: receiver, perforated cooling jacket (ribs), slim barrel, flash hider, ammo box."""
+    a.box((x, y + .012, z), (.018, .045, .02), 'gun', bevel=.002)
+    if jacket:
+        a.cyl((x, y + .034, z), 'y', .0105, .0105, .065, 'gun', segs=8, bevel=0)
+        for k in range(4): a.cyl((x, y + .042 + k * .015, z), 'y', .0125, .0125, .004, 'steel', segs=8, bevel=0)
+    a.cyl((x, y + .034, z), 'y', .0055, .0048, length - .03, 'gun', segs=6, bevel=0)
+    a.cyl((x, y + length - .006, z), 'y', .0075, .0075, .012, 'gun', segs=6, bevel=0)
+
 def at_head(level):
     a = Asset('Def_at_head%d' % level)
-    a.cyl((0, 0, 0), 'z', .085, .08, .03, 'olive', segs=14, bevel=0)                   # carriage
-    twin = level >= 3
-    for s in ((-1, 1) if twin else (0,)):
-        x = s * .028
-        a.box((x, .02, .055), (.05, .14, .045), 'olive', bevel=.006)                    # cradle and breech
-        barrel(a, (x, .09, .058), (0, 1, .04), .30 if level >= 2 else .26, .014, .011)
-    # gun shield: a bent armour plate, bigger and closed at the top from level 2
-    w = .2 if not twin else .24
-    for s in (-1, 1):
-        obox(a, s * w * .32, .095, .01, .13, w * .38, .016, s * -.35, 'paint', bevel=.004)
-    obox(a, 0, .11, .01, .13, w * .4, .016, 0, 'paint', bevel=.004)
-    if level >= 2:
-        a.prism([(-w / 2, -.03), (w / 2, -.03), (w * .42, .11), (-w * .42, .11)], 'z', .13, .145, 'paint', bevel=.004)
-        for s in (-1, 1): obox(a, s * w * .5, .02, .01, .13, .016, .16, 0, 'paint', bevel=.004)
-    if level >= 3:
-        a.box((0, -.07, .08), (.1, .06, .07), 'paint', bevel=.006)                      # armoured breech housing
-    a.box((.07, .03, .145), (.03, .04, .02), 'gun', bevel=.003)                          # sight
+    L = .30 if level >= 2 else .26
+    a.cyl((0, 0, 0), 'z', .088, .084, .018, 'gun', segs=16, bevel=0)                    # race ring
+    a.cyl((0, 0, .018), 'z', .07, .06, .02, 'olive', segs=14, bevel=.002)               # pedestal
+    if level <= 2:
+        # cradle with recoil and recuperator cylinders, breech, the long tube with a double-baffle brake
+        a.box((0, .0, .056), (.05, .12, .03), 'olive', bevel=.004)
+        for s in (-1, 1): a.prism([(-.03, .03), (.04, .03), (.035, .075), (-.02, .075)], 'x', s * .03 - .007, s * .03 + .007, 'olive', bevel=.002)   # trunnion cheeks
+        a.box((0, -.07, .062), (.034, .04, .028), 'gun', bevel=.003)                     # breech
+        a.cyl((0, .03, .045), 'y', .009, .009, .08, 'steel', segs=8, bevel=0)              # recoil cylinder under the tube
+        gun_tube(a, (0, .06, .066), (0, 1, .04), L - .03, .0125, .009, 'double')
+        # gun shield: a split, angled armour plate with a sloped top lip and a sight window
+        w = .2 if level == 1 else .23
+        for s in (-1, 1):
+            obox(a, s * w * .3, .1, .012, .125, w * .42, .012, s * -.32, 'olive', bevel=.003)
+            obox(a, s * w * .3, .095, .125, .138, w * .4, .03, s * -.32, 'olive', bevel=.002)
+        obox(a, .045, .1, .085, .1, .02, .016, 0, 'slit', bevel=0)
+        if level == 2:                                                                     # side wings and a roof plate: a closed shield
+            for s in (-1, 1): a.prism([(-.06, .012), (.08, .012), (.07, .11), (-.02, .085)], 'x', s * .118 - .006, s * .118 + .006, 'olive', bevel=.003)   # sloped side wings, open top
+        a.box((.04, -.02, .095), (.012, .03, .02), 'gun', bevel=.002)                      # sight
+        dk_ready = [(-.07, -.06), (.07, -.07)]
+        for (x, y) in dk_ready: a.box((x, y, .045), (.03, .022, .02), 'olive2', bevel=.002)   # ready rounds
+    else:
+        # level 3: a low armoured wedge turret round the long gun, coax MG and a sight head: a tank destroyer's mount
+        a.prism([(-.09, -.1), (.09, -.1), (.1, .04), (.055, .11), (-.055, .11), (-.1, .04)], 'z', .035, .105, 'olive', bevel=.005, inset=(.86, .82))
+        a.box((0, -.11, .07), (.15, .04, .055), 'olive', bevel=.004)                       # bustle
+        a.box((0, .105, .07), (.05, .03, .045), 'olive', bevel=.004)                        # mantlet
+        gun_tube(a, (0, .11, .07), (0, 1, .02), L - .02, .013, .0095, 'double')
+        a.cyl((.026, .115, .062), 'y', .004, .004, .04, 'gun', segs=6, bevel=0)              # coax
+        a.box((-.04, .0, .113), (.03, .035, .018), 'gun', bevel=.003)                        # sight head
+        a.cyl((.045, -.03, .105), 'z', .02, .018, .012, 'olive', segs=10, bevel=0)          # hatch
+        for s in (-1, 1): a.box((s * .095, -.02, .085), (.012, .06, .03), 'olive2', bevel=.002)   # stowage
     save(a)
 
 def aa_head(level):
     a = Asset('Def_aa_head%d' % level)
-    a.cyl((0, 0, 0), 'z', .1, .095, .03, 'olive', segs=16, bevel=0)                     # turntable
-    for s in (-1, 1):                                                                  # cradle cheeks
-        a.prism([(-.05, .01), (.05, .01), (.07, .11), (-.03, .11)], 'x', s * .07 - .012, s * .07 + .012, 'paint', bevel=.004)
-    a.box((0, .0, .05), (.12, .07, .05), 'paint', bevel=.006)                             # mount body
-    a.box((0, -.01, .1), (.06, .01, .03), 'gun', bevel=.002)                             # gunner sight
-    elev = math.radians(52)
-    d = (0, math.cos(elev), math.sin(elev))
+    a.cyl((0, 0, 0), 'z', .1, .095, .02, 'gun', segs=16, bevel=0)                         # turntable
+    a.cyl((0, 0, .02), 'z', .075, .07, .018, 'olive', segs=14, bevel=.002)
+    for s in (-1, 1):                                                                      # carriage cheeks (trunnions at z .075)
+        a.prism([(-.06, .02), (.05, .02), (.06, .1), (-.02, .1)], 'x', s * .078 - .01, s * .078 + .01, 'olive', bevel=.003)
+        a.cyl((s * .09, .0, .075), 'x', .016, .016, .02, 'gun', segs=10, bevel=0)
+    elev = math.radians(52); d = (0, math.cos(elev), math.sin(elev))
     pairs = [(-.026, .026)] if level == 1 else [(-.05, -.02), (.02, .05)]
     for xs in pairs:
         for x in xs:
-            barrel(a, (x, .02, .075), d, .28, .009, .007, segs=8)
-            a.cyl((x, .02 + d[1] * .07, .075 + d[2] * .07), d, .016, .016, .05, 'gun', segs=8, bevel=0)   # recoil jackets
-    for s in (-1, 1):                                                                  # ammo drums
-        a.cyl((s * (.085 if level == 1 else .105), -.01, .06), 'x', .028, .028, .025, 'olive', segs=12, bevel=0)
-    if level >= 2:
-        for s in (-1, 1): obox(a, s * .1, .04, .02, .1, .014, .09, 0, 'paint', bevel=.004)    # splinter shields
-    if level >= 3:                                                                      # fire-control radar
-        a.beam((0, -.07, .03), (0, -.07, .17), .006, 'gun', segs=6)
-        a.cyl((0, -.07, .17), (0, -.4, 1), .06, .012, .025, 'concrete', segs=14, bevel=0)
+            # receiver block along the elevation, a vertical clip magazine on top, the barrel with a flash hider
+            a.cyl((x, -.03 * d[1] + .0, .075 - .03 * d[2]), d, .013, .013, .08, 'gun', segs=6, bevel=0)
+            mz = (x, .01 + d[1] * .02, .075 + d[2] * .02)
+            a.box((x, mz[1] - .012, mz[2] + .028), (.012, .022, .034), 'olive2', bevel=.002)
+            gun_tube(a, (x, .02 + d[1] * .07, .075 + d[2] * .07), d, .21, .0072, .006, 'slot', segs=8)
+    for s in (-1, 1):                                                                      # gunner seats with sights
+        sx = s * (.1 if level == 1 else .118)
+        a.box((sx, -.04, .045), (.03, .03, .008), 'rubber', bevel=.002)
+        a.box((sx, -.055, .062), (.03, .006, .03), 'rubber', bevel=.001)
+        a.cyl((sx, .0, .05), 'z', .004, .004, .05, 'gun', segs=4, bevel=0)
+        a.box((sx, .005, .104), (.014, .022, .014), 'gun', bevel=.002)
+    if level >= 2:                                                                         # splinter shield, low at the front
+        for s in (-1, 1): obox(a, s * .07, .075, .02, .09, .1, .01, s * -.4, 'olive', bevel=.003)
+    if level >= 3:                                                                         # fire-control radar on a mast at the rear
+        a.beam((0, -.08, .03), (0, -.08, .19), .006, 'gun', segs=6)
+        a.cyl((0, -.08, .19), (0, -.4, 1), .06, .014, .025, 'concrete2', segs=14, bevel=0)
+        a.box((0, -.065, .2), (.008, .02, .008), 'gun', bevel=0)
     save(a)
 
 def mg_head(level):
     a = Asset('Def_mg_head%d' % level)
-    a.lathe([(0, 0), (.07, 0), (.075, .03), (.06, .07), (0, .085)], 'z', 'paint', segs=14)   # cupola
-    a.box((0, .055, .045), (.05, .03, .025), 'gun', bevel=.003)
+    # an armoured MG turret: a faceted, sloped box with a front mantlet, roof hatch and vision block (no dome)
+    a.prism(polygon(0, -.005, .072, 8, math.pi / 8), 'z', 0, .07, 'olive', bevel=.005, inset=(.74, .72))
+    a.cyl((0, -.03, .07), 'z', .022, .02, .01, 'olive', segs=10, bevel=0)                   # commander's hatch
+    a.box((0, .035, .074), (.03, .01, .01), 'slit', bevel=0)                                 # vision block
+    a.box((0, .058, .045), (.05 if level == 1 else .07, .022, .032), 'olive', bevel=.004)  # mantlet
     xs = (0,) if level == 1 else (-.018, .018)
-    for x in xs: barrel(a, (x, .065, .045), (0, 1, 0), .13, .007, .006, segs=6, brake=False)
-    if level >= 2:
-        a.box((0, .06, .085), (.035, .03, .012), 'window', bevel=.002)
+    for x in xs: mg_gun(a, x, .06, .045, .14)
+    for x in xs: a.box((x + (.028 if x >= 0 else -.028), .02, .03), (.022, .03, .022), 'olive2', bevel=.002)   # ammo boxes
     if level >= 3:
-        obox(a, 0, .085, .0, .075, .14, .014, 0, 'paint', bevel=.003)                 # shield
-        a.cyl((-.055, .0, .085), (0, 1, -.15), .016, .018, .025, 'gun', segs=8, bevel=0)  # searchlight
+        obox(a, 0, .1, .012, .075, .15, .01, 0, 'olive', bevel=.003)                     # gun shield
+        for s in (-1, 1): obox(a, s * .07, .085, .012, .07, .04, .01, s * -.5, 'olive', bevel=.002)
+        a.cyl((-.06, .0, .08), (0, 1, -.12), .016, .019, .026, 'olive', segs=10, bevel=0)  # searchlight
+        a.cyl((-.06, .026, .077), (0, 1, -.12), .017, .017, .003, 'lamp', segs=10, bevel=0)
     save(a)
 
 def fort_head():
     a = Asset('Def_fort_head')
-    a.prism(polygon(0, 0, .12, 8, math.pi / 8), 'z', 0, .07, 'paint', bevel=.006, inset=(.82, .82))
-    a.box((0, .07, .035), (.07, .06, .05), 'paint', bevel=.005)
-    barrel(a, (0, .1, .04), (0, 1, .05), .32, .016, .012)
-    a.cyl((-.05, -.04, .07), 'z', .025, .025, .02, 'gun', segs=10, bevel=0)
+    # a heavy casemate turret: a faceted concrete-and-steel cupola, the gun in a ball mantlet, periscopes
+    a.prism(polygon(0, 0, .125, 8, math.pi / 8), 'z', 0, .075, 'olive', bevel=.006, inset=(.78, .78))
+    a.prism(polygon(0, 0, .09, 8, math.pi / 8), 'z', .075, .083, 'gun', bevel=.002)
+    a.lathe([(0, -.03), (.036, -.026), (.04, 0), (.034, .02), (0, .026)], 'y', 'olive', segs=12, center=(0, .1, .045))   # ball mantlet
+    gun_tube(a, (0, .11, .045), (0, 1, .03), .31, .016, .012, 'slot')
+    for s in (-1, 1): a.cyl((s * .05, -.03, .08), 'z', .007, .007, .022, 'gun', segs=6, bevel=0)
+    a.cyl((-.05, -.06, .083), 'z', .022, .022, .01, 'olive', segs=10, bevel=0)
     save(a)
 
 def artillery_head():
     a = Asset('Def_artillery_head')
-    a.cyl((0, 0, 0), 'z', .12, .11, .03, 'olive', segs=16, bevel=0)
-    a.box((0, .0, .07), (.1, .2, .07), 'paint', bevel=.006)
-    for s in (-1, 1): obox(a, s * .075, .06, .02, .14, .016, .16, 0, 'paint', bevel=.004)
+    a.cyl((0, 0, 0), 'z', .125, .115, .02, 'gun', segs=18, bevel=0)                         # turntable
+    a.box((0, -.01, .04), (.1, .16, .04), 'olive', bevel=.005)                              # carriage
+    for s in (-1, 1):                                                                       # trails/outriggers with spades
+        a.beam((s * .04, -.06, .03), (s * .1, -.19, .012), .011, 'olive', segs=4)
+        a.box((s * .102, -.198, .012), (.04, .012, .03), 'gun', bevel=.002)
+        a.prism([(-.06, .03), (.07, .03), (.085, .13), (-.02, .12)], 'x', s * .055 - .009, s * .055 + .009, 'olive', bevel=.003)   # cradle cheeks
+        a.beam((s * .06, -.05, .05), (s * .06, .05, .11), .009, 'steel', segs=6)              # equilibrators
     d = unit((0, 1, .36))
-    barrel(a, (0, .08, .09), d, .40, .022, .016)
-    a.box((0, -.12, .05), (.08, .06, .05), 'olive', bevel=.005)
+    a.cyl((0, .0, .09), d, .03, .03, .1, 'olive', segs=10, bevel=0)                          # cradle sleeve
+    for zo in (-.028, .028):                                                                # recoil and recuperator cylinders
+        a.cyl((0, .0 + d[1] * .02, .09 + zo * .7 + d[2] * .02), d, .011, .011, .14, 'gun', segs=8, bevel=0)
+    a.box((0, -.04, .08), (.05, .06, .05), 'gun', bevel=.004)                                # breech block
+    gun_tube(a, (0, .08, .09), d, .40, .021, .016, 'double')
+    for s in (-1, 1): obox(a, s * .07, .07, .02, .15, .09, .012, s * -.25, 'olive', bevel=.004)   # split shield
+    a.box((-.06, -.11, .05), (.04, .05, .03), 'olive2', bevel=.003)                          # ammo tray
     save(a)
 
-barricade(); guard_post(); bunker(); at_base(); aa_base(); mg_base(); fort(); sensor_post(); artillery_base(); repair_point()
-perimeter_wall(); trench_post()
-for lv in (1, 2, 3): at_head(lv); aa_head(lv); mg_head(lv)
-fort_head(); artillery_head()
+def build_all():
+    barricade(); guard_post(); bunker(); at_base(); aa_base(); mg_base(); fort(); sensor_post(); artillery_base(); repair_point()
+    perimeter_wall(); trench_post()
+    for lv in (1, 2, 3): at_head(lv); aa_head(lv); mg_head(lv)
+    fort_head(); artillery_head()
+
+build_all()
 with open(os.path.join(OUT, 'DefenseLayout.txt'), 'w') as fh: fh.write('\n'.join(layout) + '\n')
+# 2026-12-12 (art round 2, client-perf request): <name>_lod1 / _lod2 of every body and head, same frame, footprint and
+# mount (se_lod.export_lods re-runs the builders in the cheap-part mode; the layout records are not rewritten).
+import se_lod
+_snap = list(layout), list(built)
+se_lod.export_lods(build_all)
+layout[:], built[:] = _snap
 print('[se] wrote %d defense models and %d layout records to %s' % (len(built), len(layout), OUT))

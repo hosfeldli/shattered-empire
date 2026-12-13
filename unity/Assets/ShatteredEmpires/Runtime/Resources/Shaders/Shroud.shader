@@ -16,18 +16,10 @@ Shader "SE/Shroud"
     SubShader
     {
         Tags { "RenderType" = "Transparent" "Queue" = "Transparent-40" "RenderPipeline" = "UniversalPipeline" }
-        Pass
-        {
-            Name "Shroud"
-            Tags { "LightMode" = "UniversalForward" }
-            Blend One OneMinusSrcAlpha
-            ZWrite Off
-            ZTest Always
-            Cull Off
-            HLSLPROGRAM
-            #pragma target 4.5
-            #pragma vertex vert
-            #pragma fragment frag
+        // Shared by three passes (world round 3): 0 the full-resolution bank (Ultra, or no render-graph pass), 1 the
+        // half-resolution march into two targets (premultiplied colour, eye depth), 2 the depth-aware composite of
+        // that half-resolution result over the camera colour (Shroud.cs ShroudHalfPass).
+        HLSLINCLUDE
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
 
@@ -144,6 +136,13 @@ Shader "SE/Shroud"
                 float dt = (t1 - t0) / STEPS, T = 1;
                 float3 L = 0, sun = normalize(_MainLightPosition.xyz);
                 float3 sunCol = _MainLightColor.rgb, skyCol = _SE_ShroudLit.rgb;
+                // world round 3: a two-lobe Henyey-Greenstein phase (strong forward, weak back scatter), so cumulus
+                // toward the sun get bright silver linings and those away from it keep their soft, rounded light
+                float cosT = dot(dir, sun);
+                float gF = .62, gB = -.2;
+                float hgF = (1 - gF * gF) / pow(max(1 + gF * gF - 2 * gF * cosT, 1e-3), 1.5);
+                float hgB = (1 - gB * gB) / pow(max(1 + gB * gB - 2 * gB * cosT, 1e-3), 1.5);
+                float phase = min(.7 + lerp(hgB, hgF, .7) * .45, 3.0);
                 [loop] for (int s = 0; s < STEPS; s++)
                 {
                     float3 p = eye + dir * (t0 + (s + jitter) * dt);
@@ -152,7 +151,7 @@ Shader "SE/Shroud"
                     float toward = CloudDensity(p + sun * 2.2);
                     float lit = exp(-toward * 2.4) * (1 - exp(-d * 2));            // beer + powder
                     float h = saturate((p.y - _SE_CloudLayer.x) / (_SE_CloudLayer.y - _SE_CloudLayer.x));
-                    float3 col = skyCol * (.42 + .35 * h) + sunCol * lit * 1.1;
+                    float3 col = skyCol * (.42 + .35 * h) + sunCol * lit * 1.1 * phase;
                     float a = 1 - exp(-d * dt * .9);
                     L += T * a * col; T *= 1 - a;
                     if (T < .02) break;
@@ -237,9 +236,11 @@ Shader "SE/Shroud"
                 return float4(light, 1 - transmittance);
             }
 
-            half4 frag(Varyings i) : SV_Target
+            float4 _SE_ShroudTarget;   // half-resolution passes: xy = 1 / target size (texels), zw = target size
+
+            // The bank and the sky clouds along this pixel ray, premultiplied; eyeOut = the scene eye depth it used.
+            float4 ShroudAt(Varyings i, float2 uv, out float eyeOut)
             {
-                float2 uv = GetNormalizedScreenSpaceUV(i.positionCS);
                 float raw = SampleSceneDepth(uv);
                 #if UNITY_REVERSED_Z
                     bool sky = raw <= 1e-7;
@@ -261,7 +262,105 @@ Shader "SE/Shroud"
                 float4 cloud = Clouds(eye, dir, sceneDist, jitter, i.screenV, cloudAt);
                 // premultiplied, front to back
                 float4 nearer = fogAt <= cloudAt ? fog : cloud, farther = fogAt <= cloudAt ? cloud : fog;
-                return half4(nearer.rgb + farther.rgb * (1 - nearer.a), 1 - (1 - nearer.a) * (1 - farther.a));
+                eyeOut = sky ? 60000.0 : eyeDepth;
+                return float4(nearer.rgb + farther.rgb * (1 - nearer.a), 1 - (1 - nearer.a) * (1 - farther.a));
+            }
+
+            // Linear eye depth of the scene at a full-resolution uv (orthographic aware, as in ShroudAt).
+            float SceneEye(float2 uv)
+            {
+                float raw = SampleSceneDepth(uv);
+                #if UNITY_REVERSED_Z
+                    if (raw <= 1e-7) return 60000.0;
+                    float depth01 = 1 - raw;
+                #else
+                    if (raw >= 1 - 1e-7) return 60000.0;
+                    float depth01 = raw;
+                #endif
+                return _SE_ShroudCam.x > .5 ? lerp(_SE_ShroudCam.y, _SE_ShroudCam.z, depth01) : LinearEyeDepth(raw, _ZBufferParams);
+            }
+        ENDHLSL
+
+        Pass
+        {
+            Name "Shroud"
+            Tags { "LightMode" = "UniversalForward" }
+            Blend One OneMinusSrcAlpha
+            ZWrite Off
+            ZTest Always
+            Cull Off
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex vert
+            #pragma fragment frag
+            half4 frag(Varyings i) : SV_Target
+            {
+                float eye;
+                return (half4)ShroudAt(i, GetNormalizedScreenSpaceUV(i.positionCS), eye);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "ShroudHalf"
+            Blend Off
+            ZWrite Off
+            ZTest Always
+            Cull Off
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex vert
+            #pragma fragment fragHalf
+            struct HalfOut { float4 color : SV_Target0; float depth : SV_Target1; };
+            HalfOut fragHalf(Varyings i)
+            {
+                // this target is half the screen: its own texel grid gives the uv, the full-res depth is sampled there
+                float2 uv = i.positionCS.xy * _SE_ShroudTarget.xy;
+                HalfOut o;
+                float eye;
+                o.color = ShroudAt(i, uv, eye);
+                o.depth = eye;
+                return o;
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "ShroudComposite"
+            Blend One OneMinusSrcAlpha
+            ZWrite Off
+            ZTest Always
+            Cull Off
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex vert
+            #pragma fragment fragComposite
+            TEXTURE2D(_SE_ShroudHalf);
+            TEXTURE2D(_SE_ShroudHalfDepth);
+            half4 fragComposite(Varyings i) : SV_Target
+            {
+                // Bilateral upsample: the four nearest half-resolution texels, bilinear weights scaled down where their
+                // depth differs from this pixel, so the bank edge stays crisp against hills, buildings and units.
+                float2 uv = GetNormalizedScreenSpaceUV(i.positionCS);
+                float eye = SceneEye(uv);
+                float2 st = uv * _SE_ShroudTarget.zw - .5;
+                int2 base = (int2)floor(st);
+                float2 f = st - base;
+                int2 hi = (int2)_SE_ShroudTarget.zw - 1;
+                float4 sum = 0; float wsum = 0;
+                [unroll] for (int k = 0; k < 4; k++)
+                {
+                    int2 o = int2(k & 1, k >> 1);
+                    int2 t = clamp(base + o, 0, hi);
+                    float bw = (o.x ? f.x : 1 - f.x) * (o.y ? f.y : 1 - f.y);
+                    float d = LOAD_TEXTURE2D(_SE_ShroudHalfDepth, t).r;
+                    float w = (bw + 1e-4) / (1.0 + abs(d - eye) / max(eye, 1e-3) * 60.0);
+                    sum += LOAD_TEXTURE2D(_SE_ShroudHalf, t) * w;
+                    wsum += w;
+                }
+                return (half4)(sum / max(wsum, 1e-5));
             }
             ENDHLSL
         }

@@ -22,7 +22,8 @@ else:
 PLAIN, FOLIAGE = 0, 12
 
 # ------------------------------------------------------------------ atlas
-W, H = 1024, 512
+W, H = 1024, 1024   # 2026-12-12: top half the twig and sprig (as before), bottom half four whole-tree impostors
+OY = [512]          # paint offset (rows): the twig and sprig go to the top half
 img = np.zeros((H, W, 4), np.float32)   # row 0 = bottom (Blender and Unity UV convention)
 YY, XX = np.mgrid[0:H, 0:W].astype(np.float32)
 
@@ -36,6 +37,7 @@ def paint(x0, x1, y0, y1, alpha, rgb):
 
 
 def leaf(px, py, ang, length, width, base, rnd, needle=False):
+    py = py + OY[0]
     ca, sa = math.cos(ang), math.sin(ang)
     ex, ey = px + ca * length, py + sa * length
     pad = width + 2
@@ -60,7 +62,7 @@ def leaf(px, py, ang, length, width, base, rnd, needle=False):
 
 
 def stem(p0, p1, r0, r1, col):
-    (ax, ay), (bx, by) = p0, p1
+    (ax, ay), (bx, by) = (p0[0], p0[1] + OY[0]), (p1[0], p1[1] + OY[0])
     x0, x1 = int(max(0, min(ax, bx) - r0 - 2)), int(min(W, max(ax, bx) + r0 + 3))
     y0, y1 = int(max(0, min(ay, by) - r0 - 2)), int(min(H, max(ay, by) + r0 + 3))
     dx, dy = XX[y0:y1, x0:x1] - ax, YY[y0:y1, x0:x1] - ay
@@ -117,6 +119,52 @@ for k in range(9):
         stem((cx, y), p1, 2.4, 1.0, (.28, .24, .20))
         needles((cx, y), p1, 4.5, 24)
 needles(main[0], main[1], 4, 26)
+
+# whole-tree impostors (2026-12-12) for the cross-card far level: four 256 x 512 cells along the bottom half,
+# u = cell / 4, v 0 .. .5: broadleaf, fir, poplar, oak. Painted leaf by leaf like the clusters, lit from the top left,
+# the crown's interior darker than its rim, so a crossed pair of these reads as a round tree.
+OY[0] = 0
+IMP = {'broadleaf': 0, 'fir': 1, 'poplar': 2, 'oak': 3}
+
+def crown_impostor(cell, trunk_top, trunk_w, lobes, n, leaf_len, seed):
+    rr = random.Random(seed)
+    x0 = cell * 256; cx = x0 + 128
+    stem((cx, 2), (cx + 3, trunk_top), trunk_w, trunk_w * .45, (.30, .26, .21))
+    for k in range(5):   # limbs into the crown
+        lx, ly, lrx, lry = lobes[rr.randrange(len(lobes))]
+        stem((cx + 2, trunk_top * (.6 + .08 * k)), (x0 + lx + rr.uniform(-.4, .4) * lrx, ly + rr.uniform(-.2, .4) * lry), trunk_w * .45, 1.2, (.30, .26, .21))
+    ys = [l[1] - l[3] for l in lobes] + [l[1] + l[3] for l in lobes]
+    ylo, yhi = min(ys), max(ys)
+    pts = []
+    while len(pts) < n:
+        x, y = rr.uniform(0, 256), rr.uniform(ylo, yhi)
+        q = min(math.hypot((x - lx) / lrx, (y - ly) / lry) for lx, ly, lrx, lry in lobes)
+        if q <= 1: pts.append((q, x0 + x, y))
+    pts.sort()
+    for q, x, y in pts:
+        h = (y - ylo) / max(1, yhi - ylo)
+        base = .30 + .32 * q + .14 * h + .06 * (1 if x < cx else -1) * q
+        L = leaf_len * rr.uniform(.75, 1.2)
+        leaf(x, y, rr.uniform(0, math.tau), L, L * .32, min(.82, base), rr)
+
+def fir_impostor(cell, seed):
+    rr = random.Random(seed)
+    x0 = cell * 256; cx = x0 + 128
+    stem((cx, 2), (cx + 2, 505), 7, 1.5, (.28, .24, .20))
+    tiers = 15
+    for k in range(tiers):
+        y = 40 + k * (455 / tiers)
+        w = 118 * (1 - (y - 40) / 470) ** .9 + 8
+        for side in (-1, 1):
+            end = (cx + side * w * rr.uniform(.85, 1.05), y - 14 - 10 * (1 - k / tiers))
+            needles((cx, y), end, 3.6, 24 + 10 * (1 - k / tiers))
+            stem((cx, y), end, 2.2, .8, (.27, .23, .19))
+    needles((cx, 440), (cx + 2, 508), 3.5, 18)
+
+crown_impostor(IMP['broadleaf'], 250, 8, [(128, 350, 112, 120), (78, 310, 60, 62), (180, 318, 62, 58), (128, 430, 74, 62)], 1100, 24, 21)
+fir_impostor(IMP['fir'], 22)
+crown_impostor(IMP['poplar'], 140, 6, [(128, 300, 54, 200), (118, 200, 44, 90), (138, 420, 36, 80)], 900, 18, 23)
+crown_impostor(IMP['oak'], 190, 12, [(128, 300, 124, 80), (60, 270, 66, 60), (196, 275, 60, 58), (110, 360, 80, 50), (160, 350, 70, 46)], 1200, 24, 24)
 
 def save_png(path):
     import bpy
@@ -183,85 +231,141 @@ class Tree:
 
 
 BARK = (.62, .47, .36)    # multiplied by the green instance tint -> grey-brown bark
+TWIG = ((.005, .505), (.495, .995))      # atlas regions (u0, v0), (u1, v1)
+SPRIG = ((.505, .505), (.995, .995))
+def cell_uv(name): c = IMP[name]; return ((c * .25 + .004, .008), ((c + 1) * .25 - .004, .492))
 
 
-def broadleaf(name, cards, sides):
-    r = random.Random(5)
+def broadleaf(name, lobes, clusters, sides, trunk_h=.52, trunk_r=.040, crossed=True, seed=5):
+    """A broadleaf with VOLUME (2026-12-12): the crown is several lobes (sub-crowns), each a shell of leaf clusters;
+    each cluster is two crossed cards (a tuft with depth from the side, not a flat umbrella of cards). Card normals
+    blend the lobe's and the whole crown's outward direction, so the crown lights as lumpy masses with one sunlit
+    side; clusters deep in the crown and under lobes carry baked occlusion.
+    lobes: [(centre, radii)] in tree units (about 1 tall)."""
+    r = random.Random(seed)
     t = Tree()
-    # trunk: a gently leaning, tapering spine with a flared base
-    spine = [(0, 0, 0), (.006, .12, .002), (.016, .26, -.006), (.012, .40, .004), (.0, .52, .01)]
-    t.tube(spine, [.040, .030, .026, .022, .016], sides, BARK)
+    spine = [(0, 0, 0), (.006, trunk_h * .23, .002), (.016, trunk_h * .5, -.006), (.012, trunk_h * .77, .004), (.0, trunk_h, .01)]
+    t.tube(spine, [trunk_r, trunk_r * .75, trunk_r * .65, trunk_r * .55, trunk_r * .4], sides, BARK)
     for k in range(4):                                    # root flare
         a = k * math.pi / 2 + .4
-        t.tube([(math.cos(a) * .055, -.01, math.sin(a) * .055), (math.cos(a) * .012, .07, math.sin(a) * .012)], [.012, .016], 4, BARK)
-    center, rad = (0, .66, 0), (.34, .29, .34)
-    limbs = 6 if sides > 5 else 4
-    for k in range(limbs):                                # limbs reaching into the crown
-        a = k * 2.39996 + .3
-        start = (0, .34 + k * .035, 0)
-        end = (math.cos(a) * .24, .62 + r.uniform(-.04, .1), math.sin(a) * .24)
-        mid = ((start[0] + end[0]) * .45, (start[1] + end[1]) * .5 + .03, (start[2] + end[2]) * .45)
-        t.tube([start, mid, end], [.015, .010, .004], 4, BARK)
+        t.tube([(math.cos(a) * trunk_r * 1.4, -.01, math.sin(a) * trunk_r * 1.4), (math.cos(a) * .012, .07, math.sin(a) * .012)], [.012, .016], 4, BARK)
+    lo = [l[0][1] - l[1][1] for l in lobes]; hi = [l[0][1] + l[1][1] for l in lobes]
+    cy = (min(lo) + max(hi)) / 2; ry = (max(hi) - min(lo)) / 2
+    rx = max(max(abs(l[0][0]) + l[1][0], abs(l[0][2]) + l[1][2]) for l in lobes)
+    for (c, rad) in lobes[:6 if sides > 5 else 4]:       # a limb into every lobe
+        start = (0, trunk_h * (.62 + r.uniform(0, .3)), 0)
+        mid = ((start[0] + c[0]) * .5, (start[1] + c[1]) * .5 + .03, (start[2] + c[2]) * .5)
+        t.tube([start, mid, c], [.015, .010, .004], 4, BARK)
 
-    def outward(p):
-        return norm(((p[0] - center[0]) / rad[0], (p[1] - center[1]) / rad[1] + .25, (p[2] - center[2]) / rad[2]))
+    def crown_out(p):
+        return norm((p[0] / rx, (p[1] - cy) / ry + .25, p[2] / rx))
 
-    def shade(p):
-        d = math.sqrt(sum(((p[j] - center[j]) / rad[j]) ** 2 for j in range(3)))
-        k = .50 + .50 * min(1, d) + .12 * (p[1] - center[1]) / rad[1]
-        return tuple(int(255 * max(0, min(1, ch * k))) for ch in (.86, .90, .80))
+    total = sum(l[1][0] * l[1][1] * l[1][2] for l in lobes)
+    for (c, rad) in lobes:
+        n = max(3, int(round(clusters * rad[0] * rad[1] * rad[2] / total)))
 
-    for c in range(cards):
-        # points biased to the crown's shell, so its silhouette is full and the interior is not wasted
-        while True:
-            d = (r.uniform(-1, 1), r.uniform(-1, 1), r.uniform(-1, 1))
-            l = math.sqrt(sum(x * x for x in d))
-            if .2 < l <= 1: break
-        s = l ** .45
-        p = (center[0] + d[0] / l * s * rad[0] * .86, center[1] + d[1] / l * s * rad[1] * .86, center[2] + d[2] / l * s * rad[2] * .86)
-        out = norm((p[0], (p[1] - center[1]) * .6 + .18, p[2]))          # clusters grow outward and upward
-        side = norm(cross(out, (r.uniform(-.3, .3), 1, r.uniform(-.3, .3))))
-        size = r.uniform(.085, .125) * (1.25 if cards < 50 else 1)
-        up = tuple(x * size for x in out); right = tuple(x * size * .95 for x in side)
-        cen = add(p, out, size * .55)
-        t.card(cen, right, up, (.005, .01), (.495, .99), outward, shade)
+        def normal_of(p, c=c, rad=rad):
+            lob = norm(((p[0] - c[0]) / rad[0], (p[1] - c[1]) / rad[1] + .2, (p[2] - c[2]) / rad[2]))
+            return norm(add(lob, crown_out(p), 1.))
+
+        def shade(p, c=c, rad=rad):
+            d_lobe = math.sqrt(sum(((p[j] - c[j]) / rad[j]) ** 2 for j in range(3)))
+            d_crown = math.sqrt((p[0] / rx) ** 2 + ((p[1] - cy) / ry) ** 2 + (p[2] / rx) ** 2)
+            k = .42 + .30 * min(1, d_lobe) + .22 * min(1, d_crown) + .12 * (p[1] - c[1]) / rad[1]
+            return tuple(int(255 * max(0, min(1, ch * k))) for ch in (.86, .90, .80))
+
+        for _ in range(n):
+            while True:
+                d = (r.uniform(-1, 1), r.uniform(-1, 1), r.uniform(-1, 1))
+                l = math.sqrt(sum(x * x for x in d))
+                if .2 < l <= 1: break
+            s = l ** .4
+            p = (c[0] + d[0] / l * s * rad[0] * .9, c[1] + d[1] / l * s * rad[1] * .9, c[2] + d[2] / l * s * rad[2] * .9)
+            out = norm(((p[0] - c[0]) * .7 + p[0] * .3, (p[1] - c[1]) * .6 + .12, (p[2] - c[2]) * .7 + p[2] * .3))
+            side = norm(cross(out, (r.uniform(-.3, .3), 1, r.uniform(-.3, .3))))
+            size = r.uniform(.085, .12) * (1.3 if not crossed else 1)
+            up = tuple(x * size for x in out); right = tuple(x * size * .95 for x in side)
+            cen = add(p, out, size * .5)
+            t.card(cen, right, up, TWIG[0], TWIG[1], normal_of, shade)
+            if crossed:   # the second card of the tuft, turned 90 degrees about the cluster's growth direction
+                right2 = tuple(x * size * .9 for x in norm(cross(out, side)))
+                t.card(cen, right2, up, TWIG[0], TWIG[1], normal_of, shade)
     t.write(name)
 
 
-def fir(name, tiers, arms):
-    r = random.Random(9)
+def fir(name, tiers, arms, crossed=True, seed=9, height=1.02, reach0=.30):
+    """Tiers of drooping branch sprigs around a straight leader. Crossed (2026-12-12): each branch also carries a
+    second sprig turned about the branch, so the tiers have depth from the side instead of reading as fins."""
+    r = random.Random(seed)
     t = Tree()
-    t.tube([(0, 0, 0), (0, .3, .004), (.004, .7, 0), (0, 1.02, 0)], [.030, .022, .012, .002], 6 if arms > 5 else 4, BARK)
+    hs = height / 1.02
+    t.tube([(0, 0, 0), (0, .3 * hs, .004), (.004, .7 * hs, 0), (0, height, 0)], [.030, .022, .012, .002], 6 if arms > 5 else 4, BARK)
 
     def outward(p):
-        return norm((p[0], .55 + (p[1] - .55) * .3, p[2]))
+        return norm((p[0], .55 + (p[1] - .55 * hs) * .3, p[2]))
 
     def shade(p):
-        reach = math.hypot(p[0], p[2]); top = (p[1] - .12) / .9
+        reach = math.hypot(p[0], p[2]); top = (p[1] - .12) / (.9 * hs)
         k = .45 + .45 * min(1, reach / .2) + .15 * top
         return tuple(int(255 * max(0, min(1, ch * k))) for ch in (.80, .86, .80))
 
     for k in range(tiers):
-        y = .14 + k * (.84 / tiers)
-        reach = .30 * (1 - (y - .14) / .92) ** .85 + .045
+        y = (.14 + k * (.84 / tiers)) * hs
+        reach = reach0 * (1 - (y / hs - .14) / .92) ** .85 + .045
         for j in range(arms):
             a = j * math.tau / arms + k * 1.21 + r.uniform(-.15, .15)
             radial = (math.cos(a), 0, math.sin(a))
             droop = -.32 - .15 * (1 - k / tiers)
-            along = norm((radial[0], droop * .6 + .25, radial[2]))           # branches lift, then droop at the tips
+            along = norm((radial[0], droop * .6 + .25, radial[2]))
             side = norm(cross(along, (0, 1, 0)))
-            side = norm(add(side, (0, 1, 0), .35))                           # tilt so the sprig catches the light
-            half = reach * .55
-            up = tuple(x * half for x in along); right = tuple(x * half * .78 for x in side)
-            t.card(add((0, y, 0), along, half), right, up, (.505, .01), (.995, .99), outward, shade)
-    for a in (0, math.pi / 3, 2 * math.pi / 3):                              # the leader
+            flat = norm(add(side, (0, 1, 0), .35))
+            half = reach * .55 * r.uniform(.9, 1.1)
+            up = tuple(x * half for x in along); right = tuple(x * half * .78 for x in flat)
+            cen = add((0, y, 0), along, half)
+            t.card(cen, right, up, SPRIG[0], SPRIG[1], outward, shade)
+            if crossed:
+                tilt = norm(add(cross(along, flat), flat, .4))
+                t.card(add(cen, (0, -.015, 0)), tuple(x * half * .55 for x in tilt), up, SPRIG[0], SPRIG[1], outward, shade)
+    for a in (0, math.pi / 3, 2 * math.pi / 3):
         right = (math.cos(a) * .045, 0, math.sin(a) * .045)
-        t.card((0, .97, 0), right, (0, .07, 0), (.505, .01), (.995, .99), outward, shade)
+        t.card((0, height - .05, 0), right, (0, .07, 0), SPRIG[0], SPRIG[1], outward, shade)
+    t.write(name)
+
+
+def cross_cards(name, kind, width, height, crown_y, crown_r):
+    """The far level (VISUAL_DIRECTION §9: 8-16 triangles): three vertical cards of the whole-tree impostor at 60
+    degrees, plus a flat crown card of leaf cluster seen from above (the RTS camera looks down at 45-52 degrees)."""
+    t = Tree()
+    uv0, uv1 = cell_uv(kind)
+    col = lambda p: tuple(int(255 * ch * (.62 + .38 * min(1, p[1] / height))) for ch in (.86, .90, .80))
+    normal = lambda p: norm((p[0] * 1.5, .9, p[2] * 1.5))
+    for k in range(3):
+        a = k * math.pi / 3 + .25
+        right = (math.cos(a) * width / 2, 0, math.sin(a) * width / 2)
+        t.card((0, height / 2, 0), right, (0, height / 2, 0), uv0, uv1, normal, col)
+    if kind == 'fir':   # a flat sprig over the tiers; a broadleaf twig seen flat reads as a star, so broadleaves have none
+        t.card((0, crown_y, 0), (crown_r, 0, 0), (0, 0, crown_r), SPRIG[0], SPRIG[1], lambda p: (0, 1, 0), col)
     t.write(name)
 
 
 os.makedirs(OUT, exist_ok=True)
-broadleaf('TreeBroadleaf', 128, 8)
-broadleaf('TreeBroadleafLo', 52, 5)
+# The broadleaf: a round crown of six lobes (the shape the terrain has always drawn, now with volume).
+BROAD = [((0, .70, 0), (.20, .17, .20)), ((.17, .62, .05), (.15, .13, .15)), ((-.15, .64, .1), (.15, .14, .14)),
+         ((.02, .60, -.17), (.15, .13, .14)), ((-.08, .56, -.06), (.14, .12, .14)), ((.08, .80, .06), (.13, .11, .13))]
+broadleaf('TreeBroadleaf', BROAD, 150, 8)
+broadleaf('TreeBroadleafLo', BROAD, 70, 5, crossed=False)
+cross_cards('TreeBroadleaf_lod2', 'broadleaf', .72, 1.0, .68, .30)
 fir('TreeFir', 14, 9)
-fir('TreeFirLo', 8, 5)
+fir('TreeFirLo', 8, 5, crossed=False)
+cross_cards('TreeFir_lod2', 'fir', .62, 1.02, .4, .2)
+# Species (2026-12-12; the terrain draws them once the world agent wires them, see REQUESTS.md):
+# a tall narrow poplar and a broad, low-crowned oak.
+POPLAR = [((0, .62, 0), (.10, .30, .10)), ((.03, .45, .03), (.09, .16, .09)), ((-.02, .86, .0), (.07, .14, .07)), ((0, .72, -.04), (.08, .18, .08))]
+broadleaf('TreePoplar', POPLAR, 110, 8, trunk_h=.34, trunk_r=.032, seed=7)
+broadleaf('TreePoplarLo', POPLAR, 50, 5, trunk_h=.34, trunk_r=.032, crossed=False, seed=7)
+cross_cards('TreePoplar_lod2', 'poplar', .42, 1.0, .62, .12)
+OAK = [((0, .58, 0), (.30, .16, .28)), ((.26, .52, .08), (.17, .12, .16)), ((-.25, .53, -.06), (.17, .12, .17)),
+       ((.05, .52, .25), (.16, .11, .14)), ((-.06, .54, -.24), (.16, .11, .15)), ((-.05, .68, .05), (.18, .10, .17))]
+broadleaf('TreeOak', OAK, 170, 8, trunk_h=.40, trunk_r=.055, seed=11)
+broadleaf('TreeOakLo', OAK, 76, 5, trunk_h=.40, trunk_r=.055, crossed=False, seed=11)
+cross_cards('TreeOak_lod2', 'oak', 1.0, .8, .56, .36)

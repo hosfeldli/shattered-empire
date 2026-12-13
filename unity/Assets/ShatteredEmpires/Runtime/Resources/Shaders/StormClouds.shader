@@ -147,7 +147,7 @@ Shader "SE/StormClouds"
                     // inside a storm system its exact field decides (the eye stays dry, the spiral bands pour)
                     half4 sw = SE_SystemsAt(xz);
                     if (sw.x > .01) rain = lerp(rain, max(sw.z, sw.w * .75), saturate(sw.x * 3));
-                    alpha = saturate((rain - .32) * 2.2) * saturate(cloud * 1.5) * .34 * fade;
+                    alpha = saturate((rain - .32) * 2.2) * saturate(cloud * 1.5) * .26 * fade;
                     if (alpha <= .004) return Collapse();
                     float width = _L1.x * _L3.w * (1.1 + h.w * .7);
                     float top = SE_CLOUD_BASE + 1, bottom = -1.5;
@@ -187,7 +187,8 @@ Shader "SE/StormClouds"
                     streak = smoothstep(.35, .9, streak);
                     float edge = pow(saturate(sin(i.uv.x * 3.14159)), 2.6) * smoothstep(0, .3, i.uv.y) * smoothstep(1, .55, i.uv.y);
                     half a = (half)(edge * (.35 + .65 * streak)) * alphaV;
-                    half3 c = lerp(half3(.55h, .59h, .66h), half3(.30h, .32h, .38h), storm) * (_SE_AmbientSky.rgb + sunCol * .35h) * 1.4h;
+                    // weather fix 2026-12-13: a grey veil of falling rain (was a pale sheet that read as light shafts)
+                    half3 c = lerp(half3(.40h, .43h, .49h), half3(.22h, .24h, .29h), storm) * (_SE_AmbientSky.rgb + sunCol * .25h) * 1.25h;
                     c += half3(.7h, .75h, .9h) * flash;
                     c = MixFog(c, i.fogCoord);
                     return half4(c * a, a);

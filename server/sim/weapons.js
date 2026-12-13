@@ -58,6 +58,17 @@ WEAPONS.gau8 = { name: '30 mm rotary cannon', mode: 'hitscan', cooldown: 2.4, bu
 // 2026-11-20: a tank's coaxial machine gun (def.coax, actionCombat.coaxStep): a secondary that fires on its own cooldown at
 // infantry near the tank. Unit cooldown and damage come from def.coax; this profile sets the burst and kill cap.
 WEAPONS.coax = { name: 'Coaxial machine gun', mode: 'hitscan', cooldown: 1.2, burst: 5, supp: 14, vsArmor: 0.2, tracer: 'heavy', targets: ['ground'] };
+// 2026-12-12 armour facing (combat agent, vehicleBehaviour.js): penetration against a vehicle's armour at the facing
+// the round strikes (front / side / rear / top). Small arms never penetrate an MBT and visibly bounce; the autocannon
+// defeats light hulls and the flanks of carriers; anti-tank guns, launchers and missiles defeat an MBT's front most of the
+// time and its sides always; top attack (artillery, aircraft) meets the thin roof. Read docs/balance/DESIGN.md §Armour.
+const PEN = { pistol: 0, carbine: 1, rifle: 1, smg_team: 2, mg_light: 2, mg: 3, coax: 3, flak: 4, airburst: 4, mortar: 3,
+  autocannon: 8, howitzer: 8, aam: 10, rockets: 12, gau8: 12, bombs: 14, fortgun: 15, cannon: 16, atgun: 22, drone_strike: 18,
+  warhead: 20, missile: 22 };
+// 2026-12-12 round 2: atgun 19 -> 22. A tank angles its hull 25° off its target, so AT teams spread across a front strike
+// its glacis at 25-50° (16.6-22.5 effective): at 19 most of those rounds bounced and six AT teams lost to two MBTs (combat-sim).
+// At 22 the angled glacis is still beaten nearly always; only the obliquity-capped edge of the arc (50°) bounces half
+for (const [k, pen] of Object.entries(PEN)) if (WEAPONS[k]) WEAPONS[k].pen = pen;
 export const WEAPON_KEYS = Object.keys(WEAPONS);
 export const weaponOf = (unitType) => WEAPONS[UNIT_WEAPON[unitType]] || null;
 

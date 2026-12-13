@@ -579,6 +579,49 @@ namespace SE.Runtime.Session
                     }
                 }
             }
+            // 2026-12-13 (nuke pass, docs/balance/NUKE.md): every strategic missile in flight that this player may see (econ
+            // `ms`: the target's owner and anyone with forces in the blast are warned at launch) is marked where it will land:
+            // a pulsing red core (total destruction), the amber blast edge, a countdown arc that closes as impact nears and
+            // crosshairs; the pulse quickens in the last seconds. Live fallout zones (`fz`) get a dashed sickly-green ring.
+            if (session.StrategicMissiles != null || session.FalloutZones != null)
+            {
+                float since = Time.time - session.StrategicAt, zoomWidth = math.max(1f, cam.Distance / 14f);
+                void Circle(float x, float z, float r, float4 color, float width, int segments, float arc = 1f, bool dashed = false)
+                {
+                    int n = math.max(4, (int)(segments * arc));
+                    for (int segment = 0; segment < n; segment++)
+                    {
+                        if (dashed && (segment & 1) == 1) continue;
+                        float a = segment * math.PI * 2 / segments, b = (segment + 1) * math.PI * 2 / segments;
+                        Line(At(x + math.sin(a) * r, z + math.cos(a) * r), At(x + math.sin(b) * r, z + math.cos(b) * r), color, width);
+                    }
+                }
+                if (session.StrategicMissiles != null)
+                    foreach (var token in session.StrategicMissiles)
+                    {
+                        float mx = ProtocolDecoder.Float(token["x"]), mz = ProtocolDecoder.Float(token["z"]);
+                        float left = math.max(0f, ProtocolDecoder.Float(token["left"]) - since), flight = math.max(1f, ProtocolDecoder.Float(token["f"], 20f));
+                        float outer = ProtocolDecoder.Float(token["r"], 7.5f), core = ProtocolDecoder.Float(session.Defs?["MISSILE"]?["core"], 3.2f);
+                        bool ours = ProtocolDecoder.Int(token["o"], -1) == session.CivId;
+                        float rate = left < 5f ? 6f : left < 10f ? 3.5f : 2f, pulse = .5f + .5f * math.sin(time * rate * math.PI);
+                        var red = ours ? new float4(1f, .55f, .15f, .55f + .35f * pulse) : new float4(1f, .16f, .10f, .6f + .4f * pulse);
+                        var amber = new float4(1f, .66f, .22f, .55f + .2f * pulse);
+                        Circle(mx, mz, outer, amber, .04f * zoomWidth, 120);
+                        Circle(mx, mz, core, red, (.05f + .03f * pulse) * zoomWidth, 96);
+                        Circle(mx, mz, core * (.35f + .65f * (1f - pulse)), new float4(red.xyz, .35f * pulse), .03f * zoomWidth, 64);   // a ripple drawn in
+                        Circle(mx, mz, outer + .35f, new float4(1f, .9f, .8f, .85f), .05f * zoomWidth, 120, math.saturate(left / flight));   // the countdown arc
+                        for (int k = 0; k < 4; k++)
+                        {
+                            math.sincos(k * math.PI * .5f, out float s, out float c);
+                            Line(At(mx + s * core * .25f, mz + c * core * .25f), At(mx + s * (outer + .9f), mz + c * (outer + .9f)), new float4(red.xyz, .55f), .03f * zoomWidth);
+                        }
+                    }
+                if (session.FalloutZones != null)
+                    foreach (var token in session.FalloutZones)
+                        if (token is Newtonsoft.Json.Linq.JArray z && z.Count >= 3 && ProtocolDecoder.Float(z[2]) - since > 0f)
+                            Circle(ProtocolDecoder.Float(z[0]), ProtocolDecoder.Float(z[1]), ProtocolDecoder.Float(session.Defs?["MISSILE"]?["falloutRadius"], 4.2f),
+                                new float4(.58f, .70f, .30f, .28f), .03f * zoomWidth, 72, 1f, true);   // muted (the neon green read as UI clutter)
+            }
             DrawSelectedBuildingRings();   // footprint-fitted building / turret rings (Commander.Selection.cs, C-D §36)
             foreach (var s in session.Objectives.Values)
             {

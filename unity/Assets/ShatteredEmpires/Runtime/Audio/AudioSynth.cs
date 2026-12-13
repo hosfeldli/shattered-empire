@@ -11,7 +11,7 @@ namespace SE.Runtime.Audio
     /// for weapons and blasts; seamless loops for engines and ambience. A few variants of each
     /// one-shot keep repetition from being noticeable.
     /// </summary>
-    public static class AudioSynth
+    public static partial class AudioSynth
     {
         public const int Rate = 44100;
         static System.Random rng = new System.Random(1234);
@@ -22,6 +22,9 @@ namespace SE.Runtime.Audio
         static AudioClip music;
         /// <summary>The intro requiem (synthesized on first use: it is long).</summary>
         public static AudioClip Music => music ?? (music = Requiem(76f));
+        static AudioClip battleLoop;
+        /// <summary>The distant-battle bed (rolling gunfire and far blasts), synthesized once on first use (world pass 2026-12-12).</summary>
+        public static AudioClip BattleLoop => battleLoop ?? (battleLoop = BattleBed());
 
         public static void Build()
         {

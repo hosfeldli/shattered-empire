@@ -9,13 +9,22 @@ using UnityEngine.Rendering;
 
 namespace SE.Runtime.Effects
 {
+    /// <summary>
+    /// One particle as the GPU keeps it (particle core, world round 3, 2026-12-12): written once at birth and
+    /// never again. The vertex shader evaluates its motion, growth, spin, colour and fade in closed form from its
+    /// age, so a frame uploads only the particles born in it.
+    /// </summary>
     [StructLayout(LayoutKind.Sequential)]
     struct ParticleGpu
     {
-        public float4 Position;   // xyz, size
-        public float4 Color;      // rgb, opacity
-        public float4 Shape;      // rotation, softness, seed, heat
-        public float4 Extra;      // stretch xyz, kind
+        public float4 PosBirth;   // xyz start (Unity world), w birth time (particle clock)
+        public float4 VelLife;    // xyz start velocity (Unity world), w lifetime
+        public float4 Color0;     // rgb at birth, a opacity
+        public float4 Color1;     // rgb at death, a kind
+        public float4 Motion;     // size, grow, drag, rise (vertical acceleration)
+        public float4 Spin;       // rotation, spin, seed, heat
+        public float4 Stretch;    // xyz stretch vector (Unity world), w flags: 1 stretch with velocity, 2 bounce, 4 smoke (wind, eddies, fading buoyancy)
+        public float4 Ground;     // x floor (Unity y) a bouncing chunk lands on; yzw spare
     }
 
     /// <summary>
@@ -23,37 +32,98 @@ namespace SE.Runtime.Effects
     /// explosions with fireballs, dust and rising smoke, flak air bursts, building fires with flames and
     /// embers, the strategic-strike and reactor sequences (flash, fireball, mushroom cloud, ground
     /// shockwaves), rain streaks and splashes, fading craters and wrecks. A fixed particle budget
-    /// (pooled, two draws per frame, triple-buffered uploads) keeps cost bounded however large the
-    /// battle; when the budget is reached new cosmetic particles are skipped, never state. The API takes
+    /// (two GPU rings, two draws per frame, only newborn particles uploaded, motion evaluated in the
+    /// shader) keeps cost bounded however large the battle; when a ring is full the oldest particle
+    /// gives way, never state. The API takes
     /// map coordinates (x east, z south); conversion to Unity space happens inside.
     /// </summary>
     public sealed partial class EffectsRenderer : IDisposable
     {
         public const int Puff = 0, Flame = 1, Ring = 2, Streak = 3;
 
-        struct Particle
-        {
-            public float3 Pos, Vel, Stretch;
-            public float Size, Grow, Life, Max, Rot, Spin, Seed, Heat, Drag, Rise, Kind;
-            public float3 Color0, Color1;
-            public float Alpha;
-            public bool Additive, StretchWithVelocity;
-            // debris: the ground height (Unity y) it lands on, bouncing once or twice and coming to rest
-            public float Floor;
-            public bool Bounce;
-        }
-
         static readonly int ParticlesId = Shader.PropertyToID("_Particles");
         static readonly int ImageOffsetId = Shader.PropertyToID("_SE_ImageOffset");
+        static readonly int FxTimeId = Shader.PropertyToID("_SE_FxTime");
+        static readonly int FxRingId = Shader.PropertyToID("_SE_FxRing");
+        static readonly int FxWrapId = Shader.PropertyToID("_SE_FxWrap");
+        static readonly int FxWindId = Shader.PropertyToID("_SE_FxWind");
+        static readonly int FxLimitsId = Shader.PropertyToID("_SE_FxLimits");
 
-        readonly Particle[] pool;
-        int count;
-        public readonly int Budget = 16000;
-        NativeArray<ParticleGpu> addData, alphaData;
-        readonly GraphicsBuffer[] addBuffers = new GraphicsBuffer[3], alphaBuffers = new GraphicsBuffer[3];
-        int frameSlot;
-        readonly MaterialPropertyBlock addBlock = new MaterialPropertyBlock(), alphaBlock = new MaterialPropertyBlock();
-        int addCount, alphaCount;
+        /// <summary>
+        /// A ring of GPU particles (particle core, world round 3): a persistent StructuredBuffer and its CPU mirror.
+        /// New particles are written at the head; the tail advances past particles whose time is up, and the draw
+        /// covers the tail..head window in one instanced call (slots that died out of order degenerate in the
+        /// vertex shader). When the ring is full the oldest particle gives way. Only the slots written since the
+        /// last frame are uploaded (one range, or two when the head wrapped).
+        /// </summary>
+        sealed class ParticleRing : IDisposable
+        {
+            public readonly int Capacity;
+            NativeArray<ParticleGpu> data;
+            readonly float[] death;
+            int head, tail, window, dirtyStart, dirtyCount;
+            GraphicsBuffer buffer;
+            readonly MaterialPropertyBlock block = new MaterialPropertyBlock();
+            public int Window => window;
+            public ParticleRing(int capacity)
+            {
+                Capacity = capacity;
+                data = new NativeArray<ParticleGpu>(capacity, Allocator.Persistent);
+                death = new float[capacity];
+            }
+            /// <summary>Writes a particle; false when an older particle had to give way for it.</summary>
+            public bool Write(in ParticleGpu g, float dies)
+            {
+                bool evicted = false;
+                if (window == Capacity) { tail = (tail + 1) % Capacity; window--; evicted = true; }
+                int slot = head;
+                data[slot] = g; death[slot] = dies;
+                head = (head + 1) % Capacity; window++;
+                if (dirtyCount == 0) dirtyStart = slot;
+                dirtyCount = Mathf.Min(Capacity, dirtyCount + 1);
+                return !evicted;
+            }
+            public void Retire(float now)
+            {
+                while (window > 0 && death[tail] <= now) { tail = (tail + 1) % Capacity; window--; }
+            }
+            /// <summary>Moves every birth time back by shift, keeping the clock small enough for exact float ages.</summary>
+            public void Rebase(float shift)
+            {
+                for (int k = 0, i = tail; k < window; k++, i = (i + 1) % Capacity)
+                {
+                    var g = data[i]; g.PosBirth.w -= shift; data[i] = g; death[i] -= shift;
+                }
+                dirtyStart = tail; dirtyCount = window;
+            }
+            public void Clear() { head = tail = window = dirtyCount = 0; }
+            public void Draw(Material material, float time, Bounds bounds)
+            {
+                if (buffer == null) buffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Capacity, Marshal.SizeOf<ParticleGpu>());
+                if (dirtyCount > 0)
+                {
+                    int first = Mathf.Min(dirtyCount, Capacity - dirtyStart);
+                    buffer.SetData(data, dirtyStart, dirtyStart, first);
+                    if (dirtyCount > first) buffer.SetData(data, 0, 0, dirtyCount - first);
+                    dirtyCount = 0;
+                }
+                if (window == 0) return;
+                block.SetBuffer(ParticlesId, buffer);
+                block.SetVector(ImageOffsetId, Vector4.zero);
+                block.SetVector(FxRingId, new Vector4(tail, Capacity, 0, 0));
+                block.SetFloat(FxTimeId, time);
+                Graphics.RenderMeshPrimitives(new RenderParams(material) { worldBounds = bounds, matProps = block, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false }, MeshKit.Quad, 0, window);
+            }
+            public void Dispose() { buffer?.Release(); buffer = null; if (data.IsCreated) data.Dispose(); }
+        }
+
+        /// <summary>Smoke, dust and debris (alpha blended) and fire, sparks and tracers (additive): 12k + 4k, the old 16k budget.</summary>
+        readonly ParticleRing alphaRing = new ParticleRing(12288), addRing = new ParticleRing(4096);
+        public int Budget => alphaRing.Capacity + addRing.Capacity;
+        /// <summary>The particle clock (seconds of real time) that the shader evaluates ages against.</summary>
+        float fxClock;
+        float camXNow, periodNow;
+        bool wrapNow;
         // Client-only marks with lifetimes (destruction pass, 2026-11-18: these were ring buffers that never
         // faded, so a long match carried 4000 scorch decals, 2400 rubble boxes and 900 blood splashes for good).
         // Lifetimes are game seconds (paused while the game is): hold, then fade. See FadingMarks.
@@ -63,11 +133,32 @@ namespace SE.Runtime.Effects
         /// <summary>Game time (seconds, scaled by the simulation rate) that the mark lifetimes run on.</summary>
         float markClock;
         readonly System.Random rng = new System.Random(5);
-        public int Live => count;
+        /// <summary>Particles in flight: the rings' live windows (an upper bound; slots that died out of order count until the tail passes them).</summary>
+        public int Live => alphaRing.Window + addRing.Window;
+        /// <summary>Particles that made an older one give way because a ring was full.</summary>
         public int Skipped { get; private set; }
         public float Intensity = 1f;
         /// <summary>Camera shake requested by nearby blasts (decays; the camera reads it).</summary>
         public float Shake;
+        /// <summary>Where the camera looks (map coordinates) and its zoom; set each frame so blasts shake by proximity.</summary>
+        public float3 ViewFocus;
+        public float ViewDistance = 40f;
+        float viewPeriod;
+
+        /// <summary>
+        /// Shake from a blast at a map point, by how close it is to the middle of the view (visual fidelity pass,
+        /// 0.8.0): every blast on the map used to shake the camera at full strength, so a big battle anywhere kept
+        /// the view trembling. Blasts beyond about one frame away do nothing; zoomed far out only big ones register.
+        /// </summary>
+        void ShakeAt(float3 p, float amount)
+        {
+            float dx = p.x - ViewFocus.x, dz = p.z - ViewFocus.z;
+            if (viewPeriod > 0f) dx -= viewPeriod * math.round(dx / viewPeriod);   // nearest image on a wrapping map
+            float reach = math.max(2.5f, ViewDistance * .55f);
+            float k = math.saturate(1f - math.sqrt(dx * dx + dz * dz) / reach);
+            k *= k * math.lerp(1f, .45f, math.saturate((ViewDistance - 20f) / 100f));
+            if (k > 0f) Shake = math.max(Shake, amount * k);
+        }
         /// <summary>A brief full-scene flash (strategic blasts, lightning); the atmosphere reads it.</summary>
         public float Flash;
         /// <summary>Raised for every blast (map point, relative strength): ambient life reacts to it.</summary>
@@ -82,9 +173,6 @@ namespace SE.Runtime.Effects
 
         public EffectsRenderer()
         {
-            pool = new Particle[Budget];
-            addData = new NativeArray<ParticleGpu>(Budget, Allocator.Persistent);
-            alphaData = new NativeArray<ParticleGpu>(Budget, Allocator.Persistent);
             // Final pass: scorches and craters were opaque 12-sided discs (the hard black octagons left by fallen
             // buildings and wrecks). They are now the same soft-edged SE/GroundDecal splash the wreck scorch uses.
             var decal = Resources.Load<Shader>("Shaders/GroundDecal");
@@ -107,32 +195,66 @@ namespace SE.Runtime.Effects
 
         void Emit(float3 mapPos, float3 mapVel, float size, float grow, float life, float3 c0, float3 c1, float alpha, bool additive,
             float heat = 0, float drag = 1.5f, float rise = 0, float kind = Puff, float3 mapStretch = default, bool stretchWithVelocity = false)
+            => EmitCore(mapPos, mapVel, size, grow, life, c0, c1, alpha, additive, heat, drag, rise, kind, mapStretch, stretchWithVelocity, -1e9f, false);
+
+        void EmitCore(float3 mapPos, float3 mapVel, float size, float grow, float life, float3 c0, float3 c1, float alpha, bool additive,
+            float heat, float drag, float rise, float kind, float3 mapStretch, bool stretchWithVelocity, float floorY, bool bounce)
         {
-            if (count >= pool.Length) { Skipped++; return; }
-            pool[count++] = new Particle
+            if (life <= 0f) return;
+            // smoke: a lit, non-additive puff with buoyancy (or none); the shader gives it wind shear, eddies and fading lift
+            bool smoke = kind == Puff && !additive && rise >= 0 && !bounce;
+            float flags = (stretchWithVelocity ? 1 : 0) + (bounce ? 2 : 0) + (smoke ? 4 : 0);
+            float born = fxClock + emitDelay;   // a delayed particle stays invisible until its birth (the shader skips negative ages)
+            var g = new ParticleGpu
             {
-                Pos = MapSpace.W(mapPos), Vel = MapSpace.W(mapVel), Stretch = MapSpace.W(mapStretch), Size = size, Grow = grow, Life = 0, Max = life,
-                Rot = R() * 6.28f, Spin = (R() - 0.5f) * 1.2f, Seed = R() * 100f, Heat = heat, Drag = drag, Rise = rise, Kind = kind,
-                Color0 = c0, Color1 = c1, Alpha = alpha, Additive = additive, StretchWithVelocity = stretchWithVelocity,
-                Floor = -1e9f, Bounce = false,
+                PosBirth = new float4(MapSpace.W(mapPos), born),
+                VelLife = new float4(MapSpace.W(mapVel), life),
+                Color0 = new float4(c0, alpha),
+                Color1 = new float4(c1, kind),
+                Motion = new float4(size, grow, drag, rise),
+                Spin = new float4(R() * 6.28f, (R() - 0.5f) * 1.2f, R() * 100f, heat),
+                Stretch = new float4(MapSpace.W(mapStretch), flags),
+                Ground = new float4(floorY, 0, 0, 0),
             };
+            if (!(additive ? addRing : alphaRing).Write(g, born + life)) Skipped++;
         }
+
+        /// <summary>Seconds after now that particles emitted next are born (0 = at once); set around a call, then reset.
+        /// Lets one event lay out a sequence (a landing after a leap, dust along a charge) with no timers.</summary>
+        float emitDelay;
 
         /// <summary>A chunk of debris on a ballistic arc (full gravity) that lands on the ground at floorY, bounces and rests.</summary>
         void EmitDebris(float3 mapPos, float3 mapVel, float size, float life, float3 color, float floorY, float gravity = -3.2f)
-        {
-            int before = count;
-            Emit(mapPos, mapVel, size, 0, life, color, color * .8f, 1f, false, 0, .12f, gravity);
-            if (count > before) { pool[count - 1].Floor = floorY + size * .4f; pool[count - 1].Bounce = true; }
-        }
+            => EmitCore(mapPos, mapVel, size, 0, life, color, color * .8f, 1f, false, 0, .12f, gravity, Puff, default, false, floorY + size * .4f, true);
 
         // ------------------------------------------------------------------ combat
         public void Explosion(float3 p, float scale)
         {
             Blast?.Invoke(p, scale);
+            AddHeat(p, .2f + scale * .3f);
+            StampDamage(p, .22f * scale, .28f * math.min(scale, 1.5f), .18f * math.min(scale, 1.5f));   // battle-damage mask (Damage.cs)
+            // world pass 2026-12-12: read at every zoom, cheap when far. Zoomed out, the flash and fireball grow so a
+            // battle still reads as blasts at strategic zoom; a blast well outside the view keeps only its fireball,
+            // a little smoke and its heat (big battles used to spend the pool on debris nobody could see).
+            float zoomOut = math.saturate((ViewDistance - 30f) / 110f);
+            float vx = p.x - ViewFocus.x, vz = p.z - ViewFocus.z;
+            if (viewPeriod > 0f) vx -= viewPeriod * math.round(vx / viewPeriod);
+            bool offView = vx * vx + vz * vz > ViewDistance * ViewDistance * 2f;
+            Emit(p + new float3(0, 0.05f * scale, 0), float3.zero, .18f * scale * (1f + zoomOut * 1.6f), .72f * scale * (1f + zoomOut), .085f + zoomOut * .08f,
+                new float3(1f, .77f, .38f), new float3(.86f, .26f, .05f), .92f, true, 1.2f + zoomOut);
+            if (offView)
+            {
+                for (int k = 0; k < 2; k++)
+                    Emit(p + new float3(0, .05f, 0), new float3(R() - .5f, R() * .5f + .3f, R() - .5f) * .45f * scale, .2f * scale, .4f * scale, 2.5f + R() * 1.5f,
+                        new float3(.5f, .45f, .38f), new float3(.64f, .6f, .53f), .45f, false, 0, 1.2f, .12f);
+                return;
+            }
             FlashLight(p, scale);
-            int n = Mathf.Max(2, (int)(7 * Intensity));
-            Emit(p + new float3(0, 0.05f * scale, 0), float3.zero, .18f * scale, .72f * scale, .085f, new float3(1f, .77f, .38f), new float3(.86f, .26f, .05f), .92f, true, 1.2f);
+            // battle feel (2026-12-12): weight. A white-hot pop at the instant of detonation (two frames), a fast dust
+            // ring tearing outward along the ground, and a dark flash-scorch, before the fireball rolls up
+            Emit(p + new float3(0, .04f * scale, 0), float3.zero, .12f * scale, 1.5f * scale, .05f, new float3(1f, .97f, .88f), new float3(1f, .75f, .4f), 1f, true, 3f);
+            Emit(p + new float3(0, .015f, 0), float3.zero, .06f * scale, 2.6f * scale, .55f, new float3(.62f, .56f, .46f), new float3(.66f, .61f, .53f), .5f, false, 0, 0, 0, Ring);
+            int n = Mathf.Max(2, (int)(7 * Intensity * (1f - zoomOut * .5f)));
             for (int k = 0; k < n; k++)
             {
                 var v = new float3(R() - 0.5f, R() * 0.8f + 0.2f, R() - 0.5f) * 0.9f * scale;
@@ -180,9 +302,9 @@ namespace SE.Runtime.Effects
                         new float3(.42f, .38f, .32f), new float3(.52f, .49f, .45f), .38f, false, 0, 1.6f, .01f);
                 }
             }
-            if (scale > .48f) GroundShock(p, scale * 1.65f, .65f + scale * .24f);
+            if (scale > .34f) GroundShock(p, scale * 1.65f, .65f + scale * .24f);   // battle feel: artillery and mortar blasts too (was > .48)
             if (scale > .8f) Distortion(p, 1.6f * scale, .55f, .55f);
-            Shake = Mathf.Max(Shake, 0.12f * scale);
+            ShakeAt(p, 0.12f * scale);
         }
 
         public void AirBurst(float3 p)
@@ -197,8 +319,12 @@ namespace SE.Runtime.Effects
         public void Muzzle(float3 p, bool heavy, float3 direction = default)
         {
             var forward = math.normalizesafe(direction,new float3(0,0,1));
+            AddHeat(p, heavy ? .05f : .012f);
             Emit(p + forward * (heavy ? .025f : .008f),float3.zero,heavy ? .022f : .008f,0,heavy ? .07f : .045f,
                 new float3(1,.79f,.37f),new float3(.85f,.24f,.035f),.95f,true,1.0f,0,0,Streak,forward * (heavy ? .15f : .055f));
+            // visual fidelity pass (0.8.0): heavy guns also bloom a short white-hot fireball at the muzzle, so a
+            // cannon shot reads as a blast rather than a spark (one pooled particle, 60 ms)
+            if (heavy) Emit(p + forward * .03f, forward * .25f, .028f, .32f, .06f, new float3(1f, .88f, .6f), new float3(1f, .45f, .12f), .9f, true, 1.8f, 4f);
             // smoke pass: the heavy-gun puff lives 1.1 s at .24 alpha (was 1.6 s at .35)
             if (heavy) Emit(p, new float3(0, 0.1f, 0), 0.09f, 0.4f, 1.1f, new float3(0.5f, 0.5f, 0.48f), new float3(0.62f, 0.62f, 0.6f), 0.24f, false, 0, 1f, 0.05f);
         }
@@ -209,9 +335,11 @@ namespace SE.Runtime.Effects
             float3 d = b - a;
             float len = math.length(d);
             if (len < 0.05f) return;
-            float speed = heavy ? 9f : 14f;
+            ShotsPresented++;
+            float speed = heavy ? 11f : 16f;
             var dir = d / len;
-            Emit(a, dir * speed, heavy ? 0.012f : 0.006f, 0, len / speed, heavy ? new float3(1f, 0.75f, 0.4f) : new float3(1f, 0.9f, 0.55f), new float3(1f, 0.6f, 0.25f), 0.9f, true, 2.5f, 0, 0, Streak, dir * (heavy ? 0.18f : 0.12f));
+            // battle feel (2026-12-12): thicker, longer streaks that keep ~2 px at mid zoom (EffectsRenderer.Combat.cs TracerWidth)
+            Emit(a, dir * speed, TracerWidth(heavy), 0, len / speed, heavy ? new float3(1f, 0.75f, 0.4f) : new float3(1f, 0.9f, 0.55f), new float3(1f, 0.6f, 0.25f), 0.95f, true, 2.6f, 0, 0, Streak, dir * TracerLength(heavy));
         }
 
         /// <summary>Continuous fire on a burning building: flames, embers and a smoke column.</summary>
@@ -221,11 +349,20 @@ namespace SE.Runtime.Effects
         {
             // a burning vehicle (the game's wreck fires are the small ones) now and then cooks off rounds or fuel
             if (vehicle && R() < .006f) SecondaryExplosion(p);
-            for (int k = 0; k < 3; k++)
+            // battle feel (2026-12-12): a fire is a glowing, churning mass with tongues licking out of it, not a row of
+            // separate flame cards (they read as orange cones from the RTS camera): two hot, soft glow puffs low in the
+            // fire and one or two flame tongues among them
+            for (int k = 0; k < 2; k++)
             {
-                var o = new float3(R() - 0.5f, 0, R() - 0.5f) * size;
-                Emit(p + o, new float3(Wind.x * .035f, .045f + R() * .055f, Wind.z * .035f), size * (.24f + R() * .22f),
-                    -.018f, .35f + R() * .38f, new float3(1, .91f, .72f), new float3(.78f, .42f, .16f), .82f, true, .16f, .5f, .015f, Flame);
+                var o = new float3(R() - 0.5f, 0, R() - 0.5f) * size * .8f;
+                Emit(p + o + new float3(0, size * .12f, 0), new float3(Wind.x * .03f, .05f + R() * .05f, Wind.z * .03f), size * (.22f + R() * .14f),
+                    size * .25f, .28f + R() * .22f, new float3(1f, .62f, .2f), new float3(.75f, .2f, .04f), .55f, true, 1.1f, .8f, .02f);
+            }
+            for (int k = 0; k < (R() < .5f ? 1 : 2); k++)
+            {
+                var o = new float3(R() - 0.5f, 0, R() - 0.5f) * size * .7f;
+                Emit(p + o, new float3(Wind.x * .035f, .045f + R() * .055f, Wind.z * .035f), size * (.18f + R() * .16f),
+                    -.018f, .3f + R() * .3f, new float3(1, .91f, .72f), new float3(.78f, .42f, .16f), .7f, true, .16f, .5f, .015f, Flame);
             }
             if (R() < 0.6f)
             {
@@ -249,7 +386,7 @@ namespace SE.Runtime.Effects
             float size = scale * (blastRadius > 0f ? blastRadius / CloudRadiusPerScale : 1f);
             Blast?.Invoke(p, scale * 6f);
             Flash = Mathf.Max(Flash, scale);
-            Shake = Mathf.Max(Shake, 1.2f * scale);
+            ShakeAt(p, 1.2f * scale);   // nuke pass: by distance (the shock-front shake comes later, NukeAftermath)
             Emit(p + new float3(0, 0.5f * size, 0), float3.zero, 3f * size, 9f * size, 0.5f, new float3(1f, 0.97f, 0.9f), new float3(1f, 0.7f, 0.4f), 1f, true, 4f);
             for (int k = 0; k < 18; k++)
             {
@@ -287,9 +424,20 @@ namespace SE.Runtime.Effects
 
         // ------------------------------------------------------------------ weather
         /// <summary>Rain around the camera: falling streaks and splashes on the ground.</summary>
-        public void Rain(float3 focusMap, float intensity, float3 windMap, Func<float, float, float> ground, float radius)
+        /// <remarks>splashesOnly (weather pass, 2026-12-12): with the regional weather the falling drops are drawn on the GPU
+        /// (Precipitation); only the splash rings on the ground come from here, close in.</remarks>
+        public void Rain(float3 focusMap, float intensity, float3 windMap, Func<float, float, float> ground, float radius, bool splashesOnly = false)
         {
             int drops = (int)(intensity * 40 * Intensity);
+            if (splashesOnly)
+            {
+                for (int k = 0; k < drops / 3; k++)
+                {
+                    float sx = focusMap.x + (R() - 0.5f) * 2 * radius, sz = focusMap.z + (R() - 0.5f) * 2 * radius;
+                    Emit(new float3(sx, ground(sx, sz) + 0.01f, sz), float3.zero, 0.01f, 0.12f, 0.25f, new float3(0.8f, 0.85f, 0.9f), new float3(0.8f, 0.85f, 0.9f), 0.3f, false, 0, 0, 0, Ring);
+                }
+                return;
+            }
             for (int k = 0; k < drops; k++)
             {
                 float gx = focusMap.x + (R() - 0.5f) * 2 * radius, gz = focusMap.z + (R() - 0.5f) * 2 * radius;
@@ -304,7 +452,10 @@ namespace SE.Runtime.Effects
         // ------------------------------------------------------------------ persistent marks
         public void Crater(float3 p, float size)
         {
-            var d = InstanceData.TRS(MapSpace.W(p) + new float3(0, 0.006f, 0), R() * 6.28f, new float3(size, 1, size * (0.8f + R() * 0.4f)) * MarkScale, MarkColor(new float3(0.27f, 0.22f, 0.16f), .7f));   // turned earth, not a black blob
+            // world round 3: the churned ground itself goes into the battle-damage mask, where overlapping craters merge;
+            // the decal keeps only the fresh dark bowl, lighter than before (stacked decals made black sheets)
+            StampDamage(p, size * 1.4f, .55f, .12f);
+            var d = InstanceData.TRS(MapSpace.W(p) + new float3(0, 0.006f, 0), R() * 6.28f, new float3(size, 1, size * (0.8f + R() * 0.4f)) * MarkScale, MarkColor(new float3(0.27f, 0.22f, 0.16f), .5f));   // turned earth, not a black blob
             craters.Add(d, markClock);
         }
 
@@ -320,83 +471,48 @@ namespace SE.Runtime.Effects
         public void ClearPersistent()
         {
             craters.Clear(); wrecks.Clear(); ClearDecals(); missileBodies?.Clear(); missileBodies?.MarkDirty(); BeginShells(); EndShells();
-            ClearDestruction();
-            count = flightCount = waveCount = waveVertexCount = 0;
+            ClearDestruction(); ClearTracks(); ClearDamage();
+            alphaRing.Clear(); addRing.Clear();
+            flightCount = waveCount = waveVertexCount = 0;
             mushroomCount = distortionCount = 0;
             ClearTerrainShocks();
+            hotCount = 0;
             Flash = Shake = 0;
-            addCount = alphaCount = 0;
             for (int i = 0; i < flashLights.Length; i++) { flashLife[i] = 0; if (flashLights[i] != null) flashLights[i].enabled = false; }
         }
 
         public void Update(float dt, float camX, float period, bool wrap, float simulationRate = 1f)
         {
+            viewPeriod = wrap ? period : 0f;
             UpdateFlights(dt * simulationRate);
             UpdateDestruction(dt * simulationRate);
             UpdateGroundWaves(dt * simulationRate);
             UpdateTerrainShocks(dt * simulationRate);
+            UpdateBattle(dt * simulationRate);   // battle heat and haze (EffectsRenderer.Battle.cs)
+            UpdateDamage(dt * simulationRate, wrap);   // battle-damage mask (EffectsRenderer.Damage.cs)
             markClock += Mathf.Max(0f, dt * simulationRate);
-            craters.Refresh(markClock); wrecks.Refresh(markClock); rubble.Refresh(markClock); RefreshDecals(markClock);
+            craters.Refresh(markClock); wrecks.Refresh(markClock); rubble.Refresh(markClock); RefreshDecals(markClock); RefreshTracks(markClock);
             for (int i = 0; i < flashLights.Length; i++) if (flashLights[i] != null && flashLife[i] > 0)
             { flashLife[i] -= dt; flashLights[i].intensity *= math.exp(-dt * 22); if (flashLife[i] <= 0) flashLights[i].enabled = false; }
-            addCount = alphaCount = 0;
             Shake = Mathf.Max(0, Shake - dt * 1.6f);
             Flash = Mathf.Max(0, Flash - dt * 1.2f);
-            for (int i = 0; i < count; i++)
-            {
-                ref var p = ref pool[i];
-                p.Life += dt;
-                if (p.Life >= p.Max) { pool[i] = pool[--count]; i--; continue; }
-                float t = p.Life / p.Max;
-                p.Vel *= Mathf.Max(0, 1 - p.Drag * dt);
-                if (p.Kind == Puff && !p.Additive && p.Rise >= 0)
-                {
-                    // smoke behaves like a plume: wind shear carries the higher, older smoke faster, and slow
-                    // eddies (a cheap curl of the particle seed and age) make neighbouring puffs roll apart
-                    p.Vel += MapSpace.W(Wind) * (dt * (.035f + math.saturate(p.Life * .12f) * .06f));
-                    float e = p.Seed + p.Life * .9f;
-                    p.Vel += new float3(math.sin(e * 1.7f), math.sin(e * 1.3f + 1) * .4f, math.cos(e * 1.1f)) * (dt * p.Size * .35f);
-                }
-                p.Vel.y += p.Rise * dt * (p.Kind == Puff && !p.Additive && p.Rise > 0 ? 1 - t : 1);   // buoyancy fades as the smoke cools; gravity does not
-                p.Pos += p.Vel * dt;
-                if (p.Bounce && p.Pos.y < p.Floor)
-                {
-                    // debris strikes the ground: a dull bounce, skids, then lies still until it fades
-                    p.Pos.y = p.Floor;
-                    if (p.Vel.y < -.12f) { p.Vel.y *= -.22f; p.Vel.x *= .4f; p.Vel.z *= .4f; p.Spin *= .4f; }
-                    else { p.Vel = float3.zero; p.Rise = 0; p.Spin = 0; p.Bounce = false; }
-                }
-                p.Size = Mathf.Max(0.002f, p.Size + p.Grow * dt * (p.Kind == Puff ? 1.7f - 1.4f * t : 1));   // billows spread fast, then slowly
-                if (p.Kind == Puff) p.Rot += p.Spin * dt * (1 - t * .8f);
-                float fade = p.Kind == Ring ? 1f - t : t < .1f ? t / .1f : 1f - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.4f, 1f, t));
-                float x = wrap ? HexMath.NearX(p.Pos.x, camX, period, true) : p.Pos.x;
-                float3 stretch = p.StretchWithVelocity ? p.Vel * 0.04f : p.Stretch;
-                var g = new ParticleGpu
-                {
-                    Position = new float4(x, p.Pos.y, p.Pos.z, p.Size),
-                    Color = new float4(math.lerp(p.Color0, p.Color1, t), p.Alpha * fade),
-                    Shape = new float4(p.Rot, p.Additive ? 0.25f : 0.55f, p.Seed, p.Heat * (1 - t)),
-                    Extra = new float4(stretch, p.Kind),
-                };
-                if (p.Additive) addData[addCount++] = g; else alphaData[alphaCount++] = g;
-            }
+            // particle core (world round 3): nothing is simulated here any more. The clock advances, finished
+            // particles leave the rings' windows, and the vertex shader works out where every live one is.
+            fxClock += Mathf.Max(0f, dt);
+            if (fxClock > 16384f) { alphaRing.Rebase(8192f); addRing.Rebase(8192f); fxClock -= 8192f; }
+            alphaRing.Retire(fxClock); addRing.Retire(fxClock);
+            camXNow = camX; periodNow = period; wrapNow = wrap;
             UpdateMushrooms(dt * simulationRate, camX, period, wrap);
             UpdateDistortions(dt);
-        }
-
-        void Upload(GraphicsBuffer[] ring, NativeArray<ParticleGpu> data, int n, MaterialPropertyBlock block)
-        {
-            ref var buffer = ref ring[frameSlot];
-            if (buffer == null) buffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Budget, Marshal.SizeOf<ParticleGpu>());
-            if (n > 0) buffer.SetData(data, 0, 0, n);
-            block.SetBuffer(ParticlesId, buffer);
-            block.SetVector(ImageOffsetId, Vector4.zero);
+            UpdateNuke();   // the strategic shock-front shake (EffectsRenderer.Nuke.cs)
         }
 
         public void Draw(WrapImages images)
         {
+            FlushDamage();   // stamps into the battle-damage mask, before the ground draws read it
             craters.Draw(images);
             DrawDecals(images);
+            DrawTracks(images);   // vehicle tracks (EffectsRenderer.Tracks.cs)
             wrecks.Draw(images);
             rubble.Draw(images);
             DrawGroundWaves(images);
@@ -406,27 +522,23 @@ namespace SE.Runtime.Effects
             missileBodies?.DrawImages(images);
             DrawShells(images);   // mortar bombs and howitzer shells in flight (EffectsRenderer.Shells.cs)
             var bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f);
-            frameSlot = (frameSlot + 1) % 3;
-            if (alphaCount > 0)
-            {
-                Upload(alphaBuffers, alphaData, alphaCount, alphaBlock);
-                Graphics.RenderMeshPrimitives(new RenderParams(RenderResources.AlphaBlend) { worldBounds = bounds, matProps = alphaBlock, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false }, MeshKit.Quad, 0, alphaCount);
-            }
-            if (addCount > 0)
-            {
-                Upload(addBuffers, addData, addCount, addBlock);
-                Graphics.RenderMeshPrimitives(new RenderParams(RenderResources.Additive) { worldBounds = bounds, matProps = addBlock, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false }, MeshKit.Quad, 0, addCount);
-            }
+            // shared particle uniforms: the wrap reference, the wind in Unity space, and the limits by Effects tier
+            // (x: the largest a smoke puff may grow on screen, as a fraction of the screen height, the overdraw cap;
+            // y: 1 = lit smoke with self-shadowing, High and Ultra effects)
+            Shader.SetGlobalVector(FxWrapId, new Vector4(camXNow, periodNow, wrapNow ? 1 : 0, 0));
+            var w = MapSpace.W(Wind);
+            Shader.SetGlobalVector(FxWindId, new Vector4(w.x, w.y, w.z, 0));
+            float tier = math.saturate((Intensity - .25f) / 1f);
+            Shader.SetGlobalVector(FxLimitsId, new Vector4(math.lerp(.16f, .5f, tier), Intensity >= .9f ? 1 : 0, 0, 0));
+            alphaRing.Draw(RenderResources.AlphaBlend, fxClock, bounds);
+            addRing.Draw(RenderResources.Additive, fxClock, bounds);
         }
 
         public void Dispose()
         {
-            foreach (var b in addBuffers) b?.Release();
-            foreach (var b in alphaBuffers) b?.Release();
-            if (addData.IsCreated) addData.Dispose();
-            if (alphaData.IsCreated) alphaData.Dispose();
-            craters.Dispose(); if (craterMaterial != null) UnityEngine.Object.Destroy(craterMaterial); if (craterTexture != null) UnityEngine.Object.Destroy(craterTexture); if (craterQuad != null) UnityEngine.Object.Destroy(craterQuad); wrecks.Dispose(); rubble.Dispose(); DisposeDecals(); DisposeDistortions();
-            missileBodies?.Dispose(); DisposeShells(); DisposeTerrainShocks(); DisposeMushrooms();
+            alphaRing.Dispose(); addRing.Dispose();
+            craters.Dispose(); if (craterMaterial != null) UnityEngine.Object.Destroy(craterMaterial); if (craterTexture != null) UnityEngine.Object.Destroy(craterTexture); if (craterQuad != null) UnityEngine.Object.Destroy(craterQuad); wrecks.Dispose(); rubble.Dispose(); DisposeDecals(); DisposeDistortions(); DisposeTracks();
+            missileBodies?.Dispose(); DisposeShells(); DisposeTerrainShocks(); DisposeMushrooms(); DisposeDamage();
             if (waveMesh != null) UnityEngine.Object.Destroy(waveMesh);
             if (waveMaterial != null) UnityEngine.Object.Destroy(waveMaterial);
             if (lightRoot != null) UnityEngine.Object.Destroy(lightRoot);

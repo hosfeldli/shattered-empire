@@ -17,6 +17,7 @@ import { distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
 import { moveGroup } from './actionOrders.js';
 import { cityAA } from './actionBases.js';
 import { emit } from './combat.js';
+import { loiterRadius, racetrackSize } from './actionFlight.js';
 
 export const AIR = {
   reserve: 6,          // seconds of fuel kept in hand on the way home
@@ -79,10 +80,33 @@ function refuels(b, u) {
   return b.type === 'airfield' || b.type === 'town' || b.type === 'advanced_lab' && (u.type.includes('drone') || u.type === 'strike_swarm');
 }
 
+// Scale Phase 2 (perf, exact): the buildings of a refuelling type (airfield, headquarters, drone lab), in game.buildings
+// order, kept per buildings Map and rebuilt when a building may have been added or removed since. Every aircraft asked
+// nearestRefuel every 5th tick and scanned all buildings (4,000 at scale: a quarter of combat time); now it scans these.
+// refuels() still checks owner, completion and health live on each, and a building's type never changes in this
+// ruleset, so the candidates that pass are exactly those the full scan passed, met in the same order (the pick also
+// breaks ties by id, so it does not depend on order). Change signal: game.buildingsVer when the game keeps one (bumped
+// by every registerBuilding / removeBuilding); otherwise the buildings Map's size plus the navigation's terrainVersion,
+// which every building placement (actionBases.addFacility) and every removal (ActionGame.removeBuilding) bump through
+// nav.invalidate(); a save restore builds a new Map. A spurious change only costs a rebuild.
+const REFUEL_TYPES = new Set(['airfield', 'town', 'advanced_lab']);
+const refuelCache = new WeakMap();   // game.buildings -> { ver, size, nav, nv, list }
+function refuelCandidates(game) {
+  const map = game.buildings, nav = game.nav, ver = game.buildingsVer;
+  if (ver === undefined && !nav) return map.values();
+  let c = refuelCache.get(map);
+  const nv = nav ? nav.terrainVersion : 0;
+  if (c && (ver !== undefined ? c.ver === ver : c.ver === undefined && c.size === map.size && c.nav === nav && c.nv === nv)) return c.list;
+  const list = [];
+  for (const b of map.values()) if (REFUEL_TYPES.has(b.type)) list.push(b);
+  refuelCache.set(map, c = { ver, size: map.size, nav, nv, list });
+  return list;
+}
+
 /** The nearest friendly airfield, drone lab or headquarters to `from` (airfields are preferred by 1.5 units). */
 export function nearestRefuel(game, u, from = u) {
   let best = null, score = Infinity;
-  for (const b of game.buildings.values()) {
+  for (const b of refuelCandidates(game)) {
     if (!refuels(b, u)) continue;
     // a base under a storm cannot take landings (§31): it is only the choice when every base is storm-bound
     const s = distance(from, b) + (b.type === 'airfield' ? 0 : 1.5) + (stormy(game, b.tile) ? 1e4 : 0);
@@ -184,16 +208,12 @@ export function circuit(center, radius, seed, n = 8) {
   return pts;
 }
 
-const ORBIT = {
-  fighter: { half: 3.2, radius: 1.6 },
-  bomber: { half: 3.6, radius: 2.0 },
-};
+const CIRCUIT_SCALE = { scout: 1.3, intercept: 1.15, support: .9, patrol: 1, orbit: 1, route: 1 };
 const CIRCUIT = { helicopter: 2.2, recon_drone: 2.2, strike_swarm: 1.7, oneway_drone: 1.4 };
-const KIND_SCALE = { scout: 1.3, intercept: 1.15, support: .9, patrol: 1, orbit: 1, route: 1 };
 
 /** The station pattern flown around a point: a racetrack for jets, a loose circuit for everything else. */
 export function stationPath(game, u, center, kind = 'orbit', order = null) {
-  const d = ACTION_UNITS[u.type], scale = KIND_SCALE[kind] ?? 1;
+  const d = ACTION_UNITS[u.type], scale = CIRCUIT_SCALE[kind] ?? 1;
   let loop;
   if (FIXED_WING.has(u.type)) {
     let axis = order?.axis;
@@ -202,8 +222,9 @@ export function stationPath(game, u, center, kind = 'orbit', order = null) {
       axis = Math.hypot(dx, dz) > 1 ? Math.atan2(dx, dz) : u.yaw || 0;
       if (order) order.axis = axis;
     }
-    const o = ORBIT[u.type];
-    loop = racetrack(center, axis, o.half * scale, o.radius * scale);
+    // 2026-12-12 air-movement pass: the jet flies this oval by guidance (actionFlight.js racetrackSize / ovalHeading)
+    const o = racetrackSize(u.type, kind);
+    loop = racetrack(center, axis, o.half, o.radius);
   } else {
     const lap = order ? order.lap = (order.lap || 0) + 1 : 0;
     loop = circuit(center, (CIRCUIT[u.type] || 1.8) * scale, u.id * 31 + lap);
@@ -219,7 +240,7 @@ export function routePath(game, u, route, order = null) {
   if (route.length === 2) {
     const [a, b] = route, dx = dxBetween(a.x, b.x), dz = b.z - a.z, half = Math.hypot(dx, dz) / 2;
     const center = { x: a.x + dx / 2, z: a.z + dz / 2 };
-    loop = racetrack(center, Math.atan2(dx, dz), half, FIXED_WING.has(u.type) ? 1.4 : .8);
+    loop = racetrack(center, Math.atan2(dx, dz), half, FIXED_WING.has(u.type) ? loiterRadius(u.type) * .85 : .8);
   } else {
     loop = [];
     for (let i = 0; i < route.length; i++) {

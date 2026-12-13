@@ -60,6 +60,7 @@ namespace SE.Runtime.Audio
                 "explosion_05", "explosion_06", "explosion_07", "explosion_08", "explosion_09", "explosion_10");
             Shot("explosion_big", "blast_01", "blast_03", "explosion_04", "explosion_08");
             Shot("rumble", "rumble_01", "rumble_02", "rumble_03", "quake_01");
+            if (!Shots.ContainsKey("rumble")) Shot("rumble", "distant_blast", "thunder_01");   // nuke pass 2026-12-13: a committed fallback (rumble takes are Workshop media)
             Shot("strategic", "blast_01");
             Shot("quake", "quake_01", "quake_02", "rumble_01");
             Shot("flak", "flak_01");

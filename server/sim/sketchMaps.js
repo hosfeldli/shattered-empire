@@ -45,11 +45,31 @@ export const SKETCH_LIMITS = { minGrid: 16, maxGrid: 128, minBases: 2, maxBases:
  *   rivers, lakes, cities, outposts, caches, streets   booleans: rivers and lakes (hydrology), generated neutral
  *               cities, generated outposts, the supply caches beside the cities, the starting bases' compound streets
  *   power       0..3   power supplies (energy caches appearing over time, actionEconomy ENERGY_CACHES): 0 none, 1 standard
+ * Maps round 1 (2026-12-12, docs/maps/PROGRESS.md contract 2):
+ *   biome       temperate | arid | boreal | wetland | highland | autumn   moisture / temperature bias (climateOf: world.climate,
+ *               read by world.finishTerrain); highland also roughens the lowland; autumn turns a summer season to autumn
+ *   water       0..2   river and lake amount (waterOf: world.flowScale / world.lakeScale; 0 dry: no rivers, no lakes)
+ *   relief      0..2   roughness of the lowland (swells, knolls; 0 flat, 1 standard)
+ *   layout      auto | open | lanes | highlands | rivers | lakes | islands | canyons   procedural random maps only (procMaps.js)
  */
 export const SKETCH_GEN = Object.freeze({ forest: 1, dense: 'normal', season: 'summer', treeHeight: 1, hillHeight: .5, hillGradient: .5,
-  ruins: 'mixed', rivers: true, lakes: true, cities: true, outposts: true, caches: true, streets: true, power: 1 });
-const GEN_RANGE = { forest: [0, 2], treeHeight: [.6, 1.6], hillHeight: [0, 1], hillGradient: [0, 1], power: [0, 3] };
-const GEN_CHOICES = { dense: ['off', 'normal', 'thick'], season: ['summer', 'autumn', 'winter', 'spring'], ruins: ['mixed', 'city', 'residential', 'farm'] };
+  ruins: 'mixed', rivers: true, lakes: true, cities: true, outposts: true, caches: true, streets: true, power: 1,
+  biome: 'temperate', water: 1, relief: 1, layout: 'auto' });
+const GEN_RANGE = { forest: [0, 2], treeHeight: [.6, 1.6], hillHeight: [0, 1], hillGradient: [0, 1], power: [0, 3], water: [0, 2], relief: [0, 2] };
+const GEN_CHOICES = { dense: ['off', 'normal', 'thick'], season: ['summer', 'autumn', 'winter', 'spring'], ruins: ['mixed', 'city', 'residential', 'farm'],
+  biome: ['temperate', 'arid', 'boreal', 'wetland', 'highland', 'autumn'], layout: ['auto', 'open', 'lanes', 'highlands', 'rivers', 'lakes', 'islands', 'canyons'] };
+/**
+ * Maps round 1: each biome's bias of the world's moisture and temperature fields (added after finishTerrain computes them;
+ * moisture drives forest and marsh, temperature snow, tundra and desert). Temperate: no bias (today's worlds).
+ */
+export const BIOME_CLIMATE = Object.freeze({
+  temperate: Object.freeze({ moist: 0, temp: 0 }),
+  arid: Object.freeze({ moist: -.2, temp: .12 }),
+  boreal: Object.freeze({ moist: .04, temp: -.22 }),
+  wetland: Object.freeze({ moist: .16, temp: .02 }),
+  highland: Object.freeze({ moist: -.05, temp: -.1 }),
+  autumn: Object.freeze({ moist: .02, temp: -.05 }),
+});
 /** Ticket 4: the kinds of hand-placed points of interest. */
 export const POI_KINDS = Object.freeze(['city', 'supply', 'energy', 'radar', 'repair', 'defense', 'cache', 'power']);
 const CLASS = 'olmh';   // 0 ocean, 1 land, 2 mountain, 3 hills
@@ -152,22 +172,31 @@ export function parseSketch(raw) {
 }
 
 /** Ticket 4: validate a sketch's `gen`; returns only the values that differ from SKETCH_GEN (null: all standard). */
-export function parseGen(raw) {
+export const parseGen = (raw) => genOptions(raw, fail);
+
+/**
+ * Maps round 1: validate a random map's generation options from the lobby or New Skirmish (the same schema as a sketch's
+ * `gen`); returns only the values that differ from SKETCH_GEN (null: all standard) or throws a readable Error.
+ */
+export const parseMapGen = (raw) => genOptions(raw, (why) => { throw new Error(`Map options: ${why}`); });
+
+function genOptions(raw, bad) {
   if (raw == null) return null;
-  if (typeof raw !== 'object' || Array.isArray(raw)) fail('gen must be an object');
+  if (typeof raw !== 'object' || Array.isArray(raw)) bad('gen must be an object');
   const out = {};
   for (const [k, v] of Object.entries(raw)) {
-    if (!Object.hasOwn(SKETCH_GEN, k)) fail(`unknown generation option "${k.slice(0, 20)}"`);
+    if (k === 'features') continue;   // removed 2026-12-13 (countryside cover features dropped); older sketches still carry it
+    if (!Object.hasOwn(SKETCH_GEN, k)) bad(`unknown generation option "${k.slice(0, 20)}"`);
     if (GEN_RANGE[k]) {
       const [lo, hi] = GEN_RANGE[k];
-      if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) fail(`${k} must be a number from ${lo} to ${hi}`);
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) bad(`${k} must be a number from ${lo} to ${hi}`);
       const r = Math.round(v * 100) / 100;
       if (r !== SKETCH_GEN[k]) out[k] = r;
     } else if (GEN_CHOICES[k]) {
-      if (!GEN_CHOICES[k].includes(v)) fail(`${k} must be one of ${GEN_CHOICES[k].join(', ')}`);
+      if (!GEN_CHOICES[k].includes(v)) bad(`${k} must be one of ${GEN_CHOICES[k].join(', ')}`);
       if (v !== SKETCH_GEN[k]) out[k] = v;
     } else {
-      if (typeof v !== 'boolean') fail(`${k} must be true or false`);
+      if (typeof v !== 'boolean') bad(`${k} must be true or false`);
       if (v !== SKETCH_GEN[k]) out[k] = v;
     }
   }
@@ -180,8 +209,31 @@ export const sketchGen = (sk) => ({ ...SKETCH_GEN, ...(sk?.gen || {}), pois: sk?
 /** Ticket 4: world.classify's forest moisture threshold for a forest coverage (standard .53; none: never forest). */
 export const forestLevelOf = (gen) => ((gen?.forest ?? 1) <= 0 ? 9 : .53 + (1 - (gen?.forest ?? 1)) * .14);
 
-/** Ticket 4: the map's look for the client (defs.MAP_STYLE): tree season and height. */
-export const mapStyleOf = (gen) => ({ season: gen?.season || 'summer', treeHeight: gen?.treeHeight ?? 1 });
+/**
+ * Ticket 4: the map's look for the client (defs.MAP_STYLE): tree season and height, and (maps round 1) the biome. An autumn
+ * biome turns the standard summer season to autumn; any season chosen explicitly is kept.
+ */
+export function mapStyleOf(gen) {
+  const biome = GEN_CHOICES.biome.includes(gen?.biome) ? gen.biome : 'temperate';
+  const season = gen?.season && gen.season !== 'summer' ? gen.season : biome === 'autumn' ? 'autumn' : 'summer';
+  return { season, treeHeight: gen?.treeHeight ?? 1, biome };
+}
+
+/** Maps round 1: the biome's moisture / temperature bias ({ moist, temp }, added to world.moist / world.temp). */
+export const climateOf = (gen) => BIOME_CLIMATE[gen?.biome] || BIOME_CLIMATE.temperate;
+
+/**
+ * Maps round 1: the water amount as hydrology knobs: `flow` multiplies world.flowScale (more, larger rivers above 1),
+ * `lake` scales the depth a hollow needs to hold a lake (world.lakeScale: lake where depth > .045 / lake); `dry` (water 0)
+ * turns rivers and lakes off. Standard (water 1): { flow: 1, lake: 1, dry: false }.
+ */
+export function waterOf(gen) {
+  const wa = gen?.water ?? 1;
+  return { flow: wa <= 0 ? 1 : .35 + .65 * wa, lake: wa <= 0 ? 1 : .4 + .6 * wa, dry: wa <= 0 };
+}
+
+/** Maps round 1: lowland roughness (0 flat, 1 standard, 2 rough); a highland biome roughens it by a quarter. */
+export const reliefOf = (gen) => (gen?.relief ?? 1) * (gen?.biome === 'highland' ? 1.25 : 1);
 
 /** Team n (0-based) as the lobby names it. */
 const teamName = (t, ts, ffa) => (ffa ? `Player ${t + 1}` : `Team ${t + 1}`);
@@ -333,6 +385,8 @@ export function paintSketchWorld(w, raw) {
   const sk = parseSketch(raw), grid = sketchGrid(sk), seed = w.seed | 0, gen = sketchGen(sk);
   // Ticket 4: painted hills' height (top elevation .35-.47 before noise, always HILLS ground) and gradient (ramp width)
   const hillBase = .41 + (gen.hillHeight - .5) * .12, hillRamp = .42 * (1.6 - 1.2 * gen.hillGradient);
+  // maps round 1: lowland relief scales the swells and the knolls (more and higher knolls when rough; 1: exactly as before)
+  const rk = reliefOf(gen), swellAmp = .16 * Math.min(1.6, rk), knollCut = .64 + (1 - Math.min(2, rk)) * .05, knollAmp = 2.4 * Math.min(1.6, rk);
   const relief = clearBases(sk, grid);
   const landF = blurred(grid, sk, (c) => c > 0), mountF = blurred(relief, sk, (c) => c === 2), hillF = blurred(relief, sk, (c) => c === 3);
   // hexes per sketch cell: noise scales follow it, so a coarse sketch on a huge map stays as natural
@@ -351,8 +405,8 @@ export function paintSketchWorld(w, raw) {
     if (coast < 0) e = Math.max(-.6, -.02 + coast * 1.5);
     else {
       // lowland: gentle swells, scattered knolls (cover), beaches where it meets the sea
-      const swell = (fbm(x / 9, z / 9, seed + 104, 4) - .5) * .16;
-      const knoll = Math.min(.26, Math.max(0, fbm(x / 4.5, z / 4.5, seed + 105, 2) - .64) * 2.4);
+      const swell = (fbm(x / 9, z / 9, seed + 104, 4) - .5) * swellAmp;
+      const knoll = Math.min(.26, Math.max(0, fbm(x / 4.5, z / 4.5, seed + 105, 2) - knollCut) * knollAmp);
       const inland = smooth(Math.min(1, coast / .2));
       e = Math.max(.012, .015 + (.13 + swell + knoll - .015) * inland);
     }
@@ -383,9 +437,14 @@ export function paintSketchWorld(w, raw) {
   }
   w.sketch = sk;
   // Ticket 4: rivers, lakes and forest coverage (world.recomputeHydrology / classify)
-  w.noRivers = !gen.rivers; w.noLakes = !gen.lakes; w.forestLevel = forestLevelOf(gen);
+  // maps round 1: the water amount (0 dry: neither rivers nor lakes) and the biome's climate bias (world.finishTerrain adds
+  // w.climate to its moisture and temperature fields; recomputeHydrology reads w.lakeScale)
+  const water = waterOf(gen);
+  w.noRivers = !gen.rivers || water.dry; w.noLakes = !gen.lakes || water.dry; w.forestLevel = forestLevelOf(gen);
   // the natural river threshold drains a compact battlefield; a broad painted landmass would be a maze of rivers
-  w.flowScale = 1 / Math.min(5, Math.max(1, land / 2500));
+  w.flowScale = water.flow / Math.min(5, Math.max(1, land / 2500));
+  w.lakeScale = water.lake;
+  w.climate = climateOf(gen);
   w.style = 'continents';
   w.volcanoes = []; w.riftTiles = []; w.faultTiles = [];
   return w;

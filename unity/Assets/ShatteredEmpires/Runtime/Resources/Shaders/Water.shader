@@ -78,7 +78,15 @@ Shader "SE/Water"
                     + float2(-.25, .7) * cos(dot(p, float2(-.7, 2.1)) + t * .36);
                 gradient += wind * cos(dot(p, wind) * 8.0 - t * 1.5) * nearDetail * .34;
                 gradient += float2(.24, -.19) * sin(dot(p, float2(13.2, -8.7)) + t * 1.9) * nearDetail;
-                half3 n = normalize(half3(-gradient.x * .012, 1, -gradient.y * .012));
+                // weather (world pass 2026-12-12): gusts and storms roughen the water; gust fronts run downwind as darker
+                // cat's-paws, storm cells whip up whitecaps; rain rings on the surface where it is raining
+                half4 wx = SE_WeatherAt(p);
+                half rough = saturate(min(_SE_Wind.z, 3.0) * .25h + _SE_Wind.w * .5h + wx.b * 1.2h);
+                float paw = SE_CloudNoise(p * .35 - wind * t * (.8 + _SE_Wind.z * .3));
+                gradient += wind * sin(dot(p, wind) * 15.0 - t * 3.1) * rough * (.25 + paw * .6);
+                half3 n = normalize(half3(-gradient.x * .012 * (1.0 + rough), 1, -gradient.y * .012 * (1.0 + rough)));
+                half ripple = SE_RainRipples(p, wx.g * (half)_SE_WxParams.y) * nearDetail;
+                n = normalize(n + half3(ripple * .25h, 0, ripple * .18h));
                 half3 view = normalize(GetWorldSpaceViewDir(i.positionWS));
                 Light sun = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
                 half fresnel = .045h + .35h * pow(1.0h - saturate(dot(n, view)), 4.0h);
@@ -90,6 +98,15 @@ Shader "SE/Water"
                 half3 reflection = lerp(SE_Ambient(half3(0, 1, 0)) * half3(.72h, .88h, 1.08h), half3(.20h, .28h, .34h), .35h) * skyVariation;
                 half spec = pow(saturate(dot(n, normalize(sun.direction + view))), 180.0h) * .34h * sun.shadowAttenuation;
                 half3 color = lerp(bed * illumination, reflection, fresnel) + sun.color * spec * _SE_Glare;
+                // whitecaps: broken foam on wave crests in strong wind and storms (open water, not rivers)
+                half crest = (half)smoothstep(.62, .9, SE_CloudNoise(p * 2.3 + wind * t * .6) * .6 + paw * .4);
+                half caps = crest * saturate((rough - .45h) * 2.2h) * (1.0h - river) * saturate(depth * 4.0h);
+                // weather fix 2026-12-13: the crest noise is a fraction of a unit; far out it aliased into white blocks, so
+                // it fades by 30..70 and a soft, even foam tint stands in for it
+                half capFar = (half)smoothstep(30.0, 70.0, SE_ViewDistance(i.positionWS));
+                caps = lerp(caps, saturate((rough - .45h) * 2.2h) * (1.0h - river) * .16h, capFar);
+                color = lerp(color, illumination * half3(.78h, .82h, .85h), caps * .55h);
+                color *= 1.0h - (half)paw * rough * .12h;   // cat's-paws darken the surface where the gust hits
                 half alpha = coverage * lerp(.82h, 1.0h, saturate(depth * 3.0h));
                 alpha = lerp(alpha, 1.0h, _Horizon);
                 // The horizon is a very large quad. Clamped fog factors interpolated from

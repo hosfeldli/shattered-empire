@@ -32,15 +32,33 @@ namespace SE.Runtime.Cities
     /// </summary>
     public sealed unsafe partial class CityRenderer
     {
-        static readonly float3 FoundationConcrete = new float3(.64f, .63f, .59f);
-        static readonly float3 CausewayConcrete = new float3(.57f, .57f, .54f);
-        static readonly float3 PadConcrete = new float3(.50f, .50f, .47f);
-        static readonly float3 KerbConcrete = new float3(.73f, .72f, .67f);
+        // base-art 2026-12-12: weathered concrete instead of pale, spotless slabs (the kerb was the brightest thing on the map)
+        static readonly float3 FoundationConcrete = new float3(.50f, .49f, .46f);
+        static readonly float3 CausewayConcrete = new float3(.46f, .455f, .43f);
+        static readonly float3 PadConcrete = new float3(.45f, .445f, .42f);
+        static readonly float3 KerbConcrete = new float3(.60f, .59f, .555f);
         static readonly float3 YardGravel = new float3(.52f, .49f, .42f);
         static readonly float3 PathGravel = new float3(.58f, .54f, .46f);
         static readonly float3 PaintDark = new float3(.17f, .17f, .17f);
 
+        // base-art 2026-12-13: surface-kind flag bits read by SE/GroundOverlay (SEBaseYard.hlsl): a held base's ground is
+        // weathered yard (slabs, joints, cracks, oil, tyre smears, chipped paint); lanes carry kerbs and wheel paths across
+        // uv0.x; the edge band breaks the foundation rim into gravel and dirt along its radial uv0.x ramp.
+        const int YardBit = 16, LaneBit = 32, EdgeBit = 64;
+        static SurfaceKind Yard(SurfaceKind kind, int extra = 0) => (SurfaceKind)((int)kind | YardBit | extra);
+
         static float2 Polar(float angle) => new float2(math.sin(angle), math.cos(angle));
+
+        /// <summary>A draped annulus in ONE radial ring (uv0.x runs 1 at r0 to 0 at r1): the foundation's ragged rim.</summary>
+        void GroundBand(float2 c, float r0, float r1, float lift, float3 color, SurfaceKind kind)
+        {
+            int segs = Mathf.Clamp(Mathf.CeilToInt(2 * math.PI * r1 / .14f), 12, 160);
+            for (int s = 0; s < segs; s++)
+            {
+                float ta = s * 2 * math.PI / segs, tb = (s + 1) * 2 * math.PI / segs;
+                RoadStrip(c, c, Polar(ta), Polar(tb), r0, r1, float.NegativeInfinity, lift, color, kind);
+            }
+        }
 
         /// <summary>A point in a building frame (yaw: +z forward) on the map.</summary>
         static float2 LocalToMap(float2 center, float yaw, float lx, float lz)
@@ -130,6 +148,69 @@ namespace SE.Runtime.Cities
                 }
         }
 
+        /// <summary>
+        /// base-art 2026-12-13: a lived-in base. In the gap between each pair of neighbouring sockets, at the sockets' radius,
+        /// one yard vignette (tools/blender/build_buildings.py yard_*: a netted motor pool with trucks and a jeep, a supply
+        /// dump of pallets, drums and a sandbagged fuel point under a light mast, or a comms post with a lattice mast, dish,
+        /// generator and tent), picked per gap from the site id, turned to face the hub and slid along the ring off any
+        /// lane it would sit on. Staged models (instanced), no collision.
+        /// </summary>
+        void YardClutter(ObjectiveSite site, BaseParcel[] lots, float2 origin, float memory)
+        {
+            if (lots.Length < 2 || !HasStaged("yard_supply")) return;
+            RoadCurve.CompoundLanes.TryGetValue(site.Id, out var lanes);
+            bool OnLane(float2 p)
+            {
+                if (lanes == null) return false;
+                foreach (var lane in lanes)
+                    for (int k = 0; k + 1 < lane.Points.Length; k++)
+                    {
+                        var a = lane.Points[k]; var d = lane.Points[k + 1] - a;
+                        float t = math.saturate(math.dot(p - a, d) / math.max(1e-6f, math.lengthsq(d)));
+                        if (math.distance(p, a + d * t) < lane.Half + .24f) return true;
+                    }
+                return false;
+            }
+            bool OnPad(float2 p)
+            {
+                foreach (var lot in lots)
+                {
+                    float w = lot.Width > .1f ? lot.Width : .95f, d = lot.Depth > .1f ? lot.Depth : .88f;
+                    var q = p - new float2(lot.X, lot.Z);
+                    math.sincos(lot.Yaw, out float sn, out float cs);
+                    float lx = q.x * cs - q.y * sn, lz = q.x * sn + q.y * cs;
+                    if (math.abs(lx) < w * .5f + .24f && math.abs(lz) < d * .5f + .30f) return true;
+                }
+                return false;
+            }
+            for (int i = 0; i < lots.Length; i++)
+            {
+                var la = new float2(lots[i].X, lots[i].Z) - origin;
+                var lb = new float2(lots[(i + 1) % lots.Length].X, lots[(i + 1) % lots.Length].Z) - origin;
+                float aa = math.atan2(la.x, la.y), ab = math.atan2(lb.x, lb.y);
+                float gap = ab - aa;
+                while (gap <= -math.PI) gap += 2 * math.PI;
+                while (gap > math.PI) gap -= 2 * math.PI;
+                float r = (math.length(la) + math.length(lb)) * .5f;
+                float mid = aa + gap * .5f;
+                bool placed = false;
+                foreach (float slide in new[] { 0f, .14f, -.14f, .26f, -.26f })
+                {
+                    foreach (float rr in new[] { r, r * 1.12f, r * .9f })
+                    {
+                        var at = origin + Polar(mid + slide * gap) * rr;
+                        if (OnLane(at) || OnPad(at) || OverWater(at)) continue;
+                        float pick = Hash(site.Id * 41 + i, 3);
+                        string key = pick < .38f ? "yard_motorpool" : pick < .72f ? "yard_supply" : "yard_comms";
+                        var face = origin - at;
+                        PutStaged(key, 0, new float3(at.x, Ground(at.x, at.y) - .006f, at.y), math.atan2(face.x, face.y), new float3(1), new float3(memory));
+                        placed = true; break;
+                    }
+                    if (placed) break;
+                }
+            }
+        }
+
         /// <summary>A small emissive box sitting on the draped ground (lights, conduit strips, beacons).</summary>
         void GroundLight(float2 at, float yaw, float3 size, float3 color, float emission, float lift = 0)
         {
@@ -159,7 +240,7 @@ namespace SE.Runtime.Cities
             var dir = math.normalizesafe(node - origin, new float2(0, 1));
             float yaw = math.atan2(dir.x, dir.y);
             float r0 = .56f, r1 = math.max(r0 + .12f, math.distance(origin, node) - .14f);
-            var stone = new float3(.66f, .65f, .60f) * memory;
+            var stone = new float3(.47f, .465f, .44f) * memory;   // base-art 2026-12-13: dirty concrete, not the palest thing on the plaza
             const int Pieces = 3;
             float piece = (r1 - r0) / Pieces;
             for (int k = 0; k < Pieces; k++)
@@ -167,18 +248,21 @@ namespace SE.Runtime.Cities
                 var at = origin + dir * (r0 + (k + .5f) * piece);
                 float y = Ground(at.x, at.y) - .012f;
                 Put(Part.Concrete, new float3(at.x, y, at.y), yaw, new float3(.085f, .045f, piece + .004f), stone);
-                // a chevron on top, pointing out along the arm
+                // a painted chevron on top, pointing out along the arm (base-art 2026-12-12: worn white road paint, lit
+                // faintly in the team colour only while its socket's building works, instead of glowing team strips)
                 var side = new float2(dir.y, -dir.x);
+                var paint = (live ? math.lerp(new float3(.78f, .77f, .72f), team, .35f) : new float3(.62f, .61f, .58f)) * memory;
                 for (int s = -1; s <= 1; s += 2)
                 {
                     var bar = at - dir * .012f + side * (s * .016f);
-                    Put(Part.Box, new float3(bar.x, y + .045f, bar.y), yaw - s * .75f, new float3(.008f, .005f, .045f), team, (live ? 1.0f : .35f) * glow);
+                    Put(Part.Box, new float3(bar.x, y + .045f, bar.y), yaw - s * .75f, new float3(.008f, .003f, .045f), paint, (live ? .12f : 0f) * glow);
                 }
             }
-            // the gate in the drum
+            // the gate in the bunker wall: a steel blast door under a concrete lintel with a team stripe
             var gate = origin + dir * .505f;
-            Put(Part.Siding, new float3(gate.x, hubY + .03f, gate.y), yaw, new float3(.12f, .105f, .05f), new float3(.30f, .31f, .30f) * memory);
-            Put(Part.Box, new float3(gate.x, hubY + .135f, gate.y), yaw, new float3(.13f, .014f, .056f), team, .6f * glow);
+            Put(Part.Siding, new float3(gate.x, hubY + .03f, gate.y), yaw, new float3(.12f, .105f, .05f), new float3(.27f, .28f, .26f) * memory);
+            Put(Part.Concrete, new float3(gate.x, hubY + .135f, gate.y), yaw, new float3(.14f, .02f, .058f), new float3(.50f, .495f, .47f) * memory);
+            Put(Part.Box, new float3(gate.x, hubY + .142f, gate.y + 0), yaw, new float3(.10f, .008f, .060f), math.lerp(team, new float3(.5f), .2f) * memory, .1f * glow);
         }
 
         /// <summary>A built socket's own ground: a rounded pad by type, a light kerb, an accent rim, team corner arcs, hazard threshold.</summary>
@@ -193,26 +277,20 @@ namespace SE.Runtime.Cities
             }
             float pw = w + .08f, pd = d + .08f;
             const float Round = .14f;
-            GroundRoundRect(center, yaw, pw, pd, Round, -.0030f - alt, padColor * memory, padKind);
-            GroundRoundOutline(center, yaw, pw, pd, Round, .024f, -.0026f - alt, KerbConcrete * memory, SurfaceKind.Concrete);
-            // the facility's accent colour (CityRenderer.FacilityIdentity.cs) as a broad rim inside the kerb, so a
-            // base reads by building type at a glance, even where the building hides most of its pad
+            // base-art 2026-12-13: weathered yard ground (SEBaseYard.hlsl); the kerb is dirty concrete
+            GroundRoundRect(center, yaw, pw, pd, Round, -.0030f - alt, padColor * memory, Yard(padKind));
+            GroundRoundOutline(center, yaw, pw, pd, Round, .024f, -.0026f - alt, KerbConcrete * .88f * memory, Yard(SurfaceKind.Concrete));
+            // the facility's accent colour (CityRenderer.FacilityIdentity.cs) as a lot line inside the kerb, so a base
+            // still reads by building type up close. base-art 2026-12-13: a faded, chipped stencil line, mostly grey (the
+            // neon pink / yellow / teal rims and the team corner arcs made the base read toy-like)
             if (FacilityAccent(type, out var accent))
-                GroundRoundOutline(center, yaw, pw - .048f, pd - .048f, Round - .024f, .05f, -.0020f - alt, accent * memory, SurfaceKind.Plain);
-            // team arcs on the rounded corners
-            for (int sx = -1; sx <= 1; sx += 2)
-                for (int sz = -1; sz <= 1; sz += 2)
-                {
-                    float a0 = yaw + CornerAngle(sx, sz);
-                    GroundSector(LocalToMap(center, yaw, sx * (pw * .5f - Round), sz * (pd * .5f - Round)), Round - .05f, Round - .026f,
-                        a0 + .15f, a0 + math.PI * .5f - .15f, -.0012f - alt, team * memory, SurfaceKind.Plain, 3);
-                }
-            // hazard stripes across the threshold the causeway meets (the socket's front faces the HQ)
+                GroundRoundOutline(center, yaw, pw - .056f, pd - .056f, Round - .028f, .012f, -.0020f - alt, math.lerp(accent, new float3(.60f, .59f, .55f), .72f) * memory, Yard(SurfaceKind.Plain));
+            // hazard stripes across the threshold the causeway meets (the socket's front faces the HQ): worn paint
             const int Stripes = 7;
             for (int k = 0; k < Stripes; k++)
             {
                 float x = (k - (Stripes - 1) * .5f) * .042f;
-                GroundRect(center, yaw, x, d * .5f - .01f, .036f, .035f, .0008f - alt, (k % 2 == 0 ? Hazard : PaintDark) * memory, SurfaceKind.Plain);
+                GroundRect(center, yaw, x, d * .5f - .01f, .036f, .035f, .0008f - alt, (k % 2 == 0 ? math.lerp(Hazard, new float3(.55f, .52f, .44f), .35f) : PaintDark) * memory, Yard(SurfaceKind.Plain));
             }
         }
 
@@ -245,11 +323,11 @@ namespace SE.Runtime.Cities
         void LockedSocket(float2 center, float yaw, float w, float d, int needs, float memory, float alt)
         {
             const float Round = .14f;
-            GroundRoundRect(center, yaw, w, d, Round, -.0030f - alt, FoundationConcrete * .9f * memory, SurfaceKind.Concrete);
-            GroundRoundOutline(center, yaw, w, d, Round, .014f, -.0026f - alt, new float3(.48f, .48f, .45f) * memory, SurfaceKind.Concrete);
+            GroundRoundRect(center, yaw, w, d, Round, -.0030f - alt, FoundationConcrete * .9f * memory, Yard(SurfaceKind.Concrete));
+            GroundRoundOutline(center, yaw, w, d, Round, .014f, -.0026f - alt, new float3(.48f, .48f, .45f) * memory, Yard(SurfaceKind.Concrete));
             for (int k = 0; k < needs; k++)
                 GroundSector(LocalToMap(center, yaw, (k - (needs - 1) * .5f) * .07f, 0), 0, .022f, 0, 2 * math.PI, -.0012f - alt,
-                    new float3(.40f, .40f, .38f) * memory, SurfaceKind.Plain, 8);
+                    new float3(.40f, .40f, .38f) * memory, Yard(SurfaceKind.Plain), 8);
         }
 
         /// <summary>Tier 2: barrier blocks behind the socket. Tier 3: a T-wall run with a team band and a watch tower.</summary>
@@ -259,7 +337,8 @@ namespace SE.Runtime.Cities
             var forward = new float2(sn, cs); var right = new float2(cs, -sn);
             var line = center - forward * (d * .5f + .15f);
             float span = w + .12f;
-            var stone = new float3(.62f, .61f, .56f) * memory;
+            var stone = new float3(.55f, .545f, .51f) * memory;   // base-art: weathered
+            var band = math.lerp(team, new float3(.5f, .5f, .47f), .4f);   // a painted team band, unlit (was glowing)
             if (tier == 2)
             {
                 int blocks = Mathf.Max(3, Mathf.FloorToInt(span / .12f));
@@ -280,12 +359,13 @@ namespace SE.Runtime.Cities
                 if (authoredWall)
                 {
                     Put(Part.DefWall, new float3(at.x, y, at.y), yaw, new float3(length / .25f, .85f, 1), new float3(memory));
-                    Put(Part.Box, new float3(at.x, y + .108f, at.y), yaw, new float3(length - .004f, .012f, .05f), team, .35f * glow);
+                    // base-art 2026-12-13: one painted team panel by the tower, not a band along every wall
+                    if (k == panels - 1) Put(Part.Box, new float3(at.x, y + .108f, at.y), yaw, new float3(length * .3f, .008f, .05f), band * memory, 0f);
                 }
                 else
                 {
                     Put(Part.Concrete, new float3(at.x, y, at.y), yaw, new float3(length, .10f, .035f), stone);
-                    Put(Part.Box, new float3(at.x, y + .085f, at.y), yaw, new float3(length - .002f, .012f, .038f), team, .35f * glow);
+                    if (k == panels - 1) Put(Part.Box, new float3(at.x, y + .085f, at.y), yaw, new float3(length * .3f, .012f, .038f), band * memory, 0f);
                 }
             }
             if (index % 2 != 0) return;
@@ -295,7 +375,7 @@ namespace SE.Runtime.Cities
             Put(Part.Concrete, new float3(post.x, g, post.y), yaw, new float3(.07f, .30f, .07f), stone * .92f);
             Put(Part.Siding, new float3(post.x, g + .30f, post.y), yaw, new float3(.11f, .055f, .11f), Olive * memory);
             Put(Part.Siding, new float3(post.x, g + .355f, post.y), yaw, new float3(.13f, .012f, .13f), RoofFloor(SteelGrey) * memory);
-            Put(Part.Box, new float3(post.x, g + .367f, post.y), yaw, new float3(.025f, .025f, .025f), team, 1.4f * glow);
+            Put(Part.Box, new float3(post.x, g + .367f, post.y), yaw, new float3(.02f, .02f, .02f), team, .7f * glow);
         }
 
         /// <summary>
@@ -374,8 +454,9 @@ namespace SE.Runtime.Cities
             float r = b.Type == "city_turret" || b.Type == "turret" ? .22f : .34f;
             if (!barricade)
             {
-                GroundSector(p, 0, r, 0, 2 * math.PI, -.004f, YardGravel * (b.Memory ? .62f : 1f), SurfaceKind.Soil);
-                GroundSector(p, r - .02f, r, 0, 2 * math.PI, -.0015f, CivColor(b.Owner).xyz * (b.Memory ? .62f : 1f), SurfaceKind.Plain);
+                // base-art 2026-12-13: a gravel pad with a thin, worn painted ring (was a saturated team-colour ring)
+                GroundSector(p, 0, r, 0, 2 * math.PI, -.004f, YardGravel * .88f * (b.Memory ? .62f : 1f), Yard(SurfaceKind.Soil));
+                GroundSector(p, r - .012f, r, 0, 2 * math.PI, -.0015f, math.lerp(CivColor(b.Owner).xyz, new float3(.60f, .58f, .53f), .5f) * (b.Memory ? .62f : 1f), Yard(SurfaceKind.Plain));
             }
             ImprovementPath(b, p, barricade ? .12f : r);
         }

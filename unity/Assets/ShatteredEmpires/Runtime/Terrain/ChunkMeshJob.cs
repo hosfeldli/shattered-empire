@@ -17,12 +17,15 @@ namespace SE.Runtime.Landscape
         public float3 Position;
         public float3 Normal;
         public Color32 Color;
+        /// <summary>Biome material weights (world round 3, maps request): r desert sand, g tundra, b marsh; a spare. Water ignores them.</summary>
+        public Color32 Biome;
 
         public static readonly VertexAttributeDescriptor[] Layout =
         {
             new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float32, 3),
             new VertexAttributeDescriptor(VertexAttribute.Normal, VertexAttributeFormat.Float32, 3),
             new VertexAttributeDescriptor(VertexAttribute.Color, VertexAttributeFormat.UNorm8, 4),
+            new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.UNorm8, 4),
         };
     }
 
@@ -63,8 +66,12 @@ namespace SE.Runtime.Landscape
         public int StickyScars;
         public NativeArray<InstanceData> TreesA;           // broadleaf
         public NativeArray<InstanceData> TreesB;           // conifer
+        public NativeArray<InstanceData> TreesC;           // oak (art round 2, TreeOak)
+        public NativeArray<InstanceData> TreesD;           // poplar (TreePoplar)
+        /// <summary>Authored species available: bit 0 oak, bit 1 poplar (0: broadleaf and fir only, as before).</summary>
+        public int Species;
         public NativeArray<InstanceData> Grass, Understory;
-        public NativeArray<int> Counts;                    // trees A/B, grass, understory
+        public NativeArray<int> Counts;                    // trees A/B, grass, understory, trees C/D
         public NativeArray<float> BoundsOut;               // min xyz, max xyz
 
         TerrainView View => new TerrainView
@@ -116,25 +123,37 @@ namespace SE.Runtime.Landscape
             return c * (1f + n * .025f);
         }
 
-        float3 MeanColor(int i, int a, int b)
+        /// <summary>Biome material weights of hex i (world round 3): x desert, y tundra, z marsh, one-hot; blended across
+        /// hex edges exactly like the colour, so Terrain.shader fades the sand, moss and peat materials in at the borders.</summary>
+        float3 HexBiome(int i)
         {
-            float3 s = HexColor(i); int c = 1;
-            if (a >= 0 && Known[a] != 0) { s += HexColor(a); c++; }
-            if (b >= 0 && Known[b] != 0) { s += HexColor(b); c++; }
+            int b = Biome[i];
+            return new float3(b == 5 ? 1 : 0, b == 6 ? 1 : 0, b == 7 ? 1 : 0);
+        }
+
+        float3 HexAttr(int i, bool biome) => biome ? HexBiome(i) : HexColor(i);
+
+        float3 MeanColor(int i, int a, int b, bool biome = false)
+        {
+            float3 s = HexAttr(i, biome); int c = 1;
+            if (a >= 0 && Known[a] != 0) { s += HexAttr(a, biome); c++; }
+            if (b >= 0 && Known[b] != 0) { s += HexAttr(b, biome); c++; }
             return s / c;
         }
 
-        float3 SectorColor(int tile, int sector, int point)
+        float3 SectorColor(int tile, int sector, int point, bool biome = false)
         {
             if (point == 1 || point == 2)
             {
                 int corner = point == 1 ? sector : (sector + 1) % 6;
-                return MeanColor(tile, Nb[tile * 6 + HexMath.CornerDirs[corner * 2]], Nb[tile * 6 + HexMath.CornerDirs[corner * 2 + 1]]);
+                return MeanColor(tile, Nb[tile * 6 + HexMath.CornerDirs[corner * 2]], Nb[tile * 6 + HexMath.CornerDirs[corner * 2 + 1]], biome);
             }
-            return point == 3 ? MeanColor(tile, Nb[tile * 6 + HexMath.PosMod(1 - sector, 6)], -1) : HexColor(tile);
+            return point == 3 ? MeanColor(tile, Nb[tile * 6 + HexMath.PosMod(1 - sector, 6)], -1, biome) : HexAttr(tile, biome);
         }
 
-        float3 GroundColor(int tile, float x, float z)
+        static Color32 PackBiome(float3 w) => Pack(w, 0);
+
+        float3 GroundColor(int tile, float x, float z, bool biome = false)
         {
             TerrainView.LocateSector(x, z, out int sector, out float u, out float v);
             int tri = u + v <= .5f ? u >= v ? 0 : 1 : u >= v ? u >= .5f ? 2 : 3 : v >= .5f ? 4 : 5;
@@ -145,7 +164,7 @@ namespace SE.Runtime.Landscape
             var p = new float2(u, v) - origin;
             float determinant = e1.x * e2.y - e1.y * e2.x;
             float s = (p.x * e2.y - p.y * e2.x) / determinant, r = (e1.x * p.y - e1.y * p.x) / determinant;
-            return SectorColor(tile, sector, a) * (1 - s - r) + SectorColor(tile, sector, b) * s + SectorColor(tile, sector, c) * r;
+            return SectorColor(tile, sector, a, biome) * (1 - s - r) + SectorColor(tile, sector, b, biome) * s + SectorColor(tile, sector, c, biome) * r;
         }
 
         static Color32 Pack(float3 c, float a)
@@ -233,12 +252,42 @@ namespace SE.Runtime.Landscape
 
         /// <summary>A river, or a headwater stream (geo flag bit 7), with a downstream direction.</summary>
         bool IsChannel(int i) => i >= 0 && Known[i] != 0 && (GeoFlags[i] & 1) != 0
-            && Geo[i * 6 + 5] > 0 && (GeoFlags[i] & 2) == 0;
+            && (Geo[i * 6 + 5] & 7) > 0 && (GeoFlags[i] & 2) == 0;
+
+        /// <summary>A hex on a river, or beside a river or a blocked hex in this chunk (road, town, building): where poplars line the way.</summary>
+        bool LinedHex(int i)
+        {
+            if (IsChannel(i)) return true;
+            int n0 = Cy * Cs, q0 = Cx * Cs;
+            for (int d = 0; d < 6; d++)
+            {
+                int n = Nb[i * 6 + d];
+                if (n < 0) continue;
+                if (IsChannel(n)) return true;
+                int lr = n / W - n0, lq = n % W - q0;
+                if (lr >= 0 && lr < Cs && lq >= 0 && lq < Cs && Blocked[lr * Cs + lq] != 0) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// The species of a non-conifer tree (deterministic per hex and slot): 0 broadleaf, 2 oak, 3 poplar. Poplars line
+        /// rivers, roads and settlements and stand in marsh; oaks fill open meadow and form stands in woods; broadleaf
+        /// stays the woodland tree and fills dense forest alone.
+        /// </summary>
+        int BroadleafSpecies(int i, int t, int b, bool dense, bool lined)
+        {
+            if (dense || Species == 0) return 0;
+            float stand = Hash(i, Seed + 41), pick = Hash(i * 37 + t, Seed + 42);
+            if ((Species & 2) != 0 && (lined && pick < .65f || b == 7 && pick < .5f)) return 3;
+            if ((Species & 1) != 0 && ((b == 2 || b == 3) && pick < .7f || b == 4 && stand < .2f && pick < .6f)) return 2;
+            return 0;
+        }
 
         float2 ChannelDirection(int tile)
         {
             var center = new float2(HexMath.CenterX(tile, W), HexMath.CenterZ(tile, W));
-            int flow = Geo[tile * 6 + 5] - 1;
+            int flow = (Geo[tile * 6 + 5] & 7) - 1;   // low 3 bits: flow (the high bits are unused)
             if (flow < 0 || flow > 5) return new float2(1, 0);
             float2 ahead = center + new float2(HexMath.DirX[flow], HexMath.DirZ[flow]) * HexMath.Sqrt3;
             float2 behind = center;
@@ -246,7 +295,7 @@ namespace SE.Runtime.Landscape
             for (int d = 0; d < 6; d++)
             {
                 int n = Nb[tile * 6 + d];
-                if (!IsChannel(n) || Geo[n * 6 + 5] - 1 != (d + 3) % 6 || Geo[n * 6 + 4] <= biggest) continue;
+                if (!IsChannel(n) || (Geo[n * 6 + 5] & 7) - 1 != (d + 3) % 6 || Geo[n * 6 + 4] <= biggest) continue;
                 biggest = Geo[n * 6 + 4];
                 behind = center + new float2(HexMath.DirX[d], HexMath.DirZ[d]) * HexMath.Sqrt3;
             }
@@ -273,7 +322,7 @@ namespace SE.Runtime.Landscape
             {
                 int n = Nb[i * 6 + d];
                 // the downstream reach, and every upstream river flowing in through this edge
-                if (n < 0 || (d != Geo[i * 6 + 5] - 1 && !(IsChannel(n) && Geo[n * 6 + 5] - 1 == (d + 3) % 6))) continue;
+                if (n < 0 || (d != (Geo[i * 6 + 5] & 7) - 1 && !(IsChannel(n) && (Geo[n * 6 + 5] & 7) - 1 == (d + 3) % 6))) continue;
                 var m = c + new float2(HexMath.DirX[d], HexMath.DirZ[d]) * .8660254f;
                 var e = m - c; float t = math.saturate(math.dot(p - c, e) / math.lengthsq(e));
                 if (math.distancesq(p, c + e * t) < reach * reach) return true;
@@ -286,7 +335,7 @@ namespace SE.Runtime.Landscape
             for (int d = 0; d < 6; d++)
             {
                 int n = Nb[tile * 6 + d];
-                if (IsChannel(n) && Geo[n * 6 + 5] - 1 == (d + 3) % 6) return true;
+                if (IsChannel(n) && (Geo[n * 6 + 5] & 7) - 1 == (d + 3) % 6) return true;
             }
             return false;
         }
@@ -333,7 +382,7 @@ namespace SE.Runtime.Landscape
                 float rz = CraterRelief(view, tile, x, z + e, out _, out _) - CraterRelief(view, tile, x, z - e, out _, out _);
                 normal = math.normalize(normal + new float3(-rx, 0, rz) * (1f / (2f * e)));
             }
-            vertices[vi] = new TerrainVertex { Position = pos, Normal = normal, Color = ShadeAt(shaded, y, sea) };
+            vertices[vi] = new TerrainVertex { Position = pos, Normal = normal, Color = ShadeAt(shaded, y, sea), Biome = PackBiome(GroundColor(tile, x - cx, z - cz, true)) };
             indices[ii++] = (uint)vi++;
         }
 
@@ -444,7 +493,7 @@ namespace SE.Runtime.Landscape
             var lix = lo.GetIndexData<uint>();
             int vh = 0, ih = 0, vl = 0, il = 0;
             float* h7 = stackalloc float[7];
-            int treeA = 0, treeB = 0, grass = 0, understory = 0;
+            int treeA = 0, treeB = 0, treeC = 0, treeD = 0, grass = 0, understory = 0;
             for (int lr = 0; lr < Cs; lr++)
                 for (int lq = 0; lq < Cs; lq++)
                 {
@@ -495,14 +544,14 @@ namespace SE.Runtime.Landscape
                             float u = TerrainView.SectorU[p], w = TerrainView.SectorV[p];
                             float x = cx + u * ax + w * bx, z = cz + u * az + w * bz;
                             float y = h7[p];
-                            float3 col;
-                            if (p == 1) col = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k * 2]], Nb[i * 6 + HexMath.CornerDirs[k * 2 + 1]]);
-                            else if (p == 2) col = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k2 * 2]], Nb[i * 6 + HexMath.CornerDirs[k2 * 2 + 1]]);
-                            else if (p == 3) col = MeanColor(i, Nb[i * 6 + HexMath.PosMod(1 - k, 6)], -1);
-                            else col = own;
+                            float3 col, bio;
+                            if (p == 1) { col = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k * 2]], Nb[i * 6 + HexMath.CornerDirs[k * 2 + 1]]); bio = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k * 2]], Nb[i * 6 + HexMath.CornerDirs[k * 2 + 1]], true); }
+                            else if (p == 2) { col = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k2 * 2]], Nb[i * 6 + HexMath.CornerDirs[k2 * 2 + 1]]); bio = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k2 * 2]], Nb[i * 6 + HexMath.CornerDirs[k2 * 2 + 1]], true); }
+                            else if (p == 3) { col = MeanColor(i, Nb[i * 6 + HexMath.PosMod(1 - k, 6)], -1); bio = MeanColor(i, Nb[i * 6 + HexMath.PosMod(1 - k, 6)], -1, true); }
+                            else { col = own; bio = HexBiome(i); }
                             var pos = new float3(x - OriginX, y, -z);   // Unity world: map z mirrored (see Space)
                             bmin = math.min(bmin, pos); bmax = math.max(bmax, pos);
-                            hv[vh++] = new TerrainVertex { Position = pos, Normal = Normal(v, x, z), Color = ShadeAt(col, y, seaFloor) };
+                            hv[vh++] = new TerrainVertex { Position = pos, Normal = Normal(v, x, z), Color = ShadeAt(col, y, seaFloor), Biome = PackBiome(bio) };
                         }
                         // SECTOR_TRIS winds counter-clockwise in the right-handed map; mirrored into Unity's
                         // left-handed world that is clockwise, Unity's front face, so the order is kept
@@ -510,13 +559,14 @@ namespace SE.Runtime.Landscape
                     }
                     // coarse LOD: centre and the six corners
                     int baseL = vl;
-                    lv[vl++] = new TerrainVertex { Position = new float3(cx - OriginX, Height[i], -cz), Normal = Normal(v, cx, cz), Color = ShadeAt(own, Height[i], seaFloor) };
+                    lv[vl++] = new TerrainVertex { Position = new float3(cx - OriginX, Height[i], -cz), Normal = Normal(v, cx, cz), Color = ShadeAt(own, Height[i], seaFloor), Biome = PackBiome(HexBiome(i)) };
                     for (int k = 0; k < 6; k++)
                     {
                         float x = cx + HexMath.CornerX[k], z = cz + HexMath.CornerZ[k];
                         float y = v.CornerHeight(i, k);
                         var col = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k * 2]], Nb[i * 6 + HexMath.CornerDirs[k * 2 + 1]]);
-                        lv[vl++] = new TerrainVertex { Position = new float3(x - OriginX, y, -z), Normal = Normal(v, x, z), Color = ShadeAt(col, y, seaFloor) };
+                        var bio = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k * 2]], Nb[i * 6 + HexMath.CornerDirs[k * 2 + 1]], true);
+                        lv[vl++] = new TerrainVertex { Position = new float3(x - OriginX, y, -z), Normal = Normal(v, x, z), Color = ShadeAt(col, y, seaFloor), Biome = PackBiome(bio) };
                     }
                     for (int k = 0; k < 6; k++)
                     {
@@ -537,6 +587,7 @@ namespace SE.Runtime.Landscape
                     count *= TreeDensity;
                     int whole = (int)count;
                     if (Hash(i, Seed + 5) < count - whole) whole++;
+                    bool lined = whole > 0 && (Species & 2) != 0 && LinedHex(i);   // poplar rows (art round 2 species)
                     for (int t = 0; t < whole; t++)
                     {
                         // a random point inside a random sector (always inside the hex)
@@ -570,7 +621,10 @@ namespace SE.Runtime.Landscape
                         if (dense) col.xyz *= .82f;   // dense forest reads darker at every zoom
                         float th = TreeHeight > 0 ? TreeHeight : 1f, tw = 1f + (th - 1f) * .5f;   // Ticket 4: taller trees grow a little wider too
                         var inst = InstanceData.TRS(MapSpace.W(x, y - 0.01f, z), MapSpace.Yaw(Hash(i * 31 + t, Seed) * 6.283f), new float3(s * tw, s * (0.9f + g * 0.4f) * th, s * tw), col);
-                        if (conifer) { if (treeB < TreesB.Length) TreesB[treeB++] = inst; }
+                        int species = conifer ? 1 : BroadleafSpecies(i, t, b, dense, lined);
+                        if (species == 1) { if (treeB < TreesB.Length) TreesB[treeB++] = inst; }
+                        else if (species == 2) { if (treeC < TreesC.Length) TreesC[treeC++] = inst; }
+                        else if (species == 3) { if (treeD < TreesD.Length) TreesD[treeD++] = inst; }
                         else if (treeA < TreesA.Length) TreesA[treeA++] = inst;
                     }
                     // Meadows and forest edges have coherent groundcover, with a quiet soil base
@@ -601,7 +655,7 @@ namespace SE.Runtime.Landscape
                 }
             lo.subMeshCount = 1;
             lo.SetSubMesh(0, new SubMeshDescriptor(0, il), MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices);
-            Counts[0] = treeA; Counts[1] = treeB; Counts[2] = grass; Counts[3] = understory;
+            Counts[0] = treeA; Counts[1] = treeB; Counts[2] = grass; Counts[3] = understory; Counts[4] = treeC; Counts[5] = treeD;
 
             // ---------------- water: flat hexes at the water level, river ribbons along the flow
             var wm = Meshes[2];
@@ -653,7 +707,7 @@ namespace SE.Runtime.Landscape
                     }
                     if (IsChannel(i))
                     {
-                        int d = Geo[i * 6 + 5] - 1;
+                        int d = (Geo[i * 6 + 5] & 7) - 1;
                         int nb = Nb[i * 6 + d];
                         float tx = cx + HexMath.DirX[d] * HexMath.Sqrt3, tz = cz + HexMath.DirZ[d] * HexMath.Sqrt3;
                         if (nb >= 0 && Known[nb] != 0) { tx = cx + HexMath.DxWrap(cx, HexMath.CenterX(nb, W), Period, WrapFlag != 0); tz = HexMath.CenterZ(nb, W); }
@@ -710,9 +764,10 @@ namespace SE.Runtime.Landscape
                                     float gy = v.GroundHeight(margin.x, margin.y) + .0015f;
                                     var pos = new float3(margin.x - OriginX, gy, -margin.y);
                                     int cell = HexMath.TileAt(margin.x, margin.y, W, H, WrapFlag != 0);
-                                    var dry = HexColor(cell >= 0 && Known[cell] != 0 ? cell : i);
+                                    int dryCell = cell >= 0 && Known[cell] != 0 ? cell : i;
+                                    var dry = HexColor(dryCell);
                                     var tint = edge == 0 ? new float3(.40f, .38f, .32f) : dry;
-                                    hv[vh++] = new TerrainVertex { Position = pos, Normal = Normal(v, margin.x, margin.y), Color = Pack(tint, 1) };
+                                    hv[vh++] = new TerrainVertex { Position = pos, Normal = Normal(v, margin.x, margin.y), Color = Pack(tint, 1), Biome = edge == 0 ? default : PackBiome(HexBiome(dryCell)) };
                                     bmin = math.min(bmin, pos); bmax = math.max(bmax, pos);
                                 }
                         }

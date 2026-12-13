@@ -27,6 +27,14 @@ export const RULE_LIMITS = Object.freeze({
   unitHealth: { min: .25, max: 4, name: 'Unit health' },
 });
 export const INCOME_LIMITS = Object.freeze({ min: .25, max: 4, name: 'Resource multiplier' });
+// Blight rules (docs/blight/DESIGN.md, 2026-12-12): named choices, not numbers. The first value of each list is the
+// default and is never stored. blightMode / blightDifficulty shape the 'horde' objective; blightOutbreak adds The
+// Blight as a third party to the other objectives.
+export const RULE_CHOICES = Object.freeze({
+  blightMode: { values: ['survival', 'holdout', 'purge', 'versus'], name: 'Blight mode' },
+  blightDifficulty: { values: ['veteran', 'recruit', 'nightmare', 'apocalypse'], name: 'Blight difficulty' },
+  blightOutbreak: { values: ['off', 'low', 'high'], name: 'Blight outbreak' },
+});
 const MULTIPLIERS = ['unitSpeed', 'unitRange', 'unitHealth'];
 
 const fail = (why) => { throw new Error(why); };
@@ -58,6 +66,13 @@ export function parseRules(raw, base = null) {
   const out = base ? { ...base } : {};
   for (const [k, v] of Object.entries(raw)) {
     if (k === 'income') continue;   // per player: parsed by the caller (seats)
+    if (Object.hasOwn(RULE_CHOICES, k)) {
+      if (v === null) { delete out[k]; continue; }
+      const ch = RULE_CHOICES[k];
+      if (!ch.values.includes(v)) fail(`${ch.name} must be one of: ${ch.values.join(', ')}`);
+      if (v === ch.values[0]) delete out[k]; else out[k] = v;
+      continue;
+    }
     if (!Object.hasOwn(RULE_LIMITS, k)) fail(`Unknown match rule "${k}"`);
     if (v === null) { delete out[k]; continue; }
     const value = checkValue(k, v);
@@ -73,6 +88,7 @@ export function normalizeRules(rules) {
   const out = { unitSpeed: num('unitSpeed', 1), unitRange: num('unitRange', 1), unitHealth: num('unitHealth', 1) };
   if (r.startMaterials != null) out.startMaterials = Math.round(num('startMaterials', 0));
   if (r.startEnergy != null) out.startEnergy = Math.round(num('startEnergy', 0));
+  for (const [k, ch] of Object.entries(RULE_CHOICES)) if (ch.values.includes(r[k]) && r[k] !== ch.values[0]) out[k] = r[k];
   return out;
 }
 
@@ -115,5 +131,7 @@ export function describeRules(rules, incomes = []) {
   if (units.length) parts.push(`Units: ${units.join(', ')}`);
   const inc = incomes.map((v, i) => (v != null && v !== 1 ? `P${i + 1} ${multText(v)}` : null)).filter(Boolean);
   if (inc.length) parts.push(`Income: ${inc.join(', ')}`);
+  const blight = Object.entries(RULE_CHOICES).filter(([k, ch]) => r[k] != null && r[k] !== ch.values[0]).map(([k, ch]) => `${ch.name.replace('Blight ', '')} ${r[k]}`);
+  if (blight.length) parts.push(`Blight: ${blight.join(', ')}`);
   return parts.join(' · ');
 }

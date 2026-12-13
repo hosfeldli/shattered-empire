@@ -23,7 +23,7 @@ namespace SE.Runtime.UI
 
         VisualElement hoverCard, hoverDot;
         Label hoverName, hoverOwner, hoverRole, hoverStatus, hoverTerrain;
-        int hoverId, hoverFilledFor = -1, hoverHp = -1, hoverFuel = int.MinValue;
+        int hoverId, hoverFilledFor = -1, hoverHp = -1, hoverFuel = int.MinValue, hoverBehaviour = -1, hoverVet = -1;
         string hoverStance;
         float hoverPickAt, hoverCardSince;
         Vector2 hoverAt = new Vector2(float.NaN, float.NaN);
@@ -48,7 +48,7 @@ namespace SE.Runtime.UI
 
         void HideHoverCard()
         {
-            hoverId = 0;
+            hoverId = 0; SE.Runtime.Military.UnitRenderer.HoverId = 0;
             if (hoverCard != null && hoverShown) { hoverShown = false; UiKit.Hide(hoverCard); }
         }
 
@@ -65,6 +65,7 @@ namespace SE.Runtime.UI
                 hoverPickAt = time + .1f;
                 int found = PickHoverUnit(toScreen, unitAt, mouse);
                 if (found != hoverId) { hoverId = found; hoverCardSince = time; if (found == 0) HideHoverCard(); }
+                SE.Runtime.Military.UnitRenderer.HoverId = hoverId;   // battle-feel declutter: the hovered unit shows its ring / glyph
             }
             if (hoverId == 0 && BuildingHoverCard(toScreen, time)) return;   // no unit: the structure under the cursor (below)
             if (hoverId == 0 || !session.Units.TryGet(hoverId, out var u)) { HideHoverCard(); return; }
@@ -96,6 +97,7 @@ namespace SE.Runtime.UI
             {
                 ref var u = ref store.Records[s];
                 if (!u.InUse) continue;
+                if (!PerfFlags.LegacyUnitUi && units.WasCulled(s, u.Id)) continue;   // scale phase 2: off screen
                 var at = unitAt(u.Id);
                 if (at == null) continue;
                 var sp = toScreen(at.Value + new Vector3(0, .1f, 0));
@@ -114,7 +116,8 @@ namespace SE.Runtime.UI
             if (stance != null && (u.Flags & Session.Commander.HoldingFlag) != 0) stance = "hold";
             // own aircraft: fuel 0..255 from the air snapshot (D; -1 when not sent); UnitFuel overrides when wired
             int fuel = IsAircraft(u.TypeIndex) ? (UnitFuel != null ? UnitFuel(u.Id) : u.Fuel) : -1;
-            if (hoverFilledFor == u.Id && hoverHp == u.Hp && hoverStance == stance && hoverFuel == fuel) return;
+            int behaviour = (u.Flags >> 17) & 31;   // posture bits 17-19 + suppression 20-21 (Hud.Selection.cs)
+            if (hoverFilledFor == u.Id && hoverHp == u.Hp && hoverStance == stance && hoverFuel == fuel && hoverBehaviour == behaviour && hoverVet == u.Veteran) return;
             string type = session.Units.Types.Name(u.TypeIndex);
             if (hoverFilledFor != u.Id)
             {
@@ -123,18 +126,23 @@ namespace SE.Runtime.UI
                 var rel = UiKit.RelationColor(session, u.Owner);
                 hoverOwner.style.color = rel;
                 hoverDot.style.backgroundColor = rel;
-                hoverRole.text = UnitRole(type);
+                // role and counters (DESIGN.md), then armour by facing for vehicles (Hud.CombatInfo.cs)
+                string counters = CountersText(type), armour = ArmourText(type);
+                hoverRole.text = (counters ?? UnitRole(type)) + (armour != null ? "\n" + armour : "");
                 var limits = TerrainLimits(Defs, type);
                 hoverTerrain.text = limits ?? "";
                 hoverTerrain.style.display = limits != null ? DisplayStyle.Flex : DisplayStyle.None;
             }
-            hoverFilledFor = u.Id; hoverHp = u.Hp; hoverStance = stance; hoverFuel = fuel;
-            string status = $"Condition {u.Hp}%";
+            hoverFilledFor = u.Id; hoverHp = u.Hp; hoverStance = stance; hoverFuel = fuel; hoverBehaviour = behaviour; hoverVet = u.Veteran;
+            string state = BehaviourText(u.Flags);
+            string status = (state != null ? state + " · " : "") + $"Condition {u.Hp}%";
+            if (u.Veteran > 0) status += " · " + VeteranNames[Mathf.Clamp(u.Veteran, 0, 3)];
             if (stance != null) status += " · Stance: " + Session.Commander.StanceLabel(stance) + (StanceRingName(stance) is string ring ? $" ({ring})" : "");
             if (fuel >= 0) status += $" · Fuel {Mathf.RoundToInt(fuel / 2.55f)}%";
             hoverStatus.text = status;
-            hoverStatus.EnableInClassList("warn", u.Hp <= 60 && u.Hp > 30);
-            hoverStatus.EnableInClassList("bad", u.Hp <= 30);
+            int severity = BehaviourSeverity(u.Flags);
+            hoverStatus.EnableInClassList("warn", (u.Hp <= 60 && u.Hp > 30 || severity == 1 || severity == 2) && !(u.Hp <= 30 || severity == 3));
+            hoverStatus.EnableInClassList("bad", u.Hp <= 30 || severity == 3);
         }
 
         // ---- structures (workstream B, 2026-11-18): with no unit under the cursor, the card names the structure the

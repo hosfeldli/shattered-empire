@@ -111,8 +111,15 @@ namespace SE.Runtime.CameraControl
 
         /// <summary>The strategic view keeps one fixed oblique pitch at every zoom.</summary>
         public const float BasePitch = 52f;
+        /// <summary>
+        /// Degrees the view tilts toward the horizon between operational and close zoom (visual fidelity pass, 0.8.0):
+        /// strategic zoom keeps the fixed <see cref="BasePitch"/>, and zooming in eases the camera a little lower, so
+        /// buildings and vehicles show more of their sides before the low battlefield view takes over below zoom 2.6.
+        /// </summary>
+        public float ZoomTilt = 7f;
         // Close in, the view flattens from the command angle toward a low, over-the-shoulder battlefield view.
-        public float Pitch => PitchOverride >= 0 ? PitchOverride : Mathf.Lerp(BasePitch, 16f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(2.6f, .2f, Distance)));
+        public float Pitch => PitchOverride >= 0 ? PitchOverride
+            : Mathf.Lerp(BasePitch - ZoomTilt * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(32f, 5f, Distance)), 16f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(2.6f, .2f, Distance)));
 
         /// <summary>When set, the camera glides after this map point (a followed unit or formation); any manual pan stops following.</summary>
         public System.Func<Vector3?> FollowTarget;
@@ -249,12 +256,15 @@ namespace SE.Runtime.CameraControl
                 // past the edge the focus stands over the ocean (sea level), not a clamped edge hex
                 bool onMap = Focus.z >= 0 && Focus.z <= g.Depth && (g.Wrap || (Focus.x >= 0 && Focus.x <= g.Period));
                 float y = onMap ? world.GroundHeight(Focus.x, Focus.z) : 0f;
-                Focus.y = Mathf.Lerp(Focus.y, Mathf.Max(0, y), 0.2f);
+                // battle feel (2026-12-12): eased by time, not per frame (a per-frame 0.2 bobbed the view with the frame rate)
+                Focus.y = Mathf.Lerp(Focus.y, Mathf.Max(0, y), 1f - Mathf.Exp(-Mathf.Min(Time.unscaledDeltaTime, .1f) * 10f));
             }
             // look north (+z in Unity space) and down; yaw turns the view
             var look = Quaternion.Euler(Pitch, Yaw, 0);
             var focusUnity = MapSpace.ToUnity(Focus);
-            var shake = Shake > 0.001f ? new Vector3(Mathf.PerlinNoise(Time.unscaledTime * 23f, 0.3f) - 0.5f, Mathf.PerlinNoise(0.7f, Time.unscaledTime * 21f) - 0.5f, 0) * Shake * Mathf.Min(1.5f, Distance * 0.03f) : Vector3.zero;
+            // battle feel (2026-12-12, user: "shaky"): a heavier, lower-frequency jolt (11 / 9 Hz was 23 / 21 Hz) that reads as
+            // the ground thumping rather than the picture buzzing; amplitude capped for comfort
+            var shake = Shake > 0.001f ? new Vector3(Mathf.PerlinNoise(Time.unscaledTime * 11f, 0.3f) - 0.5f, Mathf.PerlinNoise(0.7f, Time.unscaledTime * 9f) - 0.5f, 0) * Mathf.Min(Shake, 1f) * Mathf.Min(1.2f, Distance * 0.025f) : Vector3.zero;
             // (workstream A: projection) the match camera is a telephoto perspective: a narrow field of view
             // from further back, framing the same ground height as the zoom distance did, so the view keeps
             // a little depth (more close in, almost flat at strategic zoom) without the wide-angle distortion
@@ -274,7 +284,15 @@ namespace SE.Runtime.CameraControl
                 float floor = world.GroundHeight(eye.x, -eye.z) + Mathf.Max(.025f, Distance * .08f);
                 if (eye.y < floor) eye.y = floor;
             }
-            Cam.transform.SetPositionAndRotation(eye, look);
+            // Shake also turns the view a fraction of a degree (pitch, yaw, roll on separate noise tracks): a
+            // positional jitter alone reads as the picture sliding, a small rotation reads as the ground jolting.
+            var shakeTurn = Quaternion.identity;
+            if (Shake > 0.001f)
+            {
+                float t = Time.unscaledTime, a = Mathf.Min(Shake, 1f) * 1.1f;   // battle feel: gentler and slower (was 1.8 deg at 13-17 Hz)
+                shakeTurn = Quaternion.Euler((Mathf.PerlinNoise(t * 8f, 3.1f) - .5f) * a, (Mathf.PerlinNoise(5.3f, t * 7f) - .5f) * a * .5f, (Mathf.PerlinNoise(t * 6f, 9.7f) - .5f) * a * .6f);
+            }
+            Cam.transform.SetPositionAndRotation(eye, look * shakeTurn);
             Cam.farClipPlane = Mathf.Max(600f, eyeDistance + Distance * 6f);
             Cam.nearClipPlane = Mathf.Clamp(eyeDistance * 0.02f, 0.006f, 8f);
             ViewLod.Set(focusUnity - look * Vector3.forward * Distance, eyeDistance - Distance, Telephoto && !Cam.orthographic);

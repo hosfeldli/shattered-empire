@@ -316,13 +316,15 @@ namespace SE.Runtime.Rendering
                 .Box(new Vector3(0, 0, 0.3f), new Vector3(0.5f, 0.24f, 0.6f), new Color(0.75f, 0.75f, 0.72f))
                 .Box(new Vector3(0, 0.06f, 0.6f), new Vector3(0.44f, 0.14f, 0.012f), Dark)
                 .Build("launcher pod");
-            Mech = new MeshBuilder()
+            // the operational-zoom figures (art 2026-12-13): the rigged LOD2 posed in a stride (tools/blender/build_soldiers.py
+            // export_simple, on the Infantry atlas layer: the instance colour is the team colour, taken by the headgear)
+            Mech = ModelLibrary.Get("SoldierSimple4") ?? new MeshBuilder()
                 .Box(new Vector3(-0.12f, 0, 0), new Vector3(0.1f, 0.5f, 0.12f), Dark).Box(new Vector3(0.12f, 0, 0), new Vector3(0.1f, 0.5f, 0.12f), Dark)
                 .Box(new Vector3(0, 0.45f, 0), new Vector3(0.42f, 0.36f, 0.3f), White)
                 .Blob(new Vector3(0, 0.88f, 0.02f), new Vector3(0.12f, 0.1f, 0.12f), Dark)
                 .Tube(new Vector3(0.26f, 0.62f, 0f), 0.3f, 0.04f, 5, Dark)
                 .Build("exo");
-            Soldier = new MeshBuilder()
+            Soldier = ModelLibrary.Get("SoldierSimple0") ?? new MeshBuilder()
                 .Box(new Vector3(-0.07f, 0, 0), new Vector3(0.1f, 0.42f, 0.12f), Dark).Box(new Vector3(0.07f, 0, 0), new Vector3(0.1f, 0.42f, 0.12f), Dark)
                 .Box(new Vector3(0, 0.4f, 0), new Vector3(0.3f, 0.38f, 0.18f), White)
                 .Blob(new Vector3(0, 0.88f, 0), new Vector3(0.11f, 0.11f, 0.11f), new Color(0.82f, 0.72f, 0.62f))
@@ -455,8 +457,10 @@ namespace SE.Runtime.Rendering
             // Blender trees (tools/blender/build_trees.py) with their painted leaf atlas; code-built ones as fallback.
             DeciduousLo = ModelLibrary.Get("TreeBroadleafLo") ?? VegetationMeshes.Tree(false, true);
             ConiferLo = ModelLibrary.Get("TreeFirLo") ?? VegetationMeshes.Tree(true, true);
-            DeciduousFar = VegetationMeshes.DistantCanopy(false);
-            ConiferFar = VegetationMeshes.DistantCanopy(true);
+            // art round 2 (2026-12-12): the far band is the cross-card impostor (whole-tree paintings in the atlas's
+            // bottom half, 6-8 triangles), so a forest keeps its leafy edge instead of turning into smooth blobs
+            DeciduousFar = ModelLibrary.Get("TreeBroadleaf_lod2") ?? VegetationMeshes.DistantCanopy(false);
+            ConiferFar = ModelLibrary.Get("TreeFir_lod2") ?? VegetationMeshes.DistantCanopy(true);
             DeciduousSpeck = VegetationMeshes.Speck(false);
             ConiferSpeck = VegetationMeshes.Speck(true);
             Deciduous = ModelLibrary.Get("TreeBroadleaf") ?? VegetationMeshes.Tree(false);

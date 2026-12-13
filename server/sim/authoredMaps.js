@@ -4,7 +4,7 @@
 // the centre, sampled per hex (fair to within a hex; the 90° map is still an exact half-turn). The game
 // seed never touches the terrain: the same map is the same ground every time.
 import { W, H, N } from './constants.js';
-import { NB, idx, qOf, rOf } from './hex.js';
+import { NB, disk, dist, idx, qOf, rOf } from './hex.js';
 import { fbm } from './rng.js';
 import { MAPS_BY_ID } from './mapCatalog.js';
 
@@ -21,8 +21,11 @@ export const mirrorPoint = (p) => ({ x: 2 * CX - p.x, z: 2 * CZ - p.z });
 export const mapPoint = ([u, v]) => ({ x: CX + (u - .5) * XS, z: CZ + (v - .5) * ZS });
 export const pointUV = (p) => [(p.x - CX) / XS + .5, (p.z - CZ) / ZS + .5];
 const tileCenter = (t) => ({ x: SQ3 * (qOf(t) + .5 * (rOf(t) & 1)), z: 1.5 * rOf(t) });
-/** The map's rotational order: 2 (team maps, half-turn), 3 or 4 (free-for-all). */
-export const symmetryOf = (def) => (def?.symmetry === 3 || def?.symmetry === 4 ? def.symmetry : 2);
+/**
+ * The map's rotational order: 2 (team maps, half-turn), 3 or 4 (free-for-all), or 1: no symmetry (Blight co-op maps
+ * with `hordeOnly`: every seat is on one side against the hordes, so the ground is drawn once, as authored).
+ */
+export const symmetryOf = (def) => (def?.symmetry === 1 || def?.symmetry === 3 || def?.symmetry === 4 ? def.symmetry : 2);
 /** World point p turned k steps of 360°/n about the map centre (k = n/2 is the exact half-turn). */
 export function rotatePoint(p, k, n) {
   k = ((k % n) + n) % n;
@@ -149,7 +152,7 @@ export function paintAuthoredWorld(w, def) {
       e = op.mode === 'max' ? Math.max(e, target) : op.mode === 'min' ? Math.min(e, target) : target;
     }
     // bounded battlefields end in open sea that meets the client's ocean
-    const edge = n === 2 ? Math.min(qOf(i), W - 1 - qOf(i), rOf(i), H - 1 - rOf(i)) : rimEdge(c);
+    const edge = n <= 2 ? Math.min(qOf(i), W - 1 - qOf(i), rOf(i), H - 1 - rOf(i)) : rimEdge(c);
     const coast = edge < border + 3 ? 1 - Math.max(0, edge - 1) / (border + 2) : 0;
     if (coast > 0) e = Math.min(e, e - (e + .45) * smooth(Math.min(1, coast)) );
     if (edge < border - 1) e = Math.min(e, -.3);
@@ -313,6 +316,12 @@ export function paintRiver(w, op, tileAt, scale, single = false) {
         const n = NB[t * 6 + d];
         if (n < 0 || w.elev[n] < 0 || list.includes(n)) continue;
         w.elev[n] = Math.min(w.elev[n], Math.max(.12, w.elev[t] + .06), w.elev[n] * .6 + .1 * .4);
+      }
+      // maps round 2: valley shoulders, so a river lies in a valley rather than a slot in the plain (below the
+      // mountains only: a river through a range stays a gorge)
+      for (const n of disk(t, 2)) {
+        if (n < 0 || w.elev[n] < 0 || w.elev[n] > .52 || list.includes(n) || dist(n, t) < 2) continue;
+        w.elev[n] = Math.min(w.elev[n], Math.max(.17, w.elev[n] * .75 + .19 * .25));
       }
     }
   }

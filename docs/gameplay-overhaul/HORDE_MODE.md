@@ -1,5 +1,7 @@
 # BLIGHT survival mode (objective `horde`)
 
+> 2026-12-12: superseded in part by docs/blight/ (DESIGN.md: modes, tiers, new creatures; BALANCE.md; CATALOG.md). Numbers below are the 0.7.0 values.
+
 2026-11-19. User request: "add a flood-like zombies mode like firefight from halo wars, it should be scary and intense
 and scale indefinitely." This is an **original** wave-survival mode in that genre: its own name, faction, creatures,
 art and sound. Nothing is taken from another game.

@@ -22,9 +22,9 @@ namespace SE.Runtime.Horde
     public sealed class HordeRenderer : IDisposable
     {
         // creature sizes in world units (a soldier is ~0.07 tall; these read clearly beside him and grow with zoom)
-        static readonly float[] Size = { .11f, .085f, .12f, .26f, .2f, .62f, 1.15f };
+        static readonly float[] Size = { .11f, .085f, .12f, .26f, .2f, .62f, 1.15f, .13f, .22f, .12f, 1.9f };
         // bounding sphere radius per kind, in model units (legs, arms and a lunge reach past the body)
-        static readonly float[] Reach = { 1.05f, .75f, .85f, .95f, .85f, 1f, .95f };
+        static readonly float[] Reach = { 1.05f, .75f, .85f, .95f, .85f, 1f, .95f, 1.1f, .85f, 1f, 1f };
         /// <summary>On-screen height (pixels) above which a creature draws at LOD0, and above which at LOD1; below, LOD2 without shadows.</summary>
         public static float Lod0Pixels = 56f, Lod1Pixels = 16f;
 
@@ -38,6 +38,8 @@ namespace SE.Runtime.Horde
         sealed class Anim
         {
             public float X, Z, Speed, Phase, Yaw, StrikeAt, Rise, LastSeen, GroundY;
+            // telegraphs and leaps (event stream): wind-up start and length, frenzy end, a leap's arc (from, to, start, length)
+            public float WindupAt, WindupDur, FrenzyUntil, LeapAt, LeapDur, LeapAX, LeapAZ, LeapBX, LeapBZ, LeapHeight;
             public CreatureKind Kind;
         }
         readonly Dictionary<int, Anim> anims = new Dictionary<int, Anim>();
@@ -63,7 +65,7 @@ namespace SE.Runtime.Horde
             {
                 if (shader != null) materials[k] = KindMaterial(shader, k);
                 for (int l = 0; l < HordeMeshes.Lods; l++)
-                    batches[k * HordeMeshes.Lods + l] = new HordeBatch(HordeMeshes.Models[k, l], materials[k], k == (int)CreatureKind.Hive ? 16 : 128,
+                    batches[k * HordeMeshes.Lods + l] = new HordeBatch(HordeMeshes.Models[k, l], materials[k], IsNest(k) ? 16 : k == (int)CreatureKind.Colossus || k == (int)CreatureKind.Screamer ? 16 : 128,
                         l < 2 ? ShadowCastingMode.On : ShadowCastingMode.Off);
             }
             tendrils = new InstanceBatch(HordeMeshes.Tendril, RenderResources.Instanced, 64) { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), Buffering = 3 };
@@ -92,6 +94,10 @@ namespace SE.Runtime.Horde
                 new[] { .10f, .08f, .10f, .06f, .6f,  .5f,  .06f, 6f,  .05f,  2.6f, .02f,  .04f, .04f, 0f },   // broodsac
                 new[] { .08f, .04f, .05f, .04f, .35f, .3f,  .03f, 3f,  .02f,  1.6f, .02f,  .035f, .04f, 0f },  // colossus
                 new[] { 0f,   0f,   0f,   0f,   0f,   .5f,  .08f, 2.2f, .05f, 1.4f, 0f,    .04f, .05f, 1f },   // hive
+                new[] { .2f,  .12f, .1f,  .14f, 1.6f, 1.2f, 0f,   4f,  .02f,  2.8f, .03f,  .05f, .07f, 0f },   // leaper
+                new[] { .08f, .05f, .12f, .04f, .3f,  .3f,  .08f, 2.5f, .06f, 1.8f, .015f, .03f, .03f, 0f },   // bloater
+                new[] { .12f, .06f, .06f, .1f,  .9f,  .7f,  .04f, 5f,  .02f,  2.4f, .05f,  .06f, .09f, 0f },   // screamer
+                new[] { 0f,   0f,   0f,   0f,   0f,   .4f,  .12f, 1.6f, .06f, 1.1f, 0f,    .05f, .04f, 1f },   // heart
             };
             var t = table[kind];
             m.SetFloat("_LegStride", t[0]); m.SetFloat("_LegLift", t[1]); m.SetFloat("_Bob", t[2]);
@@ -99,8 +105,12 @@ namespace SE.Runtime.Horde
             m.SetFloat("_SacAmp", t[6]); m.SetFloat("_SacRate", t[7]); m.SetFloat("_Breathe", t[8]); m.SetFloat("_BreatheRate", t[9]);
             m.SetFloat("_Tremor", t[10]); m.SetFloat("_Sway", t[11]); m.SetFloat("_Jaw", t[12]); m.SetFloat("_Still", t[13]);
             // shoulder pivots (|x|, y, z) of the arm region and the gait swing (tools/blender/build_horde.py)
-            m.SetVector("_ArmPivot", kind == 1 ? new Vector4(.17f, .76f, .1f, .35f) : kind == 3 ? new Vector4(.42f, .7f, .02f, .5f) : kind == 5 ? new Vector4(.36f, .82f, 0f, .4f) : Vector4.zero);
-            m.SetFloat("_Gloss", kind == 6 ? .35f : .45f);
+            m.SetVector("_ArmPivot", kind == 1 ? new Vector4(.17f, .76f, .1f, .35f) : kind == 3 ? new Vector4(.42f, .7f, .02f, .5f) : kind == 5 ? new Vector4(.36f, .82f, 0f, .4f)
+                : kind == 7 ? new Vector4(.12f, .4f, .22f, .45f) : kind == 9 ? new Vector4(.12f, .74f, 0f, .3f) : Vector4.zero);
+            // the telegraph pose (SE/HordeLit _Windup*): how far the body coils down, swells and rears during a wind-up
+            m.SetVector("_Windup", kind == 7 ? new Vector4(.35f, 0f, .3f, 0) : kind == 8 ? new Vector4(0f, .45f, 0f, 0) : kind == 9 ? new Vector4(0f, .08f, -.45f, 0)
+                : kind == 5 ? new Vector4(.12f, .05f, .25f, 0) : kind == 0 ? new Vector4(.15f, 0f, -.35f, 0) : new Vector4(.1f, .05f, .1f, 0));
+            m.SetFloat("_Gloss", kind == 6 || kind == 10 ? .35f : kind == 8 ? .6f : .45f);
             return m;
         }
 
@@ -125,6 +135,37 @@ namespace SE.Runtime.Horde
             t.SetPixels32(px);
             t.Apply(true);
             return t;
+        }
+
+        static bool IsNest(int kind) => kind == (int)CreatureKind.Hive || kind == (int)CreatureKind.Heart;
+
+        /// <summary>A telegraph from the event stream ('windup'): the creature holds its coil / swell / rear pose for the given seconds.</summary>
+        public void NoteWindup(int id, float time, float seconds) { if (anims.TryGetValue(id, out var a)) { a.WindupAt = time; a.WindupDur = Mathf.Max(.1f, seconds); } }
+
+        /// <summary>A leap ('pounce', or a climb ending): draw an arc from (ax, az) to (bx, bz) over the given seconds and height (world units).</summary>
+        public void NoteLeap(int id, float ax, float az, float bx, float bz, float time, float seconds, float height)
+        {
+            if (!anims.TryGetValue(id, out var a)) return;
+            a.LeapAt = time; a.LeapDur = seconds; a.LeapAX = ax; a.LeapAZ = az; a.LeapBX = bx; a.LeapBZ = bz; a.LeapHeight = height;
+            a.WindupDur = 0f;
+        }
+
+        /// <summary>A shriek: every creature within the radius of (x, z) is frenzied until the given time (redder, twitchier).</summary>
+        public void NoteFrenzy(HexGrid grid, float x, float z, float radius, float until)
+        {
+            float r2 = radius * radius;
+            foreach (var a in anims.Values)
+            {
+                float dx = grid.DxWrap(x, a.X), dz = a.Z - z;
+                if (dx * dx + dz * dz <= r2 && a.FrenzyUntil < until) a.FrenzyUntil = until;
+            }
+        }
+
+        /// <summary>Whether a creature is drawn now (its last known position, for effects): false when unknown.</summary>
+        public bool TryPosition(int id, out float x, out float z)
+        {
+            if (anims.TryGetValue(id, out var a)) { x = a.X; z = a.Z; return true; }
+            x = z = 0; return false;
         }
 
         /// <summary>Note a strike from the event stream: the creature rears back and lunges, or clubs down.</summary>
@@ -153,49 +194,58 @@ namespace SE.Runtime.Horde
                 ref var u = ref store.Records[s];
                 if (!u.InUse || !HordeTypes.Is(store.Types, u.TypeIndex)) continue;
                 store.Position(s, out float sx, out float sz);
-                float x = grid.NearX(sx, camX);
                 if (!anims.TryGetValue(u.Id, out var a))
                 {
                     a = pool.Count > 0 ? pool.Pop() : new Anim();
                     a.X = sx; a.Z = sz; a.Speed = 0; a.Kind = HordeTypes.KindOf(store.Types.Name(u.TypeIndex));
                     a.Phase = (u.Id * .618f) % 1f * 6.28f; a.Yaw = store.Facing(s); a.StrikeAt = -1000f;
+                    a.WindupAt = a.FrenzyUntil = a.LeapAt = -1000f; a.WindupDur = a.LeapDur = 0f;
                     a.Rise = Rising.TryGetValue(u.Id, out float riseAt) && time - riseAt < 2f ? riseAt : -1000f;
-                    a.GroundY = world.GroundHeight(x, sz);
+                    a.GroundY = world.GroundHeight(sx, sz);
                     anims[u.Id] = a;
                 }
                 a.LastSeen = time;
+                // a leap or a climb: the snapshot jumps the creature; draw it flying along an arc instead
+                float lift = 0f;
+                if (a.LeapDur > 0f && time - a.LeapAt < a.LeapDur)
+                {
+                    float k = Mathf.Clamp01((time - a.LeapAt) / a.LeapDur);
+                    sx = a.LeapAX + grid.DxWrap(a.LeapAX, a.LeapBX) * k; sz = Mathf.Lerp(a.LeapAZ, a.LeapBZ, k);
+                    lift = 4f * k * (1f - k) * a.LeapHeight;
+                }
+                float x = grid.NearX(sx, camX);
                 float mdx = grid.DxWrap(a.X, sx), mdz = sz - a.Z, moved = Mathf.Sqrt(mdx * mdx + mdz * mdz);
                 a.Speed = Mathf.Lerp(a.Speed, dt > 0 ? Mathf.Min(3f, moved / dt) : 0f, 1f - Mathf.Exp(-dt * 8f));
                 a.X = sx; a.Z = sz;
                 if (a.Kind == CreatureKind.None) continue;
                 int kind = (int)a.Kind;
                 int elite = state.EliteOf(u.Id);
-                float scale = Size[kind] * (a.Kind == CreatureKind.Hive ? 1f : zoom) * (1f + .12f * Mathf.Min(5, elite));
+                float scale = Size[kind] * (IsNest(kind) ? 1f : zoom) * (1f + .12f * Mathf.Min(5, elite));
                 // heading: eases toward the server's facing (crawlers snap round fastest); the twitch is on the GPU
                 float turn = Mathf.DeltaAngle(a.Yaw * Mathf.Rad2Deg, store.Facing(s) * Mathf.Rad2Deg) * Mathf.Deg2Rad;
                 a.Yaw += turn * (1f - Mathf.Exp(-dt * (a.Kind == CreatureKind.Crawler ? 14f : 6f)));
                 a.Phase = (a.Phase + a.Speed * dt / (scale * .45f) * 6.2832f) % 6.2832f;
                 // frustum test on a sphere around the body (the ground height from the last visible frame)
                 float radius = scale * Reach[kind];
-                var center = new Vector3(x, a.GroundY + scale * .45f, -sz);
+                var center = new Vector3(x, a.GroundY + lift + scale * .45f, -sz);
                 if (!Visible(center, radius)) { Culled++; continue; }
                 a.GroundY = world.GroundHeight(x, sz);
-                center.y = a.GroundY + scale * .45f;
+                center.y = a.GroundY + lift + scale * .45f;
                 float dist = Vector3.Distance(center, eye);
                 float px = cam.orthographic ? scale * orthoPx : scale * pixK / Mathf.Max(.01f, dist);
                 int lod = px > Lod0Pixels ? 0 : px > Lod1Pixels ? 1 : 2;
-                var feet = MapSpace.W(x, a.GroundY, sz);
+                var feet = MapSpace.W(x, a.GroundY + lift, sz);
                 var rec = new HordeInstance
                 {
                     PosYaw = new float4(feet, MapSpace.Yaw(a.Yaw)),
                     Motion = new float4(scale, a.Phase, Mathf.Clamp01(a.Speed / .3f), (u.Id * .6180339f) % 1f * 10f),
                     Events = new float4(a.StrikeAt, a.Rise, elite, u.Hp * .01f),
-                    Extra = new float4(u.Target > 0 ? 1 : 0, 0, 0, 0),
+                    Extra = new float4(u.Target > 0 ? 1 : 0, a.WindupAt, a.WindupDur, a.FrenzyUntil),
                 };
                 batches[kind * HordeMeshes.Lods + lod].Add(rec, center, radius);
                 LodCounts[lod]++;
                 Drawn++;
-                if (a.Kind == CreatureKind.Hive) Roots(world, feet, x, sz, a.GroundY, scale, u.Id * .37f);
+                if (IsNest(kind)) Roots(world, feet, x, sz, a.GroundY, scale * (a.Kind == CreatureKind.Heart ? .8f : 1f), u.Id * .37f);
             }
             // forget creatures not seen for a while
             if (anims.Count > 0 && Time.frameCount % 60 == 0)
@@ -203,6 +253,10 @@ namespace SE.Runtime.Horde
                 stale.Clear();
                 foreach (var kv in anims) if (time - kv.Value.LastSeen > 5f) stale.Add(kv.Key);
                 foreach (var id in stale) { pool.Push(anims[id]); anims.Remove(id); Rising.Remove(id); }
+                // risings whose creature never showed up (out of view, killed at once) are dropped after a while too
+                stale.Clear();
+                foreach (var kv in Rising) if (time - kv.Value > 10f) stale.Add(kv.Key);
+                foreach (var id in stale) Rising.Remove(id);
             }
             foreach (var b in batches) b.Upload();
             tendrils.Upload();
@@ -229,19 +283,35 @@ namespace SE.Runtime.Horde
             }
         }
 
-        /// <summary>Corrupted ground: a tilted decal on every hex within each hive's blight radius.</summary>
+        /// <summary>
+        /// ±1 hex of deterministic jitter per tile: the server's rule (horde.js rotJitter, docs/blight/DESIGN.md §5), so the
+        /// rot drawn here is exactly the ground that heals and speeds the creatures.
+        /// </summary>
+        public static float RotJitter(int t) => (unchecked((uint)t * 0x9E3779B1u) / 4294967296f) * 2f - 1f;
+
+        readonly HashSet<int> groundSeen = new HashSet<int>();
+
+        /// <summary>
+        /// Corrupted ground: a tilted decal on every hex of each nest's organic rot (radius + jitter). The advancing edge
+        /// glows wet bile-green; the Heart's rot is darker and redder; a burned nest's rot (flag 2) dries grey and fades.
+        /// </summary>
         void RebuildGround(WorldModel world, HordeState state)
         {
             groundRevision = state.HiveRevision;
             ground.Clear();
             var grid = world.Grid;
-            var seen = new HashSet<int>();
-            var r = new System.Random(state.HiveRevision * 31 + 7);
+            var seen = groundSeen;
+            seen.Clear();
+            var r = new System.Random(7);
+            // live nests first: a hex under live rot never draws as dried
+            for (int pass = 0; pass < 2; pass++)
             foreach (var h in state.Hives)
             {
+                if ((h.Flag == 2) != (pass == 1)) continue;
                 int center = grid.TileAt(h.X, h.Z);
                 if (center < 0) continue;
-                int rad = Mathf.Max(1, h.Radius);
+                int rad = h.Radius;
+                if (rad < 0) continue;
                 int cq = grid.Q(center), cr = grid.R(center);
                 for (int dr = -rad - 1; dr <= rad + 1; dr++) for (int dq = -rad - 2; dq <= rad + 2; dq++)
                 {
@@ -249,7 +319,8 @@ namespace SE.Runtime.Horde
                     if (row < 0 || row >= grid.H) continue;
                     if (!grid.Wrap && (q < 0 || q >= grid.W)) continue;
                     int t = row * grid.W + ((q % grid.W) + grid.W) % grid.W;
-                    if (HexMath.Dist(center, t, grid.W, grid.Wrap) > rad || !seen.Add(t)) continue;
+                    int hd = HexMath.Dist(center, t, grid.W, grid.Wrap);
+                    if (hd > rad + RotJitter(t) || !seen.Add(t)) continue;
                     float tx = grid.CenterX(t), tz = grid.CenterZ(t);
                     float gy = world.GroundHeight(tx, tz);
                     // tilt to the ground (finite differences)
@@ -258,10 +329,14 @@ namespace SE.Runtime.Horde
                     var n = MapSpace.W(nMap);
                     var tilt = Quaternion.FromToRotation(Vector3.up, new Vector3(n.x, n.y, n.z));
                     var q2 = (quaternion)(tilt * Quaternion.Euler(0, (float)r.NextDouble() * 360f, 0));
-                    float edge = HexMath.Dist(center, t, grid.W, grid.Wrap) / (float)rad;
+                    float edge = Mathf.Clamp01(hd / Mathf.Max(1f, rad));
                     float size = 2.6f + (float)r.NextDouble() * .8f;
-                    ground.Add(InstanceData.TRS(MapSpace.W(new float3(tx, gy + .012f, tz)), q2, new float3(size, 1, size * (.8f + (float)r.NextDouble() * .4f)),
-                        new float4(1f, 1f, 1f, Mathf.Lerp(.95f, .55f, edge))));
+                    // tint: the front (outermost ring) glows wet bile; the Heart's rot is redder; dried rot is grey and faint
+                    float4 tint = h.Flag == 2 ? new float4(.62f, .6f, .56f, Mathf.Lerp(.5f, .25f, edge))
+                        : hd >= rad ? new float4(1.15f, 1.3f, .75f, .7f)
+                        : h.Flag == 1 ? new float4(1.1f, .78f, .78f, Mathf.Lerp(1f, .7f, edge))
+                        : new float4(1f, 1f, 1f, Mathf.Lerp(.95f, .6f, edge));
+                    ground.Add(InstanceData.TRS(MapSpace.W(new float3(tx, gy + .012f, tz)), q2, new float3(size, 1, size * (.8f + (float)r.NextDouble() * .4f)), tint));
                 }
             }
             ground.Upload();

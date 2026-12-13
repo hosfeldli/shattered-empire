@@ -7,16 +7,48 @@ namespace SE.Runtime.Military
 {
     public sealed partial class UnitRenderer
     {
-        struct Casualty { public int Epoch; public float3 Point; public float Facing, At; public Detail Torso; public float4 Color; public float3 Team; }
+        struct Casualty { public int Epoch; public float3 Point; public float Facing, At; public Detail Torso; public float4 Color; public float3 Team; public int Variant, Stance; }
         readonly Casualty[] casualties = new Casualty[96];
         int casualtyHead;
-        public void NoteCasualty(int id, string type, int owner, float3 point, int epoch, float time)
+        /// <summary>A soldier killed (variant: the kill event's dv, docs/art/ANIMATION.md §5: 0 shot, 1 blast, 2 burning, 3 crushed).</summary>
+        public void NoteCasualty(int id, string type, int owner, float3 point, int epoch, float time, int variant = 0)
         {
             if (type != "rifle_squad" && type != "engineer" && type != "militia" && type != "anti_armor" && type != "special_forces" && type != "mortar_team") return;   // exo_infantry is a vehicle (IFV) since 2026-11-18
             float facing = id * 2.39996f;
-            for (int s = 0; s < ids.Length; s++) if (ids[s] == id) { facing = yaw[s]; break; }
+            int stance = 0;
+            for (int s = 0; s < ids.Length; s++) if (ids[s] == id)
+            {
+                facing = yaw[s];
+                // art round 2: the stance the squad's men hold (most of them; -1 unknown counts as standing), so a
+                // kneeling or prone man dies from his stance (die_kneel / die_prone) instead of standing up to fall
+                int kneel = 0, prone = 0, n = 0;
+                for (int f = 0; f < MaxFigures; f++)
+                {
+                    int k = s * MaxFigures + f;
+                    if (k >= figStance.Length) break;
+                    if (figStance[k] < 0) continue;   // a man never drawn close up
+                    n++; if (figStance[k] == 1) kneel++; else if (figStance[k] == 2) prone++;
+                }
+                stance = prone * 2 > n ? 2 : kneel * 2 > n ? 1 : 0;
+                break;
+            }
             casualties[casualtyHead++ % casualties.Length] = new Casualty { Epoch = epoch, Point = point, Facing = facing, At = time, Torso = Torso(type), Color = new float4(Paint(owner, Kind.Infantry, new float3(.40f, .42f, .35f)), 0),
-                Team = lastCivColor != null ? TeamWear(lastCivColor(owner).xyz) * .85f : new float3(.6f, .6f, .58f) };
+                Team = lastCivColor != null ? TeamWear(lastCivColor(owner).xyz) * .85f : new float3(.6f, .6f, .58f), Variant = variant, Stance = stance };
+        }
+
+        /// <summary>The death clip: by cause (blast, fire, crushed), else one of three falls seeded by the man.</summary>
+        static SoldierRig.Clip DeathClip(in Casualty c)
+        {
+            switch (c.Variant)
+            {
+                case 1: return SoldierRig.Clip.DieBlast;
+                case 2: return SoldierRig.Clip.DieBurn;
+                case 3: return SoldierRig.Clip.DieFwd;
+            }
+            if (c.Stance == 2) return SoldierRig.Clip.DieProne;   // shot while prone: a jolt, then still
+            if (c.Stance == 1) return SoldierRig.Clip.DieKneel;   // shot while kneeling: slumps sideways
+            float pick = math.frac(math.sin(c.At * 12.9898f + c.Point.x * 78.233f + c.Point.z * 37.719f) * 43758.5453f);
+            return pick < .45f ? SoldierRig.Clip.Die : pick < .8f ? SoldierRig.Clip.DieFwd : SoldierRig.Clip.DieSpin;
         }
 
         void DrawCasualties(float time, WorldModel world, Vector3 focus, float distance)
@@ -34,9 +66,14 @@ namespace SE.Runtime.Military
                 {
                     // The death clip, then the body lies where it fell and finally settles into the ground.
                     float sink = Mathf.SmoothStep(0, 1, (age - 19f) / 3f) * .05f;
-                    var at = MapSpace.W(new float3(c.Point.x, world.GroundHeight(c.Point.x, c.Point.z) - sink, c.Point.z));
-                    float deathFrame = rig.Frame(SoldierRig.Clip.Die, age);
-                    var fallen = InstanceData.TRS(at, quaternion.RotateY(MapSpace.Yaw(c.Facing)), new float3(scale), new float4(c.Color.xyz, 2 + deathFrame));
+                    // lying along the slope as he goes down (UnitRenderer.Posture.cs LieDead; prone-fix 2026-12-13)
+                    float down = Mathf.SmoothStep(0, 1, age / Mathf.Max(.1f, rig.Duration(DeathClip(c)) * .7f));
+                    var bodyRot = LieDead(world, new float3(c.Point.x, world.GroundHeight(c.Point.x, c.Point.z), c.Point.z), c.Facing, scale, LegacyPosture ? 0f : down, out float bodyY);
+                    var at = MapSpace.W(new float3(c.Point.x, bodyY - sink, c.Point.z));
+                    float deathFrame = rig.Frame(DeathClip(c), age);
+                    // a seeded height-to-build ratio gives the body its own look (InstancedLit SE_ManSeed, art 2026-12-13)
+                    float ratio = (math.floor((.95f + .11f * math.frac(math.sin(c.Point.x * 91.7f + c.Point.z * 47.3f) * 43758.5453f)) * 2000f) + .5f) / 2000f;
+                    var fallen = InstanceData.TRS(at, bodyRot, new float3(scale, scale * ratio, scale), new float4(c.Color.xyz, 2 + deathFrame));
                     soldiers[role].Add(fallen);
                     figureTeam = c.Team;
                     AddTeamGear(role, fallen, deathFrame);

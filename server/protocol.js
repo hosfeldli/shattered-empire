@@ -9,7 +9,10 @@
 export const PROTOCOL_VERSION = 2;
 export const PROTOCOL_MIN = 1;
 //   econ-delta-v1 (with udelta): sites, buildings and battlefield as versioned keyed deltas (server/delta.js, Pass 4)
-export const CAPABILITIES = ['geo', 'udelta', 'action-rts', 'ring-cities-v1', 'econ-delta-v1'];
+export const CAPABILITIES = ['geo', 'udelta', 'action-rts', 'ring-cities-v1', 'econ-delta-v1', 'snap-compact-v1', 'snap-bin-v1'];
+//   snap-compact-v1: Scale Phase 2 compact unit deltas in JSON (delta.js header)
+//   snap-bin-v1 (with udelta + econ-delta-v1, action matches): snapshots as binary frames (server/snapBinary.js,
+//     docs/performance/PROTOCOL.md). Takes precedence over snap-compact-v1 when both are negotiated.
 
 export function negotiate(msg) {
   const proto = Number.isInteger(msg.proto) ? msg.proto : 1;

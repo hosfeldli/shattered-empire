@@ -119,6 +119,8 @@ namespace SE.Runtime.UI
                 Caption = () => Current() > 0 ? UpgradeRoman[Current()] : null,
                 Detail = () => $"{NameOf("UNITS", type)}: {desc}" + (Current() < 3 ? $" · Tier {UpgradeRoman[Mathf.Clamp(Current() + 1, 1, 3)]}: {ParamsText(spec)}" : "")
                     + (Hosts().Length > 1 ? $" · on {Hosts().Length} buildings" : " · this building only"),
+                // the side card lists the whole line, one tier per line, owned tiers marked (catalog base.md: only the next tier was shown)
+                Info = () => UpgradeLineText(type, line, Current()),
                 Enabled = () =>
                 {
                     int c = Current();
@@ -144,6 +146,26 @@ namespace SE.Runtime.UI
                             Send(new JObject { ["c"] = "unitUpgrade", ["id"] = b.Id, ["unit"] = type }, $"{name} {UpgradeRoman[Mathf.Clamp(c + 1, 1, 3)]} started");
                 },
             };
+        }
+
+        readonly Dictionary<string, string> upgradeLineText = new Dictionary<string, string>();
+
+        /// <summary>"Owned · Tier I: …\nNext · Tier II: …\nTier III: …" for an upgrade line; cached per line and owned tier.</summary>
+        string UpgradeLineText(string unit, JToken line, int owned)
+        {
+            CheckDefsCaches();   // Hud.CombatInfo.cs
+            if (!(line?["tiers"] is JArray tiers) || tiers.Count == 0) return null;
+            string key = unit + "|" + owned;
+            if (upgradeLineText.TryGetValue(key, out var cached)) return cached;
+            var sb = new System.Text.StringBuilder();
+            for (int k = 0; k < tiers.Count && k < 3; k++)
+            {
+                if (sb.Length > 0) sb.Append('\n');
+                sb.Append(k < owned ? "Owned · " : k == owned ? "Next · " : "").Append("Tier ").Append(UpgradeRoman[k + 1]).Append(": ").Append(ParamsText(tiers[k]));
+            }
+            string text = sb.ToString();
+            upgradeLineText[key] = text;
+            return text;
         }
 
         /// <summary>Snapshot key of what the upgrade wedges show (rebuilds the ring when a tier or research changes).</summary>

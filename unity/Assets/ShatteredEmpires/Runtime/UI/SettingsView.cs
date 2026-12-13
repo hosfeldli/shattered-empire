@@ -59,6 +59,17 @@ namespace SE.Runtime.UI
             backButton = UiKit.IconButton("back", () => back?.Invoke(), "Back (Esc)", header);
             backButton.style.display = DisplayStyle.None;
             UiKit.Text("SETTINGS", "se-settings-title", header);
+            // search every tab at once (UI pass 2026-12-12): rows whose text matches, under their tab's name
+            search = new TextField { value = "" };
+            search.AddToClassList("se-menu-field");
+            search.AddToClassList("se-settings-search");
+            search.tooltip = "Find a setting or a key in every tab (for example \"shadow\", \"pan\" or \"hint\")";
+            search.RegisterValueChangedCallback(e =>
+            {
+                string q = (e.newValue ?? "").Trim();
+                if (q.Length == 0) Select(tab); else Search(q);
+            });
+            header.Add(search);
 
             var body = UiKit.El("se-settings-body", this);
             var tabs = UiKit.El("se-settings-tabs", body);
@@ -77,19 +88,34 @@ namespace SE.Runtime.UI
             Select(tab);
         }
 
+        readonly TextField search;
+
         void Select(string name)
         {
             if (Array.IndexOf(TabNames, name) < 0) name = "Graphics";
-            EndCapture(false, KeyCode.None);
+            if (search != null && search.value.Length > 0) search.SetValueWithoutNotify("");   // a tab click leaves the search
+            ResetPane();
             tab = name;
             foreach (var kv in tabButtons) kv.Value.EnableInClassList("selected", kv.Key == name);
+            var c = pane.contentContainer;
+            BuildTab(name, c);
+            // the tab's rows ease in (staggered, at most a dozen steps)
+            UiKit.EnterChildren(c, 0, 14);
+        }
+
+        void ResetPane()
+        {
+            EndCapture(false, KeyCode.None);
             pane.Clear();
             keyRows.Clear();
             buttonRows.Clear();
             buttonList = null;
             presetSeg = null;
             pane.scrollOffset = Vector2.zero;
-            var c = pane.contentContainer;
+        }
+
+        void BuildTab(string name, VisualElement c)
+        {
             switch (name)
             {
                 case "Graphics": GraphicsTab(c); break;
@@ -99,8 +125,43 @@ namespace SE.Runtime.UI
                 case "Camera": CameraTab(c); break;
                 case "Controls": ControlsTab(c); break;
             }
-            // the tab's rows ease in (staggered, at most a dozen steps)
-            UiKit.EnterChildren(c, 0, 14);
+        }
+
+        /// <summary>
+        /// Every tab built under its name, keeping only the rows (and notes) whose text contains the query; a tab with no match
+        /// is left out. Built on each change of the query (typing speed: a few dozen rows), never per frame.
+        /// </summary>
+        void Search(string query)
+        {
+            ResetPane();
+            foreach (var kv in tabButtons) kv.Value.EnableInClassList("selected", false);
+            var c = pane.contentContainer;
+            int found = 0;
+            foreach (var name in TabNames)
+            {
+                var head = UiKit.Text(name.ToUpperInvariant(), "se-menu-section se-settings-search-head", c);
+                var box = UiKit.El(null, c);
+                BuildTab(name, box);
+                int shown = 0;
+                for (int i = 0; i < box.childCount; i++)
+                {
+                    var row = box[i];
+                    bool match = Matches(row, query);
+                    row.style.display = match ? DisplayStyle.Flex : DisplayStyle.None;
+                    if (match) shown++;
+                }
+                head.style.display = box.style.display = shown > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+                found += shown;
+            }
+            if (found == 0) UiKit.Text($"Nothing matches \"{query}\".", "se-settings-note", c);
+        }
+
+        /// <summary>True when any label inside (or the element itself, or a button's text) contains the query.</summary>
+        static bool Matches(VisualElement e, string query)
+        {
+            if (e is TextElement t && !string.IsNullOrEmpty(t.text) && t.text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            for (int i = 0; i < e.childCount; i++) if (Matches(e[i], query)) return true;
+            return false;
         }
 
         // ------------------------------------------------------------------ tabs
@@ -151,13 +212,19 @@ namespace SE.Runtime.UI
             UiKit.SettingRow("Vegetation distance", UiKit.SliderRow(GameSettings.VegetationDistance, 250, 450, Num, v => Knob(() => GameSettings.VegetationDistance = v), true), c);
             UiKit.SettingRow("Effects and particles", UiKit.SliderRow(GameSettings.EffectsQuality, .25f, 1.25f, Percent, v => Knob(() => GameSettings.EffectsQuality = v), true), c);
             UiKit.SettingRow("Unit detail distance", UiKit.SliderRow(GameSettings.UnitDetail, 8, 40, Num, v => Knob(() => GameSettings.UnitDetail = v), true), c);
+            // scale phase 2: soldiers and vehicles in full detail near the camera, simpler (and shadowless) further out
+            UiKit.SettingRow("Large battle detail", UiKit.Segmented(Items(("0", "Low"), ("1", "Medium"), ("2", "High"), ("3", "Ultra")), GameSettings.BattleDetail.ToString(),
+                v => Knob(() => GameSettings.BattleDetail = int.TryParse(v, out int n) ? n : 2), null, 80), c);
             UiKit.SettingRow("Cloud deck", UiKit.Switch(GameSettings.CloudDeck, v => Knob(() => GameSettings.CloudDeck = v)), c);
             UiKit.SettingRow("Weather effects", UiKit.SliderRow(GameSettings.WeatherIntensity, 0f, 1f, Percent, v => GameSettings.WeatherIntensity = v), c);
             UiKit.SettingRow("Render scale", UiKit.SliderRow(GameSettings.RenderScale, .5f, 1.25f, Percent, v => Knob(() => GameSettings.RenderScale = v), true), c);
             UiKit.SettingRow("Anti-aliasing", UiKit.Segmented(Items(("off", "Off"), ("fxaa", "FXAA"), ("smaa", "SMAA"), ("msaa2", "MSAA 2×"), ("msaa4", "MSAA 4×")), GameSettings.AntiAliasing,
                 v => Knob(() => GameSettings.AntiAliasing = v), null, 72), c);
             UiKit.SettingRow("Post-processing", UiKit.Switch(GameSettings.PostProcessing, v => Knob(() => GameSettings.PostProcessing = v)), c);
-            UiKit.Text("Post-processing: tone mapping, bloom, colour grading and vignette. Weather effects scale rain, shade and lightning (not part of the presets).", "se-settings-note", c);
+            UiKit.SettingRow("Ambient occlusion", UiKit.Segmented(Items(("0", "Off"), ("1", "On"), ("2", "High")), GameSettings.AmbientOcclusion.ToString(),
+                v => Knob(() => GameSettings.AmbientOcclusion = int.TryParse(v, out int n) ? n : 1), null, 80), c);
+            UiKit.SettingRow("Depth of field", UiKit.Switch(GameSettings.DepthOfField, v => Knob(() => GameSettings.DepthOfField = v)), c);
+            UiKit.Text("Post-processing: tone mapping, bloom, colour grading and vignette. Ambient occlusion shades where buildings, vehicles and troops meet the ground; depth of field softens the far background in the close battlefield view (it needs post-processing). Weather effects scale rain, shade and lightning (not part of the presets).", "se-settings-note", c);
             UiKit.SettingRow("Vertical sync", UiKit.Switch(GameSettings.VSync, v => { GameSettings.VSync = v; game?.ApplyQuality("custom-timing"); }), c);
             UiKit.SettingRow("Frame rate limit", UiKit.Segmented(Items(("0", "None"), ("30", "30"), ("60", "60"), ("120", "120"), ("144", "144"), ("240", "240")), GameSettings.FrameCap.ToString(),
                 v => { GameSettings.FrameCap = int.TryParse(v, out int n) ? n : 0; game?.ApplyQuality("custom-timing"); }, null, 56), c);
@@ -213,6 +280,19 @@ namespace SE.Runtime.UI
             UiKit.SettingRow("Open unit wheel on selection", UiKit.Switch(GameSettings.OpenUnitWheelOnSelection, v => GameSettings.OpenUnitWheelOnSelection = v), c);
             UiKit.SettingRow("Reduce UI motion", UiKit.Switch(GameSettings.ReduceUiMotion, v => { GameSettings.ReduceUiMotion = v; UiKit.ApplyMotion(this); }), c);
             UiKit.Text("Panels, wheels and counters change instantly instead of fading, sliding or counting.", "se-settings-note", c);
+            var teamRow = UiKit.SettingRow("Team colours", UiKit.Segmented(Items(("0", "Standard"), ("1", "Colourblind-safe")), GameSettings.TeamColours.ToString(),
+                v => GameSettings.TeamColours = int.TryParse(v, out int n) ? n : 0, null, 140), c);
+            // when it takes effect, at a glance beside the label (not only at the end of the note)
+            var nextMatch = UiKit.Text("Next match", "se-setting-chip", null);
+            nextMatch.tooltip = "Applies from the next match; a match in progress keeps its colours";
+            teamRow.Add(nextMatch);
+            UiKit.Text("Colourblind-safe: you stay blue, allies pale cyan, rivals only orange, vermilion, yellow, pink and brown, which stay apart with red-green or blue-yellow colour blindness.", "se-settings-note", c);
+            UiKit.SettingRow("Alert sounds", UiKit.Switch(GameSettings.AlertSounds, v => GameSettings.AlertSounds = v), c);
+            UiKit.SettingRow("Order sounds", UiKit.Switch(GameSettings.OrderSounds, v => GameSettings.OrderSounds = v), c);
+            UiKit.SettingRow("Gameplay hints", UiKit.Switch(GameSettings.GameplayHints, v => { GameSettings.GameplayHints = v; if (v) Hud.ResetHints(); }), c);
+            UiKit.Text("Short tips the first time something happens (your first selection, an attack, idle units). Each shows once; switching hints on again shows them all again.", "se-settings-note", c);
+            UiKit.Text("In a match: " + InputFacade.KeyLabel("toggle_hud") + " hides the interface, " + InputFacade.KeyLabel("event_log") + " opens the event log, " +
+                InputFacade.KeyLabel("camera_1") + "–" + InputFacade.KeyLabel("camera_4") + " recall camera bookmarks (Ctrl saves one). Keys are in Controls.", "se-settings-note", c);
             UiKit.SettingRow("Check for updates on startup", UiKit.Switch(Updater.CheckOnStartup, v => Updater.CheckOnStartup = v), c);
             UiKit.SettingRow("Share diagnostics", UiKit.Switch(GameSettings.ShareDiagnostics, v => GameSettings.ShareDiagnostics = v), c);
             UiKit.Text("Sends anonymous performance, system and match statistics to the game server to help fix bugs and lag. No names or accounts.", "se-settings-note", c);
@@ -242,14 +322,20 @@ namespace SE.Runtime.UI
             UiKit.SettingRow("Camera keys", scheme, c);
             schemeNote = UiKit.Text(SchemeNote(null), "se-settings-note", c);
             UiKit.Text("Click a key, then press the new key. Escape keeps the old one.", "se-settings-note", c);
-            foreach (var act in InputFacade.Actions)
+            // the actions in five groups (UI pass 2026-12-12), in the order of InputFacade.Actions inside each group
+            foreach (var (group, title) in KeyGroups)
             {
-                string id = act.Id;
-                var row = UiKit.El("se-setting-row", c);
-                UiKit.Text(act.Label, "se-key-label", row);
-                var key = UiKit.Button(KeyName(InputFacade.KeyFor(id)), () => BeginCapture(id), row, null, "se-keycap");
-                var conflict = UiKit.Text("", "se-key-conflict", row);
-                keyRows[id] = (key, conflict);
+                UiKit.Text(title, "se-menu-section se-key-group", c);
+                foreach (var act in InputFacade.Actions)
+                {
+                    if (KeyGroupOf(act.Id) != group) continue;
+                    string id = act.Id;
+                    var row = UiKit.El("se-setting-row", c);
+                    UiKit.Text(act.Label, "se-key-label", row);
+                    var key = UiKit.Button(KeyName(InputFacade.KeyFor(id)), () => BeginCapture(id), row, null, "se-keycap");
+                    var conflict = UiKit.Text("", "se-key-conflict", row);
+                    keyRows[id] = (key, conflict);
+                }
             }
 
             // ---- every other button: interface buttons and wheel commands, discovered as they appear (ButtonHotkeys)
@@ -267,6 +353,21 @@ namespace SE.Runtime.UI
             filter.RegisterValueChangedCallback(e => { buttonFilter = e.newValue ?? ""; FillButtons(); });
             FillButtons();
             UpdateConflicts();
+        }
+
+        static readonly (int group, string title)[] KeyGroups =
+        {
+            (0, "CAMERA"), (1, "SELECTION AND GROUPS"), (2, "ORDERS"), (3, "BUILDING"), (4, "INTERFACE AND GAME"),
+        };
+
+        /// <summary>The Controls group of an action (unknown actions land in Interface and game, so a new one is never lost).</summary>
+        static int KeyGroupOf(string id)
+        {
+            if (id.StartsWith("pan_") || id.StartsWith("rotate_") || id.StartsWith("camera_") || id == "back" || id == "follow" || id == "minimap_zoom") return 0;
+            if (id.StartsWith("group_") || id.StartsWith("select_") || id == "idle_units") return 1;
+            if (id == "attack" || id == "stance" || id == "hold" || id == "withdraw" || id == "air_patrol" || id == "flip" || id == "commands") return 2;
+            if (id == "build" || id == "terrain" || id == "upgrade_base" || id.StartsWith("brush_")) return 3;
+            return 4;
         }
 
         static string buttonFilter = "";

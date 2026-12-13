@@ -22,6 +22,41 @@ namespace SE.Runtime.Rendering
             return mesh != null ? mesh : fallback;
         }
 
+        /// <summary>
+        /// A level of detail of an authored model (docs/art/VISUAL_DIRECTION.md §9): level 0 is the model itself,
+        /// level n is &lt;name&gt;_lod&lt;n&gt; or a legacy name (&lt;name&gt;Lo and &lt;name&gt;_lo for level 1, &lt;name&gt;&lt;n&gt; for the
+        /// Blight's numbered LODs). A missing level falls back to the next more detailed one, then to null.
+        /// Names are cached per level, so the lookup allocates only the first time.
+        /// </summary>
+        public static Mesh GetLod(string name, int level)
+        {
+            if (level <= 0) return Get(name);
+            var key = LodKey(name, level);
+            if (lodCache.TryGetValue(key, out var cached)) return cached;
+            Mesh mesh = Get(name + "_lod" + level);
+            if (mesh == null && level == 1) mesh = Get(name + "Lo") ?? Get(name + "_lo");
+            if (mesh == null) mesh = GetLod(name, level - 1);
+            lodCache[key] = mesh;
+            return mesh;
+        }
+
+        static readonly Dictionary<(string, int), Mesh> lodCache = new Dictionary<(string, int), Mesh>();
+        static (string, int) LodKey(string name, int level) => (name, level);
+
+        /// <summary>How many authored levels a model has (1 when it has no lower LOD; 0 when it is missing).</summary>
+        public static int LodCount(string name)
+        {
+            if (Get(name) == null) return 0;
+            int n = 1;
+            for (int l = 1; l <= 3; l++)
+            {
+                bool own = Get(name + "_lod" + l) != null || l == 1 && (Get(name + "Lo") != null || Get(name + "_lo") != null);
+                if (!own) break;
+                n = l + 1;
+            }
+            return n;
+        }
+
         public static Mesh Get(string name)
         {
             if (cache.TryGetValue(name, out var cached)) return cached;
@@ -37,8 +72,74 @@ namespace SE.Runtime.Rendering
             return mesh;
         }
 
+        // ------------------------------------------------------------------ texture atlas (SEM2, 2026-12-12)
+        //
+        // Vertex colour cannot carry camouflage, panel lines, stencils or wear, so models may sample a shared texture
+        // array instead (tools/blender/se_atlas.py). Each layer is one PNG, Resources/Textures/UnitAtlas/<layer>.png,
+        // all the same size and import settings (linear, BC7, mipmapped, clamped); layers.txt lists them in order. RGB is
+        // the baked albedo (paint x AO x grime x wear, in the same sRGB-valued space as vertex colour), A is the team
+        // mask: 1 where the instance's team colour multiplies the paint (markings, bands, panels), 0 elsewhere. The array
+        // is bound globally as _SE_UnitAtlas, so no material or batch changes; uv1.y carries layer + 1 (0 = vertex colour
+        // path, so SEM1 models are unchanged) and uv2 the atlas coordinates.
+        static readonly Dictionary<string, int> atlasLayers = new Dictionary<string, int>();
+        static Texture2DArray atlas;
+        static bool atlasLoaded;
+        static readonly HashSet<string> atlasModels = new HashSet<string>();
+        static readonly int AtlasId = Shader.PropertyToID("_SE_UnitAtlas");
+
+        /// <summary>True when the named model samples the texture atlas (its team colour lives in the atlas's mask).</summary>
+        public static bool UsesAtlas(string name) { Get(name); return atlasModels.Contains(name); }
+
+        /// <summary>The atlas layer index of a layer name, loading the array on first use; -1 when missing.</summary>
+        static int AtlasLayer(string layer)
+        {
+            if (!atlasLoaded) LoadAtlas();
+            return atlasLayers.TryGetValue(layer, out int i) ? i : -1;
+        }
+
+        static void LoadAtlas()
+        {
+            atlasLoaded = true;
+            var list = Resources.Load<TextAsset>("Textures/UnitAtlas/layers");
+            if (list == null) return;
+            var names = new List<string>();
+            foreach (var raw in list.text.Split('\n'))
+            {
+                var line = raw.Trim();
+                if (line.Length > 0 && line[0] != '#') names.Add(line);
+            }
+            Resources.UnloadAsset(list);
+            var textures = new List<Texture2D>();
+            Texture2D first = null;
+            foreach (var n in names)
+            {
+                var t = Resources.Load<Texture2D>("Textures/UnitAtlas/" + n);
+                if (t != null && first == null) first = t;
+                textures.Add(t);
+            }
+            if (first == null) return;
+            atlas = new Texture2DArray(first.width, first.height, names.Count, first.graphicsFormat,
+                UnityEngine.Experimental.Rendering.TextureCreationFlags.MipChain, first.mipmapCount)
+            {
+                name = "SE Unit Atlas", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, anisoLevel = 4,
+            };
+            for (int i = 0; i < names.Count; i++)
+            {
+                var t = textures[i];
+                if (t == null || t.width != first.width || t.height != first.height || t.graphicsFormat != first.graphicsFormat || t.mipmapCount != first.mipmapCount)
+                {
+                    Debug.LogWarning("Shattered Empires: unit atlas layer " + names[i] + " missing or not matching layer " + names[0] + " (size, format, mips); its models use vertex colour");
+                    continue;
+                }
+                Graphics.CopyTexture(t, 0, atlas, i);   // every mip, on the GPU (the sources need not be readable)
+                atlasLayers[names[i]] = i;
+            }
+            Shader.SetGlobalTexture(AtlasId, atlas);
+        }
+
         static Mesh Decode(byte[] data, string name)
         {
+            if (data.Length >= 48 && data[0] == 'S' && data[1] == 'E' && data[2] == 'M' && data[3] == '2') return DecodeSem2(data, name);
             if (data.Length < 12 || data[0] != 'S' || data[1] != 'E' || data[2] != 'M' || data[3] != '1') throw new FormatException("not an SEM1 mesh");
             int v = BitConverter.ToInt32(data, 4), n = BitConverter.ToInt32(data, 8);
             int expected = 12 + v * (12 + 12 + 4 + 4 + 8) + n * 4;
@@ -62,6 +163,46 @@ namespace SE.Runtime.Rendering
             mesh.SetTriangles(index, 0);
             mesh.RecalculateBounds();
             mesh.UploadMeshData(true);
+            return mesh;
+        }
+
+        /// <summary>
+        /// SEM2 (tools/blender/se_atlas.py): 'SEM2' u32 vertexCount u32 indexCount char[36] atlas layer (NUL padded), then
+        /// SEM1's arrays (float3 position, float3 normal, u8x4 colour, float surface, float2 uv0) plus float2 atlasUV per
+        /// vertex (u &lt; -0.5: this vertex keeps the vertex-colour path), then u32 indices. A missing layer degrades the whole
+        /// model to its vertex colour (the exporter writes white there, so it shows as plain paint, never black).
+        /// </summary>
+        static Mesh DecodeSem2(byte[] data, string name)
+        {
+            int v = BitConverter.ToInt32(data, 4), n = BitConverter.ToInt32(data, 8);
+            int expected = 48 + v * (12 + 12 + 4 + 4 + 8 + 8) + n * 4;
+            if (v <= 0 || n <= 0 || n % 3 != 0 || data.Length != expected) throw new FormatException("size mismatch");
+            int len = 0; while (len < 36 && data[12 + len] != 0) len++;
+            string layerName = System.Text.Encoding.ASCII.GetString(data, 12, len);
+            int layer = layerName.Length > 0 ? AtlasLayer(layerName) : -1;
+            int o = 48;
+            var positions = new Vector3[v]; var normals = new Vector3[v]; var colors = new Color32[v];
+            var surfaces = new Vector2[v]; var uv = new Vector2[v]; var uv2 = new Vector2[v]; var index = new int[n];
+            for (int i = 0; i < v; i++, o += 12) positions[i] = new Vector3(BitConverter.ToSingle(data, o), BitConverter.ToSingle(data, o + 4), BitConverter.ToSingle(data, o + 8));
+            for (int i = 0; i < v; i++, o += 12) normals[i] = new Vector3(BitConverter.ToSingle(data, o), BitConverter.ToSingle(data, o + 4), BitConverter.ToSingle(data, o + 8));
+            for (int i = 0; i < v; i++, o += 4) colors[i] = new Color32(data[o], data[o + 1], data[o + 2], data[o + 3]);
+            for (int i = 0; i < v; i++, o += 4) surfaces[i] = new Vector2(BitConverter.ToSingle(data, o), 0);
+            for (int i = 0; i < v; i++, o += 8) uv[i] = new Vector2(BitConverter.ToSingle(data, o), BitConverter.ToSingle(data, o + 4));
+            bool any = false;
+            for (int i = 0; i < v; i++, o += 8)
+            {
+                uv2[i] = new Vector2(BitConverter.ToSingle(data, o), BitConverter.ToSingle(data, o + 4));
+                if (layer >= 0 && uv2[i].x > -.5f) { surfaces[i].y = layer + 1; any = true; }
+            }
+            for (int i = 0; i < n; i++, o += 4) { int k = BitConverter.ToInt32(data, o); if ((uint)k >= (uint)v) throw new FormatException("index out of range"); index[i] = k; }
+            for (int i = 0; i < n; i += 3) { int t = index[i + 1]; index[i + 1] = index[i + 2]; index[i + 2] = t; }   // as SEM1
+            var mesh = new Mesh { name = name + " (Blender, atlas " + layerName + ")", indexFormat = v > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+            mesh.SetVertices(positions); mesh.SetNormals(normals); mesh.SetColors(colors);
+            mesh.SetUVs(0, uv); mesh.SetUVs(1, surfaces); mesh.SetUVs(2, uv2);
+            mesh.SetTriangles(index, 0);
+            mesh.RecalculateBounds();
+            mesh.UploadMeshData(true);
+            if (any) atlasModels.Add(name);
             return mesh;
         }
     }

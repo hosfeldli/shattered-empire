@@ -18,9 +18,9 @@ namespace SE.Runtime.Horde
         static float R() => (float)rng.NextDouble() * 2f - 1f;
         static bool registered;
         GameObject root;
-        AudioSource horn, bed;
-        AudioClip hornClip, bedClip;
-        float bedLevel;
+        AudioSource horn, bed, chorus;
+        AudioClip hornClip, bedClip, chorusClip;
+        float bedLevel, chorusLevel;
 
         public HordeAudio()
         {
@@ -34,6 +34,11 @@ namespace SE.Runtime.Horde
             bed.spatialBlend = 0; bed.loop = true; bed.playOnAwake = false; bed.volume = 0;
             bedClip = Clip("blight_bed", Bed(12f), true);
             bed.clip = bedClip;
+            // the horde's chorus: hundreds of throats at once, rising with the live count (Chorus)
+            chorus = root.AddComponent<AudioSource>();
+            chorus.spatialBlend = 0; chorus.loop = true; chorus.playOnAwake = false; chorus.volume = 0;
+            chorusClip = Clip("blight_chorus", ChorusLoop(8f), true);
+            chorus.clip = chorusClip;
         }
 
         /// <summary>Registers the positional one-shots (once per process).</summary>
@@ -50,6 +55,50 @@ namespace SE.Runtime.Horde
             Put("blight_rise", 3, v => Rise(v));
             Put("blight_burn", 2, v => Burn(v));
             Put("blight_slam", 2, v => Slam(v));
+            // 2026-12-12 telegraphs and specials
+            Put("blight_shriek", 2, v => Screech(v + 7, 1.4f));
+            Put("blight_swell", 2, v => Growl(v + 5, 1.3f));
+            Put("blight_coil", 3, v => Growl(v + 11, .45f));
+            Put("blight_pounce", 3, v => Screech(v + 3, .35f));
+            Put("blight_blast", 2, v => Mix(Slam(v + 4), Wet(v + 4), .8f));
+            Put("blight_breach", 2, v => Slam(v + 2));
+        }
+
+        /// <summary>b added onto a (scaled), as long as the longer of the two.</summary>
+        static float[] Mix(float[] a, float[] b, float k)
+        {
+            var d = new float[Math.Max(a.Length, b.Length)];
+            for (int i = 0; i < a.Length; i++) d[i] += a[i];
+            for (int i = 0; i < b.Length; i++) d[i] += b[i] * k;
+            return d;
+        }
+
+        /// <summary>A seamless loop of many distant screeches and growls over a low rumble (the mass of the horde).</summary>
+        static float[] ChorusLoop(float seconds)
+        {
+            int n = (int)(seconds * Rate);
+            var d = new float[n];
+            var r = new System.Random(77);
+            for (int k = 0; k < 26; k++)
+            {
+                var s = k % 3 == 0 ? Growl(30 + k, .8f + (float)r.NextDouble() * .6f) : Screech(30 + k, .3f + (float)r.NextDouble() * .4f);
+                int at = r.Next(n);
+                float g = .25f + (float)r.NextDouble() * .5f;
+                for (int i = 0; i < s.Length; i++) d[(at + i) % n] += s[i] * g;   // wraps: the loop has no seam
+            }
+            LowPass(d, 2400);
+            return d;
+        }
+
+        /// <summary>Per frame: the chorus follows how many creatures are alive (0..1 of a big horde), scaled like the bed.</summary>
+        public void Chorus(float mass, float master, float dt)
+        {
+            if (chorus == null) return;
+            chorusLevel = Mathf.MoveTowards(chorusLevel, Mathf.Clamp01(mass) * master, dt * .35f);
+            chorus.volume = chorusLevel * .45f;
+            chorus.pitch = .9f + Mathf.Clamp01(mass) * .15f;
+            if (chorusLevel > .002f && !chorus.isPlaying) chorus.Play();
+            else if (chorusLevel <= .002f && chorus.isPlaying) chorus.Pause();
         }
 
         static void Put(string name, int n, Func<int, float[]> make)
@@ -73,7 +122,7 @@ namespace SE.Runtime.Horde
             else if (bedLevel <= .002f && bed.isPlaying) bed.Pause();
         }
 
-        public void Silence() { if (bed != null) { bed.Stop(); bedLevel = 0; } }
+        public void Silence() { if (bed != null) { bed.Stop(); bedLevel = 0; } if (chorus != null) { chorus.Stop(); chorusLevel = 0; } }
 
         public void Dispose() { if (root != null) UnityEngine.Object.Destroy(root); }
 

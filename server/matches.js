@@ -11,7 +11,7 @@ import { Worker } from 'node:worker_threads';
 import { negotiate, PROTOCOL_VERSION, CAPABILITIES } from './protocol.js';
 import { cores as effectiveCores } from './cpuCores.js';
 import { MAPS_BY_ID, mapList, mapMode } from './sim/mapCatalog.js';
-import { baseOwnersProblem, parseSketch, sketchForTeams } from './sim/sketchMaps.js';
+import { baseOwnersProblem, parseGen, parseSketch, sketchForTeams } from './sim/sketchMaps.js';
 import { parseIncome, parseRules } from './sim/matchRules.js';   // Ticket 4: game creation settings
 
 const PARKED_TTL_MS = +(process.env.PARKED_TTL_HOURS || 168) * 3600 * 1000;
@@ -25,7 +25,7 @@ const autoSize = (n) => (n <= 4 ? 128 : n <= 8 ? 192 : 256);
 // Lobby formats (action RTS): teams × seats per team. Team = seat index / team size (actionGame.js), so
 // moving a player between teams is a seat swap. FFA formats are one-seat teams.
 const FORMATS = { '1v1': { teamSize: 1, teams: 2 }, '2v2': { teamSize: 2, teams: 2 }, '3v3': { teamSize: 3, teams: 2 }, '4v4': { teamSize: 4, teams: 2 },
-  ffa3: { teamSize: 1, teams: 3 }, ffa4: { teamSize: 1, teams: 4 }, ffa5: { teamSize: 1, teams: 5 }, ffa6: { teamSize: 1, teams: 6 } };
+  ffa3: { teamSize: 1, teams: 3 }, ffa4: { teamSize: 1, teams: 4 }, ffa5: { teamSize: 1, teams: 5 }, ffa6: { teamSize: 1, teams: 6 }, ffa7: { teamSize: 1, teams: 7 }, ffa8: { teamSize: 1, teams: 8 } };
 const AI_DIFFICULTIES = ['easy', 'normal', 'hard', 'expert', 'brutal'];
 const AI_PERSONALITIES = ['warlord', 'merchant', 'builder'];
 // Lobby game options (host, New Skirmish): victory, starting resources and a random world's style and size.
@@ -87,6 +87,8 @@ export class MatchManager {
     if (action && opts.rules?.income != null && !Array.isArray(opts.rules.income)) throw new Error('rules.income must be a list (one multiplier per seat)');
     const authored = mapId === 'custom' ? sketchDef(sketch) : mapId !== 'random' ? (Object.hasOwn(MAPS_BY_ID, mapId) ? MAPS_BY_ID[mapId] : null) : null;
     if (mapId !== 'random' && !authored) throw new Error(`Unknown map "${mapId}"`);
+    // a Blight lane map (mapCatalog `hordeOnly`, drawn without symmetry) is played only against the Blight
+    const objective = authored?.hordeOnly ? 'horde' : opts.objective;
     // Watch AI Match (action RTS): the New Skirmish setup with every seat an AI. Impossible combinations
     // are refused with the reason rather than quietly changed (docs/gameplay-overhaul/WATCH_SETUP.md).
     if (observe && action) this.checkObserve(opts, authored);
@@ -96,7 +98,7 @@ export class MatchManager {
     let fmt = action && !sandbox ? (Object.hasOwn(FORMATS, opts.format) ? FORMATS[opts.format] : null) || (Number.isInteger(opts.teams) ? { teamSize: opts.teamSize | 0, teams: opts.teams } : null) : null;
     if (fmt && authored && !fitsMap(authored, Math.max(1, Math.min(4, fmt.teamSize | 0)) * Math.max(2, fmt.teams | 0))) fmt = null;
     const teamSize = fmt ? Math.min(4, Math.max(1, fmt.teamSize | 0)) : authored ? authored.teamSize : action && !sandbox ? Math.min(4, Math.max(1, opts.teamSize | 0)) : 1;
-    const teams = fmt ? Math.max(2, Math.min(teamSize > 1 ? 2 : 6, fmt.teams | 0)) : 2;
+    const teams = fmt ? Math.max(2, Math.min(teamSize > 1 ? 2 : 8, fmt.teams | 0)) : 2;
     const desired = Math.min(MAX_CIVS, fmt || !authored ? teamSize * teams : authored.players);
     const fixed = fmt || authored;
     const humans = observe ? 0 : Math.max(1, Math.min(fixed ? desired : MAX_CIVS, pvp ? (opts.humans | 0) || (fixed ? desired : 2) : 1));
@@ -116,7 +118,7 @@ export class MatchManager {
     }
     // BLIGHT survival (objective 'horde', HORDE_MODE.md): every seat is on one co-op side; a format's team size (or an
     // FFA's player count) is the squad size, so 1v1 is solo and 2v2 brings one AI ally. Surplus AI seats are dropped.
-    if (action && !sandbox && !pvp && opts.objective === 'horde') slots.splice(Math.max(humans, observe ? 1 : 0, hordeSeats(fmt, slots.length)));
+    if (action && !sandbox && !pvp && objective === 'horde' && rules.blightMode !== 'versus') slots.splice(Math.max(humans, observe ? 1 : 0, hordeSeats(fmt, slots.length)));
     const mapSize = authored ? authored.size : action ? (sandbox ? 64 : ACTION_SIZES[opts.mapSize] || (slots.length <= 2 ? ACTION_SIZES.small : slots.length <= 4 ? ACTION_SIZES.medium : ACTION_SIZES.large))
       : (sandbox ? 128 : SIZES[opts.mapSize] || autoSize(slots.length));
     const why = this.admit(mapSize);
@@ -124,7 +126,7 @@ export class MatchManager {
     const m = { id, name: String(opts.title || (observe ? `AI exhibition (${ais} empires)` : `${opts.name || 'Player'}'s match`)).slice(0, 40), mode: pvp ? 'pvp' : observe ? 'observe' : sandbox ? 'sandbox' : 'ai', status: 'lobby', watchers: [], created: Date.now(), lastActive: Date.now(),
       seed: Number.isFinite(+opts.seed) && opts.seed !== '' && opts.seed != null ? +opts.seed | 0 : (Math.random() * 2 ** 31) | 0, slots, mapSize, rebels: !action && !sandbox && opts.rebels !== false, worker: null, stats: null,
       ruleset, wrap: !action, style: ['continents', 'pangaea', 'archipelago', 'inlandSea'].includes(opts.style) ? opts.style : action ? 'pangaea' : null,
-      teamSize, map: mapId, tutorial: action && !pvp && !authored && opts.tutorial === true, objective: ['control', 'operation', 'horde'].includes(opts.objective) ? opts.objective : 'domination',
+      teamSize, map: mapId, tutorial: action && !pvp && !authored && opts.tutorial === true, objective: ['control', 'operation', 'horde'].includes(objective) ? objective : 'domination',
       startRes: START_RESOURCES.includes(opts.startRes) ? opts.startRes : 'standard' };
     if (Object.keys(rules).length) m.rules = rules;
     incomes.forEach((v, i) => { if (slots[i] && v !== 1) slots[i].income = v; });
@@ -163,6 +165,8 @@ export class MatchManager {
       if (why) throw new Error(why);
       m.sketch = sketch;
     }
+    // random-map generation options (maps agent, docs/maps/PROGRESS.md contract 2), validated; random worlds only
+    if (action && mapId === 'random' && opts.mapGen != null) { const gen = parseGen(opts.mapGen); if (gen && Object.keys(gen).length) m.mapGen = gen; }
     m.waitForReady = pvp && opts.waitForReady === true;
     m.public = pvp && opts.public === true;   // listed in /api/lobbies (the in-game lobby browser)
     this.matches.set(id, m);
@@ -251,10 +255,12 @@ export class MatchManager {
     const worker = new Worker(new URL('./worker.js', import.meta.url), {
       workerData: { ruleset: m.ruleset || LEGACY_RULESET, id: m.id, seed: m.seed, mapSize: m.mapSize, rebels: m.rebels, restore: restoreBuf, observe: m.mode === 'observe', wrap: m.wrap !== false, style: m.style, sandbox: m.mode === 'sandbox',
         teamSize: m.teamSize, map: m.map || 'random', sketch: startSketch || null, tutorial: m.tutorial, objective: m.objective, startRes: m.startRes || 'standard', teamOf: m.teamOf,
-        rules: m.rules || null,
+        rules: m.rules || null, mapGen: m.map === 'random' ? m.mapGen || null : null,
         speed: m.mode === 'observe' ? m.speed || 1 : undefined, observerFog: m.mode === 'observe' && !!m.observerFog, telemetry: this.telemetry?.workerOptions() || null,
         slots: m.slots.map((s) => ({ human: s.human, name: undefined, leader: s.name, personality: s.personality, difficulty: s.difficulty, fairPlay: s.fairPlay, income: s.income })) },
-      resourceLimits: { maxOldGenerationSizeMb: m.mapSize >= 256 ? 1024 : 512 },
+      // Scale Phase 2: a larger young generation on big maps, so a round's short-lived snapshot / order garbage dies in
+      // the nursery instead of being promoted (fewer and shorter old-generation collections at 8k units)
+      resourceLimits: { maxOldGenerationSizeMb: m.mapSize >= 256 ? 1024 : 512, maxYoungGenerationSizeMb: m.mapSize >= 192 ? 96 : 48 },
     });
     m.worker = worker; m.ready = false; m.pending = [];
     worker.on('message', (msg) => this.onWorker(m, msg));
@@ -397,7 +403,7 @@ export class MatchManager {
     const room = { t: 'room', match: m.id, code: m.id, name: m.name, status: m.status, mode: m.mode, ruleset: m.ruleset, mapSize: m.mapSize, teamSize: m.teamSize, map: m.map || 'random', mapName: mapDefOf(m)?.name || 'Random',
       mapPlayers: mapDefOf(m)?.players || 0, mapFormat: mapDefOf(m) ? mapMode(mapDefOf(m)) : null, sketch: m.map === 'custom' ? m.sketch : undefined,
       teams, format: formatName(ts, teams), players: m.slots.filter((x) => !x.closed).length, waitForReady: !!m.waitForReady, host: host?.name, open, slots, spectators,
-      objective: m.objective || 'domination', startRes: m.startRes || 'standard', style: m.style, size: m.sizeKey || null, public: !!m.public, rules: m.rules || {} };
+      objective: m.objective || 'domination', startRes: m.startRes || 'standard', style: m.style, size: m.sizeKey || null, public: !!m.public, rules: m.rules || {}, mapGen: m.mapGen || null };
     m.slots.forEach((s, i) => {
       if (s.ws) this.send(s.ws, { ...room, you: i, isHost: s === host, canStart: s === host && m.status === 'lobby' });
     });
@@ -663,7 +669,7 @@ export class MatchManager {
         return;
       }
       case 'mode': {
-        // { mode: '1v1' | '2v2' | '3v3' | '4v4' | 'ffa3' | 'ffa4' | 'ffa5' | 'ffa6' }
+        // { mode: '1v1' | '2v2' | '3v3' | '4v4' | 'ffa3' | 'ffa4' | 'ffa5' | 'ffa6' | 'ffa7' | 'ffa8' }
         needHost('change the format');
         if (m.ruleset !== ACTION_RULESET) throw new Error('Formats are part of the action RTS');
         const f = Object.hasOwn(FORMATS, msg.mode) ? FORMATS[msg.mode] : null;
@@ -679,7 +685,11 @@ export class MatchManager {
         needHost('choose the map');
         if (m.ruleset !== ACTION_RULESET) throw new Error('Maps are part of the action RTS');
         const id = String(msg.map || 'random');
-        if (id === 'random') { m.map = 'random'; delete m.sketch; this.resize(m); return; }
+        if (id === 'random') {
+          // { map: 'random', mapGen? }: generation options for the random world (null clears them)
+          const gen = msg.mapGen != null ? parseGen(msg.mapGen) : null;
+          m.map = 'random'; delete m.sketch; if (gen && Object.keys(gen).length) m.mapGen = gen; else delete m.mapGen; this.resize(m); return;
+        }
         // { map: 'custom', sketch }: the host's map-builder sketch (validated; every client previews it from the room)
         const sketch = id === 'custom' ? parseSketch(msg.sketch) : null;
         const def = sketch ? sketchDef(sketch) : Object.hasOwn(MAPS_BY_ID, id) ? MAPS_BY_ID[id] : null;
@@ -687,7 +697,8 @@ export class MatchManager {
         // the seats stay when they fit the map's starts (2 v 2 on a free-for-all map, a duel on a 3 v 3 map);
         // otherwise the map's own format
         if (!fitsMap(def, m.slots.length)) this.relayout(m, def.teamSize, Math.max(2, Math.round(def.players / Math.max(1, def.teamSize))));
-        m.map = id;
+        m.map = id; delete m.mapGen;
+        if (def.hordeOnly) m.objective = 'horde';
         if (sketch) m.sketch = sketch; else delete m.sketch;
         this.resize(m);
         return;
@@ -701,11 +712,12 @@ export class MatchManager {
         if (msg.startRes != null && !START_RESOURCES.includes(msg.startRes)) throw new Error('Unknown starting resources');
         if (msg.style != null && !STYLES.includes(msg.style)) throw new Error('Unknown world style');
         if (msg.size != null && msg.size !== 'auto' && !Object.hasOwn(ACTION_SIZES, msg.size)) throw new Error('Unknown map size');
-        if (msg.objective != null) m.objective = msg.objective;
+        if (msg.objective != null) m.objective = mapDefOf(m)?.hordeOnly ? 'horde' : msg.objective;   // a Blight lane map stays Blight
         if (msg.startRes != null) m.startRes = msg.startRes;
         if (msg.style != null) m.style = msg.style;
         if (msg.size != null) { m.sizeKey = msg.size === 'auto' ? null : msg.size; this.resize(m); }   // auto: follows the seat count
         if (msg.public != null) m.public = msg.public === true;
+        if (msg.mapGen !== undefined && m.map === 'random') { const gen = msg.mapGen === null ? null : parseGen(msg.mapGen); if (gen && Object.keys(gen).length) m.mapGen = gen; else delete m.mapGen; }
         if (rules) { if (Object.keys(rules).length) m.rules = rules; else delete m.rules; }
         return;
       }

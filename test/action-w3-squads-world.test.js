@@ -252,14 +252,16 @@ function defended(seed = 41) {
 }
 const events = (g, k) => g.events.filter((e) => e.k === k);
 
-test('missile defense: the outcome is decided once at launch, deterministic, and shown with a mintercept event', () => {
+// 2026-12-13 (nuke pass, docs/balance/NUKE.md): a strategic missile's outcome is decided once, at MISSILE_PROJECT.decide of its
+// flight (interceptors moved in after the launch count); tactical rounds are still decided at launch
+test('missile defense: the outcome is decided once in flight, deterministic, and shown with a mintercept event', () => {
   const outcome = () => {
     const { g, foe, point } = defended();
     g.events.length = 0;
     launchStrategic(g, foe, point);
     const p = [...g.projectiles.values()].find((x) => x.strategic);
-    assert.ok(p.mint !== undefined, 'decided at launch');
-    for (let i = 0; i < 200 && g.projectiles.has(p.id); i++) g.tick();
+    assert.equal(p.mint, null, 'undecided at launch');
+    for (let i = 0; i < 400 && g.projectiles.has(p.id); i++) g.tick();
     return { mint: !!p.mint, ev: events(g, 'mintercept').length, impact: events(g, 'mimpact').length };
   };
   const a = outcome(), b = outcome();
@@ -271,7 +273,7 @@ test('missile defense: the outcome is decided once at launch, deterministic, and
   const hp = hq.hp;
   g.events.length = 0;
   launchStrategic(g, foe, point);
-  for (let i = 0; i < 300; i++) g.tick();
+  for (let i = 0; i < 400; i++) g.tick();
   const ev = events(g, 'mintercept');
   assert.equal(ev.length, 1);
   assert.equal(ev[0].st, 1);
@@ -285,6 +287,7 @@ test('missile defense: saturation beats it (one shot per interceptor per cooldow
   g.rng = () => 0;   // every shot that is taken hits
   for (let k = 0; k < 4; k++) launchStrategic(g, foe, point);
   const salvo = [...g.projectiles.values()].filter((p) => p.strategic);
+  for (let i = 0; i < 400 && salvo.some((p) => p.mint === null); i++) g.tick();
   const killed = salvo.filter((p) => p.mint).length;
   assert.equal(killed, 2, 'two interceptors stop two of a four-missile salvo');
   assert.equal(MISSILE_DEFENSE.cooldown.strategic > 0, true);

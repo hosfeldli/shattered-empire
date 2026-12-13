@@ -99,6 +99,11 @@ test('a flow field is dropped exactly when a changed hex was reached by it', () 
     if (!touch) far = t;
   }
   if (far >= 0) { nav.invalidate([far], 'added'); assert.ok(nav.flows.has(k), 'a change the field never reached keeps it'); }
+  // Scale Phase 2, round 4 (FLOW_STALE): a field is coarse guidance only, so one younger than FLOW_STALE ticks is kept
+  // through building changes; an older one is dropped exactly when a changed hex was reached by it
+  nav.invalidate([area.at(15, 25)], 'added');
+  assert.ok(nav.flows.has(k), 'a young field is kept through a building change');
+  g.tickN += sim.FLOW_STALE;
   nav.invalidate([area.at(15, 25)], 'added');
   assert.ok(!nav.flows.has(k), 'a change on ground the field reached drops it');
 });

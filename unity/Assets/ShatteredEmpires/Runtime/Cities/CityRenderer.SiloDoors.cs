@@ -1,0 +1,91 @@
+using System.Collections.Generic;
+using SE.Core.World;
+using SE.Runtime.Rendering;
+using Unity.Mathematics;
+using UnityEngine;
+
+namespace SE.Runtime.Cities
+{
+    /// <summary>
+    /// The missile silo's blast doors (nuke VFX pass, 2026-12-13; they were modelled closed and never opened). The staged
+    /// model (tools/blender/build_buildings.py missile_silo) now has an open, dark shaft inside its collar; the two door
+    /// leaves are drawn here, every frame and at every zoom: closed over the shaft, they slide apart along their rails
+    /// into the collar's slots in the first .7 s after a launch (the missile is still down in the shaft and clears the door
+    /// line at ~.8 s, EffectsRenderer.FlightPosition), stand open while the smoke boils out, and roll shut 7-10 s after.
+    /// The launch time comes from the bootstrap's launch event (<see cref="SiloLaunched"/>). Cost: a handful of box
+    /// instances per silo (a match holds a few), two instance batches; the silo list is rescanned once a second.
+    /// </summary>
+    public sealed unsafe partial class CityRenderer
+    {
+        readonly Dictionary<int, float> siloLaunchAt = new Dictionary<int, float>();
+        readonly List<int> siloIds = new List<int>();
+        float siloScanAt = -1f;
+        InstanceBatch siloDoorSlabs, siloDoorDetail;
+
+        /// <summary>A strategic missile left silo `id` now: open its doors, and close them once the launch has passed.</summary>
+        public void SiloLaunched(int id) => siloLaunchAt[id] = Time.time;
+
+        /// <summary>How far the doors stand open (0 shut, 1 open) this long after a launch (negative: no launch).</summary>
+        public static float SiloDoorOpen(float since)
+        {
+            if (since < 0f) return 0f;
+            if (since < 7f) return math.smoothstep(0f, .7f, since);
+            return 1f - math.smoothstep(7f, 10f, since);
+        }
+
+        void AnimateSiloDoors()
+        {
+            if (siloDoorSlabs == null)
+            {
+                var bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f);
+                siloDoorSlabs = new InstanceBatch(MeshKit.Box, RenderResources.Surface(SurfaceKind.Concrete), 16) { Bounds = bounds };
+                siloDoorDetail = new InstanceBatch(MeshKit.Box, RenderResources.Instanced, 64) { Bounds = bounds };
+            }
+            siloDoorSlabs.Clear(); siloDoorDetail.Clear();
+            float now = Time.time;
+            if (now >= siloScanAt || now < siloScanAt - 2f)
+            {
+                siloScanAt = now + 1f;
+                siloIds.Clear();
+                foreach (var b in structures.Buildings.Values)
+                    if (b.Type == "missile_silo" && b.HasPosition) siloIds.Add(b.Id);
+            }
+            foreach (int id in siloIds)
+            {
+                if (!structures.Buildings.TryGetValue(id, out var b) || !b.Done || !b.HasPosition) continue;
+                if (b.Tile < 0 || b.Tile >= world.Grid.N) continue;
+                int stage = MeshStage(StructureStore.DamageBand(b.Hp));
+                float open = siloLaunchAt.TryGetValue(id, out float at) ? SiloDoorOpen(now - at) : 0f;
+                if (open <= 0f && at > 0f && now - at > 12f) siloLaunchAt.Remove(id);
+                float x = b.X, z = b.Z, facing = b.HasYaw ? b.Yaw : 0f;
+                float y = BuildingDatum(x, z, facing);
+                math.sincos(facing, out float sn, out float cs);
+                float3 Local(float lx, float lz, float lift) => new float3(x + lx * cs + lz * sn, y + lift, z - lx * sn + lz * cs);
+                // weathered steel-grey concrete, darker as the silo is damaged and in remembered (fogged) view
+                float tint = (stage == 0 ? 1f : stage == 1 ? .86f : .72f) * (b.Memory ? .6f : 1f);
+                var slab = new float3(.50f, .50f, .48f) * tint;
+                var hazard = new float3(.66f, .55f, .28f) * tint;
+                var dark = new float3(.16f, .16f, .15f) * tint;
+                float yaw = MapSpace.Yaw(facing);
+                // the shaft is centred at local (-.10, -.17) (recipe x mirrored); each leaf is .2 wide, .44 deep, and slides .18
+                // outward under the collar
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    if (stage >= 2 && side > 0) continue;   // heavily damaged: one leaf blown off, the shaft gapes
+                    float cx = -.10f + side * (.1f + open * .18f);
+                    siloDoorSlabs.Add(InstanceData.TRS(MapSpace.W(Local(cx, -.17f, .05f)), yaw, new float3(.2f, .013f, .44f), new float4(slab, 0)));
+                    // hazard chevrons along the meeting edge and two stiffening ribs
+                    for (int k = 0; k < 4; k++)
+                        siloDoorDetail.Add(InstanceData.TRS(MapSpace.W(Local(cx - side * .085f, -.17f - .165f + k * .11f, .063f)), yaw,
+                            new float3(.026f, .003f, .05f), new float4(k % 2 == 0 ? hazard : dark, 0)));
+                    for (int k = -1; k <= 1; k += 2)
+                        siloDoorDetail.Add(InstanceData.TRS(MapSpace.W(Local(cx + side * .02f, -.17f + k * .12f, .063f)), yaw,
+                            new float3(.15f, .006f, .018f), new float4(slab * .82f, 0)));
+                }
+            }
+        }
+
+        void DrawSiloDoors(WrapImages images) { siloDoorSlabs?.DrawImages(images); siloDoorDetail?.DrawImages(images); }
+        void DisposeSiloDoors() { siloDoorSlabs?.Dispose(); siloDoorDetail?.Dispose(); }
+    }
+}

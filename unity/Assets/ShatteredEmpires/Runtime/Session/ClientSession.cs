@@ -43,6 +43,8 @@ namespace SE.Runtime.Session
         public float PlayRate = 1;
         public bool Paused;
         public JObject Econ;
+        /// <summary>2026-12-13 (nuke pass): the last econ message's strategic missiles and fallout zones (see SnapshotMessage), and when they came (Time.time).</summary>
+        public JArray StrategicMissiles, FalloutZones; public float StrategicAt;
         public int Age;
         public string StatusText = "";
         public string LastError;
@@ -187,15 +189,33 @@ namespace SE.Runtime.Session
         }
 
         /// <summary>Relation palette (sRGB bytes, see docs/UI_DESIGN_SPEC.md B0/B5).</summary>
-        public static readonly Color32 PaletteFriendly = new Color32(74, 150, 255, 255);
-        public static readonly Color32 PaletteAlly = new Color32(64, 200, 190, 255);
-        public static readonly Color32 PaletteNeutral = new Color32(200, 170, 110, 255);
-        public static readonly Color32[] PaletteEnemies =
+        static readonly Color32 StdFriendly = new Color32(74, 150, 255, 255);
+        static readonly Color32 StdAlly = new Color32(64, 200, 190, 255);
+        static readonly Color32 StdNeutral = new Color32(200, 170, 110, 255);
+        static readonly Color32[] StdEnemies =
         {
             new Color32(232, 72, 60, 255), new Color32(240, 140, 40, 255), new Color32(210, 70, 180, 255),
             new Color32(230, 200, 50, 255), new Color32(150, 90, 230, 255),
         };
-        static readonly float4 RelationNeutral = Linear(PaletteNeutral);
+        // Colourblind-safe set (Settings › Interface › Team colours; after Okabe & Ito): you stay blue, allies a pale
+        // cyan (a lightness step from blue, not a hue step), neutrals grey, and rivals only warm hues that keep apart
+        // under deuteranopia, protanopia and tritanopia by lightness as well as hue.
+        static readonly Color32 CbFriendly = new Color32(56, 140, 255, 255);
+        static readonly Color32 CbAlly = new Color32(150, 222, 255, 255);
+        static readonly Color32 CbNeutral = new Color32(185, 182, 165, 255);
+        static readonly Color32[] CbEnemies =
+        {
+            new Color32(240, 150, 20, 255), new Color32(213, 84, 0, 255), new Color32(240, 228, 66, 255),
+            new Color32(204, 121, 167, 255), new Color32(150, 96, 40, 255),
+        };
+        /// <summary>The colourblind-safe set is in use (taken from GameSettings.TeamColours when the colour table is rebuilt).</summary>
+        public static bool ColourblindPalette { get; private set; }
+        public static Color32 PaletteFriendly => ColourblindPalette ? CbFriendly : StdFriendly;
+        public static Color32 PaletteAlly => ColourblindPalette ? CbAlly : StdAlly;
+        public static Color32 PaletteNeutral => ColourblindPalette ? CbNeutral : StdNeutral;
+        public static Color32[] PaletteEnemies => ColourblindPalette ? CbEnemies : StdEnemies;
+        static readonly float4 StdNeutralLinear = Linear(StdNeutral), CbNeutralLinear = Linear(CbNeutral);
+        static float4 RelationNeutral => ColourblindPalette ? CbNeutralLinear : StdNeutralLinear;
 
         static float4 Linear(Color32 c)
         {
@@ -220,6 +240,7 @@ namespace SE.Runtime.Session
         void RebuildCivColors()
         {
             var next = new Dictionary<int, float4>();
+            ColourblindPalette = SE.Runtime.App.GameSettings.TeamColours == 1;   // UI: Settings › Interface › Team colours
             var w = Welcome;
             if (w != null)
             {
@@ -332,7 +353,7 @@ namespace SE.Runtime.Session
             }
             softGeo = false;
             deferredGeometry.Clear();   // updates for the world being replaced
-            Objectives.Clear(); Pickups.Clear(); ActionPlan = null; Econ = null; Age = 0;
+            Objectives.Clear(); Pickups.Clear(); ActionPlan = null; Econ = null; Age = 0; StrategicMissiles = FalloutZones = null;
             ResetKeyed();
             Trenches =System.Array.Empty<TrenchRecord>(); Ruins = System.Array.Empty<RuinRecord>(); Battlefield = new BattlefieldState(); Weather = null;
             TrenchRevision++; RuinRevision++; BattlefieldRevision++; WeatherRevision++;
@@ -440,6 +461,8 @@ namespace SE.Runtime.Session
                 if (bf != null) Geometry(() => { Battlefield = bf; BattlefieldRevision++; World.ApplyImpacts(bf.Impacts, BeforeGeometryChange, DirtyChunks, DirtyCells); });
                 PartEnd(3);
                 Econ = s.Econ;
+                StrategicMissiles = s.StrategicMissiles; FalloutZones = s.FalloutZones; StrategicAt = UnityEngine.Time.time;   // nuke pass 2026-12-13
+                if (s.DamagedBridges != null) World.ApplyBridges(s.DamagedBridges, DirtyCells);   // roads art 2026-12-13: damaged bridge spans
                 ActionPlan = s.ActionPlan;
                 if (Econ != null) Age = ProtocolDecoder.Int(Econ["age"], Age);
                 if (s.Buildings != null) { Structures.ApplyBuildings(s.Buildings, World, DirtyCells); buildingsVersion = s.BuildingsVersion; }

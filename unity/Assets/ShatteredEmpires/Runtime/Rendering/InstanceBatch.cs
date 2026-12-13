@@ -45,6 +45,18 @@ namespace SE.Runtime.Rendering
     }
 
     /// <summary>
+    /// Shadow level of detail shared by a renderer's batches (scale phase 2): while <see cref="Enabled"/>, an instance
+    /// further than <c>sqrt(RadiusSq)</c> from <see cref="Eye"/> (Unity space) goes to its batch's far half, which is drawn
+    /// without casting shadows. Far units are a few pixels tall and their shadows were drawn in every cascade.
+    /// </summary>
+    public sealed class ShadowCut
+    {
+        public float3 Eye;
+        public float RadiusSq = float.PositiveInfinity;
+        public bool Enabled;
+    }
+
+    /// <summary>
     /// A procedurally instanced draw: one mesh, one material, a GPU buffer of instances uploaded only
     /// when the contents change, drawn with Graphics.RenderMeshPrimitives. Static batches keep base-image
     /// positions and are drawn at each world-wrap image that the camera can see.
@@ -79,7 +91,77 @@ namespace SE.Runtime.Rendering
         /// buildings and trees pop out at the screen edges.
         /// </summary>
         public static float CullMargin = .6f;
-        Bounds CullBounds { get { var b = Bounds; b.Expand(CullMargin * 2f + b.size.y * .1f); return b; } }
+        Bounds CullBounds { get { var b = AutoBounds ? TrackedBounds() : Bounds; b.Expand(CullMargin * 2f + b.size.y * .1f); return b; } }
+
+        /// <summary>
+        /// Scale phase 2: bounds follow the instances added since the last <see cref="Clear"/> (their translations, padded
+        /// by the mesh radius times the largest instance scale) instead of the fixed <see cref="Bounds"/>. Batches rebuilt
+        /// every frame (units) used 1e5 bounds, so the camera and every shadow cascade drew them wherever they were.
+        /// Only valid for batches filled through <see cref="Add"/> (not by writing <see cref="Data"/> directly).
+        /// </summary>
+        public bool AutoBounds;
+        float3 trackMin = new float3(float.MaxValue), trackMax = new float3(float.MinValue);
+        float trackScaleSq;
+        float meshRadius = -1f;
+        /// <summary>Optional shadow LOD (shared, see <see cref="SE.Runtime.Rendering.ShadowCut"/>); null: every instance casts as <see cref="Shadows"/> says.</summary>
+        public ShadowCut ShadowCut;
+        // the instances beyond the shadow cut, drawn by a second batch with shadows off (created on first use)
+        InstanceBatch far;
+        /// <summary>Instances in this batch including the far (no-shadow) half.</summary>
+        public int TotalCount => Count + (far != null ? far.Count : 0);
+
+        /// <summary>
+        /// Client phase 3: GPU-driven drawing (<see cref="GpuCulling"/>). With at least <see cref="GpuCulling.MinInstances"/>
+        /// instances, each drawn image runs a compute pass that frustum-tests every instance (sphere swept along the sun so
+        /// off-screen casters still shadow the screen), applies <see cref="MaxDistance"/>, picks a distance LOD from
+        /// <see cref="Lods"/> and sends instances past <see cref="NoShadowDistance"/> to lists drawn without shadows; the
+        /// lists are drawn with Graphics.RenderMeshIndirect. Worth it for big static batches (cities, field defences,
+        /// vegetation), where a batch's bounds are mostly off screen or far away. Off: <c>-perf-legacy gpucull</c>.
+        /// </summary>
+        public bool GpuCull;
+        /// <summary>GPU path: lower-detail meshes for LOD 1 and 2 (same material and instance layout; null entries ignored).</summary>
+        public Mesh[] Lods;
+        /// <summary>GPU path: distance from the logical eye where LOD 1 and LOD 2 start.</summary>
+        public float[] LodDistances;
+        /// <summary>GPU path: instances further than this from the logical eye are not drawn (0: no limit).</summary>
+        public float MaxDistance;
+        /// <summary>GPU path: instances further than this cast no shadow (0: all cast as <see cref="Shadows"/> says).</summary>
+        public float NoShadowDistance;
+        /// <summary>GPU path: how far a caster's shadow is swept for the frustum test (0: twice the instance radius).</summary>
+        public float CasterHeight;
+        GpuCullBuffers gpu;
+        int gpuShader = -1;
+        /// <summary>
+        /// True when <see cref="Draw"/> without a mesh override takes the GPU path this frame (it picks <see cref="Lods"/> per
+        /// instance); callers that otherwise swap a whole batch's mesh by distance pass no override then (B3, CityRenderer.Regions.cs).
+        /// </summary>
+        public bool GpuPath => GpuCull && Count >= GpuCulling.MinInstances && GpuCulling.Ready && GpuShader;
+        /// <summary>Only SE/InstancedLit (and materials copied from it) reads instances through the visible list.</summary>
+        bool GpuShader
+        {
+            get
+            {
+                if (gpuShader < 0)
+                    gpuShader = Material != null && RenderResources.Instanced != null && Material.shader == RenderResources.Instanced.shader ? 1 : 0;
+                return gpuShader == 1;
+            }
+        }
+
+        Bounds TrackedBounds()
+        {
+            if (Count == 0 || trackMin.x > trackMax.x) return Bounds;
+            if (meshRadius < 0f) meshRadius = MeshRadius(Mesh);
+            float pad = meshRadius * math.sqrt(trackScaleSq);
+            float3 c = (trackMin + trackMax) * .5f, s = trackMax - trackMin + 2f * pad;
+            return new Bounds(new Vector3(c.x, c.y, c.z), new Vector3(s.x, s.y, s.z));
+        }
+
+        static float MeshRadius(Mesh mesh)
+        {
+            if (mesh == null) return 1f;
+            var b = mesh.bounds;
+            return b.center.magnitude + b.extents.magnitude;
+        }
         public ShadowCastingMode Shadows = ShadowCastingMode.On;
         public bool ReceiveShadows = true;
         /// <summary>
@@ -102,14 +184,97 @@ namespace SE.Runtime.Rendering
             initialCapacity = Math.Max(16, capacity);
         }
 
-        public void Clear() { Count = 0; dirty = true; }
+        /// <summary>Client phase 3: bumped whenever the contents may have changed (Clear, Add, MarkDirty, Append); merged
+        /// region batches (CityRenderer.Regions.cs) compare it to know when to re-gather.</summary>
+        public int Version;
+        /// <summary>Optional shared change counter, bumped with <see cref="Version"/> (CityRenderer: one for all cell batches, so
+        /// unchanged regions skip re-hashing their members).</summary>
+        public System.Runtime.CompilerServices.StrongBox<int> Sink;
+        void Bump() { Version++; if (Sink != null) Sink.Value++; }
+
+        /// <summary>Append another batch's instances (same mesh and instance layout; its far half is not included).</summary>
+        public void Append(InstanceBatch src)
+        {
+            if (src == null || src.Count == 0 || !src.data.IsCreated) return;
+            if (!data.IsCreated) data = new NativeArray<InstanceData>(Math.Max(initialCapacity, src.Count), Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+            if (Count + src.Count > data.Length) Grow(Math.Max(data.Length * 2, Count + src.Count));
+            NativeArray<InstanceData>.Copy(src.data, 0, data, Count, src.Count);
+            Count += src.Count;
+            dirty = true; Bump();
+        }
+
+        public void Clear()
+        {
+            Count = 0; dirty = true; Bump();
+            trackMin = new float3(float.MaxValue); trackMax = new float3(float.MinValue); trackScaleSq = 0f;
+            if (far != null) { far.AutoBounds = AutoBounds; far.Bounds = Bounds; far.Clear(); }
+        }
 
         public void Add(in InstanceData d)
+        {
+            var cut = ShadowCut;
+            if (cut != null && cut.Enabled && Shadows != ShadowCastingMode.Off)
+            {
+                float dx = d.Row0.w - cut.Eye.x, dy = d.Row1.w - cut.Eye.y, dz = d.Row2.w - cut.Eye.z;
+                if (dx * dx + dy * dy + dz * dz > cut.RadiusSq)
+                {
+                    FarHalf().AddLocal(d);
+                    return;
+                }
+            }
+            AddLocal(d);
+        }
+
+        /// <summary>
+        /// The batch's no-shadow far half (the shadow cut's instances beyond its radius), created on first use. Bulk emitters
+        /// (UnitRenderer.Emit.cs) split by the cut themselves and append each half directly.
+        /// </summary>
+        public InstanceBatch FarHalf()
+        {
+            far ??= new InstanceBatch(Mesh, Material, initialCapacity)
+            {
+                Buffering = Buffering, Shadows = ShadowCastingMode.Off, ReceiveShadows = ReceiveShadows, AutoBounds = AutoBounds, Bounds = Bounds,
+                GpuCull = GpuCull, Lods = Lods, LodDistances = LodDistances, MaxDistance = MaxDistance,   // client phase 3: the far half keeps the GPU LODs
+            };
+            return far;
+        }
+
+        /// <summary>
+        /// Client phase 3 (B1): append <paramref name="count"/> ready-made instances from <paramref name="src"/> (one memcpy;
+        /// no shadow cut: the caller sends the far half to <see cref="FarHalf"/>). <paramref name="min"/> / <paramref name="max"/>
+        /// bound their translations and <paramref name="scaleSq"/> is their largest squared Frobenius norm (the same tracking
+        /// <see cref="Add"/> does per instance), merged into the <see cref="AutoBounds"/> state.
+        /// </summary>
+        public void AppendRange(NativeArray<InstanceData> src, int start, int count, float3 min, float3 max, float scaleSq)
+        {
+            if (count <= 0 || !src.IsCreated) return;
+            if (!data.IsCreated) data = new NativeArray<InstanceData>(Math.Max(initialCapacity, count), Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+            if (Count + count > data.Length) Grow(Math.Max(data.Length * 2, Count + count));
+            NativeArray<InstanceData>.Copy(src, start, data, Count, count);
+            Count += count;
+            dirty = true; Bump();
+            if (AutoBounds)
+            {
+                trackMin = math.min(trackMin, min); trackMax = math.max(trackMax, max);
+                if (scaleSq > trackScaleSq) trackScaleSq = scaleSq;
+            }
+        }
+
+        void AddLocal(in InstanceData d)
         {
             if (!data.IsCreated) data = new NativeArray<InstanceData>(initialCapacity, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
             if (Count >= data.Length) Grow(data.Length * 2);
             data[Count++] = d;
+            Bump();
             dirty = true;
+            if (AutoBounds)
+            {
+                var p = new float3(d.Row0.w, d.Row1.w, d.Row2.w);
+                trackMin = math.min(trackMin, p); trackMax = math.max(trackMax, p);
+                // squared Frobenius norm of the 3x3 part: never less than the largest axis scale squared
+                float s = math.lengthsq(d.Row0.xyz) + math.lengthsq(d.Row1.xyz) + math.lengthsq(d.Row2.xyz);
+                if (s > trackScaleSq) trackScaleSq = s;
+            }
         }
 
         public void Grow(int capacity)
@@ -122,10 +287,11 @@ namespace SE.Runtime.Rendering
             data = next;
         }
 
-        public void MarkDirty() => dirty = true;
+        public void MarkDirty() { dirty = true; Bump(); }
 
         public void Upload()
         {
+            far?.Upload();
             if (!dirty) return;
             dirty = false;
             if (Count == 0) return;
@@ -150,9 +316,13 @@ namespace SE.Runtime.Rendering
         /// <summary>Draw once at the given wrap-image offset (instances already in the right image).</summary>
         public void Draw(float imageOffset = 0f, int block = 0, int layer = 0, Mesh meshOverride = null)
         {
+            if (far != null && far.Count > 0) far.Draw(imageOffset, block, layer, meshOverride);
             if (Count == 0) return;
             Upload();
             if (buffer == null) return;
+            // a batch whose model failed to load (a renamed or missing mesh) draws nothing instead of throwing every frame
+            if ((meshOverride != null ? meshOverride : Mesh) == null) return;
+            if (GpuCull && meshOverride == null && Count >= GpuCulling.MinInstances && GpuCulling.Ready && GpuShader && DrawGpu(imageOffset, layer)) return;
             var mpb = blocks[block];
             mpb.SetVector(ImageOffsetId, new Vector4(imageOffset, 0, 0, 0));
             var b = CullBounds;
@@ -168,12 +338,80 @@ namespace SE.Runtime.Rendering
             Graphics.RenderMeshPrimitives(rp, meshOverride != null ? meshOverride : Mesh, 0, Count);
         }
 
+        /// <summary>
+        /// The GPU path of <see cref="Draw"/> for one image: cull into this frame's next slot and draw its lists indirectly.
+        /// False when every slot is taken this frame (the caller draws on the CPU path instead).
+        /// </summary>
+        bool DrawGpu(float imageOffset, int layer)
+        {
+            var g = gpu ??= new GpuCullBuffers();
+            int frame = Time.frameCount;
+            if (g.Frame != frame) { g.Frame = frame; g.Used = 0; }
+            if (g.Used >= GpuCulling.MaxSlots) return false;
+            // LOD meshes: LOD 0 is the batch's own mesh
+            int lods = 0;
+            g.Meshes[lods++] = Mesh;
+            if (Lods != null)
+                for (int k = 0; k < Lods.Length && lods < GpuCulling.MaxLods; k++)
+                    if (Lods[k] != null) g.Meshes[lods++] = Lods[k];
+            bool split = NoShadowDistance > 0f && Shadows != ShadowCastingMode.Off;
+            int lists = lods * (split ? 2 : 1);
+            if (g.Cap < Count)
+            {
+                // grow only before this frame's first draw: earlier slots' lists are still queued for rendering
+                if (g.Used > 0) return false;
+                g.ReleaseVisible();
+                g.Cap = Mathf.NextPowerOfTwo(Count);
+            }
+            int slot = g.Used++;
+            ref var vis = ref g.Visible[slot];
+            vis ??= new GraphicsBuffer(GraphicsBuffer.Target.Structured, GpuCulling.MaxLists * g.Cap, 4);
+            ref var args = ref g.Args[slot];
+            // 5 uints per list (IndirectDrawIndexedArgs), written by the compute pass through a typed uint view (SECull.compute: IndirectArguments | Raw failed to create its views)
+            args ??= new GraphicsBuffer(GraphicsBuffer.Target.IndirectArguments, GpuCulling.MaxLists * 5, 4);
+            for (int k = 0; k < lists; k++)
+            {
+                var m = g.Meshes[k % lods];
+                GpuCulling.LodArgs[k] = new Vector4(m.GetIndexCount(0), m.GetIndexStart(0), m.GetBaseVertex(0), 0f);
+            }
+            var mb = Mesh.bounds;
+            var shape = new Vector4(mb.center.x, mb.center.y, mb.center.z, mb.extents.magnitude);
+            const float Far = 1e30f;
+            var ranges = new Vector4(MaxDistance > 0f ? MaxDistance * MaxDistance : Far, split ? NoShadowDistance * NoShadowDistance : Far,
+                lods, Shadows != ShadowCastingMode.Off && GpuCulling.ShadowSweep ? 1f : 0f);
+            float l0 = LodDistances != null && LodDistances.Length > 0 ? LodDistances[0] : Far;
+            float l1 = LodDistances != null && LodDistances.Length > 1 ? LodDistances[1] : Far;
+            var lodDistSq = new Vector4(l0 < Far ? l0 * l0 : Far, l1 < Far ? l1 * l1 : Far, 0f, 0f);
+            GpuCulling.Dispatch(buffer, Count, vis, args, g.Cap, lists, shape, ranges, lodDistSq, imageOffset, CasterHeight, CullMargin);
+            var b = CullBounds;
+            b.center += new Vector3(imageOffset, 0, 0);
+            for (int k = 0; k < lists; k++)
+            {
+                var mpb = g.Block(slot, k);
+                mpb.SetBuffer(InstancesId, buffer);
+                mpb.SetBuffer(GpuCulling.DrawVisibleId, vis);
+                mpb.SetVector(GpuCulling.DrawVisibleParamsId, new Vector4(1f, k * g.Cap, 0f, 0f));
+                mpb.SetVector(ImageOffsetId, new Vector4(imageOffset, 0, 0, 0));
+                var rp = new RenderParams(Material)
+                {
+                    worldBounds = b,
+                    matProps = mpb,
+                    shadowCastingMode = k >= lods ? ShadowCastingMode.Off : Shadows,
+                    receiveShadows = ReceiveShadows,
+                    layer = layer,
+                };
+                Graphics.RenderMeshIndirect(rp, g.Meshes[k % lods], args, 1, k);
+            }
+            return true;
+        }
+
         /// <summary>Draw at every world-wrap image of this batch that intersects the frustum.</summary>
         public void DrawImages(WrapImages images) => DrawImages(images, null);
 
         /// <summary>Draw at every visible world-wrap image with another mesh for the same instances (a level of detail).</summary>
         public void DrawImages(WrapImages images, Mesh meshOverride)
         {
+            if (far != null && far.Count > 0) far.DrawImages(images, meshOverride);
             if (Count == 0) return;
             int n = images.For(CullBounds, out float a, out float b, out float c);
             if (n > 0) Draw(a, 0, 0, meshOverride);
@@ -183,6 +421,10 @@ namespace SE.Runtime.Rendering
 
         public void Dispose()
         {
+            far?.Dispose();
+            far = null;
+            gpu?.Release();
+            gpu = null;
             if (buffers != null) foreach (var b in buffers) b?.Release();
             buffers = null;
             buffer = null;
@@ -210,6 +452,7 @@ namespace SE.Runtime.Rendering
             Period = period; Wrap = wrap;
             CameraX = ViewLod.EyeOr(cam).x;   // the logical eye: the telephoto camera itself stands far back
             GeometryUtility.CalculateFrustumPlanes(cam, planes);
+            GpuCulling.SetView(planes, ViewLod.EyeOr(cam));   // client phase 3: this frame's view for GPU-culled batches
         }
 
         public bool Visible(Bounds b) => GeometryUtility.TestPlanesAABB(planes, b);

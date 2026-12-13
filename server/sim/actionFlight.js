@@ -1,39 +1,73 @@
 // Flight for the action RTS: authoritative and deterministic (fixed DT, no randomness).
 //
-// Fixed-wing aircraft (the Warthog and the bomber) never stop in the air and never snap their
-// heading. They fly at speed with a turn rate that is limited by their turning radius and that
-// itself changes smoothly (they roll into and out of turns), so every change of direction is a wide,
-// banked curve. With nothing to do they loiter on a wide orbit. They attack in runs:
+// Fixed-wing aircraft (the Warthog and the bomber), flight model of the air-movement pass (2026-12-12):
+//  - Turns are banked. The bank is limited (Warthog 55°, bomber 46°) and the turn rate it gives is
+//    AIR_G * tan(bank) / airspeed, so a slow aircraft turns tighter and a fast one wider; below its corner
+//    speed the wing has less lift to spare and the turn opens up again. The turn rate itself changes at the
+//    roll rate, and the heading controller rolls out early enough never to overshoot (no S-turns).
+//  - Energy: airspeed and altitude trade (dv = -AIR_G * climb rate / v * dt). A dive gains speed, a
+//    climb-out bleeds it; the throttle only slowly pulls the airspeed back to what the phase wants.
+//  - Climb and descent are limited by a flight-path angle (and, climbing, by spare thrust), and the climb
+//    rate changes at a pitch rate: the nose comes up and over instead of the altitude stepping.
+//  - Takeoff: a ground roll with nose-wheel steering until rotation speed, then a wings-level climb-out.
+//  - Landing ('return'): a glide slope down to the landing spot at approach speed, a flare that slows the
+//    sink just above the ground, touchdown, and a braking roll on the ground (see rollout).
+//  - On station the aircraft flies its racetrack at loiter speed, and waypoints are flown by: it starts
+//    the turn onto the next leg a turn radius early instead of overshooting the point and swinging back.
+//  - Attack runs:
+//      run        -> hold the attack line (cross-track guidance), dive along a line that bottoms out at the run altitude
+//                    where the gun window opens; the Warthog fires a one-second cannon burst whose impacts
+//                    walk along its ground track through the target, the bomber releases as it passes over
+//      pull-out   -> once the burst is over the aircraft pulls up and climbs back to cruise
+//      extend     -> carry on straight past the target, climbing out (and bleeding speed)
+//      reposition -> a hard banked turn back (alternating sides) until the nose is on the target; the new
+//                    attack line is laid from where it rolls out, and the loop repeats until the target dies
 //
-//   reposition -> fly to an initial point well short of the target, on the chosen attack heading
-//   run        -> line up on the attack line (cross-track guidance) and fly it straight over the
-//                 target; the Warthog fires a one-second cannon burst whose impacts walk along its
-//                 ground track through the target, the bomber releases as it passes over
-//   extend     -> carry on straight past the target, climbing out
-//   reposition -> swing round onto a new attack heading (offset from the reciprocal, alternating
-//                 sides as geometry suits) and come again until the target is destroyed
-//
-// Helicopters and drones steer their velocity with limited acceleration: they speed up and slow
-// down smoothly, brake on arrival and curve between headings instead of turning on the spot.
+// Helicopters and drones fly a velocity with momentum: they accelerate along their path and brake into a
+// hover, and the sideways (turning) acceleration is limited like a banked turn, so a hard turn at speed is a
+// wide curve and the craft slows down for it. They lift off vertically before nosing over, and on landing
+// they come to a hover over the pad, then let down gently.
 import { DT, H } from './constants.js';
 import { WEAPON_KEYS } from './weapons.js';
 import { ACTION_UNITS } from './actionDefinitions.js';
 import { distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
 import { emit } from './combat.js';
 
-// radius: tightest turn (world units); roll: how fast the turn rate may change (rad/s^2);
-// cruise / runAlt: altitudes; runSpeed: fraction of cruise speed held on the attack line;
-// loiter: orbit radius when idle
+/** Gravity of the flight model (map units/s²): bank b gives turn rate AIR_G * tan(b) / airspeed (client: PROTOCOL.md §6). */
+export const AIR_G = 4;
+// Energy exchange (map units/s²): airspeed changes by -AIR_ENERGY * climb rate / airspeed. Softer than AIR_G, so a
+// glide slope can still be flown at approach speed and a strafing dive gains ~15% speed, not ~25%.
+const AIR_ENERGY = 2.5;
+const GROUND = .045;         // altitude of an aircraft on the ground
+
+// bank: steepest bank (rad); roll: how fast the turn rate may change (rad/s²); pitch: how fast the climb rate
+// may change (units/s²); climb / dive: steepest flight-path climb / dive (fraction of airspeed); cruise / runAlt:
+// altitudes; runSpeed: share of top speed on the attack line; loiter: station circle radius, flown at
+// loiterSpeed; rotate: lift-off speed and approach: landing speed (share of top speed); thrust / drag: most the
+// throttle and speed brakes can change the airspeed (share of top speed per second); glide: glide-slope
+// gradient; diveSlope: the dive line onto the run altitude.
 const FLIGHT = {
-  fighter: { radius: 1.45, roll: 3.0, cruise: 1.25, runAlt: .52, runSpeed: .9, loiter: 2.0 },
-  bomber: { radius: 2.0, roll: 2.0, cruise: 2.6, runAlt: 2.25, runSpeed: 1, loiter: 2.6 },
+  fighter: { bank: .96, roll: 1.5, pitch: 1.1, climb: .3, dive: .42, cruise: 1.25, runAlt: .52, runSpeed: .9, loiter: 3.0,
+    loiterSpeed: .85, rotate: .5, approach: .6, thrust: .45, drag: .3, glide: .17, diveSlope: .3 },
+  bomber: { bank: .8, roll: .9, pitch: .7, climb: .2, dive: .26, cruise: 2.6, runAlt: 2.25, runSpeed: 1, loiter: 3.8,
+    loiterSpeed: .85, rotate: .5, approach: .6, thrust: .35, drag: .25, glide: .2, diveSlope: .15 },
 };
+for (const f of Object.values(FLIGHT)) f.lift = AIR_G * Math.tan(f.bank);   // most sideways acceleration (map units/s²)
 export const isFixedWing = (type) => Object.hasOwn(FLIGHT, type);
+/** Racetrack turn radius for this fixed-wing type on station (actionAir.stationPath), or 0. */
+export const loiterRadius = (type) => FLIGHT[type]?.loiter || 0;
+// Station racetracks: half the straight leg by type, scaled by mission (actionAir.stationPath lays the same oval
+// out as waypoints for the route preview; the jet itself flies the oval by guidance, see ovalHeading).
+const ORBIT_HALF = { fighter: 3.2, bomber: 3.6 };
+const KIND_SCALE = { scout: 1.3, intercept: 1.15, support: .9, patrol: 1, orbit: 1, route: 1 };
+/** {half, radius} of the station racetrack this fixed-wing type flies for an order kind. */
+export function racetrackSize(type, kind) {
+  const s = KIND_SCALE[kind] ?? 1;
+  return { half: (ORBIT_HALF[type] || 3) * s, radius: loiterRadius(type) * s };
+}
 
 const RUN_IN = 3.2;          // the run must be lined up this far short of the target
-const IP_EXTRA = 2.4;        // the initial point sits this much further out
-const EXTEND = 3.0;          // distance flown past the target before turning back
-const REATTACK = .5;         // new attack heading: the reciprocal, offset by this much (rad)
+const EXTEND = 4.5;          // distance flown past the target before turning back
 const GUN_OPEN = 2.5, GUN_CLOSE = .6;   // the cannon opens fire between these distances short of the target
 const BURST_TICKS = 10;      // one-second burst
 const IMPACT_BEFORE = .85, IMPACT_AFTER = .6;   // the walk of impacts around the target, along the track
@@ -48,7 +82,7 @@ const norm = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const turn = (from, to, max) => norm(from + clamp(angleDelta(from, to), -max, max));
 
 function climb(u, target, up = .055, down = .075) {
-  u.altitude = Math.max(.045, (u.altitude || 0) + clamp((target - (u.altitude || 0)) * .12, -down, up));
+  u.altitude = Math.max(GROUND, (u.altitude || 0) + clamp((target - (u.altitude || 0)) * .12, -down, up));
 }
 
 // Stop at the end of a route without losing airspeed or heading (stopUnit zeroes both).
@@ -58,6 +92,10 @@ function settle(game, u, stopUnit) {
   stopUnit(game, u, true);
   u.yaw = yaw;
 }
+
+// A rate that reaches `err` without overshoot when it may change by at most `acc` per second: the
+// time-optimal approach, softened (gain) near the end and capped at `max`.
+const approachRate = (err, acc, gain, max) => Math.sign(err) * Math.min(max, Math.abs(err) * gain, Math.sqrt(2 * acc * Math.abs(err)) * .85);
 
 // ------------------------------------------------------------------ motion
 
@@ -81,7 +119,63 @@ function steer(u, p, radius) {
 function orbit(u, c, R, dir) {
   const fx = dxBetween(c.x, u.x), fz = u.z - c.z, r = Math.hypot(fx, fz);
   if (r < 1e-6) return 0;
-  return angleDelta(u.yaw, Math.atan2(fx, fz) + dir * (Math.PI / 2 + Math.atan((r - R) * 1.1)));
+  guideK = dir / Math.max(r, R * .6);
+  return angleDelta(u.yaw, Math.atan2(fx, fz) + dir * (Math.PI / 2 + Math.atan((r - R) * .5)));
+}
+
+// The racetrack of the station the aircraft is ordered to hold, or null: a station mission once its axis is set
+// (actionAir.stationPath), or a patrol between one or two waypoints. {x, z, axis, half, radius}.
+function stationOval(u) {
+  const o = u.airOrder;
+  if (!o) return null;
+  if (o.kind === 'route') {
+    const r = o.route;
+    if (r?.length === 2) {
+      const dx = dxBetween(r[0].x, r[1].x), dz = r[1].z - r[0].z;
+      return { x: r[0].x + dx / 2, z: r[0].z + dz / 2, axis: Math.atan2(dx, dz), half: Math.hypot(dx, dz) / 2, radius: loiterRadius(u.type) * .85 };
+    }
+    if (r?.length !== 1 || o.axis == null) return null;
+    return { x: r[0].x, z: r[0].z, axis: o.axis, ...racetrackSize(u.type, 'patrol') };
+  }
+  if (!o.point || o.axis == null || !ORBIT_ORDERS.has(o.kind)) return null;
+  return { x: o.point.x, z: o.point.z, axis: o.axis, ...racetrackSize(u.type, o.kind) };
+}
+
+// Heading that flies the oval (the same circulation as actionAir.racetrack: out along the axis on the +perp side):
+// tangent to it, turned in or out by how far off it the aircraft is. Also returns the distance off it.
+function ovalHeading(u, ov, lead) {
+  const ax = Math.sin(ov.axis), az = Math.cos(ov.axis);
+  const rx = dxBetween(ov.x, u.x), rz = u.z - ov.z;
+  const a = rx * ax + rz * az, c = rx * az - rz * ax;
+  const na = a - clamp(a, -ov.half, ov.half), r = Math.hypot(na, c) || 1e-6;
+  const k = -clamp((r - ov.radius) * .5, -1.6, 1.6);
+  const da = c / r + na / r * k, dc = -na / r + c / r * k;
+  ovalOff = r - ov.radius;
+  // the arcs turn left (this circulation); the curvature is read `lead` ahead (out along the axis on the +perp
+  // side, back on the other), so the roll into and out of each end starts early and is centred on the joint
+  guideK = Math.abs(a + (c >= 0 ? lead : -lead)) > ov.half ? -1 / ov.radius : 0;
+  return Math.atan2(da * ax + dc * az, da * az - dc * ax);
+}
+// set by the guidance above: distance off the oval, and the curvature of the path being flown (1/radius, + right)
+let ovalOff = 0, guideK = 0;
+
+// Whether the turn onto the leg after q (to next) should start now, for a turn of radius r.
+function flyBy(u, q, next, r) {
+  const dx = dxBetween(u.x, q.x), dz = q.z - u.z, d = Math.hypot(dx, dz);
+  const change = Math.abs(angleDelta(Math.atan2(dx, dz), Math.atan2(dxBetween(q.x, next.x), next.z - q.z)));
+  return d < r * Math.tan(Math.min(change, 2.2) / 2);
+}
+
+// Whether a fixed-wing aircraft is done with waypoint q (next: the one after it, r: its turn radius).
+// Waypoints are flown by: the turn onto the next leg starts r * tan(half the course change) short of q.
+function passed(u, q, next, r) {
+  const dx = dxBetween(u.x, q.x), dz = q.z - u.z, d = Math.hypot(dx, dz);
+  if (d < Math.max(.3, u.airspeed * DT * 1.6)) return true;
+  const bearing = Math.atan2(dx, dz);
+  if (d < 1.1 && Math.abs(angleDelta(u.yaw, bearing)) > 1.6) return true;   // abeam or behind: it went by
+  if (!next) return false;
+  const change = Math.abs(angleDelta(bearing, Math.atan2(dxBetween(q.x, next.x), next.z - q.z)));
+  return d < r * Math.tan(Math.min(change, 2.2) / 2);
 }
 
 // Position relative to the attack line through the target: s along the attack heading (negative
@@ -90,105 +184,206 @@ export function runFrame(u, run) {
   const px = dxBetween(run.tx, u.x), pz = u.z - run.tz, sh = Math.sin(run.h), ch = Math.cos(run.h);
   return { s: px * sh + pz * ch, ct: px * ch - pz * sh };
 }
-const entryPoint = (run) => ({ x: wrapX(run.tx - Math.sin(run.h) * (RUN_IN + IP_EXTRA)), z: run.tz - Math.cos(run.h) * (RUN_IN + IP_EXTRA) });
+
+/** Most turn rate at airspeed v (rad/s): the banked-turn limit, with less lift to spare below the corner speed. */
+function turnLimit(spec, pace, v) {
+  const corner = pace * .75, k = v < corner ? (v / corner) ** 2 : 1;
+  return spec.lift * Math.max(.15, k) / Math.max(v, .3);
+}
 
 function fixedWing(game, u, pace, spec, stopUnit) {
-  u.airspeed ??= u.speed || 0;
-  if (u.grounded) {
-    u.airspeed = 0; u.turnRate = 0; u.vx = u.vz = u.speed = 0;
-    climb(u, .045);
-    return;
-  }
-  const radius = spec.radius * 1.1;
-  let err = 0, want = pace, alt = spec.cruise;
+  // spawned aloft (from a headquarters or a scenario) it is already flying; on a pad it starts from rest
+  if (u.airspeed == null) u.airspeed = (u.altitude || 0) > .2 ? pace * .8 : 0;
+  if (u.vy == null) u.vy = 0;
+  u.turnRate ||= 0;
+  if (u.grounded) { rollout(u, pace); return; }
+  const v = u.airspeed, alt0 = u.altitude || 0, vrot = spec.rotate * pace;
+  const rolling = alt0 <= GROUND + .002 && v < vrot;   // on the ground below lift-off speed
+  let wMax = turnLimit(spec, pace, v);
+  const r = v / wMax;   // tightest turn radius now
+  let err = 0, want = pace, alt = spec.cruise, station = false, final = false, oval, sink = 0;
+  guideK = 0;
   const run = u.run;
   if (run) {
+    const px = dxBetween(run.tx, u.x), pz = u.z - run.tz, sh = Math.sin(run.h), ch = Math.cos(run.h);
+    const s = px * sh + pz * ch;
     if (run.phase === 'run') {
-      const { ct } = runFrame(u, run);
-      err = angleDelta(u.yaw, run.h - clamp(ct * 1.3, -.9, .9));
-      alt = spec.runAlt; want = pace * spec.runSpeed;
+      err = angleDelta(u.yaw, run.h - clamp((px * ch - pz * sh) * 1.3, -.9, .9));
+      want = pace * spec.runSpeed;
+      // the dive: a line down onto the run altitude where the gun window opens; pull out once the pass is fired
+      const pulled = s > -GUN_CLOSE && !run.burst || s > .2;
+      const line = Math.min(spec.cruise, spec.runAlt + Math.max(0, -s - GUN_OPEN) * spec.diveSlope);
+      // (the dive waits until the aircraft is lined up: it holds its height while still turning onto the line)
+      alt = pulled ? spec.cruise : Math.abs(angleDelta(u.yaw, run.h)) < .6 ? line : Math.max(line, Math.min(alt0, spec.cruise));
     } else if (run.phase === 'extend') err = angleDelta(u.yaw, run.h);
-    else err = steer(u, entryPoint(run), radius);
+    else {
+      // reposition: turn round toward the target, committed to one side while it is behind
+      err = angleDelta(u.yaw, Math.atan2(dxBetween(u.x, run.tx), run.tz - u.z));
+      if (Math.abs(err) > 2.2) err = (run.side || 1) * Math.PI;
+    }
+  } else if ((oval = stationOval(u))) {
+    // on station: fly the racetrack itself (the waypoints are only the preview; passed ones are dropped)
+    err = angleDelta(u.yaw, ovalHeading(u, oval, v * v / (oval.radius * 2 * spec.roll)));
+    station = ovalOff < oval.radius * .6;
+    want = station ? pace * spec.loiterSpeed : pace;
+    if (u.goal) {
+      let p = u.path[0];
+      while (p && distance(u, p) < .9) { u.path.shift(); p = u.path[0]; }
+      if (!p) settle(game, u, stopUnit);
+    }
   } else if (u.goal) {
     let p = u.path[0] || u.goal;
-    const reached = (q) => {
-      const d = distance(u, q);
-      return d < Math.max(.3, u.airspeed * DT * 1.6) || d < 1.1 && Math.abs(angleDelta(u.yaw, Math.atan2(dxBetween(u.x, q.x), q.z - u.z))) > 1.6;
-    };
-    while (p && reached(p)) { u.path.shift(); p = u.path[0]; }
+    const radius = ORBIT_ORDERS.has(u.airOrder?.kind) ? Math.max(r, spec.loiter) : r * 1.15;
+    // the landing spot is only reached on the ground (or just above it): passing it high is a go-around
+    const landing = u.airOrder?.kind === 'return';
+    while (p && (landing && u.path.length <= 1 ? alt0 < .14 && distance(u, p) < Math.max(.45, v * DT * 1.6) : passed(u, p, u.path[1], radius))) { u.path.shift(); p = u.path[0]; }
     if (!p) {
       const goal = u.goal;
       settle(game, u, stopUnit);
       if (!u.goal) u.anchor = { x: goal.x, z: goal.z };
       p = u.goal ? u.path[0] || u.goal : null;
     }
+    const kind = u.airOrder?.kind;
     if (p) {
-      err = steer(u, p, radius);
-      // on finals for its airfield: slow down and descend so the landing is not a stop from cruise
-      if (u.airOrder?.kind === 'return' && u.path.length <= 1 && distance(u, p) < 2.6) { want = pace * .5; alt = .35; }
-    } else err = orbit(u, u.anchor, spec.loiter, u.id % 2 ? 1 : -1);
+      err = steer(u, p, r);
+      if (kind === 'return' && u.path.length <= 1) {
+        // finals: down the glide slope to the landing spot, slowing to approach speed
+        final = true;
+        const d = distance(u, p);
+        alt = Math.min(spec.cruise, GROUND + Math.max(0, d - .4) * spec.glide);
+        // on the slope the sink follows the closing speed (feed-forward), the controller trims the rest
+        if (alt < spec.cruise && d > .4) sink = spec.glide * v * Math.max(0, Math.cos(angleDelta(u.yaw, Math.atan2(dxBetween(u.x, p.x), p.z - u.z))));
+        want = pace * (spec.approach + (spec.loiterSpeed - spec.approach) * clamp((d - 3) / 5, 0, 1));
+      } else if (ORBIT_ORDERS.has(kind)) { want = pace * spec.loiterSpeed; station = true; }
+    } else { err = orbit(u, u.anchor, spec.loiter, u.id % 2 ? 1 : -1); want = pace * spec.loiterSpeed; station = true; }
   } else {
     if (!u.anchor) u.anchor = { x: wrapX(u.x + Math.sin(u.yaw) * 1.2), z: u.z + Math.cos(u.yaw) * 1.2 };
     err = orbit(u, u.anchor, spec.loiter, u.id % 2 ? 1 : -1);
+    want = pace * spec.loiterSpeed; station = true;
   }
   // never fly off the top or bottom of the map: turn back toward its middle
   const ahead = tileAt(wrapX(u.x + Math.sin(u.yaw) * .9), u.z + Math.cos(u.yaw) * .9);
-  if (ahead < 0) err = angleDelta(u.yaw, u.z < H * .75 ? 0 : Math.PI);
-  // airspeed eases toward what the phase wants (a takeoff run from a standstill included)
-  u.airspeed += clamp(want - u.airspeed, -pace * .5 * DT, pace * .7 * DT);
-  // the turn rate is capped by speed / radius and changes at the roll rate: banked, never snapped
-  const maxTurn = Math.max(.15, u.airspeed / spec.radius);
-  const rate = clamp(err * 2.2, -maxTurn, maxTurn);
-  u.turnRate = clamp((u.turnRate || 0) + clamp(rate - (u.turnRate || 0), -spec.roll * DT, spec.roll * DT), -maxTurn, maxTurn);
-  u.yaw = norm(u.yaw + u.turnRate * DT);
-  const step = u.airspeed * DT, sx = Math.sin(u.yaw) * step, sz = Math.cos(u.yaw) * step;
+  if (ahead < 0) { err = angleDelta(u.yaw, u.z < H * .75 ? 0 : Math.PI); station = false; }
+
+  // ---- vertical: the climb rate eases toward what closes the altitude gap, within the flight-path limits
+  let vyWant;
+  if (rolling) vyWant = 0;
+  else {
+    const up = Math.min(v * spec.climb, spec.thrust * pace * .6 * v / AIR_ENERGY);   // a climb may use 60% of the thrust
+    vyWant = approachRate(alt - alt0, spec.pitch, 1.6, Infinity) - sink;
+    vyWant = clamp(vyWant, -v * spec.dive, up);
+    if (v < vrot * .9) vyWant = Math.min(vyWant, -(vrot * .9 - v) * .5);   // too slow to hold height: nose down
+    if (final && alt0 < .2) vyWant = Math.max(vyWant, -.18 - (alt0 - GROUND) * 1.2);   // the flare
+  }
+  u.vy += clamp(vyWant - u.vy, -spec.pitch * DT, spec.pitch * DT);
+  u.altitude = alt0 + u.vy * DT;
+  if (u.altitude <= GROUND) { u.altitude = GROUND; if (u.vy < 0) u.vy = 0; }
+
+  // ---- energy: the throttle (or speed brakes) pull toward the wanted airspeed; climbing costs speed, diving buys it
+  // (on finals the speed brakes and flaps are out: it slows harder)
+  const throttle = final ? clamp((want - v) * 2, -spec.drag * pace * 1.8, spec.thrust * pace) : clamp((want - v) * .8, -spec.drag * pace, spec.thrust * pace);
+  const gravity = alt0 > GROUND + .002 ? -AIR_ENERGY * u.vy / Math.max(v, .5) : 0;
+  u.airspeed = Math.max(0, v + (throttle + gravity) * DT);
+
+  // ---- turn: banked, never snapped; gentle on the ground roll, in the climb-out and on station
+  if (rolling) wMax = Math.min(wMax, .5);
+  else if (alt0 < .35 && u.vy > .05) wMax *= .4;
+  if (station) wMax = Math.min(wMax, v / (spec.loiter * .85));
+  // feed-forward the turn of the circle being flown, the controller trims the heading error on top
+  const rate = clamp(v * guideK + approachRate(err, spec.roll, 2.2, wMax), -wMax, wMax);
+  const tr = u.turnRate;
+  let next = tr + clamp(rate - tr, -spec.roll * DT, spec.roll * DT);
+  if (Math.abs(next) > wMax) next = Math.sign(next) * Math.max(wMax, Math.abs(tr) - spec.roll * DT * 2);
+  u.turnRate = next;
+  u.yaw = norm(u.yaw + next * DT);
+  step(u, u.airspeed);
+}
+
+// Move along the heading at speed v (map edges stop the move on that axis).
+function step(u, v) {
+  const d = v * DT, sx = Math.sin(u.yaw) * d, sz = Math.cos(u.yaw) * d;
   let nx = wrapX(u.x + sx), nz = u.z + sz, tile = tileAt(nx, nz);
   if (tile < 0) { nz = u.z; tile = tileAt(nx, nz); }
   if (tile < 0) { nx = u.x; tile = u.tile; }
   u.vx = dxBetween(u.x, nx) / DT; u.vz = (nz - u.z) / DT;
-  u.x = nx; u.z = nz; u.tile = tile; u.speed = u.airspeed;
-  climb(u, alt);
+  u.x = nx; u.z = nz; u.tile = tile; u.speed = v;
+}
+
+// On the ground after landing: touchdown (a late one settles the last of the height) and a braking roll.
+function rollout(u, pace) {
+  u.turnRate = 0; u.vy = 0;
+  u.altitude = Math.max(GROUND, (u.altitude || 0) - .035);
+  if (u.airspeed > 0) {
+    u.airspeed = Math.max(0, u.airspeed - pace * .65 * DT);
+    step(u, u.airspeed);
+  } else { u.airspeed = 0; u.vx = u.vz = u.speed = 0; }
 }
 
 function rotary(game, u, pace, stopUnit) {
   const heli = u.type === 'helicopter';
-  if (u.grounded) { u.fvx = u.fvz = 0; u.vx = u.vz = u.speed = 0; climb(u, .045, .082, .12); return; }
-  climb(u, heli ? .75 : 1.05, .082, .12);
-  const accel = pace * (heli ? .85 : 1.3);
+  const alt0 = u.altitude || 0;
+  if (u.grounded) {
+    // land: let down from the hover, slower in the last stretch
+    u.fvx = u.fvz = 0; u.vx = u.vz = u.speed = 0;
+    u.altitude = Math.max(GROUND, alt0 - (alt0 > .25 ? .045 : .022));
+    return;
+  }
+  climb(u, heli ? .75 : 1.05, .07, .1);
+  // forward and braking acceleration, and the sideways (turning) acceleration of a banked turn
+  const accel = pace * (heli ? .7 : 1.1), brake = pace * (heli ? .75 : 1.2), side = pace * (heli ? .55 : 1.1);
   let vx = u.fvx || 0, vz = u.fvz || 0, wx = 0, wz = 0;
+  const kind = u.airOrder?.kind, through = ORBIT_ORDERS.has(kind);
   if (u.goal) {
     // on station (patrol, scouting, support) the craft flies through its orbit points without braking
-    const through = ORBIT_ORDERS.has(u.airOrder?.kind);
+    // flown by: the curve onto the next leg starts early (the turn radius at this speed x tan(half the change))
+    const sp0 = Math.hypot(vx, vz), radius = sp0 * sp0 / side;
     let p = u.path[0];
-    while (p && distance(u, p) <= (u.path.length > 1 || through ? .3 : .05)) { u.path.shift(); p = u.path[0]; }
+    while (p && (distance(u, p) <= (u.path.length > 1 || through ? .3 : .05) || u.path.length > 1 && flyBy(u, p, u.path[1], radius))) { u.path.shift(); p = u.path[0]; }
     if (!p) { stopUnit(game, u, true); p = u.goal ? u.path[0] || u.goal : null; }
     if (p) {
       const dx = dxBetween(u.x, p.x), dz = p.z - u.z, d = Math.hypot(dx, dz) || 1;
-      const final = u.path.length <= 1 && !ORBIT_ORDERS.has(u.airOrder?.kind);
-      const speed = final ? Math.min(pace, Math.sqrt(2 * accel * .8 * Math.max(0, d - .02))) : ORBIT_ORDERS.has(u.airOrder?.kind) ? pace * .6 : pace;
+      const final = u.path.length <= 1 && !through;
+      let speed = final ? Math.min(pace, Math.sqrt(2 * brake * .8 * Math.max(0, d - .02))) : through ? pace * .6 : pace;
+      // slow down for a hard turn, so it is a tighter curve; lift off before nosing over
+      const sp = Math.hypot(vx, vz);
+      if (sp > pace * .3) speed *= clamp(1 - (Math.abs(angleDelta(Math.atan2(vx, vz), Math.atan2(dx, dz))) - .75) / 1.6, .35, 1);
+      // from a hover, the nose comes round toward the new heading before it really gets going
+      else speed = Math.min(speed, pace * (.3 + .7 * clamp(1.4 - Math.abs(angleDelta(u.yaw, Math.atan2(dx, dz))), 0, 1)));
+      if (alt0 < .25) speed = Math.min(speed, pace * .15);
       wx = dx / d * speed; wz = dz / d * speed;
     }
   }
-  // the velocity turns toward what is wanted with limited acceleration: curves, no snaps
+  // the velocity turns toward what is wanted: along-track and sideways acceleration limited separately
   let ax = wx - vx, az = wz - vz;
-  const a = Math.hypot(ax, az), max = accel * DT;
-  if (a > max) { ax *= max / a; az *= max / a; }
+  const sp = Math.hypot(vx, vz);
+  if (sp > .1) {
+    const tx = vx / sp, tz = vz / sp;
+    const at = clamp(ax * tx + az * tz, -brake * DT, accel * DT), an = clamp(az * tx - ax * tz, -side * DT, side * DT);
+    ax = tx * at - tz * an; az = tz * at + tx * an;
+  } else {
+    const a = Math.hypot(ax, az), max = accel * DT;
+    if (a > max) { ax *= max / a; az *= max / a; }
+  }
   vx += ax; vz += az;
   if (!u.goal && Math.hypot(vx, vz) < .01) vx = vz = 0;
   const nx = wrapX(u.x + vx * DT), nz = u.z + vz * DT, tile = tileAt(nx, nz);
   if (tile < 0) vx = vz = 0;
   else { u.x = nx; u.z = nz; u.tile = tile; }
   u.fvx = vx; u.fvz = vz; u.vx = vx; u.vz = vz;
-  const sp = Math.hypot(vx, vz);
-  u.speed = sp;
+  const v = Math.hypot(vx, vz);
+  u.speed = v;
   // nose along the flight path when moving; toward what it is engaging when hovering
   let face = null;
-  if (sp > pace * .18) face = Math.atan2(vx, vz);
+  if (v > pace * .18) face = Math.atan2(vx, vz);
   else if (u.target) {
     const t = game.units.get(u.target) || game.buildings.get(u.target);
     if (t) face = Math.atan2(dxBetween(u.x, t.x), t.z - u.z);
   }
-  if (face != null) u.yaw = turn(u.yaw, face, DT * (heli ? 1.9 : 2.8));
+  // the yaw rate itself builds up and eases off (pedal turns and banked turns alike)
+  const yawMax = heli ? 1.3 : 2.6, yawAcc = heli ? 2.4 : 5;
+  const want = face == null ? 0 : approachRate(angleDelta(u.yaw, face), yawAcc, 3, yawMax);
+  u.turnRate = (u.turnRate || 0) + clamp(want - (u.turnRate || 0), -yawAcc * DT, yawAcc * DT);
+  u.yaw = norm(u.yaw + u.turnRate * DT);
 }
 
 // ------------------------------------------------------------------ attack runs
@@ -201,18 +396,12 @@ function startRun(game, u, target) {
   else if (d > RUN_IN + .6) reposition(game, u, u.run);
 }
 
-// Choose the next attack heading and its initial point: back toward the target from the side the
-// aircraft is on, offset either way; the one needing the smaller turn now wins.
+// Turn back for the next pass (air-movement pass 2026-12-12): a hard banked turn (the way the aircraft is already
+// turning, else alternating sides) until the nose comes round onto the target; the attack line is then laid from
+// where it rolls out (attackRuns), so it starts the run on the line instead of chasing a far initial point.
 function reposition(game, u, run) {
-  const out = Math.atan2(dxBetween(run.tx, u.x), u.z - run.tz);
-  let best = null;
-  for (const side of [1, -1]) {
-    const h = norm(out + Math.PI + side * REATTACK);
-    const ip = entryPoint({ ...run, h });
-    const err = Math.abs(angleDelta(u.yaw, Math.atan2(dxBetween(u.x, ip.x), ip.z - u.z)));
-    if (!best || err < best.err - 1e-9) best = { h, err };
-  }
-  Object.assign(run, { phase: 'reposition', h: best.h, fired: 0, since: game.time, passes: run.passes + 1 });
+  const side = Math.abs(u.turnRate || 0) > .2 ? Math.sign(u.turnRate) : run.passes % 2 ? 1 : -1;
+  Object.assign(run, { phase: 'reposition', side, fired: 0, since: game.time, passes: run.passes + 1 });
 }
 
 function acquireGround(game, u, civ, near) {
@@ -315,10 +504,12 @@ export function attackRuns(game, u, def, hooks, stopUnit) {
   } else if (run.phase === 'extend') {
     if (s > EXTEND || game.time - run.since > 4.5) reposition(game, u, run);
   } else {
-    const ip = entryPoint(run);
-    if (distance(u, ip) < 1.0 || s < -RUN_IN && Math.abs(ct) < 1.0 && Math.abs(angleDelta(u.yaw, run.h)) < .9)
-      Object.assign(run, { phase: 'run', since: game.time, fired: 0 });
-    else if (game.time - run.since > 16) reposition(game, u, run);
+    // rolled out with the nose on the target: lay the attack line from here; too close for a run-in, extend again first
+    const tdx = dxBetween(u.x, run.tx), tdz = run.tz - u.z, toward = Math.atan2(tdx, tdz), d = Math.hypot(tdx, tdz);
+    if (Math.abs(angleDelta(u.yaw, toward)) < .25 && Math.abs(u.turnRate || 0) < .6) {
+      if (d > RUN_IN + .4) Object.assign(run, { phase: 'run', h: toward, since: game.time, fired: 0 });
+      else Object.assign(run, { phase: 'extend', h: u.yaw, since: game.time });
+    } else if (game.time - run.since > 16) reposition(game, u, run);
   }
   return true;
 }

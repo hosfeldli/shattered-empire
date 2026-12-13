@@ -4,21 +4,25 @@
 #   headless:            "<blender.exe>" -b --factory-startup --python-exit-code 1 --python tools/blender/build_soldiers.py -- <models dir>
 #
 # Seven role variants share one skeleton. Arms are solved with IK onto the weapon's grips and legs with IK
-# onto animated foot targets, so hands stay on the weapon and feet plant. Clips (30 fps, one timeline):
-#   idle 0-59 · walk 61-90 · run 92-111 · aim 113-152 · fire 154-159 · die 161-200
-#   kneel 203-242 (kneeling, shouldered: cover and mortar spotters) · hop 244-259 (a short step-down into
-#   a trench) · deploy 261-308 (kneeling over the weapon, working it: a mortar crew assembling and loading)
-#   (one spare frame after each)
+# onto animated foot targets, so hands stay on the weapon and feet plant. 2026-12-12: the full clip set of
+# docs/art/ANIMATION.md (idles, gaits, stance fire and reloads, transitions, prone and crawl, cower, flinch, throw,
+# work, eight deaths), baked at 30 fps into one timeline in the SEA2 format with an upper-body bone mask.
+# 2026-12-12 (stylised-realism pass): the figure is modelled as real parts in se_soldier.py (a continuous clothed body
+# shell smooth-skinned by bone heat, fitted plate carrier, webbing, pack, boots, fists, a proper weapon), painted by a
+# Cycles bake of palette x ambient occlusion x grime into vertex colour and exported by se_skin.py (two bones per vertex).
+# The skeleton follows real proportions (shoulders at 0.82 of the height, a short neck, arms long enough to reach the
+# handguard) and the aim poses put the cheek on the stock.
 # For each role the script writes, into the models directory:
-#   Soldier<r>.bytes      SEM1 rest mesh; uv0.x = deform bone index (every part is rigid to one bone)
-#   SoldierAnim<r>.bytes  SEA1: per frame, per deform bone, the 3x4 skinning matrix in Unity space
+#   Soldier<r>.bytes      SEM1 rest mesh; uv0.x = first deform bone, uv0.y = second bone + 1 + its weight (0 = rigid)
+#   Soldier<r>_lod1/_lod2, SoldierTeam<r>(_lod1/_lod2)  decimated levels of detail on the same bones
+#   SoldierAnim<r>.bytes  SEA2: per frame, per deform bone, the 3x4 skinning matrix in Unity space
+#   extra args: --roles 0,5 (only these)  --sheet <png> (key-frame contact sheet of the first role built)
 # The game's instanced shader reads the matrix for each soldier's frame, so thousands animate in one draw.
 import bpy, sys, os, math, struct, importlib
 
 HERE = os.path.dirname(os.path.abspath(__file__)) if '__file__' in globals() else r"D:/Projects/shattered_empires/tools/blender"
 sys.path.insert(0, HERE)
-import se_meshkit; importlib.reload(se_meshkit)
-from se_meshkit import Asset, PAL, FABRIC, PLAIN
+import se_skin, se_soldier; importlib.reload(se_skin); importlib.reload(se_soldier)
 from mathutils import Vector, Matrix
 
 if 'SE_OUT' in globals(): OUT = SE_OUT
@@ -31,270 +35,24 @@ WEAPON = {0: 'rifle', 1: 'pistol', 2: 'ak', 3: 'carbine', 4: 'rifle', 5: 'launch
 DEFORM = ['hips', 'chest', 'head', 'upperarm.L', 'forearm.L', 'upperarm.R', 'forearm.R',
           'thigh.L', 'shin.L', 'foot.L', 'thigh.R', 'shin.R', 'foot.R', 'weapon']
 SIDES = (('L', -1), ('R', 1))       # facing +Y with Z up, the soldier's right is +X
-# Each clip is followed by one spare frame holding its loop-closing key, so the shader can interpolate
-# from a clip's last frame into the next without bleeding into the following clip.
-CLIPS = [('idle', 0, 60, True), ('walk', 61, 30, True), ('run', 92, 20, True),
-         ('aim', 113, 40, True), ('fire', 154, 6, True), ('die', 161, 40, False),
-         ('kneel', 203, 40, True), ('hop', 244, 16, False), ('deploy', 261, 48, True)]
-BAKED = 310
+# Clips are listed and laid out by animate() (docs/art/ANIMATION.md §3); each is followed by one spare frame.
 FPS = 30.0
 
-# Rest joints (game units: the soldier stands ~0.97 tall, as the procedural figure did).
-SHOULDER = lambda s: (s * .158, -.005, .728)
-ELBOW = lambda s: (s * .205, .02, .565)
-WRIST = lambda s: (s * .215, .07, .455)
-HIP = lambda s: (s * .075, 0, .465)
+# Rest joints (game units: the soldier stands ~0.96 tall to the crown, helmet ~0.975).
+SHOULDER = lambda s: (s * .13, -.008, .748)
+ELBOW = lambda s: (s * .16, .01, .565)
+WRIST = lambda s: (s * .17, .04, .415)
+HIP = lambda s: (s * .072, 0, .462)
 KNEE = lambda s: (s * .077, .022, .258)
 ANKLE = lambda s: (s * .078, 0, .058)
 TOE = lambda s: (s * .078, .115, .02)
-WEAPON_AT = (.062, .145, .672)         # aim pose: stock in the right shoulder, muzzle forward
+WEAPON_AT = (.056, .15, .752)          # aim pose: stock in the shoulder pocket, sight line just under the eye
 
 def grips(kind):
     """Right and left hand targets relative to the weapon bone head."""
     if kind == 'pistol': return (0, -.01, -.03), (-.012, .0, -.035)
-    if kind == 'launcher': return (0, .02, -.07), (-.01, .17, -.055)
-    return (0, -.045, -.048), (-.006, .105, -.016)
-
-# ---------------------------------------------------------------- geometry
-def weapon_parts(a, kind):
-    o = Vector(WEAPON_AT)
-    B = lambda c, s, k='polymer', bev=.003: a.box(tuple(o + Vector(c)), s, k, bevel=bev)
-    C = lambda c, ax, r1, r2, L, k='dark', segs=8: a.cyl(tuple(o + Vector(c)), ax, r1, r2, L, k, segs=segs, bevel=0)
-    if kind == 'pistol':
-        B((0, .03, .0), (.022, .1, .028), 'dark'); B((0, -.005, -.035), (.02, .03, .06))
-        return
-    if kind == 'launcher':
-        C((0, -.22, .03), 'y', .042, .042, .5, 'cloth2', 12); C((0, .26, .03), 'y', .05, .046, .06, 'dark', 12)
-        C((0, -.24, .03), 'y', .05, .05, .04, 'dark', 12)
-        B((0, .03, -.035), (.02, .03, .07), 'dark'); B((.03, .02, .07), (.025, .06, .04), 'dark', .004)
-        B((0, .17, -.04), (.02, .025, .05), 'dark')
-        return
-    ak = kind == 'ak'; short = kind == 'carbine'
-    B((0, -.005, .0), (.032, .13, .046))                       # receiver
-    B((0, .09, .015), (.036, .11 if not short else .08, .034), 'wood' if ak else 'polymer', .004)   # handguard
-    C((0, .14 if not short else .12, .022), 'y', .006, .006, .11 if not short else .07)               # barrel
-    C((0, .245 if not short else .19, .022), 'y', .011, .011, .02)
-    B((0, -.115, -.005), (.026, .09, .042), 'wood' if ak else 'polymer', .006)   # stock
-    B((0, -.16, -.012), (.032, .012, .058), 'dark')
-    for k in range(4):                                            # curved magazine
-        B((0, .025 - k * .009 * (1.4 if ak else 1), -.03 - k * .012), (.02, .028, .016), 'dark' if ak else 'polymer', .002)
-    B((0, -.05, -.035), (.02, .022, .05))                         # pistol grip
-    if not ak:
-        B((0, .03, .033), (.014, .17, .006), 'dark', 0)            # rail and optic
-        B((0, -.005, .05), (.022, .045, .028), 'dark', .004)
-        B((0, .018, .05), (.016, .002, .02), 'optic', 0)
-    if kind == 'carbine':
-        C((0, .19, .022), 'y', .014, .014, .09, 'dark', 10)        # suppressor
-
-# ---------------------------------------------------------------- stylised, low-poly figure (2026-11-16)
-# The game's art direction: slightly exaggerated proportions (a larger head and helmet, broad shoulders,
-# chunky hands, boots and weapon), a low polygon count (~600 triangles) and a silhouette that reads at RTS
-# distance. The helmet (or cap / hard hat) and the shoulder pads are a separate overlay mesh
-# (SoldierTeam<r>.bytes, same bones) drawn in the owner's strong team colour; the body keeps the faction's
-# field uniform, lighter than before so troops never read as dark blobs.
-PAL['uniform'] = ((.93, .93, .88), FABRIC)    # takes the faction uniform tint (instance colour)
-PAL['uniform2'] = ((.80, .81, .74), FABRIC)
-PAL['kit'] = ((.58, .58, .51), FABRIC)        # webbing, pouches, pack
-PAL['gun'] = ((.30, .30, .29), PLAIN)
-PAL['team'] = ((.97, .97, .97), PLAIN)        # overlay: multiplied by the team colour only
-PAL['teamdark'] = ((.62, .62, .62), PLAIN)    # overlay trim (helmet rim, pad edge)
-HEAD = 1.22                                   # head and helmet exaggeration
-
-def low_limb(a, p0, p1, r0, r1, key, segs=6):
-    d = Vector(p1) - Vector(p0)
-    a.cyl(p0, d, r0, r1, d.length, key, segs=segs, bevel=0)
-    a.ellipsoid(p0, (r0, r0, r0), key, segs, 3)
-
-def low_weapon(a, kind):
-    o = Vector(WEAPON_AT)
-    B = lambda c, s, k='gun': a.box(tuple(o + Vector(c)), s, k, bevel=0)
-    C = lambda c, ax, r1, r2, L, k='gun', segs=6: a.cyl(tuple(o + Vector(c)), ax, r1, r2, L, k, segs=segs, bevel=0)
-    if kind == 'pistol':
-        B((0, .03, 0), (.028, .11, .034)); B((0, -.005, -.04), (.026, .034, .068))
-        return
-    if kind == 'launcher':
-        C((0, -.24, .03), 'y', .05, .05, .54, 'uniform2', 8); C((0, .28, .03), 'y', .058, .052, .07, 'gun', 8)
-        B((0, .03, -.04), (.026, .036, .08)); B((.035, .02, .075), (.03, .07, .045))
-        return
-    short = kind == 'carbine'
-    L = .8 if short else 1.0
-    B((0, -.005, 0), (.042, .15, .056))                                   # receiver
-    B((0, .1 * L, .014), (.044, .12 * L, .044), 'wood' if kind == 'ak' else 'gun')
-    C((0, .15 * L, .02), 'y', .009, .009, .13 * L, 'gun', 5)              # barrel
-    B((0, -.125, -.006), (.036, .1, .054), 'wood' if kind == 'ak' else 'gun')   # stock
-    B((0, .02, -.045), (.026, .036, .07))                                 # magazine
-    B((0, -.05, -.04), (.024, .026, .056))                                # grip
-    if kind != 'ak': B((0, -.005, .048), (.026, .06, .03))                # optic
-
-def soldier_parts(role, team):
-    """The body (team=False) or its team-coloured overlay (team=True: helmet / cap / hard hat, shoulder pads)."""
-    a = Asset(('SoldierTeam%d' if team else 'Soldier%d') % role)
-    exo, militia, special, engineer = role == 4, role == 2, role == 3, role == 1
-    bulk = 1.2 if exo else 1.06
-    bi = {n: i for i, n in enumerate(DEFORM)}
-    if team:
-        # --- head gear in the team colour, oversized for the stylised read from above
-        a.bone = bi['head']
-        h = HEAD
-        z0 = .852
-        if engineer:
-            a.lathe([(0, z0 + .115 * h), (.075 * h, z0 + .108 * h), (.1 * h, z0 + .072 * h), (.106 * h, z0 + .03 * h),
-                     (.135 * h, z0 + .02 * h), (.135 * h, z0 + .012 * h), (0, z0 + .012 * h)], 'z', 'team', segs=10)
-        elif militia:
-            a.lathe([(0, z0 + .09 * h), (.078 * h, z0 + .085 * h), (.09 * h, z0 + .05 * h), (.092 * h, z0 + .022 * h), (0, z0 + .022 * h)], 'z', 'team', segs=10)
-            a.box((0, .088 * h, z0 + .028 * h), (.11 * h, .065 * h, .012), 'teamdark', bevel=0)     # peak
-        else:
-            a.lathe([(0, z0 + .118 * h), (.064 * h, z0 + .112 * h), (.097 * h, z0 + .084 * h), (.112 * h, z0 + .04 * h),
-                     (.118 * h, z0 + .004 * h), (.11 * h, z0 - .002 * h), (0, z0 - .002 * h)], 'z', 'team', segs=10)
-            a.lathe([(.119 * h, z0 + .002 * h), (.122 * h, z0 + .016 * h), (.12 * h, z0 + .02 * h), (.116 * h, z0 + .006 * h)], 'z', 'teamdark', segs=10)
-        # --- shoulder pads (both sides), the second team-colour read
-        a.bone = bi['chest']
-        for s in (-1, 1):
-            a.ellipsoid((s * .162 * bulk, -.004, .73), ((.078 if exo else .066) * bulk, .078 if exo else .068, .05), 'team', 7, 4)
-        return a
-    # --- hips: pelvis and belt
-    a.bone = bi['hips']
-    a.ellipsoid((0, 0, .475), (.13 * bulk, .09, .09), 'uniform', 8, 5)
-    a.box((0, 0, .51), (.28 * bulk, .19, .04), 'kit', bevel=0)
-    for s in (-1, 1): a.box((s * .14 * bulk, .025, .485), (.035, .075, .085), 'kit', bevel=0)
-    if engineer: a.box((.16, .03, .46), (.035, .065, .1), 'gun', bevel=0)
-    # --- chest: a broad, slightly heroic torso with a carrier and pack
-    a.bone = bi['chest']
-    a.ellipsoid((0, 0, .59), (.13 * bulk, .09, .1), 'uniform', 8, 5)
-    a.ellipsoid((0, -.004, .668), (.165 * bulk, .108, .108), 'uniform', 8, 5)
-    a.cyl((0, 0, .74), 'z', .046, .044, .05, 'skin' if not special else 'kit', segs=6, bevel=0)
-    if militia:
-        a.box((0, .072, .615), (.23, .055, .12), 'kit', bevel=0)
-        a.ellipsoid((0, .012, .755), (.08, .074, .036), 'uniform2', 7, 3)
-    else:
-        a.box((0, .045, .65), (.27 * bulk, .115, .215), 'uniform2', bevel=.012)
-        a.box((0, -.052, .65), (.265 * bulk, .055, .205), 'uniform2', bevel=0)
-        a.box((0, .112, .6), (.18, .036, .072), 'kit', bevel=0)              # pouch row
-    pack = (.23, .11, .27) if engineer else (.2, .09, .22)
-    a.box((0, -.13, .64), pack, 'kit', bevel=.02)
-    if engineer: a.beam((-.07, -.17, .52), (-.06, -.16, .88), .011, 'wood', segs=4)
-    if role == 5:
-        for x in (-.05, .05): a.cyl((x, -.2, .5), 'z', .04, .04, .36, 'uniform2', segs=6, bevel=0)
-    if role == 6: a.cyl((.05, -.2, .5), (0, -.2, 1), .034, .034, .42, 'gun', segs=6, bevel=0)
-    if exo:
-        a.box((0, -.18, .66), (.17, .075, .21), 'steel', bevel=.015)
-        a.box((0, -.218, .66), (.022, .004, .15), 'optic', bevel=0)
-    # --- head (larger than life; the team overlay carries the helmet)
-    a.bone = bi['head']
-    face = 'kit' if special else 'skin'
-    h = HEAD
-    a.ellipsoid((0, .006, .852 + .01 * (h - 1)), (.068 * h, .078 * h, .084 * h), face, 8, 6)
-    if special: a.box((0, .09 * h, .9), (.06 * h, .035, .035), 'gun', bevel=0)               # night-vision
-    elif exo: a.box((0, .085 * h, .862), (.11 * h, .022, .05), 'optic', bevel=0)
-    elif not militia and not engineer: a.box((0, .086 * h, .905), (.1 * h, .024, .026), 'glass', bevel=0)   # goggles on the brow
-    # --- arms: chunky, with big gloved hands
-    for name, s in SIDES:
-        a.bone = bi['upperarm.' + name]
-        low_limb(a, SHOULDER(s), ELBOW(s), .048 * bulk, .041 * bulk, 'uniform')
-        a.bone = bi['forearm.' + name]
-        low_limb(a, ELBOW(s), WRIST(s), .04 * bulk, .034 * bulk, 'uniform')
-        d = (Vector(WRIST(s)) - Vector(ELBOW(s))).normalized()
-        a.ellipsoid(tuple(Vector(WRIST(s)) + d * .032), (.034, .036, .042), 'glove', 6, 4)
-    # --- legs: sturdy, with oversized boots for a firm stance
-    for name, s in SIDES:
-        a.bone = bi['thigh.' + name]
-        low_limb(a, HIP(s), KNEE(s), .072 * bulk, .056 * bulk, 'uniform')
-        a.bone = bi['shin.' + name]
-        low_limb(a, KNEE(s), ANKLE(s), .054 * bulk, .044 * bulk, 'uniform')
-        a.bone = bi['foot.' + name]
-        a.box((ANKLE(s)[0], .045, .04), (.092, .2, .082), 'boot', bevel=.012)
-    # --- weapon, a size up so it reads
-    a.bone = bi['weapon']
-    low_weapon(a, WEAPON[role])
-    return a
-
-def soldier_mesh_detailed(role):
-    """The previous high-detail figure (kept for reference; no longer exported)."""
-    a = Asset('Soldier%d' % role)
-    exo, militia, special, engineer = role == 4, role == 2, role == 3, role == 1
-    bulk = 1.18 if exo else 1.0
-    bi = {n: i for i, n in enumerate(DEFORM)}
-    # --- hips: pelvis, belt kit
-    a.bone = bi['hips']
-    a.ellipsoid((0, 0, .475), (.128 * bulk, .088, .088), 'cloth', 14, 8)
-    a.box((0, 0, .51), (.27 * bulk, .185, .036), 'webbing', bevel=.008)
-    a.box((0, -.1, .485), (.12, .05, .07), 'webbing', bevel=.012)
-    for s in (-1, 1): a.box((s * .135 * bulk, .02, .49), (.03, .07, .08), 'webbing', bevel=.008)
-    if engineer: a.box((.15, .03, .46), (.03, .06, .09), 'dark', bevel=.006)
-    # --- chest: torso, armour carrier, pouches, pack
-    a.bone = bi['chest']
-    a.ellipsoid((0, 0, .585), (.124 * bulk, .086, .1), 'cloth', 14, 8)
-    a.ellipsoid((0, -.004, .665), (.152 * bulk, .102, .105), 'cloth', 14, 8)
-    for s in (-1, 1): a.ellipsoid((s * .138 * bulk, -.005, .712), (.058, .058, .052), 'cloth', 10, 6)
-    a.cyl((0, 0, .74), 'z', .04, .038, .055, 'skin' if not special else 'webbing', segs=10, bevel=0)
-    if militia:
-        # chest rig over a jacket, and a scarf at the throat
-        a.box((0, .07, .615), (.22, .05, .11), 'webbing', bevel=.012)
-        for x in (-.07, 0, .07): a.box((x, .1, .6), (.05, .03, .07), 'cloth2', bevel=.008)
-        a.ellipsoid((0, .01, .755), (.075, .07, .035), 'cloth2', 12, 6)
-    else:
-        a.box((0, .045, .65), (.255 * bulk, .11, .205), 'paint' if exo else 'cloth2', bevel=.014)
-        a.box((0, -.05, .65), (.25 * bulk, .05, .2), 'paint' if exo else 'cloth2', bevel=.012)
-        for x in (-.075, 0, .075): a.box((x, .108, .6), (.056, .034, .07), 'webbing', bevel=.008)
-        a.box((-.13 * bulk, .03, .63), (.035, .05, .09), 'webbing', bevel=.008)     # radio pouch
-        for s in (-1, 1): a.box((s * .085, .01, .735), (.05, .12, .02), 'webbing', bevel=.005)   # shoulder straps
-    pack = (.22, .1, .26) if engineer else (.19, .085, .21)
-    a.box((0, -.125, .64), pack, 'cloth2', bevel=.025)
-    a.box((0, -.17, .64), (pack[0] * .7, .02, pack[2] * .55), 'webbing', bevel=.008)
-    if engineer:
-        a.beam((-.07, -.17, .52), (-.06, -.16, .86), .009, 'wood'); a.box((-.06, -.16, .88), (.05, .006, .07), 'steel', bevel=0)
-    if role == 5:
-        for x in (-.05, .05): a.cyl((x, -.19, .5), 'z', .036, .036, .36, 'cloth2', segs=10, bevel=0)
-    if role == 6: a.cyl((.05, -.19, .5), (0, -.2, 1), .03, .03, .42, 'dark', segs=10, bevel=0)
-    if exo:
-        a.box((0, -.17, .66), (.16, .07, .2), 'steel', bevel=.02)
-        a.box((0, -.207, .66), (.02, .003, .14), 'optic', bevel=0)
-        for s in (-1, 1): a.ellipsoid((s * .17, -.005, .728), (.075, .085, .06), 'paint', 12, 6)
-    if not special and not exo: a.beam((-.09, -.16, .78), (-.1, -.17, 1.02), .003, 'dark')    # radio whip (on some)
-    # --- head
-    a.bone = bi['head']
-    face = 'webbing' if special else 'skin'
-    a.ellipsoid((0, .006, .852), (.066, .077, .086), face, 14, 10)
-    a.ellipsoid((0, .074, .848), (.012, .016, .018), face, 6, 4)                     # nose
-    for s in (-1, 1): a.ellipsoid((s * .066, 0, .852), (.011, .018, .022), face, 6, 4)
-    if engineer:
-        a.lathe([(0, .962), (.07, .955), (.098, .925), (.105, .885), (.135, .875), (.135, .868), (.0, .868)], 'z', 'hardhat', segs=18)
-    elif militia:
-        a.lathe([(0, .935), (.075, .93), (.088, .9), (.09, .875), (.0, .875)], 'z', 'cloth2', segs=16)
-        a.box((0, .085, .88), (.1, .06, .008), 'cloth2', bevel=0)
-    else:
-        a.lathe([(0, .965), (.06, .96), (.093, .935), (.108, .895), (.112, .862), (.105, .856), (0, .856)], 'z', 'cloth', segs=18)
-        a.lathe([(.108, .885), (.111, .898), (.11, .9), (.107, .887)], 'z', 'webbing', segs=18)     # goggle band
-        if special:
-            a.box((0, .085, .925), (.05, .03, .03), 'dark', bevel=.005)
-            for s in (-1, 1): a.cyl((s * .018, .1, .925), 'y', .011, .011, .04, 'dark', segs=8, bevel=0)
-        else:
-            a.box((0, .08, .9), (.09, .022, .025), 'glass', bevel=.004)               # goggles on the brow
-        if exo: a.box((0, .072, .858), (.1, .02, .045), 'optic', bevel=.004)
-    # --- arms
-    for name, s in SIDES:
-        a.bone = bi['upperarm.' + name]
-        a.limb(SHOULDER(s), ELBOW(s), .043 * bulk, .037 * bulk, 'cloth')
-        a.bone = bi['forearm.' + name]
-        a.limb(ELBOW(s), WRIST(s), .036 * bulk, .03 * bulk, 'cloth')
-        d = (Vector(WRIST(s)) - Vector(ELBOW(s))).normalized()
-        a.ellipsoid(tuple(Vector(WRIST(s)) + d * .03), (.027, .03, .036), 'glove', 8, 6)
-    # --- legs
-    for name, s in SIDES:
-        a.bone = bi['thigh.' + name]
-        a.limb(HIP(s), KNEE(s), .068 * bulk, .052 * bulk, 'cloth')
-        mid = Vector(HIP(s)) * .5 + Vector(KNEE(s)) * .5
-        a.box((mid.x + s * .062, mid.y + .01, mid.z), (.024, .07, .08), 'cloth2', bevel=.008)  # cargo pocket
-        a.bone = bi['shin.' + name]
-        a.limb(KNEE(s), ANKLE(s), .05 * bulk, .04 * bulk, 'cloth')
-        a.ellipsoid((KNEE(s)[0], KNEE(s)[1] + .045, KNEE(s)[2] - .01), (.045, .03, .05), 'webbing', 8, 6)   # knee pad
-        a.bone = bi['foot.' + name]
-        a.box((ANKLE(s)[0], .04, .042), (.078, .175, .075), 'boot', bevel=.016)
-        a.box((ANKLE(s)[0], .04, .008), (.082, .18, .016), 'boot', bevel=.004)
-    # --- weapon
-    a.bone = bi['weapon']
-    weapon_parts(a, WEAPON[role])
-    return a
+    if kind == 'launcher': return (.052, .02, -.07), (.04, .17, -.06)
+    return (0, -.05, -.04), (-.004, .09, -.012)
 
 # ---------------------------------------------------------------- rig
 def make_rig(collection, name, kind, offset):
@@ -314,8 +72,8 @@ def make_rig(collection, name, kind, offset):
         return b
     bone('root', (0, 0, 0), (0, .12, 0), deform=False)
     bone('hips', (0, 0, .465), (0, 0, .58), 'root')
-    bone('chest', (0, 0, .58), (0, 0, .765), 'hips')
-    bone('head', (0, 0, .765), (0, 0, .95), 'chest')
+    bone('chest', (0, 0, .58), (0, 0, .785), 'hips')
+    bone('head', (0, 0, .785), (0, 0, .97), 'chest')
     w = Vector(WEAPON_AT)
     bone('weapon', tuple(w), tuple(w + Vector((0, .2, 0))), 'chest')
     gr, gl = grips(kind)
@@ -324,7 +82,7 @@ def make_rig(collection, name, kind, offset):
     for n, s in SIDES:
         bone('upperarm.' + n, SHOULDER(s), ELBOW(s), 'chest')
         bone('forearm.' + n, ELBOW(s), WRIST(s), 'upperarm.' + n).use_connect = True
-        bone('elbow_pole.' + n, (s * .5, -.3, .48), (s * .5, -.18, .48), 'chest', False)
+        bone('elbow_pole.' + n, (s * .5, -.3, .5), (s * .5, -.18, .5), 'chest', False)
         bone('thigh.' + n, HIP(s), KNEE(s), 'hips')
         bone('shin.' + n, KNEE(s), ANKLE(s), 'thigh.' + n).use_connect = True
         bone('foot.' + n, ANKLE(s), TOE(s), 'shin.' + n).use_connect = True
@@ -347,112 +105,322 @@ def make_rig(collection, name, kind, offset):
     bpy.ops.object.mode_set(mode='OBJECT')
     return arm
 
-# ---------------------------------------------------------------- animation
+# ---------------------------------------------------------------- animation (2026-12-12: full clip set, docs/art/ANIMATION.md)
+# A pose is a dict bone -> (location, rotation_euler) over the animated bones. Clips are built from shared stance poses
+# (stand, aim, kneel, prone), so every fire, reload and transition clip starts and ends exactly on its stance and the
+# runtime can crossfade between them. grip.L / grip.R (the IK hand targets, children of the weapon) are animated too:
+# moving one takes that hand off the weapon (reloads, throws, deaths).
+Z3 = (0., 0., 0.)
+LOW = ((-.055, -.03, -.13), (-.62, 0, .42))        # low ready across the body
+PORT = ((-.06, -.02, -.07), (-.25, .2, .62))       # running: muzzle up, across the chest
+AIM = (Z3, Z3)
+SLUNG = ((-.09, -.07, -.22), (-1.1, .1, .3))       # weapon hanging low (throwing, cowering hands free)
+KNEEL_L, KNEEL_R, TOE_DOWN = (0, .14, 0), (0, -.22, .05), (-1.15, 0, 0)
+ANIMATED = ('root', 'hips', 'chest', 'head', 'weapon', 'foot_ik.L', 'foot_ik.R', 'grip.L', 'grip.R')
+PRONE_TILT = -1.45                                   # root pitch lying face down (rest is upright)
+
+def P(root=(Z3, Z3), hips=(Z3, Z3), chest=Z3, head=Z3, weapon=LOW, fl=(Z3, Z3), fr=(Z3, Z3), gl=Z3, gr=Z3):
+    return {'root': (tuple(root[0]), tuple(root[1])), 'hips': (tuple(hips[0]), tuple(hips[1])), 'chest': (Z3, tuple(chest)),
+            'head': (Z3, tuple(head)), 'weapon': (tuple(weapon[0]), tuple(weapon[1])), 'foot_ik.L': (tuple(fl[0]), tuple(fl[1])),
+            'foot_ik.R': (tuple(fr[0]), tuple(fr[1])), 'grip.L': (tuple(gl), Z3), 'grip.R': (tuple(gr), Z3)}
+
+def lerp3(a, b, t): return tuple(x + (y - x) * t for x, y in zip(a, b))
+def mix(a, b, t): return {k: (lerp3(a[k][0], b[k][0], t), lerp3(a[k][1], b[k][1], t)) for k in ANIMATED}
+ALIAS = {'fl': 'foot_ik.L', 'fr': 'foot_ik.R', 'gl': 'grip.L', 'gr': 'grip.R'}
+def _args(k, v):
+    k = ALIAS.get(k, k)
+    return k, ((tuple(v), Z3) if k.startswith('grip') else (tuple(v[0]), tuple(v[1])))
+def add(p, **d):
+    """Offsets on a pose: bone=(dloc, drot) (fl/fr feet likewise); gl/gr = a hand target offset (location only)."""
+    q = dict(p)
+    for k, v in d.items():
+        k, (dl, dr) = _args(k, v)
+        q[k] = (tuple(x + y for x, y in zip(q[k][0], dl)), tuple(x + y for x, y in zip(q[k][1], dr)))
+    return q
+def put(p, **d):
+    """Replaces bones of a pose absolutely (same argument forms as add)."""
+    q = dict(p)
+    for k, v in d.items():
+        k, val = _args(k, v)
+        q[k] = val
+    return q
+def ease(t): return t * t * (3 - 2 * t)
+def sin(t): return math.sin(t * math.tau)
+
+STAND = P(chest=(-.03, 0, 0), fl=((-.012, .015, 0), Z3), fr=((.012, -.02, 0), Z3))
+# cheek on the stock: the head pitched down over the sight (2026-12-12; it stood upright above a chest-high rifle)
+AIMP = P(hips=((0, -.025, 0), Z3), chest=(-.05, 0, 0), head=(.38, -.06, 0), weapon=AIM, fl=((-.03, .1, 0), Z3), fr=((.02, -.09, 0), Z3))
+KNEELP = P(hips=((0, -.19, 0), Z3), chest=(-.08, 0, 0), head=(.38, -.06, 0), weapon=AIM, fl=(KNEEL_L, Z3), fr=(KNEEL_R, TOE_DOWN))
+# face down, centred on the figure's place, chest propped on the elbows and the rifle levelled (weapon pitch cancels the body's)
+PRONEP = P(root=((0, -.45, .09), (PRONE_TILT, 0, 0)), chest=(.5, 0, 0), head=(.42, 0, 0), weapon=((0, .02, -.02), (.93, 0, 0)),
+           fl=((-.045, 0, 0), (.35, 0, -.2)), fr=((.06, 0, .03), (.35, 0, .25)))
+# lying dead: face down (fwd) or on the back (back); the body and limbs slack, weapon fallen
+DEAD_FWD = P(root=((0, -.2, .085), (PRONE_TILT - .05, 0, .1)), chest=(.08, .1, .05), head=(-.1, .8, 0),
+             weapon=((.05, .08, -.1), (1.3, .2, .9)), fl=((-.06, 0, .02), (.3, 0, 0)), fr=((.08, 0, .1), (.3, 0, .3)), gl=(-.06, -.05, .05))
+LEG = .398   # hip to ankle with the knee just short of straight (rig units): the gaits' hip vault keeps feet in reach
+DEAD_BACK = P(root=((0, .3, .085), (1.5, 0, .15)), chest=(-.15, 0, 0), head=(-.25, .3, 0), weapon=((-.05, -.05, -.12), (-.7, 0, .5)),
+              fl=((0, .04, 0), Z3), fr=((0, -.05, 0), Z3))
+
 def animate(arm):
     pb = arm.pose.bones
-    def key(n, f, loc=None, rot=None):
-        b = pb[n]
-        if loc is not None: b.location = loc; b.keyframe_insert('location', frame=f)
-        if rot is not None: b.rotation_euler = rot; b.keyframe_insert('rotation_euler', frame=f)
-    # Weapon carries (pose relative to the aim rest, armature axes: weapon/feet bones have identity rest).
-    LOW = ((-.055, -.03, -.13), (-.62, 0, .42))        # low ready across the body
-    PORT = ((-.06, -.02, -.07), (-.25, .2, .62))       # running: muzzle up, across the chest
-    AIM = ((0, 0, 0), (0, 0, 0))
-    def feet(f, l, r, rl=(0, 0, 0), rr=(0, 0, 0)):
-        # rotation is keyed everywhere (rest = 0) so the kneeling clips' toe-down feet never leak into others
-        key('foot_ik.L', f, loc=l, rot=rl); key('foot_ik.R', f, loc=r, rot=rr)
-    def neutral(f, weapon=LOW, chest=0., hips=0., head=(0, 0, 0), stance=((0, 0, 0), (0, 0, 0))):
-        key('root', f, loc=(0, 0, 0), rot=(0, 0, 0))
-        key('hips', f, loc=(0, hips, 0), rot=(0, 0, 0))
-        key('chest', f, rot=(chest, 0, 0)); key('head', f, rot=head)
-        key('weapon', f, loc=weapon[0], rot=weapon[1])
-        feet(f, stance[0], stance[1])
-    # idle: calm, weight on the feet, breathing; the head only drifts a little (no sentry-style scanning)
-    for k in range(0, 61, 6):
-        t = k / 60
-        neutral(k, weapon=((LOW[0][0], LOW[0][1], LOW[0][2] + math.sin(t * 2 * math.pi) * .004), LOW[1]),
-                chest=-.03 + math.sin(t * 2 * math.pi) * .014, head=(.02 + math.sin(t * 2 * math.pi) * .012, math.sin(t * 2 * math.pi) * .07, 0),
-                stance=((-.012, .015, 0), (.012, -.02, 0)))
-    # walk and run: feet travel back while planted and swing forward with lift; hips bob, chest counter-rotates
-    def gait(start, frames, stride, lift, planted, lean, bob, weapon, twist):
-        for k in range(0, frames + 1, 2 if frames <= 20 else 3):
-            t = k / frames
-            pos = []
-            for side_phase in (0, .5):
-                u = (t + side_phase) % 1
-                if u < planted: y = stride * (1 - 2 * u / planted); z = 0
-                else:
-                    w = (u - planted) / (1 - planted); sm = w * w * (3 - 2 * w)
-                    y = stride * (-1 + 2 * sm); z = math.sin(w * math.pi) * lift
-                pos.append((0, y, z))
-            f = start + k
-            key('root', f, loc=(0, 0, 0), rot=(0, 0, 0))
-            key('hips', f, loc=(0, -bob * abs(math.sin(t * 2 * math.pi)) - (.03 if lean < -.15 else 0), 0), rot=(0, math.sin(t * 2 * math.pi) * twist, 0))
-            key('chest', f, rot=(lean, -math.sin(t * 2 * math.pi) * twist * 1.3, 0))
-            key('head', f, rot=(-lean * .6, math.sin(t * 2 * math.pi) * twist * .6, 0))
-            key('weapon', f, loc=weapon[0], rot=weapon[1])
-            feet(f, pos[0], pos[1])
-    gait(61, 30, .17, .065, .56, -.06, .016, LOW, .07)
-    gait(92, 20, .29, .12, .42, -.27, .03, PORT, .12)
-    # aim: shouldered, staggered stance, slight crouch and sway
-    for k in range(0, 41, 5):
-        t = k / 40
-        sway = (math.sin(t * 2 * math.pi) * .006, 0, math.sin(t * 4 * math.pi) * .004)
-        neutral(113 + k, weapon=(sway, (math.sin(t * 2 * math.pi) * .01, 0, math.cos(t * 2 * math.pi) * .012)), chest=-.09, hips=-.025,
-                head=(.12, -.05, 0), stance=((-.03, .1, 0), (.02, -.09, 0)))
-    # fire: recoil kick into the shoulder, muzzle climb, recovery
-    for k, (kick, climb) in enumerate([(0, 0), (-.03, .07), (-.02, .05), (-.01, .025), (-.004, .01), (0, 0), (0, 0)]):
-        neutral(154 + k, weapon=((0, kick, kick * -.2), (climb, 0, 0)), chest=-.09 + climb * .5, hips=-.025, head=(.12, -.05, 0),
-                stance=((-.03, .1, 0), (.02, -.09, 0)))
-    # die: hit, knees buckle, falls backward and settles
-    for f, (fall, sag, lean, wpn) in [(161, (0, 0, 0, 0)), (165, (.08, -.03, .18, .3)), (171, (.25, -.11, .1, .9)),
-                                      (181, (1.0, -.16, -.2, 1.4)), (189, (1.5, -.12, -.25, 1.6)), (195, (1.45, -.12, -.22, 1.6)), (201, (1.48, -.12, -.24, 1.6))]:
-        key('root', f, loc=(0, -.04 * min(1, fall), 0), rot=(fall, 0, fall * .12))
-        key('hips', f, loc=(0, sag, 0), rot=(0, 0, 0))
-        key('chest', f, rot=(lean, 0, 0)); key('head', f, rot=(lean * 1.4, .3 * min(1, fall), 0))
-        key('weapon', f, loc=(-.05 * wpn, -.05 * wpn, -.12 * wpn), rot=(-.7 * wpn, 0, .5 * wpn))
-        feet(f, (0, .04 * min(1, fall), 0), (0, -.05 * min(1, fall), 0))
-    # kneel: down on the right knee, left foot planted forward, rifle shouldered, a slow settle and sway
-    KNEEL_L, KNEEL_R, TOE_DOWN = (0, .14, 0), (0, -.22, .05), (-1.15, 0, 0)
-    for k in range(0, 41, 5):
-        t = k / 40
-        sway = (math.sin(t * 2 * math.pi) * .005, 0, math.sin(t * 4 * math.pi) * .003)
-        neutral(203 + k, weapon=(sway, (math.sin(t * 2 * math.pi) * .008, 0, math.cos(t * 2 * math.pi) * .01)),
-                chest=-.11 + math.sin(t * 2 * math.pi) * .01, hips=-.19, head=(.10, -.04, 0))
-        feet(203 + k, KNEEL_L, KNEEL_R, rr=TOE_DOWN)
+    clips = []
+    cursor = [0]
+
+    def key(f, p):
+        for n in ANIMATED:
+            b = pb[n]
+            b.location = p[n][0]; b.keyframe_insert('location', frame=f)
+            b.rotation_euler = p[n][1]; b.keyframe_insert('rotation_euler', frame=f)
+
+    def clip(name, frames, loop, build):
+        """build(key_at) keys local frames 0..frames (frame `frames` is the spare: the loop-closing or held key)."""
+        start = cursor[0]
+        build(lambda f, p: key(start + f, p))
+        clips.append((name, start, frames, loop))
+        cursor[0] = start + frames + 1
+
+    def keyed(frames, fn, step=3):
+        def build(k):
+            fs = sorted(set(list(range(0, frames, step)) + [frames]))
+            for f in fs: k(f, fn(f / frames))
+        return build
+
+    def sequence(points):
+        """[(frame, pose), ...] keyed as given (the runtime samples the Bezier in between)."""
+        def build(k):
+            for f, p in points: k(f, p)
+        return build
+
+    # --- idles: calm, look around, check the weapon (all small and slow; the renderer staggers them per man)
+    def idle(t):
+        return add(STAND, chest=(Z3, (sin(t) * .014, 0, 0)), head=(Z3, (.02 + sin(t) * .012, sin(t) * .07, 0)),
+                   weapon=((0, 0, sin(t) * .004), Z3))
+    clip('idle', 60, True, keyed(60, idle, 6))
+    def idle_look(t):
+        yaw = .5 * math.sin(t * math.tau) * (1 - .25 * math.cos(2 * t * math.tau))
+        shift = math.sin(t * math.tau + .6)
+        return add(STAND, hips=((shift * .008, 0, 0), (0, yaw * .15, shift * .02)), chest=(Z3, (sin(t * 2) * .01, yaw * .3, 0)),
+                   head=(Z3, (.04 + .03 * math.cos(t * math.tau * 2), yaw * .9, 0)), fl=((0, 0, 0), Z3), fr=((0, 0, 0), Z3))
+    clip('idle_look', 120, True, keyed(120, idle_look, 6))
+    INSPECT = ((-.03, .02, -.02), (-.15, .35, .9))
+    clip('idle_check', 120, True, sequence([
+        (0, idle(0)), (18, put(add(STAND, head=(Z3, (-.35, -.1, 0)), chest=(Z3, (-.06, 0, 0))), weapon=INSPECT)),
+        (40, put(add(STAND, head=(Z3, (-.4, -.15, 0)), chest=(Z3, (-.07, 0, 0)), gl=(.02, -.05, -.02)), weapon=(INSPECT[0], (INSPECT[1][0] + .1, .5, .7)))),
+        (62, put(add(STAND, head=(Z3, (-.32, -.05, 0)), chest=(Z3, (-.06, 0, 0))), weapon=INSPECT)),
+        (84, add(STAND, head=(Z3, (.02, .25, 0)))), (104, add(STAND, head=(Z3, (.03, -.08, 0)))), (120, idle(0))]))
+
+    # --- gaits: feet travel back while planted and swing forward with lift; hips bob, chest counter-rotates
+    def gait(frames, stride, lift, planted, lean, bob, weapon, twist, crouch=0., cycles=1, look_back=0., step=None):
+        def build(k):
+            st = step or (2 if frames / cycles <= 20 else 3)
+            for f in sorted(set(list(range(0, frames, st)) + [frames])):
+                t = f / frames
+                c = (t * cycles) % 1
+                feet = []
+                for side_phase in (0, .5):
+                    u = (c + side_phase) % 1
+                    if u < planted: y = stride * (1 - 2 * u / planted); z = 0
+                    else:
+                        w = (u - planted) / (1 - planted); sm = w * w * (3 - 2 * w)
+                        y = stride * (-1 + 2 * sm); z = math.sin(w * math.pi) * lift
+                    feet.append((0, y, z))
+                glance = look_back * max(0, math.sin(t * math.tau)) ** 2
+                # 2026-12-13 (skating fix): the leg is straight at rest (hip .462, ankle .058, chain .404), so a planted foot
+                # well ahead of or behind the hip is out of reach unless the hips come down; they vault over the stance leg
+                # by what it needs (highest at mid-stance), so the IK reaches the target and the planted foot stays put
+                low = crouch + (.03 if lean < -.15 else 0)
+                drop = 0.
+                for (fx, fy, fz) in feet:
+                    if fz < 1e-4: drop = max(drop, LEG - math.sqrt(max(LEG * LEG - fy * fy, 0)) - low)
+                k(f, P(hips=((0, -max(bob * abs(math.sin(c * math.tau)), drop) - low, 0), (0, math.sin(c * math.tau) * twist, 0)),
+                       chest=(lean, -math.sin(c * math.tau) * twist * 1.3 + glance * .5, 0),
+                       head=(-lean * .6, math.sin(c * math.tau) * twist * .6 + glance * 1.1, 0),
+                       weapon=weapon, fl=(feet[0], Z3), fr=(feet[1], Z3)))
+        return build
+    # 2026-12-13 (skating fix): every gait is keyed on each frame, so a planted foot moves back at one constant speed, and
+    # the runtime locks each clip to the ground by its own travel per cycle, 2 * stride / planted (SoldierRig.Travel)
+    clip('walk', 30, True, gait(30, .17, .065, .56, -.06, .016, LOW, .07, step=1))
+    # advancing with the weapon up: bent knees, a smooth gliding upper body, short careful steps
+    clip('walk_aim', 30, True, gait(30, .15, .05, .6, -.12, .008, ((0, -.01, -.01), Z3), .03, crouch=.035, step=1))
+    # running: a short ground contact (22 % of the cycle per foot) and a flight phase; the planted foot sweeps +-.15 under
+    # the hip (it swept +-.29 before, out of the leg's reach, and skated)
+    clip('run', 20, True, gait(20, .15, .11, .22, -.27, .03, PORT, .12, step=1))
+    clip('dash', 18, True, gait(18, .27, .09, .4, -.5, .025, ((-.06, -.04, -.12), (-.5, .15, .5)), .09, crouch=.07, step=1))
+    clip('retreat', 40, True, gait(40, .15, .11, .22, -.2, .03, ((-.07, -.04, -.16), (-.75, .1, .55)), .11, cycles=2, look_back=1., step=1))
+
+    # --- stances, shots and reloads
+    def stance_loop(base, frames, sway=1.):
+        def fn(t):
+            return add(base, weapon=((sin(t) * .006 * sway, 0, math.sin(t * 2 * math.tau) * .004 * sway), (sin(t) * .01 * sway, 0, math.cos(t * math.tau) * .012 * sway)),
+                       chest=(Z3, (sin(t) * .008, 0, 0)))
+        return keyed(frames, fn, 5)
+    def fire(base, scale=1.):
+        # 1.5x real recoil so the shot reads at 30 px: kick into the shoulder, muzzle climb, recovery onto the stance
+        ks = [(0, 0), (-.045, .1), (-.03, .075), (-.016, .04), (-.007, .016), (-.002, .005), (0, 0), (0, 0), (0, 0)]
+        return sequence([(f, add(base, weapon=((0, kick * scale, -kick * .2 * scale), (climb * scale, 0, 0)), chest=(Z3, (climb * .45 * scale, 0, 0)),
+                                 head=(Z3, (climb * .2 * scale, 0, 0)))) for f, (kick, climb) in enumerate(ks)])
+    def reload(base, frames, lowered):
+        """Weapon canted and lowered, left hand to the magazine, to the pouch, back, a rack, then back on the stance."""
+        wl, wr = lowered
+        down = lambda **d: add(base, weapon=(wl, wr), head=(Z3, (-.25, 0, 0)), **d)
+        f = frames
+        return sequence([(0, base), (int(f * .12), down()), (int(f * .25), down(gl=(.01, -.085, -.03))),
+                         (int(f * .38), down(gl=(-.06, -.17, -.12))), (int(f * .52), down(gl=(-.07, -.2, -.14))),
+                         (int(f * .66), down(gl=(.01, -.085, -.03))), (int(f * .74), down()),
+                         (int(f * .82), down(gr=(.0, -.03, .03))), (f, base)])
+    STAND_LOWER = ((-.03, -.05, -.09), (-.35, 0, .55))
+    clip('aim', 40, True, stance_loop(AIMP, 40))
+    clip('fire', 8, False, fire(AIMP))
+    clip('reload', 66, False, reload(AIMP, 66, STAND_LOWER))
+    clip('kneel', 40, True, stance_loop(KNEELP, 40, .8))
+    clip('kneel_fire', 8, False, fire(KNEELP))
+    clip('kneel_reload', 66, False, reload(KNEELP, 66, STAND_LOWER))
+    clip('prone', 60, True, stance_loop(PRONEP, 60, .5))
+    clip('prone_fire', 8, False, fire(PRONEP, .8))
+    clip('prone_reload', 75, False, reload(PRONEP, 75, ((-.04, -.05, -.02), (-.12, 0, .7))))
+
+    # --- transitions (start and end exactly on the stances)
+    def transition(a, b, frames, extra=None):
+        def fn(t):
+            p = mix(a, b, ease(t))
+            return extra(p, t) if extra else p
+        return keyed(frames, fn, 2)
+    # anticipation: the hips drop first, the knee lands, then the shoulders settle
+    clip('to_kneel', 12, False, transition(AIMP, KNEELP, 12, lambda p, t: add(p, hips=((0, -.03 * math.sin(t * math.pi), 0), Z3))))
+    clip('from_kneel', 12, False, transition(KNEELP, AIMP, 12, lambda p, t: add(p, chest=(Z3, (-.08 * math.sin(t * math.pi), 0, 0)))))
+    HANDS_DOWN = add(KNEELP, chest=(Z3, (-.55, 0, 0)), head=(Z3, (.35, 0, 0)), weapon=((0, .05, -.1), (-.3, 0, 0)))
+    clip('to_prone', 20, False, sequence([(0, AIMP), (4, mix(AIMP, KNEELP, .6)), (8, HANDS_DOWN),
+                                          (13, mix(HANDS_DOWN, PRONEP, .6)), (17, add(PRONEP, root=((0, 0, .015), Z3))), (20, PRONEP)]))
+    PUSH_UP = P(root=((0, -.3, .2), (-1.0, 0, 0)), hips=((0, -.05, 0), Z3), chest=(.6, 0, 0), head=(.3, 0, 0), weapon=((0, .03, -.05), (.4, 0, 0)),
+                fl=((-.04, .05, 0), (.4, 0, 0)), fr=((.06, -.02, .12), (.2, 0, 0)))
+    clip('from_prone', 24, False, sequence([(0, PRONEP), (6, PUSH_UP), (12, mix(PUSH_UP, KNEELP, .7)), (17, KNEELP), (24, AIMP)]))
+    # hit the dirt: a step and lunge forward, the body airborne for an instant, landing on the elbows in the prone pose
+    LUNGE = add(AIMP, root=((0, .08, 0), (-.35, 0, 0)), hips=((0, -.08, 0), Z3), chest=(Z3, (-.25, 0, 0)), fl=((0, .12, 0), Z3), fr=((0, -.1, .05), Z3))
+    FLIGHT = P(root=((0, -.15, .2), (-1.15, 0, 0)), chest=(.25, 0, 0), head=(.35, 0, 0), weapon=((0, .03, 0), (.7, 0, 0)),
+               fl=((-.04, 0, .05), (.3, 0, 0)), fr=((.05, 0, .1), (.3, 0, 0)))
+    clip('dive', 30, False, sequence([(0, AIMP), (5, LUNGE), (11, FLIGHT), (16, add(PRONEP, root=((0, 0, -.01), (.04, 0, 0)), chest=(Z3, (-.12, 0, 0)))),
+                                      (20, add(PRONEP, root=((0, 0, .012), Z3))), (24, add(PRONEP, chest=(Z3, (-.05, 0, 0)))), (30, PRONEP)]))
+    CRAWL = add(PRONEP, chest=(Z3, (-.28, 0, 0)), head=(Z3, (.05, 0, 0)), weapon=((-.05, -.04, -.04), (.2, .2, .9)))
+    def crawl(t):
+        s = math.sin(t * math.tau); c = math.cos(t * math.tau)
+        # in the root's (lying) frame +z runs toward the head: each knee is drawn up in turn, the body rolls with it
+        return add(CRAWL, root=((0, .01 * c, 0), (0, s * .06, 0)), hips=(Z3, (0, s * .12, s * .05)),
+                   fl=((-.05 - .04 * max(0, s), 0, .14 * max(0, s)), Z3), fr=((.06 + .04 * max(0, -s), 0, .14 * max(0, -s)), Z3),
+                   weapon=((0, .03 * s, 0), Z3))
+    clip('crawl', 40, True, keyed(40, crawl, 4))
+
+    # --- reactions
+    COWER = P(hips=((0, -.26, 0), Z3), chest=(-.7, 0, .05), head=(-.35, 0, 0), weapon=((-.05, -.08, -.14), (-.9, .2, .7)),
+              fl=((-.05, .12, 0), Z3), fr=((.05, -.12, .03), TOE_DOWN))
+    def cower(t):
+        jolt = math.exp(-((t - .45) * 14) ** 2)
+        tremble = math.sin(t * math.tau * 9) * .01
+        return add(COWER, chest=(Z3, (tremble - jolt * .12, 0, 0)), head=(Z3, (-jolt * .25, sin(t) * .1, 0)), hips=((0, -jolt * .02, 0), Z3))
+    clip('cower', 45, True, keyed(45, cower, 3))
+    # hit and survives: an upper-body layer (the legs keep their clip) - snap back, recover
+    clip('flinch', 12, False, sequence([(0, AIMP), (2, add(AIMP, chest=(Z3, (.3, .15, -.08)), head=(Z3, (.35, .25, 0)), weapon=((0, -.03, .04), (.35, 0, 0)))),
+                                        (5, add(AIMP, chest=(Z3, (.12, .06, -.03)), head=(Z3, (.12, .1, 0)), weapon=(Z3, (.12, 0, 0)))), (12, AIMP)]))
+    THROW_SET = put(add(STAND, hips=((0, -.06, 0), Z3), fl=((0, .12, 0), Z3), fr=((0, -.12, 0), Z3)), weapon=SLUNG)
+    clip('throw', 30, False, sequence([(0, AIMP), (6, THROW_SET), (12, add(THROW_SET, chest=(Z3, (.2, -.5, 0)), gr=(.12, -.28, .38), gl=(-.1, .25, .25))),
+                                       (16, add(THROW_SET, chest=(Z3, (-.3, .35, 0)), gr=(.02, .35, .35), gl=(-.05, -.05, .1))),
+                                       (22, add(THROW_SET, chest=(Z3, (-.12, .1, 0)))), (30, AIMP)]))
+    WORK = add(KNEELP, chest=(Z3, (-.45, 0, 0)), head=(Z3, (.3, 0, 0)), weapon=((-.03, -.02, -.2), (.6, 0, .2)))
+    def work(t):
+        h = abs(math.sin(t * math.tau * 2))
+        return add(WORK, gr=(0, -.02, .1 * h), chest=(Z3, (-.05 * h, .04 * sin(t), 0)), head=(Z3, (.05 * h, 0, 0)))
+    clip('work', 48, True, keyed(48, work, 3))
     # hop: gather, spring, tuck, land deep and recover (a short drop into a trench; the game moves the body down)
-    for k, (rise, sag, tuck, lean) in enumerate([(0, -.04, 0, -.08), (.012, -.07, 0, -.16), (.05, -.02, .03, -.12),
-                                                  (.06, -.01, .05, -.1), (.02, -.05, .02, -.14), (0, -.11, 0, -.22),
-                                                  (0, -.08, 0, -.16), (0, -.04, 0, -.1), (0, -.03, 0, -.08)]):
-        f = 244 + k * 2
-        key('root', f, loc=(0, 0, rise), rot=(0, 0, 0))
-        key('hips', f, loc=(0, sag, 0), rot=(0, 0, 0))
-        key('chest', f, rot=(lean, 0, 0)); key('head', f, rot=(-lean * .5, 0, 0))
-        key('weapon', f, loc=PORT[0], rot=PORT[1])
-        feet(f, (0, .05, tuck), (0, -.04, tuck * .8))
-    # deploy: kneeling low over the weapon held upright in front, working it (as a crew handles a mortar tube)
-    for k in range(0, 49, 6):
-        t = k / 48
-        work = math.sin(t * 2 * math.pi)
-        neutral(261 + k, weapon=((-.03, -.04 + work * .01, -.12 + work * .025), (.9 + work * .12, 0, .22)),
-                chest=-.5 + work * .05, hips=-.2, head=(.32 + work * .04, .05, 0))
-        feet(261 + k, KNEEL_L, KNEEL_R, rr=TOE_DOWN)
+    def hop(k):
+        for i, (rise, sag, tuck, lean) in enumerate([(0, -.04, 0, -.08), (.012, -.07, 0, -.16), (.05, -.02, .03, -.12),
+                                                     (.06, -.01, .05, -.1), (.02, -.05, .02, -.14), (0, -.11, 0, -.22),
+                                                     (0, -.08, 0, -.16), (0, -.04, 0, -.1), (0, -.03, 0, -.08)]):
+            k(i * 2, P(root=((0, 0, rise), Z3), hips=((0, sag, 0), Z3), chest=(lean, 0, 0), head=(-lean * .5, 0, 0), weapon=PORT,
+                       fl=((0, .05, tuck), Z3), fr=((0, -.04, tuck * .8), Z3)))
+    clip('hop', 16, False, hop)
+    def deploy(t):
+        w = math.sin(t * math.tau)
+        return P(hips=((0, -.2, 0), Z3), chest=(-.5 + w * .05, 0, 0), head=(.32 + w * .04, .05, 0),
+                 weapon=((-.03, -.04 + w * .01, -.12 + w * .025), (.9 + w * .12, 0, .22)), fl=(KNEEL_L, Z3), fr=(KNEEL_R, TOE_DOWN))
+    clip('deploy', 48, True, keyed(48, deploy, 6))
+
+    # --- deaths (each ends lying still and holds; the renderer keeps the last frame)
+    clip('die', 40, False, sequence([(0, AIMP), (4, add(AIMP, root=(Z3, (.08, 0, 0)), hips=((0, -.03, 0), Z3), chest=(Z3, (.18, 0, 0)), head=(Z3, (.25, .1, 0)))),
+                                     (10, P(root=((0, -.02, 0), (.25, 0, .03)), hips=((0, -.11, 0), Z3), chest=(.1, 0, 0), head=(.14, .1, 0), weapon=((-.04, -.04, -.1), (-.6, 0, .4)))),
+                                     (20, add(DEAD_BACK, root=((0, 0, .03), (-.15, 0, 0)))), (26, add(DEAD_BACK, root=((0, 0, .01), (.04, 0, 0)))), (32, DEAD_BACK), (40, DEAD_BACK)]))
+    BUCKLE = P(hips=((0, -.24, 0), Z3), chest=(-.5, .2, .1), head=(-.4, .2, 0), weapon=((-.05, -.05, -.18), (-1.0, .1, .5)), fl=((0, .1, 0), Z3), fr=((0, -.08, .05), TOE_DOWN))
+    clip('die_fwd', 40, False, sequence([(0, AIMP), (3, add(AIMP, chest=(Z3, (-.15, 0, 0)), head=(Z3, (-.2, 0, 0)))), (10, BUCKLE),
+                                         (18, mix(BUCKLE, DEAD_FWD, .55)), (24, add(DEAD_FWD, root=((0, 0, .02), Z3))), (30, DEAD_FWD), (40, DEAD_FWD)]))
+    SIDE = P(root=((.2, -.05, .1), (0, 1.45, .9)), chest=(-.2, .1, -.1), head=(-.1, .3, .3), weapon=((.05, .05, -.1), (-.5, .6, 1.2)),
+             fl=((-.03, .1, .05), (0, 0, 0)), fr=((.03, -.06, 0), Z3))
+    clip('die_spin', 40, False, sequence([(0, AIMP), (3, add(AIMP, chest=(Z3, (.1, .35, .05)), head=(Z3, (.2, .5, 0)))),
+                                          (9, P(root=(Z3, (0, .3, .5)), hips=((0, -.08, 0), Z3), chest=(.05, .4, 0), head=(.2, .5, 0), weapon=((0, -.05, -.1), (-.6, .3, .8)), fl=((0, .04, 0), Z3))),
+                                          (18, add(SIDE, root=((0, 0, .06), (0, -.25, 0)))), (24, add(SIDE, root=((0, 0, .015), Z3))), (30, SIDE), (40, SIDE)]))
+    # thrown by an explosion: lifted off the feet on a ballistic arc and tumbled backward, limbs loose, a bounce on landing
+    def blast(t):
+        land = 24 / 45
+        if t < land:
+            u = t / land
+            z = .38 * 4 * u * (1 - u) + .085 * u
+            tilt = 1.75 * ease(min(1, u * 1.1))
+            loose = math.sin(u * math.pi)
+            return P(root=((0, -.45 * u, z), (tilt, 0, .25 * u)), hips=((0, -.05 * loose, 0), Z3), chest=(-.4 * loose, .2 * loose, 0),
+                     head=(-.5 * loose, .3 * loose, 0), weapon=((.06 * loose, .15 * loose, .2 * loose), (-1.6 * u, .9 * u, 1.4 * u)),
+                     fl=((-.04, .1 * loose, .16 * loose), Z3), fr=((.05, -.05 * loose, .08 * loose), Z3),
+                     gl=(-.1 * loose, -.1 * loose, .2 * loose), gr=(.1 * loose, -.05 * loose, .15 * loose))
+        u = (t - land) / (1 - land)
+        bounce = .05 * math.exp(-u * 5) * abs(math.sin(u * math.pi * 3))
+        return add(DEAD_BACK, root=((0, -.45 - .1 * ease(u) - .3, bounce), (.25 * math.exp(-u * 4), 0, .25)),
+                   chest=(Z3, (-.15 * math.exp(-u * 4), 0, 0)))
+    clip('die_blast', 45, False, keyed(45, blast, 1))
+    KSLUMP = P(root=((.12, 0, .07), (0, 1.35, .3)), hips=((0, -.15, 0), Z3), chest=(-.35, .1, .1), head=(-.3, .2, .4),
+               weapon=((.05, .04, -.12), (-.6, .5, 1.1)), fl=(KNEEL_L, Z3), fr=(KNEEL_R, TOE_DOWN))
+    clip('die_kneel', 36, False, sequence([(0, KNEELP), (3, add(KNEELP, chest=(Z3, (.2, .1, 0)), head=(Z3, (.25, 0, 0)))),
+                                           (12, P(hips=((0, -.24, 0), Z3), chest=(-.6, .1, .15), head=(-.45, .1, .2), weapon=((-.04, -.04, -.18), (-.9, .1, .5)), fl=(KNEEL_L, Z3), fr=(KNEEL_R, TOE_DOWN))),
+                                           (22, add(KSLUMP, root=((0, 0, .02), Z3))), (28, KSLUMP), (36, KSLUMP)]))
+    PDEAD = add(PRONEP, chest=(Z3, (-.45, .1, 0)), head=(Z3, (-.6, .7, 0)), weapon=((.02, .04, -.03), (-.6, .3, .6)), gl=(-.03, -.04, -.04))
+    clip('die_prone', 30, False, sequence([(0, PRONEP), (2, add(PRONEP, root=((0, 0, .025), Z3), chest=(Z3, (.15, 0, 0)), head=(Z3, (.2, 0, 0)))),
+                                           (9, mix(PRONEP, PDEAD, .7)), (16, PDEAD), (30, PDEAD)]))
+    # burning: staggers with the arms up and flailing, drops to the knees, falls forward
+    FLAIL = lambda s: P(hips=((0, -.05, 0), (0, s * .3, 0)), chest=(.1, s * .5, s * .15), head=(.3, -s * .4, 0),
+                        weapon=((0, -.05, .18), (1.1, s * .4, 0)), fl=((0, .08 * s, 0), Z3), fr=((0, -.08 * s, .04), Z3),
+                        gl=(-.1, -.1 + s * .05, .25), gr=(.1, -.1 - s * .05, .2))
+    clip('die_burn', 60, False, sequence([(0, AIMP), (6, FLAIL(1)), (13, FLAIL(-1)), (20, FLAIL(.8)), (27, FLAIL(-.9)),
+                                          (35, add(BUCKLE, chest=(Z3, (.2, .3, 0)), gl=(-.05, -.05, .15))), (45, mix(BUCKLE, DEAD_FWD, .6)),
+                                          (52, DEAD_FWD), (60, DEAD_FWD)]))
+
+    for fc in action_fcurves(arm):
+        for kp in fc.keyframe_points:
+            kp.interpolation = 'BEZIER'; kp.handle_left_type = kp.handle_right_type = 'AUTO_CLAMPED'
+        fc.update()
+    return clips, cursor[0]
+
+def action_fcurves(arm):
+    """The armature action's F-curves (legacy actions, or Blender 4.4+ layered actions)."""
     act = arm.animation_data.action if arm.animation_data else None
-    if act:
-        for fc in getattr(act, 'fcurves', []):
-            for kp in fc.keyframe_points: kp.interpolation = 'BEZIER'
+    if act is None: return []
+    if hasattr(act, 'layers') and len(act.layers):
+        out = []
+        for layer in act.layers:
+            for strip in layer.strips:
+                for bag in getattr(strip, 'channelbags', []): out.extend(bag.fcurves)
+        if out: return out
+    return list(getattr(act, 'fcurves', []))
 
-# ---------------------------------------------------------------- bake
+# ---------------------------------------------------------------- bake (SEA2, docs/art/ANIMATION.md §2)
 C = Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))   # Blender (x,y,z) <-> Unity (x,z,y)
+UPPER = ('chest', 'head', 'upperarm.L', 'forearm.L', 'upperarm.R', 'forearm.R', 'weapon')
+FLAG_LOOP, FLAG_HOLD = 1, 2
 
-def bake(arm, path):
+def bake(arm, path, clips, frames):
     scene = bpy.context.scene
-    frames = BAKED
     rest_inv = {n: arm.data.bones[n].matrix_local.inverted() for n in DEFORM}
+    upper = sum(1 << i for i, n in enumerate(DEFORM) if n in UPPER)
     with open(path, 'wb') as fh:
-        fh.write(b'SEA1'); fh.write(struct.pack('<III', len(DEFORM), frames, len(CLIPS)))
-        for name, start, count, loop in CLIPS:
-            fh.write(name.encode('ascii').ljust(16, b'\0')); fh.write(struct.pack('<IIfI', start, count, FPS, 1 if loop else 0))
+        fh.write(b'SEA2'); fh.write(struct.pack('<IIII', len(DEFORM), frames, len(clips), upper))
+        for name, start, count, loop in clips:
+            assert len(name) <= 15, name
+            fh.write(name.encode('ascii').ljust(16, b'\0'))
+            fh.write(struct.pack('<IIfI', start, count, FPS, FLAG_LOOP if loop else FLAG_HOLD))
         for f in range(frames):
             scene.frame_set(f)
             for n in DEFORM:
@@ -460,28 +428,157 @@ def bake(arm, path):
                 for r in range(3): fh.write(struct.pack('<4f', m[r][0], m[r][1], m[r][2], m[r][3]))
     return frames
 
-# ---------------------------------------------------------------- main
-scene = bpy.context.scene
-scene.render.fps = int(FPS)
-coll = bpy.data.collections.get('SE Soldiers') or bpy.data.collections.new('SE Soldiers')
-if coll.name not in scene.collection.children: scene.collection.children.link(coll)
-for ob in list(coll.objects): bpy.data.objects.remove(ob, do_unlink=True)
-built = []
-for role in range(len(ROLES)):
-    arm = make_rig(coll, 'Rig_' + ROLES[role], WEAPON[role], (role * .55 - 1.65, 0, 0))
-    animate(arm)
-    mesh = soldier_parts(role, False)
-    v, t = mesh.export(os.path.join(OUT, 'Soldier%d.bytes' % role), ao_radius=.05, ao_rays=12, ao_strength=.35)
-    body = mesh.preview_object(coll, arm, DEFORM)
-    body.data.shade_smooth()
-    if hasattr(body.data, 'set_sharp_from_angle'): body.data.set_sharp_from_angle(angle=math.radians(38))
-    body.name = 'Soldier_' + ROLES[role]
-    gear = soldier_parts(role, True)
-    tv, tt = gear.export(os.path.join(OUT, 'SoldierTeam%d.bytes' % role), ao_radius=.03, ao_rays=8, ao_strength=.25)
-    gear.preview_object(coll, arm, DEFORM).name = 'SoldierTeam_' + ROLES[role]
-    frames = bake(arm, os.path.join(OUT, 'SoldierAnim%d.bytes' % role))
-    built.append((ROLES[role], v, t, frames))
-    print('[se] %-14s %5d verts %5d tris (+ team %d tris) %d frames' % (ROLES[role], v, t, tt, frames))
-scene.frame_start, scene.frame_end = 0, BAKED - 1
-scene.frame_set(70)
-print('[se] wrote %d soldiers to %s' % (len(built), OUT))
+def preview_sheet(arm, body, gear, clips, png, columns=8):
+    """Contact sheet of every clip's key frames for one role (authoring review only)."""
+    scene = bpy.context.scene
+    picks = []
+    for name, start, count, loop in clips:
+        for q in ((0, .5) if loop else (0, .35, 1)):
+            picks.append((name, start + int(round(q * count))))
+    for ob in scene.objects:
+        if ob.type in ('MESH', 'ARMATURE'): ob.hide_render = True
+    cam_d = bpy.data.cameras.new('sheet'); cam_d.type = 'ORTHO'; cam_d.ortho_scale = 1.5
+    cam = bpy.data.objects.new('sheet', cam_d); scene.collection.objects.link(cam); scene.camera = cam
+    scene.render.engine = 'BLENDER_WORKBENCH'
+    sh = scene.display.shading; sh.light = 'STUDIO'; sh.color_type = 'VERTEX'; sh.show_shadows = False
+    scene.render.resolution_x = scene.render.resolution_y = 256
+    tiles = []
+    for ob in (arm, body, gear): ob.hide_render = False
+    ground = bpy.data.meshes.new('g'); ground.from_pydata([(-2, -2, 0), (2, -2, 0), (2, 2, 0), (-2, 2, 0)], [], [(0, 1, 2, 3)])
+    g = bpy.data.objects.new('ground', ground); scene.collection.objects.link(g)
+    o = arm.location.copy(); g.location = o
+    cam.location = o + Vector((1.6, 2.2, 1.3)); cam.rotation_euler = (math.radians(68), 0, math.radians(144))
+    d = os.path.dirname(png)
+    for i, (name, f) in enumerate(picks):
+        scene.frame_set(f)
+        p = os.path.join(d, '_t%03d.png' % i); scene.render.filepath = p
+        bpy.ops.render.render(write_still=True); tiles.append((name, p))
+    rows = (len(tiles) + columns - 1) // columns
+    sheet = bpy.data.images.new('sheet', 256 * columns, 256 * rows)
+    px = [0.] * (256 * columns * 256 * rows * 4)
+    for i, (name, p) in enumerate(tiles):
+        im = bpy.data.images.load(p); src = list(im.pixels)
+        cx, cy = (i % columns) * 256, (rows - 1 - i // columns) * 256
+        for y in range(256):
+            row = src[y * 256 * 4:(y + 1) * 256 * 4]
+            at = ((cy + y) * 256 * columns + cx) * 4
+            px[at:at + 256 * 4] = row
+        bpy.data.images.remove(im); os.remove(p)
+    sheet.pixels = px; sheet.filepath_raw = png; sheet.file_format = 'PNG'; sheet.save()
+    print('[se] sheet', png, ' '.join('%d:%s' % (i, n) for i, (n, _) in enumerate(tiles)))
+
+# ---------------------------------------------------------------- model, bind, paint, export (2026-12-12)
+def bind(arm, body, rigid):
+    """Body shell: bone-heat weights over the deform bones (not the weapon), limited to two per vertex. Rigid parts:
+    one vertex group for their ob['bone']. Every part gets an Armature modifier (first) for previews."""
+    for o in bpy.context.view_layer.objects: o.select_set(False)
+    for b in arm.data.bones: b.use_deform = b.name in DEFORM and b.name != 'weapon'
+    body.select_set(True); arm.select_set(True); bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.parent_set(type='ARMATURE_AUTO')
+    for b in arm.data.bones: b.use_deform = b.name in DEFORM
+    se_skin.limit_weights(body, DEFORM)
+    for o in bpy.context.view_layer.objects: o.select_set(False)
+    bpy.context.view_layer.objects.active = body; body.select_set(True)
+    bpy.ops.object.vertex_group_normalize_all(group_select_mode='ALL', lock_active=False)
+    for ob in rigid:
+        g = ob.vertex_groups.new(name=ob['bone'])
+        g.add(list(range(len(ob.data.vertices))), 1.0, 'REPLACE')
+        mod = ob.modifiers.new('Rig', 'ARMATURE'); mod.object = arm
+        ob.modifiers.move(len(ob.modifiers) - 1, 0)
+
+# The operational-zoom simple figure (2026-12-13): the rifleman's (and the exo's) LOD2 posed in a short walking stride and
+# frozen into one unskinned SEM2 mesh, `SoldierSimple<r>`, drawn by UnitRenderer.AddSimpleFigure (Model.Soldier / Model.Exo
+# through MeshKit) with the team colour as the instance colour: the headgear takes it fully, the uniform a light cast.
+SIMPLE_ROLES = (0, 4)
+SIMPLE_RATIO = .03   # ~180 triangles: thousands are drawn at the operational zoom
+CAMO_MEAN = (.46, .45, .33)
+CAMO_KEYS = ('uniform', 'uniform2', 'cover', 'cover2')   # palette keys that take the camouflage (2026-12-13: + the helmet cover)
+SIMPLE_TEAM_RATIO = .3   # the team band and crown patch are a few dozen triangles: keep them through the simple figure's decimation
+
+def export_simple(role, arm, b, t, clips):
+    scene = bpy.context.scene
+    start = next(c[1] for c in clips if c[0] == 'walk')
+    objs = []
+    for ob, ratio in ((b, SIMPLE_RATIO), (t, SIMPLE_TEAM_RATIO)):
+        d = se_skin.lod(ob, ratio, ob.name + '_simple', DEFORM)
+        mod = d.modifiers.new('Rig', 'ARMATURE'); mod.object = arm
+        objs.append(d)
+    scene.frame_set(start + 4)
+    dg = bpy.context.evaluated_depsgraph_get()
+    posed = []
+    for d in objs:
+        me = bpy.data.meshes.new_from_object(d.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
+        p = bpy.data.objects.new(d.name + '_p', me); scene.collection.objects.link(p); posed.append(p)
+    for p in posed:   # the uniform takes the camouflage's mean colour (the figure is a few pixels tall)
+        me = p.data; col = me.color_attributes.get('Col')
+        uni = set(v for f in me.polygons if me.materials[f.material_index].get('se_key', '') in CAMO_KEYS for v in f.vertices)
+        for v in uni:
+            c = col.data[v].color; col.data[v].color = (c[0] * CAMO_MEAN[0], c[1] * CAMO_MEAN[1], c[2] * CAMO_MEAN[2], c[3])
+    se_skin._select_only(posed, posed[0])
+    bpy.ops.object.join()
+    out = bpy.context.view_layer.objects.active
+    n = se_skin.export(out, os.path.join(OUT, 'SoldierSimple%d.bytes' % role), DEFORM, atlas=('Infantry', CAMO_KEYS, 0, 'simple'))
+    print('[se] SoldierSimple%d: %d tris' % (role, n[1]))
+    for o in objs + [out]: bpy.data.objects.remove(o, do_unlink=True)
+    scene.frame_set(0)
+
+LOD_SUFFIX = ('', '_lod1', '_lod2')
+LOD_RATIO = (1.0, .34, .12)
+TEAM_LOD_RATIO = (1.0, .6, .35)   # 2026-12-13: the team overlay is a thin band and a patch now; a deep collapse tears them
+
+def build_role(role, coll, keep=False):
+    arm = make_rig(coll, 'Rig_' + ROLES[role], WEAPON[role], (0, 0, 0))
+    clips, frames = animate(arm)
+    bpy.context.scene.frame_set(0)
+    parts, team = se_soldier.build(role, WEAPON[role], WEAPON_AT, ELBOW, WRIST, coll)
+    body = next(o for o in parts if o.name.startswith('Body'))
+    bind(arm, body, [o for o in parts + team if o is not body])
+    b = se_skin.prepare(parts, 'SoldierBody_' + ROLES[role], coll)
+    t = se_skin.prepare(team, 'SoldierTeam_' + ROLES[role], coll)
+    for o in parts + team: o.hide_render = True
+    se_skin.bake_colours(b, ao_distance=.05, grime=(.16, .4))
+    se_skin.bake_colours(t, ao_distance=.03, grime=(0, 0))
+    tris = []
+    for level in (0, 1, 2):
+        pair = []
+        for ob, base in ((b, 'Soldier%d' % role), (t, 'SoldierTeam%d' % role)):
+            src = ob if level == 0 else se_skin.lod(ob, (LOD_RATIO if ob is b else TEAM_LOD_RATIO)[level], ob.name + LOD_SUFFIX[level], DEFORM)
+            if level == 0: se_skin.limit_weights(ob, DEFORM)
+            # 2026-12-12 (atlas round): the uniform samples the camouflage layer 'Infantry' (box-projected, see se_skin.export);
+            # 2026-12-13: the whole body samples it ('quad' layout), so the kit keeps its own colours
+            atl = ('Infantry', CAMO_KEYS, .42, 'quad')   # the team overlay too: scuffed paint under the team colour
+            pair.append(se_skin.export(src, os.path.join(OUT, base + LOD_SUFFIX[level] + '.bytes'), DEFORM, atlas=atl)[1])
+            if level: bpy.data.objects.remove(src, do_unlink=True)
+        tris.append(tuple(pair))
+    bake(arm, os.path.join(OUT, 'SoldierAnim%d.bytes' % role), clips, frames)
+    for ob in (b, t):
+        mod = ob.modifiers.new('Rig', 'ARMATURE'); mod.object = arm
+    if role in SIMPLE_ROLES: export_simple(role, arm, b, t, clips)
+    if not keep:
+        for o in parts + team: bpy.data.objects.remove(o, do_unlink=True)
+    return arm, b, t, clips, frames, tris
+
+def main():
+    argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+    only = [int(x) for x in argv[argv.index('--roles') + 1].split(',')] if '--roles' in argv else list(range(len(ROLES)))
+    sheet_png = argv[argv.index('--sheet') + 1] if '--sheet' in argv else None
+    scene = bpy.context.scene
+    scene.render.fps = int(FPS)
+    coll = bpy.data.collections.get('SE Soldiers') or bpy.data.collections.new('SE Soldiers')
+    if coll.name not in scene.collection.children: scene.collection.children.link(coll)
+    for ob in list(coll.objects): bpy.data.objects.remove(ob, do_unlink=True)
+    clips = []
+    for i, role in enumerate(only):
+        last = i == len(only) - 1
+        arm, b, t, clips, frames, tris = build_role(role, coll, keep=last)
+        print('[se] %-14s tris (body+team) %s, %d frames, %d clips' % (ROLES[role], ' / '.join('%d+%d' % x for x in tris), frames, len(clips)))
+        if sheet_png and role == only[0]:
+            preview_sheet(arm, b, t, clips, sheet_png)
+        if not last:
+            for o in (arm, b, t): bpy.data.objects.remove(o, do_unlink=True)
+    for name, start, count, loop in clips:
+        print('[se] clip %-13s %4d %3d %s' % (name, start, count, 'loop' if loop else 'once'))
+    print('[se] wrote %d soldiers to %s' % (len(only), OUT))
+
+if not globals().get('SE_NO_MAIN'):
+    main()
