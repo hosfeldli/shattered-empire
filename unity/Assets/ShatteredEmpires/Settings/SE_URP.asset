@@ -56,9 +56,9 @@ MonoBehaviour:
   m_ReflectionProbeAtlas: 1
   m_ShadowDistance: 130
   m_ShadowCascadeCount: 2
-  m_Cascade2Split: 0.30069187
+  m_Cascade2Split: 0.26174182
   m_Cascade3Split: {x: 0.1, y: 0.3}
-  m_Cascade4Split: {x: 0.13006069, y: 0.25407133, z: 0.503025}
+  m_Cascade4Split: {x: 0.08160681, y: 0.21252461, z: 0.47534454}
   m_CascadeBorder: 0.2
   m_ShadowDepthBias: 1
   m_ShadowNormalBias: 1

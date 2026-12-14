@@ -180,10 +180,11 @@ namespace SE.Runtime.UI
             void Paint(MeshGenerationContext ctx)
             {
                 var r = contentRect;
-                if (values.Length < 2 || r.width < 4 || r.height < 4) return;
+                // 0.8.1 crash guard: a sane rectangle and scale, and a bounded number of points per path
+                if (values.Length < 2 || values.Length > 4096 || r.width < 4 || r.height < 4 || !PainterGuard.Usable(r) || !(max > 0f) || !PainterGuard.Finite(max)) return;
                 var p = ctx.painter2D;
                 float dx = r.width / (values.Length - 1);
-                Vector2 At(int i) => new Vector2(r.xMin + i * dx, r.yMax - values[i] / max * (r.height - 2f));
+                Vector2 At(int i) => new Vector2(r.xMin + i * dx, r.yMax - (PainterGuard.Finite(values[i]) ? Mathf.Clamp(values[i] / max, 0f, 1.5f) : 0f) * (r.height - 2f));
                 p.fillColor = new Color(color.r, color.g, color.b, .16f);
                 p.BeginPath();
                 p.MoveTo(new Vector2(r.xMin, r.yMax));

@@ -52,6 +52,20 @@ namespace SE.Runtime.App
         /// <summary>Nuke pass: hold the camera on "silo", "target" or "x,z" at a distance and yaw (no follow).</summary>
         public static string Look(string where = "target", float distance = 8f, float yaw = 0f) => Boot == null ? "no bootstrap" : Boot.ShowcaseLook(where, distance, yaw);
 
+        // ---- polish-2 (2026-12-13): the dev 'polish' scenarios (server/sim/devPolishScenario.js) ----
+        /// <summary>Stage a server scenario in the running sandbox match ("polish" = all five stations, or
+        /// "polish_barrage" | "polish_pinned" | "polish_crest" | "polish_defences" | "polish_trench"). Re-staging clears the
+        /// last polish staging and puts everything back on the same spots (A/B within one match).</summary>
+        public static string Stage(string key = "polish") => Boot == null ? "no bootstrap" : Boot.ShowcaseStage(key);
+        /// <summary>Jump the camera to a staged polish station: turn 0 looks toward the enemy, 90 / -90 side-on; pitch
+        /// overrides the camera pitch (degrees; negative = the zoom's own).</summary>
+        public static string Go(string station, float distance = 3f, float turn = 0f, float pitch = -1f) => Boot == null ? "no bootstrap" : Boot.ShowcaseGo(station, distance, turn, pitch);
+        /// <summary>Order a polish station's own units to move (forward, right) map units relative to the enemy direction;
+        /// "pinned" with no offsets uses the station's crawl point (back down the slope).</summary>
+        public static string Move(string station, float forward = float.NaN, float right = 0f) => Boot == null ? "no bootstrap" : Boot.ShowcaseMove(station, forward, right);
+        /// <summary>The last polish staging reply (stations: focus x,z, enemy direction dx,dz, unit ids A (yours) / B).</summary>
+        public static string PolishInfo() => Boot == null ? "no bootstrap" : Boot.showcasePolish?.ToString(Newtonsoft.Json.Formatting.None) ?? "none staged";
+
         /// <summary>A camera preset: close (3), battle (8), operational (20), strategic (60), or a distance. Yaw in degrees.</summary>
         public static string Camera(string preset = "battle", float yaw = 0f, bool follow = true)
         {
@@ -289,6 +303,54 @@ namespace SE.Runtime.App
             rts.Focus = new Vector3(p.x, rts.Focus.y, p.z);
             rts.Apply();
             return $"looking at {where} ({p.x:0.0}, {p.z:0.0}) from {distance}";
+        }
+
+        // ---- polish-2 (2026-12-13): Showcase.Stage / Go / Move for the dev 'polish' scenarios ----
+        internal Newtonsoft.Json.Linq.JObject showcasePolish;
+        internal string ShowcaseStage(string key)
+        {
+            if (session == null || net == null || net.State != GameConnection.Status.Ready) return "not connected (Showcase.Start first)";
+            showcaseFollow = false;
+            net.Command(new Newtonsoft.Json.Linq.JObject { ["c"] = "sandbox", ["op"] = "scenario", ["key"] = key }, r =>
+            {
+                var sc = r.Raw?["scenario"] as Newtonsoft.Json.Linq.JObject;
+                if (sc == null) { Debug.LogWarning("showcase stage: " + (r.Error ?? r.Raw?.ToString())); return; }
+                arena = ProtocolDecoder.Int(sc["arena"], arena);
+                showcasePolish = sc["polish"] as Newtonsoft.Json.Linq.JObject ?? sc;   // other scenarios: the whole reply (roads: the bridge tiles)
+            });
+            return "staging '" + key + "': read Showcase.PolishInfo()";
+        }
+
+        Newtonsoft.Json.Linq.JObject PolishStation(string station) => showcasePolish?[station] as Newtonsoft.Json.Linq.JObject;
+
+        internal string ShowcaseGo(string station, float distance, float turn, float pitch)
+        {
+            var s = PolishStation(station);
+            if (s == null || s["x"] == null) return "station '" + station + "' not staged (Showcase.Stage(\"polish\"))";
+            float x = (float)s["x"], z = (float)s["z"], dx = (float)s["dx"], dz = (float)s["dz"];
+            // RtsCamera yaw 0 looks toward map -z (Unity +z): the yaw that looks along map (dx, dz) is atan2(dx, -dz)
+            showcaseFollow = false; rts.FollowTarget = null;
+            rts.Yaw = Mathf.Atan2(dx, -dz) * Mathf.Rad2Deg + turn;
+            rts.PitchOverride = pitch;
+            rts.Distance = rts.TargetDistance = distance;
+            rts.Focus = new Vector3(x, rts.Focus.y, z);
+            rts.Apply();
+            return $"at {station} ({x:0.0}, {z:0.0}) yaw {rts.Yaw:0} distance {distance}" + (pitch >= 0 ? $" pitch {pitch}" : "");
+        }
+
+        internal string ShowcaseMove(string station, float forward, float right)
+        {
+            var s = PolishStation(station);
+            if (s == null || !(s["A"] is Newtonsoft.Json.Linq.JArray ids) || ids.Count == 0) return "station '" + station + "' has no units of yours";
+            float x = (float)s["x"], z = (float)s["z"], dx = (float)s["dx"], dz = (float)s["dz"];
+            if (float.IsNaN(forward))
+            {
+                if (!(s["crawlTo"] is Newtonsoft.Json.Linq.JObject c)) return "give forward, right";
+                x = (float)c["x"]; z = (float)c["z"];
+            }
+            else { x += dx * forward - dz * right; z += dz * forward + dx * right; }
+            net.Command(new Newtonsoft.Json.Linq.JObject { ["c"] = "move", ["units"] = ids, ["point"] = new Newtonsoft.Json.Linq.JObject { ["x"] = session.World.Grid.BaseX(x), ["z"] = z } }, r => { });
+            return $"moving {ids.Count} unit(s) of {station} to ({x:0.0}, {z:0.0})";
         }
 
         int showcaseFollowId = -1;

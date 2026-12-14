@@ -23,6 +23,15 @@ namespace SE.Runtime.Military
         /// squad's full strength scaled by its health, which is how the server scales squad HP with its men.
         /// </summary>
         public Func<int, int> MenOf;
+        /// <summary>Whether an owner is the viewer (unset: every friendly ring takes the own tint). Friendly = not IsHostile.</summary>
+        public Func<int, bool> IsOwn;
+        /// <summary>
+        /// 0.8.1 (user: "add slight circles back around friendly troops"): a subtle thin ring under every friendly ground
+        /// unit (yours in your team colour, allies' in a muted tint) at all battle zooms, well under the selection ring's
+        /// weight, fading out toward strategic zoom where the badges take over. Enemies keep no always-on ring.
+        /// </summary>
+        public static bool FriendlyRings = true;
+        const float FriendlyRingAlpha = .15f, AllyRingAlpha = .11f;
 
         // team overlay (helmet / cap and shoulder pads) per rig role, drawn with the same baked animation frame
         readonly InstanceBatch[] soldierTeam = new InstanceBatch[7];
@@ -174,7 +183,7 @@ namespace SE.Runtime.Military
         /// The team outline circle under a ground unit. It keeps a minimum on-screen size as the camera pulls back,
         /// so troops are easy to find at any zoom; the selection ring replaces it when selected.
         /// </summary>
-        void GroundRing(float x, float ground, float z, int slot, float4 team, bool selected, float camDist, int style = RingSolid, int flags = 0, bool marked = true)
+        void GroundRing(float x, float ground, float z, int slot, float4 team, bool selected, float camDist, int style = RingSolid, int flags = 0, bool marked = true, int friend = 0)
         {
             // combat state on the ring (ui, 2026-12-12; flag bits 17-19 posture, 20-21 suppression, server behaviour.js):
             // suppressed: the ring turns amber; pinned or broken: red; in cover or hull-down: a faint green inner ring.
@@ -196,9 +205,20 @@ namespace SE.Runtime.Military
             float teamAlpha = HighContrast ? .9f : marked ? .42f : .22f * Mathf.Clamp01((camDist - TeamRingDistance) / 10f + .25f);
             var colour = selected ? new float4(.54f, .92f, .62f, .35f)
                 : new float4(TeamWear(team.xyz), teamAlpha);
+            // 0.8.1 subtle friendly ring (friend 1: yours, 2: an ally's): thin band, low alpha, fading out over the last
+            // 10 units before strategic zoom; an ally's tint is muted toward grey so your own troops read first
+            bool subtle = friend > 0 && !marked && !selected && !HighContrast;
+            if (subtle)
+            {
+                float fade = Mathf.Clamp01((StrategicDistance - camDist) / 10f);
+                float a = Mathf.Max(friend == 1 ? FriendlyRingAlpha : AllyRingAlpha, camDist >= TeamRingDistance ? teamAlpha : 0f) * fade;
+                var tint = friend == 1 ? colour.xyz : math.lerp(colour.xyz, new float3(.62f, .64f, .6f), .45f);
+                colour = new float4(tint, a);
+            }
             // a wide (squad) ring uses the thin band, the same line weight as a vehicle's ring
             // the stance shows in the outline's style (UnitRenderer.Stance.cs): solid, dashed, double or dotted
-            var batch = StanceRing(style, wide) ?? batches[(int)(wide ? Model.RingThin : Model.Ring)];
+            var batch = subtle ? batches[(int)Model.RingThin] : StanceRing(style, wide) ?? batches[(int)(wide ? Model.RingThin : Model.Ring)];
+            if (subtle) { PutRing(batch, (int)Model.RingThin, new float3(x, ground + lift, z), new float3(size), colour); return; }
             // a broken outline shows less colour: a touch more opaque so it reads as strongly as a solid ring
             if (style == RingDashed || style == RingDotted) colour.w = Mathf.Min(1f, colour.w + (HighContrast ? 0f : .12f));
             if (pinned) colour = new float4(.95f, .34f, .27f, Mathf.Max(colour.w, .55f));

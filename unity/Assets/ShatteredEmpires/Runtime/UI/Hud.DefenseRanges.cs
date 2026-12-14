@@ -59,7 +59,7 @@ namespace SE.Runtime.UI
             void Paint(MeshGenerationContext ctx)
             {
                 var r = contentRect;
-                if (r.width < 2) return;
+                if (r.width < 2 || !PainterGuard.Usable(r)) return;
                 var p = ctx.painter2D;
                 var c = r.center;
                 float s = Mathf.Min(r.width, r.height) * .5f;

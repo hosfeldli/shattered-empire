@@ -220,6 +220,13 @@ Action command switch: `inactive`, `no_point`, `hidden`, `no_target`, `cannot_en
 - **Geo byte 5** (`geo` capability, `terrainGeo.js` GEO_VERSION 2, maps agent): bits 0–2 = flow direction + 1
   (`(b5 & 7) - 1`, as before), bits 3–7 = 0. They carried the map cover feature until the cover-feature layer was
   removed (2026-12-13); the layout is unchanged, so GEO_VERSION stays 2 and clients simply ignore the high bits.
+- **Halo Wars fog** (0.8.1, fog agent, `server/sim/fogBase.js`; no new fields, no format change): in an action match the full
+  `geo` sync (`full: 1`) carries **every** hex, never-explored ones as they were at match start; the full snapshot's
+  `tiles` adds the match-start records of never-explored road hexes (owner -1); `urban` carries the start districts for
+  never-explored hexes; `sites` lists every site, a never-seen one as a shared neutral start record (`memory: true`,
+  `owner: -1`, `hq: 0`, historical parcels). Incremental geo and tile updates are unchanged (in sight only), so a client
+  holds last-known state for seen ground and start state elsewhere. Join cost about +130 KB of geo JSON. The legacy
+  ruleset is unchanged.
 - **Lobby**: formats `ffa7` and `ffa8`; `mapGen` (random-map generation options, `sketchMaps.parseGen`,
   docs/maps/PROGRESS.md contract 2) accepted on create, on `{t:'map', map:'random', mapGen}` and on
   `{t:'options', mapGen}` (null clears), echoed in the room as `mapGen`, passed to the match worker.

@@ -18,6 +18,7 @@ namespace SE.Runtime.Horde
 
         public static void Draw(Painter2D p, Kind kind, Vector2 c, float r, Color col)
         {
+            if (!SE.Runtime.UI.PainterGuard.Ok(c, r) || r > 256f) return;   // 0.8.1 crash guard: no NaN or runaway sizes
             var ink = new Color(Ink.r, Ink.g, Ink.b, Ink.a * col.a);
             switch (kind)
             {
@@ -132,6 +133,7 @@ namespace SE.Runtime.Horde
 
         public static void Disc(Painter2D p, Vector2 c, float r, Color col)
         {
+            if (!SE.Runtime.UI.PainterGuard.Ok(c, r)) return;
             p.fillColor = col;
             p.BeginPath(); p.Arc(c, r, 0f, 360f); p.ClosePath(); p.Fill();
         }
@@ -142,6 +144,7 @@ namespace SE.Runtime.Horde
         /// </summary>
         public static void Arrow(Painter2D p, Vector2 tip, Vector2 dir, float size, Color col)
         {
+            if (!SE.Runtime.UI.PainterGuard.Ok(tip) || !SE.Runtime.UI.PainterGuard.OkDir(dir) || !(size > 0f && size < 256f)) return;
             var side = new Vector2(-dir.y, dir.x);
             var back = tip - dir * size;
             var notch = tip - dir * size * .62f;

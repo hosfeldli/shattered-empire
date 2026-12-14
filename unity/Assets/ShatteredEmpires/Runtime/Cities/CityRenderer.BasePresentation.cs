@@ -450,13 +450,18 @@ namespace SE.Runtime.Cities
             if (b.Owner < 0) return;
             var p = new float2(x, z);
             if (OverWater(p)) return;
+            // outpost 0.8.1: an outpost lays a mini-base compound (CityRenderer.Outposts.cs) and its supply track to the
+            // nearest base starts at its ring track; a facility on an outpost plot takes a lane from that ring instead
+            if (b.Type == "fort" || b.Type == "outpost") { OutpostYard(b, p, Mathf.Clamp(b.Level, 1, 3)); ImprovementPath(b, p, OutpostRing + .06f); return; }
+            if (b.OutpostId > 0 && OutpostPlotLane(b, p)) return;
             bool barricade = b.Type == "barricade" || b.Type == "sandbags";
             float r = b.Type == "city_turret" || b.Type == "turret" ? .22f : .34f;
             if (!barricade)
             {
-                // base-art 2026-12-13: a gravel pad with a thin, worn painted ring (was a saturated team-colour ring)
+                // base-art 2026-12-13: a gravel pad with a thin, worn painted ring (was a saturated team-colour ring);
+                // 0.8.1 polish: the ring 78 % toward grey (was 50 %, it still read blue)
                 GroundSector(p, 0, r, 0, 2 * math.PI, -.004f, YardGravel * .88f * (b.Memory ? .62f : 1f), Yard(SurfaceKind.Soil));
-                GroundSector(p, r - .012f, r, 0, 2 * math.PI, -.0015f, math.lerp(CivColor(b.Owner).xyz, new float3(.60f, .58f, .53f), .5f) * (b.Memory ? .62f : 1f), Yard(SurfaceKind.Plain));
+                GroundSector(p, r - .012f, r, 0, 2 * math.PI, -.0015f, math.lerp(CivColor(b.Owner).xyz, new float3(.60f, .58f, .53f), .78f) * (b.Memory ? .62f : 1f), Yard(SurfaceKind.Plain));
             }
             ImprovementPath(b, p, barricade ? .12f : r);
         }

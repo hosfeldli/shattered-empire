@@ -47,6 +47,9 @@ const deltas = new Map();               // civId (or -2: the spectators' shared 
 // Effective pace (B7, 2026-11-19): simulated seconds per wall second over the last few intervals. The loop caps the
 // work per interval, so a big match asked to run at 8x may deliver 2x; the econ snapshots carry the real rate ('pace')
 // so the HUD can show it and the client clock can follow it. Omitted until a window has been measured.
+// Trailer capture (dev only, 2026-12-13): SE_DEV_TIMESCALE=0.5 runs the simulation at that fraction of real time while
+// reporting pace as if it were real time, so a frame-locked capture client (Time.captureFramerate) stays in lockstep with it.
+const DEV_TIMESCALE = Math.min(1, Math.max(.05, +process.env.SE_DEV_TIMESCALE || 1));
 const PACE_N = 30;                       // intervals (3 s of wall time)
 const paceRing = [];
 let pace = null;
@@ -186,7 +189,7 @@ const timer = setInterval(() => {
     const t0 = performance.now();
     let n = 0, steps = 0;
     if (RATE) {
-      stepClock.accrue(t0, game.speed);
+      stepClock.accrue(t0 * DEV_TIMESCALE, game.speed);
       for (let span; !game.over && (span = stepClock.next(performance.now() - t0, steps === 0));) {
         const a = performance.now(); game.tick(span); stepClock.done(span, performance.now() - a); n += span; steps++;
       }
@@ -203,7 +206,7 @@ const timer = setInterval(() => {
       flush(); probe?.interval(0, 0, true); return;
     }
     frames++;
-    paceSample(performance.now());
+    paceSample(performance.now() * DEV_TIMESCALE);
     // 5 Hz snapshots, economy every second, regardless of how many ticks ran
     const ts = probe || perfStats ? performance.now() : 0;
     const tw = RATE ? ts || performance.now() : 0;

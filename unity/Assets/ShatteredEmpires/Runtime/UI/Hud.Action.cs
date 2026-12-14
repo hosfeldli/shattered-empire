@@ -1042,9 +1042,6 @@ namespace SE.Runtime.UI
         {
             switch (how)
             {
-                case "Decisive Domination":
-                    var rule = Defs?["RULESET"]?["dominance"];
-                    return $"\nHeld {Mathf.RoundToInt(ProtocolDecoder.Float(rule?["hqShare"], .65f) * 100f)}% of the headquarters with {ProtocolDecoder.Float(rule?["armyRatio"], 2.5f):0.#}× the rival army for {ProtocolDecoder.Int(rule?["hold"], 90)} s.";
                 case "Military Domination": return "\nEvery rival headquarters fell.";
                 case "Territorial Control": return "\nHeld most of the bases long enough.";
                 default: return "";

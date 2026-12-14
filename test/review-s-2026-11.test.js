@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 globalThis.SE_MAP_SIZE = 64;
 globalThis.SE_WRAP = false;
 const { ActionGame } = await import('../server/sim/actionGame.js');
-const { ACTION_UNITS, DOMINANCE } = await import('../server/sim/actionDefinitions.js');
+const { ACTION_UNITS } = await import('../server/sim/actionDefinitions.js');
 const { addFacility } = await import('../server/sim/actionBases.js');
 const { airSpeed, maxFuel, patrolRange } = await import('../server/sim/actionAir.js');
 const { damageActionTarget } = await import('../server/sim/actionCombat.js');
@@ -35,18 +35,7 @@ test('a captured base does not inherit the previous owner\'s perimeter level or 
   assert.equal(g.siteWire(s, g.civs[0], true).aa, undefined);
 });
 
-test('a running decisive-domination countdown survives a save and restore', () => {
-  const g = create();
-  for (const s of g.sites.filter((s) => s.slots && s.owner < 0).slice(0, 2)) { s.owner = 0; addFacility(g, g.civs[0], s, 'town', s.tile, { instant: true }); }
-  for (const u of [...g.units.values()].filter((v) => v.owner === 1 && !v.auto).slice(1)) g.units.delete(u.id);
-  g.time = DOMINANCE.after + 1; g.checkVictory();
-  assert.ok(g.dominance);
-  const r = restoreGame(JSON.parse(JSON.stringify(serializeGame(g))));
-  assert.deepEqual(r.dominance, g.dominance);
-  r.time = g.dominance.since + DOMINANCE.hold + 1; r.checkVictory();
-  assert.equal(r.winner?.how, 'Decisive Domination');
-  assert.equal(r.winner.team, r.civs[0].team, 'the winner names the winning team');
-});
+// 0.8.1 (intended, user): the Decisive Domination rule and its countdown are removed (no save field to round-trip)
 
 test('snapshots between econ updates carry the stockpile so per-tick income shows smoothly', () => {
   const g = create(), civ = g.civs[0];

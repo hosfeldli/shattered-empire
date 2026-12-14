@@ -13,6 +13,7 @@ import { World } from './world.js';
 import { mulberry32 } from './rng.js';
 import { Geology, describeTile } from './geology.js';
 import { tileRecord } from './render.js';
+import { fogBaseOf } from './fogBase.js';   // 0.8.1 Halo Wars fog: the match-start map for never-seen ground
 import { findPath, findRoadRoute, followStroke, flowField, formationSlots, pathFail, PATH_FAIL, PATH_FAIL_CODES } from './path.js';
 import { RoadNet } from './roads.js';
 import { economyStep, recomputeTerritory, recomputeTradeNetwork, migrationStep, allocationFor } from './economy.js';
@@ -901,8 +902,12 @@ export class Game {
     // versions move only through world.touch() and owners with a touch() (action) or a navVersion bump (legacy
     // economy), so while neither counter moved since the last god-view scan nothing can have changed: skip the N loop.
     const unchanged = view.god && !full && k.knownStab === true && k.godTouches === w.touches && k.godNav === this.navVersion;
+    // 0.8.1 (Halo Wars fog, fogBase.js): an action match's full sync also gives every never-explored tile its match-start
+    // record (no owner); knownOwner -3 (no real owner) makes the live record go out once the tile is seen
+    const base = full && !view.god ? fogBaseOf(this) : null;
     const scanTile = (i) => {
       const lost = k.knownOwner[i] === civ.id && w.owner[i] !== civ.id;
+      if (base && !vis[i] && !explored[i] && !lost) { if (base.tiles[i]) tiles.push(base.tiles[i]); k.knownOwner[i] = -3; return; }
       if (!vis[i] && !(full && explored[i]) && !lost) return;
       if (k.knownVer[i] !== w.ver[i] || k.knownOwner[i] !== w.owner[i] || (stabOK && k.knownStab !== true)) {
         k.knownVer[i] = w.ver[i]; k.knownOwner[i] = w.owner[i];
@@ -956,7 +961,7 @@ export class Game {
       Object.assign(msg, this.econSnapshot(civ, view));
       msg.fw = fieldworksFor(this, civ, view.god ? vis : vis);
       // developed city districts (authoritative; drawn by the client, they also forbid trenches)
-      if (full || k.urbanVer !== this.urbanVer) { k.urbanVer = this.urbanVer; const u = new Uint8Array(N); for (let i = 0; i < N; i++) u[i] = this.urban[i] && explored[i] ? 1 : 0; msg.urban = packBits(u).toString('base64'); }
+      if (full || k.urbanVer !== this.urbanVer) { k.urbanVer = this.urbanVer; const u = new Uint8Array(N), bu = view.god ? null : fogBaseOf(this)?.urban; for (let i = 0; i < N; i++) u[i] = explored[i] ? (this.urban[i] ? 1 : 0) : bu ? bu[i] : 0; msg.urban = packBits(u).toString('base64'); }
     }
     return msg;
   }

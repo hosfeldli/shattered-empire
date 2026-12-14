@@ -35,7 +35,7 @@ Rock-paper-scissors core: **infantry → AT squads → tanks → infantry**, wit
 |---|---|---|
 | Rifle vs rifle squad | 12–20 s | 16 s |
 | MBT vs rifle squad | 3–6 s | 4.2 s |
-| AT squad vs MBT | 25–35 s front, ≤ 2/3 of that from a flank | 25 / 20 / 16 s (round 2) |
+| AT squad vs MBT | 25–35 s front, ≤ 2/3 of that from a flank | 25 / 20 / 16 s (round 2); round 3 atk 25: equal value about even head-on, 6/0 from a flank |
 | MBT vs MBT | 20–30 s front, about half from a flank | 24 / 12 / 9 s |
 | Field gun vs MBT | 18–25 s | 17 s (round 2: atk 33) |
 | Helicopter vs MBT | 18–25 s (top) | 21 s |
@@ -52,7 +52,8 @@ Round 2 duel results (equal value, combat-sim): docs/balance/LOG.md and PROGRESS
 - Tier II costs 480/240 (40 s), tier III 1000/600 (65 s).
 - Targets: scouting and militia/rifle skirmishes in the first 2–4 minutes; anti-armour and mortars by 4–6; tier II
   (armoured cars, IFVs, tanks, field guns, artillery) at 6–10; air at 10–14; tier III at 14–20; decisive battles of 60–150
-  units from minute 15; dominance victory possible from 18 minutes (DOMINANCE), most matches decided in 25–35.
+  units from minute 15; most matches decided in 25–35 by elimination (or territorial control). The Decisive Domination
+  rule was removed in 0.8.1; the AI closes matches out itself (AI.md "Round 3").
 - Infantry stay 3–7× cheaper per entity than armour, so they remain the screen and the capture force late.
 
 ## 5. Readability (what the player sees, and who renders it)
@@ -101,6 +102,11 @@ bits 17–19 posture, 20–21 suppression level (ratified, PROTOCOL.md §6). A p
   engineers clear them. Burning time follows the death.
 - Destroyed structures leave ruins: .30 infantry cover; craters and shell-pocked ground (intensity) add cover and slow vehicles.
 
-## 8. Open questions / next
+## 8. Round 3 (2026-12-13)
+Anti-tank squads atk 25, IFV atk 14 (beats carriers at equal value 5/1), armoured car 110/25. Equal-value duels:
+LOG.md "Round 3". The AI side of the counter web (flanking, support for pinned squads, focus fire, artillery
+stand-off, pull-backs, trench networks) is in AI.md "Round 3".
+
+## 9. Open questions / next
 Carrier role; mortar effectiveness after behaviour; Blight-mode AI and anti-swarm weapons (blight request);
 AI use of flanks and retreats (docs/balance/AI.md); balance harness results (final phase).

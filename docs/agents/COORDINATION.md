@@ -56,7 +56,7 @@ If the Edit tool says a file changed since you read it, re-read it and merge you
 Unowned or shared files (such as `GameBootstrap.cs`, `GameSettings.cs`, `SettingsView.cs`, `matchRules.js`, `economy.js` and `notes.json`) always go through claims, with minimal edits.
 
 ## Cross-agent requests
-If you need something in another agent's area, append it to `docs/agents/REQUESTS.md` as `- [ ] to:<agent> from:<agent> — request — why`. Check that file at the start of every round, and tick and answer the items addressed to you. The lead relays anything urgent.
+If you need something in another agent's area, append it to `docs/agents/REQUESTS.md` as `- [ ] to:<agent> from:<agent> â€” request â€” why`. Check that file at the start of every round, and tick and answer the items addressed to you. The lead relays anything urgent.
 
 ## Claims
 <!-- path | agent | what | date -->

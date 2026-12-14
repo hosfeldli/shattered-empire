@@ -67,3 +67,27 @@ unity command editor.playmode stop
 
 Timing: the attack starts 6 s after staging; contact is usually 10-20 s later; the fight lasts a minute or two. Start again
 for a fresh battle.
+
+## Polish staging (polish-2, 2026-12-13)
+
+Dev-only sandbox scenarios in `server/sim/devPolishScenario.js` (hooked from `actionGame.js` `stageScenario`). They stage the
+moments the visual checks need instead of waiting for them in the battle: `polish` stages all five stations (at least 18
+map units apart), `polish_<station>` one of them. Stations: `barrage` (four of your squads, two on a slope and two on flat
+ground, under one enemy SP gun with a spotter), `pinned` (one squad pinned on a hillside by riflemen upslope), `crest`
+(a pinned squad on a crest's reverse slope, riflemen and a mortar beyond), `defences` (MG tower, two AT guns, AA battery,
+bunker, perimeter turret, artillery behind, assaulted by infantry, tanks, armoured cars, helicopters and fighters),
+`trench` (a finished trench held by three squads, shelled by an SP gun). Your squads hold fire. Re-staging clears the
+previous polish units, buildings and trenches and uses the same spots, so `UnitRenderer.LegacyPosture` A/B fits in one match.
+
+```bash
+script eval "return SE.Runtime.App.Showcase.Start(11, \"polish\", 8161);"
+script eval "return SE.Runtime.App.Showcase.Stage(\"polish\");"           # (re)stage; stores the reply
+script eval "return SE.Runtime.App.Showcase.PolishInfo();"               # stations: x, z, enemy dir dx/dz, ids A/B
+script eval "return SE.Runtime.App.Showcase.Go(\"crest\", 2.5f, 90f, 18f);" # distance, turn (0 faces the enemy, 90 side-on), pitch
+script eval "return SE.Runtime.App.Showcase.Move(\"pinned\");"            # the pinned squad crawls back down the slope
+```
+
+Headless check of the same staging (no editor): `D:/Projects/se_scratch/shots/polish2/stage.mjs` (posture, suppression,
+men per station every 5 s) and `rise.mjs` / `rise2.mjs` (a pinned or prone squad's response to a move order).
+Bridge debugging: `CityRenderer.DebugHideBridge` (bits: 1 bays, 2 rails, 4 piers, 8 caps, 16 abutments, 32 fallen spans,
+64 deck strip, 128 verge band, 256 the old bay split) then `DirtyAll()` on the city renderer.

@@ -115,7 +115,9 @@ function buildArmy(game, civ, bases, own, observed, p) {
   for (const u of own) byType[u.type] = (byType[u.type] || 0) + 1;
   const count = (type) => byType[type] || 0;
   const ground = observed.filter((u) => !ACTION_UNITS[u.type].air);
-  const enemyArmor = ground.filter((u) => ['wheeled', 'tracked'].includes(ACTION_UNITS[u.type].move)).length;
+  // 0.8.1: a scout buggy, a supply truck or an engineer vehicle is not armour to answer with anti-tank squads (a Standard AI
+  // bought three AT squads at minute 2 against one buggy and lost the early infantry fights)
+  const enemyArmor = ground.filter((u) => ['wheeled', 'tracked'].includes(ACTION_UNITS[u.type].move) && ACTION_UNITS[u.type].atk >= 10 && u.type !== 'scout_buggy').length;
   const enemyAir = observed.length - ground.length;
   // 2026-12-12 (blight request): before each Blight wave the AI fortifies (walls, bunkers) like a defender
   const defensive = p.state === 'Defending' || (game.horde?.phase === 'prep' || game.horde?.phase === 'breather');
@@ -183,6 +185,9 @@ function buildArmy(game, civ, bases, own, observed, p) {
   const materialsBanked = step && civ.res.materials >= (step.materials || 0) + 400 && own.length >= armyFloor(game) * .6;
   const nukeReserve = step && (own.length >= bankAt || materialsBanked) ? step : null;
   const minimum = nukeReserve ? nukeReserve.materials || 0 : pressed || defensive && belowFloor ? 0 : reserveForBase ? settlementCost(game, civ, unsettled.claimRoad).materials : reserveForTier && own.length >= 7 ? TIERS[1].cost.materials : 38;
+  // 0.8.1 (difficulty separation): Relaxed keeps 160 materials and 50 energy unspent beyond its saving (it builds up more
+  // slowly and leaves the player room; behaviour, not a hidden number)
+  const slack = civ.difficulty === 'easy' ? { materials: 160, energy: 50 } : null;
   const armorCount = own.filter((u) => ACTION_UNITS[u.type].move === 'tracked' || ACTION_UNITS[u.type].air && ACTION_UNITS[u.type].atk > 0).length;
   const needsArmor = highest >= 2 && armorCount < Math.max(3, own.length * .22);
   // Urgent picks first (a minimum infantry screen, one scout, answers to enemy air and armour), then the
@@ -230,10 +235,13 @@ function buildArmy(game, civ, bases, own, observed, p) {
   const fillSurplus = civ.difficulty === 'brutal' || !!nukeReserve;   // every AI keeps producing while it banks
   const urgent = new Set(preferred.filter((key) => key === 'air_defense' || key === 'anti_armor' || key === 'tank'));
   // 2026-11-20: the headquarters (militia, scout buggies) and outposts train too (BASE_MENU_REWORK.md §2)
+  // 0.8.1 (difficulty separation: Relaxed out-produced Standard): Relaxed keeps one item queued per facility, so its
+  // facilities idle between plans and it builds up more slowly (a readable, forgiving handicap; no hidden numbers)
+  const queueCap = civ.difficulty === 'easy' ? 1 : 2;
   const hqs = bases.map((s) => headquarters(game, s)).filter(Boolean);
   const forts = [...game.buildings.values()].filter((b) => b.owner === civ.id && b.type === 'fort');
   const light = (b) => b.type === 'barracks' || b.type === 'town' || b.type === 'fort';
-  const facilities = [...bases.flatMap((s) => facilitiesAt(game, s)), ...hqs, ...forts].filter((b) => b.done && ACTION_BUILDINGS[b.type].trains && queuedCount(b) < 2)
+  const facilities = [...bases.flatMap((s) => facilitiesAt(game, s)), ...hqs, ...forts].filter((b) => b.done && ACTION_BUILDINGS[b.type].trains && queuedCount(b) < queueCap)
     .sort((a, b) => Number(light(a)) - Number(light(b)) || a.id - b.id);
   const operation = game.siteById.get(p.target), staging = operation && bases[0] ? game.lerpPoint(bases[0], operation,
     p.state === 'Attacking' || p.state === 'Final Assault' ? .38 : .10) : null;
@@ -248,6 +256,7 @@ function buildArmy(game, civ, bases, own, observed, p) {
       // balance pass 2026-11-18: the strategic bank holds energy only against units that cost energy, so troops that
       // need none keep coming while the missile's energy is saved (energy is what an AI runs short of)
       const energyOk = nukeReserve && !d.cost.energy || stock.energy - (d.cost.energy || 0) >= energyReserve;
+      if (slack && (stock.materials - d.cost.materials < minimum + slack.materials || (d.cost.energy || 0) && stock.energy - d.cost.energy < slack.energy)) return false;
       return stock.materials - d.cost.materials >= minimum && energyOk && canPay({ res: stock }, d.cost);
     };
     let type = preferred.find(affordable);
@@ -614,6 +623,8 @@ export function planActionAI(game, civ) {
   try { plan(game, civ); } finally { aiOrders.left = Infinity; }
 }
 
+// 0.8.1: [first new headquarters (s), then at most one per (s)] by difficulty; Hard and up: no limit
+const SETTLE = { easy: [360, 300] };   // (a Standard limit of [240, 150] was tried: it lost to Relaxed again)
 function plan(game, civ) {
   const p = civ.aiPlan;
   p.next = game.time + (civ.difficulty === 'easy' ? 4.2 : ['expert', 'brutal'].includes(civ.difficulty) ? 2 : 3);
@@ -632,7 +643,12 @@ function plan(game, civ) {
   p.enemyPeak = Math.max(sumForce(enemy), (p.enemyPeak || 0) * .99);
   p.checked ??= {};
   for (const s of game.sites) if (s.slots && civ.visible[s.tile]) p.checked[s.id] = game.time;
-  for (const s of bases) if (!s.hq) establish(game, civ, s);
+  // 0.8.1 (difficulty separation): Relaxed expands slowly and readably: its first new headquarters from minute 6, then one
+  // every five minutes (it out-grew Standard by settling its second base at minute 3-4)
+  // Expansion tempo is the clearest difficulty axis in AI-vs-AI runs (Relaxed slow, the others whenever they can afford it)
+  const tempo = SETTLE[civ.difficulty];
+  const settleOk = !tempo || game.time >= Math.max(tempo[0], (p.settledAt ?? -1e9) + tempo[1]);
+  for (const s of bases) if (!s.hq && settleOk && !establish(game, civ, s).error) { p.settledAt = game.time; break; }
   const grid = enemyGrid(enemy);
   if (stage === 0) strategicProgram(game, civ, p, owned, enemy, bases);
   buildArmy(game, civ, bases, owned, enemy, p);
@@ -767,7 +783,10 @@ function plan(game, civ) {
   const odds = (s) => strikeForce / Math.max(1, defenceAt(s) * 1.2);
   // round 3: Standard+ weighs how well held an objective is (and how close its owner is to elimination) at any time, not
   // only when closing, so it goes for the weak rival rather than the nearest fortress
-  const rank = (s) => distance(s, home) + (closing ? Math.min(40, defenceAt(s) / Math.max(1, strikeForce) * 30) + (enemyBases.filter((o) => o.owner === s.owner).length - 1) * 5 :
+  // 0.8.1 (no Decisive Domination any more: a beaten rival on its last base kept the match alive while the leader took a
+  // stronger rival apart base by base): closing in, a rival's last base ranks 14 nearer, each further base 8 further
+  const left = (s) => enemyBases.filter((o) => o.owner === s.owner).length;
+  const rank = (s) => distance(s, home) + (closing ? Math.min(40, defenceAt(s) / Math.max(1, strikeForce) * 30) + (left(s) - 1) * 8 - (left(s) === 1 ? 14 : 0) :
     level >= 1 ? Math.min(15, defenceAt(s) / Math.max(1, strikeForce) * 12) + (enemyBases.filter((o) => o.owner === s.owner).length - 1) * 2 : 0) -
     (s.id === p.target ? 12 : 0) + (p.failedAt?.[s.id] || 0) * 9 + defences.filter((d) => distance(d, s) < 6).length * 1.5;
   // perf: one rank per site (the comparator filtered the enemy and defence lists twice per comparison)
@@ -823,7 +842,9 @@ function plan(game, civ) {
   const attacking = p.state === 'Attacking' || p.state === 'Final Assault';
   // an outpost held by a rival is taken by a stronger group once the army is closing in (stalemate pass)
   const held = !attacking && closing && target.owner >= 0 && target.owner !== civ.id;
-  const group = troopsFor(p, owned, Math.min(attacking ? 160 : held ? Math.min(30, Math.max(12, Math.round(owned.length * .3))) : Math.min(16, Math.max(9, Math.round(owned.length * .25))),Math.max(1, owned.length - (attacking ? Math.max(2, Math.floor(owned.length * .14)) : 1))), true);
+  // 0.8.1: Standard+ takes a contested settlement (enemies seen within 9 of it) with most of its army, not a detachment
+  const contestedSite = !attacking && level >= 1 && enemy.some((e) => !ACTION_UNITS[e.type].air && distance(e, target) < 9);
+  const group = troopsFor(p, owned, Math.min(attacking ? 160 : held || contestedSite ? Math.min(30, Math.max(12, Math.round(owned.length * (contestedSite ? .6 : .3)))) : Math.min(16, Math.max(9, Math.round(owned.length * .25))),Math.max(1, owned.length - (attacking ? Math.max(2, Math.floor(owned.length * .14)) : 1))), true);
   if (!group.length) return;
   if (attacking) {
     // AI_OPERATIONS.md: task forces on separate corridors, mustered and launched together; the ruin left by a

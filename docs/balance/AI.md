@@ -50,3 +50,46 @@ Gaps found:
   price) instead of buying a cheaper hull (AI-vs-AI log: 20 tanks in 46 matches at 5.5× value).
 - blight-sim (veteran, seeds 3–5): survival overrun at waves 5–7 (was 6), hives burned 0–2 (was 0); purge 1–3 burned.
   The AI still loses its main base by wave 6–7 on Veteran; see PROGRESS.md.
+
+## Round 3 (2026-12-13, 0.8.0 and 0.8.1): fun to play against
+Code: `actionAITactics.js` (new), `actionAI.js`, `actionAIOps.js`, `actionAIWorks.js`, `actionCombat.acquire` (focus).
+Harness: `node tools/action-balance.mjs <maps> <seeds> 30 --mix=easy,normal` (difficulty table; same personality on
+every seat of a match).
+
+**Battle tactics** (`aiTactics`, once per plan, at most 8 single-unit orders; cooldowns in `p.tac`):
+| Behaviour | Relaxed | Standard | Hard+ |
+|---|---|---|---|
+| Flank a tank seen front-on (to ~75° off its nose, inside weapon range) | – | AT squads | + IFVs, tanks |
+| Armour onto whatever pins or breaks a squad; a mortar / SP gun shells it | – | 1 helper | 2 helpers |
+| Mortars and SP guns step back from enemies that closed in | – | yes | yes |
+| Damaged vehicles (< 42 %) back out of contact | – | – | yes |
+| Focus fire (self-chosen targets prefer damaged ones; acquire score − focus × health lost) | 0 | .25 | .55 / .7 / .8 |
+| Evacuate wounded | – | < 30 % | < 38 % |
+Broken squads are never re-ordered (an order cancels a break). `battleForce` (armour share against each weapon, posture:
+hull-down / garrisoned 1.35, cover / prone 1.2, broken .4) replaces attack × health in the withdraw, regroup and raid checks.
+
+**Operations:** members of a launched force already at the objective fight there (they were sent back to their rally
+with a plain move and never fired); siege orders every 8 s; reinforcements go in groups of 3+ (4 on Relaxed) or after
+30 s; members in a firefight are not re-ordered by `advance`; militia stay out of assaults (home guard, pickets,
+capture squads); lost scouts are replaced after 2 minutes; a lone scout no longer recalls the army; contested
+settlements are taken by most of the army (Standard+); one picket in the first ten minutes.
+
+**Closing out:** closing escalates with time (minute 19 at parity, minute 23 with any 16-strong army); Standard+ ranks
+weakly held objectives and nearly eliminated rivals first; Hard+ counter-attacks within 45 s of beating off an attack.
+The Decisive Domination rule was removed in 0.8.1 (user), so matches end by elimination or territorial control.
+
+**Economy:** savings for an unsettled settlement's headquarters and for the next tier hold unless the army is badly short
+(< 70 % of its floor, or below it in the first 5 minutes); scouts and trucks are not "armour" for the counter rule; no
+armoured cars against AT-heavy enemies.
+
+**Difficulty separation (0.8.1).** Before: Relaxed beat Standard 14–0 … 20–4 in 2-player mixed matches. Bisecting found
+no single cause: every Standard-only activity cost a little, and Relaxed's quick second headquarters (minute 3–4) was
+the biggest edge. Relaxed now expands slowly and readably (first new headquarters from minute 6, then one every five
+minutes), keeps one item queued per facility, opens at minute 7 and never all-ins before closing; Hard's planned works
+budget is Standard's (its heavier works cost it the army). Results: docs/balance/LOG.md.
+
+**Trench networks (0.8.1, user):** base fire lines of 4+ hexes are drawn as zig-zags of fire bays toward the threat;
+Hard+ (Standard from minute 12) links each line back to its strongpoint with a communication trench; idle home infantry
+(militia first, about one squad per two hexes) walk into finished trenches near their base, where `manTrenches` sets
+them on the fire step. `trenchNear` read trench entries' x / z, which they do not have, so every line counted as clear
+ground; it now uses the tile centre.

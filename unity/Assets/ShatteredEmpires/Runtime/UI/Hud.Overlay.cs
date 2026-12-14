@@ -47,7 +47,10 @@ namespace SE.Runtime.UI
                 return true;
             }
 
-            static int Mix(int h, float v) => unchecked(h * 31 + (int)Mathf.Round(v * 4f));
+            static int Mix(int h, float v) => unchecked(h * 31 + (int)Mathf.Round(PainterGuard.Ok(v) ? v * 4f : 0f));
+
+            /// <summary>The most order lines drawn in one frame (each is one path of at most <see cref="PainterGuard.MaxDashes"/> dashes).</summary>
+            const int MaxLines = 160;
 
             static readonly (int sx, int sy)[] Corners = { (1, 1), (-1, 1), (1, -1), (-1, -1) };
 
@@ -56,7 +59,12 @@ namespace SE.Runtime.UI
             void Paint(MeshGenerationContext ctx)
             {
                 var p2 = ctx.painter2D;
-                if (HasBox)
+                // 0.8.1 crash fix: every point is checked (PainterGuard) and every line is clipped to the visible panel
+                // before it is dashed, so no path can tessellate past UI Toolkit's 65,535-vertex limit
+                var view = contentRect;
+                if (!PainterGuard.Usable(view)) return;
+                var clip = new Rect(view.xMin - 32f, view.yMin - 32f, view.width + 64f, view.height + 64f);
+                if (HasBox && PainterGuard.Ok(Box.min) && PainterGuard.Ok(Box.max))
                 {
                     // the drag-selection box: a translucent fill with a bright border
                     p2.fillColor = BoxFill;
@@ -68,27 +76,37 @@ namespace SE.Runtime.UI
                     p2.Stroke();
                 }
                 p2.lineWidth = 1.6f;
-                foreach (var (a, b, color) in Lines)
+                int lines = 0;
+                foreach (var (a0, b0, color) in Lines)
                 {
-                    // dotted: dashes every 9 px
+                    if (lines >= MaxLines) break;
+                    // dotted: dashes every 9 px, only over the part of the line on screen (an end just in front of the
+                    // camera plane projects millions of pixels away: 0.8.0 crashed dashing such a line in one path)
+                    Vector2 a = a0, b = b0;
+                    if (!PainterGuard.ClipSegment(ref a, ref b, clip)) continue;
                     float len = Vector2.Distance(a, b);
-                    var dir = len > 0 ? (b - a) / len : Vector2.zero;
+                    if (len < 1f) continue;
+                    var dir = (b - a) / len;
+                    float step = Mathf.Max(9f, len / PainterGuard.MaxDashes);
                     p2.strokeColor = color;
                     p2.BeginPath();
-                    for (float d = 0; d < len; d += 9)
+                    for (float d = 0; d < len; d += step)
                     {
                         p2.MoveTo(a + dir * d);
                         p2.LineTo(a + dir * Mathf.Min(len, d + 5));
                     }
                     p2.Stroke();
+                    lines++;
                 }
                 foreach (var (p, color, radius) in Rings)
                 {
+                    if (!PainterGuard.Ok(p, radius)) continue;
                     p2.strokeColor = color; p2.lineWidth = 2f;
                     p2.BeginPath(); p2.Arc(p, radius, 0, 360); p2.Stroke();
                 }
                 foreach (var (p, hp, team, selected, width) in Bars)
                 {
+                    if (!PainterGuard.Ok(p) || !(width > 0f && width < 400f)) continue;
                     float w = width, h = 4f, x = p.x - w * .5f, y = p.y;
                     p2.fillColor = new Color(0, 0, 0, .62f);
                     p2.BeginPath(); p2.MoveTo(new Vector2(x - 1, y - 1)); p2.LineTo(new Vector2(x + w + 1, y - 1)); p2.LineTo(new Vector2(x + w + 1, y + h + 1)); p2.LineTo(new Vector2(x - 1, y + h + 1)); p2.ClosePath(); p2.Fill();
@@ -113,6 +131,7 @@ namespace SE.Runtime.UI
                 }
                 foreach (var (p, angle, alpha) in Arrows)
                 {
+                    if (!PainterGuard.Ok(p) || !PainterGuard.Finite(angle)) continue;
                     var d = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)); var n = new Vector2(-d.y, d.x);
                     p2.fillColor = new Color(.96f, .30f, .24f, alpha);
                     p2.BeginPath(); p2.MoveTo(p + d * 14); p2.LineTo(p - d * 6 + n * 9); p2.LineTo(p - d * 6 - n * 9); p2.ClosePath(); p2.Fill();

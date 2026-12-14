@@ -49,6 +49,7 @@ Shader "SE/NukePlume"
             float4 _C5;   // xyz drift of the top (cloud units, world axes), w Wilson shell strength
             float4 _C6;   // x Wilson radius, y skirt strength, z skirt radius, w skirt height
             float4 _C7;   // x pileus strength, y stem rise (cloud units), z surge roll angle, w cooled (0 hot .. 1 cold smoke)
+            float4 _C8, _C9;   // 0.8.1: the ground under the surge front at eight azimuths (0, 45, ... deg from world +x toward +z), cloud units above ground zero
 
             struct Attributes { float3 position : POSITION; };
             struct Varyings { float4 positionCS : SV_POSITION; float3 world : TEXCOORD0; };
@@ -80,6 +81,16 @@ Shader "SE/NukePlume"
                 return q;
             }
 
+            // 0.8.1 polish: the base surge hugs the terrain (it read as a flat ring cut off by hills): its height follows the
+            // ground sampled under the front (_C8/_C9), blended in from ground zero toward the front
+            float SurgeLift(float2 xz)
+            {
+                float L[8] = { _C8.x, _C8.y, _C8.z, _C8.w, _C9.x, _C9.y, _C9.z, _C9.w };
+                float f = frac(atan2(xz.y, xz.x) * .1591549 + 1) * 8;
+                int i0 = (int)f % 8, i1 = (i0 + 1) % 8;
+                return lerp(L[i0], L[i1], frac(f)) * saturate(length(xz) / max(_C4.x, .01));
+            }
+
             Parts Shape(float3 q)
             {
                 Parts s;
@@ -100,8 +111,9 @@ Shader "SE/NukePlume"
                 s.stem = _C3.w > .01 ? stem : 9;
                 // base surge: a flattened ring rolling outward along the ground, with a thin floor of dust inside it
                 float reach = _C4.x, rs = _C4.y * .72;
-                float ring = length(float2(rho - reach, (q.y - rs * .35) * 1.7)) - rs;
-                float floorDust = max(rho - reach, abs(q.y - .06) - .12);
+                float qy = q.y - SurgeLift(q.xz);
+                float ring = length(float2(rho - reach, (qy - rs * .35) * 1.7)) - rs;
+                float floorDust = max(rho - reach, abs(qy - .06) - .12);
                 s.surge = _C4.z > .01 ? smin(ring, floorDust, .25 * rs) : 9;
                 // the Wilson cloud: a thin shell flashing out round the fireball, clearing from below
                 float3 w = q - float3(0, .75, 0);
@@ -234,7 +246,7 @@ Shader "SE/NukePlume"
                 if (s.surge < .5)
                 {
                     float n;
-                    float d = PartDensity(s.surge, SurgeDomain(q), .6, .45, .3, detail, n);
+                    float d = PartDensity(s.surge, SurgeDomain(q - float3(0, SurgeLift(q.xz), 0)), .6, .45, .3, detail, n);
                     if (d > 0)
                     {
                         float sig = d * 1.1 * _C4.z;
@@ -330,9 +342,10 @@ Shader "SE/NukePlume"
                 float3 sunCol = clamp(_MainLightColor.rgb, 0, 40);
                 float3 skyCol = SE_Ambient(half3(0, 1, 0));
                 float3 groundCol = SE_Ambient(half3(0, -1, 0));
-                int maxSteps = (int)_SE_PlumeQuality.x;
-                float stepLen = _SE_PlumeQuality.y * scale;   // world units
-                int lightSteps = (int)_SE_PlumeQuality.z;
+                // 0.8.1 GPU safety: hard caps whatever the uniforms say (a runaway march can trip the driver's timeout)
+                int maxSteps = clamp((int)_SE_PlumeQuality.x, 0, 96);
+                float stepLen = clamp(_SE_PlumeQuality.y, .05, .5) * scale;   // world units
+                int lightSteps = clamp((int)_SE_PlumeQuality.z, 0, 4);
                 float detail = _SE_PlumeQuality.w;
                 float jitter = PlumeIGN(i.positionCS.xy);
                 float t = tn + stepLen * jitter;
@@ -342,7 +355,7 @@ Shader "SE/NukePlume"
                 float lightStep0 = .22;
                 [loop] for (int k = 0; k < maxSteps; k++)
                 {
-                    if (t > tf || T < .015) break;
+                    if (t > tf || T < .02) break;   // early out once nearly opaque
                     float3 pw = ro + rd * t;
                     float3 q = (pw - base) / scale;
                     float bound = Bound(Shape(Unlean(q)));

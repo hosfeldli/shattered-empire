@@ -29,7 +29,7 @@ namespace SE.Runtime.UI
         void Paint(MeshGenerationContext ctx)
         {
             var r = contentRect;
-            if (r.width < 2 || r.height < 2) return;
+            if (r.width < 2 || r.height < 2 || !PainterGuard.Usable(r)) return;
             var p = ctx.painter2D;
             Icons.Draw(p, kind, r, tint);
         }

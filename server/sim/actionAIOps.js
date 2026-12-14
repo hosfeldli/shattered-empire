@@ -241,7 +241,11 @@ function advance(game, holder, group, point, mode) {
   // the front of a launched force parked at its rally while the rest marched in)
   const moving = group.some((u) => u.goal && distance(u.goal, point) < 4);
   if (holder.issued && (moving && game.time - holder.progressAt < 19 || game.time - holder.issued < 8)) return true;
-  const result = moveGroup(game, group, point, { mode, exact: mode === 'assault' && group.length <= 12 });
+  // 0.8.1 (difficulty separation: the faster an AI planned, the worse it fought): members in a firefight right now, or
+  // falling back broken, are not re-ordered; a fresh attack-move every 8 s reset their aim and their set-up
+  const fresh = group.filter((u) => !(u.target && game.time - (u.lastCombat ?? -99) < 3) && !(u.brokenUntil > game.time) && !u.groupJob);
+  if (!fresh.length) return true;
+  const result = moveGroup(game, fresh, point, { mode, exact: mode === 'assault' && fresh.length <= 12 });
   if (result.deferred) return true;
   holder.issued = game.time;
   // a 'bridge' refusal (vehicles only, the river unbridged) is not a stall: the road is being built (bridgeToward)
@@ -293,7 +297,9 @@ export function managePickets(game, civ, p, owned, enemy) {
   }
   if (game.time < (p.picketAt || 0)) return;
   p.picketAt = game.time + 6;
-  const limit = Math.min(prof.pickets, 1 + Math.floor(owned.length / 12));
+  // 0.8.1 (difficulty separation): one picket in the first ten minutes at every level; early pickets thinned the army that
+  // fights over the expansions (a Standard AI met a Relaxed one piecemeal and lost the early skirmishes)
+  const limit = Math.min(game.time < 600 ? 1 : prof.pickets, 1 + Math.floor(owned.length / 12));
   if (p.pickets.length >= limit) return;
   const taken = picketIds(p), wounded = new Set(p.wounded || []);
   for (const s of game.sites) {

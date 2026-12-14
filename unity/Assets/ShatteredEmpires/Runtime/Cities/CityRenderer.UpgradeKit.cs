@@ -16,7 +16,8 @@ namespace SE.Runtime.Cities
     /// <item>Perimeter anti-vehicle: the anti-armour emplacement's long cannon head, a wire-guided missile box at level 3.</item>
     /// <item>Headquarters centre turret (Gun 1..3): a gun turret on the roof mount (the AT heads: longer barrel at 2, twin
     /// heavy barrels at 3) with a small spinning fuze radar from level 2.</item>
-    /// <item>Outpost level 3: a radar mast with a spinning dish and a red beacon inside the fort.</item>
+    /// <item>Outpost level 3: the radar array turning on top of the tier-3 model's lattice mast, with a red beacon (outpost 0.8.1:
+    /// the mast itself is modelled, Bld_fort_t3; until the head of the fort is gone at stage 2 with the mast).</item>
     /// </list>
     /// Turning props are boxes in their own head batch (drawn and cleared with the heads in AnimateTurrets), so nothing
     /// is recomposed per frame and no new asset is needed. Facility level props are CityRenderer.LevelDressing.cs.
@@ -62,7 +63,8 @@ namespace SE.Runtime.Cities
                         break;
                 }
             }
-            else if ((b.Type == "fort" || b.Type == "outpost") && b.Level >= 3) m.Kit |= MountMast;
+            // outpost 0.8.1: the array sits on the modelled mast, which falls at the heavy damage stage
+            else if ((b.Type == "fort" || b.Type == "outpost") && b.Level >= 3 && MeshStage(SE.Core.World.StructureStore.DamageBand(b.Hp)) < 2) m.Kit |= MountMast;
         }
 
         /// <summary>
@@ -145,14 +147,17 @@ namespace SE.Runtime.Cities
             }
             if ((m.Kit & MountMast) != 0)
             {
-                // outpost radar mast: a braced lattice post from the court floor (the fort's mount is .19 above it)
-                var foot = new float3(-.2f, -.19f, -.17f);
-                MountBox(batch, at, rest, 1f, foot + new float3(0, .31f, 0), none, new float3(.035f, .62f, .035f), steel);
-                for (int r = 0; r < 3; r++)
-                    MountBox(batch, at, rest, 1f, foot + new float3(0, .12f + r * .17f, 0), quaternion.RotateY(r * .8f), new float3(.08f, .012f, .012f), dark);
-                var dish = math.mul(spin, quaternion.RotateX(-.3f));
-                MountBox(batch, at, rest, 1f, foot + new float3(0, .66f, 0), dish, new float3(.22f, .12f, .016f), steel);
-                MountBox(batch, at, rest, 1f, foot + new float3(0, .74f, 0), none, new float3(.022f, .022f, .022f), new float3(.95f, .15f, .1f) * dim,
+                // outpost 0.8.1: the tier-3 model carries the lattice mast (build_defense_bodies FORT_MAST: Blender (.14, .2425),
+                // its rotator top at .52); the slatted search array turns on it. Placed like a layout record (x mirrored) from
+                // the fort's centre, so it stands on the modelled mast whatever the fort's heading.
+                math.sincos(m.Rest, out float rs, out float rc);
+                const float ax = -.14f, az = .2425f;
+                var top = MapSpace.W(pivot + new float3(ax * rc + az * rs, .535f - .19f, -ax * rs + az * rc));
+                var array = math.mul(spin, quaternion.RotateX(-.12f));
+                MountBox(batch, top, none, 1f, float3.zero, none, new float3(.014f, .03f, .014f), dark);
+                MountBox(batch, top, none, 1f, new float3(0, .03f, 0), array, new float3(.17f, .045f, .01f), steel);
+                MountBox(batch, top, none, 1f, new float3(0, .03f, 0) + math.rotate(array, new float3(0, 0, -.012f)), array, new float3(.05f, .03f, .016f), dark);
+                MountBox(batch, top, none, 1f, new float3(0, .065f, 0), none, new float3(.012f, .012f, .012f), new float3(.95f, .15f, .1f) * dim,
                     glow * (.6f + .6f * math.step(.5f, math.frac(time * .8f + id * .13f))));
             }
         }

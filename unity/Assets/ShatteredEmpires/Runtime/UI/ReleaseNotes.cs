@@ -1034,7 +1034,7 @@ namespace SE.Runtime.UI
             return new Rect(Left, Top, Mathf.Max(10, r.width - Left - Right), Mathf.Max(10, r.height - Top - Bottom));
         }
 
-        float Y(Rect a, float v) => a.yMax - Mathf.Clamp01(v / top) * a.height;
+        float Y(Rect a, float v) { float t = v / top; return a.yMax - (PainterGuard.Finite(t) ? Mathf.Clamp01(t) : 0f) * a.height; }   // 0.8.1: no NaN points
 
         (float x, float w) Bar(Rect a, int i, int k)
         {
@@ -1075,7 +1075,7 @@ namespace SE.Runtime.UI
         void Draw(MeshGenerationContext mgc)
         {
             var a = Area();
-            if (float.IsNaN(a.width) || labels.Length == 0) return;
+            if (!PainterGuard.Usable(a) || labels.Length == 0) return;   // 0.8.1 crash guard
             var p = mgc.painter2D;
             p.lineWidth = 1;
             p.strokeColor = UiKit.Token("line");

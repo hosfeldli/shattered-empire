@@ -283,8 +283,8 @@ namespace SE.Runtime.Cities
                 int ruin = gap ? RoadRuined : 0;
                 if (!span)
                 {
-                    if (country)
-                        RoadStrip(a, b, sa, sb, -half * 2f, half * 2f, deck, -.003f, VergeColor(style), RoadSurface(kind, RoadVerge | ruin));
+                    if (country) { if ((DebugHideBridge & 128) == 0)
+                        RoadStrip(a, b, sa, sb, -half * 2f, half * 2f, deck, -.003f, VergeColor(style), RoadSurface(kind, RoadVerge | ruin)); }
                     else
                     {
                         float wobble = Mathf.Sin((a.x + a.y) * 8 + tile) * .022f;
@@ -298,7 +298,7 @@ namespace SE.Runtime.Cities
                 {
                     // the deck: planks on a timber bridge, asphalt on the others; the structure is the kit's
                     var deckColor = style == StreetStyle.Rural ? new float3(.44f, .35f, .25f) : road;
-                    RoadStrip(a, b, sa, sb, -half, half, deck, 0, deckColor,
+                    if ((DebugHideBridge & 64) == 0) RoadStrip(a, b, sa, sb, -half, half, deck, 0, deckColor,
                         RoadSurface(style == StreetStyle.Rural ? SurfaceKind.Plain : SurfaceKind.Asphalt, RoadDeck | (damaged || broken ? RoadRuined : 0)));
                     continue;
                 }

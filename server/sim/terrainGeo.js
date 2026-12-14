@@ -9,11 +9,13 @@
 //   5 flow         flowDir + 1: bits 0-2 river flow direction + 1 (0 = none). Bits 3-7 are always 0: they carried the
 //                  map cover feature until the countryside cover layer was removed (2026-12-13); the layout is unchanged,
 //                  so GEO_VERSION stays 2. Clients read flow as b5 & 7.
-// Fog of war: the initial sync carries every explored tile and nothing else; afterwards a tile is
+// Fog of war (action matches since 0.8.1: the initial sync also carries every unexplored tile as it was at match
+// start, fogBase.js; the legacy ruleset keeps the rule below): the initial sync carries every explored tile and nothing else; afterwards a tile is
 // re-sent only while the viewer can see it, so land that changes out of sight keeps its last-known
 // shape until it is seen again (the same rule as the tile records). The client keeps no rules.
 import { N, W, H, T } from './constants.js';
 import { RIVER_FLOW } from './world.js';
+import { fogBaseOf } from './fogBase.js';
 
 export const GEO_VERSION = 2;
 export const GEO_CHUNK = 16;
@@ -46,10 +48,14 @@ export function geoViewer() { return { sent: new Uint8Array(N), bytes: new Uint8
 export function geoMessage(game, viewer, vis, explored, full) {
   const tmp = new Uint8Array(GEO_STRIDE);
   if (full) viewer.sent.fill(0);
+  // 0.8.1 (Halo Wars fog, fogBase.js): an action match's full sync carries every hex; never-explored ones as they
+  // were at match start. Updates still go out only in sight, so the rest keeps its last-known (or start) shape.
+  const base = full ? fogBaseOf(game) : null;
   const byChunk = new Map();
   for (let i = 0; i < N; i++) {
-    if (full ? !explored[i] : !vis[i]) continue;
-    geoBytes(game, i, tmp, 0);
+    if (full ? !explored[i] && !base : !vis[i]) continue;
+    if (full && !explored[i]) tmp.set(base.geo.subarray(i * GEO_STRIDE, i * GEO_STRIDE + GEO_STRIDE));
+    else geoBytes(game, i, tmp, 0);
     const o = i * GEO_STRIDE;
     if (viewer.sent[i]) {
       let same = true;

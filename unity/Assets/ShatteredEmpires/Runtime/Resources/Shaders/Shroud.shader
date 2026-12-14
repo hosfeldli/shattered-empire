@@ -1,3 +1,5 @@
+// 0.8.1 Halo Wars fog: the bank below is OFF by default (Shroud.UnexploredBank); the whole map is known and greyed by
+// SE_ApplyFog outside sight. This pass now draws the low cumulus for a low perspective camera; fog G is "seen before".
 // The unexplored world as a bank of low cloud. A full-screen pass ray-marches a slab of fog from below the
 // lowest ground to above the hills. Only never-explored ground (and explored hexes on the boundary with it,
 // so the cut edge of known terrain is buried) is covered; explored ground that is merely out of sight gets no

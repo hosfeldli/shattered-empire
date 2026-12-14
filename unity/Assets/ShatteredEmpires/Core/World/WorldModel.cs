@@ -66,6 +66,11 @@ namespace SE.Core.World
         public byte[] Resource = Array.Empty<byte>();
         public uint[] ServerColor = Array.Empty<uint>();
         public byte[] Visible = Array.Empty<byte>();   // packed bits, as sent
+        /// <summary>0.8.1 Halo Wars fog: packed bits of every hex seen this session (the union of all visibility updates).
+        /// The whole map is known from the start; this tells ground seen before (last-known state) from never-seen ground
+        /// (match-start state). Cleared on a world reset.</summary>
+        public byte[] Seen = Array.Empty<byte>();
+        public bool IsSeen(int i) => (Seen[i >> 3] & (1 << (i & 7))) != 0;
         public byte[] Urban = Array.Empty<byte>();     // packed bits, as sent
 
         /// <summary>Increments whenever heights change (anything sampling the ground re-samples).</summary>
@@ -106,6 +111,7 @@ namespace SE.Core.World
                 Resource = new byte[n];
                 ServerColor = new uint[n];
                 Visible = new byte[(n + 7) / 8];
+                Seen = new byte[(n + 7) / 8];
                 Urban = new byte[(n + 7) / 8];
                 Pin();
             }
@@ -116,7 +122,7 @@ namespace SE.Core.World
                 Array.Clear(Height, 0, Height.Length); Array.Clear(Terrain, 0, Terrain.Length);
                 Array.Clear(Road, 0, Road.Length); Array.Clear(TileFlags, 0, TileFlags.Length); damagedBridges.Clear();
                 Array.Clear(Resource, 0, Resource.Length); Array.Clear(ServerColor, 0, ServerColor.Length);
-                Array.Clear(Visible, 0, Visible.Length); Array.Clear(Urban, 0, Urban.Length);
+                Array.Clear(Visible, 0, Visible.Length); Array.Clear(Seen, 0, Seen.Length); Array.Clear(Urban, 0, Urban.Length);
                 Array.Clear(Impacts, 0, Impacts.Length); Array.Clear(ImpactCounts, 0, ImpactCounts.Length);
                 Array.Clear(TrenchGeometry, 0, TrenchGeometry.Length);
                 Array.Clear(PadGeometry, 0, PadGeometry.Length);
@@ -498,6 +504,7 @@ namespace SE.Core.World
         {
             if (bits == null || bits.Length != Visible.Length) return;
             Buffer.BlockCopy(bits, 0, Visible, 0, bits.Length);
+            for (int k = 0; k < bits.Length; k++) Seen[k] |= bits[k];   // 0.8.1 Halo Wars fog: ground seen at least once
             VisibilityRevision++;
         }
 

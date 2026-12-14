@@ -347,7 +347,7 @@ namespace SE.Runtime.Cities
             float pad = b.Type == "city_turret" || b.Type == "turret" ? .22f : .34f;
             if (padded && pad >= r - .03f) return;
             // defences 2026-12-13: a thin, half-worn painted line (was a bright .026 team ring round every emplacement)
-            var team = math.lerp(c.Civ, new float3(.5f, .5f, .47f), .45f) * c.Tint;
+            var team = math.lerp(c.Civ, new float3(.5f, .5f, .47f), .75f) * c.Tint;   // 0.8.1 polish: was .45, still read as a blue ring
             if (!padded) GroundSector(p, 0, r, 0, 2 * math.PI, -.0036f, PadConcrete * c.Tint, Rendering.SurfaceKind.Concrete, 12);
             GroundSector(p, r, r + .012f, 0, 2 * math.PI, -.0012f, team, Rendering.SurfaceKind.Plain, 16);
         }

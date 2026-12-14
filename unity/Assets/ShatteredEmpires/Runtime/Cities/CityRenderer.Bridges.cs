@@ -29,6 +29,11 @@ namespace SE.Runtime.Cities
         /// <summary>A road this far above the ground under it stands on the bridge (an elevated approach or a viaduct).</summary>
         const float BridgeLift = .08f;
 
+        /// <summary>Dev (polish-2, finding batches on a bridge): skip parts by bit, then DirtyAll(). 1 bays, 2 rails, 4 piers,
+        /// 8 steel caps, 16 abutments, 32 fallen spans, 64 the deck strip, 128 the verge band of non-span steps; 256 restores
+        /// the old bay split (no curve subdivision, for before/after).</summary>
+        public static int DebugHideBridge;
+
         static bool? bridgeKitCache;
         static bool BridgeKit => bridgeKitCache ??= ModelLibrary.Get("BridgeStone_Bay") != null;
 
@@ -103,6 +108,11 @@ namespace SE.Runtime.Cities
             float length = acc[s1];
             if (length < .02f) return;
             int bays = math.max(1, (int)math.round(length / bayTarget));
+            // 0.8.1 polish-2: a bay is straight (on the chord between its ends) while the deck ribbon follows the curve, so on
+            // a tight curve the chord cuts inside the arc and the bay's pale slab and its rail showed beside the asphalt as
+            // light rectangles (the steep viaduct's curved approach). Split such runs into shorter bays until no bay strays
+            // more than BridgeMaxSag from the road's centre line.
+            while ((DebugHideBridge & 256) == 0 && bays < 24 && BaySag(acc, s0, s1, length, bays) > BridgeMaxSag) bays++;
             float pierTop = BridgePierTop(style);
             var dmgColor = color * new float3(.86f, .84f, .82f);
             for (int k = 0; k < bays; k++)
@@ -131,12 +141,21 @@ namespace SE.Runtime.Cities
                     // the collapsed span lies in the river at the waterline, or on the ground under a viaduct
                     float ground = Ground(mid.x, mid.y);
                     float water = OverWater(mid) ? math.max(ground, top - BridgeClearance - .004f) : ground - .004f;
-                    Put(FallenPart(style), new float3(mid.x, water, mid.y), yaw + (Hash(tile, k + 70) - .5f) * .5f,
+                    if ((DebugHideBridge & 32) == 0) Put(FallenPart(style), new float3(mid.x, water, mid.y), yaw + (Hash(tile, k + 70) - .5f) * .5f,
                         new float3(width * 1.1f, 1f, bayLength / BridgeRefL), dmgColor * .9f);
                     continue;
                 }
-                PutRot(BayPart(style, hurt), new float3(mid.x, top, mid.y), tilt, size, tint);
-                if (style != BridgeStyle.Truss) PutRot(RailPart(style, hurt), new float3(mid.x, top, mid.y), tilt, size, tint);
+                if ((DebugHideBridge & 1) == 0) PutRot(BayPart(style, hurt), new float3(mid.x, top, mid.y), tilt, size, tint);
+                if (style != BridgeStyle.Truss && (DebugHideBridge & 2) == 0)
+                {
+                    // 0.8.1 polish: on a curve the straight rails of neighbouring bays leave a gap on the outside of each
+                    // joint; each rail grows by the deck half-width times the larger turn to its neighbours, closing it
+                    float turn = 0;
+                    if (k > 0) turn = math.max(turn, TurnAngle(RunPoint(acc, s0, s1, length * (k - 1) / bays), q0, q1));
+                    if (k + 1 < bays) turn = math.max(turn, TurnAngle(q0, q1, RunPoint(acc, s0, s1, length * (k + 2) / bays)));
+                    float railLength = bayLength * 1.015f + width * BridgeRefW * .5f * math.min(turn, .6f);
+                    PutRot(RailPart(style, hurt), new float3(mid.x, top, mid.y), tilt, new float3(width, 1f, railLength / BridgeRefL), tint);
+                }
             }
             // piers: between bays, and at the piece's ends where the span carries on into the neighbouring piece
             for (int k = 0; k <= bays; k++)
@@ -152,11 +171,11 @@ namespace SE.Runtime.Cities
                 if (style == BridgeStyle.Steel || style == BridgeStyle.Truss)
                 {
                     // a steel crossing's pier: the cap beam at its real size, the columns scaled down to the ground
-                    Put(Part.BrSteelCap, new float3(q.x, top, q.y), yaw, new float3(width, 1f, 1f), color * .97f);
+                    if ((DebugHideBridge & 8) == 0) Put(Part.BrSteelCap, new float3(q.x, top, q.y), yaw, new float3(width, 1f, 1f), color * .97f);
                     top -= .04f;
                     if (top - bed < .01f) continue;
                 }
-                Put(PierPart(style), new float3(q.x, top, q.y), yaw, new float3(width, top - bed, 1f), color * .97f);
+                if ((DebugHideBridge & 4) == 0) Put(PierPart(style), new float3(q.x, top, q.y), yaw, new float3(width, top - bed, 1f), color * .97f);
             }
             // abutments where the run meets the bank (not at a piece boundary, where the span continues)
             if (s0 > 0) Abutment(style, bridgePoint[s0], bridgePoint[s0 - 1], deck, width, color);
@@ -168,7 +187,36 @@ namespace SE.Runtime.Cities
             var dir = math.normalizesafe(landward - at);
             float yaw = math.atan2(dir.x, dir.y);
             float top = RoadCurve.Height(world, deck, at.x, at.y) - .002f;
-            Put(AbutPart(style), new float3(at.x, top, at.y), yaw, new float3(width, 1f, 1f), color * .97f);
+            if ((DebugHideBridge & 16) == 0) Put(AbutPart(style), new float3(at.x, top, at.y), yaw, new float3(width, 1f, 1f), color * .97f);
+        }
+
+        /// <summary>The most a straight bay may stray from the curved deck's centre line (map units).</summary>
+        const float BridgeMaxSag = .006f;
+
+        /// <summary>The largest distance of the run's curve from its bays' chords, with the run cut into <paramref name="bays"/> bays.</summary>
+        float BaySag(float* acc, int s0, int s1, float length, int bays)
+        {
+            float worst = 0f;
+            for (int k = 0; k < bays; k++)
+            {
+                var q0 = RunPoint(acc, s0, s1, length * k / bays);
+                var q1 = RunPoint(acc, s0, s1, length * (k + 1) / bays);
+                var d = q1 - q0; float l = math.length(d);
+                if (l < 1e-5f) continue;
+                for (int f = 1; f < 4; f++)
+                {
+                    var p = RunPoint(acc, s0, s1, length * (k + f * .25f) / bays) - q0;
+                    worst = math.max(worst, math.abs(d.x * p.y - d.y * p.x) / l);
+                }
+            }
+            return worst;
+        }
+
+        /// <summary>The turn (radians, unsigned) at b between the chords a-b and b-c.</summary>
+        static float TurnAngle(float2 a, float2 b, float2 c)
+        {
+            float2 u = math.normalizesafe(b - a), v = math.normalizesafe(c - b);
+            return math.acos(math.clamp(math.dot(u, v), -1f, 1f));
         }
 
         float2 RunPoint(float* acc, int s0, int s1, float d)

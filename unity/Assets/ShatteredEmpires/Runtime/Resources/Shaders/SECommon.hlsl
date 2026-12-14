@@ -227,7 +227,7 @@ half SE_CloudShadow(float3 positionWS)
         half n = (a.r * 0.45h + a.b * 0.55h) * 0.6h + (b.b * 0.55h + b.g * 0.45h) * 0.26h + 0.07h;
         half body = smoothstep(1.0h - cover, 1.0h - cover + 0.3h, n) * smoothstep(0.0h, 0.12h, cover);
         // under storms SE_StormShade already darkens everything: the cloud pattern stays, weaker
-        return body * 0.8h * (1.0h - wxs.b * 0.5h) * (half)_SE_WxParams.y;
+        return body * 0.8h * (1.0h - wxs.b * 0.75h) * (half)_SE_WxParams.y;   // 0.8.1: weaker under storms (was .5)
     }
     // the menu and replays without a weather field: the camera's cover, value noise
     float c = _SE_Clouds.x;
@@ -343,29 +343,31 @@ half3 SE_ApplyFog(half3 color, float3 positionWS, float fogCoord)
     {
         half shade = SE_StormShade(positionWS);
         half lum = dot(color, half3(0.3h, 0.59h, 0.11h));
-        color = lerp(color, lum * half3(0.86h, 0.92h, 1.04h), shade * 0.4h) * (1.0h - shade * 0.55h);
+        // 0.8.1 polish: storms read close to night at battle zoom (with the overcast sun and grading on top), so
+        // the shade takes at most 30 % of the light (was 55 %) and keeps a cool, flat storm grade
+        color = lerp(color, lum * half3(0.86h, 0.92h, 1.04h), shade * 0.4h) * (1.0h - shade * 0.3h);
         color += color * SE_StrikeLight(positionWS) * 2.2h;
     }
     // organic edges: the per-hex fog texture is read through a noise warp, so no hexagon outlines show
     float2 warp = float2(SE_CloudNoise(positionWS.xz * .55), SE_CloudNoise(positionWS.xz * .55 + 17.3)) - .5;
     float3 warped = positionWS + float3(warp.x, 0, warp.y) * .75;
-    // 2026-11-19 (line of sight must be obvious): the bilinear per-hex visibility is tightened to a crisp but
-    // soft rim (about half a hex wide) instead of a hex-wide gradient
+    // the bilinear per-hex visibility gets a soft rim (a little under a hex wide): line of sight reads at a glance
+    // without a hard black-and-white cut
     float4 fogSample = _SE_FogParams.z < 0.5 ? float4(1, 1, 0, 1) : SAMPLE_TEXTURE2D_LOD(_SE_FogTex, sampler_SE_FogTex, SE_MapUV(warped), 0);
-    half vis = smoothstep(0.28h, 0.72h, (half)fogSample.r);
-    // Explored-but-unseen land is strongly desaturated, cooled and much darker, never fully black so remembered
-    // ground and structures stay readable. It carries no cloud: the volumetric shroud (SE/Shroud) covers only
-    // never-explored ground and the boundary hexes beside it, which also hides the cut edge of known terrain.
-    // 2026-11-20 (Ticket 2: "areas without line of sight should be much darker; undiscovered areas stay as they
-    // are"): ground this player has explored (fog G) drops to about a fifth of its lit brightness at the default
-    // strength; never-explored ground under the shroud keeps the older, lighter dim (about a third).
-    half explored = saturate((half)fogSample.g * 1.25h);
+    half vis = smoothstep(0.2h, 0.8h, (half)fogSample.r);
+    // 0.8.1 Halo Wars fog (user: "remove total fog of war and just leave the map greyed out with the most recent map
+    // available under the unknown area"): there is no cloud bank any more. Everything outside sight is the same map,
+    // greyed: most colour gone, a cool slate tint, darker but readable. Ground seen before (fog G, its last-known
+    // state) keeps a little more light and colour than never-seen ground (its match-start state), so scouted land
+    // still reads at a glance. _SE_FogParams.w scales the whole grade (FogField.UnseenDim, 1 = full).
+    half seen = smoothstep(0.3h, 0.7h, (half)fogSample.g);
     half grey = dot(color, half3(0.3h, 0.59h, 0.11h));
-    half keep = 1.0h - _SE_FogParams.w * lerp(0.7h, 0.87h, explored);
-    half3 dimmed = lerp(color, grey.xxx * half3(0.76h, 0.84h, 1.0h), lerp(0.62h, 0.72h, explored)) * keep;
-    // a faint dark seam just outside the edge of sight makes the line of sight read at a glance
+    half3 slate = grey.xxx * half3(0.80h, 0.88h, 1.0h);
+    half3 dimmed = lerp(color, slate, lerp(0.86h, 0.74h, seen)) * lerp(0.34h, 0.45h, seen);
+    dimmed = lerp(color, dimmed, (half)_SE_FogParams.w);
+    // a faint dark seam just outside the edge of sight
     half seam = smoothstep(0.0h, 0.35h, vis) * (1.0h - smoothstep(0.35h, 0.8h, vis));
-    color = lerp(dimmed, color, vis) * (1.0h - seam * 0.22h * (_SE_FogParams.z > 0.5 ? 1.0h : 0.0h));
+    color = lerp(dimmed, color, vis) * (1.0h - seam * 0.12h * (_SE_FogParams.z > 0.5 ? 1.0h : 0.0h));
     float range = distance(_WorldSpaceCameraPos, positionWS);
     half lowMist = exp(-max(0.0, positionWS.y - .5) * .32);
     half haze = (1.0h - exp(-max(0.0, range - _SE_Haze.y) * _SE_Haze.x)) * lowMist * .16h;

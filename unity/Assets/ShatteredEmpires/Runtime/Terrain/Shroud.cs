@@ -28,6 +28,11 @@ namespace SE.Runtime.Landscape
         /// <summary>Brightness of the unexplored cloud bank (1 = the old pale cloud). 2026-11-19: a dark overcast, so
         /// ground you have no sight of reads as dark at a glance.</summary>
         public float BankTone = .4f;
+        /// <summary>0.8.1 Halo Wars fog (user: "remove total fog of war, just leave the map greyed out"): the whole map is
+        /// known from the start and greyed by SE_ApplyFog outside sight, so the volumetric bank over never-explored ground is
+        /// off. The pass (and its half-resolution path) still draws the low cumulus for a low perspective camera. Turning
+        /// this back on also needs FogField.BankHeights.</summary>
+        public bool UnexploredBank;
         readonly Material material;
         readonly Mesh triangle;
         Vector2 drift;
@@ -60,6 +65,7 @@ namespace SE.Runtime.Landscape
         /// <summary>Per frame. <paramref name="on"/>: a match is showing (sky clouds); <paramref name="fogOfWar"/>: unexplored ground is shrouded.</summary>
         public void Draw(Camera cam, bool on, bool fogOfWar, bool wrap, Vector2 wind, float dt, float daylight)
         {
+            fogOfWar &= UnexploredBank;   // 0.8.1 Halo Wars fog: no cloud bank; SE_ApplyFog greys everything outside sight
             // nothing to draw (and no depth copy to pay for) without fog of war on the orthographic camera, which has no sky clouds
             Active = on && material != null && cam != null && (fogOfWar || !(cam.orthographic || SE.Runtime.Rendering.ViewLod.Telephoto));
             if (!Active) Shader.SetGlobalFloat(OnId, 0);

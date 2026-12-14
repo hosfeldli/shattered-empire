@@ -338,7 +338,7 @@ namespace SE.Runtime.UI
             void Paint(MeshGenerationContext ctx)
             {
                 var r = contentRect;
-                if (r.width < 4) return;
+                if (r.width < 4 || !PainterGuard.Usable(r)) return;
                 var p = ctx.painter2D;
                 Hexagon(p, r.center, Mathf.Min(r.width * .5f / .866f, r.height * .5f) - 1.5f, true);
                 p.fillColor = Fill; p.Fill();
@@ -376,7 +376,7 @@ namespace SE.Runtime.UI
             void Paint(MeshGenerationContext ctx)
             {
                 var r = contentRect;
-                if (r.width < 2 || r.height < 2) return;
+                if (r.width < 2 || r.height < 2 || !PainterGuard.Usable(r)) return;
                 var p = ctx.painter2D;
                 var c = r.center;
                 float s = Mathf.Min(r.width, r.height) * .5f;

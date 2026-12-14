@@ -25,7 +25,7 @@ import { ACTION_BUILDINGS, ACTION_UNITS, CITY_DEFENSES, TIERS } from './actionDe
 import { armyCapacity, constructDefense, fieldCost, fortifyBase, headquarters, openSlots, settlementCost, trenchLine, upgradeBuilding } from './actionBases.js';
 import { productionCommitment } from './actionProduction.js';
 import { centerOf, distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
-import { enemyGrid, UnitGrid } from './actionAIOps.js';
+import { enemyGrid, moveGroup, picketIds, UnitGrid } from './actionAIOps.js';
 
 // Perf (2026-11-19): a works pass asked "which of my structures / trench hexes are near here" dozens of times, each a
 // scan of every building (or fieldwork) in the game. The civ's own lists are gathered once per tick and refreshed
@@ -50,8 +50,9 @@ function ownWorks(game, civ) {
 const LEVEL = { easy: 0, normal: 1, hard: 2, expert: 3, brutal: 4 };
 export const AI_WORKS = {
   enabled: true,
-  share: [.025, .055, .075, .08, .085],        // wallet: share of materials income, by difficulty level
-  wallet: [220, 420, 560, 680, 800],        // wallet cap (+120 per base)
+  share: [.025, .055, .055, .08, .085],        // wallet: share of materials income, by difficulty level (0.8.1: Hard .075 -> .055:
+                                            // its heavier works budget cost it the army, and it drew even with Standard)
+  wallet: [220, 420, 440, 680, 800],        // wallet cap (+120 per base)
   axes: [1, 2, 3, 3, 4],                    // threat axes kept per base
   perAxis: [1, 2, 3, 4, 5],                 // armed structures on the main axis (others one fewer, at least one)
   baseCap: [2, 4, 7, 9, 11],                // armed structures per base, all axes
@@ -60,7 +61,7 @@ export const AI_WORKS = {
   period: [10, 6, 5, 4, 4],                 // s between works passes
   emergency: [50, 35, 28, 24, 20],          // s between emergency builds when a base is attacked
   emergencyMax: [1, 2, 3, 3, 4],            // armed structures near an attacked base before emergency builds stop
-  start: [420, 300, 240, 210, 180],         // s before planned (non-emergency) works begin
+  start: [420, 300, 300, 210, 180],         // s before planned (non-emergency) works begin
   recompute: 120,                           // s between threat-axis recomputations per base
   starve: [.6, .6, .6, .6, .85],            // no planned works below this share of the army floor (balance pass 2026-11-18:
                                             // brutal fortifies on top of a full army, not instead of one)
@@ -308,7 +309,9 @@ const fieldNear = (game, civ, point, r, test = armed) => {
   for (const b of ownStructures(game, civ)) if (b.hp > 0 && test(b) && distance(b, point) < r) out.push(b);
   return out;
 };
-const trenchNear = (game, civ, point, r) => { let n = 0; for (const f of ownWorks(game, civ)) if (distance(f, point) < r) n++; return n; };
+// 0.8.1: a trench entry has a tile, not x / z (the old distance(f, point) was NaN, so every line counted as clear ground and
+// the AI re-dug beside its own lines)
+const trenchNear = (game, civ, point, r) => { let n = 0; for (const f of ownWorks(game, civ)) if (distance(centerOf(f.tile), point) < r) n++; return n; };
 
 /** A base's defenses along its axes. Returns true when something was wanted but not affordable (save for it). */
 function defendBase(game, civ, p, w, b, ctx, s, plan, main) {
@@ -376,7 +379,10 @@ function dig(game, civ, w, b, ctx, centres, a, hexes, { label } = {}) {
   for (const c of Array.isArray(centres) ? centres : [centres]) for (const length of hexes > 3 ? [hexes, 3] : [hexes]) {
     if (runs-- <= 0) return 0;
     const half = (length - 1) * 1.73 / 2;
-    const points = [along(c, a, 0, -half), { x: wrapX(c.x), z: c.z }, along(c, a, 0, half)];
+    // 0.8.1 (user: AI trench networks that look deliberate): lines of four hexes or more are drawn as a zig-zag of fire
+    // bays, every other bend stepped .8 toward the threat, instead of a straight scrape
+    const points = length >= 4 ? [-1, -.5, 0, .5, 1].map((k, i) => along(c, a, i % 2 ? .8 : 0, k * half)) :
+      [along(c, a, 0, -half), { x: wrapX(c.x), z: c.z }, along(c, a, 0, half)];
     const dry = trenchLine(game, civ, points, false, true);
     const n = dry.reply?.trench?.positions?.length || 0, dug = (dry.reply?.trench?.skipped || []).filter((k) => k.why === 'dug').length;
     // most of the line must be diggable, counting the stretch an earlier stroke already dug (this one extends it)
@@ -391,6 +397,43 @@ function dig(game, civ, w, b, ctx, centres, a, hexes, { label } = {}) {
     return done.hexes;
   }
   return 0;
+}
+
+/** A short communication trench from a fire line back toward its strongpoint (one stroke, list price, from the wallet). */
+function commTrench(game, civ, w, b, from, to) {
+  if (distance(from, to) < 1.2) return 0;
+  const dry = trenchLine(game, civ, [from, to], false, true);
+  const n = dry.reply?.trench?.positions?.length || 0;
+  if (dry.error || !n || !affordable(b, w, { materials: n * 35 })) return 0;
+  const done = trenchLine(game, civ, [from, to], false, false);
+  if (done.error || !done.hexes) return 0;
+  spend(b, w, { materials: done.hexes * 35 });
+  w.dug += done.hexes;
+  return done.hexes;
+}
+
+/**
+ * 0.8.1 (user: "garrison infantry in them"): idle infantry at a base that are not part of an operation, a picket or the
+ * scout walk into the finished trench hexes around it (actionCombat.manTrenches then sets them on the fire step), about
+ * one squad for every two hexes, militia first. At most four orders a works pass.
+ */
+function manLines(game, civ, p, bases, own) {
+  const works = ownWorks(game, civ).filter((f) => f.progress >= 1);
+  if (!works.length) return;
+  const busy = new Set([...(p.troops || []), ...picketIds(p), p.scoutId, ...(p.wounded || [])]);
+  let orders = 4;
+  for (const s of bases) {
+    if (orders <= 0) break;
+    const lines = works.map((f) => centerOf(f.tile)).filter((c) => distance(c, s) < 7.5);
+    if (lines.length < 2) continue;
+    const inf = own.filter((u) => ACTION_UNITS[u.type].move === 'infantry' && ACTION_UNITS[u.type].atk > 0 && ACTION_UNITS[u.type].cat !== 'artillery' && !busy.has(u.id) && distance(u, s) < 10);
+    const free = lines.filter((c) => !inf.some((u) => distance(u, c) < 1));
+    const want = Math.ceil(lines.length / 2) - (lines.length - free.length);
+    if (want <= 0 || !free.length) continue;
+    const idle = inf.filter((u) => !u.goal && !u.attack && !u.manned && !u.groupJob && !(u.brokenUntil > game.time) && game.time - (u.lastCombat ?? -99) > 5)
+      .sort((x, y) => Number(y.type === 'militia') - Number(x.type === 'militia') || x.id - y.id);
+    for (let i = 0; i < Math.min(want, idle.length, free.length) && orders > 0; i++, orders--) moveGroup(game, [idle[i]], free[i], { mode: 'assault' });
+  }
 }
 
 function note(game, p, text) {
@@ -492,6 +535,7 @@ export function aiWorks(game, civ, bases, own, enemy, p) {
   if (game.time >= w.next) w.next = game.time + AI_WORKS.period[level];
   w.wantAt = game.time + 1.5;
   const b = budget(game, civ, p, w, bases, own);
+  manLines(game, civ, p, bases, own);
   if (game.time < AI_WORKS.start[level] && !b.threatened) return;
   const ctx = { tries: AI_WORKS.tries, builds: AI_WORKS.builds + (level >= 3 ? 1 : 0), strokes: 1 };
   // engineers can only build so much at once: no new orders while several are still unbuilt
@@ -528,7 +572,10 @@ export function aiWorks(game, civ, bases, own, enemy, p) {
         const c = along(s, x.a, x.d + 1.3);
         if (trenchNear(game, civ, c, 3) >= 3) continue;
         ctx.short = false;
-        dig(game, civ, w, b, ctx, [c, along(s, x.a, x.d + .5), along(s, x.a, x.d + 2.2)], x.a, AI_WORKS.trench[b.level] + (game.time >= 900 ? 1 : 0));
+        const dug = dig(game, civ, w, b, ctx, [c, along(s, x.a, x.d + .5), along(s, x.a, x.d + 2.2)], x.a, AI_WORKS.trench[b.level] + (game.time >= 900 ? 1 : 0));
+        // 0.8.1: Hard+ (Standard from minute 12) links the fire line back to the strongpoint behind it with a short
+        // communication trench, so the works read as one network
+        if (dug && (b.level >= 2 || game.time >= 720)) commTrench(game, civ, w, b, along(s, x.a, x.d + 1.3), along(s, x.a, Math.max(1.2, x.d - .6)));
         if (ctx.short && !attacked) ctx.hold = true;   // save for the line: no further planned structures this pass
         if (ctx.strokes <= 0) break;
       }

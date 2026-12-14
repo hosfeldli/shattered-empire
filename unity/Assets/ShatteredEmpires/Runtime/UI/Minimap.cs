@@ -123,7 +123,7 @@ namespace SE.Runtime.UI
             if (g == null) return false;
             if (ProjectX(g.Wrap ? g.BaseX(x) : x, margin, out float a, out _) == 0) return false;
             at = new Vector2(a, mapTop + z * scale);
-            return InCircle(at.x, at.y, margin);
+            return PainterGuard.Ok(at) && InCircle(at.x, at.y, margin);
         }
         /// <summary>Minimap filters (the filter button on the console, Hud.Navigation.cs): unit dots, objectives and bases, weather. Saved per player.</summary>
         public static bool ShowUnits = PlayerPrefs.GetInt("se.minimap.units", 1) != 0, ShowSites = PlayerPrefs.GetInt("se.minimap.sites", 1) != 0, ShowWeather = PlayerPrefs.GetInt("se.minimap.weather", 1) != 0;
@@ -139,7 +139,8 @@ namespace SE.Runtime.UI
 
         /// <summary>
         /// Territory tint and the fog dimming are baked into the terrain texture (<see cref="Redraw"/>, 2 Hz); these filters
-        /// skip them there. Unexplored ground stays black either way (hiding fog never reveals anything).
+        /// skip them there. 0.8.1 Halo Wars fog: the whole map is known (never-seen ground at its match-start state), so
+        /// nothing is black; the fog greys what is out of sight (turning it off reveals nothing new: units stay hidden).
         /// </summary>
         public static bool ShowTerritory = PlayerPrefs.GetInt("se.minimap.territory", 1) != 0, ShowFog = PlayerPrefs.GetInt("se.minimap.fog", 1) != 0;
 
@@ -569,7 +570,14 @@ namespace SE.Runtime.UI
                     for (int d = 0; d < 6 && !border; d++) { int n = g.Nb[i * 6 + d]; border = n >= 0 && w.Owner[n] != owner; }
                     c = Color.Lerp(c, civ, border ? 0.85f : 0.25f);
                 }
-                if (fog && !w.IsVisible(i)) c *= 0.55f;   // known but not seen now
+                if (fog && !w.IsVisible(i))
+                {
+                    // 0.8.1 Halo Wars fog: out of sight is greyed like the world (SE_ApplyFog): cool slate, darker; ground
+                    // seen before a step lighter than never-seen ground
+                    bool seen = w.IsSeen(i);
+                    float grey = c.r * 0.3f + c.g * 0.59f + c.b * 0.11f, mix = seen ? 0.74f : 0.86f, keep = seen ? 0.62f : 0.48f;
+                    c = new Color(Mathf.Lerp(c.r, grey * 0.80f, mix), Mathf.Lerp(c.g, grey * 0.88f, mix), Mathf.Lerp(c.b, grey, mix)) * keep;
+                }
                 c.a = 1f;
                 px[p] = c;
             }
@@ -841,7 +849,8 @@ namespace SE.Runtime.UI
                     for (int k = 0; k < 4; k++)
                     {
                         float x = g.Wrap ? refX + g.DxWrap(refX, foot[k].x) : foot[k].x;
-                        var v = new Vector2(mapLeft + x * scale, mapTop + Mathf.Clamp(foot[k].y, -g.H, g.H * 2.5f) * scale);
+                        // PainterGuard.Clamp (0.8.1): a corner at the horizon can lie absurdly far along x
+                        var v = PainterGuard.Clamp(new Vector2(mapLeft + x * scale, mapTop + Mathf.Clamp(foot[k].y, -g.H, g.H * 2.5f) * scale));
                         if (k == 0) p.MoveTo(v); else p.LineTo(v);
                     }
                     p.ClosePath();
@@ -1047,6 +1056,7 @@ namespace SE.Runtime.UI
                 if (k * 20f > sys.Remaining(i)) break;
                 var at = sys.Track(i, k * 20f);
                 var v = c + new Vector2(g.DxWrap(s.X, at.x), at.y - s.Z) * scale;
+                if (!PainterGuard.Ok(v)) break;   // 0.8.1 crash guard
                 float al = fade * (1f - k * .05f);
                 p.fillColor = new Color(StormInk.r, StormInk.g, StormInk.b, .7f * al);
                 p.BeginPath(); p.Arc(v, k % 3 == 0 ? 2.6f : 2f, 0f, 360f); p.ClosePath(); p.Fill();

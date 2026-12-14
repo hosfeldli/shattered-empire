@@ -87,10 +87,10 @@ namespace SE.Runtime.Horde
                     if (n++ >= 8) break;
                     if (t.Count < 3 && t.Heavy == 0) continue;
                     if (!m.MapToPanel(t.X, t.Z, 4f, out var c)) continue;
-                    float r = Mathf.Clamp(2.5f + Mathf.Sqrt(t.Count) * .8f, 3f, 11f);
+                    float r = Mathf.Clamp(2.5f + Mathf.Sqrt(Mathf.Max(0, t.Count)) * .8f, 3f, 11f);
                     G.Disc(p, c, r, new Color(G.Danger.r, G.Danger.g, G.Danger.b, .28f));
                     p.strokeColor = new Color(G.Danger.r, G.Danger.g, G.Danger.b, .8f); p.lineWidth = 1.2f;
-                    p.BeginPath(); p.Arc(c, r, 0f, 360f); p.ClosePath(); p.Stroke();
+                    PainterGuard.Ring(p, c, r);
                     if (t.Heavy > 0) G.Disc(p, c, Mathf.Min(3.5f, r * .45f), new Color(.5f, .08f, .05f, .95f));
                 }
             }

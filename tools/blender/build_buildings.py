@@ -51,6 +51,8 @@ PAL.update({
     'timber': ((.52, .40, .27), PLAIN), 'gun': ((.30, .31, .30), ARMOR), 'slit': ((.08, .08, .08), PLAIN),
     'white': ((.84, .84, .81), PLAIN), 'stripe': ((.84, .83, .78), PLAIN), 'ore': ((.46, .36, .28), SOIL), 'coal': ((.20, .19, .18), SOIL),
     'grass': ((.40, .47, .30), SOIL),
+    # 0.8.1 polish: sod on the defences' berms and roofs (the 'grass' tufts read as bright green squares in game)
+    'sod': ((.27, .28, .19), SOIL),
     # per-type roof families, so the halls read apart by colour as well as shape
     'roof_bar': ((.44, .50, .36), SHEET),      # barracks: olive-green corrugated gables
     'roof_veh': ((.48, .53, .57), SHEET),      # vehicle works: blue-grey sawtooth
@@ -944,7 +946,7 @@ def yard_comms():
 # ================================================================== build
 makers = [lambda: headquarters(1), lambda: headquarters(2), lambda: headquarters(3), barracks, vehicle_works, heavy_weapons,
           airfield, generator, processor, lab, missile_silo, yard_motorpool, yard_supply, yard_comms,
-          d_barricade, d_guard_post, d_bunker, d_at, d_aa, d_mg, d_fort, d_sensor, d_artillery, d_repair]
+          d_barricade, d_guard_post, d_bunker, d_at, d_aa, d_mg, d_fort, lambda: d_fort(2), lambda: d_fort(3), d_sensor, d_artillery, d_repair]
 for m in makers: m()
 recs = [r for r in BUILT if not ONLY or r.name in ONLY or r.t in ONLY]
 

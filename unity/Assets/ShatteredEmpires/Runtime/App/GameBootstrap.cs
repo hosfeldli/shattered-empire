@@ -184,6 +184,7 @@ namespace SE.Runtime.App
             units = new UnitRenderer();
             units.InTrench = t => warzone.HasTrench(t);
             units.IsHostile = owner => session.IsHostile(owner);   // enemy role glyphs (J)
+            units.IsOwn = owner => owner == session.CivId;   // 0.8.1 friendly rings: yours vs allies
             units.Trees = terrain;   // men step round tree trunks (motion pass 3, UnitRenderer.Formation.cs)
             fx = new EffectsRenderer();
             wildlife = new Wildlife();
@@ -794,7 +795,7 @@ namespace SE.Runtime.App
         void Update()
         {
             long t0 = Stopwatch.GetTimestamp();
-            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.25f);
+            float dt = Mathf.Min(Time.captureDeltaTime > 0f ? Time.captureDeltaTime : Time.unscaledDeltaTime, 0.25f);   // frame-locked recording (trailer): game time follows the capture clock
             time += dt;
             double lastFrameMs = Time.unscaledDeltaTime * 1000.0;
             int gcNow = System.GC.CollectionCount(0);

@@ -137,3 +137,43 @@ Sims: `D:/Projects/se_scratch/balance3/` (combat-before.log, ab-*-before.log, bl
   match); Hard vs Standard about even. Single-feature ablations (works, evacuation, tactics, counters, opening, profiles,
   focus) do not explain it; Relaxed settles its second HQ and reaches Tier II earlier. Not done: combat once per 2-tick step,
   ruin footprints in navigation (ruins have no server footprint), post-change blight-sim, docs AI.md / DESIGN.md.
+
+## 2026-12-13 — 0.8.1: difficulty separation, no Decisive Domination, AI trench networks
+Logs: `D:/Projects/se_scratch/balance3/` (ab-mix-*-final1.log, ab-normal-after-35.log, combat-after.log, blight-after.log).
+- **Difficulty separation.** 2-player maps (twin_rivers, mirefen_gap, fortress_pass, serpentine) × seeds 1–6, 30 min,
+  `--mix`, the same personality on both seats. Before: Relaxed beat Standard 14–0 … 20–4. Bisected with temporary
+  switches: no single Standard-only feature explains it (works, evacuation, tactics, counters, profiles, focus, defence
+  radius, plan cadence: each a little); with all of Standard switched to Relaxed's values the pairing was even (13–10).
+  Relaxed's quick second headquarters (minute 3–4) was the one clear edge. Changes: Relaxed settles its first new base from
+  minute 6, then one every 5 minutes; one item queued per facility; keeps 160 materials / 50 energy unspent; opens at
+  minute 7 and never all-ins before closing. Hard's planned works budget is Standard's (share .075 → .055, wallet 560 → 440,
+  start 240 → 300 s; Hard 7–8 → 10–8 against Standard in that test). Also for every level: `advance` no longer re-orders
+  members in a firefight; scouts and unarmed vehicles are not "armour" for the counter rule; contested settlements are
+  taken with most of the army (Standard+); one picket before minute 10. Tried and dropped: a Standard expansion tempo
+  (it lost to Relaxed again), eager economy upgrades for Hard (Hard 5–10), a slower Hard plan cadence (no change).
+  | Pairing (24 seats each) | Wins | Seats alive at 30 min | Army value @12 |
+  |---|---|---|---|
+  | Relaxed v Standard (before) | 4 v 20 … 0 v 14 | – | ~4,000 v ~2,900 |
+  | Relaxed v Standard | 5 v 11 | 13 v 19 | 2,891 v 3,510 |
+  | Hard v Standard | 7 v 8 | 16 v 17 | 3,815 v 3,522 |
+  | Hard v Relaxed | 7 v 6 | 18 v 17 | 3,608 v 2,955 |
+  Relaxed is now below Standard. Hard is not clearly above Standard in AI-vs-AI mirror matches: its edge is in battle
+  tactics a human meets (flanks, focus fire, pull-backs, counter-attacks), which the mirror largely cancels. Open.
+- **Decisive Domination removed (user).** Server: `actionGame.dominanceStep`, DOMINANCE, the econ `dominance` field and
+  its save field. Client: the countdown branch of Hud.Shell `UpdateDominance` (the banner stays for strategic strikes),
+  the end-card line, the Field Guide sentence. Tests: action-wave2 (now checks superiority alone does not end a match),
+  review-s (save test removed). Closing in, a rival's last base ranks 14 nearer and each further base 8 further.
+  Normal, 35 min, 8 maps × 2 seeds: 1v1 and 3-player maps mostly end (Fortress Pass 2/2, Ring of Fire 2/2, Crossroads
+  1/2, Three Crowns 1/2 after the last-base rule); 6–8 player maps (Compass Rose, Iron Front, Six Realms, Twin Continents)
+  are down to 2–4 survivors but not finished at 35 min.
+- **AI trench networks (user):** zig-zag fire lines, communication trenches back to strongpoints, infantry sent into
+  finished trenches (AI.md "Round 3"). Bug: `trenchNear` measured trench entries' x / z (undefined): every line counted as
+  clear ground. Field works at the end of a 35-min match: 17–60 per map (was 7–20); armies were no smaller.
+- **Combat-sim (3 seeds) after:** AT vs tank front 2/1, flank 3/0; IFV vs carrier 2/1; tank vs AT 2/1 (B expected: about
+  even head-on, by design now); everything else as in round 2.
+- **Blight-sim Veteran after** (seed 3): survival and holdout reach the 30-minute limit at wave 12 (baseline: overrun at
+  12), purge overrun at wave 9 (baseline 11; seed 4 won at wave 5, seed 5 overrun at 8). Survival seed 4: overrun at 10.
+- **Not done:** ruin footprints (ruins are `game.ruins` entries with no obstacle, mutated in a dozen places across hex and
+  action modules: not a contained change; trucks still drive through drawn ruins); combat once per 2-tick step (fire
+  slots are `(tickN + id) % 3` per tick and projectiles resolve per tick, so halving the passes changes who fires when:
+  not safe without a redesign).

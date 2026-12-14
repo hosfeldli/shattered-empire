@@ -473,7 +473,7 @@ namespace SE.Runtime.Horde
                 Root.EnableInClassList("se-blight-team--fallen", t.Alive == 0);
                 dot.style.backgroundColor = mine ? UiKit.Token("friendly") : UiKit.Token("neutral");
                 name.text = mine ? $"TEAM {t.Team + 1} (YOU)" : $"TEAM {t.Team + 1}";
-                kills.text = t.Alive == 0 ? "fallen" : $"{t.Kills:N0} kills";
+                kills.text = t.Alive == 0 ? "fallen" : t.Kills == 1 ? "1 kill" : $"{t.Kills:N0} kills";   // 0.8.1 polish: not "1 kills"
                 spite.text = t.Spite > 0 ? $"spite +{t.Spite}%" : "";
                 spite.style.display = t.Spite > 0 ? DisplayStyle.Flex : DisplayStyle.None;
             }
@@ -553,9 +553,14 @@ namespace SE.Runtime.Horde
             void AddMark(IPanel panelRef, Func<Vector3, Vector3> toScreen, Vector3 map, float w, float h, G.Kind glyph, Color col, float size, int count, bool always)
             {
                 if (used >= Max) return;
+                // 0.8.1 crash fix: a point near the camera plane projects to huge or non-finite pixels; drop it rather
+                // than feed Painter2D a NaN badge
+                if (!PainterGuard.Finite(map)) return;
                 var sp = toScreen(map);
+                if (!PainterGuard.Finite(sp)) return;
                 bool behind = sp.z < 0;
                 var pp = RuntimePanelUtils.ScreenToPanel(panelRef, new Vector2(sp.x, Screen.height - sp.y));
+                if (!PainterGuard.Finite(pp.x) || !PainterGuard.Finite(pp.y)) return;
                 if (behind) pp = new Vector2(w - pp.x, h - pp.y);
                 const float margin = 30f;
                 // the top band (clock, wave panel) and the bottom corners (minimap, selection) keep their own space
@@ -564,6 +569,9 @@ namespace SE.Runtime.Horde
                 if (inside && !always) return;
                 var c = new Vector2(w * .5f, h * .5f);
                 var d = pp - c;
+                // only the direction matters off screen: rescale a far projection so the edge maths cannot overflow
+                float span = Mathf.Max(Mathf.Abs(d.x), Mathf.Abs(d.y));
+                if (span > 1e5f) d *= 1e4f / span;
                 if (d.sqrMagnitude < 1e-4f) d = Vector2.up;
                 Vector2 at;
                 if (inside) at = pp;
@@ -573,6 +581,7 @@ namespace SE.Runtime.Horde
                     float syTop = d.y < 0 ? (c.y - top) / -d.y : float.MaxValue, syBot = d.y > 0 ? (bottom - c.y) / d.y : float.MaxValue;
                     at = c + d * Mathf.Min(sx, Mathf.Min(syTop, syBot));
                 }
+                if (!PainterGuard.Ok(at) || !PainterGuard.OkDir(d.normalized)) return;
                 // masses that land on the same stretch of edge merge into one marker (their counts add; a skull wins)
                 bool creature = glyph == G.Kind.Mass || glyph == G.Kind.Skull;
                 if (creature && !inside)
@@ -593,6 +602,7 @@ namespace SE.Runtime.Horde
                 for (int i = 0; i < used; i++)
                 {
                     ref var m = ref marks[i];
+                    if (!PainterGuard.Ok(m.At) || !PainterGuard.OkDir(m.Dir) || !(m.Size > 0f && m.Size < 200f)) continue;   // 0.8.1 crash guard
                     float pulse = .78f + .22f * Mathf.Sin(pulseTime * 6f + i * 1.7f);
                     var col = new Color(m.Col.r, m.Col.g, m.Col.b, pulse);
                     float r = m.Size * .5f;

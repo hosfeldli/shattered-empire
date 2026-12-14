@@ -6,7 +6,8 @@ import { Scheduler } from './scheduler.js';
 import { addCrater, addSmoke, battlefieldSnapshot, battlefieldStep, rememberBattlefield, smokeAt } from './battlefield.js';
 import { bridgesFor } from './bridges.js';
 import { stageRoads } from './devRoadScenario.js';   // roads art 2026-12-13: dev 'roads' sandbox scenario (captures)
-import { actionDefinitions, ACTION_BUILDINGS, ACTION_UNITS, DOMINANCE, OUTPOST_TYPES } from './actionDefinitions.js';
+import { stagePolish } from './devPolishScenario.js';   // polish-2 2026-12-13: dev 'polish' / 'polish_<station>' sandbox scenarios (captures)
+import { actionDefinitions, ACTION_BUILDINGS, ACTION_UNITS, OUTPOST_TYPES } from './actionDefinitions.js';
 import { ActionNavigation, centerOf, distance, dxBetween, footprintReach, MoverIndex, SpatialIndex, tileAt, TILE_X, TILE_Z, wrapX } from './actionNavigation.js';
 import { TargetIndex } from './targetIndex.js';
 import { baseStreets, buildActionMap, denseWire, markDenseForest } from './actionMap.js';
@@ -38,6 +39,7 @@ import { forestLevelOf, mapStyleOf, sketchGen } from './sketchMaps.js';
 import { makeUnit } from './unitShape.js';   // Scale Phase 3: one hidden class for every unit
 import { SOA_K } from '../snapBinary.js';
 import { recordStep } from './stepRate.js';   // Round 6: adaptive tick rate
+import { captureFogBase, fogBaseOf } from './fogBase.js';   // 0.8.1 Halo Wars fog: the match-start map for never-seen ground
 import { lateFields, mutableCounters } from './lateFields.js';   // round 5: one hidden class for the game, nav, civs   // Scale Phase 2, round 5: the snapshot thread's unit table layout
 
 const round = (n, f = 100) => Math.round(n * f) / f;
@@ -46,7 +48,7 @@ const GAME_LATE = Object.freeze(['convoys', 'groupSpent', 'garrisonQueue', 'ener
   'forestNavAt', 'impactHealAt', 'impactCount', 'territoryDirty', 'dominance', 'fogOld', 'fogRadii', 'visViewOf', 'visTeams', 'visState',
   'visSources', 'visPasses', 'obstacleLists', 'snapShare', 'tileScans', 'wpqCache', 'wireIndex', 'allSeen', 'snapStrings', 'snapPool',
   'snapVerify', 'soaViewers', 'flatViewers', 'observer', 'horde', 'speedVote', 'pendingSpeed', 'resumeSpeed', 'sandbox', 'sandboxReveal', 'adaptive',
-  'navSpan', 'stepLog']);
+  'navSpan', 'stepLog', 'fogBase']);
 /** navStats with every counter the navigation and motion code keep (round 5: one hidden class; 0 reads as the old absent). */
 export function newNavStats() {
   return mutableCounters({ fullInvalidate: 0, localInvalidate: 0, roadInvalidate: 0, terrainInvalidate: 0, corridorKept: 0, corridorDropped: 0,
@@ -200,6 +202,7 @@ export class ActionGame extends Game {
     if (this.scenario === HORDE_OBJECTIVE || this.rules?.blightOutbreak) setupHorde(this, options);
     this.refreshTerritory();
     this.refreshVisibility();
+    this.fogBase = captureFogBase(this);   // 0.8.1 Halo Wars fog: the match-start map shown under never-seen ground
   }
 
   /** The action ruleset's per-civ state (also used for The Blight's civ in horde mode: horde.setupHorde). */
@@ -894,7 +897,8 @@ export class ActionGame extends Game {
       }
       return;
     }
-    if (this.scenario === 'domination') { this.dominanceStep(alive); return; }
+    // 0.8.1 (user): the Decisive Domination rule is gone; a 'domination' match ends by eliminating every rival
+    if (this.scenario === 'domination') return;
     const objectives = this.scenario === 'operation' ? this.sites.filter((s) => s.kind === 'metro') : this.sites.filter((s) => s.slots);
     if (!objectives.length) return;
     for (const team of teams) {
@@ -905,36 +909,6 @@ export class ActionGame extends Game {
         break;
       }
     }
-  }
-
-  // W2: decisive domination (DOMINANCE in actionDefinitions.js). Runs once a second from checkVictory.
-  dominanceStep(alive) {
-    if (this.time < DOMINANCE.after) { this.dominance = null; return; }
-    const hqs = new Map(), army = new Map();
-    for (const s of this.sites) if (s.slots && s.owner >= 0 && this.civs[s.owner].alive && headquarters(this, s)?.done)
-      hqs.set(this.civs[s.owner].team, (hqs.get(this.civs[s.owner].team) || 0) + 1);
-    for (const u of this.units.values()) {
-      if (u.auto || !this.civs[u.owner]?.alive) continue;
-      const c = ACTION_UNITS[u.type].cost, team = this.civs[u.owner].team;
-      army.set(team, (army.get(team) || 0) + (c.materials || 0) + (c.energy || 0));
-    }
-    const total = [...hqs.values()].reduce((n, v) => n + v, 0), armyTotal = [...army.values()].reduce((n, v) => n + v, 0);
-    const leader = [...hqs.keys()].sort((a, b) => hqs.get(b) - hqs.get(a) || (army.get(b) || 0) - (army.get(a) || 0))[0];
-    const lead = leader != null && total > 0 && hqs.get(leader) / total >= DOMINANCE.hqShare &&
-      (army.get(leader) || 0) >= DOMINANCE.armyRatio * (armyTotal - (army.get(leader) || 0));
-    if (!lead) {
-      if (this.dominance) this.notify(-1, 'The domination countdown was broken.', { kind: 'info' });
-      this.dominance = null;
-      return;
-    }
-    if (this.dominance?.team !== leader) {
-      this.dominance = { team: leader, since: this.time };
-      const name = alive.find((c) => c.team === leader)?.name || 'A rival';
-      for (const c of alive) this.notify(c.id, c.team === leader ? `Decisive domination: hold ${DOMINANCE.hold} s to win.` :
-        `${name} is close to decisive domination. Retake headquarters or rebuild your army within ${DOMINANCE.hold} s.`, { kind: 'warning', level: 'critical' });
-      return;
-    }
-    if (this.time - this.dominance.since >= DOMINANCE.hold) this.endGame(alive.find((c) => c.team === leader), 'Decisive Domination');
   }
 
   civSummary(c) {
@@ -1137,6 +1111,7 @@ export class ActionGame extends Game {
   }
 
   stageScenario(key) {
+    if (typeof key === 'string' && key.startsWith('polish')) return stagePolish(this, key);   // dev capture staging (devPolishScenario.js)
     const count = { rifles: 10, mixed: 20, armor: 18, artillery: 24, air: 24, strategic: 30, stronghold: 36, nuke: 30, large: 30, massive: 500, stress: 1000, tanks: 30, showcase: 36, review: 20, roads: 8 }[key];
     if (!Number.isInteger(count)) return { error: 'Unknown combat scenario.' };
     if (key === 'stronghold' || key === 'nuke') {   // 2026-12-13 'nuke': the same bases, the silo first and armed (nuke captures)
@@ -1487,7 +1462,10 @@ export class ActionGame extends Game {
         return [this.siteWire(s, civ, true, view.god)];
       }
       const memory = civ.siteIntel.get(s.id);
-      return memory ? [{ ...memory, slots: undefined, by: -1, capture: 0, contested: false, decaying: false, memory: true }] : [];
+      if (memory) return [{ ...memory, slots: undefined, by: -1, capture: 0, contested: false, decaying: false, memory: true }];
+      // 0.8.1 Halo Wars fog (fogBase.js): a never-seen town shows as it was at match start (neutral, intact; shared record)
+      const start = fogBaseOf(this)?.sites.get(s.id);
+      return start ? [start] : [];
     });
     if (this.snapShare) this.snapShare.wireIndex = this.wireIndex;
     this.wireIndex = undefined;
@@ -1541,8 +1519,6 @@ export class ActionGame extends Game {
       res: { materials: Math.floor(civ.res.materials), energy: Math.floor(civ.res.energy) }, rates: civ.rates, age: civ.age,
       capacity: armyCapacity(this, civ), techs: [...civ.techs], objective: this.scenario, hold: this.teamHold[civ.team],
       recovery: civ.recoveryUntil == null ? 0 : Math.max(0, Math.ceil(civ.recoveryUntil - this.time)), tutorialSite: this.tutorialSite,
-      // W2: decisive-domination countdown: [leading team, seconds left], or omitted
-      dominance: this.dominance ? [this.dominance.team, Math.max(0, Math.ceil(this.dominance.since + DOMINANCE.hold - this.time))] : undefined,
       research: [...this.buildings.values()].filter((b) => b.owner === civ.id && b.project?.kind === 'upgrade')
         .map((b) => ({ key: b.project.key, progress: round((1 - b.project.left / b.project.total) * 100, 1) })),
       groups: [...civ.groups.values()].map((g) => ({ id: g.id, units: g.units.filter((id) => this.units.has(id)) })),

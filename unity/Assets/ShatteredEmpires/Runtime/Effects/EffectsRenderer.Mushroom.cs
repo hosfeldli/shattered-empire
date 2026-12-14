@@ -44,12 +44,14 @@ namespace SE.Runtime.Effects
         readonly MaterialPropertyBlock plumeBlock = new MaterialPropertyBlock();
         // per live cloud, this frame: the box (world centre, size) and the shader's eight vectors
         readonly Bounds[] plumeBounds = new Bounds[MushroomLimit];
-        readonly Vector4[,] plumeParams = new Vector4[MushroomLimit, 8];
+        readonly Vector4[,] plumeParams = new Vector4[MushroomLimit, 10];
+        readonly float[] surgeLift = new float[8];
         int plumeLive;
         static readonly int[] PlumeIds =
         {
             Shader.PropertyToID("_C0"), Shader.PropertyToID("_C1"), Shader.PropertyToID("_C2"), Shader.PropertyToID("_C3"),
             Shader.PropertyToID("_C4"), Shader.PropertyToID("_C5"), Shader.PropertyToID("_C6"), Shader.PropertyToID("_C7"),
+            Shader.PropertyToID("_C8"), Shader.PropertyToID("_C9"),
         };
         static readonly int PlumeNoiseId = Shader.PropertyToID("_SE_CloudNoise"), PlumeQualityId = Shader.PropertyToID("_SE_PlumeQuality");
 
@@ -142,10 +144,24 @@ namespace SE.Runtime.Effects
             plumeParams[slot, 5] = new Vector4(drift.x, drift.y, drift.z, wilson);
             plumeParams[slot, 6] = new Vector4(wilsonR, skirt, skirtR, skirtY);
             plumeParams[slot, 7] = new Vector4(pileus, c.Rise, c.SurgeRoll, cooled);
+            // 0.8.1 polish: the ground under the surge front at eight azimuths (cloud units above ground zero), so the surge
+            // rolls over hills and down slopes instead of reading as a flat ring cut off by the terrain (NukePlume SurgeLift)
+            float liftLo = 0, liftHi = 0;
+            var lift = surgeLift;
+            for (int k = 0; k < 8; k++)
+            {
+                float a = k * (math.PI / 4f);
+                float wx = c.Base.x + math.cos(a) * reach * s, wz = c.Base.z + math.sin(a) * reach * s;
+                float g = GroundAt != null ? GroundAt(wx, -wz) : c.Base.y;
+                lift[k] = math.clamp((g - c.Base.y) / math.max(s, .01f), -2.5f, 3.5f);
+                liftLo = math.min(liftLo, lift[k]); liftHi = math.max(liftHi, lift[k]);
+            }
+            plumeParams[slot, 8] = new Vector4(lift[0], lift[1], lift[2], lift[3]);
+            plumeParams[slot, 9] = new Vector4(lift[4], lift[5], lift[6], lift[7]);
             // the box: everything the shape can reach (billows add ~.5), the lean included
             float half = math.max(math.max(R + r, reach + rs), math.max(wilson > 0 ? wilsonR : 0, pileus > 0 ? R + r + .5f : 0)) + .7f;
-            float top = math.max(H + r * 1.1f + (pileus > 0 ? .7f : 0), wilson > 0 ? .75f + wilsonR : 0) + .6f;
-            float3 lo = new float3(-half + math.min(0, drift.x), -.4f, -half + math.min(0, drift.z));
+            float top = math.max(math.max(H + r * 1.1f + (pileus > 0 ? .7f : 0), wilson > 0 ? .75f + wilsonR : 0), liftHi + rs * 2f) + .6f;
+            float3 lo = new float3(-half + math.min(0, drift.x), -.4f + liftLo, -half + math.min(0, drift.z));
             float3 hi = new float3(half + math.max(0, drift.x), top, half + math.max(0, drift.z));
             plumeBounds[slot] = new Bounds((Vector3)(c.Base + (lo + hi) * .5f * s), (Vector3)((hi - lo) * s));
         }
@@ -156,8 +172,37 @@ namespace SE.Runtime.Effects
             // the march by Effects quality: Low (.25) 36 steps of .2 and 2 light steps, no detail; High (1+) up to 96 of .1, 4 light steps
             float tier = math.saturate((Intensity - .25f) / 1f);
             plumeMaterial.SetTexture(PlumeNoiseId, plumeNoise);   // re-bound every frame: a shader reload drops undeclared properties
-            plumeMaterial.SetVector(PlumeQualityId, new Vector4(math.round(math.lerp(36, 96, tier)), math.lerp(.2f, .1f, tier),
-                tier < .3f ? 2 : tier < .7f ? 3 : 4, tier >= .3f ? 1 : 0));
+            float steps = math.round(math.lerp(36, 96, tier)), step = math.lerp(.2f, .1f, tier);
+            int light = tier < .3f ? 2 : tier < .7f ? 3 : 4;
+            // 0.8.1 GPU safety (a player's driver reset right after a nuke): the march costs pixels covered × steps × (1 +
+            // light steps). Above a fixed budget (about a third of a 1080p screen at High) the steps drop and lengthen so
+            // the march still spans the cloud, and the light march shortens; a frame-time governor cuts further while
+            // frames run long, so a weak GPU never sits in one draw long enough for Windows to reset it (TDR).
+            float cover = 0f;
+            var cam = Camera.main;
+            for (int m = 0; m < plumeLive; m++)
+            {
+                int n = images.For(plumeBounds[m], out float a, out float b, out float c);
+                for (int k = 0; k < n; k++)
+                {
+                    var bb = plumeBounds[m]; bb.center += new Vector3(k == 0 ? a : k == 1 ? b : c, 0, 0);
+                    cover += ScreenCover(cam, bb);
+                }
+            }
+            float dtNow = Time.unscaledDeltaTime;
+            plumeGovern = dtNow > .07f ? math.max(.2f, plumeGovern * .8f) : math.min(1f, plumeGovern + .01f);
+            float pixels = cam != null ? (float)cam.pixelWidth * cam.pixelHeight : 1920f * 1080f;
+            float work = cover * pixels * steps * (1 + light);
+            float budget = PlumeBudget * plumeGovern;
+            if (work > budget)
+            {
+                float f = math.max(.3f, budget / work);
+                if (f < .6f) { light = math.min(light, 2); f = math.min(1f, f * 1.6f); }
+                float newSteps = math.max(24f, math.round(steps * f));
+                step = math.min(.35f, step * steps / newSteps);
+                steps = newSteps;
+            }
+            plumeMaterial.SetVector(PlumeQualityId, new Vector4(steps, step, light, tier >= .3f && plumeGovern > .6f ? 1 : 0));
             for (int m = 0; m < plumeLive; m++)
             {
                 var box = plumeBounds[m];
@@ -165,7 +210,7 @@ namespace SE.Runtime.Effects
                 for (int k = 0; k < n; k++)
                 {
                     float shift = k == 0 ? a : k == 1 ? b : c;
-                    for (int i = 0; i < 8; i++) plumeBlock.SetVector(PlumeIds[i], plumeParams[m, i]);
+                    for (int i = 0; i < 10; i++) plumeBlock.SetVector(PlumeIds[i], plumeParams[m, i]);
                     var p0 = plumeParams[m, 0];
                     plumeBlock.SetVector(PlumeIds[0], new Vector4(p0.x + shift, p0.y, p0.z, p0.w));
                     var bounds = box; bounds.center += new Vector3(shift, 0, 0);
@@ -174,6 +219,26 @@ namespace SE.Runtime.Effects
                         plumeBox, 0, Matrix4x4.TRS(bounds.center, Quaternion.identity, bounds.size));
                 }
             }
+        }
+
+        /// <summary>March samples a frame the clouds may cost before their steps drop (0.8.1; ~1/3 of 1080p × 96 × 5).</summary>
+        const float PlumeBudget = 3.2e8f;
+        float plumeGovern = 1f;
+
+        /// <summary>The share of the screen (0..1+) a box covers: its projected rectangle, 1 when the camera is in or at it.</summary>
+        static float ScreenCover(Camera cam, Bounds box)
+        {
+            if (cam == null) return 1f;
+            var lo = box.min; var hi = box.max;
+            float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+            for (int i = 0; i < 8; i++)
+            {
+                var v = cam.WorldToViewportPoint(new Vector3((i & 1) == 0 ? lo.x : hi.x, (i & 2) == 0 ? lo.y : hi.y, (i & 4) == 0 ? lo.z : hi.z));
+                if (!(v.z > .01f)) return 1f;   // a corner behind (or at) the camera: assume it fills the view
+                x0 = math.min(x0, v.x); y0 = math.min(y0, v.y); x1 = math.max(x1, v.x); y1 = math.max(y1, v.y);
+            }
+            float w = math.saturate(x1) - math.saturate(x0), h = math.saturate(y1) - math.saturate(y0);
+            return w > 0 && h > 0 ? w * h : 0f;
         }
 
         void DisposeMushrooms()

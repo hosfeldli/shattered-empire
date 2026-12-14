@@ -102,6 +102,8 @@ namespace SE.Runtime.Cities
         public CityRenderer(WorldModel w, StructureStore s) { world = w; structures = s; Districts = new DistrictPlanner(w, s); }
 
         public void MarkDirty(IEnumerable<int> cellIds) { foreach (var c in cellIds) dirty.Add(c); }
+        /// <summary>Dev (polish-2): recompose every cell (after flipping a debug switch such as <see cref="DebugHideBridge"/>).</summary>
+        public void DirtyAll() { foreach (var c in cells.Keys) dirty.Add(c); }
 
         /// <summary>Tiles that hold a building, a road or a developed district (no trees there).</summary>
         public bool IsBlocked(int tile) => (tile < hasBuilding.Length && hasBuilding[tile]) || world.Road[tile] != 0 || world.IsUrban(tile);
@@ -394,7 +396,7 @@ namespace SE.Runtime.Cities
                 if (site.Headquarters == 0 || !site.IsBase) ActionRuin(site);
                 return;
             }
-            if (ActionRts) return;
+            if (ActionRts) { OutpostRuin(t); return; }   // outpost 0.8.1: a destroyed outpost keeps its ruin (CityRenderer.Outposts.cs)
             if (Ruins.TryGetValue(t, out var ruin)) { if (!hasBuildingAt(t)) Ruin(t, cx, cz, ruin.Type ?? "", (ruin.Flags & 4) != 0); return; }
             if (Showcase) return;
             if (hasBuildingAt(t) || world.Road[t] != 0 || world.IsUrban(t)) return;
@@ -781,7 +783,7 @@ namespace SE.Runtime.Cities
             if (b.Type == "modern_block" || b.Type == "modern_office" || b.Type.StartsWith("cinematic_", StringComparison.Ordinal)) return;
             if (b.HasPosition && ctx.Tier >= 2 && stagedKey == null) MilitaryTierEquipment(ctx, b.Type);
             if (ctx.Level >= 2 && b.Type != "house" && b.Type != "town" && b.Type != "wonder") UpgradeExtras(ctx, b.Type);
-            if (!Showcase) ParcelExtras(ctx, b.Type);
+            if (!Showcase && b.OutpostId <= 0) ParcelExtras(ctx, b.Type);   // outpost 0.8.1: no town parking lots on an outpost plot
             DamageOverlay(b, cx, cz, yaw, seed);
         }
 

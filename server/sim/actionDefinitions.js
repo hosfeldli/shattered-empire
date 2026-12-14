@@ -425,11 +425,8 @@ export const TERRAIN_WORKS = { ops: ['raise', 'lower', 'flatten', 'smooth'], cos
   maxAmount: 4,
   desc: 'Engineers raise, lower, flatten or smooth the ground in your territory or on neutral ground: drag a brush stroke across visible open ground (never water, never into mountains). The cost grows with the hexes painted.' };
 
-// W2 (2026-11-16): decisive domination (default 'domination' scenario). From minute 18, a team that holds at least
-// 65% of the operational headquarters while fielding at least 2.5x the army value of all its rivals together, for
-// 90 s without a break, wins; its rivals are warned when the countdown starts. Before this a beaten side with a few
-// scattered bases kept the match alive to the 30-minute cap in 27 of 30 balance sims.
-export const DOMINANCE = { after: 1080, hqShare: .65, armyRatio: 2.5, hold: 90 };
+// (0.8.1, user: the Decisive Domination rule (W2, 2026-11-16: 65 % of the headquarters with 2.5x the army for 90 s from
+// minute 18) is removed; matches end by elimination or territorial control, and the AI closes matches out itself.)
 
 export function actionDefinitions(base) {
   // per unit type, the steepest slope it climbs in degrees (actionNavigation MAX_SLOPE_DEG by movement class; null for
@@ -446,7 +443,7 @@ export function actionDefinitions(base) {
       // command); production runs in the order queued
       baseMenu: 2, repairButtons: false, productionOrder: 'queued', engineerUpgrades: ENGINEER_UPGRADES, perimeterPaths: PERIMETER_PATHS,
       perimeterCost: PERIMETER_COST, perimeterTime: PERIMETER_TIME, centreTurret: CENTRE_TURRET, outpost: OUTPOST, kit: KIT,
-      terrain: TERRAIN_WORKS, dominance: DOMINANCE, influence: DEFENSE_INFLUENCE, capture: CAPTURE, garrison: GARRISON,
+      terrain: TERRAIN_WORKS, influence: DEFENSE_INFLUENCE, capture: CAPTURE, garrison: GARRISON,
       // 2026-11-19 (client hover card: "slopes needed for pathfinding"): steepest climbable gradient (rise over run) per
       // movement class, wide-river flow, and who wades; read live from the navigation so the card never goes stale
       mobility: { maxGradient: { ...MAX_GRADIENT }, wadeInfantry: true, wideRiverNeedsBridge: ['wheeled', 'tracked'],

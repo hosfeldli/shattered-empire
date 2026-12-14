@@ -181,7 +181,8 @@
     white-space: nowrap; overflow: hidden; -unity-text-align: middle-center;
 }
 .se-cycle:hover { border-color: var(--se-accent-dim, rgba(226, 182, 96, 0.35)); }
-.se-lobby-format-row { flex-direction: row; align-items: center; height: 40px; min-height: 40px; flex-shrink: 0; margin-top: 4px; }
+/* polish-2 0.8.1: height auto: the format picker is two rows (Teams, Free for all) and overflowed a fixed 40px row up into the match code */
+.se-lobby-format-row { flex-direction: row; align-items: center; min-height: 40px; flex-shrink: 0; margin-top: 4px; }
 .se-lobby-format-caption { margin: 0 12px 0 0; }
 .se-lobby-format { font-size: 16px; -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); color: var(--se-accent, rgb(226, 182, 96)); }
 .se-menu-column .se-lobby-teams { flex-direction: column; flex-wrap: nowrap; margin-top: 4px; }

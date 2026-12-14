@@ -99,11 +99,14 @@ Shader "SE/Water"
                 half spec = pow(saturate(dot(n, normalize(sun.direction + view))), 180.0h) * .34h * sun.shadowAttenuation;
                 half3 color = lerp(bed * illumination, reflection, fresnel) + sun.color * spec * _SE_Glare;
                 // whitecaps: broken foam on wave crests in strong wind and storms (open water, not rivers)
-                half crest = (half)smoothstep(.62, .9, SE_CloudNoise(p * 2.3 + wind * t * .6) * .6 + paw * .4);
+                // 0.8.1 polish: one octave of grid value noise, thresholded, drew square white blocks on the open sea at
+                // operational zoom. Two octaves on rotated, skewed lattices break the grid; the crests are rarer and
+                // softer, and they give way to the even foam tint from battle zoom outward (12..30, was 30..70).
+                float2 pc = float2(p.x * .8 - p.y * .6, p.x * .6 + p.y * .8) * 2.3 + wind * t * .6;
+                float2 pd = float2(p.x * .28 + p.y * .96, p.y * .28 - p.x * .96) * 4.1 - wind * t * .35;
+                half crest = (half)smoothstep(.6, .88, SE_CloudNoise(pc) * .45 + SE_CloudNoise(pd) * .25 + paw * .3);
                 half caps = crest * saturate((rough - .45h) * 2.2h) * (1.0h - river) * saturate(depth * 4.0h);
-                // weather fix 2026-12-13: the crest noise is a fraction of a unit; far out it aliased into white blocks, so
-                // it fades by 30..70 and a soft, even foam tint stands in for it
-                half capFar = (half)smoothstep(30.0, 70.0, SE_ViewDistance(i.positionWS));
+                half capFar = (half)smoothstep(12.0, 30.0, SE_ViewDistance(i.positionWS));
                 caps = lerp(caps, saturate((rough - .45h) * 2.2h) * (1.0h - river) * .16h, capFar);
                 color = lerp(color, illumination * half3(.78h, .82h, .85h), caps * .55h);
                 color *= 1.0h - (half)paw * rough * .12h;   // cat's-paws darken the surface where the gust hits

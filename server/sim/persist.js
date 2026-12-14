@@ -58,7 +58,7 @@ export function serializeGame(g) {
       materialCaches: mapOut(g.materialCaches), energyCacheAt: g.energyCacheAt ?? null,
       // Ticket 4: the match rules and a custom map's generation options (matchRules.js, sketchMaps.js)
       ...(g.rules && { rules: g.rules }), ...(g.mapGen && { mapGen: g.mapGen }), roadProjects: g.roadProjects, armyLimit: g.armyLimit,
-      dominance: g.dominance || null, territoryDirty: !!g.territoryDirty, groupJobs: g.groupJobs || [], nextGroupJob: g.nextGroupJob || 0,
+      territoryDirty: !!g.territoryDirty, groupJobs: g.groupJobs || [], nextGroupJob: g.nextGroupJob || 0,
       // Round 6 (adaptive tick rate, stepRate.js): the 2-tick steps taken so far (absent while every step was one tick)
       stepLog: g.stepLog?.length ? g.stepLog : undefined,
       // Pass 3: convoy pace (actionOrders.unitMotion) reads last tick's lead distance; unsaved, a restored match drove
@@ -176,8 +176,7 @@ export function restoreGame(data) {
     g.teamHold = data.action.teamHold;
     g.engagements = new Map(data.action.engagements || []);
     g.reports = data.action.reports || [];
-    // review S: a running decisive-domination countdown survives a save; the territory refresh flag too
-    g.dominance = data.action.dominance || null;
+    // (0.8.1: the decisive-domination countdown is gone; an older save's is ignored)
     g.territoryDirty = !!data.action.territoryDirty;
     g.groupJobs = data.action.groupJobs || []; g.nextGroupJob = data.action.nextGroupJob || 0;
     g.stepLog = data.action.stepLog ? data.action.stepLog.map((r) => [r[0], r[1]]) : undefined;   // Round 6 (stepRate.js)   // Pass 3 (actionOrders.groupRouteStep)

@@ -591,10 +591,12 @@ namespace SE.Runtime.Military
                 // Enemy role glyphs likewise appear only when hovered or zoomed out to GlyphDistance.
                 bool hovered = u.Id == HoverId;
                 bool marked = selectedUnit || hovered;
-                if (level > 0 && (selectedUnit || !IsAir(kind)) && (marked || camDist >= TeamRingDistance))
+                // 0.8.1: a subtle ring under friendly ground units (yours: 1, allies: 2) at every battle zoom (GroundRing)
+                int friend = FriendlyRings && !IsAir(kind) && (IsHostile == null || !IsHostile(u.Owner)) ? (IsOwn == null || IsOwn(u.Owner) ? 1 : 2) : 0;
+                if (level > 0 && (selectedUnit || !IsAir(kind)) && (marked || friend > 0 || camDist >= TeamRingDistance))
                 {
                     // whose unit it is: the team outline circle (or the selection ring)
-                    if (!ringless) GroundRing(x, emitting ? visRingGround[it] : RingGround(view, x, ground, z, s), z, s, team, selectedUnit, camDist, marked ? RingStyleOf(u.Stance, u.Flags) : RingSolid, u.Flags, marked);
+                    if (!ringless) GroundRing(x, emitting ? visRingGround[it] : RingGround(view, x, ground, z, s), z, s, team, selectedUnit, camDist, marked ? RingStyleOf(u.Stance, u.Flags) : RingSolid, u.Flags, marked, friend);
                     // and what it is: a role glyph over an enemy under the cursor, or over every enemy when zoomed out
                     if (hostile && (hovered || camDist >= GlyphDistance)) RoleGlyph(s, kind, p, team, camDist);
                 }
@@ -1084,6 +1086,7 @@ namespace SE.Runtime.Military
         /// </summary>
         /// <summary>The rigged gait phase advances one turn per this many rig units of ground (x the figure scale).</summary>
         const float RigCycleUnit = .8f;
+        const float WalkRunSwitch = .6f;   // rigStride above which a moving man runs (0.8.1: was .72)
 
         static float Trait(int seed, int k) => math.frac(math.sin(seed * 12.9898f + k * 78.233f) * 43758.5453f);
 
@@ -1199,8 +1202,10 @@ namespace SE.Runtime.Military
                     if (stride > .08f)
                     {
                         // advancing while engaged: weapon up (walk_aim), each shot layered over the upper body
-                        bool advance = aim > .25f && stride <= .72f && rig.Has(SoldierRig.Clip.WalkAim);
-                        var gaitClip = stride > .72f ? SoldierRig.Clip.Run : advance ? SoldierRig.Clip.WalkAim : SoldierRig.Clip.Walk;
+                        // 0.8.1 polish: the walk switches to the run at stride .6 (was .72, ~2 m/s): the baked walk covers only
+                        // ~1.1 m a cycle, so near the old switch the locked walk cadence reached ~1.9 Hz and looked hurried
+                        bool advance = aim > .25f && stride <= WalkRunSwitch && rig.Has(SoldierRig.Clip.WalkAim);
+                        var gaitClip = stride > WalkRunSwitch ? SoldierRig.Clip.Run : advance ? SoldierRig.Clip.WalkAim : SoldierRig.Clip.Walk;
                         frame = rig.Cycle(gaitClip, Locked(gaitClip)); key = (int)gaitClip;
                         if (advance && firing) layer = rig.Frame(SoldierRig.Clip.Fire, shotAge - reaction);
                     }

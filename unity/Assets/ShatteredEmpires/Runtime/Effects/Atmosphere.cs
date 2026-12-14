@@ -232,7 +232,7 @@ namespace SE.Runtime.Effects
             // a little more bloom than before (.065): muzzle flashes, tracers, fires and blasts glow; sunlit concrete stays below the threshold
             bloom.intensity.Override(.1f * Mathf.Clamp01(Glare)); bloom.scatter.Override(.55f);
             Shader.SetGlobalFloat(GlareId, Mathf.Clamp01(Glare));
-            sun.intensity = (Mathf.Lerp(1.38f, .78f, overcast) + flash * 2.5f) * Dim;
+            sun.intensity = (Mathf.Lerp(1.38f, .94f, overcast) + flash * 2.5f) * Dim;   // 0.8.1 polish: .78 under full overcast read as dusk in storms
             sun.color = Color.Lerp(Color.Lerp(new Color(1f, .97f, .92f), new Color(.93f, .96f, 1f), overcast), SunTint, SunTintAmount);
             if (SunElevation >= 0) sun.transform.rotation = Quaternion.Euler(SunElevation, SunAzimuth, 0);
             sun.shadowStrength = Mathf.Lerp(.85f, .52f, overcast);

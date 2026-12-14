@@ -34,6 +34,9 @@ namespace SE.Runtime.Cities
             // base-art 2026-12-13: yard clutter between a held base's sockets (CityRenderer.BasePresentation.cs YardClutter)
             "yard_motorpool", "yard_supply", "yard_comms",
             "barricade", "guard_post", "bunker", "turret", "aa_battery", "city_turret", "fort", "sensor_post", "artillery_post", "repair_point",
+            // outpost 0.8.1: the outpost (fort) models its tiers like the headquarters (Bld_fort = tier 1); appended last so
+            // the slots of every earlier key keep their index
+            "fort_t2", "fort_t3",
         };
         const int StageCount = 4;
         static int ModelSlots => StagedKeys.Length * StageCount;
@@ -93,7 +96,16 @@ namespace SE.Runtime.Cities
         {
             if (string.IsNullOrEmpty(type)) return null;
             string key = type;
-            if (DefenseKinds.TryGetValue(type, out var kind)) key = kind.Layout;
+            if (DefenseKinds.TryGetValue(type, out var kind))
+            {
+                key = kind.Layout;
+                // outpost 0.8.1: an outpost's tier (its level) picks its model; a missing tier falls back to tier 1
+                if (key == "fort" && tier >= 2)
+                {
+                    if (tier >= 3 && HasStaged("fort_t3")) return "fort_t3";
+                    if (HasStaged("fort_t2")) return "fort_t2";
+                }
+            }
             else if (type == "town") key = tier >= 3 ? "town_t3" : tier == 2 ? "town_t2" : "town";
             if (HasStaged(key)) return key;
             return type == "town" && HasStaged("town") ? "town" : null;

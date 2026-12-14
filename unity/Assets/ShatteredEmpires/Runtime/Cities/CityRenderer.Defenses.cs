@@ -181,16 +181,22 @@ namespace SE.Runtime.Cities
             c.GroundY = DefenseDatum(c.X, c.Z, kind.Ring > 0 ? kind.Ring * .55f : .2f);
             int level = Mathf.Clamp(b.Level, 1, 3);
             // the staged Blender body (intact / damaged / heavily damaged, CityRenderer.StagedModels.cs), else the single model
-            string staged = StagedKey(b.Type, 1);
+            // outpost 0.8.1: an outpost draws the model of its tier (level 1-3); its layout records stay the tier-1 ones
+            bool outpost = b.Type == "fort" || b.Type == "outpost";
+            string staged = StagedKey(b.Type, outpost ? level : 1);
             if (staged != null) PutStaged(staged, c.Stage, new float3(c.X, c.GroundY, c.Z), c.Yaw, new float3(1), c.Tint);
+            if (outpost && b.Id >= 0 && b.Tile >= 0) outpostSpots[b.Tile] = new float4(c.X, c.Z, c.Yaw, level);   // its ruin's place
             else Put(kind.Body, new float3(c.X, c.GroundY, c.Z), c.Yaw, new float3(1), c.Tint);
             math.sincos(c.Yaw, out float sn, out float cs);
             float3 Map(float3 at) => new float3(c.X + at.x * cs + at.z * sn, c.GroundY + at.y, c.Z - at.x * sn + at.z * cs);
             var team = c.Civ * c.Tint;
             if (layout != null)
             {
+                // 0.8.1 polish: the marks are painted, weathered recognition squares (a saturated team square glared off the
+                // bunker roof): 65 % toward a dirty grey, half as bright in emission
+                var markPaint = math.lerp(team, new float3(.40f, .39f, .36f) * c.Tint, .65f);
                 for (int i = 0; i < layout.Marks.Count; i++)
-                    if (layout.MarkMax[i] >= c.Stage) Put(Part.Box, Map(layout.Marks[i].at) - new float3(0, layout.Marks[i].size.y * .5f, 0), c.Yaw, layout.Marks[i].size, team, .3f);
+                    if (layout.MarkMax[i] >= c.Stage) Put(Part.Box, Map(layout.Marks[i].at) - new float3(0, layout.Marks[i].size.y * .5f, 0), c.Yaw, layout.Marks[i].size, markPaint, .15f);
                 foreach (var f in layout.Flags) if (f.w >= c.Stage) Flag(c, f.x, f.y, f.z);
                 // rank bars on the front plate: one per upgrade level
                 for (int i = 0; i < layout.Plates.Count; i++)

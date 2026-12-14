@@ -20,6 +20,10 @@ namespace SE.Core.Units
         public const float InterpDelay = 0.32f;
         /// <summary>A/B switch for motion captures (docs/art/MOTION.md): the pre-2026-12-12 stepped clock and linear blends.</summary>
         public static bool LegacyMotion;
+        /// <summary>Frame-locked recording (trailer capture): playback advances exactly by the frame step, with only a slow
+        /// (±6%) trim that holds the lead over the newest snapshot near 0.45 s, so recorded motion is even frame to frame.</summary>
+        public static bool CaptureClock;
+        float captureLead = -1f;
         public const int History = 10;
 
         public struct Record
@@ -320,6 +324,15 @@ namespace SE.Core.Units
             localClock += step;
             float newest = frames[frameHead].Time;
             if (LegacyMotion) { RenderTime += step; float e0 = newest - .25f - RenderTime; if (Math.Abs(e0) > 1.5f) RenderTime = newest - .25f; else RenderTime += e0 * Math.Min(1f, dt * 2.5f); RenderTime = Math.Min(RenderTime, newest); return; }
+            if (CaptureClock)
+            {
+                float lead = newest - RenderTime;
+                if (captureLead < 0f || lead > 1.7f) { RenderTime = newest - .45f; captureLead = .45f; return; }
+                captureLead += (lead - captureLead) * Math.Min(1f, dt * .4f);   // filtered over ~2.5 s: the 5 Hz stamp staircase does not reach the rate
+                RenderTime = Math.Min(RenderTime + step * (1f + Math.Max(-.06f, Math.Min(.06f, (captureLead - .45f) * .12f))), newest);
+                return;
+            }
+            captureLead = -1f;
             float target = haveOffset ? localClock + clockOffset - InterpDelay : newest - InterpDelay;
             if (target > newest) target = newest;
             RenderTime += step;

@@ -412,9 +412,8 @@ namespace SE.Runtime.UI
         /// </summary>
         void UpdateDominance()
         {
-            var dom = Econ?["dominance"] as JArray;
-            int team = dom != null && dom.Count >= 2 ? ProtocolDecoder.Int(dom[0], -1) : -1;
-            int left = team >= 0 ? Mathf.Max(0, ProtocolDecoder.Int(dom[1])) : -1;
+            // 0.8.1 (user): the Decisive Domination rule is removed; this banner now only counts down strategic strikes
+            int team = -1, left = -1;
             // 2026-12-13 (nuke pass): with no domination countdown the banner counts down the nearest strategic strike this
             // player can see (ours, or one inbound on forces of ours: econ `ms`, ClientSession.StrategicMissiles)
             int nukeLeft = -1; bool nukeOurs = false;
@@ -438,33 +437,9 @@ namespace SE.Runtime.UI
                 root.EnableInClassList("se-hud--dominance", true);
                 return;
             }
-            if (team < 0)
-            {
-                UiKit.Hide(dominanceBanner);
-                root.EnableInClassList("se-hud--dominance", false);
-                focusPill.style.top = StyleKeyword.Null;
-                return;
-            }
-            int mine = -1;
-            foreach (var c in session.Welcome?.Civs ?? Array.Empty<CivInfo>()) if (c.Id == session.CivId) mine = c.Team;
-            bool spectator = session.Spectator || mine < 0;
-            bool ours = !spectator && mine == team;
-            var rule = Defs?["RULESET"]?["dominance"];
-            int hq = Mathf.RoundToInt(ProtocolDecoder.Float(rule?["hqShare"], .65f) * 100f);
-            float army = ProtocolDecoder.Float(rule?["armyRatio"], 2.5f);
-            string clockText = $"{left / 60}:{left % 60:00}";
-            string who = TeamCivNames(team);
-            dominanceTitle.text = ours ? $"DECISIVE DOMINATION · VICTORY IN {clockText}"
-                : spectator ? $"DECISIVE DOMINATION · {who.ToUpperInvariant()} WINS IN {clockText}"
-                : $"ENEMY DECISIVE DOMINATION · DEFEAT IN {clockText}";
-            dominanceText.text = ours ? $"Keep {hq}% of the headquarters and {army:0.#}× the enemy army until the timer runs out"
-                : spectator ? $"{who} holds {hq}% of the headquarters with {army:0.#}× the army"
-                : $"{who} holds {hq}% of the headquarters with {army:0.#}× your army · retake a headquarters or rebuild to stop it";
-            dominanceBanner.EnableInClassList("se-dominance--ours", ours);
-            dominanceBanner.EnableInClassList("se-dominance--enemy", !ours && !spectator);
-            UiKit.Show(dominanceBanner);
-            focusPill.style.top = 116;   // the status pill steps below the banner
-            root.EnableInClassList("se-hud--dominance", true);   // the toast and the critical banner too (SE.uss)
+            UiKit.Hide(dominanceBanner);
+            root.EnableInClassList("se-hud--dominance", false);
+            focusPill.style.top = StyleKeyword.Null;
         }
 
         string TeamCivNames(int team)

@@ -403,7 +403,8 @@ def helmet(kind='combat'):
     else:
         lo = 1.33 if kind == 'combat' else 1.0   # combat: below the goggle strap, just above the brow
         shell_band('TeamBand', c, rx, ry, rz, lo - .21, lo, grow=.0028)
-        crown_patch('TeamPatch', c, rx, ry, rz, -.026, .026, -.058, -.006, grow=.0045)   # 2026-12-13: sized to read at battle zoom
+        # 0.8.1 polish: teams were hard to tell apart at battle zoom: the crown patch covers most of the top (was .052 square)
+        crown_patch('TeamPatch', c, rx, ry, rz, -.036, .036, -.05, .02, grow=.0045, nx=4, ny=4)
     # dark fittings belong to the body mesh (they keep their colour)
     if kind in ('combat', 'bump'):
         rbox('NvgMount', (0, .09, .916), (.03, .012, .024), 'gun', 'head', .003, 1, rot=(-.35, 'X'))

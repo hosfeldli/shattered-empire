@@ -1,13 +1,13 @@
 // Wave 2 server fixes (2026-11-16, W2-S): roads kept out of base foundations, field guns that set up under
 // attack-move, small arms against low-flying aircraft, slower repairs under fire, the AI's air mix and the
-// decisive-domination victory rule.
+// decisive-domination victory rule (removed in 0.8.1; the test now checks it is gone).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 globalThis.SE_MAP_SIZE = 64;
 globalThis.SE_WRAP = false;
 const { ActionGame } = await import('../server/sim/actionGame.js');
-const { ACTION_UNITS, DOMINANCE } = await import('../server/sim/actionDefinitions.js');
+const { ACTION_UNITS } = await import('../server/sim/actionDefinitions.js');
 const { addFacility, productionStep } = await import('../server/sim/actionBases.js');
 const { centerOf, distance } = await import('../server/sim/actionNavigation.js');
 const { canEngage } = await import('../server/sim/actionCombat.js');
@@ -108,7 +108,9 @@ test('AI airfields build a mix: helicopters and Warthogs (never extra jets again
   assert.equal(airChoice(own, counter(own), 0, 2), null, 'air stays near 18% of the army');
 });
 
-test('decisive domination: 65% of headquarters and 2.5x the army for 90 s wins from minute 18', () => {
+// 0.8.1 (intended, user): the Decisive Domination rule is removed. A side with most headquarters and over 3x the army no
+// longer wins on a countdown; the match goes on until every rival is eliminated (or territory is held).
+test('no decisive domination: superiority alone does not end a domination match', () => {
   const g = create();
   const free = g.sites.filter((s) => s.slots && s.owner < 0).slice(0, 2);
   assert.equal(free.length, 2);
@@ -117,20 +119,9 @@ test('decisive domination: 65% of headquarters and 2.5x the army for 90 s wins f
     const hq = addFacility(g, g.civs[0], s, 'town', s.tile, { instant: true });
     s.hq = hq.id;
   }
-  // civ 1 keeps one rifle squad: civ 0's start roster (3 squads and a buggy) is then over 3x its army
   for (const u of [...g.units.values()].filter((v) => v.owner === 1 && !v.auto).slice(1)) g.units.delete(u.id);
-  const alive = () => g.civs.filter((c) => c.alive);
-  g.time = DOMINANCE.after - 10;
-  g.checkVictory();
-  assert.equal(g.dominance, null, 'not before minute 18');
-  g.time = DOMINANCE.after + 1;
-  g.checkVictory();
-  assert.equal(g.dominance?.team, g.civs[0].team);
-  g.time += DOMINANCE.hold - 1; g.checkVictory();
+  g.time = 1081; g.checkVictory();
+  g.time += 200; g.checkVictory();
   assert.equal(g.over, false);
-  g.time += 2; g.checkVictory();
-  assert.equal(g.over, true);
-  assert.equal(g.winner.how, 'Decisive Domination', JSON.stringify(g.winner));
-  assert.equal(g.winner.civ, 0);
-  assert.equal(alive().length, 2, 'the beaten side still had a headquarters');
+  assert.equal(g.dominance, undefined, 'no countdown is kept');
 });

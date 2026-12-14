@@ -26,7 +26,7 @@ namespace SE.Runtime.Session
         struct AttackOrder { public int Target; public float Since, MissingSince; }
 
         readonly Dictionary<int, AttackOrder> attackOrders = new Dictionary<int, AttackOrder>();
-        readonly List<int> attackScratch = new List<int>();
+        readonly List<int> attackScratch = new List<int>(), attackKeys = new List<int>();
         readonly HashSet<int> attackDrawn = new HashSet<int>();
         int attackPulseTarget;
         float attackPulseAt = -10f;
@@ -67,15 +67,19 @@ namespace SE.Runtime.Session
             float now = Time.unscaledTime;
             var store = session.Units;
             attackScratch.Clear();
-            foreach (var kv in attackOrders)
+            // 0.8.1: walk a snapshot of the keys; writing an entry back while enumerating the dictionary itself threw
+            // "Collection was modified" every frame under Mono
+            attackKeys.Clear();
+            foreach (var kv in attackOrders) attackKeys.Add(kv.Key);
+            foreach (int id in attackKeys)
             {
-                var o = kv.Value;
-                bool unitAlive = store.TryGet(kv.Key, out var u);
+                var o = attackOrders[id];
+                bool unitAlive = store.TryGet(id, out var u);
                 bool targetGone = !store.SlotOf.ContainsKey(o.Target) && !(session.Structures != null && session.Structures.Buildings.ContainsKey(o.Target));
-                if (!unitAlive || targetGone) { attackScratch.Add(kv.Key); continue; }
-                if (now - o.Since < AttackGrace || u.Target == o.Target) { if (o.MissingSince >= 0) { o.MissingSince = -1f; attackOrders[kv.Key] = o; } continue; }
-                if (o.MissingSince < 0) { o.MissingSince = now; attackOrders[kv.Key] = o; }
-                else if (now - o.MissingSince > AttackGrace) attackScratch.Add(kv.Key);
+                if (!unitAlive || targetGone) { attackScratch.Add(id); continue; }
+                if (now - o.Since < AttackGrace || u.Target == o.Target) { if (o.MissingSince >= 0) { o.MissingSince = -1f; attackOrders[id] = o; } continue; }
+                if (o.MissingSince < 0) { o.MissingSince = now; attackOrders[id] = o; }
+                else if (now - o.MissingSince > AttackGrace) attackScratch.Add(id);
             }
             foreach (int id in attackScratch) attackOrders.Remove(id);
 
