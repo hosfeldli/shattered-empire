@@ -17,7 +17,7 @@ import { parseIncome, parseRules } from './sim/matchRules.js';   // Ticket 4: ga
 const PARKED_TTL_MS = +(process.env.PARKED_TTL_HOURS || 168) * 3600 * 1000;
 const MAX_MATCHES = +(process.env.MAX_MATCHES || Math.max(4, Math.round(effectiveCores()) * 4));
 const MAX_CIVS = 12;
-const IDLE_MS = 10 * 60 * 1000;
+const IDLE_MS = +(process.env.IDLE_SECONDS || 600) * 1000;
 const SIZES = { small: 128, medium: 192, large: 256 };
 // Action RTS worlds: wide enough that bases stand well apart (site spacing scales with the size in actionMap.js).
 const ACTION_SIZES = { small: 104, medium: 152, large: 208, huge: 232 };
@@ -507,7 +507,10 @@ export class MatchManager {
         return;
       }
       case 'rejoin': {
-        const m = this.matches.get(msg.match); if (!m) throw new Error('Match no longer exists');
+        const m = this.matches.get(msg.match);
+        // not in memory: a fresh instance may still be loading saved matches (a cold start that this very
+        // rejoin woke, e.g. after the game crashed or the player left), or the match is only in storage
+        if (!m) { this.rejoinFromStore(ws, msg); return; }
         this.requireClient(ctx, m);
         const slot = [...m.slots, ...(m.watchers || [])].find((s) => s.token && s.token === msg.token); if (!slot) throw new Error('Invalid session');
         if (slot.ws && slot.ws !== ws) { try { slot.ws.close(4000, 'replaced'); } catch { /* ignore */ } }
@@ -871,22 +874,52 @@ export class MatchManager {
   }
 
   // Resume every match that was running (or parked) when the previous server instance stopped.
-  async restoreAll() {
+  // Saves are kept as long as a parked match is (a week), not a day: the server restarts many times a day, and a
+  // player who left (or whose game crashed) must still find the match the next day.
+  restoreAll() {
+    this.restoring = this.restoreAllNow().catch((e) => { this.log.error?.('restore failed', e); return 0; });
+    return this.restoring;
+  }
+
+  async restoreAllNow() {
     if (!this.store) return 0;
     const list = await this.store.list();
     let n = 0;
     for (const { id, updated } of list) {
-      if (Date.now() - updated > 24 * 3600 * 1000) { this.store.remove(id).catch(() => {}); continue; }
-      try {
-        const buf = await this.store.load(id);
-        const { meta, game } = JSON.parse(zlib.gunzipSync(buf).toString());
-        if (game.over) continue;
-        const m = { ...meta, wrap: meta.wrap === true, status: 'parked', lastActive: meta.lastActive || Date.now(), worker: null, stats: null, lastSnapshot: buf, slots: meta.slots.map((s) => ({ ...s, ws: null })), watchers: (meta.watchers || []).map((w) => ({ ...w, ws: null, spectator: true })) };
-        this.matches.set(id, m); n++;
-      } catch (e) { this.log.warn?.(`could not restore ${id}: ${e.message}`); }
+      if (Date.now() - updated > PARKED_TTL_MS) { this.store.remove(id).catch(() => {}); continue; }
+      if (this.matches.has(id)) { n++; continue; }   // already loaded on demand by a rejoin
+      try { if (this.restoreBuf(id, await this.store.load(id))) n++; } catch (e) { this.log.warn?.(`could not restore ${id}: ${e.message}`); }
     }
     this.log.info?.(`restored ${n} saved matches from ${this.store.kind}`);
     return n;
+  }
+
+  /** A saved match back into memory, parked (a rejoin wakes it). Null when the match had ended. */
+  restoreBuf(id, buf) {
+    if (this.matches.has(id)) return this.matches.get(id);
+    const { meta, game } = JSON.parse(zlib.gunzipSync(buf).toString());
+    if (game.over) return null;
+    const m = { ...meta, wrap: meta.wrap === true, status: 'parked', lastActive: meta.lastActive || Date.now(), worker: null, stats: null, lastSnapshot: buf, slots: meta.slots.map((s) => ({ ...s, ws: null })), watchers: (meta.watchers || []).map((w) => ({ ...w, ws: null, spectator: true })) };
+    this.matches.set(id, m);
+    return m;
+  }
+
+  // A rejoin for a match that is not in memory: wait for the start-up restore, then try storage directly.
+  async rejoinFromStore(ws, msg) {
+    try {
+      const id = String(msg.match || '').toLowerCase();
+      if (!/^[a-z0-9]{1,32}$/.test(id)) throw new Error('Match no longer exists');
+      if (this.restoring) await this.restoring;
+      let m = this.matches.get(id);
+      if (!m && this.store) {
+        let buf = null;
+        try { buf = await this.store.load(id); } catch { /* not saved */ }
+        if (buf) { m = this.restoreBuf(id, buf); if (m) this.log.info?.(`match ${id} loaded from storage for a rejoin`); }
+      }
+      if (!m) throw new Error('Match no longer exists');
+      if (ws.readyState !== 1) return;
+      this.handle(ws, msg);
+    } catch (e) { this.send(ws, { t: 'error', error: e.message, rid: msg.rid }); }
   }
 
   // parked matches wake up when a player comes back

@@ -39,7 +39,7 @@ const telemetry = createTelemetry({ log });
 manager.telemetry = telemetry;
 const downloads = makeDownloads(log);
 const releaseNotes = makeReleaseNotes(log, downloads);
-manager.restoreAll().catch((e) => log.error('restore failed', e));
+manager.restoreAll();   // rejoins that arrive while this runs wait for it (MatchManager.rejoinFromStore)
 
 // The desktop client runs on its own origin (app://game): the API answers cross-origin reads.
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, OPTIONS', 'access-control-allow-headers': 'content-type' };
