@@ -367,12 +367,14 @@ namespace SE.Runtime.UI
             }
             var capacity = Econ?["capacity"];
             int used = ProtocolDecoder.Int(capacity?["used"]), queued = ProtocolDecoder.Int(capacity?["queued"]), cap = ProtocolDecoder.Int(capacity?["limit"]);
+            // 0.9.0 Blight horde matches: no army limit (capacity.unlimited): the count alone, an empty load bar, never "full"
+            if (ProtocolDecoder.Bool(capacity?["unlimited"])) cap = -1;
             // R3: population reserved before production starts (capacity.reserved once the server sends it; until
             // then everything queued counts as reserved). The bar reads "used/cap" and "+reserved (+queued beyond it)".
             int reserved = capacity?["reserved"] != null ? ProtocolDecoder.Int(capacity["reserved"]) : queued;
             int extra = Mathf.Max(0, queued - reserved);
             var cmd = resChips["command"];
-            if (used != shownUsed || cap != shownCap) { shownUsed = used; shownCap = cap; cmd.Amount.text = $"{used}/{cap}"; }
+            if (used != shownUsed || cap != shownCap) { shownUsed = used; shownCap = cap; cmd.Amount.text = cap < 0 ? used.ToString() : $"{used}/{cap}"; }
             if (reserved != shownReserved || extra != shownQueued)
             {
                 shownReserved = reserved; shownQueued = extra;
@@ -683,16 +685,18 @@ namespace SE.Runtime.UI
             L("Command capacity", "small muted", popover);
             var capacity = Econ?["capacity"];
             int used = ProtocolDecoder.Int(capacity?["used"]), queued = ProtocolDecoder.Int(capacity?["queued"]), cap = ProtocolDecoder.Int(capacity?["limit"]);
+            bool unlimited = ProtocolDecoder.Bool(capacity?["unlimited"]);   // 0.9.0 Blight horde matches
             bool hasReserved = capacity?["reserved"] != null;
             int reserved = hasReserved ? ProtocolDecoder.Int(capacity["reserved"]) : queued;
             PopRow("In the field", used.ToString(), "small");
             PopRow("Reserved in production", reserved.ToString(), "small");
             if (hasReserved && queued > reserved) PopRow("Queued, not yet reserved", (queued - reserved).ToString(), "small muted");
-            PopRow("Capacity", cap.ToString(), "small");
-            PopRow("Free", Mathf.Max(0, cap - used - Mathf.Max(reserved, queued)).ToString(), "small muted");
+            PopRow("Capacity", unlimited ? "No limit" : cap.ToString(), "small");
+            if (!unlimited) PopRow("Free", Mathf.Max(0, cap - used - Mathf.Max(reserved, queued)).ToString(), "small muted");
             int tier = Mathf.Clamp(Age, 0, 2);
             string[] numerals = { "I", "II", "III" };
-            string tierLine = $"Faction Tier {numerals[tier]} · cap {cap}" + (tier < 2 ? $" → Tier {numerals[tier + 1]}" : "");
+            string tierLine = unlimited ? "Blight: no army limit · build as many units as you can pay for"
+                : $"Faction Tier {numerals[tier]} · cap {cap}" + (tier < 2 ? $" → Tier {numerals[tier + 1]}" : "");
             var tl = L(tierLine, "small muted", popover);
             tl.style.whiteSpace = WhiteSpace.Normal;
             var techs = Econ?["techs"] as JArray;

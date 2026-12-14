@@ -19,7 +19,7 @@ Only stop when a fresh review of your entire area finds nothing significant left
 
 ## Hard rules
 - **Agent cap (user rule, 2026-12-12): at most 10 agents in total across the whole project.** Lead agents do not launch subagents. Work inline, one item at a time. The main session decides any exception.
-- **Release-notes limits:** every bullet in `docs/releases/0.8.0/notes.json` is at most 260 characters, with at most 14 bullets per block. Check with `node tools/release-notes.mjs validate 0.8.0 --allow-draft`; the checkpoint run on 2026-12-12 found about 40 violations. Merge or shorten bullets rather than adding more.
+- **Release-notes limits:** every bullet in `docs/releases/0.9.0/notes.json` is at most 260 characters, with at most 14 bullets per block. Check with `node tools/release-notes.mjs validate 0.9.0 --allow-draft`; the checkpoint run on 2026-12-12 found about 40 violations. Merge or shorten bullets rather than adding more.
 - **Testing (updated 2026-12-12):** the user approved a checkpoint, and the server, combat and blight agents may now run their benchmarks, sims and tests to measure their work. Don't overlap two heavy runs. Other agents still don't compile, test or enter Play Mode; the lead runs Unity compiles. The default rule is still no tests until development is done. The lead (main session) runs one final compile, test, benchmark and screenshot pass. Making assets is not testing: Blender headless preview renders of a model you are authoring are allowed.
 - **Visual iteration (user rule, 2026-12-12):** the user judged the visuals low quality. Visual and motion agents now MUST look at their work: compile, enter Play Mode, and capture screenshots or short frame sequences after each change, then iterate. Judge against the AAA references (style: **stylized realism**, Iron Harvest or Northgard), never against the old version. **Editor lock (atomic, from 2026-12-13):** only one agent drives the Unity editor at a time.
   - Before ANY editor action (asset refresh, recompile, Play Mode, capture, script eval), run `node tools/agents/editor-lock.mjs acquire <your-agent-name> 600`. It waits up to 600 s; exit 0 means you hold the lock, exit 1 means it is busy, so keep working on code and try again later.
@@ -31,7 +31,7 @@ Only stop when a fresh review of your entire area finds nothing significant left
 - **Performance budget for every change:**
   - Client: no per-unit GameObjects, materials, lights, allocations or UI elements; instance or batch everything; put costly effects behind the graphics quality tiers.
   - Server: no per-tick allocations in hot paths, and no added per-unit snapshot traffic unless the server agent agrees in REQUESTS.md.
-- Add player-facing changes to `docs/releases/0.8.0/notes.json` (the running release notes). Log technical work in your area's log.
+- Add player-facing changes to `docs/releases/0.9.0/notes.json` (the running release notes). Log technical work in your area's log.
 
 ## Ownership
 You may edit files you own freely. To edit a file you don't own:
@@ -60,3 +60,13 @@ If you need something in another agent's area, append it to `docs/agents/REQUEST
 
 ## Claims
 <!-- path | agent | what | date -->
+
+## Round 0.9.0 (from 2026-12-14)
+0.8.1 was committed (03bd8a5) but never deployed. It ships inside 0.9.0; the notes now live in `docs/releases/0.9.0/notes.json` (draft).
+User's order: Blight horde rework first, then the gameplay changes, then release, then a cinematic trailer.
+- **blight-server**: the horde rework in `docs/balance/BLIGHT_HORDE.md`, server side (packs, scaling, reserve, no army limit in horde matches, kill bounty, save bug, pack weapons rules, trample, Flame Squad, wire). Owns `horde*.js`, `hordeDefs.js`; claims for `actionCombat.js`, `weapons.js`, `actionDefinitions.js`, `actionProduction.js`.
+- **blight-client**: drawing packs as bodies in Unity (`Runtime/Horde/`, HordeBatch, GPU vertex animation, LODs, deaths, piles, climbing), plus the HUD unit count with no max.
+- **fieldcraft**: trench protection (server), the drag preview showing which way a line of troops will face, and which way a trench will run (client Commander and overlay).
+- **base**: troop production buildings flipped so their exits face outwards from the base centre, and units leave heading outwards (no remodelling); a building level mark on building icons and in the world.
+- **ui**: Halo Wars-style build panel (upgrades on the left, units on the right, aligned rows), maxed upgrades disappear, and Settings toggles for friendly and enemy unit rings.
+Each agent may run the tests, benches and Play Mode checks for its own work (editor lock rules apply). No commits, no deploys.

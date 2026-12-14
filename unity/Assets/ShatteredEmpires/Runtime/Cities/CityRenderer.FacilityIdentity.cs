@@ -26,6 +26,13 @@ namespace SE.Runtime.Cities
     /// </summary>
     public sealed unsafe partial class CityRenderer
     {
+        /// <summary>
+        /// 0.9.0 (user): troop production facilities stand turned round on their ring parcel, doors and bays facing away from
+        /// the headquarters (server actionBases.exitsOutward: every non-field type that trains units, the HQ excepted). The
+        /// server sends the turned yaw; this mirrors its rule for client-made records (menu backdrop).
+        /// </summary>
+        public static bool ExitsOutward(string type) => type is "barracks" or "motor_works" or "heavy_weapons" or "airfield" or "advanced_lab";
+
         /// <summary>The per-type accent colour of a base facility; false for anything else (HQ, defenses, city fabric).</summary>
         public static bool FacilityAccent(string type, out float3 color)
         {

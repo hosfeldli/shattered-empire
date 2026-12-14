@@ -277,6 +277,9 @@ namespace SE.Runtime.UI
                 game?.ApplyUiScale(GameSettings.UiScale);
             }, true), c);
             UiKit.SettingRow("High-contrast markers", UiKit.Switch(GameSettings.HighContrastMarkers, v => GameSettings.HighContrastMarkers = v), c);
+            UiKit.SettingRow("Rings under friendly units", UiKit.Switch(GameSettings.FriendlyUnitRings, v => { GameSettings.FriendlyUnitRings = v; Hud.ApplyUnitRings(); }), c);
+            UiKit.SettingRow("Rings under enemy units", UiKit.Switch(GameSettings.EnemyUnitRings, v => { GameSettings.EnemyUnitRings = v; Hud.ApplyUnitRings(); }), c);
+            UiKit.Text("A faint circle under each ground unit: yours and your allies' in your colours, enemies' in a muted tint. Applies at every battle zoom. Selected and hovered units always show theirs.", "se-settings-note", c);
             UiKit.SettingRow("Open unit wheel on selection", UiKit.Switch(GameSettings.OpenUnitWheelOnSelection, v => GameSettings.OpenUnitWheelOnSelection = v), c);
             UiKit.SettingRow("Reduce UI motion", UiKit.Switch(GameSettings.ReduceUiMotion, v => { GameSettings.ReduceUiMotion = v; UiKit.ApplyMotion(this); }), c);
             UiKit.Text("Panels, wheels and counters change instantly instead of fading, sliding or counting.", "se-settings-note", c);
@@ -557,6 +560,7 @@ namespace SE.Runtime.UI
                     break;
                 case "Interface":
                     GameSettings.ResetInterface();
+                    Hud.ApplyUnitRings();
                     game?.ApplyUiScale(GameSettings.UiScale);
                     UiKit.ApplyMotion(this);
                     break;

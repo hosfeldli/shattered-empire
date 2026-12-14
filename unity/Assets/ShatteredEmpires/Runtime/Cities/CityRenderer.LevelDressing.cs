@@ -57,9 +57,11 @@ namespace SE.Runtime.Cities
         void LevelDressing(in Ctx c, string type, string key, BaseLayout l)
         {
             int level = c.Level;
-            if (level < 2 || type == "town") return;
+            if (type == "town") return;
             int stage = c.Stage;
             var f = LevelFrameOf(type, key, l, math.min(stage, 2));
+            if (type != "missile_silo" && stage < 3) RankMark(c, type, key, math.min(stage, 2), f, level);
+            if (level < 2) return;
             var cc = c;
             math.sincos(cc.Yaw, out float sn, out float cs);
             float3 Map(float lx, float y, float lz) => new float3(cc.X + lx * cs + lz * sn, cc.GroundY + y, cc.Z - lx * sn + lz * cs);
@@ -69,12 +71,6 @@ namespace SE.Runtime.Cities
             var dark = new float3(.17f, .18f, .18f) * c.Tint;
             float glow = c.Tint.x > .7f ? 1f : 0f;   // fog memories don't glow
             float hx = f.HalfX, hz = f.HalfZ;
-
-            // rank bars on the front apron: one per level, so any level count reads at a glance
-            int bars = math.min(level, 8);
-            Put(Part.Box, Map(0, .001f, hz + .085f), c.Yaw, new float3(bars * .06f + .03f, .010f, .085f), dark);
-            for (int k = 0; k < bars; k++)
-                Put(Part.Box, Map((k - (bars - 1) * .5f) * .06f, .006f, hz + .085f), c.Yaw, new float3(.036f, .012f, .062f), bright, .8f * glow);
 
             // level 2: armour plating down both sides (slabs leaning on the walls, a team band along their tops)
             float plateH = math.clamp(f.Height * .38f, .1f, .2f);
@@ -110,6 +106,66 @@ namespace SE.Runtime.Cities
                 Flag(c, hx + .08f, hz + .06f, .42f);
             }
             ExtraPits(c, level, hx, hz, Map, steel);
+        }
+
+        // ------------------------------------------------------------------ 0.9.0 rank mark
+        struct RankSpot { public float X, Z, Y; }
+        static readonly Dictionary<(string, int), RankSpot> rankSpots = new Dictionary<(string, int), RankSpot>();
+
+        /// <summary>
+        /// Where a facility model carries its rank plaque (building frame, cached per model and stage): the flattest broad
+        /// roof among a few candidates round the roof's front half (three samples across the plaque within 8 mm), else
+        /// the ground in front of the doors (Y = 0); always the ground for the power plant and the lab.
+        /// </summary>
+        static RankSpot RankSpotOf(string type, string key, int stage, in LevelFrame f)
+        {
+            if (rankSpots.TryGetValue((key, stage), out var spot)) return spot;
+            spot = new RankSpot { X = 0, Z = f.HalfZ + .12f, Y = 0 };
+            float best = float.MaxValue;
+            // the power plant's and the lab's flat roofs are crowded (stacks, vents, the dome and its slit): their plaque
+            // goes on the apron, where nothing hides it
+            if (type == "power_plant" || type == "advanced_lab") { rankSpots[(key, stage)] = spot; return spot; }
+            for (int i = 0; i < 9; i++)
+            {
+                float lx = (i % 3 - 1) * f.HalfX * .55f, lz = (1 - i / 3) * f.HalfZ * .5f;
+                if (!RoofTopAt(type, lx, lz, out float y0, stage) || y0 < .1f) continue;
+                if (!RoofTopAt(type, lx - .06f, lz - .05f, out float y1, stage) || !RoofTopAt(type, lx + .06f, lz + .05f, out float y2, stage)
+                    || !RoofTopAt(type, lx + .06f, lz - .05f, out float y3, stage)) continue;
+                float spread = math.max(math.max(math.abs(y1 - y0), math.abs(y2 - y0)), math.abs(y3 - y0));
+                if (spread > .008f) continue;
+                float score = -lz * 2f + math.abs(lx) - y0;   // toward the front, the middle, and high up
+                if (score < best) { best = score; spot = new RankSpot { X = lx, Z = lz, Y = math.max(math.max(y0, y1), math.max(y2, y3)) }; }
+            }
+            rankSpots[(key, stage)] = spot;
+            return spot;
+        }
+
+        /// <summary>
+        /// 0.9.0 (base): the building's level in the world as gold rank chevrons, one per level, on a dark plaque: flat on
+        /// a roof where the model has a flat one, else on the apron in front of the doors. Laid out in screen terms (map
+        /// -z up, as the roof emblems) so they read upright from the default camera. Static parts of the cell batches;
+        /// gone with the ruin.
+        /// </summary>
+        void RankMark(in Ctx c, string type, string key, int stage, in LevelFrame f, int level)
+        {
+            level = math.clamp(level, 1, 5);
+            var spot = RankSpotOf(type, key, stage, f);
+            math.sincos(c.Yaw, out float sn, out float cs);
+            float cx = c.X + spot.X * cs + spot.Z * sn, cz = c.Z - spot.X * sn + spot.Z * cs;
+            float y = c.GroundY + (spot.Y > 0 ? spot.Y + .004f : .004f);
+            const float A = .062f, H = .042f, Gap = .048f, T = .024f;
+            float tall = H + Gap * (level - 1);
+            float glow = c.Tint.x > .7f ? 1f : 0f;
+            var gold = new float3(1f, .78f, .30f) * c.Tint;
+            // the plaque (screen up = map -z): chevrons stack upwards, the first at the bottom
+            Put(Part.Box, new float3(cx, y, cz), 0, new float3(2 * A + .05f, .008f, tall + .05f), new float3(.12f, .12f, .11f) * c.Tint);
+            float len = math.sqrt(A * A + H * H) + T * .5f, ang = math.atan2(H, A);
+            for (int k = 0; k < level; k++)
+            {
+                float apexZ = cz + tall * .5f - H - k * Gap;   // apex of chevron k, arms down-screen (+z) from it
+                Put(Part.Box, new float3(cx - A * .5f, y + .008f, apexZ + H * .5f), ang, new float3(len, .006f, T), gold, .9f * glow);
+                Put(Part.Box, new float3(cx + A * .5f, y + .008f, apexZ + H * .5f), -ang, new float3(len, .006f, T), gold, .9f * glow);
+            }
         }
 
         /// <summary>A thin mast on the roof at (lx, lz) when there is roof there, else on the ground at (gx, gz); a beacon or a dish on top.</summary>

@@ -43,7 +43,9 @@ const perManOf = (u, men) => u.maxHp / men;
 
 /** Living men in a squad: ceil(hp / perMan) (the wounded man counts). Single-model units report their `men` (0 for vehicles). */
 export function menOf(u) {
-  const men = ACTION_UNITS[u.type]?.men || 0;
+  const d = ACTION_UNITS[u.type];
+  if (d?.pack) return u.n > 0 ? u.n : 0;   // a Blight pack: its bodies (hordePacks.js; the wire's men field carries them)
+  const men = d?.men || 0;
   if (men <= 1) return u.hp > 0 ? men : 0;
   return Math.max(0, Math.ceil(u.hp / perManOf(u, men) - 1e-6));
 }

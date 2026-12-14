@@ -19,6 +19,8 @@ namespace SE.Runtime.UI
         public Func<string> Reason;
         /// <summary>Queued count, shown at the bottom of the item; 0 hides it.</summary>
         public Func<int> Badge;
+        /// <summary>0.9.0 (base): an existing building's level, drawn as rank chevrons on its icon (0 or null: none).</summary>
+        public Func<int> Level;
         /// <summary>0..1 progress: a green ring that fills around the item's icon; below 0 hides it.</summary>
         public Func<float> Progress;
         /// <summary>Toggled state (repeat production on): green inner stroke.</summary>
@@ -62,6 +64,8 @@ namespace SE.Runtime.UI
         public Action<RadialClick> RightClickWith;
         /// <summary>A small state glyph at the icon's top-right (a queue waiting for resources, paused, exit blocked); null hides it.</summary>
         public Func<string> StatusIcon;
+        /// <summary>A short live state line for the selection panel's command grid ("Producing · 40%"); null shows the cost.</summary>
+        public Func<string> State;
 
         public string TitleText => Name?.Invoke() ?? Title ?? "";
     }
@@ -125,7 +129,7 @@ namespace SE.Runtime.UI
         struct Slot { public RadialItem Item; public float Mid; public bool More, Empty; public int Key; }
         /// <summary>The item callbacks sampled at 10 Hz (painting and the children read these, never the callbacks).</summary>
         struct SlotState { public bool Usable, Active; public int Badge, Look;   // Look: 0 ready, 1 locked, 2 unaffordable, 3 done
-            public float Cooldown, Progress; public string Caption, Status; }
+            public float Cooldown, Progress; public string Caption, Status; public int Level; }
 
         readonly Func<string, int> have;
         readonly List<Level> levels = new List<Level>();
@@ -803,11 +807,12 @@ namespace SE.Runtime.UI
                     Progress = item.Progress?.Invoke() ?? -1f,
                     Caption = item.Caption?.Invoke(),
                     Status = item.StatusIcon?.Invoke(),
+                    Level = item.Level?.Invoke() ?? 0,
                 };
                 next.Look = LookOf(item);
                 ref var prev = ref state[i];
                 if (prev.Usable != next.Usable || prev.Active != next.Active || prev.Cooldown != next.Cooldown || prev.Progress != next.Progress
-                    || prev.Status != next.Status || prev.Look != next.Look) changed = true;
+                    || prev.Status != next.Status || prev.Look != next.Look || prev.Level != next.Level) changed = true;
                 prev = next;
                 if (item.Pulse) anyPulse = true;
             }
@@ -828,7 +833,7 @@ namespace SE.Runtime.UI
             {
                 var s = slots[i];
                 if (s.Empty) continue;
-                if (s.More) { icons[i].Tint = hover == i ? Color.white : TextColor; continue; }
+                if (s.More) { icons[i].Tint = hover == i ? Color.white : TextColor; icons[i].Level = 0; continue; }
                 var item = s.Item;
                 ref var st = ref state[i];
                 bool hi = hover == i || HighlightId != null && HighlightId == item.Id;
@@ -840,6 +845,7 @@ namespace SE.Runtime.UI
                 else if (st.Look == 3) tint.a = .55f;
                 else if (!st.Usable) tint.a = .4f;
                 icons[i].Tint = tint;
+                icons[i].Level = st.Level;
                 Show(locks[i], st.Look == 1 && item.Icon != "lock");
                 keycaps[i].EnableInClassList("se-radial-keycap--off", st.Look == 1 || st.Look == 3);
                 keycaps[i].EnableInClassList("se-radial-keycap--poor", st.Look == 2);

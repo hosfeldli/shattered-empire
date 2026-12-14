@@ -190,7 +190,8 @@ export function restoreGame(data) {
       // Ticket 4: the match's unit health multiplier is part of every unit's maximum (actionGame.spawn)
       const health = g.rules?.unitHealth ?? 1, base = d ? (health === 1 ? d.hp : Math.max(1, Math.round(d.hp * health))) : 0;
       const max = d ? base * (u.mods?.hp || 1) : 0;   // an upgraded unit's own maximum (actionUnitUpgrades.setMods)
-      if (!d || d.air || !(u.maxHp > 0) || Math.abs(u.maxHp - max) < 1e-6) continue;
+      // (Blight creatures carry their own wave-scaled health and packs their bodies' sum: never rescaled, 2026-12-14)
+      if (!d || d.air || d.cat === 'horde' || !(u.maxHp > 0) || Math.abs(u.maxHp - max) < 1e-6) continue;
       u.hp = u.hp > 0 ? Math.max(1, Math.round(u.hp / u.maxHp * max * 1000) / 1000) : 0;
       u.maxHp = max;
       if (!d.men) {

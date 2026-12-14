@@ -102,7 +102,8 @@ namespace SE.Runtime.UI
             string sub = single || groups.Length == 1 ? UnitRole(main) : Composition(groups.Select(g => (g.Key, g.Count())).ToArray());
             if (!single && firstOwner != session.CivId && !own) sub = FactionName(firstOwner) + " · " + sub;
             var subLabel = UiKit.Text(sub, "se-sel-sub", titles);
-            subLabel.tooltip = sub;
+            // one type selected: what it beats and loses to, its armour by facing and key numbers (Hud.CombatInfo.cs) on hover
+            subLabel.tooltip = (single || groups.Length == 1) && UnitInfo(main) is string mainInfo ? sub + "\n" + mainInfo : sub;
             var state = UiKit.Text("", "se-sel-state", head);
             state.style.display = DisplayStyle.None;
 
@@ -421,13 +422,21 @@ namespace SE.Runtime.UI
                     foreach (int id in holders) if (session.Units.TryGet(id, out var u)) ready = Mathf.Min(ready, u.Motion.Cooldown);
                     return ready == float.MaxValue ? 0f : ready;
                 }
+                int whySeconds = 0; string whyText = null;
                 string desc = ProtocolDecoder.Str(d["desc"], "") + (point ? "\nThen click a target." : "") + $"\nCooldown {total:0} s.";
                 var button = OrderButton(strip, AbilityGlyph(key), null, name, desc, () =>
                 {
                     var command = new JObject { ["c"] = "ability", ["ability"] = key, ["units"] = "@units" };
                     if (point) commander.Begin(Commander.Mode.Target, "", command);
                     else commander.UnitCommand("ability", new JObject { ["ability"] = key }, name);
-                }, () => { float r = Ready(); return r > .1f ? $"Ready in {Mathf.CeilToInt(r)} s" : null; });
+                }, () =>
+                {
+                    // asked every frame: the text is built only when the whole second changes (B5)
+                    float r = Ready();
+                    int s = r > .1f ? Mathf.CeilToInt(r) : 0;
+                    if (s != whySeconds) { whySeconds = s; whyText = s > 0 ? $"Ready in {s} s" : null; }
+                    return whyText;
+                });
                 button.AddToClassList("se-sel-cmd--ability");
                 var sweep = UiKit.El("se-sel-cmd-cool", button);
                 sweep.pickingMode = PickingMode.Ignore;

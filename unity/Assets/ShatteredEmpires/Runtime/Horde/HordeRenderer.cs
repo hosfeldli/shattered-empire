@@ -19,7 +19,7 @@ namespace SE.Runtime.Horde
     /// along the ground, and the corrupted ground spreads around each hive (ground decals, one per hex, tilted to the
     /// terrain). The unit renderer skips Blight types (HordeTypes.Is).
     /// </summary>
-    public sealed class HordeRenderer : IDisposable
+    public sealed partial class HordeRenderer : IDisposable
     {
         // creature sizes in world units (a soldier is ~0.07 tall; these read clearly beside him and grow with zoom)
         static readonly float[] Size = { .11f, .085f, .12f, .26f, .2f, .62f, 1.15f, .13f, .22f, .12f, 1.9f };
@@ -69,6 +69,7 @@ namespace SE.Runtime.Horde
                         l < 2 ? ShadowCastingMode.On : ShadowCastingMode.Off);
             }
             tendrils = new InstanceBatch(HordeMeshes.Tendril, RenderResources.Instanced, 64) { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), Buffering = 3 };
+            InitPacks();
             var decal = Resources.Load<Shader>("Shaders/GroundDecal");
             if (decal != null)
             {
@@ -111,6 +112,9 @@ namespace SE.Runtime.Horde
             m.SetVector("_Windup", kind == 7 ? new Vector4(.35f, 0f, .3f, 0) : kind == 8 ? new Vector4(0f, .45f, 0f, 0) : kind == 9 ? new Vector4(0f, .08f, -.45f, 0)
                 : kind == 5 ? new Vector4(.12f, .05f, .25f, 0) : kind == 0 ? new Vector4(.15f, 0f, -.35f, 0) : new Vector4(.1f, .05f, .1f, 0));
             m.SetFloat("_Gloss", kind == 6 || kind == 10 ? .35f : kind == 8 ? .6f : .45f);
+            // specials keep a coloured rim so they read out of the crowd (with the ground halo, HordeRenderer.Packs Halo)
+            m.SetVector("_Accent", kind == 7 ? new Vector4(1f, .55f, .12f, .9f) : kind == 8 ? new Vector4(.7f, 1f, .15f, .9f)
+                : kind == 9 ? new Vector4(.8f, .3f, 1f, 1f) : kind == 5 ? new Vector4(1f, .2f, .12f, .7f) : Vector4.zero);
             return m;
         }
 
@@ -159,6 +163,7 @@ namespace SE.Runtime.Horde
                 float dx = grid.DxWrap(x, a.X), dz = a.Z - z;
                 if (dx * dx + dz * dz <= r2 && a.FrenzyUntil < until) a.FrenzyUntil = until;
             }
+            FrenzyPacks(grid, x, z, radius, until);
         }
 
         /// <summary>Whether a creature is drawn now (its last known position, for effects): false when unknown.</summary>
@@ -176,9 +181,11 @@ namespace SE.Runtime.Horde
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             foreach (var b in batches) b.Clear();
             tendrils.Clear();
+            BeginPacks();
             Drawn = Culled = 0;
             Array.Clear(LodCounts, 0, LodCounts.Length);
             if (!world.Ready || cam == null) return;
+            currentWorld = world; camDistNow = camDist;
             Shader.SetGlobalFloat(HordeTimeId, time);
             var grid = world.Grid;
             if (ground != null && groundRevision != state.HiveRevision) RebuildGround(world, state);
@@ -194,6 +201,18 @@ namespace SE.Runtime.Horde
                 ref var u = ref store.Records[s];
                 if (!u.InUse || !HordeTypes.Is(store.Types, u.TypeIndex)) continue;
                 store.Position(s, out float sx, out float sz);
+                // a pack of swarm bodies (its body count in the squad 'men' field): drawn as a crowd (HordeRenderer.Packs)
+                // (docs/blight/HORDE_PACKS.md §1: every swarm creature with a men count is a pack, even of one body)
+                if (u.Motion.Men >= 1 || packs.ContainsKey(u.Id))
+                {
+                    var pk = KindOfIndex(store, u.TypeIndex);
+                    if (IsSwarm(pk))
+                    {
+                        // hp is the pack's, cosmetic: bodies are drawn whole (a pack loses bodies, not health)
+                        ObservePack(world, u.Id, pk, sx, sz, store.Facing(s), Mathf.Max(0, u.Motion.Men), 1f, u.Target > 0 || (u.Flags & 1) != 0, state.EliteOf(u.Id), time);
+                        continue;
+                    }
+                }
                 if (!anims.TryGetValue(u.Id, out var a))
                 {
                     a = pool.Count > 0 ? pool.Pop() : new Anim();
@@ -245,6 +264,7 @@ namespace SE.Runtime.Horde
                 batches[kind * HordeMeshes.Lods + lod].Add(rec, center, radius);
                 LodCounts[lod]++;
                 Drawn++;
+                if (IsSpecial(a.Kind)) Halo(a.Kind, feet, scale, time, u.Id);
                 if (IsNest(kind)) Roots(world, feet, x, sz, a.GroundY, scale * (a.Kind == CreatureKind.Heart ? .8f : 1f), u.Id * .37f);
             }
             // forget creatures not seen for a while
@@ -258,9 +278,32 @@ namespace SE.Runtime.Horde
                 foreach (var kv in Rising) if (time - kv.Value > 10f) stale.Add(kv.Key);
                 foreach (var id in stale) Rising.Remove(id);
             }
+            ExtraPacks?.Invoke(this, world, time);
+            UpdatePacks(world, cam, eye, camX, pixK, orthoPx, time, dt);
             foreach (var b in batches) b.Upload();
             tendrils.Upload();
             BuildMs = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000f / System.Diagnostics.Stopwatch.Frequency;
+        }
+
+        /// <summary>Packs from outside the snapshot (HordeBench's synthetic crowd): called each frame between the store pass and the pack update.</summary>
+        public Action<HordeRenderer, WorldModel, float> ExtraPacks;
+
+        CreatureKind[] kindByType = new CreatureKind[64];
+        UnitTypes kindTypes;
+
+        /// <summary>The creature kind of a unit type index (cached; no string work per frame).</summary>
+        CreatureKind KindOfIndex(UnitStore store, int index)
+        {
+            if (!ReferenceEquals(kindTypes, store.Types)) { kindTypes = store.Types; for (int i = 0; i < kindByType.Length; i++) kindByType[i] = (CreatureKind)255; }
+            if (index < 0) return CreatureKind.None;
+            if (index >= kindByType.Length)
+            {
+                int old = kindByType.Length;
+                Array.Resize(ref kindByType, Math.Max(index + 1, old * 2));
+                for (int i = old; i < kindByType.Length; i++) kindByType[i] = (CreatureKind)255;
+            }
+            if ((int)kindByType[index] == 255) kindByType[index] = HordeTypes.KindOf(store.Types.Name(index));
+            return kindByType[index];
         }
 
         bool Visible(Vector3 c, float r)
@@ -345,6 +388,7 @@ namespace SE.Runtime.Horde
         public void Draw()
         {
             ground?.Draw();
+            DrawPacks();
             foreach (var b in batches) b.Draw();
             tendrils.Draw();
         }
@@ -354,10 +398,12 @@ namespace SE.Runtime.Horde
             foreach (var a in anims.Values) pool.Push(a);
             anims.Clear(); Rising.Clear();
             ground?.Clear(); groundRevision = -1;
+            ClearPacks();
         }
 
         public void Dispose()
         {
+            DisposePacks();
             foreach (var b in batches) b.Dispose();
             tendrils.Dispose(); ground?.Dispose();
             foreach (var m in materials) if (m != null) UnityEngine.Object.Destroy(m);

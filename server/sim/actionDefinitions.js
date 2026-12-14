@@ -45,6 +45,11 @@ export const ACTION_BUILDINGS = {
   // an older save's is refunded, REMOVED_BUILDINGS. Outposts are the tiny bases now.)
 };
 
+// 2026-12-14 (blight-server, docs/balance/BLIGHT_HORDE.md "Two additions"): barbed wire, a cheap field defence that does
+// not block movement (`passable`: ActionGame.registerBuilding leaves it out of the obstacle cells, so nothing paths round
+// it). Blight packs cross it at half speed (hordePacks.wirePace) and wear it down; placed and rotated like the barricade.
+ACTION_BUILDINGS.wire = building('bunker', 'Barbed Wire', 1, 15, 0, 3, { field: true, radius: .26, width: .50, depth: .34, hp: 140, passable: true,
+  desc: 'Coils of barbed wire on pickets. Troops walk through it, but the Blight crosses it at half speed, held in your guns. The swarm slowly tears it down.' });
 for (const [key, def] of Object.entries(ACTION_BUILDINGS)) if (!def.weapon) def.weapon = BUILDING_WEAPON[key];
 // Fortified structures resist small arms and light explosives (actionCombat.structureArmour, 2026-11-17).
 for (const key of ['town', 'barricade', 'city_turret', 'guard_post', 'bunker', 'turret', 'aa_battery', 'artillery_post', 'fort', 'missile_silo'])
@@ -57,6 +62,7 @@ for (const key of ['town', 'barricade', 'city_turret', 'guard_post', 'bunker', '
 // 2026-11-18 (user): reach 8 -> 3 hexes; the client draws its edge with the territory border shading (TerritoryField).
 export const DEFENSE_INFLUENCE = { reach: 3, factor: 3, note: 'Outside your influence: ×3 cost' };
 for (const def of Object.values(ACTION_BUILDINGS)) if (def.field && !def.newBase && (def.attack || def.lowCover)) def.defense = true;
+ACTION_BUILDINGS.wire.defense = true;   // wire goes where defences go (own or neutral ground, the influence surcharge)
 // W2 neutral infrastructure (overhaul §13, 2026-11-17): non-defensive support structures flagged `neutral` may also
 // go on neutral ground (never another player's territory). They claim no territory (no `claims`), and like defenses
 // they cost DEFENSE_INFLUENCE.factor × beyond the ring of influence. A New Base stays territory-only.
@@ -226,6 +232,12 @@ ACTION_UNITS.missile_battery.minRange = 3.5;
 // to 2.3, the autonomous tank's twin guns 20 every 1.0 s out to 2.6. The autonomous tank (no crew, pop 0) is the best
 // ground unit by a margin: 1.56x the tank's cost for 1.54x its health, 1.63x its gun DPS, 1.42x its reach (4.95: outside
 // AT squads 3.25, the IFV missile 3.6 and the missile battery's dead zone) and the stronger coax.
+// 2026-12-14 (blight-server, docs/balance/BLIGHT_HORDE.md): the Flame Squad, Tier I infantry from the barracks. Six men
+// with flamethrowers (weapon 'flamer', weapons.js): a short cone that burns everything in it and, against the Blight,
+// sets the ground alight for 6 s (flames.js); packs steer round the fire, so a squad can hold a gap.
+ACTION_UNITS.flame_squad = unit('flame_squad', 'barracks', 1, 90, 20, 2, { name: 'Flame Squad', glyph: 'FL', ability: 'cover', time: 9, atk: 16, range: 1.9, weapon: 'flamer',
+  antiBuilding: .5, speed: ACTION_UNITS.rifle_squad.speed * .95,
+  desc: 'Six men with flamethrowers. A short cone of fire that burns every body in it and leaves the ground burning; the Blight will not cross the flames. Weak at range.' });
 for (const [key, def] of Object.entries(ACTION_UNITS)) {
   if (def.auto) continue;
   const factory = ACTION_BUILDINGS[def.facility];
@@ -233,7 +245,7 @@ for (const [key, def] of Object.entries(ACTION_UNITS)) {
 }
 // 2026-11-20 (BASE_MENU_REWORK.md §2): four units per production building, in wheel order; militia and scout buggies
 // at the headquarters and at outposts (tier-gated there by OUTPOST.trainsAt)
-Object.assign(ACTION_BUILDINGS.barracks, { trains: ['rifle_squad', 'anti_armor', 'mortar_team', 'special_forces'] });
+Object.assign(ACTION_BUILDINGS.barracks, { trains: ['rifle_squad', 'anti_armor', 'mortar_team', 'special_forces', 'flame_squad'] });
 Object.assign(ACTION_BUILDINGS.motor_works, { trains: ['armored_car', 'mech_infantry', 'exo_infantry', 'tank'] });
 Object.assign(ACTION_BUILDINGS.heavy_weapons, { trains: ['field_gun', 'sp_artillery', 'air_defense', 'supply_truck'] });
 Object.assign(ACTION_BUILDINGS.airfield, { trains: ['helicopter', 'fighter', 'recon_drone', 'bomber'] });
@@ -268,11 +280,11 @@ for (const def of Object.values(ACTION_BUILDINGS)) if (def.trains) def.productio
 // 2026-11-18 (user: infantry are cheap, disposable grunts): HP per man rifle 14 -> 9 (168 -> 108), militia 13 -> 8
 // (130 -> 80), special forces 30 -> 26 (240 -> 208), anti-armor 26 -> 22 (130 -> 110); mortar 30 unchanged.
 // exo_infantry left both tables: it is an Infantry Fighting Vehicle now (no men, no squad casualties).
-export const SQUAD_MEN = { rifle_squad: 12, militia: 10, special_forces: 8, anti_armor: 5, mortar_team: 4, engineer: 1 };
+export const SQUAD_MEN = { rifle_squad: 12, militia: 10, special_forces: 8, anti_armor: 5, mortar_team: 4, engineer: 1, flame_squad: 6 };
 // 2026-12-12 (counter web, round 2): anti_armor 22 -> 26 per man (110 -> 130): a dispersed team, each man a separate
 // target for a tank's HE; at 22 a team lost 40% to every round and could not live long enough to kill its MBT
 // special_forces 26 -> 32 per man (208 -> 256, round 2: body armour; see ACTION_BALANCE)
-export const SQUAD_HP_PER_MAN = { rifle_squad: 9, militia: 8, special_forces: 32, anti_armor: 26, mortar_team: 30 };
+export const SQUAD_HP_PER_MAN = { rifle_squad: 9, militia: 8, special_forces: 32, anti_armor: 26, mortar_team: 30, flame_squad: 12 };
 for (const [key, men] of Object.entries(SQUAD_MEN)) ACTION_UNITS[key].men = men;
 for (const [key, per] of Object.entries(SQUAD_HP_PER_MAN)) ACTION_UNITS[key].hp = SQUAD_MEN[key] * per;
 // Heavy tracked hulls flatten forest they drive through (battlefield.js forest clearing, R5).

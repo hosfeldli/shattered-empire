@@ -40,6 +40,8 @@
     background-color: rgba(255, 255, 255, 0.18); border-width: 1px; border-color: rgba(8, 12, 14, 0.6);
 }
 .se-card-pip--on { background-color: var(--se-accent); }
+/* 0.9.0 (base): a building's rank tab, gold chevrons hanging off the portrait's lower right corner (Icons.cs RankElement) */
+.se-rank-badge { position: absolute; right: -8px; bottom: -5px; width: 28px; height: 32px; }
 
 /* one tile per unit (selections of up to 24) */
 .se-sel-grid--tiles { margin-bottom: 2px; }

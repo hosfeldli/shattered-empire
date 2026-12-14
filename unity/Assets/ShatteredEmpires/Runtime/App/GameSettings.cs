@@ -31,6 +31,10 @@ namespace SE.Runtime.App
         public static float CameraSpeed { get => F("camSpeed", 1f); set => SetF("camSpeed", Mathf.Clamp(value, 0.5f, 2f)); }
         /// <summary>Unit and ownership markers in high contrast, with shapes as well as colour.</summary>
         public static bool HighContrastMarkers { get => B("contrast", false); set => SetB("contrast", value); }
+        /// <summary>The faint ring under your and your allies' ground units (UnitRenderer.FriendlyRings; selected and hovered units always keep theirs).</summary>
+        public static bool FriendlyUnitRings { get => B("friendlyRings", true); set => SetB("friendlyRings", value); }
+        /// <summary>A faint, muted ring under enemy ground units (UnitRenderer.EnemyRings); off by default.</summary>
+        public static bool EnemyUnitRings { get => B("enemyRings", false); set => SetB("enemyRings", value); }
         /// <summary>Open the unit command wheel automatically whenever units are selected (off: press C).</summary>
         public static bool OpenUnitWheelOnSelection { get => B("unitWheel", false); set => SetB("unitWheel", value); }
         /// <summary>
@@ -67,7 +71,7 @@ namespace SE.Runtime.App
         /// <summary>Restore the Interface tab defaults (the interface scale and UI motion are applied by the caller).</summary>
         public static void ResetInterface()
         {
-            UiScale = 1f; HighContrastMarkers = false; OpenUnitWheelOnSelection = false; ReduceUiMotion = false; TeamColours = 0; AlertSounds = true; GameplayHints = true; OrderSounds = true;
+            UiScale = 1f; HighContrastMarkers = false; FriendlyUnitRings = true; EnemyUnitRings = false; OpenUnitWheelOnSelection = false; ReduceUiMotion = false; TeamColours = 0; AlertSounds = true; GameplayHints = true; OrderSounds = true;
         }
 
         /// <summary>Restore the Camera tab defaults.</summary>

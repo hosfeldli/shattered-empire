@@ -107,6 +107,16 @@ function backlog(game, b) {
   return work / Math.max(EPS, productionCapacity(game, b));
 }
 
+export const NO_ARMY_LIMIT = 99999;
+const ERA_ARMY_LIMIT = [140, 220, 300];
+// 2026-12-14 (blight round 2): the AI's own army size in a no-limit Blight match. Players stay unlimited; an AI that kept
+// training without end grew armies that drove the long sims' tick p99 to 30-67 ms (docs/blight/HORDE_PACKS.md §4).
+const AI_HORDE_ARMY = [170, 260, 360];
+/** The army size an AI plans to (capacity units): its era's Blight size in a no-limit match, else the normal limit. */
+export function aiArmyLimit(game, civ, cap = armyCapacity(game, civ)) {
+  return cap.unlimited ? AI_HORDE_ARMY[Math.max(0, Math.min(2, civ.age))] : cap.limit;
+}
+
 export function armyCapacity(game, civ) {
   let used = 0, reserved = 0, pending = 0;
   for (const u of game.units.values()) if (u.owner === civ.id && !u.auto) used += ACTION_UNITS[u.type].capacity;   // base engineers are free
@@ -118,7 +128,10 @@ export function armyCapacity(game, civ) {
     }
   }
   // Era capacities sized for large combined-arms battles.
-  const limit = [140, 220, 300][Math.max(0, Math.min(2, civ.age))];
+  // 2026-12-14 (docs/balance/BLIGHT_HORDE.md): no army limit against the Blight (objective 'horde'): money decides the army.
+  // An Outbreak (the Blight as a third party in a normal match) keeps the normal limits. NO_ARMY_LIMIT is finite (JSON).
+  if (game.scenario === 'horde' && game.horde) return { used, queued: reserved + pending, reserved, pending, limit: NO_ARMY_LIMIT, unlimited: true };
+  const limit = ERA_ARMY_LIMIT[Math.max(0, Math.min(2, civ.age))];
   // queued: everything in the pipeline (reserved + not yet started), for the HUD; only `reserved` is held.
   return { used, queued: reserved + pending, reserved, pending, limit: Math.min(game.armyLimit, limit) };
 }

@@ -27,6 +27,13 @@ export function openSlots(game, site) {
 export const facilitiesAt = (game, site) => [...game.buildings.values()].filter((b) => b.site === site.id && b.slot);
 export const hasFacility = (game, site, type) => facilitiesAt(game, site).some((b) => b.type === type && b.done);
 
+// 0.9.0 (user): a troop production facility on a ring parcel is turned round so its doors and bays face outwards, away
+// from the headquarters: new units come out of the door (spawn / doorPoint / emerge, all in the building frame) and head
+// out of the base instead of into its core. The parcel's yaw faces the hub; such a facility stands at yaw + pi. Outpost
+// plots already face outwards (actionOutposts.plotSpot), so `point` placements keep their yaw.
+export const exitsOutward = (type) => type !== 'town' && !ACTION_BUILDINGS[type]?.field && (ACTION_BUILDINGS[type]?.trains?.length || 0) > 0;
+const outwardYaw = (yaw) => { const y = yaw + Math.PI; return +(y > Math.PI ? y - 2 * Math.PI : y).toFixed(4); };
+
 export function addFacility(game, civ, site, type, tile, { instant = false, point, duration } = {}) {
   // no site: a facility on an outpost plot (actionOutposts.outpostBuild) stands at `point` without a ring parcel
   const def = ACTION_BUILDINGS[type], parcel = def.field || !site ? null : site.parcels.find((p) => type === 'town' ? p.id === 0 : p.id === tile);
@@ -36,7 +43,7 @@ export function addFacility(game, civ, site, type, tile, { instant = false, poin
   // Scale Phase 3 (server, perf): every building on one hidden class (unitShape.makeBuilding)
   const b = makeBuilding({ id: game.id_(), owner: civ.id, site: site?.id || 0, slot, type, tile, x: pos.x, z: pos.z, radius: def.radius,
     hp: instant ? hp : hp * .34, maxHp: hp, done: instant, progress: instant ? 1 : 0, buildTime: duration || def.time,
-    yaw: point ? point.yaw || 0 : parcel?.yaw || 0, queues: [], rally: null, readyAt: 0, level: 1, era: ERA[site?.tier || civ.age + 1], fire: 0, lastCombat: -999, missiles: 0, project: null,
+    yaw: point ? point.yaw || 0 : parcel ? (exitsOutward(type) ? outwardYaw(parcel.yaw) : parcel.yaw) : 0, queues: [], rally: null, readyAt: 0, level: 1, era: ERA[site?.tier || civ.age + 1], fire: 0, lastCombat: -999, missiles: 0, project: null,
     state: instant ? 'operational' : 'construction' });
   game.buildings.set(b.id, b);
   game.registerBuilding(b);

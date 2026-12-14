@@ -30,8 +30,8 @@ elif '--' in sys.argv: OUT = sys.argv[sys.argv.index('--') + 1]
 else: OUT = os.path.join(os.getcwd(), 'out')
 os.makedirs(OUT, exist_ok=True)
 
-ROLES = ['Rifleman', 'Engineer', 'Militia', 'SpecialForces', 'Exo', 'AntiArmor', 'MortarCrew']
-WEAPON = {0: 'rifle', 1: 'pistol', 2: 'ak', 3: 'carbine', 4: 'rifle', 5: 'launcher', 6: 'carbine'}
+ROLES = ['Rifleman', 'Engineer', 'Militia', 'SpecialForces', 'Exo', 'AntiArmor', 'MortarCrew', 'FlameTrooper']
+WEAPON = {0: 'rifle', 1: 'pistol', 2: 'ak', 3: 'carbine', 4: 'rifle', 5: 'launcher', 6: 'carbine', 7: 'flamer'}
 DEFORM = ['hips', 'chest', 'head', 'upperarm.L', 'forearm.L', 'upperarm.R', 'forearm.R',
           'thigh.L', 'shin.L', 'foot.L', 'thigh.R', 'shin.R', 'foot.R', 'weapon']
 SIDES = (('L', -1), ('R', 1))       # facing +Y with Z up, the soldier's right is +X

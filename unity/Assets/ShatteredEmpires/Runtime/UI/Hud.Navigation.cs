@@ -360,8 +360,10 @@ namespace SE.Runtime.UI
                 if (c == hudVeil || c == mainMenu) continue;
                 c.style.visibility = Visibility.Hidden;
             }
+            if (hudVeil == null) { SetHudHidden(false); return; }   // the veil failed to build: never leave the interface hidden with no way back
+            if (hudVeil.parent == null) root.Add(hudVeil);           // the root was cleared under it
             hudVeil.BringToFront();
-            if (MenuVisible) mainMenu.BringToFront();
+            if (MenuVisible) mainMenu?.BringToFront();
         }
 
         /// <summary>Per frame from Update: keeps lazily added elements hidden while the interface is.</summary>

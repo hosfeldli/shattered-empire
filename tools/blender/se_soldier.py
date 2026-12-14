@@ -616,6 +616,21 @@ def pack(fit, kind='assault'):
         cyl('MortarTube', (.05, y - .06, .5), d, .034, .034, .42, 'gun', 'chest', 12)
         cyl('Muzzle', tuple(Vector((.05, y - .06, .5)) + d * .42), d, .038, .038, .02, 'gun', 'chest', 12)
         rbox('Baseplate', (-.04, y - .06, .62), (.1, .016, .1), 'gun', 'chest', .006, 1)
+    elif kind == 'fuel':
+        # flame squad (2026-12-14): twin fuel tanks and a pressure bottle on a carrying frame, olive drab with scuffed edges
+        rbox('Frame', (0, y + .008, .62), (.17, .03, .24), 'webbing', 'chest', .006, 1)
+        for x in (-.056, .056):
+            cyl('FuelTank', (x, y - .05, .43), (0, 0, 1), .047, .047, .37, 'hardhat', 'chest', 10)
+            cyl('TankDome', (x, y - .05, .80), (0, 0, 1), .047, .028, .03, 'hardhat', 'chest', 10)
+            cyl('TankBase', (x, y - .05, .405), (0, 0, 1), .03, .047, .025, 'hardhat', 'chest', 10)
+            cyl('TankValve', (x, y - .05, .83), (0, 0, 1), .011, .011, .028, 'steel', 'chest', 8)
+            cyl('TankBand', (x, y - .05, .70), (0, 0, 1), .0495, .0495, .016, 'webbing', 'chest', 10)
+        cyl('Bottle', (0, y - .105, .5), (0, 0, 1), .025, .025, .22, 'steel', 'chest', 10)
+        cyl('BottleCap', (0, y - .105, .72), (0, 0, 1), .025, .012, .02, 'steel', 'chest', 10)
+        # the hose leaves the right tank base and curls round the right hip toward the gun (the gun carries the other end)
+        pts = [(.056, y - .05, .405), (.08, y - .03, .37), (.13, y + .02, .36), (.165, y + .09, .38), (.17, p.y + .16, .41)]
+        rings = [ring_on(pts[i], tuple(Vector(pts[min(i + 1, len(pts) - 1)]) - Vector(pts[max(i - 1, 0)])), .011, .011, 8, 2) for i in range(len(pts))]
+        loft('Hose', rings, 'rubber', 'hips')
     elif kind == 'satchel':
         a = math.radians(-130); q = fit.at(.47, a, -.006)
         rbox('Satchel', (q.x - .02, q.y - .02, .46), (.04, .1, .08), 'uniform2', 'hips', .01, 1)
@@ -631,6 +646,21 @@ def weapon(kind, o):
         B('Slide', (0, .03, .006), (.02, .1, .026), 'gun', .003)
         B('Frame', (0, .02, -.01), (.019, .08, .012), 'polymer')
         B('PGrip', (0, -.012, -.04), (.018, .03, .058), 'polymer', .004)
+        return
+    if kind == 'flamer':
+        # flame squad (2026-12-14): a flamethrower wand: rear pistol grip and valve, fuel pipe under the barrel, perforated heat
+        # shield, nozzle and an igniter box under the muzzle; the hose stub leaves the rear grip downward
+        C('Wand', (0, -.09, .012), (0, 1, 0), .015, .015, .33, 'gun', 10)
+        C('FuelPipe', (0, -.07, -.008), (0, 1, 0), .008, .008, .31, 'steel', 8)
+        C('Shroud', (0, .13, .012), (0, 1, 0), .024, .024, .12, 'steel', 12)
+        for yy in (.17, .23): C('ShroudRib', (0, yy, .012), (0, 1, 0), .026, .026, .008, 'gun', 12)
+        C('Nozzle', (0, .25, .012), (0, 1, 0), .019, .012, .05, 'gun', 10)
+        B('Igniter', (0, .265, -.016), (.016, .035, .016), 'steel', .002)
+        B('Valve', (0, -.02, .034), (.022, .035, .02), 'steel', .003)
+        B('Grip', (0, -.045, -.034), (.018, .022, .05), 'polymer', .004, (1, 1.2))
+        B('ForeGrip', (-.004, .09, -.032), (.018, .022, .045), 'polymer', .004)
+        C('HoseStub', (0, -.09, -.004), (0, -.35, -1), .011, .011, .09, 'rubber', 8)
+        B('Sling', (-.015, .0, -.01), (.003, .2, .008), 'webbing')
         return
     if kind == 'launcher':
         x = .052
@@ -686,6 +716,7 @@ ROLE_KIT = {
     4: ('exo', 'exo', 'none', 'skin', 1.16),
     5: ('combat', 'carrier', 'rockets', 'skin', 1.0),
     6: ('combat', 'carrier', 'mortar', 'skin', 1.0),
+    7: ('combat', 'carrier', 'fuel', 'skin', 1.0),   # flame squad (2026-12-14)
 }
 
 

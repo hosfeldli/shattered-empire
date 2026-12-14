@@ -32,7 +32,7 @@ namespace SE.Runtime.UI
             layoutInitialized = true;
             layoutIsAction = session.ActionRts;
             if (card != null) StyleSelectionCard(layoutIsAction);
-            cmdCardSignature = "";
+            cmdCardSignature = CardSigDirty;
         }
 
         JToken SiteDefinition(ObjectiveSite site)
@@ -79,6 +79,7 @@ namespace SE.Runtime.UI
             "field_gun" => "Long-range anti-vehicle gun · weak to infantry and artillery",
             "rifle_squad" or "militia" => "Holds and captures ground · weak to artillery and armor in the open",
             "special_forces" => "Elite raiders and capture team · weak to armor and artillery",
+            "flame_squad" => "Short-range flamers: burn packs and leave fire on the ground that the Blight avoids · weak to anything that outranges it",
             "exo_infantry" => "Infantry fighting vehicle: autocannon vs infantry and light vehicles, anti-tank missile every 10 s · weak to tanks and anti-armor",
             "mech_infantry" => "Fast armored infantry · weak to anti-armor",
             "tank" or "autonomous_tank" => "Armored front line · weak to anti-armor teams and aircraft",
@@ -99,7 +100,9 @@ namespace SE.Runtime.UI
         // ------------------------------------------------------------------ selection card (B10)
         UiKit.SmoothResize cardResize;   // the selection panel eases to its new height when rebuilt (Hud.cs Build)
         int cardSubject = int.MinValue, cardUnits;
-        string cmdCardSignature = "";
+        // B5 (client-perf): a 64-bit hash of what the card shows, not a string built every frame
+        const long CardSigDirty = long.MinValue, CardSigTool = long.MinValue + 1;
+        long cmdCardSignature = CardSigDirty;
         readonly List<Action> cmdCardLive = new List<Action>();
         bool cardStyled;
 
@@ -128,7 +131,7 @@ namespace SE.Runtime.UI
             if (!cardStyled) StyleSelectionCard(true);
             // a running tool replaces the card with the tool chip (Hud.DefenseBar.cs)
             // (an armed attack move keeps the panel: its button shows the armed state)
-            if (commander.Current != Commander.Mode.Select && !commander.AttackMoveArmed) { UiKit.Hide(card); cmdCardSignature = "tool"; return; }
+            if (commander.Current != Commander.Mode.Select && !commander.AttackMoveArmed) { UiKit.Hide(card); cmdCardSignature = CardSigTool; return; }
             session.Objectives.TryGetValue(commander.SelectedObjective, out var site);
             // the living selected units (jumpiness: the global unit-membership revision changed with every spawn and
             // death anywhere on the map, rebuilding the panel several times a second in a battle)
@@ -139,8 +142,15 @@ namespace SE.Runtime.UI
             bool buildingsSelected = commander.SelectedBuildings.Count > 0;
             int structureRev = buildingsSelected ? session.Structures.Revision : 0;
             int membershipRev = alive;
-            string sig = $"{site.Id}|{site.Owner}|{site.Headquarters}|{site.Operational}|{site.Tier}|{site.Contested}|{site.Capture > 0}|{site.Slots?.Length}|" +
-                $"{commander.SelectedPickup}|{(buildingsSelected ? string.Join(",", commander.SelectedBuildings) : "")}|{units.Selected.Count}:{unitHash}|{structureRev}|{membershipRev}";
+            // order-free over the selected buildings (a HashSet), mixed so that {1,2} and {3} differ
+            long buildingHash = 0;
+            if (buildingsSelected) foreach (int b in commander.SelectedBuildings) buildingHash += unchecked((long)(uint)b * (long)0x9E3779B97F4A7C15UL) ^ ((long)b << 29);
+            long sig = 17;
+            void Mix(long v) { unchecked { sig = sig * 1099511628211L ^ v; } }
+            Mix(site.Id); Mix(site.Owner); Mix(site.Headquarters); Mix(site.Operational ? 1 : 0); Mix(site.Tier); Mix(site.Contested ? 1 : 0);
+            Mix(site.Capture > 0 ? 1 : 0); Mix(site.Slots?.Length ?? -1); Mix(commander.SelectedPickup); Mix(buildingHash);
+            Mix(units.Selected.Count); Mix(unitHash); Mix(structureRev); Mix(membershipRev);
+            if (sig == CardSigDirty || sig == CardSigTool) sig = 0;
             if (!force && sig == cmdCardSignature) { foreach (var update in cmdCardLive) update(); return; }
             cmdCardSignature = sig;
             // a new subject (or more units) cross-fades the content in; casualties only resize the panel smoothly
@@ -152,6 +162,8 @@ namespace SE.Runtime.UI
             cardResize?.Arm();
             card.Clear();
             cmdCardLive.Clear();
+            cmdGrid = null;   // a command grid (Hud.CommandGrid.cs) raises the height limit while it is on the card
+            card.style.maxHeight = SelectionPanelMaxHeight;
             card.RemoveFromClassList("se-sel-panel");
             if (commander.SelectedPickup != 0) PickupCard();
             else if (site.Id > 0) SiteCard(site);
@@ -171,6 +183,8 @@ namespace SE.Runtime.UI
         sealed class CardHead
         {
             public VisualElement Root, Portrait, Pips;
+            public IconElement Icon;
+            public RankElement Rank;
             public Label Name, Sub;
             public string SubShown;
             public int Level = -1, Max = -1;
@@ -181,7 +195,8 @@ namespace SE.Runtime.UI
             var h = new CardHead();
             h.Root = UiKit.El("se-card-head", card);
             h.Portrait = UiKit.El("se-sel-portrait", h.Root);
-            h.Portrait.Add(new IconElement(icon ?? "", "se-sel-portrait-icon"));
+            h.Portrait.Add(h.Icon = new IconElement(icon ?? "", "se-sel-portrait-icon"));
+            h.Portrait.Add(h.Rank = new RankElement());   // 0.9.0: the building's rank tab (hidden at level 0)
             if (owner != int.MinValue && owner != session.CivId) h.Portrait.style.borderLeftColor = UiKit.RelationColor(session, owner);
             var titles = UiKit.El("se-sel-titles", h.Root);
             h.Name = UiKit.Text(title, "se-sel-title", titles);
@@ -350,6 +365,9 @@ namespace SE.Runtime.UI
             CardBar(() => session.Structures.Buildings.TryGetValue(hqId, out var hq) ? hq.Project != null ? hq.WorksPct : hq.Hp : 0,
                 () => session.Structures.Buildings.TryGetValue(hqId, out var hq) ? hq.Project == "tier" ? $"Upgrading {hq.WorksPct}%" : hq.Project == "perimeter" ? $"Perimeter {hq.WorksPct}%" : $"Condition {hq.Hp}%" : "",
                 () => session.Structures.Buildings.TryGetValue(hqId, out var hq) && hq.Project == null ? HealthColor(hq.Hp) : UiKit.Token("good"));
+            // the headquarters' commands, laid out like its wheel (tier upgrade, units and their upgrades, engineers, perimeter)
+            CommandGrid(() => session.Objectives.TryGetValue(siteId, out var s) && s.Operational ? BaseLayout(s) : null,
+                () => session.Objectives.TryGetValue(siteId, out var s) ? BaseStructure(s) : "", hqId != 0 ? new[] { hqId } : Array.Empty<int>());
         }
 
         /// <summary>
@@ -432,7 +450,7 @@ namespace SE.Runtime.UI
                 foreach (int id in ids)
                     if (session.Structures.Buildings.TryGetValue(id, out var b)) { level = Mathf.Min(level, Mathf.Max(1, b.Level)); building |= !b.Done; }
                 if (level == int.MaxValue) level = 1;
-                if (maxLevel > 0) SetCardPips(head, level, maxLevel);
+                if (maxLevel > 0) { SetCardPips(head, level, maxLevel); head.Rank.Level = building ? 0 : level; }   // 0.9.0: rank chevrons on the portrait
                 string sub = building ? "Under construction"
                     : maxLevel > 0 ? (ids.Length > 1 ? $"Level {level}+ of {maxLevel}" : $"Level {level} of {maxLevel}") : null;
                 if (owner != null) sub = sub != null ? owner + " · " + sub : owner;
@@ -454,8 +472,16 @@ namespace SE.Runtime.UI
             if (first.Owner != session.CivId) return;
             if (selected.Length == 1 && first.Done && GarrisonCapacity(first.Type) > 0) GarrisonPanel(first.Id);
             var trainerIds = selected.Where(b => Defs?["BUILDINGS"]?[b.Type]?["trains"] is JArray).Select(b => b.Id).ToArray();
-            if (trainerIds.Length == 0) return;
-            ProductionPanel(trainerIds);
+            // 2026-12-14 (Halo Wars-style panel): upgrades on the left, units on the right, laid out like the wheel
+            if (selected.Length == 1 && first.Type == "town")
+            {
+                int siteId = first.City;
+                if (session.Objectives.TryGetValue(siteId, out var hqSite) && hqSite.Operational)
+                    CommandGrid(() => session.Objectives.TryGetValue(siteId, out var s) && s.Operational ? BaseLayout(s) : null,
+                        () => session.Objectives.TryGetValue(siteId, out var s) ? BaseStructure(s) : "", trainerIds);
+                return;
+            }
+            CommandGrid(() => BuildingLayout(OwnBuildings(ids)), () => BuildingStructure(ids), trainerIds);
         }
 
         // ------------------------------------------------------------------ garrison on the card (W4, R4)
@@ -527,29 +553,7 @@ namespace SE.Runtime.UI
             });
         }
 
-        // ------------------------------------------------------------------ production queues on the card (W1, §7–9)
-        const int QueueRows = 5;
-        static readonly Color[] ShareColors =
-        {
-            new Color(.43f, .84f, .47f), new Color(.29f, .59f, 1f), new Color(.94f, .74f, .34f), new Color(.78f, .52f, .95f), new Color(.36f, .82f, .84f), new Color(.93f, .45f, .38f),
-        };
-        // scratch for the live update (no allocation per update)
-        readonly List<string> queueTypes = new List<string>(8);
-
-        sealed class QueueRow
-        {
-            public VisualElement Root, Swatch, Fill;
-            public IconElement Icon, StateIcon;
-            public Label Name, State;
-            public UnityEngine.UIElements.Button Priority, Pause, CancelOne, CancelAll;
-            public string Type;
-            // last shown values: text and styles are touched only when these change
-            public int Count = -1, PriorityShown = -1, Paused = -1;
-            public float Progress = -1f;
-            public string StateShown;
-            public bool Legacy, Shown = true;
-        }
-
+        // ------------------------------------------------------------------ small card buttons (garrison, production status)
         static UnityEngine.UIElements.Button SmallButton(string label, string icon, Action click, string tooltip, VisualElement parent, float width)
         {
             var b = string.IsNullOrEmpty(label) ? UiKit.IconButton(icon, click, tooltip, parent, 22) : UiKit.Button(label, click, parent, null, null);
@@ -558,165 +562,6 @@ namespace SE.Runtime.UI
             b.focusable = false;
             if (!string.IsNullOrEmpty(tooltip)) b.tooltip = tooltip;
             return b;
-        }
-
-        /// <summary>
-        /// The production panel of the selection card: the shared capacity bar (how the building's one production
-        /// budget is split across its queues, R1), Clear, and a row per unit-type queue with count, progress, state
-        /// (icon and words), priority, pause, cancel one and cancel all. Several selected buildings of one type are
-        /// summed per unit type and every command goes to each building that holds that queue.
-        /// </summary>
-        void ProductionPanel(int[] trainerIds)
-        {
-            // header: label · capacity split bar · caption · Repeat tag · Clear
-            var head = UiKit.El("se-cmd-bar-row se-cmd-panel-head", card);
-            UiKit.Text("Production", "se-cmd-card-meta se-cmd-flush", head);
-            var bar = UiKit.El("se-cmd-bar se-cmd-share", head);
-            bar.tooltip = "Production capacity: one budget per building. Units are produced one at a time in the order they were queued " +
-                "(high priority first); a queue that is waiting for funds passes its turn to the next. Coloured parts: the queues producing now; dark: unused.";
-            var segments = new VisualElement[ShareColors.Length];
-            for (int k = 0; k < segments.Length; k++)
-            {
-                segments[k] = UiKit.El("se-cmd-share-part", bar);
-                segments[k].style.backgroundColor = ShareColors[k];   // data colour: which queue
-            }
-            var caption = UiKit.Text("", "se-cmd-bar-caption se-cmd-bar-caption--narrow", head);
-            var tag = UiKit.Text("Repeat", "se-cmd-tag", head);
-            var clear = SmallButton("Clear", null, () => QueueClear(HostsFor(trainerIds, null)),
-                "Clear the whole queue" + (trainerIds.Length > 1 ? $" of all {trainerIds.Length} buildings" : "") + "\nResources already spent are not refunded.", head, 46);
-            var rows = new QueueRow[QueueRows];
-            for (int k = 0; k < QueueRows; k++) rows[k] = MakeQueueRow(trainerIds);
-            var more = CardLine("se-cmd-card-line se-cmd-card-meta");
-            more.style.display = DisplayStyle.None;
-            var empty = CardLine("se-cmd-card-line se-cmd-card-meta");
-            empty.text = "Nothing queued · train from the building's wheel";
-            empty.style.display = DisplayStyle.None;
-            int snap = -1; float shownCap = -1f; int shownProducing = -1, shownMore = -1; bool shownRepeat = true, shownAny = true;
-            var shares = new float[ShareColors.Length];
-            cmdCardLive.Add(() =>
-            {
-                if (snap == session.Snapshots) return;   // queues change with the snapshot only
-                snap = session.Snapshots;
-                var hosts = HostsFor(trainerIds, null);
-                // the unit types queued, in queue order of the first host that has them
-                queueTypes.Clear();
-                bool repeat = false;
-                float cap = 0f;
-                foreach (var b in hosts)
-                {
-                    cap += b.ProductionCapacity;
-                    if (!string.IsNullOrEmpty(b.Repeat)) repeat = true;
-                    // 2026-11-20: one row per unit type, in the order its first item was queued (production follows it)
-                    if (b.Order != null) foreach (var unit in b.Order) if (!string.IsNullOrEmpty(unit) && !queueTypes.Contains(unit)) queueTypes.Add(unit);
-                    if (b.Queues == null) continue;
-                    foreach (var q in b.Queues) if (q.Count > 0 && !queueTypes.Contains(q.Unit)) queueTypes.Add(q.Unit);
-                }
-                // capacity split: per building, its budget shared equally by the queues producing now
-                Array.Clear(shares, 0, shares.Length);
-                int producing = 0;
-                foreach (var b in hosts)
-                {
-                    if (b.Queues == null) continue;
-                    int n = 0;
-                    foreach (var q in b.Queues) if (q.State == "producing") n++;
-                    if (n == 0) continue;
-                    producing += n;
-                    float each = b.ProductionCapacity > 0 ? b.ProductionCapacity / n : 1f / n;
-                    foreach (var q in b.Queues)
-                    {
-                        if (q.State != "producing") continue;
-                        int at = queueTypes.IndexOf(q.Unit);
-                        if (at >= 0 && at < shares.Length) shares[at] += each;
-                    }
-                }
-                float total = cap > 0 ? cap : Mathf.Max(1, hosts.Length);
-                for (int k = 0; k < segments.Length; k++) segments[k].style.width = Length.Percent(Mathf.Clamp(shares[k] / total * 100f, 0, 100));
-                if (Mathf.Abs(cap - shownCap) > .001f || producing != shownProducing)
-                {
-                    shownCap = cap; shownProducing = producing;
-                    string c = cap > 0 ? $"{cap:0.##} work/s · " : "";
-                    caption.text = c + (producing == 0 ? "idle" : producing == 1 ? "in the order queued" : $"{producing} buildings producing");
-                }
-                if (repeat != shownRepeat) { shownRepeat = repeat; tag.style.display = repeat ? DisplayStyle.Flex : DisplayStyle.None; }
-                bool any = queueTypes.Count > 0;
-                if (any != shownAny) { shownAny = any; empty.style.display = any ? DisplayStyle.None : DisplayStyle.Flex; clear.SetEnabled(any); }
-                for (int k = 0; k < QueueRows; k++)
-                    UpdateQueueRow(rows[k], k < queueTypes.Count ? queueTypes[k] : null, hosts, k);
-                int extra = Mathf.Max(0, queueTypes.Count - QueueRows);
-                if (extra != shownMore)
-                {
-                    shownMore = extra;
-                    more.style.display = extra > 0 ? DisplayStyle.Flex : DisplayStyle.None;
-                    if (extra > 0) more.text = $"+{extra} more unit {(extra == 1 ? "type" : "types")} queued · see the building's wheel";
-                }
-            });
-        }
-
-        QueueRow MakeQueueRow(int[] trainerIds)
-        {
-            var row = new QueueRow();
-            row.Root = UiKit.El("se-cmd-queue se-cmd-qrow", card);
-            row.Swatch = UiKit.El("se-cmd-qrow-swatch", row.Root);
-            row.Icon = new IconElement("", "se-cmd-qrow-icon");
-            row.Root.Add(row.Icon);
-            row.Name = UiKit.Text("", "se-cmd-card-line se-cmd-qrow-name", row.Root);
-            var track = UiKit.El("se-cmd-bar se-cmd-qrow-bar", row.Root);
-            row.Fill = UiKit.El("se-cmd-bar-fill", track);
-            row.StateIcon = new IconElement("", "se-cmd-qrow-state-icon");
-            row.Root.Add(row.StateIcon);
-            row.State = UiKit.Text("", "se-cmd-card-line se-cmd-qrow-state", row.Root);
-            var r = row;
-            row.Priority = SmallButton("Normal", null, () => { if (r.Type != null) QueuePriority(HostsFor(trainerIds, null), r.Type, (Mathf.Max(0, r.PriorityShown) + 1) % 3); },
-                "Priority: low → normal → high\nHigher priorities take the building's production capacity first.", row.Root, 58);
-            row.Pause = SmallButton(null, "pause", () => { if (r.Type != null) QueuePause(HostsFor(trainerIds, null), r.Type, r.Paused != 1); },
-                "Pause or resume this queue (it keeps its progress)", row.Root, 22);
-            row.CancelOne = SmallButton("-1", null, () => { if (r.Type != null) QueueCancel(HostsFor(trainerIds, null), r.Type, false); },
-                "Cancel one\nResources already spent are not refunded.", row.Root, 30);
-            row.CancelAll = SmallButton(null, "close", () => { if (r.Type != null) QueueCancel(HostsFor(trainerIds, null), r.Type, true); },
-                "Cancel all of this unit\nResources already spent are not refunded.", row.Root, 22);
-            return row;
-        }
-
-        /// <summary>One queue row from the summed queue of <paramref name="type"/> (null hides the row); touches only what changed.</summary>
-        void UpdateQueueRow(QueueRow row, string type, BuildingRecord[] hosts, int index)
-        {
-            bool show = type != null;
-            if (show != row.Shown) { row.Shown = show; row.Root.style.display = show ? DisplayStyle.Flex : DisplayStyle.None; }
-            if (!show) { row.Type = null; return; }
-            var s = SummarizeQueue(hosts, type);
-            if (type != row.Type)
-            {
-                row.Type = type; row.Count = -1; row.PriorityShown = -1; row.Paused = -1; row.Progress = -1f; row.StateShown = "\0";
-                row.Icon.Kind = type;
-                row.Swatch.style.backgroundColor = ShareColors[index % ShareColors.Length];
-                row.Root.tooltip = NameOf("UNITS", type) + "\n" + UnitRole(type);
-            }
-            if (s.Count != row.Count) { row.Count = s.Count; row.Name.text = $"{NameOf("UNITS", type)} ×{s.Count}" + (s.Hosts > 1 ? $" ({s.Hosts})" : ""); }
-            if (Mathf.Abs(s.Progress - row.Progress) > .05f) { row.Progress = s.Progress; row.Fill.style.width = Length.Percent(Mathf.Clamp(s.Progress, 0, 100)); }
-            if (s.State != row.StateShown)
-            {
-                row.StateShown = s.State;
-                row.State.text = QueueStateText(s.State, type);
-                string icon = QueueStateIcon(s.State, type);
-                row.StateIcon.Kind = icon ?? (s.State == "producing" ? "play" : "");
-                bool producing = s.State == "producing" || s.State == null;
-                var tone = producing ? UiKit.Token("good") : s.State == "paused" || s.State == "waiting" ? UiKit.Token("text") : UiKit.Token("warn");
-                row.State.style.color = tone; row.StateIcon.Tint = tone;
-            }
-            int paused = s.PausedHosts > 0 && s.PausedHosts >= s.Hosts ? 1 : 0;
-            if (paused != row.Paused)
-            {
-                row.Paused = paused;
-                var ic = UiKit.IconOf(row.Pause);
-                if (ic != null) ic.Kind = paused == 1 ? "play" : "pause";
-                row.Pause.tooltip = paused == 1 ? "Resume this queue" : "Pause this queue (it keeps its progress)";
-            }
-            if (s.Priority != row.PriorityShown) { row.PriorityShown = s.Priority; UiKit.SetText(row.Priority, PriorityName(s.Priority)); }
-            if (s.Legacy != row.Legacy)
-            {
-                row.Legacy = s.Legacy;
-                row.Priority.SetEnabled(!s.Legacy); row.Pause.SetEnabled(!s.Legacy);
-            }
         }
 
         string ProjectName(string project) => project switch

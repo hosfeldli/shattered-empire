@@ -270,6 +270,7 @@ export class ActionGame extends Game {
 
   registerBuilding(b) {
     this.buildingsVer = (this.buildingsVer || 0) + 1;   // Scale Phase 2: building-set version (actionAir refuel cache; not saved)
+    if (ACTION_BUILDINGS[b.type]?.passable) return;   // 2026-12-14: wire blocks nothing (no obstacle cells; hordePacks finds it)
     for (const tile of [b.tile, ...Array.from({ length: 6 }, (_, d) => NB[b.tile * 6 + d])]) {
       if (tile < 0) continue;
       if (!this.buildingCells.has(tile)) this.buildingCells.set(tile, new Set());

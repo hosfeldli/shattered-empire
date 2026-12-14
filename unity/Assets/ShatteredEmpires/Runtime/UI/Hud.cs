@@ -39,6 +39,7 @@ namespace SE.Runtime.UI
         public Hud(VisualElement rootElement, ClientSession s, Commander c, Military.UnitRenderer u, IGameActions actions)
         {
             root = rootElement; session = s; commander = c; units = u; game = actions;
+            ApplyUnitRings();   // Settings › Interface: rings under friendly / enemy units
             // one shared sheet (tokens and shell) then each owner's sheet; a missing sheet is skipped
             foreach (var path in new[] { "UI/SE", "UI/SE.Command", "UI/SE.Minimap", "UI/SE.Menu", "UI/SE.Hud", "UI/SE.Feedback" })
             {
@@ -881,7 +882,7 @@ namespace SE.Runtime.UI
             var trainers = list.Where(b => b.Done && b.Owner == session.CivId && Defs?["BUILDINGS"]?[b.Type]?["trains"] is JArray t && t.Count > 0).ToList();
             var first = list[0];
             var head = El("row", card);
-            head.Add(new IconElement(Icons.BuildingKind(first.Type)));
+            head.Add(new IconElement(Icons.BuildingKind(first.Type)) { Level = list.Count == 1 && first.Done && Defs?["BUILDINGS"]?[first.Type]?["levels"] != null ? Mathf.Max(1, first.Level) : 0 });
             L(list.Count == 1 ? NameOf("BUILDINGS", first.Type) : $"{list.Count} buildings selected", "heading grow", head);
             if (list.Count == 1)
             {

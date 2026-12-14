@@ -48,7 +48,54 @@ namespace SE.Runtime.Horde
                     Models[k, l] = fallback;
                 }
             }
+            for (int k = 0; k <= 4; k++) Far[k] = BuildFar(k);
             Tendril = new MeshBuilder().Beam(new Vector3(0, .02f, 0), new Vector3(0, .02f, 1f), .06f, .015f, 5, Rot).Build("Blight tendril");
+        }
+
+        /// <summary>
+        /// The far level of the swarm kinds (HordeRenderer.Packs, bodies a few pixels tall): a crude body, head and four
+        /// legs of under 100 triangles, tagged like the full models so it still scuttles, in the kind's dominant colours.
+        /// Cheaper than a lit billboard and it keeps the right silhouette at any camera pitch.
+        /// </summary>
+        public static readonly Mesh[] Far = new Mesh[Kinds];
+
+        static Mesh BuildFar(int kind)
+        {
+            var b = new Tagged();
+            switch (kind)
+            {
+                case 1:   // husk: an upright hunched body on two legs
+                    b.Ellipsoid(new Vector3(0, .62f, .06f), new Vector3(.18f, .26f, .14f), Uniform, rings: 3, sides: 5);
+                    b.Ellipsoid(new Vector3(.06f, .9f, .16f), new Vector3(.09f, .09f, .09f), Flesh, Head, 1, rings: 2, sides: 4);
+                    b.Tube(new Vector3(.07f, .45f, 0), new Vector3(.08f, 0, 0), .07f, .05f, Uniform, Leg, 0, 1, 0, sides: 3);
+                    b.Tube(new Vector3(-.07f, .45f, 0), new Vector3(-.08f, 0, .04f), .07f, .05f, Uniform, Leg, 0, 1, .5f, sides: 3);
+                    b.Tube(new Vector3(.18f, .74f, .1f), new Vector3(.26f, .3f, .24f), .05f, .02f, Flesh, Arm, 0, 1, sides: 3);
+                    break;
+                case 3:   // mauler: a broad slab on column legs
+                    b.Ellipsoid(new Vector3(0, .62f, 0), new Vector3(.42f, .3f, .28f), Sinew, rings: 3, sides: 5);
+                    b.Ellipsoid(new Vector3(0, .82f, .2f), new Vector3(.14f, .12f, .12f), FleshDark, Head, 1, rings: 2, sides: 4);
+                    for (int s = -1; s <= 1; s += 2)
+                    {
+                        b.Tube(new Vector3(s * .18f, .4f, 0), new Vector3(s * .18f, 0, 0), .13f, .1f, FleshDark, Leg, 0, 1, s > 0 ? 0 : .5f, sides: 3);
+                        b.Tube(new Vector3(s * .42f, .7f, .02f), new Vector3(s * .5f, .2f, .14f), .1f, .12f, Bone, Arm, 0, 1, sides: 3);
+                    }
+                    break;
+                default:  // crawler, spitter, broodsac: a low body slung between splayed legs
+                {
+                    var body = kind == 2 ? Bile : kind == 4 ? Bruise : Flesh;
+                    float h = kind == 4 ? .42f : .32f;
+                    b.Ellipsoid(new Vector3(0, h, -.05f), new Vector3(kind == 4 ? .32f : .24f, kind == 4 ? .3f : .17f, .42f), body, kind == 4 ? Sac : Body, kind == 4 ? .6f : 0, glow: kind == 2 ? .5f : 0, rings: 3, sides: 6);
+                    b.Ellipsoid(new Vector3(0, h, .42f), new Vector3(.13f, .11f, .14f), FleshDark, Head, 1, rings: 2, sides: 4);
+                    for (int s = -1; s <= 1; s += 2)
+                        for (int k = 0; k < 2; k++)
+                        {
+                            float z = k == 0 ? -.25f : .2f, ph = ((k + (s > 0 ? 1 : 0)) % 2) * .5f;
+                            b.Tube(new Vector3(s * .16f, h, z), new Vector3(s * .7f, 0, z + (k == 0 ? -.15f : .15f)), .05f, .01f, FleshDark, Leg, 0, 1, ph, sides: 3);
+                        }
+                    break;
+                }
+            }
+            return b.Build("Blight far " + Names[kind]);
         }
 
         /// <summary>Triangles per level (for the docs and the debug overlay).</summary>

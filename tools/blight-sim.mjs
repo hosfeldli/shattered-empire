@@ -107,7 +107,7 @@ function runOne(mode, tier) {
     spawns, clear: r2(clear), behind, perLane,
     outcome: g.over ? (g.winner?.horde?.won ? 'won' : g.winner?.civ === h.civ ? 'overrun' : `winner civ ${g.winner?.civ} (${g.winner?.how})`) : 'time limit',
     how: g.winner?.how || '', wave: h.wave, final: h.final || 0, cleared: s.cleared, score: s.score, peak: s.peak, cap: h.cap, killed: s.killed, kills: s.kills,
-    lost: s.lost, risen: s.risen, hivesBurned: s.hivesBurned, hivesLeft: h.hives.length, bosses: s.bosses,
+    lost: s.lost, risen: s.risen, bounty: Math.round(s.bounty || 0), hivesBurned: s.hivesBurned, hivesLeft: h.hives.length, bosses: s.bosses,
     fieldMs: { median: r2(q(PROFILE.field, .5)), p95: r2(q(PROFILE.field, .95)) },
     creatureMs: { median: r2(q(PROFILE.creatures, .5)), p95: r2(q(PROFILE.creatures, .95)) },
     tickMs: { median: r2(q(ticks, .5)), p99: r2(q(ticks, .99)) },

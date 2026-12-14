@@ -578,12 +578,15 @@ namespace SE.Runtime.Cities
                 bool open = capacity > 0 ? rank < capacity : lot.Tier <= tier;
                 float w = lot.Width > .1f ? lot.Width : .95f, d = lot.Depth > .1f ? lot.Depth : .88f;
                 float alt = (i % 2) * .0002f;
-                if (built) SocketPad(center, lot.Yaw, w, d, building.Type, team, memory, alt);
+                // 0.9.0: a troop producer stands turned round (doors outwards, server actionBases.exitsOutward); its pad's
+                // hazard threshold and the tier wall's gate follow the building's front, not the parcel's
+                bool outward = built && building.HasYaw && math.cos(building.Yaw - lot.Yaw) < 0;
+                if (built) SocketPad(center, lot.Yaw, w, d, building.Type, team, memory, alt, outward);
                 else if (open) OpenSocket(center, lot.Yaw, w, d, team, glow, memory, alt);
                 else if (needs > 0) LockedSocket(center, lot.Yaw, w, d, needs, memory, alt);
                 // (2026-11-19: the identity glyph moved off the causeway onto the building's roof, CityRenderer.FacilityIdentity.cs)
                 if (built || open) DockingArm(origin, nodes[i], hubY, team, built && building.Done, glow, memory);
-                if (tier >= 2) SocketWall(center, lot.Yaw, w, d, tier, team, memory, glow, i);
+                if (tier >= 2) SocketWall(center, lot.Yaw, w, d, tier, team, memory, glow, i, outward);
                 if (ComposeOverBudget) yield return false;
             }
 

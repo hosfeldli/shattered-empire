@@ -1,0 +1,363 @@
+using System.Collections.Generic;
+using SE.Core.World;
+using SE.Runtime.Horde;
+using Unity.Profiling;
+using UnityEngine;
+
+namespace SE.Runtime.App
+{
+    /// <summary>
+    /// Horde pack bench (blight-client, 2026-12-14): a synthetic crowd of packs drawn by the real HordeRenderer in any
+    /// running match (the Showcase sandbox is fine), with no server help, to look at the pack bodies and to measure the
+    /// cost of 20,000 of them (docs/balance/BLIGHT_HORDE.md target: 60 FPS at 1080p High on the reference PC).
+    /// Dev only, driven by script eval:
+    ///   HordeBench.Start(20000)            packs of ~30 Crawlers (plus Husks, Spitters, Maulers) milling around the view
+    ///   HordeBench.Scene("pile")           scenes: march | pile | split | kill | specials | flame (see HordeBenchStart)
+    ///   HordeBench.Measure(10) / Result()  frame time, GPU time, GC per frame, bodies and levels of detail
+    ///   HordeBench.Status() / Stop()
+    /// </summary>
+    public static class HordeBench
+    {
+        public static string Start(int bodies = 20000, float spread = 0f) => Showcase.Boot == null ? "no bootstrap" : Showcase.Boot.HordeBenchStart(bodies, spread, "march");
+        public static string Scene(string name, int bodies = 0) => Showcase.Boot == null ? "no bootstrap" : Showcase.Boot.HordeBenchStart(bodies, 0f, name);
+        public static string Stop() => Showcase.Boot == null ? "no bootstrap" : Showcase.Boot.HordeBenchStop();
+        public static string Status() => Showcase.Boot == null ? "no bootstrap" : Showcase.Boot.HordeBenchStatus();
+        public static string Measure(float seconds = 10f) => Showcase.Boot == null ? "no bootstrap" : Showcase.Boot.HordeBenchMeasure(seconds);
+        public static string Result() => Showcase.Boot == null ? "no bootstrap" : Showcase.Boot.HordeBenchResult();
+        /// <summary>Adaptive detail on or off (off for a fixed-detail measurement), and the bias it starts from.</summary>
+        public static string Adaptive(bool on, float bias = 1f) { HordeRenderer.AdaptiveDetail = on; HordeRenderer.LodBias = bias; return $"adaptive {on}, bias {bias}"; }
+    }
+
+    public sealed partial class GameBootstrap
+    {
+        sealed class BenchPack
+        {
+            public int Id, N; public CreatureKind Kind;
+            public float X, Z, Yaw, Speed, Orbit, Angle, Radius;
+            public bool Engaged;
+        }
+
+        sealed class HordeBenchRun
+        {
+            public string Scene;
+            public float Cx, Cz, StartedAt, NextEvent;
+            public readonly List<BenchPack> Packs = new List<BenchPack>();
+            public int NextId = 900000, Step;
+            public float WallX, WallZ, WallNx, WallNz;
+            public readonly List<(CreatureKind Kind, float X, float Z, float Yaw)> Specials = new List<(CreatureKind, float, float, float)>();
+            public readonly List<SE.Core.Protocol.BuildingRecord> Wire = new List<SE.Core.Protocol.BuildingRecord>();
+            // measurement
+            public float MeasureUntil = -1f;
+            public readonly List<float> Frames = new List<float>(4096), Gpu = new List<float>(4096);
+            public long Gc; public int GcFrames; public double Bodies, Drawn, Tris, BuildMs; public readonly double[] Lods = new double[4];
+            public string Last = "not measured";
+        }
+
+        HordeBenchRun hordeBench;
+        ProfilerRecorder benchGc, benchTris;
+        readonly FrameTiming[] benchTimings = new FrameTiming[1];
+
+        internal string HordeBenchStart(int bodies, float spread, string scene)
+        {
+            if (session?.World == null || !session.World.Ready || rts?.Cam == null) return "no world (start a match first, e.g. Showcase.Start())";
+            BenchClearWire();
+            hordeRenderer ??= new HordeRenderer();
+            hordeRenderer.Clear();
+            var run = new HordeBenchRun { Scene = scene, Cx = rts.Focus.x, Cz = rts.Focus.z, StartedAt = time };
+            hordeBench = run;
+            benchFeed ??= HordeBenchFeed;
+            hordeRenderer.ExtraPacks = benchFeed;
+            var world = session.World;
+            switch (scene)
+            {
+                case "pile":
+                {
+                    // one big Crawler pack against a line in front of the view, more queueing behind
+                    run.WallX = run.Cx; run.WallZ = run.Cz + .4f; run.WallNx = 0; run.WallNz = -1;
+                    AddBenchPack(run, CreatureKind.Crawler, 40, run.Cx, run.Cz - .5f, 0f, 0f, 0f);
+                    AddBenchPack(run, CreatureKind.Crawler, 30, run.Cx - .9f, run.Cz - 1.6f, 0f, 0f, 0f);
+                    AddBenchPack(run, CreatureKind.Crawler, 12, run.Cx, run.Cz + 1.4f, 0f, 0f, 0f);   // the far side
+                    break;
+                }
+                case "split":
+                    AddBenchPack(run, CreatureKind.Crawler, 40, run.Cx - 1.5f, run.Cz, Mathf.PI * .5f, .35f, 0f);
+                    AddBenchPack(run, CreatureKind.Husk, 24, run.Cx - 1.5f, run.Cz - 1.2f, Mathf.PI * .5f, .3f, 0f);
+                    break;
+                case "specials":
+                {
+                    // a Crawler pack with the four specials walking among and beside it (their halos and rims)
+                    AddBenchPack(run, CreatureKind.Crawler, 30, run.Cx, run.Cz + .2f, 0f, .12f, 0f);
+                    var kinds = new[] { CreatureKind.Leaper, CreatureKind.Bloater, CreatureKind.Screamer, CreatureKind.Colossus };
+                    for (int i = 0; i < kinds.Length; i++) run.Specials.Add((kinds[i], run.Cx - .9f + i * .6f, run.Cz - .5f + (i % 2) * .3f, 0f));
+                    break;
+                }
+                case "flame":
+                {
+                    // a Flame Squad position at the focus burning a Crawler pack that comes at it across a barbed wire line
+                    // (the wire is a client-only staging: building records the server never sent, re-added each frame)
+                    AddBenchPack(run, CreatureKind.Crawler, 40, run.Cx, run.Cz + 1.6f, Mathf.PI, .05f, 0f);
+                    AddBenchPack(run, CreatureKind.Husk, 20, run.Cx + .7f, run.Cz + 2.2f, Mathf.PI, .04f, 0f);
+                    var g = world.Grid;
+                    for (int i = 0; i < 6; i++)
+                    {
+                        float wx = run.Cx - 1.25f + i * .5f, wz = run.Cz + .75f;
+                        int tile = HexMath.TileAt(wx, wz, g.W, g.H, g.Wrap);
+                        run.Wire.Add(new SE.Core.Protocol.BuildingRecord
+                        {
+                            Id = 990001 + i, Owner = session.CivId, Tile = tile, Type = "wire", Hp = i == 4 ? 55 : 100, Progress = i == 5 ? 45 : 100,
+                            Done = i != 5, Level = 1, Era = -1, HasPosition = true, X = wx, Z = wz, HasYaw = true, Yaw = 0f,
+                        });
+                    }
+                    break;
+                }
+                case "kill":
+                    AddBenchPack(run, CreatureKind.Crawler, 40, run.Cx - .6f, run.Cz, 0f, 0f, 0f);
+                    AddBenchPack(run, CreatureKind.Mauler, 10, run.Cx + .8f, run.Cz, 0f, 0f, 0f);
+                    AddBenchPack(run, CreatureKind.Spitter, 20, run.Cx, run.Cz - .9f, 0f, 0f, 0f);
+                    break;
+                default:
+                {
+                    // 'march' / 'mix': packs circling the focus in rings, ~30 bodies each, mostly Crawlers
+                    if (bodies <= 0) bodies = 20000;
+                    int n = Mathf.Max(1, bodies / 30);
+                    float area = n * 1.1f;                                     // ~1.1 square units per pack (a dense wave)
+                    float outer = spread > 0 ? spread : Mathf.Sqrt(area / Mathf.PI);
+                    var rnd = new System.Random(5);
+                    int made = 0;
+                    for (int i = 0; i < n; i++)
+                    {
+                        int left = bodies - made;
+                        if (left <= 0) break;
+                        int size = Mathf.Min(left, 20 + rnd.Next(21));
+                        float k = (float)rnd.NextDouble();
+                        var kind = k < .72f ? CreatureKind.Crawler : k < .86f ? CreatureKind.Husk : k < .95f ? CreatureKind.Spitter : CreatureKind.Mauler;
+                        if (kind == CreatureKind.Mauler) size = Mathf.Min(size, 10);
+                        if (kind == CreatureKind.Spitter) size = Mathf.Min(size, 20);
+                        float rr = outer * Mathf.Sqrt((i + .5f) / n), ang = i * 2.39996f;
+                        var p = AddBenchPack(run, kind, size, run.Cx + Mathf.Cos(ang) * rr, run.Cz + Mathf.Sin(ang) * rr, 0f, .25f + (float)rnd.NextDouble() * .2f, rr);
+                        p.Angle = ang; p.Radius = rr; p.Orbit = (i % 2 == 0 ? 1 : -1);
+                        made += size;
+                    }
+                    break;
+                }
+            }
+            int total = 0; foreach (var p in run.Packs) total += p.N;
+            return $"horde bench '{scene}': {run.Packs.Count} packs, {total} bodies around ({run.Cx:0.0}, {run.Cz:0.0})";
+        }
+
+        BenchPack AddBenchPack(HordeBenchRun run, CreatureKind kind, int n, float x, float z, float yaw, float speed, float radius)
+        {
+            var p = new BenchPack { Id = run.NextId++, Kind = kind, N = n, X = x, Z = z, Yaw = yaw, Speed = speed, Radius = radius };
+            run.Packs.Add(p);
+            return p;
+        }
+
+        internal string HordeBenchStop()
+        {
+            if (hordeBench == null) return "not running";
+            BenchClearWire();
+            hordeBench = null;
+            if (hordeRenderer != null) { hordeRenderer.ExtraPacks = null; hordeRenderer.Clear(); }
+            return "stopped";
+        }
+
+        /// <summary>Take the flame scene's staged wire records back out of the structure store.</summary>
+        void BenchClearWire()
+        {
+            if (hordeBench == null || session?.World == null) return;
+            foreach (var w in hordeBench.Wire)
+                if (session.Structures.Buildings.Remove(w.Id)) session.DirtyCells.Add(session.World.ChunkOf(w.Tile));
+        }
+
+        internal string HordeBenchStatus()
+        {
+            if (hordeBench == null) return "not running";
+            var r = hordeRenderer;
+            return $"scene {hordeBench.Scene}: packs {r.Packs}, bodies {r.Bodies}, drawn {r.BodiesDrawn} (lod0 {r.BodyLods[0]}, lod1 {r.BodyLods[1]}, lod2 {r.BodyLods[2]}, far {r.BodyLods[3]}), " +
+                $"corpses {r.CorpsesDrawn}, splats {r.SplatsDrawn}, climbers {r.ClimbersLive}, deaths {r.Deaths}, build {r.BuildMs:0.00} ms, bias {HordeRenderer.LodBias:0.00}, fps {1f / Mathf.Max(1e-4f, Time.smoothDeltaTime):0}";
+        }
+
+        internal string HordeBenchMeasure(float seconds)
+        {
+            if (hordeBench == null) return "not running";
+            var b = hordeBench;
+            b.Frames.Clear(); b.Gpu.Clear(); b.Gc = 0; b.GcFrames = 0; b.Bodies = b.Drawn = b.Tris = b.BuildMs = 0; System.Array.Clear(b.Lods, 0, 4);
+            b.MeasureUntil = Time.unscaledTime + seconds;
+            if (!benchGc.Valid) benchGc = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame");
+            if (!benchTris.Valid) benchTris = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Triangles Count");
+            b.Last = "measuring";
+            return $"measuring {seconds} s";
+        }
+
+        internal string HordeBenchResult() => hordeBench == null ? "not running" : hordeBench.Last;
+
+        /// <summary>Feeds the synthetic packs (HordeRenderer.ExtraPacks) and stages the scene's events.</summary>
+        void HordeBenchFeed(HordeRenderer r, WorldModel world, float now)
+        {
+            var b = hordeBench;
+            if (b == null) return;
+            float dt = Time.deltaTime;
+            float age = now - b.StartedAt;
+            var rnd = UnityEngine.Random.value;
+            switch (b.Scene)
+            {
+                case "pile":
+                {
+                    var front = b.Packs[0];
+                    if (b.Step == 0 && age > .5f) { b.Step = 1; r.NotePile(front.Id, b.WallX, b.WallZ, front.X, front.Z, 14, .45f, now); front.Engaged = true; }
+                    if (b.Step == 1 && age > 4f && now > b.NextEvent && front.N > 16)
+                    {
+                        // 2 climb batches a second, as the server sends them
+                        b.NextEvent = now + .5f;
+                        int k = 2;
+                        r.NoteClimb(world, front.Id, b.Packs[2].Id, k, b.WallX, b.WallZ, b.WallX + (Random.value - .5f) * .4f, b.WallZ + .9f, 1.2f, now);
+                        front.N -= k; b.Packs[2].N += k;
+                    }
+                    // the queue behind feeds the pile
+                    var back = b.Packs[1];
+                    if (front.N < 40 && back.N > 0 && now > b.NextEvent - .25f && age > 6f) { back.N--; front.N++; }
+                    break;
+                }
+                case "split":
+                {
+                    var a = b.Packs[0];
+                    if (b.Step == 0 && age > 3f)
+                    {
+                        b.Step = 1;
+                        var c = AddBenchPack(b, a.Kind, 18, a.X + .3f, a.Z - .45f, a.Yaw + .5f, a.Speed, 0f);
+                        r.NoteSplit(a.Id, c.Id, 18, now);
+                        a.N -= 18; a.Yaw -= .35f;
+                    }
+                    if (b.Step == 1 && age > 8f)
+                    {
+                        b.Step = 2;
+                        var c = b.Packs[2];
+                        c.Yaw = a.Yaw;
+                        c.X = a.X - .25f; c.Z = a.Z - .25f;
+                    }
+                    if (b.Step == 2 && age > 9.5f)
+                    {
+                        b.Step = 3;
+                        var c = b.Packs[2];
+                        r.NoteMerge(c.Id, a.Id, c.N, now);
+                        a.N += c.N; b.Packs.RemoveAt(2);
+                    }
+                    break;
+                }
+                case "flame":
+                {
+                    // the wire (re-added if a building snapshot dropped it)
+                    foreach (var w in b.Wire)
+                        if (!session.Structures.Buildings.ContainsKey(w.Id)) { session.Structures.Buildings[w.Id] = w; session.DirtyCells.Add(world.ChunkOf(w.Tile)); }
+                    // a volley every 1.1 s from the squad at the focus at the pack front: jet, burning ground, bodies lost
+                    if (now > b.NextEvent && age > 1f && b.Packs.Count > 0)
+                    {
+                        b.NextEvent = now + 1.1f;
+                        var p = b.Packs[0];
+                        float tx = p.X + (Random.value - .5f) * .3f, tz = p.Z - .25f;
+                        var from = new Unity.Mathematics.float3(b.Cx + (Random.value - .5f) * .25f, world.GroundHeight(b.Cx, b.Cz) + .06f, b.Cz);   // effects take map space
+                        var to = new Unity.Mathematics.float3(tx, world.GroundHeight(tx, tz) + .03f, tz);
+                        fx.FlamerJet(from, to, .42f, .9f);
+                        NoteBlaze(tx, tz, .6f, 6f);
+                        r.NoteHit(p.Id, tx, tz, now);
+                        if (p.N > 8) p.N -= 2;
+                        else { p.N = 40; p.Z = b.Cz + 1.6f; }
+                    }
+                    break;
+                }
+                case "kill":
+                {
+                    // bursts from the south: a few bodies at a time, then an area blast
+                    if (now > b.NextEvent && age > 1f)
+                    {
+                        b.NextEvent = now + .45f;
+                        foreach (var p in b.Packs)
+                        {
+                            if (p.N <= 1) continue;
+                            r.NoteHit(p.Id, p.X + (Random.value - .5f) * .4f, p.Z - 2f, now);
+                            p.N -= 1 + (Random.value < .4f ? 1 : 0);
+                            p.Engaged = true;
+                        }
+                        if (b.Step++ % 9 == 8)
+                        {
+                            var p = b.Packs[0];
+                            r.NoteBlast(world.Grid, p.X + .2f, p.Z, .45f, now);
+                            p.N = Mathf.Max(1, p.N - 9);
+                        }
+                    }
+                    break;
+                }
+                default:
+                {
+                    // churn: a few deaths and refills a second, so corpses and births run in the measurement too
+                    if (now > b.NextEvent)
+                    {
+                        b.NextEvent = now + .1f;
+                        var p = b.Packs[(int)(rnd * b.Packs.Count) % b.Packs.Count];
+                        if (p.N > 6) { r.NoteHit(p.Id, p.X + Mathf.Sin(p.Yaw) * .5f, p.Z + Mathf.Cos(p.Yaw) * .5f, now); p.N -= 2; }
+                        var q = b.Packs[(int)(Random.value * b.Packs.Count) % b.Packs.Count];
+                        if (q.N < 38) q.N += 2;
+                    }
+                    break;
+                }
+            }
+            foreach (var p in b.Packs)
+            {
+                if (p.Radius > 0f)
+                {
+                    // orbit the centre
+                    p.Angle += p.Orbit * p.Speed * dt / Mathf.Max(1f, p.Radius);
+                    p.X = b.Cx + Mathf.Cos(p.Angle) * p.Radius; p.Z = b.Cz + Mathf.Sin(p.Angle) * p.Radius;
+                    p.Yaw = Mathf.Atan2(-Mathf.Sin(p.Angle) * p.Orbit, Mathf.Cos(p.Angle) * p.Orbit);
+                }
+                else if (p.Speed > 0f)
+                {
+                    p.X += Mathf.Sin(p.Yaw) * p.Speed * dt; p.Z += Mathf.Cos(p.Yaw) * p.Speed * dt;
+                }
+                r.ObservePack(world, p.Id, p.Kind, p.X, p.Z, p.Yaw, p.N, 1f, p.Engaged, 0, now);
+            }
+            for (int i = 0; i < b.Specials.Count; i++)
+            {
+                var sp = b.Specials[i];
+                r.ExtraCreature(world, sp.Kind, sp.X, sp.Z + Mathf.Sin(now * .3f + i) * .15f, sp.Yaw + Mathf.Sin(now * .5f + i) * .4f, .12f, now, 990100 + i);
+            }
+        }
+
+        /// <summary>Per frame while the bench runs (outside a horde match): the renderer update and the measurement window.</summary>
+        System.Action<HordeRenderer, WorldModel, float> benchFeed;
+
+        void HordeBenchFrame(float dt)
+        {
+            var b = hordeBench;
+            if (b == null || session?.World == null || !session.World.Ready) return;
+            if (benchFeed == null) benchFeed = HordeBenchFeed;
+            if (hordeRenderer.ExtraPacks != benchFeed) hordeRenderer.ExtraPacks = benchFeed;
+            float camX = SE.Runtime.Rendering.ViewLod.EyeOr(rts.Cam).x;
+            HordeRenderer.AdaptDetail(Time.unscaledDeltaTime * 1000f, 1000f / 60f, Time.unscaledDeltaTime);
+            hordeRenderer.Update(session.Units, session.World, hordeState, rts.Cam, camX, rts.Distance, time, dt);
+            if (b.MeasureUntil < 0f) return;
+            if (Time.unscaledTime <= b.MeasureUntil)
+            {
+                b.Frames.Add(Time.unscaledDeltaTime * 1000f);
+                FrameTimingManager.CaptureFrameTimings();
+                if (FrameTimingManager.GetLatestTimings(1, benchTimings) > 0 && benchTimings[0].gpuFrameTime > 0) b.Gpu.Add((float)benchTimings[0].gpuFrameTime);
+                if (benchGc.Valid) { b.Gc += benchGc.LastValue; b.GcFrames++; }
+                if (benchTris.Valid) b.Tris += benchTris.LastValue;
+                var r = hordeRenderer;
+                b.Bodies += r.Bodies; b.Drawn += r.BodiesDrawn; b.BuildMs += r.BuildMs;
+                for (int i = 0; i < 4; i++) b.Lods[i] += r.BodyLods[i];
+                return;
+            }
+            b.MeasureUntil = -1f;
+            int n = Mathf.Max(1, b.Frames.Count);
+            b.Frames.Sort();
+            float sum = 0; foreach (var f in b.Frames) sum += f;
+            float avg = sum / n, p50 = b.Frames[n / 2], p95 = b.Frames[Mathf.Min(n - 1, (int)(n * .95f))], p99 = b.Frames[Mathf.Min(n - 1, (int)(n * .99f))];
+            float gpu = 0; foreach (var g in b.Gpu) gpu += g; gpu = b.Gpu.Count > 0 ? gpu / b.Gpu.Count : -1;
+            b.Last = $"{b.Frames.Count} frames: avg {avg:0.00} ms ({1000f / avg:0} FPS), p50 {p50:0.00}, p95 {p95:0.00}, p99 {p99:0.00}; gpu {gpu:0.00} ms; " +
+                $"bodies {b.Bodies / n:0}, drawn {b.Drawn / n:0} (lod0 {b.Lods[0] / n:0}, lod1 {b.Lods[1] / n:0}, lod2 {b.Lods[2] / n:0}, far {b.Lods[3] / n:0}); " +
+                $"horde CPU {b.BuildMs / n:0.00} ms; tris {b.Tris / n / 1e6:0.00} M; GC {(b.GcFrames > 0 ? b.Gc / b.GcFrames : -1)} B/frame; bias {HordeRenderer.LodBias:0.00}; screen {Screen.width}x{Screen.height}";
+            Debug.Log("HordeBench: " + b.Last);
+        }
+    }
+}

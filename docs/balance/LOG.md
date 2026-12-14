@@ -177,3 +177,34 @@ Logs: `D:/Projects/se_scratch/balance3/` (ab-mix-*-final1.log, ab-normal-after-3
   action modules: not a contained change; trucks still drive through drawn ruins); combat once per 2-tick step (fire
   slots are `(tickN + id) % 3` per tick and projectiles resolve per tick, so halving the passes changes who fires when:
   not safe without a redesign).
+
+## 2026-12-14 — 0.9.0: trench protection (fieldcraft)
+
+User: "give trenches better protection"; trench cover was weak, especially against artillery. Before, a squad in a
+finished trench had .43 cover from the front, .27 from behind and .21 against any arcing blast, and every heavy shell
+took 13 of a section's 100 hp (four mortar teams levelled a line in seconds, after which the squads were in the open).
+
+- **Now (`TRENCH` in `actionCombat.js`):** small arms and machine guns .66 front / .32 behind; heavy direct fire (tank HE,
+  field guns, autocannon, rockets) .48 / .26; arcing blasts (mortar, howitzer, bombs) .68 unless the shell drops straight
+  into the bay (a direct hit: 15 % per shell and squad, bombs 22 %, deterministic hash, no rng draw), then .10; grenades
+  .12, flame .04 (any weapon key starting `flame` or with `flame: true`), strategic warhead .21 as before. Suppression on
+  a squad holding a trench is halved (not from grenades or flame), and a shelled squad in a trench no longer scatters
+  out of it (`infantryBehaviour.onBlastNear`). Shell wear per section: mortar 5, howitzer 8, bombs 12 (others 13).
+- **Harness:** `node tools/trench-sim.mjs 4` — 14 rifle squads hold a line (trench or the same open ground) against an
+  equal-value attacker that attack-moves on them for 90 s (defenders hold). Runs with no contact are left out. Note: the
+  harness disables `checkVictory`; with no headquarters both sides are eliminated at 58 s (combat-sim.mjs has the same
+  cut-off for fights longer than that).
+
+| Attacker (equal value) vs 14 rifle squads | Open: dmg/hit, defenders kept | Trench before: dmg/hit, kept | Trench after: dmg/hit, kept |
+|---|---|---|---|
+| 14 rifle squads | 6.7, 0 % (attackers win 4/4) | 4.0, 15 % (attackers keep 22 %) | 2.6, 49 % (attackers keep 12 %; 1 defender win) |
+| 6 armoured cars (MG) | 13.3, 10 % | 9.5, 10 % | 6.0, 13 % (attackers keep 79 %, was 87 %) |
+| 2 tanks (HE + coax) | 14.5, 20 % | 14.8, 11 % | 11.9, 15 % |
+| 4 mortar teams | 8.9, 46 % | 8.6, 53 % | 3.7, 62 % |
+| 2 SP artillery | 20.6, 16 % | 21.7, 8 % | 10.0, 33 % |
+| 23 militia with rifle grenades | 5.5, 5 % | 5.4, 0 % | 4.9, 1 % (the counter: unchanged) |
+
+Damage to the defenders per second (the whole fight): rifles 14.3 → 9.0, MG 19.5 → 15.3, tanks 14.9 → 14.3, mortars
+7.9 → 6.4, artillery 16.4 → 11.2, grenades 20.8 → 21.6. An equal-value infantry assault on a held trench now fails; it
+takes the counters (grenades, flame, tanks at close range, massed artillery over time) or a flank. Tests:
+`test/trench-protection-2026-12-14.test.js`; the 84 combat, fieldworks, squad and behaviour tests still pass.

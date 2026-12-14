@@ -68,7 +68,8 @@ namespace SE.Runtime.App
             var buildings = new List<BuildingRecord>();
             BuildingRecord Record(string type, BaseParcel p, int id) => new BuildingRecord
             { Id = id, City = 1, Slot = p.Id, Type = type, Tile = p.Tile, Owner = 0, Hp = 100, Done = true, Active = true,
-                Progress = 100, Tier = 2, Era = 1, Level = 1, HasPosition = true, HasYaw = true, X = p.X, Z = p.Z, Yaw = p.Yaw };
+                Progress = 100, Tier = 2, Era = 1, Level = 1, HasPosition = true, HasYaw = true, X = p.X, Z = p.Z,
+                Yaw = SE.Runtime.Cities.CityRenderer.ExitsOutward(type) ? p.Yaw + Mathf.PI : p.Yaw };   // 0.9.0: troop producers face outwards
             buildings.Add(Record("town", parcels[0], 1000));
             string[] types = { "depot", "motor_works", "barracks", null, "power_plant", "airfield", "heavy_weapons", null };
             for (int i = 0; i < 8; i++)

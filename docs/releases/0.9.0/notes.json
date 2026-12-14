@@ -1,0 +1,142 @@
+{
+  "schema": 1,
+  "version": "0.9.0",
+  "date": "2026-12-14",
+  "draft": false,
+  "title": "The horde rises",
+  "summary": "The Blight is now a true horde: thousands of weaker creatures that grow every wave, with no army limit for you, a kill bounty, Flame Squads and barbed wire. Trenches protect far better, drag previews show which way troops and trenches will face, and the build panel puts upgrades on the left and units on the right. Also in: a greyed fog of war, crash fixes, outposts as forward bases and smarter AI.",
+  "since": {
+    "version": "0.8.0",
+    "commit": "eeb8971"
+  },
+  "sections": [
+    {
+      "heading": "Crash fixes",
+      "category": "fixes",
+      "blocks": [
+        {
+          "type": "bullets",
+          "items": [
+            "Fixed a crash in long battles (Blight included): an order line from units just off the bottom of the screen could stretch millions of pixels and run the game out of memory. Every on-screen marker, ring and line is now range-checked and clipped to the screen.",
+            "A nuke's mushroom cloud can no longer overload a weaker graphics card: when it fills much of the screen, or frames run long, it renders with fewer, longer steps instead of risking a driver reset.",
+            "Fixed an error that repeated every frame while units held an attack order on a target."
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Visual and interface fixes",
+      "category": "visuals",
+      "blocks": [
+        {
+          "type": "bullets",
+          "items": [
+            "Infantry teams are easier to tell apart: the team patch on top of the helmet covers most of the crown, so red and blue soldiers read at a glance at battle zoom.",
+            "Storms are lighter at battle zoom: still grey, cool and wet, but no longer close to night.",
+            "The open sea no longer shows a blocky white pattern at operational zoom; whitecaps are softer and fade into an even foam tint further out.",
+            "Field defences look less toy-like: no bright green squares on bunker roofs and berms, a weathered roof mark instead of a bright team square, and grey pad rings instead of team-coloured ones.",
+            "Outposts look like small forward bases that grow with each tier: HESCO walls, a command post, MG pits then bastions, tents, a jeep, supply dumps and a comms or radar mast, on a gravel yard with lanes to their plot buildings. A destroyed outpost leaves a ruin.",
+            "Bridge railings no longer break at the joints on curved bridges.",
+            "A nuclear blast's base surge now rolls over hills and down slopes instead of reading as a flat ring cut off by the terrain.",
+            "Soldiers switch from a walk to a run a little earlier, so they no longer scurry with a hurried walk just below running speed.",
+            "Blight Versus team chips say \"1 kill\", not \"1 kills\".",
+            "Fog of war is now a greyed map, as in Halo Wars: the whole land, roads and towns show from the start, dimmed and desaturated outside your sight. Places you have scouted keep what you last saw; enemy troops stay hidden.",
+            "Your troops have a faint ring under them again, in your team colour (allies in a muted tint), at every battle zoom. It is much lighter than the selection ring and fades out at strategic zoom; enemies get none.",
+            "In the lobby, the match code no longer overlaps the Teams and Free for all format buttons."
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Blight",
+      "category": "gameplay",
+      "blocks": [
+        {
+          "type": "bullets",
+          "items": [
+            "The Blight is a true horde now: each wave is hundreds, later thousands, of weak creatures that move in packs, and every wave brings more of them. A crawler dies to a few rifle shots; the danger is the numbers.",
+            "Creatures no longer grow tougher over a match or turn elite. Instead each wave is bigger, and from wave 3 brings more spitters, maulers and Broodsacs, plus a few specials: leapers, bloaters and screamers.",
+            "Packs merge as they meet and split when they grow too big or get stuck. Crawler packs pile up against walls and climb over them, so a wall holds them for a while, not forever.",
+            "Broodsacs are new: slow, fat creatures that burst into six crawlers each when they die.",
+            "Your weapons work on packs: a rifle burst kills up to 3 bodies, a machine gun up to 6, and shells and rockets kill every body inside the blast. Tanks crush creatures they drive through, though a thick pack slows them.",
+            "New Flame Squad (Barracks, Tier I): six soldiers with flamethrowers that sweep a cone, burning several packs at once and setting the ground alight for a few seconds. Packs will not walk into the fire.",
+            "New Barbed Wire field defence: cheap, does not block your own troops, and slows Blight packs to half speed as they cross it. The swarm wears it down over time.",
+            "No army limit in Blight matches (Survival, Holdout, Purge and Versus): build as many units as you can pay for. Outbreak matches keep the normal limits.",
+            "Every Blight creature you kill pays a small bounty in materials, so holding a killing ground pays for the next defences.",
+            "When the horde gets very large, packs grow bigger instead of the game slowing down, so huge waves stay smooth.",
+            "Every creature in a pack is drawn: packs move as a jostling mob, the ones nearest your fire fall and lie twitching before they sink, wall piles stack up the wall and climbers scramble over. Far off, the swarm becomes a dark moving mass.",
+            "Leapers, bloaters, screamers and the Colossus glow with a coloured outline and ring. Flame Squad soldiers carry flamethrowers and twin fuel tanks, their jets roll out in balls of fire, burning ground flickers, and Barbed Wire has its own coiled model.",
+            "AI allies fight the Blight better: they train Flame Squads, string wire and build works across the approach the next wave takes, and hold that front when it comes.",
+            "Fixed saved Blight matches that could load without the horde: restoring a save now keeps the wave, the horde and every pack."
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "AI opponents and victory",
+      "category": "gameplay",
+      "blocks": [
+        {
+          "type": "bullets",
+          "items": [
+            "The Decisive Domination win condition is gone: a domination match now ends when every rival headquarters has fallen (or one side holds most of the bases), and AI opponents push to finish matches instead of waiting for a countdown.",
+            "AI opponents dig trench networks on their defensive fronts: zig-zag fire lines facing the threat, linked back to their bunkers and turrets on Hard and up, and they put spare infantry into them.",
+            "Relaxed AI is gentler: it expands slowly (its first new base from minute 6, then one every five minutes), builds up more slowly and no longer all-ins early, so it reads as a learning opponent rather than a rusher.",
+            "AI armies fight smarter: troops already in a firefight are no longer pulled back into marching order, contested settlements are taken with most of the army, and a lone scout at a base no longer calls the whole army home.",
+            "AI economy fixes: the AI saves for the headquarters of every settlement it holds and keeps saving for the next tier while fending off raids, and it no longer buys anti-tank squads to answer a scout buggy."
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Bases",
+      "category": "gameplay",
+      "blocks": [
+        {
+          "type": "bullets",
+          "items": [
+            "Barracks, Vehicle Works, Heavy Weapons, Airfields and Systems Labs now face outwards: their doors open away from the headquarters, so new troops roll out toward the front instead of into the middle of your base.",
+            "The pad's hazard threshold now sits under those doors, and from Tier 2 the barrier wall behind a production building opens into a gate so new troops can drive straight out.",
+            "Building levels read at a glance: gold rank chevrons, one per level, on the building's icon in the selection card and base wheel, and on a plaque on the building itself (its roof, or the apron in front of its doors)."
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Orders and fieldworks",
+      "category": "gameplay",
+      "blocks": [
+        {
+          "type": "bullets",
+          "items": [
+            "Trenches are much harder to take: troops holding one shrug off most rifle and machine-gun fire from the front, take far less from mortars, artillery and bombs unless a shell lands right in the trench, and stay put under shelling instead of scattering.",
+            "Grenades, flamethrowers, a direct hit from heavy guns and attacks from behind are still the way to clear a trench, and shells wear trench sections down more slowly.",
+            "Dragging a battle line now shows clearly which way your troops will face: soft chevrons in front of the line, a larger arrow at its middle, and a small marker with a facing pip where each squad or vehicle will stand. F flips it.",
+            "Drawing a trench shows its fire side: a raised parapet edge with arrows pointing towards the enemy, plus markers for where the trench starts and ends. Press F while drawing to turn the fire side round."
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Interface",
+      "category": "interface",
+      "blocks": [
+        {
+          "type": "bullets",
+          "items": [
+            "Selecting a building now shows a Halo Wars-style command panel: upgrades on the left, units on the right, each unit beside its own upgrade, always in the same places. Every tile shows its icon, cost, key, queue count and progress.",
+            "Locked panel tiles dim with a lock and say why on hover (for example \"Requires Tier II\"). Hover the panel and press a digit to use the same key as the wheel; right-click a unit removes one from its queue.",
+            "Building and base wheels follow the same layout: units down the right half, each unit's upgrade at the same height on the left, the building's own upgrade on top.",
+            "An upgrade at its maximum level disappears from the wheel and the panel instead of staying as a greyed button.",
+            "Settings â€º Interface has two new switches: rings under friendly units (on by default) and rings under enemy units (off by default, a faint muted tint). They cover every battle zoom, including the team rings when zoomed out.",
+            "Blight: a Flame Squad button at the Barracks and Barbed Wire on the build wheel, each with its own icon. In Blight matches the unit counter shows your army size with no maximum.",
+            "The Production tile on the command panel lists the queue controls on hover: Shift queues five, Ctrl repeats, right-click cancels, Alt+right-click sets priority and Ctrl+right-click pauses.",
+            "Hover a selected unit type to see what it beats and loses to and its armour by facing; Flame Squads and engineers now have this too.",
+            "Fixed an error that could repeat every frame while the interface was hidden with F10."
+          ]
+        }
+      ]
+    }
+  ],
+  "fixes": []
+}

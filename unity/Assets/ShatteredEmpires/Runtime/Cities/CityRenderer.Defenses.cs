@@ -26,6 +26,7 @@ namespace SE.Runtime.Cities
         {
             public Part Body;
             public string Layout, Head;
+            public bool StagedOnly;   // the staged model is the whole body (no Def_ body under it, also on the construction site)
             public TurretKind Kind;
             public bool Levelled;          // heads come in three upgrade levels (Def_*_head1..3)
             public float Ring;             // radius of the level 2/3 blast-block ring (0: none)
@@ -47,6 +48,8 @@ namespace SE.Runtime.Cities
             ["sensor_post"] = new DefenseKind { Body = Part.DefSensor, Layout = "sensor_post", Ring = .27f },
             ["artillery_post"] = new DefenseKind { Body = Part.DefArtilleryBase, Layout = "artillery_post", Head = "Def_artillery_head", Kind = TurretKind.Artillery, Ring = .47f },
             ["repair_point"] = new DefenseKind { Body = Part.DefRepair, Layout = "repair_point" },
+            // blight-client 2026-12-14: barbed wire (server ACTION_BUILDINGS.wire, passable): staged Bld_wire_s0..s3 (tools/blender/build_wire.py), no layout walls
+            ["wire"] = new DefenseKind { Body = Part.DefBarricade, Layout = "wire", StagedOnly = true },
         };
 
         sealed class TurretMount
@@ -156,7 +159,9 @@ namespace SE.Runtime.Cities
             float prog = Mathf.Clamp01(b.Progress / 100f);
             float ground = DefenseDatum(cx, cz, kind.Ring > 0 ? kind.Ring * .55f : .2f);
             float memory = b.Memory ? .6f : 1f;
-            Put(kind.Body, new float3(cx, ground, cz), yaw, new float3(1, math.max(.2f, prog), 1), new float3(.86f, .84f, .80f) * memory);
+            // wire: the wire itself (stage s0) going up, not a raw concrete body
+            if (kind.StagedOnly && HasStaged(b.Type)) PutStaged(b.Type, 0, new float3(cx, ground, cz), yaw, new float3(1, math.max(.2f, prog), 1), new float3(1) * memory);
+            else Put(kind.Body, new float3(cx, ground, cz), yaw, new float3(1, math.max(.2f, prog), 1), new float3(.86f, .84f, .80f) * memory);
             // scaffold posts and a timber stack round the work, the team's survey tape on the posts
             float r = kind.Ring > 0 ? kind.Ring * .62f : .2f;
             var timber = new float3(.55f, .44f, .30f) * memory;
@@ -186,7 +191,7 @@ namespace SE.Runtime.Cities
             string staged = StagedKey(b.Type, outpost ? level : 1);
             if (staged != null) PutStaged(staged, c.Stage, new float3(c.X, c.GroundY, c.Z), c.Yaw, new float3(1), c.Tint);
             if (outpost && b.Id >= 0 && b.Tile >= 0) outpostSpots[b.Tile] = new float4(c.X, c.Z, c.Yaw, level);   // its ruin's place
-            else Put(kind.Body, new float3(c.X, c.GroundY, c.Z), c.Yaw, new float3(1), c.Tint);
+            else if (!(kind.StagedOnly && staged != null)) Put(kind.Body, new float3(c.X, c.GroundY, c.Z), c.Yaw, new float3(1), c.Tint);
             math.sincos(c.Yaw, out float sn, out float cs);
             float3 Map(float3 at) => new float3(c.X + at.x * cs + at.z * sn, c.GroundY + at.y, c.Z - at.x * sn + at.z * cs);
             var team = c.Civ * c.Tint;

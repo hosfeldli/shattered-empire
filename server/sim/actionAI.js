@@ -4,13 +4,13 @@ import { ACTION_BUILDINGS, ACTION_UNITS, MISSILE_PROJECT, TIERS, trainsAt } from
 import { aiOutpost, aiUpgrades } from './actionAIUpgrades.js';   // 2026-11-20 per-building upgrades and outposts (BASE_MENU_REWORK.md §8)
 import { advanceBase, armyCapacity, canPay, construct, constructDefense, demolish, establish, facilitiesAt, fieldCost, fortifyBase, headquarters, openSlots, train,
   upgradeBuilding, settlementCost } from './actionBases.js';
-import { productionCommitment, queuedCount } from './actionProduction.js';
+import { aiArmyLimit, productionCommitment, queuedCount } from './actionProduction.js';
 import { centerOf, distance, tileAt } from './actionNavigation.js';
 import { GROUP_ROUTE } from './actionOrders.js';
 import { aiOrders, bridgeToward, canReach, cutOff, enemyGrid, moveGroup, knownDefences, leavePicket, managePickets, nearAny, needsOrder, picketIds, runOperation, secureSite,
   strategicProgram } from './actionAIOps.js';
 import { aiEmergencyWorks, aiWorks } from './actionAIWorks.js';
-import { laneHold } from './horde.js';   // Blight lane maps: where to hold for the coming wave (2026-12-13, blight maps)
+import { blightFront, laneHold } from './horde.js';   // Blight lane maps: where to hold for the coming wave (2026-12-13, blight maps)
 import { aiTactics, battleForce } from './actionAITactics.js';   // round 3 (2026-12-13): flanks, support for pinned squads, pull-backs
 
 const force = (u) => ACTION_UNITS[u.type].atk * Math.max(.25, u.hp / u.maxHp);
@@ -154,7 +154,8 @@ function buildArmy(game, civ, bases, own, observed, p) {
       advanceBase(game, civ, s);
   }
   const cap = armyCapacity(game, civ);
-  if (cap.limit <= cap.used + cap.queued) return;
+  // blight round 2 (2026-12-14): in a no-limit Blight match the AI still plans to an era army size (aiArmyLimit)
+  if (aiArmyLimit(game, civ, cap) <= cap.used + cap.queued) return;
   // Saving for a new headquarters or the next tier never starves the army below its floor (which grows
   // with the match), so the AI keeps fielding troops instead of banking materials for minutes at a time.
   const belowFloor = own.length < armyFloor(game);
@@ -220,6 +221,8 @@ function buildArmy(game, civ, bases, own, observed, p) {
   if (game.horde) {
     if (highest >= 2 && count('sp_artillery') < own.length / 8) preferred.push('sp_artillery');
     if (highest >= 2 && count('tank') + count('mech_infantry') + count('autonomous_tank') < own.length / 5) preferred.push('mech_infantry', 'tank');
+    // blight round 2 (2026-12-14): a Flame Squad per seven units, from Tier I (cone fire and burning ground hold a gap)
+    if (count('flame_squad') < own.length / 7) preferred.push('flame_squad');
   }
   const airPick = airChoice(own, count, airSeen, highest);
   const pick = compositionPick(own, count, highest, civ.personality);
@@ -326,7 +329,8 @@ function blightStep(game, civ, owned, enemy, home, p) {
   // ---- hold the base during a wave ----
   // Blight lane maps (2026-12-13): hold just inside the gate the wave comes through (from the last 15 s of the breather,
   // when the gate is announced), not on the headquarters, so the swarm meets the army in the chokepoint
-  const lane = coop ? laneHold(game, home) : null;
+  // blight round 2 (2026-12-14): on maps without lanes, the front toward the nearest hive (horde.blightFront)
+  const lane = coop ? laneHold(game, home) || blightFront(game, home) : null;
   if (wave || (lane && h.phaseEnd - game.time < 15)) {
     const hold = lane || home;
     const ground = owned.filter((u) => !ACTION_UNITS[u.type].air && !u.inside && !striking.has(u.id) && ACTION_UNITS[u.type].weapon);
@@ -372,7 +376,8 @@ function blightStep(game, civ, owned, enemy, home, p) {
  * reserve stays for the army); a slot whose structure was lost is built again. True when it ordered one. Inside the ring of influence first:
  * a slot outside it steps back toward the base before it pays the surcharge.
  */
-const GATE_WORKS = [['bunker', 0, 1.2], ['barricade', -1.7, 2.4], ['barricade', 1.7, 2.4], ['city_turret', -2.8, .2], ['city_turret', 2.8, .2],
+// blight round 2 (2026-12-14): wire in front of the barricades (cheap; packs cross it at half speed under the guns)
+const GATE_WORKS = [['bunker', 0, 1.2], ['wire', 0, 4.4], ['barricade', -1.7, 2.4], ['barricade', 1.7, 2.4], ['wire', -1.7, 4.2], ['wire', 1.7, 4.2], ['city_turret', -2.8, .2], ['city_turret', 2.8, .2],
   ['turret', 0, -.6], ['bunker', -2.2, -1.6], ['bunker', 2.2, -1.6], ['barricade', 0, 3.4], ['artillery_post', 0, -4.5]];
 export function fortifyGate(game, civ, p, hold, reserve = 150) {
   const yaw = Math.atan2(hold.ox, hold.oz);

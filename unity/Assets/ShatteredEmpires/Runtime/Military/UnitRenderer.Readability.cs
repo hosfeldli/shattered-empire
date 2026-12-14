@@ -31,10 +31,12 @@ namespace SE.Runtime.Military
         /// weight, fading out toward strategic zoom where the badges take over. Enemies keep no always-on ring.
         /// </summary>
         public static bool FriendlyRings = true;
-        const float FriendlyRingAlpha = .15f, AllyRingAlpha = .11f;
+        /// <summary>0.9.0 (Settings › Interface, off by default): the same subtle ring under enemy ground units, in a muted enemy tint.</summary>
+        public static bool EnemyRings;
+        const float FriendlyRingAlpha = .15f, AllyRingAlpha = .11f, EnemyRingAlpha = .12f;
 
         // team overlay (helmet / cap and shoulder pads) per rig role, drawn with the same baked animation frame
-        readonly InstanceBatch[] soldierTeam = new InstanceBatch[7];
+        readonly InstanceBatch[] soldierTeam = new InstanceBatch[8];
         // floating role glyphs: billboarded plates, no shadows
         InstanceBatch glyphs;
         byte[] menMax = new byte[0];
@@ -211,8 +213,9 @@ namespace SE.Runtime.Military
             if (subtle)
             {
                 float fade = Mathf.Clamp01((StrategicDistance - camDist) / 10f);
-                float a = Mathf.Max(friend == 1 ? FriendlyRingAlpha : AllyRingAlpha, camDist >= TeamRingDistance ? teamAlpha : 0f) * fade;
-                var tint = friend == 1 ? colour.xyz : math.lerp(colour.xyz, new float3(.62f, .64f, .6f), .45f);
+                float a = Mathf.Max(friend == 1 ? FriendlyRingAlpha : friend == 3 ? EnemyRingAlpha : AllyRingAlpha, camDist >= TeamRingDistance ? teamAlpha : 0f) * fade;
+                // an enemy's ring (friend 3, optional): its colour pulled toward a dull brick red, so it reads as hostile without shouting
+                var tint = friend == 1 ? colour.xyz : friend == 3 ? math.lerp(colour.xyz, new float3(.62f, .36f, .32f), .5f) : math.lerp(colour.xyz, new float3(.62f, .64f, .6f), .45f);
                 colour = new float4(tint, a);
             }
             // a wide (squad) ring uses the thin band, the same line weight as a vehicle's ring

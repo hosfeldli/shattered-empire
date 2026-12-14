@@ -29,6 +29,7 @@ Shader "SE/HordeLit"
         _Still ("Rooted (hive: no gait or heading motion)", Float) = 0
         _Gloss ("Wet gloss", Range(0, 1)) = .45
         _Windup ("Telegraph pose: crouch, swell, pitch (+ forward)", Vector) = (.1, .05, .1, 0)
+        _Accent ("Special rim colour (rgb) and strength (a)", Vector) = (0, 0, 0, 0)
     }
     SubShader
     {
@@ -42,13 +43,16 @@ Shader "SE/HordeLit"
             float4 posYaw;   // xyz world position (feet), w Unity yaw (radians)
             float4 motion;   // x scale, y gait phase (radians), z moving 0..1, w seed
             float4 events;   // x strike time, y rise time, z elite level, w health 0..1
-            float4 extra;    // x engaged (1/0), y wind-up start time, z wind-up seconds (0: none), w frenzied until (time)
+            float4 extra;    // x engaged (1/0), or < 0 a dead pack body (died at -x - 1); y wind-up start time, z wind-up seconds (0: none), w frenzied until (time)
         };
+        // pack bodies (HordeRenderer.Packs, 2026-12-14): motion.z > 1 is a body climbing a wall pile, pitched nose-up by
+        // (motion.z - 1) radians with its legs scrabbling; extra.x < 0 a dead body: it spasms, topples onto its side or
+        // back (by seed), curls its legs, lies still, and after CorpseLie seconds sinks into the ground
         StructuredBuffer<HordeInstance> _Horde;
         float _HordeTime;
         float _LegStride, _LegLift, _Bob, _Twitch, _JerkAmp, _JerkRate, _SacAmp, _SacRate, _Breathe, _BreatheRate;
         float _Tremor, _Sway, _Jaw, _Still, _Gloss;
-        float4 _ArmPivot, _Windup;
+        float4 _ArmPivot, _Windup, _Accent;
 
         uint SE_Pcg(uint v)
         {
@@ -93,10 +97,19 @@ Shader "SE/HordeLit"
             HordeInstance h = _Horde[id];
             float T = _HordeTime;
             float scale = h.motion.x, phase = h.motion.y, moving = h.motion.z, seed = h.motion.w;
+            float climb = max(0, moving - 1);
+            moving = min(moving, 1);
             float elite = h.events.z, health = h.events.w;
             float lungeK = h.extra.x > .5 ? 1.0 : .6;
             float region = floor(uv.x + .001), ph = frac(uv.x + .001), w = saturate(uv.y);
             float still = _Still;
+            // death: fall over (0.5 s), death throes in the legs (2 s), lie, sink
+            float dead = h.extra.x < -.5 ? 1.0 : 0.0;
+            float deadT = dead > 0 ? T - (-h.extra.x - 1) : 0;
+            float fall = dead * smoothstep(0, .5, deadT);
+            float throes = dead * saturate(1 - deadT / 2.2);
+            float sinkDead = dead * saturate((deadT - 7) / 2.5);
+            still = max(still, fall);
 
             // strike: rear back for a quarter second, then slam forward and down
             float st = (T - h.events.x) / .55;
@@ -119,6 +132,11 @@ Shader "SE/HordeLit"
                 p.z += w * (_LegStride * sin(a) * moving + idle * _LegStride * .35);
                 p.y += w * (_LegLift * max(0, cos(a)) * moving + abs(idle) * _LegLift * .5);
                 p.x += sign(p.x) * w * slam * .06;
+                // dead: legs curl in toward the body, kicking while the throes last
+                float kick = SE_VNoise(T * 14 + ph * 9, seed + ph) * throes;
+                p.x *= 1 - w * fall * .45;
+                p.y += w * fall * (.18 + kick * .12);
+                p.z += w * kick * .1;
             }
             else if (region == 2)   // arms: swing about the shoulder, raised overhead in the rear-back, clubbed down in the slam
             {
@@ -177,6 +195,13 @@ Shader "SE/HordeLit"
             float since = frac(jt) / max(_JerkRate, .01);
             float jerk = (SE_Hash(floor(jt) + seed * 101) - .5) * _JerkAmp * exp(-since * 7);
             float yaw = h.posYaw.w + (SE_VNoise(T * 9, seed) * _Twitch * (1 + frenzy * 1.5) + jerk + quiver * .1) * mobile;
+            // climbing a pile: nose up the wall (the rotation pivots near the rear feet, so the body leans onto the pile)
+            pitch -= climb;
+            // dead: onto the side (or the back, by seed), a little settle, then down into the ground
+            float fallSide = SE_Hash(seed * 17 + 3) > .5 ? 1 : -1;
+            float flip = SE_Hash(seed * 29 + 1) > .78 ? 2.6 : 1.45;
+            roll += fallSide * flip * fall + throes * SE_VNoise(T * 9, seed + 4) * .15;
+            p.y += fall * .12 * (flip > 2 ? 2.2 : 1) - sinkDead * .9;
             p = SE_RotY(SE_RotX(SE_RotZ(p, roll), pitch), yaw);
             n = SE_RotY(SE_RotX(SE_RotZ(n, roll), pitch), yaw);
             positionWS = h.posYaw.xyz + p * scale;
@@ -191,7 +216,10 @@ Shader "SE/HordeLit"
             eliteGlow += frenzy * (.2 + .2 * sin(T * 14 + seed)) + wk * (.35 + .35 * sin(T * 22 + seed));
             glow = saturate(1 - vcolor.a);
             float throb = .55 + .45 * sin(T * 3.2 + seed * 7 + ph * 6.2832);
-            color = float4(SE_BlightGrade(vcolor.rgb, saturate(1 - vcolor.a)) * tint,eliteGlow + glow * (.6 + .9 * throb + rear * 1.5));
+            // the dead darken, wet and still; their glow goes out
+            tint *= 1 - fall * .35;
+            glow *= 1 - fall * .85;
+            color = float4(SE_BlightGrade(vcolor.rgb, saturate(1 - vcolor.a)) * tint, (eliteGlow + glow * (.6 + .9 * throb + rear * 1.5)) * (1 - fall * .9));
         }
         ENDHLSL
 
@@ -245,6 +273,8 @@ Shader "SE/HordeLit"
                 half rim = pow(1.0h - saturate(dot(n, viewDir)), 3.0h);
                 // plus a faint sour-green edge independent of the (now dark) albedo, so silhouettes hold on dark ground
                 color += (albedo * half3(.55h, .7h, .3h) * .35h + half3(.05h, .07h, .015h)) * rim * (.4h + .6h * sun.shadowAttenuation);
+                // specials (Leaper, Bloater, Screamer, Colossus): a coloured rim, pulsing, so they read out of the swarm
+                color += (half3)_Accent.rgb * (half)_Accent.a * (rim * 1.6h + .06h) * (.75h + .25h * (half)sin(_HordeTime * 4.0));
                 if (any(isnan(color)) || any(isinf(color))) color = albedo * .35h;
                 color = clamp(color, 0, 10.0h);
                 return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), 1);

@@ -14,7 +14,7 @@
 // (fall back, scatter) is rare and goes through the per-tick routing budget (budgetRoute). No allocation except the goal
 // object of a new manoeuvre.
 import { ACTION_UNITS } from './actionDefinitions.js';
-import { dxBetween, distance, tileAt, wrapX } from './actionNavigation.js';
+import { dxBetween, distance, tileAt, trenchPosition, wrapX } from './actionNavigation.js';
 import { budgetRoute, DEFERRED } from './actionOrders.js';
 import { menOf, suppress, suppressionOf } from './actionUpgrades.js';
 import { POSTURE, setPosture, SUPP_LEVELS } from './behaviour.js';
@@ -194,7 +194,8 @@ export function onBlastNear(game, u, aim, radius, source) {
   // suppressed and shaken but stays on its feet (the client shows heads down and flinches). A prone squad stays down.
   if (distance(aim, u) <= radius * P.diveReach[0] + P.diveReach[1] && u.posture !== POSTURE.PRONE) setPosture(game, u, POSTURE.DIVE, P.diveHold);
   const def = ACTION_UNITS[u.type];
-  if (u.shellCount >= P.scatter.blasts && !u.braced && u.mode !== 'move' && (u.scatterReady || 0) <= time && def?.men > 1) {
+  // 2026-12-14 (fieldcraft): a squad holding a trench hugs its bottom under shellfire instead of scattering out of it
+  if (u.shellCount >= P.scatter.blasts && !u.braced && u.mode !== 'move' && (u.scatterReady || 0) <= time && def?.men > 1 && !trenchPosition(game, u, u.owner, .13)) {
     u.scatterReady = time + P.scatter.cooldown;
     if (fallBack(game, u, def, aim, P.scatter.distance, true, 6)) { u.shellCount = 0; u.postureUntil = 0; setPosture(game, u, POSTURE.RUSH, 1); }
   }

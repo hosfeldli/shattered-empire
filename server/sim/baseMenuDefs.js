@@ -23,6 +23,9 @@ export const UNIT_UPGRADE_LINES = {
     desc: 'Heavier shells: a wider blast that pins down the squads it catches.' },
   special_forces: { name: 'Body Armour', kit: KIT.armour, mech: 'armour', t: [{ small: .8, supp: .6 }, { small: .7, supp: .45 }, { small: .6, supp: .3 }],
     desc: 'Plate carriers: less small-arms damage, and far less suppression, so they keep firing under fire.' },
+  // 2026-12-14 (Blight horde rework, blight-server): the Flame Squad's line
+  flame_squad: { name: 'Fireproof Suits', kit: KIT.armour, mech: 'armour', t: [{ small: .85, supp: .7 }, { small: .75, supp: .55 }, { small: .65, supp: .4 }],
+    desc: 'Heavy fireproof suits: less small-arms damage and less suppression, so the flamers keep burning under fire.' },
   armored_car: { name: 'Smoke Launchers', kit: KIT.smoke, mech: 'smoke', t: [{ cooldown: 45, seconds: 7, wide: 0 }, { cooldown: 35, seconds: 9, wide: 0 }, { cooldown: 25, seconds: 11, wide: 1 }],
     desc: 'When badly hit it fires a smoke screen that hides it and blocks enemy sight through it.' },
   mech_infantry: { name: 'Turbo Diesel', kit: KIT.exhaust, mech: 'sprint', t: [{ mult: 1.35, seconds: 6, cooldown: 24 }, { mult: 1.45, seconds: 6, cooldown: 20 }, { mult: 1.55, seconds: 6, cooldown: 16 }],

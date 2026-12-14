@@ -266,7 +266,7 @@ namespace SE.Runtime.Cities
         }
 
         /// <summary>A built socket's own ground: a rounded pad by type, a light kerb, an accent rim, team corner arcs, hazard threshold.</summary>
-        void SocketPad(float2 center, float yaw, float w, float d, string type, float3 team, float memory, float alt)
+        void SocketPad(float2 center, float yaw, float w, float d, string type, float3 team, float memory, float alt, bool outward = false)
         {
             float3 padColor; SurfaceKind padKind;
             switch (type)
@@ -285,12 +285,14 @@ namespace SE.Runtime.Cities
             // neon pink / yellow / teal rims and the team corner arcs made the base read toy-like)
             if (FacilityAccent(type, out var accent))
                 GroundRoundOutline(center, yaw, pw - .056f, pd - .056f, Round - .028f, .012f, -.0020f - alt, math.lerp(accent, new float3(.60f, .59f, .55f), .72f) * memory, Yard(SurfaceKind.Plain));
-            // hazard stripes across the threshold the causeway meets (the socket's front faces the HQ): worn paint
-            const int Stripes = 7;
+            // hazard stripes across the threshold the causeway meets (the socket's front faces the HQ): worn paint. 0.9.0: a
+            // troop producer faces outwards, so its threshold (wider, under the doors and bays) is on the pad's outer edge
+            int Stripes = outward ? 13 : 7;
+            float edge = outward ? -(d * .5f - .01f) : d * .5f - .01f;
             for (int k = 0; k < Stripes; k++)
             {
                 float x = (k - (Stripes - 1) * .5f) * .042f;
-                GroundRect(center, yaw, x, d * .5f - .01f, .036f, .035f, .0008f - alt, (k % 2 == 0 ? math.lerp(Hazard, new float3(.55f, .52f, .44f), .35f) : PaintDark) * memory, Yard(SurfaceKind.Plain));
+                GroundRect(center, yaw, x, edge, .036f, .035f, .0008f - alt, (k % 2 == 0 ? math.lerp(Hazard, new float3(.55f, .52f, .44f), .35f) : PaintDark) * memory, Yard(SurfaceKind.Plain));
             }
         }
 
@@ -331,12 +333,16 @@ namespace SE.Runtime.Cities
         }
 
         /// <summary>Tier 2: barrier blocks behind the socket. Tier 3: a T-wall run with a team band and a watch tower.</summary>
-        void SocketWall(float2 center, float yaw, float w, float d, int tier, float3 team, float memory, float glow, int index)
+        void SocketWall(float2 center, float yaw, float w, float d, int tier, float3 team, float memory, float glow, int index, bool gate = false)
         {
             math.sincos(yaw, out float sn, out float cs);
             var forward = new float2(sn, cs); var right = new float2(cs, -sn);
             var line = center - forward * (d * .5f + .15f);
             float span = w + .12f;
+            // 0.9.0: behind a troop producer (doors outwards) the wall opens into a gate: only its two end pieces stand,
+            // so units leaving the doors walk out through the gap (the server knows no wall here)
+            const float GateEnd = .2f;
+            bool InGate(float t) => gate && math.abs(t) < span * .5f - GateEnd;
             var stone = new float3(.55f, .545f, .51f) * memory;   // base-art: weathered
             var band = math.lerp(team, new float3(.5f, .5f, .47f), .4f);   // a painted team band, unlit (was glowing)
             if (tier == 2)
@@ -344,6 +350,7 @@ namespace SE.Runtime.Cities
                 int blocks = Mathf.Max(3, Mathf.FloorToInt(span / .12f));
                 for (int k = 0; k < blocks; k++)
                 {
+                    if (InGate(((k + .5f) / blocks - .5f) * span)) continue;
                     var at = line + right * ((k + .5f) / blocks - .5f) * span;
                     Put(Part.Concrete, new float3(at.x, Ground(at.x, at.y) - .01f, at.y), yaw, new float3(.10f, .05f, .035f), stone);
                 }
@@ -351,6 +358,21 @@ namespace SE.Runtime.Cities
             }
             bool authoredWall = AuthoredMesh(Part.DefWall, null) != null;
             int panels = Mathf.Max(2, Mathf.FloorToInt(span / .26f));
+            if (gate)
+            {
+                // the two end pieces of a gated wall, each GateEnd long, and hazard-striped gate posts at the opening
+                for (int e = -1; e <= 1; e += 2)
+                {
+                    var at = line + right * e * (span * .5f - GateEnd * .5f);
+                    float y = Ground(at.x, at.y) - .015f;
+                    Put(Part.Concrete, new float3(at.x, y, at.y), yaw, new float3(GateEnd - .01f, .10f, .035f), stone);
+                    var gatePost = line + right * e * (span * .5f - GateEnd - .02f);
+                    float py = Ground(gatePost.x, gatePost.y) - .015f;
+                    Put(Part.Concrete, new float3(gatePost.x, py, gatePost.y), yaw, new float3(.04f, .14f, .045f), stone * .92f);
+                    Put(Part.Box, new float3(gatePost.x, py + .1f, gatePost.y), yaw, new float3(.042f, .022f, .047f), Hazard * memory, 0f);
+                }
+                panels = 0;
+            }
             for (int k = 0; k < panels; k++)
             {
                 var at = line + right * ((k + .5f) / panels - .5f) * span;

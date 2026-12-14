@@ -9,39 +9,46 @@ const { ActionGame } = await import('../server/sim/actionGame.js');
 const { serializeGame, restoreGame, stateHash } = await import('../server/sim/persist.js');
 const { tileAt } = await import('../server/sim/actionNavigation.js');
 const H = await import('../server/sim/hordeDefs.js');
-const { PROFILE } = await import('../server/sim/horde.js');
+const { PROFILE, spawnBlight } = await import('../server/sim/horde.js');
 
 const create = (extra = {}) => new ActionGame({ id: 'horde', seed: 7, style: 'pangaea', objective: 'horde', slots: [{ human: true }], hordePrep: 15, ...extra });
 const run = (g, ticks, each) => { for (let i = 0; i < ticks && !g.over; i++) { g.tick(); g.outbox.length = 0; if (each?.(i) === false) break; } };
 const creatures = (g) => [...g.units.values()].filter((u) => u.owner === g.horde.civ && u.type !== 'blight_hive' && u.type !== 'blight_heart');
 
-test('scaling: budget, toughness and damage grow without bound; speed levels off; breathers shorten to a floor', () => {
-  let last = { pts: 0, hp: 0, dmg: 0 };
+test('scaling (2026-12-14 horde rework): the body count grows without bound; health barely, damage not at all; speed levels off', () => {
+  let last = 0;
   for (const w of [1, 2, 5, 10, 20, 50, 100, 200]) {
-    const L = H.hordeLevel(w, 0), s = H.hordeScale(L), pts = H.wavePoints(L, 1);
-    assert.ok(pts > last.pts && s.hp > last.hp && s.dmg > last.dmg, `wave ${w} must be stronger than the one before`);
-    assert.ok(s.speed >= 1 && s.speed < 1.35, 'speed approaches +35%');
-    last = { pts, hp: s.hp, dmg: s.dmg };
+    const s = H.hordeScale(H.hordeLevel(w)), pts = H.wavePoints(w, 1);
+    assert.ok(pts > last, `wave ${w} brings more bodies than the one before`);
+    assert.ok(s.hp >= 1 && s.hp <= 1.5 && s.dmg === 1, 'flat strength: health at most x1.5, damage flat');
+    assert.ok(s.speed >= 1 && s.speed < 1.2, 'speed approaches +20%');
+    last = pts;
   }
-  assert.equal(H.wavePoints(0, 1), 26);   // 2026-12-13 difficulty pass (was 30)
-  assert.ok(H.wavePoints(5, 4) > H.wavePoints(5, 1) * 2.5, 'co-op squads face larger waves');
-  assert.ok(H.hordeLevel(5, 720) > H.hordeLevel(5, 0) + 1.9, 'elapsed time adds pressure (a level per 6 minutes)');
+  // 20 x wave^1.75 for one Veteran player (blight round 2): wave 1 20, wave 10 ~1,125, wave 20 ~3,780, wave 40 ~12,700
+  assert.equal(H.wavePoints(1, 1), 20);
+  assert.ok(Math.abs(H.wavePoints(10, 1) - 1125) < 5 && Math.abs(H.wavePoints(20, 1) - 3783) < 5 && Math.abs(H.wavePoints(40, 1) - 12724) < 10);
+  assert.equal(H.wavePoints(5, 3), Math.round(20 * 5 ** 1.75 * 2.1), 'co-op: x(1 + 0.55 per extra player)');
+  assert.equal(H.hordeLevel(5, 720), H.hordeLevel(5, 0), 'no time pressure any more');
+  assert.equal(H.hordeScale(H.hordeLevel(10)).hp, 1.1);
   assert.equal(H.breatherSeconds(1), H.HORDE.breather.first);
   assert.ok(H.breatherSeconds(10) < H.breatherSeconds(2));
   assert.equal(H.breatherSeconds(500), H.HORDE.breather.min);
   assert.equal(H.bossCount(4), 0); assert.equal(H.bossCount(5), 1); assert.equal(H.bossCount(30), 3);
 });
 
-test('rosters stay under the count limit at any wave and keep their strength as elites', () => {
-  for (const w of [1, 10, 50, 200]) {
-    const L = H.hordeLevel(w, 0), rand = (() => { let s = 1; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
-    const roster = H.planRoster(L, 2, rand);
-    assert.ok(roster.length <= H.waveCountLimit(L), `wave ${w}: ${roster.length} creatures`);
-    const budget = H.wavePoints(L, 2);
-    assert.ok(H.rosterPoints(roster) >= budget * .9 && H.rosterPoints(roster) <= budget, `wave ${w}: strength kept (${H.rosterPoints(roster)} of ${budget})`);
-    if (w >= 50) assert.ok(roster.some(([, e]) => e >= 2), 'late waves field elites');
+test('rosters: the swarm budget spent in packs no bigger than their kind allows, specials on top, no elites', () => {
+  for (const w of [1, 4, 10, 20, 50, 200]) {
+    const roster = H.planRoster(w, 2), swarm = roster.filter(([t]) => H.CREATURES[t].pack), budget = H.wavePoints(w, 2);
+    assert.equal(H.rosterPoints(swarm), budget, `wave ${w}: the whole budget is spent on the swarm`);
+    for (const [t, n] of swarm) assert.ok(n >= 1 && n <= H.CREATURES[t].pack.max, `${t} pack of ${n}`);
     if (w === 1) assert.ok(roster.every(([t]) => t === 'blight_crawler'), 'wave 1 is all crawlers');
+    const leapers = roster.filter(([t]) => t === 'blight_leaper').length;
+    assert.equal(leapers, H.specialCount('blight_leaper', w, 2));
   }
+  assert.equal(H.specialCount('blight_leaper', 3), 0); assert.equal(H.specialCount('blight_leaper', 4), 1); assert.equal(H.specialCount('blight_bloater', 5), 0);
+  assert.equal(H.specialCount('blight_bloater', 6), 1); assert.equal(H.specialCount('blight_screamer', 16), 2);
+  assert.equal(H.bossCount(4), 0); assert.equal(H.bossCount(5), 1); assert.equal(H.bossCount(30), 3);
+  assert.ok(H.rosterBodies(H.planRoster(20, 1)) > 2500, 'wave 20 fields thousands of bodies');
 });
 
 test('a horde match: The Blight is the last civ, alone on its team, with hives far from the players', () => {
@@ -88,18 +95,14 @@ test('infection: infantry the Blight kills rise again as husks', () => {
   const hq = [...g.buildings.values()].find((b) => b.type === 'town');
   const squad = [...g.units.values()].find((u) => u.owner === 0 && u.type === 'rifle_squad');
   const h = g.horde;
-  // a pack of crawlers right on top of the squad
-  for (let i = 0; i < 14; i++) {
-    const p = g.nav.nearest({ x: squad.x + Math.sin(i) * .5, z: squad.z + Math.cos(i) * .5 }, { move: 'infantry', radius: .1 }, 1.5);
-    if (!p) continue;
-    const u = { id: g.id_(), owner: h.civ, type: 'blight_crawler', isUnit: true, x: p.x, z: p.z, tile: tileAt(p.x, p.z), yaw: 0, vx: 0, vz: 0, speed: 0, hp: 400, maxHp: 400,
-      radius: .1, mode: 'assault', goal: null, path: [], orders: [], lastCombat: -999, readyAt: 0, abilityReady: 0, abilityUntil: 0, blocked: 0, target: 0, kills: 0,
-      altitude: 0, airBase: 0, grounded: false, formation: 0, stance: 'aggressive', elite: 0, wave: 0, dmg: 12, spd: 1, hNext: 0, hTarget: squad.id };
-    g.units.set(u.id, u); g.movers.add(u); h.live.set(u.id, u); h.count++;
+  // two big packs of crawlers right on top of the squad
+  for (let i = 0; i < 2; i++) {
+    const u = spawnBlight(g, 'blight_crawler', 40, squad.x + (i ? .4 : -.4), squad.z);
+    u.bh = 60; u.hp = 40 * 60; u.maxHp = u.hp; u.dmg = 4; u.hTarget = squad.id;
   }
   let infected = 0, risen = 0;
   run(g, 400, () => {
-    for (const e of g.events) if (e.k === 'horde' && e.i > (g.lastSeen || 0)) { if (e.o === 'infect') infected++; if (e.o === 'rise') risen++; }
+    for (const e of g.events) if (e.k === 'horde' && e.i > (g.lastSeen || 0)) { if (e.o === 'infect') infected++; if (e.o === 'rise') risen += e.d; }
     g.lastSeen = g.eventSeq;
     return !(risen >= 2 && !g.units.has(squad.id));
   });
@@ -123,7 +126,7 @@ test('determinism: two runs match, and a save restored mid-wave continues identi
   assert.equal(restored.horde.stats.score, a.horde.stats.score);
 });
 
-test('performance: wave 50 holds the live cap, converts strength into elites and keeps the step cheap', () => {
+test('performance: wave 50 holds the live body and pack budgets and keeps the step cheap', () => {
   const g = create({ slots: [{ human: true }, { human: true }] });
   const h = g.horde;
   h.wave = 49; h.phaseEnd = g.time + .1;
@@ -134,9 +137,11 @@ test('performance: wave 50 holds the live cap, converts strength into elites and
   run(g, 450, () => { worst = Math.max(worst, creatures(g).length); for (const b of g.buildings.values()) if (b.type === 'town') b.hp = b.maxHp; });
   PROFILE.on = false;
   assert.equal(h.wave, 50);
-  assert.ok(worst <= h.cap, `live ${worst} <= cap ${h.cap}`);
-  assert.ok(worst >= h.cap * .6, `the wave fields a big army (${worst})`);
-  assert.ok(creatures(g).some((u) => u.elite >= 2), 'elites');
+  assert.ok(worst <= H.HORDE.packCap, `live units ${worst} <= pack budget ${H.HORDE.packCap}`);
+  // (broodsac bursts and risings may overshoot by a few: their bodies come from dying ones)
+  assert.ok(h.stats.peak <= h.cap + 60, `live bodies ${h.stats.peak} <= budget ${h.cap}`);
+  assert.ok(h.stats.peak >= 2000, `the wave fields a big horde (${h.stats.peak} bodies)`);
+  assert.ok(creatures(g).every((u) => !u.elite), 'no elites');
   const sorted = [...PROFILE.creatures].sort((x, y) => x - y), median = sorted[Math.floor(sorted.length / 2)];
   // generous: CI and busy machines; a quiet machine measures ~0.5 ms
   assert.ok(median < 15, `creature step median ${median.toFixed(2)} ms`);
@@ -195,8 +200,7 @@ test('difficulty tiers: harder tiers bring bigger budgets, tougher creatures, a 
   }
   assert.ok(H.capFor(8) <= H.HORDE.capMax && H.capFor(4) > H.capFor(1), 'the cap grows with the squad, bounded');
   assert.ok(H.scoreMultiplier('apocalypse') > H.scoreMultiplier('veteran'));
-  const rand = () => .5;
-  assert.ok(H.rosterPoints(H.planRoster(4, 1, rand, 400, 1.8)) > H.rosterPoints(H.planRoster(4, 1, rand, 400, 1)), 'budget multiplier');
+  assert.ok(H.rosterPoints(H.planRoster(4, 1, 1.8)) > H.rosterPoints(H.planRoster(4, 1, 1)), 'budget multiplier');
 });
 
 test('Holdout: clearing The Tide (the last wave) wins the match for the squad', () => {
@@ -272,12 +276,8 @@ test('specials telegraph: a Colossus winds up before its slam; a Bloater swells 
   const h = g.horde;
   const squad = [...g.units.values()].find((u) => u.owner === 0 && u.type === 'rifle_squad');
   const place = (type, dx) => {
-    const p = g.nav.nearest({ x: squad.x + dx, z: squad.z }, { move: 'infantry', radius: .3 }, 1.5);
-    const c = H.CREATURES[type];
-    const u = { id: g.id_(), owner: h.civ, type, isUnit: true, x: p.x, z: p.z, tile: tileAt(p.x, p.z), yaw: 0, vx: 0, vz: 0, speed: 0, hp: c.hp, maxHp: c.hp, radius: c.radius,
-      mode: 'assault', goal: null, path: [], orders: [], lastCombat: -999, readyAt: 0, blocked: 0, target: 0, kills: 0, altitude: 0, stance: 'aggressive', elite: 0, wave: 0,
-      dmg: c.dmg, spd: c.speed, hTarget: squad.id, lane: 0, holdUntil: 0, abKind: 0, abReady: 0, abUntil: 0, abX: 0, abZ: 0, frenzyUntil: 0 };
-    g.units.set(u.id, u); g.movers.add(u); h.live.set(u.id, u); h.count++;
+    const u = spawnBlight(g, type, 1, squad.x + dx, squad.z);
+    u.readyAt = 0; u.hTarget = squad.id;
     return u;
   };
   const boss = place('blight_colossus', .35);

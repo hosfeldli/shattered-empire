@@ -1118,6 +1118,8 @@ namespace SE.Runtime.App
                         }
                         var target = EventPoint(e, false, .05f);
                         p = WeaponMuzzle(e.Shooter, p, target);
+                        // blight-client 2026-12-14: a Flame Squad's volley, a jet of fire over its cone (GameBootstrap.Horde.cs Flamer)
+                        if (e.Weapon >= 0 && ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon], "") == "flamer") { Flamer(e, p, target); break; }
                         // a tank's coaxial machine gun (2026-11-20, server weapon 'coax'): light MG tracers from beside the
                         // main gun's mantlet; the turret and the gun's recoil stay on the main gun's target
                         if (e.Weapon >= 0 && ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon], "") == "coax")

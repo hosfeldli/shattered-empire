@@ -203,7 +203,9 @@ namespace SE.Runtime.UI
         }
 
         /// <summary>True while digits belong to the command UI (a hot wheel).</summary>
-        bool CommandUiCapturesDigits => wheel != null && wheel.IsOpen && wheel.Hot || digitFrame == Time.frameCount;
+        bool CommandUiCapturesDigits => wheel != null && wheel.IsOpen && wheel.Hot || digitFrame == Time.frameCount || GridHot(commandPointer);
+        /// <summary>The pointer in panel space this frame (the command grid takes digits while the pointer is on the panel).</summary>
+        Vector2 commandPointer = new Vector2(-1, -1);
 
         /// <summary>From ShowGame: show or hide the command layer and tool chip.</summary>
         void ShowCommandUi(bool on)
@@ -267,6 +269,7 @@ namespace SE.Runtime.UI
                 if ((wheelKind == "unit" || wheelKind == "build" || wheelKind == "terrain") && (InputFacade.LeftDown || InputFacade.RightDown) && !IsPointerOverUi(mouse)) { CloseWheel(); commander.ConsumedClickFrame = Time.frameCount; }
             }
             if (wheel.IsOpen) RefreshWheel();
+            commandPointer = pointer;
             CommandKeys(time);
             FillKeepOut(width, height);
             wheel.Pointer = pointer;
@@ -339,7 +342,7 @@ namespace SE.Runtime.UI
             session.Net?.Command(cmd, r =>
             {
                 commander.Say(Commander.ReadableError(r) ?? ok, r.Error == null, Time.unscaledTime);
-                cmdCardSignature = "";
+                cmdCardSignature = CardSigDirty;
                 after?.Invoke(r);
             });
         }
@@ -522,12 +525,15 @@ namespace SE.Runtime.UI
             if (!session.Spectator && InputFacade.KeyFor("build") != KeyCode.None && InputFacade.Action("build")) ToggleBuildWheel(true);
             if (!session.Spectator && InputFacade.KeyFor("terrain") != KeyCode.None && InputFacade.Action("terrain")) ToggleTerrainWheel(true);
             if (wheel.IsOpen && wheel.Hot)
+            {
                 for (int d = 0; d <= 9; d++) if (DigitPressed(d))
                 {
                     digitFrame = Time.frameCount;
                     wheel.PressDigit(d, InputFacade.Shift, InputFacade.Ctrl);
                     break;
                 }
+            }
+            else if (!session.Spectator && GridDigits(commandPointer)) digitFrame = Time.frameCount;   // the panel's command grid (Hud.CommandGrid.cs)
         }
 
         // ------------------------------------------------------------------ base wheel
@@ -698,7 +704,7 @@ namespace SE.Runtime.UI
             {
                 int n = ProtocolDecoder.Int(r.Raw?["ungarrisoned"], unitId != 0 ? 1 : 0);
                 commander.Say(Commander.ReadableError(r) ?? (n == 1 ? "1 squad stepped out" : $"{n} squads stepped out"), r.Error == null, Time.unscaledTime);
-                cmdCardSignature = "";
+                cmdCardSignature = CardSigDirty;
             });
         }
 
@@ -821,6 +827,16 @@ namespace SE.Runtime.UI
             return list;
         }
 
+        /// <summary>
+        /// 0.9.0 (base): the rank chevrons a finished building shows on its icon: its level (1..3) when its type has levels
+        /// (production, output and defensive structures), else 0 (none).
+        /// </summary>
+        int LevelMark(int id)
+        {
+            if (!session.Structures.Buildings.TryGetValue(id, out var b) || !b.Done) return 0;
+            return Defs?["BUILDINGS"]?[b.Type]?["levels"] != null ? Mathf.Max(1, b.Level) : 0;
+        }
+
         /// <summary>The pads sub-ring: one wedge per pad, pointed toward its parcel (empty pads open the facility ring).</summary>
         List<RadialItem> PadItems(int siteId)
         {
@@ -862,7 +878,8 @@ namespace SE.Runtime.UI
                         if (b.QueueLength > 0) return b.TrainProgress / 100f;
                         return -1f;
                     };
-                    item.Caption = () => session.Structures.Buildings.TryGetValue(occupantId, out var b) && b.Level > 1 ? "Lv " + b.Level : null;
+                    // 0.9.0 (base): the level as rank chevrons on the icon (was a small "Lv N" caption)
+                    item.Level = () => LevelMark(occupantId);
                     item.Detail = () =>
                     {
                         if (!session.Structures.Buildings.TryGetValue(occupantId, out var b)) return "";
@@ -1260,45 +1277,29 @@ namespace SE.Runtime.UI
             var items = new List<RadialItem>();
             var own = OwnBuildings(ids);
             if (own.Length == 0) return items;
-            int[] all = own.Select(b => b.Id).ToArray();
-            // 2026-11-20 (BASE_MENU_REWORK.md): an outpost is a tiny base; a production building has four units, four upgrades, one building upgrade
-            if (own.Length == 1 && own[0].Type == "fort" && own[0].Done) return OutpostItems(own[0]);
-            if (PairedProduction(own, out var paired)) return PairedProductionItems(own, paired);
-            var trainers = own.Where(IsTrainer).Select(b => b.Id).ToArray();
-            var hostTypes = new HashSet<string>(own.Where(b => b.Done).Select(b => b.Type));
-            // 1. the top segment: building upgrades (era level, any techs the server offers; none since 2026-11-20)
-            items.Add(UpgradesItem(all, hostTypes));
-            // 2. training, one wedge per unit type across the selection (batch-queued across every host)
-            var types = new List<string>();
-            foreach (var b in own)
-                if (b.Done && Defs?["BUILDINGS"]?[b.Type]?["trains"] is JArray trains)
-                    foreach (var t in trains) { string key = (string)t; if (!types.Contains(key)) types.Add(key); }
-            foreach (string type in types) items.Add(TrainItem(type, trainers));
-            // W4 garrison: one garrisonable structure selected (bunker, watchtower, outpost, barracks)
-            if (own.Length == 1 && own[0].Done && GarrisonCapacity(own[0].Type) > 0) items.Add(GarrisonWedge(own[0].Id, null));
-            // 3. strategic missile
-            var silo = own.FirstOrDefault(b => b.Type == "missile_silo" && b.Done);
-            if (silo.Id != 0)
+            // 2026-12-14: one layout for the wheel and the selection panel (Hud.BaseMenu.cs BuildingLayout): the era level on
+            // top, units down the right half, each unit's upgrade line beside it on the left half
+            return WheelItems(BuildingLayout(own));
+        }
+
+        /// <summary>The strategic missile of a silo: launch when one is ready, else assemble one.</summary>
+        RadialItem MissileItem(int siloId)
+        {
+            if (session.Structures.Buildings.TryGetValue(siloId, out var silo) && silo.Missiles > 0)
+                return new RadialItem
+                {
+                    Id = "launch", Icon = "missile_launch", Title = "Launch missile", Confirm = true,
+                    Detail = () => "Choose a strategic target on the map",
+                    Click = _ => commander.Begin(Commander.Mode.Target, "", new JObject { ["c"] = "missileLaunch", ["id"] = siloId, ["tile"] = "@map" }),
+                };
+            return new RadialItem
             {
-                int siloId = silo.Id;
-                if (silo.Missiles > 0)
-                    items.Add(new RadialItem
-                    {
-                        Id = "launch", Icon = "missile_launch", Title = "Launch missile", Confirm = true,
-                        Detail = () => "Choose a strategic target on the map",
-                        Click = _ => commander.Begin(Commander.Mode.Target, "", new JObject { ["c"] = "missileLaunch", ["id"] = siloId, ["tile"] = "@map" }),
-                    });
-                else
-                    items.Add(new RadialItem
-                    {
-                        Id = "missile", Icon = "silo", Title = "Build missile", Cost = Defs?["MISSILE"]?["cost"], Seconds = ProtocolDecoder.Int(Defs?["MISSILE"]?["time"]),
-                        Enabled = () => session.Structures.Buildings.TryGetValue(siloId, out var s) && s.Project == null,
-                        Reason = () => session.Structures.Buildings.TryGetValue(siloId, out var s) && s.Project != null ? $"Assembling · {s.WorksPct}%" : null,
-                        Progress = () => session.Structures.Buildings.TryGetValue(siloId, out var s) && s.Project != null ? s.WorksPct / 100f : -1f,
-                        Click = _ => Send(new JObject { ["c"] = "missileBuild", ["id"] = siloId }, "Construction started"),
-                    });
-            }
-            return items;
+                Id = "missile", Icon = "silo", Title = "Build missile", Cost = Defs?["MISSILE"]?["cost"], Seconds = ProtocolDecoder.Int(Defs?["MISSILE"]?["time"]),
+                Enabled = () => session.Structures.Buildings.TryGetValue(siloId, out var s) && s.Project == null,
+                Reason = () => session.Structures.Buildings.TryGetValue(siloId, out var s) && s.Project != null ? $"Assembling · {s.WorksPct}%" : null,
+                Progress = () => session.Structures.Buildings.TryGetValue(siloId, out var s) && s.Project != null ? s.WorksPct / 100f : -1f,
+                Click = _ => Send(new JObject { ["c"] = "missileBuild", ["id"] = siloId }, "Construction started"),
+            };
         }
 
         /// <summary>Rally, reinforce, repair, demolish: outside the nine segments so training keeps the ring.</summary>
@@ -1367,38 +1368,6 @@ namespace SE.Runtime.UI
         static bool LevelProject(string project) =>
             project != null && project != "upgrade" && project != "repair" && project != "missile" && project != "tier" && !PerimeterProject(project);
 
-        /// <summary>
-        /// The top segment of a building wheel. With techs (the server offers none since the Armory's removal, 2026-11-20) it is an "Upgrades" sub-ring holding
-        /// the era level upgrade and the techs; with only a level upgrade it is that upgrade; otherwise disabled.
-        /// </summary>
-        RadialItem UpgradesItem(int[] ids, HashSet<string> hostTypes)
-        {
-            var level = LevelUpgradeItem(ids);
-            bool techs = Defs?["TECHS"] is JObject options && options.Properties().Any(p => hostTypes.Contains(ProtocolDecoder.Str(p.Value["at"], "")));
-            if (techs)
-                return new RadialItem
-                {
-                    Id = "upgrades", Icon = "upgrade", Title = "Upgrades",
-                    Detail = () => (hostTypes.Contains("barracks") ? "Infantry equipment" : "Faction-wide military upgrades") + (level != null ? " and the building's era level" : "")
-                        + (ProtocolDecoder.Bool(Defs?["RULESET"]?["upgradeLines"]) ? " · one upgrade per unit class (infantry, vehicle, air) per match" : ""),
-                    Children = () =>
-                    {
-                        var list = new List<RadialItem>();
-                        var lv = LevelUpgradeItem(ids);
-                        if (lv != null) list.Add(lv);
-                        list.AddRange(TechItems(ids, hostTypes));
-                        return list;
-                    },
-                };
-            if (level != null) return level;
-            return new RadialItem
-            {
-                Id = "upgrades", Icon = "upgrade", Title = "Upgrades",
-                Enabled = () => false,
-                Reason = () => "This building has no upgrades",
-            };
-        }
-
         /// <summary>The era level upgrade (server <c>upgradeBuilding</c>), for every selected building that has levels; null when none has.</summary>
         RadialItem LevelUpgradeItem(int[] ids)
         {
@@ -1417,6 +1386,8 @@ namespace SE.Runtime.UI
                 Cost = current < max ? (levels?["cost"] as JArray)?.ElementAtOrDefault(current - 1) : null,
                 Seconds = current < max ? ProtocolDecoder.Int((levels?["time"] as JArray)?.ElementAtOrDefault(current - 1)) : 0,
                 Caption = () => "Lv " + current,
+                // a building at its maximum level offers no upgrade: the button goes (user, 2026-12-14); the ring is rebuilt on a level change
+                Visible = () => current < max,
                 Detail = () => ProtocolDecoder.Str(levels?["desc"], "Era upgrade") + $" · Level {current} of {max}" + (own.Length > 1 ? " · cost per building" : ""),
                 Enabled = () => Ready().Length > 0,
                 Reason = () =>
@@ -1492,6 +1463,13 @@ namespace SE.Runtime.UI
                 {
                     var s = SummarizeQueue(Hosts(), type);
                     return s.Count > 0 ? QueueStateIcon(s.State, type) : null;
+                },
+                State = () =>
+                {
+                    var s = SummarizeQueue(Hosts(), type);
+                    if (s.Count == 0) return null;
+                    string state = QueueStateText(s.State, type);
+                    return s.State == "producing" || s.State == null ? $"{state} · {Mathf.RoundToInt(s.Progress)}%" : state;
                 },
                 Active = () =>
                 {
@@ -1643,7 +1621,7 @@ namespace SE.Runtime.UI
                 if (r.Error != null) commander.Say(Commander.ReadableError(r), false, Time.unscaledTime);
                 else if (n <= 0 && why.Length > 0) commander.Say(why, false, Time.unscaledTime);
                 else commander.Say($"{n} × {NameOf("UNITS", type)} queued{waiting}", true, Time.unscaledTime);
-                cmdCardSignature = "";
+                cmdCardSignature = CardSigDirty;
             });
         }
 
@@ -1661,7 +1639,7 @@ namespace SE.Runtime.UI
             if (r.Error != null) { commander.Say(Commander.ReadableError(r), false, Time.unscaledTime); return; }
             var lost = r.Raw?["cancelled"]?["lost"];
             commander.Say(lost != null ? $"{what} · {LostText(lost)}" : what, true, Time.unscaledTime);
-            cmdCardSignature = "";
+            cmdCardSignature = CardSigDirty;
         }
 
         /// <summary>
@@ -1709,7 +1687,7 @@ namespace SE.Runtime.UI
                 foreach (var q in b.Queues)
                     if (q.Unit == type && q.Count > 0)
                         session.Net?.Command(new JObject { ["c"] = "pauseTrain", ["id"] = b.Id, ["type"] = type, ["on"] = on },
-                            r => { commander.Say(Commander.ReadableError(r) ?? (on ? $"{NameOf("UNITS", type)} paused" : $"{NameOf("UNITS", type)} resumed"), r.Error == null, Time.unscaledTime); cmdCardSignature = ""; });
+                            r => { commander.Say(Commander.ReadableError(r) ?? (on ? $"{NameOf("UNITS", type)} paused" : $"{NameOf("UNITS", type)} resumed"), r.Error == null, Time.unscaledTime); cmdCardSignature = CardSigDirty; });
             }
         }
 
@@ -1722,7 +1700,7 @@ namespace SE.Runtime.UI
                 foreach (var q in b.Queues)
                     if (q.Unit == type && q.Count > 0)
                         session.Net?.Command(new JObject { ["c"] = "setPriority", ["id"] = b.Id, ["type"] = type, ["priority"] = priority },
-                            r => { commander.Say(Commander.ReadableError(r) ?? $"{NameOf("UNITS", type)}: {PriorityName(priority)} priority", r.Error == null, Time.unscaledTime); cmdCardSignature = ""; });
+                            r => { commander.Say(Commander.ReadableError(r) ?? $"{NameOf("UNITS", type)}: {PriorityName(priority)} priority", r.Error == null, Time.unscaledTime); cmdCardSignature = CardSigDirty; });
             }
         }
 
@@ -1869,7 +1847,7 @@ namespace SE.Runtime.UI
         // 2026-11-20 (Ticket 3): the New Base option is gone (outposts are the tiny bases); the artillery emplacement takes its segment
         static readonly string[] BuildWheelOrder = { "trench", "road", "barricade", "guard_post", "bunker", "turret", "aa_battery", "fort", "artillery_post" };
         /// <summary>Support emplacements on the outer arc (any other field building the server adds joins them).</summary>
-        static readonly string[] BuildWheelExtras = { "sensor_post", "repair_point" };
+        static readonly string[] BuildWheelExtras = { "wire", "sensor_post", "repair_point" };   // wire: 0.9.0 Blight field defence (offered once the server defines it)
 
         string NewBaseType => ProtocolDecoder.Str(Defs?["RULESET"]?["newBase"]?["type"], "base_site");
 

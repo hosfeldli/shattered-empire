@@ -186,7 +186,7 @@ namespace SE.Runtime.Session
         // ------------------------------------------------------------------ formation preview cache (§23)
         // The server's dry-run positions are parsed once per reply into this array (the overlay used to walk the
         // JArray every frame). Until the first reply arrives the selection is spread evenly along the drawn line as
-        // dim placeholder rings, so the drag answers immediately.
+        // dim placeholder slots (Commander.FieldPreview.cs), so the drag answers immediately.
         struct LineSlot { public float X, Z, Face; public int State; }
         LineSlot[] lineSlots = new LineSlot[64];
         int lineSlotCount, linePlaced;
@@ -204,42 +204,6 @@ namespace SE.Runtime.Session
         }
 
         void ClearLinePreview() { linePreview = null; lineSlotCount = 0; linePlaced = 0; }
-
-        /// <summary>Placeholder slots: the selected count spread evenly along the drawn polyline (wrap-aware).</summary>
-        void DrawLinePlaceholders()
-        {
-            var w = session.World;
-            int n = Mathf.Min(units.Selected.Count, 256);
-            if (n == 0 || worldLine.Count < 2) return;
-            var g = session.World.Grid;
-            float total = 0;
-            for (int k = 1; k < worldLine.Count; k++)
-            {
-                float dx = g.DxWrap(worldLine[k - 1].x, worldLine[k].x), dz = worldLine[k].z - worldLine[k - 1].z;
-                total += Mathf.Sqrt(dx * dx + dz * dz);
-            }
-            if (total < .01f) return;
-            var dim = new float4(.78f, .86f, .82f, .22f);
-            int seg = 1; float segStart = 0;
-            for (int i = 0; i < n; i++)
-            {
-                float at = (i + .5f) / n * total;
-                // walk forward to the segment holding this distance (slots are in order, so the walk is linear overall)
-                while (seg < worldLine.Count)
-                {
-                    var a = worldLine[seg - 1]; var b = worldLine[seg];
-                    float dx = g.DxWrap(a.x, b.x), dz = b.z - a.z, len = Mathf.Sqrt(dx * dx + dz * dz);
-                    if (at <= segStart + len || seg == worldLine.Count - 1)
-                    {
-                        float f = len > 1e-4f ? Mathf.Clamp01((at - segStart) / len) : 0;
-                        float x = a.x + dx * f, z = a.z + dz * f;
-                        rings.Add(InstanceData.TRS(MapSpace.W(new float3(x, w.GroundHeight(x, z) + .034f, z)), 0, new float3(.22f, 1, .22f), dim));
-                        break;
-                    }
-                    segStart += len; seg++;
-                }
-            }
-        }
 
         void DeployActionLine(bool previewOnly, float time)
         {
@@ -376,7 +340,7 @@ namespace SE.Runtime.Session
         /// <summary>After a stroke is sent: Shift keeps the tool (only the stroke resets), otherwise the tool ends.</summary>
         static bool KeepToolAfterStroke => InputFacade.Shift;
 
-        struct StrokePart { public float Ax, Az, Bx, Bz; public bool Ok, Segment; }
+        struct StrokePart { public float Ax, Az, Bx, Bz, Face; public bool Ok, Segment; }
         StrokePart[] strokeParts = new StrokePart[64];
         int strokePartCount, strokeAccepted;
         string lineHint = "";
@@ -401,14 +365,14 @@ namespace SE.Runtime.Session
                 foreach (var p in parts)
                     strokeParts[strokePartCount++] = road
                         ? new StrokePart { Ax = ProtocolDecoder.Float(p["from"]?["x"]), Az = ProtocolDecoder.Float(p["from"]?["z"]), Bx = ProtocolDecoder.Float(p["to"]?["x"]), Bz = ProtocolDecoder.Float(p["to"]?["z"]), Ok = pass == 0, Segment = true }
-                        : new StrokePart { Ax = ProtocolDecoder.Float(p["x"]), Az = ProtocolDecoder.Float(p["z"]), Ok = pass == 0 };
+                        : new StrokePart { Ax = ProtocolDecoder.Float(p["x"]), Az = ProtocolDecoder.Float(p["z"]), Face = ProtocolDecoder.Float(p["facing"]), Ok = pass == 0 };
             }
         }
 
         /// <summary>Drop the stroke being drawn (or just sent) but keep the road / trench tool armed.</summary>
         void ResetStroke()
         {
-            worldStroke.Clear(); trenchToken++;
+            worldStroke.Clear(); trenchToken++; trenchReverse = false;
             SetStrokePreview(null, false);
             StrokePreviewReason = null; StrokePreviewSkipped = 0;
         }
@@ -432,7 +396,7 @@ namespace SE.Runtime.Session
             if (StrokePreviewSkipped > 0) text += $" ({StrokePreviewSkipped} skipped)";
             float seconds = ProtocolDecoder.Float(plan["seconds"]);
             if (seconds > 0) text += $" · {seconds:0}s";
-            return text + " · Shift keeps the tool";
+            return text + (road ? "" : $" · {InputFacade.KeyFor("flip")} flips the fire side") + " · Shift keeps the tool";
         }
 
         void DrawActionTrench(float time, bool overUi)
@@ -445,6 +409,8 @@ namespace SE.Runtime.Session
             if (!overUi && InputFacade.LeftDown) { ResetStroke(); previewAt = 0; dragging = true; }
             if (!dragging) return;
             if (!overUi && cam.TryGround(InputFacade.MousePosition, out var p)) AppendPoint(worldStroke, p, 72, .22f);
+            // F turns the trench's fire side round (the server's trenchWorld reverse), like a battle line's facing
+            if (Current == Mode.Trench && InputFacade.Action("flip")) { trenchReverse = !trenchReverse; previewAt = 0; }
             bool commit = InputFacade.LeftUp || InputFacade.Pressed(KeyCode.Return);
             if (worldStroke.Count >= 2 && (commit || time >= previewAt))
             {
@@ -452,6 +418,7 @@ namespace SE.Runtime.Session
                 int token = ++trenchToken;
                 string operation = Current == Mode.Road ? "roadBuild" : "trenchWorld";
                 var cmd = new JObject { ["c"] = operation, ["points"] = PointArray(worldStroke), ["preview"] = !commit };
+                if (operation == "trenchWorld" && trenchReverse) cmd["reverse"] = true;
                 session.Net?.Command(cmd, r =>
                 {
                     bool road = operation == "roadBuild";
@@ -637,18 +604,11 @@ namespace SE.Runtime.Session
                     Line(At(s.X + math.sin(a) * s.Radius, s.Z + math.cos(a) * s.Radius), At(s.X + math.sin(b) * s.Radius, s.Z + math.cos(b) * s.Radius), color, .006f);
                 }
             }
-            if (lineDrag)
-            {
-                for (int k = 1; k < worldLine.Count; k++) Line(worldLine[k - 1], worldLine[k], Amber, .024f);
-                if (linePreview == null) DrawLinePlaceholders();   // until the server's dry run answers
-                for (int i = 0; i < lineSlotCount; i++)
-                {
-                    ref var p = ref lineSlots[i];
-                    var color = p.State == 0 ? Invalid : p.State == 1 ? Valid : Amber;
-                    Ring(p.X, p.Z, .25f, color);
-                    if (p.State > 0) Line(At(p.X, p.Z), At(p.X + Mathf.Sin(p.Face) * .23f, p.Z + Mathf.Cos(p.Face) * .23f), color, .028f);
-                }
-            }
+            // 2026-12-14 (fieldcraft): a battle line and a trench being drawn are previewed by the HUD overlay instead (thin
+            // vector lines, the front's chevrons, each group's slot and facing, the trench's parapet, start and end:
+            // BuildFieldPreview in Commander.FieldPreview.cs)
+            if (lineDrag) { }
+            else if (Current == Mode.Trench && dragging && worldStroke.Count >= 2) { }
             else if (Current == Mode.Trench || Current == Mode.Road)
             {
                 for (int k = 1; k < worldStroke.Count; k++) Line(worldStroke[k - 1], worldStroke[k], Amber, .028f);
@@ -677,7 +637,7 @@ namespace SE.Runtime.Session
         string ActionModeHint()
         {
             if (!lineDrag) return "";
-            if (linePlaced != lineHintCount) { lineHintCount = linePlaced; lineHint = linePlaced > 0 ? $"{linePlaced} positions" : ""; }
+            if (linePlaced != lineHintCount || lineHint.Length == 0) { lineHintCount = linePlaced; lineHint = (linePlaced > 0 ? $"{linePlaced} positions · " : "") + $"{InputFacade.KeyFor("flip")} flips the facing"; }
             return lineHint;
         }
     }

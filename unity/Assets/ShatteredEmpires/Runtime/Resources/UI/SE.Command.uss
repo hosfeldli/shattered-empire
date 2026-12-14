@@ -172,3 +172,78 @@
 .se-radial-side-info { font-size: 12px; color: var(--se-text-dim); white-space: normal; padding: 0; margin: 0 0 4px 0; }
 .se-radial-side-meta { -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 12px; color: var(--se-accent); padding: 0; margin: 0; }
 .se-radial-side-reason { font-size: 12px; color: var(--se-bad); white-space: normal; padding: 0; margin: 4px 0 0 0; }
+
+/* ---------------------------------------------------------------- command grid (Hud.CommandGrid.cs, 2026-12-14)
+   Halo Wars-style: upgrades on the left, units on the right, one row per unit and its upgrade line. Tiles keep their
+   places (an empty slot keeps a row's shape). 34 px rows on a 4 px grid; the key cap sits top-right like the wheel's. */
+.se-grid { flex-direction: column; flex-shrink: 0; margin-top: 6px; padding-top: 6px; border-top-width: 1px; border-top-color: var(--se-line); }
+.se-grid-rows { flex-direction: column; }
+.se-grid-row { flex-direction: row; height: 38px; margin-bottom: 4px; flex-shrink: 0; }
+.se-grid-heads { height: 16px; margin-bottom: 3px; }
+.se-grid-head {
+    flex-grow: 1; flex-basis: 0; padding: 0 0 0 2px; margin: 0;
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 11px; letter-spacing: 1.2px;
+    color: var(--se-accent); -unity-text-align: middle-left;
+}
+.se-grid-head--right { margin-left: 8px; }
+.se-tile {
+    flex-grow: 1; flex-basis: 0; flex-direction: row; align-items: center; overflow: hidden;
+    padding: 0 18px 0 3px;
+    background-color: rgba(255, 255, 255, 0.045);
+    border-width: 1px; border-color: rgba(255, 255, 255, 0.06); border-left-width: 2px; border-left-color: rgba(255, 255, 255, 0.10);
+    border-radius: var(--se-radius-small);
+    transition-property: background-color, border-color, scale; transition-duration: 0.12s;
+}
+.se-tile--right { margin-left: 8px; }
+.se-tile:hover { background-color: var(--se-surface-hover); border-left-color: var(--se-accent); border-color: rgba(226, 182, 96, 0.35); }
+.se-tile:active { scale: 0.97 0.97; }
+.se-tile--empty, .se-tile--empty:hover {
+    background-color: rgba(255, 255, 255, 0.012); border-color: rgba(255, 255, 255, 0.035); border-left-color: rgba(255, 255, 255, 0.035);
+}
+.se-tile--status, .se-tile--status:hover { padding-right: 4px; background-color: rgba(255, 255, 255, 0.025); border-left-color: var(--se-accent-dim); border-color: rgba(255, 255, 255, 0.05); }
+.se-tile--locked { background-color: rgba(255, 255, 255, 0.02); }
+.se-tile--locked .se-tile-name { color: var(--se-text-dim); }
+.se-tile--poor { border-left-color: rgba(242, 116, 96, 0.6); }
+.se-tile--active { border-left-color: var(--se-good); }
+.se-tile--armed, .se-tile--armed:hover { background-color: rgba(170, 60, 40, 0.75); border-left-color: var(--se-bad); }
+.se-tile--done { opacity: 0.6; }
+.se-tile-iconbox {
+    width: 30px; height: 30px; flex-shrink: 0; margin-right: 8px; align-items: center; justify-content: center;
+    background-color: rgba(0, 0, 0, 0.32); border-radius: 3px;
+}
+.se-tile-icon { width: 24px; height: 24px; }
+.se-tile-badge { position: absolute; left: -3px; bottom: -3px; width: 13px; height: 13px; border-radius: 7px; background-color: rgba(8, 12, 14, 0.9); }
+.se-tile-lock { position: absolute; right: -3px; bottom: -3px; width: 13px; height: 13px; }
+.se-tile-status { position: absolute; right: -3px; top: -3px; width: 12px; height: 12px; }
+.se-tile-text { flex-grow: 1; flex-shrink: 1; flex-direction: column; justify-content: center; overflow: hidden; }
+.se-tile-name {
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 13px; color: var(--se-text);
+    padding: 0; margin: 0 0 1px 0; -unity-text-align: middle-left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.se-tile-sub {
+    font-size: 11px; color: var(--se-text-dim); padding: 0; margin: 0; -unity-text-align: middle-left;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.se-tile-sub--warn { color: var(--se-warn); }
+.se-tile-sub--good { color: var(--se-good); }
+.se-tile-cost { flex-direction: row; align-items: center; }
+.se-tile-cost-part { flex-direction: row; align-items: center; margin-right: 7px; }
+.se-tile-cost-icon { width: 10px; height: 10px; margin-right: 2px; }
+.se-tile-cost-value { font-size: 11px; color: var(--se-text); padding: 0; margin: 0; }
+.se-tile-cost--short { color: var(--se-bad); }
+.se-tile-cost-time { font-size: 11px; color: var(--se-text-dim); padding: 0; margin: 0; }
+.se-tile-count {
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 14px; color: var(--se-accent);
+    padding: 0; margin: 0 4px 0 2px; flex-shrink: 0; -unity-text-align: middle-right;
+}
+.se-tile-key {
+    position: absolute; right: 2px; top: 2px; min-width: 12px; height: 12px; padding: 0 2px; margin: 0;
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 9px; -unity-text-align: middle-center;
+    color: rgba(232, 226, 210, 0.85); background-color: rgba(8, 12, 14, 0.8);
+    border-width: 1px; border-color: rgba(255, 255, 255, 0.14); border-radius: 2px;
+}
+.se-tile-key--off { color: rgba(232, 226, 210, 0.4); }
+.se-tile-bar { position: absolute; left: 3px; right: 3px; bottom: 1px; height: 2px; background-color: rgba(0, 0, 0, 0.45); }
+.se-tile-bar-fill { height: 100%; width: 0; background-color: var(--se-good); }
+.se-tile-tag { margin-right: 2px; }
+.se-calm .se-tile { transition-duration: 0s; }

@@ -23,6 +23,7 @@ import { T, W, H, isWater } from './constants.js';
 import { NB, disk, dist as hexDist, idx } from './hex.js';
 import { ACTION_BUILDINGS, ACTION_UNITS, CITY_DEFENSES, TIERS } from './actionDefinitions.js';
 import { armyCapacity, constructDefense, fieldCost, fortifyBase, headquarters, openSlots, settlementCost, trenchLine, upgradeBuilding } from './actionBases.js';
+import { aiArmyLimit } from './actionProduction.js';
 import { productionCommitment } from './actionProduction.js';
 import { centerOf, distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
 import { enemyGrid, moveGroup, picketIds, UnitGrid } from './actionAIOps.js';
@@ -200,7 +201,7 @@ function budget(game, civ, p, w, bases, own) {
   const minute = game.time / 60;
   const phase = minute < 5 ? .3 : minute < 10 ? .6 : minute < 15 ? 1 : minute < 20 ? 1.15 : 1.2;
   const threatened = w.attacks.some((r) => game.time - r.t < 150);
-  const cap = armyCapacity(game, civ), full = cap.limit <= cap.used + cap.queued + 6;
+  const cap = armyCapacity(game, civ), full = aiArmyLimit(game, civ, cap) <= cap.used + cap.queued + 6;   // blight round 2: the AI's size in no-limit matches
   // stalemate pass (2026-11-19): from minute 20 an unthreatened AI puts 40 % less into works (fortifying every base
   // while the army sat at its cap was what turned the 4v4 into a stalemate); attacked, it fortifies as before
   const late = minute >= 20 && !threatened;

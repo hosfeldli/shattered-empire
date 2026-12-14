@@ -27,7 +27,9 @@ namespace SE.Runtime.Military
             Carrier, Scout, ArmoredCar, ArmoredCarMount, Truck, RocketTruck, AirDefense, FieldGun, Mortar, ReconDrone, StrikeDrone,
             Fighter, Bomber, Helicopter, Rotor, Wheel, RoadWheel, Rifle, Engineer, Militia, Special, Exo, AntiArmor, MortarCrew,
             Thigh, Shin, UpperArm, Forearm, RifleWeapon, LauncherWeapon, PistolWeapon, Ifv, IfvTurret, RocketPod,
-            TankTrim, TurretTrim, AutoTrim, RemoteTrim, AutoBarrel, Count   // stylized tanks (2026-11-20): team trim and the autonomous gun
+            TankTrim, TurretTrim, AutoTrim, RemoteTrim, AutoBarrel,   // stylized tanks (2026-11-20): team trim and the autonomous gun
+            Flamer,   // Flame Squad torso (2026-12-14): rig role 7 (SoldierRig "Soldier7"); the procedural fallback is the rifleman's
+            Count
         }
 
         enum Kind { Infantry, Exo, Tank, AutoTank, Apc, ArmoredCar, Buggy, Truck, FieldGun, SpGun, Launcher, AirDefense, Heli, Fighter, Bomber, Drone, Swarm, Mortar, Ifv }   // Ifv: exo_infantry since 2026-11-18
@@ -166,8 +168,8 @@ namespace SE.Runtime.Military
 
         // Rigged, animated infantry (Blender, tools/blender/build_soldiers.py), one batch per role:
         // Rifle, Engineer, Militia, Special, Exo, AntiArmor, MortarCrew (the Detail torso order).
-        readonly SoldierRig[] rigs = new SoldierRig[7];
-        readonly InstanceBatch[] soldiers = new InstanceBatch[7];
+        readonly SoldierRig[] rigs = new SoldierRig[8];
+        readonly InstanceBatch[] soldiers = new InstanceBatch[8];
 
         public UnitRenderer()
         {
@@ -203,6 +205,7 @@ namespace SE.Runtime.Military
                 MilitaryMeshes.Thigh, MilitaryMeshes.Shin, MilitaryMeshes.UpperArm, MilitaryMeshes.Forearm, MilitaryMeshes.Rifle, MilitaryMeshes.InfantryLauncher,
                 MilitaryMeshes.Pistol, MilitaryMeshes.Ifv, MilitaryMeshes.IfvTurret, MilitaryMeshes.RocketPod,
                 MilitaryMeshes.TankTrim, MilitaryMeshes.TurretTrim, MilitaryMeshes.AutoTrim, MilitaryMeshes.RemoteTrim, MilitaryMeshes.AutoBarrel,
+                MilitaryMeshes.Torsos[0],
             };
             for (int i = 0; i < detailed.Length; i++)
                 details[i] = new InstanceBatch(detailed[i], RenderResources.Instanced, 64)
@@ -265,7 +268,7 @@ namespace SE.Runtime.Military
         static Detail Torso(string type) => type switch
         {
             "engineer" => Detail.Engineer, "militia" => Detail.Militia, "special_forces" => Detail.Special, "exo_infantry" => Detail.Exo,
-            "anti_armor" => Detail.AntiArmor, "mortar_team" => Detail.MortarCrew, _ => Detail.Rifle
+            "anti_armor" => Detail.AntiArmor, "mortar_team" => Detail.MortarCrew, "flame_squad" => Detail.Flamer, _ => Detail.Rifle
         };
 
         /// <summary>A shot seen in the combat stream: the shooter keeps facing its target for a while.</summary>
@@ -592,11 +595,15 @@ namespace SE.Runtime.Military
                 bool hovered = u.Id == HoverId;
                 bool marked = selectedUnit || hovered;
                 // 0.8.1: a subtle ring under friendly ground units (yours: 1, allies: 2) at every battle zoom (GroundRing)
-                int friend = FriendlyRings && !IsAir(kind) && (IsHostile == null || !IsHostile(u.Owner)) ? (IsOwn == null || IsOwn(u.Owner) ? 1 : 2) : 0;
-                if (level > 0 && (selectedUnit || !IsAir(kind)) && (marked || friend > 0 || camDist >= TeamRingDistance))
+                // 0.9.0: both are Settings › Interface switches; an enemy's (3, off by default) is the same ring in a muted enemy tint
+                int friend = IsAir(kind) ? 0 : hostile ? (EnemyRings ? 3 : 0) : FriendlyRings ? (IsOwn == null || IsOwn(u.Owner) ? 1 : 2) : 0;
+                // the switches cover the zoomed-out team rings too (friend > 0 already fades them in from TeamRingDistance);
+                // enemy role glyphs stay whatever the switch says
+                bool ring = marked || friend > 0;
+                if (level > 0 && (selectedUnit || !IsAir(kind)) && (ring || (hostile && camDist >= GlyphDistance)))
                 {
                     // whose unit it is: the team outline circle (or the selection ring)
-                    if (!ringless) GroundRing(x, emitting ? visRingGround[it] : RingGround(view, x, ground, z, s), z, s, team, selectedUnit, camDist, marked ? RingStyleOf(u.Stance, u.Flags) : RingSolid, u.Flags, marked, friend);
+                    if (!ringless && ring) GroundRing(x, emitting ? visRingGround[it] : RingGround(view, x, ground, z, s), z, s, team, selectedUnit, camDist, marked ? RingStyleOf(u.Stance, u.Flags) : RingSolid, u.Flags, marked, friend);
                     // and what it is: a role glyph over an enemy under the cursor, or over every enemy when zoomed out
                     if (hostile && (hovered || camDist >= GlyphDistance)) RoleGlyph(s, kind, p, team, camDist);
                 }
@@ -1075,7 +1082,7 @@ namespace SE.Runtime.Military
         /// <summary>The rigged soldier for a torso role, if it was built and baked.</summary>
         SoldierRig RigFor(Detail torso, out int role)
         {
-            role = (int)torso - (int)Detail.Rifle;
+            role = torso == Detail.Flamer ? 7 : (int)torso - (int)Detail.Rifle;
             return role >= 0 && role < rigs.Length ? rigs[role] : null;
         }
 

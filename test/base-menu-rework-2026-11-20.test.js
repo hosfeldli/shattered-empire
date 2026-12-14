@@ -24,9 +24,11 @@ const run = (g, seconds) => { for (let i = 0; i < seconds * 10; i++) g.tick(); }
 
 test('four units per production building, militia and scout buggies at the headquarters; no unit type deleted', () => {
   const B = ACTION_BUILDINGS;
-  for (const key of ['barracks', 'motor_works', 'heavy_weapons', 'airfield', 'advanced_lab']) assert.equal(B[key].trains.length, 4, key);
+  // 2026-12-14 (Blight horde rework): the barracks also trains the Flame Squad (5)
+  for (const key of ['motor_works', 'heavy_weapons', 'airfield', 'advanced_lab']) assert.equal(B[key].trains.length, 4, key);
+  assert.equal(B.barracks.trains.length, 5);
   assert.deepEqual(B.town.trains, ['militia', 'scout_buggy']);
-  assert.deepEqual(B.barracks.trains, ['rifle_squad', 'anti_armor', 'mortar_team', 'special_forces']);
+  assert.deepEqual(B.barracks.trains, ['rifle_squad', 'anti_armor', 'mortar_team', 'special_forces', 'flame_squad']);
   assert.ok(B.heavy_weapons.trains.includes('supply_truck') && B.advanced_lab.trains.includes('missile_battery'));
   const homed = new Set(Object.values(B).flatMap((d) => d.trains || []));
   for (const [key, d] of Object.entries(ACTION_UNITS)) if (!d.auto) assert.ok(homed.has(key), `${key} has a building`);

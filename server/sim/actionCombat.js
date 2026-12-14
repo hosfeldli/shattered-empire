@@ -18,6 +18,8 @@ import { afterFire, afterHit, blastRadius, fireMul, incoming, rofMul, salvoExtra
 import { behaviourStep } from './behaviour.js';
 import { onBlastNear, postureDefence } from './infantryBehaviour.js';
 import { armourFacing, armourResult, faceTarget } from './vehicleBehaviour.js';
+import { hordeHit, packHit } from './hordePacks.js';   // Blight packs (2026-12-14, docs/blight/HORDE_PACKS.md)
+import { flameCone } from './flames.js';
 
 const VID = Object.fromEntries(WEAPON_KEYS.map((key, index) => [key, index]));
 const unitOf = (obj) => obj?.isUnit ? ACTION_UNITS[obj.type] : null;
@@ -51,7 +53,37 @@ function hitChance(game, shooter, profile, target, range) {
 // 2026-11-20: a raised gun tower (def.tower: its eye height) sees over low rises and over its own side's structures
 const towerOf = (s) => { const rise = !s.isUnit && ACTION_BUILDINGS[s.type]?.tower; return rise ? { rise, owner: s.owner } : null; };
 
-function cover(game, target, source, indirect) {
+// Trench protection (fieldcraft, 2026-12-14; user: "trench cover is weak, especially against artillery"; was .43 from the
+// front, .27 from behind and .21 against any arcing blast). Infantry holding a finished trench (trenchPosition within .13)
+// are covered by what hits them ([front, behind] for direct fire):
+//   small arms and machine guns .66 / .32; heavy direct fire (tank HE, field guns, autocannon, rockets, gun runs) .48 / .26;
+//   an arcing blast (mortar, howitzer, bombs) .68, unless the shell drops straight into the bay: a direct hit, decided per
+//   shell and squad (TRENCH.directHit chance, deterministic), then .10. Grenades .12 and flame .04 stay the counters; a
+//   strategic warhead .21 (as before). A squad in a trench also takes TRENCH.suppress less suppression and is never
+//   shelled out of it (infantryBehaviour.onBlastNear). A shell's wear on a section: TRENCH.wear (was 13 for every heavy
+//   blast, so four mortar teams levelled a line in seconds). Measured with tools/trench-sim.mjs (docs/balance/LOG.md).
+export const TRENCH = {
+  small: [.66, .32], heavy: [.48, .26], blast: .68, hit: .10, grenade: .12, flame: .04, strategic: .21,
+  directHit: { mortar: .15, howitzer: .15, bombs: .22 }, suppress: .5, wear: { mortar: 5, howitzer: 8, bombs: 12 },
+};
+const STRATEGIC_WEAPONS = new Set(['warhead', 'fallout']);
+let BLAST_DIRECT = false;   // the blast being resolved dropped straight into the squad's trench bay (resolveProjectiles)
+let TRENCH_HELD = false;    // set by cover(): the unit it was asked about holds a trench position
+const isFlame = (weapon) => !!weapon && (WEAPONS[weapon]?.flame || weapon.startsWith('flame'));
+function trenchCover(trench, target, source, indirect, weapon) {
+  if (isFlame(weapon)) return TRENCH.flame;
+  if (source?.kit === 'grenade') return TRENCH.grenade;
+  if (STRATEGIC_WEAPONS.has(weapon)) return TRENCH.strategic;
+  if (indirect) return BLAST_DIRECT ? TRENCH.hit : TRENCH.blast;
+  const src = Math.atan2(dxBetween(target.x, source.x), source.z - target.z);
+  const band = !weapon || SMALL_ARMS.has(weapon) ? TRENCH.small : TRENCH.heavy;
+  return band[Math.cos(src - trench.facing) > 0 ? 0 : 1];
+}
+/** Deterministic per-shell, per-squad roll in [0, 1) (no game.rng draw: the stream other systems read is unchanged). */
+const shellRoll = (pid, vid) => (Math.imul((pid | 0) ^ Math.imul(vid | 0, 0x9e3779b1), 0x85ebca6b) >>> 0) / 4294967296;
+
+function cover(game, target, source, indirect, weapon = null) {
+  TRENCH_HELD = false;
   const d = unitOf(target);
   if (!d || d.air) return 0;
   const tile = target.tile, w = game.world;
@@ -62,11 +94,7 @@ function cover(game, target, source, indirect) {
   if (d.move === 'infantry') {
     c = Math.max(c, scarCover(game, tile));
     const trench = trenchPosition(game, target, target.owner, .13);
-    if (trench) {
-      const a = trench.facing;
-      const src = Math.atan2(dxBetween(target.x, source.x), source.z - target.z);
-      c = Math.max(c, indirect ? .21 : Math.cos(src - a) > 0 ? .43 : .27);
-    }
+    if (trench) { TRENCH_HELD = true; c = Math.max(c, trenchCover(trench, target, source, indirect, weapon)); }
     if (d.ability === 'cover' && target.abilityUntil > game.time && !target.goal) c = Math.max(c, .40);
     // Friendly armor between the squad and the shooter is a moving wall: infantry tucked in behind a
     // tank or carrier (within half a hex, on the side away from the fire) take reduced fire.
@@ -90,7 +118,7 @@ function cover(game, target, source, indirect) {
 
 const SHIELD_NEAR = [];
 /** Cover a unit would have against fire from `source` (behaviour: infantry pick their posture from it). */
-export const coverAt = (game, u, source, indirect) => cover(game, u, source, indirect);
+export const coverAt = (game, u, source, indirect, weapon = null) => cover(game, u, source, indirect, weapon);
 const DENSITY_NEAR = [];
 const ARMOR = (d) => d && !d.air && (d.move === 'tracked' || d.move === 'wheeled') && d.cat !== 'artillery' && d.hp >= 150;
 function armorShield(game, unit, source) {
@@ -123,7 +151,10 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
   // W4: a blast on a garrisoned structure reaches its occupants, reduced by GARRISON.protection (actionGarrison.js)
   if (!d && blast > 0 && target.garrison?.length) shelterBlast(game, target, source, amount, weapon, blast, damageActionTarget);
   // suppression (W3): every round that reaches a squad pins it a little, whether or not it hurts
-  if (d?.move === 'infantry' && d.men > 1 && profile?.supp) suppress(target, game.time, profile.supp * (blast > 0 ? 1.5 : 1) * suppressMul(game, target, source));
+  // cover is read once, before suppression: a squad holding a trench is pinned less (TRENCH.suppress), except by its counters
+  const cv = d ? cover(game, target, source, indirect, weapon) : 0;
+  const dug = TRENCH_HELD && !isFlame(weapon) && source.kit !== 'grenade' ? 1 - TRENCH.suppress : 1;
+  if (d?.move === 'infantry' && d.men > 1 && profile?.supp) suppress(target, game.time, profile.supp * (blast > 0 ? 1.5 : 1) * suppressMul(game, target, source) * dug);
   let mult = profile ? weaponVs(weapon, d || NOT_AIR) : 1;
   if (mult && target.mods) mult *= incoming(game, target, source, weapon);   // body armour, reactive armour, flares
   if (!mult) return;
@@ -134,7 +165,7 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
   if (d?.move === 'tracked' && SMALL_ARMS.has(weapon)) mult *= .5;
   else if (d?.move === 'infantry' && weapon === 'atgun') mult *= .58;
   if (!d) mult *= structureArmour(target, weapon, source.kit);
-  if (d) mult *= 1 - cover(game, target, source, indirect);
+  if (d) mult *= 1 - cv;
   // behaviour (2026-12-12): a squad's posture (prone, rushing) and where a round strikes a hull (front / side / rear)
   if (d?.move === 'infantry') mult *= postureDefence(game, target, indirect, blast, source);
   else if (d && !d.air) mult *= armourFacing(game, target, d, source, weapon, indirect);
@@ -146,6 +177,8 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
     const shooter = game.units.get(source.id);
     damage = squadHit(game, target, d, weapon, damage, blast, !!(shooter && ACTION_UNITS[shooter.type]?.vsInfantry) && (!blast || target.id === BLAST_AIM));
   }
+  // a Blight pack loses bodies one at a time, a hit killing at most its weapon's limit (hordePacks.packHit)
+  if (d?.pack && damage > 0) damage = packHit(target, weapon, damage, blast);
   if (damage <= 0) { target.lastCombat = game.time; return; }
   target.hp = Math.max(0, target.hp - damage);
   target.lastCombat = game.time;
@@ -153,6 +186,7 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
   if (target.mods) afterHit(game, target);   // smoke launchers
   const tile = target.tile;
   game.recordEngagement(source, target, weapon, damage);
+  if (d?.cat === 'horde') hordeHit(game, target, source);   // bodies killed: score, kill bounty, broodsac bursts
   if (d) {
     if (target.hp <= 0) {
       game.units.delete(target.id);
@@ -433,7 +467,10 @@ function resolveProjectiles(game, near) {
         // (and it strikes hulls from the side it was fired from, not from above: indirect only for arcing fire; it was
         // always true, so every tank round met the thin roof armour of the tank it hit)
         const frag = !w.arc && v.isUnit && !squad && v.id !== p.target ? .25 : 1;
+        // trenches (TRENCH): an arcing shell that lands on a squad's own spot may drop straight into its bay
+        BLAST_DIRECT = squad && !!w.arc && distance(aim, v) <= v.radius + .1 && shellRoll(p.id, v.id) < (TRENCH.directHit[p.weapon] ?? .15);
         damageActionTarget(game, v, source, p.damage * frag * (1 - range / p.radius * .66), p.weapon, !!w.arc, edge);
+        BLAST_DIRECT = false;
         if (squad && alive(v)) onBlastNear(game, v, aim, p.radius, source);
       }
     } else if (alive(target) && distance(aim, target) <= target.radius + .32)
@@ -460,7 +497,7 @@ function resolveProjectiles(game, near) {
     }
     const trench = game.fieldworks.get(t);
     if (trench && p.radius > .6) {
-      trench.hp = Math.max(0, trench.hp - (p.strategic ? 100 : 13));
+      trench.hp = Math.max(0, trench.hp - (p.strategic ? 100 : TRENCH.wear[p.weapon] ?? 13));
       if (!trench.hp) game.fieldworks.delete(t);
       game.fwVer++;
     }
@@ -504,6 +541,8 @@ function fire(game, actor, def, target) {
       s: actor.id, t: target.id, w: VID[def.weapon], bu: round });
     damageActionTarget(game, target, actor, damage, def.weapon);
     if (def.weapon === 'flak' && unitOf(target)?.air) flakBurst(game, actor, target, target, 'flak', true);
+    // the Flame Squad (2026-12-14, flames.js): the cone burns what else stands in it and sets the ground alight
+    if (w.cone) flameCone(game, actor, def, target, damage, damageActionTarget);
   }
   if (def.atgm && actor.isUnit) fireAtgm(game, actor, def, target);
   if (actor.mods || !actor.isUnit) afterFire(game, actor, def, target);   // grenades, squad rockets, turret secondaries

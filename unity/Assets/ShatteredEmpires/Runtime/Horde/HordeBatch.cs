@@ -77,6 +77,24 @@ namespace SE.Runtime.Horde
             blocks[current].SetBuffer(HordeId, buffer);
         }
 
+        /// <summary>Uploads a slice of a job-filled array as this frame's records, with its precomputed bounds.</summary>
+        public void UploadRange(NativeArray<HordeInstance> src, int start, int count, Vector3 lo, Vector3 hi)
+        {
+            Count = 0;
+            if (count <= 0) return;
+            min = lo; max = hi;
+            current = (current + 1) % buffers.Length;
+            ref var buffer = ref buffers[current];
+            if (buffer == null || buffer.count < count)
+            {
+                buffer?.Release();
+                buffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Mathf.NextPowerOfTwo(count), HordeInstance.Stride);
+            }
+            buffer.SetData(src, start, 0, count);
+            blocks[current].SetBuffer(HordeId, buffer);
+            Count = count;
+        }
+
         /// <summary>One draw call for the uploaded creatures (nothing when empty).</summary>
         public void Draw()
         {

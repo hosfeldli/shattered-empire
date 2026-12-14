@@ -23,6 +23,12 @@ namespace SE.Runtime.UI
         }
 
         public string Kind { get => kind; set { if (kind != value) { kind = value; MarkDirtyRepaint(); } } }
+        int level;
+        /// <summary>
+        /// 0.9.0 (base): a building's level as gold rank chevrons in the icon's lower right corner (one per level, so a
+        /// level-3 facility shows three); 0 draws none. Repaints only when it changes.
+        /// </summary>
+        public int Level { get => level; set { value = Mathf.Clamp(value, 0, 5); if (level != value) { level = value; MarkDirtyRepaint(); } } }
         /// <summary>Repaints only when the colour actually changes (callers set it every frame).</summary>
         public Color Tint { get => tint; set { if (tint != value) { tint = value; MarkDirtyRepaint(); } } }
 
@@ -32,6 +38,33 @@ namespace SE.Runtime.UI
             if (r.width < 2 || r.height < 2 || !PainterGuard.Usable(r)) return;
             var p = ctx.painter2D;
             Icons.Draw(p, kind, r, tint);
+            if (level > 0) Icons.DrawLevel(p, r, level, tint.a);
+        }
+    }
+
+    /// <summary>
+    /// 0.9.0 (base): a building's level as a rank badge of its own (gold chevrons on a dark tab filling the element), for
+    /// places where the icon is too small to carry them legibly, e.g. the selection card portrait. Repaints on change only.
+    /// </summary>
+    public sealed class RankElement : VisualElement
+    {
+        int level;
+        public RankElement(string cls = "se-rank-badge")
+        {
+            AddToClassList(cls);
+            pickingMode = PickingMode.Ignore;
+            style.display = DisplayStyle.None;
+            generateVisualContent += ctx =>
+            {
+                var r = contentRect;
+                if (level <= 0 || r.width < 4 || r.height < 4 || !PainterGuard.Usable(r)) return;
+                Icons.DrawRank(ctx.painter2D, r, level);
+            };
+        }
+        public int Level
+        {
+            get => level;
+            set { value = Mathf.Clamp(value, 0, 5); if (level == value) return; level = value; style.display = value > 0 ? DisplayStyle.Flex : DisplayStyle.None; MarkDirtyRepaint(); }
         }
     }
 
@@ -237,6 +270,14 @@ namespace SE.Runtime.UI
                     Box(c, 0.45f, 0.45f, 0.88f, 0.7f); Wheels(c, 0.53f, 0.8f);
                     Poly(c, 0.45f, 0.45f, 0.88f, 0.45f, 0.8f, 0.28f, 0.53f, 0.28f);
                     break;
+                case "flame_squad":
+                    // 0.9.0 (Blight): a soldier with the fuel tanks on his back and the flame projector, a tongue of fire ahead
+                    Soldier(c, 0.3f, 1f, false);
+                    Box(c, 0.16f, 0.38f, 0.22f, 0.6f); Box(dark, 0.17f, 0.42f, 0.21f, 0.44f);
+                    Line(c, 0.045f, 0.34f, 0.48f, 0.62f, 0.46f);
+                    Poly(new Color(1f, .62f, .28f, c.a), 0.62f, 0.42f, 0.8f, 0.3f, 0.95f, 0.38f, 0.86f, 0.47f, 0.96f, 0.58f, 0.78f, 0.58f, 0.62f, 0.5f);
+                    Poly(new Color(1f, .86f, .5f, c.a), 0.64f, 0.45f, 0.78f, 0.4f, 0.84f, 0.47f, 0.76f, 0.52f);
+                    break;
                 case "mortar_team":
                     Soldier(c, 0.3f, 0.9f, false);
                     Line(c, 0.06f, 0.58f, 0.86f, 0.8f, 0.3f); Line(c, 0.03f, 0.68f, 0.6f, 0.6f, 0.88f); Line(c, 0.03f, 0.68f, 0.6f, 0.78f, 0.88f);
@@ -354,6 +395,61 @@ namespace SE.Runtime.UI
 
         /// <summary>Alias of <see cref="Draw"/> for painters (radial menu, minimap) that draw glyphs into a rect.</summary>
         public static void DrawAt(Painter2D p, string kind, Rect r, Color c) => Draw(p, kind, r, c);
+
+        static readonly Color RankGold = new Color(1f, .80f, .32f), RankEdge = new Color(.06f, .05f, .03f, .9f);
+
+        /// <summary>
+        /// 0.9.0 (base): a building's level as stacked rank chevrons (one per level) in the lower right of an icon rect:
+        /// a dark keyline under gold, so they read on any icon and any panel. Skipped on icons too small to carry them.
+        /// </summary>
+        /// <summary>0.9.0 (base): rank chevrons (one per level) filling rect on a dark rounded tab, centred vertically.</summary>
+        public static void DrawRank(Painter2D painter, Rect rect, int level, float alpha = 1f)
+        {
+            if (level <= 0) return;
+            P = painter; R = rect;
+            level = Mathf.Min(level, 5);
+            var gold = RankGold; gold.a = alpha;
+            var edge = RankEdge; edge.a *= alpha;
+            P.fillColor = new Color(.04f, .05f, .05f, .86f * alpha);
+            P.BeginPath();
+            float rr = Mathf.Min(rect.width, rect.height) * .18f;
+            P.MoveTo(new Vector2(rect.xMin + rr, rect.yMin));
+            P.ArcTo(new Vector2(rect.xMax, rect.yMin), new Vector2(rect.xMax, rect.yMax), rr);
+            P.ArcTo(new Vector2(rect.xMax, rect.yMax), new Vector2(rect.xMin, rect.yMax), rr);
+            P.ArcTo(new Vector2(rect.xMin, rect.yMax), new Vector2(rect.xMin, rect.yMin), rr);
+            P.ArcTo(new Vector2(rect.xMin, rect.yMin), new Vector2(rect.xMax, rect.yMin), rr);
+            P.ClosePath(); P.Fill();
+            const float ch = .26f;
+            float step = level > 1 ? Mathf.Min(.27f, (.8f - ch) / (level - 1)) : 0f;
+            float y0 = .5f + (ch + step * (level - 1)) * .5f;   // the bottom chevron's arm ends
+            for (int pass = 0; pass < 2; pass++)
+                for (int k = 0; k < level; k++)
+                {
+                    float y = y0 - k * step;
+                    if (pass == 0) Line(edge, .2f, .12f, y + .015f, .5f, y - ch - .015f, .88f, y + .015f);
+                    else Line(gold, .13f, .14f, y, .5f, y - ch, .86f, y);
+                }
+        }
+
+        public static void DrawLevel(Painter2D painter, Rect rect, int level, float alpha = 1f)
+        {
+            if (level <= 0 || rect.width < 16f || rect.height < 16f) return;
+            P = painter; R = rect;
+            level = Mathf.Min(level, 5);
+            var gold = RankGold; gold.a = alpha;
+            var edge = RankEdge; edge.a *= alpha;
+            // a dark tab behind the chevrons so they read over any icon art, then one gold chevron per level, bottom up
+            float step = level > 3 ? .12f : .15f, top = .99f - .12f - step * (level - 1) - .05f;
+            var tab = new Color(.04f, .05f, .05f, .82f * alpha);
+            Poly(tab, .54f, top, 1.04f, top, 1.04f, 1.04f, .54f, 1.04f);
+            for (int pass = 0; pass < 2; pass++)
+                for (int k = 0; k < level; k++)
+                {
+                    float y = .97f - k * step;
+                    if (pass == 0) Line(edge, .12f, .6f, y + .01f, .79f, y - .105f, .98f, y + .01f);
+                    else Line(gold, .07f, .615f, y, .79f, y - .1f, .965f, y);
+                }
+        }
 
         static readonly Color MaterialsColor = new Color(199 / 255f, 158 / 255f, 102 / 255f);
         static readonly Color EnergyColor = new Color(122 / 255f, 196 / 255f, 224 / 255f);
@@ -474,6 +570,12 @@ namespace SE.Runtime.UI
                     break;
                 case "silo": Poly(c, 0.5f, 0.06f, 0.62f, 0.24f, 0.62f, 0.72f, 0.74f, 0.88f, 0.26f, 0.88f, 0.38f, 0.72f, 0.38f, 0.24f); Circle(dark, 0.5f, 0.36f, 0.05f); break;
                 // ---------------------------------------------------- field defenses
+                case "wire":
+                    // 0.9.0 (Blight): barbed-wire coils strung between two pickets
+                    Line(c, 0.05f, 0.14f, 0.88f, 0.14f, 0.34f); Line(c, 0.05f, 0.86f, 0.88f, 0.86f, 0.34f);
+                    for (int k = 0; k < 4; k++) Ellipse(c, 0.035f, 0.26f + k * 0.16f, 0.62f, 0.1f, 0.2f, 0f);
+                    Line(c, 0.03f, 0.1f, 0.42f, 0.9f, 0.42f); Line(c, 0.03f, 0.1f, 0.82f, 0.9f, 0.82f);
+                    break;
                 case "sandbags":
                     foreach (var (x, y) in new[] { (0.2f, 0.72f), (0.44f, 0.72f), (0.68f, 0.72f), (0.32f, 0.5f), (0.56f, 0.5f) }) Circle(c, x, y, 0.13f);
                     Box(c, 0.07f, 0.72f, 0.81f, 0.85f); Box(c, 0.19f, 0.5f, 0.69f, 0.6f);
@@ -632,6 +734,7 @@ namespace SE.Runtime.UI
                 case "missile_silo": return "silo";
                 case "town": return "hq";
                 case "barricade": return "sandbags";
+                case "wire": return "wire";
                 case "guard_post": return "guard_post";
                 case "bunker": return "bunker";
                 case "turret": return "at_gun";

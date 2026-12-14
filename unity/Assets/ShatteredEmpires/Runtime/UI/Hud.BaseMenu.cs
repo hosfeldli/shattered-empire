@@ -17,8 +17,6 @@ namespace SE.Runtime.UI
     /// </summary>
     public sealed partial class Hud
     {
-        /// <summary>Unit wedges of a four-unit production wheel and their upgrades, each immediately to the unit's left on screen.</summary>
-        static readonly float[] UnitAngles = { 80f, 120f, 200f, 320f }, UnitUpgradeAngles = { 40f, 160f, 240f, 280f };
         static readonly string[] UpgradeRoman = { "", "I", "II", "III" };
 
         /// <summary>True when building b trains unit type (its definition, and an outpost's tier gate: server trainsAt).</summary>
@@ -32,25 +30,116 @@ namespace SE.Runtime.UI
 
         static RadialItem Angled(RadialItem item, float angle) { if (item != null) item.Angle = angle; return item; }
 
+        // ------------------------------------------------------------------ command layout (2026-12-14, Halo Wars-style)
+        /// <summary>
+        /// What a building, base or outpost offers, in fixed places (user, 2026-12-14: "upgrades on the left, units on
+        /// the right, aligned rows"). <see cref="Top"/> is the structure's own upgrade (era level, base tier); row i of
+        /// <see cref="Right"/> is a unit (then other commands: engineers, garrison, missile) and row i of
+        /// <see cref="Left"/> is that unit's upgrade line (then other upgrades and plots). A null keeps its row empty, so
+        /// the same building always shows the same layout. The wheel (<see cref="WheelItems"/>) and the selection
+        /// panel's command grid (Hud.CommandGrid.cs) are both laid out from this.
+        /// </summary>
+        sealed class CommandLayout
+        {
+            public RadialItem Top;
+            public readonly List<RadialItem> Left = new List<RadialItem>(), Right = new List<RadialItem>();
+            public string LeftLabel = "Upgrades", RightLabel = "Units";
+            /// <summary>Commands that take a free wheel segment when there is one (a garrison; the panel shows it in its own block).</summary>
+            public readonly List<RadialItem> Spare = new List<RadialItem>();
+            /// <summary>Hidden items the wheel still needs (the base's pad entry).</summary>
+            public readonly List<RadialItem> Hidden = new List<RadialItem>();
+            public int Rows => Mathf.Max(Left.Count, Right.Count);
+        }
+
+        /// <summary>
+        /// The wheel for a layout: the top segment holds <see cref="CommandLayout.Top"/>; the right column runs down the
+        /// right half (40°, 80°, 120°, 160°) and the left column down the left half (320°, 280°, 240°, 200°), so a unit and
+        /// its upgrade sit at the same height and keep their digits (units 2–5, their upgrades 9–6). When the two columns
+        /// need more than the eight side segments, the units run clockwise from 40° and the left column moves into one
+        /// Upgrades sub-ring at 320°.
+        /// </summary>
+        static List<RadialItem> WheelItems(CommandLayout layout)
+        {
+            var items = new List<RadialItem>();
+            int left = layout.Left.Count, right = layout.Right.Count;
+            while (left > 0 && layout.Left[left - 1] == null) left--;
+            var used = new bool[RadialMenu.Segments];
+            bool paging = false;
+            if (left + right <= RadialMenu.Segments - 1)
+            {
+                if (layout.Top != null) { items.Add(Angled(layout.Top, 0f)); used[0] = true; }
+                for (int i = 0; i < right; i++) if (layout.Right[i] != null) { items.Add(Angled(layout.Right[i], 40f * (i + 1))); used[i + 1] = true; }
+                for (int i = 0; i < left; i++) if (layout.Left[i] != null) { items.Add(Angled(layout.Left[i], 360f - 40f * (i + 1))); used[RadialMenu.Segments - 1 - i] = true; }
+            }
+            else
+            {
+                // more than eight: the structure's upgrade keeps the top, the units run clockwise from 40° and every
+                // left-column item (the unit upgrades) moves into one Upgrades sub-ring at 320°, the top of the left half
+                // (a roster of more than seven pages instead, clockwise from the top)
+                paging = right + (layout.Top != null ? 1 : 0) + (left > 0 ? 1 : 0) > RadialMenu.Segments;
+                if (layout.Top != null) { items.Add(Angled(layout.Top, 0f)); layout.Top.Angle = paging ? (float?)null : 0f; used[0] = true; }
+                for (int i = 0; i < right; i++)
+                {
+                    var r = layout.Right[i];
+                    if (r == null) continue;
+                    r.Angle = paging ? (float?)null : 40f * (i + 1);
+                    if (!paging) used[i + 1] = true;
+                    items.Add(r);
+                }
+                var upgrades = new List<RadialItem>();
+                foreach (var u in layout.Left) if (u != null) { u.Angle = null; upgrades.Add(u); }
+                if (upgrades.Count > 0)
+                {
+                    items.Add(new RadialItem
+                    {
+                        Id = "upgrades", Icon = "upgrade", Title = layout.LeftLabel, Angle = paging ? (float?)null : 320f,
+                        Detail = () => "Every unit's upgrade line, in the panel's order (the panel shows them all at once)",
+                        Visible = () => { foreach (var u in upgrades) if (u.Visible?.Invoke() ?? true) return true; return false; },
+                        Children = () => upgrades,
+                    });
+                    used[RadialMenu.Segments - 1] = true;
+                }
+            }
+            // spare commands (a garrison) take a free segment, clockwise from the top; with no room the panel still has them
+            foreach (var s in layout.Spare)
+            {
+                if (s == null) continue;
+                if (paging) { s.Angle = null; items.Add(s); continue; }
+                int free = Array.IndexOf(used, false);
+                if (free < 0) continue;
+                used[free] = true;
+                items.Add(Angled(s, RadialMenu.SegmentAngle(free)));
+            }
+            items.AddRange(layout.Hidden);
+            return items;
+        }
+
         // ------------------------------------------------------------------ headquarters wheel
-        List<RadialItem> BaseMenuItems(ObjectiveSite site)
+        CommandLayout BaseLayout(ObjectiveSite site)
         {
             int siteId = site.Id;
             var hq = HqOf(siteId);
             int[] host = hq.Id != 0 ? new[] { hq.Id } : Array.Empty<int>();
-            var list = new List<RadialItem>();
+            var layout = new CommandLayout();
             // the tier upgrade disappears once the base is fully upgraded
-            if (site.Tier < 3) list.Add(BaseUpgrade(site));
-            list.Add(Angled(UnitUpgradeItem("scout_buggy", host), 40f));
-            list.Add(Angled(TrainItem("scout_buggy", host), 80f));
-            list.Add(EngineersItem(siteId, 120f));
-            // 160° and 200° stay unused (Ticket 3); the perimeter is built here and upgraded by clicking it
-            if (site.DefenseCount < 6) list.Add(Angled(PerimeterItem(site), 240f));
-            list.Add(Angled(UnitUpgradeItem("militia", host), 280f));
-            list.Add(Angled(TrainItem("militia", host), 320f));
-            list.Add(PadEntryItem(siteId));
-            return list;
+            if (site.Tier < 3) layout.Top = BaseUpgrade(site);
+            foreach (string type in TrainList(hq.Id != 0 ? hq.Type : "town", "militia", "scout_buggy"))
+            {
+                layout.Right.Add(TrainItem(type, host));
+                layout.Left.Add(UnitUpgradeItem(type, host));
+            }
+            layout.Right.Add(EngineersItem(siteId, 0f));
+            // the perimeter is built here (and upgraded by clicking it)
+            layout.Left.Add(site.DefenseCount < 6 ? PerimeterItem(site) : null);
+            layout.Hidden.Add(PadEntryItem(siteId));
+            return layout;
         }
+
+        List<RadialItem> BaseMenuItems(ObjectiveSite site) => WheelItems(BaseLayout(site));
+
+        /// <summary>A building type's trained units in definition order (the fallback when the definitions are missing).</summary>
+        string[] TrainList(string buildingType, params string[] fallback) =>
+            Defs?["BUILDINGS"]?[buildingType]?["trains"] is JArray list && list.Count > 0 ? list.Select(t => (string)t).ToArray() : fallback;
 
         /// <summary>No wedge: a pad clicked on the base enters its facility ring through this hidden item (the pads view is gone).</summary>
         RadialItem PadEntryItem(int siteId) => new RadialItem
@@ -117,6 +206,8 @@ namespace SE.Runtime.UI
                 Name = () => Current() >= 3 ? $"{name} III · complete" : $"{name} {UpgradeRoman[Mathf.Clamp(Current() + 1, 1, 3)]}",
                 Cost = current < 3 ? spec?["cost"] : null, Seconds = current < 3 ? ProtocolDecoder.Int(spec?["time"]) : 0,
                 Caption = () => Current() > 0 ? UpgradeRoman[Current()] : null,
+                // a fully upgraded line offers nothing more: its button goes (user, 2026-12-14)
+                Visible = () => Current() < 3,
                 Detail = () => $"{NameOf("UNITS", type)}: {desc}" + (Current() < 3 ? $" · Tier {UpgradeRoman[Mathf.Clamp(Current() + 1, 1, 3)]}: {ParamsText(spec)}" : "")
                     + (Hosts().Length > 1 ? $" · on {Hosts().Length} buildings" : " · this building only"),
                 // the side card lists the whole line, one tier per line, owned tiers marked (catalog base.md: only the next tier was shown)
@@ -230,6 +321,7 @@ namespace SE.Runtime.UI
                     Cost = spec?["cost"], Seconds = ProtocolDecoder.Int(spec?["time"]),
                     Caption = () => UpgradeRoman[level],
                     Active = () => session.Objectives.TryGetValue(siteId, out var s) && s.EngineerLevel >= level,
+                    Visible = () => !(session.Objectives.TryGetValue(siteId, out var s) && s.EngineerLevel >= level),   // done: the button goes
                     Detail = () => ProtocolDecoder.Str(spec?["desc"], ""),
                     Enabled = () => session.Objectives.TryGetValue(siteId, out var s) && s.EngineerLevel == level - 1 && s.Tier >= level && HqOf(siteId).ResearchKind == null,
                     Reason = () =>
@@ -264,47 +356,56 @@ namespace SE.Runtime.UI
             return list;
         }
 
-        // ------------------------------------------------------------------ production buildings: four units, four upgrades, one building upgrade
-        /// <summary>True when the selection is production buildings of one type with at most four units (the paired wheel).</summary>
-        bool PairedProduction(BuildingRecord[] own, out string[] trains)
+        // ------------------------------------------------------------------ production buildings and outposts
+        /// <summary>
+        /// A building selection's layout: the era level upgrade on top; per unit type (definition order, then any other
+        /// type a mixed selection trains) the unit on the right and its upgrade line on the left; then the garrison and
+        /// the missile on the right and any techs on the left. An outpost is a tiny base (<see cref="OutpostLayout"/>).
+        /// </summary>
+        CommandLayout BuildingLayout(BuildingRecord[] own)
         {
-            trains = null;
-            if (own.Length == 0 || own.Any(b => b.Type != own[0].Type || !b.Done)) return false;
-            if (own[0].Type == "town" || own[0].Type == "fort") return false;
-            if (!(Defs?["BUILDINGS"]?[own[0].Type]?["trains"] is JArray list) || list.Count == 0 || list.Count > 4) return false;
-            trains = list.Select(t => (string)t).ToArray();
-            return true;
-        }
-
-        List<RadialItem> PairedProductionItems(BuildingRecord[] own, string[] trains)
-        {
+            if (own.Length == 1 && own[0].Type == "fort" && own[0].Done) return OutpostLayout(own[0]);
+            var layout = new CommandLayout();
+            if (own.Length == 0) return layout;
             int[] ids = own.Select(b => b.Id).ToArray();
-            var items = new List<RadialItem>();
-            var level = LevelUpgradeItem(ids);
-            if (level != null) items.Add(Angled(level, 0f));
-            for (int i = 0; i < trains.Length && i < 4; i++)
+            var trainers = own.Where(IsTrainer).Select(b => b.Id).ToArray();
+            layout.Top = LevelUpgradeItem(ids);
+            var types = new List<string>();
+            foreach (var b in own)
+                if (Defs?["BUILDINGS"]?[b.Type]?["trains"] is JArray trains)
+                    foreach (var t in trains) { string key = (string)t; if (!types.Contains(key)) types.Add(key); }
+            foreach (string type in types)
             {
-                items.Add(Angled(TrainItem(trains[i], ids), UnitAngles[i]));
-                var ug = UnitUpgradeItem(trains[i], ids);
-                if (ug != null) items.Add(Angled(ug, UnitUpgradeAngles[i]));
+                layout.Right.Add(TrainItem(type, trainers));
+                layout.Left.Add(UnitUpgradeItem(type, ids));
             }
-            return items;
+            // W4 garrison: one garrisonable structure selected (bunker, watchtower, barracks)
+            if (own.Length == 1 && own[0].Done && GarrisonCapacity(own[0].Type) > 0) layout.Spare.Add(GarrisonWedge(own[0].Id, null));   // the panel has its own garrison block
+            var silo = own.FirstOrDefault(b => b.Type == "missile_silo" && b.Done);
+            if (silo.Id != 0) layout.Right.Add(MissileItem(silo.Id));
+            var techs = TechItems(ids, new HashSet<string>(own.Where(b => b.Done).Select(b => b.Type)));
+            if (techs.Count > 0)
+            {
+                while (layout.Left.Count < layout.Right.Count) layout.Left.Add(null);
+                layout.Left.AddRange(techs);
+            }
+            return layout;
         }
 
-        // ------------------------------------------------------------------ outposts: a tiny base
-        List<RadialItem> OutpostItems(BuildingRecord fort)
+        /// <summary>An outpost: tier on top, militia and buggies with their upgrades, the garrison, then the three build plots on the left.</summary>
+        CommandLayout OutpostLayout(BuildingRecord fort)
         {
             int[] ids = { fort.Id };
-            var items = new List<RadialItem>();
-            var level = LevelUpgradeItem(ids);
-            if (level != null && Mathf.Max(1, fort.Level) < 3) items.Add(Angled(level, 0f));
-            items.Add(Angled(UnitUpgradeItem("scout_buggy", ids), 40f));
-            items.Add(Angled(TrainItem("scout_buggy", ids), 80f));
-            for (int k = 1; k <= 3; k++) items.Add(Angled(PlotItem(fort.Id, k), 80f + 40f * k));
-            if (GarrisonCapacity(fort.Type) > 0) items.Add(GarrisonWedge(fort.Id, 240f));
-            items.Add(Angled(UnitUpgradeItem("militia", ids), 280f));
-            items.Add(Angled(TrainItem("militia", ids), 320f));
-            return items;
+            var layout = new CommandLayout { LeftLabel = "Upgrades · plots" };
+            if (Mathf.Max(1, fort.Level) < 3) layout.Top = LevelUpgradeItem(ids);
+            foreach (string type in TrainList(fort.Type, "militia", "scout_buggy"))
+            {
+                layout.Right.Add(TrainItem(type, ids));
+                layout.Left.Add(UnitUpgradeItem(type, ids));
+            }
+            if (GarrisonCapacity(fort.Type) > 0) layout.Spare.Add(GarrisonWedge(fort.Id, null));
+            for (int k = 1; k <= 3; k++) layout.Left.Add(PlotItem(fort.Id, k));
+            return layout;
         }
 
         RadialItem PlotItem(int fortId, int plot)
@@ -319,6 +420,7 @@ namespace SE.Runtime.UI
                 {
                     Id = "plot:" + plot, Icon = Icons.BuildingKind(occ.Type), Title = NameOf("BUILDINGS", occ.Type),
                     Caption = () => "plot " + plot,
+                    Level = () => LevelMark(oid),   // 0.9.0: rank chevrons on the icon
                     Progress = () => session.Structures.Buildings.TryGetValue(oid, out var b) && !b.Done ? b.Progress / 100f : -1f,
                     Detail = () => session.Structures.Buildings.TryGetValue(oid, out var b) && !b.Done ? $"Under construction {b.Progress}%" : "Outpost plot · click to open it",
                     Click = _ => commander.SelectProduction(new[] { oid }),
@@ -447,6 +549,7 @@ namespace SE.Runtime.UI
                 Id = "turret:" + id, Icon = path == "aa" ? "aa" : path == "av" ? "at_gun" : "guard_post",
                 Name = () => level >= 3 ? $"{ProtocolDecoder.Str(spec?["name"], path)} III · complete" : $"{ProtocolDecoder.Str(spec?["name"], path)} {UpgradeRoman[Mathf.Clamp(next, 1, 3)]}",
                 Caption = () => UpgradeRoman[Mathf.Clamp(Mathf.Max(1, Now().Level), 1, 3)],
+                Visible = () => Mathf.Max(1, Now().Level) < 3,   // a turret at level III offers nothing more
                 Cost = level < 3 ? costs?.ElementAtOrDefault(next - 1) : null, Seconds = level < 3 ? ProtocolDecoder.Int(times?.ElementAtOrDefault(next - 1)) : 0,
                 Detail = () => $"Turret {n} · " + (level < 3 ? (string)lv?.ElementAtOrDefault(next - 1) ?? "" : string.Join(" · ", (lv ?? new JArray()).Select(l => (string)l))),
                 Enabled = () => level < 3 && next <= Age + 1 && Now().ResearchKind == null,
@@ -474,6 +577,7 @@ namespace SE.Runtime.UI
                 Id = "centre", Icon = "artillery",
                 Name = () => gun >= 3 ? "Centre turret · complete" : "Centre turret: " + ProtocolDecoder.Str(nextSpec?["name"], "upgrade"),
                 Caption = () => HqOf(siteId).Gun > 0 ? UpgradeRoman[Mathf.Clamp(HqOf(siteId).Gun, 0, 3)] : null,
+                Visible = () => HqOf(siteId).Gun < 3,
                 Cost = gun < 3 ? nextSpec?["cost"] : null, Seconds = gun < 3 ? ProtocolDecoder.Int(nextSpec?["time"]) : 0,
                 Detail = () => "The headquarters' own gun on its roof (provisional) · " + (gun < 3 ? ProtocolDecoder.Str(nextSpec?["desc"], "") : "High-explosive shells, airburst fuze, heavy gun"),
                 Enabled = () => gun < 3 && session.Objectives.TryGetValue(siteId, out var s) && s.Tier >= next && HqOf(siteId).ResearchKind == null,

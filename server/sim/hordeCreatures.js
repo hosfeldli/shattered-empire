@@ -18,6 +18,7 @@ import { distance, dxBetween, tileAt, wrapX, TILE_X, TILE_Z } from './actionNavi
 import { damageActionTarget } from './actionCombat.js';
 import { emit } from './combat.js';
 import { CREATURES, HORDE, difficultyOf } from './hordeDefs.js';
+import { burning, packContact, packShape, packStrikers, pileDrop, pileStep, wirePace } from './hordePacks.js';
 
 /** Immobile Blight structures (hives and the Heart): no steering, not counted as creatures. */
 export const isNest = (type) => type === 'blight_hive' || type === 'blight_heart';
@@ -38,23 +39,32 @@ const FLANK_SHARE = 5;        // in a big wave one swarm creature in this many t
 const FLANK_COST = 3.2;       // the flank field's price of a hex inside the players' guns
 
 /** Optional timing of the two heavy parts (tests / perf probes; never read by the simulation). */
-export const PROFILE = { on: false, field: [], creatures: [], settled: [] };
+export const PROFILE = { on: false, field: [], creatures: [], settled: [], sync: [], start: [] };
 
 /** The creatures' share of a Blight tick: the shared flow fields on their cadence, then every creature. */
 export function creaturesTick(game, h, time) {
   const p0 = PROFILE.on ? performance.now() : 0;
   const dirty = h.fieldsDirty === 1;   // a wall fell: let the swarm pour through the gap now
   if (dirty) h.fieldsDirty = 0;
-  if (dirty || game.tickN % 25 === 3 || !h.fields.soft) buildField(game, h, 'soft');
-  if (dirty || game.tickN % 50 === 28 || !h.fields.hard) buildField(game, h, 'hard');
-  if ((dirty || game.tickN % 50 === 13 || !h.fields.flank && game.tickN % 10 === 3) && flankersLive(h)) buildField(game, h, 'flank');
+  // 2026-12-14 (round 2): the fields are rebuilt in the background, FIELD.budget hexes a tick (fieldWork), so a rebuild
+  // no longer lands on one tick (the horde step's p95/p99 spikes). Only a missing soft/hard field, or a breach (the soft
+  // field: the swarm pours through the gap now), is built at once.
+  const f = h.fields;
+  if (dirty && f.jKind === 'soft') cancelJob(h);
+  if (dirty || !f.soft) buildField(game, h, 'soft');
+  if (!f.hard) buildField(game, h, 'hard');
+  if (dirty) { wantField(h, 'hard'); if (flankersLive(h)) wantField(h, 'flank'); }
+  if (game.tickN % 25 === 3) wantField(h, 'soft');
+  if (game.tickN % 50 === 16) wantField(h, 'hard');
+  if ((game.tickN % 50 === 41 || !f.flank && game.tickN % 10 === 3) && flankersLive(h)) wantField(h, 'flank');
+  fieldWork(game, h);
   const p1 = PROFILE.on ? performance.now() : 0;
   creatureStep(game, h, time);
   if (PROFILE.on) { PROFILE.field.push(p1 - p0); PROFILE.creatures.push(performance.now() - p1); }
 }
 
 function flankersLive(h) {
-  if (h.count > 60) return true;   // big waves send a share of the swarm round the side
+  if (h.packs > 12) return true;   // big waves send a share of the swarm round the side
   for (const u of h.live.values()) if (u.hp > 0 && u.type === 'blight_leaper') return true;
   return false;
 }
@@ -176,15 +186,112 @@ function markDanger(game, h) {
  * source, 7 unreached). Sources: 'soft' = player structures and ground troops; 'hard' = player structures, defenses
  * first; 'flank' = as soft, with hexes inside the players' guns FLANK_COST times dearer (the long way round). Built
  * from the navigation's public coarse costs, so it honours rivers, cliffs, mountains, bridges and crowded compounds.
+ *
+ * buildField builds one at once (module scratch: nothing spans ticks). The background build (fieldWork) runs one
+ * queued kind at a time on the match's own scratch, FIELD.budget settled hexes a tick, into a spare buffer that is
+ * swapped in when done. Its state lives in h.fields (jKind, jN, jWant, jSettled and, while a build runs, the byte
+ * views jDir, jFW, jWANT, jDanger, jHT, jHK), so a save taken mid-build restores it exactly.
  */
 export function buildField(game, h, kind) {
-  if (!FW) { WANT = new Uint8Array(N); FW = new Float64Array(N); HEAP_T = new Int32Array(N * 2); HEAP_K = new Float64Array(N * 2); DANGER = new Uint8Array(N); }
+  const t0 = PROFILE.on ? performance.now() : 0;
+  SYNC ??= scratchSet();
+  bind(SYNC);
+  const dir = h.fields[kind] || new Uint8Array(N);
+  const st = SYNC_JOB;
+  if (!startSearch(game, h, kind, dir, st)) return;
+  search(game, h, kind, dir, st, Infinity);
+  unbind(SYNC);
+  if (PROFILE.on) PROFILE.settled.push(st.settled);
+  h.fields[kind] = dir;
+  h.fields[kind + 'At'] = game.tickN;
+  if (PROFILE.on) PROFILE.sync.push(performance.now() - t0);
+}
+
+/** Hexes a background field build settles per tick (~1 ms on the reference PC); tests lower it to make builds span ticks. */
+export const FIELD = { budget: 1500 };
+let SYNC = null;
+const SYNC_JOB = { n: 0, want: 0, settled: 0 };
+
+function scratchSet(fw, want, danger, ht, hk) {
+  const s = { FW: fw ? new Float64Array(fw.buffer, fw.byteOffset, fw.byteLength / 8) : new Float64Array(N), WANT: want || new Uint8Array(N),
+    DANGER: danger || new Uint8Array(N), HT: ht ? new Int32Array(ht.buffer, ht.byteOffset, ht.byteLength / 4) : new Int32Array(N * 2),
+    HK: hk ? new Float64Array(hk.buffer, hk.byteOffset, hk.byteLength / 8) : new Float64Array(N * 2), fwB: null, htB: null, hkB: null, dir: null };
+  views(s);
+  return s;
+}
+function views(s) {
+  s.fwB = new Uint8Array(s.FW.buffer, s.FW.byteOffset, s.FW.byteLength);
+  s.htB = new Uint8Array(s.HT.buffer, s.HT.byteOffset, s.HT.byteLength);
+  s.hkB = new Uint8Array(s.HK.buffer, s.HK.byteOffset, s.HK.byteLength);
+}
+function bind(s) { FW = s.FW; WANT = s.WANT; DANGER = s.DANGER; HEAP_T = s.HT; HEAP_K = s.HK; }
+/** The heap may have grown while bound: keep the larger arrays (and their byte views). */
+function unbind(s) { if (HEAP_T !== s.HT || HEAP_K !== s.HK) { s.HT = HEAP_T; s.HK = HEAP_K; views(s); } }
+
+/** Queue a background rebuild of a field kind (no-op while it is queued or being built). */
+function wantField(h, kind) {
+  const f = h.fields;
+  if (f.jKind !== kind && !f.q.includes(kind)) f.q.push(kind);
+}
+
+/** The match's background-build scratch (transient h.fb), rebuilt from the saved byte views after a restore. */
+function jobScratch(h) {
+  if (h.fb) return h.fb;
+  const f = h.fields;
+  h.fb = f.jKind ? scratchSet(f.jFW, f.jWANT, f.jDanger, f.jHT, f.jHK) : scratchSet();
+  h.fb.dir = f.jKind ? f.jDir : null;
+  return h.fb;
+}
+
+/** One tick of background field building: continue the build in progress, else start the next queued kind. */
+function fieldWork(game, h) {
+  const f = h.fields;
+  if (!f.jKind && !f.q.length) return;
+  const s = jobScratch(h);
+  bind(s);
+  const st = JOB;
+  if (!f.jKind) {
+    while (f.q.length) {
+      const kind = f.q.shift();
+      s.dir ??= new Uint8Array(N);
+      const t0 = PROFILE.on ? performance.now() : 0;
+      const ok = startSearch(game, h, kind, s.dir, st);
+      if (PROFILE.on) PROFILE.start.push(performance.now() - t0);
+      if (!ok) continue;
+      f.jKind = kind;
+      f.jDir = s.dir; f.jFW = s.fwB; f.jWANT = s.WANT; f.jDanger = s.DANGER;
+      break;
+    }
+    if (!f.jKind) { unbind(s); return; }
+  } else { st.n = f.jN; st.want = f.jWant; st.settled = f.jSettled; }
+  const done = search(game, h, f.jKind, s.dir, st, FIELD.budget);
+  unbind(s);
+  if (!done) {
+    f.jN = st.n; f.jWant = st.want; f.jSettled = st.settled; f.jHT = s.htB; f.jHK = s.hkB;
+    return;
+  }
+  if (PROFILE.on) PROFILE.settled.push(st.settled);
+  const kind = f.jKind, old = f[kind];
+  f[kind] = s.dir;
+  f[kind + 'At'] = game.tickN;
+  s.dir = old || null;
+  cancelJob(h);
+}
+const JOB = { n: 0, want: 0, settled: 0 };
+
+function cancelJob(h) {
+  const f = h.fields;
+  f.jKind = ''; f.jN = 0; f.jWant = 0; f.jSettled = 0;
+  f.jDir = null; f.jFW = null; f.jWANT = null; f.jDanger = null; f.jHT = null; f.jHK = null;
+}
+
+/** Seeds a search into dir (the bound scratch). False when nothing moves and the field exists (keep the old one). */
+function startSearch(game, h, kind, dir, st) {
   const f = h.fields;
   // nothing to steer: keep the old field (saves the work during the build-up)
   let movers = false;
   for (const u of h.live.values()) if (u.hp > 0 && u.spd > 0) { movers = true; break; }
-  if (!movers && f[kind]) return;
-  const dir = f[kind] || new Uint8Array(N);
+  if (!movers && f[kind]) return false;
   dir.fill(FIELD_NONE);
   FW.fill(Infinity);
   // the search stops once every creature's hex is settled (with a floor, so fresh spawns nearby are covered too):
@@ -193,13 +300,11 @@ export function buildField(game, h, kind) {
   let want = 0;
   for (const u of h.live.values()) if (u.hp > 0 && u.spd > 0 && u.tile >= 0 && !WANT[u.tile]) { WANT[u.tile] = 1; want++; }
   for (const v of h.hives) if (!WANT[v.tile]) { WANT[v.tile] = 1; want++; }
-  const flank = kind === 'flank';
-  if (flank) markDanger(game, h);
-  let settled = 0;
+  if (kind === 'flank') markDanger(game, h);
   let n = 0;
   for (const b of game.buildings.values()) {
     const owner = game.civs[b.owner];
-    if (!owner || owner.horde || !owner.alive || b.tile < 0) continue;
+    if (!owner || owner.horde || !owner.alive || b.tile < 0 || ACTION_BUILDINGS[b.type]?.passable) continue;   // wire is crossed, not hunted
     const w = kind === 'hard' ? (isDefense(b) ? 0 : 4) : 0;
     if (w < FW[b.tile]) { FW[b.tile] = w; dir[b.tile] = FIELD_GOAL; n = heapPush(n, b.tile, w); }
   }
@@ -209,9 +314,20 @@ export function buildField(game, h, kind) {
     if (!owner || owner.horde || ACTION_UNITS[u.type]?.air) continue;
     if (.5 < FW[u.tile]) { FW[u.tile] = .5; dir[u.tile] = FIELD_GOAL; n = heapPush(n, u.tile, .5); }
   }
+  st.n = n; st.want = want; st.settled = 0;
+  return true;
+}
+
+/** Runs the bound search for up to `budget` settled hexes. True when it is finished. */
+function search(game, h, kind, dir, st, budget) {
+  const flank = kind === 'flank';
+  let n = st.n, want = st.want, settled = st.settled;
+  const stop = settled + budget;
   const nav = game.nav;
   const fast = typeof nav.centreCost === 'function' && typeof nav.crowding === 'function' && typeof nav.edgeOk === 'function';
+  let done = true;
   while (n > 0) {
+    if (settled >= stop) { done = false; break; }
     n = heapPop(n);
     const t = POP.t, wt = POP.k;
     if (wt > FW[t]) continue;
@@ -243,9 +359,8 @@ export function buildField(game, h, kind) {
       n = heapPush(n, m, w);
     }
   }
-  if (PROFILE.on) PROFILE.settled.push(settled);
-  f[kind] = dir;
-  f[kind + 'At'] = game.tickN;
+  st.n = n; st.want = want; st.settled = settled;
+  return done;
 }
 
 // ------------------------------------------------------------------ creatures
@@ -263,6 +378,13 @@ export function creatureStep(game, h, time) {
     if (rush && u.wave === h.wave && u.frenzyUntil < time + .2) u.frenzyUntil = r2(time + 1);
     // an ability in progress: hold the pose until it resolves
     if (u.abKind) { abilityStep(game, h, u, c, time); continue; }
+    // packs (hordePacks.js): merge / split, then trample, burning ground and wire, each on its own cadence
+    if (c.pack) {
+      packShape(game, h, u, time);
+      if (u.hp <= 0) continue;
+      packContact(game, h, u, time);
+      if (u.hp <= 0) continue;
+    }
     // targets: re-chosen twice a second (staggered by id), kept while valid
     const pick = (game.tickN + u.id) % 5 === 0;
     let target = u.hTarget ? game.units.get(u.hTarget) || game.buildings.get(u.hTarget) : null;
@@ -355,7 +477,7 @@ function fieldFor(h, u, c) {
   const f = h.fields;
   if (c.role === 'brute' || c.role === 'boss' || c.role === 'bomber') return f.hard || f.soft;
   if (c.role === 'leaper') return f.flank || f.soft;
-  if (c.role === 'swarm' && f.flank && h.count > 60 && u.id % FLANK_SHARE === 0) return f.flank;
+  if (c.role === 'swarm' && f.flank && h.packs > 12 && u.id % FLANK_SHARE === 0) return f.flank;
   return f.soft;
 }
 
@@ -363,7 +485,7 @@ function nearestAnchor(game, h, u) {
   if (anchorsTick !== game.tickN) {
     anchorsTick = game.tickN;
     ANCHORS.length = 0;
-    for (const b of game.buildings.values()) if (!game.civs[b.owner]?.horde && game.civs[b.owner]?.alive) ANCHORS.push(b);
+    for (const b of game.buildings.values()) if (!game.civs[b.owner]?.horde && game.civs[b.owner]?.alive && !ACTION_BUILDINGS[b.type]?.passable) ANCHORS.push(b);
     if (!ANCHORS.length) for (const v of game.units.values()) if (v.owner !== h.civ && v.hp > 0 && !v.inside) ANCHORS.push(v);
   }
   let best = null, bd = Infinity;
@@ -378,6 +500,7 @@ function pickTarget(game, h, u, c, current) {
   for (let i = 0; i < near.length; i++) {
     const v = near[i];
     if (v.hp <= 0 || v.inside || v.owner === h.civ || !game.hostile(u.owner, v.owner)) continue;
+    if (!v.isUnit && ACTION_BUILDINGS[v.type]?.passable) continue;   // wire: crossed, never hunted
     const vd = v.isUnit ? ACTION_UNITS[v.type] : null;
     if (vd?.air && (v.altitude || 0) > .05) continue;
     const d = distance(u, v);
@@ -444,7 +567,7 @@ function special(game, h, u, c, target, reach, time) {
       for (const v of h.live.values()) {
         if (v === u || v.hp <= 0 || isNest(v.type)) continue;
         const dx = dxBetween(u.x, v.x), dz = v.z - u.z;
-        if (dx * dx + dz * dz <= s.radius * s.radius && ++kin >= 4) break;
+        if (dx * dx + dz * dz <= s.radius * s.radius && (kin += Math.max(1, v.n || 1)) >= 4) break;
       }
       if (kin < 4) return false;
       windup(game, u, AB.shriek, u.x, u.z, s.radius, s.windup);
@@ -591,7 +714,8 @@ function strike(game, h, u, c, target, time) {
   const frenzy = u.frenzyUntil > time, s = CREATURES.blight_screamer.shriek;
   u.readyAt = r2(time + c.cd * (.9 + ((u.id * 7 + game.tickN) % 5) * .05) / (frenzy ? s.speed : 1));
   u.lastCombat = time;
-  const dmg = u.dmg * (frenzy ? s.dmg : 1);
+  // a pack strikes with the bodies that fit round its target (hordePacks.packStrikers)
+  const dmg = u.dmg * (frenzy ? s.dmg : 1) * (c.pack ? packStrikers(u, target, c.role === 'ranged') : 1);
   const tile = target.tile;
   if (c.role === 'ranged') {
     emit(game, { k: 'horde', o: 'spit', a: u.tile, b: tile, s: u.id, t: target.id, ax: r3(u.x), az: r3(u.z), bx: r3(target.x), bz: r3(target.z), ty: u.type });
@@ -617,12 +741,14 @@ function step(game, h, u, c, tx, tz, target, time, mul) {
   const js = Math.sin(jitter), jc = Math.cos(jitter);
   let vx = dx * jc + dz * js, vz = -dx * js + dz * jc;
   // separation from nearby creatures (and a softer push off anything else)
-  const near = game.movers.query(u.x, u.z, u.radius + .35, NEAR);
+  // packs: their spread overlaps (a mob, and packs of a kind must close to half a hex to merge): half the footprints
+  const pk = c.pack ? .5 : 1;
+  const near = game.movers.query(u.x, u.z, u.radius * pk + .35, NEAR);
   let sx = 0, sz = 0;
   for (let i = 0; i < near.length; i++) {
     const v = near[i];
     if (v === u || v.hp <= 0) continue;
-    const ox = dxBetween(v.x, u.x), oz = u.z - v.z, d = Math.hypot(ox, oz), want = u.radius + (v.radius || .12) + .02;
+    const ox = dxBetween(v.x, u.x), oz = u.z - v.z, d = Math.hypot(ox, oz), want = (u.radius + (v.radius || .12)) * (v.owner === u.owner ? pk : 1) + .02;
     if (d >= want || d < 1e-5) continue;
     const push = (want - d) / want * (v.owner === u.owner ? 1 : .5);
     sx += ox / d * push; sz += oz / d * push;
@@ -630,16 +756,20 @@ function step(game, h, u, c, tx, tz, target, time, mul) {
   vx += sx * 1.6; vz += sz * 1.6;
   const vl = Math.hypot(vx, vz) || 1;
   const frenzy = u.frenzyUntil > time ? CREATURES.blight_screamer.shriek.speed : 1;
-  const pace = (PACE[game.world.terr[u.tile]] || 1) * (h.blight[u.tile] ? 1.15 : 1) * frenzy;
+  const pace = (PACE[game.world.terr[u.tile]] || 1) * (h.blight[u.tile] ? 1.15 : 1) * frenzy * wirePace(h, u.tile);
   const sp = u.spd * pace;
   vx = vx / vl * sp; vz = vz / vl * sp;
-  const def = defOf(u.radius);
+  // a pack moves like one of its bodies (its spread is drawn round it): it fits every gap a body fits
+  const def = defOf(c.pack ? c.radius : u.radius);
   const ox = u.x, oz = u.z, dt = DT * mul;
+  // burning ground: never step into it (unless already standing in it); a fire across a gap holds the swarm
+  const avoidFire = h.fireN > 0 && !burning(h, u.tile);
   let moved = false;
   for (let k = 0; k < TURNS.length; k++) {
     const cs = TURN_C[k], sn = TURN_S[k];
     const mx = vx * cs + vz * sn, mz = -vx * sn + vz * cs;
     const nx = wrapX(u.x + mx * dt), nz = u.z + mz * dt;
+    if (avoidFire && burning(h, tileAt(nx, nz))) continue;
     if (game.nav.canStand(nx, nz, def)) { u.x = r3(nx); u.z = r3(nz); u.vx = r3(mx); u.vz = r3(mz); moved = true; break; }
   }
   if (!moved) {
@@ -651,18 +781,25 @@ function step(game, h, u, c, tx, tz, target, time, mul) {
       let wall = null;
       if (t >= 0) for (const b of game.obstaclesAtTile(t)) if (b.hp > 0 && game.hostile(u.owner, b.owner)) { wall = b; break; }
       if (wall) {
-        if (c.climb && wall.type === 'barricade' && u.blocked >= 4 && time >= (u.abReady || 0) && pileAt(h, u, c.climb.pile)) beginClimb(game, u, c, wall, vx, vz, sp);
-        else u.hTarget = wall.id;
+        // a crawler pack against a sandbag wall piles its bodies up it and climbs over (hordePacks.pileStep); a pack too
+        // small to pile (or any other kind, or any other wall) tears into it
+        let piling = false;
+        if (c.pack && c.climb && wall.type === 'barricade' && u.blocked >= 4 && (u.n >= c.climb.pile || u.pileWall === wall.id)) {
+          const l = Math.hypot(vx, vz) || sp || 1, over = (wall.radius || .26) * 2 + c.radius * 2 + .15;
+          piling = pileStep(game, h, u, c, wall, wrapX(u.x + vx / l * over), u.z + vz / l * over, mul, time);
+        }
+        if (!piling) u.hTarget = wall.id;
       }
     }
     // stuck for a few seconds: step to the nearest open spot
-    if (u.blocked > 30 && !u.abKind) {
+    if (u.blocked > 30 && !u.abKind && !u.pileWall) {
       const p = game.nav.nearest(u, def, .9);
       if (p) { u.x = r3(p.x); u.z = r3(p.z); }
       u.blocked = 0;
     }
   } else {
     u.blocked = 0;
+    if (u.pileWall) pileDrop(game, u);   // moved off its wall: the pile falls
     u.speed = r3(sp);
     u.yaw = r3(Math.atan2(u.vx, u.vz));
   }

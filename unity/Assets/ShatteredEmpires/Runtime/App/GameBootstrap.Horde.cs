@@ -33,7 +33,7 @@ namespace SE.Runtime.App
         {
             switch (m.T)
             {
-                case "welcome": hordeState.Reset(); hordeWave = hordePhase = -1; hordeRenderer?.Clear(); hordeTelegraphs?.Clear(); break;
+                case "welcome": hordeState.Reset(); hordeWave = hordePhase = -1; blazeCount = 0; hordeRenderer?.Clear(); hordeTelegraphs?.Clear(); break;
                 case "s":
                     if (m.Raw?["horde"] is JObject h) hordeState.Apply(h, time);
                     break;
@@ -63,8 +63,11 @@ namespace SE.Runtime.App
                 hordeMinimap?.Attach(null, false);
                 hordeAudio?.Update(0, 0, dt);
                 HordeMood(0, dt);
+                if (hordeBench != null && phase == Phase.Playing) HordeBenchFrame(dt);   // the pack bench (GameBootstrap.HordeBench.cs)
                 return;
             }
+            // adaptive pack detail: the swarm's bodies get cheaper before the frame rate drops
+            HordeRenderer.AdaptDetail(Time.unscaledDeltaTime * 1000f, 1000f / 60f, Time.unscaledDeltaTime);
             EnsureHorde();
             var world = session.World;
             // blight-ui: the gates, masses and the Heart on the minimap; your team for the Versus chips
@@ -72,6 +75,7 @@ namespace SE.Runtime.App
             if (hordeHud != null) hordeHud.MyTeam = HordeMyTeam();
             HordeWaveCues();
             HordeEvents(world);
+            TickBlazes();
             float camX = SE.Runtime.Rendering.ViewLod.EyeOr(rts.Cam).x;
             hordeRenderer.Update(session.Units, world, hordeState, rts.Cam, camX, rts.Distance, time, dt);
             hordeTelegraphs.Update(world, time, hordeState);
@@ -105,7 +109,11 @@ namespace SE.Runtime.App
             }
         }
 
-        void DrawHorde() { if (hordeState.Active && phase == Phase.Playing) { hordeRenderer?.Draw(); hordeTelegraphs?.Draw(); } }
+        void DrawHorde()
+        {
+            if (hordeState.Active && phase == Phase.Playing) { hordeRenderer?.Draw(); hordeTelegraphs?.Draw(); }
+            else if (hordeBench != null && phase == Phase.Playing) hordeRenderer?.Draw();
+        }
 
         /// <summary>Wave start: the horn, a shake and the warning; a wave cleared: the relief.</summary>
         void HordeWaveCues()
@@ -149,11 +157,57 @@ namespace SE.Runtime.App
             float reach = Mathf.Max(60f, rts.Distance * 3f);
             foreach (var e in session.Events)
             {
-                if (e.Kind != "horde") continue;
+                if (e.Kind != "horde")
+                {
+                    // packs (docs/blight/HORDE_PACKS.md §1.3): where they are hit decides which bodies fall when n drops
+                    switch (e.Kind)
+                    {
+                        case "fire":
+                            if (e.Target > 0 && hordeRenderer.IsPack(e.Target))
+                            {
+                                // the impact point, else the bodies facing the shooter
+                                if (e.HasDestination) hordeRenderer.NoteHit(e.Target, e.Destination.X, e.Destination.Z, time);
+                                else if (e.HasOrigin) hordeRenderer.NoteHit(e.Target, e.Origin.X, e.Origin.Z, time);
+                            }
+                            break;
+                        case "impact":
+                            if (e.HasDestination) hordeRenderer.NoteBlast(world.Grid, e.Destination.X, e.Destination.Z, Mathf.Max(.15f, e.Radius), time);
+                            break;
+                        case "kill":
+                            if (hordeRenderer.IsPack(e.Target)) hordeRenderer.NoteKilled(e.Target, time);
+                            break;
+                        case "blaze":
+                            if (e.HasDestination) NoteBlaze(e.Destination.X, e.Destination.Z, e.Radius > 0 ? e.Radius : .6f, e.Flight > 0 ? e.Flight : 6f);
+                            break;
+                    }
+                    continue;
+                }
                 var p = EventPoint(e, false, 0);
                 bool near = Near(p, reach);
                 switch (e.Outcome)
                 {
+                    // ---- 2026-12-14: horde packs (docs/blight/HORDE_PACKS.md §1.3; drawn by HordeRenderer.Packs)
+                    case "split":
+                        hordeRenderer.NoteSplit(e.Shooter, e.Target, e.Damage, time);
+                        break;
+                    case "merge":
+                        hordeRenderer.NoteMerge(e.Shooter, e.Target, e.Damage, time);
+                        break;
+                    case "pile":
+                        if (e.HasDestination && hordeRenderer.TryPackCentre(e.Shooter, out float pcx, out float pcz))
+                            hordeRenderer.NotePile(e.Shooter, e.Destination.X, e.Destination.Z, pcx, pcz, e.Damage, 0f, time);
+                        break;
+                    case "climb":
+                        if (e.HasOrigin && e.HasDestination)
+                        {
+                            hordeRenderer.NoteClimb(world, e.Shooter, e.Target, e.Damage, e.Origin.X, e.Origin.Z, e.Destination.X, e.Destination.Z, e.Flight > 0 ? e.Flight : 1.1f, time);
+                            if (near) fx.BlightClimb(new float3(e.Origin.X, world.GroundHeight(e.Origin.X, e.Origin.Z) + .1f, e.Origin.Z), .4f);
+                        }
+                        break;
+                    case "trample":
+                        if (e.HasDestination) hordeRenderer.NoteHit(e.Target, e.Destination.X, e.Destination.Z, time);
+                        if (near && UnityEngine.Random.value < .5f) audioDirector?.Play("blight_wet", p, .8f, 2.5f, 1, rts.Distance);
+                        break;
                     case "strike":
                         hordeRenderer.NoteStrike(e.Shooter, time);
                         if (near && UnityEngine.Random.value < .3f) audioDirector?.Play("blight_wet", p, .55f, 2f, 1, rts.Distance);
@@ -200,6 +254,7 @@ namespace SE.Runtime.App
                         hordeHud?.Announce("A COLOSSUS HAS RISEN", "Bring everything you have.", new Color(.95f, .2f, .15f), time, "BOSS");
                         break;
                     case "burst":
+                        if (e.HasDestination) hordeRenderer.NoteSpawnPoint(e.Target, e.Destination.X, e.Destination.Z, time);
                         if (near) { fx.BlightBurst(p); audioDirector?.Play("blight_wet", p, 1f, 3f, 2, rts.Distance); }
                         break;
                     case "hive":
@@ -314,6 +369,52 @@ namespace SE.Runtime.App
             {
                 atmosphere.Dim = savedDim; atmosphere.SunTint = savedTint; atmosphere.SunTintAmount = savedTintAmount; atmosphere.AmbientTint = savedAmbient; atmosphere.Haze = savedHaze;
                 hordeMoodSaved = false;
+            }
+        }
+
+        // ---- Flame Squad (blight-client 2026-12-14, docs/blight/HORDE_PACKS.md §1.4): the jet and the burning ground
+        struct Blaze { public float X, Z, R, Until, Next, Start; }
+        readonly Blaze[] blazes = new Blaze[96];
+        int blazeCount;
+        float flamerCone = -1f;
+
+        /// <summary>A flamer volley ('fire' with weapon flamer): a jet over the cone from the squad toward its target.</summary>
+        void Flamer(SE.Core.Protocol.CombatEvent e, float3 muzzle, float3 target)
+        {
+            if (flamerCone < 0f) flamerCone = Mathf.Max(.1f, SE.Core.Protocol.ProtocolDecoder.Float(session.Defs?["WEAPONS"]?["flamer"]?["cone"], .42f));
+            fx.FlamerJet(muzzle + new float3(0, -.02f, 0), target, flamerCone, .9f);
+            units.NoteShot(e.Shooter, e.Target, time, new Vector2(target.x, target.z));
+            audioDirector?.Play("flame", muzzle, .8f, 2.5f, 2, rts.Distance);
+        }
+
+        /// <summary>A 'blaze' event: ground at (x, z) burns for the given seconds (renewed if it already burns there).</summary>
+        void NoteBlaze(float x, float z, float r, float seconds)
+        {
+            for (int i = 0; i < blazeCount; i++)
+            {
+                ref var b = ref blazes[i];
+                float dx = b.X - x, dz = b.Z - z;
+                if (dx * dx + dz * dz < .04f) { b.Until = Mathf.Max(b.Until, time + seconds); return; }
+            }
+            if (blazeCount >= blazes.Length) return;
+            blazes[blazeCount++] = new Blaze { X = x, Z = z, R = Mathf.Max(.2f, r), Until = time + seconds, Next = time, Start = time };
+            var p = new float3(x, session.World.GroundHeight(x, z), z);
+            if (Near(p, Mathf.Max(60f, rts.Distance * 3f))) { fx.Ignite(p, Mathf.Max(.2f, r)); audioDirector?.Play("fire_crackle", p, .6f, 3f, 1, rts.Distance); }
+        }
+
+        void TickBlazes()
+        {
+            float reach = Mathf.Max(60f, rts.Distance * 3f);
+            for (int i = blazeCount - 1; i >= 0; i--)
+            {
+                ref var b = ref blazes[i];
+                if (time > b.Until) { blazes[i] = blazes[--blazeCount]; continue; }
+                if (time < b.Next) continue;
+                b.Next = time + .12f;
+                var p = new float3(b.X, session.World.GroundHeight(b.X, b.Z), b.Z);
+                if (!Near(p, reach)) continue;
+                // full strength, dying down over the last two seconds
+                fx.BurningGround(p, b.R, Mathf.Clamp01((b.Until - time) / 2f));
             }
         }
 

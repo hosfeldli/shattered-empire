@@ -24,6 +24,8 @@ namespace SE.Runtime.UI
             /// <summary>The drag-selection rectangle in panel space (shown while <see cref="HasBox"/>).</summary>
             public Rect Box;
             public bool HasBox;
+            /// <summary>The battle-line / trench drag preview (Hud.FieldPreview.cs).</summary>
+            public readonly FieldPreviewPaint Preview = new FieldPreviewPaint();
             public OverlayCanvas() { pickingMode = PickingMode.Ignore; generateVisualContent += Paint; style.position = Position.Absolute; style.left = style.top = style.right = style.bottom = 0; }
 
             int paintedHash = int.MinValue;
@@ -41,6 +43,7 @@ namespace SE.Runtime.UI
                 foreach (var (p, color, radius) in Rings) h = Mix(Mix(Mix(h, p.x), p.y), radius) * 31 + color.GetHashCode();
                 foreach (var (p, angle, alpha) in Arrows) h = Mix(Mix(Mix(Mix(h, p.x), p.y), angle * 100f), alpha * 100f);
                 if (HasBox) h = Mix(Mix(Mix(Mix(h * 7 + 1, Box.xMin), Box.yMin), Box.xMax), Box.yMax);
+                h = Preview.Hash(h);
                 if (h == paintedHash) return false;
                 paintedHash = h;
                 MarkDirtyRepaint();
@@ -104,6 +107,7 @@ namespace SE.Runtime.UI
                     p2.strokeColor = color; p2.lineWidth = 2f;
                     p2.BeginPath(); p2.Arc(p, radius, 0, 360); p2.Stroke();
                 }
+                Preview.Paint(p2, clip);   // under the health bars
                 foreach (var (p, hp, team, selected, width) in Bars)
                 {
                     if (!PainterGuard.Ok(p) || !(width > 0f && width < 400f)) continue;
@@ -175,6 +179,7 @@ namespace SE.Runtime.UI
             if (battleOverlay == null) { battleOverlay = new OverlayCanvas(); root.Insert(0, battleOverlay); }
             battleOverlay.style.display = DisplayStyle.Flex;
             battleOverlay.Bars.Clear(); battleOverlay.Lines.Clear(); battleOverlay.Rings.Clear(); battleOverlay.Arrows.Clear();
+            ProjectFieldPreview(battleOverlay.Preview, toScreen);   // the battle line / trench being drawn (Hud.FieldPreview.cs)
             // the drag-selection box (screen pixels, y up → panel space)
             battleOverlay.HasBox = commander.Dragging(out var drag);
             if (battleOverlay.HasBox)

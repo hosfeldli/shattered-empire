@@ -37,6 +37,8 @@ namespace SE.Runtime.Cities
             // outpost 0.8.1: the outpost (fort) models its tiers like the headquarters (Bld_fort = tier 1); appended last so
             // the slots of every earlier key keep their index
             "fort_t2", "fort_t3",
+            // blight-client 2026-12-14: barbed wire (tools/blender/build_wire.py), appended last for the same reason
+            "wire",
         };
         const int StageCount = 4;
         static int ModelSlots => StagedKeys.Length * StageCount;
