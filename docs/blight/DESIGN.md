@@ -1,5 +1,7 @@
 # Blight design (zombie modes)
 
+> **2026-12-18: being replaced by the Mire redesign.** One fluid enemy: distinct tar creatures over a tar underlay that merges into one horde mass and splits apart, built for 100,000 at once on a server density field. See [docs/feedback/2026-12-18/PLAN.md](../feedback/2026-12-18/PLAN.md), Workstream K, and the mockups in [blight-mockups/mire/](../feedback/2026-12-18/blight-mockups/mire/). The modes, waves and difficulties below stay; the creature roster and per-creature steering go.
+
 2026-12-12, blight agent. User: "Balance out and improve the zombie modes." Inventory in [CATALOG.md](CATALOG.md),
 numbers in [BALANCE.md](BALANCE.md). This file is also the **contract** between the blight subagents (§7).
 
