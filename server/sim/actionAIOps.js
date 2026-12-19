@@ -650,6 +650,18 @@ function runRaid(game, civ, p, op, f, units, home, target, enemy) {
   } else advance(game, f, units, lerp(game, raid, centre, Math.min(.6, 3 / Math.max(.1, distance(raid, centre)))), 'assault');
 }
 
+/** A force holds clear of a strategic blast being readied on its objective: members inside it fall back along the
+ * force's own axis to a hold point outside it; the rest keep to the march when the rally itself lies outside. */
+function keepClear(game, f, units, target) {
+  const danger = MISSILE_PROJECT.radius + 2.5;
+  const close = units.filter((u) => distance(u, target) < danger);
+  if (close.length && game.time - (f.clearAt ?? -99) > 6) {
+    const hold = game.nav.nearest(toward(target, bearing(game, target, f.rally), danger + .6), INFANTRY, 2.2) || f.rally;
+    moveGroup(game, close, hold, { mode: 'move', urgent: true }); f.clearAt = game.time;
+  }
+  if (distance(f.rally, target) >= danger) march(game, f, units.filter((u) => !close.includes(u)), target);
+}
+
 /**
  * The attack on `target` (an enemy headquarters site, or the ruin left after it fell) by task forces. Keeps
  * p.troops = the assault forces' units (the withdrawal check and the scout read it) and p.progressAt / p.failures
@@ -722,6 +734,9 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
     for (const f of assault) {
       const units = unitsOf(f), ground = units.filter((u) => !isAir(u));
       if (!ground.length) continue;
+      // verify (R26): a strike is being readied: keep clear of the blast (radius 9 now reaches past the rallies), or the
+      // mustering troops stand in it, the strike waits for them to clear and the launch never comes
+      if (strike) { keepClear(game, f, units, target); continue; }
       march(game, f, units, target);
       // readiness counts the force as formed at the start; reinforcements that joined later catch up on their own
       const core = ground.filter((u) => (f.joined?.[u.id] ?? 0) <= op.started + 3), counted = core.length ? core : ground;
@@ -757,13 +772,7 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
       // a strategic strike is coming: hold at the rally and keep clear of the blast
       // 2026-11-19 (NUKES.md): the blast now reaches 7.5, past the rally points (5.5-8.5 out), so the force falls
       // back along its own axis to a hold point outside the blast and waits there instead of at the rally
-      const danger = MISSILE_PROJECT.radius + 2.5;
-      const close = units.filter((u) => distance(u, target) < danger);
-      if (close.length && game.time - (f.clearAt ?? -99) > 6) {
-        const hold = game.nav.nearest(toward(target, bearing(game, target, f.rally), danger + .6), INFANTRY, 2.2) || f.rally;
-        moveGroup(game, close, hold, { mode: 'move', urgent: true }); f.clearAt = game.time;
-      }
-      if (distance(f.rally, target) >= danger) march(game, f, units.filter((u) => !close.includes(u)), target);
+      keepClear(game, f, units, target);
       p.progressAt = game.time;
       continue;
     }
