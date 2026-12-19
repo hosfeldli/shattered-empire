@@ -924,6 +924,13 @@ namespace SE.Runtime.UI
         /// </summary>
         bool CanCancelConstruction => ProtocolDecoder.Bool(Defs?["RULESET"]?["cancelConstruction"]);
 
+        /// <summary>R53: cancels a structure's paid project (era level, headquarters tier, missile); the server refunds it.</summary>
+        void CancelProject(int buildingId, string what)
+        {
+            if (buildingId == 0) return;
+            session.Net?.Command(new JObject { ["c"] = "cancelProject", ["id"] = buildingId }, r => CancelReply(r, what));
+        }
+
         void CancelConstruction(int buildingId)
         {
             if (!CanCancelConstruction) return;
@@ -1015,7 +1022,7 @@ namespace SE.Runtime.UI
                     if (!session.Objectives.TryGetValue(siteId, out var s)) return "";
                     if (s.Tier >= 3) return "Maximum tier reached";
                     var h = HqOf(siteId);
-                    if (h.Project == "tier") return $"Upgrading · {h.WorksPct}%";
+                    if (h.Project == "tier") return $"Upgrading · {h.WorksPct}% · right-click cancels (refunded)";
                     if (h.Project != null) return "The headquarters is busy";
                     return null;
                 },
@@ -1027,6 +1034,8 @@ namespace SE.Runtime.UI
                 },
                 Progress = () => HqOf(siteId).Project == "tier" ? HqOf(siteId).WorksPct / 100f : -1f,
                 Click = _ => Send(new JObject { ["c"] = "advance", ["site"] = siteId }, "Upgrade started"),
+                // R53: right-click cancels the tier upgrade under way, refunded
+                RightClickWith = _ => { var h = HqOf(siteId); if (h.Project == "tier") CancelProject(h.Id, "Tier upgrade cancelled"); },
             };
         }
 
@@ -1296,9 +1305,11 @@ namespace SE.Runtime.UI
             {
                 Id = "missile", Icon = "silo", Title = "Build missile", Cost = Defs?["MISSILE"]?["cost"], Seconds = ProtocolDecoder.Int(Defs?["MISSILE"]?["time"]),
                 Enabled = () => session.Structures.Buildings.TryGetValue(siloId, out var s) && s.Project == null,
-                Reason = () => session.Structures.Buildings.TryGetValue(siloId, out var s) && s.Project != null ? $"Assembling · {s.WorksPct}%" : null,
+                Reason = () => session.Structures.Buildings.TryGetValue(siloId, out var s) && s.Project != null ? $"Assembling · {s.WorksPct}% · right-click cancels (refunded)" : null,
                 Progress = () => session.Structures.Buildings.TryGetValue(siloId, out var s) && s.Project != null ? s.WorksPct / 100f : -1f,
                 Click = _ => Send(new JObject { ["c"] = "missileBuild", ["id"] = siloId }, "Construction started"),
+                // R53: right-click cancels the missile being assembled, refunded
+                RightClickWith = _ => { if (session.Structures.Buildings.TryGetValue(siloId, out var s) && s.Project != null) CancelProject(siloId, "Missile cancelled"); },
             };
         }
 
@@ -1395,7 +1406,7 @@ namespace SE.Runtime.UI
                     if (current >= max) return "Maximum level";
                     if (next > Age + 1) return $"Requires era {Tier(next)}";
                     var cur = OwnBuildings(candidates);
-                    if (cur.Any(b => LevelProject(b.Project))) return $"Upgrading · {cur.First(b => LevelProject(b.Project)).WorksPct}%";
+                    if (cur.Any(b => LevelProject(b.Project))) return $"Upgrading · {cur.First(b => LevelProject(b.Project)).WorksPct}% · right-click cancels (refunded)";
                     if (cur.All(b => !b.Done)) return "Still under construction";
                     if (cur.All(b => b.Project != null)) return "The building is busy";
                     return null;
@@ -1409,6 +1420,11 @@ namespace SE.Runtime.UI
                 {
                     foreach (var b in Ready()) Send(new JObject { ["c"] = "upgradeBuilding", ["id"] = b.Id }, "Upgrade started");
                 },
+                // R53: right-click cancels the level upgrades under way on these buildings, refunded
+                RightClickWith = _ =>
+                {
+                    foreach (var b in OwnBuildings(candidates)) if (LevelProject(b.Project)) CancelProject(b.Id, "Upgrade cancelled");
+                },
             };
             return item;
         }
@@ -1418,7 +1434,7 @@ namespace SE.Runtime.UI
         /// The badge is the queued count, the green ring the current item's progress, the glyph at the top-right the
         /// queue state when it is not producing. Queueing never needs the resources up front (the order waits).
         /// Click +1 · Shift +5 · Alt one per building · Ctrl repeat. Right-click −1 · Shift+right all of this type ·
-        /// Ctrl+right pause / resume · Alt+right priority (low → normal → high). Cancelling never refunds what was spent.
+        /// Ctrl+right pause / resume · Alt+right priority (low → normal → high). R53: a cancel refunds what was spent.
         /// </summary>
         RadialItem TrainItem(string type, int[] trainers)
         {
@@ -1440,7 +1456,7 @@ namespace SE.Runtime.UI
                     if (s.Count == 0)
                         return UnitRole(type) + $" · {ProtocolDecoder.Int(d?["capacity"])} command" + (hosts.Length > 1 ? $" · queues across {hosts.Length} buildings" : "");
                     return $"{s.Count} queued · {Mathf.RoundToInt(s.Progress)}% · {PriorityName(s.Priority)} priority" + (s.Hosts > 1 ? $" · {s.Hosts} buildings" : "")
-                        + " · cancelling never refunds spent resources";
+                        + " · right-click cancels and refunds";
                 },
                 Enabled = () => tier <= Age + 1 && Hosts().Length > 0,
                 Reason = () =>
@@ -1634,17 +1650,26 @@ namespace SE.Runtime.UI
             return what + " already spent are not refunded";
         }
 
+        /// <summary>R53: the "refunded" part of a production cancel reply as text ("30 Materials refunded").</summary>
+        static string RefundText(JToken refunded)
+        {
+            int m = Mathf.RoundToInt(ProtocolDecoder.Float(refunded?["materials"])), e = Mathf.RoundToInt(ProtocolDecoder.Float(refunded?["energy"]));
+            if (m <= 0 && e <= 0) return "nothing had been spent yet";
+            return (m > 0 && e > 0 ? $"{m} Materials and {e} Energy" : m > 0 ? $"{m} Materials" : $"{e} Energy") + " refunded";
+        }
+
         void CancelReply(ServerMessage r, string what)
         {
             if (r.Error != null) { commander.Say(Commander.ReadableError(r), false, Time.unscaledTime); return; }
+            var refunded = r.Raw?["cancelled"]?["refunded"];   // R53: production cancels refund (research cancels still report "lost")
             var lost = r.Raw?["cancelled"]?["lost"];
-            commander.Say(lost != null ? $"{what} · {LostText(lost)}" : what, true, Time.unscaledTime);
+            commander.Say(refunded != null ? $"{what} · {RefundText(refunded)}" : lost != null ? $"{what} · {LostText(lost)}" : what, true, Time.unscaledTime);
             cmdCardSignature = CardSigDirty;
         }
 
         /// <summary>
         /// Cancel one item of <paramref name="type"/> (on the building with the most queued, so an unstarted item goes
-        /// first) or, with <paramref name="all"/>, the whole type on every host. Spent resources are never refunded.
+        /// first) or, with <paramref name="all"/>, the whole type on every host. R53: the server refunds what was spent.
         /// </summary>
         void QueueCancel(BuildingRecord[] hosts, string type, bool all)
         {

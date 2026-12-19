@@ -97,6 +97,28 @@ Items in order: G1, G2, R36, R40, R27, R3, R53, R48.
 - Verify: none for the deletion beyond the compile. Confirm with the user that the orange car was an engineer: select one
   and check the hover card.
 
+## R53: right-click on the wheel cancels production, refunded (done)
+- Finding: right-click on a unit's training wedge already sent `cancelTrain` (−1; Shift all; Ctrl pause; Alt priority,
+  `Hud.Base.cs` `TrainItem`). But the server kept what the item in progress had consumed ("cancelling never refunds"),
+  and the wheel's other paid projects (building level upgrade, HQ tier, missile) had no right-click at all.
+- Server `server/sim/actionProduction.js`: `cancelProduction` (cancelTrain) and `clearQueue` now **refund** what the
+  abandoned item had consumed (`refund()`). Not-started items were never charged. A building that is lost or captured
+  still refunds nothing (`dropProduction` unchanged). Reply: `cancelled: { count, refunded, lost: 0 }` (`lost` kept for
+  older clients).
+- Server `server/sim/actionBases.js` + `actionGame.js` (one import name, one `case`): new command
+  `cancelProject { id }` cancels a paid project, an era level (`kind 'level'`), an HQ tier (`'tier'`) or a strategic missile
+  (`'missile'`), and refunds its cost in full (all are paid up front). The perimeter purchase is not a project you can cancel.
+- Client `Runtime/UI/Hud.Base.cs`: right-click on the level-upgrade, HQ-tier and build-missile wedges sends `cancelProject`
+  while one is under way (their busy text says "right-click cancels (refunded)"). The cancel toast now reads "… · 80
+  Materials refunded" (`RefundText`; research cancels, which stay unrefunded, keep the "lost" text). The training wedge's
+  text now says "right-click cancels and refunds".
+- Test updated (not run): `test/production-scheduler.test.js` "Test B" now expects the 80 consumed to be refunded on
+  cancel/clear (1000 back) and not on a lost building (920).
+- Not touched: unit-upgrade research cancel (Shift+right-click, no refund). R49 is redoing that menu.
+- Verify: `node --test test/production-scheduler.test.js test/base-menu-rework-2026-11-20.test.js test/overhaul.test.js`.
+  In Play Mode: queue a tank, let it reach ~50 %, right-click its wedge; the resources come back and the toast says so.
+  Start a building level upgrade, HQ tier, or missile and right-click the wedge: it is cancelled and refunded in full.
+
 ## Release notes
 ### Fixes
 - Rivers and streams no longer break into a dotted white line when you zoom out; they stay one continuous line at every zoom.
@@ -105,4 +127,5 @@ Items in order: G1, G2, R36, R40, R27, R3, R53, R48.
 - Idle soldiers no longer glide over the ground: a man stands still, and when he needs to shift his spot he walks there and stops.
 - The open sea no longer shows a repeating wave pattern: swells bend, rise and calm in patches across the water.
 ### Interface
+- Right-click a unit on the production wheel to cancel it and get back everything it had used so far. Building upgrades, headquarters tier upgrades and missiles under construction cancel the same way, refunded in full.
 - The minimap now turns with your camera, so what is ahead of you is always up. An N on the rim shows north. Turn it off with "Rotate with camera" in the minimap filters.

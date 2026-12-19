@@ -12,7 +12,9 @@
 //     stockpile cannot fund advances only as far as it can pay and shows 'resources'.
 //   - An item starts only when its command capacity can be reserved (q.reserved, counted by armyCapacity);
 //     a finished item waiting for its exit keeps its reservation and is never charged twice.
-//   - Cancelling, clearing or losing the building never refunds what was consumed; nothing else was charged.
+//   - Losing the building never refunds what was consumed; nothing else was charged. R53 (2026-12-18, user: right-click
+//     on the wheel cancels production): a player's own cancel (cancelTrain, clearQueue) refunds what the abandoned item
+//     had consumed, so a cancel is a true undo.
 import { ACTION_BUILDINGS, ACTION_RESOURCES, ACTION_UNITS, PRODUCTION, trainsAt } from './actionDefinitions.js';
 import { stampUnit } from './actionUnitUpgrades.js';
 //
@@ -189,9 +191,16 @@ function removeEmpty(b) {
   orderOf(b);
 }
 
+/** R53: gives a player-cancelled item's consumed resources back to its owner; returns them (the reply's `refunded`). */
+function refund(civ, spent) {
+  for (const k of ACTION_RESOURCES) if (spent[k] > 0) civ.res[k] = (civ.res[k] || 0) + spent[k];
+  return spent;
+}
+
 /**
  * Command cancelTrain { id, type, count | all }: removes not-yet-started items first (never charged), then the
- * item in progress (its consumed resources are lost). Replies with the count cancelled and what was lost.
+ * item in progress (R53: what it consumed is refunded). Replies with the count cancelled, what was refunded and
+ * `lost` (now always zero, kept for older clients).
  */
 export function cancelProduction(game, civ, id, type, count = 1) {
   const b = game.buildings.get(id);
@@ -205,7 +214,7 @@ export function cancelProduction(game, civ, id, type, count = 1) {
   q.count -= take;
   if (n > take) { abandon(q, lost); dropFromOrder(b, type, 1, false); q.count--; }
   if (q.count <= 0) removeEmpty(b);
-  return { reply: { t: 'ack', cancelled: { count: n, lost } } };
+  return { reply: { t: 'ack', cancelled: { count: n, refunded: refund(civ, lost), lost: zero() } } };
 }
 
 /** Legacy cancelTrain { id, index }: the index into the flattened legacy `q` list picks the unit type; one is cancelled. */
@@ -233,7 +242,7 @@ export function clearQueue(game, civ, id) {
   const b = game.buildings.get(id);
   if (b?.owner !== civ.id || !b.done) return { error: 'Select one of your production facilities.' };
   productionQueues(b, game);
-  return { reply: { t: 'ack', cancelled: { lost: dropProduction(b) } } };
+  return { reply: { t: 'ack', cancelled: { refunded: refund(civ, dropProduction(b)), lost: zero() } } };   // R53: refunded
 }
 
 function findQueue(game, civ, id, type) {
