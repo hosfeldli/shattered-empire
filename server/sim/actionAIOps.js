@@ -415,7 +415,8 @@ export const cutOff = (game, units, point) => units.filter((u) => !isAir(u) && A
 function poolOf(game, civ, p, owned) {
   const wounded = new Set([...(p.wounded || []), ...(p.probe?.ids || [])]), pickets = picketIds(p);   // R20: + a probe
   const guard = p.guard && p.guard.until > game.time ? new Set(p.guard.ids) : null;
-  return owned.filter((u) => !u.grounded && u.airOrder?.kind !== 'return' && !wounded.has(u.id) && u.id !== p.scoutId && !pickets.has(u.id) &&
+  // R55: aircraft fly with the air wing (actionAIAir.airWing), not in the ground operations
+  return owned.filter((u) => !isAir(u) && !wounded.has(u.id) && u.id !== p.scoutId && !pickets.has(u.id) &&
     !guard?.has(u.id) && ACTION_UNITS[u.type].ability !== 'repair' && u.type !== 'engineer' && ACTION_UNITS[u.type].atk > 0 &&
     u.type !== 'scout_buggy' && u.type !== 'recon_drone' &&
     // round 3 (militia traded at 0.27x their value in assaults): militia are the home guard, the pickets and the cheap

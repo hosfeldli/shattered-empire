@@ -14,6 +14,7 @@ import { blightFront, laneHold } from './horde.js';   // Blight lane maps: where
 import { aiTactics, battleForce } from './actionAITactics.js';   // round 3 (2026-12-13): flanks, support for pinned squads, pull-backs
 import { adaptStep, opening as adaptiveOpening, probeIds, pushAllowed, pushSize, runProbe, styleOf } from './actionAIAdaptive.js';   // R9/R20/R10 (2026-12-18)
 import { digConsolidation } from './actionAIWorks.js';
+import { airPick, airWing } from './actionAIAir.js';   // R55 (2026-12-18): the air arm's budget and doctrine
 
 const force = (u) => ACTION_UNITS[u.type].atk * Math.max(.25, u.hp / u.maxHp);
 // brutal's surplus fill (balance pass 2026-11-18): materials kept above the reserve before an idle facility trains
@@ -69,20 +70,7 @@ function failed(game, p, target) {
   p.failedAt[target] = (p.failedAt[target] || 0) + 1;
 }
 
-// W2: what the airfields train. Air is capped at ~18% of the army (min 2). The mix aims at helicopters 2 :
-// Warthogs ('fighter') 1 (: bombers 1 from era III), plus one recon drone once the army is 20 strong. Before this
-// every airfield built only helicopters (Wave 1: 26 helicopters, no fighters or bombers in 30 sims).
-// 2026-11-19: the fighter became the Warthog ground-attack jet, which cannot engage aircraft: enemy air is now
-// answered by air defense vehicles alone (buildArmy), never by more jets. `airSeen` is kept for callers.
-export function airChoice(own, count, airSeen, highest) {
-  const air = own.filter((u) => ACTION_UNITS[u.type].air && ACTION_UNITS[u.type].facility === 'airfield');
-  if (air.length >= Math.max(2, Math.round(own.length * .18))) return null;
-  if (!count('recon_drone') && own.length >= 20) return 'recon_drone';
-  const mix = [['helicopter', 2], ['fighter', 1]];
-  if (highest >= 3) mix.push(['bomber', 1]);
-  const total = mix.reduce((n, [, w]) => n + w, 0), size = air.filter((u) => u.type !== 'recon_drone').length + 1;
-  return mix.map(([type, w]) => ({ type, gap: w / total * size - count(type) })).sort((a, b) => b.gap - a.gap)[0].type;
-}
+// (R55: what the airfields and the advanced lab train is actionAIAir.airPick, a share of the army value; airChoice went)
 
 // Target ground-army composition by era (shares of the ground army). Indirect fire (mortars, SP artillery,
 // missile batteries) is kept to about a tenth: some, never a mortar carpet. Each role lists its unit types with
@@ -212,7 +200,8 @@ function buildArmy(game, civ, bases, own, observed, p) {
   // W2: air defence answers the enemy air seen recently (p.enemyAir decays over ~2 min): one AA vehicle per two
   // enemy aircraft (up to 6); upgraded city perimeters add AA in developBases (Warthogs cannot intercept).
   const airSeen = Math.max(enemyAir, p.enemyAir || 0);
-  if (airSeen >= 1 && count('air_defense') < Math.min(6, Math.ceil(airSeen * .5))) preferred.push('air_defense');
+  // R55: plus one per further base against a real air arm (4+ aircraft), up to 8
+  if (airSeen >= 1 && count('air_defense') < Math.min(8, Math.ceil(airSeen * .5) + (airSeen >= 4 ? bases.length - 1 : 0))) preferred.push('air_defense');
   // 2026-12-12 (combat): counters scale with skill.counter (Relaxed 0 keeps the plain rule). With armour facing, rifles and
   // MGs bounce off armour, so armour must be answered by AT weapons; massed infantry by HE and autocannons; scouted
   // defences by indirect fire.
@@ -233,7 +222,9 @@ function buildArmy(game, civ, bases, own, observed, p) {
     // blight round 2 (2026-12-14): a Flame Squad per seven units, from Tier I (cone fire and burning ground hold a gap)
     if (count('flame_squad') < own.length / 7) preferred.push('flame_squad');
   }
-  const airPick = airChoice(own, count, airSeen, highest);
+  // R55: air is bought to a share of the army's value from Tier II (actionAIAir.airPick); drones from the advanced lab
+  const enemyAA = observed.filter((u) => u.type === 'air_defense').length;
+  const airNext = { airfield: airPick(own, count, highest, 'airfield', enemyAA), advanced_lab: airPick(own, count, highest, 'advanced_lab', enemyAA) };
   const pick = compositionPick(own, count, highest, civ.personality, styleOf(civ));
   // round 3 (armoured cars traded at 0.56x their value): Standard+ stops buying armoured cars, the anti-infantry raider,
   // once a fifth of the enemy ground force it sees is anti-tank (AT squads, tanks, field guns, IFVs)
@@ -272,7 +263,7 @@ function buildArmy(game, civ, bases, own, observed, p) {
       return stock.materials - d.cost.materials >= minimum && energyOk && canPay({ res: stock }, d.cost);
     };
     let type = preferred.find(affordable);
-    if (!type && b.type === 'airfield' && airPick && affordable(airPick)) type = airPick;
+    if (!type && airNext[b.type] && affordable(airNext[b.type])) type = airNext[b.type];
     // the most under-represented role this facility can train; a facility whose roles are all at or over their
     // share waits (saving materials for the vehicle works), except barracks while no vehicle facility exists yet
     if (!type) {
@@ -588,7 +579,7 @@ function troopsFor(p, own, n, requireCapture, game = null) {
   const keep = game && p.keepCapture && game.siteById.get(p.keepCapture.site);
   const held = keep && keep.by === p.keepCapture.civ && keep.progress > 0 && keep.owner !== p.keepCapture.civ ? keep : null;
   if (p.keepCapture && !held) p.keepCapture = null;
-  const available = own.filter((u) => !u.grounded && u.airOrder?.kind !== 'return' && !wounded.has(u.id) && !pickets.has(u.id) &&
+  const available = own.filter((u) => !ACTION_UNITS[u.type].air && !wounded.has(u.id) && !pickets.has(u.id) &&
     !(held && distance(u, held) <= held.radius));
   const active = new Map(available.map((u) => [u.id, u]));
   let group = p.troops.map((id) => active.get(id)).filter(Boolean);
@@ -629,9 +620,7 @@ function tacticalSupport(game, civ, own, observed) {
   for (const u of own) {
     if (decisions >= 8) break;
     const d = ACTION_UNITS[u.type];
-    if (d.air && u.hp < u.maxHp * .32 && u.airOrder?.kind !== 'return' && !u.grounded) {
-      game.returnAircraft(u); decisions++; continue;
-    }
+    if (d.air && d.ability !== 'scan') continue;   // R55: the air wing flies the aircraft (actionAIAir.airWing)
     if (u.abilityReady > game.time) continue;
     let use = false, point;
     if (d.ability === 'repair' && d.passive) use = false;   // automatic (the support truck, 2026-11-20)
@@ -762,6 +751,7 @@ function plan(game, civ) {
   if (stage === 0) developBases(game, civ, bases, owned, p);
   else aiWorks(game, civ, bases, owned, enemy, p);
   tacticalSupport(game, civ, owned, enemy);
+  airWing(game, civ, p, owned, enemy, bases, home);   // R55: fighters, helicopters, bombers, drones and recon by role
   const blightHold = !!game.horde && blightStep(game, civ, owned, enemy, home, p);
   const adapt = adaptStep(game, civ, p, owned, armyFloor(game));   // R9/R20: the rubber band and the beats
   evacuateWounded(game, civ, owned, home, p);

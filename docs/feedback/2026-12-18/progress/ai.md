@@ -127,9 +127,51 @@ for it.
 Verify: the command above; in Play Mode (2v2 with an AI ally) let the enemy attack your base and watch
 "Allied forces are moving to relieve …"; spectating an AI 4v4, the losing side's HQs hold noticeably longer.
 
+## R55 (H4) — the AI builds and uses an air arm — **done** (untested, per the lane rules)
+
+Before: airfields built to a count cap (18 % of the units), the aircraft joined the ground operations (moved with the
+assault, ROLE_ORDER 4) and only used their abilities opportunistically (`tacticalSupport`: helicopter strike on the
+first vehicle within 12, Warthog gun run on uncovered ground forces).
+
+Now (`server/sim/actionAIAir.js`, new):
+- **Budget** (`airPick`, replaces `actionAI.airChoice`): air is bought to 16 % of the army's *value* at Tier II, 18 % at
+  Tier III (at least 2 airframes once the army is 10 strong; ×0.6 while the enemy fields 4+ AA vehicles). Airfield mix
+  helicopters 2 : Warthogs 1.5 : bombers 1 (Tier III), plus one recon drone from 20 units; the advanced lab adds one-way
+  drones and strike swarms from Tier III (up to 8 drone-weights) inside the same budget.
+- **Doctrine** (`airWing`, every plan; aircraft no longer enter the ground operations: `poolOf` and `troopsFor` skip
+  them, `tacticalSupport` leaves them alone except the recon drone's scan). A "front" is the AI's base under attack,
+  else its objective (0.9 of the way; 0.6 while Preparing), else 45 % of the way to the nearest enemy base.
+  - Warthogs patrol the front (radius 4, 5 when defending) and attack an armour vehicle that reaches it.
+  - Helicopters hunt armour within 13 of the front (or themselves) that no observed AA vehicle covers (4.5), two per
+    target at most; else patrol the front.
+  - Bombers attack the known static defence nearest the front (within 16; a visible one with Attack, an unseen one
+    with a Strike on its last known position), else strike a massed force (4+ within 1.5).
+  - One-way drones and strike swarms gather and launch together (weight 3, a swarm counts 2; any when defending) at the
+    densest armour/troop cluster near the front.
+  - Recon drones scout the objective, else the least recently checked enemy base (40 s re-tasks).
+  - Below 32 % HP, or out of passes (`AIR_RUNS`), an aircraft returns to base; it repairs, refuels/rearms and the
+    server relaunches it, then it is re-tasked. Tasks persist in `p.airTask` (saved; plain numbers).
+- **AA**: one AA vehicle per two enemy aircraft seen recently (as before), plus one per further base against 4+
+  aircraft, up to 8 (was 6).
+
+**Air-lane adapter** (`send` in actionAIAir.js): the air lane's R14 orders are used when present, detected at load time
+(`AIR_MISSIONS.includes('attack')`, `AIR_RUNS`, read through a namespace import so a missing export is not an error).
+On `feature/unity-client` alone it falls back on `airMission` 'strike' (one pass, then home) for attacks, and the
+patrol radius is ignored (one-point station patrol). **Nothing to switch over at merge**; after merging fb/air, the
+Attack/area-Patrol/rearm paths are live. If fb/air renames `AIR_RUNS` or the 'attack' mission, update `LANE`/`RUNS`.
+
+Files: `actionAIAir.js` (new), `actionAI.js` (buildArmy pick + AA count, tacticalSupport, troopsFor, the call),
+`actionAIOps.js` (poolOf), `test/action-wave2.test.js` (airChoice test rewritten for airPick).
+Merge: `actionAIOps.poolOf` is touched by R10/R20 here only. No shared-file edits.
+
+Verify: `node --test test/action-wave2.test.js`; AI-vs-AI at Tier II+: aircraft ~1/6 of the AI's army value
+(`tools/action-balance.mjs` unit counts), Warthogs circling the front, helicopters on tanks, bombers on bunkers/turrets,
+drones arriving in a swarm, damaged aircraft going home. Against a human with air, the AI fields AA vehicles.
+
 ## Release notes (suggested, ≤ 260 chars each)
 
 ### AI
+- The AI now fights with an air force: Warthogs patrol its front, helicopters hunt your armour, bombers go after your bunkers and turrets, drones arrive in swarms, and damaged aircraft fly home to repair. It brings anti-air when you fly.
 - AI teams play as teams: allied AIs spread their attacks over different fronts and send relief forces to a teammate (you included) whose base is under heavy attack.
 - Team matches no longer snowball: the first big pushes come after minute 8, and a side that falls far behind gets tougher structures and cheaper defences while under attack.
 - One AI difficulty: Adaptive. It plays like a human opponent: builds up, probes your lines, shells you before a combined-arms push, digs in on ground it takes and catches its breath. It adapts to how the match is going.
