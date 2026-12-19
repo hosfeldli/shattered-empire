@@ -1117,7 +1117,7 @@ namespace SE.Runtime.App
                             var type = store.Types.Name(shooter.TypeIndex);
                             heavy = type.Contains("tank") || type == "field_gun" || type == "sp_artillery" || type == "armored_car" || type == "exo_infantry";   // exo_infantry: the IFV autocannon (2026-11-18)
                             aa = type == "air_defense";
-                            sound = type == "engineer" ? "pistol" : type.Contains("tank") || type == "field_gun" ? "cannon" : type == "armored_car" || type == "scout_buggy" ? "mg" : type == "mech_infantry" || type == "exo_infantry" ? "autocannon" : aa ? "flak" : "rifle";
+                            sound = type == "engineer" ? "pistol" : type.Contains("tank") || type == "field_gun" ? "cannon" : type == "armored_car" || type == "scout_buggy" || type == "technical" ? "mg" : type == "mech_infantry" || type == "exo_infantry" ? "autocannon" : aa ? "flak" : "rifle";
                         }
                         else if (session.Structures.Buildings.TryGetValue(e.Shooter, out var emplacement))
                         {

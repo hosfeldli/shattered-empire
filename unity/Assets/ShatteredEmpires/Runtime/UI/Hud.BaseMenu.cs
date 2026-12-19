@@ -131,11 +131,13 @@ namespace SE.Runtime.UI
             int siteId = site.Id;
             var hq = HqOf(siteId);
             int[] host = hq.Id != 0 ? new[] { hq.Id } : Array.Empty<int>();
-            var layout = new CommandLayout();
+            // 2026-12-19: with the technical the two columns outgrow the eight side segments, so the unit upgrades and the
+            // perimeter share the Upgrades sub-ring (WheelItems)
+            var layout = new CommandLayout { LeftLabel = "Upgrades · perimeter" };
             // the tier upgrade disappears once the base is fully upgraded
             if (site.Tier < 3) layout.Top = BaseUpgrade(site);
-            // R49: rows militia, scout buggy, engineers (their four lines are bought here), centre turret
-            foreach (string type in TrainList(hq.Id != 0 ? hq.Type : "town", "militia", "scout_buggy"))
+            // R49: rows militia, scout buggy, technical (2026-12-19), engineers (their four lines are bought here), centre turret
+            foreach (string type in TrainList(hq.Id != 0 ? hq.Type : "town", "militia", "scout_buggy", "technical"))
                 layout.UnitRow(TrainItem(type, host), UnitUpgradeGroup(type, host, out var lines), lines);
             layout.UnitRow(EngineersItem(siteId, 0f), UnitUpgradeGroup("engineer", host, out var engLines, siteId), engLines);
             // the perimeter is built here (and upgraded by clicking it); the centre turret beside it
@@ -417,7 +419,7 @@ namespace SE.Runtime.UI
             int[] ids = { fort.Id };
             var layout = new CommandLayout { LeftLabel = "Upgrades · plots" };
             if (Mathf.Max(1, fort.Level) < 3) layout.Top = LevelUpgradeItem(ids);
-            foreach (string type in TrainList(fort.Type, "militia", "scout_buggy"))
+            foreach (string type in TrainList(fort.Type, "militia", "scout_buggy", "technical"))
                 layout.UnitRow(TrainItem(type, ids), UnitUpgradeGroup(type, ids, out var lines), lines);
             if (GarrisonCapacity(fort.Type) > 0) layout.Spare.Add(GarrisonWedge(fort.Id, null));
             for (int k = 1; k <= 3; k++) layout.Left.Add(PlotItem(fort.Id, k));
