@@ -105,6 +105,7 @@ namespace SE.Runtime.Effects
                 }
                 float t = math.saturate(f.Age / f.Duration);
                 float3 p = FlightPosition(f, t);
+                if (f.Strategic && !f.Interceptor) p = ClampStrategic(f, t, p);   // R18: never under the terrain along the arc
                 var step = p - f.Last;
                 var heading = math.normalizesafe(step, new float3(0, 0, 1));
                 if (f.Missile || f.Strategic || f.Interceptor)

@@ -476,14 +476,34 @@ def cargo_truck(name, kind='cargo'):
         a.box((0, .02, .215), (.30, .04, .03), 'dark', bevel=.003)                    # travel rest under the pod's nose
         a.cyl((0, -.30, .20), 'z', .045, .045, .05, 'steel', segs=12)                 # elevation ram mount
     else:
-        # Air defence: rotating radar dish on a mast and four ready missiles.
-        a.cyl((0, -.20, .20), 'z', .16, .15, .10, 'paint', segs=20)
-        a.box((0, -.21, .35), (.28, .06, .15), 'steel', bevel=.008)
-        a.prism([(-.13, .42), (.13, .42), (.15, .52), (-.15, .52)], 'y', -.18, -.16, 'edge', bevel=.004)
+        # R38 (2026-12-18, user: "improve the design of the anti-air vehicles so that it's more clear what they are"):
+        # a self-propelled anti-aircraft gun on the truck, read at a glance from the RTS camera: a squat turret with twin
+        # long cannons raised high either side, a big search-radar paddle on a mast behind it, a round tracking radar on
+        # the turret face, ammunition drums on the cheeks and a quad missile pack on the turret roof.
+        e = math.radians(42)
+        up = (0, math.cos(e), math.sin(e))                                                     # the guns' elevation
+        a.cyl((0, -.20, .195), 'z', .20, .19, .03, 'dark', segs=24)                            # turret ring
+        a.box((0, -.21, .285), (.30, .34, .14), 'paint', bevel=.016, taper=(.86, .92))          # turret housing
+        a.box((0, -.03, .28), (.26, .05, .10), 'paint', bevel=.012)                            # glacis under the radar
+        a.cyl((0, -.015, .30), 'y', .072, .05, .03, 'edge', segs=20)                           # tracking radar dish
+        a.cyl((0, .012, .30), 'y', .012, .006, .03, 'steel', segs=8)                           # its feed
+        for s in (-1, 1):
+            px, py, pz = s * .195, -.13, .31
+            a.box((px, py, pz), (.065, .13, .075), 'edge', bevel=.008)                          # gun cradle
+            a.cyl((px, py, pz), up, .022, .019, .50, 'dark', segs=12)                           # 35 mm barrel
+            a.cyl((px, py + up[1] * .47, pz + up[2] * .47), up, .031, .028, .055, 'steel', segs=12)   # muzzle brake
+            a.cyl((px, py - .02, pz - .01), up, .026, .026, .10, 'steel', segs=12)              # recoil sleeve
+            a.box((s * .19, -.28, .265), (.07, .15, .09), 'edge', bevel=.01)                    # ammunition drum
+        # quad missile pack on the roof, raised like the guns
         for i in range(4):
-            x = (i - 1.5) * .09
-            a.cyl((x, -.44, .32), (0, 1, .55), .03, .028, .26, 'edge', segs=10)
-            a.cyl((x, -.44 + .23, .32 + .126), (0, 1, .55), .028, .002, .05, 'paint', segs=10)
+            x, z = (i % 2 - .5) * .07, .37 + (i // 2) * .055
+            a.cyl((x, -.30, z), up, .026, .026, .20, 'sheet', segs=10)
+            a.cyl((x, -.30 + up[1] * .19, z + up[2] * .19), up, .022, .004, .03, 'paint', segs=10)
+        # search radar: a wide paddle antenna on a mast at the back of the turret, tilted to the sky
+        a.cyl((0, -.36, .35), 'z', .022, .018, .17, 'steel', segs=10)
+        a.box((0, -.37, .535), (.36, .022, .12), 'edge', bevel=.01, taper=(.8, 1))
+        a.box((0, -.355, .535), (.30, .012, .08), 'dark', bevel=.004)
+        a.beam((-.14, -.37, .50), (.14, -.37, .57), .006, 'steel')
     save(a, ground_ao=.075)
 
 def rocket_pod(name):

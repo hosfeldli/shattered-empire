@@ -38,6 +38,8 @@ namespace SE.Runtime.App
             if (type == "missile_battery" && units != null && units.TryLauncherTip(session.Units, id, out var tip)) return source - new float3(0, .08f, 0) + tip;
             // the tanks (2026-11-20, drawn 25% larger with longer guns): muzzle (trunnion .17 + barrel .80 / .92) x .235 x 1.25
             // (x 1.12 more for the autonomous tank), at the gun's height
+            // R38: the AA gun carrier's raised twin cannons: muzzles ~.18 above the ground and ~.07 ahead (model (.195, .24, .64) x .235 x 1.18)
+            if (type == "air_defense") return source + dir * .07f + new float3(0, .12f, 0);
             if (type == "tank") return source + dir * .285f + new float3(0, .05f, 0);
             if (type == "autonomous_tank") return source + dir * .355f + new float3(0, .045f, 0);
             float length = infantry ? .035f : type.Contains("tank") || type == "sp_artillery" ? .30f : type == "exo_infantry" ? .2f : .12f;

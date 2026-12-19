@@ -11,7 +11,7 @@
 //  - flak airbursts: AA rounds report the burst positions at altitude in a 'flak' event; upgraded city
 //    defenses give a headquarters built-in AA fire.
 import { DT } from './constants.js';
-import { ACTION_UNITS } from './actionDefinitions.js';
+import { ACTION_UNITS, ACTION_BUILDINGS } from './actionDefinitions.js';
 import { WEAPON_KEYS, WEAPONS } from './weapons.js';
 import { distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
 import { moveGroup } from './actionOrders.js';
@@ -25,8 +25,16 @@ export const AIR = {
   dryPace: .35,        // share of top speed left once the tank is dry
   rangeShare: .32,     // a patrol waypoint must lie within speed x endurance x this of a refuelling base
   maxWaypoints: 8,
+  rearm: 6,            // seconds on the ground to rearm after the attack passes ran out (R14/R34)
+  patrolRadius: 3,     // default radius of an area patrol (R14)
+  maxPatrolRadius: 8,
 };
-export const AIR_MISSIONS = ['patrol', 'route', 'intercept', 'scout', 'support', 'strike', 'return', 'orbit', 'gun_run'];
+// 2026-12-18 R14 (user: "send back to base when the base is clicked on, have their movements be either strike, attack,
+// or patrol, with patrol set an area where they will engage enemies"): attack passes a jet flies before it must land
+// and rearm (R34: the bomber rearms after 3 bombing runs). Helicopters and drones have no pass count (fuel only).
+export const AIR_RUNS = { fighter: 6, bomber: 3 };
+// (appended only: the index is the snapshot's mission code. 'attack': engage one target until it dies or the passes run out)
+export const AIR_MISSIONS = ['patrol', 'route', 'intercept', 'scout', 'support', 'strike', 'return', 'orbit', 'gun_run', 'attack'];
 // Weather and relief for aircraft (§31, W3 2026-11-17). All checks are O(1) per airborne aircraft per tick
 // (one weather-cell lookup and one elevation read at its own hex):
 //  - storm cells (weather.stormAt >= storm): aircraft do not take off from, or land at, a base under a storm
@@ -75,7 +83,7 @@ export function airSpeed(game, u) { return ACTION_UNITS[u.type].speed; }
 /** How far from a refuelling base this aircraft may patrol (map units). */
 export function patrolRange(game, u) { return airSpeed(game, u) * maxFuel(game, u) * AIR.rangeShare; }
 
-function refuels(b, u) {
+export function refuels(b, u) {
   if (b.owner !== u.owner || !b.done || b.hp <= 0) return false;
   return b.type === 'airfield' || b.type === 'town' || b.type === 'advanced_lab' && (u.type.includes('drone') || u.type === 'strike_swarm');
 }
@@ -123,9 +131,10 @@ function landingPoint(game, u, b) {
 }
 
 /** What to resume after refuelling: the current mission, the attack target, or the station it was flying. */
-function resumeOf(game, u) {
+export function resumeOf(game, u) {
   const o = u.airOrder;
   if (o?.kind === 'return') return o.resume || null;
+  if (o?.once) return null;   // a one-pass strike (R14) is over once it has to land
   if (o) return { ...o, point: o.point && { ...o.point }, route: o.route?.map((p) => ({ ...p })), leg: 0, axis: undefined };
   const target = u.attack && (game.units.get(u.attack) || game.buildings.get(u.attack));
   if (target?.hp > 0) return { kind: 'attack', target: target.id, point: { x: target.x, z: target.z } };
@@ -137,8 +146,10 @@ function resumeOf(game, u) {
  * Send an aircraft to the nearest refuelling base. `resume` (optional) is relaunched once it is full again.
  * With no base at all it keeps orbiting where it is. Returns whether it is now heading home.
  */
-export function returnToBase(game, u, resume = null) {
-  const b = nearestRefuel(game, u);
+export function returnToBase(game, u, resume = null, baseId = 0) {
+  // R14: a base the player clicked (own airfield or headquarters) is used when it can take this aircraft
+  const chosen = baseId ? game.buildings.get(baseId) : null;
+  const b = chosen && refuels(chosen, u) ? chosen : nearestRefuel(game, u);
   if (!b) {
     if (!u.airOrder || u.airOrder.kind === 'return') u.airOrder = { kind: 'orbit', point: { x: u.x, z: u.z }, phase: 0 };
     return false;
@@ -160,7 +171,10 @@ function relaunch(game, u, base) {
   if (!point) return;
   const result = moveGroup(game, [u], { x: point.x, z: point.z }, { mode: 'assault' });
   if (result.error) return;
-  if (r.kind === 'attack') { if (target?.hp > 0) u.attack = target.id; else u.airOrder = { kind: 'orbit', point: { x: point.x, z: point.z }, phase: 0 }; }
+  if (r.kind === 'attack') {
+    if (target?.hp > 0) { u.attack = target.id; if (r.point) u.airOrder = { ...r, point: { x: target.x, z: target.z }, phase: 0 }; }
+    else u.airOrder = { kind: 'orbit', point: { x: point.x, z: point.z }, phase: 0 };
+  }
   else u.airOrder = { ...r, phase: 0, leg: 0 };
 }
 
@@ -347,6 +361,7 @@ export function airStep(game, u) {
       returnToBase(game, u, resumeOf(game, u));
     }
   }
+  if (u.airOrder && (game.tickN + u.id) % 5 === 2) missionScan(game, u, d, u.airOrder);
   const current = u.airOrder;
   if (u.goal) {
     // queue the next lap before the last point is reached, so the aircraft never pauses between laps
@@ -369,8 +384,11 @@ export function airStep(game, u) {
     return false;
   }
   // the Warthog has no bombs: a strike order becomes a gun run (strafing passes, actionFlight.js) over the point
-  if (current.kind === 'strike' && d.strafe) current.kind = 'gun_run';
-  if (current.kind === 'strike') {
+  // (R14: a Strike is one pass, then home: the gun run is flagged once)
+  if (current.kind === 'strike' && d.strafe) { current.kind = 'gun_run'; current.once = true; }
+  // R34: the bomber flies its strike as a rolling bomb run on a fixed line (actionFlight.attackRuns), not a drop on arrival
+  if (current.kind === 'strike' && u.type === 'bomber') fly(u, stationPath(game, u, current.point, 'orbit', current));
+  else if (current.kind === 'strike') {
     if (u.fuel <= 0) return false;
     game.bombard(u, current.point);
     u.airOrder = null;
@@ -388,10 +406,45 @@ export function airStep(game, u) {
     } else {
       u.grounded = true; u.airBase = base.id; u.airOrder = null; u.target = 0; u.attack = null;
       u.airResume = current.resume || null;
+      // R14/R34: out of attack passes, it rearms on the ground: the service takes at least AIR.rearm seconds
+      if (u.airRuns) { u.airRuns = 0; u.fuel = Math.min(u.fuel, full * (1 - AIR.rearm / AIR.refuelTime)); }
     }
   } else if (current.kind === 'route') fly(u, routePath(game, u, current.route, current));
   else if (current.point) fly(u, stationPath(game, u, current.point, current.kind, current));
   return false;
+}
+
+// R14: Attack and area-Patrol orders pick their targets here (every 5th tick per aircraft, one spatial query at most).
+// Attack: hold the ordered target (u.attack) until it dies or is lost from sight, then orbit where it was. Patrol with a
+// radius: engage hostile ground forces that enter the circle, and let go of any that leave it. Jets fly their passes on
+// u.attack (actionFlight.attackRuns; the Warthog searches the circle itself), helicopters and drones chase it in range.
+const scanNear = [];
+function missionScan(game, u, d, o) {
+  if (o.kind === 'attack') {
+    const t = game.units.get(o.target) || game.buildings.get(o.target);
+    if (!(t?.hp > 0) || !game.sees(game.civs[u.owner], t)) {
+      if (u.attack === o.target) { u.attack = null; u.target = 0; }
+      u.airOrder = { kind: 'orbit', point: { x: o.point.x, z: o.point.z }, phase: 0 };
+      return;
+    }
+    o.point.x = t.x; o.point.z = t.z;
+    if (u.fuel > 0) u.attack = t.id;
+    return;
+  }
+  if (o.kind !== 'patrol' || !o.radius || !o.point || !d.weapon || d.oneWay) return;
+  let held = u.attack ? game.units.get(u.attack) || game.buildings.get(u.attack) : null;
+  if (held && (!(held.hp > 0) || distance(held, o.point) > o.radius + 1.5)) { u.attack = null; u.target = 0; held = null; }
+  if (held || d.strafe || u.fuel <= 0) return;
+  const civ = game.civs[u.owner];
+  let best = null, score = Infinity;
+  for (const v of game.targets.query(o.point.x, o.point.z, o.radius, scanNear)) {
+    if (!(v.hp > 0) || v.inside || !game.hostile(u.owner, v.owner) || !game.sees(civ, v)) continue;
+    if (v.isUnit && ACTION_UNITS[v.type]?.air) continue;
+    if (!v.isUnit && u.type !== 'bomber' && !ACTION_BUILDINGS[v.type]?.attack) continue;   // gunships hit defenses, not sheds
+    const sc = distance(u, v) - (u.type === 'bomber' && !v.isUnit ? 1.5 : 0);
+    if (sc < score) { score = sc; best = v; }
+  }
+  if (best) u.attack = best.id;
 }
 
 // ------------------------------------------------------------------ commands
@@ -444,6 +497,64 @@ export function patrolCommand(game, civ, group, cmd) {
     dropped ? `${dropped} waypoint${dropped > 1 ? 's' : ''} over high mountains skipped.` : null, stormNote].filter(Boolean);
   if (notes.length) out.note = notes.join(' ');
   // the worker sends only `reply` back to the client
+  return { ...out, reply: { t: 'ack', patrol: out } };
+}
+
+/**
+ * R14 Attack: {c:'airMission', mission:'attack', units, target?, point?} - the aircraft engage one hostile ground target
+ * (the given id, else the nearest visible one within 1.6 of the point) until it dies or their attack passes run out
+ * (AIR_RUNS: then they land, rearm and come back to it). One-way drones dive into it. Reply: {attacking, target}.
+ */
+export function airAttack(game, civ, air, cmd, p) {
+  let t = Number.isInteger(cmd.target) ? game.units.get(cmd.target) || game.buildings.get(cmd.target) : null;
+  if (!t && p) {
+    let best = Infinity;
+    for (const v of game.targets.query(p.x, p.z, 1.6, scanNear)) {
+      if (!(v.hp > 0) || v.inside || !game.hostile(civ.id, v.owner) || !game.sees(civ, v) || v.isUnit && ACTION_UNITS[v.type]?.air) continue;
+      const sc = distance(p, v) + (v.isUnit ? 0 : .6);
+      if (sc < best) { best = sc; t = v; }
+    }
+  }
+  if (!(t?.hp > 0) || !game.hostile(civ.id, t.owner) || !game.sees(civ, t)) return { error: 'Click a visible enemy to attack.', code: 'no_target' };
+  if (t.isUnit && ACTION_UNITS[t.type]?.air) return { error: 'Aircraft cannot engage other aircraft: air defense answers them.', code: 'cannot_engage' };
+  let attacking = 0;
+  for (const u of air) {
+    const d = ACTION_UNITS[u.type];
+    if (!d.weapon || u.grounded && !game.buildings.get(u.airBase)) continue;
+    const result = moveGroup(game, [u], { x: t.x, z: t.z }, { mode: 'assault' });
+    if (result.error) continue;
+    u.run = null; u.airResume = null; u.bingo = false;
+    if (d.oneWay) { u.airOrder = { kind: 'strike', point: { x: t.x, z: t.z }, phase: 0 }; u.attack = null; }
+    else { u.airOrder = { kind: 'attack', target: t.id, point: { x: t.x, z: t.z }, phase: 0 }; u.attack = t.id; }
+    attacking++;
+  }
+  return attacking ? { attacking, target: t.id } : { error: 'Selected aircraft cannot attack that.', code: 'cannot_engage' };
+}
+
+/**
+ * R14 Patrol (area): {c:'airMission', mission:'patrol', units, point, radius} - the aircraft hold station over the circle
+ * and engage hostile ground forces that enter it (missionScan; the Warthog with acquireGround), refuelling and rearming
+ * on their own and coming back. The centre is pulled within fuel range like a patrol waypoint. Reply: {patrol:{patrol,
+ * radius, clamped, route:[[x,z]]}}.
+ */
+export function areaPatrol(game, civ, group, p, radius) {
+  const air = group.filter((u) => ACTION_UNITS[u.type].air && !ACTION_UNITS[u.type].oneWay);
+  if (!air.length) return { error: 'Select aircraft to patrol.', code: 'no_aircraft' };
+  if (air.some((u) => overRidge(game, ACTION_UNITS[u.type], p))) return { error: 'Helicopters and drones cannot patrol over high mountains: choose lower ground.', code: 'ridge' };
+  const r = Math.max(1.5, Math.min(AIR.maxPatrolRadius, radius || AIR.patrolRadius));
+  let patrol = 0, clamped = 0, shown = p;
+  for (const u of air) {
+    const c = clampToRange(game, u, p);
+    const result = moveGroup(game, [u], c.point, { mode: 'assault' });
+    if (result.error) continue;
+    u.airOrder = { kind: 'patrol', point: { x: c.point.x, z: c.point.z }, radius: r, phase: 0 };
+    u.attack = null; u.run = null; u.airResume = null; u.bingo = false;
+    if (c.clamped) { clamped++; shown = c.point; }
+    patrol++;
+  }
+  if (!patrol) return { error: 'No selected aircraft can fly that patrol.', code: 'cannot_engage' };
+  const out = { patrol, radius: Math.round(r * 10) / 10, clamped, route: [[Math.round(shown.x * 100) / 100, Math.round(shown.z * 100) / 100]] };
+  if (clamped) out.note = 'Patrol area pulled back within fuel range.';
   return { ...out, reply: { t: 'ack', patrol: out } };
 }
 

@@ -316,7 +316,9 @@ export function launchStrategic(game, b, point) {
   game.projectiles.set(id, { id, owner: b.owner, shooter: b.id, from: b.tile, ax: b.x, az: b.z, to: t, ...point,
     strategic: true, weapon: 'warhead', damage: M.damage, radius: M.radius, arrive: game.time + flight, target: 0,
     at: game.time, land: game.time + flight, decide: game.time + flight * M.decide, mint: null, warn });
-  emit(game, { k: 'launch', a: b.tile, b: t, s: b.id, ax: b.x, az: b.z, bx: point.x, bz: point.z, f: flight, w: VID.warhead });
+  // gl: a global event, sent whole to every viewer (combat.eventsFor): every player is told of the launch and its site
+  // anyway, and without its origin a client drew the missile rising from under the ground (R18)
+  emit(game, { k: 'launch', a: b.tile, b: t, s: b.id, ax: b.x, az: b.z, bx: point.x, bz: point.z, f: flight, w: VID.warhead, gl: 1 });
   const secs = Math.round(flight);
   for (const civ of game.civs) {
     if (!civ.alive || civ.horde) continue;

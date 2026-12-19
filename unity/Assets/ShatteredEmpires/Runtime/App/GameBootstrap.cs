@@ -1149,6 +1149,14 @@ namespace SE.Runtime.App
                             audioDirector?.Play(sound, p, 0.5f, 1.5f, 1, rts.Distance);
                             break;
                         }
+                        // R32: anti-aircraft fire at an aircraft climbs as a twin tracer stream to where it is drawn (GameBootstrap.Air.cs)
+                        if (aa && session.ActionRts && IsAirTarget(e.Target))
+                        {
+                            PresentAAVolley(p, e.Target, target, false);
+                            units.NoteShot(e.Shooter, e.Target, time, new Vector2(target.x, target.z));
+                            audioDirector?.Play(sound, p, 0.6f, 4f, 2, rts.Distance);
+                            break;
+                        }
                         fx.Muzzle(p, heavy, target-p);
                         if (e.Marksman) { NoteUpgradeFx(2, p); fx.MarksmanShot(p, target); }   // Designated Marksmen: one long precision shot (J)
                         else if (e.BurstRound > 0)
@@ -1180,6 +1188,10 @@ namespace SE.Runtime.App
                         if (warheadLaunch && session.Structures.Buildings.ContainsKey(e.Shooter)) { city?.SiloLaunched(e.Shooter); fx.SiloLaunchPrep(p);audioDirector?.Play("explosion_big", p, 1f, 20f, 4, rts.Distance); }
                         var target = EventPoint(e, false, .05f);
                         p = WeaponMuzzle(e.Shooter, p, target);
+                        // R18: a strategic missile leaves from the top of the silo's shaft (it starts down inside it, under the
+                        // doors); from an unknown silo, from just above the ground at the launch point, never from below it
+                        if (warheadLaunch) p = city != null && city.TrySiloShaftTop(e.Shooter, out var shaft) ? shaft
+                            : e.HasOrigin ? new float3(e.Origin.X, world.GroundHeight(e.Origin.X, e.Origin.Z) + .45f, e.Origin.Z) : p;
                         string weapon = ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon], "cannon");
                         // barracks kit (server event flags, J): a lobbed grenade, or a squad's anti-tank rocket
                         if (e.Grenade) { weapon = "grenade"; NoteUpgradeFx(0, p); }
@@ -1187,6 +1199,13 @@ namespace SE.Runtime.App
                         else if (e.Tow) fx.RocketBackBlast(p, target);   // the IFV anti-tank missile (server fireAtgm, 2026-11-18)
                         // a guided missile leaves its rail with a motor flare and exhaust (fx.MissileLaunch, called by
                         // Projectile), never a gun's muzzle flash (2026-11-18: missile trucks read as shooting)
+                        // R32: an AA battery's airburst volley climbs to the aircraft as a tracer stream (its shells burst in the 'flak' event)
+                        if (weapon == "airburst" && session.ActionRts && IsAirTarget(e.Target))
+                        {
+                            PresentAAVolley(p, e.Target, target, true);
+                            audioDirector?.Play("flak", p, 0.7f, 4f, 2, rts.Distance);
+                            break;
+                        }
                         if (!e.Grenade && weapon != "missile") fx.Muzzle(p, true, target-p);
                         // a structure's gun (the Artillery Emplacement's howitzer): a heavy shell and a bigger blast (2026-11-19)
                         bool emplacement = !session.Units.TryGet(e.Shooter, out _);
@@ -1200,6 +1219,7 @@ namespace SE.Runtime.App
                         break;
                     }
                     case "flak": PresentFlak(e); break;   // GameBootstrap.Air.cs (D)
+                    case "flare": PresentFlares(e); break;   // R50: decoy flares (GameBootstrap.Air.cs)
                     case "strafe": PresentStrafe(e); break;   // the Warthog's gun runs (GameBootstrap.GunRun.cs)
                     case "impact":
                     {

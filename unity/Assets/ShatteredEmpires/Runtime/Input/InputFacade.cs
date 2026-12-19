@@ -57,7 +57,7 @@ namespace SE.Runtime.Input
             new ActionDef { Id = "stance", Label = "Cycle stance: aggressive, defensive, hold fire", Default = KeyCode.S, Wasd = KeyCode.V },
             new ActionDef { Id = "hold", Label = "Hold position", Default = KeyCode.H },
             new ActionDef { Id = "withdraw", Label = "Withdraw", Default = KeyCode.W, Wasd = KeyCode.X },
-            new ActionDef { Id = "air_patrol", Label = "Aircraft: patrol route, then click waypoints (Shift-click adds more; pauses when no aircraft selected)", Default = KeyCode.P },
+            new ActionDef { Id = "air_patrol", Label = "Aircraft: patrol, then drag an area (Shift-click waypoints for a route; pauses when no aircraft selected)", Default = KeyCode.P },
             new ActionDef { Id = "follow", Label = "Follow selection with the camera", Default = KeyCode.G },
             new ActionDef { Id = "flip", Label = "Flip battle-line facing (while drawing)", Default = KeyCode.F },
             new ActionDef { Id = "back", Label = "Camera: back to previous view", Default = KeyCode.Backspace },

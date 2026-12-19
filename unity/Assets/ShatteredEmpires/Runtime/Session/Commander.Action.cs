@@ -252,6 +252,8 @@ namespace SE.Runtime.Session
             {
                 cmd["c"] = "capture"; cmd["site"] = s.Id; cmd["queue"] = InputFacade.Shift;
             }
+            // R14: aircraft right-clicked onto an own airfield or headquarters land there (Commander.Air.cs)
+            else if (SpatialBuildingAt(mouse) is BuildingRecord airHome && AirHomeOrder(airHome, cmd, point, time)) return;
             else if (SpatialBuildingAt(mouse) is BuildingRecord home && GarrisonTarget(home) && GarrisonOrder(home, point, time)) return;
             else
             {

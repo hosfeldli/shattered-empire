@@ -362,6 +362,7 @@ namespace SE.Runtime.UI
                 foreach (var b in stanceButtons) b.tooltip += $"\n{stanceKey} cycles the stances";
 
             AbilityButtons(strip, ids, types);
+            AirOrderButtons(strip, types);   // R14: Strike / Attack / Patrol / Return (Hud.Air.cs)
 
             var spacer = UiKit.El(null, strip);
             spacer.style.flexGrow = 1;
@@ -407,7 +408,7 @@ namespace SE.Runtime.UI
         {
             bool first = true;
             foreach (string ability in types.Where(t => !ProtocolDecoder.Bool(Defs?["UNITS"]?[t]?["passive"]))
-                         .Select(t => ProtocolDecoder.Str(Defs?["UNITS"]?[t]?["ability"])).Where(a => !string.IsNullOrEmpty(a)).Distinct())
+                         .Select(t => ProtocolDecoder.Str(Defs?["UNITS"]?[t]?["ability"])).Where(a => !string.IsNullOrEmpty(a) && !(session.ActionRts && AirOrderAbility(a))).Distinct())
             {
                 var d = Defs?["ABILITIES"]?[ability];
                 if (d == null) continue;
