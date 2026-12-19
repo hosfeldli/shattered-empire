@@ -154,5 +154,61 @@ namespace SE.Runtime.Rendering
             else m.Ellipsoid(new Vector3(.02f, .71f, .02f), new Vector3(.36f, .33f, .34f), Color.white, 3, 5);
             return m.Build(pine ? "Far fir speck" : "Far broadleaf speck");
         }
+
+        /// <summary>
+        /// R13 (feedback 2026-12-18, biomes): a weathered boulder for rock outcrops (rocky desert above all; fells, hills and
+        /// tundra elsewhere). A subdivided octahedron pushed out by smooth lumps, then cut by a few fracture planes so it
+        /// shows flat cleaved faces and edges that catch the low sun, wider than tall, with its base sunk below y = 0.
+        /// Flat-shaded, the rock surface material (SE_Surface reads object space, so no UVs are needed). About 1 x .6 x 1
+        /// before the instance scale; <paramref name="low"/> is the far LOD (one subdivision: 32 triangles instead of 128).
+        /// </summary>
+        public static Mesh Boulder(bool low)
+        {
+            var m = new MeshBuilder().Surface(SurfaceKind.Rock);
+            var col = new Color(.64f, .62f, .59f);
+            Vector3[] p = { Vector3.up, Vector3.down, Vector3.left, Vector3.right, Vector3.forward, Vector3.back };
+            int[] f = { 0, 4, 3, 0, 3, 5, 0, 5, 2, 0, 2, 4, 1, 3, 4, 1, 5, 3, 1, 2, 5, 1, 4, 2 };
+            for (int k = 0; k < f.Length; k += 3) RockFace(m, p[f[k]], p[f[k + 1]], p[f[k + 2]], low ? 1 : 2, col);
+            return m.Build(low ? "Boulder far LOD" : "Weathered boulder");
+        }
+
+        static void RockFace(MeshBuilder m, Vector3 a, Vector3 b, Vector3 c, int depth, Color col)
+        {
+            if (depth > 0)
+            {
+                var ab = (a + b).normalized; var bc = (b + c).normalized; var ca = (c + a).normalized;
+                RockFace(m, a, ab, ca, depth - 1, col); RockFace(m, ab, b, bc, depth - 1, col);
+                RockFace(m, ca, bc, c, depth - 1, col); RockFace(m, ab, bc, ca, depth - 1, col);
+                return;
+            }
+            Vector3 pa = RockPoint(a), pb = RockPoint(b), pc = RockPoint(c);
+            // outward winding whatever the subdivision order (front faces have normal Cross(b - a, c - a))
+            var centre = (pa + pb + pc) / 3f - new Vector3(0, .2f, 0);
+            if (Vector3.Dot(Vector3.Cross(pb - pa, pc - pa), centre) < 0) { var t = pb; pb = pc; pc = t; }
+            // a little tonal variation by facet: paler on top (weathered), darker toward the ground
+            float shade = .86f + .14f * Mathf.Clamp01((pa.y + pb.y + pc.y) / 3f / .55f) + (H((int)(centre.x * 97 + centre.z * 61)) - .5f) * .08f;
+            m.Tri(pa, pb, pc, col * shade);
+        }
+
+        /// <summary>A point of the boulder surface for unit direction d (a function of d alone, so shared corners meet).</summary>
+        static Vector3 RockPoint(Vector3 d)
+        {
+            d.Normalize();
+            float lump = Mathf.Sin(d.x * 3.1f + 1.7f) * Mathf.Cos(d.z * 2.7f - .6f) * .16f + Mathf.Sin((d.y + d.x) * 6.3f + .9f) * .06f
+                + Mathf.Sin(d.z * 8.9f - d.y * 4.1f) * .03f;
+            var q = d * (.5f * (1f + lump));
+            q.y *= .66f;
+            // fracture planes: anything past a plane is pressed back onto it (flat cleaved faces with crisp edges)
+            for (int k = 0; k < 4; k++)
+            {
+                float a = k * 2.39996f + .4f, tilt = .35f + H(k + 31) * .55f;
+                var n = new Vector3(Mathf.Sin(a) * Mathf.Cos(tilt), Mathf.Sin(tilt), Mathf.Cos(a) * Mathf.Cos(tilt));
+                float cut = .3f + H(k + 17) * .08f, over = Vector3.Dot(q, n) - cut;
+                if (over > 0) q -= n * over;
+            }
+            // the base is buried: everything below sinks under a flat footing
+            if (q.y < -.06f) q.y = -.06f - (q.y + .06f) * .2f;
+            return q + new Vector3(0, .05f, 0);
+        }
     }
 }

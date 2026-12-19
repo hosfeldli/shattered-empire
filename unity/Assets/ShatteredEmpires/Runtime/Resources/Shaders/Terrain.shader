@@ -224,7 +224,7 @@ Shader "SE/Terrain"
                 half3 normalWS : TEXCOORD1;
                 half4 color : TEXCOORD2;
                 float fogCoord : TEXCOORD3;
-                half3 biome : TEXCOORD4;   // biome material weights: x desert, y tundra, z marsh (ChunkMeshJob.HexBiome)
+                half4 biome : TEXCOORD4;   // biome material weights: x desert, y tundra, z marsh, w lying snow (R13; ChunkMeshJob.HexBiome)
             };
 
             Varyings vert(Attributes v)
@@ -233,7 +233,7 @@ Shader "SE/Terrain"
                 o.positionWS = TransformObjectToWorld(v.positionOS);
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
                 o.color = v.color;
-                o.biome = v.biome.xyz;
+                o.biome = v.biome;
                 o.positionCS = TransformWorldToHClip(o.positionWS);
                 o.fogCoord = ComputeFogFactor(o.positionCS.z);
                 return o;
@@ -360,10 +360,11 @@ Shader "SE/Terrain"
 
                 // Biome materials (world round 3, maps request: arid maps carry DESERT, boreal TUNDRA, wetland MARSH).
                 // The weights blend across hex edges like the colour, so each material fades in at its border.
-                half3 bw = saturate(i.biome);
+                half3 bw = saturate(i.biome.xyz);
+                half snowW = saturate(i.biome.w);   // R13: a boreal map's lying snow
                 half2 biomeGrad = 0;
                 half wetBiome = 0;
-                UNITY_BRANCH if (bw.x + bw.y + bw.z > .004h)
+                UNITY_BRANCH if (bw.x + bw.y + bw.z + snowW > .004h)
                 {
                     if (bw.x > .004h)
                     {
@@ -410,6 +411,24 @@ Shader "SE/Terrain"
                         albedo = lerp(albedo, lerp(peat, reeds, reedK), bw.z);
                         wetBiome = bw.z * lerp(.65h, 1.0h, low);
                         biomeGrad += tussockGrad * .09h * reedK * bw.z;
+                    }
+                    if (snowW > .004h)
+                    {
+                        // R13 (feedback 2026-12-18, boreal tundra): old lying snow in large patches whatever the weather. The macro
+                        // field sets where (patches several hexes across, more of the land the more the weight: whole snowfields
+                        // on tundra, drifts on meadows, a dusting under the spruce), the worn-patch and tussock fields fray the
+                        // edges, steep ground sheds it, and tussocks and stones poke through near the edge. Cool blue in the
+                        // hollows, bright on the rises; its own surface relief is soft (the snow smooths the ground's bumps).
+                        half field = m1 * .55h + m2 * .30h + (tone - .5h) * .22h + (patch - .5h) * .18h + (clump - .5h) * .10h;
+                        half thresh = lerp(.80h, .26h, snowW);
+                        half lie = smoothstep(thresh - .05h, thresh + .07h, field) * saturate(1.0h - slope * 2.4h);
+                        lie *= saturate(.80h + (grain - .5h) * .9h + (lie - .5h) * .6h);
+                        lie = saturate(lie * smoothstep(.0h, .25h, snowW));
+                        half3 snowCol = lerp(half3(.66h, .71h, .79h), half3(.86h, .88h, .91h), smoothstep(.25h, .75h, tone * .6h + m3 * .4h)) * (.95h + grain * .08h);
+                        albedo = lerp(albedo, snowCol, lie);
+                        biomeGrad *= 1.0h - lie * .7h;
+                        hummockGrad *= 1.0h - lie * .5h;
+                        tussockGrad *= 1.0h - lie * .8h;
                     }
                 }
 

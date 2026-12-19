@@ -141,7 +141,8 @@ export class ActionGame extends Game {
     // (a getter: a restored save fills the civs' multipliers in after this constructor)
     Object.defineProperty(this.defs, 'MATCH_RULES', { enumerable: true, configurable: true,
       get: () => ({ ...this.rules, income: this.civs.map((c) => c.income ?? 1) }) });
-    this.defs.MAP_STYLE = mapStyleOf(this.mapGen);
+    // R13: the biome (an authored map may pin one; 'auto' resolves from the seed exactly as procMaps / sketches did)
+    this.defs.MAP_STYLE = mapStyleOf(this.mapGen || (this.world.mapDef?.biome ? { biome: this.world.mapDef.biome } : null), this.world.seed);
     // a Blight lane map (mapCatalog hordeOnly: no symmetry, lanes) is only ever played against the Blight
     this.scenario = this.world.mapDef?.hordeOnly ? 'horde' : VALID_SCENARIOS.has(options.objective) ? options.objective : 'domination';
     // R45 (2026-12-18): strategic missiles hurt own and allied forces outside Blight; the client's targeting circle warns

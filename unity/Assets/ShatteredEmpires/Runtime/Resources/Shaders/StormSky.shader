@@ -194,7 +194,7 @@ Shader "SE/StormSky"
 
                 // ---- what is here: the background weather and the dominant storm system
                 half4 wx = SE_WeatherAt(p);
-                float bgCov = saturate((wx.r - 0.05) * 1.6) * _Sky2.y;   // scattered fair-weather cumulus from light cloud (matches SE_CloudShadow)
+                float bgCov = max(saturate((wx.r - 0.05) * 1.6), _SE_Clouds.w) * _Sky2.y;   // scattered fair-weather cumulus from light cloud, never below the biome's floor (R2; matches SE_CloudShadow)
                 int n = (int)_SE_WxSysN.x, dom = -1;
                 float best = 0.004;
                 half3 sysF = 0; half arms = 0;

@@ -23,6 +23,7 @@ namespace SE.Runtime.Effects
         static readonly int RainId = Shader.PropertyToID("_SE_Rain");
         static readonly int WetId = Shader.PropertyToID("_SE_Wetness");
         static readonly int FogBankId = Shader.PropertyToID("_SE_FogBank");
+        static readonly int ValleyId = Shader.PropertyToID("_SE_Valley");
         static readonly int GlareId = Shader.PropertyToID("_SE_Glare"), HazeId = Shader.PropertyToID("_SE_Haze"), HazeColorId = Shader.PropertyToID("_SE_HazeColor"),
             AmbientSkyId = Shader.PropertyToID("_SE_AmbientSky"), AmbientEquatorId = Shader.PropertyToID("_SE_AmbientEquator"), AmbientGroundId = Shader.PropertyToID("_SE_AmbientGround"),
             HorizonId = Shader.PropertyToID("_Horizon"), OvercastId = Shader.PropertyToID("_Overcast"), FlashId = Shader.PropertyToID("_Flash");
@@ -62,18 +63,64 @@ namespace SE.Runtime.Effects
         public Color AmbientTint = Color.white;
         public float Haze = .16f, Exposure = .08f;
 
+        // ------------------------------------------------------------------ biome grade (R2, feedback 2026-12-18)
+        /// <summary>The map's biome look (Landscape.BiomeLook, from defs.MAP_STYLE.biome), set before GameplayMood. Each biome
+        /// has its own light and air: the sun's height and colour, ambient tint, haze and atmospheric perspective, white
+        /// balance, standing valley mist, a floor of drifting fair-weather cloud (and its shadows) and the sun shafts' look.
+        /// All of it is constants and a few globals: no per-pixel cost beyond the passes that already run.</summary>
+        public int Biome;
+        bool biomeGrade;   // on in matches (GameplayMood), off in the menu so its staged look is unchanged
+        //                                       temperate  desert   boreal   wetland  highland autumn
+        static readonly float[] BSunElevation = { 48f,      56f,     36f,     44f,     42f,     40f };
+        static readonly float[] BSunTintAmount = { .12f,    .22f,    .16f,    .12f,    .10f,    .26f };
+        static readonly Color[] BSunTint = { new Color(1, .95f, .87f), new Color(1, .90f, .74f), new Color(.93f, .96f, 1f),
+                                             new Color(.98f, .96f, .90f), new Color(1, .96f, .90f), new Color(1, .87f, .70f) };
+        static readonly Color[] BAmbient = { Color.white, new Color(1.05f, .98f, .88f), new Color(.92f, .97f, 1.07f),
+                                             new Color(.96f, 1f, 1f), new Color(.95f, .98f, 1.04f), new Color(1.04f, .98f, .91f) };
+        static readonly Color[] BHorizon = { Color.white, new Color(1.10f, 1f, .84f), new Color(.93f, 1f, 1.08f),
+                                             new Color(.97f, 1.02f, 1f), new Color(.96f, 1f, 1.04f), new Color(1.07f, 1f, .91f) };
+        static readonly float[] BHaze =        { .16f,     .27f,    .20f,    .25f,    .14f,    .22f };
+        static readonly float[] BExposure =    { .08f,     .09f,    .05f,    .08f,    .07f,    .07f };
+        static readonly float[] BFogRange =    { 1f,       .86f,    .94f,    .82f,    1.08f,   .90f };   // atmospheric perspective: lower = nearer haze
+        static readonly float[] BSaturation =  { 0f,       -7f,     -5f,     -2f,     0f,      5f };
+        static readonly float[] BWarmth =      { 0f,       7f,      -8f,     -2f,     -3f,     6f };     // white balance temperature
+        static readonly float[] BValleyMist =  { .20f,     0f,      .32f,    .45f,    .30f,    .36f };   // SECommon SE_FogBank (_SE_Valley.z)
+        static readonly float[] BCloudFloor =  { .24f,     .10f,    .32f,    .34f,    .40f,    .28f };   // SE_CloudShadow / StormSky (_SE_Clouds.w)
+        static readonly float[] BShafts =      { 1f,       1.2f,    .9f,     1.1f,    .9f,     1.3f };
+        static readonly float[] BShaftHaze =   { 2.2f,     3.0f,    1.7f,    2.0f,    1.8f,    2.6f };   // the shafts' haze scale height
+        int Look => biomeGrade ? Mathf.Clamp(Biome, 0, BSunElevation.Length - 1) : 0;
+        WhiteBalance whiteBalance;
+        // the valley mist's ceiling: the map's low ground (a percentile of the land heights, re-read every few seconds while
+        // terrain arrives), so river bottoms and basins hold it and the hills stand clear wherever the camera is
+        readonly float[] lowSamples = new float[768];
+        float valleyY = .4f, valleyAt = -1f;
+
         public void GameplayMood()
         {
-            Dim = 1; SunElevation = 48; SunAzimuth = -32; SunTintAmount = .12f;
-            SunTint = new Color(1, .95f, .87f); AmbientTint = Color.white; Haze = .16f; Exposure = .08f;
+            int b = Mathf.Clamp(Biome, 0, BSunElevation.Length - 1);
+            biomeGrade = true;
+            Dim = 1; SunElevation = BSunElevation[b]; SunAzimuth = -32; SunTintAmount = BSunTintAmount[b];
+            SunTint = BSunTint[b]; AmbientTint = BAmbient[b]; Haze = BHaze[b]; Exposure = BExposure[b];
             lightning = 0;
             SkyPhoto = null; Impact = 0; SkyExposure = 1f; SkyTint = Color.white;
+        }
+
+        void UpdateValley(WorldModel world, float time)
+        {
+            if (time < valleyAt || world == null || !world.Ready) return;
+            valleyAt = time + 4f;
+            int n = world.Grid.N, step = Mathf.Max(1, n / lowSamples.Length), count = 0;
+            for (int t = 0; t < n && count < lowSamples.Length; t += step)
+                if (world.Known[t] != 0 && world.Height[t] > 0f) lowSamples[count++] = world.Height[t];
+            if (count < 16) return;
+            Array.Sort(lowSamples, 0, count);
+            valleyY = lowSamples[(int)(count * .3f)] + .22f;
         }
         public void MenuMood()
         {
             Dim = .96f; SunElevation = 22; SunAzimuth = -46; SunTintAmount = .64f;
             SunTint = new Color(1, .77f, .54f); AmbientTint = new Color(.84f, .90f, 1); Haze = .45f; Exposure = .02f;
-            Cloud = .18f; Rain = Storm = Fog = Wet = 0; lightning = 0;
+            Cloud = .18f; Rain = Storm = Fog = Wet = 0; lightning = 0; biomeGrade = false;
             SkyPhoto = "SkyDusk"; SkyExposure = .85f; SkyTint = new Color(1f, .93f, .88f);
         }
 
@@ -152,7 +199,7 @@ namespace SE.Runtime.Effects
             var tone = profile.Add<Tonemapping>(true); tone.mode.Override(TonemappingMode.Neutral);
             bloom = profile.Add<Bloom>(true); bloom.threshold.Override(1.35f); bloom.intensity.Override(.08f); bloom.scatter.Override(.4f); bloom.clamp.Override(4f);
             grading = profile.Add<ColorAdjustments>(true); grading.postExposure.Override(.18f); grading.contrast.Override(3f); grading.saturation.Override(-5f);
-            var wb = profile.Add<WhiteBalance>(true); wb.temperature.Override(0f);
+            var wb = profile.Add<WhiteBalance>(true); wb.temperature.Override(0f); whiteBalance = wb;
             vignette = profile.Add<Vignette>(true); vignette.intensity.Override(.035f); vignette.smoothness.Override(.6f);
             Grain = profile.Add<FilmGrain>(true); Grain.intensity.Override(0f);
             aberration = profile.Add<ChromaticAberration>(true); aberration.intensity.Override(0f);
@@ -252,9 +299,12 @@ namespace SE.Runtime.Effects
             }
             var horizon = Color.Lerp(new Color(.69f, .76f, .83f), new Color(.59f, .64f, .69f), overcast);
             horizon = Color.Lerp(horizon, new Color(.87f, .76f, .64f), Mathf.Clamp01((32 - SunElevation) / 30) * SunTintAmount * .45f);
+            int look = Look;
+            // R2: the biome's air colours the distance (dusty warm desert, cold blue boreal, golden autumn), less so under cloud
+            horizon = Color.Lerp(horizon, horizon * BHorizon[look], 1f - overcast * .6f);
             RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear;
             RenderSettings.fogColor = horizon;
-            float fogScale = 1f - Mathf.Clamp01(Fog * 0.7f + Rain * 0.35f);
+            float fogScale = (1f - Mathf.Clamp01(Fog * 0.7f + Rain * 0.35f)) * BFogRange[look];
             // ranges are measured from the logical eye: the telephoto camera stands EyeOffset further back
             float eyeOffset = ViewLod.Telephoto ? ViewLod.EyeOffset : 0f;
             RenderSettings.fogStartDistance = camDistance * 1.65f * fogScale + eyeOffset;
@@ -265,7 +315,8 @@ namespace SE.Runtime.Effects
             sky.SetColor(HorizonId, horizon);
             sky.SetFloat(OvercastId, overcast);
             sky.SetFloat(FlashId, flash * 0.6f);
-            grading.saturation.Override(Mathf.Lerp(-5f, -15f, overcast));
+            grading.saturation.Override(Mathf.Lerp(-5f, -15f, overcast) + BSaturation[look]);
+            if (whiteBalance != null) whiteBalance.temperature.Override(BWarmth[look] * (1f - overcast * .5f));
             grading.postExposure.Override(Exposure + flash * .8f + kick * .35f);
             grading.contrast.Override(Mathf.Lerp(8f, 4f, overcast));
             // a soft frame close in (the battlefield view), almost none at strategic zoom where the edges matter
@@ -277,14 +328,15 @@ namespace SE.Runtime.Effects
             {
                 shafts ??= new SunShafts();
                 float elevation = Mathf.Asin(Mathf.Clamp(-sun.transform.forward.y, -1f, 1f)) * Mathf.Rad2Deg;
-                shafts.Draw(cam, DepthAvailable, .28f * Mathf.Clamp01(1f - overcast * 1.1f) * Dim, elevation, camDistance);
+                shafts.Draw(cam, DepthAvailable, .28f * BShafts[look] * Mathf.Clamp01(1f - overcast * 1.1f) * Dim, elevation, camDistance, BShaftHaze[look]);
             }
             var windU = MapSpace.W(WindMap);
             // Cloud fields drift by an integrated offset (wind x time would jump whenever the wind changed);
             // shadows on the land, the volumetric cumulus and the shroud all read the same offset.
             cloudDrift += new Vector2(windU.x, windU.z) * (dt * .02f);
             if (cloudDrift.sqrMagnitude > 1e6f) cloudDrift = Vector2.zero;
-            Shader.SetGlobalVector(CloudsId, new Vector4(Mathf.Clamp01(Cloud), cloudDrift.x, cloudDrift.y, 0f));
+            // w (R2): the biome's floor of drifting fair-weather cloud, so low cloud shadows cross the land even in clear weather
+            Shader.SetGlobalVector(CloudsId, new Vector4(Mathf.Clamp01(Cloud), cloudDrift.x, cloudDrift.y, biomeGrade ? BCloudFloor[look] * Mathf.Clamp01(VisualIntensity) : 0f));
             Shader.SetGlobalVector(WindId, new Vector4(windU.x, windU.z, math.length(WindMap), Gust));
             Shader.SetGlobalFloat(RainId, Rain);
             // regional wetness is in the ground field; the camera's rain wets everything only up close, where it is falling on the view
@@ -299,6 +351,9 @@ namespace SE.Runtime.Effects
                 fogBankInit = true;
             }
             Shader.SetGlobalVector(FogBankId, new Vector4(fogBankY + .35f, 1.1f + Fog * .9f, RegionalWeather ? Mathf.Clamp01(VisualIntensity) : 0f, 0f));
+            // R2: standing valley mist over the map's low ground (thicker on cool, damp biomes; none in the desert)
+            if (biomeGrade) UpdateValley(world, time);
+            Shader.SetGlobalVector(ValleyId, new Vector4(valleyY, .55f, biomeGrade ? BValleyMist[look] : 0f, 0f));
             // Rain and snow (weather pass, 2026-12-12): with the regional weather the drops are drawn on the GPU under the
             // rain cells (Precipitation); the effects pool only adds splash rings close in. Without it, the CPU streaks.
             bool ready = world != null && world.Ready;

@@ -61,7 +61,7 @@ export function generateProcedural(w, nCivs, rawGen = null) {
   // the start ring: rush distances close to the former generator's (two seats ~68 units apart on a 104 map)
   const Ra = R * (n <= 2 ? .5 : n <= 4 ? .55 : n <= 6 ? .58 : .6);
   const angle0 = hash2(13, 57, seed) * Math.PI * 2;
-  const rk = reliefOf(gen), water = waterOf(gen), climate = climateOf(gen);
+  const rk = reliefOf(gen, seed), water = waterOf(gen), climate = climateOf(gen, seed);   // R13: an auto biome resolves from the seed
   // sector-space positions (a along the seat's bearing, b lateral)
   const Ea = Ra - Math.max(18, R * .2);                  // the natural expansion, toward the centre
   const passAb = n === 2 ? R * .55 : Ra * Math.cos(half) * .98;
