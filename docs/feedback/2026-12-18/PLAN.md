@@ -281,3 +281,4 @@ R37 pop-in profiling ──► before any density increase (R12, R52) lands
 11. **Blight boss (2026-12-19):** every fifth wave forms The Worm from the swarm (gather, arc, dive, move underground, erupt) instead of a Colossus. Merged.
 12. **Legacy Blight roster (2026-12-19):** removed; the Mire roster is the only one.
 13. **Bush and density (2026-12-19):** replace the four-branch plant and make world-gen denser at no GPU cost.
+14. **Mire anti-air (2026-12-19):** the user asked for a Mire counter to aircraft. Spore Spires grow under low aircraft and lob globs; the Worm swats low aircraft. Merged.

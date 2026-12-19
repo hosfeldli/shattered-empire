@@ -78,7 +78,11 @@
       "Technical upgrades: Heavy Gun (better against armour and aircraft, then faster fire), Grenade Launcher (a roof launcher for groups and cover), Hit and Run (sprint bursts, faster over rough ground) and Improvised Armour (sandbags, plates, a cab cage).",
       "Raider-minded AI opponents now field technicals to probe your lines and raid your economy.",
       "The headquarters wheel now keeps every unit upgrade, and the perimeter, in one \"Upgrades · perimeter\" ring to make room for the fourth unit.",
-      "Every fifth wave is now a surge that brings The Worm instead of a Colossus. All Blight modes, difficulties and waves remain."
+      "Every fifth wave is now a surge that brings The Worm instead of a Colossus. All Blight modes, difficulties and waves remain.",
+      "The Mire now fights back against aircraft. While you field aircraft, it grows Spore Spires out of thick slick: tall tar stalks that lob burning globs at helicopters, drones and jets on low attack runs.",
+      "Spore Spire globs fly a slow, visible arc, so aircraft that turn away in time dodge them. Shoot a spire down, shell it, or burn the slick under it. Spires also wither when the slick around them thins out.",
+      "The Worm now snaps low-flying aircraft out of the air when it leaps through them or bursts out of the ground beneath them.",
+      "High-flying jets and bombers are out of a Spore Spire's reach. Helicopters, drones and jets diving in low are not."
      ]
     }
    ]
@@ -97,7 +101,8 @@
       "AI rivals now warn you when their artillery starts ranging on a base: an attack is coming. Each AI also picks a style per match: combined arms, raider or turtler.",
       "Fixed: an AI that had readied a strategic missile could hold it forever while its own troops gathered at the target.",
       "Allied AIs no longer send troops to capture sites you (or another ally) already hold or are capturing. If enemies threaten your site, the AI troops heading there help you hold it instead.",
-      "AI opponents research the upgrade lines that counter what they see: anti-armour lines against tanks, anti-air against aircraft, flame and grenades against massed infantry."
+      "AI opponents research the upgrade lines that counter what they see: anti-armour lines against tanks, anti-air against aircraft, flame and grenades against massed infantry.",
+      "AI air wings now treat Spore Spires as air defence and avoid hunting targets under them."
      ]
     }
    ]
