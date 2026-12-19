@@ -28,7 +28,7 @@ test('four units per production building, militia and scout buggies at the headq
   // its Flamethrowers upgrade line), so the barracks is back to four; "no unit type deleted" now means every remaining
   // unit still has a building (below)
   assert.ok(!ACTION_UNITS.flame_squad, 'the Flame Squad is gone (R47)');
-  assert.deepEqual(B.town.trains, ['militia', 'scout_buggy']);
+  assert.deepEqual(B.town.trains, ['militia', 'scout_buggy', 'technical']);   // 2026-12-19: + the technical (four HQ rows with the engineers)
   assert.deepEqual(B.barracks.trains, ['rifle_squad', 'anti_armor', 'mortar_team', 'special_forces']);   // R47: no Flame Squad
   // R49: four units per production building
   for (const k of ['barracks', 'motor_works', 'heavy_weapons', 'airfield', 'advanced_lab']) assert.equal(B[k].trains.length, 4, k);
@@ -48,9 +48,11 @@ test('four units per production building, militia and scout buggies at the headq
   const fort = { type: 'fort', level: 1 };
   assert.ok(trainsAt(fort, 'militia') && !trainsAt(fort, 'scout_buggy'));
   assert.ok(trainsAt({ type: 'fort', level: 2 }, 'scout_buggy'));
+  assert.ok(!trainsAt(fort, 'technical') && trainsAt({ type: 'fort', level: 2 }, 'technical'), 'technicals from outpost tier 2');
   const g = create(); rich(g, 0);
   const hq = hqOf(g), barracks = addFacility(g, g.civs[0], g.sites[0], 'barracks', openSlots(g, g.sites[0])[0], { instant: true });
   assert.ok(!g.command(0, { c: 'train', id: hq.id, type: 'militia' }).error);
+  assert.ok(!g.command(0, { c: 'train', id: hq.id, type: 'technical' }).error, 'technicals at the headquarters');
   assert.ok(g.command(0, { c: 'train', id: barracks.id, type: 'militia' }).error, 'militia left the barracks');
 });
 
@@ -194,6 +196,7 @@ test('outposts: tiny bases with one plot per tier, militia then buggies, an engi
   fort.done = true; fort.progress = 1; fort.hp = fort.maxHp; fort.state = 'operational';
   assert.ok(!g.command(0, { c: 'train', id: fort.id, type: 'militia' }).error);
   assert.ok(g.command(0, { c: 'train', id: fort.id, type: 'scout_buggy' }).error, 'buggies from tier 2');
+  assert.ok(g.command(0, { c: 'train', id: fort.id, type: 'technical' }).error, 'technicals from tier 2');
   assert.ok(!g.command(0, { c: 'outpostBuild', id: fort.id, type: 'depot' }).error);
   assert.equal(g.command(0, { c: 'outpostBuild', id: fort.id, type: 'power_plant' }).code, 'plots', 'one plot per tier');
   assert.equal(g.command(0, { c: 'outpostBuild', id: fort.id, type: 'airfield' }).code, 'type');
@@ -201,6 +204,7 @@ test('outposts: tiny bases with one plot per tier, militia then buggies, an engi
   productionStep(g, 30);
   assert.equal(fort.level, 2);
   assert.ok(!g.command(0, { c: 'train', id: fort.id, type: 'scout_buggy' }).error);
+  assert.ok(!g.command(0, { c: 'train', id: fort.id, type: 'technical' }).error);
   assert.ok(!g.command(0, { c: 'outpostBuild', id: fort.id, type: 'power_plant' }).error);
   assert.equal(outpostPlots(g, fort).length, 2);
   assert.ok(outpostPlots(g, fort).every((b) => b.site === -1 && b.outpost === fort.id));

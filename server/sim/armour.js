@@ -17,6 +17,7 @@ export const ARMOUR = {
   sp_artillery: { front: 6, side: 4, rear: 3, top: 2 },
   air_defense: { front: 4, side: 3, rear: 2, top: 2 },
   scout_buggy: { front: 1, side: 1, rear: 1, top: 1 },
+  technical: { front: 2, side: 1, rear: 1, top: 1 },   // 2026-12-19: a soft-skin pickup (the engine block in front); rifles go through
   missile_battery: { front: 2, side: 2, rear: 1, top: 1 },
   supply_truck: { front: 1, side: 1, rear: 1, top: 1 },
   field_gun: { front: 4, side: 0, rear: 0, top: 0 },   // gun shield only

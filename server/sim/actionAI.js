@@ -232,6 +232,12 @@ function buildArmy(game, civ, bases, own, observed, p) {
   const enemyAT = ground.filter((u) => ['anti_armor', 'tank', 'field_gun', 'exo_infantry', 'autonomous_tank'].includes(u.type)).length;
   const noCars = counter >= .35 && enemyAT >= 3 && enemyAT > ground.length * .2;
   const comp = noCars ? (facility, allowOver) => pick(facility, allowOver).filter((t) => t !== 'armored_car') : pick;
+  // 2026-12-19 (technical): the headquarters' raider, bought early for raids and harassment (the Adaptive AI's probes and
+  // raid forces take fast vehicles first). A Raider-style AI (STYLES.raider) fields two from minute 1.5 and one more per
+  // base after minute 10; Combined arms one from minute 4; a Turtler none. A lost one is replaced after 40 s.
+  const raidStyle = styleOf(civ).raid || 0;
+  const technicals = raidStyle > 0 ? (game.time < 90 ? 0 : game.time < 600 ? 2 : Math.min(5, 2 + bases.length)) : raidStyle === 0 && game.time > 240 ? 1 : 0;
+  if (count('technical') < technicals && game.time - (p.technicalAt ?? -1e9) > 40) preferred.push('technical');
   // W1: production is paid progressively as it is built, so what is already queued is a commitment against the
   // stockpile: the AI queues only what the stock left after those commitments can sustain, keeps at most two items
   // per facility, and gives urgent answers (air defence, anti-armour) high priority and scouts low priority.
@@ -284,6 +290,7 @@ function buildArmy(game, civ, bases, own, observed, p) {
     if (type && !train(game, civ, [b.id], type, 1, false, type === 'scout_buggy' ? 0 : urgent.has(type) ? 2 : 1).error) {
       stock.materials -= ACTION_UNITS[type].cost.materials || 0; stock.energy -= ACTION_UNITS[type].cost.energy || 0;
       if (type === 'scout_buggy') p.scoutBuiltAt = game.time;
+      if (type === 'technical') p.technicalAt = game.time;
     }
   }
   // (no upgrades to research: the troop upgrades went 2026-11-19, the Armory and its command upgrades 2026-11-20)
