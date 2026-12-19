@@ -40,6 +40,7 @@ OUT = globals().get('SE_OUT') or (args[0] if args else None)
 ONLY = set(globals().get('SE_ONLY') or args[1:])
 PREVIEW = globals().get('SE_PREVIEW', OUT is None)
 NATURAL = {}
+YARD_SHRUBS = False   # 2026-12-19: the yard's bushes are instanced leaf-card shrubs now (CityRenderer Part.Shrub)
 LOD = [0]   # 0 full; 1 (_lod1): no frames, trim or small chunks, fewer rafters; 2 (_lod2): walls, roof, mound
 
 
@@ -886,12 +887,14 @@ def town_yard(name, seed):
             for r in range(4):
                 for c in range(5 if LOD[0] == 0 else 2):
                     a.ellipsoid((bx - .055 + c * .028, by - .045 + r * .03, .01), (.012, .01, .012 + rnd.random() * .01), 'veg', segs=5, rings=3)
-    # shrubs and a hedge stub
+    # shrubs: decision 2026-12-19 (user: "fix the bush, it looks bad") the smooth ellipsoid lumps are gone; CityRenderer
+    # (HistoricalBlock, Part.Shrub) instances the leaf-card shrub of build_shrubs.py at these spots. The random draws stay,
+    # so the clutter below keeps its places.
     for (sx, sy, r) in ((.4, .36, .05), (.43, -.38, .06), (-.42, -.05, .045)):
-        for k in range(4 if LOD[0] == 0 else 1):   # a lumpy bush: a cluster of overlapping masses
+        for k in range(4 if LOD[0] == 0 else 1):
             ox, oy = (rnd.random() - .5) * r, (rnd.random() - .5) * r
             rr = r * (.55 + rnd.random() * .3) if k else r * .8
-            a.ellipsoid((sx + ox * (k > 0), sy + oy * (k > 0), rr * .75 + (k > 0) * r * .25), (rr, rr * .9, rr * .8), 'shrub' if (k + int(sx * 10)) % 3 else 'shrub2', segs=7 if LOD[0] == 0 else 5, rings=4 if LOD[0] == 0 else 3)
+            if YARD_SHRUBS: a.ellipsoid((sx + ox * (k > 0), sy + oy * (k > 0), rr * .75 + (k > 0) * r * .25), (rr, rr * .9, rr * .8), 'shrub' if (k + int(sx * 10)) % 3 else 'shrub2', segs=7 if LOD[0] == 0 else 5, rings=4 if LOD[0] == 0 else 3)
     # clutter: barrels, crates, a handcart, a log pile, bricks
     if LOD[0] < 2:
         for (x, y) in ((.38, -.2), (.42, -.14)):
