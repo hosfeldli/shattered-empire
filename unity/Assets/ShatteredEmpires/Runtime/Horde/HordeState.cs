@@ -101,6 +101,10 @@ namespace SE.Runtime.Horde
         /// <summary>Bumped when the hive list (positions or blight radii) changes: the corrupted ground is rebuilt.</summary>
         public int HiveRevision;
         public float ReceivedAt;
+        /// <summary>The Mire's density field (R7 R8 R21 R56: 'mf' deltas, 'mk' keyframes, 'mfc' constants; MireField).</summary>
+        public readonly MireField Mire = new MireField();
+        /// <summary>This match's Blight is the Mire (the server sent its field or constants).</summary>
+        public bool IsMire;
         string hiveKey = "";
 
         public void Reset()
@@ -108,6 +112,7 @@ namespace SE.Runtime.Horde
             Active = false; WaveNo = Phase = Countdown = Left = Live = Total = Score = Survived = 0;
             Mode = FinalWave = HivesLeft = HeartHp = 0; Tier = 1; HeartShield = -1; Teams.Clear(); Won = false; How = "";
             Hives.Clear(); Threats.Clear(); Burrows.Clear(); Elite.Clear(); hiveKey = ""; HiveRevision++; Lanes.Clear(); LaneRevision++;
+            Mire.Clear(); IsMire = false;
         }
 
         public void Apply(JObject h, float time)
@@ -181,6 +186,10 @@ namespace SE.Runtime.Horde
                 }
                 if (changed) LaneRevision++;
             }
+            // the Mire: constants with the econ block, the field as a keyframe (on joining) and / or a delta
+            if (h["mfc"] is JArray mfc) { Mire.ApplyConstants(mfc); IsMire = true; }
+            string mk = h["mk"]?.Type == JTokenType.String ? (string)h["mk"] : null, mf = h["mf"]?.Type == JTokenType.String ? (string)h["mf"] : null;
+            if (mk != null || mf != null) { IsMire = true; Mire.Apply(mk, mf, time); }
             if (h["stats"] is JObject st)
             {
                 Killed = ProtocolDecoder.Int(st["killed"]); HivesBurned = ProtocolDecoder.Int(st["hives"]); Risen = ProtocolDecoder.Int(st["risen"]);

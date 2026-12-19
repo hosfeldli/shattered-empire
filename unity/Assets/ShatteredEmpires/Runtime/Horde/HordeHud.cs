@@ -296,7 +296,7 @@ namespace SE.Runtime.Horde
                     countKicker.text = "HIVES"; countValue.text = LiveHives(s).ToString();
                     break;
                 case HordeState.Breather:
-                    phaseKicker.text = final ? "THE TIDE IN" : s.BossNext ? "COLOSSUS IN" : "NEXT WAVE IN"; phaseValue.text = Clock(s.Countdown);
+                    phaseKicker.text = final ? "THE TIDE IN" : s.BossNext ? (s.IsMire ? "SURGE IN" : "COLOSSUS IN") : "NEXT WAVE IN"; phaseValue.text = Clock(s.Countdown);
                     countKicker.text = s.Live > 0 ? "STRAGGLERS" : "HIVES"; countValue.text = s.Live > 0 ? s.Live.ToString() : LiveHives(s).ToString();
                     break;
                 case HordeState.Wave:
@@ -312,7 +312,7 @@ namespace SE.Runtime.Horde
             SetBar(fill, wave);
 
             // the mode's objective (a Colossus warning takes the line in the breather before it)
-            if (!over && s.BossNext && s.Phase == HordeState.Breather && !final) SetObjective(G.Kind.Skull, G.Danger, "A Colossus walks with the next wave. Bring anti-armour.");
+            if (!over && s.BossNext && s.Phase == HordeState.Breather && !final) SetObjective(G.Kind.Skull, G.Danger, s.IsMire ? "A surge comes with the next wave: a third more of them. Mass your artillery." : "A Colossus walks with the next wave. Bring anti-armour.");
             else switch (s.Mode)
             {
                 case HordeState.Holdout:
@@ -716,7 +716,7 @@ namespace SE.Runtime.Horde
             var colA = El("se-blight-end-col", grid);
             var colB = El("se-blight-end-col", grid);
             Line(colA, "Waves cleared", ProtocolDecoder.Int(run["cleared"]).ToString());
-            Line(colA, "Colossi felled", ProtocolDecoder.Int(run["bosses"]).ToString());
+            if (ProtocolDecoder.Int(run["bosses"]) > 0) Line(colA, "Colossi felled", ProtocolDecoder.Int(run["bosses"]).ToString());
             Line(colA, "Hives burned", ProtocolDecoder.Int(run["hives"]).ToString());
             Line(colB, "Largest horde", ProtocolDecoder.Int(run["peak"]).ToString());
             Line(colB, "Troops lost", ProtocolDecoder.Int(run["lost"]).ToString());
@@ -724,7 +724,7 @@ namespace SE.Runtime.Horde
             if (run["kills"] is JObject kills)
             {
                 var parts = new List<string>();
-                foreach (var p in kills) parts.Add($"{HordeTypes.Name(HordeTypes.KindOf(p.Key))}\u00a0{ProtocolDecoder.Int(p.Value):N0}");   // a name never parts from its number
+                foreach (var p in kills) parts.Add($"{(p.Key == "blight_mire" ? "Mire" : HordeTypes.Name(HordeTypes.KindOf(p.Key)))}\u00a0{ProtocolDecoder.Int(p.Value):N0}");   // a name never parts from its number
                 if (parts.Count > 0) Txt("se-blight-end-kills", card).text = string.Join("   ·   ", parts);
             }
 

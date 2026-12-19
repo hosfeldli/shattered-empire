@@ -1,0 +1,502 @@
+using System;
+using SE.Core.World;
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Jobs;
+using Unity.Mathematics;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace SE.Runtime.Horde
+{
+    /// <summary>
+    /// The Mire's creatures (R7 R8 R21 R56): the bodies drawn out of the density field (MireField). The server simulates
+    /// mass per hex; the client invents the bodies that make it up, each from a stable hash of (hex, slot), so a body
+    /// stays the same body from frame to frame. In a thin hex they run free over the ground; in a thick one (fused into
+    /// the slick, MireSurface) they wade half submerged, diving under and resurfacing as they stream along the flow;
+    /// on a pile or a structure they climb; where the ground burns they scatter. When a hex gains mass new bodies rise
+    /// out of the slick, when it loses mass the extra ones slump back into it, and shells throw bodies through the air.
+    ///
+    /// Three levels by on-screen size: the Blender model (Mire0, ~1,900 triangles), its low version (Mire1, ~300) and
+    /// a camera-facing impostor quad, each one procedural instanced draw (SE/MireCreature, HordeBatch), every pose from
+    /// the vertex animation textures (MireVat0/1). Budgets cap each level (the nearest hexes keep the detail); beyond the
+    /// impostors' reach the slick alone shows the mass. The per-hex work is a Burst job over all cores; no per-frame
+    /// allocation.
+    /// </summary>
+    public sealed class MireBodies : IDisposable
+    {
+        public const int MaxThin = 48, MaxThick = 64;
+        const float M = 1f / 25f;   // world units a metre (WorldScale.MetresPerUnit)
+        public int Budget0 = 2000, Budget1 = 20000, BudgetImpostor = 60000;
+        public bool Shadows = true;
+        public int Drawn0, Drawn1, DrawnImpostor, Thrown;
+
+        static readonly int VatId = Shader.PropertyToID("_MireVat"), VatInfoId = Shader.PropertyToID("_MireVatInfo"), ClipsId = Shader.PropertyToID("_MireClips");
+        static readonly int ImpostorId = Shader.PropertyToID("_Impostor"), HordeTimeId = Shader.PropertyToID("_HordeTime");
+        readonly HordeBatch[] batches = new HordeBatch[3];
+        readonly Texture2D[] vats = new Texture2D[2];
+        readonly Material[] materials = new Material[3];
+        NativeArray<HordeInstance>[] outs = new NativeArray<HordeInstance>[3];
+        NativeArray<TileWork> work;
+        int workCount;
+        readonly Plane[] planes = new Plane[6];
+        readonly Vector3[] los = new Vector3[3], his = new Vector3[3];
+        readonly int[] counts = new int[3], budgets = new int[3];
+        bool ok;
+
+        // per hex: bodies shown (target, before the last change), when it changed; the cached ground plane
+        short[] curN, prevN;
+        float[] changeAt, groundY, groundGx, groundGz;
+        int[] shown, mark;
+        int shownCount, stamp, revision = -1, n;
+        int[] lodOf;
+        float[] pxOf;
+
+        // thrown bodies (a shell landed in the mass)
+        struct Flyer { public float3 P, V; public float Start, Spin, Seed, Yaw; }
+        readonly Flyer[] flyers = new Flyer[512];
+        int flyerCount;
+
+        public MireBodies()
+        {
+            var shader = Resources.Load<Shader>("Shaders/MireCreature");
+            if (shader == null) { Debug.LogError("Shattered Empires: missing shader Shaders/MireCreature; the Mire's creatures will not draw"); return; }
+            Mesh m0 = SE.Runtime.Rendering.ModelLibrary.Get("Mire0"), m1 = SE.Runtime.Rendering.ModelLibrary.Get("Mire1");
+            if (m0 == null && m1 == null) { Debug.LogWarning("Shattered Empires: Mire models missing (tools/blender/build_mire.py); impostors only"); }
+            if (m0 == null) m0 = m1;
+            if (m1 == null) m1 = m0;
+            for (int l = 0; l < 3; l++)
+            {
+                materials[l] = new Material(shader) { name = "Mire creature lod" + l, enableInstancing = false };
+                materials[l].SetFloat(ImpostorId, l == 2 ? 1f : 0f);
+            }
+            if (m0 != null)
+            {
+                vats[0] = LoadVat("MireVat0", m0.vertexCount, materials[0]);
+                vats[1] = LoadVat("MireVat1", m1.vertexCount, materials[1]);
+            }
+            var quad = ImpostorQuad();
+            batches[0] = new HordeBatch(m0 ?? quad, m0 != null ? materials[0] : materials[2], 256, ShadowCastingMode.On);
+            batches[1] = new HordeBatch(m1 ?? quad, m1 != null ? materials[1] : materials[2], 1024, ShadowCastingMode.On);
+            batches[2] = new HordeBatch(quad, materials[2], 1024, ShadowCastingMode.Off);
+            for (int l = 0; l < 3; l++) outs[l] = new NativeArray<HordeInstance>(l == 0 ? Budget0 + 64 : l == 1 ? Budget1 + 64 : BudgetImpostor + 64, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+            ok = true;
+        }
+
+        /// <summary>
+        /// 'MVT1' u32 vertices, u32 frames, u32 clips, clips x (u32 first, u32 frames, f32 fps, u32 loop), then the frames:
+        /// a row of positions and a row of normals each (half4 per vertex). Missing or mismatched: the shader bobs the rest pose.
+        /// </summary>
+        static Texture2D LoadVat(string name, int vertexCount, Material mat)
+        {
+            var clips = new Vector4[6];
+            mat.SetVector(VatInfoId, Vector4.zero);
+            mat.SetVectorArray(ClipsId, clips);
+            var asset = Resources.Load<TextAsset>("Models/" + name);
+            if (asset == null) { Debug.LogWarning("Shattered Empires: " + name + " missing; the Mire's creatures will not animate"); return null; }
+            Texture2D tex = null;
+            try
+            {
+                var b = asset.bytes;
+                if (b.Length < 16 || b[0] != 'M' || b[1] != 'V' || b[2] != 'T' || b[3] != '1') throw new FormatException("not a VAT");
+                int verts = BitConverter.ToInt32(b, 4), frames = BitConverter.ToInt32(b, 8), count = BitConverter.ToInt32(b, 12);
+                int header = 16 + count * 16;
+                if (verts != vertexCount) throw new FormatException("vertex count " + verts + " != mesh " + vertexCount);
+                if (verts <= 0 || frames <= 0 || verts > 16384 || b.Length != header + verts * frames * 2 * 8) throw new FormatException("size mismatch");
+                for (int c = 0; c < count && c < clips.Length; c++)
+                {
+                    int o = 16 + c * 16;
+                    clips[c] = new Vector4(BitConverter.ToUInt32(b, o), BitConverter.ToUInt32(b, o + 4), BitConverter.ToSingle(b, o + 8), BitConverter.ToUInt32(b, o + 12));
+                }
+                tex = new Texture2D(verts, frames * 2, TextureFormat.RGBAHalf, false, true)
+                {
+                    name = name, filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontSave,
+                };
+                tex.SetPixelData(b, 0, header);
+                tex.Apply(false, true);
+                mat.SetTexture(VatId, tex);
+                mat.SetVectorArray(ClipsId, clips);
+                mat.SetVector(VatInfoId, new Vector4(verts, frames, 1f, 0f));
+            }
+            catch (Exception e) { Debug.LogWarning("Shattered Empires: " + name + " unreadable (" + e.Message + ")"); tex = null; }
+            Resources.UnloadAsset(asset);
+            return tex;
+        }
+
+        static Mesh ImpostorQuad()
+        {
+            var mesh = new Mesh { name = "Mire impostor" };
+            mesh.SetVertices(new[] { new Vector3(-1, 0, 0), new Vector3(1, 0, 0), new Vector3(-1, 1, 0), new Vector3(1, 1, 0) });
+            mesh.SetNormals(new[] { Vector3.back, Vector3.back, Vector3.back, Vector3.back });
+            mesh.SetColors(new[] { Color.white, Color.white, Color.white, Color.white });
+            mesh.SetTriangles(new[] { 0, 2, 1, 1, 2, 3 }, 0);
+            mesh.bounds = new Bounds(new Vector3(0, .5f, 0), new Vector3(2, 1, 1));
+            mesh.UploadMeshData(true);
+            return mesh;
+        }
+
+        void Ensure(int tiles)
+        {
+            if (curN != null && n == tiles) return;
+            n = tiles;
+            curN = new short[n]; prevN = new short[n]; changeAt = new float[n];
+            groundY = new float[n]; groundGx = new float[n]; groundGz = new float[n];
+            for (int i = 0; i < n; i++) groundY[i] = float.NaN;
+            shown = new int[n]; mark = new int[n]; lodOf = new int[n]; pxOf = new float[n];
+            shownCount = 0; revision = -1;
+            if (work.IsCreated) work.Dispose();
+            work = new NativeArray<TileWork>(Math.Min(n, 1 << 16), Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+        }
+
+        public void Clear()
+        {
+            if (curN != null) { Array.Clear(curN, 0, n); Array.Clear(prevN, 0, n); shownCount = 0; revision = -1; }
+            flyerCount = 0;
+            for (int l = 0; l < 3; l++) batches[l]?.Clear();
+            Drawn0 = Drawn1 = DrawnImpostor = Thrown = 0;
+        }
+
+        /// <summary>The terrain changed under the field (a new map): forget the cached ground planes.</summary>
+        public void ForgetGround() { if (groundY != null) for (int i = 0; i < n; i++) groundY[i] = float.NaN; }
+
+        static int TargetN(MireField f, float mass)
+        {
+            if (mass < .5f) return 0;
+            return mass >= f.Fuse ? Math.Min(MaxThick, 20 + (int)(mass / 30f)) : Math.Min(MaxThin, Mathf.RoundToInt(mass));
+        }
+
+        /// <summary>
+        /// A 'throw' event (mire.js mireBlast): a shell landed at (x, z) in the mass; `count` bodies were thrown clear.
+        /// A few of them (at most 24 a blast) are drawn flying out and tumbling down.
+        /// </summary>
+        public void NoteThrow(WorldModel world, float x, float z, float radius, int count, float time)
+        {
+            if (!ok || world == null || !world.Ready) return;
+            int k = Math.Min(24, Math.Max(count > 0 ? 3 : 0, count / 4));
+            uint seed = (uint)(x * 1000f) * 73856093u ^ (uint)(z * 1000f) * 19349663u ^ (uint)(time * 60f);
+            for (int i = 0; i < k && flyerCount < flyers.Length; i++)
+            {
+                float a = U(seed, i * 7) * 6.2832f, r = radius * .5f * U(seed, i * 7 + 1);
+                float sx = x + Mathf.Cos(a) * r, sz = z + Mathf.Sin(a) * r;
+                float speed = .35f + .9f * U(seed, i * 7 + 2), up = 1.1f + 1.3f * U(seed, i * 7 + 3);
+                // map -> Unity: (x, y, -z)
+                flyers[flyerCount++] = new Flyer
+                {
+                    P = new float3(sx, world.GroundHeight(sx, sz) + .02f, -sz),
+                    V = new float3(Mathf.Cos(a) * speed, up, -Mathf.Sin(a) * speed),
+                    Start = time, Spin = (U(seed, i * 7 + 4) - .5f) * 22f, Seed = U(seed, i * 7 + 5) * 10f, Yaw = U(seed, i * 7 + 6) * 6.2832f,
+                };
+            }
+        }
+
+        static float U(uint seed, int i) => Pcg(seed + (uint)i * 2654435761u) * (1f / 4294967296f);
+        static uint Pcg(uint v)
+        {
+            uint state = v * 747796405u + 2891336453u;
+            uint word = ((state >> (int)((state >> 28) + 4u)) ^ state) * 277803737u;
+            return (word >> 22) ^ word;
+        }
+
+        /// <summary>Per frame: track the field's changes (rise and slump), pick each visible hex's level, build every body.</summary>
+        public void Update(MireField f, WorldModel world, Camera cam, Vector3 eye, float camX, float time, float dt)
+        {
+            Drawn0 = Drawn1 = DrawnImpostor = 0;
+            if (!ok || f == null || f.Q == null || world == null || !world.Ready || cam == null)
+            {
+                for (int l = 0; l < 3; l++) batches[l].Clear();
+                return;
+            }
+            Ensure(f.N);
+            Shader.SetGlobalFloat(HordeTimeId, time);
+            for (int l = 0; l < 2; l++) batches[l].Shadows = Shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+            if (revision != f.Revision) Track(f, time);
+
+            // ---- visible hexes and their level by on-screen size; budgets raise the thresholds until they fit
+            GeometryUtility.CalculateFrustumPlanes(cam, planes);
+            float pixK = cam.orthographic ? 0f : cam.pixelHeight / (2f * Mathf.Tan(cam.fieldOfView * .5f * Mathf.Deg2Rad));
+            float orthoPx = cam.orthographic ? cam.pixelHeight / (2f * Mathf.Max(.01f, cam.orthographicSize)) : 0f;
+            workCount = 0;
+            int keep = 0;
+            float blend = f.Blend(time);
+            for (int i = 0; i < shownCount; i++)
+            {
+                int t = shown[i];
+                bool slumping = time - changeAt[t] < 1.3f;
+                int draw = slumping ? Math.Max(curN[t], prevN[t]) : curN[t];
+                if (draw == 0 && !slumping) continue;    // gone: drop from the list
+                shown[keep++] = t;
+                if (draw == 0 || workCount >= work.Length) continue;
+                float mx = HexMath.CenterX(t, f.W), mz = HexMath.CenterZ(t, f.W);
+                if (float.IsNaN(groundY[t]))
+                {
+                    float g0 = world.GroundHeight(mx, mz);
+                    groundGx[t] = (world.GroundHeight(mx + .5f, mz) - world.GroundHeight(mx - .5f, mz));
+                    groundGz[t] = (world.GroundHeight(mx, mz + .5f) - world.GroundHeight(mx, mz - .5f));
+                    groundY[t] = g0;
+                }
+                float x = f.Wrap ? world.Grid.NearX(mx, camX) : mx;
+                float pile = f.PileMetres(t, blend);
+                var centre = new Vector3(x, groundY[t] + pile * M * .5f, -mz);
+                if (!GeometryUtility.TestPlanesAABB(planes, new Bounds(centre, new Vector3(1.9f, .2f + pile * M, 1.9f)))) continue;
+                float dist = Mathf.Max(.01f, Vector3.Distance(eye, centre) - .6f);
+                float px = orthoPx > 0 ? M * orthoPx : M * pixK / dist;
+                if (px < .9f) continue;                  // a speck: the slick (or nothing) shows it
+                var w = new TileWork
+                {
+                    Tile = t, X = x, Z = mz, Gy = groundY[t], Gx = groundGx[t], Gz = groundGz[t],
+                    Cur = curN[t], Prev = slumping ? prevN[t] : curN[t], Draw = draw, ChangeAt = changeAt[t],
+                    Mass = f.Mass(t, blend), Pile = pile, Dir = f.Dir(t), Flags = (f.Burning(t) ? 1 : 0) | (f.Climbing(t) ? 2 : 0) | (f.Trench(t) ? 4 : 0),
+                };
+                pxOf[workCount] = px;
+                work[workCount++] = w;
+            }
+            shownCount = keep;
+            Assign(28f, 7f);
+
+            // ---- the bodies (Burst, all cores), then the thrown ones on top
+            var job = new BodyJob { Work = work, Out0 = outs[0], Out1 = outs[1], Out2 = outs[2], Time = time, Fuse = f.Fuse, Cap = f.Cap };
+            job.Schedule(workCount, 8).Complete();
+            int c0 = Drawn0, c1 = Drawn1, c2 = DrawnImpostor;
+            var lo = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+            for (int l = 0; l < 3; l++) { los[l] = lo; his[l] = -lo; }
+            for (int i = 0; i < workCount; i++)
+            {
+                var w = work[i];
+                if (w.Lod < 0) continue;
+                var a = new Vector3(w.X - 1f, w.Gy - .2f, -w.Z - 1f);
+                var b = new Vector3(w.X + 1f, w.Gy + .3f + w.Pile * M, -w.Z + 1f);
+                los[w.Lod] = Vector3.Min(los[w.Lod], a); his[w.Lod] = Vector3.Max(his[w.Lod], b);
+            }
+            Thrown = Fly(f, world, eye, pixK, orthoPx, time, dt, ref c0, ref c1, ref c2, los, his);
+            batches[0].UploadRange(outs[0], 0, c0, los[0], his[0]);
+            batches[1].UploadRange(outs[1], 0, c1, los[1], his[1]);
+            batches[2].UploadRange(outs[2], 0, c2, los[2], his[2]);
+            Drawn0 = c0; Drawn1 = c1; DrawnImpostor = c2;
+        }
+
+        /// <summary>A field message landed: each hex's body count; those that changed rise or slump from now.</summary>
+        void Track(MireField f, float time)
+        {
+            revision = f.Revision;
+            stamp++;
+            int keep = shownCount;
+            for (int i = 0; i < f.ActiveCount; i++)
+            {
+                int t = f.Active[i];
+                mark[t] = stamp;
+                int want = TargetN(f, f.CreaturesOf(f.Q[t]));
+                if (want != curN[t])
+                {
+                    bool wasShown = curN[t] > 0 || time - changeAt[t] < 1.3f;
+                    prevN[t] = curN[t]; curN[t] = (short)want; changeAt[t] = time;
+                    if (!wasShown && keep < shown.Length) shown[keep++] = t;
+                }
+            }
+            // hexes that emptied: their bodies slump away
+            for (int i = 0; i < shownCount; i++)
+            {
+                int t = shown[i];
+                if (mark[t] == stamp || curN[t] == 0) continue;
+                prevN[t] = curN[t]; curN[t] = 0; changeAt[t] = time;
+            }
+            // de-duplicate (a hex re-added while still slumping)
+            stamp++;
+            int k = 0;
+            for (int i = 0; i < keep; i++) { int t = shown[i]; if (mark[t] == stamp) continue; mark[t] = stamp; shown[k++] = t; }
+            shownCount = k;
+        }
+
+        /// <summary>Each work item's level and its offset in that level's output; nearest hexes keep detail within the budgets.</summary>
+        void Assign(float px0, float px1)
+        {
+            budgets[0] = Math.Min(Budget0, outs[0].Length); budgets[1] = Math.Min(Budget1, outs[1].Length); budgets[2] = Math.Min(BudgetImpostor, outs[2].Length);
+            for (int iter = 0; iter < 6; iter++)
+            {
+                int s0 = 0, s1 = 0;
+                for (int i = 0; i < workCount; i++)
+                {
+                    float px = pxOf[i];
+                    int d = work[i].Draw;
+                    if (px >= px0) s0 += d; else if (px >= px1) s1 += d;
+                }
+                bool over = false;
+                if (s0 > Budget0) { px0 *= 1.35f; over = true; }
+                if (s1 > Budget1) { px1 *= 1.35f; over = true; }
+                if (!over) break;
+            }
+            counts[0] = counts[1] = counts[2] = 0;
+            for (int i = 0; i < workCount; i++)
+            {
+                var w = work[i];
+                float px = pxOf[i];
+                int lod = px >= px0 ? 0 : px >= px1 ? 1 : 2;
+                int d = w.Draw;
+                if (counts[lod] + d > budgets[lod]) lod = 2;   // over its level's budget: an impostor
+                if (counts[lod] + d > budgets[lod]) { w.Lod = -1; work[i] = w; continue; }
+                w.Lod = lod; w.Offset = counts[lod]; counts[lod] += d;
+                work[i] = w;
+            }
+            Drawn0 = counts[0]; Drawn1 = counts[1]; DrawnImpostor = counts[2];
+        }
+
+        int Fly(MireField f, WorldModel world, Vector3 eye, float pixK, float orthoPx, float time, float dt, ref int c0, ref int c1, ref int c2, Vector3[] los, Vector3[] his)
+        {
+            int keep = 0;
+            const float g = 3.2f;
+            for (int i = 0; i < flyerCount; i++)
+            {
+                var b = flyers[i];
+                b.V.y -= g * dt;
+                b.P += b.V * dt;
+                float ground = world.GroundHeight(b.P.x, -b.P.z);
+                if (b.P.y < ground && b.V.y < 0) continue;    // landed: back in the mass
+                if (time - b.Start > 4f) continue;
+                flyers[keep++] = b;
+                float dist = Mathf.Max(.01f, Vector3.Distance(eye, b.P));
+                float px = orthoPx > 0 ? M * orthoPx : M * pixK / dist;
+                if (px < .9f) continue;
+                int lod = px >= 28f && c0 < outs[0].Length ? 0 : px >= 7f && c1 < outs[1].Length ? 1 : 2;
+                if (lod == 2 && c2 >= outs[2].Length) continue;
+                var inst = new HordeInstance
+                {
+                    PosYaw = new float4(b.P - new float3(0, .6f * M, 0), b.Yaw),
+                    Motion = new float4(M, 5, b.Start, b.Seed),
+                    Events = new float4(1, 1.4f, 0, 0),
+                    Extra = new float4(b.Spin, b.Start, 0, 0),
+                };
+                if (lod == 0) outs[0][c0++] = inst; else if (lod == 1) outs[1][c1++] = inst; else outs[2][c2++] = inst;
+                var p = (Vector3)b.P;
+                los[lod] = Vector3.Min(los[lod], p - Vector3.one * .1f); his[lod] = Vector3.Max(his[lod], p + Vector3.one * .1f);
+            }
+            flyerCount = keep;
+            return keep;
+        }
+
+        public void Draw()
+        {
+            if (!ok) return;
+            for (int l = 0; l < 3; l++) batches[l].Draw();
+        }
+
+        public void Dispose()
+        {
+            for (int l = 0; l < 3; l++)
+            {
+                batches[l]?.Dispose(); batches[l] = null;
+                if (outs[l].IsCreated) outs[l].Dispose();
+                if (materials[l] != null) UnityEngine.Object.Destroy(materials[l]);
+            }
+            for (int l = 0; l < 2; l++) if (vats[l] != null) UnityEngine.Object.Destroy(vats[l]);
+            if (work.IsCreated) work.Dispose();
+            ok = false;
+        }
+
+        // ------------------------------------------------------------------ the per-hex job
+        struct TileWork
+        {
+            public int Tile, Cur, Prev, Draw, Dir, Flags, Lod, Offset;
+            public float X, Z, Gy, Gx, Gz, ChangeAt, Mass, Pile;
+        }
+
+        [BurstCompile]
+        struct BodyJob : IJobParallelFor
+        {
+            [ReadOnly] public NativeArray<TileWork> Work;
+            [NativeDisableParallelForRestriction] public NativeArray<HordeInstance> Out0, Out1, Out2;
+            public float Time, Fuse, Cap;
+
+            static uint Hash(uint v)
+            {
+                uint state = v * 747796405u + 2891336453u;
+                uint word = ((state >> (int)((state >> 28) + 4u)) ^ state) * 277803737u;
+                return (word >> 22) ^ word;
+            }
+
+            static float R(uint id, uint k) => Hash(id * 16u + k) * (1f / 4294967296f);
+
+            static float2 DirVec(int d)
+            {
+                switch (d)
+                {
+                    case 0: return new float2(1f, 0f);
+                    case 1: return new float2(.5f, -.8660254f);
+                    case 2: return new float2(-.5f, -.8660254f);
+                    case 3: return new float2(-1f, 0f);
+                    case 4: return new float2(-.5f, .8660254f);
+                    case 5: return new float2(.5f, .8660254f);
+                    default: return float2.zero;
+                }
+            }
+
+            public void Execute(int i)
+            {
+                var w = Work[i];
+                if (w.Lod < 0) return;
+                bool thick = w.Mass >= Fuse, burning = (w.Flags & 1) != 0, climbing = (w.Flags & 2) != 0 || w.Pile > 1.5f;
+                float2 dir = DirVec(w.Dir);
+                bool flowing = w.Dir < 6;
+                float slick = thick ? .35f + .65f * math.saturate(w.Mass / math.max(1f, Cap)) + w.Pile : 0f;   // metres (SE/MireSlick)
+                for (int s = 0; s < w.Draw; s++)
+                {
+                    uint id = (uint)w.Tile * 64u + (uint)s;
+                    float r1 = R(id, 1), r2 = R(id, 2), r3 = R(id, 3), r4 = R(id, 4), r5 = R(id, 5), r6 = R(id, 6), r7 = R(id, 7);
+                    float ang = r1 * 6.2832f, rad = math.sqrt(r2) * .82f;
+                    float ox = math.cos(ang) * rad, oz = math.sin(ang) * rad;
+                    float yaw, edge = 0f, rate = 1f;
+                    int clip = thick ? 1 : 0;
+                    float start = 0f, pitch = 0f, roll = 0f;
+                    if (flowing)
+                    {
+                        // stream along the flow, wrapping within the hex: at the ends a body dives under (thick) or fades
+                        float v = (thick ? .1f : .26f) * (.75f + .5f * r3) * (burning ? 1.6f : 1f);
+                        float along = ox * dir.x + oz * dir.y;
+                        float moved = (along + .85f + Time * v + r4 * 1.7f) % 1.7f - .85f;
+                        ox += dir.x * (moved - along); oz += dir.y * (moved - along);
+                        edge = math.saturate((math.abs(moved) - .6f) / .25f);
+                        // Unity yaw of a map direction (dx, dz) is atan2(dx, -dz)
+                        yaw = math.atan2(dir.x, -dir.y) + (r5 - .5f) * .6f;
+                        rate = thick ? .8f + .3f * r6 : 1f + .35f * r6;
+                    }
+                    else
+                    {
+                        // holding: milling about, turning slowly
+                        float a = Time * (.15f + .2f * r5) + r6 * 6.2832f;
+                        ox += math.cos(a) * .06f; oz += math.sin(a) * .06f;
+                        yaw = r5 * 6.2832f + math.sin(Time * .4f + r7 * 6.2832f) * 1.2f;
+                        rate = .45f + .3f * r6;
+                    }
+                    if (burning) { yaw += math.sin(Time * 3f + r7 * 9f) * .9f; clip = 0; rate *= 1.5f; }
+                    float ground = w.Gy + w.Gx * ox + w.Gz * oz;
+                    float y = ground;
+                    float scale = (1f / 25f) * (.88f + .24f * r7);
+                    if (climbing)
+                    {
+                        // scattered up the pile, hauling themselves higher
+                        clip = 2; rate = .9f + .3f * r6;
+                        y = ground + w.Pile * r3 * (1f / 25f);
+                    }
+                    else if (thick)
+                    {
+                        float sub = .45f + .25f * r3 + edge * .9f;     // half under the slick; diving at the ends
+                        y = ground + (slick - sub) * (1f / 25f);
+                        roll = math.sin(Time * 1.3f + r4 * 6.2832f) * .1f;
+                    }
+                    else scale *= 1f - edge;
+                    // rising out of the slick (a slot that was not there) or slumping into it (a slot no longer there)
+                    if (s >= w.Cur) { clip = 4; start = w.ChangeAt + r4 * .15f; rate = 1f; }
+                    else if (s >= w.Prev) { clip = 3; start = w.ChangeAt + r4 * .3f; rate = 1f; }
+                    if (scale < .002f) scale = 0f;
+                    var inst = new HordeInstance
+                    {
+                        PosYaw = new float4(w.X + ox, y, -(w.Z + oz), yaw),
+                        Motion = new float4(scale, clip, start, r6 * 10f),
+                        Events = new float4(rate, burning ? 1.8f : .9f + .3f * r2, pitch, roll),
+                        Extra = float4.zero,
+                    };
+                    int o = w.Offset + s;
+                    if (w.Lod == 0) Out0[o] = inst; else if (w.Lod == 1) Out1[o] = inst; else Out2[o] = inst;
+                }
+            }
+        }
+    }
+}

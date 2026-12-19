@@ -15,10 +15,15 @@ namespace SE.Runtime.App
     ///   HordeBench.Scene("pile")           scenes: march | pile | split | kill | specials | flame (see HordeBenchStart)
     ///   HordeBench.Measure(10) / Result()  frame time, GPU time, GC per frame, bodies and levels of detail
     ///   HordeBench.Status() / Stop()
+    /// The Mire (R7 R8 R21 R56): a synthetic density field fed to the real MireField / MireSurface / MireBodies at the
+    /// server's 2.5 Hz, for the 10k / 50k / 100k targets (the server side is tools/mire-bench.mjs):
+    ///   HordeBench.Mire(100000, "flow")   scenes: flow (a mass rolling past the view) | pile (held against a line, piling)
+    ///                                     | blast (shells throwing holes in it); then Measure / Result as above
     /// </summary>
     public static class HordeBench
     {
         public static string Start(int bodies = 20000, float spread = 0f) => Showcase.Boot == null ? "no bootstrap" : Showcase.Boot.HordeBenchStart(bodies, spread, "march");
+        public static string Mire(int bodies = 10000, string scene = "flow") => Showcase.Boot == null ? "no bootstrap" : Showcase.Boot.HordeBenchStart(bodies, 0f, "mire-" + scene);
         public static string Scene(string name, int bodies = 0) => Showcase.Boot == null ? "no bootstrap" : Showcase.Boot.HordeBenchStart(bodies, 0f, name);
         public static string Stop() => Showcase.Boot == null ? "no bootstrap" : Showcase.Boot.HordeBenchStop();
         public static string Status() => Showcase.Boot == null ? "no bootstrap" : Showcase.Boot.HordeBenchStatus();
@@ -51,6 +56,10 @@ namespace SE.Runtime.App
             public readonly List<float> Frames = new List<float>(4096), Gpu = new List<float>(4096);
             public long Gc; public int GcFrames; public double Bodies, Drawn, Tris, BuildMs; public readonly double[] Lods = new double[4];
             public string Last = "not measured";
+            // the Mire scenes: the synthetic field (sent every .4 s like the server's) and the shell holes in it
+            public bool Mire; public int MireBodies; public float MireNext;
+            public float[] Mass; public byte[] Dir, Pile;
+            public readonly List<Vector3> Holes = new List<Vector3>();
         }
 
         HordeBenchRun hordeBench;
@@ -68,6 +77,16 @@ namespace SE.Runtime.App
             benchFeed ??= HordeBenchFeed;
             hordeRenderer.ExtraPacks = benchFeed;
             var world = session.World;
+            if (scene.StartsWith("mire-"))
+            {
+                run.Mire = true; run.MireBodies = bodies > 0 ? bodies : 10000;
+                hordeState.Mire.Ensure(world.Grid);
+                hordeState.Mire.Clear();
+                mireBodies?.Clear();
+                int nt = world.Grid.N;
+                run.Mass = new float[nt]; run.Dir = new byte[nt]; run.Pile = new byte[nt];
+                return $"horde bench '{scene}': the Mire, {run.MireBodies} creatures around ({run.Cx:0.0}, {run.Cz:0.0})";
+            }
             switch (scene)
             {
                 case "pile":
@@ -157,6 +176,7 @@ namespace SE.Runtime.App
             if (hordeBench == null) return "not running";
             BenchClearWire();
             hordeBench = null;
+            hordeState.Mire.Clear(); mireBodies?.Clear();
             if (hordeRenderer != null) { hordeRenderer.ExtraPacks = null; hordeRenderer.Clear(); }
             return "stopped";
         }
@@ -172,6 +192,9 @@ namespace SE.Runtime.App
         internal string HordeBenchStatus()
         {
             if (hordeBench == null) return "not running";
+            if (hordeBench.Mire)
+                return $"scene {hordeBench.Scene}: field {hordeState.Mire.Total:0} creatures in {hordeState.Mire.ActiveCount} hexes, slick chunks {mireSurface?.Chunks ?? 0}, " +
+                    $"bodies lod0 {mireBodies?.Drawn0 ?? 0}, lod1 {mireBodies?.Drawn1 ?? 0}, impostors {mireBodies?.DrawnImpostor ?? 0}, thrown {mireBodies?.Thrown ?? 0}, fps {1f / Mathf.Max(1e-4f, Time.smoothDeltaTime):0}";
             var r = hordeRenderer;
             return $"scene {hordeBench.Scene}: packs {r.Packs}, bodies {r.Bodies}, drawn {r.BodiesDrawn} (lod0 {r.BodyLods[0]}, lod1 {r.BodyLods[1]}, lod2 {r.BodyLods[2]}, far {r.BodyLods[3]}), " +
                 $"corpses {r.CorpsesDrawn}, splats {r.SplatsDrawn}, climbers {r.ClimbersLive}, deaths {r.Deaths}, build {r.BuildMs:0.00} ms, bias {HordeRenderer.LodBias:0.00}, fps {1f / Mathf.Max(1e-4f, Time.smoothDeltaTime):0}";
@@ -333,8 +356,19 @@ namespace SE.Runtime.App
             if (benchFeed == null) benchFeed = HordeBenchFeed;
             if (hordeRenderer.ExtraPacks != benchFeed) hordeRenderer.ExtraPacks = benchFeed;
             float camX = SE.Runtime.Rendering.ViewLod.EyeOr(rts.Cam).x;
-            HordeRenderer.AdaptDetail(Time.unscaledDeltaTime * 1000f, 1000f / 60f, Time.unscaledDeltaTime);
-            hordeRenderer.Update(session.Units, session.World, hordeState, rts.Cam, camX, rts.Distance, time, dt);
+            float mireMs = 0f;
+            if (b.Mire)
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                MireBenchFeed(b, session.World);
+                PresentMire(session.World, camX, dt);
+                mireMs = (float)sw.Elapsed.TotalMilliseconds;
+            }
+            else
+            {
+                HordeRenderer.AdaptDetail(Time.unscaledDeltaTime * 1000f, 1000f / 60f, Time.unscaledDeltaTime);
+                hordeRenderer.Update(session.Units, session.World, hordeState, rts.Cam, camX, rts.Distance, time, dt);
+            }
             if (b.MeasureUntil < 0f) return;
             if (Time.unscaledTime <= b.MeasureUntil)
             {
@@ -343,6 +377,13 @@ namespace SE.Runtime.App
                 if (FrameTimingManager.GetLatestTimings(1, benchTimings) > 0 && benchTimings[0].gpuFrameTime > 0) b.Gpu.Add((float)benchTimings[0].gpuFrameTime);
                 if (benchGc.Valid) { b.Gc += benchGc.LastValue; b.GcFrames++; }
                 if (benchTris.Valid) b.Tris += benchTris.LastValue;
+                if (b.Mire)
+                {
+                    b.Bodies += hordeState.Mire.Total; b.BuildMs += mireMs;
+                    int d0 = mireBodies?.Drawn0 ?? 0, d1 = mireBodies?.Drawn1 ?? 0, d2 = mireBodies?.DrawnImpostor ?? 0;
+                    b.Drawn += d0 + d1 + d2; b.Lods[0] += d0; b.Lods[1] += d1; b.Lods[2] += d2; b.Lods[3] += mireSurface?.Chunks ?? 0;
+                    return;
+                }
                 var r = hordeRenderer;
                 b.Bodies += r.Bodies; b.Drawn += r.BodiesDrawn; b.BuildMs += r.BuildMs;
                 for (int i = 0; i < 4; i++) b.Lods[i] += r.BodyLods[i];
@@ -357,7 +398,77 @@ namespace SE.Runtime.App
             b.Last = $"{b.Frames.Count} frames: avg {avg:0.00} ms ({1000f / avg:0} FPS), p50 {p50:0.00}, p95 {p95:0.00}, p99 {p99:0.00}; gpu {gpu:0.00} ms; " +
                 $"bodies {b.Bodies / n:0}, drawn {b.Drawn / n:0} (lod0 {b.Lods[0] / n:0}, lod1 {b.Lods[1] / n:0}, lod2 {b.Lods[2] / n:0}, far {b.Lods[3] / n:0}); " +
                 $"horde CPU {b.BuildMs / n:0.00} ms; tris {b.Tris / n / 1e6:0.00} M; GC {(b.GcFrames > 0 ? b.Gc / b.GcFrames : -1)} B/frame; bias {HordeRenderer.LodBias:0.00}; screen {Screen.width}x{Screen.height}";
+            if (b.Mire) b.Last = b.Last.Replace("lod2", "impostors").Replace("far", "slick chunks").Replace("horde CPU", "mire CPU");
             Debug.Log("HordeBench: " + b.Last);
+        }
+
+        /// <summary>
+        /// The Mire scenes' synthetic field, injected every .4 s: a disc of fused mass (about 600 a hex at the core, thinning
+        /// to loose bodies at the rim) sized to the requested count. flow: it rolls across the view and back; pile: it is held
+        /// against a line just past the focus, piling up there; blast: it holds still while a shell lands in it every 1.5 s.
+        /// </summary>
+        void MireBenchFeed(HordeBenchRun b, WorldModel world)
+        {
+            var f = hordeState.Mire;
+            f.Ensure(world.Grid);
+            if (b.Scene == "mire-blast" && time >= b.NextEvent)
+            {
+                b.NextEvent = time + 1.5f;
+                float a = Random.value * 6.2832f, r = Random.value * 3f;
+                var hole = new Vector3(b.Cx + Mathf.Cos(a) * r, time, b.Cz + Mathf.Sin(a) * r);
+                b.Holes.Add(hole);
+                mireBodies?.NoteThrow(world, hole.x, hole.z, .5f, 120, time);
+                var p = new Unity.Mathematics.float3(hole.x, world.GroundHeight(hole.x, hole.z), hole.z);
+                fx.BlightBurst(p);
+            }
+            for (int i = b.Holes.Count - 1; i >= 0; i--) if (time - b.Holes[i].y > 4f) b.Holes.RemoveAt(i);
+            if (time < b.MireNext) return;
+            b.MireNext = time + .4f;
+            var g = world.Grid;
+            float age = time - b.StartedAt;
+            const float Peak = 600f;
+            // disc radius (world units) holding the count: area in hexes x ~Peak / 2 (a paraboloid), a hex is 2.6 square units
+            float hexes = Mathf.Max(1f, b.MireBodies * 2f / Peak);
+            float R = Mathf.Sqrt(hexes * 2.598f / Mathf.PI) + 1.5f;
+            float cx = b.Cx, cz = b.Cz;
+            bool flow = b.Scene == "mire-flow", pile = b.Scene == "mire-pile";
+            if (flow) cx += Mathf.Sin(age * .05f) * (R + 6f);
+            if (pile) cz -= R * .6f;
+            float vx = flow ? Mathf.Cos(age * .05f) : 0f, vz = pile ? 1f : 0f;
+            int dirFlow = DirOf(vx, vz);
+            float sum = 0f;
+            for (int t = 0; t < g.N; t++)
+            {
+                float x = HexMath.CenterX(t, g.W), z = HexMath.CenterZ(t, g.W);
+                float dx = x - cx, dz = z - cz, d2 = (dx * dx + dz * dz) / (R * R);
+                float m = d2 < 1f ? Peak * (1f - d2) + 4f : 0f;
+                foreach (var h in b.Holes)
+                {
+                    float hx = x - h.x, hz = z - h.z, k = Mathf.Clamp01((hx * hx + hz * hz) / .8f), heal = Mathf.Clamp01((time - h.y) / 4f);
+                    m *= Mathf.Lerp(k, 1f, heal);
+                }
+                byte dir = 6, pdm = 0;
+                if (m > 0f)
+                {
+                    if (flow || pile) dir = (byte)dirFlow;
+                    if (pile && z > b.Cz - 1f) { dir = 6; float near = Mathf.Clamp01(1f - (b.Cz - z + 1f) * .5f); pdm = (byte)Mathf.Clamp(near * 60f * (m / Peak), 0, 255); }
+                }
+                b.Mass[t] = m; b.Dir[t] = dir; b.Pile[t] = pdm;
+                sum += m;
+            }
+            // scale to the requested count
+            float k2 = sum > 0f ? b.MireBodies / sum : 0f;
+            for (int t = 0; t < g.N; t++) b.Mass[t] *= k2;
+            f.Inject(b.Mass, b.Dir, b.Pile, time);
+        }
+
+        /// <summary>The field's flow direction (0-5, server NB order) nearest a map-space vector; 6 for none.</summary>
+        static int DirOf(float x, float z)
+        {
+            if (x * x + z * z < 1e-6f) return 6;
+            float a = Mathf.Atan2(z, x) * Mathf.Rad2Deg;
+            int k = Mathf.RoundToInt(-a / 60f);
+            return ((k % 6) + 6) % 6;
         }
     }
 }

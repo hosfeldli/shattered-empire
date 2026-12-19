@@ -200,6 +200,7 @@ namespace SE.Runtime.Horde
             {
                 ref var u = ref store.Records[s];
                 if (!u.InUse || !HordeTypes.Is(store.Types, u.TypeIndex)) continue;
+                if (KindOfIndex(store, u.TypeIndex) == CreatureKind.None) continue;   // the Mire's knots (blight_mire): MireBodies draws the field
                 store.Position(s, out float sx, out float sz);
                 // a pack of swarm bodies (its body count in the squad 'men' field): drawn as a crowd (HordeRenderer.Packs)
                 // (docs/blight/HORDE_PACKS.md §1: every swarm creature with a men count is a pack, even of one body)

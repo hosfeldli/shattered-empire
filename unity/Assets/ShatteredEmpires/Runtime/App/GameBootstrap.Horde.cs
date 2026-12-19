@@ -22,6 +22,9 @@ namespace SE.Runtime.App
         HordeAudio hordeAudio;
         HordeTelegraphs hordeTelegraphs;
         HordeMinimap hordeMinimap;
+        MireSurface mireSurface;
+        MireBodies mireBodies;
+        float mireQualityAt = -1f;
         GameConnection hordeNet;
         int hordeWave = -1, hordePhase = -1;
         float hordePingAt, hordeMoodBlend;
@@ -33,9 +36,13 @@ namespace SE.Runtime.App
         {
             switch (m.T)
             {
-                case "welcome": hordeState.Reset(); hordeWave = hordePhase = -1; blazeCount = 0; hordeRenderer?.Clear(); hordeTelegraphs?.Clear(); break;
+                case "welcome": hordeState.Reset(); hordeWave = hordePhase = -1; blazeCount = 0; hordeRenderer?.Clear(); hordeTelegraphs?.Clear(); mireSurface?.Clear(); mireBodies?.Clear(); mireBodies?.ForgetGround(); break;
                 case "s":
-                    if (m.Raw?["horde"] is JObject h) hordeState.Apply(h, time);
+                    if (m.Raw?["horde"] is JObject h)
+                    {
+                        if (session?.World != null && session.World.Ready) hordeState.Mire.Ensure(session.World.Grid);   // the Mire's field is sized per map
+                        hordeState.Apply(h, time);
+                    }
                     break;
                 case "over":
                     if (m.Raw?["winner"]?["horde"] is JObject run && hordeState.Active) { EnsureHorde(); hordeHud?.ShowDefeat(run, time); hordeAudio?.Silence(); }
@@ -78,6 +85,7 @@ namespace SE.Runtime.App
             TickBlazes();
             float camX = SE.Runtime.Rendering.ViewLod.EyeOr(rts.Cam).x;
             hordeRenderer.Update(session.Units, world, hordeState, rts.Cam, camX, rts.Distance, time, dt);
+            if (hordeState.IsMire) PresentMire(world, camX, dt);
             hordeTelegraphs.Update(world, time, hordeState);
             hordeHud?.Update(hordeState, time, p => rts.ToScreen(p), world.GroundHeight, new Vector2(rts.Focus.x, rts.Focus.z), rts.Distance);
             float pressure = hordeState.Pressure * (hordeState.IsOutbreak ? .45f : 1f);
@@ -111,8 +119,37 @@ namespace SE.Runtime.App
 
         void DrawHorde()
         {
-            if (hordeState.Active && phase == Phase.Playing) { hordeRenderer?.Draw(); hordeTelegraphs?.Draw(); }
-            else if (hordeBench != null && phase == Phase.Playing) hordeRenderer?.Draw();
+            if (hordeState.Active && phase == Phase.Playing) { hordeRenderer?.Draw(); hordeTelegraphs?.Draw(); mireSurface?.Draw(hordeState.Mire); mireBodies?.Draw(); }
+            else if (hordeBench != null && phase == Phase.Playing)
+            {
+                if (hordeBench.Mire) { mireSurface?.Draw(hordeState.Mire); mireBodies?.Draw(); }
+                else hordeRenderer?.Draw();
+            }
+        }
+
+        /// <summary>
+        /// The Mire (R7 R8 R21 R56): the slick over the fused mass (MireSurface) and the creatures drawn out of the field
+        /// (MireBodies). Shadows and body budgets follow the graphics preset (read every few seconds, not every frame).
+        /// </summary>
+        void PresentMire(SE.Core.World.WorldModel world, float camX, float dt)
+        {
+            var f = hordeState.Mire;
+            f.Ensure(world.Grid);
+            mireSurface ??= new MireSurface();
+            mireBodies ??= new MireBodies();
+            if (time >= mireQualityAt)
+            {
+                mireQualityAt = time + 3f;
+                string preset = GameSettings.GraphicsPreset;
+                bool low = preset == "low", high = preset == "high" || preset == "ultra";
+                mireSurface.CastShadows = !low;
+                mireBodies.Shadows = high;
+                mireBodies.Budget0 = low ? 600 : preset == "medium" ? 1200 : 2000;
+                mireBodies.Budget1 = low ? 8000 : preset == "medium" ? 14000 : 20000;
+            }
+            f.SetGlobals(time);
+            mireSurface.Update(f, world, rts.Cam, camX);
+            mireBodies.Update(f, world, rts.Cam, rts.Cam.transform.position, camX, time, dt);
         }
 
         /// <summary>Wave start: the horn, a shake and the warning; a wave cleared: the relief.</summary>
@@ -138,9 +175,12 @@ namespace SE.Runtime.App
                     // lane maps: name the gate (the lane states arrive once a second, so fall back to the plain line)
                     string via = s.LaneNames(HordeState.LaneActive);
                     if (via.Length == 0) via = s.LaneNames(HordeState.LaneNext);
-                    string sub = s.WaveNo % 5 == 0 ? "A Colossus walks with them." : s.WaveNo == 1 ? "They are coming. Hold the line." : $"{s.Total} of them. Hold the line.";
-                    if (via.Length > 0) sub = s.WaveNo % 5 == 0 ? $"A Colossus comes through {via}." : $"{s.Total} of them, through {via}.";
-                    hordeHud?.Announce(s.FinalWave > 0 ? $"WAVE {s.WaveNo} / {s.FinalWave}" : $"WAVE {s.WaveNo}", sub, new Color(.92f, .28f, .2f), time, s.WaveNo % 5 == 0 ? "BOSS WAVE" : "THE BLIGHT ATTACKS");
+                    // the Mire has no bosses: every fifth wave is a surge (a third more of them, all at once)
+                    bool fifth = s.WaveNo % 5 == 0;
+                    string big = s.IsMire ? "A surge: the Mire comes all at once." : "A Colossus walks with them.";
+                    string sub = fifth ? big : s.WaveNo == 1 ? "They are coming. Hold the line." : $"{s.Total} of them. Hold the line.";
+                    if (via.Length > 0) sub = fifth ? (s.IsMire ? $"A surge comes through {via}." : $"A Colossus comes through {via}.") : $"{s.Total} of them, through {via}.";
+                    hordeHud?.Announce(s.FinalWave > 0 ? $"WAVE {s.WaveNo} / {s.FinalWave}" : $"WAVE {s.WaveNo}", sub, new Color(.92f, .28f, .2f), time, fifth ? (s.IsMire ? "SURGE" : "BOSS WAVE") : "THE BLIGHT ATTACKS");
                 }
             }
             else if (s.Phase == HordeState.Breather && hordePhase == HordeState.Wave)
@@ -322,6 +362,11 @@ namespace SE.Runtime.App
                     case "surge":
                         if (near) { fx.BlightSurge(p, e.Damage); audioDirector?.Play("blight_screech", p, 1f, 10f, 3, rts.Distance); }
                         break;
+                    case "throw":
+                        // the Mire (mire.js mireBlast): a shell blew a hole in the mass; Flight = bodies thrown clear
+                        mireBodies?.NoteThrow(world, p.x, p.z, e.Radius, Mathf.RoundToInt(e.Flight), time);
+                        if (near) { fx.BlightBurst(p); audioDirector?.Play("blight_wet", p, 1f, 4f, 2, rts.Distance); }
+                        break;
                     case "recede":
                         if (near) fx.BlightRecede(p, e.Radius);   // world: the rot dries and flakes away
                         break;
@@ -430,6 +475,7 @@ namespace SE.Runtime.App
         void DisposeHorde()
         {
             if (hordeNet != null) hordeNet.Message -= HordeMessage;
+            mireSurface?.Dispose(); mireBodies?.Dispose(); mireSurface = null; mireBodies = null;
             hordeRenderer?.Dispose(); hordeHud?.Dispose(); hordeAudio?.Dispose(); hordeTelegraphs?.Dispose();
             hordeMinimap?.Attach(null, false);
         }
