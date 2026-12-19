@@ -40,7 +40,22 @@
       "Nuclear missiles cost 50% more (2160 materials, 1710 energy) and hit much harder over a wider area: one leaves a headquarters burning on a sliver of health, two leave nothing of even a fully upgraded base.",
       "Outside Blight matches, nuclear strikes now hurt your own and allied troops and buildings too. The targeting circle pulses and warns you when friendly forces are inside the blast.",
       "Engineers no longer count towards your troop limit.",
-      "Energy Generators now make 110 energy a minute (was 65) and headquarters 20 (was 12). To balance it, every city you hold makes the next one 50% more expensive to establish."
+      "Energy Generators now make 110 energy a minute (was 65) and headquarters 20 (was 12). To balance it, every city you hold makes the next one 50% more expensive to establish.",
+      "Every production building now offers four upgrade lines for each unit it trains, three levels each. Every level",
+      "changes how the unit fights (range, armour, new secondary weapons, smoke, camouflage and more) and shows on the unit.",
+      "Rifle Squads trade their rocket upgrade for Flamethrowers I–III: one, two, then three men become flame troopers who",
+      "burn packs and set the ground alight while the rest keep their rifles. Grenades I–III adds more and heavier throws.",
+      "The Flame Squad is gone: train Rifle Squads with Flamethrowers instead. Saved games turn existing Flame Squads into",
+      "Rifle Squads with flame troopers.",
+      "Engineers now have four upgrade lines at the headquarters: Armoured Vests, Utility Car, Power Tools and Camouflage",
+      "Smocks. Each level needs the base at that tier.",
+      "Flame troopers inside Rifle Squads now hold Blight packs at close range, and the fires they leave still keep the"
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Blight back."
      ]
     }
    ]
@@ -57,7 +72,9 @@
       "Team matches no longer snowball: the first big pushes come after minute 8, and a side that falls far behind gets tougher structures and cheaper defences while under attack.",
       "One AI difficulty: Adaptive. It plays like a human opponent: builds up, probes your lines, shells you before a combined-arms push, digs in on ground it takes and catches its breath. It adapts to how the match is going.",
       "AI rivals now warn you when their artillery starts ranging on a base: an attack is coming. Each AI also picks a style per match: combined arms, raider or turtler.",
-      "Allied AIs no longer send troops to capture sites you (or another ally) already hold or are capturing. If enemies threaten your site, the AI troops heading there help you hold it instead."
+      "Allied AIs no longer send troops to capture sites you (or another ally) already hold or are capturing. If enemies threaten your site, the AI troops heading there help you hold it instead.",
+      "AI opponents research the upgrade lines that counter what they see: anti-armour lines against tanks, anti-air",
+      "against aircraft, flame and grenades against massed infantry."
      ]
     }
    ]
@@ -79,7 +96,9 @@
       "Anti-aircraft fire now climbs into the sky as twin tracer streams that meet the aircraft, with flak bursting around it at altitude.",
       "The mobile air defense has a new model that reads as anti-aircraft at a glance: twin raised cannons, a missile pack and a search radar, sized to match the other vehicles.",
       "Mortars and artillery fire on true high arcs that grow with range, stay visible as glowing rounds with smoke trails when zoomed out, kick up a ring of dust as they fire, and whistle in before they land.",
-      "The missile launcher truck has a new model at the same scale as the other vehicles: a six-wheeled armoured truck whose boxed rocket pod rises on its cradle while stabiliser jacks come down."
+      "The missile launcher truck has a new model at the same scale as the other vehicles: a six-wheeled armoured truck whose boxed rocket pod rises on its cradle while stabiliser jacks come down.",
+      "New upgrade kit on units: flame troopers with fuel tanks, spades on packs, slat cages, missile launchers, gunner",
+      "sights, smoke dischargers, SAM canisters and missile rails on helicopters."
      ]
     }
    ]
@@ -92,7 +111,10 @@
      "type": "bullets",
      "items": [
       "Right-click a unit on the production wheel to cancel it and get back everything it had used so far. Building upgrades, headquarters tier upgrades and missiles under construction cancel the same way, refunded in full.",
-      "The minimap now turns with your camera, so what is ahead of you is always up. An N on the rim shows north. Turn it off with \"Rotate with camera\" in the minimap filters."
+      "The minimap now turns with your camera, so what is ahead of you is always up. An N on the rim shows north. Turn it off with \"Rotate with camera\" in the minimap filters.",
+      "The selection panel shows each unit's four upgrade lines as tiles with level pips beside the unit, so a building",
+      "reads as a 4×4 grid. On the wheel, a unit's upgrades open as one ring.",
+      "The headquarters panel lists Militia, Scout Buggy, Engineers and the Centre Turret, each with its upgrades on the left."
      ]
     }
    ]
