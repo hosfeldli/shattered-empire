@@ -649,6 +649,11 @@ namespace SE.Runtime.Session
 
         /// <summary>Draw a trench (defense bar).</summary>
         public void BeginTrench() => Begin(Mode.Trench);
+        /// <summary>R22: draw a barbed wire line (the trench stroke, sent as the server's wireLine).</summary>
+        public void BeginWire() => Begin(Mode.Trench, WireOption);
+        public const string WireOption = "wire";
+        /// <summary>Whether the stroke tool is laying barbed wire (R22) rather than digging a trench.</summary>
+        public bool WireStroke => Current == Mode.Trench && Option == WireOption;
         /// <summary>Draw a road (defense bar).</summary>
         public void BeginRoad() => Begin(Mode.Road);
     }

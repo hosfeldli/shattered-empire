@@ -1931,7 +1931,9 @@ namespace SE.Runtime.UI
                 desc += $" Can also go on neutral ground; costs ×{ProtocolDecoder.Float(influence["factor"], 2):0.#} more than {ProtocolDecoder.Int(influence["reach"], 8)} hexes beyond your territory.";
             // 2026-11-18 road rule: every defense but the sandbag barricade stands beside roads (a click on one snaps off it)
             bool offRoad = !newBase && key != "barricade" && ProtocolDecoder.Bool(d?["defense"]);
-            if (offRoad) desc += " Not on roads: a click on one places it beside the road.";
+            bool line = ProtocolDecoder.Bool(d?["line"]);   // R22: barbed wire is drawn as a line
+            if (line) desc += " Drag the line and release; posts on roads are left out as gaps.";
+            else if (offRoad) desc += " Not on roads: a click on one places it beside the road.";
             else if (key == "barricade") desc += " May block a road.";
             return new RadialItem
             {
@@ -1941,8 +1943,10 @@ namespace SE.Runtime.UI
                 Info = () => StructureInfo(type),   // Hud.CombatInfo.cs: health, weapon, range, territory claimed
                 Enabled = () => Defs?["BUILDINGS"]?[type] != null && tier <= Age + 1,
                 Reason = () => Defs?["BUILDINGS"]?[type] == null ? "Not available on this server" : tier > Age + 1 ? $"Requires Tier {Tier(tier)}"
-                    : newBase ? "Inside your territory, on or beside a road" : neutralGround ? "Your land or neutral ground · , . rotate · Shift places several" : "Inside your territory · , . rotate · Shift places several",
-                Click = _ => { CloseWheel(); commander.BeginFieldConstruction(type); },
+                    : newBase ? "Inside your territory, on or beside a road" : line ? $"Your land or neutral ground · drag a line · {InputFacade.KeyFor("flip")} flips the hedgehog side"
+                    : neutralGround ? "Your land or neutral ground · , . rotate · Shift places several" : "Inside your territory · , . rotate · Shift places several",
+                // R22: a line structure (barbed wire) is drawn with the trench stroke, not placed post by post
+                Click = _ => { CloseWheel(); if (line) commander.BeginWire(); else commander.BeginFieldConstruction(type); },
             };
         }
 
