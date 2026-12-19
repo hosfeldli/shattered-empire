@@ -99,6 +99,9 @@ export function generateProcedural(w, nCivs, rawGen = null) {
     let e = .13 + swell + knoll + detail;
     let m = .46 + climate.moist + (fbm(a / 16, b / 16, sSeed + 5, 4) - .5) * .32 + (fbm(x / 7, z / 7, wSeed + 2, 2) - .5) * .04;   // (small: forest edges stay even per seat)
 
+    // decision 2026-12-19 (denser world-gen): woodland patches, broad clustered woods and copses in sector space (every seat
+    // the same), by the biome's `wood`; the open ground between them stays open, and the aprons below clear them again
+    m += (climate.wood || 0) * smooth((fbm(a / 7.5, b / 7.5, sSeed + 12, 3) - .47) / .14);
     // home uplands behind each seat (a view over the base, cover on the back approaches)
     const up = Math.hypot((a - (Ra + R * .2)) / 1.4, b / 2.2);
     if (up < 14) e = Math.max(e, .26 + .15 * smooth(1 - up / 14) + (fbm(a / 5, b / 5, sSeed + 6, 2) - .5) * .06);

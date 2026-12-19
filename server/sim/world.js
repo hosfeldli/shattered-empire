@@ -179,10 +179,12 @@ export class World {
       }
     } else humid.fill(0.6);
     // maps round 1: a map-builder sketch's biome biases moisture and temperature (sketchMaps.climateOf)
-    const cm = this.climate?.moist || 0, ct = this.climate?.temp || 0;
+    const cm = this.climate?.moist || 0, ct = this.climate?.temp || 0, cw = this.climate?.wood || 0;
     for (let i = 0; i < N; i++) {
       const q = qOf(i), r = rOf(i);
-      this.moist[i] = Math.max(0, Math.min(1, pfbm(q, r, 18, seed + 21) * 0.7 + 0.3 * humid[i] + 0.3 * Math.exp(-waterDist[i] / 7) - 0.1 + cm));
+      // decision 2026-12-19 (denser world-gen): the biome's woodland patches (sketchMaps BIOME_CLIMATE.wood; 0 without a climate)
+      const wood = cw ? cw * Math.max(0, Math.min(1, (pfbm(q, r, 8, seed + 23, 3) - .47) / .14)) : 0;
+      this.moist[i] = Math.max(0, Math.min(1, pfbm(q, r, 18, seed + 21) * 0.7 + 0.3 * humid[i] + 0.3 * Math.exp(-waterDist[i] / 7) - 0.1 + cm + wood));
       // latitude: warm at the equator (mid-map), cold toward both poles
       const lat = WRAP ? 1 - Math.abs(r / H - 0.5) * 2 : r / H;
       this.temp[i] = 0.15 + 0.8 * lat - Math.max(0, this.elev[i]) * 0.45 + (pfbm(q, r, 30, seed + 31) - 0.5) * 0.3 + ct;
