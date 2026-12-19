@@ -158,3 +158,20 @@ The user's answers to four open questions, implemented on `fb/upgrades`.
   Adaptive choice, drops the per-rival difficulty select, the tutorial sends `adaptive`.
 - Tests: `lobby-controls` (old names refused in create, rivals, addAi, aiDifficulty), `observe-setup`, `overhaul`
   (old saves load as Adaptive with no multipliers), `missiles` (never a human city), `telemetry` fixture.
+
+### 3. Fire: keep the 20 % floor, bite harder, a wall against the Mire
+- `server/sim/wildfire.js` `FIRE`: troop damage in a burning hex 2.5 % → **3.5 % max HP/s**, the floor stays at 20 %
+  (fire alone never kills); pace in a burning hex x0.6 → **x0.5**.
+- `server/sim/mire.js`: burning ground (`game.fireMask` and the Blight's own blaze rows) is `OBS_FIRE` (9 layers: only a
+  pile of 9 of the 10 layers can climb it; before it was `OBS_NEVER`, an absolute wall with no cost to the mass).
+  `pushInto`: when the front (flow, its side lobes or pressure spill) presses into a burning hex, `MIRE.scorch` (35 %) of
+  what pushes burns instead (kills credited to nobody, like fire). Mass inside a burning hex dies faster
+  (`MIRE.fire` .3 → .45 a second, `fireFlat` 3 → 4). No new state, no allocation: one byte read per push. The wall lasts
+  only while the hex burns (the wildfire burns out in ~40–60 s, a flamer's row in 6–9 s). A save's fire hexes (255)
+  read back as `OBS_FIRE`.
+- Probe (scratch, not committed): 6,000 creatures poured inside a ring of burning hexes on a lane map: none got past the
+  ring in 30 s and the mass pressing on it burned down to 23; without the fire 5,557 were beyond the ring at 30 s.
+- Client: `mireWire` meta bit 7 (128) marks tar beside a burning hex (6 byte reads per sent hex, 1.25 Hz). Unity
+  `MireField.Scorched`, `MireBodies`: those bodies flinch back from the flames against the flow in jerks, writhe and glow
+  hotter (ember 1.4). The slick shader reads only bit 3, so it is unaffected. No steam effect (it would need a new
+  pooled emitter; skipped).

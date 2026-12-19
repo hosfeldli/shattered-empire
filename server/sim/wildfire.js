@@ -48,8 +48,9 @@ export const FIRE = Object.freeze({
   maxBurning: 1800, maxHeat: 4000,
   // combat heat (added to a forest hex): per crater depth by class, a flamethrower volley, a burning wreck / building per second
   crater: { mortar: 2.2, shell: 3.2, bomb: 5, missile: 5, strategic: 30 }, flamer: 3.5, wreck: .7, building: .9,
-  // R5: troops in fire
-  dps: .025, hpFloor: .2, pace: .6, avoid: 4, avoidVehicle: 2,
+  // R5: troops in fire (2026-12-19, the user's decision: keep the 20 % floor, bite a little harder: dps .025 -> .035,
+  // pace .6 -> .5; the Mire treats burning ground as a near-wall that burns the front pressing into it, mire.js)
+  dps: .035, hpFloor: .2, pace: .5, avoid: 4, avoidVehicle: 2,
   // burnt ground stages (seconds before RECOVERY_SCALE): ash until `ash`, scrub until `scrub`, young forest until `young`
   ash: 60, scrub: 150, young: 270, recoverEvery: 5,
   // R15: strategic shock front

@@ -245,7 +245,7 @@ namespace SE.Runtime.Horde
                 {
                     Tile = t, X = x, Z = mz, Gy = groundY[t], Gx = groundGx[t], Gz = groundGz[t],
                     Cur = curN[t], Prev = slumping ? prevN[t] : curN[t], Draw = draw, ChangeAt = changeAt[t],
-                    Mass = f.Mass(t, blend), Pile = pile, Dir = f.Dir(t), Flags = (f.Burning(t) ? 1 : 0) | (f.Climbing(t) ? 2 : 0) | (f.Trench(t) ? 4 : 0),
+                    Mass = f.Mass(t, blend), Pile = pile, Dir = f.Dir(t), Flags = (f.Burning(t) ? 1 : 0) | (f.Climbing(t) ? 2 : 0) | (f.Trench(t) ? 4 : 0) | (f.Scorched(t) ? 8 : 0),
                 };
                 pxOf[workCount] = px;
                 work[workCount++] = w;
@@ -432,7 +432,7 @@ namespace SE.Runtime.Horde
             {
                 var w = Work[i];
                 if (w.Lod < 0) return;
-                bool thick = w.Mass >= Fuse, burning = (w.Flags & 1) != 0, climbing = (w.Flags & 2) != 0 || w.Pile > 1.5f;
+                bool thick = w.Mass >= Fuse, burning = (w.Flags & 1) != 0, scorched = (w.Flags & 8) != 0, climbing = (w.Flags & 2) != 0 || w.Pile > 1.5f;
                 float2 dir = DirVec(w.Dir);
                 bool flowing = w.Dir < 6;
                 float slick = thick ? .35f + .65f * math.saturate(w.Mass / math.max(1f, Cap)) + w.Pile : 0f;   // metres (SE/MireSlick)
@@ -466,6 +466,14 @@ namespace SE.Runtime.Horde
                         rate = .45f + .3f * r6;
                     }
                     if (burning) { yaw += math.sin(Time * 3f + r7 * 9f) * .9f; clip = 0; rate *= 1.5f; }
+                    else if (scorched)
+                    {
+                        // 2026-12-19: at a fire line the front recoils: bodies flinch back from the flames (against the flow) in
+                        // jerks, writhe and glow hot, then surge forward again
+                        float flinch = math.saturate(math.sin(Time * 2.3f + r4 * 6.2832f) * 1.4f) * .3f;
+                        ox -= dir.x * flinch; oz -= dir.y * flinch;
+                        yaw += math.sin(Time * 2.6f + r7 * 9f) * .7f; rate *= 1.35f;
+                    }
                     float ground = w.Gy + w.Gx * ox + w.Gz * oz;
                     float y = ground;
                     float scale = (1f / 25f) * (.88f + .24f * r7);
@@ -490,7 +498,7 @@ namespace SE.Runtime.Horde
                     {
                         PosYaw = new float4(w.X + ox, y, -(w.Z + oz), yaw),
                         Motion = new float4(scale, clip, start, r6 * 10f),
-                        Events = new float4(rate, burning ? 1.8f : .9f + .3f * r2, pitch, roll),
+                        Events = new float4(rate, burning ? 1.8f : scorched ? 1.4f : .9f + .3f * r2, pitch, roll),
                         Extra = float4.zero,
                     };
                     int o = w.Offset + s;
