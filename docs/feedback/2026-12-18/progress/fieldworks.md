@@ -109,9 +109,9 @@ cover). Run `node tools/scale-bench.mjs ... --verify` (the flags change for dug 
   a team pennant). It's static per stage, cell-baked, with no per-frame work.
 - Flash: `StructureStore` notes buildings whose level goes up (or, for the HQ, its tier) in `Upgraded`, both on full and
   delta updates, live records only. GameBootstrap drains it each frame (near the camera) into `EffectsRenderer.UpgradeFlash`
-  (new `EffectsRenderer.Upgrades.cs`): an additive ring, a short glare, team sparks and settling dust. No shake, no debris.
+  (new `EffectsRenderer.UpgradeFlash.cs`): an additive ring, a short glare, team sparks and settling dust. No shake, no debris.
 
-**Files:** `Runtime/Cities/CityRenderer.UpgradeVisuals.cs` (new), `Runtime/Effects/EffectsRenderer.Upgrades.cs` (new),
+**Files:** `Runtime/Cities/CityRenderer.UpgradeVisuals.cs` (new), `Runtime/Effects/EffectsRenderer.UpgradeFlash.cs` (new),
 `CityRenderer.cs` (2 lines), `CityRenderer.BasePresentation.cs` (1 line + comment), `CityRenderer.Slicing.cs` (1 line),
 `CityRenderer.Defenses.cs` (3 lines), `Core/Protocol/Messages.cs`, `ProtocolDecoder.cs` (`bu`), `Core/World/StructureStore.cs`,
 `Runtime/App/GameBootstrap.cs` (11 lines), `server/sim/actionGame.js` (`bu` at the end of the building record).
