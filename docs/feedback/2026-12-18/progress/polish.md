@@ -119,11 +119,26 @@ Items in order: G1, G2, R36, R40, R27, R3, R53, R48.
   In Play Mode: queue a tank, let it reach ~50 %, right-click its wedge; the resources come back and the toast says so.
   Start a building level upgrade, HQ tier, or missile and right-click the wedge: it is cancelled and refunded in full.
 
+## R48: infantry-scale munitions, no explosions from small arms (done)
+
+**Files**: `server/sim/actionCombat.js` (impact event: `gr`/`rk` kit flags appended at the end), `Runtime/App/GameBootstrap.cs` ("impact", "hit" and "bhit" cases), `Runtime/Effects/EffectsRenderer.Combat.cs` (Flight.Small, shoulder-rocket body/flare/streak/trail at man scale, a grenade in flight is a small dark dot, new `BulletStrike` and `RocketHit`), `Runtime/Effects/EffectsRenderer.Upgrades.cs` (GrenadeBurst and RocketBackBlast shrunk to about a third).
+
+- Small arms: the "hit" case used to call `fx.Impact(p, .3f, ...)` (a small explosion) on half of the heavy hits. It now calls `BulletStrike`: sparks and a grey fleck on armour, earth or masonry dust and chips otherwise.
+- Building hits ("bhit", not destroyed) used to draw `fx.Explosion(p, .7f)` plus the explosion sound for every hit, including rifle fire. Now they draw masonry dust and chips with `AudioDirector.Strike`. Projectiles with a blast still draw their explosion via their own 'impact' event. Collapse is unchanged.
+- Impact events for a squad's grenade (`gr`) no longer draw the generic shell blast (scale ≥ .6, about 15 m), only the flight's GrenadeBurst plus a quieter bang. A squad's rocket (`rk`) draws `RocketHit` (Explosion .24 plus flecks).
+- An older server without the flags falls back to the previous generic blast.
+- Not touched: GameBootstrap.GunRun.cs (air lane, the A-10 strafe), tank/AT gun rounds and artillery.
+
+**Merge notes**: one-line edit in actionCombat.js (fields at the end). GameBootstrap.cs edits are confined to three event cases. If the R47 grenades lane changes GrenadeBurst sizes, keep its sizes and these man-scale proportions.
+
+**Verify**: in a match, rifle squads firing at a building or a tank should show dust or sparks and never a fireball. A grenadier's grenade should be a small dark lob with a burst a few metres wide. An AT squad's rocket should be a thin dart with a small wisp trail and a modest burst. Artillery, tank HE and bombs should look unchanged.
+
 ## Release notes
 ### Fixes
 - Rivers and streams no longer break into a dotted white line when you zoom out; they stay one continuous line at every zoom.
 - Building level chevrons now sit on each building's roof instead of hanging off the edge or lying on the ground beside it.
 ### Visuals
+Grenades and infantry rockets are now drawn at soldier scale, and rifle and machine-gun fire no longer makes explosions on buildings or vehicles: just sparks, dust and chips. Only weapons with a blast explode.
 - Idle soldiers no longer glide over the ground: a man stands still, and when he needs to shift his spot he walks there and stops.
 - The open sea no longer shows a repeating wave pattern: swells bend, rise and calm in patches across the water.
 ### Interface

@@ -476,7 +476,8 @@ function resolveProjectiles(game, near) {
     } else if (alive(target) && distance(aim, target) <= target.radius + .32)
       damageActionTarget(game, target, source, p.damage, p.weapon, !!w.arc);
     emit(game, { k: p.strategic ? 'mimpact' : 'impact', a: p.from, b: t, ax: p.ax, az: p.az, bx: aim.x, bz: aim.z,
-      t: target?.id, w: VID[p.weapon], r: p.strategic ? MISSILE_PROJECT.radius : p.radius, ab: p.air ? 1 : undefined });
+      t: target?.id, w: VID[p.weapon], r: p.strategic ? MISSILE_PROJECT.radius : p.radius, ab: p.air ? 1 : undefined,
+      gr: p.kit === 'grenade' ? 1 : undefined, rk: p.kit === 'rocket' ? 1 : undefined });   // R48: a squad's grenade or rocket lands small
     if (w.airburst) flakBurst(game, source, target, aim, p.weapon, aim === target);
     if (p.air || p.small) continue;
     const ctr = centerOf(t);

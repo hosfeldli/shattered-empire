@@ -15,19 +15,21 @@ namespace SE.Runtime.Effects
         {
             float floor = GroundAt != null ? GroundAt(p.x, p.z) : p.y;
             var g = new float3(p.x, floor + .01f, p.z);
-            Emit(g, float3.zero, .06f, .9f, .55f, new float3(.52f, .47f, .38f), new float3(.58f, .55f, .5f), .5f, false, 0, 0, 0, Ring);
-            Emit(g + new float3(0, .02f, 0), float3.zero, .05f, .22f, .09f, new float3(1f, .8f, .45f), new float3(.9f, .35f, .08f), .9f, true, 1.3f);
-            int n = 6 + (int)(4 * Intensity);
+            // R48 (2026-12-18, user: shrink the small munitions): a hand grenade at man scale. Its dust ring reached ~14 m and
+            // its cloud ~6 m puffs; now a ring of ~4 m, a short flash and a tight, low cloud
+            Emit(g, float3.zero, .03f, .3f, .45f, new float3(.52f, .47f, .38f), new float3(.58f, .55f, .5f), .45f, false, 0, 0, 0, Ring);
+            Emit(g + new float3(0, .012f, 0), float3.zero, .022f, .09f, .07f, new float3(1f, .8f, .45f), new float3(.9f, .35f, .08f), .9f, true, 1.3f);
+            int n = 5 + (int)(3 * Intensity);
             for (int k = 0; k < n; k++)
             {
                 float a = k * 6.2831853f / n + R() * .4f;
                 var v = new float3(math.cos(a) * (.5f + R() * .3f), .25f + R() * .35f, math.sin(a) * (.5f + R() * .3f));
-                Emit(g + new float3(0, .015f, 0), v * .45f, .03f, .09f, 1.4f + R() * .8f, new float3(.46f, .41f, .33f), new float3(.55f, .53f, .49f), .45f, false, 0, 2.2f, .04f);
+                Emit(g + new float3(0, .01f, 0), v * .2f, .014f, .035f, 1.1f + R() * .6f, new float3(.46f, .41f, .33f), new float3(.55f, .53f, .49f), .45f, false, 0, 2.2f, .02f);
             }
-            for (int k = 0; k < 4; k++)
+            for (int k = 0; k < 3; k++)
             {
                 float shade = .18f + R() * .08f;
-                EmitDebris(g, new float3(R() - .5f, 1f + R() * .6f, R() - .5f) * .5f, .006f + R() * .006f, 1.3f, new float3(shade, shade * .86f, shade * .7f), floor);
+                EmitDebris(g, new float3(R() - .5f, 1f + R() * .6f, R() - .5f) * .3f, .003f + R() * .003f, 1.1f, new float3(shade, shade * .86f, shade * .7f), floor);
             }
         }
 
@@ -36,10 +38,11 @@ namespace SE.Runtime.Effects
         {
             var back = math.normalizesafe(from - to, new float3(0, 0, -1));
             back.y = math.max(back.y, .05f);
-            Emit(from + back * .02f, back * .55f, .03f, .16f, .12f, new float3(1f, .78f, .4f), new float3(.8f, .3f, .06f), .8f, true, 1.2f, 4f);
+            // R48: at man scale (the flash and the four puffs were metres across)
+            Emit(from + back * .015f, back * .3f, .014f, .06f, .09f, new float3(1f, .78f, .4f), new float3(.8f, .3f, .06f), .8f, true, 1.2f, 4f);
             for (int k = 0; k < 4; k++)
-                Emit(from + back * .04f, back * (.35f + R() * .3f) + new float3((R() - .5f) * .15f, .06f, (R() - .5f) * .15f), .035f, .14f, 1.2f + R() * .6f,
-                    new float3(.66f, .64f, .6f), new float3(.72f, .71f, .69f), .4f, false, 0, 2.5f, .03f);
+                Emit(from + back * .025f, back * (.2f + R() * .15f) + new float3((R() - .5f) * .08f, .03f, (R() - .5f) * .08f), .014f, .05f, 1f + R() * .5f,
+                    new float3(.66f, .64f, .6f), new float3(.72f, .71f, .69f), .4f, false, 0, 2.5f, .02f);
         }
 
         /// <summary>A designated marksman's precision shot: one long, bright, fast streak and a puff where it strikes.</summary>
