@@ -1145,6 +1145,14 @@ namespace SE.Runtime.App
                             audioDirector?.Play(sound, p, 0.5f, 1.5f, 1, rts.Distance);
                             break;
                         }
+                        // R32: anti-aircraft fire at an aircraft climbs as a twin tracer stream to where it is drawn (GameBootstrap.Air.cs)
+                        if (aa && session.ActionRts && IsAirTarget(e.Target))
+                        {
+                            PresentAAVolley(p, e.Target, target, false);
+                            units.NoteShot(e.Shooter, e.Target, time, new Vector2(target.x, target.z));
+                            audioDirector?.Play(sound, p, 0.6f, 4f, 2, rts.Distance);
+                            break;
+                        }
                         fx.Muzzle(p, heavy, target-p);
                         if (e.Marksman) { NoteUpgradeFx(2, p); fx.MarksmanShot(p, target); }   // Designated Marksmen: one long precision shot (J)
                         else if (e.BurstRound > 0)
@@ -1187,6 +1195,13 @@ namespace SE.Runtime.App
                         else if (e.Tow) fx.RocketBackBlast(p, target);   // the IFV anti-tank missile (server fireAtgm, 2026-11-18)
                         // a guided missile leaves its rail with a motor flare and exhaust (fx.MissileLaunch, called by
                         // Projectile), never a gun's muzzle flash (2026-11-18: missile trucks read as shooting)
+                        // R32: an AA battery's airburst volley climbs to the aircraft as a tracer stream (its shells burst in the 'flak' event)
+                        if (weapon == "airburst" && session.ActionRts && IsAirTarget(e.Target))
+                        {
+                            PresentAAVolley(p, e.Target, target, true);
+                            audioDirector?.Play("flak", p, 0.7f, 4f, 2, rts.Distance);
+                            break;
+                        }
                         if (!e.Grenade && weapon != "missile") fx.Muzzle(p, true, target-p);
                         // a structure's gun (the Artillery Emplacement's howitzer): a heavy shell and a bigger blast (2026-11-19)
                         bool emplacement = !session.Units.TryGet(e.Shooter, out _);

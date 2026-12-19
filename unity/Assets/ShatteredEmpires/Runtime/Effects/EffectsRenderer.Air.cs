@@ -37,6 +37,31 @@ namespace SE.Runtime.Effects
         }
 
         /// <summary>
+        /// R32 (user: "improve the anti-air visual"): a burst of anti-aircraft fire climbing to an aircraft at altitude: twin
+        /// barrels alternating, each round a bright heavy tracer with a short muzzle flash, spread over <paramref name="span"/>
+        /// seconds (born in sequence with emitDelay: no timers) and scattered a little around the aim, so a volley reads as
+        /// a stream reaching up into the sky; the flak event bursts it at altitude. About 3 particles a round.
+        /// </summary>
+        public void AAStream(float3 muzzle, float3 target, int rounds, float span, float scale)
+        {
+            var d = target - muzzle;
+            float len = math.length(d);
+            if (len < .1f || rounds <= 0) return;
+            var dir = d / len;
+            var side = math.normalizesafe(math.cross(dir, Up), new float3(1, 0, 0));
+            for (int k = 0; k < rounds; k++)
+            {
+                emitDelay = k * span / rounds;
+                var from = muzzle + side * ((k % 2 == 0 ? 1f : -1f) * .022f);
+                var to = target + RandDir() * len * .035f;
+                Emit(from + dir * .02f, float3.zero, .03f * scale, .06f * scale, .05f, new float3(1f, .9f, .6f), new float3(1f, .5f, .15f), .9f, true, 2f);
+                Tracer(from, to, true);
+                if (k % 3 == 0) Emit(from, Wind * .05f + new float3(0, .04f, 0), .04f, .14f, .9f + R() * .5f, new float3(.6f, .6f, .58f), new float3(.7f, .7f, .68f), .2f, false, 0, .8f, .03f);
+            }
+            emitDelay = 0;
+        }
+
+        /// <summary>
         /// R50: a salvo of decoy flares from an aircraft at p (heading: its nose): eight white-hot stars thrown out behind
         /// and to both sides, falling in arcs, each laying a thin grey smoke trail (puffs born in sequence along the arc,
         /// so the trails draw themselves with no timers). About 60 pooled particles per salvo, once per decoy (cooldown 10–20 s).

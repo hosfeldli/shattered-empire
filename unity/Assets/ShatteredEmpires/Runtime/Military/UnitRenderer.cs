@@ -1315,6 +1315,8 @@ namespace SE.Runtime.Military
 
         /// <summary>Both tanks are drawn this much larger than true scale (2026-11-20 tank pass; the server hitbox is unchanged).</summary>
         const float TankVisualScale = 1.25f;
+        /// <summary>R38 (2026-12-18): the AA gun carrier is drawn 18% larger than the shared truck chassis (about 7.3 m long, 4 m to the radar), so it reads as a heavy weapon beside the tanks (1.25).</summary>
+        const float AirDefenseScale = 1.18f;
 
         /// <summary>
         /// Colour of a tank's trim meshes: the team colour, lifted so it reads on the hull; the autonomous tank's trim
@@ -1344,6 +1346,7 @@ namespace SE.Runtime.Military
                 Kind.Launcher => Detail.RocketTruck, Kind.AirDefense => Detail.AirDefense, _ => Detail.FieldGun
             };
             if (kind == Kind.AutoTank) scale *= 1.12f;
+            if (kind == Kind.AirDefense) scale *= AirDefenseScale;   // R38: the rebuilt AA gun carrier, sized against the tanks
             if (kind == Kind.Buggy || kind == Kind.FieldGun) scale *= .84f;
             var paint = new float4(body.xyz * 1.2f + .012f, 0);   // Paint already carries the team tint and the lift (no big additive grey: it washed red to salmon)
             // True proportions: the tracked hull models are drawn 64% as wide and 12% longer than built, so a

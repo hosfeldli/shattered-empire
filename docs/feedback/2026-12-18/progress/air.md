@@ -107,6 +107,33 @@ Two causes found:
   you cannot see: the missile appears in the sky over its site and arcs over, never under the terrain; a target behind
   mountains: the arc clears them.
 
+## R32 + R38: AA visuals and a recognisable AA vehicle — done (R39 rocket truck not in this lane)
+**R32 visuals** (client only)
+- New `EffectsRenderer.AAStream` (EffectsRenderer.Air.cs): an AA volley is a twin tracer stream (barrels alternating,
+  heavy tracers, short muzzle flashes, a little gun smoke), rounds born in sequence over .4–.5 s via `emitDelay`,
+  scattered around the aim, climbing to the aircraft **as drawn** (`GameBootstrap.AirAim` uses `TryGetAirPose`, so the
+  stream meets the plane and not the server track). The server's `flak` event still bursts the shells at altitude.
+- Hooked in `GameBootstrap.cs`: the `fire` case for the mobile air defense (and aa_battery hitscan) at air targets, and
+  the `launch` case for the AA battery's `airburst` projectile at air targets (`PresentAAVolley`, GameBootstrap.Air.cs).
+  ~3 pooled particles per round; no allocations.
+- `WeaponMuzzle` (GameBootstrap.Presentation.cs): the air defense fires from its raised gun muzzles (~.18 up).
+
+**R38 model** (`tools/blender/build_military.py` cargo_truck `radar` variant, re-baked through the atlas)
+- The bed now carries a self-propelled AA gun: a squat turret on a ring, twin long 35 mm cannons raised 42° either side
+  (cradles, recoil sleeves, muzzle brakes), a round tracking radar on the turret face, a wide search-radar paddle on a
+  mast behind, ammunition drums on the cheeks and a quad missile pack on the roof.
+- Rebuilt with `run-headless.ps1 tools/blender/build_atlas_vehicles.py <Models> <Textures/UnitAtlas> AirDefense`:
+  AirDefense.bytes (3392 tris), AirDefense_lod1 (1300), AirDefense_lod2 (340), Textures/UnitAtlas/AirDefense.png.
+  Headless preview render checked (twin barrels, missiles and radar read clearly from an RTS angle).
+- Scale: drawn 1.18× the shared truck chassis (`UnitRenderer.AirDefenseScale`, both the detail and merged-LOD paths) →
+  ~7.3 m long, ~4 m to the radar, beside the tank at 1.25×. The rocket truck (R39, another lane) uses the same chassis
+  and probably wants the same treatment.
+- The turret is baked forward (as before: the merged-LOD split turret only exists for tracked hulls); raised guns read
+  as AA at any heading. A rotating AA turret would need split AirDefenseBase/Top LODs (VLod) — not done.
+- **Verify:** close and mid zoom: the AA carrier is clearly an AA gun with radar, sized sensibly next to tanks and trucks
+  (do the line-up screenshot of all vehicles); AA firing at a helicopter: tracer streams climb to it and flak bursts
+  around it; an AA battery likewise.
+
 ## Release notes (suggested)
 ### Air
 - Aircraft now take three orders: Strike (one pass on a point, then home), Attack (pass after pass on one enemy until it is destroyed) and Patrol (drag a circle: they hold the area and attack anything that enters it).
@@ -117,3 +144,7 @@ Two causes found:
 - The Warthog's strafing fire no longer swings during a run: each pass is locked onto one straight line.
 - Flares now fire: helicopters and bombers with the Flares upgrade throw out a salvo of burning decoys that arc away trailing smoke when they dodge an anti-aircraft hit.
 - Strategic missiles now rise out of the silo shaft and fly a clean arc over any terrain; they no longer appear to come out of the ground.
+
+### Visuals
+- Anti-aircraft fire now climbs into the sky as twin tracer streams that meet the aircraft, with flak bursting around it at altitude.
+- The mobile air defense has a new model that reads as anti-aircraft at a glance: twin raised cannons, a missile pack and a search radar, sized to match the other vehicles.

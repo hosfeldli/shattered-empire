@@ -179,6 +179,7 @@ namespace SE.Runtime.Military
             p.y += heave;
             p += RecoilOffset(HasTurret(kind) ? turret[slot] : yaw[slot], BodyRecoil(kind, shotAge) * scale);   // as AddVehicle
             if (kind == Kind.AutoTank) scale *= 1.12f;
+            if (kind == Kind.AirDefense) scale *= AirDefenseScale;   // R38: the rebuilt AA gun carrier, sized against the tanks
             if (kind == Kind.Buggy || kind == Kind.FieldGun) scale *= .84f;
             float3 size = (tracked ? new float3(.64f, 1f, 1.12f) : new float3(1f)) * scale;
             var at = MapSpace.W(p);
