@@ -34,6 +34,7 @@ import { distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
 import { emit } from './combat.js';
 import { AIR_RUNS, resumeOf, returnToBase } from './actionAir.js';   // (circular, used at run time only)
 import { kamikazeDive } from './droneSwarm.js';
+import { dogfightStep } from './airSuperiority.js';
 
 /** Gravity of the flight model (map units/s²): bank b gives turn rate AIR_G * tan(b) / airspeed (client: PROTOCOL.md §6). */
 export const AIR_G = 4;
@@ -57,6 +58,10 @@ const FLIGHT = {
     loiterSpeed: .85, rotate: .5, approach: .6, thrust: .45, drag: .3, glide: .17, diveSlope: .5, runIn: 4.2 },
   bomber: { bank: .8, roll: .9, pitch: .7, climb: .2, dive: .26, cruise: 3.4, runAlt: 2.6, runSpeed: 1, loiter: 3.8,
     loiterSpeed: .85, rotate: .5, approach: .6, thrust: .35, drag: .25, glide: .2, diveSlope: .25, runIn: 3.2 },
+  // 2026-12-19 the fighter jet (airSuperiority.js): the most agile and the fastest; in a chase it slows to about its
+  // corner speed (chaseSpeed) so it can turn inside a helicopter's circle; it holds near its quarry's height
+  jet_fighter: { bank: 1.2, roll: 2.2, pitch: 1.5, climb: .4, dive: .5, cruise: 2.6, runAlt: 1.2, runSpeed: 1, loiter: 2.6,
+    loiterSpeed: .72, rotate: .45, approach: .55, thrust: .6, drag: .4, glide: .17, diveSlope: .4, runIn: 4, chaseSpeed: .78 },
 };
 for (const f of Object.values(FLIGHT)) f.lift = AIR_G * Math.tan(f.bank);   // most sideways acceleration (map units/s²)
 export const isFixedWing = (type) => Object.hasOwn(FLIGHT, type);
@@ -64,7 +69,7 @@ export const isFixedWing = (type) => Object.hasOwn(FLIGHT, type);
 export const loiterRadius = (type) => FLIGHT[type]?.loiter || 0;
 // Station racetracks: half the straight leg by type, scaled by mission (actionAir.stationPath lays the same oval
 // out as waypoints for the route preview; the jet itself flies the oval by guidance, see ovalHeading).
-const ORBIT_HALF = { fighter: 3.2, bomber: 3.6 };
+const ORBIT_HALF = { fighter: 3.2, bomber: 3.6, jet_fighter: 3 };
 const KIND_SCALE = { scout: 1.3, intercept: 1.15, support: .9, patrol: 1, orbit: 1, route: 1 };
 /** {half, radius} of the station racetrack this fixed-wing type flies for an order kind. */
 export function racetrackSize(type, kind) {
@@ -220,7 +225,17 @@ function fixedWing(game, u, pace, spec, stopUnit) {
   let err = 0, want = pace, alt = spec.cruise, station = false, final = false, oval, sink = 0;
   guideK = 0;
   const run = u.run;
-  if (run) {
+  const foe = spec.chaseSpeed && u.dogfight ? game.units.get(u.dogfight) : null;
+  if (foe && !run && u.airOrder?.kind !== 'return') {
+    // fighter jet chase (airSuperiority.js): lead pursuit onto where the quarry will be, at about the corner speed
+    // when close (a tighter turn), holding a little above its height; overshot and close: extend, then come round
+    const fdx = dxBetween(u.x, foe.x), fdz = foe.z - u.z, fd = Math.hypot(fdx, fdz);
+    const lead = clamp(fd / Math.max(v, 1), 0, 1.2);
+    err = angleDelta(u.yaw, Math.atan2(fdx + (foe.vx || 0) * lead, fdz + (foe.vz || 0) * lead));
+    if (fd < .8 && Math.abs(err) > 1.5) err = 0;
+    want = pace * (fd < 3.5 ? spec.chaseSpeed : 1);
+    alt = clamp((foe.altitude || 1) + .35, 1, spec.cruise);
+  } else if (run) {
     const px = dxBetween(run.tx, u.x), pz = u.z - run.tz, sh = Math.sin(run.h), ch = Math.cos(run.h);
     const s = px * sh + pz * ch;
     if (run.phase === 'run') {
@@ -548,6 +563,7 @@ function bomberRuns(game, u) {
 // aircraft (the Warthog always: its cannon only fires on runs), false to fall back to ordinary fire.
 export function attackRuns(game, u, def, hooks, stopUnit) {
   if (!isFixedWing(u.type)) return false;
+  if (def.dogfight) return dogfightStep(game, u, def, hooks);   // 2026-12-19 the fighter jet: missiles, no runs
   const strafe = !!def.strafe;
   if (u.run?.burst) burstStep(game, u, def, u.run, hooks.damage);
   if (u.grounded || u.fuel <= 0 || u.airOrder?.kind === 'return') { u.run = null; return strafe; }

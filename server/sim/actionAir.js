@@ -68,7 +68,7 @@ export const AIR_STATE = { grounded: 0, refuelling: 1, airborne: 2, returning: 3
 export const CITY_AA = { weapon: 'airburst', range: 4.6, attack: 15, cooldown: 1.8 };
 
 const TAU = Math.PI * 2;
-const FIXED_WING = new Set(['fighter', 'bomber']);
+const FIXED_WING = new Set(['fighter', 'bomber', 'jet_fighter']);
 const hash = (a, b, c = 0) => {
   let h = (a * 374761393 + b * 668265263 + c * 2147483647) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
@@ -85,7 +85,7 @@ export function patrolRange(game, u) { return airSpeed(game, u) * maxFuel(game, 
 
 export function refuels(b, u) {
   if (b.owner !== u.owner || !b.done || b.hp <= 0) return false;
-  return b.type === 'airfield' || b.type === 'town' || b.type === 'advanced_lab' && (u.type.includes('drone') || u.type === 'strike_swarm');
+  return b.type === 'airfield' || b.type === 'town' || b.type === 'advanced_lab' && u.type.includes('drone');
 }
 
 // Scale Phase 2 (perf, exact): the buildings of a refuelling type (airfield, headquarters, drone lab), in game.buildings
@@ -223,7 +223,7 @@ export function circuit(center, radius, seed, n = 8) {
 }
 
 const CIRCUIT_SCALE = { scout: 1.3, intercept: 1.15, support: .9, patrol: 1, orbit: 1, route: 1 };
-const CIRCUIT = { helicopter: 2.2, recon_drone: 2.2, strike_swarm: 1.7, oneway_drone: 1.4 };
+const CIRCUIT = { helicopter: 2.2, recon_drone: 2.2, oneway_drone: 1.4 };
 
 /** The station pattern flown around a point: a racetrack for jets, a loose circuit for everything else. */
 export function stationPath(game, u, center, kind = 'orbit', order = null) {
@@ -435,7 +435,7 @@ function missionScan(game, u, d, o) {
   if (o.kind !== 'patrol' || !o.radius || !o.point || !d.weapon || d.oneWay) return;
   let held = u.attack ? game.units.get(u.attack) || game.buildings.get(u.attack) : null;
   if (held && (!(held.hp > 0) || distance(held, o.point) > o.radius + 1.5)) { u.attack = null; u.target = 0; held = null; }
-  if (held || d.strafe || u.fuel <= 0) return;
+  if (held || d.strafe || d.dogfight || u.fuel <= 0) return;   // the fighter jet hunts aircraft itself (airSuperiority.js)
   const civ = game.civs[u.owner];
   let best = null, score = Infinity;
   for (const v of game.targets.query(o.point.x, o.point.z, o.radius, scanNear)) {
@@ -508,20 +508,24 @@ export function patrolCommand(game, civ, group, cmd) {
  */
 export function airAttack(game, civ, air, cmd, p) {
   let t = Number.isInteger(cmd.target) ? game.units.get(cmd.target) || game.buildings.get(cmd.target) : null;
+  // 2026-12-19: fighter jets (def.dogfight) engage aircraft; with jets selected an aircraft near the click is preferred
+  const jets = air.some((u) => ACTION_UNITS[u.type].dogfight);
   if (!t && p) {
     let best = Infinity;
     for (const v of game.targets.query(p.x, p.z, 1.6, scanNear)) {
-      if (!(v.hp > 0) || v.inside || !game.hostile(civ.id, v.owner) || !game.sees(civ, v) || v.isUnit && ACTION_UNITS[v.type]?.air) continue;
-      const sc = distance(p, v) + (v.isUnit ? 0 : .6);
+      const flying = v.isUnit && ACTION_UNITS[v.type]?.air;
+      if (!(v.hp > 0) || v.inside || !game.hostile(civ.id, v.owner) || !game.sees(civ, v) || flying && (!jets || v.grounded)) continue;
+      const sc = distance(p, v) + (v.isUnit ? 0 : .6) - (flying ? 1 : 0);
       if (sc < best) { best = sc; t = v; }
     }
   }
   if (!(t?.hp > 0) || !game.hostile(civ.id, t.owner) || !game.sees(civ, t)) return { error: 'Click a visible enemy to attack.', code: 'no_target' };
-  if (t.isUnit && ACTION_UNITS[t.type]?.air) return { error: 'Aircraft cannot engage other aircraft: air defense answers them.', code: 'cannot_engage' };
+  const aircraft = t.isUnit && ACTION_UNITS[t.type]?.air;
+  if (aircraft && !jets) return { error: 'Only fighter jets can engage other aircraft: air defense answers them.', code: 'cannot_engage' };
   let attacking = 0;
   for (const u of air) {
     const d = ACTION_UNITS[u.type];
-    if (!d.weapon || u.grounded && !game.buildings.get(u.airBase)) continue;
+    if (!d.weapon || u.grounded && !game.buildings.get(u.airBase) || aircraft && !d.dogfight) continue;
     const result = moveGroup(game, [u], { x: t.x, z: t.z }, { mode: 'assault' });
     if (result.error) continue;
     u.run = null; u.airResume = null; u.bingo = false;

@@ -22,7 +22,7 @@ export const ACTION_BUILDINGS = {
   motor_works: building('motor_works', 'Vehicle Works', 2, 300, 110, 30, { radius: .57, desc: 'Produces armored cars, infantry carriers, infantry fighting vehicles and main battle tanks.' }),
   heavy_weapons: building('heavy_assembly', 'Heavy Weapons Facility', 2, 310, 180, 32, { radius: .55, desc: 'Produces field guns, self-propelled artillery, mobile air defense and support trucks.' }),
   airfield: building('airfield', 'Airfield', 2, 360, 220, 38, { radius: .45, vision: 7, desc: 'Produces and services aircraft.' }),
-  advanced_lab: building('advanced_lab', 'Advanced Systems Lab', 3, 450, 300, 42, { desc: 'Produces one-way drones, autonomous tanks, strike swarms and missile batteries.' }),
+  advanced_lab: building('advanced_lab', 'Advanced Systems Lab', 3, 450, 300, 42, { desc: 'Produces one-way drones, recon drones, autonomous tanks and missile batteries.' }),
   missile_silo: building('missile_silo', 'Strategic Missile Facility', 3, 750, 500, 60, { hp: 1250, radius: .5, needs: 'advanced_lab', desc: 'Produces limited strategic missiles in a headquarters ring site.' }),
   barricade: building('bunker', 'Sandbag Barricade', 1, 20, 0, 4, { field: true, radius: .26, width: .50, depth: .34, lowCover: true, hp: 240, cover: .25, desc: 'Rotatable sandbags, wire and tank obstacles. Infantry can shelter and fire over the low wall. Q / E rotates before placement.' }),
   // 2026-11-20 (user: "perimeter turrets need more range and line of sight"): range 2.6 -> 3.4 and vision 6 -> 7. At
@@ -197,7 +197,13 @@ export const ACTION_UNITS = {
   // (actionFlight.js), ground targets only, slow for a jet and fragile under anti-aircraft fire
   fighter: unit('fighter', 'airfield', 2, 315, 160, 7, { ability: 'gun_run', strafe: true, aaVulnerable: 1.35, time: 35,
     desc: 'Ground-attack jet. Strafing runs with a 30 mm rotary cannon shred armor and troops along the line of the pass. Cannot engage aircraft; slow and fragile under air defense.' }),
-  recon_drone: unit('recon_drone', 'airfield', 2, 115, 65, 2, { ability: 'scan', vision: 10.5, time: 19 }),
+  // 2026-12-19 (user: "add an actual fighter jet"): the air-superiority jet. Air-to-air missiles ('aam': x1.4 vs aircraft,
+  // x.25 vs ground) from pylons, six a sortie (airSuperiority.js), then back to the airfield to rearm. 51 a missile: a
+  // helicopter takes 3, a Warthog 2 (it is fragile), a bomber 4, another fighter jet 4 (about 6 s), a drone 1. The fastest
+  // aircraft (2.9 x 1.27 x 1.6 = 5.9 hexes/s), short endurance (50 s), and it shoots down missiles in reach (MISSILE_DEFENSE).
+  jet_fighter: unit('jet_fighter', 'airfield', 2, 340, 180, 7, { name: 'Fighter Jet', glyph: 'FJ', move: 'aircraft', cat: 'air', air: true, alt: 'high',
+    ability: 'patrol', dogfight: true, time: 36, hp: 170, atk: 22, def: 10, vision: 9.5, speed: 2.9 * 1.27, range: 4.2, radius: .14, antiBuilding: .2,
+    capture: false, aam: 6, desc: 'Air-superiority jet. Hunts aircraft and drones with air-to-air missiles and shoots down incoming missiles. Six missiles a sortie; weak against ground targets.' }),
   bomber: unit('bomber', 'airfield', 3, 470, 250, 9, { ability: 'strike', time: 46 }),
   // R31 (feedback 2026-12-18): a cheap swarm munition (droneSwarm.js). One production item is a flight of 5 (cost and time
   // per flight: 45 / 25 and 3 s a drone; was 125 / 80 and 18 s for one), capacity 1 a drone (was 2); it dives onto what
@@ -211,16 +217,19 @@ export const ACTION_UNITS = {
   // gone: the twin coaxial MGs answer infantry, a slug kills at most its cap of a squad)
   autonomous_tank: unit('autonomous_tank', 'advanced_lab', 3, 425, 190, 8, { ability: 'focused_fire', radius: .255, time: 42, hp: 760, def: 32, atk: 200, range: 4.95,
     fireCooldown: 5.8, charge: .6, coax: { atk: 12, range: 2.6, cooldown: 1.0 } }),
-  strike_swarm: unit('strike_swarm', 'advanced_lab', 3, 335, 210, 7, { ability: 'strike', time: 40 }),
+  // 2026-12-19 (user: "move the drones to the advanced unit building"): the recon drone moves from the airfield to the lab,
+  // tier II -> III (the lab's tier); cost and time unchanged. The Strike Drone Swarm (strike_swarm) is gone: the one-way
+  // drone flight already is the lab's swarm (old saves drop it: persist.js).
+  recon_drone: unit('recon_drone', 'advanced_lab', 3, 115, 65, 2, { ability: 'scan', vision: 10.5, time: 19 }),
 };
 // Aircraft cross the (larger) battlefield noticeably faster than any ground force, scaled by role:
 // one-way drones fastest, then bombers and the Warthog (slow for a jet: 2.3 x 1.27 x 1.3 = 3.8, was the 6.5
-// fighter), with helicopters and swarms as the slow low-level
-// attackers. Resulting speeds (hexes/s): Warthog 3.8, oneway 5.5, swarm 4.5, recon 4.3, bomber 4.2, helicopter 3.4.
-const AIR_PACE = { fighter: 1.3, oneway_drone: 1.55, bomber: 1.5, recon_drone: 1.4, strike_swarm: 1.35, helicopter: 1.35 };
+// fighter), with helicopters as the slow low-level attackers and the fighter jet the fastest of all.
+// Resulting speeds (hexes/s): fighter jet 5.9, Warthog 3.8, oneway 5.5, recon 4.3, bomber 4.2, helicopter 3.4.
+const AIR_PACE = { fighter: 1.3, oneway_drone: 1.55, bomber: 1.5, recon_drone: 1.4, helicopter: 1.35, jet_fighter: 1.6 };
 for (const [key, pace] of Object.entries(AIR_PACE)) ACTION_UNITS[key].speed *= pace;
 // Endurance in seconds of flight (actionAir.js fuel): aircraft refuel at an airfield or headquarters.
-const AIR_FUEL = { fighter: 51, bomber: 76, helicopter: 102, recon_drone: 42, strike_swarm: 38, oneway_drone: 30 };
+const AIR_FUEL = { fighter: 51, bomber: 76, helicopter: 102, recon_drone: 42, oneway_drone: 30, jet_fighter: 50 };
 for (const [key, fuel] of Object.entries(AIR_FUEL)) ACTION_UNITS[key].fuel = fuel;
 // Crew-served weapons must stop and set up before their first shot (seconds).
 // W2: the field gun sets up in 1.5 s (was 3: tanks closed its whole range advantage while it set up) and,
@@ -272,8 +281,8 @@ for (const [key, def] of Object.entries(ACTION_UNITS)) {
 Object.assign(ACTION_BUILDINGS.barracks, { trains: ['rifle_squad', 'anti_armor', 'mortar_team', 'special_forces'] });
 Object.assign(ACTION_BUILDINGS.motor_works, { trains: ['armored_car', 'mech_infantry', 'exo_infantry', 'tank'] });
 Object.assign(ACTION_BUILDINGS.heavy_weapons, { trains: ['field_gun', 'sp_artillery', 'air_defense', 'supply_truck'] });
-Object.assign(ACTION_BUILDINGS.airfield, { trains: ['helicopter', 'fighter', 'recon_drone', 'bomber'] });
-Object.assign(ACTION_BUILDINGS.advanced_lab, { trains: ['oneway_drone', 'autonomous_tank', 'strike_swarm', 'missile_battery'] });
+Object.assign(ACTION_BUILDINGS.airfield, { trains: ['helicopter', 'fighter', 'jet_fighter', 'bomber'] });
+Object.assign(ACTION_BUILDINGS.advanced_lab, { trains: ['oneway_drone', 'recon_drone', 'autonomous_tank', 'missile_battery'] });
 Object.assign(ACTION_BUILDINGS.town, { trains: ['militia', 'scout_buggy', 'technical'] });   // 2026-12-19: + the technical
 Object.assign(ACTION_BUILDINGS.fort, { trains: ['militia', 'scout_buggy', 'technical'], trainsAt: { ...OUTPOST.trainsAt }, plots: [...OUTPOST.plots] });
 /** True when building `b` (its type and, for an outpost, its tier) trains unit `type` (BASE_MENU_REWORK.md §2). */

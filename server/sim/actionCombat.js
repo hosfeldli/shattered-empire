@@ -167,7 +167,8 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
   if (mult && target.mods) mult *= incoming(game, target, source, weapon, blast);   // armour by weapon class, foxholes, reactive armour, flares (R49)
   if (!mult) return;
   // the low, slow Warthog (def.aaVulnerable) takes extra damage from anti-aircraft weapons
-  if (d?.air && AA_WEAPONS.has(weapon)) mult *= AA_DAMAGE;   // 2026-12-19: anti-aircraft fire at a third (weapons.js)
+  // (one-way drones are exempt: a single anti-aircraft hit still downs one, 2026-12-19 airwing)
+  if (d?.air && !d.kamikaze && AA_WEAPONS.has(weapon)) mult *= AA_DAMAGE;   // 2026-12-19: anti-aircraft fire at a third (weapons.js)
   if (d?.aaVulnerable && profile && (profile.targets.includes('air') || profile.targets.includes('lowair'))) mult *= d.aaVulnerable;
   if (d?.move === 'tracked' || d?.move === 'wheeled') mult *= profile?.vsArmor ?? 1;
   // 2026-11-17: tracked armour shrugs off small arms (rifles, carbines, machine guns) at half their vehicle rate
@@ -263,7 +264,8 @@ function projectile(game, shooter, target, weapon, damage, radius = null) {
 //    position, bx, bz: intercept point, w: weapon index, st: 1 strategic / 0 tactical}
 // Counterplay: saturation (every interceptor fires once per cooldown, so salvos get through) and range.
 export const MISSILE_DEFENSE = {
-  interceptors: { aa_battery: { range: 5.5, strategic: .38, tactical: .3 }, air_defense: { range: 5, strategic: .3, tactical: .4 } },
+  interceptors: { aa_battery: { range: 5.5, strategic: .38, tactical: .3 }, air_defense: { range: 5, strategic: .3, tactical: .4 },
+    jet_fighter: { range: 3.5, strategic: .25, tactical: .35 } },   // 2026-12-19: fighter jets shoot missiles down too (airborne only)
   cooldown: { strategic: 8, tactical: 3.5 }, maxShots: 4, at: .82, tactical: new Set(['missile', 'himars']),
 };
 const INTERCEPT_REACH = Math.max(...Object.values(MISSILE_DEFENSE.interceptors).map((s) => s.range));

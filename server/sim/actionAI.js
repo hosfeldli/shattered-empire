@@ -15,6 +15,7 @@ import { aiTactics, battleForce } from './actionAITactics.js';   // round 3 (202
 import { adaptStep, opening as adaptiveOpening, probeIds, pushAllowed, pushSize, runProbe, styleOf } from './actionAIAdaptive.js';   // R9/R20/R10 (2026-12-18)
 import { digConsolidation } from './actionAIWorks.js';
 import { airPick, airWing } from './actionAIAir.js';   // R55 (2026-12-18): the air arm's budget and doctrine
+import { wantFighter } from './actionAIFighters.js';
 
 const force = (u) => ACTION_UNITS[u.type].atk * Math.max(.25, u.hp / u.maxHp);
 // brutal's surplus fill (balance pass 2026-11-18): materials kept above the reserve before an idle facility trains
@@ -202,6 +203,7 @@ function buildArmy(game, civ, bases, own, observed, p) {
   const airSeen = Math.max(enemyAir, p.enemyAir || 0);
   // R55: plus one per further base against a real air arm (4+ aircraft), up to 8
   if (airSeen >= 1 && count('air_defense') < Math.min(8, Math.ceil(airSeen * .5) + (airSeen >= 4 ? bases.length - 1 : 0))) preferred.push('air_defense');
+  if (wantFighter(count, highest, airSeen)) preferred.push('jet_fighter');   // 2026-12-19: fighter jets against enemy air (actionAIFighters.js)
   // 2026-12-12 (combat): counters scale with skill.counter (Relaxed 0 keeps the plain rule). With armour facing, rifles and
   // MGs bounce off armour, so armour must be answered by AT weapons; massed infantry by HE and autocannons; scouted
   // defences by indirect fire.

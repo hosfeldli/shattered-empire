@@ -272,6 +272,10 @@ function migrateBaseMenu(g) {
     }
     if (b.queues?.length) orderOf(b);
     if (b.project?.kind === 'defenses') { give(b.owner, REMOVED_PERIMETER_LEVELS[(b.project.level || 2) - 2]); b.project = null; }
+    // 2026-12-19 (airwing): a unit type that has left the game (the Strike Drone Swarm) leaves no upgrade levels and no
+    // research behind (its queues were refunded above: no building trains it)
+    if (b.ug) for (const k of Object.keys(b.ug)) if (k !== 'engineer' && !ACTION_UNITS[k]) delete b.ug[k];
+    if (b.upg?.kind === 'unit' && !ACTION_UNITS[b.upg.key]?.upgrades) b.upg = null;
   }
   for (const s of g.sites) {
     const level = s.defenseLevel || 1;

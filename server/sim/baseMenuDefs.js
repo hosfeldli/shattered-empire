@@ -288,23 +288,24 @@ export const UNIT_UPGRADE_LINES = {
       { d: 'Endurance x1.5.', fuel: 1.5 },
       { d: 'Endurance x1.75; cannon reload x0.85.', fuel: 1.75, rof: .85 }]),
   ],
-  recon_drone: [
-    line('thermal', 'Thermal Camera', KIT.mast, 'A thermal sensor ball: detects hidden units below it.', [
-      { d: 'Detects hidden units within 4.', detect: 4, vision: .5 },
-      { d: 'Detection 5.', detect: 5, vision: 1 },
-      { d: 'Detection 6.', detect: 6, vision: 1.5 }]),
-    line('stealth', 'Low-Observable Airframe', 0, 'Harder for air defence to track.', [
-      { d: 'Anti-aircraft x0.75.', res: { air: .75 } },
-      { d: 'Decoy flares every 20 s.', res: { air: .7 }, flares: { cooldown: 20 } },
-      { d: 'Anti-aircraft x0.5; flares every 14 s.', res: { air: .5 }, flares: { cooldown: 14 } }]),
-    line('endurance', 'Endurance', 0, 'A bigger battery and fuel cell.', [
-      { d: 'Endurance x1.4.', fuel: 1.4 },
-      { d: 'Endurance x1.8.', fuel: 1.8 },
-      { d: 'Endurance x2.2; +1 sight.', fuel: 2.2, vision: 1 }]),
-    line('strike', 'Strike Kit', 0, 'A small munition under the wing.', [
-      { d: 'A missile at armour within 2 every 14 s.', rocket: { damage: 25, cooldown: 14, range: 2 } },
-      { d: '35 damage, every 12 s.', rocket: { damage: 35, cooldown: 12, range: 2.2 } },
-      { d: '45 damage, every 10 s.', rocket: { damage: 45, cooldown: 10, range: 2.4 } }]),
+  // 2026-12-19: the fighter jet (airSuperiority.js). `racks` adds missiles to a sortie (u.aam).
+  jet_fighter: [
+    line('missile', 'Long-Range Missiles', 0, 'Bigger motors and a better seeker for the air-to-air missiles.', [
+      { d: '+0.5 reach.', range: .5 },
+      { d: '+1 reach.', range: 1 },
+      { d: '+1.5 reach; x1.15 against aircraft.', range: 1.5, vs: { air: 1.15 } }]),
+    line('racks', 'Missile Racks', KIT.hardpoints, 'More pylons: more missiles a sortie.', [
+      { d: 'Two more missiles a sortie (8).', racks: 2 },
+      { d: 'Four more missiles a sortie (10).', racks: 4 },
+      { d: 'Six more missiles a sortie (12); reload x0.85.', racks: 6, rof: .85 }]),
+    line('afterburner', 'Afterburner', 0, 'Reheat for the chase.', [
+      { d: 'Speed x1.1.', speed: 1.1 },
+      { d: 'Speed x1.18; endurance x1.2.', speed: 1.18, fuel: 1.2 },
+      { d: 'Speed x1.25; endurance x1.35.', speed: 1.25, fuel: 1.35 }]),
+    line('flares', 'Flares', KIT.flares, 'Decoy flares: the first anti-aircraft hit or missile in a while misses.', [
+      { d: 'Decoys a hit every 18 s.', flares: { cooldown: 18 } },
+      { d: 'Every 14 s.', flares: { cooldown: 14 } },
+      { d: 'Every 10 s; anti-aircraft x0.85.', flares: { cooldown: 10 }, res: { air: .85 } }]),
   ],
   bomber: [
     line('flares', 'Flares', KIT.flares, 'Decoy flares: the first anti-aircraft hit in a while misses.', [
@@ -343,6 +344,24 @@ export const UNIT_UPGRADE_LINES = {
       { d: 'Endurance x1.6.', fuel: 1.6 },
       { d: 'Endurance x2.', fuel: 2 }]),
   ],
+  recon_drone: [
+    line('thermal', 'Thermal Camera', KIT.mast, 'A thermal sensor ball: detects hidden units below it.', [
+      { d: 'Detects hidden units within 4.', detect: 4, vision: .5 },
+      { d: 'Detection 5.', detect: 5, vision: 1 },
+      { d: 'Detection 6.', detect: 6, vision: 1.5 }]),
+    line('stealth', 'Low-Observable Airframe', 0, 'Harder for air defence to track.', [
+      { d: 'Anti-aircraft x0.75.', res: { air: .75 } },
+      { d: 'Decoy flares every 20 s.', res: { air: .7 }, flares: { cooldown: 20 } },
+      { d: 'Anti-aircraft x0.5; flares every 14 s.', res: { air: .5 }, flares: { cooldown: 14 } }]),
+    line('endurance', 'Endurance', 0, 'A bigger battery and fuel cell.', [
+      { d: 'Endurance x1.4.', fuel: 1.4 },
+      { d: 'Endurance x1.8.', fuel: 1.8 },
+      { d: 'Endurance x2.2; +1 sight.', fuel: 2.2, vision: 1 }]),
+    line('strike', 'Strike Kit', 0, 'A small munition under the wing.', [
+      { d: 'A missile at armour within 2 every 14 s.', rocket: { damage: 25, cooldown: 14, range: 2 } },
+      { d: '35 damage, every 12 s.', rocket: { damage: 35, cooldown: 12, range: 2.2 } },
+      { d: '45 damage, every 10 s.', rocket: { damage: 45, cooldown: 10, range: 2.4 } }]),
+  ],
   autonomous_tank: [
     line('maint', 'Self-Maintenance', KIT.tools, 'Maintenance drones repair the hull.', [
       { d: 'Repairs 0.8%/s after 6 s out of combat.', regen: { rate: .008, wait: 6, combat: 0 } },
@@ -360,24 +379,6 @@ export const UNIT_UPGRADE_LINES = {
       { d: 'The next anti-armour hit x0.5; ready again every 14 s.', reactive: { cut: .5, cooldown: 14 } },
       { d: 'x0.3, every 10 s.', reactive: { cut: .7, cooldown: 10 } },
       { d: 'Every 8 s; anti-aircraft x0.8.', reactive: { cut: .7, cooldown: 8 }, res: { air: .8 } }]),
-  ],
-  strike_swarm: [
-    line('munitions', 'Extra Munitions', KIT.pods, 'Extra munition pods.', [
-      { d: 'One more munition in every attack.', extra: 1 },
-      { d: 'Reload x0.9.', extra: 1, rof: .9 },
-      { d: 'Two more munitions in every attack.', extra: 2, rof: .9 }]),
-    line('targeting', 'Swarm Targeting', 0, 'Shared targeting between the drones.', [
-      { d: 'x1.25 against infantry.', vs: { inf: 1.25 } },
-      { d: 'x1.2 against armour as well.', vs: { inf: 1.25, armour: 1.2 } },
-      { d: '+0.5 reach.', vs: { inf: 1.25, armour: 1.2 }, range: .5 }]),
-    line('lowobs', 'Low-Observable', 0, 'Harder for air defence to track.', [
-      { d: 'Anti-aircraft x0.8.', res: { air: .8 } },
-      { d: 'Anti-aircraft x0.65.', res: { air: .65 } },
-      { d: 'Anti-aircraft x0.5.', res: { air: .5 } }]),
-    line('endurance', 'Endurance', 0, 'Bigger batteries.', [
-      { d: 'Endurance x1.3.', fuel: 1.3 },
-      { d: 'Endurance x1.6.', fuel: 1.6 },
-      { d: 'Endurance x2.', fuel: 2 }]),
   ],
   missile_battery: [
     line('salvo', 'Extra Salvo', KIT.pods, 'Extra launch tubes: more missiles in every salvo.', [

@@ -44,8 +44,9 @@ export const UNIT_WEAPON = {
   // engineers are non-combat: they repair and build, and carry no weapon
   scout_buggy: 'mg', militia: 'carbine', rifle_squad: 'rifle', special_forces: 'smg_team', exo_infantry: 'smg_team',
   mortar_team: 'mortar', armored_car: 'mg', field_gun: 'atgun', mech_infantry: 'autocannon', tank: 'cannon', autonomous_tank: 'cannon',
-  sp_artillery: 'howitzer', helicopter: 'rockets', missile_battery: 'missile', air_defense: 'flak', strike_swarm: 'drone_strike',
+  sp_artillery: 'howitzer', helicopter: 'rockets', missile_battery: 'missile', air_defense: 'flak',
   fighter: 'gau8', bomber: 'bombs', oneway_drone: 'drone_charge',   // R31: was 'warhead'
+  jet_fighter: 'aam',   // 2026-12-19: the fighter jet (airSuperiority.js); the strike swarm's 'drone_strike' stays a profile so weapon indices hold
 };
 export const BUILDING_WEAPON = { town: 'mg', bunker: 'mg', fort: 'fortgun', camp: 'rifle', guard_post: 'mg_light', aa_battery: 'airburst' };
 
