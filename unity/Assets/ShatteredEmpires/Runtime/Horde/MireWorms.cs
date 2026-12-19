@@ -42,6 +42,9 @@ namespace SE.Runtime.Horde
             public float PX0, PZ0, PX1, PZ1, PApex, PDuration;
             public bool HasPrev;
             public float NextFx;
+            // a swat (2026-12-19, server mireWorm.js swat): the head snaps at an aircraft (map coords) for a moment
+            public float SwatAt;
+            public Vector3 SwatAim;
         }
 
         readonly Track[] tracks = new Track[Max];
@@ -84,7 +87,7 @@ namespace SE.Runtime.Horde
                 if (i == count)
                 {
                     if (count >= Max) continue;
-                    tracks[count] = new Track { Id = w.Id, Phase = -1 };
+                    tracks[count] = new Track { Id = w.Id, Phase = -1, SwatAt = -100f };
                     count++;
                 }
                 ref var t = ref tracks[i];
@@ -118,7 +121,7 @@ namespace SE.Runtime.Horde
                 switch (t.Phase)
                 {
                     case 0: n = Gather(world, ref t, e, r); break;
-                    case 1: n = Arc(world, t.X0, t.Z0, t.X1, t.Z1, t.Apex, t.Duration, e / t.Duration); break;
+                    case 1: n = Arc(world, t.X0, t.Z0, t.X1, t.Z1, t.Apex, t.Duration, e / t.Duration); Snap(ref t, n, time); break;
                     case 2:
                         if (t.HasPrev && e < t.PDuration * .9f) n = Arc(world, t.PX0, t.PZ0, t.PX1, t.PZ1, t.PApex, t.PDuration, 1f + e / t.PDuration);
                         Mound(world, ref t, e, r, camX, time, moundFx);
@@ -174,6 +177,23 @@ namespace SE.Runtime.Horde
                 pos[n++] = p;
             }
             return n;
+        }
+
+        /// <summary>A swat ('worm' event ty 'swat'): worm <paramref name="id"/>'s head snaps at the aircraft at (x, y, z) (map coordinates, y the height).</summary>
+        public void NoteSwat(int id, float x, float y, float z, float time)
+        {
+            for (int i = 0; i < count; i++)
+                if (tracks[i].Id == id) { tracks[i].SwatAt = time; tracks[i].SwatAim = new Vector3(x, y, z); return; }
+        }
+
+        /// <summary>The head and the neck behind it lunge at the swatted aircraft and recoil (.45 s), on top of the arc.</summary>
+        void Snap(ref Track t, int n, float time)
+        {
+            float e = time - t.SwatAt;
+            if (e < 0f || e > .45f || n < 2) return;
+            float k = Mathf.Sin(e / .45f * Mathf.PI);
+            for (int i = 0; i < Mathf.Min(7, n); i++)
+                pos[i] = Vector3.Lerp(pos[i], t.SwatAim, k * .85f * (1f - i / 7f));
         }
 
         /// <summary>The mound: low tar humps ploughing under the ground toward the eruption point, kicking up spores and dirt.</summary>

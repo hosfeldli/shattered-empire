@@ -107,6 +107,8 @@ namespace SE.Runtime.Horde
         public bool IsMire;
         /// <summary>The worms (server mireWorm.js wormWire 'wm'; drawn by MireWorms). Reused records, no allocation.</summary>
         public readonly List<MireWorms.Info> Worms = new List<MireWorms.Info>();
+        /// <summary>Spore Spires (server mireSpires.js spireWire 'sp'; drawn by MireSpires). Reused records, no allocation.</summary>
+        public readonly List<MireSpires.Info> Spires = new List<MireSpires.Info>();
         string hiveKey = "";
 
         public void Reset()
@@ -114,7 +116,7 @@ namespace SE.Runtime.Horde
             Active = false; WaveNo = Phase = Countdown = Left = Live = Total = Score = Survived = 0;
             Mode = FinalWave = HivesLeft = HeartHp = 0; Tier = 1; HeartShield = -1; Teams.Clear(); Won = false; How = "";
             Hives.Clear(); Threats.Clear(); Burrows.Clear(); Elite.Clear(); hiveKey = ""; HiveRevision++; Lanes.Clear(); LaneRevision++;
-            Mire.Clear(); IsMire = false; Worms.Clear();
+            Mire.Clear(); IsMire = false; Worms.Clear(); Spires.Clear();
         }
 
         public void Apply(JObject h, float time)
@@ -203,6 +205,18 @@ namespace SE.Runtime.Horde
                         Id = ProtocolDecoder.Int(a[0]), Phase = ProtocolDecoder.Int(a[1]), Elapsed = ProtocolDecoder.Float(a[2]), Duration = ProtocolDecoder.Float(a[3]),
                         X0 = ProtocolDecoder.Float(a[4]), Z0 = ProtocolDecoder.Float(a[5]), X1 = ProtocolDecoder.Float(a[6]), Z1 = ProtocolDecoder.Float(a[7]),
                         Apex = ProtocolDecoder.Float(a[8]), Mass = ProtocolDecoder.Float(a[9]) * .01f, Health = ProtocolDecoder.Float(a[10]) * .01f, At = time,
+                    });
+                }
+            // Spore Spires: [unit id, x, z, health %, grown %, state (0 growing, 1 standing, 2 burning, 3 withering)] (absent: none)
+            Spires.Clear();
+            if (h["sp"] is JArray sp)
+                foreach (var t in sp)
+                {
+                    if (!(t is JArray a) || a.Count < 6) continue;
+                    Spires.Add(new MireSpires.Info
+                    {
+                        Id = ProtocolDecoder.Int(a[0]), X = ProtocolDecoder.Float(a[1]), Z = ProtocolDecoder.Float(a[2]),
+                        Health = ProtocolDecoder.Float(a[3]) * .01f, Grown = ProtocolDecoder.Float(a[4]) * .01f, State = ProtocolDecoder.Int(a[5]),
                     });
                 }
             if (h["stats"] is JObject st)

@@ -25,6 +25,8 @@ namespace SE.Runtime.App
         MireSurface mireSurface;
         MireBodies mireBodies;
         MireWorms mireWorms;                      // the Worm (boss waves of the Mire; mireWorm.js)
+        MireSpires mireSpires;                    // Spore Spires (the Mire's anti-air; mireSpires.js)
+        bool spireWarned;                         // the first spire of a match is announced
         System.Action<float3, float> wormMoundFx;   // cached: no per-frame delegate
         float mireQualityAt = -1f;
         GameConnection hordeNet;
@@ -38,7 +40,7 @@ namespace SE.Runtime.App
         {
             switch (m.T)
             {
-                case "welcome": hordeState.Reset(); hordeWave = hordePhase = -1; blazeCount = 0; hordeRenderer?.Clear(); hordeTelegraphs?.Clear(); mireSurface?.Clear(); mireBodies?.Clear(); mireBodies?.ForgetGround(); mireWorms?.Clear(); break;
+                case "welcome": hordeState.Reset(); hordeWave = hordePhase = -1; blazeCount = 0; hordeRenderer?.Clear(); hordeTelegraphs?.Clear(); mireSurface?.Clear(); mireBodies?.Clear(); mireBodies?.ForgetGround(); mireWorms?.Clear(); mireSpires?.Clear(); spireWarned = false; break;
                 case "s":
                     if (m.Raw?["horde"] is JObject h)
                     {
@@ -121,7 +123,7 @@ namespace SE.Runtime.App
 
         void DrawHorde()
         {
-            if (hordeState.Active && phase == Phase.Playing) { hordeRenderer?.Draw(); hordeTelegraphs?.Draw(); mireSurface?.Draw(hordeState.Mire); mireBodies?.Draw(); mireWorms?.Draw(); }
+            if (hordeState.Active && phase == Phase.Playing) { hordeRenderer?.Draw(); hordeTelegraphs?.Draw(); mireSurface?.Draw(hordeState.Mire); mireBodies?.Draw(); mireWorms?.Draw(); mireSpires?.Draw(); }
             else if (hordeBench != null && phase == Phase.Playing)
             {
                 if (hordeBench.Mire) { mireSurface?.Draw(hordeState.Mire); mireBodies?.Draw(); }
@@ -157,6 +159,13 @@ namespace SE.Runtime.App
             wormMoundFx ??= (p, s) => fx.BlightSpores(p, s);
             mireWorms.Sync(hordeState.Worms, time);
             mireWorms.Update(world, camX, time, wormMoundFx);
+            // Spore Spires: built on the first one, then idle (no work) while there are none
+            if (hordeState.Spires.Count > 0 || (mireSpires != null && mireSpires.Count > 0))
+            {
+                mireSpires ??= new MireSpires();
+                mireSpires.Sync(hordeState.Spires, time);
+                mireSpires.Update(world, rts.Cam.transform.position, camX, time);
+            }
         }
 
         /// <summary>Wave start: the horn, a shake and the warning; a wave cleared: the relief.</summary>
@@ -399,6 +408,16 @@ namespace SE.Runtime.App
                                 audioDirector?.Play("blight_tremor", p, 1f, 12f, 4, rts.Distance);
                                 audioDirector?.Play("blight_roar", p, .9f, 20f, 4, rts.Distance);
                                 break;
+                            case "swat":
+                            {
+                                // it snapped an aircraft out of the air (Target, at Altitude): the head lunges, tar and embers burst
+                                var sAt = AirAim(e.Target, new float3(p.x, world.GroundHeight(p.x, p.z) + e.Altitude, p.z));
+                                fx.MireSwat(sAt, Mathf.Clamp(rts.Distance / 16f, 1f, 3f));
+                                mireWorms?.NoteSwat(e.Shooter, sAt.x, sAt.y, sAt.z, time);
+                                audioDirector?.Play("blight_slam", sAt, 1f, 10f, 3, rts.Distance);
+                                audioDirector?.Play("blight_roar", sAt, .8f, 14f, 3, rts.Distance);
+                                break;
+                            }
                             case "die":
                                 fx.BlightGore(p, .08f, true);
                                 fx.BlightEruption(p, 1.6f);
@@ -409,6 +428,51 @@ namespace SE.Runtime.App
                         break;
                     case "recede":
                         if (near) fx.BlightRecede(p, e.Radius);   // world: the rot dries and flakes away
+                        break;
+                    // ---- 2026-12-19: the Mire against aircraft (server mireSpires.js)
+                    case "glob":
+                    {
+                        // a Spore Spire lobs a glob from its mouth to where the aircraft will be (Altitude) over Flight seconds
+                        mireSpires?.NoteShot(e.Shooter, time);
+                        if (!near || !e.HasDestination) break;
+                        float3 gFrom = mireSpires != null && mireSpires.TryMouth(world, e.Shooter, out var mouth) ? mouth : EventPoint(e, true, MireSpires.Height);
+                        float gx = e.Destination.X, gz = e.Destination.Z;
+                        var gTo = new float3(gx, world.GroundHeight(gx, gz) + e.Altitude, gz);
+                        fx.MireGlob(gFrom, gTo, e.Flight, Mathf.Clamp(rts.Distance / 16f, 1f, 2.6f));
+                        audioDirector?.Play("blight_spit", gFrom, .8f, 4f, 2, rts.Distance);
+                        break;
+                    }
+                    case "globhit":
+                        // the glob reached the aircraft (Damage > 0): a burning splash on it as drawn; a miss already burst in the air
+                        if (e.Damage > 0 && near)
+                        {
+                            var hitAt = AirAim(e.Target, p);
+                            fx.MireGlobBurst(hitAt, Mathf.Clamp(rts.Distance / 16f, 1f, 2.6f), true);
+                            audioDirector?.Play("blight_wet", hitAt, .9f, 4f, 2, rts.Distance);
+                        }
+                        break;
+                    case "spire":
+                        // ty = grow / die (shot down) / burn / wither
+                        switch (e.UnitType)
+                        {
+                            case "grow":
+                                if (near) { fx.BlightEruption(p, .8f); fx.BlightSpores(p, 1.5f); }
+                                audioDirector?.Play("blight_rise", p, .9f, 8f, 3, rts.Distance);
+                                if (hud?.Map != null) hud.Map.Ping(e.To);
+                                if (!spireWarned) { spireWarned = true; hordeHud?.Announce("SPORE SPIRE", "The Mire grows spires under your aircraft. Keep them off the slick, or shell and burn the spires.", new Color(.95f, .45f, .12f), time, "ANTI-AIR"); }
+                                break;
+                            case "die":
+                                fx.BlightGore(p, .06f, true);
+                                audioDirector?.Play("blight_wet", p, 1f, 6f, 3, rts.Distance);
+                                break;
+                            case "burn":
+                                fx.BlightGore(p, .05f, true);
+                                fx.BlightHiveBurn(p);
+                                break;
+                            case "wither":
+                                if (near) fx.BlightRecede(p, .6f);
+                                break;
+                        }
                         break;
                 }
             }
@@ -515,7 +579,7 @@ namespace SE.Runtime.App
         void DisposeHorde()
         {
             if (hordeNet != null) hordeNet.Message -= HordeMessage;
-            mireSurface?.Dispose(); mireBodies?.Dispose(); mireWorms?.Dispose(); mireSurface = null; mireBodies = null; mireWorms = null;
+            mireSurface?.Dispose(); mireBodies?.Dispose(); mireWorms?.Dispose(); mireSpires?.Dispose(); mireSurface = null; mireBodies = null; mireWorms = null; mireSpires = null;
             hordeRenderer?.Dispose(); hordeHud?.Dispose(); hordeAudio?.Dispose(); hordeTelegraphs?.Dispose();
             hordeMinimap?.Attach(null, false);
         }
