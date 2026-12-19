@@ -37,10 +37,18 @@ import { addScorch, addSmoke, clearForest, RECOVERY_SCALE } from './battlefield.
 
 export const FIRE = Object.freeze({
   ignite: 10,             // heat at which a forest hex catches (x .75 .. 1.25 per hex)
-  cool: .06, coolFlat: .02, // share of stored heat lost per second, and a flat loss
-  fuelForest: 42, fuelDense: 64, fuelYoung: .5, fuelFallen: .75,   // seconds at full blaze; young regrowth and fallen timber burn shorter
-  ramp: .3,               // blaze growth per second (a fresh fire takes ~3 s to reach full)
-  spread: 1.7,            // heat a second a full blaze gives each forest neighbour
+  // 2026-12-19 (visfix: 10 lit hexes crossed a whole forest in ~40 s, ~4 s a hex). A forest fire now creeps: in a
+  // moderate wind (.45) the front gains a hex downwind every ~20 s, ~35-40 s across the wind, and stalls upwind; in a
+  // calm it creeps every way at ~30 s a hex (a lone burning hex takes about a minute to light a neighbour) and the
+  // ignition spread leaves the front ragged; a gale (1) drives it at ~12 s a hex. A hex heated by several burning
+  // neighbours gains less than their sum (spreadCrowd), so a wide front does not race ahead of a lone flame.
+  // Each hex burns longer (~1-2.5 min), so the burning band stays 3-5 hexes deep: still a wall against the Mire.
+  // Slower cooling keeps a slow front alive (heat builds over tens of seconds).
+  cool: .02, coolFlat: .01, // share of stored heat lost per second, and a flat loss
+  fuelForest: 80, fuelDense: 120, fuelYoung: .5, fuelFallen: .75,   // seconds at full blaze; young regrowth and fallen timber burn shorter
+  ramp: .12,              // blaze growth per second (a fresh fire takes ~7 s to reach full)
+  spread: .36,            // heat a second a full blaze gives each forest neighbour (was 1.7)
+  spreadCrowd: .5,        // k burning neighbours give a hex their heat / (1 + spreadCrowd * (k - 1))
   wind: 1.5,              // downwind bias: x (1 + wind * strength * cos(angle to the wind)), never below windFloor
   windFloor: .12,
   rainSlow: .15, rainStop: .5,   // regional rain where spread starts to slow / stops
@@ -178,7 +186,7 @@ function burnStep(g, dt) {
   const wa = wx ? wx.windA : 0, ws = wx ? Math.min(1, Math.max(0, wx.windS)) : 0;
   const wcx = Math.cos(wa), wcz = Math.sin(wa);
   DONE.length = 0; IGN.length = 0;
-  const smokeTick = (g.tickN | 0) % 3 === 0;
+  const smokeTick = (g.tickN | 0) % 3 === 0, fm = mask(g);
   for (const [t, b] of wf.burn) {
     const rain = wx ? wx.rain[wx.cellOf(t)] : 0;
     b.f -= dt * (1 + rain * FIRE.rainDouse);
@@ -194,11 +202,15 @@ function burnStep(g, dt) {
     const x0 = TILE_X[t], z0 = TILE_Z[t];
     for (let d = 0; d < 6; d++) {
       const n = NB[t * 6 + d];
-      if (n < 0 || w.terr[n] !== T.FOREST || wf.burn.has(n)) continue;
+      // firebreaks: only forest burns (grass, fields, burnt and cleared ground stop it), and a road or a river through
+      // the woods stops it too
+      if (n < 0 || w.terr[n] !== T.FOREST || wf.burn.has(n) || w.road[n] || w.river[n]) continue;
       const dx = dxBetween(x0, TILE_X[n]), dz = TILE_Z[n] - z0, len = Math.sqrt(dx * dx + dz * dz) || 1;
       const wind = Math.max(FIRE.windFloor, 1 + FIRE.wind * ws * (dx * wcx + dz * wcz) / len);
       const moist = 1.3 - Math.min(1, Math.max(0, w.moist[n])) * .6;
-      const add = FIRE.spread * b.h * wind * damp * moist * dt;
+      let k = 0;
+      for (let e = 0; e < 6; e++) { const m = NB[n * 6 + e]; if (m >= 0 && fm[m]) k++; }
+      const add = FIRE.spread * b.h * wind * damp * moist * dt / (1 + FIRE.spreadCrowd * Math.max(0, k - 1));
       let h = wf.heat.get(n);
       if (h === undefined) { if (wf.heat.size >= FIRE.maxHeat) continue; h = 0; }
       h += add;
