@@ -33,8 +33,8 @@ the lead pending (no tests, sims, Unity compiles or Play Mode were run in this l
 - Waves: `horde.js` keeps the modes, waves, difficulties, lanes and payouts; with the Mire a wave is
   `wavePoints x multipliers x MIRE.perPoint` creatures (x1.35 on the old boss waves: "a surge"), poured out of the
   ground at the group points over ~2.5 s (`pourGroup`). The live budget is 10x the old body cap (max 150,000).
-- Legacy roster: `rules.blightRoster: 'legacy'` (or `SE_BLIGHT_LEGACY=1`) keeps the old creatures and packs exactly
-  as before (`h.legacy`); the Mire is the default.
+- Legacy roster: `rules.blightRoster: 'legacy'` (or `SE_BLIGHT_LEGACY=1`) kept the old creatures and packs exactly
+  as before (`h.legacy`); the Mire is the default. **Removed 2026-12-19** (see Decisions below).
 - Save: `serializeHorde` appends `mire` (occupied hexes + mass); horde state version 5.
 - Wire: the horde block gets `mf` (base64; layout in `mire.js mireWire`: 9-byte header, then per changed hex varint
   tile delta + u8 mass + u8 meta + u8 pile height), every second snapshot (2.5 Hz), a keyframe every 10th send
@@ -108,8 +108,7 @@ test the creature roster); without it they will need Mire versions (not written:
 - Run: `node tools/mire-bench.mjs --bodies 10000|50000|100000` (targets: horde step p95 <= 4 ms, field <= 32 KB/s);
   `node tools/blight-sim.mjs --mode all`; in Unity: compile, then `HordeBench.Mire(100000, "flow")`, `Measure(10)`
   (>= 30 FPS) and the "pile" / "blast" scenes for the look; a real Survival match on a lane map.
-- Tests: `test/horde-*.test.js` exercise the old roster: run them with `SE_BLIGHT_LEGACY=1` (or set
-  `rules.blightRoster: 'legacy'` in their setup); Mire versions are not written.
+- Tests: `test/horde-*.test.js` run on the Mire only since the old roster's removal (2026-12-19).
 - Cross-lane: the fire lane's wildfire is read from `game.fireMask` (its `isBurning` query, by the byte; polled every
   10 ticks); nothing to do at merge. The fieldworks lane's R22 wire
   (posts are ordinary passable `wire` buildings with hedgehogs) is read as a wire obstacle with no change; finished
@@ -118,7 +117,7 @@ test the creature roster); without it they will need Mire versions (not written:
   `hordeCreatures.js`, `HordeState.cs`, `HordeHud.cs` (texts), `HordeRenderer.cs` (one line),
   `GameBootstrap.Horde.cs`, `GameBootstrap.HordeBench.cs`. No protocol version bump: the new horde fields are optional
   and old clients ignore them.
-- Old roster: kept behind `rules.blightRoster: 'legacy'` / `SE_BLIGHT_LEGACY=1` until sign-off; remove after.
+- Old roster: removed 2026-12-19 after sign-off (see Decisions below).
 
 ## Release notes
 
@@ -130,6 +129,10 @@ test the creature roster); without it they will need Mire versions (not written:
 
 ### Visuals
 - New Mire creature model with run, wade, climb, rise, slump and thrown animations; creatures rise out of the slick as it grows and melt back into it as it shrinks.
+
+## Decisions (2026-12-19)
+
+- The old Blight creatures are gone for good: crawlers, husks, spitters, maulers, broodsacs, leapers, bloaters, screamers and the Colossus no longer appear in any match. Every Blight match is the Mire. Old saves still load: their creatures pour into the Mire.
 
 ## Verification (2026-12-19)
 
@@ -143,3 +146,25 @@ test the creature roster); without it they will need Mire versions (not written:
 - `node tools/mire-bench.mjs` (hollow_vale, 2 AI players, 60 s): horde step p95 1.42 / 1.78 / 1.56 ms and field
   1.0 / 2.35 / 3.28 KB/s at 10k / 50k / 100k (targets 4 ms, 32 KB/s); 100k for 150 s with `--army 20`: p95 1.87 ms,
   1.93 KB/s.
+
+## Legacy roster removal (2026-12-19, user sign-off)
+
+- Server: the creature kinds (only `blight_mire`, `blight_hive`, `blight_heart` remain), packs (merge / split / pile /
+  climb / broodsac / pack growth / wire slow-down), husk infection, the Colossus, per-creature steering, specials and
+  strikes, the flank flow field, `planRoster` and friends, `rules.blightRoster` and `SE_BLIGHT_LEGACY` are removed.
+  Kept: waves, lanes, gates, groups, risings (now Mire-only), hives, the Heart (its surge is now a Mire pour), the
+  soft / hard flow fields, burning ground, trample, kill caps and the bounty. `bossEvery` -> `surgeEvery` / `isSurge`.
+- The flank field was built whenever more than 12 knots were live and nothing read it: Mire matches now skip it.
+- Old saves: `persist.js` drops units of types that left the game; `restoreHorde` pours each saved legacy creature
+  into the Mire (`n x MIRE.perPoint`, within the live cap), turns pending legacy groups into Mire chunks
+  (`rosterBodies x perPoint`), drops boss flags, the broods list and the flank field.
+- `mire.js`: one edit, lines 112-113 (`isMire` no longer reads `h.legacy`).
+- Client: surge texts only in `GameBootstrap.Horde.cs` and `HordeHud.cs`; the Field Guide's creature entry is now "The
+  Blight: the Mire". Not touched: `HordeRenderer.cs`, `HordeRenderer.Packs.cs`, `HordeLit.shader` (trailer edits),
+  the `CreatureKind` enum and the legacy event cases in `GameBootstrap.Horde.cs` / `HordeBench` scenes (dead but
+  harmless; remove with the renderer once the trailer work lands). Not compiled.
+- Tests: legacy-only tests deleted (pack conservation, pack save, wire pace, pack growth, rosters, specials
+  telegraph); damage conservation, trample, burning ground and infection ported to the Mire; an old-roster save load
+  test added. 33 / 33 in the three horde files; full suite 667 pass, 0 fail, 1 skipped.
+- `node tools/mire-bench.mjs --bodies 100000`: horde step p95 1.36 ms (median 0.17), tick p95 1.96 ms, field
+  3.28 KB/s (was 1.56 ms / 3.28 KB/s). `tools/horde-pack-bench.mjs` deleted.

@@ -1,6 +1,6 @@
 # Blight design (zombie modes)
 
-> **2026-12-18: being replaced by the Mire redesign.** One fluid enemy: distinct tar creatures over a tar underlay that merges into one horde mass and splits apart, built for 100,000 at once on a server density field. See [docs/feedback/2026-12-18/PLAN.md](../feedback/2026-12-18/PLAN.md), Workstream K, and the mockups in [blight-mockups/mire/](../feedback/2026-12-18/blight-mockups/mire/). The modes, waves and difficulties below stay; the creature roster and per-creature steering go.
+> **2026-12-19: the Mire has replaced the creature roster** (user sign-off; the roster, its packs, husks and the Colossus are gone from the code, and old saves pour their creatures into the Mire). Earlier note: **2026-12-18: being replaced by the Mire redesign.** One fluid enemy: distinct tar creatures over a tar underlay that merges into one horde mass and splits apart, built for 100,000 at once on a server density field. See [docs/feedback/2026-12-18/PLAN.md](../feedback/2026-12-18/PLAN.md), Workstream K, and the mockups in [blight-mockups/mire/](../feedback/2026-12-18/blight-mockups/mire/). The modes, waves and difficulties below stay; the creature roster and per-creature steering go.
 
 2026-12-12, blight agent. User: "Balance out and improve the zombie modes." Inventory in [CATALOG.md](CATALOG.md),
 numbers in [BALANCE.md](BALANCE.md). This file is also the **contract** between the blight subagents (§7).
@@ -50,6 +50,8 @@ its share of burrows), not just thicker waves.
 
 ## 3. Creature roles and counters
 
+> **Historical (2026-12-19):** the creature roster described in this section (crawlers, husks, spitters, maulers, broodsacs, leapers, bloaters, screamers, the Colossus), its packs, husk infection and per-creature steering were removed when the Mire replaced it. The Blight is now only the Mire (`server/sim/mire.js`) plus the nests (hives, the Heart). Kept for the record.
+
 | Creature | Role | Behaviour | Telegraph | Counter |
 |---|---|---|---|---|
 | Crawler | swarm | fastest, hunts troops; **piles against walls and climbs over** once 3 are stuck there (1.4 s climb) | chittering pile at the wall | machine guns, mortars, tank coax; walls only delay |
@@ -65,6 +67,8 @@ its share of burrows), not just thicker waves.
 | **Heart** | Purge objective | shielded while hives live; spawns Colossi at low health | – | burn the hives first |
 
 ## 4. Behaviour (hordeCreatures.js)
+
+> **Historical (2026-12-19):** the creature roster described in this section (per-creature steering; the flow fields remain, now feeding the Mire) (crawlers, husks, spitters, maulers, broodsacs, leapers, bloaters, screamers, the Colossus), its packs, husk infection and per-creature steering were removed when the Mire replaced it. The Blight is now only the Mire (`server/sim/mire.js`) plus the nests (hives, the Heart). Kept for the record.
 
 - **Surge**: groups gather near their spawn for a moment then move as one body; each wave picks 1-3 approach lanes so
   it hits as a wall of flesh rather than a trickle. A creature near the front stops walking in a line: it fans out.

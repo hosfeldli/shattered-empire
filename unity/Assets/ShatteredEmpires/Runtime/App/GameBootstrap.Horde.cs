@@ -177,10 +177,10 @@ namespace SE.Runtime.App
                     if (via.Length == 0) via = s.LaneNames(HordeState.LaneNext);
                     // the Mire has no bosses: every fifth wave is a surge (a third more of them, all at once)
                     bool fifth = s.WaveNo % 5 == 0;
-                    string big = s.IsMire ? "A surge: the Mire comes all at once." : "A Colossus walks with them.";
+                    string big = "A surge: the Mire comes all at once.";
                     string sub = fifth ? big : s.WaveNo == 1 ? "They are coming. Hold the line." : $"{s.Total} of them. Hold the line.";
-                    if (via.Length > 0) sub = fifth ? (s.IsMire ? $"A surge comes through {via}." : $"A Colossus comes through {via}.") : $"{s.Total} of them, through {via}.";
-                    hordeHud?.Announce(s.FinalWave > 0 ? $"WAVE {s.WaveNo} / {s.FinalWave}" : $"WAVE {s.WaveNo}", sub, new Color(.92f, .28f, .2f), time, fifth ? (s.IsMire ? "SURGE" : "BOSS WAVE") : "THE BLIGHT ATTACKS");
+                    if (via.Length > 0) sub = fifth ? $"A surge comes through {via}." : $"{s.Total} of them, through {via}.";
+                    hordeHud?.Announce(s.FinalWave > 0 ? $"WAVE {s.WaveNo} / {s.FinalWave}" : $"WAVE {s.WaveNo}", sub, new Color(.92f, .28f, .2f), time, fifth ? "SURGE" : "THE BLIGHT ATTACKS");
                 }
             }
             else if (s.Phase == HordeState.Breather && hordePhase == HordeState.Wave)
