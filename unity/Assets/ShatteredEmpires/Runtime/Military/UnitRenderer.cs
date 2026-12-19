@@ -268,8 +268,14 @@ namespace SE.Runtime.Military
         static Detail Torso(string type) => type switch
         {
             "engineer" => Detail.Engineer, "militia" => Detail.Militia, "special_forces" => Detail.Special, "exo_infantry" => Detail.Exo,
-            "anti_armor" => Detail.AntiArmor, "mortar_team" => Detail.MortarCrew, "flame_squad" => Detail.Flamer, _ => Detail.Rifle
+            "anti_armor" => Detail.AntiArmor, "mortar_team" => Detail.MortarCrew, _ => Detail.Rifle
         };
+
+        /// <summary>
+        /// R47 (2026-12-18): a rifle squad's Flamethrowers line turns its first 1 / 2 / 3 men into flame troopers (fuel
+        /// tanks and projector; equipment bits 2-3, server baseMenuDefs.js KIT_FLAME_SHIFT); everyone else keeps his torso.
+        /// </summary>
+        static Detail ManTorso(Detail torso, int equipment, int man) => torso == Detail.Rifle && man < ((equipment >> KitFlameShift) & 3) ? Detail.Flamer : torso;
 
         /// <summary>A shot seen in the combat stream: the shooter keeps facing its target for a while.</summary>
         public void NoteShot(int shooter, int target, float time, Vector2? point = null)
@@ -1011,7 +1017,7 @@ namespace SE.Runtime.Military
                     pose == PoseKneel || pose == PoseDeploy, dt, time, ref gait);
                 if (level == 2)
                 {
-                    AddFigure(torsoOf[slot], foot, figureFacing, scale, body, rigStride, Mathf.Max(spread[slot], stand * .6f),
+                    AddFigure(ManTorso(torsoOf[slot], equipment, f), foot, figureFacing, scale, body, rigStride, Mathf.Max(spread[slot], stand * .6f),
                         rigPhase, shotAge, equipment, view, assisting, reloadCycle, seed, pose, poseTime, gait, slot * MaxFigures + f, hitAge);
                     if (mortar && f == 0 && setup < .15f)
                     {
@@ -1025,7 +1031,7 @@ namespace SE.Runtime.Military
                     // too small for helmets and shoulders to read: the simple figure carries the team colour itself
                 {
                     AddSimpleFigure(model, foot, figureFacing + j * 0.1f, scale, SimpleFigureColor(body, figureTeam), gait);
-                    SimpleKit(foot, figureFacing + j * 0.1f, scale, equipment, torsoOf[slot]);   // UnitRenderer.UpgradeKit.cs
+                    SimpleKit(foot, figureFacing + j * 0.1f, scale, equipment, ManTorso(torsoOf[slot], equipment, f));   // UnitRenderer.UpgradeKit.cs
                 }
             }
             }   // fixed (trail)
@@ -1272,7 +1278,7 @@ namespace SE.Runtime.Military
             AddTeamGear(role, figure, frame, frameB, weight, upper);   // helmet and shoulders in the team colour
             if (!kit) return;   // lying down: the worn kit plates follow a standing torso, so they are left off
             if ((equipment & (KitArmour | KitCamo)) != 0) RiggedKit(role, at, rot, scale * height, build, kitDrop, kitForward, kitLean, equipment, seed);   // UnitRenderer.UpgradeKit.cs
-            if ((equipment & (32 | 64 | 128 | 256)) == 0) return;
+            if ((equipment & (32 | 64 | 128 | 256 | KitDig)) == 0) return;
             // barracks kit, worn on the torso (offsets in model units, ~1.02 tall)
             float s = scale * height;
             var kitTint = new float4(.20f, .22f, .17f, 0);
@@ -1288,6 +1294,12 @@ namespace SE.Runtime.Military
             if ((equipment & 32) != 0)    // grenades clipped to the belt front
                 for (int g = -1; g <= 1; g += 2)
                     batches[(int)Model.Plate].Add(InstanceData.TRS(P(g * .07f, .515f, .118f), torsoRot, new float3(.036f, .046f, .036f) * s, new float4(.26f, .30f, .20f, 0)));
+            if ((equipment & KitDig) != 0 && Trait(seed, 11) < .7f)   // R49 Entrenching Tools: a folding spade strapped to the pack
+            {
+                var spade = math.mul(torsoRot, quaternion.RotateZ(-.35f));
+                batches[(int)Model.Plate].Add(InstanceData.TRS(P(-.05f, .64f, -.226f), spade, new float3(.026f, .3f, .026f) * s, new float4(.34f, .27f, .17f, 0)));
+                batches[(int)Model.Plate].Add(InstanceData.TRS(P(-.1f, .5f, -.228f), spade, new float3(.085f, .1f, .018f) * s, new float4(.28f, .30f, .26f, 0)));
+            }
             if ((equipment & 64) != 0 && (role == 0 || role == 2 || role == 3) && Trait(seed, 10) < .5f)   // a disposable rocket strapped across the back of the pack
                 batches[(int)Model.Plate].Add(InstanceData.TRS(P(.03f, .69f, -.222f), math.mul(torsoRot, quaternion.RotateZ(.55f)), new float3(.048f, .56f, .048f) * s, new float4(.30f, .33f, .24f, 0)));
             // the marksman's long scope is not drawn on the rig: the modelled carbine already carries an optic, and a box on
@@ -1315,6 +1327,8 @@ namespace SE.Runtime.Military
 
         /// <summary>Both tanks are drawn this much larger than true scale (2026-11-20 tank pass; the server hitbox is unchanged).</summary>
         const float TankVisualScale = 1.25f;
+        /// <summary>R38 (2026-12-18): the AA gun carrier is drawn 18% larger than the shared truck chassis (about 7.3 m long, 4 m to the radar), so it reads as a heavy weapon beside the tanks (1.25).</summary>
+        const float AirDefenseScale = 1.18f;
 
         /// <summary>
         /// Colour of a tank's trim meshes: the team colour, lifted so it reads on the hull; the autonomous tank's trim
@@ -1344,6 +1358,7 @@ namespace SE.Runtime.Military
                 Kind.Launcher => Detail.RocketTruck, Kind.AirDefense => Detail.AirDefense, _ => Detail.FieldGun
             };
             if (kind == Kind.AutoTank) scale *= 1.12f;
+            if (kind == Kind.AirDefense) scale *= AirDefenseScale;   // R38: the rebuilt AA gun carrier, sized against the tanks
             if (kind == Kind.Buggy || kind == Kind.FieldGun) scale *= .84f;
             var paint = new float4(body.xyz * 1.2f + .012f, 0);   // Paint already carries the team tint and the lift (no big additive grey: it washed red to salmon)
             // True proportions: the tracked hull models are drawn 64% as wide and 12% longer than built, so a
@@ -1380,14 +1395,14 @@ namespace SE.Runtime.Military
                 }
             }
             int axles = tracked ? 5 : kind == Kind.Apc ? 4 : kind == Kind.Truck || kind == Kind.Launcher || kind == Kind.AirDefense ? 3 : 2;
-            float axleWidth = tracked ? .432f : kind == Kind.Buggy ? .239f : kind == Kind.Apc ? .30f : kind == Kind.ArmoredCar ? CarTrack : .277f;
+            float axleWidth = tracked ? .432f : kind == Kind.Buggy ? .239f : kind == Kind.Apc ? .30f : kind == Kind.ArmoredCar ? CarTrack : kind == Kind.Launcher ? LauncherTrack : .277f;
             // the gun truck rides big off-road tyres (the shared wheel at 1.15x) under its fender arches
             bool gunTruck = kind == Kind.ArmoredCar;
             float wheelScale = gunTruck ? CarWheelScale : 1f;
             for (int side = -1; side <= 1; side += 2)
                 for (int a = 0; a < axles; a++)
                 {
-                    float z = gunTruck ? (a == 0 ? -CarAxle : CarAxle) : Mathf.Lerp(-.38f, .36f, (float)a / (axles - 1));
+                    float z = gunTruck ? (a == 0 ? -CarAxle : CarAxle) : kind == Kind.Launcher ? LauncherAxles[a] : Mathf.Lerp(-.38f, .36f, (float)a / (axles - 1));
                     float sx = p.x + (side * axleWidth * prop.x * cs + z * prop.z * sn) * scale;
                     float sz = p.z + (-side * axleWidth * prop.x * sn + z * prop.z * cs) * scale;
                     float response = Mathf.Clamp((view.GroundHeight(sx, sz) - p.y) / scale, -.027f, .027f);
@@ -1597,7 +1612,7 @@ namespace SE.Runtime.Military
         void AddAircraft(Kind kind, int slot, int id, float3 p, int level, bool close, float time, float4 body, float altitude)
         {
             float phase = (id * 0.6180339f) % 1f * 6.283f;
-            float alt = kind == Kind.Heli ? 0.75f : kind == Kind.Fighter ? 2.0f : kind == Kind.Bomber ? 2.6f : 1.0f;
+            float alt = kind == Kind.Heli ? 1.25f : kind == Kind.Fighter ? 2.1f : kind == Kind.Bomber ? 3.4f : 1.5f;   // R33: the server cruise heights (fallback only)
             if (altitude >= 0) alt = altitude;
             float a = phase + time * 1.6f;
             float heading = airH[slot];
@@ -1608,6 +1623,14 @@ namespace SE.Runtime.Military
             // brake, jets pitch down into a gun or bombing run and up as they climb out
             float pitch = AirPitch(slot, kind) * flightBlend;
             var pos = p + new float3(0, alt + HoverBob(slot, kind, time, phase) * flightBlend, 0);
+            if (kind == Kind.Drone && slot < strikeDrone.Length && strikeDrone[slot])
+            {
+                // R31 (2026-12-18): one-way drones weave in their swarm (a per-drone phase, boids-like flutter across the
+                // track and a little in height), easing out as they dive onto the target
+                float weave = .055f * flightBlend * math.saturate((alt - .15f) / .5f);
+                pos += new float3(math.cos(heading), 0, -math.sin(heading)) * (math.sin(time * 2.7f + phase * 3f) * weave)
+                    + new float3(0, math.sin(time * 3.4f + phase * 5f) * weave * .4f, 0);
+            }
             var rot = quaternion.EulerZXY(pitch, MapSpace.Yaw(heading), -bank);   // map heading into Unity space; mirroring flips the roll
             // motion pass (docs/art/MOTION.md): aircraft were drawn ~1.3-1.4x true size beside the ground units (a fighter
             // spanned two tank lengths); trimmed toward true scale, the helicopter least (its rotor disc carries it)

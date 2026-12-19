@@ -25,6 +25,22 @@ namespace SE.Runtime.Cities
         /// <summary>A strategic missile left silo `id` now: open its doors, and close them once the launch has passed.</summary>
         public void SiloLaunched(int id) => siloLaunchAt[id] = Time.time;
 
+        /// <summary>
+        /// R18: the top of silo <paramref name="id"/>'s launch shaft (map space), at the door line: the shaft sits off the
+        /// building centre (local -.10, -.17) on the building datum, not on the terrain sampled at the centre, so a missile
+        /// launched from the centre came up through the concrete beside the shaft. False when the silo is not known.
+        /// </summary>
+        public bool TrySiloShaftTop(int id, out float3 top)
+        {
+            top = default;
+            if (!structures.Buildings.TryGetValue(id, out var b) || b.Type != "missile_silo" || !b.HasPosition) return false;
+            float facing = b.HasYaw ? b.Yaw : 0f, y = BuildingDatum(b.X, b.Z, facing);
+            math.sincos(facing, out float sn, out float cs);
+            const float lx = -.10f, lz = -.17f;
+            top = new float3(b.X + lx * cs + lz * sn, y + .05f, b.Z - lx * sn + lz * cs);
+            return true;
+        }
+
         /// <summary>How far the doors stand open (0 shut, 1 open) this long after a launch (negative: no launch).</summary>
         public static float SiloDoorOpen(float since)
         {

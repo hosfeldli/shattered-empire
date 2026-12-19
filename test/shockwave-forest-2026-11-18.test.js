@@ -9,7 +9,10 @@ const { ActionGame } = await import('../server/sim/actionGame.js');
 const { T, W } = await import('../server/sim/constants.js');
 const { disk } = await import('../server/sim/hex.js');
 const { TILE_X, TILE_Z } = await import('../server/sim/actionNavigation.js');
-const { SHOCK, blastForest, shockField, worldHeightAt } = await import('../server/sim/shockwave.js');
+const { SHOCK, blastForest: startBlast, shockField, worldHeightAt } = await import('../server/sim/shockwave.js');
+const { wildfireStep } = await import('../server/sim/wildfire.js');
+// R15 (feedback 2026-12-18): the front rolls outward and fells the forest as it passes; let it run its course
+function blastForest(g, x, z) { const n = startBlast(g, x, z); g.time = (g.time || 0) + SHOCK.dur + SHOCK.durScale + 1; wildfireStep(g, 0); return n; }
 const { launchStrategic } = await import('../server/sim/actionCombat.js');
 const { serializeGame, restoreGame } = await import('../server/sim/persist.js');
 

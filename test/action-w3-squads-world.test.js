@@ -25,7 +25,7 @@ const run = (g, n) => { for (let i = 0; i < n; i++) { g.tick(); g.outbox.length 
 // ------------------------------------------------------------------ squads
 test('squads field more men; maxHp = men x HP per man; the snapshot carries the living men (extra[8])', () => {
   // 2026-11-18: exo_infantry is a vehicle (IFV) now; rifle HP per man 14 -> 9 (numbers below scaled to keep each case's men)
-  assert.deepEqual(SQUAD_MEN, { rifle_squad: 12, militia: 10, special_forces: 8, anti_armor: 5, mortar_team: 4, engineer: 1, flame_squad: 6 });
+  assert.deepEqual(SQUAD_MEN, { rifle_squad: 12, militia: 10, special_forces: 8, anti_armor: 5, mortar_team: 4, engineer: 1 });
   assert.equal(ACTION_UNITS.rifle_squad.hp, 12 * 9);
   assert.equal(ACTION_UNITS.mortar_team.hp, 120);
   const g = create(), s = g.sites[0];
@@ -302,6 +302,6 @@ test('missile defense: saturation beats it (one shot per interceptor per cooldow
   g2.rng = () => 0;
   const battery = g2.spawn(g2.civs[1], 'missile_battery', { x: f2.x + 1, z: f2.z }, .3);
   g2.bombard(battery, p2);
-  const round = [...g2.projectiles.values()].find((p) => p.weapon === 'missile');
+  const round = [...g2.projectiles.values()].find((p) => p.weapon === 'himars');   // R30: was 'missile'
   assert.ok(round?.mint, 'missile battery round intercepted');
 });

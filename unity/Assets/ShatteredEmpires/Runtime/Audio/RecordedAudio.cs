@@ -67,6 +67,9 @@ namespace SE.Runtime.Audio
             // the Warthog's rotary cannon: a recording if one is added, otherwise synthesized (AudioSynth.GunRun)
             Shot("gun_run", "gun_run_01", "gun_run_02");
             if (!Shots.ContainsKey("gun_run")) Shots["gun_run"] = new[] { AudioSynth.GunRun(0), AudioSynth.GunRun(1) };
+            // R29 (2026-12-18): an incoming shell's whistle: a recording if one is added, otherwise synthesized
+            Shot("whistle", "whistle_01", "whistle_02");
+            if (!Shots.ContainsKey("whistle")) Shots["whistle"] = new[] { AudioSynth.ShellWhistle(0), AudioSynth.ShellWhistle(1) };
             Shot("pickup", "pickup_01"); Shot("energy", "energy_01");
             Shot("siren", "siren_01"); Shot("distant_blast", "distant_blast");
             Shot("collapse", "debris_01", "debris_02", "rumble_02");

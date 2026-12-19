@@ -13,7 +13,7 @@ import { TargetIndex } from './targetIndex.js';
 import { baseStreets, buildActionMap, denseWire, markDenseForest } from './actionMap.js';
 import { deployLine, moveGroup, ownedUnits, reachQuery, STANCES, stanceOf, stopUnit, unitMotion } from './actionOrders.js';
 import { actionCombat, bombard, canEngage } from './actionCombat.js';
-import { airWire, patrolCommand, returnToBase } from './actionAir.js';
+import { airWire, patrolCommand, returnToBase, airAttack, areaPatrol } from './actionAir.js';
 import {
   addFacility, advanceBase, armyCapacity, cancelTraining, connectSiteRoads, construct, constructDefense, cancelConstruction, cancelProject, demolish, establish, fortifyBase, headquarters,
   missileCommand, openSlots, productionStep, repairFacility, startUpgrade, cancelUpgrade, train, trenchLine, trenchRoadMask, useAbility,
@@ -145,6 +145,8 @@ export class ActionGame extends Game {
     this.defs.MAP_STYLE = mapStyleOf(this.mapGen);
     // a Blight lane map (mapCatalog hordeOnly: no symmetry, lanes) is only ever played against the Blight
     this.scenario = this.world.mapDef?.hordeOnly ? 'horde' : VALID_SCENARIOS.has(options.objective) ? options.objective : 'domination';
+    // R45 (2026-12-18): strategic missiles hurt own and allied forces outside Blight; the client's targeting circle warns
+    Object.defineProperty(this.defs, 'MISSILE_FRIENDLY_FIRE', { enumerable: true, configurable: true, get: () => this.scenario !== 'horde' });
     this.tutorial = !!options.tutorial;
     this.tutorialSite = 0;
     // a hand-authored map fixes the teams it was drawn for (mapCatalog.js); 'random' is procedural
@@ -1084,9 +1086,11 @@ export class ActionGame extends Game {
       case 'airMission': {
         const air = group.filter((u) => ACTION_UNITS[u.type].air);
         if (!air.length) return { error: 'Select aircraft.', code: 'no_aircraft' };
-        if (cmd.mission === 'return') { for (const u of air) this.returnAircraft(u); return {}; }
+        // R14 (2026-12-18): {mission:'return', base?} lands at the clicked own airfield / headquarters when it can take them
+        if (cmd.mission === 'return') { for (const u of air) returnToBase(this, u, null, Number.isInteger(cmd.base) ? cmd.base : 0); return { returning: air.length }; }
+        if (cmd.mission === 'attack') return airAttack(this, civ, air, cmd, p);
         if (!p || !['patrol', 'scout', 'strike', 'intercept', 'support'].includes(cmd.mission)) return { error: 'Choose a flight objective.', code: 'no_point' };
-        if (cmd.mission === 'patrol') return patrolCommand(this, civ, group, { points: [p] });
+        if (cmd.mission === 'patrol') return Number(cmd.radius) > 0 ? areaPatrol(this, civ, group, p, Number(cmd.radius)) : patrolCommand(this, civ, group, { points: [p] });
         let dispatched = 0;
         for (const u of air) {
           const d = ACTION_UNITS[u.type];
@@ -1094,12 +1098,13 @@ export class ActionGame extends Game {
           const result = moveGroup(this, [u], p, { mode: 'assault' });
           if (result.error) continue;
           u.airOrder = { kind: cmd.mission, point: p, phase: 0 };
+          u.attack = null; u.run = null;
           dispatched++;
         }
         return dispatched ? { dispatched } : { error: 'Selected aircraft cannot perform that mission.', code: 'cannot_engage' };
       }
       case 'upgradeBuilding': return upgradeBuilding(this, civ, cmd.id);
-      case 'unitUpgrade': return unitUpgrade(this, civ, cmd.id ?? cmd.building, cmd.unit ?? cmd.type);
+      case 'unitUpgrade': return unitUpgrade(this, civ, cmd.id ?? cmd.building, cmd.unit ?? cmd.type, cmd.line ?? 0);   // R49: line 0-3
       case 'engineerUpgrade': return engineerUpgrade(this, civ, site);
       case 'centreTurret': return centreTurret(this, civ, site);
       case 'perimeterUpgrade': return perimeterUpgrade(this, civ, cmd.id ?? cmd.building, cmd.path);
@@ -1510,7 +1515,7 @@ export class ActionGame extends Game {
         ...(own ? { c: b.site, s: 1, ...(ACTION_BUILDINGS[b.type].trains ? productionWire(this, b) : { q: [], tr: 0 }),
           wk: p ? [p.kind === 'repair' ? 'r' : 'u', round((1 - p.left / p.total) * 100, 1)] : undefined, project: p?.kind,
           mi: b.missiles, rp: b.repeat, rg: b.rallyGroup, ra: b.rally ? [round(b.rally.x), round(b.rally.z), b.rallyMode === 'move' ? 0 : 1] : undefined, rc: 0,   // 2026-11-20: no repair buttons (engineers repair automatically)
-          ug: b.ug, rs: b.upg ? [b.upg.kind, b.upg.key, b.upg.level, round((1 - b.upg.left / b.upg.total) * 100, 1)] : undefined, qo: b.order?.length ? b.order.slice(0, 20) : undefined,
+          ug: b.ug, rs: b.upg ? [b.upg.kind, b.upg.key, b.upg.level, round((1 - b.upg.left / b.upg.total) * 100, 1), b.upg.line | 0] : undefined, qo: b.order?.length ? b.order.slice(0, 20) : undefined,
           // W4 garrison: occupant unit ids in entry order (the first def.firingSlots fire) and the exit rally point
           gar: garrisonWire(this, b), ge: b.exitRally ? [round(b.exitRally.x), round(b.exitRally.z)] : undefined } : {}) });
     }

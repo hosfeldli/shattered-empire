@@ -68,20 +68,23 @@ namespace SE.Runtime.Effects
             if (flightCount >= flights.Length) return;
             bool strategic = weapon == "warhead" && duration > 3;
             float distance = math.distance(from, to);
-            bool missile = weapon == "missile";
+            // R30 (2026-12-18): the HIMARS-style battery's rocket ("himars") flies a missile's climb-and-dive, lofted far higher
+            bool himars = weapon == "himars", missile = weapon == "missile" || himars;
             flights[flightCount++] = new Flight {
                 From = from, To = to, Last = from, Duration = math.max(.05f, duration),
                 Grenade = weapon == "grenade",
                 Small = weapon == "grenade" || weapon == "at_rocket",
-                // a missile battery round climbs out, cruises and dives (MissileHeight); a strategic missile lofts high
-                Arc = weapon == "grenade" ? .06f + distance * .22f : strategic ? math.min(13, distance * .48f) : missile ? math.min(4.2f, .9f + distance * .36f) : weapon == "mortar" || weapon == "howitzer" ? math.min(3.4f, distance * .27f) : weapon == "bombs" ? .20f : .03f,
-                Rocket = weapon == "warhead" || weapon == "missile" || weapon == "rockets" || weapon == "aam" || weapon == "drone_strike" || weapon == "at_rocket",
+                // a missile battery round climbs out, cruises and dives (MissileHeight); a strategic missile lofts high.
+                // R29 (2026-12-18): indirect fire flies a true parabola (FlightPosition) whose apex grows with range: the mortar
+                // a steep high-angle lob (~.6 x range), the howitzer a long arc (~.36 x range)
+                Arc = weapon == "grenade" ? .06f + distance * .22f : strategic ? math.min(13, distance * .48f) : himars ? math.min(7.5f, 2.4f + distance * .62f) : missile ? math.min(4.2f, .9f + distance * .36f) : weapon == "mortar" ? math.min(5f, .4f + distance * .6f) : weapon == "howitzer" ? math.min(4.4f, .3f + distance * .36f) : weapon == "bombs" ? .20f : .03f,
+                Rocket = weapon == "warhead" || missile || weapon == "rockets" || weapon == "aam" || weapon == "drone_strike" || weapon == "at_rocket",
                 Strategic = strategic,
                 Warhead = weapon == "warhead",
                 Missile = missile, KillAt = -1,
                 Shell = (byte)(weapon == "mortar" ? 1 : weapon == "howitzer" ? (emplacement ? 3 : 2) : 0),
             };
-            if (strategic || missile) MissileLaunch(from, to, strategic ? 1f : .6f, strategic);
+            if (strategic || missile) MissileLaunch(from, to, strategic ? 1f : himars ? .85f : .6f, strategic);
         }
 
         void UpdateFlights(float dt)
@@ -105,6 +108,7 @@ namespace SE.Runtime.Effects
                 }
                 float t = math.saturate(f.Age / f.Duration);
                 float3 p = FlightPosition(f, t);
+                if (f.Strategic && !f.Interceptor) p = ClampStrategic(f, t, p);   // R18: never under the terrain along the arc
                 var step = p - f.Last;
                 var heading = math.normalizesafe(step, new float3(0, 0, 1));
                 if (f.Missile || f.Strategic || f.Interceptor)
@@ -233,6 +237,53 @@ namespace SE.Runtime.Effects
             emitDelay = 0f;
         }
         float TracerLength(bool heavy) => (heavy ? .26f : .2f) * math.clamp(math.sqrt(ViewDistance / 6f), 1f, 2.6f);
+
+        /// <summary>
+        /// R24 (feedback 2026-12-18): one server round of a bunker MG stream (12 rounds .2 s apart, server def.burst) drawn as
+        /// MgStreamRounds rounds spread over `window` seconds, so the stream reads as continuous fire: every third round
+        /// (counted across the burst by `round`, the event's bu) is a heavy tracer, every round flickers at the embrasure,
+        /// throws a brass case out sideways and may kick dust where it lands; a little dust rises from the embrasure lip.
+        /// Pooled particles only (no allocation).
+        /// </summary>
+        public const int MgStreamRounds = 4;
+        public void MgStream(float3 from, float3 target, int round, float window, float groundY, float muzzleGroundY)
+        {
+            var d = target - from;
+            float len = math.length(d);
+            if (len < .08f) return;
+            var dir = d / len;
+            var side = math.normalizesafe(new float3(dir.z, 0, -dir.x));
+            ShotsPresented += MgStreamRounds;
+            AddHeat(from, .012f * MgStreamRounds);
+            float speed = 15f, width = TracerWidth(true), length = TracerLength(true);
+            for (int k = 0; k < MgStreamRounds; k++)
+            {
+                emitDelay = window * k / MgStreamRounds + R() * .012f;
+                int n = math.max(0, round - 1) * MgStreamRounds + k;
+                var to = target + side * (R() - .5f) * .16f + new float3(0, (R() - .5f) * .035f, 0);
+                var rd = math.normalizesafe(to - from);
+                float flight = math.length(to - from) / speed;
+                Emit(from + rd * .015f, float3.zero, .013f + R() * .004f, 0, .03f, new float3(1f, .86f, .5f), new float3(1f, .45f, .12f), .95f, true, 1.6f, 0, 0, Streak, rd * .06f);
+                if (n % 3 == 0)
+                    Emit(from, rd * speed, width, 0, flight, new float3(1f, .78f, .42f), new float3(1f, .55f, .2f), .95f, true, 2.6f, 0, 0, Streak, rd * length);
+                // brass: a small bright case thrown out to the side, falling
+                Emit(from - dir * .02f + side * .012f, side * (.22f + R() * .18f) + new float3(0, .28f + R() * .2f, 0) - dir * .05f, .0045f, 0, .32f + R() * .12f,
+                    new float3(.95f, .78f, .38f), new float3(.6f, .45f, .2f), .9f, false, .4f, .6f, -3.2f);
+                if (R() < .45f)
+                {
+                    float delay = emitDelay;
+                    emitDelay += flight;
+                    Emit(new float3(to.x, groundY + .006f, to.z), new float3((R() - .5f) * .08f, .2f + R() * .2f, (R() - .5f) * .08f), .014f, .05f, .4f + R() * .3f,
+                        new float3(.52f, .46f, .36f), new float3(.62f, .58f, .5f), .55f, false, 0, 2.2f, -.6f);
+                    emitDelay = delay;
+                }
+            }
+            // the muzzle blast kicks dust off the embrasure lip (one soft puff per server round)
+            emitDelay = R() * window;
+            Emit(new float3(from.x + dir.x * .03f, muzzleGroundY + .02f, from.z + dir.z * .03f), new float3(dir.x * .12f, .06f + R() * .05f, dir.z * .12f), .03f, .07f, .5f + R() * .3f,
+                new float3(.55f, .5f, .42f), new float3(.66f, .62f, .55f), .35f, false, 0, 2.4f, .05f);
+            emitDelay = 0f;
+        }
 
         public void Impact(float3 p, float scale, int biome, bool armor = false)
         {

@@ -17,6 +17,7 @@
 //     had consumed, so a cancel is a true undo.
 import { ACTION_BUILDINGS, ACTION_RESOURCES, ACTION_UNITS, PRODUCTION, trainsAt } from './actionDefinitions.js';
 import { stampUnit } from './actionUnitUpgrades.js';
+import { itemCapacity } from './droneSwarm.js';
 //
 // 2026-11-20 (Ticket 1 "still missing" / Ticket 3, BASE_MENU_REWORK.md §2): items are produced in the order they were
 // queued. b.order lists every queued item's unit type in queue order (the per-type queues keep their counts, payment
@@ -61,7 +62,7 @@ export function productionQueues(b, game) {
         b.queues.push(q);
         q.work = Math.max(0, Math.min(def.time, def.time * (1 - (item.left || 0) / (item.total || def.time))));
         for (const k of ACTION_RESOURCES) q.paid[k] = def.cost[k] || 0;
-        q.reserved = def.capacity;
+        q.reserved = itemCapacity(def);
         q.ready = q.work >= def.time;
         q.state = 'producing';
       } else if (civ) for (const k of ACTION_RESOURCES) civ.res[k] += def.cost[k] || 0;
@@ -121,12 +122,13 @@ export function aiArmyLimit(game, civ, cap = armyCapacity(game, civ)) {
 
 export function armyCapacity(game, civ) {
   let used = 0, reserved = 0, pending = 0;
-  for (const u of game.units.values()) if (u.owner === civ.id && !u.auto) used += ACTION_UNITS[u.type].capacity;   // base engineers are free
+  // base engineers are free (R46: by type as well, so an engineer that lost its auto flag never counts either)
+  for (const u of game.units.values()) if (u.owner === civ.id && !u.auto && !ACTION_UNITS[u.type].auto) used += ACTION_UNITS[u.type].capacity;
   for (const b of game.buildings.values()) {
     if (b.owner !== civ.id || !b.done) continue;
     for (const q of productionQueues(b, game)) {
       reserved += q.reserved;
-      pending += (q.count - (q.reserved ? 1 : 0)) * ACTION_UNITS[q.unit].capacity;
+      pending += (q.count - (q.reserved ? 1 : 0)) * itemCapacity(ACTION_UNITS[q.unit]);   // R31: a flight of drones
     }
   }
   // Era capacities sized for large combined-arms battles.
@@ -172,7 +174,7 @@ export function train(game, civ, ids, type, count, perBuilding = false, priority
   // advisory only: the queue waits for these instead of refusing
   const cap = armyCapacity(game, civ), short = [];
   if (!ACTION_RESOURCES.every((k) => civ.res[k] > 0 || !(def.cost[k] > 0))) short.push('resources');
-  if (cap.limit - cap.used - cap.reserved < def.capacity) short.push('capacity');
+  if (cap.limit - cap.used - cap.reserved < itemCapacity(def)) short.push('capacity');
   return { reply: { t: 'ack', training: { queued, reason, ...(short.length && { waiting: short }) } } };
 }
 
@@ -315,6 +317,12 @@ function deliver(game, civ, b, q) {
   q.state = q.count > 0 ? 'waiting' : 'idle';
   game.reinforce(b, u);
   game.emerge(b, u);
+  // R31: a flight of one-way drones leaves together (def.batch; the item paid and reserved for the whole flight)
+  for (let k = (ACTION_UNITS[q.unit].batch || 1) - 1; k > 0; k--) {
+    const v = game.spawn(civ, q.unit, b, 1.2, true);
+    if (!v) break;
+    stampUnit(game, v, b); game.reinforce(b, v); game.emerge(b, v);
+  }
   return true;
 }
 
@@ -342,8 +350,8 @@ function advance(game, civ, b, q, share) {
   }
   if (w <= EPS) { q.state = 'resources'; return 0; }
   if (!q.reserved) {
-    if (!reserve(game, civ, def.capacity)) { q.state = 'capacity'; return 0; }
-    q.reserved = def.capacity;
+    if (!reserve(game, civ, itemCapacity(def))) { q.state = 'capacity'; return 0; }
+    q.reserved = itemCapacity(def);
   }
   q.work += w;
   const done = q.work >= total - 1e-7;

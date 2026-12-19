@@ -75,7 +75,7 @@ test('trench cover is directional, weaker for vehicles, and indirect fire still 
   assert.ok(coverAt(g, tk, north(s, 3), false) < front / 2, 'a tank in a trench gets little of it');
 });
 
-test('a shell on six squads in a trench hits all six, and degrades the trench', () => {
+test('a shell on six squads in a trench hits all six, and the trench itself cannot be destroyed (R17)', () => {
   const g = sandbox();
   const s = spot(g, 2);
   g.command(0, { c: 'trenchPlan', points: [s], commit: true });
@@ -86,7 +86,7 @@ test('a shell on six squads in a trench hits all six, and degrades the trench', 
   const hp0 = new Map(us.map((u) => [u.id, u.hp]));
   g.areaImpactForTest(1, s, 'howitzer');
   assert.equal(us.filter((u) => !g.units.has(u.id) || g.units.get(u.id).hp < hp0.get(u.id)).length, 6, 'every squad in the stack takes the blast');
-  assert.ok(!g.fieldworks.has(s) || g.fieldworks.get(s).hp < 100, 'the trench is damaged');
+  assert.ok(g.fieldworks.has(s) && g.fieldworks.get(s).hp === 100, 'the trench is untouched (R17: trenches cannot be destroyed)');
 });
 
 test('no trenches on buildings or city districts; growth removes them; borders alone do not', () => {

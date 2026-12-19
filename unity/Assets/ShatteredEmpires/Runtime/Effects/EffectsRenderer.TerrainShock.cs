@@ -228,6 +228,16 @@ namespace SE.Runtime.Effects
                             o * (speed * (.25f + R() * .15f)) + new float3(0, .12f + R() * .15f, 0) * s.Scale,
                             (.22f + .3f * e) * s.Scale, .45f * s.Scale, 2.0f + R() * 1.4f,
                             new float3(.55f + g, .50f + g, .42f + g), new float3(.66f, .63f, .58f), .42f * math.min(1f, e * 1.4f), false, 0, 1.3f, .03f);
+                        // R15 (feedback 2026-12-18): the rolling dust torus. A thick, ground-hugging billow just behind the front
+                        // that rolls forward and curls up as it goes, lit orange by the fireball while it is young and close
+                        {
+                            float lit = math.saturate(1f - t * 2.2f) * .65f;
+                            var dust = new float3(.58f + g, .53f + g, .45f + g);
+                            Emit(frontPoint[i] + new float3(0, .12f * s.Scale, 0) - o * (.35f + R() * .3f) * s.Scale,
+                                o * (speed * (.5f + R() * .15f)) + new float3(0, .22f + R() * .2f, 0) * s.Scale,
+                                (.38f + .35f * e) * s.Scale, .9f * s.Scale, 3.2f + R() * 1.6f,
+                                math.lerp(dust, new float3(1f, .55f, .25f), lit), new float3(.62f, .59f, .54f), .5f * math.min(1f, e * 1.3f), false, 0, 1.1f, .06f);
+                        }
                         // the condensation flash in the first moments: a pale ring over the front
                         if (t < .2f && (i & 3) == 0)
                             Emit(frontPoint[i] + new float3(0, .5f * s.Scale, 0), o * speed * .4f, .5f * s.Scale, .6f * s.Scale, .9f,

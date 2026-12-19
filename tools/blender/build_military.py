@@ -476,15 +476,102 @@ def cargo_truck(name, kind='cargo'):
         a.box((0, .02, .215), (.30, .04, .03), 'dark', bevel=.003)                    # travel rest under the pod's nose
         a.cyl((0, -.30, .20), 'z', .045, .045, .05, 'steel', segs=12)                 # elevation ram mount
     else:
-        # Air defence: rotating radar dish on a mast and four ready missiles.
-        a.cyl((0, -.20, .20), 'z', .16, .15, .10, 'paint', segs=20)
-        a.box((0, -.21, .35), (.28, .06, .15), 'steel', bevel=.008)
-        a.prism([(-.13, .42), (.13, .42), (.15, .52), (-.15, .52)], 'y', -.18, -.16, 'edge', bevel=.004)
+        # R38 (2026-12-18, user: "improve the design of the anti-air vehicles so that it's more clear what they are"):
+        # a self-propelled anti-aircraft gun on the truck, read at a glance from the RTS camera: a squat turret with twin
+        # long cannons raised high either side, a big search-radar paddle on a mast behind it, a round tracking radar on
+        # the turret face, ammunition drums on the cheeks and a quad missile pack on the turret roof.
+        e = math.radians(42)
+        up = (0, math.cos(e), math.sin(e))                                                     # the guns' elevation
+        a.cyl((0, -.20, .195), 'z', .20, .19, .03, 'dark', segs=24)                            # turret ring
+        a.box((0, -.21, .285), (.30, .34, .14), 'paint', bevel=.016, taper=(.86, .92))          # turret housing
+        a.box((0, -.03, .28), (.26, .05, .10), 'paint', bevel=.012)                            # glacis under the radar
+        a.cyl((0, -.015, .30), 'y', .072, .05, .03, 'edge', segs=20)                           # tracking radar dish
+        a.cyl((0, .012, .30), 'y', .012, .006, .03, 'steel', segs=8)                           # its feed
+        for s in (-1, 1):
+            px, py, pz = s * .195, -.13, .31
+            a.box((px, py, pz), (.065, .13, .075), 'edge', bevel=.008)                          # gun cradle
+            a.cyl((px, py, pz), up, .022, .019, .50, 'dark', segs=12)                           # 35 mm barrel
+            a.cyl((px, py + up[1] * .47, pz + up[2] * .47), up, .031, .028, .055, 'steel', segs=12)   # muzzle brake
+            a.cyl((px, py - .02, pz - .01), up, .026, .026, .10, 'steel', segs=12)              # recoil sleeve
+            a.box((s * .19, -.28, .265), (.07, .15, .09), 'edge', bevel=.01)                    # ammunition drum
+        # quad missile pack on the roof, raised like the guns
         for i in range(4):
-            x = (i - 1.5) * .09
-            a.cyl((x, -.44, .32), (0, 1, .55), .03, .028, .26, 'edge', segs=10)
-            a.cyl((x, -.44 + .23, .32 + .126), (0, 1, .55), .028, .002, .05, 'paint', segs=10)
+            x, z = (i % 2 - .5) * .07, .37 + (i // 2) * .055
+            a.cyl((x, -.30, z), up, .026, .026, .20, 'sheet', segs=10)
+            a.cyl((x, -.30 + up[1] * .19, z + up[2] * .19), up, .022, .004, .03, 'paint', segs=10)
+        # search radar: a wide paddle antenna on a mast at the back of the turret, tilted to the sky
+        a.cyl((0, -.36, .35), 'z', .022, .018, .17, 'steel', segs=10)
+        a.box((0, -.37, .535), (.36, .022, .12), 'edge', bevel=.01, taper=(.8, 1))
+        a.box((0, -.355, .535), (.30, .012, .08), 'dark', bevel=.004)
+        a.beam((-.14, -.37, .50), (.14, -.37, .57), .006, 'steel')
     save(a, ground_ao=.075)
+
+# R30/R39 (2026-12-18, user: missile truck -> "a HIMARS-style launcher", and the rocket truck was the wrong size next to the
+# other vehicles): a 6x6 launcher truck at true scale (WorldScale.Vehicle: 1 model unit = 5.9 m): ~7 m long, ~2.4 m wide,
+# ~3 m tall, an armoured forward-control cab over the front axle, a tandem rear bogie and the launcher module behind it.
+# The pod is its own model (himars_pod) hinged at HIMARS_HINGE at the back of the cradle; UnitRenderer.Launcher draws the
+# stabiliser jacks out of the four housings and raises the pod. Keep HIMARS_* in step with UnitRenderer.Launcher.cs
+# (PodHinge, PodMuzzle, JackSpots) and UnitRenderer.AddVehicle (LauncherAxles, LauncherTrack).
+HIMARS_TRACK, HIMARS_AXLES, HIMARS_HINGE = .185, (-.47, -.25, .40), (0, -.55, .29)
+HIMARS_JACKS = ((-.21, -.56), (.21, -.56), (-.21, .14), (.21, .14))
+
+def himars_truck(name):
+    a = Asset(name)
+    # Ladder frame, rear bumper and the front bumper / tow hooks.
+    for s in (-1, 1):
+        a.box((s * .12, -.03, .14), (.05, 1.14, .05), 'dark', bevel=.003)
+        a.box((s * .14, .585, .14), (.04, .02, .04), 'steel', bevel=.003)              # tow hooks
+    a.box((0, -.60, .145), (.40, .02, .045), 'dark', bevel=.003)
+    a.box((0, .575, .16), (.40, .03, .05), 'dark', bevel=.004)
+    # Armoured forward-control cab (LSAC): flat sides, sloped windscreen and a short nose over the front axle.
+    a.prism([(.24, .23), (.24, .52), (.46, .52), (.555, .42), (.57, .23)], 'x', -.20, .20, 'sheet', bevel=.012)
+    a.prism([(.465, .51), (.548, .425), (.551, .428), (.468, .513)], 'x', -.17, .17, 'glass', bevel=0)
+    a.box((0, .515, .335), (.004, .035, .19), 'sheet', bevel=0)                         # windscreen centre pillar
+    a.box((0, .515, .20), (.30, .07, .07), 'sheet', bevel=.006)                          # lower nose, under the cab
+    a.box((0, .552, .20), (.26, .006, .05), 'grille', bevel=0)
+    for s in (-1, 1):
+        a.box((s * .202, .39, .42), (.004, .11, .07), 'glass', bevel=0)                  # door windows
+        a.box((s * .201, .36, .31), (.006, .16, .12), 'sheet', bevel=.003)                # armour door panel
+        a.box((s * .16, .555, .235), (.05, .006, .03), 'lamp', bevel=0)
+        a.beam((s * .20, .50, .45), (s * .255, .52, .46), .004, 'dark')                  # mirror arms
+        a.box((s * .26, .52, .44), (.006, .03, .06), 'dark', bevel=0)
+        a.box((s * .215, .30, .20), (.03, .12, .02), 'dark', bevel=.002)                 # boarding step
+        a.box((s * .19, .40, .235), (.11, .25, .012), 'sheet', bevel=.003)               # front fender
+        a.box((s * .19, -.36, .225), (.11, .44, .012), 'sheet', bevel=.003)              # tandem fender
+    a.cyl((-.08, .36, .52), 'z', .05, .05, .016, 'dark', segs=16)                        # roof hatch
+    a.box((.09, .33, .53), (.10, .08, .02), 'dark', bevel=.003)                          # roof stowage
+    a.cyl((.17, .215, .24), 'z', .018, .016, .31, 'dark', segs=10)                       # exhaust stack behind the cab
+    a.cyl((-.17, .215, .24), 'z', .03, .03, .26, 'steel', segs=12)                       # air intake
+    # Fuel tank and battery box between the axles.
+    a.cyl((-.205, -.08, .17), 'y', .04, .04, .17, 'steel', segs=14)
+    a.box((.205, .00, .17), (.04, .14, .07), 'sheet', bevel=.004)
+    # Launcher module: deck, turntable, cradle and the pod's hinge brackets, the elevation ram and the travel rest.
+    a.box((0, -.21, .235), (.40, .78, .03), 'sheet', bevel=.004)
+    a.cyl((0, -.30, .25), 'z', .15, .15, .025, 'steel', segs=24)
+    a.box((0, -.30, .27), (.34, .52, .03), 'dark', bevel=.004)
+    for s in (-1, 1):
+        a.box((s * .16, -.55, .275), (.04, .06, .05), 'dark', bevel=.004)               # hinge brackets
+        a.box((s * .19, -.30, .28), (.02, .44, .05), 'sheet', bevel=.003)                # cradle side rails
+        a.box((s * .17, -.603, .19), (.05, .006, .02), 'tail', bevel=0)
+    a.cyl((0, -.30, .27), 'z', .04, .04, .04, 'steel', segs=12)                          # elevation ram mount
+    a.box((0, .12, .27), (.24, .04, .05), 'dark', bevel=.003)                            # travel rest under the pod's nose
+    # Stabiliser housings (the client lowers the jacks from these).
+    for x, y in HIMARS_JACKS: a.box((x, y, .19), (.05, .05, .07), 'steel', bevel=.004)
+    save(a, ground_ao=.075)
+
+def himars_pod(name):
+    # The launch pod container about its hinge (origin; on the chassis at HIMARS_HINGE): a six-cell box along +Y with
+    # the cell caps at the front (+Y), banded with stiffeners; UnitRenderer raises it about X to fire.
+    a = Asset(name)
+    a.box((0, .36, .085), (.30, .72, .17), 'edge', bevel=.008)
+    for k in range(4): a.box((0, .07 + k * .19, .085), (.312, .022, .178), 'dark', bevel=.003)
+    a.box((0, .722, .085), (.27, .006, .145), 'dark', bevel=0)
+    for i in range(6):
+        a.cyl(((i % 3 - 1) * .085, .72, .05 + i // 3 * .07), 'y', .032, .032, .012, 'paint', segs=12)
+    a.box((0, -.004, .085), (.28, .008, .15), 'dark', bevel=0)
+    for s in (-1, 1): a.box((s * .10, .36, .174), (.03, .05, .012), 'steel', bevel=.002)  # hoisting lugs
+    a.cyl((0, .22, -.01), 'z', .03, .03, .02, 'steel', segs=10)                          # elevation ram eye
+    save(a, ground_ao=None)
 
 def rocket_pod(name):
     # The missile battery's launch pod about its hinge (origin; on the chassis at (0, -.46, .20)): eight tubes
@@ -777,7 +864,8 @@ turret('HowitzerTurret', 2)
 barrel('HowitzerBarrel', artillery=True)
 road_wheel('RoadWheel'); truck_wheel('Wheel')
 carrier('Carrier'); armored_car('ArmoredCar'); armored_car_lo('ArmoredCarLo'); armored_car_mount('ArmoredCarMount')
-cargo_truck('CargoTruck', 'cargo'); cargo_truck('RocketTruck', 'rocket'); rocket_pod('RocketPod'); cargo_truck('AirDefense', 'radar')
+cargo_truck('CargoTruck', 'cargo'); himars_truck('RocketTruck'); himars_pod('RocketPod');   # R30/R39: was cargo_truck(.., 'rocket'), rocket_pod
+ cargo_truck('AirDefense', 'radar')
 fighter('Fighter'); warthog('Warthog')
 for level, suffix in enumerate(('', '_lod1', '_lod2')): bomber('Bomber' + suffix, level)
 helicopter('Helicopter'); rotor('Rotor')

@@ -32,6 +32,8 @@ import { WEAPON_KEYS } from './weapons.js';
 import { ACTION_UNITS } from './actionDefinitions.js';
 import { distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
 import { emit } from './combat.js';
+import { AIR_RUNS, resumeOf, returnToBase } from './actionAir.js';   // (circular, used at run time only)
+import { kamikazeDive } from './droneSwarm.js';
 
 /** Gravity of the flight model (map units/s²): bank b gives turn rate AIR_G * tan(b) / airspeed (client: PROTOCOL.md §6). */
 export const AIR_G = 4;
@@ -46,11 +48,15 @@ const GROUND = .045;         // altitude of an aircraft on the ground
 // loiterSpeed; rotate: lift-off speed and approach: landing speed (share of top speed); thrust / drag: most the
 // throttle and speed brakes can change the airspeed (share of top speed per second); glide: glide-slope
 // gradient; diveSlope: the dive line onto the run altitude.
+// R33 (2026-12-18, user: "raise the flight level and anti-air engagement level so it looks like they are more flying and
+// only dip down to attack"): cruise raised (Warthog 1.25 -> 2.1, bomber 2.6 -> 3.4); the Warthog dives to its run
+// altitude down a steeper line from further out (runIn), the bomber dips from 3.4 to 2.6 for its bomb run only.
+// AA has no altitude ceiling (its range is horizontal), and flak bursts at the aircraft's altitude, so it still reaches.
 const FLIGHT = {
-  fighter: { bank: .96, roll: 1.5, pitch: 1.1, climb: .3, dive: .42, cruise: 1.25, runAlt: .52, runSpeed: .9, loiter: 3.0,
-    loiterSpeed: .85, rotate: .5, approach: .6, thrust: .45, drag: .3, glide: .17, diveSlope: .3 },
-  bomber: { bank: .8, roll: .9, pitch: .7, climb: .2, dive: .26, cruise: 2.6, runAlt: 2.25, runSpeed: 1, loiter: 3.8,
-    loiterSpeed: .85, rotate: .5, approach: .6, thrust: .35, drag: .25, glide: .2, diveSlope: .15 },
+  fighter: { bank: .96, roll: 1.5, pitch: 1.1, climb: .3, dive: .5, cruise: 2.1, runAlt: .52, runSpeed: .9, loiter: 3.0,
+    loiterSpeed: .85, rotate: .5, approach: .6, thrust: .45, drag: .3, glide: .17, diveSlope: .5, runIn: 4.2 },
+  bomber: { bank: .8, roll: .9, pitch: .7, climb: .2, dive: .26, cruise: 3.4, runAlt: 2.6, runSpeed: 1, loiter: 3.8,
+    loiterSpeed: .85, rotate: .5, approach: .6, thrust: .35, drag: .25, glide: .2, diveSlope: .25, runIn: 3.2 },
 };
 for (const f of Object.values(FLIGHT)) f.lift = AIR_G * Math.tan(f.bank);   // most sideways acceleration (map units/s²)
 export const isFixedWing = (type) => Object.hasOwn(FLIGHT, type);
@@ -66,7 +72,6 @@ export function racetrackSize(type, kind) {
   return { half: (ORBIT_HALF[type] || 3) * s, radius: loiterRadius(type) * s };
 }
 
-const RUN_IN = 3.2;          // the run must be lined up this far short of the target
 const EXTEND = 4.5;          // distance flown past the target before turning back
 const GUN_OPEN = 2.5, GUN_CLOSE = .6;   // the cannon opens fire between these distances short of the target
 const BURST_TICKS = 10;      // one-second burst
@@ -80,6 +85,17 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const angleDelta = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 const norm = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const turn = (from, to, max) => norm(from + clamp(angleDelta(from, to), -max, max));
+
+// R34 bomber runs: the stick of bombs is released at these distances along the line (either side of the aim point),
+// each bomb BOMB_SHARE of a full bombing blast; the run racetrack's straight is LINEUP either side of the aim point.
+const BOMB_MARKS = [-.8, -.4, 0, .4, .8];
+const BOMB_SHARE = .42;
+const LINEUP = 4.6;
+const bombTurn = (spec, pace) => Math.max(spec.loiter * 1.6, pace / turnLimit(spec, pace, pace) * 1.5);
+// The racetrack of a bomber's runs: its +axis leg (on the +perp side, see ovalHeading) runs through (tx, tz) along h.
+function bombOval(run, R) {
+  return { x: wrapX(run.tx - Math.cos(run.h) * R), z: run.tz + Math.sin(run.h) * R, axis: run.h, half: LINEUP, radius: R };
+}
 
 function climb(u, target, up = .055, down = .075) {
   u.altitude = Math.max(GROUND, (u.altitude || 0) + clamp((target - (u.altitude || 0)) * .12, -down, up));
@@ -211,10 +227,17 @@ function fixedWing(game, u, pace, spec, stopUnit) {
       err = angleDelta(u.yaw, run.h - clamp((px * ch - pz * sh) * 1.3, -.9, .9));
       want = pace * spec.runSpeed;
       // the dive: a line down onto the run altitude where the gun window opens; pull out once the pass is fired
-      const pulled = s > -GUN_CLOSE && !run.burst || s > .2;
+      // (the bomber holds its run height to the end of its stick of bombs, R34)
+      const pulled = run.drop !== undefined ? s > BOMB_MARKS[BOMB_MARKS.length - 1] + .4 : s > -GUN_CLOSE && !run.burst || s > .2;
       const line = Math.min(spec.cruise, spec.runAlt + Math.max(0, -s - GUN_OPEN) * spec.diveSlope);
       // (the dive waits until the aircraft is lined up: it holds its height while still turning onto the line)
       alt = pulled ? spec.cruise : Math.abs(angleDelta(u.yaw, run.h)) < .6 ? line : Math.max(line, Math.min(alt0, spec.cruise));
+    } else if (run.drop !== undefined) {
+      // R34: the bomber comes round for its next run along the SAME line, on a wide racetrack whose run leg passes
+      // through the aim point heading run.h: it extends past the target, makes a long arc, flies back offset, and a
+      // second long arc lines it up again (the turns are bombTurn wide, far wider than its tightest turn)
+      const R = bombTurn(spec, pace), ov = bombOval(run, R);
+      err = angleDelta(u.yaw, ovalHeading(u, ov, v * v / (R * 2 * spec.roll)));
     } else if (run.phase === 'extend') err = angleDelta(u.yaw, run.h);
     else {
       // reposition: turn round toward the target, committed to one side while it is behind
@@ -328,7 +351,10 @@ function rotary(game, u, pace, stopUnit) {
     u.altitude = Math.max(GROUND, alt0 - (alt0 > .25 ? .045 : .022));
     return;
   }
-  climb(u, heli ? .75 : 1.05, .07, .1);
+  // R33: helicopters and drones cruise higher (1.25 / 1.5) and dip down (.8 / 1.0) only while they are engaging
+  const engaging = u.target && game.time - (u.lastCombat || -9) < 2.5;
+  climb(u, heli ? engaging ? .8 : 1.25 : engaging ? 1 : 1.5, .07, .1);
+  kamikazeDive(game, u);   // R31: a one-way drone drops onto its target
   // forward and braking acceleration, and the sideways (turning) acceleration of a banked turn
   const accel = pace * (heli ? .7 : 1.1), brake = pace * (heli ? .75 : 1.2), side = pace * (heli ? .55 : 1.1);
   let vx = u.fvx || 0, vz = u.fvz || 0, wx = 0, wz = 0;
@@ -392,8 +418,9 @@ function startRun(game, u, target) {
   const dx = dxBetween(u.x, target.x), dz = target.z - u.z, d = Math.hypot(dx, dz);
   const toward = Math.atan2(dx, dz);
   u.run = { t: target.id, tx: target.x, tz: target.z, h: u.yaw, phase: 'extend', fired: 0, since: game.time, burst: null, passes: 0 };
-  if (d > RUN_IN + .6 && Math.abs(angleDelta(u.yaw, toward)) < 1.25) Object.assign(u.run, { phase: 'run', h: toward });
-  else if (d > RUN_IN + .6) reposition(game, u, u.run);
+  const runIn = FLIGHT[u.type].runIn;
+  if (d > runIn + .6 && Math.abs(angleDelta(u.yaw, toward)) < 1.25) Object.assign(u.run, { phase: 'run', h: toward });
+  else if (d > runIn + .6) reposition(game, u, u.run);
 }
 
 // Turn back for the next pass (air-movement pass 2026-12-12): a hard banked turn (the way the aircraft is already
@@ -408,7 +435,7 @@ function acquireGround(game, u, civ, near) {
   const order = u.airOrder;
   const focused = order?.point && (order.kind === 'gun_run' || order.kind === 'strike');
   const c = order?.point && order.kind !== 'return' ? order.point : !u.goal && u.anchor ? u.anchor : u;
-  const radius = focused ? 3.3 : c === u ? 4.2 : 4.8;
+  const radius = focused ? 3.3 : order?.radius && c === order.point ? order.radius + .4 : c === u ? 4.2 : 4.8;   // R14 area patrol
   let best = null, score = Infinity;
   for (const v of game.targets.query(c.x, c.z, radius, near)) {
     if (!(v.hp > 0) || !game.hostile(u.owner, v.owner) || !game.sees(civ, v)) continue;
@@ -428,6 +455,8 @@ function startBurst(game, u, run, target, ct) {
   const x0 = wrapX(ox - sh * IMPACT_BEFORE), z0 = oz - ch * IMPACT_BEFORE, x1 = wrapX(ox + sh * IMPACT_AFTER), z1 = oz + ch * IMPACT_AFTER;
   run.burst = { x0, z0, x1, z1, k: 0 };
   run.fired = 1;
+  u.airRuns = (u.airRuns || 0) + 1;   // R14: one attack pass flown (AIR_RUNS before it must rearm)
+  if (u.airOrder?.once) u.airOrder.done = 1;   // a one-pass Strike has fired its pass
   u.lastCombat = game.time;
   emit(game, { k: 'strafe', a: tileAt(x0, z0), b: tileAt(x1, z1), s: u.id, t: target.id, w: VID_GAU8, f: BURST_TICKS * DT,
     ax: x0, az: z0, bx: x1, bz: z1 });
@@ -452,6 +481,69 @@ function burstStep(game, u, def, run, damage) {
   if (b.k >= BURST_TICKS) run.burst = null;
 }
 
+// R34 (user: "the strike bomber should do a rolling bombing strike that only goes in one direction, but needs to rearm
+// every 3 bombing runs and has a long arc to re-line up"). The bomber's runs, on its explicit target (Attack, an area
+// Patrol's pick, a right-click attack) or on a Strike point:
+//   commit -> the run heading h is fixed (kept on the order, so it survives rearming) and every pass flies it
+//   run    -> straight and level-ish down the line; a stick of bombs walks along it, BOMB_MARKS apart, through the aim
+//   circuit-> the wide racetrack (fixedWing: bombOval, turns bombTurn wide) back round onto the same line
+// After AIR_RUNS.bomber passes it lands to rearm (and comes back to the order); a Strike is one pass, then home.
+// Returns true while it is flying runs, false to leave the bomber to ordinary fire.
+function bomberRuns(game, u) {
+  const o = u.airOrder, civ = game.civs[u.owner];
+  let explicit = u.attack ? game.units.get(u.attack) || game.buildings.get(u.attack) : null;
+  if (u.attack && !(explicit?.hp > 0)) { u.attack = null; explicit = null; }
+  const aim = explicit && game.sees(civ, explicit) ? explicit : o?.kind === 'strike' && o.point ? o.point : null;
+  let run = u.run;
+  if (!aim) {
+    // the target is gone: a stick already falling is finished, otherwise the runs are over
+    if (!run || run.phase !== 'run' || !run.drop) { u.run = null; if (u.target && !explicit) u.target = 0; return false; }
+  }
+  const id = aim?.id || 0;
+  if (aim && !run && (u.airRuns || 0) >= AIR_RUNS.bomber) {
+    // bomb bay empty (a cancelled order left it so): land to rearm first, then come back to this
+    const resume = resumeOf(game, u);
+    u.attack = null; u.target = 0;
+    returnToBase(game, u, resume);
+    return true;
+  }
+  if (aim && (!run || run.t !== id && run.phase !== 'run')) {
+    const dx = dxBetween(u.x, aim.x), dz = aim.z - u.z, d = Math.hypot(dx, dz);
+    const keep = o && o.h != null && (o.kind === 'strike' || o.target === id);
+    const h = keep ? o.h : d > .5 ? Math.atan2(dx, dz) : u.yaw;
+    if (o && (o.kind === 'strike' || o.kind === 'attack')) o.h = h;
+    run = u.run = { t: id, tx: aim.x, tz: aim.z, h, phase: 'circuit', fired: 0, since: game.time, burst: null, passes: 0, drop: 0 };
+    // coming in from afar already pointing at it: the first run is the approach itself
+    if (d > FLIGHT.bomber.runIn + .6 && Math.abs(angleDelta(u.yaw, h)) < .6) run.phase = 'run';
+  }
+  if (run.phase !== 'run' && aim) { run.tx = aim.x; run.tz = aim.z; }   // between passes the aim follows; the heading never does
+  const { s, ct } = runFrame(u, run);
+  if (run.phase === 'run') {
+    if (id) u.target = id;
+    while (run.drop < BOMB_MARKS.length && s >= BOMB_MARKS[run.drop]) {
+      const m = BOMB_MARKS[run.drop++];
+      if (Math.abs(ct) < 1.1) { game.bombard(u, { x: wrapX(run.tx + Math.sin(run.h) * m), z: run.tz + Math.cos(run.h) * m }, BOMB_SHARE); run.fired = 1; }
+    }
+    if (s > BOMB_MARKS[BOMB_MARKS.length - 1] + .35 || Math.abs(ct) > 2.2 || game.time - run.since > 20) {
+      // the pass is over: count it, then rearm, finish a Strike, or come round on the racetrack
+      if (run.fired) u.airRuns = (u.airRuns || 0) + 1;
+      Object.assign(run, { phase: 'circuit', since: game.time, drop: 0, passes: run.passes + 1, fired: 0 });
+      const once = o?.kind === 'strike';
+      if (once || (u.airRuns || 0) >= AIR_RUNS.bomber) {
+        const resume = once ? null : resumeOf(game, u);
+        u.run = null; u.attack = null; u.target = 0;
+        if (once) u.airOrder = null;
+        returnToBase(game, u, resume);
+      }
+    }
+    return true;
+  }
+  // on the racetrack: start the run once lined up on the line short of the aim point
+  if (s < -FLIGHT.bomber.runIn && s > -(LINEUP + 1.5) && Math.abs(ct) < .5 && Math.abs(angleDelta(u.yaw, run.h)) < .3)
+    Object.assign(run, { phase: 'run', since: game.time, drop: 0, fired: 0 });
+  return true;
+}
+
 // Combat side of fixed-wing attack runs; called every tick. Returns true when it has handled the
 // aircraft (the Warthog always: its cannon only fires on runs), false to fall back to ordinary fire.
 export function attackRuns(game, u, def, hooks, stopUnit) {
@@ -459,6 +551,7 @@ export function attackRuns(game, u, def, hooks, stopUnit) {
   const strafe = !!def.strafe;
   if (u.run?.burst) burstStep(game, u, def, u.run, hooks.damage);
   if (u.grounded || u.fuel <= 0 || u.airOrder?.kind === 'return') { u.run = null; return strafe; }
+  if (!strafe) return bomberRuns(game, u);
   const civ = game.civs[u.owner], near = [];
   let explicit = u.attack ? game.units.get(u.attack) || game.buildings.get(u.attack) : null;
   if (u.attack && !(explicit?.hp > 0)) {
@@ -474,21 +567,28 @@ export function attackRuns(game, u, def, hooks, stopUnit) {
     if (ground(t) && game.hostile(u.owner, t.owner) && distance(t, order || t) < 6.5) target = t;
   }
   // looking for a new target is staggered (every third tick per aircraft): a spatial query, not every tick
-  if (!target && strafe && !explicit && u.mode !== 'move' && (game.tickN + u.id) % 3 === 0) target = acquireGround(game, u, civ, near);
+  const scan = strafe && !explicit && u.mode !== 'move' && (game.tickN + u.id) % 3 === 0;
+  if (!target && scan) target = acquireGround(game, u, civ, near);
   if (!target) {
     if (u.run) {
       if (!u.goal && !u.airOrder?.point) u.anchor = { x: u.run.tx, z: u.run.tz };
       if (u.run.burst) u.run.phase = 'extend'; else u.run = null;
     }
-    // a gun run with nothing left in the area becomes a patrol over it
-    if (strafe && (u.airOrder?.kind === 'gun_run' || u.airOrder?.kind === 'strike') && !u.run)
-      u.airOrder = { kind: 'patrol', point: u.airOrder.point, phase: 0 };
+    // a gun run with nothing left in the area becomes a patrol over it; a one-pass Strike (R14) goes home instead
+    // (only decided on a tick that searched, and once over the area: it used to flip on the first tick)
+    const o = u.airOrder;
+    if (strafe && scan && (o?.kind === 'gun_run' || o?.kind === 'strike') && !u.run && distance(u, o.point) < 2.6) {
+      if (o.once) returnToBase(game, u);
+      else u.airOrder = { kind: 'patrol', point: o.point, phase: 0 };
+    }
     if (strafe) u.target = 0;
     return strafe || !!explicit;
   }
-  if (!u.run || u.run.t !== target.id) startRun(game, u, target);
+  // R35 (user: "the fire currently changes direction during the run"): once the aircraft is on its attack line the line
+  // is locked: neither a moving target nor a new one re-aims it until the pass is over (aim point and heading fixed)
+  if (!u.run || u.run.t !== target.id && u.run.phase !== 'run' && !u.run.burst) startRun(game, u, target);
   const run = u.run;
-  run.tx = target.x; run.tz = target.z;
+  if (run.phase !== 'run') { run.tx = target.x; run.tz = target.z; }
   u.target = target.id;
   const { s, ct } = runFrame(u, run);
   if (run.phase === 'run') {
@@ -501,13 +601,18 @@ export function attackRuns(game, u, def, hooks, stopUnit) {
     }
     if (s > .45) Object.assign(run, { phase: 'extend', since: game.time });
     else if (game.time - run.since > 20) reposition(game, u, run);
+  } else if (!run.burst && (u.airOrder?.done || (u.airRuns || 0) >= (AIR_RUNS[u.type] || Infinity))) {
+    // R14: once the burst is over, a one-pass Strike goes home; out of passes (AIR_RUNS), it lands to rearm and comes back
+    const resume = u.airOrder?.once ? null : resumeOf(game, u);
+    u.run = null; u.attack = null; u.target = 0;
+    returnToBase(game, u, resume);
   } else if (run.phase === 'extend') {
     if (s > EXTEND || game.time - run.since > 4.5) reposition(game, u, run);
   } else {
     // rolled out with the nose on the target: lay the attack line from here; too close for a run-in, extend again first
     const tdx = dxBetween(u.x, run.tx), tdz = run.tz - u.z, toward = Math.atan2(tdx, tdz), d = Math.hypot(tdx, tdz);
     if (Math.abs(angleDelta(u.yaw, toward)) < .25 && Math.abs(u.turnRate || 0) < .6) {
-      if (d > RUN_IN + .4) Object.assign(run, { phase: 'run', h: toward, since: game.time, fired: 0 });
+      if (d > FLIGHT[u.type].runIn + .4) Object.assign(run, { phase: 'run', h: toward, since: game.time, fired: 0 });
       else Object.assign(run, { phase: 'extend', h: u.yaw, since: game.time });
     } else if (game.time - run.since > 16) reposition(game, u, run);
   }

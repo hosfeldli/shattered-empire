@@ -24,5 +24,48 @@ namespace SE.Runtime.App
             fx.FlakVolley(centre, e.Bursts, scale, e.Outcome == "hit");
             audioDirector?.Play("flak", centre, 0.8f, 5f, 2, rts.Distance);
         }
+
+        /// <summary>R32: where an AA round aimed at aircraft <paramref name="id"/> goes: the aircraft as drawn (the client flight model leads the server track), else the event point.</summary>
+        float3 AirAim(int id, float3 fallback)
+        {
+            if (units != null && id > 0 && units.TryGetAirPose(session.Units, id, out var pose, out _))
+                return new float3(pose.x, session.World.GroundHeight(pose.x, pose.z) + pose.y, pose.z);
+            return fallback;
+        }
+
+        /// <summary>
+        /// R32: an anti-aircraft volley at an aircraft (the mobile air defense's flak guns, an AA battery, a base's AA turret):
+        /// a twin tracer stream climbing to it; the server's 'flak' event bursts the shells around it at altitude.
+        /// </summary>
+        void PresentAAVolley(float3 muzzle, int target, float3 fallback, bool battery)
+        {
+            if (fx == null) return;
+            var aim = AirAim(target, fallback);
+            fx.Muzzle(muzzle, true, aim - muzzle);
+            fx.AAStream(muzzle, aim, battery ? 8 : 6, battery ? .5f : .4f, Mathf.Clamp(rts.Distance / 16f, 1f, 2.4f));
+        }
+
+        /// <summary>
+        /// R50 (user: "have flares actually fire if the flying vehicle has them"): the server's 'flare' event (the Flares
+        /// upgrade decoyed an anti-aircraft hit, actionUnitUpgrades.incoming; its cooldown comes from the upgrade level) is
+        /// drawn as a salvo of burning decoys ejected from the aircraft as it is drawn, arcing down with smoke trails.
+        /// </summary>
+        void PresentFlares(CombatEvent e)
+        {
+            if (fx == null) return;
+            int id = e.Target > 0 ? e.Target : e.Shooter;
+            float3 at; float heading = 0;
+            if (units != null && id > 0 && units.TryGetAirPose(session.Units, id, out var pose, out heading))
+                at = new float3(pose.x, session.World.GroundHeight(pose.x, pose.z) + pose.y, pose.z);
+            else if (e.HasDestination)
+            {
+                float x = e.Destination.X, z = e.Destination.Z;
+                at = new float3(x, session.World.GroundHeight(x, z) + (e.Altitude > 0 ? e.Altitude : 1.5f), z);
+            }
+            else return;
+            if (!Near(at, Mathf.Max(60f, rts.Distance * 3f))) return;
+            fx.Flares(at, heading, Mathf.Clamp(rts.Distance / 18f, 1f, 2.6f));
+            audioDirector?.Play("launch", at, 0.45f, 4f, 1, rts.Distance);
+        }
     }
 }

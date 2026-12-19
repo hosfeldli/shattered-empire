@@ -48,6 +48,23 @@ namespace SE.Runtime.Effects
             return math.lerp(f.From, f.To, t) + Up * (4 * f.Arc * t * (1 - t));
         }
 
+        /// <summary>
+        /// R18 (user: "the pathing of nuclear missiles is weird, sometimes they come from under the ground"): once out of
+        /// the shaft, a strategic missile stays at least ~2 above the terrain under it along the whole arc (a ridge or a
+        /// mountain range between silo and target used to cut through the straight-line blend). The margin eases in over
+        /// the boost and out over the last quarter of the flight, so it still comes down onto the aim point.
+        /// </summary>
+        float3 ClampStrategic(in Flight f, float t, float3 p)
+        {
+            if (GroundAt == null) return p;
+            float rise = math.min(.14f, 2f / math.max(1f, f.Duration));
+            if (t <= rise) return p;   // still in the shaft: below the door line on purpose
+            float margin = 2f * math.smoothstep(rise, rise + .08f, t) * (1f - math.smoothstep(.75f, 1f, t));
+            float floor = GroundAt(p.x, p.z) + math.max(.25f * (1f - t), margin);
+            if (p.y < floor) p.y = floor;
+            return p;
+        }
+
         void MissileTravel(ref Flight f, float3 p, float3 heading, float moved)
         {
             bool strategic = f.Strategic && !f.Interceptor, interceptor = f.Interceptor;

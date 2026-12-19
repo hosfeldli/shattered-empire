@@ -48,7 +48,18 @@ namespace SE.Runtime.UI
             public readonly List<RadialItem> Spare = new List<RadialItem>();
             /// <summary>Hidden items the wheel still needs (the base's pad entry).</summary>
             public readonly List<RadialItem> Hidden = new List<RadialItem>();
+            /// <summary>R49: row i's four upgrade lines when <see cref="Left"/>[i] is a unit's line group (the grid shows a strip with level pips); else null.</summary>
+            public readonly List<RadialItem[]> Lines = new List<RadialItem[]>();
             public int Rows => Mathf.Max(Left.Count, Right.Count);
+
+            /// <summary>A unit row: <paramref name="unit"/> on the right, its upgrade group on the left and the group's lines for the grid.</summary>
+            public void UnitRow(RadialItem unit, RadialItem group, RadialItem[] lines)
+            {
+                while (Lines.Count < Left.Count) Lines.Add(null);
+                Right.Add(unit);
+                Left.Add(group);
+                Lines.Add(group != null ? lines : null);
+            }
         }
 
         /// <summary>
@@ -123,13 +134,12 @@ namespace SE.Runtime.UI
             var layout = new CommandLayout();
             // the tier upgrade disappears once the base is fully upgraded
             if (site.Tier < 3) layout.Top = BaseUpgrade(site);
+            // R49: rows militia, scout buggy, engineers (their four lines are bought here), centre turret
             foreach (string type in TrainList(hq.Id != 0 ? hq.Type : "town", "militia", "scout_buggy"))
-            {
-                layout.Right.Add(TrainItem(type, host));
-                layout.Left.Add(UnitUpgradeItem(type, host));
-            }
-            layout.Right.Add(EngineersItem(siteId, 0f));
-            // the perimeter is built here (and upgraded by clicking it)
+                layout.UnitRow(TrainItem(type, host), UnitUpgradeGroup(type, host, out var lines), lines);
+            layout.UnitRow(EngineersItem(siteId, 0f), UnitUpgradeGroup("engineer", host, out var engLines, siteId), engLines);
+            // the perimeter is built here (and upgraded by clicking it); the centre turret beside it
+            layout.Right.Add(hq.Id != 0 ? CentreTurretItem(siteId) : null);
             layout.Left.Add(site.DefenseCount < 6 ? PerimeterItem(site) : null);
             layout.Hidden.Add(PadEntryItem(siteId));
             return layout;
@@ -163,59 +173,72 @@ namespace SE.Runtime.UI
         }
 
         // ------------------------------------------------------------------ per-building unit upgrades
-        static string ParamsText(JToken tier)
-        {
-            if (!(tier is JObject o)) return "";
-            var parts = new List<string>();
-            foreach (var p in o.Properties())
-            {
-                if (p.Name == "tier" || p.Name == "cost" || p.Name == "time") continue;
-                float v = ProtocolDecoder.Float(p.Value);
-                string name = p.Name switch
-                {
-                    "damage" => "damage", "cooldown" => "every", "radius" => "blast", "detect" => "detects within", "vision" => "+vision",
-                    "small" => "small-arms damage ×", "supp" => "suppression ×", "seconds" => "for", "wide" => "wide screen", "mult" => "speed ×",
-                    "rate" => "repair", "cut" => "absorbs", "blast" => "blast ×", "delay" => "hidden after", "ambush" => "ambush ×", "extra" => "+munitions",
-                    "rof" => "reload ×", "range" => "reach", _ => p.Name,
-                };
-                string value = p.Name == "cut" ? $"{v * 100:0}%" : p.Name == "cooldown" || p.Name == "seconds" || p.Name == "delay" ? $"{v:0.#} s" : $"{v:0.##}";
-                if (p.Name == "wide") { if (v > 0) parts.Add("wide screen"); continue; }
-                parts.Add(name + " " + value);
-            }
-            return string.Join(", ", parts);
-        }
-
         /// <summary>
-        /// A unit's upgrade line (three tiers) on the buildings <paramref name="ids"/> that train it: bought per building,
-        /// it applies to what that building trains (and the living units it made). The caption shows the tier owned.
+        /// R49 (2026-12-18, docs/balance/UPGRADES.md): a unit's four upgrade lines, three levels each, on the buildings
+        /// <paramref name="ids"/> that train it (the engineers: the headquarters of <paramref name="siteId"/>). Bought per
+        /// building, a level applies to what that building trains and to the living units it made. Returns the group (the
+        /// wheel opens the four lines as a sub-ring) and the lines in <paramref name="lines"/> (the selection panel's grid
+        /// shows them as a strip of four tiles with level pips). Null when the unit has no lines.
         /// </summary>
-        RadialItem UnitUpgradeItem(string type, int[] ids)
+        RadialItem UnitUpgradeGroup(string type, int[] ids, out RadialItem[] lines, int siteId = 0)
         {
-            var line = Defs?["UNITS"]?[type]?["upgrade"];
-            if (line == null) return null;
-            int unitTier = ProtocolDecoder.Int(Defs?["UNITS"]?[type]?["tier"], 1);
-            string name = ProtocolDecoder.Str(line["name"], "Upgrade"), desc = ProtocolDecoder.Str(line["desc"], "");
-            BuildingRecord[] Hosts() => HostsFor(ids, "unit:" + type);
-            int Current() { var h = Hosts(); if (h.Length == 0) return 0; int t = 3; foreach (var b in h) t = Mathf.Min(t, b.UnitUpgrade(type)); return t; }
-            int current = Current(), next = Mathf.Min(3, current + 1);
-            var spec = (line["tiers"] as JArray)?.ElementAtOrDefault(next - 1);
-            BuildingRecord Researching() { foreach (var b in Hosts()) if (b.ResearchKind == "unit" && b.ResearchKey == type) return b; return default; }
+            lines = null;
+            if (!(Defs?["UNITS"]?[type]?["upgrades"] is JArray specs) || specs.Count == 0) return null;
+            string facility = type == "engineer" ? "town" : "unit:" + type;
+            BuildingRecord[] Hosts() => HostsFor(ids, facility);
+            var list = new RadialItem[Mathf.Min(4, specs.Count)];
+            for (int k = 0; k < list.Length; k++) list[k] = UpgradeLineItem(type, k, specs[k], Hosts, siteId);
+            lines = list;
+            string unitName = NameOf("UNITS", type);
             return new RadialItem
             {
-                Id = "ug:" + type, Icon = "upgrade",
+                Id = "ugs:" + type, Icon = "upgrade", Title = unitName + " upgrades",
+                Caption = () => { int n = 0; foreach (var l in list) n += l.Pips?.Invoke() ?? 0; return n > 0 ? n + "/" + (3 * list.Length) : null; },
+                Detail = () =>
+                {
+                    var sb = new System.Text.StringBuilder(unitName).Append(':');
+                    foreach (var l in list)
+                    {
+                        int lv = Mathf.Clamp(l.Pips?.Invoke() ?? 0, 0, 3);
+                        sb.Append(' ').Append(l.Title).Append(' ').Append(lv > 0 ? UpgradeRoman[lv] : "–").Append(" ·");
+                    }
+                    sb.Length--;
+                    return sb.Append("\nFour lines, three levels each · one upgrade at a time per building").ToString();
+                },
+                Progress = () => { float p = -1f; foreach (var l in list) p = Mathf.Max(p, l.Progress?.Invoke() ?? -1f); return p; },
+                Children = () => list,
+            };
+        }
+
+        /// <summary>One upgrade line (R49): the next level's cost, time and effect; the owned levels as pips.</summary>
+        RadialItem UpgradeLineItem(string type, int k, JToken spec, Func<BuildingRecord[]> hosts, int siteId)
+        {
+            int unitTier = ProtocolDecoder.Int(Defs?["UNITS"]?[type]?["tier"], 1);
+            bool engineers = type == "engineer";
+            string name = ProtocolDecoder.Str(spec?["name"], "Upgrade"), desc = ProtocolDecoder.Str(spec?["desc"], "");
+            var tiers = spec?["tiers"] as JArray;
+            int Current() { var h = hosts(); if (h.Length == 0) return 0; int t = 3; foreach (var b in h) t = Mathf.Min(t, b.UnitUpgrade(type, k)); return t; }
+            int current = Current(), next = Mathf.Min(3, current + 1);
+            var nextSpec = tiers?.ElementAtOrDefault(next - 1);
+            int BaseTier() => engineers && session.Objectives.TryGetValue(siteId, out var s) ? s.Tier : 3;
+            bool Free(BuildingRecord b, int c) => b.ResearchKind == null && b.UnitUpgrade(type, k) == c;
+            BuildingRecord Researching() { foreach (var b in hosts()) if (b.ResearchKind == "unit" && b.ResearchKey == type && b.ResearchLine == k) return b; return default; }
+            return new RadialItem
+            {
+                Id = "ugl:" + type + ":" + k, Icon = LineIcon(ProtocolDecoder.Str(spec?["key"], ""), type), Title = name,
                 Name = () => Current() >= 3 ? $"{name} III · complete" : $"{name} {UpgradeRoman[Mathf.Clamp(Current() + 1, 1, 3)]}",
-                Cost = current < 3 ? spec?["cost"] : null, Seconds = current < 3 ? ProtocolDecoder.Int(spec?["time"]) : 0,
+                Cost = current < 3 ? nextSpec?["cost"] : null, Seconds = current < 3 ? ProtocolDecoder.Int(nextSpec?["time"]) : 0,
                 Caption = () => Current() > 0 ? UpgradeRoman[Current()] : null,
-                // a fully upgraded line offers nothing more: its button goes (user, 2026-12-14)
-                Visible = () => Current() < 3,
-                Detail = () => $"{NameOf("UNITS", type)}: {desc}" + (Current() < 3 ? $" · Tier {UpgradeRoman[Mathf.Clamp(Current() + 1, 1, 3)]}: {ParamsText(spec)}" : "")
-                    + (Hosts().Length > 1 ? $" · on {Hosts().Length} buildings" : " · this building only"),
-                // the side card lists the whole line, one tier per line, owned tiers marked (catalog base.md: only the next tier was shown)
-                Info = () => UpgradeLineText(type, line, Current()),
+                Pips = Current, Level = Current,
+                // a complete line stays in its place with three pips (the grid is a fixed 4×4); it is marked done
+                Done = () => Current() >= 3,
+                Detail = () => $"{NameOf("UNITS", type)} · {name}: {desc}" + (Current() < 3 ? $"\nLevel {UpgradeRoman[Mathf.Clamp(Current() + 1, 1, 3)]}: {ProtocolDecoder.Str(nextSpec?["d"], "")}" : "")
+                    + (engineers ? " · every engineer of this base" : hosts().Length > 1 ? $" · on {hosts().Length} buildings" : " · this building only"),
+                Info = () => UpgradeLineText(type, k, tiers, Current()),
                 Enabled = () =>
                 {
                     int c = Current();
-                    return c < 3 && Mathf.Max(c + 1, unitTier) <= Age + 1 && Hosts().Any(b => b.ResearchKind == null && b.UnitUpgrade(type) == c);
+                    return c < 3 && Mathf.Max(c + 1, unitTier) <= Age + 1 && BaseTier() >= c + 1 && hosts().Any(b => Free(b, c));
                 },
                 Reason = () =>
                 {
@@ -223,36 +246,65 @@ namespace SE.Runtime.UI
                     if (c >= 3) return "Fully upgraded here";
                     var r = Researching();
                     if (r.Id != 0) return $"Upgrading · {r.ResearchPct}%";
-                    if (Hosts().Length == 0) return "Train it here first (needs the building's tier)";
+                    if (hosts().Length == 0) return engineers ? "Needs an operational headquarters" : "Train it here first (needs the building's tier)";
                     if (Mathf.Max(c + 1, unitTier) > Age + 1) return $"Requires era {Tier(Mathf.Max(c + 1, unitTier))}";
-                    if (Hosts().All(b => b.ResearchKind != null)) return "The building is researching another upgrade";
+                    if (BaseTier() < c + 1) return $"Requires a Tier {Tier(c + 1)} base";
+                    if (hosts().All(b => b.ResearchKind != null)) return "The building is researching another upgrade";
                     return "Visible on the unit · applies to units trained here";
                 },
                 Progress = () => { var r = Researching(); return r.Id != 0 ? r.ResearchPct / 100f : -1f; },
                 Click = _ =>
                 {
                     int c = Current();
-                    foreach (var b in Hosts())
-                        if (b.ResearchKind == null && b.UnitUpgrade(type) == c)
-                            Send(new JObject { ["c"] = "unitUpgrade", ["id"] = b.Id, ["unit"] = type }, $"{name} {UpgradeRoman[Mathf.Clamp(c + 1, 1, 3)]} started");
+                    foreach (var b in hosts())
+                        if (Free(b, c))
+                            Send(new JObject { ["c"] = "unitUpgrade", ["id"] = b.Id, ["unit"] = type, ["line"] = k }, $"{name} {UpgradeRoman[Mathf.Clamp(c + 1, 1, 3)]} started");
                 },
             };
         }
 
+        /// <summary>An upgrade line's icon (by its key; docs/balance/UPGRADES.md), else the unit's.</summary>
+        static string LineIcon(string key, string unit)
+        {
+            switch (key)
+            {
+                case "flame": case "molotov": return "ug_flame";
+                case "smoke": return "ug_smoke";
+                case "grenades": case "charges": case "bombs": case "munitions": case "warhead": case "warheads": case "airburst": case "fuzes": return "bombard";
+                case "dig": return "cover";
+                case "marksman": case "optics": case "targeting": case "seeker": return "target";
+                case "thermal": case "observer": case "recon": case "radar": case "mast": return "scan";
+                case "camo": case "stealth": case "lowobs": case "smocks": case "lowfly": return "infiltrate";
+                case "tandem": case "atgm": case "missile": case "rockets": case "recoilless": case "rail": case "sam": return "missile_launch";
+                case "crew": case "drills": case "local": case "loader": return "army";
+                case "armour": case "spaced": case "slat": case "vests": case "shield": case "cab": case "aps": case "reactive": case "tub": return "fortify";
+                case "tyres": case "suspension": case "sprint": case "tractor": case "scoot": case "deploy": case "tanks": case "endurance": case "fuel": case "loiter": case "car": return "move";
+                case "hmg": case "ports": case "ammo": case "salvo": case "capacitor": return "focus_fire";
+                case "repair": case "workshop": case "maint": case "tools": return "repair";
+                case "resupply": return "munitions";
+                case "setup": return "hold";
+                case "range": return "artillery";
+                case "flares": case "ecm": return "intercept";
+                case "ground": return "at_gun";
+                case "bay": case "strike": return "strike";
+                default: return unit;
+            }
+        }
+
         readonly Dictionary<string, string> upgradeLineText = new Dictionary<string, string>();
 
-        /// <summary>"Owned · Tier I: …\nNext · Tier II: …\nTier III: …" for an upgrade line; cached per line and owned tier.</summary>
-        string UpgradeLineText(string unit, JToken line, int owned)
+        /// <summary>"Owned · I: …\nNext · II: …\nIII: …" for an upgrade line; cached per line and owned level.</summary>
+        string UpgradeLineText(string unit, int line, JArray tiers, int owned)
         {
             CheckDefsCaches();   // Hud.CombatInfo.cs
-            if (!(line?["tiers"] is JArray tiers) || tiers.Count == 0) return null;
-            string key = unit + "|" + owned;
+            if (tiers == null || tiers.Count == 0) return null;
+            string key = unit + "|" + line + "|" + owned;
             if (upgradeLineText.TryGetValue(key, out var cached)) return cached;
             var sb = new System.Text.StringBuilder();
             for (int k = 0; k < tiers.Count && k < 3; k++)
             {
                 if (sb.Length > 0) sb.Append('\n');
-                sb.Append(k < owned ? "Owned · " : k == owned ? "Next · " : "").Append("Tier ").Append(UpgradeRoman[k + 1]).Append(": ").Append(ParamsText(tiers[k]));
+                sb.Append(k < owned ? "Owned · " : k == owned ? "Next · " : "").Append(UpgradeRoman[k + 1]).Append(": ").Append(ProtocolDecoder.Str(tiers[k]?["d"], ""));
             }
             string text = sb.ToString();
             upgradeLineText[key] = text;
@@ -304,41 +356,11 @@ namespace SE.Runtime.UI
             Children = () => { baseSubRing = "engineers"; return EngineerPanel(siteId); },
         };
 
-        /// <summary>The engineer panel: the three upgrades (in order) and one wedge per engineer of this base.</summary>
+        /// <summary>The engineer panel: one wedge per engineer of this base (their upgrades: the headquarters' Engineers row).</summary>
         List<RadialItem> EngineerPanel(int siteId)
         {
             var list = new List<RadialItem>();
-            var specs = Defs?["RULESET"]?["engineerUpgrades"] as JArray;
-            for (int i = 0; i < 3; i++)
-            {
-                int level = i + 1;
-                var spec = specs?.ElementAtOrDefault(i);
-                string name = ProtocolDecoder.Str(spec?["name"], "Engineer upgrade " + level);
-                list.Add(new RadialItem
-                {
-                    Id = "eng:" + level, Icon = level == 2 ? "scout_buggy" : level == 3 ? "build" : "engineer",
-                    Name = () => session.Objectives.TryGetValue(siteId, out var s) && s.EngineerLevel >= level ? name + " · done" : name,
-                    Cost = spec?["cost"], Seconds = ProtocolDecoder.Int(spec?["time"]),
-                    Caption = () => UpgradeRoman[level],
-                    Active = () => session.Objectives.TryGetValue(siteId, out var s) && s.EngineerLevel >= level,
-                    Visible = () => !(session.Objectives.TryGetValue(siteId, out var s) && s.EngineerLevel >= level),   // done: the button goes
-                    Detail = () => ProtocolDecoder.Str(spec?["desc"], ""),
-                    Enabled = () => session.Objectives.TryGetValue(siteId, out var s) && s.EngineerLevel == level - 1 && s.Tier >= level && HqOf(siteId).ResearchKind == null,
-                    Reason = () =>
-                    {
-                        if (!session.Objectives.TryGetValue(siteId, out var s)) return "";
-                        var h = HqOf(siteId);
-                        if (s.EngineerLevel >= level) return "Complete · visible on every engineer";
-                        if (h.ResearchKind == "engineer" && h.ResearchLevel == level) return $"Upgrading · {h.ResearchPct}%";
-                        if (s.EngineerLevel < level - 1) return $"After {ProtocolDecoder.Str(specs?.ElementAtOrDefault(level - 2)?["name"], "the previous upgrade")}";
-                        if (s.Tier < level) return $"Requires a Tier {Tier(level)} base";
-                        if (h.ResearchKind != null) return "The headquarters is researching another upgrade";
-                        return null;
-                    },
-                    Progress = () => { var h = HqOf(siteId); return h.ResearchKind == "engineer" && h.ResearchLevel == level ? h.ResearchPct / 100f : -1f; },
-                    Click = _ => Send(new JObject { ["c"] = "engineerUpgrade", ["site"] = siteId }, name + " started"),
-                });
-            }
+            // R49 (2026-12-18): the engineers' four upgrade lines sit on the headquarters' Engineers row (UnitUpgradeGroup)
             int k = 0;
             foreach (var u in BaseEngineers(siteId))
             {
@@ -375,10 +397,7 @@ namespace SE.Runtime.UI
                 if (Defs?["BUILDINGS"]?[b.Type]?["trains"] is JArray trains)
                     foreach (var t in trains) { string key = (string)t; if (!types.Contains(key)) types.Add(key); }
             foreach (string type in types)
-            {
-                layout.Right.Add(TrainItem(type, trainers));
-                layout.Left.Add(UnitUpgradeItem(type, ids));
-            }
+                layout.UnitRow(TrainItem(type, trainers), UnitUpgradeGroup(type, ids, out var lines), lines);
             // W4 garrison: one garrisonable structure selected (bunker, watchtower, barracks)
             if (own.Length == 1 && own[0].Done && GarrisonCapacity(own[0].Type) > 0) layout.Spare.Add(GarrisonWedge(own[0].Id, null));   // the panel has its own garrison block
             var silo = own.FirstOrDefault(b => b.Type == "missile_silo" && b.Done);
@@ -399,10 +418,7 @@ namespace SE.Runtime.UI
             var layout = new CommandLayout { LeftLabel = "Upgrades · plots" };
             if (Mathf.Max(1, fort.Level) < 3) layout.Top = LevelUpgradeItem(ids);
             foreach (string type in TrainList(fort.Type, "militia", "scout_buggy"))
-            {
-                layout.Right.Add(TrainItem(type, ids));
-                layout.Left.Add(UnitUpgradeItem(type, ids));
-            }
+                layout.UnitRow(TrainItem(type, ids), UnitUpgradeGroup(type, ids, out var lines), lines);
             if (GarrisonCapacity(fort.Type) > 0) layout.Spare.Add(GarrisonWedge(fort.Id, null));
             for (int k = 1; k <= 3; k++) layout.Left.Add(PlotItem(fort.Id, k));
             return layout;

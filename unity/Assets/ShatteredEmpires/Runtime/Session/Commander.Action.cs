@@ -252,6 +252,8 @@ namespace SE.Runtime.Session
             {
                 cmd["c"] = "capture"; cmd["site"] = s.Id; cmd["queue"] = InputFacade.Shift;
             }
+            // R14: aircraft right-clicked onto an own airfield or headquarters land there (Commander.Air.cs)
+            else if (SpatialBuildingAt(mouse) is BuildingRecord airHome && AirHomeOrder(airHome, cmd, point, time)) return;
             else if (SpatialBuildingAt(mouse) is BuildingRecord home && GarrisonTarget(home) && GarrisonOrder(home, point, time)) return;
             else
             {
@@ -535,18 +537,23 @@ namespace SE.Runtime.Session
             {
                 var missile = session.Defs?["MISSILE"];
                 float outer = ProtocolDecoder.Float(missile?["radius"], 7.5f), core = ProtocolDecoder.Float(missile?["core"], 0f);
+                // R45 (2026-12-18): outside Blight the warhead hurts your own and allied forces too; count them in the blast
+                nukeFriendlies = ProtocolDecoder.Bool(session.Defs?["MISSILE_FRIENDLY_FIRE"], true) ? FriendliesInBlast(aim.x, aim.z, outer) : 0;
+                float warn = nukeFriendlies > 0 ? .5f + .5f * math.sin(time * 9f) : 0f;
                 for (int ring = 0; ring < 2; ring++)
                 {
                     float r = ring == 0 ? outer : core;
                     if (r <= 0f) continue;
                     var color = ring == 0 ? new float4(1f, .62f, .2f, .8f) : new float4(1f, .24f, .14f, .95f);
+                    if (ring == 0 && nukeFriendlies > 0) color = new float4(1f, .18f + .25f * warn, .55f, .85f + .15f * warn);   // pulsing warning edge
                     for (int segment = 0; segment < 96; segment++)
                     {
                         float a = segment * math.PI * 2 / 96, b = (segment + 1) * math.PI * 2 / 96;
-                        Line(At(aim.x + math.sin(a) * r, aim.z + math.cos(a) * r), At(aim.x + math.sin(b) * r, aim.z + math.cos(b) * r), color, ring == 0 ? .03f : .04f);
+                        Line(At(aim.x + math.sin(a) * r, aim.z + math.cos(a) * r), At(aim.x + math.sin(b) * r, aim.z + math.cos(b) * r), color, ring == 0 ? (nukeFriendlies > 0 ? .05f : .03f) : .04f);
                     }
                 }
             }
+            else nukeFriendlies = 0;
             // 2026-12-13 (nuke pass, docs/balance/NUKE.md): every strategic missile in flight that this player may see (econ
             // `ms`: the target's owner and anyone with forces in the blast are warned at launch) is marked where it will land:
             // a pulsing red core (total destruction), the amber blast edge, a countdown arc that closes as impact nears and
@@ -635,8 +642,39 @@ namespace SE.Runtime.Session
         /// No persistent mode hints in the action ruleset (spec B3/E17): tools are explained by the tool chip.
         /// Only a battle line being drawn reports how many positions it found.
         /// </summary>
+        /// <summary>R45: own and allied ground units and structures inside the strategic blast being aimed (0 when none).</summary>
+        int nukeFriendlies, nukeHintCount = -1;
+        string nukeHint = "";
+
+        int FriendliesInBlast(float x, float z, float radius)
+        {
+            var g = session.World.Grid;
+            float r2 = radius * radius;
+            int n = 0;
+            var store = session.Units;
+            for (int i = 0; i < store.SlotCount; i++)
+            {
+                ref var u = ref store.Records[i];
+                if (!u.InUse || !u.Motion.Present || u.Motion.Altitude > .5f || u.Owner < 0 || u.Owner != session.CivId && session.IsHostile(u.Owner)) continue;
+                float dx = g.DxWrap(x, u.Motion.X), dz = u.Motion.Z - z;
+                if (dx * dx + dz * dz <= r2) n++;
+            }
+            foreach (var b in session.Structures.Buildings.Values)
+            {
+                if (b.Memory || !b.HasPosition || b.Owner < 0 || b.Owner != session.CivId && session.IsHostile(b.Owner)) continue;
+                float dx = g.DxWrap(x, b.X), dz = b.Z - z;
+                if (dx * dx + dz * dz <= r2) n++;
+            }
+            return n;
+        }
+
         string ActionModeHint()
         {
+            if (Current == Mode.Target && nukeFriendlies > 0 && ProtocolDecoder.Str(TargetCommand?["c"]) == "missileLaunch")
+            {
+                if (nukeHintCount != nukeFriendlies) { nukeHintCount = nukeFriendlies; nukeHint = $"Warning: {nukeFriendlies} of your or your allies' units and structures are inside the blast. The warhead will hit them too."; }
+                return nukeHint;
+            }
             if (!lineDrag) return "";
             if (linePlaced != lineHintCount || lineHint.Length == 0) { lineHintCount = linePlaced; lineHint = (linePlaced > 0 ? $"{linePlaced} positions · " : "") + $"{InputFacade.KeyFor("flip")} flips the facing"; }
             return lineHint;

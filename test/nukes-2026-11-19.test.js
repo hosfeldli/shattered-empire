@@ -20,7 +20,7 @@ function strike(at, dx = 0) {
   const ring = ['barracks', 'motor_works', 'heavy_weapons'].map((type) => addFacility(g, g.civs[0], site, type, openSlots(g, site)[0], { instant: true }));
   g.units.clear();
   const units = {};
-  for (const d of [1, 4, 7, 9]) units[d] = g.spawn(g.civs[0], 'tank', { x: hq.x + dx + d, z: hq.z + .3 }, .1);
+  for (const d of [1, 4, 8.6, 10.5]) units[d] = g.spawn(g.civs[0], 'tank', { x: hq.x + dx + d, z: hq.z + .3 }, .1);
   g.tick();
   g.events.length = 0;
   launchStrategic(g, silo, { x: hq.x + dx, z: hq.z });
@@ -31,8 +31,8 @@ function strike(at, dx = 0) {
 
 test('strategic falloff: full blast in the core, smoothly less outward, edge share at the rim, nothing beyond', () => {
   const M = MISSILE_PROJECT;
-  assert.equal(M.radius, 7.5);
-  assert.equal(M.core, 3.2);
+  assert.equal(M.radius, 9);     // R26 (2026-12-18): was 7.5 / 3.2
+  assert.equal(M.core, 4.2);
   assert.equal(nukeFalloff(0), 1);
   assert.equal(nukeFalloff(M.core), 1);
   assert.ok(Math.abs(nukeFalloff(M.radius) - M.edge) < 1e-9);
@@ -43,31 +43,32 @@ test('strategic falloff: full blast in the core, smoothly less outward, edge sha
     assert.ok(f <= last + 1e-12, `falls off monotonically (${d})`);
     last = f;
   }
-  assert.ok(nukeFalloff(5) > .4 && nukeFalloff(5) < .55, 'about half at 5');
-  assert.ok(nukeFalloff(6) > .2 && nukeFalloff(6) < .33, 'about a quarter at 6');
+  assert.ok(nukeFalloff(6) > .45 && nukeFalloff(6) < .6, 'about half at 6');
+  assert.ok(nukeFalloff(7) > .25 && nukeFalloff(7) < .4, 'about a third at 7');
 });
 
 // 2026-12-13 (nuke pass, docs/balance/NUKE.md): devastating but not an erase from full health. The headquarters keeps
 // ~28 %, ring facilities at full health ~18-30 % (a damaged one, or a second warhead, finishes them).
-test('a direct hit devastates a city: ring facilities wrecked, headquarters on about a quarter of its HP', () => {
+// R26 (2026-12-18): headquarters ~15 %, ring facilities ~5 % (test/nuke-two-strikes-2026-12-18.test.js: two wipe a base).
+test('a direct hit devastates a city: ring facilities wrecked, headquarters on a sliver of its HP', () => {
   const { g, hq, ring, units, impact } = strike();
   assert.ok(impact, 'the warhead landed');
   assert.equal(impact.r, MISSILE_PROJECT.radius, 'the impact event carries the blast radius');
   assert.ok(g.buildings.has(hq.id), 'the headquarters stands (to be finished off or rebuilt)');
-  assert.ok(hq.hp > hq.maxHp * .2 && hq.hp <= hq.maxHp * .35, `headquarters on ${hq.hp} / ${hq.maxHp}`);
-  for (const b of ring) assert.ok(!g.buildings.has(b.id) || b.hp <= b.maxHp * .35, `${b.type} wrecked (${b.hp} / ${b.maxHp})`);
+  assert.ok(hq.hp > hq.maxHp * .08 && hq.hp <= hq.maxHp * .25, `headquarters on ${hq.hp} / ${hq.maxHp}`);
+  for (const b of ring) assert.ok(!g.buildings.has(b.id) || b.hp <= b.maxHp * .15, `${b.type} wrecked (${b.hp} / ${b.maxHp})`);
   assert.ok(ring.some((b) => g.buildings.has(b.id)), 'full-health facilities survive one warhead');
   assert.ok(!g.units.has(units[1].id) && !g.units.has(units[4].id), 'armour in the core and the inner ring is destroyed');
-  assert.ok(g.units.has(units[7].id) && units[7].hp < units[7].maxHp, 'armour near the rim survives, damaged');
-  assert.equal(units[9].hp, units[9].maxHp, 'nothing beyond the blast radius');
+  assert.ok(g.units.has(units[8.6].id) && units[8.6].hp < units[8.6].maxHp, 'armour near the rim survives, damaged');
+  assert.equal(units[10.5].hp, units[10.5].maxHp, 'nothing beyond the blast radius');
 });
 
 test('a city in the outer rings takes partial damage that shrinks with distance', () => {
-  const near = strike(0, 4.8).hq, far = strike(0, 6.5).hq;
+  const near = strike(0, 6.2).hq, far = strike(0, 7.8).hq;   // R26: the core is 4.2 (was 4.8 / 6.5 for a 3.2 core)
   const lost = (hq) => 1 - hq.hp / hq.maxHp;
-  assert.ok(lost(near) > .3 && lost(near) < .6, `5 out: ${lost(near).toFixed(2)}`);
-  assert.ok(lost(far) > .08 && lost(far) < lost(near), `6.5 out: ${lost(far).toFixed(2)}`);
-  assert.ok(distance(near, { x: near.x + 4.8, z: near.z }) > MISSILE_PROJECT.core);
+  assert.ok(lost(near) > .3 && lost(near) < .7, `6.2 out: ${lost(near).toFixed(2)}`);
+  assert.ok(lost(far) > .08 && lost(far) < lost(near), `7.8 out: ${lost(far).toFixed(2)}`);
+  assert.ok(distance(near, { x: near.x + 6.2, z: near.z }) > MISSILE_PROJECT.core);
 });
 
 test('the strategic blast is deterministic', () => {

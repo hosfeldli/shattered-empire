@@ -307,7 +307,7 @@ namespace SE.Runtime.Battlefields
             h = Mix(h, (uint)r.Tile); h = Mix(h, (uint)r.Owner); h = Mix(h, (uint)r.Progress); h = Mix(h, (uint)r.State);
             h = Mix(h, (uint)r.Route); h = Mix(h, (uint)r.RoadMask); h = Mix(h, (uint)r.Dir);
             h = Mix(h, (uint)((r.Reinforced ? 1 : 0) | (r.HasPosition ? 2 : 0)));
-            h = Mix(h, (uint)(r.Hp / 8));   // shell damage (2026-12-13: caved-in works), in steps so a scratch rebuilds nothing
+            // R17 (2026-12-18): trenches cannot be destroyed, so shell damage (r.Hp) no longer changes the works
             h = MixF(h, r.X); h = MixF(h, r.Z); return MixF(h, r.Facing);
         }
 
@@ -607,7 +607,7 @@ namespace SE.Runtime.Battlefields
                 AddArm(-across, .42f, facing, planned, built, End.Round);
             }
             RoadStubs(t, tile, p, facing, planned, built);
-            curDamage = t.Progress >= 100 ? math.saturate(1f - t.Hp / 100f) : 0f;
+            curDamage = 0f;   // R17: trenches cannot be destroyed; the works never cave in (the slump/knock-off paths stay idle)
             Furnish(built);
 
             // the links: dug stretches (split where a road crosses), steel plates on the road, tape where still planned

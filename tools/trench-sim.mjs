@@ -18,7 +18,7 @@ const value = (t) => { const c = ACTION_UNITS[t].cost; return (c.materials || 0)
 // attacker type, gap (start distance), extra setup
 const ATTACKERS = [
   ['rifle_squad', 5], ['armored_car', 5], ['tank', 5.5], ['mortar_team', 7], ['sp_artillery', 9],
-  ['militia+grenades', 5], ...(ACTION_UNITS.flame_squad ? [['flame_squad', 4]] : []),
+  ['militia+grenades', 5],
 ];
 const only = flags.only ? String(flags.only).split(',') : null;
 
@@ -62,7 +62,7 @@ function run(attacker, gap, trench, seed) {
   }
   for (let i = 0; i < nA; i++) {
     const u = g.spawn(g.civs[0], type, hqs[0], 1.2); if (!u) continue;
-    if (grenades) setMods(u, { mech: 'grenade', tier: 2, kit: 0, damage: 24, cooldown: 6, radius: .55 });
+    if (grenades) setMods(u, { tier: 2, kit: 0, grenade: { damage: 22, cooldown: 6, radius: .55, reach: 2.2, n: 1, cover: 1 } });   // R49: Rifle Grenades II
     const row = Math.floor(i / 4), col = (i % 4) - 1.5;
     for (let k = 0; k < 12; k++) {
       const x = cx - dx * (gap + row * .5 + k * .07) - dz * col * .5, z = cz - dz * (gap + row * .5 + k * .07) + dx * col * .5;

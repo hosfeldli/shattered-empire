@@ -72,7 +72,7 @@ function pointKeys(route) {
   return p;
 }// keyed mode also leaves these econ fields out while unchanged (resent identical 96-99% of the time late in a match)
 const WHOLE_GATED = ['ruins', 'cities'];
-const BF_SUBS = ['c', 'w', 's', 'i', 'fp', 'm', 'sc', 'wr', 'hs'];
+const BF_SUBS = ['c', 'w', 's', 'i', 'fp', 'm', 'sc', 'wr', 'hs', 'fb', 'bn'];   // fb / bn: wildfire (sim/wildfire.js)
 
 export function deltaEncoder(fullEvery = 50, econFullEvery = 10, opts = {}) {
   let units = new Map(), paths = new Map(), worldPaths = new Map(), n = 0;

@@ -1,7 +1,8 @@
 // The action AI's per-building upgrades and outposts (2026-11-20, BASE_MENU_REWORK.md §8). Called from
 // actionAI.developBases. Every purchase goes through the player commands (game.command), so the server's rules apply.
 // One purchase per call, a reserve kept for production; deterministic (ordered scans only).
-import { ACTION_BUILDINGS, ACTION_UNITS, CENTRE_TURRET, ENGINEER_UPGRADES, OUTPOST, PERIMETER_COST } from './actionDefinitions.js';
+import { ACTION_BUILDINGS, ACTION_UNITS, CENTRE_TURRET, OUTPOST, PERIMETER_COST } from './actionDefinitions.js';
+import { ugOf } from './actionUnitUpgrades.js';
 import { constructDefense, headquarters } from './actionBases.js';
 import { centerOf, distance } from './actionNavigation.js';
 import { outpostPlots } from './actionOutposts.js';
@@ -28,10 +29,17 @@ export function aiUpgrades(game, civ, bases, own, observed, p) {
   if (game.time < 600) { keep.materials += 250; keep.energy += 60; }   // the opening goes to the army and the works
   const cmd = (c) => !game.command(civ.id, c).error;
   const mine = [...game.buildings.values()].filter((b) => b.owner === civ.id && b.done);
-  // 1. engineers (cheap, and every base works faster and safer)
+  // 1. engineers at the main bases (R49: the engineer lines at the headquarters): vests and power tools first, then the car
   for (const s of bases.slice(0, 2)) {
-    const hq = headquarters(game, s), next = ENGINEER_UPGRADES[s.engLevel || 0];
-    if (hq?.done && !hq.upg && next && (s.tier || 1) > (s.engLevel || 0) && has(civ, next.cost, keep) && cmd({ c: 'engineerUpgrade', site: s.id })) return 'engineer';
+    const hq = headquarters(game, s);
+    if (!hq?.done || hq.upg) continue;
+    const levels = ugOf(hq, 'engineer'), lines = ACTION_UNITS.engineer.upgrades;
+    for (const k of ENGINEER_ORDER) {
+      const level = (levels[k] | 0) + 1;
+      if (level > 3 || level > (s.tier || 1) || level > civ.age + 1 || !has(civ, lines[k].tiers[level - 1].cost, keep)) continue;
+      if (cmd({ c: 'unitUpgrade', id: hq.id, unit: 'engineer', line: k })) return 'engineer';
+      break;
+    }
   }
   // 2. perimeter turrets: a path answering what it sees, then deeper
   for (const s of bases) {
@@ -43,22 +51,33 @@ export function aiUpgrades(game, civ, bases, own, observed, p) {
       if (cmd({ c: 'perimeterUpgrade', id: t.id, path: t.path || choosePath(p, observed, other) })) return 'perimeter';
     }
   }
-  // 3. the line of the unit type it fields most, at the building that made most of them
-  const count = new Map(), maker = new Map();
+  // 3. R49: for the unit types it fields most, the line that answers what it faces (lineScore), at the building that made most
+  const count = new Map(), maker = new Map(), need = needs(game, observed, p);
   for (const u of own) {
-    if (!ACTION_UNITS[u.type]?.upgrade) continue;
+    if (!ACTION_UNITS[u.type]?.upgrades) continue;
     count.set(u.type, (count.get(u.type) || 0) + 1);
     if (u.src) { const k = u.type + ':' + u.src; maker.set(k, (maker.get(k) || 0) + 1); }
   }
   const types = [...count.entries()].filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([t]) => t);
   for (const type of types) {
-    const hosts = mine.filter((b) => ACTION_BUILDINGS[b.type].trains?.includes(type) && !b.upg && (b.ug?.[type] || 0) < 3)
+    const d = ACTION_UNITS[type];
+    const hosts = mine.filter((b) => ACTION_BUILDINGS[b.type].trains?.includes(type) && !b.upg && ugOf(b, type).some((v) => (v | 0) < 3))
       .sort((a, b) => (maker.get(type + ':' + b.id) || 0) - (maker.get(type + ':' + a.id) || 0) || a.id - b.id);
     const b = hosts[0];
     if (!b) continue;
-    const tier = (b.ug?.[type] || 0) + 1, spec = ACTION_UNITS[type].upgrade.tiers[tier - 1];
-    if (Math.max(tier, ACTION_UNITS[type].tier) > civ.age + 1 || !has(civ, spec.cost, keep)) continue;
-    if (cmd({ c: 'unitUpgrade', id: b.id, unit: type })) return 'unit';
+    const levels = ugOf(b, type);
+    let best = -1, bestScore = 0;
+    for (let k = 0; k < d.upgrades.length; k++) {
+      const level = (levels[k] | 0) + 1;
+      if (level > 3 || Math.max(level, d.tier) > civ.age + 1) continue;
+      // a line already started is worth finishing (each level builds on the last); deeper levels cost more, so slightly less
+      const score = lineScore(d.upgrades[k], need) * (1 + .25 * (levels[k] | 0)) - .05 * k;
+      if (score > bestScore) { bestScore = score; best = k; }
+    }
+    if (best < 0) continue;
+    const spec = d.upgrades[best].tiers[levels[best] | 0];
+    if (!has(civ, spec.cost, keep)) continue;
+    if (cmd({ c: 'unitUpgrade', id: b.id, unit: type, line: best })) return 'unit';
   }
   // 4. the centre turret, when a base is attacked (or the stock overflows)
   for (const s of bases) {
@@ -86,6 +105,57 @@ export function aiUpgrades(game, civ, bases, own, observed, p) {
     if (has(civ, cost, { materials: keep.materials + 700, energy: keep.energy + 200 }) && cmd({ c: 'upgradeBuilding', id: factory.id })) return 'level';
   }
   return null;
+}
+
+// R49: the engineer lines in the AI's order (vests, power tools, car, smocks)
+const ENGINEER_ORDER = [0, 2, 1, 3];
+const ARMOURED = new Set(['wheeled', 'tracked']);
+
+/**
+ * What the AI needs from an upgrade, 0..1 per counter, from the enemy units it has seen (observed) and its plan: their
+ * infantry, armour, aircraft and structures (what to kill), and what threatens its own units (small arms, anti-armour
+ * weapons, artillery, air defence), hidden units (detection), the Blight (area fire and flame).
+ */
+function needs(game, observed, p) {
+  let inf = 0, arm = 0, air = 0, arty = 0, at = 0, stealth = 0, n = 0;
+  for (const u of observed) {
+    const d = ACTION_UNITS[u.type];
+    if (!d) continue;
+    n++;
+    if (d.air) air++;
+    else if (d.move === 'infantry') inf++;
+    else if (ARMOURED.has(d.move)) arm++;
+    if (d.ability === 'bombard') arty++;
+    if (['anti_armor', 'tank', 'field_gun', 'exo_infantry', 'autonomous_tank', 'helicopter'].includes(u.type)) at++;
+    if (u.type === 'special_forces' || u.mods?.camo) stealth++;
+  }
+  const share = (k) => n ? Math.min(1, k / n * 1.6) : 0;
+  const horde = !!game.horde;
+  return {
+    inf: horde ? 1 : share(inf) || .4, armour: horde ? .2 : share(arm) || .3, air: Math.max(share(air), (p.enemyAir || 0) >= 2 ? .7 : 0),
+    bldg: horde ? .1 : .35, small: horde ? .4 : share(inf) || .3, at: share(at), blast: horde ? .2 : share(arty), aa: share(air) * .8,
+    sight: stealth ? .8 : .25, mobility: .3, flame: horde ? 1.2 : .25, generic: .45,
+  };
+}
+
+/** How well an upgrade line answers the needs: its first level's mechanics, each counting toward one need. */
+function lineScore(line, need) {
+  const t = line.tiers[2] || line.tiers[0];
+  let s = 0;
+  const vs = t.vs || {}, res = t.res || {};
+  if (vs.inf || t.grenade || t.coax || t.snipe || t.suppOut || t.blast || t.shell) s += need.inf;
+  if (t.flame) s += need.inf * .6 + need.flame;
+  if (vs.armour || t.tandem || t.atgm || t.pierce || t.charge?.armour) s += need.armour;
+  if (vs.air || vs.drone || t.sam) s += need.air * 1.2;
+  if (vs.bldg || t.charge) s += need.bldg;
+  if (res.small || t.supp || t.dig) s += need.small;
+  if (res.at || res.rocket || t.reactive || t.smoke) s += need.at;
+  if (res.blast || t.dig) s += need.blast;
+  if (res.air || t.flares) s += need.aa;
+  if (t.detect || t.camo) s += need.sight;
+  if (t.terr || t.sprint || t.setup || t.speed) s += need.mobility;
+  if (t.rof || t.range || t.extra || t.regen || t.aura || t.resupply || t.fuel || t.vision || t.hp || t.build || t.crew) s += need.generic;
+  return s;
 }
 
 /**

@@ -122,7 +122,9 @@ export function squadFirepower(u, game = null, def = null, target = null) {
   const men = def?.men || 0;
   if (men <= 1) return 1;
   const alive = menOf(u);
-  let f = CREW_SERVED.has(u.type) ? (alive >= 2 ? 1 : alive ? .6 : 0) : TEAM_WEAPON[u.type] ? Math.min(1, alive / TEAM_WEAPON[u.type]) : alive / men;
+  // R49: crew lines (spare launchers, one-man tube) lower the men a team weapon needs
+  const crew = u.mods?.crew;
+  let f = CREW_SERVED.has(u.type) ? (alive >= (crew || 2) ? 1 : alive ? .6 : 0) : TEAM_WEAPON[u.type] ? Math.min(1, alive / Math.min(TEAM_WEAPON[u.type], crew || 9)) : alive / men;
   if (target && def.range > 0 && WEAPONS[def.weapon]?.mode === 'hitscan' && !MARKSMEN.has(u.type)) {
     const r = distance(u, target) / def.range;
     const k = Math.max(0, Math.min(1, (r - SQUAD.accuracyNear) / (1 - SQUAD.accuracyNear)));

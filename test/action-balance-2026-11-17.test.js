@@ -49,7 +49,7 @@ test('tracked armour takes half the small-arms rate; tanks fire HE at infantry',
   assert.ok(c >= 1 && c <= 19, `car took ${c}`);
   assert.equal(ACTION_UNITS.tank.hp, 495);   // 2026-11-20 tank pass: 330 -> 495
   assert.equal(ACTION_UNITS.autonomous_tank.hp, 760);   // 2026-11-20 tank pass: 480 -> 760
-  assert.ok(ACTION_UNITS.tank.vsInfantry > 1 && ACTION_UNITS.autonomous_tank.vsInfantry > 1);
+  assert.ok(ACTION_UNITS.tank.vsInfantry > 1 && ACTION_UNITS.autonomous_tank.weapon === 'railgun');   // R42: AP railgun, its coax MGs answer infantry
 });
 
 test('mortar numbers (balance pass)', () => {

@@ -21,12 +21,19 @@ namespace SE.Runtime.Military
     /// <item>16384 ammunition crates (mortar), racks (SP artillery), a larger warhead (one-way drone).</item>
     /// <item>32768 flare dispensers (helicopter, bomber), 65536 extra pods (strike swarm) / launch tubes (missile
     /// battery), 131072 the engineer drives a small utility car, 262144 rocket pods under the Warthog's wings.</item>
+    /// <item>R49 (2026-12-18, docs/balance/UPGRADES.md): bits 2-3 the rifle squad's flame troopers (0..3, drawn as the
+    /// flamer soldier, UnitRenderer.cs ManTorso), 524288 the Flamethrowers line, 1048576 optics (a sight box on tank and
+    /// IFV turrets), 2097152 slat / spaced armour (bar cages, side plates), 4194304 guided missiles (an ATGM box on the
+    /// IFV turret, SAM tubes on the air-defense vehicle, a recoilless rifle on the buggy, rails on the helicopter),
+    /// 8388608 entrenching tools (a spade on the pack). Smoke (512) also on the tank, buggy and support truck.</item>
     /// </list>
     /// </summary>
     public sealed partial class UnitRenderer
     {
         public const int KitReactive = 2, KitArmour = 128, KitSmoke = 512, KitCamo = 1024, KitSensor = 2048, KitExhaust = 4096,
             KitTools = 8192, KitAmmo = 16384, KitFlares = 32768, KitPods = 65536, KitUtilityCar = 131072, KitRocketPods = 262144;
+        /// <summary>R49 (2026-12-18): new kit bits (server baseMenuDefs.js KIT) and the flame-trooper count's shift (bits 2-3).</summary>
+        public const int KitFlame = 524288, KitOptics = 1048576, KitSlat = 2097152, KitAtgm = 4194304, KitDig = 8388608, KitFlameShift = 2;
 
         /// <summary>The equipment of the unit being drawn (set by KitBegin, read by the aircraft hook).</summary>
         int kitEquipment;
@@ -162,6 +169,13 @@ namespace SE.Runtime.Military
                             for (int t = -1; t <= 1; t++)
                                 KitPart(at, rot, s, new float3(t * .13f, .33f, .6f), quaternion.RotateX(.9f), new float3(.12f, .03f, .11f) * b, tile);
                     }
+                    if ((equipment & (KitSmoke | KitOptics)) != 0)
+                    {
+                        var swivel = math.mul(rot, quaternion.RotateY(yaw[slot] - turret[slot]));
+                        if ((equipment & KitSmoke) != 0)
+                            for (int side = -1; side <= 1; side += 2) Dischargers(at, swivel, s, new float3(side * .2f, .47f, .12f), side, 0f, 3, b);
+                        if ((equipment & KitOptics) != 0) TurretSight(at, swivel, s, new float3(.1f, .55f, -.02f), b);
+                    }
                     break;
                 case Kind.ArmoredCar:
                     if ((equipment & KitSmoke) != 0)
@@ -191,6 +205,16 @@ namespace SE.Runtime.Military
                         KitPart(at, rot, s, head, pan, new float3(.14f, .08f, .10f) * b, KitLight);
                         KitPart(at, rot, s, head + math.rotate(pan, new float3(0, 0, .05f * b)), pan, new float3(.08f, .05f, .02f) * b, KitLens);
                     }
+                    if ((equipment & KitAtgm) != 0)
+                    {
+                        // recoilless rifle on a pintle over the roll bar: a long olive tube with a dark breech
+                        var aim = math.mul(rot, quaternion.RotateY(yaw[slot] - turret[slot]));
+                        KitPart(at, rot, s, new float3(0, .44f, .02f), new float3(.04f * b, .1f, .04f * b), KitDark);
+                        KitPart(at, aim, s, new float3(0, .52f, .08f), quaternion.RotateX(1.5708f), new float3(.05f * b, .56f, .05f * b), KitOlive);
+                        KitPart(at, aim, s, new float3(0, .52f, -.18f), quaternion.RotateX(1.5708f), new float3(.07f * b, .08f, .07f * b), KitDark);
+                    }
+                    if ((equipment & KitSmoke) != 0)
+                        for (int side = -1; side <= 1; side += 2) Dischargers(at, rot, s, new float3(side * .22f, .34f, .3f), side, 0f, 2, b);
                     break;
                 case Kind.AirDefense:
                     if ((equipment & KitSensor) != 0)
@@ -203,6 +227,14 @@ namespace SE.Runtime.Military
                         KitPart(at, rot, s, post + new float3(0, .24f, 0), spin, new float3(w, .2f, .025f) * b, KitLight);
                         KitPart(at, rot, s, post + new float3(0, .24f, 0) + math.rotate(spin, new float3(0, 0, .07f * b)), spin, new float3(.03f, .03f, .12f) * b, KitDark);
                         if (tier >= 3) KitPart(at, rot, s, post + new float3(0, .38f * b, 0), spin, new float3(.2f, .04f, .02f) * b, KitSteel);
+                    }
+                    if ((equipment & KitAtgm) != 0)
+                    {
+                        // short-range SAM: a pair of canisters each side of the turret, pitched up
+                        var swivel = math.mul(rot, quaternion.RotateY(yaw[slot] - turret[slot]));
+                        for (int side = -1; side <= 1; side += 2)
+                            for (int n = 0; n < (tier >= 2 ? 2 : 1); n++)
+                                KitPart(at, swivel, s, new float3(side * (.24f + n * .07f), .52f, .05f), quaternion.RotateX(1.1f), new float3(.06f * b, .34f, .06f * b), KitLight);
                     }
                     break;
                 case Kind.Apc:
@@ -217,6 +249,7 @@ namespace SE.Runtime.Military
                                 KitPart(at, rot, s, stack + new float3(0, h * .5f + .01f, 0), new float3(.075f * b, .02f, .075f * b), KitSteel);
                             }
                     }
+                    if ((equipment & KitSlat) != 0) SlatCage(at, rot, s, .33f, .30f, tier, b);
                     break;
                 case Kind.Ifv:
                     if ((equipment & KitTools) != 0)
@@ -230,6 +263,21 @@ namespace SE.Runtime.Military
                             for (int side = -1; side <= 1; side += 2)
                                 KitPart(at, rot, s, new float3(side * .2f, .32f, -.62f), new float3(.06f, .11f, .04f) * b, KitOlive);
                     }
+                    if ((equipment & (KitAtgm | KitOptics)) != 0)
+                    {
+                        var swivel = math.mul(rot, quaternion.RotateY(yaw[slot] - turret[slot]));
+                        if ((equipment & KitAtgm) != 0)
+                        {
+                            // twin anti-tank missile box on the turret's left side
+                            KitPart(at, swivel, s, new float3(-.24f, .50f, .02f), new float3(.09f * b, .09f * b, .34f), KitOlive);
+                            KitPart(at, swivel, s, new float3(-.24f, .50f, .19f), new float3(.08f * b, .08f * b, .012f), KitDark);
+                        }
+                        if ((equipment & KitOptics) != 0) TurretSight(at, swivel, s, new float3(.12f, .56f, -.04f), b);
+                    }
+                    if ((equipment & KitSlat) != 0)
+                        for (int side = -1; side <= 1; side += 2)
+                            for (int n = 0; n < tier + 1; n++)   // spaced armour: bolted plates standing off the hull side
+                                KitPart(at, rot, s, new float3(side * .34f, .30f, -.36f + n * .24f), new float3(.025f, .13f * b, .21f), KitOlive);
                     break;
                 case Kind.AutoTank:
                     if ((equipment & KitTools) != 0)
@@ -252,6 +300,8 @@ namespace SE.Runtime.Military
                     break;
                 case Kind.Truck:
                     if ((equipment & KitTools) != 0) Workshop(at, rot, s, slot, tier, b, time);
+                    if ((equipment & KitSmoke) != 0)
+                        for (int side = -1; side <= 1; side += 2) Dischargers(at, rot, s, new float3(side * .25f, .52f, .38f), side, 0f, 2, b);
                     break;
                 case Kind.SpGun:
                     if ((equipment & KitAmmo) != 0)
@@ -284,6 +334,27 @@ namespace SE.Runtime.Military
                 KitPart(at, rot, s, tip, turn, new float3(.032f, .10f, .032f) * b, KitDark);
                 KitPart(at, rot, s, tip + math.rotate(turn, new float3(0, .05f * b, 0)), turn, new float3(.026f, .008f, .026f) * b, KitOlive);
             }
+        }
+
+        /// <summary>R49: a commander's sight on a turret: a dark box with a lens facing forward.</summary>
+        void TurretSight(float3 at, quaternion turretRot, float s, float3 local, float b)
+        {
+            KitPart(at, turretRot, s, local, new float3(.07f, .07f, .09f) * b, KitDark);
+            KitPart(at, turretRot, s, local + new float3(0, .01f * b, .046f * b), new float3(.05f, .04f, .012f) * b, KitLens);
+        }
+
+        /// <summary>R49: a slat-armour cage: vertical bars standing off both hull sides (and the rear from tier 2), on a rail.</summary>
+        void SlatCage(float3 at, quaternion rot, float s, float halfWidth, float y, int tier, float b)
+        {
+            for (int side = -1; side <= 1; side += 2)
+            {
+                KitPart(at, rot, s, new float3(side * halfWidth, y + .09f * b, 0), new float3(.015f, .015f, .9f), KitDark);   // the top rail
+                for (int n = 0; n < 7; n++)
+                    KitPart(at, rot, s, new float3(side * halfWidth, y, -.42f + n * .14f), new float3(.012f, .18f * b, .012f), KitDark);
+            }
+            if (tier >= 2)
+                for (int n = 0; n < 4; n++)
+                    KitPart(at, rot, s, new float3(-.24f + n * .16f, y, -.58f), new float3(.012f, .18f * b, .012f), KitDark);
         }
 
         /// <summary>A camouflage net pitched over the field gun like a low tent, with leafy tufts (more by tier).</summary>
@@ -363,6 +434,17 @@ namespace SE.Runtime.Military
                             Dispenser(at, rot, k, new float3(side * .075f, .17f, -.46f), b);
                             if (tier >= 2) Dispenser(at, rot, k, new float3(side * .28f, .10f, -.08f), b);
                             if (tier >= 3) Dispenser(at, rot, k, new float3(side * .07f, .20f, -.62f), b);
+                        }
+                    }
+                    if ((equipment & KitAtgm) != 0)
+                    {
+                        // R49: anti-tank missile rails on the stub wings, more rounds by tier
+                        float k = .28f * s;
+                        for (int side = -1; side <= 1; side += 2)
+                        {
+                            KitPart(at, rot, k, new float3(side * .36f, .05f, .02f), new float3(.04f, .03f, .3f), KitDark);
+                            for (int n = 0; n < tier + 1; n++)
+                                KitPart(at, rot, k, new float3(side * (.33f + n * .035f), .0f, .04f), new float3(.03f * b, .03f * b, .26f), KitOlive);
                         }
                     }
                     break;
@@ -495,9 +577,14 @@ namespace SE.Runtime.Military
         /// </summary>
         void SimpleKit(float3 foot, float heading, float scale, int equipment, Detail torso)
         {
-            if ((equipment & (KitCamo | KitArmour | 64)) == 0) return;
+            if ((equipment & (KitCamo | KitArmour | 64)) == 0 && torso != Detail.Flamer) return;
             var at = MapSpace.W(foot);
             var rot = quaternion.RotateY(MapSpace.Yaw(heading));
+            if (torso == Detail.Flamer)   // R47: a flame trooper's twin fuel tanks read as a dark hump with a red band
+            {
+                KitPart(at, rot, scale, new float3(0, .62f, -.17f), new float3(.3f, .34f, .16f), KitDark);
+                KitPart(at, rot, scale, new float3(0, .7f, -.17f), new float3(.31f, .06f, .17f), KitRedBox);
+            }
             if ((equipment & KitCamo) != 0)
             {
                 KitPart(at, rot, scale, new float3(0, .66f, -.05f), new float3(.40f, .34f, .36f), Leaf[0]);

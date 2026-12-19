@@ -11,7 +11,9 @@
 //  * Directional cover for infantry (front / flank / rear / indirect), scaled by completion and
 //    condition; vehicles get little; never stacks additively with other cover. Entrenched infantry
 //    use little supply. Anyone standing in a trench uses it (captured works protect the captor).
-//  * Explosives degrade it; crews repair damaged segments automatically; abandoned works weather.
+//  * R17 (2026-12-18, user: "make it so trenches can't be destroyed"): finished works are indestructible. Blasts still
+//    hurt the troops inside (the cover rules stay), but nothing wears, collapses or weathers a trench away. Only city
+//    growth (below), the owner's elimination or an unfunded plan lapsing removes a segment.
 //  * Never on buildings, water, enemy-held ground or developed city hexes. The urban footprint is
 //    authoritative and only grows: when real development reaches a trench, the trench is removed.
 //    Trenches on the rural outskirts inside a city's territory remain.
@@ -210,14 +212,8 @@ export function trenchCover(g, u, from, indirect) {
   return c;
 }
 
-// explosives tear at the works
-export function damageFieldworks(g, t, amount) {
-  const f = g.fieldworks.get(t); if (!f) return;
-  f.hp = Math.max(0, f.hp - amount);
-  if (f.hp <= 0 && f.progress >= 1) { g.fieldworks.delete(t); g.fwVer++; return; }      // collapsed
-  if (f.progress >= 1) f.state = f.hp < MAX_HP * 0.6 ? 'damaged' : 'complete';
-  g.fwVer++;
-}
+// R17: explosives no longer tear at the works (trenches cannot be destroyed); kept as a no-op for old callers
+export function damageFieldworks() {}
 
 // Every second: national crews build queued segments (several at once), repair damage, weather.
 export function fieldworksStep(g, dt) {
@@ -235,7 +231,7 @@ export function fieldworksStep(g, dt) {
     const civ = g.civs[owner];
     const rate = crewRate(civ) * tempo(g, 'trenchConstruction');
     let crews = trenchCrews(g, civ);
-    // work in order: segments already under way, then the oldest project's next segments, then repairs
+    // work in order: segments already under way, then the oldest project's next segments (R17: nothing to repair)
     let work = list.filter((f) => f.progress < 1 || f.upgrading).sort((a, b) => (b.paid - a.paid) || (a.project || 0) - (b.project || 0) || a.at - b.at || a.tile - b.tile);
     if (nativeRules(g)) {
       // Only each project's endpoint fronts may advance; a blocked front cannot be skipped.
@@ -262,19 +258,12 @@ export function fieldworksStep(g, dt) {
       if (STAGE(f.progress) !== before || f.progress >= 1) changed = true;
       if (f.progress >= 1) { f.hp = MAX_HP; f.upgrading = false; f.lastSeen = g.time; }
     }
-    for (const f of list) {
-      if (f.progress < 1 || f.hp >= MAX_HP * 0.95 || crews <= 0) continue;
-      // repair: cost and time by damage
-      if (!f.repairing) { const c = { materials: Math.max(1, Math.ceil(REPAIR.cost.materials * (1 - f.hp / MAX_HP) * 2)) }; if (!g.canAfford(civ, c, f.tile)) continue; g.pay(civ, c, f.tile, 'maintenance'); f.repairing = true; }
-      crews--;
-      f.hp = Math.min(MAX_HP, f.hp + (MAX_HP * rate * dt) / (REPAIR.time - 2 * (f.hp / MAX_HP)));
-      if (f.hp >= MAX_HP) { f.repairing = false; f.state = 'complete'; changed = true; }
-    }
-    // abandoned works weather slowly; plans that never got materials lapse after a long wait
+    // plans that never got materials lapse after a long wait (R17: finished works no longer weather away)
     for (const f of list) {
       const idle = g.time - f.lastSeen;
       if (!f.paid && f.progress === 0 && idle > 600) { g.fieldworks.delete(f.tile); changed = true; continue; }
-      if (f.progress >= 1 && idle > 900) { f.hp -= 0.03 * dt; if (f.hp <= 0) { g.fieldworks.delete(f.tile); changed = true; } }
+      // a segment damaged before R17 (an old save) is whole again
+      if (f.progress >= 1 && f.hp !== MAX_HP) { f.hp = MAX_HP; f.repairing = false; f.state = 'complete'; changed = true; }
     }
   }
   // projects: done when every segment is finished (or gone)

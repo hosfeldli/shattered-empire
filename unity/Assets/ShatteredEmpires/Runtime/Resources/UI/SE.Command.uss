@@ -247,3 +247,14 @@
 .se-tile-bar-fill { height: 100%; width: 0; background-color: var(--se-good); }
 .se-tile-tag { margin-right: 2px; }
 .se-calm .se-tile { transition-duration: 0s; }
+/* R49 (2026-12-18): a unit row's four upgrade lines (Hud.CommandGrid.cs LineStrip): icon, three level pips, research bar */
+.se-tile-strip { flex-grow: 1; flex-basis: 0; flex-direction: row; overflow: hidden; }
+.se-tile--mini { padding: 0 3px 0 2px; margin-right: 3px; justify-content: center; }
+.se-tile--mini .se-tile-iconbox { width: 26px; height: 26px; margin-right: 3px; }
+.se-tile--mini .se-tile-icon { width: 20px; height: 20px; }
+.se-tile--mini .se-tile-text, .se-tile--mini .se-tile-count { display: none; }
+.se-tile--mini.se-tile--done { opacity: 1; }
+.se-tile-pips { flex-direction: column-reverse; justify-content: center; flex-shrink: 0; }
+.se-tile-pip { width: 5px; height: 7px; margin: 1px 0; border-radius: 1px; background-color: rgba(255, 255, 255, 0.14); }
+.se-tile-pip--on { background-color: var(--se-accent); }
+.se-tile--done .se-tile-pip--on { background-color: var(--se-good); }

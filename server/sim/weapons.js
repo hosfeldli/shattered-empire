@@ -45,7 +45,7 @@ export const UNIT_WEAPON = {
   scout_buggy: 'mg', militia: 'carbine', rifle_squad: 'rifle', special_forces: 'smg_team', exo_infantry: 'smg_team',
   mortar_team: 'mortar', armored_car: 'mg', field_gun: 'atgun', mech_infantry: 'autocannon', tank: 'cannon', autonomous_tank: 'cannon',
   sp_artillery: 'howitzer', helicopter: 'rockets', missile_battery: 'missile', air_defense: 'flak', strike_swarm: 'drone_strike',
-  fighter: 'gau8', bomber: 'bombs', oneway_drone: 'warhead', flame_squad: 'flamer',
+  fighter: 'gau8', bomber: 'bombs', oneway_drone: 'drone_charge',   // R31: was 'warhead'
 };
 export const BUILDING_WEAPON = { town: 'mg', bunker: 'mg', fort: 'fortgun', camp: 'rifle', guard_post: 'mg_light', aa_battery: 'airburst' };
 
@@ -58,10 +58,24 @@ WEAPONS.gau8 = { name: '30 mm rotary cannon', mode: 'hitscan', cooldown: 2.4, bu
 // 2026-11-20: a tank's coaxial machine gun (def.coax, actionCombat.coaxStep): a secondary that fires on its own cooldown at
 // infantry near the tank. Unit cooldown and damage come from def.coax; this profile sets the burst and kill cap.
 WEAPONS.coax = { name: 'Coaxial machine gun', mode: 'hitscan', cooldown: 1.2, burst: 5, supp: 14, vsArmor: 0.2, tracer: 'heavy', targets: ['ground'], packKills: 4 };
-// 2026-12-14 (blight-server, docs/balance/BLIGHT_HORDE.md): the Flame Squad's flamethrowers. A short hitscan burst whose
+// 2026-12-14 (blight-server, docs/balance/BLIGHT_HORDE.md): the flamethrowers (since R47 the rifle squad's flame troopers). A short hitscan burst whose
 // `cone` (half-angle, radians) also burns what else stands in it (flames.js) and, in a match with the Blight, leaves the
 // ground burning for `burn` s (Blight packs steer round it and lose bodies in it). Against a Blight pack a burst kills
 // at most `packKills` bodies (hordePacks.packKillCap); `flame` marks it for trench rules (fieldcraft: flame beats trenches).
+// R31 (2026-12-18): the one-way drone's shaped charge. It detonates where the drone dives in (near-instant flight); the
+// drone is spent (actionCombat.fire, def.kamikaze). Penetrates like a top-attack munition.
+WEAPONS.drone_charge = { name: 'Shaped charge', mode: 'projectile', cooldown: 1, flight: .05, blast: .5, falloff: .4, supp: 22, vsArmor: 1.3, he: 1, impact: 'missile', targets: ['ground'], pen: 18 };
+// R42 (2026-12-18, user: "the autonomous tank should have a railgun that has a clear firing with a blue blast when it
+// fires. it should fire slower but do more damage"): a hypervelocity slug, effectively instant, armour-piercing (pen 32
+// beats any hull at any facing), no blast. The tank charges it first (def.charge, actionCombat.fire: a 'charge' event).
+WEAPONS.railgun = { name: 'Railgun', mode: 'projectile', cooldown: 6.4, flight: .04, blast: 0, supp: 20, vsArmor: 1.4, he: .3, impact: 'cannon', targets: ['ground'], pen: 32 };
+UNIT_WEAPON.autonomous_tank = 'railgun';   // was 'cannon'
+// R30 (2026-12-18, user: missile truck -> "a HIMARS-style launcher"): an unguided long-range rocket. It flies a high
+// arc (arc: no line of fire, no lead) to the point the target stood on at launch, so a building or a set-up gun is hit
+// and a moving vehicle drives out from under it; `moving` scales the blast on units moving when it lands. Interceptable
+// like the old guided round (actionCombat MISSILE_DEFENSE.tactical). The IFV's ATGM keeps the 'missile' profile.
+WEAPONS.himars = { name: 'Guided rockets', mode: 'projectile', arc: true, cooldown: 4.8, flight: 2.2, blast: 1.1, falloff: .3, supp: 28, vsArmor: .9, he: 1.4, impact: 'missile', targets: ['ground'], moving: .45 };
+UNIT_WEAPON.missile_battery = 'himars';   // was 'missile'
 WEAPONS.flamer = { name: 'Flamethrowers', mode: 'hitscan', cooldown: 1.7, burst: 6, supp: 24, vsArmor: 0.2, tracer: 'flame', targets: ['ground'], cone: .42, burn: 6, packKills: 6, flame: true };
 // 2026-12-12 armour facing (combat agent, vehicleBehaviour.js): penetration against a vehicle's armour at the facing
 // the round strikes (front / side / rear / top). Small arms never penetrate an MBT and visibly bounce; the autocannon

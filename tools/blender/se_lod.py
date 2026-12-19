@@ -195,8 +195,8 @@ def build_all(save, military_globals):
         wheeled('ArmoredCar', mil('armored_car', 'ArmoredCar', level=L), .27, 2, ys=[-.31, .31], z=.12, scale=1.15,
                 extra=lambda a: a.merge(mount, T(0, -.06, .447)))
         wheeled('CargoTruck', mil('cargo_truck', 'CargoTruck', 'cargo', level=L), .277, 3)
-        pod = mil('rocket_pod', 'RocketPod', level=L)
-        wheeled('RocketTruck', mil('cargo_truck', 'RocketTruck', 'rocket', level=L), .277, 3, extra=lambda a: a.merge(pod, T(0, -.46, .20)))
+        pod = mil('himars_pod', 'RocketPod', level=L)   # R30/R39: the HIMARS-style launcher
+        wheeled('RocketTruck', mil('himars_truck', 'RocketTruck', level=L), G['HIMARS_TRACK'], 3, ys=list(G['HIMARS_AXLES']), extra=lambda a: a.merge(pod, T(*G['HIMARS_HINGE'])))
         wheeled('AirDefense', mil('cargo_truck', 'AirDefense', 'radar', level=L), .277, 3)
         wheeled('Scout', fn(build_support.scout, L), .239, 2)
         for name, f, cls in (('FieldGun', build_support.field_gun, 'small'), ('CivilianCar', build_support.civilian_car, 'small'),

@@ -8,6 +8,8 @@ import { slotIn } from './stepRate.js';
 import { dist } from './hex.js';
 import { wirePace } from './wireField.js';   // R22: barbed wire slows hostile troops
 import { INFANTRY } from './infantryBehaviour.js';   // posture paces (unitMotion); a circular import, read at run time only
+import { FIRE } from './wildfire.js';   // R5 fire pace (read at run time only)
+import { speedMul } from './actionUnitUpgrades.js';   // R49: terrain lines, sprint, the engineers' car (read at run time)
 
 const SIDESTEPS = [.34, -.34, .66, -.66, 1.04, -1.04, 1.48, -1.48];
 const YIELD_NEAR = [];   // unitMotion: scratch for an idle ally's yield-step clearance test
@@ -732,6 +734,15 @@ export function unitMotion(game, span = 1) {
         distance(u, target) < def.range + (def.setup ? .45 : 0) && (game.sees(game.civs[u.owner], target) || def.setup && u.deployed)) { u.vx = u.vz = u.speed = 0; continue; }
       if (def.setupHold && u.deployed && game.time - u.lastCombat < def.setupHold) { u.vx = u.vz = u.speed = 0; continue; }
     }
+    // R30: a deployed launcher (def.pack, the missile battery) stows its pod and raises its jacks before it drives off
+    // (u.packUntil, game time); one caught part-way through its set-up packs for the time it had spent deploying
+    if (def.pack && (u.deployed || u.setupUntil || u.packUntil > game.time)) {
+      if (u.deployed || u.setupUntil) {
+        const spent = u.deployed ? def.pack : Math.min(def.pack, Math.max(0, def.setup - (u.setupUntil - game.time)));
+        u.deployed = false; u.setupUntil = 0; u.packUntil = game.time + spent;
+      }
+      if (u.packUntil > game.time) { u.vx = u.vz = u.speed = 0; continue; }
+    }
     // Blight (REQUESTS.md): a ground unit pinned by a Leaper's pounce (u.pinnedUntil, game time) does not move; it may fire
     if (u.pinnedUntil > game.time) { u.vx = u.vz = u.speed = 0; continue; }
     // Scale Phase 2, round 2: activity tier (see cruising): on its parity step a cruiser moves through this step and the
@@ -835,7 +846,7 @@ export function unitMotion(game, span = 1) {
     const terrainPace = def.air ? 1 : Math.min(hillPace, TERRAIN_PACE(c / (OPEN_COST[def.move] || 1)));
     let pace = def.air ? def.speed : def.speed * GROUND_PACE * terrainPace;
     // 2026-11-20 upgrades (actionUnitUpgrades.speedMul): the engineers' utility car, the infantry carrier's sprint
-    if (u.mods) pace *= u.mods.speed || (u.mods.mech === 'sprint' && u.sprintUntil > game.time ? u.mods.mult : 1);   // aircraft_systems is drop tanks now (actionAir)
+    if (u.mods) pace *= speedMul(game, u);   // R49: + the terrain lines (forest, hills, marsh)   // aircraft_systems is drop tanks now (actionAir)
     // combat behaviour (server/sim/behaviour.js, REQUESTS.md): posture pace (prone crawl .35, rush 1.25, broken retreat
     // 1.15, suppressed .7) and, for vehicles, a short reversing leg at half pace (hull faces away from the way it moves)
     // 2026-12-13 (prone fix): a prone squad never moves faster than a crawl, a diving one barely (posture 2 / 5; a posture
@@ -846,6 +857,7 @@ export function unitMotion(game, span = 1) {
     if (mul !== 1) pace *= mul;
     // R22: hostile barbed wire and its hedgehogs (wireField.js): infantry wade through the coils, vehicles grind over
     if (!def.air) { const wire = wirePace(game, u, def); if (wire !== 1) pace *= wire; }
+    if (!def.air && game.fireMask?.[u.tile]) pace *= FIRE.pace;   // R5: wading through a burning forest (wildfire.js FIRE.pace)
     const reversing = vehicle && u.reverse === true;
     if (reversing) pace *= .5;
     if (u.convoy && u.convoySpeed && !def.air) {

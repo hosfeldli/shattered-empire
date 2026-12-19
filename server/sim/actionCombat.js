@@ -13,7 +13,7 @@ import { SMALL_ARMS, squadFirepower, squadHit, structureDamage, structureRange, 
 import { firingSlot, garrisonRange, shelterBlast, sightFrom } from './actionGarrison.js';
 import { GARRISON } from './actionDefinitions.js';
 // 2026-11-20 per-building upgrades (BASE_MENU_REWORK.md): the mechanics' combat hooks
-import { afterFire, afterHit, blastRadius, fireMul, incoming, rofMul, salvoExtra, structureDef, suppressMul } from './actionUnitUpgrades.js';
+import { afterFire, afterHit, blastRadius, fireMul, incoming, minRangeMul, rangeBonus, rofMul, salvoExtra, setupMul, structureDef, suppressMul } from './actionUnitUpgrades.js';
 // 2026-12-12 troop micro behaviour (combat agent): postures, armour facing, blast reactions (behaviour.js)
 import { behaviourStep } from './behaviour.js';
 import { onBlastNear, postureDefence } from './infantryBehaviour.js';
@@ -35,7 +35,7 @@ function attackRange(game, actor, def, target) {
   const enemy = unitOf(target);
   const elevated = !enemy?.air && game.world.elev[actor.tile] - game.world.elev[target.tile] > .09;
   // era-upgraded defenses reach further (B: building levels); marksmen fire their own shots (actionUpgrades)
-  return def.range + structureRange(actor) + garrisonRange(actor) + (actor.abilityUntil > game.time && def.ability === 'intercept' && enemy?.air ? 1.6 : 0) + (elevated ? .35 : 0);
+  return def.range + rangeBonus(actor) + structureRange(actor) + garrisonRange(actor) + (actor.abilityUntil > game.time && def.ability === 'intercept' && enemy?.air ? 1.6 : 0) + (elevated ? .35 : 0);
 }
 
 function hitChance(game, shooter, profile, target, range) {
@@ -44,7 +44,7 @@ function hitChance(game, shooter, profile, target, range) {
   const len = distance(shooter, target);
   if (len > range) return false;
   // 2026-11-19 minimum range (def.minRange, the missile battery): nothing inside the dead zone is engaged
-  if (len < (unitOf(shooter)?.minRange || 0)) return false;
+  if (len < (unitOf(shooter)?.minRange || 0) * minRangeMul(shooter)) return false;   // R49: precision guidance shrinks it
   // smoke blinds both ways (round 2): sees() hides a unit in thick smoke from its rivals, and a direct-fire shooter in
   // thick smoke cannot pick out a target beyond its own hex either (it used to fire out of the screen unseen)
   if (!WEAPONS[profile].arc && shooter.tile !== target.tile && game.smoke?.size && smokeAt(game, shooter.tile) >= .55 && !unitOf(shooter)?.air && !d?.air) return false;   // (aircraft stand clear above it)
@@ -60,11 +60,11 @@ const towerOf = (s) => { const rise = !s.isUnit && ACTION_BUILDINGS[s.type]?.tow
 //   an arcing blast (mortar, howitzer, bombs) .68, unless the shell drops straight into the bay: a direct hit, decided per
 //   shell and squad (TRENCH.directHit chance, deterministic), then .10. Grenades .12 and flame .04 stay the counters; a
 //   strategic warhead .21 (as before). A squad in a trench also takes TRENCH.suppress less suppression and is never
-//   shelled out of it (infantryBehaviour.onBlastNear). A shell's wear on a section: TRENCH.wear (was 13 for every heavy
-//   blast, so four mortar teams levelled a line in seconds). Measured with tools/trench-sim.mjs (docs/balance/LOG.md).
+//   shelled out of it (infantryBehaviour.onBlastNear). R17 (2026-12-18): sections no longer wear (trenches cannot be
+//   destroyed; TRENCH.wear is gone). Measured with tools/trench-sim.mjs (docs/balance/LOG.md).
 export const TRENCH = {
   small: [.66, .32], heavy: [.48, .26], blast: .68, hit: .10, grenade: .12, flame: .04, strategic: .21,
-  directHit: { mortar: .15, howitzer: .15, bombs: .22 }, suppress: .5, wear: { mortar: 5, howitzer: 8, bombs: 12 },
+  directHit: { mortar: .15, howitzer: .15, bombs: .22 }, suppress: .5,
 };
 const STRATEGIC_WEAPONS = new Set(['warhead', 'fallout']);
 let BLAST_DIRECT = false;   // the blast being resolved dropped straight into the squad's trench bay (resolveProjectiles)
@@ -145,8 +145,13 @@ export function structureArmour(target, weapon, kit) {
 }
 
 let BLAST_AIM = 0;   // the unit a resolving blast was aimed at (resolveProjectiles)
+// R45 (feedback 2026-12-18, user: "in everything but the blight game-mode have nuclear missiles do friendly damage as
+// well"): while a strategic blast or its fallout resolves outside a Blight match, own and allied forces are hit too
+let FRIENDLY_FIRE = false;
+/** R45: strategic warheads (and their fallout) hurt everyone, the launcher and its allies included, except in Blight. */
+export const strategicFriendlyFire = (game) => game.scenario !== 'horde';
 export function damageActionTarget(game, target, source, amount, weapon, indirect = false, blast = 0) {
-  if (!alive(target) || !game.hostile(source.owner, target.owner)) return;
+  if (!alive(target) || !(FRIENDLY_FIRE || game.hostile(source.owner, target.owner))) return;
   const d = unitOf(target), profile = WEAPONS[weapon];
   // W4: a blast on a garrisoned structure reaches its occupants, reduced by GARRISON.protection (actionGarrison.js)
   if (!d && blast > 0 && target.garrison?.length) shelterBlast(game, target, source, amount, weapon, blast, damageActionTarget);
@@ -156,7 +161,7 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
   const dug = TRENCH_HELD && !isFlame(weapon) && source.kit !== 'grenade' ? 1 - TRENCH.suppress : 1;
   if (d?.move === 'infantry' && d.men > 1 && profile?.supp) suppress(target, game.time, profile.supp * (blast > 0 ? 1.5 : 1) * suppressMul(game, target, source) * dug);
   let mult = profile ? weaponVs(weapon, d || NOT_AIR) : 1;
-  if (mult && target.mods) mult *= incoming(game, target, source, weapon);   // body armour, reactive armour, flares
+  if (mult && target.mods) mult *= incoming(game, target, source, weapon, blast);   // armour by weapon class, foxholes, reactive armour, flares (R49)
   if (!mult) return;
   // the low, slow Warthog (def.aaVulnerable) takes extra damage from anti-aircraft weapons
   if (d?.aaVulnerable && profile && (profile.targets.includes('air') || profile.targets.includes('lowair'))) mult *= d.aaVulnerable;
@@ -193,7 +198,7 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
     if (target.hp <= 0) {
       game.units.delete(target.id);
       game.civs[target.owner].casualties++;
-      if (game.civs[source.owner]) game.civs[source.owner].kills++;
+      if (game.civs[source.owner] && (!FRIENDLY_FIRE || game.hostile(source.owner, target.owner))) game.civs[source.owner].kills++;
       const unit = game.units.get(source.id);
       if (unit) unit.kills++;
       const dv = deathVariant(d, profile, weapon, blast, damage, target.maxHp, ar);
@@ -215,7 +220,7 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
 // The wreck's burn time follows it (seconds of fire and smoke on the client).
 export const DV = { SHOT: 0, BLAST: 1, BURN: 2, CRUSH: 3, CATASTROPHIC: 4 };
 const WRECK_BURN = [30, 35, 60, 20, 90];
-const HEAVY_KILL = new Set(['bombs', 'warhead', 'missile', 'drone_strike']);
+const HEAVY_KILL = new Set(['bombs', 'warhead', 'missile', 'drone_strike', 'himars']);
 function deathVariant(d, profile, weapon, blast, damage, maxHp, ar) {
   if (d.move === 'infantry') return blast > 0 || (profile?.he || 0) >= 1 ? DV.BLAST : DV.SHOT;
   if (d.air) return DV.BLAST;
@@ -255,7 +260,7 @@ function projectile(game, shooter, target, weapon, damage, radius = null) {
 // Counterplay: saturation (every interceptor fires once per cooldown, so salvos get through) and range.
 export const MISSILE_DEFENSE = {
   interceptors: { aa_battery: { range: 5.5, strategic: .38, tactical: .3 }, air_defense: { range: 5, strategic: .3, tactical: .4 } },
-  cooldown: { strategic: 8, tactical: 3.5 }, maxShots: 4, at: .82, tactical: new Set(['missile']),
+  cooldown: { strategic: 8, tactical: 3.5 }, maxShots: 4, at: .82, tactical: new Set(['missile', 'himars']),
 };
 const INTERCEPT_REACH = Math.max(...Object.values(MISSILE_DEFENSE.interceptors).map((s) => s.range));
 
@@ -316,7 +321,9 @@ export function launchStrategic(game, b, point) {
   game.projectiles.set(id, { id, owner: b.owner, shooter: b.id, from: b.tile, ax: b.x, az: b.z, to: t, ...point,
     strategic: true, weapon: 'warhead', damage: M.damage, radius: M.radius, arrive: game.time + flight, target: 0,
     at: game.time, land: game.time + flight, decide: game.time + flight * M.decide, mint: null, warn });
-  emit(game, { k: 'launch', a: b.tile, b: t, s: b.id, ax: b.x, az: b.z, bx: point.x, bz: point.z, f: flight, w: VID.warhead });
+  // gl: a global event, sent whole to every viewer (combat.eventsFor): every player is told of the launch and its site
+  // anyway, and without its origin a client drew the missile rising from under the ground (R18)
+  emit(game, { k: 'launch', a: b.tile, b: t, s: b.id, ax: b.x, az: b.z, bx: point.x, bz: point.z, f: flight, w: VID.warhead, gl: 1 });
   const secs = Math.round(flight);
   for (const civ of game.civs) {
     if (!civ.alive || civ.horde) continue;
@@ -337,10 +344,10 @@ function strategicWarned(game, owner, point) {
 
 /** AI players scatter their ground troops out of an inbound strike (at launch, and again at the decision point). */
 function strategicDodge(game, p) {
-  const R = MISSILE_PROJECT.radius, sectors = new Map();
+  const R = MISSILE_PROJECT.radius, sectors = new Map(), ff = strategicFriendlyFire(game);   // R45: own and allied AI troops clear out too
   for (const u of game.units.values()) {
     const civ = game.civs[u.owner];
-    if (!civ || civ.human || civ.horde || u.auto || u.inside || u.owner === p.owner || !game.hostile(p.owner, u.owner)) continue;
+    if (!civ || civ.human || civ.horde || u.auto || u.inside || !ff && (u.owner === p.owner || !game.hostile(p.owner, u.owner))) continue;
     const d = ACTION_UNITS[u.type];
     if (d.air) continue;
     const dx = dxBetween(p.x, u.x), dz = u.z - p.z;
@@ -374,16 +381,19 @@ function falloutStep(game) {
   for (const [key, z] of game.fallout) {
     const [x, zz, until, owner] = z;
     if (game.time >= until) { game.fallout.delete(key); continue; }
-    const fade = (until - game.time) / M.fallout, source = { id: 0, owner, tile: tileAt(x, zz), x, z: zz };
+    const fade = (until - game.time) / M.fallout, source = { id: 0, owner, tile: tileAt(x, zz), x, z: zz }, ff = strategicFriendlyFire(game);
     for (const v of game.targets.query(x, zz, M.falloutRadius, FALLOUT_NEAR)) {
-      if (!v.isUnit || v.inside || unitOf(v)?.air || !alive(v) || !game.hostile(owner, v.owner)) continue;
+      if (!v.isUnit || v.inside || unitOf(v)?.air || !alive(v) || !ff && !game.hostile(owner, v.owner)) continue;   // R45: everyone's troops outside Blight
       if (Math.hypot(dxBetween(x, v.x), v.z - zz) > M.falloutRadius) continue;
+      FRIENDLY_FIRE = ff;
       damageActionTarget(game, v, source, v.maxHp * M.falloutDps * fade, 'fallout', true, 0);
+      FRIENDLY_FIRE = false;
     }
   }
 }
 
 // ---- Strategic blast (2026-11-19, docs/gameplay-overhaul/NUKES.md) ----
+// R45 (2026-12-18): outside Blight matches "hostile" reads "every": own and allied forces in the blast are hit as well.
 // Every hostile ground unit and structure within MISSILE_PROJECT.radius of ground zero (distance to its edge, as for
 // any blast) takes nukeFalloff(d) of the full blast: units MISSILE_PROJECT.damage (then armour, cover, squads man by
 // man with no kill cap), structures a share of their own max HP (structure / hq, so tiers and upgrades never make a
@@ -401,6 +411,11 @@ function strategicBlast(game, aim, source, near) {
   }
   hit.sort((a, b) => a.order - b.order || a.v.id - b.v.id);
   const struck = new Set();
+  FRIENDLY_FIRE = strategicFriendlyFire(game);
+  try { strategicHits(game, hit, source, struck); } finally { FRIENDLY_FIRE = false; }
+}
+function strategicHits(game, hit, source, struck) {
+  const M = MISSILE_PROJECT;
   for (const { v, f } of hit) {
     if (!alive(v) || (v.isUnit ? !game.units.has(v.id) : !game.buildings.has(v.id))) continue;   // gone with its headquarters
     if (v.isUnit) { damageActionTarget(game, v, source, M.damage * f, 'warhead', true, M.radius); continue; }
@@ -416,18 +431,12 @@ function strategicBlast(game, aim, source, near) {
 }
 
 // Ground effects of a strategic burst beyond the crater, smoke and forest: roads are torn up across the core (the
-// centre hex hardest) and trenches lose falloff x 100 HP across the whole blast (was the centre hex only).
+// centre hex hardest). R17: trenches are indestructible, so the blast no longer wears them (the troops inside still suffer).
 function strategicGround(game, t, aim) {
   const M = MISSILE_PROJECT;
   for (const x of disk(t, Math.ceil(M.radius / 1.5))) {
     const c = centerOf(x), d = Math.hypot(dxBetween(aim.x, c.x), c.z - aim.z);
     if (d <= M.core) game.roads.damageTile(x, x === t ? 110 : 80, game.rng, .7);
-    const trench = game.fieldworks.get(x), f = nukeFalloff(d);
-    if (trench && f > 0) {
-      trench.hp = Math.max(0, trench.hp - 100 * f);
-      if (!trench.hp) game.fieldworks.delete(x);
-      game.fwVer++;
-    }
   }
   game.nav.invalidate();
 }
@@ -471,7 +480,8 @@ function resolveProjectiles(game, near) {
         const frag = !w.arc && v.isUnit && !squad && v.id !== p.target ? .25 : 1;
         // trenches (TRENCH): an arcing shell that lands on a squad's own spot may drop straight into its bay
         BLAST_DIRECT = squad && !!w.arc && distance(aim, v) <= v.radius + .1 && shellRoll(p.id, v.id) < (TRENCH.directHit[p.weapon] ?? .15);
-        damageActionTarget(game, v, source, p.damage * frag * (1 - range / p.radius * .66), p.weapon, !!w.arc, edge);
+        const moving = w.moving && v.isUnit && (v.vx || v.vz) ? w.moving : 1;   // R30: the HIMARS round, on a unit on the move
+        damageActionTarget(game, v, source, p.damage * frag * moving * (1 - range / p.radius * .66), p.weapon, !!w.arc, edge);
         BLAST_DIRECT = false;
         if (squad && alive(v)) onBlastNear(game, v, aim, p.radius, source);
       }
@@ -484,7 +494,7 @@ function resolveProjectiles(game, near) {
     if (p.air || p.small) continue;
     const ctr = centerOf(t);
     if (p.radius > 0 || ['cannon', 'atgun', 'fortgun', 'rockets'].includes(p.weapon))
-      addCrater(game, t, p.strategic ? 2.6 : p.radius > .6 ? .63 : p.radius > 0 ? .4 : .26, p.strategic ? 'strategic' : p.weapon === 'mortar' ? 'mortar' : p.weapon === 'bombs' ? 'bomb' : p.weapon === 'missile' ? 'missile' : 'shell',
+      addCrater(game, t, p.strategic ? 2.6 : p.radius > .6 ? .63 : p.radius > 0 ? .4 : .26, p.strategic ? 'strategic' : p.weapon === 'mortar' ? 'mortar' : p.weapon === 'bombs' ? 'bomb' : p.weapon === 'missile' || p.weapon === 'himars' ? 'missile' : 'shell',
         { x: dxBetween(ctr.x, aim.x), z: aim.z - ctr.z });
     // round 2: a direct-fire round's burst (tank HE, ATGM) leaves a thin, short puff; a few of them used to screen the hex
     // they hit (.55 hides a unit), so the more a target was hit the less its attackers could see it
@@ -498,30 +508,36 @@ function resolveProjectiles(game, near) {
       game.roads.damageTile(t, 16, game.rng, .7);
       game.nav.invalidate();
     }
-    const trench = game.fieldworks.get(t);
-    if (trench && p.radius > .6) {
-      trench.hp = Math.max(0, trench.hp - (p.strategic ? 100 : TRENCH.wear[p.weapon] ?? 13));
-      if (!trench.hp) game.fieldworks.delete(t);
-      game.fwVer++;
-    }
   }
 }
 
 function fire(game, actor, def, target) {
   const w = WEAPONS[def.weapon];
+  // R42: a railgun charges (def.charge s) before each shot. The first call starts the charge (a 'charge' event: the
+  // client's muzzle glow) and holds the gun; the call after it fires. A charge left stale (target lost) starts over.
+  if (def.charge && actor.isUnit) {
+    if (!(actor.chargeAt > 0 && game.time >= actor.chargeAt - .01 && game.time < actor.chargeAt + 1.5)) {
+      actor.chargeAt = game.time + def.charge; actor.readyAt = actor.chargeAt - .01; actor.lastCombat = game.time;
+      emit(game, { k: 'charge', a: actor.tile, b: target.tile, s: actor.id, t: target.id, ax: actor.x, az: actor.z, bx: target.x, bz: target.z, f: def.charge, w: VID[def.weapon] });
+      return;
+    }
+    actor.chargeAt = 0;
+  }
   let damage = (def.atk ?? def.attack) * 1.65;
   if (!unitOf(target)) damage *= def.antiBuilding || .85;
   // 2026-11-17: tanks fire high-explosive at infantry (def.vsInfantry: tank 1.25, autonomous tank 1.2)
   else if (def.vsInfantry && unitOf(target).move === 'infantry') damage *= def.vsInfantry;
+  // R24 (2026-12-18): a defence's own weak multiplier against vehicles (def.vsArmor: the bunker MG .55)
+  else if (def.vsArmor && !actor.isUnit && (unitOf(target).move === 'tracked' || unitOf(target).move === 'wheeled')) damage *= def.vsArmor;
   if (actor.abilityUntil > game.time && (def.ability === 'focused_fire' || def.ability === 'intercept' && unitOf(target)?.air)) damage *= 1.40;
   // squads fire with the men still standing; era-upgraded defenses hit harder (B)
   damage *= (actor.isUnit ? squadFirepower(actor, game, def, target) : structureDamage(actor));
   if (actor.kills) damage *= 1 + Math.min(3, Math.floor(actor.kills / 4)) * .04;
   if (actor.inside) damage *= GARRISON.fireBonus;   // W4: firing from a garrisoned structure (steadier aim)
   damage *= fireMul(game, actor, target);   // upgrades: an ambush from camouflage, the heavy centre gun, sabot
-  actor.readyAt = game.time + (def.fireCooldown ?? w.cooldown) * rofMul(actor);   // per-unit override (mortar team, 2026-11-17)
+  actor.readyAt = game.time + (def.fireCooldown ?? w.cooldown) * rofMul(actor, game);   // per-unit override (mortar team, 2026-11-17)
   // Sustained bursts (2026-11-18, the bunker: def.burst): `shots` rounds `gap` s apart on one target, each `share` of a
-  // volley, then `rest` s. The building loop polls a structure mid-burst every 3 ticks (BURST_GATE) instead of 6.
+  // volley, then `rest` s. The building loop polls a structure mid-burst every 2 ticks (R24: the .2 s gap; was 3) instead of 6.
   // Event flag bu: the round's place in the burst (1..shots), so the client can draw one continuous stream.
   let round;
   if (def.burst && !actor.isUnit) {
@@ -532,12 +548,14 @@ function fire(game, actor, def, target) {
     damage *= def.burst.share;
   }
   actor.lastCombat = game.time;
-  if (def.ability === 'infiltrate') actor.abilityUntil = 0;
+  if (def.ability === 'infiltrate' && !actor.mods?.silent) actor.abilityUntil = 0;   // R49: suppressors keep it hidden
   // 2026-11-20 tank pass: def.blast turns a unit's direct-fire round into an area blast of that radius (both tanks)
   if (w.mode === 'projectile') {
     const radius = blastRadius(actor, def.weapon, actor.isUnit ? def.blast ?? null : null);
     projectile(game, actor, target, def.weapon, damage, radius);
     for (let k = salvoExtra(actor); k > 0; k--) projectile(game, actor, target, def.weapon, damage, radius);   // extra salvo / munitions
+    // R31: a one-way drone's charge goes off where it dives in, and the drone with it (droneSwarm.js)
+    if (def.kamikaze && actor.isUnit) { game.units.delete(actor.id); return; }
   }
   else {
     emit(game, { k: 'fire', a: actor.tile, b: target.tile, ax: actor.x, az: actor.z, bx: target.x, bz: target.z,
@@ -547,8 +565,8 @@ function fire(game, actor, def, target) {
     // the Flame Squad (2026-12-14, flames.js): the cone burns what else stands in it and sets the ground alight
     if (w.cone) flameCone(game, actor, def, target, damage, damageActionTarget);
   }
-  if (def.atgm && actor.isUnit) fireAtgm(game, actor, def, target);
-  if (actor.mods || !actor.isUnit) afterFire(game, actor, def, target);   // grenades, squad rockets, turret secondaries
+  if (def.atgm && actor.isUnit) fireAtgm(game, actor, actor.mods?.atgm ? actor.mods : def, target);   // R49: the IFV's missile line
+  if (actor.mods || !actor.isUnit) afterFire(game, actor, def, target);   // flame troopers, grenades, charges, turret secondaries (R47/R49)
 }
 
 // ---- Coaxial machine gun (2026-11-20 tank pass: def.coax = { atk, range, cooldown }, weapon 'coax') ----
@@ -694,7 +712,7 @@ const focusBy = new Float64Array(256);
 function acquire(game, actor, def, near) {
   const civ = game.civs[actor.owner];
   const focus = actor.owner >= 0 && actor.owner < 256 ? focusBy[actor.owner] : 0;
-  const range = def.range + structureRange(actor) + garrisonRange(actor) + (def.ability === 'intercept' && actor.abilityUntil > game.time ? 1.7 : .45);
+  const range = def.range + rangeBonus(actor) + structureRange(actor) + garrisonRange(actor) + (def.ability === 'intercept' && actor.abilityUntil > game.time ? 1.7 : .45);
   let best = null, score = Infinity, bestRank = Infinity;
   const profile = WEAPONS[def.weapon];
   // Pass 7 (perf): only the other sides' entries are read (TargetIndex.hostileQuery), each with its rank in the order the
@@ -823,7 +841,7 @@ function stanceStep(game, u, def) {
   const foe = away < PURSUIT_LEASH ? nearestHostile(game, u, def, Math.min(def.vision || 5, 6.5)) : null;
   if (foe && distance(foe, anchor) < PURSUIT_LEASH + range) {
     // (a foe inside a minimum range is not "in reach": chase() backs the unit off to its stand-off distance)
-    if (distance(u, foe) <= range * .9 && distance(u, foe) >= (def.minRange || 0) && game.nav.clearShot(u, foe)) { if (u.goal && u.pursuit) stopUnit(game, u); u.pursuit = anchor; return; }
+    if (distance(u, foe) <= range * .9 && distance(u, foe) >= (def.minRange || 0) * minRangeMul(u) && game.nav.clearShot(u, foe)) { if (u.goal && u.pursuit) stopUnit(game, u); u.pursuit = anchor; return; }
     u.pursuit = anchor;
     chase(game, u, foe, range);
     return;
@@ -847,7 +865,7 @@ function pendingBombard(game, u, def) {
   const p = u.bombardAt;
   u.yaw = Math.atan2(dxBetween(u.x, p.x), p.z - u.z);
   if (!u.deployed) {
-    if (!u.setupUntil) u.setupUntil = game.time + def.setup;
+    if (!u.setupUntil) u.setupUntil = game.time + def.setup * setupMul(u);   // R49 quick setup
     if (game.time < u.setupUntil) return;
     u.deployed = true; u.setupUntil = 0;
   }
@@ -876,8 +894,9 @@ export function actionCombat(game) {
     // a set-up that ran its course while the target slipped out of sight still completes (no endless "setting up")
     else if (def.setup && u.setupUntil && game.time >= u.setupUntil && !u.goal) { u.deployed = true; u.setupUntil = 0; }
     if (u.bombardAt) pendingBombard(game, u, def);
+    if (u.packUntil > game.time) continue;   // R30: a launcher packing up (actionOrders.unitMotion) neither fires nor sets up
     if (!def.weapon || u.mode === 'move' || u.grounded || !alive(u) || def.air && u.fuel <= 0) continue;
-    if (def.coax) coaxStep(game, u, def);
+    if (def.coax || u.mods?.coax) coaxStep(game, u, def.coax ? def : u.mods);   // R49: the carrier's firing ports
     const civ = game.civs[u.owner];
     const explicit = u.attack ? game.units.get(u.attack) || game.buildings.get(u.attack) : null;
     const seen = alive(explicit) && game.sees(civ, explicit);
@@ -899,7 +918,7 @@ export function actionCombat(game) {
       if (!u.goal && !def.air) { if (def.move === 'infantry') u.yaw = Math.atan2(dxBetween(u.x, target.x), target.z - u.z); else if (faceTarget(game, u, def, target) === false) continue; }
       // Mortars and towed guns halt (unitMotion holds them while a target is in range), set up, then fire.
       if (def.setup && !u.deployed) {
-        if (!u.setupUntil) u.setupUntil = game.time + def.setup;
+        if (!u.setupUntil) u.setupUntil = game.time + def.setup * setupMul(u);   // R49 quick setup
         if (game.time < u.setupUntil || u.vx || u.vz) continue;
         u.deployed = true; u.setupUntil = 0;
       }
@@ -910,9 +929,11 @@ export function actionCombat(game) {
   for (const b of game.buildings.values()) {
     const def = structureDef(b);   // a perimeter turret on a path fights with its path's weapon (BASE_MENU_REWORK.md)
     if (b.type === 'town' && b.done && (game.tickN + b.id) % 6 === 3) cityAntiAir(game, b, near);
-    // a structure mid-burst (def.burst, the bunker) is polled every 3 ticks and keeps its target while it stays valid
+    // a structure mid-burst (def.burst, the bunker) is polled every 2 ticks (R24, was 3) and keeps its target while it stays valid
     const bursting = def.burst && b.burstLeft > 0;
-    if (!b.done || !def.attack || b.readyAt > game.time || (game.tickN + b.id) % (bursting ? 3 : 6) !== 0) continue;
+    // R24: a bunker still in its short rest keeps the fast poll, so the next stream starts on time (cycle ~2.8 s, not 3.4)
+    const streaming = bursting || def.burst && game.time - b.lastCombat < def.burst.rest + .3;
+    if (!b.done || !def.attack || b.readyAt > game.time || (game.tickN + b.id) % (streaming ? 2 : 6) !== 0) continue;
     let target = null;
     if (bursting) {
       const held = game.units.get(b.burstTarget) || game.buildings.get(b.burstTarget);

@@ -13,8 +13,8 @@ namespace SE.Runtime.Effects
     /// </summary>
     public sealed partial class EffectsRenderer
     {
-        const int MaxTracks = 1400;
-        const float TrackHold = 60f, TrackFade = 60f;
+        const int MaxTracks = 3000;   // R52: tracks last 8x longer
+        const float TrackHold = 60f * RecoveryScale, TrackFade = 60f * RecoveryScale;
         FadingMarks tracks;
         Material trackMaterial;
         Texture2D trackTexture;

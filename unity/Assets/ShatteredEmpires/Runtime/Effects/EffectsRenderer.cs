@@ -128,8 +128,11 @@ namespace SE.Runtime.Effects
         // faded, so a long match carried 4000 scorch decals, 2400 rubble boxes and 900 blood splashes for good).
         // Lifetimes are game seconds (paused while the game is): hold, then fade. See FadingMarks.
         readonly FadingMarks craters, wrecks;
-        const int MaxCraters = 1500, MaxWrecks = 300;
-        const float CraterHold = 60f, CraterFade = 120f, WreckHold = 180f, WreckFade = 60f;
+        // R52 (feedback 2026-12-18): battlefield marks last RecoveryScale times longer (server battlefield.js RECOVERY_SCALE),
+        // with budgets raised so the extra marks are not pushed out early (instanced decals: ~64 bytes each)
+        public const float RecoveryScale = 8f;
+        const int MaxCraters = 4000, MaxWrecks = 600;
+        const float CraterHold = 60f * RecoveryScale, CraterFade = 120f * RecoveryScale, WreckHold = 180f * RecoveryScale, WreckFade = 60f * RecoveryScale;
         /// <summary>Game time (seconds, scaled by the simulation rate) that the mark lifetimes run on.</summary>
         float markClock;
         readonly System.Random rng = new System.Random(5);
@@ -203,7 +206,7 @@ namespace SE.Runtime.Effects
             if (life <= 0f) return;
             // smoke: a lit, non-additive puff with buoyancy (or none); the shader gives it wind shear, eddies and fading lift
             bool smoke = kind == Puff && !additive && rise >= 0 && !bounce;
-            float flags = (stretchWithVelocity ? 1 : 0) + (bounce ? 2 : 0) + (smoke ? 4 : 0);
+            float flags = (stretchWithVelocity ? 1 : 0) + (bounce ? 2 : 0) + (smoke ? 4 : 0) + (emitFlipbook && kind == Flame ? 8 : 0);   // 8: R6 flipbook flame
             float born = fxClock + emitDelay;   // a delayed particle stays invisible until its birth (the shader skips negative ages)
             var g = new ParticleGpu
             {
@@ -476,6 +479,7 @@ namespace SE.Runtime.Effects
             flightCount = waveCount = waveVertexCount = 0;
             mushroomCount = distortionCount = 0;
             ClearTerrainShocks();
+            ClearWildfire(); ClearFallingTrees();
             hotCount = 0;
             Flash = Shake = 0;
             for (int i = 0; i < flashLights.Length; i++) { flashLife[i] = 0; if (flashLights[i] != null) flashLights[i].enabled = false; }
@@ -488,6 +492,8 @@ namespace SE.Runtime.Effects
             UpdateDestruction(dt * simulationRate);
             UpdateGroundWaves(dt * simulationRate);
             UpdateTerrainShocks(dt * simulationRate);
+            UpdateWildfire(dt * simulationRate);
+            UpdateFallingTrees(dt * simulationRate);   // R15: trees tipping in the shock front (EffectsRenderer.FallingTrees.cs)   // forest fires (EffectsRenderer.Wildfire.cs, feedback 2026-12-18 R1)
             UpdateBattle(dt * simulationRate);   // battle heat and haze (EffectsRenderer.Battle.cs)
             UpdateDamage(dt * simulationRate, wrap);   // battle-damage mask (EffectsRenderer.Damage.cs)
             markClock += Mathf.Max(0f, dt * simulationRate);
@@ -517,6 +523,7 @@ namespace SE.Runtime.Effects
             rubble.Draw(images);
             DrawGroundWaves(images);
             DrawTerrainShocks(images);
+            DrawFallingTrees(images);
             DrawDistortions(images);
             DrawMushrooms(images);   // the mushroom cloud volumes (EffectsRenderer.Mushroom)
             missileBodies?.DrawImages(images);
@@ -538,7 +545,7 @@ namespace SE.Runtime.Effects
         {
             alphaRing.Dispose(); addRing.Dispose();
             craters.Dispose(); if (craterMaterial != null) UnityEngine.Object.Destroy(craterMaterial); if (craterTexture != null) UnityEngine.Object.Destroy(craterTexture); if (craterQuad != null) UnityEngine.Object.Destroy(craterQuad); wrecks.Dispose(); rubble.Dispose(); DisposeDecals(); DisposeDistortions(); DisposeTracks();
-            missileBodies?.Dispose(); DisposeShells(); DisposeTerrainShocks(); DisposeMushrooms(); DisposeDamage();
+            missileBodies?.Dispose(); DisposeShells(); DisposeTerrainShocks(); DisposeMushrooms(); DisposeDamage(); DisposeWildfire(); DisposeFallingTrees();
             if (waveMesh != null) UnityEngine.Object.Destroy(waveMesh);
             if (waveMaterial != null) UnityEngine.Object.Destroy(waveMaterial);
             if (lightRoot != null) UnityEngine.Object.Destroy(lightRoot);
