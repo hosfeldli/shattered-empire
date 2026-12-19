@@ -160,8 +160,9 @@ test('damage is conserved: bodies killed match the damage dealt and the weapon l
   assert.ok(!g.units.has(pack.id));
 });
 
+// the legacy creature roster (rules.blightRoster 'legacy'): packs of kinds; the Mire's field is saved in its own test
 test('save and restore keep every pack (kind, count, health) and the horde state (v, civ); a lost v / civ is recovered', () => {
-  const g = create({ hordePrep: 15 });
+  const g = create({ hordePrep: 15, rules: { blightRoster: 'legacy' } });
   run(g, 260);
   const h = g.horde;
   assert.equal(h.phase, 'wave');
@@ -172,11 +173,11 @@ test('save and restore keep every pack (kind, count, health) and the horde state
   const before = packs(g).map((u) => [u.id, u.type, u.n, u.hp, u.bh]).sort((a, b) => a[0] - b[0]);
   assert.ok(before.length >= 3);
   const data = JSON.parse(JSON.stringify(serializeGame(g)));
-  assert.equal(data.action.horde.v, 4);
+  assert.equal(data.action.horde.v, 5);
   assert.equal(data.action.horde.civ, h.civ);
   const r = restoreGame(data);
   assert.equal(stateHash(r), stateHash(g));
-  assert.equal(r.horde.v, 4);
+  assert.equal(r.horde.v, 5);
   assert.equal(r.horde.civ, h.civ);
   assert.deepEqual(packs(r).map((u) => [u.id, u.type, u.n, u.hp, u.bh]).sort((a, b) => a[0] - b[0]), before);
   assert.equal(r.horde.count, h.count);
@@ -187,9 +188,35 @@ test('save and restore keep every pack (kind, count, health) and the horde state
   const broken = JSON.parse(JSON.stringify(serializeGame(g)));
   delete broken.action.horde.v; delete broken.action.horde.civ;
   const r2 = restoreGame(broken);
-  assert.equal(r2.horde.v, 4);
+  assert.equal(r2.horde.v, 5);
   assert.equal(r2.horde.civ, g.horde.civ);
   assert.equal(r2.horde.count, g.horde.count);
+});
+
+test('the Mire: save and restore keep the field (every hex and its mass), its knots and the horde state (v, civ)', () => {
+  const g = create({ hordePrep: 15 });
+  const h = g.horde;
+  assert.ok(!h.legacy, 'the Mire is the default roster');
+  run(g, 330);
+  assert.equal(h.phase, 'wave');
+  assert.ok(h.m.total > 50 && h.m.nAct > 0, `the field holds ${h.m.total} creatures`);
+  const cells = (x) => Array.from(x.horde.m.ACT.subarray(0, x.horde.m.nAct)).sort((a, b) => a - b).map((t) => [t, x.horde.m.D[t]]);
+  const data = JSON.parse(JSON.stringify(serializeGame(g)));
+  assert.equal(data.action.horde.v, 5);
+  const r = restoreGame(data);
+  assert.equal(stateHash(r), stateHash(g));
+  assert.deepEqual(cells(r), cells(g));
+  assert.equal(r.horde.m.total, h.m.total);
+  assert.deepEqual([...r.horde.m.knots].map(([k, u]) => [k, u.id]), [...h.m.knots].map(([k, u]) => [k, u.id]));
+  assert.equal(r.horde.count, h.count);
+  run(g, 150); run(r, 150);
+  assert.equal(stateHash(r), stateHash(g), 'the restored match continues identically');
+  const broken = JSON.parse(JSON.stringify(serializeGame(g)));
+  delete broken.action.horde.v; delete broken.action.horde.civ;
+  const r2 = restoreGame(broken);
+  assert.equal(r2.horde.v, 5);
+  assert.equal(r2.horde.civ, g.horde.civ);
+  assert.equal(r2.horde.m.total, g.horde.m.total);
 });
 
 test('tank trample: a moving tracked hull crushes the bodies under it (at most 8 a second); a thick pack slows it', () => {

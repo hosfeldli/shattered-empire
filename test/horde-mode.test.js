@@ -10,6 +10,7 @@ const { serializeGame, restoreGame, stateHash } = await import('../server/sim/pe
 const { tileAt } = await import('../server/sim/actionNavigation.js');
 const H = await import('../server/sim/hordeDefs.js');
 const { PROFILE, spawnBlight } = await import('../server/sim/horde.js');
+const { mireClear } = await import('../server/sim/mire.js');
 
 const create = (extra = {}) => new ActionGame({ id: 'horde', seed: 7, style: 'pangaea', objective: 'horde', slots: [{ human: true }], hordePrep: 15, ...extra });
 const run = (g, ticks, each) => { for (let i = 0; i < ticks && !g.over; i++) { g.tick(); g.outbox.length = 0; if (each?.(i) === false) break; } };
@@ -83,6 +84,7 @@ test('waves arrive, creatures hunt the base, and a cleared wave pays a supply dr
   // clear the wave by hand: the breather starts and every player is paid
   const res = g.civs[0].res.materials;
   for (const u of creatures(g)) { u.hp = 0; g.units.delete(u.id); }
+  mireClear(g, g.horde);   // the Mire's field (the default roster) goes with them
   g.horde.groups.length = 0;
   run(g, 2);
   assert.equal(g.horde.phase, 'breather');
@@ -90,8 +92,9 @@ test('waves arrive, creatures hunt the base, and a cleared wave pays a supply dr
   assert.ok(g.civs[0].res.materials >= res + H.HORDE.supply.materials);
 });
 
+// the legacy creature roster (rules.blightRoster 'legacy'): in the Mire the fallen pour into the field instead
 test('infection: infantry the Blight kills rise again as husks', () => {
-  const g = create({ hordePrep: 9999 });
+  const g = create({ hordePrep: 9999, rules: { blightRoster: 'legacy' } });
   const hq = [...g.buildings.values()].find((b) => b.type === 'town');
   const squad = [...g.units.values()].find((u) => u.owner === 0 && u.type === 'rifle_squad');
   const h = g.horde;
@@ -213,7 +216,7 @@ test('Holdout: clearing The Tide (the last wave) wins the match for the squad', 
   assert.equal(h.wave, h.final);
   assert.ok(h.waveLimit > 1e8, 'The Tide has no time limit');
   // clear the wave by hand (broodsacs spill crawlers when they die: keep clearing)
-  run(g, 40, () => { for (const u of creatures(g)) { u.hp = 0; g.units.delete(u.id); } h.groups.length = 0; h.risings.length = 0; });
+  run(g, 40, () => { for (const u of creatures(g)) { u.hp = 0; g.units.delete(u.id); } mireClear(g, h); h.groups.length = 0; h.risings.length = 0; });
   assert.equal(g.over, true);
   assert.equal(g.winner.civ, 0);
   assert.equal(g.winner.horde.won, true);
