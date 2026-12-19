@@ -116,7 +116,8 @@
       "AI opponents research the upgrade lines that counter what they see: anti-armour lines against tanks, anti-air against aircraft, flame and grenades against massed infantry.",
       "AI air wings now treat Spore Spires as air defence and avoid hunting targets under them.",
       "AI drone swarms now chase the vehicle or squad they are sent at instead of diving onto where it stood, and AI air forces finally field bombers against your bunkers and turrets.",
-      "The AI now builds Fighter Jets once you fly. Its jets hunt your aircraft, escort its bombers and Warthogs, and patrol over its front. It answers your jets with more jets and air defence."
+      "The AI now builds Fighter Jets once you fly. Its jets hunt your aircraft, escort its bombers and Warthogs, and patrol over its front. It answers your jets with more jets and air defence.",
+      "Late in a match the AI's big attacks march as one army instead of a stream of stragglers: they fight through what they meet on the way and carry on to the target rather than giving up and starting over."
      ]
     }
    ]
