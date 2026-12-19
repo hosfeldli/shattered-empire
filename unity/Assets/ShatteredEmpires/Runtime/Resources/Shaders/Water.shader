@@ -90,10 +90,35 @@ Shader "SE/Water"
                 float nearDetail = 1.0 - smoothstep(12.0, 65.0, SE_ViewDistance(i.positionWS));
                 float t = _Time.y;
                 float2 wind = normalize(_SE_Wind.xy + float2(.001, .001));
-                float2 gradient = float2(.8, .3) * cos(dot(p, float2(1.9, .8)) - t * .43)
-                    + float2(-.25, .7) * cos(dot(p, float2(-.7, 2.1)) + t * .36);
-                gradient += wind * cos(dot(p, wind) * 8.0 - t * 1.5) * nearDetail * .34;
-                gradient += float2(.24, -.19) * sin(dot(p, float2(13.2, -8.7)) + t * 1.9) * nearDetail;
+                // R36 (2026-12-18): the swell was a few fixed plane waves, which beat into a regular lattice across open
+                // sea. Now the waves run on a slowly drifting, domain-warped plane (crests bend and never line up over
+                // distance), a large-scale noise swells and calms them patch by patch, two value-noise normal layers at
+                // incommensurate scales and headings break the remaining period, and the normal strength fades with
+                // distance so no pattern can repeat across the strategic view.
+                float viewDistance = SE_ViewDistance(i.positionWS);
+                float2 warp = float2(SE_CloudNoise(p * .043 + t * .004), SE_CloudNoise(p * .043 + float2(17.3, 5.1) - t * .003)) * 2.0 - 1.0;
+                float2 q = p + warp * 5.5;
+                half swell = (half)lerp(.4, 1.3, SE_CloudNoise(p * .071 + float2(3.7, 11.9) + wind * t * .006));
+                float2 gradient = float2(.8, .3) * cos(dot(q, float2(1.9, .8)) - t * .43)
+                    + float2(-.25, .7) * cos(dot(q, float2(-.7, 2.1)) + t * .36)
+                    + float2(.42, -.55) * cos(dot(q, float2(1.13, -1.47)) * 1.37 + t * .29);
+                gradient *= swell;
+                gradient += wind * cos(dot(q, wind) * 8.0 - t * 1.5) * nearDetail * .34;
+                gradient += float2(.24, -.19) * sin(dot(q, float2(13.2, -8.7)) + t * 1.9) * nearDetail;
+                {
+                    // two value-noise slopes (finite differences), rotated 37 and -61 degrees, scales 1 : 2.618
+                    float2 a = float2(p.x * .7986 - p.y * .6018, p.x * .6018 + p.y * .7986) * .83 + wind * t * .21;
+                    float2 b = float2(p.x * .4848 + p.y * .8746, p.y * .4848 - p.x * .8746) * 2.173 - wind.yx * t * .34;
+                    const float e = .35;
+                    float na = SE_CloudNoise(a), nb = SE_CloudNoise(b);
+                    float2 ga = float2(SE_CloudNoise(a + float2(e, 0)) - na, SE_CloudNoise(a + float2(0, e)) - na) / e;
+                    float2 gb = float2(SE_CloudNoise(b + float2(e, 0)) - nb, SE_CloudNoise(b + float2(0, e)) - nb) / e;
+                    // back to the map frame (inverse rotations), scaled by the chain rule
+                    ga = float2(ga.x * .7986 + ga.y * .6018, -ga.x * .6018 + ga.y * .7986) * .83;
+                    gb = float2(gb.x * .4848 - gb.y * .8746, gb.x * .8746 + gb.y * .4848) * 2.173;
+                    gradient += (ga * .9 + gb * .35 * nearDetail) * swell;
+                }
+                gradient *= lerp(1.0, .35, smoothstep(25.0, 140.0, viewDistance));
                 // weather (world pass 2026-12-12): gusts and storms roughen the water; gust fronts run downwind as darker
                 // cat's-paws, storm cells whip up whitecaps; rain rings on the surface where it is raining
                 half4 wx = SE_WeatherAt(p);

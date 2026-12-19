@@ -34,7 +34,23 @@ Items in order: G1, G2, R36, R40, R27, R3, R53, R48.
 - Verify: zoom fully out over a map with rivers and streams (compare `dotted-river.jpg`): one unbroken line, no white
   dashes. Zoom in through the LOD band (Settings → Terrain detail): no floating sheet over the channel near the camera.
 
+## R36: less visible pattern on the ocean (done)
+- `Runtime/Resources/Shaders/Water.shader` (fragment, the normal gradient only). The swell was a few fixed plane waves, which
+  beat into a regular lattice. Now: (1) the waves run on a domain-warped plane (two large-scale noises, ±5.5 units, drifting
+  slowly), so the crests bend and never line up; a third wave at an incommensurate heading was added. (2) A large-scale
+  noise (`swell`, .4–1.3) swells and calms them patch by patch. (3) Two value-noise slope layers (finite differences of
+  `SE_CloudNoise`), rotated 37° and −61°, at scales 1 : 2.618, scroll in different directions. (4) The normal strength
+  fades to 35 % between 25 and 140 units of view distance.
+- The plan suggested two normal-map textures. The shader has no textures and the project's water is fully procedural, so
+  procedural layers do the same job without new assets. The cost is about 10 value-noise evaluations per water pixel.
+- Merge note: the main checkout has someone's uncommitted Water.shader edits; this changes only the `gradient` block
+  (and G2 the vertex stage and properties).
+- Verify: open sea at operational and strategic zoom, calm and stormy weather: no repeating diagonal lattice; the
+  whitecaps and rain ripples still show.
+
 ## Release notes
 ### Fixes
 - Rivers and streams no longer break into a dotted white line when you zoom out; they stay one continuous line at every zoom.
 - Building level chevrons now sit on each building's roof instead of hanging off the edge or lying on the ground beside it.
+### Visuals
+- The open sea no longer shows a repeating wave pattern: swells bend, rise and calm in patches across the water.
