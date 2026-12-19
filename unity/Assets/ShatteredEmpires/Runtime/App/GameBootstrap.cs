@@ -1196,6 +1196,7 @@ namespace SE.Runtime.App
                         break;
                     }
                     case "flak": PresentFlak(e); break;   // GameBootstrap.Air.cs (D)
+                    case "flare": PresentFlares(e); break;   // R50: decoy flares (GameBootstrap.Air.cs)
                     case "strafe": PresentStrafe(e); break;   // the Warthog's gun runs (GameBootstrap.GunRun.cs)
                     case "impact":
                     {

@@ -80,6 +80,16 @@ Right-click own airfield with mixed selection → aircraft land there, tanks mov
   sideways offset is removed), so it never sweeps sideways; impact jitter reduced.
 - **Verify:** Warthog Attack on a moving tank: the tracers walk one straight line; the next pass re-aims.
 
+## R50: flares actually fire — done
+- The server already decoyed the first anti-aircraft hit in a while for aircraft with the Flares upgrade (helicopter,
+  bomber; `actionUnitUpgrades.incoming`, cooldown 18/14/10 s and 20/16/12 s by level, i.e. the decoy rate comes from the
+  tier) and emitted a `flare` event, but the client had no handler, so nothing was drawn. No server change.
+- Client: `GameBootstrap.cs` routes `flare` to `PresentFlares` (GameBootstrap.Air.cs), which fires
+  `EffectsRenderer.Flares` (EffectsRenderer.Air.cs) at the drawn aircraft: eight white-hot decoys thrown back and to both
+  sides, arcing down, each with a self-drawing smoke trail (puffs born in sequence via `emitDelay`), plus a soft pop.
+- Merge note: if the R49 upgrade lane rewrites `incoming()`, keep the `emit(game, {k:flare, ...})` when a decoy fires.
+- **Verify:** a helicopter with Flares I under AA: a flare salvo bursts out at its first hit, then again after the cooldown.
+
 ## Release notes (suggested)
 ### Air
 - Aircraft now take three orders: Strike (one pass on a point, then home), Attack (pass after pass on one enemy until it is destroyed) and Patrol (drag a circle: they hold the area and attack anything that enters it).
@@ -88,3 +98,4 @@ Right-click own airfield with mixed selection → aircraft land there, tanks mov
 - Aircraft fly higher and only dive down to attack: jets cruise well above the battlefield, and helicopters drop low only while firing.
 - The strike bomber flies rolling bomb runs: a stick of bombs walks along one fixed line, then a long loop brings it back onto the same line for the next run.
 - The Warthog's strafing fire no longer swings during a run: each pass is locked onto one straight line.
+- Flares now fire: helicopters and bombers with the Flares upgrade throw out a salvo of burning decoys that arc away trailing smoke when they dodge an anti-aircraft hit.

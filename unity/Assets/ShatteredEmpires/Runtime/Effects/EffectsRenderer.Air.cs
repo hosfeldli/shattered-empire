@@ -36,6 +36,36 @@ namespace SE.Runtime.Effects
             }
         }
 
+        /// <summary>
+        /// R50: a salvo of decoy flares from an aircraft at p (heading: its nose): eight white-hot stars thrown out behind
+        /// and to both sides, falling in arcs, each laying a thin grey smoke trail (puffs born in sequence along the arc,
+        /// so the trails draw themselves with no timers). About 60 pooled particles per salvo, once per decoy (cooldown 10–20 s).
+        /// </summary>
+        public void Flares(float3 p, float heading, float scale)
+        {
+            scale = math.max(.6f, scale);
+            var back = new float3(-math.sin(heading), 0, -math.cos(heading));
+            var side = new float3(back.z, 0, -back.x);
+            Emit(p, float3.zero, .07f * scale, .25f * scale, .12f, new float3(1f, .96f, .85f), new float3(1f, .6f, .25f), .9f, true, 2.5f);
+            var smoke = new float3(.62f, .62f, .6f);
+            for (int k = 0; k < 8; k++)
+            {
+                float s = (k % 2 == 0 ? 1f : -1f) * (.35f + R() * .75f);
+                var v = (back * (.3f + R() * .35f) + side * s * .6f + new float3(0, .2f + R() * .25f, 0)) * scale;
+                // the burning decoy: a hot white star that dims to orange as it falls
+                Emit(p, v, (.03f + R() * .012f) * scale, -.008f * scale, 1.5f + R() * .7f, new float3(1f, .98f, .9f), new float3(1f, .5f, .15f), 1f, true, 3.2f, .8f, -.5f);
+                // its smoke trail along the arc (drag and fall roughly as the star's)
+                for (int j = 1; j <= 6; j++)
+                {
+                    float t = j * .2f;
+                    var q = p + v * (t * (1f - .3f * t)) + new float3(0, -.25f * t * t * scale, 0);
+                    emitDelay = t;
+                    Emit(q, Wind * .05f, .022f * scale, .1f * scale, 1.8f + R() * .8f, smoke, smoke * 1.12f, .38f - j * .035f, false, 0, .9f, .006f);
+                }
+                emitDelay = 0;
+            }
+        }
+
         /// <summary>A volley: one burst per (dx, dy, dz) triple in offsets around the centre.</summary>
         public void FlakVolley(float3 centre, float[] offsets, float scale, bool hit)
         {
