@@ -13,18 +13,29 @@ namespace SE.Runtime.Military
     /// time; deployed (512) it stays raised along the hull, which the server keeps turned onto the target; on the move it
     /// folds back down. The eased 0..1 progress lives in deployState (the mortar team's, unused by vehicles). The raised
     /// pod's tip is kept per unit so missile launches leave from it (GameBootstrap.WeaponMuzzle).
+    /// R30 (2026-12-18, HIMARS-style launcher): set-up 6 s and packing 5 s on the server (ACTION_UNITS.missile_battery
+    /// setup / pack); a packing battery stands still with neither flag set, so the pod folds over PodStowTime, jacks last.
     /// </summary>
     public sealed partial class UnitRenderer
     {
         /// <summary>Pod hinge on the chassis (model units): the close-range RocketTruck and the operational MeshKit.Rocket.</summary>
-        static readonly float3 PodHinge = new float3(0, .20f, -.46f), PodHingeLo = new float3(0, .20f, -.5f);
+        /// R39 (2026-12-18): the close-range chassis is the true-scale HIMARS-style truck (tools/blender build_military.py
+        /// himars_truck / himars_pod: HIMARS_HINGE, HIMARS_JACKS); the operational stand-in keeps its own spots (the Lo constants).
+        static readonly float3 PodHinge = new float3(0, .29f, -.55f), PodHingeLo = new float3(0, .20f, -.5f);
         /// <summary>From the hinge to the middle of the tubes' muzzles, along the pod (model units).</summary>
-        static readonly float3 PodMuzzle = new float3(0, .09f, .58f), PodMuzzleLo = new float3(0, .12f, .6f);
+        static readonly float3 PodMuzzle = new float3(0, .085f, .72f), PodMuzzleLo = new float3(0, .12f, .6f);
         const float PodElevation = 40f * Mathf.Deg2Rad;
         /// <summary>Seconds the pod takes to raise while setting up (the server's set-up is 5 s; the flag lands a tick late).</summary>
-        const float PodRaiseTime = 4.8f;
+        const float PodRaiseTime = 5.8f;
+        /// <summary>Seconds the pod takes to fold down while packing (the server's pack is 5 s; R30).</summary>
+        const float PodStowTime = 4.8f;
         /// <summary>Stabiliser jacks under the housings at the bed's corners (lateral, along; model units).</summary>
-        static readonly float2[] JackSpots = { new float2(-.27f, -.47f), new float2(.27f, -.47f), new float2(-.27f, .12f), new float2(.27f, .12f) };
+        static readonly float2[] JackSpots = { new float2(-.21f, -.56f), new float2(.21f, -.56f), new float2(-.21f, .14f), new float2(.21f, .14f) },
+            JackSpotsLo = { new float2(-.27f, -.47f), new float2(.27f, -.47f), new float2(-.27f, .12f), new float2(.27f, .12f) };
+        /// <summary>R39: the HIMARS-style truck's wheels (model units, build_military.py HIMARS_TRACK / HIMARS_AXLES, rear to front):
+        /// a tandem rear bogie and the front axle under the cab (UnitRenderer.AddVehicle).</summary>
+        const float LauncherTrack = .185f;
+        static readonly float[] LauncherAxles = { -.47f, -.25f, .40f };
         float3[] launcherTip = new float3[0];
 
         void LauncherStep(int slot, int flags, bool moving)
@@ -33,7 +44,7 @@ namespace SE.Runtime.Military
             bool deployed = (flags & DeployedFlag) != 0, settingUp = (flags & SettingUpFlag) != 0;
             bool want = !moving && (deployed || settingUp);
             // raise over the set-up time, finish quickly once deployed, fold down briskly to drive off
-            float rate = !want ? (moving ? 1.3f : .6f) : deployed ? 1.2f : 1f / PodRaiseTime;
+            float rate = !want ? (moving ? 1.3f : 1f / PodStowTime) : deployed ? 1.2f : 1f / PodRaiseTime;
             deployState[slot] = Mathf.MoveTowards(deployState[slot], want ? 1f : 0f, frameDt * rate);
         }
 
@@ -62,7 +73,7 @@ namespace SE.Runtime.Military
             // stabilisers: a leg runs down out of each housing to a foot pad on the ground
             var steel = new float4(.50f, .53f, .52f, 0f);
             float top = .17f, foot = Mathf.Lerp(.15f, -.004f, jacks);
-            foreach (var j in JackSpots)
+            foreach (var j in operational ? JackSpotsLo : JackSpots)
             {
                 var footAt = at + math.rotate(rot, new float3(j.x, foot, j.y) * scale);
                 batches[(int)Model.Plate].Add(InstanceData.TRS(footAt, rot, new float3(.024f, top - foot, .024f) * scale, steel));

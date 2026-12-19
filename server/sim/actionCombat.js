@@ -218,7 +218,7 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
 // The wreck's burn time follows it (seconds of fire and smoke on the client).
 export const DV = { SHOT: 0, BLAST: 1, BURN: 2, CRUSH: 3, CATASTROPHIC: 4 };
 const WRECK_BURN = [30, 35, 60, 20, 90];
-const HEAVY_KILL = new Set(['bombs', 'warhead', 'missile', 'drone_strike']);
+const HEAVY_KILL = new Set(['bombs', 'warhead', 'missile', 'drone_strike', 'himars']);
 function deathVariant(d, profile, weapon, blast, damage, maxHp, ar) {
   if (d.move === 'infantry') return blast > 0 || (profile?.he || 0) >= 1 ? DV.BLAST : DV.SHOT;
   if (d.air) return DV.BLAST;
@@ -258,7 +258,7 @@ function projectile(game, shooter, target, weapon, damage, radius = null) {
 // Counterplay: saturation (every interceptor fires once per cooldown, so salvos get through) and range.
 export const MISSILE_DEFENSE = {
   interceptors: { aa_battery: { range: 5.5, strategic: .38, tactical: .3 }, air_defense: { range: 5, strategic: .3, tactical: .4 } },
-  cooldown: { strategic: 8, tactical: 3.5 }, maxShots: 4, at: .82, tactical: new Set(['missile']),
+  cooldown: { strategic: 8, tactical: 3.5 }, maxShots: 4, at: .82, tactical: new Set(['missile', 'himars']),
 };
 const INTERCEPT_REACH = Math.max(...Object.values(MISSILE_DEFENSE.interceptors).map((s) => s.range));
 
@@ -476,7 +476,8 @@ function resolveProjectiles(game, near) {
         const frag = !w.arc && v.isUnit && !squad && v.id !== p.target ? .25 : 1;
         // trenches (TRENCH): an arcing shell that lands on a squad's own spot may drop straight into its bay
         BLAST_DIRECT = squad && !!w.arc && distance(aim, v) <= v.radius + .1 && shellRoll(p.id, v.id) < (TRENCH.directHit[p.weapon] ?? .15);
-        damageActionTarget(game, v, source, p.damage * frag * (1 - range / p.radius * .66), p.weapon, !!w.arc, edge);
+        const moving = w.moving && v.isUnit && (v.vx || v.vz) ? w.moving : 1;   // R30: the HIMARS round, on a unit on the move
+        damageActionTarget(game, v, source, p.damage * frag * moving * (1 - range / p.radius * .66), p.weapon, !!w.arc, edge);
         BLAST_DIRECT = false;
         if (squad && alive(v)) onBlastNear(game, v, aim, p.radius, source);
       }
@@ -488,7 +489,7 @@ function resolveProjectiles(game, near) {
     if (p.air || p.small) continue;
     const ctr = centerOf(t);
     if (p.radius > 0 || ['cannon', 'atgun', 'fortgun', 'rockets'].includes(p.weapon))
-      addCrater(game, t, p.strategic ? 2.6 : p.radius > .6 ? .63 : p.radius > 0 ? .4 : .26, p.strategic ? 'strategic' : p.weapon === 'mortar' ? 'mortar' : p.weapon === 'bombs' ? 'bomb' : p.weapon === 'missile' ? 'missile' : 'shell',
+      addCrater(game, t, p.strategic ? 2.6 : p.radius > .6 ? .63 : p.radius > 0 ? .4 : .26, p.strategic ? 'strategic' : p.weapon === 'mortar' ? 'mortar' : p.weapon === 'bombs' ? 'bomb' : p.weapon === 'missile' || p.weapon === 'himars' ? 'missile' : 'shell',
         { x: dxBetween(ctr.x, aim.x), z: aim.z - ctr.z });
     // round 2: a direct-fire round's burst (tank HE, ATGM) leaves a thin, short puff; a few of them used to screen the hex
     // they hit (.55 hides a unit), so the more a target was hit the less its attackers could see it
@@ -888,6 +889,7 @@ export function actionCombat(game) {
     // a set-up that ran its course while the target slipped out of sight still completes (no endless "setting up")
     else if (def.setup && u.setupUntil && game.time >= u.setupUntil && !u.goal) { u.deployed = true; u.setupUntil = 0; }
     if (u.bombardAt) pendingBombard(game, u, def);
+    if (u.packUntil > game.time) continue;   // R30: a launcher packing up (actionOrders.unitMotion) neither fires nor sets up
     if (!def.weapon || u.mode === 'move' || u.grounded || !alive(u) || def.air && u.fuel <= 0) continue;
     if (def.coax) coaxStep(game, u, def);
     const civ = game.civs[u.owner];

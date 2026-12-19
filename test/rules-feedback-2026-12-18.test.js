@@ -67,3 +67,24 @@ test('R31: one-way drones come in flights of five, cheap, fragile to AA, and blo
   assert.ok(!g.units.has(drone.id), 'the drone is spent');
   assert.ok(!g.units.has(tank.id) || tank.hp < hp0, 'its charge hit the tank');
 });
+
+// R30 (user: missile truck -> "a HIMARS-style launcher"): its rockets fly to where the target stood at launch (no lead),
+// so a vehicle driving on escapes the blast, and a moving unit caught by it takes far less than a building would.
+test('R30: HIMARS rockets aim at the launch-time point, hurt buildings hard and moving units little', async () => {
+  const { WEAPONS } = await import('../server/sim/weapons.js');
+  const { bombard } = await import('../server/sim/actionCombat.js');
+  const w = WEAPONS.himars, def = ACTION_UNITS.missile_battery;
+  assert.ok(w.arc && !w.guided, 'unguided, high arc');
+  assert.ok(w.moving < .6 && def.antiBuilding > 1);
+  const g = game(), hq = hqOf(g, 1);
+  g.units.clear();
+  const mb = g.spawn(g.civs[0], 'missile_battery', { x: hq.x - 8, z: hq.z }, .05);
+  const tank = g.spawn(g.civs[1], 'tank', { x: hq.x - 3, z: hq.z + 3 }, .05);
+  tank.vx = .8; tank.vz = 0;
+  bombard(g, mb, { x: tank.x, z: tank.z });
+  const round = [...g.projectiles.values()].find((p) => p.shooter === mb.id);
+  assert.ok(round, 'launched');
+  assert.equal(round.weapon, 'himars');
+  assert.ok(Math.abs(round.x - tank.x) < 1e-9 && Math.abs(round.z - tank.z) < 1e-9, 'no lead on the moving tank');
+  assert.ok(round.arrive - g.time >= 2.2, 'a long, visible flight');
+});

@@ -70,6 +70,12 @@ WEAPONS.drone_charge = { name: 'Shaped charge', mode: 'projectile', cooldown: 1,
 // beats any hull at any facing), no blast. The tank charges it first (def.charge, actionCombat.fire: a 'charge' event).
 WEAPONS.railgun = { name: 'Railgun', mode: 'projectile', cooldown: 6.4, flight: .04, blast: 0, supp: 20, vsArmor: 1.4, he: .3, impact: 'cannon', targets: ['ground'], pen: 32 };
 UNIT_WEAPON.autonomous_tank = 'railgun';   // was 'cannon'
+// R30 (2026-12-18, user: missile truck -> "a HIMARS-style launcher"): an unguided long-range rocket. It flies a high
+// arc (arc: no line of fire, no lead) to the point the target stood on at launch, so a building or a set-up gun is hit
+// and a moving vehicle drives out from under it; `moving` scales the blast on units moving when it lands. Interceptable
+// like the old guided round (actionCombat MISSILE_DEFENSE.tactical). The IFV's ATGM keeps the 'missile' profile.
+WEAPONS.himars = { name: 'Guided rockets', mode: 'projectile', arc: true, cooldown: 4.8, flight: 2.2, blast: 1.1, falloff: .3, supp: 28, vsArmor: .9, he: 1.4, impact: 'missile', targets: ['ground'], moving: .45 };
+UNIT_WEAPON.missile_battery = 'himars';   // was 'missile'
 WEAPONS.flamer = { name: 'Flamethrowers', mode: 'hitscan', cooldown: 1.7, burst: 6, supp: 24, vsArmor: 0.2, tracer: 'flame', targets: ['ground'], cone: .42, burn: 6, packKills: 6, flame: true };
 // 2026-12-12 armour facing (combat agent, vehicleBehaviour.js): penetration against a vehicle's armour at the facing
 // the round strikes (front / side / rear / top). Small arms never penetrate an MBT and visibly bounce; the autocannon

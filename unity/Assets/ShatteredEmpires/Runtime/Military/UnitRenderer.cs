@@ -1380,14 +1380,14 @@ namespace SE.Runtime.Military
                 }
             }
             int axles = tracked ? 5 : kind == Kind.Apc ? 4 : kind == Kind.Truck || kind == Kind.Launcher || kind == Kind.AirDefense ? 3 : 2;
-            float axleWidth = tracked ? .432f : kind == Kind.Buggy ? .239f : kind == Kind.Apc ? .30f : kind == Kind.ArmoredCar ? CarTrack : .277f;
+            float axleWidth = tracked ? .432f : kind == Kind.Buggy ? .239f : kind == Kind.Apc ? .30f : kind == Kind.ArmoredCar ? CarTrack : kind == Kind.Launcher ? LauncherTrack : .277f;
             // the gun truck rides big off-road tyres (the shared wheel at 1.15x) under its fender arches
             bool gunTruck = kind == Kind.ArmoredCar;
             float wheelScale = gunTruck ? CarWheelScale : 1f;
             for (int side = -1; side <= 1; side += 2)
                 for (int a = 0; a < axles; a++)
                 {
-                    float z = gunTruck ? (a == 0 ? -CarAxle : CarAxle) : Mathf.Lerp(-.38f, .36f, (float)a / (axles - 1));
+                    float z = gunTruck ? (a == 0 ? -CarAxle : CarAxle) : kind == Kind.Launcher ? LauncherAxles[a] : Mathf.Lerp(-.38f, .36f, (float)a / (axles - 1));
                     float sx = p.x + (side * axleWidth * prop.x * cs + z * prop.z * sn) * scale;
                     float sz = p.z + (-side * axleWidth * prop.x * sn + z * prop.z * cs) * scale;
                     float response = Mathf.Clamp((view.GroundHeight(sx, sz) - p.y) / scale, -.027f, .027f);

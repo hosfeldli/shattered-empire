@@ -473,4 +473,4 @@ function promote(g, u) {
 }
 
 // weapon -> recorded impact class (warzone brief §5.2); unlisted explosives fall back by power
-const IMPACT_CLASS = { mortar: 'mortar', howitzer: 'shell', cannon: 'shell', fortgun: 'shell', rockets: 'shell', bombs: 'bomb', missile: 'missile', warhead: 'missile', drone_strike: 'missile' };
+const IMPACT_CLASS = { mortar: 'mortar', howitzer: 'shell', cannon: 'shell', fortgun: 'shell', rockets: 'shell', bombs: 'bomb', missile: 'missile', warhead: 'missile', drone_strike: 'missile', himars: 'missile' };

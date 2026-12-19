@@ -1191,7 +1191,7 @@ namespace SE.Runtime.App
                         else if (e.Tow) fx.RocketBackBlast(p, target);   // the IFV anti-tank missile (server fireAtgm, 2026-11-18)
                         // a guided missile leaves its rail with a motor flare and exhaust (fx.MissileLaunch, called by
                         // Projectile), never a gun's muzzle flash (2026-11-18: missile trucks read as shooting)
-                        if (!e.Grenade && weapon != "missile") fx.Muzzle(p, true, target-p);
+                        if (!e.Grenade && weapon != "missile" && weapon != "himars") fx.Muzzle(p, true, target-p);
                         // a structure's gun (the Artillery Emplacement's howitzer): a heavy shell and a bigger blast (2026-11-19)
                         bool emplacement = !session.Units.TryGet(e.Shooter, out _);
                         if (emplacement && weapon == "howitzer") fx.ArtilleryBlast(p, target - p);

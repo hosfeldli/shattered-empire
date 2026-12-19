@@ -221,6 +221,9 @@ ACTION_UNITS.field_gun.setupHold = 3.2;
 // 2026-11-19 (user: "make it so that missile trucks need to setup"): the missile battery halts, lowers its stabilisers
 // and raises the launch rails before its first salvo; moving off packs it up again.
 ACTION_UNITS.missile_battery.setup = 5;
+// R30 (2026-12-18, HIMARS-style launcher): mobile -> deploying (setup 6 s) -> deployed -> packing (pack 5 s, a move order
+// waits for it: actionOrders.unitMotion, u.packUntil) -> mobile. Its 'himars' rockets (weapons.js) hit buildings hard.
+Object.assign(ACTION_UNITS.missile_battery, { setup: 6, pack: 5, antiBuilding: 1.35 });
 // 2026-11-19 (user: "decrease indirect fire units damage and fire rate"): mortar team, self-propelled artillery and
 // missile battery hit 15 % softer and fire 20 % slower (sustained damage x0.71). Per-unit fireCooldown overrides the
 // weapon's cooldown (actionCombat.fire); the artillery emplacement building keeps the howitzer profile.

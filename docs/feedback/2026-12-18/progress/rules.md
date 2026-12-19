@@ -117,11 +117,43 @@ R24, R31, R42, R30 + R39, R29. Nothing was compiled, tested or run (lane rule); 
 - Verify in Play Mode: an autonomous tank engaging armour glows blue at the muzzle for ~.6 s, then a blue beam with a
   lingering trail and a ring; about one shot every 6.4 s. The rail-barrel kit is the upgrades lane's (R49).
 
+## R30 + R39: missile truck -> HIMARS-style launcher, rebuilt at true scale (done)
+- States: mobile -> deploying (`setup` 6 s, was 5; existing `setupUntil`, flag 1024) -> deployed (`deployed`, flag 512) ->
+  packing (`pack` 5 s) -> mobile. A move order to a deployed (or part-deployed) battery starts packing in
+  `actionOrders.unitMotion`: it stands still until `packUntil` (part-deployed: packs for the time it had spent deploying).
+  `actionCombat` skips a packing battery (no firing, no re-deploying). It never fires while mobile (existing setup rule).
+  **New unit field `packUntil`** (UNIT_KEYS / makeUnit, appended). No snapshot change: packing = neither flag + standing
+  still, which the client already draws as the pod folding down.
+- New weapon `himars` (weapons.js, appended; `UNIT_WEAPON.missile_battery = 'himars'` after the literal): unguided, `arc`
+  (so no lead and no line of fire), flies to the point captured at launch (2.2 s + up to .65 s), blast 1.1, `moving: .45`
+  (resolveProjectiles: a unit moving when it lands takes 45%), interceptable (`MISSILE_DEFENSE.tactical`), heavy kill,
+  missile crater. `missile_battery.antiBuilding = 1.35`. The IFV ATGM keeps the guided 'missile' profile unchanged.
+- Client: `EffectsRenderer.Combat.Projectile`: "himars" is a missile flight lofted far higher (arc up to 7.5) with a bigger
+  launch flare; no gun muzzle flash (GameBootstrap). `UnitRenderer.Launcher`: raise 5.8 s, stow over 4.8 s when packing.
+- R39 model: new `himars_truck` / `himars_pod` in `tools/blender/build_military.py` (6x6, armoured forward-control cab,
+  tandem rear bogie, launcher module with turntable and cradle, six-cell box pod; ~7 m long, ~2.4 m wide, ~3 m tall at
+  WorldScale.Vehicle). Baked through `build_atlas_vehicles.py RocketTruck` (headless, output to scratch then copied):
+  `Resources/Models/RocketTruck*.bytes`, `RocketPod.bytes`, `Textures/UnitAtlas/RocketTruck.png` (metas untouched;
+  layers.txt untouched). `se_lod.py` updated to match. Client: `PodHinge`/`PodMuzzle`/`JackSpots` moved to the new
+  geometry (the operational stand-in keeps the old ones as `JackSpotsLo`), `LauncherTrack`/`LauncherAxles` used by
+  `UnitRenderer.AddVehicle` for the wheels. A headless preview beside the tank and cargo truck confirmed size and the
+  raised pod (scratch renders only).
+- Merge notes: the air lane drew the AA vehicle at 1.18x via `UnitRenderer.AirDefenseScale`; the HIMARS truck is its own
+  model at true scale (no extra scale), but expect small textual overlaps in `UnitRenderer.cs` (AddVehicle wheel lines).
+  `build_atlas_vehicles.py` hard-codes ROOT to the main checkout for live runs: always pass output dirs headless.
+- Tests updated (not run): `missile-setup-2026-11-19` (6 s set-up, 5 s packing that holds position and fire),
+  `action-w3-squads-world` (round weapon 'himars'), new R30 test in `rules-feedback-2026-12-18` (no lead, flight >= 2.2 s).
+- Verify in Play Mode: a battery stops, jacks down, pod rises over ~6 s, rockets climb high and come down on the aim point;
+  ordering it away makes it fold for ~5 s before it drives; a moving tank usually escapes, a building takes heavy damage.
+
 ## Release notes
 ### Gameplay
+- The missile truck is now a HIMARS-style launcher: it takes 6 s to set up and 5 s to pack up, and its rockets fly a high arc to where the target stood at launch. Deadly against buildings and dug-in guns; moving vehicles can drive out from under it.
 - Trenches can no longer be destroyed. Shelling, bombs and even nuclear strikes still hurt the troops inside, but the
   works themselves stay put for the rest of the match.
 - Nuclear missiles cost 50% more (2160 materials, 1710 energy) and hit much harder over a wider area: one leaves a headquarters burning on a sliver of health, two leave nothing of even a fully upgraded base.
 - Outside Blight matches, nuclear strikes now hurt your own and allied troops and buildings too. The targeting circle pulses and warns you when friendly forces are inside the blast.
 - Engineers no longer count towards your troop limit.
 - Energy Generators now make 110 energy a minute (was 65) and headquarters 20 (was 12). To balance it, every city you hold makes the next one 50% more expensive to establish.
+### Visuals
+- The missile launcher truck has a new model at the same scale as the other vehicles: a six-wheeled armoured truck whose boxed rocket pod rises on its cradle while stabiliser jacks come down.

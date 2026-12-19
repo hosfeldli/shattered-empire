@@ -28,7 +28,7 @@ namespace SE.Runtime.UI
             ["engineer"] = ("nothing: it builds, repairs and clears", "everything; keep it behind the line"),
             ["mortar_team"] = ("dug-in or massed infantry, static defences", "anything that closes in, counter-battery, aircraft"),
             ["sp_artillery"] = ("dug-in or massed infantry, static defences", "anything that closes in, aircraft"),
-            ["missile_battery"] = ("defences and clumps at long range", "anything within 3.5 hexes, aircraft"),
+            ["missile_battery"] = ("buildings, defences and set-up guns at long range", "moving vehicles, anything within 3.5 hexes, aircraft"),
             ["scout_buggy"] = ("infantry without anti-tank weapons, scouting, raids", "anti-armour squads, IFVs, tanks, field guns"),
             ["armored_car"] = ("infantry without anti-tank weapons, raids", "anti-armour squads, IFVs, tanks, field guns"),
             ["mech_infantry"] = ("infantry, light vehicles", "tanks head-on, anti-armour squads, field guns"),

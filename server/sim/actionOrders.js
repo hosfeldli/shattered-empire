@@ -731,6 +731,15 @@ export function unitMotion(game, span = 1) {
         distance(u, target) < def.range + (def.setup ? .45 : 0) && (game.sees(game.civs[u.owner], target) || def.setup && u.deployed)) { u.vx = u.vz = u.speed = 0; continue; }
       if (def.setupHold && u.deployed && game.time - u.lastCombat < def.setupHold) { u.vx = u.vz = u.speed = 0; continue; }
     }
+    // R30: a deployed launcher (def.pack, the missile battery) stows its pod and raises its jacks before it drives off
+    // (u.packUntil, game time); one caught part-way through its set-up packs for the time it had spent deploying
+    if (def.pack && (u.deployed || u.setupUntil || u.packUntil > game.time)) {
+      if (u.deployed || u.setupUntil) {
+        const spent = u.deployed ? def.pack : Math.min(def.pack, Math.max(0, def.setup - (u.setupUntil - game.time)));
+        u.deployed = false; u.setupUntil = 0; u.packUntil = game.time + spent;
+      }
+      if (u.packUntil > game.time) { u.vx = u.vz = u.speed = 0; continue; }
+    }
     // Blight (REQUESTS.md): a ground unit pinned by a Leaper's pounce (u.pinnedUntil, game time) does not move; it may fire
     if (u.pinnedUntil > game.time) { u.vx = u.vz = u.speed = 0; continue; }
     // Scale Phase 2, round 2: activity tier (see cruising): on its parity step a cruiser moves through this step and the

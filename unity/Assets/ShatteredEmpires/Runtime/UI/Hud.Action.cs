@@ -85,7 +85,7 @@ namespace SE.Runtime.UI
             "tank" or "autonomous_tank" => "Armored front line · weak to anti-armor teams and aircraft",
             "mortar_team" => "Indirect fire on dug-in troops · weak to fast raiders",
             "sp_artillery" => "Long-range bombardment · weak to aircraft and raids",
-            "missile_battery" => "Long-range missile bombardment; sets up (5 s) before firing and cannot engage within 3.5 hexes · weak to aircraft and anything that closes in",
+            "missile_battery" => "HIMARS-style rocket launcher: sets up (6 s) and packs up (5 s); rockets fly a high arc to where the target stood · wrecks buildings and dug-in guns, moving vehicles dodge · nothing within 3.5 hexes",
             "fighter" => "Warthog: strafing runs with a 30 mm cannon, deadly to armor · cannot hit aircraft, slow and fragile under air defense",
             "air_defense" => "Shoots down aircraft · weak to tanks and infantry",
             "scout_buggy" or "armored_car" => "Fast scout and raider · weak to anti-armor and tanks",
