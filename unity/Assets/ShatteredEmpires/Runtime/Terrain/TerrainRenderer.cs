@@ -232,10 +232,42 @@ namespace SE.Runtime.Landscape
             if (order.Count == 0 || pending.Count >= MaxJobs || HoldScheduling) return;
             float period = world.Grid.Period;
             sortCamera = cameraPos; sortPeriod = period;
-            sortByDistance ??= (a, b) => ChunkDistance(a, sortCamera, sortPeriod).CompareTo(ChunkDistance(b, sortCamera, sortPeriod));
-            order.Sort(sortByDistance);
+            if (ViewPriority.Valid) SortByView();
+            else
+            {
+                sortByDistance ??= (a, b) => ChunkDistance(a, sortCamera, sortPeriod).CompareTo(ChunkDistance(b, sortCamera, sortPeriod));
+                order.Sort(sortByDistance);
+            }
             for (int k = 0; k < order.Count && pending.Count < MaxJobs; k++) Schedule(order[k]);
             JobHandle.ScheduleBatchedJobs();
+        }
+
+        double[] rankKeys = new double[0];
+        int[] rankIds = new int[0];
+
+        /// <summary>
+        /// R37/R41: dirty chunks in build order. A chunk that has never had a mesh (a hole in the ground) goes before a
+        /// rebuild (which keeps drawing its old mesh meanwhile); within each, chunks inside the view grown by the prefetch
+        /// margin go first, nearest the (pan-led) focus first (<see cref="ViewPriority"/>), not nearest the eye behind it.
+        /// </summary>
+        void SortByView()
+        {
+            int n = order.Count;
+            if (rankKeys.Length < n) { rankKeys = new double[n * 2]; rankIds = new int[n * 2]; }
+            int cs = WorldModel.ChunkSize;
+            float half = cs * HexMath.Sqrt3 * .5f;
+            for (int k = 0; k < n; k++)
+            {
+                int c = order[k];
+                var ch = chunks[c];
+                float x = (c % world.ChunksW + 0.5f) * cs * HexMath.Sqrt3, z = (c / world.ChunksW + 0.5f) * cs * 1.5f;
+                float lo = ch.HasMesh ? ch.Bounds.min.y : -.5f, hi = ch.HasMesh ? ch.Bounds.max.y : 3f;
+                // never built: ahead of a rebuild in the same band (in view: holes, then stale meshes; then the same outside)
+                rankKeys[k] = (ch.Hi == null ? 0 : .5 * ViewPriority.Outside) + ViewPriority.Rank(x, z, half, lo, hi);
+                rankIds[k] = c;
+            }
+            System.Array.Sort(rankKeys, rankIds, 0, n);
+            for (int k = 0; k < n; k++) order[k] = rankIds[k];
         }
 
         float ChunkDistance(int c, Vector3 cam, float period)

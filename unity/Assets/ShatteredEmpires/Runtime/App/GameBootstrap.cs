@@ -879,6 +879,7 @@ namespace SE.Runtime.App
                 for (int i = 0; i < world.Grid.N; i++) if (ground.IsWasteland(i)) terrain.SetWasteland(i, true);   // its own bit: city recomposes no longer clear it (perf pass 2)
             Mark(1, ref tq);
             var camMap = rts.MapPosition;
+            if (world.Ready) SE.Runtime.Rendering.ViewPriority.Begin(rts.Cam, rts.Focus, rts.Distance, world.Grid.Period, world.Grid.Wrap, dt);   // R37/R41: build what the view will show first
             long ts = Stopwatch.GetTimestamp();
             terrain.Update(camMap);
             stallTerrain = Ms(ts); ts = Stopwatch.GetTimestamp();

@@ -87,6 +87,8 @@ namespace SE.Runtime.Battlefields
         {
             public ulong Key;
             public int Stamp, Chunk = -1;
+            /// <summary>R37: built at least once (a node that never was draws nothing yet, so it goes first).</summary>
+            public bool Built;
             public readonly List<float3> Pos = new List<float3>();
             public readonly List<float3> Nrm = new List<float3>();
             public readonly List<Color32> Col = new List<Color32>();
@@ -368,6 +370,7 @@ namespace SE.Runtime.Battlefields
                 epoch = world.Epoch;
                 nodes.Clear();
                 pending.Clear();
+                groupNodes.Clear(); dirtyChunks.Clear();
                 foreach (var c in chunks.Values) DestroyChunk(c);
                 chunks.Clear();
             }
@@ -388,39 +391,120 @@ namespace SE.Runtime.Battlefields
             }
             stale.Clear();
             foreach (var kv in nodes) if (kv.Value.Stamp != stamp) stale.Add(kv.Key);
-            foreach (int tile in stale) { dirtyChunks.Add(nodes[tile].Chunk); nodes.Remove(tile); pending.Remove(tile); }
+            foreach (int tile in stale) { int group = nodes[tile].Chunk; dirtyChunks.Add(group); Leave(group, tile); nodes.Remove(tile); pending.Remove(tile); }
             if (stale.Count > 0) detailsDirty = true;
         }
 
         /// <summary>Node rebuilds still queued by <see cref="Build"/>.</summary>
         public int Pending => pending.Count;
+        /// <summary>R37: trench groups waiting to be joined into their mesh (diagnostics for the pop-in sweep).</summary>
+        public int GroupsPending => dirtyChunks.Count;
+
+        // R37/R41 (pop-in): the node and group queues in view order, and the group membership
+        readonly Dictionary<int, List<int>> groupNodes = new Dictionary<int, List<int>>();
+        readonly Stack<List<int>> memberPool = new Stack<List<int>>();
+        readonly List<int> order = new List<int>();
+        double[] rankKeys = new double[0];
+        int[] rankIds = new int[0];
+        float detailsAt = -100f;
+        /// <summary>Share of the pump budget the node rebuilds may take before the groups are joined (at least one of each a frame).</summary>
+        public float NodeShare = .6f;
+        /// <summary>Seconds between detail re-collections while nodes or groups are still queued (immediately once both are empty).</summary>
+        public float DetailInterval = .25f;
+        /// <summary>Budget multiplier while a node that was never built lies in view (a line the camera just reached, or a
+        /// spectator joining a running match): the gap closes in a few frames instead of a node per frame.</summary>
+        public float CatchUp = 2.5f;
+
+        void Join(int group, int tile)
+        {
+            if (group < 0) return;
+            if (!groupNodes.TryGetValue(group, out var list)) groupNodes[group] = list = memberPool.Count > 0 ? memberPool.Pop() : new List<int>(16);
+            list.Add(tile);
+        }
+
+        void Leave(int group, int tile)
+        {
+            if (group < 0 || !groupNodes.TryGetValue(group, out var list)) return;
+            list.Remove(tile);
+            if (list.Count == 0) { groupNodes.Remove(group); memberPool.Push(list); }
+        }
 
         /// <summary>
-        /// Rebuild queued nodes until <paramref name="budgetMs"/> is spent (always at least one), then, while the budget
-        /// lasts (at least one group a frame once no node is waiting), re-join the groups they changed, and re-collect
-        /// the details once everything is joined. Returns true when any drawn geometry changed.
+        /// Sort the queued node tiles (or groups) already in <see cref="order"/> into build order: inside the view grown by the prefetch margin first, nearest
+        /// the led focus first (Rendering.ViewPriority); and within that, work that draws something where nothing is drawn yet
+        /// (a node never built, a group without a mesh) before work that refreshes what is already drawn.
+        /// </summary>
+        void Order(bool groups)
+        {
+            int n = order.Count;
+            if (!ViewPriority.Valid || n < 2) return;
+            if (rankKeys.Length < n) { rankKeys = new double[n * 2]; rankIds = new int[n * 2]; }
+            var g = world.Grid;
+            int groupsW = (g.W + GroupSize - 1) / GroupSize;
+            for (int k = 0; k < n; k++)
+            {
+                int id = order[k];
+                float x, z, half;
+                bool fresh;
+                if (groups)
+                {
+                    x = ((id % groupsW) * GroupSize + GroupSize * .5f) * HexMath.Sqrt3; z = ((id / groupsW) * GroupSize + GroupSize * .5f) * 1.5f;
+                    half = GroupSize * HexMath.Sqrt3 * .5f;
+                    fresh = !chunks.ContainsKey(id);
+                }
+                else
+                {
+                    x = g.CenterX(id); z = g.CenterZ(id); half = .9f;
+                    fresh = !nodes.TryGetValue(id, out var geo) || !geo.Built;
+                }
+                rankKeys[k] = (fresh ? 0 : .5 * ViewPriority.Outside) + ViewPriority.Rank(x, z, half);
+                rankIds[k] = id;
+            }
+            Array.Sort(rankKeys, rankIds, 0, n);
+            for (int k = 0; k < n; k++) order[k] = rankIds[k];
+        }
+
+        /// <summary>
+        /// Rebuild queued nodes, nearest the view first, until <see cref="NodeShare"/> of <paramref name="budgetMs"/> is
+        /// spent (always at least one), then re-join the groups they changed in the same order until the budget is spent
+        /// (always at least one a frame, R37: groups used to be joined only once no node was waiting, so under steady
+        /// shelling and digging a line could stay a bare terrain scar for a long time), and re-collect the details every
+        /// <see cref="DetailInterval"/> s while work is queued, at once when none is. Returns true when any drawn geometry changed.
         /// </summary>
         public bool Pump(double budgetMs)
         {
             if (pending.Count == 0 && dirtyChunks.Count == 0 && !detailsDirty) return false;
             long start = System.Diagnostics.Stopwatch.GetTimestamp();
             long limit = start + (long)(budgetMs * System.Diagnostics.Stopwatch.Frequency / 1000.0);
+            long nodeLimit = start + (long)(budgetMs * NodeShare * System.Diagnostics.Stopwatch.Frequency / 1000.0);
             if (pending.Count > 0)
             {
                 vertexHeight.Clear();   // heights memoised for this slice only (the terrain may change between frames)
                 pumped.Clear();
-                foreach (var kv in pending)
+                order.Clear();
+                foreach (var kv in pending) order.Add(kv.Key);
+                Order(false);
+                if (order.Count > 1 && ViewPriority.Valid && rankKeys[0] < .5 * ViewPriority.Outside)
                 {
-                    if (pumped.Count > 0 && System.Diagnostics.Stopwatch.GetTimestamp() > limit) break;
-                    pumped.Add(kv.Key);
-                    int tile = kv.Key;
+                    nodeLimit = start + (long)(budgetMs * CatchUp * NodeShare * System.Diagnostics.Stopwatch.Frequency / 1000.0);
+                    limit = start + (long)(budgetMs * CatchUp * System.Diagnostics.Stopwatch.Frequency / 1000.0);
+                }
+                foreach (int tile in order)
+                {
+                    if (pumped.Count > 0 && System.Diagnostics.Stopwatch.GetTimestamp() > nodeLimit) break;
+                    pumped.Add(tile);
                     if (!nodes.TryGetValue(tile, out var geo) || !byTile.TryGetValue(tile, out var t)) continue;
-                    geo.Key = kv.Value;
+                    geo.Key = pending[tile];
                     BuildNode(geo, tile, t);
                     geo.Bake();
+                    geo.Built = true;
                     int group = GroupOf(tile);
                     dirtyChunks.Add(group);
-                    if (geo.Chunk >= 0 && geo.Chunk != group) dirtyChunks.Add(geo.Chunk);
+                    if (geo.Chunk != group)
+                    {
+                        if (geo.Chunk >= 0) dirtyChunks.Add(geo.Chunk);
+                        Leave(geo.Chunk, tile); Join(group, tile);
+                    }
                     geo.Chunk = group;
                     NodesBuilt++;
                 }
@@ -431,19 +515,23 @@ namespace SE.Runtime.Battlefields
             if (dirtyChunks.Count > 0)
             {
                 pumped.Clear();
-                foreach (int group in dirtyChunks)
+                order.Clear();
+                foreach (int group in dirtyChunks) order.Add(group);
+                Order(true);
+                foreach (int group in order)
                 {
-                    bool due = pending.Count == 0 && pumped.Count == 0;
-                    if (!due && System.Diagnostics.Stopwatch.GetTimestamp() > limit) break;
+                    if (pumped.Count > 0 && System.Diagnostics.Stopwatch.GetTimestamp() > limit) break;
                     pumped.Add(group);
                     Assemble(group);
                 }
                 foreach (int group in pumped) dirtyChunks.Remove(group);
             }
             long b2 = System.Diagnostics.Stopwatch.GetTimestamp();
-            if (detailsDirty && pending.Count == 0 && dirtyChunks.Count == 0)
+            float now = Time.realtimeSinceStartup;
+            if (detailsDirty && ((pending.Count == 0 && dirtyChunks.Count == 0) || now - detailsAt >= DetailInterval))
             {
                 detailsDirty = false;
+                detailsAt = now;
                 for (int i = 0; i < details.Length; i++)
                 {
                     int total = 0;
@@ -482,15 +570,21 @@ namespace SE.Runtime.Battlefields
             c.Batch = null; c.Mesh = null;
         }
 
+        readonly List<NodeGeo> members = new List<NodeGeo>();
+
         /// <summary>Joins the baked geometry of every node in an 8×8 group into that group's one trench mesh.</summary>
         void Assemble(int chunk)
         {
             if (chunk < 0) return;
             int vertexCount = 0, indexCount = 0;
             float3 origin = float3.zero; bool first = true;
-            foreach (var geo in nodes.Values)
+            // R37: the group's own nodes (it scanned every node on the map for each group it joined)
+            members.Clear();
+            if (groupNodes.TryGetValue(chunk, out var tiles))
+                foreach (int tile in tiles)
+                    if (nodes.TryGetValue(tile, out var member) && member.Chunk == chunk && member.Verts.Length > 0) members.Add(member);
+            foreach (var geo in members)
             {
-                if (geo.Chunk != chunk || geo.Verts.Length == 0) continue;
                 if (first) { origin = math.floor(geo.Verts[0].P); first = false; }
                 vertexCount += geo.Verts.Length; indexCount += geo.Indices.Length;
             }
@@ -503,9 +597,8 @@ namespace SE.Runtime.Battlefields
             var ip = (int*)NativeArrayUnsafeUtility.GetUnsafePtr(indices);
             float3 min = new float3(1e9f), max = new float3(-1e9f);
             int vi = 0, ii = 0;
-            foreach (var geo in nodes.Values)
+            foreach (var geo in members)
             {
-                if (geo.Chunk != chunk || geo.Verts.Length == 0) continue;
                 int baseVertex = vi;
                 fixed (Vtx* src = geo.Verts)
                 {
