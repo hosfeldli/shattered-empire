@@ -135,7 +135,9 @@ test('engineers: 3 / 5 / 8 by tier, upgrades in order, no repair button, repairs
   assert.ok(!g.command(0, { c: 'engineerUpgrade', site: site.id }).error);
   productionStep(g, 35);
   assert.equal(g.command(0, { c: 'engineerUpgrade', site: site.id }).code, 'tier', 'level III needs a tier-III base');
-  assert.ok(engineers(g).every((u) => u.home !== site.id || u.mods.speed > 1 && u.mods.kit & KIT.car));
+  // 2026-12-19: line 1 is Field Fortification (the Utility Car is gone): faster trenches, never a car or a pace bonus
+  assert.ok(engineers(g).every((u) => u.home !== site.id || u.mods.trench > 1 && u.mods.kit & KIT.dig && !u.mods.speed));
+  assert.ok(!('car' in KIT));
   const wire = g.siteWire(site, g.civs[0], true);
   assert.equal(wire.engLevel, 2); assert.equal(wire.engQuota, 5);
   // ranking: the more damaged structure first; a job close to enemy reach is penalised

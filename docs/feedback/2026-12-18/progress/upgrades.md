@@ -120,3 +120,22 @@ Materials, or two troopers at level I.
 - The selection panel shows each unit's four upgrade lines as tiles with level pips beside the unit, so a building
   reads as a 4×4 grid. On the wheel, a unit's upgrades open as one ring.
 - The headquarters panel lists Militia, Scout Buggy, Engineers and the Centre Turret, each with its upgrades on the left.
+
+## Decisions (2026-12-19)
+
+The user's answers to four open questions, implemented on `fb/upgrades`.
+
+### 1. The engineers' Utility Car: removed
+- `server/sim/baseMenuDefs.js`: the `car` line (and `KIT.car`, bit 131072) is gone. Its slot (engineer line 1) is now
+  **Field Fortification** (`works`, kit `KIT.dig`, the spade on the pack): I trenches x1.5; II trenches x2 and repairs
+  keep full pace under fire (`underFire`); III trenches x2.5 and field defences / new bases build x1.4 (`fieldBuild`).
+  Power Tools' text no longer mentions a trailer.
+- `server/sim/actionEngineers.js` `work()`: the trench rate now reads `build` (Power Tools said "dig" but never applied
+  it) and `trench`; repairs skip the under-fire x0.4 with `underFire`; build jobs read `fieldBuild`.
+  `actionUnitUpgrades.js` MUL gains `trench`, `fieldBuild`; `speedMul` keeps `m.speed` (no line sets it now).
+- Client: `UnitRenderer.UpgradeKit.cs` `KitBegin` only records the equipment and always returns false (the buggy with
+  the amber beacon and the tool trailer are deleted, `KitUtilityCar` removed), so an engineer is never drawn as a car
+  even if an old save or server sets bit 131072. `Hud.BaseMenu.cs` icon: `works` → cover; `FieldGuide.cs` text.
+- Old saves: `persist.js` already restamps every engineer from its HQ's `b.ug.engineer` on load, so car levels become
+  Field Fortification levels; nothing reads `speed` from a save.
+- Docs: `docs/balance/UPGRADES.md` engineer table and AI order. Test: `base-menu-rework-2026-11-20.test.js`.

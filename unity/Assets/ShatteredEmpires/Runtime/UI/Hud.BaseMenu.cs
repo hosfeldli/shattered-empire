@@ -271,14 +271,14 @@ namespace SE.Runtime.UI
                 case "flame": case "molotov": return "ug_flame";
                 case "smoke": return "ug_smoke";
                 case "grenades": case "charges": case "bombs": case "munitions": case "warhead": case "warheads": case "airburst": case "fuzes": return "bombard";
-                case "dig": return "cover";
+                case "dig": case "works": return "cover";
                 case "marksman": case "optics": case "targeting": case "seeker": return "target";
                 case "thermal": case "observer": case "recon": case "radar": case "mast": return "scan";
                 case "camo": case "stealth": case "lowobs": case "smocks": case "lowfly": return "infiltrate";
                 case "tandem": case "atgm": case "missile": case "rockets": case "recoilless": case "rail": case "sam": return "missile_launch";
                 case "crew": case "drills": case "local": case "loader": return "army";
                 case "armour": case "spaced": case "slat": case "vests": case "shield": case "cab": case "aps": case "reactive": case "tub": return "fortify";
-                case "tyres": case "suspension": case "sprint": case "tractor": case "scoot": case "deploy": case "tanks": case "endurance": case "fuel": case "loiter": case "car": return "move";
+                case "tyres": case "suspension": case "sprint": case "tractor": case "scoot": case "deploy": case "tanks": case "endurance": case "fuel": case "loiter": return "move";
                 case "hmg": case "ports": case "ammo": case "salvo": case "capacitor": return "focus_fire";
                 case "repair": case "workshop": case "maint": case "tools": return "repair";
                 case "resupply": return "munitions";

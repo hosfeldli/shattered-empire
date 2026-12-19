@@ -17,21 +17,22 @@ namespace SE.Runtime.Military
     /// <item>512 smoke dischargers (armored car), 1024 ghillie netting (infantry) / camo net (field gun).</item>
     /// <item>2048 spotter mast (scout buggy), rotating search radar (mobile air defense), sensor ball (recon drone).</item>
     /// <item>4096 exhaust stacks (infantry carrier), 8192 toolboxes and track links (IFV), maintenance pods
-    /// (autonomous tank), crane and toolboxes (support truck), tool trailer and generator (engineer car).</item>
+    /// (autonomous tank), crane and toolboxes (support truck).</item>
     /// <item>16384 ammunition crates (mortar), racks (SP artillery), a larger warhead (one-way drone).</item>
     /// <item>32768 flare dispensers (helicopter, bomber), 65536 extra pods (strike swarm) / launch tubes (missile
-    /// battery), 131072 the engineer drives a small utility car, 262144 rocket pods under the Warthog's wings.</item>
+    /// battery), 262144 rocket pods under the Warthog's wings. (131072 was the engineers' utility car: retired 2026-12-19,
+    /// never drawn; engineers always walk.)</item>
     /// <item>R49 (2026-12-18, docs/balance/UPGRADES.md): bits 2-3 the rifle squad's flame troopers (0..3, drawn as the
     /// flamer soldier, UnitRenderer.cs ManTorso), 524288 the Flamethrowers line, 1048576 optics (a sight box on tank and
     /// IFV turrets), 2097152 slat / spaced armour (bar cages, side plates), 4194304 guided missiles (an ATGM box on the
     /// IFV turret, SAM tubes on the air-defense vehicle, a recoilless rifle on the buggy, rails on the helicopter),
-    /// 8388608 entrenching tools (a spade on the pack). Smoke (512) also on the tank, buggy and support truck.</item>
+    /// 8388608 entrenching tools (a spade on the pack; also the engineers' Field Fortification line). Smoke (512) also on the tank, buggy and support truck.</item>
     /// </list>
     /// </summary>
     public sealed partial class UnitRenderer
     {
         public const int KitReactive = 2, KitArmour = 128, KitSmoke = 512, KitCamo = 1024, KitSensor = 2048, KitExhaust = 4096,
-            KitTools = 8192, KitAmmo = 16384, KitFlares = 32768, KitPods = 65536, KitUtilityCar = 131072, KitRocketPods = 262144;
+            KitTools = 8192, KitAmmo = 16384, KitFlares = 32768, KitPods = 65536, KitRocketPods = 262144;
         /// <summary>R49 (2026-12-18): new kit bits (server baseMenuDefs.js KIT) and the flame-trooper count's shift (bits 2-3).</summary>
         public const int KitFlame = 524288, KitOptics = 1048576, KitSlat = 2097152, KitAtgm = 4194304, KitDig = 8388608, KitFlameShift = 2;
 
@@ -72,33 +73,13 @@ namespace SE.Runtime.Military
 
         /// <summary>
         /// Called once per drawn unit (below strategic zoom) before it is drawn. Records its equipment for the aircraft
-        /// hook and draws an engineer with the Utility Car upgrade (bit 131072) as a small team-coloured car instead of
-        /// the walking figure (true: the unit is drawn, skip the rest).
+        /// hook. Always false: nothing replaces the unit's own model. (2026-12-19, the user's decision: the engineers'
+        /// Utility Car is gone; engineers are never drawn in or as a car, whatever an old save's bits say.)
         /// </summary>
         bool KitBegin(int slot, Kind kind, float3 p, float sc, float4 body, float4 team, int equipment)
         {
             kitEquipment = equipment;
-            if ((equipment & KitUtilityCar) == 0 || kind != Kind.Infantry || torsoOf[slot] != Detail.Engineer) return false;
-            var at = MapSpace.W(p);
-            var rot = quaternion.RotateY(MapSpace.Yaw(yaw[slot]));
-            float k = sc * .56f;
-            var paint = new float4(math.lerp(body.xyz, team.xyz, .5f), 0);
-            batches[(int)Model.Buggy].Add(InstanceData.TRS(at, rot, new float3(k), paint));
-            // the driver's hard hat in the team colour, and an amber roof beacon (a works vehicle)
-            KitPart(at, rot, k, new float3(0, .46f, -.04f), new float3(.15f, .07f, .15f), new float4(figureTeam, .1f));
-            KitPart(at, rot, k, new float3(.12f, .45f, .16f), new float3(.06f, .05f, .06f), new float4(.95f, .62f, .12f, .5f));
-            if ((equipment & KitTools) != 0)
-            {
-                // Power Tools: a two-wheel tool trailer with a generator and a tool rack
-                KitPart(at, rot, k, new float3(0, .12f, -.56f), new float3(.03f, .025f, .2f), KitDark);                        // drawbar
-                KitPart(at, rot, k, new float3(0, .17f, -.86f), new float3(.44f, .14f, .36f), KitOlive);                       // bed
-                for (int side = -1; side <= 1; side += 2)
-                    KitPart(at, rot, k, new float3(side * .25f, .09f, -.86f), new float3(.06f, .17f, .17f), KitDark);         // wheels
-                KitPart(at, rot, k, new float3(-.07f, .31f, -.88f), new float3(.22f, .16f, .2f), KitSteel);                   // generator
-                KitPart(at, rot, k, new float3(-.07f, .40f, -.88f), new float3(.23f, .02f, .21f), KitYellow);                 // its hazard band
-                KitPart(at, rot, k, new float3(.14f, .30f, -.88f), new float3(.06f, .14f, .26f), KitRedBox);                  // tool chest
-            }
-            return true;
+            return false;
         }
 
         /// <summary>After the operational-zoom switch: the kit on vehicles drawn there, and the mortar team's ammunition.</summary>

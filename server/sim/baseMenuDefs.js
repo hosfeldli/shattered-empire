@@ -5,7 +5,7 @@
 
 const r5 = (v) => Math.round(v / 5) * 5;
 export const KIT = { reactive: 2, grenades: 32, rockets: 64, armour: 128, smoke: 512, camo: 1024, mast: 2048, exhaust: 4096,
-  tools: 8192, ammo: 16384, flares: 32768, pods: 65536, car: 131072, hardpoints: 262144,
+  tools: 8192, ammo: 16384, flares: 32768, pods: 65536, hardpoints: 262144,   // 131072 (the engineers' car) retired 2026-12-19
   // R49 (2026-12-18): flame tanks (rifle squad, the men in bits 2-3), optics/scopes, slat or spaced armour, missile rails, entrenching tools
   flame: 524288, optics: 1048576, slat: 2097152, atgm: 4194304, dig: 8388608 };
 export const KIT_TIER_SHIFT = 24, KIT_FLAME_SHIFT = 2;   // flame troopers in bits 2-3 (free low bits: the record stays 4 varint bytes)
@@ -15,11 +15,11 @@ const AA_WEAPONS = ['flak', 'airburst', 'aam', 'autocannon'];
 // R49 (2026-12-18, docs/balance/UPGRADES.md): every unit has FOUR upgrade lines of three levels, bought per building
 // (b.ug[unit] = [level of line 0..3]). A level's object is that line's whole effect at that level (`d`: the player-facing
 // text; the rest: mechanics merged into the unit's u.mods by actionUnitUpgrades.lineMods). Mechanic keys:
-//   range / vision (+hexes), detect (hidden-unit detection radius), rof (reload x), hp (max health x), speed (pace x: the
-//   engineers' car only), fuel (endurance x), setup (set-up time x), minRange (dead zone x), extra (+projectiles per
+//   range / vision (+hexes), detect (hidden-unit detection radius), rof (reload x), hp (max health x), speed (pace x: no line
+//   sets it since the engineers' car went, 2026-12-19), fuel (endurance x), setup (set-up time x), minRange (dead zone x), extra (+projectiles per
 //   attack), blast (blast radius x), shell (a blast radius for a weapon that has none), suppOut (suppression inflicted x),
 //   supp (suppression taken x), crew (men needed to work a team weapon at full rate), tandem (defeats reactive armour),
-//   pierce (over-penetration share), silent (firing keeps Infiltrate), steady / build (engineers);
+//   pierce (over-penetration share), silent (firing keeps Infiltrate), steady / build / trench / underFire / fieldBuild (engineers);
 //   res { small, at, rocket, blast, air, flame }: incoming damage x by weapon class; vs { inf, armour, bldg, air, drone }:
 //   outgoing damage x by target class (ammunition types); terr { forest, hills, marsh }: pace x in that terrain;
 //   secondaries: flame { men, reach, burn } (flame troopers in the squad), grenade { damage, cooldown, radius, reach, n,
@@ -440,11 +440,13 @@ export const UNIT_UPGRADE_LINES = {
       { d: '+60% health.', hp: 1.6 },
       { d: 'Steady: they stay on the job under fire (they fall back only below half health).', hp: 1.6, steady: 1 },
       { d: 'Blast inserts: blast x0.6.', hp: 1.6, steady: 1, res: { blast: .6 } }], 2),
-    line('car', 'Utility Car', KIT.car, 'Engineers drive small utility cars.', [
-      { d: 'They drive: pace x1.5 to every job.', speed: 1.5 },
-      { d: 'Pace x1.8.', speed: 1.8 },
-      { d: 'Armoured cars: pace x2.1, small arms x0.7.', speed: 2.1, res: { small: .7 } }], 2),
-    line('tools', 'Power Tools', KIT.tools, 'A tool trailer and generator.', [
+    // 2026-12-19 (the user's decision): the Utility Car line is gone, engineers never drive. Field Fortification takes its
+    // slot, so a save's levels in the second engineer line now count for this one.
+    line('works', 'Field Fortification', KIT.dig, 'Sapper training, sandbags and entrenching tools for the field works.', [
+      { d: 'Trenches dug x1.5 faster.', trench: 1.5 },
+      { d: 'Trenches x2; repairs keep full pace under fire.', trench: 2, underFire: 1 },
+      { d: 'Trenches x2.5; field defences and new bases go up x1.4 faster.', trench: 2.5, underFire: 1, fieldBuild: 1.4 }], 2),
+    line('tools', 'Power Tools', KIT.tools, 'Power drills, saws and a portable generator.', [
       { d: 'Build, dig and repair x1.3.', build: 1.3 },
       { d: 'x1.6.', build: 1.6 },
       { d: 'x2.', build: 2 }], 2),

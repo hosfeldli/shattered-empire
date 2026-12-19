@@ -29,7 +29,7 @@ export function aiUpgrades(game, civ, bases, own, observed, p) {
   if (game.time < 600) { keep.materials += 250; keep.energy += 60; }   // the opening goes to the army and the works
   const cmd = (c) => !game.command(civ.id, c).error;
   const mine = [...game.buildings.values()].filter((b) => b.owner === civ.id && b.done);
-  // 1. engineers at the main bases (R49: the engineer lines at the headquarters): vests and power tools first, then the car
+  // 1. engineers at the main bases (R49: the engineer lines at the headquarters): vests and power tools first, then field fortification
   for (const s of bases.slice(0, 2)) {
     const hq = headquarters(game, s);
     if (!hq?.done || hq.upg) continue;
@@ -107,7 +107,7 @@ export function aiUpgrades(game, civ, bases, own, observed, p) {
   return null;
 }
 
-// R49: the engineer lines in the AI's order (vests, power tools, car, smocks)
+// R49: the engineer lines in the AI's order (vests, power tools, field fortification, smocks)
 const ENGINEER_ORDER = [0, 2, 1, 3];
 const ARMOURED = new Set(['wheeled', 'tracked']);
 
