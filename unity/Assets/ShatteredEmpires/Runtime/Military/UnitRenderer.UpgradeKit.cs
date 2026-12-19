@@ -43,6 +43,7 @@ namespace SE.Runtime.Military
             KitLight = new float4(.66f, .68f, .66f, 0), KitOlive = new float4(.30f, .33f, .21f, 0), KitTan = new float4(.62f, .53f, .35f, 0),
             KitBrass = new float4(.80f, .62f, .28f, 0), KitYellow = new float4(.86f, .68f, .14f, 0), KitRedBox = new float4(.62f, .20f, .13f, 0),
             KitLens = new float4(.20f, .62f, .70f, .45f), KitFlare = new float4(.95f, .50f, .16f, .35f), KitCyan = new float4(.25f, .80f, .85f, .6f);
+        static readonly float4 KitMissile = new float4(.80f, .81f, .79f, 0);   // 2026-12-19: the jet's light-grey missiles (build_military 'stores')
         // 2026-12-13 (art): duller burlap-and-foliage tones (the saturated greens read as stuck-on leaves)
         static readonly float4[] Leaf = { new float4(.24f, .27f, .16f, 0), new float4(.30f, .31f, .19f, 0), new float4(.33f, .29f, .20f, 0), new float4(.20f, .23f, .14f, 0) };
         // ghillie strips on a rigged / procedural soldier (model units, ~1.02 tall), in the order they are added by tier
@@ -501,24 +502,29 @@ namespace SE.Runtime.Military
                     break;
                 case Kind.Jet:
                 {
-                    // 2026-12-19 the fighter jet (model frame: nose +z at .65, wing span +-.45): Missile Racks hang more
-                    // air-to-air missiles under the wings by tier (two, four, six); Flares add dispensers by the tail
+                    // 2026-12-19 the fighter jet (remodelled: nose +z at .70, span +-.45; tools/blender/build_military.py
+                    // JET_KIT_STATIONS): the model carries six missiles; Missile Racks hang one more a side per tier on its
+                    // empty stations (belly, mid wing, outer wing: 8 / 10 / 12 a sortie); Flares add dispensers by the tail
                     float k = .48f * s;
                     if ((equipment & KitRocketPods) != 0)
                         for (int side = -1; side <= 1; side += 2)
                             for (int n = 0; n < tier; n++)
                             {
-                                var rail = new float3(side * (.15f + n * .075f), -.075f, -.06f - n * .03f);
-                                KitPart(at, rot, k, rail + new float3(0, .025f, 0), new float3(.012f, .025f, .14f), KitDark);   // pylon
-                                KitPart(at, rot, k, rail, new float3(.028f * b, .028f * b, .3f), new float4(.86f, .87f, .84f, 0));
-                                KitPart(at, rot, k, rail + new float3(0, 0, .16f), new float3(.02f * b, .02f * b, .03f), KitDark);   // seeker
+                                // (x, up, forward) of the round, and the pylon's reach up to the wing or belly
+                                var rail = n == 0 ? new float3(side * .046f, -.074f, -.10f) : n == 1 ? new float3(side * .25f, -.034f, -.15f) : new float3(side * .37f, -.028f, -.19f);
+                                float reach = n == 0 ? .026f : n == 1 ? .044f : .036f;
+                                KitPart(at, rot, k, rail + new float3(0, .008f + reach * .5f, .01f), new float3(.008f, reach, .12f), KitDark);   // pylon
+                                KitPart(at, rot, k, rail, new float3(.02f * b, .02f * b, .23f), KitMissile);
+                                KitPart(at, rot, k, rail + new float3(0, 0, .125f), new float3(.014f * b, .014f * b, .025f), KitDark);   // seeker
+                                KitPart(at, rot, k, rail + new float3(0, 0, -.10f), new float3(.05f * b, .004f, .03f), KitMissile);   // tail fins
+                                KitPart(at, rot, k, rail + new float3(0, 0, -.10f), new float3(.004f, .05f * b, .03f), KitMissile);
                             }
                     if ((equipment & KitFlares) != 0)
                         for (int side = -1; side <= 1; side += 2)
                         {
                             Dispenser(at, rot, k, new float3(side * .07f, -.06f, -.46f), b);
-                            if (tier >= 2) Dispenser(at, rot, k, new float3(side * .11f, -.05f, -.36f), b);
-                            if (tier >= 3) Dispenser(at, rot, k, new float3(side * .05f, .07f, -.52f), b);
+                            if (tier >= 2) Dispenser(at, rot, k, new float3(side * .105f, -.045f, -.36f), b);
+                            if (tier >= 3) Dispenser(at, rot, k, new float3(side * .05f, .058f, -.50f), b);
                         }
                     break;
                 }

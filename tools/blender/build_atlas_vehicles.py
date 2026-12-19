@@ -77,8 +77,10 @@ MK_HELI = [('box', (0, -.36, .2), (.07, .045, .3), 0),             # tail-boom b
 MK_RECON = [('box', (0, .0, .075), (.07, .13, .04), 0)]       # top deck panel (2026-12-13: drones on the atlas)
 MK_STRIKE = [('disc', (.30, -.10, .02), .05, .06), ('disc', (-.30, -.10, .02), .05, .06)]   # wing-top roundels
 MK_BOMBER = [('disc', (.45, -.08, .03), .075, .15), ('disc', (-.45, -.08, .03), .075, .15)]   # wing-top roundels
-MK_JET = [('disc', (.30, -.17, .02), .045, .1), ('disc', (-.30, -.17, .02), .045, .1),        # 2026-12-19: wing-top roundels
-          ('box', (.13, -.55, .15), (.05, .07, .06), 0), ('box', (-.13, -.55, .15), (.05, .07, .06), 0)]   # canted fins
+MK_JET = [('disc', (.28, -.17, .014), .045, .018), ('disc', (-.28, -.17, .014), .045, .018),    # 2026-12-19: roundels on the wings
+          ('box', (.14, -.50, .19), (.04, .05, .03), 0), ('box', (-.14, -.50, .19), (.04, .05, .03), 0)]   # fin flashes on the canted fins
+# the jet's paint (2026-12-19 remodel): a two-tone air-superiority grey (light and medium grey in soft disruptive patches)
+CAMO_JET = [(.60, .63, .66), (.47, .50, .54), (.47, .50, .54)]
 
 
 def table(ns):
@@ -139,10 +141,11 @@ def table(ns):
     T['Warthog'] = dict(
         parts=[('Warthog', lambda: mil(ns, 'warthog', 'Warthog'), (1, 1, 1), (0, 0, 0), 0)],
         gear=None, ground=-1.0, markings=MK_WARTHOG, cull=None, seed=21.0, camo=se_atlas.CAMO_AIR, camo_scale=1.6, panels=.32)
-    # 2026-12-19: the Fighter Jet (build_military.jet_fighter), on the Warthog's air camouflage, a greyer scale
+    # 2026-12-19: the Fighter Jet (build_military.jet_fighter, remodelled the same day): two-tone grey with panel lines,
+    # the aircraft LOD budget (the Warthog's 1300 / 340)
     T['Jet'] = dict(
         parts=[('Jet', lambda: mil(ns, 'jet_fighter', 'Jet'), (1, 1, 1), (0, 0, 0), 0)],
-        gear=None, ground=-1.0, markings=MK_JET, cull=None, seed=33.0, camo=se_atlas.CAMO_AIR, camo_scale=1.4, panels=.34, lod=(520, 160))
+        gear=None, ground=-1.0, markings=MK_JET, cull=None, seed=33.0, camo=CAMO_JET, camo_scale=2.6, panels=.12, lod=(1300, 340))
     T['Helicopter'] = dict(
         parts=[('Helicopter', lambda: mil(ns, 'helicopter', 'Helicopter'), (1, 1, 1), (0, 0, 0), 0)],
         gear=None, ground=-1.0, markings=MK_HELI, cull=None, seed=23.0, camo=se_atlas.CAMO_HELI, camo_scale=2.2, panels=.3)
