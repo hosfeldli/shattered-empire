@@ -23,7 +23,7 @@ namespace SE.Runtime.Effects
         }
 
         const int MaxStampsPerFrame = 512;
-        const float HealStep = 1.5f;
+        const float HealStep = 1.5f * RecoveryScale;   // R52: the battle-damage mask heals 8x slower (full churn ~48 min)
         static readonly int DamageTexId = Shader.PropertyToID("_SE_DamageTex");
         static readonly int DamageOnId = Shader.PropertyToID("_SE_DamageOn");
         static readonly int StampsId = Shader.PropertyToID("_SE_Stamps");

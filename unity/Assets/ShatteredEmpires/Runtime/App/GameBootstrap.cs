@@ -876,7 +876,11 @@ namespace SE.Runtime.App
             Mark(0, ref tq);
             fog.Update(world);
             if (ground.Update(world, session.Battlefield, session.BattlefieldRevision, session.Weather, session.WeatherRevision, world.UrbanRevision))
+            {
                 for (int i = 0; i < world.Grid.N; i++) if (ground.IsWasteland(i)) terrain.SetWasteland(i, true);   // its own bit: city recomposes no longer clear it (perf pass 2)
+                terrain.SetGrowth(session.Battlefield?.Burnt);   // R1/R15/R52: burnt and felled woods
+            }
+            fx.SetWildfire(session.Battlefield?.Burning, session.BattlefieldRevision, world.Grid);   // R1: the burning front (EffectsRenderer.Wildfire)
             Mark(1, ref tq);
             var camMap = rts.MapPosition;
             long ts = Stopwatch.GetTimestamp();

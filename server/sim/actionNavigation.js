@@ -123,6 +123,8 @@ const X = new Float32Array(N), Z = new Float32Array(N);
 for (let i = 0; i < N; i++) [X[i], Z[i]] = center(i);
 
 export const centerOf = (t) => ({ x: X[t], z: Z[t] });
+// R5 (feedback 2026-12-18): a burning hex weighs this much more in route searches (wildfire.js FIRE.avoid / avoidVehicle)
+const fireAvoid = (def) => def.move === 'infantry' ? 4 : 2;
 /** Tile centre coordinates as flat arrays (centerOf without the allocation). */
 export const TILE_X = X, TILE_Z = Z;
 export const wrapX = (x) => WRAP ? ((x % PERIOD) + PERIOD) % PERIOD : x;
@@ -1168,6 +1170,7 @@ export class ActionNavigation {
     if (!Number.isFinite(terrain)) return Infinity;
     const crowd = this.crowding(n, def);
     if (crowd >= 1) terrain *= 4; else if (crowd > 0) terrain *= 1 + crowd * 1.6;
+    if (this.game.fireMask?.[n]) terrain *= fireAvoid(def);   // R5: routes keep out of a burning forest (wildfire.js)
     return terrain;
   }
 
@@ -1302,7 +1305,7 @@ export class ActionNavigation {
             if (!Number.isFinite(this.centreCost(n, def)) || !this.edgeOk(n, t, def)) continue;
             if (enter !== enter) {
               enter = this.centreCost(t, def);
-              if (Number.isFinite(enter)) { const crowd = this.crowding(t, def); if (crowd >= 1) enter *= 4; else if (crowd > 0) enter *= 1 + crowd * 1.6; }
+              if (Number.isFinite(enter)) { const crowd = this.crowding(t, def); if (crowd >= 1) enter *= 4; else if (crowd > 0) enter *= 1 + crowd * 1.6; if (this.game.fireMask?.[t]) enter *= fireAvoid(def); }
             }
             const terrain = enter;
             if (!Number.isFinite(terrain)) continue;

@@ -12,6 +12,7 @@ import { ACTION_UNITS } from './actionDefinitions.js';
 import { distance, dxBetween, tileAt } from './actionNavigation.js';
 import { emit } from './combat.js';
 import { WEAPONS } from './weapons.js';
+import { addFireHeat, FIRE } from './wildfire.js';
 
 const CONE_MAX = 6;        // other targets one burst can catch
 const CONE_SHARE = .6;     // of the volley's damage, on each of them
@@ -42,6 +43,8 @@ export function flameCone(game, actor, def, target, damage, hit) {
   for (let i = 0; i < HITS.length; i++) hit(game, HITS[i], actor, damage * CONE_SHARE, def.weapon);
   HITS.length = 0;
   ignite(game, actor.owner, target.x, target.z, w.burn || 6);
+  // R1 (feedback 2026-12-18): flame in a forest heats it toward a wildfire (any match, not only the Blight's)
+  addFireHeat(game, tileAt(target.x, target.z), FIRE.flamer);
 }
 
 /**

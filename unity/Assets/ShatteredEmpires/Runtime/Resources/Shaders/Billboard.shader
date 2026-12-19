@@ -37,7 +37,7 @@ Shader "SE/Billboard"
                 float4 color1;     // rgb at death, a kind
                 float4 motion;     // size, grow, drag, rise
                 float4 spin;       // rotation, spin, seed, heat
-                float4 stretch;    // xyz stretch (world), w flags: 1 stretch with velocity, 2 bounce, 4 smoke
+                float4 stretch;    // xyz stretch (world), w flags: 1 stretch with velocity, 2 bounce, 4 smoke, 8 flipbook flame (R6)
                 float4 ground;     // x floor y for a bouncing chunk
             };
             StructuredBuffer<SEParticle> _Particles;
@@ -51,6 +51,8 @@ Shader "SE/Billboard"
             };
             float4 _SE_ImageOffset;
             float _SE_SoftParticles;    // 1 while the camera depth texture is available (Shroud.Active)
+            // R6 (feedback 2026-12-18): the flame flipbook, 8 x 8 looping frames of heat (r) and shape (a), EffectsRenderer.FlameAtlas
+            TEXTURE2D(_SE_FlameAtlas); SAMPLER(sampler_SE_FlameAtlas);
             float _SE_FxTime;           // the particle clock
             float4 _SE_FxRing;          // x ring tail slot, y ring capacity
             float4 _SE_FxWrap;          // x camera x, y map period, z 1 on a wrapping map
@@ -74,7 +76,7 @@ Shader "SE/Billboard"
                 float life = p.velLife.w, u = saturate(t / life);
                 float flags = p.stretch.w;
                 bool bounce = fmod(flags, 4) >= 2;
-                bool smoke = flags >= 4;
+                bool smoke = fmod(flags, 8) >= 4;
                 bool puff = p.color1.a < .5;
                 float3 a = float3(0, p.motion.w, 0);
                 if (smoke)
@@ -156,7 +158,7 @@ Shader "SE/Billboard"
                 SEDrawParticle p;
                 p.position = float4(pos, size);
                 p.color = float4(lerp(rec.color0.rgb, rec.color1.rgb, u), rec.color0.a * fade);
-                p.shape = float4(rot, 0, rec.spin.z, rec.spin.w * (1 - u));
+                p.shape = float4(rot, rec.stretch.w >= 8 ? 1 : 0, rec.spin.z, rec.spin.w * (1 - u));   // y: flipbook flame (R6)
                 p.extra = float4(fmod(rec.stretch.w, 2) >= 1 ? vel * .04 : rec.stretch.xyz, kind);
                 float3 centre = p.position.xyz + float3(_SE_ImageOffset.x, 0, 0);
                 // overdraw limits (smoke puffs only): a puff may not cover more than a tier's share of the screen
@@ -227,7 +229,32 @@ Shader "SE/Billboard"
                 float t = _Time.y;
                 half3 color;
                 half a;
-                if (i.kind > 0.5 && i.kind < 1.5)
+                if (i.kind > 0.5 && i.kind < 1.5 && i.shape.y > .5)
+                {
+                    // R6 flipbook flame: two neighbouring frames of the baked 8 x 8 loop blended, each particle at its own
+                    // rate and phase; the same heat ramp as the procedural tongue, a soft root glow, soft against the ground
+                    float rate = 14 + frac(i.shape.z * .37) * 8;
+                    float fr = frac(t * rate / 64 + frac(i.shape.z * .61)) * 64;
+                    float f0 = floor(fr), fb = fr - f0, f1 = fmod(f0 + 1, 64);
+                    float2 uv = clamp(i.uv, .01, .99);
+                    half4 s0 = SAMPLE_TEXTURE2D(_SE_FlameAtlas, sampler_SE_FlameAtlas, (float2(fmod(f0, 8), floor(f0 / 8)) + uv) / 8);
+                    half4 s1 = SAMPLE_TEXTURE2D(_SE_FlameAtlas, sampler_SE_FlameAtlas, (float2(fmod(f1, 8), floor(f1 / 8)) + uv) / 8);
+                    half4 fs = lerp(s0, s1, (half)fb);
+                    float heat = fs.r;
+                    color = lerp(half3(.34, .02, .003), half3(1, .32, .02), saturate(heat * 1.5));
+                    color = lerp(color, half3(1, .78, .32), saturate(heat * 2.2 - 1.25));
+                    color *= (.85 + i.shape.w * .25) * i.color.rgb;
+                    float glow = saturate(1 - length(float2((i.uv.x - .5) * 2.4, (i.uv.y - .16) * 2.4))) * .4 * smoothstep(0, .2, i.uv.y);
+                    a = saturate(fs.a + glow * glow) * i.color.a;
+                    if (_SE_SoftParticles > .5)
+                    {
+                        float2 suv = GetNormalizedScreenSpaceUV(i.positionCS);
+                        float scene = LinearEyeDepth(SampleSceneDepth(suv), _ZBufferParams);
+                        float here = LinearEyeDepth(i.positionCS.z, _ZBufferParams);
+                        a *= saturate((scene - here) / .05);
+                    }
+                }
+                else if (i.kind > 0.5 && i.kind < 1.5)
                 {
                     // flame: distorted upward-scrolling noise inside a teardrop, hot core to sooty tips
                     float2 uv = i.uv;

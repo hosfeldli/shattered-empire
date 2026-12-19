@@ -39,7 +39,11 @@ half SE_RainRipples(float2 xz, half rain)
 // porosity: 1 soil and grass, ~.5 rock and concrete, ~.15 metal. flatness: 1 on open level ground where puddles can
 // form, 0 on surfaces that cannot hold water (walls, roofs, vehicles). baseWet: wetness the caller already knows
 // (server wet ground, camera rain); the regional rain at this point is added here.
-SESurfaceWeather SE_SurfaceWeather(inout half3 albedo, inout half3 n, float3 positionWS, half baseWet, half porosity, half flatness)
+// R28 (feedback 2026-12-18): rain makes ground muddy, never shiny. Wet porous ground darkens and takes a brown mud tint;
+// its gloss stays low (damp, matte). Puddles are muddy water, slightly smoother, with rain rings only in them. pool: the
+// slow ground wetness that fills and drains puddles (the server's wet field builds under rain and dries over minutes), so
+// puddles spread from the lowest hollows as rain goes on and linger after it stops.
+SESurfaceWeather SE_SurfaceWeatherPool(inout half3 albedo, inout half3 n, float3 positionWS, half baseWet, half porosity, half flatness, half pool)
 {
     SESurfaceWeather o;
     o.wet = 0; o.puddle = 0; o.snow = 0; o.gloss = 0;
@@ -58,21 +62,27 @@ SESurfaceWeather SE_SurfaceWeather(inout half3 albedo, inout half3 n, float3 pos
     o.snow = snow;
     wet *= 1.0h - snow;
 
-    // wet darkening and gloss by porosity
-    albedo *= 1.0h - wet * lerp(0.08h, 0.38h, porosity);
-    o.gloss = wet * lerp(0.25h, 0.5h, porosity);
+    // wet darkening, a mud tint on soil, and only a little gloss (R28: wet ground was shiny and reflective)
+    albedo *= 1.0h - wet * lerp(0.08h, 0.34h, porosity);
+    half3 mud = albedo * half3(0.82h, 0.66h, 0.48h) + half3(0.018h, 0.012h, 0.006h);
+    albedo = lerp(albedo, mud, wet * porosity * 0.6h);
+    o.gloss = wet * lerp(0.05h, 0.08h, porosity);
 
     // puddles: flat low spots of thoroughly wet ground
     half low = (half)(SE_CloudNoise(positionWS.xz * 0.55 + 11.3) * 0.7 + SE_CloudNoise(positionWS.xz * 1.9 - 3.7) * 0.3);
     half level = smoothstep(0.92h, 0.985h, n.y) * flatness;
-    half puddle = smoothstep(0.68h - wet * 0.22h, 0.74h - wet * 0.22h, low) * smoothstep(0.45h, 0.85h, wet) * level * intensity;
+    half fill = saturate(max(pool, wet * 0.6h));
+    half puddle = smoothstep(0.70h - fill * 0.24h, 0.75h - fill * 0.24h, low) * smoothstep(0.40h, 0.80h, fill) * level * porosity * intensity;
     o.puddle = puddle;
-    albedo = lerp(albedo, albedo * 0.45h, puddle);
+    // muddy water: dark brown, a lighter silty rim where it thins out
+    half rimP = puddle * (1.0h - puddle) * 4.0h;
+    albedo = lerp(albedo, half3(0.085h, 0.068h, 0.048h), puddle * 0.85h);
+    albedo = lerp(albedo, albedo * half3(1.08h, 1.0h, 0.86h), rimP * 0.4h);
     // puddles are level water: the normal flattens, rain rings disturb it
     half ripple = SE_RainRipples(positionWS.xz, rainHere * (1.0h - cold) * intensity);
     n = normalize(lerp(n, half3(0, 1, 0), puddle * 0.9h));
     n = normalize(n + half3(ripple * 0.35h, 0, ripple * 0.25h) * puddle);
-    o.gloss = max(o.gloss, puddle * 0.9h);
+    o.gloss = max(o.gloss, puddle * 0.22h);   // muddy water: a soft sheen, never a mirror
 
     // snow over everything else: bright, cool, a little blue in the hollows
     half3 snowColour = lerp(half3(0.62h, 0.66h, 0.74h), half3(0.80h, 0.82h, 0.86h), noise);
@@ -83,15 +93,22 @@ SESurfaceWeather SE_SurfaceWeather(inout half3 albedo, inout half3 n, float3 pos
     return o;
 }
 
+// the classic entry point: puddles follow the caller's wetness
+SESurfaceWeather SE_SurfaceWeather(inout half3 albedo, inout half3 n, float3 positionWS, half baseWet, half porosity, half flatness)
+{
+    return SE_SurfaceWeatherPool(albedo, n, positionWS, baseWet, porosity, flatness, baseWet);
+}
+
 // The highlight of a wet or puddled surface: the sun glinting off water and the sky reflected at a glancing angle.
 half3 SE_WetSheen(SESurfaceWeather sw, half3 n, float3 positionWS)
 {
     if (sw.gloss <= 0.01h) return 0;
     half3 v = normalize(GetWorldSpaceViewDir(positionWS));
     Light sun = GetMainLight();
-    half e = lerp(40.0h, 400.0h, saturate(sw.puddle));
+    // R28: matte. A broad, weak highlight; the sky is barely reflected (wet ground and puddles were mirrors)
+    half e = lerp(12.0h, 60.0h, saturate(sw.puddle));
     half spec = pow(saturate(dot(n, normalize(sun.direction + v))), e) * (e + 8.0h) * (1.0h / 25.13h);
     half fresnel = 0.02h + 0.98h * pow(1.0h - saturate(dot(n, v)), 5.0h);
-    return sun.color * spec * sw.gloss * 0.06h + SE_Ambient(reflect(-v, n)) * fresnel * sw.gloss * 0.35h;
+    return sun.color * spec * sw.gloss * 0.025h + SE_Ambient(reflect(-v, n)) * fresnel * sw.gloss * 0.06h;
 }
 #endif

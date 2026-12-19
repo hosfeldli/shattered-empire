@@ -14,9 +14,9 @@ namespace SE.Runtime.Effects
     /// </summary>
     public sealed partial class EffectsRenderer
     {
-        const int MaxRubble = 1600, MaxPending = 96, MaxEmitters = 48;
+        const int MaxRubble = 5000, MaxPending = 96, MaxEmitters = 48;   // R52: rubble lasts 8x longer and there is more of it
         // rubble and vehicle fragments settle into the ground and are gone two minutes after they fell
-        const float RubbleHold = 45f, RubbleFade = 75f;
+        const float RubbleHold = 45f * RecoveryScale, RubbleFade = 75f * RecoveryScale;
         const byte StageCollapse = 0, StageSecondary = 1;
         const byte EmitterSmoke = 0, EmitterFire = 1, EmitterWreck = 2, EmitterAcid = 3;
 
@@ -81,7 +81,7 @@ namespace SE.Runtime.Effects
                 at += .28f + R() * .22f;
             }
             // what is left: a rubble spill beyond the walls, a scorched patch, fires in the wreckage, a smoke column
-            SpillRubble(g, r, 14 + (int)(r * 26), false);
+            SpillRubble(g, r, 26 + (int)(r * 48), false);   // R52: a heavier spill (was 14 + 26r)
             Scorch(g, r * 1.5f);
             AddEmitter(g + new float3((R() - .5f) * r * .3f, .05f, (R() - .5f) * r * .3f), r * .55f, 60f + R() * 40f, EmitterSmoke);
             int fires = 1 + (r > .3f ? 1 : 0) + (r > .55f ? 1 : 0);

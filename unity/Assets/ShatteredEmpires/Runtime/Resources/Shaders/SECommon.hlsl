@@ -23,6 +23,9 @@ float SE_Visibility(float3 positionWS)
 // b = rain-wet ground, a = crater density
 TEXTURE2D(_SE_GroundTex); SAMPLER(sampler_SE_GroundTex);
 float4 SE_Ground(float3 positionWS) { return SAMPLE_TEXTURE2D_LOD(_SE_GroundTex, sampler_SE_GroundTex, SE_MapUV(positionWS), 0); }
+// per-hex wildfire state (GroundField, feedback 2026-12-18 R1): r = burnt ash, g = burning now, b = felled timber / litter
+TEXTURE2D(_SE_FireTex);
+float4 SE_Fire(float3 positionWS) { return SAMPLE_TEXTURE2D_LOD(_SE_FireTex, sampler_SE_GroundTex, SE_MapUV(positionWS), 0); }
 
 // drifting cloud shadows: x = cover (0..1), y = wind x, z = wind z, w = speed
 float4 _SE_Clouds;

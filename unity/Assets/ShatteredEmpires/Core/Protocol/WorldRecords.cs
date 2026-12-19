@@ -28,6 +28,8 @@ namespace SE.Core.Protocol
     /// <summary>A crater. Heal: fraction of its depth left (server battlefield.js impactHeal; 1 fresh, falls toward 0 as it fills in).</summary>
     public struct ImpactRecord { public int Tile, Seed; public string Class; public float X, Z, Severity, Heal; }
     public struct TileValue { public int Tile; public float Value; }
+    /// <summary>Burnt or felled ground (server wildfire.js 'bn'): stage 1 ash, 2 scrub, 3 young forest; Dir the fall direction of felled trees (0..35, 10 degree steps from +x toward +z) or -1; Burnt false for felled-only ground.</summary>
+    public struct BurntRecord { public int Tile, Stage, Dir; public bool Burnt; }
 
     /// <summary>Battlefield damage (server battlefield.js battlefieldSnapshot).</summary>
     public sealed class BattlefieldState
@@ -39,6 +41,9 @@ namespace SE.Core.Protocol
         public TileValue[] Smoke = Array.Empty<TileValue>();
         /// <summary>No-man's-land stage per tile (shelled ground: 1 churned .. 4 wasteland).</summary>
         public TileValue[] Intensity = Array.Empty<TileValue>();
+        /// <summary>Wildfire (feedback 2026-12-18 R1): burning hexes (blaze 1..3) and burnt / felled ground.</summary>
+        public TileValue[] Burning = Array.Empty<TileValue>();
+        public BurntRecord[] Burnt = Array.Empty<BurntRecord>();
     }
 
     /// <summary>
@@ -50,6 +55,7 @@ namespace SE.Core.Protocol
         public int Version;
         public BattlefieldState Updated = new BattlefieldState();
         public int[] CratersGone, WrecksGone, ImpactsGone, ScorchGone, WearGone, SmokeGone, IntensityGone;
+        public int[] BurningGone, BurntGone;
     }
 
     /// <summary>Rows grouped by tile, in the order the server listed them within a tile (crater stamping keeps the first six).</summary>
@@ -110,10 +116,13 @@ namespace SE.Core.Protocol
         readonly TileGroups<ImpactRecord> impacts = new TileGroups<ImpactRecord>(r => r.Tile);
         readonly TileGroups<TileValue> scorch = new TileGroups<TileValue>(r => r.Tile), wear = new TileGroups<TileValue>(r => r.Tile),
             smoke = new TileGroups<TileValue>(r => r.Tile), intensity = new TileGroups<TileValue>(r => r.Tile);
+        readonly TileGroups<TileValue> burning = new TileGroups<TileValue>(r => r.Tile);
+        readonly TileGroups<BurntRecord> burnt = new TileGroups<BurntRecord>(r => r.Tile);
 
         public void Clear()
         {
             craters.Clear(); wrecks.Clear(); impacts.Clear(); scorch.Clear(); wear.Clear(); smoke.Clear(); intensity.Clear();
+            burning.Clear(); burnt.Clear();
             Version = -1;
         }
 
@@ -121,6 +130,7 @@ namespace SE.Core.Protocol
         {
             craters.Reset(s.Craters); wrecks.Reset(s.Wrecks); impacts.Reset(s.Impacts);
             scorch.Reset(s.Scorch); wear.Reset(s.Wear); smoke.Reset(s.Smoke); intensity.Reset(s.Intensity);
+            burning.Reset(s.Burning); burnt.Reset(s.Burnt);
             Version = version;
         }
 
@@ -129,6 +139,7 @@ namespace SE.Core.Protocol
             var u = d.Updated;
             craters.Apply(u.Craters, d.CratersGone); wrecks.Apply(u.Wrecks, d.WrecksGone); impacts.Apply(u.Impacts, d.ImpactsGone);
             scorch.Apply(u.Scorch, d.ScorchGone); wear.Apply(u.Wear, d.WearGone); smoke.Apply(u.Smoke, d.SmokeGone); intensity.Apply(u.Intensity, d.IntensityGone);
+            burning.Apply(u.Burning, d.BurningGone); burnt.Apply(u.Burnt, d.BurntGone);
             Version = d.Version;
         }
 
@@ -136,6 +147,7 @@ namespace SE.Core.Protocol
         {
             Craters = craters.ToArray(), Wrecks = wrecks.ToArray(), Impacts = impacts.ToArray(),
             Scorch = scorch.ToArray(), Wear = wear.ToArray(), Smoke = smoke.ToArray(), Intensity = intensity.ToArray(),
+            Burning = burning.ToArray(), Burnt = burnt.ToArray(),
         };
     }
 
@@ -256,6 +268,11 @@ namespace SE.Core.Protocol
             s.Scorch = Values(bf["sc"], .1f); s.Wear = Values(bf["wr"], .1f);
             s.Smoke = Values(bf["s"], 0.1f);
             s.Intensity = Values(bf["i"], 1f);
+            s.Burning = Values(bf["fb"], 1f);
+            var bn = new List<BurntRecord>();
+            if (bf["bn"] is JArray na) foreach (var x in na) if (x is JArray r && r.Count >= 2)
+                bn.Add(new BurntRecord { Tile = I(r[0], -1), Stage = I(r[1]), Dir = r.Count > 2 ? I(r[2], -1) : -1, Burnt = r.Count <= 3 || I(r[3]) == 1 });
+            s.Burnt = bn.ToArray();
             return s;
         }
 
@@ -270,6 +287,7 @@ namespace SE.Core.Protocol
                 Updated = Battlefield(bfd["u"] as JObject) ?? new BattlefieldState(),
                 CratersGone = Tiles(r?["c"]), WrecksGone = Tiles(r?["w"]), ImpactsGone = Tiles(r?["m"]),
                 ScorchGone = Tiles(r?["sc"]), WearGone = Tiles(r?["wr"]), SmokeGone = Tiles(r?["s"]), IntensityGone = Tiles(r?["i"]),
+                BurningGone = Tiles(r?["fb"]), BurntGone = Tiles(r?["bn"]),
             };
         }
 

@@ -185,7 +185,7 @@ export class Weather {
       // storm: the systems' own, plus a short-lived wake (and legacy cyclones from old saves)
       this.storm[c] = clamp01(Math.max(ns[c] * 0.8 - 0.01, (lift[c] - 0.6) * 2, ss[c]));
       // ground wetness: rain wets, sun and wind dry
-      this.wet[c] = clamp01(this.wet[c] * 0.975 + pr * 0.1 - (1 - cl) * 0.008);
+      this.wet[c] = clamp01(this.wet[c] * 0.988 + pr * 0.1 - (1 - cl) * 0.004);   // R28: the ground (and its puddles) dries slowly after rain
       // fog: humid, calm air over wet ground, rivers and coasts, under little cloud
       const fogTarget = clamp01((h - 0.47) * 4 * (1.1 - this.windS) * (0.35 + this.riv[c] + this.sea[c] * 0.5 + this.wet[c] * 0.5) * (1 - pr) * (1 - cl * 0.6));
       this.fog[c] = this.fog[c] + (fogTarget - this.fog[c]) * 0.3;

@@ -13,6 +13,8 @@ import { dist, disk } from './hex.js';
 import { UNIT_WEAPON, canInterceptMissiles } from './weapons.js';
 import { addIntensity, addCrater, addSmoke } from './battlefield.js';
 import { emit } from './combat.js';
+import { blastForest } from './shockwave.js';   // R4: burnt ground zero, fallen and burning forest (wildfire.js)
+import { TILE_X, TILE_Z } from './actionNavigation.js';
 
 export const MISSILE = {
   cost: { steel: 300, fuel: 200, munitions: 250, electronics: 150, credits: 800 },
@@ -131,6 +133,7 @@ export function detonateMissile(g, m) {
     if (!isWater(g.world.terr[x])) { if (r <= 1) addCrater(g, x, 3 - r, 'strategic'); addSmoke(g, x, 1, 60 - r * 15); g.roads.damageTile(x, 60 - r * 20, null, 1); }
     if (r <= MISSILE.falloutRadius && !isWater(g.world.terr[x])) { g.fallout.set(x, g.time + MISSILE.fallout * (r === 0 ? 1 : 0.7)); g.world.dirty.add(x); }
   }
+  blastForest(g, TILE_X[t], TILE_Z[t]);
   const victim = g.world.owner[t];
   if (victim >= 0) g.notify(victim, 'A strategic missile has struck our territory!', { kind: 'loss', tile: t, level: 'critical' });
   g.stats.detonations = (g.stats.detonations || 0) + 1;
