@@ -445,7 +445,7 @@ function creditFlush(game, h, m) {
  * A blast of `radius` (world units) and `damage` at `aim` on the field (actionCombat.resolveProjectiles): every hex
  * within reach loses a share of its mass (MIRE.blastCore at the centre, falling off to the edge, more for bigger blasts
  * and harder hits), the survivors in the core are thrown clear into the ring round it (a hole opens, bodies fly), and
- * the kills go to the shooter. Emits {k:'horde', o:'throw', bx, bz, r, d: killed, n: thrown} for the client.
+ * the kills go to the shooter. Emits {k:'horde', o:'throw', bx, bz, r, d: killed, f: thrown} for the client.
  */
 export function mireBlast(game, aim, radius, damage, owner) {
   const h = game.horde;
@@ -480,7 +480,7 @@ export function mireBlast(game, aim, radius, damage, owner) {
   if (kills <= 0) return;
   m.total = Math.max(0, m.total - kills);
   killed(m, owner, kills);
-  emit(game, { k: 'horde', o: 'throw', a: c, b: c, bx: r3(aim.x), bz: r3(aim.z), r: r2(radius), d: Math.round(kills), n: Math.round(thrown) });
+  emit(game, { k: 'horde', o: 'throw', a: c, b: c, bx: r3(aim.x), bz: r3(aim.z), r: r2(radius), d: Math.round(kills), f: Math.round(thrown) });
 }
 
 // ------------------------------------------------------------------ knots: how the players fight the field

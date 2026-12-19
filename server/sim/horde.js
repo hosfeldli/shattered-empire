@@ -1286,7 +1286,8 @@ function wireOf(game, h, econ, full) {
     }
   }
   if (h.outcome) { out.won = h.outcome.won ? 1 : 0; out.how = h.outcome.how; }
-  h.wire = out; h.wireTick = game.tickN; h.wireEcon = !!econ;
+  // a joining viewer's snapshot carries no field delta: never cached, so the others still get this tick's delta
+  if (!full) { h.wire = out; h.wireTick = game.tickN; h.wireEcon = !!econ; }
   return out;
 }
 

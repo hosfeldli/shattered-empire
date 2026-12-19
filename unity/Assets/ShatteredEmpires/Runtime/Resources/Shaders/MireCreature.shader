@@ -1,0 +1,271 @@
+// The Mire's creatures (R7 R8 R21 R56; MireBodies.cs): hunched things of living tar on four clawed limbs, spined backs
+// with ember cracks, ember eye slits. One procedural instanced draw per level of detail; every pose comes from a vertex
+// animation texture (VAT) baked in Blender (tools/blender/build_mire.py: MireVat0/1.bytes), read by SV_VertexID:
+//   _MireVat      RGBAHalf, width = vertices, row 2f = object-space positions of frame f, row 2f+1 its normals
+//   _MireClips[c] (first frame, frames, fps, loop) for clips 0 run, 1 wade, 2 climb, 3 rise, 4 slump, 5 thrown
+//   _MireVatInfo  (vertices, frames, has VAT)
+// Without a VAT the rest pose bobs procedurally. With _Impostor = 1 the mesh is a quad (x -1..1, y 0..1) and the
+// creature is drawn as a camera-facing silhouette: body, spines, legs and two ember eyes, lit as a rough sphere.
+// Instance record (HordeInstance, 64 bytes):
+//   posYaw  xyz feet (world), w Unity yaw
+//   motion  x scale (world units a metre of model), y clip, z clip start time, w seed
+//   events  x playback rate, y glow, z pitch (+ nose up, radians), w roll
+//   extra   x spin rate (rad/s, thrown bodies), y spin start time, z, w unused
+Shader "SE/MireCreature"
+{
+    Properties
+    {
+        _Impostor ("Impostor quad", Float) = 0
+        _Gloss ("Wet gloss", Range(0, 1)) = .8
+        _Ember ("Ember colour", Color) = (1, .36, .07, 1)
+    }
+    SubShader
+    {
+        Tags { "RenderType" = "Opaque" "RenderPipeline" = "UniversalPipeline" "Queue" = "Geometry" }
+        Cull Back
+
+        HLSLINCLUDE
+        #include "SECommon.hlsl"
+        struct HordeInstance { float4 posYaw; float4 motion; float4 events; float4 extra; };
+        StructuredBuffer<HordeInstance> _Horde;
+        Texture2D<float4> _MireVat;
+        float4 _MireVatInfo;
+        float4 _MireClips[6];
+        float _HordeTime, _Impostor, _Gloss;
+        float4 _Ember;
+
+        float3 MC_RotX(float3 p, float a) { float s, c; sincos(a, s, c); return float3(p.x, p.y * c - p.z * s, p.y * s + p.z * c); }
+        float3 MC_RotY(float3 p, float a) { float s, c; sincos(a, s, c); return float3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c); }
+        float3 MC_RotZ(float3 p, float a) { float s, c; sincos(a, s, c); return float3(p.x * c - p.y * s, p.x * s + p.y * c, p.z); }
+        float3 MC_Pose(float3 p, float pitch, float roll, float yaw)
+        {
+            return MC_RotY(MC_RotX(MC_RotZ(p, roll), -pitch), yaw);
+        }
+
+        // the posed object-space vertex from the VAT (frames blended), or the rest pose with a procedural bob
+        void MC_Animate(uint vid, HordeInstance h, inout float3 p, inout float3 n)
+        {
+            float T = _HordeTime;
+            if (_MireVatInfo.z > .5 && vid < (uint)_MireVatInfo.x)
+            {
+                int c = clamp((int)round(h.motion.y), 0, 5);
+                float4 ci = _MireClips[c];
+                float frames = max(ci.y, 1);
+                float f = max(0, T - h.motion.z) * ci.z * max(h.events.x, 0);
+                float f0, f1, k;
+                if (ci.w > .5)
+                {
+                    f = fmod(f + frac(h.motion.w * .618) * frames, frames);
+                    f0 = floor(f); f1 = fmod(f0 + 1, frames); k = f - f0;
+                }
+                else
+                {
+                    f = min(f, frames - 1);
+                    f0 = floor(f); f1 = min(f0 + 1, frames - 1); k = f - f0;
+                }
+                int r0 = (int)(ci.x + f0) * 2, r1 = (int)(ci.x + f1) * 2;
+                float3 p0 = _MireVat.Load(int3(vid, r0, 0)).xyz, p1 = _MireVat.Load(int3(vid, r1, 0)).xyz;
+                float3 n0 = _MireVat.Load(int3(vid, r0 + 1, 0)).xyz, n1 = _MireVat.Load(int3(vid, r1 + 1, 0)).xyz;
+                p = lerp(p0, p1, k);
+                n = lerp(n0, n1, k);
+            }
+            else
+            {
+                float a = T * 9 * max(h.events.x, .2) + h.motion.w * 6.2832;
+                p.y += .03 * sin(a * 2) * saturate(p.y * 2);
+                p.z += .05 * sin(a + p.x * 4) * saturate(.4 - p.y);
+            }
+        }
+
+        void MC_Vertex(uint id, uint vid, float3 p, float3 n, float4 vcolor, out float3 positionWS, out float3 normalWS, out float glow, out float3 albedo)
+        {
+            HordeInstance h = _Horde[id];
+            float T = _HordeTime;
+            float scale = h.motion.x;
+            float yaw = h.posYaw.w, pitch = h.events.z, roll = h.events.w;
+            // thrown: tumbling about the body's centre
+            if (h.extra.x != 0) { float s = (T - h.extra.y) * h.extra.x; pitch += s; roll += s * .37; }
+            if (_Impostor > .5)
+            {
+                // a camera-facing quad: x across the view, y up (the silhouette is drawn in the fragment shader)
+                float3 right = UNITY_MATRIX_V[0].xyz;
+                right = normalize(float3(right.x, 0, right.z) + float3(1e-4, 0, 0));
+                float3 up = float3(0, 1, 0);
+                positionWS = h.posYaw.xyz + (right * p.x * .85 + up * p.y * 1.25) * scale;
+                normalWS = normalize(float3(UNITY_MATRIX_V[2].x, 0, UNITY_MATRIX_V[2].z) + float3(1e-4, 0, 0));   // toward the camera (view row 2 = -forward)
+                glow = 0; albedo = float3(.03, .028, .03);
+                return;
+            }
+            MC_Animate(vid, h, p, n);
+            float3 centre = float3(0, .6, 0);
+            p = MC_Pose(p - centre, pitch, roll, yaw) + centre;
+            n = MC_Pose(n, pitch, roll, yaw);
+            positionWS = h.posYaw.xyz + p * scale;
+            normalWS = normalize(n + 1e-5);
+            glow = saturate(1 - vcolor.a) * h.events.y;
+            albedo = SRGBToLinear(saturate(vcolor.rgb));
+        }
+
+        // the impostor silhouette at quad uv (x -1..1, y 0..1); facing = the creature's forward across the view (-1..1);
+        // returns coverage 0/1 and, through glow, its eyes
+        float MC_Silhouette(float2 uv, float facing, float seed, float t, out float glow, out float3 n)
+        {
+            float side = abs(facing);
+            float len = lerp(.48, .8, side);
+            float2 b = (uv - float2(0, .62)) / float2(len, .3);
+            float body = dot(b, b);
+            float fx = facing >= 0 ? 1 : -1;
+            float2 hd = (uv - float2(fx * len * .95 * side, .55)) / float2(.2, .16);
+            float head = dot(hd, hd);
+            // spines: a saw along the back
+            float saw = max(0, 1 - abs(frac(uv.x * 5 + seed) - .5) * 4) * .16 * step(abs(uv.x), len * .8);
+            float back = .62 + .3 * sqrt(saturate(1 - (uv.x / len) * (uv.x / len))) + saw;
+            float spines = uv.y < back && uv.y > .6 ? 1 : 0;
+            // four limbs, stepping
+            float legs = 0;
+            [unroll] for (int k = 0; k < 4; k++)
+            {
+                float lx = (k < 2 ? .62 : -.55) * len * (k % 2 == 0 ? 1 : .8) * fx + sin(t * 9 + k * 1.7 + seed * 6) * .06 * side;
+                legs = max(legs, step(abs(uv.x - lx), .065) * step(uv.y, .62));
+            }
+            float cover = max(max(step(body, 1), step(head, 1)), max(spines, legs));
+            float2 e = uv - float2(fx * len * (.95 * side + .08), .58);
+            glow = (step(abs(e.y), .025) * step(abs(abs(e.x) - .05 * (1 - side * .7)), .03)) * (head < 1 ? 1 : 0);
+            n = normalize(float3(b.x * .8, b.y, .6));
+            return cover;
+        }
+
+        // the impostor's facing for the fragment: the forward direction projected on the camera's right
+        float MC_Facing(float yaw)
+        {
+            float3 fwd = float3(sin(yaw), 0, cos(yaw));
+            return dot(fwd, normalize(float3(UNITY_MATRIX_V[0].x, 0, UNITY_MATRIX_V[0].z) + float3(1e-4, 0, 0)));
+        }
+        ENDHLSL
+
+        Pass
+        {
+            Name "ForwardLit"
+            Tags { "LightMode" = "UniversalForward" }
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT
+            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHTS
+            #pragma multi_compile_fog
+
+            struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; float4 vcolor : COLOR; float2 uv : TEXCOORD0; };
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float3 positionWS : TEXCOORD0;
+                half3 normalWS : TEXCOORD1;
+                half4 color : TEXCOORD2;       // rgb linear albedo, a glow
+                float fogCoord : TEXCOORD3;
+                float4 imp : TEXCOORD4;        // impostor: quad uv, facing, seed
+            };
+
+            Varyings vert(Attributes v, uint instanceID : SV_InstanceID, uint vertexID : SV_VertexID)
+            {
+                Varyings o;
+                float3 p, n, albedo; float g;
+                MC_Vertex(instanceID, vertexID, v.positionOS, v.normalOS, v.vcolor, p, n, g, albedo);
+                HordeInstance h = _Horde[instanceID];
+                o.positionWS = p; o.normalWS = n; o.color = half4(albedo, g);
+                o.imp = float4(v.positionOS.xy, MC_Facing(h.posYaw.w), h.motion.w);
+                o.positionCS = TransformWorldToHClip(p);
+                o.fogCoord = ComputeFogFactor(o.positionCS.z);
+                return o;
+            }
+
+            half4 frag(Varyings i) : SV_Target
+            {
+                half3 n = normalize((float3)i.normalWS);
+                half glow = i.color.a;
+                half3 albedo = i.color.rgb;
+                half3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));
+                if (_Impostor > .5)
+                {
+                    float eg; float3 sn;
+                    float cover = MC_Silhouette(i.imp.xy, i.imp.z, i.imp.w, _HordeTime, eg, sn);
+                    clip(cover - .5);
+                    float3 right = normalize(float3(UNITY_MATRIX_V[0].x, 0, UNITY_MATRIX_V[0].z) + float3(1e-4, 0, 0));
+                    n = normalize(right * sn.x + float3(0, 1, 0) * sn.y + viewDir * sn.z);
+                    glow = eg;
+                }
+                half3 color = SE_Shade(albedo, i.positionWS, n, 0);
+                Light sun = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
+                // wet tar: a tight, bright highlight and a cold sky sheen at grazing angles
+                color += SE_Specular(n, viewDir, sun, (half)_Gloss, sun.shadowAttenuation) * 1.4h;
+                half rim = pow(1.0h - saturate(dot(n, viewDir)), 4.0h);
+                color += half3(.05h, .055h, .07h) * rim;
+                // ember: the eyes and the cracks smoulder and flicker
+                half flicker = .8h + .2h * (half)sin(_HordeTime * 7.0 + i.positionWS.x * 40.0 + i.positionWS.z * 31.0);
+                color += (half3)_Ember.rgb * glow * 3.2h * flicker;
+                if (any(isnan(color)) || any(isinf(color))) color = albedo;
+                color = clamp(color, 0, 12.0h);
+                return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), 1);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "ShadowCaster"
+            Tags { "LightMode" = "ShadowCaster" }
+            ZWrite On ZTest LEqual ColorMask 0
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
+            struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; float4 vcolor : COLOR; };
+            struct V2F { float4 positionCS : SV_POSITION; float4 imp : TEXCOORD0; };
+            V2F vert(Attributes v, uint instanceID : SV_InstanceID, uint vertexID : SV_VertexID)
+            {
+                float3 p, n, albedo; float g;
+                MC_Vertex(instanceID, vertexID, v.positionOS, v.normalOS, v.vcolor, p, n, g, albedo);
+                V2F o;
+                o.positionCS = SE_ShadowPositionCS(p, n);
+                o.imp = float4(v.positionOS.xy, MC_Facing(_Horde[instanceID].posYaw.w), _Horde[instanceID].motion.w);
+                return o;
+            }
+            half4 frag(V2F i) : SV_Target
+            {
+                if (_Impostor > .5) { float eg; float3 sn; clip(MC_Silhouette(i.imp.xy, i.imp.z, i.imp.w, _HordeTime, eg, sn) - .5); }
+                return 0;
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "DepthOnly"
+            Tags { "LightMode" = "DepthOnly" }
+            ZWrite On ColorMask R
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex vert
+            #pragma fragment frag
+            struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; float4 vcolor : COLOR; };
+            struct V2F { float4 positionCS : SV_POSITION; float4 imp : TEXCOORD0; };
+            V2F vert(Attributes v, uint instanceID : SV_InstanceID, uint vertexID : SV_VertexID)
+            {
+                float3 p, n, albedo; float g;
+                MC_Vertex(instanceID, vertexID, v.positionOS, v.normalOS, v.vcolor, p, n, g, albedo);
+                V2F o;
+                o.positionCS = TransformWorldToHClip(p);
+                o.imp = float4(v.positionOS.xy, MC_Facing(_Horde[instanceID].posYaw.w), _Horde[instanceID].motion.w);
+                return o;
+            }
+            half4 frag(V2F i) : SV_Target
+            {
+                if (_Impostor > .5) { float eg; float3 sn; clip(MC_Silhouette(i.imp.xy, i.imp.z, i.imp.w, _HordeTime, eg, sn) - .5); }
+                return 0;
+            }
+            ENDHLSL
+        }
+    }
+}
