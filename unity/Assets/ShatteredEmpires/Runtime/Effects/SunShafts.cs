@@ -37,14 +37,15 @@ namespace SE.Runtime.Effects
 
         /// <param name="enabled">Ultra preset, depth copy available, a match showing</param>
         /// <param name="strength">0..1: the sun's share of the light (clear to broken sky), scaled by the haze</param>
-        public void Draw(Camera cam, bool enabled, float strength, float sunElevation, float camDistance)
+        /// <param name="hazeHeight">the scattering haze's scale height (R2: the biome's air, tall dusty desert haze to low cold boreal air)</param>
+        public void Draw(Camera cam, bool enabled, float strength, float sunElevation, float camDistance, float hazeHeight = 2.2f)
         {
             // horizontal views only: a camera pitched steeply down has almost no air in front of it
             active = enabled && material != null && cam != null && strength > .01f && sunElevation > 2f && cam.transform.forward.y > -.72f;
             if (!active) return;
             target = cam;
             // reach: the beams fill the near air, a few dozen units at the battlefield view
-            material.SetVector(ParamsId, new Vector4(strength, Mathf.Clamp(camDistance * 9f, 18f, 90f), 2.2f, 0));
+            material.SetVector(ParamsId, new Vector4(strength, Mathf.Clamp(camDistance * 9f, 18f, 90f), hazeHeight, 0));
             SetRays(cam);
             Graphics.RenderMesh(new RenderParams(material) { camera = cam, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false,
                 worldBounds = new Bounds(cam.transform.position, Vector3.one * 1e5f) }, triangle, 0, Matrix4x4.identity);

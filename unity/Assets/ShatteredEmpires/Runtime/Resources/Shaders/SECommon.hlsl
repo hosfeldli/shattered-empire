@@ -216,7 +216,8 @@ half SE_CloudShadow(float3 positionWS)
         float3 L = _MainLightPosition.xyz;
         float2 ps = positionWS.xz + L.xz * (max(SE_SKY_Y - positionWS.y, 0.0) / max(L.y, 0.35));
         half4 wxs = SE_WeatherAt(ps);
-        half cover = saturate((wxs.r - 0.05h) * 1.6h) * 0.82h;   // StormSky.shader bgCov
+        // R2: never below the biome's floor of fair-weather cloud (_SE_Clouds.w; StormSky draws the same floor overhead)
+        half cover = max(saturate((wxs.r - 0.05h) * 1.6h), (half)_SE_Clouds.w) * 0.82h;   // StormSky.shader bgCov
         if (cover <= 0.01h) return 0;
         float2 uv = ps * 0.0105 - _SE_Clouds.yz * 0.23;
         float t = _SE_WxParams.w;
@@ -230,7 +231,7 @@ half SE_CloudShadow(float3 positionWS)
         return body * 0.8h * (1.0h - wxs.b * 0.75h) * (half)_SE_WxParams.y;   // 0.8.1: weaker under storms (was .5)
     }
     // the menu and replays without a weather field: the camera's cover, value noise
-    float c = _SE_Clouds.x;
+    float c = max(_SE_Clouds.x, _SE_Clouds.w);
     if (c <= 0.01) return 0;
     float2 p = positionWS.xz * 0.045 - _SE_Clouds.yz;
     float nn = SE_CloudNoise(p) * 0.6 + SE_CloudNoise(p * 2.3 + 7.1) * 0.4;
@@ -317,10 +318,15 @@ half3 SE_UnitRim(half3 n, half3 v, float3 positionWS)
 // noise moving with the integrated wind, thicken with distance through the layer, and are held thinner at strategic
 // zoom so units stay readable. Two texture fetches and two noise lookups, only where fog is present.
 float4 _SE_FogBank;   // x ceiling (world y), y layer thickness (world units), z strength (0..1, player weather setting), w unused
+// R2 (feedback 2026-12-18): standing valley mist. Low ground below the map's lowland ceiling carries the biome's mist even
+// in dry weather; it fades out over the thickness above it, so basins and river bottoms are misty and the hills clear.
+float4 _SE_Valley;    // x ceiling (world y), y fade thickness (world units), z mist amount 0..1 (Atmosphere, per biome), w unused
 half3 SE_FogBank(half3 color, float3 positionWS, float range, half3 glow)
 {
     if (_SE_WxParams.z < 0.5 || _SE_FogBank.z <= 0.001) return color;
     half fog = SE_WeatherAt2(positionWS.xz).r;
+    half valley = (half)saturate((_SE_Valley.x - positionWS.y) / max(_SE_Valley.y, 0.1) + 0.3);
+    fog = max(fog, (half)_SE_Valley.z * valley * valley);
     if (fog <= 0.02h) return color;
     float ceiling = _SE_FogBank.x + fog * _SE_FogBank.y * 0.6;
     float below = (ceiling - positionWS.y) / max(_SE_FogBank.y, 0.1);

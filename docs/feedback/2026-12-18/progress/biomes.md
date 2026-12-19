@@ -79,6 +79,34 @@ catalog map (biome from the seed) and Fjordmark (boreal). Tests: `test/match-set
 - Verify: perf soak / 8-AI spectate (TerrainRenderer `TreeInstancesDrawn`, `TreeShadowInstances`, `FinishMsMax`), FPS ≥ 30
   at strategic zoom over a boreal map (the most trees); woods read as closed stands with ragged thin edges and glades.
 
+## R2: push the atmosphere, graded by biome (done)
+- `Runtime/Effects/Atmosphere.cs`: new `public int Biome` (BiomeLook), set by GameBootstrap before `GameplayMood`, which now
+  takes the biome's sun elevation (temperate 48°, desert 56°, boreal 36°, autumn 40°), sun tint and amount, ambient tint, haze
+  and exposure. Each frame (matches only; `MenuMood` switches the grade off so the menu look is unchanged): the horizon/haze
+  colour is tinted per biome (dusty warm desert, cold blue boreal, golden autumn), the linear fog range is scaled
+  (atmospheric perspective: desert .86, wetland .82, autumn .90, highland 1.08), saturation offset and a white-balance
+  temperature per biome (the profile's `WhiteBalance` is now kept as a field), sun-shaft strength and haze height per biome.
+- **Valley height fog:** new global `_SE_Valley` (x ceiling, y fade, z amount). The ceiling is the 30th percentile of known land
+  heights + .22 (`UpdateValley`, re-read every 4 s into a preallocated array, no allocation), so basins and river bottoms carry
+  a standing mist in dry weather while hills stand clear. `SECommon.hlsl SE_FogBank` takes `max(weather fog, valley mist)` and
+  then runs the existing bank logic (lobes, drift, zoom thinning). Amounts: temperate .20, desert 0, boreal .32, wetland .45,
+  highland .30, autumn .36. Only where regional weather is live and the player's weather setting is on (same gate as before).
+- **Drifting low cloud shadows:** `_SE_Clouds.w` (was always 0) is the biome's floor of fair-weather cloud (desert .10 to
+  highland .40, scaled by the weather visual setting). `SE_CloudShadow` (both branches) and `StormSky.shader`'s background
+  cover use `max(weather cover, floor)`, so the scattered cumulus overhead and its shadows on the land match and drift with
+  the wind even in clear weather.
+- **Sun shafts:** `SunShafts.Draw` gets an optional `hazeHeight` (default 2.2, as before); strength ×1.2–1.3 for desert and
+  autumn, ×.9 boreal/highland. Ultra only, as before.
+- **Canopy tonal variation:** done in R12's `TreeColor` (a broad drift noise lightens/darkens and warms/cools stands).
+- Files: `Atmosphere.cs`, `SunShafts.cs`, `SECommon.hlsl` (SE_CloudShadow, SE_FogBank), `StormSky.shader` (one line),
+  `GameBootstrap.cs` (one line).
+- Verify: Play Mode on each biome at battle and strategic zoom, clear weather: misty valleys and river bottoms with dry
+  hills; scattered cumulus overhead whose shadows drift across the land (strategic zoom: each cloud over its shadow);
+  desert warm and hazy with a high sun, boreal low cold light, autumn golden. Ultra: shafts. Check the menu is unchanged and
+  that weather (storms/overcast/fog) still dominates. Perf: the StormSky deck now draws its background layer over most of the
+  view at strategic zoom on every map (it was discarded in clear weather): check GPU time at strategic zoom on Low/Medium; if
+  costly, scale `BCloudFloor` down or zero it below High.
+
 ## Shared-file touches (for the merge)
 - `ChunkMeshJob.cs` tree loop: **fire lane** (R1/R15/R52) inserts its `Growth`/`gStage` block after `if (dense) count = ...`
   (I changed that line: dense count 20–24) and after `bool conifer = ...` (unchanged by me). Expect one conflict at the
@@ -89,10 +117,13 @@ catalog map (biome from the seed) and Fjordmark (boreal). Tests: `test/match-set
   (job init line after `TreesC = ...`, dispose in `Finish`). Should merge cleanly or with a trivial conflict.
 - `Terrain.shader`: fire lane edits after the damage block and the surface-weather call; mine are the varying and the
   biome block. No overlap.
-- `GameBootstrap.cs` (2 lines after the `MAP_STYLE` read), `Minimap.cs` (static field + 3 colour lines),
+- `SECommon.hlsl`: fire, art and fieldworks lanes each add 3 lines near the top (texture declarations); mine are in
+  `SE_CloudShadow` and `SE_FogBank` lower down. No overlap.
+- `GameBootstrap.cs` (3 lines after the `MAP_STYLE` read), `Minimap.cs` (static field + 3 colour lines),
   `MainMenu.Generation.cs`, `MapBuilder.cs`, `actionGame.js` (one line), `mapCatalog.js` (comment + fjordmark key).
 
 ## Release notes (suggested, 0.10.0)
 **Visuals**
 - New biomes, picked at random for every map (or choose one in the lobby): rocky desert with gravel plains, sand seas and rock outcrops; boreal tundra with dense spruce stands and large fields of snow; and thickly wooded temperate land with patches of autumn gold, orange and red.
+- The air now changes with the land: misty valleys and river bottoms, scattered clouds whose shadows drift across the map in fair weather, hazier distances, and light graded by biome, from the high hot desert sun to low cold boreal light and golden autumn afternoons.
 - Forests are about twice as dense, grow in clumps with glades between them and thin out at their edges, so woods read as real stands instead of scattered trees.
