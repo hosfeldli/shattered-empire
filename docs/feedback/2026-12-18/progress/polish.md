@@ -81,6 +81,22 @@ Items in order: G1, G2, R36, R40, R27, R3, R53, R48.
   trapezoid stays upright, the N and tick track north. Click a spot on the turned map: the camera jumps there; right-click
   orders go there; turn the switch off: north up again. Check the Z local/close views and a wrapping map.
 
+## R3: the "little cars" (done; needs a word with the user)
+- Finding: civilian traffic was already gone from matches. `TrafficSystem` has not been constructed anywhere since
+  cc67c9d (2026-11-11), and every parked or civilian car in the city builder is suppressed (`CityRenderer.Put`, `PutRot`,
+  `Module` return early for `Part.Car`/`Part.Truck`). The menu and intro scenes don't use it either. **So the car in
+  `little-car.jpg` is not civilian traffic.** It matches the **engineer's "Utility Car" upgrade**
+  (`UnitRenderer.UpgradeKit.cs` `KitBegin`: an engineer with that kit is drawn as a small car painted half its body colour
+  and half the team colour, with a team hard hat and an amber roof beacon). Engineers are automatic units that roam to
+  repair and build, which explains a lone orange car driving across open fields.
+- Change: deleted the dead `Runtime/Cities/TrafficSystem.cs` (+ .meta). Nothing referenced it, so traffic can't come back
+  by accident. No gameplay or visual change.
+- **For the lead / user:** the decision "remove the cars" assumed they were civilian. If the user also wants the engineer's
+  utility car gone or made more obviously military (olive body with a team band, a crane or tool bed), that is an art /
+  upgrade-kit call (R49 is redoing the upgrade lines anyway). I did not change it.
+- Verify: none for the deletion beyond the compile. Confirm with the user that the orange car was an engineer: select one
+  and check the hover card.
+
 ## Release notes
 ### Fixes
 - Rivers and streams no longer break into a dotted white line when you zoom out; they stay one continuous line at every zoom.
