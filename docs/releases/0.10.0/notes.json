@@ -103,7 +103,8 @@
       "Fixed: an AI that had readied a strategic missile could hold it forever while its own troops gathered at the target.",
       "Allied AIs no longer send troops to capture sites you (or another ally) already hold or are capturing. If enemies threaten your site, the AI troops heading there help you hold it instead.",
       "AI opponents research the upgrade lines that counter what they see: anti-armour lines against tanks, anti-air against aircraft, flame and grenades against massed infantry.",
-      "AI air wings now treat Spore Spires as air defence and avoid hunting targets under them."
+      "AI air wings now treat Spore Spires as air defence and avoid hunting targets under them.",
+      "AI drone swarms now chase the vehicle or squad they are sent at instead of diving onto where it stood, and AI air forces finally field bombers against your bunkers and turrets."
      ]
     }
    ]
