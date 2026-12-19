@@ -70,6 +70,15 @@
       "Every fifth wave the Mire brings the Worm: part of the tide fuses into one huge ridged worm of tar that leaps over your lines, splashes into a pool where it lands and burrows under the ground to burst out again, closer each time.",
       "The Worm is made of the Mire itself: it drinks the tar it burrows under and loses itself into the pool where it lands. No gun reaches it underground, but shelling the mound does double damage. Fire forces it up."
      ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "New unit: the Technical, a pickup with a heavy machine gun, trained at your headquarters (and at outposts from tier 2). It is cheap and fast and shreds infantry in the open, but its thin skin folds to armoured cars, IFVs, tanks and anti-armour squads.",
+      "Technical upgrades: Heavy Gun (better against armour and aircraft, then faster fire), Grenade Launcher (a roof launcher for groups and cover), Hit and Run (sprint bursts, faster over rough ground) and Improvised Armour (sandbags, plates, a cab cage).",
+      "Raider-minded AI opponents now field technicals to probe your lines and raid your economy.",
+      "The headquarters wheel now keeps every unit upgrade, and the perimeter, in one \"Upgrades · perimeter\" ring to make room for the fourth unit."
+     ]
     }
    ]
   },
