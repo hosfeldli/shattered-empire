@@ -25,6 +25,9 @@ namespace SE.Core.World
             Revision++;
         }
 
+        /// <summary>R37/R41: the visual key of a building as last applied (<see cref="VisualKey"/> of its current record).</summary>
+        public bool TryGetVisualKey(int id, out long key) => visualKey.TryGetValue(id, out key);
+
         /// <summary>What a building looks like, packed: anything outside this key is not visual.</summary>
         /// <summary>Damage band of a building (target spec §8.3): 0 intact (85–100%), 1 light (60–85), 2 heavy (35–60), 3 critical (below 35).</summary>
         public static int DamageBand(int hpPercent) => hpPercent >= 85 ? 0 : hpPercent >= 60 ? 1 : hpPercent >= 35 ? 2 : 3;
