@@ -48,9 +48,28 @@ Items in order: G1, G2, R36, R40, R27, R3, R53, R48.
 - Verify: open sea at operational and strategic zoom, calm and stormy weather: no repeating diagonal lattice; the
   whitecaps and rain ripples still show.
 
+## R40: idle infantry never slide (done, client only)
+- Cause: each man's drawn point *was* his place in the squad. A halted squad's places creep: the squad point settles
+  (`TrackFoot` spring) after server yield steps (`actionOrders.js` makes an idle allied squad step aside .08 every 0.7 s)
+  and snapshot corrections, and the settle/cover spreads ease about. That creep is slower than the walk threshold
+  (`smoothstep(.3, 1.4, speed/leg)`), so he slid in his idle pose.
+- `Runtime/Military/UnitRenderer.Infantry.cs`: new `PlantFigure` (static, Burst-safe), shared by `FollowFigure` (managed
+  path) and the `SquadJob` (`UnitRenderer.Emit.cs`). Each man has an actual standing point (`figPx/figPz`) and a walking
+  flag (`figWalk`). In a halted squad (speed < half a leg length/s) he stays planted until his place is half a stride
+  away, then walks there at ≥1.6 leg/s, with the displacement eased in by his walk weight. He stops on his place. In a
+  moving squad he closes on his place at no less than its own speed. The walk weight is driven by the speed he means to
+  go at; the gait phase still advances by the ground actually covered, so his feet stay planted. A walking man plays the
+  baked rig's full stride (`rigStride`). Three new per-figure arrays, no allocations.
+- Server: no change needed. There is no idle jitter in `infantryBehaviour.js`; the only idle motion is the real yield
+  step, which now shows as a short walk. The client's plant/step rule is the dead-band the plan asked for.
+- Verify (Play Mode): halt rifle squads next to a road that other units drive through (they yield). Watch at battle zoom:
+  men stand still, then take a few steps and stop; nobody glides. Marching and charging squads look as before; prone
+  crawling still works; the operational-zoom figures behave the same way.
+
 ## Release notes
 ### Fixes
 - Rivers and streams no longer break into a dotted white line when you zoom out; they stay one continuous line at every zoom.
 - Building level chevrons now sit on each building's roof instead of hanging off the edge or lying on the ground beside it.
 ### Visuals
+- Idle soldiers no longer glide over the ground: a man stands still, and when he needs to shift his spot he walks there and stops.
 - The open sea no longer shows a repeating wave pattern: swells bend, rise and calm in patches across the water.

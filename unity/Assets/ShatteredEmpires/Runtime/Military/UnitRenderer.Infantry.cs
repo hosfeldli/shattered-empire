@@ -30,6 +30,9 @@ namespace SE.Runtime.Military
         float[] relX = new float[0], relZ = new float[0], relVx = new float[0], relVz = new float[0];
         float[] figVx = new float[0], figVz = new float[0], figHead = new float[0], figTurn = new float[0];
         float[] figGait = new float[0], figRig = new float[0], figLoco = new float[0], figRun = new float[0], figKneel = new float[0], figLean = new float[0];
+        // R40: where each man actually stands (map, the squad's drawn image) and whether he is walking to his place
+        float[] figPx = new float[0], figPz = new float[0];
+        byte[] figWalk = new byte[0];
         // rigged clip playback (AddRigged, docs/art/ANIMATION.md §5): the clip showing and the crossfade from the frame
         // shown when it changed; the stance (0 stand, 1 kneel, 2 prone; -1 unknown) and a transition clip playing (-1 none)
         int[] figClip = new int[0], figStance = new int[0], figTrans = new int[0];
@@ -83,6 +86,7 @@ namespace SE.Runtime.Military
             Array.Resize(ref figVx, n); Array.Resize(ref figVz, n); Array.Resize(ref figHead, n); Array.Resize(ref figTurn, n);
             Array.Resize(ref figGait, n); Array.Resize(ref figRig, n); Array.Resize(ref figLoco, n); Array.Resize(ref figRun, n);
             Array.Resize(ref figKneel, n); Array.Resize(ref figLean, n);
+            Array.Resize(ref figPx, n); Array.Resize(ref figPz, n); Array.Resize(ref figWalk, n);
             Array.Resize(ref postureSeen, s); Array.Resize(ref postureAt, s);
             int oldFigures = figClip.Length;
             Array.Resize(ref figClip, n); Array.Resize(ref figStance, n); Array.Resize(ref figTrans, n);
@@ -144,6 +148,37 @@ namespace SE.Runtime.Military
         }
 
         /// <summary>
+        /// R40 (2026-12-18, user: idle infantry "drift over the ground; they can walk around idly, but not drift"): where a
+        /// man actually stands, given the place he is heading for (tx, tz). Before, his drawn point was his place, and a
+        /// halted squad's places creep (the squad point settling on server yield steps and snapshot corrections, the settle
+        /// and cover spreads easing about) slower than his walk threshold, so he slid over the ground in his idle pose. Now
+        /// a man of a halted squad stands planted until his place is half a stride off, then walks there (displacement eased
+        /// in with his walk weight, so his feet never outrun his legs) and stops on it; a man of a moving squad closes on his
+        /// place at no less than its own speed. Returns the walking speed he means to go at (0 while planted), which drives
+        /// his walk weight; (ax, az) is his actual ground velocity, which drives the gait phase, so feet stay planted.
+        /// Shared by FollowFigure and the squad job (UnitRenderer.Emit.cs).
+        /// </summary>
+        static float PlantFigure(ref float px, ref float pz, ref byte walk, bool fresh, float tx, float tz, float vx, float vz,
+            float rvx, float rvz, float loco, float dt, float leg, out float ax, out float az)
+        {
+            ax = vx + rvx; az = vz + rvz;
+            float dx = tx - px, dz = tz - pz, d2 = dx * dx + dz * dz;
+            if (fresh || d2 > .25f) { px = tx; pz = tz; walk = 0; return 0f; }   // new, or the wrap image changed, or a correction
+            if (dt <= 0f) { ax = az = 0f; return 0f; }
+            float d = math.sqrt(d2);
+            bool halted = vx * vx + vz * vz < leg * leg * .25f;
+            if (!halted || d > leg * .5f) walk = 1;
+            if (walk == 0) { ax = az = 0f; return 0f; }
+            float follow = math.sqrt(ax * ax + az * az);
+            float intended = math.max(follow, math.clamp(d * 3f, leg * 1.6f, leg * 8f));
+            float step = math.min(d, intended * (halted ? math.max(loco, .25f) : 1f) * dt);
+            if (d > 1e-6f) { px += dx / d * step; pz += dz / d * step; ax = dx / d * step / dt; az = dz / d * step / dt; }
+            else { ax = az = 0f; }
+            if (halted && d - step < leg * .06f) walk = 0;   // arrived: he stops on his place
+            return intended;
+        }
+
+        /// <summary>
         /// One soldier follows the place AddSquad chose for him (fx, fz in, his drawn point out): a critically
         /// damped spring of his own stiffness, trailing the squad by his own reaction time, kept inside the ring.
         /// Advances his gait phases by the distance he covered and eases his walk / run weights and lean.
@@ -186,15 +221,19 @@ namespace SE.Runtime.Military
             // drawn inside the squad's team ring, like every place AddSquad picks
             float rx = relX[i], rz = relZ[i], r2 = rx * rx + rz * rz;
             if (r2 > reach * reach) { float k = reach / Mathf.Sqrt(r2); rx *= k; rz *= k; }
-            fx = x + rx; fz = z + rz;
-            // his ground velocity: the squad's plus his own movement within it
+            // R40: he stands planted or walks to that place; he never slides to it
+            float intended = PlantFigure(ref figPx[i], ref figPz[i], ref figWalk[i], f >= known, x + rx, z + rz, vx, vz, relVx[i], relVz[i],
+                figLoco[i], dt, leg, out float gvx, out float gvz);
+            fx = figPx[i]; fz = figPz[i];
+            // his ground velocity: what he actually covered
             float kSmooth = 1f - Mathf.Exp(-dt * 9f);
-            figVx[i] += (vx + relVx[i] - figVx[i]) * kSmooth;
-            figVz[i] += (vz + relVz[i] - figVz[i]) * kSmooth;
+            figVx[i] += (gvx - figVx[i]) * kSmooth;
+            figVz[i] += (gvz - figVz[i]) * kSmooth;
             float spd = Mathf.Sqrt(figVx[i] * figVx[i] + figVz[i] * figVz[i]);
             float r = spd / leg;   // leg lengths per second
-            figLoco[i] += (math.smoothstep(.3f, 1.4f, r) - figLoco[i]) * (1f - Mathf.Exp(-dt * 6f));
-            figRun[i] += (math.smoothstep(3.5f, 9f, r) - figRun[i]) * (1f - Mathf.Exp(-dt * 3f));
+            float rWalk = Mathf.Max(r, intended / leg);   // walking somewhere: the walk weight comes up with the step
+            figLoco[i] += (math.smoothstep(.3f, 1.4f, rWalk) - figLoco[i]) * (1f - Mathf.Exp(-dt * 6f));
+            figRun[i] += (math.smoothstep(3.5f, 9f, rWalk) - figRun[i]) * (1f - Mathf.Exp(-dt * 3f));
             // procedural stride grows with speed up to a full run (cadence follows); the baked clips keep their
             // fixed stride (as before), each man on his own phase
             float strideLength = leg * math.clamp(1.15f + .16f * r, 1.15f, 4.2f) * (.94f + .12f * t0);
@@ -203,7 +242,7 @@ namespace SE.Runtime.Military
                 figGait[i] = (figGait[i] + spd * dt / strideLength * Tau) % Tau;
                 figRig[i] = (figRig[i] + spd * dt / rigCycle * Tau) % (Tau * 256f);   // many turns: the gait clips scale it by their own lock (AddRigged), so a wrap at one turn would jump the frame
             }
-            rigStride = figLoco[i] * math.saturate(spd / .11f);
+            rigStride = figLoco[i] * (intended > 0f ? 1f : math.saturate(spd / .11f));   // R40: a walking man plays the whole stride (its phase is locked to his ground covered)
             rigPhase = figRig[i];
             float accel = 0f;
             if (dt > 0f && spd > 1e-4f) accel = ((figVx[i] - pvx) * figVx[i] + (figVz[i] - pvz) * figVz[i]) / (spd * dt);
