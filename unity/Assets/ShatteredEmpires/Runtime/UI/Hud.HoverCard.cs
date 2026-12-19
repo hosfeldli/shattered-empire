@@ -255,14 +255,14 @@ namespace SE.Runtime.UI
         {
             switch (type)
             {
-                case "town": return "Headquarters · trains engineers, unlocks ring sites";
-                case "barracks": case "camp": return "Trains infantry and scout buggies";
-                case "motor_works": return "Builds armored cars, carriers and tanks";
-                case "heavy_weapons": case "heavy_assembly": return "Builds artillery, missile vehicles and mobile AA";
-                case "airfield": return "Builds and services aircraft";
+                case "town": return "Headquarters · trains militia, scout buggies and technicals";
+                case "barracks": case "camp": return "Trains rifle, anti-armor, mortar and special forces squads";
+                case "motor_works": return "Builds armored cars, mechanized infantry, IFVs and tanks";
+                case "heavy_weapons": case "heavy_assembly": return "Builds field guns, self-propelled artillery, mobile AA and support trucks";
+                case "airfield": return "Builds helicopters, Warthogs, fighter jets and bombers";
                 case "depot": return "Generates materials";
                 case "power_plant": return "Generates energy";
-                case "advanced_lab": return "Autonomous systems and specialist units";
+                case "advanced_lab": return "Builds one-way drones, recon drones, autonomous tanks and missile batteries";
                 case "missile_silo": return "Strategic missiles";
                 case "barricade": case "sandbags": return "Low cover · infantry fire over it";
                 case "wire": return "Barbed wire · enemy infantry wade through slowly, enemy vehicles grind over the hedgehogs, the Blight crosses at half speed";
