@@ -18,6 +18,7 @@ const { armyCapacity } = await import('../server/sim/actionProduction.js');
 const { addFacility } = await import('../server/sim/actionBases.js');
 const { ACTION_UNITS } = await import('../server/sim/actionDefinitions.js');
 const { WEAPONS } = await import('../server/sim/weapons.js');
+const { lineMods, setMods } = await import('../server/sim/actionUnitUpgrades.js');
 const { tileAt } = await import('../server/sim/actionNavigation.js');
 const { ignite } = await import('../server/sim/flames.js');
 
@@ -227,9 +228,10 @@ test('burning ground: packs will not step into it and lose bodies standing in it
   assert.ok(P.burning(h, pack.tile));
   run(g, 60);
   assert.equal(h.blaze.length, 0, 'the fire burns out');
-  // the Flame Squad: a flamer volley burns the target and sets the ground alight
-  const fs = g.spawn(g.civs[0], 'flame_squad', hq(g), 1.5);
-  assert.ok(fs && ACTION_UNITS.flame_squad.weapon === 'flamer' && WEAPONS.flamer.cone > 0);
+  // R47: a rifle squad with Flamethrowers III: its flame troopers' volleys burn the target and set the ground alight
+  const fs = g.spawn(g.civs[0], 'rifle_squad', hq(g), 1.5);
+  setMods(fs, lineMods(ACTION_UNITS.rifle_squad, [3, 0, 0, 0]));
+  assert.ok(fs && fs.mods.flame.men === 3 && WEAPONS.flamer.cone > 0);
   const q = spawnBlight(g, 'blight_crawler', 30, fs.x + 1.2, fs.z);
   pin(q);
   q.hTarget = 0;

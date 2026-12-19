@@ -77,7 +77,7 @@ const hash = (a, b, c = 0) => {
 
 // (2026-11-19: the Aircraft Systems troop upgrade, drop tanks with +50% endurance and twice-as-fast refuelling, was removed.)
 /** Full tank of this aircraft in seconds of flight. */
-export const maxFuel = (game, u) => ACTION_UNITS[u.type]?.fuel || 0;
+export const maxFuel = (game, u) => (ACTION_UNITS[u.type]?.fuel || 0) * (u.mods?.fuel || 1);   // R49: drop tanks, fuel cells
 export const fuelOf = (u, game = null) => u.fuel ?? maxFuel(game, u);
 export function airSpeed(game, u) { return ACTION_UNITS[u.type].speed; }
 /** How far from a refuelling base this aircraft may patrol (map units). */

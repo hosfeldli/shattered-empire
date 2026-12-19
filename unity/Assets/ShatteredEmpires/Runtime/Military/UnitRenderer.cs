@@ -268,8 +268,14 @@ namespace SE.Runtime.Military
         static Detail Torso(string type) => type switch
         {
             "engineer" => Detail.Engineer, "militia" => Detail.Militia, "special_forces" => Detail.Special, "exo_infantry" => Detail.Exo,
-            "anti_armor" => Detail.AntiArmor, "mortar_team" => Detail.MortarCrew, "flame_squad" => Detail.Flamer, _ => Detail.Rifle
+            "anti_armor" => Detail.AntiArmor, "mortar_team" => Detail.MortarCrew, _ => Detail.Rifle
         };
+
+        /// <summary>
+        /// R47 (2026-12-18): a rifle squad's Flamethrowers line turns its first 1 / 2 / 3 men into flame troopers (fuel
+        /// tanks and projector; equipment bits 2-3, server baseMenuDefs.js KIT_FLAME_SHIFT); everyone else keeps his torso.
+        /// </summary>
+        static Detail ManTorso(Detail torso, int equipment, int man) => torso == Detail.Rifle && man < ((equipment >> KitFlameShift) & 3) ? Detail.Flamer : torso;
 
         /// <summary>A shot seen in the combat stream: the shooter keeps facing its target for a while.</summary>
         public void NoteShot(int shooter, int target, float time, Vector2? point = null)
@@ -1011,7 +1017,7 @@ namespace SE.Runtime.Military
                     pose == PoseKneel || pose == PoseDeploy, dt, time, ref gait);
                 if (level == 2)
                 {
-                    AddFigure(torsoOf[slot], foot, figureFacing, scale, body, rigStride, Mathf.Max(spread[slot], stand * .6f),
+                    AddFigure(ManTorso(torsoOf[slot], equipment, f), foot, figureFacing, scale, body, rigStride, Mathf.Max(spread[slot], stand * .6f),
                         rigPhase, shotAge, equipment, view, assisting, reloadCycle, seed, pose, poseTime, gait, slot * MaxFigures + f, hitAge);
                     if (mortar && f == 0 && setup < .15f)
                     {
@@ -1025,7 +1031,7 @@ namespace SE.Runtime.Military
                     // too small for helmets and shoulders to read: the simple figure carries the team colour itself
                 {
                     AddSimpleFigure(model, foot, figureFacing + j * 0.1f, scale, SimpleFigureColor(body, figureTeam), gait);
-                    SimpleKit(foot, figureFacing + j * 0.1f, scale, equipment, torsoOf[slot]);   // UnitRenderer.UpgradeKit.cs
+                    SimpleKit(foot, figureFacing + j * 0.1f, scale, equipment, ManTorso(torsoOf[slot], equipment, f));   // UnitRenderer.UpgradeKit.cs
                 }
             }
             }   // fixed (trail)
@@ -1272,7 +1278,7 @@ namespace SE.Runtime.Military
             AddTeamGear(role, figure, frame, frameB, weight, upper);   // helmet and shoulders in the team colour
             if (!kit) return;   // lying down: the worn kit plates follow a standing torso, so they are left off
             if ((equipment & (KitArmour | KitCamo)) != 0) RiggedKit(role, at, rot, scale * height, build, kitDrop, kitForward, kitLean, equipment, seed);   // UnitRenderer.UpgradeKit.cs
-            if ((equipment & (32 | 64 | 128 | 256)) == 0) return;
+            if ((equipment & (32 | 64 | 128 | 256 | KitDig)) == 0) return;
             // barracks kit, worn on the torso (offsets in model units, ~1.02 tall)
             float s = scale * height;
             var kitTint = new float4(.20f, .22f, .17f, 0);
@@ -1288,6 +1294,12 @@ namespace SE.Runtime.Military
             if ((equipment & 32) != 0)    // grenades clipped to the belt front
                 for (int g = -1; g <= 1; g += 2)
                     batches[(int)Model.Plate].Add(InstanceData.TRS(P(g * .07f, .515f, .118f), torsoRot, new float3(.036f, .046f, .036f) * s, new float4(.26f, .30f, .20f, 0)));
+            if ((equipment & KitDig) != 0 && Trait(seed, 11) < .7f)   // R49 Entrenching Tools: a folding spade strapped to the pack
+            {
+                var spade = math.mul(torsoRot, quaternion.RotateZ(-.35f));
+                batches[(int)Model.Plate].Add(InstanceData.TRS(P(-.05f, .64f, -.226f), spade, new float3(.026f, .3f, .026f) * s, new float4(.34f, .27f, .17f, 0)));
+                batches[(int)Model.Plate].Add(InstanceData.TRS(P(-.1f, .5f, -.228f), spade, new float3(.085f, .1f, .018f) * s, new float4(.28f, .30f, .26f, 0)));
+            }
             if ((equipment & 64) != 0 && (role == 0 || role == 2 || role == 3) && Trait(seed, 10) < .5f)   // a disposable rocket strapped across the back of the pack
                 batches[(int)Model.Plate].Add(InstanceData.TRS(P(.03f, .69f, -.222f), math.mul(torsoRot, quaternion.RotateZ(.55f)), new float3(.048f, .56f, .048f) * s, new float4(.30f, .33f, .24f, 0)));
             // the marksman's long scope is not drawn on the rig: the modelled carbine already carries an optic, and a box on

@@ -40,6 +40,9 @@ namespace SE.Runtime.UI
             public string ProgressSub;   // "Training 40%", built only when the percent changes
             public bool ActiveShown, ArmedShown;
             public string NameShown, SubShown, StatusShown, TipShown;
+            /// <summary>R49: an upgrade line's three level pips (mini tiles only).</summary>
+            public VisualElement[] Pips;
+            public int PipsShown = -1;
         }
 
         sealed class CommandGridState
@@ -108,16 +111,29 @@ namespace SE.Runtime.UI
             for (int i = 0; i < rows; i++)
             {
                 var row = UiKit.El("se-grid-row", g.Rows);
-                GridCell(g, row, i < layout.Left.Count ? layout.Left[i] : null, true);
+                var lines = i < layout.Lines.Count ? layout.Lines[i] : null;
+                if (lines != null) LineStrip(g, row, lines);   // R49: a unit's four upgrade lines with level pips
+                else GridCell(g, row, i < layout.Left.Count ? layout.Left[i] : null, true);
                 GridCell(g, row, i < layout.Right.Count ? layout.Right[i] : null, false);
             }
             g.SampleAt = 0f;
         }
 
-        /// <summary>One tile (or an empty slot that keeps the row's place).</summary>
-        void GridCell(CommandGridState g, VisualElement row, RadialItem item, bool left)
+        /// <summary>
+        /// R49 (2026-12-18): the left cell of a unit row: its four upgrade lines as mini tiles (the line's icon, three level
+        /// pips, the research bar; name, effect, cost and why it is locked in the tooltip), so the left column reads as a
+        /// 4×4 grid of unit rows × upgrade columns.
+        /// </summary>
+        void LineStrip(CommandGridState g, VisualElement row, RadialItem[] lines)
         {
-            var root = UiKit.El("se-tile " + (left ? "se-tile--left" : "se-tile--right"), row);
+            var strip = UiKit.El("se-tile-strip", row);
+            for (int k = 0; k < 4; k++) GridCell(g, strip, k < lines.Length ? lines[k] : null, true, true);
+        }
+
+        /// <summary>One tile (or an empty slot that keeps the row's place); <paramref name="mini"/>: an upgrade line's tile in a <see cref="LineStrip"/>.</summary>
+        void GridCell(CommandGridState g, VisualElement row, RadialItem item, bool left, bool mini = false)
+        {
+            var root = UiKit.El("se-tile " + (mini ? "se-tile--mini" : left ? "se-tile--left" : "se-tile--right"), row);
             if (item == null) { root.AddToClassList("se-tile--empty"); root.pickingMode = PickingMode.Ignore; return; }
             var t = new GridTile { Root = root, Item = item };
             var box = UiKit.El("se-tile-iconbox", root);
@@ -153,6 +169,13 @@ namespace SE.Runtime.UI
             t.Count = UiKit.Text("", "se-tile-count", root);
             t.Count.style.display = DisplayStyle.None;
             t.Key = UiKit.Text("", "se-tile-key", root);
+            if (mini)
+            {
+                var pips = UiKit.El("se-tile-pips", root);
+                pips.pickingMode = PickingMode.Ignore;
+                t.Pips = new VisualElement[3];
+                for (int p = 0; p < 3; p++) t.Pips[p] = UiKit.El("se-tile-pip", pips);
+            }
             t.Bar = UiKit.El("se-tile-bar", root);
             t.Bar.pickingMode = PickingMode.Ignore;
             t.Fill = UiKit.El("se-tile-bar-fill", t.Bar);
@@ -269,7 +292,12 @@ namespace SE.Runtime.UI
                 t.MaterialsValue.EnableInClassList("se-tile-cost--short", (shortMask & 1) != 0);
                 t.EnergyValue.EnableInClassList("se-tile-cost--short", (shortMask & 2) != 0);
             }
-            t.Icon.Level = item.Level?.Invoke() ?? 0;   // a building's rank chevrons (base agent, 0.9.0)
+            t.Icon.Level = t.Pips != null ? 0 : item.Level?.Invoke() ?? 0;   // a building's rank chevrons (base agent, 0.9.0)
+            if (t.Pips != null)
+            {
+                int pips = item.Pips?.Invoke() ?? 0;
+                if (pips != t.PipsShown) { t.PipsShown = pips; for (int p = 0; p < t.Pips.Length; p++) t.Pips[p].EnableInClassList("se-tile-pip--on", p < pips); }
+            }
             string name = item.TitleText;
             if (name != t.NameShown) { t.NameShown = name; t.Name.text = name; }
             int badge = item.Badge?.Invoke() ?? 0;

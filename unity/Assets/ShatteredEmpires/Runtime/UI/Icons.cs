@@ -270,13 +270,18 @@ namespace SE.Runtime.UI
                     Box(c, 0.45f, 0.45f, 0.88f, 0.7f); Wheels(c, 0.53f, 0.8f);
                     Poly(c, 0.45f, 0.45f, 0.88f, 0.45f, 0.8f, 0.28f, 0.53f, 0.28f);
                     break;
-                case "flame_squad":
-                    // 0.9.0 (Blight): a soldier with the fuel tanks on his back and the flame projector, a tongue of fire ahead
+                case "ug_flame":
+                    // R47/R49: the Flamethrowers upgrade line (was the Flame Squad's icon): a soldier with the fuel tanks on his back and the flame projector, a tongue of fire ahead
                     Soldier(c, 0.3f, 1f, false);
                     Box(c, 0.16f, 0.38f, 0.22f, 0.6f); Box(dark, 0.17f, 0.42f, 0.21f, 0.44f);
                     Line(c, 0.045f, 0.34f, 0.48f, 0.62f, 0.46f);
                     Poly(new Color(1f, .62f, .28f, c.a), 0.62f, 0.42f, 0.8f, 0.3f, 0.95f, 0.38f, 0.86f, 0.47f, 0.96f, 0.58f, 0.78f, 0.58f, 0.62f, 0.5f);
                     Poly(new Color(1f, .86f, .5f, c.a), 0.64f, 0.45f, 0.78f, 0.4f, 0.84f, 0.47f, 0.76f, 0.52f);
+                    break;
+                case "ug_smoke":
+                    // R49: smoke upgrade lines: three billowing puffs over a launcher
+                    Circle(c, 0.32f, 0.5f, 0.17f); Circle(c, 0.56f, 0.38f, 0.2f); Circle(c, 0.72f, 0.58f, 0.15f);
+                    Box(c, 0.2f, 0.78f, 0.8f, 0.88f);
                     break;
                 case "mortar_team":
                     Soldier(c, 0.3f, 0.9f, false);

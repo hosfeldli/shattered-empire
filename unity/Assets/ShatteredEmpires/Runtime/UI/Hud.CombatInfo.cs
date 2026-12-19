@@ -24,7 +24,6 @@ namespace SE.Runtime.UI
             ["rifle_squad"] = ("infantry in the open, mortars, light raiders", "tanks, machine guns, artillery, armoured cars head-on"),
             ["anti_armor"] = ("armour (decisively from the flank), bunkers", "rifles, machine guns, mortars, a tank's coax up close"),
             ["special_forces"] = ("infantry, gun crews, scouting", "tanks, artillery, detection"),
-            ["flame_squad"] = ("massed infantry and Blight packs up close", "anything at range, vehicles, artillery"),
             ["engineer"] = ("nothing: it builds, repairs and clears", "everything; keep it behind the line"),
             ["mortar_team"] = ("dug-in or massed infantry, static defences", "anything that closes in, counter-battery, aircraft"),
             ["sp_artillery"] = ("dug-in or massed infantry, static defences", "anything that closes in, aircraft"),

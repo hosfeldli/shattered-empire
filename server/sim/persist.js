@@ -17,6 +17,7 @@ import { serializeFieldworks, restoreFieldworks } from './fieldworks.js';
 import { battleBacklog } from './battles.js';
 import { restoreHorde, serializeHorde } from './horde.js';
 import { restoreBuilding, restoreUnit } from './unitShape.js';
+import { lineMods, setMods, stampEngineer, stampUnit, ugOf } from './actionUnitUpgrades.js';   // R49 save migration
 
 const WORLD_ARRAYS = ['elev', 'stab', 'moist', 'temp', 'rate', 'stress', 'plate', 'terr', 'res', 'river', 'lake', 'flowDir', 'flow', 'road', 'soil', 'lava', 'ash', 'drought', 'owner', 'ver'];
 const CIV_ARRAYS = ['explored', 'lastOwner', 'visible', 'detect', 'supply', 'airSupply'];
@@ -182,6 +183,17 @@ export function restoreGame(data) {
     g.stepLog = data.action.stepLog ? data.action.stepLog.map((r) => [r[0], r[1]]) : undefined;   // Round 6 (stepRate.js)   // Pass 3 (actionOrders.groupRouteStep)
     g.nextConvoy = data.action.nextConvoy || 0;   // Pass 3: convoy ids continue (moveGroup), as in the uninterrupted match
     if (data.action.convoys) g.convoys = new Map(data.action.convoys.map(([id, lead, next, tick]) => [id, { lead: lead ?? Infinity, next: next ?? Infinity, tick }]));
+    // R49 (2026-12-18): four upgrade lines per unit. An older save's b.ug[unit] = n is line 0 at level n; the Flame Squad
+    // (deleted by R47) becomes a rifle squad with Flamethrowers II; every unit is restamped from its building (the old
+    // single-mechanic u.mods no longer match the hooks)
+    for (const b of g.buildings.values()) if (b.ug) for (const k of Object.keys(b.ug)) b.ug[k] = [...ugOf(b, k)];
+    for (const u of g.units.values()) {
+      if (u.type === 'flame_squad') { u.type = 'rifle_squad'; setMods(u, lineMods(ACTION_UNITS.rifle_squad, [2, 0, 0, 0])); continue; }
+      const src = u.src ? g.buildings.get(u.src) : null;
+      if (u.auto && u.type === 'engineer') stampEngineer(g, u, g.siteById?.get(u.home));
+      else if (src) stampUnit(g, u, src);
+      else if (u.mods?.mech) setMods(u, null);
+    }
     // 2026-11-18 unit rebalance: a unit whose type changed its health (infantry squads lost HP per man; exo_infantry
     // became an Infantry Fighting Vehicle) keeps its health fraction at the new maximum. The former exo squad also takes
     // the vehicle's footprint, drops its squad-only state (suppression, armour plates) and leaves any garrison.

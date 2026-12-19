@@ -1099,7 +1099,7 @@ export class ActionGame extends Game {
         return dispatched ? { dispatched } : { error: 'Selected aircraft cannot perform that mission.', code: 'cannot_engage' };
       }
       case 'upgradeBuilding': return upgradeBuilding(this, civ, cmd.id);
-      case 'unitUpgrade': return unitUpgrade(this, civ, cmd.id ?? cmd.building, cmd.unit ?? cmd.type);
+      case 'unitUpgrade': return unitUpgrade(this, civ, cmd.id ?? cmd.building, cmd.unit ?? cmd.type, cmd.line ?? 0);   // R49: line 0-3
       case 'engineerUpgrade': return engineerUpgrade(this, civ, site);
       case 'centreTurret': return centreTurret(this, civ, site);
       case 'perimeterUpgrade': return perimeterUpgrade(this, civ, cmd.id ?? cmd.building, cmd.path);
@@ -1510,7 +1510,7 @@ export class ActionGame extends Game {
         ...(own ? { c: b.site, s: 1, ...(ACTION_BUILDINGS[b.type].trains ? productionWire(this, b) : { q: [], tr: 0 }),
           wk: p ? [p.kind === 'repair' ? 'r' : 'u', round((1 - p.left / p.total) * 100, 1)] : undefined, project: p?.kind,
           mi: b.missiles, rp: b.repeat, rg: b.rallyGroup, ra: b.rally ? [round(b.rally.x), round(b.rally.z), b.rallyMode === 'move' ? 0 : 1] : undefined, rc: 0,   // 2026-11-20: no repair buttons (engineers repair automatically)
-          ug: b.ug, rs: b.upg ? [b.upg.kind, b.upg.key, b.upg.level, round((1 - b.upg.left / b.upg.total) * 100, 1)] : undefined, qo: b.order?.length ? b.order.slice(0, 20) : undefined,
+          ug: b.ug, rs: b.upg ? [b.upg.kind, b.upg.key, b.upg.level, round((1 - b.upg.left / b.upg.total) * 100, 1), b.upg.line | 0] : undefined, qo: b.order?.length ? b.order.slice(0, 20) : undefined,
           // W4 garrison: occupant unit ids in entry order (the first def.firingSlots fire) and the exit rally point
           gar: garrisonWire(this, b), ge: b.exitRally ? [round(b.exitRally.x), round(b.exitRally.z)] : undefined } : {}) });
     }

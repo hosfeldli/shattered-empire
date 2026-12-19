@@ -148,9 +148,13 @@ namespace SE.Core.Protocol
         /// <summary>Own buildings: the upgrade being researched (econ <c>rs:[kind, key, level, pct]</c>: kind unit / engineer / gun / path).</summary>
         public string ResearchKind, ResearchKey;
         public int ResearchLevel, ResearchPct;
+        /// <summary>R49: the upgrade line being researched (econ <c>rs[4]</c>, 0..3).</summary>
+        public int ResearchLine;
         /// <summary>Own production: the items in the order they were queued (econ <c>qo</c>); production follows this order.</summary>
         public string[] Order;
         public int UnitUpgrade(string unit) => UnitUpgrades != null && unit != null && UnitUpgrades.TryGetValue(unit, out int t) ? t : 0;
+        /// <summary>R49: the level (0..3) of one upgrade line of a unit at this building.</summary>
+        public int UnitUpgrade(string unit, int line) => UnitUpgrades != null && unit != null && UnitUpgrades.TryGetValue(unit + ":" + line, out int t) ? t : 0;
     }
 
     /// <summary>One unit-type queue of a producing building (server actionProduction.js productionWire <c>qs[i]</c>).</summary>
