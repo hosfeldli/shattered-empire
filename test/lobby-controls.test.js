@@ -56,7 +56,7 @@ test('formats: team modes and free-for-all create the right seats and teams', ()
     rivals: [{ difficulty: 'hard', personality: 'warlord' }, { difficulty: 'easy', personality: 'builder' }, { difficulty: 'brutal', personality: 'merchant' }] });
   const m = mm.matches.get(p.last('joined').match);
   assert.equal(m.slots.length, 4); assert.equal(m.teamSize, 1);
-  assert.deepEqual(m.slots.slice(1).map((s) => [s.difficulty, s.personality]), [['hard', 'warlord'], ['easy', 'builder'], ['brutal', 'merchant']]);
+  assert.deepEqual(m.slots.slice(1).map((s) => [s.difficulty, s.personality]), [['adaptive', 'warlord'], ['adaptive', 'builder'], ['adaptive', 'merchant']], 'R9: every AI is the Adaptive AI; old keys are accepted');
   const two = manager(), q = socket(two); two.start = () => {};
   q.msg({ t: 'create', mode: 'ai', name: 'Solo', ruleset: 'action-v2', format: '2v2' });
   const m2 = two.matches.get(q.last('joined').match);
@@ -70,17 +70,17 @@ test('AI seats: the host adds, tunes and removes AIs; values and permissions are
 
   host.msg({ t: 'addAi', team: 1, difficulty: 'hard', personality: 'warlord' });
   let room = host.last('room');
-  assert.deepEqual(names(room), ['Host', 'Guest', 'AI:hard', 'open']);
+  assert.deepEqual(names(room), ['Host', 'Guest', 'AI:adaptive', 'open']);
   assert.equal(room.slots[2].personality, 'warlord');
   host.msg({ t: 'addAi', seat: 3 });
   room = host.last('room');
-  assert.equal(room.slots[3].difficulty, 'normal');
+  assert.equal(room.slots[3].difficulty, 'adaptive');
   assert.ok(['warlord', 'merchant', 'builder'].includes(room.slots[3].personality), 'a random personality');
   assert.match(host.error({ t: 'addAi' }), /No open seat/);
 
   host.msg({ t: 'aiDifficulty', seat: 3, difficulty: 'expert', personality: 'merchant' });
   room = guest.last('room');
-  assert.equal(room.slots[3].difficulty, 'expert'); assert.equal(room.slots[3].personality, 'merchant');
+  assert.equal(room.slots[3].difficulty, 'adaptive'); assert.equal(room.slots[3].personality, 'merchant');
   assert.match(host.error({ t: 'aiDifficulty', seat: 3, difficulty: 'godlike' }), /Unknown AI difficulty/);
   assert.match(host.error({ t: 'aiDifficulty', seat: 3, personality: 'pacifist' }), /Unknown AI personality/);
   assert.match(host.error({ t: 'aiDifficulty', seat: 1, difficulty: 'easy' }), /not an AI/);
@@ -92,12 +92,12 @@ test('AI seats: the host adds, tunes and removes AIs; values and permissions are
   assert.match(guest.error({ t: 'aiDifficulty', seat: 2, difficulty: 'easy' }), /Only the host/);
 
   host.msg({ t: 'removeAi', seat: 2 });
-  assert.deepEqual(names(host.last('room')), ['Host', 'Guest', 'open', 'AI:expert']);
+  assert.deepEqual(names(host.last('room')), ['Host', 'Guest', 'open', 'AI:adaptive']);
   assert.match(host.error({ t: 'removeAi', seat: 0 }), /not an AI/);
   // a removed AI's seat takes the next player
   const late = socket(mm);
   late.msg({ t: 'join', match: code, name: 'Late' });
-  assert.deepEqual(names(late.last('room')), ['Host', 'Guest', 'Late', 'AI:expert']);
+  assert.deepEqual(names(late.last('room')), ['Host', 'Guest', 'Late', 'AI:adaptive']);
   assert.equal(late.last('room').you, 2);
 });
 
@@ -118,19 +118,19 @@ test('teams: players pick their own team, the host moves anyone, full teams are 
   host.msg({ t: 'addAi', seat: 3, difficulty: 'easy' });
   // B (team 0) asks for team 1: only the AI's seat is free there, so B swaps with it
   b.msg({ t: 'team', team: 1 });
-  assert.deepEqual(names(b.last('room')), ['Host', 'AI:easy', 'A', 'B']);
+  assert.deepEqual(names(b.last('room')), ['Host', 'AI:adaptive', 'A', 'B']);
   // the host moves itself; the host role follows the player, not seat 0
   assert.match(host.error({ t: 'team', team: 1 }), /Team 2 is full/);
   host.msg({ t: 'seat', seat: 0, to: 2 });
   room = host.last('room');
-  assert.deepEqual(names(room), ['A', 'AI:easy', 'Host', 'B']);
+  assert.deepEqual(names(room), ['A', 'AI:adaptive', 'Host', 'B']);
   assert.equal(room.you, 2); assert.equal(room.isHost, true); assert.equal(room.host, 'Host');
   assert.equal(a.last('room').isHost, false);
   assert.equal(room.slots[2].host, true);
   // a player can only take a free seat
   assert.match(a.error({ t: 'seat', to: 3 }), /taken/);
   a.msg({ t: 'seat', to: 1 });
-  assert.deepEqual(names(a.last('room')), ['AI:easy', 'A', 'Host', 'B']);
+  assert.deepEqual(names(a.last('room')), ['AI:adaptive', 'A', 'Host', 'B']);
   assert.match(a.error({ t: 'seat', seat: 2, to: 0 }), /Only the host/);
   // only the host (wherever it sits) starts
   assert.match(a.error({ t: 'start' }), /Only the host/);
@@ -145,12 +145,12 @@ test('format changes keep the seated players and their teams; too small a format
   b.msg({ t: 'join', match: code, name: 'B' });
   b.msg({ t: 'team', team: 1 });
   host.msg({ t: 'addAi', difficulty: 'hard' });
-  assert.deepEqual(names(host.last('room')), ['Host', 'A', 'B', 'AI:hard']);
+  assert.deepEqual(names(host.last('room')), ['Host', 'A', 'B', 'AI:adaptive']);
 
   host.msg({ t: 'mode', mode: 'ffa4' });
   let room = host.last('room');
   assert.equal(room.format, 'ffa4'); assert.equal(room.teams, 4); assert.equal(room.teamSize, 1);
-  assert.deepEqual(names(room), ['Host', 'B', 'A', 'AI:hard'], 'each keeps its old team where it can');
+  assert.deepEqual(names(room), ['Host', 'B', 'A', 'AI:adaptive'], 'each keeps its old team where it can');
   host.msg({ t: 'mode', mode: '3v3' });
   room = host.last('room');
   assert.equal(room.slots.length, 6);

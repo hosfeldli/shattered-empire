@@ -45,9 +45,9 @@ test('probe: idle and overrun are separate, AI plans per seat, network counters'
   for (const k of ['overrun_s', 'resyncs', 'catch_ups', 'congestion_skips', 'bytes_out_spectators']) assert.ok(k in shaped, `${k} is a column`);
   const players = rows.filter(([t]) => t === 'player_minute').map(([, r]) => r);
   const brutal = players.find((r) => r.seat === 0), normal = players.find((r) => r.seat === 1);
-  // brutal plans every 2 s, normal every 3 s, over 30 s (the first at 3 s)
-  assert.ok(brutal.ai_plans >= 11 && brutal.ai_plans <= 15, `brutal planned ${brutal.ai_plans} times`);
-  assert.ok(normal.ai_plans >= 7 && normal.ai_plans <= 11, `normal planned ${normal.ai_plans} times`);
+  // R9 (2026-12-18): both seats are the Adaptive AI (old keys map to it), planning every 2.9 s (Standard) down to 1.9 s
+  // (Expert) by its level on the band; over 30 s (the first at 3 s) each seat counts its own plans
+  for (const [name, r] of [['seat 0', brutal], ['seat 1', normal]]) assert.ok(r.ai_plans >= 8 && r.ai_plans <= 15, `${name} planned ${r.ai_plans} times`);
   assert.ok('ai_plans' in shapeRow('player_minute', brutal));
   probe.stop();
 });

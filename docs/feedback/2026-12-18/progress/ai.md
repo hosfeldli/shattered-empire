@@ -168,6 +168,16 @@ Verify: `node --test test/action-wave2.test.js`; AI-vs-AI at Tier II+: aircraft 
 (`tools/action-balance.mjs` unit counts), Warthogs circling the front, helicopters on tanks, bombers on bunkers/turrets,
 drones arriving in a swarm, damaged aircraft going home. Against a human with air, the AI fields AA vehicles.
 
+## Verification pass (2026-12-19)
+
+- Code fix (R26 interaction, `actionAIOps.js`): with the strike radius at 9 the operation's rallies (5.5-8.5 from the
+  objective) lie inside the blast. Only the assault phase kept troops clear; a force still mustering marched onto its
+  rally, `pickStrike` kept returning the strike with `clear` set and the missile was never launched. The muster phase
+  now uses the same `keepClear` step (hold point outside the blast along the force's axis).
+- Tests rewritten to the new design (R9 one Adaptive AI, R10 nukes from minute 26-30): lobby-controls, observe-setup,
+  overhaul (AI difficulty), telemetry-fixes (plans per seat), ai-works (scaling by adaptive level; axis check accepts
+  any nearby base, not only the nearest), ai-operations (stalemate scenario starts at minute 31).
+
 ## Release notes (suggested, ≤ 260 chars each)
 
 ### AI
@@ -176,4 +186,5 @@ drones arriving in a swarm, damaged aircraft going home. Against a human with ai
 - Team matches no longer snowball: the first big pushes come after minute 8, and a side that falls far behind gets tougher structures and cheaper defences while under attack.
 - One AI difficulty: Adaptive. It plays like a human opponent: builds up, probes your lines, shells you before a combined-arms push, digs in on ground it takes and catches its breath. It adapts to how the match is going.
 - AI rivals now warn you when their artillery starts ranging on a base: an attack is coming. Each AI also picks a style per match: combined arms, raider or turtler.
+- Fixed: an AI that had readied a strategic missile could hold it forever while its own troops gathered at the target.
 - Allied AIs no longer send troops to capture sites you (or another ally) already hold or are capturing. If enemies threaten your site, the AI troops heading there help you hold it instead.

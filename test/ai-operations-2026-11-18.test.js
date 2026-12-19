@@ -134,7 +134,8 @@ test('task forces: the army splits into axes, musters, steps off together and re
 test('stalemate: the AI reaches for a strategic missile, launches at the blocking headquarters, never into its own troops', () => {
   const g = create([{ human: false, difficulty: 'hard' }, { human: true }]);
   const civ = g.civs[0], foe = g.civs[1], p = civ.aiPlan, home = g.sites[0], enemyHome = g.sites[1];
-  at(g, 1500);
+  // R10 (2026-12-18): strategic missiles from minute 26-30 (PROFILES.nukeAfter 1560-1800 s by the adaptive level)
+  at(g, 1860);
   civ.age = 2; home.tier = 3;
   civ.res = { materials: 9000, energy: 9000 };
   // a lab already stands at the main base (the programme builds the silo, then the missile, itself)
@@ -163,7 +164,7 @@ test('stalemate: the AI reaches for a strategic missile, launches at the blockin
   assert.ok(distance(shot.point, enemyHome) < MISSILE_PROJECT.radius || defenders.filter((u) => distance(u, shot.point) < MISSILE_PROJECT.radius).length >= 6,
     'aimed at the blocking headquarters or the massed army');
   assert.equal(shot.own, 0, 'no own troops in the blast');
-  assert.ok(p.nuke.next >= shot.time + ops.PROFILES.hard.cooldown - 1, 'the next launch waits for the cooldown');
+  assert.ok(p.nuke.next >= shot.time + ops.profileOf(civ).cooldown - 1, 'the next launch waits for the cooldown');
 });
 
 test('difficulty profiles: easy stays simple, harder AIs reach for strategic weapons sooner', () => {

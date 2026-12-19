@@ -194,23 +194,25 @@ test('refits and veterancy: a unit keeps its experience through a refit', () => 
 });
 
 test('AI difficulty: fair play by default, skill differs, advantages only when disclosed, legacy saves keep theirs', () => {
+  // R9 (2026-12-18): one Adaptive AI replaces the difficulty levels. Every old key is accepted and stored as
+  // 'adaptive'; no AI ever gets a numerical advantage (Fair Play off included); its skill follows its level on the
+  // Adaptive band (civ.aiPlan.adapt.level), not a chosen difficulty. Saves from before profile v2 keep their multipliers.
   const mk = (difficulty, fairPlay) => new Game({ id: 'd' + difficulty + Math.random(), seed: 5, slots: [{ human: true }, { personality: 'builder', difficulty, fairPlay }], rebels: false });
-  for (const d of ['easy', 'normal', 'hard', 'expert', 'brutal']) {
+  for (const d of ['easy', 'normal', 'hard', 'expert', 'brutal', 'adaptive']) {
     const g = mk(d);
     const p = aiProfile(g.civs[1]);
     assert.deepEqual(p.adv, { econ: 1, research: 1, army: 1 }, `${d}: no numerical advantage under Fair Play`);
-    assert.equal(g.civs[1].difficulty, d);
+    assert.equal(g.civs[1].difficulty, 'adaptive', `${d} is the Adaptive AI`);
   }
-  assert.ok(aiProfile(mk('brutal').civs[1]).skill.level > aiProfile(mk('normal').civs[1]).skill.level, 'skill rises with difficulty');
-  const unfair = mk('brutal', false);
-  assert.ok(aiProfile(unfair.civs[1]).adv.econ > 1, 'Brutal advantages only with Fair Play off');
-  assert.equal(aiProfile(mk('hard', false).civs[1]).adv.econ, 1, 'Hard never cheats');
+  const at = (level) => aiProfile({ aiPlan: { adapt: { level } } }).skill.level;
+  assert.ok(at(3) > at(1), 'skill rises with the adaptive level');
+  assert.deepEqual(aiProfile(mk('brutal', false).civs[1]).adv, { econ: 1, research: 1, army: 1 }, 'no advantages even with Fair Play off');
   // a save from before profile v2 keeps its old multipliers
-  const g = mk('hard'); const snap = serializeGame(g); for (const c of snap.civs) delete c.diffProfile;
+  const g = mk('hard'); const snap = serializeGame(g); for (const c of snap.civs) { delete c.diffProfile; if (c.isAI) c.difficulty = 'hard'; }
   const old = restoreGame(snap);
   assert.equal(old.civs[1].diffProfile, 'legacy');
   assert.ok(aiProfile(old.civs[1]).legacy && aiProfile(old.civs[1]).adv.econ > 1);
-  assert.equal(g.civs[0].difficulty, 'normal');
+  assert.equal(g.civs[0].difficulty, 'adaptive');
 });
 
 test('construction queue: unaffordable orders wait in order, crews build a few sites at a time, "build next" jumps the queue', () => {
