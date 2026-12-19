@@ -82,7 +82,8 @@
       "The Mire now fights back against aircraft. While you field aircraft, it grows Spore Spires out of thick slick: tall tar stalks that lob burning globs at helicopters, drones and jets on low attack runs.",
       "Spore Spire globs fly a slow, visible arc, so aircraft that turn away in time dodge them. Shoot a spire down, shell it, or burn the slick under it. Spires also wither when the slick around them thins out.",
       "The Worm now snaps low-flying aircraft out of the air when it leaps through them or bursts out of the ground beneath them.",
-      "High-flying jets and bombers are out of a Spore Spire's reach. Helicopters, drones and jets diving in low are not."
+      "High-flying jets and bombers are out of a Spore Spire's reach. Helicopters, drones and jets diving in low are not.",
+      "Anti-aircraft fire (flak vehicles, AA batteries, AA guns, perimeter AA turrets and city AA) now deals a third of its old damage to aircraft, so aircraft survive a pass over defences instead of dropping at once."
      ]
     }
    ]
@@ -152,7 +153,8 @@
     {
      "type": "bullets",
      "items": [
-      "Maps are fuller: more woods and copses on every biome except the desert, hedgerows and tree lines along fields and roads, thickets of shrubs, more grass and undergrowth, and stray boulders. The desert gets dry scrub instead of bare ground."
+      "Maps are fuller: more woods and copses on every biome except the desert, hedgerows and tree lines along fields and roads, thickets of shrubs, more grass and undergrowth, and stray boulders. The desert gets dry scrub instead of bare ground.",
+      "Flak volleys fire twice as many shells, bursting in a quick ripple, and each burst leaves smoke that lingers and drifts for five to eight seconds."
      ]
     }
    ]
