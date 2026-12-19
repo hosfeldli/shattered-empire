@@ -168,8 +168,9 @@ namespace SE.Runtime.Effects
             }
             var l = fireLights[slot];
             l.transform.position = MapSpace.W(p + new float3(0, .35f, 0));
-            l.range = 2.2f + level * 1.6f;
-            l.intensity = 1.1f + level * 1.3f;
+            // 2026-12-19: softer and tighter (was range to 3.8 at intensity to 2.4: a flat orange wash over the burning ground)
+            l.range = 1.5f + level * 1.0f;
+            l.intensity = .45f + level * .65f;
             l.enabled = true;
         }
 
@@ -177,7 +178,7 @@ namespace SE.Runtime.Effects
         {
             if (fireLightRoot == null) return;
             for (int i = 0; i < FireLightCount; i++)
-                if (fireLights[i].enabled) fireLights[i].intensity = math.clamp(fireLights[i].intensity * (.9f + R() * .2f), .8f, 3f);
+                if (fireLights[i].enabled) fireLights[i].intensity = math.clamp(fireLights[i].intensity * (.9f + R() * .2f), .35f, 1.3f);
         }
 
         void ClearWildfire()
