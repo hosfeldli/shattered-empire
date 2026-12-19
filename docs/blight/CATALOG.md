@@ -30,6 +30,8 @@ first) and `matches.js` (versus keeps the lobby's seats).
 
 ## 3. Creatures (wave-1 values, hordeDefs.js)
 
+> **Historical (2026-12-19):** the creature roster described in this section (crawlers, husks, spitters, maulers, broodsacs, leapers, bloaters, screamers, the Colossus), its packs, husk infection and per-creature steering were removed when the Mire replaced it. The Blight is now only the Mire (`server/sim/mire.js`) plus the nests (hives, the Heart). Kept for the record.
+
 | Type | Role | hp | dmg | cd s | speed | reach | vsB | points | aggro | Special |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Crawler | swarm | 30 | 3 | .9 | 1.18 | .16 | .35 | 3 | 3.4 | troops first |
@@ -61,6 +63,8 @@ over walls; Colossus **slam wind-up** and **charge**.
 - Corrupted ground: disk radius 2 → +1 per 30 s → 7 + wave / 6 (max 10); creatures on it regenerate 2 %/s and move 15 % faster.
 
 ## 5. Creature AI (hordeCreatures.js)
+
+> **Historical (2026-12-19):** the creature roster described in this section (creature steering, specials and strikes; hordeCreatures.js now builds the flow fields and the infantry wound only) (crawlers, husks, spitters, maulers, broodsacs, leapers, bloaters, screamers, the Colossus), its packs, husk infection and per-creature steering were removed when the Mire replaced it. The Blight is now only the Mire (`server/sim/mire.js`) plus the nests (hives, the Heart). Kept for the record.
 
 - Two shared flow fields (multi-source Dijkstra over hexes from nav costs): `soft` (player structures + ground units),
   `hard` (structures, defenses at cost 0, others at 4). Rebuilt every 25 / 50 ticks; the search stops once every

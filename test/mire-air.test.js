@@ -30,7 +30,7 @@ function slickAt(g) {
   return { hq, p, top };
 }
 /** Holds an aircraft over (x, z) at a given altitude (the flight step would fly it off: put back before each tick). */
-const hold = (u, p, alt) => { u.x = p.x; u.z = p.z; u.tile = tileAt(p.x, p.z); u.altitude = alt; u.vx = 0; u.vz = 0; u.grounded = false; };
+const hold = (u, p, alt) => { u.x = p.x; u.z = p.z; u.tile = tileAt(p.x, p.z); u.altitude = alt; u.vx = 0; u.vz = 0; u.fvx = 0; u.fvz = 0; u.grounded = false; u.goal = null; u.path = []; u.orders = []; u.airOrder = null; };
 
 test('Spore Spires grow out of thick slick only while the players field aircraft, at most as many as allowed', () => {
   const g = create();
@@ -106,6 +106,11 @@ test('spires save and restore exactly', () => {
   const b = restoreGame(JSON.parse(JSON.stringify(serializeGame(a))));
   assert.equal(stateHash(b), stateHash(a));
   assert.deepEqual(b.horde.spires, a.horde.spires);
+  const hb = b.units.get(heli.id);
+  run(a, 120, (i) => { keepBase(a); if (heli.hp > 0) hold(heli, p, 1); });
+  run(b, 120, (i) => { keepBase(b); if (hb?.hp > 0) hold(hb, p, 1); });
+  assert.equal(stateHash(b), stateHash(a), 'restored match diverged');
+  assert.deepEqual(b.horde.globs, a.horde.globs);
 });
 
 test('the Worm swats an aircraft in the way of its leap', () => {

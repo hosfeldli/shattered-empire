@@ -33,7 +33,6 @@ const stat = (a) => ({ median: r2(q(a, .5)), p95: r2(q(a, .95)), p99: r2(q(a, .9
 const slots = Array.from({ length: PLAYERS }, (_, i) => ({ human: false, difficulty: 'brutal', personality: ['builder', 'warlord', 'merchant'][(i + SEED) % 3] }));
 const g = new ActionGame({ id: 'mire-bench', seed: SEED, objective: 'horde', teamSize: PLAYERS, slots, map: MAP, hordePrep: 9999, hordeCap: Math.max(BODIES + 1000, 1000), rules: { blightMode: 'survival', blightDifficulty: 'veteran' } });
 const h = g.horde;
-if (h.legacy) { console.error('the legacy roster is on (SE_BLIGHT_LEGACY / rules.blightRoster): the Mire bench needs the Mire'); process.exit(1); }
 h.cap = Math.max(h.cap, BODIES + 1000);
 
 const hordeMs = [];
