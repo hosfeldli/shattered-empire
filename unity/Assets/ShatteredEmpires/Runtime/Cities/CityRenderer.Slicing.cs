@@ -591,6 +591,7 @@ namespace SE.Runtime.Cities
             }
 
             YardClutter(site, lots, origin, memory);   // base-art 2026-12-13
+            BasePerimeter(site, lots, origin, foundation, tier, team, memory);   // R23: sandbags / barriers / bastion walls by tier
 
             // tier 3: plaza flags in the team colour
             if (tier >= 3)

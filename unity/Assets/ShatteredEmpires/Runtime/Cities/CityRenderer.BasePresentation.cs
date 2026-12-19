@@ -401,13 +401,13 @@ namespace SE.Runtime.Cities
         }
 
         /// <summary>
-        /// The round HQ's team bands and its tier silhouette (the model itself stands 10% / 20% taller at tier 2 / 3):
+        /// The round HQ's team bands and its tier silhouette (the model itself stands 18% / 36% taller at tier 2 / 3, R23):
         /// tier 2 adds radomes on the drum roof and a beacon on the mast, tier 3 a team crown on the cab, a dish
         /// and an antenna array.
         /// </summary>
         void HeadquartersTierDressing(in Ctx c, int tier)
         {
-            float hs = 1f + .10f * (tier - 1);
+            float hs = HqTierScale(tier);   // R23 (CityRenderer.UpgradeVisuals.cs)
             var hq = c;   // local functions cannot capture an in parameter
             math.sincos(hq.Yaw, out float sn, out float cs);
             // Placed in the authored model's own frame (no parcel scale, fixed ground), exactly like AuthoredBase,

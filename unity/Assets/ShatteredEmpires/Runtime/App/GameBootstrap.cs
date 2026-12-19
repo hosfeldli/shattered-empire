@@ -1378,6 +1378,17 @@ namespace SE.Runtime.App
                 }
                 city.StageDust.Clear();
             }
+            // R23: an upgrade landing: a flash and settling scaffold dust over the new look
+            if (session.Structures.Upgraded.Count > 0)
+            {
+                foreach (int raisedId in session.Structures.Upgraded)
+                    if (session.Structures.Buildings.TryGetValue(raisedId, out var raisedB) && raisedB.HasPosition)
+                    {
+                        var raisedAt = new float3(world.Grid.NearX(raisedB.X, rts.Focus.x), 0, raisedB.Z);
+                        if (Near(raisedAt, reach)) fx.UpgradeFlash(raisedAt, EffectsRenderer.BuildingRadius(raisedB.Type, .3f), session.CivColor(raisedB.Owner).xyz);
+                    }
+                session.Structures.Upgraded.Clear();
+            }
             // burning buildings and burning wrecks
             fireAt -= Time.unscaledDeltaTime;
             if (fireAt <= 0)

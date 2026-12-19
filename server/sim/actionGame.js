@@ -1517,7 +1517,9 @@ export class ActionGame extends Game {
           mi: b.missiles, rp: b.repeat, rg: b.rallyGroup, ra: b.rally ? [round(b.rally.x), round(b.rally.z), b.rallyMode === 'move' ? 0 : 1] : undefined, rc: 0,   // 2026-11-20: no repair buttons (engineers repair automatically)
           ug: b.ug, rs: b.upg ? [b.upg.kind, b.upg.key, b.upg.level, round((1 - b.upg.left / b.upg.total) * 100, 1), b.upg.line | 0] : undefined, qo: b.order?.length ? b.order.slice(0, 20) : undefined,
           // W4 garrison: occupant unit ids in entry order (the first def.firingSlots fire) and the exit rally point
-          gar: garrisonWire(this, b), ge: b.exitRally ? [round(b.exitRally.x), round(b.exitRally.z)] : undefined } : {}) });
+          gar: garrisonWire(this, b), ge: b.exitRally ? [round(b.exitRally.x), round(b.exitRally.z)] : undefined } : {}),
+        // R23: a structural upgrade under way, seen by everyone (the scaffold rises in quarters): 1..4, else omitted
+        bu: p && (p.kind === 'level' || p.kind === 'tier' || p.kind === 'perimeter') ? Math.min(4, 1 + Math.floor((1 - p.left / (p.total || 1)) * 4)) : undefined });
     }
   }
 

@@ -88,6 +88,44 @@ into view within 6: the squad drops prone; enemy infantry: it kneels. Check `too
 balance sims: halted squads now get cover by default, so defenders are a bit stronger (cover .15 / .25 is below trench
 cover). Run `node tools/scale-bench.mjs ... --verify` (the flags change for dug squads only).
 
+## R23: base and defence upgrades read bigger and clearer: done
+
+- HQ growth: the headquarters stands 18% taller per base tier (was 10%), so 1.00 / 1.18 / 1.36. One constant,
+  `HqTierGrowth`/`HqTierScale` (`CityRenderer.UpgradeVisuals.cs`), used by `ComposeBuilding`'s `AuthoredBase` call and
+  `HeadquartersTierDressing` (the dressing follows). Staged per-tier HQ models, where they exist, keep their own size.
+- Base perimeter by tier (`BasePerimeter`, 1 line in `ComposeBasePresentationSteps` after YardClutter). Tier 1 has a
+  sandbag line in short runs at the slab's edge. Tier 2 adds a gravel apron (+.26) with a ring of concrete jersey barriers,
+  some with a team band. Tier 3 has a wider apron (+.40), bastion walls (the authored DefWall when present, else
+  concrete with a coping) and six corner bastions with team beacons. The ring opens for the compound's lanes, map roads,
+  water and any positioned non-socket building on its line, so the entrances stay gates. It is drawn inside the
+  compound's recorded presentation (BaseCache key already has tier and perimeter level), so a replay costs nothing more.
+- Defences: the turret head already changes per level (`Def_*_head1..3`); new is a **level badge** from level 2, a
+  post beside the emplacement with a team plate and one gold bar per level, flat on top to read from the strategic camera
+  (`LevelBadge`, 2 lines in `AuthoredDefense`).
+- Upgrade build-up: a new public econ field `bu` (end of `actionGame.buildingRecord`, sent to everyone, omitted when
+  idle) is 1..4 by quarter of a running `level`/`tier`/`perimeter` project. The client decodes it to
+  `BuildingRecord.Upgrading`, adds it to `StructureStore.VisualKey` (so a cell recomposes at most 4 times per upgrade), and
+  draws scaffolding that climbs in quarters round the HQ or the defence (poles, rails, planks, hazard tape, a lamp,
+  a team pennant). It's static per stage, cell-baked, with no per-frame work.
+- Flash: `StructureStore` notes buildings whose level goes up (or, for the HQ, its tier) in `Upgraded`, both on full and
+  delta updates, live records only. GameBootstrap drains it each frame (near the camera) into `EffectsRenderer.UpgradeFlash`
+  (new `EffectsRenderer.Upgrades.cs`): an additive ring, a short glare, team sparks and settling dust. No shake, no debris.
+
+**Files:** `Runtime/Cities/CityRenderer.UpgradeVisuals.cs` (new), `Runtime/Effects/EffectsRenderer.Upgrades.cs` (new),
+`CityRenderer.cs` (2 lines), `CityRenderer.BasePresentation.cs` (1 line + comment), `CityRenderer.Slicing.cs` (1 line),
+`CityRenderer.Defenses.cs` (3 lines), `Core/Protocol/Messages.cs`, `ProtocolDecoder.cs` (`bu`), `Core/World/StructureStore.cs`,
+`Runtime/App/GameBootstrap.cs` (11 lines), `server/sim/actionGame.js` (`bu` at the end of the building record).
+
+**Verify:** compile. Advance a base 1→2→3 and check that the HQ gets visibly taller, the sandbag line becomes barriers on
+gravel and then bastion walls with bastions, and that gaps stay open at every road and causeway. While the tier
+project runs, scaffolding climbs round the HQ in four steps, and it flashes when the tier lands. Upgrade a defence to
+levels 2 and 3 for the badge bars, the scaffold during the work and the flash. An enemy's upgrade shows its scaffold too
+(`bu` is public). Check `delta.js`/scale-bench snapshot size (one small int on upgrading buildings only).
+
+**Overlaps:** upgrades lane (R49/R47 menus) didn't touch these renderer files. Its project kinds are read by name in
+`bu`, so a new structural project kind needs adding there. Rules lane R24 (bunkers): bunkers get the badge like
+any levelled defence.
+
 ## Release notes
 
 ### Gameplay
@@ -98,5 +136,8 @@ cover). Run `node tools/scale-bench.mjs ... --verify` (the flags change for dug 
 - Halted squads take the posture for the fight they expect: prone under shellfire or with enemy armour in sight, kneeling when enemy troops are near, at ease otherwise.
 
 ### Visuals
+- Base upgrades read at a glance: the headquarters grows much taller with each tier, and the base perimeter steps up from a sandbag line to concrete barriers on a gravel apron to bastion walls with corner bastions.
+- Upgrading defences and headquarters stand in scaffolding that climbs as the work goes on (enemy upgrades show it too), and the new level arrives with a flash.
+- Upgraded defences carry a level badge beside the gun, one gold bar per level, readable from the strategic camera.
 - Dug-in squads leave their foxholes and scrapes on the battlefield, and they fade only slowly after the troops move on.
 - Barbed wire reads as a line in the ground: trampled earth, a double coil row on pickets and true-scale tank hedgehogs, with gaps and tipped hedgehogs where it was shelled.
