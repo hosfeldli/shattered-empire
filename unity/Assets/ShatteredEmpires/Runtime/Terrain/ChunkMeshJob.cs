@@ -860,8 +860,8 @@ namespace SE.Runtime.Landscape
                                 float ang = (gDir * 10f + (gh - .5f) * 24f) * math.PI / 180f;
                                 var fall = new float3(math.cos(ang), 0, -math.sin(ang));   // map (cos, sin) in Unity space
                                 var axis = math.normalize(math.cross(new float3(0, 1, 0), fall));
-                                var q = math.mul(quaternion.AxisAngle(axis, math.PI * (.47f + gh * .05f)), quaternion.RotateY(MapSpace.Yaw(Hash(i * 31 + t, Seed) * 6.283f)));
-                                snag = InstanceData.TRS(MapSpace.W(x, y + .01f, z), q, new float3(s * .8f, s * (.85f + gh * .3f), s * .8f), dead);
+                                var fallRot = math.mul(quaternion.AxisAngle(axis, math.PI * (.47f + gh * .05f)), quaternion.RotateY(MapSpace.Yaw(Hash(i * 31 + t, Seed) * 6.283f)));
+                                snag = InstanceData.TRS(MapSpace.W(x, y + .01f, z), fallRot, new float3(s * .8f, s * (.85f + gh * .3f), s * .8f), dead);
                             }
                             else snag = InstanceData.TRS(MapSpace.W(x, y - .01f, z), MapSpace.Yaw(gh * 6.283f), new float3(s * .38f, s * (.8f + gh * .35f), s * .38f), dead);   // a charred snag
                             if (treeB < TreesB.Length) TreesB[treeB++] = snag;
