@@ -55,8 +55,17 @@ namespace SE.Runtime.App
             var home = P(fbStage?["home"]); var field = P(fbStage?["field"]);
             var fire = fbStage?["fire"] is JObject ? P(fbStage["fire"]) : (Vector3?)null;
             int barracks = fbStage?["barracks"]?.Type == JTokenType.Integer ? (int)fbStage["barracks"] : -1;
-            int[] himars = Ids("himars"), warthog = Ids("warthog");
+            int[] himars = Ids("himars"), warthog = Ids("warthog"), jet = Ids("jet");
             void Cam(Vector3 f, float d, float yaw) { rts.Focus = f; rts.Distance = rts.TargetDistance = d; rts.Yaw = yaw; rts.Apply(); }
+            // an aircraft flies alt above its ground point: put the focus where the line of sight through it meets the
+            // ground, so it sits in the middle of the frame (map z is Unity -z)
+            void AirCam(Vector3 ground, float alt, float d, float yaw)
+            {
+                Cam(ground, d, yaw);
+                var fw = rts.Cam.transform.forward; float down = Mathf.Max(.2f, -fw.y), flat = new Vector2(fw.x, fw.z).magnitude;
+                if (flat < 1e-3f) return;
+                Cam(ground + new Vector3(fw.x / flat, 0, -fw.z / flat) * (alt * flat / down), d, yaw);
+            }
             IEnumerator Wait(float s) { float until = Time.realtimeSinceStartup + s; while (Time.realtimeSinceStartup < until) yield return null; }
             IEnumerator Shot(string name) { yield return null; ScreenCapture.CaptureScreenshot(Path.Combine(dir, name + ".png")); Debug.Log("FB-SHOTS " + name); yield return null; yield return null; }
             Vector3? UnitAt(int id) => units.TryGetPosition(session.Units, id, out var xz) ? new Vector3(xz.x, 0, xz.y) : (Vector3?)null;
@@ -100,10 +109,27 @@ namespace SE.Runtime.App
                     while (Time.realtimeSinceStartup < until)
                     {
                         var p = UnitAt(id);
-                        if (p.HasValue) Cam(p.Value, k < 3 ? 5.5f : 8f, 40f + k * 35f);
+                        if (p.HasValue) AirCam(p.Value, 2.1f, k < 3 ? 2.2f : 3.2f, 40f + k * 35f);
                         yield return null;
                     }
                     yield return Shot("warthog_" + k);
+                }
+            }
+
+            // 3b. a close look at the Fighter Jet (air-wing lane)
+            if (jet.Length > 0)
+            {
+                int id = jet[0];
+                for (int k = 0; k < 4; k++)
+                {
+                    float until = Time.realtimeSinceStartup + 1.2f;
+                    while (Time.realtimeSinceStartup < until)
+                    {
+                        var p = UnitAt(id);
+                        if (p.HasValue) AirCam(p.Value, 2.1f, k < 2 ? 2.2f : 3.2f, 20f + k * 60f);
+                        yield return null;
+                    }
+                    yield return Shot("jet_" + k);
                 }
             }
 

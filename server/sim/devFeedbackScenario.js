@@ -44,13 +44,14 @@ export function stageFeedback(game) {
   // a wheeled launcher can be refused on broken ground at the field: then nearer the base, then beside it
   const spawn = (civ, type, p, out) => { const u = game.spawn(civ, type, p, .05) || game.spawn(civ, type, p, .6) || game.spawn(civ, type, { x: wrapX((p.x + home.x) / 2), z: (p.z + home.z) / 2 }, 1) || game.spawn(civ, type, home, 2); if (u) out.push(u); return u; };
 
-  const enemy = [], himars = [], warthog = [];
+  const enemy = [], himars = [], warthog = [], jet = [];
   for (let i = 0; i < 6; i++) spawn(foe, i < 4 ? 'rifle_squad' : 'tank', at(8 + (i % 2) * .8, (i - 2.5) * .9), enemy);
   for (const u of enemy) { u.mode = 'guard'; u.stance = 'holdFire'; }
   for (let i = 0; i < 2; i++) spawn(me, 'missile_battery', at(0, (i - .5) * 1.6), himars);
   for (let i = 0; i < 2; i++) spawn(me, 'fighter', at(-2, (i - .5) * 2.2), warthog);
+  for (let i = 0; i < 2; i++) spawn(me, 'jet_fighter', at(-3, (i - .5) * 2.2), jet);   // the air-wing lane's Fighter Jet
   const yaw = Math.atan2(dir.x, dir.z);
-  for (const [k, u] of [...himars, ...warthog].entries()) { u.yaw = yaw; u.mode = 'guard'; u.attack = enemy[k % enemy.length]?.id ?? null; }
+  for (const [k, u] of [...himars, ...warthog, ...jet].entries()) { u.yaw = yaw; u.mode = 'guard'; u.attack = enemy[k % enemy.length]?.id ?? null; }
 
   // the nearest stand of forest, set alight over a few hexes
   let fire = -1, best = Infinity;
@@ -73,7 +74,7 @@ export function stageFeedback(game) {
   return {
     reply: { t: 'ack', scenario: {
       name: 'fbshots', arena: tileAt(field.x, field.z), A: [...himars, ...warthog].map((u) => u.id), B: enemy.map((u) => u.id),
-      fb: { home: { id: home.id, x: home.x, z: home.z }, barracks: barracks?.id ?? -1, himars: himars.map((u) => u.id), warthog: warthog.map((u) => u.id),
+      fb: { home: { id: home.id, x: home.x, z: home.z }, barracks: barracks?.id ?? -1, himars: himars.map((u) => u.id), warthog: warthog.map((u) => u.id), jet: jet.map((u) => u.id),
         enemy: enemy.map((u) => u.id), field, fire: fc, lit: lit.length },
     } },
   };
