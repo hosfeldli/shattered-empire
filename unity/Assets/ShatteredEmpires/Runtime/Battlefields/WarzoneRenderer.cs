@@ -164,6 +164,7 @@ namespace SE.Runtime.Battlefields
             if (type == "armored_car") return .19f;
             if (type == "field_gun") return .16f;
             if (type == "scout_buggy") return .14f;
+            if (type == "technical") return .16f;   // 2026-12-19: the pickup (server wreckHull .16)
             return .17f;
         }
 
@@ -173,7 +174,7 @@ namespace SE.Runtime.Battlefields
             "tank" or "autonomous_tank" or "sp_artillery" => Part.WreckTank,
             "mech_infantry" or "exo_infantry" or "armored_car" => Part.WreckApc,
             "supply_truck" or "colonist" or "missile_battery" or "air_defense" => Part.WreckTruck,
-            "scout_buggy" => Part.WreckLight,
+            "scout_buggy" or "technical" => Part.WreckLight,
             "field_gun" => Part.WreckGun,
             "helicopter" => Part.WreckHeli,
             "fighter" or "bomber" or "recon_drone" or "oneway_drone" or "strike_swarm" => Part.WreckJet,

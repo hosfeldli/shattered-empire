@@ -453,7 +453,9 @@ function assignForces(game, civ, p, op, pool, home, target) {
     const shares = final && lanes.length === 2 ? [.72, .28] : SHARES[lanes.length - 1];
     lanes.forEach((lane, i) => op.forces.push({ role: i ? 'flank' : 'main', share: shares[i], ids: [], ...lane, failures: 0, progressAt: game.time, best: 1e6, issued: 0 }));
     const turtled = isTurtled(game, civ, p, target), raidLevel = Math.max(0, Math.min(2, prof.raid + styleOf(civ).raid));   // R20: raiders raid more
-    if (!final && (raidLevel === 2 && ground.length >= 18 || raidLevel >= 1 && turtled && ground.length >= 14))
+    // 2026-12-19: a raiding AI with technicals sends them raiding from a smaller army (the technical is bought for it)
+    const raiders = raidLevel >= 1 && ground.length >= 10 && ground.filter((u) => u.type === 'technical').length >= 2;
+    if (!final && (raidLevel === 2 && ground.length >= 18 || raidLevel >= 1 && turtled && ground.length >= 14 || raiders))
       op.forces.push({ role: 'raid', share: 0, ids: [], failures: 0, progressAt: game.time, best: 1e6, issued: 0 });
     if (prof.reserve && ground.length >= 16) op.forces.push({ role: 'reserve', share: 0, ids: [], post: lerp(game, home, target, .1) });
   }

@@ -106,3 +106,7 @@ export function weaponVs(wk, targetDef) {
   return w.targets.includes('ground') ? w.groundMul || 1 : 0;
 }
 export const canInterceptMissiles = (wk) => !!WEAPONS[wk]?.missileDefense;
+// 2026-12-19 (feedback follow-up): the technical (a pickup with a pintle machine gun in the bed) fires the armoured car's
+// machine gun; its edge against infantry is the unit's own vsInfantry (actionDefinitions.js), so every machine-gun rule
+// (small-arms armour, the trench and fortification classes, fire at low aircraft) applies to it unchanged.
+UNIT_WEAPON.technical = 'mg';

@@ -156,7 +156,7 @@ namespace SE.Runtime.Military
                 case Kind.ArmoredCar: case Kind.AirDefense: return .33f;
                 case Kind.Truck: return .31f;
                 case Kind.FieldGun: return .29f;
-                case Kind.Buggy: return .27f;
+                case Kind.Buggy: case Kind.Technical: return .27f;
                 default: return .30f;
             }
         }
@@ -271,7 +271,7 @@ namespace SE.Runtime.Military
                 case Kind.Mortar: return GlyphMortar;
                 case Kind.Tank: case Kind.AutoTank: return GlyphArmor;
                 case Kind.Apc: case Kind.Ifv: return GlyphCarrier;
-                case Kind.ArmoredCar: case Kind.Buggy: return GlyphRecon;
+                case Kind.ArmoredCar: case Kind.Buggy: case Kind.Technical: return GlyphRecon;
                 case Kind.FieldGun: case Kind.SpGun: case Kind.Launcher: return GlyphArtillery;
                 case Kind.AirDefense: return GlyphAirDefense;
                 default: return GlyphSupply;
@@ -334,7 +334,7 @@ namespace SE.Runtime.Military
                     GlyphBar(centre + math.rotate(cameraRotation, new float3(0, -s * .15f, 0)), 1.5708f, w, s * .5f, L, th, ink);
                     GlyphBar(centre + math.rotate(cameraRotation, new float3(-s * .27f, 0, 0)), 0, w, s * .3f, L, th, ink);
                     GlyphBar(centre + math.rotate(cameraRotation, new float3(s * .27f, 0, 0)), 0, w, s * .3f, L, th, ink);
-                    if (kind == Kind.ArmoredCar || kind == Kind.Buggy) GlyphBar(centre, -diag, w * .8f, s * .9f, L * 1.4f, th, ink);
+                    if (kind == Kind.ArmoredCar || kind == Kind.Buggy || kind == Kind.Technical) GlyphBar(centre, -diag, w * .8f, s * .9f, L * 1.4f, th, ink);
                     else if (kind == Kind.Apc) GlyphBar(centre, 0, w * .8f, s * .3f, L * 1.4f, th, ink);
                     else if (kind == Kind.Ifv) { GlyphBar(centre, diag, w * .8f, s * .4f, L * 1.4f, th, ink); GlyphBar(centre, -diag, w * .8f, s * .4f, L * 1.4f, th, ink); }   // mechanised infantry: X in the tracks oval
                     break;

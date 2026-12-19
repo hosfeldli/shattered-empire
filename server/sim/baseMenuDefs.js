@@ -434,6 +434,25 @@ export const UNIT_UPGRADE_LINES = {
       { d: 'At the first hit (below 90%), every 35 s.', ...SMOKE(35, 8, 0, .9) },
       { d: 'A wide screen, every 25 s.', ...SMOKE(25, 10, 1, .9) }]),
   ],
+  // 2026-12-19 (feedback follow-up): the technical, the headquarters' raider (docs/balance/UPGRADES.md)
+  technical: [
+    line('gun', 'Heavy Gun', 0, 'A bigger gun on the pintle.', [
+      { d: '12.7 mm armour-piercing belts: x1.4 against vehicles.', vs: { armour: 1.4 } },
+      { d: 'AA ring sight: also x2 against helicopters and drones.', vs: { armour: 1.4, air: 2 } },
+      { d: 'Twin guns on the mount: reload x0.75.', vs: { armour: 1.4, air: 2 }, rof: .75 }]),
+    line('agl', 'Grenade Launcher', KIT.grenades, 'An automatic grenade launcher on the cab roof, lobbing 40 mm bombs over cover.', [
+      { d: 'One grenade every 8 s at infantry within 2.4 (blast 0.45).', grenade: { damage: 14, cooldown: 8, radius: .45, reach: 2.4, n: 1, cover: 0 } },
+      { d: 'Also into bunkers, garrisons and trenches; reach 2.6, every 7 s.', grenade: { damage: 16, cooldown: 7, radius: .5, reach: 2.6, n: 1, cover: 1 } },
+      { d: 'Two grenades a burst, blast 0.55, every 6 s.', grenade: { damage: 16, cooldown: 6, radius: .55, reach: 2.8, n: 2, cover: 1 } }]),
+    line('raid', 'Hit and Run', 0, 'A tuned engine and a driver who knows the back roads.', [
+      { d: 'Sprint x1.35 for 6 s when ordered to move (every 22 s).', sprint: { mult: 1.35, seconds: 6, cooldown: 22 } },
+      { d: 'Sprint x1.45 (every 16 s); forest pace x1.3.', sprint: { mult: 1.45, seconds: 7, cooldown: 16 }, terr: { forest: 1.3 } },
+      { d: 'Sprint x1.5 (every 12 s); hills pace x1.3 as well.', sprint: { mult: 1.5, seconds: 8, cooldown: 12 }, terr: { forest: 1.3, hills: 1.3 } }]),
+    line('armour', 'Improvised Armour', KIT.armour, 'Steel plate and sandbags welded and lashed on in the workshop.', [
+      { d: 'Sandbagged bed and doors: small arms x0.75.', res: { small: .75 } },
+      { d: 'Gun shield and welded plates: small arms x0.6, blast x0.8.', res: { small: .6, blast: .8 } },
+      { d: 'Bar armour over the cab: rockets, launchers and missiles x0.75.', res: { small: .6, blast: .8, rocket: .75 } }]),
+  ],
   // the base's automatic engineers: bought at its headquarters, they apply to that base's engineers
   engineer: [
     line('vests', 'Armoured Vests', KIT.armour, 'Vests and helmets.', [
@@ -495,7 +514,7 @@ export const CENTRE_TURRET = {
 };
 
 // Outposts (the 'fort' structure): a tiny base.
-export const OUTPOST = { plots: ['depot', 'power_plant', 'barracks'], trainsAt: { militia: 1, scout_buggy: 2 }, engineerLevel: 3, detect: 4,
+export const OUTPOST = { plots: ['depot', 'power_plant', 'barracks'], trainsAt: { militia: 1, scout_buggy: 2, technical: 2 }, engineerLevel: 3, detect: 4,
   levelCost: [{ materials: 200, energy: 80 }, { materials: 320, energy: 140 }], levelTime: [25, 35] };
 
 // Production building levels (the top wedge): veterancy for every unit trained there.

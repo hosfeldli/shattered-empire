@@ -65,6 +65,10 @@ MK_CAR = [('box', (.17, .33, .296), (.05, .045, .04), 0), ('box', (-.17, .33, .2
 MK_CAB = [('box', (0, .38, .47), (.15, .09, .05), 0),               # cab roof
           ('box', (.334, .36, .33), (.03, .07, .05), 0), ('box', (-.334, .36, .33), (.03, .07, .05), 0)]       # cab doors
 MK_SCOUT = [('disc', (0, .30, .30), .065, .09)]                     # roundel on the hood
+MK_TECH = [('box', (.155, .03, .19), (.02, .055, .03), 0), ('box', (-.155, .03, .19), (.02, .055, .03), 0),   # 2026-12-19: door panels
+           ('disc', (0, .33, .21), .04, .02)]                                                               # and a hood roundel
+# the technical's paint: a faded civilian white, sand and mud repaint instead of the military camouflage
+CAMO_TECH = [(.66, .63, .55), (.55, .47, .34), (.30, .27, .22)]
 MK_WARTHOG = [('disc', (.40, .02, .03), .058, .12), ('disc', (-.40, .02, .03), .058, .12),   # wing-top roundels
               ('box', (.27, -.54, .12), (.03, .06, .07), 0), ('box', (-.27, -.54, .12), (.03, .06, .07), 0)]   # tail fins
 MK_HELI = [('box', (0, -.36, .2), (.07, .045, .3), 0),             # tail-boom band
@@ -124,6 +128,12 @@ def table(ns):
         parts=[('Scout', lambda: one(build_support.scout), (.84, .84, .84), (0, 0, 0), 0)],
         gear=('wheeled', .239 * .84, [-.38 * .84, .36 * .84], .104 * .84, .84), ground=.0, markings=MK_SCOUT,
         cull=lambda c, n: n.z < -.9 and c.z < .08, seed=17.1)
+    T['Technical'] = dict(
+        # 2026-12-19: the technical, true scale (build_military.technical / technical_mount)
+        parts=[('Technical', lambda: mil(ns, 'technical', 'Technical'), (1, 1, 1), (0, 0, 0), 0),
+               ('TechnicalMount', lambda: mil(ns, 'technical_mount', 'TechnicalMount'), (1, 1, 1), ns['TECH_MOUNT'], 0)],
+        gear=('wheeled', ns['TECH_TRACK'], list(ns['TECH_AXLES']), ns['TECH_WHEEL_Z'], ns['TECH_WHEEL_SCALE']), ground=.0, markings=MK_TECH,
+        cull=lambda c, n: n.z < -.9 and c.z < .08, seed=31.4, camo=CAMO_TECH, camo_scale=1.3)
     T['Warthog'] = dict(
         parts=[('Warthog', lambda: mil(ns, 'warthog', 'Warthog'), (1, 1, 1), (0, 0, 0), 0)],
         gear=None, ground=-1.0, markings=MK_WARTHOG, cull=None, seed=21.0, camo=se_atlas.CAMO_AIR, camo_scale=1.6, panels=.32)

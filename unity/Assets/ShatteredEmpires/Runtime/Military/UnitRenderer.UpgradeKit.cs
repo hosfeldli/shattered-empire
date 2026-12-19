@@ -197,6 +197,50 @@ namespace SE.Runtime.Military
                     if ((equipment & KitSmoke) != 0)
                         for (int side = -1; side <= 1; side += 2) Dischargers(at, rot, s, new float3(side * .22f, .34f, .3f), side, 0f, 2, b);
                     break;
+                case Kind.Technical:
+                {
+                    // 2026-12-19: the technical (cab roof at .31, bed floor .15 with rails at .23 from z -.45 to -.08, doors at
+                    // x +-.16). Grenade Launcher (bit 32, server KIT.grenades): an AGL on a roof pedestal, turning with the bed gun;
+                    // a second barrel at level III. Improvised Armour (KitArmour): sandbags on the bed rails, then door plates and
+                    // a gun shield, then a bar cage over the cab.
+                    const int KitGrenadeLauncher = 32;
+                    var aim = math.mul(rot, quaternion.RotateY(yaw[slot] - turret[slot]));
+                    if ((equipment & KitGrenadeLauncher) != 0)
+                    {
+                        KitPart(at, rot, s, new float3(0, .345f, .02f), new float3(.035f * b, .035f, .035f * b), KitDark);                // pedestal
+                        var head = at + math.rotate(rot, new float3(0, .36f, .02f) * s);
+                        KitPart(head, aim, s, new float3(0, .03f * b, -.01f), new float3(.07f, .05f, .09f) * b, KitOlive);              // receiver
+                        KitPart(head, aim, s, new float3(.045f * b, .03f * b, -.01f), new float3(.03f, .04f, .06f) * b, KitDark);       // drum magazine
+                        for (int n = 0; n < (tier >= 3 ? 2 : 1); n++)
+                            KitPart(head, aim, s, new float3((n - (tier >= 3 ? .5f : 0f)) * .03f * b, .03f * b, .08f * b), quaternion.RotateX(1.5708f), new float3(.022f * b, .11f, .022f * b), KitDark);
+                    }
+                    if ((equipment & KitArmour) != 0)
+                    {
+                        var sand = new float4(.58f, .52f, .38f, 0);
+                        for (int side = -1; side <= 1; side += 2)
+                            for (int n = 0; n < 3; n++)
+                                KitPart(at, rot, s, new float3(side * .15f, .25f, -.39f + n * .11f), quaternion.RotateY(n * .2f - .2f), new float3(.05f, .04f, .1f) * b, sand);
+                        KitPart(at, rot, s, new float3(0, .25f, -.43f), new float3(.22f, .04f, .05f) * b, sand);                          // across the tailgate
+                        if (tier >= 2)
+                        {
+                            for (int side = -1; side <= 1; side += 2)
+                                KitPart(at, rot, s, new float3(side * .166f, .265f, .025f), new float3(.012f, .13f, .17f) * b, KitSteel);   // door plates
+                            var mount = at + math.rotate(rot, new float3(0, .15f, -.27f) * s);
+                            KitPart(mount, aim, s, new float3(0, .25f, .09f), new float3(.15f, .08f, .012f) * b, KitSteel);                  // gun shield
+                        }
+                        if (tier >= 3)
+                        {
+                            for (int side = -1; side <= 1; side += 2)
+                                KitPart(at, rot, s, new float3(side * .13f, .365f, .03f), new float3(.012f, .012f, .2f), KitDark);         // cage rails
+                            for (int n = 0; n < 4; n++)
+                                KitPart(at, rot, s, new float3(0, .37f, -.06f + n * .06f), new float3(.27f, .012f, .012f), KitDark);       // cage bars
+                            for (int side = -1; side <= 1; side += 2)
+                                for (int e = 0; e < 2; e++)
+                                    KitPart(at, rot, s, new float3(side * .13f, .34f, e == 0 ? -.06f : .12f), new float3(.012f, .06f, .012f), KitDark);   // posts
+                        }
+                    }
+                    break;
+                }
                 case Kind.AirDefense:
                     if ((equipment & KitSensor) != 0)
                     {

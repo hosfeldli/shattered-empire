@@ -18,3 +18,4 @@ Infantry
 Base
 ReconDrone
 StrikeDrone
+Technical
