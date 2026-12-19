@@ -91,6 +91,9 @@ test('a strategic missile clears the forest for good: replicated, saved and rest
   launchStrategic(g, silo, { x, z });
   for (const p of g.projectiles.values()) if (p.strategic) p.mint = 0;   // not shot down
   for (let i = 0; i < 400 && [...g.projectiles.values()].some((p) => p.strategic); i++) { g.tick(); g.outbox.length = 0; }
+  // R15: the shock front rolls outward for SHOCK.dur (+ durScale) seconds after impact, felling forest as it passes
+  const settled = g.time + SHOCK.dur + SHOCK.durScale + 1;
+  while (g.time < settled) { g.tick(); g.outbox.length = 0; }
   assert.notEqual(g.world.terr[c], T.FOREST, 'ground zero is bare');
   assert.ok(g.forestCleared > 20, `the blast felled many forest hexes (${g.forestCleared})`);
   const before = [...g.world.terr];

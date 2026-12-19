@@ -24,9 +24,10 @@ const run = (g, seconds) => { for (let i = 0; i < seconds * 10; i++) g.tick(); }
 
 test('four units per production building, militia and scout buggies at the headquarters; no unit type deleted', () => {
   const B = ACTION_BUILDINGS;
-  // 2026-12-14 (Blight horde rework): the barracks also trains the Flame Squad (5)
-  for (const key of ['motor_works', 'heavy_weapons', 'airfield', 'advanced_lab']) assert.equal(B[key].trains.length, 4, key);
-  assert.equal(B.barracks.trains.length, 5);
+  // R47 (2026-12-18): the standalone Flame Squad was deleted on purpose (flame troopers join the rifle squad through
+  // its Flamethrowers upgrade line), so the barracks is back to four; "no unit type deleted" now means every remaining
+  // unit still has a building (below)
+  assert.ok(!ACTION_UNITS.flame_squad, 'the Flame Squad is gone (R47)');
   assert.deepEqual(B.town.trains, ['militia', 'scout_buggy']);
   assert.deepEqual(B.barracks.trains, ['rifle_squad', 'anti_armor', 'mortar_team', 'special_forces']);   // R47: no Flame Squad
   // R49: four units per production building

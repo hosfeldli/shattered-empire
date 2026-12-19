@@ -61,7 +61,7 @@ test('R45: a warhead hurts the launcher\'s own forces, except in a Blight match'
   for (const blight of [false, true]) {
     const { g, silo } = maxTierBase();
     if (blight) g.scenario = 'horde';
-    const point = { x: silo.x + 12, z: silo.z };
+    const point = { x: silo.x, z: silo.z - 11 };   // open ground north of the launcher's headquarters (water lies west, the map edge east)
     const own = g.spawn(g.civs[1], 'tank', { x: point.x + 1, z: point.z }, .1), hp0 = own.hp;
     g.tick();
     strike(g, silo, point);

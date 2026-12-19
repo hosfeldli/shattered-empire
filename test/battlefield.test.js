@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from '../server/sim/game.js';
 import { makeSandbox, findArena, spawnGroup } from '../server/sim/sandbox.js';
-import { addCrater, addIntensity, addWreck, battlefieldSnapshot, rememberBattlefield, intensityStage, scarCost, FIELD_POS } from '../server/sim/battlefield.js';
+import { addCrater, addIntensity, addWreck, battlefieldSnapshot, rememberBattlefield, intensityStage, scarCost, FIELD_POS, RECOVERY_SCALE } from '../server/sim/battlefield.js';
 import { coverAt } from '../server/sim/combat.js';
 import { serializeGame, restoreGame } from '../server/sim/persist.js';
 
@@ -22,9 +22,10 @@ test('shelling turns ground into no man\'s land in stages; vehicles bog down; it
   assert.equal(intensityStage(g.intensity.get(t).v), 3);
   assert.ok(scarCost(g, t, 'wheeled') > cost0 + 0.3, 'wheeled vehicles labour through it');
   const v0 = g.intensity.get(t).v;
-  run(g, 10 * 60);                       // a quiet minute: nothing yet
+  // R52 (2026-12-18): recovery takes RECOVERY_SCALE (8) times longer: it waits 8 quiet minutes, then heals at 1/8 the rate
+  run(g, 10 * 60 * RECOVERY_SCALE);      // eight quiet minutes: nothing yet
   assert.ok(g.intensity.get(t).v > v0 - 2);
-  run(g, 10 * 600);                      // ten quiet minutes: visibly better
+  run(g, 10 * 900);                      // fifteen more: visibly better
   assert.ok((g.intensity.get(t)?.v || 0) < v0 - 10, 'recovering');
 });
 
