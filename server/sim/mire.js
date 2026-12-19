@@ -121,14 +121,55 @@ export const mireTotal = (h) => (h?.m ? h.m.total : 0);
 // ------------------------------------------------------------------ save / restore
 
 /** The saved field: occupied hexes and their mass (base64 Int32 tiles, Float32 mass). */
-export function mireSave(h) {
+export function mireSave(h, game) {
   const m = h.m;
-  if (!m) return { t: '', d: '' };
+  if (!m) return { t: '', d: '', acc: 0 };
   const n = m.nAct, tiles = new Int32Array(n), mass = new Float32Array(n);
   let k = 0;
   for (let i = 0; i < n; i++) { const t = m.ACT[i]; if (m.D[t] > 0) { tiles[k] = t; mass[k] = m.D[t]; k++; } }
   const b = (a, len) => Buffer.from(a.buffer, a.byteOffset, len * a.BYTES_PER_ELEMENT).toString('base64');
-  return { t: b(tiles, k), d: b(mass, k), acc: r3(m.lostAcc) };
+  // acc / tot / ka exact, so a restored match continues identically: the dust dropped, the running total (contact kills
+  // land in it a tick late), the fractional kills not yet credited
+  const kn = [];
+  for (const [kb, u] of m.knots) kn.push(kb, u.id);
+  const out = { t: b(tiles, k), d: b(mass, k), acc: m.lostAcc, tot: m.total, ka: [...m.killAcc], kn };
+  // the world as the field last read it (refreshed on their own cadences: a restored match must see what the live one
+  // sees until the next refresh): the hot map, the obstacle heights and trench sinks, the impassable hexes, and any
+  // hex whose terrain changed since its pace and room were read
+  if (game && m.terrAt >= 0) {
+    const ot = [], ov = [], st = [], pt = [];
+    for (let t = 0; t < N; t++) {
+      if (m.OBS[t]) { ot.push(t); ov.push(m.OBS[t]); }
+      if (m.SINK[t]) st.push(t);
+      const tt = game.world.terr[t];
+      if (m.PACE[t] !== Math.fround(PACE_OF[tt] ?? 1) || m.ROOM[t] !== Math.fround(ROOM_OF[tt] ?? 1)) pt.push(t, m.PACE[t], m.ROOM[t]);
+    }
+    const bits = new Uint8Array((N + 7) >> 3);
+    for (let t = 0; t < N; t++) if (m.BLOCK[t]) bits[t >> 3] |= 1 << (t & 7);
+    out.w = { bs: m.blockSlice, bl: b(bits, bits.length), pr: pt, ot: b(Int32Array.from(ot), ot.length), ov: b(Uint8Array.from(ov), ov.length),
+      st: b(Int32Array.from(st), st.length), obs: m.obsTick, hot: m.hotTick, hb: b(m.HOTB, m.HOTB.length) };
+  }
+  return out;
+}
+
+const fromB64 = (s, Type) => { const buf = Buffer.from(s || '', 'base64'); return new Type(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)); };
+
+/** Restores the world as the field last read it (mireSave 'w'); the version counters are adopted at the next refresh. */
+function worldLoad(game, m, w) {
+  terrainRefresh(game, m, true);
+  m.blockSlice = w.bs || 0;
+  const bits = fromB64(w.bl, Uint8Array);
+  for (let t = 0; t < N; t++) m.BLOCK[t] = (bits[t >> 3] >> (t & 7)) & 1;
+  const pr = w.pr || [];
+  for (let i = 0; i + 2 < pr.length; i += 3) { m.PACE[pr[i]] = pr[i + 1]; m.ROOM[pr[i]] = pr[i + 2]; }
+  m.OBS.fill(0); m.SINK.fill(0); m.FIRE.fill(0);
+  const ot = fromB64(w.ot, Int32Array), ov = fromB64(w.ov, Uint8Array), st = fromB64(w.st, Int32Array);
+  for (let i = 0; i < ot.length; i++) { m.OBS[ot[i]] = ov[i]; if (ov[i] === OBS_NEVER) m.FIRE[ot[i]] = 1; }
+  for (let i = 0; i < st.length; i++) m.SINK[st[i]] = MIRE.cap * MIRE.trench;
+  m.obsTick = w.obs ?? -99; m.obsVer = -2; m.obsFw = -2;   // -2: adopt the restored match's counters (obstacleRefresh)
+  m.hotTick = w.hot ?? -99;
+  const hb = fromB64(w.hb, Uint8Array);
+  if (hb.length === m.HOTB.length) m.HOTB.set(hb); else m.hotTick = -99;
 }
 
 /** Rebuilds the field from a save (and re-binds the knots the unit list restored). */
@@ -140,16 +181,36 @@ export function mireLoad(game, h, saved) {
     const tiles = new Int32Array(tb.buffer.slice(tb.byteOffset, tb.byteOffset + tb.byteLength));
     const mass = new Float32Array(db.buffer.slice(db.byteOffset, db.byteOffset + db.byteLength));
     for (let i = 0; i < tiles.length; i++) { const t = tiles[i]; if (t >= 0 && t < N && !m.INACT[t]) { m.D[t] = mass[i]; m.INACT[t] = 1; m.ACT[m.nAct++] = t; } }
-    m.lostAcc = saved.acc || 0;
   }
-  for (const u of game.units.values()) if (u.type === MIRE_TYPE && u.owner === h.civ) {
+  m.lostAcc = saved?.acc || 0;
+  m.killAcc.clear();
+  if (Array.isArray(saved?.ka)) for (const [o, k] of saved.ka) m.killAcc.set(o, k);
+  if (saved?.w) worldLoad(game, m, saved.w);
+  // knots: the saved block -> unit list, in its order (a knot's tile is its block's centre of mass, which may lie in
+  // a neighbouring block, so it cannot be derived); an older save binds by tile
+  if (Array.isArray(saved?.kn)) {
+    for (let i = 0; i + 1 < saved.kn.length; i += 2) { const u = game.units.get(saved.kn[i + 1]); if (u && u.type === MIRE_TYPE) m.knots.set(saved.kn[i], u); }
+    const bound = new Set();
+    for (const u of m.knots.values()) bound.add(u.id);
+    for (const u of game.units.values()) if (u.type === MIRE_TYPE && u.owner === h.civ && !bound.has(u.id)) game.units.delete(u.id);
+  } else for (const u of game.units.values()) if (u.type === MIRE_TYPE && u.owner === h.civ) {
     const kb = blockOf(m, u.tile);
     if (kb >= 0 && u.hp > 0 && !m.knots.has(kb)) m.knots.set(kb, u); else game.units.delete(u.id);
   }
   let total = 0;
   for (let i = 0; i < m.nAct; i++) total += m.D[m.ACT[i]];
-  m.total = total;
+  m.total = typeof saved?.tot === 'number' ? saved.tot : total;
   m.SQ.fill(0); m.SM.fill(0); m.SH.fill(0); m.nHeld = 0; m.seq = 0; m.sends = 0; m.wireTick = -1; m.keyTick = -1;
+}
+
+/** Empties the field and removes its knots (tests and tools: "the wave is cleared by hand"). No kills are credited. */
+export function mireClear(game, h) {
+  const m = h?.m;
+  if (!m) return;
+  for (let i = 0; i < m.nAct; i++) { const t = m.ACT[i]; m.D[t] = 0; m.INACT[t] = 0; m.F[t] = 6; }
+  m.nAct = 0; m.total = 0;
+  for (const u of m.knots.values()) if (game.units.get(u.id) === u) game.units.delete(u.id);
+  m.knots.clear();
 }
 
 // ------------------------------------------------------------------ adding mass
@@ -220,6 +281,7 @@ const isPlayerCiv = (game, o) => { const c = game.civs[o]; return !!c && !c.hord
 /** Obstacle heights, trench sinks and burning ground (on a building / fieldworks change, and every second for fire). */
 function obstacleRefresh(game, h, m) {
   const ver = game.buildingsVer || 0, fw = game.fwVer || 0;
+  if (m.obsVer === -2) { m.obsVer = ver; m.obsFw = fw; }   // restored (worldLoad): the counters are not saved
   if (m.obsVer === ver && m.obsFw === fw && game.tickN - m.obsTick < 10) return;
   m.obsVer = ver; m.obsFw = fw; m.obsTick = game.tickN;
   m.OBS.fill(0); m.SINK.fill(0); m.FIRE.fill(0);

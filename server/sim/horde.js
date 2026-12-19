@@ -268,7 +268,7 @@ export function blightFront(game, home) {
 const b64 = (a) => Buffer.from(a.buffer, a.byteOffset, a.byteLength).toString('base64');
 const fromB64 = (s) => { const buf = Buffer.from(s, 'base64'); const out = new Uint8Array(buf.byteLength); out.set(buf); return out; };
 const TRANSIENT = new Set(['blight', 'blightKey', 'live', 'count', 'wire', 'wireTick', 'wireEcon', 'cells', 'packs', 'fireT', 'fireN', 'fireKey', 'wireT', 'wireAt',
-  'wireVer', 'wireSize', 'slowNow', 'fb', 'm']);
+  'wireVer', 'wireSize', 'fb', 'm']);   // slowNow is saved: it gathers over a half second (slowedStep)
 
 export function serializeHorde(game) {
   const h = game.horde;
@@ -278,7 +278,7 @@ export function serializeHorde(game) {
   const fields = {};
   for (const [k, v] of Object.entries(h.fields)) fields[k] = v instanceof Uint8Array ? b64(v) : Array.isArray(v) ? [...v] : v;
   const out = { ...JSON.parse(JSON.stringify({ ...saved, fields: null })), fields };
-  if (isMire(h)) out.mire = mireSave(h);   // the Mire's field: occupied hexes and their mass
+  if (isMire(h)) out.mire = mireSave(h, game);   // the Mire's field: occupied hexes and their mass
   return out;
 }
 
@@ -304,7 +304,7 @@ export function restoreHorde(game, data) {
   if (!Number.isInteger(h.civ) || !game.civs[h.civ]?.horde) h.civ = game.civs.findIndex((c) => c.horde);
   if (!h.stats.bounty) h.stats.bounty = h.stats.bounty || 0;
   rebuildTransient(game);
-  if (isMire(h)) mireLoad(game, h, mireSaved);
+  if (isMire(h)) { mireLoad(game, h, mireSaved); recount(h); }   // the live count includes the field
 }
 
 /** Derived state (not saved): the corrupted-ground map, the Blight's live units, the shared wire. */
@@ -316,7 +316,7 @@ function rebuildTransient(game) {
   h.count = 0;
   h.cells = new Map();
   h.wire = null; h.wireTick = -1; h.wireEcon = false;
-  h.packs = 0; h.slowNow = []; h.fb = null;
+  h.packs = 0; if (!Array.isArray(h.slowNow)) h.slowNow = []; h.fb = null;
   h.fireT = null; h.fireN = 0; h.fireKey = -1; h.wireT = null; h.wireAt = null; h.wireVer = -1; h.wireSize = -1;
   for (const u of game.units.values()) if (u.owner === h.civ && u.hp > 0 && u.type !== MIRE_TYPE) h.live.set(u.id, u);   // knots: mire.js
   h.m = null;
