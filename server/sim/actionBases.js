@@ -320,7 +320,7 @@ const SNAPPED_TEXT = { road: 'kept off the road', slope: 'moved to level ground'
   trench: 'moved off the trench', pad: 'kept clear of the building pads', forest: 'moved out of the dense forest', mountain: 'moved off the mountain' };
 
 /** Why a build-wheel structure (not a New Base) cannot stand at `point` (a refusal with code), or null. */
-function siteRefusal(game, civ, def, type, point, yaw, pending) {
+export function siteRefusal(game, civ, def, type, point, yaw, pending) {
   const tile = tileAt(point.x, point.z);
   if (tile < 0) return refuse('blocked');
   if (!known(game, civ, tile)) return refuse('hidden');

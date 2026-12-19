@@ -14,6 +14,7 @@
 // (fall back, scatter) is rare and goes through the per-tick routing budget (budgetRoute). No allocation except the goal
 // object of a new manoeuvre.
 import { ACTION_UNITS } from './actionDefinitions.js';
+import { isWater } from './constants.js';
 import { dxBetween, distance, tileAt, trenchPosition, wrapX } from './actionNavigation.js';
 import { budgetRoute, DEFERRED } from './actionOrders.js';
 import { menOf, suppress, suppressionOf } from './actionUpgrades.js';
@@ -40,6 +41,54 @@ export const INFANTRY = {
   shelledProne: 2,         // blasts within the scatter window before a halted, unsuppressed squad goes prone under shellfire
 };
 const P = INFANTRY;
+
+/**
+ * R51 (2026-12-19, user: "have troops passively dig-in by building smaller fox-holes and trenches and by laying down and
+ * sitting towards the game's expected level of engagement"). Every infantry squad that holds still on open ground digs
+ * in by itself: foxholes after `first` seconds (dug 1), then a shallow scrape line joining them after `second` (dug 2).
+ * Each level is cover (actionCombat.cover: `cover[dug]`, never added to other cover, the best one counts), lost the
+ * moment the squad moves. Not in towns, on roads, in rivers or water, in ruins (the rubble is cover already) or in a
+ * trench. The Entrenching Tools line (R49, u.mods.dig) digs faster: its delay replaces `first` (and scales `second`),
+ * and its own damage and suppression cuts (actionUnitUpgrades.dug) stack on top. Under heavy fire (suppressed) the men
+ * keep their heads down and dig no further. The level goes to the client in unit flags bits 22-23 (behaviour.js).
+ *
+ * Expected engagement (`alert`): a halted squad out of contact reads the threat around it every `alertEvery` thinks
+ * and takes the posture for it: prone when it was shelled lately or enemy guns or armour are in sight within `near`,
+ * kneeling in its holes when enemy troops are in sight within `near`, standing at ease otherwise.
+ */
+export const DIG = { first: 20, second: 50, cover: [0, .15, .25], near: 6, shelled: 40, alertEvery: 4 };
+const NEAR = [];
+
+function digIn(game, u, time, supp) {
+  const moving = !!(u.goal || u.vx || u.vz);
+  if (moving || u.inside || u.tile < 0) { u.haltAt = time; if (u.dug) u.dug = 0; return; }
+  u.haltAt ??= time;
+  const w = game.world, t = u.tile;
+  if (game.urban?.[t] || w.road[t] || w.river[t] || w.lake?.[t] || isWater(w.terr[t]) || game.ruins?.has(t) || trenchPosition(game, u, u.owner, .13)) {
+    if (u.dug) u.dug = 0;
+    return;
+  }
+  if (supp >= SUPP_LEVELS[1]) { u.haltAt = Math.min(time, u.haltAt + .5); return; }   // heads down: the digging waits
+  const tools = u.mods?.dig, first = tools?.delay ? Math.min(DIG.first, tools.delay) : DIG.first;
+  const held = time - u.haltAt;
+  const level = held >= first * DIG.second / DIG.first ? 2 : held >= first ? 1 : 0;
+  if (level > (u.dug | 0)) u.dug = level;
+}
+
+/** The posture a halted squad out of contact takes for the fight it expects (DIG above); null: leave it be. */
+function expected(game, u, time) {
+  if (u.shelledAt != null && time - u.shelledAt < DIG.shelled) return POSTURE.PRONE;
+  const civ = game.civs[u.owner];
+  let near = false;
+  for (const v of game.movers.query(u.x, u.z, DIG.near, NEAR)) {
+    if (v.hp <= 0 || !v.isUnit || !game.hostile(u.owner, v.owner) || civ && v.tile >= 0 && !civ.visible[v.tile]) continue;
+    const d = ACTION_UNITS[v.type];
+    if (!d || d.air) continue;
+    if (d.cat === 'artillery' || d.move !== 'infantry') return POSTURE.PRONE;
+    near = true;
+  }
+  return near ? POSTURE.COVER : POSTURE.STAND;
+}
 
 /** Damage multiplier for a squad by posture (applied after cover). Also notes where direct fire came from. */
 export function postureDefence(game, u, indirect, blast, source) {
@@ -89,15 +138,22 @@ function fallBack(game, u, def, p, dist, sideways, until) {
 
 export function infantryThink(game, u, def) {
   if (!(def.men > 1) || def.defensiveOnly || def.cat === 'artillery' && u.deployed) {
+    if (u.dug) u.dug = 0;
     if (u.posture) setPosture(game, u, POSTURE.STAND, 0);
     u.paceMul = undefined;
     return;
   }
   const time = game.time;
   const supp = u.supp ? suppressionOf(u, time) : 0;
+  digIn(game, u, time, supp);   // R51
   const contact = time - (u.lastCombat ?? -99) < P.contact || supp > 0;
   if (!contact && !u.brokenUntil) {
     if (u.goal && lying(u) && (u.posture !== POSTURE.DIVE || u.postureUntil <= time)) { rise(game, u); u.lossAt = null; return; }
+    // R51: halted out of contact, it takes the posture of the fight it expects (re-read every DIG.alertEvery thinks)
+    if (!u.goal && !u.vx && !u.vz && (Math.floor(game.tickN / 5) + u.id) % DIG.alertEvery === 0) {
+      const want = expected(game, u, time);
+      if (want !== POSTURE.STAND) { if (u.posture !== want) u.postureUntil = 0; setPosture(game, u, want, 2.5); }
+    }
     if (u.posture && u.postureUntil <= time) setPosture(game, u, POSTURE.STAND, 0);
     u.paceMul = undefined; u.lossAt = null;
     return;

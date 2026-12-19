@@ -39,6 +39,7 @@ import { forestLevelOf, mapStyleOf, sketchGen } from './sketchMaps.js';
 import { makeUnit } from './unitShape.js';   // Scale Phase 3: one hidden class for every unit
 import { SOA_K } from '../snapBinary.js';
 import { recordStep } from './stepRate.js';   // Round 6: adaptive tick rate
+import { wireLine } from './wireWorks.js';   // R22: barbed wire lines
 import { captureFogBase, fogBaseOf } from './fogBase.js';   // 0.8.1 Halo Wars fog: the match-start map for never-seen ground
 import { lateFields, mutableCounters } from './lateFields.js';   // round 5: one hidden class for the game, nav, civs   // Scale Phase 2, round 5: the snapshot thread's unit table layout
 
@@ -1023,6 +1024,10 @@ export class ActionGame extends Game {
         const points = (Array.isArray(cmd.points) ? cmd.points : []).slice(0, 72).map((v) => this.point(v)).filter(Boolean);
         return points.length >= 2 ? trenchLine(this, civ, points, cmd.reverse === true, cmd.preview === true) : { error: 'Draw a trench line.', code: 'no_line' };
       }
+      case 'wireLine': {   // R22: barbed wire drawn as a line (wireWorks.js)
+        const points = (Array.isArray(cmd.points) ? cmd.points : []).slice(0, 72).map((v) => this.point(v)).filter(Boolean);
+        return points.length >= 2 ? wireLine(this, civ, points, cmd.reverse === true, cmd.preview === true) : { error: 'Draw a wire line.', code: 'no_line' };
+      }
       case 'advance': return advanceBase(this, civ, site);
       case 'research': return startUpgrade(this, civ, cmd.tech, cmd.id || 0);
       case 'cancelResearch': return cancelUpgrade(this, civ, cmd.tech);
@@ -1513,7 +1518,9 @@ export class ActionGame extends Game {
           mi: b.missiles, rp: b.repeat, rg: b.rallyGroup, ra: b.rally ? [round(b.rally.x), round(b.rally.z), b.rallyMode === 'move' ? 0 : 1] : undefined, rc: 0,   // 2026-11-20: no repair buttons (engineers repair automatically)
           ug: b.ug, rs: b.upg ? [b.upg.kind, b.upg.key, b.upg.level, round((1 - b.upg.left / b.upg.total) * 100, 1), b.upg.line | 0] : undefined, qo: b.order?.length ? b.order.slice(0, 20) : undefined,
           // W4 garrison: occupant unit ids in entry order (the first def.firingSlots fire) and the exit rally point
-          gar: garrisonWire(this, b), ge: b.exitRally ? [round(b.exitRally.x), round(b.exitRally.z)] : undefined } : {}) });
+          gar: garrisonWire(this, b), ge: b.exitRally ? [round(b.exitRally.x), round(b.exitRally.z)] : undefined } : {}),
+        // R23: a structural upgrade under way, seen by everyone (the scaffold rises in quarters): 1..4, else omitted
+        bu: p && (p.kind === 'level' || p.kind === 'tier' || p.kind === 'perimeter') ? Math.min(4, 1 + Math.floor((1 - p.left / (p.total || 1)) * 4)) : undefined });
     }
   }
 

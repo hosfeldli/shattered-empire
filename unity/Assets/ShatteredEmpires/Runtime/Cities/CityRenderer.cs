@@ -687,6 +687,8 @@ namespace SE.Runtime.Cities
             cx += (Hash(seed, 6) - 0.5f) * 0.06f; cz += (Hash(seed, 7) - 0.5f) * 0.06f;
             if (b.HasPosition) { cx = b.X; cz = b.Z; parcelScale = 1f; }
             if (b.HasYaw) yaw = b.Yaw;
+            // R22: a wire post is a stretch of a continuous wire run, drawn where the server laid it (CityRenderer.WireRuns.cs)
+            if (b.Type == "wire" && b.HasPosition) { WireRun(b, cx, cz, yaw); return; }
             // a defense near a road stands beside it, never on the carriageway (the barricade excepted)
             if (b.HasPosition) { var side = RoadsidePosition(b, new float2(cx, cz)); cx = side.x; cz = side.y; }
             var district = Districts.At(b.Tile);
@@ -724,7 +726,7 @@ namespace SE.Runtime.Cities
             ctx.Stage = MeshStage(band);
             string stagedKey = b.HasPosition ? StagedKey(b.Type, siteTier) : null;
             if (stagedKey != null) NoteStage(b, stagedKey, ctx.Stage, cx, cz, ctx.GroundY);
-            bool authored = b.HasPosition && AuthoredBase(ctx, b.Type, b.Type == "town" ? 1f + .10f * (siteTier - 1) : 1f, siteTier);
+            bool authored = b.HasPosition && AuthoredBase(ctx, b.Type, b.Type == "town" ? HqTierScale(siteTier) : 1f, siteTier);
             // Authored field defenses (CityRenderer.Defenses.cs): own body, level dressing and tracking head.
             if (!authored && b.HasPosition && AuthoredDefense(ctx, b))
             {
@@ -788,6 +790,8 @@ namespace SE.Runtime.Cities
             if (b.HasPosition && b.City > 0) FacilityIdentity(ctx, b.Type, b.Memory);
             // The authored HQ model gains its tier silhouette here (the recipe HQ grows by itself).
             if (authored && b.Type == "town" && stagedKey == null) HeadquartersTierDressing(ctx, siteTier);
+            // R23: a tier or perimeter project under way stands the headquarters in scaffolding
+            if (b.Type == "town" && b.Upgrading > 0 && b.HasPosition && !b.Memory) UpgradeScaffold(new float2(cx, cz), yaw, .62f, .55f * HqTierScale(siteTier), b.Upgrading, ctx.Civ, 1f);
             // Positioned structures outside a base stand on their own pad with a team ring.
             if (b.HasPosition && b.City <= 0 && ActionRts && !Showcase && b.Id >= 0) FieldStructurePad(b, cx, cz);
             // Modern skyline blocks provide their own roof plant and damaged shell.

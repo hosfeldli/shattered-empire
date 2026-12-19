@@ -18,10 +18,19 @@ namespace SE.Core.World
         public int Revision { get; private set; }
         /// <summary>The civilization's era drives every building's architecture (0 Reclamation .. 4 Advanced Systems).</summary>
         public readonly Dictionary<int, int> CivAge = new Dictionary<int, int>();
+        /// <summary>R23: buildings whose level or tier went up since the last drain (the client flashes them); the reader clears it.</summary>
+        public readonly List<int> Upgraded = new List<int>();
+
+        /// <summary>R23: an upgrade finished: the same building, seen live, a level or tier higher.</summary>
+        void NoteUpgrade(in BuildingRecord prev, in BuildingRecord b)
+        {
+            if (b.Done && prev.Done && !b.Memory && !prev.Memory && b.Owner == prev.Owner && (b.Level > prev.Level || (b.Tier > prev.Tier && b.Type == "town")) && Upgraded.Count < 32)
+                Upgraded.Add(b.Id);
+        }
 
         public void Clear()
         {
-            Buildings.Clear(); Cities.Clear(); visualKey.Clear(); CivAge.Clear();
+            Buildings.Clear(); Cities.Clear(); visualKey.Clear(); CivAge.Clear(); Upgraded.Clear();
             Revision++;
         }
 
@@ -49,6 +58,7 @@ namespace SE.Core.World
                 k = k * 31 + b.Tile;
                 k = k * 31 + (b.Path ?? "").GetHashCode();   // perimeter turret path and HQ centre gun (upgrade visuals)
                 k = k * 31 + b.Gun;
+                k = k * 31 + b.Upgrading;                         // R23: the upgrade scaffold rises in quarters
                 if (b.HasPosition) { k = k * 31 + b.X.GetHashCode(); k = k * 31 + b.Z.GetHashCode(); }
                 if (b.HasYaw) k = k * 31 + b.Yaw.GetHashCode();
                 return k;
@@ -66,7 +76,7 @@ namespace SE.Core.World
                 long key = VisualKey(b);
                 if (!visualKey.TryGetValue(b.Id, out long old) || old != key)
                 {
-                    if (Buildings.TryGetValue(b.Id, out var prev) && prev.Tile != b.Tile) dirtyCells.Add(world.ChunkOf(prev.Tile));
+                    if (Buildings.TryGetValue(b.Id, out var prev)) { if (prev.Tile != b.Tile) dirtyCells.Add(world.ChunkOf(prev.Tile)); else NoteUpgrade(prev, b); }
                     dirtyCells.Add(world.ChunkOf(b.Tile));
                     visualKey[b.Id] = key;
                 }
@@ -110,7 +120,7 @@ namespace SE.Core.World
                     long key = VisualKey(b);
                     if (!visualKey.TryGetValue(b.Id, out long old) || old != key)
                     {
-                        if (Buildings.TryGetValue(b.Id, out var prev) && prev.Tile != b.Tile) dirtyCells.Add(world.ChunkOf(prev.Tile));
+                        if (Buildings.TryGetValue(b.Id, out var prev)) { if (prev.Tile != b.Tile) dirtyCells.Add(world.ChunkOf(prev.Tile)); else NoteUpgrade(prev, b); }
                         dirtyCells.Add(world.ChunkOf(b.Tile));
                         visualKey[b.Id] = key;
                         changed = true;

@@ -213,6 +213,9 @@ namespace SE.Runtime.Cities
                 if (recording != null) foreach (var w in layout.Walls) if (!recording.Contains(w)) recording.Add(w);
             }
             if (kind.Ring > 0 && level >= 2) BlastRing(c, kind.Ring, level, team);
+            // R23: a level badge beside the emplacement, scaffolding while its next level is being built
+            if (!outpost && c.Stage < 2) LevelBadge(c, level, kind.Ring > 0 ? kind.Ring : .2f);
+            if (b.Upgrading > 0 && !b.Memory) UpgradeScaffold(new float2(c.X, c.Z), c.Yaw, kind.Ring > 0 ? kind.Ring * .7f : .2f, kind.Ring > 0 ? .2f : .14f, b.Upgrading, team, 1f);
             if (b.Type == "bunker" && b.Id >= 0) embrasures[b.Id] = new float3(c.X, c.GroundY + EmbrasureHeight, c.Z);
             // per-type silhouette features and team rim (CityRenderer.Facilities.cs, workstream B); a wrecked emplacement keeps only its rim
             if (staged != null && c.Stage >= 2) DefenseRim(c, b, level); else DefenseSignature(c, b, level);

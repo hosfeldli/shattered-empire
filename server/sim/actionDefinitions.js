@@ -55,8 +55,10 @@ export const ACTION_BUILDINGS = {
 // 2026-12-14 (blight-server, docs/balance/BLIGHT_HORDE.md "Two additions"): barbed wire, a cheap field defence that does
 // not block movement (`passable`: ActionGame.registerBuilding leaves it out of the obstacle cells, so nothing paths round
 // it). Blight packs cross it at half speed (hordePacks.wirePace) and wear it down; placed and rotated like the barricade.
-ACTION_BUILDINGS.wire = building('bunker', 'Barbed Wire', 1, 15, 0, 3, { field: true, radius: .26, width: .50, depth: .34, hp: 140, passable: true,
-  desc: 'Coils of barbed wire on pickets. Troops walk through it, but the Blight crosses it at half speed, held in your guns. The swarm slowly tears it down.' });
+// R22 (2026-12-19): wire is drawn as a line (`line`: the wireLine drag tool, wireWorks.js), one post per .6 (15 m) stretch
+// with tank hedgehogs in front; hostile infantry wade through at .4 pace, hostile vehicles grind over it (wireField.js).
+ACTION_BUILDINGS.wire = building('bunker', 'Barbed Wire', 1, 12, 0, 3, { field: true, line: true, radius: .14, width: .60, depth: .20, hp: 140, passable: true,
+  desc: 'Drag a line of barbed wire with tank hedgehogs in front. Enemy infantry wade through it slowly and enemy vehicles grind over it at a crawl, held in your guns; your own troops know the lanes. The Blight crosses it at half speed and slowly tears it down.' });
 for (const [key, def] of Object.entries(ACTION_BUILDINGS)) if (!def.weapon) def.weapon = BUILDING_WEAPON[key];
 // Fortified structures resist small arms and light explosives (actionCombat.structureArmour, 2026-11-17).
 for (const key of ['town', 'barricade', 'city_turret', 'guard_post', 'bunker', 'turret', 'aa_battery', 'artillery_post', 'fort', 'missile_silo'])

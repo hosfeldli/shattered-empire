@@ -122,6 +122,8 @@ namespace SE.Core.Protocol
         public bool HasRally, RallyAttackMove;
         public float RallyX, RallyZ;
         public string Project;
+        /// <summary>R23: a structural upgrade (level, tier, perimeter) under way, seen by everyone (econ <c>bu</c>): 1..4 by quarter of its progress, 0 when none.</summary>
+        public int Upgrading;
         /// <summary>
         /// Own production (W1 scheduler, econ <c>qs</c>): one entry per unit type in queue order. Synthesized from the
         /// legacy <c>q</c>/<c>tr</c>/<c>rp</c> fields for older servers (then <see cref="QueuesFromServer"/> is false and

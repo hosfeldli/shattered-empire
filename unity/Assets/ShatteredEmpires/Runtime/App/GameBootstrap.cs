@@ -1383,6 +1383,17 @@ namespace SE.Runtime.App
                 }
                 city.StageDust.Clear();
             }
+            // R23: an upgrade landing: a flash and settling scaffold dust over the new look
+            if (session.Structures.Upgraded.Count > 0)
+            {
+                foreach (int raisedId in session.Structures.Upgraded)
+                    if (session.Structures.Buildings.TryGetValue(raisedId, out var raisedB) && raisedB.HasPosition)
+                    {
+                        var raisedAt = new float3(world.Grid.NearX(raisedB.X, rts.Focus.x), 0, raisedB.Z);
+                        if (Near(raisedAt, reach)) fx.UpgradeFlash(raisedAt, EffectsRenderer.BuildingRadius(raisedB.Type, .3f), session.CivColor(raisedB.Owner).xyz);
+                    }
+                session.Structures.Upgraded.Clear();
+            }
             // burning buildings and burning wrecks
             fireAt -= Time.unscaledDeltaTime;
             if (fireAt <= 0)
@@ -1432,6 +1443,9 @@ namespace SE.Runtime.App
                         {
                             // a pinned squad (server suppression 2-3, unit flag bits 20-21): rounds kicking up the dirt around it
                             int suppression = (unit.Flags >> 20) & 3;
+                            // R51: a squad dug in leaves its foxholes (EffectsRenderer.Foxholes.cs; stamped once per level and spot)
+                            int dug = SE.Core.Units.UnitFlags.Dug(unit.Flags);
+                            if (dug > 0 && units.TryGetPosition(store, unit.Id, out var hole) && Near(new float3(hole.x, 0, hole.y), 24)) fx.Foxholes(unit.Id, hole, dug, atmosphere.Wet);
                             if (suppression >= 2 && kicks < 12 && units.TryGetPosition(store, unit.Id, out var sq))
                             {
                                 var at = new float3(sq.x, world.GroundHeight(sq.x, sq.y), sq.y);
