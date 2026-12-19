@@ -17,7 +17,35 @@ R24, R31, R42, R30 + R39, R29. Nothing was compiled, tested or run (lane rule); 
 - Verify: `node --test test/fieldworks.test.js`; in Play Mode shell a finished trench line with mortars/artillery and a
   nuke: troops inside take losses, the trench mesh stays intact and never disappears.
 
+## R26: nuke cost +50%, two warheads wipe a tier III base (done)
+- `server/sim/actionDefinitions.js` MISSILE_PROJECT: cost 2160/1710, damage 1500 -> 2250, core 3.2 -> 4.2, radius 7.5 -> 9,
+  structure .82 -> .95, hq .72 -> .85, hardened .7 -> .85 (edge .1 kept: the wider, harder blast already reaches further).
+- Why not the plan's fractions (facility .6, HQ .55): the old .82/.72 already wiped core structures with two hits; the
+  plan's values would have made one warhead *weaker* against buildings, against the user's "50% more damaging". The new
+  shares keep the HQ alive after one (15 %) and kill it after two even if ~70 % was repaired in between; the core now
+  covers the ring parcels (~2) and the perimeter positions (3-3.7), so every base structure takes the full blast.
+- New test (not run): `test/nuke-two-strikes-2026-12-18.test.js` (cost; tier III base with 7 facilities + 6 perimeter
+  pieces: HQ survives one, nothing survives two). Updated expectations in `test/nukes-2026-11-19.test.js` (geometry,
+  falloff at 6/7, HQ ~15 %, rim/outside tanks at 8.6/10.5, outer-ring cities at 6.2/7.8). `docs/balance/NUKE.md` R26 table.
+- Verify: `node --test test/nuke-two-strikes-2026-12-18.test.js test/nukes-2026-11-19.test.js test/ai-operations-2026-11-18.test.js`.
+  The client reads radius/core from defs (no client change).
+
+## R45: strategic missiles hurt friendly and allied forces, except in Blight (done)
+- `server/sim/actionCombat.js`: `strategicFriendlyFire(game)` (scenario !== 'horde'); a module flag `FRIENDLY_FIRE` lets
+  `damageActionTarget` skip its hostility check while `strategicBlast` (now split into `strategicHits`) and `falloutStep`
+  resolve. Friendly kills are not credited to the launcher. `strategicDodge`: AI troops of the launcher and its allies
+  scatter too. `server/sim/actionGame.js`: defs getter `MISSILE_FRIENDLY_FIRE`.
+- AI launch safety: `actionAIOps.pickStrike` already excluded points with own **or allied** units/buildings within
+  radius + 1 (`!game.hostile`), so no change was needed there; with R26 the radius it reads grew to 9.
+- Client `Runtime/Session/Commander.Action.cs`: while aiming a missile, own/allied ground units and structures inside the
+  outer radius are counted (one pass, only in targeting mode); the outer ring pulses magenta and the mode hint reads
+  "Warning: N of your or your allies' units and structures are inside the blast…" (string cached per count).
+- Verify: aim a missile over your own army in a skirmish (ring + hint), launch it, own units die; repeat in Blight (no
+  warning, no friendly damage). Tests: `test/nukes-2026-11-19.test.js`, `test/ai-operations-2026-11-18.test.js`.
+
 ## Release notes
 ### Gameplay
 - Trenches can no longer be destroyed. Shelling, bombs and even nuclear strikes still hurt the troops inside, but the
   works themselves stay put for the rest of the match.
+- Nuclear missiles cost 50% more (2160 materials, 1710 energy) and hit much harder over a wider area: one leaves a headquarters burning on a sliver of health, two leave nothing of even a fully upgraded base.
+- Outside Blight matches, nuclear strikes now hurt your own and allied troops and buildings too. The targeting circle pulses and warns you when friendly forces are inside the blast.

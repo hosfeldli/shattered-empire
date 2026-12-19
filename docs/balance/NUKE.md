@@ -64,3 +64,12 @@ User: "Make the nuclear missile 50% more expensive and 50% more damaging. Two mi
 A flat × 1.5 on the structure shares would have erased the headquarters with one warhead (.72 × 1.5 > 1), so the
 shares were raised only as far as "one leaves the HQ standing, two leave 0 HP on everything". Test:
 `test/nuke-two-strikes-2026-12-18.test.js` (tier III base: HQ, seven ring facilities, six perimeter positions).
+
+## R45 (feedback pass 2026-12-18): friendly fire outside Blight
+
+User: "In everything but the blight game-mode have nuclear missiles do friendly damage as well." Outside `objective:
+'horde'` the blast and the fallout hit every ground unit and structure, the launcher's and its allies' included
+(`strategicFriendlyFire`, actionCombat.js; friendly kills are not credited as kills). AI players scatter from any
+strike that can hurt them, their own and their allies' included. The AI's `pickStrike` already refused a point with own
+or allied units or buildings within radius + 1. The client's targeting circle pulses magenta and the mode hint warns
+when own or allied forces are inside the blast (defs `MISSILE_FRIENDLY_FIRE`, false in Blight).

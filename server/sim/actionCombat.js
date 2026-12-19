@@ -145,8 +145,13 @@ export function structureArmour(target, weapon, kit) {
 }
 
 let BLAST_AIM = 0;   // the unit a resolving blast was aimed at (resolveProjectiles)
+// R45 (feedback 2026-12-18, user: "in everything but the blight game-mode have nuclear missiles do friendly damage as
+// well"): while a strategic blast or its fallout resolves outside a Blight match, own and allied forces are hit too
+let FRIENDLY_FIRE = false;
+/** R45: strategic warheads (and their fallout) hurt everyone, the launcher and its allies included, except in Blight. */
+export const strategicFriendlyFire = (game) => game.scenario !== 'horde';
 export function damageActionTarget(game, target, source, amount, weapon, indirect = false, blast = 0) {
-  if (!alive(target) || !game.hostile(source.owner, target.owner)) return;
+  if (!alive(target) || !(FRIENDLY_FIRE || game.hostile(source.owner, target.owner))) return;
   const d = unitOf(target), profile = WEAPONS[weapon];
   // W4: a blast on a garrisoned structure reaches its occupants, reduced by GARRISON.protection (actionGarrison.js)
   if (!d && blast > 0 && target.garrison?.length) shelterBlast(game, target, source, amount, weapon, blast, damageActionTarget);
@@ -191,7 +196,7 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
     if (target.hp <= 0) {
       game.units.delete(target.id);
       game.civs[target.owner].casualties++;
-      if (game.civs[source.owner]) game.civs[source.owner].kills++;
+      if (game.civs[source.owner] && (!FRIENDLY_FIRE || game.hostile(source.owner, target.owner))) game.civs[source.owner].kills++;
       const unit = game.units.get(source.id);
       if (unit) unit.kills++;
       const dv = deathVariant(d, profile, weapon, blast, damage, target.maxHp, ar);
@@ -335,10 +340,10 @@ function strategicWarned(game, owner, point) {
 
 /** AI players scatter their ground troops out of an inbound strike (at launch, and again at the decision point). */
 function strategicDodge(game, p) {
-  const R = MISSILE_PROJECT.radius, sectors = new Map();
+  const R = MISSILE_PROJECT.radius, sectors = new Map(), ff = strategicFriendlyFire(game);   // R45: own and allied AI troops clear out too
   for (const u of game.units.values()) {
     const civ = game.civs[u.owner];
-    if (!civ || civ.human || civ.horde || u.auto || u.inside || u.owner === p.owner || !game.hostile(p.owner, u.owner)) continue;
+    if (!civ || civ.human || civ.horde || u.auto || u.inside || !ff && (u.owner === p.owner || !game.hostile(p.owner, u.owner))) continue;
     const d = ACTION_UNITS[u.type];
     if (d.air) continue;
     const dx = dxBetween(p.x, u.x), dz = u.z - p.z;
@@ -372,16 +377,19 @@ function falloutStep(game) {
   for (const [key, z] of game.fallout) {
     const [x, zz, until, owner] = z;
     if (game.time >= until) { game.fallout.delete(key); continue; }
-    const fade = (until - game.time) / M.fallout, source = { id: 0, owner, tile: tileAt(x, zz), x, z: zz };
+    const fade = (until - game.time) / M.fallout, source = { id: 0, owner, tile: tileAt(x, zz), x, z: zz }, ff = strategicFriendlyFire(game);
     for (const v of game.targets.query(x, zz, M.falloutRadius, FALLOUT_NEAR)) {
-      if (!v.isUnit || v.inside || unitOf(v)?.air || !alive(v) || !game.hostile(owner, v.owner)) continue;
+      if (!v.isUnit || v.inside || unitOf(v)?.air || !alive(v) || !ff && !game.hostile(owner, v.owner)) continue;   // R45: everyone's troops outside Blight
       if (Math.hypot(dxBetween(x, v.x), v.z - zz) > M.falloutRadius) continue;
+      FRIENDLY_FIRE = ff;
       damageActionTarget(game, v, source, v.maxHp * M.falloutDps * fade, 'fallout', true, 0);
+      FRIENDLY_FIRE = false;
     }
   }
 }
 
 // ---- Strategic blast (2026-11-19, docs/gameplay-overhaul/NUKES.md) ----
+// R45 (2026-12-18): outside Blight matches "hostile" reads "every": own and allied forces in the blast are hit as well.
 // Every hostile ground unit and structure within MISSILE_PROJECT.radius of ground zero (distance to its edge, as for
 // any blast) takes nukeFalloff(d) of the full blast: units MISSILE_PROJECT.damage (then armour, cover, squads man by
 // man with no kill cap), structures a share of their own max HP (structure / hq, so tiers and upgrades never make a
@@ -399,6 +407,11 @@ function strategicBlast(game, aim, source, near) {
   }
   hit.sort((a, b) => a.order - b.order || a.v.id - b.v.id);
   const struck = new Set();
+  FRIENDLY_FIRE = strategicFriendlyFire(game);
+  try { strategicHits(game, hit, source, struck); } finally { FRIENDLY_FIRE = false; }
+}
+function strategicHits(game, hit, source, struck) {
+  const M = MISSILE_PROJECT;
   for (const { v, f } of hit) {
     if (!alive(v) || (v.isUnit ? !game.units.has(v.id) : !game.buildings.has(v.id))) continue;   // gone with its headquarters
     if (v.isUnit) { damageActionTarget(game, v, source, M.damage * f, 'warhead', true, M.radius); continue; }

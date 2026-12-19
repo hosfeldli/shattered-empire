@@ -55,3 +55,18 @@ test('R26: one warhead leaves a tier III headquarters standing; two leave nothin
   const left = baseOf(g, site);
   assert.equal(left.length, 0, `nothing left after the second: ${left.map((b) => `${b.type} ${b.hp}/${b.maxHp}`).join(', ')}`);
 });
+
+// R45 (2026-12-18, user: "in everything but the blight game-mode have nuclear missiles do friendly damage as well")
+test('R45: a warhead hurts the launcher\'s own forces, except in a Blight match', () => {
+  for (const blight of [false, true]) {
+    const { g, silo } = maxTierBase();
+    if (blight) g.scenario = 'horde';
+    const point = { x: silo.x + 12, z: silo.z };
+    const own = g.spawn(g.civs[1], 'tank', { x: point.x + 1, z: point.z }, .1), hp0 = own.hp;
+    g.tick();
+    strike(g, silo, point);
+    if (blight) assert.equal(own.hp, hp0, 'no friendly damage in Blight');
+    else assert.ok(!g.units.has(own.id) || own.hp < hp0, 'the launcher\'s own tank is hit');
+    assert.equal(g.defs.MISSILE_FRIENDLY_FIRE, !blight);
+  }
+});
