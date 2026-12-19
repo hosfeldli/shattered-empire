@@ -651,7 +651,7 @@ namespace SE.Runtime.UI
                 w.Map = Str("map", w.Map);
                 w.Style = Str("style", w.Style);
                 w.MapSize = Str("mapSize", w.MapSize);
-                w.Difficulty = Str("difficulty", w.Difficulty);
+                w.Difficulty = "adaptive";   // 2026-12-19: an older saved setup's difficulty name is ignored
                 w.Objective = Str("objective", w.Objective);
                 w.StartRes = Str("startRes", w.StartRes);
                 w.Seed = (string)o["seed"] ?? "";
@@ -661,7 +661,7 @@ namespace SE.Runtime.UI
                 if (o["ais"] is JArray ais)
                     foreach (var t in ais)
                         if (t is JObject a)
-                            w.Ais.Add(new AiSeatOption { Difficulty = (string)a["difficulty"] ?? w.Difficulty, Personality = (string)a["personality"] ?? "random", Closed = (bool?)a["closed"] ?? false });
+                            w.Ais.Add(new AiSeatOption { Difficulty = "adaptive", Personality = (string)a["personality"] ?? "random", Closed = (bool?)a["closed"] ?? false });
             }
             catch (Exception e) { Debug.LogWarning("Watch AI Match: could not read the saved setup (" + e.Message + ")"); }
         }
@@ -1502,7 +1502,7 @@ namespace SE.Runtime.UI
             {
                 if (host)
                 {
-                    SmallButton("+ AI", () => game.SendLobby(LobbyMessages.AddAi(seat, "normal")), row, "Host: fill this seat with an AI").AddToClassList("se-lobby-host-action");
+                    SmallButton("+ AI", () => game.SendLobby(LobbyMessages.AddAi(seat, "adaptive")), row, "Host: fill this seat with an AI").AddToClassList("se-lobby-host-action");
                     SmallButton("Close", () => game.SendLobby(LobbyMessages.CloseSeat(seat, true)), row,
                         "Host: leave this seat out of the match (uneven sides: 2 v 1, 3 v 2 …)").AddToClassList("se-lobby-host-action");
                 }

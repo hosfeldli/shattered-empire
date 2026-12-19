@@ -42,10 +42,10 @@
               <select id="aiPersonality"><option value="random">Mixed</option><option value="warlord">Warlord</option><option value="merchant">Merchant</option><option value="builder">Builder</option></select></label>
           </div>
           <div class="field"><span>Rival difficulty</span>
-            <div class="seg" id="diffSeg"><button data-diff="easy">Relaxed</button><button data-diff="normal" class="on">Standard</button><button data-diff="hard">Hard</button><button data-diff="expert">Expert</button><button data-diff="brutal">Brutal</button></div>
+            <div class="seg" id="diffSeg"><button data-diff="adaptive" class="on">Adaptive</button></div>
           </div>
-          <details class="difficulty" id="difficultyBox"><summary>What <b id="diffName">Standard</b> rivals do <span class="muted" id="diffFair">(fair play)</span></summary>
-            <input type="hidden" id="aiDifficulty" value="normal">
+          <details class="difficulty" id="difficultyBox"><summary>What <b id="diffName">Adaptive</b> rivals do <span class="muted" id="diffFair">(fair play)</span></summary>
+            <input type="hidden" id="aiDifficulty" value="adaptive">
             <div id="diffInfo" class="diff-info"></div>
             <label class="field inline check"><input type="checkbox" id="fairPlay" checked><span>Fair Play: no economic or research bonuses for any AI</span></label>
             <details><summary>Configure each rival</summary><div id="rivalRows"></div></details>

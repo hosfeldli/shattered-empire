@@ -34,7 +34,7 @@ The design below was approved on 2026-12-18 and is what the server runs: the tab
 | Heavy Weapons | Field Gun, SP Artillery, Mobile Air Defense, Support Truck | Four already. |
 | Airfield | Helicopter, Warthog (`fighter`), Recon Drone, Strike Bomber | Four already. |
 | Advanced Lab | One-way Drone, Autonomous Tank, Strike Swarm, Missile Battery | Four already. |
-| Headquarters | Militia, Scout Buggy (both also at outposts), the base's engineers (automatic, not trained) | **Proposal, implemented:** the headquarters' grid has four rows: Militia, Scout Buggy, Engineers and the Centre Turret. The engineers' three old upgrades (Armoured Vests, Utility Car, Power Tools) become four engineer lines of three levels, bought at the headquarters like any unit line (`unitUpgrade { unit: 'engineer', line }`) and applied to that base's engineers. The centre turret is a structure, not a unit: it keeps its own three levels (High-Explosive Shells, Airburst Fuze, Heavy Gun) in the fourth row. Militia and buggies trained at an outpost use the outpost's own lines. A fourth trainable HQ unit was not added (it would need a model, an AI role and balance work); if the user wants one, a cheap "technical" pickup is the natural fit. |
+| Headquarters | Militia, Scout Buggy (both also at outposts), the base's engineers (automatic, not trained) | **Proposal, implemented:** the headquarters' grid has four rows: Militia, Scout Buggy, Engineers and the Centre Turret. The engineers' three old upgrades (Armoured Vests, Utility Car, Power Tools) become four engineer lines (2026-12-19, the user's decision: the Utility Car line was removed, engineers never drive; Field Fortification replaces it) of three levels, bought at the headquarters like any unit line (`unitUpgrade { unit: 'engineer', line }`) and applied to that base's engineers. The centre turret is a structure, not a unit: it keeps its own three levels (High-Explosive Shells, Airburst Fuze, Heavy Gun) in the fourth row. Militia and buggies trained at an outpost use the outpost's own lines. A fourth trainable HQ unit was not added (it would need a model, an AI role and balance work); if the user wants one, a cheap "technical" pickup is the natural fit. |
 
 ## Data model
 
@@ -132,7 +132,7 @@ For each unit type it fields three or more of, at the building that made most of
 counters it needs (`needs`: the share of infantry, armour, aircraft and structures among the enemy units it has seen;
 the threats to its own units: small arms, anti-tank weapons, artillery, air defence; hidden units; the Blight, which
 weights flame and area fire highest) and buys the next level of the best line (a line already started counts 25% more
-per level, so it finishes lines). Engineers: vests, then power tools, then the car, then smocks, up to the base's tier.
+per level, so it finishes lines). Engineers: vests, then power tools, then field fortification, then smocks, up to the base's tier.
 
 # The lines
 
@@ -353,6 +353,6 @@ Generated from the live definitions (costs are materials/energy; "Mechanics" lis
 | # | Line (kit) | Level I | Level II | Level III | Cost I / II / III (materials/energy) | Mechanics |
 |---|---|---|---|---|---|---|
 | 1 | **Armoured Vests** (armour) | +60% health. | Steady: they stay on the job under fire (they fall back only below half health). | Blast inserts: blast x0.6. | 100/25 · 170/45 · 260/65 | hp steady res{blast} |
-| 2 | **Utility Car** (car) | They drive: pace x1.5 to every job. | Pace x1.8. | Armoured cars: pace x2.1, small arms x0.7. | 100/25 · 170/45 · 260/65 | speed res{small} |
+| 2 | **Field Fortification** (dig) | Trenches dug x1.5 faster. | Trenches x2; repairs keep full pace under fire. | Trenches x2.5; field defences and new bases go up x1.4 faster. | 100/25 · 170/45 · 260/65 | trench underFire fieldBuild |
 | 3 | **Power Tools** (tools) | Build, dig and repair x1.3. | x1.6. | x2. | 100/25 · 170/45 · 260/65 | build |
 | 4 | **Camouflage Smocks** (camo) | Hidden after 6 s still. | Hidden after 4 s. | Hidden after 2 s. | 100/25 · 170/45 · 260/65 | camo{delay} |

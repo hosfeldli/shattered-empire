@@ -662,7 +662,7 @@ namespace SE.Runtime.Military
                 // 2026-11-20 tank pass: both tanks are drawn 25% larger (the server hitbox is unchanged)
                 float sc = vehicleScale * (kind == Kind.Tank || kind == Kind.AutoTank ? TankVisualScale : 1f);
                 attView = view; attPosture = (int)((u.Flags >> 17) & 7);   // hull attitude for the merged LOD (UnitRenderer.Vehicles.cs)
-                if (KitBegin(s, kind, p, sc, body, team, u.Motion.Equipment)) continue;   // upgrade kit; the engineer's utility car (UnitRenderer.UpgradeKit.cs)
+                if (KitBegin(s, kind, p, sc, body, team, u.Motion.Equipment)) continue;   // upgrade kit hook (UnitRenderer.UpgradeKit.cs; never replaces the model since 2026-12-19)
                 if (kind == Kind.Launcher) LauncherStep(s, u.Flags, moving);   // pod and stabilisers (UnitRenderer.Launcher.cs)
                 if (closeVehicle && kind != Kind.Infantry && kind != Kind.Mortar && kind != Kind.Exo && !IsAir(kind))
                 {

@@ -193,10 +193,11 @@ test('refits and veterancy: a unit keeps its experience through a refit', () => 
   void cap;
 });
 
-test('AI difficulty: fair play by default, skill differs, advantages only when disclosed, legacy saves keep theirs', () => {
-  // R9 (2026-12-18): one Adaptive AI replaces the difficulty levels. Every old key is accepted and stored as
-  // 'adaptive'; no AI ever gets a numerical advantage (Fair Play off included); its skill follows its level on the
-  // Adaptive band (civ.aiPlan.adapt.level), not a chosen difficulty. Saves from before profile v2 keep their multipliers.
+test('AI difficulty: one Adaptive AI, no advantages ever, an old save loads as Adaptive', () => {
+  // R9 (2026-12-18): one Adaptive AI replaces the difficulty levels; no AI ever gets a numerical advantage (Fair Play
+  // off included); its skill follows its level on the Adaptive band (civ.aiPlan.adapt.level). 2026-12-19: the lobby
+  // refuses the old names (lobby-controls.test.js); internally a stray key still builds the Adaptive AI, and a save's old
+  // difficulty or legacy profile loads as Adaptive with no multipliers.
   const mk = (difficulty, fairPlay) => new Game({ id: 'd' + difficulty + Math.random(), seed: 5, slots: [{ human: true }, { personality: 'builder', difficulty, fairPlay }], rebels: false });
   for (const d of ['easy', 'normal', 'hard', 'expert', 'brutal', 'adaptive']) {
     const g = mk(d);
@@ -207,11 +208,14 @@ test('AI difficulty: fair play by default, skill differs, advantages only when d
   const at = (level) => aiProfile({ aiPlan: { adapt: { level } } }).skill.level;
   assert.ok(at(3) > at(1), 'skill rises with the adaptive level');
   assert.deepEqual(aiProfile(mk('brutal', false).civs[1]).adv, { econ: 1, research: 1, army: 1 }, 'no advantages even with Fair Play off');
-  // a save from before profile v2 keeps its old multipliers
-  const g = mk('hard'); const snap = serializeGame(g); for (const c of snap.civs) { delete c.diffProfile; if (c.isAI) c.difficulty = 'hard'; }
-  const old = restoreGame(snap);
-  assert.equal(old.civs[1].diffProfile, 'legacy');
-  assert.ok(aiProfile(old.civs[1]).legacy && aiProfile(old.civs[1]).adv.econ > 1);
+  // a save from before profile v2, or one holding an old difficulty or the legacy profile, loads as the Adaptive AI
+  const g = mk('hard');
+  for (const mark of [(c) => { delete c.diffProfile; }, (c) => { c.diffProfile = 'legacy'; }]) {
+    const snap = serializeGame(g); for (const c of snap.civs) { mark(c); if (c.isAI) c.difficulty = 'brutal'; }
+    const old = restoreGame(snap);
+    assert.equal(old.civs[1].difficulty, 'adaptive'); assert.equal(old.civs[1].diffProfile, 'v2');
+    assert.ok(!aiProfile(old.civs[1]).legacy); assert.deepEqual(aiProfile(old.civs[1]).adv, { econ: 1, research: 1, army: 1 });
+  }
   assert.equal(g.civs[0].difficulty, 'adaptive');
 });
 

@@ -75,7 +75,7 @@ test('formats: team layouts with every seat an AI, per-AI difficulty and persona
     assert.equal(m.teamSize, teamSize, format);
     assert.ok(m.slots.every((s) => !s.human && !s.token), format);
   }
-  const { m } = watch({ format: '2v2', difficulty: 'easy', rivals: [{ difficulty: 'brutal', personality: 'warlord' }, { personality: 'builder' }, {}, { difficulty: 'hard', personality: 'random' }] });
+  const { m } = watch({ format: '2v2', difficulty: 'adaptive', rivals: [{ difficulty: 'adaptive', personality: 'warlord' }, { personality: 'builder' }, {}, { personality: 'random' }] });
   assert.deepEqual(m.slots.map((s) => s.difficulty), ['adaptive', 'adaptive', 'adaptive', 'adaptive'], 'R9: every AI is the Adaptive AI');
   assert.equal(m.slots[0].personality, 'warlord');
   assert.equal(m.slots[1].personality, 'builder');
@@ -137,7 +137,9 @@ test('impossible or unknown options are refused with a clear reason', () => {
     [{ ais: 1 }, /between 2 and 12/],
     [{ ais: 40 }, /between 2 and 12/],
     [{ format: '1v1', rivals: [{}, {}, {}] }, /3 AI settings for 2 seats/],
-    [{ format: '1v1', rivals: [{ difficulty: 'godlike' }] }, /AI 1: unknown difficulty "godlike"/],
+    [{ format: '1v1', rivals: [{ difficulty: 'godlike' }] }, /AI 1: Unknown AI difficulty "godlike"/],
+    [{ format: '1v1', rivals: [{ difficulty: 'brutal' }] }, /AI 1: Unknown AI difficulty "brutal"/],   // 2026-12-19: the old names
+    [{ difficulty: 'easy' }, /Unknown AI difficulty "easy": every AI is the Adaptive AI/],
     [{ format: '1v1', rivals: [{}, { personality: 'pacifist' }] }, /AI 2: unknown personality "pacifist"/],
     [{ format: '1v1', rivals: 'all hard' }, /rivals must be a list/],
     [{ difficulty: 'impossible' }, /Unknown AI difficulty/],

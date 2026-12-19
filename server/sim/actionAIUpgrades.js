@@ -22,14 +22,14 @@ export function choosePath(p, observed, other) {
  * centre turret when attacked, outpost tiers and plots, production building levels when rich.
  */
 export function aiUpgrades(game, civ, bases, own, observed, p) {
-  const eager = civ.difficulty === 'brutal' || civ.difficulty === 'expert';
   // the reserve keeps what the field works have saved up (AI_WORKS wallet) out of reach: defenses come first
-  const keep = eager ? { materials: 180, energy: 60 } : { materials: 320, energy: 110 };
+  // (2026-12-19: the Expert / Brutal lower reserve went with the old difficulty names)
+  const keep = { materials: 320, energy: 110 };
   keep.materials += Math.round(p.works?.wallet || 0);
   if (game.time < 600) { keep.materials += 250; keep.energy += 60; }   // the opening goes to the army and the works
   const cmd = (c) => !game.command(civ.id, c).error;
   const mine = [...game.buildings.values()].filter((b) => b.owner === civ.id && b.done);
-  // 1. engineers at the main bases (R49: the engineer lines at the headquarters): vests and power tools first, then the car
+  // 1. engineers at the main bases (R49: the engineer lines at the headquarters): vests and power tools first, then field fortification
   for (const s of bases.slice(0, 2)) {
     const hq = headquarters(game, s);
     if (!hq?.done || hq.upg) continue;
@@ -107,7 +107,7 @@ export function aiUpgrades(game, civ, bases, own, observed, p) {
   return null;
 }
 
-// R49: the engineer lines in the AI's order (vests, power tools, car, smocks)
+// R49: the engineer lines in the AI's order (vests, power tools, field fortification, smocks)
 const ENGINEER_ORDER = [0, 2, 1, 3];
 const ARMOURED = new Set(['wheeled', 'tracked']);
 

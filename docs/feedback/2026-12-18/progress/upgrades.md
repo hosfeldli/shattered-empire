@@ -101,8 +101,8 @@ Materials, or two troopers at level I.
   burn packs and set the ground alight while the rest keep their rifles. Grenades I–III adds more and heavier throws.
 - The Flame Squad is gone: train Rifle Squads with Flamethrowers instead. Saved games turn existing Flame Squads into
   Rifle Squads with flame troopers.
-- Engineers now have four upgrade lines at the headquarters: Armoured Vests, Utility Car, Power Tools and Camouflage
-  Smocks. Each level needs the base at that tier.
+- Engineers now have four upgrade lines at the headquarters: Armoured Vests, Field Fortification, Power Tools and
+  Camouflage Smocks. Each level needs the base at that tier.
 
 ### Blight
 - Flame troopers inside Rifle Squads now hold Blight packs at close range, and the fires they leave still keep the
@@ -120,3 +120,78 @@ Materials, or two troopers at level I.
 - The selection panel shows each unit's four upgrade lines as tiles with level pips beside the unit, so a building
   reads as a 4×4 grid. On the wheel, a unit's upgrades open as one ring.
 - The headquarters panel lists Militia, Scout Buggy, Engineers and the Centre Turret, each with its upgrades on the left.
+
+### Decisions (2026-12-19)
+- Engineers no longer drive: the Utility Car upgrade is gone. Its slot is now Field Fortification: faster trench
+  digging, repairs at full speed under fire, and quicker field defences and new bases at level III.
+- Power Tools now also speed up trench digging, as their description always said.
+- Every AI is the Adaptive AI. The old difficulty names (Relaxed, Standard, Hard, Expert, Brutal) are gone from the
+  lobby and are refused when creating a match. Old saves load with Adaptive AIs and no bonuses.
+- Fire bites harder: troops in burning forest lose 3.5% of their health a second (was 2.5%) and move at half speed.
+  Fire on its own still never takes a unit below 20% health.
+- Burning ground is now a real wall against the Mire: the tar recoils from a fire line, the front pressing into the
+  flames burns away, and only a towering pile can climb over. The wall lasts as long as the fire.
+- Burnt forest grows back 6 minutes sooner: ash, scrub, young trees and full forest again in about 30 minutes.
+
+## Decisions (2026-12-19)
+
+The user's answers to four open questions, implemented on `fb/upgrades`.
+
+### 1. The engineers' Utility Car: removed
+- `server/sim/baseMenuDefs.js`: the `car` line (and `KIT.car`, bit 131072) is gone. Its slot (engineer line 1) is now
+  **Field Fortification** (`works`, kit `KIT.dig`, the spade on the pack): I trenches x1.5; II trenches x2 and repairs
+  keep full pace under fire (`underFire`); III trenches x2.5 and field defences / new bases build x1.4 (`fieldBuild`).
+  Power Tools' text no longer mentions a trailer.
+- `server/sim/actionEngineers.js` `work()`: the trench rate now reads `build` (Power Tools said "dig" but never applied
+  it) and `trench`; repairs skip the under-fire x0.4 with `underFire`; build jobs read `fieldBuild`.
+  `actionUnitUpgrades.js` MUL gains `trench`, `fieldBuild`; `speedMul` keeps `m.speed` (no line sets it now).
+- Client: `UnitRenderer.UpgradeKit.cs` `KitBegin` only records the equipment and always returns false (the buggy with
+  the amber beacon and the tool trailer are deleted, `KitUtilityCar` removed), so an engineer is never drawn as a car
+  even if an old save or server sets bit 131072. `Hud.BaseMenu.cs` icon: `works` → cover; `FieldGuide.cs` text.
+- Old saves: `persist.js` already restamps every engineer from its HQ's `b.ug.engineer` on load, so car levels become
+  Field Fortification levels; nothing reads `speed` from a save.
+- Docs: `docs/balance/UPGRADES.md` engineer table and AI order. Test: `base-menu-rework-2026-11-20.test.js`.
+
+### 2. Old difficulty names: removed
+- `server/matches.js`: `AI_DIFFICULTIES = ['adaptive']` and `checkDifficulty()`: match creation (every mode, the shared
+  `difficulty` and each `rivals[i].difficulty`), Watch AI Match, `addAi` and `aiDifficulty` refuse any other value with
+  `Unknown AI difficulty "<x>": every AI is the Adaptive AI (difficulty "adaptive")`. A blank value counts as absent.
+  A parked match restored from storage stores its AI seats as `adaptive`.
+- `server/sim/constants.js`: `DIFFICULTY_LEGACY` deleted; `aiProfile` never returns an advantage (`adv` is always
+  `NO_ADVANTAGE`, `legacy` false). `persist.js`: a loaded AI civ is always `difficulty 'adaptive'`, `diffProfile 'v2'`
+  (an old save no longer turns into a "legacy" AI with multipliers, and it cannot crash on an old key).
+  `game.js` `makeCiv` always stores `'adaptive'` (internal callers, tools and old slot defs still pass old keys: they
+  build the Adaptive AI).
+- Old-key branches removed: `actionAIUpgrades.js` (Expert/Brutal's lower upgrade reserve), `missiles.js` (Brutal's
+  nuclear strikes on human cities: now never). No edits to `actionAIAdaptive.js` / `actionAIOps.js`. The per-tier table
+  keys (`AI_TIER_KEYS`, easy..brutal) stay: they index the Adaptive band's internal tables, not a player choice.
+- Clients: Unity `GameBootstrap.cs` always sends `"adaptive"` (an older saved setup's names are ignored),
+  `MainMenu.cs` Watch setup load and the lobby's "+ AI" (was `"normal"`). The legacy web client (`client/`) shows one
+  Adaptive choice, drops the per-rival difficulty select, the tutorial sends `adaptive`.
+- Tests: `lobby-controls` (old names refused in create, rivals, addAi, aiDifficulty), `observe-setup`, `overhaul`
+  (old saves load as Adaptive with no multipliers), `missiles` (never a human city), `telemetry` fixture.
+
+### 3. Fire: keep the 20 % floor, bite harder, a wall against the Mire
+- `server/sim/wildfire.js` `FIRE`: troop damage in a burning hex 2.5 % → **3.5 % max HP/s**, the floor stays at 20 %
+  (fire alone never kills); pace in a burning hex x0.6 → **x0.5**.
+- `server/sim/mire.js`: burning ground (`game.fireMask` and the Blight's own blaze rows) is `OBS_FIRE` (9 layers: only a
+  pile of 9 of the 10 layers can climb it; before it was `OBS_NEVER`, an absolute wall with no cost to the mass).
+  `pushInto`: when the front (flow, its side lobes or pressure spill) presses into a burning hex, `MIRE.scorch` (35 %) of
+  what pushes burns instead (kills credited to nobody, like fire). Mass inside a burning hex dies faster
+  (`MIRE.fire` .3 → .45 a second, `fireFlat` 3 → 4). No new state, no allocation: one byte read per push. The wall lasts
+  only while the hex burns (the wildfire burns out in ~40–60 s, a flamer's row in 6–9 s). A save's fire hexes (255)
+  read back as `OBS_FIRE`.
+- Probe (scratch, not committed): 6,000 creatures poured inside a ring of burning hexes on a lane map: none got past the
+  ring in 30 s and the mass pressing on it burned down to 23; without the fire 5,557 were beyond the ring at 30 s.
+- Client: `mireWire` meta bit 7 (128) marks tar beside a burning hex (6 byte reads per sent hex, 1.25 Hz). Unity
+  `MireField.Scorched`, `MireBodies`: those bodies flinch back from the flames against the flow in jerks, writhe and glow
+  hotter (ember 1.4). The slick shader reads only bit 3, so it is unaffected. No steam effect (it would need a new
+  pooled emitter; skipped).
+
+### 4. Burnt forest regrowth: 6 minutes faster (~30 min)
+- `server/sim/wildfire.js` `FIRE.ash / scrub / young`: 60 / 150 / 270 → **50 / 125 / 225** s x `RECOVERY_SCALE` 8, so
+  ash lasts 6:40, scrub until 16:40, young forest until **30:00**, when the dense canopy returns (was 8 / 20 / 36 min).
+  Felled-but-unburnt timber (starts as scrub) shortens in step. A burning hex's record is kept as before.
+- Client: no change needed. The terrain draws the stage the server sends (`bn` rows → `TerrainRenderer.SetGrowth`,
+  `ChunkMeshJob` gStage 1–3); it keeps no stage timers of its own (`EffectsRenderer.RecoveryScale` covers craters,
+  wrecks, rubble and tracks, not regrowth). `fire.md` (the fire lane's file) still quotes 36 min: superseded by this.

@@ -10,7 +10,7 @@
 // at their levels, and the kit bits the client draws: unit record extra[7]). A completed level restamps the living units
 // that building made. The mechanics hook into combat (actionCombat: fireMul, afterFire, incoming, blastRadius, salvoExtra,
 // rofMul, suppressMul, afterHit, the range bonus, coax and ATGM secondaries), sight (actionGame.sees / revealSource:
-// camouflage and detection), movement (speedMul: terrain, sprint, the engineers' car), squads (actionUpgrades crew),
+// camouflage and detection), movement (speedMul: terrain, sprint), squads (actionUpgrades crew),
 // aircraft fuel (actionAir.maxFuel) and this module's upgradeStep (passives and the scanning secondaries).
 import { ACTION_BUILDINGS, ACTION_UNITS, BUILDING_LEVEL, CENTRE_TURRET, PERIMETER_COST, PERIMETER_PATHS, PERIMETER_TIME,
   TIERS, trainsAt } from './actionDefinitions.js';
@@ -154,7 +154,7 @@ export function researchStep(game, civ, b, dt) {
 // ---- unit stamps -----------------------------------------------------------------------------------------------
 
 // how two lines' values for one key combine (a unit's lines are designed with distinct keys; this keeps a clash sane)
-const MUL = new Set(['rof', 'hp', 'speed', 'fuel', 'setup', 'minRange', 'supp', 'suppOut', 'blast', 'build']);
+const MUL = new Set(['rof', 'hp', 'speed', 'fuel', 'setup', 'minRange', 'supp', 'suppOut', 'blast', 'build', 'trench', 'fieldBuild']);
 const ADD = new Set(['range', 'vision', 'extra']);
 const FACTORS = new Set(['res', 'vs', 'terr']);
 const SKIP = new Set(['tier', 'cost', 'time', 'd']);
@@ -489,7 +489,7 @@ export function detectRadius(source) {
 /** Extra vision from the unit's lines. */
 export const visionBonus = (source) => source.isUnit && source.mods?.vision || 0;
 
-/** Ground pace multiplier: the engineers' car, a sprint, and the terrain lines (forest, hills, marsh). */
+/** Ground pace multiplier: a sprint and the terrain lines (forest, hills, marsh); m.speed if a line ever sets it again. */
 export function speedMul(game, u) {
   const m = u.mods;
   if (!m) return 1;
