@@ -40,7 +40,7 @@ namespace SE.Runtime.App
                 case "s":
                     if (m.Raw?["horde"] is JObject h)
                     {
-                        if (session.World != null && session.World.Ready) hordeState.Mire.Ensure(session.World.Grid);   // the Mire's field is sized per map
+                        if (session?.World != null && session.World.Ready) hordeState.Mire.Ensure(session.World.Grid);   // the Mire's field is sized per map
                         hordeState.Apply(h, time);
                     }
                     break;
