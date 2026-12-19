@@ -6,6 +6,7 @@ Shader "SE/Water"
     {
         _Horizon ("Ocean beyond map boundary", Float) = 0
         _OceanBounds ("Playable columns, rows, wrapping", Vector) = (64, 64, 0, 0)
+        _RiverFar ("Chunk drawn over the coarse ground LOD", Float) = 0
     }
     SubShader
     {
@@ -26,10 +27,13 @@ Shader "SE/Water"
             CBUFFER_START(UnityPerMaterial)
                 float _Horizon;
                 float4 _OceanBounds;
+                float _RiverFar;
             CBUFFER_END
             float _SE_Rain;
 
-            struct Attributes { float3 positionOS : POSITION; half4 color : COLOR; };
+            // uv0 (ChunkMeshJob.RiverLift): r a river ribbon vertex's lift over the coarse ground LOD (0..RiverLiftRange);
+            // on a bank vertex gb its outward direction (Unity xz, packed 0..1) and a the ribbon's half width (0...4)
+            struct Attributes { float3 positionOS : POSITION; half4 color : COLOR; float4 lift : TEXCOORD0; };
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
@@ -40,7 +44,19 @@ Shader "SE/Water"
             Varyings vert(Attributes v)
             {
                 Varyings o;
-                o.positionWS = TransformObjectToWorld(v.positionOS);
+                // G2 (2026-12-18): the coarse ground LOD has no carved channel and stood over the ribbon, leaving one
+                // pale dash per hex; over the coarse LOD the ribbon rises by its packed lift and stays one unbroken line
+                float3 positionOS = v.positionOS;
+                positionOS.y += v.lift.r * .6 * _RiverFar;
+                // far away a ribbon keeps at least ~3 px of width (a sub-pixel stream would rasterise as dashes too)
+                if (v.lift.a > .001)
+                {
+                    float halfWidth = v.lift.a * .4;
+                    float minimum = SE_ViewDistance(TransformObjectToWorld(positionOS)) * .0016;
+                    float2 outward = normalize(v.lift.gb * 2.0 - 1.0 + 1e-5);
+                    positionOS.xz += outward * max(0.0, minimum - halfWidth);
+                }
+                o.positionWS = TransformObjectToWorld(positionOS);
                 o.positionCS = TransformWorldToHClip(o.positionWS);
                 o.color = v.color;
                 o.fogCoord = ComputeFogFactor(o.positionCS.z);

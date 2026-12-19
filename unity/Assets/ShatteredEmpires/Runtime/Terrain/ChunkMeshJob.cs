@@ -310,6 +310,39 @@ namespace SE.Runtime.Landscape
         float ChannelWidth(int tile) => (GeoFlags[tile] & 1) != 0
             ? math.min(.33f, .13f + (math.max(1, Geo[tile * 6 + 4] >> 4) - 1) * .05f) : .04f;
 
+        /// <summary>
+        /// G2 (2026-12-18, dotted-river.jpg): the coarse LOD's ground at (x, z), the plane through hex t's centre and the two
+        /// corners of the sector holding the point, exactly as the Lo mesh triangulates it. It ignores the carved channel,
+        /// so far away it stands over a river ribbon laid on the detailed ground and hid all of it but a dash per hex.
+        /// </summary>
+        float CoarseHeight(in TerrainView v, float x, float z)
+        {
+            int t = HexMath.TileAt(x, z, W, H, WrapFlag != 0);
+            if (t < 0 || Known[t] == 0) return float.MinValue;
+            float dx = HexMath.DxWrap(HexMath.CenterX(t, W), x, Period, WrapFlag != 0), dz = z - HexMath.CenterZ(t, W);
+            TerrainView.LocateSector(dx, dz, out int k, out float u, out float w);
+            return Height[t] * (1 - u - w) + v.CornerHeight(t, k) * u + v.CornerHeight(t, (k + 1) % 6) * w;
+        }
+
+        /// <summary>
+        /// How far a river ribbon vertex at (x, z) and height y must rise to clear the coarse LOD ground, packed for the
+        /// water shader (TexCoord0.r, 0..RiverLiftRange): Water.shader lifts it by that much where the coarse LOD is drawn.
+        /// A bank vertex also carries its outward direction (Unity xz, g and b as 0..1) and the ribbon's half width there
+        /// (a, over 0...4; 0 marks the middle line), so the shader can hold a far ribbon at least a few pixels wide: a stream
+        /// narrower than a pixel otherwise breaks into dashes under rasterisation alone.
+        /// </summary>
+        Color32 RiverLift(in TerrainView v, float x, float z, float y, float2 outward = default)
+        {
+            float lift = math.clamp(CoarseHeight(v, x, z) + .014f - y, 0f, RiverLiftRange);
+            float halfWidth = math.length(outward);
+            var dir = halfWidth > 1e-5f ? outward / halfWidth * .5f + .5f : new float2(.5f, .5f);
+            return new Color32((byte)math.round(lift / RiverLiftRange * 255f), (byte)math.round(dir.x * 255f), (byte)math.round(dir.y * 255f),
+                (byte)math.round(math.saturate(halfWidth / .4f) * 255f));
+        }
+
+        /// <summary>The largest far-LOD lift a river vertex can carry (Water.shader _RiverLiftRange must match).</summary>
+        const float RiverLiftRange = .6f;
+
         /// <summary>Whether (x, z) lies on (or at the wet margin of) river hex i's channel: no trees or plants there.</summary>
         bool OnChannel(int i, float x, float z)
         {
@@ -752,9 +785,11 @@ namespace SE.Runtime.Landscape
                             float standingLevel = waterTile >= 0 ? WaterLevelFor(waterTile) : TerrainView.NoWater;
                             coveredByLake[s] = (byte)(standingLevel > v.GroundHeight(px, pz) + .003f ? 1 : 0);
                             if (waterTile >= 0 && Water[waterTile] > -1e8f) y = math.max(y, Water[waterTile] + .001f);
-                            wv[vw++] = new TerrainVertex { Position = new float3(px - side.x - OriginX, y, -(pz - side.y)), Normal = new float3(0, 1, 0), Color = bank };
-                            wv[vw++] = new TerrainVertex { Position = new float3(px - OriginX, y, -pz), Normal = new float3(0, 1, 0), Color = mid };
-                            wv[vw++] = new TerrainVertex { Position = new float3(px + side.x - OriginX, y, -(pz + side.y)), Normal = new float3(0, 1, 0), Color = bank };
+                            // G2: each vertex also carries its lift over the coarse LOD ground (Biome slot, which water ignores
+                            // otherwise), so the ribbon stays one unbroken line when the chunk draws its Lo mesh
+                            wv[vw++] = new TerrainVertex { Position = new float3(px - side.x - OriginX, y, -(pz - side.y)), Normal = new float3(0, 1, 0), Color = bank, Biome = RiverLift(v, px - side.x, pz - side.y, y, new float2(-side.x, side.y)) };
+                            wv[vw++] = new TerrainVertex { Position = new float3(px - OriginX, y, -pz), Normal = new float3(0, 1, 0), Color = mid, Biome = RiverLift(v, px, pz, y) };
+                            wv[vw++] = new TerrainVertex { Position = new float3(px + side.x - OriginX, y, -(pz + side.y)), Normal = new float3(0, 1, 0), Color = bank, Biome = RiverLift(v, px + side.x, pz + side.y, y, new float2(side.x, -side.y)) };
                             // The river has a wet earthen margin, sampled on the same
                             // ground as the landscape rather than a floating decorative plate.
                             for (int shoreSide = -1; shoreSide <= 1; shoreSide += 2)
