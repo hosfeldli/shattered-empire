@@ -95,8 +95,8 @@ namespace SE.Runtime.Effects
                 at.y = GroundAt != null ? GroundAt(at.x, at.z) : p.y;
                 float s = (.12f + R() * .16f) * (.55f + .45f * level);
                 // the tongue climbs the trees (a crown fire at full blaze), a glowing bed under it
-                Emit(at + new float3(0, s * .2f, 0), new float3(Wind.x * .05f, .18f + R() * .12f, Wind.z * .05f), s, s * .5f, .45f + R() * .35f,
-                    FlameCore, FlameHot, .8f, true, .4f, .6f, .05f, Flame);
+                EmitFlipbook(at + new float3(0, s * .2f, 0), new float3(Wind.x * .05f, .18f + R() * .12f, Wind.z * .05f), s, s * .5f, .45f + R() * .35f,
+                    FlameCore, FlameHot, .85f, .4f, .6f, .05f);
                 Emit(at + new float3(0, .02f, 0), new float3(Wind.x * .02f, .03f, Wind.z * .02f), s * .9f, s * .3f, .35f + R() * .2f, FlameHot, FlameDeep, .45f, true, 1.4f, .8f, .01f);
                 spent += 2;
             }
@@ -123,8 +123,9 @@ namespace SE.Runtime.Effects
             p.y = GroundOr(p);
             float g = R() * .06f;
             var at = p + new float3((R() - .5f) * 1.1f, .45f + R() * .2f, (R() - .5f) * 1.1f);
+            // R6: the column's foot is lit from below by the fire (a warm, dark brown), cooling to grey as it rises
             Emit(at, Wind * (.18f + R() * .1f) + new float3(0, .38f + R() * .2f * level, 0), .35f + .25f * level, 1.6f + level * 1.4f, 6f + R() * 4f,
-                new float3(.13f + g, .12f + g, .11f + g), new float3(.40f + g, .39f + g, .37f + g), .30f + .18f * level, false, 0, .35f, .14f);
+                new float3(.30f + g, .17f + g, .09f + g), new float3(.40f + g, .39f + g, .37f + g), .30f + .18f * level, false, 0, .35f, .14f);
         }
 
         void PlaceFireLight(int slot, float3 p, float level)

@@ -206,7 +206,7 @@ namespace SE.Runtime.Effects
             if (life <= 0f) return;
             // smoke: a lit, non-additive puff with buoyancy (or none); the shader gives it wind shear, eddies and fading lift
             bool smoke = kind == Puff && !additive && rise >= 0 && !bounce;
-            float flags = (stretchWithVelocity ? 1 : 0) + (bounce ? 2 : 0) + (smoke ? 4 : 0);
+            float flags = (stretchWithVelocity ? 1 : 0) + (bounce ? 2 : 0) + (smoke ? 4 : 0) + (emitFlipbook && kind == Flame ? 8 : 0);   // 8: R6 flipbook flame
             float born = fxClock + emitDelay;   // a delayed particle stays invisible until its birth (the shader skips negative ages)
             var g = new ParticleGpu
             {

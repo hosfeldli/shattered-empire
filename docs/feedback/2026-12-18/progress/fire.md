@@ -94,3 +94,17 @@ long as they keep using `flameCone`.
   hexes. `test/destruction-healing.test.js` reads the constants, so it should pass unchanged.
 - Verify: shell an area, leave, come back ~10 min later: craters, scorch, wrecks and rubble still there; rubble piles
   at destroyed buildings; fallen trunks where shells hit forest.
+
+## R6 Better flames and smoke: done (client), partial against the plan's art route
+- `EffectsRenderer.FlameAtlas.cs` (new): an 8 x 8 looping flame flipbook (48 px frames, 5-octave 4D simplex noise looped
+  in time), baked once in C# on the first fire and bound as `_SE_FlameAtlas`. **Not** the plan's Blender smoke-sim
+  render: a procedural bake needs no asset step; a rendered atlas can replace it later with the same layout (r heat,
+  a alpha). Flame particles opt in with `EmitFlipbook` (particle flag 8).
+- `Billboard.shader`: flipbook flame branch (two frames blended, per-particle rate/phase, same heat colour ramp, root
+  glow, soft-particle depth fade); the smoke flag test now ignores flag 8.
+- Used by: forest fires (`EffectsRenderer.Wildfire.cs`), burning ground (`BurningGround`), and the flamethrower jet
+  (`FlamerJet`: flipbook licks where the stream lands, ember sparks thrown off it, a heat-shimmer distortion over it).
+  The R47 rifle-squad flamethrowers go through the same `FlamerJet` / flame events, so they get this automatically.
+- Smoke: wildfire columns rise tall and lean downwind with a warm, fire-lit foot cooling to grey.
+- Verify: flamethrower squad firing (Play Mode close-up), burning ground, a forest fire at near and far zoom;
+  check no square frame edges in the flipbook and that flames sit softly on the ground (soft particles on).

@@ -40,6 +40,14 @@ namespace SE.Runtime.Effects
                     var v = (dir + side * lateral) * speed * (.7f + R() * .35f) + new float3(0, .05f + R() * .1f, 0);
                     Emit(from + dir * .04f, v, .03f + R() * .02f, len * (.09f + .07f * R()), .42f + R() * .18f, FlameHot, FlameDeep, .75f, true, 1.6f, 2.6f, .06f);   // round, rolling fireballs (the tall Flame tongue read as spikes at this size)
                 }
+                // R6: sparks thrown off the stream, and the end of the cone licking up as flipbook fire where it lands
+                if (R() < .6f)
+                {
+                    var sp = from + dir * len * (.2f + R() * .7f);
+                    Emit(sp, (dir + side * (R() - .5f) * spread) * speed * .25f + new float3(0, .4f + R() * .5f, 0), .004f, 0, .6f + R() * .7f,
+                        new float3(1f, .75f, .3f), new float3(.9f, .3f, .06f), 1f, true, 2.5f, .7f, -.2f, Streak, default, true);
+                }
+                if (k % 2 == 1) { emitDelay = seconds * k / pulses + .35f; EmitFlipbook(to + side * (R() - .5f) * len * spread * .8f, new float3(Wind.x * .05f, .12f, Wind.z * .05f), .05f + R() * .04f, .02f, .35f + R() * .2f, FlameCore, FlameHot, .8f, .6f, .5f, .03f); emitDelay = seconds * k / pulses; }
                 // a hot glow puff at the nozzle
                 Emit(from, dir * .2f, .045f, .03f, .12f, FlameCore, FlameHot, .55f, true, 2f, 1f, 0);
                 // burning fuel dripping out of the stream
@@ -58,6 +66,8 @@ namespace SE.Runtime.Effects
                 }
             }
             emitDelay = 0;
+            // R6: the air over the stream shimmers with heat
+            Distortion(math.lerp(from, to, .55f) + new float3(0, .08f, 0), len * .45f, seconds + .3f, .3f);
         }
 
         /// <summary>A patch of ground catching fire: a flare and a scorch mark (the burning itself is <see cref="BurningGround"/>).</summary>
@@ -89,13 +99,15 @@ namespace SE.Runtime.Effects
                 float s = (.035f + R() * .035f) * (.6f + .4f * strength);
                 // a glowing base and a licking tongue above it
                 Emit(at + new float3(0, s * .4f, 0), new float3(Wind.x * .03f, .05f, Wind.z * .03f), s * 1.3f, s * .8f, .3f + R() * .2f, FlameHot, FlameDeep, .5f, true, 1.2f, .8f, .02f);
-                Emit(at, new float3(Wind.x * .04f, .1f + R() * .08f, Wind.z * .04f), s, -.01f, .28f + R() * .25f, FlameCore, FlameHot, .7f, true, .2f, .5f, .02f, Flame);
+                EmitFlipbook(at, new float3(Wind.x * .04f, .1f + R() * .08f, Wind.z * .04f), s * 1.25f, -.01f, .32f + R() * .25f, FlameCore, FlameHot, .75f, .2f, .5f, .02f);   // R6 flipbook tongue
             }
             if (R() < .5f * strength)
             {
                 var ev = new float3(R() - .5f, 1f + R(), R() - .5f) * .25f;
                 Emit(new float3(p.x, y + .03f, p.z), ev, .003f, 0, 1f + R(), new float3(1f, .6f, .2f), new float3(.8f, .2f, .05f), 1f, true, 2f, .3f, .2f, Streak, default, true);
             }
+            // R6: heat shimmer over a strong patch
+            if (strength > .5f && R() < .06f) Distortion(new float3(p.x, y + .2f, p.z), radius * 1.2f, .5f, .25f * strength);
             if (R() < .35f * strength)
             {
                 float g = R() * .05f;
