@@ -2,6 +2,9 @@
 
 Items: R7, R8, R21, R56 (PLAN.md Workstream K, including "Decision 2026-12-18: the Mire"). Branch `fb/blight`.
 
+Status: R7, R8, R21, R56 done (server field, client slick and creatures, interactions, modes pass); verification by
+the lead pending (no tests, sims, Unity compiles or Play Mode were run in this lane, as the brief says).
+
 ## Step 1: server density field and snapshot (R7, R8, R21, R56; server side) - done
 
 **What changed**
@@ -21,11 +24,11 @@ Items: R7, R8, R21, R56 (PLAN.md Workstream K, including "Decision 2026-12-18: t
   knot's kill cap per burst grows with the mass's thickness (`u.thick`, `hordePacks.packKillCap`).
 - Blasts act on the field directly (`mireBlast`, one call in `actionCombat.resolveProjectiles`; knots are skipped in
   the blast's target loop): a share of every hex in reach dies, survivors at the core are thrown into the ring (a hole,
-  event `{k:'horde', o:'throw', r, d: killed, n: thrown}`).
+  event `{k:'horde', o:'throw', r, d: killed, f: thrown}`).
 - Contact: units standing in mass take `min(D, slots) x dps`; a moving tracked hull crushes thin mass; a hex over
   `MIRE.swallow` pins a vehicle (`pinnedUntil`) and slows (`paceMul`) whoever wades; structures take damage from mass on
   them and from the pile striking them (`HIT`). Infantry killed still raise "risings", which pour into the field.
-- Fire: burning ground (the Blight blaze rows `h.fireT`, plus `game.burningTiles()` when the fire lane provides it)
+- Fire: burning ground (the Blight blaze rows `h.fireT`, plus the fire lane's `game.fireMask` when present)
   kills `MIRE.fire` of a hex a second and is never entered (the mass parts round a fire line).
 - Waves: `horde.js` keeps the modes, waves, difficulties, lanes and payouts; with the Mire a wave is
   `wavePoints x multipliers x MIRE.perPoint` creatures (x1.35 on the old boss waves: "a surge"), poured out of the
@@ -45,3 +48,85 @@ are built while the field has mass and cover its hexes).
 **Verify:** `node tools/mire-bench.mjs` (added in a later step) at 10k / 50k / 100k: horde step <= 4 ms p95, `mf`
 <= 32 KB/s; `test/horde-mode.test.js`, `test/horde-packs.test.js` with `SE_BLIGHT_LEGACY=1` should pass unchanged (they
 test the creature roster); without it they will need Mire versions (not written: no tests this pass).
+
+- Per-unit snapshot traffic (noted as the brief asks): the knots are ordinary units in the snapshot, at most 900 (only
+  in the hot area round the players, one per 2x2 block). That is what lets combat, fog, attack orders and the AI work
+  unchanged; the bodies themselves never go on the wire.
+- Fix (step 2 commit): a joining viewer's horde block is no longer cached for the tick (the other viewers would have
+  lost that tick's field delta).
+
+## Step 2: client slick and creatures (R7, R8, R56; client side) - done
+
+- `Runtime/Horde/MireField.cs`: decodes `mf` / `mk` (sequence-checked; a gap waits for the next keyframe), keeps the
+  previous and current target and blends them over the send interval (CPU arrays for the bodies, two RGBA32 textures
+  for the slick); `mfc` constants. Parsed in `HordeState.Apply` (`HordeState.Mire`, `IsMire`).
+- `Runtime/Horde/MireSurface.cs` + `Resources/Shaders/MireSlick.shader`: one tar underlay where a hex's mass is over
+  the fuse threshold: 8x8-hex chunks of a terrain-hugging grid (built lazily, 2 a frame), lifted by the field in the
+  vertex shader (thickness, piles, climbing structures, heave), noisy merging edge, glossy black with ember seams;
+  frustum culled, wrap-aware, shadows off on Low.
+- `tools/blender/build_mire.py` -> `Resources/Models/Mire0.bytes` (~1,900 tris), `Mire1.bytes` (~300), and vertex
+  animation textures `MireVat0/1.bytes` (clips run, wade, climb, rise, slump, thrown; 16 frames each). The creature:
+  ~1 m at the shoulder, 1.4 m long, hunched tar body, four clawed limbs, seven back spines, ember cracks and eye slits,
+  four belly drips (headless preview renders checked against the 1_creature mockup).
+- `Runtime/Horde/MireBodies.cs` + `Resources/Shaders/MireCreature.shader`: bodies invented from the field with stable
+  hash IDs (hex x 64 + slot): thin hexes run free over the ground, thick ones wade half submerged (diving under and
+  resurfacing as they stream along the flow), piles / structures are climbed, burning ground scatters them; new bodies
+  rise out of the slick and lost ones slump into it when a hex's count changes; shells throw bodies through the air
+  ('throw' events). Three levels by on-screen size (model, low model, impostor quad with an analytic silhouette), each
+  one procedural instanced draw (HordeBatch), budgets per level (Low 600 / 8k, Medium 1.2k / 14k, High 2k / 20k,
+  impostors 60k), the per-hex work a Burst job; no per-frame allocation, no per-creature objects.
+- `GameBootstrap.Horde.cs`: create / update / draw / dispose, 'throw' events, the wave cues. `HordeRenderer.cs`: one
+  line, the knots (type `blight_mire`) are skipped (the field draws them).
+- Bench: `HordeBench.Mire(10000|50000|100000, "flow"|"pile"|"blast")` in the client (synthetic field at 2.5 Hz through
+  the real MireField / MireSurface / MireBodies; `Measure` / `Result` report frame time, GPU, mire CPU, bodies per
+  level, slick chunks, GC) and `node tools/mire-bench.mjs --bodies 100000` on the server (horde step, tick, field bytes
+  a second, keyframe size, snapshot sizes, knots).
+
+## Step 3: world interactions (R21) - done (server in step 1, visuals in step 2), with two partials
+
+- Done: obstacles flowed round; wire / hedgehogs / sandbags raise the crossing cost (heights; wire also halves pace);
+  trenches flood (sinks, troops in a flooded trench hurt and slowed); structures climbed and eaten from on top;
+  vehicles swallowed (pinned) and tracked hulls trample thin mass; artillery blows holes and throws bodies; fire kills
+  and stops fusion (the mass parts round it; the client never fuses burning hexes); rivers impassable except bridges
+  (chokepoints), marsh / shallows / forest slow.
+- Partial: "troops in a flooded trench fall back along it" is not implemented: they are hurt and slowed instead.
+- Partial: lane waypoints are not followed by the field (the flow fields lead through the gates, so it arrives where the
+  lanes do, but not along the exact waypoint path).
+
+## Step 4: modes rebalance (R56) - done as a reasoned first cut, needs the sims
+
+- All modes (Survival, Holdout, Purge, Versus, Outbreak), waves, difficulties, HUD and minimap kept; hives and the Heart
+  are still units; Versus spite and Outbreak hives pour Mire through the same groups.
+- Per wave point the Mire had 2.5x the health of the roster it replaces; now 1.75x (`MIRE.hp` 3.5, `dps` 1, bounty .06
+  a creature = .24 a point vs a Crawler's .25), since blasts and fire kill shares of the mass. Every fifth wave is a
+  surge (x1.35) instead of a Colossus; the HUD, the countdown kicker, the objective line and the wave announcement say so.
+- Verify: `node tools/blight-sim.mjs --mode all --tier all` (Mire is the default) against the BALANCE.md targets; tune
+  `MIRE` in `server/sim/mire.js` (hp, dps, perPoint, slots, blastCore, fire) from what it shows.
+
+## Merge / verify notes for the lead
+
+- Run: `node tools/mire-bench.mjs --bodies 10000|50000|100000` (targets: horde step p95 <= 4 ms, field <= 32 KB/s);
+  `node tools/blight-sim.mjs --mode all`; in Unity: compile, then `HordeBench.Mire(100000, "flow")`, `Measure(10)`
+  (>= 30 FPS) and the "pile" / "blast" scenes for the look; a real Survival match on a lane map.
+- Tests: `test/horde-*.test.js` exercise the old roster: run them with `SE_BLIGHT_LEGACY=1` (or set
+  `rules.blightRoster: 'legacy'` in their setup); Mire versions are not written.
+- Cross-lane: the fire lane's wildfire is read from `game.fireMask` (its `isBurning` query, by the byte; polled every
+  10 ticks); nothing to do at merge. The fieldworks lane's R22 wire
+  (posts are ordinary passable `wire` buildings with hedgehogs) is read as a wire obstacle with no change; finished
+  `game.fieldworks` entries count as trenches unless typed 'wire' / 'hedgehog' / 'sandbag'.
+- Shared files touched: `actionCombat.js`, `actionGame.js` (one argument), `hordeDefs.js`, `hordePacks.js`,
+  `hordeCreatures.js`, `HordeState.cs`, `HordeHud.cs` (texts), `HordeRenderer.cs` (one line),
+  `GameBootstrap.Horde.cs`, `GameBootstrap.HordeBench.cs`. No protocol version bump: the new horde fields are optional
+  and old clients ignore them.
+- Old roster: kept behind `rules.blightRoster: 'legacy'` / `SE_BLIGHT_LEGACY=1` until sign-off; remove after.
+
+## Release notes
+
+### Blight
+- The Blight is now the Mire: a tide of tar creatures that flows over the map like a liquid, piles against what blocks it, climbs walls and buildings, floods trenches and swallows vehicles. Tens of thousands at once.
+- Where enough of them gather they fuse into one heaving black slick with ember cracks; at the edges and in thin streams you see each creature: hunched, four clawed limbs, spines along its back.
+- Artillery and bombs blow holes in the Mire and throw bodies through the air; fire burns it back and it will not cross burning ground. Wire, hedgehogs and sandbags slow it; bridges become chokepoints.
+- Every fifth wave is now a surge, a third larger, instead of a Colossus. All Blight modes, difficulties and waves remain.
+
+### Visuals
+- New Mire creature model with run, wade, climb, rise, slump and thrown animations; creatures rise out of the slick as it grows and melt back into it as it shrinks.

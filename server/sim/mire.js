@@ -237,10 +237,11 @@ function obstacleRefresh(game, h, m) {
     else if (f.type === 'hedgehog' || f.type === 'sandbag') { if (m.OBS[f.tile] < OBS_LOW) m.OBS[f.tile] = OBS_LOW; }
     else m.SINK[f.tile] = MIRE.cap * MIRE.trench;
   }
-  // burning ground: the Blight's own blaze rows (flamers) and the world's fire (the fire lane's query, when present)
+  // burning ground: the Blight's own blaze rows (flamers) and the world's wildfire (the fire lane's g.fireMask, a
+  // Uint8Array(N), 1 while a hex burns: wildfire.js isBurning; absent until that lane merges)
   if (h.fireN && h.fireT) for (let t = 0; t < N; t++) if (h.fireT[t]) m.FIRE[t] = 1;
-  const burning = typeof game.burningTiles === 'function' ? game.burningTiles() : null;   // fire lane (A1): iterable of tiles
-  if (burning) for (const t of burning) if (t >= 0 && t < N) m.FIRE[t] = 1;
+  const mask = game.fireMask;
+  if (mask && mask.length >= N) for (let t = 0; t < N; t++) if (mask[t]) m.FIRE[t] = 1;
   for (let t = 0; t < N; t++) if (m.FIRE[t]) m.OBS[t] = OBS_NEVER;
 }
 
