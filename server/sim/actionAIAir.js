@@ -3,8 +3,9 @@
 //   Warthogs ('fighter')   patrol the front (they engage ground forces entering the area) and turn on armour columns
 //   helicopters            hunt enemy armour that no observed air defence covers
 //   bombers                strike the static defences the AI knows of nearest its front (else a massed enemy force)
-//   one-way drones, swarms gather, then launch together at one armour or troop cluster
+//   one-way drones         gather, then launch together at one armour or troop cluster
 //   recon drones           scout the objective or the least recently seen enemy base
+//   fighter jets           hunt enemy aircraft, escort strikes, cover the front (actionAIFighters.js)
 // Badly damaged or spent aircraft go home to repair and rearm; aircraft refuel on their own and resume their order.
 // Air defence vehicles answer enemy air (buildArmy) and stay with the ground army.
 //
@@ -16,23 +17,25 @@ import * as airApi from './actionAir.js';
 import { ACTION_UNITS } from './actionDefinitions.js';
 import { distance } from './actionNavigation.js';
 import { enemyGrid, knownDefences } from './actionAIOps.js';
+import { fighterContext, fighterTask } from './actionAIFighters.js';
 
 export const AIR_WING = {
   share: [0, 0, .16, .18],   // air's share of the army's value by tier (none before Tier II)
-  min: 2, mix: { helicopter: 2, fighter: 1.5, bomber: 1 },
+  min: 2, mix: { helicopter: 2, fighter: 1.5, bomber: 1, jet_fighter: .5 },   // (more jets against enemy air: actionAIFighters)
   recheck: 8,         // s: a live task is kept at least this long
   orders: 6,          // aircraft (re)tasked per plan at most
   front: 4,           // patrol circle radius over the front
   hunt: 13,           // armour hunted within this of the front or the aircraft
   covered: 4.5,       // a target within this of an observed air-defence vehicle is covered
-  swarm: 3,           // drones launch together once this many are ready (a strike swarm counts 2)
+  swarm: 3,           // one-way drones launch together once this many are ready
+  drones: .12,        // 2026-12-19: the lab's one-way drones are held to this share of the army's value (not the air share)
   scout: 40,          // s between recon re-tasks
   low: .32,           // hp share that sends an aircraft home
 };
 
 const LANE = Array.isArray(airApi.AIR_MISSIONS) && airApi.AIR_MISSIONS.includes('attack');
 const RUNS = airApi.AIR_RUNS || null;
-const DRONES = new Set(['oneway_drone', 'strike_swarm']);
+const DRONES = new Set(['oneway_drone']);   // (2026-12-19: the strike swarm is gone)
 const value = (t) => (ACTION_UNITS[t].cost.materials || 0) + (ACTION_UNITS[t].cost.energy || 0);
 const isArmour = (v) => ['tracked', 'wheeled'].includes(ACTION_UNITS[v.type]?.move) && ACTION_UNITS[v.type].atk >= 10 && !ACTION_UNITS[v.type].air;
 
@@ -49,7 +52,8 @@ export function send(game, civ, units, kind, { point = null, radius = AIR_WING.f
 }
 
 /**
- * What an airfield (or, for drones, the advanced lab) should train next, or null. Air is held to AIR_WING.share of the
+ * What an airfield (or, for drones, the advanced lab: one-way drones and, 2026-12-19, the recon drone) should train
+ * next, or null. Air is held to AIR_WING.share of the
  * army's value (at least AIR_WING.min airframes once the army is 10 strong), less while the enemy fields many air
  * defence vehicles. Replaces the count-based cap (18 % of the units) of W2.
  */
@@ -65,15 +69,17 @@ export function airPick(own, count, highest, facility = 'airfield', enemyAA = 0)
     total += value(u.type);
     if (d.air) { air += value(u.type); frames++; }
   }
-  if (air >= total * share && !(frames < AIR_WING.min && own.length >= 10)) return null;
+  // 2026-12-19: the lab (one-way drones, one recon drone) has its own budget: with the strike swarm gone and the fighter
+  // jet in the wing, the airframes filled the air share and the lab idled
   if (facility === 'advanced_lab') {
     if (highest < 3) return null;
-    const drones = count('oneway_drone') + 2 * count('strike_swarm');
-    if (drones >= 8) return null;
-    return count('strike_swarm') * 2 <= count('oneway_drone') ? 'strike_swarm' : 'oneway_drone';
+    if (!count('recon_drone') && own.length >= 20) return 'recon_drone';
+    const drones = count('oneway_drone');
+    if (drones >= 8 || drones * value('oneway_drone') >= total * AIR_WING.drones * (enemyAA >= 4 ? .6 : 1)) return null;
+    return 'oneway_drone';
   }
+  if (air >= total * share && !(frames < AIR_WING.min && own.length >= 10)) return null;
   if (facility !== 'airfield') return null;
-  if (!count('recon_drone') && own.length >= 20) return 'recon_drone';
   const mix = Object.entries(AIR_WING.mix).filter(([t]) => ACTION_UNITS[t].tier <= highest);
   const size = mix.reduce((n, [t]) => n + count(t), 0) + 1, w = mix.reduce((n, [, x]) => n + x, 0);
   return mix.map(([t, x]) => ({ t, gap: x / w * size - count(t) })).sort((a, b) => b.gap - a.gap)[0].t;
@@ -99,7 +105,7 @@ export function airWing(game, civ, p, owned, enemy, bases, home) {
   const tasks = p.airTask ??= {};
   for (const id of Object.keys(tasks)) if (!game.units.has(+id)) delete tasks[id];
   if (!wing.length || !home) return;
-  const grid = enemyGrid(enemy), aa = enemy.filter((e) => e.type === 'air_defense' || e.type === 'blight_spire');   // 2026-12-19: the Mire's Spore Spires (mireSpires.js) are air defence too
+  const grid = enemyGrid(enemy), aa = enemy.filter((e) => e.type === 'air_defense' || e.type === 'blight_spire' || e.type === 'jet_fighter');   // 2026-12-19: the Mire's Spore Spires (mireSpires.js) are air defence too, and so are enemy fighter jets
   const covered = (v) => aa.some((a) => distance(a, v) < AIR_WING.covered);
   const front = frontOf(game, civ, p, bases, home, enemy);
   const claimed = new Map();
@@ -123,6 +129,7 @@ export function airWing(game, civ, p, owned, enemy, bases, home) {
   const hunt = (u, near, cap = 2) => grid.near(near, AIR_WING.hunt).filter((v) => isArmour(v) && !covered(v) && (claimed.get(v.id) || 0) < cap)
     .sort((a, b) => distance(a, near) - distance(b, near) || a.id - b.id)[0];
   const drones = [];
+  const jets = wing.some((u) => u.type === 'jet_fighter') ? fighterContext(enemy, wing, tasks) : null;
   for (const u of wing.sort((a, b) => a.id - b.id)) {
     if (orders >= AIR_WING.orders) break;
     if (u.grounded || u.airOrder?.kind === 'return') continue;
@@ -132,6 +139,7 @@ export function airWing(game, civ, p, owned, enemy, bases, home) {
     const t = tasks[u.id];
     if (t && game.time - t.at < AIR_WING.recheck) continue;
     const keep = live(t) && u.airOrder && u.airOrder.kind !== 'orbit';
+    if (u.type === 'jet_fighter') { fighterTask(game, u, jets, { front, bases, wing, tasks, claimed, keep, t, assign }); continue; }
     if (u.type === 'recon_drone') {
       if (keep) continue;
       const target = p.target != null && game.siteById.get(p.target);
@@ -161,7 +169,7 @@ export function airWing(game, civ, p, owned, enemy, bases, home) {
   }
   // the drone swarm: launch together at one cluster once enough are ready
   const ready = drones.filter((u) => !(tasks[u.id] && game.time - tasks[u.id].at < 30));
-  const weight = ready.reduce((n, u) => n + (u.type === 'strike_swarm' ? 2 : 1), 0);
+  const weight = ready.length;
   if (weight >= AIR_WING.swarm || front.defend && weight) {
     const near = grid.near(front.point, AIR_WING.hunt + 4).filter((v) => !ACTION_UNITS[v.type].air);
     const best = near.map((v) => ({ v, n: grid.near(v, 1.4).length + (isArmour(v) ? 2 : 0) })).sort((a, b) => b.n - a.n || a.v.id - b.v.id)[0];
