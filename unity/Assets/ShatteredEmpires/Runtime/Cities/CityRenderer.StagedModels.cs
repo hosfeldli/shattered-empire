@@ -39,6 +39,8 @@ namespace SE.Runtime.Cities
             "fort_t2", "fort_t3",
             // blight-client 2026-12-14: barbed wire (tools/blender/build_wire.py), appended last for the same reason
             "wire",
+            // feedback 2026-12-18 (R43): base development dressing (CityRenderer.BaseDevelopment.cs), appended last
+            "decor_yard", "decor_utility", "decor_camp",
         };
         const int StageCount = 4;
         static int ModelSlots => StagedKeys.Length * StageCount;

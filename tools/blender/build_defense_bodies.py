@@ -227,7 +227,8 @@ def d_barricade():
     dk_stakes(a, [(x, y - .022) for (x, y) in arc], step=.12, h=.06)
     # concertina wire on the enemy side, two hedgehogs at the flanks
     dk_wire(a, -.22, .15, .22, .15, r=.022)
-    for s in (-1, 1): dk_hedgehog(a, s * .245, .095, .046, s * .5)
+    # R43: the flank hedgehogs at true scale (about 1.6 m across, .7 m tall; they read twice the size of the bags)
+    for s in (-1, 1): dk_hedgehog(a, s * .245, .095, .032, s * .5)
     # behind the wall: an ammo box, a jerrycan, a spade
     dk_ammo(a, -.13, -.1, 0, .2); dk_ammo(a, -.105, -.1, 0, .1); dk_jerry(a, .14, -.1, -.3)
     a.beam((.17, -.085, 0), (.19, -.05, .06), .002, 'timber', segs=4, role='detail')
@@ -239,7 +240,7 @@ def d_barricade():
     def ruin(b):
         for (x, y) in ((-.15, -.04), (.02, .0), (.17, -.05)): dk_spill(b, x, y, 5, .05)
         dk_scorch(b, .05, .05, .1, .06)
-        b.new_pid(); dk_hedgehog(_Raw(b.a), .2, .08, .044, 1.3)
+        b.new_pid(); dk_hedgehog(_Raw(b.a), .2, .08, .032, 1.3)
     a.ruin_extra = ruin
     return finish(a)
 
@@ -666,12 +667,12 @@ def d_fort(tier=1):
         for (px, py) in ((.32, -.1), (.17, -.3)): a.beam((px, py, 0), (px, py, .095), .003, 'timber', segs=4, role='detail')
     # the front sector: a jeep (1, 2) or a generator by the radar mast (3)
     if tier < 3:
-        jeep(a, -.11, .26, math.radians(70))
+        jeep(a, -.11, .26, math.radians(70), k=1.4)   # R16: true-scale (3.5 m) jeeps at the outpost
     else:
         a.box((.04, .31, .02), (.07, .04, .04), 'olive', bevel=.004, role='detail')            # generator
         a.cyl((.02, .31, .04), 'z', .005, .005, .03, 'dark', segs=6, bevel=0, role='detail')
         dk_drum(a, -.03, .3)
-        jeep(a, -.16, .22, math.radians(70))
+        jeep(a, -.16, .22, math.radians(70), k=1.4)
     # the west sector: a bell tent (1) or a Nissen billet (2+); the gate tower (2+)
     if tier == 1:
         _fort_tent(a, -.28, .03, math.radians(-30), .08, .11)
@@ -706,7 +707,7 @@ def d_fort(tier=1):
         h3 = math.radians(300)
         rv = dk_arc(.085, h3 + math.pi - 1.5, h3 + math.pi + 1.5, 6, bx, by)
         dk_bag_run(a, rv, rows=2, seed=71, L=.045)
-        jeep(a, bx, by, h3 + math.pi / 2, 'olive2')
+        jeep(a, bx, by, h3 + math.pi / 2, 'olive2', k=1.4)
         if tier == 3: dk_net(a, bx, by, .08, .16, .14, h3, seed=13)
         # the supply dump (bearing 60): fuel drums and ammunition on pallets
         sx2, sy2 = out(60, .58)

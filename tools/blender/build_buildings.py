@@ -992,10 +992,11 @@ def light_mast(a, x, y, h=.3):
 def yard_motorpool():
     a = Rec('Bld_yard_motorpool', 'yard_motorpool')
     a.box((0, 0, .006), (.42, .30, .004), 'concrete2', bevel=0, role='ground')
-    for (x, yaw) in ((-.12, .05), (-.01, -.04)): cargo_truck(a, x, -.02, yaw)
-    jeep(a, .13, .02, .3)
-    camo_net(a, -.065, -.03, .26, .2, .095)
-    for (x, y, w, d, g) in ((-.12, .05, .05, .03, .3), (0, .06, .04, .03, 1.), (.13, .08, .04, .02, .2), (.05, -.1, .06, .03, .6)): oil(a, x, y, w, d, g)
+    # R43: the trucks and the scout car at the size the game draws the real units (they were 60 % of it)
+    for (x, yaw) in ((-.13, .04), (-.01, -.03)): cargo_truck(a, x, -.01, yaw, k=1.5)
+    jeep(a, .14, .03, .3, k=1.6)
+    camo_net(a, -.07, -.02, .28, .26, .13)
+    for (x, y, w, d, g) in ((-.13, .08, .05, .03, .3), (0, .09, .04, .03, 1.), (.14, .1, .04, .02, .2), (.06, -.11, .06, .03, .6)): oil(a, x, y, w, d, g)
     drums(a, .16, -.1, 4)
     a.box((.1, -.11, .015), (.03, .02, .03), 'olive2', bevel=.002)
     return finish(a)
@@ -1026,8 +1027,125 @@ def yard_comms():
     return finish(a)
 
 # ================================================================== build
+# ================================================================== R43 (feedback 2026-12-18): base development dressing
+# The lots CityRenderer.BaseDevelopment grows outside a held base's foundation (decoration only: no collision, no team
+# colour). They were code boxes (user, decorative-issues.jpg: "flat grey crate boxes on a slab with blue rails, bare black
+# poles"); these are the same three themes modelled in the facilities' language at true scale. Frame: +Y faces the hub,
+# origin at the lot centre on the ground, each about .44 x .32 (the utility lot's pole line runs on to +Y .40).
+def utility_pole(a, x, y, h=.40, arm=.075, transformer=False):
+    """A wooden distribution pole: a slightly tapered post, a crossarm with three pin insulators, a brace."""
+    a.cyl((x, y, 0), 'z', .0065, .0048, h, 'timber', segs=8, bevel=0)
+    a.box((x, y, h - .02), (arm, .008, .008), 'timber', bevel=0)
+    for s in (-1, 1): a.beam((x + s * arm * .3, y, h - .024), (x, y, h - .06), .0018, 'steel', segs=4)
+    for k in (-1, 0, 1): a.cyl((x + k * arm * .42, y, h - .016), 'z', .0035, .0025, .012, 'concrete3', segs=6, bevel=0)
+    if transformer:
+        a.cyl((x, y - .014, h - .12), 'z', .014, .014, .035, 'sidingd', segs=10, bevel=0)
+        a.box((x, y - .006, h - .1), (.02, .006, .006), 'steel', bevel=0)
+
+def sag_wire(a, p0, p1, sag=.018, n=4):
+    """A conductor hanging between two insulators: a catenary-ish polyline of n thin beams."""
+    pts = []
+    for k in range(n + 1):
+        t = k / n
+        pts.append(tuple(p0[i] + (p1[i] - p0[i]) * t for i in range(3)))
+        pts[-1] = (pts[-1][0], pts[-1][1], pts[-1][2] - sag * 4 * t * (1 - t))
+    for k in range(n): a.beam(pts[k], pts[k + 1], .0011, 'dark', segs=3, role='detail')
+
+def chain_fence(a, pts, h=.075, step=.05, gate=None):
+    """Galvanised fence along a closed or open polyline: posts every `step`, three rails (top, mid, bottom wire);
+    gate = (segment index, t0, t1) leaves an opening."""
+    for i in range(len(pts) - 1):
+        (x0, y0), (x1, y1) = pts[i], pts[i + 1]
+        L = math.hypot(x1 - x0, y1 - y0); n = max(1, int(round(L / step)))
+        spans = [(0., 1.)]
+        if gate and gate[0] == i: spans = [(0., gate[1]), (gate[2], 1.)]
+        for (t0, t1) in spans:
+            for z in (.012, h * .55, h):
+                a.beam((x0 + (x1 - x0) * t0, y0 + (y1 - y0) * t0, z), (x0 + (x1 - x0) * t1, y0 + (y1 - y0) * t1, z), .0011, 'steel', segs=3, role='detail')
+            for k in range(n + 1):
+                t = k / n
+                if t < t0 - 1e-6 or t > t1 + 1e-6: continue
+                a.cyl((x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, 0), 'z', .0022, .0022, h + .006, 'steel', segs=5, bevel=0)
+
+def pad_transformer(a, x, y):
+    """A pad-mounted distribution transformer (about 2.5 x 2 x 2.2 m): tank, radiator fins both sides, three bushings,
+    a conservator drum on top, on a concrete plinth."""
+    a.box((x, y, .006), (.09, .075, .012), 'concrete2', bevel=.002)
+    a.box((x, y, .048), (.06, .045, .075), 'sidingd', bevel=.004)
+    for s in (-1, 1):
+        for j in range(4): a.box((x + s * .036, y - .015 + j * .01, .044), (.012, .003, .06), 'dark', bevel=0)
+    for j in (-1, 0, 1): a.cyl((x + j * .016, y + .008, .086), 'z', .0045, .003, .026, 'concrete3', segs=6, bevel=0)
+    a.cyl((x - .03, y - .014, .096), 'x', .011, .011, .06, 'sidingd', segs=10, bevel=0)
+
+def decor_utility():
+    t = 'decor_utility'; a = Rec('Bld_' + t, t)
+    a.box((0, -.01, .006), (.32, .26, .004), 'concrete2', bevel=0, role='ground')
+    a.box((0, -.01, .0085), (.28, .22, .002), 'earth', bevel=0, role='ground')
+    for x in (-.065, .065): pad_transformer(a, x, -.04)
+    # the switch kiosk: block walls, a flat roof, louvres and a steel door
+    a.box((-.095, .055, .05), (.07, .055, .1), 'concrete', bevel=.003)
+    a.box((-.095, .055, .103), (.08, .065, .008), 'roof_tar', bevel=.002)
+    a.box((-.095, .0835, .045), (.028, .004, .075), 'door', bevel=0)
+    a.box((-.13 - .002, .055, .07), (.004, .03, .02), 'grille', bevel=0)
+    # the outgoing feeder: a gantry pole inside the yard, then a pole line toward the hub
+    utility_pole(a, .09, .07, .36)
+    poles = [(.09, .07, .36), (.07, .23, .40, True), (.05, .40, .40)]
+    for p in poles[1:]: utility_pole(a, p[0], p[1], p[2], transformer=len(p) > 3)
+    for i in range(len(poles) - 1):
+        (x0, y0, h0), (x1, y1, h1) = poles[i][:3], poles[i + 1][:3]
+        for k in (-1, 0, 1):
+            sag_wire(a, (x0 + k * .075 * .42, y0, h0 - .012), (x1 + k * .075 * .42, y1, h1 - .012))
+    # the fence, a gate on the hub side, a warning plate, drums and a cable drum
+    chain_fence(a, [(-.14, -.12), (.14, -.12), (.14, .10), (-.14, .10), (-.14, -.12)], gate=(2, .05, .3))
+    a.box((.0, .102, .05), (.03, .003, .02), 'hazard', bevel=0)
+    drums(a, .1, -.1, 2)
+    a.cyl((.115, .03, .025), 'x', .025, .025, .02, 'timber', segs=12, bevel=0)
+    return finish(a)
+
+def decor_yard():
+    t = 'decor_yard'; a = Rec('Bld_' + t, t)
+    a.box((0, 0, .006), (.42, .30, .004), 'earth', bevel=0, role='ground')
+    a.box((-.06, .02, .008), (.24, .18, .003), 'concrete2', bevel=0, role='ground')
+    # a corrugated store shed (one storey), its roller door to the hub
+    a.box((-.06, .02, .06), (.2, .14, .12), 'siding', bevel=.004)
+    gable_x(a, -.16, .04, .02, .14, .12, .155, 'roofm', oh=.012)
+    roller_door(a, -.08, .09, .08, .085)
+    a.box((.0, .091, .05), (.022, .004, .07), 'door', bevel=0)
+    # two horizontal fuel tanks on saddles, a fill stand
+    for y in (-.06, .01):
+        for x in (.1, .18): a.box((x, y, .012), (.012, .04, .024), 'concrete2', bevel=.001)
+        a.cyl((.075, y, .045), 'x', .028, .028, .13, 'white', segs=14, bevel=.003)
+    a.box((.18, .08, .03), (.03, .025, .06), 'hazard', bevel=.002)
+    pallet_stack(a, -.15, -.1, 2, 'crate', True); pallet_stack(a, -.08, -.11, 1, 'olive2')
+    drums(a, .02, -.12, 4)
+    light_mast(a, .19, -.12, .28)
+    oil(a, .12, .07, .06, .03, .3)
+    return finish(a)
+
+def decor_camp():
+    t = 'decor_camp'; a = Rec('Bld_' + t, t)
+    a.box((0, 0, .006), (.42, .30, .004), 'earth', bevel=0, role='ground')
+    # two squad tents (about 5 x 3 m, ridge 2.3 m) with walls, guy lines and pegs
+    for x in (-.14, -.03):
+        y0, y1, w, h = -.08, .1, .1, .09
+        a.prism([(x - w / 2, .0), (x + w / 2, .0), (x + w / 2, .04), (x, h), (x - w / 2, .04)], 'y', y0, y1, 'camonet', bevel=0)
+        a.box((x, y1 + .002, .03), (.03, .004, .05), 'dark', bevel=0)
+        for s in (-1, 1):
+            for yy in (y0 + .02, (y0 + y1) / 2, y1 - .02):
+                a.beam((x + s * w / 2, yy, .04), (x + s * (w / 2 + .03), yy, 0), .0008, 'timber', segs=3, role='detail')
+    # a timber hut with a sheet roof, a water bowser, a fire pit, crates
+    a.box((.12, -.07, .045), (.12, .09, .09), 'timber', bevel=.003)
+    gable_x(a, .06, .18, -.07, .09, .09, .12, 'roofm', oh=.01)
+    a.box((.12, -.024, .04), (.025, .004, .065), 'door', bevel=0)
+    a.cyl((.14, .08, .03), 'x', .025, .025, .08, 'olive2', segs=12, bevel=.002)
+    for s in (-1, 1): a.cyl((.14 + s * .03, .08, .012), 'y', .012, .012, .01, 'rubber', segs=8, bevel=0)
+    a.cyl((.04, .1, .004), 'z', .02, .02, .006, 'coal', segs=10, bevel=0)
+    crates(a, .1, .02, 2)
+    return finish(a)
+
 makers = [lambda: headquarters(1), lambda: headquarters(2), lambda: headquarters(3), barracks, vehicle_works, heavy_weapons,
           airfield, generator, processor, lab, missile_silo, yard_motorpool, yard_supply, yard_comms,
+          decor_utility, decor_yard, decor_camp,
           d_barricade, d_guard_post, d_bunker, d_at, d_aa, d_mg, d_fort, lambda: d_fort(2), lambda: d_fort(3), d_sensor, d_artillery, d_repair]
 for m in makers: m()
 recs = [r for r in BUILT if not ONLY or r.name in ONLY or r.t in ONLY]

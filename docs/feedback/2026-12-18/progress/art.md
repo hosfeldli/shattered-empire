@@ -53,8 +53,50 @@ vehicle works fits its bay; the level chevrons (G1) sit on the new roofs (the ro
 follow automatically); power-plant steam rises from the three fan stacks and smoke from the two stacks; damaged stages
 s1/s2 and the s3 ruin of each (checked in Blender: `fb_after1_dmg.png`).
 
+## R16 + R43: props, base dressing and ruins at true scale (done)
+
+What `decorative-issues.jpg` shows, traced to the code:
+- **Grey crate boxes on a slab with blue rails, bare black poles** = the base development "utility" lot
+  (`CityRenderer.BaseDevelopment.cs DecorUtility`, code boxes). The yard and camp lots were the same kind of code boxes.
+- **Toy tree** = `DecorGreenery` (and the park, ruin-lot and HQ-corner trees): the forest broadleaf at .15-.21
+  (4-5 m) while the forest draws it at .38-.61.
+- **Oversized hedgehogs next to tiny sandbags** = the sandbag `barricade` field defence (`build_defense_bodies.py d_barricade`).
+
+Changes:
+- New Blender vignettes in `build_buildings.py` (R43 section): `decor_utility` (two pad-mounted transformers with radiator
+  fins, bushings and conservators, a block switch kiosk, a galvanised three-rail fence with a gate, and a wooden pole line
+  with crossarms, pin insulators, a pole transformer and sagging conductors running toward the hub), `decor_yard`
+  (corrugated store with a roller door, fuel tanks on saddles, pallets, drums, light mast), `decor_camp` (two squad tents
+  with guy lines, a timber hut, a water bowser, fire pit). Only `_s0` (+ `_lo`/`_lod2`) is installed: they never take damage.
+  New helpers `utility_pole`, `sag_wire`, `chain_fence`, `pad_transformer`.
+- `CityRenderer.StagedModels.cs`: keys `decor_yard`, `decor_utility`, `decor_camp` appended to `StagedKeys` (after `wire`).
+  `CityRenderer.BaseDevelopment.cs`: new `DecorModel` puts the vignette with `PutStaged` (same frame and yaw as YardClutter,
+  memory tint kept); the old code recipes stay as the fallback when a model is missing. Trees there are forest-sized
+  (.34-.44, shrubs .11-.15) and keep further from roads, the foundation and obstacles (crowns are bigger).
+- Other toy trees to forest scale: park (`CityRenderer.cs Park`), ruined parcel (`Architecture.cs`), HQ/lab corners.
+- **Ruins (R16):** `CityRenderer.RuinKit` grows any ruined-house shell smaller than .30 units (7.5 m) across up to .30
+  (at most x1.35). The objective-site recipes (metro / military / default villages, Action.cs) asked for 5.5-7 m houses
+  that read as sheds beside a tank. Mounds, frames and the facility ruins are unchanged.
+- **Barricade:** flank hedgehogs .046 -> .032 (about 1.6 m across, .7 m tall) in s0 and the ruin.
+- **Outposts and base yard clutter:** the jeeps in the outpost forts (all three tiers) at true scale (k=1.4), the motor-pool
+  vignette's trucks and scout car at in-game size (`yard_motorpool`).
+- Review renders: `fb_decor1.png` (decor lots and motor pool beside a tank and soldiers), `fb_fort.png` (fort tiers, barricade).
+
+**Cross-lane:** fieldworks (R22) draws the wire runs and their hedgehogs in its own `CityRenderer.WireRuns.cs`; I did not
+touch wire, trenches or that file. The barricade hedgehogs are a separate model (d_barricade) and only their size changed.
+If fieldworks or the upgrades lane also appended to `StagedKeys`, keep every appended key, in any order after `wire`.
+`build_defense_bodies.py` changes are two call arguments in `d_barricade` and three in `d_fort`; R23 may edit other d_* bodies.
+
+**Verify in Play Mode:** a base held for 10+ minutes at tier 2-3 (the development lots grow): transformer yards with pole
+lines, store yards and camps with tall trees around them, no tree crowns over roads; the vignette's pole line should
+point at the hub. A sandbag barricade on a road. A ruined village objective site: houses at least tank-and-a-bit wide.
+The infantry avoidance footprints of the ruin shells come from the recipe size, so a grown house may be up to 35 % larger
+than its footprint (visual only).
+
 ## Release notes
 
 **Visuals**
 - Base buildings redesigned to one consistent scale: the Materials Processor is a working plant with a crusher house, conveyors and silos, the Energy Generator a turbine hall with stacks and steaming fan coolers, and the Barracks a two-storey brick block.
 - Vehicle Works and Heavy Weapons bays are now big enough for the vehicles they build, and the tanks, aircraft and trucks parked around your base match the size of the real units.
+- The dressing that grows around a held base was rebuilt: real transformer yards with fenced pads and pole lines, store yards and army camps, with full-size trees instead of grey boxes and toy trees.
+- Ruined villages, outpost vehicles and sandbag barricades are now at the right scale next to your troops and tanks.
