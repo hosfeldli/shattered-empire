@@ -62,3 +62,16 @@ long as they keep using `flameCone`.
 - Nuclear strikes scorch ground zero bare and set the surrounding forests ablaze.
 ### Visuals
 - Burning forests: flames climbing the trees, glowing embers, sparks, heat shimmer and tall smoke columns; burnt land turns to ash and charred snags, then scrub and young trees.
+
+## R15 Rolling shockwave front: done (server + client)
+- Server: the front rolls out over `SHOCK.dur + SHOCK.durScale * scale` s (radius `far * sqrt(age / dur)`, the client's
+  own law) and does its work as it passes (wildfire.js `frontsStep`, 1 Hz): trees fall pointing away from ground zero
+  (`bn` dir), fires start along it (R4). Previously all forest was cleared at the instant of impact.
+- Client: `EffectsRenderer.FallingTrees.cs` (new): when a warhead bursts, `GameBootstrap.Shock.cs KnockTrees` hides the
+  trees as before and stands proxy trees (`FallProxies`) that stay upright until the client front reaches them
+  (`ShockArrival`), then tip over away from ground zero with a bounce, throw a dust puff, lie ~9 s and sink out while the
+  terrain chunk job's lying trunks (server `bn` rows) take over. Max 3000 proxies, two instanced batches, no shadows.
+- `EffectsRenderer.TerrainShock.cs`: a thick rolling dust torus behind the front, lit orange by the fireball early on
+  (on top of the existing dust wall, ground band and condensation ring).
+- Verify: launch a nuke at a forested area; watch the wave of falling trees and the dust torus; check the forest
+  afterwards shows trunks lying outward and fires burning; check particle counts in the FX stats overlay stay sane.

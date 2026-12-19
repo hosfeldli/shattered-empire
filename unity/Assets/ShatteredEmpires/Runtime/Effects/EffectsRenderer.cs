@@ -476,7 +476,7 @@ namespace SE.Runtime.Effects
             flightCount = waveCount = waveVertexCount = 0;
             mushroomCount = distortionCount = 0;
             ClearTerrainShocks();
-            ClearWildfire();
+            ClearWildfire(); ClearFallingTrees();
             hotCount = 0;
             Flash = Shake = 0;
             for (int i = 0; i < flashLights.Length; i++) { flashLife[i] = 0; if (flashLights[i] != null) flashLights[i].enabled = false; }
@@ -489,7 +489,8 @@ namespace SE.Runtime.Effects
             UpdateDestruction(dt * simulationRate);
             UpdateGroundWaves(dt * simulationRate);
             UpdateTerrainShocks(dt * simulationRate);
-            UpdateWildfire(dt * simulationRate);   // forest fires (EffectsRenderer.Wildfire.cs, feedback 2026-12-18 R1)
+            UpdateWildfire(dt * simulationRate);
+            UpdateFallingTrees(dt * simulationRate);   // R15: trees tipping in the shock front (EffectsRenderer.FallingTrees.cs)   // forest fires (EffectsRenderer.Wildfire.cs, feedback 2026-12-18 R1)
             UpdateBattle(dt * simulationRate);   // battle heat and haze (EffectsRenderer.Battle.cs)
             UpdateDamage(dt * simulationRate, wrap);   // battle-damage mask (EffectsRenderer.Damage.cs)
             markClock += Mathf.Max(0f, dt * simulationRate);
@@ -519,6 +520,7 @@ namespace SE.Runtime.Effects
             rubble.Draw(images);
             DrawGroundWaves(images);
             DrawTerrainShocks(images);
+            DrawFallingTrees(images);
             DrawDistortions(images);
             DrawMushrooms(images);   // the mushroom cloud volumes (EffectsRenderer.Mushroom)
             missileBodies?.DrawImages(images);
@@ -540,7 +542,7 @@ namespace SE.Runtime.Effects
         {
             alphaRing.Dispose(); addRing.Dispose();
             craters.Dispose(); if (craterMaterial != null) UnityEngine.Object.Destroy(craterMaterial); if (craterTexture != null) UnityEngine.Object.Destroy(craterTexture); if (craterQuad != null) UnityEngine.Object.Destroy(craterQuad); wrecks.Dispose(); rubble.Dispose(); DisposeDecals(); DisposeDistortions(); DisposeTracks();
-            missileBodies?.Dispose(); DisposeShells(); DisposeTerrainShocks(); DisposeMushrooms(); DisposeDamage(); DisposeWildfire();
+            missileBodies?.Dispose(); DisposeShells(); DisposeTerrainShocks(); DisposeMushrooms(); DisposeDamage(); DisposeWildfire(); DisposeFallingTrees();
             if (waveMesh != null) UnityEngine.Object.Destroy(waveMesh);
             if (waveMaterial != null) UnityEngine.Object.Destroy(waveMaterial);
             if (lightRoot != null) UnityEngine.Object.Destroy(lightRoot);
