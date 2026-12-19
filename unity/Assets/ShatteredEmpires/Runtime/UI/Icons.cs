@@ -338,6 +338,12 @@ namespace SE.Runtime.UI
                     Wheels(c, 0.25f, 0.75f); Poly(c, 0.12f, 0.55f, 0.9f, 0.55f, 0.84f, 0.68f, 0.16f, 0.68f);
                     Line(c, 0.03f, 0.3f, 0.55f, 0.42f, 0.3f, 0.7f, 0.3f, 0.78f, 0.55f); Line(c, 0.03f, 0.6f, 0.3f, 0.72f, 0.22f);
                     break;
+                case "technical":
+                    // 2026-12-19: a pickup side-on (bed left, cab, bonnet right) with a pintle HMG on a post in the bed
+                    Wheels(c, 0.25f, 0.76f); Poly(c, 0.06f, 0.52f, 0.94f, 0.52f, 0.94f, 0.68f, 0.06f, 0.68f);
+                    Poly(c, 0.46f, 0.52f, 0.5f, 0.36f, 0.66f, 0.36f, 0.76f, 0.52f); Box(dark, 0.53f, 0.4f, 0.63f, 0.48f);
+                    Line(c, 0.035f, 0.26f, 0.52f, 0.26f, 0.32f); Line(c, 0.045f, 0.16f, 0.32f, 0.5f, 0.26f);
+                    break;
                 case "supply_truck":
                     Wheels(c, 0.22f, 0.5f, 0.78f); Box(c, 0.08f, 0.3f, 0.62f, 0.7f); Poly(c, 0.64f, 0.42f, 0.84f, 0.42f, 0.92f, 0.56f, 0.92f, 0.7f, 0.64f, 0.7f);
                     Box(dark, 0.72f, 0.46f, 0.84f, 0.54f);

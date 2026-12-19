@@ -125,7 +125,7 @@ test the creature roster); without it they will need Mire versions (not written:
 - The Blight is now the Mire: a tide of tar creatures that flows over the map like a liquid, piles against what blocks it, climbs walls and buildings, floods trenches and swallows vehicles. Tens of thousands at once.
 - Where enough of them gather they fuse into one heaving black slick with ember cracks; at the edges and in thin streams you see each creature: hunched, four clawed limbs, spines along its back.
 - Artillery and bombs blow holes in the Mire and throw bodies through the air; fire burns it back and it will not cross burning ground. Wire, hedgehogs and sandbags slow it; bridges become chokepoints.
-- Every fifth wave is now a surge, a third larger, instead of a Colossus. All Blight modes, difficulties and waves remain.
+- Every fifth wave is now a surge that brings The Worm instead of a Colossus. All Blight modes, difficulties and waves remain.
 
 ### Visuals
 - New Mire creature model with run, wade, climb, rise, slump and thrown animations; creatures rise out of the slick as it grows and melt back into it as it shrinks.
@@ -152,8 +152,8 @@ test the creature roster); without it they will need Mire versions (not written:
 - Server: the creature kinds (only `blight_mire`, `blight_hive`, `blight_heart` remain), packs (merge / split / pile /
   climb / broodsac / pack growth / wire slow-down), husk infection, the Colossus, per-creature steering, specials and
   strikes, the flank flow field, `planRoster` and friends, `rules.blightRoster` and `SE_BLIGHT_LEGACY` are removed.
-  Kept: waves, lanes, gates, groups, risings (now Mire-only), hives, the Heart (its surge is now a Mire pour), the
-  soft / hard flow fields, burning ground, trample, kill caps and the bounty. `bossEvery` -> `surgeEvery` / `isSurge`.
+  Kept: waves, lanes, gates, groups, risings (now Mire-only), hives, the Heart (it now spews out The Worm), the
+  soft / hard flow fields, burning ground, trample, kill caps and the bounty. `bossEvery` -> `surgeEvery` / `isSurge`; `bossCount` -> `wormCount`, `holdout.tideBosses` -> `tideWorms`.
 - The flank field was built whenever more than 12 knots were live and nothing read it: Mire matches now skip it.
 - Old saves: `persist.js` drops units of types that left the game; `restoreHorde` pours each saved legacy creature
   into the Mire (`n x MIRE.perPoint`, within the live cap), turns pending legacy groups into Mire chunks
@@ -168,3 +168,6 @@ test the creature roster); without it they will need Mire versions (not written:
   test added. 33 / 33 in the three horde files; full suite 667 pass, 0 fail, 1 skipped.
 - `node tools/mire-bench.mjs --bodies 100000`: horde step p95 1.36 ms (median 0.17), tick p95 1.96 ms, field
   3.28 KB/s (was 1.56 ms / 3.28 KB/s). `tools/horde-pack-bench.mjs` deleted.
+- Merged feature/unity-client (the Worm lane, 2026-12-19): the Worm replaces the surge's extra third. A surge wave
+  brings `wormCount(wave)` worms (The Tide two more), the Heart spews one out at half and a quarter health, and the HUD
+  says "The Worm". Saved worms (`h.worms`) restore as they were; a pre-Worm save gets an empty list.

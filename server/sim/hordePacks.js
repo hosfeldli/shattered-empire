@@ -96,6 +96,10 @@ const MIRE_KILL = { type: 'blight_mire' };
 /** k Mire creatures killed in the field (mire.js: fire, blasts, trample) by owner (-1: nobody): score, stats, bounty. */
 export function creditKills(game, h, k, owner) { credit(game, h, MIRE_KILL, k, owner, false); }
 
+const WORM_KILL = { type: 'blight_worm' };
+/** The Worm (mireWorm.js) killed under the ground by `owner` (-1: nobody): one boss kill. */
+export function creditWorm(game, h, owner) { credit(game, h, WORM_KILL, 1, owner, false); }
+
 /** A unit wading through the Mire or swallowed by it moves at SLOW_PACE until it is clear (slowedStep). */
 export function slowUnit(h, v) {
   if (v.paceMul !== SLOW_PACE) v.paceMul = SLOW_PACE;
@@ -107,6 +111,7 @@ function credit(game, h, u, k, owner, died) {
   h.stats.killed += k;
   h.stats.kills[u.type] = (h.stats.kills[u.type] || 0) + k;
   h.stats.score += Math.round(killScore(u.type) * k * scoreMultiplier(h.diff));
+  if (u.type === 'blight_worm') h.stats.bosses++;
   const civ = owner >= 0 ? game.civs[owner] : null;
   if (!civ || civ.horde) return;
   const pay = (CREATURES[u.type]?.bounty ?? 0) * k;
@@ -158,6 +163,8 @@ export const burning = (h, t) => h.fireN > 0 && t >= 0 && h.fireT[t] === 1;
 
 /** The live count: the Mire's creatures (h.count) and its knots (h.packs, the server's entity count). */
 export function recount(h) {
-  h.count = h.m ? Math.round(h.m.total) : 0;
+  let bodies = h.m ? Math.round(h.m.total) : 0;
+  if (h.worms) for (const w of h.worms) bodies += Math.round(w.mass);   // the Worm's fused mass (mireWorm.js)
+  h.count = bodies;
   h.packs = h.m ? h.m.knots.size : 0;
 }

@@ -248,7 +248,7 @@ export function runProbe(game, civ, p, owned, enemy, home, target, moveGroup) {
   a.probeAt = a.beatAt;
   const busy = new Set([...(p.troops || []), ...((p.pickets || []).map((k) => k.unit)), ...(p.wounded || []), p.scoutId]);
   const free = owned.filter((u) => !busy.has(u.id) && !ACTION_UNITS[u.type].air && ACTION_UNITS[u.type].atk > 0 && ACTION_UNITS[u.type].cat !== 'artillery' && !u.inside && u.hp > u.maxHp * .7);
-  const fast = free.filter((u) => u.type === 'armored_car' || u.type === 'scout_buggy' || u.type === 'mech_infantry');
+  const fast = free.filter((u) => u.type === 'technical' || u.type === 'armored_car' || u.type === 'scout_buggy' || u.type === 'mech_infantry');   // 2026-12-19: technicals lead the probes
   const foot = free.filter((u) => u.type === 'rifle_squad' || u.type === 'special_forces');
   const group = [...fast, ...foot].slice(0, 5);
   if (group.length < 3) { a.probes++; return; }   // nobody to spare: skip this probe

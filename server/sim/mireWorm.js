@@ -1,0 +1,367 @@
+// THE WORM (2026-12-19 follow-up to the Mire, PLAN Workstream K; mockups docs/feedback/2026-12-18/blight-mockups/worm/).
+//
+// On a boss wave (every HORDE.surgeEvery-th: the slot the Colossus held, then the Mire's surge) part of the Mire fuses into
+// one huge tar worm. It is the same tar as the field and trades mass with it all the time:
+//
+//   gather   the wave's worm share pours out at its source like any group; the worm drains the field round that point
+//            (the mass streams in and fuses) until it holds its mass (or enough of it after a while), then rears up.
+//   arc      it leaps: a ballistic arc (apex 30-60 m) from where it rose to a point toward the nearest player structure,
+//            over wire, trenches and walls alike. It is a target (a Blight unit, type blight_worm) while above ground.
+//   impact   it strikes the ground: everything round the point is hurt (structures harder), and a share of its mass
+//            splashes into the field there as a thick pool (the slick the client draws; the pool merges with the rest).
+//   under    it churns on under the ground as a mound toward the target, drinking the field it passes under (it grows
+//            back); no gun can reach it there, but a shell on the mound hurts it double. Burning ground forces it up.
+//   erupt    it bursts out (everything round the hole is hurt, a ring of tar spills) and leaps again: the next arc.
+//
+// Its health is its mass: hp = mass x the health a creature of it is worth (the Colossus's health over the worm's mass),
+// so splashing into the field weakens it and drinking the field heals it. Killing it pays like the Colossus (role boss).
+// State: h.worms (plain records, saved with the horde); the unit exists only while the worm is above ground.
+// Cost: a handful of records, a few hexes touched a tick; no per-tick allocation.
+//
+// Kept apart from mire.js (other lanes edit it): horde.js calls wormStep after mireStep, wormWire in its wire, wormPlan
+// in startWave; actionCombat calls wormBlast next to mireBlast.
+
+import { DT } from './constants.js';
+import { disk } from './hex.js';
+import { ACTION_UNITS } from './actionDefinitions.js';
+import { dxBetween, tileAt, wrapX } from './actionNavigation.js';
+import { emit } from './combat.js';
+import { isMire, mirePour } from './mire.js';
+
+export const WORM_TYPE = 'blight_worm';
+
+/** Tuning (veteran, wave 5: x hordeScale / the difficulty through h.mHp and h.mDmg, like every Mire creature). */
+export const WORM = {
+  hp: 2400,           // health at full mass (the Colossus's)
+  mass: 680,          // creatures fused into one worm at full size (its hp / MIRE.hp: worth as much tar as health)
+  maxWorms: 3,        // at once (hordeDefs.wormCount grows by one every 15 waves)
+  gatherR: 3,         // hexes round the gather point it drains
+  gatherRate: .25,    // share of its mass a second it can draw in while gathering
+  gatherMin: 6,       // seconds at least before it rises; it rises with .5 of its mass after gatherMax
+  gatherMax: 14,
+  giveUp: 30,         // seconds of gathering with too little: the mass stays in the field
+  leap: 7,            // world units an arc covers at most (~175 m)
+  apex: [1.3, 2.4],   // arc apex (world units: 30-60 m)
+  arcTime: [3, 5],    // seconds in the air
+  burrow: 1.3,        // world units a second under the ground
+  burrowMax: 5,       // world units it travels under before erupting
+  burrowMin: 2.5,     // seconds under at least
+  drink: 70,          // creatures a second it drinks from the field while under
+  splash: .35,        // share of its mass that splashes into the field on impact
+  spill: .12,         // share it spills when it erupts
+  keep: .35,          // it never splashes below this share of its full mass
+  impact: { r: 1.7, unit: 70, building: 260 },
+  erupt: { r: 1.3, unit: 50, building: 180 },
+  moundHit: 2,        // a blast on the mound: damage x this
+  fireHit: .12,       // share of its full health burning ground takes when it surfaces or lands on it
+};
+
+const PH = { gather: 0, arc: 1, under: 2 };
+const r2 = (n) => Math.round(n * 100) / 100;
+const r3 = (n) => Math.round(n * 1000) / 1000;
+const NEAR = [];
+
+let SPAWN = null, WOUND = null, CREDIT = null;
+/** Installs the unit factory (horde.js spawnCreature as a knot), the strike (hordeCreatures.wound) and kill credit. */
+export function wormHooks(spawn, wound, credit) { SPAWN = spawn; WOUND = wound; CREDIT = credit; }
+
+/** Removes every worm and its unit (tests and tools: "the wave is cleared by hand", like mire.js mireClear). No kills credited. */
+export function wormClear(game, h) {
+  if (!h?.worms) return;
+  for (const w of h.worms) if (w.uid) game.units.delete(w.uid);
+  h.worms.length = 0;
+}
+
+/** Worms alive (for the wave's "left" count). */
+export const wormsLeft = (h) => (h?.worms ? h.worms.length : 0);
+/** The mass a worm will hold: the wave's extra pour for each worm (horde.js startWave adds it to the roster). */
+export const wormMass = () => WORM.mass;
+
+/**
+ * A boss wave: k worms gather at the given points (the group sources) from `at` (s). The caller pours their mass with the
+ * wave (one group each of wormMass() creatures at the same point), so the worm drains the tar of its own wave.
+ */
+export function wormPlan(game, h, points, at) {
+  h.worms ??= [];
+  for (const p of points) {
+    if (h.worms.length >= WORM.maxWorms) break;
+    h.wormSeq = (h.wormSeq || 0) + 1;
+    h.worms.push({ id: h.wormSeq, ph: PH.gather, t0: r2(at), t1: r2(at + WORM.gatherMax), x0: r3(p.x), z0: r3(p.z), x1: r3(p.x), z1: r3(p.z),
+      apex: 0, mass: 0, max: WORM.mass, uid: 0, hp: 0, maxHp: 0, team: p.team ?? -1, wave: h.wave, cyc: 0 });
+  }
+}
+
+/** The wave's worm group poured at (x, z) (it may have moved off a held point): the worm gathers there. */
+export function wormAt(h, id, x, z) {
+  const w = h.worms?.find((v) => v.id === id);
+  if (w && w.ph === PH.gather) { w.x0 = w.x1 = x; w.z0 = w.z1 = z; }
+}
+
+// ------------------------------------------------------------------ the step
+
+/** One tick of every worm (horde.js hordeStep, after mireStep). */
+export function wormStep(game, h) {
+  if (!h.worms || !h.worms.length || !isMire(h) || !h.m) return;
+  const time = game.time;
+  for (let i = 0; i < h.worms.length; i++) {
+    const w = h.worms[i];
+    if (!stepOne(game, h, w, time)) { h.worms.splice(i, 1); i--; }
+  }
+}
+
+/** Steps one worm; false when it is gone (killed, or it never gathered). */
+function stepOne(game, h, w, time) {
+  const m = h.m;
+  // health: while above ground the unit is the truth (combat lowers it); its mass follows its health
+  if (w.uid) {
+    const u = game.units.get(w.uid);
+    if (!u || u.hp <= 0) { if (u && game.units.get(u.id) === u) game.units.delete(u.id); died(game, h, w, u); return false; }
+    w.hp = u.hp;
+  }
+  if (w.maxHp > 0) w.mass = r2(Math.max(0, w.hp / w.maxHp * w.max));
+  if (w.ph === PH.gather) {
+    if (time < w.t0) return true;
+    const want = w.max - w.mass;
+    if (want > .5) {
+      const got = drain(m, tileAt(w.x0, w.z0), WORM.gatherR, Math.min(want, w.max * WORM.gatherRate * DT));
+      w.mass = r2(w.mass + got);
+    }
+    const age = time - w.t0;
+    const full = w.mass >= w.max - .5, enough = w.mass >= w.max * .5;
+    if (age >= WORM.gatherMin && (full || enough && age >= WORM.gatherMax)) { rise(game, h, w, time); return true; }
+    if (age >= WORM.giveUp && !enough) {
+      // too little came to it: what it holds goes back to the field
+      if (w.mass > 0) mirePour(game, h, w.x0, w.z0, w.mass, 2);
+      return false;
+    }
+    return true;
+  }
+  if (w.ph === PH.arc) {
+    const u = game.units.get(w.uid);
+    if (u) place(u, w, time);
+    if (time >= w.t1) impact(game, h, w, time);
+    return true;
+  }
+  // under: the mound moves toward the eruption point, drinking the field; burning ground forces it up
+  const k = Math.min(1, Math.max(0, (time - w.t0) / Math.max(.1, w.t1 - w.t0)));
+  const x = wrapX(w.x0 + dxBetween(w.x0, w.x1) * k), z = w.z0 + (w.z1 - w.z0) * k, t = tileAt(x, z);
+  if (t >= 0 && m.FIRE[t] && time - w.t0 > .5) {
+    hurt(game, h, w, w.maxHp * WORM.fireHit, -1);
+    if (w.hp <= 0) return false;
+    w.x1 = r3(x); w.z1 = r3(z); w.t1 = time;
+  }
+  if (t >= 0 && w.mass < w.max - .5 && game.tickN % 5 === 0) {
+    const got = drain(m, t, 1, Math.min(w.max - w.mass, WORM.drink * DT * 5));
+    if (got > 0) { w.mass = r2(w.mass + got); w.hp = r2(Math.min(w.maxHp, w.mass / w.max * w.maxHp)); }
+  }
+  if (time >= w.t1) erupt(game, h, w, time);
+  return true;
+}
+
+/** Draws up to `amt` creatures out of the hexes within r of c (in proportion to their mass). Returns what it took. */
+function drain(m, c, r, amt) {
+  if (c < 0 || amt <= 0) return 0;
+  const near = disk(c, r);
+  let sum = 0;
+  for (const t of near) sum += m.D[t];
+  if (sum <= .01) return 0;
+  const f = Math.min(1, amt / sum);
+  for (const t of near) m.D[t] *= 1 - f;
+  const took = sum * f;
+  m.total = Math.max(0, m.total - took);
+  return took;
+}
+
+/** The nearest live player structure (else unit) to (x, z) of the worm's team's foes; null when none. */
+function targetOf(game, h, w, x, z) {
+  let best = null, bd = Infinity;
+  for (const b of game.buildings.values()) {
+    if (b.hp <= 0 || b.tile < 0 || !isFoe(game, h, w, b.owner)) continue;
+    const d = Math.hypot(dxBetween(x, b.x), b.z - z);
+    if (d < bd) { bd = d; best = b; }
+  }
+  if (best) return best;
+  for (const u of game.units.values()) {
+    if (u.hp <= 0 || u.inside || u.tile < 0 || !isFoe(game, h, w, u.owner)) continue;
+    const d = Math.hypot(dxBetween(x, u.x), u.z - z);
+    if (d < bd) { bd = d; best = u; }
+  }
+  return best;
+}
+function isFoe(game, h, w, o) {
+  const c = game.civs[o];
+  return !!c && !c.horde && !c.isRebel && c.alive !== false && (w.team < 0 || c.team === w.team);
+}
+
+/** A point `len` from (x, z) toward the target (on it when nearer), nudged onto ground the field can hold. */
+function toward(game, h, x, z, tgt, len) {
+  const dx = dxBetween(x, tgt.x), dz = tgt.z - z, d = Math.hypot(dx, dz) || 1, k = Math.min(1, len / d);
+  let px = wrapX(x + dx * k), pz = z + dz * k;
+  for (let s = 0; s < 6; s++) {
+    const t = tileAt(px, pz);
+    if (t >= 0 && !h.m.BLOCK[t]) break;
+    px = wrapX(x + dx * k * (1 - (s + 1) / 7)); pz = z + dz * k * (1 - (s + 1) / 7);
+  }
+  return { x: r3(px), z: r3(pz) };
+}
+
+/** It rears up out of the field: the unit appears and the first arc begins. */
+function rise(game, h, w, time) {
+  w.maxHp = r2(WORM.hp * (h.mHp || 1));
+  w.hp = r2(w.maxHp * Math.min(1, w.mass / w.max));
+  const u = SPAWN ? SPAWN(game, h, WORM_TYPE, 1, w.x0, w.z0, w.hp) : null;
+  if (u) { u.hp = w.hp; u.maxHp = w.maxHp; u.n = 1; u.wave = h.wave; w.uid = u.id; }
+  const tile = tileAt(w.x0, w.z0);
+  emit(game, { k: 'horde', o: 'worm', a: tile, b: tile, s: w.id, bx: r3(w.x0), bz: r3(w.z0), d: Math.round(w.mass), ty: 'rise' });
+  for (const c of game.civs) if (!c.horde && c.alive && isFoe(game, h, w, c.id))
+    game.notify(c.id, 'The Mire has fused into a worm. It leaps over your lines and burrows under them: shell the mound.', { kind: 'war', level: 'critical', title: 'The Worm', ...(tile >= 0 && { tile }) });
+  leap(game, h, w, time, w.x0, w.z0);
+}
+
+/** A leap from (x, z) toward the nearest target. */
+function leap(game, h, w, time, x, z) {
+  const tgt = targetOf(game, h, w, x, z) || { x, z };
+  const p = toward(game, h, x, z, tgt, WORM.leap);
+  const d = Math.hypot(dxBetween(x, p.x), p.z - z);
+  w.ph = PH.arc; w.t0 = r2(time); w.t1 = r2(time + WORM.arcTime[0] + (WORM.arcTime[1] - WORM.arcTime[0]) * Math.min(1, d / WORM.leap));
+  w.x0 = r3(x); w.z0 = r3(z); w.x1 = p.x; w.z1 = p.z;
+  w.apex = r2(WORM.apex[0] + (WORM.apex[1] - WORM.apex[0]) * Math.min(1, d / WORM.leap));
+  const u = ensureUnit(game, h, w);
+  if (u) place(u, w, time);
+}
+
+/** The unit stands under the head while it is in the air (combat aims at it there). */
+function place(u, w, time) {
+  const k = Math.min(1, Math.max(0, (time - w.t0) / Math.max(.1, w.t1 - w.t0)));
+  const x = r3(wrapX(w.x0 + dxBetween(w.x0, w.x1) * k)), z = r3(w.z0 + (w.z1 - w.z0) * k);
+  const t = tileAt(x, z);
+  u.x = x; u.z = z; if (t >= 0) u.tile = t;
+}
+
+function ensureUnit(game, h, w) {
+  let u = w.uid ? game.units.get(w.uid) : null;
+  if (u) return u;
+  u = SPAWN ? SPAWN(game, h, WORM_TYPE, 1, w.x0, w.z0, w.hp) : null;
+  if (u) { u.hp = w.hp; u.maxHp = w.maxHp; u.n = 1; u.wave = w.wave; w.uid = u.id; }
+  return u;
+}
+
+/** It strikes the ground: the blow, the splash into the field, then it goes under toward the target. */
+function impact(game, h, w, time) {
+  const x = w.x1, z = w.z1, t = tileAt(x, z);
+  strike(game, h, w, x, z, WORM.impact);
+  let splashed = 0;
+  if (t >= 0 && h.m.FIRE[t]) hurt(game, h, w, w.maxHp * WORM.fireHit, -1);   // landed in fire: no pool, it burns
+  else {
+    const give = Math.max(0, Math.min(w.mass * WORM.splash, w.mass - w.max * WORM.keep));
+    if (give > 1) { splashed = mirePour(game, h, x, z, give, 2.5); w.mass = r2(w.mass - splashed); w.hp = r2(w.mass / w.max * w.maxHp); }
+  }
+  emit(game, { k: 'horde', o: 'worm', a: t, b: t, s: w.id, bx: r3(x), bz: r3(z), d: Math.round(splashed), r: WORM.impact.r, ty: 'impact' });
+  if (w.hp <= 0) return;
+  // under the ground: the unit leaves play (no gun reaches it) and the mound heads on
+  const u = w.uid ? game.units.get(w.uid) : null;
+  if (u) { u.hp = w.hp; game.units.delete(u.id); }
+  w.uid = 0;
+  const tgt = targetOf(game, h, w, x, z) || { x, z };
+  const p = toward(game, h, x, z, tgt, WORM.burrowMax);
+  const d = Math.hypot(dxBetween(x, p.x), p.z - z);
+  w.ph = PH.under; w.t0 = r2(time); w.t1 = r2(time + Math.max(WORM.burrowMin, d / WORM.burrow));
+  w.x0 = r3(x); w.z0 = r3(z); w.x1 = p.x; w.z1 = p.z; w.apex = 0;
+  w.cyc++;
+}
+
+/** It bursts out of the ground at the end of the mound: the blow, a ring of tar, and the next leap. */
+function erupt(game, h, w, time) {
+  const x = w.x1, z = w.z1, t = tileAt(x, z);
+  if (t >= 0 && h.m.FIRE[t]) { hurt(game, h, w, w.maxHp * WORM.fireHit, -1); if (w.hp <= 0) return; }
+  const u = ensureUnit(game, h, w);
+  if (u) { u.x = x; u.z = z; if (t >= 0) u.tile = t; }
+  strike(game, h, w, x, z, WORM.erupt);
+  const give = Math.max(0, Math.min(w.mass * WORM.spill, w.mass - w.max * WORM.keep));
+  let spilled = 0;
+  if (give > 1) { spilled = mirePour(game, h, x, z, give, 1.5); w.mass = r2(w.mass - spilled); w.hp = r2(w.mass / w.max * w.maxHp); if (u) u.hp = w.hp; }
+  emit(game, { k: 'horde', o: 'worm', a: t, b: t, s: w.id, bx: r3(x), bz: r3(z), d: Math.round(spilled), r: WORM.erupt.r, ty: 'erupt' });
+  leap(game, h, w, time, x, z);
+}
+
+/** Wounds every hostile ground target within the blow's radius (falling off to 40 % at the edge). */
+function strike(game, h, w, x, z, b) {
+  if (!WOUND) return;
+  const src = { id: w.uid || -1, owner: h.civ, tile: tileAt(x, z), x, z, isUnit: true, type: WORM_TYPE, kit: undefined };
+  const near = game.targets.query(x, z, b.r + .6, NEAR);
+  const list = near.slice();   // wound() may query again
+  const dmg = h.mDmg || 1;
+  for (const v of list) {
+    if (v.hp <= 0 || v.inside || v.owner === h.civ || !game.hostile(h.civ, v.owner)) continue;
+    if (v.isUnit && ACTION_UNITS[v.type]?.air && (v.altitude || 0) > .05) continue;
+    const d = Math.hypot(dxBetween(x, v.x), v.z - z) - (v.radius || 0);
+    if (d > b.r) continue;
+    const fall = 1 - .6 * Math.max(0, d) / b.r;
+    WOUND(game, h, src, v, (v.isUnit ? b.unit : b.building) * dmg * fall);
+  }
+}
+
+/** Damage to the worm while no unit stands for it (the mound, fire): its health, its death. */
+function hurt(game, h, w, amt, owner) {
+  w.hp = r2(Math.max(0, w.hp - amt));
+  const u = w.uid ? game.units.get(w.uid) : null;
+  if (u) u.hp = w.hp;
+  w.mass = r2(w.maxHp > 0 ? w.hp / w.maxHp * w.max : 0);
+  if (w.hp <= 0) {
+    if (u) game.units.delete(u.id);
+    w.uid = 0;
+    if (CREDIT) CREDIT(game, h, owner);
+    died(game, h, w, null);
+  }
+}
+
+/** It died (shot down above ground, or killed under it): the event for the client; the kill was credited already. */
+function died(game, h, w, u) {
+  const x = u ? u.x : w.ph === PH.under ? underX(w, game.time) : w.x1, z = u ? u.z : w.ph === PH.under ? underZ(w, game.time) : w.z1;
+  const t = tileAt(x, z);
+  w.hp = 0;
+  emit(game, { k: 'horde', o: 'worm', a: t, b: t, s: w.id, bx: r3(x), bz: r3(z), d: 0, ty: 'die' });
+}
+const underK = (w, time) => Math.min(1, Math.max(0, (time - w.t0) / Math.max(.1, w.t1 - w.t0)));
+const underX = (w, time) => wrapX(w.x0 + dxBetween(w.x0, w.x1) * underK(w, time));
+const underZ = (w, time) => w.z0 + (w.z1 - w.z0) * underK(w, time);
+
+// ------------------------------------------------------------------ blasts on the mound
+
+/**
+ * A blast (actionCombat, next to mireBlast) near a burrowing worm's mound hurts it (x WORM.moundHit): the one way to
+ * reach it under the ground. Above ground the unit takes blasts like any other target.
+ */
+export function wormBlast(game, aim, radius, damage, owner) {
+  const h = game.horde;
+  if (!h || !h.worms || !h.worms.length) return;
+  const time = game.time;
+  for (let i = 0; i < h.worms.length; i++) {
+    const w = h.worms[i];
+    if (w.ph !== PH.under || w.hp <= 0) continue;
+    const d = Math.hypot(dxBetween(aim.x, underX(w, time)), underZ(w, time) - aim.z);
+    if (d > radius + .6) continue;
+    hurt(game, h, w, damage * WORM.moundHit * (1 - .5 * Math.min(1, d / (radius + .6))), owner);
+    if (w.hp <= 0) { h.worms.splice(i, 1); i--; }
+  }
+}
+
+// ------------------------------------------------------------------ the wire
+
+/**
+ * The worms for the horde block ('wm', only while there are any): per worm
+ *   [id, phase (0 gather, 1 arc, 2 under), seconds into the phase, phase length, x0, z0, x1, z1, apex (world units),
+ *    mass share of its full size (0-100), health (0-100)]
+ * The client draws the whole motion from these: the arc's parabola, the mound's line, the gathering vortex.
+ */
+export function wormWire(game, h) {
+  if (!h.worms || !h.worms.length) return undefined;
+  const time = game.time, out = [];
+  for (const w of h.worms) {
+    if (w.ph === PH.gather && time < w.t0) continue;
+    out.push([w.id, w.ph, r2(Math.max(0, time - w.t0)), r2(Math.max(.1, w.t1 - w.t0)), w.x0, w.z0, w.x1, w.z1, w.apex,
+      Math.round(Math.min(1, w.mass / w.max) * 100), w.maxHp > 0 ? Math.round(w.hp / w.maxHp * 100) : 100]);
+  }
+  return out.length ? out : undefined;
+}
+

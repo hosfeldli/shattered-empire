@@ -277,3 +277,7 @@ R37 pop-in profiling ──► before any density increase (R12, R52) lands
 7. **R9 follow-up (2026-12-19):** old difficulty names are removed outright: only Adaptive is accepted, no legacy advantages.
 8. **R5 follow-up (2026-12-19):** keep fire's 20% HP floor, but fire bites a little harder and burning ground acts as a wall against the Mire while it burns.
 9. **R1/R52 follow-up (2026-12-19):** burnt forest regrows in about 30 minutes (was ~36).
+10. **HQ fourth unit (2026-12-19):** a cheap technical pickup with a heavy machine gun is added at the headquarters, fort and tier 2 outposts. Done on fb/technical, merged.
+11. **Blight boss (2026-12-19):** every fifth wave forms The Worm from the swarm (gather, arc, dive, move underground, erupt) instead of a Colossus. Merged.
+12. **Legacy Blight roster (2026-12-19):** removed; the Mire roster is the only one.
+13. **Bush and density (2026-12-19):** replace the four-branch plant and make world-gen denser at no GPU cost.

@@ -134,8 +134,9 @@ export function restoreGame(data) {
     const c = g.civs[i];
     for (const [k, v] of Object.entries(o)) { if (k.startsWith('$')) continue; c[k] = revive(v); }
     for (const k of CIV_ARRAYS) c[k] = fromB64(o.$arrays[k], c[k].constructor);
-    // saves from before difficulty profile v2 keep the multipliers they were started with
-    if (o.diffProfile === undefined && c.isAI && !c.isRebel) { c.diffProfile = 'legacy'; c.fairPlay = false; }
+    // 2026-12-19 (the user's decision): every AI is the Adaptive AI. A save's old difficulty (easy .. brutal) or legacy
+    // profile loads as Adaptive, with no economic multipliers (constants.aiProfile)
+    if (c.isAI && !c.isRebel) { c.difficulty = 'adaptive'; c.diffProfile = 'v2'; }
     // technologies and policies that have since left the game are forgotten; a removed upgrade the save owned (the
     // troop upgrades 2026-11-19, the Armory's Improved Logistics and Networked Command 2026-11-20) is refunded in full
     if (action && c.techs instanceof Set) for (const t of c.techs) if (Object.hasOwn(REMOVED_UPGRADES, t)) refundUpgrade(c, t);

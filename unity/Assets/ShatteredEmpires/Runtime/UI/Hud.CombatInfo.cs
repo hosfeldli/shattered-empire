@@ -30,6 +30,7 @@ namespace SE.Runtime.UI
             ["missile_battery"] = ("buildings, defences and set-up guns at long range", "moving vehicles, anything within 3.5 hexes, aircraft"),
             ["scout_buggy"] = ("infantry without anti-tank weapons, scouting, raids", "anti-armour squads, IFVs, tanks, field guns"),
             ["armored_car"] = ("infantry without anti-tank weapons, raids", "anti-armour squads, IFVs, tanks, field guns"),
+            ["technical"] = ("infantry in the open, raids on economy and supply", "almost everything armed heavier: armoured cars, IFVs, tanks, anti-armour squads"),   // 2026-12-19
             ["mech_infantry"] = ("infantry, light vehicles", "tanks head-on, anti-armour squads, field guns"),
             ["exo_infantry"] = ("infantry, light vehicles; its missile hurts armour", "tanks head-on, anti-armour squads, field guns"),
             ["tank"] = ("infantry, light and medium vehicles, structures", "anti-armour from the flank, field guns, IFV missiles, helicopters, Warthogs"),
@@ -48,7 +49,7 @@ namespace SE.Runtime.UI
         static readonly Dictionary<string, (int front, int side, int rear)> ArmourFallback = new Dictionary<string, (int, int, int)>
         {
             ["tank"] = (15, 9, 6), ["autonomous_tank"] = (15, 10, 6), ["exo_infantry"] = (8, 5, 4), ["mech_infantry"] = (7, 5, 3),
-            ["armored_car"] = (4, 3, 2), ["sp_artillery"] = (6, 4, 3), ["air_defense"] = (4, 3, 2), ["scout_buggy"] = (1, 1, 1),
+            ["armored_car"] = (4, 3, 2), ["sp_artillery"] = (6, 4, 3), ["air_defense"] = (4, 3, 2), ["scout_buggy"] = (1, 1, 1), ["technical"] = (2, 1, 1),
             ["missile_battery"] = (2, 2, 1), ["supply_truck"] = (1, 1, 1), ["field_gun"] = (4, 0, 0),
         };
 

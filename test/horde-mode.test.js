@@ -11,6 +11,7 @@ const { tileAt } = await import('../server/sim/actionNavigation.js');
 const H = await import('../server/sim/hordeDefs.js');
 const { PROFILE } = await import('../server/sim/horde.js');
 const { MIRE, mireClear, mirePour } = await import('../server/sim/mire.js');
+const { wormClear } = await import('../server/sim/mireWorm.js');
 
 const create = (extra = {}) => new ActionGame({ id: 'horde', seed: 7, style: 'pangaea', objective: 'horde', slots: [{ human: true }], hordePrep: 15, ...extra });
 const run = (g, ticks, each) => { for (let i = 0; i < ticks && !g.over; i++) { g.tick(); g.outbox.length = 0; if (each?.(i) === false) break; } };
@@ -193,7 +194,7 @@ test('Holdout: clearing The Tide (the last wave) wins the match for the squad', 
   assert.equal(h.wave, h.final);
   assert.ok(h.waveLimit > 1e8, 'The Tide has no time limit');
   // clear the wave by hand (broodsacs spill crawlers when they die: keep clearing)
-  run(g, 40, () => { for (const u of creatures(g)) { u.hp = 0; g.units.delete(u.id); } mireClear(g, h); h.groups.length = 0; h.risings.length = 0; });
+  run(g, 40, () => { for (const u of creatures(g)) { u.hp = 0; g.units.delete(u.id); } mireClear(g, h); wormClear(g, h); h.groups.length = 0; h.risings.length = 0; });
   assert.equal(g.over, true);
   assert.equal(g.winner.civ, 0);
   assert.equal(g.winner.horde.won, true);

@@ -53,10 +53,17 @@ test('formats: team modes and free-for-all create the right seats and teams', ()
   const mm = manager(), p = socket(mm);
   mm.start = () => {};
   p.msg({ t: 'create', mode: 'ai', name: 'Solo', ruleset: 'action-v2', format: 'ffa4', ais: 3,
-    rivals: [{ difficulty: 'hard', personality: 'warlord' }, { difficulty: 'easy', personality: 'builder' }, { difficulty: 'brutal', personality: 'merchant' }] });
+    rivals: [{ difficulty: 'adaptive', personality: 'warlord' }, { personality: 'builder' }, { difficulty: 'adaptive', personality: 'merchant' }] });
   const m = mm.matches.get(p.last('joined').match);
   assert.equal(m.slots.length, 4); assert.equal(m.teamSize, 1);
-  assert.deepEqual(m.slots.slice(1).map((s) => [s.difficulty, s.personality]), [['adaptive', 'warlord'], ['adaptive', 'builder'], ['adaptive', 'merchant']], 'R9: every AI is the Adaptive AI; old keys are accepted');
+  assert.deepEqual(m.slots.slice(1).map((s) => [s.difficulty, s.personality]), [['adaptive', 'warlord'], ['adaptive', 'builder'], ['adaptive', 'merchant']], 'R9: every AI is the Adaptive AI');
+  // 2026-12-19: the old difficulty names are refused, shared or per rival, with the reason
+  const old = manager(), o = socket(old); old.start = () => {};
+  for (const d of ['easy', 'normal', 'hard', 'expert', 'brutal', 'Relaxed', 'Standard']) {
+    assert.match(o.error({ t: 'create', mode: 'ai', name: 'Solo', ruleset: 'action-v2', format: 'ffa4', ais: 3, difficulty: d }), /Unknown AI difficulty.*Adaptive/);
+    assert.match(o.error({ t: 'create', mode: 'ai', name: 'Solo', ruleset: 'action-v2', format: 'ffa4', ais: 3, rivals: [{ difficulty: d }] }), /AI 1: Unknown AI difficulty/);
+  }
+  assert.equal(old.matches.size, 0, 'no match was created');
   const two = manager(), q = socket(two); two.start = () => {};
   q.msg({ t: 'create', mode: 'ai', name: 'Solo', ruleset: 'action-v2', format: '2v2' });
   const m2 = two.matches.get(q.last('joined').match);
@@ -68,28 +75,30 @@ test('AI seats: the host adds, tunes and removes AIs; values and permissions are
   const guest = socket(mm);
   guest.msg({ t: 'join', match: code, name: 'Guest' });
 
-  host.msg({ t: 'addAi', team: 1, difficulty: 'hard', personality: 'warlord' });
+  host.msg({ t: 'addAi', team: 1, difficulty: 'adaptive', personality: 'warlord' });
   let room = host.last('room');
   assert.deepEqual(names(room), ['Host', 'Guest', 'AI:adaptive', 'open']);
   assert.equal(room.slots[2].personality, 'warlord');
+  assert.match(host.error({ t: 'addAi', seat: 3, difficulty: 'hard' }), /Unknown AI difficulty/, '2026-12-19: the old names are refused');
   host.msg({ t: 'addAi', seat: 3 });
   room = host.last('room');
   assert.equal(room.slots[3].difficulty, 'adaptive');
   assert.ok(['warlord', 'merchant', 'builder'].includes(room.slots[3].personality), 'a random personality');
   assert.match(host.error({ t: 'addAi' }), /No open seat/);
 
-  host.msg({ t: 'aiDifficulty', seat: 3, difficulty: 'expert', personality: 'merchant' });
+  host.msg({ t: 'aiDifficulty', seat: 3, difficulty: 'adaptive', personality: 'merchant' });
   room = guest.last('room');
   assert.equal(room.slots[3].difficulty, 'adaptive'); assert.equal(room.slots[3].personality, 'merchant');
   assert.match(host.error({ t: 'aiDifficulty', seat: 3, difficulty: 'godlike' }), /Unknown AI difficulty/);
+  assert.match(host.error({ t: 'aiDifficulty', seat: 3, difficulty: 'expert' }), /Unknown AI difficulty/, '2026-12-19: the old names are refused');
   assert.match(host.error({ t: 'aiDifficulty', seat: 3, personality: 'pacifist' }), /Unknown AI personality/);
-  assert.match(host.error({ t: 'aiDifficulty', seat: 1, difficulty: 'easy' }), /not an AI/);
-  assert.match(host.error({ t: 'aiDifficulty', seat: 9, difficulty: 'easy' }), /No such seat/);
+  assert.match(host.error({ t: 'aiDifficulty', seat: 1, difficulty: 'adaptive' }), /not an AI/);
+  assert.match(host.error({ t: 'aiDifficulty', seat: 9, difficulty: 'adaptive' }), /No such seat/);
 
   // guests cannot change AIs
   assert.match(guest.error({ t: 'addAi' }), /Only the host/);
   assert.match(guest.error({ t: 'removeAi', seat: 2 }), /Only the host/);
-  assert.match(guest.error({ t: 'aiDifficulty', seat: 2, difficulty: 'easy' }), /Only the host/);
+  assert.match(guest.error({ t: 'aiDifficulty', seat: 2, difficulty: 'adaptive' }), /Only the host/);
 
   host.msg({ t: 'removeAi', seat: 2 });
   assert.deepEqual(names(host.last('room')), ['Host', 'Guest', 'open', 'AI:adaptive']);
@@ -115,7 +124,7 @@ test('teams: players pick their own team, the host moves anyone, full teams are 
   assert.match(a.error({ t: 'team', seat: 0, team: 1 }), /Only the host/);
 
   b.msg({ t: 'join', match: code, name: 'B' });
-  host.msg({ t: 'addAi', seat: 3, difficulty: 'easy' });
+  host.msg({ t: 'addAi', seat: 3, difficulty: 'adaptive' });
   // B (team 0) asks for team 1: only the AI's seat is free there, so B swaps with it
   b.msg({ t: 'team', team: 1 });
   assert.deepEqual(names(b.last('room')), ['Host', 'AI:adaptive', 'A', 'B']);
@@ -144,7 +153,7 @@ test('format changes keep the seated players and their teams; too small a format
   a.msg({ t: 'join', match: code, name: 'A' });
   b.msg({ t: 'join', match: code, name: 'B' });
   b.msg({ t: 'team', team: 1 });
-  host.msg({ t: 'addAi', difficulty: 'hard' });
+  host.msg({ t: 'addAi', difficulty: 'adaptive' });
   assert.deepEqual(names(host.last('room')), ['Host', 'A', 'B', 'AI:adaptive']);
 
   host.msg({ t: 'mode', mode: 'ffa4' });
@@ -278,8 +287,8 @@ test('closed seats make uneven teams on a random world; at least two sides remai
   host.msg({ t: 'closeSeat', seat: 2 });                       // 1 v 1 (seats 0 and 3)
   assert.match(host.error({ t: 'closeSeat', seat: 3 }), /two sides/);
   host.msg({ t: 'closeSeat', seat: 2, closed: false });
-  host.msg({ t: 'addAi', seat: 2, difficulty: 'hard' });
-  host.msg({ t: 'addAi', seat: 3, difficulty: 'easy' });
+  host.msg({ t: 'addAi', seat: 2, difficulty: 'adaptive' });
+  host.msg({ t: 'addAi', seat: 3, difficulty: 'adaptive' });
   const m = [...mm.matches.values()][0];
   mm.dropClosed(m);
   assert.equal(m.slots.length, 3);
@@ -332,7 +341,7 @@ test('the simulation takes explicit teams and starting resources', async () => {
   globalThis.SE_MAP_SIZE = 64; globalThis.SE_WRAP = false;
   const { ActionGame, START_RES } = await import('../server/sim/actionGame.js');
   const g = new ActionGame({ id: 't', seed: 5, style: 'pangaea', teamSize: 2, teamOf: [0, 1, 1], startRes: 'high',
-    slots: [{ human: true }, { human: false, difficulty: 'normal', personality: 'builder' }, { human: false, difficulty: 'normal', personality: 'warlord' }] });
+    slots: [{ human: true }, { human: false, difficulty: 'adaptive', personality: 'builder' }, { human: false, difficulty: 'adaptive', personality: 'warlord' }] });
   assert.deepEqual(g.civs.map((c) => c.team), [0, 1, 1]);
   assert.deepEqual(g.civs[0].res, START_RES.high);
 });

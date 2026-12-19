@@ -9,7 +9,7 @@ import { dist } from './hex.js';
 import { wirePace } from './wireField.js';   // R22: barbed wire slows hostile troops
 import { INFANTRY } from './infantryBehaviour.js';   // posture paces (unitMotion); a circular import, read at run time only
 import { FIRE } from './wildfire.js';   // R5 fire pace (read at run time only)
-import { speedMul } from './actionUnitUpgrades.js';   // R49: terrain lines, sprint, the engineers' car (read at run time)
+import { speedMul } from './actionUnitUpgrades.js';   // R49: terrain lines, sprint (read at run time)
 
 const SIDESTEPS = [.34, -.34, .66, -.66, 1.04, -1.04, 1.48, -1.48];
 const YIELD_NEAR = [];   // unitMotion: scratch for an idle ally's yield-step clearance test
@@ -845,7 +845,7 @@ export function unitMotion(game, span = 1) {
     const hillPace = !def.air && HILL_PACE[def.move] && game.world.terr[u.tile] === T.HILLS && c >= (OPEN_COST[def.move] || 1) ? HILL_PACE[def.move] : Infinity;
     const terrainPace = def.air ? 1 : Math.min(hillPace, TERRAIN_PACE(c / (OPEN_COST[def.move] || 1)));
     let pace = def.air ? def.speed : def.speed * GROUND_PACE * terrainPace;
-    // 2026-11-20 upgrades (actionUnitUpgrades.speedMul): the engineers' utility car, the infantry carrier's sprint
+    // 2026-11-20 upgrades (actionUnitUpgrades.speedMul): the infantry carrier's sprint (the engineers' car went 2026-12-19)
     if (u.mods) pace *= speedMul(game, u);   // R49: + the terrain lines (forest, hills, marsh)   // aircraft_systems is drop tanks now (actionAir)
     // combat behaviour (server/sim/behaviour.js, REQUESTS.md): posture pace (prone crawl .35, rush 1.25, broken retreat
     // 1.15, suppressed .7) and, for vehicles, a short reversing leg at half pace (hull faces away from the way it moves)

@@ -296,7 +296,7 @@ namespace SE.Runtime.Horde
                     countKicker.text = "HIVES"; countValue.text = LiveHives(s).ToString();
                     break;
                 case HordeState.Breather:
-                    phaseKicker.text = final ? "THE TIDE IN" : s.BossNext ? "SURGE IN" : "NEXT WAVE IN"; phaseValue.text = Clock(s.Countdown);
+                    phaseKicker.text = final ? "THE TIDE IN" : s.BossNext ? "THE WORM IN" : "NEXT WAVE IN"; phaseValue.text = Clock(s.Countdown);
                     countKicker.text = s.Live > 0 ? "STRAGGLERS" : "HIVES"; countValue.text = s.Live > 0 ? s.Live.ToString() : LiveHives(s).ToString();
                     break;
                 case HordeState.Wave:
@@ -311,8 +311,8 @@ namespace SE.Runtime.Horde
             float fill = wave ? (s.Total > 0 ? 1f - s.Left / (float)s.Total : 0f) : over ? 1f : s.Countdown / (float)phaseLen;
             SetBar(fill, wave);
 
-            // the mode's objective (a surge warning takes the line in the breather before it)
-            if (!over && s.BossNext && s.Phase == HordeState.Breather && !final) SetObjective(G.Kind.Skull, G.Danger, "A surge comes with the next wave: a third more of them. Mass your artillery.");
+            // the mode's objective (a Worm warning takes the line in the breather before it)
+            if (!over && s.BossNext && s.Phase == HordeState.Breather && !final) SetObjective(G.Kind.Skull, G.Danger, "The Worm comes with the next wave: it leaps your lines and burrows under them. Shell the mound.");
             else switch (s.Mode)
             {
                 case HordeState.Holdout:
@@ -724,7 +724,7 @@ namespace SE.Runtime.Horde
             if (run["kills"] is JObject kills)
             {
                 var parts = new List<string>();
-                foreach (var p in kills) parts.Add($"{(p.Key == "blight_mire" ? "Mire" : HordeTypes.Name(HordeTypes.KindOf(p.Key)))}\u00a0{ProtocolDecoder.Int(p.Value):N0}");   // a name never parts from its number
+                foreach (var p in kills) parts.Add($"{(p.Key == "blight_mire" ? "Mire" : p.Key == "blight_worm" ? "Worm" : HordeTypes.Name(HordeTypes.KindOf(p.Key)))}\u00a0{ProtocolDecoder.Int(p.Value):N0}");   // a name never parts from its number
                 if (parts.Count > 0) Txt("se-blight-end-kills", card).text = string.Join("   ·   ", parts);
             }
 

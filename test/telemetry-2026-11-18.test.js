@@ -163,7 +163,7 @@ test('lifecycle rows carry every setting and AI seat; worker rows get the match 
   const t = new Telemetry({ env: ENV, log: quiet, fetchImpl: fakeFetch() });
   const ws = fakeWs(); ws.ctx.client = { build: 'b1', version: '0.5.1' }; ws.ctx.telemetryInstall = 'f'.repeat(32);
   const m = { id: 'm9', ruleset: 'action-v2', mode: 'ai', map: 'random', mapSize: 104, teamSize: 1, objective: 'domination', startRes: 'standard', seed: 5, created: Date.now() - 1000,
-    slots: [{ human: true, ws }, { human: false, difficulty: 'hard', personality: 'warlord', fairPlay: true }] };
+    slots: [{ human: true, ws }, { human: false, difficulty: 'adaptive', personality: 'warlord', fairPlay: true }] };
   t.lifecycle(m, 'created');
   t.fromWorker(m, [['player_minute', { seat: 0, units: 4 }], ['player_minute', { seat: 1, units: 5 }], ['client_minute', { fps_avg: 1 }],
     ['match_lifecycle', { event: 'ended', winner_seat: 1, end_reason: 'Military Domination', eliminations: [{ seat: 0, team: 0, time_s: 300 }] }]]);
@@ -171,7 +171,7 @@ test('lifecycle rows carry every setting and AI seat; worker rows get the match 
   assert.equal(rows.length, 4, 'a worker may not write client tables');
   const created = rows[0][1];
   assert.equal(created.event, 'created'); assert.equal(created.format, '1v1'); assert.equal(created.ais, 1); assert.equal(created.humans, 1);
-  assert.deepEqual(created.ai_seats, [{ seat: 1, team: 1, difficulty: 'hard', personality: 'warlord' }]);
+  assert.deepEqual(created.ai_seats, [{ seat: 1, team: 1, difficulty: 'adaptive', personality: 'warlord' }]);
   assert.equal(created.client_version, '0.5.1');
   assert.equal(rows[1][1].install_id, 'f'.repeat(32));
   assert.equal(rows[2][1].install_id, undefined, 'AI seats have no install id');

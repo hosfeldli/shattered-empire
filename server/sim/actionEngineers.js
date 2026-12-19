@@ -22,8 +22,8 @@ import { ENGINEERS_BY_TIER, OUTPOST } from './baseMenuDefs.js';
 import { stampEngineer } from './actionUnitUpgrades.js';
 //
 // 2026-11-20 base menu rework (BASE_MENU_REWORK.md §5): 3 / 5 / 8 engineers by base tier, a lost one requeued every
-// RESPAWN s (engineerWire: the countdown for the panel), three upgrades per base (site.engLevel: vests, utility car,
-// power tools; actionUnitUpgrades.stampEngineer), one engineer at a tier-3 outpost (u.outpost = its id, u.home = -1),
+// RESPAWN s (engineerWire: the countdown for the panel), three upgrades per base (site.engLevel; since R49 the four
+// engineer lines at the headquarters, actionUnitUpgrades.stampEngineer), one engineer at a tier-3 outpost (u.outpost = its id, u.home = -1),
 // and repair jobs ranked by jobScore (distance, damage, danger, the others on it, construction first).
 
 export { ENGINEERS_BY_TIER };
@@ -320,21 +320,23 @@ export function completeField(game, b) {
 function work(game, civ, u, job, working, dt) {
   const n = working.get(job.key) || 0;
   working.set(job.key, n + 1);
-  const rate = (n ? .6 : 1) * (u.mods?.build || 1), t = job.target;   // power tools (engineer upgrade 3)
+  const m = u.mods, rate = (n ? .6 : 1) * (m?.build || 1), t = job.target;   // power tools (engineer line 3)
+  // Field Fortification (engineer line 2, 2026-12-19): trench x, repairs at full pace under fire, field structures x
   if (job.kind === 'build') {
     if (t.done) return;
-    const add = Math.min(1 - t.progress, dt * rate / t.buildTime);
+    const add = Math.min(1 - t.progress, dt * rate * (m?.fieldBuild || 1) / t.buildTime);
     t.progress += add;
     t.hp = Math.min(t.maxHp, t.hp + t.maxHp * .66 * add);
     if (t.progress >= .999999) completeField(game, t);
-  } else if (job.kind === 'repair') t.hp = Math.min(t.maxHp, t.hp + dt * 13 * rate * (game.time - (t.hitAt ?? -99) < 5 ? .4 : 1)); // W2: slower under fire
+  } else if (job.kind === 'repair') t.hp = Math.min(t.maxHp, t.hp + dt * 13 * rate * (game.time - (t.hitAt ?? -99) < 5 && !m?.underFire ? .4 : 1)); // W2: slower under fire
   else if (job.kind === 'fix') t.hp = Math.min(t.maxHp, t.hp + dt * 4.5 * rate);
   else if (job.kind === 'trench') {
     // a dug section takes ~4 s; an engineer digs every unfinished section within reach of the spade
+    const dig = dt / 4 * (m?.build || 1) * (m?.trench || 1);
     for (const tile of disk(tileAt(u.x, u.z), 1)) {
       const f = game.fieldworks.get(tile);
       if (!f || f.owner !== civ.id || f.progress >= 1 || distance(u, f) > 1.3) continue;
-      f.progress = Math.min(1, f.progress + dt / 4);
+      f.progress = Math.min(1, f.progress + dig);
       if (f.progress >= .99999) { f.progress = 1; f.state = 'built'; game.territoryDirty = true; }
     }
   } else {

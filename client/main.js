@@ -84,30 +84,27 @@ async function ensureNet() {
 const seedVal = () => { const v = $('seed').value.trim(); return v === '' ? undefined : +v; };
 const worldOpts = () => ({ seed: seedVal(), mapSize: $('mapSize').value === 'auto' ? undefined : $('mapSize').value, rebels: $('rebels').checked, style: $('worldStyle').value || undefined });
 // ---- lobby: rival difficulty with full disclosure of what each level does
+// 2026-12-19: one Adaptive AI; the server refuses the old difficulty names
 const DIFF_TEXT = {
-  easy: ['Gentle', 'Basic', 'Simple', 'Short campaigns, limited reserves, slow to adapt'],
-  normal: ['Fair benchmark', 'Competent', 'Balanced', 'Stable objectives, moderate adaptation'],
-  hard: ['Demanding', 'Strong', 'Counter-aware', 'Long campaigns, deliberate reserves, better scouting'],
-  expert: ['Very demanding', 'Advanced', 'Counter-aware', 'Coordinated offense and defense, raids on exposed logistics'],
-  brutal: ['Maximum', 'Advanced', 'Adaptive', 'Multi-objective campaigns, aggressive adaptation'],
+  adaptive: ['Adapts to the match', 'Advanced', 'Counter-aware', 'Builds up, probes, pushes with combined arms and takes breathers'],
 };
 function renderDifficulty() {
-  const d = $('aiDifficulty').value, fair = $('fairPlay').checked, t = DIFF_TEXT[d] || DIFF_TEXT.normal;
-  const adv = d === 'brutal' && !fair ? 'Economy +15%, research +10%, army +20% (disclosed to every player)' : 'None';
-  $('diffName').textContent = { easy: 'Relaxed', normal: 'Standard', hard: 'Hard', expert: 'Expert', brutal: 'Brutal' }[d];
+  const d = $('aiDifficulty').value, fair = $('fairPlay').checked, t = DIFF_TEXT.adaptive;
+  const adv = 'None';
+  $('diffName').textContent = 'Adaptive';
   $('diffFair').textContent = adv === 'None' ? '(fair play)' : '(with economic help)';
   $('diffInfo').innerHTML = `<dl class="kv"><dt>Challenge</dt><dd>${t[0]}</dd><dt>Strategic planning</dt><dd>${t[1]}</dd><dt>Army composition</dt><dd>${t[2]}</dd><dt>Military coordination</dt><dd>${t[3]}</dd><dt>Economic advantages</dt><dd class="${adv === 'None' ? 'good' : 'warn'}">${adv}</dd></dl>`;
   for (const b of document.querySelectorAll('#diffSeg button')) b.classList.toggle('on', b.dataset.diff === d);
   const n = +$('aiCount').value || 1, rows = $('rivalRows'), cur = rows.children.length;
-  if (cur !== n) rows.innerHTML = Array.from({ length: n }, (_, i) => `<div class="rival"><span>Rival ${i + 1}</span><select data-rival-p="${i}"><option value="">Temperament: shared</option><option value="warlord">Warlord</option><option value="merchant">Merchant</option><option value="builder">Builder</option></select><select data-rival-d="${i}"><option value="">Difficulty: shared</option><option value="easy">Relaxed</option><option value="normal">Standard</option><option value="hard">Hard</option><option value="expert">Expert</option><option value="brutal">Brutal</option></select></div>`).join('');
+  if (cur !== n) rows.innerHTML = Array.from({ length: n }, (_, i) => `<div class="rival"><span>Rival ${i + 1}</span><select data-rival-p="${i}"><option value="">Temperament: shared</option><option value="warlord">Warlord</option><option value="merchant">Merchant</option><option value="builder">Builder</option></select></div>`).join('');
 }
-function rivalSettings() { return [...document.querySelectorAll('#rivalRows .rival')].map((r) => ({ personality: r.querySelector('[data-rival-p]').value || undefined, difficulty: r.querySelector('[data-rival-d]').value || undefined })); }
+function rivalSettings() { return [...document.querySelectorAll('#rivalRows .rival')].map((r) => ({ personality: r.querySelector('[data-rival-p]').value || undefined })); }
 $('diffSeg').addEventListener('click', (e) => { const b = e.target.closest('[data-diff]'); if (!b) return; $('aiDifficulty').value = b.dataset.diff; renderDifficulty(); });
 $('fairPlay').addEventListener('change', renderDifficulty);
 $('aiCount').addEventListener('change', renderDifficulty);
 renderDifficulty();
 
-$('btnTutorial').addEventListener('click', async () => { S.wantTutorial = true; lobbyStatus('Preparing the tutorial…'); await ensureNet(); net.send({ t: 'create', mode: 'ai', ais: 1, aiPersonality: 'builder', difficulty: 'easy', fairPlay: true, name: playerName(), seed: 7, mapSize: 'small', rebels: false }); });
+$('btnTutorial').addEventListener('click', async () => { S.wantTutorial = true; lobbyStatus('Preparing the tutorial…'); await ensureNet(); net.send({ t: 'create', mode: 'ai', ais: 1, aiPersonality: 'builder', difficulty: 'adaptive', fairPlay: true, name: playerName(), seed: 7, mapSize: 'small', rebels: false }); });
 $('btnPlayAI').addEventListener('click', async () => { lobbyStatus('Shaping the continent…'); await ensureNet(); net.send({ t: 'create', mode: 'ai', ais: +$('aiCount').value, aiPersonality: $('aiPersonality').value, difficulty: $('aiDifficulty').value, fairPlay: $('fairPlay').checked, rivals: rivalSettings(), name: playerName(), ...worldOpts() }); });
 $('btnWatch').addEventListener('click', async () => { lobbyStatus('Shaping the continent for an AI exhibition…'); await ensureNet(); net.send({ t: 'create', mode: 'observe', ais: +$('watchCount').value, aiPersonality: $('watchPersonality').value, name: playerName(), ...worldOpts() }); });
 // Steam (desktop app): lobbies carry the server's match code. Hosts invite from the waiting room;
@@ -213,7 +210,7 @@ function onMessage(m) {
   switch (m.t) {
     case 'error': lobbyStatus(m.error); if (S.ready) hud.toast({ text: m.error, kind: 'error', level: 'major' }); if (/no longer exists|Invalid session/.test(m.error)) { store.del('se.session'); $('btnRejoin').hidden = true; } break;
     case 'joined': net.session = { match: m.match, token: m.token, spectator: !!m.spectator }; store.set('se.session', JSON.stringify(net.session)); if (m.status === 'lobby') showScreen('room'); break;
-    case 'room': showScreen('room'); $('roomName').textContent = m.name; $('roomCode').textContent = m.match; $('roomSlots').innerHTML = m.slots.map((s) => `<li><span>${s.human ? (s.taken ? s.name.replace(/</g, '&lt;') : 'Waiting for player…') : `AI empire${s.personality ? ` (${s.personality})` : ''}`}</span><span class="muted">${s.human ? (s.taken ? 'ready' : 'open') : `${({ easy: 'Relaxed', normal: 'Standard', hard: 'Hard', expert: 'Expert', brutal: 'Brutal' })[s.difficulty] || 'Standard'} · ${s.fairPlay === false && s.difficulty === 'brutal' ? 'economic help' : 'fair play'}`}</span></li>`).join(''); break;
+    case 'room': showScreen('room'); $('roomName').textContent = m.name; $('roomCode').textContent = m.match; $('roomSlots').innerHTML = m.slots.map((s) => `<li><span>${s.human ? (s.taken ? s.name.replace(/</g, '&lt;') : 'Waiting for player…') : `AI empire${s.personality ? ` (${s.personality})` : ''}`}</span><span class="muted">${s.human ? (s.taken ? 'ready' : 'open') : `Adaptive · fair play`}</span></li>`).join(''); break;
     case 'welcome': startGame(m); break;
     case 's': if (!S.ready) (S.early || (S.early = [])).push(m); else applySnapshot(m); break;   // snapshots that arrive while the renderer loads are applied once it is ready
     case 'note': onNote(m); break;

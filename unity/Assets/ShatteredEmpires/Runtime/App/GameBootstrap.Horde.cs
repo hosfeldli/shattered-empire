@@ -24,6 +24,8 @@ namespace SE.Runtime.App
         HordeMinimap hordeMinimap;
         MireSurface mireSurface;
         MireBodies mireBodies;
+        MireWorms mireWorms;                      // the Worm (boss waves of the Mire; mireWorm.js)
+        System.Action<float3, float> wormMoundFx;   // cached: no per-frame delegate
         float mireQualityAt = -1f;
         GameConnection hordeNet;
         int hordeWave = -1, hordePhase = -1;
@@ -36,7 +38,7 @@ namespace SE.Runtime.App
         {
             switch (m.T)
             {
-                case "welcome": hordeState.Reset(); hordeWave = hordePhase = -1; blazeCount = 0; hordeRenderer?.Clear(); hordeTelegraphs?.Clear(); mireSurface?.Clear(); mireBodies?.Clear(); mireBodies?.ForgetGround(); break;
+                case "welcome": hordeState.Reset(); hordeWave = hordePhase = -1; blazeCount = 0; hordeRenderer?.Clear(); hordeTelegraphs?.Clear(); mireSurface?.Clear(); mireBodies?.Clear(); mireBodies?.ForgetGround(); mireWorms?.Clear(); break;
                 case "s":
                     if (m.Raw?["horde"] is JObject h)
                     {
@@ -119,7 +121,7 @@ namespace SE.Runtime.App
 
         void DrawHorde()
         {
-            if (hordeState.Active && phase == Phase.Playing) { hordeRenderer?.Draw(); hordeTelegraphs?.Draw(); mireSurface?.Draw(hordeState.Mire); mireBodies?.Draw(); }
+            if (hordeState.Active && phase == Phase.Playing) { hordeRenderer?.Draw(); hordeTelegraphs?.Draw(); mireSurface?.Draw(hordeState.Mire); mireBodies?.Draw(); mireWorms?.Draw(); }
             else if (hordeBench != null && phase == Phase.Playing)
             {
                 if (hordeBench.Mire) { mireSurface?.Draw(hordeState.Mire); mireBodies?.Draw(); }
@@ -150,6 +152,11 @@ namespace SE.Runtime.App
             f.SetGlobals(time);
             mireSurface.Update(f, world, rts.Cam, camX);
             mireBodies.Update(f, world, rts.Cam, rts.Cam.transform.position, camX, time, dt);
+            // the worms: phases and points from the horde block, the motion drawn here (MireWorms)
+            mireWorms ??= new MireWorms();
+            wormMoundFx ??= (p, s) => fx.BlightSpores(p, s);
+            mireWorms.Sync(hordeState.Worms, time);
+            mireWorms.Update(world, camX, time, wormMoundFx);
         }
 
         /// <summary>Wave start: the horn, a shake and the warning; a wave cleared: the relief.</summary>
@@ -175,12 +182,12 @@ namespace SE.Runtime.App
                     // lane maps: name the gate (the lane states arrive once a second, so fall back to the plain line)
                     string via = s.LaneNames(HordeState.LaneActive);
                     if (via.Length == 0) via = s.LaneNames(HordeState.LaneNext);
-                    // the Mire has no bosses: every fifth wave is a surge (a third more of them, all at once)
+                    // the Mire's boss: every fifth wave part of it fuses into the Worm (server mireWorm.js)
                     bool fifth = s.WaveNo % 5 == 0;
-                    string big = "A surge: the Mire comes all at once.";
+                    string big = "The Worm: the Mire fuses into one and leaps your lines.";
                     string sub = fifth ? big : s.WaveNo == 1 ? "They are coming. Hold the line." : $"{s.Total} of them. Hold the line.";
-                    if (via.Length > 0) sub = fifth ? $"A surge comes through {via}." : $"{s.Total} of them, through {via}.";
-                    hordeHud?.Announce(s.FinalWave > 0 ? $"WAVE {s.WaveNo} / {s.FinalWave}" : $"WAVE {s.WaveNo}", sub, new Color(.92f, .28f, .2f), time, fifth ? "SURGE" : "THE BLIGHT ATTACKS");
+                    if (via.Length > 0) sub = fifth ? $"The Worm comes through {via}." : $"{s.Total} of them, through {via}.";
+                    hordeHud?.Announce(s.FinalWave > 0 ? $"WAVE {s.WaveNo} / {s.FinalWave}" : $"WAVE {s.WaveNo}", sub, new Color(.92f, .28f, .2f), time, fifth ? "THE WORM" : "THE BLIGHT ATTACKS");
                 }
             }
             else if (s.Phase == HordeState.Breather && hordePhase == HordeState.Wave)
@@ -367,6 +374,39 @@ namespace SE.Runtime.App
                         mireBodies?.NoteThrow(world, p.x, p.z, e.Radius, Mathf.RoundToInt(e.Flight), time);
                         if (near) { fx.BlightBurst(p); audioDirector?.Play("blight_wet", p, 1f, 4f, 2, rts.Distance); }
                         break;
+                    case "worm":
+                        // the Worm (server mireWorm.js): ty = rise / impact / erupt / die; Radius = the blow's reach
+                        switch (e.UnitType)
+                        {
+                            case "rise":
+                                fx.BlightEruption(p, 2f);
+                                fx.Shake = Mathf.Max(fx.Shake, GameSettings.ReducedMotion ? .05f : .25f);
+                                audioDirector?.Play("blight_roar", p, 1f, 30f, 5, rts.Distance);
+                                hordeHud?.Announce("THE WORM", "The Mire has fused into one. It leaps your lines and burrows under them: shell the mound.", new Color(.95f, .3f, .12f), time, "BOSS");
+                                break;
+                            case "impact":
+                                fx.BlightEruption(p, 2.4f);
+                                if (near) fx.BlightBurst(p);
+                                mireBodies?.NoteThrow(world, p.x, p.z, Mathf.Max(.5f, e.Radius), 90, time);   // bodies flung out of the splash
+                                if (near) fx.Shake = Mathf.Max(fx.Shake, GameSettings.ReducedMotion ? .06f : .35f);
+                                audioDirector?.Play("blight_blast", p, 1f, 16f, 4, rts.Distance);
+                                break;
+                            case "erupt":
+                                fx.BlightEruption(p, 2f);
+                                if (near) fx.BlightBreach(p);
+                                mireBodies?.NoteThrow(world, p.x, p.z, Mathf.Max(.5f, e.Radius), 50, time);
+                                if (near) fx.Shake = Mathf.Max(fx.Shake, GameSettings.ReducedMotion ? .05f : .3f);
+                                audioDirector?.Play("blight_tremor", p, 1f, 12f, 4, rts.Distance);
+                                audioDirector?.Play("blight_roar", p, .9f, 20f, 4, rts.Distance);
+                                break;
+                            case "die":
+                                fx.BlightGore(p, .08f, true);
+                                fx.BlightEruption(p, 1.6f);
+                                audioDirector?.Play("blight_roar", p, 1f, 20f, 4, rts.Distance);
+                                hordeHud?.Announce("THE WORM IS DEAD", "It melts back into the tar.", new Color(.72f, .86f, .3f), time, "BOSS SLAIN");
+                                break;
+                        }
+                        break;
                     case "recede":
                         if (near) fx.BlightRecede(p, e.Radius);   // world: the rot dries and flakes away
                         break;
@@ -475,7 +515,7 @@ namespace SE.Runtime.App
         void DisposeHorde()
         {
             if (hordeNet != null) hordeNet.Message -= HordeMessage;
-            mireSurface?.Dispose(); mireBodies?.Dispose(); mireSurface = null; mireBodies = null;
+            mireSurface?.Dispose(); mireBodies?.Dispose(); mireWorms?.Dispose(); mireSurface = null; mireBodies = null; mireWorms = null;
             hordeRenderer?.Dispose(); hordeHud?.Dispose(); hordeAudio?.Dispose(); hordeTelegraphs?.Dispose();
             hordeMinimap?.Attach(null, false);
         }

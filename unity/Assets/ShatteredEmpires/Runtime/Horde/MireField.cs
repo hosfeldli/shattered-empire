@@ -188,6 +188,8 @@ namespace SE.Runtime.Horde
         public bool Burning(int t) => (Meta[t] & 8) != 0;
         public bool Climbing(int t) => (Meta[t] & 16) != 0;
         public bool Trench(int t) => (Meta[t] & 32) != 0;
+        /// <summary>2026-12-19: tar at a fire line (meta bit 7: a burning neighbour, server mire.js mireWire).</summary>
+        public bool Scorched(int t) => (Meta[t] & 128) != 0;
 
         /// <summary>The shader globals for the slick and the bodies (once a frame).</summary>
         public void SetGlobals(float time)

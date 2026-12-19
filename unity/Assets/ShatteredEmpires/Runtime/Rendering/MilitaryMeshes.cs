@@ -13,6 +13,10 @@ namespace SE.Runtime.Rendering
         /// <summary>Gun truck: ArmoredCar is the hull (wheels drawn apart), ArmoredCarLo the whole vehicle for the
         /// operational zoom, ArmoredCarMount the roof-ring weapon station (origin on the ring, gun along +z).</summary>
         public static Mesh ArmoredCarLo, ArmoredCarMount;
+        /// <summary>The technical (2026-12-19, tools/blender/build_military.py technical): the pickup's body (wheels drawn
+        /// apart) and its bed gun mount with the gunner (origin on the bed floor at UnitRenderer.TechMount, gun along +z).
+        /// Without the authored models they fall back to the scout car and the gun truck's roof mount.</summary>
+        public static Mesh Technical, TechnicalMount;
         public static Mesh Carrier, Scout, ArmoredCar, CargoTruck, RocketTruck, AirDefense, FieldGun, Mortar, ReconDrone, StrikeDrone;
         public static Mesh Fighter, Bomber, Helicopter, Rotor, Wheel, RoadWheel, CivilianCar;
         public static Mesh[] Torsos;
@@ -111,6 +115,7 @@ namespace SE.Runtime.Rendering
             Ifv = ModelLibrary.Or("Ifv", Ifv); IfvTurret = ModelLibrary.Or("IfvTurret", IfvTurret);
             // art round 2 (2026-12-12, tools/blender/build_support.py): the last code-built vehicles, same pivots as below
             Scout = ModelLibrary.Or("Scout", Scout); FieldGun = ModelLibrary.Or("FieldGun", FieldGun); Mortar = ModelLibrary.Or("Mortar", Mortar);
+            Technical = ModelLibrary.Or("Technical", Scout); TechnicalMount = ModelLibrary.Or("TechnicalMount", ArmoredCarMount);   // 2026-12-19; fallbacks: the scout, the gun truck's mount
             ReconDrone = ModelLibrary.Or("ReconDrone", ReconDrone); StrikeDrone = ModelLibrary.Or("StrikeDrone", StrikeDrone);
             CivilianCar = ModelLibrary.Or("CivilianCar", CivilianCar);
         }

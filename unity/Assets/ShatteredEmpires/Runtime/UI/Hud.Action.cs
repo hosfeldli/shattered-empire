@@ -88,6 +88,7 @@ namespace SE.Runtime.UI
             "fighter" => "Warthog: strafing runs with a 30 mm cannon, deadly to armor · cannot hit aircraft, slow and fragile under air defense",
             "air_defense" => "Shoots down aircraft · weak to tanks and infantry",
             "scout_buggy" or "armored_car" => "Fast scout and raider · weak to anti-armor and tanks",
+            "technical" => "Cheap fast raider: a pickup with a heavy machine gun that shreds infantry · soft-skinned, weak to anything heavier",   // 2026-12-19
             "recon_drone" => "Spots and detects from the air · weak to air defense",
             "bomber" => "Heavy strikes on ground targets · weak to air defense",
             "helicopter" => "Hunts armor from the air · weak to air defense",

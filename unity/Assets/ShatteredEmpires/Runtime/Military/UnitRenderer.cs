@@ -29,10 +29,11 @@ namespace SE.Runtime.Military
             Thigh, Shin, UpperArm, Forearm, RifleWeapon, LauncherWeapon, PistolWeapon, Ifv, IfvTurret, RocketPod,
             TankTrim, TurretTrim, AutoTrim, RemoteTrim, AutoBarrel,   // stylized tanks (2026-11-20): team trim and the autonomous gun
             Flamer,   // Flame Squad torso (2026-12-14): rig role 7 (SoldierRig "Soldier7"); the procedural fallback is the rifleman's
+            Technical, TechnicalMount,   // 2026-12-19: the technical's pickup body and its bed gun mount with the gunner
             Count
         }
 
-        enum Kind { Infantry, Exo, Tank, AutoTank, Apc, ArmoredCar, Buggy, Truck, FieldGun, SpGun, Launcher, AirDefense, Heli, Fighter, Bomber, Drone, Swarm, Mortar, Ifv }   // Ifv: exo_infantry since 2026-11-18
+        enum Kind { Infantry, Exo, Tank, AutoTank, Apc, ArmoredCar, Buggy, Truck, FieldGun, SpGun, Launcher, AirDefense, Heli, Fighter, Bomber, Drone, Swarm, Mortar, Ifv, Technical }   // Ifv: exo_infantry since 2026-11-18; Technical 2026-12-19
 
         readonly InstanceBatch[] batches = new InstanceBatch[(int)Model.Count];
         readonly InstanceBatch[] details = new InstanceBatch[(int)Detail.Count];
@@ -206,6 +207,7 @@ namespace SE.Runtime.Military
                 MilitaryMeshes.Pistol, MilitaryMeshes.Ifv, MilitaryMeshes.IfvTurret, MilitaryMeshes.RocketPod,
                 MilitaryMeshes.TankTrim, MilitaryMeshes.TurretTrim, MilitaryMeshes.AutoTrim, MilitaryMeshes.RemoteTrim, MilitaryMeshes.AutoBarrel,
                 MilitaryMeshes.Torsos[0],
+                MilitaryMeshes.Technical, MilitaryMeshes.TechnicalMount,
             };
             for (int i = 0; i < detailed.Length; i++)
                 details[i] = new InstanceBatch(detailed[i], RenderResources.Instanced, 64)
@@ -242,6 +244,7 @@ namespace SE.Runtime.Military
                 case "mech_infantry": return Kind.Apc;
                 case "armored_car": return Kind.ArmoredCar;
                 case "scout_buggy": return Kind.Buggy;
+                case "technical": return Kind.Technical;
                 case "supply_truck": case "colonist": return Kind.Truck;
                 case "field_gun": return Kind.FieldGun;
                 case "sp_artillery": return Kind.SpGun;
@@ -264,7 +267,12 @@ namespace SE.Runtime.Military
         const float CarTrack = .27f, CarAxle = .31f, CarWheelY = .12f, CarWheelScale = 1.15f;
         static readonly float3 CarRing = new float3(0, .447f, -.06f);
 
-        static bool HasTurret(Kind k) => k == Kind.Tank || k == Kind.AutoTank || k == Kind.SpGun || k == Kind.ArmoredCar || k == Kind.AirDefense || k == Kind.Ifv;
+        // The technical (2026-12-19), in step with build_military.py TECH_*: wheel track, rear and front axles, wheel centre
+        // height and scale (the shared wheel at .62: a pickup's 0.78 m tyres); the bed floor point its gun mount turns on.
+        const float TechTrack = .138f, TechAxleRear = -.245f, TechAxleFront = .29f, TechWheelY = .066f, TechWheelScale = .62f;
+        static readonly float3 TechMount = new float3(0, .15f, -.27f);
+
+        static bool HasTurret(Kind k) => k == Kind.Tank || k == Kind.AutoTank || k == Kind.SpGun || k == Kind.ArmoredCar || k == Kind.AirDefense || k == Kind.Ifv || k == Kind.Technical;
         static Detail Torso(string type) => type switch
         {
             "engineer" => Detail.Engineer, "militia" => Detail.Militia, "special_forces" => Detail.Special, "exo_infantry" => Detail.Exo,
@@ -662,7 +670,7 @@ namespace SE.Runtime.Military
                 // 2026-11-20 tank pass: both tanks are drawn 25% larger (the server hitbox is unchanged)
                 float sc = vehicleScale * (kind == Kind.Tank || kind == Kind.AutoTank ? TankVisualScale : 1f);
                 attView = view; attPosture = (int)((u.Flags >> 17) & 7);   // hull attitude for the merged LOD (UnitRenderer.Vehicles.cs)
-                if (KitBegin(s, kind, p, sc, body, team, u.Motion.Equipment)) continue;   // upgrade kit; the engineer's utility car (UnitRenderer.UpgradeKit.cs)
+                if (KitBegin(s, kind, p, sc, body, team, u.Motion.Equipment)) continue;   // upgrade kit hook (UnitRenderer.UpgradeKit.cs; never replaces the model since 2026-12-19)
                 if (kind == Kind.Launcher) LauncherStep(s, u.Flags, moving);   // pod and stabilisers (UnitRenderer.Launcher.cs)
                 if (closeVehicle && kind != Kind.Infantry && kind != Kind.Mortar && kind != Kind.Exo && !IsAir(kind))
                 {
@@ -732,6 +740,12 @@ namespace SE.Runtime.Military
                     case Kind.Buggy:
                         if (MergedVehicle(kind, s, p, sc, body, team, shotAge)) break;
                         Put(Model.Buggy, p, yaw[s], new float3(sc * 0.75f), body);
+                        break;
+                    case Kind.Technical:
+                        // 2026-12-19: its merged LOD; without one, the buggy stand-in with the gun truck's mount on the bed
+                        if (MergedVehicle(kind, s, p, sc, body, team, shotAge)) break;
+                        Put(Model.Buggy, p, yaw[s], new float3(sc * 0.8f), body);
+                        PutQ(Model.CarGun, MapSpace.W(p) + math.rotate(quaternion.RotateY(MapSpace.Yaw(yaw[s])), TechMount * sc), quaternion.RotateY(MapSpace.Yaw(turret[s])), new float3(sc * .8f), body);
                         break;
                     case Kind.Truck:
                         if (MergedVehicle(kind, s, p, sc, body, team, shotAge)) break;
@@ -1355,7 +1369,7 @@ namespace SE.Runtime.Military
             {
                 Kind.Tank => Detail.Tank, Kind.AutoTank => Detail.Autonomous, Kind.SpGun => Detail.Howitzer, Kind.Ifv => Detail.Ifv,
                 Kind.Apc => Detail.Carrier, Kind.ArmoredCar => Detail.ArmoredCar, Kind.Buggy => Detail.Scout, Kind.Truck => Detail.Truck,
-                Kind.Launcher => Detail.RocketTruck, Kind.AirDefense => Detail.AirDefense, _ => Detail.FieldGun
+                Kind.Launcher => Detail.RocketTruck, Kind.AirDefense => Detail.AirDefense, Kind.Technical => Detail.Technical, _ => Detail.FieldGun
             };
             if (kind == Kind.AutoTank) scale *= 1.12f;
             if (kind == Kind.AirDefense) scale *= AirDefenseScale;   // R38: the rebuilt AA gun carrier, sized against the tanks
@@ -1395,18 +1409,19 @@ namespace SE.Runtime.Military
                 }
             }
             int axles = tracked ? 5 : kind == Kind.Apc ? 4 : kind == Kind.Truck || kind == Kind.Launcher || kind == Kind.AirDefense ? 3 : 2;
-            float axleWidth = tracked ? .432f : kind == Kind.Buggy ? .239f : kind == Kind.Apc ? .30f : kind == Kind.ArmoredCar ? CarTrack : kind == Kind.Launcher ? LauncherTrack : .277f;
-            // the gun truck rides big off-road tyres (the shared wheel at 1.15x) under its fender arches
-            bool gunTruck = kind == Kind.ArmoredCar;
-            float wheelScale = gunTruck ? CarWheelScale : 1f;
+            float axleWidth = tracked ? .432f : kind == Kind.Buggy ? .239f : kind == Kind.Apc ? .30f : kind == Kind.ArmoredCar ? CarTrack : kind == Kind.Launcher ? LauncherTrack : kind == Kind.Technical ? TechTrack : .277f;
+            // the gun truck rides big off-road tyres (the shared wheel at 1.15x) under its fender arches; the technical small
+            // pickup tyres (.62x)
+            bool gunTruck = kind == Kind.ArmoredCar, pickup = kind == Kind.Technical;
+            float wheelScale = gunTruck ? CarWheelScale : pickup ? TechWheelScale : 1f;
             for (int side = -1; side <= 1; side += 2)
                 for (int a = 0; a < axles; a++)
                 {
-                    float z = gunTruck ? (a == 0 ? -CarAxle : CarAxle) : kind == Kind.Launcher ? LauncherAxles[a] : Mathf.Lerp(-.38f, .36f, (float)a / (axles - 1));
+                    float z = gunTruck ? (a == 0 ? -CarAxle : CarAxle) : pickup ? (a == 0 ? TechAxleRear : TechAxleFront) : kind == Kind.Launcher ? LauncherAxles[a] : Mathf.Lerp(-.38f, .36f, (float)a / (axles - 1));
                     float sx = p.x + (side * axleWidth * prop.x * cs + z * prop.z * sn) * scale;
                     float sz = p.z + (-side * axleWidth * prop.x * sn + z * prop.z * cs) * scale;
                     float response = Mathf.Clamp((view.GroundHeight(sx, sz) - p.y) / scale, -.027f, .027f);
-                    float y = (tracked ? .106f : gunTruck ? CarWheelY : .104f) + response;
+                    float y = (tracked ? .106f : gunTruck ? CarWheelY : pickup ? TechWheelY : .104f) + response;
                     var pivot = at + math.rotate(rot, new float3(side * axleWidth, y, z) * prop * scale);
                     float steer = !tracked && a >= axles - 1 ? Mathf.Clamp(-turnRate[slot] * .34f, -.49f, .49f) : 0;
                     var wheel = math.mul(rot, math.mul(quaternion.RotateY(steer), quaternion.RotateX((wheelPhase[slot] + (tracked ? side * treadTurn[slot] / .0247f : 0f)) / wheelScale)));
@@ -1418,6 +1433,12 @@ namespace SE.Runtime.Military
                 var swivel = math.mul(rot, quaternion.RotateY(facing - turret[slot]));
                 var ring = at + math.rotate(rot, CarRing * scale);
                 details[(int)Detail.ArmoredCarMount].Add(InstanceData.TRS(ring, swivel, new float3(scale), paint));
+            }
+            else if (pickup)
+            {
+                // technical (2026-12-19): the pintle HMG and its standing gunner turn on a post in the pickup bed
+                var swivel = math.mul(rot, quaternion.RotateY(facing - turret[slot]));
+                details[(int)Detail.TechnicalMount].Add(InstanceData.TRS(at + math.rotate(rot, TechMount * scale), swivel, new float3(scale), paint));
             }
             else if (kind == Kind.Ifv)
             {

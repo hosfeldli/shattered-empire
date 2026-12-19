@@ -15,7 +15,7 @@ export const ACTION_BUILDINGS = {
   // R19 (feedback 2026-12-18, user: "buff the electric production ... balance this out by making building new cities x2
   // expensive"): headquarters energy 12 -> 20 / min, the Energy Generator 65 -> 110 / min; a new city's price scales with
   // the cities already held (actionBases.settlementCost, CITY_PRICE_STEP)
-  town: building('town', 'Headquarters', 1, 400, 120, 30, { hp: 1450, radius: .51, materials: 140 / 60, energy: 20 / 60, vision: 8, attack: 8, range: 2.6, desc: 'The city command center. Trains militia and scout buggies. Local upgrades unlock 3, 5, then 7 ring sites. Each base keeps its own automatic engineers (3 / 5 / 8 by tier).' }),
+  town: building('town', 'Headquarters', 1, 400, 120, 30, { hp: 1450, radius: .51, materials: 140 / 60, energy: 20 / 60, vision: 8, attack: 8, range: 2.6, desc: 'The city command center. Trains militia, scout buggies and technicals. Local upgrades unlock 3, 5, then 7 ring sites. Each base keeps its own automatic engineers (3 / 5 / 8 by tier).' }),
   depot: building('depot', 'Materials Processor', 1, 150, 0, 15, { materials: 170 / 60, desc: 'Generates Materials. Competes for a headquarters ring site.' }),
   power_plant: building('power_plant', 'Energy Generator', 1, 160, 30, 18, { energy: 110 / 60, desc: 'Generates Energy for technology and advanced forces.' }),
   barracks: building('barracks', 'Barracks', 1, 170, 0, 17, { desc: 'Trains rifle squads, anti-armor squads, mortar teams and special forces.' }),
@@ -131,7 +131,7 @@ for (const [key, def] of Object.entries(ACTION_BUILDINGS)) {
 }
 // the outpost is a tiny base: its levels are its tiers (one more build plot each; buggies at 2, an engineer at 3)
 Object.assign(ACTION_BUILDINGS.fort.levels, { cost: OUTPOST.levelCost.map((c) => ({ ...c })), time: [...OUTPOST.levelTime],
-  desc: 'Outpost tier: +1 build plot, +30% health and +25% firepower per tier. Tier 2 trains scout buggies; tier 3 gets an engineer and a radar (detects hidden units).' });
+  desc: 'Outpost tier: +1 build plot, +30% health and +25% firepower per tier. Tier 2 trains scout buggies and technicals; tier 3 gets an engineer and a radar (detects hidden units).' });
 
 function unit(key, facility, tier, materials, energy, capacity, extra = {}) {
   const old = UNITS[key] || UNITS.rifle_squad;
@@ -173,6 +173,14 @@ export const ACTION_UNITS = {
     atgm: { damage: 62, cooldown: 10, range: 3.6 } }),
   scout_buggy: unit('scout_buggy', 'town', 1, 85, 10, 3, { ability: 'scan', vision: 8.8, time: 17 }),
   armored_car: unit('armored_car', 'motor_works', 2, 125, 30, 4, { ability: 'scan', time: 21 }),
+  // 2026-12-19 (feedback follow-up, user-approved): the technical, a civilian pickup with a machine gun on a pintle in the
+  // bed, trained at the headquarters and tier-2 outposts. The cheap, fast, fragile harasser between the scout buggy (85/10,
+  // 60 HP, sight 8.8, a light gun) and the armoured car (110/25 at the Vehicle Works, 150 HP, armour that bounces rifles):
+  // 80/10, 14 s, 100 HP, soft skin (armour.js: rifles go through), speed 1.75, the armoured car's 'mg' (atk 8, reach 2.45)
+  // with vsInfantry 1.3, so against infantry it fires nearly as hard as the armoured car (10.7 vs 12.4 DPS) and against
+  // armour two thirds as hard. Short sight (6.2): it needs the buggy's eyes. Focused Fire for the hit-and-run burst.
+  technical: unit('technical', 'town', 1, 80, 10, 3, { name: 'Technical', glyph: 'Te', move: 'wheeled', cat: 'wheeled', ability: 'focused_fire', time: 14,
+    hp: 100, atk: 8, def: 3, vision: 6.2, speed: 1.75, range: 2.45, radius: .18, weapon: 'mg', antiBuilding: .6, capture: false, vsInfantry: 1.3 }),
   // 2026-11-20 (BASE_MENU_REWORK.md): Heavy Weapons (was the Vehicle Works); its Field Repair is automatic (no button)
   supply_truck: unit('supply_truck', 'heavy_weapons', 2, 140, 35, 3, { name: 'Support Truck', ability: 'repair', passive: true, time: 21 }),
   field_gun: unit('field_gun', 'heavy_weapons', 2, 170, 60, 4, { ability: 'focused_fire', time: 24, hp: 130, atk: 27 }), // W2: hp 90 -> 130; 2026-11-17: atk 24 -> 27 (tanks gained HP)
@@ -266,8 +274,8 @@ Object.assign(ACTION_BUILDINGS.motor_works, { trains: ['armored_car', 'mech_infa
 Object.assign(ACTION_BUILDINGS.heavy_weapons, { trains: ['field_gun', 'sp_artillery', 'air_defense', 'supply_truck'] });
 Object.assign(ACTION_BUILDINGS.airfield, { trains: ['helicopter', 'fighter', 'recon_drone', 'bomber'] });
 Object.assign(ACTION_BUILDINGS.advanced_lab, { trains: ['oneway_drone', 'autonomous_tank', 'strike_swarm', 'missile_battery'] });
-Object.assign(ACTION_BUILDINGS.town, { trains: ['militia', 'scout_buggy'] });
-Object.assign(ACTION_BUILDINGS.fort, { trains: ['militia', 'scout_buggy'], trainsAt: { ...OUTPOST.trainsAt }, plots: [...OUTPOST.plots] });
+Object.assign(ACTION_BUILDINGS.town, { trains: ['militia', 'scout_buggy', 'technical'] });   // 2026-12-19: + the technical
+Object.assign(ACTION_BUILDINGS.fort, { trains: ['militia', 'scout_buggy', 'technical'], trainsAt: { ...OUTPOST.trainsAt }, plots: [...OUTPOST.plots] });
 /** True when building `b` (its type and, for an outpost, its tier) trains unit `type` (BASE_MENU_REWORK.md §2). */
 export function trainsAt(b, type) {
   const def = ACTION_BUILDINGS[b?.type];

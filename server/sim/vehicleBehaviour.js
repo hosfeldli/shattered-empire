@@ -20,7 +20,7 @@ import { POSTURE, setPosture } from './behaviour.js';
 
 // Turret traverse (rad/s), matching the client's turret animation (UnitRenderer: .8 MBT, .45 SP gun, 1.6 light turrets).
 // Non-turreted vehicles turn bodily at their movement turn rate and fire only inside BODY_ARC of the bore.
-const TURRET = { tank: .8, autonomous_tank: 1.05, sp_artillery: .45, armored_car: 1.6, air_defense: 1.6, exo_infantry: 1.6 };
+const TURRET = { tank: .8, autonomous_tank: 1.05, sp_artillery: .45, armored_car: 1.6, air_defense: 1.6, exo_infantry: 1.6, technical: 2.2 };   // technical: a pintle gun swung by hand
 const HULL_TURN = { tracked: 1.25, wheeled: 1.65 };
 const BODY_ARC = { field_gun: .44 };   // field gun 25° of traverse; others 15°
 const ARC = .26;

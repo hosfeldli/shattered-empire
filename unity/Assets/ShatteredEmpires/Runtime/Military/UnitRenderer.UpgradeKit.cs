@@ -17,21 +17,22 @@ namespace SE.Runtime.Military
     /// <item>512 smoke dischargers (armored car), 1024 ghillie netting (infantry) / camo net (field gun).</item>
     /// <item>2048 spotter mast (scout buggy), rotating search radar (mobile air defense), sensor ball (recon drone).</item>
     /// <item>4096 exhaust stacks (infantry carrier), 8192 toolboxes and track links (IFV), maintenance pods
-    /// (autonomous tank), crane and toolboxes (support truck), tool trailer and generator (engineer car).</item>
+    /// (autonomous tank), crane and toolboxes (support truck).</item>
     /// <item>16384 ammunition crates (mortar), racks (SP artillery), a larger warhead (one-way drone).</item>
     /// <item>32768 flare dispensers (helicopter, bomber), 65536 extra pods (strike swarm) / launch tubes (missile
-    /// battery), 131072 the engineer drives a small utility car, 262144 rocket pods under the Warthog's wings.</item>
+    /// battery), 262144 rocket pods under the Warthog's wings. (131072 was the engineers' utility car: retired 2026-12-19,
+    /// never drawn; engineers always walk.)</item>
     /// <item>R49 (2026-12-18, docs/balance/UPGRADES.md): bits 2-3 the rifle squad's flame troopers (0..3, drawn as the
     /// flamer soldier, UnitRenderer.cs ManTorso), 524288 the Flamethrowers line, 1048576 optics (a sight box on tank and
     /// IFV turrets), 2097152 slat / spaced armour (bar cages, side plates), 4194304 guided missiles (an ATGM box on the
     /// IFV turret, SAM tubes on the air-defense vehicle, a recoilless rifle on the buggy, rails on the helicopter),
-    /// 8388608 entrenching tools (a spade on the pack). Smoke (512) also on the tank, buggy and support truck.</item>
+    /// 8388608 entrenching tools (a spade on the pack; also the engineers' Field Fortification line). Smoke (512) also on the tank, buggy and support truck.</item>
     /// </list>
     /// </summary>
     public sealed partial class UnitRenderer
     {
         public const int KitReactive = 2, KitArmour = 128, KitSmoke = 512, KitCamo = 1024, KitSensor = 2048, KitExhaust = 4096,
-            KitTools = 8192, KitAmmo = 16384, KitFlares = 32768, KitPods = 65536, KitUtilityCar = 131072, KitRocketPods = 262144;
+            KitTools = 8192, KitAmmo = 16384, KitFlares = 32768, KitPods = 65536, KitRocketPods = 262144;
         /// <summary>R49 (2026-12-18): new kit bits (server baseMenuDefs.js KIT) and the flame-trooper count's shift (bits 2-3).</summary>
         public const int KitFlame = 524288, KitOptics = 1048576, KitSlat = 2097152, KitAtgm = 4194304, KitDig = 8388608, KitFlameShift = 2;
 
@@ -72,33 +73,13 @@ namespace SE.Runtime.Military
 
         /// <summary>
         /// Called once per drawn unit (below strategic zoom) before it is drawn. Records its equipment for the aircraft
-        /// hook and draws an engineer with the Utility Car upgrade (bit 131072) as a small team-coloured car instead of
-        /// the walking figure (true: the unit is drawn, skip the rest).
+        /// hook. Always false: nothing replaces the unit's own model. (2026-12-19, the user's decision: the engineers'
+        /// Utility Car is gone; engineers are never drawn in or as a car, whatever an old save's bits say.)
         /// </summary>
         bool KitBegin(int slot, Kind kind, float3 p, float sc, float4 body, float4 team, int equipment)
         {
             kitEquipment = equipment;
-            if ((equipment & KitUtilityCar) == 0 || kind != Kind.Infantry || torsoOf[slot] != Detail.Engineer) return false;
-            var at = MapSpace.W(p);
-            var rot = quaternion.RotateY(MapSpace.Yaw(yaw[slot]));
-            float k = sc * .56f;
-            var paint = new float4(math.lerp(body.xyz, team.xyz, .5f), 0);
-            batches[(int)Model.Buggy].Add(InstanceData.TRS(at, rot, new float3(k), paint));
-            // the driver's hard hat in the team colour, and an amber roof beacon (a works vehicle)
-            KitPart(at, rot, k, new float3(0, .46f, -.04f), new float3(.15f, .07f, .15f), new float4(figureTeam, .1f));
-            KitPart(at, rot, k, new float3(.12f, .45f, .16f), new float3(.06f, .05f, .06f), new float4(.95f, .62f, .12f, .5f));
-            if ((equipment & KitTools) != 0)
-            {
-                // Power Tools: a two-wheel tool trailer with a generator and a tool rack
-                KitPart(at, rot, k, new float3(0, .12f, -.56f), new float3(.03f, .025f, .2f), KitDark);                        // drawbar
-                KitPart(at, rot, k, new float3(0, .17f, -.86f), new float3(.44f, .14f, .36f), KitOlive);                       // bed
-                for (int side = -1; side <= 1; side += 2)
-                    KitPart(at, rot, k, new float3(side * .25f, .09f, -.86f), new float3(.06f, .17f, .17f), KitDark);         // wheels
-                KitPart(at, rot, k, new float3(-.07f, .31f, -.88f), new float3(.22f, .16f, .2f), KitSteel);                   // generator
-                KitPart(at, rot, k, new float3(-.07f, .40f, -.88f), new float3(.23f, .02f, .21f), KitYellow);                 // its hazard band
-                KitPart(at, rot, k, new float3(.14f, .30f, -.88f), new float3(.06f, .14f, .26f), KitRedBox);                  // tool chest
-            }
-            return true;
+            return false;
         }
 
         /// <summary>After the operational-zoom switch: the kit on vehicles drawn there, and the mortar team's ammunition.</summary>
@@ -216,6 +197,50 @@ namespace SE.Runtime.Military
                     if ((equipment & KitSmoke) != 0)
                         for (int side = -1; side <= 1; side += 2) Dischargers(at, rot, s, new float3(side * .22f, .34f, .3f), side, 0f, 2, b);
                     break;
+                case Kind.Technical:
+                {
+                    // 2026-12-19: the technical (cab roof at .31, bed floor .15 with rails at .23 from z -.45 to -.08, doors at
+                    // x +-.16). Grenade Launcher (bit 32, server KIT.grenades): an AGL on a roof pedestal, turning with the bed gun;
+                    // a second barrel at level III. Improvised Armour (KitArmour): sandbags on the bed rails, then door plates and
+                    // a gun shield, then a bar cage over the cab.
+                    const int KitGrenadeLauncher = 32;
+                    var aim = math.mul(rot, quaternion.RotateY(yaw[slot] - turret[slot]));
+                    if ((equipment & KitGrenadeLauncher) != 0)
+                    {
+                        KitPart(at, rot, s, new float3(0, .345f, .02f), new float3(.035f * b, .035f, .035f * b), KitDark);                // pedestal
+                        var head = at + math.rotate(rot, new float3(0, .36f, .02f) * s);
+                        KitPart(head, aim, s, new float3(0, .03f * b, -.01f), new float3(.07f, .05f, .09f) * b, KitOlive);              // receiver
+                        KitPart(head, aim, s, new float3(.045f * b, .03f * b, -.01f), new float3(.03f, .04f, .06f) * b, KitDark);       // drum magazine
+                        for (int n = 0; n < (tier >= 3 ? 2 : 1); n++)
+                            KitPart(head, aim, s, new float3((n - (tier >= 3 ? .5f : 0f)) * .03f * b, .03f * b, .08f * b), quaternion.RotateX(1.5708f), new float3(.022f * b, .11f, .022f * b), KitDark);
+                    }
+                    if ((equipment & KitArmour) != 0)
+                    {
+                        var sand = new float4(.58f, .52f, .38f, 0);
+                        for (int side = -1; side <= 1; side += 2)
+                            for (int n = 0; n < 3; n++)
+                                KitPart(at, rot, s, new float3(side * .15f, .25f, -.39f + n * .11f), quaternion.RotateY(n * .2f - .2f), new float3(.05f, .04f, .1f) * b, sand);
+                        KitPart(at, rot, s, new float3(0, .25f, -.43f), new float3(.22f, .04f, .05f) * b, sand);                          // across the tailgate
+                        if (tier >= 2)
+                        {
+                            for (int side = -1; side <= 1; side += 2)
+                                KitPart(at, rot, s, new float3(side * .166f, .265f, .025f), new float3(.012f, .13f, .17f) * b, KitSteel);   // door plates
+                            var mount = at + math.rotate(rot, new float3(0, .15f, -.27f) * s);
+                            KitPart(mount, aim, s, new float3(0, .25f, .09f), new float3(.15f, .08f, .012f) * b, KitSteel);                  // gun shield
+                        }
+                        if (tier >= 3)
+                        {
+                            for (int side = -1; side <= 1; side += 2)
+                                KitPart(at, rot, s, new float3(side * .13f, .365f, .03f), new float3(.012f, .012f, .2f), KitDark);         // cage rails
+                            for (int n = 0; n < 4; n++)
+                                KitPart(at, rot, s, new float3(0, .37f, -.06f + n * .06f), new float3(.27f, .012f, .012f), KitDark);       // cage bars
+                            for (int side = -1; side <= 1; side += 2)
+                                for (int e = 0; e < 2; e++)
+                                    KitPart(at, rot, s, new float3(side * .13f, .34f, e == 0 ? -.06f : .12f), new float3(.012f, .06f, .012f), KitDark);   // posts
+                        }
+                    }
+                    break;
+                }
                 case Kind.AirDefense:
                     if ((equipment & KitSensor) != 0)
                     {
