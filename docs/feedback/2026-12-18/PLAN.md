@@ -11,6 +11,29 @@ Every finished item also gets a line in the next version's release notes (runnin
 
 ---
 
+## Status board (lead-maintained)
+
+Development started 2026-12-19 06:00. Each lane works in its own worktree `D:/Projects/se_scratch/fb/<lane>` on
+branch `fb/<lane>`, and the lead merges into `feature/unity-client`. Lane progress files:
+`docs/feedback/2026-12-18/progress/<lane>.md`. Legend: `[ ]` queued, `[~]` in progress, `[x]` merged.
+
+| Lane | Items |
+|---|---|
+| rules | [~] R17 · [~] R26 · [~] R45 · [~] R46 · [~] R19 · [~] R24 · [~] R31 · [~] R42 · [~] R30+R39 · [~] R29 |
+| air | [~] R14 · [~] R33 · [~] R34 · [~] R35 · [~] R50 · [~] R18 · [~] R32+R38 |
+| ai | [~] R54 · [~] R9+R20 · [~] R10 · [~] R55 |
+| polish | [~] G1 · [~] G2 · [~] R36 · [~] R40 · [~] R27 · [~] R3 · [~] R53 · [~] R48 |
+| fire | [~] R1 · [~] R5 · [~] R4 · [~] R15 · [~] R52 · [~] R6 · [~] R28 |
+| blight | [~] R7+R8+R21+R56 (Mire) |
+| upgrades | [~] R49 · [~] R47 |
+| fieldworks (next) | [ ] R22 · [ ] R51 · [ ] R23 |
+| pop-in (next) | [ ] R37+R41 |
+| biomes (next) | [ ] R13 · [ ] R12 · [ ] R2 |
+| art (next) | [ ] R44 · [ ] R16+R43 |
+| verification (last) | [ ] compile, tests, benches, 8-AI spectate pop-in sweep, 20× 4v4 durations, 100k Blight bench, screenshots |
+
+---
+
 ## Screenshots: what each one shows
 
 | File | Problem | Fixed by |

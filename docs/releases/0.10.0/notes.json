@@ -1,0 +1,41 @@
+{
+ "schema": 1,
+ "version": "0.10.0",
+ "date": "2026-12-19",
+ "draft": true,
+ "title": "Shattered Empires 0.10.0",
+ "summary": "TODO: two or three plain sentences on what changed for players.",
+ "since": {
+  "version": "0.9.0",
+  "commit": "14c75d2"
+ },
+ "sections": [
+  {
+   "heading": "Fixes",
+   "category": "fixes",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Matches can be rejoined after a crash or after leaving, even across server restarts."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Sources to write from (delete this section)",
+   "category": "other",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "docs/blight/DESIGN.md",
+      "docs/feedback/2026-12-18/NOTES.md",
+      "docs/feedback/2026-12-18/PLAN.md"
+     ]
+    }
+   ]
+  }
+ ],
+ "fixes": []
+}
