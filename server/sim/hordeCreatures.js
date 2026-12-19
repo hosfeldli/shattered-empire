@@ -251,6 +251,13 @@ function fieldWork(game, h) {
   bind(s);
   const st = JOB;
   if (!f.jKind) {
+    // a fresh build starts from a clean scratch (the heap's stale tail and an old flank's danger map are saved with a
+    // build in progress: a restored match, whose scratch starts clean, must hold the same bytes)
+    if (f.q.length) {
+      if (s.HT.length !== N * 2) { s.HT = new Int32Array(N * 2); s.HK = new Float64Array(N * 2); views(s); bind(s); }
+      else { s.HT.fill(0); s.HK.fill(0); }
+      s.DANGER.fill(0);
+    }
     while (f.q.length) {
       const kind = f.q.shift();
       s.dir ??= new Uint8Array(N);
