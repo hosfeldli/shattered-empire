@@ -259,6 +259,9 @@ namespace SE.Runtime.Landscape
         // Clip each water triangle to the actual terrain intersection before upload.
         // This works for procedural draws, offscreen cameras and all graphics presets;
         // it does not depend on Unity including procedural terrain in a depth prepass.
+        /// <summary>Each water hex is drawn this much larger than its hex about its centre (no seam between hexes or chunks).</summary>
+        const float WaterOverlap = 1.002f;
+
         void WaterTriangle(ref NativeArray<TerrainVertex> vertices, ref NativeArray<uint> indices,
             ref int vi, ref int ii, in TerrainView view, float level, float2 a, float2 b, float2 c)
         {
@@ -643,11 +646,13 @@ namespace SE.Runtime.Landscape
         /// (a, over 0...4; 0 marks the middle line), so the shader can hold a far ribbon at least a few pixels wide: a stream
         /// narrower than a pixel otherwise breaks into dashes under rasterisation alone.
         /// </summary>
-        Color32 RiverLift(in TerrainView v, float x, float z, float y, float2 outward = default)
+        Color32 RiverLift(in TerrainView v, float x, float z, float y, float2 outward = default, float2 axis = default)
         {
             float lift = math.clamp(CoarseHeight(v, x, z) + .014f - y, 0f, RiverLiftRange);
             float halfWidth = math.length(outward);
-            var dir = halfWidth > 1e-5f ? outward / halfWidth * .5f + .5f : new float2(.5f, .5f);
+            // 2026-12-19: the middle line carries the across axis too (a = 0 still marks it), so the far meander moves it with the banks
+            float axisLength = math.length(axis);
+            var dir = halfWidth > 1e-5f ? outward / halfWidth * .5f + .5f : axisLength > 1e-5f ? axis / axisLength * .5f + .5f : new float2(.5f, .5f);
             return new Color32((byte)math.round(lift / RiverLiftRange * 255f), (byte)math.round(dir.x * 255f), (byte)math.round(dir.y * 255f),
                 (byte)math.round(math.saturate(halfWidth / .4f) * 255f));
         }
@@ -1073,6 +1078,11 @@ namespace SE.Runtime.Landscape
                                 var pa = center + da * TerrainView.SectorU[ia] + db * TerrainView.SectorV[ia];
                                 var pb = center + da * TerrainView.SectorU[ib] + db * TerrainView.SectorV[ib];
                                 var pc = center + da * TerrainView.SectorU[ic] + db * TerrainView.SectorV[ic];
+                                // 2026-12-19 (verification: a thin zigzag line across open sea): neighbouring hexes and chunks
+                                // compute their shared edge from different centres and chunk origins, so the edge was not
+                                // watertight and rasterisation dropped pixels along it. Each hex's water now reaches ~2 mm past
+                                // its edge (scaled about its centre, so its own sectors still meet exactly): an invisible overlap
+                                pa = center + (pa - center) * WaterOverlap; pb = center + (pb - center) * WaterOverlap; pc = center + (pc - center) * WaterOverlap;
                                 if (!v.HasShore(i)) WaterTriangle(ref wv, ref wix, ref vw, ref iw, v, level, pa, pb, pc);
                                 else for (int row = 0; row < 3; row++) for (int column = 0; column < 3 - row; column++)
                                 {
@@ -1135,7 +1145,7 @@ namespace SE.Runtime.Landscape
                             // G2: each vertex also carries its lift over the coarse LOD ground (Biome slot, which water ignores
                             // otherwise), so the ribbon stays one unbroken line when the chunk draws its Lo mesh
                             wv[vw++] = new TerrainVertex { Position = new float3(px - side.x - OriginX, y, -(pz - side.y)), Normal = new float3(0, 1, 0), Color = bank, Biome = RiverLift(v, px - side.x, pz - side.y, y, new float2(-side.x, side.y)) };
-                            wv[vw++] = new TerrainVertex { Position = new float3(px - OriginX, y, -pz), Normal = new float3(0, 1, 0), Color = mid, Biome = RiverLift(v, px, pz, y) };
+                            wv[vw++] = new TerrainVertex { Position = new float3(px - OriginX, y, -pz), Normal = new float3(0, 1, 0), Color = mid, Biome = RiverLift(v, px, pz, y, default, new float2(side.x, -side.y)) };
                             wv[vw++] = new TerrainVertex { Position = new float3(px + side.x - OriginX, y, -(pz + side.y)), Normal = new float3(0, 1, 0), Color = bank, Biome = RiverLift(v, px + side.x, pz + side.y, y, new float2(side.x, -side.y)) };
                             // The river has a wet earthen margin, sampled on the same
                             // ground as the landscape rather than a floating decorative plate.

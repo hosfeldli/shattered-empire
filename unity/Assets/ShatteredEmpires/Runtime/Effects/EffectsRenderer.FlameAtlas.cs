@@ -37,6 +37,9 @@ namespace SE.Runtime.Effects
                         float u = (x + .5f) / AtlasFrame, v = (y + .5f) / AtlasFrame;
                         // the rising, curling body: domain-warped noise, looping in time
                         float warp = noise.snoise(new float4(u * 2.1f, v * 1.6f - .4f, tc, ts));
+                        // 2026-12-19 (verification: the fires read as smooth cones): a second, faster curl so the tongue
+                        // sways, forks and throws off licks instead of keeping one tapered outline
+                        float warp2 = noise.snoise(new float4(u * 4.3f + 5f, v * 3.1f, tc * 1.4f, ts * 1.4f));
                         float n = 0, amp = .5f, fq = 1f, sum = 0;
                         for (int o = 0; o < 5; o++)
                         {
@@ -44,11 +47,11 @@ namespace SE.Runtime.Effects
                             sum += amp; amp *= .5f; fq *= 2.05f;
                         }
                         n = n / sum * .5f + .5f;
-                        float centre = .5f + warp * .09f * v;
-                        float width = math.lerp(.44f, .05f, math.pow(v, 1.2f));
-                        float body = 1f - math.smoothstep(width * .12f, width, math.abs(u - centre) + (n - .5f) * .28f);
-                        body *= math.smoothstep(0f, .07f, v) * (1f - math.smoothstep(.42f + n * .5f, .99f, v));
-                        body *= math.smoothstep(.22f, .6f, n + (1f - v) * .28f);
+                        float centre = .5f + warp * .17f * v + warp2 * .07f * v;
+                        float width = math.lerp(.46f, .09f, math.pow(v, 1.1f));
+                        float body = 1f - math.smoothstep(width * .15f, width, math.abs(u - centre) + (n - .5f) * .5f * (.4f + v));
+                        body *= math.smoothstep(0f, .06f, v) * (1f - math.smoothstep(.34f + n * .58f, .99f, v));
+                        body *= math.smoothstep(.30f, .62f, n + (1f - v) * .34f);   // holes and torn-off licks toward the top
                         float heat = math.saturate((1f - v) * .85f + (n - .5f) * .8f + .15f) * math.saturate(body * 1.6f);
                         px[(oy + y) * size + ox + x] = new Color32((byte)(heat * 255), 0, 0, (byte)(math.saturate(body) * 255));
                     }

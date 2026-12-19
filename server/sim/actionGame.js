@@ -6,7 +6,8 @@ import { Scheduler } from './scheduler.js';
 import { addCrater, addSmoke, battlefieldSnapshot, battlefieldStep, rememberBattlefield, smokeAt } from './battlefield.js';
 import { bridgesFor } from './bridges.js';
 import { stageRoads } from './devRoadScenario.js';   // roads art 2026-12-13: dev 'roads' sandbox scenario (captures)
-import { stagePolish } from './devPolishScenario.js';   // polish-2 2026-12-13: dev 'polish' / 'polish_<station>' sandbox scenarios (captures)
+import { stagePolish } from './devPolishScenario.js';
+import { stageFeedback } from './devFeedbackScenario.js';   // 2026-12-19 perf lane: dev 'fbshots' sandbox scenario (captures)   // polish-2 2026-12-13: dev 'polish' / 'polish_<station>' sandbox scenarios (captures)
 import { actionDefinitions, ACTION_BUILDINGS, ACTION_UNITS, OUTPOST_TYPES } from './actionDefinitions.js';
 import { ActionNavigation, centerOf, distance, dxBetween, footprintReach, MoverIndex, SpatialIndex, tileAt, TILE_X, TILE_Z, wrapX } from './actionNavigation.js';
 import { TargetIndex } from './targetIndex.js';
@@ -1124,7 +1125,8 @@ export class ActionGame extends Game {
   }
 
   stageScenario(key) {
-    if (typeof key === 'string' && key.startsWith('polish')) return stagePolish(this, key);   // dev capture staging (devPolishScenario.js)
+    if (typeof key === 'string' && key.startsWith('polish')) return stagePolish(this, key);
+    if (key === 'fbshots') return stageFeedback(this);   // dev capture staging (devPolishScenario.js)
     const count = { rifles: 10, mixed: 20, armor: 18, artillery: 24, air: 24, strategic: 30, stronghold: 36, nuke: 30, large: 30, massive: 500, stress: 1000, tanks: 30, showcase: 36, review: 20, roads: 8 }[key];
     if (!Number.isInteger(count)) return { error: 'Unknown combat scenario.' };
     if (key === 'stronghold' || key === 'nuke') {   // 2026-12-13 'nuke': the same bases, the silo first and armed (nuke captures)

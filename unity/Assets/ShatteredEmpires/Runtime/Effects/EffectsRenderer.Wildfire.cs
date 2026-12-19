@@ -54,7 +54,7 @@ namespace SE.Runtime.Effects
         void UpdateWildfire(float dt)
         {
             fireClock += dt;
-            if (fireCount == 0) { if (fireLightRoot != null) for (int i = 0; i < FireLightCount; i++) fireLights[i].enabled = false; return; }
+            if (fireCount == 0 || PerfFlags.OffWildfire) { if (fireLightRoot != null) for (int i = 0; i < FireLightCount; i++) fireLights[i].enabled = false; return; }
             if (fireClock < FireTick) { FlickerFireLights(); return; }
             fireClock = 0;
             float reach = math.max(6f, ViewDistance * 1.25f);
@@ -93,12 +93,30 @@ namespace SE.Runtime.Effects
                 float a = R() * 6.283f, r = .78f * math.sqrt(R());
                 var at = new float3(p.x + math.cos(a) * r, 0, p.z + math.sin(a) * r);
                 at.y = GroundAt != null ? GroundAt(at.x, at.z) : p.y;
-                float s = (.12f + R() * .16f) * (.55f + .45f * level);
-                // the tongue climbs the trees (a crown fire at full blaze), a glowing bed under it
-                EmitFlipbook(at + new float3(0, s * .2f, 0), new float3(Wind.x * .05f, .18f + R() * .12f, Wind.z * .05f), s, s * .5f, .45f + R() * .35f,
+                // 2026-12-19 (verification: flames read as rows of identical cones): sizes vary widely, tongues lean with
+                // the wind, a smaller lick flickers beside most of them, and at a strong blaze the fire runs up into the crowns
+                float s = (.08f + R() * R() * .30f) * (.55f + .45f * level);
+                var lean = new float3(Wind.x * (.05f + R() * .06f), .16f + R() * .16f, Wind.z * (.05f + R() * .06f));
+                EmitFlipbook(at + new float3(0, s * .2f, 0), lean, s, s * (.3f + R() * .5f), .35f + R() * .45f,
                     FlameCore, FlameHot, .85f, .4f, .6f, .05f);
+                spent++;
+                if (R() < .6f)
+                {
+                    float s2 = s * (.4f + R() * .35f);
+                    EmitFlipbook(at + new float3((R() - .5f) * s, s2 * .2f, (R() - .5f) * s), lean * 1.3f, s2, s2 * .4f, .22f + R() * .25f,
+                        FlameHot, FlameDeep, .8f, .45f, .5f, .08f);
+                    spent++;
+                }
+                if (level > .45f && R() < level * .7f)
+                {
+                    // a crown fire: flames among the branches, above the trunks
+                    float sc = (.07f + R() * .10f) * level;
+                    EmitFlipbook(at + new float3(0, .22f + R() * .28f, 0), lean * .8f, sc, sc * .6f, .25f + R() * .3f,
+                        FlameCore, FlameHot, .75f, .4f, .5f, .05f);
+                    spent++;
+                }
                 Emit(at + new float3(0, .02f, 0), new float3(Wind.x * .02f, .03f, Wind.z * .02f), s * .9f, s * .3f, .35f + R() * .2f, FlameHot, FlameDeep, .45f, true, 1.4f, .8f, .01f);
-                spent += 2;
+                spent++;
             }
             if (close)
             {
@@ -108,6 +126,14 @@ namespace SE.Runtime.Effects
                     var v = new float3(Wind.x * .35f + (R() - .5f) * .3f, .5f + R() * .6f, Wind.z * .35f + (R() - .5f) * .3f);
                     Emit(p + new float3((R() - .5f) * 1.2f, .25f + R() * .3f, (R() - .5f) * 1.2f), v, .006f, 0, 1.2f + R() * 1.4f,
                         new float3(1f, .7f, .25f), new float3(.9f, .25f, .05f), 1f, true, 2.5f, .5f, .15f, Streak, default, true);
+                    spent++;
+                }
+                // close by, a wisp of dark smoke straight off the burning crowns (the tall columns are FireSmoke)
+                if (R() < .3f * level)
+                {
+                    var at = p + new float3((R() - .5f) * 1f, .35f + R() * .25f, (R() - .5f) * 1f);
+                    Emit(at, Wind * .12f + new float3(0, .22f + R() * .1f, 0), .12f + R() * .08f, .5f + R() * .4f, 2.5f + R() * 1.5f,
+                        new float3(.16f, .13f, .11f), new float3(.33f, .32f, .31f), .32f, false, 0, .4f, .1f);
                     spent++;
                 }
                 // heat shimmer over the strongest hexes
@@ -142,8 +168,9 @@ namespace SE.Runtime.Effects
             }
             var l = fireLights[slot];
             l.transform.position = MapSpace.W(p + new float3(0, .35f, 0));
-            l.range = 2.2f + level * 1.6f;
-            l.intensity = 1.1f + level * 1.3f;
+            // 2026-12-19: softer and tighter (was range to 3.8 at intensity to 2.4: a flat orange wash over the burning ground)
+            l.range = 1.5f + level * 1.0f;
+            l.intensity = .45f + level * .65f;
             l.enabled = true;
         }
 
@@ -151,7 +178,7 @@ namespace SE.Runtime.Effects
         {
             if (fireLightRoot == null) return;
             for (int i = 0; i < FireLightCount; i++)
-                if (fireLights[i].enabled) fireLights[i].intensity = math.clamp(fireLights[i].intensity * (.9f + R() * .2f), .8f, 3f);
+                if (fireLights[i].enabled) fireLights[i].intensity = math.clamp(fireLights[i].intensity * (.9f + R() * .2f), .35f, 1.3f);
         }
 
         void ClearWildfire()

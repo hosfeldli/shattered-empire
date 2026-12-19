@@ -146,7 +146,9 @@ namespace SE.Runtime.App
         {
             opts = LaunchOptions.FromCommandLine();
             PrepareReleaseShots();   // GameBootstrap.ReleaseShots.cs (-release-shots)
+            PrepareFeedbackShots();   // GameBootstrap.FeedbackShots.cs (-fb-shots, perf lane 2026-12-19)
             PerfFlags.Parse(opts.Get("perf-legacy"));
+            PerfFlags.ParseOff(opts.Get("perf-off"));   // 2026-12-19: feature switches for bisecting frame cost
             // Review/benchmark launches can explicitly choose a small window. Ordinary
             // desktop startup always fills the current display without an exclusive mode switch.
             if (!Application.isEditor && !opts.Has("screen-fullscreen") && !opts.Has("review") && !opts.Has("perf"))
@@ -689,6 +691,7 @@ namespace SE.Runtime.App
                 battleUnits = sc["A"] as JArray;
                 arena = ProtocolDecoder.Int(sc["arena"], -1);
                 rts.FocusTile(arena, 24f);
+                if (TakeFeedbackStage(sc)) return;   // -fb-shots: its own captures, no battle orders
                 var all = new List<int>();
                 foreach (var t in battleUnits) all.Add((int)t);
                 net.Command(new JObject { ["c"] = "fortify", ["units"] = new JArray(all.GetRange(0, all.Count / 3).ToArray()) });
@@ -727,7 +730,8 @@ namespace SE.Runtime.App
             PerfRecorder.Save(perfOut, perf.Report(j =>
             {
                 j.Str("scenario", "live-sandbox-" + battleKey).Num("units_visible", session.Units.Count).Str("server", serverUrl)
-                 .Dist("command_ack_ms", net.Commands.AckMs).Num("command_timeouts", net.Commands.Timeouts).Num("rtt_ms", net.RttMs);
+                 .Dist("command_ack_ms", net.Commands.AckMs).Num("command_timeouts", net.Commands.Timeouts).Num("rtt_ms", net.RttMs)
+                 .Num("particles_live", fx.Live).Num("particles_skipped", fx.Skipped);
             }));
             Application.Quit();
         }

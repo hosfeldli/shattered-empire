@@ -277,6 +277,9 @@ Shader "SE/InstancedLit"
                 half smoothness = _Gloss;
                 half coverage = 1;
                 bool atlased = i.team.a > .5h;
+                // 2026-12-19: burning woods char (GroundField _SE_FireTex: a = char 0..1 while the hex burns, g = blaze)
+                half4 fireV = 0;
+                if (_Wind > .5) fireV = (half4)SE_FireOwn(i.positionWS);
                 if (atlased)
                 {
                     half4 paint;
@@ -296,7 +299,7 @@ Shader "SE/InstancedLit"
                 if (i.surface == 12u)
                 {
                     half4 leaf = SAMPLE_TEXTURE2D(_LeavesTex, sampler_LeavesTex, i.uv);
-                    clip(leaf.a - .35h);
+                    clip(leaf.a - .35h - fireV.a * .3h);   // a charring crown thins out
                     coverage = leaf.a;
                     albedo *= .72h + saturate(leaf.rgb) * 1.15h;
                 }
@@ -342,6 +345,17 @@ Shader "SE/InstancedLit"
                 }
                 bool vegetation = _Wind > .5;
                 if (vegetation) smoothness = 0;
+                half ember = 0;
+                UNITY_BRANCH if (vegetation && fireV.a > .01h)
+                {
+                    // scorched brown first, then charcoal black, with embers glowing in a canopy that is still burning
+                    half ch = fireV.a;
+                    half3 scorched = dot(albedo, half3(.30h, .59h, .11h)) * half3(.92h, .60h, .32h);
+                    albedo = lerp(albedo, scorched, saturate(ch * 2.2h));
+                    albedo = lerp(albedo, half3(.035h, .030h, .026h), saturate(ch * 1.6h - .5h));
+                    half flick = .5h + .5h * (half)sin(_Time.y * 7.0 + i.positionWS.x * 13.0 + i.positionWS.z * 9.0);
+                    ember = fireV.g * saturate(ch * 3.0h) * (.35h + .65h * flick);
+                }
                 // surface weather (world: weather pass 2026-12-12, SEWeatherSurface.hlsl): rain-dark, glossier materials
                 // and snow on roofs, hulls and canopies; no puddles on models. Only where the regional weather is live.
                 if (_SE_WxParams.z > .5)
@@ -355,6 +369,7 @@ Shader "SE/InstancedLit"
                 Light sun = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
                 if (_Wind > .5)
                     color += SRGBToLinear(saturate(albedo)) * sun.color * .08h * saturate(dot(-n, sun.direction)) * sun.shadowAttenuation;
+                color += half3(1.0h, .30h, .05h) * ember * .45h;   // embers in a burning crown (vegetation clamps at 1 below)
                 if (i.surface == 9u)
                 {
                     half fresnel = pow(1.0h - saturate(dot(n, viewDir)), 4.0h);

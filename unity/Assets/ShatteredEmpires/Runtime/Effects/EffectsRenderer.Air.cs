@@ -27,6 +27,9 @@ namespace SE.Runtime.Effects
             // 2026-12-19 (user: "longer lasting smoke"): a dark core puff and a paler wisp that linger 5–8 s, drift with
             // the wind and spread as they thin (was one puff fading in 2–3 s). The server now sends twice the bursts.
             int puffs = close ? 3 : 2;
+            // perf (2026-12-19): in a big air fight, once the smoke ring is 60% full each shell keeps only its dark core
+            // puff (same 5-8 s life), so long-lived flak smoke never pushes out older battle smoke
+            if (alphaRing.Window > alphaRing.Capacity * 3 / 5) puffs = 1;
             for (int k = 0; k < puffs; k++)
             {
                 float g = k == 0 ? .1f + R() * .04f : .2f + R() * .06f;

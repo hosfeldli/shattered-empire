@@ -26,6 +26,10 @@ float4 SE_Ground(float3 positionWS) { return SAMPLE_TEXTURE2D_LOD(_SE_GroundTex,
 // per-hex wildfire state (GroundField, feedback 2026-12-18 R1): r = burnt ash, g = burning now, b = felled timber / litter
 TEXTURE2D(_SE_FireTex);
 float4 SE_Fire(float3 positionWS) { return SAMPLE_TEXTURE2D_LOD(_SE_FireTex, sampler_SE_GroundTex, SE_MapUV(positionWS), 0); }
+// the same with the fire texture's own sampler, for shaders that never sample the ground texture (InstancedLit's tree
+// char, 2026-12-19): borrowing sampler_SE_GroundTex there fails to compile, and the pass then draws nothing
+SAMPLER(sampler_SE_FireTex);
+float4 SE_FireOwn(float3 positionWS) { return SAMPLE_TEXTURE2D_LOD(_SE_FireTex, sampler_SE_FireTex, SE_MapUV(positionWS), 0); }
 
 // drifting cloud shadows: x = cover (0..1), y = wind x, z = wind z, w = speed
 float4 _SE_Clouds;

@@ -306,7 +306,10 @@ namespace SE.Runtime.Battlefields
 
         static ulong MixRecord(ulong h, in TrenchRecord r)
         {
-            h = Mix(h, (uint)r.Tile); h = Mix(h, (uint)r.Owner); h = Mix(h, (uint)r.Progress); h = Mix(h, (uint)r.State);
+            // 2026-12-19 perf: digging progress keys in steps of 10 (and finished), so a line being dug by many squads (R51:
+            // infantry dig in by themselves) rebuilds a node and its neighbours ~10 times, not on every percent
+            int dug = r.Progress >= 100 ? 100 : r.Progress / 10 * 10;
+            h = Mix(h, (uint)r.Tile); h = Mix(h, (uint)r.Owner); h = Mix(h, (uint)dug); h = Mix(h, (uint)r.State);
             h = Mix(h, (uint)r.Route); h = Mix(h, (uint)r.RoadMask); h = Mix(h, (uint)r.Dir);
             h = Mix(h, (uint)((r.Reinforced ? 1 : 0) | (r.HasPosition ? 2 : 0)));
             // R17 (2026-12-18): trenches cannot be destroyed, so shell damage (r.Hp) no longer changes the works
@@ -484,10 +487,21 @@ namespace SE.Runtime.Battlefields
                 order.Clear();
                 foreach (var kv in pending) order.Add(kv.Key);
                 Order(false);
-                if (order.Count > 1 && ViewPriority.Valid && rankKeys[0] < .5 * ViewPriority.Outside)
+                // 2026-12-19 perf (the queue grew 74 -> 387 over a verification run, draining one node a frame): the budget
+                // grows with the backlog, more for work in view (up to 3x; CatchUp while a never-built node is on screen), so a
+                // burst of re-keyed nodes clears in seconds; work outside the view only gets the backlog's own growth (to 2x)
+                double scale = 1.0 + Math.Min(1.0, order.Count / 160.0);
+                if (order.Count > 1 && ViewPriority.Valid)
                 {
-                    nodeLimit = start + (long)(budgetMs * CatchUp * NodeShare * System.Diagnostics.Stopwatch.Frequency / 1000.0);
-                    limit = start + (long)(budgetMs * CatchUp * System.Diagnostics.Stopwatch.Frequency / 1000.0);
+                    int inView = 0;
+                    while (inView < order.Count && rankKeys[inView] < ViewPriority.Outside) inView++;
+                    if (rankKeys[0] < .5 * ViewPriority.Outside) scale = Math.Max(scale, CatchUp);
+                    else if (inView > 0) scale = Math.Max(scale, 1.0 + Math.Min(2.0, inView / 24.0));
+                }
+                if (scale > 1.0)
+                {
+                    nodeLimit = start + (long)(budgetMs * scale * NodeShare * System.Diagnostics.Stopwatch.Frequency / 1000.0);
+                    limit = start + (long)(budgetMs * scale * System.Diagnostics.Stopwatch.Frequency / 1000.0);
                 }
                 foreach (int tile in order)
                 {
