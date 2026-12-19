@@ -175,3 +175,25 @@ The user's answers to four open questions, implemented on `fb/upgrades`.
   `MireField.Scorched`, `MireBodies`: those bodies flinch back from the flames against the flow in jerks, writhe and glow
   hotter (ember 1.4). The slick shader reads only bit 3, so it is unaffected. No steam effect (it would need a new
   pooled emitter; skipped).
+
+### 4. Burnt forest regrowth: 6 minutes faster (~30 min)
+- `server/sim/wildfire.js` `FIRE.ash / scrub / young`: 60 / 150 / 270 → **50 / 125 / 225** s x `RECOVERY_SCALE` 8, so
+  ash lasts 6:40, scrub until 16:40, young forest until **30:00**, when the dense canopy returns (was 8 / 20 / 36 min).
+  Felled-but-unburnt timber (starts as scrub) shortens in step. A burning hex's record is kept as before.
+- Client: no change needed. The terrain draws the stage the server sends (`bn` rows → `TerrainRenderer.SetGrowth`,
+  `ChunkMeshJob` gStage 1–3); it keeps no stage timers of its own (`EffectsRenderer.RecoveryScale` covers craters,
+  wrecks, rubble and tracks, not regrowth). `fire.md` (the fire lane's file) still quotes 36 min: superseded by this.
+
+## Release notes
+
+### Decisions (2026-12-19)
+- Engineers no longer drive: the Utility Car upgrade is gone. Its slot is now Field Fortification: faster trench
+  digging, repairs at full speed under fire, and quicker field defences and new bases at level III.
+- Power Tools now also speed up trench digging, as their description always said.
+- Every AI is the Adaptive AI. The old difficulty names (Relaxed, Standard, Hard, Expert, Brutal) are gone from the
+  lobby and are refused when creating a match. Old saves load with Adaptive AIs and no bonuses.
+- Fire bites harder: troops in burning forest lose 3.5% of their health a second (was 2.5%) and move at half speed.
+  Fire on its own still never takes a unit below 20% health.
+- Burning ground is now a real wall against the Mire: the tar recoils from a fire line, the front pressing into the
+  flames burns away, and only a towering pile can climb over. The wall lasts as long as the fire.
+- Burnt forest grows back 6 minutes sooner: ash, scrub, young trees and full forest again in about 30 minutes.

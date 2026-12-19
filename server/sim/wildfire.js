@@ -51,8 +51,10 @@ export const FIRE = Object.freeze({
   // R5: troops in fire (2026-12-19, the user's decision: keep the 20 % floor, bite a little harder: dps .025 -> .035,
   // pace .6 -> .5; the Mire treats burning ground as a near-wall that burns the front pressing into it, mire.js)
   dps: .035, hpFloor: .2, pace: .5, avoid: 4, avoidVehicle: 2,
-  // burnt ground stages (seconds before RECOVERY_SCALE): ash until `ash`, scrub until `scrub`, young forest until `young`
-  ash: 60, scrub: 150, young: 270, recoverEvery: 5,
+  // burnt ground stages (seconds before RECOVERY_SCALE): ash until `ash`, scrub until `scrub`, young forest until `young`.
+  // 2026-12-19 (the user's decision: "6 minutes faster"): 60 / 150 / 270 (8 / 20 / 36 game minutes at x8) ->
+  // 50 / 125 / 225 (6:40 / 16:40 / 30:00), every stage shortened in proportion
+  ash: 50, scrub: 125, young: 225, recoverEvery: 5,
   // R15: strategic shock front
   coreBurn: true, frontIgnite: [.06, .45], frontHeat: 14,
 });
