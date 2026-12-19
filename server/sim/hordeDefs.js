@@ -59,8 +59,8 @@ export const CREATURES = {
   // the Mire (2026-12-18, R7 R8 R21 R56; server mire.js): one kind of creature, simulated as a density field. This entry is
   // the knot: one Blight unit per occupied 2x2 block near the players that combat targets (a pack of n bodies; hp a body
   // and points must match mire.js MIRE.hp / MIRE.points). Never planned by planRoster (it has no composition weight).
-  blight_mire: { name: 'Mire', glyph: 'MI', role: 'swarm', hp: 5, dmg: 1.25, cd: 1, speed: 1.05, radius: .7, reach: .2, vsB: .55, points: .25, aggro: 0, vision: 2.5,
-    pack: { max: 1e9 }, bounty: .05, desc: 'A hunched thing of living tar on four clawed limbs, embers in its cracks. Where enough of them gather they fuse into one heaving slick that climbs whatever stands in its way.' },
+  blight_mire: { name: 'Mire', glyph: 'MI', role: 'swarm', hp: 3.5, dmg: 1, cd: 1, speed: 1.05, radius: .7, reach: .2, vsB: .55, points: .25, aggro: 0, vision: 2.5,
+    pack: { max: 1e9 }, bounty: .06, desc: 'A hunched thing of living tar on four clawed limbs, embers in its cracks. Where enough of them gather they fuse into one heaving slick that climbs whatever stands in its way.' },
   blight_heart: { name: 'Heart of the Blight', glyph: 'HT', role: 'heart', hp: 6000, dmg: 0, cd: 99, speed: 0, radius: .8, reach: 0, vsB: 0, points: 0, aggro: 0, vision: 7,
     shield: .25, desc: 'The root of the infection. While any hive still beats it shrugs off most harm. Burn the hives, then burn it.' },
   blight_hive: { name: 'Blight Hive', glyph: 'HV', role: 'hive', hp: 900, dmg: 0, cd: 99, speed: 0, radius: .5, reach: 0, vsB: 0, points: 0, aggro: 0, vision: 5.5,

@@ -46,8 +46,11 @@ export const MIRE_TYPE = 'blight_mire';
  * 25 m, hexes are 1.73 units apart) and a Mire creature about 1.4 m long, so a hex holds a few hundred in one layer.
  */
 export const MIRE = {
-  hp: 5,              // health of one creature
-  dps: 1.25,          // damage a second of one creature striking
+  // modes rebalance (2026-12-19): per wave point the Mire was 4 x 5 hp / 1.25 dps against a Crawler's 8 hp / 1.67 dps,
+  // 2.5x the health of the roster it replaces; now 4 x 3.5 hp = 14 (1.75x: blasts and fire kill shares of the mass, which
+  // outpaces small arms against a crowd) and 4 x 1 dps, of which only the slots reach any one target
+  hp: 3.5,            // health of one creature
+  dps: 1,             // damage a second of one creature striking
   vsB: .55,           // against structures
   speed: 1.05,        // world units a second over open ground
   cap: 240,           // creatures in one layer of a hex
@@ -60,7 +63,7 @@ export const MIRE = {
   coldEvery: 10,      // ticks between updates of a cold hex
   knotCap: 900,       // live knots at most (2x2 blocks near the players)
   perPoint: 4,        // creatures per wave point (hordeDefs.wavePoints)
-  bounty: .05,        // materials per creature killed
+  bounty: .06,        // materials per creature killed (x perPoint = .24 a wave point; a Crawler paid .25)
   points: .25,        // a creature's worth in wave points (score: killScore)
   fire: .3,           // share of a burning hex's mass killed a second (+ fireFlat)
   fireFlat: 3,
