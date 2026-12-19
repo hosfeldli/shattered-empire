@@ -72,8 +72,10 @@ namespace SE.Runtime.Effects
             flights[flightCount++] = new Flight {
                 From = from, To = to, Last = from, Duration = math.max(.05f, duration),
                 Grenade = weapon == "grenade",
-                // a missile battery round climbs out, cruises and dives (MissileHeight); a strategic missile lofts high
-                Arc = weapon == "grenade" ? .06f + distance * .22f : strategic ? math.min(13, distance * .48f) : himars ? math.min(7.5f, 2.4f + distance * .62f) : missile ? math.min(4.2f, .9f + distance * .36f) : weapon == "mortar" || weapon == "howitzer" ? math.min(3.4f, distance * .27f) : weapon == "bombs" ? .20f : .03f,
+                // a missile battery round climbs out, cruises and dives (MissileHeight); a strategic missile lofts high.
+                // R29 (2026-12-18): indirect fire flies a true parabola (FlightPosition) whose apex grows with range: the mortar
+                // a steep high-angle lob (~.6 x range), the howitzer a long arc (~.36 x range)
+                Arc = weapon == "grenade" ? .06f + distance * .22f : strategic ? math.min(13, distance * .48f) : himars ? math.min(7.5f, 2.4f + distance * .62f) : missile ? math.min(4.2f, .9f + distance * .36f) : weapon == "mortar" ? math.min(5f, .4f + distance * .6f) : weapon == "howitzer" ? math.min(4.4f, .3f + distance * .36f) : weapon == "bombs" ? .20f : .03f,
                 Rocket = weapon == "warhead" || missile || weapon == "rockets" || weapon == "aam" || weapon == "drone_strike" || weapon == "at_rocket",
                 Strategic = strategic,
                 Warhead = weapon == "warhead",

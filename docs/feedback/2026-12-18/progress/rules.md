@@ -146,6 +146,26 @@ R24, R31, R42, R30 + R39, R29. Nothing was compiled, tested or run (lane rule); 
 - Verify in Play Mode: a battery stops, jacks down, pod rises over ~6 s, rockets climb high and come down on the aim point;
   ordering it away makes it fold for ~5 s before it drives; a moving tank usually escapes, a building takes heavy damage.
 
+## R29: indirect-fire animations and ballistic paths (done, client only)
+- `EffectsRenderer.Combat.Projectile`: mortar and howitzer rounds already flew a parabola (FlightPosition); the apex now
+  scales with range and is far higher: mortar `min(5, .4 + .6 d)` (a steep high-angle lob, was `min(3.4, .27 d)`),
+  howitzer `min(4.4, .3 + .36 d)`. Flight times are the server's (unchanged).
+- `EffectsRenderer.Shells.ShellTravel`: with the camera pulled out (ViewDistance 25 -> 95) the shell is drawn up to 2.4x
+  larger, gets a faint additive fuze-tracer glow and a longer, denser smoke line, so arcs read at long zoom.
+- New `EffectsRenderer.GunDustRing`: flash (straight up from a mortar tube, forward from a gun), muzzle gas and a ring of
+  ground dust (thrown forward by a gun). `GameBootstrap` launch: called for unit-fired mortar / howitzer / atgun shots.
+- Incoming whistle: new `AudioSynth.ShellWhistle` (synthesized falling tone + air noise, ~1.3 s; a recording named
+  whistle_01/02 would replace it, `RecordedAudio` "whistle"); `GameBootstrap` schedules it at the impact point to end at the
+  impact for mortar / howitzer rounds with flights over 1.4 s (priority 0: never steals a voice; rate-limited by name).
+- Recoil: the existing curves (`UnitRenderer.Recoil.cs`: field gun run-back, SP-gun barrel stroke and hull kick) already
+  cover the guns; no new per-unit state. Not done: a separate mortar-tube recoil / crew reload loop beyond the existing
+  crew poses (would need new rig work in `UnitRenderer.Emit.cs`; left for the polish/art lanes if wanted).
+- Performance: one extra short additive particle per shell per frame only when zoomed out; the dust ring is 7-9 particles
+  per shot; no allocations (the whistle clips are built once at audio load).
+- Verify in Play Mode: mortar bombs climb steeply and drop almost vertically; SP artillery shells arc high over long
+  range; zoomed out the arcs stay visible as glowing dots with smoke lines; each shot puffs a dust ring; a whistle rises
+  just before each impact near the camera.
+
 ## Release notes
 ### Gameplay
 - The missile truck is now a HIMARS-style launcher: it takes 6 s to set up and 5 s to pack up, and its rockets fly a high arc to where the target stood at launch. Deadly against buildings and dug-in guns; moving vehicles can drive out from under it.
@@ -156,4 +176,5 @@ R24, R31, R42, R30 + R39, R29. Nothing was compiled, tested or run (lane rule); 
 - Engineers no longer count towards your troop limit.
 - Energy Generators now make 110 energy a minute (was 65) and headquarters 20 (was 12). To balance it, every city you hold makes the next one 50% more expensive to establish.
 ### Visuals
+- Mortars and artillery fire on true high arcs that grow with range, stay visible as glowing rounds with smoke trails when zoomed out, kick up a ring of dust as they fire, and whistle in before they land.
 - The missile launcher truck has a new model at the same scale as the other vehicles: a six-wheeled armoured truck whose boxed rocket pod rises on its cradle while stabiliser jacks come down.

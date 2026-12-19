@@ -70,15 +70,42 @@ namespace SE.Runtime.Effects
         void ShellTravel(ref Flight f, float3 p, float3 heading, float moved)
         {
             bool mortar = f.Shell == 1;
-            float size = mortar ? MortarBombSize : f.Shell == 3 ? EmplacementShellSize : ArtilleryShellSize;
+            // R29 (2026-12-18): drawn larger as the camera pulls out, with a faint fuze-tracer glow and a longer smoke line, so
+            // the arc still reads at long zoom
+            float far = math.saturate((ViewDistance - 25f) / 70f);
+            float size = (mortar ? MortarBombSize : f.Shell == 3 ? EmplacementShellSize : ArtilleryShellSize) * (1f + far * 1.4f);
+            if (far > .01f) Emit(p, float3.zero, size * .5f, 0, .04f, new float3(1f, .88f, .62f), new float3(1f, .62f, .3f), .45f * far, true, 1.4f);
             var rot = quaternion.LookRotationSafe(MapSpace.W(heading), new float3(0, 1, 0));
             var color = mortar ? new float4(.24f, .26f, .22f, 0) : new float4(.33f, .34f, .30f, 0);
             (mortar ? mortarBodies : shellBodies).Add(InstanceData.TRS(MapSpace.W(p), rot, new float3(size), color));
             f.TrailDistance += moved;
             if (f.TrailDistance < size * 1.6f || f.Age < .05f) return;
             f.TrailDistance = 0;
-            Emit(p - heading * size * .6f, Wind * .06f, size * .28f, size * .9f, mortar ? .45f : .55f,
-                new float3(.70f, .70f, .68f), new float3(.62f, .63f, .63f), mortar ? .16f : .2f, false, 0, .6f, .01f);
+            Emit(p - heading * size * .6f, Wind * .06f, size * .28f, size * .9f, (mortar ? .45f : .55f) * (1f + far * 1.6f),
+                new float3(.70f, .70f, .68f), new float3(.62f, .63f, .63f), (mortar ? .16f : .2f) * (1f + far * .5f), false, 0, .6f, .01f);
+        }
+
+        /// <summary>
+        /// R29 (2026-12-18): the firing of a mortar, field gun or self-propelled howitzer. A flash (straight up out of a mortar
+        /// tube, forward from a gun), the muzzle gas, and a ring of dust thrown off the ground round the piece by the blast.
+        /// </summary>
+        public void GunDustRing(float3 muzzle, float3 direction, bool mortar, float groundY)
+        {
+            var forward = math.normalizesafe(new float3(direction.x, 0, direction.z), new float3(0, 0, 1));
+            var up = new float3(0, 1, 0);
+            var aim = mortar ? math.normalizesafe(up * 2.4f + forward) : forward;
+            Emit(muzzle + aim * .02f, float3.zero, mortar ? .022f : .03f, 0, .06f, new float3(1, .9f, .55f), new float3(1f, .5f, .12f), .95f, true, 1.5f, 0, 0, Streak, aim * (mortar ? .12f : .18f));
+            Emit(muzzle + aim * .03f, aim * .25f + Wind * .05f, mortar ? .03f : .04f, .14f, .9f, new float3(.62f, .61f, .58f), new float3(.72f, .71f, .69f), .3f, false, 0, 2.4f, .02f);
+            var ground = new float3(muzzle.x, groundY + .008f, muzzle.z);
+            int n = mortar ? 6 : 8;
+            for (int k = 0; k < n; k++)
+            {
+                float a = (k + R() * .5f) * math.PI * 2f / n;
+                var side = new float3(math.sin(a), 0, math.cos(a));
+                float push = mortar ? .14f : .18f + math.max(0, math.dot(side, forward)) * .16f;   // a gun throws its dust forward
+                Emit(ground + side * .02f, side * push + new float3(0, .03f, 0), mortar ? .02f : .028f, mortar ? .09f : .13f, .9f + R() * .4f,
+                    new float3(.52f, .46f, .37f), new float3(.62f, .58f, .50f), mortar ? .2f : .24f, false, 0, 2.2f, .01f);
+            }
         }
     }
 }

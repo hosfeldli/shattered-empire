@@ -1201,6 +1201,12 @@ namespace SE.Runtime.App
                         fx.Projectile(e.Grenade ? p + new float3(0, .02f, 0) : p, target, weapon, e.Flight, emplacement);
                         units.NoteShot(e.Shooter, e.Target, time, new Vector2(target.x, target.z));
                         audioDirector?.Play(weapon == "cannon" || weapon == "howitzer" || weapon == "atgun" || weapon == "fortgun" ? "cannon" : "launch", p, 0.9f, 5f, 2, rts.Distance);
+                        // R29: mortars, field guns and SP guns throw a dust ring as they fire; their rounds whistle in over the
+                        // last ~1.2 s of a long flight (AudioSynth.ShellWhistle), heard round the impact point
+                        if (!emplacement && (weapon == "mortar" || weapon == "howitzer" || weapon == "atgun"))
+                            fx.GunDustRing(p, target - p, weapon == "mortar", world.GroundHeight(p.x, p.z));
+                        if ((weapon == "mortar" || weapon == "howitzer") && e.Flight > 1.4f)
+                            audioDirector?.Play("whistle", target, .45f, 3f, 0, rts.Distance, e.Flight - 1.25f);
                         break;
                     }
                     case "flak": PresentFlak(e); break;   // GameBootstrap.Air.cs (D)
