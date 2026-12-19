@@ -59,15 +59,21 @@
       "The Blight is now the Mire: a tide of tar creatures that flows over the map like a liquid, piles against what blocks it, climbs walls and buildings, floods trenches and swallows vehicles. Tens of thousands at once.",
       "Where enough of them gather they fuse into one heaving black slick with ember cracks; at the edges and in thin streams you see each creature: hunched, four clawed limbs, spines along its back.",
       "Artillery and bombs blow holes in the Mire and throw bodies through the air; fire burns it back and it will not cross burning ground. Wire, hedgehogs and sandbags slow it; bridges become chokepoints.",
-      "Every fifth wave is now a surge, a third larger, instead of a Colossus. All Blight modes, difficulties and waves remain.",
+      "Every fifth wave brings The Worm instead of a Colossus. All Blight modes, difficulties and waves remain.",
       "Defences, base buildings and other structures now appear the moment they are built or come into view, also in large 8-player matches. Changed buildings swap to their new look at once instead of waiting for the area to rebuild.",
       "Trench lines no longer show as bare dark scars: their banks, sandbags and timber are built first where you are looking, even under heavy shelling.",
       "Roads, terrain and battlefield wrecks now load in the direction you are looking and panning first, so moving the camera across the map no longer reveals half-built areas.",
       "Barbed wire is now drawn as a line, like a trench: drag it across the ground and the engineers lay a continuous run of concertina wire with Czech hedgehogs on the side you choose (F flips it).",
       "Enemy infantry wade through barbed wire slowly and enemy vehicles grind over its hedgehogs at a crawl, held in your guns. Your own troops know the lanes through it.",
       "Infantry dig in by themselves when they hold a spot: foxholes after 20 seconds and a scrape line after 50, each giving cover until they move. Entrenching Tools digs much faster.",
-      "Halted squads take the posture for the fight they expect: prone under shellfire or with enemy armour in sight, kneeling when enemy troops are near, at ease otherwise."
+      "Halted squads take the posture for the fight they expect: prone under shellfire or with enemy armour in sight, kneeling when enemy troops are near, at ease otherwise.",
+      "Every fifth wave the Mire brings the Worm: part of the tide fuses into one huge ridged worm of tar that leaps over your lines, splashes into a pool where it lands and burrows under the ground to burst out again, closer each time.",
+      "The Worm is made of the Mire itself: it drinks the tar it burrows under and loses itself into the pool where it lands. No gun reaches it underground, but shelling the mound does double damage. Fire forces it up."
      ]
+    },
+    {
+     "type": "bullets",
+     "items": []
     }
    ]
   },
@@ -126,7 +132,9 @@
       "Base buildings redesigned to one consistent scale: the Materials Processor is a working plant with a crusher house, conveyors and silos, the Energy Generator a turbine hall with stacks and steaming fan coolers, and the Barracks a two-storey brick block.",
       "Vehicle Works and Heavy Weapons bays are now big enough for the vehicles they build, and the tanks, aircraft and trucks parked around your base match the size of the real units.",
       "The dressing that grows around a held base was rebuilt: real transformer yards with fenced pads and pole lines, store yards and army camps, with full-size trees instead of grey boxes and toy trees.",
-      "Ruined villages, outpost vehicles and sandbag barricades are now at the right scale next to your troops and tanks."
+      "Ruined villages, outpost vehicles and sandbag barricades are now at the right scale next to your troops and tanks.",
+      "The Mire's slick now looks like the approved art: dark glossy tar with sparse ember cracks instead of a web of glowing veins, and the ground no longer tears through it on slopes.",
+      "Mire creatures stay readable when zoomed out: they are drawn a little larger at a distance and ride higher in the slick."
      ]
     }
    ]
