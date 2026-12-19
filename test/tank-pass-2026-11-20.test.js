@@ -37,15 +37,15 @@ test('tank numbers: health x1.5, range x1.25, cost x1.25, speed and hitbox uncha
   assert.equal(a.speed, UNITS.autonomous_tank.speed * .92);
   // hitbox: unchanged (the client draws the hulls 25% larger)
   assert.equal(t.radius, .25); assert.equal(a.radius, .255);
-  assert.equal(t.weapon, 'cannon'); assert.equal(a.weapon, 'cannon');
+  assert.equal(t.weapon, 'cannon'); assert.equal(a.weapon, 'railgun');   // R42 (2026-12-18): the autonomous tank's railgun
   assert.ok(t.fireCooldown > WEAPONS.cannon.cooldown * 1.5, 'the main gun fires slower');
-  assert.ok(t.blast > 0 && a.blast > t.blast, 'area-blast rounds, wider on the autonomous tank');
+  assert.ok(t.blast > 0 && !a.blast, 'area-blast rounds on the tank; the railgun slug has no blast (R42)');
 });
 
 test('the slower main gun keeps ~1.5x its sustained damage vs armour', () => {
   const t = ACTION_UNITS.tank, a = ACTION_UNITS.autonomous_tank;
   const tank = dps(t.atk, t.fireCooldown, true) / dps(28, 2.2, true);
-  const auto = dps(a.atk, a.fireCooldown, true) / dps(40, 2.2, true);
+  const auto = dps(a.atk, a.fireCooldown + (a.charge || 0), true) / dps(40, 2.2, true);   // R42: the railgun's charge is part of its cycle
   assert.ok(tank > 1.45 && tank < 1.65, `tank x${tank.toFixed(2)}`);
   assert.ok(auto > 1.6, `autonomous x${auto.toFixed(2)}`);
 });
@@ -53,7 +53,7 @@ test('the slower main gun keeps ~1.5x its sustained damage vs armour', () => {
 test('the autonomous tank is the best ground unit for its cost', () => {
   const t = ACTION_UNITS.tank, a = ACTION_UNITS.autonomous_tank;
   const price = (d) => d.cost.materials + (d.cost.energy || 0);
-  const strength = (d) => d.hp * dps(d.atk, d.fireCooldown ?? 2.2, true);
+  const strength = (d) => d.hp * dps(d.atk, (d.fireCooldown ?? 2.2) + (d.charge || 0), true);
   assert.ok(strength(a) / price(a) > strength(t) / price(t) * 1.4, 'more strength per resource than the tank');
   assert.ok(a.range > t.range + 1 && a.coax.atk > t.coax.atk && a.def > t.def);
   for (const [key, d] of Object.entries(ACTION_UNITS)) {

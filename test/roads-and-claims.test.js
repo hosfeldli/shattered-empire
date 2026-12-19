@@ -8,7 +8,7 @@ globalThis.SE_MAP_SIZE = 64;
 globalThis.SE_WRAP = false;
 const { ActionGame } = await import('../server/sim/actionGame.js');
 const { ACTION_BUILDINGS, ACTION_UNITS } = await import('../server/sim/actionDefinitions.js');
-const { headquarters } = await import('../server/sim/actionBases.js');
+const { headquarters, settlementCost } = await import('../server/sim/actionBases.js');
 const { COMPOUND_SPOKE, ROAD_SEARCH, roadEdgesCost } = await import('../server/sim/actionMap.js');
 const { distance, tileAt } = await import('../server/sim/actionNavigation.js');
 const { NB, dist } = await import('../server/sim/hex.js');
@@ -71,7 +71,7 @@ test('establishing a captured city charges the headquarters plus its road and bu
   assert.ok(plan && plan.edges.length > 2, 'a road is planned at capture');
   assert.equal(plan.to, home.id, 'to the nearest own base');
   assert.equal(plan.cost.materials, roadEdgesCost(g.world, plan.edges), 'ROAD_EDGE_COST a segment, ROAD_BRIDGE_COST a bridge segment');
-  const town = ACTION_BUILDINGS.town.cost, total = town.materials + plan.cost.materials;
+  const town = settlementCost(g, civ, null), total = town.materials + plan.cost.materials;   // R19: scaled by the cities held
   // the price is published on the ruin
   const wire = g.siteWire(site, civ, true);
   assert.deepEqual({ materials: wire.settle.materials, energy: wire.settle.energy, road: wire.settle.road }, { materials: total, energy: town.energy || 0, road: plan.edges.length });
@@ -108,8 +108,9 @@ test('a city with no road route to its owner (an island) is established at the p
   g.nav.strategic = () => null;   // no heavy-vehicle route anywhere: the claimed city stands on another island
   const { site } = claimNearest(g);
   assert.equal(site.claimRoad?.edges.length || 0, 0, 'no road planned');
-  assert.equal(g.siteWire(site, civ, true).settle.materials, ACTION_BUILDINGS.town.cost.materials);
-  civ.res = { materials: ACTION_BUILDINGS.town.cost.materials, energy: 1000 };
+  const price = settlementCost(g, civ, null).materials;   // R19: scaled by the cities held
+  assert.equal(g.siteWire(site, civ, true).settle.materials, price);
+  civ.res = { materials: price, energy: 1000 };
   const ok = g.command(0, { c: 'establish', site: site.id });
   assert.ok(!ok.error, ok.error);
   assert.equal(ok.road, 0);

@@ -30,8 +30,10 @@ function arena() {
 const launches = (g, u) => g.events.filter((e) => e.k === 'launch' && e.s === u.id).length;
 const step = (g) => { g.tick(); g.outbox.length = 0; };
 
-test('missile battery: set-up time is 5 s', () => {
-  assert.equal(SETUP, 5);
+test('missile battery: set-up time is 6 s, packing 5 s (R30, 2026-12-18)', () => {
+  assert.equal(SETUP, 6);
+  assert.equal(ACTION_UNITS.missile_battery.pack, 5);
+  assert.equal(ACTION_UNITS.missile_battery.weapon, 'himars');
 });
 
 test('a moving missile battery does not fire until it has stood still for the full set-up', () => {
@@ -65,10 +67,16 @@ test('a deployed missile battery packs up when it moves', () => {
   for (let i = 0; i < 300 && !mb.deployed; i++) step(g);
   assert.equal(mb.deployed, true, 'set up against the tank');
   g.command(0, { c: 'move', units: [mb.id], point: { x: centre.x - 9, z: centre.z + 2 } });
-  for (let i = 0; i < 60 && !(mb.vx || mb.vz); i++) step(g);
   step(g);
-  assert.equal(mb.deployed, false, 'moving packs the launcher up');
+  assert.equal(mb.deployed, false, 'a move order packs the launcher up');
   assert.equal(mb.setupUntil, 0);
+  // R30: it stays put (and holds fire) for the whole packing time, then drives off
+  const packed = mb.packUntil, n = launches(g, mb);
+  assert.ok(packed - g.time > ACTION_UNITS.missile_battery.pack - .3, 'packing');
+  while (g.time < packed - .05) { step(g); assert.ok(!(mb.vx || mb.vz), `still at ${(packed - g.time).toFixed(2)} s to go`); }
+  assert.equal(launches(g, mb), n, 'no launch while packing');
+  for (let i = 0; i < 30 && !(mb.vx || mb.vz); i++) step(g);
+  assert.ok(mb.vx || mb.vz, 'drives off once packed');
 });
 
 test('Area Bombardment waits for the missile battery to set up; moving cancels it and returns the cooldown', () => {
@@ -85,7 +93,7 @@ test('Area Bombardment waits for the missile battery to set up; moving cancels i
   assert.equal(launches(g, mb), 1, 'the salvo goes once set up');
   assert.equal(mb.deployed, true);
   assert.ok(!mb.bombardAt);
-  assert.ok([...g.projectiles.values()].some((p) => p.shooter === mb.id || p.weapon === 'missile'), 'a missile is in flight');
+  assert.ok([...g.projectiles.values()].some((p) => p.shooter === mb.id || p.weapon === 'himars'), 'a missile is in flight');
 
   // a deployed battery bombards at once
   mb.abilityReady = 0;

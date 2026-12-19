@@ -302,6 +302,6 @@ test('missile defense: saturation beats it (one shot per interceptor per cooldow
   g2.rng = () => 0;
   const battery = g2.spawn(g2.civs[1], 'missile_battery', { x: f2.x + 1, z: f2.z }, .3);
   g2.bombard(battery, p2);
-  const round = [...g2.projectiles.values()].find((p) => p.weapon === 'missile');
+  const round = [...g2.projectiles.values()].find((p) => p.weapon === 'himars');   // R30: was 'missile'
   assert.ok(round?.mint, 'missile battery round intercepted');
 });

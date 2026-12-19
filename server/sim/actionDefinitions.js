@@ -12,9 +12,12 @@ const building = (key, name, tier, materials, energy, time, extra = {}) => ({
 });
 
 export const ACTION_BUILDINGS = {
-  town: building('town', 'Headquarters', 1, 400, 120, 30, { hp: 1450, radius: .51, materials: 140 / 60, energy: 12 / 60, vision: 8, attack: 8, range: 2.6, desc: 'The city command center. Trains militia and scout buggies. Local upgrades unlock 3, 5, then 7 ring sites. Each base keeps its own automatic engineers (3 / 5 / 8 by tier).' }),
+  // R19 (feedback 2026-12-18, user: "buff the electric production ... balance this out by making building new cities x2
+  // expensive"): headquarters energy 12 -> 20 / min, the Energy Generator 65 -> 110 / min; a new city's price scales with
+  // the cities already held (actionBases.settlementCost, CITY_PRICE_STEP)
+  town: building('town', 'Headquarters', 1, 400, 120, 30, { hp: 1450, radius: .51, materials: 140 / 60, energy: 20 / 60, vision: 8, attack: 8, range: 2.6, desc: 'The city command center. Trains militia and scout buggies. Local upgrades unlock 3, 5, then 7 ring sites. Each base keeps its own automatic engineers (3 / 5 / 8 by tier).' }),
   depot: building('depot', 'Materials Processor', 1, 150, 0, 15, { materials: 170 / 60, desc: 'Generates Materials. Competes for a headquarters ring site.' }),
-  power_plant: building('power_plant', 'Energy Generator', 1, 160, 30, 18, { energy: 65 / 60, desc: 'Generates Energy for technology and advanced forces.' }),
+  power_plant: building('power_plant', 'Energy Generator', 1, 160, 30, 18, { energy: 110 / 60, desc: 'Generates Energy for technology and advanced forces.' }),
   barracks: building('barracks', 'Barracks', 1, 170, 0, 17, { desc: 'Trains rifle squads, anti-armor squads, mortar teams and special forces.' }),
   motor_works: building('motor_works', 'Vehicle Works', 2, 300, 110, 30, { radius: .57, desc: 'Produces armored cars, infantry carriers, infantry fighting vehicles and main battle tanks.' }),
   heavy_weapons: building('heavy_assembly', 'Heavy Weapons Facility', 2, 310, 180, 32, { radius: .55, desc: 'Produces field guns, self-propelled artillery, mobile air defense and support trucks.' }),
@@ -33,7 +36,11 @@ export const ACTION_BUILDINGS = {
   // 2026-11-18 (user: "longer bursts"): the bunker MG fires sustained bursts (actionCombat.fire, `burst`): `shots` rounds
   // `gap` s apart, then `rest` s; each round does `share` of a volley. Cycle 1.5 + 2.7 = 4.2 s on the structure cadence.
   // attack 14 -> 16: sustained DPS 12.8 -> 14.7 (it trailed the 85/20 perimeter turret's 11.9 at twice the price).
-  bunker: building('bunker', 'Bunker', 1, 165, 45, 23, { field: true, radius: .32, attack: 16, range: 2.7, claims: 1, burst: { shots: 6, gap: .3, rest: 2.7, share: .39 } }),
+  // R24 (feedback 2026-12-18, user: "have bunkers SPRAY machine gun fire in a much more continuous stream, bunkers should
+  // be the anti-infantry choice"): 12 rounds .2 s apart (a 2.2 s stream), .6 s rest (cycle 2.8 s, was 6 / .3 / 2.7 = 4.2 s),
+  // each round .13 of a volley; vsInfantry 1.6 and vsArmor .55 (actionCombat.fire). Against a rifle squad in the open the
+  // net DPS (after its def) rises 13.0 -> 18.4 (+41 %); against structures it stays ~14.6, against vehicles it falls.
+  bunker: building('bunker', 'Bunker', 1, 165, 45, 23, { field: true, radius: .32, attack: 16, range: 2.7, claims: 1, burst: { shots: 12, gap: .2, rest: .6, share: .13 }, vsInfantry: 1.6, vsArmor: .55 }),
   turret: building('bunker', 'Anti-Armor Emplacement', 2, 195, 85, 26, { field: true, radius: .30, attack: 26, range: 3.3, weapon: 'cannon', claims: 1 }),
   aa_battery: building('aa_battery', 'AA Battery', 2, 200, 125, 28, { field: true, radius: .29, attack: 19, range: 5.5, vision: 7, claims: 1 }),
   sensor_post: building('comms_tower', 'Radar / Sensor Post', 2, 140, 85, 22, { field: true, radius: .23, vision: 11 }),
@@ -143,7 +150,8 @@ export const ACTION_UNITS = {
   // 2026-11-18: 60 -> 40 materials, atk 9 -> 6, 8 -> 5 s, 13 -> 8 HP per man (130 -> 80)
   militia: unit('militia', 'town', 1, 40, 0, 2, { ability: 'cover', time: 5, atk: 6 }),
   // Not trainable: every base fields its own automatic engineers (actionEngineers.js), free and uncommandable.
-  engineer: unit('engineer', 'barracks', 1, 100, 25, 2, { ability: 'repair', radius: .122, atk: 4, range: 1.2, weapon: 'pistol', defensiveOnly: true, time: 15, auto: true }),
+  // R46 (feedback 2026-12-18, user: "engineers should not count towards the troop limit"): capacity 2 -> 0
+  engineer: unit('engineer', 'barracks', 1, 100, 25, 0, { ability: 'repair', radius: .122, atk: 4, range: 1.2, weapon: 'pistol', defensiveOnly: true, time: 15, auto: true }),
   // W3: 5 men (was 3): 100/25 -> 110/30, atk 15 -> 18, 18 -> 16 s
   anti_armor: unit('anti_armor', 'barracks', 1, 110, 30, 3, { name: 'Anti-Armor Squad', glyph: 'AT', weapon: 'atgun', atk: 16, range: 3.25, antiBuilding: .72, ability: 'focused_fire', time: 15 }),   // 2026-12-12 (combat balance): atk 16 -> 22 below (ACTION_BALANCE). 2026-11-18: atk 18 -> 16, 16 -> 15 s, 26 -> 22 HP per man
   // 2026-11-17: mortar 120/30 -> 150/45, fires every 4.5 s (was 3.0), 80 -> 120 HP (40 per man), shell atk 13 -> 15
@@ -181,11 +189,18 @@ export const ACTION_UNITS = {
     desc: 'Ground-attack jet. Strafing runs with a 30 mm rotary cannon shred armor and troops along the line of the pass. Cannot engage aircraft; slow and fragile under air defense.' }),
   recon_drone: unit('recon_drone', 'airfield', 2, 115, 65, 2, { ability: 'scan', vision: 10.5, time: 19 }),
   bomber: unit('bomber', 'airfield', 3, 470, 250, 9, { ability: 'strike', time: 46 }),
-  oneway_drone: unit('oneway_drone', 'advanced_lab', 3, 125, 80, 2, { ability: 'strike', time: 18 }),
+  // R31 (feedback 2026-12-18): a cheap swarm munition (droneSwarm.js). One production item is a flight of 5 (cost and time
+  // per flight: 45 / 25 and 3 s a drone; was 125 / 80 and 18 s for one), capacity 1 a drone (was 2); it dives onto what
+  // it reaches and blows up (kamikaze, weapon drone_charge, blast .5); 30 HP and 3x damage from anti-aircraft weapons.
+  oneway_drone: unit('oneway_drone', 'advanced_lab', 3, 225, 125, 1, { ability: 'strike', time: 15, batch: 5, kamikaze: true, hp: 30, atk: 34, range: .32,
+    blast: .5, aaVulnerable: 3, desc: 'Built in flights of five. Cheap one-way drones that swarm a target, dive onto it and explode. Very weak to anti-air: one hit downs a drone.' }),
   // 2026-11-17: hp 420 -> 480, HE vs infantry. 2026-11-20 tank pass: 340/150 -> 425/190, hp 480 -> 760, def 26 -> 32,
   // atk 40 -> 100 per round (autoloader 3.2 s), range 3.96 -> 4.95, wider blast, twin coaxial machine guns
-  autonomous_tank: unit('autonomous_tank', 'advanced_lab', 3, 425, 190, 8, { ability: 'focused_fire', radius: .255, time: 42, hp: 760, def: 32, atk: 100, range: 4.95, vsInfantry: 1.2,
-    fireCooldown: 3.2, blast: .52, coax: { atk: 12, range: 2.6, cooldown: 1.0 } }),
+  // R42 (feedback 2026-12-18): a railgun (weapons.js 'railgun'): atk 100 -> 200 a slug, one shot every 6.4 s (a .6 s charge,
+  // then 5.8 s; was 3.2 s), so the same DPS in half the shots; armour-piercing, no HE blast (blast .52 and vsInfantry 1.2
+  // gone: the twin coaxial MGs answer infantry, a slug kills at most its cap of a squad)
+  autonomous_tank: unit('autonomous_tank', 'advanced_lab', 3, 425, 190, 8, { ability: 'focused_fire', radius: .255, time: 42, hp: 760, def: 32, atk: 200, range: 4.95,
+    fireCooldown: 5.8, charge: .6, coax: { atk: 12, range: 2.6, cooldown: 1.0 } }),
   strike_swarm: unit('strike_swarm', 'advanced_lab', 3, 335, 210, 7, { ability: 'strike', time: 40 }),
 };
 // Aircraft cross the (larger) battlefield noticeably faster than any ground force, scaled by role:
@@ -206,6 +221,9 @@ ACTION_UNITS.field_gun.setupHold = 3.2;
 // 2026-11-19 (user: "make it so that missile trucks need to setup"): the missile battery halts, lowers its stabilisers
 // and raises the launch rails before its first salvo; moving off packs it up again.
 ACTION_UNITS.missile_battery.setup = 5;
+// R30 (2026-12-18, HIMARS-style launcher): mobile -> deploying (setup 6 s) -> deployed -> packing (pack 5 s, a move order
+// waits for it: actionOrders.unitMotion, u.packUntil) -> mobile. Its 'himars' rockets (weapons.js) hit buildings hard.
+Object.assign(ACTION_UNITS.missile_battery, { setup: 6, pack: 5, antiBuilding: 1.35 });
 // 2026-11-19 (user: "decrease indirect fire units damage and fire rate"): mortar team, self-propelled artillery and
 // missile battery hit 15 % softer and fire 20 % slower (sustained damage x0.71). Per-unit fireCooldown overrides the
 // weapon's cooldown (actionCombat.fire); the artillery emplacement building keeps the howitzer profile.
@@ -413,8 +431,15 @@ export const ACTION_RESOURCES = ['materials', 'energy'];
 //   headquarters .9 -> .72; fortified structures (bunkers, forts, the silo, AA, the HQ) take `hardened` (x .7) of that;
 // - fallout: `fallout` seconds of contamination within `falloutRadius` of ground zero, hurting hostile ground troops
 //   (`falloutDps` of their max HP a second, fading out); armour shrugs most of it off, infantry suffer.
-export const MISSILE_PROJECT = { cost: cost(1440, 1140), time: 120, range: 58, radius: 7.5, core: 3.2, damage: 1500,
-  structure: .82, hq: .72, hardened: .7, edge: .1, falloff: 1.6, flightBase: 14, flightPerUnit: .2, decide: .6,
+// R26 (feedback 2026-12-18, user: "50% more expensive and 50% more damaging. Two missiles should wipe a base
+// completely"): cost 1440 / 1140 -> 2160 / 1710; unit damage 1500 -> 2250. Structures are not a flat x1.5 (that would
+// erase the headquarters with one warhead): `structure` .82 -> .95 (a facility in the core keeps 5 %), `hq` .72 -> .85
+// (the command centre survives one warhead on 15 % and dies to the second even after ~70 % of repairs), `hardened`
+// .7 -> .85 (a fortified piece in the core keeps 19 %). `core` 3.2 -> 4.2 so the whole base (ring parcels at ~2,
+// perimeter positions at 3-3.7) takes the full blast, `radius` 7.5 -> 9 for the wider blast. Two warheads leave 0 HP on
+// every structure of a tier III base (test/nuke-two-strikes-2026-12-18.test.js).
+export const MISSILE_PROJECT = { cost: cost(2160, 1710), time: 120, range: 58, radius: 9, core: 4.2, damage: 2250,
+  structure: .95, hq: .85, hardened: .85, edge: .1, falloff: 1.6, flightBase: 14, flightPerUnit: .2, decide: .6,
   fallout: 60, falloutRadius: 4.2, falloutDps: .012 };
 /** Seconds a strategic missile flies `d` world units (the warning its target gets). */
 export const nukeFlight = (d, m = MISSILE_PROJECT) => m.flightBase + d * m.flightPerUnit;

@@ -144,6 +144,8 @@ export class ActionGame extends Game {
     this.defs.MAP_STYLE = mapStyleOf(this.mapGen);
     // a Blight lane map (mapCatalog hordeOnly: no symmetry, lanes) is only ever played against the Blight
     this.scenario = this.world.mapDef?.hordeOnly ? 'horde' : VALID_SCENARIOS.has(options.objective) ? options.objective : 'domination';
+    // R45 (2026-12-18): strategic missiles hurt own and allied forces outside Blight; the client's targeting circle warns
+    Object.defineProperty(this.defs, 'MISSILE_FRIENDLY_FIRE', { enumerable: true, configurable: true, get: () => this.scenario !== 'horde' });
     this.tutorial = !!options.tutorial;
     this.tutorialSite = 0;
     // a hand-authored map fixes the teams it was drawn for (mapCatalog.js); 'random' is procedural

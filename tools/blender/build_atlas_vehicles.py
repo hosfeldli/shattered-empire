@@ -57,6 +57,8 @@ def one(f, name=None):
 # markings: team-mask shapes in drawn space (se_atlas._shape_mask); only camouflaged surfaces take them
 MK_HOWITZER = [('box', (0, -.15, .585), (.12, .10, .04), 0),        # cabin roof panel
                ('box', (0, -.12, .45), (.30, .20, .03), 0)]         # cabin flank band
+MK_HIMARS = [('box', (0, .40, .52), (.14, .10, .03), 0),          # R30/R39: cab roof panel
+             ('box', (0, .40, .34), (.40, .12, .05), 0)]          # cab door band
 MK_CARRIER = [('box', (0, -.30, .45), (.15, .10, .08), 0),          # roof, behind the weapon station
               ('box', (.36, -.05, .30), (.03, .12, .05), 0), ('box', (-.36, -.05, .30), (.03, .12, .05), 0)]   # flank doors
 MK_CAR = [('box', (.17, .33, .296), (.05, .045, .04), 0), ('box', (-.17, .33, .296), (.05, .045, .04), 0)]     # hood plates
@@ -109,9 +111,10 @@ def table(ns):
         gear=('wheeled', .277, [-.38, -.01, .36], .104, 1.), ground=.0, markings=MK_CAB,
         cull=lambda c, n: n.z < -.9 and c.z < .1, seed=11.4)
     T['RocketTruck'] = dict(
-        parts=[('RocketTruck', lambda: mil(ns, 'cargo_truck', 'RocketTruck', 'rocket'), (1, 1, 1), (0, 0, 0), 0),
-               ('RocketPod', lambda: mil(ns, 'rocket_pod', 'RocketPod'), (1, 1, 1), (0, -.46, .20), 0)],
-        gear=('wheeled', .277, [-.38, -.01, .36], .104, 1.), ground=.0, markings=MK_CAB,
+        # R30/R39 (2026-12-18): the HIMARS-style launcher (build_military.himars_truck / himars_pod), true scale
+        parts=[('RocketTruck', lambda: mil(ns, 'himars_truck', 'RocketTruck'), (1, 1, 1), (0, 0, 0), 0),
+               ('RocketPod', lambda: mil(ns, 'himars_pod', 'RocketPod'), (1, 1, 1), ns['HIMARS_HINGE'], 0)],
+        gear=('wheeled', ns['HIMARS_TRACK'], list(ns['HIMARS_AXLES']), .104, 1.), ground=.0, markings=MK_HIMARS,
         cull=lambda c, n: n.z < -.9 and c.z < .1, seed=13.6)
     T['AirDefense'] = dict(
         parts=[('AirDefense', lambda: mil(ns, 'cargo_truck', 'AirDefense', 'radar'), (1, 1, 1), (0, 0, 0), 0)],

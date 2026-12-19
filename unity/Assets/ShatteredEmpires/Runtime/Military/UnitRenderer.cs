@@ -1383,14 +1383,14 @@ namespace SE.Runtime.Military
                 }
             }
             int axles = tracked ? 5 : kind == Kind.Apc ? 4 : kind == Kind.Truck || kind == Kind.Launcher || kind == Kind.AirDefense ? 3 : 2;
-            float axleWidth = tracked ? .432f : kind == Kind.Buggy ? .239f : kind == Kind.Apc ? .30f : kind == Kind.ArmoredCar ? CarTrack : .277f;
+            float axleWidth = tracked ? .432f : kind == Kind.Buggy ? .239f : kind == Kind.Apc ? .30f : kind == Kind.ArmoredCar ? CarTrack : kind == Kind.Launcher ? LauncherTrack : .277f;
             // the gun truck rides big off-road tyres (the shared wheel at 1.15x) under its fender arches
             bool gunTruck = kind == Kind.ArmoredCar;
             float wheelScale = gunTruck ? CarWheelScale : 1f;
             for (int side = -1; side <= 1; side += 2)
                 for (int a = 0; a < axles; a++)
                 {
-                    float z = gunTruck ? (a == 0 ? -CarAxle : CarAxle) : Mathf.Lerp(-.38f, .36f, (float)a / (axles - 1));
+                    float z = gunTruck ? (a == 0 ? -CarAxle : CarAxle) : kind == Kind.Launcher ? LauncherAxles[a] : Mathf.Lerp(-.38f, .36f, (float)a / (axles - 1));
                     float sx = p.x + (side * axleWidth * prop.x * cs + z * prop.z * sn) * scale;
                     float sz = p.z + (-side * axleWidth * prop.x * sn + z * prop.z * cs) * scale;
                     float response = Mathf.Clamp((view.GroundHeight(sx, sz) - p.y) / scale, -.027f, .027f);
@@ -1611,6 +1611,14 @@ namespace SE.Runtime.Military
             // brake, jets pitch down into a gun or bombing run and up as they climb out
             float pitch = AirPitch(slot, kind) * flightBlend;
             var pos = p + new float3(0, alt + HoverBob(slot, kind, time, phase) * flightBlend, 0);
+            if (kind == Kind.Drone && slot < strikeDrone.Length && strikeDrone[slot])
+            {
+                // R31 (2026-12-18): one-way drones weave in their swarm (a per-drone phase, boids-like flutter across the
+                // track and a little in height), easing out as they dive onto the target
+                float weave = .055f * flightBlend * math.saturate((alt - .15f) / .5f);
+                pos += new float3(math.cos(heading), 0, -math.sin(heading)) * (math.sin(time * 2.7f + phase * 3f) * weave)
+                    + new float3(0, math.sin(time * 3.4f + phase * 5f) * weave * .4f, 0);
+            }
             var rot = quaternion.EulerZXY(pitch, MapSpace.Yaw(heading), -bank);   // map heading into Unity space; mirroring flips the roll
             // motion pass (docs/art/MOTION.md): aircraft were drawn ~1.3-1.4x true size beside the ground units (a fighter
             // spanned two tank lengths); trimmed toward true scale, the helicopter least (its rotor disc carries it)

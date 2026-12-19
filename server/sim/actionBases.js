@@ -103,9 +103,21 @@ export function establish(game, civ, site) {
   return { building: b.id, road: plan?.edges.length || 0 };
 }
 
-/** The price of establishing a headquarters: the headquarters (or the one-time recovery price) plus its claim road. */
+/** R19 (2026-12-18): every city already held adds this share of the headquarters' price to the next one (+50 % per
+ *  city: the first expansion costs 600 / 180, the second 800 / 240, the third 1000 / 300). Curbs runaway expansion more
+ *  fairly than a flat x2 and lets a player who lost cities rebuild cheaper. The recovery price is unchanged. */
+export const CITY_PRICE_STEP = .5;
+export function citiesHeld(game, civ) {
+  let n = 0;
+  for (const s of game.sites) if (s.owner === civ.id && s.hq && game.buildings.has(s.hq)) n++;
+  return n;
+}
+/** The price of establishing a headquarters: the headquarters (or the one-time recovery price, R19: or the city price
+ *  scaled by the cities already held) plus its claim road. */
 export function settlementCost(game, civ, plan) {
-  const base = civ.recoveryUntil > game.time && !civ.emergencyUsed ? { materials: 140 } : ACTION_BUILDINGS.town.cost;
+  const town = ACTION_BUILDINGS.town.cost, k = 1 + CITY_PRICE_STEP * citiesHeld(game, civ);
+  const base = civ.recoveryUntil > game.time && !civ.emergencyUsed ? { materials: 140 }
+    : Object.fromEntries(Object.entries(town).map(([key, value]) => [key, Math.round(value * k / 10) * 10]));
   const road = plan && plan.owner === civ.id ? plan.cost.materials : 0;
   return { ...base, materials: (base.materials || 0) + road };
 }

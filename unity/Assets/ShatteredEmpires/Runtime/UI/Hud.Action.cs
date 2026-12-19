@@ -85,14 +85,15 @@ namespace SE.Runtime.UI
             "tank" or "autonomous_tank" => "Armored front line · weak to anti-armor teams and aircraft",
             "mortar_team" => "Indirect fire on dug-in troops · weak to fast raiders",
             "sp_artillery" => "Long-range bombardment · weak to aircraft and raids",
-            "missile_battery" => "Long-range missile bombardment; sets up (5 s) before firing and cannot engage within 3.5 hexes · weak to aircraft and anything that closes in",
+            "missile_battery" => "HIMARS-style rocket launcher: sets up (6 s) and packs up (5 s); rockets fly a high arc to where the target stood · wrecks buildings and dug-in guns, moving vehicles dodge · nothing within 3.5 hexes",
             "fighter" => "Warthog: strafing runs with a 30 mm cannon, deadly to armor · cannot hit aircraft, slow and fragile under air defense",
             "air_defense" => "Shoots down aircraft · weak to tanks and infantry",
             "scout_buggy" or "armored_car" => "Fast scout and raider · weak to anti-armor and tanks",
             "recon_drone" => "Spots and detects from the air · weak to air defense",
             "bomber" => "Heavy strikes on ground targets · weak to air defense",
             "helicopter" => "Hunts armor from the air · weak to air defense",
-            "oneway_drone" or "strike_swarm" => "One-shot precision strike · weak to air defense",
+            "oneway_drone" => "Cheap swarm: flights of five dive in and explode · very weak to air defense",   // R31
+            "strike_swarm" => "Heavy swarm: rearming drones that hunt armor · weak to air defense",
             "supply_truck" => "Repairs and resupplies in the field · unarmed",
             _ => "Ground support"
         };

@@ -28,7 +28,7 @@ namespace SE.Runtime.UI
             ["engineer"] = ("nothing: it builds, repairs and clears", "everything; keep it behind the line"),
             ["mortar_team"] = ("dug-in or massed infantry, static defences", "anything that closes in, counter-battery, aircraft"),
             ["sp_artillery"] = ("dug-in or massed infantry, static defences", "anything that closes in, aircraft"),
-            ["missile_battery"] = ("defences and clumps at long range", "anything within 3.5 hexes, aircraft"),
+            ["missile_battery"] = ("buildings, defences and set-up guns at long range", "moving vehicles, anything within 3.5 hexes, aircraft"),
             ["scout_buggy"] = ("infantry without anti-tank weapons, scouting, raids", "anti-armour squads, IFVs, tanks, field guns"),
             ["armored_car"] = ("infantry without anti-tank weapons, raids", "anti-armour squads, IFVs, tanks, field guns"),
             ["mech_infantry"] = ("infantry, light vehicles", "tanks head-on, anti-armour squads, field guns"),
@@ -40,7 +40,7 @@ namespace SE.Runtime.UI
             ["fighter"] = ("armour, columns, artillery", "air defence; it cannot hit aircraft"),
             ["bomber"] = ("columns, artillery, structures", "air defence"),
             ["strike_swarm"] = ("armour and artillery", "air defence"),
-            ["oneway_drone"] = ("one high-value target", "air defence"),
+            ["oneway_drone"] = ("anything it swarms: massed, it overwhelms armour and guns", "air defence, by far"),   // R31
             ["air_defense"] = ("aircraft and missiles", "any ground force"),
             ["recon_drone"] = ("nothing: it spots and detects", "air defence"),
         };

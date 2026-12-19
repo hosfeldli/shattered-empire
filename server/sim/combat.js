@@ -3,7 +3,7 @@ import { nativeRules, tempo, timedWorks } from './rulesets.js';
 // impact), area blasts, suppression and morale, cover and line of fire, target choice with
 // overkill avoidance, and a sequenced combat-event stream that clients replay.
 import { book } from './ledger.js';
-import { trenchCover, damageFieldworks } from './fieldworks.js';
+import { trenchCover } from './fieldworks.js';
 import { UNITS, BUILDINGS, TERRAIN, T, isWater, techFx, VET_NAMES } from './constants.js';
 import { WEAPONS, UNIT_WEAPON, BUILDING_WEAPON, WEAPON_KEYS, ARMORED, weaponVs } from './weapons.js';
 import { disk, dist, hexLine } from './hex.js';
@@ -295,7 +295,6 @@ function impact(g, p) {
     blast(g, src, wpn, p.str, p.acc, to, p.tg);
   }
   // high explosives scar the ground, the roads and the air
-  if (wpn.he >= 0.5 && g.fieldworks?.size) for (const t of disk(to, wpn.blast || 0)) if (g.fieldworks.has(t)) damageFieldworks(g, t, (t === to ? 14 : 6) * wpn.he);
   if (wpn.he >= 0.5) addIntensity(g, to, 0.8 * wpn.he);     // every explosion adds to the battlefield's wear
   if (wpn.he >= 1 && !isWater(g.world.terr[to])) {
     if (g.rng() < 0.35 * wpn.he && !wpn.airburst) addCrater(g, to, wpn.he >= 1.5 ? 2 : 1, IMPACT_CLASS[p.w] || (wpn.he >= 1.5 ? 'bomb' : 'shell'));
@@ -474,4 +473,4 @@ function promote(g, u) {
 }
 
 // weapon -> recorded impact class (warzone brief §5.2); unlisted explosives fall back by power
-const IMPACT_CLASS = { mortar: 'mortar', howitzer: 'shell', cannon: 'shell', fortgun: 'shell', rockets: 'shell', bombs: 'bomb', missile: 'missile', warhead: 'missile', drone_strike: 'missile' };
+const IMPACT_CLASS = { mortar: 'mortar', howitzer: 'shell', cannon: 'shell', fortgun: 'shell', rockets: 'shell', bombs: 'bomb', missile: 'missile', warhead: 'missile', drone_strike: 'missile', himars: 'missile' };

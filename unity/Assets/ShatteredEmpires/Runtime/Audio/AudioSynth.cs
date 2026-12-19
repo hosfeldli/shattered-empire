@@ -88,6 +88,34 @@ namespace SE.Runtime.Audio
             return Clip("gun_run" + variant, d, false);
         }
 
+        /// <summary>
+        /// R29 (2026-12-18): an incoming shell or mortar bomb (no recording in the repo): ~1.3 s of a falling tone over breathy
+        /// air noise, swelling towards the impact and cut just before it (GameBootstrap plays it to end at the impact).
+        /// </summary>
+        public static AudioClip ShellWhistle(int variant)
+        {
+            rng = new System.Random(5200 + variant * 17);
+            float len = 1.25f + variant * .1f, f0 = 1500f - variant * 120f, f1 = 620f - variant * 60f;
+            int n = (int)(len * Rate);
+            var d = new float[n];
+            var air = new float[n];
+            for (int i = 0; i < n; i++) air[i] = R();
+            HighPass(air, 900f);
+            LowPass(air, 3200f);
+            double phase = 0;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)Rate, u = t / len;
+                float hz = f0 + (f1 - f0) * u * u;   // the pitch falls faster near the end
+                phase += 2 * Math.PI * hz / Rate;
+                float env = Math.Min(1f, t / .35f) * (.25f + .75f * u) * (u > .96f ? (1f - u) / .04f : 1f);
+                float vib = 1f + .04f * (float)Math.Sin(2 * Math.PI * 7f * t);
+                d[i] = env * ((float)Math.Sin(phase) * .55f * vib + air[i] * .45f);
+            }
+            LowPass(d, 4200f);
+            return Clip("shell_whistle" + variant, d, false);
+        }
+
         static float[] CommandChord()
         {
             var data = new float[(int)(Rate * 1.4f)];

@@ -271,6 +271,7 @@ export function routePath(game, u, route, order = null) {
 /** Strafing pass: through the target and on past it, then a wide turn back for the next run. */
 export function strafePath(game, u, target) {
   const d = ACTION_UNITS[u.type];
+  if (d.kamikaze) return [onMap(game, d, { x: target.x, z: target.z })].filter(Boolean);   // R31: a one-way drone dives straight in
   if (!FIXED_WING.has(u.type)) {
     // gunships and drones circle the target inside their weapon range instead of hanging over it
     const ring = circuit(target, Math.max(.8, Math.min(1.7, d.range * .6)), u.id * 17 + Math.floor(game.time / 8), 6);

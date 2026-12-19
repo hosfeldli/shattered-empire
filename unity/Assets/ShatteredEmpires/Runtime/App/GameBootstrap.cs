@@ -1161,11 +1161,9 @@ namespace SE.Runtime.App
                         if (e.Marksman) { NoteUpgradeFx(2, p); fx.MarksmanShot(p, target); }   // Designated Marksmen: one long precision shot (J)
                         else if (e.BurstRound > 0)
                         {
-                            // a bunker MG burst (server def.burst, 2026-11-18): each round is a heavy tracer pair from the embrasure, the
-                            // second a hair behind and off-line, so the six rounds read as one sustained stream rather than single shots
-                            fx.Tracer(p, target, true);
-                            var spread = new float3(UnityEngine.Random.value - .5f, UnityEngine.Random.value * .5f, UnityEngine.Random.value - .5f) * .06f;
-                            fx.Tracer(p + (target - p) * .05f, target + spread, false);
+                            // a bunker MG burst (server def.burst; R24 2026-12-18: 12 rounds .2 s apart): each server round is drawn
+                            // as a stream of rounds over its .2 s, every third a tracer, with brass and dust (EffectsRenderer.Combat MgStream)
+                            fx.MgStream(p, target, e.BurstRound, .2f, world.GroundHeight(target.x, target.z), world.GroundHeight(p.x, p.z));
                         }
                         // battle feel: machine guns and autocannons fire bursts, not single rounds
                         else if (sound == "mg" || sound == "autocannon") fx.Burst(p, target, sound == "mg" ? 5 : 3, sound == "mg" ? .45f : .5f, sound == "autocannon", world.GroundHeight(target.x, target.z));
@@ -1193,6 +1191,16 @@ namespace SE.Runtime.App
                         if (warheadLaunch) p = city != null && city.TrySiloShaftTop(e.Shooter, out var shaft) ? shaft
                             : e.HasOrigin ? new float3(e.Origin.X, world.GroundHeight(e.Origin.X, e.Origin.Z) + .45f, e.Origin.Z) : p;
                         string weapon = ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon], "cannon");
+                        // R31: a one-way drone diving in: a short bright streak onto the target (its blast is the impact event)
+                        if (weapon == "drone_charge") { fx.Tracer(p, target, true); audioDirector?.Play("launch", p, .5f, 3f, 1, rts.Distance); break; }
+                        // R42: the autonomous tank's railgun: an instant blue beam, ion trail and shock ring (EffectsRenderer.Railgun.cs)
+                        if (weapon == "railgun")
+                        {
+                            fx.RailgunShot(p, target);
+                            units.NoteShot(e.Shooter, e.Target, time, new Vector2(target.x, target.z));
+                            audioDirector?.Play("cannon", p, 1f, 5f, 2, rts.Distance);
+                            break;
+                        }
                         // barracks kit (server event flags, J): a lobbed grenade, or a squad's anti-tank rocket
                         if (e.Grenade) { weapon = "grenade"; NoteUpgradeFx(0, p); }
                         else if (e.Rocket) { weapon = "at_rocket"; NoteUpgradeFx(1, p); fx.RocketBackBlast(p, target); }
@@ -1206,7 +1214,7 @@ namespace SE.Runtime.App
                             audioDirector?.Play("flak", p, 0.7f, 4f, 2, rts.Distance);
                             break;
                         }
-                        if (!e.Grenade && weapon != "missile") fx.Muzzle(p, true, target-p);
+                        if (!e.Grenade && weapon != "missile" && weapon != "himars") fx.Muzzle(p, true, target-p);
                         // a structure's gun (the Artillery Emplacement's howitzer): a heavy shell and a bigger blast (2026-11-19)
                         bool emplacement = !session.Units.TryGet(e.Shooter, out _);
                         if (emplacement && weapon == "howitzer") fx.ArtilleryBlast(p, target - p);
@@ -1216,11 +1224,26 @@ namespace SE.Runtime.App
                         fx.Projectile(e.Grenade ? p + new float3(0, .02f, 0) : p, target, weapon, e.Flight, emplacement);
                         units.NoteShot(e.Shooter, e.Target, time, new Vector2(target.x, target.z));
                         audioDirector?.Play(weapon == "cannon" || weapon == "howitzer" || weapon == "atgun" || weapon == "fortgun" ? "cannon" : "launch", p, 0.9f, 5f, 2, rts.Distance);
+                        // R29: mortars, field guns and SP guns throw a dust ring as they fire; their rounds whistle in over the
+                        // last ~1.2 s of a long flight (AudioSynth.ShellWhistle), heard round the impact point
+                        if (!emplacement && (weapon == "mortar" || weapon == "howitzer" || weapon == "atgun"))
+                            fx.GunDustRing(p, target - p, weapon == "mortar", world.GroundHeight(p.x, p.z));
+                        if ((weapon == "mortar" || weapon == "howitzer") && e.Flight > 1.4f)
+                            audioDirector?.Play("whistle", target, .45f, 3f, 0, rts.Distance, e.Flight - 1.25f);
                         break;
                     }
                     case "flak": PresentFlak(e); break;   // GameBootstrap.Air.cs (D)
                     case "flare": PresentFlares(e); break;   // R50: decoy flares (GameBootstrap.Air.cs)
                     case "strafe": PresentStrafe(e); break;   // the Warthog's gun runs (GameBootstrap.GunRun.cs)
+                    case "charge":   // R42: a railgun charging (server def.charge): the glow gathers at the muzzle
+                    {
+                        var p = EventPoint(e, true, .08f);
+                        if (!Near(p, reach)) break;
+                        var target = EventPoint(e, false, .05f);
+                        p = WeaponMuzzle(e.Shooter, p, target);
+                        fx.RailCharge(p, target - p, e.Flight > 0 ? e.Flight : .6f);
+                        break;
+                    }
                     case "impact":
                     {
                         var p = EventPoint(e, false, .01f);
