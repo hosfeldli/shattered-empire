@@ -134,7 +134,7 @@ test('task forces: the army splits into axes, musters, steps off together and re
 test('stalemate: the AI reaches for a strategic missile, launches at the blocking headquarters, never into its own troops', () => {
   const g = create([{ human: false, difficulty: 'hard' }, { human: true }]);
   const civ = g.civs[0], foe = g.civs[1], p = civ.aiPlan, home = g.sites[0], enemyHome = g.sites[1];
-  // R10 (2026-12-18): strategic missiles from minute 26-30 (PROFILES.nukeAfter 1560-1800 s by the adaptive level)
+  // R10 (2026-12-18): strategic missiles from minute 23-25 (PROFILES.nukeAfter 1380-1500 s by the adaptive level; R10 verify 2026-12-19)
   at(g, 1860);
   civ.age = 2; home.tier = 3;
   civ.res = { materials: 9000, energy: 9000 };

@@ -170,7 +170,10 @@ export function airWing(game, civ, p, owned, enemy, bases, home) {
     const near = grid.near(front.point, AIR_WING.hunt + 4).filter((v) => !ACTION_UNITS[v.type].air);
     const best = near.map((v) => ({ v, n: grid.near(v, 1.4).length + (isArmour(v) ? 2 : 0) })).sort((a, b) => b.n - a.n || a.v.id - b.v.id)[0];
     if (best && best.n >= 3) {
-      const r = send(game, civ, ready, 'strike', { point: { x: best.v.x, z: best.v.z } });
+      // R31/R55 verify (2026-12-19): an Attack on the cluster's unit, so the drones follow it and dive on it
+      // (droneSwarm.kamikazeDive); a Strike went to where it stood at launch and mostly blew up on empty ground
+      // (30 drones did 467 damage in ten 4v4s)
+      const r = send(game, civ, ready, 'attack', { target: best.v });
       if (!r?.error) for (const u of ready) tasks[u.id] = { k: 'strike', at: game.time, ref: best.v.id };
     }
   }

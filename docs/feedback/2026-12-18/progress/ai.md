@@ -178,9 +178,64 @@ drones arriving in a swarm, damaged aircraft going home. Against a human with ai
   overhaul (AI difficulty), telemetry-fixes (plans per seat), ai-works (scaling by adaptive level; axis check accepts
   any nearby base, not only the nearest), ai-operations (stalemate scenario starts at minute 31).
 
+## R10 tuning pass (2026-12-19, verification)
+
+4v4 duration check (`node tools/action-balance.mjs iron_front,compass_rose 1,...,10 75 --teams=0,0,0,0,1,1,1,1 --workers=3`),
+merged with feature/unity-client incl. the AA damage change (7b65ea8):
+
+| | median | quartiles | shortest | over by 15 min | unfinished at 75 |
+|---|---|---|---|---|---|
+| before (4v4-run1) | 57.9 | 49.0-63.3 | 35.5 | 0/20 | 2 |
+| after | 55.8 (Iron Front 56.4, Compass Rose 51.9) | 47.8-57.1 | 39.5 | 0/20 | 3 |
+
+**The 30-45 target is not reached.** Seven Iron-Front-only iterations (10 seeds each) landed at medians 50.6-65.5; the
+spread between seeds (40-75 min) is larger than any constant's effect. What the probes showed: in late 4v4s every AI is
+in a Final Assault, but the forces are 70-200 map units from their objectives (the base-to-base distances on these
+maps), fight the enemy's armies in the field on the way (which refreshes the operation's progress, so it never times
+out) and rarely reach a headquarters: no HQ damage at all for minutes at a time with all eight AIs "assaulting". Earlier
+closing bars, earlier fades and earlier openings did not shorten matches (earlier openings: median 65.7, 4 unfinished).
+The remaining levers are outside the AI tempo constants (map distances, HQ durability, production rates), or a
+redesign of how operations handle a field battle en route.
+
+Changed (commit "verify: R10 4v4 tempo ..."):
+- Rubber band (`ADAPT.span`): the level moves toward a target proportional to the power gap; it used to integrate, so a
+  lasting 15 % gap pinned the trailing team at Expert and the leader at Standard (seen in every long match).
+- Consolidate beat: a push that ended this plan no longer chains into the next attack in the same plan (it was 0 %;
+  now held, ~1 % of samples: most wins come after `ADAPT.free`, where the beats no longer hold attacks).
+- `ADAPT.fade` 2100-2700 → 1500-2100; `ADAPT.close` (new; were inline 1500/1800/2100/2400) → 1200/1500/1800/2100;
+  `ADAPT.free` (new; was 2700) → 2100; `SHIELD.min` .62 → .72, and the shield fades out over `SHIELD.fade` 2100-2700.
+- Allied AIs' committed troops count in a final assault's odds; closing in, an ally's target ranks 25 nearer (was 6).
+  After `ADAPT.free` a Final Assault skips the artillery preparation.
+- `PROFILES.nukeAfter` 1560-1800 → 1380-1500 (strategic programme from minute 23-25).
+- Early snowballs: 0/20 over by minute 15 (shortest 39.5 min).
+
+Weapons:
+- **One-way drones** do hit (probe: 5 drones on stationary or moving squads/tanks: 144-399 damage, all spent). The "0
+  kills" was the balance tool: the drone is deleted as it fires, so its blast was credited to "structure:?". Fixed in
+  `tools/action-balance.mjs` (shooter types remembered by id). Real effect is still small: 105 built in 20 matches, 7
+  kills, ~12-16 damage a drone, because the AI's swarm struck a fixed point (targets moved off it). AI swarms now use
+  an Attack on the cluster's unit (tracked dive). Few are built (8 drone-weights cap, Tier III lab).
+- **Bombers**: the airfield idled when its next airframe was a bomber (last in the facility order, the stock was always
+  spent first; no helicopters were bought meanwhile either). It now buys first in that case: 1 → 10 built in 20 matches,
+  49 kills, 12.3 kills per loss.
+- **HIMARS (missile_battery)**: 12 built in 20 matches, 14 kills, none lost, ~160-250 damage each (mostly buildings).
+  Rare by design of the mix: indirect fire is 10 % of the ground army, HIMARS weight .5 of 2.5 in that role, Tier III
+  and only at the Advanced Lab (one per AI, shared with autonomous tanks and drones). Not changed.
+
+Air after the AA change (20 matches): helicopters 174 built / 101 lost / 1121 kills (11.1 per loss, was 8.2);
+Warthogs 75 / 31 / 133; bombers 10 / 4 / 49; strike swarms 26 / 6 / 51; one-way drones 105 / 23 / 7. Air's share of
+all unit kills 5.2 % (5.6 % before): no air snowball. AA vehicles: 636 built (590 before), 532 lost, 448 kills: the AI
+still answers air with AA.
+
+Tests: ai-*.test.js, overhaul, telemetry-fixes-2026-11-19, action-wave2, rules-feedback-2026-12-18, action-air, air:
+73/73 pass. `ai-ally-sites` needed a fix: the enemy took the human's site and the allied AI retook it (correct), which
+the test counted as a violation; a held site is now banned only while the human holds it, and the test checks the AI
+never takes a site from the human directly.
+
 ## Release notes (suggested, ≤ 260 chars each)
 
 ### AI
+- AI drone swarms now chase the vehicle or squad they are sent at instead of diving onto where it stood, and AI air forces finally field bombers against your bunkers and turrets.
 - The AI now fights with an air force: Warthogs patrol its front, helicopters hunt your armour, bombers go after your bunkers and turrets, drones arrive in swarms, and damaged aircraft fly home to repair. It brings anti-air when you fly.
 - AI teams play as teams: allied AIs spread their attacks over different fronts and send relief forces to a teammate (you included) whose base is under heavy attack.
 - Team matches no longer snowball: the first big pushes come after minute 8, and a side that falls far behind gets tougher structures and cheaper defences while under attack.

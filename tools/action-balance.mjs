@@ -42,7 +42,9 @@ let firstContact = null, firstKill = null, firstBuildingHit = null, firstBattle 
 const record = g.recordEngagement.bind(g);
 g.recordEngagement = (source, target, weapon, damage) => {
   if (source && target) {
-    const srcUnit = g.units.get(source.id), sType = srcUnit?.type || (source.isUnit ? source.type : 'structure:' + (source.type || '?'));
+    // R10 verify (2026-12-19): a shooter gone before its round lands (a one-way drone is spent as it fires) is credited
+    // to the type it had, not to 'structure:?'
+    const srcUnit = g.units.get(source.id), sType = srcUnit?.type || (source.isUnit ? source.type : typeOf.get(source.id) || 'structure:' + (source.type || '?'));
     if (target.isUnit && (srcUnit || source.isUnit) && firstContact == null) firstContact = g.time;
     if (!target.isUnit && firstBuildingHit == null && (srcUnit || source.isUnit)) firstBuildingHit = g.time;
     T(sType).damage += damage;
@@ -55,7 +57,7 @@ g.recordEngagement = (source, target, weapon, damage) => {
   }
   return record(source, target, weapon, damage);
 };
-const seen = new Set();
+const seen = new Set(), typeOf = new Map();
 const samples = [];
 const sample = () => {
   const civs = g.civs.map((c) => {
@@ -80,7 +82,7 @@ let error = null;
 try {
   for (let i = 1; i <= ticks && !g.over; i++) {
     g.tick(); g.outbox.length = 0;
-    if (i % 20 === 0) for (const u of g.units.values()) if (!seen.has(u.id)) { seen.add(u.id); T(u.type).built++; }
+    if (i % 20 === 0) for (const u of g.units.values()) if (!seen.has(u.id)) { seen.add(u.id); typeOf.set(u.id, u.type); T(u.type).built++; }
     if (i % 300 === 0) sample();
   }
 } catch (e) { error = String(e.stack || e); }
