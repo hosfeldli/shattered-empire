@@ -24,7 +24,7 @@ import * as engineersApi from './actionEngineers.js';
 import { distance, tileAt, wrapX } from './actionNavigation.js';
 import { GROUND_PACE, moveGroup as orderGroup } from './actionOrders.js';
 import { battleForce } from './actionAITactics.js';   // round 3: strength with armour and posture (used at run time only)
-import { styleOf } from './actionAIAdaptive.js';   // R20: the match style (raiders, artillery preparation)
+import { ADAPT, styleOf } from './actionAIAdaptive.js';   // R20: the match style (raiders, artillery preparation)
 
 const { advanceBase, construct, demolish, facilitiesAt, headquarters, openSlots } = basesApi;
 
@@ -87,13 +87,13 @@ export function enemyGrid(enemy) {
 // changing hands that count as a stalemate; failures: failed assaults on one target that count as a stalemate;
 // cooldown: seconds between strategic launches; armyGate: the programme takes its next step (and banks for it) only
 // with the army at this share of its floor (balance pass 2026-11-18: brutal's missile comes on top of a full army).
-// R10 (2026-12-18, 4v4s over in 15 minutes): strategic missiles from minute 26-30 (nukeAfter was 17-22 minutes)
+// R10 (2026-12-18, 4v4s over in 15 minutes): strategic missiles from minute 26-30 (nukeAfter was 17-22 minutes); R10 verify (2026-12-19): 23-25
 export const PROFILES = {
   easy: { axes: 1, raid: 0, reserve: 0, pickets: 1, nukeAfter: 2400, frontStall: 600, failures: 3, cooldown: 480 },
-  normal: { axes: 2, raid: 1, reserve: .1, pickets: 3, nukeAfter: 1800, frontStall: 420, failures: 2, cooldown: 300 },
-  hard: { axes: 3, raid: 2, reserve: .1, pickets: 4, nukeAfter: 1680, frontStall: 330, failures: 2, cooldown: 240 },
-  expert: { axes: 3, raid: 2, reserve: .12, pickets: 5, nukeAfter: 1560, frontStall: 270, failures: 2, cooldown: 180 },
-  brutal: { axes: 3, raid: 2, reserve: .12, pickets: 5, nukeAfter: 1560, frontStall: 240, failures: 2, cooldown: 150, armyGate: .9 },
+  normal: { axes: 2, raid: 1, reserve: .1, pickets: 3, nukeAfter: 1500, frontStall: 420, failures: 2, cooldown: 300 },
+  hard: { axes: 3, raid: 2, reserve: .1, pickets: 4, nukeAfter: 1440, frontStall: 330, failures: 2, cooldown: 240 },
+  expert: { axes: 3, raid: 2, reserve: .12, pickets: 5, nukeAfter: 1380, frontStall: 270, failures: 2, cooldown: 180 },
+  brutal: { axes: 3, raid: 2, reserve: .12, pickets: 5, nukeAfter: 1380, frontStall: 240, failures: 2, cooldown: 150, armyGate: .9 },
 };
 // R9: the Adaptive AI reads the row of the tier nearest its current level (constants.aiTier)
 export const profileOf = (civ) => PROFILES[aiTier(civ)] || PROFILES.normal;
@@ -755,6 +755,8 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
     if (strike || !ready && game.time < op.musterLimit) return;
     // R20: a telegraphed push. Before the forces step off, the guns shell the objective for the style's preparation time
     // and its owner is told an attack is coming (a human reads the barrage and gets ready, as against a human enemy)
+    // R10 verify (2026-12-19): late in a match (ADAPT.free) a Final Assault goes in without the preparation (up to 80 s)
+    if (p.state === 'Final Assault' && game.time > ADAPT.free) op.prepDone = true;
     if (!op.prepDone && prepare(game, civ, p, op, pool, target, home)) return;
     // step off: the force with the longest way in leaves first, so all axes reach the objective together
     const etas = assault.map((f) => { const g = unitsOf(f).filter((u) => !isAir(u)); return g.length ? distance(f.rally, target) / pace(g) : 0; });

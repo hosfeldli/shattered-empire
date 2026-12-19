@@ -37,19 +37,21 @@ test('2v2: the allied AI never targets a site its human teammate holds or is cap
   taking.by = human.id; taking.progress = taking.captureTime * .4;
   const banned = new Set(held.map((s) => s.id));
   const p = ally.aiPlan;
-  const bad = [];
+  const bad = [], from = new Map(held.map((s) => [s.id, s.owner]));
+  // R10 verify (2026-12-19): a held site the enemy takes from the human is fair game again (retaking it for the team)
+  const isBanned = (id) => banned.has(id) && g.siteById.get(id)?.owner === human.id;
   for (let i = 0; i < 360 * TICK_HZ; i++) {
     // keep the third site "being captured by the human" for the first two minutes (as if the squad stood there)
     if (g.time < 120 && taking.owner < 0) { taking.by = human.id; taking.progress = Math.max(taking.progress, taking.captureTime * .4); }
     g.tick(); g.outbox.length = 0;
+    for (const s of held) { if (from.get(s.id) === human.id && s.owner === ally.id) bad.push(`${g.time.toFixed(0)} s: took ${s.name} from the human`); from.set(s.id, s.owner); }
     if (i % 15) continue;
-    const targetBanned = banned.has(p.target) || g.time < 118 && p.target === taking.id;
+    const targetBanned = isBanned(p.target) || g.time < 118 && p.target === taking.id;
     if (targetBanned && p.state !== 'Defending') bad.push(`${g.time.toFixed(0)} s: ${p.state} -> ${g.siteById.get(p.target)?.name}`);
-    for (const k of p.pickets || []) if (banned.has(k.site)) bad.push(`${g.time.toFixed(0)} s: picket on ${g.siteById.get(k.site)?.name}`);
-    for (const f of p.op?.forces || []) if (f.raid && banned.has(f.raid.site)) bad.push(`${g.time.toFixed(0)} s: raid on ${g.siteById.get(f.raid.site)?.name}`);
+    for (const k of p.pickets || []) if (isBanned(k.site)) bad.push(`${g.time.toFixed(0)} s: picket on ${g.siteById.get(k.site)?.name}`);
+    for (const f of p.op?.forces || []) if (f.raid && isBanned(f.raid.site)) bad.push(`${g.time.toFixed(0)} s: raid on ${g.siteById.get(f.raid.site)?.name}`);
   }
   assert.deepEqual(bad.slice(0, 5), [], 'the allied AI targeted its teammate\'s sites');
-  for (const s of held) assert.equal(s.owner, human.id, `${s.name} stays the human's`);
 });
 
 test('an objective the human teammate takes meanwhile is dropped at the next plan', () => {
