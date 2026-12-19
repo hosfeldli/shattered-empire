@@ -511,6 +511,54 @@ function consolidate(game, civ, p, bases, owned, foe) {
   digConsolidation(game, civ, p, bases, owned, line, toward);
 }
 
+/** R10: the enemy bases allied AIs are attacking right now (their objectives). */
+function alliedObjectives(game, civ) {
+  const out = new Set();
+  for (const c of game.civs) {
+    const q = c.aiPlan;
+    if (c === civ || !c.alive || !q || !game.allied(civ.id, c.id)) continue;
+    if ((q.state === 'Attacking' || q.state === 'Final Assault') && q.target) out.add(q.target);
+  }
+  return out;
+}
+
+/**
+ * R10 team play: a teammate's base (human or AI) under an attack its own forces there cannot hold gets a relief force
+ * from this AI when it is within reach (45 of our main base), so a team is not taken apart one member at a time. Every
+ * 10 s, one relief at a time (p.guard, 60 s): units outside the current operation first, up to 40 % of the army,
+ * enough for 1.2x the attackers' strength over the defenders'. The teammate is told help is coming.
+ */
+const RELIEF = { reach: 45, radius: 7, share: .4, every: 10, duty: 60 };
+function relieveAllies(game, civ, p, owned, grid, home) {
+  if (!home || game.time < (p.reliefAt || 0) || p.guard && p.guard.until > game.time) return;
+  p.reliefAt = game.time + RELIEF.every;
+  let best = null;
+  for (const s of game.sites) {
+    if (!s.slots || !s.hq || s.owner < 0 || s.owner === civ.id || !game.allied(civ.id, s.owner) || distance(s, home) > RELIEF.reach) continue;
+    const foes = grid.near(s, RELIEF.radius).filter((u) => !ACTION_UNITS[u.type].air && ACTION_UNITS[u.type].atk > 0);
+    if (foes.length < 3) continue;
+    let held = 0;
+    for (const u of game.movers.query(s.x, s.z, RELIEF.radius, [])) if (u.hp > 0 && !u.auto && u.owner !== civ.id && game.allied(civ.id, u.owner) && ACTION_UNITS[u.type].atk > 0) held += force(u);
+    const gap = sumForce(foes) * 1.2 - held;
+    if (gap <= 0) continue;
+    const score = gap - distance(s, home) * 2;
+    if (!best || score > best.score || score === best.score && s.id < best.s.id) best = { s, gap, score, foes };
+  }
+  if (!best) return;
+  const busy = new Set([...picketIds(p), ...(p.wounded || []), ...probeIds(p), p.scoutId]), operation = new Set(p.troops);
+  const pool = owned.filter((u) => !busy.has(u.id) && !ACTION_UNITS[u.type].air && ACTION_UNITS[u.type].atk > 0 && !u.inside && !u.grounded && u.type !== 'militia' && !(u.brokenUntil > game.time))
+    .sort((a, b) => Number(operation.has(a.id)) - Number(operation.has(b.id)) || distance(a, best.s) - distance(b, best.s) || a.id - b.id);
+  const most = Math.max(4, Math.floor(owned.length * RELIEF.share)), group = [];
+  for (const u of pool) { if (group.length >= most || group.length >= 3 && sumForce(group) >= best.gap) break; if (distance(u, best.s) < RELIEF.reach + 10) group.push(u); }
+  if (group.length < 3) return;
+  const ids = new Set(group.map((u) => u.id));
+  p.guard = { ids: [...ids], until: game.time + RELIEF.duty };
+  p.troops = p.troops.filter((id) => !ids.has(id));
+  moveGroup(game, group, game.lerpPoint(best.s, best.foes[0], .5), { mode: 'assault', urgent: true });
+  note(game, p, `Relieving an ally at ${best.s.name}.`);
+  if (game.civs[best.s.owner]?.human) game.notify(best.s.owner, `Allied forces are moving to relieve ${best.s.name}.`, { kind: 'war', tile: best.s.tile });
+}
+
 /**
  * R54: our objective is an ally's site now. When hostile ground forces are near it, the troops already committed to it
  * (or the nearest few) guard it for 45 s (p.guard keeps them out of other drafts); otherwise they are simply released.
@@ -792,6 +840,7 @@ function plan(game, civ) {
     return;
   }
   if (p.state === 'Defending') { objective(game, p, 'Recovering'); p.repelledAt = game.time; }
+  relieveAllies(game, civ, p, owned, grid, home);   // R10: team play, a teammate's base under attack gets a relief force
   const attackCount = 13;
   // R10: the first push comes at 8-11 minutes (the style's opening), not at minute 4-5
   const opening = adaptiveOpening(game, civ);
@@ -854,8 +903,12 @@ function plan(game, civ) {
   const left = (s) => enemyBases.filter((o) => o.owner === s.owner).length;
   const rank = (s) => distance(s, home) + (closing ? Math.min(40, defenceAt(s) / Math.max(1, strikeForce) * 30) + (left(s) - 1) * 8 - (left(s) === 1 ? 14 : 0) :
     level >= 1 ? Math.min(15, defenceAt(s) / Math.max(1, strikeForce) * 12) + (enemyBases.filter((o) => o.owner === s.owner).length - 1) * 2 : 0) -
-    (s.id === p.target ? 12 : 0) + (p.failedAt?.[s.id] || 0) * 9 + defences.filter((d) => distance(d, s) < 6).length * 1.5;
+    (s.id === p.target ? 12 : 0) + (p.failedAt?.[s.id] || 0) * 9 + defences.filter((d) => distance(d, s) < 6).length * 1.5 +
+    // R10: shared fronts. Teammates spread their pushes over different enemy bases (a base an allied AI is already
+    // attacking ranks 8 further), except when closing in, where joining the ally's final assault finishes a rival
+    (allyTargets.has(s.id) ? (closing ? -6 : 8) : 0);
   // perf: one rank per site (the comparator filtered the enemy and defence lists twice per comparison)
+  const allyTargets = alliedObjectives(game, civ);
   const ranks = new Map(enemyBases.map((s) => [s, rank(s)]));
   enemyBases.sort((a, b) => ranks.get(a) - ranks.get(b) || a.id - b.id);
   // R20: a probe feels out the nearest enemy base's front; a consolidating army digs in where its push ended

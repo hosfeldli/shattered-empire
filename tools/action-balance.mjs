@@ -7,6 +7,10 @@
 //   sides: actionMap.assignStarts seats them), e.g. --teams=0,1 for duels or --teams=0,0,1 for 2 v 1.
 //   --mix=easy,normal,hard gives the seats those difficulties in turn (rotated by seed) and prints a table per
 //   difficulty (wins, seats alive at the end, kills, army value): the difficulty separation check (balance round 3).
+//   R9/R10 (2026-12-18): every AI is Adaptive now (--difficulty / --mix keys all map to it). The report ends with the
+//   match-length distribution (median, quartiles, share over by 15 min) and the Adaptive AIs' level, style and beats,
+//   e.g. the 4v4 duration check: node tools/action-balance.mjs iron_front,compass_rose 1,2,3,4,5,6,7,8,9,10 60
+//   --teams=0,0,0,0,1,1,1,1 --out=4v4.json  (20 matches; target: median 30-45 min, none over before 15).
 import fs from 'node:fs';
 import os from 'node:os';
 import { Worker } from 'node:worker_threads';
@@ -18,7 +22,7 @@ const [mapsArg = 'all', seedsArg = '1,2,3', minutesArg = '30'] = process.argv.sl
 const maps = mapsArg === 'all' ? MAP_CATALOG : MAP_CATALOG.filter((m) => mapsArg.split(',').includes(m.id));
 const seeds = seedsArg.split(',').map(Number);
 const minutes = Number(minutesArg);
-const difficulty = flags.difficulty || 'normal';
+const difficulty = flags.difficulty || 'adaptive';
 const mix = flags.mix ? String(flags.mix).split(',') : null;
 const teamOf = flags.teams ? String(flags.teams).split(',').map(Number) : null;
 const poolSize = Math.max(1, Number(flags.workers) || Math.max(1, os.cpus().length - 1));
@@ -63,7 +67,9 @@ const sample = () => {
     }
     const sites = g.sites.filter((s) => s.owner === c.id && s.slots).length;
     return { units, ground, air, infantry, armyValue, sites, kills: c.kills || 0, casualties: c.casualties || 0, materials: Math.round(c.res.materials), energy: Math.round(c.res.energy),
-      income: Math.round((c.rates?.materials || 0) * 60), age: c.age, alive: c.alive, state: c.aiPlan?.state || '', difficulty: c.difficulty, tac: c.aiPlan?.tac?.n || null };
+      income: Math.round((c.rates?.materials || 0) * 60), age: c.age, alive: c.alive, state: c.aiPlan?.state || '', difficulty: c.difficulty, tac: c.aiPlan?.tac?.n || null,
+      level: c.aiPlan?.adapt?.level, style: c.aiPlan?.adapt?.style, beat: c.aiPlan?.adapt?.beat, ratio: c.aiPlan?.adapt?.ratio, ease: c.aiPlan?.adapt?.ease, shield: c.siegeShield,
+      pushes: c.aiPlan?.adapt?.pushes, won: c.aiPlan?.adapt?.won, lost: c.aiPlan?.adapt?.lost };
   });
   let field = 0; for (const b of g.buildings.values()) if (b.done !== false && ['barricade', 'trench', 'guard_post', 'bunker', 'city_turret', 'turret', 'fort', 'outpost'].includes(b.type)) field++;
   samples.push({ t: Math.round(g.time), civs, craters: g.craters?.size || 0, wrecks: g.wrecks?.size || 0, field });
@@ -146,6 +152,22 @@ if (mix) {
   lines.push('| Difficulty | Seats | Wins | Alive at end | Kills/seat | Losses/seat | Army value/seat @12 | @end |');
   lines.push('|---|---|---|---|---|---|---|---|');
   for (const [k, d] of Object.entries(per)) lines.push(`| ${k} | ${d.seats} | ${d.wins} | ${d.alive} | ${Math.round(d.kills / d.seats)} | ${Math.round(d.casualties / d.seats)} | ${Math.round(d.value12 / d.seats)} | ${Math.round(d.value / d.seats)} |`);
+}
+// R10: the match-length distribution (unfinished matches count at the time limit) and the Adaptive AIs' behaviour
+{
+  const ok = results.filter((r) => !r.error), len = ok.map((r) => r.length / 60).sort((a, b) => a - b);
+  const q = (f) => (len.length ? len[Math.min(len.length - 1, Math.floor(f * (len.length - 1) + .5))] : NaN);
+  const styles = {}, beats = {};
+  let lv = 0, nl = 0, pushes = 0, won = 0, seats = 0;
+  for (const r of ok) for (const s of r.samples || []) for (const c of s.civs) {
+    if (c.beat) beats[c.beat] = (beats[c.beat] || 0) + 1;
+    if (Number.isFinite(c.level)) { lv += c.level; nl++; }
+  }
+  for (const r of ok) for (const c of r.samples?.at(-1)?.civs || []) { if (c.style) { styles[c.style] = (styles[c.style] || 0) + 1; seats++; } pushes += c.pushes || 0; won += c.won || 0; }
+  const beatTotal = Object.values(beats).reduce((n, v) => n + v, 0) || 1;
+  lines.push('');
+  lines.push(`Match length (min): median ${q(.5).toFixed(1)}, quartiles ${q(.25).toFixed(1)} - ${q(.75).toFixed(1)}, shortest ${len[0]?.toFixed(1)}; over by 15 min: ${ok.filter((r) => r.over && r.length <= 900).length}/${ok.length}; unfinished at the limit: ${ok.filter((r) => !r.over).length}`);
+  lines.push(`Adaptive AIs: mean level ${(lv / Math.max(1, nl)).toFixed(2)}, styles ${JSON.stringify(styles)}, pushes/seat ${(pushes / Math.max(1, seats)).toFixed(1)} (won ${won}), time in beats ${Object.entries(beats).map(([k, v]) => `${k} ${Math.round(v / beatTotal * 100)}%`).join(', ')}`);
 }
 console.log(lines.join('\n'));
 if (flags.out) fs.writeFileSync(flags.out, JSON.stringify(results));

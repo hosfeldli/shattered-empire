@@ -87,12 +87,13 @@ export function enemyGrid(enemy) {
 // changing hands that count as a stalemate; failures: failed assaults on one target that count as a stalemate;
 // cooldown: seconds between strategic launches; armyGate: the programme takes its next step (and banks for it) only
 // with the army at this share of its floor (balance pass 2026-11-18: brutal's missile comes on top of a full army).
+// R10 (2026-12-18, 4v4s over in 15 minutes): strategic missiles from minute 26-30 (nukeAfter was 17-22 minutes)
 export const PROFILES = {
   easy: { axes: 1, raid: 0, reserve: 0, pickets: 1, nukeAfter: 2400, frontStall: 600, failures: 3, cooldown: 480 },
-  normal: { axes: 2, raid: 1, reserve: .1, pickets: 3, nukeAfter: 1320, frontStall: 420, failures: 2, cooldown: 300 },
-  hard: { axes: 3, raid: 2, reserve: .1, pickets: 4, nukeAfter: 1140, frontStall: 330, failures: 2, cooldown: 240 },
-  expert: { axes: 3, raid: 2, reserve: .12, pickets: 5, nukeAfter: 1020, frontStall: 270, failures: 2, cooldown: 180 },
-  brutal: { axes: 3, raid: 2, reserve: .12, pickets: 5, nukeAfter: 1020, frontStall: 240, failures: 2, cooldown: 150, armyGate: .9 },
+  normal: { axes: 2, raid: 1, reserve: .1, pickets: 3, nukeAfter: 1800, frontStall: 420, failures: 2, cooldown: 300 },
+  hard: { axes: 3, raid: 2, reserve: .1, pickets: 4, nukeAfter: 1680, frontStall: 330, failures: 2, cooldown: 240 },
+  expert: { axes: 3, raid: 2, reserve: .12, pickets: 5, nukeAfter: 1560, frontStall: 270, failures: 2, cooldown: 180 },
+  brutal: { axes: 3, raid: 2, reserve: .12, pickets: 5, nukeAfter: 1560, frontStall: 240, failures: 2, cooldown: 150, armyGate: .9 },
 };
 // R9: the Adaptive AI reads the row of the tier nearest its current level (constants.aiTier)
 export const profileOf = (civ) => PROFILES[aiTier(civ)] || PROFILES.normal;

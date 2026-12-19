@@ -165,6 +165,8 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
   if (d?.move === 'tracked' && SMALL_ARMS.has(weapon)) mult *= .5;
   else if (d?.move === 'infantry' && weapon === 'atgun') mult *= .58;
   if (!d) mult *= structureArmour(target, weapon, source.kit);
+  // R10 (2026-12-18): the defender's advantage grows with the attacking side's lead (actionAIAdaptive.updateStanding)
+  if (!d && game.civs[target.owner]?.siegeShield < 1) mult *= game.civs[target.owner].siegeShield;
   if (d) mult *= 1 - cv;
   // behaviour (2026-12-12): a squad's posture (prone, rushing) and where a round strikes a hull (front / side / rear)
   if (d?.move === 'infantry') mult *= postureDefence(game, target, indirect, blast, source);

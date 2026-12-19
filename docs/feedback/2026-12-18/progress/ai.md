@@ -88,9 +88,50 @@ test/match-lobby.test.js` (expect the difficulty-specific assertions to need upd
 difficulty picker; in a 1v1 watch the AI's notes (spectator inspector): "Probing the enemy lines", "Artillery preparation
 on …", "Barrage lifting", "Consolidating the new front", "Taking a breather"; as the defender you get the artillery warning.
 
+## R10 — 4v4 matches no longer snowball inside 15 minutes — **done** (unmeasured: the lead runs the sims)
+
+Why they ended in 15 minutes: the first push came at minute 4–5 (`opening` 240–300 s), "closing" (a Final Assault on
+the weakest base) unlocked at minute 12 with superiority and at minute 16 with any 30-strong army, strategic missiles from
+minute 17–22, and nothing slowed a side that got ahead: its lead bought a bigger army, the beaten side fell base by base.
+
+Anti-snowball, in layers:
+- **Adaptive band** (R9): the side behind plays better (Expert planning), the side ahead plays plainer (Standard) and
+  *eases off* (longer breathers, bigger pushes, keeps some surplus unspent) until minute 35, fading out by 45.
+- **Slower tempo**: first push at the style's opening, 8–11.5 min (probes from ~6 min); the closing bars move ~13 minutes
+  later (superiority from 25 min, a 30-strong army from 30, parity from 35, any 16-strong army from 40) and only in the push
+  beat; strategic missiles from minute 26–30 (`PROFILES.nukeAfter` 1560–1800 s).
+- **Defender's advantage that scales with the attacker's lead** (`updateStanding`, every 10 s, for every civ incl. humans,
+  while any AI plays): `civ.siegeShield` = 1 while the strongest hostile side is within 1.2× of its own side's power,
+  falling linearly to 0.62 at 2.4×. Structures of that civ take ×shield damage (`actionCombat.damageActionTarget`), and
+  while it was attacked in the last 60 s its field defences cost ×shield (`actionBases.fieldCost`). New civ field
+  `siegeShield` is in `CIV_LATE`.
+- **Team play**: shared fronts (an enemy base an allied AI is already attacking ranks 8 further, so teammates spread
+  their pushes; when closing in, −6 so they join the final blow) and **relief** (`relieveAllies`: a teammate's base,
+  human or AI, within 45 of the AI's main base, with ≥ 3 attackers stronger than 1/1.2 of the defenders there, gets a
+  relief force: up to 40 % of the army, operation troops last, held 60 s on `p.guard`; a human teammate is told).
+
+Measurement (not run, per the lane rules). `tools/action-balance.mjs` now defaults to Adaptive, records each seat's
+level/style/beat/ease/shield/pushes per sample, and prints the match-length distribution and the Adaptive summary:
+
+    node tools/action-balance.mjs iron_front,compass_rose 1,2,3,4,5,6,7,8,9,10 60 --teams=0,0,0,0,1,1,1,1 --out=4v4-adaptive.json
+
+(20 4v4 matches, 60-minute cap; target: median 30–45 min, "over by 15 min: 0/20"). If the median comes out above 45,
+lower `ADAPT.fade` (the ease's fade-out) and the closing bars first; if below 30, raise `SHIELD.min`'s effect (lower it
+to ~0.5) or the styles' openings.
+
+Merge notes: `actionCombat.js` (2 lines after `structureArmour`), `actionBases.js` (`fieldCost` only). Interaction
+with the nuke lane (R26/R45): nukes still hit structures through `damageActionTarget`, so the siege shield also softens
+a nuke on a far-behind side's base; R26's "two missiles wipe a base" test should run with no AI (no shield) or account
+for it.
+
+Verify: the command above; in Play Mode (2v2 with an AI ally) let the enemy attack your base and watch
+"Allied forces are moving to relieve …"; spectating an AI 4v4, the losing side's HQs hold noticeably longer.
+
 ## Release notes (suggested, ≤ 260 chars each)
 
 ### AI
+- AI teams play as teams: allied AIs spread their attacks over different fronts and send relief forces to a teammate (you included) whose base is under heavy attack.
+- Team matches no longer snowball: the first big pushes come after minute 8, and a side that falls far behind gets tougher structures and cheaper defences while under attack.
 - One AI difficulty: Adaptive. It plays like a human opponent: builds up, probes your lines, shells you before a combined-arms push, digs in on ground it takes and catches its breath. It adapts to how the match is going.
 - AI rivals now warn you when their artillery starts ranging on a base: an attack is coming. Each AI also picks a style per match: combined arms, raider or turtler.
 - Allied AIs no longer send troops to capture sites you (or another ally) already hold or are capturing. If enemies threaten your site, the AI troops heading there help you hold it instead.
