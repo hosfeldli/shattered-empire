@@ -333,6 +333,13 @@ namespace SE.Runtime.Cities
         /// </summary>
         static void RuinKit(ref Part part, float3 mapPos, ref float3 size, ref float3 color)
         {
+            // feedback 2026-12-18 (R16): a ruined house is never smaller than a real one (about 7.5 m across, .30 units):
+            // the objective-site recipes asked for 5.5-7 m shells, which read as sheds beside a .27-unit tank
+            if (part == Part.Shell)
+            {
+                float least = math.min(size.x, size.z);
+                if (least > 1e-4f && least < .30f) size *= math.min(.30f / least, 1.35f);
+            }
             float w = math.sqrt(math.max(size.x * size.z, 1e-6f));
             float natural = part == Part.Shell ? .66f : part == Part.ShellD ? .5f : part == Part.Collapse ? .42f : 2.4f;
             size.y = math.clamp(size.y, w * natural * .8f, w * natural * 1.25f);
@@ -1729,8 +1736,8 @@ namespace SE.Runtime.Cities
             if (ActionRts)
             {
                 Module(c, Part.Concrete, -.06f, .02f, new float3(.032f, .005f, .43f), new float3(.58f, .57f, .52f), .27f);
-                Module(c, Part.Tree, -.21f, -.11f, new float3(.17f, .23f, .17f), new float3(.45f, .53f, .38f), .7f);
-                if (Hash(c.Seed, 2) < .46f) Module(c, Part.Tree, .16f, .14f, new float3(.13f, .19f, .13f), new float3(.50f, .56f, .42f), 2.4f);
+                Module(c, Part.Tree, -.21f, -.11f, new float3(.34f, .38f, .34f), new float3(.45f, .53f, .38f), .7f);
+                if (Hash(c.Seed, 2) < .46f) Module(c, Part.Tree, .16f, .14f, new float3(.27f, .31f, .27f), new float3(.50f, .56f, .42f), 2.4f);
                 return;
             }
             Module(c, Part.Box, 0, 0, new float3(0.06f, 0.008f, 0.9f), new float3(0.6f, 0.57f, 0.5f), Hash(c.Seed, 3) * 3f);   // a path

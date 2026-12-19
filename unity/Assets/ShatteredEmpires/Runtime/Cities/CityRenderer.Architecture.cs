@@ -57,7 +57,7 @@ namespace SE.Runtime.Cities
             if (industrial && Hash(seed, 6) > .5f)
                 Module(c, Part.MetalRoof, -.20f, -.34f, new float3(.32f, .033f, .22f), new float3(.46f, .49f, .47f), 0, .23f);
             if (Hash(seed, 11) < .40f)
-                Module(c, Part.Tree, -.49f, .34f, new float3(.15f, .19f, .15f), new float3(.49f, .56f, .42f), Hash(seed, 12) * 6f);
+                Module(c, Part.Tree, -.49f, .34f, new float3(.32f, .36f, .32f), new float3(.49f, .56f, .42f), Hash(seed, 12) * 6f);
         }
 
         bool HistoricalFacility(in Ctx c, string type)
@@ -130,7 +130,7 @@ namespace SE.Runtime.Cities
                 var p = center + new float2(lx * cs + lz * sn, -lx * sn + lz * cs);
                 if (OverWater(p)) continue;
                 Put(Part.Tree, new float3(p.x, Ground(p.x, p.y), p.y), i * 2.3f,
-                    new float3(.16f, .23f, .17f), new float3(.48f, .56f, .42f));
+                    new float3(.28f, .32f, .29f), new float3(.48f, .56f, .42f));   // R16: forest-scale trees (were .16)
             }
         }
 

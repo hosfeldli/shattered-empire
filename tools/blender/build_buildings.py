@@ -191,34 +191,41 @@ def dish(a, x, y, z, r, aim=(0, -.4, 1)):
     a.cyl((x, y, z - .05), 'z', .012, .012, .05, 'steel', segs=8, bevel=0)
     a.cyl((x, y, z), aim, r, r * .18, r * .45, 'concrete3', segs=18, bevel=0)
 
-def tank(a, x, y, yaw):
-    """A main battle tank on show (the vehicle works' product)."""
+# feedback 2026-12-18 (R44): vehicles parked or on show in a facility are drawn at the size the game draws the real
+# units (WorldScale.Vehicle: a tank is about .27 x .26 map units), not at a smaller "model railway" size; k scales them.
+UNIT_K = 1.3
+
+def tank(a, x, y, yaw, k=1.):
+    """A main battle tank on show (the vehicle works' product); k = 1.3 is the in-game tank's size."""
     s, c = math.sin(yaw), math.cos(yaw)
-    def P(u, v): return (x + u * c + v * s, y - u * s + v * c)
+    def P(u, v): return (x + (u * c + v * s) * k, y + (-u * s + v * c) * k)
     for side in (-1, 1):
         px, py = P(side * .062, 0)
-        a.obox(px, py, .012, .052, .034, .21, yaw, 'gun', bevel=.006)
+        a.obox(px, py, .012 * k, .052 * k, .034 * k, .21 * k, yaw, 'gun', bevel=.006)
     px, py = P(0, 0)
-    a.obox(px, py, .03, .075, .11, .2, yaw, 'olive', bevel=.006)
+    a.obox(px, py, .03 * k, .075 * k, .11 * k, .2 * k, yaw, 'olive', bevel=.006)
     tx, ty = P(0, -.02)
-    a.cyl((tx, ty, .075), 'z', .045, .04, .035, 'olive', segs=12, bevel=0)
+    a.cyl((tx, ty, .075 * k), 'z', .045 * k, .04 * k, .035 * k, 'olive', segs=12, bevel=0)
     bx, by = P(0, .02)
-    a.cyl((bx, by, .093), (s, c, .02), .007, .006, .16, 'gun', segs=6, bevel=0)
+    a.cyl((bx, by, .093 * k), (s, c, .02), .007 * k, .006 * k, .16 * k, 'gun', segs=6, bevel=0)
 
-def jet(a, x, y, yaw, key='siding'):
+def jet(a, x, y, yaw, key='siding', k=1.):
     s, c = math.sin(yaw), math.cos(yaw)
-    def P(u, v): return (x + u * c + v * s, y - u * s + v * c)
+    def P(u, v): return (x + (u * c + v * s) * k, y + (-u * s + v * c) * k)
     nx, ny = P(0, .13); tx, ty = P(0, -.13)
-    a.beam((tx, ty, .04), (nx, ny, .04), .02, key, segs=8)
-    a.cyl((nx, ny, .04), (s, c, 0), .02, .002, .05, key, segs=8, bevel=0)
+    a.beam((tx, ty, .04 * k), (nx, ny, .04 * k), .02 * k, key, segs=8)
+    a.cyl((nx, ny, .04 * k), (s, c, 0), .02 * k, .002 * k, .05 * k, key, segs=8, bevel=0)
     w = [P(-.13, -.06), P(0, .07), P(.13, -.06), P(0, -.03)]
-    a.prism(w, 'z', .036, .044, key, bevel=0)
+    a.prism(w, 'z', .036 * k, .044 * k, key, bevel=0)
     tl = [P(-.06, -.14), P(0, -.09), P(.06, -.14)]
-    a.prism(tl, 'z', .04, .046, key, bevel=0)
+    a.prism(tl, 'z', .04 * k, .046 * k, key, bevel=0)
     fx, fy = P(0, -.12)
-    a.obox(fx, fy, .045, .1, .008, .06, yaw, key, bevel=0)
+    a.obox(fx, fy, .045 * k, .1 * k, .008 * k, .06 * k, yaw, key, bevel=0)
     cx_, cy_ = P(0, .06)
-    a.obox(cx_, cy_, .05, .068, .022, .06, yaw, 'glassb', bevel=0)
+    a.obox(cx_, cy_, .05 * k, .068 * k, .022 * k, .06 * k, yaw, 'glassb', bevel=0)
+    for su in (-1, 1):                                                       # undercarriage, so it stands on the apron
+        px, py = P(su * .04, -.03); a.beam((px, py, 0), (px, py, .036 * k), .003 * k, 'dark', segs=4)
+    px, py = P(0, .09); a.beam((px, py, 0), (px, py, .03 * k), .003 * k, 'dark', segs=4)
 
 # The type signs (as the client's old roof emblems drew them): bars (ox, oy, angle, width, length) in plate units, oy up.
 _T, _D, _A = .13, .785, 1.5708
@@ -442,17 +449,18 @@ def nissen(a, axis, s0, s1, c, w, h, key='roof_bar', end='timber', door=1, windo
         for side in (-1, 1):
             a.box(P(s, c + side * w * .47, .045), (.035, .012, .03) if axis == 'x' else (.012, .035, .03), 'window', bevel=0)
 
-def jeep(a, x, y, yaw, key='olive'):
+def jeep(a, x, y, yaw, key='olive', k=1.):
+    """A light utility vehicle; k = 1.6 matches the in-game scout car (the default 1 is the old, toy-sized one)."""
     s, c = math.sin(yaw), math.cos(yaw)
-    def P(u, v): return (x + u * c + v * s, y - u * s + v * c)
-    a.obox(x, y, .008, .03, .05, .1, yaw, key, bevel=.004)
-    px, py = P(0, -.018); a.obox(px, py, .03, .045, .046, .05, yaw, key, bevel=.003)       # rear tub
-    px, py = P(0, .03); a.obox(px, py, .03, .036, .048, .035, yaw, key, bevel=.003)        # bonnet
-    px, py = P(0, .006); a.obox(px, py, .03, .052, .046, .004, yaw, 'glassb', bevel=0)     # screen
+    def P(u, v): return (x + (u * c + v * s) * k, y + (-u * s + v * c) * k)
+    a.obox(x, y, .008 * k, .03 * k, .05 * k, .1 * k, yaw, key, bevel=.004)
+    px, py = P(0, -.018); a.obox(px, py, .03 * k, .045 * k, .046 * k, .05 * k, yaw, key, bevel=.003)       # rear tub
+    px, py = P(0, .03); a.obox(px, py, .03 * k, .036 * k, .048 * k, .035 * k, yaw, key, bevel=.003)        # bonnet
+    px, py = P(0, .006); a.obox(px, py, .03 * k, .052 * k, .046 * k, .004 * k, yaw, 'glassb', bevel=0)     # screen
     for su in (-1, 1):
         for sv in (-1, 1):
             px, py = P(su * .026, sv * .033)
-            a.cyl((px - c * .005 * su, py + s * .005 * su, .012), (c, -s, 0), .012, .012, .01, 'rubber', segs=8, bevel=0)
+            a.cyl((px - c * .005 * su * k, py + s * .005 * su * k, .012 * k), (c, -s, 0), .012 * k, .012 * k, .01 * k, 'rubber', segs=8, bevel=0)
 
 def drums(a, x, y, n=3, key='drum'):
     for k in range(n):
@@ -469,123 +477,148 @@ def camo_net(a, x, y, w, d, h, poles=True):
     if poles:
         for sx in (-1, 1): a.beam((x + sx * (w / 2 - .02), y, 0), (x + sx * (w / 2 - .02), y, h), .003, 'timber', segs=4)
 
+# feedback 2026-12-18 (R44, user: the resource and production buildings "look strange and need some blender tweaks, their
+# scales are odd"). One storey grammar for every base facility, so the halls read as one family next to the units:
+#   - a storey is .12 (3 m, WorldScale.Storey); offices and barrack blocks are two storeys (eave .24);
+#   - production halls that take vehicles have a .28 eave and .30-wide, .23-tall bays, so a tank (.27 x .26 in game) fits;
+#   - single-storey annexes are .13; stacks, towers and masts (the vertical accents) stop at about .65;
+#   - vehicles parked or on show are at their in-game size (UNIT_K), never the old small "model railway" props.
+EAVE_HALL, EAVE_2ST, EAVE_1ST = .28, .24, .13
+
 def barracks():
-    """base-art 2026-12-13: an infantry camp. Two long corrugated Nissen huts (the billets) either side of a low brick
-    orderly room, a big Nissen mess hall turned across with its kitchen flue, a water tower, and in front a trodden drill
-    yard with faded lines, hurdles, a sandbagged range, a jeep, drums and a netted store."""
+    """R44: an infantry depot. A two-storey brick barrack block under an olive-green gable (chimneys, ridge vents, a porch
+    with steps, the emblem on the front slope), a corrugated Nissen mess hall turned across with its kitchen flue, a water
+    tower behind, and in front a trodden drill yard with faded lines, hurdles, a sandbagged range and a scout car."""
     t = 'barracks'; a = Rec('Bld_' + t, t)
     plinth(a, 0, -.08, 1.0, .9)
-    for y in (-.355, -.065):                                          # the billets
-        nissen(a, 'x', -.47, .12, y, .15, .15, 'roof_bar', door=1, windows_n=5)
-        a.cyl((-.40, y + .035, .12), 'z', .008, .007, .06, 'steel', segs=6, bevel=0)  # stove pipes
-        a.cyl((-.12, y + .035, .12), 'z', .008, .007, .06, 'steel', segs=6, bevel=0)
-    a.box((-.17, -.21, .065), (.26, .12, .13), 'brick', bevel=.005)     # the orderly room between them
-    parapet_roof(a, -.17, -.21, .26, .12, .13, 'roof_tar')
-    windows(a, -.17, -.21, .24, .12, .0, 1, .12, 3, ('front',), 'window')
-    a.box((-.17, -.146, .05), (.05, .006, .09), 'door', bevel=0, role='detail')
-    a.box((-.17, -.136, .098), (.08, .024, .006), 'sidingd', bevel=0)
-    for x in (-.29, -.05): sandbags(a, x, -.135, .06, True, 2)
+    cx, cy, w, d = -.17, -.21, .60, .38                                   # the barrack block
+    a.box((cx, cy, .015), (w + .02, d + .02, .03), 'concrete2', bevel=.004)          # plinth course
+    a.box((cx, cy, EAVE_2ST / 2), (w, d, EAVE_2ST), 'brick', bevel=.006)
+    for s in (-1, 1): a.box((cx, cy + s * (d / 2 + .002), .122), (w + .004, .006, .01), 'concrete2', bevel=0, role='detail')  # string course
+    windows(a, cx, cy, w, d, .0, 2, .12, 7)
+    side_windows(a, cx, cy, w, d, .0, 2, .12, 2)
+    gable_x(a, cx - w / 2, cx + w / 2, cy, d, EAVE_2ST, .33, 'roof_bar', oh=.016)
+    a.box((cx, cy, .334), (w + .02, .02, .012), 'sidingd', bevel=0)                   # ridge cap
+    for x in (-.40, -.17, .06):                                                        # chimneys through the back slope
+        a.box((x, cy - .09, .30), (.04, .035, .12), 'brick', bevel=.003)
+        a.box((x, cy - .09, .363), (.05, .045, .012), 'concrete2', bevel=0)
+    for x in (-.29, -.05): a.box((x, cy, .34), (.04, .03, .02), 'sidingd', bevel=.002)    # ridge vents
+    # the entrance: door, a porch roof on two posts, steps
+    a.box((cx, cy + d / 2 + .004, .05), (.06, .008, .09), 'door', bevel=0, role='detail')
+    a.box((cx, cy + d / 2 + .035, .108), (.14, .07, .01), 'roofm', bevel=.002)
+    for s in (-1, 1): a.beam((cx + s * .06, cy + d / 2 + .065, 0), (cx + s * .06, cy + d / 2 + .065, .104), .004, 'steel', segs=4)
+    a.box((cx, cy + d / 2 + .04, .008), (.12, .06, .016), 'concrete2', bevel=.002)
+    for x in (-.40, .06): sandbags(a, x, cy + d / 2 + .03, .08, True, 2)
     # the mess hall, across, and its kitchen flue
-    nissen(a, 'y', -.23, .27, .30, .32, .21, 'roof_bar', end='brick', door=1, windows_n=4)
-    a.cyl((.40, -.17, .12), 'z', .016, .014, .2, 'steel', segs=8, bevel=0)
-    a.smoke(.40, -.17, .33, False, .22)
+    nissen(a, 'y', -.23, .27, .30, .30, .17, 'roof_bar', end='brick', door=1, windows_n=4)
+    a.cyl((.40, -.17, .1), 'z', .014, .012, .16, 'steel', segs=8, bevel=0)
+    a.smoke(.40, -.17, .28, False, .22)
     # water tower behind: four legs, a drum tank, conical cap
     for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-        a.beam((.42 + sx * .04, -.43 + sy * .04, 0), (.42 + sx * .03, -.43 + sy * .03, .36), .006, 'steel', segs=6)
-    a.lathe([(0, .36), (.07, .36), (.07, .46), (.03, .5), (0, .5)], 'z', 'roof_bar', segs=16, center=(.42, -.43, 0))
-    # drill yard: trodden earth with a gravel square, faded lines, hurdles, a sandbagged range, jeep, drums, netted store
-    pad(a, -.16, .27, .52, .26, 'earth')
-    a.box((-.24, .27, .0145), (.30, .2, .003), 'concrete2', bevel=0, role='ground')
-    for k in range(3): a.box((-.35 + k * .11, .27, .0175), (.005, .17, .002), 'stripe', bevel=0, role='ground')
+        a.beam((.42 + sx * .045, -.43 + sy * .045, 0), (.42 + sx * .035, -.43 + sy * .035, .34), .006, 'steel', segs=6)
+    a.lathe([(0, .34), (.075, .34), (.075, .45), (.032, .49), (0, .49)], 'z', 'roof_bar', segs=16, center=(.42, -.43, 0))
+    # drill yard: trodden earth with a gravel square, faded lines, hurdles, a sandbagged range, a scout car, drums
+    pad(a, -.17, .21, .60, .30, 'earth')
+    a.box((-.25, .22, .0145), (.30, .2, .003), 'concrete2', bevel=0, role='ground')
+    for k in range(3): a.box((-.36 + k * .11, .22, .0175), (.005, .17, .002), 'stripe', bevel=0, role='ground')
     for k in range(3):
-        x = -.02 + k * .1
-        for s in (-1, 1): a.box((x + s * .028, .22, .025), (.008, .008, .05), 'timber', bevel=0)
-        a.box((x, .22, .048), (.066, .008, .008), 'timber', bevel=0)
+        x = -.03 + k * .1
+        for s in (-1, 1): a.box((x + s * .028, .17, .025), (.008, .008, .05), 'timber', bevel=0)
+        a.box((x, .17, .048), (.066, .008, .008), 'timber', bevel=0)
     sandbags(a, .30, .37, .25)
     for k in range(3): a.box((.22 + k * .08, .405, .05), (.03, .006, .04), 'timber', bevel=0)   # range targets
-    jeep(a, .07, .37, 1.3)
-    drums(a, .02, -.17, 3)
+    jeep(a, .04, .29, 1.3, k=1.6)
+    drums(a, .2, -.17, 3)
     camo_net(a, .2, -.36, .14, .1, .09)
-    crates(a, .2, -.36, 2)
+    crates(a, .16, -.36, 2)
     hesco(a, -.48, -.48, 3)
-    floodlight(a, -.46, .14)
+    floodlight(a, -.46, .12)
     a.wall(-.17, -.2, .62, .44); a.wall(.3, .02, .36, .54); a.wall(.3, .37, .26, .04)
-    a.mark(-.10, -.146, .10, .05, .03, .006)
-    a.flag(-.42, .37, .78)
-    a.accent(-.42, .37, 0, .07, .03, .07, .4)
-    emblem(a, -.22, -.21, .143, .09)
+    a.mark(cx, cy + d / 2 + .004, .2, .08, .03, .006)
+    a.flag(-.42, .33, .6)
+    a.accent(-.42, .33, 0, .07, .03, .07, .4)
+    slope = (.33 - EAVE_2ST) / (d / 2 + .016)
+    emblem(a, -.33, cy + d / 4, .33 - slope * d / 4, .1, -math.atan(slope))
     return finish(a)
 
 def vehicle_works():
-    """base-art 2026-12-13: a vehicle repair and assembly yard. Two tall corrugated workshop sheds under twin gables
-    (rust-streaked bays, one door open on a tank half rolled out, two shut), a brick office, and on the front apron an
-    overhead gantry crane lifting a power pack, a turntable with a proof tank, oil stains, a spare-track rack, tyre
-    stacks, drums and a fuel island."""
+    """R44: a vehicle assembly hall. One corrugated hall under twin gables with a .28 eave and two tank-sized bays (one open
+    on a tank rolling out at its in-game size, one shut), side glazing and ridge lights; a two-storey brick office; and on
+    the front apron an overhead gantry crane lifting a power pack, oil stains, a spare-track rack, tyres and drums."""
     t = 'motor_works'; a = Rec('Bld_' + t, t)
     plinth(a, 0, -.08, 1.04, .9)
-    for k, (x0, x1) in enumerate(((-.50, -.10), (-.10, .30))):         # the twin sheds, ridges front to back
+    y0, y1 = -.49, .09
+    a.box((-.10, -.2, .02), (.80, .58, .04), 'concrete2', bevel=.003)                  # base course
+    for k, (x0, x1) in enumerate(((-.50, -.10), (-.10, .30))):                          # the twin spans, ridges front to back
         cx = (x0 + x1) / 2
-        a.box((cx, -.2, .125), (x1 - x0 - .004, .58, .25), 'sidingd' if k == 0 else 'siding', bevel=.006)
-        gable_y(a, -.49, .09, cx, x1 - x0, .25, .34, 'roof_veh', oh=.012)
-        a.box((cx, -.2, .337), (.03, .56, .01), 'glassb', bevel=0, role='detail')              # ridge lights
-        for j in range(4): a.box((x0 + .04 + j * .105, .092, .13), (.03, .006, .2), 'rust', bevel=0, role='detail')
-        a.box((cx, .094, .27), (x1 - x0 - .03, .006, .05), 'glassb', bevel=0)                  # gable glazing
-    for k in range(9): a.box((-.49 + k * .1, .093, .125), (.01, .008, .25), 'steel', bevel=0, role='detail')
-    # bays: one open (dark interior, a tank rolling out), two shut roller doors
-    roller_door(a, -.39, .09, .14, .19); roller_door(a, -.21, .09, .14, .19)
-    a.box((.10, .088, .1), (.24, .012, .2), 'interior', bevel=0, role='detail')
-    for s in (-1, 1): a.box((.10 + s * .13, .096, .105), (.018, .016, .21), 'hazard', bevel=0)
-    a.box((.10, .096, .215), (.28, .016, .02), 'hazard', bevel=0)
-    tank(a, .10, .13, 0.)
-    for x in (-.39, -.21, .10): a.accent(x, .107, .222, .16, .012, .012, .4)
-    a.box((.42, -.25, .09), (.22, .44, .18), 'brick', bevel=.008)                     # office
-    parapet_roof(a, .42, -.25, .22, .44, .18, 'roof_tar')
-    windows(a, .42, -.25, .22, .44, .0, 1, .17, 3); side_windows(a, .42, -.25, .22, .44, .0, 1, .17, 5, ('right',))
-    hvac(a, .42, -.40, .19)
-    emblem(a, .42, -.21, .193, .14)
-    # apron: concrete, oil stains under the bays and the crane, a turntable with the proof tank
-    pad(a, -.06, .30, .84, .34, 'concrete2')
-    for (x, y, w, d, g) in ((-.38, .17, .1, .06, .3), (-.2, .2, .07, .05, -.5), (.1, .25, .12, .08, .2), (-.05, .36, .08, .05, .9), (.3, .14, .06, .04, 0)):
+        a.box((cx, -.2, EAVE_HALL / 2), (x1 - x0 - .004, y1 - y0, EAVE_HALL), 'sidingd' if k == 0 else 'siding', bevel=.006)
+        gable_y(a, y0, y1, cx, x1 - x0, EAVE_HALL, .37, 'roof_veh', oh=.012)
+        a.box((cx, -.2, .368), (.03, .56, .01), 'glassb', bevel=0, role='detail')         # ridge lights
+        a.box((cx, y1 + .004, .305), (.24, .006, .04), 'glassb', bevel=0)                 # gable glazing
+    for k in range(3): a.box((-.50 + k * .4, y1 + .006, EAVE_HALL / 2), (.03, .012, EAVE_HALL), 'steel', bevel=.002)   # piers
+    # roof extract stacks under the client's spinning vent cowls (CityRenderer.Activity: motor_works, local x -.07 +- .0475,
+    # z -.39, height .398; the client mirrors x)
+    for x in (.0225, .1175):
+        z = .37 - (.37 - EAVE_HALL) / .212 * abs(x - .10)
+        a.cyl((x, -.39, z - .01), 'z', .022, .02, .388 - z, 'sidingd', segs=10, bevel=0)
+    side_windows(a, -.10, -.2, .80, .58, .12, 1, .13, 6, ('left',), 'glassb')
+    for j in range(4): a.box((-.504, -.44 + j * .14, .07), (.006, .03, .1), 'rust', bevel=0, role='detail')
+    # the bays: left shut, right open on a tank rolling out (both sized for the tank the hall builds)
+    roller_door(a, -.30, y1, .30, .23)
+    a.box((.10, y1 - .002, .12), (.30, .012, .24), 'interior', bevel=0, role='detail')
+    for s in (-1, 1): a.box((.10 + s * .158, y1 + .006, .125), (.016, .016, .25), 'hazard', bevel=0)
+    a.box((.10, y1 + .006, .252), (.33, .016, .02), 'hazard', bevel=0)
+    tank(a, .10, .17, 0., UNIT_K)
+    for x in (-.30, .10): a.accent(x, y1 + .017, .262, .2, .012, .012, .4)
+    # the office: two storeys, flat roof, the emblem
+    a.box((.42, -.25, EAVE_2ST / 2), (.22, .44, EAVE_2ST), 'brick', bevel=.008)
+    parapet_roof(a, .42, -.25, .22, .44, EAVE_2ST, 'roof_tar')
+    windows(a, .42, -.25, .22, .44, .0, 2, .12, 2); side_windows(a, .42, -.25, .22, .44, .0, 2, .12, 4, ('right',))
+    a.box((.42, -.028, .05), (.05, .008, .09), 'door', bevel=0, role='detail')
+    hvac(a, .42, -.42, EAVE_2ST + .01)
+    emblem(a, .42, -.2, EAVE_2ST + .013, .14)
+    # apron: concrete, oil stains under the bays and the crane
+    pad(a, -.06, .23, .84, .28, 'concrete2')
+    for (x, y, w, d, g) in ((-.30, .16, .12, .06, .3), (.10, .32, .1, .05, -.5), (-.36, .3, .08, .05, .9), (.3, .14, .06, .04, 0)):
         oil(a, x, y, w, d, g)
-    a.cyl((.30, .33, .012), 'z', .11, .11, .008, 'concrete2', segs=24, bevel=0, role='ground')
-    tank(a, .30, .33, -.6)
-    # the overhead gantry crane on rails across the apron: legs, girder, trolley, a power pack on the hook
-    for x in (-.46, .16):
-        a.box((x, .3, .004), (.016, .34, .006), 'steel', bevel=0, role='ground')
-        for y in (.17, .43): a.beam((x, y, 0), (x, y, .3), .008, 'crane', segs=6)
-        a.beam((x, .17, .29), (x, .43, .29), .007, 'crane', segs=6)
-        a.beam((x, .17, .1), (x, .43, .1), .004, 'crane', segs=4)
-    for y in (.27, .33): a.box((-.15, y, .31), (.64, .02, .03), 'crane', bevel=.003)
-    a.box((-.22, .30, .335), (.06, .08, .025), 'dark', bevel=.003)
-    a.beam((-.22, .30, .32), (-.22, .30, .12), .0018, 'steel', segs=4)
-    a.box((-.22, .30, .085), (.07, .05, .05), 'gun', bevel=.004)                      # a power pack on the hook
-    a.box((-.22, .30, .113), (.03, .01, .006), 'hazard', bevel=0)
-    # yard clutter: spare-track rack, tyre stacks, drums, a jerrycan pallet, the fuel island
-    for k in range(4): a.box((-.47, .17 + k * .025, .02 + k * .004), (.09, .02, .006), 'gun', bevel=0)
-    for k in range(3):
-        for j in range(2): a.cyl((-.46 + k * .05, .45, .012 + j * .022), 'z', .022, .022, .02, 'rubber', segs=12, bevel=0)
-    drums(a, -.30, .44, 4)
-    a.box((.36, .14, .016), (.06, .05, .032), 'olive2', bevel=.003)
-    a.box((.44, .44, .04), (.05, .03, .08), 'olive2', bevel=.004); a.box((.44, .44, .12), (.14, .08, .01), 'roof_veh', bevel=.002)
-    floodlight(a, .47, .2, .36)
+    # the overhead gantry crane over the left bay's apron: legs, girders, trolley, a power pack on the hook
+    for x in (-.47, -.13):
+        a.box((x, .24, .004), (.016, .26, .006), 'steel', bevel=0, role='ground')
+        for y in (.13, .35): a.beam((x, y, 0), (x, y, .3), .008, 'crane', segs=6)
+        a.beam((x, .13, .29), (x, .35, .29), .007, 'crane', segs=6)
+        a.beam((x, .13, .1), (x, .35, .1), .004, 'crane', segs=4)
+    for y in (.21, .27): a.box((-.30, y, .31), (.36, .02, .03), 'crane', bevel=.003)
+    a.box((-.30, .24, .335), (.06, .08, .025), 'dark', bevel=.003)
+    a.beam((-.30, .24, .32), (-.30, .24, .13), .0018, 'steel', segs=4)
+    a.box((-.30, .24, .095), (.09, .065, .06), 'gun', bevel=.004)                     # a power pack on the hook
+    a.box((-.30, .24, .127), (.04, .012, .006), 'hazard', bevel=0)
+    # yard clutter: spare-track rack, tyre stacks, drums, a jerrycan pallet
+    for k in range(4): a.box((.38, .06 + k * .03, .02 + k * .004), (.11, .024, .006), 'gun', bevel=0)
+    for k in range(2):
+        for j in range(3): a.cyl((.30 + k * .06, .30, .014 + j * .026), 'z', .026, .026, .024, 'rubber', segs=12, bevel=0)
+    drums(a, .44, .26, 4)
+    a.box((.47, .14, .02), (.05, .05, .04), 'olive2', bevel=.003)
+    floodlight(a, .48, .34, .36)
     a.wall(-.1, -.2, .8, .6); a.wall(.42, -.25, .24, .46)
-    a.mark(.42, -.026, .12, .08, .03, .006)
-    a.flag(-.48, .41, .37)
+    a.mark(.42, -.026, .16, .08, .03, .006)
+    a.flag(-.48, .35, .42)
     return finish(a)
 
 def heavy_weapons():
-    """A tall oxide-red assembly hall under a clerestory monitor, with a big portal gantry crane on rails across the
-    yard (an artillery barrel on its hook), a proof bunker and a howitzer on the test pad."""
+    """An oxide-red assembly hall under a clerestory monitor, with a portal gantry crane on rails across the yard (an
+    artillery barrel on its hook), a proof bunker and a howitzer on the test pad. R44: the hall drops to the shared .28
+    eave (it stood a storey above every other facility), the crane to .40, and the howitzer is at its in-game size."""
     t = 'heavy_weapons'; a = Rec('Bld_' + t, t)
     plinth(a, 0, -.08, 1.04, .9)
-    a.box((.12, -.18, .16), (.67, .46, .32), 'brickr', bevel=.008)
-    gable_x(a, -.215, .455, -.18, .46, .32, .37, 'roof_hvy', oh=.015)
-    a.box((.12, -.18, .395), (.62, .14, .05), 'glassb', bevel=0)                        # clerestory monitor
-    gable_x(a, -.19, .43, -.18, .14, .42, .45, 'roof_hvy', oh=.01)
-    for k in range(5): a.box((-.18 + k * .15, .053, .16), (.024, .02, .32), 'concrete2', bevel=.002, role='detail')
-    roller_door(a, .12, .05, .30, .27)
-    a.accent(.12, .07, .305, .32, .02, .012, .45)
-    side_windows(a, .12, -.18, .67, .46, .05, 2, .12, 5, ('right',))
+    a.box((.12, -.18, .015), (.69, .48, .03), 'concrete2', bevel=.004)
+    a.box((.12, -.18, EAVE_HALL / 2), (.67, .46, EAVE_HALL), 'brickr', bevel=.008)
+    gable_x(a, -.215, .455, -.18, .46, EAVE_HALL, .33, 'roof_hvy', oh=.015)
+    a.box((.12, -.18, .355), (.62, .14, .04), 'glassb', bevel=0)                        # clerestory monitor
+    gable_x(a, -.19, .43, -.18, .14, .375, .40, 'roof_hvy', oh=.01)
+    for k in range(5): a.box((-.18 + k * .15, .053, EAVE_HALL / 2), (.024, .02, EAVE_HALL), 'concrete2', bevel=.002, role='detail')
+    roller_door(a, .12, .05, .30, .23)
+    a.accent(.12, .07, .265, .32, .02, .012, .45)
+    side_windows(a, .12, -.18, .67, .46, .03, 2, .12, 5, ('right',))
     a.box((-.39, -.2, .07), (.2, .36, .14), 'concrete', bevel=.01)                      # proof bunker, earth-banked
     a.prism([(-.5, -.39), (-.5, -.01), (-.47, -.01), (-.47, -.39)], 'z', 0, .1, 'earth', bevel=.01, inset=(1, .9))
     a.box((-.39, -.2, .146), (.21, .37, .012), 'concrete2', bevel=.003)
@@ -593,26 +626,27 @@ def heavy_weapons():
     for x in (-.24, .48):
         a.box((x, .02, .004), (.02, .84, .008), 'steel', bevel=0, role='ground')
         for y in (.1, .34):
-            a.beam((x, y, 0), (x, y, .48), .011, 'crane', segs=6)
-        a.beam((x, .1, .46), (x, .34, .46), .009, 'crane', segs=6)
+            a.beam((x, y, 0), (x, y, .40), .011, 'crane', segs=6)
+        a.beam((x, .1, .38), (x, .34, .38), .009, 'crane', segs=6)
         a.box((x, .22, .012), (.04, .3, .024), 'crane', bevel=.003)
-    a.box((.12, .22, .49), (.76, .05, .05), 'crane', bevel=.004)
-    for k in range(9): a.beam((-.24 + k * .09, .22, .465), (-.195 + k * .09, .22, .515), .003, 'dark', segs=4)
-    a.accent(.12, .22, .515, .5, .012, .052, .35)
-    a.box((.2, .22, .455), (.07, .07, .03), 'dark', bevel=.003)
-    a.beam((.2, .22, .44), (.2, .22, .2), .002, 'steel', segs=4)
-    a.cyl((.06, .22, .19), 'x', .016, .012, .3, 'gun', segs=10, bevel=0)                 # barrel on the hook
-    # test pad and howitzer
+    a.box((.12, .22, .41), (.76, .05, .05), 'crane', bevel=.004)
+    for k in range(9): a.beam((-.24 + k * .09, .22, .385), (-.195 + k * .09, .22, .435), .003, 'dark', segs=4)
+    a.accent(.12, .22, .435, .5, .012, .052, .35)
+    a.box((.2, .22, .375), (.07, .07, .03), 'dark', bevel=.003)
+    a.beam((.2, .22, .36), (.2, .22, .2), .002, 'steel', segs=4)
+    a.cyl((.06, .22, .19), 'x', .018, .014, .34, 'gun', segs=10, bevel=0)                 # barrel on the hook
+    # test pad and howitzer (in-game size)
     pad(a, .12, .3, .66, .3, 'tarmac')
-    a.cyl((-.32, .3, .012), 'z', .1, .1, .008, 'concrete2', segs=20, bevel=0, role='ground')
-    a.obox(-.32, .29, .012, .06, .09, .14, 0, 'olive', bevel=.006)
-    a.cyl((-.32, .32, .055), (0, 1, .5), .012, .01, .2, 'gun', segs=8, bevel=0)
-    for s in (-1, 1): a.beam((-.32 + s * .03, .24, .02), (-.32 + s * .08, .16, .008), .006, 'olive', segs=6)
+    a.cyl((-.32, .29, .012), 'z', .13, .13, .008, 'concrete2', segs=20, bevel=0, role='ground')
+    a.obox(-.32, .28, .012, .075, .12, .18, 0, 'olive', bevel=.006)
+    a.obox(-.32, .30, .075, .1, .07, .08, 0, 'olive', bevel=.004)
+    a.cyl((-.32, .33, .085), (0, 1, .5), .016, .012, .27, 'gun', segs=8, bevel=0)
+    for s in (-1, 1): a.beam((-.32 + s * .04, .2, .025), (-.32 + s * .1, .1, .008), .008, 'olive', segs=6)
     for k in range(3): a.box((.42, .4 - k * .045, .02), (.08, .035, .04), 'crate', bevel=.003)
     a.wall(.12, -.18, .69, .48); a.wall(-.39, -.2, .22, .38)
-    a.mark(.12, .062, .245, .3, .03, .006)
-    a.flag(-.44, .4, .4)
-    emblem(a, .12, .0, .37 - .204 * .18, .15, -math.atan(.204))      # on the front slope of the hall roof
+    a.mark(.12, .062, .25, .3, .03, .006)
+    a.flag(-.44, .36, .42)
+    emblem(a, .12, .0, .33 - .204 * .18, .15, -math.atan(.204))      # on the front slope of the hall roof
     return finish(a)
 
 def airfield():
@@ -640,6 +674,10 @@ def airfield():
         for s in (-1, 1): a.box((x + s * .15, -.118, .09), (.05, .016, .17), 'sidingd', bevel=0)
         a.accent(x, -.112, .195, .28, .022, .012, .45)
         a.box((x, -.47, .1), (.3, .02, .2), 'siding', bevel=.003)
+        # R44: a glazed crown strip and ridge vents on the arch, and the door track in front of the bay
+        a.box((x, -.29, .267), (.035, .3, .008), 'glassb', bevel=0, role='detail')
+        for y in (-.43, -.15): a.box((x + .07, y, .258), (.03, .03, .016), 'sidingd', bevel=.002)
+        a.box((x, -.105, .0168), (.36, .008, .002), 'steel', bevel=0, role='ground')
     # control tower
     a.box((-.42, -.29, .2), (.1, .12, .4), 'concrete', bevel=.006)
     a.prism(polygon(-.42, -.29, .1, 8, math.pi / 8), 'z', .40, .41, 'concrete2', bevel=0)
@@ -654,7 +692,7 @@ def airfield():
     for k in range(2): a.cyl((-.2 + k * .07, -.47, .03), 'x', .025, .025, .06, 'white', segs=12, bevel=0)
     a.beam((.47, .02, 0), (.47, .02, .22), .005, 'steel', segs=6)
     for k in range(3): a.cyl((.47 + k * .04, .02, .2), 'x', .02 - k * .004, .016 - k * .004, .04, 'hazard' if k % 2 == 0 else 'white', segs=8, bevel=0)
-    jet(a, .1, -.03, math.pi / 2 + .25)
+    jet(a, .1, -.03, math.pi / 2 + .25, k=1.15)                                     # R44: the in-game fighter's size
     # an earth revetment round the parked jet (sandbag-topped berms, open to the runway) and a netted store by the tower
     for (x0, x1, y0, y1) in ((-.10, -.06, -.12, .06), (.26, .30, -.12, .06)):
         a.prism([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 'z', 0, .06, 'earth', bevel=.008, inset=(.55, .92))
@@ -669,22 +707,59 @@ def airfield():
     return finish(a)
 
 def generator():
-    """A dark turbine hall with a tall stack, two hyperbolic cooling towers breathing steam (accent bands) and a
+    """R44: a gas-turbine power station at base scale (the two hyperbolic cooling towers were 12 m tall, toy-sized beside a
+    tank). A brick turbine hall with tall windows and a glazed roof monitor, twin steel exhaust stacks, a pipe rack to a
+    mechanical-draft cooling block (louvred cells, three fan stacks breathing steam), day fuel tanks in a bund, and the
     transformer yard with portal gantries and lines in front."""
     t = 'power_plant'; a = Rec('Bld_' + t, t)
     plinth(a, 0, -.08, 1.0, .9)
-    a.box((-.19, -.22, .14), (.54, .51, .28), 'brick', bevel=.01)
-    parapet_roof(a, -.19, -.22, .54, .51, .28, 'roof_gen')
-    windows(a, -.19, -.22, .5, .51, .03, 1, .24, 5, ('front',), 'glassb')
-    roller_door(a, -.04, .035, .14, .16)
-    for k in range(3): hvac(a, -.38 + k * .1, -.40, .3)
-    a.cyl((-.40, -.30, .30), 'z', .04, .032, .36, 'concrete2', segs=14, bevel=0)         # the stack
-    for k in range(3): a.cyl((-.40, -.30, .42 + k * .08), 'z', .041 - k * .003, .041 - k * .003, .012, 'hazard', segs=14, bevel=0, role='detail')
-    a.smoke(-.40, -.30, .68, False, .5)
-    for (y, h) in ((-.30, .48), (.0, .42)):
-        hyperboloid(a, .31, y, .118, h)
-        a.band(.31, y, .1, h * .7, .03, 18, 0., .35, accent=True)
-        a.smoke(.31, y, h + .03, True, .5 if h > .45 else .42)
+    cx, cy, w, d, eave = -.19, -.22, .54, .51, .26
+    a.box((cx, cy, .015), (w + .02, d + .02, .03), 'concrete2', bevel=.004)
+    a.box((cx, cy, eave / 2), (w, d, eave), 'brick', bevel=.008)
+    parapet_roof(a, cx, cy, w, d, eave, 'roof_gen')
+    for k in range(6): a.box((cx - w / 2 + .045 + k * .09, cy + d / 2 + .004, eave / 2), (.018, .012, eave), 'brick', bevel=.002, role='detail')  # pilasters
+    windows(a, cx, cy, w - .06, d, .03, 1, .2, 5, ('front',), 'glassb')
+    side_windows(a, cx, cy, w, d, .03, 1, .2, 4, ('left',), 'glassb')
+    roller_door(a, -.04, cy + d / 2, .14, .17)
+    # the roof monitor over the turbine floor and the roof plant
+    a.box((-.26, -.36, eave + .03), (.34, .11, .05), 'glassb', bevel=0)
+    a.box((-.26, -.36, eave + .058), (.36, .13, .012), 'roof_gen', bevel=.002)
+    hvac(a, -.40, -.10, eave + .01); hvac(a, .03, -.14, eave + .01)
+    # twin exhaust stacks at the back corner, banded, on a collar
+    for x in (-.02, .055):
+        a.cyl((x, -.43, eave), 'z', .034, .028, .38, 'concrete2', segs=14, bevel=0)
+        a.cyl((x, -.43, eave), 'z', .042, .042, .03, 'sidingd', segs=14, bevel=0)
+        for k in range(2): a.cyl((x, -.43, eave + .22 + k * .1), 'z', .031 - k * .002, .031 - k * .002, .014, 'hazard', segs=14, bevel=0, role='detail')
+        a.smoke(x, -.43, eave + .4, False, .42)
+    # pipe rack from the hall to the cooling block
+    for y in (-.32, -.06):
+        for x in (.115, .165): a.beam((x, y, 0), (x, y, .15), .005, 'steel', segs=4)
+        a.beam((.1, y - .01, .15), (.18, y - .01, .15), .004, 'steel', segs=4)
+    for (y, r) in ((-.33, .014), (-.30, .011)):
+        a.beam((.08, y, .165), (.2, y, .165), r, 'siding', segs=8)
+        a.beam((.08, y + .26, .165), (.2, y + .26, .165), r, 'siding', segs=8)
+    # the mechanical-draft cooling block: three cells, louvred walls, a fan stack on each
+    bx, by, bw, bd, bh = .31, -.15, .22, .56, .2
+    a.box((bx, by, bh / 2), (bw, bd, bh), 'concrete3', bevel=.006)
+    a.box((bx, by, bh + .006), (bw + .01, bd + .01, .012), 'concrete2', bevel=.002)
+    for k in range(3):
+        y = by - bd / 2 + (k + .5) * bd / 3
+        for j in range(4): a.box((bx + bw / 2 + .003, y, .03 + j * .028), (.006, bd / 3 - .04, .012), 'grille', bevel=0)
+        a.box((bx, y, bh + .01), (.2, .006, .004), 'steel', bevel=0, role='detail') if k else None
+        a.cyl((bx, y, bh + .012), 'z', .075, .068, .07, 'concrete3', segs=20, bevel=0)
+        a.cyl((bx, y, bh + .078), 'z', .062, .062, .004, 'coal', segs=16, bevel=0)
+        a.beam((bx - .06, y, bh + .079), (bx + .06, y, bh + .079), .004, 'steel', segs=4)
+        a.smoke(bx, y, bh + .11, True, .42)
+    for j in range(4): a.box((bx, by + bd / 2 + .003, .03 + j * .028), (bw - .04, .006, .012), 'grille', bevel=0)
+    a.beam((bx + .1, by + bd / 2 - .02, 0), (bx + .1, by + bd / 2 - .02, bh + .05), .003, 'steel', segs=4)   # cage ladder
+    # day fuel tanks in a low bund (front right)
+    a.box((.36, .27, .012), (.24, .16, .006), 'concrete2', bevel=0, role='ground')
+    for (x0, y0, x1, y1) in ((.24, .19, .48, .20), (.24, .34, .48, .35), (.24, .19, .25, .35), (.47, .19, .48, .35)):
+        a.box(((x0 + x1) / 2, (y0 + y1) / 2, .018), (x1 - x0, y1 - y0, .036), 'concrete', bevel=.002)
+    for x in (.31, .41):
+        a.cyl((x, .27, .006), 'z', .045, .045, .13, 'olive2', segs=16, bevel=.003)
+        a.cyl((x, .27, .136), 'z', .045, .02, .015, 'olive2', segs=16, bevel=0)
+    a.beam((.31, .27, .1), (.18, .27, .1), .004, 'steel', segs=4)
     # transformer yard: plinths, transformers with fins, insulators, portal gantries, lines
     pad(a, -.26, .3, .46, .24, 'concrete2')
     for k in range(3):
@@ -698,63 +773,69 @@ def generator():
     for y in (.24, .3, .36): a.beam((-.47, y, .195), (-.05, y, .195), .0015, 'dark', segs=4)
     for k in range(5): a.box((-.49 + k * .11, .44, .03), (.004, .004, .06), 'steel', bevel=0)
     a.wall(-.19, -.22, .56, .53); a.wall(.31, -.15, .24, .58); a.wall(-.26, .28, .3, .1)
-    a.mark(-.04, .042, .2, .14, .025, .006)
-    emblem(a, -.12, -.15, .293, .2)
+    a.mark(-.04, .042, .21, .14, .025, .006)
+    emblem(a, -.17, -.12, eave + .013, .18)
     return finish(a)
 
 def processor():
-    """The materials processor: an ochre processing hall, a battery of three tall silos with accent bands, an elevated
-    hopper bin, a hopper tower over the truck bay and conveyor galleries tying them together; ore heaps in front."""
+    """R44: the materials processor as a working plant. An ochre-roofed processing hall (.24 eave, gabled) fed by a ground
+    hopper and conveyor through its front wall, a crusher house tower rising out of the back, a gallery conveyor over the
+    roof to a battery of three silos, a truck loadout tower with a cargo truck under the chute, and a bunded fuel farm and
+    ore heap in front."""
     t = 'depot'; a = Rec('Bld_' + t, t)
     plinth(a, 0, -.08, 1.02, .9)
-    a.box((-.07, -.17, .11), (.77, .58, .22), 'siding', bevel=.008)
-    for k in range(9): a.box((-.43 + k * .09, .123, .11), (.01, .006, .22), 'sidingd', bevel=0, role='detail')
-    parapet_roof(a, -.07, -.17, .77, .58, .22, 'roof_dep')
-    a.box((-.07, -.3, .27), (.6, .14, .08), 'roof_dep', bevel=.004)                     # raised crusher house
-    windows(a, -.07, -.3, .58, .14, .22, 1, .07, 7, ('front',), 'glassb')
-    for bay in range(2): roller_door(a, -.32 + bay * .25, .12, .16, .15)
-    for k in range(3):                                                                   # silo battery
+    cx, cy, w, d, eave, ridge = -.07, -.17, .76, .58, EAVE_2ST, .31
+    a.box((cx, cy, .015), (w + .02, d + .02, .03), 'concrete2', bevel=.004)
+    a.box((cx, cy, eave / 2), (w, d, eave), 'siding', bevel=.008)
+    for k in range(9): a.box((cx - w / 2 + .04 + k * .085, cy + d / 2 + .003, eave / 2), (.01, .006, eave), 'sidingd', bevel=0, role='detail')
+    gable_x(a, cx - w / 2, cx + w / 2, cy, d, eave, ridge, 'roof_dep', oh=.014)
+    for x in (-.30, -.10, .10): a.box((x, cy, ridge + .008), (.06, .035, .022), 'sidingd', bevel=.002)   # ridge ventilators
+    side_windows(a, cx, cy, w, d, .1, 1, .12, 4, ('left',), 'glassb')
+    for bay in range(2): roller_door(a, -.32 + bay * .25, cy + d / 2, .18, .17)
+    # the crusher house: a taller block rising out of the back of the hall
+    a.box((-.32, -.36, .21), (.2, .17, .42), 'sidingd', bevel=.006)
+    parapet_roof(a, -.32, -.36, .2, .17, .42, 'roof_dep')
+    a.box((-.32, -.272, .37), (.16, .006, .05), 'glassb', bevel=0)
+    a.box((-.22 - .003, -.36, .37), (.006, .12, .05), 'glassb', bevel=0)
+    hvac(a, -.35, -.39, .43)
+    # silo battery with its gallery
+    for k in range(3):
         y = -.47 + k * .16
-        silo(a, .40, y, .052, .44, 'concrete3', .05)
-        a.band(.40, y, .056, .30, .035, 14, 0., .35, accent=True)
-    a.box((.40, -.31, .5), (.06, .4, .02), 'steel', bevel=.002)
-    # base-art 2026-12-13: a bermed ammunition bunker (rear left): a grassed earth mound over a concrete magazine, its
-    # portal with a blast door and wing walls facing the yard, a vent stack and a lightning mast
-    a.prism([(-.49, -.55), (-.29, -.55), (-.29, -.35), (-.49, -.35)], 'z', 0, .12, 'earth', bevel=.02, inset=(.55, .55))
-    a.prism([(-.47, -.53), (-.31, -.53), (-.31, -.37), (-.47, -.37)], 'z', .1, .125, 'grass', bevel=.01, inset=(.5, .5))
-    a.box((-.39, -.35, .05), (.1, .03, .1), 'concrete', bevel=.004)
-    a.box((-.39, -.334, .042), (.06, .006, .07), 'door', bevel=0)
-    for s_ in (-1, 1): a.obox(-.39 + s_ * .065, -.33, 0, .07, .012, .05, s_ * .5, 'concrete2', bevel=.002)
-    a.cyl((-.42, -.45, .1), 'z', .01, .01, .07, 'steel', segs=8, bevel=0)
-    a.beam((-.33, -.48, .1), (-.33, -.48, .32), .003, 'steel', segs=4)
-    # hopper tower over the truck bay (front right)
+        silo(a, .40, y, .05, .38, 'concrete3', .05)
+        a.band(.40, y, .054, .26, .03, 14, 0., .35, accent=True)
+    a.box((.40, -.31, .445), (.06, .4, .02), 'steel', bevel=.002)
+    for k in range(3): a.beam((.40, -.47 + k * .16, .43), (.40, -.47 + k * .16, .445), .01, 'steel', segs=6)
+    # ore in: a ground hopper with a grizzly, its conveyor into the hall's front wall
+    a.prism([(-.36, .28), (-.26, .28), (-.26, .38), (-.36, .38)], 'z', 0, .06, 'rust', bevel=.003, inset=(1.2, 1.2))
+    for k in range(4): a.box((-.31, .29 + k * .028, .062), (.1, .004, .004), 'steel', bevel=0)
+    conveyor(a, (-.31, .29, .055), (-.31, .135, .17), 1)
+    a.box((-.31, .124, .17), (.06, .008, .05), 'interior', bevel=0, role='detail')
+    # gallery conveyors: crusher house -> silos -> loadout bin
+    conveyor(a, (-.22, -.34, .40), (.37, -.31, .455), 2)
+    conveyor(a, (.40, -.11, .455), (.39, .12, .36), 1)
+    # truck loadout tower (front right) with a cargo truck under the chute
     for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
         a.beam((.39 + sx * .09, .2 + sy * .1, 0), (.39 + sx * .09, .2 + sy * .1, .34), .008, 'steel', segs=6)
-    a.prism([(.31, .11), (.47, .11), (.47, .29), (.31, .29)], 'z', .2, .34, 'rust', bevel=.004, inset=(1, 1))
-    a.prism([(.37, .18), (.41, .18), (.41, .22), (.37, .22)], 'z', .12, .2, 'rust', bevel=0, inset=(3.5, 3.5))
+    a.prism([(.31, .11), (.47, .11), (.47, .29), (.31, .29)], 'z', .22, .34, 'rust', bevel=.004, inset=(1, 1))
+    a.prism([(.37, .18), (.41, .18), (.41, .22), (.37, .22)], 'z', .16, .22, 'rust', bevel=0, inset=(3.5, 3.5))
     a.box((.39, .2, .35), (.18, .2, .014), 'roof_dep', bevel=.002)
-    # conveyors: ground hopper -> crusher house -> silos -> hopper tower
-    a.prism([(-.36, .30), (-.26, .30), (-.26, .40), (-.36, .40)], 'z', 0, .07, 'rust', bevel=.003, inset=(1.2, 1.2))
-    conveyor(a, (-.31, .33, .07), (-.25, -.23, .31), 2)
-    conveyor(a, (.2, -.3, .31), (.4, -.31, .51), 1)
-    conveyor(a, (.4, -.11, .5), (.39, .12, .35), 1)
-    # base-art 2026-12-13: the fuel farm: two horizontal tanks on saddles inside a low bund wall, pipework, a fill stand,
-    # stained ground; one ore heap left by the hopper
-    a.box((.03, .37, .015), (.30, .16, .004), 'concrete2', bevel=0, role='ground')
-    for (x0, y0, x1, y1) in ((-.12, .29, .18, .30), (-.12, .44, .18, .45), (-.12, .29, -.11, .45), (.17, .29, .18, .45)):
+    cargo_truck(a, .39, .2, 0., k=1.5)
+    # fuel farm: two horizontal tanks on saddles in a low bund, a fill stand; an ore heap by the hopper
+    a.box((.03, .36, .015), (.30, .15, .004), 'concrete2', bevel=0, role='ground')
+    for (x0, y0, x1, y1) in ((-.12, .285, .18, .295), (-.12, .425, .18, .435), (-.12, .285, -.11, .435), (.17, .285, .18, .435)):
         a.box(((x0 + x1) / 2, (y0 + y1) / 2, .02), (x1 - x0 + .002, y1 - y0 + .002, .04), 'concrete', bevel=.002)
-    for y in (.33, .405):
+    for y in (.325, .395):
         for x in (-.05, .1): a.box((x, y, .02), (.02, .05, .04), 'concrete2', bevel=.002)
         a.cyl((-.09, y, .055), 'x', .03, .03, .24, 'olive2', segs=14, bevel=.003)
         a.cyl((.03, y, .085), 'z', .008, .008, .01, 'dark', segs=8, bevel=0)
-        oil(a, .02, y + .02, .08, .03, .2)
-    a.beam((.15, .33, .05), (.15, .405, .05), .004, 'steel', segs=4)
-    a.beam((.15, .37, .05), (.24, .37, .05), .004, 'steel', segs=4)
-    a.box((.25, .37, .05), (.03, .03, .1), 'hazard', bevel=.003)
-    a.cyl((-.2, .36, .005), 'z', .08, .01, .06, 'ore', segs=12, bevel=0)
+    a.beam((.15, .325, .05), (.15, .395, .05), .004, 'steel', segs=4)
+    a.box((.22, .36, .05), (.03, .03, .1), 'hazard', bevel=.003)
+    a.cyl((-.44, .3, .005), 'z', .07, .01, .07, 'ore', segs=12, bevel=0)
+    a.cyl((-.42, -.5, .005), 'z', .07, .01, .06, 'coal', segs=12, bevel=0)                 # spill heap behind the crusher
     a.wall(-.07, -.17, .78, .59); a.wall(.39, .2, .22, .26); a.wall(.4, -.31, .1, .44); a.wall(-.39, -.45, .2, .2)
-    for bay in range(2): a.mark(-.32 + bay * .25, .13, .19, .03, .02, .015)
-    emblem(a, -.1, -.04, .233, .2)
+    for bay in range(2): a.mark(-.32 + bay * .25, cy + d / 2 + .01, .21, .03, .02, .015)
+    slope = (ridge - eave) / (d / 2 + .014)
+    emblem(a, .1, cy + d / 4, ridge - slope * d / 4, .16, -math.atan(slope))
     return finish(a)
 
 def lab():
@@ -884,18 +965,19 @@ exec(compile(open(os.path.join(HERE, 'build_defense_bodies.py'), encoding='utf8'
 # ================================================================== base-art 2026-12-13: yard clutter vignettes
 # Drawn by CityRenderer.BasePresentation in the gaps between a held base's sockets (no collision walls, no team marks).
 # Frame as the facilities: +Y faces the headquarters; each fits about 0.40 x 0.30.
-def cargo_truck(a, x, y, yaw, key='olive2', canvas='camonet'):
+def cargo_truck(a, x, y, yaw, key='olive2', canvas='camonet', k=1.):
+    """A canvas-backed cargo truck; k = 1.5 matches the in-game cargo truck (about .16 x .25 map units)."""
     s, c = math.sin(yaw), math.cos(yaw)
-    def P(u, v): return (x + u * c + v * s, y - u * s + v * c)
-    px, py = P(0, 0); a.obox(px, py, .012, .022, .05, .16, yaw, 'dark', bevel=0)              # chassis
-    px, py = P(0, .055); a.obox(px, py, .02, .055, .052, .045, yaw, key, bevel=.004)           # cab
-    px, py = P(0, .077); a.obox(px, py, .04, .053, .046, .004, yaw, 'glassb', bevel=0)         # screen
-    px, py = P(0, -.025); a.obox(px, py, .022, .032, .056, .11, yaw, key, bevel=.002)          # bed
-    px, py = P(0, -.025); a.obox(px, py, .032, .066, .054, .108, yaw, canvas, bevel=.008)      # canvas tilt
+    def P(u, v): return (x + (u * c + v * s) * k, y + (-u * s + v * c) * k)
+    px, py = P(0, 0); a.obox(px, py, .012 * k, .022 * k, .05 * k, .16 * k, yaw, 'dark', bevel=0)              # chassis
+    px, py = P(0, .055); a.obox(px, py, .02 * k, .055 * k, .052 * k, .045 * k, yaw, key, bevel=.004)           # cab
+    px, py = P(0, .077); a.obox(px, py, .04 * k, .053 * k, .046 * k, .004 * k, yaw, 'glassb', bevel=0)         # screen
+    px, py = P(0, -.025); a.obox(px, py, .022 * k, .032 * k, .056 * k, .11 * k, yaw, key, bevel=.002)          # bed
+    px, py = P(0, -.025); a.obox(px, py, .032 * k, .066 * k, .054 * k, .108 * k, yaw, canvas, bevel=.008)      # canvas tilt
     for v in (.055, -.01, -.06):
         for u in (-1, 1):
             px, py = P(u * .026, v)
-            a.cyl((px - c * .004 * u, py + s * .004 * u, .012), (c, -s, 0), .012, .012, .009, 'rubber', segs=8, bevel=0)
+            a.cyl((px - c * .004 * u * k, py + s * .004 * u * k, .012 * k), (c, -s, 0), .012 * k, .012 * k, .009 * k, 'rubber', segs=8, bevel=0)
 
 def pallet_stack(a, x, y, n=2, key='crate', tarp=False):
     a.box((x, y, .004), (.06, .06, .008), 'timber', bevel=0)
@@ -910,10 +992,11 @@ def light_mast(a, x, y, h=.3):
 def yard_motorpool():
     a = Rec('Bld_yard_motorpool', 'yard_motorpool')
     a.box((0, 0, .006), (.42, .30, .004), 'concrete2', bevel=0, role='ground')
-    for (x, yaw) in ((-.12, .05), (-.01, -.04)): cargo_truck(a, x, -.02, yaw)
-    jeep(a, .13, .02, .3)
-    camo_net(a, -.065, -.03, .26, .2, .095)
-    for (x, y, w, d, g) in ((-.12, .05, .05, .03, .3), (0, .06, .04, .03, 1.), (.13, .08, .04, .02, .2), (.05, -.1, .06, .03, .6)): oil(a, x, y, w, d, g)
+    # R43: the trucks and the scout car at the size the game draws the real units (they were 60 % of it)
+    for (x, yaw) in ((-.13, .04), (-.01, -.03)): cargo_truck(a, x, -.01, yaw, k=1.5)
+    jeep(a, .14, .03, .3, k=1.6)
+    camo_net(a, -.07, -.02, .28, .26, .13)
+    for (x, y, w, d, g) in ((-.13, .08, .05, .03, .3), (0, .09, .04, .03, 1.), (.14, .1, .04, .02, .2), (.06, -.11, .06, .03, .6)): oil(a, x, y, w, d, g)
     drums(a, .16, -.1, 4)
     a.box((.1, -.11, .015), (.03, .02, .03), 'olive2', bevel=.002)
     return finish(a)
@@ -944,8 +1027,125 @@ def yard_comms():
     return finish(a)
 
 # ================================================================== build
+# ================================================================== R43 (feedback 2026-12-18): base development dressing
+# The lots CityRenderer.BaseDevelopment grows outside a held base's foundation (decoration only: no collision, no team
+# colour). They were code boxes (user, decorative-issues.jpg: "flat grey crate boxes on a slab with blue rails, bare black
+# poles"); these are the same three themes modelled in the facilities' language at true scale. Frame: +Y faces the hub,
+# origin at the lot centre on the ground, each about .44 x .32 (the utility lot's pole line runs on to +Y .40).
+def utility_pole(a, x, y, h=.40, arm=.075, transformer=False):
+    """A wooden distribution pole: a slightly tapered post, a crossarm with three pin insulators, a brace."""
+    a.cyl((x, y, 0), 'z', .0065, .0048, h, 'timber', segs=8, bevel=0)
+    a.box((x, y, h - .02), (arm, .008, .008), 'timber', bevel=0)
+    for s in (-1, 1): a.beam((x + s * arm * .3, y, h - .024), (x, y, h - .06), .0018, 'steel', segs=4)
+    for k in (-1, 0, 1): a.cyl((x + k * arm * .42, y, h - .016), 'z', .0035, .0025, .012, 'concrete3', segs=6, bevel=0)
+    if transformer:
+        a.cyl((x, y - .014, h - .12), 'z', .014, .014, .035, 'sidingd', segs=10, bevel=0)
+        a.box((x, y - .006, h - .1), (.02, .006, .006), 'steel', bevel=0)
+
+def sag_wire(a, p0, p1, sag=.018, n=4):
+    """A conductor hanging between two insulators: a catenary-ish polyline of n thin beams."""
+    pts = []
+    for k in range(n + 1):
+        t = k / n
+        pts.append(tuple(p0[i] + (p1[i] - p0[i]) * t for i in range(3)))
+        pts[-1] = (pts[-1][0], pts[-1][1], pts[-1][2] - sag * 4 * t * (1 - t))
+    for k in range(n): a.beam(pts[k], pts[k + 1], .0011, 'dark', segs=3, role='detail')
+
+def chain_fence(a, pts, h=.075, step=.05, gate=None):
+    """Galvanised fence along a closed or open polyline: posts every `step`, three rails (top, mid, bottom wire);
+    gate = (segment index, t0, t1) leaves an opening."""
+    for i in range(len(pts) - 1):
+        (x0, y0), (x1, y1) = pts[i], pts[i + 1]
+        L = math.hypot(x1 - x0, y1 - y0); n = max(1, int(round(L / step)))
+        spans = [(0., 1.)]
+        if gate and gate[0] == i: spans = [(0., gate[1]), (gate[2], 1.)]
+        for (t0, t1) in spans:
+            for z in (.012, h * .55, h):
+                a.beam((x0 + (x1 - x0) * t0, y0 + (y1 - y0) * t0, z), (x0 + (x1 - x0) * t1, y0 + (y1 - y0) * t1, z), .0011, 'steel', segs=3, role='detail')
+            for k in range(n + 1):
+                t = k / n
+                if t < t0 - 1e-6 or t > t1 + 1e-6: continue
+                a.cyl((x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, 0), 'z', .0022, .0022, h + .006, 'steel', segs=5, bevel=0)
+
+def pad_transformer(a, x, y):
+    """A pad-mounted distribution transformer (about 2.5 x 2 x 2.2 m): tank, radiator fins both sides, three bushings,
+    a conservator drum on top, on a concrete plinth."""
+    a.box((x, y, .006), (.09, .075, .012), 'concrete2', bevel=.002)
+    a.box((x, y, .048), (.06, .045, .075), 'sidingd', bevel=.004)
+    for s in (-1, 1):
+        for j in range(4): a.box((x + s * .036, y - .015 + j * .01, .044), (.012, .003, .06), 'dark', bevel=0)
+    for j in (-1, 0, 1): a.cyl((x + j * .016, y + .008, .086), 'z', .0045, .003, .026, 'concrete3', segs=6, bevel=0)
+    a.cyl((x - .03, y - .014, .096), 'x', .011, .011, .06, 'sidingd', segs=10, bevel=0)
+
+def decor_utility():
+    t = 'decor_utility'; a = Rec('Bld_' + t, t)
+    a.box((0, -.01, .006), (.32, .26, .004), 'concrete2', bevel=0, role='ground')
+    a.box((0, -.01, .0085), (.28, .22, .002), 'earth', bevel=0, role='ground')
+    for x in (-.065, .065): pad_transformer(a, x, -.04)
+    # the switch kiosk: block walls, a flat roof, louvres and a steel door
+    a.box((-.095, .055, .05), (.07, .055, .1), 'concrete', bevel=.003)
+    a.box((-.095, .055, .103), (.08, .065, .008), 'roof_tar', bevel=.002)
+    a.box((-.095, .0835, .045), (.028, .004, .075), 'door', bevel=0)
+    a.box((-.13 - .002, .055, .07), (.004, .03, .02), 'grille', bevel=0)
+    # the outgoing feeder: a gantry pole inside the yard, then a pole line toward the hub
+    utility_pole(a, .09, .07, .36)
+    poles = [(.09, .07, .36), (.07, .23, .40, True), (.05, .40, .40)]
+    for p in poles[1:]: utility_pole(a, p[0], p[1], p[2], transformer=len(p) > 3)
+    for i in range(len(poles) - 1):
+        (x0, y0, h0), (x1, y1, h1) = poles[i][:3], poles[i + 1][:3]
+        for k in (-1, 0, 1):
+            sag_wire(a, (x0 + k * .075 * .42, y0, h0 - .012), (x1 + k * .075 * .42, y1, h1 - .012))
+    # the fence, a gate on the hub side, a warning plate, drums and a cable drum
+    chain_fence(a, [(-.14, -.12), (.14, -.12), (.14, .10), (-.14, .10), (-.14, -.12)], gate=(2, .05, .3))
+    a.box((.0, .102, .05), (.03, .003, .02), 'hazard', bevel=0)
+    drums(a, .1, -.1, 2)
+    a.cyl((.115, .03, .025), 'x', .025, .025, .02, 'timber', segs=12, bevel=0)
+    return finish(a)
+
+def decor_yard():
+    t = 'decor_yard'; a = Rec('Bld_' + t, t)
+    a.box((0, 0, .006), (.42, .30, .004), 'earth', bevel=0, role='ground')
+    a.box((-.06, .02, .008), (.24, .18, .003), 'concrete2', bevel=0, role='ground')
+    # a corrugated store shed (one storey), its roller door to the hub
+    a.box((-.06, .02, .06), (.2, .14, .12), 'siding', bevel=.004)
+    gable_x(a, -.16, .04, .02, .14, .12, .155, 'roofm', oh=.012)
+    roller_door(a, -.08, .09, .08, .085)
+    a.box((.0, .091, .05), (.022, .004, .07), 'door', bevel=0)
+    # two horizontal fuel tanks on saddles, a fill stand
+    for y in (-.06, .01):
+        for x in (.1, .18): a.box((x, y, .012), (.012, .04, .024), 'concrete2', bevel=.001)
+        a.cyl((.075, y, .045), 'x', .028, .028, .13, 'white', segs=14, bevel=.003)
+    a.box((.18, .08, .03), (.03, .025, .06), 'hazard', bevel=.002)
+    pallet_stack(a, -.15, -.1, 2, 'crate', True); pallet_stack(a, -.08, -.11, 1, 'olive2')
+    drums(a, .02, -.12, 4)
+    light_mast(a, .19, -.12, .28)
+    oil(a, .12, .07, .06, .03, .3)
+    return finish(a)
+
+def decor_camp():
+    t = 'decor_camp'; a = Rec('Bld_' + t, t)
+    a.box((0, 0, .006), (.42, .30, .004), 'earth', bevel=0, role='ground')
+    # two squad tents (about 5 x 3 m, ridge 2.3 m) with walls, guy lines and pegs
+    for x in (-.14, -.03):
+        y0, y1, w, h = -.08, .1, .1, .09
+        a.prism([(x - w / 2, .0), (x + w / 2, .0), (x + w / 2, .04), (x, h), (x - w / 2, .04)], 'y', y0, y1, 'camonet', bevel=0)
+        a.box((x, y1 + .002, .03), (.03, .004, .05), 'dark', bevel=0)
+        for s in (-1, 1):
+            for yy in (y0 + .02, (y0 + y1) / 2, y1 - .02):
+                a.beam((x + s * w / 2, yy, .04), (x + s * (w / 2 + .03), yy, 0), .0008, 'timber', segs=3, role='detail')
+    # a timber hut with a sheet roof, a water bowser, a fire pit, crates
+    a.box((.12, -.07, .045), (.12, .09, .09), 'timber', bevel=.003)
+    gable_x(a, .06, .18, -.07, .09, .09, .12, 'roofm', oh=.01)
+    a.box((.12, -.024, .04), (.025, .004, .065), 'door', bevel=0)
+    a.cyl((.14, .08, .03), 'x', .025, .025, .08, 'olive2', segs=12, bevel=.002)
+    for s in (-1, 1): a.cyl((.14 + s * .03, .08, .012), 'y', .012, .012, .01, 'rubber', segs=8, bevel=0)
+    a.cyl((.04, .1, .004), 'z', .02, .02, .006, 'coal', segs=10, bevel=0)
+    crates(a, .1, .02, 2)
+    return finish(a)
+
 makers = [lambda: headquarters(1), lambda: headquarters(2), lambda: headquarters(3), barracks, vehicle_works, heavy_weapons,
           airfield, generator, processor, lab, missile_silo, yard_motorpool, yard_supply, yard_comms,
+          decor_utility, decor_yard, decor_camp,
           d_barricade, d_guard_post, d_bunker, d_at, d_aa, d_mg, d_fort, lambda: d_fort(2), lambda: d_fort(3), d_sensor, d_artillery, d_repair]
 for m in makers: m()
 recs = [r for r in BUILT if not ONLY or r.name in ONLY or r.t in ONLY]

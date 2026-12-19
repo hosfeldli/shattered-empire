@@ -147,9 +147,9 @@ namespace SE.Runtime.Cities
                     if (tower) WaterTower(c, 0, 0, lotSeed);
                     else switch (theme)
                     {
-                        case DecorTheme.Industrial: DecorYard(c, lotSeed, memory); break;
-                        case DecorTheme.Utility: DecorUtility(c, lotSeed, memory); break;
-                        case DecorTheme.Camp: DecorCamp(c, lotSeed, memory); break;
+                        case DecorTheme.Industrial: if (!DecorModel(c, "decor_yard", memory)) DecorYard(c, lotSeed, memory); break;
+                        case DecorTheme.Utility: if (!DecorModel(c, "decor_utility", memory)) DecorUtility(c, lotSeed, memory); break;
+                        case DecorTheme.Camp: if (!DecorModel(c, "decor_camp", memory)) DecorCamp(c, lotSeed, memory); break;
                     }
                     DecorGreenery(c, lotSeed, size, origin, foundation);
                     styleSeed = keepStyle;
@@ -180,6 +180,19 @@ namespace SE.Runtime.Cities
                 lo = math.min(lo, h); hi = math.max(hi, h);
             }
             return hi - lo < .10f;
+        }
+
+        /// <summary>
+        /// Feedback 2026-12-18 (R43, decorative-issues.jpg): the lot as its Blender vignette (tools/blender/build_buildings.py
+        /// decor_yard / decor_utility / decor_camp: a corrugated store and fuel tanks; pad transformers, a switch kiosk, a
+        /// galvanised fence and a pole line with crossarms and sagging conductors; squad tents and a hut), at true scale and
+        /// in the facilities' style. Same frame as the code recipes (+Y toward the hub). False if the model is missing.
+        /// </summary>
+        bool DecorModel(in Ctx c, string key, float memory)
+        {
+            if (!HasStaged(key)) return false;
+            PutStaged(key, 0, new float3(c.X, c.GroundY, c.Z), c.Yaw, new float3(1), new float3(memory));
+            return true;
         }
 
         /// <summary>A service yard: a shed, fuel tanks on a slab, stacked crates and drums on gravel.</summary>
@@ -240,17 +253,19 @@ namespace SE.Runtime.Cities
             for (int k = 0; k < trees; k++)
             {
                 float a = Hash(seed, 51 + k) * 2 * math.PI;
-                float lx = math.sin(a) * (size + .06f), lz = math.cos(a) * (size + .06f);
+                float lx = math.sin(a) * (size + .12f), lz = math.cos(a) * (size + .12f);
                 math.sincos(c.Yaw, out float sn, out float cs);
                 var at = new float2(c.X + lx * cs + lz * sn, c.Z - lx * sn + lz * cs);
-                if (math.distance(at, origin) < foundation + .16f || RoadCurve.RoadDistance(world, at, out _, out _) < .1f || OverWater(at)) continue;
+                if (math.distance(at, origin) < foundation + .24f || RoadCurve.RoadDistance(world, at, out _, out _) < .2f || OverWater(at)) continue;
                 bool blocked = false;
-                foreach (var o in decorObstacles) if (math.distancesq(at, o.xy) < (o.z + .1f) * (o.z + .1f)) { blocked = true; break; }
+                foreach (var o in decorObstacles) if (math.distancesq(at, o.xy) < (o.z + .18f) * (o.z + .18f)) { blocked = true; break; }
                 if (blocked) continue;
                 bool shrub = Hash(seed, 60 + k) < .4f;
-                float s = shrub ? .09f + Hash(seed, 70 + k) * .03f : .15f + Hash(seed, 70 + k) * .06f;
+                // R43: trees at the forest's scale (ChunkMeshJob draws the same broadleaf at .38-.61, 9-15 m); they were
+                // .15-.21 (4-5 m), a toy tree beside the facilities
+                float s = shrub ? .11f + Hash(seed, 70 + k) * .04f : .34f + Hash(seed, 70 + k) * .10f;
                 var leaf = math.lerp(new float3(.40f, .49f, .34f), new float3(.47f, .52f, .36f), Hash(seed, 80 + k));
-                Module(c, Part.Tree, lx, lz, new float3(s, s * (shrub ? .8f : 1.35f), s), leaf, Hash(seed, 90 + k) * 6f);
+                Module(c, Part.Tree, lx, lz, new float3(s, s * (shrub ? .8f : 1.1f), s), leaf, Hash(seed, 90 + k) * 6f);
             }
         }
 
