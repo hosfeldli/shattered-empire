@@ -101,8 +101,8 @@ Materials, or two troopers at level I.
   burn packs and set the ground alight while the rest keep their rifles. Grenades I–III adds more and heavier throws.
 - The Flame Squad is gone: train Rifle Squads with Flamethrowers instead. Saved games turn existing Flame Squads into
   Rifle Squads with flame troopers.
-- Engineers now have four upgrade lines at the headquarters: Armoured Vests, Utility Car, Power Tools and Camouflage
-  Smocks. Each level needs the base at that tier.
+- Engineers now have four upgrade lines at the headquarters: Armoured Vests, Field Fortification, Power Tools and
+  Camouflage Smocks. Each level needs the base at that tier.
 
 ### Blight
 - Flame troopers inside Rifle Squads now hold Blight packs at close range, and the fires they leave still keep the
@@ -120,6 +120,18 @@ Materials, or two troopers at level I.
 - The selection panel shows each unit's four upgrade lines as tiles with level pips beside the unit, so a building
   reads as a 4×4 grid. On the wheel, a unit's upgrades open as one ring.
 - The headquarters panel lists Militia, Scout Buggy, Engineers and the Centre Turret, each with its upgrades on the left.
+
+### Decisions (2026-12-19)
+- Engineers no longer drive: the Utility Car upgrade is gone. Its slot is now Field Fortification: faster trench
+  digging, repairs at full speed under fire, and quicker field defences and new bases at level III.
+- Power Tools now also speed up trench digging, as their description always said.
+- Every AI is the Adaptive AI. The old difficulty names (Relaxed, Standard, Hard, Expert, Brutal) are gone from the
+  lobby and are refused when creating a match. Old saves load with Adaptive AIs and no bonuses.
+- Fire bites harder: troops in burning forest lose 3.5% of their health a second (was 2.5%) and move at half speed.
+  Fire on its own still never takes a unit below 20% health.
+- Burning ground is now a real wall against the Mire: the tar recoils from a fire line, the front pressing into the
+  flames burns away, and only a towering pile can climb over. The wall lasts as long as the fire.
+- Burnt forest grows back 6 minutes sooner: ash, scrub, young trees and full forest again in about 30 minutes.
 
 ## Decisions (2026-12-19)
 
@@ -183,17 +195,3 @@ The user's answers to four open questions, implemented on `fb/upgrades`.
 - Client: no change needed. The terrain draws the stage the server sends (`bn` rows → `TerrainRenderer.SetGrowth`,
   `ChunkMeshJob` gStage 1–3); it keeps no stage timers of its own (`EffectsRenderer.RecoveryScale` covers craters,
   wrecks, rubble and tracks, not regrowth). `fire.md` (the fire lane's file) still quotes 36 min: superseded by this.
-
-## Release notes
-
-### Decisions (2026-12-19)
-- Engineers no longer drive: the Utility Car upgrade is gone. Its slot is now Field Fortification: faster trench
-  digging, repairs at full speed under fire, and quicker field defences and new bases at level III.
-- Power Tools now also speed up trench digging, as their description always said.
-- Every AI is the Adaptive AI. The old difficulty names (Relaxed, Standard, Hard, Expert, Brutal) are gone from the
-  lobby and are refused when creating a match. Old saves load with Adaptive AIs and no bonuses.
-- Fire bites harder: troops in burning forest lose 3.5% of their health a second (was 2.5%) and move at half speed.
-  Fire on its own still never takes a unit below 20% health.
-- Burning ground is now a real wall against the Mire: the tar recoils from a fire line, the front pressing into the
-  flames burns away, and only a towering pile can climb over. The wall lasts as long as the fire.
-- Burnt forest grows back 6 minutes sooner: ash, scrub, young trees and full forest again in about 30 minutes.
