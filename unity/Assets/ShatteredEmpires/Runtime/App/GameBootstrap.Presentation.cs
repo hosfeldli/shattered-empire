@@ -33,6 +33,8 @@ namespace SE.Runtime.App
             // gun truck: the roof-ring HMG muzzle (ring (0, .447, -.06) + gun (0, .145, .33) in model units, x WorldScale.Vehicle,
             // above the .06 event lift); the mount turns onto the target, so the muzzle leads along the line of fire
             if (type == "armored_car") return source + dir * .065f + new float3(0, .08f, 0);
+            // technical (2026-12-19): the bed HMG (post foot (0, .15, -.27) + gun .225 up, muzzle .265 ahead) x .235, above the lift
+            if (type == "technical") return source + dir * .062f + new float3(0, .03f, 0);
             // missile battery (2026-11-19): from the muzzles of its raised launch pod (UnitRenderer.Launcher.cs), measured
             // from the unit's ground point (the launch event point carries a .08 lift)
             if (type == "missile_battery" && units != null && units.TryLauncherTip(session.Units, id, out var tip)) return source - new float3(0, .08f, 0) + tip;

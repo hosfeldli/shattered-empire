@@ -30,7 +30,9 @@ namespace SE.Runtime.Cities
             BrStoneBay, BrStoneBayD, BrStoneRail, BrStoneRailD, BrStonePier, BrStoneAbut, BrStoneFallen,
             BrSteelBay, BrSteelBayD, BrSteelRail, BrSteelRailD, BrSteelPier, BrConcAbut, BrSteelFallen,
             BrTimberBay, BrTimberBayD, BrTimberRail, BrTimberRailD, BrTimberPier, BrTimberAbut, BrTimberFallen,
-            BrTrussBay, BrTrussBayD, BrSteelCap, Count }
+            BrTrussBay, BrTrussBayD, BrSteelCap,
+            // 2026-12-19: the leaf-card shrub (MeshKit.Shrub, tools/blender/build_shrubs.py), its mesh appended after the bridge kit
+            Shrub, Count }
 
         sealed class Cell
         {
@@ -288,6 +290,7 @@ namespace SE.Runtime.Cities
                 ModelLibrary.Or("RubbleMound_A_M", MeshKit.CollapsedBlock), ModelLibrary.Or("RubbleMound_C_M", MeshKit.CollapsedBlock), ModelLibrary.Or("RuinHall_A_M", MeshKit.RuinShell) };
             // roads art 2026-12-13: the bridge kit after the town kit (Part.BrStoneBay onward)
             { var kit = BridgeMeshes(); int at = meshes.Length; System.Array.Resize(ref meshes, at + kit.Length); kit.CopyTo(meshes, at); }
+            { int at = meshes.Length; System.Array.Resize(ref meshes, at + 1); meshes[at] = MeshKit.Shrub; }   // Part.Shrub (2026-12-19)
             for (int i = 0; i < cell.Batches.Length; i++)
             {
                 SurfaceKind material = (Part)i switch
@@ -301,7 +304,7 @@ namespace SE.Runtime.Cities
                     Part.Roof => SurfaceKind.RoofTile,
                     _ => SurfaceKind.Plain
                 };
-                var batch = new InstanceBatch(meshes[i], (Part)i == Part.Tree ? RenderResources.TreeFoliage : RenderResources.Surface(material), i >= (int)Part.Concrete ? 24 : 64) { Sink = CitySink };
+                var batch = new InstanceBatch(meshes[i], (Part)i is Part.Tree or Part.Shrub ? RenderResources.TreeFoliage : RenderResources.Surface(material), i >= (int)Part.Concrete ? 24 : 64) { Sink = CitySink };
                 if (preview) batch.Shadows = UnityEngine.Rendering.ShadowCastingMode.Off;
                 cell.Batches[i] = batch;
             }
@@ -865,7 +868,7 @@ namespace SE.Runtime.Cities
                     part == Part.Asphalt ? SurfaceKind.Asphalt : SurfaceKind.Concrete);
                 return;
             }
-            float y = part == Part.Tree ? Ground(x, z) : c.FixedGround ? c.GroundY : Mathf.Min(Ground(x, z), Mathf.Min(Ground(x + size.x * 0.4f, z), Ground(x, z + size.z * 0.4f))) - 0.02f;
+            float y = part is Part.Tree or Part.Shrub ? Ground(x, z) : c.FixedGround ? c.GroundY : Mathf.Min(Ground(x, z), Mathf.Min(Ground(x + size.x * 0.4f, z), Ground(x, z + size.z * 0.4f))) - 0.02f;
             RecordFootprint(part, x, z, size, c.Yaw + yawOffset, lift);
             Put(part, new float3(x, y + lift, z), c.Yaw + yawOffset, size, color * c.Tint, emission);
         }

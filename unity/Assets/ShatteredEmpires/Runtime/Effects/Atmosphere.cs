@@ -336,7 +336,7 @@ namespace SE.Runtime.Effects
             cloudDrift += new Vector2(windU.x, windU.z) * (dt * .02f);
             if (cloudDrift.sqrMagnitude > 1e6f) cloudDrift = Vector2.zero;
             // w (R2): the biome's floor of drifting fair-weather cloud, so low cloud shadows cross the land even in clear weather
-            Shader.SetGlobalVector(CloudsId, new Vector4(Mathf.Clamp01(Cloud), cloudDrift.x, cloudDrift.y, biomeGrade ? BCloudFloor[look] * Mathf.Clamp01(VisualIntensity) : 0f));
+            Shader.SetGlobalVector(CloudsId, new Vector4(Mathf.Clamp01(Cloud), cloudDrift.x, cloudDrift.y, biomeGrade && UltraPreset ? BCloudFloor[look] * Mathf.Clamp01(VisualIntensity) : 0f));   // 2026-12-19 perf: the clear-weather cloud deck (StormSky over most of the view) on Ultra only
             Shader.SetGlobalVector(WindId, new Vector4(windU.x, windU.z, math.length(WindMap), Gust));
             Shader.SetGlobalFloat(RainId, Rain);
             // regional wetness is in the ground field; the camera's rain wets everything only up close, where it is falling on the view

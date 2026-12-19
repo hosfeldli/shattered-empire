@@ -23,6 +23,7 @@ namespace SE.Runtime.Military
             Warthog, Bomber, Helicopter, ReconDrone, StrikeDrone,
             // split-turret LODs (motion pass 3, tools/blender/se_lod.py split_turret): hull and running gear, then turret and gun
             TankBase, TankTop, TankTrimBase, TankTrimTop, AutoBase, AutoTop, AutoTrimBase, AutoTrimTop, HowitzerBase, HowitzerTop, IfvBase, IfvTop,
+            Technical,   // 2026-12-19
             Count
         }
 
@@ -31,6 +32,7 @@ namespace SE.Runtime.Military
             "Tank", "TankTrim", "Autonomous", "AutoTrim", "Howitzer", "Ifv", "Carrier", "ArmoredCar", "CargoTruck", "RocketTruck", "AirDefense", "Scout", "FieldGun",
             "Warthog", "Bomber", "Helicopter", "ReconDrone", "StrikeDrone",
             "TankBase", "TankTop", "TankTrimBase", "TankTrimTop", "AutonomousBase", "AutonomousTop", "AutoTrimBase", "AutoTrimTop", "HowitzerBase", "HowitzerTop", "IfvBase", "IfvTop",
+            "Technical",
         };
 
         const int VLodCount = (int)VLod.Count;
@@ -83,7 +85,7 @@ namespace SE.Runtime.Military
         {
             Kind.Tank => "Tank", Kind.AutoTank => "Autonomous", Kind.SpGun => "Howitzer", Kind.Ifv => "Ifv", Kind.Apc => "Carrier",
             Kind.ArmoredCar => "ArmoredCar", Kind.Buggy => "Scout", Kind.Truck => "CargoTruck", Kind.Launcher => "RocketTruck",
-            Kind.AirDefense => "AirDefense", Kind.FieldGun => "FieldGun", _ => null
+            Kind.AirDefense => "AirDefense", Kind.FieldGun => "FieldGun", Kind.Technical => "Technical", _ => null
         };
 
         // 0 unknown, 1 vertex-colour hull, 2 atlas hull (cached per kind; ModelLibrary decodes each model once)
@@ -163,6 +165,7 @@ namespace SE.Runtime.Military
                 case Kind.Apc: m = VLod.Carrier; break;
                 case Kind.ArmoredCar: m = VLod.ArmoredCar; break;
                 case Kind.Buggy: m = VLod.Scout; break;
+                case Kind.Technical: m = VLod.Technical; break;
                 case Kind.Truck: m = VLod.CargoTruck; break;
                 case Kind.Launcher:
                     // the pod is baked lowered: a battery setting up or deployed keeps the stand-in and its raised pod rig

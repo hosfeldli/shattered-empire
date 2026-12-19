@@ -579,9 +579,10 @@ export function airWire(u, own, game = null) {
  */
 export function flakBurst(game, shooter, target, point, weapon, hit) {
   const y = target?.isUnit && ACTION_UNITS[target.type]?.air ? Math.max(.3, target.altitude || 1.2) : 1.6;
-  const n = Math.max(3, Math.min(6, WEAPONS[weapon]?.burst || 4)), p = [];
+  // 2026-12-19 (user: "have it fire more airbursts to look cooler"): twice the shell bursts per volley (cosmetic only)
+  const n = Math.max(6, Math.min(10, (WEAPONS[weapon]?.burst || 4) * 2)), p = [];
   for (let k = 0; k < n; k++) {
-    const close = hit && k === 0, spread = close ? .1 : .48;
+    const close = hit && k === 0, spread = close ? .1 : .6;
     const r = (x) => Math.round((hash(game.tickN, shooter.id * 7 + k, x) - .5) * 2 * spread * 100) / 100;
     p.push(r(1), Math.round(r(2) * 50) / 100, r(3));
   }

@@ -63,14 +63,16 @@ const GEN_CHOICES = { dense: ['off', 'normal', 'thick'], season: ['summer', 'aut
 /**
  * Maps round 1: each biome's bias of the world's moisture and temperature fields (added after finishTerrain computes them;
  * moisture drives forest and marsh, temperature snow, tundra and desert). Temperate: no bias (today's worlds).
+ * Decision 2026-12-19 ("make sure world-gen is more dense"): `wood` is the moisture added inside woodland patches (procMaps,
+ * world.finishTerrain): broad clustered woods and copses, with the open ground between them left open (roads, bases, armour).
  */
 export const BIOME_CLIMATE = Object.freeze({
-  temperate: Object.freeze({ moist: 0, temp: 0 }),
-  arid: Object.freeze({ moist: -.14, temp: .12 }),   // R13: dry plains and patches of sand sea; start aprons stay plains (moist .30)
-  boreal: Object.freeze({ moist: .04, temp: -.25 }),   // R13: the open uplands behind the starts turn to tundra (snowfields)
-  wetland: Object.freeze({ moist: .16, temp: .02 }),
-  highland: Object.freeze({ moist: -.05, temp: -.1 }),
-  autumn: Object.freeze({ moist: .04, temp: -.05 }),   // R13: lots of trees (the user's "temperate with patches of autumn colour")
+  temperate: Object.freeze({ moist: 0, temp: 0, wood: .065 }),
+  arid: Object.freeze({ moist: -.15, temp: .12, wood: .035 }),   // R13: dry plains and patches of sand sea; start aprons stay plains (moist .30)
+  boreal: Object.freeze({ moist: .04, temp: -.25, wood: .05 }),   // R13: the open uplands behind the starts turn to tundra (snowfields)
+  wetland: Object.freeze({ moist: .16, temp: .02, wood: .04 }),
+  highland: Object.freeze({ moist: -.05, temp: -.1, wood: .05 }),
+  autumn: Object.freeze({ moist: .04, temp: -.05, wood: .045 }),   // R13: lots of trees (the user's "temperate with patches of autumn colour")
 });
 /** Ticket 4: the kinds of hand-placed points of interest. */
 export const POI_KINDS = Object.freeze(['city', 'supply', 'energy', 'radar', 'repair', 'defense', 'cache', 'power']);

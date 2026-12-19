@@ -111,7 +111,7 @@ test('the AI only fires when the expected damage is worth it', () => {
   assert.ok(dist(g.missiles[0].to, spot) <= 1);
 });
 
-test('the AI strikes battlefields, but a human player\'s cities only on Brutal', () => {
+test('the AI strikes battlefields, but never a human player\'s cities (2026-12-19: no Brutal exception)', () => {
   const { g } = setup(6);
   const ai = g.civs[1], human = g.civs[0], hcap = g.capital(human), acap = g.capital(ai);
   ai.techs.add('strategic_missiles'); ai.age = 4;
@@ -119,11 +119,10 @@ test('the AI strikes battlefields, but a human player\'s cities only on Brutal',
   const silo = g.placeBuilding(ai, 'missile_silo', st, true); silo.missiles = 1;
   ai.knownCities = new Map([[hcap.id, { owner: 0, tile: hcap.tile }]]);
   const brain = { g, civ: ai, missileAt: 0, cmd: (c) => g.command(1, c) };
-  ai.difficulty = 'hard'; aiMissiles(brain);
-  assert.equal(g.missiles.length, 0, 'below Brutal a human city is never a target');
-  ai.difficulty = 'brutal'; brain.missileAt = 0; aiMissiles(brain);
-  assert.equal(g.missiles.length, 1, 'on Brutal it is');
-  assert.ok(dist(g.missiles[0].to, hcap.tile) <= 1);
+  aiMissiles(brain);
+  assert.equal(g.missiles.length, 0, 'a human city is never a target');
+  ai.difficulty = 'brutal'; brain.missileAt = 0; aiMissiles(brain);   // a stale old key changes nothing
+  assert.equal(g.missiles.length, 0, 'not even with an old save\'s Brutal key');
 });
 
 test('an AI at war builds a missile silo once it has the technology and the means', () => {

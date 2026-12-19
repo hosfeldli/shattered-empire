@@ -34,7 +34,7 @@ The design below was approved on 2026-12-18 and is what the server runs: the tab
 | Heavy Weapons | Field Gun, SP Artillery, Mobile Air Defense, Support Truck | Four already. |
 | Airfield | Helicopter, Warthog (`fighter`), Recon Drone, Strike Bomber | Four already. |
 | Advanced Lab | One-way Drone, Autonomous Tank, Strike Swarm, Missile Battery | Four already. |
-| Headquarters | Militia, Scout Buggy (both also at outposts), the base's engineers (automatic, not trained) | **Proposal, implemented:** the headquarters' grid has four rows: Militia, Scout Buggy, Engineers and the Centre Turret. The engineers' three old upgrades (Armoured Vests, Utility Car, Power Tools) become four engineer lines of three levels, bought at the headquarters like any unit line (`unitUpgrade { unit: 'engineer', line }`) and applied to that base's engineers. The centre turret is a structure, not a unit: it keeps its own three levels (High-Explosive Shells, Airburst Fuze, Heavy Gun) in the fourth row. Militia and buggies trained at an outpost use the outpost's own lines. A fourth trainable HQ unit was not added (it would need a model, an AI role and balance work); if the user wants one, a cheap "technical" pickup is the natural fit. |
+| Headquarters | Militia, Scout Buggy, Technical (all three also at outposts: militia from tier 1, buggies and technicals from tier 2), the base's engineers (automatic, not trained) | **Proposal, implemented:** the headquarters' grid has four unit rows: Militia, Scout Buggy, Technical (added 2026-12-19, see below) and Engineers, then the Centre Turret's row (the centre turret on the right, the perimeter on the left). The engineers' three old upgrades (Armoured Vests, Utility Car, Power Tools) become four engineer lines (2026-12-19, the user's decision: the Utility Car line was removed, engineers never drive; Field Fortification replaces it) of three levels, bought at the headquarters like any unit line (`unitUpgrade { unit: 'engineer', line }`) and applied to that base's engineers. The centre turret is a structure, not a unit: it keeps its own three levels (High-Explosive Shells, Airburst Fuze, Heavy Gun) in its own row below the units. Units trained at an outpost use the outpost's own lines. The fourth trainable HQ unit proposed here, a cheap "technical" pickup, was approved and added on 2026-12-19 (its lines are below). |
 
 ## Data model
 
@@ -132,7 +132,7 @@ For each unit type it fields three or more of, at the building that made most of
 counters it needs (`needs`: the share of infantry, armour, aircraft and structures among the enemy units it has seen;
 the threats to its own units: small arms, anti-tank weapons, artillery, air defence; hidden units; the Blight, which
 weights flame and area fire highest) and buys the next level of the best line (a line already started counts 25% more
-per level, so it finishes lines). Engineers: vests, then power tools, then the car, then smocks, up to the base's tier.
+per level, so it finishes lines). Engineers: vests, then power tools, then field fortification, then smocks, up to the base's tier.
 
 # The lines
 
@@ -328,7 +328,7 @@ Generated from the live definitions (costs are materials/energy; "Mechanics" lis
 | 3 | **Warheads** (ammo) | Bunker buster: x1.3 against structures. | Cluster: blast x1.25, x1.25 against infantry. | Precision guidance: dead zone x0.6, +1 reach. | 155/95 · 265/155 · 405/240 | vs{bldg,inf} blast minRange range |
 | 4 | **Launcher Camouflage** (camo) | Hidden after 6 s still and silent. | Hidden after 4 s. | Hidden after 3 s; first salvo from hiding x1.25. | 155/95 · 265/155 · 405/240 | camo{delay,ambush} |
 
-## Headquarters (and outposts for militia and buggies)
+## Headquarters (and outposts for militia, buggies and technicals)
 
 ### Militia (`militia`, Tier 1, 40)
 
@@ -348,11 +348,40 @@ Generated from the live definitions (costs are materials/energy; "Mechanics" lis
 | 3 | **Recoilless Rifle** (atgm) | An anti-armour round at vehicles within 2.8 every 14 s. | 50 damage, reach 3, every 12 s. | 60 damage, reach 3.2, every 10 s. | 45/5 · 70/10 · 110/15 | atgm{damage,cooldown,range} |
 | 4 | **Smoke Launchers** (smoke) | Smoke when below 70% health (every 45 s). | At the first hit (below 90%), every 35 s. | A wide screen, every 25 s. | 45/5 · 70/10 · 110/15 | smoke{cooldown,seconds,wide,at} |
 
+### Technical (`technical`, Tier 1, 80/10)
+
+Added 2026-12-19 (user-approved follow-up to the R49 proposal): a civilian pickup with a machine gun on a pintle in the
+bed and its gunner standing behind it, trained at the headquarters and at outposts from tier 2. The cheap, fast, fragile
+harasser between the Scout Buggy and the Armored Car:
+
+| | Scout Buggy | **Technical** | Armored Car |
+|---|---|---|---|
+| Where, tier | HQ / outpost 2, I | HQ / outpost 2, I | Vehicle Works, II |
+| Cost, time | 85/10, 17 s | 80/10, 14 s | 110/25, 21 s |
+| Health, armour (front/side/rear/top) | 60, 1/1/1/1 | 100, 2/1/1/1 (rifles go through) | 150, 4/3/2/2 (rifles bounce) |
+| Speed, sight | 1.88, 8.8 | 1.75, 6.2 | 1.55, 7.2 |
+| Gun | MG atk 3, reach 1.6 | MG atk 8, reach 2.45, x1.3 against infantry | MG atk 12, reach 2.8 |
+| DPS against infantry / armour (before armour) | 3.1 / 3.1 | 10.7 / 8.3 | 12.4 / 12.4 |
+
+| # | Line (kit) | Level I | Level II | Level III | Cost I / II / III (materials/energy) | Mechanics |
+|---|---|---|---|---|---|---|
+| 1 | **Heavy Gun** (not drawn) | 12.7 mm armour-piercing belts: x1.4 against vehicles. | AA ring sight: also x2 against helicopters and drones. | Twin guns on the mount: reload x0.75. | 40/5 · 70/10 · 105/15 | vs{armour,air} rof |
+| 2 | **Grenade Launcher** (grenades) | One grenade every 8 s at infantry within 2.4 (blast 0.45). | Also into bunkers, garrisons and trenches; reach 2.6, every 7 s. | Two grenades a burst, blast 0.55, every 6 s. | 40/5 · 70/10 · 105/15 | grenade{damage,cooldown,radius,reach,n,cover} |
+| 3 | **Hit and Run** (not drawn) | Sprint x1.35 for 6 s when ordered to move (every 22 s). | Sprint x1.45 (every 16 s); forest pace x1.3. | Sprint x1.5 (every 12 s); hills pace x1.3 as well. | 40/5 · 70/10 · 105/15 | sprint{mult,seconds,cooldown} terr{forest,hills} |
+| 4 | **Improvised Armour** (armour) | Sandbagged bed and doors: small arms x0.75. | Gun shield and welded plates: small arms x0.6, blast x0.8. | Bar armour over the cab: rockets, launchers and missiles x0.75. | 40/5 · 70/10 · 105/15 | res{small,blast,rocket} |
+
+Prices follow the rule above (0.5 / 0.85 / 1.3 x 80/10, weight 1). The client draws the Grenade Launcher as a squat
+launcher on the cab roof (a second, shorter barrel from level III) and the Improvised Armour as sandbags along the bed
+(level I), door plates and a gun shield (II) and a bar cage over the cab (III). **AI:** a Raider-style Adaptive AI buys
+two technicals from minute 1.5 (one more per base after minute 10), Combined arms one from minute 4, a Turtler none; a
+lost one is replaced after 40 s (`actionAI.buildArmy`). Technicals lead the Adaptive AI's probes (`runProbe`), and a
+raiding AI with two or more forms a raid force from a 10-unit army (was 18; `actionAIOps.assignForces`).
+
 ### Engineer Team (`engineer`, Tier 1, 100/25)
 
 | # | Line (kit) | Level I | Level II | Level III | Cost I / II / III (materials/energy) | Mechanics |
 |---|---|---|---|---|---|---|
 | 1 | **Armoured Vests** (armour) | +60% health. | Steady: they stay on the job under fire (they fall back only below half health). | Blast inserts: blast x0.6. | 100/25 · 170/45 · 260/65 | hp steady res{blast} |
-| 2 | **Utility Car** (car) | They drive: pace x1.5 to every job. | Pace x1.8. | Armoured cars: pace x2.1, small arms x0.7. | 100/25 · 170/45 · 260/65 | speed res{small} |
+| 2 | **Field Fortification** (dig) | Trenches dug x1.5 faster. | Trenches x2; repairs keep full pace under fire. | Trenches x2.5; field defences and new bases go up x1.4 faster. | 100/25 · 170/45 · 260/65 | trench underFire fieldBuild |
 | 3 | **Power Tools** (tools) | Build, dig and repair x1.3. | x1.6. | x2. | 100/25 · 170/45 · 260/65 | build |
 | 4 | **Camouflage Smocks** (camo) | Hidden after 6 s still. | Hidden after 4 s. | Hidden after 2 s. | 100/25 · 170/45 · 260/65 | camo{delay} |

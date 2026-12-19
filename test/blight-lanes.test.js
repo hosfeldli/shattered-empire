@@ -84,58 +84,42 @@ for (const id of LANE_MAPS) {
   });
 }
 
-// the Mire (the default since 2026-12-18) and the legacy creature roster (rules.blightRoster 'legacy', until sign-off)
-for (const roster of ['mire', 'legacy']) {
-  test(`waves spawn only down the lanes: clear of every player, beyond the gates, following the lane to its gate (${roster})`, () => {
-    const g = make('hollow_vale', roster === 'legacy' ? { rules: { blightRoster: 'legacy' } } : {});
-    const h = g.horde, watch = spawnWatch(g);
-    assert.equal(!!h.legacy, roster === 'legacy');
-    const lanesUsed = new Map(), use = (wave, lane) => lanesUsed.set(wave, (lanesUsed.get(wave) || new Set()).add(lane));
-    let followed = 0, creatures = 0, seen = 0;
-    const seenIds = new Set();
-    run(g, 4200, (i) => {
-      watch.check();
-      if (roster === 'legacy') {
-        for (const u of h.live.values()) {
-          if (seenIds.has(u.id) || u.type === 'blight_hive' || u.type === 'blight_husk') continue;
-          seenIds.add(u.id);
-          creatures++;
-          if (u.lw > 0) followed++;
-          use(u.wave, u.lane);
-        }
-      } else {
-        // the Mire's field: a group rises at its lane's spawn (the nearest one), and the wave's mass then comes
-        // down that lane: it is seen at the lane's gate
-        for (; seen < watch.seen.length; seen++) {
-          const s = watch.seen[seen];
-          let best = -1, bd = Infinity;
-          h.lanes.forEach((L, j) => { const d = hyp(L, s.p); if (d < bd) { bd = d; best = j; } });
-          assert.ok(bd < 10, `a ${s.o} on wave ${s.wave} rose ${bd.toFixed(1)} from its lane's spawn`);
-          use(s.wave, best);
-        }
-        if (i % 20 === 0 && h.phase === 'wave') h.lanes.forEach((L, j) => {
-          let mass = 0;
-          for (let a = 0; a < h.m.nAct; a++) { const t = h.m.ACT[a]; if (Math.hypot(TILE_X[t] - L.gx, TILE_Z[t] - L.gz) < 5) mass += h.m.D[t]; }
-          if (mass >= 5) { creatures++; if (lanesUsed.get(h.wave)?.has(j)) followed++; }
-        });
-      }
-      if (h.wave >= 4 && h.phase === 'breather') return false;
-    });
-    assert.ok(h.wave >= 3, `reached wave ${h.wave}`);
-    assert.ok(watch.seen.length >= 3, 'groups came up');
-    for (const s of watch.seen) {
-      assert.ok(s.near >= SPAWN_CLEAR - .01, `a ${s.o} on wave ${s.wave} came up ${s.near.toFixed(1)} from a player (minimum ${SPAWN_CLEAR})`);
-      assert.ok(s.out > s.gateR, `a ${s.o} on wave ${s.wave} came up ${s.out.toFixed(1)} from the players' middle, inside the gates (${s.gateR.toFixed(1)})`);
+test('waves spawn only down the lanes: clear of every player, beyond the gates, following the lane to its gate', () => {
+  const g = make('hollow_vale');
+  const h = g.horde, watch = spawnWatch(g);
+  const lanesUsed = new Map(), use = (wave, lane) => lanesUsed.set(wave, (lanesUsed.get(wave) || new Set()).add(lane));
+  let followed = 0, creatures = 0, seen = 0;
+  run(g, 4200, (i) => {
+    watch.check();
+    // the Mire's field: a group rises at its lane's spawn (the nearest one), and the wave's mass then comes
+    // down that lane: it is seen at the lane's gate
+    for (; seen < watch.seen.length; seen++) {
+      const s = watch.seen[seen];
+      let best = -1, bd = Infinity;
+      h.lanes.forEach((L, j) => { const d = hyp(L, s.p); if (d < bd) { bd = d; best = j; } });
+      assert.ok(bd < 10, `a ${s.o} on wave ${s.wave} rose ${bd.toFixed(1)} from its lane's spawn`);
+      use(s.wave, best);
     }
-    // legacy: the brood of a burst sac follows no lane; every creature a wave brought did. The Mire: the mass seen at a
-    // gate during a wave is at the gate of a lane that wave rose in
-    assert.ok(creatures > 0 && followed >= creatures * .9, `${followed} of ${creatures} followed their lane`);
-    // escalation: the South Pass opens on wave 3 and that wave comes through it
-    const south = h.lanes.findIndex((L) => L.key === 'south');
-    assert.ok(![...(lanesUsed.get(1) || [])].includes(south) && ![...(lanesUsed.get(2) || [])].includes(south), 'the South Pass is shut for waves 1 and 2');
-    assert.ok([...(lanesUsed.get(3) || [])].includes(south), 'wave 3 comes through the newly opened South Pass');
+    if (i % 20 === 0 && h.phase === 'wave') h.lanes.forEach((L, j) => {
+      let mass = 0;
+      for (let a = 0; a < h.m.nAct; a++) { const t = h.m.ACT[a]; if (Math.hypot(TILE_X[t] - L.gx, TILE_Z[t] - L.gz) < 5) mass += h.m.D[t]; }
+      if (mass >= 5) { creatures++; if (lanesUsed.get(h.wave)?.has(j)) followed++; }
+    });
+    if (h.wave >= 4 && h.phase === 'breather') return false;
   });
-}
+  assert.ok(h.wave >= 3, `reached wave ${h.wave}`);
+  assert.ok(watch.seen.length >= 3, 'groups came up');
+  for (const s of watch.seen) {
+    assert.ok(s.near >= SPAWN_CLEAR - .01, `a ${s.o} on wave ${s.wave} came up ${s.near.toFixed(1)} from a player (minimum ${SPAWN_CLEAR})`);
+    assert.ok(s.out > s.gateR, `a ${s.o} on wave ${s.wave} came up ${s.out.toFixed(1)} from the players' middle, inside the gates (${s.gateR.toFixed(1)})`);
+  }
+  // the mass seen at a gate during a wave is at the gate of a lane that wave rose in
+  assert.ok(creatures > 0 && followed >= creatures * .9, `${followed} of ${creatures} followed their lane`);
+  // escalation: the South Pass opens on wave 3 and that wave comes through it
+  const south = h.lanes.findIndex((L) => L.key === 'south');
+  assert.ok(![...(lanesUsed.get(1) || [])].includes(south) && ![...(lanesUsed.get(2) || [])].includes(south), 'the South Pass is shut for waves 1 and 2');
+  assert.ok([...(lanesUsed.get(3) || [])].includes(south), 'wave 3 comes through the newly opened South Pass');
+});
 
 test('a held spawn: with player troops on a lane\'s spawn, its wave comes up further out or waits, never on them', () => {
   const g = new ActionGame({ id: 'held', seed: 5, map: 'saltcliff', objective: 'horde', hordePrep: 12, slots: [{ human: true }] });

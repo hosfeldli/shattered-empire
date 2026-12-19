@@ -22,6 +22,10 @@ namespace SE.Runtime.Horde
     /// the vertex animation textures (MireVat0/1). Budgets cap each level (the nearest hexes keep the detail); beyond the
     /// impostors' reach the slick alone shows the mass. The per-hex work is a Burst job over all cores; no per-frame
     /// allocation.
+    ///
+    /// Legibility (2026-12-19, verification vs the mockups): a 1.4 m creature is a speck at operational zoom, so bodies are
+    /// drawn larger the smaller they are on screen (about 14 px long, up to 3.5x), wading bodies sit higher in the slick
+    /// (and above its depth bias, MireSlick SlickPull), and the cached ground is re-sampled when the terrain changes.
     /// </summary>
     public sealed class MireBodies : IDisposable
     {
@@ -48,7 +52,7 @@ namespace SE.Runtime.Horde
         short[] curN, prevN;
         float[] changeAt, groundY, groundGx, groundGz;
         int[] shown, mark;
-        int shownCount, stamp, revision = -1, n;
+        int shownCount, stamp, revision = -1, n, geoRev = int.MinValue;
         int[] lodOf;
         float[] pxOf;
 
@@ -207,6 +211,7 @@ namespace SE.Runtime.Horde
                 return;
             }
             Ensure(f.N);
+            if (geoRev != world.GeometryRevision) { geoRev = world.GeometryRevision; ForgetGround(); }
             Shader.SetGlobalFloat(HordeTimeId, time);
             for (int l = 0; l < 2; l++) batches[l].Shadows = Shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
             if (revision != f.Revision) Track(f, time);
@@ -238,16 +243,19 @@ namespace SE.Runtime.Horde
                 float pile = f.PileMetres(t, blend);
                 var centre = new Vector3(x, groundY[t] + pile * M * .5f, -mz);
                 if (!GeometryUtility.TestPlanesAABB(planes, new Bounds(centre, new Vector3(1.9f, .2f + pile * M, 1.9f)))) continue;
-                float dist = Mathf.Max(.01f, Vector3.Distance(eye, centre) - .6f);
+                float eyeDist = Vector3.Distance(eye, centre), dist = Mathf.Max(.01f, eyeDist - .6f);
                 float px = orthoPx > 0 ? M * orthoPx : M * pixK / dist;
-                if (px < .9f) continue;                  // a speck: the slick (or nothing) shows it
+                // legibility: a body is drawn at least ~14 px long (up to 3.5x its size); below ~1.6 px even so, the slick shows it
+                float grow = Mathf.Clamp(14f / Mathf.Max(.01f, px * 1.4f), 1f, 3.5f);
+                if (px * grow * 1.4f < 1.6f) continue;
                 var w = new TileWork
                 {
                     Tile = t, X = x, Z = mz, Gy = groundY[t], Gx = groundGx[t], Gz = groundGz[t],
                     Cur = curN[t], Prev = slumping ? prevN[t] : curN[t], Draw = draw, ChangeAt = changeAt[t],
-                    Mass = f.Mass(t, blend), Pile = pile, Dir = f.Dir(t), Flags = (f.Burning(t) ? 1 : 0) | (f.Climbing(t) ? 2 : 0) | (f.Trench(t) ? 4 : 0),
+                    Mass = f.Mass(t, blend), Pile = pile, Dir = f.Dir(t), Flags = (f.Burning(t) ? 1 : 0) | (f.Climbing(t) ? 2 : 0) | (f.Trench(t) ? 4 : 0) | (f.Scorched(t) ? 8 : 0),
+                    Grow = grow, Lift = Mathf.Min(.12f, .004f + eyeDist * .0009f),   // the slick's depth bias (MireSlick SlickPull)
                 };
-                pxOf[workCount] = px;
+                pxOf[workCount] = px * grow;
                 work[workCount++] = w;
             }
             shownCount = keep;
@@ -264,7 +272,7 @@ namespace SE.Runtime.Horde
                 var w = work[i];
                 if (w.Lod < 0) continue;
                 var a = new Vector3(w.X - 1f, w.Gy - .2f, -w.Z - 1f);
-                var b = new Vector3(w.X + 1f, w.Gy + .3f + w.Pile * M, -w.Z + 1f);
+                var b = new Vector3(w.X + 1f, w.Gy + .3f + w.Pile * M + w.Grow * 1.2f * M + w.Lift, -w.Z + 1f);
                 los[w.Lod] = Vector3.Min(los[w.Lod], a); his[w.Lod] = Vector3.Max(his[w.Lod], b);
             }
             Thrown = Fly(f, world, eye, pixK, orthoPx, time, dt, ref c0, ref c1, ref c2, los, his);
@@ -395,7 +403,7 @@ namespace SE.Runtime.Horde
         struct TileWork
         {
             public int Tile, Cur, Prev, Draw, Dir, Flags, Lod, Offset;
-            public float X, Z, Gy, Gx, Gz, ChangeAt, Mass, Pile;
+            public float X, Z, Gy, Gx, Gz, ChangeAt, Mass, Pile, Grow, Lift;
         }
 
         [BurstCompile]
@@ -432,7 +440,7 @@ namespace SE.Runtime.Horde
             {
                 var w = Work[i];
                 if (w.Lod < 0) return;
-                bool thick = w.Mass >= Fuse, burning = (w.Flags & 1) != 0, climbing = (w.Flags & 2) != 0 || w.Pile > 1.5f;
+                bool thick = w.Mass >= Fuse, burning = (w.Flags & 1) != 0, scorched = (w.Flags & 8) != 0, climbing = (w.Flags & 2) != 0 || w.Pile > 1.5f;
                 float2 dir = DirVec(w.Dir);
                 bool flowing = w.Dir < 6;
                 float slick = thick ? .35f + .65f * math.saturate(w.Mass / math.max(1f, Cap)) + w.Pile : 0f;   // metres (SE/MireSlick)
@@ -466,19 +474,28 @@ namespace SE.Runtime.Horde
                         rate = .45f + .3f * r6;
                     }
                     if (burning) { yaw += math.sin(Time * 3f + r7 * 9f) * .9f; clip = 0; rate *= 1.5f; }
+                    else if (scorched)
+                    {
+                        // 2026-12-19: at a fire line the front recoils: bodies flinch back from the flames (against the flow) in
+                        // jerks, writhe and glow hot, then surge forward again
+                        float flinch = math.saturate(math.sin(Time * 2.3f + r4 * 6.2832f) * 1.4f) * .3f;
+                        ox -= dir.x * flinch; oz -= dir.y * flinch;
+                        yaw += math.sin(Time * 2.6f + r7 * 9f) * .7f; rate *= 1.35f;
+                    }
                     float ground = w.Gy + w.Gx * ox + w.Gz * oz;
                     float y = ground;
-                    float scale = (1f / 25f) * (.88f + .24f * r7);
+                    float scale = (1f / 25f) * (.88f + .24f * r7) * w.Grow;
                     if (climbing)
                     {
                         // scattered up the pile, hauling themselves higher
                         clip = 2; rate = .9f + .3f * r6;
-                        y = ground + w.Pile * r3 * (1f / 25f);
+                        y = ground + w.Pile * r3 * (1f / 25f) + w.Lift * .5f;
                     }
                     else if (thick)
                     {
-                        float sub = .45f + .25f * r3 + edge * .9f;     // half under the slick; diving at the ends
-                        y = ground + (slick - sub) * (1f / 25f);
+                        // backs out of the slick (and over its depth bias); diving at the ends
+                        float sub = (.2f + .2f * r3) * w.Grow + edge * .9f * w.Grow;
+                        y = ground + (slick - sub) * (1f / 25f) + w.Lift;
                         roll = math.sin(Time * 1.3f + r4 * 6.2832f) * .1f;
                     }
                     else scale *= 1f - edge;
@@ -490,7 +507,7 @@ namespace SE.Runtime.Horde
                     {
                         PosYaw = new float4(w.X + ox, y, -(w.Z + oz), yaw),
                         Motion = new float4(scale, clip, start, r6 * 10f),
-                        Events = new float4(rate, burning ? 1.8f : .9f + .3f * r2, pitch, roll),
+                        Events = new float4(rate, burning ? 1.8f : scorched ? 1.4f : .9f + .3f * r2, pitch, roll),
                         Extra = float4.zero,
                     };
                     int o = w.Offset + s;

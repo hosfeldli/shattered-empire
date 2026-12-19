@@ -506,6 +506,131 @@ def cargo_truck(name, kind='cargo'):
         a.beam((-.14, -.37, .50), (.14, -.37, .57), .006, 'steel')
     save(a, ground_ao=.075)
 
+# 2026-12-19 (feedback follow-up): the technical, a civilian single-cab pickup with a heavy machine gun on a pintle in the
+# bed, at true scale (WorldScale.Vehicle: 1 model unit = 5.875 m): 5.3 m long (y +-.45), 1.9 m wide (x +-.16), 1.8 m to the
+# cab roof (.31), wheelbase 3.1 m. The wheels are drawn by the client (the shared 'Wheel' at TECH_WHEEL_SCALE, centred at
+# x +-TECH_TRACK, y TECH_AXLES, z TECH_WHEEL_Z); the gun mount 'TechnicalMount' (pintle, gun and the standing gunner)
+# turns about the vertical axis through its origin, which the client places on the bed floor at TECH_MOUNT.
+# Keep these in step with UnitRenderer (TechTrack, TechAxleRear/Front, TechWheelY, TechWheelScale, TechMount) and the
+# muzzle in GameBootstrap.Presentation.WeaponMuzzle.
+TECH_TRACK, TECH_AXLES, TECH_WHEEL_Z, TECH_WHEEL_SCALE = .138, (-.245, .29), .066, .62
+TECH_MOUNT, TECH_GUN_Z, TECH_MUZZLE_Y = (0, -.27, .15), .225, .265
+
+def _tech_body(a):
+    R, wz = .079, TECH_WHEEL_Z
+    rear, front = TECH_AXLES
+    low = .07
+    # Lower body (the tub): flat top at the bed floor (.15), wheel arches cut through it.
+    side = [(-.448, low + .008), (-.452, .15), (.44, .15), (.452, .132), (.456, .095), (.446, low)]
+    side += _arch(front, wz, R, low) + _arch(rear, wz, R, low)
+    a.prism(side, 'x', -.158, .158, 'sheet', bevel=.008)
+    a.box((0, .02, .075), (.20, .74, .03), 'dark', bevel=.003)                                    # chassis rails under the tub
+    for y in (front, rear): a.cyl((-.12, y, wz), 'x', .014, .014, .24, 'dark', segs=8, bevel=0)  # axles
+    # Front clip: the bonnet sloping down to the grille.
+    a.prism([(.195, .148), (.195, .21), (.36, .207), (.43, .199), (.452, .183), (.456, .148)], 'x', -.152, .152, 'sheet', bevel=.008)
+    a.box((0, .30, .211), (.006, .20, .004), 'edge', bevel=0)                                     # bonnet crease
+    # Single cab: raked windscreen, flat roof, upright back.
+    a.prism([(-.075, .148), (-.078, .298), (-.062, .312), (.10, .312), (.125, .305), (.205, .212), (.21, .148)], 'x', -.150, .150, 'sheet', bevel=.009)
+    d = (Vector((.125, .305)) - Vector((.205, .212))).normalized(); nrm = Vector((d.y, -d.x)) * .004
+    p0 = Vector((.205, .212)) + d * .012; p1 = Vector((.205, .212)) + d * .112
+    a.prism([tuple(p0), tuple(p1), tuple(p1 - nrm), tuple(p0 - nrm)], 'x', -.135, .135, 'glass', bevel=0)
+    a.box((0, -.0785, .262), (.21, .004, .052), 'glass', bevel=0)                                 # rear window
+    for s in (-1, 1):
+        a.box((s * .1505, .032, .262), (.004, .158, .062), 'glass', bevel=0)                      # door window
+        a.box((s * .1515, .113, .262), (.004, .006, .066), 'sheet', bevel=0)                       # A-pillar frame edge
+        a.box((s * .1585, .118, .19), (.002, .003, .08), 'dark', bevel=0)                         # door shut lines
+        a.box((s * .1585, -.062, .19), (.002, .003, .08), 'dark', bevel=0)
+        a.box((s * .159, -.035, .205), (.003, .022, .006), 'steel', bevel=0)                      # door handle
+        a.beam((s * .148, .165, .232), (s * .186, .172, .238), .004, 'dark')                     # mirror arm and mirror
+        a.box((s * .19, .172, .245), (.008, .022, .032), 'dark', bevel=.002)
+        a.box((s * .159, .03, .078), (.008, .26, .012), 'dark', bevel=.002)                       # side step
+        # Fender flares over both wheels, proud of the body.
+        for y in (front, rear):
+            outer = _arch(y, wz, R + .011, low - .004)
+            inner = list(reversed(_arch(y, wz, R, low - .004)))
+            a.prism(outer + inner, 'x', min(s * .154, s * .171), max(s * .154, s * .171), 'edge', bevel=.002)
+        # Lights: headlights in dark surrounds, tail lights on the bed corners.
+        a.box((s * .112, .452, .182), (.062, .01, .03), 'dark', bevel=.002)
+        a.box((s * .112, .456, .182), (.05, .004, .022), 'lamp', bevel=0)
+        a.box((s * .148, -.451, .195), (.014, .006, .048), 'tail', bevel=0)
+    # Grille, bumpers and a welded bull bar.
+    a.box((0, .455, .17), (.15, .006, .045), 'grille', bevel=0)
+    for k in range(3): a.box((0, .4585, .155 + k * .015), (.15, .002, .004), 'steel', bevel=0)
+    a.box((0, .463, .105), (.33, .022, .04), 'steel', bevel=.004)
+    a.box((0, -.459, .098), (.31, .02, .03), 'steel', bevel=.004)
+    a.box((0, -.472, .088), (.03, .03, .012), 'dark', bevel=.002)                                 # tow hitch
+    for x in (-.09, .09): a.beam((x, .472, .085), (x, .478, .215), .007, 'dark')
+    a.beam((-.09, .478, .215), (.09, .478, .215), .007, 'dark')
+    a.beam((-.09, .476, .15), (.09, .476, .15), .006, 'dark')
+    # Bed: headboard, side walls with capped rails, tailgate, a ribbed floor.
+    a.box((0, -.088, .19), (.30, .012, .08), 'sheet', bevel=.003)
+    for s in (-1, 1):
+        a.prism([(-.448, .148), (-.448, .228), (-.083, .228), (-.083, .148)], 'x', min(s * .146, s * .158), max(s * .146, s * .158), 'sheet', bevel=.003)
+        a.box((s * .152, -.266, .229), (.016, .366, .007), 'edge', bevel=.002)
+    a.box((0, -.446, .19), (.30, .012, .08), 'sheet', bevel=.003)
+    a.box((0, -.4535, .214), (.05, .003, .008), 'dark', bevel=0)                                  # tailgate latch
+    for k in range(7): a.box(((k - 3) * .04, -.266, .1525), (.012, .35, .004), 'edge', bevel=0)
+    # Sport bar behind the cab with two spot lamps; a whip antenna on the cab corner.
+    for s in (-1, 1):
+        a.beam((s * .138, -.097, .226), (s * .128, -.097, .335), .007, 'dark')
+        a.beam((s * .128, -.097, .335), (s * .14, -.16, .226), .006, 'dark')
+        a.cyl((s * .07, -.093, .345), 'y', .014, .016, .02, 'dark', segs=10)
+        a.cyl((s * .07, -.083, .345), 'y', .012, .012, .003, 'lamp', segs=10, bevel=0)
+    a.beam((-.128, -.097, .335), (.128, -.097, .335), .007, 'dark')
+    a.cyl((.135, -.07, .298), 'z', .008, .008, .014, 'dark', segs=8)
+    a.beam((.135, -.07, .312), (.14, -.078, .56), .0025, 'dark')
+    # Cargo: ammunition boxes against the headboard, jerry cans and the spare tyre at the tailgate.
+    for i, x in enumerate((-.10, -.045)):
+        a.box((x, -.125, .175 + (i == 1) * .0), (.05, .06, .045), 'jerry', bevel=.004)
+        a.box((x, -.125, .199), (.052, .062, .004), 'dark', bevel=0)
+    a.box((-.10, -.125, .2235), (.05, .06, .045), 'jerry', bevel=.004)
+    for x in (.085, .125): a.box((x, -.405, .195), (.035, .062, .085), 'jerry', bevel=.004)
+    a.lathe([(.035, -.016), (.06, -.016), (.066, -.008), (.066, .008), (.06, .016), (.035, .016)], 'z', 'rubber', segs=16, center=(-.085, -.39, .168))
+    a.lathe([(0, -.012), (.036, -.012), (.036, .012), (0, .012)], 'z', 'steel', segs=10, center=(-.085, -.39, .168))
+    # The driver behind the windscreen (head and shoulders show through the tinted glass) and his wheel.
+    a.ellipsoid((-.065, .03, .225), (.042, .032, .052), 'cloth', segs=10, rings=6)
+    a.ellipsoid((-.065, .035, .283), (.022, .022, .026), 'skin', segs=8, rings=5)
+    a.ellipsoid((-.065, .032, .298), (.026, .027, .016), 'cloth2', segs=8, rings=5)
+    a.cyl((-.065, .12, .245), (0, -.6, 1), .026, .026, .006, 'dark', segs=12, bevel=0)
+    return a
+
+def technical(name):
+    a = Asset(name)
+    _tech_body(a)
+    save(a, ground_ao=.07)
+
+def technical_mount(name):
+    """The bed's weapon: a pintle post bolted to the floor, a 12.7 mm heavy machine gun (finned barrel, muzzle brake,
+    ammunition box, spade grips) and the gunner standing behind it. Origin = the post's foot on the bed floor
+    (TECH_MOUNT); the gun points along +Y with its muzzle at (0, TECH_MUZZLE_Y, TECH_GUN_Z)."""
+    a = Asset(name)
+    g = TECH_GUN_Z
+    a.cyl((0, 0, 0), 'z', .032, .03, .01, 'dark', segs=12)
+    a.cyl((0, 0, .01), 'z', .013, .011, g - .03, 'dark', segs=10)
+    a.box((0, 0, g - .022), (.044, .03, .016), 'dark', bevel=.003)                               # cradle yoke
+    a.box((0, .005, g), (.036, .12, .042), 'dark', bevel=.004)                                    # receiver
+    a.box((0, .015, g + .024), (.03, .07, .008), 'steel', bevel=.002)                             # feed cover
+    a.cyl((0, .065, g), 'y', .009, .009, .17, 'dark', segs=8)                                     # barrel
+    for k in range(5): a.cyl((0, .075 + k * .016, g), 'y', .0145, .0145, .007, 'dark', segs=10, bevel=0)   # cooling fins
+    a.cyl((0, .235, g), 'y', .0125, .011, TECH_MUZZLE_Y - .235, 'dark', segs=10)                  # muzzle brake
+    a.box((-.036, .02, g - .008), (.03, .05, .038), 'jerry', bevel=.003)                          # ammunition box
+    a.beam((-.024, .04, g + .008), (-.012, .03, g + .016), .004, 'steel')                         # belt into the feed
+    for x in (-.013, .013): a.beam((x, -.055, g), (x, -.078, g - .004), .005, 'dark')            # spade grips
+    a.beam((0, .08, g + .016), (0, .08, g + .03), .003, 'dark')                                   # front sight post
+    # The gunner, standing in the bed behind the gun (the bed walls hide him below the thighs).
+    y = -.105
+    for s in (-1, 1):
+        a.limb((s * .024, y - .004, .0), (s * .022, y, .085), .015, .017, 'cloth', segs=7)
+        a.limb((s * .022, y, .085), (s * .025, y + .004, .158), .017, .02, 'cloth', segs=7)
+    a.ellipsoid((0, y, .2), (.046, .032, .062), 'cloth', segs=10, rings=6)
+    a.box((0, y + .02, .2), (.07, .03, .06), 'webbing', bevel=.006)
+    a.ellipsoid((0, y + .004, .285), (.024, .024, .028), 'skin', segs=8, rings=5)
+    a.ellipsoid((0, y, .302), (.029, .031, .02), 'cloth2', segs=10, rings=5)                     # shemagh / cap
+    for s in (-1, 1):
+        a.limb((s * .045, y + .002, .245), (s * .03, y + .05, .21), .013, .012, 'cloth', segs=6)
+        a.limb((s * .03, y + .05, .21), (s * .013, -.07, g), .012, .011, 'cloth', segs=6)
+    save(a)
+
 # R30/R39 (2026-12-18, user: missile truck -> "a HIMARS-style launcher", and the rocket truck was the wrong size next to the
 # other vehicles): a 6x6 launcher truck at true scale (WorldScale.Vehicle: 1 model unit = 5.9 m): ~7 m long, ~2.4 m wide,
 # ~3 m tall, an armoured forward-control cab over the front axle, a tandem rear bogie and the launcher module behind it.
@@ -866,6 +991,7 @@ road_wheel('RoadWheel'); truck_wheel('Wheel')
 carrier('Carrier'); armored_car('ArmoredCar'); armored_car_lo('ArmoredCarLo'); armored_car_mount('ArmoredCarMount')
 cargo_truck('CargoTruck', 'cargo'); himars_truck('RocketTruck'); himars_pod('RocketPod');   # R30/R39: was cargo_truck(.., 'rocket'), rocket_pod
  cargo_truck('AirDefense', 'radar')
+technical('Technical'); technical_mount('TechnicalMount')   # 2026-12-19: the technical (atlas: build_atlas_vehicles.py)
 fighter('Fighter'); warthog('Warthog')
 for level, suffix in enumerate(('', '_lod1', '_lod2')): bomber('Bomber' + suffix, level)
 helicopter('Helicopter'); rotor('Rotor')

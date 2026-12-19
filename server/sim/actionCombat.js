@@ -1,5 +1,5 @@
 import { N, T, aiTier } from './constants.js';
-import { WEAPON_KEYS, WEAPONS, weaponVs as baseVs } from './weapons.js';
+import { AA_DAMAGE, AA_WEAPONS, WEAPON_KEYS, WEAPONS, weaponVs as baseVs } from './weapons.js';
 import { ACTION_BUILDINGS, ACTION_UNITS, MISSILE_PROJECT, nukeFalloff, nukeFlight, OUTPOST_TYPES } from './actionDefinitions.js';
 import { disk } from './hex.js';
 import { addCrater, addIntensity, addSmoke, addWreck, scarCover, smokeAt } from './battlefield.js';
@@ -20,6 +20,7 @@ import { DIG, onBlastNear, postureDefence } from './infantryBehaviour.js';
 import { armourFacing, armourResult, faceTarget } from './vehicleBehaviour.js';
 import { hordeHit, packHit } from './hordePacks.js';   // Blight packs (2026-12-14, docs/blight/HORDE_PACKS.md)
 import { MIRE_TYPE, mireBlast } from './mire.js';   // the Mire (R7): blasts act on the horde's density field
+import { wormBlast } from './mireWorm.js';   // the Worm: a blast on its mound reaches it under the ground
 import { flameCone } from './flames.js';
 
 const VID = Object.fromEntries(WEAPON_KEYS.map((key, index) => [key, index]));
@@ -166,6 +167,7 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
   if (mult && target.mods) mult *= incoming(game, target, source, weapon, blast);   // armour by weapon class, foxholes, reactive armour, flares (R49)
   if (!mult) return;
   // the low, slow Warthog (def.aaVulnerable) takes extra damage from anti-aircraft weapons
+  if (d?.air && AA_WEAPONS.has(weapon)) mult *= AA_DAMAGE;   // 2026-12-19: anti-aircraft fire at a third (weapons.js)
   if (d?.aaVulnerable && profile && (profile.targets.includes('air') || profile.targets.includes('lowair'))) mult *= d.aaVulnerable;
   if (d?.move === 'tracked' || d?.move === 'wheeled') mult *= profile?.vsArmor ?? 1;
   // 2026-11-17: tracked armour shrugs off small arms (rifles, carbines, machine guns) at half their vehicle rate
@@ -195,7 +197,7 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
   if (target.mods) afterHit(game, target);   // smoke launchers
   const tile = target.tile;
   game.recordEngagement(source, target, weapon, damage);
-  if (d?.cat === 'horde') hordeHit(game, target, source);   // bodies killed: score, kill bounty, broodsac bursts
+  if (d?.cat === 'horde') hordeHit(game, target, source);   // bodies killed: score, kill bounty
   if (d) {
     if (target.hp <= 0) {
       game.units.delete(target.id);
@@ -466,7 +468,7 @@ function resolveProjectiles(game, near) {
     }
     if (p.strategic) strategicBlast(game, aim, source, near);
     else if (p.radius > 0) {
-      if (game.horde) mireBlast(game, aim, p.radius, p.damage, p.owner);   // the Mire: a hole in the field, bodies thrown clear
+      if (game.horde) { mireBlast(game, aim, p.radius, p.damage, p.owner); wormBlast(game, aim, p.radius, p.damage, p.owner); }   // the Mire: a hole in the field, bodies thrown clear; the Worm's mound
       for (const v of game.targets.query(aim.x, aim.z, p.radius + .57, near)) {
         if (unitOf(v)?.air || !alive(v) || v.type === MIRE_TYPE) continue;
         const range = Math.max(0, distance(aim, v) - v.radius);

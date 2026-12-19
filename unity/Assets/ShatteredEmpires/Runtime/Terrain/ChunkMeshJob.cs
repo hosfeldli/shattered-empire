@@ -349,7 +349,7 @@ namespace SE.Runtime.Landscape
         /// </summary>
         float TreeCount(int i, int b, float cx, float cz, float grove)
         {
-            float count = b == 4 ? 11f + grove * 6f : b == 6 ? 1.3f : b == 7 ? 2 : b == 8 ? 1 + grove * 2 : b == 9 ? .8f : b == 2 ? .12f + grove * 2.4f : b == 3 ? grove * 1.25f : 0;
+            float count = b == 4 ? 9.5f + grove * 5f : b == 6 ? 1.3f : b == 7 ? 2 : b == 8 ? 1 + grove * 2 : b == 9 ? .8f : b == 2 ? .12f + grove * 2.4f : b == 3 ? grove * 1.25f : 0;
             if (b == 4)
             {
                 int wooded = 0;
@@ -445,6 +445,118 @@ namespace SE.Runtime.Landscape
         }
 
         /// <summary>
+        /// Decision 2026-12-19: the colour of a shrub (instance tint over the leaf atlas; see tools/blender/build_shrubs.py).
+        /// Fresh green in summer, rust and gold in autumn (and in an autumn map's turned groves), brown-grey in a temperate
+        /// winter, dusty sage in the rocky desert (ShrubDry), and near white on a boreal winter map, where ShrubSnow carries its
+        /// own dark green and its snow in the vertex colour. Shaded darker under a dense canopy.
+        /// </summary>
+        float4 ShrubColor(int i, int t, float g, bool dense)
+        {
+            float3 c;
+            if (Look == BiomeLook.Desert) c = new float3(.56f + g * .05f, .53f + g * .04f, .38f + g * .02f);
+            else if (Look == BiomeLook.Boreal && Season == 2) return new float4(.88f + g * .08f, .91f + g * .06f, .95f + g * .04f, 0);
+            else
+            {
+                c = new float3(.34f + g * .07f, .44f + g * .06f, .27f + g * .03f);
+                if (Look == BiomeLook.Boreal) c *= new float3(.86f, .9f, .92f);
+                float h = Hash(i * 71 + t, Seed + 81);
+                if (Season == 1 || Look == BiomeLook.Autumn && h < .3f)
+                    c = math.lerp(c, h < .5f ? new float3(.66f, .40f, .14f) : new float3(.62f, .52f, .20f), Season == 1 ? .6f : .75f);
+                else if (Season == 2) c = new float3(.42f + g * .05f, .38f + g * .04f, .31f);
+                else if (Season == 3) c *= new float3(1.06f, 1.14f, .94f);
+            }
+            if (dense) c *= .8f;
+            return new float4(c, 0);
+        }
+
+        /// <summary>
+        /// Decision 2026-12-19 (user: "make sure world-gen is more dense"): shrubs in hex i, into the Understory batch (the
+        /// Blender shrub). Scattered shrubs and scrub on open ground, gathered in thickets by a broad noise (many in the rocky
+        /// desert's scrub, on wood edges and on boreal tundra), regrowth scrub on burnt ground; and hedgerows on fields: a line of
+        /// shrubs (now and then a hedge tree) along the hex edges where a field boundary (a coarse cell grid, wobbled) or a road
+        /// or town (a blocked neighbour) runs, so the open country reads as fields and lanes. Scenery only: nothing on the server,
+        /// never on blocked tiles (roads, towns, building sites), river margins, craters or trench works.
+        /// </summary>
+        void PlaceShrubs(in TerrainView v, int i, int b, float cx, float cz, int gStage, bool gBurnt, int q0, int n0, int local, ref int understory, ref int treeA)
+        {
+            if (gStage == 1 && gBurnt) return;   // ash
+            float per = b == 2 ? .9f : b == 3 ? .7f : b == 7 ? 1.2f : b == 8 ? .8f : b == 5 ? .4f : b == 6 ? .5f : b == 12 ? .3f : 0f;
+            if (b == 4)
+            {
+                int wooded = 0;
+                for (int d = 0; d < 6; d++) { int n = Nb[i * 6 + d]; if (n < 0 || Known[n] == 0 || Wooded(n)) wooded++; }
+                per = wooded < 6 ? 1.8f : .3f;   // a shrubby wood edge
+            }
+            if (Look == BiomeLook.Desert) per = b == 3 ? 1.7f : b == 2 ? 1.9f : b == 5 ? 1.1f : b == 8 ? 1.3f : b == 4 ? 2f : per;
+            else if (Look == BiomeLook.Boreal && b == 6) per = 1.1f;
+            if (gStage == 2) per += 1.5f;   // scrub coming back on felled or burnt ground
+            float thicket = noise.snoise(new float2(cx, cz) * .23f + Seed * .023f + 5.3f) * .5f + .5f;
+            float count = per * math.lerp(.25f, 1.9f, math.smoothstep(.3f, .8f, thicket)) * TreeDensity;
+            int whole = (int)math.min(count, 6f);
+            if (whole < 6 && Hash(i, Seed + 83) < count - whole) whole++;
+            for (int t = 0; t < whole && understory < Understory.Length; t++)
+            {
+                int k = (int)(Hash(i * 89 + t, Seed + 84) * 6) % 6, k2 = (k + 1) % 6;
+                float u = Hash(i * 97 + t, Seed + 85), w = Hash(i * 101 + t, Seed + 86);
+                if (u + w > 1) { u = 1 - u; w = 1 - w; }
+                float x = cx + u * HexMath.CornerX[k] + w * HexMath.CornerX[k2], z = cz + u * HexMath.CornerZ[k] + w * HexMath.CornerZ[k2];
+                PutShrub(v, i, 40 + t, x, z, Hash(i * 103 + t, Seed + 87), 1f, ref understory);
+            }
+            // hedgerows: open fields only (no hedges in the desert; fewer on the boreal tundra)
+            if (b != 2 && b != 3 || Look == BiomeLook.Desert || gStage != 0) return;
+            for (int k = 0; k < 6; k++)
+            {
+                int n = Nb[i * 6 + HexMath.PosMod(1 - k, 6)];
+                if (n < 0 || Known[n] == 0) continue;
+                int nq = n % W - q0, nr = n / W - n0;
+                bool road = nq >= 0 && nq < Cs && nr >= 0 && nr < Cs && Blocked[nr * Cs + nq] != 0;
+                int nb = Biome[n];
+                bool hedge;
+                if (road) hedge = Hash(i * 7 + k, Seed + 88) < .45f;   // a hedge or tree line along the road (or a town's edge)
+                else
+                {
+                    if (n < i || nb != 2 && nb != 3 && nb != 4) continue;   // each field edge once; fields meet fields or woods
+                    float nx = HexMath.CenterX(n, W), nz = HexMath.CenterZ(n, W);
+                    hedge = FieldOf(cx, cz) != FieldOf(nx, nz) && Hash(i * 11 + k, Seed + 89) < (Look == BiomeLook.Boreal ? .35f : .7f);
+                }
+                if (!hedge) continue;
+                int k2 = (k + 1) % 6;
+                float ax = cx + HexMath.CornerX[k] * .9f, az = cz + HexMath.CornerZ[k] * .9f, bx = cx + HexMath.CornerX[k2] * .9f, bz = cz + HexMath.CornerZ[k2] * .9f;
+                for (int s = 0; s < 4 && understory < Understory.Length; s++)
+                {
+                    float f = (s + .5f) / 4f + (Hash(i * 13 + k * 4 + s, Seed + 90) - .5f) * .12f;
+                    PutShrub(v, i, 60 + k * 4 + s, ax + (bx - ax) * f, az + (bz - az) * f, Hash(i * 17 + k * 4 + s, Seed + 91), 1.2f, ref understory);
+                }
+                // now and then a hedge tree, in tree slots 30 and 31 (the sticky scar bits the woods leave free)
+                int slot = k < 3 ? 30 : 31;
+                uint bit = StickyScars != 0 ? 1u << slot : 0u;
+                if (Hash(i * 19 + k, Seed + 92) < .3f && treeA < TreesA.Length && (TreeScars[local] & bit) == 0)
+                {
+                    float x = (ax + bx) * .5f, z = (az + bz) * .5f;
+                    if (OnChannel(i, x, z)) continue;
+                    if (math.abs(v.DamageHeight(i, x, z)) > .012f || v.OnTrenchWorks(i, x, z)) { TreeScars[local] |= bit; continue; }
+                    float g = Hash(i * 23 + k, Seed + 93), sc = (.36f + g * .2f) * LookTreeScale(b);
+                    float th = TreeHeight > 0 ? TreeHeight : 1f;
+                    TreesA[treeA++] = InstanceData.TRS(MapSpace.W(x, v.GroundHeight(x, z) - .01f, z), MapSpace.Yaw(g * 6.283f), new float3(sc, sc * (.9f + g * .3f) * th, sc), TreeColor(i, slot, cx, cz, g, false, false));
+                }
+            }
+        }
+
+        /// <summary>A field of the hedged countryside: a coarse cell grid (about 7 x 6 units), its lines wobbled by noise.</summary>
+        int FieldOf(float x, float z)
+        {
+            float wob = noise.snoise(new float2(x, z) * .09f + Seed * .007f) * 1.6f;
+            return (int)math.floor((x + wob) / 7f) * 7919 + (int)math.floor((z - wob) / 6f);
+        }
+
+        void PutShrub(in TerrainView v, int i, int slot, float x, float z, float g, float big, ref int understory)
+        {
+            if (OnChannel(i, x, z) || math.abs(v.DamageHeight(i, x, z)) > .01f || v.OnTrenchWorks(i, x, z)) return;
+            float sc = (.13f + g * .11f) * big * (Look == BiomeLook.Desert ? .85f : 1f);
+            Understory[understory++] = InstanceData.TRS(MapSpace.W(x, v.GroundHeight(x, z) - .004f, z), MapSpace.Yaw(g * 6.283f + slot), new float3(sc, sc * (.8f + g * .35f), sc), ShrubColor(i, slot, g, false));
+        }
+
+        /// <summary>
         /// R13: rock outcrops and scattered boulders in hex i. Most in the rocky desert (crags on its hills and fells, boulder
         /// fields on the gravel plains), granite erratics on boreal tundra, a few on hills and fells everywhere. They gather in
         /// outcrops where a broad noise rises, a stray boulder between. 1-3.5 m boulders, now and then an 8 m crag. Rocks are
@@ -458,7 +570,7 @@ namespace SE.Runtime.Landscape
                 case BiomeLook.Desert: per = b == 5 ? .8f : b == 3 ? 1.1f : b == 2 ? .9f : b == 8 ? 3f : b == 9 ? 3.5f : b == 4 ? .6f : b == 12 ? 1.5f : 0f; break;
                 case BiomeLook.Boreal: per = b == 6 ? 1.4f : b == 8 ? 1.6f : b == 9 ? 2.2f : b == 3 ? .5f : b == 2 ? .3f : b == 4 ? .3f : 0f; break;
                 case BiomeLook.Highland: per = b == 8 ? 2f : b == 9 ? 2.6f : b == 2 || b == 3 ? .35f : 0f; break;
-                default: per = b == 8 ? .45f : b == 9 ? 1.4f : 0f; break;
+                default: per = b == 8 ? .45f : b == 9 ? 1.4f : b == 2 || b == 3 ? .14f : b == 4 ? .1f : 0f; break;   // 2026-12-19: stray boulders in the fields and woods
             }
             if (per <= 0f || !Rocks.IsCreated) return;
             float crop = noise.snoise(new float2(cx, cz) * .14f + Seed * .019f - 11.3f) * .5f + .5f;
@@ -816,7 +928,7 @@ namespace SE.Runtime.Landscape
                     // §30 dense forest (infantry cannot pass): a closed canopy of darker trees over thick undergrowth.
                     // Only interior forest hexes are dense, and every extra tree goes through the same LOD bands.
                     bool dense = b == 4 && Dense != null && Dense[i] != 0;
-                    if (dense) count = (20f + grove * 4f) * (Look == BiomeLook.Desert ? .45f : 1f);   // R12: a closed canopy (was 11-12)
+                    if (dense) count = (17f + grove * 4f) * (Look == BiomeLook.Desert ? .45f : 1f);   // R12: a closed canopy (was 11-12)
                     // R1/R15/R52: burnt and felled woods. Ash: charred snags, or the felled trunks lying away from the blast;
                     // scrub: a few of them left among low shrubs; young forest: the forest's own trees, small
                     int growth = Growth.IsCreated ? Growth[lr * Cs + lq] : 0, gStage = growth & 3, gDir = (growth >> 3) - 1;
@@ -847,8 +959,9 @@ namespace SE.Runtime.Landscape
                             if (gStage == 2 && (t & 1) == 0)
                             {
                                 // scrub: a low shrub of new growth
-                                var shrub = InstanceData.TRS(MapSpace.W(x, y - .01f, z), MapSpace.Yaw(gh * 6.283f), new float3(s * .42f, s * .30f, s * .42f), new float4(.34f + gh * .06f, .42f + gh * .05f, .24f, 0));
-                                if (treeA < TreesA.Length) TreesA[treeA++] = shrub;
+                                // (2026-12-19: the Blender shrub, not a squashed broadleaf)
+                                var shrub = InstanceData.TRS(MapSpace.W(x, y - .004f, z), MapSpace.Yaw(gh * 6.283f), new float3(s * .45f, s * .36f, s * .45f), new float4(.34f + gh * .06f, .42f + gh * .05f, .24f, 0));
+                                if (understory < Understory.Length) Understory[understory++] = shrub;
                                 continue;
                             }
                             float4 dead = gBurnt ? new float4(.055f + gh * .03f, .048f + gh * .025f, .043f + gh * .02f, 0)
@@ -886,7 +999,8 @@ namespace SE.Runtime.Landscape
                     PlaceRocks(v, i, b, cx, cz, ref rocks);
                     // Meadows and forest edges have coherent groundcover, with a quiet soil base
                     // beneath it. All placement is seeded and regenerated only with its chunk.
-                    int plants = (int)((b == 2 || b == 3 ? 48 : b == 4 || b == 7 ? 30 : b == 8 ? 18 : 0) * TreeDensity);
+                    // 2026-12-19 (denser world-gen): fuller ground cover; dry tufts on desert sand and straw on the tundra (were 48 / 30 / 18 / 0)
+                    int plants = (int)((b == 2 || b == 3 ? 56 : b == 4 || b == 7 ? 36 : b == 8 ? 24 : b == 5 || b == 6 ? 18 : 0) * TreeDensity);
                     if (gStage == 1 && gBurnt) plants = 0;               // ash: nothing grows yet
                     else if (gStage == 2 && gBurnt) plants /= 3;        // scrub: the first green comes back
                     for (int t = 0; t < plants; t++)
@@ -911,9 +1025,13 @@ namespace SE.Runtime.Landscape
                         var plant = InstanceData.TRS(MapSpace.W(x, y - .0007f, z), MapSpace.Yaw(variation * 6.283f), new float3(scale), color);
                         if (grass < Grass.Length) Grass[grass++] = plant;
                         if (dense) color.xyz *= .78f;   // shaded forest floor
+                        // 2026-12-19: the understory is the Blender shrub now (about 1 unit across: 3-6 m bushes; it was a 1/2-unit
+                        // tuft of six bare stalks drawn at .55-.95)
                         if ((t < 3 || dense && t < 6) && (b == 4 || b == 7 || groveNoise > .63f) && (variation > .38f || dense) && understory < Understory.Length)
-                            Understory[understory++] = InstanceData.TRS(MapSpace.W(x, y, z), MapSpace.Yaw(variation * 6.283f), new float3(.55f + variation * .40f), color);
+                            Understory[understory++] = InstanceData.TRS(MapSpace.W(x, y - .004f, z), MapSpace.Yaw(variation * 6.283f), new float3(.15f + variation * .09f, (.13f + variation * .08f) * (dense ? 1.15f : 1f), .15f + variation * .09f), ShrubColor(i, t, variation, dense));
                     }
+                    // 2026-12-19: scattered shrubs and scrub on open ground, hedgerows along field edges and roads
+                    PlaceShrubs(v, i, b, cx, cz, gStage, gBurnt, q0, n0, lr * Cs + lq, ref understory, ref treeA);
                 }
             lo.subMeshCount = 1;
             lo.SetSubMesh(0, new SubMeshDescriptor(0, il), MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices);

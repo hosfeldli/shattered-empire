@@ -347,7 +347,8 @@ export const IMPORT_PER_MARKET = 60;     // units per minute each operational ma
 // its skill is interpolated between the two tiers around it. No economic bonuses at any level.
 //   skill - how well the AI plans (army sizing, reconnaissance, reserves, retreat judgment, counter-composition,
 //           campaign coordination, fortifying, reacting to artillery)
-// Every old difficulty value (lobbies, saved setups, the tutorial) maps to 'adaptive' (difficultyKey).
+// 2026-12-19 (the user's decision): the old difficulty names are gone. Lobbies and match creation accept only 'adaptive'
+// (server/matches.js refuses the rest); a save's stored difficulty, whatever it is, loads as 'adaptive' (persist.js).
 export const SKILL_TIERS = [
   { level: 0, react: 1.0, switch: 2.0, commit: 1.4, recon: 0.5, reserve: 0, retreat: 0.25, counter: 0, scale: 0.8, fortify: false, screen: false, raid: false, disperse: false, plan: 'short' },
   { level: 1, react: 1.3, switch: 1.5, commit: 1, recon: 1, reserve: 0.15, retreat: 0.35, counter: 0.35, scale: 1, fortify: true, screen: false, raid: false, disperse: true, plan: 'moderate' },
@@ -363,9 +364,9 @@ export const DIFFICULTY = {
   adaptive: { name: 'Adaptive', blurb: 'Plays like a human opponent: builds up, probes, pushes with combined arms behind an artillery barrage, digs in and takes a breather. Adapts to how the match is going, so it stays a fair fight.',
     skill: SKILL_TIERS[2] },
 };
-/** Every difficulty value, old or new, is the Adaptive AI (saved setups and lobbies may still send the old keys). */
+/** The only difficulty key (a stored value of any other kind, from an old save, reads as this one). */
 export const difficultyKey = () => 'adaptive';
-export const DIFFICULTY_LEGACY = { easy: { econ: 0.85, army: 0.7, research: 0.85 }, normal: { econ: 1, army: 1, research: 1 }, hard: { econ: 1.12, army: 1.25, research: 1.1 }, brutal: { econ: 1.25, army: 1.5, research: 1.2 } };
+// (2026-12-19: DIFFICULTY_LEGACY, the old levels' economy / research / army multipliers kept by legacy saves, is gone)
 export const NO_ADVANTAGE = { econ: 1, research: 1, army: 1 };
 /** The AI's current level on the Adaptive band (a number; ADAPTIVE.start before it has measured anything). */
 export function aiLevel(civ) {
@@ -387,11 +388,10 @@ function skillAt(level) {
   SKILL_CACHE.set(key, Object.freeze(s));
   return s;
 }
-// the profile an AI empire actually runs with (legacy saves keep the multipliers they were started with)
+// the profile an AI empire runs with: its interpolated skill, never an economic advantage (2026-12-19: no legacy
+// multipliers either, whatever a save says)
 export function aiProfile(civ) {
-  const skill = skillAt(aiLevel(civ));
-  if (civ.diffProfile === 'legacy') return { skill, adv: DIFFICULTY_LEGACY[civ.difficulty] || NO_ADVANTAGE, legacy: true };
-  return { skill, adv: NO_ADVANTAGE, legacy: false };
+  return { skill: skillAt(aiLevel(civ)), adv: NO_ADVANTAGE, legacy: false };
 }
 
 export const REFIT = {

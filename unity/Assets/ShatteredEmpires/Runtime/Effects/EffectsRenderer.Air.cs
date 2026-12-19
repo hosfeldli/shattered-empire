@@ -5,7 +5,7 @@ namespace SE.Runtime.Effects
     /// <summary>
     /// Anti-aircraft flak (workstream D): the server's 'flak' event gives the burst centre at altitude and the
     /// offsets of each shell in the volley. Every shell is a short hot flash, a spray of shrapnel streaks and a
-    /// small charcoal puff that thins out over two to three seconds. `scale` grows with camera distance so
+    /// charcoal puff that lingers and drifts for five to eight seconds. `scale` grows with camera distance so
     /// volleys stay readable from mid zoom.
     /// </summary>
     public sealed partial class EffectsRenderer
@@ -24,15 +24,15 @@ namespace SE.Runtime.Effects
                 var v = RandDir() * (1.4f + R() * 1f) * scale;
                 Emit(p, v, .006f * scale, 0, .2f + R() * .16f, new float3(1f, .88f, .55f), new float3(1f, .45f, .12f), 1f, true, 2.2f, 1.4f, -.6f, Streak, default, true);
             }
-            // one small charcoal puff that thins out quickly (was three dense black puffs hanging 5–8 s,
-            // which blanketed the sky over long air fights); a direct hit leaves a second faint wisp
-            int puffs = close ? 2 : 1;
+            // 2026-12-19 (user: "longer lasting smoke"): a dark core puff and a paler wisp that linger 5–8 s, drift with
+            // the wind and spread as they thin (was one puff fading in 2–3 s). The server now sends twice the bursts.
+            int puffs = close ? 3 : 2;
             for (int k = 0; k < puffs; k++)
             {
-                float g = .11f + R() * .05f;
-                var offset = k == 0 ? float3.zero : RandDir() * .04f * scale;
-                Emit(p + offset, RandDir() * .03f * scale + new float3(0, .012f, 0), (.07f + R() * .025f) * scale, .17f * scale, 2.2f + R() * 1.2f,
-                    new float3(g, g, g * 1.05f), new float3(.32f, .32f, .34f), k == 0 ? .55f : .35f, false, 0, .9f, .008f);
+                float g = k == 0 ? .1f + R() * .04f : .2f + R() * .06f;
+                var offset = k == 0 ? float3.zero : RandDir() * .05f * scale;
+                Emit(p + offset, RandDir() * .025f * scale + Wind * .03f + new float3(0, .01f, 0), (.075f + R() * .03f) * scale, .11f * scale,
+                    5f + R() * 3f, new float3(g, g, g * 1.05f), new float3(.42f, .42f, .44f), k == 0 ? .6f : .32f, false, 0, .7f, .006f);
             }
         }
 
@@ -96,8 +96,14 @@ namespace SE.Runtime.Effects
         {
             if (offsets == null || offsets.Length < 3) { FlakBurst(centre, scale, hit); return; }
             float spread = math.max(1f, scale * .6f);
+            // the shells of a volley pop in a quick ripple over about half a second instead of all at once
+            int shells = offsets.Length / 3;
             for (int i = 0; i + 2 < offsets.Length; i += 3)
+            {
+                emitDelay = shells > 1 ? (i / 3) * .5f / shells + R() * .04f : 0;
                 FlakBurst(centre + new float3(offsets[i], offsets[i + 1], offsets[i + 2]) * spread, scale, hit && i == 0);
+            }
+            emitDelay = 0;
         }
     }
 }

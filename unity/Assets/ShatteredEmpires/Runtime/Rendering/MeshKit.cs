@@ -467,6 +467,7 @@ namespace SE.Runtime.Rendering
             Conifer = ModelLibrary.Get("TreeFir") ?? VegetationMeshes.Tree(true);
             Grass = VegetationMeshes.Grass();
             Understory = VegetationMeshes.Understory();
+            Shrub = ModelLibrary.Get("Shrub") ?? Shrub;   // 2026-12-19: the Blender shrub (tools/blender/build_shrubs.py) for town yards and base greenery
             Coil = WorldMeshes.WireBelt();
             TankObstacle = WorldMeshes.TankObstacle();
             Sandbag = new MeshBuilder().Surface(SurfaceKind.Fabric).Ellipsoid(new Vector3(0, .5f, 0), new Vector3(.5f, .5f, .5f), Color.white, 5, 10).Build("Soft filled sandbag");

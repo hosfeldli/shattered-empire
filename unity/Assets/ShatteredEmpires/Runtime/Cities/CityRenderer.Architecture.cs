@@ -50,6 +50,16 @@ namespace SE.Runtime.Cities
             float width = industrial ? .68f : .49f;
             // env-art 2026-12-12: the lot round a ruined house: garden walls, a fence, beds, a path and clutter (TownYard_A)
             if (!industrial && YardModel) Module(c, Part.Yard, 0, 0, new float3(.98f, .12f, .98f), new float3(.92f));
+            // 2026-12-19 (user: "fix the bush"): the yard's bushes are leaf-card shrubs (Part.Shrub) where TownYard_A had its
+            // smooth ellipsoid lumps (build_town.py town_yard, now left out of the model)
+            if (!industrial && YardModel)
+                for (int k = 0; k < 3; k++)
+                {
+                    float sx = k == 0 ? .39f : k == 1 ? .42f : -.41f, sz = k == 0 ? .35f : k == 1 ? -.37f : -.05f, r = k == 1 ? .13f : .11f;
+                    float g = Hash(seed, 140 + k);
+                    Module(c, Part.Shrub, sx, sz, new float3(r * (1f + g * .3f), r * (.75f + g * .3f), r * (1f + g * .3f)),
+                        math.lerp(new float3(.36f, .46f, .29f), new float3(.45f, .50f, .32f), g), g * 6.28f);
+                }
             Module(c, industrial ? Part.ShellD : Part.Shell, -.12f, -.22f, new float3(width, industrial ? .29f : .31f, .47f), new float3(.89f, .88f, .83f));
             Module(c, Part.Collapse, .22f, .18f, new float3(.39f, .16f, .32f), new float3(.88f), .08f);
             if (!industrial && Hash(seed, 5) > .46f)

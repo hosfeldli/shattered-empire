@@ -15,7 +15,8 @@
 //                  mass climbs: an obstacle of h layers is crossed once the pile in front of it stands h layers tall.
 //   The world:     OBS[t] is a hex's obstacle height in tenths of a layer: structures (a storey of height, climbed and
 //                  then eaten), sandbags and hedgehogs (low), wire (one layer, and it slows the crossing), burning ground
-//                  (never crossed: the mass parts round a fire line). A finished trench is a sink: it fills to SINK[t]
+//                  (OBS_FIRE: a wall but for the tallest pile, and the front that presses against it burns: MIRE.scorch;
+//                  2026-12-19, the user's decision: a fire line holds the tar back while it burns). A finished trench is a sink: it fills to SINK[t]
 //                  before anything flows on (a flooded section hurts and slows the troops in it). Forest halves a hex's
 //                  room and slows the mass (it thins into streams), shallow water and marsh slow it (it floats), deep water
 //                  and mountains are never entered (bridges become the choke points: the flow fields cross only there).
@@ -65,8 +66,11 @@ export const MIRE = {
   perPoint: 4,        // creatures per wave point (hordeDefs.wavePoints)
   bounty: .06,        // materials per creature killed (x perPoint = .24 a wave point; a Crawler paid .25)
   points: .25,        // a creature's worth in wave points (score: killScore)
-  fire: .3,           // share of a burning hex's mass killed a second (+ fireFlat)
-  fireFlat: 3,
+  // 2026-12-19 (the user: fire should make a wall against the Blight): .3 + 3 -> .45 + 4, and the scorch below
+  fire: .45,          // share of a burning hex's mass killed a second (+ fireFlat)
+  fireFlat: 4,
+  scorch: .35,        // share of the mass pressing into a burning hex that burns instead (a front held at a fire line loses
+                      // ~20 % a second: the line grinds the tar while it burns)
   trench: .8,         // layers a finished trench holds before the mass flows on
   flood: .5,          // share of that at which the trench counts as flooded (troops in it hurt and slow)
   blastCore: .7,      // share of a hex's mass a blast kills at its centre (falls off to the edge; x radius)
@@ -75,7 +79,9 @@ export const MIRE = {
 };
 
 // obstacle heights (tenths of a layer)
-const OBS_NEVER = 255, OBS_WIRE = 10, OBS_LOW = 14, OBS_STOREY = 30;
+// OBS_FIRE (2026-12-19): burning ground, climbable only by a pile of 9 layers (OBS_NEVER, its value before, was never
+// crossed; a saved 255 still reads as fire, mireLoad)
+const OBS_NEVER = 255, OBS_WIRE = 10, OBS_LOW = 14, OBS_STOREY = 30, OBS_FIRE = 90;
 // terrain: pace (x1) and room (share of cap) per terrain class
 const PACE_OF = { [T.SHALLOW]: .45, [T.FOREST]: .6, [T.MARSH]: .62, [T.HILLS]: .8, [T.DESERT]: .95, [T.TUNDRA]: .9, [T.ASH]: .95 };
 const ROOM_OF = { [T.FOREST]: .5, [T.MARSH]: .85, [T.HILLS]: .85 };
@@ -109,8 +115,8 @@ function makeState() {
   };
 }
 
-/** Whether a match's Blight is the Mire (every match but one started on the legacy roster: rules.blightRoster 'legacy'). */
-export const isMire = (h) => !!h && !h.legacy;
+/** Whether a match has the Mire (every Blight match since the old roster's removal, 2026-12-19). */
+export const isMire = (h) => !!h;
 
 /** Ensures the runtime state (h.m) exists. */
 export function mireState(h) { return h.m ??= makeState(); }
@@ -164,7 +170,7 @@ function worldLoad(game, m, w) {
   for (let i = 0; i + 2 < pr.length; i += 3) { m.PACE[pr[i]] = pr[i + 1]; m.ROOM[pr[i]] = pr[i + 2]; }
   m.OBS.fill(0); m.SINK.fill(0); m.FIRE.fill(0);
   const ot = fromB64(w.ot, Int32Array), ov = fromB64(w.ov, Uint8Array), st = fromB64(w.st, Int32Array);
-  for (let i = 0; i < ot.length; i++) { m.OBS[ot[i]] = ov[i]; if (ov[i] === OBS_NEVER) m.FIRE[ot[i]] = 1; }
+  for (let i = 0; i < ot.length; i++) { const fire = ov[i] >= OBS_FIRE; m.OBS[ot[i]] = fire ? OBS_FIRE : ov[i]; if (fire) m.FIRE[ot[i]] = 1; }
   for (let i = 0; i < st.length; i++) m.SINK[st[i]] = MIRE.cap * MIRE.trench;
   m.obsTick = w.obs ?? -99; m.obsVer = -2; m.obsFw = -2;   // -2: adopt the restored match's counters (obstacleRefresh)
   m.hotTick = w.hot ?? -99;
@@ -304,7 +310,7 @@ function obstacleRefresh(game, h, m) {
   if (h.fireN && h.fireT) for (let t = 0; t < N; t++) if (h.fireT[t]) m.FIRE[t] = 1;
   const mask = game.fireMask;
   if (mask && mask.length >= N) for (let t = 0; t < N; t++) if (mask[t]) m.FIRE[t] = 1;
-  for (let t = 0; t < N; t++) if (m.FIRE[t]) m.OBS[t] = OBS_NEVER;
+  for (let t = 0; t < N; t++) if (m.FIRE[t]) m.OBS[t] = OBS_FIRE;
 }
 
 /** The hot map: coarse blocks within MIRE.hotBlocks of a player unit or structure (once a second). */
@@ -357,7 +363,13 @@ function flowAt(h, t) {
 function pushInto(m, t, n, amt, L) {
   if (n < 0) return 0;
   const o = m.OBS[n];
-  if (o === OBS_NEVER || m.BLOCK[n] && !o) return 0;
+  if (m.FIRE[n]) {
+    // burning ground (2026-12-19): the share of the front that presses into the flames burns; only a pile tall enough to
+    // climb the fire (OBS_FIRE) gets the rest in, and it keeps burning there (advect). The fire burns out: no lasting wall.
+    const k = Math.min(m.D[t], amt * MIRE.scorch);
+    if (k > 0) { m.D[t] -= k; killed(m, -1, k); amt -= k; }
+    if (m.BLOCK[n] || L * 10 < o || amt <= 0) return 0;
+  } else if (o === OBS_NEVER || m.BLOCK[n] && !o) return 0;
   if (o > 0 && L * 10 < o) {
     // too low to climb it yet: the front strikes the obstacle (structures and wire take the damage in contact())
     const s = Math.min(m.D[t], MIRE.slots.building);
@@ -646,7 +658,8 @@ const qMass = (d) => (d < .25 ? 0 : Math.max(1, Math.min(255, Math.round(255 * M
  * The field for the clients (horde wire 'mf'): base64 of
  *   u8 version, u8 flags (1 keyframe), u16 seq, u16 map width, varint count, then per hex: varint (tile - previous tile)
  *   (the first: tile + 0), u8 mass (qMass), u8 meta (bits 0-2 flow 0-5 / 6 holding; 3 burning: no fusing; 4 on a
- *   structure (climbing it); 5 a flooding trench; 6 knot target: thick mass with a vehicle swallowed), u8 pile height
+ *   structure (climbing it); 5 a flooding trench; 6 knot target: thick mass with a vehicle swallowed; 7 at a fire line:
+ *   a burning neighbour, 2026-12-19), u8 pile height
  *   (metres above the ground x 10: the layers over the first, plus the structure it stands on).
  * Deltas list the hexes whose quantised values changed since the last send (a hex that emptied: mass 0) and go out
  * every second snapshot (2.5 Hz); every KEY_EVERY-th send is a keyframe (the whole field; the client replaces its copy).
@@ -682,10 +695,12 @@ export function mireWire(game, h) {
     if (q) {
       meta = m.F[t] & 7;
       if (m.FIRE[t]) meta |= 8;
-      if (m.OBS[t] >= OBS_STOREY && m.OBS[t] !== OBS_NEVER) meta |= 16;
+      if (m.OBS[t] >= OBS_STOREY && !m.FIRE[t]) meta |= 16;
       if (m.SINK[t] > 0) meta |= 32;
       const layers = d / (MIRE.cap * m.ROOM[t]);
-      const metres = Math.max(0, layers - 1) + (m.OBS[t] !== OBS_NEVER ? m.OBS[t] / 10 : 0) - (m.SINK[t] > 0 ? 1.5 : 0);
+      // 2026-12-19: bit 7, tar at a fire line (a burning neighbour): the client draws the front recoiling
+      if (!m.FIRE[t] && (m.FIRE[NB[t * 6]] || m.FIRE[NB[t * 6 + 1]] || m.FIRE[NB[t * 6 + 2]] || m.FIRE[NB[t * 6 + 3]] || m.FIRE[NB[t * 6 + 4]] || m.FIRE[NB[t * 6 + 5]])) meta |= 128;
+      const metres = Math.max(0, layers - 1) + (m.FIRE[t] ? 0 : m.OBS[t] / 10) - (m.SINK[t] > 0 ? 1.5 : 0);
       hq = Math.max(0, Math.min(255, Math.round(metres * 10)));
     }
     const old = m.SQ[t];

@@ -109,7 +109,8 @@ export function restoreGame(data) {
   setNextArmyId(Math.max(getNextArmyId(), data.nextArmyId || 1));
   g.roads.load(data.roads); g.roads.traffic = new Map(data.roads.traffic || []);
   // Scale Phase 3: units made by makeUnit go back onto the shared hidden class, in the same key order (unitShape.js)
-  g.units = new Map(data.units.map((u) => [u.id, restoreUnit(u)]));
+  // unit types that have left the game are dropped (the old Blight roster, 2026-12-19: restoreHorde pours them into the Mire)
+  g.units = new Map(data.units.filter((u) => !action || ACTION_UNITS[u.type]).map((u) => [u.id, restoreUnit(u)]));
   // buildings whose type has since left the game (seismic stations, stabilizers) are dropped; an action-mode one listed
   // in REMOVED_BUILDINGS (the Armory, 2026-11-20) is refunded below, once the civs are restored
   const retired = action ? data.buildings.filter((b) => Object.hasOwn(REMOVED_BUILDINGS, b.type)) : [];
@@ -133,8 +134,9 @@ export function restoreGame(data) {
     const c = g.civs[i];
     for (const [k, v] of Object.entries(o)) { if (k.startsWith('$')) continue; c[k] = revive(v); }
     for (const k of CIV_ARRAYS) c[k] = fromB64(o.$arrays[k], c[k].constructor);
-    // saves from before difficulty profile v2 keep the multipliers they were started with
-    if (o.diffProfile === undefined && c.isAI && !c.isRebel) { c.diffProfile = 'legacy'; c.fairPlay = false; }
+    // 2026-12-19 (the user's decision): every AI is the Adaptive AI. A save's old difficulty (easy .. brutal) or legacy
+    // profile loads as Adaptive, with no economic multipliers (constants.aiProfile)
+    if (c.isAI && !c.isRebel) { c.difficulty = 'adaptive'; c.diffProfile = 'v2'; }
     // technologies and policies that have since left the game are forgotten; a removed upgrade the save owned (the
     // troop upgrades 2026-11-19, the Armory's Improved Logistics and Networked Command 2026-11-20) is refunded in full
     if (action && c.techs instanceof Set) for (const t of c.techs) if (Object.hasOwn(REMOVED_UPGRADES, t)) refundUpgrade(c, t);
@@ -223,7 +225,7 @@ export function restoreGame(data) {
     for (const b of g.buildings.values()) g.targets.add(b);
     if (data.action.navTerrainVersion != null) g.nav.terrainVersion = data.action.navTerrainVersion;
     if (Array.isArray(data.action.navChanges)) g.nav.changeLog = data.action.navChanges;
-    if (data.action.horde) restoreHorde(g, data.action.horde);
+    if (data.action.horde) restoreHorde(g, data.action.horde, data.units);
   } else g.rebuildTileUnits();
   return g;
 }

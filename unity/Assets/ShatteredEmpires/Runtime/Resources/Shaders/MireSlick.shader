@@ -6,6 +6,10 @@
 // fuse threshold it sinks under the ground (the bodies run free there), with a noisy edge so the slick reads as
 // merging blobs that pinch off. Burning ground never fuses. Glossy black with ember cracks that flow with the mass and
 // glow hotter where it is compressed; the creatures (SE/MireCreature) share the same ember.
+// 2026-12-19 (verification vs the mockups): the glow is sparse and restrained (cracks open only in scattered patches,
+// pools only where the mass is compressed), the tar is glossier (a cold sky sheen), and the surface never dips under
+// the ground: it rides a little above it and is pulled toward the camera in depth (SlickPull), so the terrain's own
+// triangulation can no longer poke through it on slopes.
 //   field texel: r = q (mass: creatures = (q/255)^2 x cap x layers), g = pile (decimetres), b = meta (bits 0-2 flow, 3 burning,
 //   4 on a structure, 5 trench)
 //   _MireGrid = (W, H, period, wrap)   _MireParams = (fuse, cap x layers, time, cap)
@@ -15,7 +19,7 @@ Shader "SE/MireSlick"
     {
         _Gloss ("Gloss", Range(0, 1)) = .88
         _Ember ("Ember colour", Color) = (1, .34, .07, 1)
-        _EmberStrength ("Ember strength", Float) = 2.2
+        _EmberStrength ("Ember strength", Float) = 1.35
         _Base ("Base colour", Color) = (.018, .016, .02, 1)
     }
     SubShader
@@ -102,7 +106,18 @@ Shader "SE/MireSlick"
             fused = MireFused(f, m, t);
             float body = .35 + .65 * saturate(f.x / max(1, _MireParams.w));      // one layer: ~1 m of tar
             float heave = (MireNoise(m * 1.7 + float2(t * .35, t * .21)) - .5) * .25 * fused;   // the mass breathes and heaves
-            return (fused * body + f.y * smoothstep(0, .3, fused) + heave) * MIRE_M - (1 - fused) * .05;
+            // never below the ground (a vertex sunk under it dragged whole triangles of the fused slick under the terrain:
+            // the tan shards); unfused ground is clipped in the fragment instead, and a fused one rides half a metre up
+            return (fused * body + f.y * smoothstep(0, .3, fused) + heave) * MIRE_M + .5 * MIRE_M * saturate(fused * 3);
+        }
+
+        // a depth bias: the vertex moved toward the camera along its own view ray (it stays on the same pixel), by about
+        // a metre at operational zoom and less closer in, so the surface wins over terrain it hugs only approximately
+        float3 SlickPull(float3 p)
+        {
+            float3 toCam = _WorldSpaceCameraPos - p;
+            float d = length(toCam);
+            return p + toCam / max(d, 1e-3) * min(.004 + d * .0009, .12);
         }
 
         struct SlickOut { float3 positionWS; float3 normalWS; float2 map; float fused; float mass; float pile; };
@@ -157,7 +172,7 @@ Shader "SE/MireSlick"
                 o.positionWS = s.positionWS; o.normalWS = s.normalWS;
                 o.data = float4(s.map, s.fused, s.mass);
                 o.pile = s.pile;
-                o.positionCS = TransformWorldToHClip(s.positionWS);
+                o.positionCS = TransformWorldToHClip(SlickPull(s.positionWS));
                 o.fogCoord = ComputeFogFactor(o.positionCS.z);
                 return o;
             }
@@ -175,16 +190,22 @@ Shader "SE/MireSlick"
                 n = normalize(n + half3(rip * .18h, 0, -rip * .12h));
                 float compress = saturate(i.data.w / max(1, _MireParams.w * 2.5)) + saturate(i.pile / 4.0);
                 // ember cracks: thin bright seams in a slow fbm that drifts and splits, hotter where the mass is compressed
+                // (sparse: the mockups show dark glossy tar with a few glowing cracks, not a web of them)
                 float c = MireFbm(m * 3.2 + float2(t * .045, t * .03));
-                float seam = 1 - saturate(abs(c - .5) * 38);
-                float pool = smoothstep(.72, .8, MireFbm(m * 1.4 - float2(t * .02, -t * .015)));   // the glowing patches of the mockups
+                float open = smoothstep(.6, .76, MireFbm(m * .7 + float2(-t * .012, t * .01)));      // where cracks open at all
+                float seam = (1 - saturate(abs(c - .5) * 70)) * open;
+                float pool = smoothstep(.84, .9, MireFbm(m * 1.4 - float2(t * .02, -t * .015))) * saturate(compress * 1.5);
+                float fleck = step(.992, MireHash(floor(m * 18) + floor(t * .5))) * .6;              // glints of ember in the mass
                 float pulse = .75 + .25 * sin(t * 2.1 + c * 17);
-                float ember = (seam * (.35 + .9 * compress) + pool * .55 * (.4 + compress)) * pulse;
+                float ember = (seam * (.3 + .6 * compress) + pool * .45 + fleck) * pulse;
                 half3 albedo = (half3)_Base.rgb;
                 half3 color = SE_Shade(albedo, i.positionWS, n, 0);
                 half3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));
                 Light sun = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
-                color += SE_Specular(n, viewDir, sun, (half)_Gloss, sun.shadowAttenuation) * 1.15h;
+                color += SE_Specular(n, viewDir, sun, (half)_Gloss, sun.shadowAttenuation) * 1.3h;
+                // wet tar: a cold sky sheen at grazing angles, so the slick reads glossy rather than flat black
+                half fres = pow(1.0h - saturate(dot(n, viewDir)), 5.0h);
+                color += half3(.07h, .08h, .1h) * (.25h + fres);
                 color += (half3)_Ember.rgb * (half)(ember * _EmberStrength);
                 color = clamp(color, 0, 12.0h);
                 return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), 1);
@@ -231,7 +252,7 @@ Shader "SE/MireSlick"
             {
                 Varyings o;
                 SlickOut s = MireVertex(TransformObjectToWorld(v.positionOS));
-                o.positionCS = TransformWorldToHClip(s.positionWS);
+                o.positionCS = TransformWorldToHClip(SlickPull(s.positionWS));
                 o.data = float3(s.map, s.fused);
                 return o;
             }

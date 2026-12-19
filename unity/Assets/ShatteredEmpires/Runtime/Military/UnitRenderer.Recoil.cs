@@ -29,7 +29,7 @@ namespace SE.Runtime.Military
             Kind.SpGun => 2.4f,
             Kind.Tank or Kind.AutoTank => 2.0f,   // 2026-11-20: the heavier, slower main gun (was 1.5)
             Kind.Launcher => .9f,
-            Kind.ArmoredCar => .12f,    // the gun truck's MG barely rocks it
+            Kind.ArmoredCar or Kind.Technical => .12f,    // the gun truck's MG barely rocks it
             Kind.FieldGun => 1.2f,
             _ => tracked ? 1.1f : .45f,
         };
