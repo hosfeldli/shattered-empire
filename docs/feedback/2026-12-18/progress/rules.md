@@ -100,6 +100,23 @@ R24, R31, R42, R30 + R39, R29. Nothing was compiled, tested or run (lane rule); 
 - Verify in Play Mode: queue one-way drones at the Advanced Systems Lab (5 lift off per item), right-click an enemy tank: they
   weave, dive and explode; an AA vehicle swats them one hit each. The AI does not build them in action mode (H4, AI lane).
 
+## R42: autonomous tank railgun (done)
+- `server/sim/weapons.js` (appended): `WEAPONS.railgun` (projectile, flight .04 = instant, no blast, vsArmor 1.4, pen 32) and
+  `UNIT_WEAPON.autonomous_tank = 'railgun'` (set after the literal, so the literal line is untouched).
+- `actionDefinitions.js` autonomous_tank: atk 100 -> 200, fireCooldown 3.2 -> 5.8 plus `charge: .6` (a 6.4 s cycle: 2x damage,
+  2x cooldown, same DPS), HE `blast` and `vsInfantry` removed (AP slug; the twin coax MGs handle infantry).
+- `actionCombat.fire`: `def.charge` windup: the first call emits a `charge` event (`f` = seconds) and holds the gun, the call
+  after the charge fires; a stale charge restarts. **New unit field `chargeAt`** (added to `UNIT_KEYS` and `makeUnit` at the end
+  in `unitShape.js`). One extra event per railgun shot; no snapshot change.
+- Client: new `Runtime/Effects/EffectsRenderer.Railgun.cs` (+ .meta): `RailCharge` (sparks drawn into the muzzle, a swelling
+  core glow) and `RailgunShot` (instant blue-white beam with halo, lingering drifting ion motes, blue flash, two shock rings,
+  a small `Distortion` pulse (quality-tier gated), strike sparks, pooled flash light). `GameBootstrap.cs`: `case "charge"` and a
+  `railgun` branch in `launch` (no projectile drawn).
+- Tests updated: `test/tank-pass-2026-11-20.test.js` (weapon, no blast, cycle includes the charge),
+  `test/action-balance-2026-11-17.test.js` (vsInfantry assertion now tank only).
+- Verify in Play Mode: an autonomous tank engaging armour glows blue at the muzzle for ~.6 s, then a blue beam with a
+  lingering trail and a ring; about one shot every 6.4 s. The rail-barrel kit is the upgrades lane's (R49).
+
 ## Release notes
 ### Gameplay
 - Trenches can no longer be destroyed. Shelling, bombs and even nuclear strikes still hurt the troops inside, but the

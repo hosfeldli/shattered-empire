@@ -196,8 +196,11 @@ export const ACTION_UNITS = {
     blast: .5, aaVulnerable: 3, desc: 'Built in flights of five. Cheap one-way drones that swarm a target, dive onto it and explode. Very weak to anti-air: one hit downs a drone.' }),
   // 2026-11-17: hp 420 -> 480, HE vs infantry. 2026-11-20 tank pass: 340/150 -> 425/190, hp 480 -> 760, def 26 -> 32,
   // atk 40 -> 100 per round (autoloader 3.2 s), range 3.96 -> 4.95, wider blast, twin coaxial machine guns
-  autonomous_tank: unit('autonomous_tank', 'advanced_lab', 3, 425, 190, 8, { ability: 'focused_fire', radius: .255, time: 42, hp: 760, def: 32, atk: 100, range: 4.95, vsInfantry: 1.2,
-    fireCooldown: 3.2, blast: .52, coax: { atk: 12, range: 2.6, cooldown: 1.0 } }),
+  // R42 (feedback 2026-12-18): a railgun (weapons.js 'railgun'): atk 100 -> 200 a slug, one shot every 6.4 s (a .6 s charge,
+  // then 5.8 s; was 3.2 s), so the same DPS in half the shots; armour-piercing, no HE blast (blast .52 and vsInfantry 1.2
+  // gone: the twin coaxial MGs answer infantry, a slug kills at most its cap of a squad)
+  autonomous_tank: unit('autonomous_tank', 'advanced_lab', 3, 425, 190, 8, { ability: 'focused_fire', radius: .255, time: 42, hp: 760, def: 32, atk: 200, range: 4.95,
+    fireCooldown: 5.8, charge: .6, coax: { atk: 12, range: 2.6, cooldown: 1.0 } }),
   strike_swarm: unit('strike_swarm', 'advanced_lab', 3, 335, 210, 7, { ability: 'strike', time: 40 }),
 };
 // Aircraft cross the (larger) battlefield noticeably faster than any ground force, scaled by role:

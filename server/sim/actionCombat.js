@@ -507,6 +507,16 @@ function resolveProjectiles(game, near) {
 
 function fire(game, actor, def, target) {
   const w = WEAPONS[def.weapon];
+  // R42: a railgun charges (def.charge s) before each shot. The first call starts the charge (a 'charge' event: the
+  // client's muzzle glow) and holds the gun; the call after it fires. A charge left stale (target lost) starts over.
+  if (def.charge && actor.isUnit) {
+    if (!(actor.chargeAt > 0 && game.time >= actor.chargeAt - .01 && game.time < actor.chargeAt + 1.5)) {
+      actor.chargeAt = game.time + def.charge; actor.readyAt = actor.chargeAt - .01; actor.lastCombat = game.time;
+      emit(game, { k: 'charge', a: actor.tile, b: target.tile, s: actor.id, t: target.id, ax: actor.x, az: actor.z, bx: target.x, bz: target.z, f: def.charge, w: VID[def.weapon] });
+      return;
+    }
+    actor.chargeAt = 0;
+  }
   let damage = (def.atk ?? def.attack) * 1.65;
   if (!unitOf(target)) damage *= def.antiBuilding || .85;
   // 2026-11-17: tanks fire high-explosive at infantry (def.vsInfantry: tank 1.25, autonomous tank 1.2)

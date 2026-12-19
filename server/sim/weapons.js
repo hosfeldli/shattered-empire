@@ -65,6 +65,11 @@ WEAPONS.coax = { name: 'Coaxial machine gun', mode: 'hitscan', cooldown: 1.2, bu
 // R31 (2026-12-18): the one-way drone's shaped charge. It detonates where the drone dives in (near-instant flight); the
 // drone is spent (actionCombat.fire, def.kamikaze). Penetrates like a top-attack munition.
 WEAPONS.drone_charge = { name: 'Shaped charge', mode: 'projectile', cooldown: 1, flight: .05, blast: .5, falloff: .4, supp: 22, vsArmor: 1.3, he: 1, impact: 'missile', targets: ['ground'], pen: 18 };
+// R42 (2026-12-18, user: "the autonomous tank should have a railgun that has a clear firing with a blue blast when it
+// fires. it should fire slower but do more damage"): a hypervelocity slug, effectively instant, armour-piercing (pen 32
+// beats any hull at any facing), no blast. The tank charges it first (def.charge, actionCombat.fire: a 'charge' event).
+WEAPONS.railgun = { name: 'Railgun', mode: 'projectile', cooldown: 6.4, flight: .04, blast: 0, supp: 20, vsArmor: 1.4, he: .3, impact: 'cannon', targets: ['ground'], pen: 32 };
+UNIT_WEAPON.autonomous_tank = 'railgun';   // was 'cannon'
 WEAPONS.flamer = { name: 'Flamethrowers', mode: 'hitscan', cooldown: 1.7, burst: 6, supp: 24, vsArmor: 0.2, tracer: 'flame', targets: ['ground'], cone: .42, burn: 6, packKills: 6, flame: true };
 // 2026-12-12 armour facing (combat agent, vehicleBehaviour.js): penetration against a vehicle's armour at the facing
 // the round strikes (front / side / rear / top). Small arms never penetrate an MBT and visibly bounce; the autocannon
