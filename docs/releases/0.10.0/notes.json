@@ -169,7 +169,10 @@
      "items": [
       "Maps are fuller: more woods and copses on every biome except the desert, hedgerows and tree lines along fields and roads, thickets of shrubs, more grass and undergrowth, and stray boulders. The desert gets dry scrub instead of bare ground.",
       "Flak volleys fire twice as many shells, bursting in a quick ripple, and each burst leaves smoke that lingers and drifts for five to eight seconds.",
-      "The Fighter Jet has its own swept-wing model with jet engine sound. It visibly carries more missiles and flare dispensers as you upgrade it."
+      "The Fighter Jet has its own swept-wing model with jet engine sound. It visibly carries more missiles and flare dispensers as you upgrade it.",
+      "Burning forests now char: trees brown and then blacken as the fire works through them, leaving burnt trunks behind.",
+      "Wildfire flames are taller and lean with the wind, tree crowns catch in a big blaze, and dark smoke curls up from the canopy.",
+      "Rivers seen from far out are thin, continuous blue lines that wind with the land, instead of wide straight slabs with gaps."
      ]
     }
    ]
@@ -199,7 +202,11 @@
       "Matches can be rejoined after a crash or after leaving, even across server restarts.",
       "Rivers and streams no longer break into a dotted white line when you zoom out; they stay one continuous line at every zoom.",
       "Building level chevrons now sit on each building's roof instead of hanging off the edge or lying on the ground beside it.",
-      "Distant forests switch to their light far detail sooner, and the fair-weather cloud deck is now Ultra-only, to pay for the denser world."
+      "Distant forests switch to their light far detail sooner, and the fair-weather cloud deck is now Ultra-only, to pay for the denser world.",
+      "Fixed a thin zigzag line that could cut across open sea.",
+      "Trenches under construction no longer fall further and further behind on screen during long matches; new works appear promptly.",
+      "Smoother frame rate over wooded and rocky ground at mid zoom: distant rocks and shrubs now use simpler models.",
+      "In very large air battles, flak smoke thins out a little so it never crowds out other battle smoke; it still lingers just as long."
      ]
     }
    ]
