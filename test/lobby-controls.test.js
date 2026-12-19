@@ -92,13 +92,13 @@ test('AI seats: the host adds, tunes and removes AIs; values and permissions are
   assert.match(host.error({ t: 'aiDifficulty', seat: 3, difficulty: 'godlike' }), /Unknown AI difficulty/);
   assert.match(host.error({ t: 'aiDifficulty', seat: 3, difficulty: 'expert' }), /Unknown AI difficulty/, '2026-12-19: the old names are refused');
   assert.match(host.error({ t: 'aiDifficulty', seat: 3, personality: 'pacifist' }), /Unknown AI personality/);
-  assert.match(host.error({ t: 'aiDifficulty', seat: 1, difficulty: 'adaptive' }), /not an AI//);
+  assert.match(host.error({ t: 'aiDifficulty', seat: 1, difficulty: 'adaptive' }), /not an AI/);
   assert.match(host.error({ t: 'aiDifficulty', seat: 9, difficulty: 'adaptive' }), /No such seat/);
 
   // guests cannot change AIs
   assert.match(guest.error({ t: 'addAi' }), /Only the host/);
   assert.match(guest.error({ t: 'removeAi', seat: 2 }), /Only the host/);
-  assert.match(guest.error({ t: 'aiDifficulty', seat: 2, difficulty: 'adaptive' }), /Only the host//);
+  assert.match(guest.error({ t: 'aiDifficulty', seat: 2, difficulty: 'adaptive' }), /Only the host/);
 
   host.msg({ t: 'removeAi', seat: 2 });
   assert.deepEqual(names(host.last('room')), ['Host', 'Guest', 'open', 'AI:adaptive']);
