@@ -120,3 +120,17 @@ test('the recon drone watches an enemy base from outside its guns', () => {
   assert.ok(Math.abs(d - AIR_WING.standoff) < .6, `watches from ${d.toFixed(1)} (standoff ${AIR_WING.standoff})`);
   assert.ok(distance(task.point, home) < distance(target, home), 'on the side facing home');
 });
+
+// the missile battery's `pack` (its stow time, a number) read as a Blight pack in combat: direct fire could never kill
+// one (packHit kept it at a sliver of health) and a shell's blast set its health to NaN (found by the probe's artillery count)
+test('a missile battery takes damage like any vehicle and can be destroyed', async () => {
+  const { damageActionTarget } = await import('../server/sim/actionCombat.js');
+  const g = create();
+  const ai = g.civs[0], foe = g.civs[1], home = homeOf(g, ai);
+  const mb = g.spawn(ai, 'missile_battery', home, 2);
+  const gun = g.spawn(foe, 'sp_artillery', homeOf(g, foe), 2);
+  damageActionTarget(g, mb, gun, 40, 'howitzer', true, 1);
+  assert.ok(Number.isFinite(mb.hp) && mb.hp < mb.maxHp, 'a shell blast hurts it: ' + mb.hp);
+  for (let i = 0; i < 60 && mb.hp > 0; i++) damageActionTarget(g, mb, gun, 80, 'cannon');
+  assert.equal(mb.hp, 0, 'direct fire destroys it');
+});

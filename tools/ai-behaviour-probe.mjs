@@ -15,6 +15,7 @@
 //  - building mix at the end (field works per base), R49 unit upgrade levels bought, structures rebuilt.
 // Usage: node tools/ai-behaviour-probe.mjs [maps=all|id,id] [seeds=1,2] [minutes=25] [--teams=0,1] [--out=file.json]
 //   [--sim=dir] runs another copy of server/sim (a before snapshot) [--workers=N] [--blight=survival|versus]
+//   [--humanlike=seat] that seat plans every ~8 s (a stand-in human) [--from=file.json] re-summarises a saved run
 import fs from 'node:fs';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
@@ -198,8 +199,9 @@ function run(job) {
 const jobs = [];
 for (const def of maps) for (const seed of seeds) jobs.push({ id: def.id, size: def.size, players: teamOf ? teamOf.length : def.players, teamOf, seed, minutes, sim: SIM, blight,
   humanlike: flags.humanlike != null ? Number(flags.humanlike) : null });
-const results = [];
-let next = 0;
+// --from=file.json: summarise a saved run again (no simulation)
+const results = flags.from ? JSON.parse(fs.readFileSync(String(flags.from), 'utf8')) : [];
+let next = flags.from ? jobs.length : 0;
 await Promise.all(Array.from({ length: Math.min(poolSize, jobs.length) }, async () => {
   while (next < jobs.length) {
     const r = await run(jobs[next++]);
@@ -211,7 +213,7 @@ await Promise.all(Array.from({ length: Math.min(poolSize, jobs.length) }, async 
 const ok = results.filter((r) => !r.error);
 const sum = {};
 for (const r of ok) for (const [k, v] of Object.entries(r.M)) {
-  if (typeof v === 'number') sum[k] = (sum[k] || 0) + v;
+  if (v == null || typeof v === 'number') sum[k] = (sum[k] || 0) + (Number.isFinite(v) ? v : 0);   // a NaN saved as null counts as 0
   else if (k === 'by') { const o = (sum.by ??= {}); for (const [m, t] of Object.entries(v)) { const q = (o[m] ??= {}); for (const [kk, vv] of Object.entries(t)) q[kk] = (q[kk] || 0) + vv; } }
   else { const o = (sum[k] ??= {}); for (const [kk, vv] of Object.entries(v)) o[kk] = (o[kk] || 0) + vv; }
 }

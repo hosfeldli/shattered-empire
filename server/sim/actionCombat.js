@@ -190,7 +190,7 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
     damage = squadHit(game, target, d, weapon, damage, blast, !!(shooter && ACTION_UNITS[shooter.type]?.vsInfantry) && (!blast || target.id === BLAST_AIM));
   }
   // a Blight pack loses bodies one at a time, a hit killing at most its weapon's limit (hordePacks.packHit)
-  if (d?.pack && damage > 0) damage = packHit(target, weapon, damage, blast);
+  if (d?.pack === true && damage > 0) damage = packHit(target, weapon, damage, blast);
   if (damage <= 0) { target.lastCombat = game.time; return; }
   target.hp = Math.max(0, target.hp - damage);
   target.lastCombat = game.time;
