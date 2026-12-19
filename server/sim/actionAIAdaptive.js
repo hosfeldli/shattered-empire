@@ -11,7 +11,7 @@
 //     brings it back to ADAPTIVE.start. The level is never a
 //     resource bonus: it only changes how well the AI plays (constants.aiProfile interpolates the skill).
 //     A side far ahead also *eases off* (p.adapt.ease 0..1): longer breathers and a bigger army before each push, so a
-//     lead is pressed home over several pushes instead of one avalanche. The ease fades out between minutes 35 and 45,
+//     lead is pressed home over several pushes instead of one avalanche. The ease fades out between minutes 25 and 35 (ADAPT.fade),
 //     so every match still comes to an end.
 //  2. Beats (R20). build -> (probe) -> push -> consolidate | breather -> build. A probe is a small fast detachment that
 //     feels out the enemy's front and harasses its outskirts. A push is the existing task-force operation, opened by a
@@ -26,7 +26,8 @@
 //  4. Standing (R10). updateStanding gives every civ (human or AI) civ.siegeShield: the damage its structures take, which
 //     falls to SHIELD.min when the strongest hostile side is far ahead of its own, and its field defences are cheaper
 //     by the same factor while it is under attack (actionBases.fieldCost). The defender's advantage grows with the
-//     attacker's lead, so a snowball slows down at every base it reaches.
+//     attacker's lead, so a snowball slows down at every base it reaches; it fades out over SHIELD.fade (minutes
+//     35-45), so a beaten side cannot hold its last bases for good.
 //
 // Determinism: no randomness (styles come from a hash of the seed and seat). Saved with the plan (p.adapt: plain
 // numbers and strings). Cost: one O(units) power pass every 10 s for the whole game, the rest per plan call.

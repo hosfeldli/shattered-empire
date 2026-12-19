@@ -816,7 +816,10 @@ function plan(game, civ) {
   // carries on. Small armies (under 12) still defend with everything.
   const hq = defended && headquarters(game, defended);
   const besieged = !!hq && hq.hp < hq.maxHp * .7 && grid.any(hq, 4.5, (u) => !ACTION_UNITS[u.type].air);
-  const realThreat = owned.length < 12 || raidForce >= armyForce * .45 || besieged && raidForce >= armyForce * .25;
+  // R10 (2026-12-19): a late operation already far out on its march (approachMarch) is recalled only by a siege of the
+  // headquarters or an attack worth most of the army; a recall from 100+ away arrived too late and abandoned the attack
+  const away = (p.state === 'Final Assault' || game.time > ADAPT.free) && p.state !== 'Expanding' && committed.length >= 6 && committed.reduce((n, u) => n + distance(u, home), 0) / committed.length > 40;
+  const realThreat = owned.length < 12 || raidForce >= armyForce * (away ? .8 : .45) || besieged && raidForce >= armyForce * .25;
   if (defended && operating && !realThreat) {
     const vanguard = enemiesNearHome.find((u) => !ACTION_UNITS[u.type].air) || enemiesNearHome[0];
     if (game.time > (p.guardAt || 0)) {
@@ -851,7 +854,7 @@ function plan(game, civ) {
   const attackCount = 13;
   // R10: the first push comes at 8-11 minutes (the style's opening), not at minute 4-5
   const opening = adaptiveOpening(game, civ);
-  // R20: new attacks only in the push beat (after 45 minutes the beats no longer hold an attack back)
+  // R20: new attacks only in the push beat (after ADAPT.free, minute 35, the beats no longer hold an attack back)
   const beatOk = pushAllowed(civ) || game.time > ADAPT.free;
   const level = aiProfile(civ).skill.level || 0;
   // round 3 (timed push, Hard+): an attack just beaten off at home is answered at once while the attacker is weak, if
@@ -863,8 +866,8 @@ function plan(game, civ) {
   // (or the assault is beaten back).
   // round 3 (no stalemates: 4 of 8 large-map AI matches were undecided at 25 min): the bar falls as the match ages, to a
   // 22-strong army at parity from minute 19 and any 16-strong army from minute 23, so every match builds to a conclusion
-  // R10 (4v4s ended in 15 minutes): the closing bars come ~13 minutes later (superiority from minute 25, a 30-strong army
-  // from 30, parity from 35, any 16-strong army from 40), and only in the push beat (the times: ADAPT.close)
+  // R10 (4v4s ended in 15 minutes): the closing bars come later (R10 verify 2026-12-19, ADAPT.close: superiority from minute 20, a
+  // 30-strong army from 25, parity from 30, any 16-strong army from 35), and only in the push beat
   const [c1, c2, c3, c4] = ADAPT.close;
   const closing = beatOk && game.time > c1 && (owned.length >= 24 && sumForce(owned) > Math.max(p.enemyPeak, 1) * 1.8 || game.time > c2 && owned.length >= 30 ||
     game.time > c3 && owned.length >= 22 && sumForce(owned) > (p.enemyPeak || 0) * .9 || game.time > c4 && owned.length >= 16);

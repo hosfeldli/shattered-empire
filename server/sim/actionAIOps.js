@@ -730,6 +730,8 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
     p.failures = p.capture?.failures || 0;
     return;
   }
+  // ---- R10: a late operation crosses the map as one body and fights its way through (approachMarch)
+  if (!strike && lateOperation(game, p) && approachMarch(game, civ, p, assault, unitsOf, enemy, home, target)) return;
   // ---- muster: every assault force gathers at its own rally point
   if (!op.launched) {
     let ready = true, maxEta = 0;
@@ -818,6 +820,82 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
       f.postAt = game.time;
     }
   }
+}
+
+// ---------------------------------------------------------------- the approach march (R10, 2026-12-19)
+/**
+ * The user's rule for late operations: an army that wins a field battle on its way carries on to its objective; it does
+ * not restart the attack. Traced in the 4v4 sims: a Final Assault on a base 150-240 away "launched" after its minute of
+ * muster with the force strung out from home to the enemy, the head reached the enemy alone and died, reinforcements
+ * trickled in behind it, the median member stayed 110-180 away for minutes and the bounded-operation timeout ended it
+ * (then a new target, a new march). Now, while the body of a late operation (a Final Assault, or any attack after
+ * ADAPT.free) is more than APPROACH.near from its objective, each assault force advances in bounds: a waypoint
+ * APPROACH.bound ahead of the body's median member on the line to the objective; members ahead wait there, stragglers
+ * catch up, and the waypoint only moves forward (back only after a lost fight). A fight on the way is not a stall: while
+ * the body holds its own the operation's clock waits (up to APPROACH.fight s of continuous fighting); when the local
+ * enemy is beaten the bounds resume. A body clearly beaten (APPROACH.beaten x its strength) falls back one bound and
+ * regroups; the planner's whole-army withdrawal (actionAI, 2.4x for a Final Assault) still applies. Progress is
+ * distance the body closes (here) and damage to the objective (engage, once there). Early raids, probes and pushes keep
+ * the muster-at-the-rally march.
+ */
+export const APPROACH = { near: 24, bound: 14, body: .7, fight: 150, beaten: 1.85, regroup: 20 };
+const lateOperation = (game, p) => p.state === 'Final Assault' || game.time > ADAPT.free;
+
+function approachMarch(game, civ, p, assault, unitsOf, enemy, home, target) {
+  let far = false;
+  for (const f of assault) {
+    const ground = unitsOf(f).filter((u) => !isAir(u));
+    if (!ground.length) { f.fieldSince = null; continue; }
+    // the body: the nearest APPROACH.body of the members (fresh reinforcements far behind do not anchor it at home)
+    const ds = ground.map((u) => distance(u, target)).sort((a, b) => a - b);
+    const body = ds.slice(0, Math.max(1, Math.ceil(ds.length * APPROACH.body)));
+    const median = body[Math.floor(body.length / 2)];
+    if (median <= APPROACH.near && f.wpDist == null) continue;   // already close: the normal muster and assault
+    if (median <= APPROACH.near) { f.wpDist = null; f.wp = null; continue; }
+    far = true;
+    const near = ground.filter((u) => distance(u, target) <= body[body.length - 1] + .01);
+    // a field battle on the way
+    const opposed = nearAny(enemy, near, 5.5).filter((e) => !isAir(e));
+    const fighting = near.filter((u) => u.target && game.time - (u.lastCombat ?? -99) < 3).length;
+    const inFight = opposed.length >= 2 && fighting >= Math.min(3, near.length);
+    if (inFight && near.length >= 3 && game.time > (f.regroupUntil || 0) && battleForce(game, opposed, near) > battleForce(game, near, opposed) * APPROACH.beaten) {
+      // beaten: one bound back, regroup there
+      f.regroupUntil = game.time + APPROACH.regroup;
+      f.wpDist = Math.min(distance(home, target), median + APPROACH.bound);
+      f.wp = wayPoint(game, near, target, f.wpDist);
+      if (f.wp) moveGroup(game, near, f.wp, { mode: 'move', urgent: true });
+      f.fieldSince = null;
+      continue;
+    }
+    if (inFight) {
+      f.fieldSince ??= game.time;
+      if (game.time - f.fieldSince < APPROACH.fight) { p.progressAt = game.time; f.progressAt = game.time; }
+    } else f.fieldSince = null;
+    // progress: the distance the body closes
+    if ((f.bodyBest ?? 1e6) > median + .65) { f.bodyBest = median; f.progressAt = game.time; p.progressAt = Math.max(p.progressAt, game.time); }
+    if (game.time < (f.regroupUntil || 0)) continue;
+    // the next bound (forward only; not while the body is fighting)
+    const want = Math.max(APPROACH.near - 4, median - APPROACH.bound);
+    if (f.wpDist == null || !inFight && want < f.wpDist - 3) { f.wpDist = f.wpDist == null ? want : Math.min(f.wpDist, want); f.wp = wayPoint(game, near, target, f.wpDist) || f.wp; }
+    if (!f.wp || game.time - (f.boundAt ?? -99) < 6) continue;
+    f.boundAt = game.time;
+    // everyone not fighting heads for the waypoint (members ahead wait there, stragglers catch up), fighting their way
+    const idle = ground.filter((u) => needsOrder(game, u, f.wp, 3));
+    if (idle.length) {
+      const r = moveGroup(game, idle, f.wp, { mode: 'assault' });
+      if (r?.error && r.code !== 'bridge') { f.wp = null; f.wpDist = null; march(game, f, ground, target, true); }
+    }
+  }
+  if (far) p.failures = 0;
+  return far;
+}
+
+/** A reachable point `dist` from the objective on the line from it to the centre of `units`. */
+function wayPoint(game, units, target, dist) {
+  const cx = units.reduce((n, u) => n + game.dx(target.x, u.x), 0) / units.length, cz = units.reduce((n, u) => n + u.z - target.z, 0) / units.length;
+  const len = Math.hypot(cx, cz) || 1, k = Math.min(1, dist / len);
+  const point = { x: wrapX(target.x + cx * k), z: target.z + cz * k };
+  return game.nav.nearest(point, INFANTRY, 3) || null;
 }
 
 /**
