@@ -225,9 +225,9 @@ export const UNIT_UPGRADE_LINES = {
       { d: 'Swarm fuze: x1.6 against drones and swarms.', vs: { air: 1.2, drone: 1.6 } },
       { d: 'Reload x0.8.', vs: { air: 1.2, drone: 1.6 }, rof: .8 }]),
     line('sam', 'SAM Launcher', KIT.atgm, 'A surface-to-air missile pod beside the guns.', [
-      { d: 'A guided missile at aircraft within 5, every 12 s.', sam: { damage: 40, cooldown: 12, range: 5 } },
-      { d: '55 damage, every 10 s.', sam: { damage: 55, cooldown: 10, range: 5 } },
-      { d: '70 damage, reach 6, every 9 s.', sam: { damage: 70, cooldown: 9, range: 6 } }]),
+      { d: 'A guided missile at aircraft within 5 (13 damage), every 12 s.', sam: { damage: 13, cooldown: 12, range: 5 } },
+      { d: '18 damage, every 10 s.', sam: { damage: 18, cooldown: 10, range: 5 } },
+      { d: '23 damage, reach 6, every 9 s.', sam: { damage: 23, cooldown: 9, range: 6 } }]),
     line('ground', 'Ground Mode', 0, 'Fights on the ground too.', [
       { d: 'HE ground shells: x1.4 against infantry.', vs: { inf: 1.4 } },
       { d: 'Armoured cab: small arms x0.7.', vs: { inf: 1.4 }, res: { small: .7 } },

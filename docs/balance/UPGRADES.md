@@ -240,7 +240,7 @@ Generated from the live definitions (costs are materials/energy; "Mechanics" lis
 |---|---|---|---|---|---|---|
 | 1 | **Search Radar** (mast) | Detects hidden units within 3.5; +0.5 sight. | Detection 4.5; +0.5 reach. | Detection 5.5; +0.8 reach. | 90/50 · 155/80 · 235/125 | detect vision range |
 | 2 | **Proximity Fuzes** (not drawn) | x1.2 against aircraft. | Swarm fuze: x1.6 against drones and swarms. | Reload x0.8. | 90/50 · 155/80 · 235/125 | vs{air,drone} rof |
-| 3 | **SAM Launcher** (atgm) | A guided missile at aircraft within 5, every 12 s. | 55 damage, every 10 s. | 70 damage, reach 6, every 9 s. | 90/50 · 155/80 · 235/125 | sam{damage,cooldown,range} |
+| 3 | **SAM Launcher** (atgm) | A guided missile at aircraft within 5 (13 damage; was 40 before the 2026-12-19 AA cut), every 12 s. | 18 damage, every 10 s. | 23 damage, reach 6, every 9 s. | 90/50 · 155/80 · 235/125 | sam{damage,cooldown,range} |
 | 4 | **Ground Mode** (not drawn) | HE ground shells: x1.4 against infantry. | Armoured cab: small arms x0.7. | Smoke when below 70% health (every 35 s). | 90/50 · 155/80 · 235/125 | vs{inf} res{small} smoke{cooldown,seconds,wide,at} |
 
 ### Support Truck (`supply_truck`, Tier 2, 140/35)
