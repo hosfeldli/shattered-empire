@@ -29,7 +29,7 @@ export const SHOCK = Object.freeze({
   dur: 4.5, durScale: 2,   // R15: seconds the front takes to reach its farthest point (client TerrainShock Duration)
 });
 // Conventional heavy blasts (bombs, missiles, bombardment) may fell the forest on the hex they hit.
-export const BLAST_TREES = Object.freeze({ radius: 0.9, chance: 0.1, heavy: 1.2, heavyChance: 0.3 });
+export const BLAST_TREES = Object.freeze({ radius: 0.9, chance: 0.18, heavy: 1.2, heavyChance: 0.45 });   // R52: more felled trees (was .1 / .3)
 
 /** Terrain height (client world units) the shock climbs: the client's TileHeightFromGeo for land, sea level 0. */
 export function shockHeight(elev) {

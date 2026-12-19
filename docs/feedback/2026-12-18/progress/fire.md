@@ -75,3 +75,22 @@ long as they keep using `flameCone`.
   (on top of the existing dust wall, ground band and condensation ring).
 - Verify: launch a nuke at a forested area; watch the wave of falling trees and the dust torus; check the forest
   afterwards shows trunks lying outward and fires burning; check particle counts in the FX stats overlay stay sane.
+
+## R52 Battlefield damage lasts 8x longer: done (server + client)
+- Server `battlefield.js RECOVERY_SCALE = 8` (landed with the R1 commit): impact bowls hold 8 min and fill over 32 min,
+  crater depth softens a level every 24 min (12 on roads), wrecks last 80 min, no-man's land holds 8 min then recovers
+  8x slower, scorch / track wear / old scars fade 8x slower, burnt forest recovers over 36 min (R1). Smoke is unchanged.
+  Budgets: `IMPACT.total` 3000 → 4500, `WRECK.total` 400 → 900. Felled trees: `blastTrees` chance .1/.3 → .18/.45 and
+  every hex a shell or bomb fells now keeps lying trunks (`bn` felled row, direction away from the blast) and grows back
+  through scrub and young forest instead of turning to grass for good (tank-cleared forest stays cleared, as before).
+- Client: `EffectsRenderer.RecoveryScale = 8`: craters 4000 marks / 8 + 16 min, wreck marks 600 / 24 + 8 min, rubble
+  5000 / 6 + 10 min and ~1.8x more rubble per collapsed building, tracks 3000 / 8 + 8 min, battle-damage mask heals 8x
+  slower. Blood decals unchanged.
+- Snapshot size (estimate, not measured): a full `bf` in a long, heavy match can now reach ~200 KB of impact rows
+  (4500 × ~45 B) + ~30 KB wrecks (was ~135 KB + ~14 KB); the keyed per-tile deltas keep the steady per-second traffic to
+  the changed hexes, so only joins / resyncs pay the full size. **Lead: run `tools/scale-bench.mjs --verify` and check
+  the bf size after a 45-minute match**; if too large, lower `IMPACT.total` first.
+- Tests touched: `test/shockwave-forest-2026-11-18.test.js` now lets the rolling front run (R15) before counting felled
+  hexes. `test/destruction-healing.test.js` reads the constants, so it should pass unchanged.
+- Verify: shell an area, leave, come back ~10 min later: craters, scorch, wrecks and rubble still there; rubble piles
+  at destroyed buildings; fallen trunks where shells hit forest.

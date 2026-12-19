@@ -128,8 +128,11 @@ namespace SE.Runtime.Effects
         // faded, so a long match carried 4000 scorch decals, 2400 rubble boxes and 900 blood splashes for good).
         // Lifetimes are game seconds (paused while the game is): hold, then fade. See FadingMarks.
         readonly FadingMarks craters, wrecks;
-        const int MaxCraters = 1500, MaxWrecks = 300;
-        const float CraterHold = 60f, CraterFade = 120f, WreckHold = 180f, WreckFade = 60f;
+        // R52 (feedback 2026-12-18): battlefield marks last RecoveryScale times longer (server battlefield.js RECOVERY_SCALE),
+        // with budgets raised so the extra marks are not pushed out early (instanced decals: ~64 bytes each)
+        public const float RecoveryScale = 8f;
+        const int MaxCraters = 4000, MaxWrecks = 600;
+        const float CraterHold = 60f * RecoveryScale, CraterFade = 120f * RecoveryScale, WreckHold = 180f * RecoveryScale, WreckFade = 60f * RecoveryScale;
         /// <summary>Game time (seconds, scaled by the simulation rate) that the mark lifetimes run on.</summary>
         float markClock;
         readonly System.Random rng = new System.Random(5);
