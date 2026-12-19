@@ -82,3 +82,8 @@ TankTrim
 TurretTrim
 TankTrim_lod1
 TankTrim_lod2
+# 2026-12-19: the technical (build_military.technical / technical_mount through build_atlas_vehicles.py)
+Technical
+TechnicalMount
+Technical_lod1
+Technical_lod2
