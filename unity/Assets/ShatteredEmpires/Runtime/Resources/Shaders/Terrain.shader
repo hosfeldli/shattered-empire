@@ -539,7 +539,8 @@ Shader "SE/Terrain"
                 // surface weather (world: weather pass 2026-12-12, SEWeatherSurface.hlsl): wet darkening by porosity,
                 // puddles in level hollows with rain rings, lying snow; replaces the flat 18 % darkening
                 half3 swN = n;
-                SESurfaceWeather sw = SE_SurfaceWeather(albedo, swN, wp, wet, lerp(1.0h, .5h, saturate(steep + district * .3h + townPave * .5h)), 1.0h - steep);
+                // R28: puddles fill and drain with the slow server wetness (gf.b) and marsh water, not the instant rain
+                SESurfaceWeather sw = SE_SurfaceWeatherPool(albedo, swN, wp, wet, lerp(1.0h, .5h, saturate(steep + district * .3h + townPave * .5h)), 1.0h - steep, saturate(max(gf.b * 1.25h, wetBiome)));
                 n = swN;
                 wet = sw.wet;
 
@@ -563,7 +564,7 @@ Shader "SE/Terrain"
                 half3 color = SE_Shade(albedo, wp, n, 0);
                 half3 viewDir = normalize(GetWorldSpaceViewDir(wp));
                 Light sun = GetMainLight();
-                half sheen = pow(saturate(dot(n, normalize(sun.direction + viewDir))), 80.0h) * wet * .12h;
+                half sheen = pow(saturate(dot(n, normalize(sun.direction + viewDir))), 24.0h) * wet * .015h;   // R28: damp, not glossy
                 color += sun.color * sheen;
                 color += SE_WetSheen(sw, n, wp);   // puddles mirror the sky and glint (SEWeatherSurface.hlsl)
                 color += half3(1.0h, .30h, .05h) * emberGlow * 2.2h;   // R1: the embers of a burning hex

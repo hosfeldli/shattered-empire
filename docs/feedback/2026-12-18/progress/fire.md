@@ -108,3 +108,16 @@ long as they keep using `flameCone`.
 - Smoke: wildfire columns rise tall and lean downwind with a warm, fire-lit foot cooling to grey.
 - Verify: flamethrower squad firing (Play Mode close-up), burning ground, a forest fire at near and far zoom;
   check no square frame edges in the flipbook and that flames sit softly on the ground (soft particles on).
+
+## R28 Muddy rain, not shiny: done (client shaders + one server constant)
+- `SEWeatherSurface.hlsl`: wet ground darkens and takes a brown mud tint on porous surfaces; gloss cut from .25–.5 to
+  .05–.08 (puddles .22, was .9); `SE_WetSheen` is a broad weak highlight with almost no sky reflection. Puddles are
+  muddy brown water with a silty rim, rain rings only inside them, and spread from the lowest noise hollows as the
+  slow wetness rises. New `SE_SurfaceWeatherPool(..., pool)`; the old `SE_SurfaceWeather` wraps it (InstancedLit
+  unchanged). `Terrain.shader` feeds `pool` from the server's slow ground wetness (`gf.b`) and marsh water, and its
+  extra wet sheen is reduced to a trace.
+- `weather.js`: ground wetness decays slower (×0.988 per 5 s, drying term halved), so puddles linger for minutes after
+  rain. (Puddle placement is noise-shaped and limited to level ground; the terrain has no cheap local-height-average to
+  sample, so "low spots" are approximated by the hollow noise plus flatness.)
+- Verify: a match with a squall line (or force rain), look at the ground at a low angle in sun: dark muddy soil, brown
+  puddles, no mirror-like sky reflections; after the rain, puddles shrink over a few minutes. Marsh pools are now brown.
