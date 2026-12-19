@@ -130,3 +130,16 @@ test the creature roster); without it they will need Mire versions (not written:
 
 ### Visuals
 - New Mire creature model with run, wade, climb, rise, slump and thrown animations; creatures rise out of the slick as it grows and melt back into it as it shrinks.
+
+## Verification (2026-12-19)
+
+- Tests (`test/horde-mode.test.js`, `test/horde-packs.test.js`, `test/blight-lanes.test.js`): 40 / 40 pass without
+  `SE_BLIGHT_LEGACY`. Roster-specific tests (husks, the pack save) pin `rules.blightRoster: 'legacy'` themselves (it is
+  now a real rule choice: `normalizeRules` used to drop it); the wave, Holdout, lane and save tests run on the Mire (a
+  Mire save test was added; the lane test also keeps a legacy variant).
+- Save / restore fixes: the field's running total, dust, uncredited kills, knot list and the world it last read (hot
+  map, obstacles, sinks, impassable hexes) are saved; `h.slowNow` is saved; background flow-field builds start from a
+  clean scratch (hordeCreatures.js); the live count is recounted after the field loads.
+- `node tools/mire-bench.mjs` (hollow_vale, 2 AI players, 60 s): horde step p95 1.42 / 1.78 / 1.56 ms and field
+  1.0 / 2.35 / 3.28 KB/s at 10k / 50k / 100k (targets 4 ms, 32 KB/s); 100k for 150 s with `--army 20`: p95 1.87 ms,
+  1.93 KB/s.
