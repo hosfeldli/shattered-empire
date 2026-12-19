@@ -74,7 +74,11 @@
     {
      "type": "bullets",
      "items": [
-      "Forests are about twice as dense, grow in clumps with glades between them and thin out at their edges, so woods read as real stands instead of scattered trees."
+      "Forests are about twice as dense, grow in clumps with glades between them and thin out at their edges, so woods read as real stands instead of scattered trees.",
+      "Barbed wire is now drawn as a line, like a trench: drag it across the ground and the engineers lay a continuous run of concertina wire with Czech hedgehogs on the side you choose (F flips it).",
+      "Enemy infantry wade through barbed wire slowly and enemy vehicles grind over its hedgehogs at a crawl, held in your guns. Your own troops know the lanes through it.",
+      "Infantry dig in by themselves when they hold a spot: foxholes after 20 seconds and a scrape line after 50, each giving cover until they move. Entrenching Tools digs much faster.",
+      "Halted squads take the posture for the fight they expect: prone under shellfire or with enemy armour in sight, kneeling when enemy troops are near, at ease otherwise."
      ]
     }
    ]
@@ -119,6 +123,16 @@
       "New upgrade kit on units: flame troopers with fuel tanks, spades on packs, slat cages, missile launchers, gunner",
       "sights, smoke dischargers, SAM canisters and missile rails on helicopters.",
       "New Mire creature model with run, wade, climb, rise, slump and thrown animations; creatures rise out of the slick as it grows and melt back into it as it shrinks."
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Base upgrades read at a glance: the headquarters grows much taller with each tier, and the base perimeter steps up from a sandbag line to concrete barriers on a gravel apron to bastion walls with corner bastions.",
+      "Upgrading defences and headquarters stand in scaffolding that climbs as the work goes on (enemy upgrades show it too), and the new level arrives with a flash.",
+      "Upgraded defences carry a level badge beside the gun, one gold bar per level, readable from the strategic camera.",
+      "Dug-in squads leave their foxholes and scrapes on the battlefield, and they fade only slowly after the troops move on.",
+      "Barbed wire reads as a line in the ground: trampled earth, a double coil row on pickets and true-scale tank hedgehogs, with gaps and tipped hedgehogs where it was shelled."
      ]
     }
    ]

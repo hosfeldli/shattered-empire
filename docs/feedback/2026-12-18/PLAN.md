@@ -26,7 +26,7 @@ branch `fb/<lane>`, and the lead merges into `feature/unity-client`. Lane progre
 | fire | [x] R1 · [x] R5 · [x] R4 · [x] R15 · [x] R52 · [x] R6 · [x] R28 |
 | blight | [x] R7+R8+R21+R56 (Mire) |
 | upgrades | [x] R49 · [x] R47 |
-| fieldworks | [~] R22 · [~] R51 · [~] R23 |
+| fieldworks | [x] R22 · [x] R51 · [x] R23 |
 | pop-in | [x] R37+R41 |
 | biomes | [x] R13 · [x] R12 · [x] R2 |
 | art | [~] R44 · [~] R16+R43 |
