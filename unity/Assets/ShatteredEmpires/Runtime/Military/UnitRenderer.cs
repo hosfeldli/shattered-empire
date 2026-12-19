@@ -30,10 +30,11 @@ namespace SE.Runtime.Military
             TankTrim, TurretTrim, AutoTrim, RemoteTrim, AutoBarrel,   // stylized tanks (2026-11-20): team trim and the autonomous gun
             Flamer,   // Flame Squad torso (2026-12-14): rig role 7 (SoldierRig "Soldier7"); the procedural fallback is the rifleman's
             Technical, TechnicalMount,   // 2026-12-19: the technical's pickup body and its bed gun mount with the gunner
+            Jet,   // 2026-12-19: the fighter jet
             Count
         }
 
-        enum Kind { Infantry, Exo, Tank, AutoTank, Apc, ArmoredCar, Buggy, Truck, FieldGun, SpGun, Launcher, AirDefense, Heli, Fighter, Bomber, Drone, Swarm, Mortar, Ifv, Technical }   // Ifv: exo_infantry since 2026-11-18; Technical 2026-12-19
+        enum Kind { Infantry, Exo, Tank, AutoTank, Apc, ArmoredCar, Buggy, Truck, FieldGun, SpGun, Launcher, AirDefense, Heli, Fighter, Bomber, Drone, Swarm, Mortar, Ifv, Technical, Jet }   // Ifv: exo_infantry since 2026-11-18; Technical 2026-12-19; Jet (jet_fighter) 2026-12-19; Swarm: no unit since the strike swarm went (2026-12-19), kept as a harmless kind
 
         readonly InstanceBatch[] batches = new InstanceBatch[(int)Model.Count];
         readonly InstanceBatch[] details = new InstanceBatch[(int)Detail.Count];
@@ -208,6 +209,7 @@ namespace SE.Runtime.Military
                 MilitaryMeshes.TankTrim, MilitaryMeshes.TurretTrim, MilitaryMeshes.AutoTrim, MilitaryMeshes.RemoteTrim, MilitaryMeshes.AutoBarrel,
                 MilitaryMeshes.Torsos[0],
                 MilitaryMeshes.Technical, MilitaryMeshes.TechnicalMount,
+                MilitaryMeshes.Jet,
             };
             for (int i = 0; i < detailed.Length; i++)
                 details[i] = new InstanceBatch(detailed[i], RenderResources.Instanced, 64)
@@ -252,16 +254,16 @@ namespace SE.Runtime.Military
                 case "air_defense": return Kind.AirDefense;
                 case "helicopter": return Kind.Heli;
                 case "fighter": return Kind.Fighter;
+                case "jet_fighter": return Kind.Jet;
                 case "bomber": return Kind.Bomber;
                 case "recon_drone": case "oneway_drone": return Kind.Drone;
-                case "strike_swarm": return Kind.Swarm;
                 case "exo_infantry": return Kind.Ifv;   // an infantry fighting vehicle since 2026-11-18 (was the exo squad)
                 case "mortar_team": return Kind.Mortar;
                 default: return Kind.Infantry;
             }
         }
 
-        static bool IsAir(Kind k) => k == Kind.Heli || k == Kind.Fighter || k == Kind.Bomber || k == Kind.Drone || k == Kind.Swarm;
+        static bool IsAir(Kind k) => k == Kind.Heli || k == Kind.Fighter || k == Kind.Bomber || k == Kind.Drone || k == Kind.Swarm || k == Kind.Jet;
         // Gun truck (armored car) layout, in step with tools/blender/build_military.py (CAR_* constants): wheel track,
         // axle offset, wheel centre height and wheel scale; the roof ring the weapon station turns on.
         const float CarTrack = .27f, CarAxle = .31f, CarWheelY = .12f, CarWheelScale = 1.15f;
@@ -1510,6 +1512,7 @@ namespace SE.Runtime.Military
             switch (kind)
             {
                 case Kind.Fighter: cruise = 1.5f; top = 2.6f; turn = 1.5f; lead = 0.6f; break;
+                case Kind.Jet: cruise = 2.2f; top = 3.6f; turn = 2.0f; lead = 0.7f; break;
                 case Kind.Bomber: cruise = 0.9f; top = 1.4f; turn = 0.65f; lead = 0.8f; break;
                 case Kind.Heli: cruise = 0.22f; top = 1.2f; turn = 2.2f; lead = 0.35f; break;
                 case Kind.Swarm: cruise = 0.5f; top = 1.9f; turn = 3.2f; lead = 0.3f; break;
@@ -1528,7 +1531,7 @@ namespace SE.Runtime.Military
             srvX[s] = sx; srvZ[s] = sz;
             float server = srvSpeed[s];
             top = Mathf.Max(top, server * 1.35f);
-            if (kind == Kind.Fighter || kind == Kind.Bomber) cruise = Mathf.Max(cruise, server * .85f);
+            if (kind == Kind.Fighter || kind == Kind.Bomber || kind == Kind.Jet) cruise = Mathf.Max(cruise, server * .85f);
             lead = Mathf.Max(lead, server * .35f);
             turn *= Mathf.Max(1f, Mathf.Sqrt(server / Mathf.Max(.1f, cruise)));
             if (!airLive[s] || Mathf.Abs(grid.DxWrap(airX[s], sx)) + Mathf.Abs(sz - airZ[s]) > Mathf.Max(8f, server * 3f))
@@ -1542,7 +1545,7 @@ namespace SE.Runtime.Military
             else
             {
                 float phase = (id * 0.6180339f) % 1f * 6.283f;
-                float r = kind == Kind.Heli ? 0.55f : kind == Kind.Fighter ? 1.3f : kind == Kind.Bomber ? 1.8f : 0.45f;
+                float r = kind == Kind.Heli ? 0.55f : kind == Kind.Fighter || kind == Kind.Jet ? 1.3f : kind == Kind.Bomber ? 1.8f : 0.45f;
                 float a = phase + time * (kind == Kind.Heli ? 0.45f : 0.8f);
                 tx = sx + Mathf.Cos(a) * r; tz = sz + Mathf.Sin(a) * r * 0.85f;
             }
@@ -1609,6 +1612,7 @@ namespace SE.Runtime.Military
             switch (kind)
             {
                 case Kind.Fighter: limit = 3.2f; bankMax = .96f; break;   // air-movement pass: the server's bank limits (PROTOCOL.md §6)
+                case Kind.Jet: limit = 3.6f; bankMax = 1.2f; break;   // 2026-12-19: the fighter jet banks to 69° (server FLIGHT.jet_fighter)
                 case Kind.Bomber: limit = 1.6f; bankMax = .8f; break;
                 case Kind.Heli: limit = 3.5f; bankMax = .45f; break;   // motion pass 3: a gunship banks ~24° in a hard turn (it sat at 18° in every turn)
                 default: limit = 4f; bankMax = .55f; break;
@@ -1633,7 +1637,7 @@ namespace SE.Runtime.Military
         void AddAircraft(Kind kind, int slot, int id, float3 p, int level, bool close, float time, float4 body, float altitude)
         {
             float phase = (id * 0.6180339f) % 1f * 6.283f;
-            float alt = kind == Kind.Heli ? 1.25f : kind == Kind.Fighter ? 2.1f : kind == Kind.Bomber ? 3.4f : 1.5f;   // R33: the server cruise heights (fallback only)
+            float alt = kind == Kind.Heli ? 1.25f : kind == Kind.Fighter ? 2.1f : kind == Kind.Bomber ? 3.4f : kind == Kind.Jet ? 2.6f : 1.5f;   // R33: the server cruise heights (fallback only)
             if (altitude >= 0) alt = altitude;
             float a = phase + time * 1.6f;
             float heading = airH[slot];
@@ -1655,7 +1659,7 @@ namespace SE.Runtime.Military
             var rot = quaternion.EulerZXY(pitch, MapSpace.Yaw(heading), -bank);   // map heading into Unity space; mirroring flips the roll
             // motion pass (docs/art/MOTION.md): aircraft were drawn ~1.3-1.4x true size beside the ground units (a fighter
             // spanned two tank lengths); trimmed toward true scale, the helicopter least (its rotor disc carries it)
-            float s = (altitude >= 0 ? 1f : level == 2 ? 1f : 1.5f) * (kind == Kind.Fighter ? .74f : kind == Kind.Bomber ? .8f : kind == Kind.Heli ? .88f : 1f);
+            float s = (altitude >= 0 ? 1f : level == 2 ? 1f : 1.5f) * (kind == Kind.Fighter || kind == Kind.Jet ? .74f : kind == Kind.Bomber ? .8f : kind == Kind.Heli ? .88f : 1f);
             // perspective compensation (art 2026-12-12): at the close zooms an aircraft at altitude is much nearer the eye
             // than the ground it flies over, so it looked several times its true size beside the tanks (a Warthog as long
             // as a four-storey building). Scale it by its eye distance over the ground point's, mostly, so it reads at its
@@ -1671,7 +1675,7 @@ namespace SE.Runtime.Military
             var lodAir = close ? null : MergedAir(kind, slot);
             if (lodAir != null)
             {
-                float ms = (kind == Kind.Heli ? .28f : kind == Kind.Fighter ? .48f : kind == Kind.Bomber ? .64f : .12f) * s;
+                float ms = (kind == Kind.Heli ? .28f : kind == Kind.Fighter || kind == Kind.Jet ? .48f : kind == Kind.Bomber ? .64f : .12f) * s;
                 var mat = MapSpace.W(pos);
                 lodAir.Add(InstanceData.TRS(mat, rot, new float3(ms), kind == Kind.Heli ? heliColor : body));
                 if (kind == Kind.Heli)
@@ -1702,6 +1706,9 @@ namespace SE.Runtime.Military
                     break;
                 case Kind.Fighter:
                     (close ? details[(int)Detail.Fighter] : batches[(int)Model.Fighter]).Add(Q(pos, rot, new float3(0.48f * s), body));
+                    break;
+                case Kind.Jet:   // 2026-12-19: the fighter jet, at the Warthog's true-scale factor (model 1.30 long: 19.5 m against its 16.3 m)
+                    (close ? details[(int)Detail.Jet] : batches[(int)Model.Fighter]).Add(Q(pos, rot, new float3(0.48f * s), body));
                     break;
                 case Kind.Bomber:
                     (close ? details[(int)Detail.Bomber] : batches[(int)Model.Bomber]).Add(Q(pos, rot, new float3(0.64f * s), body));

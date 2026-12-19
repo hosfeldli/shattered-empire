@@ -87,3 +87,7 @@ Technical
 TechnicalMount
 Technical_lod1
 Technical_lod2
+# 2026-12-19: the fighter jet (build_military.jet_fighter through build_atlas_vehicles.py)
+Jet
+Jet_lod1
+Jet_lod2

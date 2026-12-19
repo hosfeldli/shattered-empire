@@ -39,7 +39,7 @@ namespace SE.Runtime.UI
             ["helicopter"] = ("armour, columns, artillery", "air defence, autocannons"),
             ["fighter"] = ("armour, columns, artillery", "air defence; it cannot hit aircraft"),
             ["bomber"] = ("columns, artillery, structures", "air defence"),
-            ["strike_swarm"] = ("armour and artillery", "air defence"),
+            ["jet_fighter"] = ("helicopters, Warthogs, bombers, drones, other fighter jets and incoming missiles", "air defence, enemy fighter jets; its missiles barely hurt ground targets"),   // 2026-12-19
             ["oneway_drone"] = ("anything it swarms: massed, it overwhelms armour and guns", "air defence, by far"),   // R31
             ["air_defense"] = ("aircraft and missiles", "any ground force"),
             ["recon_drone"] = ("nothing: it spots and detects", "air defence"),

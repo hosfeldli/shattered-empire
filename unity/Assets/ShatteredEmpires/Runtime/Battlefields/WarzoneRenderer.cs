@@ -157,7 +157,7 @@ namespace SE.Runtime.Battlefields
         /// <summary>Wreck size by vehicle type (the same scale the living vehicle is drawn at, never oversized).</summary>
         static float WreckScale(string type, bool air)
         {
-            if (air) return type == "bomber" ? .34f : type == "helicopter" ? .22f : type.EndsWith("drone") || type == "strike_swarm" ? .1f : .26f;
+            if (air) return type == "bomber" ? .34f : type == "helicopter" ? .22f : type.EndsWith("drone") ? .1f : type == "jet_fighter" ? .3f : .26f;
             if (type.Contains("tank") || type == "sp_artillery") return .235f;
             if (type == "mech_infantry" || type == "exo_infantry") return .22f;   // exo_infantry: the IFV (2026-11-18)
             if (type == "supply_truck" || type == "colonist" || type == "missile_battery" || type == "air_defense") return .2f;
@@ -177,7 +177,7 @@ namespace SE.Runtime.Battlefields
             "scout_buggy" or "technical" => Part.WreckLight,
             "field_gun" => Part.WreckGun,
             "helicopter" => Part.WreckHeli,
-            "fighter" or "bomber" or "recon_drone" or "oneway_drone" or "strike_swarm" => Part.WreckJet,
+            "fighter" or "jet_fighter" or "bomber" or "recon_drone" or "oneway_drone" => Part.WreckJet,
             _ => Part.Count,
         };
 
@@ -517,7 +517,7 @@ namespace SE.Runtime.Battlefields
             var typed = TypedWreck(wreckType);
             bool useTyped = typed != Part.Count && typedReady[(int)typed - FirstTyped];
             var part = useTyped ? typed
-                : wreckType == "sp_artillery" ? Part.GunWreck : wreckType == "fighter" || wreckType == "bomber" || wreckType == "helicopter" ? Part.AirWreck
+                : wreckType == "sp_artillery" ? Part.GunWreck : wreckType == "fighter" || wreckType == "jet_fighter" || wreckType == "bomber" || wreckType == "helicopter" ? Part.AirWreck
                 : wreckType.Contains("tank") ? Part.Wreck : Part.LightWreck;
             bool air = part == Part.AirWreck || part == Part.WreckHeli || part == Part.WreckJet;
             float s = WreckScale(wreckType, air);

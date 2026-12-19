@@ -499,6 +499,29 @@ namespace SE.Runtime.Military
                             }
                     }
                     break;
+                case Kind.Jet:
+                {
+                    // 2026-12-19 the fighter jet (model frame: nose +z at .65, wing span +-.45): Missile Racks hang more
+                    // air-to-air missiles under the wings by tier (two, four, six); Flares add dispensers by the tail
+                    float k = .48f * s;
+                    if ((equipment & KitRocketPods) != 0)
+                        for (int side = -1; side <= 1; side += 2)
+                            for (int n = 0; n < tier; n++)
+                            {
+                                var rail = new float3(side * (.15f + n * .075f), -.075f, -.06f - n * .03f);
+                                KitPart(at, rot, k, rail + new float3(0, .025f, 0), new float3(.012f, .025f, .14f), KitDark);   // pylon
+                                KitPart(at, rot, k, rail, new float3(.028f * b, .028f * b, .3f), new float4(.86f, .87f, .84f, 0));
+                                KitPart(at, rot, k, rail + new float3(0, 0, .16f), new float3(.02f * b, .02f * b, .03f), KitDark);   // seeker
+                            }
+                    if ((equipment & KitFlares) != 0)
+                        for (int side = -1; side <= 1; side += 2)
+                        {
+                            Dispenser(at, rot, k, new float3(side * .07f, -.06f, -.46f), b);
+                            if (tier >= 2) Dispenser(at, rot, k, new float3(side * .11f, -.05f, -.36f), b);
+                            if (tier >= 3) Dispenser(at, rot, k, new float3(side * .05f, .07f, -.52f), b);
+                        }
+                    break;
+                }
                 case Kind.Drone:
                 {
                     float k = .12f * s;

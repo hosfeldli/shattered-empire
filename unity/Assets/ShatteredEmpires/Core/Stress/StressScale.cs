@@ -39,7 +39,7 @@ namespace SE.Core.Stress
             "armored_car", "field_gun", "sp_artillery", "air_defense", "supply_truck", "engineer", "special_forces", "exo_infantry",
             "autonomous_tank", "missile_battery", "scout_buggy",
         };
-        static readonly string[] AirMix = { "helicopter", "fighter", "bomber", "recon_drone", "oneway_drone", "strike_swarm" };
+        static readonly string[] AirMix = { "helicopter", "fighter", "bomber", "recon_drone", "oneway_drone", "jet_fighter" };
         static readonly string[] Facilities = { "depot", "power_plant", "barracks", "motor_works", "heavy_weapons", "airfield", "advanced_lab", "missile_silo" };
         static readonly string[] Defences = { "barricade", "barricade", "guard_post", "bunker", "turret", "turret", "city_turret", "aa_battery", "sensor_post", "repair_point", "artillery_post", "fort" };
 
