@@ -7,16 +7,24 @@ using UnityEngine;
 namespace SE.Runtime.App
 {
     /// <summary>
-    /// Feedback-pass staged screenshots (perf lane, 2026-12-19; inert unless launched with -fb-shots FOLDER). Starts a
-    /// sandbox (seed 3 unless -seed is given) on a local server, stages the server's 'fbshots' scenario
-    /// (server/sim/devFeedbackScenario.js: a barracks on your base, two of your missile batteries and two Warthogs on an
-    /// enemy group, a burning forest) and frames, as PNGs of the full window (interface included):
-    ///   base_grid       your barracks selected: the 4x4 upgrade grid in the selection panel
-    ///   himars_N        the batteries deploying and firing (a series, one every 1.5 s)
-    ///   warthog_N       a close follow of a Warthog
-    ///   wildfire_N      the burning forest, close and wide, as it chars
-    ///   rivers_far / rivers_strategic, density_operational / density_battle   the map itself
-    /// then quits. Launch at 1920x1080 windowed for 1920-px shots.
+    /// Feedback-pass staged screenshots (perf lane, 2026-12-19; visfix lane: clean frames, aircraft follow, fire stages;
+    /// inert unless launched with -fb-shots FOLDER). Starts a sandbox (seed 3 unless -seed is given) on a local server,
+    /// stages the server's 'fbshots' scenario (server/sim/devFeedbackScenario.js: a barracks on your base, two of your
+    /// missile batteries, Warthogs and Fighter Jets on an enemy group, two flamethrower squads burning out an enemy pair,
+    /// a burning forest) and frames, as PNGs:
+    ///   base_grid                      your barracks selected: the 4x4 upgrade grid (full window, interface included)
+    ///   flamer_N                       a flamethrower squad firing, close
+    ///   himars_N                       the batteries deploying and launching (a rapid series: keep the launch frames)
+    ///   warthog_N / jet_N              a close follow of a Warthog / a Fighter Jet in flight
+    ///   wildfire_battle_N              the fire mid-spread at battle zoom; wildfire_close_N the burning ground close up
+    ///   rivers_battle / rivers_operational / rivers_far   the map's rivers at three zooms
+    ///   strategic_fire / operational_fire                the fire from far out
+    ///   burnt_fresh / burnt_smoulder / burnt_border / burnt_cold   burnt ground: just out, smouldering, its edge, cooled
+    /// then quits. Every frame but base_grid is the game camera alone (no interface), rendered at the window size (at least
+    /// 1600 wide), and an aircraft is re-aimed at its drawn position and altitude in the same frame it is rendered, so a
+    /// jet stays in frame. -fb-only a,b,c limits the run to those groups (base, flamer, himars, warthog, jet, wildfire,
+    /// rivers, strategic, burnt), e.g. "-fb-only jet" to re-capture the Fighter Jet alone. tools/fb-shots.mjs runs it in
+    /// one command (server, player, cleanup).
     /// </summary>
     public sealed partial class GameBootstrap
     {
@@ -46,121 +54,204 @@ namespace SE.Runtime.App
             string dir = opts.Get("fb-shots");
             if (string.IsNullOrEmpty(dir) || dir == "1") dir = Path.Combine(Application.persistentDataPath, "fb-shots");
             Directory.CreateDirectory(dir);
+            string only = "," + opts.Get("fb-only", "").Replace(" ", "") + ",";
+            bool Want(string group) => only == ",," || only.Contains("," + group + ",");
+            float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
             rts.FollowTarget = null;
             rts.UserControl = false;
+            reviewCapturing = true;
             Debug.Log("FB-SHOTS staged: " + fbStage);
             Vector3 P(JToken t) => t is JObject o ? new Vector3((float)o["x"], 0, (float)o["z"]) : Vector3.zero;
             int[] Ids(string key) { var a = fbStage?[key] as JArray; var r = new int[a?.Count ?? 0]; for (int i = 0; i < r.Length; i++) r[i] = (int)a[i]; return r; }
-            var home = P(fbStage?["home"]); var field = P(fbStage?["field"]);
+            var field = P(fbStage?["field"]);
             var fire = fbStage?["fire"] is JObject ? P(fbStage["fire"]) : (Vector3?)null;
             int barracks = fbStage?["barracks"]?.Type == JTokenType.Integer ? (int)fbStage["barracks"] : -1;
-            int[] himars = Ids("himars"), warthog = Ids("warthog"), jet = Ids("jet");
-            void Cam(Vector3 f, float d, float yaw) { rts.Focus = f; rts.Distance = rts.TargetDistance = d; rts.Yaw = yaw; rts.Apply(); }
-            // an aircraft flies alt above its ground point: put the focus where the line of sight through it meets the
-            // ground, so it sits in the middle of the frame (map z is Unity -z)
-            void AirCam(Vector3 ground, float alt, float d, float yaw)
-            {
-                Cam(ground, d, yaw);
-                var fw = rts.Cam.transform.forward; float down = Mathf.Max(.2f, -fw.y), flat = new Vector2(fw.x, fw.z).magnitude;
-                if (flat < 1e-3f) return;
-                Cam(ground + new Vector3(fw.x / flat, 0, -fw.z / flat) * (alt * flat / down), d, yaw);
-            }
+            int[] himars = Ids("himars"), warthog = Ids("warthog"), jet = Ids("jet"), flamers = Ids("flamers");
+            void Cam(Vector3 f, float d, float yaw, float pitch = -1f) { rts.PitchOverride = pitch; rts.Focus = f; rts.Distance = rts.TargetDistance = d; rts.Yaw = yaw; rts.Apply(); }
             IEnumerator Wait(float s) { float until = Time.realtimeSinceStartup + s; while (Time.realtimeSinceStartup < until) yield return null; }
-            IEnumerator Shot(string name) { yield return null; ScreenCapture.CaptureScreenshot(Path.Combine(dir, name + ".png")); Debug.Log("FB-SHOTS " + name); yield return null; yield return null; }
+            IEnumerator Settle(float s) { yield return Wait(s); while (terrain.DirtyCount > 0) yield return null; }
+            // the full window, interface included (the upgrade grid)
+            IEnumerator WindowShot(string name) { yield return null; ScreenCapture.CaptureScreenshot(Path.Combine(dir, name + ".png")); Debug.Log("FB-SHOTS " + name); yield return null; yield return null; }
+            // the game camera alone, rendered now at the window size (at least 1600 wide)
+            void Clean(string name)
+            {
+                int w = Mathf.Max(1600, Screen.width), h = Mathf.Max(900, Mathf.RoundToInt(w * Screen.height / (float)Mathf.Max(1, Screen.width)));
+                var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+                tex.SetPixels32(RenderShot(w, h)); tex.Apply();
+                File.WriteAllBytes(Path.Combine(dir, name + ".png"), tex.EncodeToPNG());
+                Destroy(tex);
+                Debug.Log("FB-SHOTS " + name);
+            }
+            IEnumerator Shot(string name) { yield return null; Clean(name); yield return null; }
             Vector3? UnitAt(int id) => units.TryGetPosition(session.Units, id, out var xz) ? new Vector3(xz.x, 0, xz.y) : (Vector3?)null;
+            // an aircraft at its drawn point and altitude: the focus goes where the line of sight through it meets the
+            // ground, so it sits mid-frame (map z is Unity -z)
+            bool AimAir(int id, float d, float yaw, float pitch)
+            {
+                if (!units.TryGetDrawnPoint(session.Units, id, out var xz, out float alt)) return false;
+                var ground = new Vector3(xz.x, 0, xz.y);
+                Cam(ground, d, yaw, pitch);
+                float y = session.World.GroundHeight(ground.x, ground.z) + alt - rts.Focus.y;
+                var fw = rts.Cam.transform.forward; float down = Mathf.Max(.15f, -fw.y), flat = new Vector2(fw.x, fw.z).magnitude;
+                if (flat > 1e-3f) Cam(ground + new Vector3(fw.x / flat, 0, -fw.z / flat) * (y * flat / down), d, yaw, pitch);
+                return true;
+            }
+            IEnumerator FollowAir(string prefix, int[] ids, int shots)
+            {
+                if (ids.Length == 0) { Debug.Log("FB-SHOTS no " + prefix); yield break; }
+                int k = 0;
+                for (int tries = 0; k < shots && tries < shots * 3; tries++)
+                {
+                    int id = ids[tries % ids.Length];
+                    float d = k % 2 == 0 ? 1.7f : 2.4f, yaw = 30f + k * 47f, pitch = k % 3 == 2 ? 48f : 30f;
+                    // track for a moment (the view settles), then aim and render in the same frame
+                    float until = Time.realtimeSinceStartup + .8f;
+                    bool ok = true;
+                    while (Time.realtimeSinceStartup < until && (ok = AimAir(id, d, yaw, pitch))) yield return null;
+                    if (!ok || !AimAir(id, d, yaw, pitch)) continue;
+                    Clean(prefix + "_" + k++);
+                    yield return null;
+                }
+            }
+            Vector3 TileAt(int t) => new Vector3(g.CenterX(t), 0, g.CenterZ(t));
+            bool Burning(int t) { foreach (var f in session.Battlefield.Burning) if (f.Tile == t) return true; return false; }
+            // the burnt-out hex (ash, not burning) nearest a point, or -1
+            int BurntNear(Vector3 at)
+            {
+                int best = -1; float bestD = float.MaxValue;
+                foreach (var b in session.Battlefield.Burnt)
+                {
+                    if (b.Tile < 0 || b.Tile >= g.N || !b.Burnt || b.Stage != 1 || Burning(b.Tile)) continue;
+                    float dx = g.DxWrap(at.x, g.CenterX(b.Tile)), dz = g.CenterZ(b.Tile) - at.z, dd = dx * dx + dz * dz;
+                    if (dd < bestD) { bestD = dd; best = b.Tile; }
+                }
+                return best;
+            }
+            // the burning hex nearest a point (the front moves away from where it was lit)
+            Vector3? BurningNear(Vector3 at)
+            {
+                Vector3? best = null; float bestD = float.MaxValue;
+                foreach (var f in session.Battlefield.Burning)
+                {
+                    if (f.Tile < 0 || f.Tile >= g.N) continue;
+                    float dx = g.DxWrap(at.x, g.CenterX(f.Tile)), dz = g.CenterZ(f.Tile) - at.z, dd = dx * dx + dz * dz;
+                    if (dd < bestD) { bestD = dd; best = TileAt(f.Tile); }
+                }
+                return best;
+            }
 
             yield return Wait(4f);
             while (terrain.DirtyCount > 0) yield return null;
 
             // 1. the barracks' 4x4 upgrade grid on a base you own
-            if (barracks >= 0 && session.Structures.Buildings.TryGetValue(barracks, out var b))
+            if (Want("base"))
             {
-                var at = b.HasPosition ? new Vector3(b.X, 0, b.Z) : new Vector3(g.CenterX(b.Tile), 0, g.CenterZ(b.Tile));
-                commander.SelectProduction(new[] { barracks });
-                Cam(at, 5f, -25f);
-                yield return Wait(2.5f);
-                yield return Shot("base_grid");
-                commander.SelectProduction(System.Array.Empty<int>());
+                if (barracks >= 0 && session.Structures.Buildings.TryGetValue(barracks, out var b))
+                {
+                    var at = b.HasPosition ? new Vector3(b.X, 0, b.Z) : new Vector3(g.CenterX(b.Tile), 0, g.CenterZ(b.Tile));
+                    reviewCapturing = false;
+                    commander.SelectProduction(new[] { barracks });
+                    Cam(at, 5f, -25f);
+                    yield return Wait(2.5f);
+                    yield return WindowShot("base_grid");
+                    commander.SelectProduction(System.Array.Empty<int>());
+                    reviewCapturing = true;
+                }
+                else Debug.Log("FB-SHOTS no barracks");
             }
-            else Debug.Log("FB-SHOTS no barracks");
 
-            // 2. the missile batteries deploying and firing
-            if (himars.Length > 0)
+            // 2. a flamethrower squad burning out the enemy pair (a volley every ~1.7 s: a quick series)
+            if (Want("flamer") && flamers.Length > 0)
             {
-                for (int k = 0; k < 14; k++)
+                for (int k = 0; k < 10; k++)
+                {
+                    var p = UnitAt(flamers[k / 5 % flamers.Length]);
+                    if (p.HasValue) Cam(p.Value + new Vector3(.5f, 0, 0), k % 2 == 0 ? 1.7f : 2.3f, 75f + (k % 5) * 10f, 26f);
+                    yield return Wait(.45f);
+                    yield return Shot("flamer_" + k);
+                }
+            }
+
+            // 3. the missile batteries deploying and launching: a rapid series (keep the launch frames)
+            if (Want("himars") && himars.Length > 0)
+            {
+                for (int k = 0; k < 24; k++)
                 {
                     var p = UnitAt(himars[0]);
-                    if (p.HasValue) Cam(p.Value, 2.6f, -30f + k * 2f);
-                    yield return Wait(1.5f);
+                    if (p.HasValue) Cam(p.Value, 2.8f, -30f + k, 30f);
+                    yield return Wait(.6f);
                     yield return Shot("himars_" + k);
                 }
             }
 
-            // 3. a close follow of a Warthog
-            if (warthog.Length > 0)
+            // 4. a close follow of a Warthog and a Fighter Jet
+            if (Want("warthog")) yield return FollowAir("warthog", warthog, 6);
+            if (Want("jet")) yield return FollowAir("jet", jet, 6);
+            rts.PitchOverride = -1f;
+
+            // 5. the wildfire mid-spread at battle zoom, and its burning ground close up
+            if (Want("wildfire") && fire.HasValue)
             {
-                // the camera's follow only runs under user control: track the aircraft by hand instead, pulled back far
-                // enough that a jet at its cruise height (~2.1) stays in frame, and swinging round it between shots
-                int id = warthog[0];
-                for (int k = 0; k < 6; k++)
+                for (int k = 0; k < 2; k++)
                 {
-                    float until = Time.realtimeSinceStartup + 1.2f;
-                    while (Time.realtimeSinceStartup < until)
-                    {
-                        var p = UnitAt(id);
-                        if (p.HasValue) AirCam(p.Value, 2.1f, k < 3 ? 2.2f : 3.2f, 40f + k * 35f);
-                        yield return null;
-                    }
-                    yield return Shot("warthog_" + k);
+                    var at = BurningNear(fire.Value + new Vector3(0, 0, k * 1.5f)) ?? fire.Value;
+                    Cam(at, 4.5f, -20f + k * 140f); yield return Settle(3f); yield return Shot("wildfire_battle_" + k);
+                }
+                for (int k = 0; k < 2; k++)
+                {
+                    var at = BurningNear(fire.Value + new Vector3(k * 1.2f, 0, 0)) ?? fire.Value;
+                    Cam(at, 1.8f, 20f + k * 90f, 30f); yield return Settle(2f); yield return Shot("wildfire_close_" + k);
+                }
+                rts.PitchOverride = -1f;
+            }
+
+            // 6. the rivers at three zooms, and the far views with the fire burning
+            if (Want("rivers") || Want("strategic"))
+            {
+                Vector3? river = null; float nearest = float.MaxValue;
+                for (int tile = 0; tile < g.N; tile++)
+                {
+                    if (!session.World.IsRiver(tile) || session.World.Road[tile] != 0) continue;
+                    float dx = g.DxWrap(field.x, g.CenterX(tile)), dz = g.CenterZ(tile) - field.z, dd = dx * dx + dz * dz;
+                    if (dd < nearest) { nearest = dd; river = TileAt(tile); }
+                }
+                var mid = river ?? TileAt(g.N / 2);
+                if (Want("rivers"))
+                {
+                    Cam(mid, 5f, 10f); yield return Settle(3f); yield return Shot("rivers_battle");
+                    Cam(mid, 16f, 10f); yield return Settle(3f); yield return Shot("rivers_operational");
+                    Cam(mid, 90f, 0f); yield return Settle(4f); yield return Shot("rivers_far");
+                }
+                if (Want("strategic"))
+                {
+                    var at = fire.HasValue ? (fire.Value + mid) * .5f : mid;
+                    Cam(at, 160f, 0f); yield return Settle(4f); yield return Shot("strategic_fire");
+                    Cam(at, 60f, 0f); yield return Settle(3f); yield return Shot("operational_fire");
                 }
             }
 
-            // 3b. a close look at the Fighter Jet (air-wing lane)
-            if (jet.Length > 0)
+            // 7. burnt ground close: just burnt out, smouldering a minute on, and cooled to dull ash a few minutes later
+            if (Want("burnt") && fire.HasValue)
             {
-                int id = jet[0];
-                for (int k = 0; k < 4; k++)
+                float deadline = started + 420f;
+                int t;
+                while ((t = BurntNear(fire.Value)) < 0 && Time.realtimeSinceStartup < deadline) yield return Wait(2f);
+                if (t >= 0)
                 {
-                    float until = Time.realtimeSinceStartup + 1.2f;
-                    while (Time.realtimeSinceStartup < until)
-                    {
-                        var p = UnitAt(id);
-                        if (p.HasValue) AirCam(p.Value, 2.1f, k < 2 ? 2.2f : 3.2f, 20f + k * 60f);
-                        yield return null;
-                    }
-                    yield return Shot("jet_" + k);
+                    Cam(TileAt(t), 1.9f, 40f, 32f); yield return Settle(2f); yield return Shot("burnt_fresh");
+                    yield return Wait(45f);
+                    Cam(TileAt(t), 1.9f, 40f, 32f); yield return Settle(1f); yield return Shot("burnt_smoulder");
+                    Cam(TileAt(t), 3.6f, 200f); yield return Settle(1f); yield return Shot("burnt_border");
+                    yield return Wait(150f);
+                    Cam(TileAt(t), 1.9f, 40f, 32f); yield return Settle(1f); yield return Shot("burnt_cold");
                 }
+                else Debug.Log("FB-SHOTS no burnt ground in time");
+                rts.PitchOverride = -1f;
             }
-
-            // 4. the wildfire, as it chars
-            if (fire.HasValue)
-            {
-                for (int k = 0; k < 4; k++)
-                {
-                    Cam(fire.Value, k % 2 == 0 ? 4.5f : 9f, -20f);
-                    yield return Wait(k == 0 ? 2f : 6f);
-                    yield return Shot("wildfire_" + k);
-                }
-            }
-
-            // 5. the map: far rivers, and the new density and shrubs
-            Vector3? river = null; float nearest = float.MaxValue;
-            for (int tile = 0; tile < g.N; tile++)
-            {
-                if (!session.World.IsRiver(tile)) continue;
-                float dx = g.DxWrap(home.x, g.CenterX(tile)), dz = g.CenterZ(tile) - home.z, dd = dx * dx + dz * dz;
-                if (dd < nearest) { nearest = dd; river = new Vector3(g.CenterX(tile), 0, g.CenterZ(tile)); }
-            }
-            var mid = river ?? new Vector3(g.CenterX(g.N / 2), 0, g.CenterZ(g.N / 2));
-            Cam(mid, 90f, 0f); yield return Wait(4f); while (terrain.DirtyCount > 0) yield return null; yield return Shot("rivers_far");
-            Cam(mid, 160f, 0f); yield return Wait(4f); while (terrain.DirtyCount > 0) yield return null; yield return Shot("rivers_strategic");
-            var wood = home + (field - home) * -.8f;
-            Cam(wood, 16f, 30f); yield return Wait(3f); while (terrain.DirtyCount > 0) yield return null; yield return Shot("density_operational");
-            Cam(wood, 6f, 30f); yield return Wait(3f); while (terrain.DirtyCount > 0) yield return null; yield return Shot("density_battle");
-            if (fire.HasValue) { Cam(fire.Value, 6f, 160f); yield return Wait(2f); yield return Shot("wildfire_late"); }
 
             File.WriteAllText(Path.Combine(dir, "fb_done.txt"), "done");
+            reviewCapturing = false;
             yield return Wait(1f);
             Application.Quit();
         }

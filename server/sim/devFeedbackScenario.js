@@ -1,7 +1,9 @@
 // Feedback-pass capture scenario (sandbox only, dev staging, perf lane 2026-12-19). Key 'fbshots': next to your
 // headquarters, a barracks (so its 4x4 upgrade grid can be opened on a base you own), two of your missile batteries
 // ordered onto an enemy group in range, two of your Warthogs ordered onto the same group, and a forest set alight
-// nearby. Everything is ordinary gameplay data driven by the ordinary combat and wildfire code; nothing changes a
+// nearby. Visfix lane (2026-12-19): two of your rifle squads with Flamethrowers III burning out an enemy pair that also
+// spots the enemy group for the missile batteries (artillery fires only on what is seen), and the aircraft framed by the
+// client's follow camera. Everything is ordinary gameplay data driven by the ordinary combat and wildfire code; nothing changes a
 // rule. The reply's `fb` map gives the client (GameBootstrap.FeedbackShots.cs) the ids and points to frame.
 import { isWater, N, T } from './constants.js';
 import { NB } from './hex.js';
@@ -9,6 +11,8 @@ import { ACTION_UNITS } from './actionDefinitions.js';
 import { centerOf, distance, tileAt, wrapX } from './actionNavigation.js';
 import { addFacility, openSlots } from './actionBases.js';
 import { fuelOf, igniteTile } from './wildfire.js';
+import { KIT } from './baseMenuDefs.js';
+import { lineMods, setMods } from './actionUnitUpgrades.js';
 
 export function stageFeedback(game) {
   const me = game.civs[0], foe = game.civs[1];
@@ -44,9 +48,18 @@ export function stageFeedback(game) {
   // a wheeled launcher can be refused on broken ground at the field: then nearer the base, then beside it
   const spawn = (civ, type, p, out) => { const u = game.spawn(civ, type, p, .05) || game.spawn(civ, type, p, .6) || game.spawn(civ, type, { x: wrapX((p.x + home.x) / 2), z: (p.z + home.z) / 2 }, 1) || game.spawn(civ, type, home, 2); if (u) out.push(u); return u; };
 
-  const enemy = [], himars = [], warthog = [], jet = [];
+  const enemy = [], himars = [], warthog = [], jet = [], flamers = [], burnt = [];
   for (let i = 0; i < 6; i++) spawn(foe, i < 4 ? 'rifle_squad' : 'tank', at(8 + (i % 2) * .8, (i - 2.5) * .9), enemy);
-  for (const u of enemy) { u.mode = 'guard'; u.stance = 'holdFire'; }
+  // the flamethrower pair: two enemy squads off to the side of the group, your flame squads 1.6 short of them (inside
+  // the flamers' reach of 2.4); while they fight, your squads are the batteries' spotters on the group
+  for (let i = 0; i < 2; i++) spawn(foe, 'rifle_squad', at(6.6, 3 + i * .9), burnt);
+  const rifle = ACTION_UNITS.rifle_squad, flameLine = rifle.upgrades?.findIndex((l) => l.kit & KIT.flame) ?? -1;
+  for (let i = 0; i < 2; i++) {
+    const u = spawn(me, 'rifle_squad', at(5.2, 3 + i * .9), flamers);
+    if (u && flameLine >= 0) { const lv = [0, 0, 0, 0]; lv[flameLine] = 3; setMods(u, lineMods(rifle, lv)); }
+  }
+  for (const u of [...enemy, ...burnt]) { u.mode = 'guard'; u.stance = 'holdFire'; }
+  for (const [k, u] of flamers.entries()) { u.mode = 'guard'; u.attack = burnt[k % Math.max(1, burnt.length)]?.id ?? null; }
   for (let i = 0; i < 2; i++) spawn(me, 'missile_battery', at(0, (i - .5) * 1.6), himars);
   for (let i = 0; i < 2; i++) spawn(me, 'fighter', at(-2, (i - .5) * 2.2), warthog);
   for (let i = 0; i < 2; i++) spawn(me, 'jet_fighter', at(-3, (i - .5) * 2.2), jet);   // the air-wing lane's Fighter Jet
@@ -75,7 +88,7 @@ export function stageFeedback(game) {
     reply: { t: 'ack', scenario: {
       name: 'fbshots', arena: tileAt(field.x, field.z), A: [...himars, ...warthog].map((u) => u.id), B: enemy.map((u) => u.id),
       fb: { home: { id: home.id, x: home.x, z: home.z }, barracks: barracks?.id ?? -1, himars: himars.map((u) => u.id), warthog: warthog.map((u) => u.id), jet: jet.map((u) => u.id),
-        enemy: enemy.map((u) => u.id), field, fire: fc, lit: lit.length },
+        enemy: enemy.map((u) => u.id), field, fire: fc, lit: lit.length, flamers: flamers.map((u) => u.id), burnt: burnt.map((u) => u.id) },
     } },
   };
 }
