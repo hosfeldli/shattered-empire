@@ -24,6 +24,7 @@ namespace SE.Runtime.Military
             // split-turret LODs (motion pass 3, tools/blender/se_lod.py split_turret): hull and running gear, then turret and gun
             TankBase, TankTop, TankTrimBase, TankTrimTop, AutoBase, AutoTop, AutoTrimBase, AutoTrimTop, HowitzerBase, HowitzerTop, IfvBase, IfvTop,
             Technical,   // 2026-12-19
+            Jet,         // 2026-12-19: the fighter jet
             Count
         }
 
@@ -33,6 +34,7 @@ namespace SE.Runtime.Military
             "Warthog", "Bomber", "Helicopter", "ReconDrone", "StrikeDrone",
             "TankBase", "TankTop", "TankTrimBase", "TankTrimTop", "AutonomousBase", "AutonomousTop", "AutoTrimBase", "AutoTrimTop", "HowitzerBase", "HowitzerTop", "IfvBase", "IfvTop",
             "Technical",
+            "Jet",
         };
 
         const int VLodCount = (int)VLod.Count;
@@ -127,7 +129,7 @@ namespace SE.Runtime.Military
             if ((uint)k >= (uint)atlasAirKind.Length) return false;
             if (atlasAirKind[k] == 0)
             {
-                string name = kind == Kind.Fighter ? "Warthog" : kind == Kind.Bomber ? "Bomber" : kind == Kind.Heli ? "Helicopter"
+                string name = kind == Kind.Fighter ? "Warthog" : kind == Kind.Jet ? "Jet" : kind == Kind.Bomber ? "Bomber" : kind == Kind.Heli ? "Helicopter"
                     : kind == Kind.Drone ? "ReconDrone" : null;   // 2026-12-13: both drones are atlas models (art)
                 atlasAirKind[k] = (byte)(name != null && ModelLibrary.UsesAtlas(name) ? 2 : 1);
             }
@@ -243,6 +245,7 @@ namespace SE.Runtime.Military
             switch (kind)
             {
                 case Kind.Fighter: return merged[(int)VLod.Warthog];
+                case Kind.Jet: return merged[(int)VLod.Jet];
                 case Kind.Bomber: return merged[(int)VLod.Bomber];
                 case Kind.Heli: return merged[(int)VLod.Helicopter];
                 case Kind.Drone: return merged[(int)(strikeDrone[slot] ? VLod.StrikeDrone : VLod.ReconDrone)];

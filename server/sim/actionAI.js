@@ -12,9 +12,10 @@ import { aiOrders, allyClaim, bridgeToward, canReach, cutOff, enemyGrid, moveGro
 import { aiEmergencyWorks, aiWorks } from './actionAIWorks.js';
 import { blightFront, laneHold } from './horde.js';   // Blight lane maps: where to hold for the coming wave (2026-12-13, blight maps)
 import { aiTactics, battleForce } from './actionAITactics.js';   // round 3 (2026-12-13): flanks, support for pinned squads, pull-backs
-import { adaptStep, opening as adaptiveOpening, probeIds, pushAllowed, pushSize, runProbe, styleOf } from './actionAIAdaptive.js';   // R9/R20/R10 (2026-12-18)
+import { ADAPT, adaptStep, opening as adaptiveOpening, probeIds, pushAllowed, pushSize, runProbe, styleOf } from './actionAIAdaptive.js';   // R9/R20/R10 (2026-12-18)
 import { digConsolidation } from './actionAIWorks.js';
 import { airPick, airWing } from './actionAIAir.js';   // R55 (2026-12-18): the air arm's budget and doctrine
+import { wantFighter } from './actionAIFighters.js';
 
 const force = (u) => ACTION_UNITS[u.type].atk * Math.max(.25, u.hp / u.maxHp);
 // brutal's surplus fill (balance pass 2026-11-18): materials kept above the reserve before an idle facility trains
@@ -202,6 +203,7 @@ function buildArmy(game, civ, bases, own, observed, p) {
   const airSeen = Math.max(enemyAir, p.enemyAir || 0);
   // R55: plus one per further base against a real air arm (4+ aircraft), up to 8
   if (airSeen >= 1 && count('air_defense') < Math.min(8, Math.ceil(airSeen * .5) + (airSeen >= 4 ? bases.length - 1 : 0))) preferred.push('air_defense');
+  if (wantFighter(count, highest, airSeen)) preferred.push('jet_fighter');   // 2026-12-19: fighter jets against enemy air (actionAIFighters.js)
   // 2026-12-12 (combat): counters scale with skill.counter (Relaxed 0 keeps the plain rule). With armour facing, rifles and
   // MGs bounce off armour, so armour must be answered by AT weapons; massed infantry by HE and autocannons; scouted
   // defences by indirect fire.
@@ -251,8 +253,11 @@ function buildArmy(game, civ, bases, own, observed, p) {
   const hqs = bases.map((s) => headquarters(game, s)).filter(Boolean);
   const forts = [...game.buildings.values()].filter((b) => b.owner === civ.id && b.type === 'fort');
   const light = (b) => b.type === 'barracks' || b.type === 'town' || b.type === 'fort';
+  // R55 verify (2026-12-19: 1 bomber in 20 4v4s): when the wing's next airframe is a bomber, the airfield buys first.
+  // Last in line, it found the stock spent on cheaper units every plan and idled (no helicopters either) waiting for it.
+  const first = (b) => b.type === 'airfield' && airNext.airfield === 'bomber';
   const facilities = [...bases.flatMap((s) => facilitiesAt(game, s)), ...hqs, ...forts].filter((b) => b.done && ACTION_BUILDINGS[b.type].trains && queuedCount(b) < queueCap)
-    .sort((a, b) => Number(light(a)) - Number(light(b)) || a.id - b.id);
+    .sort((a, b) => Number(first(b)) - Number(first(a)) || Number(light(a)) - Number(light(b)) || a.id - b.id);
   const operation = game.siteById.get(p.target), staging = operation && bases[0] ? game.lerpPoint(bases[0], operation,
     p.state === 'Attacking' || p.state === 'Final Assault' ? .38 : .10) : null;
   for (const b of facilities) {
@@ -269,7 +274,8 @@ function buildArmy(game, civ, bases, own, observed, p) {
       if (slack && (stock.materials - d.cost.materials < minimum + slack.materials || (d.cost.energy || 0) && stock.energy - d.cost.energy < slack.energy)) return false;
       return stock.materials - d.cost.materials >= minimum && energyOk && canPay({ res: stock }, d.cost);
     };
-    let type = preferred.find(affordable);
+    // 2026-12-19: a wanted fighter jet waits while the wing's next airframe is a bomber (it would take the airfield's slot)
+    let type = preferred.find((key) => !(key === 'jet_fighter' && airNext.airfield === 'bomber') && affordable(key));
     if (!type && airNext[b.type] && affordable(airNext[b.type])) type = airNext[b.type];
     // the most under-represented role this facility can train; a facility whose roles are all at or over their
     // share waits (saving materials for the vehicle works), except barracks while no vehicle facility exists yet
@@ -510,13 +516,19 @@ function consolidate(game, civ, p, bases, owned, foe) {
   digConsolidation(game, civ, p, bases, owned, line, toward);
 }
 
-/** R10: the enemy bases allied AIs are attacking right now (their objectives). */
+/**
+ * R10: the enemy bases allied AIs are attacking right now (their objectives), each with the force of the troops the
+ * allies have committed to it (R10 verify: counted in the odds of a team's final assault).
+ */
 function alliedObjectives(game, civ) {
-  const out = new Set();
+  const out = new Map();
   for (const c of game.civs) {
     const q = c.aiPlan;
     if (c === civ || !c.alive || !q || !game.allied(civ.id, c.id)) continue;
-    if ((q.state === 'Attacking' || q.state === 'Final Assault') && q.target) out.add(q.target);
+    if (!((q.state === 'Attacking' || q.state === 'Final Assault') && q.target)) continue;
+    let f = 0;
+    for (const id of q.troops || []) { const u = game.units.get(id); if (u) f += force(u); }
+    out.set(q.target, (out.get(q.target) || 0) + f);
   }
   return out;
 }
@@ -843,7 +855,7 @@ function plan(game, civ) {
   // R10: the first push comes at 8-11 minutes (the style's opening), not at minute 4-5
   const opening = adaptiveOpening(game, civ);
   // R20: new attacks only in the push beat (after 45 minutes the beats no longer hold an attack back)
-  const beatOk = pushAllowed(civ) || game.time > 2700;
+  const beatOk = pushAllowed(civ) || game.time > ADAPT.free;
   const level = aiProfile(civ).skill.level || 0;
   // round 3 (timed push, Hard+): an attack just beaten off at home is answered at once while the attacker is weak, if
   // the army is still most of an attack force and at least the strongest force it has seen recently
@@ -855,9 +867,10 @@ function plan(game, civ) {
   // round 3 (no stalemates: 4 of 8 large-map AI matches were undecided at 25 min): the bar falls as the match ages, to a
   // 22-strong army at parity from minute 19 and any 16-strong army from minute 23, so every match builds to a conclusion
   // R10 (4v4s ended in 15 minutes): the closing bars come ~13 minutes later (superiority from minute 25, a 30-strong army
-  // from 30, parity from 35, any 16-strong army from 40), and only in the push beat
-  const closing = beatOk && game.time > 1500 && (owned.length >= 24 && sumForce(owned) > Math.max(p.enemyPeak, 1) * 1.8 || game.time > 1800 && owned.length >= 30 ||
-    game.time > 2100 && owned.length >= 22 && sumForce(owned) > (p.enemyPeak || 0) * .9 || game.time > 2400 && owned.length >= 16);
+  // from 30, parity from 35, any 16-strong army from 40), and only in the push beat (the times: ADAPT.close)
+  const [c1, c2, c3, c4] = ADAPT.close;
+  const closing = beatOk && game.time > c1 && (owned.length >= 24 && sumForce(owned) > Math.max(p.enemyPeak, 1) * 1.8 || game.time > c2 && owned.length >= 30 ||
+    game.time > c3 && owned.length >= 22 && sumForce(owned) > (p.enemyPeak || 0) * .9 || game.time > c4 && owned.length >= 16);
   const final = p.state === 'Final Assault';
   if (p.target && (p.failures >= (final ? 5 : 3) || game.time - p.progressAt > (final ? 150 : 85))) {
     if (p.state === 'Attacking' || final) failed(game, p, p.target);
@@ -893,7 +906,9 @@ function plan(game, civ) {
   // force; closing in, the weakest objective ranks first by those odds, not by its garrison alone.
   const strikeForce = armyForce * .85;
   const defenceAt = (s) => garrisonAt(s) + defences.reduce((n, d) => n + (distance(d, s) < 6 ? (d.atk ?? 18) * 1.4 : 0), 0);
-  const odds = (s) => strikeForce / Math.max(1, defenceAt(s) * 1.2);
+  // R10 verify (2026-12-19): the troops allied AIs have committed to the same objective count too. Judged alone, one AI's
+  // army never had the odds on a base a whole enemy team stood around, so 4v4 AIs kept taking outposts instead
+  const odds = (s) => (strikeForce + (allyTargets.get(s.id) || 0) * .85) / Math.max(1, defenceAt(s) * 1.2);
   // round 3: Standard+ weighs how well held an objective is (and how close its owner is to elimination) at any time, not
   // only when closing, so it goes for the weak rival rather than the nearest fortress
   // 0.8.1 (no Decisive Domination any more: a beaten rival on its last base kept the match alive while the leader took a
@@ -903,8 +918,9 @@ function plan(game, civ) {
     level >= 1 ? Math.min(15, defenceAt(s) / Math.max(1, strikeForce) * 12) + (enemyBases.filter((o) => o.owner === s.owner).length - 1) * 2 : 0) -
     (s.id === p.target ? 12 : 0) + (p.failedAt?.[s.id] || 0) * 9 + defences.filter((d) => distance(d, s) < 6).length * 1.5 +
     // R10: shared fronts. Teammates spread their pushes over different enemy bases (a base an allied AI is already
-    // attacking ranks 8 further), except when closing in, where joining the ally's final assault finishes a rival
-    (allyTargets.has(s.id) ? (closing ? -6 : 8) : 0);
+    // attacking ranks 8 further), except when closing in, where joining the ally's final assault finishes a rival (R10
+    // verify: 25 nearer, was 6; base-to-base distances on the 4v4 maps run to 100-200, so 6 rarely changed the choice)
+    (allyTargets.has(s.id) ? (closing ? -25 : 8) : 0);
   // perf: one rank per site (the comparator filtered the enemy and defence lists twice per comparison)
   const allyTargets = alliedObjectives(game, civ);
   const ranks = new Map(enemyBases.map((s) => [s, rank(s)]));
@@ -935,9 +951,13 @@ function plan(game, civ) {
     counterPush && owned.length >= 8;
   if (counterPush && !p.target && enemyBases.length && !p.pushNoted) { p.pushNoted = true; note(game, p, 'Counter-attack while the enemy regroups.'); }
   if (!counterPush) p.pushNoted = false;
+  // R20 verify (2026-12-19): a push that ended this very plan (its objective taken, or the operation timed out) does not
+  // chain straight into the next attack: the beat (consolidate / breather) is decided at the next plan. Before, the
+  // next push was launched in the same plan and the consolidate beat was never held (0 % of AI time in the 4v4 check).
+  const ended = p.pushEnd?.at === game.time && game.time <= ADAPT.free;
   if (!target) {
-    if (expansion && (!closing || !assailable) && (bases.length < 3 || !canAssault || !enemyBases.length || closing)) objective(game, p, bases.length ? 'Expanding' : 'Recovering', expansion.id);
-    else if ((canAssault || closing) && enemyBases.length) // round 3: Relaxed never all-ins before it is closing (it breaks off a losing attack at 1.85x, not 2.4x)
+    if (expansion && (!closing || !assailable || ended) && (bases.length < 3 || !canAssault || !enemyBases.length || closing || ended)) objective(game, p, bases.length ? 'Expanding' : 'Recovering', expansion.id);
+    else if ((canAssault || closing) && enemyBases.length && !ended) // round 3: Relaxed never all-ins before it is closing (it breaks off a losing attack at 1.85x, not 2.4x)
       objective(game, p, closing && assailable || enemyBases.length === 1 && owned.length >= 19 && level >= 1 ? 'Final Assault' : 'Attacking', enemyBases[0].id);
     else if (game.time > 40) objective(game, p, 'Preparing');
     target = known.find((s) => s.id === p.target) || enemyBases.find((s) => s.presumed && s.id === p.target);

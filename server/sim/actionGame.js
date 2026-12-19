@@ -1153,7 +1153,7 @@ export class ActionGame extends Game {
     const roadsStaged = key === 'roads' ? stageRoads(this, center) : null;   // roads art: a road network and bridges to judge
     const rosters = {
       rifles: ['rifle_squad'], armor: ['tank', 'mech_infantry', 'anti_armor'], artillery: ['mortar_team', 'rifle_squad', 'sp_artillery'],
-      air: ['helicopter', 'fighter', 'air_defense', 'recon_drone', 'bomber'],
+      air: ['helicopter', 'fighter', 'air_defense', 'recon_drone', 'bomber', 'jet_fighter'],   // 2026-12-19: + the fighter jet
       mixed: ['rifle_squad', 'scout_buggy', 'engineer', 'tank', 'mortar_team'],
       tanks: ['tank', 'rifle_squad', 'autonomous_tank', 'rifle_squad'],   // 2026-11-20 tank pass: main gun blasts and the coax MG
       // 2026-12-12 visual showcase (docs/agents/SHOWCASE.md): a combined-arms engagement for capture work

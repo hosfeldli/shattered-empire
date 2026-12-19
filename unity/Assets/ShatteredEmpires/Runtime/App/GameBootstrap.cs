@@ -1342,7 +1342,7 @@ namespace SE.Runtime.App
                                 audioDirector?.Play("explosion_big", p, 1f, 6f, 3, rts.Distance);
                             }
                         }
-                        else if (!t.Contains("drone") && t != "fighter" && t != "bomber" && t != "helicopter" && Near(p, reach))
+                        else if (!t.Contains("drone") && t != "fighter" && t != "jet_fighter" && t != "bomber" && t != "helicopter" && Near(p, reach))
                         {
                             fx.Blood(p, .075f);
                             audioDirector?.Casualty(p, rts.Distance);
@@ -1474,7 +1474,7 @@ namespace SE.Runtime.App
             var store = session.Units;
             if (!store.TryGet(id, out var r)) return false;
             var t = store.Types.Name(r.TypeIndex);
-            return t == "helicopter" || t == "fighter" || t == "bomber" || t.Contains("drone") || t == "strike_swarm";
+            return t == "helicopter" || t == "fighter" || t == "jet_fighter" || t == "bomber" || t.Contains("drone");
         }
 
         float3 Jitter(float r) => new float3(UnityEngine.Random.Range(-r, r), 0, UnityEngine.Random.Range(-r, r));

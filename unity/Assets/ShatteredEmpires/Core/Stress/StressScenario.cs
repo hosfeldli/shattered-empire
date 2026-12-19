@@ -29,7 +29,7 @@ namespace SE.Core.Stress
             "field_gun", "sp_artillery", "air_defense", "supply_truck", "engineer", "special_forces", "exo_infantry", "autonomous_tank",
             "missile_battery", "scout_buggy",
         };
-        static readonly string[] AirMix = { "helicopter", "fighter", "bomber", "recon_drone", "oneway_drone", "strike_swarm" };
+        static readonly string[] AirMix = { "helicopter", "fighter", "bomber", "recon_drone", "oneway_drone", "jet_fighter" };
         static readonly string[] CityMix =
         {
             "house", "house", "house", "house", "house", "house", "farm", "farm", "lumber", "quarry", "mine", "steel_mill", "power_plant",

@@ -146,7 +146,7 @@ function lineScore(line, need) {
   if (vs.inf || t.grenade || t.coax || t.snipe || t.suppOut || t.blast || t.shell) s += need.inf;
   if (t.flame) s += need.inf * .6 + need.flame;
   if (vs.armour || t.tandem || t.atgm || t.pierce || t.charge?.armour) s += need.armour;
-  if (vs.air || vs.drone || t.sam) s += need.air * 1.2;
+  if (vs.air || vs.drone || t.sam || t.racks) s += need.air * 1.2;   // (racks: the fighter jet's missiles a sortie)
   if (vs.bldg || t.charge) s += need.bldg;
   if (res.small || t.supp || t.dig) s += need.small;
   if (res.at || res.rocket || t.reactive || t.smoke) s += need.at;

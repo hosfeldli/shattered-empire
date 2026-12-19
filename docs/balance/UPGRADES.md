@@ -32,8 +32,8 @@ The design below was approved on 2026-12-18 and is what the server runs: the tab
 | Barracks | Rifle Squad, Anti-Armor Squad, Mortar Team, Special Forces | Was five with the Flame Squad. R47 folds it into the rifle squad's Flamethrowers line, so four. |
 | Vehicle Works | Armored Car, Infantry Carrier (`mech_infantry`), Infantry Fighting Vehicle (`exo_infantry`), Tank | Four already. |
 | Heavy Weapons | Field Gun, SP Artillery, Mobile Air Defense, Support Truck | Four already. |
-| Airfield | Helicopter, Warthog (`fighter`), Recon Drone, Strike Bomber | Four already. |
-| Advanced Lab | One-way Drone, Autonomous Tank, Strike Swarm, Missile Battery | Four already. |
+| Airfield | Helicopter, Warthog (`fighter`), Fighter Jet (`jet_fighter`), Strike Bomber | 2026-12-19: the Recon Drone moved to the Advanced Lab and the Fighter Jet took its place. Four. |
+| Advanced Lab | One-way Drone, Recon Drone, Autonomous Tank, Missile Battery | 2026-12-19: the Strike Drone Swarm was removed (one-way drones swarm instead) and the Recon Drone moved here from the airfield. Four. |
 | Headquarters | Militia, Scout Buggy, Technical (all three also at outposts: militia from tier 1, buggies and technicals from tier 2), the base's engineers (automatic, not trained) | **Proposal, implemented:** the headquarters' grid has four unit rows: Militia, Scout Buggy, Technical (added 2026-12-19, see below) and Engineers, then the Centre Turret's row (the centre turret on the right, the perimeter on the left). The engineers' three old upgrades (Armoured Vests, Utility Car, Power Tools) become four engineer lines (2026-12-19, the user's decision: the Utility Car line was removed, engineers never drive; Field Fortification replaces it) of three levels, bought at the headquarters like any unit line (`unitUpgrade { unit: 'engineer', line }`) and applied to that base's engineers. The centre turret is a structure, not a unit: it keeps its own three levels (High-Explosive Shells, Airburst Fuze, Heavy Gun) in its own row below the units. Units trained at an outpost use the outpost's own lines. The fourth trainable HQ unit proposed here, a cheap "technical" pickup, was approved and added on 2026-12-19 (its lines are below). |
 
 ## Data model
@@ -240,7 +240,7 @@ Generated from the live definitions (costs are materials/energy; "Mechanics" lis
 |---|---|---|---|---|---|---|
 | 1 | **Search Radar** (mast) | Detects hidden units within 3.5; +0.5 sight. | Detection 4.5; +0.5 reach. | Detection 5.5; +0.8 reach. | 90/50 · 155/80 · 235/125 | detect vision range |
 | 2 | **Proximity Fuzes** (not drawn) | x1.2 against aircraft. | Swarm fuze: x1.6 against drones and swarms. | Reload x0.8. | 90/50 · 155/80 · 235/125 | vs{air,drone} rof |
-| 3 | **SAM Launcher** (atgm) | A guided missile at aircraft within 5, every 12 s. | 55 damage, every 10 s. | 70 damage, reach 6, every 9 s. | 90/50 · 155/80 · 235/125 | sam{damage,cooldown,range} |
+| 3 | **SAM Launcher** (atgm) | A guided missile at aircraft within 5 (13 damage; was 40 before the 2026-12-19 AA cut), every 12 s. | 18 damage, every 10 s. | 23 damage, reach 6, every 9 s. | 90/50 · 155/80 · 235/125 | sam{damage,cooldown,range} |
 | 4 | **Ground Mode** (not drawn) | HE ground shells: x1.4 against infantry. | Armoured cab: small arms x0.7. | Smoke when below 70% health (every 35 s). | 90/50 · 155/80 · 235/125 | vs{inf} res{small} smoke{cooldown,seconds,wide,at} |
 
 ### Support Truck (`supply_truck`, Tier 2, 140/35)
@@ -272,14 +272,16 @@ Generated from the live definitions (costs are materials/energy; "Mechanics" lis
 | 3 | **Titanium Tub** (not drawn) | Anti-aircraft x0.85. | Small arms x0.5 as well. | Anti-aircraft x0.7. | 160/80 · 270/135 · 410/210 | res{air,small} |
 | 4 | **Drop Tanks** (not drawn) | Endurance x1.25. | Endurance x1.5. | Endurance x1.75; cannon reload x0.85. | 160/80 · 270/135 · 410/210 | fuel rof |
 
-### Recon Drone (`recon_drone`, Tier 2, 115/65)
+### Fighter Jet (`jet_fighter`, Tier 2, 340/180; added 2026-12-19)
+
+The airfield's air-superiority fighter. It carries six air-to-air missiles (`aam`) a sortie, then flies home to rearm and refuel like every jet. It hunts aircraft and drones, escorts strikes on patrol, and can shoot down incoming missiles. Its missiles are weak against ground targets.
 
 | # | Line (kit) | Level I | Level II | Level III | Cost I / II / III (materials/energy) | Mechanics |
 |---|---|---|---|---|---|---|
-| 1 | **Thermal Camera** (mast) | Detects hidden units within 4. | Detection 5. | Detection 6. | 60/35 · 100/55 · 150/85 | detect vision |
-| 2 | **Low-Observable Airframe** (not drawn) | Anti-aircraft x0.75. | Decoy flares every 20 s. | Anti-aircraft x0.5; flares every 14 s. | 60/35 · 100/55 · 150/85 | res{air} flares{cooldown} |
-| 3 | **Endurance** (not drawn) | Endurance x1.4. | Endurance x1.8. | Endurance x2.2; +1 sight. | 60/35 · 100/55 · 150/85 | fuel vision |
-| 4 | **Strike Kit** (not drawn) | A missile at armour within 2 every 14 s. | 35 damage, every 12 s. | 45 damage, every 10 s. | 60/35 · 100/55 · 150/85 | rocket{damage,cooldown,range} |
+| 1 | **Long-Range Missiles** (not drawn) | +0.5 reach. | +1 reach. | +1.5 reach; x1.15 against aircraft. | 170/90 · 290/155 · 440/235 | range vs{air} |
+| 2 | **Missile Racks** (hardpoints) | Two more missiles a sortie (8). | Four more (10). | Six more (12); reload x0.85. | 170/90 · 290/155 · 440/235 | racks rof |
+| 3 | **Afterburner** (not drawn) | Speed x1.1. | Speed x1.18; endurance x1.2. | Speed x1.25; endurance x1.35. | 170/90 · 290/155 · 440/235 | speed fuel |
+| 4 | **Flares** (flares) | Decoys a hit every 18 s. | Every 14 s. | Every 10 s; anti-aircraft x0.85. | 170/90 · 290/155 · 440/235 | flares{cooldown} res{air} |
 
 ### Tactical Bomber (`bomber`, Tier 3, 470/250)
 
@@ -301,6 +303,15 @@ Generated from the live definitions (costs are materials/energy; "Mechanics" lis
 | 3 | **Seeker Head** (not drawn) | Homes in from 0.5 further. | Thermal seeker: +1.5 sight. | Detects hidden units within 3; +0.8 reach. | 65/40 · 105/70 · 165/105 | range vision detect |
 | 4 | **Fuel Cells** (not drawn) | Endurance x1.3. | Endurance x1.6. | Endurance x2. | 65/40 · 105/70 · 165/105 | fuel |
 
+### Recon Drone (`recon_drone`, Tier 3, 115/65; Advanced Lab since 2026-12-19)
+
+| # | Line (kit) | Level I | Level II | Level III | Cost I / II / III (materials/energy) | Mechanics |
+|---|---|---|---|---|---|---|
+| 1 | **Thermal Camera** (mast) | Detects hidden units within 4. | Detection 5. | Detection 6. | 60/35 · 100/55 · 150/85 | detect vision |
+| 2 | **Low-Observable Airframe** (not drawn) | Anti-aircraft x0.75. | Decoy flares every 20 s. | Anti-aircraft x0.5; flares every 14 s. | 60/35 · 100/55 · 150/85 | res{air} flares{cooldown} |
+| 3 | **Endurance** (not drawn) | Endurance x1.4. | Endurance x1.8. | Endurance x2.2; +1 sight. | 60/35 · 100/55 · 150/85 | fuel vision |
+| 4 | **Strike Kit** (not drawn) | A missile at armour within 2 every 14 s. | 35 damage, every 12 s. | 45 damage, every 10 s. | 60/35 · 100/55 · 150/85 | rocket{damage,cooldown,range} |
+
 ### Autonomous Tank (`autonomous_tank`, Tier 3, 425/190)
 
 | # | Line (kit) | Level I | Level II | Level III | Cost I / II / III (materials/energy) | Mechanics |
@@ -309,15 +320,6 @@ Generated from the live definitions (costs are materials/energy; "Mechanics" lis
 | 2 | **Capacitor Banks** (not drawn) | Reload x0.85. | Reload x0.75. | Reload x0.65. | 215/95 · 360/160 · 555/245 | rof |
 | 3 | **Rail Penetrator** (not drawn) | Over-penetration: the slug also hits the next enemy behind its target at half damage. | It defeats reactive tiles. | +0.5 reach; the slug behind keeps 60%. | 215/95 · 360/160 · 555/245 | pierce tandem range |
 | 4 | **Active Protection** (not drawn) | The next anti-armour hit x0.5; ready again every 14 s. | x0.3, every 10 s. | Every 8 s; anti-aircraft x0.8. | 215/95 · 360/160 · 555/245 | reactive{cut,cooldown} res{air} |
-
-### Strike Drone Swarm (`strike_swarm`, Tier 3, 335/210)
-
-| # | Line (kit) | Level I | Level II | Level III | Cost I / II / III (materials/energy) | Mechanics |
-|---|---|---|---|---|---|---|
-| 1 | **Extra Munitions** (pods) | One more munition in every attack. | Reload x0.9. | Two more munitions in every attack. | 170/105 · 285/180 · 435/275 | extra rof |
-| 2 | **Swarm Targeting** (not drawn) | x1.25 against infantry. | x1.2 against armour as well. | +0.5 reach. | 170/105 · 285/180 · 435/275 | vs{inf,armour} range |
-| 3 | **Low-Observable** (not drawn) | Anti-aircraft x0.8. | Anti-aircraft x0.65. | Anti-aircraft x0.5. | 170/105 · 285/180 · 435/275 | res{air} |
-| 4 | **Endurance** (not drawn) | Endurance x1.3. | Endurance x1.6. | Endurance x2. | 170/105 · 285/180 · 435/275 | fuel |
 
 ### Missile Battery (`missile_battery`, Tier 3, 310/185)
 

@@ -83,7 +83,18 @@
       "Spore Spire globs fly a slow, visible arc, so aircraft that turn away in time dodge them. Shoot a spire down, shell it, or burn the slick under it. Spires also wither when the slick around them thins out.",
       "The Worm now snaps low-flying aircraft out of the air when it leaps through them or bursts out of the ground beneath them.",
       "High-flying jets and bombers are out of a Spore Spire's reach. Helicopters, drones and jets diving in low are not.",
-      "Anti-aircraft fire (flak vehicles, AA batteries, AA guns, perimeter AA turrets and city AA) now deals a third of its old damage to aircraft, so aircraft survive a pass over defences instead of dropping at once."
+      "Anti-aircraft fire (flak, AA batteries and guns, perimeter and city AA, the SAM Launcher upgrade) now deals a third of its old damage to aircraft, so aircraft survive a pass over defences instead of dropping at once.",
+      "New unit: the Fighter Jet (Airfield, Tier 2). It hunts helicopters, bombers and drones with air-to-air missiles, escorts your strikes on patrol and can shoot down incoming missiles. Six missiles a sortie, then home to rearm.",
+      "The Recon Drone now trains at the Advanced Lab (Tier 3), and the Strike Drone Swarm is gone: one-way drones are the swarm now. Every building trains four units.",
+      "Fighter Jet lines: Long-Range Missiles, Missile Racks (up to 12 missiles a sortie), Afterburner and Flares.",
+      "Only Fighter Jets can be ordered to attack other aircraft. Everything else leaves the sky to air defence."
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "One-way drones still fall to a single anti-aircraft hit.",
+      "Saves with a Strike Drone Swarm still load: the swarm is removed and anything queued is refunded."
      ]
     }
    ]
@@ -103,7 +114,9 @@
       "Fixed: an AI that had readied a strategic missile could hold it forever while its own troops gathered at the target.",
       "Allied AIs no longer send troops to capture sites you (or another ally) already hold or are capturing. If enemies threaten your site, the AI troops heading there help you hold it instead.",
       "AI opponents research the upgrade lines that counter what they see: anti-armour lines against tanks, anti-air against aircraft, flame and grenades against massed infantry.",
-      "AI air wings now treat Spore Spires as air defence and avoid hunting targets under them."
+      "AI air wings now treat Spore Spires as air defence and avoid hunting targets under them.",
+      "AI drone swarms now chase the vehicle or squad they are sent at instead of diving onto where it stood, and AI air forces finally field bombers against your bunkers and turrets.",
+      "The AI now builds Fighter Jets once you fly. Its jets hunt your aircraft, escort its bombers and Warthogs, and patrol over its front. It answers your jets with more jets and air defence."
      ]
     }
    ]
@@ -154,7 +167,8 @@
      "type": "bullets",
      "items": [
       "Maps are fuller: more woods and copses on every biome except the desert, hedgerows and tree lines along fields and roads, thickets of shrubs, more grass and undergrowth, and stray boulders. The desert gets dry scrub instead of bare ground.",
-      "Flak volleys fire twice as many shells, bursting in a quick ripple, and each burst leaves smoke that lingers and drifts for five to eight seconds."
+      "Flak volleys fire twice as many shells, bursting in a quick ripple, and each burst leaves smoke that lingers and drifts for five to eight seconds.",
+      "The Fighter Jet has its own swept-wing model with jet engine sound. It visibly carries more missiles and flare dispensers as you upgrade it."
      ]
     }
    ]

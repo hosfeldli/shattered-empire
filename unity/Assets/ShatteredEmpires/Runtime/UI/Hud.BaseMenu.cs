@@ -280,8 +280,8 @@ namespace SE.Runtime.UI
                 case "tandem": case "atgm": case "missile": case "rockets": case "recoilless": case "rail": case "sam": return "missile_launch";
                 case "crew": case "drills": case "local": case "loader": return "army";
                 case "armour": case "spaced": case "slat": case "vests": case "shield": case "cab": case "aps": case "reactive": case "tub": return "fortify";
-                case "tyres": case "suspension": case "sprint": case "tractor": case "scoot": case "deploy": case "tanks": case "endurance": case "fuel": case "loiter": return "move";
-                case "hmg": case "ports": case "ammo": case "salvo": case "capacitor": return "focus_fire";
+                case "tyres": case "suspension": case "sprint": case "tractor": case "scoot": case "deploy": case "tanks": case "endurance": case "fuel": case "loiter": case "afterburner": return "move";
+                case "hmg": case "ports": case "ammo": case "salvo": case "capacitor": case "racks": return "focus_fire";
                 case "repair": case "workshop": case "maint": case "tools": return "repair";
                 case "resupply": return "munitions";
                 case "setup": return "hold";

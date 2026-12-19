@@ -35,7 +35,7 @@ const funds = { error: 'Insufficient materials or energy.', code: 'funds' };
 const AT = new Set([...MECH.AT_WEAPONS, 'atgun']), AA = new Set(MECH.AA_WEAPONS);
 const SMALL = new Set(['carbine', 'rifle', 'smg_team', 'mg', 'mg_light', 'pistol', 'coax']);
 const ROCKET = new Set(['rockets', 'atgun', 'missile', 'drone_strike', 'warhead']);   // what slat and spaced armour stop
-const DRONES = new Set(['oneway_drone', 'strike_swarm', 'recon_drone']);
+const DRONES = new Set(['oneway_drone', 'recon_drone']);
 const unitDef = (o) => o?.isUnit ? ACTION_UNITS[o.type] : null;
 const armoured = (v) => { const d = unitDef(v); return d ? !d.air && (d.move === 'tracked' || d.move === 'wheeled') : ACTION_BUILDINGS[v?.type]?.armor === 'fortified'; };
 const ROMAN = ['', 'I', 'II', 'III'];
