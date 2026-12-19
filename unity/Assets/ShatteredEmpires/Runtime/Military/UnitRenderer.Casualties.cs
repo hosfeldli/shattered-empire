@@ -13,7 +13,7 @@ namespace SE.Runtime.Military
         /// <summary>A soldier killed (variant: the kill event's dv, docs/art/ANIMATION.md §5: 0 shot, 1 blast, 2 burning, 3 crushed).</summary>
         public void NoteCasualty(int id, string type, int owner, float3 point, int epoch, float time, int variant = 0)
         {
-            if (type != "rifle_squad" && type != "engineer" && type != "militia" && type != "anti_armor" && type != "special_forces" && type != "mortar_team" && type != "flame_squad") return;   // exo_infantry is a vehicle (IFV) since 2026-11-18
+            if (type != "rifle_squad" && type != "engineer" && type != "militia" && type != "anti_armor" && type != "special_forces" && type != "mortar_team") return;   // exo_infantry is a vehicle (IFV) since 2026-11-18
             float facing = id * 2.39996f;
             int stance = 0;
             for (int s = 0; s < ids.Length; s++) if (ids[s] == id)

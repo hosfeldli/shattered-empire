@@ -6,7 +6,8 @@ import { addWear } from './battlefield.js';
 import { flyAircraft } from './actionFlight.js';
 import { slotIn } from './stepRate.js';
 import { dist } from './hex.js';
-import { INFANTRY } from './infantryBehaviour.js';   // posture paces (unitMotion); a circular import, read at run time only
+import { INFANTRY } from './infantryBehaviour.js';
+import { speedMul } from './actionUnitUpgrades.js';   // R49: terrain lines, sprint, the engineers' car (read at run time)   // posture paces (unitMotion); a circular import, read at run time only
 
 const SIDESTEPS = [.34, -.34, .66, -.66, 1.04, -1.04, 1.48, -1.48];
 const YIELD_NEAR = [];   // unitMotion: scratch for an idle ally's yield-step clearance test
@@ -834,7 +835,7 @@ export function unitMotion(game, span = 1) {
     const terrainPace = def.air ? 1 : Math.min(hillPace, TERRAIN_PACE(c / (OPEN_COST[def.move] || 1)));
     let pace = def.air ? def.speed : def.speed * GROUND_PACE * terrainPace;
     // 2026-11-20 upgrades (actionUnitUpgrades.speedMul): the engineers' utility car, the infantry carrier's sprint
-    if (u.mods) pace *= u.mods.speed || (u.mods.mech === 'sprint' && u.sprintUntil > game.time ? u.mods.mult : 1);   // aircraft_systems is drop tanks now (actionAir)
+    if (u.mods) pace *= speedMul(game, u);   // R49: + the terrain lines (forest, hills, marsh)   // aircraft_systems is drop tanks now (actionAir)
     // combat behaviour (server/sim/behaviour.js, REQUESTS.md): posture pace (prone crawl .35, rush 1.25, broken retreat
     // 1.15, suppressed .7) and, for vehicles, a short reversing leg at half pace (hull faces away from the way it moves)
     // 2026-12-13 (prone fix): a prone squad never moves faster than a crawl, a diving one barely (posture 2 / 5; a posture

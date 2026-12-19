@@ -711,10 +711,16 @@ namespace SE.Runtime.Military
                     }
                     // SimpleKit
                     int equipment = r.Equipment;
-                    if ((equipment & (KitCamo | KitArmour | 64)) != 0)
+                    bool flamer = r.Torso == (int)Detail.Rifle && f < ((equipment >> KitFlameShift) & 3);   // R47: ManTorso
+                    if ((equipment & (KitCamo | KitArmour | 64)) != 0 || flamer)
                     {
                         var at = MapSpace.W(foot);
                         var rot = quaternion.RotateY(MapSpace.Yaw(heading));
+                        if (flamer)
+                        {
+                            Kit(o, ref n, at, rot, scale, new float3(0, .62f, -.17f), new float3(.3f, .34f, .16f), new float4(.13f, .14f, .13f, 0));
+                            Kit(o, ref n, at, rot, scale, new float3(0, .7f, -.17f), new float3(.31f, .06f, .17f), new float4(.62f, .20f, .13f, 0));
+                        }
                         if ((equipment & KitCamo) != 0)
                         {
                             Kit(o, ref n, at, rot, scale, new float3(0, .66f, -.05f), new float3(.40f, .34f, .36f), new float4(.23f, .33f, .15f, 0));

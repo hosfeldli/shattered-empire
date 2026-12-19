@@ -79,7 +79,6 @@ namespace SE.Runtime.UI
             "field_gun" => "Long-range anti-vehicle gun · weak to infantry and artillery",
             "rifle_squad" or "militia" => "Holds and captures ground · weak to artillery and armor in the open",
             "special_forces" => "Elite raiders and capture team · weak to armor and artillery",
-            "flame_squad" => "Short-range flamers: burn packs and leave fire on the ground that the Blight avoids · weak to anything that outranges it",
             "exo_infantry" => "Infantry fighting vehicle: autocannon vs infantry and light vehicles, anti-tank missile every 10 s · weak to tanks and anti-armor",
             "mech_infantry" => "Fast armored infantry · weak to anti-armor",
             "tank" or "autonomous_tank" => "Armored front line · weak to anti-armor teams and aircraft",

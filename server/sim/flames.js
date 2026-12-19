@@ -41,7 +41,7 @@ export function flameCone(game, actor, def, target, damage, hit) {
   }
   for (let i = 0; i < HITS.length; i++) hit(game, HITS[i], actor, damage * CONE_SHARE, def.weapon);
   HITS.length = 0;
-  ignite(game, actor.owner, target.x, target.z, w.burn || 6);
+  ignite(game, actor.owner, target.x, target.z, def.burn || w.burn || 6);   // R47: the Flamethrowers level sets the burn time
 }
 
 /**

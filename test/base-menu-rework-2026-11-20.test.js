@@ -28,15 +28,20 @@ test('four units per production building, militia and scout buggies at the headq
   for (const key of ['motor_works', 'heavy_weapons', 'airfield', 'advanced_lab']) assert.equal(B[key].trains.length, 4, key);
   assert.equal(B.barracks.trains.length, 5);
   assert.deepEqual(B.town.trains, ['militia', 'scout_buggy']);
-  assert.deepEqual(B.barracks.trains, ['rifle_squad', 'anti_armor', 'mortar_team', 'special_forces', 'flame_squad']);
+  assert.deepEqual(B.barracks.trains, ['rifle_squad', 'anti_armor', 'mortar_team', 'special_forces']);   // R47: no Flame Squad
+  // R49: four units per production building
+  for (const k of ['barracks', 'motor_works', 'heavy_weapons', 'airfield', 'advanced_lab']) assert.equal(B[k].trains.length, 4, k);
   assert.ok(B.heavy_weapons.trains.includes('supply_truck') && B.advanced_lab.trains.includes('missile_battery'));
   const homed = new Set(Object.values(B).flatMap((d) => d.trains || []));
   for (const [key, d] of Object.entries(ACTION_UNITS)) if (!d.auto) assert.ok(homed.has(key), `${key} has a building`);
-  // every trainable unit has an upgrade line of three tiers, with a mechanic and a kit bit the client draws
-  for (const key of homed) {
-    const u = ACTION_UNITS[key].upgrade;
-    assert.ok(u && u.mech && u.kit > 0 && u.tiers.length === 3, key);
-    assert.ok(u.tiers[0].cost.materials < u.tiers[2].cost.materials);
+  // R49: every trainable unit (and the engineers) has four upgrade lines of three levels, each level with a description
+  for (const key of [...homed, 'engineer']) {
+    const lines = ACTION_UNITS[key].upgrades;
+    assert.equal(lines?.length, 4, key);
+    for (const u of lines) {
+      assert.ok(u.name && u.tiers.length === 3 && u.tiers.every((t) => t.d && t.cost.materials > 0 && t.time > 0), key + ' ' + u.key);
+      assert.ok(u.tiers[0].cost.materials < u.tiers[2].cost.materials);
+    }
   }
   // an outpost trains militia from tier 1, buggies from tier 2
   const fort = { type: 'fort', level: 1 };
@@ -73,14 +78,14 @@ test('unit upgrades are per building, change how the unit plays and show on it',
   const a = addFacility(g, civ, site, 'motor_works', s0, { instant: true }), b = addFacility(g, civ, site, 'motor_works', s1, { instant: true });
   const res = { ...civ.res };
   assert.ok(!g.command(0, { c: 'unitUpgrade', id: a.id, unit: 'tank' }).error);
-  assert.equal(res.materials - civ.res.materials, ACTION_UNITS.tank.upgrade.tiers[0].cost.materials);
+  assert.equal(res.materials - civ.res.materials, ACTION_UNITS.tank.upgrades[0].tiers[0].cost.materials);
   assert.equal(g.command(0, { c: 'unitUpgrade', id: a.id, unit: 'armored_car' }).code, 'busy', 'one upgrade at a time per building');
   assert.equal(g.command(0, { c: 'unitUpgrade', id: a.id, unit: 'rifle_squad' }).code, 'unit');
   productionStep(g, 25);
-  assert.equal(a.ug.tank, 1);
+  assert.deepEqual(a.ug.tank, [1, 0, 0, 0]);
   const t1 = g.spawn(civ, 'tank', a, 1.5), t2 = g.spawn(civ, 'tank', b, 1.5);
   stampUnit(g, t1, a); stampUnit(g, t2, b);
-  assert.equal(t1.mods.mech, 'reactive');
+  assert.ok(t1.mods.reactive);
   assert.ok(!t2.mods, 'the other Vehicle Works did not buy it');
   // reactive armour: the first anti-armour hit loses half its damage, the next within the cooldown does not
   assert.equal(incoming(g, t1, { id: 0, tile: t1.tile }, 'cannon'), .5);
@@ -123,9 +128,12 @@ test('engineers: 3 / 5 / 8 by tier, upgrades in order, no repair button, repairs
     assert.ok(u.mods.kit & KIT.armour, 'vests on every engineer');
     assert.ok(Math.abs(u.maxHp - ACTION_UNITS.engineer.hp * 1.6) < 1e-6);
   }
+  // R49: the engineer lines at the headquarters (engineerUpgrade is line 0, the vests)
+  assert.ok(!g.command(0, { c: 'unitUpgrade', id: hq.id, unit: 'engineer', line: 1 }).error);
+  productionStep(g, 35);
   assert.ok(!g.command(0, { c: 'engineerUpgrade', site: site.id }).error);
   productionStep(g, 35);
-  assert.equal(g.command(0, { c: 'engineerUpgrade', site: site.id }).code, 'tier', 'power tools need a tier-III base');
+  assert.equal(g.command(0, { c: 'engineerUpgrade', site: site.id }).code, 'tier', 'level III needs a tier-III base');
   assert.ok(engineers(g).every((u) => u.home !== site.id || u.mods.speed > 1 && u.mods.kit & KIT.car));
   const wire = g.siteWire(site, g.civs[0], true);
   assert.equal(wire.engLevel, 2); assert.equal(wire.engQuota, 5);

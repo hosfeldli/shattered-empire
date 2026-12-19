@@ -221,8 +221,9 @@ function buildArmy(game, civ, bases, own, observed, p) {
   if (game.horde) {
     if (highest >= 2 && count('sp_artillery') < own.length / 8) preferred.push('sp_artillery');
     if (highest >= 2 && count('tank') + count('mech_infantry') + count('autonomous_tank') < own.length / 5) preferred.push('mech_infantry', 'tank');
-    // blight round 2 (2026-12-14): a Flame Squad per seven units, from Tier I (cone fire and burning ground hold a gap)
-    if (count('flame_squad') < own.length / 7) preferred.push('flame_squad');
+    // blight round 2 (2026-12-14): a Flame Squad per seven units. R47 (2026-12-18): the Flame Squad is now the rifle squad's
+    // Flamethrowers line (bought by actionAIUpgrades against the Blight), so rifle squads hold a quarter of the army
+    if (count('rifle_squad') < own.length / 4) preferred.push('rifle_squad');
   }
   const airPick = airChoice(own, count, airSeen, highest);
   const pick = compositionPick(own, count, highest, civ.personality);

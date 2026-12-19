@@ -45,7 +45,7 @@ export const UNIT_WEAPON = {
   scout_buggy: 'mg', militia: 'carbine', rifle_squad: 'rifle', special_forces: 'smg_team', exo_infantry: 'smg_team',
   mortar_team: 'mortar', armored_car: 'mg', field_gun: 'atgun', mech_infantry: 'autocannon', tank: 'cannon', autonomous_tank: 'cannon',
   sp_artillery: 'howitzer', helicopter: 'rockets', missile_battery: 'missile', air_defense: 'flak', strike_swarm: 'drone_strike',
-  fighter: 'gau8', bomber: 'bombs', oneway_drone: 'warhead', flame_squad: 'flamer',
+  fighter: 'gau8', bomber: 'bombs', oneway_drone: 'warhead',
 };
 export const BUILDING_WEAPON = { town: 'mg', bunker: 'mg', fort: 'fortgun', camp: 'rifle', guard_post: 'mg_light', aa_battery: 'airburst' };
 
@@ -58,7 +58,7 @@ WEAPONS.gau8 = { name: '30 mm rotary cannon', mode: 'hitscan', cooldown: 2.4, bu
 // 2026-11-20: a tank's coaxial machine gun (def.coax, actionCombat.coaxStep): a secondary that fires on its own cooldown at
 // infantry near the tank. Unit cooldown and damage come from def.coax; this profile sets the burst and kill cap.
 WEAPONS.coax = { name: 'Coaxial machine gun', mode: 'hitscan', cooldown: 1.2, burst: 5, supp: 14, vsArmor: 0.2, tracer: 'heavy', targets: ['ground'], packKills: 4 };
-// 2026-12-14 (blight-server, docs/balance/BLIGHT_HORDE.md): the Flame Squad's flamethrowers. A short hitscan burst whose
+// 2026-12-14 (blight-server, docs/balance/BLIGHT_HORDE.md): the flamethrowers (since R47 the rifle squad's flame troopers). A short hitscan burst whose
 // `cone` (half-angle, radians) also burns what else stands in it (flames.js) and, in a match with the Blight, leaves the
 // ground burning for `burn` s (Blight packs steer round it and lose bodies in it). Against a Blight pack a burst kills
 // at most `packKills` bodies (hordePacks.packKillCap); `flame` marks it for trench rules (fieldcraft: flame beats trenches).

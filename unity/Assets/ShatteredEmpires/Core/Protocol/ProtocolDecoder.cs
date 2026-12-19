@@ -535,10 +535,21 @@ namespace SE.Core.Protocol
                 if (b["ug"] is JObject ug && ug.Count > 0)
                 {
                     var tiers = new System.Collections.Generic.Dictionary<string, int>();
-                    foreach (var prop in ug.Properties()) tiers[prop.Name] = Int(prop.Value);
+                    foreach (var prop in ug.Properties())
+                    {
+                        // R49 (2026-12-18): ug[unit] = [l0, l1, l2, l3], one level per upgrade line; "unit" keeps the highest
+                        // level (older readers), "unit:k" each line. A bare number (older servers) is line 0.
+                        if (prop.Value is JArray lv)
+                        {
+                            int top = 0;
+                            for (int li = 0; li < lv.Count && li < 4; li++) { int l = Int(lv[li]); tiers[prop.Name + ":" + li] = l; if (l > top) top = l; }
+                            tiers[prop.Name] = top;
+                        }
+                        else { int l = Int(prop.Value); tiers[prop.Name] = l; tiers[prop.Name + ":0"] = l; }
+                    }
                     list[k].UnitUpgrades = tiers;
                 }
-                if (b["rs"] is JArray rs && rs.Count >= 4) { list[k].ResearchKind = Str(rs[0]); list[k].ResearchKey = Str(rs[1]); list[k].ResearchLevel = Int(rs[2]); list[k].ResearchPct = Int(rs[3]); }
+                if (b["rs"] is JArray rs && rs.Count >= 4) { list[k].ResearchKind = Str(rs[0]); list[k].ResearchKey = Str(rs[1]); list[k].ResearchLevel = Int(rs[2]); list[k].ResearchPct = Int(rs[3]); list[k].ResearchLine = rs.Count > 4 ? Int(rs[4]) : 0; }
                 if (b["qo"] is JArray qo && qo.Count > 0)
                 {
                     var order = new string[qo.Count];

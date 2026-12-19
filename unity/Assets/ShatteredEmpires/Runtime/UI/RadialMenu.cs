@@ -21,6 +21,8 @@ namespace SE.Runtime.UI
         public Func<int> Badge;
         /// <summary>0.9.0 (base): an existing building's level, drawn as rank chevrons on its icon (0 or null: none).</summary>
         public Func<int> Level;
+        /// <summary>R49: an upgrade line's level (0..3), drawn as three pips on the selection panel's line tile; null: none.</summary>
+        public Func<int> Pips;
         /// <summary>0..1 progress: a green ring that fills around the item's icon; below 0 hides it.</summary>
         public Func<float> Progress;
         /// <summary>Toggled state (repeat production on): green inner stroke.</summary>
