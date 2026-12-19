@@ -54,7 +54,22 @@ Shader "SE/Water"
                     float halfWidth = v.lift.a * .4;
                     float minimum = SE_ViewDistance(TransformObjectToWorld(positionOS)) * .0016;
                     float2 outward = normalize(v.lift.gb * 2.0 - 1.0 + 1e-5);
-                    positionOS.xz += outward * max(0.0, minimum - halfWidth);
+                    // 2026-12-19 (verification: far rivers read as wide, straight slabs): over the coarse ground a river is
+                    // drawn at about a third of its wading width (never under the pixel minimum), a thin line at strategic zoom
+                    float drawn = max(minimum, halfWidth * lerp(1.0, .35, _RiverFar));
+                    positionOS.xz += outward * (drawn - halfWidth);
+                }
+                // ...and winds: every ribbon vertex (banks and middle line, whose across axis ChunkMeshJob packs too) moves
+                // along the ribbon's across axis by a smooth vector field sampled at the ribbon's middle, so the bends are
+                // continuous from hex to hex and the line stops following the hex rows. It rises a little more to stay
+                // clear of the coarse ground it now crosses.
+                if (_RiverFar > .5 && abs(v.lift.g - .5) + abs(v.lift.b - .5) > .01)
+                {
+                    float2 axis = normalize(v.lift.gb * 2.0 - 1.0 + 1e-5);
+                    float2 middle = v.positionOS.xz - axis * v.lift.a * .4 + float2(unity_ObjectToWorld._m03, unity_ObjectToWorld._m23);
+                    float2 field = float2(sin(middle.x * .83 + sin(middle.y * .61) * 1.4), sin(middle.y * .77 + sin(middle.x * .57 + 1.7) * 1.4)) * .30;
+                    positionOS.xz += axis * dot(field, axis);
+                    positionOS.y += .03;
                 }
                 o.positionWS = TransformObjectToWorld(positionOS);
                 o.positionCS = TransformWorldToHClip(o.positionWS);
@@ -77,7 +92,14 @@ Shader "SE/Water"
                     else if (error.y > error.z) rounded.y = -rounded.x - rounded.z;
                     int r = (int)rounded.y;
                     int q = (int)rounded.x + (r - (r & 1)) / 2;
-                    if (r >= 0 && r < (int)_OceanBounds.y && (_OceanBounds.z > .5 || q >= 0 && q < (int)_OceanBounds.x)) discard;
+                    // 2026-12-19 (verification: a thin zigzag line across open sea along the map's edge): positions interpolated
+                    // over this 24,000-unit quad are a few pixels off, so the hole cut for the map missed the in-map sea's own
+                    // hexes and the gap showed. The cut now stops a few pixels inside each edge hex: the deep, opaque in-map sea
+                    // is drawn over that thin overlap, so no seam can open whichever way the error falls.
+                    float3 e = cube - rounded;
+                    float inner = max(abs(e.x - e.y), max(abs(e.y - e.z), abs(e.z - e.x)));   // 0 at a hex centre, 1 on its edge
+                    float margin = saturate(SE_ViewDistance(i.positionWS) * .0045 / .866);
+                    if (r >= 0 && r < (int)_OceanBounds.y && (_OceanBounds.z > .5 || q >= 0 && q < (int)_OceanBounds.x) && inner < 1.0 - margin) discard;
                 }
                 float physicalDepth = i.color.a * .9;
                 clip(physicalDepth - .0005);
