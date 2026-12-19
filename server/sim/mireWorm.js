@@ -1,6 +1,6 @@
 // THE WORM (2026-12-19 follow-up to the Mire, PLAN Workstream K; mockups docs/feedback/2026-12-18/blight-mockups/worm/).
 //
-// On a boss wave (every HORDE.bossEvery-th: the slot the Colossus held, then the Mire's surge) part of the Mire fuses into
+// On a boss wave (every HORDE.surgeEvery-th: the slot the Colossus held, then the Mire's surge) part of the Mire fuses into
 // one huge tar worm. It is the same tar as the field and trades mass with it all the time:
 //
 //   gather   the wave's worm share pours out at its source like any group; the worm drains the field round that point
@@ -34,7 +34,7 @@ export const WORM_TYPE = 'blight_worm';
 export const WORM = {
   hp: 2400,           // health at full mass (the Colossus's)
   mass: 680,          // creatures fused into one worm at full size (its hp / MIRE.hp: worth as much tar as health)
-  maxWorms: 3,        // at once (bossCount grows by one every 15 waves)
+  maxWorms: 3,        // at once (hordeDefs.wormCount grows by one every 15 waves)
   gatherR: 3,         // hexes round the gather point it drains
   gatherRate: .25,    // share of its mass a second it can draw in while gathering
   gatherMin: 6,       // seconds at least before it rises; it rises with .5 of its mass after gatherMax

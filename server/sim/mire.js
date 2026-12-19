@@ -115,8 +115,8 @@ function makeState() {
   };
 }
 
-/** Whether a match's Blight is the Mire (every match but one started on the legacy roster: rules.blightRoster 'legacy'). */
-export const isMire = (h) => !!h && !h.legacy;
+/** Whether a match has the Mire (every Blight match since the old roster's removal, 2026-12-19). */
+export const isMire = (h) => !!h;
 
 /** Ensures the runtime state (h.m) exists. */
 export function mireState(h) { return h.m ??= makeState(); }

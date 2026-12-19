@@ -184,10 +184,10 @@ namespace SE.Runtime.App
                     if (via.Length == 0) via = s.LaneNames(HordeState.LaneNext);
                     // the Mire's boss: every fifth wave part of it fuses into the Worm (server mireWorm.js)
                     bool fifth = s.WaveNo % 5 == 0;
-                    string big = s.IsMire ? "The Worm: the Mire fuses into one and leaps your lines." : "A Colossus walks with them.";
+                    string big = "The Worm: the Mire fuses into one and leaps your lines.";
                     string sub = fifth ? big : s.WaveNo == 1 ? "They are coming. Hold the line." : $"{s.Total} of them. Hold the line.";
-                    if (via.Length > 0) sub = fifth ? (s.IsMire ? $"The Worm comes through {via}." : $"A Colossus comes through {via}.") : $"{s.Total} of them, through {via}.";
-                    hordeHud?.Announce(s.FinalWave > 0 ? $"WAVE {s.WaveNo} / {s.FinalWave}" : $"WAVE {s.WaveNo}", sub, new Color(.92f, .28f, .2f), time, fifth ? (s.IsMire ? "THE WORM" : "BOSS WAVE") : "THE BLIGHT ATTACKS");
+                    if (via.Length > 0) sub = fifth ? $"The Worm comes through {via}." : $"{s.Total} of them, through {via}.";
+                    hordeHud?.Announce(s.FinalWave > 0 ? $"WAVE {s.WaveNo} / {s.FinalWave}" : $"WAVE {s.WaveNo}", sub, new Color(.92f, .28f, .2f), time, fifth ? "THE WORM" : "THE BLIGHT ATTACKS");
                 }
             }
             else if (s.Phase == HordeState.Breather && hordePhase == HordeState.Wave)

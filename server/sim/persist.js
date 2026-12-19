@@ -109,7 +109,8 @@ export function restoreGame(data) {
   setNextArmyId(Math.max(getNextArmyId(), data.nextArmyId || 1));
   g.roads.load(data.roads); g.roads.traffic = new Map(data.roads.traffic || []);
   // Scale Phase 3: units made by makeUnit go back onto the shared hidden class, in the same key order (unitShape.js)
-  g.units = new Map(data.units.map((u) => [u.id, restoreUnit(u)]));
+  // unit types that have left the game are dropped (the old Blight roster, 2026-12-19: restoreHorde pours them into the Mire)
+  g.units = new Map(data.units.filter((u) => !action || ACTION_UNITS[u.type]).map((u) => [u.id, restoreUnit(u)]));
   // buildings whose type has since left the game (seismic stations, stabilizers) are dropped; an action-mode one listed
   // in REMOVED_BUILDINGS (the Armory, 2026-11-20) is refunded below, once the civs are restored
   const retired = action ? data.buildings.filter((b) => Object.hasOwn(REMOVED_BUILDINGS, b.type)) : [];
@@ -224,7 +225,7 @@ export function restoreGame(data) {
     for (const b of g.buildings.values()) g.targets.add(b);
     if (data.action.navTerrainVersion != null) g.nav.terrainVersion = data.action.navTerrainVersion;
     if (Array.isArray(data.action.navChanges)) g.nav.changeLog = data.action.navChanges;
-    if (data.action.horde) restoreHorde(g, data.action.horde);
+    if (data.action.horde) restoreHorde(g, data.action.horde, data.units);
   } else g.rebuildTileUnits();
   return g;
 }

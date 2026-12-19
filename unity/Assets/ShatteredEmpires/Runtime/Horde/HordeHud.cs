@@ -296,7 +296,7 @@ namespace SE.Runtime.Horde
                     countKicker.text = "HIVES"; countValue.text = LiveHives(s).ToString();
                     break;
                 case HordeState.Breather:
-                    phaseKicker.text = final ? "THE TIDE IN" : s.BossNext ? (s.IsMire ? "THE WORM IN" : "COLOSSUS IN") : "NEXT WAVE IN"; phaseValue.text = Clock(s.Countdown);
+                    phaseKicker.text = final ? "THE TIDE IN" : s.BossNext ? "THE WORM IN" : "NEXT WAVE IN"; phaseValue.text = Clock(s.Countdown);
                     countKicker.text = s.Live > 0 ? "STRAGGLERS" : "HIVES"; countValue.text = s.Live > 0 ? s.Live.ToString() : LiveHives(s).ToString();
                     break;
                 case HordeState.Wave:
@@ -311,8 +311,8 @@ namespace SE.Runtime.Horde
             float fill = wave ? (s.Total > 0 ? 1f - s.Left / (float)s.Total : 0f) : over ? 1f : s.Countdown / (float)phaseLen;
             SetBar(fill, wave);
 
-            // the mode's objective (a Colossus warning takes the line in the breather before it)
-            if (!over && s.BossNext && s.Phase == HordeState.Breather && !final) SetObjective(G.Kind.Skull, G.Danger, s.IsMire ? "The Worm comes with the next wave: it leaps your lines and burrows under them. Shell the mound." : "A Colossus walks with the next wave. Bring anti-armour.");
+            // the mode's objective (a Worm warning takes the line in the breather before it)
+            if (!over && s.BossNext && s.Phase == HordeState.Breather && !final) SetObjective(G.Kind.Skull, G.Danger, "The Worm comes with the next wave: it leaps your lines and burrows under them. Shell the mound.");
             else switch (s.Mode)
             {
                 case HordeState.Holdout:

@@ -1,5 +1,7 @@
 # Blight horde packs (server side)
 
+> **Historical (2026-12-19):** the legacy creature roster and its packs were removed (user sign-off on the Mire). What survives here is how the Mire's knots (`blight_mire` units, one per 2x2 block near the players) use the pack record: `n` bodies of `bh` health, the kill caps (`packHit`, `packKillCap`), the kill bounty, trample, burning ground and the army limit. Merge, split, pile, climb, broodsacs, pack growth and the wire slow-down are gone (the Mire treats wire as an obstacle). The Flame Squad unit was folded into the rifle squad's Flamethrowers upgrade (R47); `tools/horde-pack-bench.mjs` was deleted (use `tools/mire-bench.mjs`).
+
 Design: `docs/balance/BLIGHT_HORDE.md` (user-approved). This file is the server contract for packs, the measured
 numbers and the build log. Owner: blight-server. Code: `server/sim/horde.js`, `hordeCreatures.js`, `hordePacks.js`,
 `hordeDefs.js`, `flames.js`.
@@ -58,9 +60,9 @@ seeded by unit id and body index (design §Drawing). The server hit-tests agains
 Body deaths have no event: the client sees n fall in the record. Play the deaths on the bodies nearest the last
 `fire` (`t` = pack id) or `impact` (`bx bz`) at that pack; a fall with no such event nearby is fire or a trample.
 
-### 1.4 Flame Squad and burning ground
+### 1.4 Flamethrowers and burning ground
 
-* Unit `flame_squad` (barracks, Tier I, 6 men, weapon `flamer`, `WEAPON_KEYS` index 22). Its `fire` event
+* Flame troopers: a rifle squad with the Flamethrowers upgrade line (R47; the old `flame_squad` unit loads as one), weapon `flamer`, `WEAPON_KEYS` index 22. Its `fire` event
   (`k: 'fire'`, `w` = flamer) means a cone from `ax az` toward `bx bz`; the cone's half-angle is
   `WEAPONS.flamer.cone` (radians) and its length the unit's range.
 * `{ k: 'blaze', a: tile, b: tile, bx, bz, r, f, ow }`: ground at (bx, bz), radius r, burns for f seconds (owner ow).
@@ -89,7 +91,7 @@ unlimited: true }`. Show the unit count with no maximum. Outbreak matches keep t
 
 ## 2. Measurements (2026-12-14)
 
-`tools/horde-pack-bench.mjs` (new): Hollow Vale, 2 Brutal AI defenders, forced horde groups at the lane spawns, every
+`tools/horde-pack-bench.mjs` (deleted 2026-12-19; `tools/mire-bench.mjs` measures the Mire): Hollow Vale, 2 Brutal AI defenders, forced horde groups at the lane spawns, every
 viewer encoded with the binary encoder (each player's camera on its nearest gate, plus a spectator). Horde step = the
 whole `hordeStep` (flow fields included); creatures = the creature loop only; tick = the whole game tick.
 
@@ -127,7 +129,7 @@ Budgets: horde step under 3 ms, whole tick within the 100 ms interval, no new pe
 - Saves: horde state `v: 4`; restore recovers a missing `v` / `civ`. Packs keep kind, count and health; the
   unit-health migration in persist.js skips Blight creatures.
 - Tests: `test/horde-packs.test.js` (bodies conserved through merge, split, climb, Broodsac burst; damage conserved
-  and kill caps; save/restore; trample; burning ground and Flame Squad; wire; army limit; pack growth).
+  and kill caps; save/restore; trample; burning ground and flamers; wire; army limit; pack growth). Since 2026-12-19 the file tests knots, the old-save load, trample, burning ground, the army limit and the flow fields.
 
 ## 4. Balance sims (2026-12-14, after packs)
 
@@ -143,7 +145,7 @@ time limit); "before" is the 2026-12-13 difficulty pass (BALANCE.md §8, 30-minu
 | Versus (1 v 1) | 5 → **6** | 4 → **6** | 3 → **5** | 3 → **4** |
 
 Solo Veteran Survival (1 AI, seeds 3 / 4 / 5): overrun on waves **10 / 6 / 15**. The AI is a floor (it feeds infantry
-to the packs, builds no wire or Flame Squads, and rarely fortifies the gate); the design target (a person usually ends
+to the packs, builds no wire or flamers, and rarely fortifies the gate); the design target (a person usually ends
 between waves 18 and 25) needs a human play test. With two AI defenders Veteran now lasts past wave 18. Knobs if a
 person finds it too easy or too hard: `wavePoints` (30 x wave^1.6), `hordeScale` hp growth (+1 % a wave, max 1.5),
 the specials' `every`/`from`.
@@ -164,7 +166,7 @@ together. The machine was heavily loaded during the round-2 pack benches (other 
 config's tick median doubled), so their absolute p95s are not comparable with §2; please re-measure on a quiet
 machine. In the blight sims the field share's p95 is now 1.4-2.0 ms and the creature loop's p95 ≤ 1.2 ms.
 
-**Blight AI** (actionAI.js): a Flame Squad per seven units in any Blight match; `GATE_WORKS` puts three wire lines in
+**Blight AI** (actionAI.js): a Flame Squad per seven units in any Blight match (since R47, rifle squads that buy the Flamethrowers line); `GATE_WORKS` puts three wire lines in
 front of the gate barricades; on maps without lanes the AI holds and fortifies the front toward the nearest hive
 (`horde.blightFront`, laneHold's shape) instead of only the headquarters. **AI army size**: in a no-limit match the AI
 plans to `aiArmyLimit` (actionProduction.js: 170 / 260 / 360 capacity by era); players stay unlimited.

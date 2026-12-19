@@ -196,7 +196,7 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
   if (target.mods) afterHit(game, target);   // smoke launchers
   const tile = target.tile;
   game.recordEngagement(source, target, weapon, damage);
-  if (d?.cat === 'horde') hordeHit(game, target, source);   // bodies killed: score, kill bounty, broodsac bursts
+  if (d?.cat === 'horde') hordeHit(game, target, source);   // bodies killed: score, kill bounty
   if (d) {
     if (target.hp <= 0) {
       game.units.delete(target.id);

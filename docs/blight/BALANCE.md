@@ -52,6 +52,8 @@ strength beyond that becomes elite levels.
 
 ## 3. Creatures against the human weapons (wave 1 values)
 
+> **Historical (2026-12-19):** the creature roster described in this section (crawlers, husks, spitters, maulers, broodsacs, leapers, bloaters, screamers, the Colossus), its packs, husk infection and per-creature steering were removed when the Mire replaced it. The Blight is now only the Mire (`server/sim/mire.js`) plus the nests (hives, the Heart). Kept for the record.
+
 Rifle squad: 12 men, atk 9 per volley, rifle cooldown 1.8 s (≈ 5 dps at full strength, falling as men die). MG bunker:
 sustained ≈ 14.7 dps; perimeter turret ≈ 11.9 dps; tank: 67 per round every 3.5 s with blast .46 and a coax MG (8 per 1.2 s).
 Creatures are `move: 'infantry'`, `def 0`: small arms hit them at full weight, cover does not apply to them.

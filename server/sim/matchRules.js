@@ -34,8 +34,6 @@ export const RULE_CHOICES = Object.freeze({
   blightMode: { values: ['survival', 'holdout', 'purge', 'versus'], name: 'Blight mode' },
   blightDifficulty: { values: ['veteran', 'recruit', 'nightmare', 'apocalypse'], name: 'Blight difficulty' },
   blightOutbreak: { values: ['off', 'low', 'high'], name: 'Blight outbreak' },
-  // the Mire (2026-12-18) or the old creature roster, kept until the Mire is signed off (horde.js legacyRoster)
-  blightRoster: { values: ['mire', 'legacy'], name: 'Blight roster' },
 });
 const MULTIPLIERS = ['unitSpeed', 'unitRange', 'unitHealth'];
 

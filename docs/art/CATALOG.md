@@ -352,7 +352,7 @@ Next, in order:
 | Exo (4) | rifle | 4,024 + 384 | 1,368 + 130 | 482 + 46 | B- |
 | Anti-armour (5) | launcher | 4,340 + 384 | 1,474 + 130 | 520 + 46 | B |
 | Mortar crew (6) | carbine | 4,532 + 384 | 1,540 + 130 | 542 + 46 | B |
-| Flame trooper (7, `flame_squad`, 2026-12-14 blight-client) | flamethrower wand (heat shield, nozzle, igniter, hose stub); twin olive fuel tanks, pressure bottle and hose on the back (`se_soldier` pack `fuel`, weapon `flamer`) | 4,642 + 64 | 1,578 + 38 | 557 + 22 | B |
+| Flame trooper (7, a rifle squad's Flamethrowers upgrade; the `flame_squad` unit is gone, 2026-12-14 blight-client) | flamethrower wand (heat shield, nozzle, igniter, hose stub); twin olive fuel tanks, pressure bottle and hose on the back (`se_soldier` pack `fuel`, weapon `flamer`) | 4,642 + 64 | 1,578 + 38 | 557 + 22 | B |
 
 **Superseded (2026-11 / round 1):** Source: `tools/blender/build_soldiers.py` (rigged, 14 bones, every vertex rigid to one bone, GPU-skinned from `SoldierAnim<r>`). Team overlay `SoldierTeam<r>` = helmet/cap and shoulder pads in the team colour. Drawn at close zoom (`AddRigged`); beyond `FullDetailDistance` the procedural simple figure stands in.
 
