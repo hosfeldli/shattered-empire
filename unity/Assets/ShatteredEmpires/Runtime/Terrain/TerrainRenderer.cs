@@ -387,7 +387,7 @@ namespace SE.Runtime.Landscape
                 Impacts = v.Impacts, ImpactCounts = v.ImpactCounts,
                 Trenches = v.Trenches, Pads = v.Pads,
                 W = world.Grid.W, H = world.Grid.H, WrapFlag = world.Grid.Wrap ? 1 : 0, Period = world.Grid.Period,
-                Cx = cx, Cy = cy, Cs = cs, Seed = seed, OriginX = ch.OriginX, TreeDensity = TreeDensity, Season = Season, TreeHeight = TreeHeight,
+                Cx = cx, Cy = cy, Cs = cs, Seed = seed, OriginX = ch.OriginX, TreeDensity = PerfFlags.OffDensity ? TreeDensity * .5f : TreeDensity, Season = Season, TreeHeight = TreeHeight,
                 Meshes = p.Meshes, Layout = layout, Blocked = p.Blocked, Growth = p.Growth, TreeScars = p.TreeScars, GrassScars = p.GrassScars, StickyScars = PerfFlags.LegacyTrees ? 0 : 1, TreesA = p.TreesA, TreesB = p.TreesB, Grass = p.Grass, Understory = p.Understory, Counts = p.Counts, BoundsOut = p.Bounds,
                 TreesC = p.TreesC, TreesD = p.TreesD, Species = SpeciesMask(),
                 Look = Look, Rocks = p.Rocks,   // R13
@@ -587,13 +587,14 @@ namespace SE.Runtime.Landscape
                     // G2: over the coarse ground the river ribbons rise by their packed lift, so they never break into dashes
                     if (ch.HasWater)
                     {
-                        if (coarse) { farWaterParams.worldBounds = b; Graphics.RenderMesh(farWaterParams, ch.Water, 0, m); }
+                        if (coarse && !PerfFlags.OffRiverFar) { farWaterParams.worldBounds = b; Graphics.RenderMesh(farWaterParams, ch.Water, 0, m); }
                         else { waterParams.worldBounds = b; Graphics.RenderMesh(waterParams, ch.Water, 0, m); }
                     }
                     // forests never vanish when zoomed out: past every band they still draw as single-crown specks
                     // (TreeDistance now only ends the silhouette band early on low quality)
+                    if (!PerfFlags.OffTrees)
                     {
-                        var shadows = dist < TreeShadowDistance ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                        var shadows = dist < TreeShadowDistance && !PerfFlags.OffTreeShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
                         if (dist >= TreeDistance) dist = Mathf.Max(dist, TreeSpeckDistance);
                         ch.TreesA.Shadows = shadows; ch.TreesB.Shadows = shadows; ch.TreesC.Shadows = shadows; ch.TreesD.Shadows = shadows;
                         int trees = ch.TreesA.Count + ch.TreesB.Count + ch.TreesC.Count + ch.TreesD.Count;
@@ -607,12 +608,27 @@ namespace SE.Runtime.Landscape
                             ch.TreesD.Draw(off, k, meshOverride: dist < TreeLoDistance ? null : dist < TreeFarDistance ? poplarLo : dist < TreeSpeckDistance ? poplarFar : MeshKit.DeciduousSpeck);
                     }
                     // R13: rocks share the trees' shadow band and stay to the strategic zoom (a rocky desert keeps its texture)
-                    if (ch.Rocks != null && ch.Rocks.Count > 0 && dist < 260f)
-                    { ch.Rocks.Shadows = dist < TreeShadowDistance ? ShadowCastingMode.On : ShadowCastingMode.Off; ch.Rocks.Draw(off, k); }
+                    if (ch.Rocks != null && ch.Rocks.Count > 0 && dist < 260f && !PerfFlags.OffRocks)
+                    {
+                        // perf (2026-12-19): a chunk under the GPU-cull threshold (most of them: rocks are sparse) took the
+                        // CPU path at the full 128-triangle boulder out to 260; past the LOD band it draws the far boulder
+                        ch.Rocks.Shadows = dist < TreeShadowDistance && !PerfFlags.OffTreeShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                        ch.Rocks.Draw(off, k, meshOverride: ch.Rocks.GpuPath || dist < rockLodDistances[0] ? null : boulderLo);
+                    }
                     if (dist < 28f * Mathf.Clamp(TreeDensity, .55f, 1.1f))
                     { ch.Grass.Shadows = ShadowCastingMode.Off; ch.Grass.Draw(off, k); }
-                    if (dist < ShrubDistance * Mathf.Clamp(TreeDensity, .6f, 1.1f))   // shrubs, understory, hedgerows (was 65)
-                    { ch.Understory.Shadows = ShadowCastingMode.Off; ch.Understory.Draw(off, k); }
+                    if (dist < ShrubDistance * Mathf.Clamp(TreeDensity, .6f, 1.1f) && !PerfFlags.OffShrubs)   // shrubs, understory, hedgerows (was 65)
+                    {
+                        // perf (2026-12-19): the same for shrubs: a chunk on the CPU path drew every shrub at its full mesh
+                        // to 60; it now takes the shrub LOD its nearest point is in (GPU-path chunks pick per instance)
+                        Mesh shrubMesh = null;
+                        if (ch.Understory.GpuCull && !ch.Understory.GpuPath && dist >= shrubLodDistances[0])
+                        {
+                            int sk = ch.ShrubKind < 0 ? 0 : ch.ShrubKind;
+                            shrubMesh = dist >= shrubLodDistances[1] ? shrubFar[sk] ?? shrubFar[0] : shrubLo[sk] ?? shrubLo[0];
+                        }
+                        ch.Understory.Shadows = ShadowCastingMode.Off; ch.Understory.Draw(off, k, meshOverride: shrubMesh);
+                    }
                     DrawnChunks++;
                 }
             }

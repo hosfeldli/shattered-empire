@@ -44,6 +44,46 @@ namespace SE.Runtime
         /// <summary>Client phase 3 (B1): unit pass 2 builds every instance on the main thread (ground heights, simple squad figures, hull + turret bodies and team rings; no Burst emission, UnitRenderer.Emit.cs).</summary>
         public static bool LegacyUnitEmit;
 
+        // ---- 2026-12-19 (feedback-pass verification: a frame-time regression to bisect). -perf-off a,b,...: each switch turns
+        // one recent feature OFF (not a legacy path) so one build measures what it costs. All on in normal play.
+        /// <summary>No clear-weather cloud deck (R2, Atmosphere: Ultra only by default).</summary>
+        public static bool OffClouds;
+        /// <summary>No shrubs, scrub or hedgerows (the TerrainRenderer understory batch).</summary>
+        public static bool OffShrubs;
+        /// <summary>No boulders (R13, TerrainRenderer rocks batch).</summary>
+        public static bool OffRocks;
+        /// <summary>Half the tree density (about the forest density before R12).</summary>
+        public static bool OffDensity;
+        /// <summary>No trees drawn at all (their total cost).</summary>
+        public static bool OffTrees;
+        /// <summary>Far water drawn with the near material (no G2 lift, narrowing or meander).</summary>
+        public static bool OffRiverFar;
+        /// <summary>No wildfire flames, embers, smoke or lights (EffectsRenderer.Wildfire).</summary>
+        public static bool OffWildfire;
+        /// <summary>No shadows from trees and rocks.</summary>
+        public static bool OffTreeShadows;
+
+        public static void ParseOff(string list)
+        {
+            if (string.IsNullOrEmpty(list)) return;
+            foreach (var raw in list.Split(','))
+            {
+                var k = raw.Trim().ToLowerInvariant();
+                if (k == "clouds") OffClouds = true;
+                if (k == "shrubs") OffShrubs = true;
+                if (k == "rocks") OffRocks = true;
+                if (k == "density") OffDensity = true;
+                if (k == "trees") OffTrees = true;
+                if (k == "riverfar") OffRiverFar = true;
+                if (k == "wildfire") OffWildfire = true;
+                if (k == "treeshadows") OffTreeShadows = true;
+            }
+        }
+
+        public static string DescribeOff() =>
+            (OffClouds ? "clouds," : "") + (OffShrubs ? "shrubs," : "") + (OffRocks ? "rocks," : "") + (OffDensity ? "density," : "") +
+            (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "");
+
         public static void Parse(string list)
         {
             if (string.IsNullOrEmpty(list)) return;
@@ -84,6 +124,7 @@ namespace SE.Runtime
             (LegacyCompose ? "compose," : "") +
             (LegacyUnitBounds ? "unitbounds," : "") + (LegacyUnitLod ? "unitlod," : "") +
             (LegacyTurrets ? "turrets," : "") + (LegacyUnitUi ? "unitui," : "") + (LegacyCascades ? "cascades," : "") + (LegacyGpuCull ? "gpucull," : "") + (LegacyCityRegions ? "cityregions," : "") + (LegacyUnitJobs ? "unitjobs," : "") + (LegacyUnitEmit ? "unitemit," : "") +
-            (SE.Core.Protocol.ProtocolDecoder.LegacyDecode ? "decode," : "") + (SE.Net.GameConnection.LegacyNoBinary ? "snapbin," : "");
+            (SE.Core.Protocol.ProtocolDecoder.LegacyDecode ? "decode," : "") + (SE.Net.GameConnection.LegacyNoBinary ? "snapbin," : "") +
+            (DescribeOff().Length > 0 ? "off:" + DescribeOff() : "");
     }
 }
