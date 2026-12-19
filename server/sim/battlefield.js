@@ -4,10 +4,15 @@
 // Everything recovers with time: smoke clears, fires burn out, craters soften, wrecks rust away
 // (destruction pass 2026-11-18: within minutes, not the whole match; see docs/gameplay-overhaul/DESTRUCTION.md).
 import { book } from './ledger.js';
-import { UNITS, T, isWater } from './constants.js';
+import { N, UNITS, T, isWater } from './constants.js';
 import { disk } from './hex.js';
+import { addFireHeat, craterHeat, FIRE, restoreWildfire, serializeWildfire, wildfireInit, wildfireSnapshot, wildfireStep } from './wildfire.js';
 
-export function bfInit(g) { g.craters = new Map(); g.wrecks = new Map(); g.smoke = new Map(); g.intensity = new Map(); g.fieldPos = new Map(); g.impacts = new Map(); g.scorch = new Map(); g.wear = new Map(); g.scars = new Map(); g.bfVer = 0; }
+// R52 (feedback 2026-12-18): battlefield damage takes RECOVERY_SCALE times longer to recover than in the destruction
+// pass of 2026-11-18 (craters, impact bowls, scorch, track wear, no man's land, wrecks, burnt ground; not smoke).
+export const RECOVERY_SCALE = 8;
+
+export function bfInit(g) { g.craters = new Map(); g.wrecks = new Map(); g.smoke = new Map(); g.intensity = new Map(); g.fieldPos = new Map(); g.impacts = new Map(); g.scorch = new Map(); g.wear = new Map(); g.scars = new Map(); g.bfVer = 0; g.wildfire = wildfireInit(); g.fireMask = new Uint8Array(N); }
 
 // ---------------------------------------------------------------- battlefield intensity
 // Every shell, wreck and death adds intensity to the ground around it. Sustained fighting turns
@@ -44,7 +49,7 @@ export const FIELD_POS = { perCiv: 24, total: 120, cover: 0.12, after: 15, aband
 // for the whole map at once, so it needs nothing new in saves, is identical on every client, and changes
 // (re-sending the bf block and re-meshing the cratered terrain chunks) at most once per tick instead of a
 // trickle every second. Snapshots carry it as the 7th field of each 'm' row: percent of depth left (1..100).
-export const IMPACT = Object.freeze({ perTile: 6, total: 3000, hold: 60, heal: 240, tick: 30 });
+export const IMPACT = Object.freeze({ perTile: 6, total: 4500, hold: 60 * RECOVERY_SCALE, heal: 240 * RECOVERY_SCALE, tick: 30 });
 export const IMPACT_CLASSES = ['mortar', 'shell', 'bomb', 'missile', 'strategic'];
 /** The map-wide heal clock: game time rounded down to the heal tick. */
 export const healClock = (g) => Math.floor((g.time || 0) / IMPACT.tick) * IMPACT.tick;
@@ -56,10 +61,10 @@ export function impactHeal(at, clock) {
 }
 export const healWire = (at, clock) => Math.round(impactHeal(at, clock) * 100);
 // Wrecks rust away (or are towed off) after WRECK.life seconds; at most WRECK.total stand on the map.
-export const WRECK = Object.freeze({ life: 600, perTile: 3, total: 400 });
+export const WRECK = Object.freeze({ life: 600 * RECOVERY_SCALE, perTile: 3, total: 900 });
 // Crater depth (the gameplay aggregate: cover and vehicle cost) softens one level every `every` seconds
 // after the last hit (crews patch roads faster). Three levels: a fully churned hex is passable in ~9 min.
-export const CRATER_HEAL = Object.freeze({ every: 180, road: 90 });
+export const CRATER_HEAL = Object.freeze({ every: 180 * RECOVERY_SCALE, road: 90 * RECOVERY_SCALE });
 function recordImpact(g, t, cls, severity, position) {
   const list = g.impacts.get(t) || [];
   const seed = ((t * 2654435761) ^ (g.eventSeq * 40503) ^ (g.tickN * 97)) >>> 0;
@@ -89,6 +94,7 @@ export function addCrater(g, t, depth, cls = 'shell', position = null) {
   addIntensity(g, t, 2.5 * depth);
   recordImpact(g, t, cls, depth / 3, position);
   addScorch(g, t, cls === 'strategic' || cls === 'bomb' ? 0.45 : 0.2);
+  craterHeat(g, t, depth, cls);   // R1: shelling in a forest heats it toward a wildfire
   g.craters.set(t, c); g.world.dirty.add(t); g.bfVer++;
 }
 
@@ -208,11 +214,11 @@ export function scarCost(g, t, moveClass) {
 export function battlefieldStep(g, dt, { fieldPositions = true } = {}) {
   // smoke: burning wrecks and buildings keep it coming; otherwise it thins and clears
   for (const [t, list] of g.wrecks) {
-    for (const wr of list) if (wr.burn > 0) { wr.burn -= dt; addSmoke(g, t, 0.6, 6); if (wr.burn <= 0) g.bfVer++; }
+    for (const wr of list) if (wr.burn > 0) { wr.burn -= dt; addSmoke(g, t, 0.6, 6); addFireHeat(g, t, FIRE.wreck * dt); if (wr.burn <= 0) g.bfVer++; }
     if (list.length && g.time - list[0].at > WRECK.life) { list.shift(); g.world.dirty.add(t); g.bfVer++; }
     if (!list.length) { g.wrecks.delete(t); g.bfVer++; }
   }
-  for (const b of g.buildings.values()) if (b.fire > 0) addSmoke(g, b.tile, 0.7, 6);
+  for (const b of g.buildings.values()) if (b.fire > 0) { addSmoke(g, b.tile, 0.7, 6); addFireHeat(g, b.tile, FIRE.building * dt); }
   for (const [t, s] of g.smoke) {
     if (g.time >= s.until) { s.d -= 0.12 * dt; if (s.d <= 0.05) { g.smoke.delete(t); g.bfVer++; } }
   }
@@ -220,9 +226,9 @@ export function battlefieldStep(g, dt, { fieldPositions = true } = {}) {
   {
     const step = dt;                      // called once a second
     for (const [t, e] of g.intensity) {
-      if (g.time - e.at < 60) continue;
+      if (g.time - e.at < 60 * RECOVERY_SCALE) continue;
       // destruction pass: four times faster than before (a stage-3 waste recovers in ~8 min, not ~40)
-      e.v -= step * (e.v > 40 ? 0.1 : 0.2) * (g.world.owner[t] >= 0 ? 1.3 : 1);
+      e.v -= step * (e.v > 40 ? 0.1 : 0.2) * (g.world.owner[t] >= 0 ? 1.3 : 1) / RECOVERY_SCALE;
       // historical scarring: the worst a hex has been is remembered long after it recovers
       const peak = Math.max(g.scars.get(t)?.v || 0, e.v / 100);
       if (peak >= 0.15) g.scars.set(t, { v: peak, at: g.time });
@@ -244,9 +250,11 @@ export function battlefieldStep(g, dt, { fieldPositions = true } = {}) {
   impactStep(g);
   // scorch weathers away over many minutes; wear fades once traffic stops (historical traces last)
   for (const b of g.buildings.values()) if (b.fire > 0) addScorch(g, b.tile, 0.01 * dt);
-  for (const [t, e] of g.scorch) if (g.time - e.at > 60) { e.v -= 0.004 * dt; if (e.v <= 0.03) g.scorch.delete(t); }
-  for (const [t, e] of g.wear) if (g.time - e.at > 60) { e.v -= 0.001 * dt; if (e.v <= 0.05) g.wear.delete(t); }
-  for (const [t, e] of g.scars) if (!g.intensity.has(t)) { e.v -= 0.001 * dt; if (e.v <= 0.05) { g.scars.delete(t); g.bfVer++; } }
+  for (const [t, e] of g.scorch) if (g.time - e.at > 60) { e.v -= 0.004 * dt / RECOVERY_SCALE; if (e.v <= 0.03) g.scorch.delete(t); }
+  for (const [t, e] of g.wear) if (g.time - e.at > 60) { e.v -= 0.001 * dt / RECOVERY_SCALE; if (e.v <= 0.05) g.wear.delete(t); }
+  for (const [t, e] of g.scars) if (!g.intensity.has(t)) { e.v -= 0.001 * dt / RECOVERY_SCALE; if (e.v <= 0.05) { g.scars.delete(t); g.bfVer++; } }
+  // R1: the wildfire (burning frontier, heat, burnt-ground recovery, strategic shock fronts)
+  wildfireStep(g, dt);
   // forest clearing is an action-ruleset rule (its navigation has invalidate); the legacy ruleset keeps its forests
   if (typeof g.nav?.invalidate === 'function') forestStep(g); else g.forestPending?.clear();
 }
@@ -425,12 +433,13 @@ export function battlefieldSnapshot(g, vis, explored, memory = null, god = false
   }
   const hs = [];
   for (const [t, e] of g.scars) if (!g.intensity.has(t) && (vis[t] || (explored[t] && (god || !memory || memory.has(t))))) hs.push([t, Math.round(e.v * 10)]);
-  return { c, w, s, i, fp, m, sc, wr, hs };
+  const { fb, bn } = wildfireSnapshot(g, vis, explored);
+  return { c, w, s, i, fp, m, sc, wr, hs, fb, bn };
 }
 
 export function serializeBattlefield(g) {
   return { v: 2, craters: [...g.craters.entries()], wrecks: [...g.wrecks.entries()], smoke: [...g.smoke.entries()], intensity: [...g.intensity.entries()], fieldPos: [...g.fieldPos.entries()],
-    impacts: [...g.impacts.entries()], impactCount: g.impactCount || 0, scorch: [...g.scorch.entries()], wear: [...g.wear.entries()], scars: [...g.scars.entries()] };
+    impacts: [...g.impacts.entries()], impactCount: g.impactCount || 0, scorch: [...g.scorch.entries()], wear: [...g.wear.entries()], scars: [...g.scars.entries()], wildfire: serializeWildfire(g) };
 }
 export function restoreBattlefield(g, d) {
   bfInit(g);
@@ -440,6 +449,7 @@ export function restoreBattlefield(g, d) {
   // warzone format v2: older saves have no impact records, scorch or wear; craters still show
   // through their aggregate depth and new impacts start recording from here on
   g.impacts = new Map(d.impacts || []); g.impactCount = 0; for (const l of g.impacts.values()) g.impactCount += l.length; g.scorch = new Map(d.scorch || []); g.wear = new Map(d.wear || []); g.scars = new Map(d.scars || []);
+  restoreWildfire(g, d.wildfire);
   // forest hexes that reached their clearing passes but were not processed before the save
   for (const [t, r] of g.wear) if ((r.h || 0) >= FOREST_CLEAR.passes && g.world?.terr[t] === T.FOREST) (g.forestPending ??= new Set()).add(t);
 }

@@ -7,6 +7,7 @@ import { flyAircraft } from './actionFlight.js';
 import { slotIn } from './stepRate.js';
 import { dist } from './hex.js';
 import { INFANTRY } from './infantryBehaviour.js';   // posture paces (unitMotion); a circular import, read at run time only
+import { FIRE } from './wildfire.js';   // R5 fire pace (read at run time only)
 
 const SIDESTEPS = [.34, -.34, .66, -.66, 1.04, -1.04, 1.48, -1.48];
 const YIELD_NEAR = [];   // unitMotion: scratch for an idle ally's yield-step clearance test
@@ -843,6 +844,7 @@ export function unitMotion(game, span = 1) {
     if (u.posture === 2 && mul > INFANTRY.pace.crawl) mul = INFANTRY.pace.crawl;
     else if (u.posture === 5 && mul > INFANTRY.pace.dive) mul = INFANTRY.pace.dive;
     if (mul !== 1) pace *= mul;
+    if (!def.air && game.fireMask?.[u.tile]) pace *= FIRE.pace;   // R5: wading through a burning forest (wildfire.js FIRE.pace)
     const reversing = vehicle && u.reverse === true;
     if (reversing) pace *= .5;
     if (u.convoy && u.convoySpeed && !def.air) {

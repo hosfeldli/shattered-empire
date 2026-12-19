@@ -59,6 +59,8 @@ namespace SE.Runtime.Landscape
         public Mesh.MeshDataArray Meshes;                 // 0 detailed ground, 1 coarse ground, 2 water
         [ReadOnly] public NativeArray<VertexAttributeDescriptor> Layout;   // TerrainVertex layout (Burst needs a native array)
         [ReadOnly] public NativeArray<byte> Blocked;       // chunk-local: no trees (towns, roads, buildings)
+        // chunk-local burnt / felled ground (TerrainRenderer.Growth, feedback 2026-12-18 R1/R15/R52): bits 0-1 stage, bit 2 burnt, bits 3-8 fall dir + 1
+        [ReadOnly] public NativeArray<ushort> Growth;
         // chunk-local, read and extended (perf pass 2): tree / groundcover slots already destroyed by a crater or a
         // trench stay gone even after the server forgets that crater (TerrainRenderer.TreeScars); 0 = legacy
         public NativeArray<uint> TreeScars;
@@ -584,6 +586,12 @@ namespace SE.Runtime.Landscape
                     // Only interior forest hexes are dense, and every extra tree goes through the same LOD bands.
                     bool dense = b == 4 && Dense != null && Dense[i] != 0;
                     if (dense) count = 11f + grove;
+                    // R1/R15/R52: burnt and felled woods. Ash: charred snags, or the felled trunks lying away from the blast;
+                    // scrub: a few of them left among low shrubs; young forest: the forest's own trees, small
+                    int growth = Growth.IsCreated ? Growth[lr * Cs + lq] : 0, gStage = growth & 3, gDir = (growth >> 3) - 1;
+                    bool gBurnt = (growth & 4) != 0;
+                    if (gStage == 1) count = gDir >= 0 ? 6f + grove * 2 : 4f + grove * 2;
+                    else if (gStage == 2) count = gDir >= 0 ? 4f : 3f;
                     count *= TreeDensity;
                     int whole = (int)count;
                     if (Hash(i, Seed + 5) < count - whole) whole++;
@@ -600,13 +608,40 @@ namespace SE.Runtime.Landscape
                         float z = cz + u * HexMath.CornerZ[k] + w * HexMath.CornerZ[k2];
                         if (OnChannel(i, x, z)) continue;   // keep river channels and their wet margins clear
                         uint treeBit = StickyScars != 0 && t < 32 ? 1u << t : 0u;
-                        if ((TreeScars[lr * Cs + lq] & treeBit) != 0) continue;   // destroyed earlier: stays destroyed (perf pass 2)
+                        if ((TreeScars[lr * Cs + lq] & treeBit) != 0 && gStage != 1 && gStage != 2) continue;   // destroyed earlier (felled and burnt woods draw their remains): stays destroyed (perf pass 2)
                         float y = v.GroundHeight(x, z);
                         if (math.abs(v.DamageHeight(i, x, z)) > .012f || v.OnTrenchWorks(i, x, z)) { TreeScars[lr * Cs + lq] |= treeBit; continue; }
                         // The detailed tree library is normalized to about one unit tall.
                         // Mature canopy needs a comparable scale to the command buildings.
                         float s = 0.38f + Hash(i * 23 + t, Seed + 4) * 0.23f;
                         bool conifer = b == 6 || b == 9 || b == 8 || (b == 4 && Hash(i, Seed + 9) < 0.3f) || y > 3f;
+                        if (gStage == 1 || gStage == 2)
+                        {
+                            float gh = Hash(i * 37 + t, Seed + 12);
+                            if (gStage == 2 && (t & 1) == 0)
+                            {
+                                // scrub: a low shrub of new growth
+                                var shrub = InstanceData.TRS(MapSpace.W(x, y - .01f, z), MapSpace.Yaw(gh * 6.283f), new float3(s * .42f, s * .30f, s * .42f), new float4(.34f + gh * .06f, .42f + gh * .05f, .24f, 0));
+                                if (treeA < TreesA.Length) TreesA[treeA++] = shrub;
+                                continue;
+                            }
+                            float4 dead = gBurnt ? new float4(.055f + gh * .03f, .048f + gh * .025f, .043f + gh * .02f, 0)
+                                : gStage == 1 ? new float4(.36f + gh * .05f, .38f + gh * .04f, .24f, 0) : new float4(.33f + gh * .05f, .29f + gh * .04f, .22f, 0);
+                            InstanceData snag;
+                            if (gDir >= 0)
+                            {
+                                // a felled trunk: tipped over (85-95 degrees) toward the fall direction, a little scatter
+                                float ang = (gDir * 10f + (gh - .5f) * 24f) * math.PI / 180f;
+                                var fall = new float3(math.cos(ang), 0, -math.sin(ang));   // map (cos, sin) in Unity space
+                                var axis = math.normalize(math.cross(new float3(0, 1, 0), fall));
+                                var q = math.mul(quaternion.AxisAngle(axis, math.PI * (.47f + gh * .05f)), quaternion.RotateY(MapSpace.Yaw(Hash(i * 31 + t, Seed) * 6.283f)));
+                                snag = InstanceData.TRS(MapSpace.W(x, y + .01f, z), q, new float3(s * .8f, s * (.85f + gh * .3f), s * .8f), dead);
+                            }
+                            else snag = InstanceData.TRS(MapSpace.W(x, y - .01f, z), MapSpace.Yaw(gh * 6.283f), new float3(s * .38f, s * (.8f + gh * .35f), s * .38f), dead);   // a charred snag
+                            if (treeB < TreesB.Length) TreesB[treeB++] = snag;
+                            continue;
+                        }
+                        if (gStage == 3) s *= .5f + Hash(i * 41 + t, Seed + 13) * .15f;   // young forest
                         float g = Hash(i * 29 + t, Seed + 6);
                         int groveId = (int)math.floor(cx / 12f) + (int)math.floor(cz / 12f) * 4099;
                         float groveHash = Hash(groveId, Seed + 11);
@@ -630,6 +665,8 @@ namespace SE.Runtime.Landscape
                     // Meadows and forest edges have coherent groundcover, with a quiet soil base
                     // beneath it. All placement is seeded and regenerated only with its chunk.
                     int plants = (int)((b == 2 || b == 3 ? 48 : b == 4 || b == 7 ? 30 : b == 8 ? 18 : 0) * TreeDensity);
+                    if (gStage == 1 && gBurnt) plants = 0;               // ash: nothing grows yet
+                    else if (gStage == 2 && gBurnt) plants /= 3;        // scrub: the first green comes back
                     for (int t = 0; t < plants; t++)
                     {
                         int k = (int)(Hash(i * 47 + t, Seed + 31) * 6) % 6, k2 = (k + 1) % 6;

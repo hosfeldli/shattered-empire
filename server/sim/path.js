@@ -74,6 +74,7 @@ function offRoad(game, b, moveClass, base) {
   if (m.stamp[b] === memoEpoch) return m.val[b];
   let c = base * (game.weather ? game.weather.moveMul(b) : 1);   // rain and snow slow off-road ground (capped)
   if (game.craters && (game.craters.size || game.wrecks.size)) c += scarCost(game, b, moveClass);
+  if (game.fireMask?.[b]) c *= moveClass === 'infantry' ? 4 : 2;   // R5: keep out of a burning forest (wildfire.js)
   m.stamp[b] = memoEpoch; m.val[b] = c;
   return c;
 }

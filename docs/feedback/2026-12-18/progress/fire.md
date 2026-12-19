@@ -1,0 +1,64 @@
+# Fire lane (2026-12-18 feedback pass): progress
+
+Lane: fire, nuclear aftermath and lasting battlefield damage (PLAN Workstream A, plus R28 from J).
+Branch `fb/fire`. Nothing was compiled, run or tested (lane rule); every item below needs the lead's verification pass.
+
+## Query for the Blight lane
+`isBurning(g, t)` in `server/sim/wildfire.js`: one byte read of `g.fireMask` (a `Uint8Array(N)`, 1 while hex `t` burns),
+safe per unit per tick. `g.fireMask` exists on every game from `bfInit` (also after a save restore). Also exported:
+`burntStage(g, t)` (0 none, 1 ash, 2 scrub, 3 young forest), `igniteTile(g, t)` and `addFireHeat(g, t, v)` if the Blight
+wants its own fire sources (e.g. burning tar) to feed the wildfire. Flamethrower volleys (`flames.js flameCone`) already
+add heat to forest hexes in every match, so the R47 rifle-squad flamethrowers start forest fires with no extra work as
+long as they keep using `flameCone`.
+
+## R1 (A1) Wildfire simulation: done (server + client)
+- Server `server/sim/wildfire.js` (new). State `g.wildfire = { burn, heat, burnt, fronts }` + `g.fireMask`, created in
+  `battlefield.bfInit`, stepped from `battlefieldStep` (1 Hz, both rulesets), saved in `serializeBattlefield` (`wildfire`).
+  - Fuel is per hex, derived on demand from the terrain (forest / dense forest / young regrowth, less when damp): no
+    full-map fuel array to keep in sync. Heat is a sparse map (cap 4000), cooling each second.
+  - Heat sources: every crater (`addCrater` → `craterHeat`, by class and depth), flamethrower volleys, burning wrecks
+    and burning buildings standing in forest, strategic bursts (R4/R15). Ignition point 10 heat ± 25 % per hex (hash).
+  - Spread: a burning hex grows to full blaze in ~3 s, burns its fuel (42 s forest, 64 s dense), heats its forest
+    neighbours with a downwind bias (`weather.windA/windS`), slowed by damp ground; regional rain slows (0.15) and stops
+    (0.5) spread and douses fuel. Frontier list only (max 1800 burning); ignitions are applied after the pass.
+  - Burn-out: `battlefield.clearForest` (GRASS, re-navigated in a batch) and a burnt record; recovery ash → scrub →
+    young forest (FOREST again, open to infantry) → forest (dense restored) at 60 / 150 / 270 s × `RECOVERY_SCALE` (8) =
+    8 / 20 / 36 game minutes. A hex built on meanwhile keeps its grass.
+  - Deterministic: no RNG, hashes of the hex; Map insertion order; scratch arrays reused.
+- Snapshot: two new battlefield sub-lists at the end of `bf` (`delta.js BF_SUBS` gets `'fb', 'bn'`), so the keyed
+  per-tile delta sends only hexes that changed: `fb [tile, blaze 1..3]` (seen or explored), `bn [tile, stage 1..3,
+  fall dir -1|0..35, burnt 0|1]` (explored). Additive and optional: no protocol version bump needed (older clients ignore
+  them). Size: a large forest fire is ~1–2k rows (≈12 bytes each) in a full `bf`; deltas carry only the changing front.
+  Plan asked for a bitfield/RLE: the keyed per-tile delta already sends only the moving front, and per-tile rows keep
+  fog-of-war filtering, so a separate RLE channel would have cost more code for no wire gain.
+- Client: `WorldRecords.cs` (BurntRecord, Burning/Burnt in state, delta and store), `GroundField.cs` (second per-hex
+  texture `_SE_FireTex`: r ash, g blaze, b felled litter), `SECommon.hlsl` (`SE_Fire`), `Terrain.shader` (charcoal ash
+  with pale drifts, forest litter, ember glow under burning hexes), `TerrainRenderer.cs` + `ChunkMeshJob.cs` (per-tile
+  `Growth`: charred snags on ash, felled trunks lying away from the blast, scrub shrubs, small young trees; regrowth
+  clears the sticky tree scars), `EffectsRenderer.Wildfire.cs` (new: flame tongues, glowing bed, embers, heat shimmer,
+  4 pooled fire lights at High/Ultra, round-robin smoke columns; per-tick budgets), `GameBootstrap.cs` (two calls).
+- Verify: start a skirmish with forest near a front, shell a forest hex 4–5 times (or a bomb) → it catches and rolls
+  downwind; rain stops it; burnt hexes show ash and snags, later scrub, young trees. Check `node --check` passes,
+  `test/` suites touching battlefield/delta, and `tools/scale-bench.mjs --verify` (snapshot change).
+
+## R5 Fire hurts and slows troops: done (server)
+- `wildfire.js burnUnit`: ground units in a burning hex lose 2.5 % max HP/s, never below 20 % of max HP from fire (my
+  reading of "clamps at 15–20 %": fire alone is never lethal). Air, garrisoned and Blight packs are skipped (the Blight
+  lane owns fire vs horde).
+- Speed ×0.6 in a burning hex (`actionOrders.unitMotion`). Route search weighs a burning hex ×4 for infantry, ×2 for
+  vehicles (`actionNavigation stepCost` and the flow-field `enter`; legacy `path.js offRoad`). Kept out of the cached
+  `centreCost` so fire changes never invalidate navigation caches.
+
+## R4 Nuke burn: done (server; client via R1 drawing)
+- `shockwave.blastForest` (action ruleset) and `missiles.detonateMissile` (legacy) now start a rolling shock front
+  (`wildfire.startShockFront`): every land hex in `SHOCK.core` (4.5) is burnt bare at once and its forest falls and burns;
+  beyond, forest the front knocks down falls (dir away from ground zero) and its timber may burn; standing forest gets
+  heat from the front's energy, so fires start out to the front's reach.
+
+## Release notes (draft bullets)
+### Gameplay
+- Forest fires: heavy shelling, flamethrowers and burning wrecks can set a forest alight. Fire rolls downwind, rain puts it out, and it leaves burnt, open ground that slowly grows back into forest over half an hour.
+- Troops caught in a forest fire are hurt and slowed, but fire alone never kills them; routes steer around burning woods.
+- Nuclear strikes scorch ground zero bare and set the surrounding forests ablaze.
+### Visuals
+- Burning forests: flames climbing the trees, glowing embers, sparks, heat shimmer and tall smoke columns; burnt land turns to ash and charred snags, then scrub and young trees.

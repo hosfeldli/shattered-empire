@@ -513,6 +513,24 @@ Shader "SE/Terrain"
                 albedo = lerp(albedo, scorched * lerp(1.0h, 1.6h, clod), scorchMask * (1.0h - apron) * .6h);
                 albedo = lerp(albedo, debris, rim * smoothstep(.45h, .75h, clod) * .7h);
 
+                // Wildfire (feedback 2026-12-18 R1, GroundField _SE_FireTex): burnt ground is charcoal with pale ash drifts,
+                // ragged at its edge; felled timber leaves dark forest litter; a burning hex glows with embers (added after
+                // lighting, below) under the flames EffectsRenderer.Wildfire draws.
+                half emberGlow = 0;
+                half4 fireG = (half4)SE_Fire(wp);
+                UNITY_BRANCH if (fireG.r + fireG.g + fireG.b > .004h)
+                {
+                    half an = (half)SE_Noise(wp.xz * 3.7 + 9.1) * .6h + (half)SE_Noise(wp.xz * 11.0 - 2.3) * .4h;
+                    half burnt = smoothstep(.05h, .6h, fireG.r + (an - .5h) * .35h) * (1.0h - apron);
+                    half3 ashCol = lerp(half3(.035h, .032h, .030h), half3(.30h, .29h, .27h), smoothstep(.64h, .86h, an));
+                    albedo = lerp(albedo, ashCol * lerp(.8h, 1.2h, clod), burnt * .92h);
+                    half litterK = smoothstep(.05h, .5h, fireG.b) * (1.0h - apron) * smoothstep(.42h, .7h, an);
+                    albedo = lerp(albedo, earth * half3(.50h, .42h, .32h) * lerp(.7h, 1.2h, clod), litterK * .55h);
+                    half flick = (half)SE_Noise(wp.xz * 5.3 + _Time.y * float2(.35, .8)) * .6h + (half)SE_Noise(wp.xz * 13.0 - _Time.y * float2(.9, .4)) * .4h;
+                    half cracks = smoothstep(.55h, .8h, 1.0h - abs(an - .5h) * 2.0h);
+                    emberGlow = fireG.g * (.25h + cracks * .9h) * (.55h + flick * .9h);
+                    albedo = lerp(albedo, half3(.02h, .015h, .012h), saturate(fireG.g * 1.5h) * .7h);
+                }
                 half woodland = saturate((i.color.g - i.color.r) * 7.0h);
                 albedo = lerp(albedo, earth * half3(.82h, .93h, .73h), woodland * nearDetail * .26h * (1.0h - apron));
                 half damp = smoothstep(.60h, .85h, m2) * vegetated * .5h;
@@ -548,6 +566,7 @@ Shader "SE/Terrain"
                 half sheen = pow(saturate(dot(n, normalize(sun.direction + viewDir))), 80.0h) * wet * .12h;
                 color += sun.color * sheen;
                 color += SE_WetSheen(sw, n, wp);   // puddles mirror the sky and glint (SEWeatherSurface.hlsl)
+                color += half3(1.0h, .30h, .05h) * emberGlow * 2.2h;   // R1: the embers of a burning hex
                 // cloud shadows: applied to the sun inside SE_Shade (weather fix 2026-12-13), so decals, units and buildings share them
 
                 // Territory: a soft glowing line in the owner's team colour with a faint inward wash.

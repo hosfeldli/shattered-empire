@@ -32,6 +32,7 @@ namespace SE.Runtime.Landscape
             public JobHandle Handle;
             public Mesh.MeshDataArray Meshes;
             public NativeArray<byte> Blocked;
+            public NativeArray<ushort> Growth;   // R1/R15/R52 burnt and felled ground (TerrainRenderer.Growth)
             public NativeArray<uint> TreeScars;
             public NativeArray<ulong> GrassScars;
             public NativeArray<InstanceData> TreesA, TreesB, Grass, Understory, TreesC, TreesD;
@@ -118,6 +119,7 @@ namespace SE.Runtime.Landscape
             }
             if (Blocked.Length != world.Grid.N) Blocked = new byte[world.Grid.N];
             TreeScars = new uint[world.Grid.N]; GrassScars = new ulong[world.Grid.N];   // a new world: nothing destroyed yet
+            Growth = new ushort[world.Grid.N];
             BuildOceanHorizon();
         }
 
@@ -185,6 +187,37 @@ namespace SE.Runtime.Landscape
         /// </summary>
         public uint[] TreeScars = new uint[0];
         public ulong[] GrassScars = new ulong[0];
+
+        /// <summary>
+        /// Wildfire and blast damage to the woods (feedback 2026-12-18 R1 / R15 / R52), per tile from the server's burnt-ground
+        /// rows (wildfire.js 'bn'): bits 0-1 stage (1 ash, 2 scrub, 3 young forest), bit 2 burnt (else felled only), bits
+        /// 3-8 fall direction + 1 (0: the trees burnt standing). The chunk job draws charred snags on ash, fallen trunks
+        /// pointing away from the blast where trees were felled, low scrub, then young (small) trees as the forest returns.
+        /// </summary>
+        public ushort[] Growth = new ushort[0];
+
+        /// <summary>Apply the burnt / felled ground of a battlefield snapshot; rebuilds only the chunks whose tiles changed.</summary>
+        public void SetGrowth(SE.Core.Protocol.BurntRecord[] burnt)
+        {
+            EnsureLayout();
+            int n = Growth.Length;
+            if (n == 0 || burnt == null) return;
+            if (growthNext == null || growthNext.Length != n) growthNext = new ushort[n];
+            System.Array.Clear(growthNext, 0, n);
+            foreach (var b in burnt)
+                if (b.Tile >= 0 && b.Tile < n && b.Stage > 0)
+                    growthNext[b.Tile] = (ushort)(System.Math.Min(3, b.Stage) | (b.Burnt ? 4 : 0) | ((b.Dir >= 0 && b.Dir < 36 ? b.Dir + 1 : 0) << 3));
+            for (int t = 0; t < n; t++)
+            {
+                ushort was = Growth[t], now = growthNext[t];
+                if (was == now) continue;
+                Growth[t] = now;
+                // the forest coming back: slots a shell or blast destroyed grow again
+                if ((now & 3) == 3 && (was & 3) != 3 && t < TreeScars.Length) TreeScars[t] = 0;
+                chunks[world.ChunkOf(t)].Dirty = true;
+            }
+        }
+        ushort[] growthNext;
 
         /// <summary>While set, no new chunk jobs start (geometry updates are waiting for the running ones to finish).</summary>
         public bool HoldScheduling;
@@ -255,6 +288,7 @@ namespace SE.Runtime.Landscape
                 Chunk = c,
                 Meshes = Mesh.AllocateWritableMeshData(3),
                 Blocked = new NativeArray<byte>(cs * cs, Allocator.Persistent),
+                Growth = new NativeArray<ushort>(cs * cs, Allocator.Persistent),
                 TreeScars = new NativeArray<uint>(cs * cs, Allocator.Persistent),
                 GrassScars = new NativeArray<ulong>(cs * cs, Allocator.Persistent),
                 TreesA = new NativeArray<InstanceData>(cs * cs * 12, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
@@ -274,6 +308,7 @@ namespace SE.Runtime.Landscape
                     {
                         int t = r * world.Grid.W + q;
                         p.Blocked[lr * cs + lq] = Blocked[t];
+                        p.Growth[lr * cs + lq] = t < Growth.Length ? Growth[t] : (ushort)0;
                         p.TreeScars[lr * cs + lq] = TreeScars[t];
                         p.GrassScars[lr * cs + lq] = GrassScars[t];
                     }
@@ -287,7 +322,7 @@ namespace SE.Runtime.Landscape
                 Trenches = v.Trenches, Pads = v.Pads,
                 W = world.Grid.W, H = world.Grid.H, WrapFlag = world.Grid.Wrap ? 1 : 0, Period = world.Grid.Period,
                 Cx = cx, Cy = cy, Cs = cs, Seed = seed, OriginX = ch.OriginX, TreeDensity = TreeDensity, Season = Season, TreeHeight = TreeHeight,
-                Meshes = p.Meshes, Layout = layout, Blocked = p.Blocked, TreeScars = p.TreeScars, GrassScars = p.GrassScars, StickyScars = PerfFlags.LegacyTrees ? 0 : 1, TreesA = p.TreesA, TreesB = p.TreesB, Grass = p.Grass, Understory = p.Understory, Counts = p.Counts, BoundsOut = p.Bounds,
+                Meshes = p.Meshes, Layout = layout, Blocked = p.Blocked, Growth = p.Growth, TreeScars = p.TreeScars, GrassScars = p.GrassScars, StickyScars = PerfFlags.LegacyTrees ? 0 : 1, TreesA = p.TreesA, TreesB = p.TreesB, Grass = p.Grass, Understory = p.Understory, Counts = p.Counts, BoundsOut = p.Bounds,
                 TreesC = p.TreesC, TreesD = p.TreesD, Species = SpeciesMask(),
             };
             p.Handle = job.Schedule();
@@ -367,7 +402,7 @@ namespace SE.Runtime.Landscape
                 ChunksBuilt++;
             }
             else p.Meshes.Dispose();
-            p.Blocked.Dispose(); p.TreeScars.Dispose(); p.GrassScars.Dispose(); p.TreesA.Dispose(); p.TreesB.Dispose(); p.Grass.Dispose(); p.Understory.Dispose(); p.TreesC.Dispose(); p.TreesD.Dispose(); p.Counts.Dispose(); p.Bounds.Dispose();
+            p.Blocked.Dispose(); p.Growth.Dispose(); p.TreeScars.Dispose(); p.GrassScars.Dispose(); p.TreesA.Dispose(); p.TreesB.Dispose(); p.Grass.Dispose(); p.Understory.Dispose(); p.TreesC.Dispose(); p.TreesD.Dispose(); p.Counts.Dispose(); p.Bounds.Dispose();
         }
 
         /// <summary>Bumped whenever a chunk's trees are rebuilt (TreePoints results may have changed).</summary>
