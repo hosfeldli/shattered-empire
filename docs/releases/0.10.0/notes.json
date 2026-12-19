@@ -140,7 +140,14 @@
       "The dressing that grows around a held base was rebuilt: real transformer yards with fenced pads and pole lines, store yards and army camps, with full-size trees instead of grey boxes and toy trees.",
       "Ruined villages, outpost vehicles and sandbag barricades are now at the right scale next to your troops and tanks.",
       "The Mire's slick now looks like the approved art: dark glossy tar with sparse ember cracks instead of a web of glowing veins, and the ground no longer tears through it on slopes.",
-      "Mire creatures stay readable when zoomed out: they are drawn a little larger at a distance and ride higher in the slick."
+      "Mire creatures stay readable when zoomed out: they are drawn a little larger at a distance and ride higher in the slick.",
+      "The spindly four-stalk woodland plant is gone: bushes are now full, leafy shrubs with woody stems, in dusty scrub form in the desert and laden with snow in boreal winters. Town gardens and base greenery use them too."
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Maps are fuller: more woods and copses on every biome except the desert, hedgerows and tree lines along fields and roads, thickets of shrubs, more grass and undergrowth, and stray boulders. The desert gets dry scrub instead of bare ground."
      ]
     }
    ]
@@ -169,7 +176,8 @@
      "items": [
       "Matches can be rejoined after a crash or after leaving, even across server restarts.",
       "Rivers and streams no longer break into a dotted white line when you zoom out; they stay one continuous line at every zoom.",
-      "Building level chevrons now sit on each building's roof instead of hanging off the edge or lying on the ground beside it."
+      "Building level chevrons now sit on each building's roof instead of hanging off the edge or lying on the ground beside it.",
+      "Distant forests switch to their light far detail sooner, and the fair-weather cloud deck is now Ultra-only, to pay for the denser world."
      ]
     }
    ]
