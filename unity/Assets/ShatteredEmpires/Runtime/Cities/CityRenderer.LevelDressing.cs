@@ -110,50 +110,129 @@ namespace SE.Runtime.Cities
 
         // ------------------------------------------------------------------ 0.9.0 rank mark
         struct RankSpot { public float X, Z, Y; }
-        static readonly Dictionary<(string, int), RankSpot> rankSpots = new Dictionary<(string, int), RankSpot>();
+        static readonly Dictionary<(string, int, int), RankSpot> rankSpots = new Dictionary<(string, int, int), RankSpot>();
+        static readonly Dictionary<(string, int), float[]> roofGrids = new Dictionary<(string, int), float[]>();
+        const int RoofGridN = 25;                 // samples across the recipe frame, ±RoofGridHalf
+        const float RoofGridHalf = .6f, RoofGridStep = 2 * RoofGridHalf / (RoofGridN - 1);
+        const float RankA = .062f, RankH = .042f, RankGap = .048f, RankT = .024f;   // chevron half span, height, pitch, bar width
+
+        /// <summary>The rank plaque's half extents for a level (map units; see RankMark).</summary>
+        static float2 RankPlaqueHalf(int level) => new float2(RankA + .025f, (RankH + RankGap * (math.clamp(level, 1, 5) - 1) + .05f) * .5f);
 
         /// <summary>
-        /// Where a facility model carries its rank plaque (building frame, cached per model and stage): the flattest broad
-        /// roof among a few candidates round the roof's front half (three samples across the plaque within 8 mm), else
-        /// the ground in front of the doors (Y = 0); always the ground for the power plant and the lab.
+        /// The roof heights of a staged model on a regular grid over its recipe frame (cached per model and stage; -1 where
+        /// nothing stands). One mesh scan per sample, once per model and stage.
         /// </summary>
-        static RankSpot RankSpotOf(string type, string key, int stage, in LevelFrame f)
+        static float[] RoofGridOf(string key, int stage)
         {
-            if (rankSpots.TryGetValue((key, stage), out var spot)) return spot;
-            spot = new RankSpot { X = 0, Z = f.HalfZ + .12f, Y = 0 };
-            float best = float.MaxValue;
-            // the power plant's and the lab's flat roofs are crowded (stacks, vents, the dome and its slit): their plaque
-            // goes on the apron, where nothing hides it
-            if (type == "power_plant" || type == "advanced_lab") { rankSpots[(key, stage)] = spot; return spot; }
-            for (int i = 0; i < 9; i++)
+            if (roofGrids.TryGetValue((key, stage), out var grid)) return grid;
+            grid = null;
+            string stageName = "Bld_" + key + "_s" + Mathf.Clamp(stage, 0, 2);
+            var (v, t) = MeshTopData(stageName + "_lo");      // the LOD where there is one: same roofs, fewer triangles
+            if (v == null) (v, t) = MeshTopData(stageName);
+            if (v != null)
             {
-                float lx = (i % 3 - 1) * f.HalfX * .55f, lz = (1 - i / 3) * f.HalfZ * .5f;
-                if (!RoofTopAt(type, lx, lz, out float y0, stage) || y0 < .1f) continue;
-                if (!RoofTopAt(type, lx - .06f, lz - .05f, out float y1, stage) || !RoofTopAt(type, lx + .06f, lz + .05f, out float y2, stage)
-                    || !RoofTopAt(type, lx + .06f, lz - .05f, out float y3, stage)) continue;
-                float spread = math.max(math.max(math.abs(y1 - y0), math.abs(y2 - y0)), math.abs(y3 - y0));
-                if (spread > .008f) continue;
-                float score = -lz * 2f + math.abs(lx) - y0;   // toward the front, the middle, and high up
-                if (score < best) { best = score; spot = new RankSpot { X = lx, Z = lz, Y = math.max(math.max(y0, y1), math.max(y2, y3)) }; }
+                grid = new float[RoofGridN * RoofGridN];
+                for (int j = 0; j < RoofGridN; j++)
+                    for (int i = 0; i < RoofGridN; i++)
+                        grid[j * RoofGridN + i] = MeshTop(v, t, -RoofGridHalf + i * RoofGridStep, -RoofGridHalf + j * RoofGridStep);
             }
-            rankSpots[(key, stage)] = spot;
+            roofGrids[(key, stage)] = grid;
+            return grid;
+        }
+
+        /// <summary>
+        /// Where a facility model carries its rank plaque (recipe frame, cached per model, stage and level). G1
+        /// (2026-12-18, level-labels.jpg: plaques hung over parapet edges, or lay on the ground beside the AFV hall and the
+        /// power plant): the plaque now always sits on the building's own roof. The search runs on the model's roof grid:
+        /// every grid point inside the plaque's circle (its half diagonal, so it fits whichever way the building turns, the
+        /// plaque being laid out in screen terms) must stand on roof; the flattest spot nearest the roof's middle wins
+        /// (a step as small as the modelled roof emblem's rim fails the first pass, so the plaque goes beside the emblem,
+        /// not over it), and the plaque rests on the highest point under it, so it never sinks into a ridge or hangs past
+        /// an edge. Curved or crowded roofs (the Quonset halls, the plant's stacks) relax the flatness test step by step;
+        /// only a model with no roof at all puts the plaque on the apron in front of its doors (Y = 0).
+        /// </summary>
+        static RankSpot RankSpotOf(string key, int stage, in LevelFrame f, int level)
+        {
+            level = math.clamp(level, 1, 5);
+            if (rankSpots.TryGetValue((key, stage, level), out var spot)) return spot;
+            spot = new RankSpot { X = 0, Z = f.HalfZ + .12f, Y = 0 };
+            var grid = RoofGridOf(key, stage);
+            if (grid != null)
+            {
+                // the roof's middle: the centroid of the grid points standing clearly above the slab
+                float sx = 0, sz = 0; int count = 0;
+                for (int j = 0; j < RoofGridN; j++)
+                    for (int i = 0; i < RoofGridN; i++)
+                        if (grid[j * RoofGridN + i] > .12f) { sx += i; sz += j; count++; }
+                if (count > 0)
+                {
+                    float ci = sx / count, cj = sz / count;
+                    float radius = math.length(RankPlaqueHalf(level)) + .01f;
+                    int reach = (int)math.ceil(radius / RoofGridStep);
+                    bool found = false;
+                    for (int pass = 0; pass < 3 && !found; pass++)
+                    {
+                        float tolerance = pass == 0 ? .005f : pass == 1 ? .035f : .08f;
+                        float best = float.MaxValue;
+                        for (int j = reach; j < RoofGridN - reach; j++)
+                            for (int i = reach; i < RoofGridN - reach; i++)
+                            {
+                                float lo = float.MaxValue, hi = 0;
+                                bool ok = true;
+                                for (int dj = -reach; dj <= reach && ok; dj++)
+                                    for (int di = -reach; di <= reach; di++)
+                                    {
+                                        if ((di * di + dj * dj) * RoofGridStep * RoofGridStep > radius * radius) continue;
+                                        float y = grid[(j + dj) * RoofGridN + i + di];
+                                        if (y < .1f) { ok = false; break; }
+                                        lo = math.min(lo, y); hi = math.max(hi, y);
+                                    }
+                                if (!ok || hi - lo > tolerance) continue;
+                                // near the roof's middle, flat, and high (the main block over a low annex)
+                                float d = math.sqrt((i - ci) * (i - ci) + (j - cj) * (j - cj)) * RoofGridStep;
+                                float score = d + 2f * (hi - lo) - .5f * hi;
+                                if (score < best)
+                                {
+                                    best = score; found = true;
+                                    spot = new RankSpot { X = -RoofGridHalf + i * RoofGridStep, Z = -RoofGridHalf + j * RoofGridStep, Y = hi };
+                                }
+                            }
+                    }
+                    if (!found)
+                    {
+                        // a roof too small or too broken for the whole plaque: its highest point nearest the middle
+                        float best = float.MaxValue;
+                        for (int j = 0; j < RoofGridN; j++)
+                            for (int i = 0; i < RoofGridN; i++)
+                            {
+                                float y = grid[j * RoofGridN + i];
+                                if (y < .12f) continue;
+                                float d = math.sqrt((i - ci) * (i - ci) + (j - cj) * (j - cj)) * RoofGridStep;
+                                float score = d - .5f * y;
+                                if (score < best) { best = score; spot = new RankSpot { X = -RoofGridHalf + i * RoofGridStep, Z = -RoofGridHalf + j * RoofGridStep, Y = y }; }
+                            }
+                    }
+                }
+            }
+            rankSpots[(key, stage, level)] = spot;
             return spot;
         }
 
         /// <summary>
         /// 0.9.0 (base): the building's level in the world as gold rank chevrons, one per level, on a dark plaque: flat on
-        /// a roof where the model has a flat one, else on the apron in front of the doors. Laid out in screen terms (map
+        /// the model's own roof (G1: RankSpotOf), the apron only for a model with no roof. Laid out in screen terms (map
         /// -z up, as the roof emblems) so they read upright from the default camera. Static parts of the cell batches;
         /// gone with the ruin.
         /// </summary>
         void RankMark(in Ctx c, string type, string key, int stage, in LevelFrame f, int level)
         {
             level = math.clamp(level, 1, 5);
-            var spot = RankSpotOf(type, key, stage, f);
+            var spot = RankSpotOf(key, stage, f, level);
             math.sincos(c.Yaw, out float sn, out float cs);
             float cx = c.X + spot.X * cs + spot.Z * sn, cz = c.Z - spot.X * sn + spot.Z * cs;
             float y = c.GroundY + (spot.Y > 0 ? spot.Y + .004f : .004f);
-            const float A = .062f, H = .042f, Gap = .048f, T = .024f;
+            const float A = RankA, H = RankH, Gap = RankGap, T = RankT;
             float tall = H + Gap * (level - 1);
             float glow = c.Tint.x > .7f ? 1f : 0f;
             var gold = new float3(1f, .78f, .30f) * c.Tint;

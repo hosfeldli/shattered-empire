@@ -108,7 +108,7 @@ test('Test A: resources are consumed in proportion to work, and only by work', (
   close(before.energy - civ.res.energy, cost.energy * 3, 1e-9);
 });
 
-test('Test B: cancel at 40% of a 200-material item: 80 consumed, nothing refunded, 120 never charged', () => {
+test('Test B: cancel at 40% of a 200-material item: 80 consumed; a cancel or clear refunds it (R53), a loss does not; 120 never charged', () => {
   const saved = ACTION_UNITS.rifle_squad.cost;
   ACTION_UNITS.rifle_squad.cost = { materials: 200 };
   try {
@@ -122,12 +122,15 @@ test('Test B: cancel at 40% of a 200-material item: 80 consumed, nothing refunde
       assert.equal(armyCapacity(g, civ).reserved, ACTION_UNITS.rifle_squad.capacity);
       if (end === 'cancel') {
         const r = g.command(0, { c: 'cancelTrain', id: b.id, type: 'rifle_squad', count: 1 });
-        close(r.reply.cancelled.lost.materials, 80);
+        close(r.reply.cancelled.refunded.materials, 80);
+        close(r.reply.cancelled.lost.materials, 0);
       } else if (end === 'clear') assert.ok(!g.command(0, { c: 'clearQueue', id: b.id }).error);
       else g.loseBuilding(b);
-      close(civ.res.materials, 920);   // no refund, and the other 120 was never charged
+      // R53: the player's own cancel or clear refunds the 80 consumed; a lost building does not; the other 120 was never charged
+      const after = end === 'destroyed' ? 920 : 1000;
+      close(civ.res.materials, after);
       assert.equal(armyCapacity(g, civ).reserved, 0, `${end}: the reservation is released`);
-      if (end !== 'destroyed') { step(g, b, 30); close(civ.res.materials, 920); }
+      if (end !== 'destroyed') { step(g, b, 30); close(civ.res.materials, after); }
     }
     // partial shortage: the queue advances as far as it can pay, then resumes when funds arrive
     const { g, civ, b } = setup();

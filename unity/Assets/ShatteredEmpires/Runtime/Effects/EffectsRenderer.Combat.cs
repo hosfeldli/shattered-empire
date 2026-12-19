@@ -12,6 +12,7 @@ namespace SE.Runtime.Effects
             public float Age, Duration, Arc, Trail;
             public bool Grenade;   // a thrown grenade: a lob, then a small blast where it lands
             public bool Rocket, Strategic, Warhead;
+            public bool Small;     // R48: an infantry munition (a squad's grenade or shoulder-fired rocket): drawn at man scale
             // effects pass (2026-11-18, EffectsRenderer.Missiles): a missile battery round, an air-defense
             // interceptor, the age at which an interceptor kills this flight (-1: never), whether an interceptor
             // that found no visible missile bursts on arrival, and the path length since the last trail puff
@@ -71,6 +72,7 @@ namespace SE.Runtime.Effects
             flights[flightCount++] = new Flight {
                 From = from, To = to, Last = from, Duration = math.max(.05f, duration),
                 Grenade = weapon == "grenade",
+                Small = weapon == "grenade" || weapon == "at_rocket",
                 // a missile battery round climbs out, cruises and dives (MissileHeight); a strategic missile lofts high
                 Arc = weapon == "grenade" ? .06f + distance * .22f : strategic ? math.min(13, distance * .48f) : missile ? math.min(4.2f, .9f + distance * .36f) : weapon == "mortar" || weapon == "howitzer" ? math.min(3.4f, distance * .27f) : weapon == "bombs" ? .20f : .03f,
                 Rocket = weapon == "warhead" || weapon == "missile" || weapon == "rockets" || weapon == "aam" || weapon == "drone_strike" || weapon == "at_rocket",
@@ -118,12 +120,19 @@ namespace SE.Runtime.Effects
                     f.Last = p;
                     continue;
                 }
+                if (f.Grenade)
+                {
+                    // R48: a hand grenade is a small dark object in a lob, not a glowing tracer
+                    Emit(p, float3.zero, .0035f, 0, .04f, new float3(.16f, .17f, .14f), new float3(.16f, .17f, .14f), .95f, false);
+                    f.Last = p;
+                    continue;
+                }
                 if (f.Rocket)
                     missileBodies.Add(InstanceData.TRS(MapSpace.W(p), quaternion.LookRotationSafe(MapSpace.W(heading), new float3(0, 1, 0)),
-                        new float3(f.Warhead ? .44f : .04f), new float4(.93f, .92f, .86f, 0)));
-                float size = f.Warhead ? .055f : f.Strategic ? .035f : f.Rocket ? .016f : .007f;
+                        new float3(f.Warhead ? .44f : f.Small ? .026f : .04f), new float4(.93f, .92f, .86f, 0)));   // R48: a shoulder rocket ~0.75 m
+                float size = f.Warhead ? .055f : f.Strategic ? .035f : f.Small ? .007f : f.Rocket ? .016f : .007f;
                 Emit(p, float3.zero, size, 0, .04f, new float3(1, .84f, .5f), new float3(1, .50f, .18f), 1, true,
-                    f.Rocket ? 2f : 1f, 0, 0, Streak, -heading * (f.Warhead ? .65f : f.Rocket ? .12f : .07f));
+                    f.Rocket ? 2f : 1f, 0, 0, Streak, -heading * (f.Warhead ? .65f : f.Small ? .045f : f.Rocket ? .12f : .07f));
                 f.Trail += dt;
                 if (f.Warhead && !f.Strategic)
                 {
@@ -132,10 +141,12 @@ namespace SE.Runtime.Effects
                         Emit((f.From + p) * .5f, float3.zero, .032f, 0, math.max(.025f, dt * 1.4f),
                             new float3(.78f, .79f, .77f), new float3(.68f, .71f, .72f), .22f, false, 0, 0, 0, Streak, trail);
                 }
-                else if (f.Rocket && f.Trail >= .045f)
+                else if (f.Rocket && f.Trail >= (f.Small ? .03f : .045f))
                 {
                     f.Trail = 0;
-                    Emit(p - heading * (f.Warhead ? .25f : .05f), Wind * .10f, size * 1.8f, f.Warhead || f.Strategic ? .18f : .10f,
+                    // R48: a shoulder rocket's trail is a thin wisp (the rocket-pod puffs were metres across at man scale)
+                    if (f.Small) Emit(p - heading * .02f, Wind * .08f, .008f, .03f, .8f, new float3(.78f, .79f, .77f), new float3(.62f, .63f, .64f), .28f, false, 0, .6f, .015f);
+                    else Emit(p - heading * (f.Warhead ? .25f : .05f), Wind * .10f, size * 1.8f, f.Warhead || f.Strategic ? .18f : .10f,
                         f.Warhead || f.Strategic ? 4f : 1.2f, new float3(.78f, .79f, .77f), new float3(.58f, .60f, .61f), f.Warhead ? .60f : .30f, false, 0, .6f, .025f);
                 }
                 f.Last = p;
@@ -243,6 +254,39 @@ namespace SE.Runtime.Effects
             }
             if (armor) for (int k = 0; k < 8; k++)
                 Emit(p, RandDir() * (R() + .7f), .004f, 0, .18f + R() * .25f, new float3(1, .85f, .55f), new float3(.95f, .28f, .05f), .9f, true, 2, .5f, -1f, Streak, default, true);
+        }
+
+        /// <summary>
+        /// R48 (2026-12-18, user: "shooting should never have an explosion"): a bullet or a burst striking home, with no
+        /// fireball: on armour or steel a spray of sparks and a grey fleck; on a building a puff of masonry dust and chips;
+        /// otherwise a small kick of earth. Explosions are only for weapons with a blast (their 'impact' events).
+        /// </summary>
+        public void BulletStrike(float3 p, bool armour, bool masonry = false)
+        {
+            if (armour)
+            {
+                for (int k = 0; k < 5; k++)
+                    Emit(p, RandDir() * (R() * .6f + .5f), .003f, 0, .12f + R() * .18f, new float3(1, .86f, .56f), new float3(.95f, .32f, .06f), .9f, true, 2, .5f, -1f, Streak, default, true);
+                Emit(p, new float3(0, .05f, 0), .012f, .03f, .35f, new float3(.45f, .45f, .43f), new float3(.55f, .55f, .53f), .35f, false, 0, 1.5f, .01f);
+                return;
+            }
+            var dust = masonry ? new float3(.62f, .60f, .55f) : new float3(.52f, .46f, .36f);
+            Emit(p, new float3((R() - .5f) * .1f, .18f + R() * .15f, (R() - .5f) * .1f), masonry ? .02f : .014f, .05f, .5f + R() * .3f,
+                dust, dust * 1.12f, .55f, false, 0, 2.2f, -.4f);
+            for (int k = 0; k < 3; k++)
+                Emit(p, new float3(R() - .5f, .5f + R() * .6f, R() - .5f) * .35f, .004f, 0, .4f + R() * .3f, dust * .8f, dust * .7f, .9f, false, 0, .5f, -2f);
+        }
+
+        /// <summary>
+        /// R48: a squad's shoulder-fired rocket landing: a small HEAT burst at man scale (a short flash, a tight dust
+        /// cloud and a few flecks), about a third of a shell's blast.
+        /// </summary>
+        public void RocketHit(float3 p, int biome)
+        {
+            Explosion(p, .24f);
+            var color = biome >= 9 ? new float3(.49f, .47f, .43f) : biome == 5 ? new float3(.69f, .58f, .39f) : new float3(.40f, .34f, .24f);
+            for (int k = 0; k < 4 * Intensity; k++)
+                Emit(p, new float3(R() - .5f, .4f + R() * .6f, R() - .5f) * .3f, .01f, .012f, .6f + R() * .3f, color, color * .8f, .9f, false, 0, .5f, -2f);
         }
 
         public void Capture(float3 p, float3 color)

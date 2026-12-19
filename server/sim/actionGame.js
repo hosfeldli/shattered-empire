@@ -15,7 +15,7 @@ import { deployLine, moveGroup, ownedUnits, reachQuery, STANCES, stanceOf, stopU
 import { actionCombat, bombard, canEngage } from './actionCombat.js';
 import { airWire, patrolCommand, returnToBase } from './actionAir.js';
 import {
-  addFacility, advanceBase, armyCapacity, cancelTraining, connectSiteRoads, construct, constructDefense, cancelConstruction, demolish, establish, fortifyBase, headquarters,
+  addFacility, advanceBase, armyCapacity, cancelTraining, connectSiteRoads, construct, constructDefense, cancelConstruction, cancelProject, demolish, establish, fortifyBase, headquarters,
   missileCommand, openSlots, productionStep, repairFacility, startUpgrade, cancelUpgrade, train, trenchLine, trenchRoadMask, useAbility,
   cityAA, incomeStep, upgradeBuilding, upgradeDefenses, settlementCost,
   cancelProduction, clearQueue, pauseProduction, productionWire, setPriority, setRepeat,
@@ -1061,6 +1061,7 @@ export class ActionGame extends Game {
       case 'garrisonRally': return garrisonRally(this, civ, cmd.building ?? cmd.id, cmd.clear === true ? null : this.point(cmd.point || cmd, cmd.tile));
       case 'demolish': return demolish(this, civ, cmd.id);
       case 'cancelConstruction': return cancelConstruction(this, civ, cmd.id ?? cmd.building);
+      case 'cancelProject': return cancelProject(this, civ, cmd.id ?? cmd.building);   // R53: era level, HQ tier, missile (refunded)
       case 'rally': {
         if (!p) return { error: 'Choose a rally point.', code: 'no_point' };
         const ids = Array.isArray(cmd.buildings) ? cmd.buildings.slice(0, 40) : [cmd.id ?? cmd.building];

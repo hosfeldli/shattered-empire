@@ -94,6 +94,8 @@ namespace SE.Runtime.Landscape
         NativeArray<VertexAttributeDescriptor> layout;
         Mesh oceanHorizon;
         Material horizonMaterial;
+        /// <summary>G2: the water material for chunks drawn with the coarse ground LOD (_RiverFar = 1: river ribbons rise over it).</summary>
+        Material farWaterMaterial;
 
         public TerrainRenderer(WorldModel model)
         {
@@ -433,6 +435,12 @@ namespace SE.Runtime.Landscape
             if (ViewLod.Valid) cameraPos = ViewLod.Eye;   // detail bands follow the zoom, not the telephoto eye
             var terrainParams = new RenderParams(RenderResources.Terrain) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
             var waterParams = new RenderParams(RenderResources.Water) { shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true };
+            if (farWaterMaterial == null)
+            {
+                farWaterMaterial = new Material(RenderResources.Water) { name = "Water (coarse ground LOD)" };
+                farWaterMaterial.SetFloat("_RiverFar", 1);
+            }
+            var farWaterParams = new RenderParams(farWaterMaterial) { shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true };
             if (oceanHorizon != null)
             {
                 int count = images.For(oceanHorizon.bounds, out float a, out float b, out float c);
@@ -456,8 +464,14 @@ namespace SE.Runtime.Landscape
                     float dist = Vector3.Distance(cameraPos, b.ClosestPoint(cameraPos));
                     var m = Matrix4x4.Translate(new Vector3(ch.OriginX + off, 0, 0));
                     terrainParams.worldBounds = b;
-                    Graphics.RenderMesh(terrainParams, dist > LodDistance ? ch.Lo : ch.Hi, 0, m);
-                    if (ch.HasWater) { waterParams.worldBounds = b; Graphics.RenderMesh(waterParams, ch.Water, 0, m); }
+                    bool coarse = dist > LodDistance;
+                    Graphics.RenderMesh(terrainParams, coarse ? ch.Lo : ch.Hi, 0, m);
+                    // G2: over the coarse ground the river ribbons rise by their packed lift, so they never break into dashes
+                    if (ch.HasWater)
+                    {
+                        if (coarse) { farWaterParams.worldBounds = b; Graphics.RenderMesh(farWaterParams, ch.Water, 0, m); }
+                        else { waterParams.worldBounds = b; Graphics.RenderMesh(waterParams, ch.Water, 0, m); }
+                    }
                     // forests never vanish when zoomed out: past every band they still draw as single-crown specks
                     // (TreeDistance now only ends the silhouette band early on low quality)
                     {
@@ -497,6 +511,7 @@ namespace SE.Runtime.Landscape
             chunks = new Chunk[0];
             if (oceanHorizon != null) Object.Destroy(oceanHorizon);
             if (horizonMaterial != null) Object.Destroy(horizonMaterial);
+            if (farWaterMaterial != null) Object.Destroy(farWaterMaterial);
             if (layout.IsCreated) layout.Dispose();
         }
     }

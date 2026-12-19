@@ -920,6 +920,25 @@ function repairInfrastructure(game, civ, engineer) {
 // Demolition: the owner tears down a finished facility or field work (never a headquarters), recovering
 // part of its materials. The ring parcel it stood on becomes an open construction site again.
 export const DEMOLISH_REFUND = .35;
+/**
+ * R53 (2026-12-18, user: right-clicking an item on the wheel cancels that production): command cancelProject { id }
+ * cancels a structure's paid project, an era level, a headquarters tier or a strategic missile, and refunds its cost
+ * in full (each was paid up front when ordered). The perimeter purchase places its positions at once and is not a
+ * cancellable project.
+ */
+export function cancelProject(game, civ, id) {
+  const b = game.buildings.get(id), p = b?.project;
+  if (b?.owner !== civ.id || !p) return { error: 'Nothing is in progress here.', code: 'no_project' };
+  const cost = p.kind === 'level' ? ACTION_BUILDINGS[b.type]?.levels?.cost?.[p.level - 2]
+    : p.kind === 'tier' ? TIERS[p.tier - 1]?.cost : p.kind === 'missile' ? MISSILE_PROJECT.cost : null;
+  if (!cost) return { error: 'That project cannot be cancelled.', code: 'not_cancellable' };
+  b.project = null;
+  pay(civ, cost, 1);
+  const refunded = {};
+  for (const k of ACTION_RESOURCES) refunded[k] = cost[k] || 0;
+  return { reply: { t: 'ack', cancelled: { project: p.kind, refunded } } };
+}
+
 // Cancel a structure still under construction (overhaul §12). Construction is paid when ordered; the share of the
 // cost matching the work already done is spent and not refunded (the production rule, REQUIREMENTS R2), the
 // unbuilt share comes back.

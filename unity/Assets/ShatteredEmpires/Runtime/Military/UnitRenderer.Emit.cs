@@ -321,6 +321,7 @@ namespace SE.Runtime.Military
                         figVx = pins.Pin(figVx), figVz = pins.Pin(figVz), figHead = pins.Pin(figHead), figTurn = pins.Pin(figTurn),
                         figGait = pins.Pin(figGait), figRig = pins.Pin(figRig), figLoco = pins.Pin(figLoco), figRun = pins.Pin(figRun),
                         figKneel = pins.Pin(figKneel), figLean = pins.Pin(figLean),
+                        figPx = pins.Pin(figPx), figPz = pins.Pin(figPz), figWalk = pins.Pin(figWalk),
                         figClip = pins.Pin(figClip), figStance = pins.Pin(figStance), figTrans = pins.Pin(figTrans), figFadeAt = pins.Pin(figFadeAt),
                         frameNo = frameNo, time = time, dt = dt,
                     };
@@ -435,6 +436,8 @@ namespace SE.Runtime.Military
             [NativeDisableUnsafePtrRestriction] public int* avoidHead, avoidNext;
             [NativeDisableUnsafePtrRestriction] public int* figFrame, figKnown, postureSeen, figClip, figStance, figTrans;
             [NativeDisableUnsafePtrRestriction] public float* relX, relZ, relVx, relVz, figVx, figVz, figHead, figTurn, figGait, figRig, figLoco, figRun, figKneel, figLean, figFadeAt;
+            [NativeDisableUnsafePtrRestriction] public float* figPx, figPz;   // R40 (PlantFigure)
+            [NativeDisableUnsafePtrRestriction] public byte* figWalk;
             public int frameNo;
             public float time, dt;
 
@@ -625,14 +628,18 @@ namespace SE.Runtime.Military
                         }
                         float rx = relX[i], rz = relZ[i], r2 = rx * rx + rz * rz;
                         if (r2 > reachSlot * reachSlot) { float k = reachSlot / math.sqrt(r2); rx *= k; rz *= k; }
-                        fx = x + rx; fz = z + rz;
+                        // R40, as FollowFigure: planted or walking to his place, never sliding
+                        float intended = PlantFigure(ref figPx[i], ref figPz[i], ref figWalk[i], f >= known, x + rx, z + rz, sqvx, sqvz, relVx[i], relVz[i],
+                            figLoco[i], dt, leg, out float gvx, out float gvz);
+                        fx = figPx[i]; fz = figPz[i];
                         float kSmooth = 1f - math.exp(-dt * 9f);
-                        figVx[i] += (sqvx + relVx[i] - figVx[i]) * kSmooth;
-                        figVz[i] += (sqvz + relVz[i] - figVz[i]) * kSmooth;
+                        figVx[i] += (gvx - figVx[i]) * kSmooth;
+                        figVz[i] += (gvz - figVz[i]) * kSmooth;
                         float spd = math.sqrt(figVx[i] * figVx[i] + figVz[i] * figVz[i]);
                         float rr = spd / leg;
-                        figLoco[i] += (math.smoothstep(.3f, 1.4f, rr) - figLoco[i]) * (1f - math.exp(-dt * 6f));
-                        figRun[i] += (math.smoothstep(3.5f, 9f, rr) - figRun[i]) * (1f - math.exp(-dt * 3f));
+                        float rWalk = math.max(rr, intended / leg);
+                        figLoco[i] += (math.smoothstep(.3f, 1.4f, rWalk) - figLoco[i]) * (1f - math.exp(-dt * 6f));
+                        figRun[i] += (math.smoothstep(3.5f, 9f, rWalk) - figRun[i]) * (1f - math.exp(-dt * 3f));
                         float strideLength = leg * math.clamp(1.15f + .16f * rr, 1.15f, 4.2f) * (.94f + .12f * t0);
                         if (dt > 0f)
                         {

@@ -191,7 +191,7 @@ namespace SE.Runtime.UI
             filterButton.AddToClassList("se-console-round");
             filterButton.AddToClassList("se-filter-button");
             filterButton.Add(new Glyph("layers", "se-log-glyph"));
-            filterButton.tooltip = "Minimap filters\nShow or hide unit dots, objectives and bases, weather, territory colours and the fog dimming on the minimap.";
+            filterButton.tooltip = "Minimap filters\nShow or hide unit dots, objectives and bases, weather, territory colours and the fog dimming on the minimap, and choose whether it turns with the camera.";
             console.Add(filterButton);
 
             filterPanel = UiKit.Fx(El("se-mm-filters glass", root), "se-fx--left");
@@ -205,6 +205,7 @@ namespace SE.Runtime.UI
             Row("Weather", () => Minimap.ShowWeather, v => Map?.SetFilters(Minimap.ShowUnits, Minimap.ShowSites, v));
             Row("Territory", () => Minimap.ShowTerritory, v => Map?.SetTerrainFilters(v, Minimap.ShowFog));
             Row("Fog dimming", () => Minimap.ShowFog, v => Map?.SetTerrainFilters(Minimap.ShowTerritory, v));
+            Row("Rotate with camera", () => Minimap.RotateWithCamera, v => Map?.SetRotate(v));   // R27
             RegisterWheelKeepOut(filterPanel);
             UpdateFilterButton();
         }

@@ -1204,6 +1204,10 @@ namespace SE.Runtime.App
                         float scale = Mathf.Max(0.6f, e.Radius > 0 ? e.Radius * 1.4f : 0.7f);
                         if (e.Airburst && session.ActionRts && e.Weapon >= 0 && ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon], "") == "airburst") { }   // drawn by its 'flak' event (D)
                         else if (e.Airburst) { fx.AirBurst(p + new float3(0, IsAirTarget(e.Target) ? 0 : 1.6f, 0)); audioDirector?.Play("flak", p, 0.8f, 5f, 2, rts.Distance); }
+                        // R48: a squad's hand grenade is drawn where the lob lands (EffectsRenderer GrenadeBurst), never as a shell's blast;
+                        // its shoulder-fired rocket bursts at man scale
+                        else if (e.Grenade) audioDirector?.Play("explosion", p, .45f, 3f, 2, rts.Distance);
+                        else if (e.Rocket) { fx.RocketHit(p, e.To >= 0 && e.To < world.Grid.N ? world.Biome[e.To] : 2); audioDirector?.Play("explosion", p, .6f, 4f, 2, rts.Distance); }
                         // a tank's high-explosive round (2026-11-20, server def.blast): a fireball and a ring out to its blast radius
                         else if (e.Radius > 0 && e.Weapon >= 0 && ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon], "") == "cannon")
                         {
@@ -1239,7 +1243,7 @@ namespace SE.Runtime.App
                         if (e.Damage >= 8 && !(armour && e.ArmourResult == 1) && UnityEngine.Random.value < 0.5f)
                         {
                             var p = EventPoint(e, false, .035f);
-                            if (Near(p, reach)) fx.Impact(p, .3f, 2, true);
+                            if (Near(p, reach)) fx.BulletStrike(p, armour);   // R48: a round striking home never explodes (blasts come with 'impact')
                         }
                         if (UnityEngine.Random.value < .35f)
                         {
@@ -1259,9 +1263,10 @@ namespace SE.Runtime.App
                         if (!Near(p, reach)) break;
                         // collapse as wide as the building really is (its recorded footprint; world pass 2026-12-12)
                         float collapseRadius = EffectsRenderer.BuildingRadius(knownBuilding ? struckBuilding.Type : null, .35f);
-                        if (e.Outcome == "destroyed") fx.BuildingCollapse(p, collapseRadius); else fx.Explosion(p, 0.7f);
+                        // R48: a hit is masonry dust and chips; a shell's or rocket's blast on the building comes with its own 'impact'
+                        if (e.Outcome == "destroyed") fx.BuildingCollapse(p, collapseRadius); else fx.BulletStrike(p, false, true);
                         if (e.Outcome == "destroyed") audioDirector?.Collapse(p, collapseRadius, rts.Distance);   // world: crack, fall, settle
-                        else audioDirector?.Play("explosion", p, 1f, 6f, 3, rts.Distance);
+                        else audioDirector?.Strike(p, false, true, rts.Distance);
                         break;
                     }
                     case "kill":
