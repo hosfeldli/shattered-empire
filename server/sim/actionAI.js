@@ -7,7 +7,7 @@ import { advanceBase, armyCapacity, canPay, construct, constructDefense, demolis
 import { aiArmyLimit, productionCommitment, queuedCount } from './actionProduction.js';
 import { centerOf, distance, tileAt } from './actionNavigation.js';
 import { GROUP_ROUTE } from './actionOrders.js';
-import { aiOrders, bridgeToward, canReach, cutOff, enemyGrid, moveGroup, knownDefences, leavePicket, managePickets, nearAny, needsOrder, picketIds, runOperation, secureSite,
+import { aiOrders, allyClaim, bridgeToward, canReach, cutOff, enemyGrid, moveGroup, knownDefences, leavePicket, managePickets, nearAny, needsOrder, picketIds, runOperation, secureSite,
   strategicProgram } from './actionAIOps.js';
 import { aiEmergencyWorks, aiWorks } from './actionAIWorks.js';
 import { blightFront, laneHold } from './horde.js';   // Blight lane maps: where to hold for the coming wave (2026-12-13, blight maps)
@@ -480,8 +480,30 @@ function evacuateWounded(game, civ, own, home, p) {
 
 // (artillery standoff positioning now lives with the task forces: actionAIOps.positionArtillery)
 
+/**
+ * R54: our objective is an ally's site now. When hostile ground forces are near it, the troops already committed to it
+ * (or the nearest few) guard it for 45 s (p.guard keeps them out of other drafts); otherwise they are simply released.
+ * The site is avoided as an objective for two minutes either way.
+ */
+function supportAllySite(game, civ, p, owned, grid, site) {
+  const live = game.siteById.get(site.id) || site;
+  const threat = grid.near(live, 7).filter((u) => !ACTION_UNITS[u.type].air && ACTION_UNITS[u.type].atk > 0);
+  const sent = new Set(p.troops);
+  objective(game, p, 'Preparing');
+  p.avoid = live.id; p.avoidUntil = game.time + 120;
+  if (!threat.length) { note(game, p, `${live.name} is held by an ally: objective dropped.`); return; }
+  const pool = owned.filter((u) => !ACTION_UNITS[u.type].air && ACTION_UNITS[u.type].atk > 0 && !u.grounded && !(p.wounded || []).includes(u.id))
+    .sort((a, b) => Number(sent.has(b.id)) - Number(sent.has(a.id)) || distance(a, live) - distance(b, live) || a.id - b.id);
+  const want = sumForce(threat) * 1.4, guard = [];
+  for (const u of pool) { if (guard.length >= 4 && sumForce(guard) >= want || guard.length >= 16) break; if (distance(u, live) < 25) guard.push(u); }
+  if (!guard.length) return;
+  p.guard = { ids: guard.map((u) => u.id), until: game.time + 45 };
+  moveGroup(game, guard, game.lerpPoint(live, threat[0], .5), { mode: 'assault', urgent: true });
+  note(game, p, `Helping an ally hold ${live.name}.`);
+}
+
 function troopsFor(p, own, n, requireCapture, game = null) {
-  const wounded = new Set([...(p.wounded || []), ...(p.hiveStrike?.ids || [])]), pickets = picketIds(p);   // + a Blight hive strike group
+  const wounded = new Set([...(p.wounded || []), ...(p.hiveStrike?.ids || []), ...(game && p.guard && p.guard.until > game.time ? p.guard.ids : [])]), pickets = picketIds(p);   // + a Blight hive strike group, + a guard on duty
   // AI_OPERATIONS.md: squads holding a capture that is under way are not recalled (a defence used to pull them off a
   // ruin at 14-17 of 20 s, and the progress decayed)
   const keep = game && p.keepCapture && game.siteById.get(p.keepCapture.site);
@@ -765,7 +787,8 @@ function plan(game, civ) {
   // Blight lane maps (2026-12-13): everything inside the gates is held ground (nearer the players' middle than any gate)
   const lanes = nearOnly ? game.horde.lanes : null, inside = lanes?.length ? Math.min(...lanes.map((L) => Math.hypot(L.gx - game.horde.cx, L.gz - game.horde.cz))) - 4 : 0;
   const heldGround = (s) => distance(s, home) < 18 || inside > 0 && Math.hypot(s.x - game.horde.cx, s.z - game.horde.cz) < inside;
-  const expansion = chooseExpansion(game, civ, known.filter((s) => !s.hq && (s.owner < 0 || game.hostile(civ.id, s.owner)) && (!nearOnly || heldGround(s)) && (s.id !== p.avoid || game.time > p.avoidUntil) &&
+  // R54: never a site an ally holds or is capturing (allyClaim reads the live site, not stale intel)
+  const expansion = chooseExpansion(game, civ, known.filter((s) => !s.hq && (s.owner < 0 || game.hostile(civ.id, s.owner)) && !allyClaim(game, civ, s.id) && (!nearOnly || heldGround(s)) && (s.id !== p.avoid || game.time > p.avoidUntil) &&
     canReach(game, { type: 'rifle_squad', x: home.x, z: home.z }, s)), home, enemy);
   // 2026-12-12 (blight request): The Blight's civ (civ.horde) has no bases to plan operations against
   const rival = (id) => id >= 0 && game.hostile(civ.id, id) && game.civs[id]?.alive && !game.civs[id].horde;
@@ -799,6 +822,9 @@ function plan(game, civ) {
   enemyBases.sort((a, b) => ranks.get(a) - ranks.get(b) || a.id - b.id);
   let target = known.find((s) => s.id === p.target) || enemyBases.find((s) => s.presumed && s.id === p.target);
   if (target?.owner === civ.id) { leavePicket(game, civ, p, owned, target); objective(game, p, 'Consolidating'); target = null; }
+  // R54: the objective was taken (or is being taken) by an ally meanwhile: drop it. The troops on their way stood in a
+  // zone they can never capture; if enemies threaten the ally's site they guard it for a while instead.
+  if (target && p.state !== 'Defending' && allyClaim(game, civ, target.id)) { supportAllySite(game, civ, p, owned, grid, target); target = null; }
   // Stalemate pass: a Final Assault is called only on an objective the army can take (odds >= 1.25). Closing in on a
   // fortress it cannot take (78 % of AI minutes were "Final Assault" in the 4v4, 18 % of operations captured anything),
   // the AI keeps taking the enemy's outposts and lesser bases instead (expansion, below) and the strategic programme
@@ -849,7 +875,7 @@ function plan(game, civ) {
   const held = !attacking && closing && target.owner >= 0 && target.owner !== civ.id;
   // 0.8.1: Standard+ takes a contested settlement (enemies seen within 9 of it) with most of its army, not a detachment
   const contestedSite = !attacking && level >= 1 && enemy.some((e) => !ACTION_UNITS[e.type].air && distance(e, target) < 9);
-  const group = troopsFor(p, owned, Math.min(attacking ? 160 : held || contestedSite ? Math.min(30, Math.max(12, Math.round(owned.length * (contestedSite ? .6 : .3)))) : Math.min(16, Math.max(9, Math.round(owned.length * .25))),Math.max(1, owned.length - (attacking ? Math.max(2, Math.floor(owned.length * .14)) : 1))), true);
+  const group = troopsFor(p, owned, Math.min(attacking ? 160 : held || contestedSite ? Math.min(30, Math.max(12, Math.round(owned.length * (contestedSite ? .6 : .3)))) : Math.min(16, Math.max(9, Math.round(owned.length * .25))),Math.max(1, owned.length - (attacking ? Math.max(2, Math.floor(owned.length * .14)) : 1))), true, game);
   if (!group.length) return;
   if (attacking) {
     // AI_OPERATIONS.md: task forces on separate corridors, mustered and launched together; the ruin left by a

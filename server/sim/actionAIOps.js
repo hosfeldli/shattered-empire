@@ -154,6 +154,19 @@ export function moveGroup(game, group, point, opts = {}) {
   return orderGroup(game, group, point, opts);
 }
 
+/**
+ * R54 (2026-12-18): a site an ally (a human teammate or an allied AI) holds, or is capturing right now, is never a
+ * capture objective: allied units cannot take it (actionCapture), and squads sent there stood in the zone for good.
+ * Teams share vision and ownership, so this reads the live site, never the civ's remembered siteIntel (which only
+ * refreshes while the tile is in view, and kept a stale "free" owner for a site the teammate took out of sight).
+ */
+export function allyClaim(game, civ, id) {
+  const s = game.siteById.get(id);
+  if (!s) return false;
+  if (s.owner >= 0 && s.owner !== civ.id && game.allied(civ.id, s.owner)) return true;
+  return s.by >= 0 && s.by !== civ.id && s.progress > 0 && game.allied(civ.id, s.by);
+}
+
 /** Connected land region of a point for a movement class (cached by the navigation), -1 when unknown. */
 function region(game, point, def) {
   const t = tileAt(point.x, point.z);
@@ -278,7 +291,7 @@ export function managePickets(game, civ, p, owned, enemy) {
   p.pickets = (p.pickets || []).filter((k) => {
     const u = game.units.get(k.unit), s = game.siteById.get(k.site);
     if (!u || u.hp <= 0 || u.owner !== civ.id || !s) return false;
-    if (s.owner >= 0 && s.owner !== civ.id && game.allied(civ.id, s.owner)) return false;
+    if (s.owner !== civ.id && allyClaim(game, civ, s.id)) return false;   // R54: an ally took it (or is taking it)
     if (s.owner === civ.id) {
       k.securedAt ??= game.time;
       // an outpost is safe after 45 s; a city ruin once its headquarters stands (or after 100 s)
@@ -303,7 +316,7 @@ export function managePickets(game, civ, p, owned, enemy) {
   if (p.pickets.length >= limit) return;
   const taken = picketIds(p), wounded = new Set(p.wounded || []);
   for (const s of game.sites) {
-    if (s.hq || s.owner === civ.id || s.owner >= 0 && game.allied(civ.id, s.owner)) continue;
+    if (s.hq || s.owner === civ.id || allyClaim(game, civ, s.id)) continue;   // R54: allies' sites and captures
     // the operation's own objective is taken by the operation; raid targets by the raiders
     if (s.id === p.target || p.pickets.some((k) => k.site === s.id) || (p.op?.forces || []).some((f) => f.raid?.site === s.id)) continue;
     const mine = game.movers.query(s.x, s.z, 3.2, []).filter((u) => u.owner === civ.id && u.hp > 0 && !u.auto && capturer(u) &&
@@ -588,14 +601,14 @@ function runRaid(game, civ, p, op, f, units, home, target, enemy) {
   if (!units.length) return;
   const centre = { x: units[0].x, z: units[0].z };
   let raid = f.raid && game.siteById.get(f.raid.site);
-  if (raid && (f.raid.kind === 'capture' ? raid.owner === civ.id : !raid.hq || raid.owner < 0) || raid && game.time > f.raid.until) { f.raid = null; raid = null; }
+  if (raid && (f.raid.kind === 'capture' ? raid.owner === civ.id || allyClaim(game, civ, raid.id) : !raid.hq || raid.owner < 0) || raid && game.time > f.raid.until) { f.raid = null; raid = null; }
   if (!raid && game.time >= (f.raidAt || 0)) {
     f.raidAt = game.time + 15;
     p.raidAvoid ??= {};
     const defences = knownDefences(game, civ, p);
     const options = [];
     for (const s of game.sites) {
-      if (!civ.siteIntel.has(s.id) || s.id === target.id || (p.raidAvoid[s.id] || 0) > game.time || distance(s, target) < 7) continue;
+      if (!civ.siteIntel.has(s.id) || s.id === target.id || (p.raidAvoid[s.id] || 0) > game.time || distance(s, target) < 7 || allyClaim(game, civ, s.id)) continue;
       if (!units.some((u) => canReach(game, u, s))) continue;
       const hostile = s.owner >= 0 && game.hostile(civ.id, s.owner);
       const danger = sumStrength(enemyGrid(enemy).near(s, 6)) + defences.filter((d) => distance(d, s) < 5).length * 25;
