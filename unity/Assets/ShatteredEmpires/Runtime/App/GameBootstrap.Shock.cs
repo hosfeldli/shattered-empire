@@ -89,7 +89,7 @@ namespace SE.Runtime.App
                 float s = .38f + TreeHash(t, 81 + k) * .23f, g = TreeHash(t, 101 + k);
                 bool conifer = !forest || TreeHash(t, 121 + k) < .45f;
                 var col = conifer ? new float4(.26f + g * .04f, .35f + g * .05f, .25f, 0) : new float4(.36f + g * .07f, .44f + g * .06f, .29f + g * .025f, 0);
-                fx.FallTree(new float3(x, world.View.GroundHeight(x, z), z), angle, delay + r * .05f, s, conifer, col);
+                fx.FallTree(new float3(x, world.GroundHeight(x, z), z), angle, delay + r * .05f, s, conifer, col);
             }
         }
 

@@ -55,14 +55,6 @@ long as they keep using `flameCone`.
   beyond, forest the front knocks down falls (dir away from ground zero) and its timber may burn; standing forest gets
   heat from the front's energy, so fires start out to the front's reach.
 
-## Release notes (draft bullets)
-### Gameplay
-- Forest fires: heavy shelling, flamethrowers and burning wrecks can set a forest alight. Fire rolls downwind, rain puts it out, and it leaves burnt, open ground that slowly grows back into forest over half an hour.
-- Troops caught in a forest fire are hurt and slowed, but fire alone never kills them; routes steer around burning woods.
-- Nuclear strikes scorch ground zero bare and set the surrounding forests ablaze.
-### Visuals
-- Burning forests: flames climbing the trees, glowing embers, sparks, heat shimmer and tall smoke columns; burnt land turns to ash and charred snags, then scrub and young trees.
-
 ## R15 Rolling shockwave front: done (server + client)
 - Server: the front rolls out over `SHOCK.dur + SHOCK.durScale * scale` s (radius `far * sqrt(age / dur)`, the client's
   own law) and does its work as it passes (wildfire.js `frontsStep`, 1 Hz): trees fall pointing away from ground zero
@@ -121,3 +113,25 @@ long as they keep using `flameCone`.
   sample, so "low spots" are approximated by the hollow noise plus flatness.)
 - Verify: a match with a squall line (or force rain), look at the ground at a low angle in sun: dark muddy soil, brown
   puddles, no mirror-like sky reflections; after the rain, puddles shrink over a few minutes. Marsh pools are now brown.
+
+## Commits / merge notes
+- Shared files touched (small, localised edits): `server/delta.js` (BF_SUBS + 'fb', 'bn'), `actionNavigation.js`
+  (fire weight in stepCost and the flow-field enter cost), `actionOrders.js` (fire pace), `battlefield.js`, `shockwave.js`,
+  `flames.js`, `missiles.js`, `path.js`, `weather.js` (one constant), `GameBootstrap.cs` (3 lines), `WorldRecords.cs`,
+  `EffectsRenderer.cs` (hooks + R52 constants + flipbook flag), `Billboard.shader`, `Terrain.shader`, `SECommon.hlsl`,
+  `SEWeatherSurface.hlsl`, `TerrainRenderer.cs`, `ChunkMeshJob.cs`.
+- Expected overlaps: the upgrades lane (R47 flamethrowers) if it changes `flames.js flameCone` (keep the `addFireHeat` line);
+  the Blight lane (reads `isBurning`); any lane editing `battlefield.js` constants or `Terrain.shader`'s scorch block.
+- No protocol version bump: the new bf sub-lists are optional and additive.
+
+## Release notes (draft bullets)
+### Gameplay
+- Forest fires: heavy shelling, flamethrowers and burning wrecks can set a forest alight. Fire rolls downwind, rain puts it out, and it leaves burnt, open ground that slowly grows back into forest over about half an hour.
+- Troops caught in a forest fire are hurt and slowed, but fire alone never kills them; units route around burning woods.
+- Nuclear strikes scorch ground zero bare and set the surrounding forests ablaze as the shockwave rolls out.
+- Battlefield damage lasts eight times longer: craters, scorched earth, wrecks, rubble and felled trees stay for much of the match, and shelled woods lie flattened before slowly growing back.
+### Visuals
+- Burning forests: flames climbing the trees, glowing embers, sparks, heat shimmer and tall smoke columns; burnt land turns to ash and charred snags, then scrub and young trees.
+- Nuclear shockwave: a rolling, fireball-lit dust cloud sweeps across the ground and knocks the trees over in a wave, all falling away from ground zero.
+- New flipbook flames with sparks and heat haze for flamethrowers and burning ground.
+- Rain now turns the ground dark and muddy with brown puddles that dry slowly, instead of a shiny, mirror-like surface.
