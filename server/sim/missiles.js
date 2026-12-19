@@ -209,8 +209,9 @@ export function aiMissiles(ai) {
     if (!best || ev > best.ev) best = { tile, ev, value, p };
   };
   // Battlefield targets: massed armies, fortified fronts and airfields. A human player's cities
-  // (and anything close enough to one for the blast to reach it) are targets only on Brutal.
-  const brutal = civ.difficulty === 'brutal';
+  // (and anything close enough to one for the blast to reach it) are never targets (2026-12-19: the Brutal exception went
+  // with the old difficulty names; every AI is the Adaptive AI).
+  const brutal = false;
   const humanCities = g.cities ? [...g.cities.values()].filter((c) => g.civs[c.owner]?.human).map((c) => c.tile) : [];
   const spares = (t) => !brutal && humanCities.some((c) => dist(c, t) <= 2);
   const stacks = new Map();

@@ -139,3 +139,22 @@ The user's answers to four open questions, implemented on `fb/upgrades`.
 - Old saves: `persist.js` already restamps every engineer from its HQ's `b.ug.engineer` on load, so car levels become
   Field Fortification levels; nothing reads `speed` from a save.
 - Docs: `docs/balance/UPGRADES.md` engineer table and AI order. Test: `base-menu-rework-2026-11-20.test.js`.
+
+### 2. Old difficulty names: removed
+- `server/matches.js`: `AI_DIFFICULTIES = ['adaptive']` and `checkDifficulty()`: match creation (every mode, the shared
+  `difficulty` and each `rivals[i].difficulty`), Watch AI Match, `addAi` and `aiDifficulty` refuse any other value with
+  `Unknown AI difficulty "<x>": every AI is the Adaptive AI (difficulty "adaptive")`. A blank value counts as absent.
+  A parked match restored from storage stores its AI seats as `adaptive`.
+- `server/sim/constants.js`: `DIFFICULTY_LEGACY` deleted; `aiProfile` never returns an advantage (`adv` is always
+  `NO_ADVANTAGE`, `legacy` false). `persist.js`: a loaded AI civ is always `difficulty 'adaptive'`, `diffProfile 'v2'`
+  (an old save no longer turns into a "legacy" AI with multipliers, and it cannot crash on an old key).
+  `game.js` `makeCiv` always stores `'adaptive'` (internal callers, tools and old slot defs still pass old keys: they
+  build the Adaptive AI).
+- Old-key branches removed: `actionAIUpgrades.js` (Expert/Brutal's lower upgrade reserve), `missiles.js` (Brutal's
+  nuclear strikes on human cities: now never). No edits to `actionAIAdaptive.js` / `actionAIOps.js`. The per-tier table
+  keys (`AI_TIER_KEYS`, easy..brutal) stay: they index the Adaptive band's internal tables, not a player choice.
+- Clients: Unity `GameBootstrap.cs` always sends `"adaptive"` (an older saved setup's names are ignored),
+  `MainMenu.cs` Watch setup load and the lobby's "+ AI" (was `"normal"`). The legacy web client (`client/`) shows one
+  Adaptive choice, drops the per-rival difficulty select, the tutorial sends `adaptive`.
+- Tests: `lobby-controls` (old names refused in create, rivals, addAi, aiDifficulty), `observe-setup`, `overhaul`
+  (old saves load as Adaptive with no multipliers), `missiles` (never a human city), `telemetry` fixture.

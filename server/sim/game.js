@@ -165,7 +165,7 @@ export class Game {
   makeCiv(id, slot) {
     return lateFields({
       id, name: slot.name || CIV_NAMES[id % CIV_NAMES.length], leader: slot.leader || (slot.human ? 'Player' : 'AI'), color: CIV_COLORS[id % CIV_COLORS.length],
-      human: !!slot.human, isAI: !slot.human, isRebel: false, personality: resolvePersonality(slot.personality,id), difficulty: DIFFICULTY[slot.difficulty] ? slot.difficulty : 'adaptive', fairPlay: slot.fairPlay !== false, diffProfile: 'v2',
+      human: !!slot.human, isAI: !slot.human, isRebel: false, personality: resolvePersonality(slot.personality,id), difficulty: 'adaptive', fairPlay: slot.fairPlay !== false, diffProfile: 'v2',
       alive: true, connected: false, token: null,
       res: { food: 220, materials: 260, ore: 0, steel: 20, fuel: 0, electronics: 0, munitions: 20, credits: 150 },
       rates: {}, researchRate: 0, researching: null, progress: 0, techProgress: {}, researchGoal: null, queue: [], techs: new Set(),

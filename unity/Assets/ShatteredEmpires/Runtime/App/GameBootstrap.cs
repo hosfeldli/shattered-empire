@@ -409,7 +409,7 @@ namespace SE.Runtime.App
                 {
                     var c = pendingCampaign;
                     bool watch = mode == "observe";
-                    msg["style"] = c.Style; msg["mapSize"] = c.MapSize; msg["ais"] = c.Rivals; msg["difficulty"] = c.Difficulty;
+                    msg["style"] = c.Style; msg["mapSize"] = c.MapSize; msg["ais"] = c.Rivals; msg["difficulty"] = "adaptive";   // 2026-12-19: the server accepts only "adaptive"
                     msg["objective"] = c.Objective; msg["wrap"] = c.Wrap; msg["tutorial"] = c.Tutorial;
                     if (!string.IsNullOrEmpty(c.StartRes)) msg["startRes"] = c.StartRes;
                     if (!string.IsNullOrEmpty(c.Map) && c.Map != "random") msg["map"] = c.Map;
@@ -435,7 +435,7 @@ namespace SE.Runtime.App
                         var rivals = new JArray();
                         foreach (var ai in c.Ais)
                         {
-                            var rv = new JObject { ["difficulty"] = string.IsNullOrEmpty(ai.Difficulty) ? c.Difficulty : ai.Difficulty };
+                            var rv = new JObject { ["difficulty"] = "adaptive" };   // whatever an older saved setup held
                             if (!string.IsNullOrEmpty(ai.Personality) && ai.Personality != "random") rv["personality"] = ai.Personality;
                             rivals.Add(rv);
                         }
