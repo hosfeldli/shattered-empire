@@ -57,6 +57,9 @@ mireSpawner((game, h, type, n, x, z, bh) => spawnCreature(game, h, type, n, x, z
 // the Worm (2026-12-19, mireWorm.js): on a boss wave part of the Mire fuses into a tar worm that leaps, splashes and burrows
 import { WORM_TYPE, wormAt, wormHooks, wormMass, wormPlan, wormStep, wormWire, wormsLeft } from './mireWorm.js';
 wormHooks((game, h, type, n, x, z, bh) => spawnCreature(game, h, type, n, x, z, h.wave, null, bh, true), wound, (game, h, owner) => creditWorm(game, h, owner));
+// Spore Spires (2026-12-19, mireSpires.js): the Mire's anti-air, grown out of thick slick under the players' aircraft
+import { SPIRE_TYPE, spireHooks, spireStep, spireWire } from './mireSpires.js';
+spireHooks((game, h, type, n, x, z, bh) => spawnCreature(game, h, type, n, x, z, h.wave, null, bh, true), wound);
 const MIRE_CHUNK = 250;              // a Mire wave's roster entries (creatures each): groups and the burrowing share split on them
 export const SPAWN_CLEAR = 14;      // world units: no wave spawns this close to a player building or ground unit
 const LANE_HIVE_R = 9;              // lane maps: a lane's hives grow within this of its spawn
@@ -322,7 +325,7 @@ function rebuildTransient(game) {
   h.wire = null; h.wireTick = -1; h.wireEcon = false;
   h.packs = 0; if (!Array.isArray(h.slowNow)) h.slowNow = []; h.fb = null;
   h.fireT = null; h.fireN = 0; h.fireKey = -1; h.wireT = null; h.wireAt = null; h.wireVer = -1; h.wireSize = -1;
-  for (const u of game.units.values()) if (u.owner === h.civ && u.hp > 0 && u.type !== MIRE_TYPE && u.type !== WORM_TYPE) h.live.set(u.id, u);   // knots: mire.js; worms: mireWorm.js
+  for (const u of game.units.values()) if (u.owner === h.civ && u.hp > 0 && u.type !== MIRE_TYPE && u.type !== WORM_TYPE && u.type !== SPIRE_TYPE) h.live.set(u.id, u);   // knots: mire.js; worms: mireWorm.js; spires: mireSpires.js
   h.m = null;
   if (isMire(h)) mireState(h);
   recount(h);
@@ -350,6 +353,7 @@ export function hordeStep(game) {
   creaturesTick(game, h, time);   // flow fields and every creature (hordeCreatures.js)
   if (isMire(h)) mireStep(game, h);   // the Mire: the density field moves, piles, strikes; its knots follow (mire.js)
   if (isMire(h)) wormStep(game, h);   // the Worm: gathers, leaps, splashes, burrows (mireWorm.js)
+  if (isMire(h)) spireStep(game, h);  // Spore Spires: grow under aircraft, lob globs at them (mireSpires.js)
   packOps(game, h);               // splits, climbs (hordePacks.js), after the loop over the creatures
   slowedStep(game, h);
   recount(h);
@@ -1276,6 +1280,7 @@ function wireOf(game, h, econ, full) {
   if (mire && !full) { const mf = mireWire(game, h); if (mf) out.mf = mf; }
   if (mire && econ) out.mfc = mireConstants();
   if (mire) { const wm = wormWire(game, h); if (wm) out.wm = wm; }   // the worms (mireWorm.js wormWire)
+  if (mire) { const sp = spireWire(game, h); if (sp) out.sp = sp; }   // Spore Spires (mireSpires.js spireWire)
   if (h.mode === 'purge') {
     out.hl = hiveCount(h);
     const u = h.heart ? game.units.get(h.heart) : null;

@@ -66,6 +66,10 @@ export const CREATURES = {
   // single creature: hp is set by mireWorm.js from its mass; it never moves or strikes on its own). Never planned by planRoster.
   blight_worm: { name: 'The Worm', glyph: 'WO', role: 'boss', hp: 2400, dmg: 70, cd: 99, speed: 0, radius: .5, reach: 0, vsB: 3.7, points: 120, aggro: 0, vision: 5,
     desc: 'Mire fused into one ridged worm of tar with a ringed maw. It leaps over your lines, splashes into a pool where it lands and burrows under the ground to burst out again. Shell the mound.' },
+  // Spore Spire (2026-12-19; server mireSpires.js): the Mire's anti-air, grown out of thick slick where aircraft work.
+  // Its unit (hp, damage set by mireSpires.js) never moves or strikes the ground; it lobs globs at low aircraft. Never planned.
+  blight_spire: { name: 'Spore Spire', glyph: 'SR', role: 'spire', hp: 200, dmg: 22, cd: 3.6, speed: 0, radius: .3, reach: 0, vsB: 0, points: 6, aggro: 0, vision: 6,
+    desc: 'A tall stalk of tar rooted in the slick, ringed with glowing bands. It lobs burning globs at low aircraft. Ground fire and shells bring it down; burning the slick under it kills it.' },
   blight_heart: { name: 'Heart of the Blight', glyph: 'HT', role: 'heart', hp: 6000, dmg: 0, cd: 99, speed: 0, radius: .8, reach: 0, vsB: 0, points: 0, aggro: 0, vision: 7,
     shield: .25, desc: 'The root of the infection. While any hive still beats it shrugs off most harm. Burn the hives, then burn it.' },
   blight_hive: { name: 'Blight Hive', glyph: 'HV', role: 'hive', hp: 900, dmg: 0, cd: 99, speed: 0, radius: .5, reach: 0, vsB: 0, points: 0, aggro: 0, vision: 5.5,

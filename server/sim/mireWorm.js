@@ -12,6 +12,8 @@
 //   under    it churns on under the ground as a mound toward the target, drinking the field it passes under (it grows
 //            back); no gun can reach it there, but a shell on the mound hurts it double. Burning ground forces it up.
 //   erupt    it bursts out (everything round the hole is hurt, a ring of tar spills) and leaps again: the next arc.
+//   swat     (2026-12-19, the Mire's anti-air) an aircraft its leaping body passes through or near, or one flying low over
+//            the impact or the eruption, is struck out of the air for heavy damage, once a leap (WORM.swat).
 //
 // Its health is its mass: hp = mass x the health a creature of it is worth (the Colossus's health over the worm's mass),
 // so splashing into the field weakens it and drinking the field heals it. Killing it pays like the Colossus (role boss).
@@ -54,6 +56,10 @@ export const WORM = {
   erupt: { r: 1.3, unit: 50, building: 180 },
   moundHit: 2,        // a blast on the mound: damage x this
   fireHit: .12,       // share of its full health burning ground takes when it surfaces or lands on it
+  // 2026-12-19 (the Mire's anti-air): an aircraft the leaping body passes through or near, or one flying low over the
+  // impact or the eruption, is swatted out of the air (once a leap): r / alt the reach round the body (horizontal /
+  // vertical, world units), low the altitude under which the impact and the eruption reach it
+  swat: { dmg: 110, r: 1, alt: 1.1, low: 1.1 },
 };
 
 const PH = { gather: 0, arc: 1, under: 2 };
@@ -87,7 +93,7 @@ export function wormPlan(game, h, points, at) {
     if (h.worms.length >= WORM.maxWorms) break;
     h.wormSeq = (h.wormSeq || 0) + 1;
     h.worms.push({ id: h.wormSeq, ph: PH.gather, t0: r2(at), t1: r2(at + WORM.gatherMax), x0: r3(p.x), z0: r3(p.z), x1: r3(p.x), z1: r3(p.z),
-      apex: 0, mass: 0, max: WORM.mass, uid: 0, hp: 0, maxHp: 0, team: p.team ?? -1, wave: h.wave, cyc: 0 });
+      apex: 0, mass: 0, max: WORM.mass, uid: 0, hp: 0, maxHp: 0, team: p.team ?? -1, wave: h.wave, cyc: 0, sw: [] });
   }
 }
 
@@ -139,6 +145,7 @@ function stepOne(game, h, w, time) {
   if (w.ph === PH.arc) {
     const u = game.units.get(w.uid);
     if (u) place(u, w, time);
+    if (game.tickN % 2 === 0) swatArc(game, h, w, time);   // aircraft in the body's way are swatted out of the air
     if (time >= w.t1) impact(game, h, w, time);
     return true;
   }
@@ -226,6 +233,7 @@ function leap(game, h, w, time, x, z) {
   w.ph = PH.arc; w.t0 = r2(time); w.t1 = r2(time + WORM.arcTime[0] + (WORM.arcTime[1] - WORM.arcTime[0]) * Math.min(1, d / WORM.leap));
   w.x0 = r3(x); w.z0 = r3(z); w.x1 = p.x; w.z1 = p.z;
   w.apex = r2(WORM.apex[0] + (WORM.apex[1] - WORM.apex[0]) * Math.min(1, d / WORM.leap));
+  if (w.sw) w.sw.length = 0; else w.sw = [];   // a new leap: every aircraft can be swatted again
   const u = ensureUnit(game, h, w);
   if (u) place(u, w, time);
 }
@@ -293,12 +301,50 @@ function strike(game, h, w, x, z, b) {
   const dmg = h.mDmg || 1;
   for (const v of list) {
     if (v.hp <= 0 || v.inside || v.owner === h.civ || !game.hostile(h.civ, v.owner)) continue;
-    if (v.isUnit && ACTION_UNITS[v.type]?.air && (v.altitude || 0) > .05) continue;
+    const air = v.isUnit && ACTION_UNITS[v.type]?.air && (v.altitude || 0) > .05;
+    if (air && (v.altitude || 0) > WORM.swat.low) continue;   // the blow reaches low aircraft only (a swat)
     const d = Math.hypot(dxBetween(x, v.x), v.z - z) - (v.radius || 0);
     if (d > b.r) continue;
     const fall = 1 - .6 * Math.max(0, d) / b.r;
+    if (air) { if (!w.sw?.includes(v.id)) swat(game, h, w, v, WORM.swat.dmg * dmg * fall); continue; }
     WOUND(game, h, src, v, (v.isUnit ? b.unit : b.building) * dmg * fall);
   }
+}
+
+const SW = [];
+/**
+ * The leaping body swats aircraft out of the air (2026-12-19, the Mire's anti-air): every aircraft within WORM.swat of
+ * the head or the body trailing it along the arc (three points back from the head), once a leap.
+ */
+function swatArc(game, h, w, time) {
+  const S = WORM.swat, span = Math.max(.1, w.t1 - w.t0), k = Math.min(1, Math.max(0, (time - w.t0) / span));
+  const dx = dxBetween(w.x0, w.x1), dz = w.z1 - w.z0, len = Math.hypot(dx, dz);
+  const step = .75 / Math.max(.5, Math.hypot(len, 2 * w.apex));   // the body's points along the arc (world units back)
+  const hx = wrapX(w.x0 + dx * k), hz = w.z0 + dz * k;
+  const near = game.targets.query(hx, hz, S.r + 2.4, NEAR);
+  SW.length = 0;
+  for (let i = 0; i < near.length; i++) { const v = near[i]; if (v.isUnit && ACTION_UNITS[v.type]?.air) SW.push(v); }
+  for (let i = 0; i < SW.length; i++) {
+    const v = SW[i], alt = v.altitude || 0;
+    if (v.hp <= 0 || v.inside || alt < .1 || !isFoe(game, h, w, v.owner) || w.sw?.includes(v.id)) continue;
+    for (let j = 0; j < 4; j++) {
+      const s = k - j * step;
+      if (s < 0) break;
+      const y = 4 * w.apex * s * (1 - s);
+      if (Math.abs(alt - y) > S.alt || Math.hypot(dxBetween(w.x0 + dx * s, v.x), v.z - (w.z0 + dz * s)) > S.r + (v.radius || 0)) continue;
+      swat(game, h, w, v, S.dmg * (h.mDmg || 1));
+      break;
+    }
+  }
+  SW.length = 0;
+}
+
+/** One swat: the aircraft is struck (heavy damage) and the client sees the worm snap at it ('worm' ty 'swat'). */
+function swat(game, h, w, v, amt) {
+  (w.sw ??= []).push(v.id);
+  const x = r3(v.x), z = r3(v.z), y = r2(v.altitude || 0), t = v.tile;
+  if (WOUND) WOUND(game, h, { id: w.uid || -1, owner: h.civ, tile: t, x, z, isUnit: true, type: WORM_TYPE, kit: undefined }, v, amt);
+  emit(game, { k: 'horde', o: 'worm', a: t, b: t, s: w.id, t: v.id, bx: x, bz: z, y, d: Math.round(amt), ty: 'swat' });
 }
 
 /** Damage to the worm while no unit stands for it (the mound, fire): its health, its death. */
