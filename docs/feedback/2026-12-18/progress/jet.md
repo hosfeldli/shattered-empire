@@ -68,6 +68,24 @@ there is no new layer. `UnitRenderer.MergedLods` loads `Jet_lod1` / `Jet_lod2` b
 
 The script is `jet_pipeline.py` there.
 
+### In the client
+
+Checked in the client:
+- The project batch-compiled under the editor lock. The first pass found a bad edit in `UnitRenderer.UpgradeKit.cs`,
+  which I fixed; the second compile was clean.
+- A Windows player (`D:/Projects/se_scratch/fb/player_jet`) built cleanly.
+- I ran it with `-fb-shots` against this worktree's server, port 8097, seed 3.
+
+The `fbshots` jet frames as committed miss the aircraft. They aim at a cruise height of 2.1 at camera distance 2.2,
+which puts the eye below a jet flying at 2.6. For a local, uncommitted run I changed them to pitch 48, height 2.6 and
+distance 4.2 to 6. In that run the jet renders correctly in game:
+- the atlas paint, the blue team roundels and fin flashes, the canopy and missiles;
+- banked hard in a turn, the jet reads as a twin-tail fighter.
+
+The shots are `D:/Projects/se_scratch/shots/jet/ingame_jet_close.png` and `ingame_jet_banked.png`; the full set is in
+`D:/Projects/se_scratch/shots/jet/ingame2/`. The staged jets have no upgrades, so I did not see the Missile Racks and
+Flares kits in game. Better framing of the `fbshots` jet camera is left to the visfix lane's aircraft capture command.
+
 ### For the lead
 
 - `docs/feedback/2026-12-18/progress/airwing.md` still says "Jet (2756 triangles), with LODs of 520 and 160". This
