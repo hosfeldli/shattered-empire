@@ -24,6 +24,7 @@ namespace SE.Runtime.Landscape
             public float OriginX;
             public InstanceBatch TreesA, TreesB, Grass, Understory;
             public InstanceBatch TreesC, TreesD;   // oak, poplar (art round 2; empty when not authored)
+            public InstanceBatch Rocks;            // R13: boulders and outcrops (VegetationMeshes.Boulder)
         }
 
         sealed class Pending
@@ -37,6 +38,7 @@ namespace SE.Runtime.Landscape
             public NativeArray<InstanceData> TreesA, TreesB, Grass, Understory, TreesC, TreesD;
             public NativeArray<int> Counts;
             public NativeArray<float> Bounds;
+            public NativeArray<InstanceData> Rocks;   // R13
         }
 
         readonly WorldModel world;
@@ -73,14 +75,20 @@ namespace SE.Runtime.Landscape
         /// Set through <see cref="SetMapStyle"/>, which rebuilds the chunks when either changes.</summary>
         public int Season { get; private set; }
         public float TreeHeight { get; private set; } = 1f;
+        /// <summary>R13 (feedback 2026-12-18): the map's biome look (<see cref="BiomeLook"/>, server defs.MAP_STYLE.biome).</summary>
+        public int Look { get; private set; }
 
-        public void SetMapStyle(int season, float treeHeight)
+        public void SetMapStyle(int season, float treeHeight, int look = BiomeLook.Temperate)
         {
             treeHeight = Mathf.Clamp(treeHeight <= 0 ? 1f : treeHeight, .5f, 2f);
-            if (season == Season && Mathf.Approximately(treeHeight, TreeHeight)) return;
-            Season = season; TreeHeight = treeHeight;
+            if (season == Season && Mathf.Approximately(treeHeight, TreeHeight) && look == Look) return;
+            Season = season; TreeHeight = treeHeight; Look = look;
             MarkAllDirty();
         }
+
+        // R13: the boulder meshes (built on first use) and their far-LOD band
+        static Mesh boulder, boulderLo;
+        readonly float[] rockLodDistances = { 45f };
         public int ChunksBuilt { get; private set; }
         public int DrawnChunks { get; private set; }
         public int DirtyCount { get; private set; }
@@ -259,13 +267,15 @@ namespace SE.Runtime.Landscape
                 Blocked = new NativeArray<byte>(cs * cs, Allocator.Persistent),
                 TreeScars = new NativeArray<uint>(cs * cs, Allocator.Persistent),
                 GrassScars = new NativeArray<ulong>(cs * cs, Allocator.Persistent),
-                TreesA = new NativeArray<InstanceData>(cs * cs * 12, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
-                TreesB = new NativeArray<InstanceData>(cs * cs * 12, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
+                // R12: up to 30 trees a hex (dense stands), all of one kind in a boreal spruce wood
+                TreesA = new NativeArray<InstanceData>(cs * cs * 30, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
+                TreesB = new NativeArray<InstanceData>(cs * cs * 30, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
                 Grass = new NativeArray<InstanceData>(cs * cs * 64, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
                 Understory = new NativeArray<InstanceData>(cs * cs * 6, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
                 TreesC = new NativeArray<InstanceData>(cs * cs * 8, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
                 TreesD = new NativeArray<InstanceData>(cs * cs * 8, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
-                Counts = new NativeArray<int>(6, Allocator.Persistent),
+                Counts = new NativeArray<int>(7, Allocator.Persistent),
+                Rocks = new NativeArray<InstanceData>(cs * cs * 9, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
                 Bounds = new NativeArray<float>(6, Allocator.Persistent),
             };
             for (int lr = 0; lr < cs; lr++)
@@ -291,6 +301,7 @@ namespace SE.Runtime.Landscape
                 Cx = cx, Cy = cy, Cs = cs, Seed = seed, OriginX = ch.OriginX, TreeDensity = TreeDensity, Season = Season, TreeHeight = TreeHeight,
                 Meshes = p.Meshes, Layout = layout, Blocked = p.Blocked, TreeScars = p.TreeScars, GrassScars = p.GrassScars, StickyScars = PerfFlags.LegacyTrees ? 0 : 1, TreesA = p.TreesA, TreesB = p.TreesB, Grass = p.Grass, Understory = p.Understory, Counts = p.Counts, BoundsOut = p.Bounds,
                 TreesC = p.TreesC, TreesD = p.TreesD, Species = SpeciesMask(),
+                Look = Look, Rocks = p.Rocks,   // R13
             };
             p.Handle = job.Schedule();
             pending.Add(p);
@@ -300,6 +311,7 @@ namespace SE.Runtime.Landscape
         {
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             FinishCore(p);
+            p.Rocks.Dispose();   // R13 (FinishCore copied them)
             double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             FinishMsTotal += ms; if (ms > FinishMsMax) FinishMsMax = ms;
             ChunksFinished++;
@@ -343,6 +355,12 @@ namespace SE.Runtime.Landscape
                     ch.Grass = new InstanceBatch(MeshKit.Grass, RenderResources.GroundCover, 512);
                     ch.Understory = new InstanceBatch(MeshKit.Understory, RenderResources.Foliage, 128);
                 }
+                if (ch.Rocks == null)
+                {
+                    boulder ??= VegetationMeshes.Boulder(false); boulderLo ??= VegetationMeshes.Boulder(true);
+                    ch.Rocks = new InstanceBatch(boulder, RenderResources.Instanced, 64) { GpuCull = true, Lods = new[] { boulderLo }, LodDistances = rockLodDistances };
+                }
+                Fill(ch.Rocks, p.Rocks, p.Counts[6], bounds);
                 int oldTrees = ch.TreesA.Count + ch.TreesB.Count + ch.TreesC.Count + ch.TreesD.Count, newTrees = p.Counts[0] + p.Counts[1] + p.Counts[4] + p.Counts[5];
                 if (oldTrees > 0 || newTrees > 0) { TreeRefills++; TreeChurn += System.Math.Abs(newTrees - oldTrees); if (newTrees > oldTrees && ch.HasMesh) TreesRegrown += newTrees - oldTrees; }
                 Fill(ch.TreesA, p.TreesA, p.Counts[0], bounds);
@@ -488,6 +506,9 @@ namespace SE.Runtime.Landscape
                         if (ch.TreesD.Count > 0)
                             ch.TreesD.Draw(off, k, meshOverride: dist < TreeLoDistance ? null : dist < TreeFarDistance ? poplarLo : dist < TreeSpeckDistance ? poplarFar : MeshKit.DeciduousSpeck);
                     }
+                    // R13: rocks share the trees' shadow band and stay to the strategic zoom (a rocky desert keeps its texture)
+                    if (ch.Rocks != null && ch.Rocks.Count > 0 && dist < 260f)
+                    { ch.Rocks.Shadows = dist < TreeShadowDistance ? ShadowCastingMode.On : ShadowCastingMode.Off; ch.Rocks.Draw(off, k); }
                     if (dist < 28f * Mathf.Clamp(TreeDensity, .55f, 1.1f))
                     { ch.Grass.Shadows = ShadowCastingMode.Off; ch.Grass.Draw(off, k); }
                     if (dist < 65f * Mathf.Clamp(TreeDensity, .6f, 1.1f))
@@ -502,6 +523,7 @@ namespace SE.Runtime.Landscape
             if (c == null) return;
             if (c.Hi != null) { Object.Destroy(c.Hi); Object.Destroy(c.Lo); Object.Destroy(c.Water); }
             c.TreesA?.Dispose(); c.TreesB?.Dispose(); c.TreesC?.Dispose(); c.TreesD?.Dispose(); c.Grass?.Dispose(); c.Understory?.Dispose();
+            c.Rocks?.Dispose();
         }
 
         public void Dispose()

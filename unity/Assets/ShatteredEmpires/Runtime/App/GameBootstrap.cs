@@ -489,7 +489,10 @@ namespace SE.Runtime.App
             // Ticket 4: a custom map's tree season and height (server defs.MAP_STYLE; summer, standard height elsewhere)
             var mapStyle = session.Welcome.Defs?["MAP_STYLE"];
             string season = ProtocolDecoder.Str(mapStyle?["season"], "summer");
-            terrain.SetMapStyle(season == "autumn" ? 1 : season == "winter" ? 2 : season == "spring" ? 3 : 0, ProtocolDecoder.Float(mapStyle?["treeHeight"], 1f));
+            // R13: and every map's biome look (an 'auto' biome is resolved from the seed on the server)
+            int biomeLook = SE.Runtime.Landscape.BiomeLook.Parse(ProtocolDecoder.Str(mapStyle?["biome"], "temperate"));
+            SE.Runtime.UI.Minimap.BiomeLook = biomeLook;
+            terrain.SetMapStyle(season == "autumn" ? 1 : season == "winter" ? 2 : season == "spring" ? 3 : 0, ProtocolDecoder.Float(mapStyle?["treeHeight"], 1f), biomeLook);
             city.Seed = session.Welcome.Seed;
             city.ActionRts = session.ActionRts;
             city.SetShowcaseRoads(null);

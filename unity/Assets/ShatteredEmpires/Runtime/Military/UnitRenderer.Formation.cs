@@ -133,7 +133,7 @@ namespace SE.Runtime.Military
         // Tree trunks come from the terrain's built chunks (TerrainRenderer.TreePoints) round the camera focus, re-read
         // only when the terrain rebuilt trees or the focus moved a few units; each frame they go into the hash before the
         // units (so a squad's gather finds vehicles and squads first). Only where men are drawn as figures (not strategic).
-        const int TreeCap = 3072;
+        const int TreeCap = 8192;   // R12 (2026-12-18): woods are about twice as dense; the trunks round the focus still fit
         /// <summary>The terrain whose built trees men step round (set by GameBootstrap; null: no trees in the avoidance).</summary>
         public SE.Runtime.Landscape.TerrainRenderer Trees;
         readonly Unity.Mathematics.float3[] treePts = new Unity.Mathematics.float3[TreeCap];

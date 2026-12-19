@@ -647,6 +647,9 @@ namespace SE.Runtime.UI
             for (int k = 0; k < terrain.Length; k++) terrain[k].MarkDirtyRepaint();
         }
 
+        /// <summary>R13: the map biome look (Landscape.BiomeLook; GameBootstrap sets it on welcome): open land and woods take its palette.</summary>
+        public static int BiomeLook;
+
         static Color Terrain(WorldModel w, int i)
         {
             uint sc = w.ServerColor[i];
@@ -658,9 +661,10 @@ namespace SE.Runtime.UI
                 case 10: return new Color(0.86f, 0.86f, 0.88f);
                 case 9: return new Color(0.48f, 0.45f, 0.42f);
                 case 8: return new Color(0.5f, 0.52f, 0.34f);
-                case 4: return new Color(0.24f, 0.4f, 0.22f);
+                case 4: return BiomeLook == 1 ? new Color(0.4f, 0.42f, 0.3f) : BiomeLook == 2 ? new Color(0.17f, 0.28f, 0.2f) : BiomeLook == 5 ? new Color(0.42f, 0.36f, 0.2f) : new Color(0.24f, 0.4f, 0.22f);
                 case 5: return new Color(0.74f, 0.66f, 0.46f);
-                default: return new Color(0.42f, 0.55f, 0.32f);
+                case 6: return BiomeLook == 2 ? new Color(0.78f, 0.8f, 0.82f) : new Color(0.55f, 0.57f, 0.52f);
+                default: return BiomeLook == 1 ? new Color(0.66f, 0.58f, 0.42f) : BiomeLook == 2 ? new Color(0.56f, 0.6f, 0.54f) : new Color(0.42f, 0.55f, 0.32f);
             }
         }
 

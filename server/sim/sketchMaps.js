@@ -27,7 +27,7 @@
 // Grid cell (col, row) covers u ∈ [col / w, (col + 1) / w) and v ∈ [row / h, (row + 1) / h), like the
 // lobby preview grid (actionMap.mapPreview).
 import { W, H, N } from './constants.js';
-import { fbm } from './rng.js';
+import { fbm, hash2 } from './rng.js';
 import { pointUV } from './authoredMaps.js';
 
 export const SKETCH_SIZES = { small: 104, medium: 152, large: 208, huge: 232 };   // = matches.js ACTION_SIZES
@@ -46,29 +46,31 @@ export const SKETCH_LIMITS = { minGrid: 16, maxGrid: 128, minBases: 2, maxBases:
  *               cities, generated outposts, the supply caches beside the cities, the starting bases' compound streets
  *   power       0..3   power supplies (energy caches appearing over time, actionEconomy ENERGY_CACHES): 0 none, 1 standard
  * Maps round 1 (2026-12-12, docs/maps/PROGRESS.md contract 2):
- *   biome       temperate | arid | boreal | wetland | highland | autumn   moisture / temperature bias (climateOf: world.climate,
- *               read by world.finishTerrain); highland also roughens the lowland; autumn turns a summer season to autumn
+ *   biome       auto | temperate | arid | boreal | wetland | highland | autumn   moisture / temperature bias (climateOf:
+ *               world.climate, read by world.finishTerrain); highland also roughens the lowland; boreal turns a summer season
+ *               to winter. R13 (feedback 2026-12-18): 'auto', the default, picks one of RANDOM_BIOMES from the world seed
+ *               (biomeOf), so random, sketched and catalog maps come up temperate, autumn, boreal tundra or rocky desert (arid)
  *   water       0..2   river and lake amount (waterOf: world.flowScale / world.lakeScale; 0 dry: no rivers, no lakes)
  *   relief      0..2   roughness of the lowland (swells, knolls; 0 flat, 1 standard)
  *   layout      auto | open | lanes | highlands | rivers | lakes | islands | canyons   procedural random maps only (procMaps.js)
  */
 export const SKETCH_GEN = Object.freeze({ forest: 1, dense: 'normal', season: 'summer', treeHeight: 1, hillHeight: .5, hillGradient: .5,
   ruins: 'mixed', rivers: true, lakes: true, cities: true, outposts: true, caches: true, streets: true, power: 1,
-  biome: 'temperate', water: 1, relief: 1, layout: 'auto' });
+  biome: 'auto', water: 1, relief: 1, layout: 'auto' });
 const GEN_RANGE = { forest: [0, 2], treeHeight: [.6, 1.6], hillHeight: [0, 1], hillGradient: [0, 1], power: [0, 3], water: [0, 2], relief: [0, 2] };
 const GEN_CHOICES = { dense: ['off', 'normal', 'thick'], season: ['summer', 'autumn', 'winter', 'spring'], ruins: ['mixed', 'city', 'residential', 'farm'],
-  biome: ['temperate', 'arid', 'boreal', 'wetland', 'highland', 'autumn'], layout: ['auto', 'open', 'lanes', 'highlands', 'rivers', 'lakes', 'islands', 'canyons'] };
+  biome: ['auto', 'temperate', 'arid', 'boreal', 'wetland', 'highland', 'autumn'], layout: ['auto', 'open', 'lanes', 'highlands', 'rivers', 'lakes', 'islands', 'canyons'] };
 /**
  * Maps round 1: each biome's bias of the world's moisture and temperature fields (added after finishTerrain computes them;
  * moisture drives forest and marsh, temperature snow, tundra and desert). Temperate: no bias (today's worlds).
  */
 export const BIOME_CLIMATE = Object.freeze({
   temperate: Object.freeze({ moist: 0, temp: 0 }),
-  arid: Object.freeze({ moist: -.2, temp: .12 }),
-  boreal: Object.freeze({ moist: .04, temp: -.22 }),
+  arid: Object.freeze({ moist: -.14, temp: .12 }),   // R13: dry plains and patches of sand sea; start aprons stay plains (moist .30)
+  boreal: Object.freeze({ moist: .04, temp: -.25 }),   // R13: the open uplands behind the starts turn to tundra (snowfields)
   wetland: Object.freeze({ moist: .16, temp: .02 }),
   highland: Object.freeze({ moist: -.05, temp: -.1 }),
-  autumn: Object.freeze({ moist: .02, temp: -.05 }),
+  autumn: Object.freeze({ moist: .04, temp: -.05 }),   // R13: lots of trees (the user's "temperate with patches of autumn colour")
 });
 /** Ticket 4: the kinds of hand-placed points of interest. */
 export const POI_KINDS = Object.freeze(['city', 'supply', 'energy', 'radar', 'repair', 'defense', 'cache', 'power']);
@@ -210,17 +212,39 @@ export const sketchGen = (sk) => ({ ...SKETCH_GEN, ...(sk?.gen || {}), pois: sk?
 export const forestLevelOf = (gen) => ((gen?.forest ?? 1) <= 0 ? 9 : .53 + (1 - (gen?.forest ?? 1)) * .14);
 
 /**
- * Ticket 4: the map's look for the client (defs.MAP_STYLE): tree season and height, and (maps round 1) the biome. An autumn
- * biome turns the standard summer season to autumn; any season chosen explicitly is kept.
+ * R13 (feedback 2026-12-18): the biomes an 'auto' map draws from, with their weights: the user's three new looks (temperate
+ * woods with patches of autumn colour, boreal tundra with large patches of spruce and snow, rocky desert) beside the
+ * familiar temperate mix. Wetland and highland stay explicit choices (they reshape the battlefield more than its look).
  */
-export function mapStyleOf(gen) {
-  const biome = GEN_CHOICES.biome.includes(gen?.biome) ? gen.biome : 'temperate';
-  const season = gen?.season && gen.season !== 'summer' ? gen.season : biome === 'autumn' ? 'autumn' : 'summer';
+export const RANDOM_BIOMES = Object.freeze([['temperate', .3], ['autumn', .23], ['boreal', .24], ['arid', .23]]);
+
+/**
+ * R13: the biome a map is played in. An explicit choice is kept; 'auto' (or none) picks from RANDOM_BIOMES by the world
+ * seed, so the generator (climateOf / reliefOf) and the client's look (mapStyleOf, defs.MAP_STYLE) always agree, and a
+ * restored save (same seed) resolves the same biome.
+ */
+export function biomeOf(gen, seed = 0) {
+  const b = gen?.biome;
+  if (b && b !== 'auto' && GEN_CHOICES.biome.includes(b)) return b;
+  let x = hash2(311, 977, seed | 0);
+  for (const [id, weight] of RANDOM_BIOMES) { if (x < weight) return id; x -= weight; }
+  return 'temperate';
+}
+
+/**
+ * Ticket 4: the map's look for the client (defs.MAP_STYLE): tree season and height, and (maps round 1) the biome, R13:
+ * resolved from the seed when 'auto'. A boreal biome turns the standard summer season to winter (bare birches, frosted
+ * spruce, straw grass); the autumn biome keeps summer and the client turns patches of its woods to autumn colour (an
+ * explicit autumn season still turns most of them). Any season chosen explicitly is kept.
+ */
+export function mapStyleOf(gen, seed = 0) {
+  const biome = biomeOf(gen, seed);
+  const season = gen?.season && gen.season !== 'summer' ? gen.season : biome === 'boreal' ? 'winter' : 'summer';
   return { season, treeHeight: gen?.treeHeight ?? 1, biome };
 }
 
 /** Maps round 1: the biome's moisture / temperature bias ({ moist, temp }, added to world.moist / world.temp). */
-export const climateOf = (gen) => BIOME_CLIMATE[gen?.biome] || BIOME_CLIMATE.temperate;
+export const climateOf = (gen, seed = 0) => BIOME_CLIMATE[biomeOf(gen, seed)] || BIOME_CLIMATE.temperate;
 
 /**
  * Maps round 1: the water amount as hydrology knobs: `flow` multiplies world.flowScale (more, larger rivers above 1),
@@ -232,8 +256,8 @@ export function waterOf(gen) {
   return { flow: wa <= 0 ? 1 : .35 + .65 * wa, lake: wa <= 0 ? 1 : .4 + .6 * wa, dry: wa <= 0 };
 }
 
-/** Maps round 1: lowland roughness (0 flat, 1 standard, 2 rough); a highland biome roughens it by a quarter. */
-export const reliefOf = (gen) => (gen?.relief ?? 1) * (gen?.biome === 'highland' ? 1.25 : 1);
+/** Maps round 1: lowland roughness (0 flat, 1 standard, 2 rough); a highland biome roughens it by a quarter, R13: a rocky desert a little (more knolls). */
+export const reliefOf = (gen, seed = 0) => { const b = biomeOf(gen, seed); return (gen?.relief ?? 1) * (b === 'highland' ? 1.25 : b === 'arid' ? 1.12 : 1); };
 
 /** Team n (0-based) as the lobby names it. */
 const teamName = (t, ts, ffa) => (ffa ? `Player ${t + 1}` : `Team ${t + 1}`);
@@ -386,7 +410,7 @@ export function paintSketchWorld(w, raw) {
   // Ticket 4: painted hills' height (top elevation .35-.47 before noise, always HILLS ground) and gradient (ramp width)
   const hillBase = .41 + (gen.hillHeight - .5) * .12, hillRamp = .42 * (1.6 - 1.2 * gen.hillGradient);
   // maps round 1: lowland relief scales the swells and the knolls (more and higher knolls when rough; 1: exactly as before)
-  const rk = reliefOf(gen), swellAmp = .16 * Math.min(1.6, rk), knollCut = .64 + (1 - Math.min(2, rk)) * .05, knollAmp = 2.4 * Math.min(1.6, rk);
+  const rk = reliefOf(gen, seed), swellAmp = .16 * Math.min(1.6, rk), knollCut = .64 + (1 - Math.min(2, rk)) * .05, knollAmp = 2.4 * Math.min(1.6, rk);
   const relief = clearBases(sk, grid);
   const landF = blurred(grid, sk, (c) => c > 0), mountF = blurred(relief, sk, (c) => c === 2), hillF = blurred(relief, sk, (c) => c === 3);
   // hexes per sketch cell: noise scales follow it, so a coarse sketch on a huge map stays as natural
@@ -444,7 +468,7 @@ export function paintSketchWorld(w, raw) {
   // the natural river threshold drains a compact battlefield; a broad painted landmass would be a maze of rivers
   w.flowScale = water.flow / Math.min(5, Math.max(1, land / 2500));
   w.lakeScale = water.lake;
-  w.climate = climateOf(gen);
+  w.climate = climateOf(gen, seed);
   w.style = 'continents';
   w.volcanoes = []; w.riftTiles = []; w.faultTiles = [];
   return w;

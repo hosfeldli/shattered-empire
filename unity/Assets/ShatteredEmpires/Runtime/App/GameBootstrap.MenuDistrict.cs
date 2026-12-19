@@ -104,6 +104,7 @@ namespace SE.Runtime.App
                     (x - 4.8f) * (x - 4.8f) / 10 + (z - 4.9f) * (z - 4.9f) / 7 < 1;
                 if (grove && t % 7 != 0) w.Biome[t] = 4;
             }
+            terrain.SetMapStyle(0, 1f);   // R13: the menu district is always temperate summer (not the last match biome)
             terrain.MarkAllDirty();
             rts.Focus = new Vector3(menuHeadquarters.x - .70f, 0, menuHeadquarters.y + .35f);
             rts.Distance = rts.TargetDistance = 10.5f; rts.Yaw = -32; rts.PitchOverride = 33; rts.Apply();

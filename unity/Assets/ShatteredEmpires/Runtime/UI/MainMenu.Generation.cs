@@ -32,16 +32,17 @@ namespace SE.Runtime.UI
         };
         static readonly (string id, string label)[] BiomeOptions =
         {
-            ("temperate", "Temperate"), ("arid", "Arid"), ("boreal", "Boreal"), ("wetland", "Wetland"), ("highland", "Highland"), ("autumn", "Autumn"),
+            ("auto", "Random"), ("temperate", "Temperate"), ("autumn", "Autumn"), ("boreal", "Boreal tundra"), ("arid", "Rocky desert"), ("wetland", "Wetland"), ("highland", "Highland"),
         };
         static readonly (string id, string help)[] BiomeHelp =
         {
+            ("auto", "Picked from the seed: temperate, autumn, boreal tundra or rocky desert."),
             ("temperate", "Green fields and mixed forest."),
-            ("arid", "Dry plains and desert; little forest, open lines of fire."),
-            ("boreal", "Cold pine forest and tundra."),
+            ("arid", "Rocky desert: dry gravel plains, sand seas and rock outcrops; little forest, open lines of fire."),
+            ("boreal", "Boreal tundra: dense spruce stands, snowfields on the heights and lying snow."),
             ("wetland", "Marsh and wet forest that slow vehicles."),
             ("highland", "Rugged uplands, more hills and rock."),
-            ("autumn", "Temperate land in autumn colours."),
+            ("autumn", "Temperate land, thickly wooded, with patches of autumn colour."),
         };
         static readonly (string id, string label)[] AmountOptions = { ("0", "None"), ("0.5", "Less"), ("1", "Standard"), ("1.5", "More"), ("2", "Most") };
 
@@ -75,9 +76,9 @@ namespace SE.Runtime.UI
 
             Line("Biome", "se-menu-label", box);
             Label biomeHelp = null;
-            var biome = UiKit.Segmented(Options(BiomeOptions), Str("biome", "temperate"), v => { Change("biome", v, v == "temperate"); biomeHelp.text = HelpOf(BiomeHelp, v); }, box, 74);
+            var biome = UiKit.Segmented(Options(BiomeOptions), Str("biome", "auto"), v => { Change("biome", v, v == "auto"); biomeHelp.text = HelpOf(BiomeHelp, v); }, box, 74);
             biome.AddToClassList("se-menu-wrap-seg");
-            biomeHelp = Help(HelpOf(BiomeHelp, Str("biome", "temperate")));
+            biomeHelp = Help(HelpOf(BiomeHelp, Str("biome", "auto")));
 
             Segmented Amount(string key, string label, string help)
             {
@@ -94,7 +95,7 @@ namespace SE.Runtime.UI
             return () =>
             {
                 layout.Value = Str("layout", "auto"); layoutHelp.text = HelpOf(LayoutHelp, layout.Value);
-                biome.Value = Str("biome", "temperate"); biomeHelp.text = HelpOf(BiomeHelp, biome.Value);
+                biome.Value = Str("biome", "auto"); biomeHelp.text = HelpOf(BiomeHelp, biome.Value);
                 water.Value = Num("water"); relief.Value = Num("relief");
             };
         }
@@ -105,7 +106,7 @@ namespace SE.Runtime.UI
             if (gen == null || gen.Count == 0) return "";
             var parts = new System.Collections.Generic.List<string>(5);
             foreach (var (id, label) in LayoutOptions) if (id != "auto" && (string)gen["layout"] == id) parts.Add(label);
-            foreach (var (id, label) in BiomeOptions) if (id != "temperate" && (string)gen["biome"] == id) parts.Add(label);
+            foreach (var (id, label) in BiomeOptions) if (id != "auto" && (string)gen["biome"] == id) parts.Add(label);
             void Amt(string key, string noun)
             {
                 if (gen[key] == null) return;

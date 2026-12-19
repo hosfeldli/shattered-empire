@@ -49,7 +49,7 @@ namespace SE.Runtime.UI
             ("forest", 1.0), ("dense", "normal"), ("season", "summer"), ("treeHeight", 1.0), ("hillHeight", .5), ("hillGradient", .5), ("ruins", "mixed"),
             ("rivers", true), ("lakes", true), ("cities", true), ("outposts", true), ("caches", true), ("streets", true), ("power", 1.0),
             // maps round 1 (2026-12-12): biome, water, lowland relief (cover features removed 2026-12-13); layout is for procedural random maps only
-            ("biome", "temperate"), ("water", 1.0), ("relief", 1.0), ("layout", "auto"),
+            ("biome", "auto"), ("water", 1.0), ("relief", 1.0), ("layout", "auto"),
         };
         /// <summary>Generation options that differ from the standard (null or empty: the standard generator).</summary>
         public JObject Gen;
@@ -641,8 +641,9 @@ namespace SE.Runtime.UI
         static readonly (string id, string label)[] RuinOpts = { ("mixed", "Mixed"), ("city", "City"), ("residential", "Housing"), ("farm", "Farm") };
         static readonly (string id, string label)[] PowerOpts = { ("0", "None"), ("0.5", "Few"), ("1", "Normal"), ("2", "Many"), ("3", "Plenty") };
         // maps round 1
-        static readonly (string id, string label)[] BiomeOptsA = { ("temperate", "Temperate"), ("arid", "Arid"), ("boreal", "Boreal") };
-        static readonly (string id, string label)[] BiomeOptsB = { ("wetland", "Wetland"), ("highland", "Highland"), ("autumn", "Autumn") };
+        // R13 (2026-12-18): Random (the default) picks temperate, autumn, boreal tundra or rocky desert from the seed
+        static readonly (string id, string label)[] BiomeOptsA = { ("auto", "Random"), ("temperate", "Temperate"), ("autumn", "Autumn"), ("boreal", "Boreal") };
+        static readonly (string id, string label)[] BiomeOptsB = { ("arid", "Desert"), ("wetland", "Wetland"), ("highland", "Highland") };
         static readonly (string id, string label)[] AmountOpts = { ("0", "Dry"), ("0.5", "Little"), ("1", "Normal"), ("1.5", "Much"), ("2", "Abundant") };
         static readonly (string id, string label)[] ReliefOpts = { ("0", "Flat"), ("0.5", "Gentle"), ("1", "Normal"), ("1.5", "Rolling"), ("2", "Rugged") };
         Segmented biomeA, biomeB;
@@ -695,10 +696,10 @@ namespace SE.Runtime.UI
             UiKit.Segmented(Opts(PowerOpts), Nearest(PowerOpts, sketch.GenNum("power")), v => sketch.SetGen("power", ParseNum(v)), g, 64);
             // maps round 1: biome, water and lowland relief (server sketchMaps.js SKETCH_GEN)
             Label("Biome", g);
-            biomeA = UiKit.Segmented(Opts(BiomeOptsA), sketch.GenStr("biome"), v => { sketch.SetGen("biome", v); biomeB.Value = ""; }, g, 107);
-            biomeB = UiKit.Segmented(Opts(BiomeOptsB), sketch.GenStr("biome"), v => { sketch.SetGen("biome", v); biomeA.Value = ""; }, g, 107);
+            biomeA = UiKit.Segmented(Opts(BiomeOptsA), sketch.GenStr("biome"), v => { sketch.SetGen("biome", v); biomeB.Value = ""; }, g, 80);
+            biomeB = UiKit.Segmented(Opts(BiomeOptsB), sketch.GenStr("biome"), v => { sketch.SetGen("biome", v); biomeA.Value = ""; }, g, 80);
             biomeA.tooltip = biomeB.tooltip =
-                "The climate: Arid dries the land into plains and desert; Boreal is cold, with tundra on the heights; Wetland brings marsh and lakes; Highland rolls up into hills; Autumn colours the woods";
+                "The climate (Random: picked from the seed): Desert dries the land into gravel plains, sand seas and rock; Boreal is cold, with spruce, snow and tundra on the heights; Wetland brings marsh and lakes; Highland rolls up into hills; Autumn colours the woods";
             Label("Water (rivers and lakes)", g);
             UiKit.Segmented(Opts(AmountOpts), Nearest(AmountOpts, sketch.GenNum("water")), v => sketch.SetGen("water", ParseNum(v)), g, 64).tooltip =
                 "How many and how large the rivers and lakes are (Dry: none at all)";

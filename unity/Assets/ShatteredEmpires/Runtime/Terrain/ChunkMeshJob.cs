@@ -11,13 +11,28 @@ using UnityEngine.Rendering;
 
 namespace SE.Runtime.Landscape
 {
+    /// <summary>
+    /// R13 (feedback 2026-12-18): the map's biome look, from the server's defs.MAP_STYLE.biome (sketchMaps.js biomeOf: an 'auto'
+    /// map resolves one from its seed). The terrain chunks (ground palette, snow and sand cover, tree species, density and
+    /// colour, rocks) and the atmosphere's grade (Atmosphere.Biome) follow it.
+    /// </summary>
+    public static class BiomeLook
+    {
+        public const int Temperate = 0, Desert = 1, Boreal = 2, Wetland = 3, Highland = 4, Autumn = 5;
+        public static int Parse(string id) => id switch
+        {
+            "arid" => Desert, "boreal" => Boreal, "wetland" => Wetland, "highland" => Highland, "autumn" => Autumn, _ => Temperate,
+        };
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     public struct TerrainVertex
     {
         public float3 Position;
         public float3 Normal;
         public Color32 Color;
-        /// <summary>Biome material weights (world round 3, maps request): r desert sand, g tundra, b marsh; a spare. Water ignores them.</summary>
+        /// <summary>Biome material weights (world round 3, maps request): r desert sand, g tundra, b marsh; a lying snow (R13, boreal
+        /// look). Water ignores them (river ribbons carry their far-LOD lift here instead).</summary>
         public Color32 Biome;
 
         public static readonly VertexAttributeDescriptor[] Layout =
@@ -55,6 +70,11 @@ namespace SE.Runtime.Landscape
         /// <summary>Ticket 4: a custom map's look (server defs.MAP_STYLE): tree season (0 summer, 1 autumn, 2 winter, 3 spring) and tree height.</summary>
         public int Season;
         public float TreeHeight;
+        /// <summary>R13 (feedback 2026-12-18): the map's biome look (<see cref="BiomeLook"/>, server defs.MAP_STYLE.biome): ground
+        /// palette, snow cover, tree species and density, rocks.</summary>
+        public int Look;
+        /// <summary>R13: boulders and rock outcrops (Counts[6]).</summary>
+        public NativeArray<InstanceData> Rocks;
 
         public Mesh.MeshDataArray Meshes;                 // 0 detailed ground, 1 coarse ground, 2 water
         [ReadOnly] public NativeArray<VertexAttributeDescriptor> Layout;   // TerrainVertex layout (Burst needs a native array)
@@ -119,29 +139,41 @@ namespace SE.Runtime.Landscape
             // HILLS_MOUNTAINS (2026-11-19): impassable mountains read as such: snow caps their upper slopes well below the
             // general snow line (ShadeAt), so a range stands out as a pale wall from the strategic camera
             if (Biome[i] == 9) c = math.lerp(c, new float3(.86f, .88f, .90f), math.saturate((Height[i] - 2.5f) * .8f));
+            c = LookGround(Biome[i], c);   // R13: the biome's palette
             float n = Hash(i, Seed) - 0.5f;
             return c * (1f + n * .025f);
         }
 
         /// <summary>Biome material weights of hex i (world round 3): x desert, y tundra, z marsh, one-hot; blended across
-        /// hex edges exactly like the colour, so Terrain.shader fades the sand, moss and peat materials in at the borders.</summary>
-        float3 HexBiome(int i)
+        /// hex edges exactly like the colour, so Terrain.shader fades the sand, moss and peat materials in at the borders.
+        /// R13: w lying snow; and the map's biome look spreads them: a rocky desert lays sand and gravel over its plains and
+        /// grassland, a boreal map snow (in large patches, Terrain.shader) and some tundra moss over its open land.</summary>
+        float4 HexBiome(int i)
         {
             int b = Biome[i];
-            return new float3(b == 5 ? 1 : 0, b == 6 ? 1 : 0, b == 7 ? 1 : 0);
+            var w = new float4(b == 5 ? 1 : 0, b == 6 ? 1 : 0, b == 7 ? 1 : 0, 0);
+            if (Look == BiomeLook.Desert)
+                w.x = b == 5 ? 1f : b == 3 ? .72f : b == 2 ? .5f : b == 8 ? .4f : b == 4 ? .22f : b == 12 ? .3f : 0f;
+            else if (Look == BiomeLook.Boreal)
+            {
+                w.y = b == 6 ? 1f : b == 3 ? .45f : b == 2 ? .3f : b == 8 ? .35f : 0f;
+                w.w = b == 6 ? 1f : b == 3 ? .78f : b == 8 ? .72f : b == 2 ? .58f : b == 9 ? .6f : b == 4 ? .4f : b == 7 ? .25f : 0f;
+            }
+            else if (Look == BiomeLook.Highland) w.w = b == 9 ? .35f : 0f;
+            return w;
         }
 
-        float3 HexAttr(int i, bool biome) => biome ? HexBiome(i) : HexColor(i);
+        float4 HexAttr(int i, bool biome) => biome ? HexBiome(i) : new float4(HexColor(i), 0);
 
-        float3 MeanColor(int i, int a, int b, bool biome = false)
+        float4 MeanColor(int i, int a, int b, bool biome = false)
         {
-            float3 s = HexAttr(i, biome); int c = 1;
+            float4 s = HexAttr(i, biome); int c = 1;
             if (a >= 0 && Known[a] != 0) { s += HexAttr(a, biome); c++; }
             if (b >= 0 && Known[b] != 0) { s += HexAttr(b, biome); c++; }
             return s / c;
         }
 
-        float3 SectorColor(int tile, int sector, int point, bool biome = false)
+        float4 SectorColor(int tile, int sector, int point, bool biome = false)
         {
             if (point == 1 || point == 2)
             {
@@ -151,9 +183,9 @@ namespace SE.Runtime.Landscape
             return point == 3 ? MeanColor(tile, Nb[tile * 6 + HexMath.PosMod(1 - sector, 6)], -1, biome) : HexAttr(tile, biome);
         }
 
-        static Color32 PackBiome(float3 w) => Pack(w, 0);
+        static Color32 PackBiome(float4 w) => Pack(w.xyz, w.w);
 
-        float3 GroundColor(int tile, float x, float z, bool biome = false)
+        float4 GroundColor(int tile, float x, float z, bool biome = false)
         {
             TerrainView.LocateSector(x, z, out int sector, out float u, out float v);
             int tri = u + v <= .5f ? u >= v ? 0 : 1 : u >= v ? u >= .5f ? 2 : 3 : v >= .5f ? 4 : 5;
@@ -284,6 +316,172 @@ namespace SE.Runtime.Landscape
             return 0;
         }
 
+        /// <summary>R13: the biome look's ground palette (hex colour before shading): a rocky desert's gravel, ochre sand and red
+        /// rock; a boreal map's cold grey-green, pale snowfields and dark needle floor; autumn's olive-gold grass and leaf litter.</summary>
+        float3 LookGround(int b, float3 c)
+        {
+            switch (Look)
+            {
+                case BiomeLook.Desert:
+                    return b == 2 ? new float3(.60f, .54f, .40f) : b == 3 ? new float3(.67f, .58f, .42f) : b == 4 ? new float3(.50f, .46f, .34f)
+                        : b == 5 ? new float3(.76f, .62f, .42f) : b == 8 ? new float3(.60f, .50f, .38f) : b == 9 ? new float3(.56f, .46f, .38f)
+                        : b == 7 ? new float3(.47f, .47f, .36f) : c;
+                case BiomeLook.Boreal:
+                    return b == 2 ? new float3(.44f, .48f, .41f) : b == 3 ? new float3(.54f, .55f, .50f) : b == 4 ? new float3(.30f, .34f, .29f)
+                        : b == 6 ? new float3(.62f, .64f, .63f) : b == 8 ? new float3(.47f, .49f, .43f) : c;
+                case BiomeLook.Autumn:
+                    return b == 2 ? new float3(.49f, .50f, .36f) : b == 3 ? new float3(.55f, .52f, .38f) : b == 4 ? new float3(.40f, .37f, .27f)
+                        : b == 8 ? new float3(.50f, .50f, .37f) : c;
+                default: return c;
+            }
+        }
+
+        /// <summary>A hex that grows a wood (for stand edges): forest, and on a boreal map the tundra's spruce stands.</summary>
+        bool Wooded(int n) { int nb = Biome[n]; return nb == 4 || Look == BiomeLook.Boreal && nb == 6; }
+
+        /// <summary>
+        /// R12 / R13: the trees of hex i. A forest is a dense stand (R12: 11-17 trees, about twice the former 5.5-9.5), fewer
+        /// toward an open edge (by how many neighbours are wooded) so a wood ends in a thin fringe, and glades open where the
+        /// gap noise dips. Elsewhere the groves of the former scatter. The biome look scales it: open, scrubby woodland in a
+        /// rocky desert, large spruce stands across the boreal tundra, fuller groves on autumn grassland.
+        /// </summary>
+        float TreeCount(int i, int b, float cx, float cz, float grove)
+        {
+            float count = b == 4 ? 11f + grove * 6f : b == 6 ? 1.3f : b == 7 ? 2 : b == 8 ? 1 + grove * 2 : b == 9 ? .8f : b == 2 ? .12f + grove * 2.4f : b == 3 ? grove * 1.25f : 0;
+            if (b == 4)
+            {
+                int wooded = 0;
+                for (int d = 0; d < 6; d++) { int n = Nb[i * 6 + d]; if (n < 0 || Known[n] == 0 || Wooded(n)) wooded++; }
+                count *= .42f + .58f * (wooded / 6f);
+                float glade = noise.snoise(new float2(cx, cz) * .21f + Seed * .017f + 31.7f);
+                count *= math.lerp(.3f, 1f, math.smoothstep(-.8f, -.4f, glade));
+            }
+            switch (Look)
+            {
+                case BiomeLook.Desert: count *= b == 4 ? .35f : b == 2 ? .15f : b == 3 ? .08f : b == 8 ? .45f : b == 9 ? .5f : 1f; break;
+                case BiomeLook.Boreal:
+                    if (b == 6) count = grove > .3f ? 2f + grove * 10f : .4f;   // spruce stands in large patches across the snowfields
+                    else if (b == 2 || b == 3) count = (b == 2 ? .3f : .1f) + grove * 3.4f;
+                    else if (b == 4) count *= 1.1f;
+                    else if (b == 8) count *= 1.4f;
+                    break;
+                case BiomeLook.Autumn: if (b == 2) count *= 1.3f; else if (b == 4) count *= 1.05f; break;
+            }
+            return count;
+        }
+
+        /// <summary>
+        /// R12: where tree slot t of hex i stands. Outside woods a random point (exactly the former placement). In a wood the
+        /// best of three candidates for the stand field: a clump noise (stands about 20 m across with gaps between them), less
+        /// toward a sector edge that faces open ground, so the trees gather and draw back from the wood's edge.
+        /// </summary>
+        void TreePosition(int i, int t, int b, float cx, float cz, out float x, out float z)
+        {
+            bool stand = b == 4 || Look == BiomeLook.Boreal && b == 6;
+            float best = float.MinValue; x = cx; z = cz;
+            for (int c = 0; c < (stand ? 3 : 1); c++)
+            {
+                int slot = t + c * 101;
+                int k = (int)(Hash(i * 13 + slot, Seed + 1) * 6) % 6, k2 = (k + 1) % 6;
+                float u = Hash(i * 17 + slot, Seed + 2), w = Hash(i * 19 + slot, Seed + 3);
+                if (u + w > 1f) { u = 1f - u; w = 1f - w; }
+                u *= 0.9f; w *= 0.9f;
+                float px = cx + u * HexMath.CornerX[k] + w * HexMath.CornerX[k2], pz = cz + u * HexMath.CornerZ[k] + w * HexMath.CornerZ[k2];
+                if (!stand) { x = px; z = pz; return; }
+                float clump = noise.snoise(new float2(px, pz) * 1.3f + Seed * .021f) * .5f + .5f;
+                int n = Nb[i * 6 + HexMath.PosMod(1 - k, 6)];   // the neighbour across this sector's outer edge
+                float open = n >= 0 && Known[n] != 0 && !Wooded(n) ? math.smoothstep(.3f, .85f, u + w) : 0f;
+                float f = clump - open * 1.2f;
+                if (f > best) { best = f; x = px; z = pz; }
+            }
+        }
+
+        /// <summary>R13: the biome's conifer share: boreal woods are spruce with a few birches, a rocky desert's are pine and juniper
+        /// among dusty scrub oak; elsewhere the former mix (a third of forest hexes conifer, all hill, fell and tundra trees).</summary>
+        bool LookConifer(int i, int t, int b, bool conifer)
+        {
+            float h = Hash(i * 41 + t, Seed + 19);
+            if (Look == BiomeLook.Boreal) return b == 7 ? h > .5f : h > .12f;
+            if (Look == BiomeLook.Desert) return h < .6f;
+            return conifer;
+        }
+
+        /// <summary>R13: tree size by biome look: scrubby in the rocky desert, tall spruce in the boreal woods.</summary>
+        float LookTreeScale(int b) => Look == BiomeLook.Desert ? .76f : Look == BiomeLook.Boreal && (b == 4 || b == 6) ? 1.06f : 1f;
+
+        /// <summary>
+        /// The colour of tree t of hex i (instance tint over the leaf atlas). Ticket 4 seasons: summer as always; autumn turns
+        /// most groves to rust and gold, winter leaves broadleaves bare and frosts the conifers, spring brings fresh green and
+        /// blossom. R13 biome looks: an autumn map turns about two groves in five to gold, orange and maple red (a few trees in
+        /// each still green, the conifers dark among them); boreal spruce is darker and bluer; desert pine and scrub dusty olive.
+        /// R2: a broad tonal drift across the canopy (stands darker or lighter, warmer or cooler over a few hexes), so a forest
+        /// seen from the strategic camera is never one flat green.
+        /// </summary>
+        float4 TreeColor(int i, int t, float cx, float cz, float g, bool conifer, bool dense)
+        {
+            int groveId = (int)math.floor(cx / 12f) + (int)math.floor(cz / 12f) * 4099;
+            float groveHash = Hash(groveId, Seed + 11);
+            float autumn = groveHash < (Season == 1 ? .8f : Look == BiomeLook.Autumn ? .42f : .055f) ? 1f : 0f;
+            var col = conifer ? new float4(.26f + g * .04f, .35f + g * .05f, .25f, 0)
+                : new float4(.36f + g * .07f + autumn * .14f, .44f + g * .06f - autumn * .04f, .29f + g * .025f, 0);
+            if (Look == BiomeLook.Boreal && conifer) col.xyz = new float3(.19f + g * .03f, .27f + g * .04f, .22f + g * .02f);
+            else if (Look == BiomeLook.Desert) col.xyz = conifer ? new float3(.31f + g * .04f, .34f + g * .04f, .23f) : new float3(.46f + g * .05f, .45f + g * .04f, .29f);
+            if (Look == BiomeLook.Autumn && Season != 1 && Season != 2 && !conifer && autumn > 0)
+            {
+                float pick = Hash(i * 43 + t, Seed + 14), tone = Hash(groveId, Seed + 15);
+                float3 turn = pick < .32f + tone * .2f ? new float3(.74f, .56f, .17f) : pick < .68f + tone * .1f ? new float3(.76f, .38f, .12f) : new float3(.63f, .17f, .10f);
+                if (pick < .9f) col.xyz = math.lerp(col.xyz, turn * (.9f + g * .2f), .85f);
+            }
+            else if (Season == 1 && !conifer) col.xyz = math.lerp(col.xyz, new float3(.62f + g * .14f, .38f + g * .16f, .16f), .55f * autumn);
+            else if (Season == 2) col.xyz = conifer ? math.lerp(col.xyz, new float3(.74f, .78f, .80f), .32f) : new float3(.40f + g * .05f, .35f + g * .04f, .30f);
+            else if (Season == 3 && !conifer) col.xyz = groveHash < .12f ? new float3(.86f, .74f + g * .1f, .80f) : col.xyz * new float3(1.08f, 1.18f, .92f);
+            if (dense) col.xyz *= .82f;   // dense forest reads darker at every zoom
+            float drift = noise.snoise(new float2(cx, cz) * .06f + Seed * .009f + 7.1f);
+            float warm = noise.snoise(new float2(cz, cx) * .045f + Seed * .011f - 3.3f);
+            col.xyz *= (1f + drift * .10f) * new float3(1f + warm * .045f, 1f, 1f - warm * .05f);
+            return col;
+        }
+
+        /// <summary>
+        /// R13: rock outcrops and scattered boulders in hex i. Most in the rocky desert (crags on its hills and fells, boulder
+        /// fields on the gravel plains), granite erratics on boreal tundra, a few on hills and fells everywhere. They gather in
+        /// outcrops where a broad noise rises, a stray boulder between. 1-3.5 m boulders, now and then an 8 m crag. Rocks are
+        /// scenery: they never block movement, and they skip river margins, craters and trench works.
+        /// </summary>
+        void PlaceRocks(in TerrainView v, int i, int b, float cx, float cz, ref int rocks)
+        {
+            float per;
+            switch (Look)
+            {
+                case BiomeLook.Desert: per = b == 5 ? .8f : b == 3 ? 1.1f : b == 2 ? .9f : b == 8 ? 3f : b == 9 ? 3.5f : b == 4 ? .6f : b == 12 ? 1.5f : 0f; break;
+                case BiomeLook.Boreal: per = b == 6 ? 1.4f : b == 8 ? 1.6f : b == 9 ? 2.2f : b == 3 ? .5f : b == 2 ? .3f : b == 4 ? .3f : 0f; break;
+                case BiomeLook.Highland: per = b == 8 ? 2f : b == 9 ? 2.6f : b == 2 || b == 3 ? .35f : 0f; break;
+                default: per = b == 8 ? .45f : b == 9 ? 1.4f : 0f; break;
+            }
+            if (per <= 0f || !Rocks.IsCreated) return;
+            float crop = noise.snoise(new float2(cx, cz) * .14f + Seed * .019f - 11.3f) * .5f + .5f;
+            float count = per * math.lerp(.15f, 2.4f, math.smoothstep(.35f, .85f, crop)) * math.max(.5f, TreeDensity);
+            int whole = (int)math.min(count, 8f);
+            if (whole < 8 && Hash(i, Seed + 71) < count - whole) whole++;
+            for (int r = 0; r < whole; r++)
+            {
+                int k = (int)(Hash(i * 79 + r, Seed + 74) * 6) % 6, k2 = (k + 1) % 6;
+                float u = Hash(i * 97 + r, Seed + 75), w = Hash(i * 101 + r, Seed + 76);
+                if (u + w > 1f) { u = 1f - u; w = 1f - w; }
+                float x = cx + u * HexMath.CornerX[k] + w * HexMath.CornerX[k2], z = cz + u * HexMath.CornerZ[k] + w * HexMath.CornerZ[k2];
+                if (OnChannel(i, x, z) || math.abs(v.DamageHeight(i, x, z)) > .02f || v.OnTrenchWorks(i, x, z)) continue;
+                float h = Hash(i * 83 + r, Seed + 72), big = Hash(i * 89 + r, Seed + 73);
+                float size = (.05f + h * .09f) * (big > .84f ? 2.2f : 1f) * (b >= 8 ? 1.25f : 1f);
+                float y = v.GroundHeight(x, z);
+                var tint = Look == BiomeLook.Desert ? new float4(.82f + h * .08f, .63f + h * .06f, .48f, 0)
+                    : Look == BiomeLook.Boreal ? new float4(.60f, .62f, .64f, 0) : new float4(.66f, .64f, .60f, 0);
+                tint.xyz *= .82f + big * .26f;
+                var inst = InstanceData.TRS(MapSpace.W(x, y - size * .1f, z), MapSpace.Yaw(h * 6.283f + r),
+                    new float3(size * (.8f + big * .5f), size * (.6f + h * .6f), size * (.8f + (1f - big) * .4f)), tint);
+                if (rocks < Rocks.Length) Rocks[rocks++] = inst;
+            }
+        }
+
         float2 ChannelDirection(int tile)
         {
             var center = new float2(HexMath.CenterX(tile, W), HexMath.CenterZ(tile, W));
@@ -383,7 +581,7 @@ namespace SE.Runtime.Landscape
             // of the shared crater datum (render-only relief, a few decimetres, so actors still stand true).
             float relief = CraterRelief(view, tile, x, z, out float scorch, out float spoil);
             y += relief;
-            color = GroundColor(tile, x - cx, z - cz);
+            color = GroundColor(tile, x - cx, z - cz).xyz;
             var pos = new float3(x - OriginX, y, -z);
             min = math.min(min, pos); max = math.max(max, pos);
             var soil = Biome[tile] >= 9 ? new float3(.30f, .28f, .25f) : new float3(.27f, .23f, .16f);
@@ -526,7 +724,7 @@ namespace SE.Runtime.Landscape
             var lix = lo.GetIndexData<uint>();
             int vh = 0, ih = 0, vl = 0, il = 0;
             float* h7 = stackalloc float[7];
-            int treeA = 0, treeB = 0, treeC = 0, treeD = 0, grass = 0, understory = 0;
+            int treeA = 0, treeB = 0, treeC = 0, treeD = 0, grass = 0, understory = 0, rocks = 0;
             for (int lr = 0; lr < Cs; lr++)
                 for (int lq = 0; lq < Cs; lq++)
                 {
@@ -577,10 +775,10 @@ namespace SE.Runtime.Landscape
                             float u = TerrainView.SectorU[p], w = TerrainView.SectorV[p];
                             float x = cx + u * ax + w * bx, z = cz + u * az + w * bz;
                             float y = h7[p];
-                            float3 col, bio;
-                            if (p == 1) { col = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k * 2]], Nb[i * 6 + HexMath.CornerDirs[k * 2 + 1]]); bio = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k * 2]], Nb[i * 6 + HexMath.CornerDirs[k * 2 + 1]], true); }
-                            else if (p == 2) { col = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k2 * 2]], Nb[i * 6 + HexMath.CornerDirs[k2 * 2 + 1]]); bio = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k2 * 2]], Nb[i * 6 + HexMath.CornerDirs[k2 * 2 + 1]], true); }
-                            else if (p == 3) { col = MeanColor(i, Nb[i * 6 + HexMath.PosMod(1 - k, 6)], -1); bio = MeanColor(i, Nb[i * 6 + HexMath.PosMod(1 - k, 6)], -1, true); }
+                            float3 col; float4 bio;
+                            if (p == 1) { col = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k * 2]], Nb[i * 6 + HexMath.CornerDirs[k * 2 + 1]]).xyz; bio = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k * 2]], Nb[i * 6 + HexMath.CornerDirs[k * 2 + 1]], true); }
+                            else if (p == 2) { col = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k2 * 2]], Nb[i * 6 + HexMath.CornerDirs[k2 * 2 + 1]]).xyz; bio = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k2 * 2]], Nb[i * 6 + HexMath.CornerDirs[k2 * 2 + 1]], true); }
+                            else if (p == 3) { col = MeanColor(i, Nb[i * 6 + HexMath.PosMod(1 - k, 6)], -1).xyz; bio = MeanColor(i, Nb[i * 6 + HexMath.PosMod(1 - k, 6)], -1, true); }
                             else { col = own; bio = HexBiome(i); }
                             var pos = new float3(x - OriginX, y, -z);   // Unity world: map z mirrored (see Space)
                             bmin = math.min(bmin, pos); bmax = math.max(bmax, pos);
@@ -597,7 +795,7 @@ namespace SE.Runtime.Landscape
                     {
                         float x = cx + HexMath.CornerX[k], z = cz + HexMath.CornerZ[k];
                         float y = v.CornerHeight(i, k);
-                        var col = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k * 2]], Nb[i * 6 + HexMath.CornerDirs[k * 2 + 1]]);
+                        var col = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k * 2]], Nb[i * 6 + HexMath.CornerDirs[k * 2 + 1]]).xyz;
                         var bio = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k * 2]], Nb[i * 6 + HexMath.CornerDirs[k * 2 + 1]], true);
                         lv[vl++] = new TerrainVertex { Position = new float3(x - OriginX, y, -z), Normal = Normal(v, x, z), Color = ShadeAt(col, y, seaFloor), Biome = PackBiome(bio) };
                     }
@@ -612,25 +810,20 @@ namespace SE.Runtime.Landscape
                     int b = Biome[i];
                     float groveNoise = noise.snoise(new float2(cx, cz) * .095f + Seed * .013f) * .5f + .5f;
                     float grove = math.smoothstep(.40f, .72f, groveNoise);
-                    float count = b == 4 ? 5.5f + grove * 4 : b == 6 ? 1.3f : b == 7 ? 2 : b == 8 ? 1 + grove * 2 : b == 9 ? .8f : b == 2 ? .12f + grove * 2.4f : b == 3 ? grove * 1.25f : 0;
+                    float count = TreeCount(i, b, cx, cz, grove);   // R12 / R13: dense stands, thinned at the edges, by biome
                     // §30 dense forest (infantry cannot pass): a closed canopy of darker trees over thick undergrowth.
                     // Only interior forest hexes are dense, and every extra tree goes through the same LOD bands.
                     bool dense = b == 4 && Dense != null && Dense[i] != 0;
-                    if (dense) count = 11f + grove;
+                    if (dense) count = (20f + grove * 4f) * (Look == BiomeLook.Desert ? .45f : 1f);   // R12: a closed canopy (was 11-12)
                     count *= TreeDensity;
-                    int whole = (int)count;
-                    if (Hash(i, Seed + 5) < count - whole) whole++;
+                    int whole = (int)math.min(count, 30f);   // R12: at most 30 slots, inside the 32 sticky scar bits
+                    if (whole < 30 && Hash(i, Seed + 5) < count - whole) whole++;
                     bool lined = whole > 0 && (Species & 2) != 0 && LinedHex(i);   // poplar rows (art round 2 species)
                     for (int t = 0; t < whole; t++)
                     {
-                        // a random point inside a random sector (always inside the hex)
-                        int k = (int)(Hash(i * 13 + t, Seed + 1) * 6) % 6;
-                        int k2 = (k + 1) % 6;
-                        float u = Hash(i * 17 + t, Seed + 2), w = Hash(i * 19 + t, Seed + 3);
-                        if (u + w > 1f) { u = 1f - u; w = 1f - w; }
-                        u *= 0.9f; w *= 0.9f;
-                        float x = cx + u * HexMath.CornerX[k] + w * HexMath.CornerX[k2];
-                        float z = cz + u * HexMath.CornerZ[k] + w * HexMath.CornerZ[k2];
+                        // a point inside the hex; in woods (R12) the best of a few candidates for the stand field, so trees
+                        // gather in clumps with gaps between them and draw back from an open edge
+                        TreePosition(i, t, b, cx, cz, out float x, out float z);
                         if (OnChannel(i, x, z)) continue;   // keep river channels and their wet margins clear
                         uint treeBit = StickyScars != 0 && t < 32 ? 1u << t : 0u;
                         if ((TreeScars[lr * Cs + lq] & treeBit) != 0) continue;   // destroyed earlier: stays destroyed (perf pass 2)
@@ -641,17 +834,11 @@ namespace SE.Runtime.Landscape
                         float s = 0.38f + Hash(i * 23 + t, Seed + 4) * 0.23f;
                         bool conifer = b == 6 || b == 9 || b == 8 || (b == 4 && Hash(i, Seed + 9) < 0.3f) || y > 3f;
                         float g = Hash(i * 29 + t, Seed + 6);
-                        int groveId = (int)math.floor(cx / 12f) + (int)math.floor(cz / 12f) * 4099;
-                        float groveHash = Hash(groveId, Seed + 11);
-                        float autumn = groveHash < (Season == 1 ? .8f : .055f) ? 1f : 0f;
-                        var col = conifer ? new float4(.26f + g * .04f, .35f + g * .05f, .25f, 0)
-                            : new float4(.36f + g * .07f + autumn * .14f, .44f + g * .06f - autumn * .04f, .29f + g * .025f, 0);
-                        // Ticket 4: the season of a custom map (summer as always; autumn turns most groves to rust and gold,
-                        // winter leaves broadleaves bare and frosts the conifers, spring brings fresh green and blossom)
-                        if (Season == 1 && !conifer) col.xyz = math.lerp(col.xyz, new float3(.62f + g * .14f, .38f + g * .16f, .16f), .55f * autumn);
-                        else if (Season == 2) col.xyz = conifer ? math.lerp(col.xyz, new float3(.74f, .78f, .80f), .32f) : new float3(.40f + g * .05f, .35f + g * .04f, .30f);
-                        else if (Season == 3 && !conifer) col.xyz = groveHash < .12f ? new float3(.86f, .74f + g * .1f, .80f) : col.xyz * new float3(1.08f, 1.18f, .92f);
-                        if (dense) col.xyz *= .82f;   // dense forest reads darker at every zoom
+                        // R13: the biome's species mix (boreal spruce, desert juniper and pine) and size; the colour by season,
+                        // biome (autumn patches) and stand (R2: broad tonal drift across the canopy)
+                        conifer = LookConifer(i, t, b, conifer);
+                        var col = TreeColor(i, t, cx, cz, g, conifer, dense);
+                        s *= LookTreeScale(b);
                         float th = TreeHeight > 0 ? TreeHeight : 1f, tw = 1f + (th - 1f) * .5f;   // Ticket 4: taller trees grow a little wider too
                         var inst = InstanceData.TRS(MapSpace.W(x, y - 0.01f, z), MapSpace.Yaw(Hash(i * 31 + t, Seed) * 6.283f), new float3(s * tw, s * (0.9f + g * 0.4f) * th, s * tw), col);
                         int species = conifer ? 1 : BroadleafSpecies(i, t, b, dense, lined);
@@ -660,6 +847,8 @@ namespace SE.Runtime.Landscape
                         else if (species == 3) { if (treeD < TreesD.Length) TreesD[treeD++] = inst; }
                         else if (treeA < TreesA.Length) TreesA[treeA++] = inst;
                     }
+                    // R13: rock outcrops and scattered boulders (the rocky desert above all; fells, hills and tundra elsewhere)
+                    PlaceRocks(v, i, b, cx, cz, ref rocks);
                     // Meadows and forest edges have coherent groundcover, with a quiet soil base
                     // beneath it. All placement is seeded and regenerated only with its chunk.
                     int plants = (int)((b == 2 || b == 3 ? 48 : b == 4 || b == 7 ? 30 : b == 8 ? 18 : 0) * TreeDensity);
@@ -671,6 +860,7 @@ namespace SE.Runtime.Landscape
                         float x = cx + u * HexMath.CornerX[k] + v2 * HexMath.CornerX[k2];
                         float z = cz + u * HexMath.CornerZ[k] + v2 * HexMath.CornerZ[k2];
                         if (OnChannel(i, x, z)) continue;
+                        if (Look == BiomeLook.Desert && Hash(i * 67 + t, Seed + 35) > .38f) continue;   // R13: sparse dry tufts on desert ground
                         ulong plantBit = StickyScars != 0 && t < 64 ? 1ul << t : 0ul;
                         if ((GrassScars[lr * Cs + lq] & plantBit) != 0) continue;
                         if (math.abs(v.DamageHeight(i, x, z)) > .006f || v.OnTrenchWorks(i, x, z)) { GrassScars[lr * Cs + lq] |= plantBit; continue; }
@@ -679,6 +869,8 @@ namespace SE.Runtime.Landscape
                         var color = new float4(.47f + variation * .10f, .53f + variation * .07f, .31f + variation * .065f, 0);
                         if (Season == 2) color.xyz = math.lerp(color.xyz, new float3(.66f, .62f, .50f), .55f);        // Ticket 4: winter straw
                         else if (Season == 1) color.xyz = math.lerp(color.xyz, new float3(.62f, .52f, .30f), .35f);   // autumn grass
+                        if (Look == BiomeLook.Desert) color.xyz = math.lerp(color.xyz, new float3(.70f, .62f, .44f), .7f);        // R13: sun-bleached desert grass
+                        else if (Look == BiomeLook.Autumn) color.xyz = math.lerp(color.xyz, new float3(.60f, .55f, .33f), .22f);  // R13: turning grass
                         var plant = InstanceData.TRS(MapSpace.W(x, y - .0007f, z), MapSpace.Yaw(variation * 6.283f), new float3(scale), color);
                         if (grass < Grass.Length) Grass[grass++] = plant;
                         if (dense) color.xyz *= .78f;   // shaded forest floor
@@ -688,7 +880,7 @@ namespace SE.Runtime.Landscape
                 }
             lo.subMeshCount = 1;
             lo.SetSubMesh(0, new SubMeshDescriptor(0, il), MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices);
-            Counts[0] = treeA; Counts[1] = treeB; Counts[2] = grass; Counts[3] = understory; Counts[4] = treeC; Counts[5] = treeD;
+            Counts[0] = treeA; Counts[1] = treeB; Counts[2] = grass; Counts[3] = understory; Counts[4] = treeC; Counts[5] = treeD; Counts[6] = rocks;
 
             // ---------------- water: flat hexes at the water level, river ribbons along the flow
             var wm = Meshes[2];
