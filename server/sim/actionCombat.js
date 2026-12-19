@@ -19,6 +19,7 @@ import { behaviourStep } from './behaviour.js';
 import { onBlastNear, postureDefence } from './infantryBehaviour.js';
 import { armourFacing, armourResult, faceTarget } from './vehicleBehaviour.js';
 import { hordeHit, packHit } from './hordePacks.js';   // Blight packs (2026-12-14, docs/blight/HORDE_PACKS.md)
+import { MIRE_TYPE, mireBlast } from './mire.js';   // the Mire (R7): blasts act on the horde's density field
 import { flameCone } from './flames.js';
 
 const VID = Object.fromEntries(WEAPON_KEYS.map((key, index) => [key, index]));
@@ -453,8 +454,9 @@ function resolveProjectiles(game, near) {
     }
     if (p.strategic) strategicBlast(game, aim, source, near);
     else if (p.radius > 0) {
+      if (game.horde) mireBlast(game, aim, p.radius, p.damage, p.owner);   // the Mire: a hole in the field, bodies thrown clear
       for (const v of game.targets.query(aim.x, aim.z, p.radius + .57, near)) {
-        if (unitOf(v)?.air || !alive(v)) continue;
+        if (unitOf(v)?.air || !alive(v) || v.type === MIRE_TYPE) continue;
         const range = Math.max(0, distance(aim, v) - v.radius);
         const squad = v.isUnit && ACTION_UNITS[v.type].move === 'infantry';
         // behaviour: a squad the blast misses narrowly still hits the dirt (onBlastNear); one it hits reacts if it lives

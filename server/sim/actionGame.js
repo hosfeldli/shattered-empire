@@ -1442,7 +1442,7 @@ export class ActionGame extends Game {
   viewerSnapshot(civ, view, full, econ) {
     const msg = super.viewerSnapshot(civ, view, full, econ);
     msg.pickups = visibleCaches(this, civ, view.god);
-    if (this.horde) msg.horde = hordeWire(this, econ);   // BLIGHT survival mode: waves, hives, threats (horde.js)
+    if (this.horde) msg.horde = hordeWire(this, econ, full);   // BLIGHT survival mode: waves, hives, threats (horde.js)
     // review S: income accrues every tick (R22) but the full econ block goes out once a second; every 5 Hz
     // snapshot also carries the stockpile so the resource bar can count up smoothly between econ updates.
     if (!econ && civ) msg.res = { materials: Math.floor(civ.res.materials), energy: Math.floor(civ.res.energy) };

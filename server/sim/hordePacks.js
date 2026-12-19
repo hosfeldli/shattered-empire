@@ -78,9 +78,11 @@ export function packKillCap(u, weapon, blast) {
   }
   const w = WEAPONS[weapon];
   if (!w) return n;
-  if (w.packKills) return w.packKills;
-  if (w.mode === 'hitscan') return Math.max(1, w.burst || 1);
-  return Math.max(1, Math.round((w.he || 0) * 5));
+  // a Mire knot (mire.js): the thicker the mass, the more one burst kills (no round misses a body in a packed slick)
+  const thick = u.thick > 1 ? u.thick : 1;
+  if (w.packKills) return Math.ceil(w.packKills * thick);
+  if (w.mode === 'hitscan') return Math.ceil(Math.max(1, w.burst || 1) * thick);
+  return Math.ceil(Math.max(1, Math.round((w.he || 0) * 5)) * thick);
 }
 
 /**
@@ -122,10 +124,20 @@ export function hordeHit(game, u, source) {
   const left = c.pack ? bodiesOf(u) : u.hp > 0 ? 1 : 0;
   const k = u.n - left;
   if (k <= 0) { if (c.pack) u.hp = r3(u.hp); return; }
-  if (c.pack) { u.hp = left ? r3(u.hp) : 0; u.n = left; if (left) u.radius = packRadius(u.type, left); }
+  if (c.pack) { u.hp = left ? r3(u.hp) : 0; u.n = left; if (left && u.type !== 'blight_mire') u.radius = packRadius(u.type, left); }   // a Mire knot keeps its block's footprint
   else u.n = 0;
   credit(game, h, u, k, source ? source.owner : -1, u.hp <= 0);
   if (u.type === 'blight_broodsac') h.broods.push([r3(u.x), r3(u.z), k * c.brood, u.id, u.wave || 0]);
+}
+
+const MIRE_KILL = { type: 'blight_mire' };
+/** k Mire creatures killed in the field (mire.js: fire, blasts, trample) by owner (-1: nobody): score, stats, bounty. */
+export function creditKills(game, h, k, owner) { credit(game, h, MIRE_KILL, k, owner, false); }
+
+/** A unit wading through the Mire or swallowed by it moves at the trample pace until it is clear (slowedStep). */
+export function slowUnit(h, v) {
+  if (v.paceMul !== TRAMPLE_PACE) v.paceMul = TRAMPLE_PACE;
+  if (!h.slowNow.includes(v.id)) h.slowNow.push(v.id);
 }
 
 /** Kills k bodies of a pack outright (trample, burning ground): its health falls by whole bodies (the wounded one first). */
@@ -151,7 +163,7 @@ function credit(game, h, u, k, owner, died) {
   const civ = owner >= 0 ? game.civs[owner] : null;
   if (!civ || civ.horde) return;
   const B = HORDE.bounty, c = CREATURES[u.type];
-  const pay = c.pack ? B.body * k : c.role === 'boss' ? B.boss : B.special;
+  const pay = c.pack ? (c.bounty ?? B.body) * k : c.role === 'boss' ? B.boss : B.special;   // the Mire: c.bounty a creature
   civ.res.materials = r2(civ.res.materials + pay);
   h.stats.bounty = r2((h.stats.bounty || 0) + pay);
   // a kill is a body (Versus spite, end-of-match stats); the caller counts one for a unit that died
@@ -369,6 +381,8 @@ export function recount(h) {
     bodies += u.n;
     if (CREATURES[u.type]?.pack) packs++;
   }
+  // the Mire (mire.js): the field's creatures, and its knots as the live packs
+  if (h.m) { bodies += Math.round(h.m.total); packs += h.m.knots.size; }
   h.count = bodies; h.packs = packs;
 }
 

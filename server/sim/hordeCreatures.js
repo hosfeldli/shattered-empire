@@ -289,8 +289,8 @@ function cancelJob(h) {
 function startSearch(game, h, kind, dir, st) {
   const f = h.fields;
   // nothing to steer: keep the old field (saves the work during the build-up)
-  let movers = false;
-  for (const u of h.live.values()) if (u.hp > 0 && u.spd > 0) { movers = true; break; }
+  let movers = !!(h.m && h.m.nAct > 0);   // the Mire's field (mire.js) steers by these fields too
+  if (!movers) for (const u of h.live.values()) if (u.hp > 0 && u.spd > 0) { movers = true; break; }
   if (!movers && f[kind]) return false;
   dir.fill(FIELD_NONE);
   FW.fill(Infinity);
@@ -300,6 +300,7 @@ function startSearch(game, h, kind, dir, st) {
   let want = 0;
   for (const u of h.live.values()) if (u.hp > 0 && u.spd > 0 && u.tile >= 0 && !WANT[u.tile]) { WANT[u.tile] = 1; want++; }
   for (const v of h.hives) if (!WANT[v.tile]) { WANT[v.tile] = 1; want++; }
+  if (h.m) for (let i = 0; i < h.m.nAct; i++) { const t = h.m.ACT[i]; if (!WANT[t]) { WANT[t] = 1; want++; } }
   if (kind === 'flank') markDanger(game, h);
   let n = 0;
   for (const b of game.buildings.values()) {
