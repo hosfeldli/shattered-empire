@@ -73,7 +73,8 @@ test('a deployed missile battery packs up when it moves', () => {
   // R30: it stays put (and holds fire) for the whole packing time, then drives off
   const packed = mb.packUntil, n = launches(g, mb);
   assert.ok(packed - g.time > ACTION_UNITS.missile_battery.pack - .3, 'packing');
-  while (g.time < packed - .05) { step(g); assert.ok(!(mb.vx || mb.vz), `still at ${(packed - g.time).toFixed(2)} s to go`); }
+  // a tick moves units after advancing the clock, so the tick that ends on packUntil already drives off
+  while (g.time < packed - .05) { step(g); if (g.time < packed - 1e-6) assert.ok(!(mb.vx || mb.vz), `still at ${(packed - g.time).toFixed(2)} s to go`); }
   assert.equal(launches(g, mb), n, 'no launch while packing');
   for (let i = 0; i < 30 && !(mb.vx || mb.vz); i++) step(g);
   assert.ok(mb.vx || mb.vz, 'drives off once packed');
