@@ -274,7 +274,8 @@ function buildArmy(game, civ, bases, own, observed, p) {
       if (slack && (stock.materials - d.cost.materials < minimum + slack.materials || (d.cost.energy || 0) && stock.energy - d.cost.energy < slack.energy)) return false;
       return stock.materials - d.cost.materials >= minimum && energyOk && canPay({ res: stock }, d.cost);
     };
-    let type = preferred.find(affordable);
+    // 2026-12-19: a wanted fighter jet waits while the wing's next airframe is a bomber (it would take the airfield's slot)
+    let type = preferred.find((key) => !(key === 'jet_fighter' && airNext.airfield === 'bomber') && affordable(key));
     if (!type && airNext[b.type] && affordable(airNext[b.type])) type = airNext[b.type];
     // the most under-represented role this facility can train; a facility whose roles are all at or over their
     // share waits (saving materials for the vehicle works), except barracks while no vehicle facility exists yet

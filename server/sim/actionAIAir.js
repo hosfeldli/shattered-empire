@@ -28,6 +28,7 @@ export const AIR_WING = {
   hunt: 13,           // armour hunted within this of the front or the aircraft
   covered: 4.5,       // a target within this of an observed air-defence vehicle is covered
   swarm: 3,           // one-way drones launch together once this many are ready
+  drones: .12,        // 2026-12-19: the lab's one-way drones are held to this share of the army's value (not the air share)
   scout: 40,          // s between recon re-tasks
   low: .32,           // hp share that sends an aircraft home
 };
@@ -68,13 +69,16 @@ export function airPick(own, count, highest, facility = 'airfield', enemyAA = 0)
     total += value(u.type);
     if (d.air) { air += value(u.type); frames++; }
   }
-  if (air >= total * share && !(frames < AIR_WING.min && own.length >= 10)) return null;
+  // 2026-12-19: the lab (one-way drones, one recon drone) has its own budget: with the strike swarm gone and the fighter
+  // jet in the wing, the airframes filled the air share and the lab idled
   if (facility === 'advanced_lab') {
     if (highest < 3) return null;
     if (!count('recon_drone') && own.length >= 20) return 'recon_drone';
-    if (count('oneway_drone') >= 8) return null;
+    const drones = count('oneway_drone');
+    if (drones >= 8 || drones * value('oneway_drone') >= total * AIR_WING.drones * (enemyAA >= 4 ? .6 : 1)) return null;
     return 'oneway_drone';
   }
+  if (air >= total * share && !(frames < AIR_WING.min && own.length >= 10)) return null;
   if (facility !== 'airfield') return null;
   const mix = Object.entries(AIR_WING.mix).filter(([t]) => ACTION_UNITS[t].tier <= highest);
   const size = mix.reduce((n, [t]) => n + count(t), 0) + 1, w = mix.reduce((n, [, x]) => n + x, 0);
