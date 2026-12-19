@@ -8,19 +8,21 @@
 //   * creatures in the field, hexes holding them, knots (proxy units for combat) over the window
 //
 //   node tools/mire-bench.mjs [--map hollow_vale] [--bodies 100000] [--players 2] [--seconds 60] [--warm 20] [--seed 3]
-//        [--army 0] [--json out.json]
+//        [--army 0] [--worms 1] [--json out.json]
+// --worms: worms (mireWorm.js, the boss waves' Worm) gathering at the first sources from the start (0: none)
 // Run it at 10000, 50000 and 100000 (the HordeBench scenes; the client side is HordeBench.Mire in the Unity client).
 import { performance } from 'node:perf_hooks';
 import zlib from 'node:zlib';
 
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : d; };
 const MAP = arg('map', 'hollow_vale'), BODIES = +arg('bodies', 100000), PLAYERS = +arg('players', 2);
-const SECONDS = +arg('seconds', 60), WARM = +arg('warm', 20), SEED = +arg('seed', 3), ARMY = +arg('army', 0), JSON_OUT = arg('json', '');
+const SECONDS = +arg('seconds', 60), WARM = +arg('warm', 20), SEED = +arg('seed', 3), ARMY = +arg('army', 0), WORMS = +arg('worms', 1), JSON_OUT = arg('json', '');
 const { MAPS_BY_ID } = await import('../server/sim/mapCatalog.js');
 globalThis.SE_MAP_SIZE = MAPS_BY_ID[MAP].size; globalThis.SE_WRAP = false;
 const SIM = '../server/sim/';
 const { ActionGame } = await import(SIM + 'actionGame.js');
 const { mirePour, mireState, mireTotal, mireKeyframe } = await import(SIM + 'mire.js');
+const { wormPlan, wormMass } = await import(SIM + 'mireWorm.js');
 const { binaryEncoder } = await import('../server/snapBinary.js');
 const { dxBetween } = await import(SIM + 'actionNavigation.js');
 
@@ -68,6 +70,8 @@ mireState(h);
 const srcs = h.lanes.length ? h.lanes.map((L) => ({ x: L.x, z: L.z })) : [{ x: g.sites[0].x + 20, z: g.sites[0].z }];
 const per = Math.ceil(BODIES / srcs.length);
 for (const s of srcs) for (let left = per; left > 0; left -= 2000) mirePour(g, h, s.x, s.z, Math.min(2000, left), 2);
+// the Worm: its mass pours with the rest and it gathers there
+for (let k = 0; k < WORMS; k++) { const s = srcs[k % srcs.length]; mirePour(g, h, s.x, s.z, wormMass(), 2); wormPlan(g, h, [{ x: s.x, z: s.z }], g.time); }
 h.wave = 1; h.phase = 'wave'; h.waveStart = g.time; h.waveLimit = 1e9; h.waveTotal = Math.round(mireTotal(h)); h.clockAt = g.time;
 
 const ticks = [], alive = [], hexes = [], knots = [], mf = [], bytes = { player: 0, spec: 0, playerZ: 0, specZ: 0 };
@@ -101,7 +105,7 @@ const out = {
   map: MAP, poured: BODIES, players, seconds: secs, army: ARMY,
   alive: { start: Math.round(alive[0] ?? 0), mean: mean(alive), end: Math.round(mireTotal(h)) }, hexes: { mean: mean(hexes), max: Math.max(0, ...hexes) },
   knots: { mean: mean(knots), max: Math.max(0, ...knots) },
-  killed: h.stats.killed, lost: h.stats.lost,
+  killed: h.stats.killed, lost: h.stats.lost, worms: { planned: WORMS, alive: h.worms?.length ?? 0, events: g.events.filter((e) => e.k === 'horde' && e.o === 'worm').map((e) => e.ty).join(' ') },
   hordeStepMs: stat(hordeMs), tickMs: stat(ticks), units: g.units.size,
   field: { deltaBytes: stat(mf), deltaKBs: r2(mf.reduce((a, b) => a + b, 0) / secs / 1024), keyframeBytes: (mireKeyframe(g, h) || '').length },
   wire: {

@@ -105,6 +105,8 @@ namespace SE.Runtime.Horde
         public readonly MireField Mire = new MireField();
         /// <summary>This match's Blight is the Mire (the server sent its field or constants).</summary>
         public bool IsMire;
+        /// <summary>The worms (server mireWorm.js wormWire 'wm'; drawn by MireWorms). Reused records, no allocation.</summary>
+        public readonly List<MireWorms.Info> Worms = new List<MireWorms.Info>();
         string hiveKey = "";
 
         public void Reset()
@@ -112,7 +114,7 @@ namespace SE.Runtime.Horde
             Active = false; WaveNo = Phase = Countdown = Left = Live = Total = Score = Survived = 0;
             Mode = FinalWave = HivesLeft = HeartHp = 0; Tier = 1; HeartShield = -1; Teams.Clear(); Won = false; How = "";
             Hives.Clear(); Threats.Clear(); Burrows.Clear(); Elite.Clear(); hiveKey = ""; HiveRevision++; Lanes.Clear(); LaneRevision++;
-            Mire.Clear(); IsMire = false;
+            Mire.Clear(); IsMire = false; Worms.Clear();
         }
 
         public void Apply(JObject h, float time)
@@ -190,6 +192,19 @@ namespace SE.Runtime.Horde
             if (h["mfc"] is JArray mfc) { Mire.ApplyConstants(mfc); IsMire = true; }
             string mk = h["mk"]?.Type == JTokenType.String ? (string)h["mk"] : null, mf = h["mf"]?.Type == JTokenType.String ? (string)h["mf"] : null;
             if (mk != null || mf != null) { IsMire = true; Mire.Apply(mk, mf, time); }
+            // the worms: [id, phase, seconds into it, its length, x0, z0, x1, z1, apex, mass %, health %] (absent: none)
+            Worms.Clear();
+            if (h["wm"] is JArray wm)
+                foreach (var t in wm)
+                {
+                    if (!(t is JArray a) || a.Count < 11) continue;
+                    Worms.Add(new MireWorms.Info
+                    {
+                        Id = ProtocolDecoder.Int(a[0]), Phase = ProtocolDecoder.Int(a[1]), Elapsed = ProtocolDecoder.Float(a[2]), Duration = ProtocolDecoder.Float(a[3]),
+                        X0 = ProtocolDecoder.Float(a[4]), Z0 = ProtocolDecoder.Float(a[5]), X1 = ProtocolDecoder.Float(a[6]), Z1 = ProtocolDecoder.Float(a[7]),
+                        Apex = ProtocolDecoder.Float(a[8]), Mass = ProtocolDecoder.Float(a[9]) * .01f, Health = ProtocolDecoder.Float(a[10]) * .01f, At = time,
+                    });
+                }
             if (h["stats"] is JObject st)
             {
                 Killed = ProtocolDecoder.Int(st["killed"]); HivesBurned = ProtocolDecoder.Int(st["hives"]); Risen = ProtocolDecoder.Int(st["risen"]);

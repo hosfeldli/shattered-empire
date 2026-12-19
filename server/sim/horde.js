@@ -36,7 +36,7 @@ import {
   hordeLevel, hordeScale, isHordeType, planRoster, rosterBodies, scoreMultiplier, wavePoints,
 } from './hordeDefs.js';
 import { MOVE, PROFILE, creaturesTick, deathBurst, defOf, isNest, r2, r3 } from './hordeCreatures.js';
-import { blazeStep, creditKills, formPack, mergeInto, packMaxOf, packScale, pendingOps, rebuildFire, recount, slowUnit, slowedStep, wireStep } from './hordePacks.js';
+import { blazeStep, creditKills, creditWorm, formPack, mergeInto, packMaxOf, packScale, pendingOps, rebuildFire, recount, slowUnit, slowedStep, wireStep } from './hordePacks.js';
 import { wound } from './hordeCreatures.js';
 // the Mire (2026-12-18, R7 R8 R21 R56): the horde as a density field (mire.js); the creature roster above stays behind
 // rules.blightRoster 'legacy' (or SE_BLIGHT_LEGACY=1) until the Mire is signed off
@@ -54,6 +54,9 @@ const REGROUP_LOSSES = 8;           // units lost in one wave that earn the squa
 // its knots are ordinary Blight units built here (spawnCreature, outside h.live)
 mireHooks(wound, slowUnit, creditKills);
 mireSpawner((game, h, type, n, x, z, bh) => spawnCreature(game, h, type, n, x, z, h.wave, null, bh, true));
+// the Worm (2026-12-19, mireWorm.js): on a boss wave part of the Mire fuses into a tar worm that leaps, splashes and burrows
+import { WORM_TYPE, wormAt, wormHooks, wormMass, wormPlan, wormStep, wormWire, wormsLeft } from './mireWorm.js';
+wormHooks((game, h, type, n, x, z, bh) => spawnCreature(game, h, type, n, x, z, h.wave, null, bh, true), wound, (game, h, owner) => creditWorm(game, h, owner));
 const MIRE_CHUNK = 250;              // a Mire wave's roster entries (creatures each): groups and the burrowing share split on them
 export const SPAWN_CLEAR = 14;      // world units: no wave spawns this close to a player building or ground unit
 const LANE_HIVE_R = 9;              // lane maps: a lane's hives grow within this of its spawn
@@ -100,6 +103,7 @@ export function setupHorde(game, options = {}) {
     fields: { soft: null, hard: null, softAt: -1, hardAt: -1, flank: null, flankAt: -1, q: [], jKind: '', jN: 0, jWant: 0, jSettled: 0, jDir: null, jFW: null, jWANT: null, jDanger: null, jHT: null, jHK: null },
     // the Mire (mire.js): legacy = the old creature roster; the wave's health, damage and pace multipliers for the field
     legacy, mHp: 1, mDmg: 1, mSpeed: 1,
+    worms: [], wormSeq: 0,   // the Worm (mireWorm.js)
   };
   const h = game.horde;
   defendedCentre(game, h);
@@ -295,7 +299,7 @@ export function restoreHorde(game, data) {
   // a version-1 save (0.7.0): survival on veteran (missing keys are appended)
   const defaults = { mode: 'survival', diff: 'veteran', outbreak: null, waveLimit: 0, clockAt: 0, squad: 1, teams: [0], spite: {}, killsAt: {}, lostAt: 0,
     regrow: 0, heart: 0, heartStage: 0, heartPrev: 0, final: 0, receding: [], outcome: null, lanes: [], next: [], cur: [], cx: 0, cz: 0,
-    blaze: [], blazeVer: 0, broods: [], slowed: [], legacy: false, mHp: 1, mDmg: 1, mSpeed: 1 };
+    blaze: [], blazeVer: 0, broods: [], slowed: [], legacy: false, mHp: 1, mDmg: 1, mSpeed: 1, worms: [], wormSeq: 0 };
   for (const [k, v] of Object.entries(defaults)) if (!(k in h)) h[k] = v;
   // the save bug (REQUESTS.md, 2026-12-12): the version and The Blight's civ index must survive any save, also one that
   // lost them (written by an older build, or by a tool that copied the state without them): the civ is the one flagged
@@ -318,7 +322,7 @@ function rebuildTransient(game) {
   h.wire = null; h.wireTick = -1; h.wireEcon = false;
   h.packs = 0; if (!Array.isArray(h.slowNow)) h.slowNow = []; h.fb = null;
   h.fireT = null; h.fireN = 0; h.fireKey = -1; h.wireT = null; h.wireAt = null; h.wireVer = -1; h.wireSize = -1;
-  for (const u of game.units.values()) if (u.owner === h.civ && u.hp > 0 && u.type !== MIRE_TYPE) h.live.set(u.id, u);   // knots: mire.js
+  for (const u of game.units.values()) if (u.owner === h.civ && u.hp > 0 && u.type !== MIRE_TYPE && u.type !== WORM_TYPE) h.live.set(u.id, u);   // knots: mire.js; worms: mireWorm.js
   h.m = null;
   if (isMire(h)) mireState(h);
   recount(h);
@@ -345,6 +349,7 @@ export function hordeStep(game) {
   wireStep(game, h);
   creaturesTick(game, h, time);   // flow fields and every creature (hordeCreatures.js)
   if (isMire(h)) mireStep(game, h);   // the Mire: the density field moves, piles, strikes; its knots follow (mire.js)
+  if (isMire(h)) wormStep(game, h);   // the Worm: gathers, leaps, splashes, burrows (mireWorm.js)
   packOps(game, h);               // splits, climbs (hordePacks.js), after the loop over the creatures
   slowedStep(game, h);
   recount(h);
@@ -495,7 +500,7 @@ function phaseStep(game, h, time) {
   let left = 0;
   for (const g of h.groups) left += rosterBodies(g.units);
   for (const u of h.live.values()) if (u.hp > 0 && u.wave === h.wave && !isNest(u.type)) left += u.n;
-  if (isMire(h)) left += Math.round(mireTotal(h));   // the Mire: everything alive in the field belongs to this wave
+  if (isMire(h)) left += Math.round(mireTotal(h)) + wormsLeft(h);   // the Mire: everything alive in the field belongs to this wave (and its worms)
   // The Tide has no time limit, but a straggler wedged somewhere (a Colossus against a cliff) must not hold the win
   // hostage: past 1.5 normal limits with at most a handful left (3, or 3 % of the wave), it counts as held
   const tideHeld = h.waveLimit >= NO_LIMIT && left > 0 && left <= Math.max(3, Math.ceil(h.waveTotal * .03))
@@ -550,11 +555,15 @@ function startWave(game, h, time) {
       const s = src[(start + (g % lanes)) % src.length];
       groups.push({ at: r2(time + window * g / count), kind: s.hive ? 'hive' : 'edge', hive: s.hive || 0, x: s.x, z: s.z, lane: g % lanes, ln: s.ln ?? -1, team: front.team, units: roster.slice(g * size, (g + 1) * size) });
     }
-    const bosses = mire ? 0 : Math.round((bossCount(h.wave) + (tide ? BLIGHT_MODES.holdout.tideBosses : 0)) * (front.share < 1 ? Math.max(.5, front.share) : 1));
+    const bosses = Math.round((bossCount(h.wave) + (tide ? BLIGHT_MODES.holdout.tideBosses : 0)) * (front.share < 1 ? Math.max(.5, front.share) : 1));
     for (let b = 0; b < bosses; b++) {
       const s = src[(start + b + 1) % src.length];
-      groups.push({ at: r2(time + window * .5 + b * 3), kind: s.hive ? 'hive' : 'edge', hive: s.hive || 0, x: s.x, z: s.z, boss: 1, lane: b % lanes, ln: s.ln ?? -1, team: front.team,
-        units: [['blight_colossus', 1]] });
+      const at = r2(time + window * .5 + b * 3);
+      // the Mire: a worm instead of a Colossus; its mass pours out with the wave and it gathers there (mireWorm.js)
+      const n0 = mire ? h.worms.length : 0;
+      if (mire) { wormPlan(game, h, [{ x: s.x, z: s.z, team: front.team }], at); if (h.worms.length === n0) continue; }
+      groups.push({ at, kind: s.hive ? 'hive' : 'edge', hive: s.hive || 0, x: s.x, z: s.z, boss: 1, lane: b % lanes, ln: s.ln ?? -1, team: front.team,
+        units: mire ? [[MIRE_TYPE, wormMass()]] : [['blight_colossus', 1]], ...(mire && { worm: h.worms[n0].id }) });
     }
     if (burrow.length) {
       const p = burrowPoint(game, h, front.team);
@@ -573,8 +582,8 @@ function startWave(game, h, time) {
   const where = h.lanes.length ? laneNames(h, h.cur) : direction(game, sources);
   const bosses = groups.filter((g) => g.boss).length;
   const head = tide ? 'The Tide' : h.final ? `Wave ${h.wave} of ${h.final}` : `Wave ${h.wave}`;
-  const surge = mire && bossCount(h.wave) > 0 ? ', a surge' : '';
-  const text = `${head}: ${h.waveTotal.toLocaleString('en-US')} creatures${surge}${bosses ? `, ${bosses === 1 ? 'a Colossus' : `${bosses} Colossi`}` : ''}${where ? h.lanes.length ? ` through ${where}` : ` from the ${where}` : ''}.`;
+  const boss = mire ? (bosses === 1 ? 'The Worm' : `${bosses} Worms`) : bosses === 1 ? 'a Colossus' : `${bosses} Colossi`;
+  const text = `${head}: ${h.waveTotal.toLocaleString('en-US')} creatures${bosses ? `, ${boss}` : ''}${where ? h.lanes.length ? ` through ${where}` : ` from the ${where}` : ''}.`;
   if (h.mode === 'outbreak') {
     for (const c of live) game.notify(c.id, `The Blight is on the move${where ? ` from the ${where}` : ''}.`, { kind: 'warning', level: 'major', title: 'Blight outbreak' });
   } else {
@@ -724,6 +733,7 @@ function spawnGroups(game, h, time) {
     let spawned = 0;
     if (isMire(h)) {
       spawned = pourGroup(game, h, g);
+      if (g.worm && spawned) wormAt(h, g.worm, g.x, g.z);   // the Worm gathers where its mass rose
       if (spawned && !g.poured) { g.poured = 1; const tile = tileAt(g.x, g.z); emit(game, { k: 'horde', o: g.kind === 'burrow' ? 'burrow' : 'spawn', a: tile, b: tile, bx: r3(g.x), bz: r3(g.z), d: rosterBodies(g.units) + spawned }); }
       if (!g.units.length) { h.groups.splice(i, 1); i--; }
       continue;
@@ -767,12 +777,12 @@ function spawnGroups(game, h, time) {
 }
 
 /**
- * A Mire wave (R7): the swarm budget (hordeDefs.wavePoints x the multipliers) in creatures, MIRE.perPoint a point, a
- * surge (x1.35) on the waves that used to bring a Colossus; split into entries of MIRE_CHUNK so the groups, the lanes and
+ * A Mire wave (R7): the swarm budget (hordeDefs.wavePoints x the multipliers) in creatures, MIRE.perPoint a point (the
+ * boss waves bring worms on top: startWave, mireWorm.js); split into entries of MIRE_CHUNK so the groups, the lanes and
  * the burrowing share divide it as they divided packs.
  */
 function mireRoster(h, players, budgetMul) {
-  const n = Math.max(20, Math.round(wavePoints(h.wave, players) * budgetMul * MIRE.perPoint * (bossCount(h.wave) ? 1.35 : 1)));
+  const n = Math.max(20, Math.round(wavePoints(h.wave, players) * budgetMul * MIRE.perPoint));
   const out = [];
   for (let left = n; left > 0; left -= MIRE_CHUNK) out.push([MIRE_TYPE, Math.min(MIRE_CHUNK, left)]);
   return out;
@@ -1086,8 +1096,11 @@ function heartStep(game, h) {
   if (stage > h.heartStage) {
     h.heartStage = stage;
     const ln = h.hives.find((v) => v.id === u.id)?.lane ?? -1;
-    h.groups.push({ at: r2(game.time + 1), kind: 'hive', hive: u.id, x: u.x, z: u.z, boss: 1, lane: 0, ln, team: -1, units: [['blight_colossus', 1]] });
-    for (const c of livePlayers(game)) game.notify(c.id, 'The Heart convulses and tears a Colossus out of itself.', { kind: 'war', level: 'critical', title: 'The Heart bleeds' });
+    const at = r2(game.time + 1), n0 = isMire(h) ? h.worms.length : 0;
+    if (isMire(h)) wormPlan(game, h, [{ x: u.x, z: u.z, team: -1 }], at);
+    if (!isMire(h) || h.worms.length > n0) h.groups.push({ at, kind: 'hive', hive: u.id, x: u.x, z: u.z, boss: 1, lane: 0, ln, team: -1,
+      units: isMire(h) ? [[MIRE_TYPE, wormMass()]] : [['blight_colossus', 1]], ...(isMire(h) && { worm: h.worms[n0].id }) });
+    for (const c of livePlayers(game)) game.notify(c.id, isMire(h) ? 'The Heart convulses and spews out a worm of tar.' : 'The Heart convulses and tears a Colossus out of itself.', { kind: 'war', level: 'critical', title: 'The Heart bleeds' });
   }
 }
 
@@ -1247,7 +1260,7 @@ function wireOf(game, h, econ, full) {
     else cells.set(key, [u.x * u.n, u.z * u.n, u.n, heavy]);
   }
   const mire = isMire(h);
-  if (mire) left += Math.round(mireTotal(h));
+  if (mire) left += Math.round(mireTotal(h)) + wormsLeft(h);
   const threats = mire ? mireThreats(h, []) : [...cells.values()].sort((a, b) => b[2] - a[2] || a[0] - b[0]).slice(0, 10).map((c) => [r2(c[0] / c[2]), r2(c[1] / c[2]), c[2], c[3]]);
   const hives = h.hives.map((v) => { const u = game.units.get(v.id); return [v.id, v.x, v.z, v.r, u ? Math.round(u.hp / u.maxHp * 100) : 0, v.heart ? 1 : 0]; });
   for (const g of h.receding) hives.push([0, r2(TILE_X[g.tile]), r2(TILE_Z[g.tile]), g.r, 0, 2]);
@@ -1262,6 +1275,7 @@ function wireOf(game, h, econ, full) {
   // viewer's own snapshot, which would advance the sequence past the other viewers)
   if (mire && !full) { const mf = mireWire(game, h); if (mf) out.mf = mf; }
   if (mire && econ) out.mfc = mireConstants();
+  if (mire) { const wm = wormWire(game, h); if (wm) out.wm = wm; }   // the worms (mireWorm.js wormWire)
   if (h.mode === 'purge') {
     out.hl = hiveCount(h);
     const u = h.heart ? game.units.get(h.heart) : null;

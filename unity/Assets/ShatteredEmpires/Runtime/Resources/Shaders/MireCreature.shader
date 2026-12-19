@@ -90,10 +90,11 @@ Shader "SE/MireCreature"
                 // a camera-facing quad: x across the view, y up (the silhouette is drawn in the fragment shader)
                 float3 right = UNITY_MATRIX_V[0].xyz;
                 right = normalize(float3(right.x, 0, right.z) + float3(1e-4, 0, 0));
-                float3 up = float3(0, 1, 0);
+                // leaning halfway toward the camera's up, so a steep RTS camera does not see the quad edge-on
+                float3 up = normalize(float3(0, 1, 0) + UNITY_MATRIX_V[1].xyz);
                 positionWS = h.posYaw.xyz + (right * p.x * .85 + up * p.y * 1.25) * scale;
                 normalWS = normalize(float3(UNITY_MATRIX_V[2].x, 0, UNITY_MATRIX_V[2].z) + float3(1e-4, 0, 0));   // toward the camera (view row 2 = -forward)
-                glow = 0; albedo = float3(.03, .028, .03);
+                glow = 0; albedo = float3(.045, .04, .042);
                 return;
             }
             MC_Animate(vid, h, p, n);
@@ -131,6 +132,7 @@ Shader "SE/MireCreature"
             float cover = max(max(step(body, 1), step(head, 1)), max(spines, legs));
             float2 e = uv - float2(fx * len * (.95 * side + .08), .58);
             glow = (step(abs(e.y), .025) * step(abs(abs(e.x) - .05 * (1 - side * .7)), .03)) * (head < 1 ? 1 : 0);
+            glow = max(glow, spines * step(.12, saw) * .7);   // ember between the spines (reads at a distance)
             n = normalize(float3(b.x * .8, b.y, .6));
             return cover;
         }
