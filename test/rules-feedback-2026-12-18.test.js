@@ -78,8 +78,8 @@ test('R30: HIMARS rockets aim at the launch-time point, hurt buildings hard and 
   assert.ok(w.moving < .6 && def.antiBuilding > 1);
   const g = game(), hq = hqOf(g, 1);
   g.units.clear();
-  const mb = g.spawn(g.civs[0], 'missile_battery', { x: hq.x - 8, z: hq.z }, .05);
-  const tank = g.spawn(g.civs[1], 'tank', { x: hq.x - 3, z: hq.z + 3 }, .05);
+  const mb = g.spawn(g.civs[0], 'missile_battery', { x: hq.x - 2, z: hq.z - 8 }, .05);   // open ground north of the HQ (water lies west)
+  const tank = g.spawn(g.civs[1], 'tank', { x: hq.x + 2, z: hq.z - 3 }, .05);
   tank.vx = .8; tank.vz = 0;
   bombard(g, mb, { x: tank.x, z: tank.z });
   const round = [...g.projectiles.values()].find((p) => p.shooter === mb.id);
