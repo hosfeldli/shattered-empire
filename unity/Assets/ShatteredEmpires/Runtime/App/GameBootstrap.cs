@@ -883,6 +883,7 @@ namespace SE.Runtime.App
             fx.SetWildfire(session.Battlefield?.Burning, session.BattlefieldRevision, world.Grid);   // R1: the burning front (EffectsRenderer.Wildfire)
             Mark(1, ref tq);
             var camMap = rts.MapPosition;
+            if (world.Ready) SE.Runtime.Rendering.ViewPriority.Begin(rts.Cam, rts.Focus, rts.Distance, world.Grid.Period, world.Grid.Wrap, dt);   // R37/R41: build what the view will show first
             long ts = Stopwatch.GetTimestamp();
             terrain.Update(camMap);
             stallTerrain = Ms(ts); ts = Stopwatch.GetTimestamp();

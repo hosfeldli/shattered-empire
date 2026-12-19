@@ -232,6 +232,9 @@ namespace SE.Runtime.Battlefields
 
         /// <summary>Main-thread milliseconds per frame for rebuilding changed trench nodes and battlefield tiles (at least one item each frame).</summary>
         public static double BudgetMs = 1.5;
+        /// <summary>R37/R41: the trench works' own share (node rebuilds and group joins), so a line never waits behind the
+        /// battlefield tiles; the tiles keep at least half of <see cref="BudgetMs"/> after it.</summary>
+        public static double TrenchBudgetMs = 1.0;
 
         readonly Dictionary<int, Cell> cells = new Dictionary<int, Cell>();
         readonly List<int> pendingCells = new List<int>();
@@ -295,11 +298,11 @@ namespace SE.Runtime.Battlefields
             trenchRev = trenchRevision; bfRev = bfRevision; geoRev = world.GeometryRevision; structRev = structureRevision; roadRev = roads;
             if (keyTrenches) { keyTrenches = false; Rebuilds++; Works.Build(trenches); }
             long w1 = System.Diagnostics.Stopwatch.GetTimestamp();
-            Works.Pump(BudgetMs * .5);
+            Works.Pump(TrenchBudgetMs);
             long w2 = System.Diagnostics.Stopwatch.GetTimestamp();
             PartMs[0] += (w2 - w0) * msPerTick;
             if (scanCells) { scanCells = false; Rebuilds++; long s0 = System.Diagnostics.Stopwatch.GetTimestamp(); ScanCells(bf); LastScanMs = (System.Diagnostics.Stopwatch.GetTimestamp() - s0) * msPerTick; }
-            double left = BudgetMs - (w2 - w1) * msPerTick;
+            double left = math.max(BudgetMs * .5, BudgetMs - (w2 - w1) * msPerTick);
             PumpCells(w2 + (long)(math.max(0, left) / msPerTick));
             long w3 = System.Diagnostics.Stopwatch.GetTimestamp();
             PartMs[1] += (w3 - w2) * msPerTick;
@@ -395,8 +398,36 @@ namespace SE.Runtime.Battlefields
             return h;
         }
 
+        double[] cellRank = new double[0];
+        int[] cellRankIds = new int[0];
+        int cellsSortedCount = -1, cellsSortedFrame;
+
+        /// <summary>
+        /// R37/R41: the queue is taken from its end, so it is kept sorted with the most urgent tile last: inside the view
+        /// grown by the prefetch margin, nearest the led focus (Rendering.ViewPriority). Re-sorted when it grew or shrank by
+        /// other means than this pump, and every 15 frames while the view moves.
+        /// </summary>
+        void SortPendingCells()
+        {
+            int n = pendingCells.Count;
+            if (n < 2 || !ViewPriority.Valid) return;
+            if (n == cellsSortedCount && Time.frameCount - cellsSortedFrame < 15) return;
+            if (cellRank.Length < n) { cellRank = new double[n * 2]; cellRankIds = new int[n * 2]; }
+            var g = world.Grid;
+            for (int k = 0; k < n; k++)
+            {
+                int tile = pendingCells[k];
+                cellRank[k] = -ViewPriority.Rank(g.CenterX(tile), g.CenterZ(tile), .9f);   // descending: best last
+                cellRankIds[k] = tile;
+            }
+            Array.Sort(cellRank, cellRankIds, 0, n);
+            for (int k = 0; k < n; k++) pendingCells[k] = cellRankIds[k];
+            cellsSortedFrame = Time.frameCount;
+        }
+
         void PumpCells(long until)
         {
+            SortPendingCells();
             int done = 0;
             while (pendingCells.Count > 0 && (done == 0 || System.Diagnostics.Stopwatch.GetTimestamp() < until))
             {
@@ -409,6 +440,7 @@ namespace SE.Runtime.Battlefields
                 done++; CellsBuilt++;
                 assemble = true;
             }
+            cellsSortedCount = pendingCells.Count;
         }
 
         /// <summary>Places one tile's no-man's-land dressing and wrecks into its own arrays.</summary>

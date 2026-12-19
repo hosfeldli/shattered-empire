@@ -43,6 +43,14 @@ namespace SE.Runtime.Cities
             public Mesh Streets;
             public InstanceBatch StreetBatch;
             public readonly List<AnimatedFlag> Flags = new List<AnimatedFlag>();
+            /// <summary>R37/R41 (CityRenderer.Patches.cs): per building composed here, the visual key it was drawn with and
+            /// its instance ranges (Spans[SpanAt[id].x ..+ SpanAt[id].y] = batch, from, to), the buildings whose ranges a patch
+            /// has hidden, and the cell's roads when composed.</summary>
+            public readonly Dictionary<int, long> Keys = new Dictionary<int, long>();
+            public readonly Dictionary<int, int2> SpanAt = new Dictionary<int, int2>();
+            public readonly List<int3> Spans = new List<int3>();
+            public readonly HashSet<int> Hidden = new HashSet<int>();
+            public long RoadHash;
         }
 
         readonly WorldModel world;
@@ -108,7 +116,7 @@ namespace SE.Runtime.Cities
         /// <summary>Tiles that hold a building, a road or a developed district (no trees there).</summary>
         public bool IsBlocked(int tile) => (tile < hasBuilding.Length && hasBuilding[tile]) || world.Road[tile] != 0 || world.IsUrban(tile);
 
-        public void Update(Vector3 cameraPos, Landscape.TerrainRenderer terrain)
+        void UpdateCells(Vector3 cameraPos, Landscape.TerrainRenderer terrain)
         {
             if (!world.Ready) return;
             if (epoch != world.Epoch)
@@ -155,6 +163,9 @@ namespace SE.Runtime.Cities
             Districts.Update(dirty);
             InvalidateRingDistricts();
             { double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - td0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; DistrictsMs += ms; if (ms > DistrictsMsMax) DistrictsMsMax = ms; }
+            // R37/R41: a cell the view shows with nothing (or stale roads) drawn may drop a routine recompose in flight
+            NoteRoadChanges();
+            PreemptForUrgent();
             // perf pass 2: a compose in progress continues first, within this frame's budget (CityRenderer.Slicing.cs)
             if (!ResumeComposeJob()) return;
             if (dirty.Count == 0) return;
@@ -170,7 +181,8 @@ namespace SE.Runtime.Cities
             // B5: cached delegates (the lambdas captured the camera and allocated a closure every frame a cell was dirty)
             sortCamera = cameraPos; sortPeriod = period;
             cellOrder ??= CellOrder;
-            scratch.Sort(cellOrder);
+            if (ViewPriority.Valid) SortCellsByView();   // R37/R41 (CityRenderer.Patches.cs)
+            else scratch.Sort(cellOrder);
             // A base compound costs 15-170 ms to compose (road network and presentation), and every shell
             // landing in its cell re-dirties it: base cells recompose at most once per BaseRecomposeSeconds
             // (they stay dirty meanwhile), so a battle at a base is not a stream of long frames.
@@ -198,7 +210,7 @@ namespace SE.Runtime.Cities
             for (int k = 0; k < n; k++)
             {
                 int c = scratch[k];
-                dirty.Remove(c);
+                dirty.Remove(c); urgent.Remove(c);
                 long composeStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 Compose(c, terrain);
                 if (baseCells.Contains(c))
@@ -233,7 +245,7 @@ namespace SE.Runtime.Cities
             int ba = baseCells.Contains(a) ? 1 : 0, bb = baseCells.Contains(b) ? 1 : 0;
             return ba != bb ? ba.CompareTo(bb) : CellDistance(a, sortCamera, sortPeriod).CompareTo(CellDistance(b, sortCamera, sortPeriod));
         }
-        bool HeldBase(int c) => baseCells.Contains(c) && baseComposedOnce.Contains(c);
+        bool HeldBase(int c) => baseCells.Contains(c) && baseComposedOnce.Contains(c) && !urgent.Contains(c);
 
         float CellDistance(int c, Vector3 cam, float period)
         {
@@ -1985,6 +1997,7 @@ namespace SE.Runtime.Cities
                 cell.StreetBatch?.DrawImages(images);
             }
             DrawGhost(images);
+            DrawPatches(images);   // R37/R41: buildings changed since their cell was composed (CityRenderer.Patches.cs)
             activityBoxes?.DrawImages(images);
             activityRotors?.DrawImages(images); activityDishes?.DrawImages(images);
             DrawTurrets(images);
@@ -2002,6 +2015,7 @@ namespace SE.Runtime.Cities
         {
             foreach (var c in cells.Values) DisposeCell(c);
             if (ghost != null) DisposeCell(ghost);
+            DisposePatches();
             cells.Clear();
             DisposeRegions();
             DisposeBackCells();

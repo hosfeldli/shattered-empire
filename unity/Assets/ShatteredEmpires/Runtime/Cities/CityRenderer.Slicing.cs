@@ -86,7 +86,7 @@ namespace SE.Runtime.Cities
         bool ResumeComposeJob()
         {
             long now = System.Diagnostics.Stopwatch.GetTimestamp();
-            frameDeadline = now + (long)(SliceBudgetMs * System.Diagnostics.Stopwatch.Frequency / 1000.0);
+            frameDeadline = now + (long)(FrameSliceMs * System.Diagnostics.Stopwatch.Frequency / 1000.0);
             if (composeJob == null) return true;
             if (PerfFlags.LegacyCompose) { sliceActive = false; Drain(); return true; }
             BeginSlice(now, frameDeadline);
@@ -125,7 +125,7 @@ namespace SE.Runtime.Cities
         void ScheduleSliced(int n, Landscape.TerrainRenderer terrain, float clock, long frameStart)
         {
             // one budget per frame, shared with the job resumed at the start of Update
-            long deadline = frameDeadline != 0 ? frameDeadline : frameStart + (long)(SliceBudgetMs * System.Diagnostics.Stopwatch.Frequency / 1000.0);
+            long deadline = frameDeadline != 0 ? frameDeadline : frameStart + (long)(FrameSliceMs * System.Diagnostics.Stopwatch.Frequency / 1000.0);
             for (int k = 0; k < n; k++)
             {
                 if (System.Diagnostics.Stopwatch.GetTimestamp() > deadline) break;
@@ -135,7 +135,8 @@ namespace SE.Runtime.Cities
                 // coupled base cells go together (see the legacy loop): all of them leave the dirty set now
                 if (baseCells.Contains(c))
                     while (k + 1 < n && baseCells.Contains(scratch[k + 1])) jobCells.Add(scratch[++k]);
-                foreach (int id in jobCells) dirty.Remove(id);
+                NoteJob(c);   // R37/R41: what the job draws (preemption and the catch-up budget, CityRenderer.Patches.cs)
+                foreach (int id in jobCells) { dirty.Remove(id); urgent.Remove(id); }
                 composeJob = ComposeJob(new List<int>(jobCells), terrain, clock);
                 jobPriorMs = 0; jobFrames = 1;
                 BeginSlice(System.Diagnostics.Stopwatch.GetTimestamp(), deadline);
@@ -179,6 +180,7 @@ namespace SE.Runtime.Cities
             var cell = sliced ? GetBackCell(cellId) : GetCell(cellId);
             current = cell;
             cell.Flags.Clear();
+            BeginCellRecord(cell, cellId);   // R37/R41: building keys and instance ranges (CityRenderer.Patches.cs)
             foreach (var b in cell.Batches) b.Clear();
             BeginStreetMesh();
             // perf pass 2 (GC): a sliced compose draws its quads into a pooled set of layer lists, not fresh ones
@@ -234,7 +236,9 @@ namespace SE.Runtime.Cities
                 if (b.Tile >= 0 && b.Tile < g.N && world.ChunkOf(b.Tile) == cellId && world.Known[b.Tile] != 0) buildings.Add(b);
             foreach (var b in buildings)
             {
+                int spanBatches = SpanBegin(cell);
                 ComposeBuilding(b);
+                SpanEnd(cell, b, spanBatches);
                 if (b.Done && !ActionRts && !Showcase) DistrictLinks(b.Tile);
                 if (ComposeOverBudget) yield return false;
             }
@@ -250,6 +254,7 @@ namespace SE.Runtime.Cities
             cell.Bounds = bounds;
             foreach (var batch in cell.Batches) { batch.Bounds = bounds; batch.MarkDirty(); }
             if (sliced) PresentBackCell(cellId);
+            patchScan = true;   // R37/R41: patches of this cell's buildings are reconciled with what it now draws
         }
 
         /// <summary>The cell's street mesh: the draped quads walked in slices, then one mesh build.</summary>
