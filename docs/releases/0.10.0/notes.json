@@ -59,7 +59,13 @@
       "The Blight is now the Mire: a tide of tar creatures that flows over the map like a liquid, piles against what blocks it, climbs walls and buildings, floods trenches and swallows vehicles. Tens of thousands at once.",
       "Where enough of them gather they fuse into one heaving black slick with ember cracks; at the edges and in thin streams you see each creature: hunched, four clawed limbs, spines along its back.",
       "Artillery and bombs blow holes in the Mire and throw bodies through the air; fire burns it back and it will not cross burning ground. Wire, hedgehogs and sandbags slow it; bridges become chokepoints.",
-      "Every fifth wave is now a surge, a third larger, instead of a Colossus. All Blight modes, difficulties and waves remain."
+      "Every fifth wave is now a surge, a third larger, instead of a Colossus. All Blight modes, difficulties and waves remain.",
+      "Defences, base buildings and other structures now appear the moment they are built or come into view, also in",
+      "large 8-player matches. Changed buildings swap to their new look at once instead of waiting for the area to rebuild.",
+      "Trench lines no longer show as bare dark scars: their banks, sandbags and timber are built first where you are",
+      "looking, even under heavy shelling.",
+      "Roads, terrain and battlefield wrecks now load in the direction you are looking and panning first, so moving the",
+      "camera across the map no longer reveals half-built areas."
      ]
     }
    ]
