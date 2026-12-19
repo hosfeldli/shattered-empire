@@ -66,6 +66,21 @@ Items in order: G1, G2, R36, R40, R27, R3, R53, R48.
   men stand still, then take a few steps and stop; nobody glides. Marching and charging squads look as before; prone
   crawling still works; the operational-zoom figures behave the same way.
 
+## R27: the minimap turns with the camera (done)
+- `Runtime/UI/Minimap.cs`: every map layer (terrain images, storms, dots, marks, including the Blight overlay drawn through
+  `MapToPanel`) now sits on one `rotor` element inside the clip. Each tick the camera's heading is read from the footprint
+  the minimap already gets (`ViewCorners`: far-edge midpoint minus near-edge midpoint), and the rotor is turned by
+  `-turn` about the disc centre (`style.rotate`, only when the angle changes). No GameBootstrap change was needed.
+- North marker: the bezel's north tick moves round the rim to wherever north is (it is drawn brighter while rotation is
+  on), and an "N" label sits just inside the rim at north (one UI element, moved by `translate`).
+- Clicks: `ToMap` turns the clip-local point back by `+turn` before projecting, so left-click/drag (camera jump),
+  right-click (orders), Alt+click (pings) all land where the map shows.
+- Setting: `Minimap.RotateWithCamera` (PlayerPrefs `se.minimap.rotate`, default on), a "Rotate with camera" switch in the
+  minimap filter panel (`Hud.Navigation.cs`, one row plus the tooltip). Off keeps north up and hides the "N".
+- Verify (Play Mode): rotate the camera (Q/E or middle drag): the map turns so the view's forward is up, the footprint
+  trapezoid stays upright, the N and tick track north. Click a spot on the turned map: the camera jumps there; right-click
+  orders go there; turn the switch off: north up again. Check the Z local/close views and a wrapping map.
+
 ## Release notes
 ### Fixes
 - Rivers and streams no longer break into a dotted white line when you zoom out; they stay one continuous line at every zoom.
@@ -73,3 +88,5 @@ Items in order: G1, G2, R36, R40, R27, R3, R53, R48.
 ### Visuals
 - Idle soldiers no longer glide over the ground: a man stands still, and when he needs to shift his spot he walks there and stops.
 - The open sea no longer shows a repeating wave pattern: swells bend, rise and calm in patches across the water.
+### Interface
+- The minimap now turns with your camera, so what is ahead of you is always up. An N on the rim shows north. Turn it off with "Rotate with camera" in the minimap filters.

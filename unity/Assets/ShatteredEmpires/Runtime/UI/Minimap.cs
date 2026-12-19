@@ -20,6 +20,9 @@ namespace SE.Runtime.UI
     /// the camera (2.25 times closer), a close view (4.5 times) and back to the whole map. Left-click or drag moves the camera; right-click
     /// orders the selection there (<see cref="OrderAt"/>). Nothing here allocates per frame, and the dot and
     /// mark meshes are regenerated only when their content changes.
+    /// R27 (2026-12-18): the map turns with the camera (the view's forward direction is up), all layers together on one
+    /// rotated element (<c>rotor</c>); the bezel's north tick and an "N" follow north round the rim, and clicks are turned
+    /// back before they become map points. <see cref="RotateWithCamera"/> (the filter panel's switch) keeps north up.
     /// </summary>
     public sealed class Minimap : VisualElement
     {
@@ -30,7 +33,10 @@ namespace SE.Runtime.UI
         const int MaxPings = 8;
 
         readonly ClientSession session;
-        readonly VisualElement clip, storms, dots, marks, bezel;
+        readonly VisualElement clip, rotor, storms, dots, marks, bezel;
+        readonly Label northLabel;
+        // R27: the map's turn (radians, clockwise from north-up: the camera's heading on the map); 0 with north up
+        float turn, turnShown = float.NaN;
         readonly Image[] terrain = new Image[3];
         Texture2D tex;
         Color32[] px;
@@ -152,6 +158,18 @@ namespace SE.Runtime.UI
             PlayerPrefs.Save();
             drawAt = 0f;   // the 2 Hz re-bake runs on the next tick
         }
+        /// <summary>R27: the minimap turns with the camera (the view's forward is up); off keeps north up. Saved per player.</summary>
+        public static bool RotateWithCamera = PlayerPrefs.GetInt("se.minimap.rotate", 1) != 0;
+
+        /// <summary>Applies the rotation switch: saves it; the next tick turns the map (or back to north up).</summary>
+        public void SetRotate(bool on)
+        {
+            RotateWithCamera = on;
+            turnShown = float.NaN;   // re-place the north mark and repaint the bezel on the next tick
+            PlayerPrefs.SetInt("se.minimap.rotate", on ? 1 : 0);
+            PlayerPrefs.Save();
+        }
+
         /// <summary>One of our units or buildings started taking damage at map (x, z) (at most every 2.5 s; also pinged).</summary>
         public Action<float, float> UnderAttack;
 
@@ -230,6 +248,10 @@ namespace SE.Runtime.UI
             clip.style.width = Inner; clip.style.height = Inner;
             clip.style.overflow = Overflow.Hidden;
             Add(clip);
+            // R27: every map layer sits on one element turned about the disc's centre
+            rotor = Layer("se-minimap__rotor");
+            rotor.usageHints = UsageHints.DynamicTransform;
+            clip.Add(rotor);
             for (int k = 0; k < terrain.Length; k++)
             {
                 var img = new Image { scaleMode = ScaleMode.StretchToFill, pickingMode = PickingMode.Ignore };
@@ -239,20 +261,34 @@ namespace SE.Runtime.UI
                 img.usageHints = UsageHints.DynamicTransform;
                 img.style.display = DisplayStyle.None;
                 terrain[k] = img;
-                clip.Add(img);
+                rotor.Add(img);
             }
             storms = Layer("se-minimap__storms");
             storms.generateVisualContent += DrawStorms;
-            clip.Add(storms);
+            rotor.Add(storms);
             dots = Layer("se-minimap__dots");
             dots.generateVisualContent += DrawDots;
-            clip.Add(dots);
+            rotor.Add(dots);
             marks = Layer("se-minimap__marks");
             marks.generateVisualContent += DrawMarks;
-            clip.Add(marks);
+            rotor.Add(marks);
             bezel = Layer("se-minimap__bezel");
             bezel.generateVisualContent += DrawBezel;
             Add(bezel);
+            // R27: "N" just inside the rim at north, so a turned map always shows which way north is
+            northLabel = new Label("N") { pickingMode = PickingMode.Ignore };
+            northLabel.AddToClassList("se-minimap__north");
+            northLabel.style.position = Position.Absolute;
+            northLabel.style.width = 14; northLabel.style.height = 14;
+            northLabel.style.left = 0; northLabel.style.top = 0;
+            northLabel.style.fontSize = 10;
+            northLabel.style.unityFontStyleAndWeight = FontStyle.Bold;
+            northLabel.style.unityTextAlign = TextAnchor.MiddleCenter;
+            northLabel.style.color = new Color(1f, 236 / 255f, 180 / 255f, .95f);
+            northLabel.style.paddingLeft = 0; northLabel.style.paddingRight = 0; northLabel.style.paddingTop = 0; northLabel.style.paddingBottom = 0;
+            northLabel.style.marginLeft = 0; northLabel.style.marginRight = 0; northLabel.style.marginTop = 0; northLabel.style.marginBottom = 0;
+            northLabel.usageHints = UsageHints.DynamicTransform;
+            Add(northLabel);
 
             RegisterCallback<PointerDownEvent>(OnDown);
             RegisterCallback<PointerMoveEvent>(OnMove);
@@ -291,6 +327,12 @@ namespace SE.Runtime.UI
             x = z = 0;
             var g = grid;
             if (g == null || !session.World.Ready || scale <= 0) return false;
+            if (turn != 0f)
+            {
+                // R27: the map is drawn turned by -turn about the disc's centre; turn the click back by +turn
+                float s = Mathf.Sin(turn), co = Mathf.Cos(turn), vx = c.x - InnerR, vy = c.y - InnerR;
+                c = new Vector2(InnerR + vx * co - vy * s, InnerR + vx * s + vy * co);
+            }
             x = (c.x - mapLeft) / scale;
             z = (c.y - mapTop) / scale;
             if (g.Wrap) x = g.BaseX(x);
@@ -405,6 +447,25 @@ namespace SE.Runtime.UI
                 hasFoot = true;
             }
             if (hasFoot != hadFoot) footMoved = true;
+            // R27: the camera's heading on the map, from the footprint (far edge midpoint minus near edge midpoint; the
+            // near edge is corners 0 and 1, the screen's bottom), in panel terms (x right, y = map z down)
+            if (!RotateWithCamera) turn = 0f;
+            else if (hasFoot)
+            {
+                float fx = (g.DxWrap(foot[0].x, foot[3].x) + g.DxWrap(foot[1].x, foot[2].x)) * .5f;
+                float fz = (foot[3].y - foot[0].y + foot[2].y - foot[1].y) * .5f;
+                if (fx * fx + fz * fz > 1e-6f) turn = Mathf.Atan2(fx, -fz);
+            }
+            if (!(Mathf.Abs(turn - turnShown) < 1e-4f))
+            {
+                turnShown = turn;
+                rotor.style.rotate = new Rotate(new Angle(-turn * Mathf.Rad2Deg, AngleUnit.Degree));
+                // the north mark: north (panel up in the map's own frame) shows at (-sin turn, -cos turn) from the centre
+                float r = InnerR - 2f;
+                northLabel.style.translate = new Translate(Outer * .5f - Mathf.Sin(turn) * r - 7f, Outer * .5f - Mathf.Cos(turn) * r - 7f);
+                northLabel.style.display = turn != 0f || RotateWithCamera ? DisplayStyle.Flex : DisplayStyle.None;
+                bezel.MarkDirtyRepaint();
+            }
             bool rescaled = false;
             if (zoomDirty) { zoomDirty = false; gatherAt = 0; }
             float zdt = zoomTickAt < 0f ? 0f : Mathf.Clamp(time - zoomTickAt, 0f, .1f);
@@ -941,12 +1002,14 @@ namespace SE.Runtime.UI
             p.strokeColor = AccentDim;
             p.lineWidth = 1f;
             p.BeginPath(); p.Arc(centre, InnerR + 0.5f, 0f, 360f); p.ClosePath(); p.Stroke();
-            // north tick
-            p.fillColor = new Color(AccentDim.r, AccentDim.g, AccentDim.b, 0.9f);
+            // north tick (R27: wherever north is on the turned map; straight up when north is up)
+            float s = Mathf.Sin(turn), co = Mathf.Cos(turn);
+            var n = new Vector2(-s, -co); var across = new Vector2(co, -s);
+            p.fillColor = RotateWithCamera ? FootColor : new Color(AccentDim.r, AccentDim.g, AccentDim.b, 0.9f);
             p.BeginPath();
-            p.MoveTo(new Vector2(centre.x, 1.5f));
-            p.LineTo(new Vector2(centre.x + 3.5f, Bezel - 1f));
-            p.LineTo(new Vector2(centre.x - 3.5f, Bezel - 1f));
+            p.MoveTo(centre + n * (Outer * .5f - 1.5f));
+            p.LineTo(centre + n * (Outer * .5f - Bezel + 1f) + across * 3.5f);
+            p.LineTo(centre + n * (Outer * .5f - Bezel + 1f) - across * 3.5f);
             p.ClosePath(); p.Fill();
         }
 
