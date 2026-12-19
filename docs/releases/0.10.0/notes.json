@@ -67,8 +67,8 @@
       "Roads, terrain and battlefield wrecks now load in the direction you are looking and panning first, so moving the",
       "camera across the map no longer reveals half-built areas.",
       "**Visuals**",
-      "New biomes, picked at random for every map (or choose one in the lobby): rocky desert with gravel plains, sand seas and rock outcrops; boreal tundra with dense spruce stands and large fields of snow; and thickly wooded temperate land with patches of autumn gold, orange and red.",
-      "The air now changes with the land: misty valleys and river bottoms, scattered clouds whose shadows drift across the map in fair weather, hazier distances, and light graded by biome, from the high hot desert sun to low cold boreal light and golden autumn afternoons."
+      "New biomes, picked at random for every map (or choose one in the lobby): rocky desert with sand seas and outcrops, boreal tundra with spruce and snowfields, and temperate land with patches of autumn gold, orange and red.",
+      "The air now changes with the land: misty valleys and river bottoms, scattered clouds whose shadows drift across the map in fair weather, and light graded by biome, from hot desert sun to low boreal light and golden autumn afternoons."
      ]
     },
     {
