@@ -40,7 +40,7 @@ namespace SE.Runtime.Cities
         {
             if (recording == null || recording.Count >= 64) return;
             if (lift > .03f || size.y < .05f || math.min(size.x, size.z) < .035f) return;
-            if (part is Part.Glass or Part.Tree or Part.Asphalt or Part.Wire or Part.Car or Part.Truck) return;
+            if (part is Part.Glass or Part.Tree or Part.Shrub or Part.Asphalt or Part.Wire or Part.Car or Part.Truck) return;
             math.sincos(recordYaw, out float sn, out float cs);
             float dx = x - recordX, dz = z - recordZ;
             // inverse of the building frame: world = (lx*cs + lz*sn, -lx*sn + lz*cs)

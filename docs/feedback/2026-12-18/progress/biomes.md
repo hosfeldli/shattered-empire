@@ -127,3 +127,83 @@ catalog map (biome from the seed) and Fjordmark (boreal). Tests: `test/match-set
 - New biomes, picked at random for every map (or choose one in the lobby): rocky desert with gravel plains, sand seas and rock outcrops; boreal tundra with dense spruce stands and large fields of snow; and thickly wooded temperate land with patches of autumn gold, orange and red.
 - The air now changes with the land: misty valleys and river bottoms, scattered clouds whose shadows drift across the map in fair weather, hazier distances, and light graded by biome, from the high hot desert sun to low cold boreal light and golden autumn afternoons.
 - Forests are about twice as dense, grow in clumps with glades between them and thin out at their edges, so woods read as real stands instead of scattered trees.
+
+## Decisions (2026-12-19): the bush, denser world-gen, and the GPU budget
+User: "Also fix the bush that's in-game, it looks bad and make sure world-gen is more dense." Clarified: "a plant that has 4
+different branches coming from the ground with leaves at the end of the branches". Lead: the denser world must not add net
+GPU cost (bench regressed 87.7 -> 55.1 FPS at zoom 40 after this pass).
+
+### The bush (done)
+- The plant the user meant is `VegetationMeshes.Understory()` ("Fern and woodland understory": six bare stalks from one
+  point, three flat cards at each tip), drawn by every terrain chunk in woods, groves and forest edges. The round green
+  lumps by the ruins were a second offender: the ellipsoid bushes baked into `TownYard_A` (build_town.py) and the base
+  greenery's squashed broadleaf (`DecorGreenery`).
+- New `tools/blender/build_shrubs.py` (headless, pure SEM1 writer + optional before/after preview render): a low irregular
+  multi-lobed mound of crossed leaf-cluster cards on the FoliageAtlas twig over a few short woody stems, crown-style normals
+  and baked occlusion. Variants: `Shrub` (temperate/autumn), `ShrubDry` (desert scrub, needle sprigs on wiry stems),
+  `ShrubSnow` (dark green leaves in the vertex colour, snow on the upper leaves; drawn with a near-white instance colour).
+  Triangles: Shrub 124 / Lo 30 / _lod2 6; ShrubDry 156 / 24 / 6; ShrubSnow 114 / 24 / 6 (old understory ~72, no LODs).
+  Models in `Runtime/Resources/Models/Shrub*.bytes` (+ new .meta files).
+- `TerrainRenderer`: the Understory batch draws the shrub for the map's look (desert -> dry, boreal winter -> snow, else
+  broadleaf), TreeFoliage material, GPU-culled with LODs at eye 10 / 26 and `MaxDistance` = `ShrubDistance` 60 (was drawn to
+  65 with no LOD), no shadows; rebuilt when the look changes (`Chunk.ShrubKind`). Pending array 6 -> 14 per hex.
+- `ChunkMeshJob`: understory instances rescaled to the new mesh (3-6 m bushes) with `ShrubColor` (season, biome, autumn
+  patches, dense shade); the fire lane's regrowth "scrub" (a squashed broadleaf in TreesA) is the shrub now (Understory).
+- Towns: `TownYard_A` rebuilt without the ellipsoid bushes (`YARD_SHRUBS = False`, rnd draws kept so the clutter stays put);
+  `HistoricalBlock` instances three `Part.Shrub` at those spots. New `Part.Shrub` (before `Count`, mesh appended after the
+  bridge kit, TreeFoliage, no footprint); `DecorGreenery` shrubs use it. `MeshKit.Shrub` = the Blender shrub.
+- Preview: `D:/Projects/se_scratch/shots/bush/bush_before_after.png` (left to right: the old four/six-stalk understory, the
+  old yard blob, then Shrub summer, Shrub autumn, ShrubDry, ShrubSnow; second row Lo, _lod2, ShrubDryLo, ShrubSnowLo).
+  Blender preview shading only approximates InstancedLit (`.72 + leaf * 1.15`).
+
+### Denser world-gen (done)
+- Server: `BIOME_CLIMATE[*].wood` = moisture added inside **woodland patches** (sector-space fbm in `procMaps`, so every seat
+  gets the same woods; `world.finishTerrain` for sketch maps): temperate .065, autumn .045, boreal .05, arid .035 (moist
+  -.14 -> -.15 so the sand seas stay), wetland .04, highland .05. Start, expansion and centre aprons clamp moisture after the
+  patches (unchanged), so bases and the planned lanes stay open; dense cores keep their lane grid and connectivity guarantee.
+- Probe (no wrap, 4 seats, seeds 11 / 1234 / 777, explicit biome, share of land hexes), before -> after:
+
+  | size | biome | forest | dense core | grass | plains | desert | tundra |
+  |---|---|---|---|---|---|---|---|
+  | 152 | temperate | 13.1 -> 20.0 | 2.5 -> 3.8 | 72.9 -> 67.2 | 9.6 -> 8.4 | 0 | 0 |
+  | 152 | autumn | 23.5 -> 30.1 | 5.0 -> 6.6 | 64.6 -> 57.9 | 7.5 -> 7.4 | 0 | 0.1 |
+  | 152 | boreal | 22.5 -> 28.9 | 4.6 -> 5.8 | 60.8 -> 54.3 | 7.5 -> 7.5 | 0 | 4.9 -> 4.8 |
+  | 152 | arid | 1.9 -> 2.0 | 0 -> 0 | 14.7 -> 15.4 | 65.7 -> 65.2 | 12.8 -> 12.5 | 0 |
+  | 104 | temperate | 16.9 -> 22.4 | 1.9 -> 2.9 | 63.2 -> 58.3 | 12.7 -> 12.1 | 0 | 0 |
+  | 104 | autumn | 23.8 -> 28.8 | 3.5 -> 4.4 | 57.5 -> 52.3 | 11.4 -> 11.5 | 0 | 0.2 |
+  | 104 | boreal | 22.7 -> 27.8 | 2.6 -> 3.5 | 50.4 -> 45.4 | 11.5 -> 11.5 | 0 | 8.5 -> 8.2 |
+  | 104 | arid | 4.9 -> 4.8 | 0.3 -> 0.3 | 23.7 -> 25.1 | 57.0 -> 55.3 | 8.6 -> 8.9 | 0 |
+  Open (grass + plains) stays 55-81 % everywhere. (A first try at wood .13/.12 gave temperate 31 %, autumn 42 %: too closed.)
+  Blight: `test/horde-mode.test.js` "the wave closes in" now measures over 130 ticks (was 50): on seed 7 (104, autumn) the
+  forest share went 41 -> 49 % and the first wave starts in woods, where the Mire flows at .6 pace (mire.js PACE_OF). The desert is filled by client scrub and rocks, not woods.
+- Client (`ChunkMeshJob.PlaceShrubs`): scattered shrubs on open ground in thickets (broad noise), shrubby wood edges, many dry
+  scrub bushes in the rocky desert (plains 1.7, grass 1.9, sand 1.1, fells 1.3 per hex before the thicket factor), tundra
+  shrubs on boreal maps, regrowth scrub on felled/burnt ground; **hedgerows**: 4 shrubs along hex edges where a field boundary
+  (wobbled 7 x 6 unit grid) or a road/town (blocked neighbour in the chunk) runs, on grass/plains (none in the desert, half on
+  boreal), each field edge once, 30 % with a hedge tree (TreesA, sticky scar bits 30/31, so felled hedge trees stay felled).
+  Ground cover: grass tufts 48 -> 56 (grass/plains), 30 -> 36 (forest/marsh), 18 -> 24 (hills), 0 -> 18 (desert sand, tundra);
+  stray boulders in temperate/autumn fields (.14/hex) and woods (.10/hex). All scenery: nothing on blocked tiles, river
+  margins, craters or trench works; no server meaning.
+
+### GPU budget (funded, not added)
+- Tree LOD bands tightened: `TreeLoDistance` 18 -> 13, `TreeFarDistance` 55 -> 36 (GPU per-instance bands follow), tree
+  shadow band 45 -> 36. At zoom 40 forests now draw the 6-8 triangle cross-card _lod2 instead of the 110-274 triangle Lo.
+- Trees per forest hex trimmed: 11-17 -> 9.5-14.5, dense 20-24 -> 17-21 (more forest hexes, fewer trees in each).
+- R2's clear-weather cloud deck (`_SE_Clouds.w` floor, StormSky over most of the view): **Ultra only** now.
+- Shrubs: no shadows, GPU LODs, culled past 60 (the old understory drew full mesh to 65).
+- Estimated per 16 x 16 chunk (counts from the job's formulas; the lead should measure `TreeInstancesDrawn` and triangles):
+  - all-forest chunk: trees ~3,070 -> ~2,610 (-15 %); understory/shrubs ~490 -> ~560. Triangles at close zoom (all trees in
+    the hi band, ~708 avg): ~2.17M -> ~1.85M trees + shrubs ~35k -> ~69k (hi). In the 13-36 band trees ~274/110 -> same;
+    past 36 (was 55) 6-8 triangles: at zoom 40 a forest chunk drops from ~0.6M to ~20k triangles.
+  - open temperate chunk: trees ~256 -> ~280 (hedge trees); shrubs ~70 -> ~560; grass tufts ~12k -> ~14k (drawn to 28 only).
+  - map-wide: forest hexes +53 % temperate, +28 % autumn/boreal (152 map), so tree instances rise ~+30 % temperate and ~+10 %
+    autumn/boreal before LODs (the per-hex trim takes ~15 % back); the LOD tightening cuts drawn triangles at zoom >= 36 by an order of magnitude.
+- Verify: massive live bench at zoom 40 and 8k stress at close zoom vs the 55.1 / 36.9 FPS runs; `TreeInstancesDrawn`,
+  `TreeShadowInstances`; look for an LOD pop at 13/36 (raise to 15/42 if the switch is visible).
+
+### Release notes (Decisions 2026-12-19)
+**Visuals**
+- The spindly four-stalk woodland plant is gone: bushes are now full, leafy shrubs with woody stems, in dusty scrub form in the desert and laden with snow in boreal winters. Town gardens and base greenery use them too.
+- Maps are fuller: more woods and copses on every biome except the desert, hedgerows and tree lines along fields and roads, thickets of shrubs, more grass and undergrowth, and stray boulders. The desert gets dry scrub instead of bare ground.
+**Fixes**
+- Distant forests switch to their light far detail sooner, and the fair-weather cloud deck is now Ultra-only, so the denser world costs no more frame time than before.

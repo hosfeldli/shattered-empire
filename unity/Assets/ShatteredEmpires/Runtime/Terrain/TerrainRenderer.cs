@@ -25,6 +25,7 @@ namespace SE.Runtime.Landscape
             public InstanceBatch TreesA, TreesB, Grass, Understory;
             public InstanceBatch TreesC, TreesD;   // oak, poplar (art round 2; empty when not authored)
             public InstanceBatch Rocks;            // R13: boulders and outcrops (VegetationMeshes.Boulder)
+            public int ShrubKind = -1;             // 2026-12-19: which shrub the Understory batch draws (ShrubMeshes)
         }
 
         sealed class Pending
@@ -52,11 +53,11 @@ namespace SE.Runtime.Landscape
         float sortPeriod;
         public byte[] Blocked = new byte[0];   // per tile: towns, buildings and roads keep trees away
         public int MaxJobs = 6;
-        public float LodDistance = 70f, TreeDistance = 110f, TreeShadowDistance = 45f;
+        public float LodDistance = 70f, TreeDistance = 110f, TreeShadowDistance = 36f;   // 2026-12-19 perf: shadow band 45 -> 36
         /// <summary>Tree LOD bands (distance from the camera to the chunk): authored mesh, Blender low LOD, distant silhouette, single-crown speck.</summary>
-        public float TreeLoDistance = 18f, TreeFarDistance = 55f, TreeSpeckDistance = 150f;
+        public float TreeLoDistance = 13f, TreeFarDistance = 36f, TreeSpeckDistance = 150f;   // 2026-12-19 perf (denser world-gen funded here): were 18 / 55
         // GPU LODs of the near band (eye distance; updated each Draw from the bands above): Lo, then the cross-card _lod2
-        readonly float[] treeLodDistances = { 18f, 55f };
+        readonly float[] treeLodDistances = { 13f, 36f };
 
         // Art round 2 species (tools/blender/build_trees.py): oak and poplar, each with Lo and a cross-card _lod2; null when not authored
         static Mesh oak, oakLo, oakFar, poplar, poplarLo, poplarFar;
@@ -90,6 +91,27 @@ namespace SE.Runtime.Landscape
         // R13: the boulder meshes (built on first use) and their far-LOD band
         static Mesh boulder, boulderLo;
         readonly float[] rockLodDistances = { 45f };
+        // Decision 2026-12-19 (user: "fix the bush"): the understory, scattered shrubs and hedgerows draw the Blender shrub
+        // (tools/blender/build_shrubs.py, ~120 / 20-30 / 6 triangles): broadleaf, dry desert scrub, or snow-laden on a boreal
+        // winter map. Null without the authored models (then the code-built VegetationMeshes.Understory as before).
+        static readonly string[] shrubNames = { "Shrub", "ShrubDry", "ShrubSnow" };
+        static readonly Mesh[] shrubHi = new Mesh[3], shrubLo = new Mesh[3], shrubFar = new Mesh[3];
+        static bool shrubsLoaded;
+        readonly float[] shrubLodDistances = { 10f, 26f };
+        /// <summary>Shrubs past this eye distance are not drawn (GPU path); the chunk band below ends them too.</summary>
+        public float ShrubDistance = 60f;
+        int ShrubKindNow() => Look == BiomeLook.Desert ? 1 : Look == BiomeLook.Boreal && Season == 2 ? 2 : 0;
+        static void LoadShrubs()
+        {
+            if (shrubsLoaded) return;
+            shrubsLoaded = true;
+            for (int k = 0; k < 3; k++)
+            {
+                shrubHi[k] = ModelLibrary.Get(shrubNames[k]);
+                shrubLo[k] = shrubHi[k] != null ? ModelLibrary.GetLod(shrubNames[k], 1) : null;
+                shrubFar[k] = shrubHi[k] != null ? ModelLibrary.GetLod(shrubNames[k], 2) : null;
+            }
+        }
         public int ChunksBuilt { get; private set; }
         public int DrawnChunks { get; private set; }
         public int DirtyCount { get; private set; }
@@ -337,7 +359,7 @@ namespace SE.Runtime.Landscape
                 TreesA = new NativeArray<InstanceData>(cs * cs * 30, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
                 TreesB = new NativeArray<InstanceData>(cs * cs * 30, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
                 Grass = new NativeArray<InstanceData>(cs * cs * 64, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
-                Understory = new NativeArray<InstanceData>(cs * cs * 6, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
+                Understory = new NativeArray<InstanceData>(cs * cs * 14, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),   // 2026-12-19: + scattered shrubs and hedgerows
                 TreesC = new NativeArray<InstanceData>(cs * cs * 8, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
                 TreesD = new NativeArray<InstanceData>(cs * cs * 8, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
                 Counts = new NativeArray<int>(7, Allocator.Persistent),
@@ -420,7 +442,18 @@ namespace SE.Runtime.Landscape
                     ch.TreesC = new InstanceBatch(oak != null ? oak : MeshKit.Deciduous, RenderResources.TreeFoliage, 64) { GpuCull = true, Lods = new[] { oakLo, oakFar }, LodDistances = treeLodDistances };
                     ch.TreesD = new InstanceBatch(poplar != null ? poplar : MeshKit.Deciduous, RenderResources.TreeFoliage, 64) { GpuCull = true, Lods = new[] { poplarLo, poplarFar }, LodDistances = treeLodDistances };
                     ch.Grass = new InstanceBatch(MeshKit.Grass, RenderResources.GroundCover, 512);
-                    ch.Understory = new InstanceBatch(MeshKit.Understory, RenderResources.Foliage, 128);
+                }
+                int shrubKind = ShrubKindNow();
+                if (ch.Understory == null || ch.ShrubKind != shrubKind)
+                {
+                    // 2026-12-19: the Blender shrub for the map's look, GPU-culled with its own LODs and an end distance
+                    LoadShrubs();
+                    ch.Understory?.Dispose();
+                    ch.ShrubKind = shrubKind;
+                    var hiShrub = shrubHi[shrubKind] ?? shrubHi[0];
+                    ch.Understory = hiShrub != null
+                        ? new InstanceBatch(hiShrub, RenderResources.TreeFoliage, 128) { GpuCull = true, Lods = new[] { shrubLo[shrubKind] ?? shrubLo[0], shrubFar[shrubKind] ?? shrubFar[0] }, LodDistances = shrubLodDistances, MaxDistance = ShrubDistance }
+                        : new InstanceBatch(MeshKit.Understory, RenderResources.Foliage, 128);
                 }
                 if (ch.Rocks == null)
                 {
@@ -578,7 +611,7 @@ namespace SE.Runtime.Landscape
                     { ch.Rocks.Shadows = dist < TreeShadowDistance ? ShadowCastingMode.On : ShadowCastingMode.Off; ch.Rocks.Draw(off, k); }
                     if (dist < 28f * Mathf.Clamp(TreeDensity, .55f, 1.1f))
                     { ch.Grass.Shadows = ShadowCastingMode.Off; ch.Grass.Draw(off, k); }
-                    if (dist < 65f * Mathf.Clamp(TreeDensity, .6f, 1.1f))
+                    if (dist < ShrubDistance * Mathf.Clamp(TreeDensity, .6f, 1.1f))   // shrubs, understory, hedgerows (was 65)
                     { ch.Understory.Shadows = ShadowCastingMode.Off; ch.Understory.Draw(off, k); }
                     DrawnChunks++;
                 }

@@ -265,7 +265,9 @@ namespace SE.Runtime.Cities
                 // .15-.21 (4-5 m), a toy tree beside the facilities
                 float s = shrub ? .11f + Hash(seed, 70 + k) * .04f : .34f + Hash(seed, 70 + k) * .10f;
                 var leaf = math.lerp(new float3(.40f, .49f, .34f), new float3(.47f, .52f, .36f), Hash(seed, 80 + k));
-                Module(c, Part.Tree, lx, lz, new float3(s, s * (shrub ? .8f : 1.1f), s), leaf, Hash(seed, 90 + k) * 6f);
+                // 2026-12-19: a shrub is the leaf-card shrub (about 1 x .6 units), not a squashed tree
+                if (shrub) Module(c, Part.Shrub, lx, lz, new float3(s * 1.6f, s * 1.4f, s * 1.6f), leaf * .9f, Hash(seed, 90 + k) * 6f);
+                else Module(c, Part.Tree, lx, lz, new float3(s, s * 1.1f, s), leaf, Hash(seed, 90 + k) * 6f);
             }
         }
 

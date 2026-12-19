@@ -64,7 +64,8 @@ test('waves arrive, creatures hunt the base, and a cleared wave pays a supply dr
   // they move toward the players
   const hq = [...g.buildings.values()].find((b) => b.type === 'town');
   const before = live.map((u) => Math.hypot(u.x - hq.x, u.z - hq.z));
-  run(g, 50);
+  // (2026-12-19: 50 -> 130 ticks; denser world-gen puts woods on this seed's approach, and the Mire flows slower through forest)
+  run(g, 130);
   const after = live.filter((u) => g.units.has(u.id)).map((u) => Math.hypot(u.x - hq.x, u.z - hq.z));
   assert.ok(after.reduce((a, b) => a + b, 0) / after.length < before.reduce((a, b) => a + b, 0) / before.length - 1, 'the wave closes in');
   // clear the wave by hand: the breather starts and every player is paid
