@@ -155,9 +155,12 @@ export const placeableBy = (game, civ, def, t) => { const o = game.world.owner[t
  *  cost DEFENSE_INFLUENCE.factor ×. */
 export function fieldCost(game, civ, type, tile) {
   const def = ACTION_BUILDINGS[type];
-  if (!(def?.defense || def?.neutral) || tile < 0 || influenceRing(game, civ)[tile] <= DEFENSE_INFLUENCE.reach) return { cost: def?.cost, surcharge: 1 };
+  // R10 (2026-12-18): defences are cheaper for a side far behind while it is under attack (actionAIAdaptive.siegeDiscount)
+  const off = def?.defense && civ.siegeShield < 1 && game.time - (civ.underAttackAt ?? -1e9) < 60 ? civ.siegeShield : 1;
+  if (!(def?.defense || def?.neutral) || tile < 0 || influenceRing(game, civ)[tile] <= DEFENSE_INFLUENCE.reach)
+    return { cost: off < 1 && def?.cost ? Object.fromEntries(Object.entries(def.cost).map(([k, v]) => [k, Math.ceil(v * off)])) : def?.cost, surcharge: 1 };
   const f = DEFENSE_INFLUENCE.factor;
-  return { cost: Object.fromEntries(Object.entries(def.cost).map(([k, v]) => [k, Math.ceil(v * f)])), surcharge: f };
+  return { cost: Object.fromEntries(Object.entries(def.cost).map(([k, v]) => [k, Math.ceil(v * f * off)])), surcharge: f };
 }
 
 /** Build-wheel refusal codes (W2, 2026-11-17) and the player-facing reason for each. The client preview colours

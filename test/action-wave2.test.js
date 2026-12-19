@@ -11,7 +11,7 @@ const { ACTION_UNITS } = await import('../server/sim/actionDefinitions.js');
 const { addFacility, productionStep } = await import('../server/sim/actionBases.js');
 const { centerOf, distance } = await import('../server/sim/actionNavigation.js');
 const { canEngage } = await import('../server/sim/actionCombat.js');
-const { airChoice } = await import('../server/sim/actionAI.js');
+const { airPick } = await import('../server/sim/actionAIAir.js');   // R55: replaced actionAI.airChoice
 const { ROAD_FOUNDATION } = await import('../server/sim/actionEconomy.js');
 const { disk } = await import('../server/sim/hex.js');
 const { N } = await import('../server/sim/constants.js');
@@ -94,18 +94,22 @@ test('repairs slow to 30% while the structure is under fire', () => {
   assert.ok(Math.abs(shelled / calm - .3) < .02, `ratio ${(shelled / calm).toFixed(2)}`);
 });
 
-test('AI airfields build a mix: helicopters and Warthogs (never extra jets against enemy air), capped share', () => {
+test('AI airfields build a mix: helicopters and Warthogs, held to a share of the army value from Tier II (R55)', () => {
   const army = (types) => types.map((type, id) => ({ id, type }));
   const counter = (own) => (type) => own.filter((u) => u.type === type).length;
-  const ground = Array(24).fill('rifle_squad');
+  const ground = Array(30).fill('tank');
   let own = army([...ground, 'recon_drone']);
-  assert.equal(airChoice(own, counter(own), 0, 2), 'helicopter');
+  assert.equal(airPick(own, counter(own), 1), null, 'no air before Tier II');
+  assert.equal(airPick(own, counter(own), 2), 'helicopter');
   own = army([...ground, 'recon_drone', 'helicopter']);
-  assert.equal(airChoice(own, counter(own), 0, 2), 'fighter');
+  assert.equal(airPick(own, counter(own), 2), 'fighter');
   const jet = army([...ground, 'recon_drone', 'fighter']);
-  assert.equal(airChoice(jet, counter(jet), 4, 2), 'helicopter', 'enemy air does not call for Warthogs: they cannot intercept');
-  own = army([...ground, 'recon_drone', 'helicopter', 'helicopter', 'fighter', 'fighter']);
-  assert.equal(airChoice(own, counter(own), 0, 2), null, 'air stays near 18% of the army');
+  assert.equal(airPick(jet, counter(jet), 2), 'helicopter');
+  own = army([...ground, 'recon_drone', 'helicopter', 'helicopter', 'helicopter', 'fighter', 'fighter']);
+  assert.equal(airPick(own, counter(own), 2), null, 'air stays near 16% of the army value');
+  assert.equal(airPick(own, counter(own), 2, 'advanced_lab'), null, 'drones from Tier III only');
+  own = army([...ground, 'recon_drone']);
+  assert.equal(airPick(own, counter(own), 3, 'advanced_lab'), 'strike_swarm');
 });
 
 // 0.8.1 (intended, user): the Decisive Domination rule is removed. A side with most headquarters and over 3x the army no

@@ -1,4 +1,4 @@
-import { N, T } from './constants.js';
+import { N, T, aiTier } from './constants.js';
 import { WEAPON_KEYS, WEAPONS, weaponVs as baseVs } from './weapons.js';
 import { ACTION_BUILDINGS, ACTION_UNITS, MISSILE_PROJECT, nukeFalloff, nukeFlight, OUTPOST_TYPES } from './actionDefinitions.js';
 import { disk } from './hex.js';
@@ -165,6 +165,8 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
   if (d?.move === 'tracked' && SMALL_ARMS.has(weapon)) mult *= .5;
   else if (d?.move === 'infantry' && weapon === 'atgun') mult *= .58;
   if (!d) mult *= structureArmour(target, weapon, source.kit);
+  // R10 (2026-12-18): the defender's advantage grows with the attacking side's lead (actionAIAdaptive.updateStanding)
+  if (!d && game.civs[target.owner]?.siegeShield < 1) mult *= game.civs[target.owner].siegeShield;
   if (d) mult *= 1 - cv;
   // behaviour (2026-12-12): a squad's posture (prone, rushing) and where a round strikes a hull (front / side / rear)
   if (d?.move === 'infantry') mult *= postureDefence(game, target, indirect, blast, source);
@@ -854,7 +856,7 @@ function pendingBombard(game, u, def) {
 }
 
 export function actionCombat(game) {
-  for (const c of game.civs) if (c.id >= 0 && c.id < 256) focusBy[c.id] = c.human || c.horde ? 0 : FOCUS[c.difficulty] || 0;
+  for (const c of game.civs) if (c.id >= 0 && c.id < 256) focusBy[c.id] = c.human || c.horde ? 0 : FOCUS[aiTier(c)] || 0;   // R9: by the Adaptive AI's current tier
   manTrenches(game);
   const near = [];
   game.targets.clear();

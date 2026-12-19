@@ -2,7 +2,7 @@ import { LEGACY_RULESET, nativeRules, validateRuleset, normalizeNativeCiv, nativ
 import { lateFields } from './lateFields.js';
 // round 5: civ fields set later in a match (makeCiv declares them mutable: one hidden class per civ all match). undefined
 // is not saved (JSON) and reads as absent; a restored civ is built by makeCiv too, so its key order (stateHash) is the same.
-const CIV_LATE = Object.freeze(['underAttackAt', 'buildingsLost', 'buildingsBuilt', 'bfHealAt', 'catchUp', 'evSeq', 'godTouches', 'godNav', 'urbanVer', 'wxVer']);
+const CIV_LATE = Object.freeze(['underAttackAt', 'buildingsLost', 'buildingsBuilt', 'bfHealAt', 'catchUp', 'evSeq', 'godTouches', 'godNav', 'urbanVer', 'wxVer', 'siegeShield']);
 import { rivalIntel } from './rivals.js';
 // Authoritative match simulation. One Game per match; clients only send intents.
 import { Scheduler } from './scheduler.js';
@@ -165,7 +165,7 @@ export class Game {
   makeCiv(id, slot) {
     return lateFields({
       id, name: slot.name || CIV_NAMES[id % CIV_NAMES.length], leader: slot.leader || (slot.human ? 'Player' : 'AI'), color: CIV_COLORS[id % CIV_COLORS.length],
-      human: !!slot.human, isAI: !slot.human, isRebel: false, personality: resolvePersonality(slot.personality,id), difficulty: DIFFICULTY[slot.difficulty] ? slot.difficulty : 'normal', fairPlay: slot.fairPlay !== false, diffProfile: 'v2',
+      human: !!slot.human, isAI: !slot.human, isRebel: false, personality: resolvePersonality(slot.personality,id), difficulty: DIFFICULTY[slot.difficulty] ? slot.difficulty : 'adaptive', fairPlay: slot.fairPlay !== false, diffProfile: 'v2',
       alive: true, connected: false, token: null,
       res: { food: 220, materials: 260, ore: 0, steel: 20, fuel: 0, electronics: 0, munitions: 20, credits: 150 },
       rates: {}, researchRate: 0, researching: null, progress: 0, techProgress: {}, researchGoal: null, queue: [], techs: new Set(),

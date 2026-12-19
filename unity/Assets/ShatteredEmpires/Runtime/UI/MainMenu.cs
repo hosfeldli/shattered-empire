@@ -184,7 +184,7 @@ namespace SE.Runtime.UI
                         ["host"] = "Commander", ["you"] = 0, ["isHost"] = true, ["canStart"] = true, ["open"] = 1, ["waitForReady"] = true,
                         ["slots"] = new JArray(
                             new JObject { ["name"] = "Commander", ["human"] = true, ["taken"] = true, ["connected"] = true, ["ready"] = true, ["host"] = true },
-                            new JObject { ["name"] = "AI", ["human"] = false, ["difficulty"] = "hard", ["personality"] = "warlord" },
+                            new JObject { ["name"] = "AI", ["human"] = false, ["difficulty"] = "adaptive", ["personality"] = "warlord" },
                             new JObject { ["name"] = "Guest", ["human"] = true, ["taken"] = true, ["connected"] = true, ["ready"] = false },
                             new JObject { ["name"] = "Open seat", ["human"] = true, ["taken"] = false, ["connected"] = false, ["ready"] = false }),
                     });
@@ -380,15 +380,6 @@ namespace SE.Runtime.UI
         }
 
         // ------------------------------------------------------------------ new skirmish
-        static readonly (string id, string text)[] DifficultyHelp =
-        {
-            ("easy", "Forgiving reactions and simpler strategy."),
-            ("normal", "Coherent economic and military play."),
-            ("hard", "Better preparation, defence and counter-composition."),
-            ("expert", "Stronger planning, reconnaissance and combined arms."),
-            ("brutal", "Highly optimised strategy; any bonuses are disclosed."),
-        };
-
         static readonly (string id, string text)[] VictoryHelp =
         {
             ("domination", "Destroy every rival headquarters."),
@@ -429,8 +420,10 @@ namespace SE.Runtime.UI
             }
             public string Value { get => teams.Value ?? ffa.Value; set { teams.Value = value; ffa.Value = value; } }
         }
-        static readonly string[] DifficultyIds = { "easy", "normal", "hard", "expert", "brutal" };
-        static readonly string[] DifficultyNames = { "Relaxed", "Standard", "Hard", "Expert", "Brutal" };
+        // R9 (2026-12-18): one Adaptive AI replaces Relaxed/Standard/Hard/Expert/Brutal; there is no difficulty to pick
+        static readonly string[] DifficultyIds = { "adaptive" };
+        static readonly string[] DifficultyNames = { "Adaptive" };
+        const string AdaptiveHelp = "Every AI is Adaptive: it builds up, probes, pushes with combined arms behind an artillery barrage, digs in and takes a breather, and adapts to how the match is going.";
         static readonly string[] PersonalityIds = { "random", "warlord", "merchant", "builder" };
         static readonly string[] PersonalityNames = { "Any style", "Warlord", "Merchant", "Builder" };
 
@@ -525,17 +518,8 @@ namespace SE.Runtime.UI
             skirmishFormatSeg = new FormatPicker(SkirmishFormat, v => SetSkirmishFormat(v), left);
             skirmishAiList = Box("se-ai-list se-ai-list--seats", left);
             skirmishSides = Line("", "se-menu-help-line", left);
-            Line("Every AI", "se-menu-label", left);
-            Label difficultyHelp = null;
-            UiKit.Segmented(Options(("easy", "Relaxed"), ("normal", "Standard"), ("hard", "Hard"), ("expert", "Expert"), ("brutal", "Brutal")),
-                skirmish.Difficulty, v =>
-                {
-                    skirmish.Difficulty = v;
-                    foreach (var ai in skirmish.Ais) ai.Difficulty = v;
-                    FillSkirmishAis();
-                    if (difficultyHelp != null) difficultyHelp.text = HelpFor(DifficultyHelp, v);
-                }, left, 79);
-            difficultyHelp = Line(HelpFor(DifficultyHelp, skirmish.Difficulty), "se-menu-help-line", left);
+            skirmish.Difficulty = "adaptive";
+            Line(AdaptiveHelp, "se-menu-help-line", left);
 
             // ---- rules
             Section("Rules", left);
@@ -813,7 +797,7 @@ namespace SE.Runtime.UI
                     continue;
                 }
                 Line(who, "se-ai-row-name", row);
-                Cycle(DifficultyIds, DifficultyNames, ai.Difficulty, v => ai.Difficulty = v, row, "Difficulty");
+                ai.Difficulty = "adaptive";
                 Cycle(PersonalityIds, PersonalityNames, ai.Personality, v => ai.Personality = v, row, "Personality: Warlord attacks early, Merchant builds an economy, Builder fortifies");
                 IncomeControl(row, ai.Income, true, v => ai.Income = v);   // Ticket 4
                 var remove = UiKit.IconButton("close", () =>
@@ -1504,13 +1488,12 @@ namespace SE.Runtime.UI
             {
                 if (host)
                 {
-                    Cycle(DifficultyIds, DifficultyNames, s.Difficulty, v => game.SendLobby(LobbyMessages.AiSettings(seat, v)), row, "AI difficulty");
                     Cycle(PersonalityIds, PersonalityNames, string.IsNullOrEmpty(s.Personality) ? "random" : s.Personality,
                         v => game.SendLobby(LobbyMessages.AiSettings(seat, null, v == "random" ? RandomPersonality() : v)), row, "AI personality");
                     UiKit.IconButton("close", () => game.SendLobby(LobbyMessages.RemoveAi(seat)), "Remove this AI (the seat opens for a player)", row, 26)
                         .AddToClassList("se-lobby-icon");
                 }
-                else Line(NameOf(DifficultyIds, DifficultyNames, s.Difficulty) + (string.IsNullOrEmpty(s.Personality) ? "" : " · " + NameOf(PersonalityIds, PersonalityNames, s.Personality)),
+                else Line(NameOf(DifficultyIds, DifficultyNames, "adaptive") + (string.IsNullOrEmpty(s.Personality) ? "" : " · " + NameOf(PersonalityIds, PersonalityNames, s.Personality)),
                     "se-lobby-chip", row);
                 if (!you && r.You >= 0)
                     SmallButton("Sit", () => game.SendLobby(LobbyMessages.Seat(seat)), row, "Take this seat (the AI moves to yours)");
@@ -1561,7 +1544,7 @@ namespace SE.Runtime.UI
             Item("training", "Tutorial", () =>
             {
                 PlayerPrefs.SetInt("se.tutorial.done", 0);
-                game.StartCampaign(new CampaignOptions { MapSize = "small", Rivals = 1, Difficulty = "easy", Tutorial = true });
+                game.StartCampaign(new CampaignOptions { MapSize = "small", Rivals = 1, Difficulty = "adaptive", Tutorial = true });
             }, p.Content).tooltip = "A small guided match against one forgiving rival";
             Item("skirmish", "Combat Sandbox", () => game.StartMatch("sandbox", ""), p.Content).tooltip = "Stage a battle at once and try tactics";
             Item("observer", "Watch AI Match", () => Go("watch"), p.Content).tooltip = "Set up a match between AI nations (map, teams, each AI, rules, speed) and watch it";
