@@ -13,16 +13,19 @@ namespace SE.Runtime.Horde
     /// and lifts it onto the structures it climbs. Only chunks within a hex of mass are drawn, as one RenderMesh each
     /// (the image nearest the camera on a wrapping map), with frustum culling on the chunk bounds. Cost follows the
     /// screen area the slick covers, not the number of creatures in it. No per-frame allocation.
+    /// 2026-12-19: 65x65 vertices a chunk (a vertex every ~5 m, was ~11 m: coarse triangles cut under the terrain on
+    /// slopes), and a chunk is re-sampled when the ground under it changes (WorldModel.GeometryRevision), a few a frame.
     /// </summary>
     public sealed class MireSurface
     {
-        const int ChunkHex = 8, Verts = 33;
+        const int ChunkHex = 8, Verts = 65;
         const float HexX = 1.7320508f, RowZ = 1.5f;
         static readonly float ChunkX = ChunkHex * HexX, ChunkZ = ChunkHex * RowZ;
         Material material;
         Mesh[] meshes;
         int cx, cz, revision = -1;
         int[] occupied;           // frame stamp: a chunk near mass this revision
+        int[] builtAt;            // the ground's geometry revision each chunk mesh was sampled at
         readonly List<int> drawList = new List<int>();
         readonly Plane[] planes = new Plane[6];
         int stamp;
@@ -44,6 +47,7 @@ namespace SE.Runtime.Horde
             cx = nx; cz = nz;
             meshes = new Mesh[cx * cz];
             occupied = new int[cx * cz];
+            builtAt = new int[cx * cz];
             revision = -1;
         }
 
@@ -82,6 +86,15 @@ namespace SE.Runtime.Horde
                 {
                     if (built >= 2) continue;   // spread the terrain sampling over frames
                     meshes[c] = BuildChunk(world, x0, z0);
+                    builtAt[c] = world.GeometryRevision;
+                    built++;
+                }
+                else if (builtAt[c] != world.GeometryRevision && built < 2)
+                {
+                    // the ground changed under it (craters, a new view): re-sample, keeping the old mesh until then
+                    Object.Destroy(meshes[c]);
+                    meshes[c] = BuildChunk(world, x0, z0);
+                    builtAt[c] = world.GeometryRevision;
                     built++;
                 }
                 drawList.Add(c | (Mathf.RoundToInt(offset / f.Period) + 8) << 24);
