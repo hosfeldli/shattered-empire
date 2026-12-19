@@ -547,7 +547,7 @@ Shader "SE/Terrain"
                     albedo = lerp(albedo, earth * half3(.50h, .42h, .32h) * lerp(.7h, 1.2h, clod), litterK * .55h);
                     half flick = (half)SE_Noise(wp.xz * 5.3 + _Time.y * float2(.35, .8)) * .6h + (half)SE_Noise(wp.xz * 13.0 - _Time.y * float2(.9, .4)) * .4h;
                     half cracks = smoothstep(.55h, .8h, 1.0h - abs(an - .5h) * 2.0h);
-                    emberGlow = fireG.g * (.25h + cracks * .9h) * (.55h + flick * .9h);
+                    emberGlow = fireG.g * (.04h + cracks * .9h) * (.55h + flick * .9h);   // 2026-12-19: embers in the cracks, not a flat orange wash over the hex
                     albedo = lerp(albedo, half3(.02h, .015h, .012h), saturate(fireG.g * 1.5h) * .7h);
                 }
                 half woodland = saturate((i.color.g - i.color.r) * 7.0h);
@@ -586,7 +586,7 @@ Shader "SE/Terrain"
                 half sheen = pow(saturate(dot(n, normalize(sun.direction + viewDir))), 24.0h) * wet * .015h;   // R28: damp, not glossy
                 color += sun.color * sheen;
                 color += SE_WetSheen(sw, n, wp);   // puddles mirror the sky and glint (SEWeatherSurface.hlsl)
-                color += half3(1.0h, .30h, .05h) * emberGlow * 2.2h;   // R1: the embers of a burning hex
+                color += half3(1.0h, .30h, .05h) * emberGlow * 1.5h;   // R1: the embers of a burning hex
                 // cloud shadows: applied to the sun inside SE_Shade (weather fix 2026-12-13), so decals, units and buildings share them
 
                 // Territory: a soft glowing line in the owner's team colour with a faint inward wash.

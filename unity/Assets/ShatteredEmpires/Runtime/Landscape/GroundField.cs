@@ -13,11 +13,18 @@ namespace SE.Runtime.Landscape
     {
         static readonly int GroundTex = Shader.PropertyToID("_SE_GroundTex");
         // Wildfire (feedback 2026-12-18 R1): r = burnt ash (1 fresh .. fading as it recovers), g = burning now (blaze),
-        // b = felled timber and forest litter, a = unused. Same size and filtering as the ground texture.
+        // b = felled timber and forest litter, a = how charred the standing trees are (2026-12-19: grows while the hex burns,
+        // InstancedLit darkens foliage toward black by it). Same size and filtering as the ground texture.
         static readonly int FireTex = Shader.PropertyToID("_SE_FireTex");
         Texture2D tex, fireTex;
         Color32[] px, firePx;
-        float[] ash = new float[0], blaze = new float[0], litter = new float[0];
+        float[] ash = new float[0], blaze = new float[0], litter = new float[0], charT = new float[0];
+        // 2026-12-19: hexes whose trees are charring (burning) or recovering their colour (fire out), ticked a few times a second
+        readonly System.Collections.Generic.List<int> charring = new System.Collections.Generic.List<int>();
+        bool[] charListed = new bool[0];
+        float charClock;
+        /// <summary>Seconds a full blaze takes to char a hex's standing trees black (the server's fuel lasts 42-64 s).</summary>
+        public const float CharSeconds = 22f;
         int urbanRev = -1, bfRev = -1, wxRev = -1, epoch = -1;
         float[] scar = new float[0], crater = new float[0];
 
@@ -41,7 +48,8 @@ namespace SE.Runtime.Landscape
                         wrapModeU = g.Wrap ? TextureWrapMode.Repeat : TextureWrapMode.Clamp, wrapModeV = TextureWrapMode.Clamp,
                     };
                     firePx = new Color32[g.N];
-                    ash = new float[g.N]; blaze = new float[g.N]; litter = new float[g.N];
+                    ash = new float[g.N]; blaze = new float[g.N]; litter = new float[g.N]; charT = new float[g.N]; charListed = new bool[g.N];
+                    charring.Clear();
                     fireTex.SetPixels32(firePx); fireTex.Apply(false, false);   // starts clear (no fire anywhere)
                     Shader.SetGlobalTexture(FireTex, fireTex);
                     tex = new Texture2D(g.W, g.H, TextureFormat.RGBA32, false, true)
@@ -53,10 +61,12 @@ namespace SE.Runtime.Landscape
                     scar = new float[g.N]; crater = new float[g.N];
                     Shader.SetGlobalTexture(GroundTex, tex);
                 }
+                if (epoch != world.Epoch) { System.Array.Clear(charT, 0, charT.Length); System.Array.Clear(charListed, 0, charListed.Length); charring.Clear(); }
                 epoch = world.Epoch;
                 urbanRev = bfRev = wxRev = -1;
                 resized = true;
             }
+            TickChar(Time.deltaTime);
             if (urbanRev == urbanRevision && bfRev == bfRevision && wxRev == wxRevision) return false;
             bool bfChanged = bfRev != bfRevision;
             urbanRev = urbanRevision; bfRev = bfRevision; wxRev = wxRevision;
@@ -73,8 +83,13 @@ namespace SE.Runtime.Landscape
                     if (b.Burnt) ash[b.Tile] = b.Stage <= 1 ? 1f : b.Stage == 2 ? .55f : .2f;
                     litter[b.Tile] = b.Dir >= 0 ? (b.Stage <= 2 ? 1f : .4f) : b.Stage <= 1 ? .5f : .2f;
                 }
-                foreach (var f in bf.Burning) if (f.Tile >= 0 && f.Tile < blaze.Length) { blaze[f.Tile] = Mathf.Clamp01(f.Value / 3f); ash[f.Tile] = Mathf.Max(ash[f.Tile], .35f + .3f * blaze[f.Tile]); }
-                for (int i = 0; i < g.N; i++) firePx[i] = new Color32((byte)(ash[i] * 255), (byte)(blaze[i] * 255), (byte)(litter[i] * 255), 0);
+                foreach (var f in bf.Burning)
+                    if (f.Tile >= 0 && f.Tile < blaze.Length)
+                    {
+                        blaze[f.Tile] = Mathf.Clamp01(f.Value / 3f); ash[f.Tile] = Mathf.Max(ash[f.Tile], .35f + .3f * blaze[f.Tile]);
+                        if (!charListed[f.Tile]) { charListed[f.Tile] = true; charring.Add(f.Tile); }
+                    }
+                for (int i = 0; i < g.N; i++) firePx[i] = new Color32((byte)(ash[i] * 255), (byte)(blaze[i] * 255), (byte)(litter[i] * 255), (byte)(charT[i] * 255));
                 fireTex.SetPixels32(firePx);
                 fireTex.Apply(false, false);
             }
@@ -86,6 +101,33 @@ namespace SE.Runtime.Landscape
             tex.SetPixels32(px);
             tex.Apply(false, false);
             return bfChanged || resized;
+        }
+
+        /// <summary>
+        /// 2026-12-19 (verification: burning trees stayed green): the trees of a burning hex char over
+        /// <see cref="CharSeconds"/> (faster in a full blaze), so the canopy browns and blackens before it burns out into the
+        /// charred snags the terrain draws; when the fire goes out the char fades again (by then the chunk has rebuilt the hex:
+        /// snags on ash, or the unburnt trees of a doused hex). Only the hexes concerned are walked, four times a second, and
+        /// the small fire texture is re-sent only then.
+        /// </summary>
+        void TickChar(float dt)
+        {
+            if (charring.Count == 0 || fireTex == null) return;
+            charClock += dt;
+            if (charClock < .25f) return;
+            float step = charClock / CharSeconds;
+            charClock = 0;
+            for (int k = charring.Count - 1; k >= 0; k--)
+            {
+                int t = charring[k];
+                if (t >= charT.Length) { charring.RemoveAt(k); continue; }
+                if (blaze[t] > 0f) charT[t] = Mathf.Min(1f, charT[t] + step * (.6f + .8f * blaze[t]));
+                else charT[t] = Mathf.Max(0f, charT[t] - step * 3f);
+                firePx[t].a = (byte)(charT[t] * 255);
+                if (charT[t] <= 0f) { charListed[t] = false; charring[k] = charring[charring.Count - 1]; charring.RemoveAt(charring.Count - 1); }
+            }
+            fireTex.SetPixels32(firePx);
+            fireTex.Apply(false, false);
         }
 
         /// <summary>Is the hex burning (as last drawn)? For effects that react to the fire.</summary>
