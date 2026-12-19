@@ -105,6 +105,11 @@ export function weaponVs(wk, targetDef) {
   }
   return w.targets.includes('ground') ? w.groundMul || 1 : 0;
 }
+// 2026-12-19 (user: "Reduce the damage of AA across the game, it should do 1/3 the damage it currently [does], basically
+// one shots all"): dedicated anti-aircraft fire (flak vehicles and batteries, AA guns, city AA, perimeter AA turrets) deals a
+// third of its old damage to aircraft. airMul is left alone because the AI reads it to classify AA units (constants.js .aa).
+export const AA_WEAPONS = new Set(['flak', 'airburst']);
+export const AA_DAMAGE = 1 / 3;
 export const canInterceptMissiles = (wk) => !!WEAPONS[wk]?.missileDefense;
 // 2026-12-19 (feedback follow-up): the technical (a pickup with a pintle machine gun in the bed) fires the armoured car's
 // machine gun; its edge against infantry is the unit's own vsInfantry (actionDefinitions.js), so every machine-gun rule
