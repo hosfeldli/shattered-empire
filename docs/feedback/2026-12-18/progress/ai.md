@@ -232,9 +232,37 @@ Tests: ai-*.test.js, overhaul, telemetry-fixes-2026-11-19, action-wave2, rules-f
 the test counted as a violation; a held site is now banned only while the human holds it, and the test checks the AI
 never takes a site from the human directly.
 
+## R10 operation fix: late attacks march as one body (2026-12-19, user's choice)
+
+Traced first (iron_front seed 4, minutes 30-45): a Final Assault on a base 200-240 away "launched" after its minute of
+muster with the force strung from home to the enemy; the head arrived alone and died, reinforcements trickled behind, the
+median member stayed 110-180 away and the bounded-operation timeout ended it ("Operation ended after bounded recovery",
+6 of 7 late operation ends), then a new target and a new march.
+
+- `actionAIOps.approachMarch` (APPROACH): while the body (nearest 70 % of a force) of a Final Assault, or any attack
+  after `ADAPT.free`, is more than 24 from its objective, it advances in bounds of 14 toward it; members ahead wait,
+  stragglers catch up, the waypoint only moves forward. A field fight on the way holds the operation's clock (up to
+  150 s) and is not a stall; once the local enemy is beaten the bounds resume. A body beaten 1.85x falls back one bound
+  and regroups; the planner's whole-army withdrawal (2.4x for a Final Assault) is unchanged. Progress = distance the body
+  closes, then damage at the objective (engage). Early raids, probes and pushes are unchanged.
+- `actionAI`: a late operation already far out (mean 40+ from home) is recalled home only by a siege or an attack worth
+  80 % of the army (was 45 %).
+- Same trace after the fix: no late operation ended by the timeout; ends were captures, an ally taking the objective,
+  or home-defence recalls.
+
+20-match confirmation, merged with feature/unity-client at 4052b81 (jet fighters, new rosters): median 56.1 (was 55.8),
+quartiles 48.5-62.4 (47.8-57.1), shortest 40.3, 0/20 over by minute 15, 2 unfinished (3). Iron Front 52.7 (was 56.4),
+all 10 finished; Compass Rose 61.5 (was 51.9), 2 unfinished. Still above the 30-45 target; the roster change lands in the
+same run, so the two effects cannot be separated. Air: helicopters 140 built / 105 lost / 590 kills, jet fighters 119 /
+40 / 85, Warthogs 37 / 25 / 56, bombers 7 / 0 / 25, one-way drones 885 / 382 / 59, AA vehicles 607 / 465 / 598; air is
+3.0 % of unit kills.
+
+Tests: AI set 73/73; full server suite (test/*.test.js) 685 pass, 0 fail.
+
 ## Release notes (suggested, ≤ 260 chars each)
 
 ### AI
+- Late in a match the AI's big attacks march as one army instead of a stream of stragglers: they fight through what they meet on the way and carry on to the target rather than giving up and starting over.
 - AI drone swarms now chase the vehicle or squad they are sent at instead of diving onto where it stood, and AI air forces finally field bombers against your bunkers and turrets.
 - The AI now fights with an air force: Warthogs patrol its front, helicopters hunt your armour, bombers go after your bunkers and turrets, drones arrive in swarms, and damaged aircraft fly home to repair. It brings anti-air when you fly.
 - AI teams play as teams: allied AIs spread their attacks over different fronts and send relief forces to a teammate (you included) whose base is under heavy attack.
