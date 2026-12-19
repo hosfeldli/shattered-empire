@@ -835,6 +835,50 @@ def warthog(name):
         a.box((fx, -.55, .08), (.016, .02, .02), 'tail' if s < 0 else 'optic', bevel=0)
     save(a)
 
+def jet_fighter(name):
+    """2026-12-19: the Fighter Jet (unit 'jet_fighter'), an air-superiority twin-engine jet in the F-15 mould, at the
+    Warthog's true scale (1 model unit = 14.3 m: 1.32 long = 18.9 m, .90 span = 12.9 m): long slim fuselage with a
+    pointed radome, bubble canopy well forward, box intakes either side of the cockpit, swept shoulder wings, all-moving
+    tailplanes, twin fins canted outward, twin engine nozzles, and air-to-air missiles on wingtip rails and underwing
+    pylons."""
+    from mathutils import Matrix
+    a = Asset(name)
+    # Fuselage: radome to the tail between the nozzles.
+    rings = [(.0, .66), (.012, .64), (.026, .59), (.04, .52), (.052, .44), (.06, .36), (.064, .26), (.066, .10),
+             (.066, -.14), (.064, -.34), (.058, -.48), (.05, -.58), (.0, -.60)]
+    a.lathe(rings, 'y', 'paint', segs=16)
+    a.cyl((0, .66, 0), 'y', .006, .001, .03, 'dark', segs=6)                       # pitot
+    # Bubble canopy over the cockpit, high on the forward fuselage, and its frame.
+    a.lathe([(0, .50), (.018, .48), (.032, .43), (.036, .36), (.034, .30), (.024, .25), (0, .22)], 'y', 'glass', segs=14, center=(0, 0, .052))
+    a.box((0, .335, .088), (.06, .006, .012), 'paint', bevel=.002)
+    # Spine behind the canopy, flattening into the engine bay.
+    a.box((0, .06, .05), (.07, .34, .03), 'paint', bevel=.01, taper=(.7, .95))
+    for s in (-1, 1):
+        # Box intakes beside the cockpit, raked, with dark mouths; they run back into the engine bay.
+        a.box((s * .085, .12, -.01), (.06, .36, .085), 'paint', bevel=.008, taper=(.85, 1))
+        a.box((s * .085, .303, -.012), (.05, .01, .07), 'dark', bevel=0)
+        a.box((s * .075, -.30, -.006), (.075, .36, .08), 'paint', bevel=.01)          # engine bay
+        # Engine nozzles.
+        a.cyl((s * .042, -.56, -.006), (0, -1, 0), .04, .036, .08, 'dark', segs=14)
+        a.cyl((s * .042, -.575, -.006), (0, -1, 0), .03, .03, .07, 'grille', segs=12)
+        # Swept shoulder wing (leading edge ~45°) with a clipped tip.
+        a.prism([(s * .10, .16), (s * .45, -.19), (s * .45, -.27), (s * .10, -.36)], 'z', -.008, .010, 'paint', bevel=.003)
+        a.prism([(s * .445, -.19), (s * .45, -.19), (s * .45, -.27), (s * .445, -.27)], 'z', -.010, .012, 'edge', bevel=0)
+        # All-moving tailplane.
+        a.prism([(s * .09, -.45), (s * .25, -.58), (s * .25, -.64), (s * .09, -.64)], 'z', -.012, .0, 'paint', bevel=.002)
+        # Twin fins on the engine bay, canted out 15°, with the nav lights at their tips.
+        fin = Asset(name + '_fin')
+        fin.prism([(-.39, .0), (-.55, .0), (-.61, .20), (-.53, .20)], 'x', -.006, .006, 'paint', bevel=.002)
+        fin.box((0, -.585, .198), (.014, .02, .01), 'tail' if s < 0 else 'optic', bevel=0)
+        a.merge(fin, Matrix.Translation((s * .095, 0, .03)) @ Matrix.Rotation(s * .26, 4, 'Y'))
+        # Air-to-air missiles: one on each wingtip rail, two on underwing pylons (seekers dark, fins edge).
+        for x, y, z, r, l in ((.455, -.10, -.0, .011, .26), (.31, -.12, -.04, .012, .28), (.20, -.04, -.045, .013, .30)):
+            if x < .45: a.box((s * x, y, z + .02), (.012, .12, .025), 'dark', bevel=0)
+            a.cyl((s * x, y - l * .5, z), 'y', r, r, l * .85, 'edge', segs=8)
+            a.cyl((s * x, y + l * .35, z), 'y', r, .002, l * .15, 'dark', segs=8)
+            a.box((s * x, y - l * .42, z), (r * 4.2, .03, .003), 'edge', bevel=0)
+    save(a)
+
 def helicopter(name):
     a = Asset(name)
     # Narrow armoured fuselage with stepped tandem cockpits.
@@ -992,7 +1036,7 @@ carrier('Carrier'); armored_car('ArmoredCar'); armored_car_lo('ArmoredCarLo'); a
 cargo_truck('CargoTruck', 'cargo'); himars_truck('RocketTruck'); himars_pod('RocketPod');   # R30/R39: was cargo_truck(.., 'rocket'), rocket_pod
  cargo_truck('AirDefense', 'radar')
 technical('Technical'); technical_mount('TechnicalMount')   # 2026-12-19: the technical (atlas: build_atlas_vehicles.py)
-fighter('Fighter'); warthog('Warthog')
+fighter('Fighter'); warthog('Warthog'); jet_fighter('Jet')
 for level, suffix in enumerate(('', '_lod1', '_lod2')): bomber('Bomber' + suffix, level)
 helicopter('Helicopter'); rotor('Rotor')
 rifle('Rifle')

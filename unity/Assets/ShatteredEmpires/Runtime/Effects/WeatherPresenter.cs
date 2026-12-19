@@ -174,7 +174,7 @@ namespace SE.Runtime.Effects
         readonly List<int> baseGone = new List<int>();
         readonly HashSet<int> baseSeen = new HashSet<int>();
 
-        static bool Aircraft(string type) => type == "fighter" || type == "bomber" || type == "helicopter" || type == "recon_drone" || type == "oneway_drone" || type == "strike_swarm";
+        static bool Aircraft(string type) => type == "fighter" || type == "jet_fighter" || type == "bomber" || type == "helicopter" || type == "recon_drone" || type == "oneway_drone";
 
         /// <summary>Once a second: notices when a storm approaches or covers one of our airfields (or, while we have
         /// aircraft, a headquarters or drone lab they refuel at).</summary>

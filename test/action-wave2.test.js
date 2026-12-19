@@ -109,7 +109,9 @@ test('AI airfields build a mix: helicopters and Warthogs, held to a share of the
   assert.equal(airPick(own, counter(own), 2), null, 'air stays near 16% of the army value');
   assert.equal(airPick(own, counter(own), 2, 'advanced_lab'), null, 'drones from Tier III only');
   own = army([...ground, 'recon_drone']);
-  assert.equal(airPick(own, counter(own), 3, 'advanced_lab'), 'strike_swarm');
+  assert.equal(airPick(own, counter(own), 3, 'advanced_lab'), 'oneway_drone');   // 2026-12-19: the strike swarm is gone
+  own = army([...ground]);
+  assert.equal(airPick(own, counter(own), 3, 'advanced_lab'), 'recon_drone', 'the recon drone comes from the lab now');
 });
 
 // 0.8.1 (intended, user): the Decisive Domination rule is removed. A side with most headquarters and over 3x the army no

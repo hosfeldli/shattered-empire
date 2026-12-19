@@ -86,6 +86,7 @@ namespace SE.Runtime.UI
             "sp_artillery" => "Long-range bombardment · weak to aircraft and raids",
             "missile_battery" => "HIMARS-style rocket launcher: sets up (6 s) and packs up (5 s); rockets fly a high arc to where the target stood · wrecks buildings and dug-in guns, moving vehicles dodge · nothing within 3.5 hexes",
             "fighter" => "Warthog: strafing runs with a 30 mm cannon, deadly to armor · cannot hit aircraft, slow and fragile under air defense",
+            "jet_fighter" => "Fighter jet: air-to-air missiles that down helicopters, jets, bombers and drones, and shoots down missiles · six missiles a sortie, weak against ground targets",   // 2026-12-19
             "air_defense" => "Shoots down aircraft · weak to tanks and infantry",
             "scout_buggy" or "armored_car" => "Fast scout and raider · weak to anti-armor and tanks",
             "technical" => "Cheap fast raider: a pickup with a heavy machine gun that shreds infantry · soft-skinned, weak to anything heavier",   // 2026-12-19
@@ -93,7 +94,6 @@ namespace SE.Runtime.UI
             "bomber" => "Heavy strikes on ground targets · weak to air defense",
             "helicopter" => "Hunts armor from the air · weak to air defense",
             "oneway_drone" => "Cheap swarm: flights of five dive in and explode · very weak to air defense",   // R31
-            "strike_swarm" => "Heavy swarm: rearming drones that hunt armor · weak to air defense",
             "supply_truck" => "Repairs and resupplies in the field · unarmed",
             _ => "Ground support"
         };

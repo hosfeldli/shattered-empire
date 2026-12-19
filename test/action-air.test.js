@@ -26,7 +26,7 @@ test('aircraft have endurance by role: fighters ~51 s, bombers ~76 s, helicopter
   assert.equal(ACTION_UNITS.fighter.fuel, 51);
   assert.equal(ACTION_UNITS.bomber.fuel, 76);
   assert.equal(ACTION_UNITS.helicopter.fuel, 102);
-  for (const t of ['recon_drone', 'oneway_drone', 'strike_swarm']) assert.ok(ACTION_UNITS[t].fuel < 51, t);
+  for (const t of ['recon_drone', 'oneway_drone', 'jet_fighter']) assert.ok(ACTION_UNITS[t].fuel < 51, t);
   for (const [k, d] of Object.entries(ACTION_UNITS)) if (!d.air) assert.equal(d.fuel, undefined, k);
 });
 
