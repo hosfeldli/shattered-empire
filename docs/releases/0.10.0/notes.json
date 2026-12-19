@@ -28,7 +28,19 @@
       "The strike bomber flies rolling bomb runs: a stick of bombs walks along one fixed line, then a long loop brings it back onto the same line for the next run.",
       "The Warthog's strafing fire no longer swings during a run: each pass is locked onto one straight line.",
       "Flares now fire: helicopters and bombers with the Flares upgrade throw out a salvo of burning decoys that arc away trailing smoke when they dodge an anti-aircraft hit.",
-      "Strategic missiles now rise out of the silo shaft and fly a clean arc over any terrain; they no longer appear to come out of the ground."
+      "Strategic missiles now rise out of the silo shaft and fly a clean arc over any terrain; they no longer appear to come out of the ground.",
+      "The missile truck is now a HIMARS-style launcher: it takes 6 s to set up and 5 s to pack up, and its rockets fly a high arc to where the target stood at launch. Deadly against buildings and dug-in guns; moving vehicles can drive out from under it.",
+      "Trenches can no longer be destroyed. Shelling, bombs and even nuclear strikes still hurt the troops inside, but the"
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "works themselves stay put for the rest of the match.",
+      "Nuclear missiles cost 50% more (2160 materials, 1710 energy) and hit much harder over a wider area: one leaves a headquarters burning on a sliver of health, two leave nothing of even a fully upgraded base.",
+      "Outside Blight matches, nuclear strikes now hurt your own and allied troops and buildings too. The targeting circle pulses and warns you when friendly forces are inside the blast.",
+      "Engineers no longer count towards your troop limit.",
+      "Energy Generators now make 110 energy a minute (was 65) and headquarters 20 (was 12). To balance it, every city you hold makes the next one 50% more expensive to establish."
      ]
     }
    ]
@@ -65,7 +77,9 @@
       "New flipbook flames with sparks and heat haze for flamethrowers and burning ground.",
       "Rain now turns the ground dark and muddy with brown puddles that dry slowly, instead of a shiny, mirror-like surface.",
       "Anti-aircraft fire now climbs into the sky as twin tracer streams that meet the aircraft, with flak bursting around it at altitude.",
-      "The mobile air defense has a new model that reads as anti-aircraft at a glance: twin raised cannons, a missile pack and a search radar, sized to match the other vehicles."
+      "The mobile air defense has a new model that reads as anti-aircraft at a glance: twin raised cannons, a missile pack and a search radar, sized to match the other vehicles.",
+      "Mortars and artillery fire on true high arcs that grow with range, stay visible as glowing rounds with smoke trails when zoomed out, kick up a ring of dust as they fire, and whistle in before they land.",
+      "The missile launcher truck has a new model at the same scale as the other vehicles: a six-wheeled armoured truck whose boxed rocket pod rises on its cradle while stabiliser jacks come down."
      ]
     }
    ]

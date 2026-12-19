@@ -19,7 +19,7 @@ branch `fb/<lane>`, and the lead merges into `feature/unity-client`. Lane progre
 
 | Lane | Items |
 |---|---|
-| rules | [~] R17 · [~] R26 · [~] R45 · [~] R46 · [~] R19 · [~] R24 · [~] R31 · [~] R42 · [~] R30+R39 · [~] R29 |
+| rules | [x] R17 · [x] R26 · [x] R45 · [x] R46 · [x] R19 · [x] R24 · [x] R31 · [x] R42 · [x] R30+R39 · [x] R29 |
 | air | [x] R14 · [x] R33 · [x] R34 · [x] R35 · [x] R50 · [x] R18 · [x] R32+R38 |
 | ai | [x] R54 · [x] R9+R20 · [x] R10 · [x] R55 |
 | polish | [x] G1 · [x] G2 · [x] R36 · [x] R40 · [x] R27 · [x] R3 · [x] R53 · [x] R48 |
