@@ -12,9 +12,12 @@ const building = (key, name, tier, materials, energy, time, extra = {}) => ({
 });
 
 export const ACTION_BUILDINGS = {
-  town: building('town', 'Headquarters', 1, 400, 120, 30, { hp: 1450, radius: .51, materials: 140 / 60, energy: 12 / 60, vision: 8, attack: 8, range: 2.6, desc: 'The city command center. Trains militia and scout buggies. Local upgrades unlock 3, 5, then 7 ring sites. Each base keeps its own automatic engineers (3 / 5 / 8 by tier).' }),
+  // R19 (feedback 2026-12-18, user: "buff the electric production ... balance this out by making building new cities x2
+  // expensive"): headquarters energy 12 -> 20 / min, the Energy Generator 65 -> 110 / min; a new city's price scales with
+  // the cities already held (actionBases.settlementCost, CITY_PRICE_STEP)
+  town: building('town', 'Headquarters', 1, 400, 120, 30, { hp: 1450, radius: .51, materials: 140 / 60, energy: 20 / 60, vision: 8, attack: 8, range: 2.6, desc: 'The city command center. Trains militia and scout buggies. Local upgrades unlock 3, 5, then 7 ring sites. Each base keeps its own automatic engineers (3 / 5 / 8 by tier).' }),
   depot: building('depot', 'Materials Processor', 1, 150, 0, 15, { materials: 170 / 60, desc: 'Generates Materials. Competes for a headquarters ring site.' }),
-  power_plant: building('power_plant', 'Energy Generator', 1, 160, 30, 18, { energy: 65 / 60, desc: 'Generates Energy for technology and advanced forces.' }),
+  power_plant: building('power_plant', 'Energy Generator', 1, 160, 30, 18, { energy: 110 / 60, desc: 'Generates Energy for technology and advanced forces.' }),
   barracks: building('barracks', 'Barracks', 1, 170, 0, 17, { desc: 'Trains rifle squads, anti-armor squads, mortar teams and special forces.' }),
   motor_works: building('motor_works', 'Vehicle Works', 2, 300, 110, 30, { radius: .57, desc: 'Produces armored cars, infantry carriers, infantry fighting vehicles and main battle tanks.' }),
   heavy_weapons: building('heavy_assembly', 'Heavy Weapons Facility', 2, 310, 180, 32, { radius: .55, desc: 'Produces field guns, self-propelled artillery, mobile air defense and support trucks.' }),

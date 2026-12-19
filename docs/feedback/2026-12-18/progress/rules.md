@@ -49,6 +49,18 @@ R24, R31, R42, R30 + R39, R29. Nothing was compiled, tested or run (lane rule); 
   the unit card no longer shows a command cost of 2 and an engineer without the flag can never count.
 - Test (not run): `test/rules-feedback-2026-12-18.test.js` (R46).
 
+## R19: electricity buff, dearer new cities (done)
+- `server/sim/actionDefinitions.js`: Energy Generator 65 -> 110 energy/min, headquarters 12 -> 20 energy/min.
+- `server/sim/actionBases.js`: `settlementCost` scales the headquarters price by `1 + CITY_PRICE_STEP (.5) x citiesHeld`
+  (the "+50 % per city owned" option: 600/180 for the first expansion, 800/240 for the second (= the plan's x2),
+  1000/300 for the third; rounded to 10). The recovery price (140 with no base left) and the claim road are unchanged.
+  Every caller (establish, the ruin's `settle` wire the HUD shows, the AI's materials reserve) goes through it.
+- AI: it already reserves `settlementCost(...).materials` before expanding, so it saves the larger sum automatically; with
+  more energy the `energyBound` stalemate path (extra generators) triggers less often, which is the intended effect.
+  Not checked by sims (lane rule): the lead should run the 20-AI economy probe (`test/economy-probe.mjs`) to confirm
+  energy is no longer the binding constraint most of the time and that AIs still reach 3-5 bases.
+- Tests: `test/roads-and-claims.test.js` now reads the scaled price; `test/rules-feedback-2026-12-18.test.js` (R19).
+
 ## Release notes
 ### Gameplay
 - Trenches can no longer be destroyed. Shelling, bombs and even nuclear strikes still hurt the troops inside, but the
@@ -56,3 +68,4 @@ R24, R31, R42, R30 + R39, R29. Nothing was compiled, tested or run (lane rule); 
 - Nuclear missiles cost 50% more (2160 materials, 1710 energy) and hit much harder over a wider area: one leaves a headquarters burning on a sliver of health, two leave nothing of even a fully upgraded base.
 - Outside Blight matches, nuclear strikes now hurt your own and allied troops and buildings too. The targeting circle pulses and warns you when friendly forces are inside the blast.
 - Engineers no longer count towards your troop limit.
+- Energy Generators now make 110 energy a minute (was 65) and headquarters 20 (was 12). To balance it, every city you hold makes the next one 50% more expensive to establish.
