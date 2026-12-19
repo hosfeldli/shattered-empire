@@ -101,7 +101,8 @@
       "AI rivals now warn you when their artillery starts ranging on a base: an attack is coming. Each AI also picks a style per match: combined arms, raider or turtler.",
       "Allied AIs no longer send troops to capture sites you (or another ally) already hold or are capturing. If enemies threaten your site, the AI troops heading there help you hold it instead.",
       "AI opponents research the upgrade lines that counter what they see: anti-armour lines against tanks, anti-air",
-      "against aircraft, flame and grenades against massed infantry."
+      "against aircraft, flame and grenades against massed infantry.",
+      "Fixed: an AI that had readied a strategic missile could hold it forever while its own troops gathered at the target."
      ]
     }
    ]
