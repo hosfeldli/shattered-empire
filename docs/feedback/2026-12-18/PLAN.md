@@ -29,8 +29,8 @@ branch `fb/<lane>`, and the lead merges into `feature/unity-client`. Lane progre
 | fieldworks | [x] R22 · [x] R51 · [x] R23 |
 | pop-in | [x] R37+R41 |
 | biomes | [x] R13 · [x] R12 · [x] R2 |
-| art | [~] R44 · [~] R16+R43 |
-| verification (last) | [ ] compile, tests, benches, 8-AI spectate pop-in sweep, 20× 4v4 durations, 100k Blight bench, screenshots |
+| art | [x] R44 · [x] R16+R43 |
+| verification (last) | [~] compile, tests, benches, 8-AI spectate pop-in sweep, 20× 4v4 durations, 100k Blight bench, screenshots |
 
 ---
 

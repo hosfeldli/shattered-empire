@@ -78,7 +78,11 @@
       "Barbed wire is now drawn as a line, like a trench: drag it across the ground and the engineers lay a continuous run of concertina wire with Czech hedgehogs on the side you choose (F flips it).",
       "Enemy infantry wade through barbed wire slowly and enemy vehicles grind over its hedgehogs at a crawl, held in your guns. Your own troops know the lanes through it.",
       "Infantry dig in by themselves when they hold a spot: foxholes after 20 seconds and a scrape line after 50, each giving cover until they move. Entrenching Tools digs much faster.",
-      "Halted squads take the posture for the fight they expect: prone under shellfire or with enemy armour in sight, kneeling when enemy troops are near, at ease otherwise."
+      "Halted squads take the posture for the fight they expect: prone under shellfire or with enemy armour in sight, kneeling when enemy troops are near, at ease otherwise.",
+      "Base buildings redesigned to one consistent scale: the Materials Processor is a working plant with a crusher house, conveyors and silos, the Energy Generator a turbine hall with stacks and steaming fan coolers, and the Barracks a two-storey brick block.",
+      "Vehicle Works and Heavy Weapons bays are now big enough for the vehicles they build, and the tanks, aircraft and trucks parked around your base match the size of the real units.",
+      "The dressing that grows around a held base was rebuilt: real transformer yards with fenced pads and pole lines, store yards and army camps, with full-size trees instead of grey boxes and toy trees.",
+      "Ruined villages, outpost vehicles and sandbag barricades are now at the right scale next to your troops and tanks."
      ]
     }
    ]
