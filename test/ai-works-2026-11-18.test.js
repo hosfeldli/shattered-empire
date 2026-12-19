@@ -50,13 +50,14 @@ test(`AI bases get defenses on their threat axes within ${MINUTES} minutes, at l
     const bases = g.sites.filter((s) => s.owner === civ.id && s.slots);
     const armed = armedOf(g, civ.id);
     for (const b of armed) {
-      // every planned structure lies along an axis of its nearest base (or toward the attackers of an emergency)
-      const s = bases.slice().sort((x, y) => distance(x, b) - distance(y, b))[0];
-      if (!s || distance(s, b) > 11) continue;
-      const axes = w.bases[s.id]?.axes || [];
-      const a = _test.bearing(s, b);
-      const onAxis = axes.some((x) => _test.angDiff(x.a, a) < 1.0) || w.attacks.some((r) => r.site === s.id && _test.angDiff(r.a, a) < 1.0);
-      assert.ok(onAxis || distance(s, b) < 3.6, `${b.type} at bearing ${a.toFixed(2)} is off every threat axis of ${s.name}`);
+      // every planned structure lies along an axis of a base it stands by (or toward the attackers of an emergency).
+      // Any base within reach counts, not only the nearest: two bases can stand almost equally far from a structure
+      // (seed 41 after the 2026-12-18 pass: a watchtower on Ashby Crossing's axis, 6.25 from it and 6.24 from Signal Point)
+      const near = bases.filter((s) => distance(s, b) <= 11).sort((x, y) => distance(x, b) - distance(y, b));
+      if (!near.length) continue;
+      const fits = (s) => { const a = _test.bearing(s, b); return (w.bases[s.id]?.axes || []).some((x) => _test.angDiff(x.a, a) < 1.0) || w.attacks.some((r) => r.site === s.id && _test.angDiff(r.a, a) < 1.0) || distance(s, b) < 3.6; };
+      const s = near[0];
+      assert.ok(near.some(fits), `${b.type} at bearing ${_test.bearing(s, b).toFixed(2)} is off every threat axis of ${s.name}`);
     }
     // the main axis of the main base faces the enemy (a known or presumed enemy base, or the attacks it suffered)
     const home = bases.sort((x, y) => y.tier - x.tier || x.id - y.id)[0];
@@ -222,13 +223,16 @@ test('no planned works while the army is below 60% of its floor; emergency build
 });
 
 test('difficulty scaling: easy builds little, brutal fortifies well', () => {
+  // R9 (2026-12-18): one Adaptive AI; the works tables are indexed by its level on the band (Standard 1 .. Expert 3),
+  // so the low end of the band builds less than the high end (the tables keep their five old tiers)
   for (const key of ['share', 'axes', 'perAxis', 'baseCap', 'trench', 'emergencyMax'])
     for (let i = 1; i < 5; i++) assert.ok(AI_WORKS[key][i] >= AI_WORKS[key][i - 1], `${key} grows with difficulty`);
   assert.equal(AI_WORKS.trench[0], 0, 'easy digs no base trench lines');
   const built = {};
-  for (const d of ['easy', 'brutal']) {
-    const { g, civ, own, bases } = scenario(d);
+  for (const [d, level] of [['easy', 1], ['brutal', 3]]) {
+    const { g, civ, own, bases } = scenario();
     const p = civ.aiPlan;
+    p.adapt = { ...p.adapt, level };
     for (let i = 0; i < 30; i++) {
       g.time += 5;
       aiWorks(g, civ, bases, own, [], p);
