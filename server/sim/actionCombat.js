@@ -60,11 +60,11 @@ const towerOf = (s) => { const rise = !s.isUnit && ACTION_BUILDINGS[s.type]?.tow
 //   an arcing blast (mortar, howitzer, bombs) .68, unless the shell drops straight into the bay: a direct hit, decided per
 //   shell and squad (TRENCH.directHit chance, deterministic), then .10. Grenades .12 and flame .04 stay the counters; a
 //   strategic warhead .21 (as before). A squad in a trench also takes TRENCH.suppress less suppression and is never
-//   shelled out of it (infantryBehaviour.onBlastNear). A shell's wear on a section: TRENCH.wear (was 13 for every heavy
-//   blast, so four mortar teams levelled a line in seconds). Measured with tools/trench-sim.mjs (docs/balance/LOG.md).
+//   shelled out of it (infantryBehaviour.onBlastNear). R17 (2026-12-18): sections no longer wear (trenches cannot be
+//   destroyed; TRENCH.wear is gone). Measured with tools/trench-sim.mjs (docs/balance/LOG.md).
 export const TRENCH = {
   small: [.66, .32], heavy: [.48, .26], blast: .68, hit: .10, grenade: .12, flame: .04, strategic: .21,
-  directHit: { mortar: .15, howitzer: .15, bombs: .22 }, suppress: .5, wear: { mortar: 5, howitzer: 8, bombs: 12 },
+  directHit: { mortar: .15, howitzer: .15, bombs: .22 }, suppress: .5,
 };
 const STRATEGIC_WEAPONS = new Set(['warhead', 'fallout']);
 let BLAST_DIRECT = false;   // the blast being resolved dropped straight into the squad's trench bay (resolveProjectiles)
@@ -414,18 +414,12 @@ function strategicBlast(game, aim, source, near) {
 }
 
 // Ground effects of a strategic burst beyond the crater, smoke and forest: roads are torn up across the core (the
-// centre hex hardest) and trenches lose falloff x 100 HP across the whole blast (was the centre hex only).
+// centre hex hardest). R17: trenches are indestructible, so the blast no longer wears them (the troops inside still suffer).
 function strategicGround(game, t, aim) {
   const M = MISSILE_PROJECT;
   for (const x of disk(t, Math.ceil(M.radius / 1.5))) {
     const c = centerOf(x), d = Math.hypot(dxBetween(aim.x, c.x), c.z - aim.z);
     if (d <= M.core) game.roads.damageTile(x, x === t ? 110 : 80, game.rng, .7);
-    const trench = game.fieldworks.get(x), f = nukeFalloff(d);
-    if (trench && f > 0) {
-      trench.hp = Math.max(0, trench.hp - 100 * f);
-      if (!trench.hp) game.fieldworks.delete(x);
-      game.fwVer++;
-    }
   }
   game.nav.invalidate();
 }
@@ -494,12 +488,6 @@ function resolveProjectiles(game, near) {
     if (p.radius >= 1.0) {
       game.roads.damageTile(t, 16, game.rng, .7);
       game.nav.invalidate();
-    }
-    const trench = game.fieldworks.get(t);
-    if (trench && p.radius > .6) {
-      trench.hp = Math.max(0, trench.hp - (p.strategic ? 100 : TRENCH.wear[p.weapon] ?? 13));
-      if (!trench.hp) game.fieldworks.delete(t);
-      game.fwVer++;
     }
   }
 }
