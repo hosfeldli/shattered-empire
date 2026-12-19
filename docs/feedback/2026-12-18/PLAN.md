@@ -21,14 +21,14 @@ branch `fb/<lane>`, and the lead merges into `feature/unity-client`. Lane progre
 |---|---|
 | rules | [~] R17 · [~] R26 · [~] R45 · [~] R46 · [~] R19 · [~] R24 · [~] R31 · [~] R42 · [~] R30+R39 · [~] R29 |
 | air | [~] R14 · [~] R33 · [~] R34 · [~] R35 · [~] R50 · [~] R18 · [~] R32+R38 |
-| ai | [~] R54 · [~] R9+R20 · [~] R10 · [~] R55 |
-| polish | [~] G1 · [~] G2 · [~] R36 · [~] R40 · [~] R27 · [~] R3 · [~] R53 · [~] R48 |
+| ai | [x] R54 · [x] R9+R20 · [x] R10 · [x] R55 |
+| polish | [x] G1 · [x] G2 · [x] R36 · [x] R40 · [x] R27 · [x] R3 · [x] R53 · [x] R48 |
 | fire | [~] R1 · [~] R5 · [~] R4 · [~] R15 · [~] R52 · [~] R6 · [~] R28 |
 | blight | [~] R7+R8+R21+R56 (Mire) |
 | upgrades | [~] R49 · [~] R47 |
-| fieldworks (next) | [ ] R22 · [ ] R51 · [ ] R23 |
-| pop-in (next) | [ ] R37+R41 |
-| biomes (next) | [ ] R13 · [ ] R12 · [ ] R2 |
+| fieldworks | [~] R22 · [~] R51 · [~] R23 |
+| pop-in | [~] R37+R41 |
+| biomes | [~] R13 · [~] R12 · [~] R2 |
 | art (next) | [ ] R44 · [ ] R16+R43 |
 | verification (last) | [ ] compile, tests, benches, 8-AI spectate pop-in sweep, 20× 4v4 durations, 100k Blight bench, screenshots |
 

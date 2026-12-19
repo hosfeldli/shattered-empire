@@ -11,13 +11,59 @@
  },
  "sections": [
   {
+   "heading": "AI",
+   "category": "ai",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "The AI now fights with an air force: Warthogs patrol its front, helicopters hunt your armour, bombers go after your bunkers and turrets, drones arrive in swarms, and damaged aircraft fly home to repair. It brings anti-air when you fly.",
+      "AI teams play as teams: allied AIs spread their attacks over different fronts and send relief forces to a teammate (you included) whose base is under heavy attack.",
+      "Team matches no longer snowball: the first big pushes come after minute 8, and a side that falls far behind gets tougher structures and cheaper defences while under attack.",
+      "One AI difficulty: Adaptive. It plays like a human opponent: builds up, probes your lines, shells you before a combined-arms push, digs in on ground it takes and catches its breath. It adapts to how the match is going.",
+      "AI rivals now warn you when their artillery starts ranging on a base: an attack is coming. Each AI also picks a style per match: combined arms, raider or turtler.",
+      "Allied AIs no longer send troops to capture sites you (or another ally) already hold or are capturing. If enemies threaten your site, the AI troops heading there help you hold it instead."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Visuals & audio",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Grenades and infantry rockets are now drawn at soldier scale, and rifle and machine-gun fire no longer makes explosions on buildings or vehicles: just sparks, dust and chips. Only weapons with a blast explode.",
+      "Idle soldiers no longer glide over the ground: a man stands still, and when he needs to shift his spot he walks there and stops.",
+      "The open sea no longer shows a repeating wave pattern: swells bend, rise and calm in patches across the water."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Interface",
+   "category": "interface",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Right-click a unit on the production wheel to cancel it and get back everything it had used so far. Building upgrades, headquarters tier upgrades and missiles under construction cancel the same way, refunded in full.",
+      "The minimap now turns with your camera, so what is ahead of you is always up. An N on the rim shows north. Turn it off with \"Rotate with camera\" in the minimap filters."
+     ]
+    }
+   ]
+  },
+  {
    "heading": "Fixes",
    "category": "fixes",
    "blocks": [
     {
      "type": "bullets",
      "items": [
-      "Matches can be rejoined after a crash or after leaving, even across server restarts."
+      "Matches can be rejoined after a crash or after leaving, even across server restarts.",
+      "Rivers and streams no longer break into a dotted white line when you zoom out; they stay one continuous line at every zoom.",
+      "Building level chevrons now sit on each building's roof instead of hanging off the edge or lying on the ground beside it."
      ]
     }
    ]
