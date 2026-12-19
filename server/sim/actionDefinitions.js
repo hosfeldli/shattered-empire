@@ -143,7 +143,8 @@ export const ACTION_UNITS = {
   // 2026-11-18: 60 -> 40 materials, atk 9 -> 6, 8 -> 5 s, 13 -> 8 HP per man (130 -> 80)
   militia: unit('militia', 'town', 1, 40, 0, 2, { ability: 'cover', time: 5, atk: 6 }),
   // Not trainable: every base fields its own automatic engineers (actionEngineers.js), free and uncommandable.
-  engineer: unit('engineer', 'barracks', 1, 100, 25, 2, { ability: 'repair', radius: .122, atk: 4, range: 1.2, weapon: 'pistol', defensiveOnly: true, time: 15, auto: true }),
+  // R46 (feedback 2026-12-18, user: "engineers should not count towards the troop limit"): capacity 2 -> 0
+  engineer: unit('engineer', 'barracks', 1, 100, 25, 0, { ability: 'repair', radius: .122, atk: 4, range: 1.2, weapon: 'pistol', defensiveOnly: true, time: 15, auto: true }),
   // W3: 5 men (was 3): 100/25 -> 110/30, atk 15 -> 18, 18 -> 16 s
   anti_armor: unit('anti_armor', 'barracks', 1, 110, 30, 3, { name: 'Anti-Armor Squad', glyph: 'AT', weapon: 'atgun', atk: 16, range: 3.25, antiBuilding: .72, ability: 'focused_fire', time: 15 }),   // 2026-12-12 (combat balance): atk 16 -> 22 below (ACTION_BALANCE). 2026-11-18: atk 18 -> 16, 16 -> 15 s, 26 -> 22 HP per man
   // 2026-11-17: mortar 120/30 -> 150/45, fires every 4.5 s (was 3.0), 80 -> 120 HP (40 per man), shell atk 13 -> 15

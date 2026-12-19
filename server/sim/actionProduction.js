@@ -119,7 +119,8 @@ export function aiArmyLimit(game, civ, cap = armyCapacity(game, civ)) {
 
 export function armyCapacity(game, civ) {
   let used = 0, reserved = 0, pending = 0;
-  for (const u of game.units.values()) if (u.owner === civ.id && !u.auto) used += ACTION_UNITS[u.type].capacity;   // base engineers are free
+  // base engineers are free (R46: by type as well, so an engineer that lost its auto flag never counts either)
+  for (const u of game.units.values()) if (u.owner === civ.id && !u.auto && !ACTION_UNITS[u.type].auto) used += ACTION_UNITS[u.type].capacity;
   for (const b of game.buildings.values()) {
     if (b.owner !== civ.id || !b.done) continue;
     for (const q of productionQueues(b, game)) {

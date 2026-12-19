@@ -43,9 +43,16 @@ R24, R31, R42, R30 + R39, R29. Nothing was compiled, tested or run (lane rule); 
 - Verify: aim a missile over your own army in a skirmish (ring + hint), launch it, own units die; repeat in Blight (no
   warning, no friendly damage). Tests: `test/nukes-2026-11-19.test.js`, `test/ai-operations-2026-11-18.test.js`.
 
+## R46: engineers don't count towards the troop limit (done)
+- Base engineers were already skipped by `armyCapacity` through `u.auto`; now `ACTION_UNITS.engineer.capacity` is 0 and
+  `armyCapacity` also skips any unit whose type is `auto` (`server/sim/actionDefinitions.js`, `actionProduction.js`), so
+  the unit card no longer shows a command cost of 2 and an engineer without the flag can never count.
+- Test (not run): `test/rules-feedback-2026-12-18.test.js` (R46).
+
 ## Release notes
 ### Gameplay
 - Trenches can no longer be destroyed. Shelling, bombs and even nuclear strikes still hurt the troops inside, but the
   works themselves stay put for the rest of the match.
 - Nuclear missiles cost 50% more (2160 materials, 1710 energy) and hit much harder over a wider area: one leaves a headquarters burning on a sliver of health, two leave nothing of even a fully upgraded base.
 - Outside Blight matches, nuclear strikes now hurt your own and allied troops and buildings too. The targeting circle pulses and warns you when friendly forces are inside the blast.
+- Engineers no longer count towards your troop limit.
