@@ -99,7 +99,7 @@ export function airWing(game, civ, p, owned, enemy, bases, home) {
   const tasks = p.airTask ??= {};
   for (const id of Object.keys(tasks)) if (!game.units.has(+id)) delete tasks[id];
   if (!wing.length || !home) return;
-  const grid = enemyGrid(enemy), aa = enemy.filter((e) => e.type === 'air_defense');
+  const grid = enemyGrid(enemy), aa = enemy.filter((e) => e.type === 'air_defense' || e.type === 'blight_spire');   // 2026-12-19: the Mire's Spore Spires (mireSpires.js) are air defence too
   const covered = (v) => aa.some((a) => distance(a, v) < AIR_WING.covered);
   const front = frontOf(game, civ, p, bases, home, enemy);
   const claimed = new Map();

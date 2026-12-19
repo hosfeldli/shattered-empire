@@ -724,7 +724,7 @@ namespace SE.Runtime.Horde
             if (run["kills"] is JObject kills)
             {
                 var parts = new List<string>();
-                foreach (var p in kills) parts.Add($"{(p.Key == "blight_mire" ? "Mire" : p.Key == "blight_worm" ? "Worm" : HordeTypes.Name(HordeTypes.KindOf(p.Key)))}\u00a0{ProtocolDecoder.Int(p.Value):N0}");   // a name never parts from its number
+                foreach (var p in kills) parts.Add($"{(p.Key == "blight_mire" ? "Mire" : p.Key == "blight_worm" ? "Worm" : p.Key == "blight_spire" ? "Spore Spire" : HordeTypes.Name(HordeTypes.KindOf(p.Key)))}\u00a0{ProtocolDecoder.Int(p.Value):N0}");   // a name never parts from its number
                 if (parts.Count > 0) Txt("se-blight-end-kills", card).text = string.Join("   ·   ", parts);
             }
 

@@ -58,6 +58,9 @@ mireSpawner((game, h, type, n, x, z, bh) => spawnCreature(game, h, type, n, x, z
 // the Worm (2026-12-19, mireWorm.js): on a surge wave part of the Mire fuses into a tar worm that leaps, splashes and burrows
 import { wormAt, wormHooks, wormMass, wormPlan, wormStep, wormWire, wormsLeft } from './mireWorm.js';
 wormHooks((game, h, type, n, x, z, bh) => spawnCreature(game, h, type, n, x, z, h.wave, bh, true), wound, (game, h, owner) => creditWorm(game, h, owner));
+// Spore Spires (2026-12-19, mireSpires.js): the Mire's anti-air, grown out of thick slick under the players' aircraft
+import { spireHooks, spireStep, spireWire } from './mireSpires.js';
+spireHooks((game, h, type, n, x, z, bh) => spawnCreature(game, h, type, n, x, z, h.wave, bh, true), wound);
 const MIRE_CHUNK = 250;              // a Mire wave's roster entries (creatures each): groups and the burrowing share split on them
 export const SPAWN_CLEAR = 14;      // world units: no wave spawns this close to a player building or ground unit
 const LANE_HIVE_R = 9;              // lane maps: a lane's hives grow within this of its spawn
@@ -378,6 +381,7 @@ export function hordeStep(game) {
   mireStep(game, h);              // the Mire: the density field moves, piles, strikes; its knots follow (mire.js)
   if (PROFILE.on) PROFILE.creatures.push(performance.now() - p0);
   wormStep(game, h);              // the Worm: gathers, leaps, splashes, burrows (mireWorm.js)
+  spireStep(game, h);             // Spore Spires: grow under aircraft, lob globs at them (mireSpires.js)
   slowedStep(game, h);
   recount(h);
   if (h.count > h.stats.peak) h.stats.peak = h.count;
@@ -1082,6 +1086,7 @@ function wireOf(game, h, econ, full) {
   if (!full) { const mf = mireWire(game, h); if (mf) out.mf = mf; }
   if (econ) out.mfc = mireConstants();
   { const wm = wormWire(game, h); if (wm) out.wm = wm; }   // the worms (mireWorm.js wormWire)
+  { const sp = spireWire(game, h); if (sp) out.sp = sp; }   // Spore Spires (mireSpires.js spireWire)
   if (h.mode === 'purge') {
     out.hl = hiveCount(h);
     const u = h.heart ? game.units.get(h.heart) : null;

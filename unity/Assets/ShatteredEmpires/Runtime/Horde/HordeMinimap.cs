@@ -103,6 +103,19 @@ namespace SE.Runtime.Horde
                 anim = true;
             }
 
+            // Spore Spires (the Mire's anti-air, server mireSpires.js): a dark spike with an ember edge; burning ones flicker
+            foreach (var sp in s.Spires)
+            {
+                if (!m.MapToPanel(sp.X, sp.Z, 4f, out var c) || !SE.Runtime.UI.PainterGuard.Ok(c, 6f)) continue;
+                float hgt = 4f + 3f * Mathf.Clamp01(sp.Grown);
+                p.fillColor = G.Ink;
+                p.strokeColor = sp.State == 2 ? new Color(G.Danger.r, G.Danger.g, G.Danger.b, .5f + .5f * pulse) : G.Ember;
+                p.lineWidth = 1.2f;
+                p.BeginPath(); p.MoveTo(c + new Vector2(0f, -hgt)); p.LineTo(c + new Vector2(2.4f, 2.5f)); p.LineTo(c + new Vector2(-2.4f, 2.5f)); p.ClosePath();
+                p.Fill(); p.Stroke();
+                anim |= sp.State == 2;
+            }
+
             // Purge: the Heart
             foreach (var h in s.Hives)
             {
