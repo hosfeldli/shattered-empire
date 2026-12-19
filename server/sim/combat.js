@@ -32,7 +32,7 @@ export function eventsFor(g, since, vis, god) {
   while (lo < hi) { const m = (lo + hi) >> 1; if (ev[m].i <= since) lo = m + 1; else hi = m; }
   for (let k = lo; k < ev.length; k++) {
     const e = ev[k];
-    if (god) { out.push(e); continue; }
+    if (god || e.gl) { out.push(e); continue; }   // gl: a strategic launch, seen by all (R18)
     const seeA = e.a >= 0 && vis[e.a] === 1, seeB = e.b >= 0 && vis[e.b] === 1;
     // a strafing burst (action RTS): a and b are both ends of the line of impacts on the ground, so either
     // end in view shows the whole walk of impacts

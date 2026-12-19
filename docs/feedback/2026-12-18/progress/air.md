@@ -90,6 +90,23 @@ Right-click own airfield with mixed selection → aircraft land there, tanks mov
 - Merge note: if the R49 upgrade lane rewrites `incoming()`, keep the `emit(game, {k:flare, ...})` when a decoy fires.
 - **Verify:** a helicopter with Flares I under AA: a flare salvo bursts out at its first hit, then again after the cooldown.
 
+## R18: strategic missiles coming out of the ground — done
+Two causes found:
+1. A launch from a silo the viewer could not see arrived without its origin (fog projection in `combat.eventsFor`),
+   and the client's fallback point is `(focus.x, -100, focus.z)`: the missile rose from 100 units under the camera.
+   Server: `launchStrategic` marks the event `gl: 1` and `eventsFor` sends such events whole to every viewer (every
+   player is already notified of the launch and its site). Small edits in `actionCombat.js` and `combat.js`.
+2. The flight started at the building centre on the terrain sample, but the shaft is off-centre (local −.10, −.17) on
+   the building datum, so the missile emerged through the concrete collar. New `CityRenderer.TrySiloShaftTop`; the
+   launch (GameBootstrap.cs `launch` case) starts from the shaft top, or from .45 above the ground at the launch point
+   when the silo is unknown.
+- Plus `EffectsRenderer.ClampStrategic` (called from the flight loop in EffectsRenderer.Combat.cs): after the boost, the
+  missile is kept ≥ ~2 above the terrain under it along the arc (eased in over the boost, out over the last quarter so
+  it still lands on the aim point). The boost (vertical) and pitch-over arc were already in `FlightPosition`.
+- **Verify:** launch from your own silo (doors open, the missile rises out of the shaft); have an AI launch from a silo
+  you cannot see: the missile appears in the sky over its site and arcs over, never under the terrain; a target behind
+  mountains: the arc clears them.
+
 ## Release notes (suggested)
 ### Air
 - Aircraft now take three orders: Strike (one pass on a point, then home), Attack (pass after pass on one enemy until it is destroyed) and Patrol (drag a circle: they hold the area and attack anything that enters it).
@@ -99,3 +116,4 @@ Right-click own airfield with mixed selection → aircraft land there, tanks mov
 - The strike bomber flies rolling bomb runs: a stick of bombs walks along one fixed line, then a long loop brings it back onto the same line for the next run.
 - The Warthog's strafing fire no longer swings during a run: each pass is locked onto one straight line.
 - Flares now fire: helicopters and bombers with the Flares upgrade throw out a salvo of burning decoys that arc away trailing smoke when they dodge an anti-aircraft hit.
+- Strategic missiles now rise out of the silo shaft and fly a clean arc over any terrain; they no longer appear to come out of the ground.

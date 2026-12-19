@@ -1176,6 +1176,10 @@ namespace SE.Runtime.App
                         if (warheadLaunch && session.Structures.Buildings.ContainsKey(e.Shooter)) { city?.SiloLaunched(e.Shooter); fx.SiloLaunchPrep(p);audioDirector?.Play("explosion_big", p, 1f, 20f, 4, rts.Distance); }
                         var target = EventPoint(e, false, .05f);
                         p = WeaponMuzzle(e.Shooter, p, target);
+                        // R18: a strategic missile leaves from the top of the silo's shaft (it starts down inside it, under the
+                        // doors); from an unknown silo, from just above the ground at the launch point, never from below it
+                        if (warheadLaunch) p = city != null && city.TrySiloShaftTop(e.Shooter, out var shaft) ? shaft
+                            : e.HasOrigin ? new float3(e.Origin.X, world.GroundHeight(e.Origin.X, e.Origin.Z) + .45f, e.Origin.Z) : p;
                         string weapon = ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon], "cannon");
                         // barracks kit (server event flags, J): a lobbed grenade, or a squad's anti-tank rocket
                         if (e.Grenade) { weapon = "grenade"; NoteUpgradeFx(0, p); }
