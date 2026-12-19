@@ -16,7 +16,7 @@ import { GARRISON } from './actionDefinitions.js';
 import { afterFire, afterHit, blastRadius, fireMul, incoming, minRangeMul, rangeBonus, rofMul, salvoExtra, setupMul, structureDef, suppressMul } from './actionUnitUpgrades.js';
 // 2026-12-12 troop micro behaviour (combat agent): postures, armour facing, blast reactions (behaviour.js)
 import { behaviourStep } from './behaviour.js';
-import { onBlastNear, postureDefence } from './infantryBehaviour.js';
+import { DIG, onBlastNear, postureDefence } from './infantryBehaviour.js';
 import { armourFacing, armourResult, faceTarget } from './vehicleBehaviour.js';
 import { hordeHit, packHit } from './hordePacks.js';   // Blight packs (2026-12-14, docs/blight/HORDE_PACKS.md)
 import { flameCone } from './flames.js';
@@ -93,6 +93,7 @@ function cover(game, target, source, indirect, weapon = null) {
   if (d.move === 'infantry' && game.ruins?.has(tile)) c = Math.max(c, .3);
   if (d.move === 'infantry') {
     c = Math.max(c, scarCover(game, tile));
+    if (target.dug && !target.goal) c = Math.max(c, DIG.cover[target.dug]);   // R51: foxholes / a scrape line it dug itself
     const trench = trenchPosition(game, target, target.owner, .13);
     if (trench) { TRENCH_HELD = true; c = Math.max(c, trenchCover(trench, target, source, indirect, weapon)); }
     if (d.ability === 'cover' && target.abilityUntil > game.time && !target.goal) c = Math.max(c, .40);

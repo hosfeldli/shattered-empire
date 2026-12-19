@@ -14,5 +14,8 @@ namespace SE.Core.Units
         public static Posture PostureOf(int flags) => (Posture)((flags >> 17) & 7);
 
         public static bool Reversing(int flags) => PostureOf(flags) == Posture.Reversing;
+
+        /// <summary>R51: a halted squad's dig-in level (bits 22-23): 0 none, 1 foxholes, 2 a scrape line joining them.</summary>
+        public static int Dug(int flags) => (flags >> 22) & 3;
     }
 }

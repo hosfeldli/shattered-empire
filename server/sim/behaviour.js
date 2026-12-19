@@ -6,7 +6,8 @@
 // only a unit that is in or near combat does any spatial query. No allocation per tick: the helpers reuse module arrays.
 //
 // Wire (proposed to the server agent in docs/agents/REQUESTS.md; documented in docs/balance/DESIGN.md §Behaviour):
-//   unit record flags [8], bits 17-19: posture (POSTURE below), bits 20-21: suppression level (0 calm .. 3 pinned).
+//   unit record flags [8], bits 17-19: posture (POSTURE below), bits 20-21: suppression level (0 calm .. 3 pinned),
+//   bits 22-23: dig-in level (R51, infantryBehaviour.DIG).
 //   Changes are rare (a posture holds for >= 0.5 s by construction), so the extra full records stay cheap.
 import { ACTION_UNITS } from './actionDefinitions.js';
 import { suppressionOf } from './actionUpgrades.js';
@@ -26,6 +27,7 @@ export const POSTURE = Object.freeze({
 export const POSTURE_NAMES = Object.keys(POSTURE).map((k) => k.toLowerCase());
 export const POSTURE_SHIFT = 17;
 export const SUPP_SHIFT = 20;
+export const DUG_SHIFT = 22;   // R51: bits 22-23, the squad's dig-in level (infantryBehaviour.DIG: 1 foxholes, 2 a scrape line)
 // suppression points (0..100) at which a squad reads as shaken (1), suppressed (2) and pinned (3)
 export const SUPP_LEVELS = [15, 40, 75];
 export const THINK_EVERY = 5;   // ticks between two decisions of one unit (0.5 s at 10 Hz)
@@ -37,7 +39,7 @@ export function suppLevel(u, time) {
 
 /** The behaviour bits OR-ed into a unit's wire flags (actionGame.unitRecord). */
 export function behaviourBits(u, time) {
-  return ((u.posture || 0) & 7) << POSTURE_SHIFT | (suppLevel(u, time) & 3) << SUPP_SHIFT;
+  return ((u.posture || 0) & 7) << POSTURE_SHIFT | (suppLevel(u, time) & 3) << SUPP_SHIFT | ((u.dug | 0) & 3) << DUG_SHIFT;
 }
 
 /** Set a posture, holding it at least `hold` seconds (no flicker on the wire). Returns true when it changed. */

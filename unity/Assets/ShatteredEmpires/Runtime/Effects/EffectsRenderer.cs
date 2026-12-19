@@ -474,7 +474,7 @@ namespace SE.Runtime.Effects
         public void ClearPersistent()
         {
             craters.Clear(); wrecks.Clear(); ClearDecals(); missileBodies?.Clear(); missileBodies?.MarkDirty(); BeginShells(); EndShells();
-            ClearDestruction(); ClearTracks(); ClearDamage();
+            ClearDestruction(); ClearTracks(); ClearFoxholes(); ClearDamage();
             alphaRing.Clear(); addRing.Clear();
             flightCount = waveCount = waveVertexCount = 0;
             mushroomCount = distortionCount = 0;
@@ -497,7 +497,7 @@ namespace SE.Runtime.Effects
             UpdateBattle(dt * simulationRate);   // battle heat and haze (EffectsRenderer.Battle.cs)
             UpdateDamage(dt * simulationRate, wrap);   // battle-damage mask (EffectsRenderer.Damage.cs)
             markClock += Mathf.Max(0f, dt * simulationRate);
-            craters.Refresh(markClock); wrecks.Refresh(markClock); rubble.Refresh(markClock); RefreshDecals(markClock); RefreshTracks(markClock);
+            craters.Refresh(markClock); wrecks.Refresh(markClock); rubble.Refresh(markClock); RefreshDecals(markClock); RefreshTracks(markClock); RefreshFoxholes(markClock);
             for (int i = 0; i < flashLights.Length; i++) if (flashLights[i] != null && flashLife[i] > 0)
             { flashLife[i] -= dt; flashLights[i].intensity *= math.exp(-dt * 22); if (flashLife[i] <= 0) flashLights[i].enabled = false; }
             Shake = Mathf.Max(0, Shake - dt * 1.6f);
@@ -519,6 +519,7 @@ namespace SE.Runtime.Effects
             craters.Draw(images);
             DrawDecals(images);
             DrawTracks(images);   // vehicle tracks (EffectsRenderer.Tracks.cs)
+            DrawFoxholes(images);   // R51: dug-in squads' pits (EffectsRenderer.Foxholes.cs)
             wrecks.Draw(images);
             rubble.Draw(images);
             DrawGroundWaves(images);
@@ -544,7 +545,7 @@ namespace SE.Runtime.Effects
         public void Dispose()
         {
             alphaRing.Dispose(); addRing.Dispose();
-            craters.Dispose(); if (craterMaterial != null) UnityEngine.Object.Destroy(craterMaterial); if (craterTexture != null) UnityEngine.Object.Destroy(craterTexture); if (craterQuad != null) UnityEngine.Object.Destroy(craterQuad); wrecks.Dispose(); rubble.Dispose(); DisposeDecals(); DisposeDistortions(); DisposeTracks();
+            craters.Dispose(); if (craterMaterial != null) UnityEngine.Object.Destroy(craterMaterial); if (craterTexture != null) UnityEngine.Object.Destroy(craterTexture); if (craterQuad != null) UnityEngine.Object.Destroy(craterQuad); wrecks.Dispose(); rubble.Dispose(); DisposeDecals(); DisposeDistortions(); DisposeTracks(); DisposeFoxholes();
             missileBodies?.Dispose(); DisposeShells(); DisposeTerrainShocks(); DisposeMushrooms(); DisposeDamage(); DisposeWildfire(); DisposeFallingTrees();
             if (waveMesh != null) UnityEngine.Object.Destroy(waveMesh);
             if (waveMaterial != null) UnityEngine.Object.Destroy(waveMaterial);

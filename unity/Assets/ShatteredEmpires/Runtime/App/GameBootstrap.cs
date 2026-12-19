@@ -1427,6 +1427,9 @@ namespace SE.Runtime.App
                         {
                             // a pinned squad (server suppression 2-3, unit flag bits 20-21): rounds kicking up the dirt around it
                             int suppression = (unit.Flags >> 20) & 3;
+                            // R51: a squad dug in leaves its foxholes (EffectsRenderer.Foxholes.cs; stamped once per level and spot)
+                            int dug = SE.Core.Units.UnitFlags.Dug(unit.Flags);
+                            if (dug > 0 && units.TryGetPosition(store, unit.Id, out var hole) && Near(new float3(hole.x, 0, hole.y), 24)) fx.Foxholes(unit.Id, hole, dug, atmosphere.Wet);
                             if (suppression >= 2 && kicks < 12 && units.TryGetPosition(store, unit.Id, out var sq))
                             {
                                 var at = new float3(sq.x, world.GroundHeight(sq.x, sq.y), sq.y);
