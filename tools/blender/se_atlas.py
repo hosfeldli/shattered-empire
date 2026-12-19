@@ -68,6 +68,8 @@ SPEC = {
     'boot':    dict(col=(.17, .15, .13), surf='RUBBER', wear=0, grime=1.0, ao=.6),
     'glove':   dict(col=(.24, .23, .21), surf='FABRIC', wear=0, grime=.4, ao=.6),
     'hardhat': dict(col=(.86, .70, .36), surf='PLAIN', wear=.4, grime=.5, ao=.7),
+    # 2026-12-19 (the fighter jet): light-grey missiles and stores, never camouflaged or team-marked
+    'stores':  dict(col=(.78, .79, .77), surf='ARMOR', wear=.3, grime=.25, ao=.7),
 }
 
 # ------------------------------------------------------------------ objects
