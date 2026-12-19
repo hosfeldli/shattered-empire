@@ -1149,11 +1149,9 @@ namespace SE.Runtime.App
                         if (e.Marksman) { NoteUpgradeFx(2, p); fx.MarksmanShot(p, target); }   // Designated Marksmen: one long precision shot (J)
                         else if (e.BurstRound > 0)
                         {
-                            // a bunker MG burst (server def.burst, 2026-11-18): each round is a heavy tracer pair from the embrasure, the
-                            // second a hair behind and off-line, so the six rounds read as one sustained stream rather than single shots
-                            fx.Tracer(p, target, true);
-                            var spread = new float3(UnityEngine.Random.value - .5f, UnityEngine.Random.value * .5f, UnityEngine.Random.value - .5f) * .06f;
-                            fx.Tracer(p + (target - p) * .05f, target + spread, false);
+                            // a bunker MG burst (server def.burst; R24 2026-12-18: 12 rounds .2 s apart): each server round is drawn
+                            // as a stream of rounds over its .2 s, every third a tracer, with brass and dust (EffectsRenderer.Combat MgStream)
+                            fx.MgStream(p, target, e.BurstRound, .2f, world.GroundHeight(target.x, target.z), world.GroundHeight(p.x, p.z));
                         }
                         // battle feel: machine guns and autocannons fire bursts, not single rounds
                         else if (sound == "mg" || sound == "autocannon") fx.Burst(p, target, sound == "mg" ? 5 : 3, sound == "mg" ? .45f : .5f, sound == "autocannon", world.GroundHeight(target.x, target.z));

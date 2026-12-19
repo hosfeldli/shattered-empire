@@ -223,6 +223,53 @@ namespace SE.Runtime.Effects
         }
         float TracerLength(bool heavy) => (heavy ? .26f : .2f) * math.clamp(math.sqrt(ViewDistance / 6f), 1f, 2.6f);
 
+        /// <summary>
+        /// R24 (feedback 2026-12-18): one server round of a bunker MG stream (12 rounds .2 s apart, server def.burst) drawn as
+        /// MgStreamRounds rounds spread over `window` seconds, so the stream reads as continuous fire: every third round
+        /// (counted across the burst by `round`, the event's bu) is a heavy tracer, every round flickers at the embrasure,
+        /// throws a brass case out sideways and may kick dust where it lands; a little dust rises from the embrasure lip.
+        /// Pooled particles only (no allocation).
+        /// </summary>
+        public const int MgStreamRounds = 4;
+        public void MgStream(float3 from, float3 target, int round, float window, float groundY, float muzzleGroundY)
+        {
+            var d = target - from;
+            float len = math.length(d);
+            if (len < .08f) return;
+            var dir = d / len;
+            var side = math.normalizesafe(new float3(dir.z, 0, -dir.x));
+            ShotsPresented += MgStreamRounds;
+            AddHeat(from, .012f * MgStreamRounds);
+            float speed = 15f, width = TracerWidth(true), length = TracerLength(true);
+            for (int k = 0; k < MgStreamRounds; k++)
+            {
+                emitDelay = window * k / MgStreamRounds + R() * .012f;
+                int n = math.max(0, round - 1) * MgStreamRounds + k;
+                var to = target + side * (R() - .5f) * .16f + new float3(0, (R() - .5f) * .035f, 0);
+                var rd = math.normalizesafe(to - from);
+                float flight = math.length(to - from) / speed;
+                Emit(from + rd * .015f, float3.zero, .013f + R() * .004f, 0, .03f, new float3(1f, .86f, .5f), new float3(1f, .45f, .12f), .95f, true, 1.6f, 0, 0, Streak, rd * .06f);
+                if (n % 3 == 0)
+                    Emit(from, rd * speed, width, 0, flight, new float3(1f, .78f, .42f), new float3(1f, .55f, .2f), .95f, true, 2.6f, 0, 0, Streak, rd * length);
+                // brass: a small bright case thrown out to the side, falling
+                Emit(from - dir * .02f + side * .012f, side * (.22f + R() * .18f) + new float3(0, .28f + R() * .2f, 0) - dir * .05f, .0045f, 0, .32f + R() * .12f,
+                    new float3(.95f, .78f, .38f), new float3(.6f, .45f, .2f), .9f, false, .4f, .6f, -3.2f);
+                if (R() < .45f)
+                {
+                    float delay = emitDelay;
+                    emitDelay += flight;
+                    Emit(new float3(to.x, groundY + .006f, to.z), new float3((R() - .5f) * .08f, .2f + R() * .2f, (R() - .5f) * .08f), .014f, .05f, .4f + R() * .3f,
+                        new float3(.52f, .46f, .36f), new float3(.62f, .58f, .5f), .55f, false, 0, 2.2f, -.6f);
+                    emitDelay = delay;
+                }
+            }
+            // the muzzle blast kicks dust off the embrasure lip (one soft puff per server round)
+            emitDelay = R() * window;
+            Emit(new float3(from.x + dir.x * .03f, muzzleGroundY + .02f, from.z + dir.z * .03f), new float3(dir.x * .12f, .06f + R() * .05f, dir.z * .12f), .03f, .07f, .5f + R() * .3f,
+                new float3(.55f, .5f, .42f), new float3(.66f, .62f, .55f), .35f, false, 0, 2.4f, .05f);
+            emitDelay = 0f;
+        }
+
         public void Impact(float3 p, float scale, int biome, bool armor = false)
         {
             // Water produces spray; armored impacts produce sparks; earth and rock throw different debris.

@@ -511,6 +511,8 @@ function fire(game, actor, def, target) {
   if (!unitOf(target)) damage *= def.antiBuilding || .85;
   // 2026-11-17: tanks fire high-explosive at infantry (def.vsInfantry: tank 1.25, autonomous tank 1.2)
   else if (def.vsInfantry && unitOf(target).move === 'infantry') damage *= def.vsInfantry;
+  // R24 (2026-12-18): a defence's own weak multiplier against vehicles (def.vsArmor: the bunker MG .55)
+  else if (def.vsArmor && !actor.isUnit && (unitOf(target).move === 'tracked' || unitOf(target).move === 'wheeled')) damage *= def.vsArmor;
   if (actor.abilityUntil > game.time && (def.ability === 'focused_fire' || def.ability === 'intercept' && unitOf(target)?.air)) damage *= 1.40;
   // squads fire with the men still standing; era-upgraded defenses hit harder (B)
   damage *= (actor.isUnit ? squadFirepower(actor, game, def, target) : structureDamage(actor));
@@ -519,7 +521,7 @@ function fire(game, actor, def, target) {
   damage *= fireMul(game, actor, target);   // upgrades: an ambush from camouflage, the heavy centre gun, sabot
   actor.readyAt = game.time + (def.fireCooldown ?? w.cooldown) * rofMul(actor);   // per-unit override (mortar team, 2026-11-17)
   // Sustained bursts (2026-11-18, the bunker: def.burst): `shots` rounds `gap` s apart on one target, each `share` of a
-  // volley, then `rest` s. The building loop polls a structure mid-burst every 3 ticks (BURST_GATE) instead of 6.
+  // volley, then `rest` s. The building loop polls a structure mid-burst every 2 ticks (R24: the .2 s gap; was 3) instead of 6.
   // Event flag bu: the round's place in the burst (1..shots), so the client can draw one continuous stream.
   let round;
   if (def.burst && !actor.isUnit) {
@@ -908,9 +910,11 @@ export function actionCombat(game) {
   for (const b of game.buildings.values()) {
     const def = structureDef(b);   // a perimeter turret on a path fights with its path's weapon (BASE_MENU_REWORK.md)
     if (b.type === 'town' && b.done && (game.tickN + b.id) % 6 === 3) cityAntiAir(game, b, near);
-    // a structure mid-burst (def.burst, the bunker) is polled every 3 ticks and keeps its target while it stays valid
+    // a structure mid-burst (def.burst, the bunker) is polled every 2 ticks (R24, was 3) and keeps its target while it stays valid
     const bursting = def.burst && b.burstLeft > 0;
-    if (!b.done || !def.attack || b.readyAt > game.time || (game.tickN + b.id) % (bursting ? 3 : 6) !== 0) continue;
+    // R24: a bunker still in its short rest keeps the fast poll, so the next stream starts on time (cycle ~2.8 s, not 3.4)
+    const streaming = bursting || def.burst && game.time - b.lastCombat < def.burst.rest + .3;
+    if (!b.done || !def.attack || b.readyAt > game.time || (game.tickN + b.id) % (streaming ? 2 : 6) !== 0) continue;
     let target = null;
     if (bursting) {
       const held = game.units.get(b.burstTarget) || game.buildings.get(b.burstTarget);

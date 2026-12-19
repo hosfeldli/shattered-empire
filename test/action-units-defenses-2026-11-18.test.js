@@ -19,11 +19,13 @@ const create = (id = 'g-1118') => new ActionGame({ id, seed: 41, style: 'pangaea
 const clean = (g) => { g.units.clear(); g.projectiles.clear(); for (const c of g.civs) { c.visible.fill(1); c.detect?.fill(1); } };
 
 // ------------------------------------------------------------------ bunker bursts
-test('the bunker fires sustained bursts: 6 rounds 0.3 s apart, then a pause; DPS within 20% of the old volley', () => {
+// R24 (feedback 2026-12-18): a near-continuous stream, the anti-infantry defence (was 6 rounds .3 s apart, 2.7 s rest)
+test('the bunker sprays sustained bursts: 12 rounds 0.2 s apart, then a short pause; ~40% more DPS against infantry', () => {
   const g = create(), s = g.sites[0];
   clean(g);
   const def = ACTION_BUILDINGS.bunker;
-  assert.deepEqual(def.burst, { shots: 6, gap: .3, rest: 2.7, share: .39 });
+  assert.deepEqual(def.burst, { shots: 12, gap: .2, rest: .6, share: .13 });
+  assert.ok(def.vsInfantry > 1.4 && def.vsArmor < .7, 'strong against infantry, weak against armour');
   const bunker = addFacility(g, g.civs[0], null, 'bunker', tileAt(s.x + 3, s.z + 2), { instant: true, point: { x: s.x + 3, z: s.z + 2, yaw: 0 } });
   const foe = g.spawn(g.civs[1], 'rifle_squad', { x: bunker.x + 1.6, z: bunker.z }, .05);
   assert.ok(foe, 'a target in range');
@@ -37,18 +39,19 @@ test('the bunker fires sustained bursts: 6 rounds 0.3 s apart, then a pause; DPS
     g.outbox.length = 0;
   }
   assert.ok(shots.length >= 18, `the bunker keeps firing (${shots.length} rounds in 20 s)`);
-  // rounds within a burst are 0.3 s apart and numbered 1..6; bursts are separated by the 2.7 s rest
+  // rounds within a burst are 0.2 s apart and numbered 1..12; bursts are separated by the short rest
   const first = shots.findIndex((x) => x.bu === 1);
-  const burst = shots.slice(first, first + 6);
-  assert.deepEqual(burst.map((x) => x.bu), [1, 2, 3, 4, 5, 6]);
-  for (let k = 1; k < 6; k++) assert.ok(Math.abs(burst[k].t - burst[k - 1].t - .3) < .051, `gap ${burst[k].t - burst[k - 1].t}`);
-  const next = shots[first + 6];
+  const burst = shots.slice(first, first + 12);
+  assert.deepEqual(burst.map((x) => x.bu), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  for (let k = 1; k < 12; k++) assert.ok(Math.abs(burst[k].t - burst[k - 1].t - .2) < .051, `gap ${burst[k].t - burst[k - 1].t}`);
+  const next = shots[first + 12];
   assert.equal(next.bu, 1, 'a new burst follows');
   const cycle = next.t - burst[0].t;
-  assert.ok(cycle >= 4.1 && cycle <= 4.8, `burst cycle ${cycle.toFixed(2)} s`);
-  // sustained damage per second: 6 x share x attack / cycle vs the old one volley of 14 every 1.8 s
-  const dps = 6 * def.burst.share * def.attack * 1.65 / cycle, old = 14 * 1.65 / 1.8;
-  assert.ok(dps > old * .9 && dps < old * 1.25, `bunker DPS ${dps.toFixed(1)} vs ${old.toFixed(1)}`);
+  assert.ok(cycle >= 2.7 && cycle <= 3.5, `burst cycle ${cycle.toFixed(2)} s`);
+  // sustained damage per second against a rifle squad (its def 6 x .2 off each round) vs the 2026-11-18 bunker
+  const net = (shots, share, mul, cyc) => shots * Math.max(1, def.attack * 1.65 * share * mul - 6 * .2) / cyc;
+  const dps = net(12, def.burst.share, def.vsInfantry, cycle), old = net(6, .39, 1, 4.2);
+  assert.ok(dps > old * 1.25 && dps < old * 1.6, `bunker DPS vs infantry ${dps.toFixed(1)} vs ${old.toFixed(1)}`);
 });
 
 // ------------------------------------------------------------------ ring of influence

@@ -61,6 +61,21 @@ R24, R31, R42, R30 + R39, R29. Nothing was compiled, tested or run (lane rule); 
   energy is no longer the binding constraint most of the time and that AIs still reach 3-5 bases.
 - Tests: `test/roads-and-claims.test.js` now reads the scaled price; `test/rules-feedback-2026-12-18.test.js` (R19).
 
+## R24: bunkers spray a near-continuous MG stream, the anti-infantry defence (done)
+- `server/sim/actionDefinitions.js` bunker: burst 6/.3/2.7/.39 -> **12 rounds, .2 s gap, .6 s rest, share .13**, plus
+  `vsInfantry: 1.6` and a new def-level `vsArmor: .55` (applied in `actionCombat.fire` for structures only). Net DPS vs a
+  rifle squad in the open 13.0 -> 18.4 (+41 %); vs structures ~14.6 (unchanged); vs vehicles about -45 % on top of the mg's .4.
+- `server/sim/actionCombat.js`: a bursting bunker is polled every 2 ticks (was 3, the .2 s gap), and keeps the 2-tick poll
+  through its short rest (`streaming`, read from `b.lastCombat`) so the cycle stays ~2.8 s. The plan's .08 s gap is below
+  the 10 Hz tick, so the server fires 12 rounds at .2 s and the client fills the stream in.
+- **Traffic note:** a firing bunker now emits ~4.3 `fire` events/s (was ~1.4). Only bunkers in combat; no per-unit snapshot change.
+- Client: `EffectsRenderer.Combat.cs` `MgStream` draws each server round as 4 rounds over .2 s (every 3rd a heavy tracer,
+  muzzle flicker, ejected brass, impact dust, an embrasure dust puff); `GameBootstrap.cs` bunker-burst branch calls it
+  (one-line swap). Pooled particles only.
+- Test updated: `test/action-units-defenses-2026-11-18.test.js` (12 x .2 s, cycle 2.7-3.5 s, infantry DPS +25-60 %).
+- Verify in Play Mode: a bunker engaging a rifle squad shows an unbroken tracer stream with short pauses; AI still places
+  bunkers vs infantry and AT emplacements vs armour (`actionAIWorks` unchanged).
+
 ## Release notes
 ### Gameplay
 - Trenches can no longer be destroyed. Shelling, bombs and even nuclear strikes still hurt the troops inside, but the

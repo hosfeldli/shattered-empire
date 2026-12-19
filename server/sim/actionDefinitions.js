@@ -36,7 +36,11 @@ export const ACTION_BUILDINGS = {
   // 2026-11-18 (user: "longer bursts"): the bunker MG fires sustained bursts (actionCombat.fire, `burst`): `shots` rounds
   // `gap` s apart, then `rest` s; each round does `share` of a volley. Cycle 1.5 + 2.7 = 4.2 s on the structure cadence.
   // attack 14 -> 16: sustained DPS 12.8 -> 14.7 (it trailed the 85/20 perimeter turret's 11.9 at twice the price).
-  bunker: building('bunker', 'Bunker', 1, 165, 45, 23, { field: true, radius: .32, attack: 16, range: 2.7, claims: 1, burst: { shots: 6, gap: .3, rest: 2.7, share: .39 } }),
+  // R24 (feedback 2026-12-18, user: "have bunkers SPRAY machine gun fire in a much more continuous stream, bunkers should
+  // be the anti-infantry choice"): 12 rounds .2 s apart (a 2.2 s stream), .6 s rest (cycle 2.8 s, was 6 / .3 / 2.7 = 4.2 s),
+  // each round .13 of a volley; vsInfantry 1.6 and vsArmor .55 (actionCombat.fire). Against a rifle squad in the open the
+  // net DPS (after its def) rises 13.0 -> 18.4 (+41 %); against structures it stays ~14.6, against vehicles it falls.
+  bunker: building('bunker', 'Bunker', 1, 165, 45, 23, { field: true, radius: .32, attack: 16, range: 2.7, claims: 1, burst: { shots: 12, gap: .2, rest: .6, share: .13 }, vsInfantry: 1.6, vsArmor: .55 }),
   turret: building('bunker', 'Anti-Armor Emplacement', 2, 195, 85, 26, { field: true, radius: .30, attack: 26, range: 3.3, weapon: 'cannon', claims: 1 }),
   aa_battery: building('aa_battery', 'AA Battery', 2, 200, 125, 28, { field: true, radius: .29, attack: 19, range: 5.5, vision: 7, claims: 1 }),
   sensor_post: building('comms_tower', 'Radar / Sensor Post', 2, 140, 85, 22, { field: true, radius: .23, vision: 11 }),
