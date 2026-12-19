@@ -273,3 +273,7 @@ R37 pop-in profiling ──► before any density increase (R12, R52) lands
 3. **R54:** allied AIs target sites their human teammate owns. Fix the team-ownership filter.
 4. **R49:** the upgrade design is approved. Build it directly.
 5. **R3:** civilian cars are removed from matches.
+6. **R3 follow-up (2026-12-19):** the engineers' Utility Car upgrade is removed too (replaced by a non-vehicle engineer line).
+7. **R9 follow-up (2026-12-19):** old difficulty names are removed outright: only Adaptive is accepted, no legacy advantages.
+8. **R5 follow-up (2026-12-19):** keep fire's 20% HP floor, but fire bites a little harder and burning ground acts as a wall against the Mire while it burns.
+9. **R1/R52 follow-up (2026-12-19):** burnt forest regrows in about 30 minutes (was ~36).
