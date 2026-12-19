@@ -1,0 +1,57 @@
+// R26 (feedback 2026-12-18, user: "make the nuclear missile 50% more expensive and 50% more damaging. Two missiles
+// should wipe a base completely"): a tier III base (headquarters, all seven ring facilities, the six perimeter
+// positions) survives one strategic warhead (the headquarters stands, badly hurt) and a second leaves nothing.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+globalThis.SE_MAP_SIZE = 64;
+globalThis.SE_WRAP = false;
+const { ActionGame } = await import('../server/sim/actionGame.js');
+const { MISSILE_PROJECT } = await import('../server/sim/actionDefinitions.js');
+const { addFacility, fortifyBase, openSlots } = await import('../server/sim/actionBases.js');
+const { launchStrategic } = await import('../server/sim/actionCombat.js');
+
+const hqOf = (g, owner) => [...g.buildings.values()].find((b) => b.owner === owner && b.type === 'town');
+
+function maxTierBase() {
+  const g = new ActionGame({ id: 'nuke-two', seed: 41, style: 'pangaea', slots: [{ human: true }, { human: true }] });
+  const civ = g.civs[0], hq = hqOf(g, 0), site = g.siteById.get(hq.site);
+  civ.age = 2; site.tier = 3;
+  civ.res = { materials: 20000, energy: 20000 };
+  for (const type of ['depot', 'power_plant', 'barracks', 'motor_works', 'heavy_weapons', 'airfield', 'advanced_lab']) {
+    const slot = openSlots(g, site)[0];
+    if (slot) addFacility(g, civ, site, type, slot, { instant: true });
+  }
+  const r = fortifyBase(g, civ, site);
+  assert.ok(!r.error, r.error);
+  for (const b of g.buildings.values()) if (b.owner === 0 && b.perimeterSlot) { b.done = true; b.progress = 1; b.hp = b.maxHp; b.state = 'operational'; }
+  hq.project = null;
+  g.units.clear();
+  g.tick(); g.events.length = 0; g.outbox.length = 0;
+  return { g, hq, site, silo: hqOf(g, 1) };
+}
+
+const baseOf = (g, site) => [...g.buildings.values()].filter((b) => b.owner === 0 && b.site === site.id && b.hp > 0);
+function strike(g, silo, point) {
+  launchStrategic(g, silo, point);
+  for (const p of g.projectiles.values()) if (p.strategic) p.mint = 0;   // not shot down
+  for (let i = 0; i < 600 && [...g.projectiles.values()].some((p) => p.strategic); i++) { g.tick(); g.outbox.length = 0; }
+}
+
+test('R26: the missile costs 50% more (2160 / 1710)', () => {
+  assert.equal(MISSILE_PROJECT.cost.materials, 2160);
+  assert.equal(MISSILE_PROJECT.cost.energy, 1710);
+});
+
+test('R26: one warhead leaves a tier III headquarters standing; two leave nothing of the base', () => {
+  const { g, hq, site, silo } = maxTierBase();
+  const before = baseOf(g, site);
+  assert.ok(before.length >= 1 + 7 + 6 - 1, `a full tier III base (${before.length} structures)`);
+  assert.ok(before.some((b) => b.perimeterSlot), 'with its perimeter positions');
+  strike(g, silo, { x: hq.x, z: hq.z });
+  assert.ok(g.buildings.has(hq.id) && hq.hp > 0, 'the headquarters survives one warhead');
+  assert.ok(hq.hp < hq.maxHp * .3, `and is badly hurt (${hq.hp} / ${hq.maxHp})`);
+  strike(g, silo, { x: hq.x, z: hq.z });
+  const left = baseOf(g, site);
+  assert.equal(left.length, 0, `nothing left after the second: ${left.map((b) => `${b.type} ${b.hp}/${b.maxHp}`).join(', ')}`);
+});

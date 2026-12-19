@@ -413,8 +413,15 @@ export const ACTION_RESOURCES = ['materials', 'energy'];
 //   headquarters .9 -> .72; fortified structures (bunkers, forts, the silo, AA, the HQ) take `hardened` (x .7) of that;
 // - fallout: `fallout` seconds of contamination within `falloutRadius` of ground zero, hurting hostile ground troops
 //   (`falloutDps` of their max HP a second, fading out); armour shrugs most of it off, infantry suffer.
-export const MISSILE_PROJECT = { cost: cost(1440, 1140), time: 120, range: 58, radius: 7.5, core: 3.2, damage: 1500,
-  structure: .82, hq: .72, hardened: .7, edge: .1, falloff: 1.6, flightBase: 14, flightPerUnit: .2, decide: .6,
+// R26 (feedback 2026-12-18, user: "50% more expensive and 50% more damaging. Two missiles should wipe a base
+// completely"): cost 1440 / 1140 -> 2160 / 1710; unit damage 1500 -> 2250. Structures are not a flat x1.5 (that would
+// erase the headquarters with one warhead): `structure` .82 -> .95 (a facility in the core keeps 5 %), `hq` .72 -> .85
+// (the command centre survives one warhead on 15 % and dies to the second even after ~70 % of repairs), `hardened`
+// .7 -> .85 (a fortified piece in the core keeps 19 %). `core` 3.2 -> 4.2 so the whole base (ring parcels at ~2,
+// perimeter positions at 3-3.7) takes the full blast, `radius` 7.5 -> 9 for the wider blast. Two warheads leave 0 HP on
+// every structure of a tier III base (test/nuke-two-strikes-2026-12-18.test.js).
+export const MISSILE_PROJECT = { cost: cost(2160, 1710), time: 120, range: 58, radius: 9, core: 4.2, damage: 2250,
+  structure: .95, hq: .85, hardened: .85, edge: .1, falloff: 1.6, flightBase: 14, flightPerUnit: .2, decide: .6,
   fallout: 60, falloutRadius: 4.2, falloutDps: .012 };
 /** Seconds a strategic missile flies `d` world units (the warning its target gets). */
 export const nukeFlight = (d, m = MISSILE_PROJECT) => m.flightBase + d * m.flightPerUnit;

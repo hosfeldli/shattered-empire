@@ -47,3 +47,20 @@ test/action-w3-squads-world.test.js.
 ## Open / next
 - The AI does not yet raise extra AA when it sees an enemy silo, and does not target enemy silos on purpose. Its troops do dodge.
 - Diplomatic cost (the hex-mode `missiles.js`) has no action-mode equivalent.
+
+## R26 (feedback pass 2026-12-18): 50 % dearer, 50 % harder, two warheads wipe a base
+
+User: "Make the nuclear missile 50% more expensive and 50% more damaging. Two missiles should wipe a base completely."
+
+| | 2026-12-13 | R26 |
+|---|---|---|
+| Cost | 1440 / 1140 | **2160 / 1710** |
+| Unit damage | 1500 × falloff | **2250** × falloff |
+| Core / radius | 3.2 / 7.5 | **4.2 / 9** (the whole base, perimeter included, is in the core) |
+| Facility share | .82 (keeps 18 %) | **.95** (keeps 5 %) |
+| Headquarters share | .72 (keeps 28 %) | **.85** (keeps 15 %; the second warhead kills it even after ~70 % repairs) |
+| Hardened (fortified, not the HQ) | × .7 | **× .85** (.81 in the core, keeps 19 %) |
+
+A flat × 1.5 on the structure shares would have erased the headquarters with one warhead (.72 × 1.5 > 1), so the
+shares were raised only as far as "one leaves the HQ standing, two leave 0 HP on everything". Test:
+`test/nuke-two-strikes-2026-12-18.test.js` (tier III base: HQ, seven ring facilities, six perimeter positions).
