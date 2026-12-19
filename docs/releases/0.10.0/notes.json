@@ -55,7 +55,11 @@
     {
      "type": "bullets",
      "items": [
-      "Blight back."
+      "Blight back.",
+      "The Blight is now the Mire: a tide of tar creatures that flows over the map like a liquid, piles against what blocks it, climbs walls and buildings, floods trenches and swallows vehicles. Tens of thousands at once.",
+      "Where enough of them gather they fuse into one heaving black slick with ember cracks; at the edges and in thin streams you see each creature: hunched, four clawed limbs, spines along its back.",
+      "Artillery and bombs blow holes in the Mire and throw bodies through the air; fire burns it back and it will not cross burning ground. Wire, hedgehogs and sandbags slow it; bridges become chokepoints.",
+      "Every fifth wave is now a surge, a third larger, instead of a Colossus. All Blight modes, difficulties and waves remain."
      ]
     }
    ]
@@ -98,7 +102,8 @@
       "Mortars and artillery fire on true high arcs that grow with range, stay visible as glowing rounds with smoke trails when zoomed out, kick up a ring of dust as they fire, and whistle in before they land.",
       "The missile launcher truck has a new model at the same scale as the other vehicles: a six-wheeled armoured truck whose boxed rocket pod rises on its cradle while stabiliser jacks come down.",
       "New upgrade kit on units: flame troopers with fuel tanks, spades on packs, slat cages, missile launchers, gunner",
-      "sights, smoke dischargers, SAM canisters and missile rails on helicopters."
+      "sights, smoke dischargers, SAM canisters and missile rails on helicopters.",
+      "New Mire creature model with run, wade, climb, rise, slump and thrown animations; creatures rise out of the slick as it grows and melt back into it as it shrinks."
      ]
     }
    ]
