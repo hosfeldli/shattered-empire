@@ -30,7 +30,7 @@ branch `fb/<lane>`, and the lead merges into `feature/unity-client`. Lane progre
 | pop-in | [x] R37+R41 |
 | biomes | [x] R13 · [x] R12 · [x] R2 |
 | art | [x] R44 · [x] R16+R43 |
-| verification (last) | [~] compile, tests, benches, 8-AI spectate pop-in sweep, 20× 4v4 durations, 100k Blight bench, screenshots |
+| verification (last) | [x] compile, tests, benches, 8-AI spectate pop-in sweep, 20× 4v4 durations, 100k Blight bench, screenshots (round 5 reported 2026-12-19; open: match-length lever, wildfire spread, burning-ground wash, mid-zoom rivers, jet remodel, release-notes title and summary) |
 
 ---
 
