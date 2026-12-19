@@ -7,7 +7,8 @@
 //  1. Rubber band (R9). Every ADAPT.every s the AI measures its side's power (army value at its health, three minutes of
 //     income, its bases by tier) against the strongest hostile side. Behind, its level climbs toward ADAPTIVE.max
 //     (Expert's planning: counters, flanks, pull-backs, earlier evacuations, more task-force axes); ahead, it eases
-//     toward ADAPTIVE.min (Standard). A fair fight (within ADAPT.dead) leaves the level alone. The level is never a
+//     toward ADAPTIVE.min (Standard), each in proportion to the gap (ADAPT.span); a fair fight (within ADAPT.dead)
+//     brings it back to ADAPTIVE.start. The level is never a
 //     resource bonus: it only changes how well the AI plays (constants.aiProfile interpolates the skill).
 //     A side far ahead also *eases off* (p.adapt.ease 0..1): longer breathers and a bigger army before each push, so a
 //     lead is pressed home over several pushes instead of one avalanche. The ease fades out between minutes 35 and 45,
@@ -36,13 +37,18 @@ import { distance } from './actionNavigation.js';
 export const ADAPT = {
   every: 20,        // s between strength evaluations
   step: .12,        // the largest level change per evaluation
-  gain: .5,         // level change per unit of (1 - ratio) behind; ahead it eases at 60 % of that
-  dead: .12,        // ratios within 1 +- dead leave the level alone
+  span: 4,          // level target: start + span x (the gap beyond the dead band) behind; ahead it eases at 60 % of that
+  dead: .12,        // ratios within 1 +- dead: the level returns to ADAPTIVE.start
   lead: [1.3, 2],   // team power ratio where the leader starts to ease off, and where it eases off fully
-  fade: [2100, 2700],   // s: the ease fades out over this window (35 -> 45 min), so matches still end
+  fade: [1500, 2100],   // s: the ease fades out over this window (25 -> 35 min), so matches still end
+  // s: the closing bars (actionAI: superiority, a 30-strong army, parity, any 16-strong army) and the time after which
+  // the beats no longer hold an attack back
+  close: [1200, 1500, 1800, 2100], free: 2100,
 };
 // the defender's advantage (updateStanding): structures take x shield damage, field defences cost x shield under attack
-export const SHIELD = { from: 1.2, full: 2.4, min: .62, siege: 60 };
+// fade: s, the window over which the advantage fades out late in a match (R10 verify: a beaten side kept it for good, and
+// with it the last bases of a 4v4 held out for 15-30 minutes)
+export const SHIELD = { from: 1.2, full: 2.4, min: .72, siege: 60, fade: [2100, 2700] };
 
 /**
  * Match styles. opening: earliest push (s); push: army needed for a push, as a share of the army floor; probes per
@@ -121,7 +127,8 @@ export function updateStanding(game) {
     if (!c.alive || c.horde) { if (c.siegeShield !== undefined) c.siegeShield = 1; continue; }
     const [mine, theirs] = sides(game, c, tp);
     const lead = theirs / Math.max(1, mine);
-    const k = Math.max(0, Math.min(1, (lead - SHIELD.from) / (SHIELD.full - SHIELD.from)));
+    const late = Math.max(0, Math.min(1, (SHIELD.fade[1] - game.time) / (SHIELD.fade[1] - SHIELD.fade[0])));
+    const k = Math.max(0, Math.min(1, (lead - SHIELD.from) / (SHIELD.full - SHIELD.from))) * late;
     c.siegeShield = Math.round((1 - (1 - SHIELD.min) * k) * 1000) / 1000;
   }
 }
@@ -165,10 +172,13 @@ export function adaptStep(game, civ, p, owned, floor) {
     const pw = powers(game), tp = teamPowers(game, pw), [mine, theirs] = sides(game, civ, tp);
     const ratio = theirs > 0 ? mine / theirs : 1;   // no rival side (a co-op Blight match): nothing to adapt to
     a.ratio = Math.round(ratio * 100) / 100;
-    let dl = 0;
-    if (ratio < 1 - ADAPT.dead) dl = Math.min(ADAPT.step, ADAPT.gain * (1 - ratio));
-    else if (ratio > 1 + ADAPT.dead) dl = -Math.min(ADAPT.step, ADAPT.gain * .6 * (ratio - 1));
-    a.level = Math.round(Math.max(ADAPTIVE.min, Math.min(ADAPTIVE.max, (a.level ?? ADAPTIVE.start) + dl)) * 1000) / 1000;
+    // R10 verify (2026-12-19): the level moves toward a target set by how far behind or ahead the side is. It used to
+    // integrate (+0.12 every 20 s while behind at all), so a lasting 15 % gap pinned the trailing team at Expert and the
+    // leader at Standard for good: the skill gap cancelled the lead and evenly matched 4v4s ground on past 60 minutes.
+    const off = 1 - ratio, past = Math.abs(off) - ADAPT.dead;
+    const want = past <= 0 ? ADAPTIVE.start : ADAPTIVE.start + Math.sign(off) * past * ADAPT.span * (off < 0 ? .6 : 1);
+    const lv = a.level ?? ADAPTIVE.start, goal = Math.max(ADAPTIVE.min, Math.min(ADAPTIVE.max, want));
+    a.level = Math.round((lv + Math.max(-ADAPT.step, Math.min(ADAPT.step, goal - lv))) * 1000) / 1000;
     const fade = Math.max(0, Math.min(1, (ADAPT.fade[1] - game.time) / (ADAPT.fade[1] - ADAPT.fade[0])));
     a.ease = Math.round(Math.max(0, Math.min(1, (ratio - ADAPT.lead[0]) / (ADAPT.lead[1] - ADAPT.lead[0]))) * fade * 100) / 100;
   }
