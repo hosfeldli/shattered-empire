@@ -50,12 +50,19 @@ export function stageFeedback(game) {
 
   const enemy = [], himars = [], warthog = [], jet = [], flamers = [], burnt = [];
   for (let i = 0; i < 6; i++) spawn(foe, i < 4 ? 'rifle_squad' : 'tank', at(8 + (i % 2) * .8, (i - 2.5) * .9), enemy);
-  // the flamethrower pair: two enemy squads off to the side of the group, your flame squads 1.6 short of them (inside
-  // the flamers' reach of 2.4); while they fight, your squads are the batteries' spotters on the group
-  for (let i = 0; i < 2; i++) spawn(foe, 'rifle_squad', at(6.6, 3 + i * .9), burnt);
+  // the flamethrower pair: two enemy tanks (armour: they burn for a long while) on dry, open ground off to the side of
+  // the group, your flame squads 1.4 short of them (inside the flamers' reach of 2.4); while they fight, your squads
+  // are the batteries' spotters on the group
+  const stand = (p, type) => game.nav.canStand(p.x, p.z, ACTION_UNITS[type]);
+  const flat = (p) => dry(p) && stand(p, 'tank') && stand(p, 'rifle_squad') && Math.abs((w.elev[tileAt(p.x, p.z)] ?? 0) - (w.elev[tileAt(field.x, field.z)] ?? 0)) < .25;
+  let fa = 5.2, fs = 3;
+  search: for (const side of [3, -3, 4.2, -4.2, 2.2, -2.2, 5.4, -5.4]) for (const along of [5.2, 4, 6.2, 3, 7, 2]) {
+    if ([0, .9].every((o) => flat(at(along, side + o)) && flat(at(along + 1.4, side + o)))) { fa = along; fs = side; break search; }
+  }
+  for (let i = 0; i < 2; i++) spawn(foe, 'tank', at(fa + 1.4, fs + i * .9), burnt);
   const rifle = ACTION_UNITS.rifle_squad, flameLine = rifle.upgrades?.findIndex((l) => l.kit & KIT.flame) ?? -1;
   for (let i = 0; i < 2; i++) {
-    const u = spawn(me, 'rifle_squad', at(5.2, 3 + i * .9), flamers);
+    const u = spawn(me, 'rifle_squad', at(fa, fs + i * .9), flamers);
     if (u && flameLine >= 0) { const lv = [0, 0, 0, 0]; lv[flameLine] = 3; setMods(u, lineMods(rifle, lv)); }
   }
   for (const u of [...enemy, ...burnt]) { u.mode = 'guard'; u.stance = 'holdFire'; }

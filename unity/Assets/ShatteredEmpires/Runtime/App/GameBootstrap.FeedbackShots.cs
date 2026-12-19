@@ -30,6 +30,7 @@ namespace SE.Runtime.App
     {
         bool fbShotsStarted;
         JObject fbStage;
+        float fbHimarsLaunch = -1f;   // the realtime of the last HIMARS launch the client presented (the "launch" event)
 
         /// <summary>Awake: -fb-shots implies a sandbox match on seed 3 and the 'fbshots' staging.</summary>
         void PrepareFeedbackShots()
@@ -67,6 +68,7 @@ namespace SE.Runtime.App
             var field = P(fbStage?["field"]);
             var fire = fbStage?["fire"] is JObject ? P(fbStage["fire"]) : (Vector3?)null;
             int barracks = fbStage?["barracks"]?.Type == JTokenType.Integer ? (int)fbStage["barracks"] : -1;
+            fbHimarsLaunch = -1f;
             int[] himars = Ids("himars"), warthog = Ids("warthog"), jet = Ids("jet"), flamers = Ids("flamers");
             void Cam(Vector3 f, float d, float yaw, float pitch = -1f) { rts.PitchOverride = pitch; rts.Focus = f; rts.Distance = rts.TargetDistance = d; rts.Yaw = yaw; rts.Apply(); }
             IEnumerator Wait(float s) { float until = Time.realtimeSinceStartup + s; while (Time.realtimeSinceStartup < until) yield return null; }
@@ -101,9 +103,11 @@ namespace SE.Runtime.App
             {
                 if (ids.Length == 0) { Debug.Log("FB-SHOTS no " + prefix); yield break; }
                 int k = 0;
-                for (int tries = 0; k < shots && tries < shots * 3; tries++)
+                for (int tries = 0; k < shots && tries < shots * 6; tries++)
                 {
                     int id = ids[tries % ids.Length];
+                    // in flight only (a plane still on its pad, or landing, is not the shot)
+                    if (!units.TryGetDrawnPoint(session.Units, id, out _, out float flying) || flying < .5f) { yield return Wait(.7f); continue; }
                     float d = k % 2 == 0 ? 1.7f : 2.4f, yaw = 30f + k * 47f, pitch = k % 3 == 2 ? 48f : 30f;
                     // track for a moment (the view settles), then aim and render in the same frame
                     float until = Time.realtimeSinceStartup + .8f;
@@ -161,7 +165,32 @@ namespace SE.Runtime.App
                 else Debug.Log("FB-SHOTS no barracks");
             }
 
-            // 2. a flamethrower squad burning out the enemy pair (a volley every ~1.7 s: a quick series)
+            // 3. the missile batteries deploying and launching: a rapid series (keep the launch frames)
+            if (Want("himars") && himars.Length > 0)
+            {
+                // wait on the client's own launch event (GameBootstrap "launch", weapon himars), then a quick burst while the
+                // salvo leaves the rails; the view turns a quarter between salvos
+                int k = 0;
+                float giveUp = Time.realtimeSinceStartup + 75f;
+                while (k < 16 && Time.realtimeSinceStartup < giveUp)
+                {
+                    float seen = fbHimarsLaunch, yaw = -30f + (k / 4) * 90f;
+                    while (fbHimarsLaunch == seen && Time.realtimeSinceStartup < giveUp)
+                    {
+                        var p = UnitAt(himars[(k / 4) % himars.Length]) ?? UnitAt(himars[0]);
+                        if (p.HasValue) Cam(p.Value, 1.9f, yaw, 34f);
+                        yield return null;
+                    }
+                    if (fbHimarsLaunch == seen) break;
+                    for (int s = 0; s < 4 && k < 16; s++) { yield return Wait(s == 0 ? .1f : .22f); Clean("himars_" + k++); }
+                }
+                if (k == 0) Debug.Log("FB-SHOTS no himars launch");
+            }
+
+            // 4. a close follow of a Warthog and a Fighter Jet
+            if (Want("warthog")) yield return FollowAir("warthog", warthog, 6);
+            if (Want("jet")) yield return FollowAir("jet", jet, 6);
+            // 4b. a flamethrower squad (after the air: the batteries launch at the start, the flamers take a while over the tanks) burning out the enemy pair (a volley every ~1.7 s: a quick series)
             if (Want("flamer") && flamers.Length > 0)
             {
                 for (int k = 0; k < 10; k++)
@@ -173,21 +202,6 @@ namespace SE.Runtime.App
                 }
             }
 
-            // 3. the missile batteries deploying and launching: a rapid series (keep the launch frames)
-            if (Want("himars") && himars.Length > 0)
-            {
-                for (int k = 0; k < 24; k++)
-                {
-                    var p = UnitAt(himars[0]);
-                    if (p.HasValue) Cam(p.Value, 2.8f, -30f + k, 30f);
-                    yield return Wait(.6f);
-                    yield return Shot("himars_" + k);
-                }
-            }
-
-            // 4. a close follow of a Warthog and a Fighter Jet
-            if (Want("warthog")) yield return FollowAir("warthog", warthog, 6);
-            if (Want("jet")) yield return FollowAir("jet", jet, 6);
             rts.PitchOverride = -1f;
 
             // 5. the wildfire mid-spread at battle zoom, and its burning ground close up
@@ -250,6 +264,7 @@ namespace SE.Runtime.App
                 rts.PitchOverride = -1f;
             }
 
+            Debug.Log("FB-SHOTS particles live " + fx.Live + " skipped " + fx.Skipped);   // GPU ring overflow over the whole run (wildfire, flamers, smoke)
             File.WriteAllText(Path.Combine(dir, "fb_done.txt"), "done");
             reviewCapturing = false;
             yield return Wait(1f);
