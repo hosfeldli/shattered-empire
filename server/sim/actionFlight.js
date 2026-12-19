@@ -32,6 +32,7 @@ import { WEAPON_KEYS } from './weapons.js';
 import { ACTION_UNITS } from './actionDefinitions.js';
 import { distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
 import { emit } from './combat.js';
+import { kamikazeDive } from './droneSwarm.js';
 
 /** Gravity of the flight model (map units/s²): bank b gives turn rate AIR_G * tan(b) / airspeed (client: PROTOCOL.md §6). */
 export const AIR_G = 4;
@@ -329,6 +330,7 @@ function rotary(game, u, pace, stopUnit) {
     return;
   }
   climb(u, heli ? .75 : 1.05, .07, .1);
+  kamikazeDive(game, u);   // R31: a one-way drone drops onto its target
   // forward and braking acceleration, and the sideways (turning) acceleration of a banked turn
   const accel = pace * (heli ? .7 : 1.1), brake = pace * (heli ? .75 : 1.2), side = pace * (heli ? .55 : 1.1);
   let vx = u.fvx || 0, vz = u.fvz || 0, wx = 0, wz = 0;

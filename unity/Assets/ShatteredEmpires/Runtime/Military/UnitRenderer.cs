@@ -1608,6 +1608,14 @@ namespace SE.Runtime.Military
             // brake, jets pitch down into a gun or bombing run and up as they climb out
             float pitch = AirPitch(slot, kind) * flightBlend;
             var pos = p + new float3(0, alt + HoverBob(slot, kind, time, phase) * flightBlend, 0);
+            if (kind == Kind.Drone && slot < strikeDrone.Length && strikeDrone[slot])
+            {
+                // R31 (2026-12-18): one-way drones weave in their swarm (a per-drone phase, boids-like flutter across the
+                // track and a little in height), easing out as they dive onto the target
+                float weave = .055f * flightBlend * math.saturate((alt - .15f) / .5f);
+                pos += new float3(math.cos(heading), 0, -math.sin(heading)) * (math.sin(time * 2.7f + phase * 3f) * weave)
+                    + new float3(0, math.sin(time * 3.4f + phase * 5f) * weave * .4f, 0);
+            }
             var rot = quaternion.EulerZXY(pitch, MapSpace.Yaw(heading), -bank);   // map heading into Unity space; mirroring flips the roll
             // motion pass (docs/art/MOTION.md): aircraft were drawn ~1.3-1.4x true size beside the ground units (a fighter
             // spanned two tank lengths); trimmed toward true scale, the helicopter least (its rotor disc carries it)

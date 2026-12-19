@@ -76,6 +76,30 @@ R24, R31, R42, R30 + R39, R29. Nothing was compiled, tested or run (lane rule); 
 - Verify in Play Mode: a bunker engaging a rifle squad shows an unbroken tracer stream with short pauses; AI still places
   bunkers vs infantry and AT emplacements vs armour (`actionAIWorks` unchanged).
 
+## R31: drones become cheap swarm munitions (done; strike_swarm kept as the heavy swarm)
+- New `server/sim/droneSwarm.js` (owned by this lane): `itemCapacity`, `kamikazeDive`, `DRONE_SWARM`.
+- `oneway_drone` (`actionDefinitions.js`): one production item = a flight of **5** (`batch`), 225/125 and 15 s per flight
+  (45/25 and 3 s a drone; was 125/80 and 18 s for one), capacity 1 a drone (was 2), 30 HP, atk 34, range .32, blast .5,
+  `aaVulnerable: 3` (AA weapons do 3x), `kamikaze`. Capacity: I used capacity 1 per drone rather than the plan's .5 to keep
+  the capacity sums integer (the HUD reads them as ints); a flight reserves 5.
+- Weapon `drone_charge` (`weapons.js`, appended): near-instant projectile, blast .5, vsArmor 1.3, pen 18. `UNIT_WEAPON.oneway_drone`
+  changed from 'warhead'.
+- `actionCombat.fire`: a kamikaze unit is deleted right after firing its charge (it never fires twice; before, a drone on an
+  attack order kept firing warheads forever). `actionProduction`: reservations use `itemCapacity`; `deliver` spawns the
+  rest of the flight. `actionAir.strafePath`: a kamikaze flies straight at its target instead of circling it (one line).
+  `actionFlight.rotary`: `kamikazeDive` after the cruise climb (one line + import): drones dive from 1.05 to .1 over the last 2.2.
+  **Air lane:** these two one-line hooks sit in your files (strafePath top, rotary after `climb`); if R33 changes the cruise
+  altitude, update `DRONE_SWARM.cruise`.
+- Server swarm = many ordinary units (no group object): a flight is 5 units; no new unit fields, no snapshot change.
+- Client: `UnitRenderer.cs` AddAircraft: strike drones weave across their track (per-drone phase, boids-like flutter that eases
+  out in the dive); `GameBootstrap.cs` launch: `drone_charge` draws a short streak, the blast is the impact event;
+  `Hud.Action.cs` / `Hud.CombatInfo.cs` role lines.
+- **strike_swarm decision:** kept as the **heavy swarm**: a reusable, rearming drone group with guided loitering munitions
+  (`drone_strike`, vs armour), 335/210. The one-way drone is the expendable mass. No stat change; the HUD now says so.
+- Test (not run): `test/rules-feedback-2026-12-18.test.js` (R31: flight of 5, capacity, a drone detonates on a tank).
+- Verify in Play Mode: queue one-way drones at the Advanced Systems Lab (5 lift off per item), right-click an enemy tank: they
+  weave, dive and explode; an AA vehicle swats them one hit each. The AI does not build them in action mode (H4, AI lane).
+
 ## Release notes
 ### Gameplay
 - Trenches can no longer be destroyed. Shelling, bombs and even nuclear strikes still hurt the troops inside, but the

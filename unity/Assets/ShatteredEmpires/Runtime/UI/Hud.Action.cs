@@ -92,7 +92,8 @@ namespace SE.Runtime.UI
             "recon_drone" => "Spots and detects from the air · weak to air defense",
             "bomber" => "Heavy strikes on ground targets · weak to air defense",
             "helicopter" => "Hunts armor from the air · weak to air defense",
-            "oneway_drone" or "strike_swarm" => "One-shot precision strike · weak to air defense",
+            "oneway_drone" => "Cheap swarm: flights of five dive in and explode · very weak to air defense",   // R31
+            "strike_swarm" => "Heavy swarm: rearming drones that hunt armor · weak to air defense",
             "supply_truck" => "Repairs and resupplies in the field · unarmed",
             _ => "Ground support"
         };

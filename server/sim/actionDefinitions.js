@@ -189,7 +189,11 @@ export const ACTION_UNITS = {
     desc: 'Ground-attack jet. Strafing runs with a 30 mm rotary cannon shred armor and troops along the line of the pass. Cannot engage aircraft; slow and fragile under air defense.' }),
   recon_drone: unit('recon_drone', 'airfield', 2, 115, 65, 2, { ability: 'scan', vision: 10.5, time: 19 }),
   bomber: unit('bomber', 'airfield', 3, 470, 250, 9, { ability: 'strike', time: 46 }),
-  oneway_drone: unit('oneway_drone', 'advanced_lab', 3, 125, 80, 2, { ability: 'strike', time: 18 }),
+  // R31 (feedback 2026-12-18): a cheap swarm munition (droneSwarm.js). One production item is a flight of 5 (cost and time
+  // per flight: 45 / 25 and 3 s a drone; was 125 / 80 and 18 s for one), capacity 1 a drone (was 2); it dives onto what
+  // it reaches and blows up (kamikaze, weapon drone_charge, blast .5); 30 HP and 3x damage from anti-aircraft weapons.
+  oneway_drone: unit('oneway_drone', 'advanced_lab', 3, 225, 125, 1, { ability: 'strike', time: 15, batch: 5, kamikaze: true, hp: 30, atk: 34, range: .32,
+    blast: .5, aaVulnerable: 3, desc: 'Built in flights of five. Cheap one-way drones that swarm a target, dive onto it and explode. Very weak to anti-air: one hit downs a drone.' }),
   // 2026-11-17: hp 420 -> 480, HE vs infantry. 2026-11-20 tank pass: 340/150 -> 425/190, hp 480 -> 760, def 26 -> 32,
   // atk 40 -> 100 per round (autoloader 3.2 s), range 3.96 -> 4.95, wider blast, twin coaxial machine guns
   autonomous_tank: unit('autonomous_tank', 'advanced_lab', 3, 425, 190, 8, { ability: 'focused_fire', radius: .255, time: 42, hp: 760, def: 32, atk: 100, range: 4.95, vsInfantry: 1.2,

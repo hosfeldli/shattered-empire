@@ -45,7 +45,7 @@ export const UNIT_WEAPON = {
   scout_buggy: 'mg', militia: 'carbine', rifle_squad: 'rifle', special_forces: 'smg_team', exo_infantry: 'smg_team',
   mortar_team: 'mortar', armored_car: 'mg', field_gun: 'atgun', mech_infantry: 'autocannon', tank: 'cannon', autonomous_tank: 'cannon',
   sp_artillery: 'howitzer', helicopter: 'rockets', missile_battery: 'missile', air_defense: 'flak', strike_swarm: 'drone_strike',
-  fighter: 'gau8', bomber: 'bombs', oneway_drone: 'warhead', flame_squad: 'flamer',
+  fighter: 'gau8', bomber: 'bombs', oneway_drone: 'drone_charge', flame_squad: 'flamer',   // R31: was 'warhead'
 };
 export const BUILDING_WEAPON = { town: 'mg', bunker: 'mg', fort: 'fortgun', camp: 'rifle', guard_post: 'mg_light', aa_battery: 'airburst' };
 
@@ -62,6 +62,9 @@ WEAPONS.coax = { name: 'Coaxial machine gun', mode: 'hitscan', cooldown: 1.2, bu
 // `cone` (half-angle, radians) also burns what else stands in it (flames.js) and, in a match with the Blight, leaves the
 // ground burning for `burn` s (Blight packs steer round it and lose bodies in it). Against a Blight pack a burst kills
 // at most `packKills` bodies (hordePacks.packKillCap); `flame` marks it for trench rules (fieldcraft: flame beats trenches).
+// R31 (2026-12-18): the one-way drone's shaped charge. It detonates where the drone dives in (near-instant flight); the
+// drone is spent (actionCombat.fire, def.kamikaze). Penetrates like a top-attack munition.
+WEAPONS.drone_charge = { name: 'Shaped charge', mode: 'projectile', cooldown: 1, flight: .05, blast: .5, falloff: .4, supp: 22, vsArmor: 1.3, he: 1, impact: 'missile', targets: ['ground'], pen: 18 };
 WEAPONS.flamer = { name: 'Flamethrowers', mode: 'hitscan', cooldown: 1.7, burst: 6, supp: 24, vsArmor: 0.2, tracer: 'flame', targets: ['ground'], cone: .42, burn: 6, packKills: 6, flame: true };
 // 2026-12-12 armour facing (combat agent, vehicleBehaviour.js): penetration against a vehicle's armour at the facing
 // the round strikes (front / side / rear / top). Small arms never penetrate an MBT and visibly bounce; the autocannon

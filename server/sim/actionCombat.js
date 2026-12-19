@@ -538,6 +538,8 @@ function fire(game, actor, def, target) {
     const radius = blastRadius(actor, def.weapon, actor.isUnit ? def.blast ?? null : null);
     projectile(game, actor, target, def.weapon, damage, radius);
     for (let k = salvoExtra(actor); k > 0; k--) projectile(game, actor, target, def.weapon, damage, radius);   // extra salvo / munitions
+    // R31: a one-way drone's charge goes off where it dives in, and the drone with it (droneSwarm.js)
+    if (def.kamikaze && actor.isUnit) { game.units.delete(actor.id); return; }
   }
   else {
     emit(game, { k: 'fire', a: actor.tile, b: target.tile, ax: actor.x, az: actor.z, bx: target.x, bz: target.z,

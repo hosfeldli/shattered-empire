@@ -39,3 +39,31 @@ test('R19: more energy; each city held makes the next one 50% dearer', async () 
   assert.equal(citiesHeld(g, civ), 2);
   assert.equal(settlementCost(g, civ, null).materials, town.materials * 2);
 });
+
+// R31 (user: "drones ... cheaper units ... produce a ton and then they go and explode themselves ... very weak to anti-air")
+test('R31: one-way drones come in flights of five, cheap, fragile to AA, and blow themselves up on their target', async () => {
+  const { addFacility, openSlots } = await import('../server/sim/actionBases.js');
+  const d = ACTION_UNITS.oneway_drone;
+  assert.equal(d.batch, 5);
+  assert.ok(d.kamikaze && d.aaVulnerable >= 3);
+  assert.ok(d.cost.materials / d.batch <= 50 && d.cost.energy / d.batch <= 30, 'about 45 / 25 a drone');
+  const g = game(), civ = g.civs[0], hq = hqOf(g, 0), site = g.siteById.get(hq.site);
+  civ.age = 2; site.tier = 3; civ.res = { materials: 5000, energy: 5000 };
+  const lab = addFacility(g, civ, site, 'advanced_lab', openSlots(g, site)[0], { instant: true });
+  g.units.clear();
+  const before = armyCapacity(g, civ).used;
+  assert.ok(!g.command(0, { c: 'train', id: lab.id, type: 'oneway_drone', count: 1 }).error);
+  for (let i = 0; i < 400 && ![...g.units.values()].some((u) => u.type === 'oneway_drone'); i++) { g.tick(); g.outbox.length = 0; }
+  const flight = [...g.units.values()].filter((u) => u.type === 'oneway_drone');
+  assert.equal(flight.length, 5, 'one item delivers a flight of five');
+  assert.equal(armyCapacity(g, civ).used - before, 5 * d.capacity);
+  // a drone next to an enemy tank dives in: the drone is gone and the tank is hurt
+  const tank = g.spawn(g.civs[1], 'tank', { x: hq.x + 6, z: hq.z }, .1), hp0 = tank.hp;
+  for (const c of g.civs) c.visible?.fill(1);
+  const drone = flight[0];
+  drone.x = tank.x - .2; drone.z = tank.z; drone.attack = tank.id;
+  for (let i = 0; i < 40 && g.units.has(drone.id); i++) { g.tick(); g.outbox.length = 0; }
+  for (let i = 0; i < 5; i++) { g.tick(); g.outbox.length = 0; }
+  assert.ok(!g.units.has(drone.id), 'the drone is spent');
+  assert.ok(!g.units.has(tank.id) || tank.hp < hp0, 'its charge hit the tank');
+});
