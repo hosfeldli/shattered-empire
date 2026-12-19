@@ -340,32 +340,58 @@ export const IMPORT_PER_MARKET = 60;     // units per minute each operational ma
 
 // Refit paths: surviving units (and their veterancy) are re-equipped instead of replaced.
 // conv: a conversion between movement classes, priced closer to a new unit.
-// AI difficulty (profile v2). Two separate things:
-//   skill       - how well the AI plans (army sizing, reconnaissance, reserves, retreat judgment,
-//                 counter-composition, campaign coordination, fortifying, reacting to artillery)
-//   advantages  - explicit numerical bonuses. Off at every level under Fair Play (the default);
-//                 only Brutal offers them, and the lobby discloses them.
-// Matches saved before v2 keep their old multipliers (profile 'legacy'), shown as such.
+// AI difficulty (R9, feedback 2026-12-18): one **Adaptive** difficulty replaces Relaxed / Standard / Hard / Expert /
+// Brutal. The old levels' planning skills stay as the points of a band (SKILL_TIERS, index = skill.level). Each AI's
+// level is a number on that band (civ.aiPlan.adapt.level, actionAIAdaptive.js) that slides between ADAPTIVE.min
+// (Standard) and ADAPTIVE.max (Expert) with how the match goes for its side, so it stays competitive without stomping;
+// its skill is interpolated between the two tiers around it. No economic bonuses at any level.
+//   skill - how well the AI plans (army sizing, reconnaissance, reserves, retreat judgment, counter-composition,
+//           campaign coordination, fortifying, reacting to artillery)
+// Every old difficulty value (lobbies, saved setups, the tutorial) maps to 'adaptive' (difficultyKey).
+export const SKILL_TIERS = [
+  { level: 0, react: 1.0, switch: 2.0, commit: 1.4, recon: 0.5, reserve: 0, retreat: 0.25, counter: 0, scale: 0.8, fortify: false, screen: false, raid: false, disperse: false, plan: 'short' },
+  { level: 1, react: 1.3, switch: 1.5, commit: 1, recon: 1, reserve: 0.15, retreat: 0.35, counter: 0.35, scale: 1, fortify: true, screen: false, raid: false, disperse: true, plan: 'moderate' },
+  { level: 2, react: 1.5, switch: 1.35, commit: 0.85, recon: 1.5, reserve: 0.25, retreat: 0.45, counter: 0.7, scale: 1.05, fortify: true, screen: true, raid: false, disperse: true, plan: 'long' },
+  { level: 3, react: 1.6, switch: 1.3, commit: 0.8, recon: 1.5, reserve: 0.3, retreat: 0.5, counter: 0.85, scale: 1.1, fortify: true, screen: true, raid: true, disperse: true, plan: 'long' },
+  { level: 4, react: 1.8, switch: 1.2, commit: 0.7, recon: 2, reserve: 0.3, retreat: 0.5, counter: 1, scale: 1.15, fortify: true, screen: true, raid: true, disperse: true, plan: 'multi' },
+];
+// the old keys of the tiers: per-tier tables elsewhere (works, task forces, focus fire) are still indexed by them (aiTier)
+export const AI_TIER_KEYS = ['easy', 'normal', 'hard', 'expert', 'brutal'];
+// the band: Standard .. Expert, starting a little above Standard (it rises only when its side is behind)
+export const ADAPTIVE = { min: 1, max: 3, start: 1.5 };
 export const DIFFICULTY = {
-  easy: { name: 'Relaxed', blurb: 'Learns with you: builds, defends, forms armies; slow to adapt and makes readable mistakes.',
-    skill: { level: 0, react: 1.0, switch: 2.0, commit: 1.4, recon: 0.5, reserve: 0, retreat: 0.25, counter: 0, scale: 0.8, fortify: false, screen: false, raid: false, disperse: false, plan: 'short' } },
-  normal: { name: 'Standard', blurb: 'The fair benchmark: a working economy, sensible research, balanced armies and stable objectives.',
-    skill: { level: 1, react: 1.3, switch: 1.5, commit: 1, recon: 1, reserve: 0.15, retreat: 0.35, counter: 0.35, scale: 1, fortify: true, screen: false, raid: false, disperse: true, plan: 'moderate' } },
-  hard: { name: 'Hard', blurb: 'Deeper planning, better scouting, deliberate reserves and counter-aware armies.',
-    skill: { level: 2, react: 1.5, switch: 1.35, commit: 0.85, recon: 1.5, reserve: 0.25, retreat: 0.45, counter: 0.7, scale: 1.05, fortify: true, screen: true, raid: false, disperse: true, plan: 'long' } },
-  expert: { name: 'Expert', blurb: 'Coordinates offense and defense, hunts exposed logistics, weighs relative strength before it commits.',
-    skill: { level: 3, react: 1.6, switch: 1.3, commit: 0.8, recon: 1.5, reserve: 0.3, retreat: 0.5, counter: 0.85, scale: 1.1, fortify: true, screen: true, raid: true, disperse: true, plan: 'long' } },
-  brutal: { name: 'Brutal', blurb: 'The strongest planner, adapting aggressively. Economic help only if you allow it (shown below).',
-    skill: { level: 4, react: 1.8, switch: 1.2, commit: 0.7, recon: 2, reserve: 0.3, retreat: 0.5, counter: 1, scale: 1.15, fortify: true, screen: true, raid: true, disperse: true, plan: 'multi' },
-    advantages: { econ: 1.15, research: 1.1, army: 1.2 } },
+  adaptive: { name: 'Adaptive', blurb: 'Plays like a human opponent: builds up, probes, pushes with combined arms behind an artillery barrage, digs in and takes a breather. Adapts to how the match is going, so it stays a fair fight.',
+    skill: SKILL_TIERS[2] },
 };
+/** Every difficulty value, old or new, is the Adaptive AI (saved setups and lobbies may still send the old keys). */
+export const difficultyKey = () => 'adaptive';
 export const DIFFICULTY_LEGACY = { easy: { econ: 0.85, army: 0.7, research: 0.85 }, normal: { econ: 1, army: 1, research: 1 }, hard: { econ: 1.12, army: 1.25, research: 1.1 }, brutal: { econ: 1.25, army: 1.5, research: 1.2 } };
 export const NO_ADVANTAGE = { econ: 1, research: 1, army: 1 };
-// the profile an AI empire actually runs with
+/** The AI's current level on the Adaptive band (a number; ADAPTIVE.start before it has measured anything). */
+export function aiLevel(civ) {
+  const l = civ?.aiPlan?.adapt?.level;
+  return Number.isFinite(l) ? Math.max(0, Math.min(4, l)) : ADAPTIVE.start;
+}
+/** The old tier key nearest the AI's level ('normal', 'hard', 'expert'): the key of per-tier tables. */
+export const aiTier = (civ) => AI_TIER_KEYS[Math.round(aiLevel(civ))];
+// interpolated skills, cached per hundredth of a level (no allocation per call)
+const SKILL_CACHE = new Map();
+function skillAt(level) {
+  const key = Math.round(level * 100);
+  let s = SKILL_CACHE.get(key);
+  if (s) return s;
+  const lv = key / 100, lo = Math.floor(lv), hi = Math.min(4, lo + 1), f = lv - lo, near = SKILL_TIERS[Math.round(lv)];
+  s = { ...near };
+  for (const k of Object.keys(near)) if (typeof near[k] === 'number' && k !== 'level') s[k] = SKILL_TIERS[lo][k] * (1 - f) + SKILL_TIERS[hi][k] * f;
+  s.band = lv;
+  SKILL_CACHE.set(key, Object.freeze(s));
+  return s;
+}
+// the profile an AI empire actually runs with (legacy saves keep the multipliers they were started with)
 export function aiProfile(civ) {
-  const d = DIFFICULTY[civ.difficulty] || DIFFICULTY.normal;
-  if (civ.diffProfile === 'legacy') return { skill: d.skill, adv: DIFFICULTY_LEGACY[civ.difficulty] || NO_ADVANTAGE, legacy: true };
-  return { skill: d.skill, adv: civ.fairPlay === false && d.advantages ? d.advantages : NO_ADVANTAGE, legacy: false };
+  const skill = skillAt(aiLevel(civ));
+  if (civ.diffProfile === 'legacy') return { skill, adv: DIFFICULTY_LEGACY[civ.difficulty] || NO_ADVANTAGE, legacy: true };
+  return { skill, adv: NO_ADVANTAGE, legacy: false };
 }
 
 export const REFIT = {

@@ -17,13 +17,14 @@
 // Determinism: no randomness at all (ties break on ids). Cost: per planning tick O(own units + seen enemies + sites);
 // corridors are cached per operation (7 nav.nearest probes), region checks use the nav's cached components.
 import { ACTION_BUILDINGS, ACTION_UNITS, MISSILE_PROJECT, nukeFlight, TIERS } from './actionDefinitions.js';
-import { W } from './constants.js';
+import { W, aiTier } from './constants.js';
 import { WRAP } from './hex.js';
 import * as basesApi from './actionBases.js';
 import * as engineersApi from './actionEngineers.js';
 import { distance, tileAt, wrapX } from './actionNavigation.js';
 import { GROUND_PACE, moveGroup as orderGroup } from './actionOrders.js';
 import { battleForce } from './actionAITactics.js';   // round 3: strength with armour and posture (used at run time only)
+import { styleOf } from './actionAIAdaptive.js';   // R20: the match style (raiders, artillery preparation)
 
 const { advanceBase, construct, demolish, facilitiesAt, headquarters, openSlots } = basesApi;
 
@@ -93,7 +94,8 @@ export const PROFILES = {
   expert: { axes: 3, raid: 2, reserve: .12, pickets: 5, nukeAfter: 1020, frontStall: 270, failures: 2, cooldown: 180 },
   brutal: { axes: 3, raid: 2, reserve: .12, pickets: 5, nukeAfter: 1020, frontStall: 240, failures: 2, cooldown: 150, armyGate: .9 },
 };
-export const profileOf = (civ) => PROFILES[civ.difficulty] || PROFILES.normal;
+// R9: the Adaptive AI reads the row of the tier nearest its current level (constants.aiTier)
+export const profileOf = (civ) => PROFILES[aiTier(civ)] || PROFILES.normal;
 
 const INFANTRY = ACTION_UNITS.rifle_squad, TRACKED = ACTION_UNITS.tank, WHEELED = ACTION_UNITS.armored_car;
 const strength = (u) => ACTION_UNITS[u.type].atk * Math.max(.25, u.hp / u.maxHp);
@@ -410,7 +412,7 @@ export const cutOff = (game, units, point) => units.filter((u) => !isAir(u) && A
 
 // ---------------------------------------------------------------- task forces
 function poolOf(game, civ, p, owned) {
-  const wounded = new Set(p.wounded || []), pickets = picketIds(p);
+  const wounded = new Set([...(p.wounded || []), ...(p.probe?.ids || [])]), pickets = picketIds(p);   // R20: + a probe
   const guard = p.guard && p.guard.until > game.time ? new Set(p.guard.ids) : null;
   return owned.filter((u) => !u.grounded && u.airOrder?.kind !== 'return' && !wounded.has(u.id) && u.id !== p.scoutId && !pickets.has(u.id) &&
     !guard?.has(u.id) && ACTION_UNITS[u.type].ability !== 'repair' && u.type !== 'engineer' && ACTION_UNITS[u.type].atk > 0 &&
@@ -448,8 +450,8 @@ function assignForces(game, civ, p, op, pool, home, target) {
     }
     const shares = final && lanes.length === 2 ? [.72, .28] : SHARES[lanes.length - 1];
     lanes.forEach((lane, i) => op.forces.push({ role: i ? 'flank' : 'main', share: shares[i], ids: [], ...lane, failures: 0, progressAt: game.time, best: 1e6, issued: 0 }));
-    const turtled = isTurtled(game, civ, p, target);
-    if (!final && (prof.raid === 2 && ground.length >= 18 || prof.raid >= 1 && turtled && ground.length >= 14))
+    const turtled = isTurtled(game, civ, p, target), raidLevel = Math.max(0, Math.min(2, prof.raid + styleOf(civ).raid));   // R20: raiders raid more
+    if (!final && (raidLevel === 2 && ground.length >= 18 || raidLevel >= 1 && turtled && ground.length >= 14))
       op.forces.push({ role: 'raid', share: 0, ids: [], failures: 0, progressAt: game.time, best: 1e6, issued: 0 });
     if (prof.reserve && ground.length >= 16) op.forces.push({ role: 'reserve', share: 0, ids: [], post: lerp(game, home, target, .1) });
   }
@@ -582,7 +584,7 @@ function engage(game, civ, p, f, units, target, enemy) {
   // round 3 (no trickle attacks): reinforcements go in as a group of three or more (four on Relaxed), or after
   // waiting 30 s; single units walking into the siege one by one were fed to the defence
   if (!late.length) f.lateSince = null; else f.lateSince ??= game.time;
-  const batch = late.length >= (civ.difficulty === 'easy' ? 4 : 3) || game.time - (f.lateSince ?? game.time) > 30;
+  const batch = late.length >= 3 || game.time - (f.lateSince ?? game.time) > 30;
   if (late.length && batch && game.time > (f.reinforceAt || 0)) {
     f.lateSince = null;
     // reinforcements come in along this force's own axis (via its rally), not down the shortest route from home.
@@ -732,6 +734,9 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
     op.musterLimit ??= game.time + Math.min(p.state === 'Final Assault' ? 60 : 220, 30 + maxEta * 1.15);
     if (ready) p.progressAt = game.time;
     if (strike || !ready && game.time < op.musterLimit) return;
+    // R20: a telegraphed push. Before the forces step off, the guns shell the objective for the style's preparation time
+    // and its owner is told an attack is coming (a human reads the barrage and gets ready, as against a human enemy)
+    if (!op.prepDone && prepare(game, civ, p, op, pool, target, home)) return;
     // step off: the force with the longest way in leaves first, so all axes reach the objective together
     const etas = assault.map((f) => { const g = unitsOf(f).filter((u) => !isAir(u)); return g.length ? distance(f.rally, target) / pace(g) : 0; });
     const longest = Math.max(0, ...etas);
@@ -798,6 +803,36 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
       f.postAt = game.time;
     }
   }
+}
+
+/**
+ * R20: the artillery preparation that opens a push. The operation's guns (mortars, SP guns, missile trucks: the bombard
+ * ability) drive into range of the objective and shell it (its headquarters, then the known defences round it) for the
+ * style's preparation time, counted from the first gun in range; the objective's owner is warned once. True while it
+ * runs (the forces hold at their rallies). Without guns there is no preparation; it never lasts beyond PREP_MAX s.
+ */
+const PREP_MAX = 80;
+function prepare(game, civ, p, op, pool, target, home) {
+  const guns = pool.filter((u) => ACTION_UNITS[u.type].ability === 'bombard' && !isAir(u));
+  if (!guns.length) { op.prepDone = true; return false; }
+  const name = game.siteById.get(target.id)?.name || 'the objective';
+  if (op.prepAt == null) {
+    op.prepAt = game.time;
+    if (target.owner >= 0 && game.civs[target.owner]) game.notify(target.owner, `Enemy artillery is ranging on ${name}: expect an attack.`, { kind: 'war', tile: target.tile, level: 'major' });
+    note(game, p, `Artillery preparation on ${name}.`);
+  }
+  const reach = (u) => { const d = ACTION_UNITS[u.type], r = distance(u, target); return r <= d.range * 1.3 && r >= (d.minRange || 0); };
+  const ready = guns.filter(reach);
+  if (ready.length && op.prepUntil == null) op.prepUntil = game.time + styleOf(civ).prep;
+  positionArtillery(game, op.prepHolder ??= { rally: op.forces.find((f) => f.role === 'main')?.rally || null }, guns.filter((u) => !ready.includes(u)), target, home);
+  const aims = [{ x: target.x, z: target.z }, ...knownDefences(game, civ, p).filter((d) => distance(d, target) < 6).slice(0, 4)];
+  for (const u of ready) if ((u.abilityReady || 0) <= game.time && !u.bombardAt) {
+    const at = aims[(u.id + (op.salvo = (op.salvo || 0) + 1)) % aims.length];
+    game.command(civ.id, { c: 'ability', ability: 'bombard', units: [u.id], point: { x: at.x, z: at.z } });
+  }
+  p.progressAt = game.time;
+  if (game.time - op.prepAt > PREP_MAX || op.prepUntil != null && game.time >= op.prepUntil) { op.prepDone = true; note(game, p, `Barrage lifting: the assault on ${name} goes in.`); return false; }
+  return true;
 }
 
 /** Ground pace of a group (its slowest member), in world units per second. */

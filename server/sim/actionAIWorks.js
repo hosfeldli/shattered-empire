@@ -19,7 +19,7 @@
 // its capacity, when production has nowhere to go). Spending also keeps the stock left after production commitments
 // above the reserves buildArmy saves for (a new base, the next era), and stops while the army is below 60% of its floor.
 // Deterministic: no randomness, ordered scans only; cost bounded (a works pass every few seconds, a few dry runs).
-import { T, W, H, isWater } from './constants.js';
+import { T, W, H, isWater, aiLevel } from './constants.js';
 import { NB, disk, dist as hexDist, idx } from './hex.js';
 import { ACTION_BUILDINGS, ACTION_UNITS, CITY_DEFENSES, TIERS } from './actionDefinitions.js';
 import { armyCapacity, constructDefense, fieldCost, fortifyBase, headquarters, openSlots, settlementCost, trenchLine, upgradeBuilding } from './actionBases.js';
@@ -27,6 +27,7 @@ import { aiArmyLimit } from './actionProduction.js';
 import { productionCommitment } from './actionProduction.js';
 import { centerOf, distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
 import { enemyGrid, moveGroup, picketIds, UnitGrid } from './actionAIOps.js';
+import { styleOf } from './actionAIAdaptive.js';   // R20: a turtler fortifies more, a raider less
 
 // Perf (2026-11-19): a works pass asked "which of my structures / trench hexes are near here" dozens of times, each a
 // scan of every building (or fieldwork) in the game. The civ's own lists are gathered once per tick and refreshed
@@ -70,7 +71,9 @@ export const AI_WORKS = {
                                             // brutal's works spend from times of plenty, never the stock its facilities draw on)
   tries: 8, builds: 2,                      // dry runs and real orders per works pass
 };
-const levelOf = (civ) => LEVEL[civ.difficulty] ?? 1;
+// R9: the Adaptive AI's tables row is the tier nearest its current level (LEVEL kept for reference: the old keys)
+const levelOf = (civ) => Math.max(0, Math.min(4, Math.round(aiLevel(civ))));
+void LEVEL;
 const armyFloor = (game) => Math.min(40, 8 + Math.floor(game.time / 60));   // as actionAI.armyFloor
 const TWO_PI = Math.PI * 2;
 const angDiff = (a, b) => { const d = Math.abs(((a - b) % TWO_PI + TWO_PI) % TWO_PI); return Math.min(d, TWO_PI - d); };
@@ -205,7 +208,7 @@ function budget(game, civ, p, w, bases, own) {
   // stalemate pass (2026-11-19): from minute 20 an unthreatened AI puts 40 % less into works (fortifying every base
   // while the army sat at its cap was what turned the 4v4 into a stalemate); attacked, it fortifies as before
   const late = minute >= 20 && !threatened;
-  const share = AI_WORKS.share[level] * phase * (threatened ? 1.3 : 1) * (full ? 2.5 : 1) * (late ? .6 : 1);
+  const share = AI_WORKS.share[level] * phase * (threatened ? 1.3 : 1) * (full ? 2.5 : 1) * (late ? .6 : 1) * styleOf(civ).works;
   const limit = (AI_WORKS.wallet[level] + 120 * bases.length) * (full ? 1.6 : 1);
   w.wallet = Math.min(limit, w.wallet + (civ.rates?.materials || 0) * dt * share);
   // The wallet is income set aside, so it is spent from the stockpile itself: production is paid progressively and
@@ -650,6 +653,27 @@ export function aiEmergencyWorks(game, civ, defended, vanguard, enemiesNearHome,
       return;
     }
   }
+}
+
+/**
+ * R20 consolidation (actionAI.consolidate): after a push took its objective, dig a fire line at `at` across the bearing
+ * to `toward` (the enemy), and put one armed structure behind it when the wallet allows (anti-armour against armour,
+ * else a bunker). Paid from the works wallet like any planned work; one attempt every 12 s, a line every 40 s at most.
+ */
+export function digConsolidation(game, civ, p, bases, own, at, toward) {
+  if (!AI_WORKS.enabled || !p) return 0;
+  const w = state(game, civ, p);
+  if (game.time < (w.consolidateAt || 0)) return 0;
+  w.consolidateAt = game.time + 12;
+  const b = budget(game, civ, p, w, bases, own), a = bearing(at, toward);
+  const ctx = { tries: 4, builds: 1, strokes: 1 };
+  let dug = 0;
+  if (trenchNear(game, civ, at, 2.6) < 3) {
+    dug = dig(game, civ, w, b, ctx, [at, along(at, a, -1.2), along(at, a, -2.4)], a, Math.max(4, AI_WORKS.trench[Math.max(1, b.level)]), { label: 'Digging a line on the captured ground.' });
+    if (dug) w.consolidateAt = game.time + 40;
+  }
+  if (!fieldNear(game, civ, at, 3.2).length) place(game, civ, w, b, ctx, civ.age >= 1 && w.armor >= 2 ? 'turret' : 'bunker', along(at, a, -1.1), a);
+  return dug;
 }
 
 export const _test = { angDiff, bearing, along, chokeAlong, frontOf, state };

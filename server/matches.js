@@ -26,7 +26,8 @@ const autoSize = (n) => (n <= 4 ? 128 : n <= 8 ? 192 : 256);
 // moving a player between teams is a seat swap. FFA formats are one-seat teams.
 const FORMATS = { '1v1': { teamSize: 1, teams: 2 }, '2v2': { teamSize: 2, teams: 2 }, '3v3': { teamSize: 3, teams: 2 }, '4v4': { teamSize: 4, teams: 2 },
   ffa3: { teamSize: 1, teams: 3 }, ffa4: { teamSize: 1, teams: 4 }, ffa5: { teamSize: 1, teams: 5 }, ffa6: { teamSize: 1, teams: 6 }, ffa7: { teamSize: 1, teams: 7 }, ffa8: { teamSize: 1, teams: 8 } };
-const AI_DIFFICULTIES = ['easy', 'normal', 'hard', 'expert', 'brutal'];
+// R9 (2026-12-18): one Adaptive AI. The old keys are still accepted (saved setups, older clients) and stored as 'adaptive'.
+const AI_DIFFICULTIES = ['adaptive', 'easy', 'normal', 'hard', 'expert', 'brutal'];
 const AI_PERSONALITIES = ['warlord', 'merchant', 'builder'];
 // Lobby game options (host, New Skirmish): victory, starting resources and a random world's style and size.
 const OBJECTIVES = ['domination', 'control', 'operation', 'horde'];   // 'horde': BLIGHT survival (sim/horde.js)
@@ -107,13 +108,12 @@ export class MatchManager {
     const personalities = ['warlord', 'merchant', 'builder'];
     const slots = [];
     for (let i = 0; i < humans; i++) slots.push({ human: true, name: i === 0 ? String(opts.name || 'Player').slice(0, 24) : 'Open seat', token: null, ws: null });
-    const DIFFS = ['easy', 'normal', 'hard', 'expert', 'brutal'];
     const fairPlay = opts.fairPlay !== false;            // default: no numerical AI advantages at any level
     for (let i = 0; i < ais; i++) {
       // per-rival settings (advanced lobby) override the shared ones
       const r = Array.isArray(opts.rivals) ? opts.rivals[i] || {} : {};
       const pers = ['warlord', 'merchant', 'builder'].includes(r.personality) ? r.personality : opts.aiPersonality && opts.aiPersonality !== 'random' ? opts.aiPersonality : personalities[(i + ((Math.random() * 3) | 0)) % 3];
-      const diff = DIFFS.includes(r.difficulty) ? r.difficulty : DIFFS.includes(opts.difficulty) ? opts.difficulty : 'normal';
+      const diff = 'adaptive';   // R9: every AI is the Adaptive AI (r.difficulty / opts.difficulty are accepted, not used)
       slots.push({ human: false, name: 'AI', personality: pers, difficulty: diff, fairPlay });
     }
     // BLIGHT survival (objective 'horde', HORDE_MODE.md): every seat is on one co-op side; a format's team size (or an
@@ -249,7 +249,7 @@ export class MatchManager {
       startSketch = sketchForTeams(startSketch, m.slots, m.teamSize);
     }
     if (!restoreBuf) { this.dropClosed(m); this.catalogTeams(m); }
-    if (!restoreBuf) for (const s of m.slots) if (s.human && !s.token) { s.human = false; s.name = 'AI'; s.personality = 'builder'; s.difficulty = s.difficulty || 'normal'; s.fairPlay = s.fairPlay !== false; }
+    if (!restoreBuf) for (const s of m.slots) if (s.human && !s.token) { s.human = false; s.name = 'AI'; s.personality = 'builder'; s.difficulty = 'adaptive'; s.fairPlay = s.fairPlay !== false; }
     m.slots.forEach((s, i) => { s.civId = i; });
     m.status = 'running';
     const worker = new Worker(new URL('./worker.js', import.meta.url), {
@@ -649,7 +649,7 @@ export class MatchManager {
         if (!s.human || s.token) throw new Error('That seat is not open');
         if (msg.difficulty != null && !AI_DIFFICULTIES.includes(msg.difficulty)) throw new Error('Unknown AI difficulty');
         if (msg.personality != null && msg.personality !== 'random' && !AI_PERSONALITIES.includes(msg.personality)) throw new Error('Unknown AI personality');
-        Object.assign(s, { human: false, name: 'AI', token: null, ws: null, ready: false, fairPlay: true, difficulty: msg.difficulty || 'normal',
+        Object.assign(s, { human: false, name: 'AI', token: null, ws: null, ready: false, fairPlay: true, difficulty: 'adaptive',
           personality: AI_PERSONALITIES.includes(msg.personality) ? msg.personality : AI_PERSONALITIES[(Math.random() * 3) | 0] });
         return;
       }
@@ -667,7 +667,7 @@ export class MatchManager {
         if (msg.difficulty == null && msg.personality == null) throw new Error('Choose a difficulty or a personality');
         if (msg.difficulty != null && !AI_DIFFICULTIES.includes(msg.difficulty)) throw new Error('Unknown AI difficulty');
         if (msg.personality != null && !AI_PERSONALITIES.includes(msg.personality)) throw new Error('Unknown AI personality');
-        if (msg.difficulty != null) s.difficulty = msg.difficulty;
+        if (msg.difficulty != null) s.difficulty = 'adaptive';
         if (msg.personality != null) s.personality = msg.personality;
         return;
       }

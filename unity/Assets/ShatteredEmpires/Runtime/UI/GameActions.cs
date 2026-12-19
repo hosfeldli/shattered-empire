@@ -6,7 +6,7 @@ namespace SE.Runtime.UI
     /// <summary>What the New Skirmish screen chose (server match options: world style, size, rivals, difficulty, seed).</summary>
     public sealed class CampaignOptions
     {
-        public string Style = "pangaea", MapSize = "medium", Difficulty = "normal", Seed = "", Objective = "domination";
+        public string Style = "pangaea", MapSize = "medium", Difficulty = "adaptive", Seed = "", Objective = "domination";
         /// <summary>Starting resources: "low", "standard", "high", "max" (server START_RES in actionGame.js).</summary>
         public string StartRes = "standard";
         /// <summary>A hand-authored map id from the server catalog, or "random" (procedural).</summary>
@@ -126,7 +126,7 @@ namespace SE.Runtime.UI
     /// <summary>One AI of a New Skirmish (server 'rivals' entry).</summary>
     public sealed class AiSeatOption
     {
-        public string Difficulty = "normal", Personality = "random";
+        public string Difficulty = "adaptive", Personality = "random";   // R9: every AI is the Adaptive AI
         /// <summary>Ticket 4: this seat's resource multiplier (server rules.income).</summary>
         public float Income = 1f;
         /// <summary>The seat is left empty (uneven sides on a random world; server create 'closed').</summary>

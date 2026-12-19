@@ -1,0 +1,269 @@
+// The Adaptive AI (feedback 2026-12-18: R9 / R20 one difficulty that plays like a fun human, R10 no snowballed 4v4s).
+//
+// One difficulty replaces Relaxed / Standard / Hard / Expert / Brutal (constants.DIFFICULTY). This module is the layer
+// that makes it adaptive and human-paced; actionAI.planActionAI calls adaptStep at the top of every plan and asks
+// pushAllowed before it launches an attack.
+//
+//  1. Rubber band (R9). Every ADAPT.every s the AI measures its side's power (army value at its health, three minutes of
+//     income, its bases by tier) against the strongest hostile side. Behind, its level climbs toward ADAPTIVE.max
+//     (Expert's planning: counters, flanks, pull-backs, earlier evacuations, more task-force axes); ahead, it eases
+//     toward ADAPTIVE.min (Standard). A fair fight (within ADAPT.dead) leaves the level alone. The level is never a
+//     resource bonus: it only changes how well the AI plays (constants.aiProfile interpolates the skill).
+//     A side far ahead also *eases off* (p.adapt.ease 0..1): longer breathers and a bigger army before each push, so a
+//     lead is pressed home over several pushes instead of one avalanche. The ease fades out between minutes 35 and 45,
+//     so every match still comes to an end.
+//  2. Beats (R20). build -> (probe) -> push -> consolidate | breather -> build. A probe is a small fast detachment that
+//     feels out the enemy's front and harasses its outskirts. A push is the existing task-force operation, opened by a
+//     telegraphed artillery preparation (actionAIOps.runOperation: the guns shell the objective for PREP s and the
+//     defender is told an attack is coming). A successful push consolidates: the troops hold the captured ground and
+//     dig a line facing the enemy (actionAIWorks.digConsolidation). Then a breather, during which the AI rebuilds and
+//     does not attack (it still defends, counter-attacks a beaten assault and expands).
+//  3. A personality per match (R20): the lobby personality (warlord / merchant / builder) still steers economy and
+//     research; on top, each AI draws a style for the match (STYLES: combined arms, raider, turtler), deterministic from
+//     the match seed and its seat and weighted by that personality. The style sets the opening, push size, breathers,
+//     probes, works budget and its composition tilt.
+//  4. Standing (R10). updateStanding gives every civ (human or AI) civ.siegeShield: the damage its structures take, which
+//     falls to SHIELD.min when the strongest hostile side is far ahead of its own, and its field defences are cheaper
+//     by the same factor while it is under attack (actionBases.fieldCost). The defender's advantage grows with the
+//     attacker's lead, so a snowball slows down at every base it reaches.
+//
+// Determinism: no randomness (styles come from a hash of the seed and seat). Saved with the plan (p.adapt: plain
+// numbers and strings). Cost: one O(units) power pass every 10 s for the whole game, the rest per plan call.
+import { ADAPTIVE, aiLevel } from './constants.js';
+import { ACTION_UNITS } from './actionDefinitions.js';
+import { distance } from './actionNavigation.js';
+
+export const ADAPT = {
+  every: 20,        // s between strength evaluations
+  step: .12,        // the largest level change per evaluation
+  gain: .5,         // level change per unit of (1 - ratio) behind; ahead it eases at 60 % of that
+  dead: .12,        // ratios within 1 +- dead leave the level alone
+  lead: [1.3, 2],   // team power ratio where the leader starts to ease off, and where it eases off fully
+  fade: [2100, 2700],   // s: the ease fades out over this window (35 -> 45 min), so matches still end
+};
+// the defender's advantage (updateStanding): structures take x shield damage, field defences cost x shield under attack
+export const SHIELD = { from: 1.2, full: 2.4, min: .62, siege: 60 };
+
+/**
+ * Match styles. opening: earliest push (s); push: army needed for a push, as a share of the army floor; probes per
+ * cycle; breather: [min, max] s after a push; consolidate: s holding a captured front; works: works budget factor;
+ * armour / artillery: composition tilt; raid: task-force raiders (+1 always when large enough, -1 never); prep: s of
+ * artillery preparation before a push steps off.
+ */
+export const STYLES = {
+  combined: { name: 'Combined arms', opening: 570, push: 1, probes: 1, breather: [80, 120], consolidate: 80, works: 1, armour: .03, artillery: .02, raid: 0, prep: 24 },
+  raider: { name: 'Raider', opening: 500, push: .85, probes: 2, breather: [55, 85], consolidate: 55, works: .8, armour: .06, artillery: -.02, raid: 1, prep: 16 },
+  turtler: { name: 'Turtler', opening: 690, push: 1.2, probes: 1, breather: [110, 160], consolidate: 120, works: 1.45, armour: -.02, artillery: .06, raid: -1, prep: 32 },
+};
+const STYLE_WEIGHTS = { warlord: { raider: 5, combined: 3, turtler: 1 }, merchant: { combined: 4, turtler: 3, raider: 2 }, builder: { turtler: 5, combined: 3, raider: 1 } };
+const BEATS = ['build', 'probe', 'push', 'consolidate', 'breather'];
+
+// a small integer hash (deterministic per seed and seat)
+function hash(a, b) {
+  let h = (Math.imul(a | 0, 0x9e3779b1) ^ Math.imul((b | 0) + 0x7f4a7c15, 0x85ebca6b)) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
+  return (h ^ (h >>> 13)) >>> 0;
+}
+
+/** The style an AI plays this match (STYLES key). */
+export function styleFor(game, civ) {
+  const w = STYLE_WEIGHTS[civ.personality] || STYLE_WEIGHTS.merchant;
+  const keys = Object.keys(w), total = keys.reduce((n, k) => n + w[k], 0);
+  let r = hash(Number(game.seed) || 0, civ.id) % total;
+  for (const k of keys) { if (r < w[k]) return k; r -= w[k]; }
+  return 'combined';
+}
+export const styleOf = (civ) => STYLES[civ.aiPlan?.adapt?.style] || STYLES.combined;
+
+// ---------------------------------------------------------------- power and standing
+const unitValue = (d) => (d.cost?.materials || 0) + 1.5 * (d.cost?.energy || 0);
+/** Each living civ's power: army value at its health + three minutes of income + 300 per base tier. */
+export function powers(game) {
+  const out = new Float64Array(game.civs.length);
+  for (const u of game.units.values()) {
+    if (u.owner < 0 || u.owner >= out.length || u.auto || u.hp <= 0) continue;
+    const d = ACTION_UNITS[u.type];
+    if (!d || d.cat === 'horde' || d.civilian) continue;
+    out[u.owner] += unitValue(d) * Math.max(.2, u.hp / (u.maxHp || 1));
+  }
+  for (const c of game.civs) {
+    if (!c.alive || c.horde || c.id >= out.length) { if (c.id < out.length) out[c.id] = 0; continue; }
+    out[c.id] += ((c.rates?.materials || 0) + 1.5 * (c.rates?.energy || 0)) * 180;
+  }
+  for (const s of game.sites) if (s.slots && s.owner >= 0 && s.owner < out.length && s.hq) out[s.owner] += 300 * (s.tier || 1);
+  return out;
+}
+/** Total power per team (team id -> power) of the living, non-Blight civs. */
+function teamPowers(game, pw) {
+  const t = new Map();
+  for (const c of game.civs) if (c.alive && !c.horde) t.set(c.team, (t.get(c.team) || 0) + pw[c.id]);
+  return t;
+}
+/** [own side's power, the strongest hostile side's power] for a civ. */
+function sides(game, civ, tp) {
+  let mine = tp.get(civ.team) || 0, worst = 0;
+  for (const [team, v] of tp) if (team !== civ.team && v > worst) worst = v;
+  return [mine, worst];
+}
+
+const standingAt = new WeakMap();
+/**
+ * Every 10 s: civ.siegeShield for every living civ (the defender's advantage, R10). 1 while the strongest hostile side
+ * is within SHIELD.from of its own; SHIELD.min from SHIELD.full. Called from the AI planner (a match without AIs has
+ * no snowballing AI side to slow down, and a PvP match keeps its plain rules).
+ */
+export function updateStanding(game) {
+  const bucket = Math.floor(game.time / 10);
+  if (standingAt.get(game) === bucket) return;
+  standingAt.set(game, bucket);
+  const pw = powers(game), tp = teamPowers(game, pw);
+  for (const c of game.civs) {
+    if (!c.alive || c.horde) { if (c.siegeShield !== undefined) c.siegeShield = 1; continue; }
+    const [mine, theirs] = sides(game, c, tp);
+    const lead = theirs / Math.max(1, mine);
+    const k = Math.max(0, Math.min(1, (lead - SHIELD.from) / (SHIELD.full - SHIELD.from)));
+    c.siegeShield = Math.round((1 - (1 - SHIELD.min) * k) * 1000) / 1000;
+  }
+}
+/** The damage factor on a civ's structures (1 when none applies). */
+export const siegeShield = (civ) => (civ && civ.siegeShield > 0 ? civ.siegeShield : 1);
+/** The field-defence price factor for a civ under attack (R10: cheaper defences under siege). */
+export function siegeDiscount(game, civ) {
+  const s = siegeShield(civ);
+  return s < 1 && game.time - (civ.underAttackAt ?? -1e9) < SHIELD.siege ? s : 1;
+}
+
+// ---------------------------------------------------------------- the per-plan step
+function initAdapt(game, civ) {
+  return { level: ADAPTIVE.start, style: styleFor(game, civ), beat: 'build', beatAt: 0, until: 0, evalAt: 0, ratio: 1, ease: 0, pushes: 0, won: 0, lost: 0, probes: 0, endSeen: -1, hold: 0, gatherAt: 0, log: [] };
+}
+
+function setBeat(game, p, a, beat, until, why) {
+  if (a.beat === beat) return;
+  a.beat = beat; a.beatAt = game.time; a.until = until;
+  a.log.unshift({ t: Math.round(game.time), beat, why });
+  if (a.log.length > 12) a.log.pop();
+  if (why) { p.notes.unshift({ time: Math.round(game.time), text: why }); if (p.notes.length > 18) p.notes.pop(); }
+}
+
+/** The army a push needs (the operation's minimum, the style's share of the army floor, more while easing off). */
+export function pushSize(game, civ, floor) {
+  const a = civ.aiPlan.adapt, st = styleOf(civ);
+  return Math.round(Math.max(13, floor * st.push * (1 + .3 * (a?.ease || 0))));
+}
+
+/**
+ * Called at the top of every plan: measures the match (every ADAPT.every s), moves the level and the ease, and moves
+ * the beat on. `owned`: the AI's units (engineers of the bases excluded), `floor`: actionAI.armyFloor.
+ */
+export function adaptStep(game, civ, p, owned, floor) {
+  const a = p.adapt ??= initAdapt(game, civ);
+  updateStanding(game);
+  // ---- rubber band
+  if (game.time >= a.evalAt) {
+    a.evalAt = game.time + ADAPT.every;
+    const pw = powers(game), tp = teamPowers(game, pw), [mine, theirs] = sides(game, civ, tp);
+    const ratio = theirs > 0 ? mine / theirs : 1;   // no rival side (a co-op Blight match): nothing to adapt to
+    a.ratio = Math.round(ratio * 100) / 100;
+    let dl = 0;
+    if (ratio < 1 - ADAPT.dead) dl = Math.min(ADAPT.step, ADAPT.gain * (1 - ratio));
+    else if (ratio > 1 + ADAPT.dead) dl = -Math.min(ADAPT.step, ADAPT.gain * .6 * (ratio - 1));
+    a.level = Math.round(Math.max(ADAPTIVE.min, Math.min(ADAPTIVE.max, (a.level ?? ADAPTIVE.start) + dl)) * 1000) / 1000;
+    const fade = Math.max(0, Math.min(1, (ADAPT.fade[1] - game.time) / (ADAPT.fade[1] - ADAPT.fade[0])));
+    a.ease = Math.round(Math.max(0, Math.min(1, (ratio - ADAPT.lead[0]) / (ADAPT.lead[1] - ADAPT.lead[0]))) * fade * 100) / 100;
+  }
+  // ---- beats
+  const st = styleOf(civ), now = p.state, end = p.pushEnd;
+  const attacking = (s) => s === 'Attacking' || s === 'Final Assault';
+  if (end && end.at > (a.endSeen ?? -1)) {
+    a.endSeen = end.at;
+    // a push ended (actionAI.objective records the first state after it): it took its objective (consolidate there),
+    // or it was beaten off / ran out of steam (breather). A recall to defend home is not an end: the operation resumes.
+    if (end.to === 'Consolidating') {
+      a.won++;
+      a.hold = end.target;
+      setBeat(game, p, a, 'consolidate', game.time + st.consolidate, 'Consolidating the new front: digging in.');
+      return a;
+    }
+    if (end.to !== 'Defending') {
+      a.lost++;
+      setBeat(game, p, a, 'breather', game.time + breather(game, civ, a, st) * 1.2, 'Pulling back to regroup before the next push.');
+      return a;
+    }
+  }
+  if (attacking(now) && a.beat !== 'push') { setBeat(game, p, a, 'push', 0, ''); return a; }   // a counter-push or a resumed operation
+  if (a.beat === 'consolidate' && game.time >= a.until) setBeat(game, p, a, 'breather', game.time + breather(game, civ, a, st), 'Taking a breather to rebuild.');
+  else if (a.beat === 'breather' && game.time >= a.until) setBeat(game, p, a, 'build', 0, '');
+  else if (a.beat === 'build') {
+    const ready = game.time >= opening(game, civ, st) && owned.length >= pushSize(game, civ, floor);
+    const probeDue = a.probes < st.probes * (a.pushes + 1) && game.time >= opening(game, civ, st) - 150 && owned.length >= Math.max(10, pushSize(game, civ, floor) * .6);
+    if (probeDue && !p.probe) setBeat(game, p, a, 'probe', game.time + 75, 'Probing the enemy lines.');
+    else if (ready) { a.pushes++; setBeat(game, p, a, 'push', 0, 'Massing for a combined-arms push.'); }
+  } else if (a.beat === 'probe' && !p.probe && game.time >= a.beatAt + 4) setBeat(game, p, a, 'build', 0, '');
+  return a;
+}
+
+/** The earliest push of the match: the style's opening (R10: first pushes at 8-11 minutes). */
+export function opening(game, civ, st = styleOf(civ)) { return st.opening; }
+
+function breather(game, civ, a, st) {
+  const [lo, hi] = st.breather;
+  return (lo + (hash(Number(game.seed) || 0, civ.id * 31 + a.pushes) % 1000) / 1000 * (hi - lo)) * (1 + .8 * (a.ease || 0));
+}
+
+/** Whether the beat allows the AI to launch a new attack now (defence, counter-pushes and expansion are never held). */
+export function pushAllowed(civ) {
+  const a = civ.aiPlan?.adapt;
+  return !a || a.beat === 'push';
+}
+
+// ---------------------------------------------------------------- probes
+/**
+ * A probe: 3-5 fast units (armoured cars, scout buggies, else rifle squads) attack-move to the edge of an enemy base or
+ * the nearest hostile outpost, look and shoot, and come home after ~70 s or when they lose half their strength. What
+ * they see feeds the enemy-strength memory the push is judged against. The units are out of other drafts meanwhile.
+ */
+export function runProbe(game, civ, p, owned, enemy, home, target, moveGroup) {
+  const a = p.adapt;
+  if (!a) return;
+  const byId = new Map(owned.map((u) => [u.id, u]));
+  if (p.probe) {
+    const pr = p.probe, units = pr.ids.map((id) => byId.get(id)).filter(Boolean);
+    const strength = units.reduce((n, u) => n + ACTION_UNITS[u.type].atk * (u.hp / u.maxHp), 0);
+    pr.ids = units.map((u) => u.id);
+    if (!units.length || game.time >= pr.until || strength < pr.start * .5) {
+      if (units.length) moveGroup(game, units, home, { mode: 'move', urgent: true });
+      p.probe = null;
+      return;
+    }
+    if (game.time >= (pr.orderAt || 0)) {
+      pr.orderAt = game.time + 12;
+      const idle = units.filter((u) => !u.goal && !u.attack);
+      if (idle.length) moveGroup(game, idle, pr.point, { mode: 'assault' });
+    }
+    return;
+  }
+  if (a.beat !== 'probe') return;
+  if (!target || a.probeAt === a.beatAt) { a.probes += target ? 0 : 1; return; }   // nothing known to probe: skip it
+  a.probeAt = a.beatAt;
+  const busy = new Set([...(p.troops || []), ...((p.pickets || []).map((k) => k.unit)), ...(p.wounded || []), p.scoutId]);
+  const free = owned.filter((u) => !busy.has(u.id) && !ACTION_UNITS[u.type].air && ACTION_UNITS[u.type].atk > 0 && ACTION_UNITS[u.type].cat !== 'artillery' && !u.inside && u.hp > u.maxHp * .7);
+  const fast = free.filter((u) => u.type === 'armored_car' || u.type === 'scout_buggy' || u.type === 'mech_infantry');
+  const foot = free.filter((u) => u.type === 'rifle_squad' || u.type === 'special_forces');
+  const group = [...fast, ...foot].slice(0, 5);
+  if (group.length < 3) { a.probes++; return; }   // nobody to spare: skip this probe
+  const point = game.lerpPoint(home, target, Math.max(.5, 1 - 7 / Math.max(8, distance(home, target))));
+  p.probe = { ids: group.map((u) => u.id), point: { x: point.x, z: point.z }, until: game.time + 70, start: group.reduce((n, u) => n + ACTION_UNITS[u.type].atk, 0), orderAt: game.time + 12 };
+  a.probes++;
+  moveGroup(game, group, point, { mode: 'assault' });
+}
+/** Unit ids a probe holds (kept out of operations and expansions). */
+export const probeIds = (p) => (p.probe ? p.probe.ids : []);
+
+/** A short summary for diagnostics and the spectator inspector. */
+export function adaptReport(civ) {
+  const a = civ.aiPlan?.adapt;
+  if (!a) return null;
+  return { level: Math.round(aiLevel(civ) * 100) / 100, style: STYLES[a.style]?.name || a.style, beat: a.beat, ratio: a.ratio, ease: a.ease, pushes: a.pushes, won: a.won, lost: a.lost };
+}
+export const _test = { hash, BEATS };

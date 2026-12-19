@@ -34,7 +34,63 @@ drops it within 12 s and does not pick it again.
 Verify: `node --test test/ai-ally-sites-2026-12-18.test.js`; in Play Mode, a 2v2 with an AI teammate: capture the ruin
 nearest the AI's base early and watch that its squads turn away (the AI notes appear in the spectator inspector).
 
+## R9 + R20 — one Adaptive difficulty that plays like a fun human — **done** (untested, per the lane rules)
+
+**Difficulty collapse.** `constants.js`: `DIFFICULTY` has one entry, `adaptive`. The old levels' skills live on as
+`SKILL_TIERS[0..4]` (the points of the band). `aiLevel(civ)` is the AI's current level (a float on the band,
+`civ.aiPlan.adapt.level`, default `ADAPTIVE.start` 1.5), `aiTier(civ)` the nearest old key (`normal`/`hard`/`expert`, used
+to index per-tier tables: task-force `PROFILES`, `AI_WORKS` rows, combat `FOCUS`), and `aiProfile(civ).skill` is
+interpolated between the two tiers around the level (cached per 0.01 level, no allocation per call). No economic bonuses
+at any level (`fairPlay`/Brutal advantages are gone; legacy saves keep their multipliers). Every old difficulty value maps
+to `adaptive`: `game.js makeCiv`, `matches.js` (lobby `addAi`, `aiDifficulty`, New Skirmish `rivals`, closed seats; the old
+keys are still *accepted* so old clients and saved setups do not error). Every `civ.difficulty === 'easy'/'brutal'`
+branch in the action AI became either the band (plan interval 2.9 s → 1.9 s, evacuation threshold 30 % → 38 %) or the
+ease-off (below); the Relaxed-only handicaps (slow settling, 1-item queues, 50 s breather) and Brutal-only extras
+(economy-first upgrades, surplus fill) are retired.
+
+**Client (Unity).** `MainMenu.cs`: the "Every AI" difficulty segment and its help line are replaced by one help line
+(`AdaptiveHelp`); the per-AI difficulty chip is gone from the New Skirmish / Watch AI rows and from the lobby host's seat
+row (the non-host chip reads "Adaptive · personality"); the personality chip stays. Defaults: `CampaignOptions` /
+`AiSeatOption.Difficulty = "adaptive"`, the tutorial and the lobby preview send `adaptive`. `blightDifficulty` is untouched
+(MainMenu.Blight.cs). `MainMenu.Rules.cs` had no AI difficulty picker (it lives in MainMenu.cs).
+
+**The Adaptive layer** (new `server/sim/actionAIAdaptive.js`, called at the top of every plan):
+- *Rubber band.* Every 20 s: power = army value at health + 3 minutes of income + 300 per base tier; ratio = own side's
+  power ÷ the strongest hostile side's (team totals: a 4v4 compares teams, an FFA the strongest rival). Behind (ratio < 0.88)
+  the level climbs toward Expert (3), ahead (> 1.12) it eases toward Standard (1), at most 0.12 per step.
+- *Ease-off* (`adapt.ease`, 0..1 from ratio 1.3 to 2.0, fading out between minutes 35 and 45): longer breathers (+80 %),
+  bigger pushes (+30 %), some surplus kept unspent and 1-item queues at ≥ 0.6. A lead is pressed over several pushes.
+- *Beats*: `build → probe → push → consolidate | breather → build`. Probe (`runProbe`): 3–5 fast units attack-move to
+  ~7 short of the nearest enemy base for ≤ 70 s, back when half-dead. Push: new attacks (`canAssault`, `closing`) only in
+  this beat (after 45 min the beats never hold an attack back). Telegraphed: `actionAIOps.prepare` runs an artillery
+  preparation before the task forces step off (guns drive into range and shell the HQ and known defences for the style's
+  16–32 s; the objective's owner gets "Enemy artillery is ranging on X: expect an attack"). A push that took its objective
+  → consolidate (free troops gather on the captured ground facing the enemy, `actionAIWorks.digConsolidation` digs a line
+  and puts a bunker / AT emplacement behind it) → breather; a beaten or stalled push → breather × 1.2.
+- *Per-match style* (deterministic from the seed and seat, weighted by personality): combined arms / raider / turtler.
+  Opening 500–690 s, push size 0.85–1.2 × army floor, probes, breathers, works budget ×0.8–1.45, composition tilt (armour
+  vs guns, in `compositionPick`, which also fixes the personality tilt that never applied: it read `.aggression` off a
+  string), task-force raiders (style.raid shifts the tier's raid level).
+- Holds a front (existing works + consolidation), retreats damaged units (now at every level), counters what it sees
+  (existing counter rules, strength from the band's `skill.counter`).
+- Diagnostics: `p.adapt` (level, style, beat, ratio, ease, pushes, won/lost, a beat log) rides in the spectator's
+  `actionPlan`; `adaptReport(civ)` gives a summary.
+
+Merge notes: `actionCombat.js` (1 import + the FOCUS line), `game.js` (default key; `siegeShield` in `CIV_LATE`),
+`constants.js` (the difficulty block only), `matches.js`, `MainMenu.cs`, `GameActions.cs`. `actionAIUpgrades.js` (upgrades
+lane) still has `civ.difficulty === 'brutal' || 'expert'` for `eager`: it is now always false; the upgrades lane may want
+`aiTier(civ) === 'expert'` instead. Tests that compare difficulties (`--mix=easy,normal,hard` in
+`tools/action-balance.mjs`, any test asserting Relaxed vs Standard separation, `ai-fair-scheduling` expecting 2 s plans for
+brutal) will need their expectations updated: every seat is now Adaptive.
+
+Verify: `node --test test/ai2.test.js test/ai-operations-2026-11-18.test.js test/ai-works-2026-11-18.test.js test/lobby-controls.test.js
+test/match-lobby.test.js` (expect the difficulty-specific assertions to need updating); Play Mode: New Skirmish shows no
+difficulty picker; in a 1v1 watch the AI's notes (spectator inspector): "Probing the enemy lines", "Artillery preparation
+on …", "Barrage lifting", "Consolidating the new front", "Taking a breather"; as the defender you get the artillery warning.
+
 ## Release notes (suggested, ≤ 260 chars each)
 
 ### AI
+- One AI difficulty: Adaptive. It plays like a human opponent: builds up, probes your lines, shells you before a combined-arms push, digs in on ground it takes and catches its breath. It adapts to how the match is going.
+- AI rivals now warn you when their artillery starts ranging on a base: an attack is coming. Each AI also picks a style per match: combined arms, raider or turtler.
 - Allied AIs no longer send troops to capture sites you (or another ally) already hold or are capturing. If enemies threaten your site, the AI troops heading there help you hold it instead.

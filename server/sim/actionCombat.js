@@ -1,4 +1,4 @@
-import { N, T } from './constants.js';
+import { N, T, aiTier } from './constants.js';
 import { WEAPON_KEYS, WEAPONS, weaponVs as baseVs } from './weapons.js';
 import { ACTION_BUILDINGS, ACTION_UNITS, MISSILE_PROJECT, nukeFalloff, nukeFlight, OUTPOST_TYPES } from './actionDefinitions.js';
 import { disk } from './hex.js';
@@ -853,7 +853,7 @@ function pendingBombard(game, u, def) {
 }
 
 export function actionCombat(game) {
-  for (const c of game.civs) if (c.id >= 0 && c.id < 256) focusBy[c.id] = c.human || c.horde ? 0 : FOCUS[c.difficulty] || 0;
+  for (const c of game.civs) if (c.id >= 0 && c.id < 256) focusBy[c.id] = c.human || c.horde ? 0 : FOCUS[aiTier(c)] || 0;   // R9: by the Adaptive AI's current tier
   manTrenches(game);
   const near = [];
   game.targets.clear();
