@@ -206,7 +206,8 @@
       "Fixed a thin zigzag line that could cut across open sea.",
       "Trenches under construction no longer fall further and further behind on screen during long matches; new works appear promptly.",
       "Smoother frame rate over wooded and rocky ground at mid zoom: distant rocks and shrubs now use simpler models.",
-      "In very large air battles, flak smoke thins out a little so it never crowds out other battle smoke; it still lingers just as long."
+      "In very large air battles, flak smoke thins out a little so it never crowds out other battle smoke; it still lingers just as long.",
+      "Building tooltips now list what each building actually trains (the barracks no longer claims to train scout buggies)."
      ]
     }
    ]
