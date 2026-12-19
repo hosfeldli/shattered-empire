@@ -61,6 +61,11 @@ export const CREATURES = {
   // and points must match mire.js MIRE.hp / MIRE.points). Never planned by planRoster (it has no composition weight).
   blight_mire: { name: 'Mire', glyph: 'MI', role: 'swarm', hp: 3.5, dmg: 1, cd: 1, speed: 1.05, radius: .7, reach: .2, vsB: .55, points: .25, aggro: 0, vision: 2.5,
     pack: { max: 1e9 }, bounty: .06, desc: 'A hunched thing of living tar on four clawed limbs, embers in its cracks. Where enough of them gather they fuse into one heaving slick that climbs whatever stands in its way.' },
+  // the Worm (2026-12-19; server mireWorm.js): on a boss wave part of the Mire fuses into one huge tar worm that leaps over
+  // the lines, splashes back into the slick and burrows under them. This entry is its unit while it is above ground (a
+  // single creature: hp is set by mireWorm.js from its mass; it never moves or strikes on its own). Never planned by planRoster.
+  blight_worm: { name: 'The Worm', glyph: 'WO', role: 'boss', hp: 2400, dmg: 70, cd: 99, speed: 0, radius: .5, reach: 0, vsB: 3.7, points: 120, aggro: 0, vision: 5,
+    desc: 'Mire fused into one ridged worm of tar with a ringed maw. It leaps over your lines, splashes into a pool where it lands and burrows under the ground to burst out again. Shell the mound.' },
   blight_heart: { name: 'Heart of the Blight', glyph: 'HT', role: 'heart', hp: 6000, dmg: 0, cd: 99, speed: 0, radius: .8, reach: 0, vsB: 0, points: 0, aggro: 0, vision: 7,
     shield: .25, desc: 'The root of the infection. While any hive still beats it shrugs off most harm. Burn the hives, then burn it.' },
   blight_hive: { name: 'Blight Hive', glyph: 'HV', role: 'hive', hp: 900, dmg: 0, cd: 99, speed: 0, radius: .5, reach: 0, vsB: 0, points: 0, aggro: 0, vision: 5.5,
