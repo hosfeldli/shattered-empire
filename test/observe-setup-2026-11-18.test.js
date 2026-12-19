@@ -76,7 +76,7 @@ test('formats: team layouts with every seat an AI, per-AI difficulty and persona
     assert.ok(m.slots.every((s) => !s.human && !s.token), format);
   }
   const { m } = watch({ format: '2v2', difficulty: 'easy', rivals: [{ difficulty: 'brutal', personality: 'warlord' }, { personality: 'builder' }, {}, { difficulty: 'hard', personality: 'random' }] });
-  assert.deepEqual(m.slots.map((s) => s.difficulty), ['brutal', 'easy', 'easy', 'hard']);
+  assert.deepEqual(m.slots.map((s) => s.difficulty), ['adaptive', 'adaptive', 'adaptive', 'adaptive'], 'R9: every AI is the Adaptive AI');
   assert.equal(m.slots[0].personality, 'warlord');
   assert.equal(m.slots[1].personality, 'builder');
   assert.ok(['warlord', 'merchant', 'builder'].includes(m.slots[3].personality));
