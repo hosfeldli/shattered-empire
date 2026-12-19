@@ -60,11 +60,21 @@ namespace SE.Runtime.App
                 if (g.Age > g.Duration + .05f) { gunRuns.RemoveAt(i); continue; }
                 var impact = math.lerp(g.From, g.To, t);
                 var muzzle = GunMuzzle(g.Shooter, g.From, out _);
+                // R35 (user: "the fire currently changes direction during the run"): the server locks the run line, and the
+                // stream is drawn in that line's vertical plane: the nose's sideways offset from the line (the drawn aircraft
+                // eases and banks) is taken out, so the tracers never sweep sideways while the impacts walk the fixed line
+                var run = new float3(g.To.x - g.From.x, 0, g.To.z - g.From.z);
+                float runLen = math.length(run);
+                if (runLen > 1e-3f)
+                {
+                    var side = new float3(run.z, 0, -run.x) / runLen;
+                    muzzle -= side * math.dot(muzzle - g.From, side);
+                }
                 // ~65 rounds a second is far more than can be drawn: about 30 tracer/impact pulses a second read as a solid stream
                 while (g.NextShot <= g.Age)
                 {
                     g.NextShot += 1f / 30f;
-                    var jitter = new float3(UnityEngine.Random.value - .5f, 0, UnityEngine.Random.value - .5f) * .16f;
+                    var jitter = new float3(UnityEngine.Random.value - .5f, 0, UnityEngine.Random.value - .5f) * .1f;
                     var hit = impact + jitter;
                     fx.GunFlash(muzzle, hit - muzzle);
                     fx.Tracer(muzzle, hit, true);

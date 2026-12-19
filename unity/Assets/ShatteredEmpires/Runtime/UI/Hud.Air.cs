@@ -1,4 +1,7 @@
+using System.Linq;
+using SE.Core.Protocol;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace SE.Runtime.UI
 {
@@ -37,6 +40,41 @@ namespace SE.Runtime.UI
                     low = low < 0 ? pct : Mathf.Min(low, pct);
                 }
             return low;
+        }
+
+        /// <summary>Unit abilities that the air order buttons replace in the strip (R14): no duplicate Strike / Patrol buttons.</summary>
+        static bool AirOrderAbility(string ability) => ability == "strike" || ability == "patrol" || ability == "gun_run";
+
+        /// <summary>
+        /// R14 (2026-12-18): the air orders of a selection with own aircraft: Strike, Attack, Patrol and Return to base. The
+        /// same Commander calls as the patrol key and the right-click on an own base; the armed order's button is lit.
+        /// </summary>
+        void AirOrderButtons(VisualElement strip, string[] types)
+        {
+            if (!session.ActionRts || !types.Any(t => ProtocolDecoder.Bool(Defs?["UNITS"]?[t]?["air"]))) return;
+            UiKit.El("se-sel-cmds-divider", strip);
+            var strike = OrderButton(strip, "strike", null, "Strike",
+                "Click a point: each aircraft makes one attack pass over it (the bomber a rolling bomb run along a fixed line), then flies home.",
+                () => commander.ArmAirStrike(), null);
+            var attack = OrderButton(strip, "focus_fire", null, "Attack",
+                "Click an enemy: the aircraft attack it pass after pass until it is destroyed. Jets land to rearm when their passes run out (the bomber after 3 runs), then come back.",
+                () => commander.ArmAirAttack(), null);
+            var patrol = OrderButton(strip, "patrol", "air_patrol", "Patrol",
+                "Drag a circle on the map: the aircraft hold that area and attack any enemy that enters it, refuelling and rearming on their own. Click for a default area; Shift-click waypoints for a patrol route.",
+                () => commander.ArmAirPatrol(), null);
+            OrderButton(strip, "withdraw", null, "Return to base",
+                "Fly home to land, refuel and rearm. Right-click one of your airfields or headquarters to land there.",
+                () => commander.AirReturn(0), null);
+            string shown = "\0";
+            cmdCardLive.Add(() =>
+            {
+                string armed = commander.AirOrderArmed;
+                if (armed == shown) return;
+                shown = armed;
+                strike.EnableInClassList("selected", armed == "strike");
+                attack.EnableInClassList("selected", armed == "attack");
+                patrol.EnableInClassList("selected", armed == "patrol");
+            });
         }
 
         /// <summary>The selection card's fuel row (hidden while no aircraft are selected).</summary>

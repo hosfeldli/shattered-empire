@@ -13,7 +13,7 @@ import { TargetIndex } from './targetIndex.js';
 import { baseStreets, buildActionMap, denseWire, markDenseForest } from './actionMap.js';
 import { deployLine, moveGroup, ownedUnits, reachQuery, STANCES, stanceOf, stopUnit, unitMotion } from './actionOrders.js';
 import { actionCombat, bombard, canEngage } from './actionCombat.js';
-import { airWire, patrolCommand, returnToBase } from './actionAir.js';
+import { airWire, patrolCommand, returnToBase, airAttack, areaPatrol } from './actionAir.js';
 import {
   addFacility, advanceBase, armyCapacity, cancelTraining, connectSiteRoads, construct, constructDefense, cancelConstruction, demolish, establish, fortifyBase, headquarters,
   missileCommand, openSlots, productionStep, repairFacility, startUpgrade, cancelUpgrade, train, trenchLine, trenchRoadMask, useAbility,
@@ -1078,9 +1078,11 @@ export class ActionGame extends Game {
       case 'airMission': {
         const air = group.filter((u) => ACTION_UNITS[u.type].air);
         if (!air.length) return { error: 'Select aircraft.', code: 'no_aircraft' };
-        if (cmd.mission === 'return') { for (const u of air) this.returnAircraft(u); return {}; }
+        // R14 (2026-12-18): {mission:'return', base?} lands at the clicked own airfield / headquarters when it can take them
+        if (cmd.mission === 'return') { for (const u of air) returnToBase(this, u, null, Number.isInteger(cmd.base) ? cmd.base : 0); return { returning: air.length }; }
+        if (cmd.mission === 'attack') return airAttack(this, civ, air, cmd, p);
         if (!p || !['patrol', 'scout', 'strike', 'intercept', 'support'].includes(cmd.mission)) return { error: 'Choose a flight objective.', code: 'no_point' };
-        if (cmd.mission === 'patrol') return patrolCommand(this, civ, group, { points: [p] });
+        if (cmd.mission === 'patrol') return Number(cmd.radius) > 0 ? areaPatrol(this, civ, group, p, Number(cmd.radius)) : patrolCommand(this, civ, group, { points: [p] });
         let dispatched = 0;
         for (const u of air) {
           const d = ACTION_UNITS[u.type];
@@ -1088,6 +1090,7 @@ export class ActionGame extends Game {
           const result = moveGroup(this, [u], p, { mode: 'assault' });
           if (result.error) continue;
           u.airOrder = { kind: cmd.mission, point: p, phase: 0 };
+          u.attack = null; u.run = null;
           dispatched++;
         }
         return dispatched ? { dispatched } : { error: 'Selected aircraft cannot perform that mission.', code: 'cannot_engage' };

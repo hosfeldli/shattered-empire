@@ -1597,7 +1597,7 @@ namespace SE.Runtime.Military
         void AddAircraft(Kind kind, int slot, int id, float3 p, int level, bool close, float time, float4 body, float altitude)
         {
             float phase = (id * 0.6180339f) % 1f * 6.283f;
-            float alt = kind == Kind.Heli ? 0.75f : kind == Kind.Fighter ? 2.0f : kind == Kind.Bomber ? 2.6f : 1.0f;
+            float alt = kind == Kind.Heli ? 1.25f : kind == Kind.Fighter ? 2.1f : kind == Kind.Bomber ? 3.4f : 1.5f;   // R33: the server cruise heights (fallback only)
             if (altitude >= 0) alt = altitude;
             float a = phase + time * 1.6f;
             float heading = airH[slot];
