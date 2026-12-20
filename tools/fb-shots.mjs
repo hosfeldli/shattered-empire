@@ -4,7 +4,7 @@
 //
 // Usage: node tools/fb-shots.mjs --player=D:/path/ShatteredEmpires.exe --out=D:/path/shots [--only=jet,warthog]
 //          [--port=8095] [--width=1920] [--height=1080] [--quality=high] [--seed=3]
-// Groups for --only: base, flamer, himars, technical, warthog, jet, wildfire, rivers, strategic, burnt (default: all; a full
+// Groups for --only: base, flamer, himars, technical, warthog, jet, wildfire, rivers, strategic, burnt, benchmire (default: all; a full
 // run takes about 8 minutes, most of it waiting for burnt ground to smoulder and cool).
 // --scenario=mire (shots2, 2026-12-20): a horde sandbox with the 'fbmire' staging (the Mire tide at a defended base, the Worm,
 // Spore Spires over held helicopters); its groups are mireworm, mirespire, mire, mirecreatures, mirehive (about 4 minutes).
