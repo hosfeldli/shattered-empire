@@ -277,7 +277,7 @@ namespace SE.Runtime.Military
         const float TechTrack = .138f, TechAxleRear = -.245f, TechAxleFront = .29f, TechWheelY = .066f, TechWheelScale = .62f;
         static readonly float3 TechMount = new float3(0, .15f, -.27f);
 
-        static bool HasTurret(Kind k) => k == Kind.Tank || k == Kind.AutoTank || k == Kind.SpGun || k == Kind.ArmoredCar || k == Kind.AirDefense || k == Kind.Ifv || k == Kind.Technical;
+        static bool HasTurret(Kind k) => k == Kind.Tank || k == Kind.AutoTank || k == Kind.SpGun || k == Kind.ArmoredCar || k == Kind.AirDefense || k == Kind.Ifv || k == Kind.Technical || k == Kind.Launcher;   // airhimars: the launcher's pod turntable
         static Detail Torso(string type) => type switch
         {
             "engineer" => Detail.Engineer, "militia" => Detail.Militia, "special_forces" => Detail.Special, "exo_infantry" => Detail.Exo,
@@ -443,6 +443,7 @@ namespace SE.Runtime.Military
                 }
             }
             Ensure(store.SlotCount);
+            SetAirZoom(camDist, Camera.main);   // airhimars: aircraft draw-height compression for this zoom (UnitRenderer.Flight.cs)
             int level = camDist > StrategicDistance ? 0 : camDist > OperationalDistance ? 1 : 2;
             var viewCam = Camera.main;
             airEyeOk = viewCam != null;
@@ -507,6 +508,7 @@ namespace SE.Runtime.Military
                     turnRate[s] = suspensionPitch[s] = suspensionRoll[s] = pitchRate[s] = rollRate[s] = lastSpeed[s] = 0; kickedAt[s] = -100;
                     treadTravel[s] = 0;
                     stillFor[s] = coverBlend[s] = trenchIn[s] = deployState[s] = 0; coverArmor[s] = -1;
+                    if (s < podElev.Length) { podElev[s] = 0; podTube[s] = 0; }   // airhimars: the launcher pod starts stowed
                     srvSpeed[s] = 0; airAlt[s] = u.Motion.Present ? u.Motion.Altitude : 0;
                 }
                 store.Position(s, out px[s], out pz[s]);
@@ -600,7 +602,7 @@ namespace SE.Runtime.Military
                 store.Heading(s, out float hx, out float hz);
                 bool moving = hx != 0 || hz != 0;
                 float wantHull = u.Motion.Present ? store.Facing(s) : moving ? Mathf.Atan2(hx, hz) : yaw[s];
-                float wantTurret = wantHull;
+                float wantTurret = wantHull, aimRange = -1f;
                 int target = u.Target;
                 float shotAge = lastShot.TryGetValue(u.Id, out var shot) ? time - shot.time : 100f;
                 if (shotAge < 6f && shot.target > 0) target = shot.target;
@@ -609,14 +611,14 @@ namespace SE.Runtime.Military
                     float tx = grid.DxWrap(px[s], px[ts]), tz = pz[ts] - pz[s];
                     if (tx * tx + tz * tz > 1e-6f)
                     {
-                        wantTurret = Mathf.Atan2(tx, tz);
+                        wantTurret = Mathf.Atan2(tx, tz); aimRange = Mathf.Sqrt(tx * tx + tz * tz);
                         if (!moving && !HasTurret(kind)) wantHull = wantTurret;   // guns, infantry and cars turn bodily
                     }
                 }
                 else if (shotAge < 3f && shot.point.HasValue)
                 {
                     var aim = shot.point.Value;
-                    wantTurret = Mathf.Atan2(grid.DxWrap(x, aim.x), aim.y - z);
+                    wantTurret = Mathf.Atan2(grid.DxWrap(x, aim.x), aim.y - z); aimRange = new Vector2(grid.DxWrap(x, aim.x), aim.y - z).magnitude;
                     if (!moving && !HasTurret(kind)) wantHull = wantTurret;
                 }
                 float previousFacing = yaw[s];
@@ -628,6 +630,8 @@ namespace SE.Runtime.Military
                 // independently of the hull: a tank keeps its gun on the target while it drives past.
                 // Motion pass: the turret is a heavy mass on a traverse motor (UnitRenderer.Vehicles.cs TurretSlew): it
                 // accelerates up to its rate and decelerates onto the target, instead of snapping between full rate and none.
+                // airhimars: the missile battery's pod traverses on its turntable only while the battery is on its jacks
+                if (kind == Kind.Launcher) wantTurret = LauncherAim(s, u.Flags, moving, yaw[s], wantTurret, aimRange);
                 TurretSlew(s, kind, wantTurret, time, dt);
                 float4 team = civColor(u.Owner);
                 float hp = Mathf.Clamp01(u.Hp / 100f);
@@ -804,7 +808,7 @@ namespace SE.Runtime.Military
                         Put(Model.Turret, p + new float3(0, sc * 0.05f, 0), turret[s], new float3(sc * 0.6f, sc * 0.6f, sc * 0.4f), body);
                         break;
                     default:
-                        AddAircraft(kind, s, u.Id, p, level, closeVehicle, time, AtlasAir(kind) ? TeamMarking(team) : body, u.Motion.Present ? Mathf.Max(0f, airAlt[s]) : -1f);
+                        AddAircraft(kind, s, u.Id, p, level, closeVehicle, time, AtlasAir(kind) ? TeamMarking(team) : body, u.Motion.Present ? Mathf.Max(0f, DrawAlt(airAlt[s])) : -1f);   // airhimars: drawn height compressed with zoom (Flight.cs)
                         break;
                 }
                 OperationalKit(kind, s, p, sc, u.Motion.Equipment, level);   // UnitRenderer.UpgradeKit.cs
@@ -1685,8 +1689,8 @@ namespace SE.Runtime.Military
         void AddAircraft(Kind kind, int slot, int id, float3 p, int level, bool close, float time, float4 body, float altitude)
         {
             float phase = (id * 0.6180339f) % 1f * 6.283f;
-            float alt = kind == Kind.Heli ? 1.25f : kind == Kind.Fighter ? 2.1f : kind == Kind.Bomber ? 3.4f : kind == Kind.Jet ? 2.6f : 1.5f;   // R33: the server cruise heights (fallback only)
-            if (altitude >= 0) alt = altitude;
+            float alt = kind == Kind.Heli ? 1.65f : kind == Kind.Fighter ? 2.8f : kind == Kind.Bomber ? 4.4f : kind == Kind.Jet ? 3.4f : 1.95f;   // the server cruise heights (fallback only; airhimars 2026-12-20, actionFlight)
+            if (altitude >= 0) alt = altitude; else alt = DrawAlt(alt);   // airhimars: the caller passes the drawn height; the fallback is compressed here
             float a = phase + time * 1.6f;
             float heading = airH[slot];
             float bank = -airBank[slot];

@@ -21,6 +21,9 @@ import { POSTURE, setPosture } from './behaviour.js';
 // Turret traverse (rad/s), matching the client's turret animation (UnitRenderer: .8 MBT, .45 SP gun, 1.6 light turrets).
 // Non-turreted vehicles turn bodily at their movement turn rate and fire only inside BODY_ARC of the bore.
 const TURRET = { tank: .8, autonomous_tank: 1.05, sp_artillery: .45, armored_car: 1.6, air_defense: 1.6, exo_infantry: 1.6, technical: 2.2 };   // technical: a pintle gun swung by hand
+// airhimars (2026-12-20, user: the HIMARS should "turn like the tank turrets"): the missile battery's launch pod traverses
+// (rad/s, ~40 deg/s; the client's UnitRenderer.TurretSlew Kind.Launcher matches) instead of the whole truck turning
+const POD = { missile_battery: .7 };
 const HULL_TURN = { tracked: 1.25, wheeled: 1.65 };
 const BODY_ARC = { field_gun: .44 };   // field gun 25° of traverse; others 15°
 const ARC = .26;
@@ -67,6 +70,15 @@ export function faceTarget(game, u, def, target) {
   const dt = Math.min(4, Math.max(.1, game.time - (u.faceAt ?? game.time - .3)));
   u.faceAt = game.time;
   const hullRate = HULL_TURN[def.move] || 1.5, rate = TURRET[u.type];
+  const pod = POD[u.type];
+  if (pod) {
+    // airhimars: the launch pod traverses on its turntable and the truck stays parked on its jacks. Stowed (not set up
+    // and not setting up) it faces ahead along the hull; it swings round while the battery sets up (the set-up does not
+    // wait for it), and once set up the rocket waits until the pod is laid, as a tank's gun does
+    if (u.turretYaw == null || !u.deployed && !u.setupUntil) u.turretYaw = u.yaw;
+    u.turretYaw = turn(u.turretYaw, want, pod * dt);
+    return !u.deployed || Math.abs(angleDelta(u.turretYaw, want)) <= LAY;
+  }
   if (rate) {
     if (u.turretYaw == null) u.turretYaw = u.yaw;
     // hull: nose on the threat but sidescraped by ANGLE (the side alternates by id); it re-angles only once the threat

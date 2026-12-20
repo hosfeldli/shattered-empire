@@ -171,7 +171,7 @@ namespace SE.Runtime.Military
                 case Kind.Truck: m = VLod.CargoTruck; break;
                 case Kind.Launcher:
                     // the pod is baked lowered: a battery setting up or deployed keeps the stand-in and its raised pod rig
-                    if (slot < deployState.Length && deployState[slot] > .01f) return false;
+                    if (LauncherPodMoved(slot)) return false;   // airhimars: or traversed / raised
                     m = VLod.RocketTruck; break;
                 case Kind.AirDefense: m = VLod.AirDefense; break;
                 case Kind.FieldGun: m = VLod.FieldGun; break;

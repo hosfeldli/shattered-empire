@@ -53,14 +53,21 @@ const GROUND = .045;         // altitude of an aircraft on the ground
 // only dip down to attack"): cruise raised (Warthog 1.25 -> 2.1, bomber 2.6 -> 3.4); the Warthog dives to its run
 // altitude down a steeper line from further out (runIn), the bomber dips from 3.4 to 2.6 for its bomb run only.
 // AA has no altitude ceiling (its range is horizontal), and flak bursts at the aircraft's altitude, so it still reaches.
+// airhimars (2026-12-20, user: "raise the flying height and have the flying units go up and down to attack or when in dog
+// fights"): every cruise is raised about 1.3x, keeping the order (helicopter 1.65 < drones 1.95 < Warthog 2.8 < jet 3.4 <
+// bomber 4.4). The Warthog dives down a steeper line (diveSlope .5 -> .6) onto the same run altitude; the jet dives onto a
+// ground target it is ordered to attack and climbs and dives through a dogfight (dogfightAlt); the bomber dips from 4.4 to
+// 3.3 for its runs; helicopters drop from 1.65 to .95 to fire. The Mire's reach moved with them (mireSpires SPIRE.maxAlt
+// 2.2, mireWorm WORM.swat.low 1.4), so it still reaches only helicopters, drones and aircraft on low attack runs.
+export const ROTARY_ALT = { helicopter: { cruise: 1.65, engaged: .95 }, drone: { cruise: 1.95, engaged: 1.2 } };
 const FLIGHT = {
-  fighter: { bank: .96, roll: 1.5, pitch: 1.1, climb: .3, dive: .5, cruise: 2.1, runAlt: .52, runSpeed: .9, loiter: 3.0,
-    loiterSpeed: .85, rotate: .5, approach: .6, thrust: .45, drag: .3, glide: .17, diveSlope: .5, runIn: 4.2 },
-  bomber: { bank: .8, roll: .9, pitch: .7, climb: .2, dive: .26, cruise: 3.4, runAlt: 2.6, runSpeed: 1, loiter: 3.8,
+  fighter: { bank: .96, roll: 1.5, pitch: 1.1, climb: .3, dive: .5, cruise: 2.8, runAlt: .52, runSpeed: .9, loiter: 3.0,
+    loiterSpeed: .85, rotate: .5, approach: .6, thrust: .45, drag: .3, glide: .17, diveSlope: .6, runIn: 4.2 },
+  bomber: { bank: .8, roll: .9, pitch: .7, climb: .2, dive: .26, cruise: 4.4, runAlt: 3.3, runSpeed: 1, loiter: 3.8,
     loiterSpeed: .85, rotate: .5, approach: .6, thrust: .35, drag: .25, glide: .2, diveSlope: .25, runIn: 3.2 },
   // 2026-12-19 the fighter jet (airSuperiority.js): the most agile and the fastest; in a chase it slows to about its
   // corner speed (chaseSpeed) so it can turn inside a helicopter's circle; it holds near its quarry's height
-  jet_fighter: { bank: 1.2, roll: 2.2, pitch: 1.5, climb: .4, dive: .5, cruise: 2.6, runAlt: 1.2, runSpeed: 1, loiter: 2.6,
+  jet_fighter: { bank: 1.2, roll: 2.2, pitch: 1.5, climb: .4, dive: .5, cruise: 3.4, runAlt: .8, runSpeed: 1, loiter: 2.6,
     loiterSpeed: .72, rotate: .45, approach: .55, thrust: .6, drag: .4, glide: .17, diveSlope: .4, runIn: 4, chaseSpeed: .78 },
 };
 for (const f of Object.values(FLIGHT)) f.lift = AIR_G * Math.tan(f.bank);   // most sideways acceleration (map units/s²)
@@ -212,6 +219,22 @@ function turnLimit(spec, pace, v) {
   return spec.lift * Math.max(.15, k) / Math.max(v, .3);
 }
 
+// airhimars (2026-12-20, user: "have the flying units go up and down ... when in dog fights"): the height a fighter jet
+// wants while it chases `foe` (fd away, err off its nose).
+//  - a ground target (an ordered attack): a strafing dive, down a line onto runAlt as it closes, climbing out once past
+//  - an aircraft: a little above the quarry, rolling up and down through the fight (a slow per-jet weave, larger against
+//    other fixed-wing aircraft), and trading height for the turn when the quarry is far off the nose (it dives into a
+//    hard turn and zooms back up out of it). The energy exchange in fixedWing makes the dives fast and the zooms slow.
+// Deterministic (game time and the unit id), no allocation.
+const WEAVE = { rate: .5, air: .45, fixed: .9, turnDive: .5, floor: 1, ceil: .8 };
+function dogfightAlt(game, u, foe, fd, err, spec) {
+  if (!ACTION_UNITS[foe.type]?.air) return clamp(spec.runAlt + Math.max(0, fd - 1.2) * spec.diveSlope, spec.runAlt, spec.cruise);
+  const amp = isFixedWing(foe.type) ? WEAVE.fixed : WEAVE.air;
+  const weave = amp * Math.sin(game.time * WEAVE.rate + u.id * 2.4);
+  const turnDive = WEAVE.turnDive * clamp((Math.abs(err) - .5) / 1.2, 0, 1);
+  return clamp((foe.altitude || 1) + .35 + weave - turnDive, WEAVE.floor, spec.cruise + WEAVE.ceil);
+}
+
 function fixedWing(game, u, pace, spec, stopUnit) {
   // spawned aloft (from a headquarters or a scenario) it is already flying; on a pad it starts from rest
   if (u.airspeed == null) u.airspeed = (u.altitude || 0) > .2 ? pace * .8 : 0;
@@ -234,7 +257,7 @@ function fixedWing(game, u, pace, spec, stopUnit) {
     err = angleDelta(u.yaw, Math.atan2(fdx + (foe.vx || 0) * lead, fdz + (foe.vz || 0) * lead));
     if (fd < .8 && Math.abs(err) > 1.5) err = 0;
     want = pace * (fd < 3.5 ? spec.chaseSpeed : 1);
-    alt = clamp((foe.altitude || 1) + .35, 1, spec.cruise);
+    alt = dogfightAlt(game, u, foe, fd, err, spec);
   } else if (run) {
     const px = dxBetween(run.tx, u.x), pz = u.z - run.tz, sh = Math.sin(run.h), ch = Math.cos(run.h);
     const s = px * sh + pz * ch;
@@ -363,12 +386,15 @@ function rotary(game, u, pace, stopUnit) {
   if (u.grounded) {
     // land: let down from the hover, slower in the last stretch
     u.fvx = u.fvz = 0; u.vx = u.vz = u.speed = 0;
-    u.altitude = Math.max(GROUND, alt0 - (alt0 > .25 ? .045 : .022));
+    // (airhimars: from the higher cruise a little faster, .06 a tick, so a landing still takes about as long)
+    u.altitude = Math.max(GROUND, alt0 - (alt0 > .25 ? .06 : .022));
     return;
   }
-  // R33: helicopters and drones cruise higher (1.25 / 1.5) and dip down (.8 / 1.0) only while they are engaging
+  // R33: helicopters and drones cruise higher and dip down only while they are engaging (airhimars: 1.65 / 1.95 cruising,
+  // .95 / 1.2 engaged, ROTARY_ALT)
   const engaging = u.target && game.time - (u.lastCombat || -9) < 2.5;
-  climb(u, heli ? engaging ? .8 : 1.25 : engaging ? 1 : 1.5, .07, .1);
+  const band = heli ? ROTARY_ALT.helicopter : ROTARY_ALT.drone;
+  climb(u, engaging ? band.engaged : band.cruise, .07, .1);
   kamikazeDive(game, u);   // R31: a one-way drone drops onto its target
   // forward and braking acceleration, and the sideways (turning) acceleration of a banked turn
   const accel = pace * (heli ? .7 : 1.1), brake = pace * (heli ? .75 : 1.2), side = pace * (heli ? .55 : 1.1);

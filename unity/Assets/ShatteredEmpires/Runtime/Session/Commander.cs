@@ -138,10 +138,15 @@ namespace SE.Runtime.Session
             // scale phase 2: a unit the renderer found outside the view last frame projects off screen (its cull margin
             // is wider than the 18-19 px pick radius); skip the lookup and projection
             if (!PerfFlags.LegacyUnitUi && units.WasCulled(slot, u.Id)) return false;
-            if (!units.TryGetPosition(session.Units, u.Id, out var xz)) return false;
+            // airhimars (2026-12-20): an aircraft is picked where it is drawn, at its altitude (at the raised flight heights
+            // its ground point lies well below the model on screen); everything else at its ground point
+            float alt = 0f;
+            Vector2 xz;
+            if (u.Motion.Present && u.Motion.Altitude > .1f) { if (!units.TryGetDrawnPoint(session.Units, u.Id, out xz, out alt)) return false; }
+            else if (!units.TryGetPosition(session.Units, u.Id, out xz)) return false;
             var g = session.World.Grid;
             float x = g.NearX(xz.x, cam.Focus.x);
-            var p = cam.ToScreen(new Vector3(x, session.World.GroundHeight(x, xz.y), xz.y));
+            var p = cam.ToScreen(new Vector3(x, session.World.GroundHeight(x, xz.y) + alt, xz.y));
             if (p.z <= 0) return false;
             screen = p;
             return true;

@@ -12,7 +12,7 @@
 import { ACTION_UNITS } from './actionDefinitions.js';
 import { distance } from './actionNavigation.js';
 
-export const DRONE_SWARM = { batch: 5, dive: 2.2, floor: .1, cruise: 1.5, sink: .14 };
+export const DRONE_SWARM = { batch: 5, dive: 2.4, floor: .1, cruise: 1.95, sink: .16 };   // airhimars: cruise 1.5 -> 1.95 (actionFlight ROTARY_ALT)
 
 /** The capacity one production item of this unit type reserves (a flight of drones holds the whole flight's). */
 export const itemCapacity = (def) => def.capacity * (def.batch || 1);

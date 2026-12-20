@@ -17,7 +17,7 @@ namespace SE.Runtime.App
             if (!e.HasDestination || fx == null) return;
             float x = e.Destination.X, z = e.Destination.Z;
             if (e.Target > 0 && units != null && units.TryGetPosition(session.Units, e.Target, out var drawn)) { x = drawn.x; z = drawn.y; }
-            float altitude = e.Altitude > 0 ? e.Altitude : 1.6f;
+            float altitude = SE.Runtime.Military.UnitRenderer.DrawAlt(e.Altitude > 0 ? e.Altitude : 1.6f);   // airhimars: as the aircraft is drawn (zoom-compressed)
             var centre = new float3(x, session.World.GroundHeight(x, z) + altitude, z);
             if (!Near(centre, Mathf.Max(60f, rts.Distance * 3f))) return;
             float scale = Mathf.Clamp(rts.Distance / 16f, 1f, 3.2f);
@@ -60,7 +60,7 @@ namespace SE.Runtime.App
             else if (e.HasDestination)
             {
                 float x = e.Destination.X, z = e.Destination.Z;
-                at = new float3(x, session.World.GroundHeight(x, z) + (e.Altitude > 0 ? e.Altitude : 1.5f), z);
+                at = new float3(x, session.World.GroundHeight(x, z) + SE.Runtime.Military.UnitRenderer.DrawAlt(e.Altitude > 0 ? e.Altitude : 1.5f), z);
             }
             else return;
             if (!Near(at, Mathf.Max(60f, rts.Distance * 3f))) return;

@@ -118,6 +118,40 @@ export function stageFeedback(game) {
   const yaw = Math.atan2(dir.x, dir.z);
   for (const [k, u] of [...warthog, ...jet].entries()) { u.yaw = yaw; u.mode = 'guard'; u.attack = enemy[k % enemy.length]?.id ?? null; }
 
+  // airhimars (2026-12-20): the pair fire 2.4 s apart (not in the same tick); a third battery beside them parked side-on
+  // to the mark (its pod traverses ~100 degrees on the turntable before it fires), with Extra Salvo I (a two-rocket
+  // ripple), holding its first shot 25 s so the capture sees the traverse; the mark is made to last. Air: an enemy
+  // Fighter Jet and helicopter (hold fire, made to last) for the second jet to dogfight, and a helicopter of yours on the
+  // enemy group (it drops down to fire)
+  const himarsTurn = [], foeAir = [], heli = [];
+  if (himars[1]) himars[1].readyAt = game.time + 2.4;
+  const mk = mark[0];
+  if (mk) { mk.maxHp *= 40; mk.hp = mk.maxHp; }
+  if (h0 && mk) {
+    // 5.2 from the mark (well outside the 3.5 dead zone), off the pair's line of fire by ~30 degrees
+    const ba = Math.atan2(h0.z - mk.z, dxBetween(mk.x, h0.x));
+    turn: for (const r of [5.2, 4.6, 5.8, 6.4]) for (const da of [.5, -.5, .8, -.8, 1.1, -1.1, .3, -.3, 1.5, -1.5]) {
+      const p = { x: wrapX(mk.x + Math.cos(ba + da) * r), z: mk.z + Math.sin(ba + da) * r };
+      if (stand(p, 'missile_battery') && near(me, 'missile_battery', p, himarsTurn)) break turn;
+    }
+    const bat = ACTION_UNITS.missile_battery;
+    for (const u of himarsTurn) {
+      u.mode = 'guard'; u.attack = mk.id; u.deployed = true; u.setupUntil = 0; u.readyAt = game.time + 25;
+      u.yaw = Math.atan2(dxBetween(u.x, mk.x), mk.z - u.z) + 1.75; u.turretYaw = u.yaw;
+      setMods(u, lineMods(bat, (bat.upgrades ?? []).map((l, i) => i === 0 ? 1 : 0)));
+    }
+  }
+  spawn(foe, 'jet_fighter', at(9, 3), foeAir); spawn(foe, 'helicopter', at(9.5, -2.5), foeAir);
+  for (const u of foeAir) { u.mode = 'guard'; u.stance = 'holdFire'; u.maxHp *= 6; u.hp = u.maxHp; }
+  if (jet[1] && foeAir[0]) jet[1].attack = foeAir[0].id;
+  spawn(me, 'helicopter', at(-1.5, 3), heli);
+  for (const u of heli) { u.mode = 'guard'; u.attack = enemy[0]?.id ?? null; }
+  // airhimars (zoom-compressed heights): a bomber flying runs on the (40x hp) mark, so a battle-zoom shot can hold a jet and
+  // a bomber at their cruise heights in one frame
+  const bomber = [];
+  spawn(me, 'bomber', at(-3, -3), bomber);
+  for (const u of bomber) { u.mode = 'guard'; u.attack = mk?.id ?? enemy[0]?.id ?? null; }
+
   // shots2 (2026-12-20): the technical parked by the base next to a scout buggy and an armoured car (hold fire, so they stay put)
   const technical = [], parked = [];
   const tech = spawn(me, 'technical', at(-6.5, 1.5), technical);
@@ -147,7 +181,8 @@ export function stageFeedback(game) {
       name: 'fbshots', arena: tileAt(field.x, field.z), A: [...himars, ...warthog].map((u) => u.id), B: enemy.map((u) => u.id),
       fb: { home: { id: home.id, x: home.x, z: home.z }, barracks: barracks?.id ?? -1, himars: himars.map((u) => u.id), himarsTarget: mark[0]?.id ?? -1, warthog: warthog.map((u) => u.id), jet: jet.map((u) => u.id),
         enemy: enemy.map((u) => u.id), field, fire: fc, lit: lit.length, flamers: flamers.map((u) => u.id), flameFlat, flameBump: Number.isFinite(flatBest) ? +flatBest.toFixed(3) : null, burnt: burnt.map((u) => u.id),
-        technical: technical.map((u) => u.id), parked: parked.map((u) => u.id) },
+        technical: technical.map((u) => u.id), parked: parked.map((u) => u.id),
+        himarsTurn: himarsTurn.map((u) => u.id), foeAir: foeAir.map((u) => u.id), heli: heli.map((u) => u.id), bomber: bomber.map((u) => u.id) },
     } },
   };
 }

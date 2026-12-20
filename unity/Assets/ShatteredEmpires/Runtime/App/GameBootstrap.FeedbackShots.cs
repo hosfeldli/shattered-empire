@@ -33,6 +33,7 @@ namespace SE.Runtime.App
         bool fbShotsStarted;
         JObject fbStage;
         float fbHimarsLaunch = -1f;   // the realtime of the last HIMARS launch the client presented (the "launch" event)
+        int fbHimarsShooter = -1;     // airhimars: and the battery that fired it
         // shots2 (2026-12-20): the Mire run ('fbmire'): the last Worm event (rise / impact / erupt / swat / die) and Spore
         // Spire glob, as the client presented them (GameBootstrap.Horde.cs HordeEvents)
         float fbWormAt = -1f, fbGlobAt = -1f, fbGlobFlight;
@@ -119,6 +120,7 @@ namespace SE.Runtime.App
             fbHimarsLaunch = -1f;
             int[] himars = Ids("himars"), warthog = Ids("warthog"), jet = Ids("jet"), flamers = Ids("flamers"), burnt = Ids("burnt"), technical = Ids("technical");
             int himarsTarget = fbStage?["himarsTarget"]?.Type == JTokenType.Integer ? (int)fbStage["himarsTarget"] : -1;
+            int[] turnBattery = Ids("himarsTurn"), foeAir = Ids("foeAir"), heliIds = Ids("heli"), bomberIds = Ids("bomber");   // airhimars
             void Cam(Vector3 f, float d, float yaw, float pitch = -1f) { rts.PitchOverride = pitch; f.y = session.World.GroundHeight(f.x, f.z); rts.Focus = f; rts.Distance = rts.TargetDistance = d; rts.Yaw = yaw; rts.Apply(); }
             // flame2: each wait also measures the frame rate over it (logged with the next shot)
             float waitFps = 0f;
@@ -427,6 +429,176 @@ namespace SE.Runtime.App
                     reviewCapturing = true;
                 }
                 else Debug.Log("FB-SHOTS no barracks");
+            }
+
+            // airhimars (2026-12-20): sequences. himarsturn_NN: the side-on battery's pod traversing on its turntable,
+            // elevating and rippling two rockets out along its tubes (every .3 s from the start until 3 s after its first
+            // launch), then himarsarc_NN a wider view of a later ripple curving over toward the mark
+            if (Want("himarsturn") && turnBattery.Length > 0)
+            {
+                int k = 0, id = turnBattery[0];
+                float firstLaunch = -1f, giveUp = Time.realtimeSinceStartup + 60f;
+                var t = himarsTarget >= 0 ? UnitAt(himarsTarget) : null;
+                while (k < 90 && Time.realtimeSinceStartup < giveUp)
+                {
+                    var p = UnitAt(id);
+                    if (!p.HasValue) break;
+                    float dx = t.HasValue ? g.DxWrap(p.Value.x, t.Value.x) : 1f, dz = t.HasValue ? t.Value.z - p.Value.z : 0f, l = Mathf.Max(.01f, Mathf.Sqrt(dx * dx + dz * dz));
+                    dx /= l; dz /= l;
+                    // a rear three-quarter view across the line of fire, low and close
+                    Cam(p.Value + new Vector3(dx, 0, dz) * .15f, 2.1f, YawAlong(dz * .8f + dx * .6f, -dx * .8f + dz * .6f), 30f);
+                    yield return Wait(.3f);
+                    if (fbHimarsShooter == id && firstLaunch < 0f) firstLaunch = fbHimarsLaunch;
+                    Cam(p.Value + new Vector3(dx, 0, dz) * .15f, 2.1f, YawAlong(dz * .8f + dx * .6f, -dx * .8f + dz * .6f), 30f);
+                    Clean("himarsturn_" + (k++).ToString("00"));
+                    if (firstLaunch > 0f && Time.realtimeSinceStartup - firstLaunch > 3f) break;
+                }
+                // the next ripple from further out, side-on, so the curve over onto the mark is in frame
+                float seen = fbHimarsShooter == id ? fbHimarsLaunch : -1f;
+                giveUp = Time.realtimeSinceStartup + 20f;
+                var q = UnitAt(id);
+                if (q.HasValue && t.HasValue)
+                {
+                    float dx = g.DxWrap(q.Value.x, t.Value.x), dz = t.Value.z - q.Value.z;
+                    var mid = q.Value + new Vector3(dx, 0, dz) * .5f;
+                    float yaw = YawAlong(-dz, dx);
+                    while (!(fbHimarsShooter == id && fbHimarsLaunch != seen) && Time.realtimeSinceStartup < giveUp) { Cam(mid, 5.5f, yaw, 26f); yield return null; }
+                    for (int s = 0; s < 14; s++) { Cam(mid, 5.5f, yaw, 26f); yield return Wait(.2f); Clean("himarsarc_" + s.ToString("00")); }
+                }
+            }
+
+            // airhimars: a Warthog's attack dive and climb-out, seen side-on from a fixed point by its target (every .25 s for
+            // 14 s: dive_NN), then the second Fighter Jet's dogfight with the enemy jet (dogfight_NN, every .35 s for 18 s, a
+            // wide view that follows the pair from low down, so the climbs and dives read against the ground), then your
+            // helicopter dropping down to fire (heli_NN), and the air over the field at battle zoom (airzoom_N). Each frame logs
+            // the drawn altitudes (FB-ALT lines in the player log).
+            void LogAlt(string tag, params int[] ids2)
+            {
+                var sb = new System.Text.StringBuilder("FB-ALT " + tag);
+                foreach (var id2 in ids2) if (units.TryGetDrawnPoint(session.Units, id2, out _, out float a2))
+                {
+                    // drawn (zoom-compressed) height, then the server altitude
+                    float srv = session.Units.TryGet(id2, out var r2) && r2.Motion.Present ? r2.Motion.Altitude : -1f;
+                    sb.Append(' ').Append(id2).Append('=').Append(a2.ToString("0.00")).Append('/').Append(srv.ToString("0.00"));
+                }
+                Debug.Log(sb.ToString());
+            }
+            if (Want("dive") && warthog.Length > 0)
+            {
+                int[] enemies = Ids("enemy");
+                var t = enemies.Length > 0 ? UnitAt(enemies[0]) : null;
+                var w0 = UnitAt(warthog[0]);
+                if (t.HasValue && w0.HasValue)
+                {
+                    float dx = g.DxWrap(w0.Value.x, t.Value.x), dz = t.Value.z - w0.Value.z;
+                    float yaw = YawAlong(-dz, dx);
+                    for (int k = 0; k < 56; k++)
+                    {
+                        AimAt(t.Value, 1.1f, 7f, yaw, 16f);
+                        yield return Wait(.25f);
+                        AimAt(t.Value, 1.1f, 7f, yaw, 16f);
+                        LogAlt("dive_" + k.ToString("00"), warthog);
+                        Clean("dive_" + k.ToString("00"));
+                    }
+                }
+            }
+            if (Want("dogfight") && jet.Length > 1 && foeAir.Length > 0)
+            {
+                for (int k = 0; k < 52; k++)
+                {
+                    if (!units.TryGetDrawnPoint(session.Units, jet[1], out var a, out float aAlt) || !units.TryGetDrawnPoint(session.Units, foeAir[0], out var b, out float bAlt)) { yield return Wait(.35f); continue; }
+                    var mid = new Vector3(a.x + g.DxWrap(a.x, b.x) * .5f, 0, (a.y + b.y) * .5f);
+                    AimAt(mid, (aAlt + bAlt) * .5f, 9f, 20f + k * 2f, 14f);
+                    yield return Wait(.35f);
+                    if (units.TryGetDrawnPoint(session.Units, jet[1], out a, out aAlt) && units.TryGetDrawnPoint(session.Units, foeAir[0], out b, out bAlt))
+                        AimAt(new Vector3(a.x + g.DxWrap(a.x, b.x) * .5f, 0, (a.y + b.y) * .5f), (aAlt + bAlt) * .5f, 9f, 20f + k * 2f, 14f);
+                    LogAlt("dogfight_" + k.ToString("00"), jet[1], foeAir[0]);
+                    Clean("dogfight_" + k.ToString("00"));
+                }
+            }
+            if (Want("heli") && heliIds.Length > 0)
+            {
+                for (int k = 0; k < 30; k++)
+                {
+                    if (!units.TryGetDrawnPoint(session.Units, heliIds[0], out var a, out float alt)) { yield return Wait(.4f); continue; }
+                    AimAt(new Vector3(a.x, 0, a.y), alt * .5f, 4.5f, 90f, 14f);
+                    yield return Wait(.4f);
+                    if (units.TryGetDrawnPoint(session.Units, heliIds[0], out a, out alt)) AimAt(new Vector3(a.x, 0, a.y), alt * .5f, 4.5f, 90f, 14f);
+                    LogAlt("heli_" + k.ToString("00"), heliIds);
+                    Clean("heli_" + k.ToString("00"));
+                }
+            }
+            if (Want("airzoom"))
+            {
+                // the default battle pitch (no override) at two battle zooms, over the field and the enemy group
+                for (int k = 0; k < 6; k++)
+                {
+                    rts.PitchOverride = -1f;
+                    var at = field + new Vector3(k % 2 == 0 ? 4f : 7f, 0, 0);
+                    Cam(at, k < 3 ? 8f : 12f, 15f + k * 60f);
+                    yield return Wait(1.2f);
+                    var all = new int[warthog.Length + jet.Length + heliIds.Length];
+                    warthog.CopyTo(all, 0); jet.CopyTo(all, warthog.Length); heliIds.CopyTo(all, warthog.Length + jet.Length);
+                    LogAlt("airzoom_" + k, all);
+                    Clean("airzoom_" + k);
+                }
+            }
+
+            // airhimars (zoom-compressed heights): a jet and the bomber together at the default battle pitch and zoom (9), framed
+            // on the point between them once they are within 5 of each other (airframe_NN), then a Warthog's dive onto the
+            // enemy group from close in and low, side-on (diveclose_NN, every .2 s)
+            if (Want("airframe") && bomberIds.Length > 0 && jet.Length > 0)
+            {
+                float giveUp = Time.realtimeSinceStartup + 50f;
+                int k = 0;
+                while (k < 16 && Time.realtimeSinceStartup < giveUp)
+                {
+                    if (!units.TryGetDrawnPoint(session.Units, bomberIds[0], out var b, out _)) { yield return Wait(.4f); continue; }
+                    int best = -1; float bestD = 5f; Vector2 bj = default;
+                    foreach (var j in jet)
+                        if (units.TryGetDrawnPoint(session.Units, j, out var jp, out float ja) && ja > .5f)
+                        {
+                            float dd = new Vector2(g.DxWrap(b.x, jp.x), jp.y - b.y).magnitude;
+                            if (dd < bestD) { bestD = dd; best = j; bj = jp; }
+                        }
+                    if (best < 0) { yield return Wait(.3f); continue; }
+                    rts.PitchOverride = -1f;
+                    Cam(new Vector3(b.x + g.DxWrap(b.x, bj.x) * .5f, 0, (b.y + bj.y) * .5f), 9f, 30f + k * 20f);
+                    yield return Wait(.5f);
+                    LogAlt("airframe_" + k.ToString("00"), bomberIds[0], best);
+                    Clean("airframe_" + (k++).ToString("00"));
+                }
+            }
+            if (Want("diveclose") && warthog.Length > 0)
+            {
+                int[] enemies = Ids("enemy");
+                Vector3? t = null;   // the first of the enemy group still alive (the dive and the bomber runs thin it out)
+                foreach (var e2 in enemies) { t = UnitAt(e2); if (t.HasValue) break; }
+                var w0 = UnitAt(warthog[0]);
+                Debug.Log("FB-SHOTS diveclose target " + t.HasValue + " warthog " + w0.HasValue);
+                if (t.HasValue && w0.HasValue)
+                {
+                    // follow the first Warthog in the air, framed on the point between it and its target and side-on to that
+                    // line (the camera yaw is set once per dive and held while it lasts, so the dive and climb read against the
+                    // ground), close in at 5.5
+                    float yaw = 0f; int held = 0;
+                    for (int k = 0; k < 60; k++)
+                    {
+                        int wi = -1; Vector2 wp = default; float wa = 0f;
+                        foreach (var w in warthog) if (units.TryGetDrawnPoint(session.Units, w, out wp, out wa) && wa > .3f) { wi = w; break; }
+                        Vector3 aimT = t.Value;
+                        foreach (var e2 in enemies) { var te = UnitAt(e2); if (te.HasValue) { aimT = te.Value; break; } }
+                        if (wi < 0) { yield return Wait(.3f); continue; }
+                        float dx = g.DxWrap(wp.x, aimT.x), dz = aimT.z - wp.y;
+                        if (held-- <= 0) { yaw = YawAlong(-dz, dx); held = 14; }
+                        var mid = new Vector3(wp.x + dx * .5f, 0, wp.y + dz * .5f);
+                        AimAt(mid, wa * .45f, 5.5f, yaw, 22f);
+                        yield return Wait(.2f);
+                        AimAt(mid, wa * .45f, 5.5f, yaw, 22f);
+                        LogAlt("diveclose_" + k.ToString("00"), warthog);
+                        Clean("diveclose_" + k.ToString("00"));
+                    }
+                }
             }
 
             // 3. the missile batteries deploying and launching: a rapid series (keep the launch frames)

@@ -75,7 +75,9 @@ UNIT_WEAPON.autonomous_tank = 'railgun';   // was 'cannon'
 // arc (arc: no line of fire, no lead) to the point the target stood on at launch, so a building or a set-up gun is hit
 // and a moving vehicle drives out from under it; `moving` scales the blast on units moving when it lands. Interceptable
 // like the old guided round (actionCombat MISSILE_DEFENSE.tactical). The IFV's ATGM keeps the 'missile' profile.
-WEAPONS.himars = { name: 'Guided rockets', mode: 'projectile', arc: true, cooldown: 4.8, flight: 2.2, blast: 1.1, falloff: .3, supp: 28, vsArmor: .9, he: 1.4, impact: 'missile', targets: ['ground'], moving: .45 };
+WEAPONS.himars = { name: 'Guided rockets', mode: 'projectile', arc: true, cooldown: 4.8, flight: 2.2, blast: 1.1, falloff: .3, supp: 28, vsArmor: .9, he: 1.4, impact: 'missile', targets: ['ground'], moving: .45, ripple: .7 };
+// airhimars (2026-12-20, user: "the ripple between rockets should be deliberate"): an Extra Salvo's extra rockets leave the pod
+// `ripple` seconds apart (actionCombat.fire: projectile delay), not all in the same tick; each still does full damage
 UNIT_WEAPON.missile_battery = 'himars';   // was 'missile'
 WEAPONS.flamer = { name: 'Flamethrowers', mode: 'hitscan', cooldown: 1.7, burst: 6, supp: 24, vsArmor: 0.2, tracer: 'flame', targets: ['ground'], cone: .42, burn: 6, packKills: 6, flame: true };
 // 2026-12-12 armour facing (combat agent, vehicleBehaviour.js): penetration against a vehicle's armour at the facing
