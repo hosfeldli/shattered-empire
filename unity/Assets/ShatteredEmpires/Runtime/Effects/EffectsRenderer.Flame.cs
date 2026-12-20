@@ -72,14 +72,14 @@ namespace SE.Runtime.Effects
                     var mid = (a + b) * .5f;
                     var axis = (b - a) * 1.45f;   // overlap: neighbouring segments merge into one stream
                     float um = (u0 + u1) * .5f;
-                    float width = (.014f + .085f * um * um + .03f * um) * zs * (.55f + .45f * tail);
+                    float width = (.014f + .11f * um * um + .03f * um) * zs * (.55f + .45f * tail);
                     emitDelay = t0;
                     // the body: alpha-blended, so it stays orange over bright daylight ground
-                    Emit(mid, new float3(0, .05f * um, 0), width, 0, lapStep * 2.4f, math.lerp(FlameHot, FlameCore, (1f - um) * .5f), FlameDeep,
-                        .92f, false, 1.4f, 0, 0, Ribbon, axis);
+                    Emit(mid, new float3(0, .05f * um, 0), width, 0, lapStep * 2.4f, math.lerp(FlameHot, FlameCore, (1f - um) * .3f), FlameDeep,
+                        .92f, false, .45f, 0, 0, Ribbon, axis);   // heat .45: more overexposed to white over daylight ground
                     // the core: additive, white-hot and narrow, fading out two thirds of the way along
-                    if (um < .7f)
-                        Emit(mid, float3.zero, width * .38f, 0, lapStep * 2.2f, FlameCore, FlameHot, .9f * (1f - um), true, 2.4f, 0, 0, Streak, axis);
+                    if (um < .6f && (lead || (k & 1) == 0))
+                        Emit(mid, float3.zero, width * .3f, 0, lapStep * 2.2f, FlameCore, FlameHot, .75f * (1f - um), true, 1.6f, 0, 0, Streak, axis);
                 }
             }
             // rolling billows along the stream: simulated-fire tongues born part way out, riding the arc and swelling

@@ -118,7 +118,7 @@ namespace SE.Runtime.Effects
         }
 
         /// <summary>Smoke, dust and debris (alpha blended) and fire, sparks and tracers (additive): 12k + 4k, the old 16k budget.</summary>
-        readonly ParticleRing alphaRing = new ParticleRing(12288), addRing = new ParticleRing(4096);
+        readonly ParticleRing alphaRing = new ParticleRing(12288), addRing = new ParticleRing(8192);   // flame2 pass 2: additive 4096 -> 8192 (tree-borne wildfire flames)
         public int Budget => alphaRing.Capacity + addRing.Capacity;
         /// <summary>The particle clock (seconds of real time) that the shader evaluates ages against.</summary>
         float fxClock;

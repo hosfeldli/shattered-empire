@@ -309,12 +309,12 @@ Shader "SE/Billboard"
                     // particle colour (orange to deep red) out to the edge, soft ends so the segments overlap into one stream
                     float roll = fbm(float2(d.x * 1.3 + i.shape.z, d.y * 2.2 - t * 7.0));
                     float fine = fbm(float2(d.x * 3.1 - i.shape.z, d.y * 4.7 - t * 11.0));
-                    float r = abs(d.x) + (roll - .5) * .75 + (fine - .5) * .3;
-                    float body = 1 - smoothstep(.45, 1.0, r);
+                    float r = abs(d.x) + (roll - .5) * .95 + (fine - .5) * .4;
+                    float body = 1 - smoothstep(.35, 1.0, r);
                     float ends = smoothstep(-1.0, -.55, d.y) * (1 - smoothstep(.55, 1.0, d.y));
                     a = body * ends * i.color.a;
-                    half hot = (half)saturate(1.15 - r * 1.9);
-                    color = lerp(i.color.rgb, half3(1.0h, .93h, .72h), hot * hot) * (1 + i.shape.w);
+                    half hot = (half)saturate(.95 - r * 2.2);
+                    color = lerp(i.color.rgb, half3(1.0h, .88h, .55h), hot * hot * .85h) * (1 + i.shape.w);
                 }
                 else if (i.kind > 2.5)
                 {

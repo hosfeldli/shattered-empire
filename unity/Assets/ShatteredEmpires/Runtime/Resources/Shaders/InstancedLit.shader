@@ -364,7 +364,7 @@ Shader "SE/InstancedLit"
                     half3 scorched = albedo * half3(.68h, .50h, .34h) + dot(albedo, half3(.30h, .59h, .11h)) * half3(.10h, .06h, .02h);
                     albedo = lerp(albedo, scorched, saturate(ch * 2.2h));
                     // flame2 pass 2: char keeps a little more of the leaf colour so a charred crown still shows its light and shade
-                    albedo = lerp(albedo, albedo * .16h + .018h, saturate(ch * 1.6h - .45h));
+                    albedo = lerp(albedo, albedo * .22h + .022h, saturate(ch * 1.6h - .45h));
                     half flick = .5h + .5h * (half)sin(_Time.y * 7.0 + i.positionWS.x * 13.0 + i.positionWS.z * 9.0);
                     // embers: small, soft glowing specks in the crown (a smooth interference field, no square cells), never a
                     // fill over the whole tree
