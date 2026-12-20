@@ -36,7 +36,7 @@ namespace SE.Runtime.Military
         const float FriendlyRingAlpha = .15f, AllyRingAlpha = .11f, EnemyRingAlpha = .12f;
 
         // team overlay (helmet / cap and shoulder pads) per rig role, drawn with the same baked animation frame
-        readonly InstanceBatch[] soldierTeam = new InstanceBatch[8];
+        readonly InstanceBatch[] soldierTeam = new InstanceBatch[9];
         // floating role glyphs: billboarded plates, no shadows
         InstanceBatch glyphs;
         byte[] menMax = new byte[0];

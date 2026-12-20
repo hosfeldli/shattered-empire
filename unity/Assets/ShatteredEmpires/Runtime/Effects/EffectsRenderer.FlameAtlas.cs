@@ -24,6 +24,15 @@ namespace SE.Runtime.Effects
         static void EnsureFlameAtlas()
         {
             if (flameAtlas != null) return;
+            // flame2 (2026-12-20): the simulated fire flipbook (Resources/Textures/FlameAtlas.png, 8 x 8 frames of 128 x 256,
+            // tools/blender/build_flame_flipbook.py); the procedural bake below stays the fallback
+            var baked = Resources.Load<Texture2D>("Textures/FlameAtlas");
+            if (baked != null)
+            {
+                flameAtlas = baked;
+                Shader.SetGlobalTexture(FlameAtlasId, flameAtlas);
+                return;
+            }
             int size = AtlasFrames * AtlasFrame;
             var px = new Color32[size * size];
             for (int f = 0; f < AtlasFrames * AtlasFrames; f++)

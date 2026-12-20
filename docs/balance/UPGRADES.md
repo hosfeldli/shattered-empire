@@ -22,7 +22,7 @@ The design below was approved on 2026-12-18 and is what the server runs: the tab
 - **Era:** level n needs Era n, and never less than the unit's own tier (a Tier III unit's lines all need Era III).
   The engineers' levels also need a base of that tier.
 - **Price:** from the unit's own cost: level I 0.5x, level II 0.85x, level III 1.3x (minimum 30 materials), times the
-  line's weight (Flamethrowers 1.3, every engineer line 2). **Time:** 18 / 26 / 34 s. A full line costs about 2.65x
+  line's weight (Flamethrowers 1.45, every engineer line 2). **Time:** 18 / 26 / 34 s. A full line costs about 2.65x
   the unit; all four lines about 10.6x.
 
 ## Rosters (`ACTION_BUILDINGS[*].trains`)
@@ -60,7 +60,7 @@ The design below was approved on 2026-12-18 and is what the server runs: the tab
 | `vision`, `detect`, `camo` | `visionBonus`, `detectRadius`, `concealed` | `actionGame.sees` / revealSource |
 | `rof` (+ the support truck's `resupply`) | `rofMul(actor, game)` | `actionCombat.fire`, the flame troopers |
 | `extra`, `blast`, `shell` | `salvoExtra`, `blastRadius` | `actionCombat.fire` / bombard |
-| `vs`, `camo.ambush`, flame troopers' share of the rifles | `fireMul` | `actionCombat.fire` |
+| `vs`, `camo.ambush` | `fireMul` | `actionCombat.fire` |
 | `flame`, `grenade`, `charge`, `atgm` (lines), `pierce` | `afterFire` | after the main weapon fires |
 | `res`, `dig`, `reactive` (+ `tandem` on the shooter), `flares` | `incoming(game, target, source, weapon, blast)` | `actionCombat.damageActionTarget` |
 | `supp`, `suppOut`, `dig.supp` | `suppressMul` | squad suppression |
@@ -78,13 +78,29 @@ tick, so they cost nothing between shots.
 
 ## R47: the rifle squad's Flamethrowers and Grenades
 
-- The rocket line is gone. **Flamethrowers I-III** turn 1 / 2 / 3 of the twelve men into flame troopers. They fire the
-  existing `flamer` weapon (hitscan, the `flames.js` cone, burning ground against the Blight) on their own cooldown
-  (`u.flameReady`, 1.7 s), from `afterFire` whenever the squad's target is within the flame reach (1.9 / 2.1 / 2.4);
-  the burn time is 6 / 7 / 9 s. The rifles fire with the other men (`fireMul` scales the rifle volley by
-  (12 - troopers) / 12). A volley is one old Flame Squad man's fire (16 x 1.65 / 6 = 4.4) per trooper still standing,
-  plus 60% of it on up to six others in the cone. The event is an ordinary `fire` with `w` = the flamer and `fl` = the
-  troopers firing.
+- The rocket line is gone. **Flamethrowers I-III** give 1 / 2 / 3 of the twelve men a flamethrower on their back as
+  well as their rifle. They fire the existing `flamer` weapon (hitscan, the `flames.js` cone, burning ground against the
+  Blight) on their own cooldown (`u.flameReady`, 1.7 s), from `afterFire` whenever the squad's target is within the
+  flame reach (1.9 / 2.1 / 2.4); the burn time is 6 / 7 / 9 s. A volley is one old Flame Squad man's fire
+  (16 x 1.65 / 6 = 4.4) per trooper still standing, plus 60% of it on up to six others in the cone. The event is an
+  ordinary `fire` with `w` = the flamer and `fl` = the troopers firing.
+- **flame2 (2026-12-20, user: "make sure the troops can also shoot as usual"): the flamer is an extra weapon.** Until
+  then `fireMul` scaled the rifle volley by (12 - troopers) / 12, so a squad with the line fired 8-25% fewer rifle
+  rounds and read on screen as a flame-only squad. Now the whole squad keeps its rifle volley at full strength and the
+  flame troopers fire the flamer on top when a target is in reach. Rebalance: the line's price weight goes from 1.3 to
+  1.45 (40 / 70 / 110 materials becomes 45 / 80 / 125).
+
+  | Rifle squad (atk 10 / 1.8 s = 5.6 DPS, range 2.79) | Before (rifles scaled down) | After (additive) | Change |
+  |---|---|---|---|
+  | Flamethrowers I, target in flame reach | 5.1 rifle + 2.6 flame = 7.7 DPS | 5.6 + 2.6 = 8.2 DPS | +6% |
+  | Flamethrowers II | 4.6 + 5.2 = 9.8 DPS | 5.6 + 5.2 = 10.7 DPS | +9% |
+  | Flamethrowers III | 4.2 + 7.8 = 11.9 DPS | 5.6 + 7.8 = 13.3 DPS | +12% |
+  | Flamethrowers III, target beyond 2.4 (rifles only) | 4.2 DPS | 5.6 DPS (the plain squad's) | +33%, back to an un-upgraded squad |
+  | Price I / II / III | 40 / 70 / 110 | 45 / 80 / 125 | +12-14% |
+
+  Close-range damage per material stays about level (+6-12% damage for +12-14% price); the cone's splash (60% on up to
+  six more targets) and the burning ground are unchanged, so the Blight area denial per squad is as before. The line no
+  longer makes the squad worse at range than an un-upgraded one, which was the visible bug.
 - **Grenades I-III**: one / two / three frag grenades a throw (16-18 damage each, blast 0.45 / 0.5 / 0.6, reach
   1.7 / 1.9 / 2.1, every 9 / 8 / 6 s). Level I throws at infantry only; from level II they are also thrown at
   structures (bunkers, garrisons) and into trenches (grenades already ignore the trench's suppression protection).
@@ -98,12 +114,12 @@ tick, so they cost nothing between shots.
 - Old: a Flame Squad (90/20, Tier I, six flamers, 72 HP) put out 26.4 flame damage a volley (15.5 DPS) for 90
   materials, and every volley lit the ground.
 - New: a rifle squad (65, 108 HP, rifles) with Flamethrowers III fires 13.2 flame damage a volley (7.8 DPS), half the
-  old squad, plus nine riflemen. Flame DPS per material falls about 30%, but each squad keeps rifle fire and more
+  old squad, plus the whole squad's rifles (flame2: all twelve men; before 2026-12-20 nine). Flame DPS per material falls about 30%, but each squad keeps rifle fire and more
   health, and the whole barracks gets it at once.
 - **Area denial is unchanged per squad**: the ground is lit once per volley, whatever the number of troopers, and the
-  per-hit kill cap against packs (`packKills` 6) is per volley. So a single trooper (level I, 40 materials, 18 s at
+  per-hit kill cap against packs (`packKills` 6) is per volley. So a single trooper (level I, 45 materials, 18 s at
   the barracks) already holds a gap with burning ground; the levels add damage, reach and burn time.
-- Cost of entry: 40 + 70 + 110 materials and 78 s of barracks research for level III, versus no research before. In
+- Cost of entry: 45 + 80 + 125 materials (flame2; was 40 + 70 + 110) and 78 s of barracks research for level III, versus no research before. In
   the first waves a player should buy Flamethrowers I at once (18 s), which the AI does when the Blight is in the match.
 - To verify in the final pass: the Blight sims (`tools/blight-sim` or the horde tests) at waves 1-10 with rifle squads
   plus Flamethrowers I-II against the old Flame Squad baseline; if the early waves break through, lower level I to
@@ -144,7 +160,7 @@ Generated from the live definitions (costs are materials/energy; "Mechanics" lis
 
 | # | Line (kit) | Level I | Level II | Level III | Cost I / II / III (materials/energy) | Mechanics |
 |---|---|---|---|---|---|---|
-| 1 | **Flamethrowers** (flame) | One flame trooper joins the squad (reach 1.9, the ground burns 6 s). | Two flame troopers; reach 2.1, burning 7 s. | Three flame troopers; reach 2.4, burning 9 s. | 40 · 70 · 110 | flame{men,reach,burn} |
+| 1 | **Flamethrowers** (flame) | One flame trooper joins the squad (reach 1.9, the ground burns 6 s). | Two flame troopers; reach 2.1, burning 7 s. | Three flame troopers; reach 2.4, burning 9 s. | 45 · 80 · 125 | flame{men,reach,burn} |
 | 2 | **Grenades** (grenades) | One grenade every 9 s at infantry within 1.7 (blast 0.45). | Two grenades a throw, also into bunkers, garrisons and trenches; every 8 s. | Three grenades a throw, blast 0.6, every 6 s. | 35 · 55 · 85 | grenade{damage,cooldown,radius,reach,n,cover} |
 | 3 | **Entrenching Tools** (dig) | Shell scrapes after 10 s halted: blast damage x0.75. | Sandbagged scrapes after 7 s: blast x0.7 and small arms x0.85. | Foxholes after 4 s: blast x0.6, small arms x0.8, suppression x0.6. | 35 · 55 · 85 | dig{delay,blast,small,supp} |
 | 4 | **Marksman** (optics) | The squad reaches 0.35 further. | Aimed shot: every 10 s he drops one man up to 1.2 beyond rifle range. | Scope and spotter: +0.6 reach, +0.8 sight, an aimed shot every 7 s. | 35 · 55 · 85 | range vision snipe{damage,cooldown,reach} |

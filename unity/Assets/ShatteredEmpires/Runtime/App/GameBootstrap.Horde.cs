@@ -532,6 +532,7 @@ namespace SE.Runtime.App
         {
             if (flamerCone < 0f) flamerCone = Mathf.Max(.1f, SE.Core.Protocol.ProtocolDecoder.Float(session.Defs?["WEAPONS"]?["flamer"]?["cone"], .42f));
             fx.FlamerJet(muzzle + new float3(0, -.02f, 0), target, flamerCone, .9f);
+            units.NoteFlame(e.Shooter, time);   // flame2: its flame troopers swap the rifle for the wand (UnitRenderer.ManTorso)
             units.NoteShot(e.Shooter, e.Target, time, new Vector2(target.x, target.z));
             audioDirector?.Play("flame", muzzle, .8f, 2.5f, 2, rts.Distance);
         }
