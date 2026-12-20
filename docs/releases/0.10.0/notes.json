@@ -95,7 +95,6 @@
      "items": [
       "One-way drones still fall to a single anti-aircraft hit.",
       "Saves with a Strike Drone Swarm still load: the swarm is removed and anything queued is refunded.",
-      "Forest fires now creep over minutes instead of racing across a forest. They run with the wind, stall against it, and stop at roads, rivers and ground that has already burnt. Each hex burns about twice as long, so fire stays a wall against the Blight.",
       "Forest fires now creep over minutes instead of racing across a forest. They run with the wind, stall against it, and stop at roads, rivers and ground that has already burnt. Each hex burns about twice as long, so fire stays a wall against the Blight."
      ]
     }
@@ -188,10 +187,6 @@
       "The Fighter Jet has a new model: a sleek twin-engine fighter with a bubble canopy, shaped side intakes, swept wings, twin canted tails, petalled nozzles and two-tone grey paint, with your team colour on its roundels and fin flashes.",
       "Fighter Jet missiles are now visible on wingtip rails and underwing pylons, and each Missile Racks level hangs two more under the wings and belly, so you can count a jet's load from the field.",
       "Fire is drawn as layered, flickering flames with hot cores, sparks and crown fire. Dark smoke rises only from the burning front, and only a light plume shows from far away.",
-      "Burnt ground has a clear, ragged edge. Inside it is charcoal-black with grey and white ash. Freshly burnt ground smoulders with faint wisps and rare ember glints, then cools to dull ash with the first green shoots.",
-      "The flamethrower fires a pressurised arcing jet that billows into fireballs and dark smoke. It leaves burning splashes on its target and the ground, and keeps a small pilot flame at the nozzle.",
-      "Rivers meander in smooth, continuous curves at every zoom instead of running straight from hex to hex. Trees stay clear of the water on the bends.",
-      "Fire is drawn as layered, flickering flames with hot cores, sparks and crown fire. Dark smoke rises only from the burning front, and only a light plume shows from far away.",
       "Burnt ground has a clear, ragged edge. Inside it is charcoal-black with grey and white ash. Freshly burnt ground smoulders with faint wisps and rare ember glints, then cools to dull ash with the first green shoots."
      ]
     },
@@ -236,7 +231,6 @@
       "In very large air battles, flak smoke thins out a little so it never crowds out other battle smoke; it still lingers just as long.",
       "Building tooltips now list what each building actually trains (the barracks no longer claims to train scout buggies).",
       "Missile batteries can be destroyed again. Direct fire used to leave them on a sliver of health, and some shell hits broke their health entirely.",
-      "Burning and burnt ground no longer glows in a flat orange wash or a web of lava-like cracks, and burning trees are less orange.",
       "Smoke from a large forest fire no longer blankets the view at close range or covers the map at strategic zoom.",
       "Burning and burnt ground no longer glows in a flat orange wash or a web of lava-like cracks.",
       "Burning trees keep their leaf detail and lighting as they char from green through brown to near-black, with small ember glints, instead of turning into flat orange cut-outs."
