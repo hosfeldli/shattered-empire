@@ -618,6 +618,70 @@ namespace SE.Runtime.Landscape
         }
 
         /// <summary>
+        /// visfix (2026-12-19): the Hermite centreline of channel j's reach to its downstream hex, with j's centre in the
+        /// image of refX. The ribbon mesh and the vegetation clearing (<see cref="OnChannel"/>) share it, so trees stay out
+        /// of the water wherever the river bends.
+        /// </summary>
+        void ChannelSpline(int j, float refX, out float2 from, out float2 to, out float2 startTangent, out float2 endTangent)
+        {
+            float cx = refX + HexMath.DxWrap(refX, HexMath.CenterX(j, W), Period, WrapFlag != 0), cz = HexMath.CenterZ(j, W);
+            int d = (Geo[j * 6 + 5] & 7) - 1;
+            int nb = Nb[j * 6 + d];
+            float tx = cx + HexMath.DirX[d] * HexMath.Sqrt3, tz = cz + HexMath.DirZ[d] * HexMath.Sqrt3;
+            if (nb >= 0 && Known[nb] != 0) { tx = cx + HexMath.DxWrap(cx, HexMath.CenterX(nb, W), Period, WrapFlag != 0); tz = HexMath.CenterZ(nb, W); }
+            from = new float2(cx, cz); to = new float2(tx, tz);
+            float length = math.distance(from, to);
+            startTangent = ChannelDirection(j) * length * .88f;
+            endTangent = (IsChannel(nb) ? ChannelDirection(nb) : math.normalizesafe(to - from)) * length * .88f;
+        }
+
+        /// <summary>A point of a Hermite reach at t, with its unit direction.</summary>
+        static float2 Hermite(float2 from, float2 to, float2 startTangent, float2 endTangent, float t, out float2 dir)
+        {
+            float t2 = t * t, t3 = t2 * t;
+            var tangent = from * (6 * t2 - 6 * t) + startTangent * (3 * t2 - 4 * t + 1) + to * (-6 * t2 + 6 * t) + endTangent * (3 * t2 - 2 * t);
+            dir = math.normalizesafe(tangent, new float2(1, 0));
+            return from * (2 * t3 - 3 * t2 + 1) + startTangent * (t3 - 2 * t2 + t) + to * (-2 * t3 + 3 * t2) + endTangent * (t3 - t2);
+        }
+
+        /// <summary>
+        /// visfix (2026-12-19, rivers looked like straight runs from hex to hex at battle zoom): the centreline swings across
+        /// its own axis by a smooth vector field sampled on the map, so the meanders are continuous from reach to reach
+        /// (two reaches meet at one point with one direction) and the river stops following the hex rows. The field is
+        /// periodic with a wrapping world.
+        /// </summary>
+        float2 Meander(float2 p, float2 dir)
+        {
+            var across = new float2(-dir.y, dir.x);
+            float k1 = MeanderFrequency(.71f), k2 = MeanderFrequency(.49f);
+            var field = new float2(math.sin(p.x * k1 + math.sin(p.y * .53f) * 1.3f), math.sin(p.y * .67f + math.sin(p.x * k2 + 1.7f) * 1.3f));
+            return across * math.dot(field, across) * .32f;
+        }
+
+        float MeanderFrequency(float k) => WrapFlag != 0 && Period > 1f
+            ? 6.2831853f * math.max(1f, math.round(Period * k / 6.2831853f)) / Period : k;
+
+        /// <summary>Whether p lies within reach of the drawn centreline of channel j between t0 and t1.</summary>
+        bool NearReach(int j, float refX, float2 p, float reach, float t0, float t1)
+        {
+            ChannelSpline(j, refX, out var from, out var to, out var startTangent, out var endTangent);
+            float2 previous = default;
+            for (int s = 0; s <= 6; s++)
+            {
+                var q = Hermite(from, to, startTangent, endTangent, math.lerp(t0, t1, s / 6f), out var dir);
+                q += Meander(q, dir);
+                if (s > 0)
+                {
+                    var e = q - previous; float l = math.lengthsq(e);
+                    float u = l > 1e-8f ? math.saturate(math.dot(p - previous, e) / l) : 0f;
+                    if (math.distancesq(p, previous + e * u) < reach * reach) return true;
+                }
+                previous = q;
+            }
+            return false;
+        }
+
+        /// <summary>
         /// Half-width of the water ribbon. Rivers follow the server's navigation width (actionNavigation.riverAt:
         /// .12 + .049·log2(flow/42), at most .37) by flow bucket (terrainGeo: 1..4), so what looks like water is
         /// where wading slows units and deep rivers stop vehicles (2026-11-18: rivers were drawn at about half that).
@@ -668,14 +732,13 @@ namespace SE.Runtime.Landscape
             float reach = ChannelWidth(i) * 1.45f + .05f;
             var p = new float2(x, z); var c = new float2(cx, cz);
             if (math.distancesq(p, c) < reach * reach) return true;
+            // visfix: along the drawn (curved, meandering) centreline: this hex's own reach as far as its downstream edge,
+            // and the last half of every reach flowing in through an edge
+            if (IsChannel(i) && NearReach(i, cx, p, reach, 0f, .56f)) return true;
             for (int d = 0; d < 6; d++)
             {
                 int n = Nb[i * 6 + d];
-                // the downstream reach, and every upstream river flowing in through this edge
-                if (n < 0 || (d != (Geo[i * 6 + 5] & 7) - 1 && !(IsChannel(n) && (Geo[n * 6 + 5] & 7) - 1 == (d + 3) % 6))) continue;
-                var m = c + new float2(HexMath.DirX[d], HexMath.DirZ[d]) * .8660254f;
-                var e = m - c; float t = math.saturate(math.dot(p - c, e) / math.lengthsq(e));
-                if (math.distancesq(p, c + e * t) < reach * reach) return true;
+                if (IsChannel(n) && (Geo[n * 6 + 5] & 7) - 1 == (d + 3) % 6 && NearReach(n, cx, p, reach, .44f, 1f)) return true;
             }
             return false;
         }
@@ -1099,14 +1162,9 @@ namespace SE.Runtime.Landscape
                     {
                         int d = (Geo[i * 6 + 5] & 7) - 1;
                         int nb = Nb[i * 6 + d];
-                        float tx = cx + HexMath.DirX[d] * HexMath.Sqrt3, tz = cz + HexMath.DirZ[d] * HexMath.Sqrt3;
-                        if (nb >= 0 && Known[nb] != 0) { tx = cx + HexMath.DxWrap(cx, HexMath.CenterX(nb, W), Period, WrapFlag != 0); tz = HexMath.CenterZ(nb, W); }
                         bool stream = (GeoFlags[i] & 1) == 0;
                         float half = ChannelWidth(i), endHalf = IsChannel(nb) ? ChannelWidth(nb) : half;
-                        var from = new float2(cx, cz); var to = new float2(tx, tz);
-                        float length = math.distance(from, to);
-                        var startTangent = ChannelDirection(i) * length * .88f;
-                        var endTangent = (IsChannel(nb) ? ChannelDirection(nb) : math.normalizesafe(to - from)) * length * .88f;
+                        ChannelSpline(i, cx, out var from, out var to, out var startTangent, out var endTangent);
                         bool source = !HasChannelUpstream(i);
                         bool fadeEnd = !IsChannel(nb) && !(nb >= 0 && Known[nb] != 0 && (v.IsLake(nb) || v.IsSea(nb)));
                         int baseR = vw;
@@ -1119,13 +1177,11 @@ namespace SE.Runtime.Landscape
                         var mid = Pack(new float3(1, 1, 1), stream ? 0.18f : (Geo[i * 6 + 4] >> 4) >= 2 ? 0.56f : 0.42f);
                         for (int s = 0; s <= 12; s++)
                         {
-                            float t = s / 12f, t2 = t * t, t3 = t2 * t;
-                            var p = from * (2 * t3 - 3 * t2 + 1) + startTangent * (t3 - 2 * t2 + t)
-                                + to * (-2 * t3 + 3 * t2) + endTangent * (t3 - t2);
-                            var tangent = from * (6 * t2 - 6 * t) + startTangent * (3 * t2 - 4 * t + 1)
-                                + to * (-6 * t2 + 6 * t) + endTangent * (3 * t2 - 2 * t);
-                            var dir = math.normalizesafe(tangent, new float2(1, 0));
-                            float head = math.saturate(t / .22f), tail = math.saturate((1 - t) / .22f);
+                            float t = s / 12f;
+                            var p = Hermite(from, to, startTangent, endTangent, t, out var dir);
+                            p += Meander(p, dir);   // visfix: smooth meanders continuous across reaches
+                            // visfix: a rounded head and tail (over .22 of the reach the circular taper ran out to a spike)
+                            float head = math.saturate(t / .1f), tail = math.saturate((1 - t) / .1f);
                             float taper = (source ? math.sqrt(math.max(0, 1 - (1 - head) * (1 - head))) : 1f)
                                 * (fadeEnd ? math.sqrt(math.max(0, 1 - (1 - tail) * (1 - tail))) : 1f);
                             // natural variation: each bank wanders on its own (broad pools and narrows plus a finer

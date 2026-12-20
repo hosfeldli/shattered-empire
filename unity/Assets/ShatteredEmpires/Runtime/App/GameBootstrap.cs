@@ -889,6 +889,7 @@ namespace SE.Runtime.App
                 terrain.SetGrowth(session.Battlefield?.Burnt);   // R1/R15/R52: burnt and felled woods
             }
             fx.SetWildfire(session.Battlefield?.Burning, session.BattlefieldRevision, world.Grid);   // R1: the burning front (EffectsRenderer.Wildfire)
+            fx.SetSmoulder(ground.SmoulderTiles, ground.SmoulderLevel, world.Grid);   // visfix: wisps and glints over ground that just burnt out
             Mark(1, ref tq);
             var camMap = rts.MapPosition;
             if (world.Ready) SE.Runtime.Rendering.ViewPriority.Begin(rts.Cam, rts.Focus, rts.Distance, world.Grid.Period, world.Grid.Wrap, dt);   // R37/R41: build what the view will show first
@@ -1200,6 +1201,7 @@ namespace SE.Runtime.App
                         if (warheadLaunch) p = city != null && city.TrySiloShaftTop(e.Shooter, out var shaft) ? shaft
                             : e.HasOrigin ? new float3(e.Origin.X, world.GroundHeight(e.Origin.X, e.Origin.Z) + .45f, e.Origin.Z) : p;
                         string weapon = ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon], "cannon");
+                        if (weapon == "himars") fbHimarsLaunch = Time.realtimeSinceStartup;   // visfix: -fb-shots frames its HIMARS shots on a launch
                         // R31: a one-way drone diving in: a short bright streak onto the target (its blast is the impact event)
                         if (weapon == "drone_charge") { fx.Tracer(p, target, true); audioDirector?.Play("launch", p, .5f, 3f, 1, rts.Distance); break; }
                         // R42: the autonomous tank's railgun: an instant blue beam, ion trail and shock ring (EffectsRenderer.Railgun.cs)
