@@ -241,6 +241,7 @@ namespace SE.Runtime.App
                 }
                 var p = EventPoint(e, false, 0);
                 bool near = Near(p, reach);
+                if (fbShotsStarted) FbHordeEvent(e, p);   // -fb-shots (shots2): the Worm's and the spires' moments to frame
                 switch (e.Outcome)
                 {
                     // ---- 2026-12-14: horde packs (docs/blight/HORDE_PACKS.md §1.3; drawn by HordeRenderer.Packs)
