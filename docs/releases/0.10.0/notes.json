@@ -99,7 +99,9 @@
       "From minute 20 the supply limit grows by 30 every 3 minutes, from 300 up to 540 (500 in 8-player matches). Each raise also adds 8% to your income, so late-game armies get bigger and are rebuilt faster.",
       "Late in a match (from minute 35) structures take more damage, so long sieges end instead of dragging on.",
       "Iron Front is smaller (152, was 184) and its two lines of bases face each other across a much shorter no-man's-land, so 4 v 4 armies reach the enemy sooner and big matches finish in about 45 minutes instead of an hour.",
-      "On Iron Front a side's four bases now sit closer together, so allies can reinforce each other faster. The three lanes, the two mountain spines, the flank rivers and the Ironworks in the centre are all still there."
+      "On Iron Front a side's four bases now sit closer together, so allies can reinforce each other faster. The three lanes, the two mountain spines, the flank rivers and the Ironworks in the centre are all still there.",
+      "Flamethrowers no longer replace rifles: a squad with the Flamethrowers upgrade keeps all twelve rifles firing, and its flame troopers burn anything that comes close as an extra weapon. The upgrade costs a little more (45/80/125).",
+      "Flame squads that are already within flame range now take cover without leaving it, so their flamers keep firing."
      ]
     }
    ]
@@ -211,7 +213,9 @@
       "The Mire no longer looks liquid: dark matte shells over crusty crevices, lit only by ember eyes. The orange flecks, glowing line web and orange beetle look are gone.",
       "The Worm is now a flowing mass of the swarm. Hundreds of creatures stream over it from tail to head and fall off as it leaps. Its mound boils with bodies and a ring of them seethes round its maw.",
       "The Worm no longer splits into a stack of discs when it rises steeply.",
-      "Spore Spires are now the Mire's dark chitin with ember seams, instead of olive grey."
+      "Spore Spires are now the Mire's dark chitin with ember seams, instead of olive grey.",
+      "Flame troopers carry a rifle, with fuel tanks and the flame wand on their back, and switch to the wand when they fire it.",
+      "Wildfires, burning ground and flamethrower fires use new simulated flames, and the flamethrower jet has a hot core, rolling fireballs, burning drips and oily smoke where it lands."
      ]
     }
    ]
