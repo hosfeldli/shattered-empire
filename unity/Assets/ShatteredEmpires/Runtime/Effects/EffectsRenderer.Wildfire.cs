@@ -118,9 +118,9 @@ namespace SE.Runtime.Effects
                 at.y = GroundAt != null ? GroundAt(at.x, at.z) : p.y;
                 // sizes vary widely, tongues lean with the wind; the body runs from orange to a deep red at its tips (the
                 // flipbook's heat ramp) and a smaller white-hot core burns at its root
-                float s = (.08f + R() * R() * .30f) * (.55f + .45f * level);
+                float s = (.08f + R() * R() * .22f) * (.55f + .45f * level);   // visfix follow-up: no tall single tongues close up
                 var lean = new float3(Wind.x * (.05f + R() * .06f), .16f + R() * .16f, Wind.z * (.05f + R() * .06f));
-                EmitFlipbook(at + new float3(0, s * .2f, 0), lean, s, s * (.3f + R() * .5f), .35f + R() * .45f,
+                EmitFlipbook(at + new float3(0, s * .2f, 0), lean, s, s * (.15f + R() * .3f), .35f + R() * .45f,
                     FlameHot, FlameDeep, .85f, .4f, .6f, .05f);
                 EmitFlipbook(at + new float3(0, s * .08f, 0), lean * .6f, s * .45f, s * .12f, .18f + R() * .14f,
                     FlameCore, FlameHot, .9f, .9f, .6f, .03f);
