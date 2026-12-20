@@ -14,7 +14,9 @@ namespace SE.Runtime.Landscape
         static readonly int GroundTex = Shader.PropertyToID("_SE_GroundTex");
         // Wildfire (feedback 2026-12-18 R1): r = burnt ash (1 fresh .. fading as it recovers), g = burning now (blaze),
         // b = felled timber and forest litter, a = how charred the standing trees are (2026-12-19: grows while the hex burns,
-        // InstancedLit darkens foliage toward black by it). Same size and filtering as the ground texture.
+        // InstancedLit darkens foliage toward black by it). Same size and filtering as the ground texture. visfix 2026-12-19:
+        // a hex that has just burnt out smoulders for SmoulderSeconds: g carries its glow (up to SmoulderGlow, under any blaze),
+        // so the terrain shows ember glints in the ash cracks that die away as the ground cools to dull ash.
         static readonly int FireTex = Shader.PropertyToID("_SE_FireTex");
         Texture2D tex, fireTex;
         Color32[] px, firePx;
@@ -23,8 +25,16 @@ namespace SE.Runtime.Landscape
         readonly System.Collections.Generic.List<int> charring = new System.Collections.Generic.List<int>();
         bool[] charListed = new bool[0];
         float charClock;
-        /// <summary>Seconds a full blaze takes to char a hex's standing trees black (the server's fuel lasts 42-64 s).</summary>
-        public const float CharSeconds = 22f;
+        /// <summary>Seconds a full blaze takes to char a hex's standing trees black (the server's fuel lasts ~60-150 s).</summary>
+        public const float CharSeconds = 30f;
+        /// <summary>visfix 2026-12-19: seconds a burnt-out hex smoulders, and its glow (in g) when the fire has just gone out.</summary>
+        public const float SmoulderSeconds = 150f, SmoulderGlow = 0f;   // user 2026-12-19: smouldering ash glowed like lava; it is dark ash now (wisps and rare glints are particles)
+        float[] smoulder = new float[0];
+        readonly System.Collections.Generic.List<int> smouldering = new System.Collections.Generic.List<int>(), wasBurning = new System.Collections.Generic.List<int>();
+        /// <summary>Hexes smouldering now (EffectsRenderer.Wildfire: wisps and ember glints); read only.</summary>
+        public System.Collections.Generic.List<int> SmoulderTiles => smouldering;
+        /// <summary>Smoulder 0..1 by tile (1: just burnt out).</summary>
+        public float[] SmoulderLevel => smoulder;
         int urbanRev = -1, bfRev = -1, wxRev = -1, epoch = -1;
         float[] scar = new float[0], crater = new float[0];
 
@@ -50,6 +60,7 @@ namespace SE.Runtime.Landscape
                     firePx = new Color32[g.N];
                     ash = new float[g.N]; blaze = new float[g.N]; litter = new float[g.N]; charT = new float[g.N]; charListed = new bool[g.N];
                     charring.Clear();
+                    smoulder = new float[g.N]; smouldering.Clear();
                     fireTex.SetPixels32(firePx); fireTex.Apply(false, false);   // starts clear (no fire anywhere)
                     Shader.SetGlobalTexture(FireTex, fireTex);
                     tex = new Texture2D(g.W, g.H, TextureFormat.RGBA32, false, true)
@@ -61,7 +72,7 @@ namespace SE.Runtime.Landscape
                     scar = new float[g.N]; crater = new float[g.N];
                     Shader.SetGlobalTexture(GroundTex, tex);
                 }
-                if (epoch != world.Epoch) { System.Array.Clear(charT, 0, charT.Length); System.Array.Clear(charListed, 0, charListed.Length); charring.Clear(); }
+                if (epoch != world.Epoch) { System.Array.Clear(charT, 0, charT.Length); System.Array.Clear(charListed, 0, charListed.Length); charring.Clear(); System.Array.Clear(smoulder, 0, smoulder.Length); smouldering.Clear(); }
                 epoch = world.Epoch;
                 urbanRev = bfRev = wxRev = -1;
                 resized = true;
@@ -76,6 +87,9 @@ namespace SE.Runtime.Landscape
                 System.Array.Clear(crater, 0, crater.Length);
                 foreach (var t in bf.Intensity) if (t.Tile >= 0 && t.Tile < scar.Length) scar[t.Tile] = Mathf.Clamp01(t.Value / 4f);
                 foreach (var c in bf.Craters) if (c.Tile >= 0 && c.Tile < crater.Length) crater[c.Tile] = Mathf.Clamp01(c.Depth / 3f);
+                // the hexes burning until now (all of them are on the charring list): those that are out now smoulder
+                wasBurning.Clear();
+                foreach (var t in charring) if (blaze[t] > 0f) wasBurning.Add(t);
                 System.Array.Clear(ash, 0, ash.Length); System.Array.Clear(blaze, 0, blaze.Length); System.Array.Clear(litter, 0, litter.Length);
                 foreach (var b in bf.Burnt)
                 {
@@ -89,7 +103,13 @@ namespace SE.Runtime.Landscape
                         blaze[f.Tile] = Mathf.Clamp01(f.Value / 3f); ash[f.Tile] = Mathf.Max(ash[f.Tile], .35f + .3f * blaze[f.Tile]);
                         if (!charListed[f.Tile]) { charListed[f.Tile] = true; charring.Add(f.Tile); }
                     }
-                for (int i = 0; i < g.N; i++) firePx[i] = new Color32((byte)(ash[i] * 255), (byte)(blaze[i] * 255), (byte)(litter[i] * 255), (byte)(charT[i] * 255));
+                foreach (var t in wasBurning)
+                    if (blaze[t] <= 0f && ash[t] >= .5f)
+                    {
+                        if (smoulder[t] <= 0f) smouldering.Add(t);
+                        smoulder[t] = 1f;
+                    }
+                for (int i = 0; i < g.N; i++) firePx[i] = new Color32((byte)(ash[i] * 255), FireGlow(i), (byte)(litter[i] * 255), (byte)(charT[i] * 255));
                 fireTex.SetPixels32(firePx);
                 fireTex.Apply(false, false);
             }
@@ -112,7 +132,7 @@ namespace SE.Runtime.Landscape
         /// </summary>
         void TickChar(float dt)
         {
-            if (charring.Count == 0 || fireTex == null) return;
+            if (charring.Count == 0 && smouldering.Count == 0 || fireTex == null) return;
             charClock += dt;
             if (charClock < .25f) return;
             float step = charClock / CharSeconds;
@@ -126,9 +146,22 @@ namespace SE.Runtime.Landscape
                 firePx[t].a = (byte)(charT[t] * 255);
                 if (charT[t] <= 0f) { charListed[t] = false; charring[k] = charring[charring.Count - 1]; charring.RemoveAt(charring.Count - 1); }
             }
+            // smouldering ground cools: its glow dies away over SmoulderSeconds (a hex that catches again blazes instead)
+            float cool = step * CharSeconds / SmoulderSeconds;
+            for (int k = smouldering.Count - 1; k >= 0; k--)
+            {
+                int t = smouldering[k];
+                if (t >= smoulder.Length) { smouldering.RemoveAt(k); continue; }
+                smoulder[t] = blaze[t] > 0f ? 0f : Mathf.Max(0f, smoulder[t] - cool);
+                firePx[t].g = FireGlow(t);
+                if (smoulder[t] <= 0f) { smouldering[k] = smouldering[smouldering.Count - 1]; smouldering.RemoveAt(smouldering.Count - 1); }
+            }
             fireTex.SetPixels32(firePx);
             fireTex.Apply(false, false);
         }
+
+        /// <summary>g of the fire texture: the blaze, or the glow of smouldering ash.</summary>
+        byte FireGlow(int t) => (byte)(Mathf.Max(blaze[t], smoulder[t] * SmoulderGlow) * 255);
 
         /// <summary>Is the hex burning (as last drawn)? For effects that react to the fire.</summary>
         public float BlazeAt(int tile) => tile >= 0 && tile < blaze.Length ? blaze[tile] : 0f;

@@ -539,16 +539,42 @@ Shader "SE/Terrain"
                 half4 fireG = (half4)SE_Fire(wp);
                 UNITY_BRANCH if (fireG.r + fireG.g + fireG.b > .004h)
                 {
+                    // visfix 2026-12-19: scorched earth by stage (r: 1 fresh ash, .55 scrub, .2 young forest; GroundField)
                     half an = (half)SE_Noise(wp.xz * 3.7 + 9.1) * .6h + (half)SE_Noise(wp.xz * 11.0 - 2.3) * .4h;
-                    half burnt = smoothstep(.05h, .6h, fireG.r + (an - .5h) * .35h) * (1.0h - apron);
-                    half3 ashCol = lerp(half3(.035h, .032h, .030h), half3(.30h, .29h, .27h), smoothstep(.64h, .86h, an));
-                    albedo = lerp(albedo, ashCol * lerp(.8h, 1.2h, clod), burnt * .92h);
+                    half fine = (half)SE_Noise(wp.xz * 31.0 + 4.7);
+                    // a clear, ragged border where the fire stopped, with a band of singed, browned grass just outside it
+                    half edgeN = (an - .5h) * .30h + (fine - .5h) * .08h;
+                    half burnt = smoothstep(.13h, .27h, fireG.r + edgeN) * (1.0h - apron);
+                    half fringe = smoothstep(.03h, .13h, fireG.r + edgeN) * (1.0h - burnt) * (1.0h - apron);
+                    albedo = lerp(albedo, albedo * half3(.60h, .48h, .34h), fringe * .85h);
+                    // fresh: charcoal-black patches and grey-white ash drifts; cooling with age to a dull grey-brown, and in
+                    // the scrub stage the first green shoots through it
+                    half fresh = smoothstep(.62h, .92h, fireG.r);
+                    half drift = smoothstep(.63h, .80h, an);
+                    half3 charcoal = half3(.026h, .023h, .021h) * lerp(.7h, 1.35h, fine);
+                    half3 greyAsh = half3(.19h, .18h, .17h) * lerp(.85h, 1.1h, fine);
+                    half3 whiteAsh = half3(.50h, .48h, .45h) * lerp(.85h, 1.1h, fine);
+                    half3 ashCol = lerp(charcoal, greyAsh, smoothstep(.38h, .62h, an) * .55h);
+                    ashCol = lerp(ashCol, whiteAsh, drift * (.45h + .55h * fresh));
+                    ashCol = lerp(lerp(greyAsh, earth * half3(.55h, .48h, .40h), .5h), ashCol, .3h + .7h * fresh);
+                    half sprout = (1.0h - fresh) * smoothstep(.56h, .74h, fine * .55h + (1.0h - an) * .45h);
+                    ashCol = lerp(ashCol, albedo * half3(.85h, 1.05h, .75h), sprout * .65h);
+                    albedo = lerp(albedo, ashCol * lerp(.8h, 1.2h, clod), burnt * .95h);
                     half litterK = smoothstep(.05h, .5h, fireG.b) * (1.0h - apron) * smoothstep(.42h, .7h, an);
                     albedo = lerp(albedo, earth * half3(.50h, .42h, .32h) * lerp(.7h, 1.2h, clod), litterK * .55h);
+                    // embers (g: the blaze only): dark fissures in the char and a few small coals under a live blaze
+                    // never a wash over the hex (visfix: the old crack mask covered most of the ground)
                     half flick = (half)SE_Noise(wp.xz * 5.3 + _Time.y * float2(.35, .8)) * .6h + (half)SE_Noise(wp.xz * 13.0 - _Time.y * float2(.9, .4)) * .4h;
-                    half cracks = smoothstep(.55h, .8h, 1.0h - abs(an - .5h) * 2.0h);
-                    emberGlow = fireG.g * (.04h + cracks * .9h) * (.55h + flick * .9h);   // 2026-12-19: embers in the cracks, not a flat orange wash over the hex
-                    albedo = lerp(albedo, half3(.02h, .015h, .012h), saturate(fireG.g * 1.5h) * .7h);
+                    half crackN = (half)SE_Noise(wp.xz * 8.3 + 1.7) * .7h + (half)SE_Noise(wp.xz * 21.0 - 5.1) * .3h;
+                    // short broken cracks in scattered patches of the char, not long contour lines across the hex
+                    half crackPatch = smoothstep(.55h, .75h, (half)SE_Noise(wp.xz * 1.9 + 3.3)) * smoothstep(.35h, .6h, fine);
+                    half cracks = smoothstep(.93h, .99h, 1.0h - abs(crackN - .5h) * 2.0h) * (1.0h - drift) * crackPatch;
+                    albedo = lerp(albedo, albedo * .45h, cracks * burnt);   // the cracks are dark fissures in the char, not glowing
+                    // user 2026-12-19 (smoulder looked like lava): no glowing crack web; only sparse small coals, and only under a
+                    // live blaze (g is the blaze alone now: smouldering ash is dark), so the glow stays at the flame line
+                    half coalPts = smoothstep(.93h, .985h, fine) * smoothstep(.45h, .2h, an);
+                    emberGlow = fireG.g * coalPts * .7h * (.45h + flick * .9h) * burnt;
+                    albedo = lerp(albedo, half3(.02h, .015h, .012h), saturate(fireG.g * 1.5h) * .6h * burnt);
                 }
                 half woodland = saturate((i.color.g - i.color.r) * 7.0h);
                 albedo = lerp(albedo, earth * half3(.82h, .93h, .73h), woodland * nearDetail * .26h * (1.0h - apron));
@@ -586,7 +612,7 @@ Shader "SE/Terrain"
                 half sheen = pow(saturate(dot(n, normalize(sun.direction + viewDir))), 24.0h) * wet * .015h;   // R28: damp, not glossy
                 color += sun.color * sheen;
                 color += SE_WetSheen(sw, n, wp);   // puddles mirror the sky and glint (SEWeatherSurface.hlsl)
-                color += half3(1.0h, .30h, .05h) * emberGlow * 1.5h;   // R1: the embers of a burning hex
+                color += half3(1.0h, .30h, .05h) * emberGlow * 1.8h;   // R1: the embers of a burning or smouldering hex
                 // cloud shadows: applied to the sun inside SE_Shade (weather fix 2026-12-13), so decals, units and buildings share them
 
                 // Territory: a soft glowing line in the owner's team colour with a faint inward wash.
