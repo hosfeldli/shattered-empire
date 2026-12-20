@@ -13,7 +13,8 @@ namespace SE.Runtime.Effects
     /// flame2 (2026-12-20): the flames are the simulated-fire flipbook (FlameAtlas); simulated tongues roll along the stream,
     /// burning drips fall out of it and catch where they land, fuel splatters off the target, a brief heat light flickers on
     /// the target, and the stream and its fire grow with the camera distance so a volley still reads at operational zoom.
-    /// Cost per volley is about the old one's (~90 particles at full effects), scaled by <see cref="Intensity"/>.
+    /// flame2 pass 2: the stream is a ribbon of fire (Billboard kind 4) re-laid along the arc through the volley, so it reads
+    /// as one thick, continuous jet from the wand; ~180 particles per lead jet at full effects, scaled by <see cref="Intensity"/>.
     /// </summary>
     public sealed partial class EffectsRenderer
     {
@@ -23,7 +24,7 @@ namespace SE.Runtime.Effects
         /// One flamer volley: a jet from the nozzle <paramref name="from"/> toward <paramref name="to"/> lasting about
         /// <paramref name="seconds"/>, blooming to <paramref name="halfAngle"/> (radians) at its far end.
         /// </summary>
-        public void FlamerJet(float3 from, float3 to, float halfAngle, float seconds = .9f)
+        public void FlamerJet(float3 from, float3 to, float halfAngle, float seconds = .9f, bool lead = true)
         {
             var d = to - from;
             float drop = d.y;
@@ -37,46 +38,82 @@ namespace SE.Runtime.Effects
             // their count), so at operational zoom a volley still reads as a jet of fire rather than a few orange pixels
             float zs = 1f + 1.3f * math.saturate((ViewDistance - 12f) / 50f);
             bool near = ViewDistance < 32f;
-            int pulses = Mathf.Max(4, (int)(10 * Intensity));
-            // the fuel's flight: it reaches the end of the cone in ~0.38 s on a ballistic arc that lifts a little and falls
-            // onto the target (gravity `fall`, the launch climb worked out so the arc lands at the target's height)
+            // the fuel's flight: a ballistic arc that lifts a little and falls onto the target (gravity `fall`, the
+            // launch climb worked out so the arc lands at the target's height)
             const float flight = .38f, fall = -2.6f;
             float speed = len / flight;
             float climb = (drop - .5f * fall * flight * flight) / flight;
             var launch = dir * speed + new float3(0, climb, 0);
             float groundTo = GroundOr(to);
+
+            // ---- the stream (flame2 pass 2): one continuous ribbon of fire along the arc, re-laid every `step` for the
+            // whole volley. Each lap lays `segs` overlapping fire-ribbon segments (Billboard kind 4: rolling torn edges,
+            // a white-yellow axis, orange to deep red outward) widening from the nozzle to the splash, plus a narrower
+            // white-hot core streak over the first two thirds. RTS-scale, not to the metre: thick enough to read from
+            // the default camera. The stream grows out of the nozzle over the first `flight` and falls away at the end.
+            const int segs = 6;
+            const float step = .07f;
+            int laps = Mathf.Max(4, (int)(seconds / step * math.max(.6f, Intensity)));
+            float lapStep = seconds / laps;
+            float wob = R() * 6.28f;
+            for (int k = 0; k < laps; k++)
+            {
+                float t0 = k * lapStep;
+                // the stream's reach this lap: out from the nozzle at the fuel's speed, then all the way
+                float reach = math.saturate((t0 + lapStep) / flight);
+                // the last laps thin as the valve closes
+                float tail = math.saturate((seconds - t0) / (flight * .8f));
+                float sway = math.sin(wob + t0 * 9f) * spread * .12f;
+                for (int i = 0; i < segs; i++)
+                {
+                    float u0 = reach * i / segs, u1 = reach * (i + 1) / segs;
+                    var a = ArcPoint(from, launch, fall, flight * u0) + side * (sway * len * u0);
+                    var b = ArcPoint(from, launch, fall, flight * u1) + side * (sway * len * u1);
+                    var mid = (a + b) * .5f;
+                    var axis = (b - a) * 1.45f;   // overlap: neighbouring segments merge into one stream
+                    float um = (u0 + u1) * .5f;
+                    float width = (.014f + .085f * um * um + .03f * um) * zs * (.55f + .45f * tail);
+                    emitDelay = t0;
+                    // the body: alpha-blended, so it stays orange over bright daylight ground
+                    Emit(mid, new float3(0, .05f * um, 0), width, 0, lapStep * 2.4f, math.lerp(FlameHot, FlameCore, (1f - um) * .5f), FlameDeep,
+                        .92f, false, 1.4f, 0, 0, Ribbon, axis);
+                    // the core: additive, white-hot and narrow, fading out two thirds of the way along
+                    if (um < .7f)
+                        Emit(mid, float3.zero, width * .38f, 0, lapStep * 2.2f, FlameCore, FlameHot, .9f * (1f - um), true, 2.4f, 0, 0, Streak, axis);
+                }
+            }
+            // rolling billows along the stream: simulated-fire tongues born part way out, riding the arc and swelling
+            int billows = lead ? Mathf.Max(3, (int)(6 * Intensity)) : 2;
+            for (int k = 0; k < billows; k++)
+            {
+                float t0 = seconds * k / billows;
+                float u0 = .35f + R() * .3f;
+                emitDelay = t0 + flight * u0;
+                var p0 = ArcPoint(from, launch, fall, flight * u0);
+                var v0 = launch + new float3(0, fall * flight * u0, 0) + side * (R() - .5f) * spread * speed * .3f;
+                EmitFlipbook(p0, v0 * .85f, (.06f + R() * .03f) * zs, (.2f + R() * .12f) * len * zs, flight * (1f - u0) * 1.1f, FlameCore, FlameHot, .95f, .9f, .15f, fall * .8f);
+            }
+            // the nozzle flash and pilot flame at the wand
+            for (int k = 0; k < 4; k++)
+            {
+                emitDelay = (seconds + .5f) * k / 4f;
+                EmitFlipbook(from + new float3(0, .004f, 0), dir * .04f + new float3(0, .03f, 0), .02f * zs, 0, .3f, FlameCore, FlameHot, .9f, .6f, .5f, .02f);
+            }
+            emitDelay = 0;
+            Emit(from, dir * .2f, .04f * zs, .03f, .12f, FlameCore, FlameHot, .6f, true, 2f, 1f, 0);
+            if (!lead) return;
+
+            int pulses = Mathf.Max(3, (int)(7 * Intensity));
             for (int k = 0; k < pulses; k++)
             {
                 float t0 = seconds * k / pulses;
-                emitDelay = t0;
-                // the pressurised rod: a white-hot string of fuel along the arc (the stream's bright core)
-                Emit(from, launch, .02f * zs, .03f * zs, flight, FlameCore, FlameHot, .95f, true, 2.6f, .05f, fall, Streak, default, true);
-                // burning globs riding the arc and swelling as it goes (slight scatter in the cone)
-                for (int j = 0; j < 2; j++)
-                {
-                    float lateral = (R() - .5f) * spread * .5f;
-                    var v = launch * (.95f + R() * .1f) + side * lateral * speed;
-                    // flame2: the first glob additive (the white-hot core), the second alpha-blended orange so the stream's body reads
-                    // as fire over bright daytime ground (additive alone washed out to pale puffs there)
-                    if (j == 0) Emit(from + dir * .03f, v, (.03f + R() * .015f) * zs, len * (.08f + .06f * R()) * zs, flight * (.95f + R() * .15f), FlameCore, FlameHot, .8f, true, 1.8f, .05f, fall);
-                    else Emit(from + dir * .05f, v, (.035f + R() * .015f) * zs, len * (.1f + .07f * R()) * zs, flight * (1f + R() * .15f), FlameHot, FlameDeep, .85f, false, 1.2f, .05f, fall);
-                }
-                // rolling flame billows along the stream: simulated-fire tongues born a third of the way out, riding the arc
-                // and growing as the fuel spreads and burns (the stream reads as fire, not a tracer)
-                emitDelay = t0 + flight * (.25f + R() * .15f);
-                {
-                    float u0 = .3f + R() * .15f;
-                    var p0 = from + launch * flight * u0 + new float3(0, .5f * fall * (flight * u0) * (flight * u0), 0);
-                    var v0 = launch + new float3(0, fall * flight * u0, 0) + side * (R() - .5f) * spread * speed * .4f;
-                    EmitFlipbook(p0, v0 * .92f, (.06f + R() * .03f) * zs, (.26f + R() * .14f) * len * zs, flight * (1f - u0) * 1.1f, FlameCore, FlameHot, .95f, .9f, .15f, fall * .8f);
-                }
                 // where it lands it widens and billows: rolling fireballs that swell and climb, flame licking up from them
                 emitDelay = t0 + flight * .9f;
                 {
                     var at = to + side * (R() - .5f) * len * spread * .9f + dir * (R() - .3f) * .15f;
                     var roll = dir * (.2f + R() * .2f) + side * (R() - .5f) * .3f + new float3(0, .22f + R() * .22f, 0);
-                    Emit(at + new float3(0, .03f, 0), roll, (.055f + R() * .03f) * zs, (.18f + R() * .12f) * zs, .4f + R() * .25f, FlameHot, FlameDeep, .7f, true, 1.4f, 2.2f, .3f);
-                    EmitFlipbook(at, roll * .5f + new float3(Wind.x * .05f, .1f, Wind.z * .05f), (.1f + R() * .07f) * zs, .05f * zs, .4f + R() * .3f, FlameCore, FlameDeep, .85f, .8f, .5f, .08f);
+                    Emit(at + new float3(0, .03f, 0), roll, (.06f + R() * .03f) * zs, (.2f + R() * .12f) * zs, .4f + R() * .25f, FlameHot, FlameDeep, .75f, false, 1.4f, 2.2f, .3f);
+                    EmitFlipbook(at, roll * .5f + new float3(Wind.x * .05f, .1f, Wind.z * .05f), (.11f + R() * .07f) * zs, .05f * zs, .45f + R() * .3f, FlameCore, FlameDeep, .9f, .8f, .5f, .08f);
                 }
                 // dark, oily smoke boiling off the end of the stream and drifting downwind (alpha ring: it can be dark)
                 if (k % 2 == 0)
@@ -99,17 +136,14 @@ namespace SE.Runtime.Effects
                 if (near && R() < .4f)
                 {
                     float u = .35f + R() * .5f, tu = flight * u;
-                    var dp = from + launch * tu + new float3(0, .5f * fall * tu * tu, 0);
+                    var dp = ArcPoint(from, launch, fall, tu);
                     float floor = GroundOr(dp), h = math.max(.01f, dp.y - floor), tf = math.sqrt(2f * h / 3.2f);
                     emitDelay = t0 + tu;
                     Emit(dp, dir * .25f + new float3(0, -.05f, 0), .006f, 0, tf, new float3(1f, .8f, .4f), new float3(1f, .45f, .1f), .95f, true, 2.2f, .2f, -3.2f, Streak, default, true);
                     emitDelay = t0 + tu + tf;
                     var lp = new float3(dp.x + dir.x * .25f * tf, floor, dp.z + dir.z * .25f * tf);
-                    EmitFlipbook(lp, new float3(Wind.x * .03f, .05f, Wind.z * .03f), .018f + R() * .012f, .006f, .5f + R() * .5f, FlameHot, FlameDeep, .8f, .45f, .5f, .02f);
+                    EmitFlipbook(lp, new float3(Wind.x * .03f, .05f, Wind.z * .03f), .02f + R() * .012f, .006f, .5f + R() * .5f, FlameHot, FlameDeep, .8f, .45f, .5f, .02f);
                 }
-                // the nozzle flash
-                emitDelay = t0;
-                Emit(from, dir * .2f, .035f * zs, .025f, .1f, FlameCore, FlameHot, .55f, true, 2f, 1f, 0);
             }
             // the impact: fuel splattering off the target in burning droplets that arc out and fall, and a brief heat glow
             // lighting the target and the trooper (a pooled flash light; no glow decal on the ground)
@@ -121,12 +155,6 @@ namespace SE.Runtime.Effects
             }
             emitDelay = 0;
             FlashLight(new float3(to.x, groundTo, to.z), .45f, .4f, .1f);   // local: it lights the target, not the field
-            // the pilot flame: a small flame flickering at the nozzle through the volley and a moment after it
-            for (int k = 0; k < 5; k++)
-            {
-                emitDelay = (seconds + .7f) * k / 5f;
-                EmitFlipbook(from + new float3(0, .004f, 0), dir * .04f + new float3(0, .03f, 0), .016f, 0, .3f, FlameCore, FlameHot, .85f, .6f, .5f, .02f);
-            }
             // burning splashes: fuel that lands keeps burning on the ground and the target for 2-3 s
             int splashes = 2 + (int)(2 * Intensity);
             for (int s = 0; s < splashes; s++)
@@ -154,6 +182,9 @@ namespace SE.Runtime.Effects
             // the air over the stream shimmers with heat
             Distortion(math.lerp(from, to, .55f) + new float3(0, .08f, 0), len * .45f, seconds + .3f, .3f);
         }
+
+        /// <summary>A point on the fuel's arc <paramref name="t"/> seconds after it leaves the nozzle.</summary>
+        static float3 ArcPoint(float3 from, float3 launch, float fall, float t) => from + launch * t + new float3(0, .5f * fall * t * t, 0);
 
         /// <summary>A patch of ground catching fire: a flare and a scorch mark (the burning itself is <see cref="BurningGround"/>).</summary>
         public void Ignite(float3 p, float radius)

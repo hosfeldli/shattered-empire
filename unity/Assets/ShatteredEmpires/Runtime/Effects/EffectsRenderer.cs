@@ -39,7 +39,7 @@ namespace SE.Runtime.Effects
     /// </summary>
     public sealed partial class EffectsRenderer : IDisposable
     {
-        public const int Puff = 0, Flame = 1, Ring = 2, Streak = 3;
+        public const int Puff = 0, Flame = 1, Ring = 2, Streak = 3, Ribbon = 4;   // Ribbon: flame2 fire ribbon (Billboard kind 4)
 
         static readonly int ParticlesId = Shader.PropertyToID("_Particles");
         static readonly int ImageOffsetId = Shader.PropertyToID("_SE_ImageOffset");

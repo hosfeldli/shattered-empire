@@ -363,14 +363,17 @@ Shader "SE/InstancedLit"
                     half ch = fireV.a;
                     half3 scorched = albedo * half3(.68h, .50h, .34h) + dot(albedo, half3(.30h, .59h, .11h)) * half3(.10h, .06h, .02h);
                     albedo = lerp(albedo, scorched, saturate(ch * 2.2h));
-                    albedo = lerp(albedo, albedo * .11h + .012h, saturate(ch * 1.6h - .45h));
+                    // flame2 pass 2: char keeps a little more of the leaf colour so a charred crown still shows its light and shade
+                    albedo = lerp(albedo, albedo * .16h + .018h, saturate(ch * 1.6h - .45h));
                     half flick = .5h + .5h * (half)sin(_Time.y * 7.0 + i.positionWS.x * 13.0 + i.positionWS.z * 9.0);
                     // embers: small, soft glowing specks in the crown (a smooth interference field, no square cells), never a
                     // fill over the whole tree
                     float3 sp = i.positionWS * 31.0;
                     half field = (half)(sin(sp.x + sin(sp.z * .83) * 2.1) * sin(sp.y * 1.17 + sin(sp.x * .71) * 2.3) * sin(sp.z * .93 + sp.y * .41));
-                    half spot = smoothstep(.55h, .85h, field);
-                    ember = fireV.g * saturate(ch * 3.0h) * spot * (.35h + .65h * flick);
+                    // flame2 pass 2: the old .55-.85 band lit whole leaf cards into tan blotches on the black crown; only the
+                    // field's peaks glow now, at a fifth of the area, and the burning flames (EffectsRenderer.Wildfire) carry the fire
+                    half spot = smoothstep(.82h, .95h, field);
+                    ember = fireV.g * saturate(ch * 3.0h) * spot * (.25h + .45h * flick);
                 }
                 // surface weather (world: weather pass 2026-12-12, SEWeatherSurface.hlsl): rain-dark, glossier materials
                 // and snow on roofs, hulls and canopies; no puddles on models. Only where the regional weather is live.

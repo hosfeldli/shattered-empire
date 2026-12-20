@@ -520,6 +520,49 @@ namespace SE.Runtime.Landscape
             return n;
         }
 
+        /// <summary>
+        /// flame2 pass 2 (a burning tree burns as one): the built trees within <paramref name="radius"/> of map point (x, z)
+        /// for the wildfire's flames: dst gets (map x in the base image, map z, height, crown radius), up to its length.
+        /// </summary>
+        public int TreeCrowns(float x, float z, float radius, Unity.Mathematics.float4[] dst)
+        {
+            int n = 0;
+            if (dst == null || chunks.Length == 0 || !world.Ready) return 0;
+            var g = world.Grid;
+            float r2 = radius * radius;
+            foreach (var ch in chunks)
+            {
+                if (ch == null || ch.TreesA == null || !ch.HasMesh) continue;
+                var b = ch.Bounds;
+                float cdx = Mathf.Abs(g.DxWrap(x, b.center.x)) - b.extents.x, cdz = Mathf.Abs(-z - b.center.z) - b.extents.z;
+                if (cdx > radius || cdz > radius) continue;
+                n = Crowns(ch.TreesA, x, z, r2, dst, n, g);
+                n = Crowns(ch.TreesB, x, z, r2, dst, n, g);
+                n = Crowns(ch.TreesC, x, z, r2, dst, n, g);
+                n = Crowns(ch.TreesD, x, z, r2, dst, n, g);
+                if (n >= dst.Length) break;
+            }
+            return n;
+        }
+
+        static int Crowns(InstanceBatch batch, float x, float z, float r2, Unity.Mathematics.float4[] dst, int n, HexGrid g)
+        {
+            if (batch == null || batch.Count == 0) return n;
+            var data = batch.Data;
+            for (int i = 0; i < batch.Count && n < dst.Length; i++)
+            {
+                var d = data[i];
+                float tx = d.Row0.w, tz = -d.Row2.w;
+                float dx = g.DxWrap(x, tx), dz = tz - z;
+                if (dx * dx + dz * dz > r2) continue;
+                float width = Mathf.Sqrt(d.Row0.x * d.Row0.x + d.Row2.x * d.Row2.x);
+                float height = Mathf.Sqrt(d.Row0.y * d.Row0.y + d.Row1.y * d.Row1.y + d.Row2.y * d.Row2.y);
+                // the tree meshes stand about 1.1 tall with a crown about .35 across (VegetationMeshes, the Fir/Broadleaf models)
+                dst[n++] = new Unity.Mathematics.float4(tx, tz, 1.1f * height, .33f * width);
+            }
+            return n;
+        }
+
         static int TreeTrunks(InstanceBatch batch, float x, float z, float r2, Unity.Mathematics.float3[] dst, int n, HexGrid g)
         {
             if (batch == null || batch.Count == 0) return n;
