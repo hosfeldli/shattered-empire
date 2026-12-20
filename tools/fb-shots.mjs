@@ -4,8 +4,10 @@
 //
 // Usage: node tools/fb-shots.mjs --player=D:/path/ShatteredEmpires.exe --out=D:/path/shots [--only=jet,warthog]
 //          [--port=8095] [--width=1920] [--height=1080] [--quality=high] [--seed=3]
-// Groups for --only: base, flamer, himars, warthog, jet, wildfire, rivers, strategic, burnt (default: all; a full run
-// takes about 8 minutes, most of it waiting for burnt ground to smoulder and cool).
+// Groups for --only: base, flamer, himars, technical, warthog, jet, wildfire, rivers, strategic, burnt (default: all; a full
+// run takes about 8 minutes, most of it waiting for burnt ground to smoulder and cool).
+// --scenario=mire (shots2, 2026-12-20): a horde sandbox with the 'fbmire' staging (the Mire tide at a defended base, the Worm,
+// Spore Spires over held helicopters); its groups are mireworm, mirespire, mire, mirecreatures, mirehive (about 4 minutes).
 // Example (re-capture the Fighter Jet after a model change):
 //   node tools/fb-shots.mjs --player=D:/Projects/se_scratch/fb/player_visfix/ShatteredEmpires.exe --out=D:/Projects/se_scratch/shots/visfix --only=jet
 import { spawn } from 'node:child_process';
@@ -29,6 +31,7 @@ await new Promise((res, rej) => { server.on('message', (m) => m?.t === 'listenin
 const args = ['-fb-shots', out, '-server', `ws://127.0.0.1:${port}/ws`, '-seed', arg('seed', '3'), '-screen-fullscreen', '0',
   '-screen-width', arg('width', '1920'), '-screen-height', arg('height', '1080'), '-quality', arg('quality', 'high'), '-logFile', join(out, 'fb-shots.log')];
 if (only) args.push('-fb-only', only);
+if (arg('scenario', '') === 'mire') args.push('-battle', 'fbmire', '-objective', 'horde');
 console.log(`fb-shots: ${player} ${args.join(' ')}`);
 const run = spawn(player, args, { stdio: 'ignore' });
 const timer = setTimeout(() => { console.error('fb-shots: timed out'); run.kill(); }, 20 * 60 * 1000);
