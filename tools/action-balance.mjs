@@ -89,7 +89,8 @@ try {
 sample();
 parentPort.postMessage({ map: job.id, seed: job.seed, players: job.players, teamSize: job.teamSize, wallSeconds: Math.round((performance.now() - t0) / 1000), error,
   length: Math.round(g.time), over: !!g.over, winner: g.winner ? { civ: g.winner.civ, team: g.civs[g.winner.civ]?.team, how: g.winner.how } : null,
-  firstContact, firstKill, firstBattle, firstBuildingHit, byType, samples, personalities: slots.map((s) => s.personality) });
+  firstContact, firstKill, firstBattle, firstBuildingHit, byType, samples, personalities: slots.map((s) => s.personality),
+  waves: g.civs.map((c) => c.aiPlan?.waves || []) });   // 2026-12-19: the late-game wave log per AI (actionAIWaves)
 `;
 
 function run(job) {
@@ -109,6 +110,7 @@ await Promise.all(Array.from({ length: Math.min(poolSize, jobs.length) }, async 
     const job = jobs[next++];
     const r = await run(job);
     results.push(r);
+    if (flags.out) fs.writeFileSync(flags.out, JSON.stringify(results));   // 2026-12-19: written as matches finish (long runs survive a stop)
     const s = r.samples?.at(-1);
     const tacs = {}; for (const c of s?.civs || []) for (const [k, v] of Object.entries(c.tac || {})) tacs[k] = (tacs[k] || 0) + v;
     console.error(`${r.map} seed ${r.seed}: ${r.error ? 'ERROR ' + r.error.split('\n')[0] : `${Math.round(r.length / 60)} min${r.over ? ' (over: team ' + r.winner?.team + ')' : ''}, contact ${fmt(r.firstContact)}, units ${s?.civs.map((c) => c.units).join('/')}, states ${s?.civs.map((c) => (c.alive ? c.state || '-' : 'dead') + (mix ? '@' + c.difficulty : '')).join('/')}, kills ${s?.civs.map((c) => c.kills).join('/')}, ${r.wallSeconds}s wall, tactics ${JSON.stringify(tacs)}`}`);

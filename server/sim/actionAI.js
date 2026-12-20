@@ -16,6 +16,7 @@ import { ADAPT, adaptStep, opening as adaptiveOpening, probeIds, pushAllowed, pu
 import { digConsolidation } from './actionAIWorks.js';
 import { AIR_WING, airPick, airWing } from './actionAIAir.js';   // R55 (2026-12-18): the air arm's budget and doctrine
 import { wantFighter } from './actionAIFighters.js';
+import { huntFirst, presumeBases, teamBias } from './actionAIWaves.js';   // 2026-12-19: late-game team offensives
 
 const force = (u) => ACTION_UNITS[u.type].atk * Math.max(.25, u.hp / u.maxHp);
 /**
@@ -910,7 +911,9 @@ function plan(game, civ) {
       // its site and the guard post every few seconds); a previous guard may be drafted again
       const wounded = reservedIds(game, p), operation = new Set(p.troops);
       if (p.guard) for (const id of p.guard.ids) wounded.delete(id);
-      const pool = owned.filter((u) => !wounded.has(u.id) && !u.grounded && ACTION_UNITS[u.type].atk > 0 && !ACTION_UNITS[u.type].air && !(u.brokenUntil > game.time))
+      // 2026-12-19 (order reversals): a Final Assault's troops stay with it; the guard comes from the rest of the army
+      const keepOp = p.state === 'Final Assault';
+      const pool = owned.filter((u) => !wounded.has(u.id) && !u.grounded && ACTION_UNITS[u.type].atk > 0 && !ACTION_UNITS[u.type].air && !(u.brokenUntil > game.time) && !(keepOp && operation.has(u.id)))
         .sort((a, b) => Number(operation.has(a.id)) - Number(operation.has(b.id)) || distance(a, defended) - distance(b, defended) || a.id - b.id);
       const guard = [];
       const most = Math.max(30, Math.floor(owned.length * .5));
@@ -982,6 +985,10 @@ function plan(game, civ) {
     if (rival(c.id) && capital && !civ.siteIntel.has(capital.id) && (capital.id !== p.avoid || game.time > p.avoidUntil))
       enemyBases.push({ id: capital.id, x: capital.x, z: capital.z, radius: capital.radius, owner: c.id, hq: -1, tier: 1, presumed: true });
   }
+  // 2026-12-19 late game (actionAIWaves): a rival's base last seen without its headquarters is presumed rebuilt, and with
+  // no enemy base known at all a large army hunts for one instead of taking neutral sites
+  presumeBases(game, civ, p, known, enemyBases, rival);
+  const hunt = huntFirst(game, civ, enemyBases, closing, owned.length, rival);
   // nearest first; when closing, the weakest first: lightly garrisoned, and belonging to the rival with the fewest
   // bases left (finishing a player ends the match). The current target is sticky, so the AI stops dithering.
   const garrisonAt = (s) => sumForce(grid.near(s, 8));
@@ -1005,7 +1012,8 @@ function plan(game, civ) {
     // R10: shared fronts. Teammates spread their pushes over different enemy bases (a base an allied AI is already
     // attacking ranks 8 further), except when closing in, where joining the ally's final assault finishes a rival (R10
     // verify: 25 nearer, was 6; base-to-base distances on the 4v4 maps run to 100-200, so 6 rarely changed the choice)
-    (allyTargets.has(s.id) ? (closing ? -25 : 8) : 0);
+    // 2026-12-19 late game (actionAIWaves.teamBias): the team converges on one base, with a feint on another
+    teamBias(game, civ, s.id, closing, allyTargets);
   // perf: one rank per site (the comparator filtered the enemy and defence lists twice per comparison)
   const allyTargets = alliedObjectives(game, civ);
   const ranks = new Map(enemyBases.map((s) => [s, rank(s)]));
@@ -1014,6 +1022,7 @@ function plan(game, civ) {
   runProbe(game, civ, p, owned, enemy, home, enemyBases[0], moveGroup);
   if (adapt.beat === 'consolidate') consolidate(game, civ, p, bases, owned, enemyBases[0]);
   let target = known.find((s) => s.id === p.target) || enemyBases.find((s) => s.presumed && s.id === p.target);
+  if (target && hunt && p.state === 'Expanding') { objective(game, p, 'Preparing'); target = null; }
   if (target?.owner === civ.id) { leavePicket(game, civ, p, owned, target); objective(game, p, 'Consolidating'); target = null; }
   // R54: the objective was taken (or is being taken) by an ally meanwhile: drop it. The troops on their way stood in a
   // zone they can never capture; if enemies threaten the ally's site they guard it for a while instead.
@@ -1041,7 +1050,7 @@ function plan(game, civ) {
   // next push was launched in the same plan and the consolidate beat was never held (0 % of AI time in the 4v4 check).
   const ended = p.pushEnd?.at === game.time && game.time <= ADAPT.free;
   if (!target) {
-    if (expansion && (!closing || !assailable || ended) && (bases.length < 3 || !canAssault || !enemyBases.length || closing || ended)) objective(game, p, bases.length ? 'Expanding' : 'Recovering', expansion.id);
+    if (expansion && !hunt && (!closing || !assailable || ended) && (bases.length < 3 || !canAssault || !enemyBases.length || closing || ended)) objective(game, p, bases.length ? 'Expanding' : 'Recovering', expansion.id);
     else if ((canAssault || closing) && enemyBases.length && !ended) // round 3: Relaxed never all-ins before it is closing (it breaks off a losing attack at 1.85x, not 2.4x)
       objective(game, p, closing && assailable || enemyBases.length === 1 && owned.length >= 19 && level >= 1 ? 'Final Assault' : 'Attacking', enemyBases[0].id);
     else if (game.time > 40) objective(game, p, 'Preparing');

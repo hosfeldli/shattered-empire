@@ -34,6 +34,7 @@
 import { ADAPTIVE, aiLevel } from './constants.js';
 import { ACTION_UNITS } from './actionDefinitions.js';
 import { distance } from './actionNavigation.js';
+import { WAVES, tempo, teamPushing } from './actionAIWaves.js';   // 2026-12-19: late-game waves and team offensives
 
 export const ADAPT = {
   every: 20,        // s between strength evaluations
@@ -44,12 +45,14 @@ export const ADAPT = {
   fade: [1500, 2100],   // s: the ease fades out over this window (25 -> 35 min), so matches still end
   // s: the closing bars (actionAI: superiority, a 30-strong army, parity, any 16-strong army) and the time after which
   // the beats no longer hold an attack back
-  close: [1200, 1500, 1800, 2100], free: 2100,
+  close: [1200, 1500, 1800, 2100], free: 1800, band: [2100, 2700],   // 2026-12-19 late-game tempo: free 2100 -> 1800 (minute 30)
 };
 // the defender's advantage (updateStanding): structures take x shield damage, field defences cost x shield under attack
 // fade: s, the window over which the advantage fades out late in a match (R10 verify: a beaten side kept it for good, and
 // with it the last bases of a 4v4 held out for 15-30 minutes)
-export const SHIELD = { from: 1.2, full: 2.4, min: .72, siege: 60, fade: [2100, 2700] };
+// late: [from s, full s, factor]: from minute 35 to 45 every structure takes up to 1.6x damage (2026-12-19 late-game tempo:
+// 4v4s ground on for 15-30 minutes once one side had won the field; long sieges now end)
+export const SHIELD = { from: 1.2, full: 2.4, min: .72, siege: 60, fade: [1800, 2400], late: [2100, 2700, 1.6] };   // 2026-12-19: fade [2100, 2700] -> [1800, 2400]
 
 /**
  * Match styles. opening: earliest push (s); push: army needed for a push, as a share of the army floor; probes per
@@ -130,7 +133,8 @@ export function updateStanding(game) {
     const lead = theirs / Math.max(1, mine);
     const late = Math.max(0, Math.min(1, (SHIELD.fade[1] - game.time) / (SHIELD.fade[1] - SHIELD.fade[0])));
     const k = Math.max(0, Math.min(1, (lead - SHIELD.from) / (SHIELD.full - SHIELD.from))) * late;
-    c.siegeShield = Math.round((1 - (1 - SHIELD.min) * k) * 1000) / 1000;
+    const [l0, l1, lf] = SHIELD.late, worn = 1 + (lf - 1) * Math.max(0, Math.min(1, (game.time - l0) / (l1 - l0)));
+    c.siegeShield = Math.round((1 - (1 - SHIELD.min) * k) * worn * 1000) / 1000;
   }
 }
 /** The damage factor on a civ's structures (1 when none applies). */
@@ -177,7 +181,10 @@ export function adaptStep(game, civ, p, owned, floor) {
     // integrate (+0.12 every 20 s while behind at all), so a lasting 15 % gap pinned the trailing team at Expert and the
     // leader at Standard for good: the skill gap cancelled the lead and evenly matched 4v4s ground on past 60 minutes.
     const off = 1 - ratio, past = Math.abs(off) - ADAPT.dead;
-    const want = past <= 0 ? ADAPTIVE.start : ADAPTIVE.start + Math.sign(off) * past * ADAPT.span * (off < 0 ? .6 : 1);
+    // 2026-12-19 late-game tempo: the band fades out over ADAPT.band (minutes 35-45), so an even late match is decided by
+    // play, not held level by the trailing side's skill boost (20-match check: 2v2 remnants of 4v4s ground on past 75 min)
+    const band = Math.max(0, Math.min(1, (ADAPT.band[1] - game.time) / (ADAPT.band[1] - ADAPT.band[0])));
+    const want = past <= 0 ? ADAPTIVE.start : ADAPTIVE.start + Math.sign(off) * past * ADAPT.span * (off < 0 ? .6 : 1) * band;
     const lv = a.level ?? ADAPTIVE.start, goal = Math.max(ADAPTIVE.min, Math.min(ADAPTIVE.max, want));
     a.level = Math.round((lv + Math.max(-ADAPT.step, Math.min(ADAPT.step, goal - lv))) * 1000) / 1000;
     const fade = Math.max(0, Math.min(1, (ADAPT.fade[1] - game.time) / (ADAPT.fade[1] - ADAPT.fade[0])));
@@ -193,7 +200,8 @@ export function adaptStep(game, civ, p, owned, floor) {
     if (end.to === 'Consolidating') {
       a.won++;
       a.hold = end.target;
-      setBeat(game, p, a, 'consolidate', game.time + st.consolidate, 'Consolidating the new front: digging in.');
+      // late (actionAIWaves.tempo): a shorter hold, so the next wave follows before the defender recovers
+      setBeat(game, p, a, 'consolidate', game.time + st.consolidate * (1 - .5 * tempo(game)), 'Consolidating the new front: digging in.');
       return a;
     }
     if (end.to !== 'Defending') {
@@ -211,8 +219,13 @@ export function adaptStep(game, civ, p, owned, floor) {
     // 6 s later (a 60-tile march out, back and out again)
     const probeDue = a.probes < st.probes * (a.pushes + 1) && game.time >= opening(game, civ, st) - 150 && owned.length >= Math.max(10, pushSize(game, civ, floor) * .6) &&
       game.time >= (p.probeEnd ?? -1e9) + 90;
-    if (probeDue && !p.probe) setBeat(game, p, a, 'probe', game.time + 75, 'Probing the enemy lines.');
+    // late (actionAIWaves): a teammate's push that just started is joined by an AI with most of a push ready
+    const joining = !ready && game.time >= opening(game, civ, st) && owned.length >= pushSize(game, civ, floor) * WAVES.ready && teamPushing(game, civ);
+    if (probeDue && !p.probe && !joining) setBeat(game, p, a, 'probe', game.time + 75, 'Probing the enemy lines.');
     else if (ready) { a.pushes++; setBeat(game, p, a, 'push', 0, 'Massing for a combined-arms push.'); }
+    else if (joining) { a.pushes++; setBeat(game, p, a, 'push', 0, `Joining ${joining.name}'s offensive.`); }
+  } else if (a.beat === 'breather' && game.time >= a.beatAt + 20 && owned.length >= pushSize(game, civ, floor) * WAVES.ready && teamPushing(game, civ)) {
+    a.pushes++; setBeat(game, p, a, 'push', 0, 'Cutting the breather short to join the team offensive.');
   } else if (a.beat === 'probe' && !p.probe && game.time >= a.beatAt + 4) setBeat(game, p, a, 'build', 0, '');
   return a;
 }
@@ -222,7 +235,7 @@ export function opening(game, civ, st = styleOf(civ)) { return st.opening; }
 
 function breather(game, civ, a, st) {
   const [lo, hi] = st.breather;
-  return (lo + (hash(Number(game.seed) || 0, civ.id * 31 + a.pushes) % 1000) / 1000 * (hi - lo)) * (1 + .8 * (a.ease || 0));
+  return (lo + (hash(Number(game.seed) || 0, civ.id * 31 + a.pushes) % 1000) / 1000 * (hi - lo)) * (1 + .8 * (a.ease || 0)) * (1 - .6 * tempo(game));   // late: shorter breathers between waves (actionAIWaves)
 }
 
 /** Whether the beat allows the AI to launch a new attack now (defence, counter-pushes and expansion are never held). */

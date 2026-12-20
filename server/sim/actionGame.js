@@ -43,6 +43,7 @@ import { recordStep } from './stepRate.js';   // Round 6: adaptive tick rate
 import { wireLine } from './wireWorks.js';   // R22: barbed wire lines
 import { captureFogBase, fogBaseOf } from './fogBase.js';   // 0.8.1 Halo Wars fog: the match-start map for never-seen ground
 import { lateFields, mutableCounters } from './lateFields.js';   // round 5: one hidden class for the game, nav, civs   // Scale Phase 2, round 5: the snapshot thread's unit table layout
+import { supplyStep } from './actionProduction.js';   // 2026-12-19: late-game supply growth (SUPPLY_GROWTH)
 
 const round = (n, f = 100) => Math.round(n * f) / f;
 // Scale Phase 2, round 5: the game object's late fields (declared in the constructor: one hidden class all match)
@@ -50,7 +51,7 @@ const GAME_LATE = Object.freeze(['convoys', 'groupSpent', 'garrisonQueue', 'ener
   'forestNavAt', 'impactHealAt', 'impactCount', 'territoryDirty', 'dominance', 'fogOld', 'fogRadii', 'visViewOf', 'visTeams', 'visState',
   'visSources', 'visPasses', 'obstacleLists', 'snapShare', 'tileScans', 'wpqCache', 'wireIndex', 'allSeen', 'snapStrings', 'snapPool',
   'snapVerify', 'soaViewers', 'flatViewers', 'observer', 'horde', 'speedVote', 'pendingSpeed', 'resumeSpeed', 'sandbox', 'sandboxReveal', 'adaptive',
-  'navSpan', 'stepLog', 'fogBase']);
+  'navSpan', 'stepLog', 'fogBase', 'supplyStage']);
 /** navStats with every counter the navigation and motion code keep (round 5: one hidden class; 0 reads as the old absent). */
 export function newNavStats() {
   return mutableCounters({ fullInvalidate: 0, localInvalidate: 0, roadInvalidate: 0, terrainInvalidate: 0, corridorKept: 0, corridorDropped: 0,
@@ -163,7 +164,7 @@ export class ActionGame extends Game {
     this.buildingCells = new Map();
     this.materialCaches = new Map();
     this.roadProjects = [];
-    this.armyLimit = Math.max(80, Math.min(1600, Number(options.armyLimit) || 400));
+    this.armyLimit = Math.max(80, Math.min(1600, Number(options.armyLimit) || 600));   // 2026-12-19: 600 (was 400), above the late supply growth (actionProduction.SUPPLY_GROWTH)
     this.search = [];
     this.fogCache = new Map();
     this.teamHold = new Array(MAX_TEAMS).fill(0);
@@ -842,7 +843,7 @@ export class ActionGame extends Game {
         this.world.dirty.clear();
       }, budget: 4 },
       { name: 'ai', every: 3, deferrable: true, fn: () => this.runAI(), budget: 15 },
-      { name: 'victory', every: 10, fn: () => this.checkVictory(), budget: 4 },
+      { name: 'victory', every: 10, fn: () => { this.checkVictory(); supplyStep(this); }, budget: 4 },   // + the late supply raises (actionProduction)
       ...(this.horde ? [{ name: 'horde', fn: () => hordeStep(this), budget: 8 }] : []),
     ], { adaptive: !!this.adaptive });
     this.sched.run(this.tickN, this);

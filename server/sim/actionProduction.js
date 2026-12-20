@@ -112,6 +112,59 @@ function backlog(game, b) {
 
 export const NO_ARMY_LIMIT = 99999;
 const ERA_ARMY_LIMIT = [140, 220, 300];
+/**
+ * Late-game supply growth (2026-12-19, user: "over time the troop caps should increase past 300 to speed up the late
+ * game"). From SUPPLY_GROWTH.start every civ's army limit rises by `step` every `every` s, up to +`bonus`: Tier III
+ * goes 300 -> 330 at minute 20 ... 480 at minute 35 and 540 at minute 41 (earlier tiers rise by the same amount). The
+ * whole match's limit is held to `budget` capacity units over all players (8 players: at most 500 each), which keeps a
+ * full 4v4 at ~1,700-2,300 units in the field (worst case all one-capacity drones: 4,000), inside the 8,000-unit scale
+ * target. The bonus is the same for everyone at a given time, so it never favours a side; it only lets the late
+ * armies grow so pushes can break bases.
+ */
+export const SUPPLY_GROWTH = { start: 1200, every: 180, step: 30, bonus: 240, budget: 4000, income: .08 };
+/**
+ * War production: each supply raise also adds SUPPLY_GROWTH.income to every civ's income (materials and energy), so the
+ * bigger late armies can be paid for and lost armies are rebuilt sooner (AI matches showed armies of 30-60 units, far
+ * below the old 300 limit: income, not the limit, held the late game back). Same for everyone at a given time.
+ */
+export const warProduction = (game) => 1 + SUPPLY_GROWTH.income * Math.round(supplyBonus(game) / SUPPLY_GROWTH.step);
+const playersOf = (game) => { let n = 0; for (const c of game.civs) if (!c.horde) n++; return Math.max(1, n); };
+/** The supply bonus at a game time (0 before SUPPLY_GROWTH.start), and the most a civ's limit may reach in this match. */
+export function supplyBonus(game, time = game.time) {
+  const g = SUPPLY_GROWTH;
+  return time < g.start ? 0 : Math.min(g.bonus, g.step * (1 + Math.floor((time - g.start) / g.every)));
+}
+function supplyMax(game) { return Math.min(ERA_ARMY_LIMIT[2] + SUPPLY_GROWTH.bonus, Math.floor(SUPPLY_GROWTH.budget / playersOf(game) / 10) * 10); }
+/** A civ's army limit at a game time (era limit + the supply bonus, within the match's maximum and the lobby limit). */
+export function eraLimit(game, civ, time = game.time) {
+  const base = ERA_ARMY_LIMIT[Math.max(0, Math.min(2, civ.age))];
+  return Math.min(game.armyLimit, Math.max(base, Math.min(supplyMax(game), base + supplyBonus(game, time))));
+}
+/** The next supply raise for a civ: { at (game s), limit }, or null when the limit no longer grows. */
+export function nextSupply(game, civ) {
+  const g = SUPPLY_GROWTH, now = eraLimit(game, civ);
+  const at = game.time < g.start ? g.start : g.start + g.every * (1 + Math.floor((game.time - g.start) / g.every));
+  const limit = eraLimit(game, civ, at);
+  return limit > now ? { at, limit } : null;
+}
+/**
+ * Every 10 ticks (ActionGame's victory step): when the supply bonus has stepped up, each living player is told its new
+ * limit ("Supply limit raised to N."). game.supplyStage remembers the step announced (a restored save re-reads it
+ * silently).
+ */
+export function supplyStep(game) {
+  if (game.scenario === 'horde' && game.horde) return;
+  const stage = supplyBonus(game);
+  if (game.supplyStage === undefined) { game.supplyStage = stage; return; }
+  if (stage <= game.supplyStage) return;
+  game.supplyStage = stage;
+  for (const c of game.civs) {
+    if (!c.alive || c.horde || !c.human) continue;
+    const next = nextSupply(game, c);
+    const war = Math.round((warProduction(game) - 1) * 100);
+    game.notify(c.id, `Supply limit raised to ${eraLimit(game, c)}${war > 0 ? `, war production +${war}%` : ''}.${next ? ` Next raise to ${next.limit} at minute ${Math.round(next.at / 60)}.` : ''}`, { kind: 'supply', level: 'minor' });
+  }
+}
 // 2026-12-14 (blight round 2): the AI's own army size in a no-limit Blight match. Players stay unlimited; an AI that kept
 // training without end grew armies that drove the long sims' tick p99 to 30-67 ms (docs/blight/HORDE_PACKS.md §4).
 const AI_HORDE_ARMY = [170, 260, 360];
@@ -135,9 +188,10 @@ export function armyCapacity(game, civ) {
   // 2026-12-14 (docs/balance/BLIGHT_HORDE.md): no army limit against the Blight (objective 'horde'): money decides the army.
   // An Outbreak (the Blight as a third party in a normal match) keeps the normal limits. NO_ARMY_LIMIT is finite (JSON).
   if (game.scenario === 'horde' && game.horde) return { used, queued: reserved + pending, reserved, pending, limit: NO_ARMY_LIMIT, unlimited: true };
-  const limit = ERA_ARMY_LIMIT[Math.max(0, Math.min(2, civ.age))];
+  // 2026-12-19: the limit grows late in the match (SUPPLY_GROWTH); next: the coming raise, for the HUD's breakdown
+  const next = nextSupply(game, civ);
   // queued: everything in the pipeline (reserved + not yet started), for the HUD; only `reserved` is held.
-  return { used, queued: reserved + pending, reserved, pending, limit: Math.min(game.armyLimit, limit) };
+  return { used, queued: reserved + pending, reserved, pending, limit: eraLimit(game, civ), ...(next && { nextAt: next.at, nextLimit: next.limit }) };
 }
 
 const validPriority = (p) => Number.isInteger(p) && p >= 0 && p <= 2;
