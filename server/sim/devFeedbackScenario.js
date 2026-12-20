@@ -65,7 +65,7 @@ export function stageFeedback(game) {
   for (let side = -6; side <= 6; side += .6) for (let along = 2; along <= 8; along += .6) {
     if (Math.abs(side) < 1.6 && along > 6.4) continue;   // keep clear of the enemy group at 8 down the field
     const spots = [0, .9].flatMap((o) => [at(along, side + o), at(along + 1.4, side + o)]);
-    if (!spots.every(flat)) continue;
+    if (!spots.every((p) => dry(p) && stand(p, 'tank') && stand(p, 'rifle_squad'))) continue;
     const score = Math.max(...spots.map(bump)) + Math.abs(side) * .002;
     if (score < flatBest) { flatBest = score; fa = along; fs = side; flameFlat = true; }
   }
@@ -143,7 +143,7 @@ export function stageFeedback(game) {
     reply: { t: 'ack', scenario: {
       name: 'fbshots', arena: tileAt(field.x, field.z), A: [...himars, ...warthog].map((u) => u.id), B: enemy.map((u) => u.id),
       fb: { home: { id: home.id, x: home.x, z: home.z }, barracks: barracks?.id ?? -1, himars: himars.map((u) => u.id), himarsTarget: mark[0]?.id ?? -1, warthog: warthog.map((u) => u.id), jet: jet.map((u) => u.id),
-        enemy: enemy.map((u) => u.id), field, fire: fc, lit: lit.length, flamers: flamers.map((u) => u.id), flameFlat, flameBump: +flatBest.toFixed(3), burnt: burnt.map((u) => u.id),
+        enemy: enemy.map((u) => u.id), field, fire: fc, lit: lit.length, flamers: flamers.map((u) => u.id), flameFlat, flameBump: Number.isFinite(flatBest) ? +flatBest.toFixed(3) : null, burnt: burnt.map((u) => u.id),
         technical: technical.map((u) => u.id), parked: parked.map((u) => u.id) },
     } },
   };
