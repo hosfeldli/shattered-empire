@@ -134,7 +134,10 @@
       "AI attacks late in a match come in waves: reinforcements gather and go forward together instead of walking to the front one by one, and the next wave arrives before you have recovered.",
       "In team games, allied AIs join each other's offensives late in a match, converge on one of your bases and send a feint at another. Their breathers between pushes get shorter as the match goes on.",
       "AI armies that have won the field now hunt down a beaten rival's last hidden bases instead of wandering off to take empty sites.",
-      "AI troops in a final assault no longer swing back and forth between orders: they hold on through a single bad exchange, stay with the attack instead of being pulled into home guard duty, and keep their cover moves."
+      "AI troops in a final assault no longer swing back and forth between orders: they hold on through a single bad exchange, stay with the attack instead of being pulled into home guard duty, and keep their cover moves.",
+      "AI expansion forces now gather at the edge of their base and drive out to the new site together, instead of trickling across the map one squad at a time.",
+      "AI fighter jets now also go after enemy helicopters and aircraft attacking AI troops away from the front, so jets do more of the work of clearing the sky.",
+      "In Blight co-op, allied AIs stop starting new moves in the last seconds before a wave and hold the gate, instead of sending troops out and calling them straight back."
      ]
     }
    ]
@@ -246,7 +249,9 @@
     {
      "type": "bullets",
      "items": [
-      "Flames right in front of the camera no longer stretch into tall columns."
+      "Flames right in front of the camera no longer stretch into tall columns.",
+      "Wheeled vehicles no longer get stuck nose-first against a wall in the headquarters courtyard, at a factory or next to a bunker. They now back up and turn round, three-point-turn style.",
+      "Units sent back to base now gather at its edge rather than squeezing into the headquarters courtyard."
      ]
     }
    ]
