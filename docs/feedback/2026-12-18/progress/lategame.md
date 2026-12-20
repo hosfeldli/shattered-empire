@@ -198,7 +198,8 @@ machine.
 - **Tests:**
   - `test/lategame-supply-waves-2026-12-19.test.js` (new, 8 tests): curve, budget, notification, tempo, team focus and
     feint, follow-up waves, track-down and hunt, late siege factor.
-  - Full `npm test`: 700 tests, 699 pass, 0 fail, 1 skipped; the load test passes.
+  - Full `npm test` after the last merge of feature/unity-client (82fea5f): 703 tests, 702 pass, 0 fail, 1 skipped; the
+    load test passes. One earlier run failed `spectator-delta` (a worker timing test) under machine load; it passed 3 of 3 runs on its own.
 - **Unity:** batch compile of the worktree's `unity` project under the editor lock: 0 `error CS`, exit code 0.
 - **Play Mode, to check:**
   - At minute 20 the note "Supply limit raised to 330, war production +8%..." appears.
