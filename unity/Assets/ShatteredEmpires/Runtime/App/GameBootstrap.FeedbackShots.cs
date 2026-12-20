@@ -71,7 +71,9 @@ namespace SE.Runtime.App
             fbHimarsLaunch = -1f;
             int[] himars = Ids("himars"), warthog = Ids("warthog"), jet = Ids("jet"), flamers = Ids("flamers");
             void Cam(Vector3 f, float d, float yaw, float pitch = -1f) { rts.PitchOverride = pitch; rts.Focus = f; rts.Distance = rts.TargetDistance = d; rts.Yaw = yaw; rts.Apply(); }
-            IEnumerator Wait(float s) { float until = Time.realtimeSinceStartup + s; while (Time.realtimeSinceStartup < until) yield return null; }
+            // flame2: each wait also measures the frame rate over it (logged with the next shot)
+            float waitFps = 0f;
+            IEnumerator Wait(float s) { float start = Time.realtimeSinceStartup, until = start + s; int frames = 0; while (Time.realtimeSinceStartup < until) { frames++; yield return null; } waitFps = frames / Mathf.Max(1e-3f, Time.realtimeSinceStartup - start); }
             IEnumerator Settle(float s) { yield return Wait(s); while (terrain.DirtyCount > 0) yield return null; }
             // the full window, interface included (the upgrade grid)
             IEnumerator WindowShot(string name) { yield return null; ScreenCapture.CaptureScreenshot(Path.Combine(dir, name + ".png")); Debug.Log("FB-SHOTS " + name); yield return null; yield return null; }
@@ -83,7 +85,7 @@ namespace SE.Runtime.App
                 tex.SetPixels32(RenderShot(w, h)); tex.Apply();
                 File.WriteAllBytes(Path.Combine(dir, name + ".png"), tex.EncodeToPNG());
                 Destroy(tex);
-                Debug.Log("FB-SHOTS " + name + " (particles live " + fx.Live + ", skipped so far " + fx.Skipped + ")");
+                Debug.Log("FB-SHOTS " + name + " (particles live " + fx.Live + ", skipped so far " + fx.Skipped + ", fps " + waitFps.ToString("0.0") + ")");
             }
             IEnumerator Shot(string name) { yield return null; Clean(name); yield return null; }
             Vector3? UnitAt(int id) => units.TryGetPosition(session.Units, id, out var xz) ? new Vector3(xz.x, 0, xz.y) : (Vector3?)null;
@@ -199,6 +201,14 @@ namespace SE.Runtime.App
                     var p = UnitAt(flamers[k / 5 % flamers.Length]);
                     if (p.HasValue) Cam(p.Value + new Vector3(.5f, 0, 0), k % 2 == 0 ? 1.7f : 2.3f, 75f + (k % 5) * 10f, 26f);
                     yield return Wait(.45f);
+                    yield return Shot("flamer_" + k);
+                }
+                // flame2: the same squads from battle and operational zoom (does the jet still read, and the rifles)
+                for (int k = 10; k < 16; k++)
+                {
+                    var p = UnitAt(flamers[k % flamers.Length]);
+                    if (p.HasValue) Cam(p.Value + new Vector3(.5f, 0, 0), k < 12 ? 3.4f : k < 14 ? 7f : 16f, 70f + k * 25f, k < 12 ? 34f : 50f);
+                    yield return Wait(.5f);
                     yield return Shot("flamer_" + k);
                 }
             }

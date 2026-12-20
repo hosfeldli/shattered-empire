@@ -5,7 +5,8 @@
 # A Mantaflow gas simulation of a small fuel fire (a flat burner at the bottom of a tall domain, vorticity for the licking
 # and tearing) is baked, then every frame's flame field is projected along the view axis (an emission-only render: the sum
 # of the flame density through the volume, which is what an additive billboard shows) and packed into an 8 x 8 atlas of
-# 128 x 256 frames, 1024 x 2048 in all. The last 16 simulated frames are cross-faded into the first 16, so frame 63 flows
+# 128 x 256 frames, 1024 x 2048 in all. The committed FlameAtlas.png is this script with its defaults
+# (resolution 96: 48 x 48 x 96 cells, about 20 minutes on one busy desktop; higher resolutions make taller, smoother columns). The last 16 simulated frames are cross-faded into the first 16, so frame 63 flows
 # into frame 0 (the shader plays each particle at its own rate and phase round the loop).
 # Channels (EffectsRenderer.FlameAtlas, Billboard.shader): r heat (the projected flame, normalised, gamma'd so the
 # white-hot core sits at the root), g the projected smoke-free fuel/temperature mix used as a soft outer glow, a coverage.
@@ -20,7 +21,7 @@ os.makedirs(WORK, exist_ok=True)
 
 FRAMES, CROSS, START = 64, 16, 48           # loop length, cross-fade frames, first used frame (the fire has settled)
 COLS, FW, FH = 8, 128, 256
-RES = int(os.environ.get('SE_FLAME_RES', '160'))
+RES = int(os.environ.get('SE_FLAME_RES', '96'))
 E = lambda k, v: float(os.environ.get('SE_FLAME_' + k, v))   # tuning overrides
 
 scene = bpy.context.scene
@@ -40,13 +41,13 @@ d.use_adaptive_domain = False
 d.cache_directory = WORK
 d.cache_type = 'REPLAY'   # stepped frame by frame below (a background bake_all left the grids empty)
 d.cache_frame_start, d.cache_frame_end = 1, scene.frame_end
-d.vorticity = E('VORT', .45)
+d.vorticity = E('VORT', 1.6)
 d.use_dissolve_smoke = True
 d.dissolve_speed = 6
 d.alpha, d.beta = 0.0, E('BETA', 1.6)                  # buoyancy from heat only (no smoke lift)
-d.burning_rate = E('BURN', .9)
+d.burning_rate = E('BURN', 2.0)
 d.flame_smoke = 0.0
-d.flame_vorticity = E('FVORT', .9)
+d.flame_vorticity = E('FVORT', 2.5)
 d.flame_ignition = 1.25
 d.flame_max_temp = 2.6
 d.time_scale = 1.0

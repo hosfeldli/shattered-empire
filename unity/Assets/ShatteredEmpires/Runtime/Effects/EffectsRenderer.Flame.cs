@@ -10,6 +10,9 @@ namespace SE.Runtime.Effects
     /// fireballs with flame licking up out of them, dark oily smoke trails off downwind, burning splashes keep burning on
     /// the ground and the target for a couple of seconds, and a small pilot flame flickers at the nozzle. The ground fire
     /// (Blight matches) is low, wide licking flames, embers and a smoke haze over a scorched patch for as long as it burns.
+    /// flame2 (2026-12-20): the flames are the simulated-fire flipbook (FlameAtlas); simulated tongues roll along the stream,
+    /// burning drips fall out of it and catch where they land, fuel splatters off the target, a brief heat light flickers on
+    /// the target, and the stream and its fire grow with the camera distance so a volley still reads at operational zoom.
     /// Cost per volley is about the old one's (~90 particles at full effects), scaled by <see cref="Intensity"/>.
     /// </summary>
     public sealed partial class EffectsRenderer
@@ -113,7 +116,7 @@ namespace SE.Runtime.Effects
                 Emit(to + new float3(0, .04f, 0), v, .007f, 0, .45f + R() * .3f, new float3(1f, .78f, .35f), new float3(.95f, .32f, .06f), 1f, true, 2.2f, .6f, -2.6f, Streak, default, true);
             }
             emitDelay = 0;
-            FlashLight(new float3(to.x, groundTo, to.z), .22f);
+            FlashLight(new float3(to.x, groundTo, to.z), .8f, .5f, .1f);   // local: it lights the target, not the field
             // the pilot flame: a small flame flickering at the nozzle through the volley and a moment after it
             for (int k = 0; k < 5; k++)
             {

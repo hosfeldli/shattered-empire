@@ -30,7 +30,11 @@ namespace SE.Runtime.Effects
         readonly float[] flashLife = new float[8];
         GameObject lightRoot;
 
-        void FlashLight(float3 point, float scale)
+        void FlashLight(float3 point, float scale) => FlashLight(point, 1.6f + scale * 2.2f, .8f + scale * 1.4f, .15f);
+
+        /// <summary>A pooled flash light with its own strength and reach (flame2 2026-12-20: local flashes, e.g. a rocket
+        /// launch or a flamer splash, that must not flood the ground around them).</summary>
+        void FlashLight(float3 point, float intensity, float range, float lift)
         {
             if (Intensity < .7f) return;
             if (lightRoot == null)
@@ -45,9 +49,9 @@ namespace SE.Runtime.Effects
             }
             int slot = 0;
             for (int i = 1; i < flashLights.Length; i++) if (flashLife[i] < flashLife[slot]) slot = i;
-            flashLights[slot].transform.position = MapSpace.W(point + new float3(0, .15f, 0));
-            flashLights[slot].intensity = 1.6f + scale * 2.2f;
-            flashLights[slot].range = .8f + scale * 1.4f;   // battle feel: a little wider than before (.65 + 1.3); 1 + 2 washed a whole town orange
+            flashLights[slot].transform.position = MapSpace.W(point + new float3(0, lift, 0));
+            flashLights[slot].intensity = intensity;
+            flashLights[slot].range = range;   // battle feel: a little wider than before (.65 + 1.3); 1 + 2 washed a whole town orange
             flashLights[slot].enabled = true; flashLife[slot] = .16f;
         }
 

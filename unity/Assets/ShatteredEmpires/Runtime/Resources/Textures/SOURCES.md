@@ -33,3 +33,11 @@ All new maps are original unmodified 1K JPEG files from ambientCG, under
 `tools/prepare-surface-materials.cjs` reproduces the copies. Unity applies mipmaps,
 anisotropic filtering and platform texture compression. Normal and roughness maps
 are imported in linear space. No downloaded ZIP or unused full material library is shipped.
+
+## Fire flipbook — flame2 lane, 20 December 2026
+
+`FlameAtlas.png`: an 8 x 8 flipbook of 128 x 256 frames (1024 x 2048), generated for this project by
+`tools/blender/build_flame_flipbook.py`: a Mantaflow fire simulation in Blender 5.3 (resolution 96, vorticity 1.6,
+flame vorticity 2.5, burning rate 2.0), each frame's flame field summed through the volume, normalised and packed;
+the last 16 frames cross-fade into the first so it loops. Channels: r heat, g hot-air halo, a coverage; imported as a
+linear (non-colour) texture. Original work, no third-party content; same terms as the rest of the project's generated media.

@@ -115,7 +115,10 @@ namespace SE.Runtime.Effects
             var dir = math.normalizesafe(new float3(to.x - from.x, 0, to.z - from.z), new float3(0, 0, 1));
             float ground = GroundAt != null ? GroundAt(from.x, from.z) : from.y;
             var floor = new float3(from.x, ground + .03f * scale, from.z);
-            FlashLight(from, strategic ? 2f : .4f + scale);
+            // flame2 (coordinator 2026-12-20: a HIMARS launch lit a wide circle of ground and trees bright yellow): a battery
+            // round gets a local flash at the rails and backblast with a short falloff; the strategic launch keeps its big one
+            if (strategic) FlashLight(from, 2f);
+            else FlashLight(from - dir * .08f, .9f + scale * .5f, .35f + scale * .25f, .05f);
             Blast?.Invoke(from, strategic ? 1.5f : .3f);
             Emit(from, float3.zero, .16f * scale, .7f * scale, .12f, new float3(1f, .95f, .8f), new float3(1f, .55f, .2f), 1f, true, 3f);
             // exhaust: smoke billowing back along the ground (a silo vents it all round)
