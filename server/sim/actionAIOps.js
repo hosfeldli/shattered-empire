@@ -24,7 +24,8 @@ import * as engineersApi from './actionEngineers.js';
 import { distance, tileAt, wrapX } from './actionNavigation.js';
 import { GROUND_PACE, moveGroup as orderGroup } from './actionOrders.js';
 import { battleForce } from './actionAITactics.js';   // round 3: strength with armour and posture (used at run time only)
-import { ADAPT, styleOf } from './actionAIAdaptive.js';   // R20: the match style (raiders, artillery preparation)
+import { ADAPT, styleOf } from './actionAIAdaptive.js';
+import { followUps, logWave } from './actionAIWaves.js';   // 2026-12-19: late-game waves   // R20: the match style (raiders, artillery preparation)
 
 const { advanceBase, construct, demolish, facilitiesAt, headquarters, openSlots } = basesApi;
 
@@ -684,7 +685,9 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
     note(game, p, 'No ground route to the objective.');
   }
   const byId = new Map(pool.map((u) => [u.id, u]));
-  const unitsOf = (f) => f.ids.map((id) => byId.get(id)).filter(Boolean);
+  // 2026-12-19 (actionAIWaves.followUps): reinforcements of a late operation still gathering for the next wave are held
+  let held = null;
+  const unitsOf = (f) => { const list = f.ids.map((id) => byId.get(id)).filter(Boolean); return held?.size ? list.filter((u) => !held.has(u.id)) : list; };
   const assault = op.forces.filter((f) => f.role === 'main' || f.role === 'flank');
   // a Final Assault (clear superiority, finishing a rival) throws everything in: the home reserve and the raiders join the
   // main thrust, and new units are no longer held back for them
@@ -731,6 +734,9 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
     return;
   }
   // ---- R10: a late operation crosses the map as one body and fights its way through (approachMarch)
+  // ---- 2026-12-19: waves. The operation's first wave is logged; late, its reinforcements go forward in packets
+  if (!op.logged) { op.logged = true; logWave(game, p, assault.reduce((n, f) => n + f.ids.length, 0), p.state === 'Final Assault' ? 'final' : 'main'); }
+  if (!strike && lateOperation(game, p)) held = followUps(game, civ, p, op, assault, unitsOf, target, lerp(game, home, target, .38), moveGroup);
   if (!strike && lateOperation(game, p) && approachMarch(game, civ, p, assault, unitsOf, enemy, home, target)) return;
   // ---- muster: every assault force gathers at its own rally point
   if (!op.launched) {

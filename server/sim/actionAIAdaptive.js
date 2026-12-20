@@ -34,6 +34,7 @@
 import { ADAPTIVE, aiLevel } from './constants.js';
 import { ACTION_UNITS } from './actionDefinitions.js';
 import { distance } from './actionNavigation.js';
+import { WAVES, tempo, teamPushing } from './actionAIWaves.js';   // 2026-12-19: late-game waves and team offensives
 
 export const ADAPT = {
   every: 20,        // s between strength evaluations
@@ -44,12 +45,12 @@ export const ADAPT = {
   fade: [1500, 2100],   // s: the ease fades out over this window (25 -> 35 min), so matches still end
   // s: the closing bars (actionAI: superiority, a 30-strong army, parity, any 16-strong army) and the time after which
   // the beats no longer hold an attack back
-  close: [1200, 1500, 1800, 2100], free: 2100,
+  close: [1200, 1500, 1800, 2100], free: 1800,   // 2026-12-19 late-game tempo: free 2100 -> 1800 (minute 30)
 };
 // the defender's advantage (updateStanding): structures take x shield damage, field defences cost x shield under attack
 // fade: s, the window over which the advantage fades out late in a match (R10 verify: a beaten side kept it for good, and
 // with it the last bases of a 4v4 held out for 15-30 minutes)
-export const SHIELD = { from: 1.2, full: 2.4, min: .72, siege: 60, fade: [2100, 2700] };
+export const SHIELD = { from: 1.2, full: 2.4, min: .72, siege: 60, fade: [1800, 2400] };   // 2026-12-19: fade [2100, 2700] -> [1800, 2400]
 
 /**
  * Match styles. opening: earliest push (s); push: army needed for a push, as a share of the army floor; probes per
@@ -193,7 +194,8 @@ export function adaptStep(game, civ, p, owned, floor) {
     if (end.to === 'Consolidating') {
       a.won++;
       a.hold = end.target;
-      setBeat(game, p, a, 'consolidate', game.time + st.consolidate, 'Consolidating the new front: digging in.');
+      // late (actionAIWaves.tempo): a shorter hold, so the next wave follows before the defender recovers
+      setBeat(game, p, a, 'consolidate', game.time + st.consolidate * (1 - .5 * tempo(game)), 'Consolidating the new front: digging in.');
       return a;
     }
     if (end.to !== 'Defending') {
@@ -208,8 +210,13 @@ export function adaptStep(game, civ, p, owned, floor) {
   else if (a.beat === 'build') {
     const ready = game.time >= opening(game, civ, st) && owned.length >= pushSize(game, civ, floor);
     const probeDue = a.probes < st.probes * (a.pushes + 1) && game.time >= opening(game, civ, st) - 150 && owned.length >= Math.max(10, pushSize(game, civ, floor) * .6);
-    if (probeDue && !p.probe) setBeat(game, p, a, 'probe', game.time + 75, 'Probing the enemy lines.');
+    // late (actionAIWaves): a teammate's push that just started is joined by an AI with most of a push ready
+    const joining = !ready && game.time >= opening(game, civ, st) && owned.length >= pushSize(game, civ, floor) * WAVES.ready && teamPushing(game, civ);
+    if (probeDue && !p.probe && !joining) setBeat(game, p, a, 'probe', game.time + 75, 'Probing the enemy lines.');
     else if (ready) { a.pushes++; setBeat(game, p, a, 'push', 0, 'Massing for a combined-arms push.'); }
+    else if (joining) { a.pushes++; setBeat(game, p, a, 'push', 0, `Joining ${joining.name}'s offensive.`); }
+  } else if (a.beat === 'breather' && game.time >= a.beatAt + 20 && owned.length >= pushSize(game, civ, floor) * WAVES.ready && teamPushing(game, civ)) {
+    a.pushes++; setBeat(game, p, a, 'push', 0, 'Cutting the breather short to join the team offensive.');
   } else if (a.beat === 'probe' && !p.probe && game.time >= a.beatAt + 4) setBeat(game, p, a, 'build', 0, '');
   return a;
 }
@@ -219,7 +226,7 @@ export function opening(game, civ, st = styleOf(civ)) { return st.opening; }
 
 function breather(game, civ, a, st) {
   const [lo, hi] = st.breather;
-  return (lo + (hash(Number(game.seed) || 0, civ.id * 31 + a.pushes) % 1000) / 1000 * (hi - lo)) * (1 + .8 * (a.ease || 0));
+  return (lo + (hash(Number(game.seed) || 0, civ.id * 31 + a.pushes) % 1000) / 1000 * (hi - lo)) * (1 + .8 * (a.ease || 0)) * (1 - .6 * tempo(game));   // late: shorter breathers between waves (actionAIWaves)
 }
 
 /** Whether the beat allows the AI to launch a new attack now (defence, counter-pushes and expansion are never held). */
