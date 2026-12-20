@@ -431,7 +431,7 @@ namespace SE.Runtime.Horde
                 {
                     PosYaw = new float4(b.P - new float3(0, .6f * M * grow, 0), b.Yaw),
                     Motion = new float4(M * grow, 5, b.Start, b.Seed),
-                    Events = new float4(1.6f, 1.4f, 0, 0),
+                    Events = new float4(1.6f, .6f, 0, 0),
                     Extra = new float4(b.Spin, b.Start, 1f, 0),
                 };
                 if (lod == 0) outs[0][c0++] = inst; else if (lod == 1) outs[1][c1++] = inst; else outs[2][c2++] = inst;
@@ -460,7 +460,7 @@ namespace SE.Runtime.Horde
                 {
                     PosYaw = new float4(b.P, b.Yaw),
                     Motion = new float4(s, b.Clip, b.Start, b.Seed),
-                    Events = new float4(b.Rate, 1.1f, b.Pitch, b.Roll),
+                    Events = new float4(b.Rate, .4f, b.Pitch, b.Roll),
                     Extra = new float4(0, 0, b.Agit, 0),
                 };
                 if (lod == 0) outs[0][c0++] = inst; else if (lod == 1) outs[1][c1++] = inst; else outs[2][c2++] = inst;
@@ -668,7 +668,7 @@ namespace SE.Runtime.Horde
                     {
                         PosYaw = new float4(w.X + ox, y, -(w.Z + oz), yaw),
                         Motion = new float4(scale, clip, start, r6 * 10f),
-                        Events = new float4(rate, burning ? 1.8f : scorched ? 1.4f : .9f + .3f * r2, pitch, roll),
+                        Events = new float4(rate, burning ? 1.3f : scorched ? .8f : (.28f + .14f * r2) * math.saturate(1.6f / w.Grow - .1f), pitch, roll),   // far (grown) bodies glow less: no orange speckle at wide zoom
                         Extra = new float4(0f, 0f, agit, 0f),   // z: the shudder (SE/MireCreature)
                     };
                     int o2 = w.Offset + s;

@@ -20,7 +20,7 @@ namespace SE.Runtime.Horde
     /// </summary>
     public sealed class MireSurface
     {
-        const int ChunkHex = 8, Verts = 97;
+        const int ChunkHex = 8, Verts = 81;
         const float HexX = 1.7320508f, RowZ = 1.5f;
         static readonly float ChunkX = ChunkHex * HexX, ChunkZ = ChunkHex * RowZ;
         Material material;

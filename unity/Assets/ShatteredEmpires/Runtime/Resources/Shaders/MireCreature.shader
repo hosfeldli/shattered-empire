@@ -117,8 +117,11 @@ Shader "SE/MireCreature"
             n = MC_Pose(n, pitch, roll, yaw);
             positionWS = h.posYaw.xyz + p * scale;
             normalWS = normalize(n + 1e-5);
-            glow = saturate(1 - vcolor.a) * h.events.y;
-            albedo = SRGBToLinear(saturate(vcolor.rgb));
+            // the model's ember mask covers its whole crackled back; only its hottest cores glow now (and the cracks' own
+            // orange paint is darkened), so a body reads dark chitin with ember eyes and seams, not an orange beetle
+            float mask = saturate(1 - vcolor.a);
+            glow = mask * mask * mask * h.events.y;
+            albedo = lerp(SRGBToLinear(saturate(vcolor.rgb)), float3(.03, .024, .022), mask * .8);
         }
 
         // the impostor silhouette at quad uv (x -1..1, y 0..1); facing = the creature's forward across the view (-1..1);
@@ -146,7 +149,7 @@ Shader "SE/MireCreature"
             float cover = max(max(step(body, 1), step(head, 1)), max(spines, legs));
             float2 e = uv - float2(fx * len * (.95 * side + .08), .58);
             glow = (step(abs(e.y), .025) * step(abs(abs(e.x) - .05 * (1 - side * .7)), .03)) * (head < 1 ? 1 : 0);
-            glow = max(glow, spines * step(.12, saw) * .7);   // ember between the spines (reads at a distance)
+            glow = max(glow, spines * step(.12, saw) * .3);   // ember between the spines (reads at a distance)
             n = normalize(float3(b.x * .8, b.y, .6));
             return cover;
         }
@@ -220,7 +223,7 @@ Shader "SE/MireCreature"
                 color += half3(.045h, .036h, .03h) * rim;
                 // ember: the eyes and the cracks smoulder and flicker
                 half flicker = .8h + .2h * (half)sin(_HordeTime * 7.0 + i.positionWS.x * 40.0 + i.positionWS.z * 31.0);
-                color += (half3)_Ember.rgb * glow * 3.2h * flicker;
+                color += (half3)_Ember.rgb * glow * 2.4h * flicker;
                 if (any(isnan(color)) || any(isinf(color))) color = albedo;
                 color = clamp(color, 0, 12.0h);
                 return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), 1);

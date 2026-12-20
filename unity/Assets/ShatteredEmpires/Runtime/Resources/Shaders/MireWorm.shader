@@ -126,30 +126,34 @@ Shader "SE/MireWorm"
                 // Cull Off (the procedural meshes' winding is not relied on): the normals are explicit and point outward
                 float T = _HordeTime;
                 // data.w: the segment index (-1 the maw's throat); a spire's is folded under -2 (its seams keep their glow)
-                bool tooth = i.data.y > .5, throat = i.data.w < -.5 && i.data.w > -1.5, spire = i.data.w <= -1.5;
+                // a tooth: vertex g exactly 0 (the spire model paints its tar in rgb at ~.04, which is no tooth)
+                bool tooth = i.data.y > .995, throat = i.data.w < -.5 && i.data.w > -1.5, spire = i.data.w <= -1.5;
                 float segIndex = spire ? -2 - i.data.w : i.data.w;
                 // the bodies of the hide (not on the teeth or the throat)
                 float eye = 0, rnd = 0;
                 float4 cp = MireCarpet(i.hide, T, .9, eye, rnd);       // (unconditional: it takes screen derivatives)
                 if (tooth || throat) { cp = float4(.45, 0, 0, 0); eye = 0; }
-                float body = smoothstep(.05, .45, cp.x);
+                float body = smoothstep(.08, .2, cp.x);
                 // the shells' slopes: round the body and along it (the hide's v runs from the head to the tail)
                 n = normalize(n + (half3)(-(float3)i.around * cp.y + (float3)i.fwd * cp.z) * .55h);
                 half3 shell = (half3)_Base.rgb * (half)(.7 + .6 * rnd);
                 half3 albedo = lerp((half3)_Crevice.rgb, shell, (half)body);
-                albedo = lerp((half3)(_Base.rgb * .55 + _Crevice.rgb * .45), albedo, (half)cp.w);
+                // too far for single bodies (a spire's hide, the worm from afar): a crusty mottle of clumps and crevices, not a
+                // smooth grey sheen
+                half mottle = (half)(.45 + 1.1 * MireFbm(i.hide * .35 + float2(0, T * .05)));
+                albedo = lerp((half3)(_Base.rgb * .55 + _Crevice.rgb * .45) * mottle, albedo, (half)cp.w);
                 if (tooth) albedo = half3(.16h, .13h, .1h);   // a dull bone-dark tooth
                 half ao = (half)lerp(.45, 1.0, body);
                 half3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));
                 half3 color = SE_Shade(albedo, i.positionWS, n, 0) * (tooth ? 1.0h : ao);
                 Light sun = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
-                color += SE_Specular(n, viewDir, sun, (half)_Gloss, sun.shadowAttenuation) * (half)(tooth ? .5 : .35 * body);
+                color += SE_Specular(n, viewDir, sun, (half)_Gloss, sun.shadowAttenuation) * (half)(tooth ? .5 : .35 * body * cp.w);
                 half rim = pow(1.0h - saturate(dot(n, viewDir)), 3.0h);
                 color += half3(.045h, .036h, .03h) * rim;
                 // ember: the eyes of the bodies, the seams smouldering in the crevices (a pulse running tail to maw), the throat
                 float pulse = .55 + .45 * sin(T * 4.5 + segIndex * .9);
                 float deep = pow(saturate(1 - cp.x * 1.8), 2);
-                float seam = i.data.x * pulse * (throat ? 2.2 : spire ? 1.3 : deep * .6) * (1 - .6 * i.data.z);
+                float seam = i.data.x * pulse * (throat ? 2.2 : spire ? .8 : deep * .12) * (1 - .6 * i.data.z);
                 float ember = seam * _BandStrength + eye * 1.6 * (1 - i.data.z * .5);
                 color += (half3)_Ember.rgb * (half)ember;
                 if (any(isnan(color)) || any(isinf(color))) color = albedo;

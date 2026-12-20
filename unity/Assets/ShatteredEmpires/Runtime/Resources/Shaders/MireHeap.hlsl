@@ -138,16 +138,21 @@ float4 MireCarpetLayer(float2 p, float size, float t, float agit, float seed, ou
         float2 ctr = c + .5 + (h - .5) * .45 + dir * (cr - .5) * .4 + jit;
         float2 d = q - ctr;
         float2 l = float2(dot(d, dir), dot(d, side));
-        float2 e = l / float2(.6, .3);
+        // each body its own size and build (broad beetles, narrow crawlers)
+        float2 ax = float2(.6, .3) * (.75 + .5 * h.x) * float2(1, .8 + .4 * frac(h.y * 7.3));
+        float2 e = l / ax;
         float r2 = dot(e, e);
         // the cell recycles: the body sinks under the others at the ends of its crawl
         float life = .55 + .45 * saturate(min(cr, 1 - cr) * 6);
         float shell = saturate(1 - r2);
         float hgt = sqrt(shell) * life;
-        float2 gl = shell > 1e-3 ? -e / float2(.6, .3) / sqrt(shell) * life : 0;
-        // a spine ridge, banded into plates
+        float2 gl = shell > 1e-3 ? -e / ax / sqrt(shell) * life : 0;
+        // hard-edged chitin: banded plates, the split between the wing cases down the back, the neck groove behind the head
         float plates = .85 + .15 * cos(l.x * 30);
-        hgt *= plates;
+        float split = saturate(1 - abs(l.y) / .03) * step(l.x, ax.x * .45);
+        float neck = saturate(1 - abs(l.x - ax.x * .5) / .035);
+        hgt *= plates * (1 - .4 * split) * (1 - .35 * neck);
+        hgt = hgt > 0 ? .12 + hgt * .88 : 0;   // a shell stands proud of the crevice (a hard edge, not a soft blob)
         // legs: three pairs off the flanks, stepping (alternate pairs)
         [unroll] for (int k = 0; k < 3; k++)
         {
@@ -162,7 +167,7 @@ float4 MireCarpetLayer(float2 p, float size, float t, float agit, float seed, ou
             best = hgt; bestR = h.y;
             float2 g = dir * gl.x + side * gl.y;      // back to q space
             bestG = g / size;
-            float2 ey = l - float2(.5, 0);
+            float2 ey = l - float2(ax.x * .83, 0);
             eye = h.x > .45 ? saturate(1 - (abs(abs(ey.y) - .08) + abs(ey.x)) / .045) * shell : 0;
         }
     }
@@ -176,12 +181,20 @@ float4 MireCarpet(float2 p, float t, float agit, out float glow, out float rnd)
     float2 fw = fwidth(p);
     float px = max(fw.x, fw.y) / 1.5;
     float keep = saturate(1.6 - px * 2.2);
+    glow = 0; rnd = .5;
+    // too far for a body a few pixels across: the average, and none of the cell work
+    [branch] if (keep < .02) return float4(.45, 0, 0, 0);
     float e0, e1;
     float4 a = MireCarpetLayer(p, 1.7, t, agit, 0, e0);
-    float4 b = MireCarpetLayer(p + 3.7, 1.3, t * 1.13, agit, 17.3, e1);
-    b.x = b.x * .95 + .08 * step(.01, b.x);          // the upper layer: shells over shells
-    float4 o = b.x > a.x ? b : a;
-    glow = (b.x > a.x ? e1 : e0) * keep;
+    float4 o = a; glow = e0;
+    // the upper layer of shells over shells, only near enough to tell apart
+    [branch] if (keep > .35)
+    {
+        float4 b = MireCarpetLayer(p + 3.7, 1.3, t * 1.13, agit, 17.3, e1);
+        b.x = b.x * .95 + .08 * step(.01, b.x);
+        if (b.x > a.x) { o = b; glow = e1; }
+    }
+    glow *= keep;
     rnd = o.w;
     return float4(lerp(.45, o.x, keep), o.yz * keep, keep);
 }

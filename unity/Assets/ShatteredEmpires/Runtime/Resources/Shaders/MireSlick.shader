@@ -44,18 +44,24 @@ Shader "SE/MireSlick"
 
         struct SlickOut { float3 positionWS; float3 normalWS; float2 map; float fused; float mass; float pile; };
 
-        SlickOut MireVertex(float3 positionWS)
+        // normals: forward differences (3 heap evaluations, not 5) and only for the lit pass; the depth and shadow passes
+        // take the up vector (the shadow bias barely cares)
+        SlickOut MireVertex(float3 positionWS, bool normals)
         {
             SlickOut o;
             float t = _MireParams.z;
             float2 m = float2(positionWS.x, -positionWS.z);
             float fused; float3 f;
             float h = MireHeight(m, t, fused, f);
-            float e = .12, fu; float3 ff;
-            float hx = MireHeight(m + float2(e, 0), t, fu, ff) - MireHeight(m - float2(e, 0), t, fu, ff);
-            float hz = MireHeight(m + float2(0, e), t, fu, ff) - MireHeight(m - float2(0, e), t, fu, ff);
-            // map z is Unity -z: the Unity-space gradient along z flips sign
-            o.normalWS = normalize(float3(-hx / (2 * e), 1, hz / (2 * e)));
+            o.normalWS = float3(0, 1, 0);
+            if (normals && fused > .01)
+            {
+                float e = .12, fu; float3 ff;
+                float hx = MireHeight(m + float2(e, 0), t, fu, ff) - h;
+                float hz = MireHeight(m + float2(0, e), t, fu, ff) - h;
+                // map z is Unity -z: the Unity-space gradient along z flips sign
+                o.normalWS = normalize(float3(-hx / e, 1, hz / e));
+            }
             o.positionWS = positionWS + float3(0, h, 0);
             o.map = m; o.fused = fused; o.mass = f.x; o.pile = f.y;
             return o;
@@ -90,7 +96,7 @@ Shader "SE/MireSlick"
             {
                 Varyings o;
                 float3 wp = TransformObjectToWorld(v.positionOS);
-                SlickOut s = MireVertex(wp);
+                SlickOut s = MireVertex(wp, true);
                 o.positionWS = s.positionWS; o.normalWS = s.normalWS;
                 o.data = float4(s.map, s.fused, s.mass);
                 o.pile = s.pile;
@@ -113,9 +119,9 @@ Shader "SE/MireSlick"
                 float4 c = MireCarpet(m / MIRE_M, t, agit, eye, rnd);
                 half3 n = normalize((float3)i.normalWS);
                 // the shells' slopes on the heap's normal (map z is Unity -z)
-                float3 tn = float3(-c.y, 0, c.z) * .55;
+                float3 tn = float3(-c.y, 0, c.z) * .8;
                 n = normalize(n + (half3)tn);
-                float body = smoothstep(.05, .45, c.x);
+                float body = smoothstep(.08, .2, c.x);
                 // shells: dark chitin, each a little different; crevices: near black, matte
                 half3 shell = (half3)_Base.rgb * (half)(.7 + .6 * rnd);
                 half3 albedo = lerp((half3)_Crevice.rgb, shell, (half)body);
@@ -129,7 +135,7 @@ Shader "SE/MireSlick"
                 // ember: the eyes, and a faint smoulder deep in the crevices where the heap is compressed
                 float compress = saturate(i.data.w / max(1, _MireParams.w * 2.5)) + saturate(i.pile / 8.0);
                 float open = smoothstep(.55, .75, MireFbm(m * .7 + float2(-t * .012, t * .01)));
-                float smoulder = pow(saturate(1 - c.x * 1.6), 3) * open * saturate(compress) * .5 * c.w;
+                float smoulder = pow(saturate(1 - c.x * 2.2), 4) * open * saturate(compress) * .07 * c.w;
                 float pulse = .75 + .25 * sin(t * 2.1 + rnd * 17);
                 float ember = (eye * 1.6 + smoulder) * pulse;
                 color += (half3)_Ember.rgb * (half)(ember * _EmberStrength);
@@ -154,7 +160,7 @@ Shader "SE/MireSlick"
             Varyings vert(Attributes v)
             {
                 Varyings o;
-                SlickOut s = MireVertex(TransformObjectToWorld(v.positionOS));
+                SlickOut s = MireVertex(TransformObjectToWorld(v.positionOS), false);
                 o.positionCS = SE_ShadowPositionCS(s.positionWS, s.normalWS);
                 o.data = float3(s.map, s.fused);
                 return o;
@@ -177,7 +183,7 @@ Shader "SE/MireSlick"
             Varyings vert(Attributes v)
             {
                 Varyings o;
-                SlickOut s = MireVertex(TransformObjectToWorld(v.positionOS));
+                SlickOut s = MireVertex(TransformObjectToWorld(v.positionOS), false);
                 o.positionCS = TransformWorldToHClip(SlickPull(s.positionWS));
                 o.data = float3(s.map, s.fused);
                 return o;
