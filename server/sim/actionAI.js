@@ -540,7 +540,7 @@ function evacuateWounded(game, civ, own, home, p) {
  * probe where it ended) stood wherever they were left, a lone mortar or squad in the middle of the map. Every 15 s the
  * idle ones that are out of contact and alone rejoin the nearest base, where the next operation drafts them.
  */
-const STRAGGLE = { every: 15, quiet: 15, apart: 8, base: 12, most: 12 };
+const STRAGGLE = { every: 15, quiet: 15, apart: 8, base: 12, most: 12, edge: 3.5 };
 const NEAR_UNITS = [];
 function regroupStragglers(game, civ, p, owned, bases) {
   if (!bases.length || game.time < (p.regroupAt || 0)) return;
@@ -568,8 +568,82 @@ function regroupStragglers(game, civ, p, owned, bases) {
     const base = bases.reduce((a, b) => distance(b, u) < distance(a, u) ? b : a);
     (to.get(base) || to.set(base, []).get(base)).push(u);
   }
-  for (const [base, group] of to) moveGroup(game, group, base, { mode: 'assault' });
+  // AI follow-up pass: to the base's edge on their side (STRAGGLE.edge out), not into the headquarters' court, where
+  // vehicles parked nose-in against the walls
+  for (const [base, group] of to) {
+    const c = group.reduce((a, u) => ({ x: a.x + game.dx(base.x, u.x) / group.length, z: a.z + (u.z - base.z) / group.length }), { x: 0, z: 0 });
+    const far = Math.hypot(c.x, c.z), at = far > STRAGGLE.edge ? game.lerpPoint(base, { x: base.x + c.x, z: base.z + c.z }, STRAGGLE.edge / far) : base;
+    moveGroup(game, group, game.nav.nearest(at, ACTION_UNITS[group[0].type], 1.5) || base, { mode: 'assault' });
+  }
   p.regrouped = (p.regrouped || 0) + lone.length;
+}
+
+/**
+ * AI follow-up pass (2026-12-19): expansion troops march together. secureSite sends the three nearest capturers to the
+ * zone first and the escorts on their own timer, each from wherever it stood, and troopsFor tops the group up as units
+ * come out of the factories, so an expansion crossed the map as a string of single squads (the probe's largest source of
+ * isolated units: 968 of 1,954 episodes over 50 matches). Now the troops more than MARCH.far from the site first muster:
+ * where most of them already stand when that crowd is out in the field, else MARCH.lead out from the base nearest the
+ * site, on the side facing it; once MARCH.ready of them are there (or MARCH.wait has
+ * passed and some are), the mustered batch leaves as one group order (a convoy at its slowest member's pace) for a
+ * staging point just short of the zone. Units joining later muster and follow in batches of MARCH.batch. Only the troops already
+ * within MARCH.far of the site are handed to secureSite. A site close to home (under MARCH.home from the nearest base) is
+ * walked to directly, as before. While the batches muster and close in the plan's progress clock is kept, so the
+ * expansion does not time out on the walk; with nobody mustered after MARCH.give the old behaviour takes over.
+ */
+const MARCH = Object.freeze({ far: 11, home: 18, lead: 5, muster: 4, ready: .7, wait: 35, give: 90, reissue: 12, batch: 3, cluster: 6 });
+function marchTogether(game, civ, p, group, site, bases) {
+  const live = game.siteById.get(site.id) || site;
+  const ground = [], there = [];
+  for (const u of group) {
+    if (ACTION_UNITS[u.type].air || distance(u, live) <= MARCH.far || !canReach(game, u, live)) there.push(u);
+    else ground.push(u);
+  }
+  if (!ground.length || !bases.length) { if (!ground.length) p.march = null; return group; }
+  let m = p.march;
+  if (!m || m.site !== live.id || m.since !== p.since) {
+    const base = bases.reduce((a, b) => distance(b, live) < distance(a, live) ? b : a), far = distance(base, live);
+    if (far < MARCH.home) { p.march = { site: live.id, since: p.since, off: true }; return group; }
+    // where most of the troops already are: the member with the most others within MARCH.cluster, if that crowd stands
+    // away from every base (troops out in the field gather there); else the base's edge facing the site
+    let hub = null, best = 0;
+    for (const u of ground) {
+      let n = 0;
+      for (const v of ground) if (distance(u, v) <= MARCH.cluster) n++;
+      if (n > best || n === best && hub && distance(u, live) < distance(hub, live)) { best = n; hub = u; }
+    }
+    const field = hub && best >= Math.max(2, ground.length * .4) && distance(hub, live) > MARCH.far + 2 && !bases.some((b) => distance(b, hub) < MARCH.home);
+    const at = field ? hub : game.lerpPoint(base, live, MARCH.lead / far);
+    const spot = game.nav.nearest(at, ACTION_UNITS[(field ? hub : ground[0]).type], 1.5) || at;
+    const stage = game.lerpPoint(live, spot, Math.min(.5, (live.radius + 2.2) / Math.max(.1, distance(live, spot))));
+    m = p.march = { site: live.id, since: p.since, off: false, x: spot.x, z: spot.z, sx: stage.x, sz: stage.z, at: game.time, orderAt: -99, sent: [], best: 1e6, batches: 0 };
+  }
+  if (m.off || game.time - m.at > MARCH.give && !m.batches) return group;   // close to home, or the muster never formed
+  const muster = { x: m.x, z: m.z }, stage = { x: m.sx, z: m.sz };
+  const sent = new Set(m.sent), onWay = [], ready = [], coming = [];
+  for (const u of ground) (sent.has(u.id) ? onWay : distance(u, muster) <= MARCH.muster ? ready : coming).push(u);
+  // the batch on its way: members that stopped short (a fight, a block) are sent on together, the clock kept while it closes in
+  if (onWay.length) {
+    const nearest = Math.min(...onWay.map((u) => distance(u, live)));
+    if (nearest < m.best - .65) { m.best = nearest; p.progressAt = game.time; }
+    const idle = onWay.filter((u) => needsOrder(game, u, stage, 2.8) && !(u.target && game.time - (u.lastCombat ?? -99) < 3) && !(u.brokenUntil > game.time));
+    if (idle.length && game.time - (m.walkAt ?? -99) > MARCH.reissue) { if (!moveGroup(game, idle, stage, { mode: 'assault' }).deferred) m.walkAt = game.time; }
+  }
+  // the rest muster at the base's edge, facing the site
+  if (game.time - m.orderAt > MARCH.reissue) {
+    const fresh = coming.filter((u) => needsOrder(game, u, muster, 2.5) && !(u.brokenUntil > game.time));
+    if (fresh.length && !moveGroup(game, fresh, muster, { mode: 'assault' }).deferred) m.orderAt = game.time;
+  }
+  // the first batch leaves when most are there (or after MARCH.wait); a later one (reinforcements) once MARCH.batch are
+  // there, or a smaller one after twice the wait with nobody else coming
+  const first = !m.batches && (ready.length >= Math.ceil((ready.length + coming.length) * MARCH.ready) || game.time - m.at > MARCH.wait);
+  const later = m.batches && (ready.length >= MARCH.batch || !coming.length && game.time - m.at > MARCH.wait * 2);
+  if (ready.length && (first || later)) {
+    const r = moveGroup(game, ready, stage, { mode: 'assault' });
+    if (!r.deferred && !r.error) { m.sent = [...m.sent.filter((id) => game.units.has(id)), ...ready.map((u) => u.id)]; m.at = game.time; m.batches++; m.best = 1e6; }
+  }
+  if (!m.batches || coming.length || ready.length) p.progressAt = Math.max(p.progressAt, Math.min(game.time, m.at + MARCH.wait + 10));   // mustering is progress (bounded)
+  return there;
 }
 
 /**
@@ -1084,7 +1158,7 @@ function plan(game, civ) {
     // Expanding: hold the zone until it flips (R7: progress decays as soon as nobody stands in it). Vehicles cut off by
     // an unbridged river stay behind (infantry wade and take it); the engineers are ordered to bridge it meanwhile.
     if (cutOff(game, group, target).length) bridgeToward(game, civ, p, home, target, 'site:' + target.id);
-    const result = secureSite(game, civ, p, group, target, enemy);
+    const result = secureSite(game, civ, p, marchTogether(game, civ, p, group, target, bases), target, enemy);   // AI follow-up: batches march together
     if (result.holders && !result.contested && live(game, target)?.owner !== civ.id) p.progressAt = game.time;
     else if ((p.capture?.progressAt ?? 0) > p.progressAt) p.progressAt = p.capture.progressAt;
     p.failures = p.capture?.failures || 0;
@@ -1093,4 +1167,4 @@ function plan(game, civ) {
 }
 
 // behaviour pass (2026-12-19): internals the regression tests call directly (test/ai-behaviour-2026-12-19.test.js)
-export const _behaviour = { reservedIds, regroupStragglers, STRAGGLE };
+export const _behaviour = { reservedIds, regroupStragglers, STRAGGLE, marchTogether, MARCH };
