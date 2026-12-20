@@ -25,7 +25,7 @@ namespace SE.Runtime.App
     /// then quits. Every frame but base_grid is the game camera alone (no interface), rendered at the window size (at least
     /// 1600 wide), and an aircraft is re-aimed at its drawn position and altitude in the same frame it is rendered, so a
     /// jet stays in frame. -fb-only a,b,c limits the run to those groups (base, flamer, himars, warthog, jet, wildfire,
-    /// rivers, strategic, burnt, benchmire: the Mire heap and the Worm, HordeBench scenes, 2026-12-20), e.g. "-fb-only jet" to re-capture the Fighter Jet alone. tools/fb-shots.mjs runs it in
+    /// rivers, strategic, burnt, benchmire: the Mire heap and the Worm, HordeBench scenes, 2026-12-20; benchpile: the Mire piled against a building, a wall and trees), e.g. "-fb-only jet" to re-capture the Fighter Jet alone. tools/fb-shots.mjs runs it in
     /// one command (server, player, cleanup).
     /// </summary>
     public sealed partial class GameBootstrap
@@ -263,6 +263,89 @@ namespace SE.Runtime.App
                 yield return Until(18.5f + 15f); yield return Shot("worm_erupt_close");
                 Cam(wc, 8f, 10f, 34f); yield return Settle(.3f);
                 yield return Perf("worm + heap 20k", 5f);
+                HordeBenchStop();
+                rts.PitchOverride = -1f;
+            }
+
+            // 0b. the Mire piling against trees, walls and buildings (mirepile, 2026-12-20): the HordeBench heap at the same
+            // spot; a building, a wall and a stand of trees found inside it from the drawn city and terrain, each at battle
+            // and operational zoom, and the cost (FB-SHOTS perf, plus the obstacle field's own build). Run once more with
+            // --perf-off=mirepile for the same shots without the piling.
+            if (Want("benchpile"))
+            {
+                IEnumerator Perf(string name, float s)
+                {
+                    HordeBenchMeasure(s);
+                    while (hordeBench != null && (hordeBench.MeasureUntil >= 0f || hordeBench.Last == "measuring")) yield return null;
+                    Debug.Log("FB-SHOTS perf " + name + ": " + HordeBenchResult()
+                        + (mireObst != null ? $"; obstacle field: {mireObst.Obstacles} obstacles + {mireObst.Trees} trees, collect {mireObst.CollectMs:0.00} ms, {mireObst.Builds} builds" : "; obstacle field off"));
+                }
+                // the subjects, from what is drawn within 25 units of the staged field: a building, a wall (or sandbags, a
+                // fence) and the thickest stand of trees
+                // (the city composes the cells round the camera: look over the area first and let it finish)
+                Cam(field, 45f, 20f); yield return Settle(2f);
+                { float until = Time.realtimeSinceStartup + 20f; while (city != null && city.DirtyCount > 0 && Time.realtimeSinceStartup < until) yield return null; }
+                yield return Wait(1f);
+                var obsList = new System.Collections.Generic.List<SE.Runtime.Cities.MireObstacle>();
+                city?.CollectObstacles(field.x, field.z, 25f, obsList, 60000);
+                var trees = new Unity.Mathematics.float3[8192];
+                int nTrees = terrain != null ? terrain.TreePoints(field.x, field.z, 25f, trees) : 0;
+                Vector3? building = null, wall = null, grove = null; float bestB = 0f, bestW = 0f, bestT = 0f;
+                bool Dry(float x, float z) { int t = g.TileAt(x, z); var wm = session.World; return t >= 0 && !wm.IsSea(t) && !wm.IsLake(t) && !wm.IsRiver(t) && wm.IsSeen(t); }
+                foreach (var o in obsList)
+                {
+                    float dx = g.DxWrap(field.x, o.C.x), dz = o.C.y - field.z, d = Mathf.Sqrt(dx * dx + dz * dz);
+                    if (!Dry(o.C.x, o.C.y)) continue;
+                    float big = Mathf.Max(o.Hw, o.Hd), small = Mathf.Min(o.Hw, o.Hd);
+                    float sb = Mathf.Min(o.Height, .6f) * o.Hw * o.Hd / (1f + d * .05f);
+                    if (o.Height > .2f && small > .1f && sb > bestB) { bestB = sb; building = new Vector3(o.C.x, 0, o.C.y); }
+                    float sw = Mathf.Min(big, .4f) / Mathf.Max(.01f, small) / (1f + d * .05f);
+                    if (o.Height > .03f && o.Height < .2f && big > .03f && big >= small * 2f && sw > bestW) { bestW = sw; wall = new Vector3(o.C.x, 0, o.C.y); }
+                }
+                for (int i = 0; i < nTrees; i += 2)
+                {
+                    if (!Dry(trees[i].x, trees[i].y)) continue;
+                    int near = 0;
+                    for (int j = 0; j < nTrees; j += 2) { float ax = trees[i].x - trees[j].x, az = trees[i].y - trees[j].y; if (ax * ax + az * az < .5f) near++; }
+                    if (near > bestT) { bestT = near; grove = new Vector3(trees[i].x, 0, trees[i].y); }
+                }
+                Debug.Log($"FB-SHOTS pile subjects: {obsList.Count} obstacles, {nTrees} trees; building {building}, wall {wall}, trees {grove}");
+                // each subject in the mid-density ring of a 20,000-creature heap (its centre 2.4 units off, where a real wave
+                // stands at 200-400 a hex), at battle zoom from two sides and at operational zoom
+                IEnumerator Subject(Vector3? at, string name)
+                {
+                    if (at == null) { Debug.Log("FB-SHOTS pile: no " + name + " found"); yield break; }
+                    var p = at.Value;
+                    Cam(p + new Vector3(-2.4f, 0, .4f), 6f, 20f); yield return Settle(.5f);
+                    Debug.Log("FB-SHOTS " + HordeBenchStart(20000, 0f, "mire-heap"));
+                    yield return Wait(3f);
+                    Cam(p, 1.6f, 35f, 24f); yield return Settle(1.2f); yield return Shot("pile_" + name + "_battle");
+                    Cam(p, 2.6f, 215f, 34f); yield return Settle(1f); yield return Shot("pile_" + name + "_battle_b");
+                    Cam(p, 11f, 35f); yield return Settle(1.2f); yield return Shot("pile_" + name + "_op");
+                    if (mireObst != null && mireBodies != null)
+                    {
+                        var sb = new System.Text.StringBuilder();
+                        for (int k = 0; k < 5; k++)
+                        {
+                            var q = new Unity.Mathematics.float2(p.x + k * .04f, p.z);
+                            var ob = SE.Runtime.Horde.MireObstacles.Sample(mireObst.Cells, mireObst.Params, q, out float fade);
+                            sb.Append($" [{k}m: d {ob.x:0.0} h {ob.y:0.0} fade {fade:0.00} top {mireBodies.HeapTop(q.x, q.y, time) * 25f:0.0}]");
+                        }
+                        Debug.Log($"FB-SHOTS pile probe {name} (field N {mireObst.Params.N} at {mireObst.Params.Cx:0.0},{mireObst.Params.Cz:0.0}):{sb}");
+                    }
+                    HordeBenchStop();
+                }
+                yield return Subject(building, "building");
+                yield return Subject(wall, "wall");
+                yield return Subject(grove, "trees");
+                var pc = (building ?? wall ?? grove ?? field) + new Vector3(-2.4f, 0, .4f);
+                Cam(pc, 6f, 20f); yield return Settle(.5f);
+                Debug.Log("FB-SHOTS " + HordeBenchStart(20000, 0f, "mire-heap"));
+                yield return Wait(3f);
+                Cam(pc + new Vector3(2.4f, 0, -.4f), 6f, 20f); yield return Settle(.8f);
+                yield return Perf("pile heap 20k battle zoom", 6f);
+                Cam(pc, 14f, 20f); yield return Settle(.8f);
+                yield return Perf("pile heap 20k operational zoom", 6f);
                 HordeBenchStop();
                 rts.PitchOverride = -1f;
             }

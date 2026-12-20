@@ -72,6 +72,40 @@ namespace SE.Runtime.Rendering
             return mesh;
         }
 
+        // ------------------------------------------------------------------ footprints (mirepile, 2026-12-20)
+
+        /// <summary>Cells per side of a model's footprint grid (<see cref="TryFootprint"/>).</summary>
+        public const int FootprintGrid = 8;
+        static readonly Dictionary<Mesh, float[]> footprints = new Dictionary<Mesh, float[]>();
+
+        /// <summary>
+        /// A model's footprint, for the Mire to pile against what a staged model really stands on rather than its whole
+        /// bounding box (a camp's tents, not the square of ground round them): FootprintGrid x FootprintGrid cells over
+        /// the mesh bounds' x-z extent (x fastest), each the highest local y any triangle over it reaches (float.MinValue:
+        /// nothing). Recorded at decode, while the vertices are still readable; false for any other mesh.
+        /// </summary>
+        public static bool TryFootprint(Mesh mesh, out float[] tops) => footprints.TryGetValue(mesh, out tops);
+
+        static void Footprint(Mesh mesh, Vector3[] p, int[] index)
+        {
+            const int G = FootprintGrid;
+            var b = mesh.bounds;
+            float sx = G / Mathf.Max(1e-5f, b.size.x), sz = G / Mathf.Max(1e-5f, b.size.z);
+            var tops = new float[G * G];
+            for (int i = 0; i < tops.Length; i++) tops[i] = float.MinValue;
+            for (int t = 0; t < index.Length; t += 3)
+            {
+                Vector3 a = p[index[t]], c = p[index[t + 1]], d = p[index[t + 2]];
+                float top = Mathf.Max(a.y, Mathf.Max(c.y, d.y));
+                int x0 = Mathf.Clamp((int)((Mathf.Min(a.x, Mathf.Min(c.x, d.x)) - b.min.x) * sx), 0, G - 1);
+                int x1 = Mathf.Clamp((int)((Mathf.Max(a.x, Mathf.Max(c.x, d.x)) - b.min.x) * sx), 0, G - 1);
+                int z0 = Mathf.Clamp((int)((Mathf.Min(a.z, Mathf.Min(c.z, d.z)) - b.min.z) * sz), 0, G - 1);
+                int z1 = Mathf.Clamp((int)((Mathf.Max(a.z, Mathf.Max(c.z, d.z)) - b.min.z) * sz), 0, G - 1);
+                for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) if (top > tops[z * G + x]) tops[z * G + x] = top;
+            }
+            footprints[mesh] = tops;
+        }
+
         // ------------------------------------------------------------------ texture atlas (SEM2, 2026-12-12)
         //
         // Vertex colour cannot carry camouflage, panel lines, stencils or wear, so models may sample a shared texture
@@ -162,6 +196,7 @@ namespace SE.Runtime.Rendering
             mesh.SetUVs(0, uv); mesh.SetUVs(1, surfaces);
             mesh.SetTriangles(index, 0);
             mesh.RecalculateBounds();
+            Footprint(mesh, positions, index);
             mesh.UploadMeshData(true);
             return mesh;
         }
@@ -201,6 +236,7 @@ namespace SE.Runtime.Rendering
             mesh.SetUVs(0, uv); mesh.SetUVs(1, surfaces); mesh.SetUVs(2, uv2);
             mesh.SetTriangles(index, 0);
             mesh.RecalculateBounds();
+            Footprint(mesh, positions, index);
             mesh.UploadMeshData(true);
             if (any) atlasModels.Add(name);
             return mesh;

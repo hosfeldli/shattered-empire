@@ -71,6 +71,8 @@ namespace SE.Runtime.Horde
 
         /// <summary>The heap the bodies stand on (the CPU twin of the slick's height).</summary>
         public readonly MireHeap Heap = new MireHeap();
+        /// <summary>2026-12-20 (mirepile): what the heap banks against and the bodies climb (set by the bootstrap; null: nothing).</summary>
+        public MireObstacles Obstacles;
 
         // bodies other systems place this frame (the Worm's): drawn with the rest, then forgotten
         struct Clinger { public float3 P; public float Yaw, Pitch, Roll, Scale, Clip, Start, Rate, Seed, Agit; }
@@ -190,7 +192,8 @@ namespace SE.Runtime.Horde
         public float HeapTop(float x, float z, float time)
         {
             if (!Heap.Tiles.IsCreated) return 0f;
-            return MireHeap.Surface(Heap.Tiles, Heap.W, Heap.H, Heap.Wrap, Heap.Fuse, Heap.Cap, new float2(x, z), time, out _) * M;
+            if (!Heap.ObstCells.IsCreated) Heap.SetObstacles(Obstacles);
+            return MireHeap.Surface(Heap.Tiles, Heap.W, Heap.H, Heap.Wrap, Heap.Fuse, Heap.Cap, Heap.ObstCells, Heap.Obst, new float2(x, z), time, out _) * M;
         }
 
         /// <summary>
@@ -255,6 +258,7 @@ namespace SE.Runtime.Horde
             }
             Ensure(f.N);
             Heap.Update(f, time);
+            Heap.SetObstacles(Obstacles);
             if (geoRev != world.GeometryRevision) { geoRev = world.GeometryRevision; ForgetGround(); }
             Shader.SetGlobalFloat(HordeTimeId, time);
             for (int l = 0; l < 2; l++) batches[l].Shadows = Shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
@@ -319,7 +323,7 @@ namespace SE.Runtime.Horde
             var job = new BodyJob
             {
                 Work = work, Out0 = outs[0], Out1 = outs[1], Out2 = outs[2], Time = time, Fuse = f.Fuse, Cap = f.Cap,
-                Tiles = Heap.Tiles, W = Heap.W, H = Heap.H, Wrap = Heap.Wrap,
+                Tiles = Heap.Tiles, W = Heap.W, H = Heap.H, Wrap = Heap.Wrap, Obst = Heap.ObstCells, OP = Heap.Obst,
             };
             job.Schedule(workCount, 4).Complete();
             int c0 = Drawn0, c1 = Drawn1, c2 = DrawnImpostor;
@@ -504,6 +508,8 @@ namespace SE.Runtime.Horde
             [ReadOnly] public NativeArray<TileWork> Work;
             [NativeDisableParallelForRestriction] public NativeArray<HordeInstance> Out0, Out1, Out2;
             [ReadOnly] public NativeArray<float4> Tiles;    // MireHeap.Tiles
+            [ReadOnly] public NativeArray<float2> Obst;     // MireObstacles.Cells (OP.N = 0: none)
+            public MireObstParams OP;
             public int W, H;
             public bool Wrap;
             public float Time, Fuse, Cap;
@@ -532,7 +538,9 @@ namespace SE.Runtime.Horde
             }
 
             /// <summary>The heap's top at a map point (world units above the ground).</summary>
-            float Top(float2 m) => MireHeap.Surface(Tiles, W, H, Wrap, Fuse, Cap, m, Time, out _) * (1f / 25f);
+            float Top(float2 m) => MireHeap.Surface(Tiles, W, H, Wrap, Fuse, Cap, Obst, OP, m, Time, out _) * (1f / 25f);
+
+            float Dist(float2 m) => MireObstacles.Sample(Obst, OP, m, out _).x;
 
             public void Execute(int i)
             {
@@ -653,6 +661,45 @@ namespace SE.Runtime.Horde
                         y = ground + top - bodyH * .35f + layer * bodyH * .55f * (.8f + .4f * r9) + w.Lift;
                         // a hop now and then (scrambling over a neighbour)
                         y += math.max(0f, math.sin(Time * (6f + 5f * r6) + r4 * 6.2832f) - .6f) * bodyH * .9f * agit;
+                        // 2026-12-20 (mirepile): at a tree, wall or building the heap banks up (Top) and the bodies press against
+                        // it without passing through; near one, a share (more where it is denser) climb it, nose up, clinging
+                        // to its face, crawling up to near its top and dropping back into the drift
+                        if (OP.N > 0)
+                        {
+                            float2 ob = MireObstacles.Sample(Obst, OP, m, out float ofade);
+                            float clear = .45f + bodyH * 25f * .45f;              // metres from the face to the body's middle
+                            if (ofade > 0f && ob.x < 4f)
+                            {
+                                const float oe = .04f;                            // a metre, in world units
+                                float2 og = new float2(Dist(m + new float2(oe, 0f)) - Dist(m - new float2(oe, 0f)), Dist(m + new float2(0f, oe)) - Dist(m - new float2(0f, oe)));
+                                float ogl = math.length(og);
+                                if (ogl > 1e-4f)
+                                {
+                                    float2 outward = og / ogl;
+                                    float share = (.25f + .45f * dens) * ofade;
+                                    if (ob.y > .8f && ob.x < 2.6f && R(id, 10) < share)
+                                    {
+                                        float2 toWall = -outward;
+                                        float push = (ob.x - clear) / 25f;
+                                        ox += toWall.x * push; oz += toWall.y * push;
+                                        float hMax = math.min(ob.y * .92f, 3f + 10f * dens);
+                                        float u = math.frac(Time * (.07f + .09f * r6) * (.7f + agit) + r4 * 3.7f);
+                                        float hc = math.lerp(top * 25f, math.max(top * 25f, hMax), u);
+                                        y = ground + hc / 25f + w.Lift;
+                                        yaw = math.atan2(toWall.x, -toWall.y) + (r5 - .5f) * .6f + jerk * .4f;
+                                        pitch = 1.3f + (r7 - .5f) * .35f + jerk * .2f;
+                                        roll = (r9 - .5f) * .6f;
+                                        clip = 2; start = 0f; rate = 2.2f + 1.3f * agit + .4f * r6;
+                                        scaleK = math.saturate(math.min(u * 10f, (1f - u) * 8f)) * math.max(scaleK, .6f);
+                                    }
+                                    else if (ob.x < clear)
+                                    {
+                                        float push = (clear - ob.x) / 25f;
+                                        ox += outward.x * push; oz += outward.y * push;
+                                    }
+                                }
+                            }
+                        }
                         scale *= scaleK;
                     }
                     else

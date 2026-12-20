@@ -25,6 +25,7 @@ namespace SE.Runtime.App
         MireSurface mireSurface;
         MireBodies mireBodies;
         MireWorms mireWorms;                      // the Worm (boss waves of the Mire; mireWorm.js)
+        MireObstacles mireObst;                   // what the Mire piles against (trees, walls, buildings; mirepile 2026-12-20)
         MireSpires mireSpires;                    // Spore Spires (the Mire's anti-air; mireSpires.js)
         bool spireWarned;                         // the first spire of a match is announced
         System.Action<float3, float> wormMoundFx;   // cached: no per-frame delegate
@@ -152,6 +153,13 @@ namespace SE.Runtime.App
                 mireBodies.Budget1 = low ? 8000 : preset == "medium" ? 14000 : 20000;
             }
             f.SetGlobals(time);
+            // the obstacle field round the focus (rebuilt only when the city or the trees change, or the view moves far)
+            if (!SE.Runtime.PerfFlags.OffMirePile)
+            {
+                mireObst ??= new MireObstacles();
+                mireObst.Update(world, city, terrain, rts.Focus, time);
+            }
+            mireBodies.Obstacles = mireObst;
             mireSurface.Update(f, world, rts.Cam, camX);
             // the worms: phases and points from the horde block, the motion drawn here (MireWorms); first, so the bodies
             // clinging to them (2026-12-20) go out with this frame's creatures
@@ -581,7 +589,7 @@ namespace SE.Runtime.App
         void DisposeHorde()
         {
             if (hordeNet != null) hordeNet.Message -= HordeMessage;
-            mireSurface?.Dispose(); mireBodies?.Dispose(); mireWorms?.Dispose(); mireSpires?.Dispose(); mireSurface = null; mireBodies = null; mireWorms = null; mireSpires = null;
+            mireSurface?.Dispose(); mireBodies?.Dispose(); mireWorms?.Dispose(); mireSpires?.Dispose(); mireObst?.Dispose(); mireSurface = null; mireBodies = null; mireWorms = null; mireSpires = null; mireObst = null;
             hordeRenderer?.Dispose(); hordeHud?.Dispose(); hordeAudio?.Dispose(); hordeTelegraphs?.Dispose();
             hordeMinimap?.Attach(null, false);
         }

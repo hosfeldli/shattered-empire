@@ -98,6 +98,46 @@ float MireFused(float3 f, float2 m, float t)
     return saturate((f.x + edge - fuse * .8) / (fuse * .9)) * (1 - f.z);
 }
 
+// ------------------------------------------------------------------ obstacles (mirepile, 2026-12-20)
+// MireObstacles.cs: a signed distance field of what stands in the Mire (trees, walls, buildings) round the camera's
+// focus: per cell (distance m, negative inside; the obstacle's height m), RGFloat, point-loaded and blended here exactly
+// as MireObstacles.Sample does. _MireObstRect = (centre map x, centre map z, cell size, cells a side; 0 = none).
+TEXTURE2D(_MireObst);
+float4 _MireObstRect;
+
+float2 MireObstSample(float2 m, out float fade)
+{
+    fade = 0;
+    float n = _MireObstRect.w;
+    if (n < 1) return float2(99, 0);
+    float dx = m.x - _MireObstRect.x;
+    if (_MireGrid.w > .5) dx -= _MireGrid.z * round(dx / _MireGrid.z);
+    float u = dx / _MireObstRect.z + n * .5 - .5, v = (m.y - _MireObstRect.y) / _MireObstRect.z + n * .5 - .5;
+    float edge = min(min(u, v), min(n - 1 - u, n - 1 - v));
+    fade = saturate(edge / (n * .06));
+    if (fade <= 0) return float2(99, 0);
+    int iu = (int)floor(u), iv = (int)floor(v);
+    float fu = u - iu, fv = v - iv;
+    int N1 = (int)n - 1;
+    int iu1 = min(iu + 1, N1), iv1 = min(iv + 1, N1);
+    iu = max(iu, 0); iv = max(iv, 0);
+    float2 a = LOAD_TEXTURE2D_LOD(_MireObst, int2(iu, iv), 0).rg, b = LOAD_TEXTURE2D_LOD(_MireObst, int2(iu1, iv), 0).rg;
+    float2 c = LOAD_TEXTURE2D_LOD(_MireObst, int2(iu, iv1), 0).rg, d = LOAD_TEXTURE2D_LOD(_MireObst, int2(iu1, iv1), 0).rg;
+    return lerp(lerp(a, b, fu), lerp(c, d, fu), fv);
+}
+
+/// the drift against an obstacle, metres (MireHeap.cs Bank): the surface rises toward it by 1.5-5.5 m (denser: more,
+/// reaching further out) but never past 70 % of its height; deeper than a metre inside a footprint the heap sinks to a
+/// 0.3 m skin, so a building taller than the heap stands out of the drift instead of under a slab
+float MireBank(float2 ob, float fade, float dens, float fusedSmooth, float heap)
+{
+    float reach = 4 + 5 * dens;
+    float k = saturate(1 - max(ob.x, 0) / reach);
+    float hgt = min(max(0, ob.y * .7 - heap), 1.5 + 4 * dens);
+    float sink = smoothstep(1, 3, -ob.x) * fade * saturate((ob.y - heap) / 3);
+    return hgt * k * k * (3 - 2 * k) * fade * fusedSmooth * (1 - sink) - max(0, heap - .3) * sink;
+}
+
 // the heap's height above the ground at a map position (world units) and how fused it is
 float MireHeight(float2 m, float t, out float fused, out float3 f)
 {
@@ -107,9 +147,18 @@ float MireHeight(float2 m, float t, out float fused, out float3 f)
     float dens = saturate(f.x / max(1, _MireParams.w * 2));
     // the mass churns: quicker and deeper where it is thick (bodies shoving over each other)
     float heave = (MireNoise(m * 2.3 + float2(t * .8, t * .55)) - .5) * (.25 + .7 * dens) * fused;
+    float smooth = smoothstep(0, .35, fused);
     // never below the ground (a vertex sunk under it dragged whole triangles of the fused surface under the terrain);
     // unfused ground is clipped in the fragment instead, and a fused one rides half a metre up
-    return (H * smoothstep(0, .35, fused) + .35 * fused + heave) * MIRE_M + .5 * MIRE_M * saturate(fused * 3);
+    float heap = H * smooth + .35 * fused + heave + .5 * saturate(fused * 3);
+    // banked up against trees, walls and buildings (a drift)
+    if (fused > 0)
+    {
+        float ofade;
+        float2 ob = MireObstSample(m, ofade);
+        heap += MireBank(ob, ofade, dens, smooth, heap);
+    }
+    return heap * MIRE_M;
 }
 
 // ------------------------------------------------------------------ the body carpet

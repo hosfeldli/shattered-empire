@@ -134,13 +134,114 @@ After:
 
 ## Open issues
 
-- Contact detail where buildings and trees meet the Mire: the heap butts against them, but nothing climbs or piles up
-  against walls and trunks. MireBodies has no structure data yet.
+- Contact detail at buildings and trees: addressed in the mirepile round below.
 - The white blotch by the outposts (shots2 `4a`) did not appear in any of these captures, so it is not confirmed fixed.
-- The maw still has a dark ring rim under its lip of bodies. The spire's seams are still big orange patches, because
-  they come from the model's own glow paint.
+- The maw still has a dark ring rim under its lip of bodies. The spire seams were addressed in the mirepile round below.
 - In the operational wide shots of the shots2 `fbmire` staging, the tide is sometimes not on screen at capture time.
   This is a timing problem in the staging, not a rendering one.
+
+## Round 2: mirepile, the Mire piles against trees, buildings and walls (2026-12-20)
+
+The user asked: "make the mire pile around trees and buildings and walls".
+
+### What changed
+
+- **One obstacle field, shared by the shader and the CPU.** `Runtime/Horde/MireObstacles.cs` is new.
+  - It is a 512² signed-distance field of 1.5 m cells, about 770 m across, centred on the camera focus.
+  - Each cell holds the distance to the nearest obstacle (negative inside one) and that obstacle's height.
+  - A Burst job builds it: the obstacles are rasterised, then the distances spread outward from them and inward from
+    the free ground.
+  - It is uploaded as an RGFloat texture, `_MireObst`, with `_MireObstRect` describing its window.
+  - It is rebuilt only when the drawn city's signature or the terrain's tree version changes (at most once a second),
+    or when the focus moves 20 % of the window (at most four builds a second).
+  - SE/MireSlick (`MireHeap.hlsl` MireObstSample/MireBank) and `MireHeap.cs` (Sample/Bank) read it with the same
+    bilinear filter and edge fade, so the drawn surface and the creatures stand on the same drift.
+- **What counts as an obstacle.** `Cities/CityRenderer.MireObstacles.cs` is new.
+  - Every composed city cell's instances and the patch overlay are read back from their batches. That covers
+    buildings, staged base models, walls, fences, sandbags, ruins and street trees.
+  - A street tree counts only as its trunk.
+  - Left out: roofs and anything not on the ground, glass, asphalt, wires, vehicles, lamps, ships, cranes and bridges.
+    Anything lower than 0.75 m is also left out, so pads and kerbs are simply buried.
+  - Staged models now use their real mesh. The cell batch only holds a placeholder box, and taking its bounds was
+    what dug the square pits in the p4/p5 shots.
+  - Staged models wider than about 6 m are split into their footprint. At decode time, `ModelLibrary.TryFootprint`
+    records an 8×8 grid of the highest point over each cell. A camp's tents and a fort's walls pile, but the open ground
+    between them does not.
+  - Terrain trees come from `TerrainRenderer.TreePoints` (only chunks already built), as 6 m trunks.
+- **The drift itself** (`MireHeap.Bank` / `MireBank`).
+  - Against an obstacle the heap rises by up to 1.5 m where the Mire is thin and 5.5 m where it is densest.
+  - The rise reaches 4–9 m out from the obstacle and eases in smoothly.
+  - It never goes past 70 % of the obstacle's height. A tree or hut already lower than the heap is simply engulfed.
+  - From more than a metre inside a footprint, the heap sinks to a 0.3 m skin (and is gone by 3 m in), but only when
+    the structure is taller than the heap there. A tall building therefore stands up out of a drift banked round its
+    walls instead of under a slab.
+- **Climbers** (`MireBodies` BodyJob).
+  - Near an obstacle taller than 0.8 m, within 2.6 m of it, a share of bodies climbs it: 25 % plus up to 45 % more
+    where the Mire is dense.
+  - A climber is pushed to the face, turned to the wall, pitched up, and climbs from the heap top to as high as 92 % of
+    the obstacle (at most 3–13 m, by density) on its own cycle, fading in and out at the ends of the cycle.
+  - The other bodies are pushed out of the obstacle along the distance gradient, so they no longer clip through walls.
+- **Spore Spire seams.** The cause was in the shader, not the model.
+  - The spire's hide coordinates assumed a unit-radius mesh, like the Worm's segments. The spire is a slim column,
+    so its hide ran about 10 times too fast round it.
+  - As a result, the ember-crack noise aliased into flat orange patches, and its body carpet into vertical streaks.
+  - The hide now uses the spire's own radius (`MireWorm.shader`). The glow paint shows as thin branching ember cracks
+    over a body-textured column.
+- **A/B switch:** `-perf-off mirepile`; fb-shots `--perf-off=mirepile`.
+- **New capture group:** `benchpile` (`--only=benchpile`).
+  - It places a 20k HordeBench heap at the focus and finds a building, a wall and the densest grove in the drawn city.
+  - For each it shoots battle zoom from two sides and an operational view.
+  - It logs a probe of the field and the heap top, then measures performance at both zooms.
+
+### Performance (benchpile, 20k-body heap, 1920×1080, p7 build back to back, machine quiet)
+
+| | GPU battle | GPU op | Mire CPU battle | Mire CPU op |
+|---|---|---|---|---|
+| piling off (`-perf-off mirepile`) | 7.04 ms | 10.15 ms | 0.43 ms | 0.64 ms |
+| piling on | 7.01 ms | 10.10 ms | 0.53 ms | 0.77 ms |
+
+- GPU cost is within noise: each slick vertex takes four extra texture loads.
+- Mire CPU rises by about 0.1 ms a frame. That is the extra field samples in the body job, plus the amortised builds.
+- Collecting obstacles costs about 1.0–1.3 ms on the main thread, only on a frame that rebuilds the field. That
+  happened 14–18 times in the whole benchmark, mostly while the camera flew between subjects.
+- The field held about 250–380 city obstacles and 1,100–2,200 terrain trees.
+- Earlier runs (p3–p6) gave GPU numbers between 11 and 37 ms in both modes, because other agents were loading the
+  machine. They are not comparable.
+
+### Screenshots (before = `pile7_off`, after = `pile7_on`, same build)
+
+- `D:/Projects/se_scratch/shots/mirevol/pile7_off/pile_building_battle.png` and
+  `D:/Projects/se_scratch/shots/mirevol/pile7_on/pile_building_battle.png`: a house in a ruined town.
+  - Before: the heap covers its lower half evenly.
+  - After: its front wall and roof stand clear, with the Mire banked against them and bodies climbing the roof.
+- `D:/Projects/se_scratch/shots/mirevol/pile7_off/pile_wall_battle.png` and
+  `D:/Projects/se_scratch/shots/mirevol/pile7_on/pile_wall_battle.png`: the outpost's hex wall.
+  - After: a ridge of bodies runs up to the wall top.
+  - The wall sits at the top edge of the frame, which is a framing weakness of the capture.
+- `D:/Projects/se_scratch/shots/mirevol/pile7_on/pile_building_op.png` (operational view): the town's houses stand
+  up out of the heap with drifts round them.
+- `D:/Projects/se_scratch/shots/mirevol/pile7_on/pile_trees_battle.png` and `_battle_b.png`: trees.
+  - Honestly, the difference is hard to see. The canopies hide the trunks, and where the heap is about 10 m deep it is
+    already taller than the trees, so they are engulfed rather than banked.
+- `D:/Projects/se_scratch/shots/mirevol/p8_spire/mire_glob_5.png`: in the shots2 staging, the Mire piled up against the
+  village houses and walled round the fort.
+- `D:/Projects/se_scratch/shots/mirevol/p8_spire/mire_spire_0.png` and `mire_spire_2.png`: the Spore Spire with thin
+  ember cracks.
+  - Before: `D:/Projects/se_scratch/shots/mirevol/p7_spire/mire_spire_0.png`, with flat orange patches.
+- Intermediate rounds, kept for comparison:
+  - `pile4_on`/`pile5_on` show the square pits that the placeholder-box bounds dug round tents.
+  - `pile3_on` shows a whole outpost buried under a slab, from the first bank formula.
+
+### Open issues
+
+- **White blotch.** I looked again at the outposts in the `fbmire` staging (`p8_spire/mire_glob_*`, 20 shots). It did
+  not appear, so it is still neither reproduced nor confirmed fixed.
+- **Coarse drift.** The heap mesh has about 4 m between vertices, so a drift against a thin wall is a broad ramp, not a
+  sharp lip. Where the heap sinks inside a tall building, the edge of the pit can show as a steep cliff of bodies.
+- **Trees.** Terrain trees are all assumed to be 6 m tall, and a tree counts only after its terrain chunk has been built.
+- **Distant spires.** At a distance (LOD1) the spire's mouth cap and lowest collar still glow solid orange. Near the
+  axis, the hide coordinates collapse.
+- **Obstacle cache.** Footprints are cached per decoded mesh and kept for the whole session, at 256 bytes a model.
 
 ## Release notes
 
@@ -151,3 +252,6 @@ After:
 - The Worm is now a flowing mass of the swarm. Hundreds of creatures stream over it from tail to head and fall off as it leaps. Its mound boils with bodies and a ring of them seethes round its maw.
 - The Worm no longer splits into a stack of discs when it rises steeply.
 - Spore Spires are now the Mire's dark chitin with ember seams, instead of olive grey.
+- The Mire now piles up against buildings, walls, fences, sandbags and trees like a drift, deeper where the swarm is dense. Tall buildings stand up out of the heap with bodies banked round their walls.
+- Creatures of the Mire now climb walls, roofs and tree trunks and cling to them, more where the swarm is dense, and no longer clip through walls.
+- Spore Spire seams are now thin branching ember cracks over a column of bodies, instead of flat orange patches and streaks.
