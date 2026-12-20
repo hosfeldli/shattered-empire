@@ -76,8 +76,8 @@ namespace SE.Runtime.Effects
         {
             var rear = from - axis * .19f;   // the back of the pod (its tubes are ~.17 long)
             float ground = GroundAt != null ? GroundAt(rear.x, rear.z) : rear.y - .1f;
-            FlashLight(from + axis * .02f, 1.5f, .42f, .1f);
-            FlashLight(rear, 1.1f, .34f, .14f);
+            FlashLight(from + axis * .02f, 1.5f, .42f, 0f, .1f);
+            FlashLight(rear, 1.1f, .34f, 0f, .14f);
             Blast?.Invoke(from, .15f);
             // the mouth: a brief white-hot puff ahead of the rocket
             Emit(from, axis * .2f, .03f, .05f, .09f, new float3(1f, .96f, .84f), new float3(1f, .62f, .26f), .9f, true, 3f);

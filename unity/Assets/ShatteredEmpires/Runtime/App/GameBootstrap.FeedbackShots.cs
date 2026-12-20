@@ -25,7 +25,7 @@ namespace SE.Runtime.App
     /// then quits. Every frame but base_grid is the game camera alone (no interface), rendered at the window size (at least
     /// 1600 wide), and an aircraft is re-aimed at its drawn position and altitude in the same frame it is rendered, so a
     /// jet stays in frame. -fb-only a,b,c limits the run to those groups (base, flamer, himars, warthog, jet, wildfire,
-    /// rivers, strategic, burnt), e.g. "-fb-only jet" to re-capture the Fighter Jet alone. tools/fb-shots.mjs runs it in
+    /// rivers, strategic, burnt, benchmire: the Mire heap and the Worm, HordeBench scenes, 2026-12-20), e.g. "-fb-only jet" to re-capture the Fighter Jet alone. tools/fb-shots.mjs runs it in
     /// one command (server, player, cleanup).
     /// </summary>
     public sealed partial class GameBootstrap
@@ -69,6 +69,33 @@ namespace SE.Runtime.App
             return true;
         }
 
+        /// <summary>The Mire shots' centre: open, dry, seen land within 12 units of a point (the most of it in a 4-unit disc, the flattest).</summary>
+        Vector3 MireSpot(Vector3 near)
+        {
+            var w = session.World; var g = w.Grid;
+            Vector3 best = near; float bestScore = float.MinValue;
+            for (int iz = -4; iz <= 4; iz++)
+                for (int ix = -4; ix <= 4; ix++)
+                {
+                    var c = near + new Vector3(ix * 3f, 0, iz * 3f);
+                    if (c.z < 6f || c.z > g.H * 1.5f - 6f) continue;
+                    int land = 0, n = 0; float lo = float.MaxValue, hi = float.MinValue;
+                    for (int k = 0; k < 40; k++)
+                    {
+                        float a = k * 2.39996f, r = 4.5f * Mathf.Sqrt((k + .5f) / 40f);
+                        float x = c.x + Mathf.Cos(a) * r, z = c.z + Mathf.Sin(a) * r;
+                        int t = g.TileAt(x, z);
+                        n++;
+                        if (t < 0 || w.IsSea(t) || w.IsLake(t) || w.IsRiver(t) || w.IsUrban(t) || !w.IsSeen(t)) continue;
+                        land++;
+                        float y = w.GroundHeight(x, z); lo = Mathf.Min(lo, y); hi = Mathf.Max(hi, y);
+                    }
+                    float score = land / (float)n - (land > 0 ? (hi - lo) * .5f : 0f) - (ix * ix + iz * iz) * .002f;
+                    if (score > bestScore) { bestScore = score; best = c; }
+                }
+            return best;
+        }
+
         IEnumerator FeedbackShots()
         {
             string dir = opts.Get("fb-shots");
@@ -91,11 +118,14 @@ namespace SE.Runtime.App
             var fire = fbStage?["fire"] is JObject ? P(fbStage["fire"]) : (Vector3?)null;
             int barracks = fbStage?["barracks"]?.Type == JTokenType.Integer ? (int)fbStage["barracks"] : -1;
             fbHimarsLaunch = -1f;
-            int[] himars = Ids("himars"), warthog = Ids("warthog"), jet = Ids("jet"), flamers = Ids("flamers"), technical = Ids("technical");
+            int[] himars = Ids("himars"), warthog = Ids("warthog"), jet = Ids("jet"), flamers = Ids("flamers"), burnt = Ids("burnt"), technical = Ids("technical");
             int himarsTarget = fbStage?["himarsTarget"]?.Type == JTokenType.Integer ? (int)fbStage["himarsTarget"] : -1;
             int[] turnBattery = Ids("himarsTurn"), foeAir = Ids("foeAir"), heliIds = Ids("heli");   // airhimars
             void Cam(Vector3 f, float d, float yaw, float pitch = -1f) { rts.PitchOverride = pitch; f.y = session.World.GroundHeight(f.x, f.z); rts.Focus = f; rts.Distance = rts.TargetDistance = d; rts.Yaw = yaw; rts.Apply(); }
-            IEnumerator Wait(float s) { float until = Time.realtimeSinceStartup + s; while (Time.realtimeSinceStartup < until) yield return null; }
+            // flame2: each wait also measures the frame rate over it (logged with the next shot)
+            float waitFps = 0f;
+            IEnumerator Wait(float s) { float start = Time.realtimeSinceStartup, until = start + s; int frames = 0; while (Time.realtimeSinceStartup < until) { frames++; yield return null; } waitFps = frames / Mathf.Max(1e-3f, Time.realtimeSinceStartup - start); }
+            IEnumerator FreshVolley(int id) { float start = Time.realtimeSinceStartup; while (units.FlameAge(id, time) > .15f && Time.realtimeSinceStartup - start < 5f) yield return null; }
             IEnumerator Settle(float s) { yield return Wait(s); while (terrain.DirtyCount > 0) yield return null; }
             // the full window, interface included (the upgrade grid)
             IEnumerator WindowShot(string name) { yield return null; ScreenCapture.CaptureScreenshot(Path.Combine(dir, name + ".png")); Debug.Log("FB-SHOTS " + name); yield return null; yield return null; }
@@ -107,10 +137,11 @@ namespace SE.Runtime.App
                 tex.SetPixels32(RenderShot(w, h)); tex.Apply();
                 File.WriteAllBytes(Path.Combine(dir, name + ".png"), tex.EncodeToPNG());
                 Destroy(tex);
-                Debug.Log("FB-SHOTS " + name + " (particles live " + fx.Live + ", skipped so far " + fx.Skipped + ")");
+                Debug.Log("FB-SHOTS " + name + " (particles live " + fx.Live + ", skipped so far " + fx.Skipped + ", fps " + waitFps.ToString("0.0") + ")");
             }
             IEnumerator Shot(string name) { yield return null; Clean(name); yield return null; }
             Vector3? UnitAt(int id) => units.TryGetPosition(session.Units, id, out var xz) ? new Vector3(xz.x, 0, xz.y) : (Vector3?)null;
+            Vector3? Between(int a, int b) { var pa = UnitAt(a); var pb = b >= 0 ? UnitAt(b) : null; return pa.HasValue && pb.HasValue && (pa.Value - pb.Value).sqrMagnitude < 16f ? (pa.Value + pb.Value) * .5f : pa; }
             // an aircraft at its drawn point and altitude: the focus goes where the line of sight through it meets the
             // ground, so it sits mid-frame (map z is Unity -z)
             bool AimAir(int id, float d, float yaw, float pitch)
@@ -181,6 +212,66 @@ namespace SE.Runtime.App
 
             yield return Wait(4f);
             while (terrain.DirtyCount > 0) yield return null;
+
+            // 0. the Mire and the Worm (mirevol lane, 2026-12-20): the HordeBench heap and worm scenes (a synthetic field at
+            // the densities a real wave reaches, a Worm cycling its phases) on open land near the staged field, at three
+            // zooms, a short series for the motion, the thin fringe, and the bench measurements (logged as FB-SHOTS perf)
+            if (Want("benchmire"))
+            {
+                var c = MireSpot(field);
+                IEnumerator Until(float t) { while (hordeBench != null && time - hordeBench.StartedAt < t) yield return null; }
+                IEnumerator Perf(string name, float s)
+                {
+                    HordeBenchMeasure(s);
+                    while (hordeBench != null && (hordeBench.MeasureUntil >= 0f || hordeBench.Last == "measuring")) yield return null;
+                    Debug.Log("FB-SHOTS perf " + name + ": " + HordeBenchResult());
+                }
+                Cam(c, 6f, 20f); yield return Settle(1f);
+                Debug.Log("FB-SHOTS " + HordeBenchStart(20000, 0f, "mire-heap"));
+                yield return Wait(4f);
+                Cam(c, 14f, 20f); yield return Settle(1.5f); yield return Shot("mire_heap_op");
+                Cam(c, 6f, 20f); yield return Settle(1f); yield return Shot("mire_heap_battle");
+                Cam(c, 6f, 200f, 26f); yield return Settle(1f); yield return Shot("mire_heap_battle_low");
+                Cam(c + new Vector3(.4f, 0, 0), 2.4f, 30f, 30f); yield return Settle(1f);
+                for (int k = 0; k < 4; k++) { yield return Shot("mire_heap_close_" + k); yield return Wait(.12f); }
+                Cam(c + new Vector3(.4f, 0, 0), 2.6f, 120f, 14f); yield return Settle(1f); yield return Shot("mire_heap_side");
+                // the thin fringe: the disc's southern rim (the radius BenchHeap gives 20,000 creatures)
+                float rim = Mathf.Sqrt(20000f / 260f * 2.598f / Mathf.PI) + 1.2f;
+                Cam(c + new Vector3(0, 0, -rim * .95f), 2.4f, 0f, 32f); yield return Settle(1f); yield return Shot("mire_thin_close");
+                Cam(c, 6f, 20f); yield return Settle(.5f);
+                yield return Perf("heap 20k battle zoom", 6f);
+                Cam(c, 14f, 20f); yield return Settle(.5f);
+                yield return Perf("heap 20k operational zoom", 6f);
+                Debug.Log("FB-SHOTS " + HordeBenchStart(100000, 0f, "mire-flow"));
+                yield return Wait(3f);
+                yield return Perf("flow 100k operational zoom", 6f);
+                Cam(c, 6f, 20f); yield return Settle(.5f);
+                yield return Perf("flow 100k battle zoom", 6f);
+                // the Worm: gather 0-7 s at (cx - 2.2, cz + .3), arc 7-11 s east, under 11-14.5 s, arc back 14.5-18.5 s
+                Cam(c, 6f, 20f); yield return Settle(.5f);
+                Debug.Log("FB-SHOTS " + HordeBenchStart(20000, 0f, "mire-worm"));
+                var wc = c + new Vector3(1f, 0, .3f);
+                Cam(wc, 8f, 10f, 34f);
+                yield return Until(5f); yield return Shot("worm_gather");
+                yield return Until(8.6f); yield return Shot("worm_arc");
+                yield return Until(10.7f); yield return Shot("worm_impact");
+                yield return Until(12.6f); yield return Shot("worm_under");
+                yield return Until(15.2f); yield return Shot("worm_erupt");
+                yield return Until(16.5f); yield return Shot("worm_arc_back");
+                // the second cycle, close
+                Cam(c + new Vector3(-2.2f, 0, .3f), 3.2f, 30f, 22f);
+                yield return Until(18.5f + 5.5f); yield return Shot("worm_gather_close");
+                Cam(c + new Vector3(.2f, 0, .6f), 4.6f, 100f, 16f);
+                yield return Until(18.5f + 8.4f);
+                for (int k = 0; k < 3; k++) { yield return Shot("worm_arc_close_" + k); yield return Wait(.12f); }
+                Cam(c + new Vector3(3.4f, 0, .1f), 3.2f, 60f, 26f);
+                yield return Until(18.5f + 12.6f); yield return Shot("worm_under_close");
+                yield return Until(18.5f + 15f); yield return Shot("worm_erupt_close");
+                Cam(wc, 8f, 10f, 34f); yield return Settle(.3f);
+                yield return Perf("worm + heap 20k", 5f);
+                HordeBenchStop();
+                rts.PitchOverride = -1f;
+            }
 
             // M. shots2 (2026-12-20): the Mire ('fbmire' staging, server devFeedbackScenario.js stageMire): the Worm (its gather
             // column, leaps, impacts, mound and eruptions), Spore Spires and a glob at a helicopter, the tide at a base at
@@ -508,9 +599,22 @@ namespace SE.Runtime.App
             {
                 for (int k = 0; k < 10; k++)
                 {
-                    var p = UnitAt(flamers[k / 5 % flamers.Length]);
-                    if (p.HasValue) Cam(p.Value + new Vector3(.5f, 0, 0), k % 2 == 0 ? 1.7f : 2.3f, 75f + (k % 5) * 10f, 26f);
-                    yield return Wait(.45f);
+                    // flame2: frame the gap between the squad and its tank (the jet), not the squad centre
+                    var p = Between(flamers[k / 5 % flamers.Length], burnt.Length > 0 ? burnt[k / 5 % burnt.Length] : -1);
+                    if (p.HasValue) Cam(p.Value, k % 2 == 0 ? 2.2f : 2.8f, 75f + (k % 5) * 20f, 30f);
+                    // flame2: catch a volley in flight (one every ~3.6 s): wait (up to 5 s) for a fresh one, then let the fuel travel
+                    yield return FreshVolley(flamers[k / 5 % flamers.Length]);
+                    yield return Wait(.3f);
+                    yield return Shot("flamer_" + k);
+                }
+                // flame2: the same squads from battle and operational zoom (does the jet still read, and the rifles)
+                for (int k = 10; k < 16; k++)
+                {
+                    var p = Between(flamers[k % flamers.Length], burnt.Length > 0 ? burnt[k % burnt.Length] : -1);
+                    if (p.HasValue) Cam(p.Value, k < 12 ? 3.4f : k < 14 ? 7f : 16f, 70f + k * 25f, k < 12 ? 34f : 50f);
+                    yield return Wait(.2f);
+                    yield return FreshVolley(flamers[k % flamers.Length]);
+                    yield return Wait(.3f);
                     yield return Shot("flamer_" + k);
                 }
             }

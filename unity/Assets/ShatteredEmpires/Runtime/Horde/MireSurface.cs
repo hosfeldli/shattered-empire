@@ -15,10 +15,12 @@ namespace SE.Runtime.Horde
     /// screen area the slick covers, not the number of creatures in it. No per-frame allocation.
     /// 2026-12-19: 65x65 vertices a chunk (a vertex every ~5 m, was ~11 m: coarse triangles cut under the terrain on
     /// slopes), and a chunk is re-sampled when the ground under it changes (WorldModel.GeometryRevision), a few a frame.
+    /// 2026-12-20 (mirevol lane): the surface is a heap of bodies now (MireHeap.hlsl: it rises with density into mounds and
+    /// towers ~15 m across), so 97x97 vertices a chunk (one every ~3.6 m) and taller bounds.
     /// </summary>
     public sealed class MireSurface
     {
-        const int ChunkHex = 8, Verts = 65;
+        const int ChunkHex = 8, Verts = 81;
         const float HexX = 1.7320508f, RowZ = 1.5f;
         static readonly float ChunkX = ChunkHex * HexX, ChunkZ = ChunkHex * RowZ;
         Material material;
@@ -79,7 +81,7 @@ namespace SE.Runtime.Horde
                 int ix = c % cx, iz = c / cx;
                 float x0 = ix * ChunkX - HexX * .5f, z0 = iz * ChunkZ - 1f;
                 float offset = f.Wrap ? world.Grid.NearX(x0 + ChunkX * .5f, camX) - (x0 + ChunkX * .5f) : 0f;
-                var b = new Bounds(new Vector3(x0 + ChunkX * .5f + offset, 0f, -(z0 + ChunkZ * .5f)), new Vector3(ChunkX + 1f, 6f, ChunkZ + 1f));
+                var b = new Bounds(new Vector3(x0 + ChunkX * .5f + offset, 0f, -(z0 + ChunkZ * .5f)), new Vector3(ChunkX + 1f, 8f, ChunkZ + 1f));
                 if (meshes[c] != null) { var mb = meshes[c].bounds; b.center = new Vector3(b.center.x, mb.center.y, b.center.z); b.size = new Vector3(b.size.x, mb.size.y + 1f, b.size.z); }
                 if (!GeometryUtility.TestPlanesAABB(planes, b)) continue;
                 if (meshes[c] == null)
@@ -134,8 +136,8 @@ namespace SE.Runtime.Horde
             mesh.SetVertices(pos);
             mesh.SetTriangles(idx, 0);
             mesh.RecalculateBounds();
-            // the slick rises above the ground (piles climb structures): grow the bounds upward
-            var bb = mesh.bounds; bb.Expand(new Vector3(0f, 1.2f, 0f)); bb.center += new Vector3(0f, .5f, 0f);
+            // the heap rises above the ground (towers of bodies, piles climbing structures): grow the bounds upward
+            var bb = mesh.bounds; bb.Expand(new Vector3(0f, 2.8f, 0f)); bb.center += new Vector3(0f, 1.3f, 0f);
             mesh.bounds = bb;
             mesh.UploadMeshData(true);
             return mesh;

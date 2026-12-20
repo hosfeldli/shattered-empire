@@ -279,8 +279,9 @@ function lob(game, shooter, target, weapon, damage, radius, flag, extra = {}) {
 const shooterOf = (game, source) => source ? game.units.get(source.id) || game.buildings.get(source.id) || null : null;
 
 /**
- * Damage multiplier on a main-weapon shot: an ambush from camouflage, the ammunition types (vs), the squad's men who
- * carry flamers instead of rifles, the heavy centre gun against vehicles, the anti-vehicle turret's sabot.
+ * Damage multiplier on a main-weapon shot: an ambush from camouflage, the ammunition types (vs), the heavy centre gun
+ * against vehicles, the anti-vehicle turret's sabot. (flame2 2026-12-20: the Flamethrowers line no longer takes men off
+ * the rifles: the flame troopers carry a rifle as well and fire the flamer as an extra weapon, afterFire.)
  */
 export function fireMul(game, actor, target) {
   let f = 1;
@@ -294,8 +295,6 @@ export function fireMul(game, actor, target) {
       else if (td.move === 'infantry') f *= vs.inf || 1;
       else if (armoured(target)) f *= vs.armour || 1;
     }
-    // R47: the flame troopers fire their own weapon (afterFire), so the rifles fire with the other men
-    if (m.flame && actor.isUnit) { const men = ACTION_UNITS[actor.type].men || 1; f *= Math.max(0, 1 - m.flame.men / men); }
   }
   if (actor.type === 'town' && (actor.gun || 0) >= 3 && unitDef(target) && !unitDef(target).air && unitDef(target).move !== 'infantry') f *= 1.4;
   if (actor.path === 'av' && (actor.level || 1) >= 2 && armoured(target)) f *= 1.15;
@@ -375,7 +374,8 @@ export function afterFire(game, actor, def, target) {
 /**
  * R47: the squad's flame troopers fire the flamer (weapons.js 'flamer', flames.js cone and burning ground) on their own
  * cooldown: one volley per trooper still standing (the first men to fall are riflemen). Event: an ordinary 'fire' with
- * w = the flamer, from the squad.
+ * w = the flamer, from the squad. flame2 (2026-12-20): an extra weapon: the whole squad's rifle volley is unchanged
+ * (fireMul no longer scales it down), the troopers keep their rifles and use the flamer when a target is in reach.
  */
 function flameVolley(game, actor, def, target, f) {
   const alive = Math.min(f.men, menOf(actor));

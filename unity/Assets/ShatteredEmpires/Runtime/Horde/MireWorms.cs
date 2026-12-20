@@ -19,6 +19,13 @@ namespace SE.Runtime.Horde
     /// The body is a chain of segments (one procedural ridged segment mesh with a molten band in its groove) and a maw
     /// (a ring of teeth round a molten throat), drawn as two instanced batches (HordeBatch: SE/MireWorm reads the same
     /// 64-byte records as the creatures). A few worms at most; fixed arrays, no per-frame allocation.
+    ///
+    /// A mass of bodies (2026-12-20, mirevol lane; the user: "the worm looks way too simple, they need to be a flowing worm
+    /// mass"): the hide is knobbly and drawn as crawling bodies streaming from the tail to the maw (SE/MireWorm), and some
+    /// 18 creatures a segment clamber all over it (MireBodies clingers: the creatures' own model, clips and levels of
+    /// detail), carried along it toward the head in layers, sinking back in at the ends; bodies keep falling off (more in the
+    /// air and where it melts into the ground) and tumble into the mass. Gathering, the swarm streams in over the ground in
+    /// spirals and climbs the column; under the ground the mound's humps boil with bodies.
     /// </summary>
     public sealed class MireWorms : IDisposable
     {
@@ -30,6 +37,9 @@ namespace SE.Runtime.Horde
         }
 
         public const int Max = 4, Segs = 22;
+        /// <summary>Creatures clinging to each segment, streaming in toward the gathering column, boiling on a mound hump.</summary>
+        public const int PerSeg = 18, Streamers = 140, PerHump = 34, LipBodies = 40;
+        const float Flow = 6f;              // metres a second the hide and its bodies stream toward the head
         const float M = 1f / 25f;            // world units a metre
         const float SegLen = 2.6f * M;       // a segment's spacing along the body
         const float Radius = 3.1f * M;       // full-size body radius (the mockups: ~6 m thick)
@@ -53,6 +63,11 @@ namespace SE.Runtime.Horde
         readonly Material material;
         readonly Vector3[] pos = new Vector3[Segs + 2];
         readonly bool[] under = new bool[Segs + 2];
+        readonly float[] melts = new float[Segs + 2];
+        readonly Vector3[] humps = new Vector3[4];
+        readonly float[] humpR = new float[4];
+        int humpCount;
+        float fallAcc;
         bool ok;
 
         public MireWorms()
@@ -106,7 +121,7 @@ namespace SE.Runtime.Horde
         }
 
         /// <summary>Per frame: every worm's segments and maw; the mound's spores and dirt (fx) while it burrows.</summary>
-        public void Update(WorldModel world, float camX, float time, Action<float3, float> moundFx)
+        public void Update(WorldModel world, float camX, float time, Action<float3, float> moundFx, MireBodies bodies = null, float dt = 0f)
         {
             body.Clear(); maw.Clear();
             if (!ok || world == null || !world.Ready) return;
@@ -118,16 +133,25 @@ namespace SE.Runtime.Horde
                 float r = Radius * (.62f + .38f * Mathf.Clamp01(t.Mass));
                 float glow = .55f + .45f * Mathf.Clamp01(t.Health);
                 int n = 0;
+                humpCount = 0;
                 switch (t.Phase)
                 {
-                    case 0: n = Gather(world, ref t, e, r); break;
+                    case 0: n = Gather(world, ref t, e, r, bodies, time); break;
                     case 1: n = Arc(world, t.X0, t.Z0, t.X1, t.Z1, t.Apex, t.Duration, e / t.Duration); Snap(ref t, n, time); break;
                     case 2:
                         if (t.HasPrev && e < t.PDuration * .9f) n = Arc(world, t.PX0, t.PZ0, t.PX1, t.PZ1, t.PApex, t.PDuration, 1f + e / t.PDuration);
-                        Mound(world, ref t, e, r, camX, time, moundFx);
+                        Mound(world, ref t, e, r, camX, time, moundFx, bodies);
                         break;
                 }
                 Emit(world, camX, n, r, glow, t.Id, time, t.Phase == 0 ? 1f : 0f);
+                if (bodies != null)
+                {
+                    float shift = n > 0 ? world.Grid.NearX(pos[0].x, camX) - pos[0].x : 0f;
+                    Clingers(world, bodies, n, r, t.Id, time, dt, shift, t.Phase == 1 ? 7f : 3f);
+                    if (t.Phase == 0) Stream(world, bodies, ref t, e, r, camX, time);
+                    Lip(bodies, n, r, t.Id, time, shift);
+                    Boil(bodies, t.Id, time);
+                }
             }
             body.Upload(); maw.Upload();
         }
@@ -135,10 +159,11 @@ namespace SE.Runtime.Horde
         // ------------------------------------------------------------------ the shapes of each phase (map coords: x, height, z)
 
         /// <summary>Gathering: a column coiling up out of the slick, as tall as the mass it holds.</summary>
-        int Gather(WorldModel world, ref Track t, float e, float r)
+        int Gather(WorldModel world, ref Track t, float e, float r, MireBodies bodies, float time)
         {
             int n = Mathf.Clamp(Mathf.RoundToInt(Segs * Mathf.Clamp01(t.Mass)), 2, Segs);
-            float g = world.GroundHeight(t.X0, t.Z0);
+            // the column rises out of the heap's top, not the ground under it
+            float g = world.GroundHeight(t.X0, t.Z0) + (bodies != null ? bodies.HeapTop(t.X0, t.Z0, time) : 0f);
             for (int i = 0; i < n; i++)
             {
                 // head first: the top of the coil
@@ -197,7 +222,7 @@ namespace SE.Runtime.Horde
         }
 
         /// <summary>The mound: low tar humps ploughing under the ground toward the eruption point, kicking up spores and dirt.</summary>
-        void Mound(WorldModel world, ref Track t, float e, float r, float camX, float time, Action<float3, float> moundFx)
+        void Mound(WorldModel world, ref Track t, float e, float r, float camX, float time, Action<float3, float> moundFx, MireBodies bodies)
         {
             float k = Mathf.Clamp01(e / t.Duration);
             float dx = t.X1 - t.X0, dz = t.Z1 - t.Z0, len = Mathf.Max(.01f, Mathf.Sqrt(dx * dx + dz * dz));
@@ -209,17 +234,19 @@ namespace SE.Runtime.Horde
                 float back = i * r * 2.4f;
                 float x = hx - fx * back, z = hz - fz * back;
                 if (Vector2.Dot(new Vector2(x - t.X0, z - t.Z0), new Vector2(fx, fz)) < 0f) break;
-                float g = world.GroundHeight(x, z);
+                // the humps heave up through the heap's top (under the ground they were hidden under the mass)
+                float g = world.GroundHeight(x, z) + (bodies != null ? bodies.HeapTop(x, z, time) : 0f);
                 float heave = 1f + .15f * Mathf.Sin(time * 5f + i * 1.7f);
                 float s = r * (1.25f - i * .22f) * heave;
-                var p = new Vector3(world.Grid.NearX(x, camX), g - s * .55f, -z);
+                var p = new Vector3(world.Grid.NearX(x, camX), g - s * .35f, -z);
                 var inst = new HordeInstance
                 {
                     PosYaw = new float4((float3)p, s * 1.2f),
                     Motion = new float4(fx, 0f, -fz, s * 2.6f),
-                    Events = new float4(.35f, t.Id * 1.37f + i, 1f, 1f),
-                    Extra = new float4(time * .7f + i, i, 0f, 0f),
+                    Events = new float4(.35f, t.Id * 1.37f + i, 1f, SegLen),
+                    Extra = new float4(0f, i, Flow * .5f, 1f),
                 };
+                if (humpCount < humps.Length) { humps[humpCount] = p + new Vector3(0f, s * .15f, 0f); humpR[humpCount++] = s * 1.15f; }
                 body.Add(inst, new float3(p.x, p.y, p.z), s * 2f);
             }
             if (moundFx != null && time >= t.NextFx)
@@ -241,6 +268,9 @@ namespace SE.Runtime.Horde
                 var a = i > 0 ? pos[i - 1] : pos[i];
                 var b = i < n - 1 ? pos[i + 1] : pos[i];
                 var f = a - b;   // toward the head
+                // each segment spans the gap to its neighbours (on a steep rise or a fall the points spread past SegLen: the
+                // segments came apart into stacked discs)
+                float span = Mathf.Max(SegLen * 1.05f, f.magnitude * (i > 0 && i < n - 1 ? .5f : 1f) * 1.25f);
                 if (f.sqrMagnitude < 1e-8f) f = new Vector3(1, 0, 0);
                 f.Normalize();
                 // taper: the tail third thins to 40 %
@@ -250,12 +280,13 @@ namespace SE.Runtime.Horde
                 float g = world.GroundHeight(pos[i].x, pos[i].z);
                 // near the ground (coming out, going in, the gathering's base) the tar melts into the slick
                 float m = Mathf.Max(melt * Mathf.Clamp01(1f - (pos[i].y - g) / (r * 4f)), Mathf.Clamp01(1f - (pos[i].y - g + r) / (r * 2.5f)));
+                melts[i] = m;
                 var inst = new HordeInstance
                 {
                     PosYaw = new float4((float3)p, rs),
-                    Motion = new float4(f.x, f.y, -f.z, SegLen * 1.05f),
-                    Events = new float4(glow, id * 1.37f, m, 1f),
-                    Extra = new float4(i * .35f, i, 0f, 0f),
+                    Motion = new float4(f.x, f.y, -f.z, span),
+                    Events = new float4(glow, id * 1.37f, m, SegLen),
+                    Extra = new float4(0f, i, Flow, 1f),
                 };
                 body.Add(inst, new float3(p.x, p.y, p.z), Mathf.Max(rs, SegLen) * 1.4f);
             }
@@ -268,10 +299,176 @@ namespace SE.Runtime.Horde
             {
                 PosYaw = new float4((float3)hp, r * 1.08f),
                 Motion = new float4(hf.x, hf.y, -hf.z, r * 1.2f),
-                Events = new float4(glow, id * 1.37f, 0f, 1f),
-                Extra = new float4(0f, -1f, 0f, 0f),
+                Events = new float4(glow, id * 1.37f, 0f, SegLen),
+                Extra = new float4(0f, -1f, Flow, 1f),
             };
             maw.Add(mi, new float3(hp.x, hp.y, hp.z), r * 2f);
+        }
+
+        // ------------------------------------------------------------------ the bodies (MireBodies clingers)
+
+        static uint Pcg(uint v)
+        {
+            uint state = v * 747796405u + 2891336453u;
+            uint word = ((state >> (int)((state >> 28) + 4u)) ^ state) * 277803737u;
+            return (word >> 22) ^ word;
+        }
+
+        static float U(uint h, int k) => Pcg(h + (uint)k * 2654435761u) * (1f / 4294967296f);
+
+        /// <summary>SE/MireCreature's yaw / pitch / roll (RotY(yaw) RotX(-pitch) RotZ(roll), model +z forward, +y up) for a body facing fwd with its back to up (Unity space).</summary>
+        static void Pose(Vector3 fwd, Vector3 up, out float yaw, out float pitch, out float roll)
+        {
+            fwd -= Vector3.Dot(fwd, up) * up;
+            if (fwd.sqrMagnitude < 1e-8f) fwd = Vector3.Cross(up, Mathf.Abs(up.y) > .9f ? Vector3.right : Vector3.up);
+            fwd.Normalize();
+            yaw = Mathf.Atan2(fwd.x, fwd.z);
+            pitch = Mathf.Asin(Mathf.Clamp(fwd.y, -1f, 1f));
+            // the up vector taken back through the yaw and the pitch: what is left is the roll
+            float cy = Mathf.Cos(-yaw), sy = Mathf.Sin(-yaw);
+            var u1 = new Vector3(up.x * cy + up.z * sy, up.y, -up.x * sy + up.z * cy);
+            float cp = Mathf.Cos(pitch), sp = Mathf.Sin(pitch);
+            var u2 = new Vector3(u1.x, u1.y * cp - u1.z * sp, u1.y * sp + u1.z * cp);
+            roll = Mathf.Atan2(-u2.x, u2.y);
+        }
+
+        /// <summary>
+        /// Creatures all over the body in pos[0..n) (head first, map coords), carried from the tail to the head in layers,
+        /// facing mostly the way they go, swirling slowly round it; they sink back into it at the ends. A few fall off a
+        /// second (fallRate; more where it melts into the ground).
+        /// </summary>
+        void Clingers(WorldModel world, MireBodies bodies, int n, float r, int id, float time, float dt, float shift, float fallRate)
+        {
+            if (n < 2) return;
+            int count = n * PerSeg;
+            float cycle = (n - 1) * SegLen / (Flow * M);             // seconds from the tail to the head
+            fallAcc += fallRate * dt;
+            int falls = (int)fallAcc;
+            fallAcc -= falls;
+            uint fallSeed = (uint)(time * 997f);
+            for (int k = 0; k < count; k++)
+            {
+                uint h = Pcg((uint)id * 7919u + (uint)k * 31u);
+                float idx = (n - 1) * (1f - Frac(U(h, 0) + time / cycle));
+                int i0 = Mathf.Min((int)idx, n - 2), i1 = i0 + 1;
+                if (under[i0] || under[i1]) continue;
+                float fr = idx - i0;
+                var P = Vector3.Lerp(pos[i0], pos[i1], fr);
+                var T = pos[Mathf.Max(i0 - 1, 0)] - pos[Mathf.Min(i1 + 1, n - 1)];
+                var Tu = new Vector3(T.x, T.y, -T.z);
+                if (Tu.sqrMagnitude < 1e-10f) Tu = Vector3.up;
+                Tu.Normalize();
+                var upRef = Mathf.Abs(Tu.y) > .97f ? Vector3.right : Vector3.up;
+                var R = Vector3.Cross(upRef, Tu).normalized;
+                var Uv = Vector3.Cross(Tu, R);
+                float phi = U(h, 1) * 6.2832f + time * (U(h, 2) - .5f) * .9f;
+                var radial = R * Mathf.Sin(phi) + Uv * Mathf.Cos(phi);
+                var around = R * Mathf.Cos(phi) - Uv * Mathf.Sin(phi);
+                float kk = idx / (Segs - 1);
+                float rs = r * (kk < .6f ? 1f : 1f - (kk - .6f) / .4f * .6f);
+                int layer = (int)(U(h, 3) * 2.6f);
+                float melt = Mathf.Lerp(melts[i0], melts[i1], fr);
+                var pu = new Vector3(P.x + shift, P.y, -P.z) + radial * (rs * (1.02f + .3f * layer) * (1f + melt * .4f));
+                float ends = Mathf.Clamp01(Mathf.Min(idx, n - 1 - idx) * 1.5f);
+                float scale = M * (1.1f + .55f * U(h, 4)) * ends;
+                if (scale < .002f) continue;
+                // most crawl toward the head; some scramble across it
+                float beta = U(h, 5) < .7f ? (U(h, 6) - .5f) * 1.3f : U(h, 6) * 6.2832f;
+                beta += Mathf.Sin(time * 5f + U(h, 7) * 20f) * .35f;
+                var dir = Tu * Mathf.Cos(beta) + around * Mathf.Sin(beta);
+                Pose(dir, radial, out float yaw, out float pitch, out float roll);
+                bodies.AddClinger(pu, yaw, pitch, roll, scale, 2, 0f, 2.6f + 1.4f * U(h, 8), U(h, 9) * 10f, .95f);
+                // falling off: the chosen few are let go with the body's outward push
+                if (falls > 0 && (Pcg(h ^ fallSeed) % (uint)count) < (uint)(falls * 2))
+                {
+                    falls--;
+                    bodies.AddFaller(pu, radial * (.35f + .3f * U(h, 10)) + Vector3.up * .25f, time, U(h, 11) * 10f);
+                }
+            }
+        }
+
+        static float Frac(float v) => v - Mathf.Floor(v);
+
+        /// <summary>The maw's lip: a ring of bodies seething round it, spilling in and climbing back out (a mouth of the swarm, not a tube).</summary>
+        void Lip(MireBodies bodies, int n, float r, int id, float time, float shift)
+        {
+            if (n < 2 || under[0]) return;
+            var hf = pos[0] - pos[1];
+            if (hf.sqrMagnitude < 1e-8f) hf = Vector3.up;
+            hf.Normalize();
+            var Tu = new Vector3(hf.x, hf.y, -hf.z);
+            var c = new Vector3(pos[0].x + shift, pos[0].y, -pos[0].z) + Tu * SegLen * .55f;
+            var upRef = Mathf.Abs(Tu.y) > .97f ? Vector3.right : Vector3.up;
+            var R = Vector3.Cross(upRef, Tu).normalized;
+            var Uv = Vector3.Cross(Tu, R);
+            for (int k = 0; k < LipBodies; k++)
+            {
+                uint h = Pcg((uint)id * 6007u + (uint)k * 41u);
+                float phi = U(h, 0) * 6.2832f + time * (U(h, 1) - .5f) * 2.2f;
+                var radial = R * Mathf.Sin(phi) + Uv * Mathf.Cos(phi);
+                var around = R * Mathf.Cos(phi) - Uv * Mathf.Sin(phi);
+                // in and out over the rim: a cycle from the outside of the lip over its edge into the throat
+                float u = Frac(U(h, 2) + time * (.5f + .5f * U(h, 3)));
+                float ang = Mathf.Lerp(-.6f, 2.2f, u);
+                var nrm = radial * Mathf.Cos(ang) + Tu * Mathf.Sin(ang);
+                var p = c + radial * r * 1.05f + nrm * r * .22f - Tu * r * .15f;
+                var dir = Vector3.Cross(nrm, around) * (U(h, 4) < .5f ? 1f : -1f) + around * (Mathf.Sin(time * 6f + k) * .6f);
+                Pose(dir, nrm, out float yaw, out float pitch, out float roll);
+                float scale = M * (1.1f + .6f * U(h, 5)) * Mathf.Clamp01(Mathf.Min(u, 1f - u) * 8f);
+                if (scale < .002f) continue;
+                bodies.AddClinger(p, yaw, pitch, roll, scale, 2, 0f, 3.2f + 1.5f * U(h, 6), U(h, 7) * 10f, 1f);
+            }
+        }
+
+        /// <summary>Gathering: the swarm streams in over the ground in spirals to the column's foot and is drawn into it.</summary>
+        void Stream(WorldModel world, MireBodies bodies, ref Track t, float e, float r, float camX, float time)
+        {
+            float k = Mathf.Clamp01(e / Mathf.Max(1f, t.Duration));
+            int count = (int)(Streamers * (1f - k * .6f));
+            for (int i = 0; i < count; i++)
+            {
+                uint h = Pcg((uint)t.Id * 104729u + (uint)i * 17u);
+                float u = Frac(U(h, 0) + time * (.16f + .12f * U(h, 1)));
+                float far = r * (7f + 9f * U(h, 2));
+                float rad = Mathf.Lerp(far, r * 1.3f, u);
+                float spin = U(h, 4) < .5f ? 1f : -1f;
+                float ang = U(h, 3) * 6.2832f + u * 2.4f * spin;
+                float x = t.X0 + Mathf.Cos(ang) * rad, z = t.Z0 + Mathf.Sin(ang) * rad;
+                float y = world.GroundHeight(x, z) + bodies.HeapTop(x, z, time);
+                // the last stretch: up the column's foot
+                if (u > .85f) y += (u - .85f) / .15f * r * 2.5f;
+                // heading: inward along the spiral (map), to Unity (z flips)
+                var inward = new Vector2(t.X0 - x, t.Z0 - z).normalized;
+                var tangent = new Vector2(-inward.y, inward.x) * spin;
+                var d = inward + tangent * .55f;
+                var fwd = new Vector3(d.x, u > .85f ? 1.2f : 0f, -d.y);
+                Pose(fwd, u > .85f ? new Vector3(-inward.x, .3f, inward.y).normalized : Vector3.up, out float yaw, out float pitch, out float roll);
+                float scale = M * (1f + .4f * U(h, 5)) * Mathf.Clamp01((1f - u) * 7f) * Mathf.Clamp01(u * 10f);
+                if (scale < .002f) continue;
+                bodies.AddClinger(new Vector3(world.Grid.NearX(x, camX), y, -z), yaw, pitch, roll, scale, u > .85f ? 2 : 0, 0f, 2.8f + 1.2f * U(h, 6), U(h, 7) * 10f, .85f);
+            }
+        }
+
+        /// <summary>Under the ground: the mound's humps boil with bodies heaving over each other.</summary>
+        void Boil(MireBodies bodies, int id, float time)
+        {
+            for (int j = 0; j < humpCount; j++)
+                for (int k = 0; k < PerHump; k++)
+                {
+                    uint h = Pcg((uint)id * 3571u + (uint)(j * PerHump + k) * 13u);
+                    float th = U(h, 0) * 6.2832f + time * (U(h, 1) - .5f) * 1.6f;
+                    float el = Mathf.Lerp(.15f, 1.35f, U(h, 2)) + Mathf.Sin(time * (3f + 3f * U(h, 3)) + k) * .18f;
+                    var dir = new Vector3(Mathf.Cos(el) * Mathf.Cos(th), Mathf.Sin(el), Mathf.Cos(el) * Mathf.Sin(th));
+                    int layer = (int)(U(h, 4) * 2.2f);
+                    var p = humps[j] + dir * humpR[j] * (1f + .25f * layer);
+                    float a = U(h, 5) * 6.2832f + time * (U(h, 6) - .5f) * 4f;
+                    var t1 = Vector3.Cross(dir, Vector3.up);
+                    if (t1.sqrMagnitude < 1e-6f) t1 = Vector3.right;
+                    t1.Normalize();
+                    var t2 = Vector3.Cross(dir, t1);
+                    Pose(t1 * Mathf.Cos(a) + t2 * Mathf.Sin(a), dir, out float yaw, out float pitch, out float roll);
+                    bodies.AddClinger(p, yaw, pitch, roll, M * (1f + .5f * U(h, 7)), 2, 0f, 3f + 1.5f * U(h, 8), U(h, 9) * 10f, 1f);
+                }
         }
 
         public void Draw()
@@ -302,9 +499,10 @@ namespace SE.Runtime.Horde
                 float z = -.5f + j / (float)along;
                 float zr = (z + .5f);   // 0 at the back .. 1 at the front
                 // profile: bulge, a collar at the back (zr .0-.15), a groove (zr .15-.27) where the band glows
-                float rad = .9f + .1f * Mathf.Sin(zr * Mathf.PI);
-                if (zr < .15f) rad = 1.08f + .04f * Mathf.Sin(zr / .15f * Mathf.PI);
-                else if (zr < .27f) rad = .84f;
+                // 2026-12-20: a soft ring, not a hard collar (the hide's lumps of bodies, SE/MireWorm, give it its shape)
+                float rad = .94f + .06f * Mathf.Sin(zr * Mathf.PI);
+                if (zr < .15f) rad = 1f + .03f * Mathf.Sin(zr / .15f * Mathf.PI);
+                else if (zr < .27f) rad = .9f;
                 bool band = zr >= .15f && zr < .27f;
                 for (int i = 0; i <= around; i++)
                 {

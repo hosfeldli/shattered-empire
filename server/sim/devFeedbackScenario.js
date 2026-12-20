@@ -57,18 +57,32 @@ export function stageFeedback(game) {
   // are the batteries' spotters on the group
   const stand = (p, type) => game.nav.canStand(p.x, p.z, ACTION_UNITS[type]);
   const flat = (p) => dry(p) && stand(p, 'tank') && stand(p, 'rifle_squad') && Math.abs((w.elev[tileAt(p.x, p.z)] ?? 0) - (w.elev[tileAt(field.x, field.z)] ?? 0)) < .25;
-  let fa = 5.2, fs = 3;
-  search: for (const side of [3, -3, 4.2, -4.2, 2.2, -2.2, 5.4, -5.4]) for (const along of [5.2, 4, 6.2, 3, 7, 2]) {
-    if ([0, .9].every((o) => flat(at(along, side + o)) && flat(at(along + 1.4, side + o)))) { fa = along; fs = side; break search; }
+  // flame2 (2026-12-20): the staged tanks hung off a ridge edge. Of every standable spot over the side of the field, take the
+  // levellest: the four places (two squads, two tanks) and the ground 0.55 round each, scored by the largest height step
+  const elevAt = (x, z) => w.elev[tileAt(wrapX(x), z)] ?? 0;
+  const bump = (p) => { const e = elevAt(p.x, p.z); let m = 0; for (let k = 0; k < 6; k++) m = Math.max(m, Math.abs(elevAt(p.x + Math.cos(k * 1.047) * .55, p.z + Math.sin(k * 1.047) * .55) - e)); return m; };
+  let fa = 5.2, fs = 3, flameFlat = false, flatBest = Infinity;
+  for (let side = -6; side <= 6; side += .6) for (let along = 2; along <= 8; along += .6) {
+    if (Math.abs(side) < 1.6 && along > 6.4) continue;   // keep clear of the enemy group at 8 down the field
+    const spots = [0, 1.2].flatMap((o) => [at(along, side + o), at(along + 1.4, side + o)]);
+    if (!spots.every((p) => dry(p) && stand(p, 'tank') && stand(p, 'rifle_squad'))) continue;
+    const score = Math.max(...spots.map(bump)) + Math.abs(side) * .002;
+    if (score < flatBest) { flatBest = score; fa = along; fs = side; flameFlat = true; }
   }
-  for (let i = 0; i < 2; i++) spawn(foe, 'tank', at(fa + 1.4, fs + i * .9), burnt);
+  // flame2: a tight spawn (.05) was refused here and the fallback dropped the pair 3 or more apart, out of flame reach: widen
+  // round the spot itself first
+  const close = (civ, type, p, out) => { for (const r of [.05, .25, .5, .8]) { const u = game.spawn(civ, type, p, r); if (u) { out.push(u); return u; } } return spawn(civ, type, p, out); };
+  for (let i = 0; i < 2; i++) close(foe, 'tank', at(fa + 1.4, fs + i * 1.2), burnt);
+  // flame2: the flamer series now comes after the HIMARS and air groups; the pair must still be alive (a burning wreck is no
+  // target, so the squads stopped flaming before the camera arrived): ten times the health
+  for (const u of burnt) { u.maxHp *= 10; u.hp = u.maxHp; }
   const rifle = ACTION_UNITS.rifle_squad, flameLine = rifle.upgrades?.findIndex((l) => l.kit & KIT.flame) ?? -1;
   for (let i = 0; i < 2; i++) {
-    const u = spawn(me, 'rifle_squad', at(fa, fs + i * .9), flamers);
+    const u = close(me, 'rifle_squad', at(fa, fs + i * 1.2), flamers);
     if (u && flameLine >= 0) { const lv = [0, 0, 0, 0]; lv[flameLine] = 3; setMods(u, lineMods(rifle, lv)); }
   }
   for (const u of [...enemy, ...burnt]) { u.mode = 'guard'; u.stance = 'holdFire'; }
-  for (const [k, u] of flamers.entries()) { u.mode = 'guard'; u.attack = burnt[k % Math.max(1, burnt.length)]?.id ?? null; }
+  for (const [k, u] of flamers.entries()) { u.mode = 'guard'; u.attack = burnt[k % Math.max(1, burnt.length)]?.id ?? null; u.coverReady = 1e9; }   // flame2: hold the staged spot (no dash for cover out of flame reach)
   // the HIMARS pair (visfix follow-up: no launch reached the client before): on flat open ground off the other side, already
   // deployed and facing a hold-fire enemy tank 5 away (range 8), which a squad of yours spots from 1.2 short of it
   let ha = 1, hs = -6.5;
@@ -161,7 +175,7 @@ export function stageFeedback(game) {
     reply: { t: 'ack', scenario: {
       name: 'fbshots', arena: tileAt(field.x, field.z), A: [...himars, ...warthog].map((u) => u.id), B: enemy.map((u) => u.id),
       fb: { home: { id: home.id, x: home.x, z: home.z }, barracks: barracks?.id ?? -1, himars: himars.map((u) => u.id), himarsTarget: mark[0]?.id ?? -1, warthog: warthog.map((u) => u.id), jet: jet.map((u) => u.id),
-        enemy: enemy.map((u) => u.id), field, fire: fc, lit: lit.length, flamers: flamers.map((u) => u.id), burnt: burnt.map((u) => u.id),
+        enemy: enemy.map((u) => u.id), field, fire: fc, lit: lit.length, flamers: flamers.map((u) => u.id), flameFlat, flameBump: Number.isFinite(flatBest) ? +flatBest.toFixed(3) : null, burnt: burnt.map((u) => u.id),
         technical: technical.map((u) => u.id), parked: parked.map((u) => u.id),
         himarsTurn: himarsTurn.map((u) => u.id), foeAir: foeAir.map((u) => u.id), heli: heli.map((u) => u.id) },
     } },
