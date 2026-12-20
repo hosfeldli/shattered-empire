@@ -49,6 +49,25 @@ The order is kept: helicopters lowest, then drones and Warthogs, with jets and b
 - Selection: aircraft are now picked at their drawn position (ground + altitude), in `Commander.ScreenOf`. With higher flight, picking at the ground point would miss.
 - The fallback draw heights for aircraft without a server altitude match the new table.
 
+## Drawn height compressed with zoom (client only, follow-up)
+
+At the normal battle zoom (pitch about 50°, distance 8–9), a jet at 3.4 or a bomber at 4.4 straight above the screen centre was drawn above the top of the screen. `UnitRenderer.SetAirZoom` and `DrawAlt` (in `UnitRenderer.Flight.cs`) now compress the drawn height each frame from the camera's distance, pitch and FOV.
+- Up to a knee, an aircraft is drawn at its true height. The knee is 1.3, or 0.25 × the camera distance when that is lower.
+- Above the knee the height is squeezed so that the highest cruise (4.4), straight above the focus, stays within 80% of the top half of the view.
+- The squeeze never goes below 0.3, so a dive still reads close in.
+- From about distance 13 at the battle pitch outwards, nothing is compressed.
+- The mapping is monotonic, so the height order and every climb and dive are kept.
+- At distance 9 a bomber at 4.4 is drawn at 2.2, a jet at 3.4 at about 1.9, and a helicopter at 1.65 at about 1.5.
+
+The server altitude and all gameplay (anti-air, Spores, the worm, bombing) are unchanged. Every client use of an aircraft's height goes through `DrawAlt`, so these stay together:
+- the model, and with it its cast shadow;
+- `TryGetAirPose`: gun runs, anti-air tracers and flares;
+- `TryGetDrawnPoint`: selection through `Commander.ScreenOf`, and the camera follow;
+- `EventPoint`: missile and rocket launch and impact points at aircraft;
+- flak bursts, Spore Spire globs, and the worm's snap.
+
+The FB-ALT capture lines now log drawn and server heights (`id=drawn/server`).
+
 ## Gameplay effect
 
 - The HIMARS no longer turns its whole truck. A deployed battery facing away now waits up to about 4.5 s for its pod to come round before the first volley, where the hull used to turn. After that, retargets within the arc are quicker.
@@ -85,7 +104,9 @@ All under `D:/Projects/se_scratch/shots/airhimars/best/`.
 - `D:/Projects/se_scratch/shots/airhimars/best/sheet_dive.png`: Warthogs and jets diving onto an enemy group. The log shows the Warthogs cycling between about .75 and 2.7.
 - `D:/Projects/se_scratch/shots/airhimars/best/sheet_dogfight.png`, `dogfight_08.png`, `dogfight_24.png`: two jets dogfighting over a town at different heights.
 - `D:/Projects/se_scratch/shots/airhimars/best/heli_10.png`: a helicopter aloft over the village. The HIMARS pods are raised on the left.
-- `D:/Projects/se_scratch/shots/airhimars/best/sheet_airzoom.png`: battle-zoom views at the default pitch. HIMARS arcs show, but the high jets are mostly out of frame (see the open issues).
+- `D:/Projects/se_scratch/shots/airhimars/best/sheet_airzoom.png`: battle-zoom views before the height compression. HIMARS arcs show, but the high jets are mostly out of frame.
+- `D:/Projects/se_scratch/shots/airhimars/best/airframe_06.png` and `sheet_airframe.png`: with the compression, at the default battle pitch and distance 9. The bomber (server 4.3–4.4, drawn 2.2) and a jet are both in frame, with their shadows. Helicopters are low over the field.
+- `D:/Projects/se_scratch/shots/airhimars/best/diveclose_09.png`, `diveclose_10.png` and `sheet_diveclose.png`: closer in (distance 5.5), following a Warthog. It levels out low over a burning tank and fires its gun run, then climbs back. The drawn height goes from 1.73 down to 0.81 and back, against a server height of 2.8 down to 0.77. The dive reads, but it is shallower on screen than its true height.
 
 ## Tests
 
@@ -100,7 +121,7 @@ All under `D:/Projects/se_scratch/shots/airhimars/best/`.
 
 ## Open issues
 
-- **Battle-zoom framing.** At the default pitch and camera distance 8, a jet at 3.4 or a bomber at 4.4 directly above the focus point projects above the top of the screen; the old bomber at 3.4 already did. A view-dependent visual height compression (draw altitude × f(zoom)) would fix it without touching gameplay. Not done.
+- **Battle-zoom framing: fixed** by the client-side height compression above. Close in, the squeeze stops at 0.3, so in a close, low view the very highest fliers (a bomber at 4.4) can still leave the top of the frame. That is a deliberate trade so the dives stay readable.
 - The capture camera sits somewhat farther out than the requested distances. This affects the shots only.
 - Pre-existing staging quirk: dev-feedback battery himars[1] sits 3.4 from its mark, inside the 3.5 minimum range, so it repositions first.
 - AA tracers and flak bursts draw at the server altitude. They follow the raised heights correctly, but now cover a longer climb.
@@ -115,3 +136,4 @@ All under `D:/Projects/se_scratch/shots/airhimars/best/`.
 **Visuals & audio**
 - HIMARS rockets are smaller, leave slowly along the pod's tubes and accelerate as they curve toward the target. The pod swivels, raises to fire and folds back to rest. The launch is a local flash and backblast instead of a yellow flood.
 - Aircraft are selected where they are drawn in the sky, not at the ground below them.
+- Zoomed in, high aircraft are drawn closer to the ground so jets and bombers stay on screen over the battle. Shadows, selection, tracers and missiles follow the drawn aircraft. Zoomed out, they fly at full height.

@@ -426,6 +426,7 @@ namespace SE.Runtime.Military
                 }
             }
             Ensure(store.SlotCount);
+            SetAirZoom(camDist, Camera.main);   // airhimars: aircraft draw-height compression for this zoom (UnitRenderer.Flight.cs)
             int level = camDist > StrategicDistance ? 0 : camDist > OperationalDistance ? 1 : 2;
             var viewCam = Camera.main;
             airEyeOk = viewCam != null;
@@ -790,7 +791,7 @@ namespace SE.Runtime.Military
                         Put(Model.Turret, p + new float3(0, sc * 0.05f, 0), turret[s], new float3(sc * 0.6f, sc * 0.6f, sc * 0.4f), body);
                         break;
                     default:
-                        AddAircraft(kind, s, u.Id, p, level, closeVehicle, time, AtlasAir(kind) ? TeamMarking(team) : body, u.Motion.Present ? Mathf.Max(0f, airAlt[s]) : -1f);
+                        AddAircraft(kind, s, u.Id, p, level, closeVehicle, time, AtlasAir(kind) ? TeamMarking(team) : body, u.Motion.Present ? Mathf.Max(0f, DrawAlt(airAlt[s])) : -1f);   // airhimars: drawn height compressed with zoom (Flight.cs)
                         break;
                 }
                 OperationalKit(kind, s, p, sc, u.Motion.Equipment, level);   // UnitRenderer.UpgradeKit.cs
@@ -1662,7 +1663,7 @@ namespace SE.Runtime.Military
         {
             float phase = (id * 0.6180339f) % 1f * 6.283f;
             float alt = kind == Kind.Heli ? 1.65f : kind == Kind.Fighter ? 2.8f : kind == Kind.Bomber ? 4.4f : kind == Kind.Jet ? 3.4f : 1.95f;   // the server cruise heights (fallback only; airhimars 2026-12-20, actionFlight)
-            if (altitude >= 0) alt = altitude;
+            if (altitude >= 0) alt = altitude; else alt = DrawAlt(alt);   // airhimars: the caller passes the drawn height; the fallback is compressed here
             float a = phase + time * 1.6f;
             float heading = airH[slot];
             float bank = -airBank[slot];

@@ -22,7 +22,7 @@ namespace SE.Runtime.Military
             var k = kindOf[s];
             bool foot = IsFoot(k);
             xz = foot && s < sqX.Length ? new Vector2(sqX[s], sqZ[s]) : new Vector2(px[s], pz[s]);
-            altitude = IsAir(k) && airLive[s] ? airAlt[s] : 0f;
+            altitude = IsAir(k) && airLive[s] ? DrawAlt(airAlt[s]) : 0f;   // airhimars: as drawn (zoom-compressed)
             return true;
         }
 

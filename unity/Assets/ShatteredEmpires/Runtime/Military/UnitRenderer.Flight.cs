@@ -16,6 +16,34 @@ namespace SE.Runtime.Military
     {
         float[] flPitch = new float[0], flVx = new float[0], flVz = new float[0], flAccel = new float[0], flTurn = new float[0];
 
+        // airhimars (2026-12-20, coordinator: the raised flight heights put jets (3.4) and bombers (4.4) above the top of
+        // the screen at the battle zoom). The drawn height is compressed with the camera, on the client only: the server
+        // altitude (gameplay: AA, Spires, the worm) is untouched. Up to a knee (1.3, less when very close) an aircraft is
+        // drawn at its true height, so helicopters and low fliers keep theirs; above the knee the height is squeezed so the
+        // highest cruise (the bomber's 4.4) straight above the screen centre stays inside the top of the view (80% of the
+        // half field of view, from the camera's distance, pitch and FOV). Zoomed out (beyond ~13 at the battle pitch)
+        // nothing is compressed. The mapping is monotonic, so the order of heights and every climb and dive still read.
+        // Every client consumer of an aircraft's height goes through DrawAlt: the model (and with it its cast shadow),
+        // TryGetAirPose (gun runs, AA tracers, flares), TryGetDrawnPoint (selection, Commander.ScreenOf), and the event
+        // points of missiles, flak and Spire globs (GameBootstrap).
+        // AirSqueezeMin: close in, the squeeze stops at .3 so a dive (2.8 -> .52) still reads as one; the very highest
+        // fliers may then leave the top of a close, low view, which shows only a small patch of ground anyway
+        const float AirTop = 4.4f, AirKnee = 1.3f, AirFrame = .8f, AirSqueezeMin = .3f;
+        static float airKnee = AirKnee, airSqueeze = 1f;
+
+        /// <summary>Sets the height compression for this frame's camera (called from <see cref="Update"/>).</summary>
+        static void SetAirZoom(float camDist, Camera cam)
+        {
+            float pitch = cam != null ? Mathf.Asin(Mathf.Clamp(-cam.transform.forward.y, -1f, 1f)) : 50f * Mathf.Deg2Rad;
+            float half = (cam != null && !cam.orthographic ? cam.fieldOfView : 40f) * .5f * Mathf.Deg2Rad * AirFrame;
+            // the highest point straight above the focus that is still inside the top of the view
+            float top = camDist * (Mathf.Sin(pitch) + Mathf.Cos(pitch) * Mathf.Tan(Mathf.Clamp(half - pitch, -1.4f, 1.4f)));
+            airKnee = Mathf.Min(AirKnee, .25f * camDist);
+            airSqueeze = top >= AirTop ? 1f : Mathf.Clamp((top - airKnee) / (AirTop - airKnee), AirSqueezeMin, 1f);
+        }
+
+        public static float DrawAlt(float alt) => alt <= airKnee || airSqueeze >= 1f ? alt : airKnee + (alt - airKnee) * airSqueeze;
+
         void EnsureFlight(int n)
         {
             if (flPitch.Length >= n) return;
@@ -78,7 +106,7 @@ namespace SE.Runtime.Military
         {
             mapPos = default; heading = 0;
             if (!store.SlotOf.TryGetValue(id, out int s) || s >= px.Length || ids[s] != id || !airLive[s]) return false;
-            mapPos = new float3(px[s], airAlt[s], pz[s]);
+            mapPos = new float3(px[s], DrawAlt(airAlt[s]), pz[s]);   // airhimars: the drawn (zoom-compressed) height
             heading = airH[s];
             return true;
         }

@@ -146,6 +146,11 @@ export function stageFeedback(game) {
   if (jet[1] && foeAir[0]) jet[1].attack = foeAir[0].id;
   spawn(me, 'helicopter', at(-1.5, 3), heli);
   for (const u of heli) { u.mode = 'guard'; u.attack = enemy[0]?.id ?? null; }
+  // airhimars (zoom-compressed heights): a bomber flying runs on the (40x hp) mark, so a battle-zoom shot can hold a jet and
+  // a bomber at their cruise heights in one frame
+  const bomber = [];
+  spawn(me, 'bomber', at(-3, -3), bomber);
+  for (const u of bomber) { u.mode = 'guard'; u.attack = mk?.id ?? enemy[0]?.id ?? null; }
 
   // shots2 (2026-12-20): the technical parked by the base next to a scout buggy and an armoured car (hold fire, so they stay put)
   const technical = [], parked = [];
@@ -177,7 +182,7 @@ export function stageFeedback(game) {
       fb: { home: { id: home.id, x: home.x, z: home.z }, barracks: barracks?.id ?? -1, himars: himars.map((u) => u.id), himarsTarget: mark[0]?.id ?? -1, warthog: warthog.map((u) => u.id), jet: jet.map((u) => u.id),
         enemy: enemy.map((u) => u.id), field, fire: fc, lit: lit.length, flamers: flamers.map((u) => u.id), flameFlat, flameBump: Number.isFinite(flatBest) ? +flatBest.toFixed(3) : null, burnt: burnt.map((u) => u.id),
         technical: technical.map((u) => u.id), parked: parked.map((u) => u.id),
-        himarsTurn: himarsTurn.map((u) => u.id), foeAir: foeAir.map((u) => u.id), heli: heli.map((u) => u.id) },
+        himarsTurn: himarsTurn.map((u) => u.id), foeAir: foeAir.map((u) => u.id), heli: heli.map((u) => u.id), bomber: bomber.map((u) => u.id) },
     } },
   };
 }
