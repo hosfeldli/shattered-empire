@@ -1,0 +1,40 @@
+// Feedback-pass capture in one command (visfix lane, 2026-12-19): starts a local server from this checkout, runs a
+// Windows player build with -fb-shots (unity/.../GameBootstrap.FeedbackShots.cs, server/sim/devFeedbackScenario.js) and
+// stops the server when the player quits. PNGs (1920 px wide by default) land in --out.
+//
+// Usage: node tools/fb-shots.mjs --player=D:/path/ShatteredEmpires.exe --out=D:/path/shots [--only=jet,warthog]
+//          [--port=8095] [--width=1920] [--height=1080] [--quality=high] [--seed=3]
+// Groups for --only: base, flamer, himars, warthog, jet, wildfire, rivers, strategic, burnt (default: all; a full run
+// takes about 8 minutes, most of it waiting for burnt ground to smoulder and cool).
+// Example (re-capture the Fighter Jet after a model change):
+//   node tools/fb-shots.mjs --player=D:/Projects/se_scratch/fb/player_visfix/ShatteredEmpires.exe --out=D:/Projects/se_scratch/shots/visfix --only=jet
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, existsSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const arg = (k, d) => { const a = process.argv.find((s) => s.startsWith(`--${k}=`)); return a ? a.slice(k.length + 3) : d; };
+const player = arg('player'), out = resolve(arg('out', 'fb-shots')), only = arg('only', ''), port = +arg('port', 8095);
+if (!player || !existsSync(player)) { console.error('fb-shots: --player=<ShatteredEmpires.exe> is required'); process.exit(2); }
+mkdirSync(out, { recursive: true });
+rmSync(join(out, 'fb_done.txt'), { force: true });
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const snap = mkdtempSync(join(tmpdir(), 'se-fbshots-'));
+const server = spawn(process.execPath, ['server/index.js'], { cwd: root, env: { ...process.env, PORT: String(port), SNAPSHOT_DIR: snap }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
+server.stdout.resume(); server.stderr.resume();
+const stop = () => { try { server.kill(); } catch { /* gone */ } };
+process.on('exit', stop);
+await new Promise((res, rej) => { server.on('message', (m) => m?.t === 'listening' && res()); server.on('exit', (c) => rej(new Error('server exited ' + c))); setTimeout(res, 15000); });
+const args = ['-fb-shots', out, '-server', `ws://127.0.0.1:${port}/ws`, '-seed', arg('seed', '3'), '-screen-fullscreen', '0',
+  '-screen-width', arg('width', '1920'), '-screen-height', arg('height', '1080'), '-quality', arg('quality', 'high'), '-logFile', join(out, 'fb-shots.log')];
+if (only) args.push('-fb-only', only);
+console.log(`fb-shots: ${player} ${args.join(' ')}`);
+const run = spawn(player, args, { stdio: 'ignore' });
+const timer = setTimeout(() => { console.error('fb-shots: timed out'); run.kill(); }, 20 * 60 * 1000);
+const code = await new Promise((res) => run.on('exit', res));
+clearTimeout(timer);
+stop();
+rmSync(snap, { recursive: true, force: true });
+console.log(`fb-shots: player exited ${code}; ${existsSync(join(out, 'fb_done.txt')) ? 'complete' : 'INCOMPLETE (see fb-shots.log)'} -> ${out}`);
+process.exit(existsSync(join(out, 'fb_done.txt')) ? 0 : 1);

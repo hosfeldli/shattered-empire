@@ -48,10 +48,13 @@ namespace SE.Runtime.Effects
                         }
                         n = n / sum * .5f + .5f;
                         float centre = .5f + warp * .17f * v + warp2 * .07f * v;
-                        float width = math.lerp(.46f, .09f, math.pow(v, 1.1f));
+                        // visfix 2026-12-19: a narrower root (at .46 it filled the frame and was cut off square at the frame's sides)
+                        float width = math.lerp(.32f, .08f, math.pow(v, 1.1f));
                         float body = 1f - math.smoothstep(width * .15f, width, math.abs(u - centre) + (n - .5f) * .5f * (.4f + v));
                         body *= math.smoothstep(0f, .06f, v) * (1f - math.smoothstep(.34f + n * .58f, .99f, v));
                         body *= math.smoothstep(.30f, .62f, n + (1f - v) * .34f);   // holes and torn-off licks toward the top
+                        body *= math.smoothstep(0f, .14f, u) * math.smoothstep(1f, .86f, u);   // never touches the frame's sides
+                        body *= math.smoothstep(0f, .16f, v + (.5f - math.abs(u - centre)) * .12f - .04f);   // a rounded root
                         float heat = math.saturate((1f - v) * .85f + (n - .5f) * .8f + .15f) * math.saturate(body * 1.6f);
                         px[(oy + y) * size + ox + x] = new Color32((byte)(heat * 255), 0, 0, (byte)(math.saturate(body) * 255));
                     }

@@ -350,7 +350,7 @@ Shader "SE/InstancedLit"
                 {
                     // scorched brown first, then charcoal black, with embers glowing in a canopy that is still burning
                     half ch = fireV.a;
-                    half3 scorched = dot(albedo, half3(.30h, .59h, .11h)) * half3(.92h, .60h, .32h);
+                    half3 scorched = dot(albedo, half3(.30h, .59h, .11h)) * half3(.78h, .56h, .38h);   // visfix: a dry brown, not orange
                     albedo = lerp(albedo, scorched, saturate(ch * 2.2h));
                     albedo = lerp(albedo, half3(.035h, .030h, .026h), saturate(ch * 1.6h - .5h));
                     half flick = .5h + .5h * (half)sin(_Time.y * 7.0 + i.positionWS.x * 13.0 + i.positionWS.z * 9.0);
