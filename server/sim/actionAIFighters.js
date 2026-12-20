@@ -5,7 +5,7 @@
 // aircraft, up to six (actionAI pushes the type to the front of the airfield's list while short). Air defence vehicles
 // still come too: the jets cannot be everywhere.
 // Tasks, in order (one per jet per plan, re-checked every AIR_WING.recheck s):
-//   hunt    an airborne enemy aircraft near the AI's bases, its front or its own aircraft (bombers, Warthogs and fighter
+//   hunt    an airborne enemy aircraft near the AI's bases, its front, its ground units under fire or its own aircraft (bombers, Warthogs and fighter
 //           jets first, at most two jets on one), with an Attack order
 //   escort  the AI's bombers and Warthogs on a strike: a patrol over their target (one jet each)
 //   cover   otherwise an air-superiority patrol over the front (or over the base under attack)
@@ -18,6 +18,8 @@ export const FIGHTERS = {
   hunt: 14,      // an enemy aircraft within this of a base, the front or an own aircraft is hunted
   escort: 3.5,   // escort patrol radius over the strike
   cover: 6,      // cover patrol radius over the front
+  under: 32,     // own ground units under fire that anchor the hunt (fighterContext)
+  hit: 5,        // s since a ground unit was hit for it to count as under fire
 };
 const THREAT = { bomber: 1.8, jet_fighter: 1.6, fighter: 1.4, helicopter: 1.1, recon_drone: .7, oneway_drone: .5 };
 
@@ -33,8 +35,16 @@ export const wantFighter = (count, highest, airSeen) => count('jet_fighter') < f
  * The context of one wing pass for its jets (built once per plan, only when the wing has jets): the airborne enemy
  * aircraft and the own strike aircraft the jets can escort.
  */
-export function fighterContext(enemy, wing, tasks) {
+export function fighterContext(enemy, wing, tasks, owned = [], now = 0) {
+  // AI follow-up pass (2026-12-19): own ground units under fire right now (up to FIGHTERS.under of them) anchor the hunt
+  // too, so an expansion column or a picket strafed by a helicopter far from the bases and the front gets the jets
+  const under = [];
+  for (const u of owned) {
+    if (under.length >= FIGHTERS.under) break;
+    if (!ACTION_UNITS[u.type].air && now - (u.hitAt ?? -99) < FIGHTERS.hit) under.push(u);
+  }
   return {
+    under,
     air: enemy.filter((e) => ACTION_UNITS[e.type]?.air && !e.grounded && e.hp > 0),
     strikers: wing.filter((u) => (u.type === 'bomber' || u.type === 'fighter') && !u.grounded && (tasks[u.id]?.k === 'attack' || tasks[u.id]?.k === 'strike')),
     escorted: new Set(),
@@ -49,6 +59,7 @@ export function fighterTask(game, u, ctx, { front, bases, wing, tasks, claimed, 
     if ((claimed.get(e.id) || 0) >= 2 && !(t?.k === 'attack' && t.ref === e.id)) continue;
     let near = distance(e, front.point);
     for (const s of bases) near = Math.min(near, distance(e, s));
+    for (const s of ctx.under) near = Math.min(near, distance(e, s));
     for (const w of wing) if (w.type !== 'jet_fighter' && !w.grounded) near = Math.min(near, distance(e, w));
     if (near > FIGHTERS.hunt) continue;
     const sc = (distance(u, e) * .5 + near) / (THREAT[e.type] || 1);

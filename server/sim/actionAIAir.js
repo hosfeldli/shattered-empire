@@ -141,7 +141,7 @@ export function airWing(game, civ, p, owned, enemy, bases, home) {
   const hunt = (u, near, cap = 2) => grid.near(near, AIR_WING.hunt).filter((v) => isArmour(v) && !covered(v) && (claimed.get(v.id) || 0) < cap)
     .sort((a, b) => distance(a, near) - distance(b, near) || a.id - b.id)[0];
   const drones = [];
-  const jets = wing.some((u) => u.type === 'jet_fighter') ? fighterContext(enemy, wing, tasks) : null;
+  const jets = wing.some((u) => u.type === 'jet_fighter') ? fighterContext(enemy, wing, tasks, owned, game.time) : null;
   for (const u of wing.sort((a, b) => a.id - b.id)) {
     if (orders >= AIR_WING.orders) break;
     if (u.grounded || u.airOrder?.kind === 'return') continue;
