@@ -74,7 +74,7 @@ g.recordEngagement = (source, target, weapon, damage) => {
     const type = su?.type || per.get(source.id)?.type || source.type;
     if (type === 'oneway_drone') droneDamage.add(source.id);
     if (ACTION_UNITS[type]?.cat === 'artillery') M.artDamage += damage;
-    if (type === 'jet_fighter' && target?.isUnit && target.hp <= 0) M.jetKills++;
+    if (type === 'jet_fighter' && target?.isUnit && target.hp <= 0) { M.jetKills++; bump('jetKill', target.type); }
   }
   // what brings the AI's aircraft down
   if (target?.isUnit && aiCiv(target.owner) && target.hp <= 0 && ACTION_UNITS[target.type]?.air) {
@@ -162,7 +162,7 @@ try {
         const alone = !nearestFriend(u, 8, (v) => g.allied(u.owner, v.owner) && !v.auto) && !nearBuilding(u, 12);
         if (alone) { s.iso++; if (s.iso > 60) { M.isolatedSec++; bump('isoType', u.type); } if (s.iso === 61) { M.isolatedEp++; bump('isoRole', roleOf(u)); } } else s.iso = 0;
       }
-      if (u.type === 'air_defense') { M.aaSec++; if (!nearestFriend(u, 8, (v) => v.owner === u.owner) && !nearBuilding(u, 8)) M.aaAlone++; }
+      if (u.type === 'air_defense') { M.aaSec++; if (!nearestFriend(u, 8, (v) => v.owner === u.owner) && !nearBuilding(u, 8)) { M.aaAlone++; bump('aaAloneRole', roleOf(u)); } }
       if (u.type === 'engineer') { M.engSec++; if (!u.goal && !u.job && !nearBuilding(u, 14)) M.engWander++; }
     }
     // gone units

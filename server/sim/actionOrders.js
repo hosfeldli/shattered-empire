@@ -664,9 +664,17 @@ function hostileHere(x, z, bit) {
 const CONTACT_S = 2.5;
 const CRUISE_SLOW = 1;   // Round 6: u/s; faster cruisers move every 2-tick step (see the activity tier in unitMotion)
 const ARC_ERR = 1.1;   // unitMotion: a tracked hull rolls round a corner below this heading error (rad), pivots above it
+// AI follow-up pass (2026-12-19, "vehicles wedged at their factory exit or base centre for 30-40 s"): a wheeled vehicle
+// turns from rest at only .1 rad/s (it rolls round, it does not turn on the spot), so one parked nose-in against a wall
+// (the headquarters' court, a facility front, a bunker) whose next waypoint lay behind or beside it pressed into the wall
+// while it crept round, and every stuck-ladder waypoint that flipped the side it turned to started the turn again: 30-40 s
+// wedged, about 6 a match. Held BACK.held ticks with BACK.err of heading error and open ground behind, it now backs out
+// (a three-point turn): up to BACK.time at BACK.pace of its pace, nose swinging toward the way it wants to go, until it
+// faces within BACK.done of it. Not again within BACK.cooldown of the last back-out's end.
+const BACK = Object.freeze({ held: 6, err: .6, time: 1.8, pace: .5, done: .3, cooldown: 1.5, probe: .12 });
 function cruising(game, u) {
   // Scale Phase 3: convoy members cruise too (the convoy pace reads distances to the goal, not the tick rate)
-  if (u.blocked || u.reverse === true || u.path.length < 2 || u.ghostUntil > game.time || u.wreckPassUntil > game.time || u.crossPassUntil > game.time) return false;
+  if (u.blocked || u.reverse === true || u.backUntil > game.time || u.path.length < 2 || u.ghostUntil > game.time || u.wreckPassUntil > game.time || u.crossPassUntil > game.time) return false;
   if (u.target || game.time - u.lastCombat < CONTACT_S || u.paceMul > 0 && u.paceMul !== 1) return false;
   const g = u.goal, gx = dxBetween(u.x, g.x), gz = g.z - u.z;
   if (gx * gx + gz * gz < 9) return false;
@@ -860,6 +868,8 @@ export function unitMotion(game, span = 1) {
     if (!def.air && game.fireMask?.[u.tile]) pace *= FIRE.pace;   // R5: wading through a burning forest (wildfire.js FIRE.pace)
     const reversing = vehicle && u.reverse === true;
     if (reversing) pace *= .5;
+    const backing = vehicle && !reversing && u.backUntil > game.time;   // a three-point turn out of a wedge (BACK)
+    if (backing) pace *= BACK.pace;
     if (u.convoy && u.convoySpeed && !def.air) {
       // Convoy pace: the group's leader (the member nearest its slot) holds the slowest member's speed;
       // members lagging well behind drive at their own speed until they close up.
@@ -888,15 +898,16 @@ export function unitMotion(game, span = 1) {
     // reversing: the hull turns toward the opposite of the way it moves (rear first)
     const hullWant = reversing ? desired + Math.PI : desired;
     const headingError = Math.abs(angleDelta(u.yaw, hullWant));
-    const corner = vehicle ? Math.max(wheeled ? .25 : headingError < ARC_ERR ? .2 : 0, Math.cos(headingError) ** 2 * (Math.cos(headingError) > 0 ? 1 : 0)) : 1;
-    const braking = vehicle && u.path.length === 1 ? Math.min(1, Math.sqrt(Math.max(.015, length) / .35)) : 1;
+    const corner = backing ? 1 : vehicle ? Math.max(wheeled ? .25 : headingError < ARC_ERR ? .2 : 0, Math.cos(headingError) ** 2 * (Math.cos(headingError) > 0 ? 1 : 0)) : 1;
+    const braking = vehicle && u.path.length === 1 && !backing ? Math.min(1, Math.sqrt(Math.max(.015, length) / .35)) : 1;
     const targetSpeed = Math.min(followingSpeed,(u.target && u.mode === 'assault' && !def.air ? pace * .45 : pace) * corner * braking);
     u.speed += Math.max(-pace * dt * 3.0, Math.min(pace * dt * 1.7, targetSpeed - u.speed));
     // a man who drops flat stops at once (the braking above scales with the new, crawling pace: it slid on for seconds)
     if ((u.posture === 2 || u.posture === 5) && u.speed > targetSpeed) u.speed = targetSpeed;
     const yaw = turn(u.yaw, hullWant, dt * turnRate);
     const diff = Math.abs(angleDelta(yaw, hullWant));
-    const step = Math.min(length, u.speed * dt * (def.move === 'infantry' || def.air ? 1 : Math.max(wheeled ? .3 : diff < ARC_ERR ? .15 : .08, Math.cos(diff))));
+    if (backing && diff < BACK.done) u.backUntil = game.time;   // turned far enough: drive on forward from the next tick
+    const step = backing ? u.speed * dt : Math.min(length, u.speed * dt * (def.move === 'infantry' || def.air ? 1 : Math.max(wheeled ? .3 : diff < ARC_ERR ? .15 : .08, Math.cos(diff))));
     const ox = u.x, oz = u.z;
     u.yaw = yaw;
     // Scale Phase 3 (perf, exact): a vehicle's look-ahead query above already holds every unit of this one (same point,
@@ -915,7 +926,7 @@ export function unitMotion(game, span = 1) {
     const wreckPass = !def.air && u.wreckPassUntil > game.time;
     STEER.game = game; STEER.nav = nav; STEER.u = u; STEER.def = def; STEER.near = near; STEER.ghost = ghost;
     STEER.home = homeGround; STEER.ox = ox; STEER.oz = oz; STEER.hard = 0; STEER.soft = 0; STEER.r2 = stepR * stepR;
-    const dir = vehicle ? (reversing ? yaw + Math.PI : yaw) : desired;
+    const dir = vehicle ? (reversing || backing ? yaw + Math.PI : yaw) : desired;
     let nx = wrapX(ox + Math.sin(dir) * step), nz = oz + Math.cos(dir) * step;
     const px = nx, pz = nz;
     if (!(u.crossPassUntil > game.time) && !nav.trafficAllows(u, nx, nz, def)) {
@@ -941,7 +952,7 @@ export function unitMotion(game, span = 1) {
     nSteps++;
     if (!ok && !def.air) {
       nSide++;
-      const bias = u.id % 2 ? 1 : -1, back = reversing ? Math.PI : 0;
+      const bias = u.id % 2 ? 1 : -1, back = reversing || backing ? Math.PI : 0;
       // Movement quality (2026-12-12): the sidestep that worked last tick is tried first (u.sideStep = its index + 1),
       // so a unit in a crowd keeps one way round instead of flicking between sides (and its facing with it)
       const first = u.sideStep > 0 && u.sideStep <= SIDESTEPS.length ? u.sideStep - 1 : -1;
@@ -990,6 +1001,10 @@ export function unitMotion(game, span = 1) {
       u.blocked += ticks; nBlocked++;   // ticks held (Round 6: tick-slot tests below over the ticks this step covers)
       // Movement quality (2026-12-12): a blocked vehicle keeps its avoid side for 3 s (it reversed every 0.9 s and wove)
       if (vehicle && u.blocked % 30 < ticks) { u.avoidSide = -(u.avoidSide || 1); u.avoidUntil = game.time + .8; }
+      // BACK: a back-out that hits something ends; a wheeled vehicle nosed into a wall with open ground behind starts one
+      if (backing) u.backUntil = game.time;
+      else if (wheeled && u.blocked >= BACK.held && headingError > BACK.err && !(game.time < (u.backUntil ?? -Infinity) + BACK.cooldown) &&
+        steerAllowed(wrapX(ox - Math.sin(yaw) * BACK.probe), oz - Math.cos(yaw) * BACK.probe, wreckPass)) u.backUntil = game.time + BACK.time;
       // Movement quality (2026-12-12): an idle allied squad in the way steps aside off the mover's line (the side it is
       // already on), a steady .08 every 0.7 s, instead of .06 to whichever side the pair's id parity picked
       if (!def.air && u.blocked > 8 && slotIn(prev + 1 + u.id, 7, ticks)) {
