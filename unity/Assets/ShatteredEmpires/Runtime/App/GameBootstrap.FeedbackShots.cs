@@ -83,7 +83,7 @@ namespace SE.Runtime.App
                 tex.SetPixels32(RenderShot(w, h)); tex.Apply();
                 File.WriteAllBytes(Path.Combine(dir, name + ".png"), tex.EncodeToPNG());
                 Destroy(tex);
-                Debug.Log("FB-SHOTS " + name);
+                Debug.Log("FB-SHOTS " + name + " (particles live " + fx.Live + ", skipped so far " + fx.Skipped + ")");
             }
             IEnumerator Shot(string name) { yield return null; Clean(name); yield return null; }
             Vector3? UnitAt(int id) => units.TryGetPosition(session.Units, id, out var xz) ? new Vector3(xz.x, 0, xz.y) : (Vector3?)null;
@@ -99,7 +99,7 @@ namespace SE.Runtime.App
                 if (flat > 1e-3f) Cam(ground + new Vector3(fw.x / flat, 0, -fw.z / flat) * (y * flat / down), d, yaw, pitch);
                 return true;
             }
-            IEnumerator FollowAir(string prefix, int[] ids, int shots)
+            IEnumerator FollowAir(string prefix, int[] ids, int shots, float near, float farD, float pitchA, float pitchB)
             {
                 if (ids.Length == 0) { Debug.Log("FB-SHOTS no " + prefix); yield break; }
                 int k = 0;
@@ -108,7 +108,7 @@ namespace SE.Runtime.App
                     int id = ids[tries % ids.Length];
                     // in flight only (a plane still on its pad, or landing, is not the shot)
                     if (!units.TryGetDrawnPoint(session.Units, id, out _, out float flying) || flying < .5f) { yield return Wait(.7f); continue; }
-                    float d = k % 2 == 0 ? 1.7f : 2.4f, yaw = 30f + k * 47f, pitch = k % 3 == 2 ? 48f : 30f;
+                    float d = k % 2 == 0 ? near : farD, yaw = 30f + k * 47f, pitch = k % 3 == 2 ? pitchB : pitchA;
                     // track for a moment (the view settles), then aim and render in the same frame
                     float until = Time.realtimeSinceStartup + .8f;
                     bool ok = true;
@@ -188,8 +188,9 @@ namespace SE.Runtime.App
             }
 
             // 4. a close follow of a Warthog and a Fighter Jet
-            if (Want("warthog")) yield return FollowAir("warthog", warthog, 6);
-            if (Want("jet")) yield return FollowAir("jet", jet, 6);
+            if (Want("warthog")) yield return FollowAir("warthog", warthog, 6, 2.4f, 3.4f, 34f, 48f);
+            // the jet lane (2026-12-19): a jet cruises at about 2.6, so a 2.2 camera sat below it; pitch 48, distance 4.2 to 6
+            if (Want("jet")) yield return FollowAir("jet", jet, 6, 4.2f, 6f, 48f, 48f);
             // 4b. a flamethrower squad (after the air: the batteries launch at the start, the flamers take a while over the tanks) burning out the enemy pair (a volley every ~1.7 s: a quick series)
             if (Want("flamer") && flamers.Length > 0)
             {

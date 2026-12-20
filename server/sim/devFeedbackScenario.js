@@ -67,9 +67,12 @@ export function stageFeedback(game) {
   }
   for (const u of [...enemy, ...burnt]) { u.mode = 'guard'; u.stance = 'holdFire'; }
   for (const [k, u] of flamers.entries()) { u.mode = 'guard'; u.attack = burnt[k % Math.max(1, burnt.length)]?.id ?? null; }
-  for (let i = 0; i < 2; i++) spawn(me, 'missile_battery', at(0, (i - .5) * 1.6), himars);
+  for (let i = 0; i < 2; i++) spawn(me, 'missile_battery', at(2.5, (i - .5) * 1.6), himars);   // 5.5-6.3 from the enemy group (range 8: at 0 they sat at its very edge and seldom fired)
   for (let i = 0; i < 2; i++) spawn(me, 'fighter', at(-2, (i - .5) * 2.2), warthog);
   for (let i = 0; i < 2; i++) spawn(me, 'jet_fighter', at(-3, (i - .5) * 2.2), jet);   // the air-wing lane's Fighter Jet
+  // the jets carry Missile Racks III and Flares III, so the remodel's upgrade kit is in the shots
+  const jetDef = ACTION_UNITS.jet_fighter, jetLv = (jetDef?.upgrades ?? []).map((l) => (l.kit & (KIT.hardpoints | KIT.flares)) ? 3 : 0);
+  for (const u of jet) if (u) setMods(u, lineMods(jetDef, jetLv));
   const yaw = Math.atan2(dir.x, dir.z);
   for (const [k, u] of [...himars, ...warthog, ...jet].entries()) { u.yaw = yaw; u.mode = 'guard'; u.attack = enemy[k % enemy.length]?.id ?? null; }
 

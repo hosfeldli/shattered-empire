@@ -244,8 +244,8 @@ namespace SE.Runtime.Effects
             var l = fireLights[slot];
             // up among the flames: it lights the tongues' surroundings and the trunks, and only faintly the ground
             l.transform.position = MapSpace.W(p + new float3(0, .5f, 0));
-            l.range = 1.3f + level * .9f;
-            l.intensity = .4f + level * .55f;
+            l.range = 1.1f + level * .7f;   // a local heat light: it lights the trunks, not a red disc on the ground
+            l.intensity = .28f + level * .37f;
             l.enabled = true;
         }
 
@@ -253,7 +253,7 @@ namespace SE.Runtime.Effects
         {
             if (fireLightRoot == null) return;
             for (int i = 0; i < FireLightCount; i++)
-                if (fireLights[i].enabled) fireLights[i].intensity = math.clamp(fireLights[i].intensity * (.9f + R() * .2f), .3f, 1.1f);
+                if (fireLights[i].enabled) fireLights[i].intensity = math.clamp(fireLights[i].intensity * (.9f + R() * .2f), .2f, .75f);
         }
 
         void ClearWildfire()
