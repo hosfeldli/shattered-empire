@@ -52,6 +52,7 @@ PAL = {
     'jerry':  ((.30, .33, .22), ARMOR),
     'cable':  ((.22, .21, .19), ARMOR),
     'team':   ((.90, .90, .88), ARMOR),
+    'stores': ((.80, .81, .79), ARMOR),   # 2026-12-19: air-to-air missiles and other light-grey stores
 }
 
 
