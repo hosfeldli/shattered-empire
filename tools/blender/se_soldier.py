@@ -616,8 +616,10 @@ def pack(fit, kind='assault'):
         cyl('MortarTube', (.05, y - .06, .5), d, .034, .034, .42, 'gun', 'chest', 12)
         cyl('Muzzle', tuple(Vector((.05, y - .06, .5)) + d * .42), d, .038, .038, .02, 'gun', 'chest', 12)
         rbox('Baseplate', (-.04, y - .06, .62), (.1, .016, .1), 'gun', 'chest', .006, 1)
-    elif kind == 'fuel':
-        # flame squad (2026-12-14): twin fuel tanks and a pressure bottle on a carrying frame, olive drab with scuffed edges
+    elif kind in ('fuel', 'fuel_slung'):
+        # flame squad (2026-12-14): twin fuel tanks and a pressure bottle on a carrying frame, olive drab with scuffed edges.
+        # 'fuel_slung' (flame2 2026-12-20, role 8): the flame trooper with his rifle in his hands; the flame wand rides
+        # stowed upright in clips on the right of the pack, its hose a short loop from the right tank
         rbox('Frame', (0, y + .008, .62), (.17, .03, .24), 'webbing', 'chest', .006, 1)
         for x in (-.056, .056):
             cyl('FuelTank', (x, y - .05, .43), (0, 0, 1), .047, .047, .37, 'hardhat', 'chest', 10)
@@ -627,10 +629,26 @@ def pack(fit, kind='assault'):
             cyl('TankBand', (x, y - .05, .70), (0, 0, 1), .0495, .0495, .016, 'webbing', 'chest', 10)
         cyl('Bottle', (0, y - .105, .5), (0, 0, 1), .025, .025, .22, 'steel', 'chest', 10)
         cyl('BottleCap', (0, y - .105, .72), (0, 0, 1), .025, .012, .02, 'steel', 'chest', 10)
-        # the hose leaves the right tank base and curls round the right hip toward the gun (the gun carries the other end)
-        pts = [(.056, y - .05, .405), (.08, y - .03, .37), (.13, y + .02, .36), (.165, y + .09, .38), (.17, p.y + .16, .41)]
-        rings = [ring_on(pts[i], tuple(Vector(pts[min(i + 1, len(pts) - 1)]) - Vector(pts[max(i - 1, 0)])), .011, .011, 8, 2) for i in range(len(pts))]
-        loft('Hose', rings, 'rubber', 'hips')
+        if kind == 'fuel':
+            # the hose leaves the right tank base and curls round the right hip toward the gun (the gun carries the other end)
+            pts = [(.056, y - .05, .405), (.08, y - .03, .37), (.13, y + .02, .36), (.165, y + .09, .38), (.17, p.y + .16, .41)]
+            rings = [ring_on(pts[i], tuple(Vector(pts[min(i + 1, len(pts) - 1)]) - Vector(pts[max(i - 1, 0)])), .011, .011, 8, 2) for i in range(len(pts))]
+            loft('Hose', rings, 'rubber', 'hips')
+        else:
+            # the stowed wand: nozzle up beside the right tank, leaning out a little, held by two clips on the frame
+            base = Vector((.122, y - .078, .44)); ax = Vector((.1, -.06, 1)).normalized()
+            cyl('Wand', tuple(base), tuple(ax), .014, .014, .33, 'gun', 'chest', 10)
+            cyl('FuelPipe', tuple(base + Vector((-.012, .008, 0))), tuple(ax), .007, .007, .3, 'steel', 'chest', 6)
+            cyl('Shroud', tuple(base + ax * .21), tuple(ax), .023, .023, .11, 'steel', 'chest', 12)
+            cyl('ShroudRib', tuple(base + ax * .25), tuple(ax), .025, .025, .008, 'gun', 'chest', 12)
+            cyl('Nozzle', tuple(base + ax * .32), tuple(ax), .018, .011, .045, 'gun', 'chest', 10)
+            rbox('Igniter', tuple(base + ax * .33 + Vector((.0, .02, 0))), (.014, .016, .03), 'steel', 'chest', .002)
+            rbox('WandGrip', tuple(base + ax * .05 + Vector((0, .012, 0))), (.018, .03, .05), 'polymer', 'chest', .004)
+            for k in (.12, .27): rbox('WandClip', tuple(base + ax * k + Vector((-.02, .02, 0))), (.05, .012, .014), 'webbing', 'chest', 0)
+            # the hose: a short loop from the right tank base down and back up to the wand's grip
+            pts = [(.056, y - .05, .405), (.085, y - .085, .375), (.115, y - .09, .385), (.124, y - .082, .43)]
+            rings = [ring_on(pts[i], tuple(Vector(pts[min(i + 1, len(pts) - 1)]) - Vector(pts[max(i - 1, 0)])), .010, .010, 8, 2) for i in range(len(pts))]
+            loft('Hose', rings, 'rubber', 'chest')
     elif kind == 'satchel':
         a = math.radians(-130); q = fit.at(.47, a, -.006)
         rbox('Satchel', (q.x - .02, q.y - .02, .46), (.04, .1, .08), 'uniform2', 'hips', .01, 1)
@@ -716,7 +734,8 @@ ROLE_KIT = {
     4: ('exo', 'exo', 'none', 'skin', 1.16),
     5: ('combat', 'carrier', 'rockets', 'skin', 1.0),
     6: ('combat', 'carrier', 'mortar', 'skin', 1.0),
-    7: ('combat', 'carrier', 'fuel', 'skin', 1.0),   # flame squad (2026-12-14)
+    7: ('combat', 'carrier', 'fuel', 'skin', 1.0),   # flame squad (2026-12-14): the trooper firing his flamer
+    8: ('combat', 'carrier', 'fuel_slung', 'skin', 1.0),   # flame2 (2026-12-20): the flame trooper with his rifle, the wand stowed
 }
 
 

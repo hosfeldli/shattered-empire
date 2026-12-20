@@ -270,7 +270,8 @@ ACTION_UNITS.missile_battery.minRange = 3.5;
 // ground unit by a margin: 1.56x the tank's cost for 1.54x its health, 1.63x its gun DPS, 1.42x its reach (4.95: outside
 // AT squads 3.25, the IFV missile 3.6 and the missile battery's dead zone) and the stronger coax.
 // 2026-12-14 the Flame Squad (blight-server) was a Tier I barracks unit. R47 (2026-12-18) folded it into the rifle squad:
-// its Flamethrowers line turns 1-3 of the squad's men into flame troopers (weapon 'flamer', flames.js; actionUnitUpgrades.js).
+// its Flamethrowers line gives 1-3 of the squad's men a flamethrower as well as their rifle (weapon 'flamer', flames.js;
+// actionUnitUpgrades.js afterFire); flame2 (2026-12-20): the squad's rifle fire stays at full strength.
 for (const [key, def] of Object.entries(ACTION_UNITS)) {
   if (def.auto) continue;
   const factory = ACTION_BUILDINGS[def.facility];

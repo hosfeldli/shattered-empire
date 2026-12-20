@@ -31,6 +31,7 @@ namespace SE.Runtime.Military
             Flamer,   // Flame Squad torso (2026-12-14): rig role 7 (SoldierRig "Soldier7"); the procedural fallback is the rifleman's
             Technical, TechnicalMount,   // 2026-12-19: the technical's pickup body and its bed gun mount with the gunner
             Jet,   // 2026-12-19: the fighter jet
+            FlameRifle,   // flame2 2026-12-20: a flame trooper between flamer volleys, rifle in hand and the wand on his pack (rig role 8)
             Count
         }
 
@@ -170,8 +171,9 @@ namespace SE.Runtime.Military
 
         // Rigged, animated infantry (Blender, tools/blender/build_soldiers.py), one batch per role:
         // Rifle, Engineer, Militia, Special, Exo, AntiArmor, MortarCrew (the Detail torso order).
-        readonly SoldierRig[] rigs = new SoldierRig[8];
-        readonly InstanceBatch[] soldiers = new InstanceBatch[8];
+        // + FlameTrooper (7, the flamer in his hands) and FlameRifleman (8, his rifle in hand and the wand stowed; flame2)
+        readonly SoldierRig[] rigs = new SoldierRig[9];
+        readonly InstanceBatch[] soldiers = new InstanceBatch[9];
 
         public UnitRenderer()
         {
@@ -210,6 +212,7 @@ namespace SE.Runtime.Military
                 MilitaryMeshes.Torsos[0],
                 MilitaryMeshes.Technical, MilitaryMeshes.TechnicalMount,
                 MilitaryMeshes.Jet,
+                MilitaryMeshes.Torsos[0],   // FlameRifle: the procedural fallback is the rifleman's
             };
             for (int i = 0; i < detailed.Length; i++)
                 details[i] = new InstanceBatch(detailed[i], RenderResources.Instanced, 64)
@@ -282,10 +285,25 @@ namespace SE.Runtime.Military
         };
 
         /// <summary>
-        /// R47 (2026-12-18): a rifle squad's Flamethrowers line turns its first 1 / 2 / 3 men into flame troopers (fuel
-        /// tanks and projector; equipment bits 2-3, server baseMenuDefs.js KIT_FLAME_SHIFT); everyone else keeps his torso.
+        /// R47 (2026-12-18): a rifle squad's Flamethrowers line gives its first 1 / 2 / 3 men a flamethrower (fuel tanks and
+        /// projector; equipment bits 2-3, server baseMenuDefs.js KIT_FLAME_SHIFT); everyone else keeps his torso.
+        /// flame2 (2026-12-20, user: the squad read as flame-only): a flame trooper carries his rifle and fires it with the
+        /// squad (<see cref="Detail.FlameRifle"/>, the wand stowed on his pack); he swaps to the wand only while his squad's
+        /// flamer volleys are coming (<paramref name="flaming"/>, <see cref="NoteFlame"/>), and back to the rifle after.
         /// </summary>
-        static Detail ManTorso(Detail torso, int equipment, int man) => torso == Detail.Rifle && man < ((equipment >> KitFlameShift) & 3) ? Detail.Flamer : torso;
+        static Detail ManTorso(Detail torso, int equipment, int man, bool flaming = false)
+            => torso == Detail.Rifle && man < ((equipment >> KitFlameShift) & 3) ? (flaming ? Detail.Flamer : Detail.FlameRifle) : torso;
+
+        /// <summary>Seconds a squad's flame troopers keep the wand in hand after a flamer volley (the cooldown is 1.7 s, so
+        /// steady flaming keeps it there; a pause puts the rifles back up).</summary>
+        const float FlameHold = 2.3f;
+        readonly Dictionary<int, float> flameAt = new Dictionary<int, float>();
+
+        /// <summary>A flamer volley from this squad (GameBootstrap.Horde.cs Flamer): its flame troopers take up the wand.</summary>
+        public void NoteFlame(int shooter, float time) { if (shooter > 0) flameAt[shooter] = time; }
+        /// <summary>Seconds since the squad's last flamer volley (a large number if it never flamed): the capture waits on it.</summary>
+        public float FlameAge(int id, float time) => flameAt.TryGetValue(id, out float at) ? time - at : 1e9f;
+        bool Flaming(int id, float time) => flameAt.TryGetValue(id, out float at) && time - at >= 0f && time - at < FlameHold;
 
         /// <summary>A shot seen in the combat stream: the shooter keeps facing its target for a while.</summary>
         public void NoteShot(int shooter, int target, float time, Vector2? point = null)
@@ -796,6 +814,7 @@ namespace SE.Runtime.Military
             Instances = inst;
             // forget shots nobody remembers any more
             if (lastShot.Count > 4096) { lastShot.Clear(); shotCounts.Clear(); }
+            if (flameAt.Count > 1024) flameAt.Clear();
             if (incoming.Count > 4096) incoming.Clear();
         }
 
@@ -846,6 +865,7 @@ namespace SE.Runtime.Military
             float dt, float shotAge, float4 body, float ground, SE.Core.World.TerrainView view, float x, float z, int equipment, bool assisting,
             bool underFire, float2 threat, int deployHint, int alive = 6, int posture = 0, int suppression = 0)
         {
+            bool flaming = level == 2 && Flaming(id, time);   // flame2: the flame troopers hold the wand while volleys come
             // up close every man of the squad at full strength has his place and the fallen are left out (the rest
             // keep theirs); further out a few stand for the squad
             int full = Math.Max(1, Math.Min(MaxFigures, (int)menMax[slot]));
@@ -1033,7 +1053,7 @@ namespace SE.Runtime.Military
                     pose == PoseKneel || pose == PoseDeploy, dt, time, ref gait);
                 if (level == 2)
                 {
-                    AddFigure(ManTorso(torsoOf[slot], equipment, f), foot, figureFacing, scale, body, rigStride, Mathf.Max(spread[slot], stand * .6f),
+                    AddFigure(ManTorso(torsoOf[slot], equipment, f, flaming), foot, figureFacing, scale, body, rigStride, Mathf.Max(spread[slot], stand * .6f),
                         rigPhase, shotAge, equipment, view, assisting, reloadCycle, seed, pose, poseTime, gait, slot * MaxFigures + f, hitAge);
                     if (mortar && f == 0 && setup < .15f)
                     {
@@ -1104,7 +1124,8 @@ namespace SE.Runtime.Military
         /// <summary>The rigged soldier for a torso role, if it was built and baked.</summary>
         SoldierRig RigFor(Detail torso, out int role)
         {
-            role = torso == Detail.Flamer ? 7 : (int)torso - (int)Detail.Rifle;
+            role = torso == Detail.Flamer ? 7 : torso == Detail.FlameRifle ? 8 : (int)torso - (int)Detail.Rifle;
+            if (role == 8 && rigs[8] == null) role = 0;   // no FlameRifleman model: the rifleman (the pack is drawn as kit then)
             return role >= 0 && role < rigs.Length ? rigs[role] : null;
         }
 

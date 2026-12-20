@@ -631,10 +631,11 @@ namespace SE.Runtime.Military
         /// </summary>
         void SimpleKit(float3 foot, float heading, float scale, int equipment, Detail torso)
         {
-            if ((equipment & (KitCamo | KitArmour | 64)) == 0 && torso != Detail.Flamer) return;
+            bool flame = torso == Detail.Flamer || torso == Detail.FlameRifle;
+            if ((equipment & (KitCamo | KitArmour | 64)) == 0 && !flame) return;
             var at = MapSpace.W(foot);
             var rot = quaternion.RotateY(MapSpace.Yaw(heading));
-            if (torso == Detail.Flamer)   // R47: a flame trooper's twin fuel tanks read as a dark hump with a red band
+            if (flame)   // R47: a flame trooper's twin fuel tanks read as a dark hump with a red band
             {
                 KitPart(at, rot, scale, new float3(0, .62f, -.17f), new float3(.3f, .34f, .16f), KitDark);
                 KitPart(at, rot, scale, new float3(0, .7f, -.17f), new float3(.31f, .06f, .17f), KitRedBox);

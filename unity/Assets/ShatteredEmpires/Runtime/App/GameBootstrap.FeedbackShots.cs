@@ -117,10 +117,13 @@ namespace SE.Runtime.App
             var fire = fbStage?["fire"] is JObject ? P(fbStage["fire"]) : (Vector3?)null;
             int barracks = fbStage?["barracks"]?.Type == JTokenType.Integer ? (int)fbStage["barracks"] : -1;
             fbHimarsLaunch = -1f;
-            int[] himars = Ids("himars"), warthog = Ids("warthog"), jet = Ids("jet"), flamers = Ids("flamers"), technical = Ids("technical");
+            int[] himars = Ids("himars"), warthog = Ids("warthog"), jet = Ids("jet"), flamers = Ids("flamers"), burnt = Ids("burnt"), technical = Ids("technical");
             int himarsTarget = fbStage?["himarsTarget"]?.Type == JTokenType.Integer ? (int)fbStage["himarsTarget"] : -1;
             void Cam(Vector3 f, float d, float yaw, float pitch = -1f) { rts.PitchOverride = pitch; f.y = session.World.GroundHeight(f.x, f.z); rts.Focus = f; rts.Distance = rts.TargetDistance = d; rts.Yaw = yaw; rts.Apply(); }
-            IEnumerator Wait(float s) { float until = Time.realtimeSinceStartup + s; while (Time.realtimeSinceStartup < until) yield return null; }
+            // flame2: each wait also measures the frame rate over it (logged with the next shot)
+            float waitFps = 0f;
+            IEnumerator Wait(float s) { float start = Time.realtimeSinceStartup, until = start + s; int frames = 0; while (Time.realtimeSinceStartup < until) { frames++; yield return null; } waitFps = frames / Mathf.Max(1e-3f, Time.realtimeSinceStartup - start); }
+            IEnumerator FreshVolley(int id) { float start = Time.realtimeSinceStartup; while (units.FlameAge(id, time) > .15f && Time.realtimeSinceStartup - start < 5f) yield return null; }
             IEnumerator Settle(float s) { yield return Wait(s); while (terrain.DirtyCount > 0) yield return null; }
             // the full window, interface included (the upgrade grid)
             IEnumerator WindowShot(string name) { yield return null; ScreenCapture.CaptureScreenshot(Path.Combine(dir, name + ".png")); Debug.Log("FB-SHOTS " + name); yield return null; yield return null; }
@@ -132,10 +135,11 @@ namespace SE.Runtime.App
                 tex.SetPixels32(RenderShot(w, h)); tex.Apply();
                 File.WriteAllBytes(Path.Combine(dir, name + ".png"), tex.EncodeToPNG());
                 Destroy(tex);
-                Debug.Log("FB-SHOTS " + name + " (particles live " + fx.Live + ", skipped so far " + fx.Skipped + ")");
+                Debug.Log("FB-SHOTS " + name + " (particles live " + fx.Live + ", skipped so far " + fx.Skipped + ", fps " + waitFps.ToString("0.0") + ")");
             }
             IEnumerator Shot(string name) { yield return null; Clean(name); yield return null; }
             Vector3? UnitAt(int id) => units.TryGetPosition(session.Units, id, out var xz) ? new Vector3(xz.x, 0, xz.y) : (Vector3?)null;
+            Vector3? Between(int a, int b) { var pa = UnitAt(a); var pb = b >= 0 ? UnitAt(b) : null; return pa.HasValue && pb.HasValue && (pa.Value - pb.Value).sqrMagnitude < 16f ? (pa.Value + pb.Value) * .5f : pa; }
             // an aircraft at its drawn point and altitude: the focus goes where the line of sight through it meets the
             // ground, so it sits mid-frame (map z is Unity -z)
             bool AimAir(int id, float d, float yaw, float pitch)
@@ -485,9 +489,22 @@ namespace SE.Runtime.App
             {
                 for (int k = 0; k < 10; k++)
                 {
-                    var p = UnitAt(flamers[k / 5 % flamers.Length]);
-                    if (p.HasValue) Cam(p.Value + new Vector3(.5f, 0, 0), k % 2 == 0 ? 1.7f : 2.3f, 75f + (k % 5) * 10f, 26f);
-                    yield return Wait(.45f);
+                    // flame2: frame the gap between the squad and its tank (the jet), not the squad centre
+                    var p = Between(flamers[k / 5 % flamers.Length], burnt.Length > 0 ? burnt[k / 5 % burnt.Length] : -1);
+                    if (p.HasValue) Cam(p.Value, k % 2 == 0 ? 2.2f : 2.8f, 75f + (k % 5) * 20f, 30f);
+                    // flame2: catch a volley in flight (one every ~3.6 s): wait (up to 5 s) for a fresh one, then let the fuel travel
+                    yield return FreshVolley(flamers[k / 5 % flamers.Length]);
+                    yield return Wait(.3f);
+                    yield return Shot("flamer_" + k);
+                }
+                // flame2: the same squads from battle and operational zoom (does the jet still read, and the rifles)
+                for (int k = 10; k < 16; k++)
+                {
+                    var p = Between(flamers[k % flamers.Length], burnt.Length > 0 ? burnt[k % burnt.Length] : -1);
+                    if (p.HasValue) Cam(p.Value, k < 12 ? 3.4f : k < 14 ? 7f : 16f, 70f + k * 25f, k < 12 ? 34f : 50f);
+                    yield return Wait(.2f);
+                    yield return FreshVolley(flamers[k % flamers.Length]);
+                    yield return Wait(.3f);
                     yield return Shot("flamer_" + k);
                 }
             }

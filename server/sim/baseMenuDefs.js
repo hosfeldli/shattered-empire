@@ -34,10 +34,10 @@ const SMOKE = (cooldown, seconds, wide, at) => ({ smoke: { cooldown, seconds, wi
 export const UNIT_UPGRADE_LINES = {
   // ---- Barracks ----
   rifle_squad: [
-    line('flame', 'Flamethrowers', KIT.flame, 'Men of the squad become flame troopers: a short cone that burns everything in it and sets the ground alight (the Blight will not cross it). They fire on their own cooldown beside the rifles.', [
+    line('flame', 'Flamethrowers', KIT.flame, 'Men of the squad carry a flamethrower on their back as well as their rifle: a short cone that burns everything in it and sets the ground alight (the Blight will not cross it). The whole squad keeps firing its rifles; the flamers are an extra weapon on their own cooldown when a target is close.', [
       { d: 'One flame trooper joins the squad (reach 1.9, the ground burns 6 s).', flame: { men: 1, reach: 1.9, burn: 6 } },
       { d: 'Two flame troopers; reach 2.1, burning 7 s.', flame: { men: 2, reach: 2.1, burn: 7 } },
-      { d: 'Three flame troopers; reach 2.4, burning 9 s.', flame: { men: 3, reach: 2.4, burn: 9 } }], 1.3),
+      { d: 'Three flame troopers; reach 2.4, burning 9 s.', flame: { men: 3, reach: 2.4, burn: 9 } }], 1.45),   // flame2: 1.3 -> 1.45 (the rifles now keep full strength)
     line('grenades', 'Grenades', KIT.grenades, 'Thrown frag grenades: a short-range blast against bunched infantry and, from level II, into cover.', [
       { d: 'One grenade every 9 s at infantry within 1.7 (blast 0.45).', grenade: { damage: 16, cooldown: 9, radius: .45, reach: 1.7, n: 1, cover: 0 } },
       { d: 'Two grenades a throw, also into bunkers, garrisons and trenches; every 8 s.', grenade: { damage: 16, cooldown: 8, radius: .5, reach: 1.9, n: 2, cover: 1 } },
