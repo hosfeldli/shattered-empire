@@ -185,8 +185,12 @@ namespace SE.Runtime.Military
         /// The team outline circle under a ground unit. It keeps a minimum on-screen size as the camera pulls back,
         /// so troops are easy to find at any zoom; the selection ring replaces it when selected.
         /// </summary>
+        /// <summary>Capture staging (-fb-shots, shots2 2026-12-20): no ground rings in the staged screenshots.</summary>
+        public static bool CaptureHideRings;
+
         void GroundRing(float x, float ground, float z, int slot, float4 team, bool selected, float camDist, int style = RingSolid, int flags = 0, bool marked = true, int friend = 0)
         {
+            if (CaptureHideRings) return;
             // combat state on the ring (ui, 2026-12-12; flag bits 17-19 posture, 20-21 suppression, server behaviour.js):
             // suppressed: the ring turns amber; pinned or broken: red; in cover or hull-down: a faint green inner ring.
             // Shaken (level 1) is left alone so a skirmish does not light up every ring. No per-unit cost beyond one

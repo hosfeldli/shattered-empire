@@ -13,6 +13,8 @@ import { addFacility, openSlots } from './actionBases.js';
 import { fuelOf, igniteTile } from './wildfire.js';
 import { KIT } from './baseMenuDefs.js';
 import { lineMods, setMods } from './actionUnitUpgrades.js';
+import { mirePour, mireState, mireTotal } from './mire.js';
+import { wormMass, wormPlan } from './mireWorm.js';
 
 export function stageFeedback(game) {
   const me = game.civs[0], foe = game.civs[1];
@@ -102,6 +104,12 @@ export function stageFeedback(game) {
   const yaw = Math.atan2(dir.x, dir.z);
   for (const [k, u] of [...warthog, ...jet].entries()) { u.yaw = yaw; u.mode = 'guard'; u.attack = enemy[k % enemy.length]?.id ?? null; }
 
+  // shots2 (2026-12-20): the technical parked by the base next to a scout buggy and an armoured car (hold fire, so they stay put)
+  const technical = [], parked = [];
+  const tech = spawn(me, 'technical', at(-6.5, 1.5), technical);
+  if (tech) for (const type of ['scout_buggy', 'armored_car']) { const u = game.spawn(me, type, tech, .62) || game.spawn(me, type, tech, 1); if (u) parked.push(u); }
+  for (const u of [...technical, ...parked]) { u.mode = 'guard'; u.stance = 'holdFire'; u.yaw = yaw + .6; }
+
   // the nearest stand of forest, set alight over a few hexes
   let fire = -1, best = Infinity;
   for (let t = 0; t < N; t++) {
@@ -124,9 +132,99 @@ export function stageFeedback(game) {
     reply: { t: 'ack', scenario: {
       name: 'fbshots', arena: tileAt(field.x, field.z), A: [...himars, ...warthog].map((u) => u.id), B: enemy.map((u) => u.id),
       fb: { home: { id: home.id, x: home.x, z: home.z }, barracks: barracks?.id ?? -1, himars: himars.map((u) => u.id), himarsTarget: mark[0]?.id ?? -1, warthog: warthog.map((u) => u.id), jet: jet.map((u) => u.id),
-        enemy: enemy.map((u) => u.id), field, fire: fc, lit: lit.length, flamers: flamers.map((u) => u.id), burnt: burnt.map((u) => u.id) },
+        enemy: enemy.map((u) => u.id), field, fire: fc, lit: lit.length, flamers: flamers.map((u) => u.id), burnt: burnt.map((u) => u.id),
+        technical: technical.map((u) => u.id), parked: parked.map((u) => u.id) },
     } },
   };
 }
 
 void ACTION_UNITS;
+
+// ------------------------------------------------------------------ 'fbmire' (shots2 lane, 2026-12-20)
+// The Mire captures: a sandbox started with objective 'horde' (the Blight is the last civ, hives grown as in Survival). The
+// staging pours a Mire tide 12 out from your headquarters toward the middle of the map, behind a defended line 5.5 out
+// (rifle and flamethrower squads, tanks, an armoured car, all kept alive so the edge holds and the creatures pile at it),
+// a Worm gathering at its own pool off to one side, and four of your helicopters held low over a third pool so Spore
+// Spires grow under them and lob globs at them. A dev task in the scheduler (before the horde step) keeps the staging
+// alive: it tops the pools up, holds the helicopters, and heals your units, structures and the Worm (so it keeps
+// leaping). Ordinary Mire, Worm and spire code does the rest. The reply's `fb` map gives the client the points.
+
+export function stageMire(game) {
+  const me = game.civs[0], h = game.horde;
+  if (!h) return { error: 'fbmire needs a horde sandbox (-objective horde).' };
+  for (const [id, u] of [...game.units]) if (!game.civs[u.owner]?.horde) game.units.delete(id);
+  game.movers.clear(); game.projectiles.clear();
+  me.age = Math.max(me.age, 3);
+  me.res = { materials: 9000, energy: 4000 };
+  const home = game.sites.find((s) => s.owner === me.id && s.hq);
+  if (!home) return { error: 'No base to stage on.' };
+  const w = game.world;
+  const dry = (p) => { const t = tileAt(p.x, p.z); return t >= 0 && !isWater(w.terr[t]) && !w.river[t] && !w.lake?.[t]; };
+  const mid = centerOf(N >> 1);
+  // the direction with dry ground out to 13 (the tide's road to the base)
+  let dir = null;
+  const a0 = Math.atan2(mid.z - home.z, dxBetween(home.x, mid.x));
+  for (let k = 0; k < 16 && !dir; k++) {
+    const a = a0 + (k >> 1) * .35 * (k & 1 ? -1 : 1), d = { x: Math.cos(a), z: Math.sin(a) };
+    if ([4, 6, 8, 10, 12, 13].every((r) => dry({ x: wrapX(home.x + d.x * r), z: home.z + d.z * r }))) dir = d;
+  }
+  dir ??= { x: Math.cos(a0), z: Math.sin(a0) };
+  const at = (along, side = 0) => ({ x: wrapX(home.x + dir.x * along - dir.z * side), z: home.z + dir.z * along + dir.x * side });
+  const spawn = (type, p, out) => { const u = game.spawn(me, type, p, .05) || game.spawn(me, type, p, .5) || game.spawn(me, type, p, 1.2); if (u) out.push(u); return u; };
+
+  // the defended edge: a line across the tide's road, 5.5 out
+  const line = [];
+  const rifle = ACTION_UNITS.rifle_squad, flameLine = rifle.upgrades?.findIndex((l) => l.kit & KIT.flame) ?? -1;
+  const roster = ['tank', 'rifle_squad', 'rifle_squad', 'flame', 'armored_car', 'flame', 'rifle_squad', 'rifle_squad', 'tank'];
+  roster.forEach((type, i) => {
+    const u = spawn(type === 'flame' ? 'rifle_squad' : type, at(5.5, (i - (roster.length - 1) / 2) * .75), line);
+    if (u && type === 'flame' && flameLine >= 0) { const lv = [0, 0, 0, 0]; lv[flameLine] = 3; setMods(u, lineMods(rifle, lv)); }
+    if (u) { u.mode = 'guard'; u.yaw = Math.atan2(dir.x, dir.z); }
+  });
+
+  // the tide, the Worm's pool (60 degrees off to one side) and the spire pool (off to the other side)
+  mireState(h);
+  const tide = at(12), wormP = at(10.5, 6), spireP = at(9, -6.5);
+  for (let left = 15000; left > 0; left -= 1500) mirePour(game, h, tide.x, tide.z, 1500, 2);
+  mirePour(game, h, wormP.x, wormP.z, wormMass() + 300, 2);
+  mirePour(game, h, spireP.x, spireP.z, 2600, 1.6);
+  h.worms ??= [];
+  wormPlan(game, h, [{ x: wormP.x, z: wormP.z }], game.time + 4);
+  h.wave = Math.max(h.wave, 5); h.phase = 'wave'; h.waveStart = game.time; h.waveLimit = 1e9; h.waveTotal = Math.round(mireTotal(h)); h.clockAt = game.time;
+
+  // helicopters held low over the spire pool (a spire grows within two hexes of an aircraft over thick slick)
+  const helis = [], holds = [];
+  for (let i = 0; i < 4; i++) {
+    const p = { x: wrapX(spireP.x + (i % 2 ? 1 : -1) * 1.6), z: spireP.z + (i < 2 ? -1.6 : 1.6) };
+    const u = game.spawn(me, 'helicopter', p, .05) || game.spawn(me, 'helicopter', p, .6);
+    if (u) { helis.push(u); holds.push(p); u.mode = 'guard'; u.stance = 'holdFire'; }
+  }
+
+  // the dev task: tops the pools up, holds the helicopters, heals the defenders, the base and the Worm
+  const t0 = game.time;
+  const task = { name: 'fbstage', every: 1, phase: 0, budget: 5, deferrable: false, fn: () => {
+    const t = game.time - t0, k = game.tickN;
+    if (k % 20 === 0 && t < 300) mirePour(game, h, tide.x, tide.z, 1200, 2);
+    if (k % 40 === 20) mirePour(game, h, spireP.x, spireP.z, 500, 1.6);
+    if (k % 30 === 10 && !h.worms.length) { mirePour(game, h, wormP.x, wormP.z, wormMass() + 300, 2); wormPlan(game, h, [{ x: wormP.x, z: wormP.z }], game.time + 2); }
+    for (const u of line) if (game.units.get(u.id) === u) u.hp = Math.max(u.hp, u.maxHp * .8);
+    helis.forEach((u, i) => {
+      if (game.units.get(u.id) !== u) return;
+      const p = holds[i];
+      u.hp = Math.max(u.hp, u.maxHp * .8);
+      u.x = p.x; u.z = p.z; u.tile = tileAt(p.x, p.z); u.altitude = 1; u.vx = u.vz = u.fvx = u.fvz = 0;
+      u.grounded = false; u.goal = null; u.path = []; u.orders = []; u.airOrder = null;
+    });
+    for (const b of game.buildings.values()) if (b.owner === me.id && b.hp < b.maxHp * .7) b.hp = b.maxHp * .7;
+    for (const wv of h.worms) { const u = wv.uid && game.units.get(wv.uid); if (u && u.hp < u.maxHp * .6) u.hp = u.maxHp * .6; }
+  } };
+  const tasks = game.sched?.tasks;
+  if (tasks && !tasks.some((x) => x.name === 'fbstage')) { const i = tasks.findIndex((x) => x.name === 'horde'); tasks.splice(i < 0 ? tasks.length : i, 0, task); }
+  game.refreshVisibility();
+  return {
+    reply: { t: 'ack', scenario: {
+      name: 'fbmire', arena: tileAt(at(8).x, at(8).z), A: [], B: [],
+      fb: { home: { id: home.id, x: home.x, z: home.z }, dir, tide, worm: wormP, spire: spireP, edge: at(5.5), line: line.map((u) => u.id), helis: helis.map((u) => u.id) },
+    } },
+  };
+}

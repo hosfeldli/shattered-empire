@@ -97,7 +97,9 @@
       "Saves with a Strike Drone Swarm still load: the swarm is removed and anything queued is refunded.",
       "Forest fires now creep over minutes instead of racing across a forest. They run with the wind, stall against it, and stop at roads, rivers and ground that has already burnt. Each hex burns about twice as long, so fire stays a wall against the Blight.",
       "From minute 20 the supply limit grows by 30 every 3 minutes, from 300 up to 540 (500 in 8-player matches). Each raise also adds 8% to your income, so late-game armies get bigger and are rebuilt faster.",
-      "Late in a match (from minute 35) structures take more damage, so long sieges end instead of dragging on."
+      "Late in a match (from minute 35) structures take more damage, so long sieges end instead of dragging on.",
+      "Iron Front is smaller (152, was 184) and its two lines of bases face each other across a much shorter no-man's-land, so 4 v 4 armies reach the enemy sooner and big matches finish in about 45 minutes instead of an hour.",
+      "On Iron Front a side's four bases now sit closer together, so allies can reinforce each other faster. The three lanes, the two mountain spines, the flank rivers and the Ironworks in the centre are all still there."
      ]
     }
    ]
