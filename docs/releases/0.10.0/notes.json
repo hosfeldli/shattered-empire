@@ -223,6 +223,14 @@
       "Aircraft are selected where they are drawn in the sky, not at the ground below them.",
       "Zoomed in, high aircraft are drawn closer to the ground so jets and bombers stay on screen over the battle. Shadows, selection, tracers and missiles follow the drawn aircraft. Zoomed out, they fly at full height."
      ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "The Mire now piles up against buildings, walls, fences, sandbags and trees like a drift, deeper where the swarm is dense. Tall buildings stand up out of the heap with bodies banked round their walls.",
+      "Creatures of the Mire now climb walls, roofs and tree trunks and cling to them, more where the swarm is dense, and no longer clip through walls.",
+      "Spore Spire seams are now thin branching ember cracks over a column of bodies, instead of flat orange patches and streaks."
+     ]
     }
    ]
   },
