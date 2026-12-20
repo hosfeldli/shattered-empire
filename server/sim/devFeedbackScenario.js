@@ -8,7 +8,7 @@
 import { isWater, N, T } from './constants.js';
 import { NB } from './hex.js';
 import { ACTION_UNITS } from './actionDefinitions.js';
-import { centerOf, distance, tileAt, wrapX } from './actionNavigation.js';
+import { centerOf, distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
 import { addFacility, openSlots } from './actionBases.js';
 import { fuelOf, igniteTile } from './wildfire.js';
 import { KIT } from './baseMenuDefs.js';
@@ -67,14 +67,40 @@ export function stageFeedback(game) {
   }
   for (const u of [...enemy, ...burnt]) { u.mode = 'guard'; u.stance = 'holdFire'; }
   for (const [k, u] of flamers.entries()) { u.mode = 'guard'; u.attack = burnt[k % Math.max(1, burnt.length)]?.id ?? null; }
-  for (let i = 0; i < 2; i++) spawn(me, 'missile_battery', at(2.5, (i - .5) * 1.6), himars);   // 5.5-6.3 from the enemy group (range 8: at 0 they sat at its very edge and seldom fired)
+  // the HIMARS pair (visfix follow-up: no launch reached the client before): on flat open ground off the other side, already
+  // deployed and facing a hold-fire enemy tank 5 away (range 8), which a squad of yours spots from 1.2 short of it
+  let ha = 1, hs = -6.5;
+  hsearch: for (const side of [-6.5, 6.5, -7.8, 7.8, -5.4, 5.4, -9, 9]) for (const along of [1, 2, 0, 3, -1]) {
+    if ([0, 1.2].every((o) => flat(at(along, side + o)) && stand(at(along, side + o), 'missile_battery'))) { ha = along; hs = side; break hsearch; }
+  }
+  const near = (civ, type, p, out) => { const u = game.spawn(civ, type, p, .3) || game.spawn(civ, type, p, .8) || game.spawn(civ, type, p, 1.6); if (u) out.push(u); return u; };
+  for (let i = 0; i < 2; i++) near(me, 'missile_battery', at(ha, hs + i * 1.2), himars) || spawn(me, 'missile_battery', at(2.5, (i - .5) * 1.6), himars);
+  // the mark goes where the batteries actually stand: the first flat spot 4.5-6 down the field from the first one
+  const mark = [], spot = [];
+  const h0 = himars[0];
+  if (h0) {
+    let mp = null;
+    marks: for (const r of [5, 4.5, 5.5, 6, 4]) for (const da of [0, .3, -.3, .6, -.6, .9, -.9, 1.3, -1.3, 1.8, -1.8, 2.5, -2.5, 3.1]) {
+      const a = Math.atan2(dir.z, dir.x) + da, p = { x: wrapX(h0.x + Math.cos(a) * r), z: h0.z + Math.sin(a) * r };
+      const q = { x: wrapX(h0.x + Math.cos(a) * (r - 1.2)), z: h0.z + Math.sin(a) * (r - 1.2) };
+      if (flat(p) && stand(q, 'rifle_squad')) { mp = [p, q]; break marks; }
+    }
+    if (mp) { near(foe, 'tank', mp[0], mark); near(me, 'rifle_squad', mp[1], spot); }
+  }
+  for (const u of mark) { u.mode = 'guard'; u.stance = 'holdFire'; }
+  for (const u of spot) { u.mode = 'guard'; u.stance = 'holdFire'; }
+  for (const u of himars) {
+    const t = mark[0];
+    u.mode = 'guard'; u.attack = t?.id ?? null; u.deployed = true; u.setupUntil = 0;
+    if (t) u.yaw = Math.atan2(dxBetween(u.x, t.x), t.z - u.z);
+  }
   for (let i = 0; i < 2; i++) spawn(me, 'fighter', at(-2, (i - .5) * 2.2), warthog);
   for (let i = 0; i < 2; i++) spawn(me, 'jet_fighter', at(-3, (i - .5) * 2.2), jet);   // the air-wing lane's Fighter Jet
   // the jets carry Missile Racks III and Flares III, so the remodel's upgrade kit is in the shots
   const jetDef = ACTION_UNITS.jet_fighter, jetLv = (jetDef?.upgrades ?? []).map((l) => (l.kit & (KIT.hardpoints | KIT.flares)) ? 3 : 0);
   for (const u of jet) if (u) setMods(u, lineMods(jetDef, jetLv));
   const yaw = Math.atan2(dir.x, dir.z);
-  for (const [k, u] of [...himars, ...warthog, ...jet].entries()) { u.yaw = yaw; u.mode = 'guard'; u.attack = enemy[k % enemy.length]?.id ?? null; }
+  for (const [k, u] of [...warthog, ...jet].entries()) { u.yaw = yaw; u.mode = 'guard'; u.attack = enemy[k % enemy.length]?.id ?? null; }
 
   // the nearest stand of forest, set alight over a few hexes
   let fire = -1, best = Infinity;
@@ -97,7 +123,7 @@ export function stageFeedback(game) {
   return {
     reply: { t: 'ack', scenario: {
       name: 'fbshots', arena: tileAt(field.x, field.z), A: [...himars, ...warthog].map((u) => u.id), B: enemy.map((u) => u.id),
-      fb: { home: { id: home.id, x: home.x, z: home.z }, barracks: barracks?.id ?? -1, himars: himars.map((u) => u.id), warthog: warthog.map((u) => u.id), jet: jet.map((u) => u.id),
+      fb: { home: { id: home.id, x: home.x, z: home.z }, barracks: barracks?.id ?? -1, himars: himars.map((u) => u.id), himarsTarget: mark[0]?.id ?? -1, warthog: warthog.map((u) => u.id), jet: jet.map((u) => u.id),
         enemy: enemy.map((u) => u.id), field, fire: fc, lit: lit.length, flamers: flamers.map((u) => u.id), burnt: burnt.map((u) => u.id) },
     } },
   };

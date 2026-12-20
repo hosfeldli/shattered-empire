@@ -160,15 +160,54 @@ All three are gone.
   The ring skips in this battle are the combat effects in both builds: 640k before, 571k after.
 - Wildfire scenario (the capture run): 0 skips added while the fire burned. Live particles were 3.0k–5.9k of the 16k slots.
 
+## Follow-up (coordinator review of `final/wildfire_battle_0.png`)
+
+Merged `feature/unity-client` first. Final player: `D:/Projects/se_scratch/fb/player_visfix5`. Shots are in
+`D:/Projects/se_scratch/shots/visfix/final2/`.
+
+**1. Burning trees (`InstancedLit.shader`).** Crowns read as flat orange-brown cut-outs for two reasons.
+- **An orange ember emission filled the whole crown.**
+  - Embers are now small, soft specks from a smooth field, at 0.5 strength.
+  - They show only while the hex is blazing.
+- **The char level was sampled per pixel from `_SE_FireTex`.** Its hex-sized texels cut crowns on a hex border into
+  square tan and black blocks.
+  - The fire state is now read once per tree at its root, in the vertex shader (`fireI`, nointerpolation).
+  - Each char stage multiplies the textured, lit foliage colour, so leaf detail and shading stay: green, then dry brown
+    (`albedo × (.68, .50, .34)`), then near-black (`albedo × .11`).
+  - The crown thins as before, and trunks go dark.
+- Shots: `final2/wildfire_battle_0.png`, `final2/wildfire_battle_1.png`.
+
+**2. Close flames (`Billboard.shader`, `EffectsRenderer.Wildfire.cs`).**
+- Flipbook tongues are 1.35 tall instead of 1.7.
+- A tongue within 3 units of the camera shrinks, to as little as 0.45 of its size.
+- The largest tongues are smaller (0.22 instead of 0.30) and grow less.
+- Shots: `final2/wildfire_close_0.png`, `final2/wildfire_close_1.png`.
+
+**3. HIMARS launch (`devFeedbackScenario.js`).**
+- **Staging:**
+  - The batteries are placed on flat ground the wheeled launcher can stand on, falling back to the old spot if needed.
+  - They are already deployed (`deployed = true`), face the target, and are ordered to attack it.
+  - The target is a hold-fire enemy tank about 5 units away (range 8), on the first flat spot down the field from the
+    first battery.
+  - A hold-fire squad of yours stands 1.2 short of the tank and spots it.
+- **Result:**
+  - A server probe shows launches within the first seconds.
+  - The capture caught 4 salvos: `final2/himars_0`, `_4`, `_8` and `_12` are the launch frames (raised rails, launch
+    glow, sparks). The frames after each show the backblast smoke and the rocket trails.
+
+**Checks**
+- Unity build: 0 errors, no shader errors.
+- EditMode tests: 7, 6 pass, 0 fail, 1 skipped (`visfix_logs/editmode3.xml`).
+- `npm test`: 695, 694 pass, 0 fail.
+- Load test: it failed once while a Unity build was running (average tick 41.8 ms). It passed when re-run alone.
+- In `final2`, the HIMARS staging adds impacts and small fires, so the ring skipped 291–524 particles during the wildfire
+  shots. The earlier wildfire-only run added 0.
+
 ## Open items
 
-- **HIMARS launch capture.** The batteries did not launch within 75 s of staging in the client. Possible causes: deploy
-  time, spotting, or the spawn falling back onto broken ground. The hook and burst are ready. The staging needs a
-  dependable in-range, spotted target.
-- **Burning trees.** They still read orange-brown in strong light (`final/wildfire_battle_*`). A darker char ramp in
-  InstancedLit would help, but needs another long shader rebuild.
-- **Close flames.** At the closest zoom (distance 1.8) some flame tongues stretch into tall columns (`final/wildfire_close_0.png`).
 - **Massive battle ring overflow.** The skip count is large in both builds. This is a perf-lane matter.
+- **HIMARS rockets.** The rockets themselves are small in flight at capture distance 1.9. The launch flash and backblast
+  carry the shot.
 
 ## Release notes
 
@@ -188,6 +227,8 @@ All three are gone.
   clear of the water on the bends.
 
 **Fixes**
-- Burning and burnt ground no longer glows in a flat orange wash or a web of lava-like cracks, and burning trees are
-  less orange.
+- Burning and burnt ground no longer glows in a flat orange wash or a web of lava-like cracks.
+- Burning trees keep their leaf detail and lighting as they char from green through brown to near-black, with small
+  ember glints, instead of turning into flat orange cut-outs.
+- Flames right in front of the camera no longer stretch into tall columns.
 - Smoke from a large forest fire no longer blankets the view at close range or covers the map at strategic zoom.
