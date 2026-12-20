@@ -202,6 +202,7 @@ Shader "SE/InstancedLit"
                 float2 atlasUV : TEXCOORD8;
                 nointerpolation half4 team : TEXCOORD9;   // rgb team colour, a = atlas layer + 1 (0: no atlas)
                 nointerpolation float atlasTile : TEXCOORD10;   // tiling mode: tile index of a 4 x 4 grid, -1 = unique UVs
+                nointerpolation half4 fireI : TEXCOORD11;   // visfix: vegetation fire state at the instance's root (one per tree)
             };
 
             Varyings vert(Attributes v, uint instanceID : SV_InstanceID)
@@ -219,6 +220,14 @@ Shader "SE/InstancedLit"
                 if (c.a <= -1) { treadTravel = -c.a - 1; c.a = 0; }
                 o.positionWS = p;
                 o.normalWS = n;
+                // visfix follow-up (2026-12-19): the fire state is read once per tree at its root. Sampled per pixel, the
+                // hex-sized texels of _SE_FireTex cut a crown on a hex border into square tan and black blocks.
+                o.fireI = 0;
+                if (_Wind > .5)
+                {
+                    SEInstance fi = _Instances[SE_InstanceIndex(instanceID)];
+                    o.fireI = (half4)SE_FireOwn(float3(fi.row0.w + _SE_ImageOffset.x, fi.row1.w, fi.row2.w));
+                }
                 // vertex colour tints parts of a mesh (windows, tracks, roofs); white keeps the instance colour
                 // Bark keeps its own warm albedo rather than inheriting a green canopy tint.
                 half3 tint = v.surface.x == 13 || _Wind > .5 && v.vcolor.r > v.vcolor.g * 1.15 ? half3(1, 1, 1) : c.rgb;
@@ -279,7 +288,7 @@ Shader "SE/InstancedLit"
                 bool atlased = i.team.a > .5h;
                 // 2026-12-19: burning woods char (GroundField _SE_FireTex: a = char 0..1 while the hex burns, g = blaze)
                 half4 fireV = 0;
-                if (_Wind > .5) fireV = (half4)SE_FireOwn(i.positionWS);
+                if (_Wind > .5) fireV = i.fireI;
                 if (atlased)
                 {
                     half4 paint;
@@ -349,12 +358,19 @@ Shader "SE/InstancedLit"
                 UNITY_BRANCH if (vegetation && fireV.a > .01h)
                 {
                     // scorched brown first, then charcoal black, with embers glowing in a canopy that is still burning
+                    // visfix follow-up (2026-12-19: burning crowns read as flat orange cut-outs): every stage multiplies the
+                    // textured foliage colour, so leaf detail and lighting stay; green -> dry brown -> near-black char
                     half ch = fireV.a;
-                    half3 scorched = dot(albedo, half3(.30h, .59h, .11h)) * half3(.78h, .56h, .38h);   // visfix: a dry brown, not orange
+                    half3 scorched = albedo * half3(.68h, .50h, .34h) + dot(albedo, half3(.30h, .59h, .11h)) * half3(.10h, .06h, .02h);
                     albedo = lerp(albedo, scorched, saturate(ch * 2.2h));
-                    albedo = lerp(albedo, half3(.035h, .030h, .026h), saturate(ch * 1.6h - .5h));
+                    albedo = lerp(albedo, albedo * .11h + .012h, saturate(ch * 1.6h - .45h));
                     half flick = .5h + .5h * (half)sin(_Time.y * 7.0 + i.positionWS.x * 13.0 + i.positionWS.z * 9.0);
-                    ember = fireV.g * saturate(ch * 3.0h) * (.35h + .65h * flick);
+                    // embers: small, soft glowing specks in the crown (a smooth interference field, no square cells), never a
+                    // fill over the whole tree
+                    float3 sp = i.positionWS * 31.0;
+                    half field = (half)(sin(sp.x + sin(sp.z * .83) * 2.1) * sin(sp.y * 1.17 + sin(sp.x * .71) * 2.3) * sin(sp.z * .93 + sp.y * .41));
+                    half spot = smoothstep(.55h, .85h, field);
+                    ember = fireV.g * saturate(ch * 3.0h) * spot * (.35h + .65h * flick);
                 }
                 // surface weather (world: weather pass 2026-12-12, SEWeatherSurface.hlsl): rain-dark, glossier materials
                 // and snow on roofs, hulls and canopies; no puddles on models. Only where the regional weather is live.
@@ -369,7 +385,7 @@ Shader "SE/InstancedLit"
                 Light sun = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
                 if (_Wind > .5)
                     color += SRGBToLinear(saturate(albedo)) * sun.color * .08h * saturate(dot(-n, sun.direction)) * sun.shadowAttenuation;
-                color += half3(1.0h, .30h, .05h) * ember * .45h;   // embers in a burning crown (vegetation clamps at 1 below)
+                color += half3(1.0h, .30h, .05h) * ember * .5h;   // embers in a burning crown (vegetation clamps at 1 below)
                 if (i.surface == 9u)
                 {
                     half fresnel = pow(1.0h - saturate(dot(n, viewDir)), 4.0h);

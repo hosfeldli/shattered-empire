@@ -95,7 +95,9 @@
      "items": [
       "One-way drones still fall to a single anti-aircraft hit.",
       "Saves with a Strike Drone Swarm still load: the swarm is removed and anything queued is refunded.",
-      "Forest fires now creep over minutes instead of racing across a forest. They run with the wind, stall against it, and stop at roads, rivers and ground that has already burnt. Each hex burns about twice as long, so fire stays a wall against the Blight."
+      "Forest fires now creep over minutes instead of racing across a forest. They run with the wind, stall against it, and stop at roads, rivers and ground that has already burnt. Each hex burns about twice as long, so fire stays a wall against the Blight.",
+      "From minute 20 the supply limit grows by 30 every 3 minutes, from 300 up to 540 (500 in 8-player matches). Each raise also adds 8% to your income, so late-game armies get bigger and are rebuilt faster.",
+      "Late in a match (from minute 35) structures take more damage, so long sieges end instead of dragging on."
      ]
     }
    ]
@@ -128,7 +130,11 @@
      "items": [
       "AI helicopters and drone swarms avoid columns escorted by anti-aircraft vehicles, and AI recon drones watch your base from outside its guns.",
       "In Blight co-op, allied AIs hold the line for the next wave instead of crossing the map to hunt, and stop pulling pickets and wounded units off their posts.",
-      "The AI no longer piles wire and works onto the same spot at its gates."
+      "The AI no longer piles wire and works onto the same spot at its gates.",
+      "AI attacks late in a match come in waves: reinforcements gather and go forward together instead of walking to the front one by one, and the next wave arrives before you have recovered.",
+      "In team games, allied AIs join each other's offensives late in a match, converge on one of your bases and send a feint at another. Their breathers between pushes get shorter as the match goes on.",
+      "AI armies that have won the field now hunt down a beaten rival's last hidden bases instead of wandering off to take empty sites.",
+      "AI troops in a final assault no longer swing back and forth between orders: they hold on through a single bad exchange, stay with the attack instead of being pulled into home guard duty, and keep their cover moves."
      ]
     }
    ]
@@ -187,7 +193,12 @@
       "The Fighter Jet has a new model: a sleek twin-engine fighter with a bubble canopy, shaped side intakes, swept wings, twin canted tails, petalled nozzles and two-tone grey paint, with your team colour on its roundels and fin flashes.",
       "Fighter Jet missiles are now visible on wingtip rails and underwing pylons, and each Missile Racks level hangs two more under the wings and belly, so you can count a jet's load from the field.",
       "Fire is drawn as layered, flickering flames with hot cores, sparks and crown fire. Dark smoke rises only from the burning front, and only a light plume shows from far away.",
-      "Burnt ground has a clear, ragged edge. Inside it is charcoal-black with grey and white ash. Freshly burnt ground smoulders with faint wisps and rare ember glints, then cools to dull ash with the first green shoots.",
+      "Burnt ground has a clear, ragged edge. Inside it is charcoal-black with grey and white ash. Freshly burnt ground smoulders with faint wisps and rare ember glints, then cools to dull ash with the first green shoots."
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
       "The flamethrower fires a pressurised arcing jet that billows into fireballs and dark smoke. It leaves burning splashes on its target and the ground, and keeps a small pilot flame at the nozzle.",
       "Rivers meander in smooth, continuous curves at every zoom instead of running straight from hex to hex. Trees stay clear of the water on the bends."
      ]
@@ -204,7 +215,8 @@
       "Right-click a unit on the production wheel to cancel it and get back everything it had used so far. Building upgrades, headquarters tier upgrades and missiles under construction cancel the same way, refunded in full.",
       "The minimap now turns with your camera, so what is ahead of you is always up. An N on the rim shows north. Turn it off with \"Rotate with camera\" in the minimap filters.",
       "The selection panel shows each unit's four upgrade lines as tiles with level pips beside the unit, so a building reads as a 4×4 grid. On the wheel, a unit's upgrades open as one ring.",
-      "The headquarters panel lists Militia, Scout Buggy, Engineers and the Centre Turret, each with its upgrades on the left."
+      "The headquarters panel lists Militia, Scout Buggy, Engineers and the Centre Turret, each with its upgrades on the left.",
+      "The supply limit's popover shows when the next raise comes, and a notice tells you each time it rises."
      ]
     }
    ]
@@ -226,8 +238,15 @@
       "In very large air battles, flak smoke thins out a little so it never crowds out other battle smoke; it still lingers just as long.",
       "Building tooltips now list what each building actually trains (the barracks no longer claims to train scout buggies).",
       "Missile batteries can be destroyed again. Direct fire used to leave them on a sliver of health, and some shell hits broke their health entirely.",
-      "Burning and burnt ground no longer glows in a flat orange wash or a web of lava-like cracks, and burning trees are less orange.",
-      "Smoke from a large forest fire no longer blankets the view at close range or covers the map at strategic zoom."
+      "Smoke from a large forest fire no longer blankets the view at close range or covers the map at strategic zoom.",
+      "Burning and burnt ground no longer glows in a flat orange wash or a web of lava-like cracks.",
+      "Burning trees keep their leaf detail and lighting as they char from green through brown to near-black, with small ember glints, instead of turning into flat orange cut-outs."
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Flames right in front of the camera no longer stretch into tall columns."
      ]
     }
    ]

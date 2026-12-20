@@ -199,7 +199,11 @@ Shader "SE/Billboard"
                     sincos(p.shape.x, s, c);
                     float2 q = float2(v.positionOS.x * c - v.positionOS.y * s, v.positionOS.x * s + v.positionOS.y * c) * p.position.w;
                     // flames stay upright and taller than wide
-                    if (kind > 0.5) q = float2(v.positionOS.x * .72, (v.positionOS.y + .5) * 1.7) * p.position.w;   // battle feel: fuller (was .52 x 2.15, candle cones)
+                    // visfix 2026-12-19: a flipbook tongue is 1.35 tall (its own frames carry the shape; at 1.7 close-up tongues
+                    // stretched into columns)
+                    if (kind > 0.5) q = float2(v.positionOS.x * .72, (v.positionOS.y + .5) * (p.shape.y > .5 ? 1.35 : 1.7)) * p.position.w;   // battle feel: fuller (was .52 x 2.15, candle cones)
+                    // a flipbook tongue right in front of the lens shrinks (at the closest zoom it filled the frame as a column)
+                    if (kind > 0.5 && p.shape.y > .5) q *= .45 + .55 * saturate(distance(centre, _WorldSpaceCameraPos) / 3.0);
                     float3 right = UNITY_MATRIX_V[0].xyz;
                     float3 up = kind > 0.5 ? float3(0, 1, 0) : UNITY_MATRIX_V[1].xyz;
                     world = centre + right * q.x + up * q.y;

@@ -24,7 +24,8 @@ import * as engineersApi from './actionEngineers.js';
 import { distance, tileAt, wrapX } from './actionNavigation.js';
 import { GROUND_PACE, moveGroup as orderGroup } from './actionOrders.js';
 import { battleForce } from './actionAITactics.js';   // round 3: strength with armour and posture (used at run time only)
-import { ADAPT, styleOf } from './actionAIAdaptive.js';   // R20: the match style (raiders, artillery preparation)
+import { ADAPT, styleOf } from './actionAIAdaptive.js';
+import { followUps, logWave } from './actionAIWaves.js';   // 2026-12-19: late-game waves   // R20: the match style (raiders, artillery preparation)
 
 const { advanceBase, construct, demolish, facilitiesAt, headquarters, openSlots } = basesApi;
 
@@ -125,6 +126,10 @@ function note(game, p, text) {
  */
 export function needsOrder(game, u, point, near = 3.5) {
   if (u.groupJob) return false;
+  // 2026-12-19 (behaviour probe: combat-driven reversals in Ops): a unit in a tactical move (cover, a pull-back:
+  // u.tacticalResume) resumes its own goal afterwards; re-ordering it now cancelled the move and the resume, and it swung
+  // between the two
+  if (u.tacticalResume?.goal) return distance(u.tacticalResume.goal, point) > near;
   if (u.goal) return distance(u.goal, point) > near;
   if (u.attack) { const t = game.units.get(u.attack) || game.buildings.get(u.attack); if (t && t.hp > 0) return false; }
   if (u.target && game.time - (u.lastCombat ?? -99) < 3) return false;
@@ -688,7 +693,9 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
     note(game, p, 'No ground route to the objective.');
   }
   const byId = new Map(pool.map((u) => [u.id, u]));
-  const unitsOf = (f) => f.ids.map((id) => byId.get(id)).filter(Boolean);
+  // 2026-12-19 (actionAIWaves.followUps): reinforcements of a late operation still gathering for the next wave are held
+  let held = null;
+  const unitsOf = (f) => { const list = f.ids.map((id) => byId.get(id)).filter(Boolean); return held?.size ? list.filter((u) => !held.has(u.id)) : list; };
   const assault = op.forces.filter((f) => f.role === 'main' || f.role === 'flank');
   // a Final Assault (clear superiority, finishing a rival) throws everything in: the home reserve and the raiders join the
   // main thrust, and new units are no longer held back for them
@@ -735,6 +742,9 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
     return;
   }
   // ---- R10: a late operation crosses the map as one body and fights its way through (approachMarch)
+  // ---- 2026-12-19: waves. The operation's first wave is logged; late, its reinforcements go forward in packets
+  if (!op.logged) { op.logged = true; logWave(game, p, assault.reduce((n, f) => n + f.ids.length, 0), p.state === 'Final Assault' ? 'final' : 'main'); }
+  if (!strike && lateOperation(game, p)) held = followUps(game, civ, p, op, assault, unitsOf, target, lerp(game, home, target, .38), moveGroup);
   if (!strike && lateOperation(game, p) && approachMarch(game, civ, p, assault, unitsOf, enemy, home, target)) return;
   // ---- muster: every assault force gathers at its own rally point
   if (!op.launched) {
@@ -789,8 +799,14 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
     if (game.time < (f.goAt || 0)) { march(game, f, units, target); p.progressAt = Math.max(p.progressAt, game.time - 1); continue; }
     // a force beaten back regroups at its rally (the others carry on); after two setbacks it folds into the main force
     const opposed = nearAny(enemy, units, 5.5);
-    if (units.length >= 3 && opposed.length >= 3 && battleForce(game, opposed, units) > battleForce(game, units, opposed) * 1.85 && game.time > (f.regroupUntil || 0)) {
-      f.regroupUntil = game.time + 25; f.setbacks = (f.setbacks || 0) + 1;
+    // 2026-12-19 (behaviour probe: Final Assault order reversals): beaten at two checks in a row (8-20 s apart), not on one
+    // reading: a single bad exchange sent the force back to its rally and 25 s later forward again (assault -> move ->
+    // assault). The regroup then lasts 40 s.
+    const beaten = units.length >= 3 && opposed.length >= 3 && battleForce(game, opposed, units) > battleForce(game, units, opposed) * 1.85 && game.time > (f.regroupUntil || 0);
+    if (beaten && !(game.time - (f.beatenAt ?? -1e9) <= 20)) f.beatenAt = game.time;
+    else if (!beaten) f.beatenAt = null;
+    if (beaten && game.time - f.beatenAt >= 5) {
+      f.regroupUntil = game.time + 40; f.setbacks = (f.setbacks || 0) + 1; f.beatenAt = null;
       moveGroup(game, units.filter((u) => !isAir(u)), f.rally, { mode: 'move', urgent: true });
       if (f.role === 'flank' && f.setbacks >= 2) {
         const main = assault.find((x) => x.role === 'main');
@@ -842,7 +858,7 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
  * distance the body closes (here) and damage to the objective (engage, once there). Early raids, probes and pushes keep
  * the muster-at-the-rally march.
  */
-export const APPROACH = { near: 24, bound: 14, body: .7, fight: 150, beaten: 1.85, regroup: 20 };
+export const APPROACH = { near: 24, bound: 14, body: .7, fight: 150, beaten: 1.85, regroup: 35 }   // 2026-12-19: regroup 20 -> 35 (order reversals);
 const lateOperation = (game, p) => p.state === 'Final Assault' || game.time > ADAPT.free;
 
 function approachMarch(game, civ, p, assault, unitsOf, enemy, home, target) {
@@ -862,7 +878,12 @@ function approachMarch(game, civ, p, assault, unitsOf, enemy, home, target) {
     const opposed = nearAny(enemy, near, 5.5).filter((e) => !isAir(e));
     const fighting = near.filter((u) => u.target && game.time - (u.lastCombat ?? -99) < 3).length;
     const inFight = opposed.length >= 2 && fighting >= Math.min(3, near.length);
-    if (inFight && near.length >= 3 && game.time > (f.regroupUntil || 0) && battleForce(game, opposed, near) > battleForce(game, near, opposed) * APPROACH.beaten) {
+    const beaten = inFight && near.length >= 3 && game.time > (f.regroupUntil || 0) && battleForce(game, opposed, near) > battleForce(game, near, opposed) * APPROACH.beaten;
+    // 2026-12-19: as for the assault forces, beaten at two checks in a row before a bound back (order reversals)
+    if (beaten && !(game.time - (f.beatenAt ?? -1e9) <= 20)) f.beatenAt = game.time;
+    else if (!beaten) f.beatenAt = null;
+    if (beaten && game.time - f.beatenAt >= 5) {
+      f.beatenAt = null;
       // beaten: one bound back, regroup there
       f.regroupUntil = game.time + APPROACH.regroup;
       f.wpDist = Math.min(distance(home, target), median + APPROACH.bound);

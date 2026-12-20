@@ -7,7 +7,7 @@ import { launchStrategic } from './actionCombat.js';
 import { moveGroup, stopUnit } from './actionOrders.js';
 import { emit } from './combat.js';
 import { newBaseRing } from './actionEngineers.js';
-import { beginProduction, productionQueues as queuesOf, runProduction } from './actionProduction.js';
+import { beginProduction, productionQueues as queuesOf, runProduction, warProduction } from './actionProduction.js';
 import { baseAirCover, promoteUnits, researchStep, upgradeStep } from './actionUnitUpgrades.js';
 import { makeBuilding } from './unitShape.js';   // 2026-11-20 (BASE_MENU_REWORK.md)
 
@@ -731,10 +731,12 @@ export function productionStep(game, dt) {
     if (def.repair) game.repairAround(game.civs[site.owner], site, 2.3, def.repair * dt);
   }
   // income itself accrues every tick in incomeStep; trenches are dug by the engineers
+  const war = game.scenario === 'horde' && game.horde ? 1 : warProduction(game);   // 2026-12-19: late war production
   for (const civ of game.civs) if (civ.alive) {
     civ.rates = rates[civ.id];
     // Ticket 4: the player's resource multiplier (matchRules.js; lobby seat income)
     if (civ.income != null && civ.income !== 1) { civ.rates.materials *= civ.income; civ.rates.energy *= civ.income; }
+    if (war !== 1) { civ.rates.materials *= war; civ.rates.energy *= war; }
   }
   // defenses and trenches claim territory: refresh when one is finished or lost, and every ~5 s
   if (game.territoryDirty || game.tickN % 50 < 3) { game.territoryDirty = false; game.refreshTerritory(); }
