@@ -45,12 +45,14 @@ export const ADAPT = {
   fade: [1500, 2100],   // s: the ease fades out over this window (25 -> 35 min), so matches still end
   // s: the closing bars (actionAI: superiority, a 30-strong army, parity, any 16-strong army) and the time after which
   // the beats no longer hold an attack back
-  close: [1200, 1500, 1800, 2100], free: 1800,   // 2026-12-19 late-game tempo: free 2100 -> 1800 (minute 30)
+  close: [1200, 1500, 1800, 2100], free: 1800, band: [2100, 2700],   // 2026-12-19 late-game tempo: free 2100 -> 1800 (minute 30)
 };
 // the defender's advantage (updateStanding): structures take x shield damage, field defences cost x shield under attack
 // fade: s, the window over which the advantage fades out late in a match (R10 verify: a beaten side kept it for good, and
 // with it the last bases of a 4v4 held out for 15-30 minutes)
-export const SHIELD = { from: 1.2, full: 2.4, min: .72, siege: 60, fade: [1800, 2400] };   // 2026-12-19: fade [2100, 2700] -> [1800, 2400]
+// late: [from s, full s, factor]: from minute 35 to 45 every structure takes up to 1.6x damage (2026-12-19 late-game tempo:
+// 4v4s ground on for 15-30 minutes once one side had won the field; long sieges now end)
+export const SHIELD = { from: 1.2, full: 2.4, min: .72, siege: 60, fade: [1800, 2400], late: [2100, 2700, 1.6] };   // 2026-12-19: fade [2100, 2700] -> [1800, 2400]
 
 /**
  * Match styles. opening: earliest push (s); push: army needed for a push, as a share of the army floor; probes per
@@ -131,7 +133,8 @@ export function updateStanding(game) {
     const lead = theirs / Math.max(1, mine);
     const late = Math.max(0, Math.min(1, (SHIELD.fade[1] - game.time) / (SHIELD.fade[1] - SHIELD.fade[0])));
     const k = Math.max(0, Math.min(1, (lead - SHIELD.from) / (SHIELD.full - SHIELD.from))) * late;
-    c.siegeShield = Math.round((1 - (1 - SHIELD.min) * k) * 1000) / 1000;
+    const [l0, l1, lf] = SHIELD.late, worn = 1 + (lf - 1) * Math.max(0, Math.min(1, (game.time - l0) / (l1 - l0)));
+    c.siegeShield = Math.round((1 - (1 - SHIELD.min) * k) * worn * 1000) / 1000;
   }
 }
 /** The damage factor on a civ's structures (1 when none applies). */
@@ -178,7 +181,10 @@ export function adaptStep(game, civ, p, owned, floor) {
     // integrate (+0.12 every 20 s while behind at all), so a lasting 15 % gap pinned the trailing team at Expert and the
     // leader at Standard for good: the skill gap cancelled the lead and evenly matched 4v4s ground on past 60 minutes.
     const off = 1 - ratio, past = Math.abs(off) - ADAPT.dead;
-    const want = past <= 0 ? ADAPTIVE.start : ADAPTIVE.start + Math.sign(off) * past * ADAPT.span * (off < 0 ? .6 : 1);
+    // 2026-12-19 late-game tempo: the band fades out over ADAPT.band (minutes 35-45), so an even late match is decided by
+    // play, not held level by the trailing side's skill boost (20-match check: 2v2 remnants of 4v4s ground on past 75 min)
+    const band = Math.max(0, Math.min(1, (ADAPT.band[1] - game.time) / (ADAPT.band[1] - ADAPT.band[0])));
+    const want = past <= 0 ? ADAPTIVE.start : ADAPTIVE.start + Math.sign(off) * past * ADAPT.span * (off < 0 ? .6 : 1) * band;
     const lv = a.level ?? ADAPTIVE.start, goal = Math.max(ADAPTIVE.min, Math.min(ADAPTIVE.max, want));
     a.level = Math.round((lv + Math.max(-ADAPT.step, Math.min(ADAPT.step, goal - lv))) * 1000) / 1000;
     const fade = Math.max(0, Math.min(1, (ADAPT.fade[1] - game.time) / (ADAPT.fade[1] - ADAPT.fade[0])));

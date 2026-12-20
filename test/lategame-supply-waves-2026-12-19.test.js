@@ -107,40 +107,30 @@ test('reinforcements of a late operation gather and go forward as a wave', () =>
   assert.equal(p.waves.length, 1);
 });
 
-test('late in a match a rival base last seen without its headquarters is presumed rebuilt; with none known, the army hunts', async () => {
+test('late, a beaten rival whose bases are unknown is tracked down; with no enemy base known, the army hunts', async () => {
   const { presumeBases, huntFirst } = await import('../server/sim/actionAIWaves.js');
-  const g = create();
+  const g = create(), civ = g.civs[0];
   const rival = (id) => id === 1;
-  const known = [{ id: 5, base: true, hq: 0, owner: 1, x: 10, z: 10, radius: 1.3, tier: 2 }, { id: 6, base: true, hq: 0, owner: -1, x: 20, z: 20 }, { id: 7, base: false, hq: 0, owner: 1, x: 5, z: 5 }];
-  const p = {};
-  let bases = [];
+  const p = {}, bases = [];
   g.time = 600;
-  presumeBases(g, g.civs[0], p, known, bases, rival);
-  assert.equal(bases.length, 0);   // early: nothing presumed
-  assert.equal(huntFirst(g, g.civs[0], bases, true, 40, rival), false);
+  assert.equal(huntFirst(g, civ, bases, true, 40, rival), false);
+  presumeBases(g, civ, p, [], bases, rival);
+  assert.equal(bases.length, 0);   // early: nothing deduced
   g.time = WAVES.ramp[1];
-  assert.equal(huntFirst(g, g.civs[0], bases, true, 40, rival), true);
-  assert.equal(huntFirst(g, g.civs[0], bases, true, 12, rival), false);
-  presumeBases(g, g.civs[0], p, known, bases, rival);
-  assert.deepEqual(bases.map((s) => [s.id, s.presumed]), [[5, true]]);
-  assert.equal(huntFirst(g, g.civs[0], bases, true, 40, rival), false);
+  assert.equal(huntFirst(g, civ, bases, true, 40, rival), true);
+  assert.equal(huntFirst(g, civ, bases, true, 12, rival), false);
+  presumeBases(g, civ, p, [], bases, rival);
+  const held = g.sites.filter((s) => s.slots && s.owner === 1 && s.hq).map((s) => s.id);
+  assert.ok(held.length >= 1);
+  assert.deepEqual(bases.map((s) => s.id), held);
+  assert.ok(bases.every((s) => s.presumed && s.owner === 1));
 });
 
-test('late, a team that has won the field spreads over the enemy bases; the army goes for a base it can take', async () => {
-  const { preferAssailable } = await import('../server/sim/actionAIWaves.js');
-  const slots = Array.from({ length: 6 }, () => ({ human: false, difficulty: 'normal' }));
-  const g = new ActionGame({ id: 'lategame-spread', seed: 7, style: 'pangaea', slots, teamOf: [0, 0, 0, 1, 1, 1], teamSize: 3 });
-  const [a, b] = g.civs;
-  a.aiPlan.state = 'Final Assault'; a.aiPlan.target = 101;
-  const allies = new Map([[101, 50]]);
-  g.time = WAVES.ramp[1];
-  assert.ok(teamBias(g, b, 101, true, allies, 1.1) <= -40);   // a fortress: converge
-  assert.equal(teamBias(g, b, 101, true, allies, WAVES.solo), 10);   // in hand already: go elsewhere
-  const fortress = { id: 1, odds: .8 }, weak = { id: 2, odds: 2 }, list = [fortress, weak];
-  preferAssailable(g, list, (s) => s.odds, true);
-  assert.deepEqual(list.map((s) => s.id), [2, 1]);
-  const early = [fortress, weak];
-  g.time = 600;
-  preferAssailable(g, early, (s) => s.odds, true);
-  assert.deepEqual(early.map((s) => s.id), [1, 2]);
+test('late in a match structures take more damage, so long sieges end', async () => {
+  const { SHIELD, updateStanding } = await import('../server/sim/actionAIAdaptive.js');
+  const g = create();
+  g.time = SHIELD.late[0] - 30; updateStanding(g);
+  assert.equal(g.civs[0].siegeShield, 1);
+  g.time = SHIELD.late[1] + 30; updateStanding(g);
+  assert.equal(g.civs[0].siegeShield, SHIELD.late[2]);
 });

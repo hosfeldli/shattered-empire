@@ -29,7 +29,6 @@ export const WAVES = {
   join: 40,             // s after a teammate's push starts in which a nearly ready AI joins it
   ready: .6,            // the share of its push size an AI needs to join a teammate's push
   log: 60,              // waves kept in p.waves
-  solo: 2.5,
   beaten: 2,            // a rival down to this many bases is tracked down late (presumeBases)            // odds at which a late AI leaves a base an ally is already taking and goes for another one
 };
 
@@ -56,18 +55,24 @@ export function logWave(game, p, n, kind) {
 export function followUps(game, civ, p, op, assault, unitsOf, target, staging, moveGroup) {
   const held = new Set();
   if (!staging || tempo(game) <= 0) return held;
-  const w = op.wave ??= { since: -1, n: 0 };
+  const w = op.wave ??= { since: -1, n: 0, out: [] };
+  // a member released with a wave is never called back to the staging point (behaviour probe: released units still far
+  // behind the body were held again at the next plan and swung between the staging point and the march)
+  const out = new Set(w.out ??= []);
   let total = 0, gathering = [];
+  const present = [];
   for (const f of assault) {
     const ground = unitsOf(f).filter((u) => !ACTION_UNITS[u.type].air);
+    for (const u of ground) if (out.has(u.id)) present.push(u.id);
     total += ground.length;
     if (ground.length < 4) continue;
     const ds = ground.map((u) => distance(u, target)).sort((a, b) => a - b);
     const body = ds[Math.floor(ds.length * .35)];   // the leading third's depth: where the fight is
     // behind the body and not yet past the staging point (members already on the road between the two march on)
     const back = Math.max(body + WAVES.behind, distance(staging, target) - 4);
-    for (const u of ground) if (distance(u, target) > back) gathering.push(u);
+    for (const u of ground) if (distance(u, target) > back && !out.has(u.id)) gathering.push(u);
   }
+  w.out = present;   // only living members are remembered
   if (!gathering.length) { w.since = -1; return held; }
   const need = Math.min(18, Math.max(WAVES.packet, Math.round(total * WAVES.share)));
   if (w.since < 0) w.since = game.time;
@@ -75,6 +80,7 @@ export function followUps(game, civ, p, op, assault, unitsOf, target, staging, m
   if (there.length >= need || game.time - w.since >= WAVES.hold && there.length >= 3) {
     // release: the packet joins the march (approachMarch / march order it with the force)
     w.n++; w.since = -1;
+    for (const u of there) w.out.push(u.id);
     logWave(game, p, there.length, 'follow-up');
     return held;
   }
@@ -93,16 +99,12 @@ const lateAIs = (game, civ) => game.civs.filter((c) => c.alive && c.aiPlan && !c
 /**
  * The rank bias (actionAI's objective ranking, lower is preferred) for an enemy base, from the allied AIs' objectives.
  * Early: teammates spread over different bases (+8), closing in they join a final assault (-25). Late (tempo): the
- * team converges on the lead AI's objective (the team focus), except the feint, which avoids it. A base this AI can take
- * on its own (`solo`: its strike force against the base's known defence, WAVES.solo or better) is not worth a second
- * army: a team that has won the field spreads over the enemy's remaining bases and takes them together (traced:
- * iron_front seed 5, four 85-145-unit armies marched 60-250 to one last base while the other rival lived on).
+ * team converges on the lead AI's objective (the team focus), except the feint, which avoids it.
  */
-export function teamBias(game, civ, siteId, closing, allyTargets, solo = 0) {
+export function teamBias(game, civ, siteId, closing, allyTargets) {
   const t = tempo(game), ally = allyTargets.has(siteId);
   const early = ally ? (closing ? -25 : 8) : 0;
   if (t <= 0) return early;
-  if (ally && solo >= WAVES.solo) return 10;   // already in hand: go for another base
   const team = lateAIs(game, civ);
   if (team.length < 2) return early;
   const lead = team.find((c) => c !== civ && (c.aiPlan.state === 'Attacking' || c.aiPlan.state === 'Final Assault') && c.aiPlan.target);
@@ -123,14 +125,8 @@ export function teamBias(game, civ, siteId, closing, allyTargets, solo = 0) {
  * the winners had never seen survived 20 minutes against two 110-137-unit armies; its raids showed where it came from).
  */
 export function presumeBases(game, civ, p, known, enemyBases, rival) {
-  if (tempo(game) <= 0) return;
-  const have = new Set(enemyBases.map((s) => s.id));
-  for (const s of known) {
-    if (!s.base || s.hq || have.has(s.id) || !rival(s.owner) || s.id === p.avoid && game.time <= p.avoidUntil) continue;
-    enemyBases.push({ id: s.id, x: s.x, z: s.z, radius: s.radius, owner: s.owner, hq: -1, tier: s.tier || 1, presumed: true });
-    have.add(s.id);
-  }
   if (tempo(game) < 1) return;
+  const have = new Set(enemyBases.map((s) => s.id));
   for (const c of game.civs) {
     if (c === civ || !rival(c.id) || enemyBases.some((s) => s.owner === c.id)) continue;
     const held = game.sites.filter((s) => s.slots && s.owner === c.id && s.hq);
@@ -143,17 +139,6 @@ export function presumeBases(game, civ, p, known, enemyBases, rival) {
 /** Late, closing in, a large army and no enemy base known while a rival lives: hunt for it before expanding. */
 export function huntFirst(game, civ, enemyBases, closing, armySize, rival) {
   return tempo(game) > 0 && closing && !enemyBases.length && armySize >= 30 && game.civs.some((c) => c !== civ && rival(c.id));
-}
-
-/**
- * Late, closing in: the best-ranked base the army can take (odds >= 1.25) moves to the front of the objective list.
- * The planner judged only the top-ranked base; when that was a fortress it took neutral sites instead (seen for whole
- * minutes with 140-unit armies), although a weaker enemy base was within reach.
- */
-export function preferAssailable(game, enemyBases, odds, closing) {
-  if (!closing || tempo(game) <= 0 || enemyBases.length < 2 || odds(enemyBases[0]) >= 1.25) return;
-  const i = enemyBases.findIndex((s) => odds(s) >= 1.25);
-  if (i > 0) enemyBases.unshift(...enemyBases.splice(i, 1));
 }
 
 /** Whether a teammate's push started in the last WAVES.join s (late only): the AI joins it if nearly ready. */

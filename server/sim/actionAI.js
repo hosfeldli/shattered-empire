@@ -16,7 +16,7 @@ import { ADAPT, adaptStep, opening as adaptiveOpening, probeIds, pushAllowed, pu
 import { digConsolidation } from './actionAIWorks.js';
 import { AIR_WING, airPick, airWing } from './actionAIAir.js';   // R55 (2026-12-18): the air arm's budget and doctrine
 import { wantFighter } from './actionAIFighters.js';
-import { huntFirst, preferAssailable, presumeBases, teamBias } from './actionAIWaves.js';   // 2026-12-19: late-game team offensives
+import { huntFirst, presumeBases, teamBias } from './actionAIWaves.js';   // 2026-12-19: late-game team offensives
 
 const force = (u) => ACTION_UNITS[u.type].atk * Math.max(.25, u.hp / u.maxHp);
 /**
@@ -911,7 +911,9 @@ function plan(game, civ) {
       // its site and the guard post every few seconds); a previous guard may be drafted again
       const wounded = reservedIds(game, p), operation = new Set(p.troops);
       if (p.guard) for (const id of p.guard.ids) wounded.delete(id);
-      const pool = owned.filter((u) => !wounded.has(u.id) && !u.grounded && ACTION_UNITS[u.type].atk > 0 && !ACTION_UNITS[u.type].air && !(u.brokenUntil > game.time))
+      // 2026-12-19 (order reversals): a Final Assault's troops stay with it; the guard comes from the rest of the army
+      const keepOp = p.state === 'Final Assault';
+      const pool = owned.filter((u) => !wounded.has(u.id) && !u.grounded && ACTION_UNITS[u.type].atk > 0 && !ACTION_UNITS[u.type].air && !(u.brokenUntil > game.time) && !(keepOp && operation.has(u.id)))
         .sort((a, b) => Number(operation.has(a.id)) - Number(operation.has(b.id)) || distance(a, defended) - distance(b, defended) || a.id - b.id);
       const guard = [];
       const most = Math.max(30, Math.floor(owned.length * .5));
@@ -1011,12 +1013,11 @@ function plan(game, civ) {
     // attacking ranks 8 further), except when closing in, where joining the ally's final assault finishes a rival (R10
     // verify: 25 nearer, was 6; base-to-base distances on the 4v4 maps run to 100-200, so 6 rarely changed the choice)
     // 2026-12-19 late game (actionAIWaves.teamBias): the team converges on one base, with a feint on another
-    teamBias(game, civ, s.id, closing, allyTargets, strikeForce / Math.max(1, defenceAt(s) * 1.2));
+    teamBias(game, civ, s.id, closing, allyTargets);
   // perf: one rank per site (the comparator filtered the enemy and defence lists twice per comparison)
   const allyTargets = alliedObjectives(game, civ);
   const ranks = new Map(enemyBases.map((s) => [s, rank(s)]));
   enemyBases.sort((a, b) => ranks.get(a) - ranks.get(b) || a.id - b.id);
-  preferAssailable(game, enemyBases, odds, closing);   // 2026-12-19 late game: the best-ranked base the army can take (actionAIWaves)
   // R20: a probe feels out the nearest enemy base's front; a consolidating army digs in where its push ended
   runProbe(game, civ, p, owned, enemy, home, enemyBases[0], moveGroup);
   if (adapt.beat === 'consolidate') consolidate(game, civ, p, bases, owned, enemyBases[0]);
