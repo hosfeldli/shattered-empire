@@ -18,7 +18,9 @@ namespace SE.Runtime.App
     /// The Mire (R7 R8 R21 R56): a synthetic density field fed to the real MireField / MireSurface / MireBodies at the
     /// server's 2.5 Hz, for the 10k / 50k / 100k targets (the server side is tools/mire-bench.mjs):
     ///   HordeBench.Mire(100000, "flow")   scenes: flow (a mass rolling past the view) | pile (held against a line, piling)
-    ///                                     | blast (shells throwing holes in it); then Measure / Result as above
+    ///                                     | blast (shells throwing holes in it) | heap (2026-12-20: the densities a real wave
+    ///                                     reaches, lumpy cores of 300-1,200 a hex with piles, thin fringes) | worm (the heap
+    ///                                     plus a Worm cycling gather, arc, under, arc); then Measure / Result as above
     /// </summary>
     public static class HordeBench
     {
@@ -85,6 +87,7 @@ namespace SE.Runtime.App
                 mireBodies?.Clear();
                 int nt = world.Grid.N;
                 run.Mass = new float[nt]; run.Dir = new byte[nt]; run.Pile = new byte[nt];
+                hordeState.Worms.Clear(); mireWorms?.Clear();
                 return $"horde bench '{scene}': the Mire, {run.MireBodies} creatures around ({run.Cx:0.0}, {run.Cz:0.0})";
             }
             switch (scene)
@@ -176,7 +179,7 @@ namespace SE.Runtime.App
             if (hordeBench == null) return "not running";
             BenchClearWire();
             hordeBench = null;
-            hordeState.Mire.Clear(); mireBodies?.Clear();
+            hordeState.Mire.Clear(); mireBodies?.Clear(); hordeState.Worms.Clear(); mireWorms?.Clear();
             if (hordeRenderer != null) { hordeRenderer.ExtraPacks = null; hordeRenderer.Clear(); }
             return "stopped";
         }
@@ -422,9 +425,11 @@ namespace SE.Runtime.App
                 fx.BlightBurst(p);
             }
             for (int i = b.Holes.Count - 1; i >= 0; i--) if (time - b.Holes[i].y > 4f) b.Holes.RemoveAt(i);
+            if (b.Scene == "mire-worm") BenchWorm(b);
             if (time < b.MireNext) return;
             b.MireNext = time + .4f;
             var g = world.Grid;
+            if (b.Scene == "mire-heap" || b.Scene == "mire-worm") { BenchHeap(b, world); return; }
             float age = time - b.StartedAt;
             const float Peak = 600f;
             // disc radius (world units) holding the count: area in hexes x ~Peak / 2 (a paraboloid), a hex is 2.6 square units
@@ -460,6 +465,75 @@ namespace SE.Runtime.App
             float k2 = sum > 0f ? b.MireBodies / sum : 0f;
             for (int t = 0; t < g.N; t++) b.Mass[t] *= k2;
             f.Inject(b.Mass, b.Dir, b.Pile, time);
+        }
+
+        /// <summary>
+        /// The heap scene (2026-12-20, mirevol lane): the densities a real wave reaches (a server probe: most hexes 40-360,
+        /// cores to ~700, more where it presses against something), as lumpy cores in a disc: a few hexes of 600-1,200 with
+        /// the server's pile height (layers over the first), most 100-400, a thin fringe under the fuse threshold. It creeps
+        /// toward +z (the flow direction), the cores drifting.
+        /// </summary>
+        void BenchHeap(HordeBenchRun b, WorldModel world)
+        {
+            var f = hordeState.Mire;
+            var g = world.Grid;
+            float age = time - b.StartedAt;
+            float R = Mathf.Sqrt(b.MireBodies / 260f * 2.598f / Mathf.PI) + 1.2f;
+            float cx = b.Cx, cz = b.Cz + Mathf.Sin(age * .04f) * .8f;
+            int dirFlow = DirOf(0f, 1f);
+            float sum = 0f;
+            for (int t = 0; t < g.N; t++)
+            {
+                float x = HexMath.CenterX(t, g.W), z = HexMath.CenterZ(t, g.W);
+                float dx = g.DxWrap(cx, x), dz = z - cz, d2 = (dx * dx + dz * dz) / (R * R);
+                float m = 0f;
+                if (d2 < 1.25f)
+                {
+                    // lumps: three drifting cores, over a base that falls to a ragged fringe
+                    float lump = 0f;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        float a = k * 2.1f + age * .03f, rr = R * (.15f + .25f * k);
+                        float lx = cx + Mathf.Cos(a) * rr, lz = cz + Mathf.Sin(a) * rr;
+                        float ex = g.DxWrap(lx, x), ez = z - lz;
+                        lump = Mathf.Max(lump, Mathf.Exp(-(ex * ex + ez * ez) / (.9f + .5f * k)));
+                    }
+                    float ragged = Mathf.PerlinNoise(x * .9f + 31f, z * .9f + age * .05f);
+                    float baseM = Mathf.Clamp01(1.15f - d2) * (160f + 220f * ragged);
+                    m = baseM + lump * 900f * Mathf.Clamp01(1.2f - d2);
+                    if (d2 > .8f) m *= Mathf.Clamp01((1.25f - d2) / .45f) * .35f;   // the thin fringe
+                    if (m < 1f) m = 0f;
+                }
+                b.Mass[t] = m; b.Dir[t] = m > 0f ? (byte)(m > 500f ? 6 : dirFlow) : (byte)6;
+                sum += m;
+            }
+            float k2 = sum > 0f ? b.MireBodies / sum : 0f;
+            for (int t = 0; t < g.N; t++)
+            {
+                float m = b.Mass[t] *= k2;
+                // the server's pile height: the layers over the first (mire.js mireWire), decimetres
+                b.Pile[t] = (byte)Mathf.Clamp(Mathf.RoundToInt(Mathf.Max(0f, m / f.Cap - 1f) * 10f), 0, 255);
+            }
+            f.Inject(b.Mass, b.Dir, b.Pile, time);
+        }
+
+        /// <summary>
+        /// The worm scene: one Worm cycling as the server drives it (mireWorm.js; HordeState.Worms records): gathering 7 s
+        /// at the heap's west side, an arc of 4 s eastward (apex 1.8), under the ground 3.5 s as a mound, an arc back.
+        /// </summary>
+        void BenchWorm(HordeBenchRun b)
+        {
+            const float Gather = 7f, ArcT = 4f, Under = 3.5f;
+            float cycle = Gather + ArcT + Under + ArcT;
+            float e = (time - b.StartedAt) % cycle;
+            float x0 = b.Cx - 2.2f, z0 = b.Cz + .3f, x1 = b.Cx + 2.4f, z1 = b.Cz + .9f, x2 = b.Cx + 4.6f, z2 = b.Cz - .6f;
+            var w = new MireWorms.Info { Id = 77, Mass = 1f, Health = 1f, At = time, Apex = 1.8f };
+            if (e < Gather) { w.Phase = 0; w.Elapsed = e; w.Duration = Gather; w.X0 = x0; w.Z0 = z0; w.X1 = x0; w.Z1 = z0; }
+            else if ((e -= Gather) < ArcT) { w.Phase = 1; w.Elapsed = e; w.Duration = ArcT; w.X0 = x0; w.Z0 = z0; w.X1 = x1; w.Z1 = z1; }
+            else if ((e -= ArcT) < Under) { w.Phase = 2; w.Elapsed = e; w.Duration = Under; w.X0 = x1; w.Z0 = z1; w.X1 = x2; w.Z1 = z2; }
+            else { e -= Under; w.Phase = 1; w.Elapsed = e; w.Duration = ArcT; w.X0 = x2; w.Z0 = z2; w.X1 = x0; w.Z1 = z0; w.Apex = 1.5f; }
+            hordeState.Worms.Clear();
+            hordeState.Worms.Add(w);
         }
 
         /// <summary>The field's flow direction (0-5, server NB order) nearest a map-space vector; 6 for none.</summary>

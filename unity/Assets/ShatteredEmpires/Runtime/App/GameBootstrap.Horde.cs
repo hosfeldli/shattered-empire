@@ -126,7 +126,7 @@ namespace SE.Runtime.App
             if (hordeState.Active && phase == Phase.Playing) { hordeRenderer?.Draw(); hordeTelegraphs?.Draw(); mireSurface?.Draw(hordeState.Mire); mireBodies?.Draw(); mireWorms?.Draw(); mireSpires?.Draw(); }
             else if (hordeBench != null && phase == Phase.Playing)
             {
-                if (hordeBench.Mire) { mireSurface?.Draw(hordeState.Mire); mireBodies?.Draw(); }
+                if (hordeBench.Mire) { mireSurface?.Draw(hordeState.Mire); mireBodies?.Draw(); mireWorms?.Draw(); }
                 else hordeRenderer?.Draw();
             }
         }
@@ -153,12 +153,13 @@ namespace SE.Runtime.App
             }
             f.SetGlobals(time);
             mireSurface.Update(f, world, rts.Cam, camX);
-            mireBodies.Update(f, world, rts.Cam, rts.Cam.transform.position, camX, time, dt);
-            // the worms: phases and points from the horde block, the motion drawn here (MireWorms)
+            // the worms: phases and points from the horde block, the motion drawn here (MireWorms); first, so the bodies
+            // clinging to them (2026-12-20) go out with this frame's creatures
             mireWorms ??= new MireWorms();
             wormMoundFx ??= (p, s) => fx.BlightSpores(p, s);
             mireWorms.Sync(hordeState.Worms, time);
-            mireWorms.Update(world, camX, time, wormMoundFx);
+            mireWorms.Update(world, camX, time, wormMoundFx, mireBodies, dt);
+            mireBodies.Update(f, world, rts.Cam, rts.Cam.transform.position, camX, time, dt);
             // Spore Spires: built on the first one, then idle (no work) while there are none
             if (hordeState.Spires.Count > 0 || (mireSpires != null && mireSpires.Count > 0))
             {

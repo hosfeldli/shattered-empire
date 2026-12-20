@@ -1,0 +1,188 @@
+// The Mire's heap and its body carpet (mirevol lane, 2026-12-20; the user: "the mire needs to be volumetric when dense,
+// growing vertically in dense spots with more creatures clambering over each other", and "it looks too liquidy").
+// Shared by SE/MireSlick (the heap surface) and SE/MireWorm (the Worm's hide). The heap height has a C# twin in
+// MireHeap.cs (the creatures stand on the same surface): keep the two in step.
+//
+// Heap: each hex's height comes from its creatures, rising smoothly with density (a thin hex stays at the ground, one
+// layer ~4 m, three layers ~7 m) plus the server's pile height (layers over the first and the structure it climbs);
+// the hexes are blended over the triangular dual lattice, then broken into mounds and towers by a slow lump noise that
+// is strongest where the mass is tallest, so dense ground reads as heaps of bodies, not a level pool.
+// Carpet: the surface is drawn as bodies, two layers of crawling, twitching, elongated chitin shells with legs and ember
+// eyes over dark matte crevices, at about a creature's size (1.3-1.7 m); detail fades to its average under ~2 px a body.
+#ifndef SE_MIRE_HEAP_INCLUDED
+#define SE_MIRE_HEAP_INCLUDED
+
+TEXTURE2D(_MirePrev);
+TEXTURE2D(_MireNext);
+float _MireBlend;
+float4 _MireGrid, _MireParams;   // (W, H, period, wrap); (fuse, cap x layers, time, cap)
+
+static const float MIRE_M = 1.0 / 25.0;        // world units a metre (WorldScale.MetresPerUnit)
+static const float MIRE_HEAP_MAX = 7.5;        // metres a hex's heap tends to (MireHeap.cs HeapMax)
+
+float MireHash(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
+float MireNoise(float2 p)
+{
+    float2 i = floor(p), f = frac(p);
+    float2 u = f * f * (3 - 2 * f);
+    return lerp(lerp(MireHash(i), MireHash(i + float2(1, 0)), u.x), lerp(MireHash(i + float2(0, 1)), MireHash(i + float2(1, 1)), u.x), u.y);
+}
+float MireFbm(float2 p) { return MireNoise(p) * .55 + MireNoise(p * 2.13 + 7.1) * .3 + MireNoise(p * 4.37 + 3.3) * .15; }
+
+/// metres of heap a hex of `mass` creatures with `pile` metres of server pile stands (MireHeap.cs HexHeap)
+float MireHexHeap(float mass, float pile)
+{
+    float fuse = _MireParams.x, cap = max(1, _MireParams.w);
+    float k = saturate((mass - fuse * .6) / (fuse * 1.4));
+    return k * MIRE_HEAP_MAX * (1 - exp(-mass / cap * .85)) + pile;
+}
+
+// creatures, heap (m) and burning (0/1) of one hex (offset q, r), blended between the two targets
+float3 MireHex(int q, int r)
+{
+    int w = (int)_MireGrid.x, h = (int)_MireGrid.y;
+    if (r < 0 || r >= h) return 0;
+    if (_MireGrid.w > .5) q = ((q % w) + w) % w;
+    else if (q < 0 || q >= w) return 0;
+    float4 a = LOAD_TEXTURE2D_LOD(_MirePrev, int2(q, r), 0);
+    float4 b = LOAD_TEXTURE2D_LOD(_MireNext, int2(q, r), 0);
+    float k = _MireParams.y;
+    float ma = a.r * a.r * k, mb = b.r * b.r * k;
+    float mass = lerp(ma, mb, _MireBlend);
+    float pile = lerp(a.g, b.g, _MireBlend) * 25.5;       // decimetres / 10 = metres
+    uint meta = (uint)round(b.b * 255.0);
+    float fire = (meta & 8u) != 0u ? 1.0 : 0.0;
+    return float3(mass, MireHexHeap(mass, pile) * (1 - fire), fire);
+}
+
+// axial (qa, r) -> offset q
+int MireOffsetQ(int qa, int r) { return qa + ((r - (r & 1)) >> 1); }
+
+// the field at a map position: barycentric over the three nearest hex centres (the triangular dual lattice)
+float3 MireField(float2 m)
+{
+    float r = m.y / 1.5;
+    float qa = m.x / 1.7320508 - r * .5;
+    float a0 = floor(qa), b0 = floor(r), fa = qa - a0, fb = r - b0;
+    int ia = (int)a0, ib = (int)b0;
+    float3 o;
+    if (fa + fb < 1)
+    {
+        o = MireHex(MireOffsetQ(ia, ib), ib) * (1 - fa - fb)
+          + MireHex(MireOffsetQ(ia + 1, ib), ib) * fa
+          + MireHex(MireOffsetQ(ia, ib + 1), ib + 1) * fb;
+    }
+    else
+    {
+        o = MireHex(MireOffsetQ(ia + 1, ib + 1), ib + 1) * (fa + fb - 1)
+          + MireHex(MireOffsetQ(ia + 1, ib), ib) * (1 - fb)
+          + MireHex(MireOffsetQ(ia, ib + 1), ib + 1) * (1 - fa);
+    }
+    return o;
+}
+
+/// the mounds: 0..1, two octaves drifting slowly (the heap churns as the bodies climb) (MireHeap.cs Lump)
+float MireLump(float2 m, float t)
+{
+    return MireNoise(m * 1.55 + float2(t * .031, -t * .023)) * .65 + MireNoise(m * 3.7 + float2(5.2 - t * .05, 5.2 + t * .04)) * .35;
+}
+
+/// a heap of H metres broken into mounds and towers where it is tall (MireHeap.cs Shape)
+float MireHeapShape(float H, float n) { return H * lerp(1, .3 + 1.6 * n * n, saturate(H / 3)); }
+
+// how fused a point is (0 loose bodies .. 1 one mass), with a noisy edge (merging, pinching blobs)
+float MireFused(float3 f, float2 m, float t)
+{
+    float fuse = _MireParams.x;
+    float edge = (MireFbm(m * 2.3 + float2(t * .07, -t * .05)) - .5) * fuse * .9;
+    return saturate((f.x + edge - fuse * .8) / (fuse * .9)) * (1 - f.z);
+}
+
+// the heap's height above the ground at a map position (world units) and how fused it is
+float MireHeight(float2 m, float t, out float fused, out float3 f)
+{
+    f = MireField(m);
+    fused = MireFused(f, m, t);
+    float H = MireHeapShape(f.y, MireLump(m, t));
+    float dens = saturate(f.x / max(1, _MireParams.w * 2));
+    // the mass churns: quicker and deeper where it is thick (bodies shoving over each other)
+    float heave = (MireNoise(m * 2.3 + float2(t * .8, t * .55)) - .5) * (.25 + .7 * dens) * fused;
+    // never below the ground (a vertex sunk under it dragged whole triangles of the fused surface under the terrain);
+    // unfused ground is clipped in the fragment instead, and a fused one rides half a metre up
+    return (H * smoothstep(0, .35, fused) + .35 * fused + heave) * MIRE_M + .5 * MIRE_M * saturate(fused * 3);
+}
+
+// ------------------------------------------------------------------ the body carpet
+
+float2 MireH2(float2 p) { return frac(sin(float2(dot(p, float2(127.1, 311.7)), dot(p, float2(269.5, 183.3)))) * 43758.5453); }
+
+// One layer of bodies in cells of `size` metres at p (metres): each cell holds a shell crawling in its own direction in
+// fits and starts, heading swinging, legs stepping. Returns (height 0..1, gradient in metres (x, y), cell random);
+// eye = ember eyes on its head.
+float4 MireCarpetLayer(float2 p, float size, float t, float agit, float seed, out float eye)
+{
+    float2 q = p / size, ip = floor(q);
+    float best = 0; float2 bestG = 0; float bestR = 0;
+    eye = 0;
+    [unroll] for (int j = -1; j <= 1; j++)
+    [unroll] for (int i = -1; i <= 1; i++)
+    {
+        float2 c = ip + float2(i, j);
+        float2 h = MireH2(c + seed);
+        float a = h.x * 6.2832 + sin(t * (1.7 + 2.5 * agit) + h.y * 9) * (.25 + .5 * agit);
+        float2 dir = float2(cos(a), sin(a)), side = float2(-dir.y, dir.x);
+        // crawl: forward in fits and starts (a jerk every few frames), with a scrabbling jitter
+        float jt = floor(t * (5 + 7 * h.y) * (.5 + agit));
+        float2 jit = (MireH2(c + jt + seed) - .5) * .1 * agit;
+        float cr = frac(t * (.35 + .45 * h.y) * (.6 + 1.2 * agit) + h.y * 3.1);
+        float2 ctr = c + .5 + (h - .5) * .45 + dir * (cr - .5) * .4 + jit;
+        float2 d = q - ctr;
+        float2 l = float2(dot(d, dir), dot(d, side));
+        float2 e = l / float2(.6, .3);
+        float r2 = dot(e, e);
+        // the cell recycles: the body sinks under the others at the ends of its crawl
+        float life = .55 + .45 * saturate(min(cr, 1 - cr) * 6);
+        float shell = saturate(1 - r2);
+        float hgt = sqrt(shell) * life;
+        float2 gl = shell > 1e-3 ? -e / float2(.6, .3) / sqrt(shell) * life : 0;
+        // a spine ridge, banded into plates
+        float plates = .85 + .15 * cos(l.x * 30);
+        hgt *= plates;
+        // legs: three pairs off the flanks, stepping (alternate pairs)
+        [unroll] for (int k = 0; k < 3; k++)
+        {
+            float stp = sin(t * (9 + 10 * agit) + k * 2.1 + h.y * 6);
+            float lx = (k - 1) * .2 + stp * .06;
+            float bar = saturate(1 - abs(l.x - lx - abs(l.y) * .35) / .035) * step(.24, abs(l.y)) * step(abs(l.y), .5);
+            float lh = bar * .35 * life;
+            if (lh > hgt) { hgt = lh; gl = float2(0, sign(l.y) * -1.5); }
+        }
+        if (hgt > best)
+        {
+            best = hgt; bestR = h.y;
+            float2 g = dir * gl.x + side * gl.y;      // back to q space
+            bestG = g / size;
+            float2 ey = l - float2(.5, 0);
+            eye = h.x > .45 ? saturate(1 - (abs(abs(ey.y) - .08) + abs(ey.x)) / .045) * shell : 0;
+        }
+    }
+    return float4(best, bestG, bestR);
+}
+
+// Two layers of bodies, the upper one over the lower; px = cells a pixel (fades the detail out); returns (height 0..1,
+// gradient (metres), detail kept 0..1); glow = eyes
+float4 MireCarpet(float2 p, float t, float agit, out float glow, out float rnd)
+{
+    float2 fw = fwidth(p);
+    float px = max(fw.x, fw.y) / 1.5;
+    float keep = saturate(1.6 - px * 2.2);
+    float e0, e1;
+    float4 a = MireCarpetLayer(p, 1.7, t, agit, 0, e0);
+    float4 b = MireCarpetLayer(p + 3.7, 1.3, t * 1.13, agit, 17.3, e1);
+    b.x = b.x * .95 + .08 * step(.01, b.x);          // the upper layer: shells over shells
+    float4 o = b.x > a.x ? b : a;
+    glow = (b.x > a.x ? e1 : e0) * keep;
+    rnd = o.w;
+    return float4(lerp(.45, o.x, keep), o.yz * keep, keep);
+}
+#endif

@@ -23,7 +23,7 @@ namespace SE.Runtime.App
     /// then quits. Every frame but base_grid is the game camera alone (no interface), rendered at the window size (at least
     /// 1600 wide), and an aircraft is re-aimed at its drawn position and altitude in the same frame it is rendered, so a
     /// jet stays in frame. -fb-only a,b,c limits the run to those groups (base, flamer, himars, warthog, jet, wildfire,
-    /// rivers, strategic, burnt), e.g. "-fb-only jet" to re-capture the Fighter Jet alone. tools/fb-shots.mjs runs it in
+    /// rivers, strategic, burnt, mirevol: the Mire heap and the Worm, HordeBench scenes, 2026-12-20), e.g. "-fb-only jet" to re-capture the Fighter Jet alone. tools/fb-shots.mjs runs it in
     /// one command (server, player, cleanup).
     /// </summary>
     public sealed partial class GameBootstrap
@@ -48,6 +48,33 @@ namespace SE.Runtime.App
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
+        }
+
+        /// <summary>The Mire shots' centre: open, dry, seen land within 12 units of a point (the most of it in a 4-unit disc, the flattest).</summary>
+        Vector3 MireSpot(Vector3 near)
+        {
+            var w = session.World; var g = w.Grid;
+            Vector3 best = near; float bestScore = float.MinValue;
+            for (int iz = -4; iz <= 4; iz++)
+                for (int ix = -4; ix <= 4; ix++)
+                {
+                    var c = near + new Vector3(ix * 3f, 0, iz * 3f);
+                    if (c.z < 6f || c.z > g.H * 1.5f - 6f) continue;
+                    int land = 0, n = 0; float lo = float.MaxValue, hi = float.MinValue;
+                    for (int k = 0; k < 40; k++)
+                    {
+                        float a = k * 2.39996f, r = 4.5f * Mathf.Sqrt((k + .5f) / 40f);
+                        float x = c.x + Mathf.Cos(a) * r, z = c.z + Mathf.Sin(a) * r;
+                        int t = g.TileAt(x, z);
+                        n++;
+                        if (t < 0 || w.IsSea(t) || w.IsLake(t) || w.IsRiver(t) || w.IsUrban(t) || !w.IsSeen(t)) continue;
+                        land++;
+                        float y = w.GroundHeight(x, z); lo = Mathf.Min(lo, y); hi = Mathf.Max(hi, y);
+                    }
+                    float score = land / (float)n - (land > 0 ? (hi - lo) * .5f : 0f) - (ix * ix + iz * iz) * .002f;
+                    if (score > bestScore) { bestScore = score; best = c; }
+                }
+            return best;
         }
 
         IEnumerator FeedbackShots()
@@ -147,6 +174,66 @@ namespace SE.Runtime.App
 
             yield return Wait(4f);
             while (terrain.DirtyCount > 0) yield return null;
+
+            // 0. the Mire and the Worm (mirevol lane, 2026-12-20): the HordeBench heap and worm scenes (a synthetic field at
+            // the densities a real wave reaches, a Worm cycling its phases) on open land near the staged field, at three
+            // zooms, a short series for the motion, the thin fringe, and the bench measurements (logged as FB-SHOTS perf)
+            if (Want("mirevol"))
+            {
+                var c = MireSpot(field);
+                IEnumerator Until(float t) { while (hordeBench != null && time - hordeBench.StartedAt < t) yield return null; }
+                IEnumerator Perf(string name, float s)
+                {
+                    HordeBenchMeasure(s);
+                    while (hordeBench != null && (hordeBench.MeasureUntil >= 0f || hordeBench.Last == "measuring")) yield return null;
+                    Debug.Log("FB-SHOTS perf " + name + ": " + HordeBenchResult());
+                }
+                Cam(c, 6f, 20f); yield return Settle(1f);
+                Debug.Log("FB-SHOTS " + HordeBenchStart(20000, 0f, "mire-heap"));
+                yield return Wait(4f);
+                Cam(c, 14f, 20f); yield return Settle(1.5f); yield return Shot("mire_heap_op");
+                Cam(c, 6f, 20f); yield return Settle(1f); yield return Shot("mire_heap_battle");
+                Cam(c, 6f, 200f, 26f); yield return Settle(1f); yield return Shot("mire_heap_battle_low");
+                Cam(c + new Vector3(.4f, 0, 0), 2.4f, 30f, 30f); yield return Settle(1f);
+                for (int k = 0; k < 4; k++) { yield return Shot("mire_heap_close_" + k); yield return Wait(.12f); }
+                Cam(c + new Vector3(.4f, 0, 0), 2.6f, 120f, 14f); yield return Settle(1f); yield return Shot("mire_heap_side");
+                // the thin fringe: the disc's southern rim (the radius BenchHeap gives 20,000 creatures)
+                float rim = Mathf.Sqrt(20000f / 260f * 2.598f / Mathf.PI) + 1.2f;
+                Cam(c + new Vector3(0, 0, -rim * .95f), 2.4f, 0f, 32f); yield return Settle(1f); yield return Shot("mire_thin_close");
+                Cam(c, 6f, 20f); yield return Settle(.5f);
+                yield return Perf("heap 20k battle zoom", 6f);
+                Cam(c, 14f, 20f); yield return Settle(.5f);
+                yield return Perf("heap 20k operational zoom", 6f);
+                Debug.Log("FB-SHOTS " + HordeBenchStart(100000, 0f, "mire-flow"));
+                yield return Wait(3f);
+                yield return Perf("flow 100k operational zoom", 6f);
+                Cam(c, 6f, 20f); yield return Settle(.5f);
+                yield return Perf("flow 100k battle zoom", 6f);
+                // the Worm: gather 0-7 s at (cx - 2.2, cz + .3), arc 7-11 s east, under 11-14.5 s, arc back 14.5-18.5 s
+                Cam(c, 6f, 20f); yield return Settle(.5f);
+                Debug.Log("FB-SHOTS " + HordeBenchStart(20000, 0f, "mire-worm"));
+                var wc = c + new Vector3(1f, 0, .3f);
+                Cam(wc, 8f, 10f, 34f);
+                yield return Until(5f); yield return Shot("worm_gather");
+                yield return Until(8.6f); yield return Shot("worm_arc");
+                yield return Until(10.7f); yield return Shot("worm_impact");
+                yield return Until(12.6f); yield return Shot("worm_under");
+                yield return Until(15.2f); yield return Shot("worm_erupt");
+                yield return Until(16.5f); yield return Shot("worm_arc_back");
+                // the second cycle, close
+                Cam(c + new Vector3(-2.2f, 0, .3f), 3.2f, 30f, 22f);
+                yield return Until(18.5f + 5.5f); yield return Shot("worm_gather_close");
+                Cam(c + new Vector3(.2f, 0, .6f), 4.6f, 100f, 16f);
+                yield return Until(18.5f + 8.4f);
+                for (int k = 0; k < 3; k++) { yield return Shot("worm_arc_close_" + k); yield return Wait(.12f); }
+                Cam(c + new Vector3(3.4f, 0, .1f), 3.2f, 60f, 26f);
+                yield return Until(18.5f + 12.6f); yield return Shot("worm_under_close");
+                yield return Until(18.5f + 15f); yield return Shot("worm_erupt_close");
+                Cam(wc, 8f, 10f, 34f); yield return Settle(.3f);
+                yield return Perf("worm + heap 20k", 5f);
+                HordeBenchStop();
+                rts.PitchOverride = -1f;
+            }
 
             // 1. the barracks' 4x4 upgrade grid on a base you own
             if (Want("base"))

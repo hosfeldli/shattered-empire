@@ -1,4 +1,4 @@
-// The Mire's creatures (R7 R8 R21 R56; MireBodies.cs): hunched things of living tar on four clawed limbs, spined backs
+// The Mire's creatures (R7 R8 R21 R56; MireBodies.cs): hunched chitinous things on four clawed limbs, spined backs
 // with ember cracks, ember eye slits. One procedural instanced draw per level of detail; every pose comes from a vertex
 // animation texture (VAT) baked in Blender (tools/blender/build_mire.py: MireVat0/1.bytes), read by SV_VertexID:
 //   _MireVat      RGBAHalf, width = vertices, row 2f = object-space positions of frame f, row 2f+1 its normals
@@ -10,13 +10,13 @@
 //   posYaw  xyz feet (world), w Unity yaw
 //   motion  x scale (world units a metre of model), y clip, z clip start time, w seed
 //   events  x playback rate, y glow, z pitch (+ nose up, radians), w roll
-//   extra   x spin rate (rad/s, thrown bodies), y spin start time, z, w unused
+//   extra   x spin rate (rad/s, thrown bodies), y spin start time, z agitation 0..1 (2026-12-20: writhe, shudder, jerks), w unused
 Shader "SE/MireCreature"
 {
     Properties
     {
         _Impostor ("Impostor quad", Float) = 0
-        _Gloss ("Wet gloss", Range(0, 1)) = .8
+        _Gloss ("Chitin gloss", Range(0, 1)) = .5
         _Ember ("Ember colour", Color) = (1, .36, .07, 1)
     }
     SubShader
@@ -93,11 +93,25 @@ Shader "SE/MireCreature"
                 // leaning halfway toward the camera's up, so a steep RTS camera does not see the quad edge-on
                 float3 up = normalize(float3(0, 1, 0) + UNITY_MATRIX_V[1].xyz);
                 positionWS = h.posYaw.xyz + (right * p.x * .85 + up * p.y * 1.25) * scale;
+                // agitated: the silhouette jitters side to side and hops
+                float jph = T * 23 + h.motion.w * 6.2832;
+                positionWS += (right * sin(jph) * .08 + float3(0, 1, 0) * max(0, sin(jph * .61)) * .1) * scale * h.extra.z;
                 normalWS = normalize(float3(UNITY_MATRIX_V[2].x, 0, UNITY_MATRIX_V[2].z) + float3(1e-4, 0, 0));   // toward the camera (view row 2 = -forward)
                 glow = 0; albedo = float3(.045, .04, .042);
                 return;
             }
             MC_Animate(vid, h, p, n);
+            // 2026-12-20 (mirevol): agitation (extra.z, 0..1, denser = more): the body writhes in a travelling S-bend, shudders
+            // and twitches its whole frame in jerks, on top of the clip, so a heap of them never sits still
+            float agit = h.extra.z;
+            if (agit > 0)
+            {
+                float ph = T * (24 + 14 * frac(h.motion.w * .37)) + h.motion.w * 6.2832;
+                p.x += sin(ph * .45 + p.z * 7) * .07 * agit * saturate(p.y * 2 + .3);
+                p.y += sin(ph + p.x * 11 + p.z * 5) * .03 * agit;
+                float tw = sin(ph * .37) * sin(ph * .23 + 1.7);
+                yaw += tw * .35 * agit; pitch += sin(ph * .41) * sin(ph * .17) * .2 * agit; roll += sin(ph * .29 + 2.1) * .18 * agit;
+            }
             float3 centre = float3(0, .6, 0);
             p = MC_Pose(p - centre, pitch, roll, yaw) + centre;
             n = MC_Pose(n, pitch, roll, yaw);
@@ -199,10 +213,11 @@ Shader "SE/MireCreature"
                 }
                 half3 color = SE_Shade(albedo, i.positionWS, n, 0);
                 Light sun = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
-                // wet tar: a tight, bright highlight and a cold sky sheen at grazing angles
-                color += SE_Specular(n, viewDir, sun, (half)_Gloss, sun.shadowAttenuation) * 1.4h;
-                half rim = pow(1.0h - saturate(dot(n, viewDir)), 4.0h);
-                color += half3(.05h, .055h, .07h) * rim;
+                // chitin, not wet tar (2026-12-20, "too liquidy"): a dull, broad highlight and a faint warm rim so bodies part
+                // from each other in a heap
+                color += SE_Specular(n, viewDir, sun, (half)_Gloss, sun.shadowAttenuation) * .6h;
+                half rim = pow(1.0h - saturate(dot(n, viewDir)), 3.0h);
+                color += half3(.045h, .036h, .03h) * rim;
                 // ember: the eyes and the cracks smoulder and flicker
                 half flicker = .8h + .2h * (half)sin(_HordeTime * 7.0 + i.positionWS.x * 40.0 + i.positionWS.z * 31.0);
                 color += (half3)_Ember.rgb * glow * 3.2h * flicker;

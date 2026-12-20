@@ -26,10 +26,18 @@ namespace SE.Runtime.Horde
     /// Legibility (2026-12-19, verification vs the mockups): a 1.4 m creature is a speck at operational zoom, so bodies are
     /// drawn larger the smaller they are on screen (about 14 px long, up to 3.5x), wading bodies sit higher in the slick
     /// (and above its depth bias, MireSlick SlickPull), and the cached ground is re-sampled when the terrain changes.
+    ///
+    /// Heaps (2026-12-20, mirevol lane; the user: "volumetric when dense ... more creatures clambering over each other, they
+    /// look very relaxed"): a thick hex now shows up to 192 bodies (24 + one per 5 creatures; fewer when they are drawn
+    /// grown, at a distance), standing on the heap SE/MireSlick draws (MireHeap: the same height on the CPU), stacked in
+    /// layers where it is dense: climbers facing up the slope, bodies spilling and tumbling down its sides, others
+    /// writhing on their backs on top, all agitated (fast gaits, snapping headings, jerks; SE/MireCreature adds a shudder)
+    /// the more so the denser the hex. The Worm's bodies (MireWorms) come in through <see cref="AddClinger"/> and share
+    /// the levels of detail and budgets.
     /// </summary>
     public sealed class MireBodies : IDisposable
     {
-        public const int MaxThin = 48, MaxThick = 64;
+        public const int MaxThin = 48, MaxThick = 192;
         const float M = 1f / 25f;   // world units a metre (WorldScale.MetresPerUnit)
         public int Budget0 = 2000, Budget1 = 20000, BudgetImpostor = 60000;
         public bool Shadows = true;
@@ -60,6 +68,14 @@ namespace SE.Runtime.Horde
         struct Flyer { public float3 P, V; public float Start, Spin, Seed, Yaw; }
         readonly Flyer[] flyers = new Flyer[512];
         int flyerCount;
+
+        /// <summary>The heap the bodies stand on (the CPU twin of the slick's height).</summary>
+        public readonly MireHeap Heap = new MireHeap();
+
+        // bodies other systems place this frame (the Worm's): drawn with the rest, then forgotten
+        struct Clinger { public float3 P; public float Yaw, Pitch, Roll, Scale, Clip, Start, Rate, Seed, Agit; }
+        readonly Clinger[] clingers = new Clinger[4096];
+        int clingerCount;
 
         public MireBodies()
         {
@@ -155,7 +171,7 @@ namespace SE.Runtime.Horde
         public void Clear()
         {
             if (curN != null) { Array.Clear(curN, 0, n); Array.Clear(prevN, 0, n); shownCount = 0; revision = -1; }
-            flyerCount = 0;
+            flyerCount = 0; clingerCount = 0;
             for (int l = 0; l < 3; l++) batches[l]?.Clear();
             Drawn0 = Drawn1 = DrawnImpostor = Thrown = 0;
         }
@@ -166,7 +182,33 @@ namespace SE.Runtime.Horde
         static int TargetN(MireField f, float mass)
         {
             if (mass < .5f) return 0;
-            return mass >= f.Fuse ? Math.Min(MaxThick, 20 + (int)(mass / 30f)) : Math.Min(MaxThin, Mathf.RoundToInt(mass));
+            // 2026-12-20: a thick hex shows many more (was 20 + one per 30, at most 64): they make up the heap's surface
+            return mass >= f.Fuse ? Math.Min(MaxThick, 24 + (int)(mass / 5f)) : Math.Min(MaxThin, Mathf.RoundToInt(mass));
+        }
+
+        /// <summary>The heap's top at a map point, in world units above the ground (0 off the heap).</summary>
+        public float HeapTop(float x, float z, float time)
+        {
+            if (!Heap.Tiles.IsCreated) return 0f;
+            return MireHeap.Surface(Heap.Tiles, Heap.W, Heap.H, Heap.Wrap, Heap.Fuse, Heap.Cap, new float2(x, z), time, out _) * M;
+        }
+
+        /// <summary>
+        /// A body placed by another system this frame (the Worm's: MireWorms), at a Unity position, posed by yaw / pitch /
+        /// roll (SE/MireCreature's convention), size in metres of model per world unit (1/25 = life size), a VAT clip with
+        /// its start and rate, and its agitation (0..1: the shudder). Drawn with this frame's bodies, then forgotten.
+        /// </summary>
+        public void AddClinger(float3 p, float yaw, float pitch, float roll, float scale, int clip, float start, float rate, float seed, float agit)
+        {
+            if (!ok || clingerCount >= clingers.Length) return;
+            clingers[clingerCount++] = new Clinger { P = p, Yaw = yaw, Pitch = pitch, Roll = roll, Scale = scale, Clip = clip, Start = start, Rate = rate, Seed = seed, Agit = agit };
+        }
+
+        /// <summary>A body falling off something (the Worm) at a Unity position with a Unity velocity: it tumbles down into the mass.</summary>
+        public void AddFaller(float3 p, float3 v, float time, float seed)
+        {
+            if (!ok || flyerCount >= flyers.Length) return;
+            flyers[flyerCount++] = new Flyer { P = p, V = v, Start = time, Spin = (math.frac(seed * 7.31f) - .5f) * 18f, Seed = seed, Yaw = math.frac(seed * 3.7f) * 6.2832f };
         }
 
         /// <summary>
@@ -186,7 +228,7 @@ namespace SE.Runtime.Horde
                 // map -> Unity: (x, y, -z)
                 flyers[flyerCount++] = new Flyer
                 {
-                    P = new float3(sx, world.GroundHeight(sx, sz) + .02f, -sz),
+                    P = new float3(sx, world.GroundHeight(sx, sz) + HeapTop(sx, sz, time) + .02f, -sz),
                     V = new float3(Mathf.Cos(a) * speed, up, -Mathf.Sin(a) * speed),
                     Start = time, Spin = (U(seed, i * 7 + 4) - .5f) * 22f, Seed = U(seed, i * 7 + 5) * 10f, Yaw = U(seed, i * 7 + 6) * 6.2832f,
                 };
@@ -208,9 +250,11 @@ namespace SE.Runtime.Horde
             if (!ok || f == null || f.Q == null || world == null || !world.Ready || cam == null)
             {
                 for (int l = 0; l < 3; l++) batches[l].Clear();
+                clingerCount = 0;
                 return;
             }
             Ensure(f.N);
+            Heap.Update(f, time);
             if (geoRev != world.GeometryRevision) { geoRev = world.GeometryRevision; ForgetGround(); }
             Shader.SetGlobalFloat(HordeTimeId, time);
             for (int l = 0; l < 2; l++) batches[l].Shadows = Shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
@@ -240,20 +284,30 @@ namespace SE.Runtime.Horde
                     groundY[t] = g0;
                 }
                 float x = f.Wrap ? world.Grid.NearX(mx, camX) : mx;
-                float pile = f.PileMetres(t, blend);
-                var centre = new Vector3(x, groundY[t] + pile * M * .5f, -mz);
-                if (!GeometryUtility.TestPlanesAABB(planes, new Bounds(centre, new Vector3(1.9f, .2f + pile * M, 1.9f)))) continue;
+                float pile = f.PileMetres(t, blend), mass = f.Mass(t, blend);
+                // the heap's tallest (towers reach ~1.9x the hex's heap), bodies stacked on top
+                float top = (MireHeap.HexHeap(mass, pile, f.Fuse, f.Cap) * 1.9f + 3f) * M;
+                var centre = new Vector3(x, groundY[t] + top * .5f, -mz);
+                if (!GeometryUtility.TestPlanesAABB(planes, new Bounds(centre, new Vector3(1.9f, .2f + top, 1.9f)))) continue;
                 float eyeDist = Vector3.Distance(eye, centre), dist = Mathf.Max(.01f, eyeDist - .6f);
                 float px = orthoPx > 0 ? M * orthoPx : M * pixK / dist;
                 // legibility: a body is drawn at least ~14 px long (up to 3.5x its size); below ~1.6 px even so, the slick shows it
                 float grow = Mathf.Clamp(14f / Mathf.Max(.01f, px * 1.4f), 1f, 3.5f);
                 if (px * grow * 1.4f < 1.6f) continue;
+                // grown bodies cover more of the heap each: fewer of them (the same slots, so a body stays the same body)
+                int cur = curN[t], prev = slumping ? prevN[t] : curN[t];
+                if (mass >= f.Fuse)
+                {
+                    float k = Mathf.Clamp(1.7f / grow, .35f, 1f);
+                    draw = Mathf.CeilToInt(draw * k); cur = Mathf.CeilToInt(cur * k); prev = Mathf.CeilToInt(prev * k);
+                }
                 var w = new TileWork
                 {
                     Tile = t, X = x, Z = mz, Gy = groundY[t], Gx = groundGx[t], Gz = groundGz[t],
-                    Cur = curN[t], Prev = slumping ? prevN[t] : curN[t], Draw = draw, ChangeAt = changeAt[t],
-                    Mass = f.Mass(t, blend), Pile = pile, Dir = f.Dir(t), Flags = (f.Burning(t) ? 1 : 0) | (f.Climbing(t) ? 2 : 0) | (f.Trench(t) ? 4 : 0) | (f.Scorched(t) ? 8 : 0),
+                    Cur = cur, Prev = prev, Draw = draw, ChangeAt = changeAt[t],
+                    Mass = mass, Pile = pile, Dir = f.Dir(t), Flags = (f.Burning(t) ? 1 : 0) | (f.Climbing(t) ? 2 : 0) | (f.Trench(t) ? 4 : 0) | (f.Scorched(t) ? 8 : 0),
                     Grow = grow, Lift = Mathf.Min(.12f, .004f + eyeDist * .0009f),   // the slick's depth bias (MireSlick SlickPull)
+                    Top = top,
                 };
                 pxOf[workCount] = px * grow;
                 work[workCount++] = w;
@@ -262,8 +316,12 @@ namespace SE.Runtime.Horde
             Assign(28f, 7f);
 
             // ---- the bodies (Burst, all cores), then the thrown ones on top
-            var job = new BodyJob { Work = work, Out0 = outs[0], Out1 = outs[1], Out2 = outs[2], Time = time, Fuse = f.Fuse, Cap = f.Cap };
-            job.Schedule(workCount, 8).Complete();
+            var job = new BodyJob
+            {
+                Work = work, Out0 = outs[0], Out1 = outs[1], Out2 = outs[2], Time = time, Fuse = f.Fuse, Cap = f.Cap,
+                Tiles = Heap.Tiles, W = Heap.W, H = Heap.H, Wrap = Heap.Wrap,
+            };
+            job.Schedule(workCount, 4).Complete();
             int c0 = Drawn0, c1 = Drawn1, c2 = DrawnImpostor;
             var lo = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
             for (int l = 0; l < 3; l++) { los[l] = lo; his[l] = -lo; }
@@ -272,10 +330,11 @@ namespace SE.Runtime.Horde
                 var w = work[i];
                 if (w.Lod < 0) continue;
                 var a = new Vector3(w.X - 1f, w.Gy - .2f, -w.Z - 1f);
-                var b = new Vector3(w.X + 1f, w.Gy + .3f + w.Pile * M + w.Grow * 1.2f * M + w.Lift, -w.Z + 1f);
+                var b = new Vector3(w.X + 1f, w.Gy + .3f + w.Top + w.Grow * 1.2f * M + w.Lift, -w.Z + 1f);
                 los[w.Lod] = Vector3.Min(los[w.Lod], a); his[w.Lod] = Vector3.Max(his[w.Lod], b);
             }
             Thrown = Fly(f, world, eye, pixK, orthoPx, time, dt, ref c0, ref c1, ref c2, los, his);
+            Cling(eye, pixK, orthoPx, ref c0, ref c1, ref c2, los, his);
             batches[0].UploadRange(outs[0], 0, c0, los[0], his[0]);
             batches[1].UploadRange(outs[1], 0, c1, los[1], his[1]);
             batches[2].UploadRange(outs[2], 0, c2, los[2], his[2]);
@@ -356,21 +415,24 @@ namespace SE.Runtime.Horde
                 var b = flyers[i];
                 b.V.y -= g * dt;
                 b.P += b.V * dt;
-                float ground = world.GroundHeight(b.P.x, -b.P.z);
-                if (b.P.y < ground && b.V.y < 0) continue;    // landed: back in the mass
+                // landed: back in the mass (on the heap's top where there is one)
+                float ground = world.GroundHeight(b.P.x, -b.P.z) + HeapTop(b.P.x, -b.P.z, time);
+                if (b.P.y < ground && b.V.y < 0) continue;
                 if (time - b.Start > 4f) continue;
                 flyers[keep++] = b;
                 float dist = Mathf.Max(.01f, Vector3.Distance(eye, b.P));
                 float px = orthoPx > 0 ? M * orthoPx : M * pixK / dist;
+                float grow = Mathf.Clamp(14f / Mathf.Max(.01f, px * 1.4f), 1f, 3.5f);
+                px *= grow;
                 if (px < .9f) continue;
                 int lod = px >= 28f && c0 < outs[0].Length ? 0 : px >= 7f && c1 < outs[1].Length ? 1 : 2;
                 if (lod == 2 && c2 >= outs[2].Length) continue;
                 var inst = new HordeInstance
                 {
-                    PosYaw = new float4(b.P - new float3(0, .6f * M, 0), b.Yaw),
-                    Motion = new float4(M, 5, b.Start, b.Seed),
-                    Events = new float4(1, 1.4f, 0, 0),
-                    Extra = new float4(b.Spin, b.Start, 0, 0),
+                    PosYaw = new float4(b.P - new float3(0, .6f * M * grow, 0), b.Yaw),
+                    Motion = new float4(M * grow, 5, b.Start, b.Seed),
+                    Events = new float4(1.6f, 1.4f, 0, 0),
+                    Extra = new float4(b.Spin, b.Start, 1f, 0),
                 };
                 if (lod == 0) outs[0][c0++] = inst; else if (lod == 1) outs[1][c1++] = inst; else outs[2][c2++] = inst;
                 var p = (Vector3)b.P;
@@ -378,6 +440,35 @@ namespace SE.Runtime.Horde
             }
             flyerCount = keep;
             return keep;
+        }
+
+        /// <summary>The bodies other systems placed this frame (AddClinger): each at its level by on-screen size, grown like the rest.</summary>
+        void Cling(Vector3 eye, float pixK, float orthoPx, ref int c0, ref int c1, ref int c2, Vector3[] los, Vector3[] his)
+        {
+            for (int i = 0; i < clingerCount; i++)
+            {
+                var b = clingers[i];
+                float dist = Mathf.Max(.01f, Vector3.Distance(eye, b.P));
+                float px = (orthoPx > 0 ? orthoPx : pixK / dist) * b.Scale;
+                float grow = Mathf.Clamp(14f / Mathf.Max(.01f, px * 1.4f), 1f, 2.5f);
+                px *= grow;
+                if (px < 1.2f) continue;
+                int lod = px >= 28f && c0 < outs[0].Length ? 0 : px >= 7f && c1 < outs[1].Length ? 1 : 2;
+                if (lod == 2 && c2 >= outs[2].Length) continue;
+                float s = b.Scale * grow;
+                var inst = new HordeInstance
+                {
+                    PosYaw = new float4(b.P, b.Yaw),
+                    Motion = new float4(s, b.Clip, b.Start, b.Seed),
+                    Events = new float4(b.Rate, 1.1f, b.Pitch, b.Roll),
+                    Extra = new float4(0, 0, b.Agit, 0),
+                };
+                if (lod == 0) outs[0][c0++] = inst; else if (lod == 1) outs[1][c1++] = inst; else outs[2][c2++] = inst;
+                var p = (Vector3)b.P;
+                float r = s * 1.6f;
+                los[lod] = Vector3.Min(los[lod], p - Vector3.one * r); his[lod] = Vector3.Max(his[lod], p + Vector3.one * r);
+            }
+            clingerCount = 0;
         }
 
         public void Draw()
@@ -396,6 +487,7 @@ namespace SE.Runtime.Horde
             }
             for (int l = 0; l < 2; l++) if (vats[l] != null) UnityEngine.Object.Destroy(vats[l]);
             if (work.IsCreated) work.Dispose();
+            Heap.Dispose();
             ok = false;
         }
 
@@ -403,7 +495,7 @@ namespace SE.Runtime.Horde
         struct TileWork
         {
             public int Tile, Cur, Prev, Draw, Dir, Flags, Lod, Offset;
-            public float X, Z, Gy, Gx, Gz, ChangeAt, Mass, Pile, Grow, Lift;
+            public float X, Z, Gy, Gx, Gz, ChangeAt, Mass, Pile, Grow, Lift, Top;
         }
 
         [BurstCompile]
@@ -411,6 +503,9 @@ namespace SE.Runtime.Horde
         {
             [ReadOnly] public NativeArray<TileWork> Work;
             [NativeDisableParallelForRestriction] public NativeArray<HordeInstance> Out0, Out1, Out2;
+            [ReadOnly] public NativeArray<float4> Tiles;    // MireHeap.Tiles
+            public int W, H;
+            public bool Wrap;
             public float Time, Fuse, Cap;
 
             static uint Hash(uint v)
@@ -436,6 +531,9 @@ namespace SE.Runtime.Horde
                 }
             }
 
+            /// <summary>The heap's top at a map point (world units above the ground).</summary>
+            float Top(float2 m) => MireHeap.Surface(Tiles, W, H, Wrap, Fuse, Cap, m, Time, out _) * (1f / 25f);
+
             public void Execute(int i)
             {
                 var w = Work[i];
@@ -443,37 +541,47 @@ namespace SE.Runtime.Horde
                 bool thick = w.Mass >= Fuse, burning = (w.Flags & 1) != 0, scorched = (w.Flags & 8) != 0, climbing = (w.Flags & 2) != 0 || w.Pile > 1.5f;
                 float2 dir = DirVec(w.Dir);
                 bool flowing = w.Dir < 6;
-                float slick = thick ? .35f + .65f * math.saturate(w.Mass / math.max(1f, Cap)) + w.Pile : 0f;   // metres (SE/MireSlick)
+                bool heap = (thick || climbing) && !burning;
+                // agitation: frantic everywhere, more so the denser the hex (2026-12-20: "they look very relaxed")
+                float dens = math.saturate(w.Mass / math.max(1f, Cap * 2f));
+                float agit = heap ? math.saturate(.5f + dens * .9f) : .35f;
+                // layers of bodies stacked on the heap: more where it is dense
+                float layers = heap ? 1f + dens * 3f + math.min(2f, w.Pile * .25f) : 1f;
                 for (int s = 0; s < w.Draw; s++)
                 {
-                    uint id = (uint)w.Tile * 64u + (uint)s;
-                    float r1 = R(id, 1), r2 = R(id, 2), r3 = R(id, 3), r4 = R(id, 4), r5 = R(id, 5), r6 = R(id, 6), r7 = R(id, 7);
-                    float ang = r1 * 6.2832f, rad = math.sqrt(r2) * .82f;
+                    uint id = (uint)w.Tile * 256u + (uint)s;
+                    float r1 = R(id, 1), r2 = R(id, 2), r3 = R(id, 3), r4 = R(id, 4), r5 = R(id, 5), r6 = R(id, 6), r7 = R(id, 7), r8 = R(id, 8), r9 = R(id, 9);
+                    float ang = r1 * 6.2832f, rad = math.sqrt(r2) * (heap ? .95f : .82f);
                     float ox = math.cos(ang) * rad, oz = math.sin(ang) * rad;
-                    float yaw, edge = 0f, rate = 1f;
-                    int clip = thick ? 1 : 0;
-                    float start = 0f, pitch = 0f, roll = 0f;
+                    float yaw, edge = 0f, rate;
+                    int clip = 0;
+                    float start = 0f, pitch = 0f, roll = 0f, scaleK = 1f;
+                    // jerks: the heading snaps a few times a second, the body shoves sideways
+                    uint tick = (uint)(int)math.floor(Time * (5f + 6f * r9) + r4 * 7f);
+                    float jerk = (Hash(id * 977u + tick) * (1f / 4294967296f) - .5f);
                     if (flowing)
                     {
-                        // stream along the flow, wrapping within the hex: at the ends a body dives under (thick) or fades
-                        float v = (thick ? .1f : .26f) * (.75f + .5f * r3) * (burning ? 1.6f : 1f);
+                        // stream along the flow, wrapping within the hex: at the ends a body dives under (heap) or fades
+                        float v = (heap ? .07f : .34f) * (.75f + .5f * r3) * (burning ? 1.6f : 1f);
                         float along = ox * dir.x + oz * dir.y;
                         float moved = (along + .85f + Time * v + r4 * 1.7f) % 1.7f - .85f;
                         ox += dir.x * (moved - along); oz += dir.y * (moved - along);
                         edge = math.saturate((math.abs(moved) - .6f) / .25f);
                         // Unity yaw of a map direction (dx, dz) is atan2(dx, -dz)
-                        yaw = math.atan2(dir.x, -dir.y) + (r5 - .5f) * .6f;
-                        rate = thick ? .8f + .3f * r6 : 1f + .35f * r6;
+                        yaw = math.atan2(dir.x, -dir.y) + (r5 - .5f) * .8f;
+                        rate = 1.5f + .6f * r6;
                     }
                     else
                     {
-                        // holding: milling about, turning slowly
-                        float a = Time * (.15f + .2f * r5) + r6 * 6.2832f;
-                        ox += math.cos(a) * .06f; oz += math.sin(a) * .06f;
-                        yaw = r5 * 6.2832f + math.sin(Time * .4f + r7 * 6.2832f) * 1.2f;
-                        rate = .45f + .3f * r6;
+                        // holding: scrabbling about, turning sharply
+                        float a = Time * (.6f + .8f * r5) + r6 * 6.2832f;
+                        ox += math.cos(a) * .08f; oz += math.sin(a) * .08f;
+                        yaw = r5 * 6.2832f + math.sin(Time * 1.3f + r7 * 6.2832f) * 1.6f;
+                        rate = 1.3f + .6f * r6;
                     }
-                    if (burning) { yaw += math.sin(Time * 3f + r7 * 9f) * .9f; clip = 0; rate *= 1.5f; }
+                    yaw += jerk * (.5f + 1.1f * agit);
+                    ox += jerk * .03f * agit; oz -= jerk * .03f * agit;
+                    if (burning) { yaw += math.sin(Time * 5f + r7 * 9f) * .9f; clip = 0; rate *= 1.5f; }
                     else if (scorched)
                     {
                         // 2026-12-19: at a fire line the front recoils: bodies flinch back from the flames (against the flow) in
@@ -484,34 +592,87 @@ namespace SE.Runtime.Horde
                     }
                     float ground = w.Gy + w.Gx * ox + w.Gz * oz;
                     float y = ground;
-                    float scale = (1f / 25f) * (.88f + .24f * r7) * w.Grow;
-                    if (climbing)
+                    float scale = (1f / 25f) * (.85f + .3f * r7) * w.Grow;
+                    if (heap)
                     {
-                        // scattered up the pile, hauling themselves higher
-                        clip = 2; rate = .9f + .3f * r6;
-                        y = ground + w.Pile * r3 * (1f / 25f) + w.Lift * .5f;
+                        // on the heap (MireHeap: the surface the slick draws), its slope from two more samples
+                        float2 m = new float2(w.X + ox, w.Z + oz);
+                        const float e = .09f;
+                        float h0 = Top(m), hx = Top(m + new float2(e, 0f)), hz = Top(m + new float2(0f, e));
+                        float2 g = new float2(hx - h0, hz - h0) / e;               // rise per unit, map axes
+                        float gl = math.length(g);
+                        float2 up = gl > 1e-4f ? g / gl : new float2(math.cos(r5 * 6.2832f), math.sin(r5 * 6.2832f));
+                        float role = r8;
+                        float bodyH = .55f * scale;                                // a body's height, world units
+                        int layer = (int)math.floor(r3 * layers);
+                        if (role < .5f)
+                        {
+                            // climbers: up the slope, hauling over each other, sinking back in as the heap churns
+                            float u = math.frac(Time * (.22f + .25f * r6) * (.7f + agit) + r4);
+                            float2 o = up * (u - .5f) * .3f;
+                            ox += o.x; oz += o.y;
+                            scaleK = math.saturate(math.min(u, 1f - u) * 7f);
+                            yaw = math.atan2(up.x, -up.y) + (r5 - .5f) * .9f + jerk * .6f;
+                            clip = 2; rate = 1.9f + 1.4f * agit + .5f * r6;
+                        }
+                        else if (role < .72f)
+                        {
+                            // spilling: tumbling down the side, legs flailing (the thrown clip, restarted each slide)
+                            float per = 1.1f + .8f * r6;
+                            float ph = Time / per + r4;
+                            float u = math.frac(ph);
+                            float2 o = -up * (u - .3f) * (.25f + gl * .6f);
+                            ox += o.x; oz += o.y;
+                            scaleK = math.saturate(math.min(u * 6f, (1f - u) * 5f));
+                            yaw = math.atan2(-up.x, up.y) + (r5 - .5f) * 2.4f;
+                            clip = 5; start = Time - u * per; rate = 1.4f + .6f * r6;
+                            roll = (r7 - .5f) * 3.2f + math.sin(Time * 9f + r4 * 9f) * .6f;
+                            layer = math.max(layer, 1);
+                        }
+                        else if (role < .86f)
+                        {
+                            // on their backs and sides, writhing, legs in the air (on top of the others)
+                            roll = (r7 < .5f ? 1f : -1f) * (1.6f + 1.4f * r6) + math.sin(Time * (7f + 6f * r9) + r4 * 6.2832f) * .5f;
+                            clip = 0; rate = 2.6f + 1.5f * agit;
+                            yaw += Time * (r5 - .5f) * 2f;
+                            layer = (int)math.floor(layers);
+                        }
+                        else
+                        {
+                            // shoving through: heading anywhere, fast
+                            clip = 0; rate = 2.2f + 1.4f * agit + .5f * r6;
+                        }
+                        // the heap under it at its (moved) point
+                        m = new float2(w.X + ox, w.Z + oz);
+                        float top = Top(m);
+                        // pitch / roll from the slope along / across its heading (map forward of a Unity yaw: (sin, -cos))
+                        float2 fwd = new float2(math.sin(yaw), -math.cos(yaw)), right = new float2(math.cos(yaw), math.sin(yaw));
+                        pitch += math.atan(math.dot(g, fwd)) + jerk * .35f * agit;
+                        roll += math.atan(math.dot(g, right));
+                        // stacked: each layer half a body over the one below (the heap's top is the mass's envelope)
+                        y = ground + top - bodyH * .35f + layer * bodyH * .55f * (.8f + .4f * r9) + w.Lift;
+                        // a hop now and then (scrambling over a neighbour)
+                        y += math.max(0f, math.sin(Time * (6f + 5f * r6) + r4 * 6.2832f) - .6f) * bodyH * .9f * agit;
+                        scale *= scaleK;
                     }
-                    else if (thick)
+                    else
                     {
-                        // backs out of the slick (and over its depth bias); diving at the ends
-                        float sub = (.2f + .2f * r3) * w.Grow + edge * .9f * w.Grow;
-                        y = ground + (slick - sub) * (1f / 25f) + w.Lift;
-                        roll = math.sin(Time * 1.3f + r4 * 6.2832f) * .1f;
+                        rate *= 1f + .3f * agit;
+                        scale *= 1f - edge;
                     }
-                    else scale *= 1f - edge;
-                    // rising out of the slick (a slot that was not there) or slumping into it (a slot no longer there)
-                    if (s >= w.Cur) { clip = 4; start = w.ChangeAt + r4 * .15f; rate = 1f; }
-                    else if (s >= w.Prev) { clip = 3; start = w.ChangeAt + r4 * .3f; rate = 1f; }
+                    // rising out of the mass (a slot that was not there) or slumping into it (a slot no longer there)
+                    if (s >= w.Cur) { clip = 4; start = w.ChangeAt + r4 * .15f; rate = 1.4f; }
+                    else if (s >= w.Prev) { clip = 3; start = w.ChangeAt + r4 * .3f; rate = 1.4f; }
                     if (scale < .002f) scale = 0f;
                     var inst = new HordeInstance
                     {
                         PosYaw = new float4(w.X + ox, y, -(w.Z + oz), yaw),
                         Motion = new float4(scale, clip, start, r6 * 10f),
                         Events = new float4(rate, burning ? 1.8f : scorched ? 1.4f : .9f + .3f * r2, pitch, roll),
-                        Extra = float4.zero,
+                        Extra = new float4(0f, 0f, agit, 0f),   // z: the shudder (SE/MireCreature)
                     };
-                    int o = w.Offset + s;
-                    if (w.Lod == 0) Out0[o] = inst; else if (w.Lod == 1) Out1[o] = inst; else Out2[o] = inst;
+                    int o2 = w.Offset + s;
+                    if (w.Lod == 0) Out0[o2] = inst; else if (w.Lod == 1) Out1[o2] = inst; else Out2[o2] = inst;
                 }
             }
         }

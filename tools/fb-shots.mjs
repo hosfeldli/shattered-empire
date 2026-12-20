@@ -4,7 +4,7 @@
 //
 // Usage: node tools/fb-shots.mjs --player=D:/path/ShatteredEmpires.exe --out=D:/path/shots [--only=jet,warthog]
 //          [--port=8095] [--width=1920] [--height=1080] [--quality=high] [--seed=3]
-// Groups for --only: base, flamer, himars, warthog, jet, wildfire, rivers, strategic, burnt (default: all; a full run
+// Groups for --only: base, flamer, himars, warthog, jet, wildfire, rivers, strategic, burnt, mirevol (default: all; a full run
 // takes about 8 minutes, most of it waiting for burnt ground to smoulder and cool).
 // Example (re-capture the Fighter Jet after a model change):
 //   node tools/fb-shots.mjs --player=D:/Projects/se_scratch/fb/player_visfix/ShatteredEmpires.exe --out=D:/Projects/se_scratch/shots/visfix --only=jet
