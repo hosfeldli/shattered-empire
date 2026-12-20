@@ -234,7 +234,9 @@ function deathVariant(d, profile, weapon, blast, damage, maxHp, ar) {
   return blast > 0 ? DV.BLAST : DV.BURN;
 }
 
-function projectile(game, shooter, target, weapon, damage, radius = null) {
+// delay (airhimars): the round leaves the launcher that many seconds after this tick (a HIMARS ripple); the launch event
+// carries it (dl) and the round lands as much later
+function projectile(game, shooter, target, weapon, damage, radius = null, delay = 0) {
   const w = WEAPONS[weapon], index = VID[weapon];
   const flight = (w?.flight || .7) + Math.min(.65, distance(shooter, target) * .04);
   const id = game.id_();
@@ -247,11 +249,11 @@ function projectile(game, shooter, target, weapon, damage, radius = null) {
   game.projectiles.set(id, {
     id, owner: shooter.owner, shooter: shooter.id, from: shooter.tile, ax: shooter.x, az: shooter.z, to: t,
     ...point, weapon, damage, radius: radius ?? (w.blast ? w.blast * .92 : 0),
-    arrive: game.time + flight, target: target.id || 0, air: !!unitOf(target)?.air || !!w?.airburst,
+    arrive: game.time + delay + flight, target: target.id || 0, air: !!unitOf(target)?.air || !!w?.airburst,
   });
   emit(game, { k: 'launch', a: shooter.tile, b: t, s: shooter.id, t: target.id, w: index, f: flight,
-    ax: shooter.x, az: shooter.z, bx: point.x, bz: point.z, ab: w?.airburst ? 1 : undefined });
-  if (MISSILE_DEFENSE.tactical.has(weapon)) armIntercept(game, game.projectiles.get(id), game.time);
+    ax: shooter.x, az: shooter.z, bx: point.x, bz: point.z, ab: w?.airburst ? 1 : undefined, dl: delay > 0 ? Math.round(delay * 100) / 100 : undefined });
+  if (MISSILE_DEFENSE.tactical.has(weapon)) armIntercept(game, game.projectiles.get(id), game.time + delay);
 }
 
 // ---- Missile defense (§44, W3 2026-11-17) ----
@@ -560,7 +562,9 @@ function fire(game, actor, def, target) {
   if (w.mode === 'projectile') {
     const radius = blastRadius(actor, def.weapon, actor.isUnit ? def.blast ?? null : null);
     projectile(game, actor, target, def.weapon, damage, radius);
-    for (let k = salvoExtra(actor); k > 0; k--) projectile(game, actor, target, def.weapon, damage, radius);   // extra salvo / munitions
+    // extra salvo / munitions (airhimars: a HIMARS ripples them out of the pod w.ripple apart)
+    const extra = salvoExtra(actor);
+    for (let k = 1; k <= extra; k++) projectile(game, actor, target, def.weapon, damage, radius, (w.ripple || 0) * k);
     // R31: a one-way drone's charge goes off where it dives in, and the drone with it (droneSwarm.js)
     if (def.kamikaze && actor.isUnit) { game.units.delete(actor.id); return; }
   }

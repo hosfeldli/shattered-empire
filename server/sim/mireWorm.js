@@ -59,7 +59,9 @@ export const WORM = {
   // 2026-12-19 (the Mire's anti-air): an aircraft the leaping body passes through or near, or one flying low over the
   // impact or the eruption, is swatted out of the air (once a leap): r / alt the reach round the body (horizontal /
   // vertical, world units), low the altitude under which the impact and the eruption reach it
-  swat: { dmg: 110, r: 1, alt: 1.1, low: 1.1 },
+  // airhimars (2026-12-20): low 1.1 -> 1.4 and alt 1.1 -> 1.3 with the raised flight heights (helicopters fire at .95 and
+  // cruise at 1.65, drones 1.2 / 1.95), so it still reaches aircraft that come down low and not those cruising
+  swat: { dmg: 110, r: 1, alt: 1.3, low: 1.4 },
 };
 
 const PH = { gather: 0, arc: 1, under: 2 };

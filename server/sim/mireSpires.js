@@ -40,11 +40,12 @@ export const SPIRE = {
   cd: 3.6,            // seconds between globs (~6 dps a spire: punishes loitering, never deletes an air force)
   range: 5,           // world units, horizontal (~3 hexes; an AA battery reaches 5.5)
   minAlt: .1,         // aircraft on the ground (altitude ~.045) are the slick's, not the spire's
-  maxAlt: 1.7,        // helicopters (.8-1.25), drones (1-1.5), the Warthog on its run (.52); bombers (2.6+) fly above
+  maxAlt: 2.2,        // helicopters (.95-1.65), drones (1.2-1.95), the Warthog on its run (.52), a jet chasing low aircraft or
+                      // strafing; cruising Warthogs (2.8), jets (3.4) and bombers (3.3+) fly above (airhimars 2026-12-20: was 1.7)
   flight: 1,          // glob flight time: flight + distance x flightPerUnit seconds
   flightPerUnit: .13,
   hitR: .8,           // the aircraft must be within this of the glob's aim point when it arrives (horizontal)
-  hitAlt: 1,          // and within this of its altitude
+  hitAlt: 1.2,        // and within this of its altitude (airhimars: was 1, scaled with the raised flight heights)
   perAir: .5,         // spires allowed per fielded aircraft (rounded up)
   max: 10,
   dense: 150,         // creatures a hex must hold to grow a spire (MIRE.fuse 40: the slick; cap 240 a layer)

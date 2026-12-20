@@ -50,6 +50,7 @@ namespace SE.Runtime.Military
                 case Kind.SpGun: rate = .4f; accel = 1.1f; break;                          // a howitzer's mount
                 case Kind.Ifv: rate = 1.15f; accel = 4f; break;                            // ~65 deg/s autocannon turret
                 case Kind.AirDefense: rate = 1.4f; accel = 5f; break;
+                case Kind.Launcher: rate = .7f; accel = 1.4f; break;                       // airhimars: the pod turntable (server POD .7)
                 case Kind.ArmoredCar: case Kind.Technical: rate = 2.2f; accel = 9f; break;                      // a pintle mount swung by hand
                 default: rate = 3.5f; accel = 30f; break;                                  // bodies: recoil direction only
             }

@@ -352,7 +352,7 @@ export class ActionGame extends Game {
       yaw: Math.atan2(dxBetween(from.x, point.x), point.z - from.z), vx: 0, vz: 0, speed: 0,
       hp, maxHp: hp, radius: d.radius, mode: 'guard', goal: null, path: [], orders: [], lastCombat: -999,
       readyAt: 0, abilityReady: 0, abilityUntil: 0, blocked: 0, target: 0, kills: 0,
-      altitude: d.air ? from.type === 'airfield' || from.type === 'advanced_lab' ? .06 : d.alt === 'high' ? 2 : .8 : 0,
+      altitude: d.air ? from.type === 'airfield' || from.type === 'advanced_lab' ? .06 : d.alt === 'high' ? 2.6 : 1.05 : 0,   // airhimars: aloft spawns 2 / .8 -> 2.6 / 1.05
       airBase: d.air && from.type ? from.id : 0, grounded: false, formation: 0 });
     this.units.set(u.id, u);
     if (!d.air) this.movers.add(u);

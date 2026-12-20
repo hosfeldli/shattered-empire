@@ -20,6 +20,9 @@ namespace SE.Runtime.Effects
             public float KillAt, TrailDistance;
             // 2026-11-19: an indirect-fire round drawn as a dark shell body instead of a tracer (1 mortar bomb, 2 howitzer shell)
             public byte Shell;
+            // airhimars: a HIMARS rocket (EffectsRenderer.Himars.cs): the pod's tube axis it leaves along (map space)
+            public bool Himars;
+            public float3 Dir;
         }
         readonly Flight[] flights = new Flight[512];
         int flightCount;
@@ -30,7 +33,10 @@ namespace SE.Runtime.Effects
         readonly float[] flashLife = new float[8];
         GameObject lightRoot;
 
-        void FlashLight(float3 point, float scale)
+        void FlashLight(float3 point, float scale) => FlashLight(point + new float3(0, .15f, 0), 1.6f + scale * 2.2f, .8f + scale * 1.4f, .16f);   // battle feel: a little wider than before (.65 + 1.3); 1 + 2 washed a whole town orange
+
+        /// <summary>A pooled point light at <paramref name="at"/> (map space) for <paramref name="life"/> seconds.</summary>
+        void FlashLight(float3 at, float intensity, float range, float life)
         {
             if (Intensity < .7f) return;
             if (lightRoot == null)
@@ -45,10 +51,10 @@ namespace SE.Runtime.Effects
             }
             int slot = 0;
             for (int i = 1; i < flashLights.Length; i++) if (flashLife[i] < flashLife[slot]) slot = i;
-            flashLights[slot].transform.position = MapSpace.W(point + new float3(0, .15f, 0));
-            flashLights[slot].intensity = 1.6f + scale * 2.2f;
-            flashLights[slot].range = .8f + scale * 1.4f;   // battle feel: a little wider than before (.65 + 1.3); 1 + 2 washed a whole town orange
-            flashLights[slot].enabled = true; flashLife[slot] = .16f;
+            flashLights[slot].transform.position = MapSpace.W(at);
+            flashLights[slot].intensity = intensity;
+            flashLights[slot].range = range;
+            flashLights[slot].enabled = true; flashLife[slot] = life;
         }
 
         public void EngineTrail(float3 point, float3 velocity, bool damaged, bool dusty)
@@ -63,7 +69,9 @@ namespace SE.Runtime.Effects
         }
 
         /// <param name="emplacement">fired by a structure (the Artillery Emplacement): a heavier shell (EffectsRenderer.Shells.cs)</param>
-        public void Projectile(float3 from, float3 to, string weapon, float duration, bool emplacement = false)
+        /// <param name="launchAxis">airhimars: the tube axis a HIMARS rocket leaves along (map space; zero: toward the target at 45 degrees)</param>
+        /// <param name="delay">airhimars: seconds before the round leaves (a HIMARS ripple); it still lands at the end of its duration after that</param>
+        public void Projectile(float3 from, float3 to, string weapon, float duration, bool emplacement = false, float3 launchAxis = default, float delay = 0f)
         {
             if (flightCount >= flights.Length) return;
             bool strategic = weapon == "warhead" && duration > 3;
@@ -83,8 +91,11 @@ namespace SE.Runtime.Effects
                 Warhead = weapon == "warhead",
                 Missile = missile, KillAt = -1,
                 Shell = (byte)(weapon == "mortar" ? 1 : weapon == "howitzer" ? (emplacement ? 3 : 2) : 0),
+                Himars = himars, Dir = himars ? (math.lengthsq(launchAxis) > 1e-6f ? math.normalize(launchAxis) : DefaultLaunchAxis(from, to)) : default,
+                Age = himars ? -math.max(0f, delay) : 0f,
             };
-            if (strategic || missile) MissileLaunch(from, to, strategic ? 1f : himars ? .85f : .6f, strategic);
+            if (himars) { if (delay <= 0f) HimarsLaunch(from, flights[flightCount - 1].Dir); }
+            else if (strategic || missile) MissileLaunch(from, to, strategic ? 1f : .6f, strategic);
         }
 
         void UpdateFlights(float dt)
@@ -97,6 +108,13 @@ namespace SE.Runtime.Effects
             for (int i = 0; i < flightCount; i++)
             {
                 ref var f = ref flights[i];
+                if (f.Age < 0f)
+                {
+                    // airhimars: a rippled rocket still waiting in its tube; it leaves when its delay is up
+                    f.Age += dt;
+                    if (f.Age >= 0f) { HimarsLaunch(f.From, f.Dir); f.Age = 0f; }
+                    continue;
+                }
                 f.Age += dt;
                 // shot down (EffectsRenderer.Missiles): the interceptor reaches it now
                 if (f.KillAt >= 0 && f.Age >= f.KillAt) { InterceptBurst(f.Last, f.Strategic); flights[i--] = flights[--flightCount]; continue; }
@@ -111,6 +129,12 @@ namespace SE.Runtime.Effects
                 if (f.Strategic && !f.Interceptor) p = ClampStrategic(f, t, p);   // R18: never under the terrain along the arc
                 var step = p - f.Last;
                 var heading = math.normalizesafe(step, new float3(0, 0, 1));
+                if (f.Himars)
+                {
+                    HimarsTravel(ref f, p, heading, math.length(step));
+                    f.Last = p;
+                    continue;
+                }
                 if (f.Missile || f.Strategic || f.Interceptor)
                 {
                     // guided missiles (effects pass): the body, a hot motor and a lingering, drifting smoke trail

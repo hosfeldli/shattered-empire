@@ -192,7 +192,8 @@ namespace SE.Core.Protocol
     {
         public string Kind, Outcome, UnitType, Resource;
         public int Seq, From, To, Shooter, Target, Weapon, Damage, Owner, Amount;
-        public float Flight, Radius;
+        /// <summary>Delay: a launch that leaves this many seconds after the event (airhimars: a HIMARS ripple, server "dl").</summary>
+        public float Flight, Radius, Delay;
         public bool Airburst;
         /// <summary>'flak' events: burst altitude above ground (y) and puff offsets [dx,dy,dz,...] from the burst centre (p).</summary>
         public float Altitude;

@@ -39,6 +39,7 @@ namespace SE.Runtime.Effects
                 float h = u * u * (3 - 2 * u);
                 return math.lerp(f.From + Up * .9f * (1f - u), f.To, h) + Up * (4 * f.Arc * u * (1 - u));
             }
+            if (f.Himars) return HimarsPosition(f, t);   // airhimars: out along the tube, then over onto the target
             if (f.Missile)
             {
                 // climb out fast, apex at ~40% of the flight, a long dive onto the target
@@ -160,7 +161,7 @@ namespace SE.Runtime.Effects
             for (int i = 0; i < flightCount; i++)
             {
                 ref var f = ref flights[i];
-                if (f.Interceptor || f.KillAt >= 0 || (strategic ? !f.Strategic : !f.Missile)) continue;
+                if (f.Interceptor || f.KillAt >= 0 || f.Age < 0f || (strategic ? !f.Strategic : !f.Missile)) continue;
                 float dx = f.Last.x - point.x, dz = f.Last.z - point.z, d = dx * dx + dz * dz;
                 if (d < bestD) { bestD = d; best = i; }
             }

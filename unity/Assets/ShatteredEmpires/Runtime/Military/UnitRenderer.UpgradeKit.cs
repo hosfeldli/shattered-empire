@@ -426,9 +426,9 @@ namespace SE.Runtime.Military
         /// <summary>The missile battery's extra salvo: a row of launch tubes riding on top of its pod (raised with it).</summary>
         void ExtraTubes(float3 at, quaternion rot, float s, int slot, int tier, float b, bool close)
         {
-            LauncherPose(slot, out _, out float raise);
-            var podRot = math.mul(rot, quaternion.RotateX(-PodElevation * raise));
-            var hinge = at + math.rotate(rot, (close ? PodHinge : PodHingeLo) * s);
+            PodFrame(slot, !close, out var podHinge, out var pod);   // airhimars: traversed and elevated with the pod
+            var podRot = math.mul(rot, pod);
+            var hinge = at + math.rotate(rot, podHinge * s);
             float top = close ? .19f : .24f;
             int n = tier >= 3 ? 4 : 2;
             for (int i = 0; i < n; i++)

@@ -1195,13 +1195,17 @@ namespace SE.Runtime.App
                         if (!warheadLaunch && !Near(p, reach)) break;
                         if (warheadLaunch && session.Structures.Buildings.ContainsKey(e.Shooter)) { city?.SiloLaunched(e.Shooter); fx.SiloLaunchPrep(p);audioDirector?.Play("explosion_big", p, 1f, 20f, 4, rts.Distance); }
                         var target = EventPoint(e, false, .05f);
+                        var launchGround = p - new float3(0, .08f, 0);   // airhimars: the battery's ground point (the event point carries a .08 lift)
                         p = WeaponMuzzle(e.Shooter, p, target);
                         // R18: a strategic missile leaves from the top of the silo's shaft (it starts down inside it, under the
                         // doors); from an unknown silo, from just above the ground at the launch point, never from below it
                         if (warheadLaunch) p = city != null && city.TrySiloShaftTop(e.Shooter, out var shaft) ? shaft
                             : e.HasOrigin ? new float3(e.Origin.X, world.GroundHeight(e.Origin.X, e.Origin.Z) + .45f, e.Origin.Z) : p;
                         string weapon = ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon], "cannon");
-                        if (weapon == "himars") fbHimarsLaunch = Time.realtimeSinceStartup;   // visfix: -fb-shots frames its HIMARS shots on a launch
+                        if (weapon == "himars") { fbHimarsLaunch = Time.realtimeSinceStartup; fbHimarsShooter = e.Shooter; }   // visfix: -fb-shots frames its HIMARS shots on a launch
+                        // airhimars: a HIMARS rocket leaves the next tube of its pod along the pod's axis (UnitRenderer.Launcher.cs)
+                        float3 launchAxis = default;
+                        if (weapon == "himars" && units != null && units.TryLauncherTube(session.Units, e.Shooter, out var tube, out launchAxis)) p = launchGround + tube;
                         // R31: a one-way drone diving in: a short bright streak onto the target (its blast is the impact event)
                         if (weapon == "drone_charge") { fx.Tracer(p, target, true); audioDirector?.Play("launch", p, .5f, 3f, 1, rts.Distance); break; }
                         // R42: the autonomous tank's railgun: an instant blue beam, ion trail and shock ring (EffectsRenderer.Railgun.cs)
@@ -1232,9 +1236,9 @@ namespace SE.Runtime.App
                         // a tank's main gun (2026-11-20 tank pass): a big muzzle blast, cyan-white on the autonomous tank
                         else if (weapon == "cannon" && session.Units.TryGet(e.Shooter, out var gunner) && session.Units.Types.Name(gunner.TypeIndex).Contains("tank"))
                             fx.TankGunBlast(p, target - p, session.Units.Types.Name(gunner.TypeIndex) == "autonomous_tank", ((gunner.Flags >> 17) & 7) == 6);   // world: hull-down (posture 6) dust only at the crest
-                        fx.Projectile(e.Grenade ? p + new float3(0, .02f, 0) : p, target, weapon, e.Flight, emplacement);
+                        fx.Projectile(e.Grenade ? p + new float3(0, .02f, 0) : p, target, weapon, e.Flight, emplacement, launchAxis, e.Delay);
                         units.NoteShot(e.Shooter, e.Target, time, new Vector2(target.x, target.z));
-                        audioDirector?.Play(weapon == "cannon" || weapon == "howitzer" || weapon == "atgun" || weapon == "fortgun" ? "cannon" : "launch", p, 0.9f, 5f, 2, rts.Distance);
+                        audioDirector?.Play(weapon == "cannon" || weapon == "howitzer" || weapon == "atgun" || weapon == "fortgun" ? "cannon" : "launch", p, 0.9f, 5f, 2, rts.Distance, weapon == "himars" ? e.Delay : 0f);
                         // R29: mortars, field guns and SP guns throw a dust ring as they fire; their rounds whistle in over the
                         // last ~1.2 s of a long flight (AudioSynth.ShellWhistle), heard round the impact point
                         if (!emplacement && (weapon == "mortar" || weapon == "howitzer" || weapon == "atgun"))
