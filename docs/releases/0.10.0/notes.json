@@ -205,7 +205,13 @@
      "type": "bullets",
      "items": [
       "The flamethrower fires a pressurised arcing jet that billows into fireballs and dark smoke. It leaves burning splashes on its target and the ground, and keeps a small pilot flame at the nozzle.",
-      "Rivers meander in smooth, continuous curves at every zoom instead of running straight from hex to hex. Trees stay clear of the water on the bends."
+      "Rivers meander in smooth, continuous curves at every zoom instead of running straight from hex to hex. Trees stay clear of the water on the bends.",
+      "The Mire now heaps up where it is dense: low at its edges, it rises into mounds and towers of bodies several storeys high where the swarm is thickest, instead of lying as a flat slick.",
+      "Dense Mire is now a seething carpet of chitin bodies, stacked in layers that climb over each other, slide and tumble down the heaps and twitch and writhe faster where the crowd is thicker.",
+      "The Mire no longer looks liquid: dark matte shells over crusty crevices, lit only by ember eyes. The orange flecks, glowing line web and orange beetle look are gone.",
+      "The Worm is now a flowing mass of the swarm. Hundreds of creatures stream over it from tail to head and fall off as it leaps. Its mound boils with bodies and a ring of them seethes round its maw.",
+      "The Worm no longer splits into a stack of discs when it rises steeply.",
+      "Spore Spires are now the Mire's dark chitin with ember seams, instead of olive grey."
      ]
     }
    ]
