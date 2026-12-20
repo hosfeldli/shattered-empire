@@ -251,7 +251,7 @@ Shader "SE/Billboard"
                     half4 s0 = SAMPLE_TEXTURE2D(_SE_FlameAtlas, sampler_SE_FlameAtlas, (float2(fmod(f0, 8), floor(f0 / 8)) + uv) / 8);
                     half4 s1 = SAMPLE_TEXTURE2D(_SE_FlameAtlas, sampler_SE_FlameAtlas, (float2(fmod(f1, 8), floor(f1 / 8)) + uv) / 8);
                     half4 fs = lerp(s0, s1, (half)fb);
-                    float heat = saturate(fs.r * (.8 + i.shape.w * .22));
+                    float heat = saturate(fs.r * (1.05 + i.shape.w * .25));   // a2 shots: the bodies read dim and see-through
                     color = lerp(half3(.30, .025, .004), half3(.95, .26, .025), saturate(heat * 2.2));
                     color = lerp(color, half3(1, .58, .12), saturate(heat * 2.4 - .7));
                     color = lerp(color, half3(1, .9, .62), saturate(heat * 2.6 - 1.75));
@@ -259,7 +259,7 @@ Shader "SE/Billboard"
                     // the hot air: a faint halo only right around the tongue (never a glow disc on the ground)
                     half halo = fs.g * (1 - fs.a) * .22;
                     color = lerp(color, half3(1, .4, .08) * i.color.rgb, saturate(halo * 2));
-                    a = saturate(fs.a + halo) * i.color.a;
+                    a = saturate(fs.a * 1.45 + halo) * i.color.a;
                     if (_SE_SoftParticles > .5)
                     {
                         float2 suv = GetNormalizedScreenSpaceUV(i.positionCS);
