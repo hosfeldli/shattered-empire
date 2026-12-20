@@ -81,6 +81,13 @@ namespace SE.Runtime.Horde
             }
         }
 
+        /// <summary>
+        /// Distance covered per gait cycle, over the body scale, by kind (2026-12-14, user: "walking super fast and jolty").
+        /// Was .45 for every kind. Longer strides mean fewer, slower steps for the same ground speed; the big kinds lumber.
+        /// Order: crawler, husk, spitter, mauler, broodsac, colossus, hive, leaper, bloater, screamer, heart.
+        /// </summary>
+        internal static readonly float[] GaitStride = { .62f, .85f, .8f, 1.2f, 1.0f, 1.6f, 1f, .7f, 1.15f, .85f, 1f };
+
         /// <summary>How each kind moves (SE/HordeLit amplitudes, in model units and radians).</summary>
         static Material KindMaterial(Shader shader, int kind)
         {
@@ -88,16 +95,16 @@ namespace SE.Runtime.Horde
             //                       stride lift  bob   twitch jerk  rate  sac   rate breathe rate tremor sway  jaw   still
             float[][] table =
             {
-                new[] { .16f, .10f, .14f, .12f, 1.4f, 1.1f, 0f,   4f,  .025f, 2.6f, .02f,  .05f, .06f, 0f },   // crawler
-                new[] { .14f, .05f, .08f, .08f, .7f,  .5f,  .03f, 3f,  .02f,  2.2f, .035f, .04f, .03f, 0f },   // husk
-                new[] { .12f, .06f, .06f, .08f, .7f,  .5f,  .05f, 4f,  .025f, 2.6f, .015f, .03f, .05f, 0f },   // spitter
-                new[] { .10f, .05f, .08f, .06f, .5f,  .4f,  0f,   4f,  .025f, 2.2f, .02f,  .03f, .03f, 0f },   // mauler
-                new[] { .10f, .08f, .10f, .06f, .6f,  .5f,  .06f, 6f,  .05f,  2.6f, .02f,  .04f, .04f, 0f },   // broodsac
-                new[] { .08f, .04f, .05f, .04f, .35f, .3f,  .03f, 3f,  .02f,  1.6f, .02f,  .035f, .04f, 0f },  // colossus
+                new[] { .16f, .10f, .12f, .10f, 1.0f, .8f,  0f,   4f,  .025f, 2.6f, .02f,  .05f, .06f, 0f },   // crawler
+                new[] { .14f, .05f, .07f, .06f, .45f, .35f,  .03f, 3f,  .02f,  2.2f, .035f, .04f, .03f, 0f },   // husk
+                new[] { .12f, .06f, .05f, .06f, .45f, .35f,  .05f, 4f,  .025f, 2.6f, .015f, .03f, .05f, 0f },   // spitter
+                new[] { .12f, .05f, .06f, .04f, .25f, .25f,  0f,   4f,  .025f, 2.2f, .02f,  .03f, .03f, 0f },   // mauler
+                new[] { .10f, .07f, .08f, .04f, .35f, .35f,  .06f, 6f,  .05f,  2.6f, .02f,  .04f, .04f, 0f },   // broodsac
+                new[] { .10f, .04f, .04f, .02f, .15f, .18f,  .03f, 3f,  .02f,  1.6f, .02f,  .035f, .04f, 0f },  // colossus
                 new[] { 0f,   0f,   0f,   0f,   0f,   .5f,  .08f, 2.2f, .05f, 1.4f, 0f,    .04f, .05f, 1f },   // hive
                 new[] { .2f,  .12f, .1f,  .14f, 1.6f, 1.2f, 0f,   4f,  .02f,  2.8f, .03f,  .05f, .07f, 0f },   // leaper
-                new[] { .08f, .05f, .12f, .04f, .3f,  .3f,  .08f, 2.5f, .06f, 1.8f, .015f, .03f, .03f, 0f },   // bloater
-                new[] { .12f, .06f, .06f, .1f,  .9f,  .7f,  .04f, 5f,  .02f,  2.4f, .05f,  .06f, .09f, 0f },   // screamer
+                new[] { .08f, .05f, .10f, .03f, .15f, .2f,   .08f, 2.5f, .06f, 1.8f, .015f, .03f, .03f, 0f },   // bloater
+                new[] { .12f, .06f, .05f, .08f, .6f,  .5f,   .04f, 5f,  .02f,  2.4f, .05f,  .06f, .09f, 0f },   // screamer
                 new[] { 0f,   0f,   0f,   0f,   0f,   .4f,  .12f, 1.6f, .06f, 1.1f, 0f,    .05f, .04f, 1f },   // heart
             };
             var t = table[kind];
@@ -235,7 +242,7 @@ namespace SE.Runtime.Horde
                 }
                 float x = grid.NearX(sx, camX);
                 float mdx = grid.DxWrap(a.X, sx), mdz = sz - a.Z, moved = Mathf.Sqrt(mdx * mdx + mdz * mdz);
-                a.Speed = Mathf.Lerp(a.Speed, dt > 0 ? Mathf.Min(3f, moved / dt) : 0f, 1f - Mathf.Exp(-dt * 8f));
+                a.Speed = Mathf.Lerp(a.Speed, dt > 0 ? Mathf.Min(3f, moved / dt) : 0f, 1f - Mathf.Exp(-dt * 3f));   // eased (was 8/s): snapshot steps no longer jerk the gait
                 a.X = sx; a.Z = sz;
                 if (a.Kind == CreatureKind.None) continue;
                 int kind = (int)a.Kind;
@@ -244,7 +251,7 @@ namespace SE.Runtime.Horde
                 // heading: eases toward the server's facing (crawlers snap round fastest); the twitch is on the GPU
                 float turn = Mathf.DeltaAngle(a.Yaw * Mathf.Rad2Deg, store.Facing(s) * Mathf.Rad2Deg) * Mathf.Deg2Rad;
                 a.Yaw += turn * (1f - Mathf.Exp(-dt * (a.Kind == CreatureKind.Crawler ? 14f : 6f)));
-                a.Phase = (a.Phase + a.Speed * dt / (scale * .45f) * 6.2832f) % 6.2832f;
+                a.Phase = (a.Phase + a.Speed * dt / (scale * GaitStride[kind]) * 6.2832f) % 6.2832f;
                 // frustum test on a sphere around the body (the ground height from the last visible frame)
                 float radius = scale * Reach[kind];
                 var center = new Vector3(x, a.GroundY + lift + scale * .45f, -sz);

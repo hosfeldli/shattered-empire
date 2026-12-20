@@ -2,7 +2,6 @@
  "schema": 1,
  "version": "0.10.0",
  "date": "2026-12-20",
- "draft": true,
  "title": "Shattered Empires 0.10.0",
  "summary": "The Blight returns as the Mire: a heaving tide of bodies that piles against your walls, grows Spore Spires against aircraft and sends a Worm made of the swarm at your bases. Late games move faster, with supply limits that rise past 300 and one Adaptive AI that attacks in real waves and team pushes. Also new: the technical, a true fighter jet, flamethrower and grenade upgrades, an upgrade grid for every building, forest fires, new biomes and a tighter Iron Front.",
  "since": {
@@ -168,7 +167,8 @@
       "The missile launcher truck has a new model at the same scale as the other vehicles: a six-wheeled armoured truck whose boxed rocket pod rises on its cradle while stabiliser jacks come down.",
       "New upgrade kit on units: flame troopers with fuel tanks, spades on packs, slat cages, missile launchers, gunner sights, smoke dischargers, SAM canisters and missile rails on helicopters.",
       "New Mire creature model with run, wade, climb, rise, slump and thrown animations; creatures rise out of the slick as it grows and melt back into it as it shrinks.",
-      "New biomes, picked at random for every map (or choose one in the lobby): rocky desert with sand seas and outcrops, boreal tundra with spruce and snowfields, and temperate land with patches of autumn gold, orange and red."
+      "New biomes, picked at random for every map (or choose one in the lobby): rocky desert with sand seas and outcrops, boreal tundra with spruce and snowfields, and temperate land with patches of autumn gold, orange and red.",
+      "Creatures walk with longer, steadier strides instead of a fast, jolty scuttle, and the big ones lumber. Their step rate no longer jerks when they jostle."
      ]
     },
     {

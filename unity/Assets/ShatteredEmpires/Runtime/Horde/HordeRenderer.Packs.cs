@@ -533,6 +533,7 @@ namespace SE.Runtime.Horde
             public long Ptr;                      // the pack's pinned Body[] (Pack.Pin)
             public int N, Base, Id, Pile, Lod, Visible, Inside, Engaged, Wrapped, Elite, Bucket, Crawler;
             public float X, Z, Cx, Vx, Vz, Yaw, R, Scale, DrawScale, Speed01, GroundY, Gx, Gz;
+            public float StrideLen;   // world distance per gait cycle over the body scale (HordeRenderer.GaitStride, 2026-12-14)
             public float PileW, WallDx, WallDz, Nx, Nz, Step, Frenzy, Reach;
         }
 
@@ -569,7 +570,7 @@ namespace SE.Runtime.Horde
                 float tx0 = p.Nz, tz0 = -p.Nx;
                 bool engaged = p.Engaged != 0, piledAny = pile > 0;
                 float mx = p.Vx, mz = p.Vz;
-                float kPitch = 1f - math.exp(-dt * 5f), kOy = 1f - math.exp(-dt * 3f), kSpeed = 1f - math.exp(-dt * 8f);
+                float kPitch = 1f - math.exp(-dt * 5f), kOy = 1f - math.exp(-dt * 3f), kSpeed = 1f - math.exp(-dt * 3f);   // gait speed eased (was 8/s): jostle no longer jerks the step rate
                 float kTurn = 1f - math.exp(-dt * (p.Crawler != 0 ? 10f : 5f));
                 float lim = r * 2.2f + .3f;
                 float frontR = -r * .2f;
@@ -609,8 +610,8 @@ namespace SE.Runtime.Horde
                     float turn = want - b.Yaw;
                     turn -= math.round(turn / (2f * math.PI)) * 2f * math.PI;
                     b.Yaw += turn * kTurn;
-                    float gait = piled ? .25f + .6f * math.abs(math.sin(time * 2f + b.Seed)) : b.Speed;
-                    b.Phase = (b.Phase + gait * dt / (scale * .45f) * 6.2832f) % 6.2832f;
+                    float gait = piled ? .2f + .4f * math.abs(math.sin(time * 1.4f + b.Seed)) : b.Speed;
+                    b.Phase = (b.Phase + gait * dt / (scale * p.StrideLen) * 6.2832f) % 6.2832f;
 
                     // ---- draw
                     int at = p.Base + i;
@@ -770,6 +771,7 @@ namespace SE.Runtime.Horde
             j.Engaged = p.Engaged ? 1 : 0; j.Wrapped = p.Wrapped ? 1 : 0; j.Crawler = p.Kind == CreatureKind.Crawler ? 1 : 0;
             j.Bucket = (int)p.Kind * 4 + lod;
             j.X = p.X; j.Z = p.Z; j.Cx = cx; j.Vx = p.Vx; j.Vz = p.Vz; j.Yaw = p.Yaw; j.R = r; j.Scale = scale; j.DrawScale = drawScale;
+            j.StrideLen = GaitStride[(int)p.Kind];
             j.Speed01 = p.Speed01; j.GroundY = p.GroundY; j.Gx = p.Gx; j.Gz = p.Gz;
             j.PileW = p.PileW; j.WallDx = grid.DxWrap(p.X, p.WallX); j.WallDz = p.WallZ - p.Z; j.Nx = p.Nx; j.Nz = p.Nz; j.Step = PileStep(p.Kind);
             j.Frenzy = p.FrenzyUntil; j.Reach = drawScale * Reach[(int)p.Kind];
