@@ -101,7 +101,10 @@
       "Iron Front is smaller (152, was 184) and its two lines of bases face each other across a much shorter no-man's-land, so 4 v 4 armies reach the enemy sooner and big matches finish in about 45 minutes instead of an hour.",
       "On Iron Front a side's four bases now sit closer together, so allies can reinforce each other faster. The three lanes, the two mountain spines, the flank rivers and the Ironworks in the centre are all still there.",
       "Flamethrowers no longer replace rifles: a squad with the Flamethrowers upgrade keeps all twelve rifles firing, and its flame troopers burn anything that comes close as an extra weapon. The upgrade costs a little more (45/80/125).",
-      "Flame squads that are already within flame range now take cover without leaving it, so their flamers keep firing."
+      "Flame squads that are already within flame range now take cover without leaving it, so their flamers keep firing.",
+      "The HIMARS now turns its launcher pod like a tank turret instead of turning the whole truck, and only fires once the pod is laid on the target. Extra Salvo rockets ripple out of the pod 0.7 s apart; damage is unchanged.",
+      "Aircraft fly higher: helicopters lowest, then drones and Warthogs, with jets and bombers highest. Spore Spires and the Mire worm still reach only low fliers.",
+      "Jets and Warthogs dive onto ground targets and climb back out, helicopters dip down to fire, and dogfighting jets now climb and dive around each other instead of circling on one level."
      ]
     }
    ]
@@ -215,7 +218,10 @@
       "Flame troopers carry a rifle, with fuel tanks and the flame wand on their back, and switch to the wand when they fire it.",
       "Flame troopers now throw a thick, rolling stream of fire from their wands that you can follow from the default camera, one stream per trooper.",
       "Burning forests burn tree by tree: flames climb through each crown and lick above the canopy, with fire at the trunks. Charred trees keep their shading, without the old tan patches.",
-      "Wildfires, burning ground and flamethrower splashes use new simulated flames, and oily smoke rises only where the fire burns."
+      "Wildfires, burning ground and flamethrower splashes use new simulated flames, and oily smoke rises only where the fire burns.",
+      "HIMARS rockets are smaller, leave slowly along the pod's tubes and accelerate as they curve toward the target. The pod swivels, raises to fire and folds back to rest. The launch is a local flash and backblast instead of a yellow flood.",
+      "Aircraft are selected where they are drawn in the sky, not at the ground below them.",
+      "Zoomed in, high aircraft are drawn closer to the ground so jets and bombers stay on screen over the battle. Shadows, selection, tracers and missiles follow the drawn aircraft. Zoomed out, they fly at full height."
      ]
     }
    ]
