@@ -209,7 +209,10 @@ export function adaptStep(game, civ, p, owned, floor) {
   else if (a.beat === 'breather' && game.time >= a.until) setBeat(game, p, a, 'build', 0, '');
   else if (a.beat === 'build') {
     const ready = game.time >= opening(game, civ, st) && owned.length >= pushSize(game, civ, floor);
-    const probeDue = a.probes < st.probes * (a.pushes + 1) && game.time >= opening(game, civ, st) - 150 && owned.length >= Math.max(10, pushSize(game, civ, floor) * .6);
+    // behaviour pass (2026-12-19): not straight after the last probe; its units, just turned for home, were sent back out
+    // 6 s later (a 60-tile march out, back and out again)
+    const probeDue = a.probes < st.probes * (a.pushes + 1) && game.time >= opening(game, civ, st) - 150 && owned.length >= Math.max(10, pushSize(game, civ, floor) * .6) &&
+      game.time >= (p.probeEnd ?? -1e9) + 90;
     // late (actionAIWaves): a teammate's push that just started is joined by an AI with most of a push ready
     const joining = !ready && game.time >= opening(game, civ, st) && owned.length >= pushSize(game, civ, floor) * WAVES.ready && teamPushing(game, civ);
     if (probeDue && !p.probe && !joining) setBeat(game, p, a, 'probe', game.time + 75, 'Probing the enemy lines.');
@@ -251,7 +254,7 @@ export function runProbe(game, civ, p, owned, enemy, home, target, moveGroup) {
     pr.ids = units.map((u) => u.id);
     if (!units.length || game.time >= pr.until || strength < pr.start * .5) {
       if (units.length) moveGroup(game, units, home, { mode: 'move', urgent: true });
-      p.probe = null;
+      p.probe = null; p.probeEnd = game.time;
       return;
     }
     if (game.time >= (pr.orderAt || 0)) {

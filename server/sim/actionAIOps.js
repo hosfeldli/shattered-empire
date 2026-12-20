@@ -319,6 +319,10 @@ export function managePickets(game, civ, p, owned, enemy) {
   const limit = Math.min(game.time < 600 ? 1 : prof.pickets, 1 + Math.floor(owned.length / 12));
   if (p.pickets.length >= limit) return;
   const taken = picketIds(p), wounded = new Set(p.wounded || []);
+  // behaviour pass (2026-12-19): a base guard on duty, a probe or a Blight hive strike is not left as a picket (the two jobs ordered it back and forth)
+  if (p.guard && p.guard.until > game.time) for (const id of p.guard.ids) wounded.add(id);
+  for (const id of p.probe?.ids || []) wounded.add(id);
+  for (const id of p.hiveStrike?.ids || []) wounded.add(id);
   for (const s of game.sites) {
     if (s.hq || s.owner === civ.id || allyClaim(game, civ, s.id)) continue;   // R54: allies' sites and captures
     // the operation's own objective is taken by the operation; raid targets by the raiders

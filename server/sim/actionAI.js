@@ -14,11 +14,26 @@ import { blightFront, laneHold } from './horde.js';   // Blight lane maps: where
 import { aiTactics, battleForce } from './actionAITactics.js';   // round 3 (2026-12-13): flanks, support for pinned squads, pull-backs
 import { ADAPT, adaptStep, opening as adaptiveOpening, probeIds, pushAllowed, pushSize, runProbe, styleOf } from './actionAIAdaptive.js';   // R9/R20/R10 (2026-12-18)
 import { digConsolidation } from './actionAIWorks.js';
-import { airPick, airWing } from './actionAIAir.js';   // R55 (2026-12-18): the air arm's budget and doctrine
+import { AIR_WING, airPick, airWing } from './actionAIAir.js';   // R55 (2026-12-18): the air arm's budget and doctrine
 import { wantFighter } from './actionAIFighters.js';
 import { huntFirst, preferAssailable, presumeBases, teamBias } from './actionAIWaves.js';   // 2026-12-19: late-game team offensives
 
 const force = (u) => ACTION_UNITS[u.type].atk * Math.max(.25, u.hp / u.maxHp);
+/**
+ * AI behaviour pass (2026-12-19): the units another AI job holds right now (pickets, probes, a guard on duty, the wounded
+ * going home, a Blight hive strike, the scout). A job that drafts from the free units skips them: two jobs ordering the
+ * same squad made it walk back and forth between their points every few seconds (a picket taken as the scout swung
+ * between its site and a frontier point for minutes; a militia picket drafted into a base guard did the same).
+ */
+function reservedIds(game, p) {
+  const ids = picketIds(p);
+  for (const id of probeIds(p)) ids.add(id);
+  for (const id of p.wounded || []) ids.add(id);
+  for (const id of p.hiveStrike?.ids || []) ids.add(id);
+  if (p.guard && p.guard.until > game.time) for (const id of p.guard.ids) ids.add(id);
+  if (p.scoutId != null) ids.add(p.scoutId);
+  return ids;
+}
 // brutal's surplus fill (balance pass 2026-11-18): materials kept above the reserve before an idle facility trains
 // past its role shares
 const FILL_MARGIN = 150;
@@ -228,7 +243,7 @@ function buildArmy(game, civ, bases, own, observed, p) {
   }
   // R55: air is bought to a share of the army's value from Tier II (actionAIAir.airPick); drones from the advanced lab
   const enemyAA = observed.filter((u) => u.type === 'air_defense').length;
-  const airNext = { airfield: airPick(own, count, highest, 'airfield', enemyAA), advanced_lab: airPick(own, count, highest, 'advanced_lab', enemyAA) };
+  const airNext = { airfield: airPick(own, count, highest, 'airfield', enemyAA), advanced_lab: airPick(own, count, highest, 'advanced_lab', enemyAA, game.time - (p.reconAt ?? -1e9) > AIR_WING.recon) };
   const pick = compositionPick(own, count, highest, civ.personality, styleOf(civ));
   // round 3 (armoured cars traded at 0.56x their value): Standard+ stops buying armoured cars, the anti-infantry raider,
   // once a fifth of the enemy ground force it sees is anti-tank (AT squads, tanks, field guns, IFVs)
@@ -298,6 +313,7 @@ function buildArmy(game, civ, bases, own, observed, p) {
       stock.materials -= ACTION_UNITS[type].cost.materials || 0; stock.energy -= ACTION_UNITS[type].cost.energy || 0;
       if (type === 'scout_buggy') p.scoutBuiltAt = game.time;
       if (type === 'technical') p.technicalAt = game.time;
+      if (type === 'recon_drone') p.reconAt = game.time;   // behaviour pass: a lost recon drone is replaced after AIR_WING.recon s
     }
   }
   // (no upgrades to research: the troop upgrades went 2026-11-19, the Armory and its command upgrades 2026-11-20)
@@ -327,7 +343,8 @@ function blightStep(game, civ, owned, enemy, home, p) {
   const strike = p.hiveStrike;
   if (strike) {
     const hive = game.units.get(strike.hive);
-    strike.ids = strike.ids.filter((id) => byId.has(id));
+    const hurt = new Set(p.wounded || []);   // behaviour pass: a member sent home wounded leaves the strike (it was ordered back out)
+    strike.ids = strike.ids.filter((id) => byId.has(id) && !hurt.has(id));
     if (!hive || hive.hp <= 0 || strike.ids.length < 3 || game.time - strike.at > 240) {
       const left = strike.ids.map((id) => byId.get(id)).filter((u) => !u.inside);
       if (left.length) moveGroup(game, left, home, { mode: 'assault' });
@@ -348,9 +365,17 @@ function blightStep(game, civ, owned, enemy, home, p) {
   const lane = coop ? laneHold(game, home) || blightFront(game, home) : null;
   if (wave || (lane && h.phaseEnd - game.time < 15)) {
     const hold = lane || home;
-    const ground = owned.filter((u) => !ACTION_UNITS[u.type].air && !u.inside && !striking.has(u.id) && ACTION_UNITS[u.type].weapon);
+    // behaviour pass (2026-12-19: Blight maps had 3-4x the order reversals of the others): pickets, the wounded going home
+    // and the scout keep their jobs, a squad falling back or a unit the battle tactics just moved is left alone for that
+    // order, and guns hold further back (a mortar stepped back from the swarm and was marched straight in again, every 6 s)
+    const held = reservedIds(game, p), tac = p.tac?.cd || {};
+    for (const id of striking) held.delete(id);
+    const moved = (u) => tac['a' + u.id] > game.time || tac['p' + u.id] > game.time || tac['f' + u.id] > game.time || tac['s' + u.id] > game.time;
+    const reach = (u) => ACTION_UNITS[u.type].cat === 'artillery' ? 4.5 + ACTION_UNITS[u.type].range * .7 : 4.5;
+    const ground = owned.filter((u) => !ACTION_UNITS[u.type].air && !u.inside && !striking.has(u.id) && ACTION_UNITS[u.type].weapon && !held.has(u.id) &&
+      !(u.brokenUntil > game.time) && !moved(u));
     const back = coop
-      ? ground.filter((u) => distance(u, hold) > 4.5 && !(u.goal && distance(u.goal, hold) < 4))
+      ? ground.filter((u) => distance(u, hold) > reach(u) && !(u.goal && distance(u.goal, hold) < 4))
       : ground.filter((u) => ACTION_UNITS[u.type].move === 'infantry' && !u.goal && !u.attack && distance(u, home) > 3.5 && !(p.troops || []).includes(u.id));
     if (back.length) moveGroup(game, back.slice(0, 24), hold, { mode: coop ? 'assault' : 'move' });
     if (coop && p.troops?.length) p.troops = [];
@@ -366,7 +391,8 @@ function blightStep(game, civ, owned, enemy, home, p) {
       if (d < best || d === best && hive && v.id < hive.id) { best = d; hive = v; }
     }
     if (hive) {
-      const armed = owned.filter((u) => { const d = ACTION_UNITS[u.type]; return !d.air && d.weapon && !u.inside && !d.defensiveOnly && d.cat !== 'artillery'; });
+      const busy = reservedIds(game, p);   // behaviour pass: not the pickets, the wounded or the scout (a picket swung between its site and the hive)
+      const armed = owned.filter((u) => { const d = ACTION_UNITS[u.type]; return !d.air && d.weapon && !u.inside && !d.defensiveOnly && d.cat !== 'artillery' && !busy.has(u.id); });
       const heavy = armed.filter((u) => ACTION_UNITS[u.type].move !== 'infantry');
       const foot = armed.filter((u) => ACTION_UNITS[u.type].move === 'infantry' && u.type !== 'mortar_team' && u.hp > u.maxHp * .6);
       const group = heavy.slice(0, BLIGHT_STRIKE.max);
@@ -396,9 +422,16 @@ const GATE_WORKS = [['bunker', 0, 1.2], ['wire', 0, 4.4], ['barricade', -1.7, 2.
   ['turret', 0, -.6], ['bunker', -2.2, -1.6], ['bunker', 2.2, -1.6], ['barricade', 0, 3.4], ['artillery_post', 0, -4.5]];
 export function fortifyGate(game, civ, p, hold, reserve = 150) {
   const yaw = Math.atan2(hold.ox, hold.oz);
-  for (const [type, side, out] of GATE_WORKS) {
+  // behaviour pass (2026-12-19): each slot remembers the structure built for it (p.gateWorks, by gate and slot). A slot
+  // whose structure went up stepped back or snapped away from it looked empty on the next pass, so the AI laid the same
+  // wire post again every 6 s (35 posts stacked on a few spots at one gate, 18 bunkers at another)
+  const built = p ? (p.gateWorks ??= {}) : {};
+  for (let i = 0; i < GATE_WORKS.length; i++) {
+    const [type, side, out] = GATE_WORKS[i];
     const def = ACTION_BUILDINGS[type];
     if (!def || def.tier > civ.age + 1) continue;
+    const key = Math.round(hold.x) + ':' + Math.round(hold.z) + ':' + i;
+    if (built[key] && game.buildings.get(built[key])?.owner === civ.id) continue;
     const want = { x: hold.x + hold.ox * out - hold.oz * side, z: hold.z + hold.oz * out + hold.ox * side };
     let mine = false;
     for (const b of game.buildings.values()) if (b.owner === civ.id && ACTION_BUILDINGS[b.type]?.field && distance(b, want) < 1.1) { mine = true; break; }
@@ -413,7 +446,9 @@ export function fortifyGate(game, civ, p, hold, reserve = 150) {
     }
     if (!at) continue;   // no ground for this one: the next
     if (civ.res.materials < (at.cost.materials || 0) + reserve || civ.res.energy < (at.cost.energy || 0) + reserve * .25) return false;
-    return !constructDefense(game, civ, type, { x: at.x, z: at.z }, false, yaw).error;
+    const r = constructDefense(game, civ, type, { x: at.x, z: at.z }, false, yaw);
+    if (r.building) built[key] = r.building;
+    return !r.error;
   }
   return false;
 }
@@ -433,8 +468,12 @@ function frontier(game, civ, start, p) {
 
 function scout(game, civ, own, home, p, enemy) {
   if (game.time < (p.scoutAt || 0) || p.state === 'Defending') return;
+  // behaviour pass: a rifle squad scouts only when no other job holds it (a picket drafted as the scout swung between its
+  // site and the frontier for minutes); the current scout keeps the job
+  const held = own.length >= 4 ? reservedIds(game, p) : null;
+  if (held) held.delete(p.scoutId);
   const candidate = own.find((u) => u.type === 'scout_buggy' || u.type === 'recon_drone') ||
-    (own.length >= 4 ? own.find((u) => u.type === 'rifle_squad' && !p.troops.includes(u.id)) : null);
+    (own.length >= 4 ? own.find((u) => u.type === 'rifle_squad' && !p.troops.includes(u.id) && !held.has(u.id) && !(u.brokenUntil > game.time)) : null);
   if (!candidate) return;
   if (candidate.goal) {
     if (p.scoutId === candidate.id && p.scoutPoint && distance(candidate, p.scoutPoint) < .30 && game.time - (p.scoutProgress || 0) > 22) {
@@ -495,6 +534,44 @@ function evacuateWounded(game, civ, own, home, p) {
 }
 
 // (artillery standoff positioning now lives with the task forces: actionAIOps.positionArtillery)
+
+/**
+ * AI behaviour pass (2026-12-19, tools/ai-behaviour-probe.mjs: ~2 % of AI unit time was spent alone, over 8 from any
+ * friendly unit and 12 from any own structure, for minutes): units no job holds (released by an expansion, a guard or a
+ * probe where it ended) stood wherever they were left, a lone mortar or squad in the middle of the map. Every 15 s the
+ * idle ones that are out of contact and alone rejoin the nearest base, where the next operation drafts them.
+ */
+const STRAGGLE = { every: 15, quiet: 15, apart: 8, base: 12, most: 12 };
+const NEAR_UNITS = [];
+function regroupStragglers(game, civ, p, owned, bases) {
+  if (!bases.length || game.time < (p.regroupAt || 0)) return;
+  p.regroupAt = game.time + STRAGGLE.every;
+  const held = reservedIds(game, p);
+  for (const id of p.troops || []) held.add(id);
+  for (const f of p.op?.forces || []) for (const id of f.ids) held.add(id);
+  let mine = null;
+  const lone = [];
+  for (const u of owned) {
+    const d = ACTION_UNITS[u.type];
+    if (d.air || d.cat === 'support' || !(d.atk > 0) || u.type === 'scout_buggy' || held.has(u.id) || u.goal || u.attack || u.inside || u.groupJob ||
+      u.braced || u.brokenUntil > game.time || game.time - (u.lastCombat ?? -99) < STRAGGLE.quiet) continue;
+    let company = false;
+    for (const v of game.movers.query(u.x, u.z, STRAGGLE.apart, NEAR_UNITS)) if (v !== u && v.hp > 0 && !v.auto && game.allied(v.owner, civ.id)) { company = true; break; }
+    if (company) continue;
+    mine ??= [...game.buildings.values()].filter((b) => b.owner === civ.id);
+    if (mine.some((b) => distance(b, u) < STRAGGLE.base)) continue;
+    lone.push(u);
+    if (lone.length >= STRAGGLE.most) break;
+  }
+  if (!lone.length) return;
+  const to = new Map();
+  for (const u of lone) {
+    const base = bases.reduce((a, b) => distance(b, u) < distance(a, u) ? b : a);
+    (to.get(base) || to.set(base, []).get(base)).push(u);
+  }
+  for (const [base, group] of to) moveGroup(game, group, base, { mode: 'assault' });
+  p.regrouped = (p.regrouped || 0) + lone.length;
+}
 
 /**
  * R20 consolidation: after a push took its objective, the troops that are free gather on the captured ground on the side
@@ -583,7 +660,8 @@ function supportAllySite(game, civ, p, owned, grid, site) {
   objective(game, p, 'Preparing');
   p.avoid = live.id; p.avoidUntil = game.time + 120;
   if (!threat.length) { note(game, p, `${live.name} is held by an ally: objective dropped.`); return; }
-  const pool = owned.filter((u) => !ACTION_UNITS[u.type].air && ACTION_UNITS[u.type].atk > 0 && !u.grounded && !(p.wounded || []).includes(u.id))
+  const held = reservedIds(game, p);   // behaviour pass: pickets, probes and the scout keep their jobs
+  const pool = owned.filter((u) => !ACTION_UNITS[u.type].air && ACTION_UNITS[u.type].atk > 0 && !u.grounded && !held.has(u.id))
     .sort((a, b) => Number(sent.has(b.id)) - Number(sent.has(a.id)) || distance(a, live) - distance(b, live) || a.id - b.id);
   const want = sumForce(threat) * 1.4, guard = [];
   for (const u of pool) { if (guard.length >= 4 && sumForce(guard) >= want || guard.length >= 16) break; if (distance(u, live) < 25) guard.push(u); }
@@ -777,6 +855,7 @@ function plan(game, civ) {
   const adapt = adaptStep(game, civ, p, owned, armyFloor(game));   // R9/R20: the rubber band and the beats
   evacuateWounded(game, civ, owned, home, p);
   managePickets(game, civ, p, owned, enemy);
+  if (!blightHold) regroupStragglers(game, civ, p, owned, bases);   // behaviour pass: lone idle units rejoin a base
   aiTactics(game, civ, owned, enemy, p);   // round 3: battle tactics by difficulty (actionAITactics.js)
   if (blightHold) return;   // a co-op Blight wave: the army holds the base (blightStep), no operations
 
@@ -828,8 +907,11 @@ function plan(game, civ) {
     const vanguard = enemiesNearHome.find((u) => !ACTION_UNITS[u.type].air) || enemiesNearHome[0];
     if (game.time > (p.guardAt || 0)) {
       p.guardAt = game.time + 9;
-      const wounded = new Set(p.wounded || []), operation = new Set(p.troops);
-      const pool = owned.filter((u) => !wounded.has(u.id) && !u.grounded && ACTION_UNITS[u.type].atk > 0)
+      // behaviour pass: pickets, probes, the scout and the wounded keep their jobs (a picket in the guard walked between
+      // its site and the guard post every few seconds); a previous guard may be drafted again
+      const wounded = reservedIds(game, p), operation = new Set(p.troops);
+      if (p.guard) for (const id of p.guard.ids) wounded.delete(id);
+      const pool = owned.filter((u) => !wounded.has(u.id) && !u.grounded && ACTION_UNITS[u.type].atk > 0 && !ACTION_UNITS[u.type].air && !(u.brokenUntil > game.time))
         .sort((a, b) => Number(operation.has(a.id)) - Number(operation.has(b.id)) || distance(a, defended) - distance(b, defended) || a.id - b.id);
       const guard = [];
       const most = Math.max(30, Math.floor(owned.length * .5));
@@ -973,7 +1055,9 @@ function plan(game, civ) {
     else if (game.time > 40) objective(game, p, 'Preparing');
     target = known.find((s) => s.id === p.target) || enemyBases.find((s) => s.presumed && s.id === p.target);
   }
-  if (!target && !enemyBases.length && (closing || owned.length >= attackCount * 1.6) && game.time > opening) {
+  // behaviour pass (2026-12-19): not in a co-op Blight match, where there is no rival base to find: the hunt marched three
+  // quarters of the army across the map every 20 s and the wave hold marched it back (60-100 tile swings)
+  if (!target && !enemyBases.length && !nearOnly && (closing || owned.length >= attackCount * 1.6) && game.time > opening) {
     // W2: a large army with no known enemy base hunts for one: it sweeps the base sites it has not seen for 2.5
     // minutes (where a rival may have rebuilt), nearest to the army first. Before this it probed unexplored ground
     // near the map's centre, and expanded instead whenever a ruin was free, so beaten rivals survived for good.
@@ -1015,3 +1099,6 @@ function plan(game, civ) {
   }
   scout(game, civ, owned, home, p, enemy);
 }
+
+// behaviour pass (2026-12-19): internals the regression tests call directly (test/ai-behaviour-2026-12-19.test.js)
+export const _behaviour = { reservedIds, regroupStragglers, STRAGGLE };

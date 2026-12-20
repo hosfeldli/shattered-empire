@@ -16,6 +16,7 @@
 import * as airApi from './actionAir.js';
 import { ACTION_UNITS } from './actionDefinitions.js';
 import { distance } from './actionNavigation.js';
+import { weaponVs } from './weapons.js';
 import { enemyGrid, knownDefences } from './actionAIOps.js';
 import { fighterContext, fighterTask } from './actionAIFighters.js';
 
@@ -30,6 +31,8 @@ export const AIR_WING = {
   swarm: 3,           // one-way drones launch together once this many are ready
   drones: .12,        // 2026-12-19: the lab's one-way drones are held to this share of the army's value (not the air share)
   scout: 40,          // s between recon re-tasks
+  standoff: 7,        // behaviour pass (2026-12-19): a recon drone watches a base from this far out (sight 10.5), short of its guns
+  recon: 180,         // s before a lost recon drone is replaced (71 % of them were shot down, each replaced at once)
   low: .32,           // hp share that sends an aircraft home
 };
 
@@ -57,7 +60,7 @@ export function send(game, civ, units, kind, { point = null, radius = AIR_WING.f
  * army's value (at least AIR_WING.min airframes once the army is 10 strong), less while the enemy fields many air
  * defence vehicles. Replaces the count-based cap (18 % of the units) of W2.
  */
-export function airPick(own, count, highest, facility = 'airfield', enemyAA = 0) {
+export function airPick(own, count, highest, facility = 'airfield', enemyAA = 0, reconOk = true) {
   const tier = Math.min(3, highest);
   let share = AIR_WING.share[tier] || 0;
   if (!share) return null;
@@ -73,7 +76,7 @@ export function airPick(own, count, highest, facility = 'airfield', enemyAA = 0)
   // jet in the wing, the airframes filled the air share and the lab idled
   if (facility === 'advanced_lab') {
     if (highest < 3) return null;
-    if (!count('recon_drone') && own.length >= 20) return 'recon_drone';
+    if (!count('recon_drone') && own.length >= 20 && reconOk) return 'recon_drone';
     const drones = count('oneway_drone');
     if (drones >= 8 || drones * value('oneway_drone') >= total * AIR_WING.drones * (enemyAA >= 4 ? .6 : 1)) return null;
     return 'oneway_drone';
@@ -106,7 +109,16 @@ export function airWing(game, civ, p, owned, enemy, bases, home) {
   for (const id of Object.keys(tasks)) if (!game.units.has(+id)) delete tasks[id];
   if (!wing.length || !home) return;
   const grid = enemyGrid(enemy), aa = enemy.filter((e) => e.type === 'air_defense' || e.type === 'blight_spire' || e.type === 'jet_fighter');   // 2026-12-19: the Mire's Spore Spires (mireSpires.js) are air defence too, and so are enemy fighter jets
-  const covered = (v) => aa.some((a) => distance(a, v) < AIR_WING.covered);
+  // behaviour pass (2026-12-19, tools/ai-behaviour-probe.mjs): IFVs' and exo-suits' autocannons and SAM pods shoot low
+  // aircraft too; ignoring them, two thirds of the AI's helicopters and 40 % of its one-way drones died over armour columns
+  // escorted by mech infantry. Two such guns (or one dedicated AA unit) near a target cover it.
+  const lowAA = enemy.filter((e) => !ACTION_UNITS[e.type].air && (weaponVs(ACTION_UNITS[e.type].weapon, ACTION_UNITS.helicopter) > 0 || e.mods?.sam) && !aa.includes(e));
+  const covered = (v) => {
+    if (aa.some((a) => distance(a, v) < AIR_WING.covered)) return true;
+    let n = 0;
+    for (const a of lowAA) if (distance(a, v) < AIR_WING.covered - 1 && ++n >= 2) return true;
+    return false;
+  };
   const front = frontOf(game, civ, p, bases, home, enemy);
   const claimed = new Map();
   const claim = (id) => claimed.set(id, (claimed.get(id) || 0) + 1);
@@ -146,7 +158,9 @@ export function airWing(game, civ, p, owned, enemy, bases, home) {
       const sites = [...civ.siteIntel.values()].filter((s) => s.hq && game.hostile(civ.id, s.owner))
         .sort((a, b) => (p.checked?.[a.id] || 0) - (p.checked?.[b.id] || 0) || a.id - b.id);
       const spot = target && p.state !== 'Expanding' ? target : sites[0];
-      if (spot) assign(u, 'scout', { point: { x: spot.x, z: spot.z } });
+      // behaviour pass: it watches from short of the base, on the side facing home, instead of circling over its guns
+      const watch = spot && distance(spot, home) > AIR_WING.standoff ? game.lerpPoint(spot, home, AIR_WING.standoff / distance(spot, home)) : spot;
+      if (spot) assign(u, 'scout', { point: { x: watch.x, z: watch.z } });
       continue;
     }
     if (u.type === 'bomber') {
@@ -172,7 +186,9 @@ export function airWing(game, civ, p, owned, enemy, bases, home) {
   const weight = ready.length;
   if (weight >= AIR_WING.swarm || front.defend && weight) {
     const near = grid.near(front.point, AIR_WING.hunt + 4).filter((v) => !ACTION_UNITS[v.type].air);
-    const best = near.map((v) => ({ v, n: grid.near(v, 1.4).length + (isArmour(v) ? 2 : 0) })).sort((a, b) => b.n - a.n || a.v.id - b.v.id)[0];
+    // behaviour pass: not into a cluster under air defence (a flight of drones died to the flak before it dived), unless
+    // the swarm is big enough to saturate it
+    const best = near.filter((v) => weight >= 6 || !covered(v)).map((v) => ({ v, n: grid.near(v, 1.4).length + (isArmour(v) ? 2 : 0) })).sort((a, b) => b.n - a.n || a.v.id - b.v.id)[0];
     if (best && best.n >= 3) {
       // R31/R55 verify (2026-12-19): an Attack on the cluster's unit, so the drones follow it and dive on it
       // (droneSwarm.kamikazeDive); a Strike went to where it stood at launch and mostly blew up on empty ground

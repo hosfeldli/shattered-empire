@@ -117,7 +117,17 @@
       "AI air wings now treat Spore Spires as air defence and avoid hunting targets under them.",
       "AI drone swarms now chase the vehicle or squad they are sent at instead of diving onto where it stood, and AI air forces finally field bombers against your bunkers and turrets.",
       "The AI now builds Fighter Jets once you fly. Its jets hunt your aircraft, escort its bombers and Warthogs, and patrol over its front. It answers your jets with more jets and air defence.",
-      "Late in a match the AI's big attacks march as one army instead of a stream of stragglers: they fight through what they meet on the way and carry on to the target rather than giving up and starting over."
+      "Late in a match the AI's big attacks march as one army instead of a stream of stragglers: they fight through what they meet on the way and carry on to the target rather than giving up and starting over.",
+      "AI units stick to one job at a time. Pickets, guards and scouts no longer march back and forth across the map between two orders.",
+      "AI squads left alone in the middle of the map now walk back to their base and rejoin the army instead of standing in a field."
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "AI helicopters and drone swarms avoid columns escorted by anti-aircraft vehicles, and AI recon drones watch your base from outside its guns.",
+      "In Blight co-op, allied AIs hold the line for the next wave instead of crossing the map to hunt, and stop pulling pickets and wounded units off their posts.",
+      "The AI no longer piles wire and works onto the same spot at its gates."
      ]
     }
    ]
@@ -172,7 +182,9 @@
       "The Fighter Jet has its own swept-wing model with jet engine sound. It visibly carries more missiles and flare dispensers as you upgrade it.",
       "Burning forests now char: trees brown and then blacken as the fire works through them, leaving burnt trunks behind.",
       "Wildfire flames are taller and lean with the wind, tree crowns catch in a big blaze, and dark smoke curls up from the canopy.",
-      "Rivers seen from far out are thin, continuous blue lines that wind with the land, instead of wide straight slabs with gaps."
+      "Rivers seen from far out are thin, continuous blue lines that wind with the land, instead of wide straight slabs with gaps.",
+      "The Fighter Jet has a new model: a sleek twin-engine fighter with a bubble canopy, shaped side intakes, swept wings, twin canted tails, petalled nozzles and two-tone grey paint, with your team colour on its roundels and fin flashes.",
+      "Fighter Jet missiles are now visible on wingtip rails and underwing pylons, and each Missile Racks level hangs two more under the wings and belly, so you can count a jet's load from the field."
      ]
     }
    ]
@@ -207,7 +219,8 @@
       "Trenches under construction no longer fall further and further behind on screen during long matches; new works appear promptly.",
       "Smoother frame rate over wooded and rocky ground at mid zoom: distant rocks and shrubs now use simpler models.",
       "In very large air battles, flak smoke thins out a little so it never crowds out other battle smoke; it still lingers just as long.",
-      "Building tooltips now list what each building actually trains (the barracks no longer claims to train scout buggies)."
+      "Building tooltips now list what each building actually trains (the barracks no longer claims to train scout buggies).",
+      "Missile batteries can be destroyed again. Direct fire used to leave them on a sliver of health, and some shell hits broke their health entirely."
      ]
     }
    ]

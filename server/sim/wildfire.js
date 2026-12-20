@@ -223,7 +223,7 @@ function fireHurts(g, t, dt) {
 }
 function burnUnit(g, u, dt) {
   const d = (g.targets ? ACTION_UNITS : UNITS)[u.type];
-  if (u.inside || u.hp <= 0 || d?.air || d?.cat === 'horde' || d?.pack || !(u.maxHp > 0)) return;
+  if (u.inside || u.hp <= 0 || d?.air || d?.cat === 'horde' || d?.pack === true || !(u.maxHp > 0)) return;
   const floor = u.maxHp * FIRE.hpFloor;
   if (u.hp <= floor) return;
   u.hp = Math.max(floor, u.hp - u.maxHp * FIRE.dps * dt);
