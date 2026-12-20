@@ -123,8 +123,9 @@ test('the lobby lists the authored maps with their team sizes, after the procedu
     assert.ok(maps.length >= 2, `at least two ${mode} maps`);
     for (const m of maps) assert.ok(m.size >= lo && m.size <= hi, `${m.id} is ${m.size}, ${mode} maps are ${lo}-${hi}`);
   }
-  // maps round 1: the six- and eight-player formats (ffa8 needs the server's ffa7 / ffa8 lobby formats) have one map each
-  for (const [mode, [lo, hi]] of Object.entries({ '4v4': [176, 200], ffa6: [150, 170], ffa8: [176, 200] })) {
+  // maps round 1: the six- and eight-player formats (ffa8 needs the server's ffa7 / ffa8 lobby formats) have one map each.
+  // 2026-12-20: Iron Front was cut to 152 to shorten its approaches (its 4v4 AI matches ran a 60-minute median)
+  for (const [mode, [lo, hi]] of Object.entries({ '4v4': [150, 200], ffa6: [150, 170], ffa8: [176, 200] })) {
     const maps = MAP_CATALOG.filter((m) => mapMode(m) === mode);
     assert.ok(maps.length >= 1, `at least one ${mode} map`);
     for (const m of maps) assert.ok(m.size >= lo && m.size <= hi, `${m.id} is ${m.size}, ${mode} maps are ${lo}-${hi}`);
