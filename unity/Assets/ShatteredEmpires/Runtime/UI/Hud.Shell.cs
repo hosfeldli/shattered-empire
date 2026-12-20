@@ -699,6 +699,10 @@ namespace SE.Runtime.UI
                 : $"Faction Tier {numerals[tier]} · cap {cap}" + (tier < 2 ? $" → Tier {numerals[tier + 1]}" : "");
             var tl = L(tierLine, "small muted", popover);
             tl.style.whiteSpace = WhiteSpace.Normal;
+            // 2026-12-19: the supply limit grows late in a match (capacity.nextAt / nextLimit while another raise is due)
+            int nextLimit = ProtocolDecoder.Int(capacity?["nextLimit"]), nextAt = ProtocolDecoder.Int(capacity?["nextAt"]);
+            if (!unlimited && nextLimit > cap)
+                L($"Supply limit rises to {nextLimit} at {nextAt / 60}:{nextAt % 60:00}", "small muted", popover).style.whiteSpace = WhiteSpace.Normal;
             var techs = Econ?["techs"] as JArray;
             if (techs != null && techs.Count > 0)
             {
