@@ -117,7 +117,7 @@ All under `D:/Projects/se_scratch/shots/airhimars/best/`.
   - the dogfight climb and dive, and the helicopter dip;
   - determinism.
 - `npm test`: 712 tests, 711 pass, 0 fail, 1 skipped (the existing skip).
-- The Unity player build compiled with 0 errors.
+- The Unity player build compiled with 0 errors. After the merges of feature/unity-client 16aaeac (e385c62) and 1c0e04d (87ec2b2), with the height compression, npm test again gives 712 tests: 711 pass, 0 fail, 1 skipped. The Unity build again succeeds with 0 errors.
 
 ## Open issues
 
