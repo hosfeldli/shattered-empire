@@ -301,6 +301,8 @@ namespace SE.Runtime.Military
 
         /// <summary>A flamer volley from this squad (GameBootstrap.Horde.cs Flamer): its flame troopers take up the wand.</summary>
         public void NoteFlame(int shooter, float time) { if (shooter > 0) flameAt[shooter] = time; }
+        /// <summary>Seconds since the squad's last flamer volley (a large number if it never flamed): the capture waits on it.</summary>
+        public float FlameAge(int id, float time) => flameAt.TryGetValue(id, out float at) ? time - at : 1e9f;
         bool Flaming(int id, float time) => flameAt.TryGetValue(id, out float at) && time - at >= 0f && time - at < FlameHold;
 
         /// <summary>A shot seen in the combat stream: the shooter keeps facing its target for a while.</summary>

@@ -64,22 +64,25 @@ export function stageFeedback(game) {
   let fa = 5.2, fs = 3, flameFlat = false, flatBest = Infinity;
   for (let side = -6; side <= 6; side += .6) for (let along = 2; along <= 8; along += .6) {
     if (Math.abs(side) < 1.6 && along > 6.4) continue;   // keep clear of the enemy group at 8 down the field
-    const spots = [0, .9].flatMap((o) => [at(along, side + o), at(along + 1.4, side + o)]);
+    const spots = [0, 1.2].flatMap((o) => [at(along, side + o), at(along + 1.4, side + o)]);
     if (!spots.every((p) => dry(p) && stand(p, 'tank') && stand(p, 'rifle_squad'))) continue;
     const score = Math.max(...spots.map(bump)) + Math.abs(side) * .002;
     if (score < flatBest) { flatBest = score; fa = along; fs = side; flameFlat = true; }
   }
-  for (let i = 0; i < 2; i++) spawn(foe, 'tank', at(fa + 1.4, fs + i * .9), burnt);
+  // flame2: a tight spawn (.05) was refused here and the fallback dropped the pair 3 or more apart, out of flame reach: widen
+  // round the spot itself first
+  const close = (civ, type, p, out) => { for (const r of [.05, .25, .5, .8]) { const u = game.spawn(civ, type, p, r); if (u) { out.push(u); return u; } } return spawn(civ, type, p, out); };
+  for (let i = 0; i < 2; i++) close(foe, 'tank', at(fa + 1.4, fs + i * 1.2), burnt);
   // flame2: the flamer series now comes after the HIMARS and air groups; the pair must still be alive (a burning wreck is no
   // target, so the squads stopped flaming before the camera arrived): ten times the health
   for (const u of burnt) { u.maxHp *= 10; u.hp = u.maxHp; }
   const rifle = ACTION_UNITS.rifle_squad, flameLine = rifle.upgrades?.findIndex((l) => l.kit & KIT.flame) ?? -1;
   for (let i = 0; i < 2; i++) {
-    const u = spawn(me, 'rifle_squad', at(fa, fs + i * .9), flamers);
+    const u = close(me, 'rifle_squad', at(fa, fs + i * 1.2), flamers);
     if (u && flameLine >= 0) { const lv = [0, 0, 0, 0]; lv[flameLine] = 3; setMods(u, lineMods(rifle, lv)); }
   }
   for (const u of [...enemy, ...burnt]) { u.mode = 'guard'; u.stance = 'holdFire'; }
-  for (const [k, u] of flamers.entries()) { u.mode = 'guard'; u.attack = burnt[k % Math.max(1, burnt.length)]?.id ?? null; }
+  for (const [k, u] of flamers.entries()) { u.mode = 'guard'; u.attack = burnt[k % Math.max(1, burnt.length)]?.id ?? null; u.coverReady = 1e9; }   // flame2: hold the staged spot (no dash for cover out of flame reach)
   // the HIMARS pair (visfix follow-up: no launch reached the client before): on flat open ground off the other side, already
   // deployed and facing a hold-fire enemy tank 5 away (range 8), which a squad of yours spots from 1.2 short of it
   let ha = 1, hs = -6.5;

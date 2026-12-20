@@ -35,7 +35,7 @@ namespace SE.Runtime.Effects
             float spread = math.tan(math.clamp(halfAngle, .05f, 1.2f));
             // flame2 (2026-12-20): readable when zoomed out: the stream and its fire grow with the camera distance (not
             // their count), so at operational zoom a volley still reads as a jet of fire rather than a few orange pixels
-            float zs = 1f + 1.3f * math.saturate((ViewDistance - 18f) / 50f);
+            float zs = 1f + 1.3f * math.saturate((ViewDistance - 12f) / 50f);
             bool near = ViewDistance < 32f;
             int pulses = Mathf.Max(4, (int)(10 * Intensity));
             // the fuel's flight: it reaches the end of the cone in ~0.38 s on a ballistic arc that lifts a little and falls
@@ -50,12 +50,13 @@ namespace SE.Runtime.Effects
                 float t0 = seconds * k / pulses;
                 emitDelay = t0;
                 // the pressurised rod: a white-hot string of fuel along the arc (the stream's bright core)
-                Emit(from, launch, .013f * zs, .02f * zs, flight, FlameCore, FlameHot, .95f, true, 2.6f, .05f, fall, Streak, default, true);
-                // a burning glob riding the arc and swelling as it goes (slight scatter in the cone)
+                Emit(from, launch, .02f * zs, .03f * zs, flight, FlameCore, FlameHot, .95f, true, 2.6f, .05f, fall, Streak, default, true);
+                // burning globs riding the arc and swelling as it goes (slight scatter in the cone)
+                for (int j = 0; j < 2; j++)
                 {
                     float lateral = (R() - .5f) * spread * .5f;
                     var v = launch * (.95f + R() * .1f) + side * lateral * speed;
-                    Emit(from + dir * .03f, v, (.02f + R() * .012f) * zs, len * (.05f + .04f * R()) * zs, flight * (.95f + R() * .15f), FlameCore, FlameHot, .8f, true, 1.8f, .05f, fall);
+                    Emit(from + dir * .03f, v, (.03f + R() * .015f) * zs, len * (.08f + .06f * R()) * zs, flight * (.95f + R() * .15f), FlameCore, FlameHot, .8f, true, 1.8f, .05f, fall);
                 }
                 // rolling flame billows along the stream: simulated-fire tongues born a third of the way out, riding the arc
                 // and growing as the fuel spreads and burns (the stream reads as fire, not a tracer)
@@ -64,15 +65,15 @@ namespace SE.Runtime.Effects
                     float u0 = .3f + R() * .15f;
                     var p0 = from + launch * flight * u0 + new float3(0, .5f * fall * (flight * u0) * (flight * u0), 0);
                     var v0 = launch + new float3(0, fall * flight * u0, 0) + side * (R() - .5f) * spread * speed * .4f;
-                    EmitFlipbook(p0, v0 * .92f, (.035f + R() * .02f) * zs, (.12f + R() * .1f) * len * zs, flight * (1f - u0) * 1.05f, FlameCore, FlameHot, .8f, .9f, .15f, fall * .8f);
+                    EmitFlipbook(p0, v0 * .92f, (.05f + R() * .03f) * zs, (.2f + R() * .12f) * len * zs, flight * (1f - u0) * 1.05f, FlameCore, FlameHot, .8f, .9f, .15f, fall * .8f);
                 }
                 // where it lands it widens and billows: rolling fireballs that swell and climb, flame licking up from them
                 emitDelay = t0 + flight * .9f;
                 {
                     var at = to + side * (R() - .5f) * len * spread * .9f + dir * (R() - .3f) * .15f;
                     var roll = dir * (.2f + R() * .2f) + side * (R() - .5f) * .3f + new float3(0, .22f + R() * .22f, 0);
-                    Emit(at + new float3(0, .03f, 0), roll, (.04f + R() * .025f) * zs, (.13f + R() * .1f) * zs, .4f + R() * .25f, FlameHot, FlameDeep, .7f, true, 1.4f, 2.2f, .3f);
-                    EmitFlipbook(at, roll * .5f + new float3(Wind.x * .05f, .1f, Wind.z * .05f), (.07f + R() * .06f) * zs, .05f * zs, .4f + R() * .3f, FlameCore, FlameDeep, .85f, .8f, .5f, .08f);
+                    Emit(at + new float3(0, .03f, 0), roll, (.055f + R() * .03f) * zs, (.18f + R() * .12f) * zs, .4f + R() * .25f, FlameHot, FlameDeep, .7f, true, 1.4f, 2.2f, .3f);
+                    EmitFlipbook(at, roll * .5f + new float3(Wind.x * .05f, .1f, Wind.z * .05f), (.1f + R() * .07f) * zs, .05f * zs, .4f + R() * .3f, FlameCore, FlameDeep, .85f, .8f, .5f, .08f);
                 }
                 // dark, oily smoke boiling off the end of the stream and drifting downwind (alpha ring: it can be dark)
                 if (k % 2 == 0)

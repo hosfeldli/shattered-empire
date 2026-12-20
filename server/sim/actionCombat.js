@@ -673,14 +673,17 @@ function seekCover(game, u, target) {
     game.time - (u.hitAt ?? -99) > 4) return;
   u.coverReady = game.time + 10 + u.id % 5;
   const infantry = def.move === 'infantry', anchor = u.coverAnchor || { x: u.x, z: u.z };
+  // flame2 (2026-12-20): a flamethrower squad already inside its flame reach takes cover inside it too (out at rifle range
+  // the flamers fell silent)
+  const fl = u.mods?.flame, reach = fl && distance(u, target) <= fl.reach + .15 ? Math.min(def.range, fl.reach) : def.range;
   const score = (p) => {
     const range = distance(p, target);
-    if (range > def.range || range < (infantry ? .38 : .7) || !game.nav.clearShot(p, target)) return -100;
+    if (range > reach || range < (infantry ? .38 : .7) || !game.nav.clearShot(p, target)) return -100;
     // squads spread out: fewer friendly bodies near a spot score higher (a counting loop over a reused array)
     let density = 0;
     for (const v of game.movers.query(p.x, p.z, .42, DENSITY_NEAR)) if (v.id !== u.id && game.allied(v.owner, u.owner)) density++;
     return cover(game, { ...u, ...p, tile: tileAt(p.x, p.z) }, target, false) * 2 - density * .20
-      - Math.abs(range - def.range * .76) * .12 - distance(u, p) * .06;
+      - Math.abs(range - reach * .76) * .12 - distance(u, p) * .06;
   };
   let best = null, quality = score(u) + .16;
   const candidates = [];

@@ -96,6 +96,7 @@ namespace SE.Runtime.App
             // flame2: each wait also measures the frame rate over it (logged with the next shot)
             float waitFps = 0f;
             IEnumerator Wait(float s) { float start = Time.realtimeSinceStartup, until = start + s; int frames = 0; while (Time.realtimeSinceStartup < until) { frames++; yield return null; } waitFps = frames / Mathf.Max(1e-3f, Time.realtimeSinceStartup - start); }
+            IEnumerator FreshVolley(int id) { float start = Time.realtimeSinceStartup; while (units.FlameAge(id, time) > .15f && Time.realtimeSinceStartup - start < 5f) yield return null; }
             IEnumerator Settle(float s) { yield return Wait(s); while (terrain.DirtyCount > 0) yield return null; }
             // the full window, interface included (the upgrade grid)
             IEnumerator WindowShot(string name) { yield return null; ScreenCapture.CaptureScreenshot(Path.Combine(dir, name + ".png")); Debug.Log("FB-SHOTS " + name); yield return null; yield return null; }
@@ -404,7 +405,9 @@ namespace SE.Runtime.App
                     // flame2: frame the gap between the squad and its tank (the jet), not the squad centre
                     var p = Between(flamers[k / 5 % flamers.Length], burnt.Length > 0 ? burnt[k / 5 % burnt.Length] : -1);
                     if (p.HasValue) Cam(p.Value, k % 2 == 0 ? 2.2f : 2.8f, 75f + (k % 5) * 20f, 30f);
-                    yield return Wait(.45f);
+                    // flame2: catch a volley in flight (one every ~3.6 s): wait (up to 5 s) for a fresh one, then let the fuel travel
+                    yield return FreshVolley(flamers[k / 5 % flamers.Length]);
+                    yield return Wait(.3f);
                     yield return Shot("flamer_" + k);
                 }
                 // flame2: the same squads from battle and operational zoom (does the jet still read, and the rifles)
@@ -412,7 +415,9 @@ namespace SE.Runtime.App
                 {
                     var p = Between(flamers[k % flamers.Length], burnt.Length > 0 ? burnt[k % burnt.Length] : -1);
                     if (p.HasValue) Cam(p.Value, k < 12 ? 3.4f : k < 14 ? 7f : 16f, 70f + k * 25f, k < 12 ? 34f : 50f);
-                    yield return Wait(.5f);
+                    yield return Wait(.2f);
+                    yield return FreshVolley(flamers[k % flamers.Length]);
+                    yield return Wait(.3f);
                     yield return Shot("flamer_" + k);
                 }
             }
