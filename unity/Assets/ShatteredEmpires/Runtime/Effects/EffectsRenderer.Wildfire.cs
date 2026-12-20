@@ -31,7 +31,7 @@ namespace SE.Runtime.Effects
     public sealed partial class EffectsRenderer
     {
         const float FireTick = .08f;
-        const int FireFlameBudget = 90, FireSmokeBudget = 5, FireLightCount = 4, SmoulderBudget = 8;
+        const int FireFlameBudget = 130, FireSmokeBudget = 5, FireLightCount = 4, SmoulderBudget = 8;
         float3[] firePos = new float3[64];
         float[] fireLevel = new float[64];
         int fireCount, fireRevision = int.MinValue, fireSmokeCursor, fireFlameCursor, smoulderCursor;
@@ -107,10 +107,56 @@ namespace SE.Runtime.Effects
         }
 
         /// <summary>One hex of burning forest for one tick: returns how many particles it spent.</summary>
+        readonly float4[] treeBuf = new float4[16];
+
         int ForestFlames(float3 p, float level, bool close)
         {
             int spent = 0;
-            int tongues = 1 + (int)(level * 2.5f * Intensity);
+            // flame2 pass 2 (burning trees read as confetti: small tongues floating in front of black trees): a burning tree
+            // burns as one. Its crown carries big flames licking up out of the canopy and above it, its trunk burns at the
+            // foot, and the ground between the trees burns low, so a burning stand reads as a wall of fire. The trees come
+            // from the terrain's built instances (TerrainRenderer.TreeCrowns); a hex without them keeps the old tongues.
+            int trees = TreesNear != null ? TreesNear(p.x, p.z, .8f, treeBuf) : 0;
+            if (trees > 0)
+            {
+                int lit = math.min(trees, 1 + (int)(level * 3.5f * math.max(.5f, Intensity)));
+                for (int k = 0; k < lit; k++)
+                {
+                    var t = treeBuf[(int)(R() * trees) % trees];
+                    float h = math.clamp(t.z, .15f, 1.6f), cr = math.clamp(t.w, .04f, .5f);
+                    float gy = GroundAt != null ? GroundAt(t.x, t.y) : p.y;
+                    var lean = new float3(Wind.x * (.05f + R() * .06f), .14f + R() * .14f, Wind.z * (.05f + R() * .06f));
+                    float body = .55f + .45f * level;
+                    // the crown fire: one to two big tongues in the canopy, their tops licking up past it
+                    int crown = level > .5f ? 2 : 1;
+                    for (int c = 0; c < crown; c++)
+                    {
+                        float a = R() * 6.283f, rr = cr * .55f * math.sqrt(R());
+                        var at = new float3(t.x + math.cos(a) * rr, gy + h * (.32f + R() * .36f), t.y + math.sin(a) * rr);
+                        float s = h * (.26f + R() * .2f) * body;
+                        EmitFlipbook(at, lean, s, s * (.2f + R() * .25f), .6f + R() * .5f, FlameHot, FlameDeep, .9f, .45f, .6f, .05f);
+                        spent++;
+                    }
+                    // the white-hot heart of the crown fire, smaller and lower
+                    if (close || R() < .5f)
+                    {
+                        var at = new float3(t.x + (R() - .5f) * cr * .4f, gy + h * (.3f + R() * .2f), t.y + (R() - .5f) * cr * .4f);
+                        float s = h * (.14f + R() * .08f) * body;
+                        EmitFlipbook(at, lean * .7f, s, s * .15f, .3f + R() * .2f, FlameCore, FlameHot, .95f, .9f, .6f, .03f);
+                        spent++;
+                    }
+                    // the foot of the tree: the trunk and the litter round it burning
+                    if (R() < .7f)
+                    {
+                        float a = R() * 6.283f, rr = cr * (.2f + R() * .5f);
+                        var at = new float3(t.x + math.cos(a) * rr, gy, t.y + math.sin(a) * rr);
+                        float s = h * (.14f + R() * .12f) * body;
+                        EmitFlipbook(at, lean * .8f, s, s * .3f, .45f + R() * .4f, FlameHot, FlameDeep, .85f, .5f, .5f, .06f);
+                        spent++;
+                    }
+                }
+            }
+            int tongues = trees > 0 ? (R() < level ? 1 : 0) : 1 + (int)(level * 2.5f * Intensity);
             for (int k = 0; k < tongues; k++)
             {
                 float a = R() * 6.283f, r = .78f * math.sqrt(R());
