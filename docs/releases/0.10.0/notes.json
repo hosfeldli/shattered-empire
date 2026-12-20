@@ -215,7 +215,10 @@
       "The Worm no longer splits into a stack of discs when it rises steeply.",
       "Spore Spires are now the Mire's dark chitin with ember seams, instead of olive grey.",
       "Flame troopers carry a rifle, with fuel tanks and the flame wand on their back, and switch to the wand when they fire it.",
-      "Wildfires, burning ground and flamethrower fires use new simulated flames, and the flamethrower jet has a hot core, rolling fireballs, burning drips and oily smoke where it lands."
+      "Wildfires, burning ground and flamethrower fires use new simulated flames, and the flamethrower jet has a hot core, rolling fireballs, burning drips and oily smoke where it lands.",
+      "Flame troopers now throw a thick, rolling stream of fire from their wands that you can follow from the default camera, one stream per trooper.",
+      "Burning forests burn tree by tree: flames climb through each crown and lick above the canopy, with fire at the trunks. Charred trees keep their shading, without the old tan patches.",
+      "Wildfires, burning ground and flamethrower splashes use new simulated flames, and oily smoke rises only where the fire burns."
      ]
     }
    ]
