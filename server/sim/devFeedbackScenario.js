@@ -106,7 +106,7 @@ export function stageFeedback(game) {
 
   // airhimars (2026-12-20): the pair fire 2.4 s apart (not in the same tick); a third battery beside them parked side-on
   // to the mark (its pod traverses ~100 degrees on the turntable before it fires), with Extra Salvo I (a two-rocket
-  // ripple), holding its first shot 10 s so the capture sees the traverse; the mark is made to last. Air: an enemy
+  // ripple), holding its first shot 25 s so the capture sees the traverse; the mark is made to last. Air: an enemy
   // Fighter Jet and helicopter (hold fire, made to last) for the second jet to dogfight, and a helicopter of yours on the
   // enemy group (it drops down to fire)
   const himarsTurn = [], foeAir = [], heli = [];
@@ -116,13 +116,13 @@ export function stageFeedback(game) {
   if (h0 && mk) {
     // 5.2 from the mark (well outside the 3.5 dead zone), off the pair's line of fire by ~30 degrees
     const ba = Math.atan2(h0.z - mk.z, dxBetween(mk.x, h0.x));
-    for (const da of [.5, -.5, .8, -.8, 1.1, -1.1]) {
-      const p = { x: wrapX(mk.x + Math.cos(ba + da) * 5.2), z: mk.z + Math.sin(ba + da) * 5.2 };
-      if (flat(p) && stand(p, 'missile_battery') && near(me, 'missile_battery', p, himarsTurn)) break;
+    turn: for (const r of [5.2, 4.6, 5.8, 6.4]) for (const da of [.5, -.5, .8, -.8, 1.1, -1.1, .3, -.3, 1.5, -1.5]) {
+      const p = { x: wrapX(mk.x + Math.cos(ba + da) * r), z: mk.z + Math.sin(ba + da) * r };
+      if (stand(p, 'missile_battery') && near(me, 'missile_battery', p, himarsTurn)) break turn;
     }
     const bat = ACTION_UNITS.missile_battery;
     for (const u of himarsTurn) {
-      u.mode = 'guard'; u.attack = mk.id; u.deployed = true; u.setupUntil = 0; u.readyAt = game.time + 10;
+      u.mode = 'guard'; u.attack = mk.id; u.deployed = true; u.setupUntil = 0; u.readyAt = game.time + 25;
       u.yaw = Math.atan2(dxBetween(u.x, mk.x), mk.z - u.z) + 1.75; u.turretYaw = u.yaw;
       setMods(u, lineMods(bat, (bat.upgrades ?? []).map((l, i) => i === 0 ? 1 : 0)));
     }

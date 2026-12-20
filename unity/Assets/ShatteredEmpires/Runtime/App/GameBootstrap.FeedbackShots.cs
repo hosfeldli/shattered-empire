@@ -355,10 +355,10 @@ namespace SE.Runtime.App
                     float dx = t.HasValue ? g.DxWrap(p.Value.x, t.Value.x) : 1f, dz = t.HasValue ? t.Value.z - p.Value.z : 0f, l = Mathf.Max(.01f, Mathf.Sqrt(dx * dx + dz * dz));
                     dx /= l; dz /= l;
                     // a rear three-quarter view across the line of fire, low and close
-                    AimAt(p.Value + new Vector3(dx, 0, dz) * .25f, .15f, 1.5f, YawAlong(-dz * .8f + dx * .6f, dx * .8f + dz * .6f), 24f);
+                    Cam(p.Value + new Vector3(dx, 0, dz) * .15f, 2.1f, YawAlong(dz * .8f + dx * .6f, -dx * .8f + dz * .6f), 30f);
                     yield return Wait(.3f);
                     if (fbHimarsShooter == id && firstLaunch < 0f) firstLaunch = fbHimarsLaunch;
-                    AimAt(p.Value + new Vector3(dx, 0, dz) * .25f, .15f, 1.5f, YawAlong(-dz * .8f + dx * .6f, dx * .8f + dz * .6f), 24f);
+                    Cam(p.Value + new Vector3(dx, 0, dz) * .15f, 2.1f, YawAlong(dz * .8f + dx * .6f, -dx * .8f + dz * .6f), 30f);
                     Clean("himarsturn_" + (k++).ToString("00"));
                     if (firstLaunch > 0f && Time.realtimeSinceStartup - firstLaunch > 3f) break;
                 }
@@ -371,8 +371,8 @@ namespace SE.Runtime.App
                     float dx = g.DxWrap(q.Value.x, t.Value.x), dz = t.Value.z - q.Value.z;
                     var mid = q.Value + new Vector3(dx, 0, dz) * .5f;
                     float yaw = YawAlong(-dz, dx);
-                    while (!(fbHimarsShooter == id && fbHimarsLaunch != seen) && Time.realtimeSinceStartup < giveUp) { AimAt(mid, 1f, 7.5f, yaw, 20f); yield return null; }
-                    for (int s = 0; s < 14; s++) { AimAt(mid, 1f, 7.5f, yaw, 20f); yield return Wait(.2f); Clean("himarsarc_" + s.ToString("00")); }
+                    while (!(fbHimarsShooter == id && fbHimarsLaunch != seen) && Time.realtimeSinceStartup < giveUp) { Cam(mid, 5.5f, yaw, 26f); yield return null; }
+                    for (int s = 0; s < 14; s++) { Cam(mid, 5.5f, yaw, 26f); yield return Wait(.2f); Clean("himarsarc_" + s.ToString("00")); }
                 }
             }
 
