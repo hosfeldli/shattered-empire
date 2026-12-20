@@ -20,6 +20,8 @@ namespace SE.Runtime.Effects
         Material waveMaterial;
         int waveCount, waveVertexCount;
         public Func<float, float, float> GroundAt;
+        /// <summary>flame2 pass 2: the trees near a map point (x, z, radius, dst) as (x, z, height, crown radius) (TerrainRenderer.TreeCrowns).</summary>
+        public Func<float, float, float, float4[], int> TreesNear;
 
         void GroundShock(float3 point, float radius, float duration)
         {

@@ -1,7 +1,7 @@
 // Particles for combat and weather, drawn from a pooled StructuredBuffer in one call per blend mode.
 // Kinds (extra.w): 0 soft puff (smoke, dust, fireballs), 1 flame (rising, flickering, white-hot core),
 // 2 flat ring on the ground (shockwaves, dust rings), 3 streak stretched along extra.xyz (tracers,
-// rain, sparks). Everything is procedural: no textures.
+// rain, sparks), 4 fire ribbon along extra.xyz (flame2: the flamethrower stream). Procedural except the flipbook.
 Shader "SE/Billboard"
 {
     Properties
@@ -301,6 +301,20 @@ Shader "SE/Billboard"
                     float n = noise(float2(atan2(d.y, d.x) * 6, t + i.shape.z));
                     a = (edge + trail) * (0.7 + 0.3 * n) * i.color.a;
                     color = i.color.rgb * (1 + i.shape.w);
+                }
+                else if (i.kind > 3.5)
+                {
+                    // flame2 pass 2: a fire ribbon (kind 4), one segment of a flamethrower stream laid along the stretch
+                    // vector: a turbulent edge torn by noise scrolling down the stream, white-yellow at its axis, the
+                    // particle colour (orange to deep red) out to the edge, soft ends so the segments overlap into one stream
+                    float roll = fbm(float2(d.x * 1.3 + i.shape.z, d.y * 2.2 - t * 7.0));
+                    float fine = fbm(float2(d.x * 3.1 - i.shape.z, d.y * 4.7 - t * 11.0));
+                    float r = abs(d.x) + (roll - .5) * .95 + (fine - .5) * .4;
+                    float body = 1 - smoothstep(.35, 1.0, r);
+                    float ends = smoothstep(-1.0, -.55, d.y) * (1 - smoothstep(.55, 1.0, d.y));
+                    a = body * ends * i.color.a;
+                    half hot = (half)saturate(.95 - r * 2.2);
+                    color = lerp(i.color.rgb, half3(1.0h, .88h, .55h), hot * hot * .85h) * (1 + i.shape.w);
                 }
                 else if (i.kind > 2.5)
                 {

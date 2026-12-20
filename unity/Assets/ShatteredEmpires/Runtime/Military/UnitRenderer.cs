@@ -303,6 +303,23 @@ namespace SE.Runtime.Military
         public void NoteFlame(int shooter, float time) { if (shooter > 0) flameAt[shooter] = time; }
         /// <summary>Seconds since the squad's last flamer volley (a large number if it never flamed): the capture waits on it.</summary>
         public float FlameAge(int id, float time) => flameAt.TryGetValue(id, out float at) ? time - at : 1e9f;
+        /// <summary>flame2 pass 2: where a squad's flame troopers stood when last drawn up close (map foot point, facing in w),
+        /// so a volley's stream leaves their wands rather than the squad's centre. Up to three men.</summary>
+        struct WandSet { public float4 A, B, C; public int N; public float At; }
+        readonly Dictionary<int, WandSet> wands = new Dictionary<int, WandSet>();
+
+        /// <summary>The flame troopers of squad <paramref name="id"/> drawn within the last half second: their foot points
+        /// (facing in w) into <paramref name="dst"/>; returns how many (0: not drawn up close, use the squad's muzzle).</summary>
+        public int FlameTroopers(int id, float time, float4[] dst)
+        {
+            if (dst == null || !wands.TryGetValue(id, out var w) || time - w.At > .5f) return 0;
+            int n = Math.Min(w.N, dst.Length);
+            if (n > 0) dst[0] = w.A;
+            if (n > 1) dst[1] = w.B;
+            if (n > 2) dst[2] = w.C;
+            return n;
+        }
+
         bool Flaming(int id, float time) => flameAt.TryGetValue(id, out float at) && time - at >= 0f && time - at < FlameHold;
 
         /// <summary>A shot seen in the combat stream: the shooter keeps facing its target for a while.</summary>
@@ -819,6 +836,7 @@ namespace SE.Runtime.Military
             // forget shots nobody remembers any more
             if (lastShot.Count > 4096) { lastShot.Clear(); shotCounts.Clear(); }
             if (flameAt.Count > 1024) flameAt.Clear();
+            if (wands.Count > 1024) wands.Clear();
             if (incoming.Count > 4096) incoming.Clear();
         }
 
@@ -870,6 +888,8 @@ namespace SE.Runtime.Military
             bool underFire, float2 threat, int deployHint, int alive = 6, int posture = 0, int suppression = 0)
         {
             bool flaming = level == 2 && Flaming(id, time);   // flame2: the flame troopers hold the wand while volleys come
+            int flameMen = torsoOf[slot] == Detail.Rifle ? (equipment >> KitFlameShift) & 3 : 0;
+            var wandSet = new WandSet();
             // up close every man of the squad at full strength has his place and the fallen are left out (the rest
             // keep theirs); further out a few stand for the squad
             int full = Math.Max(1, Math.Min(MaxFigures, (int)menMax[slot]));
@@ -1059,6 +1079,12 @@ namespace SE.Runtime.Military
                 {
                     AddFigure(ManTorso(torsoOf[slot], equipment, f, flaming), foot, figureFacing, scale, body, rigStride, Mathf.Max(spread[slot], stand * .6f),
                         rigPhase, shotAge, equipment, view, assisting, reloadCycle, seed, pose, poseTime, gait, slot * MaxFigures + f, hitAge);
+                    if (f < flameMen && wandSet.N < 3)
+                    {
+                        var wp = new float4(foot, figureFacing);
+                        if (wandSet.N == 0) wandSet.A = wp; else if (wandSet.N == 1) wandSet.B = wp; else wandSet.C = wp;
+                        wandSet.N++;
+                    }
                     if (mortar && f == 0 && setup < .15f)
                     {
                         // packed: the tube rides on the loader's back
@@ -1074,6 +1100,7 @@ namespace SE.Runtime.Military
                     SimpleKit(foot, figureFacing + j * 0.1f, scale, equipment, ManTorso(torsoOf[slot], equipment, f));   // UnitRenderer.UpgradeKit.cs
                 }
             }
+            if (flameMen > 0 && wandSet.N > 0) { wandSet.At = time; wands[id] = wandSet; }
             }   // fixed (trail)
             if (mortar && level == 2 && setup > .15f)
             {

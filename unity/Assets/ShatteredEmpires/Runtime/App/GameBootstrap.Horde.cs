@@ -528,12 +528,25 @@ namespace SE.Runtime.App
         readonly Blaze[] blazes = new Blaze[96];
         int blazeCount;
         float flamerCone = -1f;
+        readonly float4[] wandBuf = new float4[3];   // flame2 pass 2: the volley's flame troopers (UnitRenderer.FlameTroopers)
 
         /// <summary>A flamer volley ('fire' with weapon flamer): a jet over the cone from the squad toward its target.</summary>
         void Flamer(SE.Core.Protocol.CombatEvent e, float3 muzzle, float3 target)
         {
             if (flamerCone < 0f) flamerCone = Mathf.Max(.1f, SE.Core.Protocol.ProtocolDecoder.Float(session.Defs?["WEAPONS"]?["flamer"]?["cone"], .42f));
-            fx.FlamerJet(muzzle + new float3(0, -.02f, 0), target, flamerCone, .9f);
+            // flame2 pass 2: a rifle squad's flame troopers each throw their own stream from the wand (where they were last
+            // drawn up close); the first is the lead jet with the landing fire, smoke and splashes. Further out, or a
+            // Flame Squad, one stream from the squad's muzzle.
+            int men = units.FlameTroopers(e.Shooter, time, wandBuf);
+            if (men == 0) fx.FlamerJet(muzzle + new float3(0, -.02f, 0), target, flamerCone, 1.1f);
+            for (int m = 0; m < men; m++)
+            {
+                var foot = wandBuf[m].xyz;
+                var aim = math.normalizesafe(new float3(target.x - foot.x, 0, target.z - foot.z), new float3(0, 0, 1));
+                var wand = foot + aim * .028f + new float3(0, .03f, 0);
+                var at = target + new float3(aim.z, 0, -aim.x) * ((m - (men - 1) * .5f) * .07f);   // each man's stream lands beside the last
+                fx.FlamerJet(wand, at, flamerCone, 1.1f, m == 0);
+            }
             units.NoteFlame(e.Shooter, time);   // flame2: its flame troopers swap the rifle for the wand (UnitRenderer.ManTorso)
             units.NoteShot(e.Shooter, e.Target, time, new Vector2(target.x, target.z));
             audioDirector?.Play("flame", muzzle, .8f, 2.5f, 2, rts.Distance);
