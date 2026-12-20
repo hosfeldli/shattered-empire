@@ -335,7 +335,7 @@ function blightStep(game, civ, owned, enemy, home, p) {
   if (!home) return false;
   const coop = h.mode !== 'versus' && h.mode !== 'outbreak';
   const wave = h.phase === 'wave';
-  if (game.time < (p.blightAt || 0)) return coop && wave;
+  if (game.time < (p.blightAt || 0)) return coop && (wave || game.time < (p.blightPre || 0));
   p.blightAt = game.time + 6;
   const byId = new Map(owned.map((u) => [u.id, u]));
   // ---- the strike group on a hive ----
@@ -362,7 +362,11 @@ function blightStep(game, civ, owned, enemy, home, p) {
   // when the gate is announced), not on the headquarters, so the swarm meets the army in the chokepoint
   // blight round 2 (2026-12-14): on maps without lanes, the front toward the nearest hive (horde.blightFront)
   const lane = coop ? laneHold(game, home) || blightFront(game, home) : null;
-  if (wave || (lane && h.phaseEnd - game.time < 15)) {
+  // AI follow-up pass: the last 15 s before a wave hold too (blightPre: when the wave comes), and the planner runs no
+  // operations then either; an expansion sent its troops out to the site every plan while this hold pulled them back
+  // to the gate (3 s order flips at saltcliff)
+  p.blightPre = !wave && lane && h.phaseEnd - game.time < 15 ? h.phaseEnd : 0;
+  if (wave || p.blightPre) {
     const hold = lane || home;
     // behaviour pass (2026-12-19: Blight maps had 3-4x the order reversals of the others): pickets, the wounded going home
     // and the scout keep their jobs, a squad falling back or a unit the battle tactics just moved is left alone for that
@@ -407,7 +411,7 @@ function blightStep(game, civ, owned, enemy, home, p) {
       }
     }
   }
-  return coop && wave;
+  return coop && (wave || !!p.blightPre);
 }
 
 /**
@@ -612,8 +616,10 @@ function marchTogether(game, civ, p, group, site, bases) {
       for (const v of ground) if (distance(u, v) <= MARCH.cluster) n++;
       if (n > best || n === best && hub && distance(u, live) < distance(hub, live)) { best = n; hub = u; }
     }
-    const field = hub && best >= Math.max(2, ground.length * .4) && distance(hub, live) > MARCH.far + 2 && !bases.some((b) => distance(b, hub) < MARCH.home);
-    const at = field ? hub : game.lerpPoint(base, live, MARCH.lead / far);
+    const edge = game.lerpPoint(base, live, MARCH.lead / far);
+    const field = hub && best >= Math.max(2, ground.length * .4) && distance(hub, live) > MARCH.far + 2 &&
+      (!bases.some((b) => distance(b, hub) < MARCH.home) || distance(hub, live) < distance(edge, live));   // a crowd already past the base's edge is not walked back
+    const at = field ? hub : edge;
     const spot = game.nav.nearest(at, ACTION_UNITS[(field ? hub : ground[0]).type], 1.5) || at;
     const stage = game.lerpPoint(live, spot, Math.min(.5, (live.radius + 2.2) / Math.max(.1, distance(live, spot))));
     m = p.march = { site: live.id, since: p.since, off: false, x: spot.x, z: spot.z, sx: stage.x, sz: stage.z, at: game.time, orderAt: -99, sent: [], best: 1e6, batches: 0 };
@@ -621,7 +627,10 @@ function marchTogether(game, civ, p, group, site, bases) {
   if (m.off || game.time - m.at > MARCH.give && !m.batches) return group;   // close to home, or the muster never formed
   const muster = { x: m.x, z: m.z }, stage = { x: m.sx, z: m.sz };
   const sent = new Set(m.sent), onWay = [], ready = [], coming = [];
-  for (const u of ground) (sent.has(u.id) ? onWay : distance(u, muster) <= MARCH.muster ? ready : coming).push(u);
+  // a unit already further along than the muster (it reached the site and stepped out, or was out ahead) is never sent back
+  // to it: it is handed to secureSite as before
+  const reach = distance(muster, live) - MARCH.muster;
+  for (const u of ground) (sent.has(u.id) ? onWay : distance(u, muster) <= MARCH.muster ? ready : distance(u, live) < reach ? there : coming).push(u);
   // the batch on its way: members that stopped short (a fight, a block) are sent on together, the clock kept while it closes in
   if (onWay.length) {
     const nearest = Math.min(...onWay.map((u) => distance(u, live)));
