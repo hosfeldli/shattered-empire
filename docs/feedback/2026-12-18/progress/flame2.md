@@ -118,6 +118,73 @@ Before is `D:/Projects/se_scratch/shots/flame2/before/`. After is `D:/Projects/s
 - The flamer stream is still thin at battle-to-operational zoom. The fires it starts read better than the jet itself.
 - The before shots used the newer server staging code, so the before and after flamer scenes differ.
 
+## Pass 2 (coordinator review of the a6 shots)
+
+The coordinator's review found the a6 shots fell short. There was no visible flamethrower stream, only rifle tracers
+and small fires where the fuel landed. The wildfire flames were small, sparse tongues floating in front of black
+trees. Commits on `fb/flame2` after merging feature/unity-client (a28f7d3): 61986b5 (ribbon jet, tree fire, char), 68685b9.
+
+- **The stream is a fire ribbon.** It uses a new Billboard particle kind 4: a stretched segment with torn, rolling
+  edges, noise scrolling down the stream, a yellow axis, and orange to deep red toward the edge.
+  - Six overlapping segments along the fuel's arc are re-laid every 0.07 s for the whole volley (1.1 s), so the jet
+    reads as one thick, continuous, widening stream.
+  - It grows out of the nozzle and thins as the valve closes.
+  - A narrow additive white-hot core covers the first 60%.
+  - Rolling flipbook billows ride the arc, and the fire, smoke and splashes at the landing point are kept.
+  - It is drawn at RTS scale, not true size.
+  - The body is alpha-blended with low heat so it stays orange over daylight grass. The first try overexposed it to
+    white.
+- **Each flame trooper throws his own stream from his wand.** UnitRenderer records where the squad's flame troopers
+  stood when last drawn up close (`FlameTroopers`). The volley draws one stream per trooper, so up to three streams
+  leave the men holding wands. The first is the lead jet with the landing fire. Further out, where the men are not
+  drawn individually, one stream leaves the squad.
+- **Burning trees burn as one.** EffectsRenderer.Wildfire queries the burning hex's built trees
+  (`TerrainRenderer.TreeCrowns`: position, height, crown radius). Each burning tree gets:
+  - big flipbook flames in the crown, their tops licking up past the canopy;
+  - a white-hot heart;
+  - fire at the foot of the trunk.
+
+  The ground between trees burns low. A hex without built trees keeps the old tongues. The flame budget goes from 90
+  to 130 per 0.08 s tick.
+- **Char.** The ember spots that lit whole leaf cards into tan blotches now glow only at the field's peaks. Fully
+  charred crowns keep about twice the leaf colour, so they show some light and shade instead of flat black.
+- **Additive particle ring 4096 → 8192.** The tree flames overflowed it: a7 skipped 46,271 particles over the capture
+  run, a8 skipped 322. The ring draws only its live window.
+- **Cost.**
+  - Lead jet: about 190 particles a volley at full effects.
+  - Each extra trooper's stream: about 100.
+  - Wildfire: up to 130 flames per tick across the hexes in view.
+
+**Perf, massive bench** (same script; the machine is still noisy):
+
+| Run | Overall | Zoom 14 | Zoom 40 |
+|---|---|---|---|
+| a8 #1 | 33.7 | 22.2 | 45.1 |
+| a8 #2 | 41.0 | 16.1 | 65.9 |
+| before #3 | 40.0 | 16.7 | 63.2 |
+| a6 | 39.5 | 18.5 | 60.6 |
+
+The low a8 #1 at zoom 40 (GPU 21 ms) did not repeat (GPU 10.8 ms in a8 #2), so I read it as machine noise. The
+massive battle has no flamethrowers, so these runs cover the ring and shader changes, not a heavy flamer fight.
+
+Capture fps in the a8 run:
+- 76–90 in the wildfire shots, 114–144 in the flamer shots after the first;
+- flamer_0 logged 2 fps: a one-off stall on the first shot after staging (a7 logged 56 on the same shot).
+
+**Pass 2 shots** (`D:/Projects/se_scratch/shots/flame2/a8/`):
+- `D:/Projects/se_scratch/shots/flame2/a8/flamer_6.png`, battle zoom: two thick orange streams leave the flame
+  troopers' wands and widen onto the enemy, a third burns onto the tank, and the rest of the squad holds rifles.
+- `D:/Projects/se_scratch/shots/flame2/a8/flamer_2.png` and `flamer_0.png`: streams onto the tank, closer.
+- `D:/Projects/se_scratch/shots/flame2/a8/flamer_14.png` and `flamer_15.png`: operational zoom, where the streams
+  still read as yellow-orange jets.
+- `D:/Projects/se_scratch/shots/flame2/a8/wildfire_close_0.png`: burning conifers with big flames in their crowns
+  and at their feet. Charred trees are dark but no longer flat black, and the tan blotches are gone.
+
+**Still open after pass 2:**
+- The burning stand is denser than in a6, but it is a row of burning trees rather than a solid wall of flame.
+- Charred trees are still very dark in the close shot, where the smoke dims the scene.
+- With three streams per squad, a mass flamer fight costs about 400 particles per volley. I did not bench that case.
+
 ## Release notes
 
 **Gameplay**
@@ -126,4 +193,6 @@ Before is `D:/Projects/se_scratch/shots/flame2/before/`. After is `D:/Projects/s
 
 **Visuals & audio**
 - Flame troopers carry a rifle, with fuel tanks and the flame wand on their back, and switch to the wand when they fire it.
-- Wildfires, burning ground and flamethrower fires use new simulated flames, and the flamethrower jet has a hot core, rolling fireballs, burning drips and oily smoke where it lands.
+- Flame troopers now throw a thick, rolling stream of fire from their wands that you can follow from the default camera, one stream per trooper.
+- Burning forests burn tree by tree: flames climb through each crown and lick above the canopy, with fire at the trunks. Charred trees keep their shading, without the old tan patches.
+- Wildfires, burning ground and flamethrower splashes use new simulated flames, and oily smoke rises only where the fire burns.
