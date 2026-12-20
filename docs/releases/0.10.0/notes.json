@@ -1,10 +1,10 @@
 {
  "schema": 1,
  "version": "0.10.0",
- "date": "2026-12-19",
+ "date": "2026-12-20",
  "draft": true,
  "title": "Shattered Empires 0.10.0",
- "summary": "TODO: two or three plain sentences on what changed for players.",
+ "summary": "The Blight returns as the Mire: a heaving tide of bodies that piles against your walls, grows Spore Spires against aircraft and sends a Worm made of the swarm at your bases. Late games move faster, with supply limits that rise past 300 and one Adaptive AI that attacks in real waves and team pushes. Also new: the technical, a true fighter jet, flamethrower and grenade upgrades, an upgrade grid for every building, forest fires, new biomes and a tighter Iron Front.",
  "since": {
   "version": "0.9.0",
   "commit": "14c75d2"
@@ -278,20 +278,6 @@
       "Flames right in front of the camera no longer stretch into tall columns.",
       "Wheeled vehicles no longer get stuck nose-first against a wall in the headquarters courtyard, at a factory or next to a bunker. They now back up and turn round, three-point-turn style.",
       "Units sent back to base now gather at its edge rather than squeezing into the headquarters courtyard."
-     ]
-    }
-   ]
-  },
-  {
-   "heading": "Sources to write from (delete this section)",
-   "category": "other",
-   "blocks": [
-    {
-     "type": "bullets",
-     "items": [
-      "docs/blight/DESIGN.md",
-      "docs/feedback/2026-12-18/NOTES.md",
-      "docs/feedback/2026-12-18/PLAN.md"
      ]
     }
    ]
