@@ -62,6 +62,8 @@ namespace SE.Runtime
         public static bool OffWildfire;
         /// <summary>No shadows from trees and rocks.</summary>
         public static bool OffTreeShadows;
+        /// <summary>2026-12-20 (mirepile): the Mire does not pile against trees, walls and buildings (no MireObstacles field).</summary>
+        public static bool OffMirePile;
 
         public static void ParseOff(string list)
         {
@@ -77,12 +79,13 @@ namespace SE.Runtime
                 if (k == "riverfar") OffRiverFar = true;
                 if (k == "wildfire") OffWildfire = true;
                 if (k == "treeshadows") OffTreeShadows = true;
+                if (k == "mirepile") OffMirePile = true;
             }
         }
 
         public static string DescribeOff() =>
             (OffClouds ? "clouds," : "") + (OffShrubs ? "shrubs," : "") + (OffRocks ? "rocks," : "") + (OffDensity ? "density," : "") +
-            (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "");
+            (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "") + (OffMirePile ? "mirepile," : "");
 
         public static void Parse(string list)
         {

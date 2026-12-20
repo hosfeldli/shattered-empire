@@ -18,6 +18,9 @@ namespace SE.Runtime.Horde
     {
         public const float HeapMax = 7.5f;
         public NativeArray<float4> Tiles;
+        /// <summary>The obstacle field the heap banks against (MireObstacles.Cells; a one-cell placeholder with Obst.N = 0 when there is none).</summary>
+        public NativeArray<float2> ObstCells;
+        public MireObstParams Obst;
         public int W, H;
         public bool Wrap;
         public float Fuse = 40f, Cap = 240f;
@@ -49,7 +52,21 @@ namespace SE.Runtime.Horde
             }
         }
 
-        public void Dispose() { if (Tiles.IsCreated) Tiles.Dispose(); }
+        NativeArray<float2> placeholder;
+
+        /// <summary>Point the heap at an obstacle field (null: none; the heap then reads a one-cell placeholder it never samples).</summary>
+        public void SetObstacles(MireObstacles o)
+        {
+            if (o != null && o.Cells.IsCreated) { ObstCells = o.Cells; Obst = o.Params; return; }
+            if (!placeholder.IsCreated) placeholder = new NativeArray<float2>(1, Allocator.Persistent);
+            ObstCells = placeholder; Obst = default;
+        }
+
+        public void Dispose()
+        {
+            if (Tiles.IsCreated) Tiles.Dispose();
+            if (placeholder.IsCreated) placeholder.Dispose();
+        }
 
         // ------------------------------------------------------------------ the shared functions (Burst-safe, static)
 
@@ -110,7 +127,7 @@ namespace SE.Runtime.Horde
         /// The heap's top above the ground at a map position, in metres (SE/MireSlick MireHeight without its noisy edge);
         /// mass = the creatures there.
         /// </summary>
-        public static float Surface(in NativeArray<float4> tiles, int w, int h, bool wrap, float fuse, float cap, float2 m, float t, out float mass)
+        public static float Surface(in NativeArray<float4> tiles, int w, int h, bool wrap, float fuse, float cap, in NativeArray<float2> ocells, in MireObstParams op, float2 m, float t, out float mass)
         {
             float3 f = Field(tiles, w, h, wrap, m);
             mass = f.x;
@@ -119,7 +136,32 @@ namespace SE.Runtime.Horde
             float dens = math.saturate(f.x / math.max(1f, cap * 2f));
             float heave = (Noise(m * 2.3f + new float2(t * .8f, t * .55f)) - .5f) * (.25f + .7f * dens) * fused;
             float s = math.saturate(fused / .35f), smooth = s * s * (3f - 2f * s);
-            return hh * smooth + .35f * fused + heave + .5f * math.saturate(fused * 3f);
+            float baseH = hh * smooth + .35f * fused + heave + .5f * math.saturate(fused * 3f);
+            if (op.N > 0 && fused > 0f)
+            {
+                float2 ob = MireObstacles.Sample(ocells, op, m, out float fade);
+                baseH += Bank(ob, fade, dens, smooth, baseH);
+            }
+            return baseH;
+        }
+
+        /// <summary>
+        /// 2026-12-20 (mirepile; the user: "make the mire pile around trees and buildings and walls"): the heap banks up
+        /// against what stands in it (MireObstacles), like a drift: the surface rises toward the obstacle by up to 1.5 m at
+        /// a thin edge and 5.5 m where the mass is densest, reaching 4-9 m out (the heap mesh is ~4 m between vertices), but never past 70 % of the obstacle's height
+        /// (a heap already taller than that is left as it is: a tree in the thick of it is simply engulfed). More than a
+        /// metre inside a footprint the heap sinks to a 0.3 m skin (by 3 m in it is all gone), so a building taller than the
+        /// heap stands up out of the drift round its walls instead of under a slab (one lower than the heap is engulfed). ob = (signed distance m, obstacle height m), fade = the field
+        /// window's edge fade, fusedSmooth = smoothstep(0, .35, fused), heap = the surface there without the bank (m).
+        /// Metres. SE/MireSlick MireBank: keep in step.
+        /// </summary>
+        public static float Bank(float2 ob, float fade, float dens, float fusedSmooth, float heap)
+        {
+            float reach = 4f + 5f * dens;
+            float k = math.saturate(1f - math.max(ob.x, 0f) / reach);
+            float hgt = math.min(math.max(0f, ob.y * .7f - heap), 1.5f + 4f * dens);
+            float sink = math.smoothstep(1f, 3f, -ob.x) * fade * math.saturate((ob.y - heap) / 3f);
+            return hgt * k * k * (3f - 2f * k) * fade * fusedSmooth * (1f - sink) - math.max(0f, heap - .3f) * sink;
         }
     }
 }

@@ -4,7 +4,7 @@
 //
 // Usage: node tools/fb-shots.mjs --player=D:/path/ShatteredEmpires.exe --out=D:/path/shots [--only=jet,warthog]
 //          [--port=8095] [--width=1920] [--height=1080] [--quality=high] [--seed=3]
-// Groups for --only: base, flamer, himars, technical, warthog, jet, wildfire, rivers, strategic, burnt, benchmire (default: all; a full
+// Groups for --only: base, flamer, himars, technical, warthog, jet, wildfire, rivers, strategic, burnt, benchmire, benchpile (default: all; a full
 // run takes about 8 minutes, most of it waiting for burnt ground to smoulder and cool).
 // --scenario=mire (shots2, 2026-12-20): a horde sandbox with the 'fbmire' staging (the Mire tide at a defended base, the Worm,
 // Spore Spires over held helicopters); its groups are mireworm, mirespire, mire, mirecreatures, mirehive (about 4 minutes).
@@ -32,6 +32,8 @@ const args = ['-fb-shots', out, '-server', `ws://127.0.0.1:${port}/ws`, '-seed',
   '-screen-width', arg('width', '1920'), '-screen-height', arg('height', '1080'), '-quality', arg('quality', 'high'), '-logFile', join(out, 'fb-shots.log')];
 if (only) args.push('-fb-only', only);
 if (arg('scenario', '') === 'mire') args.push('-battle', 'fbmire', '-objective', 'horde');
+// --perf-off=a,b: feature switches (PerfFlags.ParseOff), e.g. mirepile for the Mire's piling off (a before shot)
+if (arg('perf-off', '')) args.push('-perf-off', arg('perf-off', ''));
 console.log(`fb-shots: ${player} ${args.join(' ')}`);
 const run = spawn(player, args, { stdio: 'ignore' });
 const timer = setTimeout(() => { console.error('fb-shots: timed out'); run.kill(); }, 20 * 60 * 1000);

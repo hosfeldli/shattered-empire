@@ -76,7 +76,10 @@ Shader "SE/MireWorm"
             o.normalWS = normalize(R2 * n.x + U2 * n.y + F * n.z * saturate(rad / max(len, 1e-4)));
             // data: x seam glow, y tooth, z melt, w segment index
             o.data = float4((1 - vcolor.a) * h.events.x, 1 - vcolor.g, melt, h.extra.w > .5 ? h.extra.y : -2 - h.extra.y);
-            o.hide = float2(phi * rm * bulge, q);
+            // round the body in metres: the Worm's segments are unit-radius meshes, but a spire's model is a slim column
+            // in a unit-height box, so its own radius is used (with rad alone, its hide ran ~10x too fast round it: the
+            // seams' noise aliased into flat orange patches and the bodies into vertical streaks)
+            o.hide = float2(phi * rm * bulge * (h.extra.w > .5 ? 1 : length(p.xy)), q);
             o.around = normalize(R2 * cos(phi) - U2 * sin(phi));
             o.fwd = F;
             return o;
@@ -153,7 +156,17 @@ Shader "SE/MireWorm"
                 // ember: the eyes of the bodies, the seams smouldering in the crevices (a pulse running tail to maw), the throat
                 float pulse = .55 + .45 * sin(T * 4.5 + segIndex * .9);
                 float deep = pow(saturate(1 - cp.x * 1.8), 2);
-                float seam = i.data.x * pulse * (throat ? 2.2 : spire ? .8 : deep * .12) * (1 - .6 * i.data.z);
+                float seam = i.data.x * pulse * (throat ? 2.2 : spire ? 1.6 : deep * .12) * (1 - .6 * i.data.z);
+                // a spire's painted glow (vertex colour, interpolated over big triangles) only says where seams run: drawn as
+                // thin ember cracks through the chitin there, branching (two scales), not as flat orange patches
+                float2 hp = i.hide;
+                float w0 = fwidth(hp.x) + fwidth(hp.y);   // (outside the branch: screen derivatives)
+                if (spire)
+                {
+                    float c0 = abs(MireNoise(hp * .45 + float2(0, T * .02)) - .5), c1 = abs(MireNoise(hp * 1.2 + 7.7) - .5);
+                    float vein = saturate(1 - c0 / (.028 + w0 * .1)) + saturate(1 - c1 / (.018 + w0 * .25)) * .55;
+                    seam *= saturate(vein) * 1.2 + .04;
+                }
                 float ember = seam * _BandStrength + eye * 1.6 * (1 - i.data.z * .5);
                 color += (half3)_Ember.rgb * (half)ember;
                 if (any(isnan(color)) || any(isinf(color))) color = albedo;
