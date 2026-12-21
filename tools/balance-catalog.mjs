@@ -8,7 +8,7 @@ const facingArg = (process.argv.find((a) => a.startsWith('--facing=')) || '--fac
 let armourFacing = null;
 try { armourFacing = (await import('../server/sim/armour.js')).armourVs; } catch (e) { console.error('armour tables unavailable:', e.message); }
 const SMALL = new Set(['carbine', 'rifle', 'smg_team', 'mg', 'mg_light', 'pistol', 'coax']);
-const LOWAIR = { carbine: .1, rifle: .12, smg_team: .15, mg: .3, mg_light: .2 };
+const LOWAIR = { carbine: .04, rifle: .05, smg_team: .06, mg: .3, mg_light: .15 };   // actionCombat.SMALL_ARMS_VS_LOWAIR (counters pass 2026-12-20)
 const FORT = { smallArms: .35, autocannon: .6, flak: .5, mortar: .65 };
 const f1 = (v) => (v == null || !isFinite(v) ? '—' : Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1));
 const value = (c) => (c.materials || 0) + 2 * (c.energy || 0);
@@ -33,11 +33,11 @@ function shot(a, t, isBld, facing = facingArg) {
   if (!m) return null;
   if (!isBld) {
     if (t.aaVulnerable && (w.targets.includes('air') || w.targets.includes('lowair'))) m *= t.aaVulnerable;
-    if (t.move === 'tracked' || t.move === 'wheeled') m *= w.vsArmor ?? 1;
-    if (t.move === 'tracked' && SMALL.has(wk)) m *= .5; else if (t.move === 'infantry' && wk === 'atgun') m *= .58;
+    if (t.move === 'tracked') m *= w.vsArmor ?? 1; else if (t.move === 'wheeled') m *= w.vsLight ?? w.vsArmor ?? 1;
+    if (t.move === 'tracked' && SMALL.has(wk)) m *= .5; else if (t.move === 'infantry') m *= w.vsInf ?? 1;   // counters pass 2026-12-20
     if (armourFacing && !t.air && t.move !== 'infantry') m *= armourFacing(t, wk, facing, !!w.arc || !!a.air).mult;
   } else if (t.armor === 'fortified') m *= SMALL.has(wk) ? FORT.smallArms : FORT[wk] ?? 1;
-  let d = Math.max(1, Math.round(dmg * m - (isBld ? 0 : t.def || 0) * .2));
+  let d = Math.max(!isBld && (t.move === 'tracked' || t.air) && SMALL.has(wk) ? 0 : 1, Math.round(dmg * m - (isBld ? 0 : t.def || 0) * .2));
   const blast = a.blast || (w.blast ? w.blast * .92 : 0);
   if (!isBld && t.move === 'infantry' && t.men > 1) d = Math.min(d, killCap(wk, blast, t.men, !!a.vsInfantry) * t.hp / t.men);
   if (a.burst?.shots && isBld === false) { /* structure burst */ }

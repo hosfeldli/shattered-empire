@@ -50,9 +50,14 @@ test('the Warthog: ground-attack cannon, cannot engage aircraft, slow for a jet 
   const g = create(), s = g.sites[2];
   const jet = place(g, 0, 'fighter', s), heli = place(g, 0, 'helicopter', { x: s.x + .5, z: s.z });
   const aa = place(g, 1, 'air_defense', { x: s.x + 1, z: s.z });
-  jet.hp = heli.hp = 1000;
-  damageActionTarget(g, jet, aa, 40, 'flak'); damageActionTarget(g, heli, aa, 40, 'flak');
-  assert.ok(1000 - jet.hp > 1000 - heli.hp, 'AA hurts the Warthog more');
+  const bomber = place(g, 0, 'bomber', { x: s.x + .25, z: s.z });
+  jet.hp = heli.hp = bomber.hp = 1000;
+  damageActionTarget(g, jet, aa, 40, 'flak'); damageActionTarget(g, heli, aa, 40, 'flak'); damageActionTarget(g, bomber, aa, 40, 'flak');
+  // counters pass 2026-12-20 (intended, docs/feedback/2026-12-18/progress/counters.md): the helicopter now takes double from
+  // flak and autocannons (groundFireVulnerable 2), more than the Warthog's x1.35; the Warthog stays more fragile than a jet
+  // without the weakness (the bomber)
+  assert.ok(1000 - jet.hp > 1000 - bomber.hp, 'AA hurts the Warthog more');
+  assert.ok(1000 - heli.hp > 1000 - jet.hp, 'and the low, slow helicopter most');
   assert.ok(!canEngage(jet, { type: 'helicopter', isUnit: true }), 'cannot be ordered onto aircraft');
 });
 

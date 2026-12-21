@@ -208,3 +208,19 @@ Damage to the defenders per second (the whole fight): rifles 14.3 → 9.0, MG 19
 7.9 → 6.4, artillery 16.4 → 11.2, grenades 20.8 → 21.6. An equal-value infantry assault on a held trench now fails; it
 takes the counters (grenades, flame, tanks at close range, massed artillery over time) or a flank. Tests:
 `test/trench-protection-2026-12-14.test.js`; the 84 combat, fieldworks, squad and behaviour tests still pass.
+
+## 2026-12-20 — Counters pass (rock beats paper)
+User: "increase the rock beats paper balancing on units"; "every unit should have a weakness or multiple ... the AT units
+are super strong with basically no weakness". Full report, matrices and release notes:
+docs/feedback/2026-12-18/progress/counters.md. New tool `tools/counter-matrix.mjs`: every pair of 21 units at equal value,
+many seeds, in parallel (indirect fire and field guns hold their ground).
+- weapons.js: new `vsInf` (mortar 2.2, howitzer 1.4, atgun .3 (was the hard-coded .58), rockets .4, drone_charge .5) and
+  `vsLight` (drone_charge 1.3 on wheeled hulls); drone_charge vsArmor 1.3 -> 2.2; flak groundMul .6 -> .35.
+- actionCombat.js: SMALL_ARMS_VS_LOWAIR rifle .12 -> .05, carbine .1 -> .04, smg .15 -> .06, LMG .2 -> .15; small arms do no
+  minimum damage to tracked hulls or aircraft; Blight creatures keep the old infantry rule.
+- actionDefinitions.js COUNTERS: helicopter groundFireVulnerable 2 (flak, AA guns, autocannons; not jet missiles); anti_armor speed x.75 (.58) and atk 25 -> 30. A .4-.8 s set-up
+  for AT squads was tried and dropped (bounding overwatch re-packed them; they lost to MBTs 10/12).
+- actionAI.buildArmy: an enemy army heavy in AT squads is answered with mortars / SP guns and rifles.
+- Key cells (row win %, equal value): AT vs MBT 50 -> 88; mortar vs AT 33 -> 100; SP gun vs AT 17 -> 88; mortar vs rifles
+  0 -> 100; AA vs helicopter 17 -> 100; IFV vs helicopter 0 -> 88; one-way drones vs MBT 8 -> 81; militia vs IFV 83 -> 0;
+  rifles vs helicopter 100 -> 0.

@@ -140,7 +140,9 @@ test('men and squad firepower; small arms still hurt tracked armour (no Heavy Ar
   const shooter = at(1, 'rifle_squad', 2), tank = at(0, 'tank', -1), squad = at(0, 'rifle_squad', 0);
   damageActionTarget(g, tank, shooter, 40, 'rifle');
   const plain = tank.maxHp - tank.hp; tank.hp = tank.maxHp;
-  assert.ok(plain > 0);
+  // counters pass 2026-12-20 (intended, docs/balance/LOG.md): small arms no longer get the 1-damage floor against a tracked
+  // hull, so a rifle volley that bounces off a tank does nothing (it did exactly the floor, 1, before)
+  assert.equal(plain, 0);
   // squads: 12 men (W3 2026-11-17, R3 decision: more men per squad; was 8), firepower falls with casualties
   assert.equal(ACTION_UNITS.rifle_squad.men, 12);
   assert.equal(menOf(squad), 12); assert.equal(squadFirepower(squad), 1);

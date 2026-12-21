@@ -169,7 +169,9 @@ test('line infantry are cheap, quick and frail; specialists stay valuable', () =
   assert.equal(r.hp, 12 * 9); assert.equal(r.cost.materials, 65); assert.equal(r.time, 7); assert.equal(r.atk, 10);
   assert.equal(m.hp, 10 * 8); assert.equal(m.cost.materials, 40); assert.equal(m.time, 5); assert.equal(m.atk, 6);
   // balance round 3, 2026-12-13 (intended, docs/balance/LOG.md): AT atk 23 -> 25 (lost frontally to tanks after the posture changes)
-  assert.equal(at.hp, 5 * 26); assert.equal(at.atk, 25);
+  // counters pass 2026-12-20 (intended, docs/feedback/2026-12-18/progress/counters.md): AT atk 25 -> 30 with speed x.75, its
+  // rounds at .3 against infantry (was .58): deadly to armour, slow and weak against everything else
+  assert.equal(at.hp, 5 * 26); assert.equal(at.atk, 30);
   assert.equal(sf.hp, 8 * 32); assert.equal(sf.atk, 28);
   assert.equal(ACTION_UNITS.mortar_team.hp, 120);
   // specialists cost clearly more per squad than the line

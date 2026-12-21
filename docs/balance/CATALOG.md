@@ -13,7 +13,8 @@ game ticks) plus the notes below. Regenerate after any data change. Combat agent
    × squad firepower (living men / men × range accuracy 1 → .7 over the outer 60% of reach × (1 − .35 × suppression/100))
    × veterancy (+4% per 4 kills, max +12%) × garrison 1.15 × upgrade hooks (`fireMul`).
 2. On the target: weapon class vs target (`weaponVs`: air / low air / ground; small arms reach low aircraft at 10–30%),
-   × `aaVulnerable` (Warthog 1.35 vs AA), × weapon `vsArmor` vs any vehicle, × .5 small arms vs tracked, × .58 AT gun vs infantry,
+   × `aaVulnerable` (Warthog 1.35 vs AA), × weapon `vsArmor` vs a tracked hull (`vsLight`, else `vsArmor`, vs a wheeled one), × .5 small arms vs tracked, × weapon `vsInf` vs infantry
+   (counters pass 2026-12-20: mortar 2.2, howitzer 1.4, AT gun .3, rockets .4, drone charge .5; Blight creatures keep AT gun .58),
    × fortified-structure armour (`FORTIFIED_VS`: small arms .35, autocannon .6, flak .5, mortar .65),
    × (1 − cover) for units (forest .22 inf / .09 veh, hills .13, urban .18, map features up to .30, ruins rubble .30,
    craters/wrecks up to .40, trench .43 front / .27 flank / .21 vs indirect, Take Cover .40, friendly armour .34, structure
@@ -21,7 +22,7 @@ game ticks) plus the notes below. Regenerate after any data change. Combat agent
    × **posture** (infantry: prone .6 direct / .55 blast, kneeling in cover .9, rushing .85 / 1.1, broken 1.1),
    × **armour facing** (vehicles, `server/sim/armour.js`: penetration chance from pen vs effective armour; front .9 / side 1.15 /
    rear 1.45 / top 1.2 when penetrating, .35 when the round bounces; hull-down front ×.65 and +3 armour),
-   then `− def × 0.2`, minimum 1.
+   then `− def × 0.2`, minimum 1 (0 for small arms against a tracked hull or an aircraft, 2026-12-20).
 3. Squads lose men one at a time; one hit kills at most: a small-arms volley its burst (rifle 3, MG 6), a single direct round
    1 + HE share, a blast the men inside 60% of its radius vs the squad's spread (.52 halted, .34 moving), a tank's HE round
    at most 45% of the men standing (was 6 men flat: it wiped 5-man AT teams in one shot).
@@ -320,3 +321,69 @@ off the threat. p(pen) = clamp(.5 + (pen − armour)/6). Indirect fire and aircr
 | Blast | radius 7.5, core 3.2; units 1500 × falloff (1500 / 717 / 400 / 193 at 3.2 / 5 / 6 / 7); structures 0.82 × max HP × falloff, hardened (fortified, not HQ) × 0.7; HQ 0.72 |
 | Fallout | 60 s within 4.2: 1.2 % max HP/s to hostile ground troops outside structures, fading (def subtracts) |
 | AI | stalemate programme launches at the blocking HQ; its troops scatter from inbound strikes |
+
+## Counter matrix and unit profiles (counters pass, 2026-12-20)
+
+`node tools/counter-matrix.mjs 8` (8 seeds, budget 1500 a side, 180 s, open ground; sides swap on odd seeds). Each cell is
+the row unit's win % against the column unit at equal value (materials + 2 x energy), and in brackets the row unit's mean
+value kept. Mortars, SP guns, missile batteries and field guns hold their ground (indirect fire from .75 of its reach). A
+duel at the time limit goes to the side 15+ points ahead on value kept, else a draw. Aircraft never run out of fuel or
+rounds in a duel (no airfield to return to), which flatters them; the fighter jet cannot hit the ground and most ground
+units cannot hit high aircraft, so those cells are 50 (draws). Before/after: docs/feedback/2026-12-18/progress/counters.md.
+
+| vs → | rifle | AT | mortar | SF | militia | tech | buggy | a.car | IFV | carrier | MBT | auto | fgun | SPG | AA | HIMARS | heli | hog | jet | bomber | drone |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **rifle** | — | 100 (70) | 0 (0) | 13 (4) | 100 (48) | 0 (0) | 100 (82) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 100 (54) | 0 (0) | 100 (91) | 100 (73) | 0 (21) | 0 (31) | 50 (100) | 0 (7) | 100 (64) |
+| **AT** | 0 (0) | — | 0 (0) | 0 (0) | 0 (0) | 100 (48) | 100 (97) | 100 (72) | 100 (85) | 100 (82) | 88 (20) | 100 (74) | 100 (81) | 13 (5) | 100 (97) | 100 (83) | 0 (4) | 13 (39) | 50 (100) | 0 (0) | 100 (51) |
+| **mortar** | 100 (71) | 100 (79) | — | 0 (0) | 100 (75) | 13 (13) | 100 (80) | 13 (12) | 13 (11) | 13 (13) | 0 (2) | 0 (0) | 25 (14) | 0 (0) | 75 (59) | 75 (15) | 6 (12) | 6 (21) | 50 (100) | 0 (15) | 94 (39) |
+| **SF** | 88 (28) | 100 (90) | 100 (59) | — | 100 (51) | 50 (20) | 100 (93) | 38 (16) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 88 (65) | 0 (0) | 100 (97) | 100 (100) | 75 (28) | 0 (53) | 50 (100) | 0 (3) | 100 (73) |
+| **militia** | 0 (0) | 100 (82) | 0 (0) | 0 (0) | — | 0 (0) | 100 (83) | 13 (7) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 94 (61) | 0 (1) | 100 (87) | 100 (79) | 0 (22) | 0 (53) | 50 (100) | 0 (14) | 100 (69) |
+| **tech** | 100 (74) | 0 (0) | 88 (50) | 50 (17) | 100 (55) | — | 100 (83) | 0 (1) | 0 (1) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 88 (78) | 88 (74) | 0 (0) | 0 (12) | 50 (100) | 0 (1) | 100 (30) |
+| **buggy** | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (3) | — | 0 (2) | 0 (2) | 0 (2) | 0 (1) | 0 (4) | 0 (3) | 0 (0) | 88 (47) | 88 (72) | 0 (0) | 0 (27) | 50 (100) | 0 (2) | 13 (3) |
+| **a.car** | 100 (68) | 0 (0) | 88 (62) | 63 (32) | 88 (44) | 100 (65) | 100 (83) | — | 0 (1) | 0 (1) | 0 (1) | 0 (1) | 0 (1) | 0 (0) | 100 (89) | 88 (80) | 13 (13) | 6 (40) | 50 (100) | 0 (5) | 100 (33) |
+| **IFV** | 100 (100) | 0 (0) | 88 (63) | 100 (82) | 100 (100) | 100 (100) | 100 (91) | 100 (89) | — | 100 (59) | 0 (0) | 0 (0) | 0 (0) | 88 (41) | 100 (97) | 88 (88) | 88 (36) | 0 (15) | 50 (100) | 0 (0) | 100 (20) |
+| **carrier** | 100 (100) | 0 (0) | 88 (64) | 100 (82) | 100 (100) | 100 (100) | 100 (96) | 100 (93) | 0 (1) | — | 0 (0) | 0 (0) | 0 (1) | 13 (0) | 100 (96) | 88 (80) | 100 (58) | 0 (10) | 50 (100) | 0 (0) | 100 (46) |
+| **MBT** | 100 (96) | 13 (3) | 100 (96) | 100 (97) | 100 (91) | 100 (100) | 100 (95) | 100 (90) | 100 (69) | 100 (90) | — | 0 (0) | 0 (0) | 100 (73) | 100 (99) | 88 (89) | 0 (0) | 0 (14) | 50 (100) | 0 (2) | 19 (11) |
+| **auto** | 100 (100) | 0 (0) | 100 (98) | 100 (100) | 100 (100) | 100 (100) | 100 (93) | 100 (95) | 100 (80) | 100 (96) | 100 (68) | — | 88 (79) | 88 (83) | 100 (94) | 100 (90) | 0 (0) | 6 (35) | 50 (100) | 0 (10) | 31 (9) |
+| **fgun** | 0 (3) | 0 (0) | 75 (38) | 13 (2) | 6 (7) | 100 (93) | 100 (97) | 100 (98) | 100 (77) | 100 (93) | 100 (55) | 13 (10) | — | 94 (37) | 100 (98) | 100 (87) | 6 (12) | 6 (21) | 50 (100) | 0 (13) | 6 (7) |
+| **SPG** | 100 (100) | 88 (32) | 100 (86) | 100 (78) | 100 (100) | 100 (100) | 100 (97) | 100 (100) | 13 (13) | 88 (33) | 0 (0) | 13 (13) | 6 (0) | — | 100 (94) | 100 (88) | 6 (12) | 0 (4) | 50 (100) | 0 (4) | 0 (4) |
+| **AA** | 0 (0) | 0 (0) | 25 (24) | 0 (0) | 0 (4) | 13 (13) | 13 (16) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | — | 0 (3) | 100 (42) | 100 (100) | 100 (100) | 88 (17) | 88 (22) |
+| **HIMARS** | 0 (0) | 0 (0) | 25 (7) | 0 (0) | 0 (0) | 13 (13) | 13 (13) | 13 (13) | 13 (13) | 13 (13) | 13 (13) | 0 (0) | 0 (0) | 0 (0) | 100 (57) | — | 0 (6) | 6 (13) | 50 (100) | 0 (0) | 0 (6) |
+| **heli** | 100 (100) | 100 (100) | 94 (100) | 25 (13) | 100 (100) | 100 (28) | 100 (100) | 88 (32) | 13 (5) | 0 (0) | 100 (100) | 100 (100) | 94 (100) | 94 (100) | 0 (0) | 100 (100) | — | 50 (100) | 0 (0) | 50 (100) | 50 (100) |
+| **hog** | 100 (100) | 88 (100) | 94 (100) | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 94 (100) | 100 (100) | 100 (100) | 100 (100) | 94 (100) | 94 (100) | 100 (100) | 0 (0) | 94 (100) | 50 (100) | — | 0 (0) | 50 (100) | 50 (100) |
+| **jet** | 50 (100) | 50 (100) | 50 (100) | 50 (100) | 50 (100) | 50 (100) | 50 (100) | 50 (100) | 50 (100) | 50 (100) | 50 (100) | 50 (100) | 50 (100) | 50 (100) | 0 (0) | 50 (100) | 100 (100) | 100 (100) | — | 100 (100) | 100 (100) |
+| **bomber** | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 13 (4) | 100 (100) | 50 (100) | 50 (100) | 0 (0) | — | 50 (100) |
+| **drone** | 0 (0) | 0 (6) | 6 (11) | 0 (1) | 0 (0) | 0 (0) | 88 (9) | 0 (9) | 0 (0) | 0 (0) | 81 (35) | 69 (17) | 94 (40) | 100 (70) | 13 (2) | 100 (76) | 50 (100) | 50 (100) | 0 (0) | 50 (100) | — |
+
+### Strengths and weaknesses (from the matrix above: wins 75%+ / wins 25% or less at equal value)
+
+| unit | strong against | weak against |
+|---|---|---|
+| rifle | AT, militia, buggy, fgun, AA, HIMARS, drone | mortar, SF, tech, a.car, IFV, carrier, MBT, auto, SPG, heli, hog, bomber |
+| AT | tech, buggy, a.car, IFV, carrier, MBT, auto, fgun, AA, HIMARS, drone | rifle, mortar, SF, militia, SPG, heli, hog, bomber |
+| mortar | rifle, AT, militia, buggy, AA, HIMARS, drone | SF, tech, a.car, IFV, carrier, MBT, auto, fgun, SPG, heli, hog, bomber |
+| SF | rifle, AT, mortar, militia, buggy, fgun, AA, HIMARS, heli, drone | IFV, carrier, MBT, auto, SPG, hog, bomber |
+| militia | AT, buggy, fgun, AA, HIMARS, drone | rifle, mortar, SF, tech, a.car, IFV, carrier, MBT, auto, SPG, heli, hog, bomber |
+| tech | rifle, mortar, militia, buggy, AA, HIMARS, drone | AT, a.car, IFV, carrier, MBT, auto, fgun, SPG, heli, hog, bomber |
+| buggy | AA, HIMARS | rifle, AT, mortar, SF, militia, tech, a.car, IFV, carrier, MBT, auto, fgun, SPG, heli, hog, bomber, drone |
+| a.car | rifle, mortar, militia, tech, buggy, AA, HIMARS, drone | AT, IFV, carrier, MBT, auto, fgun, SPG, heli, hog, bomber |
+| IFV | rifle, mortar, SF, militia, tech, buggy, a.car, carrier, SPG, AA, HIMARS, heli, drone | AT, MBT, auto, fgun, hog, bomber |
+| carrier | rifle, mortar, SF, militia, tech, buggy, a.car, AA, HIMARS, heli, drone | AT, IFV, MBT, auto, fgun, SPG, hog, bomber |
+| MBT | rifle, mortar, SF, militia, tech, buggy, a.car, IFV, carrier, SPG, AA, HIMARS | AT, auto, fgun, heli, hog, bomber, drone |
+| auto | rifle, mortar, SF, militia, tech, buggy, a.car, IFV, carrier, MBT, fgun, SPG, AA, HIMARS | AT, heli, hog, bomber |
+| fgun | mortar, tech, buggy, a.car, IFV, carrier, MBT, SPG, AA, HIMARS | rifle, AT, SF, militia, auto, heli, hog, bomber, drone |
+| SPG | rifle, AT, mortar, SF, militia, tech, buggy, a.car, carrier, AA, HIMARS | IFV, MBT, auto, fgun, heli, hog, bomber, drone |
+| AA | heli, hog, jet, bomber, drone | rifle, AT, mortar, SF, militia, tech, buggy, a.car, IFV, carrier, MBT, auto, fgun, SPG, HIMARS |
+| HIMARS | AA | rifle, AT, mortar, SF, militia, tech, buggy, a.car, IFV, carrier, MBT, auto, fgun, SPG, heli, hog, bomber, drone |
+| heli | rifle, AT, mortar, militia, tech, buggy, a.car, MBT, auto, fgun, SPG, HIMARS | SF, IFV, carrier, AA, jet |
+| hog | rifle, AT, mortar, SF, militia, tech, buggy, a.car, IFV, carrier, MBT, auto, fgun, SPG, HIMARS | AA, jet |
+| jet | heli, hog, bomber, drone | AA |
+| bomber | rifle, AT, mortar, SF, militia, tech, buggy, a.car, IFV, carrier, MBT, auto, fgun, SPG, HIMARS | AA, jet |
+| drone | buggy, MBT, fgun, SPG, HIMARS | rifle, AT, mortar, SF, militia, tech, a.car, IFV, carrier, AA, jet |
+
+Notes: the scout buggy's strength is sight (8.8), not fighting; the missile battery (HIMARS) is bought for buildings, defences
+and set-up guns at long range (antiBuilding 1.35, not measured here) and loses every duel to units that close in; the Warthog
+and bomber beat every ground unit only because nothing on the ground but air defence can reach them, and fly limited sorties
+in a match. In plain words, the core loop: infantry beat anti-armour squads; anti-armour squads beat every vehicle; tanks and
+IFVs beat infantry; mortars and artillery beat infantry and AT squads; helicopters, Warthogs and drones beat armour; air
+defence, fighter jets and (against helicopters) autocannons beat aircraft; air defence loses to anything on the ground.

@@ -30,7 +30,9 @@ const NOT_AIR = Object.freeze({ air: false });   // Scale Phase 2 (perf, exact):
 // W2 (2026-11-16): in the action ruleset small arms and machine guns also engage low-flying aircraft (helicopters,
 // drones) at a heavy penalty, so helicopters are no longer immune to everything but dedicated AA. The shared
 // WEAPONS table (legacy ruleset) is unchanged.
-export const SMALL_ARMS_VS_LOWAIR = { carbine: .1, rifle: .12, smg_team: .15, mg: .3, mg_light: .2, pistol: 0 };
+// Counters pass (2026-12-20): rifles .12 -> .05, carbines .1 -> .04, assault rifles .15 -> .06, LMG .2 -> .15: massed rifle squads
+// beat helicopters 12/12 at equal cost; small arms now only harass them. Machine guns keep .3 (vehicle MGs still bite).
+export const SMALL_ARMS_VS_LOWAIR = { carbine: .04, rifle: .05, smg_team: .06, mg: .3, mg_light: .15, pistol: 0 };
 const weaponVs = (wk, d) => baseVs(wk, d) || (d?.air && d.alt !== 'high' ? SMALL_ARMS_VS_LOWAIR[wk] || 0 : 0);
 
 function attackRange(game, actor, def, target) {
@@ -170,10 +172,17 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
   // (one-way drones are exempt: a single anti-aircraft hit still downs one, 2026-12-19 airwing)
   if (d?.air && !d.kamikaze && AA_WEAPONS.has(weapon)) mult *= AA_DAMAGE;   // 2026-12-19: anti-aircraft fire at a third (weapons.js)
   if (d?.aaVulnerable && profile && (profile.targets.includes('air') || profile.targets.includes('lowair'))) mult *= d.aaVulnerable;
-  if (d?.move === 'tracked' || d?.move === 'wheeled') mult *= profile?.vsArmor ?? 1;
+  // counters pass (2026-12-20): a helicopter (def.groundFireVulnerable) takes extra from flak, AA guns and autocannons, the
+  // ground-based fire that is meant to bring it down; a fighter jet's missiles are unchanged
+  if (d?.groundFireVulnerable && (AA_WEAPONS.has(weapon) || weapon === 'autocannon')) mult *= d.groundFireVulnerable;
+  // counters pass (2026-12-20): a weapon may hit light wheeled hulls at its own rate (weapons.js vsLight), else at vsArmor
+  if (d?.move === 'tracked') mult *= profile?.vsArmor ?? 1;
+  else if (d?.move === 'wheeled') mult *= profile?.vsLight ?? profile?.vsArmor ?? 1;
   // 2026-11-17: tracked armour shrugs off small arms (rifles, carbines, machine guns) at half their vehicle rate
   if (d?.move === 'tracked' && SMALL_ARMS.has(weapon)) mult *= .5;
-  else if (d?.move === 'infantry' && weapon === 'atgun') mult *= .58;
+  // counters pass (2026-12-20): a weapon's effectiveness against infantry (weapons.js vsInf; the AT gun's .58 became vsInf .3).
+  // The Blight's creatures (cat 'horde', move 'infantry') keep the old rule, so the Blight balance is untouched by the pass.
+  else if (d?.move === 'infantry') mult *= d.cat === 'horde' ? weapon === 'atgun' ? .58 : 1 : profile?.vsInf ?? 1;
   if (!d) mult *= structureArmour(target, weapon, source.kit);
   // R10 (2026-12-18): the defender's advantage grows with the attacking side's lead (actionAIAdaptive.updateStanding)
   if (!d && game.civs[target.owner]?.siegeShield > 0 && game.civs[target.owner].siegeShield !== 1) mult *= game.civs[target.owner].siegeShield;   // 2026-12-19: > 1 late (SHIELD.late)
@@ -183,7 +192,10 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
   else if (d && !d.air) mult *= armourFacing(game, target, d, source, weapon, indirect);
   const ar = d && !d.air && d.move !== 'infantry' ? armourResult() : 0;
   if (d?.lowProfile && target.deployed) mult *= d.lowProfile;   // a set-up field gun, low behind its shield (2026-12-12)   // 1 bounced, 2 frontal / 3 flank penetration
-  let damage = Math.max(1, Math.round(amount * mult - (d?.def || 0) * .20));
+  // counters pass (2026-12-20): small arms against a tracked hull or an aircraft have no 1-damage floor: a bounced rifle round
+  // does nothing, so a mass of cheap squads can no longer grind down an IFV, a tank or a helicopter by the floor alone
+  // (militia beat IFVs 10/12 and rifles beat helicopters 12/12 at equal cost). Light wheeled hulls keep the floor.
+  let damage = Math.max(d && (d.move === 'tracked' || d.air) && SMALL_ARMS.has(weapon) ? 0 : 1, Math.round(amount * mult - (d?.def || 0) * .20));
   // squads lose men one at a time, a hit killing at most its weapon's cap (actionUpgrades.squadHit, W3)
   if (d?.move === 'infantry' && d.men > 1 && damage > 0) {
     const shooter = game.units.get(source.id);

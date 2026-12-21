@@ -20,28 +20,29 @@ namespace SE.Runtime.UI
         /// <summary>Beats / loses to, per unit type (DESIGN.md §2 roles and the counter web).</summary>
         static readonly Dictionary<string, (string beats, string losesTo)> Counters = new Dictionary<string, (string, string)>
         {
-            ["militia"] = ("infantry in the open, mortars, light raiders", "tanks, machine guns, artillery"),
-            ["rifle_squad"] = ("infantry in the open, mortars, light raiders", "tanks, machine guns, artillery, armoured cars head-on"),
-            ["anti_armor"] = ("armour (decisively from the flank), bunkers", "rifles, machine guns, mortars, a tank's coax up close"),
-            ["special_forces"] = ("infantry, gun crews, scouting", "tanks, artillery, detection"),
+            // counters pass (2026-12-20): rewritten from the cost-equal counter matrix (docs/feedback/2026-12-18/progress/counters.md)
+            ["militia"] = ("anti-armour squads, field guns, scout buggies, air defence vehicles", "rifles, mortars, machine-gun vehicles, all armour"),
+            ["rifle_squad"] = ("anti-armour squads, militia, field guns, air defence and missile trucks that let it close", "mortars, special forces, machine-gun vehicles, tanks, IFVs, artillery; its rifles cannot hurt tanks or aircraft"),
+            ["anti_armor"] = ("every vehicle: tanks, IFVs, carriers, armoured cars, field guns (decisively from a flank)", "rifles, militia, special forces, mortars, artillery, aircraft; slow, and its rockets barely hurt infantry"),
+            ["special_forces"] = ("infantry, anti-armour squads, mortars, gun crews, scouting", "every armoured vehicle, artillery, detection"),
             ["engineer"] = ("nothing: it builds, repairs and clears", "everything; keep it behind the line"),
-            ["mortar_team"] = ("dug-in or massed infantry, static defences", "anything that closes in, counter-battery, aircraft"),
-            ["sp_artillery"] = ("dug-in or massed infantry, static defences", "anything that closes in, aircraft"),
+            ["mortar_team"] = ("infantry in the open or dug in: shells shred squads", "any vehicle, special forces, aircraft; it must stop and set up"),
+            ["sp_artillery"] = ("infantry and anti-armour squads at long range, light vehicles", "tanks, IFVs, field guns, aircraft"),
             ["missile_battery"] = ("buildings, defences and set-up guns at long range", "moving vehicles, anything within 3.5 hexes, aircraft"),
-            ["scout_buggy"] = ("infantry without anti-tank weapons, scouting, raids", "anti-armour squads, IFVs, tanks, field guns"),
-            ["armored_car"] = ("infantry without anti-tank weapons, raids", "anti-armour squads, IFVs, tanks, field guns"),
-            ["technical"] = ("infantry in the open, raids on economy and supply", "almost everything armed heavier: armoured cars, IFVs, tanks, anti-armour squads"),   // 2026-12-19
-            ["mech_infantry"] = ("infantry, light vehicles", "tanks head-on, anti-armour squads, field guns"),
-            ["exo_infantry"] = ("infantry, light vehicles; its missile hurts armour", "tanks head-on, anti-armour squads, field guns"),
-            ["tank"] = ("infantry, light and medium vehicles, structures", "anti-armour from the flank, field guns, IFV missiles, helicopters, Warthogs"),
-            ["autonomous_tank"] = ("infantry, vehicles, structures", "anti-armour from the flank, field guns, aircraft"),
-            ["field_gun"] = ("armour at long range", "infantry, mortars, artillery"),
-            ["helicopter"] = ("armour, columns, artillery", "air defence, autocannons"),
-            ["fighter"] = ("armour, columns, artillery", "air defence; it cannot hit aircraft"),
-            ["bomber"] = ("columns, artillery, structures", "air defence"),
-            ["jet_fighter"] = ("helicopters, Warthogs, bombers, drones, other fighter jets and incoming missiles", "air defence, enemy fighter jets; its missiles barely hurt ground targets"),   // 2026-12-19
-            ["oneway_drone"] = ("anything it swarms: massed, it overwhelms armour and guns", "air defence, by far"),   // R31
-            ["air_defense"] = ("aircraft and missiles", "any ground force"),
+            ["scout_buggy"] = ("scouting: the longest sight on the ground", "almost everything armed; keep it out of fights"),
+            ["armored_car"] = ("infantry, technicals, buggies, mortars", "anti-armour squads, IFVs, carriers, tanks, field guns, helicopters"),
+            ["technical"] = ("infantry in the open, mortars, raids on economy", "armoured cars, IFVs, tanks, anti-armour squads, helicopters"),
+            ["mech_infantry"] = ("infantry, light vehicles, helicopters (autocannon)", "IFVs, tanks, anti-armour squads, field guns, artillery"),
+            ["exo_infantry"] = ("infantry, light vehicles, carriers, artillery, helicopters (autocannon)", "tanks, anti-armour squads, field guns"),
+            ["tank"] = ("infantry, light and medium vehicles, artillery, structures", "anti-armour squads, field guns, helicopters, Warthogs, one-way drones"),
+            ["autonomous_tank"] = ("every ground unit except anti-armour squads, field guns included", "anti-armour squads, helicopters, Warthogs, one-way drones"),
+            ["field_gun"] = ("armour at long range: tanks, IFVs, carriers, armoured cars", "infantry of every kind, autonomous tanks, aircraft; it must stop and set up"),
+            ["helicopter"] = ("tanks and every other vehicle, artillery, anti-armour squads", "air defence, fighter jets, IFV and carrier autocannons; slow against infantry"),
+            ["fighter"] = ("armour, columns, artillery", "air defence, fighter jets; it cannot hit aircraft"),
+            ["bomber"] = ("columns, artillery, structures", "air defence, fighter jets"),
+            ["jet_fighter"] = ("helicopters, Warthogs, bombers, drones, other fighter jets and incoming missiles", "air defence; its missiles barely hurt ground targets"),
+            ["oneway_drone"] = ("tanks and heavy armour (top attack), guns and artillery", "air defence, infantry; light vehicles shrug it off"),
+            ["air_defense"] = ("helicopters, Warthogs, bombers, drones and missiles", "any ground force: its flak barely hurts troops"),
             ["recon_drone"] = ("nothing: it spots and detects", "air defence"),
         };
 

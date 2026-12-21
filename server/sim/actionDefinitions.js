@@ -352,6 +352,20 @@ Object.assign(ACTION_UNITS.mech_infantry, { cost: { materials: 165, energy: 50 }
 //   anti-infantry raider and scout; it still dies to any AT weapon (the AI stops buying it against AT-heavy armies)
 Object.assign(ACTION_UNITS.armored_car, { cost: { materials: 110, energy: 25 } });
 
+// Counters pass (2026-12-20, user: "increase the rock beats paper balancing on units"; "every unit should have a weakness or
+// multiple ... the AT units are super strong with basically no weakness"). Cost-equal duel matrix before / after:
+// docs/feedback/2026-12-18/progress/counters.md (tools/counter-matrix.mjs). Weapon-side changes are in weapons.js (vsInf,
+// the drone's charge) and actionCombat.js (small arms vs low aircraft, no 1-damage floor for small arms on vehicles).
+//   helicopter groundFireVulnerable 2 (actionCombat): low and slow, it takes double from flak, AA guns and autocannons (it
+//     beat the AA vehicle 10/12 at equal cost once AA damage was cut to a third, 2026-12-19; that cut stays for every other
+//     aircraft); the fighter jet's missiles are unchanged
+//   anti_armor: speed x.75 (heavy launchers: .58, the slowest squad, so shells and machine guns catch it in the open),
+//     atk 25 -> 30 (the launcher hits armour harder, while its rounds barely touch infantry: atgun vsInf .3, was .58).
+//     A set-up time (.4-.8 s, no shot on the move) was tried: bounding overwatch packs the team up every few seconds and it
+//     lost to MBTs 10/12 at equal cost, so the weakness is speed and soft targets instead.
+const COUNTERS = { helicopter: { groundFireVulnerable: 2 }, anti_armor: { speed: +(ACTION_UNITS.anti_armor.speed * .75).toFixed(2), atk: 30 } };
+for (const [key, patch] of Object.entries(COUNTERS)) Object.assign(ACTION_UNITS[key], patch);
+
 // R49 (2026-12-18, docs/balance/UPGRADES.md): four upgrade lines per unit, three levels each, bought per building
 // (b.ug[unit][line]), priced from the unit's final cost (after the balance patches above) and the line's weight:
 // d.upgrades[i] = { key, name, desc, kit, tiers: [{ tier, cost, time, d, ...mechanics }] }

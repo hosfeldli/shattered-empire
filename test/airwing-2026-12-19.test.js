@@ -187,7 +187,9 @@ test('one-way drones still die to one anti-aircraft hit (exempt from the AA cut)
   assert.equal(d.hp, 0, 'and one city airburst');
   const h = g.spawn(g.civs[1], 'helicopter', hqOf(g, 1), 1.2); h.altitude = 1;
   damageActionTarget(g, h, aa, flak, 'flak');
-  assert.ok(h.hp > h.maxHp * .9, 'the cut still applies to other aircraft');
+  // counters pass 2026-12-20 (intended, docs/feedback/2026-12-18/progress/counters.md): the cut still applies, but a helicopter
+  // takes double from flak (groundFireVulnerable 2: the AA vehicle lost to helicopters 10/12 at equal cost); one hit ~16 %
+  assert.ok(h.hp > h.maxHp * .8, 'the cut still applies to other aircraft');
 });
 
 test('fighter jets intercept missiles', async () => {

@@ -229,6 +229,12 @@ function buildArmy(game, civ, bases, own, observed, p) {
   const enemyInf = ground.length - enemyArmor;
   if (counter >= .35 && enemyInf >= 8 && enemyInf > ground.length * .6 && count('tank') + count('mech_infantry') + count('mortar_team') < enemyInf * .25 * (1 + counter))
     preferred.push(...(highest >= 2 ? ['tank', 'mech_infantry'] : ['mortar_team']));
+  // counters pass (2026-12-20): anti-armour squads now crush every vehicle at equal cost but barely scratch infantry and are
+  // slow under shellfire, so an enemy army heavy in AT squads is answered with line infantry and HE (mortars, SP guns),
+  // not with more armour for its launchers
+  const enemyATSquads = ground.filter((u) => u.type === 'anti_armor').length;
+  if (counter >= .35 && enemyATSquads >= 4 && enemyATSquads > ground.length * .25 && count('mortar_team') + count('sp_artillery') + count('rifle_squad') * .25 < enemyATSquads * .5 * (1 + counter))
+    preferred.push(...(highest >= 2 ? ['sp_artillery', 'rifle_squad'] : ['mortar_team', 'rifle_squad']));
   if (counter >= .5 && count('mortar_team') + count('sp_artillery') + count('missile_battery') < 2 && knownDefences(game, civ, p)?.length >= 3)
     preferred.push(highest >= 2 ? 'sp_artillery' : 'mortar_team');
   // round 2 (blight-sim): against the Blight the answer to swarms is area fire and armour, every wave, not only while a swarm

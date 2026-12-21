@@ -118,3 +118,18 @@ export const canInterceptMissiles = (wk) => !!WEAPONS[wk]?.missileDefense;
 // machine gun; its edge against infantry is the unit's own vsInfantry (actionDefinitions.js), so every machine-gun rule
 // (small-arms armour, the trench and fortification classes, fire at low aircraft) applies to it unchanged.
 UNIT_WEAPON.technical = 'mg';
+// ---- Counters pass (2026-12-20, user: "increase the rock beats paper balancing on units"; "every unit should have a weakness
+// or multiple ... the AT units are super strong with basically no weakness"; docs/feedback/2026-12-18/progress/counters.md).
+// vsInf: the weapon's effectiveness against infantry (actionCombat.damageActionTarget; default 1), the infantry twin of
+// vsArmor. High-explosive shells shred men in the open; anti-tank rounds, top-attack charges and rocket pods are wasted on them.
+//   mortar 2.2 (was 1: a mortar team lost to every infantry type at equal cost, even holding its ground at range)
+//   howitzer 1.4 (SP gun, artillery emplacement); atgun .3 (was the hard-coded .58 in actionCombat: AT squads and field
+//   guns barely scratch infantry); drone_charge .5; rockets .4 (helicopters hunt vehicles, not squads: they beat every infantry type 12/12 once small arms stopped
+//   reaching them; now a helicopter over infantry is a slow stand-off)
+for (const [k, v] of Object.entries({ mortar: 2.2, howitzer: 1.4, atgun: .3, drone_charge: .5, rockets: .4 })) WEAPONS[k].vsInf = v;
+//   drone_charge vsArmor 1.3 -> 2.2 against tracked hulls: a one-way drone flight is a top-attack anti-armour munition (it lost
+//   to tanks 11/12 at equal cost). vsLight (new: wheeled hulls, actionCombat) keeps the old 1.3, so the AA vehicle still wins.
+WEAPONS.drone_charge.vsArmor = 2.2;
+WEAPONS.drone_charge.vsLight = 1.3;
+//   flak groundMul .6 -> .35: the AA vehicle is the air answer and nothing else (it beat rifle squads 12/12 at equal cost)
+WEAPONS.flak.groundMul = .35;
