@@ -186,7 +186,98 @@ losses 91 / 80 / 81 → 73 / 90 / 74; hives burned 2 / 5 / 3 → 0 / 2 / 5. Nigh
 wave 5 in 10.6–10.8 min in both builds. Kills run somewhat lower on two of three seeds (flak does less to creatures now,
 AT squads are slower), within the seed-to-seed spread. Not broken.
 
-## Tests
+## Round 2 (2026-12-21)
+Merged feature/unity-client 32e6100 first (fast-forward). The coordinator asked to close the round-1 open issues.
+
+| Change | Old → new | Why |
+|---|---|---|
+| Autonomous tank vision | 7.2 → 4.5 | an unmanned hull sees poorly on its own: it needs spotters to use its 4.95 reach |
+| Railgun `vsLight` (wheeled hulls) | — → .45 | the slug over-penetrates light hulls; field guns were one gun a shot |
+| AT squad `armourReach` (new, actionCombat.attackRange and acquire) | — → .5 (3.35 → 3.85 against vehicles only) | outranges the MBT's gun (3.49) so the team gets the first shots; against infantry and structures it stays 3.35, under the perimeter turret's 3.4 |
+| Howitzer `vsInf` | 1.4 → 1.6 | SP guns must still beat the longer-reaching AT squads |
+
+A flat AT range of 3.85 was tried first; it broke `orders-vision` ("the perimeter turret outranges infantry"), and an AT
+squad that outranges base turrets would snipe them, so the extra reach applies to vehicles only.
+
+Key cells (row win %, value kept), round 1 → round 2: AT vs MBT 88 (20) → 100 (33); field gun vs autonomous tank 13 (10) →
+100 (60); autonomous tank vs field gun 88 → 0; SP gun vs AT 88 (32) → 75 (24); one-way drones vs autonomous tank 69 → 56;
+autonomous tank vs MBT 100 (68) → 100 (67); helicopter vs autonomous tank 100 → 100.
+
+The autonomous tank now loses to AT squads, field guns, helicopters, Warthogs and bombers (and about half the time to drone
+flights) while still beating MBTs, IFVs, infantry, artillery and light vehicles.
+
+**Infantry against aircraft.** No infantry unit or upgrade can engage aircraft: grenades, flamers and AT launchers are
+ground-only, and the only SAM line belongs to the AA vehicle. Small arms now do no damage to helicopters except the special
+forces' assault rifles (SF beat helicopters 75% at equal cost). Infantry's answer to air is to bring AA vehicles, IFVs,
+carriers or fighter jets. Left as it is, as asked: air stays weak to AA, jets and IFV/carrier autocannons.
+
+**Client.** The hover-card and Field Guide edits compile in Unity 6000.3.28f1 (batch mode, this worktree's -projectPath,
+editor lock `counters`, Workshop assets copied, Library seeded from shots2): 0 errors, three times (after each text edit).
+ProjectSettings restored with git checkout afterwards. Logs: D:/Projects/se_scratch/fb/counters_logs/compile*.log.
+
+**Match length** (iron_front 4v4, 75-min cap). Final build: seeds 1–10 median 57.3 (36, 43, 54, 55, 55, 57, 64, 67, 75, 75
+unfinished), seeds 11–20 median 44.1 (38, 38, 39, 40, 43, 44, 50, 55, 57, 75 unfinished); all 20: median 54.5, 2 unfinished.
+An intermediate build (flat AT range 3.85) gave 45.1 on seeds 1–10. Seed-to-seed swings of 10–20 min between near-identical
+builds make the half-medians unreliable, but the final build runs about 3–5 min longer than before (base 49.6, round 1 51.0)
+and has 2 of 20 matches reaching the cap: slightly above the 45–53 band. AI armies (seeds 1–10): field guns built 1805 (round
+1: 1248), AT squads 2157 (value killed per value lost 2.01), tanks 767 (1.82), mortars 900 (0.82), SP guns 173 (2.28),
+helicopters 163 (1.15), autonomous tanks 14 (1.12). No unit type dominates.
+
+**Tests.** npm test: 718 tests, 717 pass, 0 fail, 1 skipped; load test 1/1.
+
+### Matrix after round 2 (8 seeds)
+
+| vs → | rifle | AT | mortar | SF | militia | tech | buggy | a.car | IFV | carrier | MBT | auto | fgun | SPG | AA | HIMARS | heli | hog | jet | bomber | drone |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **rifle** | — | 100 (70) | 0 (0) | 13 (4) | 100 (48) | 0 (0) | 100 (82) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 100 (54) | 0 (0) | 100 (91) | 100 (73) | 0 (21) | 0 (31) | 50 (100) | 0 (7) | 100 (64) |
+| **AT** | 0 (0) | — | 0 (0) | 0 (0) | 0 (0) | 100 (55) | 100 (93) | 100 (75) | 100 (89) | 100 (83) | 100 (33) | 100 (78) | 100 (83) | 25 (5) | 100 (97) | 100 (91) | 0 (4) | 13 (39) | 50 (100) | 0 (0) | 100 (51) |
+| **mortar** | 100 (71) | 100 (79) | — | 0 (0) | 100 (75) | 13 (13) | 100 (80) | 13 (12) | 13 (11) | 13 (13) | 0 (2) | 0 (0) | 25 (14) | 0 (0) | 75 (59) | 75 (15) | 6 (12) | 6 (21) | 50 (100) | 0 (15) | 94 (39) |
+| **SF** | 88 (28) | 100 (90) | 100 (59) | — | 100 (51) | 50 (20) | 100 (93) | 38 (16) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 88 (65) | 0 (0) | 100 (97) | 100 (100) | 75 (28) | 0 (53) | 50 (100) | 0 (3) | 100 (73) |
+| **militia** | 0 (0) | 100 (82) | 0 (0) | 0 (0) | — | 0 (0) | 100 (83) | 13 (7) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 94 (61) | 0 (1) | 100 (87) | 100 (79) | 0 (22) | 0 (51) | 50 (100) | 0 (14) | 100 (69) |
+| **tech** | 100 (74) | 0 (0) | 88 (50) | 50 (17) | 100 (55) | — | 100 (83) | 0 (1) | 0 (1) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 88 (78) | 88 (74) | 0 (0) | 0 (12) | 50 (100) | 0 (1) | 100 (30) |
+| **buggy** | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (3) | — | 0 (2) | 0 (2) | 0 (2) | 0 (1) | 0 (4) | 0 (3) | 0 (0) | 88 (47) | 88 (72) | 0 (0) | 0 (25) | 50 (100) | 0 (2) | 13 (3) |
+| **a.car** | 100 (68) | 0 (0) | 88 (62) | 63 (32) | 88 (44) | 100 (65) | 100 (83) | — | 0 (1) | 0 (1) | 0 (1) | 0 (2) | 0 (1) | 0 (0) | 100 (89) | 88 (80) | 13 (13) | 6 (40) | 50 (100) | 0 (5) | 100 (33) |
+| **IFV** | 100 (100) | 0 (0) | 88 (63) | 100 (82) | 100 (100) | 100 (100) | 100 (91) | 100 (89) | — | 100 (59) | 0 (0) | 0 (0) | 0 (0) | 88 (41) | 100 (97) | 88 (88) | 88 (36) | 0 (15) | 50 (100) | 0 (0) | 100 (20) |
+| **carrier** | 100 (100) | 0 (0) | 88 (64) | 100 (82) | 100 (100) | 100 (100) | 100 (96) | 100 (93) | 0 (1) | — | 0 (0) | 0 (0) | 0 (1) | 13 (0) | 100 (96) | 88 (80) | 100 (58) | 0 (11) | 50 (100) | 0 (0) | 100 (46) |
+| **MBT** | 100 (96) | 0 (0) | 100 (96) | 100 (97) | 100 (91) | 100 (100) | 100 (95) | 100 (90) | 100 (69) | 100 (90) | — | 0 (0) | 0 (0) | 100 (73) | 100 (99) | 88 (89) | 0 (0) | 0 (14) | 50 (100) | 0 (2) | 19 (11) |
+| **auto** | 100 (100) | 0 (0) | 100 (93) | 100 (100) | 100 (100) | 100 (100) | 100 (93) | 100 (88) | 100 (80) | 100 (97) | 100 (67) | — | 0 (0) | 88 (78) | 100 (93) | 100 (85) | 0 (0) | 0 (33) | 50 (100) | 0 (4) | 44 (11) |
+| **fgun** | 0 (3) | 0 (0) | 75 (38) | 13 (2) | 6 (7) | 100 (93) | 100 (97) | 100 (98) | 100 (77) | 100 (93) | 100 (55) | 100 (60) | — | 94 (37) | 100 (98) | 100 (87) | 6 (12) | 6 (21) | 50 (100) | 0 (13) | 6 (7) |
+| **SPG** | 100 (100) | 75 (24) | 100 (88) | 100 (82) | 100 (100) | 100 (100) | 100 (97) | 100 (100) | 13 (13) | 88 (32) | 0 (0) | 13 (4) | 6 (0) | — | 100 (94) | 100 (88) | 6 (12) | 0 (4) | 50 (100) | 0 (4) | 0 (4) |
+| **AA** | 0 (0) | 0 (0) | 25 (24) | 0 (0) | 0 (4) | 13 (13) | 13 (16) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | — | 0 (3) | 100 (42) | 100 (100) | 100 (100) | 88 (17) | 88 (22) |
+| **HIMARS** | 0 (0) | 0 (0) | 25 (7) | 0 (0) | 0 (0) | 13 (13) | 13 (13) | 13 (13) | 13 (13) | 13 (13) | 13 (13) | 0 (0) | 0 (0) | 0 (0) | 100 (57) | — | 0 (6) | 6 (13) | 50 (100) | 0 (0) | 0 (6) |
+| **heli** | 100 (100) | 100 (100) | 94 (100) | 25 (13) | 100 (100) | 100 (28) | 100 (100) | 88 (32) | 13 (5) | 0 (0) | 100 (100) | 100 (100) | 94 (100) | 94 (100) | 0 (0) | 100 (100) | — | 50 (100) | 0 (0) | 50 (100) | 50 (100) |
+| **hog** | 100 (100) | 88 (100) | 94 (100) | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 94 (100) | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 94 (100) | 100 (100) | 0 (0) | 94 (100) | 50 (100) | — | 0 (0) | 50 (100) | 50 (100) |
+| **jet** | 50 (100) | 50 (100) | 50 (100) | 50 (100) | 50 (100) | 50 (100) | 50 (100) | 50 (100) | 50 (100) | 50 (100) | 50 (100) | 50 (100) | 50 (100) | 50 (100) | 0 (0) | 50 (100) | 100 (100) | 100 (100) | — | 100 (100) | 100 (100) |
+| **bomber** | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 100 (100) | 13 (4) | 100 (100) | 50 (100) | 50 (100) | 0 (0) | — | 50 (100) |
+| **drone** | 0 (0) | 0 (6) | 6 (11) | 0 (1) | 0 (0) | 0 (0) | 88 (9) | 0 (9) | 0 (0) | 0 (0) | 81 (35) | 56 (15) | 94 (40) | 100 (70) | 13 (2) | 100 (76) | 50 (100) | 50 (100) | 0 (0) | 50 (100) | — |
+
+### Strengths and weaknesses after round 2
+
+| unit | strong against | weak against |
+|---|---|---|
+| rifle | AT, militia, buggy, fgun, AA, HIMARS, drone | mortar, SF, tech, a.car, IFV, carrier, MBT, auto, SPG, heli, hog, bomber |
+| AT | tech, buggy, a.car, IFV, carrier, MBT, auto, fgun, AA, HIMARS, drone | rifle, mortar, SF, militia, SPG, heli, hog, bomber |
+| mortar | rifle, AT, militia, buggy, AA, HIMARS, drone | SF, tech, a.car, IFV, carrier, MBT, auto, fgun, SPG, heli, hog, bomber |
+| SF | rifle, AT, mortar, militia, buggy, fgun, AA, HIMARS, heli, drone | IFV, carrier, MBT, auto, SPG, hog, bomber |
+| militia | AT, buggy, fgun, AA, HIMARS, drone | rifle, mortar, SF, tech, a.car, IFV, carrier, MBT, auto, SPG, heli, hog, bomber |
+| tech | rifle, mortar, militia, buggy, AA, HIMARS, drone | AT, a.car, IFV, carrier, MBT, auto, fgun, SPG, heli, hog, bomber |
+| buggy | AA, HIMARS | rifle, AT, mortar, SF, militia, tech, a.car, IFV, carrier, MBT, auto, fgun, SPG, heli, hog, bomber, drone |
+| a.car | rifle, mortar, militia, tech, buggy, AA, HIMARS, drone | AT, IFV, carrier, MBT, auto, fgun, SPG, heli, hog, bomber |
+| IFV | rifle, mortar, SF, militia, tech, buggy, a.car, carrier, SPG, AA, HIMARS, heli, drone | AT, MBT, auto, fgun, hog, bomber |
+| carrier | rifle, mortar, SF, militia, tech, buggy, a.car, AA, HIMARS, heli, drone | AT, IFV, MBT, auto, fgun, SPG, hog, bomber |
+| MBT | rifle, mortar, SF, militia, tech, buggy, a.car, IFV, carrier, SPG, AA, HIMARS | AT, auto, fgun, heli, hog, bomber, drone |
+| auto | rifle, mortar, SF, militia, tech, buggy, a.car, IFV, carrier, MBT, SPG, AA, HIMARS | AT, fgun, heli, hog, bomber |
+| fgun | mortar, tech, buggy, a.car, IFV, carrier, MBT, auto, SPG, AA, HIMARS | rifle, AT, SF, militia, heli, hog, bomber, drone |
+| SPG | rifle, AT, mortar, SF, militia, tech, buggy, a.car, carrier, AA, HIMARS | IFV, MBT, auto, fgun, heli, hog, bomber, drone |
+| AA | heli, hog, jet, bomber, drone | rifle, AT, mortar, SF, militia, tech, buggy, a.car, IFV, carrier, MBT, auto, fgun, SPG, HIMARS |
+| HIMARS | AA | rifle, AT, mortar, SF, militia, tech, buggy, a.car, IFV, carrier, MBT, auto, fgun, SPG, heli, hog, bomber, drone |
+| heli | rifle, AT, mortar, militia, tech, buggy, a.car, MBT, auto, fgun, SPG, HIMARS | SF, IFV, carrier, AA, jet |
+| hog | rifle, AT, mortar, SF, militia, tech, buggy, a.car, IFV, carrier, MBT, auto, fgun, SPG, HIMARS | AA, jet |
+| jet | heli, hog, bomber, drone | AA |
+| bomber | rifle, AT, mortar, SF, militia, tech, buggy, a.car, IFV, carrier, MBT, auto, fgun, SPG, HIMARS | AA, jet |
+| drone | buggy, MBT, fgun, SPG, HIMARS | rifle, AT, mortar, SF, militia, tech, a.car, IFV, carrier, AA, jet |
+
+## Tests (round 1)
 `npm test`: 711 tests, 710 pass, 0 fail, 1 skipped; load test 1/1 pass. Four tests pinned old numbers and were updated with
 a comment each: AT atk 25 -> 30 (action-units-defenses), a bounced rifle volley on a tank now does 0, not the 1-damage floor
 (action-bases), one flak hit on a helicopter now takes ~16 % (airwing), and the Warthog test now compares AA damage against
@@ -196,10 +287,9 @@ timeout under the load of parallel sims; it passes alone and in the second full 
 ## Open issues
 - The AT squad set-up rule (no shot on the move) was dropped: it broke against bounding overwatch. A future pass could make
   squads with `def.setup` skip the rush phase instead.
-- AT squads win against MBTs (88%) but keep only ~20% of their value; the target was a large survivor share.
-- The autonomous tank still beats every ground unit except AT squads (field guns 13%); it is the tier III premium unit.
+- Fixed in round 2: the autonomous tank (now loses to field guns), AT survivors against MBTs, and the client compile.
+- Round 2: matches run slightly longer (median 54.5 over 20 seeds, 2 at the 75-min cap); worth a look in the next AI pass.
 - Helicopters still beat rifle squads slowly (rifles keep ~15–21% at 180 s), since small arms no longer reach them.
-- The Unity text changes (hover card, Field Guide) were not compiled in the editor; they are string-only edits.
 - Duels flatter aircraft (no fuel or ammunition limits) and do not test the missile battery against structures.
 
 ## Release notes
@@ -214,3 +304,6 @@ timeout under the load of parallel sims; it passes alone and in the second full 
 - Helicopters hunt tanks and vehicles, not infantry: their rockets do little to troops on foot.
 - One-way drones are now a real anti-tank weapon: a flight dives through a tank's thin roof. They still fall to air defence and do little to infantry and light vehicles.
 - The AI now answers an army of anti-armour squads with mortars, artillery and rifles instead of feeding it more armour.
+- The autonomous tank no longer sees far on its own: it needs other units to spot for its long-range railgun, and field guns now beat it. Its railgun slug passes straight through light vehicles.
+- Anti-armour launchers now outreach a tank's gun, so a squad that sees a tank first wins clearly. Against infantry and buildings their reach is unchanged.
+- Infantry still have no answer to aircraft of their own: bring air defence, IFVs, carriers or fighter jets against helicopters.

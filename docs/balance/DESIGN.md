@@ -118,6 +118,9 @@ survivor share, and every unit has at least one clear strength and several clear
 - Small arms do no minimum damage to tracked hulls or aircraft (a bounced rifle round does nothing).
 - Small arms against low aircraft: rifles .05, carbines .04, assault rifles .06, LMG .15 (MGs keep .3).
 - Helicopter `groundFireVulnerable` 2 (flak, AA guns, autocannons); flak `groundMul` .35; AT squad speed ×.75 (.58) and atk 30.
+- Round 2 (2026-12-21): AT squads reach 3.85 against vehicles only (`armourReach` .5), outranging the MBT; howitzer vsInf
+  1.6; the autonomous tank sees 4.5 on its own (needs spotters) and its railgun over-penetrates wheeled hulls (vsLight .45),
+  so field guns beat it.
 Matrices and the strength/weakness table: CATALOG.md "Counter matrix"; AI and match-length effects:
 docs/feedback/2026-12-18/progress/counters.md.
 

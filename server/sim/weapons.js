@@ -123,13 +123,17 @@ UNIT_WEAPON.technical = 'mg';
 // vsInf: the weapon's effectiveness against infantry (actionCombat.damageActionTarget; default 1), the infantry twin of
 // vsArmor. High-explosive shells shred men in the open; anti-tank rounds, top-attack charges and rocket pods are wasted on them.
 //   mortar 2.2 (was 1: a mortar team lost to every infantry type at equal cost, even holding its ground at range)
-//   howitzer 1.4 (SP gun, artillery emplacement); atgun .3 (was the hard-coded .58 in actionCombat: AT squads and field
+//   howitzer 1.6 (SP gun, artillery emplacement; 1.4 in round 1); atgun .3 (was the hard-coded .58 in actionCombat: AT squads and field
 //   guns barely scratch infantry); drone_charge .5; rockets .4 (helicopters hunt vehicles, not squads: they beat every infantry type 12/12 once small arms stopped
 //   reaching them; now a helicopter over infantry is a slow stand-off)
-for (const [k, v] of Object.entries({ mortar: 2.2, howitzer: 1.4, atgun: .3, drone_charge: .5, rockets: .4 })) WEAPONS[k].vsInf = v;
+for (const [k, v] of Object.entries({ mortar: 2.2, howitzer: 1.6, atgun: .3, drone_charge: .5, rockets: .4 })) WEAPONS[k].vsInf = v;
 //   drone_charge vsArmor 1.3 -> 2.2 against tracked hulls: a one-way drone flight is a top-attack anti-armour munition (it lost
 //   to tanks 11/12 at equal cost). vsLight (new: wheeled hulls, actionCombat) keeps the old 1.3, so the AA vehicle still wins.
 WEAPONS.drone_charge.vsArmor = 2.2;
 WEAPONS.drone_charge.vsLight = 1.3;
 //   flak groundMul .6 -> .35: the AA vehicle is the air answer and nothing else (it beat rifle squads 12/12 at equal cost)
 WEAPONS.flak.groundMul = .35;
+// counters pass, round 2 (2026-12-21, coordinator: "the autonomous tank has no real weakness"): the railgun's slug
+// over-penetrates light wheeled hulls (field guns, armoured cars, trucks): vsLight .45, so a battery of field guns is no
+// longer one gun a shot. Against tanks and IFVs (tracked) it keeps vsArmor 1.4.
+WEAPONS.railgun.vsLight = .45;
