@@ -8,7 +8,7 @@ import { aiArmyLimit, productionCommitment, queuedCount } from './actionProducti
 import { centerOf, distance, tileAt } from './actionNavigation.js';
 import { GROUP_ROUTE } from './actionOrders.js';
 import { aiOrders, allyClaim, bridgeToward, canReach, cutOff, enemyGrid, moveGroup, knownDefences, leavePicket, managePickets, nearAny, needsOrder, picketIds, runOperation, secureSite,
-  strategicProgram } from './actionAIOps.js';
+  pointAlong, routeAlong, routeClasses, routeStaging, strategicProgram } from './actionAIOps.js';
 import { aiEmergencyWorks, aiWorks } from './actionAIWorks.js';
 import { blightFront, laneHold } from './horde.js';   // Blight lane maps: where to hold for the coming wave (2026-12-13, blight maps)
 import { aiTactics, battleForce } from './actionAITactics.js';   // round 3 (2026-12-13): flanks, support for pinned squads, pull-backs
@@ -326,7 +326,9 @@ function buildArmy(game, civ, bases, own, observed, p) {
   const first = (b) => b.type === 'airfield' && airNext.airfield === 'bomber';
   const facilities = [...bases.flatMap((s) => facilitiesAt(game, s)), ...hqs, ...forts].filter((b) => b.done && ACTION_BUILDINGS[b.type].trains && queuedCount(b) < queueCap)
     .sort((a, b) => Number(first(b)) - Number(first(a)) || Number(light(a)) - Number(light(b)) || a.id - b.id);
-  const operation = game.siteById.get(p.target), staging = operation && bases[0] ? game.lerpPoint(bases[0], operation,
+  // shorestuck (2026-12-21): the rally lies on the ground route to the objective (routeStaging), not on the straight line
+  // (on an archipelago that line crosses the sea, and new units gathered on whatever shore was nearest it)
+  const operation = game.siteById.get(p.target), staging = operation && bases[0] ? routeStaging(game, p, bases[0], operation,
     p.state === 'Attacking' || p.state === 'Final Assault' ? .38 : .10) : null;
   for (const b of facilities) {
     if (staging) b.rally = staging;
@@ -669,7 +671,8 @@ function marchTogether(game, civ, p, group, site, bases) {
       for (const v of ground) if (distance(u, v) <= MARCH.cluster) n++;
       if (n > best || n === best && hub && distance(u, live) < distance(hub, live)) { best = n; hub = u; }
     }
-    const edge = game.lerpPoint(base, live, MARCH.lead / far);
+    // shorestuck (2026-12-21): the base's edge on the ground route to the site, not on the line (which may cross the sea)
+    const lane = routeAlong(game, base, live, routeClasses(ground)), edge = lane ? pointAlong(game, lane, MARCH.lead) : game.lerpPoint(base, live, MARCH.lead / far);
     const field = hub && best >= Math.max(2, ground.length * .4) && distance(hub, live) > MARCH.far + 2 &&
       (!bases.some((b) => distance(b, hub) < MARCH.home) || distance(hub, live) < distance(edge, live));   // a crowd already past the base's edge is not walked back
     const at = field ? hub : edge;
