@@ -209,6 +209,10 @@ namespace SE.Core.Protocol
         /// <summary>2026-11-18: a sustained-burst round from a bunker MG (bu: its place in the burst, 1..shots; 0 = a single volley) and an IFV anti-tank missile launch (tw).</summary>
         public int BurstRound;
         public bool Tow;
+        /// <summary>fb/flares (2026-12-21): a guided missile launch the target's flares decoyed (dc: it flies onto the flares
+        /// and bursts there harmlessly), and the aircraft's heading on a 'flare' event (h, rad; forward = (sin h, cos h)).</summary>
+        public bool Decoy;
+        public float Heading;
         public bool HasOrigin, HasDestination;
         public WorldPoint Origin, Destination;
     }

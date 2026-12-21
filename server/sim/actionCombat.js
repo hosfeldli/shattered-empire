@@ -13,7 +13,7 @@ import { SMALL_ARMS, squadFirepower, squadHit, structureDamage, structureRange, 
 import { firingSlot, garrisonRange, shelterBlast, sightFrom } from './actionGarrison.js';
 import { GARRISON } from './actionDefinitions.js';
 // 2026-11-20 per-building upgrades (BASE_MENU_REWORK.md): the mechanics' combat hooks
-import { afterFire, afterHit, blastRadius, fireMul, incoming, minRangeMul, rangeBonus, rofMul, salvoExtra, setupMul, structureDef, suppressMul } from './actionUnitUpgrades.js';
+import { afterFire, afterHit, blastRadius, fireMul, incoming, launchDecoy, minRangeMul, rangeBonus, rofMul, salvoExtra, setupMul, structureDef, suppressMul } from './actionUnitUpgrades.js';
 // 2026-12-12 troop micro behaviour (combat agent): postures, armour facing, blast reactions (behaviour.js)
 import { behaviourStep } from './behaviour.js';
 import { DIG, onBlastNear, postureDefence } from './infantryBehaviour.js';
@@ -261,13 +261,19 @@ function projectile(game, shooter, target, weapon, damage, radius = null, delay 
   if (!w?.arc && !w?.guided && target.isUnit && (target.vx || target.vz) && !unitOf(target)?.air) { point.x = wrapX(point.x + target.vx * flight); point.z += target.vz * flight; }
   const t = tileAt(point.x, point.z);
   if (t < 0) return;
+  // flares (fb/flares 2026-12-21): a guided missile launched at an aircraft whose flares are ready is decoyed now
+  // (actionUnitUpgrades.launchDecoy): the flares fire and the missile flies onto them, behind the aircraft
+  const decoy = w?.guided && unitOf(target)?.air ? launchDecoy(game, target, weapon, shooter) : null;
+  if (decoy && tileAt(decoy.x, decoy.z) >= 0) { point.x = decoy.x; point.z = decoy.z; }
   game.projectiles.set(id, {
     id, owner: shooter.owner, shooter: shooter.id, from: shooter.tile, ax: shooter.x, az: shooter.z, to: t,
     ...point, weapon, damage, radius: radius ?? (w.blast ? w.blast * .92 : 0),
     arrive: game.time + delay + flight, target: target.id || 0, air: !!unitOf(target)?.air || !!w?.airburst,
+    ...(decoy ? { decoy: 1 } : {}),
   });
   emit(game, { k: 'launch', a: shooter.tile, b: t, s: shooter.id, t: target.id, w: index, f: flight,
-    ax: shooter.x, az: shooter.z, bx: point.x, bz: point.z, ab: w?.airburst ? 1 : undefined, dl: delay > 0 ? Math.round(delay * 100) / 100 : undefined });
+    ax: shooter.x, az: shooter.z, bx: point.x, bz: point.z, ab: w?.airburst ? 1 : undefined, dl: delay > 0 ? Math.round(delay * 100) / 100 : undefined,
+    dc: decoy ? 1 : undefined });
   if (MISSILE_DEFENSE.tactical.has(weapon)) armIntercept(game, game.projectiles.get(id), game.time + delay);
 }
 
@@ -476,7 +482,8 @@ function resolveProjectiles(game, near) {
     // Guided and proximity-fused rounds track their target; fast aircraft get a wider tracking envelope
     // so faster planes are not immune to air defenses.
     const fast = unitOf(target)?.air ? 1.8 : 0;
-    const aim = (w.guided || w.airburst) && alive(target) && distance(p, target) < (w.airburst ? 3.8 : 2) + fast ? target : p;
+    // a decoyed missile (flares, launchDecoy) bursts among the flares it was pulled onto, harmlessly
+    const aim = !p.decoy && (w.guided || w.airburst) && alive(target) && distance(p, target) < (w.airburst ? 3.8 : 2) + fast ? target : p;
     const t = tileAt(aim.x, aim.z);
     if (t < 0 || t >= N) continue;
     const source = { id: p.shooter, owner: p.owner, tile: p.from, x: p.ax, z: p.az, kit: p.kit };
@@ -509,9 +516,9 @@ function resolveProjectiles(game, near) {
         BLAST_DIRECT = false;
         if (squad && alive(v)) onBlastNear(game, v, aim, p.radius, source);
       }
-    } else if (alive(target) && distance(aim, target) <= target.radius + .32)
+    } else if (!p.decoy && alive(target) && distance(aim, target) <= target.radius + .32)
       damageActionTarget(game, target, source, p.damage, p.weapon, !!w.arc);
-    emit(game, { k: p.strategic ? 'mimpact' : 'impact', a: p.from, b: t, ax: p.ax, az: p.az, bx: aim.x, bz: aim.z,
+    emit(game, { k: p.strategic ? 'mimpact' : 'impact', a: p.from, b: t, ax: p.ax, az: p.az, bx: aim.x, bz: aim.z, o: p.decoy ? 'decoy' : undefined,
       t: target?.id, w: VID[p.weapon], r: p.strategic ? MISSILE_PROJECT.radius : p.radius, ab: p.air ? 1 : undefined,
       gr: p.kit === 'grenade' ? 1 : undefined, rk: p.kit === 'rocket' ? 1 : undefined });   // R48: a squad's grenade or rocket lands small
     if (w.airburst) flakBurst(game, source, target, aim, p.weapon, aim === target);

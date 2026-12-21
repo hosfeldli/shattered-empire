@@ -25,7 +25,7 @@ namespace SE.Runtime.App
     /// then quits. Every frame but base_grid is the game camera alone (no interface), rendered at the window size (at least
     /// 1600 wide), and an aircraft is re-aimed at its drawn position and altitude in the same frame it is rendered, so a
     /// jet stays in frame. -fb-only a,b,c limits the run to those groups (base, flamer, himars, warthog, jet, wildfire,
-    /// rivers, strategic, burnt, benchmire: the Mire heap and the Worm, HordeBench scenes, 2026-12-20; benchpile: the Mire piled against a building, a wall and trees), e.g. "-fb-only jet" to re-capture the Fighter Jet alone. tools/fb-shots.mjs runs it in
+    /// rivers, strategic, burnt, flares (fb/flares: a helicopter's flare salvos, close and far), benchmire: the Mire heap and the Worm, HordeBench scenes, 2026-12-20; benchpile: the Mire piled against a building, a wall and trees), e.g. "-fb-only jet" to re-capture the Fighter Jet alone. tools/fb-shots.mjs runs it in
     /// one command (server, player, cleanup).
     /// </summary>
     public sealed partial class GameBootstrap
@@ -37,6 +37,10 @@ namespace SE.Runtime.App
         // shots2 (2026-12-20): the Mire run ('fbmire'): the last Worm event (rise / impact / erupt / swat / die) and Spore
         // Spire glob, as the client presented them (GameBootstrap.Horde.cs HordeEvents)
         float fbWormAt = -1f, fbGlobAt = -1f, fbGlobFlight;
+        // fb/flares (2026-12-21): the last flare salvo the client presented (GameBootstrap.Air.cs PresentFlares): when, where
+        // (map point at its drawn height) and the aircraft's heading
+        float fbFlareAt = -1f, fbFlareHeading;
+        float3 fbFlareP;
         string fbWormType = "";
         Vector3 fbWormP, fbGlobFrom, fbGlobTo;
 
@@ -800,6 +804,33 @@ namespace SE.Runtime.App
                     yield return Wait(.35f);
                     AimAt(mid, .5f, dist, side, k < 6 ? 26f : 40f);
                     yield return Shot("aa_battle_" + k.ToString("00"));
+                }
+                rts.PitchOverride = -1f;
+            }
+
+            // fb/flares (2026-12-21, user: "make flares visually appear when used"): the enemy helicopter over the SPAAGs carries
+            // Flares III (devFeedbackScenario.js): a SAM launched at it, or the first flak hit in 10 s, sets off a salvo. Each
+            // salvo the client presents is framed side-on from where it left the helicopter, as a series over its ~3 s burn:
+            // flares_close_S_K at tactical zoom (6) and flares_far_S_K at operational zoom (32), alternating salvos.
+            if (Want("flares") && aaAir.Length > 0)
+            {
+                float[] after = { .12f, .45f, .9f, 1.6f, 2.6f };
+                for (int salvo = 0; salvo < 4; salvo++)
+                {
+                    bool far = salvo % 2 == 1;
+                    float d = far ? 32f : 6f, pitch = far ? 50f : 34f, seen = fbFlareAt, start = Time.realtimeSinceStartup;
+                    // follow the helicopter at the zoom of the next series, so the salvo is presented at that zoom's scale
+                    while (fbFlareAt <= seen && Time.realtimeSinceStartup - start < 40f) { AimAir(aaAir[0], d, 40f + salvo * 75f, pitch); yield return null; }
+                    if (fbFlareAt <= seen) { Debug.Log("FB-SHOTS no flare salvo"); break; }
+                    float at = fbFlareAt, side = YawAlong(Mathf.Cos(fbFlareHeading), -Mathf.Sin(fbFlareHeading)) + (salvo >= 2 ? 180f : 0f);
+                    var p = new Vector3(fbFlareP.x, 0, fbFlareP.z);
+                    float h = fbFlareP.y - session.World.GroundHeight(p.x, p.z);
+                    for (int k = 0; k < after.Length; k++)
+                    {
+                        while (Time.realtimeSinceStartup - at < after[k]) yield return null;
+                        AimAt(p, Mathf.Max(.1f, h - .3f * k / after.Length), d, side, pitch);
+                        yield return Shot("flares_" + (far ? "far_" : "close_") + salvo + "_" + k);
+                    }
                 }
                 rts.PitchOverride = -1f;
             }

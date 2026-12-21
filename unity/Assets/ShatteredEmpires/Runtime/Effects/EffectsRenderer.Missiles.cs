@@ -27,6 +27,8 @@ namespace SE.Runtime.Effects
         static float3 FlightPosition(in Flight f, float t)
         {
             if (f.Interceptor) return math.lerp(f.From, f.To, t) + Up * (4 * f.Arc * t * (1 - t));
+            // fb/flares: a decoyed missile, a quadratic curve that heads for the aircraft and swings onto the flares
+            if (f.Decoy) { float s = 1 - t; return s * s * f.From + 2 * s * t * f.Bend + t * t * f.To; }
             if (f.Strategic)
             {
                 // nuke pass (2026-12-13): the first ~1.6 s it climbs slowly out of the open shaft on its booster, then

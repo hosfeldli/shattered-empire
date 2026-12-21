@@ -164,7 +164,13 @@ export function stageFeedback(game) {
   const aa = [], aaAir = [];
   for (const [along, side] of [[4.5, 6.5], [4, 5.2]]) spawn(me, 'air_defense', at(along, side), aa);
   spawn(foe, 'helicopter', at(7.5, 8), aaAir);
-  for (const u of aaAir) { u.mode = 'guard'; u.stance = 'holdFire'; u.maxHp *= 30; u.hp = u.maxHp; }
+  // fb/flares (2026-12-21): it carries Flares III (a salvo every 10 s at most), so the SAMs and flak set off its flares ('flares' shots)
+  const heliDef = ACTION_UNITS.helicopter;
+  for (const u of aaAir) {
+    u.mode = 'guard'; u.stance = 'holdFire';
+    setMods(u, lineMods(heliDef, (heliDef.upgrades ?? []).map((l) => (l.kit & KIT.flares) ? 3 : 0)));
+    u.maxHp *= 30; u.hp = u.maxHp;
+  }
   const aaDef = ACTION_UNITS.air_defense;
   for (const [k, u] of aa.entries()) {
     u.mode = 'guard'; u.attack = aaAir[0]?.id ?? null; u.maxHp *= 6; u.hp = u.maxHp; u.yaw = yaw - .9;
