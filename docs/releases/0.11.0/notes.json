@@ -35,6 +35,20 @@
    ]
   },
   {
+   "heading": "Visuals & audio",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "The mobile air defense is now a detailed 8x8 anti-aircraft gun: an armoured hull, a turret with twin 35 mm cannons and ammo feeds, a tracking radar on the front, a spinning search radar on top, plus smoke launchers, hatches, stowage and team-colour panels.",
+      "The air defense's turret now turns toward its target and its twin guns elevate toward the aircraft it is shooting at, recoil with each burst, and rest raised when idle; tracers and muzzle flashes now leave both barrel tips.",
+      "The air defense's Search Radar upgrade now raises a mast with a spinning antenna, and the SAM upgrade mounts missile canisters on the turret sides that turn with it."
+     ]
+    }
+   ]
+  },
+  {
    "heading": "Fixes",
    "category": "fixes",
    "blocks": [
