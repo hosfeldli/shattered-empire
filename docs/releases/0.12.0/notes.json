@@ -1,0 +1,52 @@
+{
+ "schema": 1,
+ "version": "0.12.0",
+ "date": "2026-12-21",
+ "draft": true,
+ "title": "Shattered Empires 0.12.0",
+ "summary": "TODO: two or three plain sentences on what changed for players.",
+ "since": {
+  "version": "0.11.0",
+  "commit": "be3c7a8"
+ },
+ "sections": [
+  {
+   "heading": "Highlights",
+   "category": "gameplay",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Flares now fire the moment a guided missile (fighter jet or SAM) is launched at the aircraft, instead of when it arrives. Same charges and cooldowns; flak and gun hits are still decoyed on the hit."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Visuals & audio",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Decoy flares are now clearly visible: a fan of bright burning magnesium stars ejected behind the aircraft, falling slowly with lingering smoke trails, a flash and a pop. They stay readable when zoomed out.",
+      "When a fighter jet or SAM fires a missile at an aircraft with Flares, you now see the flares go out as the missile launches and the missile swerve away onto them and burst harmlessly behind the aircraft."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Sources to write from (delete this section)",
+   "category": "other",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "docs/feedback/2026-12-18/progress/flares.md"
+     ]
+    }
+   ]
+  }
+ ],
+ "fixes": []
+}
