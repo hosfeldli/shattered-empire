@@ -10,7 +10,7 @@ namespace SE.EditorTools
             if (!assetPath.Contains("/Audio/Recorded/")) return;
             var importer = (AudioImporter)assetImporter;
             bool music = assetPath.Contains("music_");
-            bool ambience = assetPath.Contains("amb_");
+            bool ambience = assetPath.Contains("amb_") || assetPath.Contains("blight_swarm_");   // long loops stream
             bool engine = assetPath.Contains("engine_");
             // Spatial clips were already converted to mono by the edit pipeline. A second
             // mono conversion would normalize them and undo the intentional headroom.
@@ -24,6 +24,6 @@ namespace SE.EditorTools
             settings.sampleRateSetting = AudioSampleRateSetting.PreserveSampleRate;
             importer.defaultSampleSettings = settings;
         }
-        public override uint GetVersion() => 2;
+        public override uint GetVersion() => 3;
     }
 }

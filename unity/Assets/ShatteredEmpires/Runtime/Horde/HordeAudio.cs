@@ -5,11 +5,17 @@ using UnityEngine;
 namespace SE.Runtime.Horde
 {
     /// <summary>
-    /// The Blight's sound (procedural, original, synthesized at first use like AudioSynth): screeches, growls, wet
-    /// impacts, acid spits, the colossus roar, the ground tremor, a body rising, a hive burning, and two non-positional
-    /// voices: the wave horn (a low, dissonant blast) and a tension bed (sub drone, heartbeat, distant chittering) whose
-    /// level follows the horde's pressure. Positional one-shots are registered with RecordedAudio.Shots, so
-    /// AudioDirector.Play("blight_screech", ...) mixes them with the battle like any other sound.
+    /// The Blight's sound. Synthesized at first use (original, like AudioSynth): screeches, growls, acid spits, the
+    /// colossus roar, the ground tremor, a body rising, a hive burning, the wave horn (a low, dissonant blast) and a
+    /// tension bed (sub drone, heartbeat, distant chittering) whose level follows the horde's pressure. Recorded
+    /// (blightaudio 2026-12-20, Audio/Recorded/blight_*, built by tools/blight-swarm-audio.mjs from CC0 recordings): the
+    /// swarm, two loops crossfaded by distance and scaled by the horde's size (far: a rolling roar of skitter over a
+    /// churning rumble; near: single scrabbling legs, clicks and rasps), positional chitters, a dry carapace crunch on
+    /// hits (blight_wet, no longer a squelch) and the Worm's grinding leap, dive and eruption. Positional one-shots are
+    /// registered with RecordedAudio.Shots, so AudioDirector.Play("blight_screech", ...) mixes them like any other sound.
+    /// <para>Match lifecycle (the 2026-12-20 leak fix): every source here is match-scoped. <see cref="Reset"/> stops
+    /// them all and zeroes every level; GameBootstrap calls it whenever a match ends, is left, or a new one starts, and
+    /// <see cref="Fade"/> brings everything down while no Blight match is being shown.</para>
     /// </summary>
     public sealed class HordeAudio : IDisposable
     {
@@ -18,15 +24,18 @@ namespace SE.Runtime.Horde
         static float R() => (float)rng.NextDouble() * 2f - 1f;
         static bool registered;
         GameObject root;
-        AudioSource horn, bed, chorus;
-        AudioClip hornClip, bedClip, chorusClip;
-        float bedLevel, chorusLevel;
+        AudioSource horn, bed, swarmFar, swarmNear;
+        AudioClip hornClip, bedClip;
+        float bedLevel, farLevel, nearLevel;
+        /// <summary>Playback gains of the swarm loops at full level (their files sit at -20 and -25.5 LUFS): the far
+        /// tide at full strength lands near -29 LUFS, about 2 dB over the 0.10.0 chorus it replaces.</summary>
+        const float FarGain = .37f, NearGain = .62f;
 
         public HordeAudio()
         {
             Register();
             root = new GameObject("SE Blight audio");
-            UnityEngine.Object.DontDestroyOnLoad(root);
+            if (Application.isPlaying) UnityEngine.Object.DontDestroyOnLoad(root);
             horn = root.AddComponent<AudioSource>();
             horn.spatialBlend = 0; horn.playOnAwake = false; horn.volume = .85f;
             hornClip = Clip("blight_horn", Horn(), false);
@@ -34,11 +43,17 @@ namespace SE.Runtime.Horde
             bed.spatialBlend = 0; bed.loop = true; bed.playOnAwake = false; bed.volume = 0;
             bedClip = Clip("blight_bed", Bed(12f), true);
             bed.clip = bedClip;
-            // the horde's chorus: hundreds of throats at once, rising with the live count (Chorus)
-            chorus = root.AddComponent<AudioSource>();
-            chorus.spatialBlend = 0; chorus.loop = true; chorus.playOnAwake = false; chorus.volume = 0;
-            chorusClip = Clip("blight_chorus", ChorusLoop(8f), true);
-            chorus.clip = chorusClip;
+            // the swarm (Swarm): the mass heard from afar and up close, both following the live count
+            swarmFar = Loop("blight_swarm_far");
+            swarmNear = Loop("blight_swarm_near");
+        }
+
+        AudioSource Loop(string key)
+        {
+            var s = root.AddComponent<AudioSource>();
+            s.spatialBlend = 0; s.loop = true; s.playOnAwake = false; s.volume = 0; s.dopplerLevel = 0;
+            s.clip = RecordedAudio.Loops.TryGetValue(key, out var c) ? c : null;
+            return s;
         }
 
         /// <summary>Registers the positional one-shots (once per process).</summary>
@@ -46,6 +61,7 @@ namespace SE.Runtime.Horde
         {
             if (registered) return;
             registered = true;
+            RecordedAudio.Load();   // first: Load skips itself once any shot is registered
             Put("blight_screech", 4, v => Screech(v, .55f + v * .08f));
             Put("blight_growl", 3, v => Growl(v, .9f));
             Put("blight_wet", 4, v => Wet(v));
@@ -60,8 +76,11 @@ namespace SE.Runtime.Horde
             Put("blight_swell", 2, v => Growl(v + 5, 1.3f));
             Put("blight_coil", 3, v => Growl(v + 11, .45f));
             Put("blight_pounce", 3, v => Screech(v + 3, .35f));
-            Put("blight_blast", 2, v => Mix(Slam(v + 4), Wet(v + 4), .8f));
+            Put("blight_blast", 2, v => Mix(Slam(v + 4), Slam(v + 9), .5f));   // blightaudio: no wet layer
             Put("blight_breach", 2, v => Slam(v + 2));
+            // blightaudio 2026-12-20: hits and deaths crack a carapace instead of squelching (the synthesized squelch
+            // stays only as the fallback if the recordings are missing)
+            if (RecordedAudio.Shots.TryGetValue("blight_crunch", out var crunch)) RecordedAudio.Shots["blight_wet"] = crunch;
         }
 
         /// <summary>b added onto a (scaled), as long as the longer of the two.</summary>
@@ -73,32 +92,30 @@ namespace SE.Runtime.Horde
             return d;
         }
 
-        /// <summary>A seamless loop of many distant screeches and growls over a low rumble (the mass of the horde).</summary>
-        static float[] ChorusLoop(float seconds)
+        /// <summary>
+        /// Per frame: the swarm. density 0..1 (the live count against a big horde); closeness 0..1 (how near the nearest
+        /// mass is to the view, zoom included); distance (world units from the view's focus to that mass); pan -1..1
+        /// (where it lies, left to right); master the effects level. A distant dense tide is the far loop's rolling roar;
+        /// close up the near loop's single clicks and scrabbles take over, with the roar still under them.
+        /// </summary>
+        public void Swarm(float density, float closeness, float distance, float pan, float master, float dt)
         {
-            int n = (int)(seconds * Rate);
-            var d = new float[n];
-            var r = new System.Random(77);
-            for (int k = 0; k < 26; k++)
-            {
-                var s = k % 3 == 0 ? Growl(30 + k, .8f + (float)r.NextDouble() * .6f) : Screech(30 + k, .3f + (float)r.NextDouble() * .4f);
-                int at = r.Next(n);
-                float g = .25f + (float)r.NextDouble() * .5f;
-                for (int i = 0; i < s.Length; i++) d[(at + i) % n] += s[i] * g;   // wraps: the loop has no seam
-            }
-            LowPass(d, 2400);
-            return d;
+            density = Mathf.Clamp01(density); closeness = Mathf.Clamp01(closeness);
+            float far = density * Mathf.Lerp(1f, .4f, Mathf.Clamp01((distance - 20f) / 100f)) * Mathf.Lerp(1f, .6f, closeness);
+            float near = Mathf.Sqrt(density) * closeness;
+            farLevel = Mathf.MoveTowards(farLevel, far * master, dt * .35f);
+            nearLevel = Mathf.MoveTowards(nearLevel, near * master, dt * .6f);
+            Drive(swarmFar, farLevel * FarGain, .94f + density * .1f, pan * (1f - closeness * .5f) * .5f, farLevel);
+            Drive(swarmNear, nearLevel * NearGain, .97f + density * .06f, pan * .7f, nearLevel);
         }
 
-        /// <summary>Per frame: the chorus follows how many creatures are alive (0..1 of a big horde), scaled like the bed.</summary>
-        public void Chorus(float mass, float master, float dt)
+        static void Drive(AudioSource s, float volume, float pitch, float pan, float level)
         {
-            if (chorus == null) return;
-            chorusLevel = Mathf.MoveTowards(chorusLevel, Mathf.Clamp01(mass) * master, dt * .35f);
-            chorus.volume = chorusLevel * .45f;
-            chorus.pitch = .9f + Mathf.Clamp01(mass) * .15f;
-            if (chorusLevel > .002f && !chorus.isPlaying) chorus.Play();
-            else if (chorusLevel <= .002f && chorus.isPlaying) chorus.Pause();
+            if (s == null) return;
+            s.volume = volume; s.pitch = pitch; s.panStereo = Mathf.Clamp(pan, -1f, 1f);
+            if (s.clip == null) return;
+            if (level > .002f && !s.isPlaying) s.Play();
+            else if (level <= .002f && s.isPlaying) s.Pause();
         }
 
         static void Put(string name, int n, Func<int, float[]> make)
@@ -122,9 +139,43 @@ namespace SE.Runtime.Horde
             else if (bedLevel <= .002f && bed.isPlaying) bed.Pause();
         }
 
-        public void Silence() { if (bed != null) { bed.Stop(); bedLevel = 0; } if (chorus != null) { chorus.Stop(); chorusLevel = 0; } }
+        /// <summary>
+        /// Outside a Blight match (or after it is decided): every level falls to silence at its usual rate and each loop
+        /// pauses once silent. Covers the case where the horde state lingers without a lifecycle event.
+        /// </summary>
+        public void Fade(float dt)
+        {
+            Update(0, 0, dt);
+            Swarm(0, 0, 0, 0, 0, dt);
+        }
 
-        public void Dispose() { if (root != null) UnityEngine.Object.Destroy(root); }
+        /// <summary>
+        /// Stops every source this owns (horn, tension bed, both swarm loops) and zeroes every level and volume, at once.
+        /// The one teardown: called on match end, leaving a match, returning to the menu and starting a new match.
+        /// </summary>
+        public void Reset()
+        {
+            bedLevel = farLevel = nearLevel = 0;
+            if (horn != null) horn.Stop();   // its volume is a fixed setting for PlayOneShot, kept
+            foreach (var s in Loops) if (s != null) { s.Stop(); s.volume = 0; }
+        }
+
+        /// <summary>The match-scoped sources (horn, bed, far and near swarm), for Reset and the tests.</summary>
+        public AudioSource[] Sources => new[] { horn, bed, swarmFar, swarmNear };
+
+        /// <summary>The looping sources (bed, far and near swarm), whose volumes follow the levels.</summary>
+        public AudioSource[] Loops => new[] { bed, swarmFar, swarmNear };
+
+        /// <summary>The current levels (bed, far swarm, near swarm) before the clip gains: all zero after Reset.</summary>
+        public (float bed, float far, float near) Levels => (bedLevel, farLevel, nearLevel);
+
+        public void Dispose()
+        {
+            if (root == null) return;
+            Reset();
+            if (Application.isPlaying) UnityEngine.Object.Destroy(root); else UnityEngine.Object.DestroyImmediate(root);
+            root = null;
+        }
 
         // ------------------------------------------------------------------ synthesis
 

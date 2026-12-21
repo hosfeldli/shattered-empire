@@ -363,6 +363,34 @@ namespace SE.Runtime.Audio
             beds["fire_large"].transform.position = beds["fire"].transform.position;
         }
 
+        static readonly string[] MatchBeds = { "battle", "fire", "fire_large", "industry", "construction", "storm", "rain_heavy" };
+
+        /// <summary>
+        /// Match teardown (blightaudio 2026-12-20): stops every one-shot voice and engine, drops the match-only beds (the
+        /// distant battle, fires, industry, construction, storm, heavy rain) to silence at once and clears the battle heat
+        /// and the ducking, so nothing from the last match carries over the menu or into the next one. The beds keep
+        /// playing at zero volume (Update fades them back in from the new world).
+        /// </summary>
+        public void ResetMatch()
+        {
+            foreach (var v in voices) { v.Src.Stop(); v.Until = 0; v.Key = null; }
+            foreach (var e in engines) { e.Unit = -1; e.Src.Stop(); e.Tracks.Stop(); }
+            foreach (var name in MatchBeds) if (beds.TryGetValue(name, out var s)) s.volume = 0;
+            battleHeat = 0; duck = 0; BattleNear = 0; StormNear = 0;
+            localFire = localIndustry = localConstruction = false;
+            lastPlayed.Clear(); burst.Clear();
+        }
+
+        /// <summary>The playing one-shot voices and engines, and the summed volume of the match-only beds (diagnostics, tests).</summary>
+        public (int voices, int engines, float bedVolume) MatchAudioState()
+        {
+            int v = 0, e = 0; float b = 0;
+            foreach (var x in voices) if (x.Src.isPlaying) v++;
+            foreach (var x in engines) if (x.Src.isPlaying || x.Tracks.isPlaying) e++;
+            foreach (var name in MatchBeds) if (beds.TryGetValue(name, out var s)) b += s.volume;
+            return (v, e, b);
+        }
+
         /// <summary>Cinematic dread layer (0-1): sub-bass rumble and an ominous score under the intro.</summary>
         public void Dread(float level) { dread = Mathf.Clamp01(level); }
 

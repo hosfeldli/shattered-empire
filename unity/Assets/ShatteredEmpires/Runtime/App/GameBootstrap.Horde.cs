@@ -34,6 +34,8 @@ namespace SE.Runtime.App
         int hordeWave = -1, hordePhase = -1;
         float hordePingAt, hordeMoodBlend;
         bool hordeMoodSaved;
+        bool hordeOver;                           // the match is decided: the Blight falls silent (HordeMessage "over")
+        float chitterAt;                          // the next positional chitter from the nearest mass
         float savedDim, savedTintAmount, savedHaze;
         Color savedTint, savedAmbient;
 
@@ -41,7 +43,7 @@ namespace SE.Runtime.App
         {
             switch (m.T)
             {
-                case "welcome": hordeState.Reset(); hordeWave = hordePhase = -1; blazeCount = 0; hordeRenderer?.Clear(); hordeTelegraphs?.Clear(); mireSurface?.Clear(); mireBodies?.Clear(); mireBodies?.ForgetGround(); mireWorms?.Clear(); mireSpires?.Clear(); spireWarned = false; break;
+                case "welcome": ResetHordeMatch(); break;
                 case "s":
                     if (m.Raw?["horde"] is JObject h)
                     {
@@ -50,9 +52,34 @@ namespace SE.Runtime.App
                     }
                     break;
                 case "over":
-                    if (m.Raw?["winner"]?["horde"] is JObject run && hordeState.Active) { EnsureHorde(); hordeHud?.ShowDefeat(run, time); hordeAudio?.Silence(); }
+                    // any match end: the Blight's beds and swarm stop now and stay silent under the end card
+                    hordeOver = true; hordeAudio?.Reset();
+                    if (m.Raw?["winner"]?["horde"] is JObject run && hordeState.Active) { EnsureHorde(); hordeHud?.ShowDefeat(run, time); }
                     break;
             }
+        }
+
+        /// <summary>
+        /// Forgets the last match's Blight: its state, its drawn creatures and ground, and its sound (HordeAudio.Reset).
+        /// On every welcome, and through <see cref="EndMatchAudio"/> when a match is left or a new one starts.
+        /// </summary>
+        void ResetHordeMatch()
+        {
+            hordeState.Reset(); hordeWave = hordePhase = -1; blazeCount = 0; hordeOver = false; chitterAt = 0;
+            hordeRenderer?.Clear(); hordeTelegraphs?.Clear(); mireSurface?.Clear(); mireBodies?.Clear(); mireBodies?.ForgetGround(); mireWorms?.Clear(); mireSpires?.Clear();
+            spireWarned = false;
+            hordeAudio?.Reset();
+        }
+
+        /// <summary>
+        /// The match-scoped sound's one teardown (blightaudio 2026-12-20): the Blight's horn, tension bed and swarm, and
+        /// the world's match beds, voices and engines (AudioDirector.ResetMatch). Called from ShowMenu (match over and
+        /// left, a lobby closed, back to the menu) and StartMatch (a new match, with or without the Blight).
+        /// </summary>
+        void EndMatchAudio()
+        {
+            ResetHordeMatch();
+            audioDirector?.ResetMatch();
         }
 
         void EnsureHorde()
@@ -73,7 +100,7 @@ namespace SE.Runtime.App
             {
                 if (hordeHud != null && hordeHud.Visible) hordeHud.SetVisible(false);
                 hordeMinimap?.Attach(null, false);
-                hordeAudio?.Update(0, 0, dt);
+                hordeAudio?.Fade(dt);   // the bed and the swarm alike (0.10.0 left the swarm's loop running here)
                 HordeMood(0, dt);
                 if (hordeBench != null && phase == Phase.Playing) HordeBenchFrame(dt);   // the pack bench (GameBootstrap.HordeBench.cs)
                 return;
@@ -94,17 +121,8 @@ namespace SE.Runtime.App
             hordeTelegraphs.Update(world, time, hordeState);
             hordeHud?.Update(hordeState, time, p => rts.ToScreen(p), world.GroundHeight, new Vector2(rts.Focus.x, rts.Focus.z), rts.Distance);
             float pressure = hordeState.Pressure * (hordeState.IsOutbreak ? .45f : 1f);
-            float musicMaster = audioDirector != null ? audioDirector.Master * Mathf.Max(.35f, audioDirector.MusicVolume * 1.5f) : 0;
-            hordeAudio?.Update(pressure, musicMaster, dt);
-            // the chorus: the sheer number of them, louder the closer the biggest mass is to the view
-            float mass = hordeState.Live / Mathf.Max(60f, hordeState.Cap * .5f);
-            if (hordeState.Threats.Count > 0)
-            {
-                var t0 = hordeState.Threats[0];
-                float dx = t0.X - rts.Focus.x, dz = t0.Z - rts.Focus.z, d = Mathf.Sqrt(dx * dx + dz * dz);
-                mass *= Mathf.Lerp(1f, .35f, Mathf.Clamp01((d - 8f) / 40f));
-            }
-            hordeAudio?.Chorus(mass, musicMaster, dt);
+            if (hordeOver) hordeAudio?.Fade(dt);
+            else HordeSound(pressure, world, dt);
             HordeMood(pressure, dt);
             // minimap pings toward the largest masses (every few seconds during a wave)
             if (hordeState.Phase == HordeState.Wave && time > hordePingAt && hud?.Map != null && world.Ready)
@@ -119,6 +137,42 @@ namespace SE.Runtime.App
             {
                 hordePingAt = time + 3f;
                 foreach (var l in hordeState.Lanes) if (l.State == HordeState.LaneNext) hud.Map.Ping(world.Grid.TileAt(l.X, l.Z));
+            }
+        }
+
+        /// <summary>
+        /// The Blight's sound per frame: the tension bed on the pressure (music level), and the swarm on the live count
+        /// and the nearest mass (effects level): its distance and the zoom decide far roar against close clicks, its side
+        /// the pan. Now and then a chitter rises from that mass, more often the more of them there are and the closer.
+        /// </summary>
+        void HordeSound(float pressure, SE.Core.World.WorldModel world, float dt)
+        {
+            if (hordeAudio == null || audioDirector == null) return;
+            float musicMaster = audioDirector.Master * Mathf.Max(.35f, audioDirector.MusicVolume * 1.5f);
+            hordeAudio.Update(pressure, musicMaster, dt);
+            float density = hordeState.Live / Mathf.Max(60f, hordeState.Cap * .5f);
+            float best = float.MaxValue, bx = 0, bz = 0;
+            foreach (var t in hordeState.Threats)
+            {
+                float dx = world.Grid.DxWrap(rts.Focus.x, t.X), dz = t.Z - rts.Focus.z, d = dx * dx + dz * dz;
+                if (d < best) { best = d; bx = dx; bz = dz; }
+            }
+            float dist = best < float.MaxValue ? Mathf.Sqrt(best) : 200f;
+            float closeness = (1f - Mathf.Clamp01((dist - 5f) / 35f)) * (1f - Mathf.Clamp01((rts.Distance - 12f) / 70f));
+            float pan = 0;
+            if (dist > .5f && dist < 200f)
+            {
+                var right = rts.Cam.transform.right;   // Unity +x is map east, Unity +z is map north (map -z)
+                pan = Mathf.Clamp((bx * right.x - bz * right.z) / dist, -1f, 1f);
+            }
+            hordeAudio.Swarm(density, closeness, dist, pan, audioDirector.Master * audioDirector.Effects, dt);
+            if (dist < 200f && density > .03f && time >= chitterAt)
+            {
+                float rate = .25f + Mathf.Clamp01(density) * .8f + closeness * 1.6f;   // chitters a second
+                chitterAt = time + UnityEngine.Random.Range(.5f, 1.5f) / rate;
+                float cx = rts.Focus.x + bx + UnityEngine.Random.Range(-2.5f, 2.5f), cz = rts.Focus.z + bz + UnityEngine.Random.Range(-2.5f, 2.5f);
+                var at = new float3(cx, world.GroundHeight(cx, cz), cz);
+                audioDirector.Play("blight_chitter", at, UnityEngine.Random.Range(.45f, .8f), 3f, 1, rts.Distance);
             }
         }
 
@@ -400,7 +454,7 @@ namespace SE.Runtime.App
                             case "rise":
                                 fx.BlightEruption(p, 2f);
                                 fx.Shake = Mathf.Max(fx.Shake, GameSettings.ReducedMotion ? .05f : .25f);
-                                audioDirector?.Play("blight_roar", p, 1f, 30f, 5, rts.Distance);
+                                audioDirector?.Play("blight_worm_leap", p, 1f, 30f, 5, rts.Distance);   // blightaudio: the mass heaves up grinding
                                 hordeHud?.Announce("THE WORM", "The Mire has fused into one. It leaps your lines and burrows under them: shell the mound.", new Color(.95f, .3f, .12f), time, "BOSS");
                                 break;
                             case "impact":
@@ -408,15 +462,16 @@ namespace SE.Runtime.App
                                 if (near) fx.BlightBurst(p);
                                 mireBodies?.NoteThrow(world, p.x, p.z, Mathf.Max(.5f, e.Radius), 90, time);   // bodies flung out of the splash
                                 if (near) fx.Shake = Mathf.Max(fx.Shake, GameSettings.ReducedMotion ? .06f : .35f);
-                                audioDirector?.Play("blight_blast", p, 1f, 16f, 4, rts.Distance);
+                                audioDirector?.Play("blight_worm_dive", p, 1f, 18f, 5, rts.Distance);   // crushes in and grinds under
+                                audioDirector?.Play("blight_blast", p, .55f, 12f, 3, rts.Distance);
                                 break;
                             case "erupt":
                                 fx.BlightEruption(p, 2f);
                                 if (near) fx.BlightBreach(p);
                                 mireBodies?.NoteThrow(world, p.x, p.z, Mathf.Max(.5f, e.Radius), 50, time);
                                 if (near) fx.Shake = Mathf.Max(fx.Shake, GameSettings.ReducedMotion ? .05f : .3f);
-                                audioDirector?.Play("blight_tremor", p, 1f, 12f, 4, rts.Distance);
-                                audioDirector?.Play("blight_roar", p, .9f, 20f, 4, rts.Distance);
+                                audioDirector?.Play("blight_worm_erupt", p, 1f, 20f, 5, rts.Distance);   // bursts out and leaps again
+                                audioDirector?.Play("blight_tremor", p, .6f, 12f, 3, rts.Distance);
                                 break;
                             case "swat":
                             {
@@ -431,7 +486,8 @@ namespace SE.Runtime.App
                             case "die":
                                 fx.BlightGore(p, .08f, true);
                                 fx.BlightEruption(p, 1.6f);
-                                audioDirector?.Play("blight_roar", p, 1f, 20f, 4, rts.Distance);
+                                audioDirector?.Play("blight_worm_dive", p, .9f, 20f, 4, rts.Distance);   // the mass collapses
+                                audioDirector?.Play("blight_roar", p, .7f, 20f, 4, rts.Distance);
                                 hordeHud?.Announce("THE WORM IS DEAD", "It melts back into the tar.", new Color(.72f, .86f, .3f), time, "BOSS SLAIN");
                                 break;
                         }

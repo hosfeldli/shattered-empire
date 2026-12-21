@@ -1,0 +1,172 @@
+{
+  "generator": "tools/blight-swarm-audio.mjs",
+  "licence": "CC0 1.0 sources; the edits are released CC0 with the project",
+  "sources": [
+    {
+      "title": "crab walking",
+      "author": "stuniverso",
+      "url": "https://freesound.org/people/stuniverso/sounds/761559/",
+      "licence": "CC0 1.0",
+      "file": "761559_16036556-hq.ogg",
+      "sha256": "6c2b15222a463db79ab0cb691b41ff825be15084956ffe7ad516a63f53ae36d0",
+      "dryGrainsUsed": 34
+    },
+    {
+      "title": "BS _Swarm of roaches.wav",
+      "author": "szczur_banshee",
+      "url": "https://freesound.org/people/szczur_banshee/sounds/380769/",
+      "licence": "CC0 1.0",
+      "file": "380769_1732954-hq.ogg",
+      "sha256": "1b4e08dd7828367656dd608678083a4759d125d104ded3548fc3351a1a1d9548",
+      "dryGrainsUsed": 117
+    },
+    {
+      "title": "bug legs tapping",
+      "author": "c64cosmin",
+      "url": "https://freesound.org/people/c64cosmin/sounds/828623/",
+      "licence": "CC0 1.0",
+      "file": "828623_7834773-hq.ogg",
+      "sha256": "575437b92e92fa5b74295082bd09b93a7772829144e422a873c3f09422927e1e",
+      "dryGrainsUsed": 160
+    },
+    {
+      "title": "Claws on smooth rock.wav",
+      "author": "magzlurban",
+      "url": "https://freesound.org/people/magzlurban/sounds/506687/",
+      "licence": "CC0 1.0",
+      "file": "506687_10949426-hq.ogg",
+      "sha256": "0cebde38dcdab2a9f0b27add31ce1a056e8079abf89081801456a08aab2765b5",
+      "dryGrainsUsed": 44
+    }
+  ],
+  "outputs": [
+    {
+      "file": "blight_swarm_far.ogg",
+      "seconds": 16,
+      "loop": true,
+      "processing": "tools/blight-swarm-audio.mjs blight_swarm_far, volume=-21.90dB",
+      "integratedLufs": -20.4,
+      "truePeakDbfs": -3.1
+    },
+    {
+      "file": "blight_swarm_near.ogg",
+      "seconds": 12,
+      "loop": true,
+      "processing": "tools/blight-swarm-audio.mjs blight_swarm_near, volume=-28.00dB",
+      "integratedLufs": -25.5,
+      "truePeakDbfs": -3.9
+    },
+    {
+      "file": "blight_chitter_0.ogg",
+      "seconds": 0.324,
+      "loop": false,
+      "processing": "tools/blight-swarm-audio.mjs blight_chitter_0, volume=-4.60dB",
+      "integratedLufs": -70,
+      "truePeakDbfs": -3.2
+    },
+    {
+      "file": "blight_chitter_1.ogg",
+      "seconds": 0.324,
+      "loop": false,
+      "processing": "tools/blight-swarm-audio.mjs blight_chitter_1, volume=-6.60dB",
+      "integratedLufs": -70,
+      "truePeakDbfs": -3.1
+    },
+    {
+      "file": "blight_chitter_2.ogg",
+      "seconds": 0.756,
+      "loop": false,
+      "processing": "tools/blight-swarm-audio.mjs blight_chitter_2, volume=-4.50dB",
+      "integratedLufs": -19.7,
+      "truePeakDbfs": -3.2
+    },
+    {
+      "file": "blight_chitter_3.ogg",
+      "seconds": 0.756,
+      "loop": false,
+      "processing": "tools/blight-swarm-audio.mjs blight_chitter_3, volume=-4.30dB",
+      "integratedLufs": -19.9,
+      "truePeakDbfs": -3.2
+    },
+    {
+      "file": "blight_crunch_0.ogg",
+      "seconds": 0.34,
+      "loop": false,
+      "processing": "tools/blight-swarm-audio.mjs blight_crunch_0, volume=-1.50dB",
+      "integratedLufs": -70,
+      "truePeakDbfs": -1.8
+    },
+    {
+      "file": "blight_crunch_1.ogg",
+      "seconds": 0.34,
+      "loop": false,
+      "processing": "tools/blight-swarm-audio.mjs blight_crunch_1, volume=-1.50dB",
+      "integratedLufs": -70,
+      "truePeakDbfs": -1.4
+    },
+    {
+      "file": "blight_crunch_2.ogg",
+      "seconds": 0.34,
+      "loop": false,
+      "processing": "tools/blight-swarm-audio.mjs blight_crunch_2, volume=-1.50dB",
+      "integratedLufs": -70,
+      "truePeakDbfs": -1.4
+    },
+    {
+      "file": "blight_crunch_3.ogg",
+      "seconds": 0.34,
+      "loop": false,
+      "processing": "tools/blight-swarm-audio.mjs blight_crunch_3, volume=-1.50dB",
+      "integratedLufs": -70,
+      "truePeakDbfs": -1.7
+    },
+    {
+      "file": "blight_worm_leap_0.ogg",
+      "seconds": 2.6,
+      "loop": false,
+      "processing": "tools/blight-swarm-audio.mjs blight_worm_leap_0, volume=-1.00dB",
+      "integratedLufs": -17.8,
+      "truePeakDbfs": -1.4
+    },
+    {
+      "file": "blight_worm_dive_0.ogg",
+      "seconds": 2.4,
+      "loop": false,
+      "processing": "tools/blight-swarm-audio.mjs blight_worm_dive_0, volume=-1.00dB",
+      "integratedLufs": -22.6,
+      "truePeakDbfs": -1.7
+    },
+    {
+      "file": "blight_worm_erupt_0.ogg",
+      "seconds": 2.8,
+      "loop": false,
+      "processing": "tools/blight-swarm-audio.mjs blight_worm_erupt_0, volume=-1.00dB",
+      "integratedLufs": -20.3,
+      "truePeakDbfs": -1.2
+    },
+    {
+      "file": "blight_worm_leap_1.ogg",
+      "seconds": 2.6,
+      "loop": false,
+      "processing": "tools/blight-swarm-audio.mjs blight_worm_leap_1, volume=-1.10dB",
+      "integratedLufs": -16.8,
+      "truePeakDbfs": -1.1
+    },
+    {
+      "file": "blight_worm_dive_1.ogg",
+      "seconds": 2.4,
+      "loop": false,
+      "processing": "tools/blight-swarm-audio.mjs blight_worm_dive_1, volume=-1.10dB",
+      "integratedLufs": -22.1,
+      "truePeakDbfs": -1.1
+    },
+    {
+      "file": "blight_worm_erupt_1.ogg",
+      "seconds": 2.8,
+      "loop": false,
+      "processing": "tools/blight-swarm-audio.mjs blight_worm_erupt_1, volume=-1.10dB",
+      "integratedLufs": -19.6,
+      "truePeakDbfs": -1.1
+    }
+  ]
+}

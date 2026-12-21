@@ -84,13 +84,20 @@ namespace SE.Runtime.Audio
             Shot("flame", "flame_01", "flame_02", "flame_03");
             Shot("ui_click", "ui_click"); Shot("ui_confirm", "ui_confirm", "confirm_01"); Shot("ui_denied", "ui_denied");
             Shot("ui_notify", "ui_notify"); Shot("ui_hover", "ui_hover");
+            // the Blight's swarm (blightaudio 2026-12-20; tools/blight-swarm-audio.mjs, CC0 sources in Audio/SOURCES.md)
+            Shot("blight_chitter", "blight_chitter_0", "blight_chitter_1", "blight_chitter_2", "blight_chitter_3");
+            Shot("blight_crunch", "blight_crunch_0", "blight_crunch_1", "blight_crunch_2", "blight_crunch_3");
+            Shot("blight_worm_leap", "blight_worm_leap_0", "blight_worm_leap_1");
+            Shot("blight_worm_dive", "blight_worm_dive_0", "blight_worm_dive_1");
+            Shot("blight_worm_erupt", "blight_worm_erupt_0", "blight_worm_erupt_1");
             foreach (var pair in new[] {
                 ("tank", "engine_tank"), ("truck", "engine_truck"), ("jet", "engine_jet"), ("rotor", "engine_rotor"),
                 ("drone", "engine_rotor"), ("wind", "amb_wind"), ("rain", "amb_rain"), ("river", "amb_river"),
                 ("nature", "amb_forest"), ("industry", "amb_industry"), ("music_calm", "music_calm"), ("music_combat", "music_combat"), ("music_intro", "music_intro"), ("music_menu", "music_menu"),
                 ("city", "amb_city"), ("construction", "amb_construction"), ("river_close", "amb_river_close"), ("tracks", "tracks_detail"), ("fire", "amb_fire"),
                 ("dread", "amb_dread"), ("wind_high", "amb_wind_high"), ("storm", "amb_wind_storm"), ("rain_heavy", "amb_rain_heavy"),
-                ("fire_large", "amb_fire_large"), ("coast", "amb_coast"), ("stream", "amb_stream") })
+                ("fire_large", "amb_fire_large"), ("coast", "amb_coast"), ("stream", "amb_stream"),
+                ("blight_swarm_far", "blight_swarm_far"), ("blight_swarm_near", "blight_swarm_near") })
             {
                 var clip = Clip(pair.Item2);
                 if (clip != null) Loops[pair.Item1] = clip;

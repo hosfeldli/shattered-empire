@@ -65,6 +65,15 @@ Fireplace Sound loop — PagDev. CC0 1.0.
 https://opengameart.org/content/fireplace-sound-loop
 Filtered and faded 20-second excerpt for positional burning sounds.
 
+The Blight's swarm — freesound.org, CC0 1.0: crab walking — stuniverso; BS _Swarm of roaches.wav — szczur_banshee;
+bug legs tapping — c64cosmin; Claws on smooth rock.wav — magzlurban.
+https://freesound.org/people/stuniverso/sounds/761559/
+https://freesound.org/people/szczur_banshee/sounds/380769/
+https://freesound.org/people/c64cosmin/sounds/828623/
+https://freesound.org/people/magzlurban/sounds/506687/
+Dry clicks and taps cut from these recordings, scattered and layered with synthesized chitin clicks, rasps and rumble
+into the swarm, chitters, carapace crunches and the Worm's grinding (tools/blight-swarm-audio.mjs).
+
 Ground and military materials — ambientCG / Lennart Demes. CC0 1.0.
 Ground 037: https://ambientcg.com/view?id=Ground037
 Fabric 061: https://ambientcg.com/view?id=Fabric061
