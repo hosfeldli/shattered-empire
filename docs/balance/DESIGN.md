@@ -15,20 +15,20 @@ visual effects that explain the balance, and death and destruction.
 | Role | Units | Beats | Loses to |
 |---|---|---|---|
 | Line infantry | militia, rifle squad | infantry in the open, mortars, light raiders (rifle rockets upgrade), captures | MBTs, MGs, artillery, armoured cars frontally |
-| Anti-tank infantry | anti-armour squad | armour (frontally at equal cost, decisively from a flank), bunkers | rifles, MGs, tanks' coax at close range, mortars |
+| Anti-tank infantry | anti-armour squad | every vehicle (MBT 88% at equal cost, light vehicles 100%), bunkers | rifles, militia, special forces, mortars, SP guns, aircraft; slow (.58), rockets barely hurt infantry (vsInf .3) |
 | Elite infantry | special forces | infantry, crews, scouting (infiltration) | tanks, artillery, detection |
-| Indirect | mortar team, SP gun, missile battery, artillery emplacement | entrenched / massed infantry, static defences, clumps | anything that closes in (missile dead zone 3.5), counter-battery, aircraft |
+| Indirect | mortar team, SP gun, missile battery, artillery emplacement | infantry (mortar vsInf 2.2, howitzer 1.4: AT squads included), static defences, clumps | vehicles that close in (missile dead zone 3.5), special forces, counter-battery, aircraft |
 | Light vehicles | scout buggy, armoured car | infantry without AT, scouting, raids | AT squads, IFVs, tanks, field guns |
 | Mechanised | carrier (mech_infantry), IFV (exo_infantry) | infantry, light vehicles; IFV ATGM vs armour | tanks frontally, AT squads, field guns |
 | Main battle tank | tank, autonomous tank | infantry (HE + coax), light and medium vehicles, structures | AT squads (flank), field guns, IFV ATGMs, helicopters, Warthogs, tanks on the flank |
 | AT gun | field gun | armour at long range (5.1) | infantry, mortars, artillery (fragile, sets up) |
-| Air attack | helicopter, Warthog, bomber, strike swarm, one-way drone | armour (top attack), columns, artillery | AA vehicles, AA batteries, flak turret path, autocannons (helicopters) |
-| Air defence | air-defence vehicle, AA battery, AA turret path | aircraft, tactical missiles | any ground force (AA vehicles are weak on the ground) |
+| Air attack | helicopter, Warthog, bomber, one-way drone | armour (top attack; drone charge vsArmor 2.2 on tracked hulls), columns, artillery | AA vehicles, AA batteries, flak turret path, fighter jets; helicopters also autocannons (groundFireVulnerable 2); drones also infantry and light vehicles |
+| Air defence | air-defence vehicle, AA battery, AA turret path, fighter jet | aircraft, tactical missiles | any ground force (flak groundMul .35; the jet cannot hit the ground) |
 | Defences | perimeter turret, watchtower, bunker, AT emplacement, fortress/outpost | infantry and raids (MG), armour (cannon paths) | artillery, tanks (bunkers), engineers' absence (no repair) |
 | Engineers | automatic, per base | build, repair, clear wrecks/rubble | everything (non-combat) |
 
-Rock-paper-scissors core: **infantry → AT squads → tanks → infantry**, with **artillery → static/massed**, **air → armour**,
-**AA → air**. Flanking turns any AT weapon into a hard counter; facing a tank head-on turns it into a slow fight.
+Rock-paper-scissors core: **infantry → AT squads → tanks → infantry**, with **mortars and artillery → infantry (AT squads
+included) and static**, **air → armour**, **AA, jets and autocannons → helicopters**, **AA and jets → air**. Flanking turns any AT weapon into a hard counter; facing a tank head-on turns it into a slow fight.
 
 ## 3. Time-to-kill targets (one attacker, open ground, mid range, frontal; side/rear in CATALOG.md)
 | Matchup | Target TTK | Live (front / side / rear) |
@@ -107,6 +107,20 @@ Anti-tank squads atk 25, IFV atk 14 (beats carriers at equal value 5/1), armoure
 LOG.md "Round 3". The AI side of the counter web (flanking, support for pinned squads, focus fire, artillery
 stand-off, pull-backs, trench networks) is in AI.md "Round 3".
 
-## 9. Open questions / next
+## 9. Counters pass (2026-12-20)
+User: "increase the rock beats paper balancing on units"; "every unit should have a weakness or multiple ... the AT units
+are super strong with basically no weakness". Measured with `tools/counter-matrix.mjs` (every pair of 21 units at equal
+value over many seeds; indirect fire and field guns hold their ground). Target: the intended counter wins 75%+ with a large
+survivor share, and every unit has at least one clear strength and several clear weaknesses. Mechanisms added:
+- `vsInf` per weapon (weapons.js), the infantry twin of `vsArmor`: mortar 2.2, howitzer 1.4, AT gun .3 (was a hard-coded .58),
+  helicopter rockets .4, drone charge .5. Blight creatures (also `infantry`) keep the old rule.
+- `vsLight` per weapon: its rate against wheeled hulls when it differs from `vsArmor` (drone charge 1.3 there, 2.2 on tracks).
+- Small arms do no minimum damage to tracked hulls or aircraft (a bounced rifle round does nothing).
+- Small arms against low aircraft: rifles .05, carbines .04, assault rifles .06, LMG .15 (MGs keep .3).
+- Helicopter `groundFireVulnerable` 2 (flak, AA guns, autocannons); flak `groundMul` .35; AT squad speed ×.75 (.58) and atk 30.
+Matrices and the strength/weakness table: CATALOG.md "Counter matrix"; AI and match-length effects:
+docs/feedback/2026-12-18/progress/counters.md.
+
+## 10. Open questions / next
 Carrier role; mortar effectiveness after behaviour; Blight-mode AI and anti-swarm weapons (blight request);
 AI use of flanks and retreats (docs/balance/AI.md); balance harness results (final phase).
