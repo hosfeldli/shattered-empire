@@ -93,3 +93,43 @@ Hard+ (Standard from minute 12) links each line back to its strongpoint with a c
 (militia first, about one squad per two hexes) walk into finished trenches near their base, where `manTrenches` sets
 them on the fire step. `trenchNear` read trench entries' x / z, which they do not have, so every line counted as clear
 ground; it now uses the tile centre.
+
+## Composition response (aicomp, 2026-12-21)
+User: "Have the AI dynamically respond to your army composition." The hand-written counter rules in `buildArmy` (armour →
+AT squads / field guns / IFVs; massed infantry → tanks, carriers or mortars; AT-heavy → SP guns, mortars and rifles;
+defences → artillery; round 3's "no armoured cars") are replaced by one data-driven response, `server/sim/actionAIComposition.js`:
+
+- **Picture.** Every 4 s (`COMP.every`) the plan records, per hostile side, the value (materials + 2 × energy) of each unit
+  type it can see right now, kept as a decaying peak (half-life 3 min), plus its scouted defences (`knownDefences`, capped
+  at a quarter of the units' value). No map hacks: only `game.sees`. A *belief* of the enemy mix follows that picture with a
+  time constant of 130 s at skill.counter 0 down to 35 s at 1 (Adaptive band .35–.85: about 95–50 s), so a player who
+  switches composition gets a window, and an AI the rubber band has pushed up (behind) catches on faster. Plain data in
+  `p.comp`, saved with the plan.
+- **Counter table.** `server/sim/counterTable.js` is the cost-equal duel matrix of `tools/counter-matrix.mjs` (counters
+  pass round 2, 8 seeds); `node tools/counter-matrix.mjs 8 --module=server/sim/counterTable.js` regenerates it after a
+  balance change. The edge of a over b is (score(a, b) − score(b, a)) / 100; against defences it comes from the weapon
+  (indirect fire +.7, infantry −.3).
+- **Weights** (both directions). Each own type scores its mean edge against the believed mix less its mean edge against a
+  reference army (Tier I: the AI's ROLES mix; from Tier II: what Adaptive AIs actually fielded, `FIELDED`), so an ordinary
+  enemy changes nothing. Multiplier = exp(2.4 × strength × score), clamped .3–2.8; strength = skill.counter × confidence
+  (value seen / 1400). `compositionPick` moves each role's share by its types' mean multiplier (every role keeps 45 % of its
+  baseline share, line infantry at least 16 % of the army; a role whose every type is cut gets none) and the weights within
+  a role; a type under .5 leaves its role, and one under .9 is not trained past its own share of the role (the motor works
+  stops adding tanks against massed tanks while the field guns catch up). A type the mix hard-counters is cut below .5: against a
+  massed mix (one class ≥ 45 %), any type with mean edge ≤ −.6; against any mix, a direct-fire ground type that 60 %+ of
+  the mix beats outright (the armoured car into anti-tank weapons: round 3's rule, generalised). Rifle squads are never cut.
+- **Answers** (urgent). For each threat class with a real share of the belief (24 % → 12 % of it with skill), the value of
+  own units that beat it (value × edge) against the value seen × .45–.95: short, the two best answers it can train go to
+  the front of the build list (urgent when half short), never past 30 % of the army each.
+- **Air and upgrades.** AA vehicles and fighter jets count the aircraft of the picture (jets: helicopters and strike
+  aircraft, drones half); the airfield's mix is weighted by the multipliers and the air share scaled by their mean (.5–1.4:
+  fewer helicopters into massed AA and autocannons, more against armour); drones stop against a mix that shoots them down.
+  `actionAIUpgrades` reads the picture for its line choices (`needs`) and perimeter paths (`choosePath`). The Heavy Weapons
+  Works comes before the airfield when the answer leans on field guns or SP guns.
+- **Visible.** A new main threat is noted in the plan ("Massed armour seen: shifting production to Anti-Armor Squad and
+  Field Gun.", spectators) and told to the human side fielding most of it, at most every 5 minutes, through the existing
+  player notices ("<AI> has scouted your armour and is answering with …").
+- Not against the Blight (its creatures are not in the table; the horde rules stay).
+
+Verification: `tools/ai-comp-probe.mjs` (1v1 on twin_rivers, a scripted side held to one composition via the plan's probe
+hook `p.script.only` against an Adaptive AI); numbers in docs/feedback/2026-12-18/progress/aicomp.md.

@@ -59,10 +59,13 @@ export function send(game, civ, units, kind, { point = null, radius = AIR_WING.f
  * next, or null. Air is held to AIR_WING.share of the
  * army's value (at least AIR_WING.min airframes once the army is 10 strong), less while the enemy fields many air
  * defence vehicles. Replaces the count-based cap (18 % of the units) of W2.
+ * aicomp (2026-12-21): `mult` (actionAIComposition.weights, per type, from the enemy mix the AI has seen) weights the
+ * airframe mix and `lean` (actionAIComposition.airTilt) scales the air share: fewer helicopters against massed AA and
+ * autocannons, more against armour; fighter jets against enemy air.
  */
-export function airPick(own, count, highest, facility = 'airfield', enemyAA = 0, reconOk = true) {
+export function airPick(own, count, highest, facility = 'airfield', enemyAA = 0, reconOk = true, mult = null, lean = 1) {
   const tier = Math.min(3, highest);
-  let share = AIR_WING.share[tier] || 0;
+  let share = (AIR_WING.share[tier] || 0) * lean;
   if (!share) return null;
   if (enemyAA >= 4) share *= .6;
   let total = 0, air = 0, frames = 0;
@@ -78,12 +81,13 @@ export function airPick(own, count, highest, facility = 'airfield', enemyAA = 0,
     if (highest < 3) return null;
     if (!count('recon_drone') && own.length >= 20 && reconOk) return 'recon_drone';
     const drones = count('oneway_drone');
+    if ((mult?.oneway_drone ?? 1) < .5) return null;   // aicomp: not into a mix that shoots drones down (AA, rifles, autocannons)
     if (drones >= 8 || drones * value('oneway_drone') >= total * AIR_WING.drones * (enemyAA >= 4 ? .6 : 1)) return null;
     return 'oneway_drone';
   }
   if (air >= total * share && !(frames < AIR_WING.min && own.length >= 10)) return null;
   if (facility !== 'airfield') return null;
-  const mix = Object.entries(AIR_WING.mix).filter(([t]) => ACTION_UNITS[t].tier <= highest);
+  const mix = Object.entries(AIR_WING.mix).filter(([t]) => ACTION_UNITS[t].tier <= highest).map(([t, x]) => [t, x * (mult?.[t] ?? 1)]);
   const size = mix.reduce((n, [t]) => n + count(t), 0) + 1, w = mix.reduce((n, [, x]) => n + x, 0);
   return mix.map(([t, x]) => ({ t, gap: x / w * size - count(t) })).sort((a, b) => b.gap - a.gap)[0].t;
 }
