@@ -197,7 +197,7 @@ def build_all(save, military_globals):
         wheeled('CargoTruck', mil('cargo_truck', 'CargoTruck', 'cargo', level=L), .277, 3)
         pod = mil('himars_pod', 'RocketPod', level=L)   # R30/R39: the HIMARS-style launcher
         wheeled('RocketTruck', mil('himars_truck', 'RocketTruck', level=L), G['HIMARS_TRACK'], 3, ys=list(G['HIMARS_AXLES']), extra=lambda a: a.merge(pod, T(*G['HIMARS_HINGE'])))
-        wheeled('AirDefense', mil('cargo_truck', 'AirDefense', 'radar', level=L), .277, 3)
+        # AirDefense: its merged LODs come from build_atlas_vehicles.py (aamodel 2026-12-20, the 8x8 SPAAG; atlas-owned)
         wheeled('Scout', fn(build_support.scout, L), .239, 2)
         for name, f, cls in (('FieldGun', build_support.field_gun, 'small'), ('CivilianCar', build_support.civilian_car, 'small'),
                              ('Mortar', build_support.mortar, 'small'), ('ReconDrone', build_support.recon_drone, 'small'),

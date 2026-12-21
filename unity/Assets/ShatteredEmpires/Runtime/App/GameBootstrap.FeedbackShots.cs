@@ -123,6 +123,7 @@ namespace SE.Runtime.App
             int[] himars = Ids("himars"), warthog = Ids("warthog"), jet = Ids("jet"), flamers = Ids("flamers"), burnt = Ids("burnt"), technical = Ids("technical");
             int himarsTarget = fbStage?["himarsTarget"]?.Type == JTokenType.Integer ? (int)fbStage["himarsTarget"] : -1;
             int[] turnBattery = Ids("himarsTurn"), foeAir = Ids("foeAir"), heliIds = Ids("heli"), bomberIds = Ids("bomber");   // airhimars
+            int[] aaIds = Ids("aa"), aaAir = Ids("aaAir");   // aamodel: the two SPAAGs and the helicopter they fire at
             void Cam(Vector3 f, float d, float yaw, float pitch = -1f) { rts.PitchOverride = pitch; f.y = session.World.GroundHeight(f.x, f.z); rts.Focus = f; rts.Distance = rts.TargetDistance = d; rts.Yaw = yaw; rts.Apply(); }
             // flame2: each wait also measures the frame rate over it (logged with the next shot)
             float waitFps = 0f;
@@ -767,6 +768,38 @@ namespace SE.Runtime.App
                     yield return Settle(1.2f);
                     AimAt(p.Value, .05f, k % 2 == 0 ? 1.05f : 1.5f, 35f + k * 62f, k % 3 == 2 ? 30f : 19f);
                     yield return Shot("technical_" + k);
+                }
+                rts.PitchOverride = -1f;
+            }
+
+            // 3c. aamodel (2026-12-20): the two mobile air defenses (8x8 SPAAG) firing at a helicopter: turrets laid on it, guns
+            // raised to it, tracers from the barrel tips; close (aa_close_N, orbiting) then at battle zoom with the target in frame
+            // (aa_battle_N), every .35 s so bursts are caught
+            if (Want("aa") && aaIds.Length > 0)
+            {
+                yield return Wait(4f);   // the turrets traverse and the guns come up
+                for (int k = 0; k < 14; k++)
+                {
+                    var p = UnitAt(aaIds[k % 2 == 0 ? 0 : Mathf.Min(1, aaIds.Length - 1)]);
+                    if (!p.HasValue) break;
+                    AimAt(p.Value, .12f, k % 3 == 0 ? 1.1f : 1.5f, 20f + k * 31f, k % 2 == 0 ? 18f : 26f);
+                    yield return Wait(.35f);
+                    AimAt(p.Value, .12f, k % 3 == 0 ? 1.1f : 1.5f, 20f + k * 31f, k % 2 == 0 ? 18f : 26f);
+                    yield return Shot("aa_close_" + k.ToString("00"));
+                }
+                for (int k = 0; k < 12; k++)
+                {
+                    var p = UnitAt(aaIds[0]);
+                    if (!p.HasValue) break;
+                    var q = aaAir.Length > 0 && units.TryGetDrawnPoint(session.Units, aaAir[0], out var hp, out float halt) ? new Vector3(hp.x, 0, hp.y) : p.Value;
+                    var mid = new Vector3(p.Value.x + g.DxWrap(p.Value.x, q.x) * .5f, 0, (p.Value.z + q.z) * .5f);
+                    float side = YawAlong(g.DxWrap(p.Value.x, q.x), q.z - p.Value.z) + (k % 2 == 0 ? 70f : -60f);
+                    // back far enough that the SPAAG and the helicopter (which wanders while holding fire) are both in frame
+                    float sep = new Vector2(g.DxWrap(p.Value.x, q.x), q.z - p.Value.z).magnitude, dist = Mathf.Clamp(sep * 1.3f + 1.6f, 3f, 12f) * (k < 6 ? 1f : 1.35f);
+                    AimAt(mid, .5f, dist, side, k < 6 ? 26f : 40f);
+                    yield return Wait(.35f);
+                    AimAt(mid, .5f, dist, side, k < 6 ? 26f : 40f);
+                    yield return Shot("aa_battle_" + k.ToString("00"));
                 }
                 rts.PitchOverride = -1f;
             }

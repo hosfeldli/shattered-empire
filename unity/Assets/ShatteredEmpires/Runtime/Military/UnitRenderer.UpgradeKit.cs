@@ -95,7 +95,7 @@ namespace SE.Runtime.Military
             if (IsFoot(kind)) return;
             float k = kind switch
             {
-                Kind.AutoTank => 1.18f, Kind.Buggy => .75f, Kind.Truck => .9f, Kind.FieldGun => .85f, Kind.AirDefense => .95f, _ => 1f,
+                Kind.AutoTank => 1.18f, Kind.Buggy => .75f, Kind.Truck => .9f, Kind.FieldGun => .85f, Kind.AirDefense => AirDefenseScale, _ => 1f,   // aamodel: the AA gun as drawn (1.18)
             };
             VehicleKit(kind, slot, MapSpace.W(p), quaternion.RotateY(MapSpace.Yaw(yaw[slot])), sc * k, equipment, false);
         }
@@ -245,22 +245,37 @@ namespace SE.Runtime.Military
                 case Kind.AirDefense:
                     if ((equipment & KitSensor) != 0)
                     {
-                        // search radar on a post at the rear, rotating; tier 3 adds an IFF bar on top
-                        var post = new float3(0, .53f, -.33f);
-                        KitPart(at, rot, s, post + new float3(0, .07f, 0), new float3(.05f * b, .14f, .05f * b), KitDark);
-                        var spin = math.mul(quaternion.RotateY(time * 2.2f + slot), quaternion.RotateX(-.25f));
-                        float w = .30f + .06f * tier;
-                        KitPart(at, rot, s, post + new float3(0, .24f, 0), spin, new float3(w, .2f, .025f) * b, KitLight);
-                        KitPart(at, rot, s, post + new float3(0, .24f, 0) + math.rotate(spin, new float3(0, 0, .07f * b)), spin, new float3(.03f, .03f, .12f) * b, KitDark);
-                        if (tier >= 3) KitPart(at, rot, s, post + new float3(0, .38f * b, 0), spin, new float3(.2f, .04f, .02f) * b, KitSteel);
+                        // aamodel (2026-12-20): the Search Radar line raises a surveillance radar on a telescoping mast at the
+                        // hull's rear left corner, above the turret's own radar (which sweeps within ~.37 of the ring); it
+                        // spins slower than the turret's; wider by tier, and tier 3 adds an IFF bar on top
+                        var post = new float3(-.17f, .345f, -.47f);
+                        float mast = .40f;
+                        KitPart(at, rot, s, post + new float3(0, .02f, 0), new float3(.07f * b, .04f, .07f * b), KitDark);       // mast foot
+                        KitPart(at, rot, s, post + new float3(0, mast * .3f, 0), new float3(.034f * b, mast * .6f, .034f * b), KitSteel);
+                        KitPart(at, rot, s, post + new float3(0, mast * .75f, 0), new float3(.024f * b, mast * .5f, .024f * b), KitSteel);
+                        var spin = math.mul(quaternion.RotateY(time * 1.6f + slot), quaternion.RotateX(-.25f));
+                        float w = .24f + .05f * tier;
+                        var head = post + new float3(0, mast + .07f, 0);
+                        KitPart(at, rot, s, head, spin, new float3(w, .11f, .02f) * b, KitOlive);
+                        KitPart(at, rot, s, head + math.rotate(spin, new float3(0, 0, .05f * b)), spin, new float3(.025f, .025f, .08f) * b, KitDark);
+                        if (tier >= 3) KitPart(at, rot, s, head + new float3(0, .09f * b, 0), spin, new float3(.18f, .03f, .016f) * b, KitDark);
                     }
                     if ((equipment & KitAtgm) != 0)
                     {
-                        // short-range SAM: a pair of canisters each side of the turret, pitched up
+                        // aamodel: short-range SAM canisters on rails outboard of the turret's rear flanks (behind the gun
+                        // housings), pitched up and traversing with the turret: one a side, two a side from tier 2
                         var swivel = math.mul(rot, quaternion.RotateY(yaw[slot] - turret[slot]));
+                        var ringAt = at + math.rotate(rot, AdRing * s);
                         for (int side = -1; side <= 1; side += 2)
+                        {
+                            KitPart(ringAt, swivel, s, new float3(side * .19f, .065f, -.16f), new float3(.05f, .03f, .09f) * b, KitDark);   // rail bracket
                             for (int n = 0; n < (tier >= 2 ? 2 : 1); n++)
-                                KitPart(at, swivel, s, new float3(side * (.24f + n * .07f), .52f, .05f), quaternion.RotateX(1.1f), new float3(.06f * b, .34f, .06f * b), KitLight);
+                            {
+                                var c = new float3(side * (.215f + n * .055f), .14f + n * .02f, -.15f);
+                                KitPart(ringAt, swivel, s, c, quaternion.RotateX(1.05f), new float3(.048f * b, .30f, .048f * b), KitOlive);
+                                KitPart(ringAt, swivel, s, c + math.rotate(quaternion.RotateX(1.05f), new float3(0, .152f, 0)), quaternion.RotateX(1.05f), new float3(.04f * b, .008f, .04f * b), KitLight);   // nose cap
+                            }
+                        }
                     }
                     break;
                 case Kind.Apc:

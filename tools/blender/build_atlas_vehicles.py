@@ -64,6 +64,12 @@ MK_CARRIER = [('box', (0, -.30, .45), (.15, .10, .08), 0),          # roof, behi
 MK_CAR = [('box', (.17, .33, .296), (.05, .045, .04), 0), ('box', (-.17, .33, .296), (.05, .045, .04), 0)]     # hood plates
 MK_CAB = [('box', (0, .38, .47), (.15, .09, .05), 0),               # cab roof
           ('box', (.334, .36, .33), (.03, .07, .05), 0), ('box', (-.334, .36, .33), (.03, .07, .05), 0)]       # cab doors
+# aamodel 2026-12-20: the AA gun's team colour as on the IFV: bands on the flank armour modules, the turret cheeks behind
+# the gun bearings and a panel on the turret roof behind the hatches (drawn space; turret ring at (0, -.06, .345))
+MK_AD = [('box', (.25, -.285, .30), (.012, .055, .02), 0), ('box', (-.25, -.285, .30), (.012, .055, .02), 0),
+         ('box', (.25, .035, .30), (.012, .055, .02), 0), ('box', (-.25, .035, .30), (.012, .055, .02), 0),
+         ('box', (.15, -.115, .43), (.025, .04, .03), 0), ('box', (-.15, -.115, .43), (.025, .04, .03), 0),
+         ('box', (0, -.255, .497), (.07, .03, .012), 0)]
 MK_SCOUT = [('disc', (0, .30, .30), .065, .09)]                     # roundel on the hood
 MK_TECH = [('box', (.155, .03, .19), (.02, .055, .03), 0), ('box', (-.155, .03, .19), (.02, .055, .03), 0),   # 2026-12-19: door panels
            ('disc', (0, .33, .21), .04, .02)]                                                               # and a hood roundel
@@ -124,10 +130,21 @@ def table(ns):
                ('RocketPod', lambda: mil(ns, 'himars_pod', 'RocketPod'), (1, 1, 1), ns['HIMARS_HINGE'], 0)],
         gear=('wheeled', ns['HIMARS_TRACK'], list(ns['HIMARS_AXLES']), .104, 1.), ground=.0, markings=MK_HIMARS,
         cull=lambda c, n: n.z < -.9 and c.z < .1, seed=13.6)
+    # aamodel (2026-12-20): the 8x8 self-propelled AA gun (build_military.air_defense_*): hull, turret on its ring, the
+    # twin guns on their trunnions (baked and LOD'd at the rest elevation AD_REST) and the search radar antenna. 'split'
+    # exports the hull, turret (with the radar) and guns as separate merged LODs, so mid zoom still traverses and
+    # elevates (UnitRenderer.AirDefense.cs).
+    ring = ns['AD_RING']
+    trun = tuple(r + t for r, t in zip(ring, ns['AD_TRUNNION']))
+    radar = tuple(r + t for r, t in zip(ring, ns['AD_RADAR']))
     T['AirDefense'] = dict(
-        parts=[('AirDefense', lambda: mil(ns, 'cargo_truck', 'AirDefense', 'radar'), (1, 1, 1), (0, 0, 0), 0)],
-        gear=('wheeled', .277, [-.38, -.01, .36], .104, 1.), ground=.0, markings=MK_CAB,
-        cull=lambda c, n: n.z < -.9 and c.z < .1, seed=15.8)
+        parts=[('AirDefense', lambda: mil(ns, 'air_defense_hull', 'AirDefense'), (1, 1, 1), (0, 0, 0), 0),
+               ('AirDefenseTurret', lambda: mil(ns, 'air_defense_turret', 'AirDefenseTurret'), (1, 1, 1), ring, 0),
+               ('AirDefenseGuns', lambda: mil(ns, 'air_defense_guns', 'AirDefenseGuns'), (1, 1, 1), trun, ns['AD_REST']),
+               ('AirDefenseRadar', lambda: mil(ns, 'air_defense_radar', 'AirDefenseRadar'), (1, 1, 1), radar, 0)],
+        gear=('wheeled', ns['AD_TRACK'], list(ns['AD_AXLES']), ns['AD_WHEEL_Z'], 1.), ground=.0, markings=MK_AD,
+        cull=lambda c, n: n.z < -.9 and c.z < .1, seed=15.8,
+        split=dict(base=(0,), top=(1, 3), guns=(2,), budget=((1000, 420), (520, 200), (300, 100))))
     T['Scout'] = dict(
         parts=[('Scout', lambda: one(build_support.scout), (.84, .84, .84), (0, 0, 0), 0)],
         gear=('wheeled', .239 * .84, [-.38 * .84, .36 * .84], .104 * .84, .84), ground=.0, markings=MK_SCOUT,
@@ -251,6 +268,25 @@ def run(name, models_dir, atlas_dir, bake=True, export=True, ns=None):
                 v, t = se_atlas.export(b, os.path.join(models_dir, b.name + '.bytes'), name, hull_scale); out.append((b.name, v, t)); b.hide_set(True)
                 tp = se_atlas.lod(top, 1, '%sTop_lod%d' % (name, L), min_long=ml, target=tt)
                 v, t = se_atlas.export(tp, os.path.join(models_dir, tp.name + '.bytes'), name, (1, 1, 1)); out.append((tp.name, v, t)); tp.hide_set(True)
+        sp = spec.get('split')
+        if sp:
+            # aamodel (2026-12-20): a wheeled turret vehicle split three ways for the merged LODs: hull + wheels in hull
+            # space ('<name>Base'), the turret group in its ring's space ('<name>Top', origin = the first top part's) and
+            # the elevating guns in their trunnion space, unelevated ('<name>Guns')
+            base = [parts[i] for i in sp['base']] + extras + lod_only
+            top = [parts[i] for i in sp['top']]
+            guns = [parts[i] for i in sp['guns']]
+            g0 = guns[0]
+            grot = Matrix.Rotation(g0['sa_elev'], 3, 'X') if g0['sa_elev'] else None
+            for L, ml in ((1, .035), (2, .08)):
+                bb, tb, gb = (b[L - 1] for b in sp['budget'])
+                b = se_atlas.lod(base, 1, '%sBase_lod%d' % (name, L), min_long=ml, target=bb)
+                v, t = se_atlas.export(b, os.path.join(models_dir, b.name + '.bytes'), name, hull_scale); out.append((b.name, v, t)); b.hide_set(True)
+                tp = se_atlas.lod(top, 1, '%sTop_lod%d' % (name, L), min_long=ml * .7, target=tb)
+                v, t = se_atlas.export(tp, os.path.join(models_dir, tp.name + '.bytes'), name, (1, 1, 1), tuple(top[0]['sa_origin'])); out.append((tp.name, v, t)); tp.hide_set(True)
+                gp = se_atlas.lod(guns, 1, '%sGuns_lod%d' % (name, L), min_long=ml * .5, target=gb)
+                v, t = se_atlas.export(gp, os.path.join(models_dir, gp.name + '.bytes'), name, (1, 1, 1), tuple(g0['sa_origin']), grot); out.append((gp.name, v, t)); gp.hide_set(True)
+            print('[se] %s split lods %s' % (name, out[-6:]))
     return out
 
 
