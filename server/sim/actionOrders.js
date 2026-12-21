@@ -15,6 +15,7 @@ const SIDESTEPS = [.34, -.34, .66, -.66, 1.04, -1.04, 1.48, -1.48];
 const YIELD_NEAR = [];   // unitMotion: scratch for an idle ally's yield-step clearance test
 // unitMotion: the longest step over a sliver of unstandable ground on a lane (matches actionNavigation LANE_STRIDE)
 const LANE_HOP = .07;
+const LANE_HOP_WIDE = .16, LANE_HOP_HELD = 4;   // 0.10.1: the wider hop out of a pocket at a bridge end (see unitMotion)
 // Pass 5 (vehicles never block pathing). Other units and wrecks are soft obstacles for a unit with an order: they are
 // avoided while a way round exists, but they never hold it. A unit whose step is refused only by a wreck hull for
 // PUSH.wreck ticks drives through the wreck (wreck pass, PUSH.pass seconds, renewed while it is still inside one).
@@ -85,6 +86,9 @@ function steerGround(x, z, soft) {
 }
 
 /** Old allowed(x, z). */
+/** A tile of a bridge deck (a crossing of nav's traffic control), read after nav.beginTraffic built them this tick. */
+function onDeck(nav, t) { return !!nav.crossings?.size && nav.crossings.has(t); }
+
 function steerAllowed(x, z, wreckPass) { return steerGround(x, z, wreckPass) && steerUnits(x, z); }
 
 /** Old near.some(...) of the push-through: a living hostile unit among `near` within the step query (r2 from u). */
@@ -868,7 +872,7 @@ export function unitMotion(game, span = 1) {
     if (!def.air && game.fireMask?.[u.tile]) pace *= FIRE.pace;   // R5: wading through a burning forest (wildfire.js FIRE.pace)
     const reversing = vehicle && u.reverse === true;
     if (reversing) pace *= .5;
-    const backing = vehicle && !reversing && u.backUntil > game.time;   // a three-point turn out of a wedge (BACK)
+    const backing = vehicle && !reversing && u.backUntil > game.time && !onDeck(game.nav, u.tile);   // a three-point turn out of a wedge (BACK); never on a bridge deck
     if (backing) pace *= BACK.pace;
     if (u.convoy && u.convoySpeed && !def.air) {
       // Convoy pace: the group's leader (the member nearest its slot) holds the slowest member's speed;
@@ -948,6 +952,26 @@ export function unitMotion(game, span = 1) {
     if (!ok && !def.air && step > .0001 && step < LANE_HOP && Math.abs(angleDelta(yaw, hullWant)) < .35) {
       const hx = wrapX(ox + Math.sin(desired) * Math.min(LANE_HOP, length)), hz = oz + Math.cos(desired) * Math.min(LANE_HOP, length);
       if (steerAllowed(hx, hz, wreckPass)) { nx = hx; nz = hz; ok = true; }
+      // 0.10.1 (user: "pathing issues around a bridge"): where two road lanes meet at a bridge end, or a lane runs past a
+      // wide-river hex, a vehicle that sidestepped out of the crowd can stop in a pocket of standable ground whose
+      // way on is a band of LANE_HOP to LANE_HOP_WIDE the body samples miss; it then stood blocked until the stuck
+      // ladder gave its order up (bridge probe: tanks and wheeled vehicles left on a deck or at a bank). Held a few
+      // ticks on lane ground (a road or river hex), it hops that band toward its waypoint. Never through a structure or a
+      // cliff: around any solid wall (0.12 or more thick) the ground no body (radius .14 or more) can stand on is over .4 wide.
+      else if (!ground0 && u.blocked >= LANE_HOP_HELD && length > LANE_HOP && (game.world.road[u.tile] || game.world.river[u.tile])) {
+        const hop = Math.min(LANE_HOP_WIDE, length);
+        const wx = wrapX(ox + Math.sin(desired) * hop), wz = oz + Math.cos(desired) * hop;
+        if (steerAllowed(wx, wz, wreckPass)) { nx = wx; nz = wz; ok = true; stuckStats(game).laneHop++; }
+        else {
+          // pushed to the outer edge of a lane where it bends (a vehicle cannot sidestep, it can only turn), every step
+          // toward the waypoint leaves the lane: it steps back toward the road's centre line instead
+          const c = nav.laneCentre(u.tile, ox, oz), off = c ? hyp(dxBetween(ox, c.x), c.z - oz) : 0;
+          if (off > .03) {
+            const k = Math.min(1, LANE_HOP_WIDE / off), cx = wrapX(ox + dxBetween(ox, c.x) * k), cz = oz + (c.z - oz) * k;
+            if (steerAllowed(cx, cz, wreckPass)) { nx = cx; nz = cz; ok = true; stuckStats(game).laneHop++; }
+          }
+        }
+      }
     }
     nSteps++;
     if (!ok && !def.air) {
@@ -1003,8 +1027,12 @@ export function unitMotion(game, span = 1) {
       if (vehicle && u.blocked % 30 < ticks) { u.avoidSide = -(u.avoidSide || 1); u.avoidUntil = game.time + .8; }
       // BACK: a back-out that hits something ends; a wheeled vehicle nosed into a wall with open ground behind starts one
       if (backing) u.backUntil = game.time;
+      // 0.10.1: never on a bridge deck, nor backing onto one: a deck is one lane, served one way at a time
+      // (nav.trafficAllows), so a vehicle backing there backs into the column behind it or out against the traffic
+      // rule; it waits for the crowd to clear and the push-through instead
       else if (wheeled && u.blocked >= BACK.held && headingError > BACK.err && !(game.time < (u.backUntil ?? -Infinity) + BACK.cooldown) &&
-        steerAllowed(wrapX(ox - Math.sin(yaw) * BACK.probe), oz - Math.cos(yaw) * BACK.probe, wreckPass)) u.backUntil = game.time + BACK.time;
+        steerAllowed(wrapX(ox - Math.sin(yaw) * BACK.probe), oz - Math.cos(yaw) * BACK.probe, wreckPass) &&
+        !onDeck(nav, u.tile) && !onDeck(nav, tileAt(wrapX(ox - Math.sin(yaw) * BACK.probe), oz - Math.cos(yaw) * BACK.probe))) u.backUntil = game.time + BACK.time;
       // Movement quality (2026-12-12): an idle allied squad in the way steps aside off the mover's line (the side it is
       // already on), a steady .08 every 0.7 s, instead of .06 to whichever side the pair's id parity picked
       if (!def.air && u.blocked > 8 && slotIn(prev + 1 + u.id, 7, ticks)) {
@@ -1086,7 +1114,7 @@ export const STUCK = Object.freeze({ move: .5, slot: 12, near: 25, ghost: 30, re
   giveUp: 600, blockedReplans: 10, unstickRadius: .9, unstickCooldown: 300, closeRadius: 1.5, closeGain: .15, closeTicks: 60 });
 const stuckStats = (game) => (game.navStats ??= {}).stuck ??= mutableCounters({ ghost: 0, wedge: 0, invalidated: 0, replan: 0, replanFail: 0, altGoal: 0,
   escape: 0, unstick: 0, gaveUp: 0, arrivedNear: 0, repeat: 0, blockedCapped: 0, wreckPass: 0, pushPast: 0, crossPass: 0, coarse: 0, aheadClear: 0, blockedClear: 0,
-  localReplan: 0, slotSwap: 0 });   // round 5: every counter in the literal, mutable from the start (one hidden class)
+  localReplan: 0, slotSwap: 0, laneHop: 0 });   // round 5: every counter in the literal, mutable from the start (one hidden class)
 
 /**
  * NAV_BRIDGES (2026-11-18): a blocked unit's re-route checks its lines finely beside structures and wrecks too

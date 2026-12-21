@@ -1421,6 +1421,27 @@ export class ActionNavigation {
     return undefined;
   }
 
+  /**
+   * 0.10.1 (bridge pathing): the nearest point to (x, z) on the centre line of a usable road through hex t (its
+   * half-edges, centre to the edge's midpoint, as roadAt measures them), or null when t has no road. unitMotion steps a
+   * vehicle held at a lane edge (a bridge deck, a bank where two lanes meet) back toward it.
+   */
+  laneCentre(t, x, z) {
+    if (t < 0 || !this.world.road[t]) return null;
+    const ax = x + dxBetween(x, X[t]), az = Z[t];
+    let best = null, bestSq = Infinity;
+    for (let d = 0; d < 6; d++) {
+      const next = NB[t * 6 + d];
+      if (next < 0 || !this.roads.usable(t, next)) continue;
+      const bx = ax + dxBetween(X[t], X[next]) * .5, bz = (az + Z[next]) * .5;
+      const vx = bx - ax, vz = bz - az, len = vx * vx + vz * vz;
+      const k = len > 0 ? Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / len)) : 0;
+      const px = ax + vx * k, pz = az + vz * k, sq = (x - px) ** 2 + (z - pz) ** 2;
+      if (sq < bestSq) { bestSq = sq; best = { x: wrapX(px), z: pz }; }
+    }
+    return best;
+  }
+
   roadAt(t, x, z, def, bridgeOnly) {
     if (!bridgeOnly) {
       const ring = this.ringAt(t);
