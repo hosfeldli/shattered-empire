@@ -23,6 +23,10 @@ namespace SE.Runtime.Effects
             // airhimars: a HIMARS rocket (EffectsRenderer.Himars.cs): the pod's tube axis it leaves along (map space)
             public bool Himars;
             public float3 Dir;
+            // fb/flares (2026-12-21): a guided missile the target's flares decoyed: it flies toward the aircraft (Bend), then
+            // swings off onto the flares behind it (To) and bursts there (the server's 'impact' with o 'decoy')
+            public bool Decoy;
+            public float3 Bend;
         }
         readonly Flight[] flights = new Flight[512];
         int flightCount;
@@ -98,6 +102,21 @@ namespace SE.Runtime.Effects
             };
             if (himars) { if (delay <= 0f) HimarsLaunch(from, flights[flightCount - 1].Dir); }
             else if (strategic || missile) MissileLaunch(from, to, strategic ? 1f : .6f, strategic);
+        }
+
+        /// <summary>
+        /// fb/flares: a guided missile decoyed by flares (server launch event dc): it leaves toward the aircraft as drawn at
+        /// <paramref name="aircraft"/>, then veers off in a curve onto the flares at <paramref name="decoy"/>, over the flight's duration.
+        /// </summary>
+        public void DecoyedMissile(float3 from, float3 aircraft, float3 decoy, string weapon, float duration)
+        {
+            int before = flightCount;
+            Projectile(from, decoy, weapon, duration);
+            if (flightCount == before) return;
+            ref var f = ref flights[flightCount - 1];
+            f.Decoy = true;
+            // the control point: past the aircraft along the line of approach, so the first half of the flight closes on it
+            f.Bend = aircraft + (aircraft - from) * .15f;
         }
 
         void UpdateFlights(float dt)

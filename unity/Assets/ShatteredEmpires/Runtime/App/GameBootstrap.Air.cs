@@ -51,16 +51,24 @@ namespace SE.Runtime.App
 
         /// <summary>
         /// R50 (user: "have flares actually fire if the flying vehicle has them"): the server's 'flare' event (the Flares
-        /// upgrade decoyed an anti-aircraft hit, actionUnitUpgrades.incoming; its cooldown comes from the upgrade level) is
-        /// drawn as a salvo of burning decoys ejected from the aircraft as it is drawn, arcing down with smoke trails.
+        /// upgrade decoyed an anti-aircraft hit, actionUnitUpgrades.incoming, or answered a guided missile's launch,
+        /// launchDecoy; its cooldown comes from the upgrade level) is drawn as a salvo of burning decoys ejected from the
+        /// aircraft as it is drawn, arcing down with smoke trails (EffectsRenderer.Air.cs Flares).
+        /// fb/flares (2026-12-21, user: "make flares visually appear when used"): the salvo was ~1 px stars for under two
+        /// seconds at play zoom; it now scales harder with camera distance (1x at close zoom to 3.5x at operational zoom),
+        /// falls from the drawn aircraft (or the server's altitude and heading when the aircraft is not drawn), and stops
+        /// above the ground.
         /// </summary>
         void PresentFlares(CombatEvent e)
         {
             if (fx == null) return;
             int id = e.Target > 0 ? e.Target : e.Shooter;
-            float3 at; float heading = 0;
-            if (units != null && id > 0 && units.TryGetAirPose(session.Units, id, out var pose, out heading))
+            float3 at; float heading = e.Heading;
+            if (units != null && id > 0 && units.TryGetAirPose(session.Units, id, out var pose, out var drawnHeading))
+            {
                 at = new float3(pose.x, session.World.GroundHeight(pose.x, pose.z) + pose.y, pose.z);
+                heading = drawnHeading;
+            }
             else if (e.HasDestination)
             {
                 float x = e.Destination.X, z = e.Destination.Z;
@@ -68,8 +76,13 @@ namespace SE.Runtime.App
             }
             else return;
             if (!Near(at, Mathf.Max(60f, rts.Distance * 3f))) return;
-            fx.Flares(at, heading, Mathf.Clamp(rts.Distance / 18f, 1f, 2.6f));
-            audioDirector?.Play("launch", at, 0.45f, 4f, 1, rts.Distance);
+            fx.Flares(at, heading, FlareScale(), session.World.GroundHeight(at.x, at.z));
+            fbFlareAt = Time.realtimeSinceStartup; fbFlareP = at; fbFlareHeading = heading;   // the -fb-shots 'flares' group frames it
+            audioDirector?.Play("launch", at, 0.5f, 5f, 1, rts.Distance);
         }
+
+        /// <summary>fb/flares: how large a flare salvo is drawn for the current camera distance: 1 close in, growing with the
+        /// distance (about the same size on screen from battle zoom out) to 6 at the default 40 and beyond.</summary>
+        float FlareScale() => Mathf.Clamp(rts.Distance / 7f, 1f, 6f);
     }
 }

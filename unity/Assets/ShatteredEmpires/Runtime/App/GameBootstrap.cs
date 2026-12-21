@@ -1253,7 +1253,9 @@ namespace SE.Runtime.App
                         // a tank's main gun (2026-11-20 tank pass): a big muzzle blast, cyan-white on the autonomous tank
                         else if (weapon == "cannon" && session.Units.TryGet(e.Shooter, out var gunner) && session.Units.Types.Name(gunner.TypeIndex).Contains("tank"))
                             fx.TankGunBlast(p, target - p, session.Units.Types.Name(gunner.TypeIndex) == "autonomous_tank", ((gunner.Flags >> 17) & 7) == 6);   // world: hull-down (posture 6) dust only at the crest
-                        fx.Projectile(e.Grenade ? p + new float3(0, .02f, 0) : p, target, weapon, e.Flight, emplacement, launchAxis, e.Delay);
+                        // fb/flares: a missile the target's flares decoyed (server dc) closes on the aircraft, then swings onto the flares
+                        if (e.Decoy && IsAirTarget(e.Target)) fx.DecoyedMissile(p, AirAim(e.Target, target), target, weapon, e.Flight);
+                        else fx.Projectile(e.Grenade ? p + new float3(0, .02f, 0) : p, target, weapon, e.Flight, emplacement, launchAxis, e.Delay);
                         units.NoteShot(e.Shooter, e.Target, time, new Vector2(target.x, target.z));
                         audioDirector?.Play(weapon == "cannon" || weapon == "howitzer" || weapon == "atgun" || weapon == "fortgun" ? "cannon" : "launch", p, 0.9f, 5f, 2, rts.Distance, weapon == "himars" ? e.Delay : 0f);
                         // R29: mortars, field guns and SP guns throw a dust ring as they fire; their rounds whistle in over the

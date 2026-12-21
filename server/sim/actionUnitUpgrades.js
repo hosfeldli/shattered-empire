@@ -16,7 +16,7 @@ import { ACTION_BUILDINGS, ACTION_UNITS, BUILDING_LEVEL, CENTRE_TURRET, PERIMETE
   TIERS, trainsAt } from './actionDefinitions.js';
 import { KIT, KIT_FLAME_SHIFT, KIT_TIER_SHIFT, MECH, OUTPOST } from './baseMenuDefs.js';
 import { WEAPONS, WEAPON_KEYS } from './weapons.js';
-import { distance, tileAt } from './actionNavigation.js';
+import { distance, tileAt, wrapX } from './actionNavigation.js';
 import { emit } from './combat.js';
 import { addSmoke } from './battlefield.js';
 import { disk } from './hex.js';
@@ -269,10 +269,14 @@ function lob(game, shooter, target, weapon, damage, radius, flag, extra = {}) {
   if (t < 0) return;
   const flight = (w.flight || .7) * .55 + Math.min(.5, distance(shooter, target) * .04);
   const id = game.id_();
+  // flares: a SAM fired at an aircraft whose flares are ready is decoyed at launch (launchDecoy) and flies onto the flares
+  const decoy = extra.air ? launchDecoy(game, target, weapon, shooter) : null;
+  const aim = decoy || target;
   game.projectiles.set(id, { id, owner: shooter.owner, shooter: shooter.id, from: shooter.tile, ax: shooter.x, az: shooter.z, to: t,
-    x: target.x, z: target.z, weapon, damage, radius, arrive: game.time + flight, target: radius ? 0 : target.id || 0, air: false, small: true, ...extra });
+    x: aim.x, z: aim.z, weapon, damage, radius, arrive: game.time + flight, target: radius ? 0 : target.id || 0, air: false, small: true, ...extra,
+    ...(decoy ? { decoy: 1 } : {}) });
   emit(game, { k: 'launch', a: shooter.tile, b: t, s: shooter.id, t: target.id || 0, w: VID[weapon], f: flight,
-    ax: shooter.x, az: shooter.z, bx: target.x, bz: target.z, [flag]: 1 });
+    ax: shooter.x, az: shooter.z, bx: aim.x, bz: aim.z, [flag]: 1, dc: decoy ? 1 : undefined });
 }
 
 /** The shooter of a hit: the unit or building behind a projectile's source record (or the source itself). */
@@ -449,10 +453,42 @@ export function incoming(game, target, source, weapon, blast = 0) {
   }
   if (m.flares && isAir && (target.flareReady || 0) <= game.time) {
     target.flareReady = game.time + m.flares.cooldown;
-    emit(game, { k: 'flare', a: target.tile, b: target.tile, s: target.id, t: target.id, bx: target.x, bz: target.z });
+    flareEvent(game, target, source, 'hit');
     return 0;
   }
   return f;
+}
+
+// ---- flares (fb/flares 2026-12-21, user: "make flares visually appear when used") ---------------------------------------
+// The Flares line decoys one anti-aircraft hit per cooldown (incoming, above). A guided anti-aircraft missile (weapon 'aam':
+// the fighter jet's missiles and the SAM launcher) is answered when it is LAUNCHED instead: the aircraft fires its flares at
+// the launch warning, spending the same charge, and the missile is pulled off onto them (projectile.decoy: it bursts among
+// the flares at its arrival time and deals nothing). Same charges and cooldowns as before; only the moment a charge is spent
+// against a missile moves from its arrival to its launch (0.3-1 s earlier). Deterministic (no rng).
+/** How far behind the aircraft (map units) a decoyed missile bursts among the flares. */
+export const FLARE_DECOY = { back: .55 };
+
+/** The 'flare' event: a salvo of decoy flares from aircraft u. o: 'hit' (an incoming hit decoyed) or 'launch' (a missile
+ *  launch answered); s: the shooter it answers (0: unknown); y: altitude; h: heading (rad, forward = (sin h, cos h)). */
+function flareEvent(game, u, source, why) {
+  emit(game, { k: 'flare', a: u.tile, b: u.tile, s: source?.id || 0, t: u.id, bx: u.x, bz: u.z,
+    y: Math.round((u.altitude || 0) * 100) / 100, h: Math.round((u.yaw || 0) * 1000) / 1000, o: why });
+}
+
+/**
+ * A guided anti-aircraft missile was just launched at `target`: when the aircraft carries flares that are ready, they fire
+ * now (the charge is spent) and the missile is decoyed. Returns the point behind the aircraft where the missile will burst
+ * among the flares, or null (not decoyed).
+ */
+export function launchDecoy(game, target, weapon, shooter) {
+  const m = target?.mods;
+  if (!m?.flares || !target.isUnit || !ACTION_UNITS[target.type]?.air || target.grounded) return null;
+  if (!AA.has(weapon) || !WEAPONS[weapon]?.guided || (target.flareReady || 0) > game.time) return null;
+  target.flareReady = game.time + m.flares.cooldown;
+  flareEvent(game, target, shooter, 'launch');
+  const yaw = target.yaw || 0;
+  return { x: Math.round(wrapX(target.x - Math.sin(yaw) * FLARE_DECOY.back) * 1000) / 1000,
+    z: Math.round((target.z - Math.cos(yaw) * FLARE_DECOY.back) * 1000) / 1000 };
 }
 
 /** After a unit took damage: smoke launchers fire below their health threshold. */

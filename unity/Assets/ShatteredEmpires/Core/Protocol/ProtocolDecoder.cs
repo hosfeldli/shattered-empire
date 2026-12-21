@@ -378,7 +378,7 @@ namespace SE.Core.Protocol
                         Amount = Int(e["amount"]), Resource = Str(e["resource"]),
                         Altitude = Float(e["y"]), Bursts = Floats(e["p"]),
                         Grenade = Int(e["gr"]) == 1, Rocket = Int(e["rk"]) == 1, Marksman = Int(e["mk"]) == 1, Armoured = Int(e["ar"]) == 1,
-                        BurstRound = Int(e["bu"]), Tow = Int(e["tw"]) == 1,
+                        BurstRound = Int(e["bu"]), Tow = Int(e["tw"]) == 1, Decoy = Int(e["dc"]) == 1, Heading = Float(e["h"]),
                         ArmourResult = Int(e["ar"]), DeathVariant = Int(e["dv"]),
                     };
                 }
