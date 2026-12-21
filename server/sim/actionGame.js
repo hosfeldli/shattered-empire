@@ -7,7 +7,7 @@ import { addCrater, addSmoke, battlefieldSnapshot, battlefieldStep, rememberBatt
 import { bridgesFor } from './bridges.js';
 import { stageRoads } from './devRoadScenario.js';   // roads art 2026-12-13: dev 'roads' sandbox scenario (captures)
 import { stagePolish } from './devPolishScenario.js';   // polish-2 2026-12-13: dev 'polish' / 'polish_<station>' sandbox scenarios (captures)
-import { stageFeedback, stageMire } from './devFeedbackScenario.js';   // 2026-12-19 perf lane: dev 'fbshots' sandbox scenario (captures)
+import { stageFeedback, stageMire, stageClaim } from './devFeedbackScenario.js';   // 2026-12-19 perf lane: dev 'fbshots' sandbox scenario (captures)
 import { actionDefinitions, ACTION_BUILDINGS, ACTION_UNITS, OUTPOST_TYPES } from './actionDefinitions.js';
 import { ActionNavigation, centerOf, distance, dxBetween, footprintReach, MoverIndex, SpatialIndex, tileAt, TILE_X, TILE_Z, wrapX } from './actionNavigation.js';
 import { TargetIndex } from './targetIndex.js';
@@ -961,8 +961,19 @@ export class ActionGame extends Game {
       }
       case 'collect': return collectOrder(this, civ, group, cmd.cache, cmd.queue === true);
       case 'capture': {
-        if (!site || !civ.siteIntel.has(site.id) && !civ.visible[site.tile]) return { error: 'Scout that objective first.', code: 'hidden' };
-        return moveGroup(this, group, site, { mode: 'assault', exact: true, queue: cmd.queue === true, capture: site.id });
+        // 0.10.1 (user: "you can't send troops to cities you haven't seen yet to claim"): every site is on every player's
+        // map from the first sync (fogBase.js, a never-seen one as its neutral match-start record), so a capture order
+        // is accepted for any site, seen or not. It was refused ('hidden') unless the site was in sight or in siteIntel.
+        // Out of sight it is a move-and-claim: the answer reads nothing of the live site (owner, headquarters, structures,
+        // defenders). Like a move into undiscovered ground (opts.unknown) it never says whether the zone can be reached
+        // or is walled in; members with no route head for the nearest ground toward it. What is there is resolved on
+        // arrival: a free zone is captured (captureStep), a held one is met in assault mode (the units fight).
+        // The site is named by its public id only (cmd.site), never through a building id, which could probe for
+        // structures out of sight.
+        const target = this.siteById.get(cmd.site);
+        if (!target) return { error: 'Choose an objective to capture.', code: 'no_site' };
+        const unseen = !civ.visible[target.tile];
+        return moveGroup(this, group, target, { mode: 'assault', exact: true, queue: cmd.queue === true, capture: target.id, ...(unseen && { unknown: true }) });
       }
       case 'attack': {
         const target = this.units.get(cmd.target) || this.buildings.get(cmd.target);
@@ -1129,6 +1140,7 @@ export class ActionGame extends Game {
     if (typeof key === 'string' && key.startsWith('polish')) return stagePolish(this, key);   // dev capture staging (devPolishScenario.js)
     if (key === 'fbshots') return stageFeedback(this);   // dev capture staging (devFeedbackScenario.js)
     if (key === 'fbmire') return stageMire(this);   // shots2 2026-12-20: the Mire, the Worm and Spore Spires (needs objective 'horde')
+    if (key === 'fbclaim') return stageClaim(this);   // claimunseen 2026-12-20: a capture order on a never-seen site (fog on)
     const count = { rifles: 10, mixed: 20, armor: 18, artillery: 24, air: 24, strategic: 30, stronghold: 36, nuke: 30, large: 30, massive: 500, stress: 1000, tanks: 30, showcase: 36, review: 20, roads: 8 }[key];
     if (!Number.isInteger(count)) return { error: 'Unknown combat scenario.' };
     if (key === 'stronghold' || key === 'nuke') {   // 2026-12-13 'nuke': the same bases, the silo first and armed (nuke captures)

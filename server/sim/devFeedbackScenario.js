@@ -277,3 +277,31 @@ export function stageMire(game) {
     } },
   };
 }
+
+// ------------------------------------------------------------------ 'fbclaim' (claimunseen lane, 2026-12-20)
+// A capture order on a site you have never seen (user: "you can't send troops to cities you haven't seen yet to claim").
+// The sandbox reveals the whole map to humans (worker.js sandboxReveal), so this staging turns that off for the match and
+// forgets what you have seen (explored, site intel, remembered structures and ruins), then puts two of your rifle
+// squads at your headquarters. claimSite is the nearest neutral site (no headquarters, on land) out of your sight: your
+// map shows it as its match-start record (fogBase.js). The client (GameBootstrap.FeedbackShots.cs, group 'claim')
+// right-clicks it with the squads selected, logs the order's answer and follows them until it is captured.
+export function stageClaim(game) {
+  const me = game.civs[0];
+  const home = game.sites.find((s) => s.owner === me.id && s.hq);
+  if (!home) return { error: 'No base to stage on.' };
+  game.sandboxReveal = false;
+  me.explored.fill(0); me.siteIntel.clear(); me.ruinIntel?.clear?.(); me.seenB?.clear?.();
+  game.visPasses?.delete(me);
+  const claim = [];
+  for (let i = 0; i < 2; i++) { const u = game.spawn(me, 'rifle_squad', home, 1.2 + i * .5); if (u) claim.push(u); }
+  game.refreshVisibility();
+  const claimSite = game.sites.filter((s) => s.owner < 0 && !s.hq && !me.visible[s.tile] && !me.siteIntel.has(s.id) && !isWater(game.world.terr[s.tile]))
+    .sort((p, q) => distance(p, home) - distance(q, home) || p.id - q.id)[0];
+  return {
+    reply: { t: 'ack', scenario: {
+      name: 'fbclaim', arena: home.tile, A: claim.map((u) => u.id), B: [],
+      fb: { home: { id: home.id, x: home.x, z: home.z }, claim: claim.map((u) => u.id), claimSite: claimSite?.id ?? -1,
+        claimX: claimSite?.x ?? null, claimZ: claimSite?.z ?? null },
+    } },
+  };
+}
