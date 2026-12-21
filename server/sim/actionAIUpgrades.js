@@ -6,13 +6,19 @@ import { ugOf } from './actionUnitUpgrades.js';
 import { constructDefense, headquarters } from './actionBases.js';
 import { centerOf, distance } from './actionNavigation.js';
 import { outpostPlots } from './actionOutposts.js';
+import { airThreat, pictureCounts } from './actionAIComposition.js';   // aicomp (2026-12-21): the enemy mix the AI has seen
 
 const has = (civ, cost, keep) => civ.res.materials >= (cost.materials || 0) + keep.materials && civ.res.energy >= (cost.energy || 0) + keep.energy;
 
-/** The path a perimeter turret takes: what the AI has seen, complementing the base's other turret. */
+/**
+ * The path a perimeter turret takes: what the AI has seen (in sight now, or in its picture of the enemy mix,
+ * actionAIComposition), complementing the base's other turret.
+ */
 export function choosePath(p, observed, other) {
-  const armour = observed.filter((u) => ['wheeled', 'tracked'].includes(ACTION_UNITS[u.type]?.move)).length;
-  const want = (p.enemyAir || 0) >= 2 ? 'aa' : armour >= 3 ? 'av' : 'ai';
+  let armour = observed.filter((u) => ['wheeled', 'tracked'].includes(ACTION_UNITS[u.type]?.move)).length, pic = 0;
+  for (const [t, n] of Object.entries(pictureCounts(p))) if (['wheeled', 'tracked'].includes(ACTION_UNITS[t]?.move)) pic += n;
+  armour = Math.max(armour, pic);
+  const want = Math.max(p.enemyAir || 0, airThreat(p).all) >= 2 ? 'aa' : armour >= 3 ? 'av' : 'ai';
   if (other !== want) return want;
   return want === 'aa' ? 'av' : want === 'av' ? 'ai' : armour >= 1 ? 'av' : 'aa';
 }
@@ -118,17 +124,22 @@ const ARMOURED = new Set(['wheeled', 'tracked']);
  */
 function needs(game, observed, p) {
   let inf = 0, arm = 0, air = 0, arty = 0, at = 0, stealth = 0, n = 0;
-  for (const u of observed) {
-    const d = ACTION_UNITS[u.type];
+  // aicomp (2026-12-21): the units counted are the AI's picture of the enemy mix (seen, remembered with decay;
+  // actionAIComposition.pictureCounts) when it has one, else those in sight
+  const pic = Object.entries(pictureCounts(p));
+  const seen = pic.length ? pic : observed.map((u) => [u.type, 1]);
+  for (const [type, k] of seen) {
+    const d = ACTION_UNITS[type];
     if (!d) continue;
-    n++;
-    if (d.air) air++;
-    else if (d.move === 'infantry') inf++;
-    else if (ARMOURED.has(d.move)) arm++;
-    if (d.ability === 'bombard') arty++;
-    if (['anti_armor', 'tank', 'field_gun', 'exo_infantry', 'autonomous_tank', 'helicopter'].includes(u.type)) at++;
-    if (u.type === 'special_forces' || u.mods?.camo) stealth++;
+    n += k;
+    if (d.air) air += k;
+    else if (d.move === 'infantry') inf += k;
+    else if (ARMOURED.has(d.move)) arm += k;
+    if (d.ability === 'bombard') arty += k;
+    if (['anti_armor', 'tank', 'field_gun', 'exo_infantry', 'autonomous_tank', 'helicopter'].includes(type)) at += k;
+    if (type === 'special_forces') stealth += k;
   }
+  for (const u of observed) if (u.mods?.camo) stealth++;
   const share = (k) => n ? Math.min(1, k / n * 1.6) : 0;
   const horde = !!game.horde;
   return {

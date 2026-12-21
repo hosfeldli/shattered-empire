@@ -2,6 +2,7 @@
 // (materials + 2 x energy), with no AI, no economy and no structures, both sides attack-moving at each other, over many
 // seeds (sides swap on odd seeds so neither start position is favoured). The duel itself is tools/combat-sim.mjs's.
 // Usage: node tools/counter-matrix.mjs [seeds=6] [--budget=1500] [--seconds=180] [--units=a,b,...] [--jobs=6] [--out=file.json]
+//   [--module=server/sim/counterTable.js] (aicomp: rewrites the AI's counter table from this run; all of MATRIX_UNITS only)
 // A row's cell is the row unit's score against the column unit at equal value: wins + half the draws, over the seeds,
 // and in brackets the row unit's mean value kept (share of its starting value still alive and healthy).
 // Mortars, SP guns, missile batteries and field guns hold their ground against anything that is not one of them (the
@@ -137,4 +138,16 @@ if (process.env.CM_WORKER) {
   console.log(`Cost-equal counter matrix: row unit's win % against the column unit (row unit's mean value kept %), ${seeds} seeds, budget ${budget}, ${seconds} s, ${((Date.now() - t0) / 1000).toFixed(0)} s wall\n`);
   console.log(lines.join('\n'));
   if (flags.out) fs.writeFileSync(flags.out, JSON.stringify({ units, seeds, budget, seconds, results }, null, 0));
+  // aicomp (2026-12-21): the AI's counter table (server/sim/counterTable.js, read by actionAIComposition.js) is this
+  // matrix; --module rewrites its rows in place (a full run of MATRIX_UNITS only)
+  if (flags.module && units.join() === MATRIX_UNITS.join()) {
+    const file = String(flags.module), src = fs.readFileSync(file, 'utf8');
+    const rows = units.map((a) => '  [' + units.map((b) => {
+      const c = cell[a + '|' + b];
+      return String(a === b || !c ? 50 : Math.round(c.score / c.n * 100)).padStart(3);
+    }).join(',') + '],   // ' + a).join('\n');
+    fs.writeFileSync(file, src.replace(/export const COUNTER_SEEDS = \d+;/, `export const COUNTER_SEEDS = ${seeds};`)
+      .replace(/export const COUNTER_WIN = \[[\s\S]*?\n\];/, () => `export const COUNTER_WIN = [\n${rows}\n];`));
+    console.log('wrote', file);
+  }
 }
