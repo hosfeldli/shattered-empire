@@ -39,6 +39,16 @@ RocketTruck_lod2
 AirDefense
 AirDefense_lod1
 AirDefense_lod2
+# aamodel 2026-12-20: the 8x8 SPAAG remodel (build_military.air_defense_*): turret, guns, radar and the split merged LODs
+AirDefenseTurret
+AirDefenseGuns
+AirDefenseRadar
+AirDefenseBase_lod1
+AirDefenseBase_lod2
+AirDefenseTop_lod1
+AirDefenseTop_lod2
+AirDefenseGuns_lod1
+AirDefenseGuns_lod2
 Scout
 Scout_lod1
 Scout_lod2

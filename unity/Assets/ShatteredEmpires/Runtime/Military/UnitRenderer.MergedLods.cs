@@ -25,6 +25,7 @@ namespace SE.Runtime.Military
             TankBase, TankTop, TankTrimBase, TankTrimTop, AutoBase, AutoTop, AutoTrimBase, AutoTrimTop, HowitzerBase, HowitzerTop, IfvBase, IfvTop,
             Technical,   // 2026-12-19
             Jet,         // 2026-12-19: the fighter jet
+            AirDefenseBase, AirDefenseTop, AirDefenseGuns,   // aamodel 2026-12-20: the AA gun split three ways (hull, turret + radar, guns)
             Count
         }
 
@@ -35,6 +36,7 @@ namespace SE.Runtime.Military
             "TankBase", "TankTop", "TankTrimBase", "TankTrimTop", "AutonomousBase", "AutonomousTop", "AutoTrimBase", "AutoTrimTop", "HowitzerBase", "HowitzerTop", "IfvBase", "IfvTop",
             "Technical",
             "Jet",
+            "AirDefenseBase", "AirDefenseTop", "AirDefenseGuns",
         };
 
         const int VLodCount = (int)VLod.Count;
@@ -188,6 +190,15 @@ namespace SE.Runtime.Military
             if (kind == Kind.Buggy || kind == Kind.FieldGun) scale *= .84f;
             float3 size = (tracked ? new float3(.64f, 1f, 1.12f) : new float3(1f)) * scale;
             var at = MapSpace.W(p);
+            // aamodel: the AA gun's hull, its turret on the ring and the guns on their trunnions apart, so it traverses and
+            // elevates out here too (UnitRenderer.AirDefense.cs)
+            if (kind == Kind.AirDefense && merged[(int)VLod.AirDefenseBase] != null && merged[(int)VLod.AirDefenseTop] != null && merged[(int)VLod.AirDefenseGuns] != null)
+            {
+                var adPaint = AtlasLod(VLod.AirDefenseBase) ? TeamMarking(team) : VehiclePaint(kind, body);
+                PutLod(VLod.AirDefenseBase, at, rot, size, adPaint);
+                AirDefenseRig(slot, at, rot, scale, adPaint, shotAge, true);
+                return true;
+            }
             // a turreted tracked hull: hull and turret apart, the turret on its own swivel (motion pass 3: the merged mesh
             // baked the gun forward, so at mid zoom a tank could not turn its turret toward what it was shooting)
             if (SplitTurret(kind, out var baseLod, out var topLod, out var trimBase, out var trimTop))

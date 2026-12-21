@@ -32,6 +32,7 @@ namespace SE.Runtime.Military
             Technical, TechnicalMount,   // 2026-12-19: the technical's pickup body and its bed gun mount with the gunner
             Jet,   // 2026-12-19: the fighter jet
             FlameRifle,   // flame2 2026-12-20: a flame trooper between flamer volleys, rifle in hand and the wand on his pack (rig role 8)
+            AirDefenseTurret, AirDefenseGuns, AirDefenseRadar,   // aamodel 2026-12-20: the AA gun's turret, twin guns and search radar (UnitRenderer.AirDefense.cs)
             Count
         }
 
@@ -213,6 +214,7 @@ namespace SE.Runtime.Military
                 MilitaryMeshes.Technical, MilitaryMeshes.TechnicalMount,
                 MilitaryMeshes.Jet,
                 MilitaryMeshes.Torsos[0],   // FlameRifle: the procedural fallback is the rifleman's
+                MilitaryMeshes.AirDefenseTurret, MilitaryMeshes.AirDefenseGuns, MilitaryMeshes.AirDefenseRadar,
             };
             for (int i = 0; i < detailed.Length; i++)
                 details[i] = new InstanceBatch(detailed[i], RenderResources.Instanced, 64)
@@ -603,6 +605,7 @@ namespace SE.Runtime.Military
                 bool moving = hx != 0 || hz != 0;
                 float wantHull = u.Motion.Present ? store.Facing(s) : moving ? Mathf.Atan2(hx, hz) : yaw[s];
                 float wantTurret = wantHull, aimRange = -1f;
+                int aimSlot = -1;   // aamodel: the target's slot (the AA guns elevate toward an aircraft as drawn)
                 int target = u.Target;
                 float shotAge = lastShot.TryGetValue(u.Id, out var shot) ? time - shot.time : 100f;
                 if (shotAge < 6f && shot.target > 0) target = shot.target;
@@ -611,7 +614,7 @@ namespace SE.Runtime.Military
                     float tx = grid.DxWrap(px[s], px[ts]), tz = pz[ts] - pz[s];
                     if (tx * tx + tz * tz > 1e-6f)
                     {
-                        wantTurret = Mathf.Atan2(tx, tz); aimRange = Mathf.Sqrt(tx * tx + tz * tz);
+                        wantTurret = Mathf.Atan2(tx, tz); aimRange = Mathf.Sqrt(tx * tx + tz * tz); aimSlot = ts;
                         if (!moving && !HasTurret(kind)) wantHull = wantTurret;   // guns, infantry and cars turn bodily
                     }
                 }
@@ -633,6 +636,7 @@ namespace SE.Runtime.Military
                 // airhimars: the missile battery's pod traverses on its turntable only while the battery is on its jacks
                 if (kind == Kind.Launcher) wantTurret = LauncherAim(s, u.Flags, moving, yaw[s], wantTurret, aimRange);
                 TurretSlew(s, kind, wantTurret, time, dt);
+                if (kind == Kind.AirDefense) AirDefenseStep(s, aimSlot, aimRange);   // gun elevation (UnitRenderer.AirDefense.cs)
                 float4 team = civColor(u.Owner);
                 float hp = Mathf.Clamp01(u.Hp / 100f);
                 float4 body = new float4(Paint(u.Owner, kind, team.xyz) * (0.84f + 0.16f * hp), 0);
@@ -1395,7 +1399,8 @@ namespace SE.Runtime.Military
 
         /// <summary>Both tanks are drawn this much larger than true scale (2026-11-20 tank pass; the server hitbox is unchanged).</summary>
         const float TankVisualScale = 1.25f;
-        /// <summary>R38 (2026-12-18): the AA gun carrier is drawn 18% larger than the shared truck chassis (about 7.3 m long, 4 m to the radar), so it reads as a heavy weapon beside the tanks (1.25).</summary>
+        /// <summary>R38 (2026-12-18): the AA gun carrier is drawn 18% larger than true scale, so it reads as a heavy weapon beside the tanks (1.25).
+        /// aamodel (2026-12-20): the 8x8 SPAAG remodel keeps it (7.7 m long, ~4.9 m to the top of the radar).</summary>
         const float AirDefenseScale = 1.18f;
 
         /// <summary>
@@ -1462,8 +1467,9 @@ namespace SE.Runtime.Military
                     batches[(int)Model.Plate].Add(InstanceData.TRS(center, rot, new float3(.052f, .113f, .16f) * scale, new float4(body.xyz * .82f, 0)));
                 }
             }
-            int axles = tracked ? 5 : kind == Kind.Apc ? 4 : kind == Kind.Truck || kind == Kind.Launcher || kind == Kind.AirDefense ? 3 : 2;
-            float axleWidth = tracked ? .432f : kind == Kind.Buggy ? .239f : kind == Kind.Apc ? .30f : kind == Kind.ArmoredCar ? CarTrack : kind == Kind.Launcher ? LauncherTrack : kind == Kind.Technical ? TechTrack : .277f;
+            bool airDefense = kind == Kind.AirDefense;   // aamodel: the 8x8 SPAAG (UnitRenderer.AirDefense.cs)
+            int axles = tracked ? 5 : kind == Kind.Apc || airDefense ? 4 : kind == Kind.Truck || kind == Kind.Launcher ? 3 : 2;
+            float axleWidth = tracked ? .432f : kind == Kind.Buggy ? .239f : kind == Kind.Apc ? .30f : kind == Kind.ArmoredCar ? CarTrack : kind == Kind.Launcher ? LauncherTrack : kind == Kind.Technical ? TechTrack : airDefense ? AdTrack : .277f;
             // the gun truck rides big off-road tyres (the shared wheel at 1.15x) under its fender arches; the technical small
             // pickup tyres (.62x)
             bool gunTruck = kind == Kind.ArmoredCar, pickup = kind == Kind.Technical;
@@ -1471,13 +1477,14 @@ namespace SE.Runtime.Military
             for (int side = -1; side <= 1; side += 2)
                 for (int a = 0; a < axles; a++)
                 {
-                    float z = gunTruck ? (a == 0 ? -CarAxle : CarAxle) : pickup ? (a == 0 ? TechAxleRear : TechAxleFront) : kind == Kind.Launcher ? LauncherAxles[a] : Mathf.Lerp(-.38f, .36f, (float)a / (axles - 1));
+                    float z = gunTruck ? (a == 0 ? -CarAxle : CarAxle) : pickup ? (a == 0 ? TechAxleRear : TechAxleFront) : kind == Kind.Launcher ? LauncherAxles[a] : airDefense ? AdAxles[a] : Mathf.Lerp(-.38f, .36f, (float)a / (axles - 1));
                     float sx = p.x + (side * axleWidth * prop.x * cs + z * prop.z * sn) * scale;
                     float sz = p.z + (-side * axleWidth * prop.x * sn + z * prop.z * cs) * scale;
                     float response = Mathf.Clamp((view.GroundHeight(sx, sz) - p.y) / scale, -.027f, .027f);
-                    float y = (tracked ? .106f : gunTruck ? CarWheelY : pickup ? TechWheelY : .104f) + response;
+                    float y = (tracked ? .106f : gunTruck ? CarWheelY : pickup ? TechWheelY : airDefense ? AdWheelY : .104f) + response;
                     var pivot = at + math.rotate(rot, new float3(side * axleWidth, y, z) * prop * scale);
-                    float steer = !tracked && a >= axles - 1 ? Mathf.Clamp(-turnRate[slot] * .34f, -.49f, .49f) : 0;
+                    float steer = !tracked && a >= axles - 1 ? Mathf.Clamp(-turnRate[slot] * .34f, -.49f, .49f)
+                        : airDefense && a == axles - 2 ? Mathf.Clamp(-turnRate[slot] * .2f, -.3f, .3f) : 0;   // 8x8: the second axle steers less
                     var wheel = math.mul(rot, math.mul(quaternion.RotateY(steer), quaternion.RotateX((wheelPhase[slot] + (tracked ? side * treadTurn[slot] / .0247f : 0f)) / wheelScale)));
                     DetailPart(tracked ? Detail.RoadWheel : Detail.Wheel, pivot, wheel, scale * wheelScale, new float4(.71f, .73f, .70f, 0));
                 }
@@ -1494,6 +1501,7 @@ namespace SE.Runtime.Military
                 var swivel = math.mul(rot, quaternion.RotateY(facing - turret[slot]));
                 details[(int)Detail.TechnicalMount].Add(InstanceData.TRS(at + math.rotate(rot, TechMount * scale), swivel, new float3(scale), paint));
             }
+            else if (airDefense) AirDefenseRig(slot, at, rot, scale, paint, shotAge, false);   // turret, guns, radar (UnitRenderer.AirDefense.cs)
             else if (kind == Kind.Ifv)
             {
                 // IFV (2026-11-18): the autocannon turret (gun and missile box built in) turns on the hull's ring; the

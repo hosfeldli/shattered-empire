@@ -1163,9 +1163,21 @@ namespace SE.Runtime.App
                         // R32: anti-aircraft fire at an aircraft climbs as a twin tracer stream to where it is drawn (GameBootstrap.Air.cs)
                         if (aa && session.ActionRts && IsAirTarget(e.Target))
                         {
-                            PresentAAVolley(p, e.Target, target, false);
+                            PresentAAVolley(p, e.Target, target, false, e.Shooter);
                             units.NoteShot(e.Shooter, e.Target, time, new Vector2(target.x, target.z));
                             audioDirector?.Play(sound, p, 0.6f, 4f, 2, rts.Distance);
+                            break;
+                        }
+                        // aamodel (2026-12-20): the SPAAG's twin guns at a ground target: both barrels flash and fire
+                        if (aa && units != null && units.TryAirDefenseMuzzle(session.Units, e.Shooter, out _, out var adRight))
+                        {
+                            fx.Muzzle(p + adRight, true, target - p); fx.Muzzle(p - adRight, true, target - p);
+                            fx.Tracer(p + adRight, target, true);
+                            fx.Tracer(p - adRight, target + new float3(UnityEngine.Random.value - .5f, 0, UnityEngine.Random.value - .5f) * .04f, true);
+                            units.NoteShot(e.Shooter, e.Target, time, new Vector2(target.x, target.z));
+                            audioDirector?.Play(sound, p, 0.6f, 4f, 2, rts.Distance);
+                            fx.AirBurst(target);   // its shells burst over the target, as before
+                            audioDirector?.Play("flak", target, 0.7f, 5f, 2, rts.Distance);
                             break;
                         }
                         fx.Muzzle(p, heavy, target-p);

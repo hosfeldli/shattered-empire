@@ -37,12 +37,16 @@ namespace SE.Runtime.App
         /// R32: an anti-aircraft volley at an aircraft (the mobile air defense's flak guns, an AA battery, a base's AA turret):
         /// a twin tracer stream climbing to it; the server's 'flak' event bursts the shells around it at altitude.
         /// </summary>
-        void PresentAAVolley(float3 muzzle, int target, float3 fallback, bool battery)
+        void PresentAAVolley(float3 muzzle, int target, float3 fallback, bool battery, int shooter = 0)
         {
             if (fx == null) return;
             var aim = AirAim(target, fallback);
-            fx.Muzzle(muzzle, true, aim - muzzle);
-            fx.AAStream(muzzle, aim, battery ? 8 : 6, battery ? .5f : .4f, Mathf.Clamp(rts.Distance / 16f, 1f, 2.4f));
+            // aamodel (2026-12-20): the mobile air defense's twin guns: a flash at each barrel tip and the stream from both
+            float3 twin = default;
+            if (shooter > 0 && units != null && units.TryAirDefenseMuzzle(session.Units, shooter, out _, out var right)) twin = right;
+            if (math.lengthsq(twin) > 0f) { fx.Muzzle(muzzle + twin, true, aim - muzzle); fx.Muzzle(muzzle - twin, true, aim - muzzle); }
+            else fx.Muzzle(muzzle, true, aim - muzzle);
+            fx.AAStream(muzzle, aim, battery ? 8 : 6, battery ? .5f : .4f, Mathf.Clamp(rts.Distance / 16f, 1f, 2.4f), twin);
         }
 
         /// <summary>

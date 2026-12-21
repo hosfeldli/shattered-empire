@@ -7,7 +7,7 @@
 import sys, os, math, bmesh
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from se_meshkit import Asset
-from mathutils import Vector
+from mathutils import Vector, Matrix
 
 out = sys.argv[sys.argv.index('--') + 1] if '--' in sys.argv else os.path.join(os.getcwd(), 'out')
 os.makedirs(out, exist_ok=True)
@@ -475,36 +475,224 @@ def cargo_truck(name, kind='cargo'):
             a.box((s * .27, .12, .17), (.06, .06, .06), 'steel', bevel=.004)        # forward stabiliser housings
         a.box((0, .02, .215), (.30, .04, .03), 'dark', bevel=.003)                    # travel rest under the pod's nose
         a.cyl((0, -.30, .20), 'z', .045, .045, .05, 'steel', segs=12)                 # elevation ram mount
-    else:
-        # R38 (2026-12-18, user: "improve the design of the anti-air vehicles so that it's more clear what they are"):
-        # a self-propelled anti-aircraft gun on the truck, read at a glance from the RTS camera: a squat turret with twin
-        # long cannons raised high either side, a big search-radar paddle on a mast behind it, a round tracking radar on
-        # the turret face, ammunition drums on the cheeks and a quad missile pack on the turret roof.
-        e = math.radians(42)
-        up = (0, math.cos(e), math.sin(e))                                                     # the guns' elevation
-        a.cyl((0, -.20, .195), 'z', .20, .19, .03, 'dark', segs=24)                            # turret ring
-        a.box((0, -.21, .285), (.30, .34, .14), 'paint', bevel=.016, taper=(.86, .92))          # turret housing
-        a.box((0, -.03, .28), (.26, .05, .10), 'paint', bevel=.012)                            # glacis under the radar
-        a.cyl((0, -.015, .30), 'y', .072, .05, .03, 'edge', segs=20)                           # tracking radar dish
-        a.cyl((0, .012, .30), 'y', .012, .006, .03, 'steel', segs=8)                           # its feed
-        for s in (-1, 1):
-            px, py, pz = s * .195, -.13, .31
-            a.box((px, py, pz), (.065, .13, .075), 'edge', bevel=.008)                          # gun cradle
-            a.cyl((px, py, pz), up, .022, .019, .50, 'dark', segs=12)                           # 35 mm barrel
-            a.cyl((px, py + up[1] * .47, pz + up[2] * .47), up, .031, .028, .055, 'steel', segs=12)   # muzzle brake
-            a.cyl((px, py - .02, pz - .01), up, .026, .026, .10, 'steel', segs=12)              # recoil sleeve
-            a.box((s * .19, -.28, .265), (.07, .15, .09), 'edge', bevel=.01)                    # ammunition drum
-        # quad missile pack on the roof, raised like the guns
-        for i in range(4):
-            x, z = (i % 2 - .5) * .07, .37 + (i // 2) * .055
-            a.cyl((x, -.30, z), up, .026, .026, .20, 'sheet', segs=10)
-            a.cyl((x, -.30 + up[1] * .19, z + up[2] * .19), up, .022, .004, .03, 'paint', segs=10)
-        # search radar: a wide paddle antenna on a mast at the back of the turret, tilted to the sky
-        a.cyl((0, -.36, .35), 'z', .022, .018, .17, 'steel', segs=10)
-        a.box((0, -.37, .535), (.36, .022, .12), 'edge', bevel=.01, taper=(.8, 1))
-        a.box((0, -.355, .535), (.30, .012, .08), 'dark', bevel=.004)
-        a.beam((-.14, -.37, .50), (.14, -.37, .57), .006, 'steel')
+    # (the 'radar' kind, R38's AA gun on this truck, was replaced by the air_defense_* models below, aamodel 2026-12-20)
     save(a, ground_ao=.075)
+
+# aamodel (2026-12-20, user: "Also improve the AA model"): the mobile air defense (unit air_defense) is a modern
+# self-propelled anti-aircraft gun on an 8x8 armoured hull, in four parts so the client can animate it:
+#   AirDefense        the hull (wheels drawn apart: the shared 'Wheel' at x +-AD_TRACK, y AD_AXLES, z AD_WHEEL_Z);
+#   AirDefenseTurret  the turret about its ring (origin on the hull roof at AD_RING), turning about z;
+#   AirDefenseGuns    the twin 35 mm autocannons in their armoured housings outside the turret cheeks, elevating together
+#                     about the trunnion axis (origin AD_TRUNNION, turret-local), barrels along +y, muzzles at
+#                     (+-AD_GUN_X, AD_MUZZLE_Y, 0);
+#   AirDefenseRadar   the search radar antenna, spinning about z on its pedestal at the turret rear (origin AD_RADAR,
+#                     turret-local).
+# Drawn at UnitRenderer.AirDefenseScale (1.18) x WorldScale.Vehicle: 1 model unit = 6.9 m, so the hull is 7.7 m long,
+# 3.4 m over the wheels, 2.4 m to the roof and ~4.9 m to the top of the radar. Keep AD_* in step with
+# UnitRenderer.AirDefense.cs (AdTrack, AdAxles, AdRing, AdTrunnion, AdGunX, AdMuzzleY, AdRadar, AdRest) and
+# build_atlas_vehicles.py (the AirDefense entry).
+AD_TRACK, AD_AXLES, AD_WHEEL_Z = .207, (-.36, -.15, .16, .37), .104
+AD_ROOF, AD_RING_Y = .345, -.06
+AD_RING = (0, AD_RING_Y, AD_ROOF)
+AD_TRUNNION = (0, .035, .088)
+AD_GUN_X, AD_MUZZLE_Y = .205, .548
+AD_RADAR = (0, -.19, .215)
+AD_REST = math.radians(24)          # the guns' rest elevation (and the merged LODs' pose): raised, so it reads as AA
+
+def _ad_glacis_z(y):
+    """Height of the upper glacis (from the roof edge at y .28 down to the nose at y .545)."""
+    return AD_ROOF - (AD_ROOF - .262) * (y - .28) / (.545 - .28)
+
+def air_defense_hull(name):
+    a = Asset(name)
+    roof = AD_ROOF
+    # Lower hull between the wheels (a shallow V belly), the upper body over them (sponsons), a steep upper glacis
+    # sloping down to a blunt nose and a slightly raked rear.
+    a.prism([(-.50, .11), (-.535, .245), (.555, .245), (.565, .205), (.48, .092), (-.44, .086)], 'x', -.172, .172, 'paint', bevel=.008)
+    for s in (-1, 1):
+        a.prism([(-.42, .086), (.44, .092), (.44, .118), (-.42, .112)], 'x', min(s * .172, s * .10), max(s * .172, s * .10), 'dark', bevel=0)
+    a.prism([(-.535, .232), (-.552, .322), (-.53, roof), (.28, roof), (.545, .262), (.558, .232)], 'x', -.245, .245, 'paint', bevel=.012)
+    a.box((0, -.04, .229), (.47, .98, .008), 'dark', bevel=0)                                      # shadow line under the sponsons
+    for s in (-1, 1):
+        # Bolt-on armour modules down the flanks, with stand-off gaps between them, and a top rail.
+        for k, (y, w) in enumerate(((-.445, .15), (-.285, .15), (-.125, .15), (.035, .15), (.19, .14), (.335, .13))):
+            a.box((s * .249, y, .287), (.008, w, .086), 'edge' if k % 2 else 'paint', bevel=.003)
+        a.box((s * .246, -.05, .3405), (.012, .96, .009), 'edge', bevel=.002)
+        # Wheel-well liners and mud flaps behind each pair of wheels.
+        for y in AD_AXLES: a.box((s * .205, y, .224), (.092, .25, .01), 'dark', bevel=0)
+        for y in (AD_AXLES[0] - .125, AD_AXLES[2] - .125):
+            a.box((s * .205, y, .19), (.074, .006, .064), 'rubber', bevel=0)
+        # Tow cables along the lower flanks, a shackle at each end.
+        a.beam((s * .252, .40, .242), (s * .252, -.49, .242), .0055, 'cable', segs=6)
+        a.cyl((s * .252, .41, .242), (s, 0, 0), .011, .011, .01, 'steel', segs=8, bevel=0)
+        # Headlight clusters in guards on the nose corners, convoy lights, tail lights.
+        a.box((s * .19, .55, .248), (.06, .02, .03), 'dark', bevel=.003)
+        a.box((s * .175, .561, .248), (.022, .004, .02), 'lamp', bevel=0)
+        a.box((s * .205, .561, .248), (.022, .004, .02), 'tail', bevel=0)
+        a.beam((s * .16, .565, .233), (s * .16, .565, .265), .003, 'dark')
+        a.beam((s * .22, .565, .233), (s * .22, .565, .265), .003, 'dark')
+        a.beam((s * .16, .565, .265), (s * .22, .565, .265), .003, 'dark')
+        a.box((s * .20, -.552, .31), (.04, .006, .022), 'tail', bevel=0)
+        a.cyl((s * .12, .556, .16), 'y', .013, .013, .016, 'steel', segs=8, bevel=0)                        # towing eyes
+        a.cyl((s * .12, -.528, .16), (0, -1, 0), .013, .013, .016, 'steel', segs=8, bevel=0)
+        # Mirror arms and mirrors by the driver's station, folded close to the hull.
+        a.beam((s * .24, .30, .335), (s * .275, .33, .345), .0035, 'dark')
+        a.box((s * .278, .332, .352), (.006, .026, .036), 'dark', bevel=0)
+        # Jerry cans either side of the rear door; whip antennas on the rear corners.
+        a.box((s * .125, -.548, .19), (.055, .03, .075), 'jerry', bevel=.004)
+        a.box((s * .125, -.548, .19), (.012, .034, .062), 'dark', bevel=0)
+        a.cyl((s * .215, -.50, roof), 'z', .011, .011, .02, 'dark', segs=8, bevel=0)
+        a.beam((s * .215, -.50, roof + .02), (s * .222, -.51, roof + .32), .0024, 'dark')
+    # Rear door with its handle and vision block.
+    a.box((0, -.548, .265), (.19, .008, .11), 'edge', bevel=.002)
+    a.box((.06, -.553, .265), (.03, .006, .008), 'steel', bevel=0)
+    a.box((0, -.553, .30), (.04, .004, .014), 'optic', bevel=0)
+    # Upper glacis: the engine air intake grille on the right (the power pack sits front right), the driver's hatch
+    # and periscopes on the left, a splash board and spare track-width tools across the glacis foot.
+    y0, y1 = .31, .48
+    for k in range(6):
+        yy = y0 + (y1 - y0) * k / 5
+        a.prism([(yy - .009, _ad_glacis_z(yy - .009) + .001), (yy + .009, _ad_glacis_z(yy + .009) + .001),
+                 (yy + .009, _ad_glacis_z(yy + .009) + .007), (yy - .009, _ad_glacis_z(yy - .009) + .007)], 'x', .03, .20, 'grille', bevel=0)
+    a.prism([(y0 - .02, _ad_glacis_z(y0 - .02) + .001), (y1 + .02, _ad_glacis_z(y1 + .02) + .001),
+             (y1 + .02, _ad_glacis_z(y1 + .02) + .004), (y0 - .02, _ad_glacis_z(y0 - .02) + .004)], 'x', .02, .21, 'dark', bevel=0)
+    a.cyl((-.11, .225, roof), 'z', .052, .05, .014, 'edge', segs=16, bevel=.002)                                 # driver's hatch
+    a.box((-.11, .225, roof + .016), (.012, .07, .006), 'dark', bevel=0)
+    for k in range(3):
+        yy = .305
+        a.box((-.11 + (k - 1) * .034, yy, _ad_glacis_z(yy) + .01), (.026, .014, .016), 'glass', bevel=0)
+    a.box((0, .552, .228), (.40, .012, .012), 'edge', bevel=.002)                                    # splash board
+    # Exhaust on the right flank, behind the intake, under a perforated guard.
+    a.box((.251, .245, .30), (.006, .08, .036), 'grille', bevel=0)
+    for k in range(4): a.box((.255, .215 + k * .02, .30), (.004, .004, .042), 'dark', bevel=0)
+    # Roof: turret race, panel lines and hatch lids, a stowage bin with a rolled tarp behind the turret, pioneer tools.
+    a.cyl((0, AD_RING_Y, roof), 'z', .192, .19, .008, 'dark', segs=28, bevel=0)
+    for y in (.255, -.30):
+        a.box((0, y, roof + .0005), (.42, .004, .002), 'dark', bevel=0)
+    for s in (-1, 1): a.box((s * .21, -.03, roof + .0005), (.004, .52, .002), 'dark', bevel=0)
+    a.box((0, -.455, roof + .022), (.40, .11, .044), 'edge', bevel=.005)
+    a.box((0, -.455, roof + .045), (.404, .114, .005), 'dark', bevel=.001)
+    a.cyl((-.20, -.425, roof + .07), 'x', .021, .021, .26, 'tarp', segs=10, bevel=0)
+    a.box((.12, -.47, roof + .066), (.09, .07, .04), 'canvas', bevel=.012)
+    for x in (-.14, .03, .17): a.box((x, -.425, roof + .07), (.006, .045, .046), 'dark', bevel=0)   # straps
+    a.beam((.22, .27, roof + .006), (.22, .02, roof + .006), .006, 'wood', segs=6)                    # shovel and pick
+    a.box((.22, .29, roof + .006), (.04, .035, .006), 'steel', bevel=.002)
+    a.beam((.185, .26, roof + .006), (.185, .03, roof + .006), .006, 'wood', segs=6)
+    a.box((.185, .025, roof + .006), (.05, .012, .014), 'steel', bevel=.002)
+    save(a, ground_ao=.085)
+
+def air_defense_turret(name):
+    """The turret about its ring (origin on the hull roof): a faceted welded turret carrying the tracking radar on its
+    face, the guns' trunnion bearings on its cheeks, the search radar pedestal at the rear, the crew hatches, sights,
+    smoke dischargers and a stowage basket. The guns (air_defense_guns) and radar antenna (air_defense_radar) are
+    separate so the client can elevate and spin them."""
+    a = Asset(name)
+    ty, tz = AD_TRUNNION[1], AD_TRUNNION[2]
+    top = .148
+    a.cyl((0, 0, -.004), 'z', .178, .172, .02, 'dark', segs=24, bevel=0)
+    outline = [(-.112, .200), (.112, .200), (.152, .135), (.158, -.150), (.128, -.235), (-.128, -.235), (-.158, -.150), (-.152, .135)]
+    a.prism(outline, 'z', .014, top, 'paint', bevel=.012, inset=(.9, .93))
+    # Add-on armour on the front cheeks and a raised roof plate.
+    for s in (-1, 1):
+        a.prism([(s * .112, .202), (s * .153, .137), (s * .147, .128), (s * .108, .192)], 'z', .03, top - .012, 'edge', bevel=.004)
+    a.box((0, -.03, top + .004), (.20, .26, .008), 'edge', bevel=.003)
+    # Tracking radar: a round dish in a rimmed drum on the turret face, between the guns, its feed horn on a tripod.
+    a.lathe([(0, .188), (.058, .188), (.062, .194), (.062, .214), (.056, .216), (.050, .209), (.030, .204), (0, .202)], 'y', 'edge', segs=18, center=(0, 0, tz))
+    a.cyl((0, .202, tz), 'y', .03, .03, .002, 'polymer', segs=12, bevel=0)
+    for k in range(3):
+        ang = math.radians(90 + k * 120)
+        a.beam((math.cos(ang) * .045, .208, tz + math.sin(ang) * .045), (0, .236, tz), .0025, 'dark')
+    a.cyl((0, .232, tz), 'y', .009, .007, .01, 'dark', segs=8, bevel=0)
+    a.box((0, .175, tz - .062), (.10, .05, .03), 'edge', bevel=.006)                                 # radar chin mount
+    # Trunnion bearings on the cheeks (the guns' housings ride on them).
+    for s in (-1, 1):
+        a.cyl((s * .145, ty, tz), (s, 0, 0), .05, .046, .03, 'edge', segs=14)
+        a.cyl((s * .175, ty, tz), (s, 0, 0), .03, .03, .004, 'dark', segs=12, bevel=0)
+    # Roof: the commander's hatch with vision blocks round it (left rear), the gunner's hatch (right), the gunner's
+    # periscopic sight (front right) and an electro-optical tracker with laser rangefinder (front left).
+    a.cyl((-.072, -.10, top + .008), 'z', .056, .054, .018, 'edge', segs=16, bevel=.002)
+    a.cyl((-.072, -.10, top + .026), 'z', .046, .044, .008, 'paint', segs=16, bevel=0)
+    for k in range(5):
+        ang = math.radians(-60 + k * 30)
+        a.box((-.072 + math.sin(ang) * .062, -.10 + math.cos(ang) * .062, top + .02), (.013, .01, .012), 'glass', bevel=0)
+    a.cyl((.08, -.085, top + .008), 'z', .045, .043, .014, 'edge', segs=14, bevel=.002)
+    a.box((.08, -.13, top + .016), (.03, .012, .008), 'dark', bevel=0)
+    a.box((.085, .105, top + .032), (.06, .06, .05), 'edge', bevel=.008)
+    a.box((.085, .1365, top + .036), (.044, .004, .024), 'optic', bevel=0)
+    a.box((.085, .105, top + .06), (.064, .066, .006), 'dark', bevel=.001)
+    a.box((-.085, .09, top + .022), (.05, .05, .03), 'dark', bevel=.004)
+    a.cyl((-.085, .07, top + .052), 'y', .025, .025, .07, 'edge', segs=12)
+    a.cyl((-.085, .14, top + .052), 'y', .017, .017, .004, 'optic', segs=10, bevel=0)
+    # Search radar pedestal at the rear of the roof.
+    a.box((0, AD_RADAR[1], top + .012), (.11, .09, .024), 'edge', bevel=.005)
+    a.cyl((0, AD_RADAR[1], top + .02), 'z', .03, .026, AD_RADAR[2] - top - .02, 'dark', segs=12, bevel=0)
+    # Smoke grenade dischargers on the rear flanks (two banks of four), firing forward and out.
+    for s in (-1, 1):
+        a.box((s * .14, -.155, .09), (.03, .07, .05), 'dark', bevel=.003)
+        for k in range(4):
+            a.cyl((s * .148, -.13 - (k // 2) * .03, .085 + (k % 2) * .03), (s * .6, .55, .58), .0125, .0125, .05, 'dark', segs=7, bevel=0)
+    # Stowage basket at the rear under the radar (bedrolls, kit bags), grab rails, whip antennas.
+    a.box((0, -.262, .075), (.22, .05, .07), 'canvas', bevel=.012)
+    for x in (-.11, .11): a.beam((x, -.235, .04), (x, -.29, .11), .005, 'dark')
+    a.beam((-.11, -.29, .11), (.11, -.29, .11), .005, 'dark')
+    for s in (-1, 1):
+        a.beam((s * .148, -.14, .128), (s * .148, .05, .128), .004, 'dark')
+        for y in (-.14, .05): a.beam((s * .148, y, .128), (s * .138, y, .118), .004, 'dark')
+        a.cyl((s * .108, -.215, top), 'z', .011, .011, .016, 'dark', segs=8, bevel=0)
+        a.beam((s * .108, -.215, top + .016), (s * .114, -.225, top + .27), .0024, 'dark')
+    # Panel lines on the roof plate and a lifting eye at each corner.
+    a.box((0, .045, top + .0085), (.18, .003, .002), 'dark', bevel=0)
+    for x, y in ((-.12, .15), (.12, .15), (-.11, -.20), (.11, -.20)):
+        a.cyl((x, y, top), 'z', .008, .008, .01, 'steel', segs=8, bevel=0)
+    save(a, ground_ao=None)
+
+def air_defense_guns(name):
+    """The twin 35 mm autocannons, elevating together about the trunnion axis (origin; barrels along +y): each gun in
+    an armoured housing outside the turret cheek, a long barrel with a fluted base and a multi-baffle muzzle brake, the
+    linkless ammunition feed running into the turret through the trunnion and a case ejection chute under it."""
+    a = Asset(name)
+    for s in (-1, 1):
+        x = s * AD_GUN_X
+        a.cyl((s * .176, 0, 0), (s, 0, 0), .028, .028, .006, 'dark', segs=12, bevel=0)                        # trunnion stub
+        # The housing: a long armoured box, its nose stepped down to the gun's collar.
+        a.prism([(-.088, -.034), (-.092, .028), (-.064, .046), (.084, .046), (.112, .024), (.112, -.028), (.088, -.046), (-.064, -.046)],
+                'x', x - .031, x + .031, 'paint', bevel=.006)
+        a.box((x, -.008, .049), (.044, .12, .007), 'edge', bevel=.002)                                  # feed cover
+        a.box((x + s * .032, -.006, 0), (.004, .10, .05), 'edge', bevel=.001)                           # outer access panel
+        for y in (-.05, .04): a.box((x + s * .0345, y, 0), (.002, .003, .05), 'dark', bevel=0)
+        a.cyl((x, .112, 0), 'y', .025, .023, .03, 'dark', segs=12)                                       # collar
+        # Barrel: fluted base sleeve, the long tube, a muzzle-velocity sensor and the muzzle brake.
+        a.lathe([(.0185, .142), (.0185, .158), (.021, .162), (.021, .172), (.0185, .176), (.0185, .188), (.021, .192), (.021, .202),
+                 (.0185, .206), (.0185, .215), (.0135, .225), (.012, .495), (.0175, .50), (.0175, .512), (.0195, .514), (.0195, .52),
+                 (.0175, .522), (.0175, .53), (.0195, .532), (.0195, .538), (.0175, .54), (.0175, .548), (.010, .548)], 'y', 'dark', segs=10, center=(x, 0, 0))
+        a.box((x, .475, .019), (.016, .03, .012), 'edge', bevel=.002)
+        # Ammunition feed: a ribbed linkless chute from the housing's inboard rear into the trunnion.
+        pts = [(x - s * .02, -.07, .03), (s * .178, -.062, .034), (s * .168, -.032, .022), (s * .165, -.006, .006)]
+        for p0, p1 in zip(pts, pts[1:]): a.beam(p0, p1, .011, 'dark', segs=6)
+        for p in pts[1:3]: a.cyl(p, (s, 0, 0), .014, .014, .006, 'polymer', segs=6, bevel=0)
+        a.box((x, -.02, -.054), (.028, .034, .022), 'dark', bevel=.002)                                  # case ejection chute
+    save(a, ground_ao=None)
+
+def air_defense_radar(name):
+    """The search radar antenna about its turntable (origin on the pedestal): a curved slatted reflector tilted to the
+    sky, its feed horn on an arm in front and an IFF interrogator bar along the top. The client spins it about z."""
+    a = Asset(name)
+    a.cyl((0, 0, 0), 'z', .034, .03, .02, 'dark', segs=12, bevel=0)
+    a.box((0, 0, .04), (.05, .036, .04), 'edge', bevel=.004)
+    p = Asset('_ad_radar')
+    W, n = .34, 9
+    for i in range(n):
+        x = (i + .5) / n * W - W / 2
+        p.box((x, .55 * x * x, 0), (W / n + .003, .012, .094), 'edge', bevel=0)
+    for z in (-.05, .05): p.box((0, .012, z), (W * .97, .02, .008), 'dark', bevel=0)                  # rim
+    p.box((0, -.012, 0), (W * .6, .008, .03), 'dark', bevel=0)                                          # back frame
+    for s in (-1, 1): p.beam((0, -.012, -.02), (s * .15, .006, -.04), .004, 'dark')
+    p.beam((0, .006, -.045), (0, .085, -.012), .0045, 'dark')                                           # feed arm and horn
+    p.box((0, .09, -.008), (.03, .016, .02), 'dark', bevel=.002)
+    p.box((0, .004, .066), (.26, .01, .018), 'dark', bevel=.002)                                        # IFF bar
+    p.box((0, .004, .057), (.03, .01, .012), 'dark', bevel=0)
+    a.merge(p, Matrix.Translation((0, 0, .095)) @ Matrix.Rotation(math.radians(16), 4, 'X'))
+    save(a, ground_ao=None)
 
 # 2026-12-19 (feedback follow-up): the technical, a civilian single-cab pickup with a heavy machine gun on a pintle in the
 # bed, at true scale (WorldScale.Vehicle: 1 model unit = 5.875 m): 5.3 m long (y +-.45), 1.9 m wide (x +-.16), 1.8 m to the
@@ -1147,7 +1335,7 @@ barrel('HowitzerBarrel', artillery=True)
 road_wheel('RoadWheel'); truck_wheel('Wheel')
 carrier('Carrier'); armored_car('ArmoredCar'); armored_car_lo('ArmoredCarLo'); armored_car_mount('ArmoredCarMount')
 cargo_truck('CargoTruck', 'cargo'); himars_truck('RocketTruck'); himars_pod('RocketPod');   # R30/R39: was cargo_truck(.., 'rocket'), rocket_pod
- cargo_truck('AirDefense', 'radar')
+air_defense_hull('AirDefense'); air_defense_turret('AirDefenseTurret'); air_defense_guns('AirDefenseGuns'); air_defense_radar('AirDefenseRadar')   # aamodel 2026-12-20: was cargo_truck(.., 'radar') (R38)
 technical('Technical'); technical_mount('TechnicalMount')   # 2026-12-19: the technical (atlas: build_atlas_vehicles.py)
 fighter('Fighter'); warthog('Warthog'); jet_fighter('Jet')
 for level, suffix in enumerate(('', '_lod1', '_lod2')): bomber('Bomber' + suffix, level)

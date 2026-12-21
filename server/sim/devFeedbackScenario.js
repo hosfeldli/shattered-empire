@@ -158,6 +158,19 @@ export function stageFeedback(game) {
   if (tech) for (const type of ['scout_buggy', 'armored_car']) { const u = game.spawn(me, type, tech, .62) || game.spawn(me, type, tech, 1); if (u) parked.push(u); }
   for (const u of [...technical, ...parked]) { u.mode = 'guard'; u.stance = 'holdFire'; u.yaw = yaw + .6; }
 
+  // aamodel (2026-12-20): two mobile air defenses (the 8x8 SPAAG remodel) off the far side of the field, out of reach of the
+  // hold-fire enemy group, on a hold-fire enemy helicopter of their own (made to last); the first carries Search Radar III
+  // and SAM Launcher III so the kit is in the shots. They traverse, elevate and fire at it
+  const aa = [], aaAir = [];
+  for (const [along, side] of [[4.5, 6.5], [4, 5.2]]) spawn(me, 'air_defense', at(along, side), aa);
+  spawn(foe, 'helicopter', at(7.5, 8), aaAir);
+  for (const u of aaAir) { u.mode = 'guard'; u.stance = 'holdFire'; u.maxHp *= 30; u.hp = u.maxHp; }
+  const aaDef = ACTION_UNITS.air_defense;
+  for (const [k, u] of aa.entries()) {
+    u.mode = 'guard'; u.attack = aaAir[0]?.id ?? null; u.maxHp *= 6; u.hp = u.maxHp; u.yaw = yaw - .9;
+    if (k === 0) setMods(u, lineMods(aaDef, (aaDef.upgrades ?? []).map((l) => (l.kit & (KIT.mast | KIT.atgm)) ? 3 : 0)));
+  }
+
   // the nearest stand of forest, set alight over a few hexes
   let fire = -1, best = Infinity;
   for (let t = 0; t < N; t++) {
@@ -182,7 +195,8 @@ export function stageFeedback(game) {
       fb: { home: { id: home.id, x: home.x, z: home.z }, barracks: barracks?.id ?? -1, himars: himars.map((u) => u.id), himarsTarget: mark[0]?.id ?? -1, warthog: warthog.map((u) => u.id), jet: jet.map((u) => u.id),
         enemy: enemy.map((u) => u.id), field, fire: fc, lit: lit.length, flamers: flamers.map((u) => u.id), flameFlat, flameBump: Number.isFinite(flatBest) ? +flatBest.toFixed(3) : null, burnt: burnt.map((u) => u.id),
         technical: technical.map((u) => u.id), parked: parked.map((u) => u.id),
-        himarsTurn: himarsTurn.map((u) => u.id), foeAir: foeAir.map((u) => u.id), heli: heli.map((u) => u.id), bomber: bomber.map((u) => u.id) },
+        himarsTurn: himarsTurn.map((u) => u.id), foeAir: foeAir.map((u) => u.id), heli: heli.map((u) => u.id), bomber: bomber.map((u) => u.id),
+        aa: aa.map((u) => u.id), aaAir: aaAir.map((u) => u.id) },
     } },
   };
 }

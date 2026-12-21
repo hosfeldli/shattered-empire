@@ -17,6 +17,10 @@ namespace SE.Runtime.Rendering
         /// apart) and its bed gun mount with the gunner (origin on the bed floor at UnitRenderer.TechMount, gun along +z).
         /// Without the authored models they fall back to the scout car and the gun truck's roof mount.</summary>
         public static Mesh Technical, TechnicalMount;
+        /// <summary>aamodel (2026-12-20): the AA gun's turret (origin on its ring), twin guns (origin on the trunnion axis,
+        /// barrels along +z) and search radar antenna (origin on its pedestal); tools/blender/build_military.py air_defense_*.
+        /// Without the authored models the turret falls back to the IFV's and the guns and radar to nothing.</summary>
+        public static Mesh AirDefenseTurret, AirDefenseGuns, AirDefenseRadar;
         public static Mesh Jet;   // 2026-12-19: the fighter jet (unit jet_fighter; tools/blender/build_military.py jet_fighter)
         public static Mesh Carrier, Scout, ArmoredCar, CargoTruck, RocketTruck, AirDefense, FieldGun, Mortar, ReconDrone, StrikeDrone;
         public static Mesh Fighter, Bomber, Helicopter, Rotor, Wheel, RoadWheel, CivilianCar;
@@ -110,6 +114,7 @@ namespace SE.Runtime.Rendering
             ArmoredCarLo = ModelLibrary.Or("ArmoredCarLo", ArmoredCarLo); ArmoredCarMount = ModelLibrary.Or("ArmoredCarMount", ArmoredCarMount);
             CargoTruck = ModelLibrary.Or("CargoTruck", CargoTruck); RocketTruck = ModelLibrary.Or("RocketTruck", RocketTruck); RocketPod = ModelLibrary.Or("RocketPod", RocketPod);
             AirDefense = ModelLibrary.Or("AirDefense", AirDefense);
+            AirDefenseTurret = ModelLibrary.Or("AirDefenseTurret", IfvTurret); AirDefenseGuns = ModelLibrary.Or("AirDefenseGuns", speck); AirDefenseRadar = ModelLibrary.Or("AirDefenseRadar", speck);
             Fighter = ModelLibrary.Or("Warthog", Fighter); Bomber = ModelLibrary.Or("Bomber", Bomber);
             Helicopter = ModelLibrary.Or("Helicopter", Helicopter); Rotor = ModelLibrary.Or("Rotor", Rotor);
             Rifle = ModelLibrary.Or("Rifle", Rifle);

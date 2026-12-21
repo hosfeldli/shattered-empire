@@ -45,7 +45,12 @@ namespace SE.Runtime.Effects
         /// seconds (born in sequence with emitDelay: no timers) and scattered a little around the aim, so a volley reads as
         /// a stream reaching up into the sky; the flak event bursts it at altitude. About 3 particles a round.
         /// </summary>
-        public void AAStream(float3 muzzle, float3 target, int rounds, float span, float scale)
+        public void AAStream(float3 muzzle, float3 target, int rounds, float span, float scale) => AAStream(muzzle, target, rounds, span, scale, float3.zero);
+
+        /// <summary>aamodel (2026-12-20): <paramref name="twin"/> is the offset from the muzzle midpoint to the right-hand
+        /// barrel's tip (the mobile air defense's twin guns), so the rounds leave both barrels in turn; zero: the default
+        /// small spread about the muzzle.</summary>
+        public void AAStream(float3 muzzle, float3 target, int rounds, float span, float scale, float3 twin)
         {
             var d = target - muzzle;
             float len = math.length(d);
@@ -55,7 +60,7 @@ namespace SE.Runtime.Effects
             for (int k = 0; k < rounds; k++)
             {
                 emitDelay = k * span / rounds;
-                var from = muzzle + side * ((k % 2 == 0 ? 1f : -1f) * .022f);
+                var from = muzzle + (math.lengthsq(twin) > 0f ? twin : side * .022f) * (k % 2 == 0 ? 1f : -1f);
                 var to = target + RandDir() * len * .035f;
                 Emit(from + dir * .02f, float3.zero, .03f * scale, .06f * scale, .05f, new float3(1f, .9f, .6f), new float3(1f, .5f, .15f), .9f, true, 2f);
                 Tracer(from, to, true);
