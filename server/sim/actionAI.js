@@ -16,6 +16,7 @@ import { ADAPT, adaptStep, opening as adaptiveOpening, probeIds, pushAllowed, pu
 import { digConsolidation } from './actionAIWorks.js';
 import { AIR_WING, airPick, airWing } from './actionAIAir.js';   // R55 (2026-12-18): the air arm's budget and doctrine
 import { wantFighter } from './actionAIFighters.js';
+import { COMP, ROLES, airThreat, airTilt, announce, answers, pictureCounts, updatePicture, weights } from './actionAIComposition.js';   // aicomp (2026-12-21): the answer to the enemy's army mix
 import { huntFirst, presumeBases, teamBias } from './actionAIWaves.js';   // 2026-12-19: late-game team offensives
 
 const force = (u) => ACTION_UNITS[u.type].atk * Math.max(.25, u.hp / u.maxHp);
@@ -89,33 +90,56 @@ function failed(game, p, target) {
 
 // (R55: what the airfields and the advanced lab train is actionAIAir.airPick, a share of the army value; airChoice went)
 
-// Target ground-army composition by era (shares of the ground army). Indirect fire (mortars, SP artillery,
-// missile batteries) is kept to about a tenth: some, never a mortar carpet. Each role lists its unit types with
-// weights; the role and type furthest below target is trained next.
-const ROLES = [
-  { role: 'line', share: [.56, .32, .26], types: [['rifle_squad', 1], ['special_forces', .12, 2]] },
-  { role: 'antitank', share: [.22, .14, .12], types: [['anti_armor', 1]] },
-  { role: 'indirect', share: [.1, .1, .1], types: [['mortar_team', 1], ['sp_artillery', 1, 2], ['missile_battery', .5, 3]] },
-  { role: 'armour', share: [.12, .44, .52], types: [['armored_car', .5], ['tank', 1.6, 2], ['mech_infantry', .7, 2], ['exo_infantry', .8, 2], ['field_gun', .35, 2], ['autonomous_tank', 1, 3]] },
-];
+// The target ground-army composition by era (ROLES) lives in actionAIComposition.js with the answer to the enemy's mix.
 const ROLE_OF = Object.fromEntries(ROLES.flatMap((r) => r.types.map(([t]) => [t, r.role])));
-export function compositionPick(own, count, highest, personality, style = null) {
+/**
+ * The ground production order for a facility: the role furthest below its share first, and within it the type furthest
+ * below its weight. aicomp (2026-12-21): `mult` (actionAIComposition.weights: a multiplier per type from the enemy mix
+ * the AI has seen) moves the role shares (the mean multiplier of the role's types; every role keeps COMP.floor of its
+ * share, line infantry at least COMP.lineMin of the army) and the weights within a role; a type under COMP.drop leaves
+ * its role's list while the role has another type.
+ */
+export function compositionPick(own, count, highest, personality, style = null, mult = null) {
   const era = Math.max(0, Math.min(2, highest - 1));
   const ground = own.filter((u) => ROLE_OF[u.type]);
   const size = ground.length + 1;
   const tilt = personality?.aggression > .65 ? .06 : 0;   // aggressive AIs lean on armour
   // R20: the match style tilts the mix (a raider more armour, a turtler more guns), paid for by the line infantry
   const sa = era ? style?.armour || 0 : 0, sg = style?.artillery || 0;
-  const share = (r) => r.share[era] + (r.role === 'armour' ? tilt + sa : r.role === 'indirect' ? sg : r.role === 'line' ? -tilt - sa - sg : 0);
+  const base = (r) => r.share[era] + (r.role === 'armour' ? tilt + sa : r.role === 'indirect' ? sg : r.role === 'line' ? -tilt - sa - sg : 0);
+  const m = (t) => mult?.[t] ?? 1;
+  const avail = (r) => r.types.filter(([t, , tier]) => (tier || ACTION_UNITS[t].tier) <= highest);
+  // (when every type of a role is under COMP.drop, the role keeps its best one)
+  const kept = (r) => { const a = avail(r), keep = a.filter(([t]) => m(t) >= COMP.drop), best = Math.max(...a.map(([t]) => m(t))); return keep.length ? keep : a.filter(([t]) => m(t) >= best); };
+  const shares = new Map(), cutRoles = new Set();
+  let total = 0, moved = 0;
+  for (const r of ROLES) { total += base(r); const a = avail(r), w = a.reduce((n, [, x]) => n + x, 0); const s = base(r) * (mult && w ? a.reduce((n, [t, x]) => n + x * m(t), 0) / w : 1); shares.set(r, s); moved += s; }
+  for (const r of ROLES) {
+    let s = shares.get(r) * total / moved;
+    // (a role whose every type the mix hard-counters has no floor and no share: against massed AT squads the armour
+    // share went to a stream of cheap armoured cars, each lost at once; the answers can still ask for one of its types)
+    const cut = mult && avail(r).length && avail(r).every(([t]) => m(t) < COMP.drop);
+    if (cut) cutRoles.add(r);
+    s = cut ? 0 : Math.max(base(r) * COMP.floor, Math.min(base(r) * COMP.roleMax, s));
+    if (mult && r.role === 'line') s = Math.max(s, COMP.lineMin);
+    shares.set(r, s);
+  }
   const roleCount = (role) => ground.filter((u) => ROLE_OF[u.type] === role).length;
   return (facility, allowOver) => {
     const picks = [];
     for (const r of ROLES) {
-      const gap = share(r) * size - roleCount(r.role);
-      const types = r.types.filter(([t, , tier]) => (tier || ACTION_UNITS[t].tier) <= highest && !!ACTION_BUILDINGS[facility]?.trains?.includes(t));
-      if (!types.length || gap <= 0 && !allowOver) continue;
-      const total = types.reduce((n, [, w]) => n + w, 0), have = types.reduce((n, [t]) => n + count(t), 0) + 1;
-      const order = types.map(([t, w]) => ({ t, g: w / total * have - count(t) })).sort((a, b) => b.g - a.g).map((x) => x.t);
+      const gap = shares.get(r) * size - roleCount(r.role);
+      const types = kept(r).filter(([t]) => !!ACTION_BUILDINGS[facility]?.trains?.includes(t));
+      // (nor does a surplus fill, allowOver, train past its share into a role the mix hard-counters entirely)
+      if (!types.length || gap <= 0 && (!allowOver || cutRoles.has(r))) continue;
+      const sum = types.reduce((n, [t, w]) => n + w * m(t), 0), have = types.reduce((n, [t]) => n + count(t), 0) + 1;
+      // a type the answer leans away from (multiplier under .9) is not trained past its own share of the role, so its
+      // facility leaves the role's gap to the types that answer (the motor works stops adding tanks against massed tanks
+      // while the field guns catch up)
+      const all = kept(r), allW = all.reduce((n, [t, w]) => n + w * m(t), 0), allHave = all.reduce((n, [t]) => n + count(t), 0) + 1;
+      const over = (t, w) => m(t) < .9 && w * m(t) / allW * allHave - count(t) <= 0;
+      const order = types.filter(([t, w]) => allowOver || !over(t, w)).map(([t, w]) => ({ t, g: w * m(t) / sum * have - count(t) }))
+        .sort((a, b) => b.g - a.g).map((x) => x.t);
       picks.push({ gap, order });
     }
     return picks.sort((a, b) => b.gap - a.gap).flatMap((x) => x.order);
@@ -131,6 +155,14 @@ function buildArmy(game, civ, bases, own, observed, p) {
   // bought three AT squads at minute 2 against one buggy and lost the early infantry fights)
   const enemyArmor = ground.filter((u) => ['wheeled', 'tracked'].includes(ACTION_UNITS[u.type].move) && ACTION_UNITS[u.type].atk >= 10 && u.type !== 'scout_buggy').length;
   const enemyAir = observed.length - ground.length;
+  // aicomp (2026-12-21): the enemy mix the AI has seen (actionAIComposition: p.comp, updated in plan) and its answer to it.
+  // Not against the Blight (its creatures are not in the counter table; blightStep and the horde rules below answer them).
+  const counter = aiProfile(civ).skill.counter || 0;
+  const mult = game.horde ? null : weights(p, counter, civ.age + 1);
+  const seenAir = airThreat(p);
+  // the Heavy Weapons Works (field guns, SP guns, AA vehicles) comes before the airfield against enemy air, and when the
+  // answer to the mix leans on its guns
+  const gunsFirst = Math.max(enemyAir, p.enemyAir || 0, seenAir.all) >= 1 || (mult?.field_gun || 1) > 1.5 || (mult?.sp_artillery || 1) > 1.5;
   // 2026-12-12 (blight request): before each Blight wave the AI fortifies (walls, bunkers) like a defender
   const defensive = p.state === 'Defending' || (game.horde?.phase === 'prep' || game.horde?.phase === 'breather');
   const highest = civ.age + 1, starved = energyBound(game, civ);
@@ -145,12 +177,12 @@ function buildArmy(game, civ, bases, own, observed, p) {
     const main = s === bases[0];
     // a second Materials Processor early: materials, not energy, limit how many troops an AI can field
     // W2: enemy air seen in the last couple of minutes (p.enemyAir) brings the Heavy Weapons Works (AA vehicles) forward
-    let build = main ? ['depot', 'barracks', 'power_plant', 'motor_works', 'depot', ...(Math.max(enemyAir, p.enemyAir || 0) >= 1 ? ['heavy_weapons', 'airfield'] : ['airfield', 'heavy_weapons']), 'advanced_lab'] :
+    let build = main ? ['depot', 'barracks', 'power_plant', 'motor_works', 'depot', ...(gunsFirst ? ['heavy_weapons', 'airfield'] : ['airfield', 'heavy_weapons']), 'advanced_lab'] :
       s.kind === 'research' ? ['power_plant', 'advanced_lab', 'depot', 'missile_silo', 'airfield'] :
       // W2: the second base puts up the airfield (or, against enemy air, the AA-producing Heavy Weapons Facility) fourth,
       // so the AI fields an air arm at all (Wave 1: airfields only appeared at the seventh slot of a tier-3 base)
       bases.indexOf(s) === 1 ? ['depot', 'power_plant', s.kind === 'military' ? 'barracks' : 'motor_works',
-        ...(Math.max(enemyAir, p.enemyAir || 0) >= 1 ? ['heavy_weapons', 'airfield'] : ['airfield', 'heavy_weapons']), 'barracks', 'advanced_lab'] :
+        ...(gunsFirst ? ['heavy_weapons', 'airfield'] : ['airfield', 'heavy_weapons']), 'barracks', 'advanced_lab'] :
       ['depot', 'power_plant', s.kind === 'military' ? 'barracks' : 'motor_works', 'barracks', 'heavy_weapons', 'airfield', 'advanced_lab'];
     if (starved) build = energyList(build);
     // AI_OPERATIONS.md: the strategic programme's host base keeps its free ring sites for the lab and silo
@@ -214,29 +246,30 @@ function buildArmy(game, civ, bases, own, observed, p) {
   if (count('scout_buggy') === 0 && game.time - (p.scoutBuiltAt ?? -1e9) > 120) preferred.push('scout_buggy');
   // 2026-11-20: a small militia screen from the headquarters and outposts (their only infantry), never a militia army
   if (game.time > 480 && count('militia') < 1 + bases.length && civ.res.materials > 400) preferred.push('militia');
-  // W2: air defence answers the enemy air seen recently (p.enemyAir decays over ~2 min): one AA vehicle per two
-  // enemy aircraft (up to 6); upgraded city perimeters add AA in developBases (Warthogs cannot intercept).
-  const airSeen = Math.max(enemyAir, p.enemyAir || 0);
+  // W2: air defence answers the enemy air seen recently: one AA vehicle per two enemy aircraft (up to 6); upgraded city
+  // perimeters add AA in developBases (Warthogs cannot intercept). aicomp: the aircraft counted are the most of those in
+  // sight, the short memory (p.enemyAir) and the composition picture (actionAIComposition.airThreat)
+  const airSeen = Math.max(enemyAir, p.enemyAir || 0, seenAir.all);
   // R55: plus one per further base against a real air arm (4+ aircraft), up to 8
   if (airSeen >= 1 && count('air_defense') < Math.min(8, Math.ceil(airSeen * .5) + (airSeen >= 4 ? bases.length - 1 : 0))) preferred.push('air_defense');
-  if (wantFighter(count, highest, airSeen)) preferred.push('jet_fighter');   // 2026-12-19: fighter jets against enemy air (actionAIFighters.js)
-  // 2026-12-12 (combat): counters scale with skill.counter (Relaxed 0 keeps the plain rule). With armour facing, rifles and
-  // MGs bounce off armour, so armour must be answered by AT weapons; massed infantry by HE and autocannons; scouted
-  // defences by indirect fire.
-  const counter = aiProfile(civ).skill.counter || 0;
-  const atCap = count('anti_armor') + count('tank') + 1.5 * count('field_gun') + count('exo_infantry') + 1.5 * count('autonomous_tank');
-  if (enemyArmor * (1 + .8 * counter) > atCap) preferred.push(...(counter >= .35 && highest >= 2 ? ['anti_armor', 'field_gun', 'exo_infantry'] : ['anti_armor', 'tank']));
-  const enemyInf = ground.length - enemyArmor;
-  if (counter >= .35 && enemyInf >= 8 && enemyInf > ground.length * .6 && count('tank') + count('mech_infantry') + count('mortar_team') < enemyInf * .25 * (1 + counter))
-    preferred.push(...(highest >= 2 ? ['tank', 'mech_infantry'] : ['mortar_team']));
-  // counters pass (2026-12-20): anti-armour squads now crush every vehicle at equal cost but barely scratch infantry and are
-  // slow under shellfire, so an enemy army heavy in AT squads is answered with line infantry and HE (mortars, SP guns),
-  // not with more armour for its launchers
-  const enemyATSquads = ground.filter((u) => u.type === 'anti_armor').length;
-  if (counter >= .35 && enemyATSquads >= 4 && enemyATSquads > ground.length * .25 && count('mortar_team') + count('sp_artillery') + count('rifle_squad') * .25 < enemyATSquads * .5 * (1 + counter))
-    preferred.push(...(highest >= 2 ? ['sp_artillery', 'rifle_squad'] : ['mortar_team', 'rifle_squad']));
-  if (counter >= .5 && count('mortar_team') + count('sp_artillery') + count('missile_battery') < 2 && knownDefences(game, civ, p)?.length >= 3)
-    preferred.push(highest >= 2 ? 'sp_artillery' : 'mortar_team');
+  // 2026-12-19: fighter jets against enemy air (actionAIFighters.js); aicomp: against the helicopters and strike aircraft
+  // of the picture (drones count half)
+  if (wantFighter(count, highest, Math.max(enemyAir, p.enemyAir || 0, seenAir.jets))) preferred.push('jet_fighter');
+  // aicomp (2026-12-21): the answer to the enemy's army mix (actionAIComposition.answers, from the counter table) replaces
+  // the hand-written counters (armour -> AT, massed infantry -> armour and mortars, AT squads -> rifles and HE, defences ->
+  // artillery): for each threat class with a real share of what the AI has seen, while the value of its own units that
+  // beat it is short of the value seen, the best answers it can train go to the front of the list.
+  const trainable = new Set();
+  for (const s of bases) for (const b of facilitiesAt(game, s)) if (b.done) for (const t of ACTION_BUILDINGS[b.type].trains || []) if (ACTION_UNITS[t].tier <= highest) trainable.add(t);
+  const answer = mult ? answers(p, counter, own, (t) => trainable.has(t)) : [];
+  for (const a of answer.slice(0, 2)) preferred.push(...a.types);
+  announce(game, civ, p, answer.find((a) => a.threat !== 'defences') || answer[0], (text) => note(game, p, text));
+  // before the AI has seen enough to have a picture (or against the Blight), the plain rule: armour in sight is met with
+  // anti-tank weapons
+  if (!mult) {
+    const atCap = count('anti_armor') + count('tank') + 1.5 * count('field_gun') + count('exo_infantry') + 1.5 * count('autonomous_tank');
+    if (enemyArmor * (1 + .8 * counter) > atCap) preferred.push('anti_armor', 'tank');
+  }
   // round 2 (blight-sim): against the Blight the answer to swarms is area fire and armour, every wave, not only while a swarm
   // is in sight at planning time (the AI fielded rifle squads alone and banked its energy): from Tier II an SP gun per eight
   // units and carriers and tanks for a fifth of the army (tier I mortars were tried: they cost the screen, blight-sim A/B)
@@ -247,27 +280,40 @@ function buildArmy(game, civ, bases, own, observed, p) {
     // Flamethrowers line (bought by actionAIUpgrades against the Blight), so rifle squads hold a quarter of the army
     if (count('rifle_squad') < own.length / 4) preferred.push('rifle_squad');
   }
-  // R55: air is bought to a share of the army's value from Tier II (actionAIAir.airPick); drones from the advanced lab
-  const enemyAA = observed.filter((u) => u.type === 'air_defense').length;
-  const airNext = { airfield: airPick(own, count, highest, 'airfield', enemyAA), advanced_lab: airPick(own, count, highest, 'advanced_lab', enemyAA, game.time - (p.reconAt ?? -1e9) > AIR_WING.recon) };
-  const pick = compositionPick(own, count, highest, civ.personality, styleOf(civ));
-  // round 3 (armoured cars traded at 0.56x their value): Standard+ stops buying armoured cars, the anti-infantry raider,
-  // once a fifth of the enemy ground force it sees is anti-tank (AT squads, tanks, field guns, IFVs)
-  const enemyAT = ground.filter((u) => ['anti_armor', 'tank', 'field_gun', 'exo_infantry', 'autonomous_tank'].includes(u.type)).length;
-  const noCars = counter >= .35 && enemyAT >= 3 && enemyAT > ground.length * .2;
-  const comp = noCars ? (facility, allowOver) => pick(facility, allowOver).filter((t) => t !== 'armored_car') : pick;
+  // R55: air is bought to a share of the army's value from Tier II (actionAIAir.airPick); drones from the advanced lab.
+  // aicomp: the enemy AA counted is the most of that in sight and in the picture, and the airframe mix and the air share
+  // lean with the answer to the enemy mix (fewer helicopters against massed AA and autocannons, more against armour)
+  const enemyAA = Math.max(observed.filter((u) => u.type === 'air_defense').length, Math.round(pictureCounts(p).air_defense || 0));
+  const airLean = airTilt(mult, highest);
+  let airNext = { airfield: airPick(own, count, highest, 'airfield', enemyAA, true, mult, airLean),
+    advanced_lab: airPick(own, count, highest, 'advanced_lab', enemyAA, game.time - (p.reconAt ?? -1e9) > AIR_WING.recon, mult, airLean) };
+  // (round 3's "no armoured cars against an AT-heavy army" is now the composition answer: a type the enemy mix
+  // hard-counters drops out of its role, COMP.drop)
+  let comp = compositionPick(own, count, highest, civ.personality, styleOf(civ), mult);
+  // aicomp probe hook (tools/ai-comp-probe.mjs; never set in play): a scripted side that trains only p.script.only (in
+  // order of preference; rifle squads until one is unlocked), to test the answer against a mono composition
+  if (p.script?.only) {
+    const only = p.script.only, unlocked = only.some((t) => trainable.has(t));
+    preferred.length = 0;
+    comp = (facility) => {
+      const o = only.filter((t) => ACTION_UNITS[t].tier <= highest && !!ACTION_BUILDINGS[facility]?.trains?.includes(t));
+      return o.length ? o : facility === 'barracks' && !unlocked ? ['rifle_squad'] : [];
+    };
+    airNext = { airfield: only.find((t) => ACTION_UNITS[t].air && ACTION_UNITS[t].tier <= highest && ACTION_BUILDINGS.airfield.trains.includes(t)) || null, advanced_lab: null };
+  }
   // 2026-12-19 (technical): the headquarters' raider, bought early for raids and harassment (the Adaptive AI's probes and
   // raid forces take fast vehicles first). A Raider-style AI (STYLES.raider) fields two from minute 1.5 and one more per
   // base after minute 10; Combined arms one from minute 4; a Turtler none. A lost one is replaced after 40 s.
   const raidStyle = styleOf(civ).raid || 0;
   const technicals = raidStyle > 0 ? (game.time < 90 ? 0 : game.time < 600 ? 2 : Math.min(5, 2 + bases.length)) : raidStyle === 0 && game.time > 240 ? 1 : 0;
-  if (count('technical') < technicals && game.time - (p.technicalAt ?? -1e9) > 40) preferred.push('technical');
+  if (count('technical') < technicals && game.time - (p.technicalAt ?? -1e9) > 40 && !p.script) preferred.push('technical');
   // W1: production is paid progressively as it is built, so what is already queued is a commitment against the
   // stockpile: the AI queues only what the stock left after those commitments can sustain, keeps at most two items
   // per facility, and gives urgent answers (air defence, anti-armour) high priority and scouts low priority.
   const owed = productionCommitment(game, civ), stock = { materials: civ.res.materials - owed.materials, energy: civ.res.energy - owed.energy };
-  const fillSurplus = !!nukeReserve;   // every AI keeps producing while it banks
-  const urgent = new Set(preferred.filter((key) => key === 'air_defense' || key === 'anti_armor' || key === 'tank'));
+  const fillSurplus = !!nukeReserve && !p.script;   // every AI keeps producing while it banks (not the probe's scripted side)
+  // aicomp: an answer well short of the threat (half or more) is urgent too
+  const urgent = new Set([...preferred.filter((key) => key === 'air_defense' || key === 'anti_armor' || key === 'tank'), ...answer.filter((a) => a.short >= .5).flatMap((a) => a.types)]);
   // 2026-11-20: the headquarters (militia, scout buggies) and outposts train too (BASE_MENU_REWORK.md §2)
   // 0.8.1 (difficulty separation: Relaxed out-produced Standard): Relaxed keeps one item queued per facility, so its
   // facilities idle between plans and it builds up more slowly (a readable, forgiving handicap; no hidden numbers)
@@ -924,6 +970,9 @@ function plan(game, civ) {
   // production; the strongest enemy force seen recently (half-life ~3.5 min) is what field superiority is judged against.
   p.enemyAir = Math.max(enemy.filter((u) => ACTION_UNITS[u.type].air).length, (p.enemyAir || 0) * .985);
   Object.defineProperty(p, 'observed', { value: enemy, writable: true, configurable: true, enumerable: false });   // not saved
+  // aicomp (2026-12-21): the picture of each enemy's army mix (seen units, remembered with decay, and scouted defences),
+  // read by production, the air arm and the upgrades (actionAIComposition.js); it works every COMP.every s
+  if (!game.horde) updatePicture(game, p, enemy, knownDefences(game, civ, p), aiProfile(civ).skill.counter || 0);
   p.enemyPeak = Math.max(sumForce(enemy), (p.enemyPeak || 0) * .99);
   p.checked ??= {};
   for (const s of game.sites) if (s.slots && civ.visible[s.tile]) p.checked[s.id] = game.time;
