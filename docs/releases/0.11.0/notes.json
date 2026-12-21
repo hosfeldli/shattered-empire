@@ -43,7 +43,10 @@
      "items": [
       "The mobile air defense is now a detailed 8x8 anti-aircraft gun: an armoured hull, a turret with twin 35 mm cannons and ammo feeds, a tracking radar on the front, a spinning search radar on top, plus smoke launchers, hatches, stowage and team-colour panels.",
       "The air defense's turret now turns toward its target and its twin guns elevate toward the aircraft it is shooting at, recoil with each burst, and rest raised when idle; tracers and muzzle flashes now leave both barrel tips.",
-      "The air defense's Search Radar upgrade now raises a mast with a spinning antenna, and the SAM upgrade mounts missile canisters on the turret sides that turn with it."
+      "The air defense's Search Radar upgrade now raises a mast with a spinning antenna, and the SAM upgrade mounts missile canisters on the turret sides that turn with it.",
+      "The Blight has a new sound: a heaving mass of chitinous bodies. From afar a dense tide is a rolling roar of skittering legs over a low churn; up close you hear single clicks, scrabbles and rasping shells, with chitters and shrieks rising from the mass.",
+      "Blight creatures now crack like shells when hit or killed instead of the old wet squelch.",
+      "The Worm has heavier sounds of its own: a grinding heave when it leaps, a crushing dive into the ground and a cracking eruption when it bursts out."
      ]
     }
    ]
@@ -56,7 +59,9 @@
      "type": "bullets",
      "items": [
       "Tanks and wheeled vehicles no longer get stranded at a bridge end or on the deck after stepping aside in a crowd. They step back onto the road and cross.",
-      "Wheeled vehicles no longer try a three-point turn on a bridge deck, which used to block the column behind them."
+      "Wheeled vehicles no longer try a three-point turn on a bridge deck, which used to block the column behind them.",
+      "The Blight's swarm no longer keeps playing after a Blight match: its sound now stops when a match ends, when you leave it and when a new one starts, so the menu and your next normal match are quiet.",
+      "Leaving any match now silences its leftover battle, fire, engine and storm sounds at once instead of letting them fade over the menu."
      ]
     }
    ]
