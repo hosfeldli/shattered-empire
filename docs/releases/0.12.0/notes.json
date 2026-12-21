@@ -21,7 +21,9 @@
       "The AI now reads your army and answers it: it remembers what it has scouted and builds what beats it. Anti-tank teams and field guns against tanks; rifles, mortars and artillery against anti-tank squads; AA and autocannons against helicopters.",
       "It also stops feeding you what you counter: fewer tanks and no armoured cars into massed anti-tank squads, fewer helicopters into heavy air defence. It always keeps a mixed army and infantry to take ground.",
       "The AI needs time to notice a change: switch your composition and you get a window of a minute or two before it adapts. An AI that is losing adapts faster.",
-      "When the AI changes its production because of your army, you get a short notice (\"… has scouted your armour and is answering with …\"), at most every few minutes."
+      "When the AI changes its production because of your army, you get a short notice (\"… has scouted your armour and is answering with …\"), at most every few minutes.",
+      "Fixed AI armies on island maps (Stepping Stones, Twin Continents, Saltmarsh Estuary) massing on their own shore and standing idle for many minutes. Late assaults now advance along the real land route across causeways and bridges.",
+      "AI reinforcement waves and factory rally points now gather on reachable open ground along the route instead of the shore nearest a point at sea, so they no longer park on bridge exits and block the crossing."
      ]
     }
    ]
