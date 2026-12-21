@@ -20,7 +20,16 @@
       "Claimunseen lane report: unseen claims and bridge pathing",
       "Bridge pathing: vehicles no longer strand in lane pockets at bridges; no BACK on a deck",
       "Capture orders on never-seen sites are accepted as move-and-claim",
-      "You can now send troops to claim a town, city or outpost you have never scouted. Right-click it on the map or the minimap. They march there and take it if it is free, or fight for it if someone holds it. The order tells you nothing about who is there."
+      "You can now send troops to claim a town, city or outpost you have never scouted. Right-click it on the map or the minimap. They march there and take it if it is free, or fight for it if someone holds it. The order tells you nothing about who is there.",
+      "Counters are much sharper: the right unit for the job now clearly wins at equal cost and the wrong one clearly loses. Hover any unit to see what it is strong and weak against; the Field Guide has a new Counters page.",
+      "Anti-armour squads still destroy every vehicle, tanks included, but they are slower and their rockets barely hurt troops. Rifles, militia, special forces, mortars and artillery now beat them.",
+      "Mortars and artillery now shred infantry in the open, anti-armour squads included, but stay weak against vehicles that reach them, special forces and aircraft.",
+      "Tanks crush infantry and light vehicles but lose to anti-armour squads, field guns, helicopters, Warthogs and one-way drones. Rifles and machine guns now do nothing to a tank.",
+      "IFVs and carriers shred infantry, light vehicles and helicopters with their autocannons, but lose to tanks, anti-armour squads and field guns.",
+      "Air defence and autocannons now bring helicopters down quickly; rifles can no longer shoot them out of the sky. Air defence vehicles are weaker against ground troops.",
+      "Helicopters hunt tanks and vehicles, not infantry: their rockets do little to troops on foot.",
+      "One-way drones are now a real anti-tank weapon: a flight dives through a tank's thin roof. They still fall to air defence and do little to infantry and light vehicles.",
+      "The AI now answers an army of anti-armour squads with mortars, artillery and rifles instead of feeding it more armour."
      ]
     }
    ]
