@@ -122,6 +122,25 @@ The source is a pitched log-drum design, not a field recording of a nuclear expl
 `amb_fire` uses a filtered 20-second excerpt, with short joining fades and mono conversion.
 Playback follows visible burning wrecks and buildings, subject to a bounded local mix.
 
+## The Blight's swarm — CC0 1.0 (blightaudio, 2026-12-20)
+
+The `blight_*` clips in `Recorded/` are built by `node tools/blight-swarm-audio.mjs <download-dir> <ffmpeg>` from four
+freesound.org recordings, each released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) (licence
+checked on each sound's page; the HQ previews were used, SHA-256 checksums in `Recorded/blight-edits.json`):
+
+| Source | Author | Link |
+|---|---|---|
+| crab walking | stuniverso | [freesound 761559](https://freesound.org/people/stuniverso/sounds/761559/) |
+| BS _Swarm of roaches.wav | szczur_banshee | [freesound 380769](https://freesound.org/people/szczur_banshee/sounds/380769/) |
+| bug legs tapping | c64cosmin | [freesound 828623](https://freesound.org/people/c64cosmin/sounds/828623/) |
+| Claws on smooth rock.wav | magzlurban | [freesound 506687](https://freesound.org/people/magzlurban/sounds/506687/) |
+
+Only short dry transients are taken from them (clicks and taps that fall 12 dB within 22 ms, with their energy above
+1.6 kHz: no wet or sliding sounds), then scattered, pitched and layered with synthesized chitin clicks, carapace rasps and
+a low rumble. Outputs: `blight_swarm_far` / `blight_swarm_near` (seamless mono loops, streamed), `blight_chitter_0..3`,
+`blight_crunch_0..3` and `blight_worm_leap|dive|erupt_0..1`. The importer does not normalize these clips; their levels
+are set by the script (loops -20 and -25.5 LUFS integrated, one-shots peak-limited) and the playback gains in code.
+
 `mg_burst_01/02` layer the already credited Free Firearm Sound Library recordings into short,
 three-discharge bursts, filtered, faded and limited. Authoritative firing events trigger the bursts.
 

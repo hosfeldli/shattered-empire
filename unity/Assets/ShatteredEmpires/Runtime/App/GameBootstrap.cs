@@ -147,6 +147,7 @@ namespace SE.Runtime.App
             opts = LaunchOptions.FromCommandLine();
             PrepareReleaseShots();   // GameBootstrap.ReleaseShots.cs (-release-shots)
             PrepareFeedbackShots();   // GameBootstrap.FeedbackShots.cs (-fb-shots, perf lane 2026-12-19)
+            PrepareAudioProbe();      // GameBootstrap.AudioProbe.cs (-audio-probe, blightaudio 2026-12-20)
             PerfFlags.Parse(opts.Get("perf-legacy"));
             PerfFlags.ParseOff(opts.Get("perf-off"));   // 2026-12-19: feature switches for bisecting frame cost
             // Review/benchmark launches can explicitly choose a small window. Ordinary
@@ -260,6 +261,7 @@ namespace SE.Runtime.App
             if (mode == "stress") StartStress();
             else if (mode != "") StartMatch(mode, opts.Get("match"));
             else ShowMenu("");
+            if (opts.Has("audio-probe")) StartCoroutine(AudioProbe());
             // a Steam invite accepted, "Join Game" in the friends list, or +connect_lobby: join that match
             SocialPlatform.Current.JoinRequested += code =>
             {
@@ -331,6 +333,7 @@ namespace SE.Runtime.App
         // ------------------------------------------------------------------ menu with a living world behind it
         void ShowMenu(string status, bool rootPage = true)
         {
+            EndMatchAudio();   // the last match's sound stops here (GameBootstrap.Horde.cs; blightaudio 2026-12-20)
             audioDirector?.MenuScore(true);
             // back from a match or a lobby: leave the Steam lobby too (never on the first menu, where an
             // accepted invite may be joining one right now)
@@ -359,6 +362,7 @@ namespace SE.Runtime.App
         public void StartMatch(string mode, string match)
         {
             if (string.IsNullOrEmpty(mode)) { ShowMenu(""); return; }
+            EndMatchAudio();   // a new match starts from silence, whatever the last one was (GameBootstrap.Horde.cs)
             audioDirector?.MenuScore(false);
             serverUrl = LaunchOptions.ResolveServer(serverUrl, opts.Has("server") || Application.isEditor || Debug.isDebugBuild);
             if (!opts.Has("review"))
