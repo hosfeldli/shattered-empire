@@ -17,7 +17,11 @@
     {
      "type": "bullets",
      "items": [
-      "Flares now fire the moment a guided missile (fighter jet or SAM) is launched at the aircraft, instead of when it arrives. Same charges and cooldowns; flak and gun hits are still decoyed on the hit."
+      "Flares now fire the moment a guided missile (fighter jet or SAM) is launched at the aircraft, instead of when it arrives. Same charges and cooldowns; flak and gun hits are still decoyed on the hit.",
+      "The AI now reads your army and answers it: it remembers what it has scouted and builds what beats it. Anti-tank teams and field guns against tanks; rifles, mortars and artillery against anti-tank squads; AA and autocannons against helicopters.",
+      "It also stops feeding you what you counter: fewer tanks and no armoured cars into massed anti-tank squads, fewer helicopters into heavy air defence. It always keeps a mixed army and infantry to take ground.",
+      "The AI needs time to notice a change: switch your composition and you get a window of a minute or two before it adapts. An AI that is losing adapts faster.",
+      "When the AI changes its production because of your army, you get a short notice (\"… has scouted your armour and is answering with …\"), at most every few minutes."
      ]
     }
    ]
@@ -31,18 +35,6 @@
      "items": [
       "Decoy flares are now clearly visible: a fan of bright burning magnesium stars ejected behind the aircraft, falling slowly with lingering smoke trails, a flash and a pop. They stay readable when zoomed out.",
       "When a fighter jet or SAM fires a missile at an aircraft with Flares, you now see the flares go out as the missile launches and the missile swerve away onto them and burst harmlessly behind the aircraft."
-     ]
-    }
-   ]
-  },
-  {
-   "heading": "Sources to write from (delete this section)",
-   "category": "other",
-   "blocks": [
-    {
-     "type": "bullets",
-     "items": [
-      "docs/feedback/2026-12-18/progress/flares.md"
      ]
     }
    ]
