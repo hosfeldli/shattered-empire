@@ -1,0 +1,55 @@
+{
+ "schema": 1,
+ "version": "0.11.0",
+ "date": "2026-12-21",
+ "draft": true,
+ "title": "Shattered Empires 0.11.0",
+ "summary": "TODO: two or three plain sentences on what changed for players.",
+ "since": {
+  "version": "0.10.0",
+  "commit": "7353abf"
+ },
+ "sections": [
+  {
+   "heading": "Highlights",
+   "category": "gameplay",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Claimunseen lane report: unseen claims and bridge pathing",
+      "Bridge pathing: vehicles no longer strand in lane pockets at bridges; no BACK on a deck",
+      "Capture orders on never-seen sites are accepted as move-and-claim",
+      "You can now send troops to claim a town, city or outpost you have never scouted. Right-click it on the map or the minimap. They march there and take it if it is free, or fight for it if someone holds it. The order tells you nothing about who is there."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Fixes",
+   "category": "fixes",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Tanks and wheeled vehicles no longer get stranded at a bridge end or on the deck after stepping aside in a crowd. They step back onto the road and cross.",
+      "Wheeled vehicles no longer try a three-point turn on a bridge deck, which used to block the column behind them."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Sources to write from (delete this section)",
+   "category": "other",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "docs/feedback/2026-12-18/progress/claimunseen.md"
+     ]
+    }
+   ]
+  }
+ ],
+ "fixes": []
+}
