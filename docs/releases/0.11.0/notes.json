@@ -2,9 +2,8 @@
  "schema": 1,
  "version": "0.11.0",
  "date": "2026-12-21",
- "draft": true,
  "title": "Shattered Empires 0.11.0",
- "summary": "TODO: two or three plain sentences on what changed for players.",
+ "summary": "Counters are much sharper: every unit now has clear strengths and weaknesses, anti-armour squads finally have answers, and hovering a unit shows what it beats. You can send troops to claim towns you have never scouted, vehicles cross bridges cleanly, the air defense vehicle is rebuilt, and the Blight has a new sound that no longer follows you into your next match.",
  "since": {
   "version": "0.10.0",
   "commit": "7353abf"
@@ -17,9 +16,6 @@
     {
      "type": "bullets",
      "items": [
-      "Claimunseen lane report: unseen claims and bridge pathing",
-      "Bridge pathing: vehicles no longer strand in lane pockets at bridges; no BACK on a deck",
-      "Capture orders on never-seen sites are accepted as move-and-claim",
       "You can now send troops to claim a town, city or outpost you have never scouted. Right-click it on the map or the minimap. They march there and take it if it is free, or fight for it if someone holds it. The order tells you nothing about who is there.",
       "Counters are much sharper: the right unit for the job now clearly wins at equal cost and the wrong one clearly loses. Hover any unit to see what it is strong and weak against; the Field Guide has a new Counters page.",
       "Anti-armour squads still destroy every vehicle, tanks included, but they are slower and their rockets barely hurt troops. Rifles, militia, special forces, mortars and artillery now beat them.",
@@ -70,18 +66,6 @@
       "Wheeled vehicles no longer try a three-point turn on a bridge deck, which used to block the column behind them.",
       "The Blight's swarm no longer keeps playing after a Blight match: its sound now stops when a match ends, when you leave it and when a new one starts, so the menu and your next normal match are quiet.",
       "Leaving any match now silences its leftover battle, fire, engine and storm sounds at once instead of letting them fade over the menu."
-     ]
-    }
-   ]
-  },
-  {
-   "heading": "Sources to write from (delete this section)",
-   "category": "other",
-   "blocks": [
-    {
-     "type": "bullets",
-     "items": [
-      "docs/feedback/2026-12-18/progress/claimunseen.md"
      ]
     }
    ]
