@@ -363,7 +363,14 @@ Object.assign(ACTION_UNITS.armored_car, { cost: { materials: 110, energy: 25 } }
 //     atk 25 -> 30 (the launcher hits armour harder, while its rounds barely touch infantry: atgun vsInf .3, was .58).
 //     A set-up time (.4-.8 s, no shot on the move) was tried: bounding overwatch packs the team up every few seconds and it
 //     lost to MBTs 10/12 at equal cost, so the weakness is speed and soft targets instead.
-const COUNTERS = { helicopter: { groundFireVulnerable: 2 }, anti_armor: { speed: +(ACTION_UNITS.anti_armor.speed * .75).toFixed(2), atk: 30 } };
+//   round 2 (2026-12-21, coordinator: AT beat MBTs 88% but kept only ~20% of its value): AT reach against vehicles 3.35 -> 3.85
+//     (def.armourReach .5, actionCombat.attackRange; 3.35 against infantry and structures, under the perimeter turret's 3.4), outreaching
+//     the MBT's gun (3.49) so the team gets the first shots (MBT duel now 100%, keeping ~33%); howitzer vsInf 1.4 -> 1.6
+//     (weapons.js) so SP guns still beat the longer-reaching teams (75%).
+//   autonomous_tank vision 7.2 -> 4.5: an unmanned hull sees poorly on its own and needs spotters to use its 4.95 reach;
+//     with the railgun's over-penetration of light hulls (weapons.js railgun.vsLight .45) field guns now beat it (0 -> 100%).
+const COUNTERS = { helicopter: { groundFireVulnerable: 2 }, anti_armor: { speed: +(ACTION_UNITS.anti_armor.speed * .75).toFixed(2), atk: 30, armourReach: .5 },
+  autonomous_tank: { vision: 4.5 } };
 for (const [key, patch] of Object.entries(COUNTERS)) Object.assign(ACTION_UNITS[key], patch);
 
 // R49 (2026-12-18, docs/balance/UPGRADES.md): four upgrade lines per unit, three levels each, bought per building

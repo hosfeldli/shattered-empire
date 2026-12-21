@@ -26,7 +26,7 @@ const MATCHUPS = [
   ['exo_infantry', 'mech_infantry', 'front', 'A'], ['exo_infantry', 'tank', 'front', 'B?'], ['field_gun', 'tank', 'front', 'A?'], ['field_gun', 'tank', 'hold', 'A'],
   ['armored_car', 'rifle_squad', 'front', 'A'], ['anti_armor', 'armored_car', 'front', 'A'], ['mortar_team', 'rifle_squad', 'front', 'B?'], ['mortar_team', 'rifle_squad', 'hold', '?'],
   ['special_forces', 'rifle_squad', 'front', 'A'], ['autonomous_tank', 'tank', 'front', 'even'], ['mech_infantry', 'rifle_squad', 'front', 'A'],
-  ['rifle_squad', 'anti_armor', 'front', 'A'], ['tank', 'anti_armor', 'front', 'B'], ['sp_artillery', 'rifle_squad', 'front', '?'],
+  ['field_gun', 'autonomous_tank', 'hold', 'A'], ['rifle_squad', 'anti_armor', 'front', 'A'], ['tank', 'anti_armor', 'front', 'B'], ['sp_artillery', 'rifle_squad', 'front', '?'],
 ];
 const only = flags.only ? String(flags.only).split(',') : null;
 

@@ -39,7 +39,10 @@ function attackRange(game, actor, def, target) {
   const enemy = unitOf(target);
   const elevated = !enemy?.air && game.world.elev[actor.tile] - game.world.elev[target.tile] > .09;
   // era-upgraded defenses reach further (B: building levels); marksmen fire their own shots (actionUpgrades)
-  return def.range + rangeBonus(actor) + structureRange(actor) + garrisonRange(actor) + (actor.abilityUntil > game.time && def.ability === 'intercept' && enemy?.air ? 1.6 : 0) + (elevated ? .35 : 0);
+  // counters pass round 2 (2026-12-21): def.armourReach, extra reach against ground vehicles only (the AT squad's launchers
+  // outrange a tank's gun, while its reach against infantry and structures stays below the perimeter turret's)
+  const vsVehicle = def.armourReach && (enemy?.move === 'tracked' || enemy?.move === 'wheeled') ? def.armourReach : 0;
+  return def.range + vsVehicle + rangeBonus(actor) + structureRange(actor) + garrisonRange(actor) + (actor.abilityUntil > game.time && def.ability === 'intercept' && enemy?.air ? 1.6 : 0) + (elevated ? .35 : 0);
 }
 
 function hitChance(game, shooter, profile, target, range) {
@@ -738,7 +741,7 @@ const focusBy = new Float64Array(256);
 function acquire(game, actor, def, near) {
   const civ = game.civs[actor.owner];
   const focus = actor.owner >= 0 && actor.owner < 256 ? focusBy[actor.owner] : 0;
-  const range = def.range + rangeBonus(actor) + structureRange(actor) + garrisonRange(actor) + (def.ability === 'intercept' && actor.abilityUntil > game.time ? 1.7 : .45);
+  const range = def.range + (def.armourReach || 0) + rangeBonus(actor) + structureRange(actor) + garrisonRange(actor) + (def.ability === 'intercept' && actor.abilityUntil > game.time ? 1.7 : .45);
   let best = null, score = Infinity, bestRank = Infinity;
   const profile = WEAPONS[def.weapon];
   // Pass 7 (perf): only the other sides' entries are read (TargetIndex.hostileQuery), each with its rank in the order the

@@ -224,3 +224,14 @@ many seeds, in parallel (indirect fire and field guns hold their ground).
 - Key cells (row win %, equal value): AT vs MBT 50 -> 88; mortar vs AT 33 -> 100; SP gun vs AT 17 -> 88; mortar vs rifles
   0 -> 100; AA vs helicopter 17 -> 100; IFV vs helicopter 0 -> 88; one-way drones vs MBT 8 -> 81; militia vs IFV 83 -> 0;
   rifles vs helicopter 100 -> 0.
+
+## 2026-12-21 — Counters pass, round 2
+Coordinator follow-up on the round-1 open issues (docs/feedback/2026-12-18/progress/counters.md "Round 2").
+- Autonomous tank: vision 7.2 -> 4.5 (needs spotters for its 4.95 reach); railgun vsLight .45 (the slug over-penetrates
+  field guns and other wheeled hulls). Field guns vs autonomous tank 13 -> 100%; it now loses to AT squads, field guns,
+  helicopters, Warthogs, bombers and (56%) one-way drones.
+- AT squad: new def.armourReach .5 (actionCombat.attackRange / acquire): 3.85 against vehicles, 3.35 against infantry and
+  structures (under the perimeter turret's 3.4). AT vs MBT 88% keeping 20% -> 100% keeping 33%.
+- Howitzer vsInf 1.4 -> 1.6 so SP guns still beat AT squads (75%).
+- Infantry against aircraft: no infantry unit or upgrade engages aircraft (grenades and launchers are ground-only; the SAM
+  line belongs to the AA vehicle). Special forces' assault rifles are the only foot answer to a helicopter (75% in duels).
