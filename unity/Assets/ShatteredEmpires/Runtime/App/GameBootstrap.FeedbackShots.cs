@@ -63,7 +63,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbmire") return false;
+            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbclaim") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -104,7 +104,9 @@ namespace SE.Runtime.App
             string only = "," + opts.Get("fb-only", "").Replace(" ", "") + ",";
             // the 'fbmire' staging (-battle fbmire -objective horde) runs the mire* groups, the 'fbshots' staging the others
             bool mireRun = battleKey == "fbmire";
-            bool Want(string group) => group.StartsWith("mire") == mireRun && (only == ",," || only.Contains("," + group + ","));
+            // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
+            string RunOf(string group) => group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : "fbshots";
+            bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
             rts.FollowTarget = null;
@@ -495,6 +497,40 @@ namespace SE.Runtime.App
                     AimAt(at, .2f, 5f, yawOut + 150f, 34f); yield return Settle(2f); yield return Shot("mire_hive_1");
                     rts.PitchOverride = -1f;
                 }
+            }
+
+            // C. claimunseen (2026-12-20, 'fbclaim' staging, server devFeedbackScenario.js stageClaim): two rifle squads
+            // right-click a site you have never seen (the map shows it as its match-start record), exactly as the player
+            // does (Commander.DevRightClick -> ActionContextOrder). The log line FB-SHOTS claim order gives the order's kind
+            // and the server's answer; then the squads are followed until the site is yours (or 150 s pass).
+            if (Want("claim"))
+            {
+                int[] claim = Ids("claim");
+                int claimId = fbStage?["claimSite"]?.Type == JTokenType.Integer ? (int)fbStage["claimSite"] : -1;
+                float waitSite = Time.realtimeSinceStartup + 10f;
+                while (claimId > 0 && !session.Objectives.ContainsKey(claimId) && Time.realtimeSinceStartup < waitSite) yield return null;
+                if (claim.Length == 0 || claimId < 0 || !session.Objectives.TryGetValue(claimId, out var site)) Debug.Log("FB-SHOTS claim: nothing staged");
+                else
+                {
+                    var at = new Vector3(site.X, 0, site.Z);
+                    Debug.Log($"FB-SHOTS claim site {site.Id} '{site.Name}' memory={site.Memory} owner={site.Owner} hq={site.Headquarters} seen={session.World.IsSeen(site.Tile)}");
+                    Cam(at, 9f, 20f, 50f); yield return Settle(2f);
+                    yield return WindowShot("claim_0_unseen");
+                    Cam(at, 9f, 20f, 50f); yield return Wait(.3f);
+                    var order = commander.DevRightClick(claim, at);
+                    float t0 = Time.realtimeSinceStartup;
+                    while (order != null && order.State == "pending" && Time.realtimeSinceStartup - t0 < 10f) yield return null;
+                    Debug.Log($"FB-SHOTS claim order kind={order?.Kind ?? "none"} state={order?.State ?? "none"} reason={order?.Reason ?? ""}");
+                    yield return Wait(.5f);
+                    yield return WindowShot("claim_1_ordered");
+                    float deadline = Time.realtimeSinceStartup + 150f;
+                    bool mine = false;
+                    while (Time.realtimeSinceStartup < deadline && !(mine = session.Objectives.TryGetValue(claimId, out var now) && now.Owner == session.CivId)) yield return Wait(1f);
+                    Debug.Log($"FB-SHOTS claim captured={mine} after {Time.realtimeSinceStartup - t0:0} s");
+                    Cam(at, 6f, 20f, 45f); yield return Settle(2f);
+                    yield return WindowShot("claim_2_" + (mine ? "captured" : "timeout"));
+                }
+                rts.PitchOverride = -1f;
             }
 
             // 1. the barracks' 4x4 upgrade grid on a base you own

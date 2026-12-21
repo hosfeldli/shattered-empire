@@ -106,6 +106,19 @@ namespace SE.Runtime.Session
             int tile = g.TileAt(x, z);
             if (tile < 0) return;
             var point = new Vector3(x, session.World.GroundHeight(x, z), z);
+            // 0.10.1: a right-click inside a claimable site's zone on the minimap is a capture order, as in the world view.
+            // Every site the map shows qualifies, seen or not: the server takes it as a move-and-claim (actionGame 'capture').
+            if (session.ActionRts && MinimapSite(x, z, out var site))
+            {
+                var claim = new JObject { ["c"] = "capture", ["units"] = new JArray(units.Selected.ToArray()), ["site"] = site.Id, ["queue"] = queue };
+                var sitePoint = new Vector3(site.X, session.World.GroundHeight(site.X, site.Z), site.Z);
+                var claimOrder = new Order { MapPoint = sitePoint, Time = Time.unscaledTime, Kind = "capture" };
+                Orders.Add(claimOrder);
+                NoteIssued("capture", sitePoint);
+                UI.Hud.NoteOrder(units.Selected, sitePoint, "capture", claimOrder.Time);
+                claimOrder.Rid = session.Net.Command(claim, r => { Resolve(claimOrder, r); if (r.Error == null) ActionMoveOrders++; });
+                return;
+            }
             var cmd = new JObject { ["c"] = "move", ["units"] = new JArray(units.Selected.ToArray()), ["tile"] = tile };
             if (session.ActionRts) { cmd["point"] = Point(point); cmd["queue"] = queue; }
             DenseForestHint(tile, Time.unscaledTime);
@@ -114,6 +127,39 @@ namespace SE.Runtime.Session
             NoteIssued("move", point);
             UI.Hud.NoteOrder(units.Selected, point, "move", order.Time);
             order.Rid = session.Net.Command(cmd, r => { Resolve(order, r); if (r.Error == null) ActionMoveOrders++; });
+        }
+
+        /// <summary>
+        /// Capture runs only (-fb-shots 'claim', GameBootstrap.FeedbackShots.cs): select these units and right-click the
+        /// map point at its screen position, as the player would (<see cref="ActionContextOrder"/>). Returns the order it
+        /// issued (its State turns "accepted" or "refused" on the server's answer), or null.
+        /// </summary>
+        public Order DevRightClick(IEnumerable<int> ids, Vector3 point)
+        {
+            units.Selected.Clear();
+            foreach (int id in ids) units.Selected.Add(id);
+            SelectionChanged?.Invoke();
+            point.y = session.World.GroundHeight(point.x, point.z);
+            var screen = cam.ToScreen(new Vector3(session.World.Grid.NearX(point.x, cam.Focus.x), point.y, point.z));
+            int before = Orders.Count;
+            ActionContextOrder(new Vector2(screen.x, screen.y), point, Time.unscaledTime);
+            return Orders.Count > before ? Orders[Orders.Count - 1] : null;
+        }
+
+        /// <summary>The claimable site (no headquarters, not ours) whose zone holds the map point (x, z), nearest first.</summary>
+        bool MinimapSite(float x, float z, out ObjectiveSite site)
+        {
+            site = default;
+            var grid = session.World.Grid;
+            float best = float.MaxValue;
+            foreach (var s in session.Objectives.Values)
+            {
+                if (s.Headquarters != 0 || s.Owner == session.CivId) continue;
+                float dx = grid.DxWrap(x, s.X), dz = z - s.Z, d = dx * dx + dz * dz;
+                if (d > s.Radius * s.Radius || d >= best) continue;
+                site = s; best = d;
+            }
+            return site.Id > 0;
         }
 
         public void SelectObjective(int id)
