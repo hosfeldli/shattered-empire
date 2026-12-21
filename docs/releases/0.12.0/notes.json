@@ -2,9 +2,8 @@
  "schema": 1,
  "version": "0.12.0",
  "date": "2026-12-21",
- "draft": true,
  "title": "Shattered Empires 0.12.0",
- "summary": "TODO: two or three plain sentences on what changed for players.",
+ "summary": "The AI now reads your army and answers it: it builds what beats your forces, stops feeding you what you counter, and gives you a window when you switch. AI armies on island maps no longer stall on their own shore, matches end sooner, and decoy flares are now clearly visible, with missiles swerving onto them.",
  "since": {
   "version": "0.11.0",
   "commit": "be3c7a8"
