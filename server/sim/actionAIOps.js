@@ -17,11 +17,11 @@
 // Determinism: no randomness at all (ties break on ids). Cost: per planning tick O(own units + seen enemies + sites);
 // corridors are cached per operation (7 nav.nearest probes), region checks use the nav's cached components.
 import { ACTION_BUILDINGS, ACTION_UNITS, MISSILE_PROJECT, nukeFlight, TIERS } from './actionDefinitions.js';
-import { W, aiTier } from './constants.js';
-import { WRAP } from './hex.js';
+import { W, aiTier, isWater } from './constants.js';
+import { NB, WRAP } from './hex.js';
 import * as basesApi from './actionBases.js';
 import * as engineersApi from './actionEngineers.js';
-import { distance, tileAt, wrapX } from './actionNavigation.js';
+import { centerOf, distance, tileAt, wrapX } from './actionNavigation.js';
 import { GROUND_PACE, moveGroup as orderGroup } from './actionOrders.js';
 import { battleForce } from './actionAITactics.js';   // round 3: strength with armour and posture (used at run time only)
 import { ADAPT, styleOf } from './actionAIAdaptive.js';
@@ -186,6 +186,88 @@ export function canReach(game, u, point) {
   if (def.air) return true;
   const a = region(game, u, def), b = region(game, point, def);
   return a < 0 || b < 0 || a === b;
+}
+
+// ---------------------------------------------------------------- ground-route waypoints (shorestuck, 2026-12-21)
+/**
+ * The user's report (0.11.0, Stepping Stones): "the AI grouped all of their troops on the shore and they appeared to be
+ * stuck". The late approach march and the follow-up staging placed their points on the straight line between the army
+ * (or home) and the objective. On an archipelago that line crosses the sea: the bound's point had no land within 3, the
+ * march kept no waypoint and gave no order, the body never closed in, so it never got a new waypoint either (a 100+ unit
+ * army idle by its home shore for 25 minutes, launch after launch); the staging point snapped to the nearest shore, often
+ * a bridge exit, where the held reinforcements jammed the crossing. These points now lie ON the ground route the troops
+ * will walk (the navigation's cached coarse route for the force's most restrictive movement class), on open ground (not a
+ * bridge, ford or a one-hex neck), so a bound always moves the body along a way it can take.
+ *
+ * routeAlong: the coarse tile route from `from` to `to` for the first class in `defs` that can make it (same land region
+ * at both ends), with its running length (world units). Null when none can. Deterministic; one cached A* per call.
+ */
+export function routeAlong(game, from, to, defs = [WHEELED, TRACKED, INFANTRY]) {
+  const nav = game.nav;
+  for (const def of defs) {
+    const a = nav.nearest(from, def, 2.5), b = nav.nearest(to, def, 3);
+    if (!a || !b) continue;
+    const ta = tileAt(a.x, a.z), tb = tileAt(b.x, b.z);
+    if (ta < 0 || tb < 0) continue;
+    const ca = nav.componentOf(ta, def);
+    if (ca < 0 || ca !== nav.componentOf(tb, def)) continue;
+    const tiles = nav.strategic(ta, tb, def, false, true, Math.max(4300, game.world.terr.length >> 2));
+    if (!tiles?.length) continue;
+    const cum = new Float64Array(tiles.length);
+    for (let i = 1; i < tiles.length; i++) cum[i] = cum[i - 1] + distance(centerOf(tiles[i - 1]), centerOf(tiles[i]));
+    return { tiles, cum, total: cum[tiles.length - 1], def };
+  }
+  return null;
+}
+/** An open hex: every neighbour is ground this class can stand on, and it is no river, ford or bridge hex. */
+function openGround(game, t, def) {
+  const w = game.world;
+  if (w.river[t] || isWater(w.terr[t])) return false;
+  for (let d = 0; d < 6; d++) {
+    const n = NB[t * 6 + d];
+    if (n < 0 || w.river[n] || !Number.isFinite(game.nav.centreCost(n, def))) return false;
+  }
+  return true;
+}
+/**
+ * The point `at` world units along a routeAlong route (clamped to it), moved a few hexes forward (else back) to open
+ * ground so a crowd standing there does not plug a crossing. Returns { x, z, left } (left: route length still to go).
+ */
+export function pointAlong(game, R, at) {
+  const n = R.tiles.length;
+  let i = 0;
+  while (i < n - 1 && R.cum[i] < at) i++;
+  let k = i;
+  if (!openGround(game, R.tiles[k], R.def)) {
+    k = -1;
+    for (let s = 1; s <= 4 && k < 0; s++) {
+      if (i + s < n && openGround(game, R.tiles[i + s], R.def)) k = i + s;
+      else if (i - s >= 0 && openGround(game, R.tiles[i - s], R.def)) k = i - s;
+    }
+    if (k < 0) k = i;
+  }
+  const c = centerOf(R.tiles[k]);
+  return { x: c.x, z: c.z, left: R.total - R.cum[k] };
+}
+/** The ground classes a group needs routes for, most restrictive first (wheeled, tracked, infantry). */
+export function routeClasses(units) {
+  let wheeled = false, tracked = false;
+  for (const u of units) { const m = ACTION_UNITS[u.type].move; if (m === 'wheeled') wheeled = true; else if (m === 'tracked') tracked = true; }
+  return [...(wheeled ? [WHEELED] : []), ...(tracked ? [TRACKED] : []), INFANTRY];
+}
+/**
+ * A staging point `frac` of the way from `home` to `target` along the ground route (the follow-up waves' gathering
+ * point and the factories' rally while an operation runs). Cached in `holder` per home/target; falls back to the old
+ * straight-line point when no ground route exists (a target over water: infantry wade nowhere, aircraft fly).
+ */
+export function routeStaging(game, holder, home, target, frac) {
+  const key = `${Math.round(home.x * 4)}:${Math.round(home.z * 4)}:${target.id ?? Math.round(target.x * 4) + ',' + Math.round(target.z * 4)}:${frac}`;
+  const memo = holder.stagingMemo;
+  if (memo?.key === key && game.time - memo.at < 60) return { x: memo.x, z: memo.z };
+  const R = routeAlong(game, home, target);
+  const p = R ? pointAlong(game, R, R.total * frac) : lerp(game, home, target, frac);
+  holder.stagingMemo = { key, at: game.time, x: p.x, z: p.z };
+  return { x: p.x, z: p.z };
 }
 
 // ---------------------------------------------------------------- known defences
@@ -744,7 +826,7 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
   // ---- R10: a late operation crosses the map as one body and fights its way through (approachMarch)
   // ---- 2026-12-19: waves. The operation's first wave is logged; late, its reinforcements go forward in packets
   if (!op.logged) { op.logged = true; logWave(game, p, assault.reduce((n, f) => n + f.ids.length, 0), p.state === 'Final Assault' ? 'final' : 'main'); }
-  if (!strike && lateOperation(game, p)) held = followUps(game, civ, p, op, assault, unitsOf, target, lerp(game, home, target, .38), moveGroup);
+  if (!strike && lateOperation(game, p)) held = followUps(game, civ, p, op, assault, unitsOf, target, routeStaging(game, op, home, target, .38), moveGroup);
   if (!strike && lateOperation(game, p) && approachMarch(game, civ, p, assault, unitsOf, enemy, home, target)) return;
   // ---- muster: every assault force gathers at its own rally point
   if (!op.launched) {
@@ -858,7 +940,7 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
  * distance the body closes (here) and damage to the objective (engage, once there). Early raids, probes and pushes keep
  * the muster-at-the-rally march.
  */
-export const APPROACH = { near: 24, bound: 14, body: .7, fight: 150, beaten: 1.85, regroup: 35 }   // 2026-12-19: regroup 20 -> 35 (order reversals);
+export const APPROACH = { near: 24, bound: 14, body: .7, fight: 150, beaten: 1.85, regroup: 35, stale: 45 }   // 2026-12-19: regroup 20 -> 35 (order reversals);
 const lateOperation = (game, p) => p.state === 'Final Assault' || game.time > ADAPT.free;
 
 function approachMarch(game, civ, p, assault, unitsOf, enemy, home, target) {
@@ -884,10 +966,12 @@ function approachMarch(game, civ, p, assault, unitsOf, enemy, home, target) {
     else if (!beaten) f.beatenAt = null;
     if (beaten && game.time - f.beatenAt >= 5) {
       f.beatenAt = null;
-      // beaten: one bound back, regroup there
+      // beaten: one bound back (along the ground route home: shorestuck, 2026-12-21), regroup there
       f.regroupUntil = game.time + APPROACH.regroup;
-      f.wpDist = Math.min(distance(home, target), median + APPROACH.bound);
-      f.wp = wayPoint(game, near, target, f.wpDist);
+      const back = routeAlong(game, bodyAnchor(near, target, median), home, routeClasses(near));
+      if (back) { const wp = pointAlong(game, back, APPROACH.bound); f.wp = { x: wp.x, z: wp.z }; f.wpDist = distance(f.wp, target); }
+      else { f.wpDist = Math.min(distance(home, target), median + APPROACH.bound); f.wp = wayPoint(game, near, target, f.wpDist); }
+      f.wpLeft = null;
       if (f.wp) moveGroup(game, near, f.wp, { mode: 'move', urgent: true });
       f.fieldSince = null;
       continue;
@@ -899,11 +983,32 @@ function approachMarch(game, civ, p, assault, unitsOf, enemy, home, target) {
     // progress: the distance the body closes
     if ((f.bodyBest ?? 1e6) > median + .65) { f.bodyBest = median; f.progressAt = game.time; p.progressAt = Math.max(p.progressAt, game.time); }
     if (game.time < (f.regroupUntil || 0)) continue;
-    // the next bound (forward only; not while the body is fighting)
-    const want = Math.max(APPROACH.near - 4, median - APPROACH.bound);
-    if (f.wpDist == null || !inFight && want < f.wpDist - 3) { f.wpDist = f.wpDist == null ? want : Math.min(f.wpDist, want); f.wp = wayPoint(game, near, target, f.wpDist) || f.wp; }
-    if (!f.wp || game.time - (f.boundAt ?? -99) < 6) continue;
+    if (game.time - (f.boundAt ?? -99) < 6) continue;
+    // the next bound (forward only; not while the body is fighting). shorestuck (2026-12-21): a bound APPROACH.bound
+    // along the ground route from the body to the objective (routeAlong), not on the straight line: on an archipelago
+    // that line ran over the sea, the bound found no land, no order went out and the army stood by its shore for good.
+    // Progress is also the route still to go (the way round an island first leads away from the objective).
+    if (!f.wp || !inFight) {
+      const R = routeAlong(game, bodyAnchor(near, target, median), target, routeClasses(near));
+      if (R) {
+        if ((f.routeBest ?? 1e6) > R.total + .65) { f.routeBest = R.total; f.routeAt = game.time; f.progressAt = game.time; p.progressAt = Math.max(p.progressAt, game.time); }
+        const wp = pointAlong(game, R, Math.min(APPROACH.bound, Math.max(0, R.total - (APPROACH.near - 4))));
+        // forward only, unless the body has not gained ground on the route for APPROACH.stale s (the way changed: a bridge
+        // fell, a crossing jammed): then the bound restarts from where the body stands
+        const stale = game.time - (f.routeAt ?? game.time) > APPROACH.stale;
+        if (!f.wp || f.wpLeft == null || wp.left < f.wpLeft - 3 || stale) {
+          f.wp = { x: wp.x, z: wp.z }; f.wpLeft = wp.left; f.wpDist = distance(f.wp, target);
+          if (stale) { f.routeBest = R.total; f.routeAt = game.time; }
+        }
+      } else {
+        // no ground route for any of the force's classes (a river without a bridge, the sea): the old line, then the
+        // rally march (its own routing and the bridging engineers handle the crossing)
+        const want = Math.max(APPROACH.near - 4, median - APPROACH.bound);
+        if (f.wpDist == null || want < f.wpDist - 3) { f.wpDist = f.wpDist == null ? want : Math.min(f.wpDist, want); f.wp = wayPoint(game, near, target, f.wpDist) || f.wp; }
+      }
+    }
     f.boundAt = game.time;
+    if (!f.wp) { f.wpDist = null; march(game, f, ground, target, true); continue; }
     // everyone not fighting heads for the waypoint (members ahead wait there, stragglers catch up), fighting their way
     const idle = ground.filter((u) => needsOrder(game, u, f.wp, 3));
     if (idle.length) {
@@ -913,6 +1018,13 @@ function approachMarch(game, civ, p, assault, unitsOf, enemy, home, target) {
   }
   if (far) p.failures = 0;
   return far;
+}
+
+/** The body member standing nearest the body's median distance from the objective (first in list order on a tie). */
+function bodyAnchor(near, target, median) {
+  let best = near[0], gap = Infinity;
+  for (const u of near) { const g = Math.abs(distance(u, target) - median); if (g < gap) { gap = g; best = u; } }
+  return best;
 }
 
 /** A reachable point `dist` from the objective on the line from it to the centre of `units`. */
