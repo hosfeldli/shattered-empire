@@ -29,7 +29,15 @@
       "Air defence and autocannons now bring helicopters down quickly; rifles can no longer shoot them out of the sky. Air defence vehicles are weaker against ground troops.",
       "Helicopters hunt tanks and vehicles, not infantry: their rockets do little to troops on foot.",
       "One-way drones are now a real anti-tank weapon: a flight dives through a tank's thin roof. They still fall to air defence and do little to infantry and light vehicles.",
-      "The AI now answers an army of anti-armour squads with mortars, artillery and rifles instead of feeding it more armour."
+      "The AI now answers an army of anti-armour squads with mortars, artillery and rifles instead of feeding it more armour.",
+      "The autonomous tank no longer sees far on its own: it needs other units to spot for its long-range railgun, and field guns now beat it. Its railgun slug passes straight through light vehicles."
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Anti-armour launchers now outreach a tank's gun, so a squad that sees a tank first wins clearly. Against infantry and buildings their reach is unchanged.",
+      "Infantry still have no answer to aircraft of their own: bring air defence, IFVs, carriers or fighter jets against helicopters."
      ]
     }
    ]
