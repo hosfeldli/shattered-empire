@@ -163,7 +163,7 @@ namespace SE.Core.World
         }
 
         /// <summary>Value noise on a lattice periodic in x (so it wraps with the world).</summary>
-        static float PeriodicNoise(float x, float z, int periodCells)
+        public static float PeriodicNoise(float x, float z, int periodCells)
         {
             int x0 = (int)Math.Floor(x), z0 = (int)Math.Floor(z);
             float fx = x - x0, fz = z - z0;
@@ -276,29 +276,153 @@ namespace SE.Core.World
             float* h7 = stackalloc float[7];
             SectorHeights(t, k, h7, true);
             float ground = SectorPoint(h7, u, v);
-            float level = NearWaterLevel(t);
-            // Shore dressing may reshape the interior of a sector, but its shared
-            // edge and authoritative centre datum must agree with adjacent sectors.
-            // NearWaterLevel is cell-local, so fade its influence to zero at both.
-            float radius = Math.Max(0, Math.Min(1, u + v));
-            float inner = Math.Min(1, radius * 4), outer = Math.Min(1, (1 - radius) * 5);
-            float shoreWeight = inner * inner * (3 - 2 * inner) * outer * outer * (3 - 2 * outer);
-            if (level > NoWater * .5f && shoreWeight > 0)
-            {
-                float shoulder = Math.Max(0, 1f - Math.Abs(ground - level) / .16f);
-                if (shoulder > 0)
-                {
-                    const float reach = .22f;
-                    float smooth = (ground * 2f + BaseAt(x + reach, z, ground) + BaseAt(x - reach, z, ground)
-                        + BaseAt(x, z + reach, ground) + BaseAt(x, z - reach, ground)) / 6f;
-                    ground += (smooth - ground) * .72f * shoulder * shoulder * shoreWeight;
-                }
-                float band = Math.Max(0, 1f - Math.Abs(ground - level) / .085f);
-                int cells = Math.Max(4, (int)Math.Round(Period * 1.7f));
-                float scale = cells / Period;
-                ground += (PeriodicNoise(x * scale + 19.3f, z * scale + 7.1f, cells) - .5f) * .052f * band * band * shoreWeight;
-            }
+            // shoreline lane (2026-12-22): the drawn coast follows the smooth coast field (CoastField), not the hex outline
+            if (HasShore(t)) ground = CoastGround(t, k, u, v, x, z, ground);
             return PadGround(t, dx, dz, ground) + DamageHeight(t, x, z);
+        }
+
+        // ------------------------------------------------------------------ smooth coastline (shoreline lane, 2026-12-22)
+        // The hex data stays the gameplay truth (which hex is sea, lake or land); only the drawn surface is smoothed. Near
+        // standing water the ground follows a signed coast field: land > 0, water < 0, the drawn waterline at 0. It is the
+        // land/water membership of the hexes blurred over about two hex spacings (a compact kernel over the hex, its ring and
+        // the ring beyond), sampled at a domain-warped point so the coast wanders like a real one, plus a fine ripple. A bump
+        // round every hex centre keeps each hex's own side of the line, so a one-hex island or inlet survives as a rounded
+        // patch and every unit standing near a hex centre stays on its own ground. The field is one continuous function of
+        // the map position (no cell-local term), so neighbouring sectors, hexes and chunks agree everywhere. It acts only in
+        // the coast zone: weight 1 at every sector point all of whose hexes are shore hexes (HasShore: a hex or neighbour
+        // differs in standing water), 0 at any point a non-shore hex shares, interpolated like the heights, so the unrefined
+        // meshes beyond the zone meet the refined shore meshes exactly. GroundHeight is the one height function: the mesh,
+        // the water clip, units, roads, bridges, buildings, trees and trenches all sample it, so nothing floats or sinks.
+
+        /// <summary>Support of the coast blur kernel (world units; the hex spacing is √3).</summary>
+        public const float CoastRadius = 2.8f;
+        // land holds a little more of each shared edge than water (land hexes are where units walk), so the line sits a
+        // little out from the hex edge on average: land centres are protected out to 1.0, water centres to .8
+        const float LandProtectRadius = 1f, WaterProtectRadius = .8f, CoastProtect = .9f, CoastBias = .06f;
+
+        /// <summary>The hex t, its six neighbours and the twelve beyond them (at most 19; -1 where off the map).</summary>
+        public void Ring2(int t, int* out19)
+        {
+            out19[0] = t;
+            for (int d = 0; d < 6; d++)
+            {
+                int n = Nb[t * 6 + d];
+                out19[1 + d] = n;
+                out19[7 + d * 2] = n >= 0 ? Nb[n * 6 + d] : -1;              // straight out (2√3)
+                out19[8 + d * 2] = n >= 0 ? Nb[n * 6 + (d + 1) % 6] : -1;    // between two straight ones (3)
+            }
+        }
+
+        /// <summary>The coast field's domain warp at a map point (world units, about ±.6), periodic with the world.</summary>
+        public void CoastWarp(float x, float z, out float wx, out float wz)
+        {
+            int cells = Math.Max(4, (int)Math.Round(Period * .35f));
+            float scale = cells / Period;
+            wx = (PeriodicNoise(x * scale + 3.1f, z * scale + 7.7f, cells) - .5f) * .8f;
+            wz = (PeriodicNoise(x * scale + 11.4f, z * scale - 2.3f, cells) - .5f) * .8f;
+            int cells2 = cells * 3; float scale2 = cells2 / Period;
+            wx += (PeriodicNoise(x * scale2 + 5.3f, z * scale2 + 1.9f, cells2) - .5f) * .5f;
+            wz += (PeriodicNoise(x * scale2 - 7.1f, z * scale2 + 4.4f, cells2) - .5f) * .5f;
+        }
+
+        /// <summary>
+        /// The signed coast field at (x, z) in tile t (see above): about +1 well inland, -1 well out on the water, 0 on the
+        /// drawn waterline. level: the standing water there (the kernel-weighted level of the water hexes near, NoWater when
+        /// there is none); rise: how far the land near stands above it; depth: how deep the water near is.
+        /// </summary>
+        public float CoastField(int t, float x, float z, out float level, out float rise, out float depth)
+        {
+            int* ring = stackalloc int[19];
+            Ring2(t, ring);
+            CoastWarp(x, z, out float wx, out float wz);
+            float qx = x + wx, qz = z + wz;
+            const float invR2 = 1f / (CoastRadius * CoastRadius), invLand2 = 1f / (LandProtectRadius * LandProtectRadius), invWater2 = 1f / (WaterProtectRadius * WaterProtectRadius);
+            float sw = 0, sum = 0, lw = 0, lsum = 0, dsum = 0, rw = 0, rsum = 0, protect = 0;
+            bool wrap = Wrap != 0;
+            for (int c = 0; c < 19; c++)
+            {
+                int h = ring[c];
+                if (h < 0 || Known[h] == 0) continue;
+                bool water = Water[h] > NoWater * .5f;
+                float hx = HexMath.CenterX(h, W), hz = HexMath.CenterZ(h, W);
+                float dx = HexMath.DxWrap(qx, hx, Period, wrap), dz = hz - qz;
+                float r2 = (dx * dx + dz * dz) * invR2;
+                if (r2 < 1f)
+                {
+                    float k = 1f - r2; k = k * k * k;
+                    sw += k; sum += water ? -k : k;
+                    if (water) { lw += k; lsum += k * Water[h]; dsum += k * Math.Max(0f, Water[h] - Height[h]); }
+                    else { rw += k; rsum += k * Height[h]; }
+                }
+                float px = HexMath.DxWrap(x, hx, Period, wrap), pz = hz - z;
+                float p2 = (px * px + pz * pz) * (water ? invWater2 : invLand2);
+                if (p2 < 1f) { float b = 1f - p2; protect += (water ? -b : b) * b; }
+            }
+            if (lw <= 0f || sw <= 0f) { level = NoWater; rise = 0; depth = 0; return 1f; }
+            level = lsum / lw;
+            depth = dsum / lw;
+            rise = rw > 0f ? Math.Max(0f, rsum / rw - level) : 0f;
+            int cells = Math.Max(4, (int)Math.Round(Period * 1.3f));
+            float scale = cells / Period;
+            float ripple = (PeriodicNoise(x * scale + 19.3f, z * scale + 7.1f, cells) - .5f) * .14f;
+            return sum / sw + protect * CoastProtect + ripple + CoastBias;
+        }
+
+        /// <summary>Whether every known hex sharing corner k of hex t is a shore hex.</summary>
+        bool CornerShore(int t, int k)
+        {
+            for (int j = 0; j < 2; j++)
+            {
+                int nb = Nb[t * 6 + HexMath.CornerDirs[k * 2 + j]];
+                if (nb < 0 || Known[nb] == 0 || !HasShore(nb)) return false;
+            }
+            return true;
+        }
+
+        /// <summary>The coast zone weight at (u, v) in sector k of shore hex t (see above), smoothed.</summary>
+        public float CoastZone(int t, int k, float u, float v)
+        {
+            float* z7 = stackalloc float[7];
+            z7[0] = 1f; z7[4] = 1f; z7[5] = 1f; z7[6] = 1f;
+            z7[1] = CornerShore(t, k) ? 1f : 0f;
+            z7[2] = CornerShore(t, (k + 1) % 6) ? 1f : 0f;
+            int across = Nb[t * 6 + HexMath.PosMod(1 - k, 6)];
+            z7[3] = across >= 0 && Known[across] != 0 && HasShore(across) ? 1f : 0f;
+            float w = SectorPoint(z7, u, v);
+            return w * w * (3f - 2f * w);
+        }
+
+        /// <summary>
+        /// The drawn ground of shore hex t at (u, v) in sector k (map point x, z) from its plain sector ground: within the coast
+        /// zone the height above the water follows the coast field (a beach profile, steeper where the land near rises high
+        /// or the water near is deep), easing back to the hex heights away from the waterline; the field's sign always wins,
+        /// so the drawn waterline is exactly its zero line.
+        /// </summary>
+        public float CoastGround(int t, int k, float u, float v, float x, float z, float ground)
+        {
+            float zone = CoastZone(t, k, u, v);
+            if (zone <= 0f) return ground;
+            float s = CoastField(t, x, z, out float level, out float rise, out float depth);
+            if (level <= NoWater * .5f) return ground;
+            float d0 = ground - level;
+            float target = s > 0f ? s * (.10f + .55f * Math.Min(rise, 2f)) : s * (.12f + .5f * Math.Min(depth, 1.5f));
+            // ground already above the water is only ever lowered toward the beach profile, never raised: raising it drew
+            // an embankment along the coast zone's edge (a dark crease following the hex sectors)
+            if (s > 0f && d0 > 0f) target = Math.Min(target, d0);
+            float a = Math.Min(1f, Math.Max(0f, (Math.Abs(s) - .5f) / .55f));
+            float near = 1f - a * a * (3f - 2f * a);
+            float g = d0 + (target - d0) * near;
+            g = s > 0f ? Math.Max(g, s * .05f) : Math.Min(g, s * .08f);
+            return level + d0 + (g - d0) * zone;
+        }
+
+        /// <summary>The coast field and its water level at a map point (no zone weighting): for shading the beach and the wet band.</summary>
+        public float CoastAt(float x, float z, out float level)
+        {
+            int t = HexMath.TileAt(x, z, W, H, Wrap != 0);
+            level = NoWater;
+            if (t < 0 || Known[t] == 0) return 1f;
+            return CoastField(t, x, z, out level, out _, out _);
         }
 
         /// <summary>True when cell t carries a building pad (its mesh is then refined so the terrace reads).</summary>
@@ -320,17 +444,6 @@ namespace SE.Core.World
                 ground += (Pads[o + 3] - ground) * w;
             }
             return ground;
-        }
-
-        float BaseAt(float x, float z, float fallback)
-        {
-            int tile = HexMath.TileAt(x, z, W, H, Wrap != 0);
-            if (tile < 0 || Known[tile] == 0) return fallback;
-            float dx = HexMath.DxWrap(HexMath.CenterX(tile, W), x, Period, Wrap != 0), dz = z - HexMath.CenterZ(tile, W);
-            LocateSector(dx, dz, out int sector, out float u, out float v);
-            float* heights = stackalloc float[7];
-            SectorHeights(tile, sector, heights, true);
-            return SectorPoint(heights, u, v);
         }
 
         public float NearWaterLevel(int tile)

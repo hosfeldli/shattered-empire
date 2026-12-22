@@ -73,6 +73,63 @@ namespace SE.Runtime.Landscape
             }
         }
 
+        /// <summary>
+        /// Shoreline lane (2026-12-22): the water surface map for WaterSurface.shader, tileable, linear, with mips: rg the
+        /// wave normal (xy, .5 = flat) of a sum of 40 sine waves on whole-number wave vectors (so it tiles) with a falling
+        /// spectrum, b a foam field (warped fbm: patchy lace that the shader thresholds into the shore foam and whitecaps),
+        /// a the wave height. Two scrolling reads of it at different scales and headings replace the dozen value-noise
+        /// evaluations per pixel of the old water.
+        /// </summary>
+        public static Texture2D BuildWater()
+        {
+            int n = Size * Size;
+            var fields = new NativeArray<float4>(n, Allocator.TempJob);
+            new WaterJob { Out = fields }.Schedule(n, 256).Complete();
+            float slope = 1e-4f;
+            for (int i = 0; i < n; i++) slope = Mathf.Max(slope, Mathf.Max(Mathf.Abs(fields[i].x), Mathf.Abs(fields[i].y)));
+            var foam = new float[n]; var height = new float[n];
+            for (int i = 0; i < n; i++) { foam[i] = fields[i].z; height[i] = fields[i].w; }
+            Normalize(foam); Normalize(height);
+            var px = new Color32[n];
+            for (int i = 0; i < n; i++)
+            {
+                var f = fields[i];
+                px[i] = new Color32(B(f.x / slope * .5f + .5f), B(f.y / slope * .5f + .5f), B(foam[i]), B(height[i]));
+            }
+            fields.Dispose();
+            return Make("SE water surface", px);
+        }
+
+        [BurstCompile(FloatMode = FloatMode.Fast)]
+        struct WaterJob : IJobParallelFor
+        {
+            [WriteOnly] public NativeArray<float4> Out;
+
+            public void Execute(int i)
+            {
+                float u = (i % Size) / (float)Size, v = (i / Size) / (float)Size;
+                float gx = 0, gy = 0, h = 0;
+                for (int w = 0; w < 40; w++)
+                {
+                    // whole-number wave vectors (2..14 cycles a tile), mostly one way (a prevailing swell), amplitude ~ k^-1.5
+                    uint r = H(w, 7, 911);
+                    float k = 2f + (r & 1023) / 1023f * 12f;
+                    float ang = ((r >> 10) & 1023) / 1023f * 2.4f - 1.2f + (w % 5 == 0 ? 3.14159f : 0f);
+                    int kx = (int)math.round(math.cos(ang) * k), ky = (int)math.round(math.sin(ang) * k);
+                    if (kx == 0 && ky == 0) kx = 2;
+                    float kl = math.sqrt(kx * kx + ky * ky), amp = math.pow(kl, -1.5f) * (.6f + ((r >> 20) & 255) / 255f * .8f);
+                    float ph = ((H(w, 13, 917) >> 8) & 65535) / 65535f * 6.2831853f;
+                    math.sincos(6.2831853f * (kx * u + ky * v) + ph, out float s, out float c);
+                    h += amp * s;
+                    gx += amp * c * kx; gy += amp * c * ky;
+                }
+                float wu = Fbm(u, v, 4, 3, 301) - .5f, wv = Fbm(u + .41f, v + .17f, 4, 3, 307) - .5f;
+                float foam = Fbm(math.frac(u + wu * .3f), math.frac(v + wv * .3f), 8, 4, 313);
+                foam = foam * .7f + (1f - math.smoothstep(0f, .9f, Worley(u, v, 24, 317))) * .3f;
+                Out[i] = new float4(-gx, -gy, foam, h);
+            }
+        }
+
         static Texture2D Make(string name, Color32[] px)
         {
             var tex = new Texture2D(Size, Size, TextureFormat.RGBA32, true, true)

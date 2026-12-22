@@ -71,6 +71,17 @@ Shader "SE/Terrain"
             return lerp(lerp(SE_Hash(i), SE_Hash(i + float2(1, 0)), u.x), lerp(SE_Hash(i + float2(0, 1)), SE_Hash(i + float2(1, 1)), u.x), u.y);
         }
 
+        // Shoreline lane (2026-12-22): height-based blending. At a transition the material whose surface stands higher wins
+        // (grass tufts hold over sand, rock ledges over turf, sand in the hollows), over a soft band of the given depth, so
+        // two materials meet along their own relief instead of a linear cross-fade. w: the layer's plain weight.
+        half SE_HeightBlend(half w, half hBase, half hLayer, half depth)
+        {
+            half a = hBase + (1.0h - w), b = hLayer + w;
+            half m = max(a, b) - depth;
+            half wa = max(a - m, 0.0h), wb = max(b - m, 0.0h);
+            return wb / max(wa + wb, 1e-4h);
+        }
+
         float2 SE_Hash22(float2 p)
         {
             float3 p3 = frac(p.xyx * float3(.1031, .1030, .0973));
@@ -303,6 +314,9 @@ Shader "SE/Terrain"
                 half grassLuma = dot(grass, half3(.25h, .60h, .15h));
                 half farLuma = dot(grassFar, half3(.25h, .60h, .15h));
                 half3 palette = SRGBToLinear(i.color.rgb);
+                // vertex alpha (ChunkMeshJob.ShadeAt): 0 sea or lake floor, 1 dry land, .5..1 the wet band at the waterline
+                half landK = saturate((half)i.color.a * 2.0h);
+                half shoreWet = saturate(2.0h - (half)i.color.a * 2.0h) * landK;
                 // vegetated land (green over red in the biome colour); deserts, rock and snow are not
                 half vegetated = saturate((i.color.g - i.color.r) * 14.0h + .35h);
                 // grassland proper for the new detail: green clearly over blue as well, so snow, tundra, rock and
@@ -324,6 +338,10 @@ Shader "SE/Terrain"
                 hue = lerp(hue, oliveT * half3(.95h, .97h, .97h), smoothstep(.58h, .82h, m3) * .40h);
                 albedo *= lerp(half3(1.0h, 1.0h, 1.0h), hue, lushland * .80h);
                 albedo *= .92h + macro * .16h;
+                // shoreline: a very large, slow variation over hundreds of metres (the ground noise read at a fifth of the macro
+                // scale) so no field, sand sheet or hillside repeats from the strategic camera
+                half4 macB = SAMPLE_TEXTURE2D(_GroundNoise, sampler_GrassTex, xz * SE_PeriodScale(.0023) + float2(.47, .19));
+                albedo *= lerp(half3(.95h, .96h, 1.0h), half3(1.05h, 1.03h, .95h), macB.r) * (.95h + macB.b * .10h);
                 // Tussocks: dense clumps darker and greener, their sun-bleached tops paler (more so where dry).
                 half grassy = lushland * (1.0h - smoothstep(.25h, .55h, slope));
                 albedo *= lerp(1.0h, lerp(.83h, 1.10h, clump), grassy * .80h);
@@ -362,6 +380,13 @@ Shader "SE/Terrain"
                 // The weights blend across hex edges like the colour, so each material fades in at its border.
                 half3 bw = saturate(i.biome.xyz);
                 half snowW = saturate(i.biome.w);   // R13: a boreal map's lying snow
+                // shoreline: fray every biome border with the patch and tussock fields (only inside the transition: a full or
+                // empty weight stays put), then let the higher surface win at the border (SE_HeightBlend)
+                half fray = (patch - .5h) * .9h + (clump - .5h) * .35h + (m3 - .5h) * .3h;
+                bw = saturate(bw + fray * bw * (1.0h - bw) * 4.0h * .45h);
+                half grassH = clump * .7h + grain * .3h;
+                bw.x = SE_HeightBlend(bw.x, grassH, .42h + (m1 - .5h) * .3h + (1.0h - clump) * .2h, .18h) * step(.004h, bw.x);
+                bw.z = SE_HeightBlend(bw.z, grassH, .5h + (patch - .5h) * .4h, .2h) * step(.004h, bw.z);
                 half2 biomeGrad = 0;
                 half wetBiome = 0;
                 UNITY_BRANCH if (bw.x + bw.y + bw.z + snowW > .004h)
@@ -439,8 +464,15 @@ Shader "SE/Terrain"
                 rock *= half3(.93h, .94h, .93h) * (.92h + m2 * .16h);
                 half rockLuma = dot(rock, half3(.3h, .5h, .2h));
                 // Height-aware transition: bright ledges show first, grass holds in the cracks.
-                half steep = smoothstep(.14h, .55h, slope + (rockLuma - .18h) * .45h + (m3 - .5h) * .10h);
-                albedo = lerp(albedo, rock, steep * i.color.a);
+                // shoreline: rock takes slopes over about 35 degrees (1 - cos 35 = .18), feathered by noise, and meets the turf
+                // by height (ledges over cracks); the rock photo is triplanar, so cliffs never stretch. Bright snow-covered
+                // ground keeps some of its snow on the steep (a range still reads pale from far away).
+                // (a broad ramp and strong noise: the slope is interpolated per triangle, so a narrow threshold drew triangle edges)
+                half steepW = smoothstep(.11h, .36h, slope + (m3 - .5h) * .20h + (patch - .5h) * .14h + (clump - .5h) * .05h);
+                half steep = SE_HeightBlend(steepW, grassH * .8h, rockLuma * 2.2h + (m2 - .5h) * .3h, .26h) * step(.002h, steepW);
+                steep *= 1.0h - smoothstep(.62h, .80h, dot(palette, half3(.3h, .5h, .2h))) * .45h;
+                steep *= landK;
+                albedo = lerp(albedo, rock, steep);
 
                 float4 gf = SE_Ground(wp);
                 half3 aggregate = GroundPhoto(p * 1.26, 3u);
@@ -581,6 +613,10 @@ Shader "SE/Terrain"
                 half damp = smoothstep(.60h, .85h, m2) * vegetated * .5h;
                 // ground under falling rain is wet at once (regional rain, WeatherField); the server's wetness builds up slowly
                 half wet = saturate(max(max(max(_SE_Wetness, gf.b), SE_WeatherAt(wp.xz).g * .85h), wetBiome) + damp * .35h);
+                // shoreline: the wet band at the waterline (ChunkMeshJob.CoastShade): wet sand and mud, darker and glossy; rain
+                // wetness (above) and this band add up, so a shower darkens the whole beach and the band stays darkest
+                wet = max(wet, shoreWet);
+                albedo *= 1.0h - shoreWet * .22h;
                 // surface weather (world: weather pass 2026-12-12, SEWeatherSurface.hlsl): wet darkening by porosity,
                 // puddles in level hollows with rain rings, lying snow; replaces the flat 18 % darkening
                 half3 swN = n;
@@ -593,7 +629,7 @@ Shader "SE/Terrain"
                 n = SE_Relief(wp, n, relief, .00012h + steep * .00050h);
                 // Ground relief from the filtered gradients: broad hummocks everywhere on land, tussocks on grass and
                 // grain close in, so the low sun catches the ground instead of a flat wash. Paving stays flat.
-                half land = (half)i.color.a * (1.0h - apron) * (1.0h - max(townPave, district * .3h));
+                half land = landK * (1.0h - apron) * (1.0h - max(townPave, district * .3h));
                 half2 groundGrad = hummockGrad * .10h + tussockGrad * (.05h + grassy * (.08h + nearDetail * .10h)) * (1.0h - worn * .5h) + grainGrad * .12h + biomeGrad;
                 n = normalize(n + half3(-groundGrad.x, 0, -groundGrad.y) * land * (1.0h - steep * .6h));
                 UNITY_BRANCH if (nearOn)
@@ -611,7 +647,8 @@ Shader "SE/Terrain"
                 Light sun = GetMainLight();
                 half sheen = pow(saturate(dot(n, normalize(sun.direction + viewDir))), 24.0h) * wet * .015h;   // R28: damp, not glossy
                 color += sun.color * sheen;
-                color += SE_WetSheen(sw, n, wp);   // puddles mirror the sky and glint (SEWeatherSurface.hlsl)
+                color += SE_WetSheen(sw, n, wp);
+                color += sun.color * pow(saturate(dot(n, normalize(sun.direction + viewDir))), 70.0h) * shoreWet * .07h * _SE_Glare;   // the wet sand catches the sun   // puddles mirror the sky and glint (SEWeatherSurface.hlsl)
                 color += half3(1.0h, .30h, .05h) * emberGlow * 1.8h;   // R1: the embers of a burning or smouldering hex
                 // cloud shadows: applied to the sun inside SE_Shade (weather fix 2026-12-13), so decals, units and buildings share them
 

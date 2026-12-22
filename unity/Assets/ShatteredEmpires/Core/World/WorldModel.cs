@@ -414,7 +414,11 @@ namespace SE.Core.World
                     for (int d = 0; d < 6; d++)
                     {
                         int nb = Grid.Nb[i * 6 + d];
-                        if (nb >= 0) touched.Add(ChunkOf(nb));
+                        if (nb < 0) continue;
+                        touched.Add(ChunkOf(nb));
+                        // shoreline (2026-12-22): the drawn coast blends over two rings (TerrainView.CoastField)
+                        int nb2 = Grid.Nb[nb * 6 + d];
+                        if (nb2 >= 0) touched.Add(ChunkOf(nb2));
                     }
                 }
             }

@@ -346,3 +346,48 @@ export function stageReward(game) {
   game.refreshVisibility();
   return { reply: { t: 'ack', scenario: { name: 'fbreward', arena: home.tile, A: [], B: [], fb: { home: { id: home.id, x: home.x, z: home.z } } } } };
 }
+
+// ------------------------------------------------------------------ 'fbref' (shoreline lane, 2026-12-22)
+// Reference views for visual reviews (user: "a professional visual standard"). A quiet sandbox: no staged battle, no
+// fire, nothing left moving. Two rifle squads and a tank of yours stand on the coast nearest your headquarters (land
+// beside the sea, two to four sea neighbours: a stretch of coastline, not a spit), so the coast close-ups show units on
+// the drawn beach. The client (GameBootstrap.FeedbackShots.cs, group 'ref') finds the river crossing and the mountain
+// itself and frames every view.
+export function stageRef(game) {
+  const me = game.civs[0];
+  game.units.clear(); game.movers.clear(); game.projectiles.clear();
+  const home = game.sites.find((s) => s.owner === me.id && s.hq) || game.sites.find((s) => s.slots);
+  if (!home) return { error: 'No base to stage on.' };
+  const w = game.world, sea = (t) => t >= 0 && isWater(w.terr[t]) && !w.lake?.[t];
+  let coast = -1, best = Infinity;
+  for (let t = 0; t < N; t++) {
+    if (sea(t) || isWater(w.terr[t]) || w.river[t] || w.lake?.[t] || w.terr[t] >= T.MOUNTAIN) continue;
+    let s = 0; for (let d = 0; d < 6; d++) if (sea(NB[t * 6 + d])) s++;
+    if (s < 2 || s > 4) continue;
+    const d = distance(centerOf(t), home);
+    if (d < best) { best = d; coast = t; }
+  }
+  const units = [];
+  let seaward = { x: 1, z: 0 };
+  if (coast >= 0) {
+    const c = centerOf(coast);
+    let sx = 0, sz = 0;
+    for (let d = 0; d < 6; d++) { const n = NB[coast * 6 + d]; if (!sea(n)) continue; const p = centerOf(n); sx += dxBetween(c.x, p.x); sz += p.z - c.z; }
+    const l = Math.hypot(sx, sz) || 1; seaward = { x: sx / l, z: sz / l };
+    // along the coast, a little inland of the hex centre (the drawn beach runs between this hex and the sea)
+    const along = (k, back) => ({ x: wrapX(c.x - seaward.z * k - seaward.x * back), z: c.z + seaward.x * k - seaward.z * back });
+    for (const [k, type] of [[-.5, 'rifle_squad'], [.5, 'rifle_squad'], [0, 'tank']]) {
+      const p = along(k, type === 'tank' ? .45 : .1);
+      const u = game.spawn(me, type, p, .05) || game.spawn(me, type, p, .3) || game.spawn(me, type, p, .7);
+      if (u) { u.mode = 'guard'; u.stance = 'holdFire'; units.push(u); }
+    }
+  }
+  game.refreshVisibility();
+  const cp = coast >= 0 ? centerOf(coast) : null;
+  return {
+    reply: { t: 'ack', scenario: {
+      name: 'fbref', arena: home.tile, A: units.map((u) => u.id), B: [],
+      fb: { home: { id: home.id, x: home.x, z: home.z }, field: { x: home.x, z: home.z }, coast: cp ? { x: cp.x, z: cp.z } : null, seaward, coastUnits: units.map((u) => u.id) },
+    } },
+  };
+}
