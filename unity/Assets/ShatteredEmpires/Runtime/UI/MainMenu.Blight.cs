@@ -16,14 +16,15 @@ namespace SE.Runtime.UI
     {
         static readonly (string id, string label)[] BlightModeOptions =
         {
-            ("survival", "Survival"), ("holdout", "Holdout"), ("purge", "Purge"), ("versus", "Versus"),
+            ("survival", "Survival"), ("holdout", "Holdout"), ("purge", "Purge"), ("versus", "Versus"), ("endless", "Endless"),
         };
         static readonly (string id, string text)[] BlightModeHelp =
         {
-            ("survival", "Endless waves that keep growing. There is no win: hold out as long as you can for the best score."),
+            ("survival", "Waves that grow with your defence. Hold the last stand (wave 20 to 40 by difficulty) until the relief column arrives to win."),
             ("holdout", "Hold until relief comes: survive a set number of waves (12 to 25 by difficulty), then the final Tide."),
             ("purge", "Take the fight to the rot: burn every hive, then the Heart of the Blight. Each burned hive enrages the rest."),
             ("versus", "Teams against the same horde: your kills strengthen the waves sent at your rivals. Last team standing wins. Needs two or more teams."),
+            ("endless", "Survival without an end: the relief wave counts as a win and the waves keep coming. Hold as long as you can for score."),
         };
         static readonly (string id, string label)[] BlightDifficultyOptions =
         {

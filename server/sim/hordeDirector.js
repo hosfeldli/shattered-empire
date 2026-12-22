@@ -34,18 +34,22 @@ export const DIRECTOR = {
   damageWeight: .5,        // damage that did not kill counts this much of its value as loss
   c0: .55,                 // creatures per unit of strength at the start (learned from there)
   cMin: .05, cMax: 60,
-  up: 1.22, down: .8, gain: .4,
-  floor: .55,              // the wave curve's share a wave never goes under (x the time pressure)
-  ceil: 4,                 // the wave curve's multiple a wave never goes over
+  up: 1.15, down: .8, gain: .4,
+  floor: .55,              // the wave curve's share a wave never goes under (x the time pressure; floorEarly at wave 1,
+  floorEarly: .3,          // rising to `floor` by wave floorRamp: an early defence that bleeds gets room to stand)
+  floorRamp: 12,
+  ceil: 4,                 // the wave curve's multiple a wave never goes over (from ceilFull waves on; 1 + ceilRamp a wave before)
+  ceilRamp: .12,
+  phaseRamp: 15,           // the tension curve's swing grows to its full size by this wave (the first surges are milder)
   absMax: 150000,          // creatures in one wave at most
   // the share of the defenders' value a standard (phase 1) wave should destroy: base + perWave x wave + perMinute x minutes
-  target: { base: .02, perWave: .0032, perMinute: .0007, max: .22 },
+  target: { base: .02, perWave: .0025, perMinute: .0005, max: .2 },
   // steady time pressure on the floor: x(1 + perMinute x minutes past `from`)
   time: { from: 8, perMinute: .012 },
   // the tension curve over each five-wave cycle (wave % 5: 1 the breather wave after a surge ... 0 the surge itself);
   // size x phase, target x phase^1.5 (a bigger wave costs the defence more than in proportion)
-  phase: [1.6, .62, .85, 1, 1.15],
-  finale: 1.7,             // The Tide (Holdout) and the relief wave (Survival) on top of the surge
+  phase: [1.35, .65, .85, 1, 1.12],
+  finale: 1.35,            // The Tide (Holdout) and the relief wave (Survival) on top of the surge
 };
 
 /** Whether the director sizes this horde's waves: the co-op modes (Survival, Holdout, Purge). */
@@ -116,8 +120,15 @@ export function targetPressure(wave, minutes, diff) {
 
 /** The tension curve's factor for a wave (finale: The Tide or the relief wave). */
 export function phaseOf(wave, finale = false) {
-  return DIRECTOR.phase[wave % 5] * (finale ? DIRECTOR.finale : 1);
+  const swing = Math.min(1, Math.max(0, wave) / DIRECTOR.phaseRamp);
+  return r3((1 + (DIRECTOR.phase[wave % 5] - 1) * swing) * (finale ? DIRECTOR.finale : 1));
 }
+
+/** The floor (share of the curve) at a wave: it closes in over the first waves. */
+export const floorOf = (wave) => DIRECTOR.floorEarly + (DIRECTOR.floor - DIRECTOR.floorEarly) * Math.min(1, Math.max(0, wave - 1) / (DIRECTOR.floorRamp - 1));
+
+/** The ceiling (multiple of the curve) at a wave: it opens up over the first waves. */
+export const ceilingOf = (wave) => Math.min(DIRECTOR.ceil, 1 + DIRECTOR.ceilRamp * Math.max(0, wave - 1));
 
 /** The steady time pressure on the floor at `minutes` into the run. */
 export const timePressure = (minutes) => 1 + DIRECTOR.time.perMinute * Math.max(0, minutes - DIRECTOR.time.from);
@@ -142,7 +153,8 @@ export function directorSize(game, h, curve, wave, minutes, diff, finale = false
     c = Math.min(D.cMax, Math.max(D.cMin, used * f));
   }
   const ph = phaseOf(wave, finale);
-  const lo = curve * D.floor * ph * timePressure(minutes), hi = Math.min(D.absMax, Math.max(lo, curve * D.ceil * ph));
+  // the floor takes the phase only downward (a weak defence is not hit by a surge it cannot meet); the ceiling all of it
+  const lo = curve * floorOf(wave) * Math.min(1, ph) * timePressure(minutes), hi = Math.min(D.absMax, Math.max(lo, curve * ceilingOf(wave) * ph));
   const want = c * Math.max(1, s.total) * ph;
   const n = Math.max(20, Math.round(Math.min(hi, Math.max(lo, want))));
   if (!commit) return n;

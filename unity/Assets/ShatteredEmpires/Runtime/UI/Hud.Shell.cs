@@ -695,7 +695,10 @@ namespace SE.Runtime.UI
             if (!unlimited) PopRow("Free", Mathf.Max(0, cap - used - Mathf.Max(reserved, queued)).ToString(), "small muted");
             int tier = Mathf.Clamp(Age, 0, 2);
             string[] numerals = { "I", "II", "III" };
+            // blightcore: the Blight army limit (capacity.blight): by tier, difficulty and players; works need no capacity
+            bool blight = ProtocolDecoder.Bool(capacity?["blight"]);
             string tierLine = unlimited ? "Blight: no army limit · build as many units as you can pay for"
+                : blight ? $"Blight army limit {cap} at Tier {numerals[tier]} · defences need no capacity: hold with works and upgrades"
                 : $"Faction Tier {numerals[tier]} · cap {cap}" + (tier < 2 ? $" → Tier {numerals[tier + 1]}" : "");
             var tl = L(tierLine, "small muted", popover);
             tl.style.whiteSpace = WhiteSpace.Normal;

@@ -2,7 +2,7 @@
 // creature roster's pack tests went with it):
 //  - damage is conserved on a knot: bodies killed match the damage dealt and the weapons' kill limits; the bounty is paid;
 //  - save and restore keep the Mire's field and the horde state's v / civ (the old save bug); an old-roster save loads;
-//  - trample and burning ground act on the field; no army limit against the Blight (Outbreak keeps it).
+//  - trample and burning ground act on the field; the Blight army limit (Outbreak keeps the normal one).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -170,11 +170,11 @@ test('burning ground: the Mire dies in it; the flamers set it alight', () => {
   assert.ok(blazes >= 1, 'the flamers lit the ground');
 });
 
-test('no army limit against the Blight; an Outbreak keeps the normal limits', () => {
+test('the Blight army limit against the Blight (blightcore: was no limit); an Outbreak keeps the normal limits', () => {
   const g = create();
   const cap = armyCapacity(g, g.civs[0]);
-  assert.equal(cap.unlimited, true);
-  assert.ok(cap.limit >= 99999 && Number.isFinite(cap.limit));
+  assert.ok(!cap.unlimited && cap.blight, 'a Blight limit, flagged for the HUD');
+  assert.equal(cap.limit, H.blightArmyLimit(g.civs[0].age, 'veteran', 1));
   const ob = new ActionGame({ id: 'ob', seed: 7, style: 'pangaea', objective: 'domination', slots: [{ human: true }, { human: false }], rules: { blightOutbreak: 'low' } });
   const c2 = armyCapacity(ob, ob.civs[0]);
   assert.ok(!c2.unlimited && c2.limit <= 300);

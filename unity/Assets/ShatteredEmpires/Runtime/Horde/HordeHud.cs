@@ -150,6 +150,8 @@ namespace SE.Runtime.Horde
         }
 
         static string Clock(int seconds) => seconds < 0 ? "0:00" : $"{seconds / 60}:{seconds % 60:00}";
+        /// <summary>"~850", "~12.4k", "~120k": a creature count at a glance (the next wave's size).</summary>
+        internal static string Compact(int n) => n < 1000 ? "~" + n : n < 100000 ? "~" + (n / 1000f).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "k" : "~" + (n / 1000) + "k";
 
         // ------------------------------------------------------------------ announcements
 
@@ -248,6 +250,7 @@ namespace SE.Runtime.Horde
                 Mix(s.Mode); Mix(s.HivesLeft); Mix(s.HeartShield); Mix(s.HeartHp); Mix(s.BossNext ? 1 : 0); Mix(s.Won ? 1 : 0);
                 Mix(LiveHives(s)); Mix(s.Hives.Count); Mix(s.HivesBurned);
                 Mix(s.Tier); Mix(s.LaneRevision); Mix(MyTeam); Mix(phaseLen);
+                Mix(s.NextSize); Mix(s.ReliefIn); Mix(s.RelievedOn); Mix(s.Endless ? 1 : 0);
                 foreach (var t in s.Teams) { Mix(t.Team); Mix(t.Kills); Mix(t.Spite); Mix(t.Alive); }
                 return h;
             }
@@ -282,7 +285,8 @@ namespace SE.Runtime.Horde
                 return;
             }
 
-            caption.text = $"BLIGHT · {s.ModeName.ToUpperInvariant()} · {s.TierName.ToUpperInvariant()}";
+            caption.text = $"BLIGHT · {(s.Endless ? "ENDLESS" : s.ModeName.ToUpperInvariant())} · {s.TierName.ToUpperInvariant()}";
+            bool survival = s.Mode == HordeState.Survival;   // blightcore: Survival's last wave is the last stand, not The Tide
             captionRight.text = $"SCORE {s.Score:N0}   ·   {Clock(s.Survived)}";
             Show(waveSlot, true);
             waveNo.text = s.WaveNo == 0 ? "0" : s.WaveNo.ToString();
@@ -296,12 +300,15 @@ namespace SE.Runtime.Horde
                     countKicker.text = "HIVES"; countValue.text = LiveHives(s).ToString();
                     break;
                 case HordeState.Breather:
-                    phaseKicker.text = final ? "THE TIDE IN" : s.BossNext ? "THE WORM IN" : "NEXT WAVE IN"; phaseValue.text = Clock(s.Countdown);
-                    countKicker.text = s.Live > 0 ? "STRAGGLERS" : "HIVES"; countValue.text = s.Live > 0 ? s.Live.ToString() : LiveHives(s).ToString();
+                    phaseKicker.text = final ? (survival ? "LAST STAND IN" : "THE TIDE IN") : s.BossNext ? "THE WORM IN" : "NEXT WAVE IN"; phaseValue.text = Clock(s.Countdown);
+                    // blightcore: the wave director's size of the next wave, unless stragglers are still on the field
+                    countKicker.text = s.Live > 0 ? "STRAGGLERS" : s.NextSize > 0 ? "NEXT WAVE" : "HIVES";
+                    countValue.text = s.Live > 0 ? s.Live.ToString() : s.NextSize > 0 ? Compact(s.NextSize) : LiveHives(s).ToString();
                     break;
                 case HordeState.Wave:
-                    phaseKicker.text = tide ? "THE TIDE" : "ON THE FIELD"; phaseValue.text = s.Live.ToString();
-                    countKicker.text = "LEFT"; countValue.text = s.Left.ToString();
+                    phaseKicker.text = tide ? (survival ? "LAST STAND" : "THE TIDE") : "ON THE FIELD"; phaseValue.text = s.Live.ToString();
+                    if (s.ReliefIn >= 0) { countKicker.text = "RELIEF IN"; countValue.text = Clock(s.ReliefIn); }
+                    else { countKicker.text = "LEFT"; countValue.text = s.Left.ToString(); }
                     break;
                 default:
                     phaseKicker.text = "RESULT"; phaseValue.text = s.Won ? "VICTORY" : "OVERRUN";
@@ -326,7 +333,15 @@ namespace SE.Runtime.Horde
                     SetObjective(G.Kind.Skull, G.Bone, "Outlast the other teams. Your kills feed the waves sent at them.");
                     break;
                 default:
-                    SetObjective(G.Kind.Clock, G.Bone, over ? "The Blight has taken the field." : "Endless waves: hold as long as you can");
+                    // blightcore: Survival holds to the relief wave; an endless run goes on past it
+                    int toRelief = s.FinalWave - s.WaveNo + (wave ? 1 : 0);
+                    SetObjective(over && s.Won ? G.Kind.Trophy : G.Kind.Clock, G.Bone,
+                        over ? (s.Won ? "The relief column reached you. The line held." : "The Blight has taken the field.")
+                        : s.RelievedOn > 0 ? $"Relieved on wave {s.RelievedOn}. Endless: hold as long as you can for score"
+                        : s.FinalWave <= 0 ? "Endless waves: hold as long as you can"
+                        : tide ? "The last stand: hold until the relief column arrives"
+                        : toRelief <= 1 ? "Next is the last stand: hold it and the relief column reaches you"
+                        : $"Hold {toRelief} more waves until the relief column comes");
                     break;
             }
 

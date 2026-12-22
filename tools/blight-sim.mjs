@@ -14,6 +14,12 @@
 // on a lane map `behind` counts spawns nearer the players' starts than the nearest gate (must be 0).
 //
 // --mode outbreak runs a domination match with rules.blightOutbreak (--outbreak low|high).
+//
+// blightcore (2026-12-22): --turtle N makes the first N defenders a scripted turtle (the strategy of the user's 0.12.0 run):
+// the AI's economy, but no sorties on hives, every facility training its heaviest unit whenever the army limit and the money
+// allow, and every spare material between waves going into works (the gate's works, the base perimeter, then a ring of
+// turrets, bunkers and wire in front of the line). Every run reports each wave: its size, the defenders' units and value
+// lost, creatures killed, the army; and per run the kills-to-losses ratio. --seeds 3,4,5 runs each cell per seed.
 import { performance } from 'node:perf_hooks';
 
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : d; };
@@ -21,6 +27,7 @@ const MODES = arg('mode', 'all') === 'all' ? ['survival', 'holdout', 'purge', 'v
 const TIERS = arg('tier', 'veteran') === 'all' ? ['recruit', 'veteran', 'nightmare', 'apocalypse'] : arg('tier', 'veteran').split(',');
 const PLAYERS = +arg('players', 2), AI = arg('ai', 'brutal'), MINUTES = +arg('minutes', 30), SEED = +arg('seed', 3), OUTBREAK = arg('outbreak', 'high');
 const MAP = arg('map', ''), JSON_OUT = arg('json', ''), HUMAN = process.argv.includes('--human');
+const TURTLE = +arg('turtle', 0), INCOME = +arg('income', 1), SEEDS = arg('seeds', '') ? arg('seeds', '').split(',').map(Number) : [SEED];
 const { MAPS_BY_ID } = await import('../server/sim/mapCatalog.js');
 if (MAP && !MAPS_BY_ID[MAP]) throw new Error(`unknown map ${MAP}`);
 const SIZE = MAP ? MAPS_BY_ID[MAP].size : +arg('size', 152);
@@ -30,11 +37,56 @@ const SIM = '../server/sim/';
 const { ActionGame } = await import(SIM + 'actionGame.js');
 const { PROFILE, laneHold } = await import(SIM + 'horde.js');
 const { fortifyGate } = await import(SIM + 'actionAI.js');
+const { armyCapacity, constructDefense, fortifyBase, facilitiesAt, train } = await import(SIM + 'actionBases.js');
+const { ACTION_UNITS, ACTION_BUILDINGS } = await import(SIM + 'actionDefinitions.js');
+
+
+// ---- the scripted turtle (--turtle) ----
+const TURTLE_TRAIN = { barracks: ['mortar_team', 'rifle_squad', 'rifle_squad'], motor_works: ['tank', 'mech_infantry'], heavy_weapons: ['sp_artillery'], advanced_lab: ['missile_battery', 'autonomous_tank'], airfield: ['helicopter'] };
+const RING = ['turret', 'bunker', 'wire', 'city_turret', 'wire', 'bunker', 'artillery_post', 'barricade'];
+function turtleStep(g, c, i) {
+  const p = c.aiPlan;
+  if (p) p.strikeReady = 1e12;   // no sorties
+  if (i % 20 !== (c.id * 3) % 20) return;
+  const h = g.horde;
+  // works between waves: the gate, the perimeter, then a growing ring in front of the line
+  if (h.phase !== 'wave' && i % 40 === (c.id * 3) % 40) {
+    const home = g.sites[c.id], hold = laneHold(g, home) || (home && { x: home.x, z: home.z, ox: 0, oz: 0 });
+    if (hold && p && h.lanes?.length) for (let k = 0; k < 4 && c.res.materials > 400; k++) if (!fortifyGate(g, c, p, hold, 200)) break;
+    for (const s of g.sites) if (s.owner === c.id && s.slots && c.res.materials > 500) fortifyBase(g, c, s);
+    c.ring ??= 0;
+    for (let k = 0; k < 3 && c.res.materials > 900 && c.res.energy > 200 && c.ring < 160; k++) {
+      const type = RING[c.ring % RING.length];
+      if (!ACTION_BUILDINGS[type] || ACTION_BUILDINGS[type].tier > c.age + 1) { c.ring++; continue; }
+      const a = (c.ring * 2.39996) % (Math.PI * 2), r = 4 + (c.ring % 7) * .9;
+      const dir = hold.ox || hold.oz ? Math.atan2(hold.ox, hold.oz) + (a - Math.PI) * .45 : a;
+      const pt = { x: hold.x + Math.sin(dir) * r, z: hold.z + Math.cos(dir) * r };
+      constructDefense(g, c, type, pt, false, dir);
+      c.ring++;
+    }
+  }
+  // the heaviest unit at every facility, while the limit and the money allow
+  const cap = armyCapacity(g, c);
+  for (const s of g.sites) {
+    if (s.owner !== c.id || !s.slots) continue;
+    for (const b of facilitiesAt(g, s)) {
+      const list = TURTLE_TRAIN[b.type];
+      if (!b.done || !list) continue;
+      const queued = (b.queues || []).reduce((n, q) => n + q.count, 0);
+      if (queued >= 2) continue;
+      const type = list.find((t) => ACTION_UNITS[t] && ACTION_UNITS[t].tier <= c.age + 1 && (ACTION_UNITS[t].cost.materials || 0) + 60 <= c.res.materials && (ACTION_UNITS[t].cost.energy || 0) <= c.res.energy);
+      if (!type || cap.limit - cap.used - cap.queued < ACTION_UNITS[type].capacity) continue;
+      train(g, c, [b.id], type, 1);
+    }
+  }
+}
+// value of a unit / building (materials + energy), for the per-wave losses
+const val = (d) => (d?.cost?.materials || 0) + (d?.cost?.energy || 0);
 
 const q = (a, p) => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(s.length * p))]; };
 const r2 = (n) => Math.round(n * 100) / 100;
 
-function runOne(mode, tier) {
+function runOne(mode, tier, SEED) {
   const versus = mode === 'versus', outbreak = mode === 'outbreak';
   const players = versus ? Math.max(2, PLAYERS) : PLAYERS;
   const slots = Array.from({ length: players }, (_, i) => ({ human: false, difficulty: AI, personality: ['builder', 'warlord', 'merchant'][(i + SEED) % 3] }));
@@ -67,6 +119,25 @@ function runOne(mode, tier) {
   PROFILE.on = true; PROFILE.field.length = 0; PROFILE.creatures.length = 0; PROFILE.settled.length = 0;
   const ticks = [], waves = [];
   let lastWave = 0, waveAt = 0;
+  const turtles = new Set(g.civs.filter((c) => !c.horde).slice(0, TURTLE).map((c) => c.id));
+  // --income: the turtles' resource multiplier (a stronger economy than the AI's: a proxy for a good human player)
+  for (const id of turtles) g.civs[id].income = INCOME;
+  // per-wave bookkeeping: units and value the defenders lost (a defender's unit or building that left the match)
+  const known = new Map();
+  let waveLost = 0, waveLostV = 0, killedAt = 0, peakArmy = 0, peakUnits = 0, lostV = 0;
+  const census = () => {
+    let army = 0, units = 0;
+    const seen = new Set();
+    for (const u of g.units.values()) {
+      if (g.civs[u.owner]?.horde || u.auto || ACTION_UNITS[u.type]?.auto) continue;
+      seen.add(u.id); units++; army += ACTION_UNITS[u.type]?.capacity || 0;
+      if (!known.has(u.id)) known.set(u.id, val(ACTION_UNITS[u.type]));
+    }
+    for (const b of g.buildings.values()) { if (g.civs[b.owner]?.horde) continue; const k = 'b' + b.id; seen.add(k); if (!known.has(k)) known.set(k, val(ACTION_BUILDINGS[b.type])); }
+    for (const [k, v] of known) if (!seen.has(k)) { known.delete(k); waveLostV += v; lostV += v; if (typeof k === 'number') waveLost++; }
+    peakArmy = Math.max(peakArmy, army); peakUnits = Math.max(peakUnits, units);
+    return { army, units };
+  };
   const end = MINUTES * 60 * 10;
   const works = {}, before = {};
   let lastPhase = h.phase;
@@ -76,6 +147,8 @@ function runOne(mode, tier) {
     ticks.push(performance.now() - t0);
     g.outbox.length = 0;
     checkSpawns();
+    for (const id of turtles) { const c = g.civs[id]; if (c.alive) turtleStep(g, c, i); }
+    if (i % 20 === 0) census();
     if (HUMAN && h.lanes?.length) {
       // the works budget: 300 at the start, then 60 % of each supply drop (a drop lands when a breather starts)
       if (h.phase !== lastPhase) {
@@ -95,9 +168,13 @@ function runOne(mode, tier) {
         before[c.id] = c.res.materials;
       }
     }
-    if (h.wave !== lastWave) {
-      if (lastWave) waves.push({ wave: lastWave, seconds: r2(g.time - waveAt), lostSoFar: h.stats.lost });
-      lastWave = h.wave; waveAt = g.time;
+    if (h.wave !== lastWave || g.over) {
+      const cs = census();
+      if (lastWave) waves.push({ wave: lastWave, min: r2(waveAt / 60), seconds: r2(g.time - waveAt), size: lastWaveSize, lost: waveLost, lostV: Math.round(waveLostV),
+        killed: h.stats.killed - killedAt, army: cs.army, units: cs.units, p: lastP, tgt: lastTgt });
+      waveLost = 0; waveLostV = 0; killedAt = h.stats.killed;
+      lastWave = h.wave; waveAt = g.time; lastWaveSize = h.waveTotal; lastP = h.dir?.last?.p ?? 0; lastTgt = h.dir?.last?.tgt ?? 0;
+      if (g.over) break;
     }
   }
   PROFILE.on = false;
@@ -111,17 +188,21 @@ function runOne(mode, tier) {
     fieldMs: { median: r2(q(PROFILE.field, .5)), p95: r2(q(PROFILE.field, .95)) },
     creatureMs: { median: r2(q(PROFILE.creatures, .5)), p95: r2(q(PROFILE.creatures, .95)) },
     tickMs: { median: r2(q(ticks, .5)), p99: r2(q(ticks, .99)) },
-    waves: waves.slice(-6),
+    turtles: TURTLE, income: INCOME, peakArmy, peakUnits, lostValue: Math.round(lostV), relieved: h.relieved || 0,
+    kd: s.lost ? Math.round(s.killed / s.lost) : s.killed,
+    waves,
   };
 }
+let lastWaveSize = 0, lastP = 0, lastTgt = 0;
 
 const results = [];
-for (const mode of MODES) for (const tier of mode === 'outbreak' ? ['-'] : TIERS) {
+for (const seed of SEEDS) for (const mode of MODES) for (const tier of mode === 'outbreak' ? ['-'] : TIERS) {
   const t0 = performance.now();
-  const r = runOne(mode, tier);
+  const r = runOne(mode, tier, seed);
   r.wallSeconds = r2((performance.now() - t0) / 1000);
   results.push(r);
-  console.log(`${mode.padEnd(9)} ${String(r.tier).padEnd(10)} ${r.outcome.padEnd(12)} wave ${String(r.wave).padStart(3)}${r.final ? '/' + r.final : ''}  ${r.minutes} min  peak ${r.peak}/${r.cap}  killed ${r.killed}  lost ${r.lost}  risen ${r.risen}  hives burned ${r.hivesBurned}  ` +
+  if (JSON_OUT) { const fs = await import('node:fs'); fs.writeFileSync(JSON_OUT, JSON.stringify(results, null, 2)); }
+  console.log(`seed ${seed} ${mode.padEnd(9)} ${String(r.tier).padEnd(10)} ${r.outcome.padEnd(12)} wave ${String(r.wave).padStart(3)}${r.final ? '/' + r.final : ''}  ${r.minutes} min  peak ${r.peak}/${r.cap}  killed ${r.killed}  lost ${r.lost}  k/l ${r.kd}  army peak ${r.peakArmy} (${r.peakUnits} units)  hives burned ${r.hivesBurned}  ` +
     `field ${r.fieldMs.median}/${r.fieldMs.p95} ms  creatures ${r.creatureMs.median}/${r.creatureMs.p95} ms  tick ${r.tickMs.median}/${r.tickMs.p99} ms  (${r.wallSeconds} s)` +
     `  spawns ${r.spawns} clear ${r.clear} behind ${r.behind}${Object.keys(r.perLane).length ? ' lanes ' + JSON.stringify(r.perLane) : ''}`);
 }

@@ -86,6 +86,13 @@ namespace SE.Runtime.Horde
         public bool BossNext;
         /// <summary>Mode and tier; Holdout's last wave (0 otherwise); Purge's hives left, Heart shield % (-1: no Heart) and Heart health %.</summary>
         public int Mode, Tier = 1, FinalWave, HivesLeft, HeartShield = -1, HeartHp;
+        /// <summary>
+        /// blightcore (server hordeDirector.js): the wave director's size of the next wave in creatures (between waves; 0
+        /// when unknown), an endless Survival run, the wave it was relieved on, and the seconds until the relief column
+        /// arrives during Survival's last stand (-1 otherwise).
+        /// </summary>
+        public int NextSize, RelievedOn, ReliefIn = -1;
+        public bool Endless;
         public readonly List<VersusTeam> Teams = new List<VersusTeam>();
         /// <summary>The run's end (set with the 'over' phase): won, and how.</summary>
         public bool Won;
@@ -114,7 +121,7 @@ namespace SE.Runtime.Horde
         public void Reset()
         {
             Active = false; WaveNo = Phase = Countdown = Left = Live = Total = Score = Survived = 0;
-            Mode = FinalWave = HivesLeft = HeartHp = 0; Tier = 1; HeartShield = -1; Teams.Clear(); Won = false; How = "";
+            Mode = FinalWave = HivesLeft = HeartHp = NextSize = RelievedOn = 0; ReliefIn = -1; Endless = false; Tier = 1; HeartShield = -1; Teams.Clear(); Won = false; How = "";
             Hives.Clear(); Threats.Clear(); Burrows.Clear(); Elite.Clear(); hiveKey = ""; HiveRevision++; Lanes.Clear(); LaneRevision++;
             Mire.Clear(); IsMire = false; Worms.Clear(); Spires.Clear();
         }
@@ -141,6 +148,10 @@ namespace SE.Runtime.Horde
             HivesLeft = ProtocolDecoder.Int(h["hl"]);
             HeartShield = h["hs"] != null ? ProtocolDecoder.Int(h["hs"]) : -1;
             HeartHp = ProtocolDecoder.Int(h["hh"]);
+            NextSize = ProtocolDecoder.Int(h["nx"]);
+            Endless = ProtocolDecoder.Int(h["en"]) == 1;
+            RelievedOn = ProtocolDecoder.Int(h["rv"]);
+            ReliefIn = h["rl"] != null ? ProtocolDecoder.Int(h["rl"]) : -1;
             if (h["won"] != null) { Won = ProtocolDecoder.Int(h["won"]) == 1; How = ProtocolDecoder.Str(h["how"]) ?? ""; }
             Teams.Clear();
             if (h["vs"] is JArray vs)
