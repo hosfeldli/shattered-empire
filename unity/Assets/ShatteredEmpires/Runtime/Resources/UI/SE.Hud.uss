@@ -215,6 +215,41 @@
 .se-blight-team-kills { font-size: 12px; color: var(--se-text-dim); }
 .se-blight-hud .se-blight-team-spite { font-size: 12px; color: rgb(240, 150, 90); margin-left: 6px; }
 
+/* breather rewards (Horde/HordeHud.Rewards.cs; blightally 2026-12-22): three compact cards under the wave panel */
+.se-blight-reward {
+    position: absolute; left: 50%; top: 150px; width: 560px; translate: -50% 0; padding: 6px 8px 8px 8px;
+    background-color: rgba(10, 14, 11, 0.9); border-width: 1px; border-color: var(--se-line); border-radius: var(--se-radius);
+    border-top-width: 2px; border-top-color: rgba(240, 196, 110, 0.7);
+}
+.se-blight-reward--chosen { border-top-color: rgba(150, 182, 84, 0.8); }
+.se-blight-reward-head { flex-direction: row; align-items: center; height: 14px; margin: 0 4px 5px 4px; }
+.se-blight-hud .se-blight-reward-kicker {
+    flex-grow: 1; -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 10px; letter-spacing: 1.6px; color: rgb(240, 196, 110); white-space: nowrap;
+}
+.se-blight-reward--chosen .se-blight-reward-kicker { color: rgb(170, 196, 112); }
+.se-blight-hud .se-blight-reward-hint {
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 10px; letter-spacing: 1.2px; color: var(--se-text-dim); white-space: nowrap; -unity-text-align: middle-right;
+}
+.se-blight-reward-row { flex-direction: row; }
+.se-blight-reward-card {
+    flex-grow: 1; flex-basis: 0; min-height: 58px; margin: 0 3px; padding: 6px 8px 7px 8px;
+    background-color: rgba(255, 255, 255, 0.04); border-width: 1px; border-color: var(--se-line); border-radius: var(--se-radius-small);
+    transition-property: background-color, border-color, opacity; transition-duration: 0.18s;
+}
+.se-blight-reward-card:hover { background-color: rgba(240, 196, 110, 0.1); border-color: rgba(240, 196, 110, 0.55); }
+.se-blight-reward-card--picked { background-color: rgba(150, 182, 84, 0.16); border-color: rgba(150, 182, 84, 0.85); }
+.se-blight-reward-card--dim { opacity: 0.38; }
+.se-blight-reward-top { flex-direction: row; align-items: center; height: 18px; margin-bottom: 3px; }
+.se-blight-hud .se-blight-reward-key {
+    width: 16px; height: 16px; margin-right: 6px; border-radius: 3px; border-width: 1px; border-color: rgba(240, 196, 110, 0.55);
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 11px; color: rgb(240, 196, 110); -unity-text-align: middle-center;
+}
+.se-blight-reward-glyph { width: 13px; height: 13px; margin-right: 6px; flex-shrink: 0; }
+.se-blight-hud .se-blight-reward-title {
+    flex-grow: 1; -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 12px; letter-spacing: 1px; color: var(--se-text); white-space: nowrap; overflow: hidden;
+}
+.se-blight-hud .se-blight-reward-detail { font-size: 12px; color: var(--se-text-dim); white-space: normal; }
+
 /* announcements: a kicker between two rules, a Cormorant title and a line, on a soft band across the upper third */
 .se-blight-ann {
     position: absolute; left: 50%; width: 1100px; max-width: 100%; translate: -50% 0; top: 19%; height: 150px;

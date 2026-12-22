@@ -222,7 +222,91 @@ Holdout stays distinct: a shorter count (12 / 15 / 20 / 25), and The Tide has no
 end screen reads "Relieved on wave 30, overrun on wave 41". Wire: `wv` (the relief wave, as Holdout's last wave), `rl`
 (seconds until the relief arrives during the last stand), `en` (endless), `rv` (the wave it was relieved on).
 
-## 10. The Mire's moves (2026-12-22, miremoves)
+## 10. The AI ally, the fallen ally's handover and the breather rewards (2026-12-22, blightally)
+
+**Why.** In the user's 0.12.0 run (match e61a5e: Last Bastion, Veteran, one human and an AI ally) the AI ally was a poor
+teammate. Its income fell from about 1,750 to 460 a minute while it kept 1,000-1,700 materials in the bank; its army fell
+from 70 units to 13. From minute 31 it saved for a strategic missile against the Blight (the "stalemate" strike
+programme), and it struck hives far from the gates mid-wave. Nobody held the far East Gate: the old gate hold only took
+gates within 50 of home. When it died at minute 65 its units and income vanished with it.
+
+**The AI as a defender** (`server/sim/actionAIBlight.js`, called from `actionAI.blightStep` on lane maps in co-op):
+- **Sectors** (`blightSectors`, one pass a tick). A lane that a human visibly holds is theirs. A lane counts as held when
+  the human has units or field works worth at least 250, and a quarter of their own total, within 14 of its gate. The AIs
+  share the rest: lanes are handed out nearest first, with a load penalty (15 a lane already taken) so two AIs split them.
+  A seat stood in by the AI for a disconnected player counts as human. Every lane has an owner, so the far East Gate is
+  held, and a lane that opens later (the North and South Gates from wave 4) is garrisoned from the start of the breather
+  before it opens.
+- **Deployment** (`blightDefend`; from 25 s before a wave, and during the wave):
+  - the infantry screen stands just ahead of each held gate;
+  - the guns (artillery) stand 2.6 behind the screen;
+  - the vehicles form a mobile reserve behind the lane under the most pressure.
+  - An AI whose own lanes are quiet sends its army to the teammate's most pressed lane.
+  - **Breaking.** A line that has lost 65 % of its peak strength in a wave (and the peak was worth it) falls back to the
+    teammate's line (a human's first), else to the teammate's HQ, else home. The order is urgent, so it bypasses the
+    plan's order budget.
+- **Field works** (`fortifyLanes`, between waves). At each held gate that is open or opens within two waves: a bunker,
+  wire, barricades, city turrets, a turret, more bunkers and an artillery post (one structure for each slot, remembered),
+  and a trench across the gate every 150 s. The lane the coming wave uses comes first. A bare gate there (fewer than four
+  works) is built on a low reserve, cheap works first. Otherwise the AI keeps a reserve of 150 materials (280 when its army
+  is under 60 % of the limit).
+- **Rebuilding.** A lost work leaves its slot empty and the next pass rebuilds it. A lost army is retrained by the normal
+  production plan, toward the Blight army limit.
+- **No strategic programme against the Blight.** Its rivals exclude the Blight. Hive strikes are only allowed in co-op
+  when:
+  - the army is at 70 % of the limit or more;
+  - no wave is running;
+  - more than 35 s of the breather are left.
+  A strike in progress is recalled when the wave starts.
+- **Hook for the Mire's moves** (miremoves lane): `blightThreat` reads `game.horde.moves`, a list of `{ x, z, n }`
+  (where, and how many creatures). Each entry near a gate adds n (or 60) to the threat on that lane. When the director
+  publishes its scheduled moves there, the AI reinforces the lanes they head for, with no change on the AI side.
+
+**The handover** (`server/sim/hordeAllies.js`, from `ActionGame.checkVictory` just before a seat is eliminated; Blight
+co-op modes, not Outbreak). When a seat falls and a teammate still lives:
+- **Units and works.** Its surviving units (but not the free base engineers) and its field works go to the nearest
+  living teammate. Unit jobs are cleared and the units keep their place.
+- **Stockpile.** 60 % of its materials and energy are split evenly among the teammates.
+- **Stipend.** Half its own income average (a three-minute EMA of materials and energy per second, sampled every 10 s,
+  which leaves out what it had itself inherited) is paid to the heirs for the rest of the match. The heirs split it evenly
+  and it is added to their rates (`h.bequest[id]`).
+- **Army limit.** The heirs share +50 % of the army limit (`capacity.inherited` on the wire; the HUD's supply tooltip
+  shows "+N from a fallen ally").
+- What a fallen seat had itself inherited passes on in full.
+- **The director.** It stops counting the dead seat: its strength is already skipped (`strengthOf`), and its share of the
+  squad income average is removed at once. The players count (`h.squad`) is unchanged, so the army limit does not jump.
+  The supply payout at a breather is now shared per living seat (`h.squad / live`) rather than by the square root.
+- `h.handovers` records each handover.
+
+**Breather rewards** (`server/sim/hordeRewards.js`; Survival, Endless, Holdout, Purge; not Versus or an Outbreak):
+- **The offer.** At each breather every living seat gets three options. They are drawn from a pool by a hash of the
+  match seed, the wave and the seat (never the match RNG). The value is 220 + 42 a wave in materials at list price ×
+  the tier (1.15 / 1 / .9 / .85):
+  - **Reinforcements**: infantry of the seat's era;
+  - **Armoured group** (a vehicle group in Tier I);
+  - **Turret section**: a bunker or turret with wire and barricades at the seat's gate, placed free for the engineers to
+    build;
+  - **Weapon upgrade**: the next tier of a weapon line the seat fields, ready at once (from wave 3);
+  - **Artillery barrage**: 3 salvos + 1 every 10 waves (at most 6), of 6 shells each. They fall on the largest mass of
+    creatures near the seat's line once the wave comes (from wave 4);
+  - **Supply cache**: materials and energy.
+- **The pick.** The command is `blightPick { i }`. It is validated:
+  - `unavailable`: no reward in this mode;
+  - `none`: no offer is open;
+  - `picked`: the seat has already chosen;
+  - `closed`: the wave has begun;
+  - `invalid`: a bad index.
+  The server applies the pick. An AI seat picks at once: reinforcements when short of its limit, works when its line is
+  bare, a cache when poor, barrages more as the waves grow. An offer still open when the wave starts is settled with the
+  AI's choice ("Reward chosen for you").
+- **Saving.** Offers, picks, pending barrages and shells in flight are saved with the horde state. Rewards need no
+  director rule: the units and works they bring count in its strength, and their losses in its measure.
+- **The wire.** `rw: [[civ, wave, picked, [kind, n, title, detail] × 3], …]` between waves.
+- **The client** (`HordeHud.Rewards.cs`). Three compact cards under the Blight panel during the breather. Choose with a
+  click or 1 / 2 / 3; the group-select digits are suppressed while the picker is open. The chosen card stays lit for a
+  moment.
+
+## 11. The Mire's moves (2026-12-22, miremoves)
 
 On its own the Mire is one field that flows at the nearest target, so every wave plays the same. The wave director now
 gives each co-op wave a number of **moves** (`hordeDirector.movesFor`: none before wave 3, none on the breather wave, one
@@ -260,4 +344,6 @@ ripples for the flank, the mound for the breach, the bulge and the arm for the l
 `GameBootstrap.HordeMove` plays the sounds, the banners and the first-time counter notice.
 
 **AI.** `actionAIMireMoves.js`: a flank sends up to six mobile armed vehicles to the weak side; ready guns bombard a
-breach pile (every pass), a lunge's bulge and a volley's pile; a lunge's target steps away from the bulge.
+breach pile (every pass), a lunge's bulge and a volley's pile; a lunge's target steps away from the bulge. The AI ally's
+lane threat (§10, `actionAIBlight.blightThreat`) also reads `h.moves` (transient, rebuilt each step): the live flank
+surges, breach piles and tendril lunges as `{ x, z, n }` (where they strike, the creatures behind them).

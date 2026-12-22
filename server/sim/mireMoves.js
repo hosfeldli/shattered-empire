@@ -1,4 +1,4 @@
-// THE MIRE'S MOVES (miremoves lane, Round 2 of the fun-and-visuals plan, 2026-12-22; docs/blight/DESIGN.md §10).
+// THE MIRE'S MOVES (miremoves lane, Round 2 of the fun-and-visuals plan, 2026-12-22; docs/blight/DESIGN.md §11).
 //
 // The Mire is one density field (mire.js) that flows at the nearest target, so on its own every wave plays the same. The
 // wave director (hordeDirector.movesFor) now gives each wave a number of moves on its tension curve (none on the breather
@@ -120,6 +120,7 @@ export function movesStep(game, h) {
     else if (e.k === 'lunge') stepLunge(game, h, e, time);
     else stepVolley(game, h, e, time);
   }
+  threatList(h, mv);
   if (mv.left <= 0 || h.phase !== 'wave' || mv.wave !== h.wave || time < mv.next || game.tickN % 5 !== 1) return;
   let live = 0;
   for (const e of mv.list) if (e.ph < PH_DONE) live++;
@@ -128,6 +129,19 @@ export function movesStep(game, h) {
   if (!e) { mv.next = r2(time + MOVES.retry); return; }
   mv.left--; mv.used++;
   mv.next = r2(time + (MOVES.gap[h.diff] ?? MOVES.gap.veteran));
+}
+
+/**
+ * h.moves (transient, rebuilt every step): the live flank surges, breach piles and tendril lunges where they will strike,
+ * [{ x, z, n }] with n the creatures behind them, for the AI ally's lane threat (actionAIBlight.blightThreat, blightally).
+ */
+function threatList(h, mv) {
+  const out = h.moves ??= [];
+  out.length = 0;
+  for (const e of mv.list) {
+    if (e.ph > PH_ACT || e.k === 'volley') continue;
+    out.push({ x: e.x, z: e.z, n: Math.max(60, Math.round(e.k === 'flank' ? (e.n || 0) * .5 : e.n || 0)) });
+  }
 }
 
 /** A finished move's record folded into the per-kind stats (the move leaves the list). */
@@ -668,6 +682,7 @@ export function liveMoves(h) {
 /** Clears every move (tests and tools: mireClear). */
 export function movesClear(h) {
   if (h?.mv) { h.mv.list.length = 0; h.mv.left = 0; }
+  if (h?.moves) h.moves.length = 0;
   if (h?.m) h.m.mvN = 0;
 }
 

@@ -30,6 +30,7 @@ const MODES = arg('mode', 'all') === 'all' ? ['survival', 'holdout', 'purge', 'v
 const TIERS = arg('tier', 'veteran') === 'all' ? ['recruit', 'veteran', 'nightmare', 'apocalypse'] : arg('tier', 'veteran').split(',');
 const PLAYERS = +arg('players', 2), AI = arg('ai', 'brutal'), MINUTES = +arg('minutes', 30), SEED = +arg('seed', 3), OUTBREAK = arg('outbreak', 'high');
 const MAP = arg('map', ''), JSON_OUT = arg('json', ''), HUMAN = process.argv.includes('--human');
+const TRACE = process.argv.includes('--trace');   // blightally: every 30 s, each seat's army, base, stock and the creatures near its HQ
 const TURTLE = +arg('turtle', 0), INCOME = +arg('income', 1), SEEDS = arg('seeds', '') ? arg('seeds', '').split(',').map(Number) : [SEED];
 const { MAPS_BY_ID } = await import('../server/sim/mapCatalog.js');
 if (MAP && !MAPS_BY_ID[MAP]) throw new Error(`unknown map ${MAP}`);
@@ -125,6 +126,8 @@ function runOne(mode, tier, SEED) {
   const turtles = new Set(g.civs.filter((c) => !c.horde).slice(0, TURTLE).map((c) => c.id));
   // --income: the turtles' resource multiplier (a stronger economy than the AI's: a proxy for a good human player)
   for (const id of turtles) g.civs[id].income = INCOME;
+  // blightally: a turtle stands in for a human: the AI ally's sectors read its held lanes as a human's (actionAIBlight)
+  for (const id of turtles) g.civs[id].standIn = true;
   // per-wave bookkeeping: units and value the defenders lost (a defender's unit or building that left the match)
   const known = new Map();
   let waveLost = 0, waveLostV = 0, killedAt = 0, peakArmy = 0, peakUnits = 0, lostV = 0, movesAt = 0;
@@ -142,7 +145,7 @@ function runOne(mode, tier, SEED) {
     return { army, units };
   };
   const end = MINUTES * 60 * 10;
-  const works = {}, before = {};
+  const works = {}, before = {}, fell = {};
   let lastPhase = h.phase;
   for (let i = 0; i < end && !g.over; i++) {
     const t0 = performance.now();
@@ -152,6 +155,23 @@ function runOne(mode, tier, SEED) {
     checkSpawns();
     for (const id of turtles) { const c = g.civs[id]; if (c.alive) turtleStep(g, c, i); }
     if (i % 20 === 0) census();
+    if (TRACE && i % (+arg("every", 300)) === 0) {
+      const line = [];
+      for (const c of g.civs) {
+        if (c.horde) continue;
+        const hq = [...g.buildings.values()].find((b) => b.owner === c.id && b.type === 'town');
+        let n = 0, v = 0, near = 0;
+        for (const u of g.units.values()) if (u.owner === c.id && !u.auto && u.hp > 0) { n++; v += val(ACTION_UNITS[u.type]); if (hq && Math.hypot(u.x - hq.x, u.z - hq.z) < 12) near++; }
+        let nb = 0; for (const b of g.buildings.values()) if (b.owner === c.id) nb++;
+        let threat = 0; if (hq) for (const u of g.units.values()) if (g.civs[u.owner]?.horde && Math.hypot(u.x - hq.x, u.z - hq.z) < 14) threat++;
+        const note = (c.aiPlan?.notes?.[0]?.text || '') + (hq ? ' @' + Math.round(hq.x) + ',' + Math.round(hq.z) : '');
+        line.push(`#${c.id}${turtles.has(c.id) ? 'T' : 'A'}${c.alive ? '' : '(dead)'} u${n}/${near} v${Math.round(v)} b${nb} hq${hq ? Math.round(100 * hq.hp / hq.maxHp) : '-'} m${Math.round(c.res.materials)} thr${threat} "${note.slice(0, 40)}"`);
+      }
+      if (h.worms?.length) line.push('worms ' + h.worms.map((w) => `${w.ph}:${Math.round(w.x0)},${Math.round(w.z0)}>${Math.round(w.x1)},${Math.round(w.z1)}`).join(' '));
+      console.log(`  t${Math.round(g.time)} w${h.wave} ${h.phase} mire${Math.round(h.stats?.peak ? (h.waveTotal || 0) : 0)} | ${line.join(' | ')}`);
+    }
+    // blightally: when each defender fell (minute, wave), for the ally's survival time
+    if (i % 10 === 0) for (const c of g.civs) if (!c.horde && !c.alive && !fell[c.id]) fell[c.id] = { min: r2(g.time / 60), wave: h.wave };
     if (HUMAN && h.lanes?.length) {
       // the works budget: 300 at the start, then 60 % of each supply drop (a drop lands when a breather starts)
       if (h.phase !== lastPhase) {
@@ -194,6 +214,9 @@ function runOne(mode, tier, SEED) {
     turtles: TURTLE, income: INCOME, peakArmy, peakUnits, lostValue: Math.round(lostV), relieved: h.relieved || 0,
     kd: s.lost ? Math.round(s.killed / s.lost) : s.killed,
     moves: movesRecord(h),
+    // blightally: per seat (turtles first): 'T' turtle or 'A' AI, and when it fell (null: standing at the end); handovers
+    seats: g.civs.filter((c) => !c.horde).map((c) => ({ id: c.id, kind: turtles.has(c.id) ? 'T' : 'A', fell: fell[c.id] || (c.alive ? null : { min: r2(g.time / 60), wave: h.wave }) })),
+    handovers: (h.handovers || []).length, rewards: (h.picks || []).length,
     waves,
   };
 }
@@ -216,6 +239,7 @@ for (const seed of SEEDS) for (const mode of MODES) for (const tier of mode === 
   console.log(`seed ${seed} ${mode.padEnd(9)} ${String(r.tier).padEnd(10)} ${r.outcome.padEnd(12)} wave ${String(r.wave).padStart(3)}${r.final ? '/' + r.final : ''}  ${r.minutes} min  peak ${r.peak}/${r.cap}  killed ${r.killed}  lost ${r.lost}  k/l ${r.kd}  army peak ${r.peakArmy} (${r.peakUnits} units)  hives burned ${r.hivesBurned}  ` +
     `field ${r.fieldMs.median}/${r.fieldMs.p95} ms  creatures ${r.creatureMs.median}/${r.creatureMs.p95} ms  tick ${r.tickMs.median}/${r.tickMs.p99} ms  (${r.wallSeconds} s)` +
     `  spawns ${r.spawns} clear ${r.clear} behind ${r.behind}${Object.keys(r.perLane).length ? ' lanes ' + JSON.stringify(r.perLane) : ''}` +
-    `  moves ${Object.entries(r.moves).map(([k, v]) => `${k} ${v.fired}/${v.landed}/${v.beaten} cost ${v.cost}`).join(', ') || 'none'}`);
+    `  moves ${Object.entries(r.moves).map(([k, v]) => `${k} ${v.fired}/${v.landed}/${v.beaten} cost ${v.cost}`).join(', ') || 'none'}` +
+    `  seats ${r.seats.map((x) => x.kind + (x.fell ? `@${x.fell.min}m/w${x.fell.wave}` : ':up')).join(' ')}  handovers ${r.handovers}  rewards ${r.rewards}`);
 }
 if (JSON_OUT) { const fs = await import('node:fs'); fs.writeFileSync(JSON_OUT, JSON.stringify(results, null, 2)); }

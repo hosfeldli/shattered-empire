@@ -222,6 +222,7 @@ export function mireClear(game, h) {
   for (const u of m.knots.values()) if (game.units.get(u.id) === u) game.units.delete(u.id);
   m.knots.clear();
   if (h.mv?.list) h.mv.list.length = 0;   // the moves in progress go with it (mireMoves.js)
+  if (h.moves) h.moves.length = 0;
   m.mvN = 0;
 }
 

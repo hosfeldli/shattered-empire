@@ -1,4 +1,4 @@
-// The AI against the Mire's moves (miremoves, 2026-12-22; mireMoves.js, docs/blight/DESIGN.md §10). Kept minimal and
+// The AI against the Mire's moves (miremoves, 2026-12-22; mireMoves.js, docs/blight/DESIGN.md §11). Kept minimal and
 // apart from the AI's Blight defence (actionAI.blightStep, the blightally lane's): it only answers the tells, once per
 // move, with the counter each move names:
 //   breach  every ready gun (bombard) in range shells the mound, again while it is still piling;
@@ -27,7 +27,8 @@ export function mireMoveReact(game, civ, owned) {
   for (const e of moves) {
     const seen = p.mvSeen[e.id] || 0;
     if (e.k === 'flank') {
-      if (seen) continue;
+      // on lane maps the ally's own defence (actionAIBlight, reading h.moves) moves its reserve to the threatened lane
+      if (seen || h.lanes?.length) continue;
       p.mvSeen[e.id] = 1;
       // just inside the perimeter on the weak side (the reserve meets the surge at the line, it does not run out into it)
       const rin = Math.max(2, e.rp - 1);

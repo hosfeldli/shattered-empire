@@ -1,6 +1,6 @@
 # miremoves: the Mire's moves (Round 2, fun and visuals)
 
-Status: **done**. The design is in docs/blight/DESIGN.md §10.
+Status: **done**. The design is in docs/blight/DESIGN.md §11.
 
 ## What was built
 The wave director (`hordeDirector.movesFor`) gives each co-op wave a number of moves:
@@ -87,14 +87,21 @@ The sims are very noisy. Identical configurations range from wave 6 to wave 35, 
 - **Earlier tuning passes:** the folder D:/Projects/se_scratch/fb/miremoves_sim holds before, after, after2, after3, after4 and after5.
 
 ## Verification
-- `npm test`: 760 tests, 759 pass, 1 skipped; the load test passes. This includes the 9 new tests: each move triggers, is telegraphed before it acts, gives one counter notice and resolves; a shelled breach collapses; a shot bulge fizzles; a screened gun is not picked; play is deterministic; a mid-move save restores; the director plays a wave's moves.
+- After merging feature/unity-client (blightally):
+  - `npm test`: 768 tests, 767 pass, 1 skipped; the load test passes.
+  - EditMode: 15 pass, 1 skipped.
+  - last_bastion, Veteran, AI defenders, seeds 3–5: all three won, at 70.3, 71.0 and 69.6 min, with every move kind firing.
+- Before the merge, `npm test` gave 760 tests, 759 pass, 1 skipped; the load test passed. This includes the 9 new tests: each move triggers, is telegraphed before it acts, gives one counter notice and resolves; a shelled breach collapses; a shot bulge fizzles; a screened gun is not picked; play is deterministic; a mid-move save restores; the director plays a wave's moves.
 - Unity batch compile: clean. EditMode: 13 pass, 1 skipped (3 new MireMoves tests). Player build: OK.
 - Captures: D:/Projects/se_scratch/fb/miremoves_shots (`node tools/fb-shots.mjs --scenario=moves --only=moves`).
   - Breach rings and fill, volley rings and lunge lane: read clearly at operational zoom.
   - Flank: the chevron arc and the weak-side ring read, but on the sandbox map the weak side is a neighbouring city about 20 units from the HQ, so its marker sits away from the mass.
 
 ## For the lead
-- **Merge:** feature/unity-client is merged in (blightally, blightcore). `game.horde.moves` is filled for blightally's `blightThreat`.
+- **Merge:** feature/unity-client is merged in (blightally, blightcore).
+  - Conflicts were all keep-both, in DESIGN.md (moves are now §11), actionAI.js, actionGame.js, devFeedbackScenario.js, horde.js, blight-sim.mjs, fb-shots.mjs, FeedbackShots.cs and HordeState.cs.
+  - `game.horde.moves` is filled for blightally's `blightThreat`. It is transient: in TRANSIENT and rebuilt each step.
+  - On lane maps, my flank reserve stands down and leaves the reserve to actionAIBlight.
 - **Worm targeting:** out of scope; it gets its own lane.
 - **Workshop folder:** copied locally only and never committed.
 

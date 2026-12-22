@@ -1,4 +1,4 @@
-// The Mire's moves (miremoves lane, 2026-12-22, server/sim/mireMoves.js, docs/blight/DESIGN.md §10): the wave director gives
+// The Mire's moves (miremoves lane, 2026-12-22, server/sim/mireMoves.js, docs/blight/DESIGN.md §11): the wave director gives
 // a wave flank surges, breach piles, tendril lunges and tar volleys. Each one triggers on a real defence, is telegraphed
 // (a tell event and a phase in which it does nothing) before it acts, names its counter the first time it comes, is
 // deterministic, and saves and restores exactly in the middle of a move.
@@ -22,6 +22,7 @@ function staged() {
   const g = create();
   const r = stageMoves(g);
   assert.ok(!r.error, r.error);
+  delete g.tick;   // no staging task (stageMoves installs it on the first tick): the tests force the moves themselves
   const h = g.horde;
   for (const gr of h.groups) gr.at = g.time + 1e6;   // no regular wave groups: only the staged tide
   const notify = g.notify.bind(g);
@@ -69,6 +70,8 @@ for (const kind of M.KINDS) {
     const notice = notes.filter((n) => n.title && n.text.includes('Counter:'));
     assert.equal(notice.length, 1, 'one notice naming the counter');
     assert.ok(hordeWire(g, false)?.mv?.some((w) => w[0] === e.id && w[1] === M.KINDS.indexOf(kind) && w[2] === 0), 'on the wire as a tell');
+    step(g);
+    if (kind !== 'volley' && e.ph < 2) assert.ok(h.moves?.some((t) => t.x === e.x && t.z === e.z && t.n >= 60), 'the AI ally sees it (h.moves)');
     // nothing happens before the tell has run its course
     const t0 = e.t0;
     let actedAt = -1;

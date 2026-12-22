@@ -26,7 +26,24 @@
       "Blight modes now have an army limit: 160 / 260 / 360 supply by era on Veteran (more on Recruit, less on harder tiers and in larger co-op games). Defences need no capacity, so hold with works and upgrades.",
       "Between Blight waves the HUD shows the size of the next wave, and in Survival it counts down to the last stand and the relief.",
       "Nightmare and Apocalypse ease in their extra health, damage and wave size over the first 15 waves, and directed waves come faster, so a Survival run to relief takes about an hour.",
-      "Bounty from enlarged Blight waves grows more slowly than the wave itself, so huge waves no longer pay out a runaway economy."
+      "Bounty from enlarged Blight waves grows more slowly than the wave itself, so huge waves no longer pay out a runaway economy.",
+      "Blight co-op: AI allies now hold their own sector. They take the gates you are not holding, split the lanes between them (the far East Gate on Last Bastion too), and garrison a newly opened lane during the breather before its first wave.",
+      "AI allies keep their artillery behind an infantry screen and a mobile vehicle reserve behind the hardest-pressed gate, fall back to your line when a gate breaks, and fortify and rebuild their gates between waves.",
+      "AI allies no longer save for strategic missiles against the Blight, and only strike hives between waves when their army is strong; a strike is called back when the wave comes.",
+      "When a Blight co-op teammate falls, their surviving units and field works pass to the living teammates, with 60% of their stockpile, half their income for the rest of the run and a larger army limit."
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "The Blight's supply drop between waves is now shared in full among the surviving players, so losing a teammate no longer loses most of their share.",
+      "New: breather rewards. After each Blight wave choose one of three (reinforcements, an armoured group, a turret section, a weapon upgrade, an artillery barrage or a supply cache), with 1 / 2 / 3 or a click. Rewards grow with the wave.",
+      "An artillery barrage reward fires its salvos at the largest Mire mass near your line once the next wave arrives.",
+      "If you don't choose a breather reward before the next wave, one is chosen for you.",
+      "Coastlines are now drawn as natural curves with sandy beaches, a wet band at the waterline and a shallow shelf, instead of following the hex grid. Units, roads and buildings sit exactly as before.",
+      "New water: it darkens with depth so shallows and deep water read at a glance, with foam at the shore, moving waves, sky reflections and sun glitter. Rivers visibly flow downstream.",
+      "Ground textures blend naturally: sand, marsh, tundra and snow patches have soft, frayed edges instead of hexagons, and steep slopes show rock that no longer stretches.",
+      "Trees, shrubs and boulders no longer grow in the shallows or on the beach."
      ]
     }
    ]

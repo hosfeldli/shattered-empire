@@ -165,41 +165,7 @@ namespace SE.Runtime.Landscape
             return w;
         }
 
-        float4 HexAttr(int i, bool biome) => biome ? HexBiome(i) : new float4(HexColor(i), 0);
-
-        float4 MeanColor(int i, int a, int b, bool biome = false)
-        {
-            float4 s = HexAttr(i, biome); int c = 1;
-            if (a >= 0 && Known[a] != 0) { s += HexAttr(a, biome); c++; }
-            if (b >= 0 && Known[b] != 0) { s += HexAttr(b, biome); c++; }
-            return s / c;
-        }
-
-        float4 SectorColor(int tile, int sector, int point, bool biome = false)
-        {
-            if (point == 1 || point == 2)
-            {
-                int corner = point == 1 ? sector : (sector + 1) % 6;
-                return MeanColor(tile, Nb[tile * 6 + HexMath.CornerDirs[corner * 2]], Nb[tile * 6 + HexMath.CornerDirs[corner * 2 + 1]], biome);
-            }
-            return point == 3 ? MeanColor(tile, Nb[tile * 6 + HexMath.PosMod(1 - sector, 6)], -1, biome) : HexAttr(tile, biome);
-        }
-
         static Color32 PackBiome(float4 w) => Pack(w.xyz, w.w);
-
-        float4 GroundColor(int tile, float x, float z, bool biome = false)
-        {
-            TerrainView.LocateSector(x, z, out int sector, out float u, out float v);
-            int tri = u + v <= .5f ? u >= v ? 0 : 1 : u >= v ? u >= .5f ? 2 : 3 : v >= .5f ? 4 : 5;
-            int a = TerrainView.SectorTris[tri * 3], b = TerrainView.SectorTris[tri * 3 + 1], c = TerrainView.SectorTris[tri * 3 + 2];
-            float2 origin = new float2(TerrainView.SectorU[a], TerrainView.SectorV[a]);
-            var e1 = new float2(TerrainView.SectorU[b], TerrainView.SectorV[b]) - origin;
-            var e2 = new float2(TerrainView.SectorU[c], TerrainView.SectorV[c]) - origin;
-            var p = new float2(u, v) - origin;
-            float determinant = e1.x * e2.y - e1.y * e2.x;
-            float s = (p.x * e2.y - p.y * e2.x) / determinant, r = (e1.x * p.y - e1.y * p.x) / determinant;
-            return SectorColor(tile, sector, a, biome) * (1 - s - r) + SectorColor(tile, sector, b, biome) * s + SectorColor(tile, sector, c, biome) * r;
-        }
 
         static Color32 Pack(float3 c, float a)
         {
@@ -215,14 +181,110 @@ namespace SE.Runtime.Landscape
             return math.normalize(new float3(-hx, 2f * e, hz));   // map gradient, mirrored into Unity space
         }
 
-        Color32 ShadeAt(float3 baseColor, float y, bool seaFloor)
+        /// <summary>
+        /// The vertex colour: snow on high ground over the base colour. Alpha (Terrain.shader): 0 sea or lake floor (no slope
+        /// rock, no ground relief), 1 dry land; shoreline lane (2026-12-22): .5..1 land in the wet band above the waterline
+        /// (wetness = (1 - a) * 2). The beach sand comes from the coast field (CoastShade), no longer from the absolute
+        /// height, which drew sand on every low hex as a hex-edged patch.
+        /// </summary>
+        Color32 ShadeAt(float3 baseColor, float y, float alpha)
         {
-            // snow on high ground, sand at the waterline
             float snow = math.saturate((y - 4.1f) * 1.2f);
             float3 c = math.lerp(baseColor, new float3(0.9f, 0.92f, 0.94f), snow);
-            if (!seaFloor && y < 0.16f) c = math.lerp(c, new float3(0.68f, 0.62f, 0.46f), math.saturate((0.16f - y) * 8f));
-            return Pack(c, seaFloor ? 0f : 1f);
+            return Pack(c, alpha);
         }
+
+        /// <summary>Support of the colour and biome-material blur (world units; the hex spacing is √3).</summary>
+        const float AttrRadius = 2.3f;
+
+        /// <summary>
+        /// Shoreline lane (2026-12-22): the ground colour and biome material weights at a map point (x, z) of hex tile: the
+        /// hex attributes of the hex, its ring and the ring beyond blended by a compact kernel (2.3) at a domain-warped point,
+        /// so sand, marsh, tundra, snow and the ground palette meet in soft, wandering patches instead of meeting along the
+        /// hex edges (the sector-mean blend drew every patch as a hexagon). One continuous function of the position: shared
+        /// vertices of neighbouring hexes and chunks get the same values.
+        /// </summary>
+        void BlurAttrs(in TerrainView v, int tile, float x, float z, out float3 col, out float4 bio)
+        {
+            int* ring = stackalloc int[19];
+            v.Ring2(tile, ring);
+            v.CoastWarp(x + 37.7f, z - 21.3f, out float wx, out float wz);
+            float qx = x + wx * .8f, qz = z + wz * .8f;
+            const float invR2 = 1f / (AttrRadius * AttrRadius);
+            float3 c = 0; float4 b = 0; float sw = 0;
+            for (int n = 0; n < 19; n++)
+            {
+                int h = ring[n];
+                if (h < 0 || Known[h] == 0) continue;
+                float dx = HexMath.DxWrap(qx, HexMath.CenterX(h, W), Period, WrapFlag != 0), dz = HexMath.CenterZ(h, W) - qz;
+                float r2 = (dx * dx + dz * dz) * invR2;
+                if (r2 >= 1f) continue;
+                float k = 1f - r2; k = k * k * k;
+                c += HexColor(h) * k; b += HexBiome(h) * k; sw += k;
+            }
+            if (sw <= 0f) { col = HexColor(tile); bio = HexBiome(tile); return; }
+            col = c / sw; bio = b / sw;
+        }
+
+        /// <summary>The map's beach: pale sand on temperate and autumn coasts, ochre in the rocky desert, grey shingle in the boreal north, mud in the wetland.</summary>
+        float3 BeachColor() => Look == BiomeLook.Desert ? new float3(.78f, .66f, .47f) : Look == BiomeLook.Boreal ? new float3(.55f, .55f, .52f)
+            : Look == BiomeLook.Wetland ? new float3(.50f, .48f, .40f) : Look == BiomeLook.Highland ? new float3(.60f, .58f, .52f) : new float3(.72f, .66f, .51f);
+
+        float PNoise(float x, float z, float frequency, float offset)
+        {
+            int cells = math.max(4, (int)math.round(Period * frequency));
+            float scale = cells / Period;
+            return TerrainView.PeriodicNoise(x * scale + offset, z * scale - offset * .7f, cells);
+        }
+
+        /// <summary>
+        /// Shoreline lane (2026-12-22): the coast's surface at a point of shore hex tile, at drawn height y: from the same coast
+        /// field as the drawn waterline (TerrainView.CoastField). Under the water a sandy shelf darkening to the sea floor; above
+        /// it a beach of the map's sand in a band of height over the water (wider on a low coast, a thin strand under a cliff),
+        /// its inland edge frayed by noise, and the wet band at the waterline (carried in the alpha: Terrain.shader darkens and
+        /// glosses it). The sand rides the desert-sand material weight, so it gets that material's grain. Returns the alpha.
+        /// </summary>
+        float CoastShade(in TerrainView v, int tile, float x, float z, float y, ref float3 col, ref float4 bio)
+        {
+            float s = v.CoastField(tile, x, z, out float level, out _, out _);
+            if (level <= TerrainView.NoWater * .5f) return v.IsSea(tile) ? 0f : 1f;
+            float h = y - level;
+            float n1 = PNoise(x, z, .9f, 3.7f), n2 = PNoise(x, z, 2.6f, 9.1f);
+            float3 sand = BeachColor() * (.94f + n2 * .12f);
+            if (h < 0f) { col = UnderwaterColor(h, n2, out bio); return 0f; }
+            // (soft ramps: a weight that jumps within one triangle of the refined grid draws that triangle's straight edges)
+            // (the ramps span two or more cells of the refined grid; Terrain.shader turns the soft weight into a crisp, frayed edge)
+            float beach = (1f - math.smoothstep(0f, .16f + .07f * n1, h)) * (1f - math.smoothstep(.2f, 1.2f, s + (n1 - .5f) * .35f));
+            float wet = 1f - math.smoothstep(.0f, .03f + .025f * n2, h);
+            col = math.lerp(col, sand, beach);
+            bio.x = math.max(bio.x, beach * .9f);
+            bio.yz *= 1f - beach;
+            bio.w *= 1f - math.max(beach * .6f, wet);
+            return 1f - wet * .5f;
+        }
+
+        /// <summary>The bed under standing water at depth -h: a sandy shelf darkening to the sea floor. Every water vertex uses
+        /// it (shore or not), so an open-water hex never shows its own biome colour as a hexagon through the clear water.</summary>
+        float3 UnderwaterColor(float h, float n2, out float4 bio)
+        {
+            float3 sand = BeachColor() * (.94f + n2 * .12f);
+            float shelf = math.smoothstep(0f, .14f, -h), deep = math.smoothstep(.08f, .55f, -h);
+            bio = new float4((1f - shelf) * .7f, 0, 0, 0);
+            return math.lerp(math.lerp(sand * new float3(.88f, .90f, .86f), BiomeColor(1), shelf), BiomeColor(0), deep);
+        }
+
+        /// <summary>A vertex of an open-water hex (sea or lake, no shore): the bed colour at its depth under the hex's water,
+        /// and whether it is under water (vertex alpha 0: no slope rock or ground relief, as on the shore hexes' bed).</summary>
+        bool FloorShade(int i, float x, float z, float y, ref float3 col, ref float4 bio)
+        {
+            float level = WaterLevelFor(i);
+            if (level <= TerrainView.NoWater * .5f || y >= level) return false;
+            col = UnderwaterColor(y - level, PNoise(x, z, 2.6f, 9.1f), out bio);
+            return true;
+        }
+
+        /// <summary>Whether a plant or tree at drawn height y in hex i would stand in the water or on the beach (margin over the water).</summary>
+        static bool AtWater(in TerrainView v, int i, float y, float margin) => v.HasShore(i) && y < v.NearWaterLevel(i) + margin;
 
         /// <summary>
         /// The water surface over hex i: its own sea or lake level, or (a shore hex) the highest level of a
@@ -536,7 +598,7 @@ namespace SE.Runtime.Landscape
                 if (Hash(i * 19 + k, Seed + 92) < .3f && treeA < TreesA.Length && (TreeScars[local] & bit) == 0)
                 {
                     float x = (ax + bx) * .5f, z = (az + bz) * .5f;
-                    if (OnChannel(i, x, z)) continue;
+                    if (OnChannel(i, x, z) || AtWater(v, i, v.GroundHeight(x, z), .06f)) continue;
                     if (math.abs(v.DamageHeight(i, x, z)) > .012f || v.OnTrenchWorks(i, x, z)) { TreeScars[local] |= bit; continue; }
                     float g = Hash(i * 23 + k, Seed + 93), sc = (.36f + g * .2f) * LookTreeScale(b);
                     float th = TreeHeight > 0 ? TreeHeight : 1f;
@@ -554,7 +616,7 @@ namespace SE.Runtime.Landscape
 
         void PutShrub(in TerrainView v, int i, int slot, float x, float z, float g, float big, ref int understory)
         {
-            if (OnChannel(i, x, z) || math.abs(v.DamageHeight(i, x, z)) > .01f || v.OnTrenchWorks(i, x, z)) return;
+            if (OnChannel(i, x, z) || math.abs(v.DamageHeight(i, x, z)) > .01f || v.OnTrenchWorks(i, x, z) || AtWater(v, i, v.GroundHeight(x, z), .045f)) return;
             float sc = (.13f + g * .11f) * big * (Look == BiomeLook.Desert ? .85f : 1f);
             Understory[understory++] = InstanceData.TRS(MapSpace.W(x, v.GroundHeight(x, z) - .004f, z), MapSpace.Yaw(g * 6.283f + slot), new float3(sc, sc * (.8f + g * .35f), sc), ShrubColor(i, slot, g, false));
         }
@@ -590,6 +652,7 @@ namespace SE.Runtime.Landscape
                 float h = Hash(i * 83 + r, Seed + 72), big = Hash(i * 89 + r, Seed + 73);
                 float size = (.05f + h * .09f) * (big > .84f ? 2.2f : 1f) * (b >= 8 ? 1.25f : 1f);
                 float y = v.GroundHeight(x, z);
+                if (AtWater(v, i, y, .004f)) continue;   // shoreline: boulders stay out of the water
                 var tint = Look == BiomeLook.Desert ? new float4(.82f + h * .08f, .63f + h * .06f, .48f, 0)
                     : Look == BiomeLook.Boreal ? new float4(.60f, .62f, .64f, 0) : new float4(.66f, .64f, .60f, 0);
                 tint.xyz *= .82f + big * .26f;
@@ -763,7 +826,10 @@ namespace SE.Runtime.Landscape
             // of the shared crater datum (render-only relief, a few decimetres, so actors still stand true).
             float relief = CraterRelief(view, tile, x, z, out float scorch, out float spoil);
             y += relief;
-            color = GroundColor(tile, x - cx, z - cz).xyz;
+            BlurAttrs(view, tile, x, z, out color, out var bio);
+            // shoreline: the beach, the wet band and the shallow shelf from the coast field (the sea floor flag elsewhere)
+            float alpha = sea ? 0f : 1f;
+            if (view.HasShore(tile)) alpha = CoastShade(view, tile, x, z, y, ref color, ref bio);
             var pos = new float3(x - OriginX, y, -z);
             min = math.min(min, pos); max = math.max(max, pos);
             var soil = Biome[tile] >= 9 ? new float3(.30f, .28f, .25f) : new float3(.27f, .23f, .16f);
@@ -774,9 +840,6 @@ namespace SE.Runtime.Landscape
                 float across = view.TrenchNearest(tile, x, z, out _, out _, out _, out _, out _, out _);
                 if (across < .24f) color = math.lerp(color, soil * .72f, math.saturate((.24f - across) / .09f) * .82f);
             }
-            float level = view.NearWaterLevel(tile);
-            if (level > TerrainView.NoWater * .5f)
-                color = math.lerp(color, new float3(.48f, .46f, .39f), math.saturate(1f - math.abs(y - level) / .034f) * .58f);
             var shaded = math.lerp(color, soil, math.saturate(math.abs(depression) * 28));
             if (scorch > 0 || spoil > 0)
             {
@@ -795,7 +858,7 @@ namespace SE.Runtime.Landscape
                 float rz = CraterRelief(view, tile, x, z + e, out _, out _) - CraterRelief(view, tile, x, z - e, out _, out _);
                 normal = math.normalize(normal + new float3(-rx, 0, rz) * (1f / (2f * e)));
             }
-            vertices[vi] = new TerrainVertex { Position = pos, Normal = normal, Color = ShadeAt(shaded, y, sea), Biome = PackBiome(GroundColor(tile, x - cx, z - cz, true)) };
+            vertices[vi] = new TerrainVertex { Position = pos, Normal = normal, Color = ShadeAt(shaded, y, alpha), Biome = PackBiome(bio) };
             indices[ii++] = (uint)vi++;
         }
 
@@ -875,7 +938,7 @@ namespace SE.Runtime.Landscape
             v.RidgeCache = null;   // the ridge cache belongs to the main thread; jobs compute the noise directly
             v.RidgeFilled = null;
             int n0 = Cy * Cs, q0 = Cx * Cs;
-            int hexes = 0, damaged = 0, cratered = 0, water = 0, shoreWater = 0, rivers = 0;
+            int hexes = 0, damaged = 0, cratered = 0, water = 0, shoreWater = 0, rivers = 0, shore = 0;
             for (int lr = 0; lr < Cs; lr++)
                 for (int lq = 0; lq < Cs; lq++)
                 {
@@ -887,6 +950,7 @@ namespace SE.Runtime.Landscape
                     // sized exactly as the refine test below (a building pad is refined too: without it the detailed
                     // buffer overflowed in chunks with many pads; scale pass 2026-11-20)
                     if (v.HasDamage(i) || v.HasShore(i) || v.HasPad(i)) { damaged++; if (CraterHex(i)) cratered++; }
+                    if (v.HasShore(i)) shore++;
                     if (WaterLevelFor(i) > TerrainView.NoWater * 0.5f) { water++; if (v.HasShore(i)) shoreWater++; }
                     if (IsChannel(i)) rivers++;
                 }
@@ -900,8 +964,8 @@ namespace SE.Runtime.Landscape
             var hv = hi.GetVertexData<TerrainVertex>();
             var hix = hi.GetIndexData<uint>();
             var lo = Meshes[1];
-            lo.SetVertexBufferParams(hexes * 7, Layout);
-            lo.SetIndexBufferParams(hexes * 18, IndexFormat.UInt32);
+            lo.SetVertexBufferParams((hexes - shore) * 7 + shore * 42, Layout);   // a shore hex keeps its sectors (shoreline)
+            lo.SetIndexBufferParams((hexes - shore) * 18 + shore * 108, IndexFormat.UInt32);
             var lv = lo.GetVertexData<TerrainVertex>();
             var lix = lo.GetIndexData<uint>();
             int vh = 0, ih = 0, vl = 0, il = 0;
@@ -957,14 +1021,12 @@ namespace SE.Runtime.Landscape
                             float u = TerrainView.SectorU[p], w = TerrainView.SectorV[p];
                             float x = cx + u * ax + w * bx, z = cz + u * az + w * bz;
                             float y = h7[p];
-                            float3 col; float4 bio;
-                            if (p == 1) { col = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k * 2]], Nb[i * 6 + HexMath.CornerDirs[k * 2 + 1]]).xyz; bio = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k * 2]], Nb[i * 6 + HexMath.CornerDirs[k * 2 + 1]], true); }
-                            else if (p == 2) { col = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k2 * 2]], Nb[i * 6 + HexMath.CornerDirs[k2 * 2 + 1]]).xyz; bio = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k2 * 2]], Nb[i * 6 + HexMath.CornerDirs[k2 * 2 + 1]], true); }
-                            else if (p == 3) { col = MeanColor(i, Nb[i * 6 + HexMath.PosMod(1 - k, 6)], -1).xyz; bio = MeanColor(i, Nb[i * 6 + HexMath.PosMod(1 - k, 6)], -1, true); }
-                            else { col = own; bio = HexBiome(i); }
+                            // shoreline: blended attributes (BlurAttrs), not the per-hex sector means
+                            BlurAttrs(v, i, x, z, out var col, out var bio);
+                            bool under = FloorShade(i, x, z, y, ref col, ref bio) || seaFloor;
                             var pos = new float3(x - OriginX, y, -z);   // Unity world: map z mirrored (see Space)
                             bmin = math.min(bmin, pos); bmax = math.max(bmax, pos);
-                            hv[vh++] = new TerrainVertex { Position = pos, Normal = Normal(v, x, z), Color = ShadeAt(col, y, seaFloor), Biome = PackBiome(bio) };
+                            hv[vh++] = new TerrainVertex { Position = pos, Normal = Normal(v, x, z), Color = ShadeAt(col, y, under ? 0f : 1f), Biome = PackBiome(bio) };
                         }
                         // SECTOR_TRIS winds counter-clockwise in the right-handed map; mirrored into Unity's
                         // left-handed world that is clockwise, Unity's front face, so the order is kept
@@ -972,20 +1034,48 @@ namespace SE.Runtime.Landscape
                     }
                     // coarse LOD: centre and the six corners
                     int baseL = vl;
-                    lv[vl++] = new TerrainVertex { Position = new float3(cx - OriginX, Height[i], -cz), Normal = Normal(v, cx, cz), Color = ShadeAt(own, Height[i], seaFloor), Biome = PackBiome(HexBiome(i)) };
-                    for (int k = 0; k < 6; k++)
+                    if (v.HasShore(i))
                     {
-                        float x = cx + HexMath.CornerX[k], z = cz + HexMath.CornerZ[k];
-                        float y = v.CornerHeight(i, k);
-                        var col = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k * 2]], Nb[i * 6 + HexMath.CornerDirs[k * 2 + 1]]).xyz;
-                        var bio = MeanColor(i, Nb[i * 6 + HexMath.CornerDirs[k * 2]], Nb[i * 6 + HexMath.CornerDirs[k * 2 + 1]], true);
-                        lv[vl++] = new TerrainVertex { Position = new float3(x - OriginX, y, -z), Normal = Normal(v, x, z), Color = ShadeAt(col, y, seaFloor), Biome = PackBiome(bio) };
+                        // shoreline (2026-12-22): a shore hex keeps its whole sector triangulation on the drawn (coast field)
+                        // ground, so the far coast is the same curved line as the near one, not the coarse hexagon. Points it
+                        // shares with a non-shore hex (zone 0) take the coarse heights, so it meets the coarse hexes beside it.
+                        for (int k = 0; k < 6; k++)
+                        {
+                            int k2 = (k + 1) % 6, sectorBase = vl;
+                            for (int p = 0; p < 7; p++)
+                            {
+                                float u = TerrainView.SectorU[p], w = TerrainView.SectorV[p];
+                                float x = cx + u * HexMath.CornerX[k] + w * HexMath.CornerX[k2], z = cz + u * HexMath.CornerZ[k] + w * HexMath.CornerZ[k2];
+                                float y;
+                                if ((p == 1 || p == 2 || p == 3) && v.CoastZone(i, k, u, w) <= 0f)
+                                    y = p == 1 ? v.CornerHeight(i, k) : p == 2 ? v.CornerHeight(i, k2) : (v.CornerHeight(i, k) + v.CornerHeight(i, k2)) * .5f;
+                                else y = v.GroundHeight(x, z);
+                                BlurAttrs(v, i, x, z, out var col, out var bio);
+                                float alpha = CoastShade(v, i, x, z, y, ref col, ref bio);
+                                lv[vl++] = new TerrainVertex { Position = new float3(x - OriginX, y, -z), Normal = Normal(v, x, z), Color = ShadeAt(col, y, alpha), Biome = PackBiome(bio) };
+                            }
+                            for (int t = 0; t < 18; t++) lix[il++] = (uint)(sectorBase + TerrainView.SectorTris[t]);
+                        }
                     }
-                    for (int k = 0; k < 6; k++)
+                    else
                     {
-                        lix[il++] = (uint)baseL;
-                        lix[il++] = (uint)(baseL + 1 + k);
-                        lix[il++] = (uint)(baseL + 1 + (k + 1) % 6);
+                        BlurAttrs(v, i, cx, cz, out var ownCol, out var ownBio);
+                        bool ownUnder = FloorShade(i, cx, cz, Height[i], ref ownCol, ref ownBio) || seaFloor;
+                        lv[vl++] = new TerrainVertex { Position = new float3(cx - OriginX, Height[i], -cz), Normal = Normal(v, cx, cz), Color = ShadeAt(ownCol, Height[i], ownUnder ? 0f : 1f), Biome = PackBiome(ownBio) };
+                        for (int k = 0; k < 6; k++)
+                        {
+                            float x = cx + HexMath.CornerX[k], z = cz + HexMath.CornerZ[k];
+                            float y = v.CornerHeight(i, k);
+                            BlurAttrs(v, i, x, z, out var col, out var bio);
+                            bool under = FloorShade(i, x, z, y, ref col, ref bio) || seaFloor;
+                            lv[vl++] = new TerrainVertex { Position = new float3(x - OriginX, y, -z), Normal = Normal(v, x, z), Color = ShadeAt(col, y, under ? 0f : 1f), Biome = PackBiome(bio) };
+                        }
+                        for (int k = 0; k < 6; k++)
+                        {
+                            lix[il++] = (uint)baseL;
+                            lix[il++] = (uint)(baseL + 1 + k);
+                            lix[il++] = (uint)(baseL + 1 + (k + 1) % 6);
+                        }
                     }
                     // trees
                     if (seaFloor || v.IsLake(i) || Blocked[lr * Cs + lq] != 0) continue;
@@ -1016,6 +1106,7 @@ namespace SE.Runtime.Landscape
                         uint treeBit = StickyScars != 0 && t < 32 ? 1u << t : 0u;
                         if ((TreeScars[lr * Cs + lq] & treeBit) != 0 && gStage != 1 && gStage != 2) continue;   // destroyed earlier (felled and burnt woods draw their remains): stays destroyed (perf pass 2)
                         float y = v.GroundHeight(x, z);
+                        if (AtWater(v, i, y, .06f)) continue;   // shoreline: no trees in the shallows or on the beach
                         if (math.abs(v.DamageHeight(i, x, z)) > .012f || v.OnTrenchWorks(i, x, z)) { TreeScars[lr * Cs + lq] |= treeBit; continue; }
                         // The detailed tree library is normalized to about one unit tall.
                         // Mature canopy needs a comparable scale to the command buildings.
@@ -1084,6 +1175,7 @@ namespace SE.Runtime.Landscape
                         if ((GrassScars[lr * Cs + lq] & plantBit) != 0) continue;
                         if (math.abs(v.DamageHeight(i, x, z)) > .006f || v.OnTrenchWorks(i, x, z)) { GrassScars[lr * Cs + lq] |= plantBit; continue; }
                         float y = v.GroundHeight(x, z), variation = Hash(i * 61 + t, Seed + 34);
+                        if (AtWater(v, i, y, .03f)) continue;   // shoreline: no grass on wet sand or under the water
                         float scale = .68f + variation * .47f;
                         var color = new float4(.47f + variation * .10f, .53f + variation * .07f, .31f + variation * .065f, 0);
                         if (Season == 2) color.xyz = math.lerp(color.xyz, new float3(.66f, .62f, .50f), .55f);        // Ticket 4: winter straw
@@ -1175,6 +1267,7 @@ namespace SE.Runtime.Landscape
                         var bank = Pack(new float3(1, 1, 1), 0);
                         // deep rivers (flow bucket 2+, about the server's vehicle ford limit) read darker in the middle
                         var mid = Pack(new float3(1, 1, 1), stream ? 0.18f : (Geo[i * 6 + 4] >> 4) >= 2 ? 0.56f : 0.42f);
+                        float flowSpeed = stream ? .55f : math.min(1f, .55f + (Geo[i * 6 + 4] >> 4) * .12f);
                         for (int s = 0; s <= 12; s++)
                         {
                             float t = s / 12f;
@@ -1200,9 +1293,12 @@ namespace SE.Runtime.Landscape
                             if (waterTile >= 0 && Water[waterTile] > -1e8f) y = math.max(y, Water[waterTile] + .001f);
                             // G2: each vertex also carries its lift over the coarse LOD ground (Biome slot, which water ignores
                             // otherwise), so the ribbon stays one unbroken line when the chunk draws its Lo mesh
-                            wv[vw++] = new TerrainVertex { Position = new float3(px - side.x - OriginX, y, -(pz - side.y)), Normal = new float3(0, 1, 0), Color = bank, Biome = RiverLift(v, px - side.x, pz - side.y, y, new float2(-side.x, side.y)) };
-                            wv[vw++] = new TerrainVertex { Position = new float3(px - OriginX, y, -pz), Normal = new float3(0, 1, 0), Color = mid, Biome = RiverLift(v, px, pz, y, default, new float2(side.x, -side.y)) };
-                            wv[vw++] = new TerrainVertex { Position = new float3(px + side.x - OriginX, y, -(pz + side.y)), Normal = new float3(0, 1, 0), Color = bank, Biome = RiverLift(v, px + side.x, pz + side.y, y, new float2(side.x, -side.y)) };
+                            // shoreline (2026-12-22): the water normal carries the downstream direction and speed (Unity xz; WaterSurface.shader
+                            // scrolls the ripples along it); standing water keeps (0, 1, 0)
+                            var flowN = new float3(dir.x * flowSpeed, 1f, -dir.y * flowSpeed);
+                            wv[vw++] = new TerrainVertex { Position = new float3(px - side.x - OriginX, y, -(pz - side.y)), Normal = flowN, Color = bank, Biome = RiverLift(v, px - side.x, pz - side.y, y, new float2(-side.x, side.y)) };
+                            wv[vw++] = new TerrainVertex { Position = new float3(px - OriginX, y, -pz), Normal = flowN, Color = mid, Biome = RiverLift(v, px, pz, y, default, new float2(side.x, -side.y)) };
+                            wv[vw++] = new TerrainVertex { Position = new float3(px + side.x - OriginX, y, -(pz + side.y)), Normal = flowN, Color = bank, Biome = RiverLift(v, px + side.x, pz + side.y, y, new float2(side.x, -side.y)) };
                             // The river has a wet earthen margin, sampled on the same
                             // ground as the landscape rather than a floating decorative plate.
                             for (int shoreSide = -1; shoreSide <= 1; shoreSide += 2)
@@ -1213,9 +1309,10 @@ namespace SE.Runtime.Landscape
                                     var pos = new float3(margin.x - OriginX, gy, -margin.y);
                                     int cell = HexMath.TileAt(margin.x, margin.y, W, H, WrapFlag != 0);
                                     int dryCell = cell >= 0 && Known[cell] != 0 ? cell : i;
-                                    var dry = HexColor(dryCell);
+                                    BlurAttrs(v, dryCell, margin.x, margin.y, out var dry, out var dryBio);   // shoreline: the same blended ground as beside it
                                     var tint = edge == 0 ? new float3(.40f, .38f, .32f) : dry;
-                                    hv[vh++] = new TerrainVertex { Position = pos, Normal = Normal(v, margin.x, margin.y), Color = Pack(tint, 1), Biome = edge == 0 ? default : PackBiome(HexBiome(dryCell)) };
+                                    // the inner margin is wet earth (Terrain.shader wet band); the outer one dry ground
+                                    hv[vh++] = new TerrainVertex { Position = pos, Normal = Normal(v, margin.x, margin.y), Color = Pack(tint, edge == 0 ? .62f : 1f), Biome = edge == 0 ? default : PackBiome(dryBio) };
                                     bmin = math.min(bmin, pos); bmax = math.max(bmax, pos);
                                 }
                         }

@@ -7,7 +7,7 @@ import { addCrater, addSmoke, battlefieldSnapshot, battlefieldStep, rememberBatt
 import { bridgesFor } from './bridges.js';
 import { stageRoads } from './devRoadScenario.js';   // roads art 2026-12-13: dev 'roads' sandbox scenario (captures)
 import { stagePolish } from './devPolishScenario.js';   // polish-2 2026-12-13: dev 'polish' / 'polish_<station>' sandbox scenarios (captures)
-import { stageFeedback, stageMire, stageMoves, stageClaim } from './devFeedbackScenario.js';   // 2026-12-19 perf lane: dev 'fbshots' sandbox scenario (captures)
+import { stageFeedback, stageMire, stageMoves, stageClaim, stageReward, stageRef } from './devFeedbackScenario.js';   // 2026-12-19 perf lane: dev 'fbshots' sandbox scenario (captures)
 import { actionDefinitions, ACTION_BUILDINGS, ACTION_UNITS, OUTPOST_TYPES } from './actionDefinitions.js';
 import { ActionNavigation, centerOf, distance, dxBetween, footprintReach, MoverIndex, SpatialIndex, tileAt, TILE_X, TILE_Z, wrapX } from './actionNavigation.js';
 import { TargetIndex } from './targetIndex.js';
@@ -35,6 +35,8 @@ import { captureStep } from './actionCapture.js';
 import { ejectAll, garrisonCommand, garrisonRally, garrisonStep, garrisonWire, leaveBuilding, ungarrisonCommand } from './actionGarrison.js';
 import { voteWire } from './speedVote.js';
 import { HORDE_OBJECTIVE, hordeOutcome, hordeStep, hordeWire, setupHorde } from './horde.js';   // BLIGHT survival mode (HORDE_MODE.md)
+import { hordeHandover } from './hordeAllies.js';   // blightally: a fallen Blight teammate hands over
+import { blightPick } from './hordeRewards.js';     // blightally: breather rewards (pick one of three)
 import { applyUnitRules, normalizeRules, startResources } from './matchRules.js';   // Ticket 4: game creation settings
 import { forestLevelOf, mapStyleOf, sketchGen } from './sketchMaps.js';
 import { makeUnit } from './unitShape.js';   // Scale Phase 3: one hidden class for every unit
@@ -882,6 +884,9 @@ export class ActionGame extends Game {
       const captureForce = [...this.units.values()].some((u) => u.owner === civ.id && !u.auto && ACTION_UNITS[u.type].capture);
       const secured = sites.some((s) => !s.hq) && civ.res.materials >= (civ.emergencyUsed ? ACTION_BUILDINGS.town.cost.materials : 140);
       if ((captureForce || secured) && this.time < civ.recoveryUntil) continue;
+      // blightally (2026-12-22): in the Blight modes a fallen player's units, field works and a share of its stockpile and
+      // income pass to its teammates first (hordeAllies.js); what is left falls with it as before
+      if (this.horde) hordeHandover(this, civ);
       civ.alive = false;
       for (const u of this.units.values()) if (u.owner === civ.id) { u.hp = 0; this.units.delete(u.id); }
       for (const b of [...this.buildings.values()]) if (b.owner === civ.id) this.loseBuilding(b);
@@ -1129,6 +1134,7 @@ export class ActionGame extends Game {
         const stroke = Array.isArray(cmd.points) ? cmd.points.slice(0, 72).map((v) => this.point(v)).filter(Boolean) : null;
         return terrainOrder(this, civ, cmd.op, p, cmd.preview === true, stroke, Number(cmd.radius), cmd.amount == null ? 1 : Number(cmd.amount));
       }
+      case 'blightPick': return blightPick(this, civ, cmd.i ?? cmd.index);   // blightally: a breather reward (hordeRewards.js)
       case 'missileBuild': return missileCommand(this, civ, cmd.id, null);
       case 'missileLaunch': return p ? missileCommand(this, civ, cmd.id, p) : { error: 'Choose a strategic target.', code: 'no_point' };
       case 'sandbox': return this.sandbox && cmd.op === 'scenario' ? this.stageScenario(cmd.key) : { error: 'This action requires the combat sandbox.', code: 'unavailable' };
@@ -1141,7 +1147,9 @@ export class ActionGame extends Game {
     if (key === 'fbshots') return stageFeedback(this);   // dev capture staging (devFeedbackScenario.js)
     if (key === 'fbmire') return stageMire(this);   // shots2 2026-12-20: the Mire, the Worm and Spore Spires (needs objective 'horde')
     if (key === 'fbmoves') return stageMoves(this);   // miremoves 2026-12-22: the Mire's moves, forced in turn (needs objective 'horde')
+    if (key === 'fbreward') return stageReward(this);   // blightally 2026-12-22: the breather reward picker (needs objective 'horde')
     if (key === 'fbclaim') return stageClaim(this);   // claimunseen 2026-12-20: a capture order on a never-seen site (fog on)
+    if (key === 'fbref') return stageRef(this);   // shoreline 2026-12-22: the reference views for visual reviews (a quiet sandbox, units on the coast)
     const count = { rifles: 10, mixed: 20, armor: 18, artillery: 24, air: 24, strategic: 30, stronghold: 36, nuke: 30, large: 30, massive: 500, stress: 1000, tanks: 30, showcase: 36, review: 20, roads: 8 }[key];
     if (!Number.isInteger(count)) return { error: 'Unknown combat scenario.' };
     if (key === 'stronghold' || key === 'nuke') {   // 2026-12-13 'nuke': the same bases, the silo first and armed (nuke captures)

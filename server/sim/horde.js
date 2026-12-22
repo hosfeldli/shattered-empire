@@ -44,6 +44,9 @@ import { blazeStep, creditKills, creditWorm, rebuildFire, recount, slowUnit, slo
 import { MIRE, MIRE_TYPE, mireConstants, mireHooks, mireKeyframe, mireLoad, mirePour, mireSave, mireSpawner, mireState, mireStep, mireThreats, mireTotal, mireWire } from './mire.js';
 // the wave director (blightcore, 2026-12-22): co-op waves sized from the defenders' measured strength (hordeDirector.js)
 import { bountyScale, directed, directorSample, directorSize, directorState } from './hordeDirector.js';
+// blightally (2026-12-22): a fallen ally hands over (hordeAllies.js); breather rewards, pick one of three (hordeRewards.js)
+import { alliesSample } from './hordeAllies.js';
+import { offerRewards, rewardsStep, rewardsWire, settleRewards } from './hordeRewards.js';
 
 export { HORDE_OBJECTIVE, isHordeType, PROFILE };
 const HORDE_TEAM = 11;
@@ -117,6 +120,8 @@ export function setupHorde(game, options = {}) {
     // blightcore (2026-12-22): the wave director (hordeDirector.js), the wave's kill-bounty scale, Survival's relief
     dir: null, bm: 1, endless, relieved: 0,
     mv: null,   // the Mire's moves (mireMoves.js): the wave's plan, the live moves, what was announced, the record
+    // blightally (2026-12-22): fallen allies' estates (hordeAllies.js) and the breather rewards (hordeRewards.js)
+    bequest: {}, allyInc: {}, handovers: [], offers: {}, picks: [], barrages: [], shells: [],
   };
   const h = game.horde;
   directorState(h);
@@ -281,7 +286,7 @@ export function blightFront(game, home) {
 
 const b64 = (a) => Buffer.from(a.buffer, a.byteOffset, a.byteLength).toString('base64');
 const fromB64 = (s) => { const buf = Buffer.from(s, 'base64'); const out = new Uint8Array(buf.byteLength); out.set(buf); return out; };
-const TRANSIENT = new Set(['blight', 'blightKey', 'live', 'count', 'wire', 'wireTick', 'wireEcon', 'packs', 'fireT', 'fireN', 'fireKey', 'fb', 'm']);   // slowNow is saved: it gathers over a half second (slowedStep)
+const TRANSIENT = new Set(['blight', 'blightKey', 'live', 'count', 'wire', 'wireTick', 'wireEcon', 'packs', 'fireT', 'fireN', 'fireKey', 'fb', 'm', 'moves']);   // slowNow is saved: it gathers over a half second (slowedStep)
 
 export function serializeHorde(game) {
   const h = game.horde;
@@ -314,7 +319,8 @@ export function restoreHorde(game, data, units = null) {
   // a version-1 save (0.7.0): survival on veteran (missing keys are appended)
   const defaults = { mode: 'survival', diff: 'veteran', outbreak: null, waveLimit: 0, clockAt: 0, squad: 1, teams: [0], spite: {}, killsAt: {}, lostAt: 0,
     regrow: 0, heart: 0, heartStage: 0, heartPrev: 0, final: 0, receding: [], outcome: null, lanes: [], next: [], cur: [], cx: 0, cz: 0,
-    blaze: [], blazeVer: 0, slowed: [], mHp: 1, mDmg: 1, mSpeed: 1, worms: [], wormSeq: 0, dir: null, bm: 1, endless: 0, relieved: 0, mv: null };
+    blaze: [], blazeVer: 0, slowed: [], mHp: 1, mDmg: 1, mSpeed: 1, worms: [], wormSeq: 0, dir: null, bm: 1, endless: 0, relieved: 0,
+    bequest: {}, allyInc: {}, handovers: [], offers: {}, picks: [], barrages: [], shells: [], mv: null };
   for (const [k, v] of Object.entries(defaults)) if (!(k in h)) h[k] = v;
   // the save bug (REQUESTS.md, 2026-12-12): the version and The Blight's civ index must survive any save, also one that
   // lost them (written by an older build, or by a tool that copied the state without them): the civ is the one flagged
@@ -390,6 +396,8 @@ export function hordeStep(game) {
   heartStep(game, h);
   // the director's income average, and between waves the next wave's preview (the HUD's "next wave" count)
   if (directorSample(game, h) && h.phase !== 'wave') h.dir.nx = previewNext(game, h, time);
+  alliesSample(game, h);          // each seat's income average (a fallen ally's stipend: hordeAllies.js)
+  rewardsStep(game, h);           // breather rewards: the barrages fire, their shells land (hordeRewards.js)
   blazeStep(game, h, time);
   fieldsTick(game, h);            // the shared flow fields on their cadence (hordeCreatures.js)
   const p0 = PROFILE.on ? performance.now() : 0;
@@ -504,6 +512,7 @@ function startWave(game, h, time) {
   h.lostAt = h.stats.lost;
   // lane maps: this wave comes down the lanes announced at the start of the breather
   if (h.lanes.length) { h.cur = h.next.length ? h.next : pickLanes(game, h, h.wave); h.next = []; }
+  settleRewards(game, h);   // blightally: an unpicked breather reward is chosen for its seat, the offers close
   const sources = spawnSources(game, h);
   // Versus: each team gets its own share of the wave, from the source nearest its bases, grown by its rivals' spite
   const fronts = h.mode === 'versus' && h.teams.length > 1 ? versusFronts(game, h, sources) : [{ team: -1, share: 1, sources }];
@@ -637,7 +646,9 @@ function endWave(game, h, time, cleared) {
   const breather = h.mode === 'outbreak' ? BLIGHT_MODES.outbreak[h.outbreak].cycle * .2 : breatherSeconds(h.wave) * diff.breather + (regroup ? 15 : 0);
   h.phaseEnd = r2(time + breather);
   if (h.mode !== 'outbreak' && live.length) {
-    const s = HORDE.supply, share = (cleared ? 1 : .5) * diff.supply * (regroup ? 1.3 : 1) * Math.sqrt(Math.max(1, h.squad) / live.length);
+    // blightally (2026-12-22, DESIGN.md: the fallen ally's supply share goes to the survivors): the squad's whole drop is
+    // shared by the living (was the square root of it: two thirds of a fallen partner's share went missing)
+    const s = HORDE.supply, share = (cleared ? 1 : .5) * diff.supply * (regroup ? 1.3 : 1) * (Math.max(1, h.squad) / live.length);
     const mats = Math.round((s.materials + s.perWaveMaterials * h.wave) * share), energy = Math.round((s.energy + s.perWaveEnergy * h.wave) * share);
     h.stats.supplies += (mats + energy) * live.length;
     // lane maps: the next wave's lanes are chosen now, so the squad has the whole breather to shift its guns
@@ -658,6 +669,7 @@ function endWave(game, h, time, cleared) {
       const tile = tileAt(L.gx, L.gz);
       for (const c of live) game.notify(c.id, `The Blight has found ${L.name}. Fortify it: the next wave comes through it.`, { kind: 'warning', level: 'critical', title: 'A new way in', ...(tile >= 0 && { tile }) });
     }
+    offerRewards(game, h);   // blightally: pick one of three (hordeRewards.js)
   } else if (h.lanes.length) h.next = pickLanes(game, h, h.wave + 1);
   // the Blight grows back
   if (h.mode === 'purge') {
@@ -1170,6 +1182,8 @@ function wireOf(game, h, econ, full) {
   // blightcore: the director's next wave (creatures, between waves), an endless run and the wave it was relieved on
   if (h.phase !== 'wave' && h.dir?.nx) out.nx = h.dir.nx;
   if (h.endless) out.en = 1;
+  // blightally: the open breather rewards (every seat's; the client shows its own): hordeRewards.rewardsWire
+  { const rw = rewardsWire(h); if (rw) out.rw = rw; }
   if (h.relieved) out.rv = h.relieved;
   // Survival's relief wave: seconds until the relief column arrives
   if (h.phase === 'wave' && h.mode === 'survival' && h.final && h.wave >= h.final) out.rl = Math.max(0, Math.ceil(h.waveStart + h.waveLimit - time));

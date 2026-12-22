@@ -160,7 +160,7 @@ namespace SE.Runtime.Landscape
             if (oceanHorizon != null) Object.Destroy(oceanHorizon);
             if (horizonMaterial == null)
             {
-                horizonMaterial = new Material(RenderResources.Water) { name = "Ocean horizon", renderQueue = RenderResources.Water.renderQueue - 1 };
+                horizonMaterial = new Material(RenderResources.WaterSurface) { name = "Ocean horizon", renderQueue = RenderResources.WaterSurface.renderQueue - 1 };
                 horizonMaterial.SetFloat("_Horizon", 1);
             }
             var mesh = new MeshBuilder(); var grid = world.Grid;
@@ -595,10 +595,10 @@ namespace SE.Runtime.Landscape
             treeLodDistances[0] = TreeLoDistance; treeLodDistances[1] = TreeFarDistance;
             if (ViewLod.Valid) cameraPos = ViewLod.Eye;   // detail bands follow the zoom, not the telephoto eye
             var terrainParams = new RenderParams(RenderResources.Terrain) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
-            var waterParams = new RenderParams(RenderResources.Water) { shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true };
+            var waterParams = new RenderParams(RenderResources.WaterSurface) { shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true };
             if (farWaterMaterial == null)
             {
-                farWaterMaterial = new Material(RenderResources.Water) { name = "Water (coarse ground LOD)" };
+                farWaterMaterial = new Material(RenderResources.WaterSurface) { name = "Water (coarse ground LOD)" };
                 farWaterMaterial.SetFloat("_RiverFar", 1);
             }
             var farWaterParams = new RenderParams(farWaterMaterial) { shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true };

@@ -11,6 +11,7 @@ import { aiOrders, allyClaim, bridgeToward, canReach, cutOff, enemyGrid, moveGro
   pointAlong, routeAlong, routeClasses, routeStaging, strategicProgram } from './actionAIOps.js';
 import { aiEmergencyWorks, aiWorks } from './actionAIWorks.js';
 import { blightFront, laneHold } from './horde.js';
+import { blightDefend, fortifyGate, fortifyLanes } from './actionAIBlight.js';   // blightally (2026-12-22): sectors, layered lines, fall-back, lane works   // Blight lane maps: where to hold for the coming wave (2026-12-13, blight maps)
 import { mireMoveReact } from './actionAIMireMoves.js';   // miremoves (2026-12-22): the counters to the Mire's moves   // Blight lane maps: where to hold for the coming wave (2026-12-13, blight maps)
 import { aiTactics, battleForce } from './actionAITactics.js';   // round 3 (2026-12-13): flanks, support for pinned squads, pull-backs
 import { ADAPT, adaptStep, opening as adaptiveOpening, probeIds, pushAllowed, pushSize, runProbe, styleOf } from './actionAIAdaptive.js';   // R9/R20/R10 (2026-12-18)
@@ -400,7 +401,8 @@ function blightStep(game, civ, owned, enemy, home, p) {
     const hive = game.units.get(strike.hive);
     const hurt = new Set(p.wounded || []);   // behaviour pass: a member sent home wounded leaves the strike (it was ordered back out)
     strike.ids = strike.ids.filter((id) => byId.has(id) && !hurt.has(id));
-    if (!hive || hive.hp <= 0 || strike.ids.length < 3 || game.time - strike.at > 240) {
+    // blightally (2026-12-22): in the co-op modes a strike comes home when the wave starts (its vehicles are the reserve)
+    if (!hive || hive.hp <= 0 || strike.ids.length < 3 || game.time - strike.at > 240 || coop && wave) {
       const left = strike.ids.map((id) => byId.get(id)).filter((u) => !u.inside);
       if (left.length) moveGroup(game, left, home, { mode: 'assault' });
       p.hiveStrike = null; p.strikeReady = game.time + BLIGHT_STRIKE.cooldown;
@@ -414,35 +416,58 @@ function blightStep(game, civ, owned, enemy, home, p) {
   }
   const striking = new Set(p.hiveStrike?.ids || []);
   // ---- hold the base during a wave ----
-  // Blight lane maps (2026-12-13): hold just inside the gate the wave comes through (from the last 15 s of the breather,
-  // when the gate is announced), not on the headquarters, so the swarm meets the army in the chokepoint
-  // blight round 2 (2026-12-14): on maps without lanes, the front toward the nearest hive (horde.blightFront)
-  const lane = coop ? laneHold(game, home) || blightFront(game, home) : null;
-  // AI follow-up pass: the last 15 s before a wave hold too (blightPre: when the wave comes), and the planner runs no
-  // operations then either; an expansion sent its troops out to the site every plan while this hold pulled them back
-  // to the gate (3 s order flips at saltcliff)
-  p.blightPre = !wave && lane && h.phaseEnd - game.time < 15 ? h.phaseEnd : 0;
-  if (wave || p.blightPre) {
-    const hold = lane || home;
-    // behaviour pass (2026-12-19: Blight maps had 3-4x the order reversals of the others): pickets, the wounded going home
-    // and the scout keep their jobs, a squad falling back or a unit the battle tactics just moved is left alone for that
-    // order, and guns hold further back (a mortar stepped back from the swarm and was marched straight in again, every 6 s)
+  // blightally (2026-12-22): on lane maps in the co-op modes the AI holds its own sector (actionAIBlight.blightDefend:
+  // every lane has an owner, a human's visibly held lanes are the human's, the AIs share the rest): an infantry screen at
+  // each of its gates in use, artillery behind it and the vehicles as a mobile reserve, a broken lane falling back to the
+  // teammate's line; between waves it fortifies every lane of its sector (fortifyLanes: works and a trench at each gate)
+  // (civ.standIn: the sims' scripted stand-in for a human, tools/blight-sim --turtle, keeps the old gate hold below)
+  if (coop && h.lanes?.length && !civ.standIn) {
     const held = reservedIds(game, p), tac = p.tac?.cd || {};
     for (const id of striking) held.delete(id);
     const moved = (u) => tac['a' + u.id] > game.time || tac['p' + u.id] > game.time || tac['f' + u.id] > game.time || tac['s' + u.id] > game.time;
-    const reach = (u) => ACTION_UNITS[u.type].cat === 'artillery' ? 4.5 + ACTION_UNITS[u.type].range * .7 : 4.5;
     const ground = owned.filter((u) => !ACTION_UNITS[u.type].air && !u.inside && !striking.has(u.id) && ACTION_UNITS[u.type].weapon && !held.has(u.id) &&
       !(u.brokenUntil > game.time) && !moved(u));
-    const back = coop
-      ? ground.filter((u) => distance(u, hold) > reach(u) && !(u.goal && distance(u.goal, hold) < 4))
-      : ground.filter((u) => ACTION_UNITS[u.type].move === 'infantry' && !u.goal && !u.attack && distance(u, home) > 3.5 && !(p.troops || []).includes(u.id));
-    if (back.length) moveGroup(game, back.slice(0, 24), hold, { mode: coop ? 'assault' : 'move' });
-    if (coop && p.troops?.length) p.troops = [];
+    const placed = blightDefend(game, civ, p, home, ground);
+    p.blightPre = placed && !wave ? h.phaseEnd : 0;
+    if (placed && p.troops?.length) p.troops = [];
+    if (!wave) {
+      const cap = armyCapacity(game, civ), short = cap.used + cap.queued < cap.limit * .6;
+      fortifyLanes(game, civ, p, home, { per: 2, reserve: short ? 280 : 150 });
+    }
+  } else {
+    // Blight lane maps (2026-12-13): hold just inside the gate the wave comes through (from the last 15 s of the breather,
+    // when the gate is announced), not on the headquarters, so the swarm meets the army in the chokepoint
+    // blight round 2 (2026-12-14): on maps without lanes, the front toward the nearest hive (horde.blightFront)
+    const lane = coop ? laneHold(game, home) || blightFront(game, home) : null;
+    // AI follow-up pass: the last 15 s before a wave hold too (blightPre: when the wave comes), and the planner runs no
+    // operations then either; an expansion sent its troops out to the site every plan while this hold pulled them back
+    // to the gate (3 s order flips at saltcliff)
+    p.blightPre = !wave && lane && h.phaseEnd - game.time < 15 ? h.phaseEnd : 0;
+    if (wave || p.blightPre) {
+      const hold = lane || home;
+      // behaviour pass (2026-12-19: Blight maps had 3-4x the order reversals of the others): pickets, the wounded going home
+      // and the scout keep their jobs, a squad falling back or a unit the battle tactics just moved is left alone for that
+      // order, and guns hold further back (a mortar stepped back from the swarm and was marched straight in again, every 6 s)
+      const held = reservedIds(game, p), tac = p.tac?.cd || {};
+      for (const id of striking) held.delete(id);
+      const moved = (u) => tac['a' + u.id] > game.time || tac['p' + u.id] > game.time || tac['f' + u.id] > game.time || tac['s' + u.id] > game.time;
+      const reach = (u) => ACTION_UNITS[u.type].cat === 'artillery' ? 4.5 + ACTION_UNITS[u.type].range * .7 : 4.5;
+      const ground = owned.filter((u) => !ACTION_UNITS[u.type].air && !u.inside && !striking.has(u.id) && ACTION_UNITS[u.type].weapon && !held.has(u.id) &&
+        !(u.brokenUntil > game.time) && !moved(u));
+      const back = coop
+        ? ground.filter((u) => distance(u, hold) > reach(u) && !(u.goal && distance(u.goal, hold) < 4))
+        : ground.filter((u) => ACTION_UNITS[u.type].move === 'infantry' && !u.goal && !u.attack && distance(u, home) > 3.5 && !(p.troops || []).includes(u.id));
+      if (back.length) moveGroup(game, back.slice(0, 24), hold, { mode: coop ? 'assault' : 'move' });
+      if (coop && p.troops?.length) p.troops = [];
+    }
+    // ---- Blight lane maps: between waves, fortify the gate the next one comes through ----
+    if (lane && !wave) fortifyGate(game, civ, p, lane);
   }
-  // ---- Blight lane maps: between waves, fortify the gate the next one comes through ----
-  if (lane && !wave) fortifyGate(game, civ, p, lane);
   // ---- launch a strike ----
-  if (!p.hiveStrike && game.time >= (p.strikeReady || 0) && owned.length >= armyFloor(game)) {
+  // blightally (2026-12-22): in the co-op modes only early in a breather (it must be back before the wave) and from an
+  // army near its limit (a strike out of a thin army left the gates to the works alone)
+  const strikeOk = !coop || !wave && h.phaseEnd - game.time > 35 && (() => { const cap = armyCapacity(game, civ); return cap.used >= cap.limit * .7; })();
+  if (!p.hiveStrike && strikeOk && game.time >= (p.strikeReady || 0) && owned.length >= armyFloor(game)) {
     let hive = null, best = BLIGHT_STRIKE.reach;
     for (const v of game.units.values()) {
       if (v.owner !== h.civ || (v.type !== 'blight_hive' && v.type !== 'blight_heart') || v.hp <= 0) continue;
@@ -470,47 +495,8 @@ function blightStep(game, civ, owned, enemy, home, p) {
   return coop && (wave || !!p.blightPre);
 }
 
-/**
- * Blight lane maps (2026-12-13, blight maps): the works a defender puts across a gate, in order: [type, across, out]
- * (world units along the gate line and outward from the hold point). One per blightStep pass while the money lasts (a
- * reserve stays for the army); a slot whose structure was lost is built again. True when it ordered one. Inside the ring of influence first:
- * a slot outside it steps back toward the base before it pays the surcharge.
- */
-// blight round 2 (2026-12-14): wire in front of the barricades (cheap; packs cross it at half speed under the guns)
-const GATE_WORKS = [['bunker', 0, 1.2], ['wire', 0, 4.4], ['barricade', -1.7, 2.4], ['barricade', 1.7, 2.4], ['wire', -1.7, 4.2], ['wire', 1.7, 4.2], ['city_turret', -2.8, .2], ['city_turret', 2.8, .2],
-  ['turret', 0, -.6], ['bunker', -2.2, -1.6], ['bunker', 2.2, -1.6], ['barricade', 0, 3.4], ['artillery_post', 0, -4.5]];
-export function fortifyGate(game, civ, p, hold, reserve = 150) {
-  const yaw = Math.atan2(hold.ox, hold.oz);
-  // behaviour pass (2026-12-19): each slot remembers the structure built for it (p.gateWorks, by gate and slot). A slot
-  // whose structure went up stepped back or snapped away from it looked empty on the next pass, so the AI laid the same
-  // wire post again every 6 s (35 posts stacked on a few spots at one gate, 18 bunkers at another)
-  const built = p ? (p.gateWorks ??= {}) : {};
-  for (let i = 0; i < GATE_WORKS.length; i++) {
-    const [type, side, out] = GATE_WORKS[i];
-    const def = ACTION_BUILDINGS[type];
-    if (!def || def.tier > civ.age + 1) continue;
-    const key = Math.round(hold.x) + ':' + Math.round(hold.z) + ':' + i;
-    if (built[key] && game.buildings.get(built[key])?.owner === civ.id) continue;
-    const want = { x: hold.x + hold.ox * out - hold.oz * side, z: hold.z + hold.oz * out + hold.ox * side };
-    let mine = false;
-    for (const b of game.buildings.values()) if (b.owner === civ.id && ACTION_BUILDINGS[b.type]?.field && distance(b, want) < 1.1) { mine = true; break; }
-    if (mine) continue;
-    let at = null;
-    for (const back of [0, 2.5, 5]) {
-      const dry = constructDefense(game, civ, type, { x: want.x - hold.ox * back, z: want.z - hold.oz * back }, true, yaw);
-      const pl = dry.reply?.placement;
-      if (pl && (!at || (at.surcharge || 1) > 1)) at = pl;
-      if (pl && (pl.surcharge || 1) <= 1) break;
-      if (dry.code === 'funds' || dry.code === 'influence') return false;   // wait for the money
-    }
-    if (!at) continue;   // no ground for this one: the next
-    if (civ.res.materials < (at.cost.materials || 0) + reserve || civ.res.energy < (at.cost.energy || 0) + reserve * .25) return false;
-    const r = constructDefense(game, civ, type, { x: at.x, z: at.z }, false, yaw);
-    if (r.building) built[key] = r.building;
-    return !r.error;
-  }
-  return false;
-}
+// fortifyGate (the works across a gate) moved to actionAIBlight.js (blightally, 2026-12-22); re-exported for the tools
+export { fortifyGate } from './actionAIBlight.js';
 
 function frontier(game, civ, start, p) {
   const explored = civ.explored;
