@@ -28,6 +28,7 @@ namespace SE.Runtime.App
         MireObstacles mireObst;                   // what the Mire piles against (trees, walls, buildings; mirepile 2026-12-20)
         MireSpires mireSpires;                    // Spore Spires (the Mire's anti-air; mireSpires.js)
         bool spireWarned;                         // the first spire of a match is announced
+        int movesAnnounced;                       // the Mire's moves (miremoves): the kinds whose first appearance was announced (bits)
         System.Action<float3, float> wormMoundFx;   // cached: no per-frame delegate
         float mireQualityAt = -1f;
         GameConnection hordeNet;
@@ -67,7 +68,8 @@ namespace SE.Runtime.App
         {
             hordeState.Reset(); hordeWave = hordePhase = -1; blazeCount = 0; hordeOver = false; chitterAt = 0;
             hordeRenderer?.Clear(); hordeTelegraphs?.Clear(); mireSurface?.Clear(); mireBodies?.Clear(); mireBodies?.ForgetGround(); mireWorms?.Clear(); mireSpires?.Clear();
-            spireWarned = false;
+            spireWarned = false; movesAnnounced = 0;
+            MireMoves.SetGlobals(default);   // no move lifts the slick of the next match (or the bench)
             hordeAudio?.Reset();
         }
 
@@ -118,6 +120,7 @@ namespace SE.Runtime.App
             float camX = SE.Runtime.Rendering.ViewLod.EyeOr(rts.Cam).x;
             hordeRenderer.Update(session.Units, world, hordeState, rts.Cam, camX, rts.Distance, time, dt);
             if (hordeState.IsMire) PresentMire(world, camX, dt);
+            hordeTelegraphs.Bodies = mireBodies;   // miremoves: the moves' markers lie on the heap's top
             hordeTelegraphs.Update(world, time, hordeState);
             hordeHud?.Update(hordeState, time, p => rts.ToScreen(p), world.GroundHeight, new Vector2(rts.Focus.x, rts.Focus.z), rts.Distance);
             float pressure = hordeState.Pressure * (hordeState.IsOutbreak ? .45f : 1f);
@@ -214,6 +217,10 @@ namespace SE.Runtime.App
                 mireObst.Update(world, city, terrain, rts.Focus, time);
             }
             mireBodies.Obstacles = mireObst;
+            // the Mire's moves (miremoves): the tells and moves lift the slick (SE/MireSlick) and the heap the creatures stand on
+            var moveSet = MireMoves.Build(hordeState.Moves, time, f.Period, f.Wrap);
+            MireMoves.SetGlobals(moveSet);
+            mireBodies.Heap.Moves = moveSet;
             mireSurface.Update(f, world, rts.Cam, camX);
             // the worms: phases and points from the horde block, the motion drawn here (MireWorms); first, so the bodies
             // clinging to them (2026-12-20) go out with this frame's creatures
@@ -499,6 +506,9 @@ namespace SE.Runtime.App
                                 break;
                         }
                         break;
+                    case "mmove":
+                        HordeMove(e, world, p, near);
+                        break;
                     case "recede":
                         if (near) fx.BlightRecede(p, e.Radius);   // world: the rot dries and flakes away
                         break;
@@ -548,6 +558,91 @@ namespace SE.Runtime.App
                         }
                         break;
                 }
+            }
+        }
+
+        /// <summary>
+        /// The Mire's moves (miremoves 2026-12-22, server mireMoves.js 'mmove' events): ty = flank / breach / lunge /
+        /// volley, Damage = the stage (0 the tell starts, 1 it acts, 2 beaten: a pile collapsed, a bulge or a coil shot
+        /// apart, 3 it lands: a pile crests, the globs burst); Origin = where it gathers, Destination = where it strikes.
+        /// The tell: a sound from the mass, a minimap ping and, the first time a kind comes in a match, a banner with its
+        /// counter. The ground markers and the slick's motion follow the horde block's 'mv' (HordeTelegraphs, MireMoves).
+        /// </summary>
+        void HordeMove(SE.Core.Protocol.CombatEvent e, SE.Core.World.WorldModel world, float3 p, bool near)
+        {
+            int kind = e.UnitType == "flank" ? MireMoves.Flank : e.UnitType == "breach" ? MireMoves.Breach : e.UnitType == "lunge" ? MireMoves.Lunge : e.UnitType == "volley" ? MireMoves.Volley : -1;
+            if (kind < 0) return;
+            float ox = e.HasOrigin ? e.Origin.X : p.x, oz = e.HasOrigin ? e.Origin.Z : p.z;
+            var from = new float3(ox, world.GroundHeight(ox, oz), oz);
+            float scale = Mathf.Clamp(rts.Distance / 16f, 1f, 2.6f);
+            switch (e.Damage)
+            {
+                case 0:
+                    if (hud?.Map != null) { hud.Map.Ping(e.To >= 0 ? e.To : world.Grid.TileAt(p.x, p.z)); if (kind == MireMoves.Flank) hud.Map.Ping(world.Grid.TileAt(ox, oz)); }
+                    switch (kind)
+                    {
+                        case MireMoves.Flank: audioDirector?.Play("blight_screech", from, 1f, 14f, 3, rts.Distance); audioDirector?.Play("blight_growl", from, .8f, 10f, 2, rts.Distance); break;
+                        case MireMoves.Breach: audioDirector?.Play("blight_swell", from, 1f, 10f, 3, rts.Distance); audioDirector?.Play("blight_tremor", from, .5f, 8f, 2, rts.Distance); break;
+                        case MireMoves.Lunge: audioDirector?.Play("blight_coil", from, 1f, 8f, 3, rts.Distance); break;
+                        case MireMoves.Volley: audioDirector?.Play("blight_coil", from, .9f, 8f, 3, rts.Distance); audioDirector?.Play("blight_swell", from, .6f, 6f, 2, rts.Distance); break;
+                    }
+                    if ((movesAnnounced & (1 << kind)) == 0)
+                    {
+                        movesAnnounced |= 1 << kind;
+                        hordeHud?.Announce(MireMoves.Titles[kind], MireMoves.Counters[kind], new Color(.95f, .55f, .15f), time, "THE MIRE MOVES");
+                    }
+                    break;
+                case 1:
+                    switch (kind)
+                    {
+                        case MireMoves.Flank: audioDirector?.Play("blight_roar", from, .9f, 16f, 3, rts.Distance); break;
+                        case MireMoves.Lunge:
+                            if (near) { fx.BlightCharge(from + new float3(0, .04f, 0), p + new float3(0, .02f, 0)); fx.BlightBurst(p); fx.Shake = Mathf.Max(fx.Shake, GameSettings.ReducedMotion ? .03f : .12f); }
+                            mireBodies?.NoteThrow(world, p.x, p.z, Mathf.Max(.5f, e.Radius), 40, time);
+                            audioDirector?.Play("blight_pounce", p, 1f, 6f, 3, rts.Distance);
+                            audioDirector?.Play("blight_screech", from, .7f, 6f, 2, rts.Distance);
+                            break;
+                        case MireMoves.Volley:
+                        {
+                            // three globs from the coiled pile's top to the structure (and either side of it)
+                            var top = from + new float3(0, .28f, 0);
+                            for (int i = 0; i < 3; i++)
+                            {
+                                float a = i * 2.1f + e.To * .37f, r = i == 0 ? 0f : .6f;
+                                float gx = p.x + Mathf.Cos(a) * r, gz = p.z + Mathf.Sin(a) * r;
+                                fx.MireGlob(top, new float3(gx, world.GroundHeight(gx, gz), gz), Mathf.Max(.6f, e.Flight) * (.92f + .08f * i), scale);
+                            }
+                            audioDirector?.Play("blight_spit", from, 1f, 10f, 3, rts.Distance);
+                            audioDirector?.Play("blight_slam", from, .5f, 8f, 2, rts.Distance);
+                            break;
+                        }
+                    }
+                    break;
+                case 2:
+                    // beaten: the pile slumps, the bulge or the coil bursts apart
+                    if (near) { fx.BlightBurst(from); fx.BlightGore(from, .05f, true); }
+                    audioDirector?.Play("blight_wet", from, 1f, 8f, 3, rts.Distance);
+                    if (kind == MireMoves.Breach) hordeHud?.Announce("THE PILE COLLAPSED", "It broke before it could crest your line.", new Color(.72f, .86f, .3f), time, "BREACH BROKEN");
+                    break;
+                case 3:
+                    if (kind == MireMoves.Breach)
+                    {
+                        fx.BlightBreach(from);
+                        fx.BlightEruption(p, 1.4f);
+                        mireBodies?.NoteThrow(world, ox, oz, 1.2f, 90, time);
+                        fx.Shake = Mathf.Max(fx.Shake, GameSettings.ReducedMotion ? .05f : near ? .3f : .1f);
+                        audioDirector?.Play("blight_breach", from, 1f, 14f, 4, rts.Distance);
+                        audioDirector?.Play("blight_roar", from, .8f, 14f, 3, rts.Distance);
+                        if (hud?.Map != null) hud.Map.Ping(e.To);
+                        hordeHud?.Announce("THE LINE IS BREACHED", "The pile crested and spilled over your works.", new Color(.95f, .2f, .15f), time, "BREACH");
+                    }
+                    else if (kind == MireMoves.Volley)
+                    {
+                        if (near) for (int i = 0; i < 3; i++) fx.MireGlobBurst(p + new float3(Mathf.Cos(i * 2.1f) * .4f * (i > 0 ? 1 : 0), .05f, Mathf.Sin(i * 2.1f) * .4f * (i > 0 ? 1 : 0)), scale, true);
+                        audioDirector?.Play("blight_blast", p, .8f, 9f, 3, rts.Distance);
+                        audioDirector?.Play("blight_wet", p, .8f, 5f, 2, rts.Distance);
+                    }
+                    break;
             }
         }
 

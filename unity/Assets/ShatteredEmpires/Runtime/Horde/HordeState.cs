@@ -116,6 +116,8 @@ namespace SE.Runtime.Horde
         public readonly List<MireWorms.Info> Worms = new List<MireWorms.Info>();
         /// <summary>Spore Spires (server mireSpires.js spireWire 'sp'; drawn by MireSpires). Reused records, no allocation.</summary>
         public readonly List<MireSpires.Info> Spires = new List<MireSpires.Info>();
+        /// <summary>The Mire's live moves (server mireMoves.js movesWire 'mv'; MireMoves, HordeTelegraphs, HordeMinimap). Reused records.</summary>
+        public readonly List<MireMoves.Info> Moves = new List<MireMoves.Info>();
         string hiveKey = "";
 
         public void Reset()
@@ -123,7 +125,7 @@ namespace SE.Runtime.Horde
             Active = false; WaveNo = Phase = Countdown = Left = Live = Total = Score = Survived = 0;
             Mode = FinalWave = HivesLeft = HeartHp = NextSize = RelievedOn = 0; ReliefIn = -1; Endless = false; Tier = 1; HeartShield = -1; Teams.Clear(); Won = false; How = "";
             Hives.Clear(); Threats.Clear(); Burrows.Clear(); Elite.Clear(); hiveKey = ""; HiveRevision++; Lanes.Clear(); LaneRevision++;
-            Mire.Clear(); IsMire = false; Worms.Clear(); Spires.Clear();
+            Mire.Clear(); IsMire = false; Worms.Clear(); Spires.Clear(); Moves.Clear();
         }
 
         public void Apply(JObject h, float time)
@@ -228,6 +230,20 @@ namespace SE.Runtime.Horde
                     {
                         Id = ProtocolDecoder.Int(a[0]), X = ProtocolDecoder.Float(a[1]), Z = ProtocolDecoder.Float(a[2]),
                         Health = ProtocolDecoder.Float(a[3]) * .01f, Grown = ProtocolDecoder.Float(a[4]) * .01f, State = ProtocolDecoder.Int(a[5]),
+                    });
+                }
+            // the Mire's moves: [id, kind, phase, seconds into it x10, its length x10, source x, z, target x, z, centre x, z, progress %] (absent: none)
+            Moves.Clear();
+            if (h["mv"] is JArray mv)
+                foreach (var t in mv)
+                {
+                    if (!(t is JArray a) || a.Count < 12) continue;
+                    Moves.Add(new MireMoves.Info
+                    {
+                        Id = ProtocolDecoder.Int(a[0]), Kind = ProtocolDecoder.Int(a[1]), Phase = ProtocolDecoder.Int(a[2]),
+                        Elapsed = ProtocolDecoder.Float(a[3]) * .1f, Length = ProtocolDecoder.Float(a[4]) * .1f,
+                        SX = ProtocolDecoder.Float(a[5]), SZ = ProtocolDecoder.Float(a[6]), X = ProtocolDecoder.Float(a[7]), Z = ProtocolDecoder.Float(a[8]),
+                        CX = ProtocolDecoder.Float(a[9]), CZ = ProtocolDecoder.Float(a[10]), Progress = ProtocolDecoder.Float(a[11]) * .01f, At = time,
                     });
                 }
             if (h["stats"] is JObject st)

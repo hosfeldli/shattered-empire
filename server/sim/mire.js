@@ -29,6 +29,9 @@
 //                  kill a share of every hex in the blast, throw survivors clear of the core and leave a hole, so a mass
 //                  splits under shellfire. Fire (burning ground) kills a share a second and stops the mass from fusing.
 //   Wire:          a quantised, delta-coded cell list (mireWire: ~4 bytes a changed hex, 2.5 Hz, a keyframe every 4 s).
+//   Moves:         (miremoves, 2026-12-22; mireMoves.js) the wave director's flank surges, breach piles, tendril lunges and
+//                  tar volleys act on the field through zones: advect asks the MV hook per moving hex for a flow override,
+//                  a run and a pile flag (MOVE_RUN, MOVE_PILE); the one-off transfers use mireTake and mirePour.
 //
 // Determinism: no randomness (fixed iteration orders, hashes of tiles and ticks). Saved with the match (mireSave /
 // mireLoad: the occupied hexes and their mass). Cost: typed arrays sized once per process (N is fixed), no per-tick
@@ -103,6 +106,7 @@ function makeState() {
     PACE: new Float32Array(N), ROOM: new Float32Array(N), BLOCK: new Uint8Array(N), OBS: new Uint8Array(N), SINK: new Float32Array(N),
     FIRE: new Uint8Array(N), terrAt: -1, blockSlice: 0, obsVer: -1, obsFw: -1, obsTick: -99,
     HOTB: new Uint8Array(HB), hotTick: -99,
+    mvZ: [], mvN: 0,   // the Mire's moves: this step's zones (mireMoves.js prep)
     // knots: per 2x2 block sums (mass, weighted offsets, cells), touched-block list
     KW, KS: new Float32Array(KW * KH), KX: new Float32Array(KW * KH), KZ: new Float32Array(KW * KH), KC: new Uint8Array(KW * KH),
     KL: new Int32Array(KW * KH), KM: new Uint8Array(KW * KH), nK: 0,
@@ -217,6 +221,8 @@ export function mireClear(game, h) {
   m.nAct = 0; m.total = 0;
   for (const u of m.knots.values()) if (game.units.get(u.id) === u) game.units.delete(u.id);
   m.knots.clear();
+  if (h.mv?.list) h.mv.list.length = 0;   // the moves in progress go with it (mireMoves.js)
+  m.mvN = 0;
 }
 
 // ------------------------------------------------------------------ adding mass
@@ -340,6 +346,7 @@ const hotAt = (m, t) => m.HOTB[(((t / W) | 0) / BW | 0) * Math.ceil(W / BW) + ((
  */
 export function mireStep(game, h) {
   const m = mireState(h);
+  if (MVPREP) MVPREP(game, h);   // the Mire's moves: this tick's zones (mireMoves.js)
   terrainRefresh(game, m);
   obstacleRefresh(game, h, m);
   hotRefresh(game, h, m);
@@ -404,11 +411,13 @@ function advect(game, h, m) {
     const capT = MIRE.cap * m.ROOM[t], L = d / capT;
     const avail = d - m.SINK[t];   // a trench fills before anything flows on
     if (avail <= 0) { m.F[t] = 6; continue; }
-    const dir = flowAt(h, t);
+    let dir = flowAt(h, t), mv = 7;
+    // the Mire's moves (mireMoves.js): a live zone may turn the flow, make the mass run, or make it pile up
+    if (m.mvN > 0) { mv = MV(h, t); if ((mv & 7) !== 7) dir = mv & 7; }
     m.F[t] = dir;
     let budget = avail;
     if (dir < 6) {
-      const pace = m.PACE[t] * (m.OBS[t] === OBS_WIRE ? .5 : 1) * (L > 1.5 ? .75 : 1) * lvl;
+      const pace = m.PACE[t] * (m.OBS[t] === OBS_WIRE ? .5 : 1) * (L > 1.5 ? .75 : 1) * lvl * (mv & 8 ? MOVE_RUN : 1);
       const frac = Math.min(.8, MIRE.speed * pace * dt / HEX);
       const want = avail * frac;
       const n = NB[t * 6 + dir];
@@ -423,7 +432,7 @@ function advect(game, h, m) {
     }
     // pressure: a pile over one layer spills into lower neighbours (ridges spread along a wall, the mass envelops)
     if (L > 1.02 && budget > 0) {
-      const k = Math.min(.9, MIRE.press * dt);
+      const k = Math.min(.9, MIRE.press * dt) * (mv & 16 ? MOVE_PILE : 1);
       let spill = 0;
       const lim = budget * .5;
       for (let e = 0; e < 6 && spill < lim; e++) {
@@ -451,6 +460,22 @@ function advect(game, h, m) {
   }
   m.nAct = w;
   m.total = total;
+}
+
+// ------------------------------------------------------------------ the Mire's moves (miremoves, 2026-12-22; mireMoves.js)
+
+let MVPREP = null, MV = null;
+const MOVE_RUN = 1.35, MOVE_PILE = .15;   // a flank surge runs this much faster; a piling hex spreads this share of the usual
+/** Installs the moves' hooks (mireMoves.js: the zones per step, the flow override per moving hex); avoids an import cycle. */
+export function mireMoveHooks(prep, flow) { MVPREP = prep; MV = flow; }
+
+/** Takes up to k creatures out of hex t (a move throws them elsewhere: mirePour puts them back); returns what was taken. */
+export function mireTake(h, t, k) {
+  const m = h.m;
+  if (!m || t < 0 || !(k > 0)) return 0;
+  const x = Math.min(m.D[t], k);
+  m.D[t] -= x; m.total = Math.max(0, m.total - x);
+  return x;
 }
 
 // ------------------------------------------------------------------ contact: the field strikes, swallows and floods

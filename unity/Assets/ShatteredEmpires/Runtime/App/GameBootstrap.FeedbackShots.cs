@@ -67,7 +67,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbclaim") return false;
+            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbclaim") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -109,7 +109,8 @@ namespace SE.Runtime.App
             // the 'fbmire' staging (-battle fbmire -objective horde) runs the mire* groups, the 'fbshots' staging the others
             bool mireRun = battleKey == "fbmire";
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
-            string RunOf(string group) => group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : "fbshots";
+            // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
+            string RunOf(string group) => group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -502,6 +503,56 @@ namespace SE.Runtime.App
                     AimAt(at, .2f, 5f, yawOut + 150f, 34f); yield return Settle(2f); yield return Shot("mire_hive_1");
                     rts.PitchOverride = -1f;
                 }
+            }
+
+            // MV. miremoves (2026-12-22): the Mire's moves ('fbmoves' staging, server devFeedbackScenario.js stageMoves forces
+            // them in turn): each move at operational zoom early in its tell, late in it and as it acts (moves_<kind>_<n>_<stage>,
+            // stage 0-2 the tell, 3-5 acting, 6-8 after), a battle-zoom shot of each tell (…_close) and one window shot per kind
+            // with the HUD (the first-appearance banner, the minimap ping)
+            if (Want("moves"))
+            {
+                var dirM = P(fbStage?["dir"]);
+                float yawOut = YawAlong(dirM.x, dirM.z);
+                string[] kindName = { "flank", "breach", "lunge", "volley" };
+                float giveUp = Time.realtimeSinceStartup + 300f;
+                var taken = new System.Collections.Generic.Dictionary<int, int>();
+                var nth = new System.Collections.Generic.Dictionary<int, int>();
+                int[] perKind = new int[4];
+                bool[] windowed = new bool[4];
+                while (Time.realtimeSinceStartup < giveUp && (perKind[0] < 2 || perKind[1] < 2 || perKind[2] < 2 || perKind[3] < 2))
+                {
+                    if (hordeState.Moves.Count == 0) { yield return null; continue; }
+                    var mv = hordeState.Moves[0];
+                    if (mv.Kind < 0 || mv.Kind > 3) { yield return null; continue; }
+                    float k = SE.Runtime.Horde.MireMoves.K(mv, time);
+                    int stage = Mathf.Clamp(mv.Phase, 0, 2) * 3 + (k < .4f ? 0 : k < .85f ? 1 : 2);
+                    int done = taken.TryGetValue(mv.Id, out var d0) ? d0 : 0;
+                    if (!nth.TryGetValue(mv.Id, out int n)) { if (perKind[mv.Kind] >= 2) { yield return null; continue; } n = perKind[mv.Kind]++; nth[mv.Id] = n; }
+                    if ((done & (1 << stage)) != 0) { yield return null; continue; }
+                    taken[mv.Id] = done | (1 << stage);
+                    var c = new Vector3((mv.SX + mv.X) * .5f, 0, (mv.SZ + mv.Z) * .5f);
+                    float span = Mathf.Sqrt((mv.X - mv.SX) * (mv.X - mv.SX) + (mv.Z - mv.SZ) * (mv.Z - mv.SZ));
+                    float dist = Mathf.Clamp(span * 1.2f + 8f, 13f, 22f);
+                    string name = "moves_" + kindName[mv.Kind] + "_" + n + "_" + stage;
+                    AimAt(c, .2f, dist, yawOut, 50f);
+                    yield return null;
+                    Clean(name);
+                    if (stage == 1)
+                    {
+                        AimAt(new Vector3(mv.SX, 0, mv.SZ), .3f, 5.5f, yawOut + 25f, 30f);
+                        yield return null;
+                        Clean(name + "_close");
+                    }
+                    if (stage >= 1 && !windowed[mv.Kind])
+                    {
+                        windowed[mv.Kind] = true;
+                        AimAt(c, .2f, dist, yawOut, 50f);
+                        yield return WindowShot(name + "_hud");
+                    }
+                    yield return null;
+                }
+                Debug.Log("FB-SHOTS moves: flank " + perKind[0] + " breach " + perKind[1] + " lunge " + perKind[2] + " volley " + perKind[3]);
+                rts.PitchOverride = -1f;
             }
 
             // C. claimunseen (2026-12-20, 'fbclaim' staging, server devFeedbackScenario.js stageClaim): two rifle squads
