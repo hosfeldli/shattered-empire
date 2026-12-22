@@ -244,3 +244,88 @@ gate at a time):
 - **Fix found on the way**: The Tide has no time limit, and one Colossus wedged against a cliff kept a won Holdout
   running forever (Citadel Hill). The Tide now counts as held once it has run 1.5 normal wave limits with at most 3
   creatures (or 3 %) left (horde.js `phaseStep`).
+
+## 9. Wave director, army limit and finish line (2026-12-18, blightcore lane)
+
+Trigger: match e61a5e (0.12.0, last_bastion, Veteran Survival, 1 human + 1 AI ally). The human reached 4,235 units, about 844k kills for 292 losses, and quit at minute 236 on wave 70. The fixed budget curve could not keep up with an uncapped economy (army value 3.6k at minute 15, 52k at minute 65, 439k at minute 210).
+
+### 9.1 Director (server/sim/hordeDirector.js, see DESIGN §9)
+
+| Knob | Value |
+|---|---|
+| Strength P | army cost × health share + field works + structures × .3 + income EMA (τ 180 s) × 120 s |
+| Target loss per cycle | 2% + .25%/wave + .05%/min, max 20%, × tier `press` (.6 / 1 / 1.3 / 1.6) |
+| Learning | gain .4, per wave at most ×1.15 up and ×.8 down, c in [.05, 60], start .55 |
+| Phase, a cycle of 5 waves | breather .65, build-up .85 / 1 / 1.12, surge 1.35 on every 5th wave; the swing ramps in over 15 waves; the last stand gets a further × 1.35 |
+| Floor | the curve × .3 → .55 over 12 waves × time pressure (+1.2%/min after minute 8) |
+| Ceiling | curve × 4, ramped by .12/wave |
+| Bounty | × √(curve / directed size), so bounty grows slowly on enlarged waves |
+| Pace | directed wave time limit 70 s + 2 s/wave (the old one was much longer in co-op) |
+| Hard-tier ease-in | the tier budget, hp and damage multipliers ramp from 1 to the full tier value over 15 waves |
+
+### 9.2 Army limit (Blight modes)
+
+`blightArmyLimit(age, tier, players)`: era base 160 / 260 / 360 × tier `army` (Recruit 1.15, Veteran 1, Nightmare .92, Apocalypse .85) × (1 − .035 per extra player, at least .8), rounded to 10. Defences take no supply. The AI uses the same limit.
+
+### 9.3 Finish line
+
+Survival relief waves: Recruit 20, Veteran 30, Nightmare 35, Apocalypse 40. The relief wave is a 180 s last stand with budget × 1.3 and 1 worm. Surviving it wins (+5,000 score). The match rule blightMode `endless` banks the relief and continues. Holdout (15 waves) and Purge are unchanged.
+
+### 9.4 Results (tools/blight-sim.mjs; 2 defenders; `--turtle 3` = scripted turtle seat + AI ally)
+
+Before, base feature/unity-client: there was no finish line, so runs were capped at 90 or 120 min.
+
+| Map | Defender | Tier | Seed | Result | Wave | Min | Lost | Lost/wave | K/L | Peak units |
+|---|---|---|---|---|---|---|---|---|---|---|
+| last_bastion | 2 AI | recruit | 3 | standing at 90 min | 32 | 90 | 376 | 11.8 | 786 | 227 |
+| last_bastion | 2 AI | veteran | 3 | lost | 27 | 69 | 340 | 12.6 | 784 | 154 |
+| last_bastion | 2 AI | veteran | 4 | lost | 7 | 17 | 89 | 12.7 | 105 | 56 |
+| last_bastion | 2 AI | veteran | 5 | lost | 20 | 50 | 328 | 16.4 | 442 | 132 |
+| last_bastion | 2 AI | nightmare | 3 | lost | 5 | 12 | 97 | 19.4 | 40 | 35 |
+| last_bastion | 2 AI | apocalypse | 3 | lost | 5 | 10 | 84 | 16.8 | 35 | 32 |
+| last_bastion | turtle + AI | recruit | 3 | standing at 120 min | 41 | 120 | 553 | 13.5 | 1135 | 1057 |
+| last_bastion | turtle + AI | veteran | 3 | standing at 120 min | 43 | 120 | 327 | 7.6 | 3042 | 932 |
+| last_bastion | turtle + AI | veteran | 4 | lost | 29 | 73 | 293 | 10.1 | 1383 | 526 |
+| last_bastion | turtle + AI | veteran | 5 | lost | 30 | 79 | 471 | 15.7 | 972 | 590 |
+| last_bastion | turtle + AI | nightmare | 3 | lost | 30 | 77 | 535 | 17.8 | 1230 | 480 |
+| last_bastion | turtle + AI | apocalypse | 3 | lost | 20 | 47 | 329 | 16.4 | 682 | 189 |
+| hollow_vale | 2 AI | veteran | 3 | lost | 11 | 27 | 164 | 14.9 | 140 | 58 |
+| hollow_vale | turtle (1) + AI | veteran | 3 | lost | 6 | 13 | 38 | 6.3 | 177 | 81 |
+| citadel_hill | 2 AI | veteran | 3 | lost | 20 | 51 | 263 | 13.2 | 458 | 70 |
+| citadel_hill | turtle (1) + AI | veteran | 3 | lost | 10 | 25 | 159 | 15.9 | 137 | 78 |
+
+After (this lane):
+
+| Map | Defender | Tier | Seed | Result | Wave | Min | Lost | Lost/wave | K/L | Peak units |
+|---|---|---|---|---|---|---|---|---|---|---|
+| last_bastion | 2 AI | recruit | 3/4/5 | won ×3 | 20/20 | 49–50 | 121–133 | 6.0–6.7 | 480–616 | 205–256 |
+| last_bastion | 2 AI | veteran | 3 | won | 30/30 | 71 | 317 | 10.6 | 861 | 130 |
+| last_bastion | 2 AI | veteran | 4 | lost | 25/30 | 56 | 302 | 12.1 | 490 | 80 |
+| last_bastion | 2 AI | veteran | 5 | lost | 11/30 | 22 | 48 | 4.4 | 224 | 76 |
+| last_bastion | 2 AI | nightmare | 3/4/5 | lost | 25 / 20 / 15 | 55 / 43 / 30 | 449 / 308 / 184 | 18.0 / 15.4 / 12.3 | 569 / 386 / 244 | 166 / 112 / 86 |
+| last_bastion | 2 AI | apocalypse | 3/4/5 | lost | 20 / 10 / 7 | 41 / 19 / 13 | 359 / 84 / 61 | 17.9 / 8.4 / 8.7 | 437 / 111 / 65 | 110 / 46 / 48 |
+| last_bastion | turtle + AI | recruit | 3/4/5 | won ×3 | 20/20 | 50 | 130–158 | 6.5–7.9 | 597–698 | 229–255 |
+| last_bastion | turtle + AI | veteran | 3 | lost in the last stand | 30/30 | 71 | 348 | 11.6 | 898 | 226 |
+| last_bastion | turtle + AI | veteran | 4 | lost | 25/30 | 56 | 152 | 6.1 | 962 | 95 |
+| last_bastion | turtle + AI | veteran | 5 | won | 30/30 | 71 | 432 | 14.4 | 991 | 191 |
+| last_bastion | turtle + AI | nightmare | 3/4/5 | lost | 25 / 26 / 25 | 55 | 231–301 | 9.2–11.6 | 928–1029 | 109–191 |
+| last_bastion | turtle + AI | apocalypse | 3/4/5 | lost | 25 / 25 / 21 | 41–53 | 149–327 | 7.1–13.1 | 737–1199 | 80–110 |
+| hollow_vale | 2 AI | R / V / N / A | 3 | won / won / lost / lost | 20 / 30 / 35 / 7 | 49 / 70 / 81 / 13 | 96 / 566 / 740 / 64 | 4.8 / 18.9 / 21.1 / 9.1 | 854 / 797 / 1165 / 60 | 235 / 220 / 229 / 51 |
+| hollow_vale | turtle + AI | R / V / N / A | 3 | won / won / won / lost | 20 / 30 / 35 / 29 | 49 / 69 / 80 / 60 | 59 / 244 / 468 / 284 | 3.0 / 8.1 / 13.4 / 9.8 | 2003 / 2082 / 2186 / 2299 | 225 / 235 / 186 / 148 |
+| citadel_hill | 2 AI | R / V / N / A | 3 | all lost | 19 / 8 / 11 / 7 | 46 / 16 / 23 / 13 | 86 / 33 / 113 / 57 | 4.5 / 4.1 / 10.3 / 8.1 | 416 / 131 / 97 / 76 | 80 / 66 / 61 / 54 |
+| citadel_hill | turtle + AI | R / V / N / A | 3 | won / lost / lost / lost | 20 / 26 / 31 / 20 | 50 / 57 / 68 / 40 | 64 / 165 / 407 / 198 | 3.2 / 6.3 / 13.1 / 9.9 | 917 / 1059 / 1558 / 810 | 110 / 137 / 182 / 158 |
+| last_bastion | 2 AI, Holdout | veteran | 3 | won | 15/15 | 34 | 88 | 5.9 | 472 | 118 |
+| random | 2 AI, Holdout | veteran | 3 | won | 15/15 | 34 | 163 | 10.9 | 261 | 78 |
+| last_bastion | 2 AI, Purge | veteran | 3 | lost | 26 | 58 | 338 | 13.0 | 561 | 159 |
+| random | 2 AI, Purge | veteran | 3 | lost | 20 | 44 | 195 | 9.8 | 391 | 37 |
+
+What this shows:
+- Veteran on last_bastion and hollow_vale now either wins at about 70 min or falls between wave 25 and 30. The open-ended 120-minute turtle (kills to losses 3,042) is gone.
+- Recruit is won in every run except the citadel_hill AI pair, which lost on wave 19 of 20.
+- Apocalypse was never won.
+- Nightmare was won once (the hollow_vale turtle).
+
+Open issues:
+- **The AI defender is weak.** Citadel_hill has a wide perimeter, and the 2-AI pair loses there on every tier. Last_bastion seed 5 Veteran loses on wave 11, when the third lane opens.
+- **This matches the telemetry.** The 0.12.0 AI ally in e61a5e fell at about minute 70 while the human held.
+- **Next step.** The fix belongs to the AI's defence behaviour in Round 2, not to the director: the director already scales to the measured strength of the pair.

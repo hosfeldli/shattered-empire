@@ -55,7 +55,7 @@ namespace SE.Runtime.UI
         /// not sent. The setup screens clear the pair that does not apply to the chosen victory (MainMenu.Blight.cs).
         /// </summary>
         public string BlightMode, BlightDifficulty, BlightOutbreak;
-        public static readonly string[] BlightModes = { "survival", "holdout", "purge", "versus" };
+        public static readonly string[] BlightModes = { "survival", "holdout", "purge", "versus", "endless" };   // endless: Survival past the relief wave (blightcore)
         public static readonly string[] BlightDifficulties = { "veteran", "recruit", "nightmare", "apocalypse" };
         public static readonly string[] BlightOutbreaks = { "off", "low", "high" };
 

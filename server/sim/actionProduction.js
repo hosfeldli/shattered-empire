@@ -18,6 +18,7 @@
 import { ACTION_BUILDINGS, ACTION_RESOURCES, ACTION_UNITS, PRODUCTION, trainsAt } from './actionDefinitions.js';
 import { stampUnit } from './actionUnitUpgrades.js';
 import { itemCapacity } from './droneSwarm.js';
+import { blightArmyLimit } from './hordeDefs.js';
 //
 // 2026-11-20 (Ticket 1 "still missing" / Ticket 3, BASE_MENU_REWORK.md §2): items are produced in the order they were
 // queued. b.order lists every queued item's unit type in queue order (the per-type queues keep their counts, payment
@@ -170,7 +171,7 @@ export function supplyStep(game) {
 const AI_HORDE_ARMY = [170, 260, 360];
 /** The army size an AI plans to (capacity units): its era's Blight size in a no-limit match, else the normal limit. */
 export function aiArmyLimit(game, civ, cap = armyCapacity(game, civ)) {
-  return cap.unlimited ? AI_HORDE_ARMY[Math.max(0, Math.min(2, civ.age))] : cap.limit;
+  return cap.unlimited ? AI_HORDE_ARMY[Math.max(0, Math.min(2, civ.age))] : cap.limit;   // (Blight matches have a limit again: blightcore)
 }
 
 export function armyCapacity(game, civ) {
@@ -185,9 +186,13 @@ export function armyCapacity(game, civ) {
     }
   }
   // Era capacities sized for large combined-arms battles.
-  // 2026-12-14 (docs/balance/BLIGHT_HORDE.md): no army limit against the Blight (objective 'horde'): money decides the army.
-  // An Outbreak (the Blight as a third party in a normal match) keeps the normal limits. NO_ARMY_LIMIT is finite (JSON).
-  if (game.scenario === 'horde' && game.horde) return { used, queued: reserved + pending, reserved, pending, limit: NO_ARMY_LIMIT, unlimited: true };
+  // Against the Blight (objective 'horde'): the Blight army limit (blightcore 2026-12-22, hordeDefs.blightArmyLimit: by era,
+  // tier and players; 2026-12-14 to 0.12.0 there was none and mass alone won). It does not grow late (the Blight's own
+  // pressure does). An Outbreak (the Blight as a third party in a normal match) keeps the normal limits.
+  if (game.scenario === 'horde' && game.horde) {
+    const h = game.horde;
+    return { used, queued: reserved + pending, reserved, pending, limit: blightArmyLimit(civ.age, h.diff, h.squad || playersOf(game)), blight: true };
+  }
   // 2026-12-19: the limit grows late in the match (SUPPLY_GROWTH); next: the coming raise, for the HUD's breakdown
   const next = nextSupply(game, civ);
   // queued: everything in the pipeline (reserved + not yet started), for the HUD; only `reserved` is held.

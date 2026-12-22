@@ -42,6 +42,8 @@ import { MOVE, PROFILE, cancelJob, defOf, fieldsTick, isNest, r2, r3, wound } fr
 import { blazeStep, creditKills, creditWorm, rebuildFire, recount, slowUnit, slowedStep } from './hordePacks.js';
 // the Mire (2026-12-18, R7 R8 R21 R56): the horde as a density field (mire.js)
 import { MIRE, MIRE_TYPE, mireConstants, mireHooks, mireKeyframe, mireLoad, mirePour, mireSave, mireSpawner, mireState, mireStep, mireThreats, mireTotal, mireWire } from './mire.js';
+// the wave director (blightcore, 2026-12-22): co-op waves sized from the defenders' measured strength (hordeDirector.js)
+import { bountyScale, directed, directorSample, directorSize, directorState } from './hordeDirector.js';
 
 export { HORDE_OBJECTIVE, isHordeType, PROFILE };
 const HORDE_TEAM = 11;
@@ -61,6 +63,7 @@ wormHooks((game, h, type, n, x, z, bh) => spawnCreature(game, h, type, n, x, z, 
 // Spore Spires (2026-12-19, mireSpires.js): the Mire's anti-air, grown out of thick slick under the players' aircraft
 import { spireHooks, spireStep, spireWire } from './mireSpires.js';
 spireHooks((game, h, type, n, x, z, bh) => spawnCreature(game, h, type, n, x, z, h.wave, bh, true), wound);
+const TIER_RAMP = 15;                // co-op modes: a hard tier's wave budget reaches its full size at this wave (budgetOf)
 const MIRE_CHUNK = 250;              // a Mire wave's roster entries (creatures each): groups and the burrowing share split on them
 export const SPAWN_CLEAR = 14;      // world units: no wave spawns this close to a player building or ground unit
 const LANE_HIVE_R = 9;              // lane maps: a lane's hives grow within this of its spawn
@@ -86,6 +89,7 @@ export function setupHorde(game, options = {}) {
   const rules = game.rules || {};
   const outbreak = game.scenario !== HORDE_OBJECTIVE ? (BLIGHT_MODES.outbreak[rules.blightOutbreak] ? rules.blightOutbreak : 'low') : null;
   const mode = outbreak ? 'outbreak' : MODE_INDEX[rules.blightMode] != null && rules.blightMode !== 'outbreak' ? rules.blightMode : 'survival';
+  const endless = !outbreak && rules.blightMode === 'endless' ? 1 : 0;   // Survival past the relief wave (blightcore)
   const diffKey = DIFF_INDEX[rules.blightDifficulty] != null ? rules.blightDifficulty : 'veteran';
   const diff = difficultyOf(diffKey);
   const squad = livePlayers(game);
@@ -107,11 +111,15 @@ export function setupHorde(game, options = {}) {
     // the Mire (mire.js): the wave's health, damage and pace multipliers for the field
     mHp: 1, mDmg: 1, mSpeed: 1,
     worms: [], wormSeq: 0,   // the Worm (mireWorm.js)
+    // blightcore (2026-12-22): the wave director (hordeDirector.js), the wave's kill-bounty scale, Survival's relief
+    dir: null, bm: 1, endless, relieved: 0,
   };
   const h = game.horde;
+  directorState(h);
   defendedCentre(game, h);
   rebuildTransient(game);
   if (mode === 'holdout') h.final = BLIGHT_MODES.holdout.waves[diffKey] || BLIGHT_MODES.holdout.waves.veteran;
+  if (mode === 'survival') h.final = BLIGHT_MODES.survival.relief[diffKey] || BLIGHT_MODES.survival.relief.veteran;
   if (h.lanes.length) h.next = pickLanes(game, h, 1);
   for (const c of squad) h.killsAt[c.id] = c.kills || 0;
   if (mode === 'outbreak') return;   // the first hives erupt when the outbreak begins (phaseStep)
@@ -302,7 +310,7 @@ export function restoreHorde(game, data, units = null) {
   // a version-1 save (0.7.0): survival on veteran (missing keys are appended)
   const defaults = { mode: 'survival', diff: 'veteran', outbreak: null, waveLimit: 0, clockAt: 0, squad: 1, teams: [0], spite: {}, killsAt: {}, lostAt: 0,
     regrow: 0, heart: 0, heartStage: 0, heartPrev: 0, final: 0, receding: [], outcome: null, lanes: [], next: [], cur: [], cx: 0, cz: 0,
-    blaze: [], blazeVer: 0, slowed: [], mHp: 1, mDmg: 1, mSpeed: 1, worms: [], wormSeq: 0 };
+    blaze: [], blazeVer: 0, slowed: [], mHp: 1, mDmg: 1, mSpeed: 1, worms: [], wormSeq: 0, dir: null, bm: 1, endless: 0, relieved: 0 };
   for (const [k, v] of Object.entries(defaults)) if (!(k in h)) h[k] = v;
   // the save bug (REQUESTS.md, 2026-12-12): the version and The Blight's civ index must survive any save, also one that
   // lost them (written by an older build, or by a tool that copied the state without them): the civ is the one flagged
@@ -310,6 +318,7 @@ export function restoreHorde(game, data, units = null) {
   h.v = 5;
   if (!Number.isInteger(h.civ) || !game.civs[h.civ]?.horde) h.civ = game.civs.findIndex((c) => c.horde);
   if (!h.stats.bounty) h.stats.bounty = h.stats.bounty || 0;
+  directorState(h);   // a save from before the director (blightcore) starts it fresh
   if (legacy) legacyState(h);
   rebuildTransient(game);
   mireLoad(game, h, mireSaved);
@@ -375,6 +384,8 @@ export function hordeStep(game) {
   risingStep(game, h, time);
   hiveStep(game, h, time);
   heartStep(game, h);
+  // the director's income average, and between waves the next wave's preview (the HUD's "next wave" count)
+  if (directorSample(game, h) && h.phase !== 'wave') h.dir.nx = previewNext(game, h, time);
   blazeStep(game, h, time);
   fieldsTick(game, h);            // the shared flow fields on their cadence (hordeCreatures.js)
   const p0 = PROFILE.on ? performance.now() : 0;
@@ -415,11 +426,12 @@ function phaseStep(game, h, time) {
   if (h.phase === 'prep' || h.phase === 'breather') {
     if (h.mode !== 'outbreak' && time >= h.phaseEnd - 10 && h.warned !== h.wave + 1) {
       h.warned = h.wave + 1;
-      const next = h.wave + 1, fin = h.final && next === h.final;
+      const next = h.wave + 1, fin = h.final && next === h.final, relief = fin && h.mode === 'survival';
       const via = h.next.length ? ` It comes through ${laneNames(h, h.next)}.` : '';
-      const text = fin ? `The Tide comes in 10 seconds. Hold this last wave and the line is yours.${via}` : `Wave ${next}${h.final ? ` of ${h.final}` : ''} in 10 seconds.${via}`;
+      const text = relief ? `The last stand begins in 10 seconds. Hold for ${Math.round(BLIGHT_MODES.survival.reliefSeconds / 60)} minutes and the relief column reaches you.${via}`
+        : fin ? `The Tide comes in 10 seconds. Hold this last wave and the line is yours.${via}` : `Wave ${next}${h.final ? ` of ${h.final}` : ''} in 10 seconds.${via}`;
       const gate = h.next.length ? h.lanes[h.next[0]] : null, tile = gate ? tileAt(gate.gx, gate.gz) : undefined;
-      for (const c of livePlayers(game)) game.notify(c.id, text, { kind: 'warning', level: 'major', title: fin ? 'The Tide' : 'The Blight stirs', ...(tile >= 0 && { tile }) });
+      for (const c of livePlayers(game)) game.notify(c.id, text, { kind: 'warning', level: 'major', title: relief ? 'The last stand' : fin ? 'The Tide' : 'The Blight stirs', ...(tile >= 0 && { tile }) });
     }
     if (time >= h.phaseEnd) {
       // Outbreak: the hives erupt first, and their first creatures come 40 s later
@@ -443,34 +455,69 @@ function phaseStep(game, h, time) {
 /** The time a wave may take before the next breather starts anyway (stragglers then join the next wave). */
 export function waveLimit(h) { return h.waveLimit || HORDE.maxWaveSeconds + 2.5 * h.wave; }
 
+/** The wave curve's budget multiplier for a wave: tier, The Tide or the relief wave, sudden death, an Outbreak, lane maps. */
+function budgetOf(game, h, wave) {
+  const diff = difficultyOf(h.diff), tide = h.final > 0 && wave >= h.final;
+  const suddenDeath = h.mode === 'versus' && wave >= BLIGHT_MODES.versus.suddenDeathWave;
+  const finale = !tide ? 1 : h.mode === 'survival' ? BLIGHT_MODES.survival.reliefBudget : BLIGHT_MODES.holdout.tideBudget;
+  // blightcore: the co-op modes ease a hard tier's budget in over the first waves (Nightmare and Apocalypse AI defenders were
+  // overrun on wave 5-6, before a defence could stand): x1 at wave 1, the tier's full budget from wave TIER_RAMP
+  const budget = directed(h) && diff.budget > 1 ? 1 + (diff.budget - 1) * Math.min(1, wave / TIER_RAMP) : diff.budget;
+  let mul = budget * finale * (suddenDeath ? BLIGHT_MODES.versus.suddenDeath : 1);
+  if (h.mode === 'outbreak') mul *= BLIGHT_MODES.outbreak[h.outbreak].budget;
+  // lane maps: a fortified chokepoint every wave (HORDE.lanes): a little more strength
+  if (h.lanes.length && h.mode !== 'versus' && wave >= HORDE.lanes.from) mul *= HORDE.lanes.budget;
+  return mul;
+}
+
+/** Minutes since the first wave (the director's time pressure; the build-up does not count). */
+const runMinutes = (h, time) => (h.clockAt ? Math.max(0, time - h.clockAt) / 60 : 0);
+
+/** The next wave's size as the director would set it now (the breather's preview; nothing is learned). 0 off the director. */
+function previewNext(game, h, time) {
+  if (!directed(h)) return 0;
+  const wave = h.wave + 1, curve = mireCount(wave, planPlayers(game, h), budgetOf(game, h, wave));
+  return directorSize(game, h, curve, wave, runMinutes(h, time), difficultyOf(h.diff), h.final > 0 && wave >= h.final, false);
+}
+
 function startWave(game, h, time) {
   h.wave++;
   h.phase = 'wave';
   h.waveStart = time;
   if (!h.clockAt) h.clockAt = time;
   const diff = difficultyOf(h.diff), L = level(game, h), live = livePlayers(game);
-  const tide = h.final > 0 && h.wave >= h.final;
+  const tide = h.final > 0 && h.wave >= h.final, relief = tide && h.mode === 'survival';
   const sc = hordeScale(L);
-  h.mHp = r3(sc.hp * diff.hp); h.mDmg = r3(sc.dmg * diff.dmg); h.mSpeed = r3(sc.speed);
-  const suddenDeath = h.mode === 'versus' && h.wave >= BLIGHT_MODES.versus.suddenDeathWave;
-  let budgetMul = diff.budget * (tide ? BLIGHT_MODES.holdout.tideBudget : 1) * (suddenDeath ? BLIGHT_MODES.versus.suddenDeath : 1);
-  if (h.mode === 'outbreak') budgetMul *= BLIGHT_MODES.outbreak[h.outbreak].budget;
-  h.waveLimit = tide ? NO_LIMIT : h.mode === 'outbreak' ? Math.round(BLIGHT_MODES.outbreak[h.outbreak].cycle * .8) : HORDE.maxWaveSeconds + 2.5 * h.wave;
+  // blightcore: in the co-op modes a hard tier's health and damage ease in with its budget (budgetOf: full from TIER_RAMP)
+  const ease = (m) => (directed(h) && m > 1 ? 1 + (m - 1) * Math.min(1, h.wave / TIER_RAMP) : m);
+  h.mHp = r3(sc.hp * ease(diff.hp)); h.mDmg = r3(sc.dmg * ease(diff.dmg)); h.mSpeed = r3(sc.speed);
+  let budgetMul = budgetOf(game, h, h.wave);
+  // blightcore: the co-op modes' waves run to a shorter limit (HORDE.directedWave: the director's waves are sized to the
+  // defence, and the run to the relief wave should take about an hour)
+  const limit = directed(h) ? HORDE.directedWave.base + HORDE.directedWave.perWave * h.wave : HORDE.maxWaveSeconds + 2.5 * h.wave;
+  h.waveLimit = relief ? BLIGHT_MODES.survival.reliefSeconds : tide ? NO_LIMIT : h.mode === 'outbreak' ? Math.round(BLIGHT_MODES.outbreak[h.outbreak].cycle * .8) : limit;
   h.lostAt = h.stats.lost;
   // lane maps: this wave comes down the lanes announced at the start of the breather
   if (h.lanes.length) { h.cur = h.next.length ? h.next : pickLanes(game, h, h.wave); h.next = []; }
   const sources = spawnSources(game, h);
   // Versus: each team gets its own share of the wave, from the source nearest its bases, grown by its rivals' spite
   const fronts = h.mode === 'versus' && h.teams.length > 1 ? versusFronts(game, h, sources) : [{ team: -1, share: 1, sources }];
-  // lane maps: a fortified chokepoint every wave (HORDE.lanes): a little more strength
-  const laneTune = h.lanes.length && h.mode !== 'versus' && h.wave >= HORDE.lanes.from ? HORDE.lanes : null;
-  if (laneTune) budgetMul *= laneTune.budget;
+  // the wave director (co-op modes): the wave's size from the defenders' strength, held to the curve's floor and ceiling;
+  // the kill bounty grows only as the root of what the director adds (a bigger wave must not pay for itself)
+  h.bm = 1;
+  let sized = 0;
+  if (directed(h) && fronts.length === 1) {
+    const curve = mireCount(h.wave, planPlayers(game, h), budgetMul);
+    sized = directorSize(game, h, curve, h.wave, runMinutes(h, time), diff, tide);
+    h.bm = bountyScale(curve, sized);
+    h.dir.nx = 0;
+  }
   const window = 6 + Math.min(24, .6 * h.wave);
   const groups = [];
   let total = 0;
   for (const front of fronts) {
     // the wave's creatures in entries of MIRE_CHUNK ([[blight_mire, n], ...])
-    const roster = mireRoster(h.wave, front.players ?? planPlayers(game, h), budgetMul * (front.spite ?? 1));
+    const roster = sized ? chunks(sized) : mireRoster(h.wave, front.players ?? planPlayers(game, h), budgetMul * (front.spite ?? 1));
     for (let i = roster.length - 1; i > 0; i--) { const j = Math.floor(game.rng() * (i + 1)); const t = roster[i]; roster[i] = roster[j]; roster[j] = t; }
     // burrowing ambush: from wave HORDE.burrowFrom a share of the wave tunnels up close to a base of this front
     let burrow = [];
@@ -486,7 +533,7 @@ function startWave(game, h, time) {
       groups.push({ at: r2(time + window * g / count), kind: s.hive ? 'hive' : 'edge', hive: s.hive || 0, x: s.x, z: s.z, lane: g % lanes, ln: s.ln ?? -1, team: front.team, units: roster.slice(g * size, (g + 1) * size) });
     }
     // a surge wave brings the Worm (wormCount; The Tide two more): its mass pours out with the wave and it gathers there (mireWorm.js)
-    const worms = Math.round((wormCount(h.wave) + (tide ? BLIGHT_MODES.holdout.tideWorms : 0)) * (front.share < 1 ? Math.max(.5, front.share) : 1));
+    const worms = Math.round((wormCount(h.wave) + (relief ? BLIGHT_MODES.survival.reliefWorms : tide ? BLIGHT_MODES.holdout.tideWorms : 0)) * (front.share < 1 ? Math.max(.5, front.share) : 1));
     for (let b = 0; b < worms; b++) {
       const s = src[(start + b + 1) % src.length];
       const at = r2(time + window * .5 + b * 3);
@@ -509,7 +556,7 @@ function startWave(game, h, time) {
   // waves are in the field and count toward this one)
   h.riseBudget = Math.max(6, Math.ceil(Math.min(400, h.waveTotal * .08) * diff.rise));
   const where = h.lanes.length ? laneNames(h, h.cur) : direction(game, sources);
-  const head = tide ? 'The Tide' : h.final ? `Wave ${h.wave} of ${h.final}` : `Wave ${h.wave}`;
+  const head = relief ? 'The last stand' : tide ? 'The Tide' : h.final ? `Wave ${h.wave} of ${h.final}` : `Wave ${h.wave}`;
   const bosses = groups.filter((g) => g.boss).length;
   const boss = bosses ? `, ${bosses === 1 ? 'The Worm' : `${bosses} Worms`}` : '';
   const text = `${head}: ${h.waveTotal.toLocaleString('en-US')} creatures${boss}${where ? h.lanes.length ? ` through ${where}` : ` from the ${where}` : ''}.`;
@@ -517,9 +564,23 @@ function startWave(game, h, time) {
     for (const c of live) game.notify(c.id, `The Blight is on the move${where ? ` from the ${where}` : ''}.`, { kind: 'warning', level: 'major', title: 'Blight outbreak' });
   } else {
     const gate = h.lanes.length && h.cur.length ? h.lanes[h.cur[0]] : null, tile = gate ? tileAt(gate.gx, gate.gz) : -1;
-    for (const c of live) game.notify(c.id, text, { kind: 'war', level: 'critical', title: head, ...(tile >= 0 && { tile }) });
+    for (const c of live) game.notify(c.id, relief ? `${text} Hold for ${Math.round(h.waveLimit / 60)} minutes: the relief column is on its way.` : text, { kind: 'war', level: 'critical', title: head, ...(tile >= 0 && { tile }) });
   }
-  if (h.final && !tide && h.final - h.wave <= 3) for (const c of live) game.notify(c.id, `${h.final - h.wave} wave${h.final - h.wave === 1 ? '' : 's'} until The Tide.`, { kind: 'info', level: 'minor' });
+  if (h.final && !tide && h.final - h.wave <= 3) for (const c of live) game.notify(c.id, `${h.final - h.wave} wave${h.final - h.wave === 1 ? '' : 's'} until ${h.mode === 'survival' ? 'the last stand' : 'The Tide'}.`, { kind: 'info', level: 'minor' });
+}
+
+/**
+ * Survival's relief wave is over (held to its end or wiped out): the relief column arrives. The run is won (end screen);
+ * an endless run (rules.blightMode 'endless') banks the win and the bonus and goes on. True when the match ended.
+ */
+function relieve(game, h) {
+  const S = BLIGHT_MODES.survival;
+  h.stats.score += Math.round(S.reliefScore * scoreMultiplier(h.diff));
+  if (!h.endless) { finish(game, h, true, `The relief column reached you on wave ${h.wave}`); return true; }
+  h.relieved = h.wave; h.final = 0;
+  for (const c of livePlayers(game)) game.notify(c.id, `The relief column has reached you on wave ${h.wave}: the run counts as won. The Blight keeps coming. Hold as long as you can for score.`,
+    { kind: 'result', level: 'critical', title: 'Relief' });
+  return false;
 }
 
 /** Versus: one front per team, its sources the ones nearest the team's bases and its budget grown by the rivals' spite. */
@@ -560,8 +621,9 @@ function endWave(game, h, time, cleared) {
   const diff = difficultyOf(h.diff), live = livePlayers(game);
   const lost = h.stats.lost - h.lostAt;
   if (cleared) { h.stats.cleared++; h.stats.score += Math.round(100 * h.wave * scoreMultiplier(h.diff)); }
-  // Holdout: clearing The Tide wins
-  if (h.final && h.wave >= h.final && cleared) { finish(game, h, true, `Held the line through The Tide (${h.final} waves)`); return; }
+  // Holdout: clearing The Tide wins. Survival: holding the relief wave to its end (or wiping it out) wins; endless goes on
+  if (h.final && h.wave >= h.final && h.mode === 'survival') { if (relieve(game, h)) return; }
+  else if (h.final && h.wave >= h.final && cleared) { finish(game, h, true, `Held the line through The Tide (${h.final} waves)`); return; }
   h.phase = 'breather';
   // comeback: a squad that bled last wave gets a longer breather and a bigger drop
   const regroup = h.mode !== 'outbreak' && lost >= REGROUP_LOSSES * Math.max(1, live.length * .75);
@@ -574,9 +636,12 @@ function endWave(game, h, time, cleared) {
     // lane maps: the next wave's lanes are chosen now, so the squad has the whole breather to shift its guns
     if (h.lanes.length) h.next = pickLanes(game, h, h.wave + 1);
     const via = h.next.length ? ` It will come through ${laneNames(h, h.next)}.` : '';
+    // the director's read of the next wave (its size with the defence as it stands now)
+    const nx = directed(h) ? h.dir.nx = previewNext(game, h, time) : 0;
+    const size = nx ? ` Next wave: about ${nx.toLocaleString('en-US')} creatures in ${Math.round(breather)} s.` : ` Next wave in ${Math.round(breather)} s.`;
     for (const c of live) {
       c.res.materials += mats; c.res.energy += energy;
-      game.notify(c.id, `${cleared ? `Wave ${h.wave} cleared.` : `Wave ${h.wave} is thinning out.`}${regroup ? ' Regroup: a heavier drop and more time.' : ''} Supply drop: +${mats} materials, +${energy} energy. Next wave in ${Math.round(breather)} s.${via}`,
+      game.notify(c.id, `${cleared ? `Wave ${h.wave} cleared.` : `Wave ${h.wave} is thinning out.`}${regroup ? ' Regroup: a heavier drop and more time.' : ''} Supply drop: +${mats} materials, +${energy} energy.${size}${via}`,
         { kind: 'info', level: 'major', title: cleared ? 'Wave cleared' : 'Breather' });
     }
     // a lane the Blight uses for the first time: a separate, located warning
@@ -672,7 +737,16 @@ function spawnGroups(game, h, time) {
  * the burrowing share divide it.
  */
 function mireRoster(wave, players, budgetMul) {
-  const n = Math.max(20, Math.round(wavePoints(wave, players) * budgetMul * MIRE.perPoint));
+  return chunks(mireCount(wave, players, budgetMul));
+}
+
+/** The wave curve's size in creatures (hordeDefs.wavePoints x the multipliers x MIRE.perPoint). */
+function mireCount(wave, players, budgetMul) {
+  return Math.max(20, Math.round(wavePoints(wave, players) * budgetMul * MIRE.perPoint));
+}
+
+/** n creatures as roster entries of MIRE_CHUNK. */
+function chunks(n) {
   const out = [];
   for (let left = n; left > 0; left -= MIRE_CHUNK) out.push([MIRE_TYPE, Math.min(MIRE_CHUNK, left)]);
   return out;
@@ -882,7 +956,9 @@ function hiveBurned(game, h, u, time) {
 
 /** Purge: a burned hive makes the others lash out at once (a retaliation surge on top of the wave cycle). */
 function retaliate(game, h, time) {
-  const budget = BLIGHT_MODES.purge.retaliation;
+  // scaled like the last wave the director sized (its size over the curve's, within x.6-x3)
+  const grown = h.dir?.last?.curve > 0 ? Math.max(.6, Math.min(3, h.dir.last.n / h.dir.last.curve)) : 1;
+  const budget = BLIGHT_MODES.purge.retaliation * grown;
   const roster = mireRoster(Math.max(1, h.wave), planPlayers(game, h), difficultyOf(h.diff).budget * budget);
   const src = spawnSources(game, h);
   const size = 2;
@@ -1035,6 +1111,8 @@ export function hordeOutcome(game) {
     if (!teams.length) { finish(game, h, false, `Every team overrun on wave ${h.wave}`); return true; }
     return true;
   }
+  // an endless run that was relieved stays won when it falls at last
+  if (!live.length && h.relieved) { finish(game, h, true, `Relieved on wave ${h.relieved}, overrun on wave ${h.wave}`); return true; }
   if (!live.length) { finish(game, h, false, `Overrun on wave ${h.wave}${h.final ? ` of ${h.final}` : ''}`); return true; }
   if (h.mode === 'purge' && !h.heart && !hiveCount(h) && h.wave > 0) { finish(game, h, true, `The Blight purged on wave ${h.wave}`); return true; }
   return true;
@@ -1045,7 +1123,8 @@ export function summary(game) {
   const h = game.horde;
   return { wave: h.wave, score: h.stats.score, seconds: Math.round((h.stats.endedAt ?? game.time) - h.startedAt), killed: h.stats.killed, kills: { ...h.stats.kills },
     hives: h.stats.hivesBurned, risen: h.stats.risen, lost: h.stats.lost, peak: h.stats.peak, cleared: h.stats.cleared, bosses: h.stats.bosses, supplies: h.stats.supplies,
-    map: game.mapId, players: players(game).length, mode: h.mode, diff: h.diff, final: h.final || 0, won: !!h.outcome?.won, how: h.outcome?.how || '' };
+    map: game.mapId, players: players(game).length, mode: h.endless ? 'endless' : h.mode, diff: h.diff, final: h.final || 0, won: !!h.outcome?.won, how: h.outcome?.how || '',
+    relieved: h.relieved || 0 };
 }
 
 // ------------------------------------------------------------------ wire
@@ -1081,6 +1160,12 @@ function wireOf(game, h, econ, full) {
     boss: isSurge(next) || (h.final && next >= h.final) ? 1 : 0, hv: hives, th: threats, bw: warn.length ? warn : undefined,
     md: MODE_INDEX[h.mode] ?? 0, df: DIFF_INDEX[h.diff] ?? 1 };
   if (h.final) out.wv = h.final;
+  // blightcore: the director's next wave (creatures, between waves), an endless run and the wave it was relieved on
+  if (h.phase !== 'wave' && h.dir?.nx) out.nx = h.dir.nx;
+  if (h.endless) out.en = 1;
+  if (h.relieved) out.rv = h.relieved;
+  // Survival's relief wave: seconds until the relief column arrives
+  if (h.phase === 'wave' && h.mode === 'survival' && h.final && h.wave >= h.final) out.rl = Math.max(0, Math.ceil(h.waveStart + h.waveLimit - time));
   // the Mire's field (mire.js mireWire: a delta every second round, a keyframe every 4 s; never built for a joining
   // viewer's own snapshot, which would advance the sequence past the other viewers)
   if (!full) { const mf = mireWire(game, h); if (mf) out.mf = mf; }

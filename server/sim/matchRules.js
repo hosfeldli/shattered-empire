@@ -31,7 +31,7 @@ export const INCOME_LIMITS = Object.freeze({ min: .25, max: 4, name: 'Resource m
 // default and is never stored. blightMode / blightDifficulty shape the 'horde' objective; blightOutbreak adds The
 // Blight as a third party to the other objectives.
 export const RULE_CHOICES = Object.freeze({
-  blightMode: { values: ['survival', 'holdout', 'purge', 'versus'], name: 'Blight mode' },
+  blightMode: { values: ['survival', 'holdout', 'purge', 'versus', 'endless'], name: 'Blight mode' },   // endless: Survival past the relief wave (blightcore)
   blightDifficulty: { values: ['veteran', 'recruit', 'nightmare', 'apocalypse'], name: 'Blight difficulty' },
   blightOutbreak: { values: ['off', 'low', 'high'], name: 'Blight outbreak' },
 });

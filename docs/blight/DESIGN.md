@@ -16,7 +16,8 @@ numbers in [BALANCE.md](BALANCE.md). This file is also the **contract** between 
    Bloaters punish clumped walls; Screamers punish ignoring the backline; the infection punishes feeding infantry.
 4. **Huge, cheap hordes.** Hundreds of bodies on screen; the server tick stays cheap (shared flow fields, time-sliced
    steering, no per-creature searches) and the client draws them all instanced.
-5. **Clear endings.** Every mode except Survival has a win state; every mode has a loss state; the end screen says why.
+5. **Clear endings.** Every mode has a win state (Survival since 2026-12-22: the relief wave; only the Endless variant
+   goes on without end); every mode has a loss state; the end screen says why.
 
 ## 2. Modes
 
@@ -25,7 +26,8 @@ Chosen with Victory = **Blight** (`objective: 'horde'`) and the rule `blightMode
 
 | Mode | Fantasy | Win | Loss | Escalation | Comeback |
 |---|---|---|---|---|---|
-| **Survival** (default) | the endless firefight | none: score and best runs | every player fallen | waves + time pressure without end; elites past the cap | adaptive breather (§4); fallen ally's supply share goes to the survivors |
+| **Survival** (default) | hold until the relief column comes | hold **the last stand** (the relief wave: Recruit 20, Veteran 30, Nightmare 35, Apocalypse 40) for 3 minutes, or wipe it out (§9) | every player fallen | the wave director (§9): waves sized to your defence, a target loss that rises with waves and minutes | the director shrinks the waves of a squad that bleeds (down to the curve's floor); fallen ally's supply share goes to the survivors |
+| **Endless** (`blightMode: 'endless'`) | the firefight for score | Survival's relief wave is banked as a win; the run goes on until overrun and stays won | – | as Survival, without end | as Survival |
 | **Holdout** | hold until relief comes | clear the final wave (*The Tide*: every hive surges, 2+ Colossi, no time limit) | every player fallen | fixed count per difficulty: 12 / 15 / 20 / 25 waves; wave N/total always shown | as Survival; the last 3 waves are announced |
 | **Purge** | take the fight to the rot | burn every hive, then the **Heart of the Blight** (shielded to 25 % damage while any hive lives) | every player fallen | pressure grows 1.6× faster with time; hives regrow every 2nd breather while any live; each burned hive triggers a retaliation surge from the others | each burn pays out and pushes the rot back |
 | **Versus** | who breaks first | the last team with a living player | your whole team fallen | normal waves split between the teams' bases; **spite**: a team's kill score adds up to +60 % budget to the rivals' share of the next wave ("sent by Red"); sudden death ×1.5 from wave 20 | the losing side kills less and therefore receives less spite; their risen dead still count against the leader |
@@ -164,3 +166,58 @@ red on the preview.
 **AI allies** (actionAI.blightStep): hold just inside the gate in use (from the last 15 s of the breather), fortify it
 between waves (`fortifyGate`: bunker, sandbags, turrets, then heavier works; lost slots rebuilt), treat everything inside
 the gates as held ground for expansion; actionAIWorks.threatAxes takes the gates as its threat axes.
+
+## 9. The wave director, the army limit and the finish line (2026-12-22, blightcore)
+
+**Why.** The user's 0.12.0 Survival run (match e61a5e: Last Bastion, Veteran, one human and one AI ally) could not be
+lost. With no army limit the human grew to 4,235 units; by minute 130 they had killed about 844,000 creatures for 292
+units lost, on 2,000-7,000 materials a minute, and quit on wave 70 after 236 minutes with nothing left to decide. Waves
+were sized by the wave number alone, so a defence that outgrew the curve stayed ahead of it for ever.
+
+**The director** (`server/sim/hordeDirector.js`; Survival, Endless, Holdout and Purge; Versus and an Outbreak keep the
+plain curve):
+- **Strength.** At each wave start: the defenders' army at health (cost × health share), their field works at health,
+  their other structures × .3, and two minutes of their income (a three-minute average, sampled every 10 s).
+- **Size.** `creatures = c × strength × phase`, held between the wave curve's floor (× .3 at wave 1 closing to × .55 by
+  wave 12, × the time pressure) and its ceiling (× 1 at wave 1 opening by .12 a wave to × 4; at most 150,000). `c` is
+  learned.
+- **Target pressure.** Each wave aims to destroy a share of the defenders' value: 2 % + 0.25 % a wave + 0.05 % a minute
+  (at most 20 %) × the tier's `press` (.6 / 1 / 1.3 / 1.6), × phase^1.5.
+- **Learning.** The director measures what each cycle (wave start to the next wave start) cost the defence: the value of
+  every unit and structure the Mire, the Worm or a Spire destroyed, plus half the value of damage that did not kill
+  (`hordeCreatures.wound`). `c` becomes the coefficient the wave really fielded × (target / measured)^.4, at most ×1.15
+  and at least ×.8 a wave. A defence that loses nothing meets waves ~15 % bigger each time until it does: a strong
+  defence buys several waves of margin before the director catches up with it.
+- **Tension curve.** Over each five waves: the breather wave after a surge (× .65), two build-up waves (× .85, × 1),
+  a heavier one (× 1.12) and the surge with the Worm (× 1.35); the swing grows in over the first 15 waves. The floor
+  takes the phase only downward, so a weak defence is not hit by a surge it cannot meet. The Tide and the relief wave
+  add × 1.35 on top of the surge.
+- **Time pressure.** The target rises with the minutes as well as the wave, and the floor grows 1.2 % a minute from
+  minute 8: strong play buys time, not safety.
+- **Hard tiers ease in.** In the co-op modes Nightmare's and Apocalypse's wave budget, creature health and damage grow
+  from × 1 at wave 1 to the tier's full values at wave 15 (AI defenders on both were overrun on wave 5-6, before a
+  defence could stand; the breathers, prep and payouts keep their tier values from the start).
+- **Pace.** Co-op waves run to a limit of 70 s + 2 s a wave (was 80 + 2.5: the run to the relief wave takes about an
+  hour; stragglers join the next wave as before).
+- **Bounty.** A wave the director grows past the curve pays its kill bounty at √(curve / size) per creature, so the
+  bounty of a wave grows only as the root of its size (bigger waves must not pay for themselves).
+- **Readable.** Between waves the wire carries `nx`, the next wave's size as the director would set it now; the HUD shows
+  it as NEXT WAVE ~12.4k, and the breather notice names it ("Next wave: about 12,400 creatures in 31 s").
+- **Cost and determinism.** One pass over the units and buildings per wave and per 10 s sample; no randomness; the state
+  is `h.dir` (`c`, the income average, the cycle's measured loss, a 12-wave log), saved with the horde state.
+  Purge's retaliation surges scale with the last wave's size over the curve (× .6 to × 3).
+
+**The army limit** (`hordeDefs.blightArmyLimit`, `actionProduction.armyCapacity`; `capacity.blight` on the wire): Tier I
+160, Tier II 260, Tier III 360 capacity on Veteran, × 1.15 Recruit, × .92 Nightmare, × .85 Apocalypse, × a share that
+shrinks 3.5 % a player past the second (at most 20 %). It does not grow late in the match (the Blight's own pressure
+does). Field works need no capacity, so strength comes from positions (fire lines, trenches, wire, turrets) and
+upgrades. A limit rather than upkeep: it is readable (the HUD's unit counter and its breakdown, "Blight army limit 360
+at Tier III"), production already waits on it, and it bounds the server's work at 8 players.
+
+**The finish line** (`BLIGHT_MODES.survival`): Survival's last wave, the relief wave, is **the last stand**: every lane,
+the director's finale (× 1.35 on the surge), the curve × 1.3 and one more Worm. It has a timer: hold for 3 minutes (or
+wipe it out) and the relief column arrives: the run is won (+5,000 × the tier's score multiplier, the end screen).
+Holdout stays distinct: a shorter count (12 / 15 / 20 / 25), and The Tide has no timer: it must be cleared. **Endless**
+(`blightMode: 'endless'`, a fifth mode in the setup) banks the relief as a won run and goes on; when it finally falls the
+end screen reads "Relieved on wave 30, overrun on wave 41". Wire: `wv` (the relief wave, as Holdout's last wave), `rl`
+(seconds until the relief arrives during the last stand), `en` (endless), `rv` (the wave it was relieved on).

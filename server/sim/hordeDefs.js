@@ -80,6 +80,7 @@ export const HORDE = {
   blightRadius: { start: 2, max: 7, grow: 30 },   // hexes; +1 hex every `grow` seconds up to max + wave / 6
   riseDelay: 3.5,          // seconds from an infantry squad's death to the fallen sinking into the Mire
   maxWaveSeconds: 80,      // + 2.5 s per wave: after this the next breather starts even with stragglers alive
+  directedWave: { base: 70, perWave: 2 },   // the co-op modes (the wave director, blightcore 2026-12-22): 70 s + 2 s a wave
   supply: { materials: 160, energy: 40, perWaveMaterials: 34, perWaveEnergy: 11 },   // 2026-12-13: was 140 / 35 / 32 / 10
   hiveReward: { materials: 260, energy: 90, score: 600 },
   // Blight lane maps (2026-12-13, docs/blight/BALANCE.md §7): every wave meets a fortified chokepoint, with no flank to
@@ -95,23 +96,27 @@ export const HORDE = {
  */
 export const BLIGHT_DIFFICULTY = {
   // 2026-12-13 difficulty pass (user: "way too high"): Recruit relaxed, Veteran winnable, Nightmare / Apocalypse the challenge
-  recruit: { name: 'Recruit', budget: .6, hp: .8, dmg: .75, level: .7, prep: 1.5, breather: 1.4, rise: .5, supply: 1.35, hiveReward: 1.3, cap: .85 },
-  veteran: { name: 'Veteran', budget: 1, hp: 1, dmg: 1, level: 1, prep: 1, breather: 1, rise: 1, supply: 1, hiveReward: 1, cap: 1 },
-  nightmare: { name: 'Nightmare', budget: 1.4, hp: 1.15, dmg: 1.12, level: 1.25, prep: .85, breather: .85, rise: 1.2, supply: .95, hiveReward: .9, cap: 1.15 },
-  apocalypse: { name: 'Apocalypse', budget: 1.9, hp: 1.3, dmg: 1.25, level: 1.5, prep: .7, breather: .7, rise: 1.5, supply: .85, hiveReward: .8, cap: 1.3 },
+  // blightcore (2026-12-22): `press` scales the wave director's target pressure (hordeDirector.js), `army` the army limit
+  recruit: { name: 'Recruit', budget: .6, hp: .8, dmg: .75, level: .7, prep: 1.5, breather: 1.4, rise: .5, supply: 1.35, hiveReward: 1.3, cap: .85, press: .6, army: 1.15 },
+  veteran: { name: 'Veteran', budget: 1, hp: 1, dmg: 1, level: 1, prep: 1, breather: 1, rise: 1, supply: 1, hiveReward: 1, cap: 1, press: 1, army: 1 },
+  nightmare: { name: 'Nightmare', budget: 1.4, hp: 1.15, dmg: 1.12, level: 1.25, prep: .85, breather: .85, rise: 1.2, supply: .95, hiveReward: .9, cap: 1.15, press: 1.3, army: .92 },
+  apocalypse: { name: 'Apocalypse', budget: 1.9, hp: 1.3, dmg: 1.25, level: 1.5, prep: .7, breather: .7, rise: 1.5, supply: .85, hiveReward: .8, cap: 1.3, press: 1.6, army: .85 },
 };
 export const difficultyOf = (key) => BLIGHT_DIFFICULTY[key] || BLIGHT_DIFFICULTY.veteran;
 
 /**
  * Modes (rules.blightMode under the 'horde' objective; rules.blightOutbreak in the other objectives). First-pass numbers.
- *  survival: endless, score.  holdout: survive the set number of waves (per difficulty), the last one is The Tide.
+ *  survival: waves up to the relief wave (per tier), score; 'endless' (a rule value) goes on past it.  holdout: survive the set number of waves (per difficulty), the last one is The Tide.
  *  purge: burn every hive, then the Heart.  versus: teams hold out against the same Blight; kills send spite at rivals.
  *  outbreak: a third party in a normal match (low / high).
  * Versus spite counts creatures killed. Purge: at half and a quarter health the Heart spews out the Worm (2026-12-19:
  * was a Colossus). Holdout: The Tide brings `tideWorms` more worms.
  */
 export const BLIGHT_MODES = {
-  survival: { name: 'Survival' },
+  // blightcore (2026-12-22): Survival has a finish line. The relief wave (`relief`, per tier) is the run's last stand: every
+  // lane, the director's finale, `reliefWorms` more worms; hold for `reliefSeconds` (or wipe it out) and the relief column
+  // arrives: the run is won. rules.blightMode 'endless' is Survival that goes on past the relief wave, for score.
+  survival: { name: 'Survival', relief: { recruit: 20, veteran: 30, nightmare: 35, apocalypse: 40 }, reliefSeconds: 180, reliefWorms: 1, reliefBudget: 1.3, reliefScore: 5000 },
   holdout: { name: 'Holdout', waves: { recruit: 12, veteran: 15, nightmare: 20, apocalypse: 25 }, tideWorms: 2, tideBudget: 1.6 },
   purge: { name: 'Purge', hives: 3, hivesPerPlayer: 1, heartShield: .25, regrowEvery: 2, retaliation: .4 },   // 12-13: was 1.6 / .5
   versus: { name: 'Versus', spitePerScore: .002, spiteMax: .5, suddenDeathWave: 20, suddenDeath: 1.5 },   // 12-14: per body (was .02 per creature)
@@ -120,6 +125,19 @@ export const BLIGHT_MODES = {
     high: { name: 'Outbreak (high)', firstAt: 300, hives: 2, hivesMax: 5, cycle: 110, budget: .65, cap: .75 },  // 12-13: was .75
   },
 };
+
+/**
+ * The army limit against the Blight (blightcore, 2026-12-22; there was none from 2026-12-14). The user's 0.12.0 Survival
+ * run fielded 4,235 units and could not be lost: mass, not positions, carried it. Capacity by era (Tier I, II, III), x the
+ * tier's `army`, x a share that shrinks 3.5 % per player past the second (at most 20 %: 8 players x 290 at Tier III
+ * Veteran stays inside the 8,000-unit scale target). Field works need no capacity: strength comes from positions.
+ */
+export const BLIGHT_ARMY = { era: [160, 260, 360], perPlayer: .035, minShare: .8 };
+export function blightArmyLimit(age, diffKey, players = 1) {
+  const A = BLIGHT_ARMY, base = A.era[Math.max(0, Math.min(2, age | 0))];
+  const share = Math.max(A.minShare, 1 - A.perPlayer * Math.max(0, Math.min(8, players) - 2));
+  return Math.round(base * (difficultyOf(diffKey).army ?? 1) * share / 10) * 10;
+}
 
 /** Live creature budget for a match: grows with the players, scaled by difficulty and mode. */
 export function capFor(players, diff = BLIGHT_DIFFICULTY.veteran, scale = 1) {

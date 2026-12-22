@@ -117,7 +117,7 @@ function credit(game, h, u, k, owner, died) {
   if (u.type === 'blight_worm') h.stats.bosses++;
   const civ = owner >= 0 ? game.civs[owner] : null;
   if (!civ || civ.horde) return;
-  const pay = (CREATURES[u.type]?.bounty ?? 0) * k;
+  const pay = (CREATURES[u.type]?.bounty ?? 0) * k * (h.bm ?? 1);   // h.bm: the wave director's bounty scale (horde.js startWave)
   civ.res.materials = r2(civ.res.materials + pay);
   h.stats.bounty = r2((h.stats.bounty || 0) + pay);
   // a kill is a creature (Versus spite, end-of-match stats); the caller counts one for a unit that died

@@ -16,6 +16,7 @@ import { ACTION_BUILDINGS, ACTION_UNITS } from './actionDefinitions.js';
 import { damageActionTarget } from './actionCombat.js';
 import { emit } from './combat.js';
 import { HORDE, difficultyOf } from './hordeDefs.js';
+import { directorLoss } from './hordeDirector.js';
 
 /** Immobile Blight structures (hives and the Heart): not counted as creatures. */
 export const isNest = (type) => type === 'blight_hive' || type === 'blight_heart';
@@ -60,7 +61,9 @@ export function wound(game, h, u, target, amount) {
   if (!target || target.hp <= 0) return;
   const d = target.isUnit ? ACTION_UNITS[target.type] : null;
   const infantry = d && d.move === 'infantry' && !d.horde && !d.air;
+  const before = target.hp;
   damageActionTarget(game, target, u, amount, 'claws');
+  directorLoss(h, target, before, target.hp);   // what the strike cost the defence (the wave director, hordeDirector.js)
   if (!d) {
     if (target.hp <= 0) {
       emit(game, { k: 'horde', o: 'breach', a: target.tile, b: target.tile, bx: r3(target.x), bz: r3(target.z), ty: target.type });
