@@ -595,6 +595,43 @@ namespace SE.Runtime.App
                     AimAt(at, .2f, 5f, yawOut + 150f, 34f); yield return Settle(2f); yield return Shot("mire_hive_1");
                     rts.PitchOverride = -1f;
                 }
+                // blightatmo (2026-12-22): the Blight's weather in the staged wave (the sky low over the tide, spore haze), a big
+                // wave's arrival and a night wave (both forced: the staging holds one long wave), then the corruption of the land
+                if (Want("mireatmo"))
+                {
+                    var wide = Vector3.Lerp(home, tide, .5f);
+                    var front = edge + new Vector3(dirM.x, 0, dirM.z) * .8f;
+                    Cam(wide, 18f, yawOut, 14f); yield return Settle(3f); yield return Shot("atmo_sky_wave");
+                    Cam(front, 3.4f, yawOut, 30f); yield return Settle(2f); yield return Shot("atmo_haze_edge");
+                    Cam(tide, 5f, yawOut + 30f, 26f); yield return Settle(3f); yield return Shot("atmo_haze_mass");
+                    fbForceArrival = 1f; hordeAudio?.Arrival(1f);
+                    Cam(wide, 18f, yawOut, 14f); yield return Settle(8f); yield return Shot("atmo_arrival_sky");
+                    Cam(wide, 26f, yawOut + 20f); yield return Settle(1f); yield return Shot("atmo_arrival_wide");
+                    fbForceArrival = -1f;
+                    fbForceNight = 1f;
+                    Cam(wide, 22f, yawOut); yield return Settle(12f); yield return Shot("atmo_night_wide");
+                    Cam(front, 4f, yawOut, 32f); yield return Settle(6f); yield return Shot("atmo_night_edge");
+                    Cam(front, 2.8f, yawOut + 70f, 24f); yield return Settle(3f); yield return Shot("atmo_night_close");
+                    Cam(wide, 12f, yawOut - 30f, 22f); yield return Settle(4f); yield return Shot("atmo_night_op");
+                    Debug.Log("FB-SHOTS night: flares " + (blightNight?.Burning ?? 0) + ", night " + nightBlend.ToString("0.00"));
+                    fbForceNight = -1f;
+                    rts.PitchOverride = -1f;
+                }
+                if (Want("mirecorrupt"))
+                {
+                    // the corruption as if the tide had held a minute longer, then the same views with the slick hidden
+                    mireCorruption?.Age(hordeState.Mire, 60f);
+                    var wide = Vector3.Lerp(home, tide, .5f);
+                    var front = edge + new Vector3(dirM.x, 0, dirM.z) * 1.6f;
+                    Cam(front, 4.5f, yawOut - 40f, 34f); yield return Settle(2f); yield return Shot("corrupt_edge");
+                    Cam(wide, 16f, yawOut); yield return Settle(2f); yield return Shot("corrupt_op");
+                    fbHideMire = true;
+                    Cam(wide, 16f, yawOut); yield return Settle(1f); yield return Shot("corrupt_under_op");
+                    Cam(front, 4.5f, yawOut - 40f, 34f); yield return Settle(1f); yield return Shot("corrupt_under_edge");
+                    fbHideMire = false;
+                    Debug.Log("FB-SHOTS corrupt: hexes " + (mireCorruption?.Count ?? 0));
+                    rts.PitchOverride = -1f;
+                }
             }
 
             // MV. miremoves (2026-12-22): the Mire's moves ('fbmoves' staging, server devFeedbackScenario.js stageMoves forces
