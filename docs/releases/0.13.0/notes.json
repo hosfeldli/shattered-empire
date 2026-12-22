@@ -43,7 +43,11 @@
       "Coastlines are now drawn as natural curves with sandy beaches, a wet band at the waterline and a shallow shelf, instead of following the hex grid. Units, roads and buildings sit exactly as before.",
       "New water: it darkens with depth so shallows and deep water read at a glance, with foam at the shore, moving waves, sky reflections and sun glitter. Rivers visibly flow downstream.",
       "Ground textures blend naturally: sand, marsh, tundra and snow patches have soft, frayed edges instead of hexagons, and steep slopes show rock that no longer stretches.",
-      "Trees, shrubs and boulders no longer grow in the shallows or on the beach."
+      "Trees, shrubs and boulders no longer grow in the shallows or on the beach.",
+      "The Mire now has moves. Mid-wave it may surge round to your weakest side, pile against one stretch of wall to climb it, lash a tendril at an exposed gun, or fling tar over your walls. Each one is telegraphed on the ground and the minimap first.",
+      "Every Mire move has a counter, named the first time it appears. Keep a mobile reserve against flank surges, shell breach piles before they crest, screen your guns with infantry against tendrils, and put artillery on the piles that throw tar.",
+      "Moves come with the wave's rhythm: none on the breather after a surge, more on the surge and the finale, and more often on harder tiers.",
+      "AI allies answer the Mire's moves: they shell breach piles and coiling mounds, pull their guns back from a bulging slick and send a reserve to the threatened side."
      ]
     }
    ]
