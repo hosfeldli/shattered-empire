@@ -105,6 +105,10 @@ What it shows:
 - one death when it is shot while rearing;
 - save and restore while it rears.
 
+`test/mire-worm-death.test.js` (wormClear) now counts the events before the clear, since the rise is now followed by the rear's `mark`.
+
+Results after merging `feature/unity-client`: the three Worm test files pass (18 tests). `npm test` passes: 776 tests, 1 skipped, 0 failures, plus a separate file run with 1 test passing.
+
 ## Release notes
 
 - Blight: the Worm no longer goes straight for your headquarters in the early waves. Until wave 15 it attacks your lines, field works and army, and stays clear of headquarters. From wave 15 your base is fair game again.

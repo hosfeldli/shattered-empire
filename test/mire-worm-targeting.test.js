@@ -169,8 +169,9 @@ test('shot dead while it rears: one death and nothing after it', () => {
   const { g, h, w } = bossWave(5);
   run(g, w, 1500, () => { keepBase(g); return w.ph !== 3; });
   const u = g.units.get(w.uid);
+  const seq = g.eventSeq;   // g.events still holds the rise and the mark of the tick it reared on
   damageActionTarget(g, u, { id: -1, owner: 0, tile: u.tile, x: u.x, z: u.z }, 1e6, 'cannon');
-  const log = run(g, w, 120, () => keepBase(g));
+  const log = run(g, w, 120, () => keepBase(g)).filter((e) => e.i > seq);
   assert.deepEqual(log.map((e) => e.ty), ['die']);
   assert.ok(!h.worms.includes(w));
   assert.equal(h.stats.bosses, 1);
