@@ -495,6 +495,14 @@ namespace SE.Runtime.App
                                 audioDirector?.Play("blight_worm_erupt", p, 1f, 20f, 5, rts.Distance);   // bursts out and leaps again
                                 audioDirector?.Play("blight_tremor", p, .6f, 12f, 3, rts.Distance);
                                 break;
+                            case "mark":
+                                // wormtarget (2026-12-22): it rears up for a leap (Damage: tenths of a second until it goes);
+                                // the ground where it will land trembles and the minimap pings it: clear out or shell it now
+                                fx.BlightSpores(p, .9f);
+                                fx.BlightEruption(p, .5f);
+                                audioDirector?.Play("blight_tremor", p, .9f, 12f, 3, rts.Distance);
+                                if (hud?.Map != null) hud.Map.Ping(e.To);
+                                break;
                             case "swat":
                             {
                                 // it snapped an aircraft out of the air (Target, at Altitude): the head lunges, tar and embers burst

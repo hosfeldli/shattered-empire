@@ -120,6 +120,38 @@ function runOne(mode, tier, SEED) {
     }
     seq = g.eventSeq;
   };
+  // wormtarget (2026-12-22): every headquarters ('town') that falls, when and to what (the Worm when one of its blows
+  // landed within reach in the 30 s before), and per worm: the wave, its leaps, how long it lived, whether it died, the health
+  // it drank back under the ground, its blows within 4 of a headquarters and its telegraphs ('mark')
+  let wseq = g.eventSeq;
+  const hqFalls = [], wormLog = new Map(), wormHp = new Map(), towns = new Map();
+  const wormEvents = () => {
+    const blows = [];
+    for (let k = g.events.length - 1; k >= 0 && g.events[k].i > wseq; k--) {
+      const e = g.events[k];
+      if (e.k !== 'horde' || e.o !== 'worm') continue;
+      const r = wormLog.get(e.s) || { id: e.s, wave: h.wave, at: r2(g.time / 60), leaps: 0, hqBlows: 0, died: null, healed: 0, tel: 0 };
+      wormLog.set(e.s, r);
+      if (e.ty === 'impact' || e.ty === 'erupt') {
+        blows.push(e);
+        if (e.ty === 'impact') r.leaps++;
+        for (const b of g.buildings.values()) if (b.type === 'town' && !g.civs[b.owner]?.horde && Math.hypot(b.x - e.bx, b.z - e.bz) < 4) { r.hqBlows++; break; }
+      }
+      if (e.ty === 'die') r.died = r2(g.time / 60);
+      if (e.ty === 'mark') r.tel++;
+    }
+    wseq = g.eventSeq;
+    if (blows.length) for (const b of g.buildings.values()) if (b.type === 'town' && blows.some((w) => Math.hypot(w.bx - b.x, w.bz - b.z) < (w.r || 1.7) + 1.5)) b.wormHit = g.time;
+    // a headquarters that left the match: the Worm's when one of its blows reached it in the last 30 s (its splash leaves
+    // a pool of the Mire on it, which often lands the last blow)
+    for (const [id, t] of towns) if (!g.buildings.has(id)) { hqFalls.push({ min: r2(g.time / 60), wave: h.wave, by: g.time - t.hit < 30 ? 'worm' : 'mire', seat: t.owner }); towns.delete(id); }
+    for (const b of g.buildings.values()) if (b.type === 'town' && !g.civs[b.owner]?.horde) towns.set(b.id, { owner: b.owner, hit: b.wormHit ?? -99 });
+    for (const w of h.worms || []) {
+      const prev = wormHp.get(w.id);
+      if (prev != null && w.ph === 2 && w.hp > prev) { const r = wormLog.get(w.id); if (r) r.healed = Math.round(r.healed + w.hp - prev); }
+      wormHp.set(w.id, w.hp);
+    }
+  };
   PROFILE.on = true; PROFILE.field.length = 0; PROFILE.creatures.length = 0; PROFILE.settled.length = 0;
   const ticks = [], waves = [];
   let lastWave = 0, waveAt = 0;
@@ -153,6 +185,7 @@ function runOne(mode, tier, SEED) {
     ticks.push(performance.now() - t0);
     g.outbox.length = 0;
     checkSpawns();
+    wormEvents();
     for (const id of turtles) { const c = g.civs[id]; if (c.alive) turtleStep(g, c, i); }
     if (i % 20 === 0) census();
     if (TRACE && i % (+arg("every", 300)) === 0) {
@@ -216,7 +249,7 @@ function runOne(mode, tier, SEED) {
     moves: movesRecord(h),
     // blightally: per seat (turtles first): 'T' turtle or 'A' AI, and when it fell (null: standing at the end); handovers
     seats: g.civs.filter((c) => !c.horde).map((c) => ({ id: c.id, kind: turtles.has(c.id) ? 'T' : 'A', fell: fell[c.id] || (c.alive ? null : { min: r2(g.time / 60), wave: h.wave }) })),
-    handovers: (h.handovers || []).length, rewards: (h.picks || []).length,
+    handovers: (h.handovers || []).length, rewards: (h.picks || []).length, hqFalls, worms: [...wormLog.values()],
     waves,
   };
 }
@@ -240,6 +273,7 @@ for (const seed of SEEDS) for (const mode of MODES) for (const tier of mode === 
     `field ${r.fieldMs.median}/${r.fieldMs.p95} ms  creatures ${r.creatureMs.median}/${r.creatureMs.p95} ms  tick ${r.tickMs.median}/${r.tickMs.p99} ms  (${r.wallSeconds} s)` +
     `  spawns ${r.spawns} clear ${r.clear} behind ${r.behind}${Object.keys(r.perLane).length ? ' lanes ' + JSON.stringify(r.perLane) : ''}` +
     `  moves ${Object.entries(r.moves).map(([k, v]) => `${k} ${v.fired}/${v.landed}/${v.beaten} cost ${v.cost}`).join(', ') || 'none'}` +
-    `  seats ${r.seats.map((x) => x.kind + (x.fell ? `@${x.fell.min}m/w${x.fell.wave}` : ':up')).join(' ')}  handovers ${r.handovers}  rewards ${r.rewards}`);
+    `  seats ${r.seats.map((x) => x.kind + (x.fell ? `@${x.fell.min}m/w${x.fell.wave}` : ':up')).join(' ')}  handovers ${r.handovers}  rewards ${r.rewards}` +
+    `  hq falls ${r.hqFalls.map((f) => `${f.by}@w${f.wave}/${f.min}m#${f.seat}`).join(" ") || "-"}  worms ${r.worms.map((w) => `w${w.wave}:${w.leaps}l/${w.hqBlows}hq/${w.tel}tel/${w.died != null ? "dead+" + r2(w.died - w.at) + "m" : "alive"}/+${w.healed}hp`).join(" ") || "-"}`);
 }
 if (JSON_OUT) { const fs = await import('node:fs'); fs.writeFileSync(JSON_OUT, JSON.stringify(results, null, 2)); }
