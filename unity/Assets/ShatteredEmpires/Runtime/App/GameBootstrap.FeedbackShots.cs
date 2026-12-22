@@ -296,12 +296,27 @@ namespace SE.Runtime.App
                 else Debug.Log("FB-SHOTS ref: no mountain");
                 int lt = Nearest(t => wm.IsLake(t), land, 80f);
                 if (lt >= 0) yield return View("lake_tactical", TileAt(lt), 8f, 40f, 40f);
+                // foliage lane (2026-12-22): a wood's edge (a forest hex with open ground beside it) close up, at tactical and
+                // operational zoom, and rocks on the nearest hill or fell close up; the tree counts go in the perf lines
+                bool OpenNear(int t) { for (int d = 0; d < 6; d++) { int n = g.Nb[t * 6 + d]; if (n >= 0 && wm.Known[n] != 0 && (wm.Biome[n] == 2 || wm.Biome[n] == 3)) return true; } return false; }
+                int ft = Nearest(t => wm.Biome[t] == 4 && OpenNear(t), land, 70f);
+                if (ft >= 0)
+                {
+                    yield return View("forest_close", TileAt(ft), 2.2f, 150f, 22f);
+                    yield return View("forest_low", TileAt(ft), 1.4f, 60f, 12f);
+                    yield return View("forest_tactical", TileAt(ft), 5f, 150f);
+                    yield return View("forest_operational", TileAt(ft), 16f, 150f);
+                }
+                else Debug.Log("FB-SHOTS ref: no forest edge");
+                int kt = Nearest(t => wm.Biome[t] == 8 || wm.Biome[t] == 9, land, 70f);
+                if (kt >= 0) yield return View("rocks_close", TileAt(kt), 2.4f, 110f, 26f);
+                else Debug.Log("FB-SHOTS ref: no hill");
                 // the frame time at three zooms over the coast, and a full rebuild of every terrain chunk (the Burst jobs)
                 foreach (var (zoomName, d) in new[] { ("tactical", 6f), ("operational", 22f), ("strategic", 110f) })
                 {
                     Cam(coast, d, alongYaw + 60f); yield return Settle(1.5f);
                     yield return Wait(5f);
-                    Debug.Log($"FB-SHOTS perf ref {tag} {zoomName}: {waitFps:0.0} fps, {1000f / Mathf.Max(.1f, waitFps):0.00} ms/frame");
+                    Debug.Log($"FB-SHOTS perf ref {tag} {zoomName}: {waitFps:0.0} fps, {1000f / Mathf.Max(.1f, waitFps):0.00} ms/frame, trees {terrain.TreeInstancesDrawn} (shadows {terrain.TreeShadowInstances})");
                 }
                 {
                     float t0 = Time.realtimeSinceStartup;
