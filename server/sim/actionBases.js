@@ -737,6 +737,9 @@ export function productionStep(game, dt) {
     // Ticket 4: the player's resource multiplier (matchRules.js; lobby seat income)
     if (civ.income != null && civ.income !== 1) { civ.rates.materials *= civ.income; civ.rates.energy *= civ.income; }
     if (war !== 1) { civ.rates.materials *= war; civ.rates.energy *= war; }
+    // blightally (2026-12-22): a fallen Blight teammate's income share (hordeAllies.hordeHandover)
+    const be = game.horde?.bequest?.[civ.id];
+    if (be) { civ.rates.materials += be.materials || 0; civ.rates.energy += be.energy || 0; }
   }
   // defenses and trenches claim territory: refresh when one is finished or lost, and every ~5 s
   if (game.territoryDirty || game.tickN % 50 < 3) { game.territoryDirty = false; game.refreshTerritory(); }

@@ -26,7 +26,7 @@ namespace SE.Runtime.Horde
     /// Cost: text and styles change only when a shown number changes (an allocation-free signature); the edge markers are
     /// one Painter2D element repainted only while a marker shows, with pooled count labels.
     /// </summary>
-    public sealed class HordeHud : IDisposable
+    public sealed partial class HordeHud : IDisposable
     {
         readonly VisualElement root, panel, head, waveSlot, countSlot, bar, barFill, objRow, purgeRow, versusRow, laneRow, heartBox, shieldTrack, shieldFill;
         readonly Label caption, captionRight, waveNo, waveOf, phaseKicker, phaseValue, countKicker, countValue, objective, laneText, hivesText, heartText;
@@ -145,11 +145,18 @@ namespace SE.Runtime.Horde
         {
             if (on && !Visible) { purgeTotal = 0; root.BringToFront(); }   // over the world labels added after it
             Visible = on;
+            if (!on) CapturesDigits = false;
             root.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
             bannerSig = long.MinValue;   // rebuild the panel text when shown again
         }
 
         static string Clock(int seconds) => seconds < 0 ? "0:00" : $"{seconds / 60}:{seconds % 60:00}";
+        /// <summary>
+        /// A phase countdown: "HELD" past HeldAfter (no real prep or breather runs that long; a dev staging or sandbox that
+        /// holds the phase does, e.g. the fbreward capture's 1e6 s breather, which read "16666:33").
+        /// </summary>
+        public static string Countdown(int seconds) => seconds > HeldAfter ? "HELD" : Clock(seconds);
+        public const int HeldAfter = 5999;
         /// <summary>"~850", "~12.4k", "~120k": a creature count at a glance (the next wave's size).</summary>
         internal static string Compact(int n) => n < 1000 ? "~" + n : n < 100000 ? "~" + (n / 1000f).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "k" : "~" + (n / 1000) + "k";
 
@@ -221,7 +228,7 @@ namespace SE.Runtime.Horde
         /// <summary>Per frame: the panel (rebuilt only when a shown number changes), the announcement and the edge markers.</summary>
         public void Update(HordeState s, float time, Func<Vector3, Vector3> toScreen, Func<float, float, float> ground, Vector2 focus, float camDistance)
         {
-            if (!s.Active) { SetVisible(false); return; }
+            if (!s.Active) { SetVisible(false); CapturesDigits = false; return; }
             if (!Visible) SetVisible(true);
             // the HUD's centred status pill ("Observing: …", objective timers) sits where the panel starts: step below it
             if (statusPill == null) statusPill = root.parent?.Q(className: "se-status-pill");
@@ -230,6 +237,7 @@ namespace SE.Runtime.Horde
             float top = pillShown ? Mathf.Max(48f, statusPill.worldBound.yMax - root.worldBound.yMin + 6f) : 48f;
             if (Mathf.Abs(panel.style.top.value.value - top) > .5f) panel.style.top = top;
             FadeAnnounce(time);
+            UpdateRewards(s, time);   // blightally: the breather reward picker (HordeHud.Rewards.cs)
             edges.Update(s, time, toScreen, ground, root, panel.worldBound.yMax - root.worldBound.yMin + 12f);
             if (s.Phase != lastPhase || s.WaveNo != lastWave) { lastPhase = s.Phase; lastWave = s.WaveNo; phaseLen = Mathf.Max(1, s.Countdown); }
             else if (s.Countdown > phaseLen) phaseLen = s.Countdown;
@@ -276,7 +284,7 @@ namespace SE.Runtime.Horde
                 Show(waveSlot, false); Show(countSlot, s.Live > 0);
                 bool calmBefore = s.WaveNo == 0 && s.Hives.Count == 0;
                 phaseKicker.text = calmBefore ? "BREAKS OUT IN" : wave ? "ON THE MOVE" : "NEXT SURGE IN";
-                phaseValue.text = wave ? s.Live.ToString() : Clock(s.Countdown);
+                phaseValue.text = wave ? s.Live.ToString() : Countdown(s.Countdown);
                 countKicker.text = "ON THE FIELD"; countValue.text = s.Live.ToString();
                 Show(countSlot, !wave && s.Live > 0);
                 SetBar(wave ? 1f : s.Countdown / (float)phaseLen, wave);
@@ -296,11 +304,11 @@ namespace SE.Runtime.Horde
             switch (s.Phase)
             {
                 case HordeState.Prep:
-                    phaseKicker.text = "FIRST WAVE IN"; phaseValue.text = Clock(s.Countdown);
+                    phaseKicker.text = "FIRST WAVE IN"; phaseValue.text = Countdown(s.Countdown);
                     countKicker.text = "HIVES"; countValue.text = LiveHives(s).ToString();
                     break;
                 case HordeState.Breather:
-                    phaseKicker.text = final ? (survival ? "LAST STAND IN" : "THE TIDE IN") : s.BossNext ? "THE WORM IN" : "NEXT WAVE IN"; phaseValue.text = Clock(s.Countdown);
+                    phaseKicker.text = final ? (survival ? "LAST STAND IN" : "THE TIDE IN") : s.BossNext ? "THE WORM IN" : "NEXT WAVE IN"; phaseValue.text = Countdown(s.Countdown);
                     // blightcore: the wave director's size of the next wave, unless stragglers are still on the field
                     countKicker.text = s.Live > 0 ? "STRAGGLERS" : s.NextSize > 0 ? "NEXT WAVE" : "HIVES";
                     countValue.text = s.Live > 0 ? s.Live.ToString() : s.NextSize > 0 ? Compact(s.NextSize) : LiveHives(s).ToString();

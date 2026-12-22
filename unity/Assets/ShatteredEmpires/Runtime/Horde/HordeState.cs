@@ -78,6 +78,14 @@ namespace SE.Runtime.Horde
         /// comes through it, 3 the current wave is coming through it.
         /// </summary>
         public struct Lane { public float X, Z, AX, AZ; public int State, Opens; public string Name; }
+        /// <summary>
+        /// blightally (server hordeRewards.js): one option of a breather reward. Kind (REWARD_KINDS: 0 squad, 1 armour,
+        /// 2 works, 3 upgrade, 4 barrage, 5 cache), its amount, the title and the detail line the server wrote.
+        /// </summary>
+        public struct RewardOption { public int Kind, Amount; public string Title, Detail; }
+        /// <summary>A seat's open breather reward (wire 'rw'): the wave it follows, the picked index (-1 open) and three options.</summary>
+        public sealed class RewardOffer { public int Civ, Wave, Picked = -1; public readonly RewardOption[] Options = new RewardOption[3]; public int Count; }
+        public const int RewardSquad = 0, RewardArmour = 1, RewardWorks = 2, RewardUpgrade = 3, RewardBarrage = 4, RewardCache = 5;
         public const int LaneClosed = 0, LaneOpen = 1, LaneNext = 2, LaneActive = 3;
 
         public bool Active;
@@ -102,6 +110,10 @@ namespace SE.Runtime.Horde
         public readonly List<Threat> Threats = new List<Threat>();
         public readonly List<Vector2> Burrows = new List<Vector2>();
         public readonly List<Lane> Lanes = new List<Lane>();
+        /// <summary>The open breather rewards, one per seat (the HUD shows its own: <see cref="RewardFor"/>); bumped on change.</summary>
+        public readonly List<RewardOffer> Rewards = new List<RewardOffer>();
+        public int RewardRevision;
+        long rewardKey;
         /// <summary>Bumped when a lane's state changes (the HUD text and the ground chevrons follow it).</summary>
         public int LaneRevision;
         public readonly Dictionary<int, int> Elite = new Dictionary<int, int>();
@@ -124,6 +136,7 @@ namespace SE.Runtime.Horde
             Mode = FinalWave = HivesLeft = HeartHp = NextSize = RelievedOn = 0; ReliefIn = -1; Endless = false; Tier = 1; HeartShield = -1; Teams.Clear(); Won = false; How = "";
             Hives.Clear(); Threats.Clear(); Burrows.Clear(); Elite.Clear(); hiveKey = ""; HiveRevision++; Lanes.Clear(); LaneRevision++;
             Mire.Clear(); IsMire = false; Worms.Clear(); Spires.Clear();
+            Rewards.Clear(); rewardKey = 0; RewardRevision++;
         }
 
         public void Apply(JObject h, float time)
@@ -153,6 +166,7 @@ namespace SE.Runtime.Horde
             RelievedOn = ProtocolDecoder.Int(h["rv"]);
             ReliefIn = h["rl"] != null ? ProtocolDecoder.Int(h["rl"]) : -1;
             if (h["won"] != null) { Won = ProtocolDecoder.Int(h["won"]) == 1; How = ProtocolDecoder.Str(h["how"]) ?? ""; }
+            ApplyRewards(h["rw"] as JArray);
             Teams.Clear();
             if (h["vs"] is JArray vs)
                 foreach (var t in vs)
@@ -238,6 +252,37 @@ namespace SE.Runtime.Horde
         }
 
         public int EliteOf(int id) => Elite.TryGetValue(id, out int e) ? e : 0;
+
+        /// <summary>
+        /// The breather rewards on the wire ('rw': [[civ, wave, picked, [kind, amount, title, detail] x3]], absent when none
+        /// are open). Parsed only when a seat, wave or pick changes (a signature of the numbers), so the strings are read
+        /// once per offer, not per snapshot.
+        /// </summary>
+        void ApplyRewards(JArray rw)
+        {
+            long key = 17;
+            if (rw != null) foreach (var t in rw) if (t is JArray a && a.Count >= 3) unchecked { key = key * 1000003L ^ (ProtocolDecoder.Int(a[0]) * 7919L + ProtocolDecoder.Int(a[1]) * 31L + ProtocolDecoder.Int(a[2], -1) + 2); }
+            if (key == rewardKey) return;
+            rewardKey = key; RewardRevision++;
+            Rewards.Clear();
+            if (rw == null) return;
+            foreach (var t in rw)
+            {
+                if (!(t is JArray a) || a.Count < 4) continue;
+                var o = new RewardOffer { Civ = ProtocolDecoder.Int(a[0]), Wave = ProtocolDecoder.Int(a[1]), Picked = ProtocolDecoder.Int(a[2], -1) };
+                for (int i = 3; i < a.Count && o.Count < 3; i++)
+                    if (a[i] is JArray x && x.Count >= 4)
+                        o.Options[o.Count++] = new RewardOption { Kind = ProtocolDecoder.Int(x[0]), Amount = ProtocolDecoder.Int(x[1]), Title = ProtocolDecoder.Str(x[2]) ?? "", Detail = ProtocolDecoder.Str(x[3]) ?? "" };
+                if (o.Count > 0) Rewards.Add(o);
+            }
+        }
+
+        /// <summary>The open breather reward of seat <paramref name="civ"/>, or null.</summary>
+        public RewardOffer RewardFor(int civ)
+        {
+            foreach (var o in Rewards) if (o.Civ == civ) return o;
+            return null;
+        }
 
         /// <summary>"the North Pass and the Mill Bridge": the lanes in the given state, or "" (lane maps only; called when the banner changes).</summary>
         public string LaneNames(int state)

@@ -329,3 +329,74 @@ Open issues:
 - **The AI defender is weak.** Citadel_hill has a wide perimeter, and the 2-AI pair loses there on every tier. Last_bastion seed 5 Veteran loses on wave 11, when the third lane opens.
 - **This matches the telemetry.** The 0.12.0 AI ally in e61a5e fell at about minute 70 while the human held.
 - **Next step.** The fix belongs to the AI's defence behaviour in Round 2, not to the director: the director already scales to the measured strength of the pair.
+
+## 10. The AI ally, the handover and the breather rewards (2026-12-22, blightally lane)
+
+The design is in DESIGN §10. The trigger was telemetry from match e61a5e, seat 1 (the AI ally):
+- Income fell from about 1,750 to 460 materials a minute.
+- It kept 1,000-1,700 materials banked while its army fell from 70 units to 13.
+- From minute 31 it was saving for a strategic missile against the Blight.
+- Nobody held the East Gate.
+- It died at about minute 65.
+
+### 10.1 Knobs
+
+| Knob | Value |
+|---|---|
+| Sector claim (a human's lane) | units and works worth ≥ 250 and ≥ 25 % of the human's total within 14 of the gate |
+| Sector split (AIs) | nearest lane first, + 15 a lane already held |
+| Deployment | screen .8 out of the hold point, guns 2.6 back (+ up to 5 by range), reserve 2.4 behind the most pressed lane, support 3 behind a teammate's line |
+| Pre-wave hold | from 25 s before the wave (from the start of the breather for a lane that opens next wave) |
+| Breaking | local strength < 35 % of its wave peak (peak ≥ 300) with ≥ 40 creatures massed at the gate: urgent fall-back to the teammate's line, else their HQ, else home |
+| Gate works | 13 slots (bunker, wire, barricades, city turrets, turret, bunkers, artillery post), 2 a pass, reserve 150 (280 when the army is under 60 % of the limit); a bare gate on the coming wave's lanes (fewer than 4 works): reserve 40, cheap works first; a trench across every gate in use every 150 s |
+| Hive strikes in co-op | army ≥ 70 % of the limit, not during a wave, > 35 s of breather left; recalled when a wave starts |
+| Handover | units and field works to the nearest heir; 60 % of the stockpile; stipend 50 % of the fallen seat's income EMA (τ 180 s, sampled 10 s); +50 % army limit, all split evenly; director income EMA − the fallen seat's EMA × .5 |
+| Breather supply drop | squad drop shared by the living seats: × squad / living (it was × √(squad / living)) |
+| Reward value | (220 + 42 × wave) × tier (1.15 / 1 / .9 / .85) at list price |
+| Reward pool | reinforcements, armoured group (×1.15 of the value from Tier II, ×.8 in Tier I), turret section, weapon upgrade (from wave 3), barrage (from wave 4: 3 + wave/10 salvos, at most 6, 6 shells, 520 damage, radius 1.5), cache (.8 V materials, .3 V energy) |
+| Reward draw | 3 of the pool by hash(seed, wave, seat), shown in pool order |
+
+### 10.2 Results (tools/blight-sim.mjs, Survival, every tier, seeds 3/4/5, at most 110 min; `--turtle 1` puts the scripted turtle in seat 0 with the AI ally beside it)
+
+Before is feature/unity-client 62e5e14 with the per-seat survival instrumentation only. After is this lane's code. Each
+cell covers three maps × three seeds, and the AI seat counts are over all AI seats.
+
+| Config | Tier | Before: won | Before: mean wave | Before: AI seats standing at the end | Before: mean AI seat time | After: won | After: mean wave | After: AI seats standing | After: mean AI seat time | After: handovers |
+|---|---|---|---|---|---|---|---|---|---|---|
+| AI + AI | Recruit | 8/9 | 19.9 | 13/18 | 46.7 min | **9/9** | 20.0 | 18/18 | 49.4 min | 0 |
+| AI + AI | Veteran | 3/9 | 20.3 | 5/18 | 38.2 min | **9/9** | 30.0 | 16/18 | 66.6 min | 2 |
+| AI + AI | Nightmare | 0/9 | 15.1 | 0/18 | 29.4 min | 0/9 | 30.2 | 0/18 | 59.0 min | 9 |
+| AI + AI | Apocalypse | 0/9 | 8.8 | 0/18 | 14.8 min | 0/9 | 20.8 | 0/18 | 33.2 min | 9 |
+| turtle + AI | Recruit | 6/9 | 18.8 | 6/9 | 41.2 min | **9/9** | 20.0 | 9/9 | 49.4 min | 0 |
+| turtle + AI | Veteran | 0/9 | 19.6 | 0/9 | 36.6 min | 6/9 | 26.7 | 6/9 | 49.9 min | 3 |
+| turtle + AI | Nightmare | 0/9 | 12.0 | 0/9 | 21.5 min | 1/9 | 25.9 | 1/9 | 44.8 min | 8 |
+| turtle + AI | Apocalypse | 0/9 | 10.8 | 0/9 | 17.8 min | 0/9 | 13.1 | 0/9 | 21.0 min | 9 |
+
+How these numbers compare with the targets:
+- **The AI pair wins Recruit everywhere: 9/9.** Before, citadel_hill seed 3 lost on wave 19.
+- **On Veteran the AI ally survives every run the human side survives: 6/6 turtle wins, with the AI standing at the end
+  of each.**
+- **Turtle + AI on Veteran still loses 3 of 9.** The losses came on wave 25 (last_bastion seed 3), wave 23 (citadel_hill
+  seed 5) and wave 12 (last_bastion seed 5). In each of those runs the AI ally fell on wave 5-6. The turtle then held
+  alone, with the ally's surviving army, its stockpile share and its stipend.
+- **Every elimination with a living teammate made a handover**, 40 in all, with no errors.
+- **The AI picked a reward at every breather it reached.** A whole Veteran run makes 58 picks for two seats.
+
+### 10.3 Open issue: the Worm on an AI headquarters
+
+The early AI deaths (wave 5-6, minute 10-13; 11 of the 53 AI seat deaths at Nightmare and Apocalypse after the change,
+and the 3 Veteran turtle-run deaths) are nearly all the first Worm. It leaps from its pool toward the nearest player
+structure, crosses the lines and lands on an AI headquarters. There it splashes, burrows and erupts on the same spot
+until the headquarters falls. Under the ground it drinks the slick, so it heals.
+
+I traced it on last_bastion Veteran, seed 3, turtle + AI. 39 of the ally's units stood at the headquarters and did not
+kill the Worm: the headquarters fell from 100 % to 0 in about 25 s. An emergency headquarters went up at a ruin and was
+struck in turn.
+
+I tried a base guard, which sends the reserve, the guns and 40 % of the screen to the structure the Worm is heading for
+(Veteran and Nightmare, 3 maps × 3 seeds × both configurations). Results moved both ways:
+- the citadel_hill Nightmare AI pair, seed 3, lost on wave 7 instead of wave 35;
+- the last_bastion Veteran turtle run, seed 4, lost instead of winning;
+- the hollow_vale and citadel_hill Nightmare pairs each won one run.
+
+I left it out. The counter belongs to the Worm's tuning or targeting (the worm lanes), not to the AI.

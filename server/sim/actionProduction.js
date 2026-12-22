@@ -191,7 +191,10 @@ export function armyCapacity(game, civ) {
   // pressure does). An Outbreak (the Blight as a third party in a normal match) keeps the normal limits.
   if (game.scenario === 'horde' && game.horde) {
     const h = game.horde;
-    return { used, queued: reserved + pending, reserved, pending, limit: blightArmyLimit(civ.age, h.diff, h.squad || playersOf(game)), blight: true };
+    // blightally (2026-12-22): a fallen teammate's army share passes to its heirs (hordeAllies.hordeHandover: h.bequest.cap)
+    const share = 1 + (h.bequest?.[civ.id]?.cap || 0), base = blightArmyLimit(civ.age, h.diff, h.squad || playersOf(game));
+    const limit = share > 1 ? Math.round(base * share / 10) * 10 : base;
+    return { used, queued: reserved + pending, reserved, pending, limit, blight: true, ...(limit > base && { inherited: limit - base }) };
   }
   // 2026-12-19: the limit grows late in the match (SUPPLY_GROWTH); next: the coming raise, for the HUD's breakdown
   const next = nextSupply(game, civ);
