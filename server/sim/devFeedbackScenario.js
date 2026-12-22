@@ -340,6 +340,7 @@ export function stageReward(game) {
   me.age = Math.max(me.age, 1);
   me.res = { materials: 1400, energy: 600 };
   for (const t of ['rifle_squad', 'rifle_squad', 'mortar_team', 'tank', 'sp_artillery']) game.spawn(me, t, home, 1.6);
+  // the breather is held (1e6 s): the HUD reads HELD for a countdown that long (HordeHud.Countdown)
   h.wave = Math.max(h.wave, 6); h.phase = 'breather'; h.phaseEnd = game.time + 1e6; h.clockAt = game.time;
   offerRewards(game, h);
   game.refreshVisibility();

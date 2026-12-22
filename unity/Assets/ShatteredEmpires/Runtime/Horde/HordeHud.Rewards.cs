@@ -120,7 +120,7 @@ namespace SE.Runtime.Horde
             if (!chosen && !InputFacade.Ctrl && !InputFacade.Shift && !InputFacade.Alt)
                 for (int d = 1; d <= 3; d++)
                     if (InputFacade.Pressed(KeyCode.Alpha0 + d) || InputFacade.Pressed(KeyCode.Keypad0 + d)) { ChooseReward(d - 1); break; }
-            if (!chosen && s.Countdown >= 0) rewardHint.text = s.Countdown > 0 ? $"PRESS 1 · 2 · 3   ·   {Clock(s.Countdown)}" : "PRESS 1 · 2 · 3";
+            if (!chosen && s.Countdown >= 0) rewardHint.text = s.Countdown > 0 && s.Countdown <= HeldAfter ? $"PRESS 1 · 2 · 3   ·   {Clock(s.Countdown)}" : "PRESS 1 · 2 · 3";
         }
 
         void ShowRewardState(HordeState.RewardOffer offer)

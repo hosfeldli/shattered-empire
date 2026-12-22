@@ -176,6 +176,10 @@ or targeting, which is the worm lanes' work.
     checkout after each run.
 - **Capture:** `node tools/fb-shots.mjs --player=… --scenario=reward --only=reward` →
   `D:/Projects/se_scratch/fb/blightally_shots/` (`reward_0_offer.png`, `reward_1_chosen.png`, `reward_2_confirmed.png`).
+  - The wave panel first read "NEXT WAVE IN 16666:33": the fbreward staging holds its breather for 1e6 s. No real path
+    sets a phase that long (prep and breathers are minutes; picks and handovers never touch `phaseEnd`). A phase
+    countdown above 99:59 now reads HELD (`HordeHud.Countdown`, EditMode test `A_held_phase_reads_HELD_not_a_huge_clock`),
+    and the reward hint drops its timer. After the rebuild, EditMode ran 13 tests: 12 passed, 1 skipped, 0 failed.
   - Port 8097 was taken by the miremoves lane's capture, so I used port 8123.
   - The first capture showed no cards. `UiKit.Fx` hides its element, and I had called it after showing the box. The
     picker now uses `UiKit.Show` and `UiKit.Hide`. The build and capture were redone.

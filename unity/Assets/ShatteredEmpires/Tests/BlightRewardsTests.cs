@@ -42,5 +42,13 @@ namespace SE.Tests
             s.Apply(JObject.Parse(@"{ ""w"": 7, ""ph"": 2 }"), .3f);
             Assert.IsNull(s.RewardFor(0), "the offers close with the wave");
         }
+
+        [Test]
+        public void A_held_phase_reads_HELD_not_a_huge_clock()
+        {
+            Assert.AreEqual("0:45", HordeHud.Countdown(45));
+            Assert.AreEqual("99:59", HordeHud.Countdown(HordeHud.HeldAfter));
+            Assert.AreEqual("HELD", HordeHud.Countdown(1000000), "the fbreward staging holds its breather for 1e6 s");
+        }
     }
 }
