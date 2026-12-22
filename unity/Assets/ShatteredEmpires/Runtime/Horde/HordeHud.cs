@@ -26,7 +26,7 @@ namespace SE.Runtime.Horde
     /// Cost: text and styles change only when a shown number changes (an allocation-free signature); the edge markers are
     /// one Painter2D element repainted only while a marker shows, with pooled count labels.
     /// </summary>
-    public sealed class HordeHud : IDisposable
+    public sealed partial class HordeHud : IDisposable
     {
         readonly VisualElement root, panel, head, waveSlot, countSlot, bar, barFill, objRow, purgeRow, versusRow, laneRow, heartBox, shieldTrack, shieldFill;
         readonly Label caption, captionRight, waveNo, waveOf, phaseKicker, phaseValue, countKicker, countValue, objective, laneText, hivesText, heartText;
@@ -145,6 +145,7 @@ namespace SE.Runtime.Horde
         {
             if (on && !Visible) { purgeTotal = 0; root.BringToFront(); }   // over the world labels added after it
             Visible = on;
+            if (!on) CapturesDigits = false;
             root.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
             bannerSig = long.MinValue;   // rebuild the panel text when shown again
         }
@@ -221,7 +222,7 @@ namespace SE.Runtime.Horde
         /// <summary>Per frame: the panel (rebuilt only when a shown number changes), the announcement and the edge markers.</summary>
         public void Update(HordeState s, float time, Func<Vector3, Vector3> toScreen, Func<float, float, float> ground, Vector2 focus, float camDistance)
         {
-            if (!s.Active) { SetVisible(false); return; }
+            if (!s.Active) { SetVisible(false); CapturesDigits = false; return; }
             if (!Visible) SetVisible(true);
             // the HUD's centred status pill ("Observing: …", objective timers) sits where the panel starts: step below it
             if (statusPill == null) statusPill = root.parent?.Q(className: "se-status-pill");
@@ -230,6 +231,7 @@ namespace SE.Runtime.Horde
             float top = pillShown ? Mathf.Max(48f, statusPill.worldBound.yMax - root.worldBound.yMin + 6f) : 48f;
             if (Mathf.Abs(panel.style.top.value.value - top) > .5f) panel.style.top = top;
             FadeAnnounce(time);
+            UpdateRewards(s, time);   // blightally: the breather reward picker (HordeHud.Rewards.cs)
             edges.Update(s, time, toScreen, ground, root, panel.worldBound.yMax - root.worldBound.yMin + 12f);
             if (s.Phase != lastPhase || s.WaveNo != lastWave) { lastPhase = s.Phase; lastWave = s.WaveNo; phaseLen = Mathf.Max(1, s.Countdown); }
             else if (s.Countdown > phaseLen) phaseLen = s.Countdown;

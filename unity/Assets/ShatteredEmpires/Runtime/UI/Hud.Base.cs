@@ -203,7 +203,8 @@ namespace SE.Runtime.UI
         }
 
         /// <summary>True while digits belong to the command UI (a hot wheel).</summary>
-        bool CommandUiCapturesDigits => wheel != null && wheel.IsOpen && wheel.Hot || digitFrame == Time.frameCount || GridHot(commandPointer);
+        // blightally: an open Blight breather reward owns 1 / 2 / 3 until it is chosen (Horde/HordeHud.Rewards.cs)
+        bool CommandUiCapturesDigits => wheel != null && wheel.IsOpen && wheel.Hot || digitFrame == Time.frameCount || GridHot(commandPointer) || SE.Runtime.Horde.HordeHud.CapturesDigits;
         /// <summary>The pointer in panel space this frame (the command grid takes digits while the pointer is on the panel).</summary>
         Vector2 commandPointer = new Vector2(-1, -1);
 

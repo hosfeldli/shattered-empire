@@ -1085,7 +1085,9 @@ export function strategicProgram(game, civ, p, owned, enemy, bases) {
     const key = game.sites.filter((s) => s.slots && s.owner >= 0).map((s) => s.id + ':' + s.owner).join(',');
     if (key !== n.frontKey) { n.frontKey = key; n.frontAt = game.time; }
   }
-  const rivals = game.civs.some((c) => c.alive && c.id !== civ.id && game.hostile(civ.id, c.id));
+  // blightally (2026-12-22): The Blight is no rival for the strategic programme (in e61a5e the AI ally declared a
+  // stalemate against it, banked for a silo and starved its army); only rival players are
+  const rivals = game.civs.some((c) => c.alive && !c.horde && c.id !== civ.id && game.hostile(civ.id, c.id));
   const failures = Math.max(0, ...Object.values(p.failedAt || {}));
   const ratio = sumStrength(owned) / Math.max(1, p.enemyPeak || 0);
   const late = game.time >= prof.nukeAfter && rivals;

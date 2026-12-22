@@ -67,7 +67,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbclaim") return false;
+            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbclaim" && battleKey != "fbreward") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -109,7 +109,7 @@ namespace SE.Runtime.App
             // the 'fbmire' staging (-battle fbmire -objective horde) runs the mire* groups, the 'fbshots' staging the others
             bool mireRun = battleKey == "fbmire";
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
-            string RunOf(string group) => group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : "fbshots";
+            string RunOf(string group) => group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "reward" ? "fbreward" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -502,6 +502,29 @@ namespace SE.Runtime.App
                     AimAt(at, .2f, 5f, yawOut + 150f, 34f); yield return Settle(2f); yield return Shot("mire_hive_1");
                     rts.PitchOverride = -1f;
                 }
+            }
+
+            // R. blightally (2026-12-22, 'fbreward' staging, server devFeedbackScenario.js stageReward): the breather reward
+            // picker under the wave panel (the window, interface included), then the second card chosen as the 2 key does.
+            if (Want("reward"))
+            {
+                var home = P(fbStage?["home"]);
+                reviewCapturing = false;
+                Cam(home, 11f, 25f, 50f);
+                float t0 = Time.realtimeSinceStartup;
+                while (hordeState.RewardFor(session.CivId) == null && Time.realtimeSinceStartup - t0 < 20f) yield return null;
+                var offer = hordeState.RewardFor(session.CivId);
+                Debug.Log("FB-SHOTS reward offer " + (offer == null ? "none" : offer.Count + " options, wave " + offer.Wave));
+                yield return Settle(2.5f);
+                yield return WindowShot("reward_0_offer");
+                hordeHud?.DevChooseReward(1);
+                yield return Wait(.5f);
+                yield return WindowShot("reward_1_chosen");
+                yield return Wait(1.2f);
+                Debug.Log("FB-SHOTS reward picked " + (hordeState.RewardFor(session.CivId)?.Picked ?? -9));
+                yield return WindowShot("reward_2_confirmed");
+                reviewCapturing = true;
+                rts.PitchOverride = -1f;
             }
 
             // C. claimunseen (2026-12-20, 'fbclaim' staging, server devFeedbackScenario.js stageClaim): two rifle squads

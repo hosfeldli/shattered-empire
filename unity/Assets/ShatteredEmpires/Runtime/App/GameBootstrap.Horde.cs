@@ -111,7 +111,13 @@ namespace SE.Runtime.App
             var world = session.World;
             // blight-ui: the gates, masses and the Heart on the minimap; your team for the Versus chips
             hordeMinimap.Attach(hud?.Map, true);
-            if (hordeHud != null) hordeHud.MyTeam = HordeMyTeam();
+            if (hordeHud != null)
+            {
+                hordeHud.MyTeam = HordeMyTeam();
+                // blightally: the breather reward picker shows this seat's offer and sends the pick (server hordeRewards.js)
+                hordeHud.MyCiv = session.Spectator ? -1 : session.CivId;
+                hordeHud.PickReward ??= i => net?.Command(new JObject { ["c"] = "blightPick", ["i"] = i }, r => { });
+            }
             HordeWaveCues();
             HordeEvents(world);
             TickBlazes();

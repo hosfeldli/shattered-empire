@@ -15,6 +15,7 @@ import { KIT } from './baseMenuDefs.js';
 import { lineMods, setMods } from './actionUnitUpgrades.js';
 import { mirePour, mireState, mireTotal } from './mire.js';
 import { wormMass, wormPlan } from './mireWorm.js';
+import { offerRewards } from './hordeRewards.js';
 
 export function stageFeedback(game) {
   const me = game.civs[0], foe = game.civs[1];
@@ -324,4 +325,23 @@ export function stageClaim(game) {
         claimX: claimSite?.x ?? null, claimZ: claimSite?.z ?? null },
     } },
   };
+}
+
+// ------------------------------------------------------------------ 'fbreward' (blightally lane, 2026-12-22)
+// The breather reward picker: a horde sandbox (-objective horde) held in a long breather after wave 6, with Tier II
+// and the troops a seat of that wave fields, and an offer drawn as endWave draws it (hordeRewards.offerRewards). The
+// client (GameBootstrap.FeedbackShots.cs, group 'reward') captures the cards, picks one with the 2 key's path and
+// captures the chosen card.
+export function stageReward(game) {
+  const me = game.civs[0], h = game.horde;
+  if (!h) return { error: 'fbreward needs a horde sandbox (-objective horde).' };
+  const home = game.sites.find((s) => s.owner === me.id && s.hq);
+  if (!home) return { error: 'No base to stage on.' };
+  me.age = Math.max(me.age, 1);
+  me.res = { materials: 1400, energy: 600 };
+  for (const t of ['rifle_squad', 'rifle_squad', 'mortar_team', 'tank', 'sp_artillery']) game.spawn(me, t, home, 1.6);
+  h.wave = Math.max(h.wave, 6); h.phase = 'breather'; h.phaseEnd = game.time + 1e6; h.clockAt = game.time;
+  offerRewards(game, h);
+  game.refreshVisibility();
+  return { reply: { t: 'ack', scenario: { name: 'fbreward', arena: home.tile, A: [], B: [], fb: { home: { id: home.id, x: home.x, z: home.z } } } } };
 }

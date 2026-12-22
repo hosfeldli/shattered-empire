@@ -32,6 +32,8 @@ const args = ['-fb-shots', out, '-server', `ws://127.0.0.1:${port}/ws`, '-seed',
   '-screen-width', arg('width', '1920'), '-screen-height', arg('height', '1080'), '-quality', arg('quality', 'high'), '-logFile', join(out, 'fb-shots.log')];
 if (only) args.push('-fb-only', only);
 if (arg('scenario', '') === 'mire') args.push('-battle', 'fbmire', '-objective', 'horde');
+// --scenario=reward (blightally, 2026-12-22): a horde sandbox in a breather with a reward offer open (group 'reward', under a minute)
+if (arg('scenario', '') === 'reward') args.push('-battle', 'fbreward', '-objective', 'horde');
 // --scenario=claim (claimunseen, 2026-12-20): fog on, two rifle squads right-click a never-seen site (group 'claim', about 1 minute)
 if (arg('scenario', '') === 'claim') args.push('-battle', 'fbclaim');
 // --perf-off=a,b: feature switches (PerfFlags.ParseOff), e.g. mirepile for the Mire's piling off (a before shot)
