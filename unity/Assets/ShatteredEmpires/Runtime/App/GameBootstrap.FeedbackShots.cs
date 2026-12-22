@@ -67,7 +67,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref") return false;
+            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbveh") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -110,7 +110,7 @@ namespace SE.Runtime.App
             bool mireRun = battleKey == "fbmire";
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
-            string RunOf(string group) => group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "reward" ? "fbreward" : group == "ref" ? "fbref" : "fbshots";
+            string RunOf(string group) => group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "reward" ? "fbreward" : group == "ref" ? "fbref" : group == "veh" ? "fbveh" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -1089,6 +1089,53 @@ namespace SE.Runtime.App
                     Cam(TileAt(t), 1.9f, 40f, 32f); yield return Settle(1f); yield return Shot("burnt_cold");
                 }
                 else Debug.Log("FB-SHOTS no burnt ground in time");
+                rts.PitchOverride = -1f;
+            }
+
+            // vehicles lane (2026-12-22): the 'fbveh' row (devFeedbackScenario.js stageVehicles): each vehicle close from a front
+            // three-quarter, the side and a rear three-quarter (veh_<type>_front / _side / _rear), the row at tactical, battle,
+            // operational and strategic zoom (veh_row_*), the scale end of the row (veh_scale), and each aircraft followed (veh_air_<type>_N)
+            if (Want("veh"))
+            {
+                int[] vehIds = Ids("veh"), airIds = Ids("air"), scaleIds = Ids("scale");
+                var vehTypes = fbStage?["vehTypes"] as JArray; var airTypes = fbStage?["airTypes"] as JArray;
+                float face = fbStage?["yaw"] != null ? (float)fbStage["yaw"] : 0f;
+                // the row faces map heading `face` (atan2(dx, dz)); the view from its front looks back along it
+                float front = YawAlong(-Mathf.Sin(face), -Mathf.Cos(face));
+                yield return Settle(3f);
+                for (int i = 0; i < vehIds.Length; i++)
+                {
+                    var p = UnitAt(vehIds[i]);
+                    if (!p.HasValue) continue;
+                    string type = vehTypes != null && i < vehTypes.Count ? (string)vehTypes[i] : "v" + i;
+                    float near = type == "scout_buggy" || type == "technical" || type == "field_gun" ? .8f : 1.05f;
+                    for (int v = 0; v < 3; v++)
+                    {
+                        string tag = v == 0 ? "front" : v == 1 ? "side" : "rear";
+                        float yaw = v == 0 ? front - 40f : v == 1 ? front - 90f : front + 140f, pitch = v == 0 ? 20f : v == 1 ? 9f : 26f, d = v == 1 ? near * 1.1f : near;
+                        AimAt(p.Value, .07f, d, yaw, pitch);
+                        yield return Wait(.25f);
+                        AimAt(p.Value, .07f, d, yaw, pitch);
+                        yield return Shot("veh_" + type + "_" + tag);
+                    }
+                }
+                var mid = P(fbStage?["field"]);
+                float[] rowD = { 4.5f, 8f, 18f, 34f }, rowPitch = { 24f, 38f, 50f, 58f };
+                string[] rowTag = { "tactical", "battle", "operational", "strategic" };
+                for (int r = 0; r < rowD.Length; r++) { AimAt(mid, .05f, rowD[r], front - 25f, rowPitch[r]); yield return Settle(1f); yield return Shot("veh_row_" + rowTag[r]); }
+                if (scaleIds.Length > 0 && vehIds.Length > 0)
+                {
+                    var a = UnitAt(scaleIds[0]); var b = UnitAt(vehIds[vehIds.Length - 1]); var t = UnitAt(vehIds[0]);
+                    if (a.HasValue && b.HasValue) { AimAt((a.Value + b.Value) * .5f, .05f, 2.2f, front - 30f, 18f); yield return Settle(.5f); yield return Shot("veh_scale"); }
+                    if (t.HasValue && vehIds.Length > 1 && UnitAt(vehIds[1]).HasValue) { AimAt((t.Value + UnitAt(vehIds[1]).Value) * .5f, .05f, 2.4f, front - 50f, 22f); yield return Settle(.5f); yield return Shot("veh_tanks_pair"); }
+                }
+                rts.PitchOverride = -1f;
+                for (int i = 0; i < airIds.Length; i++)
+                {
+                    string type = airTypes != null && i < airTypes.Count ? (string)airTypes[i] : "a" + i;
+                    float d = type == "recon_drone" || type == "oneway_drone" ? 1.4f : type == "helicopter" ? 2.2f : 3.6f;
+                    yield return FollowAir("veh_air_" + type, new[] { airIds[i] }, 2, d, d * 1.4f, 30f, 44f);
+                }
                 rts.PitchOverride = -1f;
             }
 

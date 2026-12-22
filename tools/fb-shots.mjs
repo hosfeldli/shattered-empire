@@ -47,6 +47,8 @@ for (const biome of biomes) {
   if (arg('scenario', '') === 'reward') args.push('-battle', 'fbreward', '-objective', 'horde');
   // --scenario=claim (claimunseen, 2026-12-20): fog on, two rifle squads right-click a never-seen site (group 'claim', about 1 minute)
   if (arg('scenario', '') === 'claim') args.push('-battle', 'fbclaim');
+  // --scenario=veh (vehicles, 2026-12-22): every vehicle in a row, close from three sides, the row at four zooms, the aircraft followed (group 'veh', about 2 minutes)
+  if (arg('scenario', '') === 'veh') args.push('-battle', 'fbveh');
   if (biome) args.push('-battle', 'fbref', '-biome', biome);
   // --perf-off=a,b: feature switches (PerfFlags.ParseOff), e.g. mirepile for the Mire's piling off (a before shot)
   if (arg('perf-off', '')) args.push('-perf-off', arg('perf-off', ''));
