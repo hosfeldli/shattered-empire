@@ -67,7 +67,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbclaim") return false;
+            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbclaim" && battleKey != "fbref") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -109,7 +109,7 @@ namespace SE.Runtime.App
             // the 'fbmire' staging (-battle fbmire -objective horde) runs the mire* groups, the 'fbshots' staging the others
             bool mireRun = battleKey == "fbmire";
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
-            string RunOf(string group) => group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : "fbshots";
+            string RunOf(string group) => group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "ref" ? "fbref" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -219,6 +219,98 @@ namespace SE.Runtime.App
 
             yield return Wait(4f);
             while (terrain.DirtyCount > 0) yield return null;
+
+            // R. shoreline (2026-12-22): the fixed reference views for visual reviews ('fbref' staging, server
+            // devFeedbackScenario.js stageRef; tools/fb-shots.mjs --scenario=ref runs every biome). Names <biome>_<view>:
+            // the countryside behind the coast at tactical, operational and strategic zoom, the coast close (with units of
+            // yours on the beach), along the shore and further out, a river crossing and a mountain range close up, a lake
+            // when the map has one; then the frame time at three zooms and a full terrain rebuild (FB-SHOTS perf lines).
+            if (Want("ref"))
+            {
+                var wm = session.World;
+                string tag = opts.Get("biome", "auto");
+                var coastP = fbStage?["coast"] is JObject ? P(fbStage["coast"]) : (Vector3?)null;
+                var seaward = fbStage?["seaward"] is JObject so ? new Vector2((float)so["x"], (float)so["z"]) : new Vector2(1f, 0f);
+                var home = P(fbStage?["home"]);
+                // the nearest tile to home that matches, within reach (or -1)
+                int Nearest(System.Func<int, bool> ok, Vector3 from, float reach = 1e9f)
+                {
+                    int best = -1; float bestD = reach * reach;
+                    for (int t = 0; t < g.N; t++)
+                    {
+                        if (wm.Known[t] == 0 || !ok(t)) continue;
+                        float dx = g.DxWrap(from.x, g.CenterX(t)), dz = g.CenterZ(t) - from.z, dd = dx * dx + dz * dz;
+                        if (dd < bestD) { bestD = dd; best = t; }
+                    }
+                    return best;
+                }
+                bool SeaNear(int t) { for (int d = 0; d < 6; d++) { int n = g.Nb[t * 6 + d]; if (n >= 0 && wm.Known[n] != 0 && wm.IsSea(n)) return true; } return false; }
+                if (!coastP.HasValue)
+                {
+                    int ct = Nearest(t => !wm.IsSea(t) && !wm.IsLake(t) && SeaNear(t), home);
+                    if (ct >= 0) coastP = TileAt(ct);
+                }
+                var coast = coastP ?? home;
+                float seaYaw = YawAlong(seaward.x, seaward.y), alongYaw = YawAlong(-seaward.y, seaward.x);
+                // the countryside: three hexes inland of the coast (toward home when the coast has no clear seaward side)
+                var land = coast - new Vector3(seaward.x, 0, seaward.y) * 5.2f;
+                Debug.Log($"FB-SHOTS ref {tag}: look {SE.Runtime.UI.Minimap.BiomeLook}, home {home}, coast {coast} seaward {seaward}");
+                IEnumerator View(string name, Vector3 at, float d, float yaw, float pitch = -1f, float settle = 2.5f)
+                {
+                    Cam(at, d, yaw, pitch); yield return Settle(settle); Cam(at, d, yaw, pitch); yield return Shot(tag + "_" + name);
+                }
+                yield return View("tactical", land, 5f, seaYaw + 25f);
+                yield return View("operational", land, 22f, seaYaw + 25f);
+                yield return View("strategic", land, 110f, 0f, -1f, 4f);
+                yield return View("coast_close", coast + new Vector3(seaward.x, 0, seaward.y) * .6f, 2.4f, alongYaw + 35f, 26f);
+                yield return View("coast_units", coast, 1.8f, seaYaw - 30f, 30f);
+                yield return View("coast_low", coast + new Vector3(seaward.x, 0, seaward.y) * .8f, 3.2f, alongYaw - 20f, 14f);
+                yield return View("coast_tactical", coast, 7f, alongYaw + 60f);
+                yield return View("coast_operational", coast, 18f, seaYaw);
+                yield return View("coast_far", coast, 48f, seaYaw, -1f, 3f);
+                // a river crossing (a road over it: a bridge or a ford), else the nearest river
+                int rt = Nearest(t => wm.IsRiver(t) && wm.Road[t] != 0, land, 60f);
+                if (rt < 0) rt = Nearest(t => wm.IsRiver(t), land, 80f);
+                if (rt >= 0)
+                {
+                    yield return View("river_close", TileAt(rt), 3.4f, 30f, 32f);
+                    yield return View("river_tactical", TileAt(rt), 8f, 30f);
+                }
+                else Debug.Log("FB-SHOTS ref: no river");
+                // the mountain range: the highest mountain or peak hex within 50 of the countryside, framed from below it
+                int mt = -1; float topY = float.MinValue;
+                for (int t = 0; t < g.N; t++)
+                {
+                    if (wm.Known[t] == 0 || wm.Biome[t] < 9 || wm.Biome[t] > 10) continue;
+                    float dx = g.DxWrap(land.x, g.CenterX(t)), dz = g.CenterZ(t) - land.z;
+                    if (dx * dx + dz * dz > 2500f) continue;
+                    float y = wm.Height[t] - Mathf.Sqrt(dx * dx + dz * dz) * .02f;
+                    if (y > topY) { topY = y; mt = t; }
+                }
+                if (mt >= 0)
+                {
+                    yield return View("mountain_close", TileAt(mt), 7f, 200f, 24f);
+                    yield return View("mountain_tactical", TileAt(mt), 14f, 20f);
+                }
+                else Debug.Log("FB-SHOTS ref: no mountain");
+                int lt = Nearest(t => wm.IsLake(t), land, 80f);
+                if (lt >= 0) yield return View("lake_tactical", TileAt(lt), 8f, 40f, 40f);
+                // the frame time at three zooms over the coast, and a full rebuild of every terrain chunk (the Burst jobs)
+                foreach (var (zoomName, d) in new[] { ("tactical", 6f), ("operational", 22f), ("strategic", 110f) })
+                {
+                    Cam(coast, d, alongYaw + 60f); yield return Settle(1.5f);
+                    yield return Wait(5f);
+                    Debug.Log($"FB-SHOTS perf ref {tag} {zoomName}: {waitFps:0.0} fps, {1000f / Mathf.Max(.1f, waitFps):0.00} ms/frame");
+                }
+                {
+                    float t0 = Time.realtimeSinceStartup;
+                    terrain.MarkAllDirty();
+                    yield return null;
+                    while (terrain.DirtyCount > 0) yield return null;
+                    Debug.Log($"FB-SHOTS perf ref {tag} terrain rebuild: {(Time.realtimeSinceStartup - t0) * 1000f:0} ms for {terrain.ChunksFinished} chunks finished in total");
+                }
+                rts.PitchOverride = -1f;
+            }
 
             // 0. the Mire and the Worm (mirevol lane, 2026-12-20): the HordeBench heap and worm scenes (a synthetic field at
             // the densities a real wave reaches, a Worm cycling its phases) on open land near the staged field, at three
