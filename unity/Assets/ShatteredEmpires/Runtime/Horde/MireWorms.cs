@@ -55,7 +55,18 @@ namespace SE.Runtime.Horde
             // a swat (2026-12-19, server mireWorm.js swat): the head snaps at an aircraft (map coords) for a moment
             public float SwatAt;
             public Vector3 SwatAim;
+            // its death (wormdeath 2026-12-22, the server's 'worm' ty 'die'): the pose frozen at that moment (FrozenE into
+            // the phase) collapses for DeathTime and is gone; Burst: the one spray of bodies still to throw
+            public bool Dying, Burst;
+            public float DieAt, FrozenE;
         }
+
+        /// <summary>Seconds a dead worm's body takes to collapse into the tar before it is gone.</summary>
+        public const float DeathTime = 1.8f;
+        // the last worms that died (ids): a repeated 'die' for one of them plays nothing and never brings its track back
+        readonly int[] deadIds = new int[8];
+        int deadNext;
+        bool IsDead(int id) { for (int i = 0; i < deadIds.Length; i++) if (deadIds[i] == id && id != 0) return true; return false; }
 
         readonly Track[] tracks = new Track[Max];
         int count;
@@ -80,7 +91,30 @@ namespace SE.Runtime.Horde
             ok = true;
         }
 
-        public void Clear() { count = 0; body?.Clear(); maw?.Clear(); }
+        public void Clear() { count = 0; body?.Clear(); maw?.Clear(); Array.Clear(deadIds, 0, deadIds.Length); deadNext = 0; }
+
+        /// <summary>
+        /// The server's 'worm' ty 'die' for worm <paramref name="id"/>: its body collapses from where it was (DeathTime) and
+        /// is gone. True the first time only: the caller plays the death's effects once, whatever arrives after it.
+        /// </summary>
+        public bool NoteDeath(int id, float time)
+        {
+            if (IsDead(id)) return false;
+            deadIds[deadNext] = id; deadNext = (deadNext + 1) % deadIds.Length;
+            for (int i = 0; i < count; i++)
+            {
+                ref var t = ref tracks[i];
+                if (t.Id != id) continue;
+                t.Dying = true; t.Burst = true; t.DieAt = time; t.FrozenE = Mathf.Max(0f, time - t.Start);
+                break;
+            }
+            return true;
+        }
+
+        /// <summary>Worms drawn now (alive or collapsing).</summary>
+        public int Count => count;
+        /// <summary>Whether worm <paramref name="id"/> is drawn now (alive, or its body still collapsing).</summary>
+        public bool Has(int id) { for (int i = 0; i < count; i++) if (tracks[i].Id == id) return true; return false; }
 
         /// <summary>The server's worms this snapshot (only when a horde block arrived): track ids and phases.</summary>
         public void Sync(List<Info> worms, float time)
@@ -90,13 +124,15 @@ namespace SE.Runtime.Horde
             for (int i = 0; i < count; i++)
             {
                 bool still = false;
-                for (int k = 0; k < worms.Count; k++) if (worms[k].Id == tracks[i].Id) { still = true; break; }
+                if (tracks[i].Dying) still = time - tracks[i].DieAt < DeathTime;   // a dead one: until its body has collapsed
+                else for (int k = 0; k < worms.Count; k++) if (worms[k].Id == tracks[i].Id) { still = true; break; }
                 if (still) tracks[keep++] = tracks[i];
             }
             count = keep;
             for (int k = 0; k < worms.Count; k++)
             {
                 var w = worms[k];
+                if (IsDead(w.Id)) continue;   // dead: never brought back, whatever is still sent for it
                 int i = 0;
                 while (i < count && tracks[i].Id != w.Id) i++;
                 if (i == count)
@@ -128,28 +164,33 @@ namespace SE.Runtime.Horde
             for (int i = 0; i < count; i++)
             {
                 ref var t = ref tracks[i];
-                if (time - t.Seen > 3f) continue;   // the server stopped sending it (a new map, the match ended)
-                float e = time - t.Start;
-                float r = Radius * (.62f + .38f * Mathf.Clamp01(t.Mass));
-                float glow = .55f + .45f * Mathf.Clamp01(t.Health);
+                // dying (wormdeath): c 0..1 through the collapse; the pose stays where it died
+                float c = t.Dying ? Mathf.Clamp01((time - t.DieAt) / DeathTime) : 0f;
+                if (t.Dying ? c >= 1f : time - t.Seen > 3f) continue;   // collapsed; or the server stopped sending it (a new map, the match ended)
+                float e = t.Dying ? t.FrozenE : time - t.Start;
+                float r = Radius * (.62f + .38f * Mathf.Clamp01(t.Mass)) * (1f - .35f * c);
+                float glow = (.55f + .45f * Mathf.Clamp01(t.Health)) * (1f - c);
                 int n = 0;
                 humpCount = 0;
                 switch (t.Phase)
                 {
                     case 0: n = Gather(world, ref t, e, r, bodies, time); break;
-                    case 1: n = Arc(world, t.X0, t.Z0, t.X1, t.Z1, t.Apex, t.Duration, e / t.Duration); Snap(ref t, n, time); break;
+                    case 1: n = Arc(world, t.X0, t.Z0, t.X1, t.Z1, t.Apex, t.Duration, e / t.Duration); if (!t.Dying) Snap(ref t, n, time); break;
                     case 2:
                         if (t.HasPrev && e < t.PDuration * .9f) n = Arc(world, t.PX0, t.PZ0, t.PX1, t.PZ1, t.PApex, t.PDuration, 1f + e / t.PDuration);
-                        Mound(world, ref t, e, r, camX, time, moundFx, bodies);
+                        Mound(world, ref t, e, r * (1f - c), camX, time, t.Dying ? null : moundFx, bodies);
                         break;
                 }
-                Emit(world, camX, n, r, glow, t.Id, time, t.Phase == 0 ? 1f : 0f);
+                if (t.Dying) Collapse(world, n, r, c);
+                if (t.Burst && bodies != null) { t.Burst = false; Spill(world, bodies, n, r, t.Id, camX, time); }
+                Emit(world, camX, n, r, glow, t.Id, time, t.Phase == 0 ? 1f : c);
                 if (bodies != null)
                 {
                     float shift = n > 0 ? world.Grid.NearX(pos[0].x, camX) - pos[0].x : 0f;
-                    Clingers(world, bodies, n, r, t.Id, time, dt, shift, t.Phase == 1 ? 7f : 3f);
-                    if (t.Phase == 0) Stream(world, bodies, ref t, e, r, camX, time);
-                    Lip(bodies, n, r, t.Id, time, shift);
+                    // a dying body sheds its creatures as it slumps (many more fall off than in the air)
+                    Clingers(world, bodies, n, r, t.Id, time, dt, shift, t.Dying ? 60f : t.Phase == 1 ? 7f : 3f);
+                    if (t.Phase == 0 && !t.Dying) Stream(world, bodies, ref t, e, r, camX, time);
+                    if (!t.Dying) Lip(bodies, n, r, t.Id, time, shift);
                     Boil(bodies, t.Id, time);
                 }
             }
@@ -202,6 +243,56 @@ namespace SE.Runtime.Horde
                 pos[n++] = p;
             }
             return n;
+        }
+
+        /// <summary>
+        /// Its death (wormdeath): the body in pos[0..n) slumps under its own weight into the tar over the collapse (c 0..1):
+        /// every segment falls (gravity: c squared) toward the ground and sinks into it, the highest falling first and
+        /// farthest, the head toppling a moment before the tail; what is under the ground is no longer drawn.
+        /// </summary>
+        void Collapse(WorldModel world, int n, float r, float c)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                float s = Mathf.Clamp01(c * 1.35f - .35f * i / Mathf.Max(1, n - 1));
+                s *= s;
+                float g = world.GroundHeight(pos[i].x, pos[i].z);
+                float floor = g - r * 2.2f * s;   // it sinks into the slick as it lands
+                float y = Mathf.Lerp(pos[i].y, floor, s);
+                pos[i] = new Vector3(pos[i].x, y, pos[i].z);
+                if (y < g - r * 1.2f) under[i] = true;
+            }
+        }
+
+        /// <summary>
+        /// Its death, once: the mass that formed it bursts apart, creatures flung off every segment (and off the mound's humps
+        /// when it died under the ground) to tumble down into the tar (MireBodies fallers).
+        /// </summary>
+        void Spill(WorldModel world, MireBodies bodies, int n, float r, int id, float camX, float time)
+        {
+            uint seed = (uint)id * 2246822519u ^ (uint)(time * 60f);
+            int k = 0;
+            float shift = n > 0 ? world.Grid.NearX(pos[0].x, camX) - pos[0].x : 0f;   // one image near the camera (the head decides, as in Emit)
+            for (int i = 0; i < n; i++)
+            {
+                if (under[i]) continue;
+                var c = new Vector3(pos[i].x + shift, pos[i].y, -pos[i].z);
+                for (int j = 0; j < 5; j++, k++)
+                {
+                    uint h = Pcg(seed + (uint)k * 97u);
+                    float a = U(h, 0) * 6.2832f, el = Mathf.Lerp(-.3f, 1.1f, U(h, 1));
+                    var dir = new Vector3(Mathf.Cos(a) * Mathf.Cos(el), Mathf.Sin(el), Mathf.Sin(a) * Mathf.Cos(el));
+                    bodies.AddFaller(c + dir * r * 1.05f, dir * (.5f + .7f * U(h, 2)) + Vector3.up * .45f, time, U(h, 3) * 10f);
+                }
+            }
+            for (int j = 0; j < humpCount; j++)
+                for (int q = 0; q < 14; q++, k++)
+                {
+                    uint h = Pcg(seed + (uint)k * 97u);
+                    float a = U(h, 0) * 6.2832f, el = Mathf.Lerp(.35f, 1.3f, U(h, 1));
+                    var dir = new Vector3(Mathf.Cos(a) * Mathf.Cos(el), Mathf.Sin(el), Mathf.Sin(a) * Mathf.Cos(el));
+                    bodies.AddFaller(humps[j] + dir * humpR[j], dir * (.45f + .6f * U(h, 2)) + Vector3.up * .6f, time, U(h, 3) * 10f);
+                }
         }
 
         /// <summary>A swat ('worm' event ty 'swat'): worm <paramref name="id"/>'s head snaps at the aircraft at (x, y, z) (map coordinates, y the height).</summary>
@@ -480,7 +571,7 @@ namespace SE.Runtime.Horde
         public void Dispose()
         {
             body?.Dispose(); maw?.Dispose();
-            if (material != null) UnityEngine.Object.Destroy(material);
+            if (material != null) { if (Application.isPlaying) UnityEngine.Object.Destroy(material); else UnityEngine.Object.DestroyImmediate(material); }   // edit mode too (MireWormsTests)
             ok = false;
         }
 

@@ -433,6 +433,7 @@ const isHeadquarters = (b) => b.type === 'town' || !!ACTION_BUILDINGS[b.type]?.n
 function strategicBlast(game, aim, source, near) {
   const M = MISSILE_PROJECT;
   const hit = [];
+  if (game.horde) wormBlast(game, aim, M.radius, M.damage, source.owner);   // wormdeath (2026-12-22): a warhead reaches the Worm's mound too
   for (const v of game.targets.query(aim.x, aim.z, M.radius + .6, near)) {
     if (unitOf(v)?.air || !alive(v)) continue;
     const f = nukeFalloff(Math.max(0, distance(aim, v) - (v.radius || 0)));

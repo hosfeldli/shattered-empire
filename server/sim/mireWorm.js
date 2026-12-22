@@ -62,6 +62,9 @@ export const WORM = {
   // airhimars (2026-12-20): low 1.1 -> 1.4 and alt 1.1 -> 1.3 with the raised flight heights (helicopters fire at .95 and
   // cruise at 1.65, drones 1.2 / 1.95), so it still reaches aircraft that come down low and not those cruising
   swat: { dmg: 110, r: 1, alt: 1.3, low: 1.4 },
+  // wormdeath (2026-12-22): the share of its full mass the client draws bursting out of it as it dies (the 'die' event's
+  // d; drawn only: the mass was the health it lost, so none goes back into the field)
+  deathSpill: .15,
 };
 
 const PH = { gather: 0, arc: 1, under: 2 };
@@ -117,9 +120,17 @@ export function wormStep(game, h) {
   }
 }
 
-/** Steps one worm; false when it is gone (killed, or it never gathered). */
+/**
+ * Steps one worm; false when it is gone (killed, or it never gathered).
+ * wormdeath (2026-12-22, the user: "the worm continuously explodes after it's killed"): a death is final. Every path that
+ * kills it (shot down, shelled on the mound, burnt on landing, under the ground or as it surfaces) latches w.dead in
+ * died(), and a dead worm leaves the list on the same tick: before, a worm that burnt to death as it landed stayed in
+ * the list in its arc phase and struck, splashed and "died" again every tick. A record saved in that state (hp 0 after
+ * it rose, no unit) is dropped on load without another death.
+ */
 function stepOne(game, h, w, time) {
   const m = h.m;
+  if (w.dead || (w.maxHp > 0 && w.hp <= 0 && !w.uid)) return false;
   // health: while above ground the unit is the truth (combat lowers it); its mass follows its health
   if (w.uid) {
     const u = game.units.get(w.uid);
@@ -149,14 +160,14 @@ function stepOne(game, h, w, time) {
     if (u) place(u, w, time);
     if (game.tickN % 2 === 0) swatArc(game, h, w, time);   // aircraft in the body's way are swatted out of the air
     if (time >= w.t1) impact(game, h, w, time);
-    return true;
+    return !w.dead;
   }
   // under: the mound moves toward the eruption point, drinking the field; burning ground forces it up
   const k = Math.min(1, Math.max(0, (time - w.t0) / Math.max(.1, w.t1 - w.t0)));
   const x = wrapX(w.x0 + dxBetween(w.x0, w.x1) * k), z = w.z0 + (w.z1 - w.z0) * k, t = tileAt(x, z);
   if (t >= 0 && m.FIRE[t] && time - w.t0 > .5) {
     hurt(game, h, w, w.maxHp * WORM.fireHit, -1);
-    if (w.hp <= 0) return false;
+    if (w.dead) return false;
     w.x1 = r3(x); w.z1 = r3(z); w.t1 = time;
   }
   if (t >= 0 && w.mass < w.max - .5 && game.tickN % 5 === 0) {
@@ -164,7 +175,7 @@ function stepOne(game, h, w, time) {
     if (got > 0) { w.mass = r2(w.mass + got); w.hp = r2(Math.min(w.maxHp, w.mass / w.max * w.maxHp)); }
   }
   if (time >= w.t1) erupt(game, h, w, time);
-  return true;
+  return !w.dead;
 }
 
 /** Draws up to `amt` creatures out of the hexes within r of c (in proportion to their mass). Returns what it took. */
@@ -261,13 +272,14 @@ function impact(game, h, w, time) {
   const x = w.x1, z = w.z1, t = tileAt(x, z);
   strike(game, h, w, x, z, WORM.impact);
   let splashed = 0;
-  if (t >= 0 && h.m.FIRE[t]) hurt(game, h, w, w.maxHp * WORM.fireHit, -1);   // landed in fire: no pool, it burns
-  else {
+  const fire = t >= 0 && h.m.FIRE[t];
+  if (!fire) {
     const give = Math.max(0, Math.min(w.mass * WORM.splash, w.mass - w.max * WORM.keep));
     if (give > 1) { splashed = mirePour(game, h, x, z, give, 2.5); w.mass = r2(w.mass - splashed); w.hp = r2(w.mass / w.max * w.maxHp); }
   }
   emit(game, { k: 'horde', o: 'worm', a: t, b: t, s: w.id, bx: r3(x), bz: r3(z), d: Math.round(splashed), r: WORM.impact.r, ty: 'impact' });
-  if (w.hp <= 0) return;
+  if (fire) hurt(game, h, w, w.maxHp * WORM.fireHit, -1);   // landed in fire: no pool, it burns (its death, if so, after the blow)
+  if (w.dead) return;
   // under the ground: the unit leaves play (no gun reaches it) and the mound heads on
   const u = w.uid ? game.units.get(w.uid) : null;
   if (u) { u.hp = w.hp; game.units.delete(u.id); }
@@ -283,7 +295,7 @@ function impact(game, h, w, time) {
 /** It bursts out of the ground at the end of the mound: the blow, a ring of tar, and the next leap. */
 function erupt(game, h, w, time) {
   const x = w.x1, z = w.z1, t = tileAt(x, z);
-  if (t >= 0 && h.m.FIRE[t]) { hurt(game, h, w, w.maxHp * WORM.fireHit, -1); if (w.hp <= 0) return; }
+  if (t >= 0 && h.m.FIRE[t]) { hurt(game, h, w, w.maxHp * WORM.fireHit, -1); if (w.dead) return; }
   const u = ensureUnit(game, h, w);
   if (u) { u.x = x; u.z = z; if (t >= 0) u.tile = t; }
   strike(game, h, w, x, z, WORM.erupt);
@@ -351,6 +363,7 @@ function swat(game, h, w, v, amt) {
 
 /** Damage to the worm while no unit stands for it (the mound, fire): its health, its death. */
 function hurt(game, h, w, amt, owner) {
+  if (w.dead) return;
   w.hp = r2(Math.max(0, w.hp - amt));
   const u = w.uid ? game.units.get(w.uid) : null;
   if (u) u.hp = w.hp;
@@ -363,12 +376,17 @@ function hurt(game, h, w, amt, owner) {
   }
 }
 
-/** It died (shot down above ground, or killed under it): the event for the client; the kill was credited already. */
+/**
+ * It died (shot down above ground, or killed under it): the one event for the client (d: the bodies its mass bursts
+ * into, for the collapse and the spill it draws; r: their reach); the kill was credited already. Once only (w.dead).
+ */
 function died(game, h, w, u) {
+  if (w.dead) return;
+  w.dead = 1;
   const x = u ? u.x : w.ph === PH.under ? underX(w, game.time) : w.x1, z = u ? u.z : w.ph === PH.under ? underZ(w, game.time) : w.z1;
   const t = tileAt(x, z);
   w.hp = 0;
-  emit(game, { k: 'horde', o: 'worm', a: t, b: t, s: w.id, bx: r3(x), bz: r3(z), d: 0, ty: 'die' });
+  emit(game, { k: 'horde', o: 'worm', a: t, b: t, s: w.id, bx: r3(x), bz: r3(z), d: Math.round(w.max * WORM.deathSpill), r: WORM.impact.r, ty: 'die' });
 }
 const underK = (w, time) => Math.min(1, Math.max(0, (time - w.t0) / Math.max(.1, w.t1 - w.t0)));
 const underX = (w, time) => wrapX(w.x0 + dxBetween(w.x0, w.x1) * underK(w, time));
@@ -386,11 +404,11 @@ export function wormBlast(game, aim, radius, damage, owner) {
   const time = game.time;
   for (let i = 0; i < h.worms.length; i++) {
     const w = h.worms[i];
-    if (w.ph !== PH.under || w.hp <= 0) continue;
+    if (w.ph !== PH.under || w.dead || w.hp <= 0) continue;
     const d = Math.hypot(dxBetween(aim.x, underX(w, time)), underZ(w, time) - aim.z);
     if (d > radius + .6) continue;
     hurt(game, h, w, damage * WORM.moundHit * (1 - .5 * Math.min(1, d / (radius + .6))), owner);
-    if (w.hp <= 0) { h.worms.splice(i, 1); i--; }
+    if (w.dead) { h.worms.splice(i, 1); i--; }
   }
 }
 
