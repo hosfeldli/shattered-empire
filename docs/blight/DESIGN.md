@@ -306,7 +306,49 @@ co-op modes, not Outbreak). When a seat falls and a teammate still lives:
   click or 1 / 2 / 3; the group-select digits are suppressed while the picker is open. The chosen card stays lit for a
   moment.
 
-## 11. The Worm as a boss: the line first, the rear and lasting wounds (2026-12-22, wormtarget)
+## 11. The Mire's moves (2026-12-22, miremoves)
+
+On its own the Mire is one field that flows at the nearest target, so every wave plays the same. The wave director now
+gives each co-op wave a number of **moves** (`hordeDirector.movesFor`: none before wave 3, none on the breather wave, one
+on the build-up waves, two on the surge, one more every 15 waves and on the finale; ×0.55 Recruit, ×1 Veteran, ×1.2
+Nightmare, ×1.5 Apocalypse). `server/sim/mireMoves.js` plays them out: the first comes 12-18 s into the wave, the next
+16 s later on Veteran (24 / 12 / 10 on the other tiers), at most two at once. Every move is telegraphed (a tell event,
+a marker on the ground, a minimap ping, a deformation of the slick) and does nothing until the tell has run; the first
+time each kind comes, every defender gets a notice naming its counter.
+
+| Move | From wave | Tell | What it does | Counter |
+|---|---|---|---|---|
+| Flank surge | 3 | 4 s: the slick ripples and leans, chevrons sweep round the perimeter | The defence's strength is read per approach (8 sectors: works and defences in full, other structures a fifth, armed troops; all at health). Half the mass swings round the perimeter at a run to the weakest approach 90-135° off the main push and attacks there (22 s + 0.4 s a wave, up to 36 s). | A mobile reserve; defend every approach. |
+| Breach pile | 7 | 3 s: a rising, writhing mound with a ring marker that fills toward the crest | The structure on the line with the most mass in front of it: the mass round it streams in and barely spreads, so the pile rises. Once it stands at its crest (the work's height + 1.6 layers, 3-7) and has stood 9 s, 65 % of it is thrown over the line 3.6 units behind, and the structure takes the weight. | Artillery or a fire line on the mound: a pile cut under 45 % of its peak collapses. |
+| Tendril lunge | 4 | 1.5 s: the slick bulges and stretches toward the target, a reticle on it | An exposed target (artillery, support or air-defence vehicles, engineers, or an isolated unit, with no infantry within 1.6) 2.5-8 units from dense slick: an arm of 120 + 10/wave creatures (up to 600) shoots out, strikes everything within 1 of the aim and pools there. | An infantry screen (a screened target is never picked); fire at the bulge (under 60 creatures it fizzles); move the target. |
+| Tar volley | 12 | 2.5 s: a 2-layer pile coils, a reticle on the target | Three globs (35 + 1/wave creatures each) fly 1.8 s at a structure 4-13 units off that the slick has not reached, burst on it (70 × (1 + 0.05/wave)) and land alive behind the walls. | Artillery on the piles: a pile cut under half fizzles. |
+
+The burrowing ambush already exists (horde.js `burrow` groups) and the Worm leaps lines (§ mireWorm.js), so they were not
+duplicated; spore fog waits for the fog lane.
+
+**How it acts on the field.** There is no per-creature work. A live move is a zone (a band round the defence, or a circle)
+that mire.js `advect` asks per moving hex (`mireMoveHooks`: a flow direction override, a run ×1.35, a pile flag that cuts
+the pressure spill to 0.15). The zones are rebuilt each step from the saved move records and the time, so a restored
+match moves exactly like the live one. The one-off transfers (a crest, an arm, a glob) use `mireTake` / `mirePour`. A
+move's search runs once per attempt: one pass over the active hexes, the player structures and the ground units.
+
+**State and wire.** `h.mv` is saved with the horde state: the plan (left, next), the live records, the kinds announced
+(a bitmask) and the per-kind record [fired, landed, beaten, value lost]. A defender hurt or destroyed within a move's
+reach while it acts (and for 10 s after) counts against it (`movesLoss`, from `hordeCreatures.wound`). Wire `mv`: per
+live move `[id, kind, phase, s×10 into it, its length ×10, source x z, target x z, defence centre x z, progress %]`;
+event `horde`/`mmove` with `ty` the kind and `d` the stage (0 tell, 1 strike, 2 beaten, 3 landed: a crest or a burst).
+
+**Client.** `HordeTelegraphs` draws the markers (amber in the tell, red when it acts), `HordeMinimap` an arrow and a pulsing
+ring, `MireHeap.hlsl` / `MireHeap.cs` (`_MireMoveA/B/N`, `MireMoveSet`) lift the slick and its creatures (a lean and
+ripples for the flank, the mound for the breach, the bulge and the arm for the lunge, the coil for the volley), and
+`GameBootstrap.HordeMove` plays the sounds, the banners and the first-time counter notice.
+
+**AI.** `actionAIMireMoves.js`: a flank sends up to six mobile armed vehicles to the weak side; ready guns bombard a
+breach pile (every pass), a lunge's bulge and a volley's pile; a lunge's target steps away from the bulge. The AI ally's
+lane threat (§10, `actionAIBlight.blightThreat`) also reads `h.moves` (transient, rebuilt each step): the live flank
+surges, breach piles and tendril lunges as `{ x, z, n }` (where they strike, the creatures behind them).
+
+## 12. The Worm as a boss: the line first, the rear and lasting wounds (2026-12-22, wormtarget)
 
 **Why.** The first Worm (wave 5) killed the AI ally's headquarters. It leapt from its pool toward the nearest player
 structure, over the line, landed on the headquarters and struck it, splashed, burrowed and erupted on the same spot until

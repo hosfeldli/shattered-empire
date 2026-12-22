@@ -116,6 +116,29 @@ namespace SE.Runtime.Horde
                 anim |= sp.State == 2;
             }
 
+            // the Mire's moves (miremoves, server mireMoves.js): an arrow from where it gathers to where it strikes and a
+            // pulsing ring there; amber while told, red once it acts
+            foreach (var mv in s.Moves)
+            {
+                if (!m.MapToPanel(mv.X, mv.Z, 6f, out var tgt) || !SE.Runtime.UI.PainterGuard.Ok(tgt, 8f)) continue;
+                var col = mv.Phase == MireMoves.Tell ? G.Amber : G.Danger;
+                if (m.MapToPanel(mv.SX, mv.SZ, 20f, out var src))
+                {
+                    var dir = tgt - src;
+                    float len = dir.magnitude;
+                    if (len > 3f)
+                    {
+                        dir /= len;
+                        p.strokeColor = new Color(col.r, col.g, col.b, .85f); p.lineWidth = 1.8f; p.lineCap = LineCap.Round;
+                        p.BeginPath(); p.MoveTo(src); p.LineTo(tgt - dir * 4f); p.Stroke();
+                        G.Arrow(p, tgt, dir, 6f, col);
+                    }
+                }
+                p.strokeColor = new Color(col.r, col.g, col.b, .4f + .6f * pulse); p.lineWidth = 1.6f;
+                p.BeginPath(); p.Arc(tgt, 6f + 3f * pulse, 0f, 360f); p.ClosePath(); p.Stroke();
+                anim = true;
+            }
+
             // Purge: the Heart
             foreach (var h in s.Hives)
             {

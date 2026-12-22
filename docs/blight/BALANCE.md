@@ -403,7 +403,7 @@ I left it out. The counter belongs to the Worm's tuning or targeting (the worm l
 
 ## 11. The Worm as a boss (2026-12-22, wormtarget lane)
 
-This closes §10.3. The design is in DESIGN §11.
+This closes §10.3. The design is in DESIGN §12.
 
 ### 11.1 Knobs (`server/sim/mireWorm.js` `WORM`)
 

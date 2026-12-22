@@ -1,7 +1,7 @@
 # wormtarget: the Worm as a boss you can fight, not a headquarters sniper
 
 Lane `fb/wormtarget`, worktree `D:/Projects/se_scratch/fb/wormtarget`, from `feature/unity-client` 24490b6. Design:
-`docs/blight/DESIGN.md` §11. Numbers: `docs/blight/BALANCE.md` §11 (closes §10.3).
+`docs/blight/DESIGN.md` §12. Numbers: `docs/blight/BALANCE.md` §11 (closes §10.3).
 
 ## The problem
 

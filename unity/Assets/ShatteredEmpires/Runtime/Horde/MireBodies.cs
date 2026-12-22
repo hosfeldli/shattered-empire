@@ -193,7 +193,7 @@ namespace SE.Runtime.Horde
         {
             if (!Heap.Tiles.IsCreated) return 0f;
             if (!Heap.ObstCells.IsCreated) Heap.SetObstacles(Obstacles);
-            return MireHeap.Surface(Heap.Tiles, Heap.W, Heap.H, Heap.Wrap, Heap.Fuse, Heap.Cap, Heap.ObstCells, Heap.Obst, new float2(x, z), time, out _) * M;
+            return MireHeap.Surface(Heap.Tiles, Heap.W, Heap.H, Heap.Wrap, Heap.Fuse, Heap.Cap, Heap.ObstCells, Heap.Obst, Heap.Moves, new float2(x, z), time, out _) * M;
         }
 
         /// <summary>
@@ -323,7 +323,7 @@ namespace SE.Runtime.Horde
             var job = new BodyJob
             {
                 Work = work, Out0 = outs[0], Out1 = outs[1], Out2 = outs[2], Time = time, Fuse = f.Fuse, Cap = f.Cap,
-                Tiles = Heap.Tiles, W = Heap.W, H = Heap.H, Wrap = Heap.Wrap, Obst = Heap.ObstCells, OP = Heap.Obst,
+                Tiles = Heap.Tiles, W = Heap.W, H = Heap.H, Wrap = Heap.Wrap, Obst = Heap.ObstCells, OP = Heap.Obst, Moves = Heap.Moves,
             };
             job.Schedule(workCount, 4).Complete();
             int c0 = Drawn0, c1 = Drawn1, c2 = DrawnImpostor;
@@ -510,6 +510,7 @@ namespace SE.Runtime.Horde
             [ReadOnly] public NativeArray<float4> Tiles;    // MireHeap.Tiles
             [ReadOnly] public NativeArray<float2> Obst;     // MireObstacles.Cells (OP.N = 0: none)
             public MireObstParams OP;
+            public MireMoveSet Moves;                       // the Mire's moves lifting the heap (MireHeap.Moves)
             public int W, H;
             public bool Wrap;
             public float Time, Fuse, Cap;
@@ -538,7 +539,7 @@ namespace SE.Runtime.Horde
             }
 
             /// <summary>The heap's top at a map point (world units above the ground).</summary>
-            float Top(float2 m) => MireHeap.Surface(Tiles, W, H, Wrap, Fuse, Cap, Obst, OP, m, Time, out _) * (1f / 25f);
+            float Top(float2 m) => MireHeap.Surface(Tiles, W, H, Wrap, Fuse, Cap, Obst, OP, Moves, m, Time, out _) * (1f / 25f);
 
             float Dist(float2 m) => MireObstacles.Sample(Obst, OP, m, out _).x;
 

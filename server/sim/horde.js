@@ -65,6 +65,9 @@ import { wormAt, wormHooks, wormMass, wormPlan, wormStep, wormWire, wormsLeft } 
 wormHooks((game, h, type, n, x, z, bh) => spawnCreature(game, h, type, n, x, z, h.wave, bh, true), wound, (game, h, owner) => creditWorm(game, h, owner));
 // Spore Spires (2026-12-19, mireSpires.js): the Mire's anti-air, grown out of thick slick under the players' aircraft
 import { spireHooks, spireStep, spireWire } from './mireSpires.js';
+// the Mire's moves (miremoves, 2026-12-22, mireMoves.js): flank surges, breach piles, tendril lunges, tar volleys
+import { movesHooks, movesPlan, movesStep, movesWire } from './mireMoves.js';
+movesHooks(wound);
 spireHooks((game, h, type, n, x, z, bh) => spawnCreature(game, h, type, n, x, z, h.wave, bh, true), wound);
 const TIER_RAMP = 15;                // co-op modes: a hard tier's wave budget reaches its full size at this wave (budgetOf)
 const MIRE_CHUNK = 250;              // a Mire wave's roster entries (creatures each): groups and the burrowing share split on them
@@ -116,6 +119,7 @@ export function setupHorde(game, options = {}) {
     worms: [], wormSeq: 0,   // the Worm (mireWorm.js)
     // blightcore (2026-12-22): the wave director (hordeDirector.js), the wave's kill-bounty scale, Survival's relief
     dir: null, bm: 1, endless, relieved: 0,
+    mv: null,   // the Mire's moves (mireMoves.js): the wave's plan, the live moves, what was announced, the record
     // blightally (2026-12-22): fallen allies' estates (hordeAllies.js) and the breather rewards (hordeRewards.js)
     bequest: {}, allyInc: {}, handovers: [], offers: {}, picks: [], barrages: [], shells: [],
   };
@@ -282,7 +286,7 @@ export function blightFront(game, home) {
 
 const b64 = (a) => Buffer.from(a.buffer, a.byteOffset, a.byteLength).toString('base64');
 const fromB64 = (s) => { const buf = Buffer.from(s, 'base64'); const out = new Uint8Array(buf.byteLength); out.set(buf); return out; };
-const TRANSIENT = new Set(['blight', 'blightKey', 'live', 'count', 'wire', 'wireTick', 'wireEcon', 'packs', 'fireT', 'fireN', 'fireKey', 'fb', 'm']);   // slowNow is saved: it gathers over a half second (slowedStep)
+const TRANSIENT = new Set(['blight', 'blightKey', 'live', 'count', 'wire', 'wireTick', 'wireEcon', 'packs', 'fireT', 'fireN', 'fireKey', 'fb', 'm', 'moves']);   // slowNow is saved: it gathers over a half second (slowedStep)
 
 export function serializeHorde(game) {
   const h = game.horde;
@@ -316,7 +320,7 @@ export function restoreHorde(game, data, units = null) {
   const defaults = { mode: 'survival', diff: 'veteran', outbreak: null, waveLimit: 0, clockAt: 0, squad: 1, teams: [0], spite: {}, killsAt: {}, lostAt: 0,
     regrow: 0, heart: 0, heartStage: 0, heartPrev: 0, final: 0, receding: [], outcome: null, lanes: [], next: [], cur: [], cx: 0, cz: 0,
     blaze: [], blazeVer: 0, slowed: [], mHp: 1, mDmg: 1, mSpeed: 1, worms: [], wormSeq: 0, dir: null, bm: 1, endless: 0, relieved: 0,
-    bequest: {}, allyInc: {}, handovers: [], offers: {}, picks: [], barrages: [], shells: [] };
+    bequest: {}, allyInc: {}, handovers: [], offers: {}, picks: [], barrages: [], shells: [], mv: null };
   for (const [k, v] of Object.entries(defaults)) if (!(k in h)) h[k] = v;
   // the save bug (REQUESTS.md, 2026-12-12): the version and The Blight's civ index must survive any save, also one that
   // lost them (written by an older build, or by a tool that copied the state without them): the civ is the one flagged
@@ -399,6 +403,7 @@ export function hordeStep(game) {
   const p0 = PROFILE.on ? performance.now() : 0;
   mireStep(game, h);              // the Mire: the density field moves, piles, strikes; its knots follow (mire.js)
   if (PROFILE.on) PROFILE.creatures.push(performance.now() - p0);
+  movesStep(game, h);             // the Mire's moves: tells, flank surges, breach piles, lunges, volleys (mireMoves.js)
   wormStep(game, h);              // the Worm: gathers, leaps, splashes, burrows (mireWorm.js)
   spireStep(game, h);             // Spore Spires: grow under aircraft, lob globs at them (mireSpires.js)
   slowedStep(game, h);
@@ -521,6 +526,8 @@ function startWave(game, h, time) {
     h.bm = bountyScale(curve, sized);
     h.dir.nx = 0;
   }
+  // the director's moves for this wave (mireMoves.js: none on the breather wave, more on the surge and the hard tiers)
+  movesPlan(game, h, time, tide);
   const window = 6 + Math.min(24, .6 * h.wave);
   const groups = [];
   let total = 0;
@@ -1186,6 +1193,7 @@ function wireOf(game, h, econ, full) {
   if (econ) out.mfc = mireConstants();
   { const wm = wormWire(game, h); if (wm) out.wm = wm; }   // the worms (mireWorm.js wormWire)
   { const sp = spireWire(game, h); if (sp) out.sp = sp; }   // Spore Spires (mireSpires.js spireWire)
+  { const mv = movesWire(game, h); if (mv) out.mv = mv; }   // the Mire's moves (mireMoves.js movesWire)
   if (h.mode === 'purge') {
     out.hl = hiveCount(h);
     const u = h.heart ? game.units.get(h.heart) : null;

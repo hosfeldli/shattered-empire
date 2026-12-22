@@ -12,6 +12,7 @@ import { aiOrders, allyClaim, bridgeToward, canReach, cutOff, enemyGrid, moveGro
 import { aiEmergencyWorks, aiWorks } from './actionAIWorks.js';
 import { blightFront, laneHold } from './horde.js';
 import { blightDefend, fortifyGate, fortifyLanes } from './actionAIBlight.js';   // blightally (2026-12-22): sectors, layered lines, fall-back, lane works   // Blight lane maps: where to hold for the coming wave (2026-12-13, blight maps)
+import { mireMoveReact } from './actionAIMireMoves.js';   // miremoves (2026-12-22): the counters to the Mire's moves   // Blight lane maps: where to hold for the coming wave (2026-12-13, blight maps)
 import { aiTactics, battleForce } from './actionAITactics.js';   // round 3 (2026-12-13): flanks, support for pinned squads, pull-backs
 import { ADAPT, adaptStep, opening as adaptiveOpening, probeIds, pushAllowed, pushSize, runProbe, styleOf } from './actionAIAdaptive.js';   // R9/R20/R10 (2026-12-18)
 import { digConsolidation } from './actionAIWorks.js';
@@ -979,6 +980,7 @@ function plan(game, civ) {
   tacticalSupport(game, civ, owned, enemy);
   airWing(game, civ, p, owned, enemy, bases, home);   // R55: fighters, helicopters, bombers, drones and recon by role
   const blightHold = !!game.horde && blightStep(game, civ, owned, enemy, home, p);
+  if (game.horde) mireMoveReact(game, civ, owned);   // the Mire's tells: shells on the pile and the bulge, a reserve to the flank
   const adapt = adaptStep(game, civ, p, owned, armyFloor(game));   // R9/R20: the rubber band and the beats
   evacuateWounded(game, civ, owned, home, p);
   managePickets(game, civ, p, owned, enemy);

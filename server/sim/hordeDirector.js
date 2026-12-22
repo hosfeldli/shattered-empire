@@ -169,6 +169,22 @@ export function directorSize(game, h, curve, wave, minutes, diff, finale = false
   return n;
 }
 
+/**
+ * The Mire's moves (miremoves, 2026-12-22; mireMoves.js, DESIGN.md §10): how many a wave plays, on the tension curve.
+ * MOVE_BEATS by wave % 5 (0 the surge ... 1 the breather wave after it): none on the breather, one on each build-up wave,
+ * two on the surge; one more every 15 waves (not on the breather), one more on the finale; x the tier (MOVE_TIER), the
+ * fraction kept when `frac` (a hash in [0, 1)) falls under it. None before wave 3 (the first waves teach the basics).
+ */
+export const MOVE_BEATS = [2, 0, 1, 1, 1];
+export const MOVE_TIER = { recruit: .55, veteran: 1, nightmare: 1.2, apocalypse: 1.5 };
+export function movesFor(wave, diffKey, finale = false, frac = 0) {
+  if (wave < 3) return 0;
+  const beat = MOVE_BEATS[wave % 5];
+  if (!beat && !finale) return 0;
+  const n = (beat + Math.floor(wave / 15) + (finale ? 1 : 0)) * (MOVE_TIER[diffKey] ?? 1);
+  return Math.floor(n) + (frac < n - Math.floor(n) ? 1 : 0);
+}
+
 /** The kill bounty's multiplier for a wave the director grew past the curve (the bounty per wave grows as its root). */
 export const bountyScale = (curve, n) => (n > curve ? r3(Math.sqrt(curve / n)) : 1);
 
