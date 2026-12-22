@@ -17,7 +17,6 @@
     {
      "type": "bullets",
      "items": [
-      "Make the Worm's death final: one death, a collapse and a spill, then gone",
       "Fixed the Worm exploding over and over after it died. A worm that burnt to death as it landed kept striking the ground, damaging your units and buildings, and counting as killed again, every moment for the rest of the wave.",
       "The Worm now dies once and reads like it: its body collapses into the tar where it fell and the mass that formed it bursts apart in a spray of creatures, then it is gone.",
       "A Worm shot down in the air now counts as a boss kill in your score and match stats, and a strategic missile on its mound now hurts it like a shell does."
