@@ -39,7 +39,11 @@
       "The Blight's supply drop between waves is now shared in full among the surviving players, so losing a teammate no longer loses most of their share.",
       "New: breather rewards. After each Blight wave choose one of three (reinforcements, an armoured group, a turret section, a weapon upgrade, an artillery barrage or a supply cache), with 1 / 2 / 3 or a click. Rewards grow with the wave.",
       "An artillery barrage reward fires its salvos at the largest Mire mass near your line once the next wave arrives.",
-      "If you don't choose a breather reward before the next wave, one is chosen for you."
+      "If you don't choose a breather reward before the next wave, one is chosen for you.",
+      "Coastlines are now drawn as natural curves with sandy beaches, a wet band at the waterline and a shallow shelf, instead of following the hex grid. Units, roads and buildings sit exactly as before.",
+      "New water: it darkens with depth so shallows and deep water read at a glance, with foam at the shore, moving waves, sky reflections and sun glitter. Rivers visibly flow downstream.",
+      "Ground textures blend naturally: sand, marsh, tundra and snow patches have soft, frayed edges instead of hexagons, and steep slopes show rock that no longer stretches.",
+      "Trees, shrubs and boulders no longer grow in the shallows or on the beach."
      ]
     }
    ]
