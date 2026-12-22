@@ -115,8 +115,9 @@ test('a worm cleared by hand (wormClear) leaves nothing behind', () => {
   const { g, h, w } = bossWave();
   const wt = watcher(w.id);
   until(g, wt, () => w.ph === 1 && w.uid);
+  const n = wt.log.length;   // wormtarget: the rise and the mark of its rear come before the arc
   wormClear(g, h);
   run(g, wt, 200);
-  assert.ok(!wt.log.slice(wt.log.indexOf('rise') + 1).length, 'no event after the clear');
+  assert.equal(wt.log.length, n, 'no event after the clear');
   assert.ok(![...g.units.values()].some((u) => u.type === WORM_TYPE));
 });

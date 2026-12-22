@@ -12,6 +12,9 @@
 //   under    it churns on under the ground as a mound toward the target, drinking the field it passes under (it grows
 //            back); no gun can reach it there, but a shell on the mound hurts it double. Burning ground forces it up.
 //   erupt    it bursts out (everything round the hole is hurt, a ring of tar spills) and leaps again: the next arc.
+//   rear     (wormtarget, 2026-12-22) before every leap it rears up where it stands for a few seconds, a target for every
+//            gun, and marks the spot it will land on ('mark'); it aims for the line, not the headquarters, until wave 15,
+//            and its wounds persist (it drinks back only the tar it splashed).
 //   swat     (2026-12-19, the Mire's anti-air) an aircraft its leaping body passes through or near, or one flying low over
 //            the impact or the eruption, is struck out of the air for heavy damage, once a leap (WORM.swat).
 //
@@ -25,7 +28,7 @@
 
 import { DT } from './constants.js';
 import { disk } from './hex.js';
-import { ACTION_UNITS } from './actionDefinitions.js';
+import { ACTION_BUILDINGS, ACTION_UNITS } from './actionDefinitions.js';
 import { dxBetween, tileAt, wrapX } from './actionNavigation.js';
 import { emit } from './combat.js';
 import { isMire, mirePour } from './mire.js';
@@ -65,9 +68,32 @@ export const WORM = {
   // wormdeath (2026-12-22): the share of its full mass the client draws bursting out of it as it dies (the 'die' event's
   // d; drawn only: the mass was the health it lost, so none goes back into the field)
   deathSpill: .15,
+  // wormtarget (2026-12-22, the AI ally's headquarters fell to the first Worm on wave 5-6: it leapt the lines, landed on
+  // the headquarters and drank its health back under the ground between blows). A boss to fight, not a headquarters sniper:
+  //   hqWave   before this wave it never aims at a headquarters ('town'), lands at least hqClear from one, and its blows
+  //            reach one at hqWard (the first two Worms, waves 5 and 10, fight the lines); from it the base is fair game
+  //   cost     how it picks its next leap (distance + this, lowest first): field works and ground units on the line
+  //            first; other structures 'deep' further (early / late), a headquarters 'hq' (late only)
+  //   wound    damage from weapons, fire and shells persists: drinking under the ground refills only the mass it splashed
+  //            and spilled, up to (full health - its wounds); each burrow mends 'mend' of its wounds
+  //   rear     the telegraph: before every leap it rears up where it stands (a target, in reach of the guns) for these
+  //            seconds (early wave .. from rearLate on), and the 'mark' event names the spot it will land on
+  hqWave: 15,
+  hqClear: 2.6,
+  hqWard: .35,
+  cost: { works: 0, unit: -1, deep: [6, 1], hq: 2 },
+  mend: .15,
+  rear: [3.2, 1.6],
+  rearLate: 20,
 };
 
-const PH = { gather: 0, arc: 1, under: 2 };
+/** wormtarget: whether the Worm of this wave may strike headquarters (the gate opens on WORM.hqWave). */
+export const wormHunts = (wave) => (wave || 0) >= WORM.hqWave;
+/** wormtarget: how long it rears up before each leap on this wave (the punish window). */
+export const wormRear = (wave) => WORM.rear[0] + (WORM.rear[1] - WORM.rear[0]) * Math.min(1, Math.max(0, ((wave || 0) - 5) / Math.max(1, WORM.rearLate - 5)));
+
+// rear (wormtarget): it stands reared up before a leap; the wire sends it as 0 (the client's rearing coil of the gather)
+const PH = { gather: 0, arc: 1, under: 2, rear: 3 };
 const r2 = (n) => Math.round(n * 100) / 100;
 const r3 = (n) => Math.round(n * 1000) / 1000;
 const NEAR = [];
@@ -135,6 +161,7 @@ function stepOne(game, h, w, time) {
   if (w.uid) {
     const u = game.units.get(w.uid);
     if (!u || u.hp <= 0) { if (u && game.units.get(u.id) === u) game.units.delete(u.id); died(game, h, w, u); return false; }
+    if (u.hp < w.hp) w.wd = r2(Math.min(w.maxHp, (w.wd || 0) + w.hp - u.hp));   // wormtarget: what the guns took stays taken
     w.hp = u.hp;
   }
   if (w.maxHp > 0) w.mass = r2(Math.max(0, w.hp / w.maxHp * w.max));
@@ -155,6 +182,11 @@ function stepOne(game, h, w, time) {
     }
     return true;
   }
+  if (w.ph === PH.rear) {
+    // reared up where it stands (a target in reach of the guns) until it leaps for the spot it marked
+    if (time >= w.t1) jump(game, h, w, time, w.x0, w.z0, { x: w.x1, z: w.z1 });
+    return !w.dead;
+  }
   if (w.ph === PH.arc) {
     const u = game.units.get(w.uid);
     if (u) place(u, w, time);
@@ -170,9 +202,11 @@ function stepOne(game, h, w, time) {
     if (w.dead) return false;
     w.x1 = r3(x); w.z1 = r3(z); w.t1 = time;
   }
-  if (t >= 0 && w.mass < w.max - .5 && game.tickN % 5 === 0) {
-    const got = drain(m, t, 1, Math.min(w.max - w.mass, WORM.drink * DT * 5));
-    if (got > 0) { w.mass = r2(w.mass + got); w.hp = r2(Math.min(w.maxHp, w.mass / w.max * w.maxHp)); }
+  // it drinks back what it splashed and spilled, never its wounds (wormtarget)
+  const cap = w.maxHp > 0 ? Math.max(0, w.maxHp - (w.wd || 0)) / w.maxHp * w.max : w.max;
+  if (t >= 0 && w.mass < cap - .5 && game.tickN % 5 === 0) {
+    const got = drain(m, t, 1, Math.min(cap - w.mass, WORM.drink * DT * 5));
+    if (got > 0) { w.mass = r2(w.mass + got); w.hp = r2(Math.min(w.maxHp - (w.wd || 0), w.mass / w.max * w.maxHp)); }
   }
   if (time >= w.t1) erupt(game, h, w, time);
   return !w.dead;
@@ -192,21 +226,43 @@ function drain(m, c, r, amt) {
   return took;
 }
 
-/** The nearest live player structure (else unit) to (x, z) of the worm's team's foes; null when none. */
+/**
+ * The next thing it leaps for (wormtarget, 2026-12-22): the cheapest of its foes' live structures and ground units by
+ * distance + WORM.cost: field works and the army on the line first, other structures further, and a headquarters only
+ * from WORM.hqWave (before, one only when nothing else of theirs stands). Null when none. Was: the nearest structure,
+ * which took the first Worm straight over the line to the AI ally's headquarters.
+ */
 function targetOf(game, h, w, x, z) {
-  let best = null, bd = Infinity;
+  const C = WORM.cost, hunts = wormHunts(w.wave);
+  let best = null, bd = Infinity, hq = null, hd = Infinity;
   for (const b of game.buildings.values()) {
     if (b.hp <= 0 || b.tile < 0 || !isFoe(game, h, w, b.owner)) continue;
     const d = Math.hypot(dxBetween(x, b.x), b.z - z);
-    if (d < bd) { bd = d; best = b; }
+    if (b.type === 'town' && !hunts) { if (d < hd) { hd = d; hq = b; } continue; }
+    const c = d + (b.type === 'town' ? C.hq : ACTION_BUILDINGS[b.type]?.field ? C.works : C.deep[hunts ? 1 : 0]);
+    if (c < bd) { bd = c; best = b; }
   }
-  if (best) return best;
   for (const u of game.units.values()) {
-    if (u.hp <= 0 || u.inside || u.tile < 0 || !isFoe(game, h, w, u.owner)) continue;
-    const d = Math.hypot(dxBetween(x, u.x), u.z - z);
-    if (d < bd) { bd = d; best = u; }
+    if (u.hp <= 0 || u.inside || u.tile < 0 || (u.altitude || 0) > .05 || !isFoe(game, h, w, u.owner)) continue;
+    const c = Math.hypot(dxBetween(x, u.x), u.z - z) + C.unit;
+    if (c < bd) { bd = c; best = u; }
   }
-  return best;
+  return best || hq;
+}
+
+/** Before WORM.hqWave a landing or an eruption keeps WORM.hqClear from every foe headquarters (pushed straight out). */
+function clearOfHq(game, h, w, p) {
+  if (wormHunts(w.wave)) return p;
+  for (const b of game.buildings.values()) {
+    if (b.type !== 'town' || b.hp <= 0 || !isFoe(game, h, w, b.owner)) continue;
+    const dx = dxBetween(b.x, p.x), dz = p.z - b.z, d = Math.hypot(dx, dz);
+    if (d >= WORM.hqClear) continue;
+    const k = d > .01 ? WORM.hqClear / d : 0;
+    const q = k ? { x: r3(wrapX(b.x + dx * k)), z: r3(b.z + dz * k) } : { x: r3(wrapX(b.x + WORM.hqClear)), z: r3(b.z) };
+    const t = tileAt(q.x, q.z);
+    if (t >= 0 && !h.m.BLOCK[t]) { p.x = q.x; p.z = q.z; }
+  }
+  return p;
 }
 function isFoe(game, h, w, o) {
   const c = game.civs[o];
@@ -224,6 +280,8 @@ function toward(game, h, x, z, tgt, len) {
   }
   return { x: r3(px), z: r3(pz) };
 }
+/** toward(), kept clear of a headquarters while the gate is shut (wormtarget). */
+const aim = (game, h, w, x, z, tgt, len) => clearOfHq(game, h, w, toward(game, h, x, z, tgt, len));
 
 /** It rears up out of the field: the unit appears and the first arc begins. */
 function rise(game, h, w, time) {
@@ -238,10 +296,25 @@ function rise(game, h, w, time) {
   leap(game, h, w, time, w.x0, w.z0);
 }
 
-/** A leap from (x, z) toward the nearest target. */
+/**
+ * The next leap from (x, z): it picks its target and rears up there first (wormtarget: the telegraph and the window in
+ * which the guns reach it), marking the spot it will land on ('mark': a the tile it stands on; b, bx, bz the spot;
+ * d tenths of a second until it leaps; r the blow's reach).
+ */
 function leap(game, h, w, time, x, z) {
   const tgt = targetOf(game, h, w, x, z) || { x, z };
-  const p = toward(game, h, x, z, tgt, WORM.leap);
+  const p = aim(game, h, w, x, z, tgt, WORM.leap);
+  const rear = wormRear(w.wave);
+  w.ph = PH.rear; w.t0 = r2(time); w.t1 = r2(time + rear);
+  w.x0 = r3(x); w.z0 = r3(z); w.x1 = p.x; w.z1 = p.z; w.apex = 0;
+  const u = ensureUnit(game, h, w);
+  if (u) { u.x = w.x0; u.z = w.z0; const t = tileAt(x, z); if (t >= 0) u.tile = t; }
+  const t = tileAt(p.x, p.z);
+  emit(game, { k: 'horde', o: 'worm', a: tileAt(x, z), b: t, s: w.id, bx: p.x, bz: p.z, d: Math.round(rear * 10), r: WORM.impact.r, ty: 'mark' });
+}
+
+/** The leap itself, from (x, z) to the marked spot p. */
+function jump(game, h, w, time, x, z, p) {
   const d = Math.hypot(dxBetween(x, p.x), p.z - z);
   w.ph = PH.arc; w.t0 = r2(time); w.t1 = r2(time + WORM.arcTime[0] + (WORM.arcTime[1] - WORM.arcTime[0]) * Math.min(1, d / WORM.leap));
   w.x0 = r3(x); w.z0 = r3(z); w.x1 = p.x; w.z1 = p.z;
@@ -285,7 +358,8 @@ function impact(game, h, w, time) {
   if (u) { u.hp = w.hp; game.units.delete(u.id); }
   w.uid = 0;
   const tgt = targetOf(game, h, w, x, z) || { x, z };
-  const p = toward(game, h, x, z, tgt, WORM.burrowMax);
+  const p = aim(game, h, w, x, z, tgt, WORM.burrowMax);
+  if (w.wd) w.wd = r2(w.wd * (1 - WORM.mend));   // a burrow mends a little of its wounds (wormtarget)
   const d = Math.hypot(dxBetween(x, p.x), p.z - z);
   w.ph = PH.under; w.t0 = r2(time); w.t1 = r2(time + Math.max(WORM.burrowMin, d / WORM.burrow));
   w.x0 = r3(x); w.z0 = r3(z); w.x1 = p.x; w.z1 = p.z; w.apex = 0;
@@ -321,7 +395,8 @@ function strike(game, h, w, x, z, b) {
     if (d > b.r) continue;
     const fall = 1 - .6 * Math.max(0, d) / b.r;
     if (air) { if (!w.sw?.includes(v.id)) swat(game, h, w, v, WORM.swat.dmg * dmg * fall); continue; }
-    WOUND(game, h, src, v, (v.isUnit ? b.unit : b.building) * dmg * fall);
+    const ward = !v.isUnit && v.type === 'town' && !wormHunts(w.wave) ? WORM.hqWard : 1;   // wormtarget: the early gate
+    WOUND(game, h, src, v, (v.isUnit ? b.unit : b.building * ward) * dmg * fall);
   }
 }
 
@@ -364,6 +439,7 @@ function swat(game, h, w, v, amt) {
 /** Damage to the worm while no unit stands for it (the mound, fire): its health, its death. */
 function hurt(game, h, w, amt, owner) {
   if (w.dead) return;
+  w.wd = r2(Math.min(w.maxHp, (w.wd || 0) + Math.min(w.hp, amt)));   // wormtarget: fire and shells wound it for good
   w.hp = r2(Math.max(0, w.hp - amt));
   const u = w.uid ? game.units.get(w.uid) : null;
   if (u) u.hp = w.hp;
@@ -383,7 +459,7 @@ function hurt(game, h, w, amt, owner) {
 function died(game, h, w, u) {
   if (w.dead) return;
   w.dead = 1;
-  const x = u ? u.x : w.ph === PH.under ? underX(w, game.time) : w.x1, z = u ? u.z : w.ph === PH.under ? underZ(w, game.time) : w.z1;
+  const x = u ? u.x : w.ph === PH.under ? underX(w, game.time) : w.ph === PH.rear ? w.x0 : w.x1, z = u ? u.z : w.ph === PH.under ? underZ(w, game.time) : w.ph === PH.rear ? w.z0 : w.z1;
   const t = tileAt(x, z);
   w.hp = 0;
   emit(game, { k: 'horde', o: 'worm', a: t, b: t, s: w.id, bx: r3(x), bz: r3(z), d: Math.round(w.max * WORM.deathSpill), r: WORM.impact.r, ty: 'die' });
@@ -425,7 +501,8 @@ export function wormWire(game, h) {
   const time = game.time, out = [];
   for (const w of h.worms) {
     if (w.ph === PH.gather && time < w.t0) continue;
-    out.push([w.id, w.ph, r2(Math.max(0, time - w.t0)), r2(Math.max(.1, w.t1 - w.t0)), w.x0, w.z0, w.x1, w.z1, w.apex,
+    // rear (wormtarget) goes out as 0: the client draws it as the coil rearing up at x0, z0 (x1, z1: the marked spot)
+    out.push([w.id, w.ph === PH.rear ? PH.gather : w.ph, r2(Math.max(0, time - w.t0)), r2(Math.max(.1, w.t1 - w.t0)), w.x0, w.z0, w.x1, w.z1, w.apex,
       Math.round(Math.min(1, w.mass / w.max) * 100), w.maxHp > 0 ? Math.round(w.hp / w.maxHp * 100) : 100]);
   }
   return out.length ? out : undefined;
