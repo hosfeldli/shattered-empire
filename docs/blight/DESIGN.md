@@ -178,21 +178,27 @@ were sized by the wave number alone, so a defence that outgrew the curve stayed 
 plain curve):
 - **Strength.** At each wave start: the defenders' army at health (cost × health share), their field works at health,
   their other structures × .3, and two minutes of their income (a three-minute average, sampled every 10 s).
-- **Size.** `creatures = c × strength × phase`, held between the wave curve's floor (× .55, × the time pressure) and
-  its ceiling (× 4, opening up over the first waves; at most 150,000). `c` is learned.
-- **Target pressure.** Each wave aims to destroy a share of the defenders' value: 2 % + 0.32 % a wave + 0.07 % a minute
-  (at most 22 %) × the tier's `press` (.6 / 1 / 1.3 / 1.6), × phase^1.5.
+- **Size.** `creatures = c × strength × phase`, held between the wave curve's floor (× .3 at wave 1 closing to × .55 by
+  wave 12, × the time pressure) and its ceiling (× 1 at wave 1 opening by .12 a wave to × 4; at most 150,000). `c` is
+  learned.
+- **Target pressure.** Each wave aims to destroy a share of the defenders' value: 2 % + 0.25 % a wave + 0.05 % a minute
+  (at most 20 %) × the tier's `press` (.6 / 1 / 1.3 / 1.6), × phase^1.5.
 - **Learning.** The director measures what each cycle (wave start to the next wave start) cost the defence: the value of
   every unit and structure the Mire, the Worm or a Spire destroyed, plus half the value of damage that did not kill
-  (`hordeCreatures.wound`). `c` becomes the coefficient the wave really fielded × (target / measured)^.4, at most ×1.22
-  and at least ×.8 a wave. A defence that loses nothing meets waves ~22 % bigger each time until it does.
-- **Tension curve.** Over each five waves: the breather wave after a surge (× .62), two build-up waves (× .85, × 1),
-  a heavier one (× 1.15) and the surge with the Worm (× 1.6); the swing grows in over the first 15 waves. The floor
-  takes the phase only downward, so a weak defence is not hit by a surge it cannot meet.
+  (`hordeCreatures.wound`). `c` becomes the coefficient the wave really fielded × (target / measured)^.4, at most ×1.15
+  and at least ×.8 a wave. A defence that loses nothing meets waves ~15 % bigger each time until it does: a strong
+  defence buys several waves of margin before the director catches up with it.
+- **Tension curve.** Over each five waves: the breather wave after a surge (× .65), two build-up waves (× .85, × 1),
+  a heavier one (× 1.12) and the surge with the Worm (× 1.35); the swing grows in over the first 15 waves. The floor
+  takes the phase only downward, so a weak defence is not hit by a surge it cannot meet. The Tide and the relief wave
+  add × 1.35 on top of the surge.
 - **Time pressure.** The target rises with the minutes as well as the wave, and the floor grows 1.2 % a minute from
   minute 8: strong play buys time, not safety.
-- **Hard tiers ease in.** In the co-op modes Nightmare's and Apocalypse's wave budget grows from × 1 at wave 1 to the
-  tier's full × 1.4 / × 1.9 at wave 15 (both were overrun on wave 5-6 before a defence could stand).
+- **Hard tiers ease in.** In the co-op modes Nightmare's and Apocalypse's wave budget, creature health and damage grow
+  from × 1 at wave 1 to the tier's full values at wave 15 (AI defenders on both were overrun on wave 5-6, before a
+  defence could stand; the breathers, prep and payouts keep their tier values from the start).
+- **Pace.** Co-op waves run to a limit of 70 s + 2 s a wave (was 80 + 2.5: the run to the relief wave takes about an
+  hour; stragglers join the next wave as before).
 - **Bounty.** A wave the director grows past the curve pays its kill bounty at √(curve / size) per creature, so the
   bounty of a wave grows only as the root of its size (bigger waves must not pay for themselves).
 - **Readable.** Between waves the wire carries `nx`, the next wave's size as the director would set it now; the HUD shows
@@ -209,7 +215,7 @@ upgrades. A limit rather than upkeep: it is readable (the HUD's unit counter and
 at Tier III"), production already waits on it, and it bounds the server's work at 8 players.
 
 **The finish line** (`BLIGHT_MODES.survival`): Survival's last wave, the relief wave, is **the last stand**: every lane,
-the director's finale (× 1.7 on the surge), the curve × 1.3 and one more Worm. It has a timer: hold for 3 minutes (or
+the director's finale (× 1.35 on the surge), the curve × 1.3 and one more Worm. It has a timer: hold for 3 minutes (or
 wipe it out) and the relief column arrives: the run is won (+5,000 × the tier's score multiplier, the end screen).
 Holdout stays distinct: a shorter count (12 / 15 / 20 / 25), and The Tide has no timer: it must be cleared. **Endless**
 (`blightMode: 'endless'`, a fifth mode in the setup) banks the relief as a won run and goes on; when it finally falls the

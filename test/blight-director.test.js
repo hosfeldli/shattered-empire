@@ -20,6 +20,8 @@ const { parseRules } = await import('../server/sim/matchRules.js');
 const create = (extra = {}) => new ActionGame({ id: 'director', seed: 11, style: 'pangaea', objective: 'horde', slots: [{ human: true }], hordePrep: 9999, ...extra });
 const run = (g, ticks, each) => { for (let i = 0; i < ticks && !g.over; i++) { g.tick(); g.outbox.length = 0; if (each?.(i) === false) break; } };
 const diff = H.difficultyOf('veteran');
+// the wave stays in the ground (its groups never come due): the squad survives it untouched, the wave runs to its limit
+const hold = (g) => () => { for (const gr of g.horde.groups) gr.at = g.time + 999; };
 
 test('director: strength counts the army, works and structures at health, and the income', () => {
   const g = create(), h = g.horde;
@@ -133,7 +135,7 @@ test('Survival: the relief wave per tier; holding it to its end wins the run', (
   const msg = g.snapshots(0, true).find(([id]) => id === 0)[1];
   assert.ok(msg.horde.rl > 0 && msg.horde.rl <= H.BLIGHT_MODES.survival.reliefSeconds);
   const score = h.stats.score;
-  run(g, H.BLIGHT_MODES.survival.reliefSeconds * 10 + 20);
+  run(g, H.BLIGHT_MODES.survival.reliefSeconds * 10 + 20, hold(g));
   assert.equal(g.over, true);
   assert.equal(g.winner.horde.won, true);
   assert.match(g.winner.how, /relief column/);
@@ -147,7 +149,7 @@ test('Endless: the relief wave is banked as a win and the waves go on; falling l
   h.wave = h.final - 1; h.phaseEnd = g.time + .1;
   const fin = h.final;
   run(g, 3);
-  run(g, H.BLIGHT_MODES.survival.reliefSeconds * 10 + 20);
+  run(g, H.BLIGHT_MODES.survival.reliefSeconds * 10 + 20, hold(g));
   assert.equal(g.over, false, 'the run goes on');
   assert.equal(h.relieved, fin);
   assert.equal(h.final, 0);
