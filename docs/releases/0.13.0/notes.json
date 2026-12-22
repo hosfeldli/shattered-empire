@@ -19,7 +19,14 @@
      "items": [
       "Fixed the Worm exploding over and over after it died. A worm that burnt to death as it landed kept striking the ground, damaging your units and buildings, and counting as killed again, every moment for the rest of the wave.",
       "The Worm now dies once and reads like it: its body collapses into the tar where it fell and the mass that formed it bursts apart in a spray of creatures, then it is gone.",
-      "A Worm shot down in the air now counts as a boss kill in your score and match stats, and a strategic missile on its mound now hurts it like a shell does."
+      "A Worm shot down in the air now counts as a boss kill in your score and match stats, and a strategic missile on its mound now hurts it like a shell does.",
+      "Blight waves are now directed: each wave is sized from your army, defences, buildings and income, aiming at a rising share of your strength, with build-ups, surges and breathers. Out-building the Mire no longer makes it harmless.",
+      "Blight Survival has a finish line: hold until the relief column arrives (wave 20 Recruit, 30 Veteran, 35 Nightmare, 40 Apocalypse) and survive the three-minute last stand to win.",
+      "New Blight mode: Endless. The relief wave is banked as a win and the Mire keeps coming for as long as you can hold.",
+      "Blight modes now have an army limit: 160 / 260 / 360 supply by era on Veteran (more on Recruit, less on harder tiers and in larger co-op games). Defences need no capacity, so hold with works and upgrades.",
+      "Between Blight waves the HUD shows the size of the next wave, and in Survival it counts down to the last stand and the relief.",
+      "Nightmare and Apocalypse ease in their extra health, damage and wave size over the first 15 waves, and directed waves come faster, so a Survival run to relief takes about an hour.",
+      "Bounty from enlarged Blight waves grows more slowly than the wave itself, so huge waves no longer pay out a runaway economy."
      ]
     }
    ]
