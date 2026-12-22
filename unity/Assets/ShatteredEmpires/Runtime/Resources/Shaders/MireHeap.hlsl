@@ -138,11 +138,89 @@ float MireBank(float2 ob, float fade, float dens, float fusedSmooth, float heap)
     return hgt * k * k * (3 - 2 * k) * fade * fusedSmooth * (1 - sink) - max(0, heap - .3) * sink;
 }
 
+// ------------------------------------------------------------------ the Mire's moves (miremoves, 2026-12-22)
+// The tells and the moves on the heap (server mireMoves.js; MireMoves.cs sets these per frame, MireHeap.cs MireMoveSet
+// is the CPU twin: keep in step). Per move i: _MireMoveA = (source x, z, target x, z) in map units; _MireMoveB = (kind 0
+// flank / 1 breach / 2 lunge / 3 volley, phase 0 tell / 1 acting / 2 after, progress through the phase 0..1, a breach
+// pile's height toward its crest 0..1). Metres of lift; boost = how fused the move makes bare ground (the lunge's arm).
+float4 _MireMoveA[4], _MireMoveB[4];
+float _MireMoveN;
+
+float MireDx(float a, float b) { float d = b - a; if (_MireGrid.w > .5) d -= _MireGrid.z * round(d / _MireGrid.z); return d; }
+
+float MireMoveOne(float4 A, float4 B, float2 m, float t, inout float boost)
+{
+    float kind = B.x, ph = B.y, k = saturate(B.z), prog = saturate(B.w);
+    float2 p = float2(MireDx(A.x, m.x), m.y - A.y);
+    float2 st = float2(MireDx(A.x, A.z), A.w - A.y);
+    float L = max(length(st), 1e-3);
+    float2 d = st / L;
+    if (kind < .5)
+    {
+        // flank: ripples running toward the weak side and the whole mass leaning that way (the tell), held while it swings
+        float f = exp(-dot(p, p) / 90.0);
+        float a = ph < .5 ? smoothstep(0, 1, k) : 1 - .55 * k;
+        float along = dot(p, d);
+        float wave = sin(along * 2.4 - t * 7.5) * .5 + .5;
+        return a * f * (1.8 * wave + 1.5 * clamp(along / 6, -1, 1));
+    }
+    if (kind < 1.5)
+    {
+        float r = length(p);
+        if (ph < 1.5)
+        {
+            // breach: a mound that rises toward its crest and writhes
+            float g = exp(-r * r / 3.2);
+            float writhe = .65 + .35 * sin(atan2(p.y, p.x) * 3 + t * 5.5 + r * 2);
+            float grow = ph < .5 ? k * .5 : .5 + .5 * prog;
+            return g * (2 + 6 * grow) * writhe;
+        }
+        // crested: a surge rolls out over the line toward where it lands
+        float s = dot(p, d), w = p.x * d.y - p.y * d.x;
+        return 3.5 * exp(-(s - k * (L + 2)) * (s - k * (L + 2)) / 1.5) * exp(-w * w / 4) * (1 - k);
+    }
+    if (kind < 2.5)
+    {
+        float s = clamp(dot(p, d), 0, L);
+        float2 e = p - d * s;
+        float w2 = dot(e, e);
+        if (ph < .5)
+        {
+            // lunge tell: the slick bulges and stretches toward the target
+            float reach = L * .45 * smoothstep(0, 1, k);
+            float sr = clamp(dot(p, d), 0, reach);
+            float2 q = p - d * sr;
+            return exp(-dot(q, q) / .5) * (1.5 + 3 * k) * (.85 + .15 * sin(t * 14));
+        }
+        // the arm: shoots out to the target in the first half second, its tip a knot of bodies, then sinks into the pool
+        float head = saturate(k * 2.2) * L;
+        float arm = step(s, head) * exp(-w2 / .08);
+        boost = max(boost, arm * (1 - saturate(k * 1.6 - .6)));
+        float dh = s - head;
+        return arm * 1.2 + exp(-(dh * dh + w2) / .35) * 3.5 * (1 - k);
+    }
+    // volley: the pile coils (a tightening twist), then slumps as the globs fly
+    float r = length(p);
+    float g = exp(-r * r / 1.4);
+    if (ph < .5) return g * k * (2.5 + 1.8 * sin(atan2(p.y, p.x) * 3 + t * 9));
+    return -2 * g * (1 - k);
+}
+
+float MireMoveLift(float2 m, float t, inout float boost)
+{
+    float lift = 0;
+    int n = (int)_MireMoveN;
+    [loop] for (int i = 0; i < 4; i++) { if (i >= n) break; lift += MireMoveOne(_MireMoveA[i], _MireMoveB[i], m, t, boost); }
+    return lift;
+}
+
 // the heap's height above the ground at a map position (world units) and how fused it is
 float MireHeight(float2 m, float t, out float fused, out float3 f)
 {
     f = MireField(m);
-    fused = MireFused(f, m, t);
+    float boost = 0, lift = 0;
+    [branch] if (_MireMoveN > .5) lift = MireMoveLift(m, t, boost);
+    fused = max(MireFused(f, m, t), boost);
     float H = MireHeapShape(f.y, MireLump(m, t));
     float dens = saturate(f.x / max(1, _MireParams.w * 2));
     // the mass churns: quicker and deeper where it is thick (bodies shoving over each other)
@@ -158,6 +236,8 @@ float MireHeight(float2 m, float t, out float fused, out float3 f)
         float2 ob = MireObstSample(m, ofade);
         heap += MireBank(ob, ofade, dens, smooth, heap);
     }
+    // the Mire's moves: the tells and the moves on the slick (never under a thin skin)
+    if (lift != 0) heap = max(heap + lift * smoothstep(0, .35, fused), .2 * fused);
     return heap * MIRE_M;
 }
 

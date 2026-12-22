@@ -15,6 +15,8 @@ import { KIT } from './baseMenuDefs.js';
 import { lineMods, setMods } from './actionUnitUpgrades.js';
 import { mirePour, mireState, mireTotal } from './mire.js';
 import { wormMass, wormPlan } from './mireWorm.js';
+import { constructDefense } from './actionBases.js';
+import { movesForce, movesState } from './mireMoves.js';
 import { offerRewards } from './hordeRewards.js';
 
 export function stageFeedback(game) {
@@ -295,6 +297,103 @@ export function stageMire(game) {
     reply: { t: 'ack', scenario: {
       name: 'fbmire', arena: tileAt(at(8).x, at(8).z), A: [], B: [],
       fb: { home: { id: home.id, x: home.x, z: home.z }, dir, tide, worm: wormP, spire: spireP, edge: at(5.5), line: line.map((u) => u.id), helis: helis.map((u) => u.id) },
+    } },
+  };
+}
+
+// ------------------------------------------------------------------ 'fbmoves' (miremoves lane, 2026-12-22)
+// The Mire's moves (mireMoves.js) for the captures: a horde sandbox (objective 'horde') with a short defended line of
+// bunkers and wire 5.5 out across the tide's road (troops kept alive behind it), nothing on the left flank (the weak side a
+// flank surge swings to), a self-propelled gun standing alone and unscreened 4.5 out on the right (a tendril's prize), a
+// depot 3 behind the line (a tar volley's target) and a tide of 5,000 12 out, topped up to about 7,000 (a mid-game wave's
+// mass: more buries the whole base and the tells with it). A dev task forces the moves in turn,
+// each until it starts (flank, lunge, breach, volley, then again), heals the line and keeps the gun in place, so every tell
+// and every move plays out with the ordinary code. The reply's `fb` map gives the client the points.
+/**
+ * Puts a dev task in the scheduler before the horde step. A live sandbox can be staged before its first tick, when the
+ * scheduler does not exist yet: then the task goes in on the next tick (the game's own tick, wrapped once).
+ */
+function addDevTask(game, task) {
+  const put = () => {
+    const tasks = game.sched.tasks;
+    if (tasks.some((x) => x.name === task.name)) return;
+    const i = tasks.findIndex((x) => x.name === 'horde');
+    tasks.splice(i < 0 ? tasks.length : i, 0, task);
+  };
+  if (game.sched?.tasks) { put(); return; }
+  const tick = game.tick;
+  game.tick = function (...a) {
+    if (this.sched?.tasks) { delete this.tick; put(); }
+    return tick.apply(this, a);
+  };
+}
+
+export function stageMoves(game) {
+  const me = game.civs[0], h = game.horde;
+  if (!h) return { error: 'fbmoves needs a horde sandbox (-objective horde).' };
+  for (const [id, u] of [...game.units]) if (!game.civs[u.owner]?.horde) game.units.delete(id);
+  game.movers.clear(); game.projectiles.clear();
+  me.age = Math.max(me.age, 3);
+  me.res = { materials: 20000, energy: 8000 };
+  const home = game.sites.find((s) => s.owner === me.id && s.hq);
+  if (!home) return { error: 'No base to stage on.' };
+  const w = game.world;
+  const dry = (p) => { const t = tileAt(p.x, p.z); return t >= 0 && !isWater(w.terr[t]) && !w.river[t] && !w.lake?.[t]; };
+  const mid = centerOf(N >> 1);
+  let dir = null;
+  const a0 = Math.atan2(mid.z - home.z, dxBetween(home.x, mid.x));
+  for (let k = 0; k < 16 && !dir; k++) {
+    const a = a0 + (k >> 1) * .35 * (k & 1 ? -1 : 1), d = { x: Math.cos(a), z: Math.sin(a) };
+    if ([4, 6, 8, 10, 12, 13].every((r) => dry({ x: wrapX(home.x + d.x * r), z: home.z + d.z * r }))) dir = d;
+  }
+  dir ??= { x: Math.cos(a0), z: Math.sin(a0) };
+  const at = (along, side = 0) => ({ x: wrapX(home.x + dir.x * along - dir.z * side), z: home.z + dir.z * along + dir.x * side });
+  const built = (type, p, yaw) => {
+    const r = constructDefense(game, me, type, p, false, yaw);
+    const b = r.building && game.buildings.get(r.building);
+    if (b) { b.done = true; b.progress = 1; b.state = 'operational'; b.hp = b.maxHp; game.buildingsVer = (game.buildingsVer || 0) + 1; }
+    return b;
+  };
+  const yawOut = Math.atan2(dir.x, dir.z);
+  const works = [];
+  for (let i = -3; i <= 3; i++) { const b = built(i % 2 ? 'barricade' : 'bunker', at(5.5, i * 1.1), yawOut); if (b) works.push(b); }
+  const depot = built('city_turret', at(3, -.6), yawOut);
+  if (depot) works.push(depot);
+  const line = [];
+  const spawn = (type, p) => { const u = game.spawn(me, type, p, .05) || game.spawn(me, type, p, .5) || game.spawn(me, type, p, 1.2); if (u) { u.mode = 'guard'; u.yaw = yawOut; line.push(u); } return u; };
+  for (let i = -2; i <= 2; i++) spawn(i === 0 ? 'tank' : 'rifle_squad', at(4.6, i * 1.2));
+  const gunP = at(6.5, 5.2);
+  const gun = game.spawn(me, 'sp_artillery', gunP, .05) || game.spawn(me, 'sp_artillery', gunP, .6);
+  if (gun) { gun.mode = 'guard'; gun.stance = 'holdFire'; }
+  mireState(h);
+  const tide = at(12);
+  for (let left = 5000; left > 0; left -= 1000) mirePour(game, h, tide.x, tide.z, 1000, 2.2);
+  h.wave = Math.max(h.wave, 12); h.phase = 'wave'; h.waveStart = game.time; h.waveLimit = 1e9; h.waveTotal = Math.round(mireTotal(h)); h.clockAt = game.time;
+  movesState(h).left = 0;   // no planned moves: the task below forces them in turn
+  const order = ['flank', 'lunge', 'breach', 'volley'];
+  let turn = 0, nextAt = game.time + 8;
+  const t0 = game.time;
+  const task = { name: 'fbstage', every: 1, phase: 0, budget: 5, deferrable: false, fn: () => {
+    const t = game.time - t0, k = game.tickN;
+    if (k % 20 === 0 && t < 600 && mireTotal(h) < 7000) mirePour(game, h, tide.x, tide.z, 700, 2.2);
+    for (const u of line) if (game.units.get(u.id) === u) u.hp = Math.max(u.hp, u.maxHp * .8);
+    if (gun && game.units.get(gun.id) === gun) {
+      gun.hp = Math.max(gun.hp, gun.maxHp * .6);
+      if (Math.hypot(dxBetween(gun.x, gunP.x), gun.z - gunP.z) > .4) { gun.x = gunP.x; gun.z = gunP.z; gun.tile = tileAt(gunP.x, gunP.z); gun.goal = null; gun.path = []; gun.orders = []; }
+    }
+    for (const b of game.buildings.values()) if (b.owner === me.id && b.hp < b.maxHp * .6) b.hp = b.maxHp * .6;
+    const live = h.mv?.list?.some((e) => e.ph < 3);
+    if (!live && game.time >= nextAt && k % 5 === 0) {
+      if (movesForce(game, h, order[turn % order.length])) { turn++; nextAt = game.time + 6; }
+      else if (game.time > nextAt + 20) { turn++; nextAt = game.time; }   // no target for it here: the next one
+    }
+  } };
+  addDevTask(game, task);
+  game.refreshVisibility();
+  return {
+    reply: { t: 'ack', scenario: {
+      name: 'fbmoves', arena: tileAt(at(8).x, at(8).z), A: [], B: [],
+      fb: { home: { id: home.id, x: home.x, z: home.z }, dir, tide, edge: at(5.5), gun: gun?.id ?? -1, gunP, works: works.map((b) => b.id) },
     } },
   };
 }

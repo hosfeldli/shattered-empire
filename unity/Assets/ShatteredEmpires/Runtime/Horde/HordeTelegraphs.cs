@@ -106,7 +106,7 @@ namespace SE.Runtime.Horde
             rings.Clear(); fills.Clear(); lanes.Clear();
             if (!world.Ready) return;
             var grid = world.Grid;
-            if (state != null) Gates(world, state, time);
+            if (state != null) { Gates(world, state, time); Moves(world, state, time); }
             for (int i = 0; i < Max; i++)
             {
                 ref var m = ref marks[i];
@@ -162,7 +162,106 @@ namespace SE.Runtime.Horde
             }
         }
 
+        /// <summary>
+        /// The Mire's moves (miremoves 2026-12-22, server mireMoves.js): amber while told, red once it acts.
+        /// Flank: chevrons round the perimeter from the mass to the weak side and a ring there. Breach: a ring on the
+        /// mound with a disc that fills toward its crest, then chevrons over the line where it spills. Lunge: a lane from
+        /// the bulge to the target that fills over the tell, a spinning reticle on the target. Volley: a ring on the
+        /// coiling pile, a reticle on the structure it aims at.
+        /// </summary>
+        void Moves(WorldModel world, HordeState s, float time)
+        {
+            if (s.Moves.Count == 0 || s.Phase == HordeState.Over) return;
+            topTime = time;
+            var grid = world.Grid;
+            var amber = new float3(1f, .72f, .2f);
+            var red = new float3(1f, .16f, .08f);
+            foreach (var m in s.Moves)
+            {
+                if (time - m.At > 3f) continue;
+                float k = MireMoves.K(m, time);
+                bool tell = m.Phase == MireMoves.Tell;
+                float pulse = .5f + .5f * Mathf.Sin(time * (tell ? 9f : 5f));
+                var col = tell ? math.lerp(amber, red, k) : red;
+                float alpha = tell ? .55f + .35f * pulse : .5f + .25f * pulse;
+                switch (m.Kind)
+                {
+                    case MireMoves.Flank:
+                    {
+                        // an arc of chevrons at the perimeter's radius, from the mass's side round to the weak side
+                        float cx = m.CX, cz = m.CZ;
+                        float rx = grid.DxWrap(cx, m.X), rz = m.Z - cz, R = Mathf.Max(3f, Mathf.Sqrt(rx * rx + rz * rz));
+                        float a1 = Mathf.Atan2(rz, rx), a0 = Mathf.Atan2(m.SZ - cz, grid.DxWrap(cx, m.SX));
+                        float da = Mathf.DeltaAngle(a0 * Mathf.Rad2Deg, a1 * Mathf.Rad2Deg) * Mathf.Deg2Rad;
+                        const int segs = 6;
+                        // the tell sweeps the arrow round as it fills; acting it stays drawn whole
+                        int shown = tell ? Mathf.Clamp(Mathf.CeilToInt(segs * Mathf.Clamp01(k * 1.4f + .15f)), 1, segs) : segs;
+                        for (int i = 0; i < shown; i++)
+                        {
+                            float aa = a0 + da * (i + .15f) / segs, ab = a0 + da * (i + .85f) / segs;
+                            float x0 = cx + Mathf.Cos(aa) * R, z0 = cz + Mathf.Sin(aa) * R, x1 = cx + Mathf.Cos(ab) * R, z1 = cz + Mathf.Sin(ab) * R;
+                            float dx = x1 - x0, dz = z1 - z0, len = Mathf.Sqrt(dx * dx + dz * dz);
+                            if (len < .05f) continue;
+                            float yaw = math.atan2(-dx / len, dz / len);
+                            float fade = .55f + .45f * (i + 1f) / segs;
+                            lanes.Add(InstanceData.TRS(Top(world, (x0 + x1) * .5f, (z0 + z1) * .5f), yaw, new float3(2.6f, 1, len), new float4(col, alpha * fade)));
+                        }
+                        float ring = 6f + 1.2f * pulse;
+                        rings.Add(InstanceData.TRS(Top(world, m.X, m.Z), 0f, new float3(ring, 1, ring), new float4(col, alpha)));
+                        fills.Add(InstanceData.TRS(Top(world, m.X, m.Z), 0f, new float3(ring * .8f, 1, ring * .8f), new float4(col, alpha * .3f)));
+                        break;
+                    }
+                    case MireMoves.Breach:
+                    {
+                        if (m.Phase == MireMoves.After)
+                        {
+                            // crested: chevrons over the line to where it spills, fading
+                            float dx = grid.DxWrap(m.SX, m.X), dz = m.Z - m.SZ, len = Mathf.Sqrt(dx * dx + dz * dz);
+                            if (len > .05f) lanes.Add(InstanceData.TRS(Top(world, m.SX + dx * .5f, m.SZ + dz * .5f), math.atan2(-dx / len, dz / len), new float3(2.4f, 1, len + 1f), new float4(red, (1f - k) * .8f)));
+                            rings.Add(InstanceData.TRS(Top(world, m.X, m.Z), 0f, new float3(4f, 1, 4f), new float4(red, (1f - k) * .8f)));
+                            break;
+                        }
+                        float fill = tell ? .15f + .25f * k : .4f + .6f * m.Progress;
+                        float ringR = 4.2f + .5f * pulse;
+                        var c2 = math.lerp(amber, red, tell ? k * .5f : .5f + .5f * m.Progress);
+                        rings.Add(InstanceData.TRS(Top(world, m.SX, m.SZ), 0f, new float3(ringR, 1, ringR), new float4(c2, alpha)));
+                        rings.Add(InstanceData.TRS(Top(world, m.SX, m.SZ), time * 1.5f, new float3(ringR * .55f, 1, ringR * .55f), new float4(c2, alpha * .7f)));
+                        fills.Add(InstanceData.TRS(Top(world, m.SX, m.SZ), 0f, new float3(ringR * fill, 1, ringR * fill), new float4(c2, alpha * .55f)));
+                        break;
+                    }
+                    case MireMoves.Lunge:
+                    {
+                        float dx = grid.DxWrap(m.SX, m.X), dz = m.Z - m.SZ, len = Mathf.Sqrt(dx * dx + dz * dz);
+                        if (len < .05f) break;
+                        float yaw = math.atan2(-dx / len, dz / len);
+                        lanes.Add(InstanceData.TRS(Top(world, m.SX + dx * .5f, m.SZ + dz * .5f), yaw, new float3(1.3f, 1, len), new float4(col, alpha * .8f)));
+                        float fl = len * (tell ? k : 1f);
+                        if (fl > .05f) fills.Add(InstanceData.TRS(Top(world, m.SX + dx / len * fl * .5f, m.SZ + dz / len * fl * .5f), yaw, new float3(1.1f, 1, fl), new float4(col, alpha * .5f)));
+                        float rr = 2.4f;
+                        rings.Add(InstanceData.TRS(Top(world, m.X, m.Z), time * 2f, new float3(rr, 1, rr), new float4(col, alpha)));
+                        fills.Add(InstanceData.TRS(Top(world, m.X, m.Z), 0f, new float3(rr * (tell ? k : 1f), 1, rr * (tell ? k : 1f)), new float4(col, alpha * .5f)));
+                        break;
+                    }
+                    case MireMoves.Volley:
+                    {
+                        float rs = 3f + .5f * pulse;
+                        rings.Add(InstanceData.TRS(Top(world, m.SX, m.SZ), time * (tell ? 3f : 0f), new float3(rs, 1, rs), new float4(col, alpha)));
+                        float rt = 2.6f;
+                        rings.Add(InstanceData.TRS(Top(world, m.X, m.Z), time * 2f, new float3(rt, 1, rt), new float4(col, alpha)));
+                        fills.Add(InstanceData.TRS(Top(world, m.X, m.Z), 0f, new float3(rt * (tell ? k : 1f), 1, rt * (tell ? k : 1f)), new float4(col, alpha * .5f)));
+                        break;
+                    }
+                }
+            }
+        }
+
         static float3 Flat(WorldModel world, float x, float z) => MapSpace.W(new float3(x, world.GroundHeight(x, z) + .02f, z));
+
+        /// <summary>The Mire's bodies (GameBootstrap.Horde): the moves' markers sit on the heap's top, not on the ground under it.</summary>
+        public MireBodies Bodies;
+        float topTime;
+        /// <summary>A point on the ground, or on the top of the Mire's heap where there is one (a move's markers lie in the mass).</summary>
+        float3 Top(WorldModel world, float x, float z) => MapSpace.W(new float3(x, world.GroundHeight(x, z) + .02f + (Bodies != null ? Bodies.HeapTop(x, z, topTime) + .15f : 0f), z));
 
         public void Draw()
         {
