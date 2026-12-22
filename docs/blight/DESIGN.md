@@ -305,3 +305,32 @@ co-op modes, not Outbreak). When a seat falls and a teammate still lives:
 - **The client** (`HordeHud.Rewards.cs`). Three compact cards under the Blight panel during the breather. Choose with a
   click or 1 / 2 / 3; the group-select digits are suppressed while the picker is open. The chosen card stays lit for a
   moment.
+
+## 11. The Worm as a boss: the line first, the rear and lasting wounds (2026-12-22, wormtarget)
+
+**Why.** The first Worm (wave 5) killed the AI ally's headquarters. It leapt from its pool toward the nearest player
+structure, over the line, landed on the headquarters and struck it, splashed, burrowed and erupted on the same spot until
+it fell, and it drank its health back under the ground between blows. In the blight-sim runs (last_bastion, Veteran) the
+ally fell on wave 5-6 in 2 of 5 turtle + AI runs, and both of those runs were lost (BALANCE §11). Players had no answer:
+the Worm was only a target for the 3-5 s of each arc.
+
+**What it does now** (`server/sim/mireWorm.js`, knobs in `WORM`):
+- **The line first.** Each leap and burrow goes for the cheapest target by distance + cost. Field works cost 0 and ground
+  units on the line -1. Other structures cost +6 before wave 15 and +1 after it. A headquarters costs +2, and only from
+  wave 15.
+- **The headquarters gate** (`wormHunts`, `WORM.hqWave` 15). Before wave 15 (the Worms of waves 5 and 10) it never aims at a
+  headquarters. Each landing and eruption is pushed out to at least 2.6 from one (`hqClear`). If a blow still reaches a
+  headquarters, it does × .35 damage (`hqWard`). A headquarters is the target only when nothing else of that team stands.
+  From wave 15 the base is fair game.
+- **The rear: the telegraph and the punish window** (`wormRear`). Before every leap, its first one included, it rears up
+  where it stands as a target for every gun: 3.2 s on wave 5, falling to 1.6 s from wave 20. The new `mark` event names the
+  spot it will land on (a: its tile; b, bx, bz: the spot; d: tenths of a second until it goes). The client makes that spot
+  tremble and pings it on the minimap. The wire sends the rear as phase 0, the rearing coil of the gather.
+- **Lasting wounds** (`w.wd`). Damage from weapons, burning ground and shells on the mound persists. Under the ground it
+  drinks back only the mass it splashed and spilled, up to its full health minus its wounds. Each burrow mends 15 % of its
+  wounds (`mend`). Killing it takes the sum of all the damage done to it, not one burst.
+- **Unchanged.** It still swats aircraft, a shell on the mound still does double damage, and burning ground still forces it
+  up. The death rules (wormdeath, `w.dead`) are unchanged: a death while it rears is one `die` like any other. The
+  `h.moves` hook (`actionAIBlight.blightThreat`) is not touched.
+- **Cost.** One pass over the buildings and units per leap and per burrow (as before), and one pass over the buildings for
+  the headquarters clearance before wave 15.

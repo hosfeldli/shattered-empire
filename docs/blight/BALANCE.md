@@ -400,3 +400,47 @@ I tried a base guard, which sends the reserve, the guns and 40 % of the screen t
 - the hollow_vale and citadel_hill Nightmare pairs each won one run.
 
 I left it out. The counter belongs to the Worm's tuning or targeting (the worm lanes), not to the AI.
+
+## 11. The Worm as a boss (2026-12-22, wormtarget lane)
+
+This closes §10.3. The design is in DESIGN §11.
+
+### 11.1 Knobs (`server/sim/mireWorm.js` `WORM`)
+
+| Knob | Value |
+|---|---|
+| Headquarters gate `hqWave` | 15: before it the Worm never aims at a headquarters; one is the target only when nothing else of the team stands |
+| Headquarters clearance `hqClear` | 2.6: before the gate, every landing and eruption is pushed out to at least this from a headquarters |
+| Headquarters ward `hqWard` | × .35 building damage from its blows to a headquarters before the gate |
+| Target cost `cost` | distance + 0 for field works, − 1 for a ground unit, + 6 for another structure (+ 1 from the gate), + 2 for a headquarters (from the gate) |
+| Rear `rear` | before every leap: 3.2 s on wave 5, falling linearly to 1.6 s by wave 20 (`rearLate`); a target for every gun; the `mark` event names the landing spot |
+| Wounds `mend` | damage persists; under the ground it drinks back only up to full health − wounds; each burrow mends 15 % of the wounds |
+
+### 11.2 Results (tools/blight-sim.mjs, last_bastion, Survival, seeds 3-7, at most 110 min)
+
+Before is this lane's base (`feature/unity-client` 24490b6) with the new instrumentation only. After is this lane's code.
+A headquarters fall is worm-led when one of the Worm's blows reached it in the 30 s before it fell. The Worm's splash
+leaves a pool of the Mire on the headquarters, and that pool often lands the last blow.
+
+| Config | Tier | Run | Won | Mean wave | AI seats fallen by wave 10 | AI seats standing at the end | Worm-led HQ falls before wave 15 | Worm-led HQ falls, all | Worms killed | Mean worm life | Worm blows within 4 of an HQ from wave 15, per run |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| AI + AI | Veteran | before | 5/5 | 30.0 | 0/10 | 10/10 | 0 | 4 | 54/55 | 1.04 min | 21 |
+| AI + AI | Veteran | after | 5/5 | 30.0 | 0/10 | 10/10 | 0 | 5 | 54/55 | 1.33 min | 14 |
+| turtle + AI | Veteran | before | 3/5 | 25.4 | **2/5** | 3/5 | **3** | 12 | 43/43 | 1.39 min | 34 |
+| turtle + AI | Veteran | after | **4/5** | 29.2 | **0/5** | 3/5 | **0** | 3 | 52/52 | 1.38 min | 21 |
+| AI + AI | Nightmare | before | 0/5 | 29.4 | 0/10 | 0/10 | 2 | 15 | 49/52 | 1.28 min | 33 |
+| AI + AI | Nightmare | after | 2/5 | 34.6 | 0/10 | 3/10 | 0 | 9 | 62/67 | 1.44 min | 28 |
+| turtle + AI | Nightmare | before | 0/5 | 27.0 | 0/5 | 0/5 | 5 | 14 | 43/43 | 1.25 min | 20 |
+| turtle + AI | Nightmare | after | 0/5 | 31.4 | 0/5 | 0/5 | 0 | 6 | 47/51 | 1.63 min | 21 |
+
+What changed:
+- **The wave-5 Worm.** Before, on turtle + AI Veteran, in 4 of 5 seeds it made 12-34 leaps with 8-22 blows on a headquarters and lived 1.4-4
+  minutes. In seeds 3 and 5 the ally fell on wave 6 and wave 5, and the runs were lost on waves 25 and 12. After, it made
+  6-9 leaps with no blows on a headquarters, lived 1.0-1.6 minutes and was killed every time. Seed 3 is now won; seed 5
+  holds to wave 26, with the ally falling on wave 24.
+- **No worm-led headquarters fall before wave 15** in any of the 20 runs (10 before).
+- **It is still a threat later.** From wave 15 its blows on a headquarters run at 14-28 a run, and it led 3-9 headquarters
+  falls per configuration. Mean worm life rose a little in three of the four configurations: the rear adds time
+  in which it stands as a target.
+- **Nightmare got easier.** The AI pair won 2 of 5 (0 before) and every Nightmare configuration lasted 4-5 waves longer.
+  Apocalypse was not run. The director scales with the measured strength, so no further retune was made here.
