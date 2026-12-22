@@ -484,8 +484,15 @@ namespace SE.Runtime.App
                                 break;
                             }
                             case "die":
+                                // wormdeath (2026-12-22): one death, whatever arrives after it (MireWorms latches the id); its body
+                                // collapses into the tar where it died and the mass that formed it bursts apart (MireWorms.Spill),
+                                // with bodies flung out of the splash (Damage: the bodies it bursts into, Radius their reach)
+                                if (mireWorms != null && !mireWorms.NoteDeath(e.Shooter, time)) break;
                                 fx.BlightGore(p, .08f, true);
                                 fx.BlightEruption(p, 1.6f);
+                                if (near) fx.BlightBurst(p);
+                                mireBodies?.NoteThrow(world, p.x, p.z, Mathf.Max(.5f, e.Radius), Mathf.Max(60, e.Damage), time);
+                                if (near) fx.Shake = Mathf.Max(fx.Shake, GameSettings.ReducedMotion ? .05f : .3f);
                                 audioDirector?.Play("blight_worm_dive", p, .9f, 20f, 4, rts.Distance);   // the mass collapses
                                 audioDirector?.Play("blight_roar", p, .7f, 20f, 4, rts.Distance);
                                 hordeHud?.Announce("THE WORM IS DEAD", "It melts back into the tar.", new Color(.72f, .86f, .3f), time, "BOSS SLAIN");
@@ -551,6 +558,7 @@ namespace SE.Runtime.App
         bool HordeKill(SE.Core.Protocol.CombatEvent e)
         {
             if (!HordeTypes.Is(e.UnitType)) return false;
+            if (e.UnitType == "blight_worm") return true;   // wormdeath: its 'worm' ty 'die' event draws its one death
             var p = EventPoint(e, false, 0);
             if (!Near(p, Mathf.Max(60f, rts.Distance * 3f))) return true;
             var kind = HordeTypes.KindOf(e.UnitType);
