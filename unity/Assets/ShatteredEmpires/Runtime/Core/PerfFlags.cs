@@ -64,6 +64,16 @@ namespace SE.Runtime
         public static bool OffTreeShadows;
         /// <summary>2026-12-20 (mirepile): the Mire does not pile against trees, walls and buildings (no MireObstacles field).</summary>
         public static bool OffMirePile;
+        /// <summary>2026-12-22 (blightatmo): no Blight weather (the darker, greener sky, the night waves' dark, the shade over a dense mass); the old pressure dim stays.</summary>
+        public static bool OffBlightSky;
+        /// <summary>2026-12-22 (blightatmo): no spore haze drifting over the slick (EffectsRenderer.BlightAtmo particles).</summary>
+        public static bool OffSporeHaze;
+        /// <summary>2026-12-22 (blightatmo): no corruption of the land under long-held slick (MireCorruption texture; the shaders skip it).</summary>
+        public static bool OffCorruption;
+        /// <summary>2026-12-22 (blightatmo): no night-wave lights (illumination flares and muzzle-flash lights, BlightNight).</summary>
+        public static bool OffNightLights;
+        /// <summary>2026-12-22 (blightatmo): no extra Blight sound layers (heavy-fire gunfire and screams, wet bursts in the mass, the arrival drone, horn and rumble).</summary>
+        public static bool OffBlightAudio;
 
         public static void ParseOff(string list)
         {
@@ -80,12 +90,18 @@ namespace SE.Runtime
                 if (k == "wildfire") OffWildfire = true;
                 if (k == "treeshadows") OffTreeShadows = true;
                 if (k == "mirepile") OffMirePile = true;
+                if (k == "blightsky") OffBlightSky = true;
+                if (k == "sporehaze") OffSporeHaze = true;
+                if (k == "corruption") OffCorruption = true;
+                if (k == "nightlights") OffNightLights = true;
+                if (k == "blightaudio") OffBlightAudio = true;
             }
         }
 
         public static string DescribeOff() =>
             (OffClouds ? "clouds," : "") + (OffShrubs ? "shrubs," : "") + (OffRocks ? "rocks," : "") + (OffDensity ? "density," : "") +
-            (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "") + (OffMirePile ? "mirepile," : "");
+            (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "") + (OffMirePile ? "mirepile," : "") +
+            (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "");
 
         public static void Parse(string list)
         {
