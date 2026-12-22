@@ -7,6 +7,9 @@ namespace SE.Runtime.Rendering
     public static class RenderResources
     {
         public static Material Instanced, InstancedGloss, Foliage, TreeFoliage, GroundCover, Terrain, Water, Additive, AlphaBlend;
+        /// <summary>Shoreline lane (2026-12-22): the in-game sea, lakes and rivers (WaterSurface.shader: depth colour, shore foam,
+        /// flowing rivers). Water (Water.shader) stays for anything else that draws with it.</summary>
+        public static Material WaterSurface;
         static readonly Material[] SurfaceMaterials = new Material[(int)SurfaceKind.Count];
 
         public static Material Surface(SurfaceKind kind)
@@ -64,6 +67,9 @@ namespace SE.Runtime.Rendering
             Terrain.SetTexture("_GroundNoise", groundNoise);
             Terrain.SetTexture("_GroundDetail", groundDetail);            Water = Make("Shaders/Water", "SE Water");
             Water.renderQueue = (int)RenderQueue.Transparent - 50;
+            WaterSurface = Make("Shaders/WaterSurface", "SE Water surface");
+            WaterSurface.renderQueue = (int)RenderQueue.Transparent - 50;
+            WaterSurface.SetTexture("_WaterTex", SE.Runtime.Landscape.GroundNoise.BuildWater());
             Additive = Make("Shaders/Billboard", "SE Additive");
             Additive.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
             Additive.SetFloat("_DstBlend", (float)BlendMode.One);
