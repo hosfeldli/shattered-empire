@@ -61,7 +61,13 @@
       "In the body cam, walls, rubble and leaves right at the lens fade out, so a camera brushing a ruin or bush sees past it. Units and your own vehicle stay solid.",
       "Driving from the body cam stops short of ruins and village houses instead of going through them. You can still back out or turn away.",
       "Firing from the body cam brings the rifle up to the sight: you look along the optic and handguard, and your own rifle is lit so its shape reads.",
-      "The squad you watch through the body cam kneels at rest instead of lying flat. It still goes prone when pinned down."
+      "The squad you watch through the body cam kneels at rest instead of lying flat. It still goes prone when pinned down.",
+      "Smoke at night is lit by the moon and the fires: dark grey-blue with lit edges, instead of black holes.",
+      "Shallow coastal water no longer shows a pattern of dark dots on the sea bed.",
+      "A bridge now spans the river and its banks, instead of running as a long viaduct over the dry ground beside a stream.",
+      "Any map can now have its look chosen, including catalog maps, Blight maps, sketches and generated worlds. Pick a biome and a season under Map look in New Skirmish, Watch AI or the lobby, where the host chooses for everyone.",
+      "The look changes only how the map looks: ground colours, trees and their seasons, snow and the light. The ground, water, bases, lanes and gameplay stay exactly as the map was designed.",
+      "The chosen look is saved with the match, so a restored save or a rejoin looks the same."
      ]
     }
    ]
