@@ -194,7 +194,7 @@ The FB-SHOTS perf lines are the frame time over 5 s at three zooms over the coas
   - Four runs: mean tick 7.7 to 8.1 ms, p95 18.3 to 20.8 ms, p99 26.3 to 27.9 ms.
   - The slowest systems are economy, AI and trade. World generation runs once per match and is not in the tick.
 - **C# and shader compile: player build a4 (`foliage_work/build_a4.log`) compiled with 0 C# errors and 0 shader errors.**
-- **Unity EditMode: EDITMODE_PLACEHOLDER**
+- **Unity EditMode: 20 tests, 19 pass, 0 fail, 1 ignored.** The batch compile in `foliage_work/editmode.log` has 0 `error CS`.
 - **Release notes:** `node tools/release-notes.mjs validate 0.14.0 --allow-draft` passes; the only warnings are the draft and TODO ones.
 - **Before maps are reproducible:** with `SE_FOREST_MASS=0`, maps match the old generator exactly. Authored, Blight and sketch maps don't use the new term.
 
