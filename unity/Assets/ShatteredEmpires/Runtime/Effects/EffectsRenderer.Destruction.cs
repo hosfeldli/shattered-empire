@@ -174,7 +174,7 @@ namespace SE.Runtime.Effects
                         .05f * k, .22f * k, .35f + R() * .25f, new float3(1f, .9f, .6f), new float3(.9f, .3f, .05f), .95f, true, 2.4f, 1.6f, -.2f);
                 float lift = yaw + (R() - .5f) * 1.2f;
                 EmitDebris(g + new float3(0, .1f * k, 0), new float3(math.sin(lift) * .25f, 3.4f, math.cos(lift) * .25f) * k, .04f * k, 4f, new float3(.1f, .1f, .09f), floor);
-                FlashLight(g + new float3(0, .2f * k, 0), .8f * k);
+                if (PerfFlags.OffExplosionFx) FlashLight(g + new float3(0, .2f * k, 0), .8f * k);   // else the blast's own pulse lights it
                 ShakeAt(g, .16f * k);
             }
             for (int i = 0; i < 9; i++)

@@ -283,7 +283,7 @@ namespace SE.Runtime.Effects
                 float s = i == 0 ? 1f : .62f + R() * .18f;
                 var o = i == 0 ? float3.zero : new float3((R() - .5f) * D * .5f, 0, (R() - .5f) * D * .5f);
                 EmitBlast(p + o, new float3(0, .02f, 0), D * 3.4f * s * boost, D * .15f, lifeF * (i == 0 ? 1f : .78f + R() * .12f),
-                    soot, sootLate, .97f, .9f + 2.2f * c.Fire, .8f, .015f, i == 0 ? -1f : -.85f, true, .05f, floor - D * .08f);
+                    soot, sootLate, .97f, .9f + 2.2f * c.Fire, .8f, .015f, i == 0 ? -1f : 1f + R() * 4f, true, .05f, floor - D * .08f);   // the others hold early domes: a clump, not mushrooms
             }
             Detonated?.Invoke(new BlastInfo { Point = p, Radius = D * .5f, Strength = k, Kind = c.Kind, Air = air });
             if (offView)
@@ -351,7 +351,7 @@ namespace SE.Runtime.Effects
             for (int i = 0; i < math.max(1, linger); i++)
             {
                 var o = new float3((R() - .5f) * D * .6f, D * (.6f + R() * .5f), (R() - .5f) * D * .6f);
-                EmitBlast(p + o, Wind * .06f + new float3((R() - .5f) * .04f, .05f + R() * .05f, (R() - .5f) * .04f) * (.6f + .4f * k), D * (1.3f + R() * .5f) * boost,
+                EmitBlast(p + o, Wind * .03f + new float3((R() - .5f) * .04f, .05f + R() * .05f, (R() - .5f) * .04f) * (.6f + .4f * k), D * (1.3f + R() * .5f) * boost,
                     D * (.32f + .1f * c.Smoke), 6f + R() * 3f + 3f * c.Smoke * k, math.lerp(soot, sootLate, .45f), sootLate, math.min(.88f, .56f + .16f * k * c.Smoke), 0f, .35f, .03f,
                     26f + R() * 14f, false, .5f, floor);
             }

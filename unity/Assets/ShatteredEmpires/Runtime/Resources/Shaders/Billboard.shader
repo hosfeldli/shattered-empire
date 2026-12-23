@@ -226,7 +226,7 @@ Shader "SE/Billboard"
                     // and the sprite keeps one world scale through the whole play
                     bool playing = rec.ground.y < 0;
                     float frame = playing ? pow(u, -rec.ground.y) * 63 : min(63, rec.ground.y + u * 7);
-                    float window = playing ? .24 + .76 * pow(frame / 63, .85) : 1;
+                    float window = playing || upright ? .24 + .76 * pow(frame / 63, .85) : 1;   // an upright held frame (a fireball lobe) keeps the scale too
                     float2 q = float2(v.positionOS.x, v.positionOS.y + .5 - pivotV) * (p.position.w * window);
                     world = centre + sx * q.x + sy * q.y;
                     // six-way lighting: the sun's direction in the sprite's frame, squared into weights that sum to one
@@ -311,6 +311,9 @@ Shader "SE/Billboard"
                 half3 rgb = lerp(SRGBToLinear(saturate(smoke)), SRGBToLinear(fire) * (1 + heat * .5h) * (.55h + .6h * detail), glow);
                 // thin edges thinner (the 64-voxel sim's coverage ends in a hard rim), and a soft foot on the frame's cut
                 half a = pow(saturate(max(s.a, glow * .85h)), 1.35h) * i.color.a * smoothstep(0, .07, i.uv.y);
+                // a playing fireball past its first dome: its narrow burning stem thins out (a mushroom read as a warhead, and
+                // a shell's base is the dirt plume and the surge round it)
+                if (i.blast.y > 1.5) a *= lerp(1, .3 + .7 * smoothstep(.04, .34, i.uv.y), saturate((i.blast.x - 7) / 8));
                 // the frame's other edges: a held smoke frame can reach the top and sides of its window
                 a *= smoothstep(0, .1, i.uv.x) * smoothstep(1, .9, i.uv.x) * smoothstep(1, .86, i.uv.y);
                 // soft against the ground: fade the sprite out over its lowest metres
