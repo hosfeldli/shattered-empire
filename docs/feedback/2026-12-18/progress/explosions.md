@@ -114,6 +114,23 @@ HE pass perf (same barrage):
 
 Every run is well above the 41 fps cap. The "skipped" count rises because lingering smoke now lives 10 to 20 s, so the ring evicts its oldest particles during the 8 s barrage. Under load, the linger is halved and shortened, so the evicted ones are thinned, nearly faded smoke.
 
+## Fire cut-back (units and effects, round 2, 2026-12-23)
+
+Most of the orange left in `he4\barrage_tactical` was wildfire: forest the barrage had lit, and the lab's staged fire.
+- **Fewer fires from HE** (`server/sim/wildfire.js` `FIRE.crater`). A crater's heat for a forest hex: mortar 2.2 to .5, shell 3.2 to .75, bomb 5 to 1.6, missile 5 to 1.2. Ignition is about 10, minus cooling, so a forest now catches only under sustained shelling of one stand. Flamethrowers (3.5), burning wrecks (.7 a second), burning buildings (.9 a second) and the strategic warhead are unchanged.
+- **Smaller, lower flames** (`EffectsRenderer.Wildfire.cs` `ForestFlames`):
+  - fewer trees aflame at once (1 + 2 x level, was 3.5 x level);
+  - one crown tongue (two only above level .85), sitting lower in the canopy (.18 to .44 of the tree's height, was .32 to .68) and smaller (.15 to .27 of the height, was .26 to .46);
+  - the white-hot heart drawn only close up, and smaller;
+  - smaller foot fires, ground tongues and crown flecks.
+  The smoke is unchanged, so a burning stand reads as smouldering patches under smoke.
+- **Lingering smoke reads closer up.** The alpha is .78 to .95 (was .62), and the drag is 2.2 (was 1.1), so a bank stays near its impact rather than leaving the close view within 4 s.
+- Captures: `D:\Projects\se_scratch\fb\explosions_shots\he5` (fire) and `he6` (smoke).
+  - In `he6\barrage_tactical`, the staged wildfires show as small specks of flame under heavy smoke. The barrage lights no new fire.
+  - `howitzer_d_smoke` (4.5 s) shows a soft haze drifting over the ruin.
+  - `bomb_d_smoke` still shows mostly the smoke's shadow, not the billows. This is open.
+- Perf, he6 barrage: tactical 14.5 ms (68.9 fps), operational 15.6 ms (64.3 fps).
+
 ## Captures
 
 `node tools/fb-shots.mjs --player=<exe> --out=<dir> --only=explosions` is a new group, run only when named. It is a lab
@@ -177,6 +194,7 @@ fps.
 - Smoke from a blast hangs low for 10 to 20 seconds, spreading and thinning as the wind carries it off, instead of floating and bobbing upward. Dust and smoke sprites no longer spin or pop.
 - Thrown earth and debris land with a thud and stay down instead of bouncing around. Shells in water raise a white column and soft spray, without the hard flat foam sheet at the shore.
 - Collapsing buildings boil up a dust cloud, flak leaves black puffs hanging in the sky, and heavy barrages thin each blast automatically so big battles stay smooth.
+- High explosive rarely sets a forest alight now. Forest fires come from flamethrowers and burning wrecks and buildings, and a burning stand smoulders in low patches of flame under its smoke instead of a wall of tall flames.
 
 ## Handoff
 
