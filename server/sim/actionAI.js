@@ -8,7 +8,7 @@ import { aiArmyLimit, productionCommitment, queuedCount } from './actionProducti
 import { centerOf, distance, tileAt } from './actionNavigation.js';
 import { GROUP_ROUTE } from './actionOrders.js';
 import { aiOrders, allyClaim, bridgeToward, canReach, cutOff, enemyGrid, moveGroup, knownDefences, leavePicket, managePickets, nearAny, needsOrder, picketIds, runOperation, secureSite,
-  pointAlong, routeAlong, routeClasses, routeStaging, strategicProgram } from './actionAIOps.js';
+  pointAlong, programmeHold, routeAlong, routeClasses, routeStaging, strategicProgram } from './actionAIOps.js';
 import { aiEmergencyWorks, aiWorks } from './actionAIWorks.js';
 import { blightFront, laneHold } from './horde.js';
 import { blightDefend, fortifyGate, fortifyLanes } from './actionAIBlight.js';   // blightally (2026-12-22): sectors, layered lines, fall-back, lane works   // Blight lane maps: where to hold for the coming wave (2026-12-13, blight maps)
@@ -187,8 +187,10 @@ function buildArmy(game, civ, bases, own, observed, p) {
         ...(gunsFirst ? ['heavy_weapons', 'airfield'] : ['airfield', 'heavy_weapons']), 'barracks', 'advanced_lab'] :
       ['depot', 'power_plant', s.kind === 'military' ? 'barracks' : 'motor_works', 'barracks', 'heavy_weapons', 'airfield', 'advanced_lab'];
     if (starved) build = energyList(build);
-    // AI_OPERATIONS.md: the strategic programme's host base keeps its free ring sites for the lab and silo
-    if (openSlots(game, s).length && !facilities.some((b) => !b.done) && !(p.nuke?.saving && p.nuke.host === s.id)) {
+    // AI_OPERATIONS.md: the strategic programme's host base keeps its free ring sites for the lab and silo (aimatch
+    // 2026-12-22: also while it only prepares, through programmeHold; a site it cleared was refilled at once before)
+    const held = p.nuke?.saving && p.nuke.host === s.id ? Infinity : programmeHold(game, p, s);
+    if (openSlots(game, s).length > held && !facilities.some((b) => !b.done)) {
       const have = {}, wanted = {};
       for (const b of facilities) have[b.type] = (have[b.type] || 0) + 1;
       const type = build.find((t) => (wanted[t] = (wanted[t] || 0) + 1) > (have[t] || 0) && ACTION_BUILDINGS[t].tier <= highest &&

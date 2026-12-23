@@ -1160,6 +1160,20 @@ function buildSilo(game, civ, p, n, bases, labOnly = false) {
   return (n.siloReserve = siloStep(game, civ, p, n, bases, labOnly));
 }
 
+// aimatch (2026-12-22): the strategic programme's hold on its host base. While the programme works toward its lab and
+// silo, buildArmy keeps `keep` free ring sites at the host (programmeHold). Before, the reservation applied only while
+// the programme banked (n.saving), which the preparation phase never does: the AI pulled down a "redundant" Barracks
+// to clear a ring site, buildArmy put a new Barracks on the empty site the same second, and 10-30 s later the programme
+// pulled that one down again (up to 17 demolitions a match in tools/ai-demolish-probe.mjs, a base that never settled).
+const HOLD = { span: 90, clearEvery: 45 };
+const DEMOLISH_ORDER = ['barracks', 'heavy_weapons', 'airfield', 'motor_works'];
+/** Free ring sites at `site` that the strategic programme holds for its lab and silo (0: none). */
+export function programmeHold(game, p, site) {
+  const h = p?.nuke?.hold;
+  if (!h || h.site !== site.id || game.time >= h.until) return 0;
+  return h.keep;
+}
+
 function siloStep(game, civ, p, n, bases, labOnly) {
   const silo = ACTION_BUILDINGS.missile_silo.cost, labCost = ACTION_BUILDINGS.advanced_lab.cost;
   // only bases with a known enemy headquarters within missile range can host the programme (when any can)
@@ -1168,29 +1182,43 @@ function siloStep(game, civ, p, n, bases, labOnly) {
   const operational = bases.filter((s) => headquarters(game, s)?.done);
   const ready = operational.some(inRange) ? operational.filter(inRange) : operational;
   const lab = (s) => facilitiesAt(game, s).find((b) => b.type === 'advanced_lab');
-  if (labOnly && ready.some(lab)) return null;
+  // the free ring sites the host still needs: one for the silo, one more while it has no lab
+  const hold = (s) => { n.host = s.id; n.hold = { site: s.id, until: game.time + HOLD.span, keep: lab(s) ? 1 : 2 }; };
   for (const s of ready) if (lab(s)?.done && openSlots(game, s).length) {
-    n.host = s.id;
-    if (!construct(game, civ, s, 'missile_silo').error) { note(game, p, `Strategic Missile Facility under construction at ${s.name}.`); return null; }
+    hold(s);
+    if (labOnly) return null;   // preparation: the lab stands, the silo waits for the stalemate (its site stays held)
+    if (!construct(game, civ, s, 'missile_silo').error) { n.hold = null; note(game, p, `Strategic Missile Facility under construction at ${s.name}.`); return null; }
     return silo;
   }
-  if (ready.some((s) => lab(s) && !lab(s).done)) return labOnly ? null : silo;   // a lab is being built: wait for it, saving for the silo
-  // a lab where a second ring site will be free for the silo (research cities first)
-  const host = ready.filter((s) => s.tier >= 2).sort((a, b) => Number(b.kind === 'research') - Number(a.kind === 'research') ||
+  const building = ready.find((s) => lab(s) && !lab(s).done);
+  if (building) { hold(building); return labOnly ? null : silo; }   // a lab is being built: wait for it, saving for the silo
+  // the host: the one already chosen while it is still fit (a host that changed with every free site cleared a site at
+  // one base, then another), else a tier-2 base with a lab, else the research city or the base with the most free sites
+  const fit = ready.filter((s) => s.tier >= 2);
+  const host = fit.find((s) => s.id === n.host) || fit.find((s) => lab(s)) || fit.sort((a, b) => Number(b.kind === 'research') - Number(a.kind === 'research') ||
     openSlots(game, b).length - openSlots(game, a).length || a.id - b.id)[0];
   if (!host) return null;
-  n.host = host.id;   // buildArmy leaves this base's free ring sites to the programme
-  if (lab(host)?.done || openSlots(game, host).length >= (lab(host) ? 1 : 2)) {
-    if (!lab(host) && !construct(game, civ, host, 'advanced_lab').error) { note(game, p, `Advanced Systems Lab under construction at ${host.name}.`); return labOnly ? null : silo; }
+  hold(host);   // buildArmy leaves this base's free ring sites to the programme
+  if (labOnly && lab(host)) return null;
+  const free = openSlots(game, host).length;
+  if (!lab(host) && free >= 2) {
+    if (!construct(game, civ, host, 'advanced_lab').error) { note(game, p, `Advanced Systems Lab under construction at ${host.name}.`); return labOnly ? null : silo; }
     return labCost;
   }
-  // no ring site free: demolish one redundant facility (a type the AI holds two of), as a player would
-  const all = bases.flatMap((s) => facilitiesAt(game, s)).filter((b) => b.done);
-  const count = (type) => all.filter((b) => b.type === type).length;
-  const spare = facilitiesAt(game, host).filter((b) => b.done && !b.project && ['barracks', 'heavy_weapons', 'airfield', 'motor_works'].includes(b.type) && count(b.type) >= 2)
-    .sort((a, b) => ['barracks', 'heavy_weapons', 'airfield', 'motor_works'].indexOf(a.type) - ['barracks', 'heavy_weapons', 'airfield', 'motor_works'].indexOf(b.type) || a.id - b.id)[0];
-  if (spare && !demolish(game, civ, spare.id).error) note(game, p, `Cleared a ring site at ${host.name} for the strategic programme.`);
-  return labCost;
+  // no ring site free (a lab with no site for the silo, or no room for both): demolish one redundant facility (a type
+  // the AI holds two of), as a player would, at most one every HOLD.clearEvery s; the freed site stays held
+  if (game.time >= (n.clearAt ?? -1e9)) {
+    const all = bases.flatMap((s) => facilitiesAt(game, s)).filter((b) => b.done);
+    const count = (type) => all.filter((b) => b.type === type).length;
+    const spare = facilitiesAt(game, host).filter((b) => b.done && !b.project && DEMOLISH_ORDER.includes(b.type) && count(b.type) >= 2)
+      .sort((a, b) => DEMOLISH_ORDER.indexOf(a.type) - DEMOLISH_ORDER.indexOf(b.type) || a.id - b.id)[0];
+    if (spare && !demolish(game, civ, spare.id).error) {
+      n.clearAt = game.time + HOLD.clearEvery;
+      n.cleared = (n.cleared || 0) + 1;
+      note(game, p, `Cleared a ring site at ${host.name} for the strategic programme.`);
+    }
+  }
+  return lab(host) ? silo : labCost;
 }
 
 /**
