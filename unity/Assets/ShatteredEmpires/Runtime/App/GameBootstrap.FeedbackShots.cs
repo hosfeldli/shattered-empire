@@ -358,6 +358,90 @@ namespace SE.Runtime.App
                 rts.PitchOverride = -1f;
             }
 
+            // shoreline roads pass (2026-12-23): the open-country roads ('fbref' staging; only when asked for:
+            // --scenario=ref --only=roads, any --seed). A measured audit first (CityRenderer.AuditCountryRoads: the road
+            // surface against the ground, one-sided edges, class steps), then the problem spots it finds and the kinds of
+            // road worth a look near home: a base's access roads, a country junction, a bend, the steepest road edge, a dead
+            // end, a dirt lane close and low, a river crossing, and the network at operational zoom. Names roads_<biome>_<spot>.
+            if (RunOf("roads") == battleKey && only.Contains(",roads,"))
+            {
+                var wm = session.World;
+                string tag = "roads_" + opts.Get("biome", "auto");
+                var home = P(fbStage?["home"]);
+                var near = new float2(home.x, home.z);
+                var audit = city.AuditCountryRoads(near, 40f);
+                Debug.Log($"FB-SHOTS roads audit {tag}: pieces {audit.Pieces}, compound lanes {audit.CompoundLanes}, samples {audit.Samples}, "
+                    + $"sunk>{CityRenderer.AuditSink:0.000} {audit.Sunk} ({100f * audit.Sunk / Mathf.Max(1, audit.Samples):0.00}%) max {audit.MaxSink:0.000} at {audit.SinkAt}, "
+                    + $"floating>{CityRenderer.AuditFloat:0.000} {audit.Floating} ({100f * audit.Floating / Mathf.Max(1, audit.Samples):0.00}%) max {audit.MaxFloat:0.000} at {audit.FloatAt}, "
+                    + $"mean |road-ground| {audit.MeanAbs:0.0000}, one-sided edges {audit.OneSided}, class steps {audit.ClassSteps}, dead ends {audit.DeadEnds}");
+                IEnumerator View(string name, Vector3 at, float d, float yaw, float pitch = -1f, float settle = 2.5f)
+                {
+                    Cam(at, d, yaw, pitch); yield return Settle(settle); Cam(at, d, yaw, pitch); yield return Shot(tag + "_" + name);
+                }
+                Vector3 V(float2 p) => new Vector3(p.x, 0, p.y);
+                int Nearest(System.Func<int, bool> ok, float reach = 40f)
+                {
+                    int best = -1; float bestD = reach * reach;
+                    for (int t = 0; t < g.N; t++)
+                    {
+                        if (wm.Known[t] == 0 || !ok(t)) continue;
+                        float dx = g.DxWrap(home.x, g.CenterX(t)), dz = g.CenterZ(t) - home.z, dd = dx * dx + dz * dz;
+                        if (dd < bestD) { bestD = dd; best = t; }
+                    }
+                    return best;
+                }
+                int Count(int t) { int c = 0; for (int d = 0; d < 6; d++) if (wm.RoadClass(t, d) != 0 && wm.RoadClass(t, d) != 4 && g.Nb[t * 6 + d] >= 0) c++; return c; }
+                int First(int t) { for (int d = 0; d < 6; d++) if (wm.RoadClass(t, d) != 0 && wm.RoadClass(t, d) != 4 && g.Nb[t * 6 + d] >= 0) return d; return 0; }
+                float RoadYaw(int t) { int d = First(t); return YawAlong(SE.Core.World.HexMath.DirX[d], SE.Core.World.HexMath.DirZ[d]); }
+                bool Far(int t) { float dx = g.DxWrap(home.x, g.CenterX(t)), dz = g.CenterZ(t) - home.z; return dx * dx + dz * dz > 30f; }
+                // the problem spots the audit found (worst first)
+                for (int i = 0; i < audit.SinkSpots.Count && i < 2; i++) yield return View("sunk_" + i, V(audit.SinkSpots[i]), 2.2f, 35f + i * 90f, 24f);
+                for (int i = 0; i < audit.FloatSpots.Count && i < 2; i++) yield return View("float_" + i, V(audit.FloatSpots[i]), 2.2f, 125f + i * 90f, 16f);
+                for (int i = 0; i < audit.HardEndsAt.Count && i < 2; i++) yield return View("hardend_" + i, V(audit.HardEndsAt[i]), 2.2f, 60f + i * 90f, 30f);
+                // a base's access roads, from just outside its foundation
+                int access = Nearest(t => city.CountryRoadHex(t) && Far(t) && (g.CenterX(t) - home.x) * (g.CenterX(t) - home.x) + (g.CenterZ(t) - home.z) * (g.CenterZ(t) - home.z) < 64f);
+                if (access >= 0)
+                {
+                    var mid = (TileAt(access) + home) * .5f;
+                    yield return View("access_close", mid, 3f, YawAlong(g.DxWrap(home.x, g.CenterX(access)), g.CenterZ(access) - home.z) + 150f, 28f);
+                    yield return View("access_tactical", mid, 7f, 40f);
+                }
+                int junction = Nearest(t => city.CountryRoadHex(t) && Far(t) && Count(t) >= 3);
+                if (junction >= 0) { yield return View("junction_close", TileAt(junction), 2f, 20f, 30f); yield return View("junction_low", TileAt(junction), 1.4f, 200f, 14f); }
+                int bend = Nearest(t => { if (!city.CountryRoadHex(t) || !Far(t) || Count(t) != 2) return false; int a = First(t); return wm.RoadClass(t, (a + 3) % 6) == 0; });
+                if (bend >= 0) yield return View("bend_close", TileAt(bend), 2.2f, 75f, 34f);
+                int slope = -1; float steepest = 0;
+                for (int t = 0; t < g.N; t++)
+                {
+                    if (!city.CountryRoadHex(t) || !Far(t)) continue;
+                    float dx = g.DxWrap(home.x, g.CenterX(t)), dz = g.CenterZ(t) - home.z;
+                    if (dx * dx + dz * dz > 1600f) continue;
+                    for (int d = 0; d < 6; d++)
+                    {
+                        int n = g.Nb[t * 6 + d];
+                        if (n < 0 || wm.RoadClass(t, d) == 0 || wm.RoadClass(t, d) == 4) continue;
+                        float s = Mathf.Abs(wm.Height[n] - wm.Height[t]);
+                        if (s > steepest) { steepest = s; slope = t; }
+                    }
+                }
+                if (slope >= 0) { yield return View("slope_close", TileAt(slope), 2.6f, RoadYaw(slope) + 90f, 22f); yield return View("slope_tactical", TileAt(slope), 6f, RoadYaw(slope) + 60f); }
+                int dead = Nearest(t => city.CountryRoadHex(t) && Far(t) && Count(t) == 1);
+                if (dead >= 0) yield return View("deadend_close", TileAt(dead), 1.8f, 140f, 30f);
+                int lane = Nearest(t => { if (!city.CountryRoadHex(t) || !Far(t) || Count(t) != 2) return false; int a = First(t); return wm.RoadClass(t, a) == 1 && wm.RoadClass(t, (a + 3) % 6) == 1; });
+                if (lane >= 0)
+                {
+                    yield return View("dirt_close", TileAt(lane), 1.6f, RoadYaw(lane) + 20f, 26f);
+                    yield return View("dirt_low", TileAt(lane), 1.2f, RoadYaw(lane) + 10f, 12f);
+                    yield return View("dirt_tactical", TileAt(lane), 5f, RoadYaw(lane) + 35f);
+                }
+                int crossing = Nearest(t => wm.Road[t] != 0 && SE.Runtime.Cities.RoadCurve.IsWet(wm, t) && !wm.IsUrban(t), 60f);
+                if (crossing >= 0) { yield return View("bridge_close", TileAt(crossing), 2.6f, 30f, 28f); yield return View("bridge_low", TileAt(crossing), 1.8f, 120f, 12f); }
+                yield return View("network_operational", home, 18f, 20f);
+                yield return View("network_tactical", home + new Vector3(4f, 0, 3f), 8f, 20f);
+                Debug.Log($"FB-SHOTS roads {tag}: access {access}, junction {junction}, bend {bend}, slope {slope} ({steepest:0.00}), dead end {dead}, dirt {lane}, crossing {crossing}");
+                rts.PitchOverride = -1f;
+            }
+
             // ruins lane (2026-12-22): the ruin overhaul's views ('fbruins' staging, devFeedbackScenario.js stageRuins;
             // tools/fb-shots.mjs --scenario=ruins). Each ruined city (a tank and a rifle squad of yours beside it for scale)
             // at close, tactical and operational zoom, plus a low close-up; the point objective ruin; your base's four
