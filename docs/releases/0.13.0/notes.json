@@ -93,8 +93,9 @@
     {
      "type": "bullets",
      "items": [
-      "The ruined \"mini skyscrapers\" at metro sites are gone. Wide three- and four-storey concrete blocks with a collapsed corner, hanging floor slabs and rubble spill now stand in their place.",
-      "Ruins are cleaner to read from the RTS camera. Fussy shutters, window frames and floorboards are gone, rubble is faceted stone rather than cubes, and soot and scorch mark where the fire was.",
+      "The ruined \"mini skyscrapers\" at metro sites are gone. In their place stand wide three- and four-storey blocks, open to the sky, with sagging floors, leaning walls and a collapsed corner spilling rubble into the street.",
+      "Ruins no longer look like clean grey boxes: walls carry rain streaks, damp stains, soot over the windows and a dirt line at the foot, and brick shows through where the render broke away. Fussy shutters and window frames are gone.",
+      "Town ruins have lost most of their roofs. Rafters lie fallen into the rooms, chimneys stand alone, and loose tiles, dust, scorch marks and the odd burnt-out car sit round each ruin, so a ruined city reads as one at any zoom.",
       "A facility destroyed on your base now leaves a scorched ruin on its plot instead of vanishing. Heavy-damage rubble heaps on buildings use the same broken-stone rubble."
      ]
     }

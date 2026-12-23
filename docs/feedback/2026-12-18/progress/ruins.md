@@ -149,9 +149,111 @@ These ran after merging `feature/unity-client`.
 
 Building footprints are unchanged, so `server/sim/actionFootprints.json` was not touched.
 
+## Second pass (coordinator review)
+
+The coordinator compared the first pass in game and judged it only a modest change: the tower fix worked, but "very detailed but very blocky" still largely applied. The review raised five points:
+- the metro blocks were flat grey cuboids;
+- silhouettes were still too rectilinear;
+- the town ruins barely changed at tactical zoom;
+- nothing tied the ruins into the ground;
+- the ruins had to read at operational zoom too.
+
+### Material break-up (`TownAsset.export`)
+
+Colour is baked per vertex, so a facade made of a few big triangles could not carry any weathering.
+
+**Face splitting**
+- Large hard-surface faces are now split before the bake: edges over 11 cm of the authored metre at LOD0, 24 cm at LOD1, none at LOD2.
+- Rubble and soil faces are not split.
+
+**Weathering on that finer mesh**
+- Rain streaks and damp stains (noise stretched down the wall), strongest on concrete.
+- A dirt band at the foot of every wall, browned toward the dust colour.
+- Soot along every break line, darker and wider than before, so the broken skyline reads in value.
+- Brick showing through at broken render edges, and bare darker aggregate at broken concrete edges.
+- Soot and dust blotches on upward faces (slabs, sills, roofs), which is what the RTS camera mostly sees.
+
+**AO**
+- Radius .12 to .14, strength .70 to .80, so openings and edges read.
+
+**Palette**
+- Unchanged: the same brick, render and concrete keys as the intact kit.
+
+### Silhouettes
+
+- **Leaning walls.** `wall(lean=)` tips the walls beside a collapse outward: 7% for a house side wall, 5% for the block.
+- **Sagging floors.** `sag_slab` builds a floor as a grid bowed down toward the lost corner. It is used for the surviving house floor and every mid-rise slab.
+- **The mid-rise roof is mostly gone.** From above, a whole roof slab read as a grey lid. Now one sagging piece is left over the back corner, and the burnt upper floors show through the rest. Those floors are darker (`slab_burnt`), with debris lying on them.
+- **Parapets.** Five extra shallow bites along every wall top, so the upper edge is never a straight cut.
+- **Rubble cones.** They spill out past the plot onto the pavement and street. On a block the cone runs out from the collapsed corner; houses get one through the broken front and one through the side.
+
+### Town ruins
+
+**Roofs**
+- Most of the roof is gone: 55–60% of the rafters are kept, against 62–93% before.
+- Past the kept part, rafters snapped at the eave lie down into the rooms at steep angles (`fallen_rafters`).
+- A tiled section slid in with them.
+- The timber-framed and dark-brick houses have charred rafters.
+
+**Chimneys and debris**
+- On the brick houses the gable has fallen away round the chimney, which now stands alone at full height.
+- Loose tiles lie on the ground round each house (`scatter_tiles`).
+- The fallen floor is charred.
+
+### Ground and debris (`CityRenderer.Ruins.cs`)
+
+**`RuinGround`**
+- A few soft dust discs and one small scorch patch round each ruin.
+- Used in every ruined-site recipe (`CityRenderer.Action.cs`) and on every remembered house plot (`HistoricalBlock`).
+- They join the cell's ground batches, so they add no draw calls.
+- My first try used full-size discs plus a dust apron baked into the models at 0.8 radius. On paving it read as pale puddles (`after2` iteration 1), so the discs are now smaller and closer to the soil colour, and the aprons are back to their old size.
+
+**`RuinWreck`**
+- A burnt-out car hulk (`Part.CarWreck`), used sparingly:
+  - two at a metro site;
+  - often at military sites and the default recipe;
+  - about one in five house plots.
+
+### Triangle budget
+
+| Model | Pass 1 LOD0 | Pass 2 LOD0 | Pass 2 LOD1 | Pass 2 LOD2 |
+|---|---|---|---|---|
+| RuinHouse_A | 3,432 | 7,104 | about 3,200 | 864 |
+| RuinFrame_A | 4,062 | 9,842 | 4,396 | 1,230 |
+| RuinFrame_B | 3,836 | 7,988 | 5,214 | 1,330 |
+
+- The extra triangles come from the split faces that carry the weathering. The rest of the kit sits between these.
+- Instancing and the LOD set are unchanged.
+
+### Pass 2 before / after
+
+Captures are in `D:\Projects\se_scratch\fb\ruins_shots\after2`, under the same names as `before` and `after`.
+
+| What | File | Best pair |
+|---|---|---|
+| Mid-rise block: stained, open to the sky, rubble cone on the plaza, a burnt car | `ruins_0_metro_close.png` | before vs after2 |
+| The city ring at tactical zoom | `ruins_0_metro_tactical.png` | after vs after2 |
+| Town houses: fallen roofs, rafters in the rooms, a lone chimney, rubble in the street | `ruins_2_town_close.png` | after vs after2 |
+| Several ruined cities at operational zoom: dark broken clusters against the grass | `ruins_0_metro_operational.png` | |
+
+### Pass 2 performance
+
+Pass 1 and pass 2 players were run back to back in the same session, so the machine load is comparable.
+
+| View | Pass 1 | Pass 2 |
+|---|---|---|
+| Tactical | 90.3 fps | 91.7 fps |
+| Operational | 77.1 fps | 91.1 fps |
+| Strategic | 101.1 fps | 97.9 fps |
+
+These differences are within run-to-run noise. Pass 2 costs no measurable frame time.
+
 ## Release notes
 
+These are also in `docs/releases/0.13.0/notes.json`.
+
 - Ruins have been rebuilt at the game's true scale. Ruined houses now have proper 10 m frontages with doors a soldier fits through, ragged broken wall tops, collapsed floors and rubble slopes, in place of stepped, blocky walls.
-- The ruined "mini skyscrapers" at metro sites are gone. Wide three- and four-storey concrete blocks with a collapsed corner, hanging floor slabs and rubble spill now stand in their place.
-- Ruins are cleaner to read from the RTS camera. Fussy shutters, window frames and floorboards are gone, rubble is faceted stone rather than cubes, and soot and scorch mark where the fire was.
+- The ruined "mini skyscrapers" at metro sites are gone. In their place stand wide three- and four-storey blocks, open to the sky, with sagging floors, leaning walls and a collapsed corner spilling rubble into the street.
+- Ruins no longer look like clean grey boxes: walls carry rain streaks, damp stains, soot over the windows and a dirt line at the foot, and brick shows through where the render broke away. Fussy shutters and window frames are gone.
+- Town ruins have lost most of their roofs. Rafters lie fallen into the rooms, chimneys stand alone, and loose tiles, dust, scorch marks and the odd burnt-out car sit round each ruin, so a ruined city reads as one at any zoom.
 - A facility destroyed on your base now leaves a scorched ruin on its plot instead of vanishing. Heavy-damage rubble heaps on buildings use the same broken-stone rubble.
