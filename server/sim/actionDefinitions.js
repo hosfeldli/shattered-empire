@@ -52,13 +52,8 @@ export const ACTION_BUILDINGS = {
   // an older save's is refunded, REMOVED_BUILDINGS. Outposts are the tiny bases now.)
 };
 
-// 2026-12-14 (blight-server, docs/balance/BLIGHT_HORDE.md "Two additions"): barbed wire, a cheap field defence that does
-// not block movement (`passable`: ActionGame.registerBuilding leaves it out of the obstacle cells, so nothing paths round
-// it). Blight packs cross it at half speed (hordePacks.wirePace) and wear it down; placed and rotated like the barricade.
-// R22 (2026-12-19): wire is drawn as a line (`line`: the wireLine drag tool, wireWorks.js), one post per .6 (15 m) stretch
-// with tank hedgehogs in front; hostile infantry wade through at .4 pace, hostile vehicles grind over it (wireField.js).
-ACTION_BUILDINGS.wire = building('bunker', 'Barbed Wire', 1, 12, 0, 3, { field: true, line: true, radius: .14, width: .60, depth: .20, hp: 140, passable: true,
-  desc: 'Drag a line of barbed wire with tank hedgehogs in front. Enemy infantry wade through it slowly and enemy vehicles grind over it at a crawl, held in your guns; your own troops know the lanes. The Blight crosses it at half speed and slowly tears it down.' });
+// artaudit 2026-12-23 (user: "remove the barbed wire line"): the Barbed Wire field structure (2026-12-14, the R22 wireLine
+// drag tool and wireField pace) has left the game; an older save's wire is dropped and refunded (REMOVED_BUILDINGS).
 for (const [key, def] of Object.entries(ACTION_BUILDINGS)) if (!def.weapon) def.weapon = BUILDING_WEAPON[key];
 // Fortified structures resist small arms and light explosives (actionCombat.structureArmour, 2026-11-17).
 for (const key of ['town', 'barricade', 'city_turret', 'guard_post', 'bunker', 'turret', 'aa_battery', 'artillery_post', 'fort', 'missile_silo'])
@@ -71,7 +66,6 @@ for (const key of ['town', 'barricade', 'city_turret', 'guard_post', 'bunker', '
 // 2026-11-18 (user): reach 8 -> 3 hexes; the client draws its edge with the territory border shading (TerritoryField).
 export const DEFENSE_INFLUENCE = { reach: 3, factor: 3, note: 'Outside your influence: ×3 cost' };
 for (const def of Object.values(ACTION_BUILDINGS)) if (def.field && !def.newBase && (def.attack || def.lowCover)) def.defense = true;
-ACTION_BUILDINGS.wire.defense = true;   // wire goes where defences go (own or neutral ground, the influence surcharge)
 // W2 neutral infrastructure (overhaul §13, 2026-11-17): non-defensive support structures flagged `neutral` may also
 // go on neutral ground (never another player's territory). They claim no territory (no `claims`), and like defenses
 // they cost DEFENSE_INFLUENCE.factor × beyond the ring of influence. A New Base stays territory-only.
@@ -417,6 +411,7 @@ export const REMOVED_UPGRADES = {
 export const REMOVED_BUILDINGS = {
   armory: { name: 'Armory', cost: cost(240, 90) },   // 2026-11-20
   base_site: { name: 'New Base', cost: cost(1000) },   // 2026-11-20 (BASE_MENU_REWORK.md: outposts replace it)
+  wire: { name: 'Barbed Wire', cost: cost(12, 0) },   // artaudit 2026-12-23 (user: remove the barbed wire line)
 };
 
 export const ABILITIES = {

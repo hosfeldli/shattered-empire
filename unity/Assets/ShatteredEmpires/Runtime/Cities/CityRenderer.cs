@@ -729,8 +729,6 @@ namespace SE.Runtime.Cities
             cx += (Hash(seed, 6) - 0.5f) * 0.06f; cz += (Hash(seed, 7) - 0.5f) * 0.06f;
             if (b.HasPosition) { cx = b.X; cz = b.Z; parcelScale = 1f; }
             if (b.HasYaw) yaw = b.Yaw;
-            // R22: a wire post is a stretch of a continuous wire run, drawn where the server laid it (CityRenderer.WireRuns.cs)
-            if (b.Type == "wire" && b.HasPosition) { WireRun(b, cx, cz, yaw); return; }
             // a defense near a road stands beside it, never on the carriageway (the barricade excepted)
             if (b.HasPosition) { var side = RoadsidePosition(b, new float2(cx, cz)); cx = side.x; cz = side.y; }
             var district = Districts.At(b.Tile);

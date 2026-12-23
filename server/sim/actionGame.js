@@ -42,7 +42,6 @@ import { forestLevelOf, mapStyleOf, sketchGen } from './sketchMaps.js';
 import { makeUnit } from './unitShape.js';   // Scale Phase 3: one hidden class for every unit
 import { SOA_K } from '../snapBinary.js';
 import { recordStep } from './stepRate.js';   // Round 6: adaptive tick rate
-import { wireLine } from './wireWorks.js';   // R22: barbed wire lines
 import { captureFogBase, fogBaseOf } from './fogBase.js';   // 0.8.1 Halo Wars fog: the match-start map for never-seen ground
 import { lateFields, mutableCounters } from './lateFields.js';   // round 5: one hidden class for the game, nav, civs   // Scale Phase 2, round 5: the snapshot thread's unit table layout
 import { supplyStep } from './actionProduction.js';   // 2026-12-19: late-game supply growth (SUPPLY_GROWTH)
@@ -1042,10 +1041,7 @@ export class ActionGame extends Game {
         const points = (Array.isArray(cmd.points) ? cmd.points : []).slice(0, 72).map((v) => this.point(v)).filter(Boolean);
         return points.length >= 2 ? trenchLine(this, civ, points, cmd.reverse === true, cmd.preview === true) : { error: 'Draw a trench line.', code: 'no_line' };
       }
-      case 'wireLine': {   // R22: barbed wire drawn as a line (wireWorks.js)
-        const points = (Array.isArray(cmd.points) ? cmd.points : []).slice(0, 72).map((v) => this.point(v)).filter(Boolean);
-        return points.length >= 2 ? wireLine(this, civ, points, cmd.reverse === true, cmd.preview === true) : { error: 'Draw a wire line.', code: 'no_line' };
-      }
+      case 'wireLine': return { error: 'Barbed wire is no longer built.', code: 'removed' };   // artaudit 2026-12-23: an older client
       case 'advance': return advanceBase(this, civ, site);
       case 'research': return startUpgrade(this, civ, cmd.tech, cmd.id || 0);
       case 'cancelResearch': return cancelUpgrade(this, civ, cmd.tech);

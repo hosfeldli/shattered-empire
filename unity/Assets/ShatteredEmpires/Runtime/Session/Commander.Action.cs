@@ -426,7 +426,7 @@ namespace SE.Runtime.Session
         }
 
         /// <summary>Road / trench list prices per accepted link or hex (the server's roadBuild / trenchLine).</summary>
-        public const int RoadLinkPrice = 15, TrenchHexPrice = 35, WirePostPrice = 12;
+        public const int RoadLinkPrice = 15, TrenchHexPrice = 35;
 
         /// <summary>
         /// The tool chip's cost line for a road or trench stroke: the server preview's total when present, else the
@@ -434,9 +434,9 @@ namespace SE.Runtime.Session
         /// </summary>
         public string StrokeChipText()
         {
-            bool road = Current == Mode.Road, wire = WireStroke;
-            int unit = road ? RoadLinkPrice : wire ? WirePostPrice : TrenchHexPrice;
-            string per = road ? "link" : wire ? "post" : "segment";
+            bool road = Current == Mode.Road;
+            int unit = road ? RoadLinkPrice : TrenchHexPrice;
+            string per = road ? "link" : "segment";
             var plan = actionTrenchPreview;
             if (plan == null || worldStroke.Count < 2) return $"{unit} Materials / {per}";
             int cost = plan["cost"] is JObject c ? ProtocolDecoder.Int(c["materials"], strokeAccepted * unit) : strokeAccepted * unit;
@@ -444,7 +444,7 @@ namespace SE.Runtime.Session
             if (StrokePreviewSkipped > 0) text += $" ({StrokePreviewSkipped} skipped)";
             float seconds = ProtocolDecoder.Float(plan["seconds"]);
             if (seconds > 0) text += $" · {seconds:0}s";
-            return text + (road ? "" : $" · {InputFacade.KeyFor("flip")} flips the {(wire ? "hedgehog" : "fire")} side") + " · Shift keeps the tool";
+            return text + (road ? "" : $" · {InputFacade.KeyFor("flip")} flips the fire side") + " · Shift keeps the tool";
         }
 
         void DrawActionTrench(float time, bool overUi)
@@ -464,7 +464,7 @@ namespace SE.Runtime.Session
             {
                 previewAt = time + .33f;
                 int token = ++trenchToken;
-                string operation = Current == Mode.Road ? "roadBuild" : WireStroke ? "wireLine" : "trenchWorld";
+                string operation = Current == Mode.Road ? "roadBuild" : "trenchWorld";
                 var cmd = new JObject { ["c"] = operation, ["points"] = PointArray(worldStroke), ["preview"] = !commit };
                 if (operation != "roadBuild" && trenchReverse) cmd["reverse"] = true;
                 session.Net?.Command(cmd, r =>
@@ -473,9 +473,8 @@ namespace SE.Runtime.Session
                     if (commit)
                     {
                         int skipped = ProtocolDecoder.Int(r.Raw?["skipped"]);
-                        bool wireLine = operation == "wireLine";
-                        string done = (road ? "Road construction started" : wireLine ? "Wiring party sent out" : "Trench construction started")
-                            + (skipped > 0 ? $" · {skipped} {(road ? (skipped == 1 ? "segment" : "segments") : wireLine ? (skipped == 1 ? "post" : "posts") : (skipped == 1 ? "hex" : "hexes"))} skipped" : "");
+                        string done = (road ? "Road construction started" : "Trench construction started")
+                            + (skipped > 0 ? $" · {skipped} {(road ? (skipped == 1 ? "segment" : "segments") : (skipped == 1 ? "hex" : "hexes"))} skipped" : "");
                         Say(ReadableError(r) ?? done, r.Error == null, Time.unscaledTime);
                     }
                     else if (token == trenchToken && (Current == Mode.Trench || Current == Mode.Road))

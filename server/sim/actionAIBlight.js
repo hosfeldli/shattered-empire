@@ -21,7 +21,7 @@
 //   - Falling back (breaking): a lane's local strength under 35 % of its peak this wave, with the Mire massed at the gate,
 //     breaks: its troops disengage to the nearest line a teammate holds (the human's first), else the base, and hold there
 //     for the rest of the wave instead of dying in place.
-//   - Field works (fortifyLanes): between waves, the gate works (fortifyGate: bunker, wire, sandbags, turrets, then the
+//   - Field works (fortifyLanes): between waves, the gate works (fortifyGate: bunker, sandbags, turrets, then the
 //     emplacements) at every lane of its sector that is open or opens within two waves (the coming wave's and a newly
 //     opened lane's first), plus a trench across each gate (a fire line the Mire must fill before it flows on). Lost
 //     works are rebuilt (the slots remember their structure).
@@ -236,8 +236,8 @@ function fallbackPoint(game, civ, owner, lane, home) {
  * stays for the army); a slot whose structure was lost is built again. Inside the ring of influence first: a slot
  * outside it steps back toward the base before it pays the surcharge.
  */
-// blight round 2 (2026-12-14): wire in front of the barricades (cheap; packs cross it at half speed under the guns)
-const GATE_WORKS = [['bunker', 0, 1.2], ['wire', 0, 4.4], ['barricade', -1.7, 2.4], ['barricade', 1.7, 2.4], ['wire', -1.7, 4.2], ['wire', 1.7, 4.2], ['city_turret', -2.8, .2], ['city_turret', 2.8, .2],
+// artaudit 2026-12-23: the wire in front of the barricades (blight round 2) is gone with barbed wire itself
+const GATE_WORKS = [['bunker', 0, 1.2], ['barricade', -1.7, 2.4], ['barricade', 1.7, 2.4], ['city_turret', -2.8, .2], ['city_turret', 2.8, .2],
   ['turret', 0, -.6], ['bunker', -2.2, -1.6], ['bunker', 2.2, -1.6], ['barricade', 0, 3.4], ['artillery_post', 0, -4.5]];
 export function fortifyGate(game, civ, p, hold, reserve = 150, skip = false) {
   const yaw = Math.atan2(hold.ox, hold.oz);
@@ -298,7 +298,7 @@ export function fortifyLanes(game, civ, p, home, { per = 2, reserve = 150 } = {}
   let n = 0;
   for (const i of lanes) {
     const L = h.lanes[i], hold = laneHoldFor(L, home);
-    // a bare gate the coming wave uses: its first works before the army (a low reserve, the cheap wire and barricades
+    // a bare gate the coming wave uses: its first works before the army (a low reserve, the cheap barricades
     // when the bunker is out of reach)
     let near = 0;
     if (rank(i) <= 1) for (const b of game.buildings.values()) if (b.owner === civ.id && ACTION_BUILDINGS[b.type]?.field && distance(b, hold) < 8) near++;

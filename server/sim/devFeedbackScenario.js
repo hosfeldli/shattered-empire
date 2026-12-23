@@ -723,7 +723,7 @@ export function stageRidge(game) {
 // sites (energy, supply, radar, defense, repair). Everything is ordinary gameplay data; nothing changes a rule. The
 // client (GameBootstrap.FeedbackShots.cs, group 'art') frames each, plus a road bridge it finds itself.
 export const FB_ART_FACILITIES = ['depot', 'power_plant', 'barracks', 'motor_works', 'heavy_weapons', 'airfield', 'missile_silo'];
-export const FB_ART_FIELD = ['barricade', 'wire', 'guard_post', 'bunker', 'turret', 'aa_battery', 'sensor_post', 'repair_point', 'artillery_post', 'fort'];
+export const FB_ART_FIELD = ['barricade', 'guard_post', 'bunker', 'turret', 'aa_battery', 'sensor_post', 'repair_point', 'artillery_post', 'fort'];
 export const FB_ART_INFANTRY = ['rifle_squad', 'militia', 'engineer', 'anti_armor', 'mortar_team', 'special_forces', 'exo_infantry'];
 export function stageArt(game) {
   const me = game.civs[0];

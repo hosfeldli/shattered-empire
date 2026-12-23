@@ -130,6 +130,22 @@
      ]
     }
    ]
+  },
+  {
+   "heading": "World and art",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Structures and bridges wear their team colour as weathered field paint instead of a bright plastic tint, and their team glow is much quieter.",
+      "Timber bridges are now wood and steel bridges painted metal, instead of looking like stone.",
+      "Hovering or selecting a round field structure now shows a thin ring in its owner's colour, like units have, instead of a thick glowing white disc under it.",
+      "Boulders no longer sit in town squares, city plazas, research sites, base pads or point sites.",
+      "Barbed wire has been removed from the game: it is no longer in the build menu or the AI's build lists. Wire in an older save is cleared and its cost refunded when the save loads."
+     ]
+    }
+   ]
   }
  ],
  "fixes": []

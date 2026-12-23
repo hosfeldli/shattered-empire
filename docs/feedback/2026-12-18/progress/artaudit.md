@@ -1,0 +1,83 @@
+# artaudit: world and art lane
+
+Lane `fb/artaudit` (worktree `D:\Projects\se_scratch\fb\artaudit`). From 2026-12-23 this lane is also the world and art agent. It inherits:
+- fb/ruins: ruins, settlement roads, city walls;
+- fb/shoreline: open-country roads, ocean seams, cliffs, infantry shadow banding;
+- fb/mapevents-polish: flood water, drop smoke.
+
+The before baseline is `D:\Projects\se_scratch\fb\artaudit_before`, at 4b5152fe47d10d15cd69fc467143501d9d36a42b. It does not have the master-materials commit 3bea9d3; a1 and later builds do.
+
+## Done
+
+### 898cffe: team colour as field paint, quieter glow, bridge materials
+- **Field paint.** Structures, bridges and props wear team colour as weathered field paint: `TeamPalette.FieldPaint` gives 70% chroma at .85 value. This replaces the saturated tint.
+- **Glow.** The facility team glow drops from .22 to .05 emission.
+- **Bridge materials.** `build_bridges.py` now tags timber as WOOD and iron as painted SHEET. Before, they read as stone. 22 bridge models were re-tagged. Only their surface bytes changed; the geometry is as committed.
+
+### 294c718: hover and selection ring; no boulders in plazas
+- **What drew the white ring.** The thick opaque white ring or disc around and under round field structures was the commander's hover overlay. `Commander.DrawBuildingHover` drew `MeshKit.Ring` at footprint scale in pale `(.86,.96,.92)` with alpha .55. In the instanced shader, alpha is emission, so the ring glowed. A second halo ring sat at +.07.
+  - The screen-centre cursor in the feedback captures hovers whatever is in the middle, so it showed in close shots.
+  - In play it showed whenever the mouse was over a structure.
+- **The new ring.** Hover and selection on round structures now draw one `MeshKit.RingThin` in the owner's field colour, with low emission (.38 hover, .5 selected). This matches the unit rings.
+- **Boulders.**
+  - Terrain rocks skip tiles that carry the new `Blocked` bit 4. That bit marks tiles within reach of any objective site: settlement plazas, base compounds and pads, point sites.
+  - `CityRenderer.IsRockBlocked` sets the bit through `TerrainRenderer.RockBlockedAt`, which is applied in `SetBlocked`. This keeps `CityRenderer.Slicing.cs` untouched, because the user has uncommitted edits there.
+  - Trees and grass are unchanged.
+- **The faceted grey "icosahedron" in research plazas is not a rock.** It is `Part.Dome` (low-poly `MeshKit.Dome`) in `ActionRuin` case "research":
+  ```
+  Module(c, Part.Dome, .56f, -.35f, new float3(.24f,.14f,.24f), gray, .1f, .10f)
+  ```
+  It is lifted .10 with nothing under it. That code belongs to the ruins work (now inherited here), and it is handled in the ruins item.
+
+### Barbed wire removed (user: "Remove the barbed wire line")
+- **Server**
+  - `wire` is out of `ACTION_BUILDINGS` and listed in `REMOVED_BUILDINGS`. Saves drop it and refund 12 Materials per post on load.
+  - The `wireLine` command answers "Barbed wire is no longer built."
+  - The AI blight gate works and the horde reward works no longer list wire.
+  - The fbart staging no longer places wire.
+  - `wireWorks.js` and `wireField.js` were deleted.
+- **Client**
+  - Removed:
+    - the build wheel entry;
+    - the wire stroke tool;
+    - the tool chip, preview and hover card text;
+    - the icon;
+    - the `wire` defense kind;
+    - the staged-model key (it was the last key, so no other slot moves);
+    - `CityRenderer.WireRuns.cs`;
+    - the `Bld_wire_*` models and `tools/blender/build_wire.py`.
+  - The horde bench "flame" scene stages three barricades in place of the wire line.
+- **Kept on purpose.** These are trench and battlefield scenery, or network-format names, not the structure:
+  - trench wire belts (`Fw_wire`, `Part.Wire`);
+  - the base perimeter wire;
+  - warzone wire belts;
+  - mire `OBS_WIRE`;
+  - the horde `TRANSIENT` 'wire' keys.
+- **Tests**
+  - New: `test/wire-removed-2026-12-23.test.js`.
+  - Full `npm test`: 805 pass, 1 fail.
+  - The failure is `spectator-delta-2026-11-19` ("no deltas for an old client", a timing assertion). It fails the same way on the 4b5152f baseline, so it was already failing.
+
+## Drifted bridge pieces (left as committed)
+These committed models differ from a fresh export of `build_bridges.py` in their geometry, not only their surfaces. They were not re-exported, so that someone's hand fix is not lost:
+- Steel: BridgeSteel_Fallen, BridgeSteel_Rail, BridgeSteel_Rail_D
+- Stone: BridgeStone_Bay, BridgeStone_Bay_D, BridgeStone_Fallen, BridgeStone_Rail, BridgeStone_Rail_D
+
+BridgeTimber_Rail and BridgeTimber_Rail_D had also drifted. They keep their committed geometry, with the new WOOD surfaces spliced in.
+
+## Release notes (also in docs/releases/0.13.0/notes.json, "World and art")
+- Structures and bridges wear their team colour as weathered field paint instead of a bright plastic tint, and their team glow is much quieter.
+- Timber bridges are now wood and steel bridges painted metal, instead of looking like stone.
+- Hovering or selecting a round field structure now shows a thin ring in its owner's colour, like units have, instead of a thick glowing white disc under it.
+- Boulders no longer sit in town squares, city plazas, research sites, base pads or point sites.
+- Barbed wire has been removed from the game: it is no longer in the build menu or the AI's build lists. Wire in an older save is cleared and its cost refunded when the save loads.
+
+## Queue
+1. Roads: take over fb/shoreline's roads work.
+2. Ocean seams.
+3. Sandbag redesign: individual stacked bags in running bond, burlap texture, following curves.
+4. Ruins completion: merge fb/ruins at 5add166 and compile it first.
+5. Building quality pass: scale, bevels, materials, readability; coordinate badge anchors with the readable lane.
+6. Bridges: a river crossing in the fbart staging, then capture.
+7. Cliffs and infantry shadow banding.
+8. Flood and drop smoke: fb/mapevents-polish at 804645f, coordinated with the gameplay agent.

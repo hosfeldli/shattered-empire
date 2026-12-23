@@ -588,12 +588,6 @@ namespace SE.Runtime.UI
                     break;
                 case "silo": Poly(c, 0.5f, 0.06f, 0.62f, 0.24f, 0.62f, 0.72f, 0.74f, 0.88f, 0.26f, 0.88f, 0.38f, 0.72f, 0.38f, 0.24f); Circle(dark, 0.5f, 0.36f, 0.05f); break;
                 // ---------------------------------------------------- field defenses
-                case "wire":
-                    // 0.9.0 (Blight): barbed-wire coils strung between two pickets
-                    Line(c, 0.05f, 0.14f, 0.88f, 0.14f, 0.34f); Line(c, 0.05f, 0.86f, 0.88f, 0.86f, 0.34f);
-                    for (int k = 0; k < 4; k++) Ellipse(c, 0.035f, 0.26f + k * 0.16f, 0.62f, 0.1f, 0.2f, 0f);
-                    Line(c, 0.03f, 0.1f, 0.42f, 0.9f, 0.42f); Line(c, 0.03f, 0.1f, 0.82f, 0.9f, 0.82f);
-                    break;
                 case "sandbags":
                     foreach (var (x, y) in new[] { (0.2f, 0.72f), (0.44f, 0.72f), (0.68f, 0.72f), (0.32f, 0.5f), (0.56f, 0.5f) }) Circle(c, x, y, 0.13f);
                     Box(c, 0.07f, 0.72f, 0.81f, 0.85f); Box(c, 0.19f, 0.5f, 0.69f, 0.6f);
@@ -752,7 +746,6 @@ namespace SE.Runtime.UI
                 case "missile_silo": return "silo";
                 case "town": return "hq";
                 case "barricade": return "sandbags";
-                case "wire": return "wire";
                 case "guard_post": return "guard_post";
                 case "bunker": return "bunker";
                 case "turret": return "at_gun";
