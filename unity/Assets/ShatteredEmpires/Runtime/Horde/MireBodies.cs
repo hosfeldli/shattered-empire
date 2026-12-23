@@ -527,7 +527,7 @@ namespace SE.Runtime.Horde
                     PosYaw = new float4(b.P - new float3(0, .6f * M * grow, 0), b.Yaw),
                     Motion = new float4(M * grow, 5, b.Start, b.Seed),
                     Events = new float4(1.6f, .6f, 0, 0),
-                    Extra = new float4(b.Spin, b.Start, 1f, Fx ? -.5f : 0f),   // blightfx: tumbling, the pale belly darkened with tar
+                    Extra = new float4(b.Spin, b.Start, 1f, Fx ? -.8f : 0f),   // blightfx: tumbling, the pale belly darkened with tar
                 };
                 if (lod == 0) outs[0][c0++] = inst; else if (lod == 1) outs[1][c1++] = inst; else outs[2][c2++] = inst;
                 var p = (Vector3)b.P;
@@ -965,13 +965,16 @@ namespace SE.Runtime.Horde
                     if (s >= w.Cur) { clip = 4; start = w.ChangeAt + r4 * .15f; rate = 1.4f; if (SlumpT < 1f) scale *= 1f - math.smoothstep(SlumpT * .45f, SlumpT, Time - w.ChangeAt); }
                     else if (s >= w.Prev) { clip = 3; start = w.ChangeAt + r4 * .3f; rate = 1.4f; }
                     if (scale < .002f) scale = 0f;
+                    // blightfx: a body on its back or side shows the model's pale belly, which reads as a cream cut-out on the
+                    // slick (captures 2026-12-22, bodies flipped by craters and gun lanes); tar it dark as it turns over
+                    float tar = fx && heat <= 0f ? .85f * math.smoothstep(1.1f, 1.9f, math.abs(roll)) : 0f;
                     var inst = new HordeInstance
                     {
                         PosYaw = new float4(w.X + ox, y, -(w.Z + oz), yaw),
                         Motion = new float4(scale, clip, start, r6 * 10f),
                         Events = new float4(rate, burning ? 1.3f : scorched ? .8f : (.28f + .14f * r2) * math.saturate(1.6f / w.Grow - .1f), pitch, roll),   // far (grown) bodies glow less: no orange speckle at wide zoom
                         // z: the shudder (SE/MireCreature); y: a hit flash on some of the hex's bodies; w: on fire (> 0) or a curled husk (< 0)
-                        Extra = new float4(0f, r11 < .22f ? w.Flash : 0f, agit, husk > 0f ? -husk : heat),
+                        Extra = new float4(0f, r11 < .22f ? w.Flash : 0f, agit, husk > 0f ? -husk : tar > .01f ? -tar : heat),
                     };
                     int o2 = w.Offset + s;
                     if (w.Lod == 0) Out0[o2] = inst; else if (w.Lod == 1) Out1[o2] = inst; else Out2[o2] = inst;
