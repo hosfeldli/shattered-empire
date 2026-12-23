@@ -166,71 +166,165 @@ def ifv_turret(save, name='IfvTurret'):
 # The renderer's wheels: the shared Wheel (r .106, half width .039) at x +-.239, y -.38 and .36, centre z .104.
 SC_TRACK, SC_REAR, SC_FRONT, SC_WZ, SC_R = .239, -.38, .36, .104, .106
 
+# bodycam2 (2026-12-23, user: "the scout buggy's body isn't good"): rebuilt as a light recon buggy to the standard of the
+# vehicles passes: a low open tub under a tubular roll cage, exposed long-travel suspension (wishbones up front, trailing
+# arms behind, coil-over dampers), the renderer's big off-road tyres, a pintle gun on the cage over a standing gunner, a
+# spare wheel, jerry cans and kit on the rear rack, panels, seams and fasteners for the matte weathered paint to catch.
+# The gunner's eye is the body cam (UnitRenderer.BodyCam.cs: Kind.Buggy at SC_EYE x .84).
+SC_GUN_Z, SC_EYE = .505, (0, -.205, .568)   # a helmet camera just over his helmet, behind his face
+
+def _rings(a, p0, p1, n, r, key, segs=6):
+    """n short rings along p0..p1 (a coil spring)."""
+    p0, p1 = Vector(p0), Vector(p1)
+    d = p1 - p0
+    for k in range(n):
+        a.cyl(p0 + d * ((k + .5) / n) - d.normalized() * .002, d, r, r, .004, key, segs=segs, bevel=0)
+
 def scout(save, name='Scout'):
-    """An open light-strike scout car: a low narrow tub between big flared fenders, a roll cage carrying a
-    machine gun, two crew, a spare wheel and jerry cans at the back. Reads as fast and light from above."""
+    """A light recon buggy: a low open tub under a tubular roll cage, long-travel suspension in the open, two seats, a
+    standing gunner at a pintle machine gun on the cage, a spare wheel, jerry cans, an ammo crate and a rolled tarp on the
+    rear rack. Wheels are the renderer's (SC_*)."""
     a = Asset(name)
-    low = .125
-    # Tub: low and narrow between the wheels; the hood top passes .244 at y .36 (the renderer's team plates).
-    a.prism([(-.53, low), (-.545, .24), (-.20, .25), (.10, .25), (.50, .24), (.535, .19), (.52, low)], 'x', -.185, .185, 'paint', bevel=.01)
-    a.box((0, -.01, .115), (.30, .86, .03), 'dark', bevel=.003)                                  # skid plate / chassis
+    # LOD0 budget (6000): small fittings (under 5 cm drawn) go unchamfered
+    _box = a.box
+    a.box = lambda c, sz, key='paint', bevel=.006, taper=None: _box(c, sz, key, bevel if max(sz) >= .05 else 0, taper)
+    # tubes run into each other at the joints: no end caps
+    a.beam = lambda p0, p1, r, key='steel', segs=6: a.cyl(p0, Vector(p1) - Vector(p0), r, r, (Vector(p1) - Vector(p0)).length, key, segs, bevel=0, caps=False)
+    T = .0095   # cage tube radius
+    # ---- floor pan, tub, nose and engine bay
+    a.prism([(-.47, .15), (-.49, .205), (.36, .205), (.50, .19), (.53, .165), (.47, .142), (-.40, .142)], 'x', -.125, .125, 'dark', bevel=.004)
+    a.prism([(-.33, .17), (-.335, .255), (.19, .255), (.25, .24), (.29, .205), (.27, .17)], 'x', -.162, .162, 'sheet', bevel=.007)
+    a.prism([(.24, .17), (.24, .246), (.40, .257), (.50, .238), (.535, .205), (.52, .168)], 'x', -.138, .138, 'sheet', bevel=.007)
+    a.prism([(-.535, .17), (-.548, .25), (-.42, .285), (-.33, .29), (-.32, .17)], 'x', -.15, .15, 'sheet', bevel=.007)
+    # seams, fasteners and louvres: the hood's centre seam and shut line, Dzus fasteners, the engine cover's louvres
+    a.box((0, .38, .2575), (.003, .26, .002), 'dark', bevel=0)
+    a.box((0, .262, .248), (.26, .003, .004), 'dark', bevel=0)
+    for x in (-.12, .12):
+        for y in (.28, .47):
+            a.cyl((x, y, .247 + (.40 - abs(y - .40)) * .0), 'z', .005, .005, .012, 'steel', segs=5, bevel=0)
+    for k in range(5):
+        a.box((0, -.36 - k * .03, .289 - k * .006), (.17, .012, .004), 'grille', bevel=0)
+    a.box((0, .536, .19), (.20, .006, .035), 'grille', bevel=0)                                  # radiator in the nose
     for s in (-1, 1):
-        for y in (SC_REAR, SC_FRONT):
-            # flared fenders over each wheel, linked to the tub by a mudguard
-            _fender(a, min(s * .18, s * .295), max(s * .18, s * .295), y, SC_WZ, SC_R + .014, SC_R + .036, low - .005)
-            a.box((s * .205, y, .232), (.05, .14, .012), 'edge', bevel=.002)
-            a.cyl((s * .12, y, SC_WZ), 'x', .02, .02, .10, 'dark', segs=8, bevel=0)              # suspension arm stub
-        # side rails / nerf bars between the fenders, door cut-outs
-        a.beam((s * .20, SC_REAR + .14, .16), (s * .20, SC_FRONT - .14, .16), .013, 'dark')
-        a.box((s * .186, -.05, .215), (.004, .20, .03), 'dark', bevel=0)
-        # headlights, tail lights
-        a.box((s * .12, .525, .205), (.06, .02, .04), 'dark', bevel=.004)
-        a.box((s * .12, .536, .205), (.045, .004, .028), 'lamp', bevel=0)
-        a.box((s * .15, -.547, .21), (.04, .006, .02), 'tail', bevel=0)
-    # Hood: louvres down the centre, a brush bar across the nose.
-    for k in range(4):
-        a.box((0, .17 + k * .045, .249 - k * .0012), (.14, .016, .008), 'grille', bevel=0)
-    a.box((0, .53, .16), (.30, .03, .07), 'grille', bevel=.004)
-    for x in (-.13, .13):
-        a.beam((x, .545, .13), (x, .56, .25), .008, 'dark')
-    a.beam((-.13, .56, .25), (.13, .56, .25), .008, 'dark')
-    # Folding windscreen frame with a low glass pane.
-    a.prism([(.10, .25), (.06, .33), (.066, .332), (.106, .252)], 'x', -.16, .16, 'glass', bevel=0)
-    a.beam((-.165, .10, .25), (-.165, .06, .335), .006, 'dark'); a.beam((.165, .10, .25), (.165, .06, .335), .006, 'dark')
-    a.beam((-.165, .06, .335), (.165, .06, .335), .006, 'dark')
-    # Seats and the driver (left) with his wheel; the gunner stands at the cage gun behind.
-    for x in (-.085, .085):
-        a.box((x, -.04, .275), (.11, .10, .04), 'webbing', bevel=.008)
-        a.box((x, -.095, .33), (.11, .025, .12), 'webbing', bevel=.006, taper=(1, 1))
-    a.cyl((-.085, .045, .31), (0, -.5, 1), .03, .03, .008, 'dark', segs=12, bevel=0)
-    _figure(a, -.085, -.04, .275, sitting=True, arms_to=(-.085, .04, .315))
-    _figure(a, .085, -.05, .275, sitting=True)
-    # Roll cage: front hoop, rear hoop, top rails and diagonals.
-    cage = .43
+        # tub side panels: two shut lines, a row of rivets along the sill, a raised rocker guard
+        for y in (.13, -.12):
+            a.box((s * .1625, y, .212), (.002, .003, .075), 'dark', bevel=0)
+        for k in range(4):
+            a.cyl((s * .162, .14 - k * .11, .18), (s, 0, 0), .0035, .0035, .003, 'steel', segs=4, bevel=0)
+        a.box((s * .166, -.03, .176), (.01, .42, .018), 'edge', bevel=.003)
+        # nose and engine bay side seams
+        a.box((s * .1385, .40, .21), (.002, .004, .06), 'dark', bevel=0)
+        a.box((s * .1505, -.44, .23), (.002, .004, .08), 'dark', bevel=0)
+        # tail lights, exhaust tips
+        a.box((s * .12, -.548, .235), (.03, .006, .016), 'tail', bevel=0)
+    for x in (-.07, -.04):
+        a.cyl((x, -.50, .175), 'y', .011, .012, .07, 'steel', segs=8)
+    # ---- long-travel suspension, in the open: wishbones and coil-overs up front, trailing arms and coil-overs behind
     for s in (-1, 1):
-        a.beam((s * .175, .07, .25), (s * .155, .02, cage - .01), .011, 'dark')
-        a.beam((s * .175, -.33, .25), (s * .155, -.30, cage), .011, 'dark')
-        a.beam((s * .155, .02, cage - .01), (s * .155, -.30, cage), .011, 'dark')
-        a.beam((s * .175, -.33, .25), (s * .155, .02, cage - .01), .008, 'dark')
-    a.beam((-.155, .02, cage - .01), (.155, .02, cage - .01), .011, 'dark')
-    a.beam((-.155, -.30, cage), (.155, -.30, cage), .011, 'dark')
-    a.beam((-.155, -.14, cage - .005), (.155, -.14, cage - .005), .01, 'dark')
-    # Pintle machine gun on the cage's middle bar, firing forward over the cab; the gunner behind it.
-    g = cage + .035
-    a.beam((0, -.14, cage), (0, -.14, g - .012), .01, 'dark')
-    a.box((0, -.125, g), (.034, .10, .036), 'dark', bevel=.004)
-    a.cyl((0, -.075, g + .002), 'y', .012, .012, .07, 'dark', segs=8)
-    a.cyl((0, -.005, g + .002), 'y', .0065, .0065, .13, 'dark', segs=8, bevel=0)
-    a.cyl((0, .125, g + .002), 'y', .009, .008, .022, 'dark', segs=8)
-    a.box((-.03, -.12, g - .006), (.03, .05, .04), 'edge', bevel=.004)                       # ammo can
-    _figure(a, 0, -.24, .26, arms_to=(0, -.175, g - .005))
-    # Rear deck: spare wheel standing up, two jerry cans, an ammo crate, a whip antenna.
-    a.lathe([(.05, -.03), (.082, -.03), (.088, -.018), (.088, .018), (.082, .03), (.05, .03)], 'y', 'rubber', segs=16, center=(0, -.53, .29))
-    a.lathe([(0, -.025), (.05, -.025), (.05, .025), (0, .025)], 'y', 'steel', segs=12, center=(0, -.53, .29))
-    for x in (-.13, .13):
-        a.box((x, -.45, .295), (.06, .10, .09), 'paint' if x < 0 else 'edge', bevel=.006)
-    a.box((0, -.42, .27), (.10, .06, .045), 'wood', bevel=.004)
-    _whip(a, .16, -.50, .25, .34)
+        y = SC_FRONT
+        a.cyl((s * .182, y, SC_WZ), (s, 0, 0), .028, .024, .022, 'dark', segs=8, bevel=0)              # hub carrier
+        for dy in (-.05, .05):
+            a.beam((s * .115, y + dy, .155), (s * .182, y, SC_WZ - .02), .0075, 'steel')         # lower wishbone
+            a.beam((s * .12, y + dy * .8, .228), (s * .18, y, SC_WZ + .035), .0065, 'steel')     # upper wishbone
+        top = (s * .118, y - .03, .335)
+        a.beam((s * .172, y, SC_WZ - .005), top, .0055, 'steel')                                  # damper shaft
+        a.cyl((s * .172, y, SC_WZ - .005), Vector(top) - Vector((s * .172, y, SC_WZ - .005)), .012, .012, .11, 'dark', segs=8, bevel=0)   # damper body
+        _rings(a, (s * .162, y - .006, .16), top, 5, .019, 'edge')
+        a.cyl(top, 'y', .012, .012, .05, 'dark', segs=6, bevel=0)                                          # remote reservoir
+        a.beam((s * .11, y + .02, .23), (s * .182, y + .05, SC_WZ), .005, 'dark')                # steering rod
+        y = SC_REAR
+        a.cyl((s * .182, y, SC_WZ), (s, 0, 0), .028, .024, .022, 'dark', segs=8, bevel=0)
+        a.beam((s * .13, y + .24, .165), (s * .182, y, SC_WZ), .011, 'dark', segs=8)             # trailing arm
+        a.beam((s * .11, y + .20, .215), (s * .175, y + .01, SC_WZ + .03), .006, 'steel')        # radius rod
+        top = (s * .125, y + .07, .35)
+        a.beam((s * .175, y - .005, SC_WZ - .005), top, .0055, 'steel')
+        a.cyl((s * .175, y - .005, SC_WZ - .005), Vector(top) - Vector((s * .175, y - .005, SC_WZ - .005)), .012, .012, .12, 'dark', segs=8, bevel=0)
+        _rings(a, (s * .165, y + .005, .165), top, 6, .02, 'edge')
+        a.beam((s * .12, y, .15), (s * .182, y, SC_WZ - .01), .006, 'steel')                     # half shaft
+        # tube fender hoops over the tyres and short mud flaps behind them
+        for yc in (SC_FRONT, SC_REAR):
+            arc = _arch(yc, SC_WZ, SC_R + .03, .17, 6)
+            for i in range(len(arc) - 1):
+                a.beam((s * .225, arc[i][0], arc[i][1]), (s * .225, arc[i + 1][0], arc[i + 1][1]), .005, 'dark', segs=5)
+            a.beam((s * .16, yc, .245), (s * .225, yc - .02, SC_WZ + SC_R + .03), .005, 'dark', segs=5)
+        a.box((s * .235, SC_REAR - .135, .14), (.05, .004, .06), 'rubber', bevel=0)
+    # ---- roll cage
+    for s in (-1, 1):
+        A0, A1 = (s * .15, .235, .25), (s * .135, .04, .47)
+        B0, B1 = (s * .16, -.31, .255), (s * .14, -.30, .48)
+        a.beam(A0, A1, T, 'dark', segs=6)                                       # A pillar
+        a.beam(A1, B1, T, 'dark', segs=6)                                       # roof rail
+        a.beam(B0, B1, T, 'dark', segs=6)                                       # main hoop leg
+        a.beam(B1, (s * .13, -.52, .29), T * .9, 'dark', segs=5)                # rear stay
+        a.beam((s * .144, .158, .34), (s * .153, -.303, .34), T * .85, 'dark', segs=5)   # door bar
+        a.beam((s * .15, .2, .258), (s * .157, -.29, .258), T * .8, 'dark', segs=5)       # sill bar
+        a.beam(A0, (s * .12, .505, .245), T * .9, 'dark', segs=5)               # nose tube
+        a.beam((s * .12, .505, .245), (s * .105, .555, .215), T * .9, 'dark', segs=5)
+        a.beam((s * .105, .555, .215), (s * .1, .55, .155), T * .9, 'dark', segs=5)
+        a.beam((s * .12, .505, .245), (s * .1, .55, .155), T * .7, 'dark', segs=5)
+        a.box((s * .14, .046, .462), (.022, .018, .02), 'dark', bevel=.003)     # gussets at the corners
+        a.box((s * .142, -.298, .47), (.022, .02, .022), 'dark', bevel=.003)
+        a.box((s * .165, .08, .38), (.004, .03, .022), 'dark', bevel=.002)      # mirror on the pillar
+        a.beam((s * .14, .09, .375), (s * .164, .082, .38), .003, 'dark', segs=5)
+    a.beam((-.135, .04, .47), (.135, .04, .47), T, 'dark', segs=6)
+    a.beam((-.14, -.30, .48), (.14, -.30, .48), T, 'dark', segs=6)
+    a.beam((-.138, -.13, .476), (.138, -.13, .476), T, 'dark', segs=6)         # the gun bar
+    a.beam((-.155, -.305, .27), (.14, -.30, .475), T * .8, 'dark', segs=5)     # X brace in the main hoop
+    a.beam((.155, -.305, .27), (-.14, -.30, .475), T * .8, 'dark', segs=5)
+    a.beam((-.105, .555, .215), (.105, .555, .215), T * .9, 'dark', segs=5)    # bumper
+    a.beam((-.13, -.52, .29), (.13, -.52, .29), T * .9, 'dark', segs=5)        # rear rack frame
+    a.beam((-.13, -.52, .29), (-.13, -.33, .29), T * .7, 'dark', segs=5); a.beam((.13, -.52, .29), (.13, -.33, .29), T * .7, 'dark', segs=5)
+    # lamps: a light bar on the cage's front bar, two round lamps on the nose tubes
+    a.box((0, .052, .487), (.20, .02, .022), 'dark', bevel=.003)
+    a.box((0, .0625, .487), (.18, .002, .012), 'lamp', bevel=0)
+    for s in (-1, 1):
+        a.cyl((s * .095, .51, .262), 'y', .02, .022, .022, 'dark', segs=10)
+        a.cyl((s * .095, .532, .262), 'y', .016, .016, .002, 'lamp', segs=10, bevel=0)
+    # ---- cockpit: dash, wheel, two bucket seats with their crew
+    a.box((0, .15, .285), (.27, .04, .05), 'dark', bevel=.006)
+    a.box((-.07, .17, .312), (.06, .012, .02), 'polymer', bevel=.002)          # gauges / radio head
+    a.cyl((-.075, .07, .292), (0, -.55, 1), .007, .007, .07, 'dark', segs=6, bevel=0)
+    a.cyl((-.075, .04, .335), (0, -.55, 1), .03, .03, .007, 'dark', segs=12, bevel=0)
+    for x in (-.075, .075):
+        a.box((x, -.07, .27), (.10, .10, .03), 'webbing', bevel=.008)
+        a.box((x, -.125, .335), (.10, .025, .13), 'webbing', bevel=.007, taper=(.9, 1))
+        for sx in (-1, 1): a.box((x + sx * .047, -.07, .29), (.014, .09, .035), 'webbing', bevel=.004)
+    _figure(a, -.075, -.08, .275, sitting=True, arms_to=(-.075, .04, .34))
+    _figure(a, .075, -.08, .275, sitting=True, arms_to=(.06, .02, .30))
+    a.cyl((.06, -.02, .29), (0, 1, .25), .006, .006, .13, 'dark', segs=6, bevel=0)      # the passenger's carbine
+    # ---- the pintle gun on the cage bar and its gunner standing behind the seats
+    g = SC_GUN_Z
+    a.beam((0, -.13, .48), (0, -.13, g - .016), .007, 'dark', segs=5)
+    a.box((0, -.13, g - .014), (.04, .026, .012), 'dark', bevel=.002)                  # cradle
+    a.box((0, -.125, g), (.032, .10, .032), 'dark', bevel=.004)                        # receiver
+    a.box((0, -.115, g + .018), (.026, .06, .006), 'dark', bevel=.002)                 # feed cover
+    a.cyl((0, -.075, g + .002), 'y', .011, .011, .06, 'dark', segs=8)                  # barrel shroud
+    a.cyl((0, -.015, g + .002), 'y', .0062, .0062, .12, 'dark', segs=8, bevel=0)       # barrel
+    a.cyl((0, .105, g + .002), 'y', .009, .008, .022, 'dark', segs=8)                  # flash hider
+    a.beam((0, .07, g + .008), (0, .07, g + .022), .0025, 'dark', segs=5)              # front sight
+    a.box((-.034, -.12, g - .006), (.03, .05, .036), 'jerry', bevel=.004)              # ammo can
+    a.beam((-.02, -.11, g + .008), (-.01, -.115, g + .016), .004, 'steel', segs=5)     # belt
+    for x in (-.012, .012): a.beam((x, -.175, g), (x, -.195, g - .006), .0045, 'dark', segs=5)   # spade grips
+    for s in (-1, 1):
+        a.limb((s * .03, -.22, .258), (s * .028, -.222, .33), .015, .017, 'cloth', segs=7)
+        a.limb((s * .028, -.222, .33), (s * .03, -.22, .40), .017, .02, 'cloth', segs=7)
+    _figure(a, 0, -.22, .40, arms_to=(0, -.19, g - .004))
+    # ---- the rear rack: the spare wheel, jerry cans, an ammo crate, a rolled tarp, a whip antenna
+    a.lathe([(.05, -.032), (.084, -.034), (.093, -.022), (.094, 0), (.093, .022), (.084, .034), (.05, .032)], 'y', 'rubber', segs=18, center=(0, -.565, .335))
+    for k in range(9):
+        ang = k / 9 * math.tau
+        a.box((math.cos(ang) * .093, -.565, .335 + math.sin(ang) * .093), (.012, .05, .012), 'rubber', bevel=0)   # tread blocks
+    a.lathe([(0, -.026), (.05, -.026), (.05, .026), (0, .026)], 'y', 'steel', segs=12, center=(0, -.565, .335))
+    a.box((0, -.54, .27), (.10, .02, .04), 'dark', bevel=.003)                          # the wheel's carrier
+    for s in (-1, 1):
+        x = s * .105
+        a.box((x, -.44, .335), (.045, .085, .09), 'jerry', bevel=.005)
+        a.box((x, -.44, .3815), (.03, .025, .006), 'dark', bevel=0)                    # handle
+        a.box((x + s * .0228, -.44, .335), (.002, .06, .06), 'jerry', bevel=0)          # pressed X panel
+        a.box((x, -.44, .335), (.047, .087, .006), 'dark', bevel=0)                     # strap
+    a.box((0, -.40, .31), (.08, .06, .04), 'wood', bevel=.004)
+    a.cyl((-.10, -.36, .315), 'x', .02, .02, .20, 'tarp', segs=10)
+    _whip(a, .14, -.52, .29, .36)
     save(a, ground_ao=.09)
 
 # ======================================================================= towed field gun

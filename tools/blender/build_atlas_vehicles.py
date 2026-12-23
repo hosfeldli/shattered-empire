@@ -72,7 +72,10 @@ MK_AD = [('box', (.25, -.285, .30), (.012, .032, .014), 0), ('box', (-.25, -.285
          ('box', (.25, .035, .30), (.012, .032, .014), 0), ('box', (-.25, .035, .30), (.012, .032, .014), 0),
          ('box', (.15, -.115, .43), (.025, .04, .03), 0), ('box', (-.15, -.115, .43), (.025, .04, .03), 0),
          ('box', (0, -.255, .497), (.07, .03, .012), 0)]
-MK_SCOUT = [('disc', (0, .30, .30), .04, .09)]                     # roundel on the hood
+# bodycam2 (2026-12-23): the rebuilt recon buggy's one small faded mark, a plate on the hood's left (drawn space, x .84)
+MK_SCOUT = [('box', (-.06, .36, .216), (.02, .017, .02), 0)]
+# its paint: a matte, sun-faded sand and olive over dust (the shared olive read as a toy on the open tub)
+CAMO_SCOUT = [(.47, .43, .33), (.39, .37, .28), (.29, .28, .22)]
 MK_TECH = [('box', (.155, .03, .19), (.02, .055, .03), 0), ('box', (-.155, .03, .19), (.02, .055, .03), 0),   # 2026-12-19: door panels
            ('disc', (0, .33, .21), .04, .02)]                                                               # and a hood roundel
 # the technical's paint: a faded civilian white, sand and mud repaint instead of the military camouflage
@@ -153,7 +156,7 @@ def table(ns):
     T['Scout'] = dict(
         parts=[('Scout', lambda: one(build_support.scout), (.84, .84, .84), (0, 0, 0), 0)],
         gear=('wheeled', .239 * .84, [-.38 * .84, .36 * .84], .104 * .84, .84), ground=.0, markings=MK_SCOUT,
-        cull=lambda c, n: n.z < -.9 and c.z < .08, seed=17.1)
+        cull=lambda c, n: n.z < -.9 and c.z < .13, seed=17.1, camo=CAMO_SCOUT, camo_scale=3.4, panels=.16, mark_fade=.45)
     T['Technical'] = dict(
         # 2026-12-19: the technical, true scale (build_military.technical / technical_mount)
         parts=[('Technical', lambda: mil(ns, 'technical', 'Technical'), (1, 1, 1), (0, 0, 0), 0),
@@ -248,7 +251,7 @@ def run(name, models_dir, atlas_dir, bake=True, export=True, ns=None):
     weights = {e.name: (.25 if e.name.endswith('Track') else .35 if e.name.endswith('WheelLod') else 1.0) for e in extras}
     se_atlas.pack(parts + extras, margin=.004, weights=weights)
     if bake:
-        se_atlas.bake(parts + extras, name, atlas_dir, size=1024, markings=spec['markings'], ground=spec.get('ground', 0), seed=spec.get('seed', 0), camo=spec.get('camo'), camo_scale=spec.get('camo_scale', se_atlas.CAMO_SCALE_GROUND), panels=spec.get('panels', 0.0))
+        se_atlas.bake(parts + extras, name, atlas_dir, size=1024, markings=spec['markings'], ground=spec.get('ground', 0), seed=spec.get('seed', 0), camo=spec.get('camo'), camo_scale=spec.get('camo_scale', se_atlas.CAMO_SCALE_GROUND), panels=spec.get('panels', 0.0), mark_fade=spec.get('mark_fade', 0.0))
     ground.hide_set(True); ground.hide_render = True
     out = []
     if export:
