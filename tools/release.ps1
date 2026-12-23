@@ -9,6 +9,10 @@
     powershell -ExecutionPolicy Bypass -File tools\release.ps1 -Version 0.5.0           # server + client
     powershell -ExecutionPolicy Bypass -File tools\release.ps1 -Server                  # server only
     powershell -ExecutionPolicy Bypass -File tools\release.ps1 -Client -Version 0.5.0
+    powershell -ExecutionPolicy Bypass -File tools\release.ps1 -PackageOnly -Il2cpp            # an IL2CPP player ZIP, locally
+
+  Scripting backend: Mono by default; -Il2cpp builds the player with IL2CPP (needs the Visual Studio C++ build tools).
+  With -SkipBuild the existing build's backend is reported, and a folder holding both backends' files stops the release.
 
   Release notes gate: a client release (not -PackageOnly) needs -Version and docs/releases/<Version>/notes.json,
   and every docs/releases/* folder (the running changelog) must pass
@@ -25,7 +29,7 @@
        when the tag exists), Cloud Run deploy with APP_VERSION=<sha> (skipped when already live), then
        /api/health is polled until it reports <sha>.
     3. client: Unity batch build when the editor is not running (else the existing unity/Build/Windows),
-       staging without *DoNotShip* folders, build_id.txt stamp, ZIP + SHA-256, upload to
+       staging without *DoNotShip* / *DontShip* folders (Burst debug info, IL2CPP's backup folder), build_id.txt stamp, ZIP + SHA-256, upload to
        gs://<bucket>/downloads/unity-preview-<sha>/, manifest.json merge (other entries kept), then
        /api/downloads and /download/file/<name> are checked.
 
@@ -44,6 +48,7 @@ param(
     [switch]$Force,             # client: re-zip and re-upload even when this build is already published
     [switch]$FullVerify,        # client: download the published ZIP again and compare its SHA-256
     [switch]$PackageOnly,       # client only: build/stage/zip locally (e.g. to test the updater), publish nothing
+    [switch]$Il2cpp,            # client: build the player with IL2CPP instead of Mono (the default)
     [string]$PushBranch = '',   # optional: git push origin HEAD:<branch> after a successful release
     [string]$GcloudConfig = '', # CLOUDSDK_CONFIG directory (default %LOCALAPPDATA%\se-gcloud)
     [string]$UnityExe = '',     # default: Unity Hub path for unity/ProjectSettings/ProjectVersion.txt
@@ -90,6 +95,7 @@ function Find-Gcloud {
 }
 
 $script:Gcloud = $null
+$script:GcloudOffline = $false
 # Runs gcloud.cmd (the bash wrapper does not work on this PC). -Mutating calls are only printed in -DryRun.
 # -Quiet hides stderr and returns $null on failure instead of stopping.
 function Invoke-GCloud {
@@ -97,6 +103,11 @@ function Invoke-GCloud {
     $GArgs = @($GArgs) + @("--project=$Project")
     $line = 'gcloud ' + ($GArgs -join ' ')
     if ($Mutating -and ($DryRun -or $PackageOnly)) { Dry $line; return "" }
+    if ($script:GcloudOffline -and @('meta', 'config') -notcontains $GArgs[0]) {
+        # -PackageOnly without a gcloud configuration: remote reads are only informative there, so they come back empty
+        if ($Quiet) { return $null }
+        Fail "gcloud is not configured, and this step needs it: $line"
+    }
     Write-Verbose $line
     $prev = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
@@ -188,7 +199,10 @@ if ($Client -and -not $PackageOnly) {
 
 $script:Gcloud = Find-Gcloud
 $env:CLOUDSDK_CONFIG = $GcloudConfig
-if (-not (Test-Path $GcloudConfig)) {
+if (-not (Test-Path $GcloudConfig) -and $PackageOnly) {
+    Warn "gcloud config '$GcloudConfig' does not exist: packaging offline (the published manifest is not read)"
+    $script:GcloudOffline = $true
+} elseif (-not (Test-Path $GcloudConfig)) {
     Fail ("gcloud config '$GcloudConfig' does not exist. One-time setup (PowerShell):`n" +
         "      `$env:CLOUDSDK_CONFIG='$GcloudConfig'`n" +
         "      gcloud.cmd auth activate-service-account --key-file=<path to the service-account key .json>`n" +
@@ -196,8 +210,12 @@ if (-not (Test-Path $GcloudConfig)) {
         "    or pass -GcloudConfig <dir> for an existing configuration.")
 }
 $Account = Invoke-GCloud -GArgs @('config', 'get-value', 'account') -Quiet
-if (-not $Account) { Fail "no active gcloud account in $GcloudConfig (run: gcloud.cmd auth activate-service-account --key-file=...)" }
-Info "gcloud   $Account (config $GcloudConfig)"
+if (-not $Account -and $PackageOnly) {
+    if (-not $script:GcloudOffline) { Warn "no active gcloud account in ${GcloudConfig}; packaging offline (the published manifest is not read)" }
+    $script:GcloudOffline = $true
+}
+elseif (-not $Account) { Fail "no active gcloud account in $GcloudConfig (run: gcloud.cmd auth activate-service-account --key-file=...)" }
+else { Info "gcloud   $Account (config $GcloudConfig)" }
 
 # ------------------------------------------------------------------ 1. sanity
 Step 'Sanity checks'
@@ -319,6 +337,7 @@ if ($Client) {
     $UnityProject = Join-Path $Repo 'unity'
     $BuildDir = Join-Path $UnityProject 'Build\Windows'
     $ExeName = 'ShatteredEmpires.exe'
+    $Backend = if ($Il2cpp) { 'IL2CPP' } else { 'Mono' }
     $ZipName = "ShatteredEmpires-Windows-$Sha.zip"
     $ObjectPath = "unity-preview-$Sha/$ZipName"
     $ObjectUrl = "gs://$Bucket/downloads/$ObjectPath"
@@ -331,6 +350,7 @@ if ($Client) {
     $manifestText = Invoke-GCloud -GArgs @('storage', 'cat', $ManifestUrl) -Quiet
     $manifest = $null
     if ($manifestText) { $manifest = $manifestText | ConvertFrom-Json }
+    elseif ($script:GcloudOffline) { Warn 'offline: the published manifest was not read; the local manifest copy lists this build only' }
     else { Warn 'no manifest.json in the bucket yet; a new one will be written' }
     $oldFiles = @()
     if ($manifest -and (Get-Prop $manifest 'files')) { $oldFiles = @($manifest.files) }
@@ -372,6 +392,7 @@ if ($Client) {
             $log = Join-Path $ReleaseDir "unity-build-$Sha.log"
             $uargs = @('-batchmode', '-quit', '-projectPath', "`"$UnityProject`"", '-executeMethod', 'SE.EditorTools.BuildScript.BuildWindows', '-buildId', $Sha, '-logFile', "`"$log`"")
             if ($NewVersion) { $uargs += @('-buildVersion', $NewVersion) }
+            if ($Il2cpp) { $uargs += '-il2cpp' }
             if ($DryRun) { Dry ("`"$UnityExe`" " + ($uargs -join ' ')) }
             else {
                 Info "Unity batch build (log $log) ..."
@@ -381,6 +402,14 @@ if ($Client) {
             }
         }
         if (-not (Test-Path (Join-Path $BuildDir $ExeName))) { Fail "no build at $BuildDir\$ExeName" }
+        # scripting backend: IL2CPP writes GameAssembly.dll, Mono the managed assemblies; both at once is a stale mix
+        $dataDir = Join-Path $BuildDir (([IO.Path]::GetFileNameWithoutExtension($ExeName)) + '_Data')
+        $hasIl2cpp = Test-Path (Join-Path $BuildDir 'GameAssembly.dll')
+        $hasMono = (Test-Path (Join-Path $dataDir 'Managed\mscorlib.dll')) -or (Test-Path (Join-Path $BuildDir 'MonoBleedingEdge'))
+        if ($hasIl2cpp -and $hasMono) { Fail "$BuildDir holds both Mono and IL2CPP player files; rebuild it (BuildScript clears the other backend's files)" }
+        $Backend = if ($hasIl2cpp) { 'IL2CPP' } else { 'Mono' }
+        Info "scripting backend: $Backend"
+        if ($Il2cpp -and -not $hasIl2cpp) { Fail "-Il2cpp was given but $BuildDir is a Mono build" }
         # how old is the build compared with the client source?
         $stampFile = Join-Path $BuildDir 'build_id.txt'
         $marker = $stampFile
@@ -409,15 +438,15 @@ if ($Client) {
         if (-not $reuse) {
             $Stage = Join-Path $ReleaseDir "stage-$Sha"
             if ($DryRun) {
-                Dry "robocopy $BuildDir -> $Stage (without *DoNotShip*), write build_id.txt (build=$Sha), zip -> $Zip"
+                Dry "robocopy $BuildDir -> $Stage (without *DoNotShip* / *DontShip*), write build_id.txt (build=$Sha), zip -> $Zip"
             } else {
                 if (Test-Path $Stage) { Remove-Item -Recurse -Force -LiteralPath $Stage }
                 $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-                & robocopy.exe $BuildDir $Stage /E /XD '*DoNotShip*' /R:2 /W:1 /NP /NFL /NDL /NJH /NJS | Out-Null
+                & robocopy.exe $BuildDir $Stage /E /XD '*DoNotShip*' '*DontShip*' /R:2 /W:1 /NP /NFL /NDL /NJH /NJS | Out-Null
                 $rc = $LASTEXITCODE
                 $ErrorActionPreference = $prev
                 if ($rc -ge 8) { Fail "robocopy to the stage failed ($rc)" }
-                Get-ChildItem -LiteralPath $Stage -Recurse -Directory -Filter '*DoNotShip*' | Remove-Item -Recurse -Force
+                Get-ChildItem -LiteralPath $Stage -Recurse -Directory | Where-Object { $_.Name -like '*DoNotShip*' -or $_.Name -like '*DontShip*' } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
                 Write-Utf8 (Join-Path $Stage 'build_id.txt') "build=$Sha`nversion=$NewVersion`ndate=$Date`n"
                 $tmp = "$Zip.tmp"
                 if (Test-Path $tmp) { Remove-Item -Force $tmp }
@@ -553,7 +582,7 @@ if ($Client) {
             Ok 'downloaded ZIP matches the manifest SHA-256'
         }
     }
-    if ($PackageOnly) { $Summary.Add("client: packaged $Zip (not published)") } else { $Summary.Add("client: $ZipName -> $Site/download") }
+    if ($PackageOnly) { $Summary.Add("client: packaged $Zip ($Backend, not published)") } else { $Summary.Add("client: $ZipName -> $Site/download") }
 }
 
 # ------------------------------------------------------------------ 4. git push (optional)
