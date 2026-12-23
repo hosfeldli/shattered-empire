@@ -53,10 +53,22 @@ class TownAsset(Asset):
         self.H = H; self.seed = seed
         self.breaks = []   # (x0, x1, y0, y1, ztop) soot bands: faces near a break line darken
         self.scorch = []   # ruins overhaul: (centre, radius, strength) fire scorch: plumes above openings, burnt ground
+        self.weather = True   # ruins pass 2: split big faces so streaks, stains and dirt resolve (off for props)
 
-    def export(self, path, ao_radius=.12, ao_rays=24, ao_strength=.70, split_angle=40):
+    def export(self, path, ao_radius=.14, ao_rays=24, ao_strength=.80, split_angle=40):
         bm = self.bm
         bmesh.ops.triangulate(bm, faces=bm.faces[:])
+        # ruins pass 2 (2026-12-22, coordinator: "flat, untextured grey boxes"): colour is per vertex, so a facade of a few
+        # big triangles could not carry stains, streaks or a dirt band. Long edges are split (LOD0 every ~7 cm of the
+        # authored metre, LOD1 ~18 cm, LOD2 not at all) so the weathering below resolves on large walls and slabs.
+        split = {0: .11, 1: .24}.get(LOD[0]) if self.weather else None
+        organic_keys = {k for k, (c, su) in PAL.items() if su in (ROCK, SOIL)}
+        def big(f): return f.calc_area() > .0025 and self.keys[f[self.mat]] not in organic_keys
+        for _ in range(3 if split else 0):
+            long_ = [e for e in bm.edges if e.calc_length() > split and e.link_faces and all(big(f) for f in e.link_faces)]
+            if not long_: break
+            bmesh.ops.subdivide_edges(bm, edges=long_, cuts=1, use_grid_fill=False)
+            bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
         bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table(); bm.normal_update()
         bvh = BVHTree.FromBMesh(bm)
         rnd = random.Random(7); dirs = []
@@ -104,7 +116,7 @@ class TownAsset(Asset):
                 s = 0.
                 for (x0, x1, y0, y1, zt) in self.breaks:
                     if x0 - .02 <= p.x <= x1 + .02 and y0 - .02 <= p.y <= y1 + .02:
-                        s = max(s, max(0., 1 - abs(zt(p) - p.z) / .07) * .35)
+                        s = max(s, max(0., 1 - abs(zt(p) - p.z) / .1) * .5)   # pass 2: darker, wider (a broken skyline in value)
                 for (sc, sr, sk) in self.scorch:
                     d = Vector(p) - Vector(sc)
                     d.z *= .6   # plumes are taller than wide
@@ -112,9 +124,38 @@ class TownAsset(Asset):
                 # low-frequency drift (stains, patched masonry) and fine per-vertex jitter
                 dn = _noise(p, 5.5, self.seed) - .5
                 jn = _noise(p, 31, self.seed + 9) - .5
-                k = shade * (1 - g - s) * (1 + dn * (.16 if not organic else .10) + jn * .06)
+                base = col
+                wallish = not organic and abs(n.z) < .6
+                if wallish and LOD[0] < 2:
+                    # ruins pass 2: rain streaks (noise stretched down the wall: dark vertical runs under sills, ledges and
+                    # broken tops) and blotchy damp stains, strongest on render and concrete
+                    st = _noise((p.x * 26, p.y * 26, p.z * 2.2), 1, self.seed + 21)
+                    s = max(s, max(0., st - .45) * (.8 if surf == CONCRETE else .45))
+                    # exposed brick or bare core at broken edges: render that fell off near a break line shows brick,
+                    # concrete shows its darker aggregate; patchy along the edge
+                    if key in ('plaster', 'plaster2', 'conc'):
+                        near = 0.
+                        for (x0, x1, y0, y1, zt) in self.breaks:
+                            if x0 - .02 <= p.x <= x1 + .02 and y0 - .02 <= p.y <= y1 + .02:
+                                near = max(near, max(0., 1 - (zt(p) - p.z) / .11)) if zt(p) >= p.z - .01 else near
+                        if near > 0 and _noise(p, 14, self.seed + 33) > .42:
+                            exp = PAL['brk_red'][0] if key != 'conc' else (.43, .42, .39)
+                            m = min(1., near * 1.3)
+                            base = tuple(base[i] + (exp[i] - base[i]) * m for i in range(3))
+                if not organic and n.z > .5 and LOD[0] < 2:
+                    # ruins pass 2: upward faces (slabs, sills, roofs seen from the RTS camera) are blotched with soot,
+                    # puddle stains and settled dust rather than one clean value
+                    bl = _noise((p.x * 9, p.y * 9, p.z * 9), 1, self.seed + 41)
+                    s = max(s, max(0., bl - .45) * .7)
+                    du = max(0., _noise((p.x * 4, p.y * 4, 0), 1, self.seed + 43) - .5) * 1.2
+                    base = tuple(base[i] + (PAL['dust'][0][i] - base[i]) * du for i in range(3))
+                # the ground-contact band: splashed dirt and dust, browner and darker toward the foot of every wall
+                dirt = max(0., 1 - p.z / .1) ** 1.3 * (.7 if not organic else .2)
+                dust = PAL['dust'][0]
+                base = tuple(base[i] + (dust[i] * .8 - base[i]) * dirt for i in range(3))
+                k = shade * (1 - g - s) * (1 + dn * (.3 if not organic else .12) + jn * .06)
                 warm = 1 + dn * .05
-                c = (col[0] * k * warm, col[1] * k, col[2] * k / warm)
+                c = (base[0] * k * warm, base[1] * k, base[2] * k / warm)
                 c = tuple(max(0, min(255, int(round(ch * 255)))) for ch in c)
                 vk = (v.index, round(n.x, 3), round(n.y, 3), round(n.z, 3), c, surf)
                 i = lookup.get(vk)
@@ -210,10 +251,11 @@ def _bm_to_object(bm, name):
     return ob
 
 
-def wall(a, x0, y0, x1, y1, thick, profile, openings, key, inner_key='plaster_in', seed=1, cap=None):
+def wall(a, x0, y0, x1, y1, thick, profile, openings, key, inner_key='plaster_in', seed=1, cap=None, lean=0.):
     """A masonry wall from (x0, y0) to (x1, y1) (the outside is on the right of the run), its top following
     profile(t) for t in [0, 1] along the run (a polyline of (t, z) points), with rectangular openings
-    [(t0, z0, t1, z1), ...] cut through it. Faces facing the inside take inner_key (plaster)."""
+    [(t0, z0, t1, z1), ...] cut through it. Faces facing the inside take inner_key (plaster). lean (ruins pass 2):
+    the wall tips outward by lean per unit of height (a shaken wall leaning away from its fallen floors)."""
     L = math.hypot(x1 - x0, y1 - y0)
     ux, uy = (x1 - x0) / L, (y1 - y0) / L
     nx, ny = uy, -ux   # outward normal (right of the run)
@@ -244,7 +286,7 @@ def wall(a, x0, y0, x1, y1, thick, profile, openings, key, inner_key='plaster_in
     me = ev.to_mesh()
     rb = bmesh.new(); rb.from_mesh(me); ev.to_mesh_clear()
     # merge into the asset, outside faces in key, inside faces in inner_key, cut reveals in the outer key
-    vmap = {v: a.bm.verts.new(v.co) for v in rb.verts}
+    vmap = {v: a.bm.verts.new(v.co + Vector((nx, ny, 0)) * (lean * max(0., v.co.z - .03))) for v in rb.verts}
     out = []
     for f in rb.faces:
         try: g = a.bm.faces.new([vmap[v] for v in f.verts])
@@ -435,7 +477,7 @@ def joists(a, x0, x1, y0, y1, z, n, rnd, key='timber_c', broken=(), size=.016):
             rbox(a, (x, y0 + math.cos(drop) * L * .5, z - math.sin(drop) * L * .5), (size, L, size * 1.4), (-drop, 0, 0), key)
 
 
-def gabled_roof_remnant(a, x0, x1, y0, y1, zeave, ridge, cover, rnd, tile='tile', rafters=7, keep=1.0, oh=.03):
+def gabled_roof_remnant(a, x0, x1, y0, y1, zeave, ridge, cover, rnd, tile='tile', rafters=7, keep=1.0, oh=.03, rk='timber_c'):
     """A pitched roof along x (eaves at y0/y1): rafters on both slopes from x0 to x0 + (x1 - x0) * keep, tiled over
     `cover` of that run (a ragged edge), ridge beam, the rest bare or gone."""
     xk = x0 + (x1 - x0) * keep
@@ -444,14 +486,14 @@ def gabled_roof_remnant(a, x0, x1, y0, y1, zeave, ridge, cover, rnd, tile='tile'
     slope = math.atan2(ridge - zeave, half - oh)
     Ls = math.hypot(half, ridge - zeave + oh * math.tan(slope))
     # ridge beam
-    rbox(a, ((x0 + xk) * .5, ym, ridge + .004), (xk - x0, .026, .03), (0, 0, 0), 'timber_c')
+    rbox(a, ((x0 + xk) * .5, ym, ridge + .004), (xk - x0, .026, .03), (0, 0, 0), rk)
     if LOD[0] >= 1: rafters = max(3, rafters // 2)
     for i in range(rafters if LOD[0] < 2 else 0):
         x = x0 + .02 + (xk - x0 - .04) * i / max(1, rafters - 1)
         for side in (-1, 1):
             if rnd.random() < .12: continue
             cy = ym + side * half * .5; cz = (ridge + zeave - oh * math.tan(slope)) * .5
-            rbox(a, (x, cy, cz), (.024, Ls, .03), (-side * slope, 0, 0), 'timber_c')
+            rbox(a, (x, cy, cz), (.024, Ls, .03), (-side * slope, 0, 0), rk)
     # tiles: courses laid down each slope (each course a little steeper than the roof, so its lower edge stands
     # proud of the one below: shingle lines), ragged far edge near xc, a few holes showing the battens
     xc = x0 + (xk - x0) * cover
@@ -481,6 +523,58 @@ def gabled_roof_remnant(a, x0, x1, y0, y1, zeave, ridge, cover, rnd, tile='tile'
         x = x0 - oh + (xc - x0 + oh) * (i + .5) / nr
         if x > xc - .03 and rnd.random() < .5: continue
         a.cyl((x - .022, ym, ridge + .03), 'x', .016, .016, .046, tile, segs=6, bevel=0)
+
+
+def sag_slab(a, cx, cy, sx, sy, z, thick, key, sag=.04, toward=(1, 1), belly=.25, tilt=0.):
+    """Ruins pass 2 (2026-12-22, coordinator: "floors should sag"): a floor slab as a grid, its top and underside bowed
+    down toward one corner (toward: the signs of the corner that lost its support) and a little in the middle, so a
+    surviving floor droops into the collapse instead of staying a ruler-flat box."""
+    N = {0: 4, 1: 2}.get(LOD[0], 1)
+    bm = a.bm
+    def zoff(u, v):
+        fu = max(0., (u * toward[0] + 1) * .5) ** 2.2 if toward[0] else 1.
+        fv = max(0., (v * toward[1] + 1) * .5) ** 2.2 if toward[1] else 1.
+        return -sag * (fu * fv + belly * (1 - u * u) * (1 - v * v)) + tilt * u
+    top, bot = [], []
+    for i in range(N + 1):
+        rt, rb_ = [], []
+        for j in range(N + 1):
+            u, v = i / N * 2 - 1, j / N * 2 - 1
+            x, y = cx + u * sx * .5, cy + v * sy * .5
+            dz = zoff(u, v)
+            rt.append(bm.verts.new((x, y, z + thick * .5 + dz))); rb_.append(bm.verts.new((x, y, z - thick * .5 + dz)))
+        top.append(rt); bot.append(rb_)
+    faces = []
+    for i in range(N):
+        for j in range(N):
+            faces.append(bm.faces.new((top[i][j], top[i + 1][j], top[i + 1][j + 1], top[i][j + 1])))
+            faces.append(bm.faces.new((bot[i][j], bot[i][j + 1], bot[i + 1][j + 1], bot[i + 1][j])))
+    for k in range(N):
+        for (A, B) in (((top[k][0], top[k + 1][0]), (bot[k][0], bot[k + 1][0])), ((top[k + 1][N], top[k][N]), (bot[k + 1][N], bot[k][N])),
+                       ((top[0][k + 1], top[0][k]), (bot[0][k + 1], bot[0][k])), ((top[N][k], top[N][k + 1]), (bot[N][k], bot[N][k + 1]))):
+            faces.append(bm.faces.new((A[0], A[1], B[1], B[0])))
+    bmesh.ops.recalc_face_normals(bm, faces=faces)
+    a._tag(faces, key)
+    return faces
+
+
+def fallen_rafters(a, x0, x1, ytop, ztop, ybot, zbot, n, rnd, key='char'):
+    """Rafters snapped at the eave, their other end down in the rubble at a steep angle (a roof fallen in)."""
+    if LOD[0] >= 2: n = 0
+    elif LOD[0] == 1: n = max(1, n // 2)
+    for i in range(n):
+        x = x0 + (x1 - x0) * (i + .5) / n + (rnd.random() - .5) * .05
+        xb = x + (rnd.random() - .5) * .12
+        a.beam((x, ytop, ztop), (xb, ybot + (rnd.random() - .5) * .08, zbot + rnd.random() * .04), .014, key, segs=4)
+
+
+def scatter_tiles(a, x, y, rx, ry, n, rnd, key='tile'):
+    """Loose roof tiles and slates thrown onto the ground around a ruin (small dark plates, a few strong flecks)."""
+    if LOD[0] >= 1: return
+    for k in range(n):
+        ang = rnd.random() * math.tau; d = .55 + rnd.random() * .45
+        rbox(a, (x + math.cos(ang) * rx * d, y + math.sin(ang) * ry * d, .006), (.05 + rnd.random() * .04, .035 + rnd.random() * .03, .01),
+             ((rnd.random() - .5) * .3, (rnd.random() - .5) * .3, rnd.random() * 6.28), key if rnd.random() < .7 else key + '_d' if key + '_d' in PAL else key)
 
 
 def quoins(a, x, y, z0, z1, ang, rnd, key='stone', size=.035):
@@ -517,6 +611,7 @@ def ruin_house(name, seed, style):
            'dark': ([(.22, .24, .42), (.7, .1, .08)], [(.6, .45, .5)], [(.3, .3, .28)], [(.25, .1, .06)])}.get(style)
     # a thin ground slab under a dust apron (no stone plinth: the ruin sits in its own debris, not on a box)
     a.box((0, 0, .008), (W - .02, D - .02, .016), 'stone_d', bevel=0)
+    # the dust apron (pass 2 tried .8 past the plot: on paving it read as a pale puddle; the spill heaps carry it now)
     heap(a, 0, 0, .62, .6, .035, [], 0, rnd, mound_key='dust')
     gable = lambda t: eave + (apex - eave) * (1 - abs(t - .5) * 2)
     flat = lambda t: eave
@@ -525,7 +620,11 @@ def ruin_house(name, seed, style):
     elif style == 'corner': fprof = broken_profile(W, flat, [(.78, .34, .44), (.3, .14, .14)], seed + 1)
     else: fprof = broken_profile(W, flat, [(.85, .26, .38), (.45, .12, .08)], seed + 1)
     walls.append(('front', (x1, y1, x0, y1), fprof))
-    lprof = broken_profile(D, gable, alt[1] if alt else [(.15, .14, .07)] if style != 'corner' else [(.2, .32, .36)], seed + 2)
+    # ruins pass 2: on the brick houses the left gable has fallen away around the chimney, which stands alone
+    lone = style in ('brick', 'dark')
+    ldrops = alt[1] if alt else [(.15, .14, .07)] if style != 'corner' else [(.2, .32, .36)]
+    if lone: ldrops = list(ldrops) + [(.42, .3, .34), (.75, .16, .14)]
+    lprof = broken_profile(D, gable, ldrops, seed + 2)
     walls.append(('left', (x0, y1, x0, y0), lprof))
     bprof = broken_profile(W, flat, alt[2] if alt else [(.7, .45, .42), (.15, .12, .1)], seed + 3)
     walls.append(('back', (x0, y0, x1, y0), bprof))
@@ -552,7 +651,8 @@ def ruin_house(name, seed, style):
             if side == 'left' and style != 'corner':
                 ops.append((.5 - .045 / L, eave + .05, .5 + .045 / L, eave + .15, 'win'))   # attic window in the gable
         cuts = [(t0, z0, t1, z1) for (t0, z0, t1, z1, k) in ops]
-        ux, uy, nx, ny, L = wall(a, ax, ay, bx, by, th, prof, cuts, wall_key, seed=seed)
+        lean = {'right': .07, 'front': .025}.get(side, 0.)   # ruins pass 2: the walls by the collapse tip outward
+        ux, uy, nx, ny, L = wall(a, ax, ay, bx, by, th, prof, cuts, wall_key, seed=seed, lean=lean)
         a.breaks.append((min(ax, bx), max(ax, bx), min(ay, by), max(ay, by), (lambda pp, prof=prof, ax=ax, ay=ay, ux=ux, uy=uy, L=L: profile_z(prof, max(0., min(1., ((pp.x - ax) * ux + (pp.y - ay) * uy) / L))))))
         ang = math.atan2(uy, ux)
         for (t0, z0, t1, z1, k) in ops:
@@ -611,24 +711,37 @@ def ruin_house(name, seed, style):
     # chimney on the left gable
     if style != 'corner':
         cz = apex + .07
-        a.box((x0 + .03, .12, (cz + .3) * .5), (.1, .15, cz - .3), wall_key, bevel=.004)
-        a.box((x0 + .03, .12, cz + .012), (.12, .17, .024), trim, bevel=.003)
+        z0c = .02 if lone else .3   # ruins pass 2: a full-height stack standing on its own where the gable fell
+        a.box((x0 + .03, .12, (cz + z0c) * .5), (.11 if lone else .1, .16 if lone else .15, cz - z0c), 'brk_dark' if lone else wall_key, bevel=.004)
+        a.box((x0 + .03, .12, cz + .012), (.13, .18, .024), trim, bevel=.003)
     # the first floor: a few heavy joists over the surviving left part; the right part's floor has collapsed and hangs
     # down into the rubble as a tilted slab
     joists(a, x0 + th, x1 - th, y0 + th * .5, y1 - th * .5, storey - .015, 7, rnd, broken=((.0, .5),), size=.026)
+    if style != 'corner':   # the floor that held, sagging toward the collapse (ruins pass 2)
+        sag_slab(a, x0 + .22, 0, .4, D - th * 2, storey - .002, .016, 'timber', sag=.07, toward=(1, 0), belly=.3)
+    rbox(a, (.16, .02, storey * .55), (.42, .58, .022), (.0, .62, .15), 'char')        # the floor that fell
+    roofk = 'slate' if style in ('plaster', 'dark') else 'tile'
+    rk = 'char' if style in ('timber', 'dark', 'corner') else 'timber_c'
     if style != 'corner':
-        a.box((x0 + .22, 0, storey - .002), (.4, D - th * 2, .014), 'timber', bevel=0)   # the floor that held
-    rbox(a, (.16, .02, storey * .55), (.42, .58, .022), (.0, .62, .15), 'timber_c')        # the floor that fell
-    if style != 'corner':
-        cover, keep = {'timber': (.5, .74), 'dark': (.66, .93)}.get(style, (.32, .62))
+        cover, keep = {'timber': (.42, .6), 'dark': (.4, .58)}.get(style, (.3, .55))   # pass 2: more of every roof fallen in
         gabled_roof_remnant(a, x0 + th * .5, x1 - th * .5, y0, y1, eave, apex, cover=cover, rnd=rnd,
-                            tile='tile' if style in ('brick', 'timber') else 'slate', rafters=5, keep=keep)
+                            tile='tile' if style in ('brick', 'timber') else 'slate', rafters=5, keep=keep, rk=rk)
+        xk = x0 + th * .5 + (W - th) * keep
+        # ruins pass 2 (coordinator: "roofs partly fallen in with angled rafters"): past the kept roof the rafters
+        # snapped at the eave and lie down into the house at steep angles, and a tiled section slid in with them
+        fallen_rafters(a, xk + .02, x1 - .06, y1 - .03, eave - .02, .05, .1, 4, rnd, rk)
+        fallen_rafters(a, xk + .04, x1 - .1, y0 + .03, eave - .04, -.05, .14, 3, rnd, rk)
+        rbox(a, ((xk + x1) * .5, .1, eave * .5), (x1 - xk - .02, .42, .018), (.75, -.2, .1), roofk)
+    else:
+        fallen_rafters(a, x0 + .1, x1 - .1, y1 - .03, eave - .05, 0, .1, 5, rnd, rk)
     # rubble: the collapsed right half inside, a spill out through the broken front and right walls, scorched ground
     mound = {'brick': 'rub_brick', 'plaster': 'dust', 'corner': 'rub_yel', 'timber': 'dust', 'dark': 'rub_brick'}[style]
-    roofk = 'slate' if style in ('plaster', 'dark') else 'tile'
     heap(a, .2, -.05, .3, .36, .22, [wall_key, roofk, wall_key, 'plaster', 'timber_c', wall_key, roofk + '_d'], 40, rnd, beams=4, mound_key=mound)
     heap(a, .5, .22, .16, .24, .1, [wall_key, 'rub_b', roofk + '_d', wall_key], 14, rnd, beams=1, mound_key=mound)
-    heap(a, .34, .56, .24, .12, .07, [wall_key, 'plaster', wall_key], 10, rnd, mound_key=mound)
+    # ruins pass 2: the collapsed corner spills a rubble cone out across the pavement, past the plot edge
+    heap(a, .4, .66, .34, .2, .1, [wall_key, 'plaster', roofk, wall_key, 'char'], 16, rnd, beams=2, beam_key='char', mound_key=mound)
+    heap(a, .7, .3, .18, .3, .08, [wall_key, roofk + '_d', wall_key], 8, rnd, mound_key=mound)
+    scatter_tiles(a, .1, .1, .78, .74, 14, rnd, roofk)
     heap(a, -.25, -.2, .16, .16, .06, ['plaster', 'timber_c', wall_key], 8, rnd, mound_key=mound)
     a.scorch.append(((.2, -.05, 0), .45, .32))
     return a
@@ -698,7 +811,7 @@ def concrete_frame(name, seed, floors=4, wing=False):
     storey = .2
     H = .04 + floors * storey + .04
     a = TownAsset(name, H, seed)
-    PAL.setdefault('interior_d', ((.27, .26, .24), CONCRETE)); a.keys = list(PAL.keys())
+    PAL.setdefault('interior_d', ((.27, .26, .24), CONCRETE)); PAL.setdefault('slab_burnt', ((.37, .35, .32), CONCRETE)); a.keys = list(PAL.keys())
     W = D = .96; x0, x1, y0, y1 = -W / 2, W / 2, -D / 2, D / 2
     th = .05
     a.box((0, 0, .01), (W - .02, D - .02, .02), 'conc_d', bevel=0)
@@ -713,7 +826,10 @@ def concrete_frame(name, seed, floors=4, wing=False):
     ]
     for side, (ax, ay, bx, by), drops in walls:
         L = math.hypot(bx - ax, by - ay)
-        prof = organic_profile(L, top, drops, seed + len(side), rough=.05, step=.03, teeth=.3)
+        # ruins pass 2 (coordinator: "irregular bites, not straight cuts"): shallow bites all along the parapet line
+        br = random.Random(seed * 7 + len(side))
+        drops = list(drops) + [(br.random(), .05 + br.random() * .07, .035 + br.random() * .07) for _ in range(5)]
+        prof = organic_profile(L, top, drops, seed + len(side), rough=.06, step=.025, teeth=.3)
         ops = []
         for f in range(floors):
             z = .04 + f * storey
@@ -723,7 +839,15 @@ def concrete_frame(name, seed, floors=4, wing=False):
                     if side in ('front', 'back') or b == 1: ops.append((tc - .11 / L, z + .02, tc + .11 / L, z + storey - .05))
                     continue
                 ops.append((tc - .085 / L, z + .06, tc + .085 / L, z + storey - .04))
-        ux, uy, nx, ny, L = wall(a, ax, ay, bx, by, th, prof, ops, 'plaster' if side in ('front', 'left') else 'conc', inner_key='interior_d', seed=seed)
+        lean = {'right': .05, 'front': .02}.get(side, 0.)   # the facades either side of the collapse tip outward
+        ux, uy, nx, ny, L = wall(a, ax, ay, bx, by, th, prof, ops, 'plaster' if side in ('front', 'left') else 'conc', inner_key='interior_d', seed=seed, lean=lean)
+        # a darker shopfront band along the ground floor (fascia), so the block has a base, not a box on the grass
+        if LOD[0] < 2:
+            for i in range(4):
+                t0, t1 = i / 4, (i + 1) / 4
+                if profile_z(prof, (t0 + t1) * .5) < storey: continue
+                sm = (t0 + t1) * .5 * L
+                rbox(a, (ax + ux * sm + nx * th * .62, ay + uy * sm + ny * th * .62, .04 + storey - .03), ((t1 - t0) * L + .002, .02, .035), (0, 0, math.atan2(uy, ux)), 'stone_d')
         a.breaks.append((min(ax, bx), max(ax, bx), min(ay, by), max(ay, by), (lambda pp, prof=prof, ax=ax, ay=ay, ux=ux, uy=uy, L=L: profile_z(prof, max(0., min(1., ((pp.x - ax) * ux + (pp.y - ay) * uy) / L))))))
         ang = math.atan2(uy, ux)
         P = lambda s, o, z: (ax + ux * s + nx * o, ay + uy * s + ny * o, z)
@@ -751,20 +875,34 @@ def concrete_frame(name, seed, floors=4, wing=False):
     for f in range(1, floors + 1):   # the roof slab too (f == floors): the block is not an open box
         z = .04 + f * storey - .014
         if f < 2:
-            a.box((0, 0, z), (W - th * 1.5, D - th * 1.5, .028), 'conc_d', bevel=0)
+            sag_slab(a, 0, 0, W - th * 1.5, D - th * 1.5, z, .028, 'conc_d', sag=.03, toward=(1, 1), belly=.2)
             continue
         cut = .02 if f < floors - 1 else (-.12 if f < floors else -.2)
-        a.box(((x0 + cut) * .5, 0 if not wing else -.12, z), (cut - x0 - th * .75, (D - th * 1.5) if not wing else D * .7, .028), 'conc_d', bevel=0)
-        a.box(((cut + x1) * .5, (y0 + cut) * .5, z), (x1 - cut - th * .75, cut - y0 - th * .75, .028), 'conc_d', bevel=0)
+        # ruins pass 2: the slabs droop toward the lost corner (they hung from it)
+        if f == floors:
+            # ruins pass 2: the roof is mostly gone (from the RTS camera a whole roof slab read as a grey lid): one
+            # sagging piece over the back corner, the burnt-out floors below seen through the rest
+            sag_slab(a, (x0 + cut) * .5 - .04, y0 * .5 - .02, cut - x0 - th * .75 - .08, -y0 - th * .75 - .04, z, .028, 'conc_d', sag=.06, toward=(1, 1), belly=.2)
+            a.scorch.append((((x0 + cut) * .5, y0 * .5, z + .02), .3, .45))
+            continue
+        # the burnt-out upper floors: darker slabs (soot, ash) with fallen debris lying on them
+        sag_slab(a, (x0 + cut) * .5, 0 if not wing else -.12, cut - x0 - th * .75, (D - th * 1.5) if not wing else D * .7, z, .028, 'slab_burnt', sag=.05, toward=(1, 1), belly=.15)
+        sag_slab(a, (cut + x1) * .5, (y0 + cut) * .5, x1 - cut - th * .75, cut - y0 - th * .75, z, .028, 'slab_burnt', sag=.07, toward=(1, 1), belly=.1)
+        for k in range(4 if LOD[0] == 0 else 0):
+            px, py = x0 + .1 + rnd.random() * (cut - x0 - .15), y0 + .1 + rnd.random() * (W - .2)
+            rock(a, (px, py, z + .02), (.05 + rnd.random() * .05, .04 + rnd.random() * .04, .03), (0, 0, rnd.random() * 6.28), 'rub_b' if k % 2 else 'conc_d', seed=seed * 31 + f * 7 + k)
         if rnd.random() < .85:   # a slab torn at the collapse edge, hanging down into it
             t = .7 + rnd.random() * .5
             rbox(a, ((cut + x1) * .5 + .04, cut + math.cos(t) * .16, z - math.sin(t) * .16), ((x1 - cut) * .8, .32, .028), (-t, 0, (rnd.random() - .5) * .2), 'conc_d')
     # the stair core seen through the windows
-    a.box((-.26, -.24, (H - .04) * .5), (.2, .18, H - .04), 'conc', bevel=0)
+    a.box((-.26, -.24, (H - .04) * .5), (.2, .18, H - .04), 'conc_d', bevel=0)
     # the rubble slope under the collapsed corner, spilling out of the building, and scorched ground
     heap(a, .28, .28, .42, .42, H * .3, ['rub_a', 'plaster', 'conc_d', 'rub_a', 'rub_b', 'conc'], 56, rnd, chunk=(.022, .048), beams=0, mound_key='rub_b')
     heap(a, .55, .05, .16, .34, .1, ['conc', 'rub_a', 'plaster2'], 12, rnd, mound_key='rub_b')
-    heap(a, -.05, .56, .34, .14, .08, ['conc', 'plaster2', 'rub_b'], 10, rnd, mound_key='rub_b')
+    # ruins pass 2: the collapse spills a rubble cone out across the pavement and into the street
+    heap(a, .3, .7, .36, .24, .13, ['conc', 'plaster2', 'rub_b', 'conc_d', 'rub_a'], 16, rnd, chunk=(.025, .05), mound_key='rub_b')
+    heap(a, .72, .32, .22, .34, .1, ['conc', 'rub_a', 'conc_d'], 10, rnd, mound_key='rub_b')
+    scatter_tiles(a, .1, .1, .82, .82, 10, rnd, 'conc_d')
     if wing: heap(a, .1, -.35, .4, .2, H * .2, ['conc', 'conc_d', 'rub_b', 'plaster'], 24, rnd, chunk=(.03, .06), mound_key='rub_b')
     a.scorch.append(((.3, .3, .0), .55, .3))
     return a
@@ -861,7 +999,7 @@ def town_yard(name, seed):
     the edges and the front-left garden."""
     rnd = random.Random(seed)
     H = .12
-    a = TownAsset(name, H, seed)
+    a = TownAsset(name, H, seed); a.weather = False
     PAL.setdefault('soil_bed', ((.30, .25, .19), SOIL)); PAL.setdefault('veg', ((.36, .44, .24), PLAIN))
     PAL.setdefault('shrub', ((.25, .34, .18), PLAIN)); PAL.setdefault('shrub2', ((.33, .38, .21), PLAIN))
     PAL.setdefault('flag', ((.58, .56, .51), CONCRETE)); PAL.setdefault('fence', ((.62, .57, .48), PLAIN))
@@ -945,7 +1083,7 @@ def street_lamp(name, seed):
     """A cast-iron street lamp (unit height; the renderer draws it about a storey high): a fluted post on a stepped
     plinth, a swan-neck arm with its lantern (glass long gone), a bracket ring, rust at the foot."""
     H = 1.0
-    a = TownAsset(name, H, seed)
+    a = TownAsset(name, H, seed); a.weather = False
     PAL.setdefault('iron', ((.22, .24, .24), PLAIN)); a.keys = list(PAL.keys())
     seg = 10 if LOD[0] == 0 else 6
     a.cyl((0, 0, 0), 'z', .07, .06, .08, 'iron', segs=seg, bevel=0)
