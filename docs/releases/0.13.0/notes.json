@@ -150,6 +150,30 @@
       "The Warthog was rebuilt to match the real aircraft: a straight wing with stores under it, twin engine pods high on the rear fuselage, twin tails, the big nose cannon and a bubble canopy. It has a matte grey finish with faded markings.",
       "The helicopter's rotor is smaller, sized to its body instead of covering nearby units."
      ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Shell and rocket hits no longer burst into orange fireballs. High explosive now gives a split-second white flash and light pulse, then a low, wide burst of earth, dust and smoke with clods, fragments and a ground surge rolling out.",
+      "Fire is kept for what really burns: destroyed vehicles burst into a fuel fireball with black smoke, a magazine hit roars fire out of the turret ring, and bombs show a brief small core of fire inside their dirt cloud.",
+      "Blasts scale with the weapon, from a mortar's quick dirty pop to a howitzer's heavy earth burst and an aircraft bomb's towering dirt cloud. Each one lights its surroundings with a short pulse.",
+      "Smoke from a blast hangs low for 10 to 20 seconds, spreading and thinning as the wind carries it off, instead of floating and bobbing upward. Dust and smoke sprites no longer spin or pop.",
+      "Thrown earth and debris land with a thud and stay down instead of bouncing around. Shells in water raise a white column and soft spray, without the hard flat foam sheet at the shore.",
+      "Collapsing buildings boil up a dust cloud, flak leaves black puffs hanging in the sky, and heavy barrages thin each blast automatically so big battles stay smooth.",
+      "New body cam: select one of your units and press the eye on its card (or V) to see the battle through its eyes, from a rifleman's helmet camera, a tank commander's hatch, a gunship's nose sight or a drone's gimbal.",
+      "The body cam looks like real helmet footage: a wide lens, grainy contrasty picture, exposure that catches up slowly, and jolts, blur and whiteout from close blasts. The sound is heard through its microphone. Escape, right click or V returns to command."
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Zoomed out, units turn into clear military map icons by type in their team's colour, and close groups merge into one icon with a count. Selected units keep their ring.",
+      "At mid zoom, each unit has a soft team-coloured ring on the ground, so you can tell sides apart without cartoon colours on the vehicles.",
+      "Infantry helmets now wear a muted field-paint team tint instead of a bright glossy colour.",
+      "Fixed: an upgrade line's cost, time and description in an open upgrade ring now update the moment a level finishes, instead of showing the level you had just bought.",
+      "Fixed: units that change hands no longer gain or lose upgrades or veterancy when their former building finishes research, including after loading a save.",
+      "Building levels now show as a small upright badge with one chevron per level above upgraded facilities. It always faces you, never clips into roofs, and updates when an upgrade completes."
+     ]
     }
    ]
   },
@@ -171,6 +195,16 @@
       "Napalm and flamethrowers scorch the slick black; it glows with embers at first, then steams as it cools.",
       "Before the Worm surfaces the ground cracks and heaves in a ring, with dust and a brief shake. While it is up, a glowing core pulses on its body, faster when it is hurt.",
       "Spore Spires swell and glow at the tip before each glob, so you can see a shot coming, and slump and wither into the slick when they are shot down."
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "The Mire no longer looks like a black hole. Its mass shows lumpy heaps of bodies in oily brown-green, lighter wet edges where it thins, and a wet sheen that catches the sun.",
+      "Mire creatures stand out from the mass they crawl over: a lighter chitin, a sun-catching back and a rim of light, so you can see each one press in and bite.",
+      "Burning Mire stays a fierce orange-red with dark bodies in the flames, instead of washing out to a pale glow when many burn together.",
+      "Scorched Mire shows scattered glowing cracks instead of orange contour lines.",
+      "Hits on the Mire are a tight hot splash of spatter where each round lands, instead of a broad soft glow."
      ]
     }
    ]
