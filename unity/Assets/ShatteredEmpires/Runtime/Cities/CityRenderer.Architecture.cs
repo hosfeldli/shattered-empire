@@ -63,7 +63,7 @@ namespace SE.Runtime.Cities
             Module(c, industrial ? Part.ShellD : Part.Shell, -.12f, -.22f, new float3(width, industrial ? .29f : .31f, .47f), new float3(.89f, .88f, .83f));
             Module(c, Part.Collapse, .22f, .18f, new float3(.39f, .16f, .32f), new float3(.88f), .08f);
             if (!industrial && Hash(seed, 5) > .46f)
-                Module(c, Part.Shell, .29f, -.21f, new float3(.28f, .18f, .37f), new float3(.85f, .88f, .82f));
+                Module(c, Part.Shell, .34f, -.21f, new float3(.38f, .3f, .4f), new float3(.85f, .88f, .82f));   // ruins overhaul: a whole house (9.5 m), not a shed
             if (industrial && Hash(seed, 6) > .5f)
                 Module(c, Part.MetalRoof, -.20f, -.34f, new float3(.32f, .033f, .22f), new float3(.46f, .49f, .47f), 0, .23f);
             if (Hash(seed, 11) < .40f)
@@ -86,24 +86,24 @@ namespace SE.Runtime.Cities
                         Module(c, Part.Cylinder, .18f + k * .11f, -.20f, new float3(.082f, .19f - k * .035f, .082f), charred);
                         Module(c, Part.Siding, .18f + k * .11f, -.20f, new float3(.10f, .027f, .10f), charred, .22f * k, .16f - k * .03f);
                     }
-                    Module(c, Part.Collapse, .14f, .21f, new float3(.44f, .13f, .31f), concrete * .85f);
+                    Module(c, Part.CollapseB, .14f, .21f, new float3(.44f, .13f, .31f), concrete * .85f);
                     break;
                 case "motor_works": case "heavy_weapons": case "depot":
                     Module(c, Part.Shell, -.07f, -.14f, new float3(.73f, .31f, .48f), concrete);
                     Module(c, Part.MetalRoof, -.24f, -.29f, new float3(.32f, .06f, .32f), charred, -.08f, .27f);
-                    Module(c, Part.Collapse, .22f, .18f, new float3(.43f, .18f, .32f), concrete * .83f);
+                    Module(c, Part.CollapseB, .22f, .18f, new float3(.43f, .18f, .32f), concrete * .83f);
                     if (type == "heavy_weapons") Module(c, Part.Crane, .40f, -.31f, new float3(.21f, .27f, .21f), charred, .64f);
                     break;
                 case "airfield":
                     Module(c, Part.Shell, -.29f, -.26f, new float3(.35f, .22f, .32f), concrete);
                     Module(c, Part.Shell, .14f, -.26f, new float3(.33f, .16f, .31f), concrete * .84f);
                     for (int k = 0; k < 3; k++) Module(c, Part.Asphalt, -.30f + k * .31f, .20f, new float3(.27f, .004f, .22f), charred, (k - 1) * .025f);
-                    Module(c, Part.Broken, .42f, -.30f, new float3(.15f, .30f, .17f), concrete * .88f);
+                    Module(c, Part.CollapseB, .42f, -.30f, new float3(.22f, .12f, .2f), concrete * .88f);   // ruins overhaul: the control tower fell
                     break;
                 case "advanced_lab": case "missile_silo":
                     Module(c, Part.Broken, -.22f, -.21f, new float3(.35f, type == "advanced_lab" ? .50f : .31f, .38f), concrete);
                     Module(c, Part.Shell, .27f, -.18f, new float3(.35f, .22f, .42f), concrete * .91f);
-                    Module(c, Part.Collapse, .06f, .27f, new float3(.54f, .15f, .28f), concrete * .82f);
+                    Module(c, Part.CollapseB, .06f, .27f, new float3(.54f, .15f, .28f), concrete * .82f);
                     if (type == "missile_silo") Module(c, Part.Dome, .11f, .09f, new float3(.30f, .04f, .30f), charred);
                     break;
                 default: return false;

@@ -19,6 +19,7 @@
 // Determinism: no randomness; all state lives in the AI plan (plain numbers) and is saved with it.
 import { ACTION_UNITS } from './actionDefinitions.js';
 import { distance } from './actionNavigation.js';
+import { lateClock } from './mapPace.js';   // aimatch (2026-12-22): per-map pacing
 
 export const WAVES = {
   ramp: [1200, 1800],   // s: the aggression curve rises from minute 20 to minute 30
@@ -35,7 +36,7 @@ export const WAVES = {
 /** The late-game aggression, 0 before minute 20 to 1 from minute 30. */
 export function tempo(game) {
   const [a, b] = WAVES.ramp;
-  return Math.max(0, Math.min(1, (game.time - a) / (b - a)));
+  return Math.max(0, Math.min(1, (lateClock(game) - a) / (b - a)));   // aimatch: the map's late-game clock (mapPace)
 }
 
 /** Record a wave (balance tools, spectator). */

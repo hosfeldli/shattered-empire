@@ -120,14 +120,14 @@ test('an older save holding a strike swarm loads: unit dropped, queue refunded, 
   assert.equal(stateHash(copy), stateHash(again), 'it runs on deterministically');
 });
 
-test('the fighter jet shoots down a helicopter in a few missiles', () => {
+test('the fighter jet shoots down a helicopter in two or three missiles (x1.6 against helicopters, fb/ruinperks)', () => {
   const { g, u, v } = duel('jet_fighter', 'helicopter');
   assert.ok(!g.command(0, { c: 'airMission', mission: 'attack', units: [u.id], target: v.id }).error, 'jets may attack aircraft');
   const ticks = run(g, 30 * TICK_HZ, () => v.hp > 0 && g.units.has(v.id));
   const t = ticks / TICK_HZ;
   assert.ok(!(v.hp > 0) || !g.units.has(v.id), 'the helicopter is down');
   assert.ok(t > 2 && t < 20, `in reasonable time (${t.toFixed(1)} s)`);
-  assert.ok(u.aam >= 3 && u.aam <= 4, `not a one-shot: ${u.aam} missiles`);
+  assert.ok(u.aam >= 2 && u.aam <= 3, `not a one-shot, but quick: ${u.aam} missiles`);
 });
 
 test('fighter jet against fighter jet takes several seconds', () => {

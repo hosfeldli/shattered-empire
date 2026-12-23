@@ -501,6 +501,8 @@ namespace SE.Runtime.App
             int biomeLook = SE.Runtime.Landscape.BiomeLook.Parse(ProtocolDecoder.Str(mapStyle?["biome"], "temperate"));
             SE.Runtime.UI.Minimap.BiomeLook = biomeLook;
             atmosphere.Biome = biomeLook;   // R2: the biome's light and air (applied by GameplayMood below)
+            // lighting pass (2026-12-22): the time of day (defs.MAP_STYLE.timeOfDay when a map names one; -tod dawn|day|dusk|night overrides)
+            atmosphere.TimeOfDay = Atmosphere.ParseTimeOfDay(opts.Get("tod", ProtocolDecoder.Str(mapStyle?["timeOfDay"], "day")));
             terrain.SetMapStyle(season == "autumn" ? 1 : season == "winter" ? 2 : season == "spring" ? 3 : 0, ProtocolDecoder.Float(mapStyle?["treeHeight"], 1f), biomeLook);
             city.Seed = session.Welcome.Seed;
             city.ActionRts = session.ActionRts;
@@ -1138,6 +1140,9 @@ namespace SE.Runtime.App
                             sound = aa ? "flak" : heavy ? "cannon" : "mg";
                         }
                         var target = EventPoint(e, false, .05f);
+                        // blightfx: a round at the Mire ends on the mass where the line of fire meets it, not on the ground
+                        // under the heap at its knot's centre (GameBootstrap.MireTruth.cs MireImpact)
+                        if (MireImpact(e, p, out var onMire)) target = onMire;
                         p = WeaponMuzzle(e.Shooter, p, target);
                         // blight-client 2026-12-14: a Flame Squad's volley, a jet of fire over its cone (GameBootstrap.Horde.cs Flamer)
                         if (e.Weapon >= 0 && ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon], "") == "flamer") { Flamer(e, p, target); break; }

@@ -14,6 +14,8 @@
 // close, with units, low, tactical, operational and far, river_close / river_tactical, mountain_close / mountain_tactical, lake_tactical,
 // and FB-SHOTS perf lines (frame time at three zooms, a full terrain rebuild) in fb-shots-<biome>.log. About 2 minutes a biome:
 //   node tools/fb-shots.mjs --player=D:/path/ShatteredEmpires.exe --out=D:/path/shots --scenario=ref
+// Lighting (2026-12-22): --scenario=ref also shoots <biome>_tactical_<tod> and <biome>_coast_units_<tod> for dawn, dusk and
+// night, and --only=wildfire adds wildfire_battle_night / wildfire_close_night.
 // Example (re-capture the Fighter Jet after a model change):
 //   node tools/fb-shots.mjs --player=D:/Projects/se_scratch/fb/player_visfix/ShatteredEmpires.exe --out=D:/Projects/se_scratch/shots/visfix --only=jet
 import { spawn } from 'node:child_process';
@@ -44,6 +46,8 @@ for (const biome of biomes) {
   if (arg('scenario', '') === 'mire') args.push('-battle', 'fbmire', '-objective', 'horde');
   // --scenario=moves (miremoves, 2026-12-22): the Mire's moves forced in turn at a defended line ('fbmoves'); group 'moves'
   if (arg('scenario', '') === 'moves') args.push('-battle', 'fbmoves', '-objective', 'horde');
+  // --scenario=blightfx (2026-12-22): the Mire hurt, a tide on a line of machine guns and flamers under shellfire ('fbfx'); group 'blightfx'
+  if (arg('scenario', '') === 'blightfx') args.push('-battle', 'fbfx', '-objective', 'horde');
   // --scenario=reward (blightally, 2026-12-22): a horde sandbox in a breather with a reward offer open (group 'reward', under a minute)
   if (arg('scenario', '') === 'reward') args.push('-battle', 'fbreward', '-objective', 'horde');
   // --scenario=claim (claimunseen, 2026-12-20): fog on, two rifle squads right-click a never-seen site (group 'claim', about 1 minute)
@@ -54,12 +58,19 @@ for (const biome of biomes) {
   // ('fbmev'); --scenario=mevoff stages the same scene without the events (the before frames). Group 'mev' (about 45 s)
   if (arg('scenario', '') === 'mev') args.push('-battle', 'fbmev');
   if (arg('scenario', '') === 'mevoff') args.push('-battle', 'fbmevoff');
+  // --scenario=ruins (ruins, 2026-12-22): ruined cities of each kind with units for scale, the damage bands on your base (group 'ruins', about 3 minutes)
+  if (arg('scenario', '') === 'ruins') args.push('-battle', 'fbruins');
   // --scenario=ridge (fb/cleanup, 2026-12-22): a Warthog, a helicopter and a bomber patrolling across the high ground by your base
   // ('fbridge'); group 'ridge' (about 1 minute). Before shots of the slow terrain following: --perf-off=airterrain
   if (arg('scenario', '') === 'ridge') args.push('-battle', 'fbridge');
   if (biome) args.push('-battle', 'fbref', '-biome', biome);
   // --perf-off=a,b: feature switches (PerfFlags.ParseOff), e.g. mirepile for the Mire's piling off (a before shot)
   if (arg('perf-off', '')) args.push('-perf-off', arg('perf-off', ''));
+  // --tod=dawn|day|dusk|night (lighting, 2026-12-22): the match's time of day (Atmosphere presets); the ref and wildfire
+  // groups also take their own dawn / dusk / night shots whatever this is
+  if (arg('tod', '')) args.push('-tod', arg('tod', ''));
+  // --extra="-grade .4,-5,-4": further player arguments, space separated (look reviews)
+  if (arg('extra', '')) args.push(...arg('extra', '').split(' ').filter(Boolean));
   console.log(`fb-shots: ${player} ${args.join(' ')}`);
   const run = spawn(player, args, { stdio: 'ignore' });
   const timer = setTimeout(() => { console.error('fb-shots: timed out'); run.kill(); }, 20 * 60 * 1000);

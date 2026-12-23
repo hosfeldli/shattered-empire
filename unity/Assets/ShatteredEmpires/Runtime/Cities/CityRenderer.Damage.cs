@@ -146,8 +146,8 @@ namespace SE.Runtime.Cities
                 var r = i % 2 == 0 ? main : second;
                 Face(r, (int)(Hash(seed, 500 + i) * 4) & 3, Hash(seed, 510 + i) * 2 - 1, out float lx, out float lz, out float faceYaw, out _);
                 float s = (.05f + Hash(seed, 520 + i) * .05f) * (.7f + band * .25f);
-                Module(c, Part.Cone, lx, lz, new float3(s * 1.7f, s * .55f, s * 1.7f), Rubble * (.85f + .2f * Hash(seed, 530 + i)));
-                Module(c, Part.Box, lx + s * .6f, lz - s * .4f, new float3(s * .5f, s * .3f, s * .4f), Rubble * .9f, Hash(seed, 540 + i) * 3, 0);
+                // ruins overhaul 2026-12-22: the town kit's rubble mound (faceted chunks on a slope) replaces a smooth cone and a box
+                Module(c, Part.CollapseB, lx, lz, new float3(s * 2f, s * .75f, s * 1.7f), Rubble * (.85f + .2f * Hash(seed, 530 + i)), Hash(seed, 540 + i) * 6.28f);
             }
             // charred patches on the roof (2026-11-19): the face the RTS camera actually sees. Base facilities know their
             // roof (the authored mesh, or the recipe roof: CityRenderer.FacilityIdentity.cs); 2 / 4 / 7 patches by band
@@ -181,8 +181,8 @@ namespace SE.Runtime.Cities
                 if (!staged)
                 {
                     Module(c, Part.Box, lx, lz, new float3(bite, height * .45f, bite), Charred, main.Yaw, height * .6f);
-                    Module(c, Part.Broken, lx + su * .04f, lz + sv * .04f, new float3(bite * 1.2f, height * .55f, bite), Rubble * .95f, main.Yaw + .4f);
-                    Module(c, Part.Collapse, lx + su * .1f, lz + sv * .1f, new float3(bite * 1.8f, .07f + band * .02f, bite * 1.5f), Rubble);
+                    Module(c, Part.CollapseB, lx + su * .04f, lz + sv * .04f, new float3(bite * 1.4f, height * .3f, bite * 1.2f), Rubble * .95f, main.Yaw + .4f);   // ruins overhaul: a rubble slope (the tower-ruin model was a jagged box at this size)
+                    Module(c, Part.CollapseB, lx + su * .1f, lz + sv * .1f, new float3(bite * 1.8f, .07f + band * .02f, bite * 1.5f), Rubble);
                 }
                 var top = World(lx, lz, height * .9f);
                 AddEmitter(b.Id, top, false, band == 2 ? .32f : .45f);
@@ -193,7 +193,7 @@ namespace SE.Runtime.Cities
             // 3. a collapsed section and broken beams on the second wall, a second fire
             {
                 Face(second, 1, Hash(seed, 560) * 2 - 1, out float lx, out float lz, out float faceYaw, out float span);
-                if (!staged) Module(c, Part.Collapse, lx, lz, new float3(math.min(span, .34f), .12f, .22f), Rubble * .92f, faceYaw);
+                if (!staged) Module(c, Part.CollapseB, lx, lz, new float3(math.min(span, .34f), .12f, .22f), Rubble * .92f, faceYaw);
                 for (int i = 0; i < 3 && !staged; i++)
                     ModuleRot(c, Part.Box, lx + (i - 1) * .05f, lz, new float3(.014f, height * .8f, .014f), Charred * 1.2f,
                         .5f + Hash(seed, 570 + i) * .5f, (Hash(seed, 580 + i) - .5f) * .6f, faceYaw, .02f);
