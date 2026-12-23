@@ -24,6 +24,10 @@ namespace SE.Runtime.Effects
         // short-lived flashes (map position, strength, reach, seconds left)
         readonly float4[] flashAt = new float4[MaxFlashes];   // xyz map position, w intensity
         readonly float2[] flashShape = new float2[MaxFlashes]; // x range, y life left
+        // explosions lane (2026-12-22): each flash's own fade rate (per second; 22 the shared pop) and linear colour, so a
+        // big blast's pulse is warmer and lasts longer (EffectsRenderer.Explosions BlastLight)
+        readonly float[] flashDecay = new float[MaxFlashes];
+        readonly float3[] flashTint = new float3[MaxFlashes];
         int flashCount;
 
         // this frame's candidates: xyz world position (wrapped to the view's image), w range; colour x intensity; score
@@ -47,6 +51,10 @@ namespace SE.Runtime.Effects
         /// <paramref name="life"/> seconds (airhimars: the HIMARS mouth and backblast flashes are shorter). When all
         /// <see cref="MaxFlashes"/> are live the weakest is replaced.</summary>
         void FlashLight(float3 point, float intensity, float range, float lift, float life = .16f)
+            => FlashLight(point, intensity, range, lift, life, 22f, FlashColor);
+
+        /// <summary>Explosions lane (2026-12-22): a flash with its own fade rate (per second) and linear colour.</summary>
+        void FlashLight(float3 point, float intensity, float range, float lift, float life, float decayRate, float3 color)
         {
             if (LightBudget == 0) return;
             int slot = flashCount;
@@ -63,18 +71,19 @@ namespace SE.Runtime.Effects
             else flashCount++;
             flashAt[slot] = new float4(point + new float3(0, lift, 0), intensity);
             flashShape[slot] = new float2(range, life);
+            flashDecay[slot] = decayRate; flashTint[slot] = color;
         }
 
         void UpdateFlashes(float dt)
         {
-            float decay = math.exp(-dt * 22f);
             for (int i = 0; i < flashCount; i++)
             {
                 flashShape[i].y -= dt;
-                flashAt[i].w *= decay;
+                flashAt[i].w *= math.exp(-dt * flashDecay[i]);
                 if (flashShape[i].y > 0f && flashAt[i].w > .02f) continue;
                 flashCount--;
                 flashAt[i] = flashAt[flashCount]; flashShape[i] = flashShape[flashCount];
+                flashDecay[i] = flashDecay[flashCount]; flashTint[i] = flashTint[flashCount];
                 i--;
             }
         }
@@ -116,7 +125,7 @@ namespace SE.Runtime.Effects
             int budget = LightBudget;
             if (budget > 0)
             {
-                for (int i = 0; i < flashCount; i++) LightCandidate(flashAt[i].xyz, FlashColor, flashAt[i].w, flashShape[i].x);
+                for (int i = 0; i < flashCount; i++) LightCandidate(flashAt[i].xyz, flashTint[i], flashAt[i].w, flashShape[i].x);
                 SubmitFireLights();
             }
             int n = math.min(budget, candCount);

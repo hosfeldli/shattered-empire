@@ -95,6 +95,8 @@ namespace SE.Runtime
         public static bool OffMireAlign;
         /// <summary>fb/readable 2026-12-23: no unit icons or ground team rings (the old strategic badges and enemy glyphs), the old small counter tags (before shots).</summary>
         public static bool OffReadable;
+        /// <summary>2026-12-22 (explosions): the old procedural blasts (no simulated fireball and smoke sprites, dirt plumes, calibre table or blast light budget; EffectsRenderer.Explosions).</summary>
+        public static bool OffExplosionFx;
 
         public static void ParseOff(string list)
         {
@@ -130,13 +132,14 @@ namespace SE.Runtime
                 if (k == "blightfx") OffBlightFx = true;
                 if (k == "mirealign") OffMireAlign = true;
                 if (k == "readable") OffReadable = true;
+                if (k == "explosions") OffExplosionFx = true;
             }
         }
 
         public static string DescribeOff() =>
             (OffClouds ? "clouds," : "") + (OffShrubs ? "shrubs," : "") + (OffRocks ? "rocks," : "") + (OffDensity ? "density," : "") +
             (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "") + (OffMirePile ? "mirepile," : "") + (OffContact ? "contact," : "") + (OffFxLights ? "fxlights," : "") + (OffFireGlow ? "fireglow," : "") + (OffSsao ? "ssao," : "") + (OffAoFix ? "aofix," : "") + (OffDetailSoft ? "detailsoft," : "") + (OffTightCascade ? "tightcascade," : "") + (OffRoadFix ? "roadfix," : "") +
-            (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "") + (OffAirTerrain ? "airterrain," : "") + (OffBlightFx ? "blightfx," : "") + (OffMireAlign ? "mirealign," : "") + (OffCounters ? "counters," : "") + (OffMatchReport ? "matchreport," : "") + (OffReadable ? "readable," : "");
+            (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "") + (OffAirTerrain ? "airterrain," : "") + (OffBlightFx ? "blightfx," : "") + (OffMireAlign ? "mirealign," : "") + (OffCounters ? "counters," : "") + (OffMatchReport ? "matchreport," : "") + (OffReadable ? "readable," : "") + (OffExplosionFx ? "explosions," : "");
 
         public static void Parse(string list)
         {
