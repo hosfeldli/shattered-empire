@@ -370,7 +370,7 @@ namespace SE.Runtime.Horde
                 if (Fx)
                 {
                     float since = time - hitAt[t];
-                    w.Flash = since >= 0f && since < .5f ? Mathf.Exp(-since * 9f) : 0f;
+                    w.Flash = since >= 0f && since < .3f ? Mathf.Exp(-since * 14f) : 0f;
                     if ((w.Flags & 8) != 0) FireDir(f, t, out w.FireX, out w.FireZ);
                     w.Flags |= 16;   // the effects are on (the job's switch)
                     NearestPrey(x, mz, ref w);
@@ -970,7 +970,7 @@ namespace SE.Runtime.Horde
                         Motion = new float4(scale, clip, start, r6 * 10f),
                         Events = new float4(rate, burning ? 1.3f : scorched ? .8f : (.28f + .14f * r2) * math.saturate(1.6f / w.Grow - .1f), pitch, roll),   // far (grown) bodies glow less: no orange speckle at wide zoom
                         // z: the shudder (SE/MireCreature); y: a hit flash on some of the hex's bodies; w: on fire (> 0) or a curled husk (< 0)
-                        Extra = new float4(0f, r11 < .45f ? w.Flash : 0f, agit, husk > 0f ? -husk : heat),
+                        Extra = new float4(0f, r11 < .22f ? w.Flash : 0f, agit, husk > 0f ? -husk : heat),
                     };
                     int o2 = w.Offset + s;
                     if (w.Lod == 0) Out0[o2] = inst; else if (w.Lod == 1) Out1[o2] = inst; else Out2[o2] = inst;

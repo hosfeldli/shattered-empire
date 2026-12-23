@@ -295,15 +295,16 @@ float MireWoundShade(float2 m, float t, out float3 emis, out float steam)
             float nz = MireFbm(m * 5.3 + A.xy * 3.1);
             float c = A.w * (1 - smoothstep(.62, 1.0, dd + (nz - .5) * .45));
             charred = max(charred, c);
-            float cracks = saturate(1 - abs(MireNoise(m * 9.7 + A.xy) - .5) * 9);
+            // (captures: wide bright bands read as orange cartoon blobs; thin dim veins of embers instead)
+            float cracks = saturate(1 - abs(MireNoise(m * 17.3 + A.xy) - .5) * 26);
             float flick = .7 + .3 * sin(t * 6.3 + nz * 13);
-            emis += float3(1, .32, .06) * cracks * c * B.y * B.y * 2.2 * flick;
+            emis += float3(1, .26, .04) * cracks * c * B.y * B.y * B.y * .9 * flick;
             steam = max(steam, c * (1 - B.y));
         }
         else
         {
             // a hit flash: hot white-yellow for machine guns, orange for cannon and shells, red-orange flame, pale for rifles
-            float3 col = B.y < .5 ? float3(1, .86, .5) * 3.2 : B.y < 1.5 ? float3(1, .55, .2) * 4.5 : B.y < 2.5 ? float3(1, .38, .08) * 3.5 : float3(1, .95, .82) * 1.6;
+            float3 col = B.y < .5 ? float3(1, .7, .35) * 1.6 : B.y < 1.5 ? float3(1, .5, .18) * 2.4 : B.y < 2.5 ? float3(1, .35, .07) * 2 : float3(1, .85, .65) * .9;
             emis += col * A.w * exp(-dd * dd * 3.5);
         }
     }

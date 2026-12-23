@@ -246,7 +246,7 @@ Shader "SE/MireCreature"
                     half lick = (half)saturate(.5 + .5 * sin(_HordeTime * 23.0 + i.positionWS.x * 90.0 + i.positionWS.y * 140.0));
                     color += half3(1.0h, .42h, .09h) * heat * (.9h + 1.6h * i.fx.z) * (.55h + .45h * lick) * 2.2h;
                 }
-                color += half3(1.0h, .9h, .72h) * i.fx.y * 3.0h;
+                color += half3(1.0h, .55h, .22h) * i.fx.y * .9h;   // a hit: a brief warm sheen (3x pale washed the bodies out to cream)
                 if (any(isnan(color)) || any(isinf(color))) color = albedo;
                 color = clamp(color, 0, 12.0h);
                 return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), 1);
