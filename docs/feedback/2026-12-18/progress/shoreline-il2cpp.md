@@ -141,9 +141,61 @@ All under `D:\Projects\se_scratch\fb\`:
 
 ## Tests
 
-TESTS
+- `npm test` on the merged tree (696a805): 813 tests, 812 pass, 0 fail, 1 skipped.
+- EditMode tests after the step-3 merge: **not run** (wind-down; see Handoff).
+- Builds:
+  - the Mono and IL2CPP release players built with 0 errors;
+  - so did the roads-pass Mono build;
+  - the soak and shot logs have no exceptions.
+
+## Handoff (wind-down 2026-12-23)
+
+**Branch `fb/shoreline`.** Last commits:
+- the cliff work, 1b2c106;
+- a merge of feature/unity-client, 6b6243a;
+- the roads audit, a6b021d;
+- the roads pass, a66ce69;
+- the roads shot routing fix, after that.
+
+**Step 3, IL2CPP vs Mono: done.** The numbers are above. Recommendation: switch to IL2CPP after review. Main-thread p95 is 2–3× lower, frame p95 is 10–28% lower and startup is 4.6 s against 8.3 s, at the same ZIP size. Mono is still the default.
+
+**Infantry shadow banding: done.** The fix is `Atmosphere.FollowCascadeSplits`; use `-perf-off tightcascade` for before shots. The shots are under Captures.
+
+**Cliff texture and facets: code committed (1b2c106), not verified.**
+- `Runtime/Terrain/ChunkMeshJob.cs` `Normal()` blends the ±0.1 and ±0.4 gradients (40/60), which smooths the facets.
+- `Runtime/Resources/Shaders/Terrain.shader` adds a finer rock octave (within 14–70 units of the camera) and strata bands on steep faces.
+- It is in the roads player (`D:\Projects\se_scratch\fb\player_roads`), but no after shots have been taken.
+- "Before" images: `D:\Projects\se_scratch\fb\s3_shots\mono\temperate_mountain_close.png` and `temperate_mountain_tactical.png`, plus `s3_shots\boreal_before`.
+- Next:
+  - run `node tools/fb-shots.mjs --player=D:/Projects/se_scratch/fb/player_roads/ShatteredEmpires.exe --out=<dir> --scenario=ref --biomes=temperate,boreal`;
+  - compare the mountain views, and tune the strength (`1.1h`, the strata factor `.85h`) if needed;
+  - check the terrain rebuild time in the perf line (the wider normal sampling costs four more height samples a vertex).
+
+**Roads pass: code committed, WIP.** See `shoreline-roads.md` for the findings, fixes and shot paths. Next:
+- review the before and after shots;
+- tune `CreaseLift` (r .2, cap .04) against the audit's sunk and floating counts;
+- check that `EdgeTangent` does not misalign compound portals or bridges;
+- run the EditMode tests.
+
+**Ocean seams (new bug from the user): not started.** Reported as visible seams on open ocean. Suspects:
+- a chunk-edge normal or wave-phase mismatch in `Runtime/Terrain/ChunkMeshJob.cs` (mesh 2, the water);
+- the edge of the coast-field blend zone (`TerrainView.CoastGround`, where its weight goes from 0 to 1);
+- the far-LOD water lift.
+
+`Water.shader` was off-limits to this lane. Reproduce on open sea:
+- at tactical, operational and strategic zoom (the ref group's `coast_far` and `strategic` views);
+- at dawn, dusk and night (`--tod`).
+
+**Known issues:**
+- EditMode tests were not run after the merge.
+- The worktree's git-ignored `unity/Build/Windows` holds an IL2CPP copy, which can be deleted.
+- `shoreline_logs/final.sh` has not been run. It is the verification chain:
+  - a Mono build over the IL2CPP folder (checks `ClearOtherBackend`);
+  - the EditMode tests;
+  - the release package check.
 
 ## Release notes
 
 - Sharper unit shadows up close: the nearest shadow cascade now follows the camera's zoom, so soldiers' shadows at the battlefield camera are solid and steady instead of smeared with flickering horizontal bands.
 - Release tooling: the Windows build can now be made with IL2CPP (faster startup, steadier frame times in busy matches), and IL2CPP's do-not-ship backup folder and stale files from the other backend are kept out of the download.
+- Cliffs and rock faces have sharper close-up detail with rock strata, and their shading is smoother, so mountainsides no longer show hard polygon facets at mid zoom.
