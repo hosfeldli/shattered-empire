@@ -265,6 +265,8 @@ namespace SE.Runtime.App
                 yield return View("strategic", land, 110f, 0f, -1f, 4f);
                 yield return View("coast_close", coast + new Vector3(seaward.x, 0, seaward.y) * .6f, 2.4f, alongYaw + 35f, 26f);
                 yield return View("coast_units", coast, 1.8f, seaYaw - 30f, 30f);
+                // grain check (2026-12-22): the same view two frames later; a difference of the pair shows per-frame noise
+                yield return Shot(tag + "_coast_units_next");
                 yield return View("coast_low", coast + new Vector3(seaward.x, 0, seaward.y) * .8f, 3.2f, alongYaw - 20f, 14f);
                 yield return View("coast_tactical", coast, 7f, alongYaw + 60f);
                 yield return View("coast_operational", coast, 18f, seaYaw);
@@ -296,6 +298,20 @@ namespace SE.Runtime.App
                 else Debug.Log("FB-SHOTS ref: no mountain");
                 int lt = Nearest(t => wm.IsLake(t), land, 80f);
                 if (lt >= 0) yield return View("lake_tactical", TileAt(lt), 8f, 40f, 40f);
+                // lighting pass (2026-12-22): the biome's dawn, dusk and night presets (Atmosphere time of day), the
+                // countryside at tactical zoom and the units on the coast; then back to the day for the perf lines
+                {
+                    int keepTod = atmosphere.TimeOfDay;
+                    for (int tod = 0; tod < 4; tod++)
+                    {
+                        if (tod == 1) continue;
+                        atmosphere.TimeOfDay = tod; atmosphere.GameplayMood();
+                        string tn = SE.Runtime.Effects.Atmosphere.TimeOfDayNames[tod];
+                        yield return View("tactical_" + tn, land, 5f, seaYaw + 25f, -1f, 4f);
+                        yield return View("coast_units_" + tn, coast, 1.8f, seaYaw - 30f, 30f);
+                    }
+                    atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
+                }
                 // the frame time at three zooms over the coast, and a full rebuild of every terrain chunk (the Burst jobs)
                 foreach (var (zoomName, d) in new[] { ("tactical", 6f), ("operational", 22f), ("strategic", 110f) })
                 {
@@ -1137,6 +1153,15 @@ namespace SE.Runtime.App
                 {
                     var at = BurningNear(fire.Value + new Vector3(k * 1.2f, 0, 0)) ?? fire.Value;
                     Cam(at, 1.8f, 20f + k * 90f, 30f); yield return Settle(2f); yield return Shot("wildfire_close_" + k);
+                }
+                // lighting pass (2026-12-22): the same fire at night, where its light carries the scene (new shots)
+                {
+                    int keepTod = atmosphere.TimeOfDay;
+                    atmosphere.TimeOfDay = 3; atmosphere.GameplayMood();
+                    var at = BurningNear(fire.Value) ?? fire.Value;
+                    Cam(at, 4.5f, -20f); yield return Settle(4f); yield return Shot("wildfire_battle_night");
+                    Cam(at, 1.8f, 20f, 30f); yield return Settle(2f); yield return Shot("wildfire_close_night");
+                    atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
                 }
                 rts.PitchOverride = -1f;
             }

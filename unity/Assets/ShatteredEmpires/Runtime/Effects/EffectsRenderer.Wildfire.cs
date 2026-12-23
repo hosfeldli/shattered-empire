@@ -31,13 +31,22 @@ namespace SE.Runtime.Effects
     public sealed partial class EffectsRenderer
     {
         const float FireTick = .08f;
-        const int FireFlameBudget = 130, FireSmokeBudget = 5, FireLightCount = 4, SmoulderBudget = 8;
+        const int FireFlameBudget = 130, FireSmokeBudget = 5, FireLightCount = 14, SmoulderBudget = 8, MaxFireGlow = 160;
         float3[] firePos = new float3[64];
         float[] fireLevel = new float[64];
         int fireCount, fireRevision = int.MinValue, fireSmokeCursor, fireFlameCursor, smoulderCursor;
         float fireClock;
-        readonly Light[] fireLights = new Light[FireLightCount];
-        GameObject fireLightRoot;
+        // lighting pass (2026-12-22): the burning hexes nearest the view each carry a flickering heat light among the
+        // flames (EffectsRenderer.Lights.cs candidates: they light the trunks, the canopies round them and the ground),
+        // chosen every tick by distance so the lights stay put instead of hopping round the fire with the flame cursor
+        readonly float4[] fireLightAt = new float4[FireLightCount];   // xyz map position, w blaze 0..1
+        readonly float[] fireLightD2 = new float[FireLightCount];
+        int fireLightCount;
+        // and the ground under each burning hex near the view glows (SE/GroundGlow, additive, flickering in the shader)
+        InstanceBatch fireGlow;
+        Material fireGlowMaterial;
+        Texture2D fireGlowTexture;
+        bool fireGlowTried;
         List<int> smoulderTiles;
         float[] smoulderLevel;
         HexGrid smoulderGrid;
@@ -75,11 +84,12 @@ namespace SE.Runtime.Effects
         {
             fireClock += dt;
             bool smoulder = smoulderTiles != null && smoulderTiles.Count > 0;
-            if ((fireCount == 0 && !smoulder) || PerfFlags.OffWildfire) { if (fireLightRoot != null) for (int i = 0; i < FireLightCount; i++) fireLights[i].enabled = false; return; }
-            if (fireClock < FireTick) { FlickerFireLights(); return; }
+            if ((fireCount == 0 && !smoulder) || PerfFlags.OffWildfire) { fireLightCount = 0; return; }
+            if (fireClock < FireTick) return;
             fireClock = 0;
             if (smoulder) Smoulder();
-            if (fireCount == 0) { if (fireLightRoot != null) for (int i = 0; i < FireLightCount; i++) fireLights[i].enabled = false; return; }
+            if (fireCount == 0) { fireLightCount = 0; return; }
+            ChooseFireLights();
             float reach = math.max(6f, ViewDistance * 1.25f), far = FireFar;
             // smoke: round-robin over every burning hex, a few columns' worth per tick (half as many far out)
             int smoke = math.min(fireCount, (int)(FireSmokeBudget * (1f - .5f * far)));
@@ -89,7 +99,7 @@ namespace SE.Runtime.Effects
                 FireSmoke(firePos[i], fireLevel[i], far);
             }
             // flames, embers, shimmer and light: the hexes near the view, round-robin under the budget
-            int budget = (int)(FireFlameBudget * math.max(.35f, Intensity)), lights = 0, checkedN = 0;
+            int budget = (int)(FireFlameBudget * math.max(.35f, Intensity)), checkedN = 0;
             while (budget > 0 && checkedN < fireCount)
             {
                 int i = fireFlameCursor++ % fireCount;
@@ -101,9 +111,121 @@ namespace SE.Runtime.Effects
                 if (d > reach) continue;
                 p.y = GroundOr(p);
                 budget -= ForestFlames(p, fireLevel[i], d < ViewDistance * .6f);
-                if (lights < FireLightCount && fireLevel[i] > .6f && d < ViewDistance * .8f && Intensity >= .7f) PlaceFireLight(lights++, p, fireLevel[i]);
             }
-            if (fireLightRoot != null) for (int i = lights; i < FireLightCount; i++) fireLights[i].enabled = false;
+        }
+
+        /// <summary>The <see cref="FireLightCount"/> burning hexes nearest the view focus (within its reach), kept sorted
+        /// by distance: O(fires x lights) per tick, no allocation.</summary>
+        void ChooseFireLights()
+        {
+            fireLightCount = 0;
+            if (LightBudget == 0 || ViewDistance > 70f) return;   // far out a fire's light is a few pixels: the glow carries it
+            float reach = ViewDistance * 1.1f + 3f, reach2 = reach * reach;
+            for (int i = 0; i < fireCount; i++)
+            {
+                if (fireLevel[i] < .3f) continue;
+                var p = firePos[i];
+                float dx = p.x - ViewFocus.x, dz = p.z - ViewFocus.z;
+                if (viewPeriod > 0f) dx -= viewPeriod * math.round(dx / viewPeriod);
+                float d2 = dx * dx + dz * dz;
+                if (d2 > reach2 || (fireLightCount == FireLightCount && d2 >= fireLightD2[FireLightCount - 1])) continue;
+                int at = math.min(fireLightCount, FireLightCount - 1);
+                while (at > 0 && fireLightD2[at - 1] > d2) { if (at < FireLightCount) { fireLightD2[at] = fireLightD2[at - 1]; fireLightAt[at] = fireLightAt[at - 1]; } at--; }
+                fireLightD2[at] = d2;
+                fireLightAt[at] = new float4(p.x, GroundOr(p), p.z, fireLevel[i]);
+                if (fireLightCount < FireLightCount) fireLightCount++;
+            }
+        }
+
+        /// <summary>This frame's fire lights as candidates (EffectsRenderer.Lights.cs FlushLights): up among the flames so
+        /// the trunks and the canopy round the hex catch them, flickering on two incommensurate beats per light.</summary>
+        void SubmitFireLights()
+        {
+            if (PerfFlags.OffWildfire) return;
+            float t = fxClock;
+            for (int i = 0; i < fireLightCount; i++)
+            {
+                var a = fireLightAt[i];
+                float flicker = .82f + .1f * math.sin(t * 11.3f + i * 2.17f) + .08f * math.sin(t * 23.9f + i * 5.3f);
+                LightCandidate(a.xyz + new float3(0, .5f, 0), FireColor, (.55f + a.w * .8f) * flicker, 1.8f + a.w * 1f);
+            }
+        }
+
+        /// <summary>The glowing bed under each burning hex near the view: one additive instanced quad per hex (soft, patchy,
+        /// brightest at its heart), strength by the blaze. Fades out with zoom: far out the terrain's ember cracks carry it.</summary>
+        void DrawFireGlow(WrapImages images)
+        {
+            if (fireCount == 0 || PerfFlags.OffWildfire || PerfFlags.OffFireGlow || ViewDistance > 90f) return;
+            if (!fireGlowTried)
+            {
+                fireGlowTried = true;
+                var shader = Resources.Load<Shader>("Shaders/GroundGlow");
+                if (shader != null && craterQuad != null)
+                {
+                    fireGlowTexture = GlowTexture();
+                    fireGlowMaterial = new Material(shader) { name = "SE fire glow", enableInstancing = true };
+                    fireGlowMaterial.SetTexture("_MainTex", fireGlowTexture);
+                    fireGlow = FadingMarks.NewBatch(craterQuad, fireGlowMaterial, MaxFireGlow, false);
+                    fireGlow.Buffering = 3;
+                }
+            }
+            if (fireGlow == null) return;
+            fireGlow.Clear();
+            float reach = ViewDistance * 1.3f + 3f, reach2 = reach * reach;
+            float zoomFade = 1f - math.saturate((ViewDistance - 55f) / 35f);
+            for (int i = 0; i < fireCount && fireGlow.Count < MaxFireGlow; i++)
+            {
+                var p = firePos[i];
+                float dx = p.x - ViewFocus.x, dz = p.z - ViewFocus.z;
+                if (viewPeriod > 0f) { float k = viewPeriod * math.round(dx / viewPeriod); dx -= k; p.x -= k; }
+                if (dx * dx + dz * dz > reach2) continue;
+                float level = fireLevel[i];
+                float size = 1.25f + level * .45f;
+                // the flat quad sits on the highest ground under it: at the centre height, faceted terrain rising inside the
+                // quad hid the glow there, and many overlapping glows clipped along the same facet lines into long straight edges
+                float h = .38f * size, y = GroundOr(p);
+                if (GroundAt != null)
+                    y = math.max(math.max(y, math.max(GroundAt(p.x + h, p.z), GroundAt(p.x - h, p.z))),
+                        math.max(GroundAt(p.x, p.z + h), GroundAt(p.x, p.z - h)));
+                p.y = y + .02f;
+                // a per-hex seed in the yaw: the shader's flicker and the texture's patches differ from hex to hex
+                float yaw = math.frac(math.sin(p.x * 12.9898f + p.z * 78.233f) * 43758.5453f) * 6.2832f;
+                fireGlow.Add(InstanceData.TRS(MapSpace.W(p), yaw, new float3(size, 1f, size),
+                    new float4(1f, .36f, .09f, (.25f + level * .5f) * zoomFade)));
+            }
+            fireGlow.Upload();
+            fireGlow.DrawImages(images);
+        }
+
+        /// <summary>The glow's ember patches: two octaves of value noise (embers and dark ash), a little brighter at the heart; the
+        /// round falloff is SE/GroundGlow's own.</summary>
+        static Texture2D GlowTexture()
+        {
+            const int S = 128;
+            var t = new Texture2D(S, S, TextureFormat.R8, true, true) { name = "SE fire glow", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            var px = new byte[S * S];
+            float Hash(int x, int y) => math.frac(math.sin(x * 127.1f + y * 311.7f) * 43758.5453f);
+            float Noise(float x, float y)
+            {
+                int ix = (int)math.floor(x), iy = (int)math.floor(y);
+                float fx = x - ix, fy = y - iy;
+                fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+                return math.lerp(math.lerp(Hash(ix, iy), Hash(ix + 1, iy), fx), math.lerp(Hash(ix, iy + 1), Hash(ix + 1, iy + 1), fx), fy);
+            }
+            for (int y = 0; y < S; y++)
+                for (int x = 0; x < S; x++)
+                {
+                    float u = (x + .5f) / S * 2f - 1f, v = (y + .5f) / S * 2f - 1f;
+                    float r = math.sqrt(u * u + v * v);
+                    float fall = math.saturate(1f - r);
+                    fall = fall * fall * (3f - 2f * fall);
+                    float n = Noise(x * .09f, y * .09f) * .65f + Noise(x * .23f + 17f, y * .23f + 5f) * .35f;
+                    float patch = math.saturate((n - .25f) * 1.6f);
+                    px[y * S + x] = (byte)(255f * math.saturate((.35f + .65f * patch) * (.75f + .25f * fall)));   // the round falloff itself is in the shader
+                }
+            t.SetPixelData(px, 0);
+            t.Apply(true, true);
+            return t;
         }
 
         /// <summary>One hex of burning forest for one tick: returns how many particles it spent.</summary>
@@ -275,39 +397,17 @@ namespace SE.Runtime.Effects
             }
         }
 
-        void PlaceFireLight(int slot, float3 p, float level)
-        {
-            if (fireLightRoot == null)
-            {
-                fireLightRoot = new GameObject("Pooled wildfire lights");
-                for (int i = 0; i < FireLightCount; i++)
-                {
-                    var child = new GameObject("Wildfire light " + i); child.transform.SetParent(fireLightRoot.transform);
-                    var light = child.AddComponent<Light>(); light.type = LightType.Point; light.shadows = LightShadows.None;
-                    light.color = new Color(1f, .5f, .18f); light.enabled = false; fireLights[i] = light;
-                }
-            }
-            var l = fireLights[slot];
-            // up among the flames: it lights the tongues' surroundings and the trunks, and only faintly the ground
-            l.transform.position = MapSpace.W(p + new float3(0, .5f, 0));
-            l.range = 1.1f + level * .7f;   // a local heat light: it lights the trunks, not a red disc on the ground
-            l.intensity = .28f + level * .37f;
-            l.enabled = true;
-        }
-
-        void FlickerFireLights()
-        {
-            if (fireLightRoot == null) return;
-            for (int i = 0; i < FireLightCount; i++)
-                if (fireLights[i].enabled) fireLights[i].intensity = math.clamp(fireLights[i].intensity * (.9f + R() * .2f), .2f, .75f);
-        }
-
         void ClearWildfire()
         {
-            fireCount = 0; fireRevision = int.MinValue;
-            if (fireLightRoot != null) for (int i = 0; i < FireLightCount; i++) fireLights[i].enabled = false;
+            fireCount = 0; fireRevision = int.MinValue; fireLightCount = 0;
+            fireGlow?.Clear();
         }
 
-        void DisposeWildfire() { if (fireLightRoot != null) Object.Destroy(fireLightRoot); }
+        void DisposeWildfire()
+        {
+            fireGlow?.Dispose();
+            if (fireGlowMaterial != null) Object.Destroy(fireGlowMaterial);
+            if (fireGlowTexture != null) Object.Destroy(fireGlowTexture);
+        }
     }
 }
