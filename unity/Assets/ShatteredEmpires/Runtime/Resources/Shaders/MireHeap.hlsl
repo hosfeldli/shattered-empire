@@ -214,13 +214,111 @@ float MireMoveLift(float2 m, float t, inout float boost)
     return lift;
 }
 
+// ------------------------------------------------------------------ the Mire's wounds (blightfx, 2026-12-22)
+// MireWounds.cs sets these per frame; MireWounds.cs MireWoundSet is the CPU twin of MireWoundOne: keep in step.
+// Heap wounds (_MireWoundN.x of them): A = (x, z, radius map units, strength 0..1), B = (kind 0 crater / 1 lane /
+// 2 collapse / 3 heave, progress 0..1, vx, vz: a lane's direction times its length). Metres of lift; the holes multiply
+// the fusing (fusedMul: 0 = no slick, the ground shows). Shading wounds (_MireWoundN.y): A = (x, z, radius, strength),
+// B = (kind 0 scorch / 1 hit flash, scorch: fresh 0..1 / flash: colour 0 mg, 1 cannon, 2 flame, 3 rifle).
+float4 _MireWoundA[16], _MireWoundB[16], _MireShadeA[16], _MireShadeB[16];
+float4 _MireWoundN;
+
+float MireWoundOne(float4 A, float4 B, float2 m, inout float fusedMul)
+{
+    float2 p = float2(MireDx(A.x, m.x), m.y - A.y);
+    float r = max(A.z, 1e-3), s = A.w, kind = B.x, k = B.y;
+    if (kind < .5)
+    {
+        // crater: the hole opens at once, holds, then the slick closes in from the rim; bodies piled on the rim
+        float dd = length(p) / r;
+        if (dd > 2.2) return 0;
+        float h = smoothstep(0, .05, k) * (1 - smoothstep(.3, 1, k));
+        if (h > .01) fusedMul *= smoothstep(.55, 1.02, dd / h);
+        float rim = (dd - h * 1.02 - .18) / .3;
+        return s * (2.6 * (1 - k) + .5) * exp(-rim * rim) * smoothstep(0, .04, k);
+    }
+    if (kind < 1.5)
+    {
+        // lane: a channel, banks of bodies stacked either side
+        float L = max(length(B.zw), 1e-3);
+        float2 dir = B.zw / L;
+        float along = dot(p, dir);
+        if (along < -.4 || along > L + .4) return 0;
+        float w = abs(p.x * dir.y - p.y * dir.x) / r;
+        if (w > 2.4) return 0;
+        float taper = saturate(min(along + .15, L - along) / .45);
+        fusedMul *= 1 - s * taper * (1 - smoothstep(.45, 1, w));
+        float bank = (w - 1.3) / .38;
+        return s * taper * 2.4 * exp(-bank * bank);
+    }
+    if (kind < 2.5)
+    {
+        // collapse: the middle sags and a ring of bodies spills outward
+        float dd = length(p) / r;
+        if (dd > 2.6) return 0;
+        float ring = (dd - (.3 + 1.2 * k)) / .32;
+        float sag = sin(PI * min(k * 1.7, 1)) * exp(-dd * dd / .3);
+        return s * ((1 - k) * 3.4 * exp(-ring * ring) - 3 * sag);
+    }
+    // heave: the ground lifting in a broken ring (the Worm about to burst out)
+    float dd = length(p) / r;
+    if (dd > 1.8) return 0;
+    float ring = (dd - .72) / .24;
+    float broken = .65 + .35 * sin(atan2(p.y, p.x) * 9 + r * 31);
+    return s * 3.2 * exp(-ring * ring) * broken;
+}
+
+float MireWoundHeap(float2 m, inout float fusedMul)
+{
+    float lift = 0;
+    int n = (int)_MireWoundN.x;
+    [loop] for (int i = 0; i < 16; i++) { if (i >= n) break; lift += MireWoundOne(_MireWoundA[i], _MireWoundB[i], m, fusedMul); }
+    return lift;
+}
+
+/// the shading wounds at a map point: returns how charred (0..1); emis = the embers of fresh scorch and the hit flashes
+float MireWoundShade(float2 m, float t, out float3 emis, out float steam)
+{
+    emis = 0; steam = 0;
+    float charred = 0;
+    int n = (int)_MireWoundN.y;
+    [loop] for (int i = 0; i < 16; i++)
+    {
+        if (i >= n) break;
+        float4 A = _MireShadeA[i], B = _MireShadeB[i];
+        float2 p = float2(MireDx(A.x, m.x), m.y - A.y);
+        float dd = length(p) / max(A.z, 1e-3);
+        if (dd > 1.6) continue;
+        if (B.x < .5)
+        {
+            // scorch: a charred black patch with a ragged edge; fresh, embers glow in its cracks
+            float nz = MireFbm(m * 5.3 + A.xy * 3.1);
+            float c = A.w * (1 - smoothstep(.62, 1.0, dd + (nz - .5) * .45));
+            charred = max(charred, c);
+            // (captures: wide bright bands read as orange cartoon blobs; thin dim veins of embers instead)
+            float cracks = saturate(1 - abs(MireNoise(m * 17.3 + A.xy) - .5) * 26);
+            float flick = .7 + .3 * sin(t * 6.3 + nz * 13);
+            emis += float3(1, .26, .04) * cracks * c * B.y * B.y * B.y * .9 * flick;
+            steam = max(steam, c * (1 - B.y));
+        }
+        else
+        {
+            // a hit flash: hot white-yellow for machine guns, orange for cannon and shells, red-orange flame, pale for rifles
+            float3 col = B.y < .5 ? float3(1, .7, .35) * 1.6 : B.y < 1.5 ? float3(1, .5, .18) * 2.4 : B.y < 2.5 ? float3(1, .35, .07) * 2 : float3(1, .85, .65) * .9;
+            emis += col * A.w * exp(-dd * dd * 3.5);
+        }
+    }
+    return charred;
+}
+
 // the heap's height above the ground at a map position (world units) and how fused it is
 float MireHeight(float2 m, float t, out float fused, out float3 f)
 {
     f = MireField(m);
-    float boost = 0, lift = 0;
+    float boost = 0, lift = 0, wmul = 1, wlift = 0;
     [branch] if (_MireMoveN > .5) lift = MireMoveLift(m, t, boost);
-    fused = max(MireFused(f, m, t), boost);
+    [branch] if (_MireWoundN.x > .5) wlift = MireWoundHeap(m, wmul);
+    fused = max(MireFused(f, m, t), boost) * wmul;
     float H = MireHeapShape(f.y, MireLump(m, t));
     float dens = saturate(f.x / max(1, _MireParams.w * 2));
     // the mass churns: quicker and deeper where it is thick (bodies shoving over each other)
@@ -238,6 +336,8 @@ float MireHeight(float2 m, float t, out float fused, out float3 f)
     }
     // the Mire's moves: the tells and the moves on the slick (never under a thin skin)
     if (lift != 0) heap = max(heap + lift * smoothstep(0, .35, fused), .2 * fused);
+    // the wounds: rims, banks, spills and heaves (blightfx)
+    if (wlift != 0) heap = max(heap + wlift * smooth, 0);
     return heap * MIRE_M;
 }
 

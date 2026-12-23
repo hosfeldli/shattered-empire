@@ -1140,6 +1140,9 @@ namespace SE.Runtime.App
                             sound = aa ? "flak" : heavy ? "cannon" : "mg";
                         }
                         var target = EventPoint(e, false, .05f);
+                        // blightfx: a round at the Mire ends on the mass where the line of fire meets it, not on the ground
+                        // under the heap at its knot's centre (GameBootstrap.MireTruth.cs MireImpact)
+                        if (MireImpact(e, p, out var onMire)) target = onMire;
                         p = WeaponMuzzle(e.Shooter, p, target);
                         // blight-client 2026-12-14: a Flame Squad's volley, a jet of fire over its cone (GameBootstrap.Horde.cs Flamer)
                         if (e.Weapon >= 0 && ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon], "") == "flamer") { Flamer(e, p, target); break; }
@@ -1307,6 +1310,8 @@ namespace SE.Runtime.App
                         }
                         break;
                     }
+                    // fb/matchreport: a counter marker (server matchReport.counterMark: d 1 effective, -1 resisted); the HUD pools them
+                    case "cx": hud?.NoteCounter(e.Target, e.Damage > 0, time); break;
                     case "hit":
                         if (store.TryGet(e.Target, out var victim) && victim.Owner == session.CivId)
                         { var vp = EventPoint(e, false, 0); hud?.NoteUnderFire(e.Target, new Vector3(vp.x, vp.y, vp.z), false, time); }
@@ -1406,6 +1411,7 @@ namespace SE.Runtime.App
             session.Events.Clear();
             UpdateGunRuns(Time.deltaTime);   // bursts in progress walk their impacts (GameBootstrap.GunRun.cs)
             UpdateNuke(Time.deltaTime);   // inbound sirens, fallout haze, armed silo steam (GameBootstrap.Nuke.cs)
+            UpdateMapEvents(Time.deltaTime);   // storms, floods, supply drops: minimap marks, flood water, signal smoke (GameBootstrap.MapEvents.cs)
             // a building model dropping to a worse destruction stage: a dust burst over the swap (CityRenderer.StagedModels.cs)
             if (city.StageDust.Count > 0)
             {

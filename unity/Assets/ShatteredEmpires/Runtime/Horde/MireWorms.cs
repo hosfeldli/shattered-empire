@@ -26,6 +26,11 @@ namespace SE.Runtime.Horde
     /// detail), carried along it toward the head in layers, sinking back in at the ends; bodies keep falling off (more in the
     /// air and where it melts into the ground) and tumble into the mass. Gathering, the swarm streams in over the ground in
     /// spirals and climbs the column; under the ground the mound's humps boil with bodies.
+    ///
+    /// Surfacing and the weak point (blightfx, 2026-12-22): in the last <see cref="SurfaceLead"/> s under the ground the
+    /// earth over the eruption point cracks and lifts in a ring with dust (<see cref="SurfaceFx"/>, a heave in the slick:
+    /// MireWounds) before it bursts out; while it stands reared up or leaps, a molten core pulses in its back a third of the
+    /// way down (an extra glowing segment, SE/MireWorm extra.w 2; <see cref="CoreFx"/> its sparks): where to aim.
     /// </summary>
     public sealed class MireWorms : IDisposable
     {
@@ -80,6 +85,15 @@ namespace SE.Runtime.Horde
         int humpCount;
         float fallAcc;
         bool ok;
+        /// <summary>blightfx: seconds before an eruption that the ground starts to crack and lift.</summary>
+        public const float SurfaceLead = 1.6f;
+        /// <summary>blightfx (null: off): the ground cracking over an eruption to come, (map point on the ground, ring radius, 0..1 how near).</summary>
+        public Action<float3, float, float> SurfaceFx;
+        /// <summary>blightfx (null: off): the core's sparks, (map point, pulse 0..1).</summary>
+        public Action<float3, float> CoreFx;
+        /// <summary>blightfx (null: off): the slick heaves over an eruption to come.</summary>
+        public MireWounds Wounds;
+        float coreFxAt;
 
         public MireWorms()
         {
@@ -182,8 +196,21 @@ namespace SE.Runtime.Horde
                         break;
                 }
                 if (t.Dying) Collapse(world, n, r, c);
+                // blightfx: the eruption to come: the ground cracks and lifts in a ring over it
+                if (!t.Dying && t.Phase == 2 && (SurfaceFx != null || Wounds != null))
+                {
+                    float left = t.Duration - e;
+                    if (left < SurfaceLead && left > -.15f)
+                    {
+                        float s = Mathf.Clamp01(1f - left / SurfaceLead);
+                        float ringR = .55f + .25f * Mathf.Clamp01(t.Mass);
+                        Wounds?.SetHeave(t.Id, t.X1, t.Z1, ringR, s, time);
+                        SurfaceFx?.Invoke(new float3(t.X1, world.GroundHeight(t.X1, t.Z1), t.Z1), ringR, s);
+                    }
+                }
                 if (t.Burst && bodies != null) { t.Burst = false; Spill(world, bodies, n, r, t.Id, camX, time); }
                 Emit(world, camX, n, r, glow, t.Id, time, t.Phase == 0 ? 1f : c);
+                if (!t.Dying && (t.Phase == 0 || t.Phase == 1) && (CoreFx != null || Wounds != null)) Core(world, camX, n, r, t.Id, time, t.Health);
                 if (bodies != null)
                 {
                     float shift = n > 0 ? world.Grid.NearX(pos[0].x, camX) - pos[0].x : 0f;
@@ -394,6 +421,43 @@ namespace SE.Runtime.Horde
                 Extra = new float4(0f, -1f, Flow, 1f),
             };
             maw.Add(mi, new float3(hp.x, hp.y, hp.z), r * 2f);
+        }
+
+        /// <summary>
+        /// blightfx: the weak point: a molten core bulging out of the back a third of the way down the body, pulsing (faster
+        /// as it is hurt), drawn as one more body instance that SE/MireWorm lights from within (extra.w 2).
+        /// </summary>
+        void Core(WorldModel world, float camX, int n, float r, int id, float time, float health)
+        {
+            if (n < 4) return;
+            int ci = Mathf.Clamp(n / 3, 2, n - 2);
+            if (under[ci]) return;
+            float shift = world.Grid.NearX(pos[0].x, camX) - pos[0].x;
+            var f = pos[ci - 1] - pos[ci + 1];
+            if (f.sqrMagnitude < 1e-8f) f = Vector3.up;
+            f.Normalize();
+            var fu = new Vector3(f.x, f.y, -f.z);
+            var upRef = Mathf.Abs(fu.y) > .97f ? Vector3.right : Vector3.up;
+            var right = Vector3.Cross(upRef, fu).normalized;
+            var up = Vector3.Cross(fu, right);
+            if (up.y < 0f) up = -up;
+            float rate = 4.5f + 4f * (1f - Mathf.Clamp01(health));
+            float pulse = .5f + .5f * Mathf.Sin(time * rate + id);
+            float rc = r * (.48f + .08f * pulse);
+            var p = new Vector3(pos[ci].x + shift, pos[ci].y, -pos[ci].z) + up * r * .72f;
+            var inst = new HordeInstance
+            {
+                PosYaw = new float4((float3)p, rc),
+                Motion = new float4(fu.x, fu.y, fu.z, rc * 1.5f),
+                Events = new float4(.6f + .4f * pulse, id * 1.37f, 0f, SegLen),
+                Extra = new float4(0f, ci, 0f, 2f),
+            };
+            body.Add(inst, new float3(p.x, p.y, p.z), rc * 2f);
+            if (CoreFx != null && time >= coreFxAt)
+            {
+                coreFxAt = time + .1f;
+                CoreFx(new float3(p.x - shift, p.y, -p.z), pulse);
+            }
         }
 
         // ------------------------------------------------------------------ the bodies (MireBodies clingers)

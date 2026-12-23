@@ -24,6 +24,7 @@ import { AIR_WING, airPick, airWing } from './actionAIAir.js';   // R55 (2026-12
 import { wantFighter } from './actionAIFighters.js';
 import { COMP, ROLES, airThreat, airTilt, announce, answers, pictureCounts, updatePicture, weights } from './actionAIComposition.js';   // aicomp (2026-12-21): the answer to the enemy's army mix
 import { huntFirst, presumeBases, teamBias } from './actionAIWaves.js';   // 2026-12-19: late-game team offensives
+import { perkValue } from './ruinPerks.js';   // fb/ruinperks: ruin perks in the expansion choice
 
 const force = (u) => ACTION_UNITS[u.type].atk * Math.max(.25, u.hp / u.maxHp);
 /**
@@ -573,7 +574,8 @@ function chooseExpansion(game, civ, known, home, enemy) {
   const reach = Math.max(27, Math.min(...open.map((s) => distance(home, s))) + 14);
   return open.filter((s) => distance(home, s) < reach)
     .map((s) => ({
-      s, score: distance(home, s) + (s.base ? 0 : 2.8) + enemyGrid(enemy).near(s, 4).length * 2,
+      // fb/ruinperks: a city ruin's perk is worth a detour (ruinPerks.perkValue, in hexes; less once a non-stacking one is held)
+      s, score: distance(home, s) + (s.base ? -perkValue(game, civ, s.kind) : 2.8) + enemyGrid(enemy).near(s, 4).length * 2,
     })).sort((a, b) => a.score - b.score || a.s.id - b.s.id)[0]?.s;
 }
 

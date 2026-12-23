@@ -203,7 +203,8 @@ export const ACTION_UNITS = {
   // aircraft (2.9 x 1.27 x 1.6 = 5.9 hexes/s), short endurance (50 s), and it shoots down missiles in reach (MISSILE_DEFENSE).
   jet_fighter: unit('jet_fighter', 'airfield', 2, 340, 180, 7, { name: 'Fighter Jet', glyph: 'FJ', move: 'aircraft', cat: 'air', air: true, alt: 'high',
     ability: 'patrol', dogfight: true, time: 36, hp: 170, atk: 22, def: 10, vision: 9.5, speed: 2.9 * 1.27, range: 4.2, radius: .14, antiBuilding: .2,
-    capture: false, aam: 6, desc: 'Air-superiority jet. Hunts aircraft and drones with air-to-air missiles and shoots down incoming missiles. Six missiles a sortie; weak against ground targets.' }),
+    capture: false, aam: 6, vsHelicopter: 1.6,   // fb/ruinperks: x1.6 against helicopters (actionCombat.fire): two missiles down one
+    desc: 'Air-superiority jet. Hunts aircraft and drones with air-to-air missiles and shoots down incoming missiles; deadly to helicopters (x1.6). Six missiles a sortie; weak against ground targets.' }),
   bomber: unit('bomber', 'airfield', 3, 470, 250, 9, { ability: 'strike', time: 46 }),
   // R31 (feedback 2026-12-18): a cheap swarm munition (droneSwarm.js). One production item is a flight of 5 (cost and time
   // per flight: 45 / 25 and 3 s a drone; was 125 / 80 and 18 s for one), capacity 1 a drone (was 2); it dives onto what
@@ -431,13 +432,21 @@ export const ABILITIES = {
   infiltrate: { name: 'Tactical Infiltration', cooldown: 31, duration: 12, desc: 'Remain concealed until firing or detected at close range.' },
 };
 
+// fb/ruinperks (2026-12-22): one clear perk per ruin kind while held with an operational headquarters (ruinPerks.js holds
+// the numbers). `bonus`: the line on the ruin's card and establish wheel; `perk`: the short form in the notices.
 export const RUIN_TYPES = [
-  { key: 'town', name: 'Provincial Town', ruin: 'suburb', slots: 4, expansion: 4, bonus: 'Quick headquarters construction' },
-  { key: 'industrial', name: 'Industrial City', ruin: 'plant', slots: 4, expansion: 4, bonus: 'Vehicle production is 12% faster' },
-  { key: 'metro', name: 'Metropolitan Ruins', ruin: 'city', slots: 4, expansion: 4, bonus: 'Headquarters has 15% more health' },
-  { key: 'military', name: 'Military Installation', ruin: 'fort', slots: 4, expansion: 4, bonus: 'Infantry training is 12% faster' },
-  { key: 'coastal', name: 'Coastal City', ruin: 'port', slots: 4, expansion: 4, bonus: 'Aircraft production is 12% faster' },
-  { key: 'research', name: 'Research Complex', ruin: 'academy', slots: 4, expansion: 4, bonus: 'Military upgrades finish 12% faster' },
+  { key: 'town', name: 'Provincial Town', ruin: 'suburb', slots: 4, expansion: 4, perk: '+40 Materials/min',
+    bonus: 'Tax base: +40 Materials/min while held (stacks). Its headquarters goes up 20% faster' },
+  { key: 'industrial', name: 'Industrial City', ruin: 'plant', slots: 4, expansion: 4, perk: 'its Vehicle Works and Heavy Weapons Facility build 15% faster',
+    bonus: 'Vehicle plant: its Vehicle Works and Heavy Weapons Facility build 15% faster' },
+  { key: 'metro', name: 'Metropolitan Ruins', ruin: 'city', slots: 4, expansion: 4, perk: 'your infantry move 20% faster on your own territory',
+    bonus: 'Metro tunnels: your infantry move 20% faster on your own territory while held. Headquarters has 15% more health' },
+  { key: 'military', name: 'Military Installation', ruin: 'fort', slots: 4, expansion: 4, perk: 'its barracks train 12% faster',
+    bonus: 'Armoury: two free rifle squads when you establish it. Its barracks train 12% faster' },
+  { key: 'coastal', name: 'Coastal City', ruin: 'port', slots: 4, expansion: 4, perk: '+20 army limit',
+    bonus: 'Port supply: +20 army limit while held (up to two ports). Its airfield builds 12% faster' },
+  { key: 'research', name: 'Research Complex', ruin: 'academy', slots: 4, expansion: 4, perk: 'all your upgrades research 35% faster',
+    bonus: 'Laboratories: all your unit and turret upgrades research 35% faster while held (does not stack)' },
   // Ticket 4 (2026-11-20): farm ruins, generated only on map-builder maps with the "farm" ruins setting (sketchMaps gen.ruins);
   // its supply cache restocks (actionEconomy.seedMaterialCaches). Appended: the indices above are used by actionMap.
   { key: 'farm', name: 'Farmstead', ruin: 'farmstead', slots: 4, expansion: 4, bonus: 'Its supply cache restocks' },

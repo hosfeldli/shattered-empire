@@ -10,7 +10,9 @@
 //   posYaw  xyz feet (world), w Unity yaw
 //   motion  x scale (world units a metre of model), y clip, z clip start time, w seed
 //   events  x playback rate, y glow, z pitch (+ nose up, radians), w roll
-//   extra   x spin rate (rad/s, thrown bodies), y spin start time, z agitation 0..1 (2026-12-20: writhe, shudder, jerks), w unused
+//   extra   x spin rate (rad/s, thrown bodies), y spin start time (thrown) or hit flash 0..1 (x = 0), z agitation 0..1
+//           (2026-12-20: writhe, shudder, jerks), w blightfx (2026-12-22): > 0 burning (0..1: flames on the body, charring),
+//           < 0 a husk (-1 charred black .. -.3 a tar-dark corpse)
 Shader "SE/MireCreature"
 {
     Properties
@@ -122,6 +124,17 @@ Shader "SE/MireCreature"
             float mask = saturate(1 - vcolor.a);
             glow = mask * mask * mask * h.events.y;
             albedo = lerp(SRGBToLinear(saturate(vcolor.rgb)), float3(.03, .024, .022), mask * .8);
+            // blightfx: burning bodies char as they burn; husks are charred black or tar-dark
+            float charK = h.extra.w < 0 ? -h.extra.w : saturate(h.extra.w) * .65;
+            albedo = lerp(albedo, float3(.012, .01, .009), charK);
+        }
+
+        // blightfx: (heat 0..1 burning, flash 0..1 a hit landing) for the fragment
+        float2 MC_Fx(HordeInstance h, float3 p)
+        {
+            float heat = h.extra.w > 0 ? saturate(h.extra.w) : 0;
+            float flash = h.extra.x == 0 ? saturate(h.extra.y) : 0;
+            return float2(heat, flash);
         }
 
         // the impostor silhouette at quad uv (x -1..1, y 0..1); facing = the creature's forward across the view (-1..1);
@@ -184,6 +197,7 @@ Shader "SE/MireCreature"
                 half4 color : TEXCOORD2;       // rgb linear albedo, a glow
                 float fogCoord : TEXCOORD3;
                 float4 imp : TEXCOORD4;        // impostor: quad uv, facing, seed
+                half3 fx : TEXCOORD5;          // blightfx: heat, hit flash, height on the body (0 feet .. 1 back)
             };
 
             Varyings vert(Attributes v, uint instanceID : SV_InstanceID, uint vertexID : SV_VertexID)
@@ -194,6 +208,7 @@ Shader "SE/MireCreature"
                 HordeInstance h = _Horde[instanceID];
                 o.positionWS = p; o.normalWS = n; o.color = half4(albedo, g);
                 o.imp = float4(v.positionOS.xy, MC_Facing(h.posYaw.w), h.motion.w);
+                o.fx = half3(MC_Fx(h, p), saturate(v.positionOS.y * 1.4));
                 o.positionCS = TransformWorldToHClip(p);
                 o.fogCoord = ComputeFogFactor(o.positionCS.z);
                 return o;
@@ -224,6 +239,14 @@ Shader "SE/MireCreature"
                 // ember: the eyes and the cracks smoulder and flicker
                 half flicker = .8h + .2h * (half)sin(_HordeTime * 7.0 + i.positionWS.x * 40.0 + i.positionWS.z * 31.0);
                 color += (half3)_Ember.rgb * glow * 2.4h * flicker;
+                // blightfx: a burning body is wrapped in flame (brightest over its back, flickering hard); a hit flashes it hot
+                half heat = i.fx.x;
+                if (heat > 0)
+                {
+                    half lick = (half)saturate(.5 + .5 * sin(_HordeTime * 23.0 + i.positionWS.x * 90.0 + i.positionWS.y * 140.0));
+                    color += half3(1.0h, .42h, .09h) * heat * (.9h + 1.6h * i.fx.z) * (.55h + .45h * lick) * 2.2h;
+                }
+                color += half3(1.0h, .55h, .22h) * i.fx.y * .6h;   // a hit: a brief warm sheen (3x pale washed the bodies out to cream)
                 if (any(isnan(color)) || any(isinf(color))) color = albedo;
                 color = clamp(color, 0, 12.0h);
                 return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), 1);
