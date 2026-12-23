@@ -234,23 +234,26 @@ export const UNIT_UPGRADE_LINES = {
       { d: 'Armoured cab: small arms x0.7.', vs: { inf: 1.4 }, res: { small: .7 } },
       { d: 'Smoke when below 70% health (every 35 s).', vs: { inf: 1.4 }, res: { small: .7 }, ...SMOKE(35, 8, 0, .7) }]),
   ],
-  supply_truck: [
-    line('workshop', 'Mobile Workshop', KIT.tools, 'A crane and workshop: repairs friendly vehicles and structures around it all the time.', [
-      { d: 'Repairs 4/s within 2.4.', aura: { rate: 4, radius: 2.4, men: 0 } },
-      { d: 'Medics: also heals infantry squads (the wounded return); 6/s.', aura: { rate: 6, radius: 2.4, men: 1 } },
-      { d: '8/s within 3.', aura: { rate: 8, radius: 3, men: 1 } }]),
-    line('resupply', 'Ammunition Resupply', KIT.ammo, 'Hands out ammunition to units around it.', [
-      { d: 'Friendly units within 2 reload x0.9.', resupply: { radius: 2, rof: .9 } },
-      { d: 'Within 2.5, reload x0.85.', resupply: { radius: 2.5, rof: .85 } },
-      { d: 'Within 3, reload x0.8.', resupply: { radius: 3, rof: .8 } }]),
-    line('smoke', 'Smoke Generator', KIT.smoke, 'Covers itself and what it is fixing.', [
-      { d: 'Smoke when below 80% health (every 40 s).', ...SMOKE(40, 8, 0, .8) },
-      { d: 'A wide screen.', ...SMOKE(35, 9, 1, .8) },
-      { d: 'At the first hit (below 90%), every 25 s.', ...SMOKE(25, 12, 1, .9) }]),
-    line('cab', 'Armoured Cab', 0, 'Armour for the crew.', [
-      { d: 'Small arms x0.6.', res: { small: .6 } },
-      { d: 'Blast x0.75 as well.', res: { small: .6, blast: .75 } },
-      { d: 'Camouflage: hidden after 4 s parked.', res: { small: .6, blast: .75 }, camo: { delay: 4 } }]),
+  // 2026-12-23: the Repair Drone Team (repairDrones.js) replaced the Support Truck; its lines keep the truck's order so a
+  // save's truck levels carry over line for line (workshop -> welder, resupply -> drone bay, smoke -> rotors, cab -> link).
+  // The drones carry no ammunition: the truck's resupply role is gone (only the legacy convoys used trucks for supply).
+  repair_drone_team: [
+    line('weld', 'Fast Welder', KIT.tools, 'A hotter welding head on the drone: repairs faster.', [
+      { d: 'Repairs x1.35 (6.75/s).', weld: { rate: 1.35, men: 0 } },
+      { d: 'Repairs x1.7 (8.5/s).', weld: { rate: 1.7, men: 0 } },
+      { d: 'Field medic kit: also treats infantry squads (the wounded return).', weld: { rate: 1.7, men: 1 } }]),
+    line('bay', 'Drone Bay', KIT.pods, 'A second launch case: more drones aloft.', [
+      { d: 'A second drone.', bay: { drones: 2, relaunch: 25 } },
+      { d: 'Relaunch after 15 s (was 25).', bay: { drones: 2, relaunch: 15 } },
+      { d: 'A third drone.', bay: { drones: 3, relaunch: 15 } }]),
+    line('rotors', 'Hardened Rotors', KIT.armour, 'Guarded rotors and an armoured frame for the drones.', [
+      { d: 'Drone health x1.5.', rotors: { hp: 1.5 } },
+      { d: 'Health x2; small arms x0.6.', rotors: { hp: 2, res: { small: .6 } } },
+      { d: 'Health x2.5; small arms x0.5, anti-air x0.7.', rotors: { hp: 2.5, res: { small: .5, air: .7 } } }]),
+    line('link', 'Long-Range Link', KIT.mast, 'A mast antenna for the controller: a longer leash and a camera feed.', [
+      { d: 'Leash 8 (was 6).', leash: 8 },
+      { d: 'Leash 10; vision +1.5.', leash: 10, vision: 1.5 },
+      { d: 'Leash 12; the camera feed detects hidden units within 3 of the team.', leash: 12, vision: 2, detect: 3 }]),
   ],
   // ---- Airfield ----
   helicopter: [
@@ -503,6 +506,17 @@ export const PERIMETER_PATHS = {
   av: { name: 'Anti-vehicle', weapon: 'cannon', attack: 24, range: 4.0, vision: 7,
     levels: ['Anti-tank cannon', 'Sabot rounds: defeat reactive armour, pierce fortification', 'Guided missile launcher: an anti-armour missile (reach 4.4)'] },
 };
+// Each path's role and what it counters (the turret menu's choice cards; turret choice pass 2026-12-23).
+Object.assign(PERIMETER_PATHS.aa, { role: 'Air defence', counters: 'Helicopters, gunships, jets and drones' });
+Object.assign(PERIMETER_PATHS.ai, { role: 'Infantry killer', counters: 'Infantry squads, crews and light trucks' });
+Object.assign(PERIMETER_PATHS.av, { role: 'Tank killer', counters: 'Tanks, armoured cars and other vehicles' });
+// What each level adds to a perimeter turret on any path, on top of the path's own line (actionBases.setLevel,
+// actionUpgrades.structureDamage / structureRange: the 'defense' building levels).
+export const PERIMETER_LEVEL_GAIN = { hp: .3, attack: .25, range: .35 };
+// A sandbag position (perimeter slots 1-4) can be rebuilt as a perimeter turret once its base is Tier II (turret choice
+// pass 2026-12-23; the user: sandbag placements "never become turrets but are clickable, which is confusing"). It then
+// chooses a path like the two built-in turrets. Command perimeterTurret { id } (actionBases.sandbagTurret).
+export const PERIMETER_POST = { tier: 2, cost: { materials: 110, energy: 30 }, time: 22 };
 export const PERIMETER_COST = [{ materials: 140, energy: 60 }, { materials: 240, energy: 120 }, { materials: 360, energy: 200 }];
 export const PERIMETER_TIME = [20, 28, 36];
 

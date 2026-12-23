@@ -61,7 +61,7 @@ function field(seed) {
     try { sim.bases.addFacility(g, g.civs[1], null, types[Math.floor(r() * types.length)], t, { instant: true, point: at }); } catch { /* refused spot */ }
   }
   // wrecks
-  const wtypes = ['tank', 'armored_car', 'scout_buggy', 'supply_truck'];
+  const wtypes = ['tank', 'armored_car', 'scout_buggy', 'technical'];
   for (let k = 0; k < 14; k++) {
     const c = centerOf(pick());
     const w = { type: wtypes[Math.floor(r() * wtypes.length)], owner: 1, burn: 0, at: g.time, x: c.x + (r() - .5) * 1.2, z: c.z + (r() - .5) * 1.2, yaw: r() * 6.28 };

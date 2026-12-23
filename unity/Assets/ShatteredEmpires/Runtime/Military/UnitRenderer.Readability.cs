@@ -53,7 +53,7 @@ namespace SE.Runtime.Military
         public static int SquadMen(string type) => type switch
         {
             "rifle_squad" => 12, "militia" => 10, "special_forces" => 8, "anti_armor" => 5,   // exo_infantry: a vehicle (IFV) since 2026-11-18
-            "mortar_team" => 4, "engineer" => 1, _ => 6,
+            "mortar_team" => 4, "engineer" => 1, "repair_drone_team" => 3, _ => 6,
         };
 
         void CreateReadability()
@@ -107,15 +107,30 @@ namespace SE.Runtime.Military
             if (cam != null) { var q = cam.transform.rotation; cameraRotation = new quaternion(q.x, q.y, q.z, q.w); }
         }
 
-        void UploadReadability() { foreach (var b in soldierTeam) b?.Upload(); glyphs?.Upload(); UploadStanceRings(); UploadBadges(); UploadContactShadows(); }
-        void DrawReadability() { foreach (var b in soldierTeam) b?.Draw(); glyphs?.Draw(); DrawStanceRings(); DrawBadges(); DrawContactShadows(); }
-        void DisposeReadability() { foreach (var b in soldierTeam) b?.Dispose(); glyphs?.Dispose(); DisposeStanceRings(); DisposeBadges(); DisposeContactShadows(); }
+        void UploadReadability() { foreach (var b in soldierTeam) b?.Upload(); glyphs?.Upload(); UploadStanceRings(); UploadBadges(); UploadContactShadows(); UploadIcons(); }
+        void DrawReadability() { foreach (var b in soldierTeam) b?.Draw(); glyphs?.Draw(); DrawStanceRings(); DrawBadges(); DrawContactShadows(); DrawIcons(); }
+        void DisposeReadability() { foreach (var b in soldierTeam) b?.Dispose(); glyphs?.Dispose(); DisposeStanceRings(); DisposeBadges(); DisposeContactShadows(); DisposeIcons(); }
         float readabilityCamDist = 10f;   // this frame's camera distance (set before BeginReadability)
         int ReadabilityInstances()
         {
-            int n = (glyphs != null ? glyphs.Count : 0) + StanceRingInstances() + BadgeInstances() + ContactShadowInstances();
+            int n = (glyphs != null ? glyphs.Count : 0) + StanceRingInstances() + BadgeInstances() + ContactShadowInstances() + IconInstances();
             foreach (var b in soldierTeam) if (b != null) n += b.Count;
             return n;
+        }
+
+        /// <summary>
+        /// fb/readable (2026-12-23, coordinator review: "solid, saturated, glossy blue helmets read as cartoonish"): the team
+        /// colour on a soldier's helmet cover and shoulder patches as field paint (TeamPalette.FieldPaint's recipe in
+        /// fb/artaudit: 70% of the chroma at .85 of the value), then laid over a drab cover so it reads as a dyed cover, not a
+        /// sticker. Ownership at range is carried by the ground team rings and the unit icons (UnitRenderer.Icons.cs).
+        /// -perf-off readable keeps the old worn colour.
+        /// </summary>
+        static float3 HelmetPaint(float3 team)
+        {
+            if (PerfFlags.OffReadable) return TeamWear(team);
+            float l = math.dot(team, new float3(.3f, .59f, .11f));
+            var paint = math.saturate(math.lerp(new float3(l), team, .7f) * .85f + .015f);
+            return math.lerp(new float3(.34f, .35f, .28f), paint, .62f);
         }
 
         /// <summary>The team colour as worn: strong and saturated, never dark.</summary>

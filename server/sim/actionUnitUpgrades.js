@@ -12,6 +12,7 @@
 // rofMul, suppressMul, afterHit, the range bonus, coax and ATGM secondaries), sight (actionGame.sees / revealSource:
 // camouflage and detection), movement (speedMul: terrain, sprint), squads (actionUpgrades crew),
 // aircraft fuel (actionAir.maxFuel) and this module's upgradeStep (passives and the scanning secondaries).
+import { droneTeamStep } from './repairDrones.js';
 import { ACTION_BUILDINGS, ACTION_UNITS, BUILDING_LEVEL, CENTRE_TURRET, PERIMETER_COST, PERIMETER_PATHS, PERIMETER_TIME,
   TIERS, trainsAt } from './actionDefinitions.js';
 import { KIT, KIT_FLAME_SHIFT, KIT_TIER_SHIFT, MECH, OUTPOST } from './baseMenuDefs.js';
@@ -134,7 +135,7 @@ export function researchStep(game, civ, b, dt) {
       const site = game.siteById.get(b.site);
       if (site) site.engLevel = Math.max(...levels);   // the panel's caption (engineerWire)
       for (const u of game.units.values()) if (u.auto && u.home === b.site && u.owner === b.owner) stampEngineer(game, u, site);
-    } else for (const u of game.units.values()) if (u.src === b.id && u.type === r.key && u.hp > 0) stampUnit(game, u, b);
+    } else for (const u of game.units.values()) if (u.src === b.id && u.type === r.key && u.owner === b.owner && u.hp > 0) stampUnit(game, u, b);   // fb/readable: not a unit that changed hands
     const spec = ACTION_UNITS[r.key].upgrades[r.line | 0];
     game.notify(civ.id, `${ACTION_UNITS[r.key].name}: ${spec.name} ${ROMAN[r.level]} ready at the ${ACTION_BUILDINGS[b.type].name}.`, { kind: 'tech', tile: b.tile });
   } else if (r.kind === 'engineer') {   // a research started before R49 (an older save)
@@ -223,7 +224,7 @@ export function stampUnit(game, u, b) {
 export function promoteUnits(game, b) {
   const rank = levelRank(b);
   if (!rank) return;
-  for (const u of game.units.values()) if (u.src === b.id && u.hp > 0) u.kills = Math.max(u.kills || 0, rank * 4);
+  for (const u of game.units.values()) if (u.src === b.id && u.owner === b.owner && u.hp > 0) u.kills = Math.max(u.kills || 0, rank * 4);
 }
 
 /** A base engineer: the engineer lines bought at its base's headquarters (an outpost engineer: none). */
@@ -308,7 +309,7 @@ export function fireMul(game, actor, target) {
   return f;
 }
 
-/** Fire-rate multiplier (cooldown x): the unit's own lines, and a support truck's ammunition resupply nearby. */
+/** Fire-rate multiplier (cooldown x): the unit's own lines, and an ammunition resupply nearby (no line grants one since the support truck left, 2026-12-23). */
 export function rofMul(actor, game = null) {
   let f = actor.mods?.rof || 1;
   if (game && actor.resupUntil > game.time) f *= actor.resupRof || 1;
@@ -543,21 +544,16 @@ export function speedMul(game, u) {
 
 const AURA_NEAR = [], SCAN_NEAR = [];
 /**
- * Sprint triggers, stillness (camouflage, entrenching), self-repair, the workshop and resupply auras, the support truck's
- * automatic field repair, and the scanning secondaries: aircraft rockets, the marksman's aimed shot, the SAM launcher.
+ * Sprint triggers, stillness (camouflage, entrenching), self-repair, the workshop and resupply auras, the repair drone
+ * team's launches, and the scanning secondaries: aircraft rockets, the marksman's aimed shot, the SAM launcher.
  */
 export function upgradeStep(game, dt) {
   for (const u of game.units.values()) {
     if (u.hp <= 0) continue;
     const d = ACTION_UNITS[u.type], m = u.mods;
-    // the support truck's Field Repair is automatic (2026-11-20: no repair buttons): a burst whenever something near is hurt
-    if (d.passive && d.ability === 'repair' && (u.abilityReady || 0) <= game.time && (game.tickN + u.id) % 9 < 3) {
-      const civ = game.civs[u.owner];
-      if (civ && hurtNear(game, u, 2.35)) {
-        game.repairAround(civ, u, 2.35, 39, true);
-        u.abilityReady = game.time + 28; u.abilityUntil = game.time;
-      }
-    }
+    // 2026-12-23: the repair drone team launches and recalls its drones (repairDrones.js; it replaced the support truck's
+    // automatic Field Repair burst, 39 HP every 28 s to up to four hurt vehicles or structures within 2.35)
+    if (d.droneTeam) droneTeamStep(game, u);
     if (!m) continue;
     const moving = !!(u.goal || u.vx || u.vz);
     if (m.camo && moving) { u.stillAt = game.time; u.hiddenAt = 0; }
@@ -573,15 +569,6 @@ export function upgradeStep(game, dt) {
     if (m.snipe && (u.snipeReady || 0) <= game.time && !u.inside && (game.tickN + u.id) % 6 < 3) snipe(game, u, d, m);
     if (m.sam && (u.samReady || 0) <= game.time && (game.tickN + u.id) % 6 < 3) sam(game, u, m.sam);
   }
-}
-
-function hurtNear(game, u, r) {
-  for (const v of game.targets.query(u.x, u.z, r, AURA_NEAR)) {
-    if (v === u || v.owner !== u.owner || v.hp <= 0 || v.hp >= v.maxHp - 1 || distance(u, v) > r) continue;
-    const d = unitDef(v);
-    if (d ? !d.air && d.move !== 'infantry' : !!v.done) return true;
-  }
-  return false;
 }
 
 /** The mobile workshop: up to four hurt allies within reach (vehicles and structures; squads too with medics), most hurt first. */

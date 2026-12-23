@@ -21,7 +21,7 @@ const { NB, N, ACTION_UNITS, distance, centerOf, tileAt } = sim;
 
 const GROUPS = {
   tanks: Array(6).fill('tank'),
-  wheeled: ['armored_car', 'armored_car', 'scout_buggy', 'supply_truck', 'field_gun', 'armored_car'],
+  wheeled: ['armored_car', 'armored_car', 'scout_buggy', 'technical', 'field_gun', 'armored_car'],
   infantry: Array(8).fill('rifle_squad'),
   mixed: ['tank', 'tank', 'armored_car', 'armored_car', 'rifle_squad', 'rifle_squad', 'rifle_squad', 'anti_armor', 'mech_infantry', 'scout_buggy'],
 };
@@ -30,7 +30,7 @@ const GROUPS = {
 // independent of the server's collision model: { hw, hl } half-width and half-length in world units.
 function drawnHull(type) {
   const tracked = type.includes('tank') || type === 'sp_artillery';
-  const s = tracked ? .235 : type === 'mech_infantry' || type === 'exo_infantry' ? .22 : ['supply_truck', 'missile_battery', 'air_defense'].includes(type) ? .2
+  const s = tracked ? .235 : type === 'mech_infantry' || type === 'exo_infantry' ? .22 : ['missile_battery', 'air_defense'].includes(type) ? .2
     : type === 'armored_car' ? .19 : type === 'field_gun' ? .16 : type === 'scout_buggy' ? .14 : .17;
   return tracked ? { hw: .44 * s, hl: .5 * s } : { hw: .37 * s, hl: .455 * s };
 }

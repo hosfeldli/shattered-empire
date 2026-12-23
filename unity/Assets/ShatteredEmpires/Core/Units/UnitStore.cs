@@ -564,9 +564,11 @@ namespace SE.Core.Units
 
         public static readonly string[] Known =
         {
-            "colonist", "engineer", "scout_buggy", "militia", "rifle_squad", "mortar_team", "armored_car", "supply_truck",
+            "colonist", "engineer", "scout_buggy", "militia", "rifle_squad", "mortar_team", "armored_car", "repair_drone_team",
             "field_gun", "mech_infantry", "tank", "sp_artillery", "helicopter", "recon_drone", "missile_battery", "fighter",
             "bomber", "oneway_drone", "air_defense", "special_forces", "autonomous_tank", "strike_swarm", "exo_infantry",
+            // 2026-12-23: index 7 was the Support Truck; the Repair Drone Team took its place and its drone comes last
+            "repair_drone",
         };
 
         public UnitTypes() { foreach (var n in Known) IndexOf(n); }

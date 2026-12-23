@@ -31,7 +31,7 @@ The design below was approved on 2026-12-18 and is what the server runs: the tab
 |---|---|---|
 | Barracks | Rifle Squad, Anti-Armor Squad, Mortar Team, Special Forces | Was five with the Flame Squad. R47 folds it into the rifle squad's Flamethrowers line, so four. |
 | Vehicle Works | Armored Car, Infantry Carrier (`mech_infantry`), Infantry Fighting Vehicle (`exo_infantry`), Tank | Four already. |
-| Heavy Weapons | Field Gun, SP Artillery, Mobile Air Defense, Support Truck | Four already. |
+| Heavy Weapons | Field Gun, SP Artillery, Mobile Air Defense, Repair Drone Team | Four already. |
 | Airfield | Helicopter, Warthog (`fighter`), Fighter Jet (`jet_fighter`), Strike Bomber | 2026-12-19: the Recon Drone moved to the Advanced Lab and the Fighter Jet took its place. Four. |
 | Advanced Lab | One-way Drone, Recon Drone, Autonomous Tank, Missile Battery | 2026-12-19: the Strike Drone Swarm was removed (one-way drones swarm instead) and the Recon Drone moved here from the airfield. Four. |
 | Headquarters | Militia, Scout Buggy, Technical (all three also at outposts: militia from tier 1, buggies and technicals from tier 2), the base's engineers (automatic, not trained) | **Proposal, implemented:** the headquarters' grid has four unit rows: Militia, Scout Buggy, Technical (added 2026-12-19, see below) and Engineers, then the Centre Turret's row (the centre turret on the right, the perimeter on the left). The engineers' three old upgrades (Armoured Vests, Utility Car, Power Tools) become four engineer lines (2026-12-19, the user's decision: the Utility Car line was removed, engineers never drive; Field Fortification replaces it) of three levels, bought at the headquarters like any unit line (`unitUpgrade { unit: 'engineer', line }`) and applied to that base's engineers. The centre turret is a structure, not a unit: it keeps its own three levels (High-Explosive Shells, Airburst Fuze, Heavy Gun) in its own row below the units. Units trained at an outpost use the outpost's own lines. The fourth trainable HQ unit proposed here, a cheap "technical" pickup, was approved and added on 2026-12-19 (its lines are below). |
@@ -259,14 +259,16 @@ Generated from the live definitions (costs are materials/energy; "Mechanics" lis
 | 3 | **SAM Launcher** (atgm) | A guided missile at aircraft within 5 (13 damage; was 40 before the 2026-12-19 AA cut), every 12 s. | 18 damage, every 10 s. | 23 damage, reach 6, every 9 s. | 90/50 · 155/80 · 235/125 | sam{damage,cooldown,range} |
 | 4 | **Ground Mode** (not drawn) | HE ground shells: x1.4 against infantry. | Armoured cab: small arms x0.7. | Smoke when below 70% health (every 35 s). | 90/50 · 155/80 · 235/125 | vs{inf} res{small} smoke{cooldown,seconds,wide,at} |
 
-### Support Truck (`supply_truck`, Tier 2, 140/35)
+### Repair Drone Team (`repair_drone_team`, Tier 2, 140/35)
+
+2026-12-23: replaced the Support Truck (server/sim/repairDrones.js). The lines keep the truck's order, so a save's truck levels carry over line for line.
 
 | # | Line (kit) | Level I | Level II | Level III | Cost I / II / III (materials/energy) | Mechanics |
 |---|---|---|---|---|---|---|
-| 1 | **Mobile Workshop** (tools) | Repairs 4/s within 2.4. | Medics: also heals infantry squads (the wounded return); 6/s. | 8/s within 3. | 70/20 · 120/30 · 180/45 | aura{rate,radius,men} |
-| 2 | **Ammunition Resupply** (ammo) | Friendly units within 2 reload x0.9. | Within 2.5, reload x0.85. | Within 3, reload x0.8. | 70/20 · 120/30 · 180/45 | resupply{radius,rof} |
-| 3 | **Smoke Generator** (smoke) | Smoke when below 80% health (every 40 s). | A wide screen. | At the first hit (below 90%), every 25 s. | 70/20 · 120/30 · 180/45 | smoke{cooldown,seconds,wide,at} |
-| 4 | **Armoured Cab** (not drawn) | Small arms x0.6. | Blast x0.75 as well. | Camouflage: hidden after 4 s parked. | 70/20 · 120/30 · 180/45 | res{small,blast} camo{delay} |
+| 1 | **Fast Welder** (tools) | Repairs x1.35 (6.75/s). | Repairs x1.7 (8.5/s). | Field medic kit: also treats infantry squads (the wounded return). | 70/20 · 120/30 · 180/45 | weld{rate,men} |
+| 2 | **Drone Bay** (pods) | A second drone. | Relaunch after 15 s (was 25). | A third drone. | 70/20 · 120/30 · 180/45 | bay{drones,relaunch} |
+| 3 | **Hardened Rotors** (armour) | Drone health x1.5. | Health x2; small arms x0.6. | Health x2.5; small arms x0.5, anti-air x0.7. | 70/20 · 120/30 · 180/45 | rotors{hp,res} |
+| 4 | **Long-Range Link** (mast) | Leash 8 (was 6). | Leash 10; vision +1.5. | Leash 12; the camera feed detects hidden units within 3 of the team. | 70/20 · 120/30 · 180/45 | leash vision detect |
 
 ## Airfield
 

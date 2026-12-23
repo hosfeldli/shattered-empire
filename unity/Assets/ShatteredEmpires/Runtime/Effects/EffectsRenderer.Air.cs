@@ -26,6 +26,22 @@ namespace SE.Runtime.Effects
             }
             // 2026-12-19 (user: "longer lasting smoke"): a dark core puff and a paler wisp that linger 5–8 s, drift with
             // the wind and spread as they thin (was one puff fading in 2–3 s). The server now sends twice the bursts.
+            // explosions lane (2026-12-22): a simulated burst: a fiery core that is gone in a third of a second inside a
+            // jet-black ball of smoke that thins to grey (blast sprites, EffectsRenderer.Explosions), not flat grey discs
+            if (!PerfFlags.OffExplosionFx)
+            {
+                int billows = alphaRing.Window > alphaRing.Capacity * 3 / 5 ? 1 : close ? 3 : 2;   // a big air fight: the dark core only
+                EmitBlast(p, float3.zero, .16f * scale, .5f * scale, .34f, new float3(.1f, .08f, .07f), new float3(.2f, .18f, .16f), .95f, 2.8f, 2f, 0, 12f + R() * 4f, false, .5f, -1e6f);
+                for (int k = 0; k < billows; k++)
+                {
+                    float g = k == 0 ? .06f + R() * .03f : .14f + R() * .05f;
+                    var offset = k == 0 ? float3.zero : RandDir() * .06f * scale;
+                    EmitBlast(p + offset, RandDir() * .02f * scale + Wind * .03f + new float3(0, .01f, 0), (.17f + R() * .05f) * scale, .07f * scale, 5f + R() * 3f,
+                        new float3(g, g, g * 1.04f), new float3(.36f, .36f, .38f), k == 0 ? .88f : .5f, 0f, .7f, .006f, 18f + R() * 14f, false, .5f, -1e6f);
+                }
+                Detonated?.Invoke(new BlastInfo { Point = p, Radius = .08f * scale, Strength = .2f, Kind = BlastKind.Flak, Air = true });
+                return;
+            }
             int puffs = close ? 3 : 2;
             // perf (2026-12-19): in a big air fight, once the smoke ring is 60% full each shell keeps only its dark core
             // puff (same 5-8 s life), so long-lived flak smoke never pushes out older battle smoke

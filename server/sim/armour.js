@@ -19,7 +19,6 @@ export const ARMOUR = {
   scout_buggy: { front: 1, side: 1, rear: 1, top: 1 },
   technical: { front: 2, side: 1, rear: 1, top: 1 },   // 2026-12-19: a soft-skin pickup (the engine block in front); rifles go through
   missile_battery: { front: 2, side: 2, rear: 1, top: 1 },
-  supply_truck: { front: 1, side: 1, rear: 1, top: 1 },
   field_gun: { front: 4, side: 0, rear: 0, top: 0 },   // gun shield only
 };
 // the client reads each vehicle's armour from the unit definitions it receives (ui request): ACTION_UNITS[key].armour

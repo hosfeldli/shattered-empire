@@ -220,8 +220,8 @@ namespace SE.Runtime.UI
             string name = ProtocolDecoder.Str(spec?["name"], "Upgrade"), desc = ProtocolDecoder.Str(spec?["desc"], "");
             var tiers = spec?["tiers"] as JArray;
             int Current() { var h = hosts(); if (h.Length == 0) return 0; int t = 3; foreach (var b in h) t = Mathf.Min(t, b.UnitUpgrade(type, k)); return t; }
-            int current = Current(), next = Mathf.Min(3, current + 1);
-            var nextSpec = tiers?.ElementAtOrDefault(next - 1);
+            // fb/readable (2026-12-23): the next level's spec follows the live level (the sub-ring outlives a rebuild of the root)
+            JToken NextSpec() { int c = Current(); return c < 3 ? tiers?.ElementAtOrDefault(c) : null; }
             int BaseTier() => engineers && session.Objectives.TryGetValue(siteId, out var s) ? s.Tier : 3;
             bool Free(BuildingRecord b, int c) => b.ResearchKind == null && b.UnitUpgrade(type, k) == c;
             BuildingRecord Researching() { foreach (var b in hosts()) if (b.ResearchKind == "unit" && b.ResearchKey == type && b.ResearchLine == k) return b; return default; }
@@ -229,12 +229,12 @@ namespace SE.Runtime.UI
             {
                 Id = "ugl:" + type + ":" + k, Icon = LineIcon(ProtocolDecoder.Str(spec?["key"], ""), type), Title = name,
                 Name = () => Current() >= 3 ? $"{name} III · complete" : $"{name} {UpgradeRoman[Mathf.Clamp(Current() + 1, 1, 3)]}",
-                Cost = current < 3 ? nextSpec?["cost"] : null, Seconds = current < 3 ? ProtocolDecoder.Int(nextSpec?["time"]) : 0,
+                CostNow = () => NextSpec()?["cost"], SecondsNow = () => ProtocolDecoder.Int(NextSpec()?["time"]),
                 Caption = () => Current() > 0 ? UpgradeRoman[Current()] : null,
                 Pips = Current, Level = Current,
                 // a complete line stays in its place with three pips (the grid is a fixed 4×4); it is marked done
                 Done = () => Current() >= 3,
-                Detail = () => $"{NameOf("UNITS", type)} · {name}: {desc}" + (Current() < 3 ? $"\nLevel {UpgradeRoman[Mathf.Clamp(Current() + 1, 1, 3)]}: {ProtocolDecoder.Str(nextSpec?["d"], "")}" : "")
+                Detail = () => $"{NameOf("UNITS", type)} · {name}: {desc}" + (Current() < 3 ? $"\nLevel {UpgradeRoman[Mathf.Clamp(Current() + 1, 1, 3)]}: {ProtocolDecoder.Str(NextSpec()?["d"], "")}" : "")
                     + (engineers ? " · every engineer of this base" : hosts().Length > 1 ? $" · on {hosts().Length} buildings" : " · this building only"),
                 Info = () => UpgradeLineText(type, k, tiers, Current()),
                 Enabled = () =>
@@ -483,7 +483,7 @@ namespace SE.Runtime.UI
             var hq = HqOf(siteId);
             sb.Append(hq.Gun).Append(UpgradeKey(hq)).Append('|');
             foreach (var b in session.Structures.Buildings.Values)
-                if (b.City == siteId && b.Owner == session.CivId && b.Type == "city_turret" && b.PerimeterSlot > 0) sb.Append(b.Id).Append(b.Level).Append(UpgradeKey(b)).Append(b.Done ? 'd' : 'u').Append(',');
+                if (b.City == siteId && b.Owner == session.CivId && b.PerimeterSlot > 0) sb.Append(b.Type == "city_turret" ? 't' : 's').Append(b.Id).Append(b.Level).Append(UpgradeKey(b)).Append(b.Done ? 'd' : 'u').Append(b.Project != null ? 'p' : '-').Append(',');
             return sb.ToString();
         }
 
@@ -495,8 +495,10 @@ namespace SE.Runtime.UI
             wheelStructure = PerimeterStructure(siteId); wheelStructureSnap = session.Snapshots;
             float x = site.X, z = site.Z;
             if (session.Structures.Buildings.TryGetValue(fromBuilding, out var from) && from.HasPosition) { x = from.X; z = from.Z; }
-            wheel.Open("Perimeter · " + site.Name, "sandbags", PerimeterItems(siteId), WorldAnchor(x, z, .3f));
-            wheel.SubjectDetail = () => "Each turret chooses one path: anti-air, anti-infantry or anti-vehicle";
+            // turret choice pass (2026-12-23): a sandbag position says what it is and offers its turret first
+            bool bag = from.Type == "barricade" && from.PerimeterSlot > 0;
+            wheel.Open(bag ? $"Sandbag position {from.PerimeterSlot} · {site.Name}" : "Perimeter · " + site.Name, "sandbags", PerimeterItems(siteId, fromBuilding), WorldAnchor(x, z, .3f));
+            wheel.SubjectDetail = () => bag ? "Cover for infantry · it can hold a turret from a Tier II base" : "Each turret chooses one path: anti-air, anti-infantry or anti-vehicle";
         }
 
         void RefreshPerimeterWheel()
@@ -507,16 +509,20 @@ namespace SE.Runtime.UI
             string structure = PerimeterStructure(wheelSite);
             if (structure == wheelStructure) return;
             wheelStructure = structure;
-            if (wheel.Depth == 0) wheel.ReplaceRoot(PerimeterItems(wheelSite));
+            if (wheel.Depth == 0) wheel.ReplaceRoot(PerimeterItems(wheelSite, wheelBuildings != null && wheelBuildings.Length > 0 ? wheelBuildings[0] : 0));
         }
 
-        List<RadialItem> PerimeterItems(int siteId)
+        List<RadialItem> PerimeterItems(int siteId, int fromBuilding = 0)
         {
             var list = new List<RadialItem>();
+            // opened from a sandbag position: its turret first (turret choice pass 2026-12-23)
+            if (!SE.Runtime.PerfFlags.OffTurretUi && session.Structures.Buildings.TryGetValue(fromBuilding, out var from) && from.Owner == session.CivId && from.Type == "barricade" && from.PerimeterSlot > 0)
+                list.Add(SandbagTurretItem(from, siteId));
             var turrets = session.Structures.Buildings.Values.Where(b => b.City == siteId && b.Owner == session.CivId && b.Type == "city_turret" && b.PerimeterSlot > 0)
                 .OrderBy(b => b.PerimeterSlot).ToArray();
-            int n = 0;
-            foreach (var t in turrets) list.Add(TurretItem(t, ++n));
+            // opened from a turret: that turret first, numbered by its position
+            foreach (var t in turrets.Where(x => x.Id == fromBuilding)) list.Add(TurretItem(t, t.PerimeterSlot));
+            foreach (var t in turrets.Where(x => x.Id != fromBuilding)) list.Add(TurretItem(t, t.PerimeterSlot));
             list.Add(CentreTurretItem(siteId));
             if (session.Objectives.TryGetValue(siteId, out var site) && site.DefenseCount < 6) list.Add(PerimeterItem(site));
             return list;
@@ -534,6 +540,7 @@ namespace SE.Runtime.UI
                 {
                     Id = "turret:" + id, Icon = "guard_post", Title = $"Turret {n} · choose a path",
                     Detail = () => "A permanent choice for this turret: anti-air, anti-infantry or anti-vehicle (three levels deep)",
+                    Info = () => string.Join("\n", (paths?.Properties() ?? Enumerable.Empty<JProperty>()).Select(p => $"{ProtocolDecoder.Str(p.Value["name"], p.Name)}: {ProtocolDecoder.Str(p.Value["role"], "")}, counters {ProtocolDecoder.Str(p.Value["counters"], "?").ToLowerInvariant()}")),
                     Enabled = () => Now().Done,
                     Reason = () => Now().Done ? null : "Still under construction",
                     Progress = () => Now().ResearchKind == "path" ? Now().ResearchPct / 100f : -1f,
@@ -549,7 +556,8 @@ namespace SE.Runtime.UI
                             {
                                 Id = "path:" + key, Icon = key == "aa" ? "aa" : key == "av" ? "at_gun" : "guard_post", Title = ProtocolDecoder.Str(p.Value["name"], key), Confirm = true,
                                 Cost = costs?.ElementAtOrDefault(0), Seconds = ProtocolDecoder.Int(times?.ElementAtOrDefault(0)),
-                                Detail = () => string.Join(" · ", (levels ?? new JArray()).Select((l, i) => $"{UpgradeRoman[i + 1]}: {(string)l}")),
+                                Detail = () => $"{ProtocolDecoder.Str(p.Value["role"], "")} · counters {ProtocolDecoder.Str(p.Value["counters"], "?").ToLowerInvariant()}",
+                                Info = () => PathInfo(key),
                                 Enabled = () => Now().ResearchKind == null && Now().Done,
                                 Reason = () => Now().ResearchKind != null ? $"Upgrading · {Now().ResearchPct}%" : "Click twice: the path is permanent",
                                 Click = _ => { Send(new JObject { ["c"] = "perimeterUpgrade", ["id"] = id, ["path"] = key }, ProtocolDecoder.Str(p.Value["name"], key) + " path chosen"); wheel.Back(); },
@@ -569,7 +577,8 @@ namespace SE.Runtime.UI
                 Caption = () => UpgradeRoman[Mathf.Clamp(Mathf.Max(1, Now().Level), 1, 3)],
                 Visible = () => Mathf.Max(1, Now().Level) < 3,   // a turret at level III offers nothing more
                 Cost = level < 3 ? costs?.ElementAtOrDefault(next - 1) : null, Seconds = level < 3 ? ProtocolDecoder.Int(times?.ElementAtOrDefault(next - 1)) : 0,
-                Detail = () => $"Turret {n} · " + (level < 3 ? (string)lv?.ElementAtOrDefault(next - 1) ?? "" : string.Join(" · ", (lv ?? new JArray()).Select(l => (string)l))),
+                Detail = () => $"Turret {n} · " + (level < 3 ? $"{UpgradeRoman[level]} → {UpgradeRoman[next]}: " + ((string)lv?.ElementAtOrDefault(next - 1) ?? "") : string.Join(" · ", (lv ?? new JArray()).Select(l => (string)l))),
+                Info = () => TurretUpgradeInfo(path, Mathf.Max(1, Now().Level)),
                 Enabled = () => level < 3 && next <= Age + 1 && Now().ResearchKind == null,
                 Reason = () =>
                 {

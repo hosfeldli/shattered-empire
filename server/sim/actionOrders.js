@@ -1,4 +1,5 @@
 import { DT, H, T, W } from './constants.js';
+import { droneFly } from './repairDrones.js';
 import { mutableCounters } from './lateFields.js';
 import { ACTION_UNITS } from './actionDefinitions.js';
 import { distance, dxBetween, hyp, HILL_PACE, OPEN_COST, SpatialIndex, tileAt, wrapX, trenchPosition } from './actionNavigation.js';
@@ -710,6 +711,7 @@ export function unitMotion(game, span = 1) {
       if (u.inside) continue;
       const def = ACTION_UNITS[u.type];
       if (!def.air) continue;
+      if (def.drone) { droneFly(game, u); continue; }   // 2026-12-23: a repair drone flies itself (repairDrones.js)
       if (u.tacticalResume && game.time >= u.tacticalUntil) stopUnit(game, u, true);
       flyAircraft(game, u, def, stopUnit);
     }
@@ -730,7 +732,7 @@ export function unitMotion(game, span = 1) {
     const def = ACTION_UNITS[u.type];
     if (u.tacticalResume && game.time >= u.tacticalUntil) stopUnit(game, u, true);
     // aircraft fly their own flight model: banked turns and attack runs, smooth rotor flight (actionFlight.js)
-    if (def.air) { flyAircraft(game, u, def, stopUnit); continue; }
+    if (def.air) { if (def.drone) droneFly(game, u); else flyAircraft(game, u, def, stopUnit); continue; }   // repair drones: repairDrones.js
     if (!u.goal) {
       if (u.captureWait != null) captureWaitStep(game, u);
       if (u.alignFacing != null) { u.yaw = turn(u.yaw, u.alignFacing, DT * span * 1.25); if (Math.abs(angleDelta(u.yaw,u.alignFacing)) < .015) u.alignFacing = null; }

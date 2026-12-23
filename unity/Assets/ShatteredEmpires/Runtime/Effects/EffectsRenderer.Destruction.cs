@@ -64,7 +64,29 @@ namespace SE.Runtime.Effects
             FlashLight(g + new float3(0, .08f, 0), .4f + r);
             ShakeAt(g, .1f + r * .25f);
             // the structure gives way: a dense dust wave bursts out along the ground from its base
-            int ring = 7 + (int)(r * 10);   // smoke pass: was 10 + 14r puffs living 3.5-6 s
+            // explosions lane (2026-12-22): as simulated, sun-lit billows of masonry dust that roll out and climb into a
+            // collapse cloud (blast sprites, EffectsRenderer.Explosions); the old flat puffs with -perf-off explosions
+            bool sprites = !PerfFlags.OffExplosionFx;
+            if (sprites)
+            {
+                BlastLod(g, out float zoomOut, out _);
+                float boost = 1f + zoomOut * 1.3f;
+                int wave = 6 + (int)(r * 9);
+                for (int k = 0; k < wave; k++)
+                {
+                    float a = k / (float)wave * 6.283f + R() * .5f;
+                    float shade = .42f + R() * .1f;
+                    var dir = new float3(math.cos(a), 0, math.sin(a));
+                    EmitBlast(g + dir * r * .45f + new float3(0, .05f + r * .1f, 0), dir * (.35f + R() * .3f) * (.5f + r) + new float3(0, .03f + R() * .04f, 0),
+                        (.2f + R() * .1f) * (.6f + r) * boost, .22f * (.6f + r), 3.2f + R() * 2f, new float3(shade, shade * .95f, shade * .87f), new float3(.6f, .58f, .54f), .8f, 0f,
+                        1.5f, .012f, 22f + R() * 14f, false, .5f, floor);
+                }
+                for (int k = 0; k < 3 + (int)(r * 4); k++)   // the cloud boiling up out of the fall
+                    EmitBlast(g + new float3((R() - .5f) * r * .6f, r * (.3f + R() * .4f), (R() - .5f) * r * .6f), new float3((R() - .5f) * .06f, .14f + R() * .1f, (R() - .5f) * .06f) + Wind * .05f,
+                        (.35f + R() * .15f) * (.5f + r) * boost, .2f * (.5f + r), 6f + R() * 4f, new float3(.46f, .44f, .4f), new float3(.62f, .6f, .57f), .62f, 0f, .5f, .035f, 26f + R() * 14f, false, .5f, floor);
+                Detonated?.Invoke(new BlastInfo { Point = g, Radius = r, Strength = .5f + r, Kind = BlastKind.Building });
+            }
+            int ring = sprites ? 0 : 7 + (int)(r * 10);   // smoke pass: was 10 + 14r puffs living 3.5-6 s
             for (int k = 0; k < ring; k++)
             {
                 float a = k / (float)ring * 6.283f + R() * .5f;
@@ -133,16 +155,26 @@ namespace SE.Runtime.Effects
             float k = math.clamp(scale / .2f, .5f, 1.6f);
             float floor = GroundOr(point);
             var g = new float3(point.x, floor, point.z);
-            Explosion(g + new float3(0, .03f, 0), .85f * k);
+            // explosions lane (2026-12-22): fuel and ammunition: a bigger, fierier fireball than a shell's, and black smoke
+            if (!PerfFlags.OffExplosionFx) Detonate(g + new float3(0, .03f, 0), new Calibre(.3f * k, 1f, .35f, 1.2f, .85f, .5f, BlastKind.Vehicle), 2);
+            else Explosion(g + new float3(0, .03f, 0), .85f * k);
+            if (variant == 4 && !PerfFlags.OffExplosionFx)
+            {
+                // the magazine: a column of fire roaring out of the turret ring, then rolling up as a black ball
+                for (int i = 0; i < 3; i++)
+                    EmitBlast(g + new float3((R() - .5f) * .03f, .02f, (R() - .5f) * .03f) * k, new float3(0, (.6f + i * .35f) * k, 0), (.5f + i * .16f) * k, .15f * k, 1.6f + i * .35f,
+                        new float3(.07f, .06f, .05f), new float3(.2f, .19f, .18f), 1f, 3f, 1.4f, -.2f, -.8f, true, .05f, floor);
+            }
             if (variant == 4)
             {
-                // the magazine: a column of fire out of the turret ring, white at its root
-                for (int i = 0; i < 6; i++)
+                // the magazine: a column of fire out of the turret ring, white at its root (the blast sprites above draw it
+                // unless explosion effects are off)
+                for (int i = 0; i < (PerfFlags.OffExplosionFx ? 6 : 0); i++)
                     Emit(g + new float3(0, .06f * k + i * .05f * k, 0), new float3((R() - .5f) * .08f, .9f + R() * .6f, (R() - .5f) * .08f) * k,
                         .05f * k, .22f * k, .35f + R() * .25f, new float3(1f, .9f, .6f), new float3(.9f, .3f, .05f), .95f, true, 2.4f, 1.6f, -.2f);
                 float lift = yaw + (R() - .5f) * 1.2f;
                 EmitDebris(g + new float3(0, .1f * k, 0), new float3(math.sin(lift) * .25f, 3.4f, math.cos(lift) * .25f) * k, .04f * k, 4f, new float3(.1f, .1f, .09f), floor);
-                FlashLight(g + new float3(0, .2f * k, 0), .8f * k);
+                if (PerfFlags.OffExplosionFx) FlashLight(g + new float3(0, .2f * k, 0), .8f * k);   // else the blast's own pulse lights it
                 ShakeAt(g, .16f * k);
             }
             for (int i = 0; i < 9; i++)
@@ -170,6 +202,14 @@ namespace SE.Runtime.Effects
         {
             float floor = GroundOr(p);
             var g = new float3(p.x + (R() - .5f) * .03f, floor + .03f, p.z + (R() - .5f) * .03f);
+            // explosions lane (2026-12-22): a cook-off is a small blast of its own: a fiery ball, a spray of burning rounds, black smoke
+            if (!PerfFlags.OffExplosionFx)
+            {
+                Detonate(g, new Calibre(.15f, 1f, 0f, .5f, .85f, .3f, BlastKind.CookOff), 2);
+                for (int i = 0; i < 5; i++)
+                    Emit(g, RandDir() * (1f + R()) + new float3(0, .8f, 0), .006f, 0, .5f + R() * .4f, new float3(1f, .8f, .4f), new float3(1f, .35f, .1f), 1f, true, 2f, .6f, -2.2f, Streak, default, true);
+                return;
+            }
             Emit(g + new float3(0, .03f, 0), float3.zero, .07f, .36f, .09f, new float3(1f, .8f, .45f), new float3(.9f, .3f, .06f), .9f, true, 1.4f);
             for (int i = 0; i < 6; i++)
                 Emit(g, RandDir() * (1f + R()) + new float3(0, .8f, 0), .006f, 0, .5f + R() * .4f, new float3(1f, .8f, .4f), new float3(1f, .35f, .1f), 1f, true, 2f, .6f, -2.2f, Streak, default, true);
@@ -278,6 +318,13 @@ namespace SE.Runtime.Effects
             {
                 float a = R() * 6.283f;
                 float shade = .4f + R() * .12f;
+                if (!PerfFlags.OffExplosionFx)   // explosions lane: sun-lit masonry dust billows (blast sprites)
+                {
+                    EmitBlast(g + new float3(math.cos(a) * r * .5f * R(), .05f + R() * r * .3f, math.sin(a) * r * .5f * R()),
+                        new float3(math.cos(a) * .25f, .1f + R() * .12f, math.sin(a) * .25f) * (.5f + r), (.2f + R() * .1f) * (.5f + r), .28f * (.5f + r), 3.5f + R() * 3f,
+                        new float3(shade, shade * .95f, shade * .88f), new float3(.6f, .58f, .55f), .7f, 0f, .9f, .03f, 22f + R() * 14f, false, .5f, stage.Floor);
+                    continue;
+                }
                 Emit(g + new float3(math.cos(a) * r * .5f * R(), .03f + R() * r * .3f, math.sin(a) * r * .5f * R()),
                     new float3(math.cos(a) * .25f, .1f + R() * .12f, math.sin(a) * .25f) * (.5f + r),
                     (.12f + R() * .06f) * (.5f + r), .3f * (.5f + r), 3.5f + R() * 3f, new float3(shade, shade * .95f, shade * .88f), new float3(.6f, .58f, .55f), .55f, false, 0, .9f, .03f);
@@ -288,6 +335,7 @@ namespace SE.Runtime.Effects
 
         void UpdateDestruction(float dt)
         {
+            UpdateBlastLights();   // explosions lane: the per-frame light budget and slow blast-light decay (EffectsRenderer.Explosions)
             if (dt <= 0) return;
             for (int i = 0; i < pendingCount; i++)
             {
@@ -316,6 +364,15 @@ namespace SE.Runtime.Effects
                     {
                         e.Next = .42f + R() * .2f;   // smoke pass: a puff every .42-.62 s living 6.5-9.5 s (was .3-.45 s, 9-13 s)
                         float g = .30f + R() * .07f;   // battle feel (2026-12-12): ash grey-brown that lightens as it thins (black blankets hid the town at mid zoom)
+                        // explosions lane: sun-lit smoke billows that climb and lean downwind into a column (blast sprites)
+                        if (!PerfFlags.OffExplosionFx)
+                        {
+                            e.Next = .55f + R() * .25f;
+                            EmitBlast(e.Point + new float3((R() - .5f) * e.Size * .4f, e.Size * .2f, (R() - .5f) * e.Size * .4f), Wind * .1f + new float3(0, .2f + R() * .08f, 0),
+                                e.Size * (.75f + R() * .35f) * plume, e.Size * .7f * plume, 7f + R() * 3f, new float3(g, g * .96f, g * .9f), new float3(.6f, .58f, .55f), .5f * vigour, 0f, .3f, .05f,
+                                26f + R() * 14f, false, .5f, e.Point.y - .05f);
+                            break;
+                        }
                         Emit(e.Point + new float3((R() - .5f) * e.Size * .4f, 0, (R() - .5f) * e.Size * .4f), Wind * .1f + new float3(0, .2f + R() * .08f, 0),
                             e.Size * (.45f + R() * .3f) * plume, e.Size * .6f * plume, 6.5f + R() * 3f, new float3(g, g * .96f, g * .9f), new float3(.6f, .58f, .55f), .32f * vigour, false, 0, .3f, .05f);
                         break;
@@ -337,6 +394,14 @@ namespace SE.Runtime.Effects
                         float g = .25f + R() * .05f;
                         // battle feel (2026-12-12): the plume was a low black blob (dark, dense, short-lived). Now a dark oily
                         // root that rises higher, widens and greys as it thins downwind, so a wreck reads as a burning column
+                        // explosions lane: a wreck's plume as oily black billows that rise, lean downwind and grey as they thin
+                        if (!PerfFlags.OffExplosionFx)
+                        {
+                            if (R() < .45f) EmitBlast(e.Point + new float3(0, .06f, 0), Wind * .13f + new float3((R() - .5f) * .03f, .3f + R() * .08f, (R() - .5f) * .03f),
+                                .1f * plume, .28f * plume, 6f + R() * 2.5f, new float3(.08f, .075f, .07f), new float3(.42f, .41f, .4f), .45f * vigour + .1f, 0f, .3f, .07f,
+                                26f + R() * 14f, false, .5f, e.Point.y - .05f);
+                            break;
+                        }
                         if (R() < .5f) Emit(e.Point + new float3(0, .04f, 0), Wind * .13f + new float3((R() - .5f) * .03f, .3f + R() * .08f, (R() - .5f) * .03f),
                             .04f * plume, .2f * plume, 5f + R() * 2f, new float3(g, g * .95f, g * .9f), new float3(.56f, .54f, .5f), .24f * vigour + .05f, false, 0, .3f, .07f);
                         break;

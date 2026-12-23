@@ -41,6 +41,8 @@ namespace SE.Runtime.Military
         /// <summary>Sets the height compression for this frame's camera (called from <see cref="Update"/>).</summary>
         static void SetAirZoom(float camDist, Camera cam)
         {
+            // bodycam: seen from a unit's own eye aircraft fly at their true heights (no squeeze that follows the camera's pitch)
+            if (PovTrueHeights) { airKnee = AirKnee; airSqueeze = 1f; airTopDrawn = AirTop; airSqueezeHigh = 1f; return; }
             float pitch = cam != null ? Mathf.Asin(Mathf.Clamp(-cam.transform.forward.y, -1f, 1f)) : 50f * Mathf.Deg2Rad;
             float fovHalf = (cam != null && !cam.orthographic ? cam.fieldOfView : 40f) * .5f * Mathf.Deg2Rad;
             // the highest point straight above the focus that is still inside the top of the view
@@ -143,7 +145,7 @@ namespace SE.Runtime.Military
             flAccel[s] = Mathf.Lerp(flAccel[s], Mathf.Clamp(forward, -6f, 6f), 1f - Mathf.Exp(-dt * 3f));
             flVx[s] = vx; flVz[s] = vz;
             float want;
-            if (kind == Kind.Heli || kind == Kind.Drone || kind == Kind.Swarm)
+            if (kind == Kind.Heli || kind == Kind.Drone || kind == Kind.Swarm || kind == Kind.Quad)
             {
                 // cruise attitude grows with speed; accelerating tips the nose down further, braking flares it up
                 // motion pass 3: a touch more of both (a gunship at 2 u/s cruises ~8° nose-down; a hard stop flares ~10°
@@ -170,7 +172,7 @@ namespace SE.Runtime.Military
         /// <summary>A slow hover bob: noticeable for a helicopter holding still, fading out as it picks up speed.</summary>
         float HoverBob(int slot, Kind kind, float time, float phase)
         {
-            if (kind != Kind.Heli && kind != Kind.Drone) return Mathf.Sin(time * .7f + phase) * .008f;
+            if (kind != Kind.Heli && kind != Kind.Drone && kind != Kind.Quad) return Mathf.Sin(time * .7f + phase) * .008f;
             float still = 1f - Mathf.Clamp01(speed[slot] / .8f);
             return Mathf.Sin(time * 1.1f + phase) * (.006f + .012f * still) + Mathf.Sin(time * 2.3f + phase * 1.7f) * .003f * still;
         }

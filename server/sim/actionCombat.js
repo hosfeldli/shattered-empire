@@ -1,4 +1,5 @@
 import { N, T, aiTier } from './constants.js';
+import { REPAIR_DRONE } from './repairDrones.js';
 import { AA_DAMAGE, AA_WEAPONS, WEAPON_KEYS, WEAPONS, weaponVs as baseVs } from './weapons.js';
 import { ACTION_BUILDINGS, ACTION_UNITS, MISSILE_PROJECT, nukeFalloff, nukeFlight, OUTPOST_TYPES } from './actionDefinitions.js';
 import { disk } from './hex.js';
@@ -33,7 +34,8 @@ const NOT_AIR = Object.freeze({ air: false });   // Scale Phase 2 (perf, exact):
 // Counters pass (2026-12-20): rifles .12 -> .05, carbines .1 -> .04, assault rifles .15 -> .06, LMG .2 -> .15: massed rifle squads
 // beat helicopters 12/12 at equal cost; small arms now only harass them. Machine guns keep .3 (vehicle MGs still bite).
 export const SMALL_ARMS_VS_LOWAIR = { carbine: .04, rifle: .05, smg_team: .06, mg: .3, mg_light: .15, pistol: 0 };
-const weaponVs = (wk, d) => baseVs(wk, d) || (d?.air && d.alt !== 'high' ? SMALL_ARMS_VS_LOWAIR[wk] || 0 : 0);
+// 2026-12-23: a repair drone (def.drone) is slow, low and unarmoured: small arms hit it at REPAIR_DRONE.smallArms
+const weaponVs = (wk, d) => baseVs(wk, d) || (d?.air && d.alt !== 'high' ? (d.drone && wk in SMALL_ARMS_VS_LOWAIR ? REPAIR_DRONE.smallArms : SMALL_ARMS_VS_LOWAIR[wk] || 0) : 0);
 
 function attackRange(game, actor, def, target) {
   const enemy = unitOf(target);
@@ -223,7 +225,7 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
       const unit = game.units.get(source.id);
       if (unit) unit.kills++;
       const dv = deathVariant(d, profile, weapon, blast, damage, target.maxHp, ar);
-      if (!d.air || target.z >= 0) addWreck(game, tile, target.type, target.owner, { x: target.x, z: target.z, yaw: target.yaw, air: d.air, burn: WRECK_BURN[dv] });
+      if ((!d.air || target.z >= 0) && !d.drone) addWreck(game, tile, target.type, target.owner, { x: target.x, z: target.z, yaw: target.yaw, air: d.air, burn: WRECK_BURN[dv] });
       emit(game, { k: 'kill', a: source.tile, b: tile, s: source.id, t: target.id, ow: target.owner, ty: target.type, bx: target.x, bz: target.z, dv });
     } else if ((damage >= 6 || ar === 1) && (game.tickN + target.id) % 3 === 0)
       emit(game, { k: 'hit', a: source.tile, b: tile, s: source.id, t: target.id, w: VID[weapon], d: damage, bx: target.x, bz: target.z, ar: ar || undefined });
@@ -937,6 +939,7 @@ export function actionCombat(game) {
   for (const u of game.units.values()) {
     const def = ACTION_UNITS[u.type];
     if (u.inside) { garrisonShot(game, u, def, near); continue; }
+    if (def.drone) continue;   // 2026-12-23: a repair drone has no weapon, fuel or air mission (repairDrones.js)
     if (def.air && aircraftMission(game, u)) continue;
     if (def.air && attackRuns(game, u, def, RUN_HOOKS, stopUnit)) continue;
     if (def.setup && (u.vx || u.vz) && (u.deployed || u.setupUntil)) { u.deployed = false; u.setupUntil = 0; }

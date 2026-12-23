@@ -11,8 +11,18 @@ namespace SE.Runtime.UI
     public sealed class RadialItem
     {
         public string Id, Icon, Title, Hotkey;
-        public JToken Cost;
-        public int Seconds;
+        /// <summary>The cost shown and checked (a live <see cref="CostNow"/> wins over the value set when the item was built).</summary>
+        public JToken Cost { get => CostNow != null ? CostNow() : cost; set => cost = value; }
+        public int Seconds { get => SecondsNow != null ? SecondsNow() : seconds; set => seconds = value; }
+        JToken cost;
+        int seconds;
+        /// <summary>
+        /// fb/readable (2026-12-23, user: "the upgrade icons don't sync up"): a cost and time that follow the live state (an
+        /// upgrade line's next level). A sub-ring keeps the items it opened with while the root ring is rebuilt, so a value
+        /// fixed at build time showed the level just bought.
+        /// </summary>
+        public Func<JToken> CostNow;
+        public Func<int> SecondsNow;
         /// <summary>False: the wedge is disabled (dimmed, lock glyph); the reason explains why.</summary>
         public Func<bool> Enabled;
         /// <summary>Shown when disabled (or as an informational line when enabled).</summary>
@@ -217,6 +227,8 @@ namespace SE.Runtime.UI
         /// </summary>
         public float Scale = 1f;
 
+        /// <summary>Feedback captures only: the item id to show as hovered (null: the pointer decides).</summary>
+        public string FbHoverId;
         public bool IsOpen { get; private set; }
         public bool Hot { get; private set; }
         /// <summary>0 at the root ring, 1+ inside sub-rings.</summary>
@@ -562,6 +574,8 @@ namespace SE.Runtime.UI
                 var picked = Picker != null ? Picker(Pointer) : panel.Pick(Pointer);
                 if (picked == this) hit =HitTest(rel / s + new Vector2(Half, Half));
             }
+            // feedback captures (GameBootstrap.FeedbackShots): a wedge held hovered by its item id, so its side card shows
+            if (FbHoverId != null) for (int k = 0; k < Segments; k++) if (!slots[k].More && !slots[k].Empty && slots[k].Item?.Id == FbHoverId) { hit = k; break; }
             bool hoverChanged = SetHover(hit);
             bool highlightChanged = HighlightId != paintedHighlight;
             paintedHighlight = HighlightId;

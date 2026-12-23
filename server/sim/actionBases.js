@@ -1,6 +1,6 @@
 import { N, T, isWater } from './constants.js';
 import { NB, disk, dist } from './hex.js';
-import { ABILITIES, ACTION_BUILDINGS, ACTION_RESOURCES, ACTION_UNITS, ACTION_UPGRADES, CITY_DEFENSES, DEFENSE_INFLUENCE, MISSILE_PROJECT, NEW_BASE_GAP, OUTPOST_TYPES, PLACEMENT, REMOVED_UPGRADES, TIERS } from './actionDefinitions.js';
+import { ABILITIES, ACTION_BUILDINGS, ACTION_RESOURCES, ACTION_UNITS, ACTION_UPGRADES, CITY_DEFENSES, DEFENSE_INFLUENCE, MISSILE_PROJECT, NEW_BASE_GAP, OUTPOST_TYPES, PERIMETER_POST, PLACEMENT, REMOVED_UPGRADES, TIERS } from './actionDefinitions.js';
 import { centerOf, distance, dxBetween, HEAVY_GROUND, isMountain, LIGHT_GROUND, structureOnSegment, tileAt, wrapX } from './actionNavigation.js';
 import { baseStreets, hubRoute, hubTiles, roadEdgesCost, ROAD_SEARCH } from './actionMap.js';
 import { launchStrategic } from './actionCombat.js';
@@ -392,7 +392,7 @@ export function setLevel(b, level) {
 export function upgradeBuilding(game, civ, id) {
   const b = game.buildings.get(id), def = b && ACTION_BUILDINGS[b.type];
   if (b?.owner !== civ.id || !b.done || !def.levels) return { error: 'Select a structure that can be upgraded.' };
-  if (b.perimeterSlot) return { error: b.type === 'city_turret' ? 'Open the perimeter turret to choose and deepen its path.' : 'Sandbag positions have no upgrades.', code: 'perimeter' };
+  if (b.perimeterSlot) return { error: b.type === 'city_turret' ? 'Open the perimeter turret to choose and deepen its path.' : `A sandbag position is upgraded by building a turret on it (Tier ${TIERS[PERIMETER_POST.tier - 1].label} base).`, code: 'perimeter' };
   const next = (b.level || 1) + 1;
   if (next > def.levels.max) return { error: 'This structure is fully upgraded.' };
   if (civ.age + 1 < next) return { error: `Level ${next} requires Era ${TIERS[next - 1].label}.`, code: 'era' };
@@ -470,6 +470,57 @@ export function fortifyBase(game, civ, site) {
   }
   hq.project = { kind: 'perimeter', total: CITY_DEFENSES.time, left: CITY_DEFENSES.time };
   return { placed: plans.length, skipped: missing.length - plans.length };
+}
+
+/**
+ * Where a turret on a perimeter sandbag position would stand: the position itself, or the nearest spot to it on the
+ * perimeter ring (the bearing from the headquarters swung by up to .5 rad, the radius 2.6-4.0) that is off the road and
+ * standable (sandbags may block a road, turrets never do; fortifyBase's rule). The sandbags themselves make way, so
+ * they do not count as an obstacle. Null when there is none.
+ */
+export function sandbagTurretSpot(game, b) {
+  const r = ACTION_BUILDINGS.city_turret.radius, site = game.siteById.get(b.site);
+  const ok = (x, z) => tileAt(x, z) >= 0 && !onRoad(game, x, z, r) && game.nav.canStand(x, z, { ...LIGHT_GROUND, radius: r }, b.id) &&
+    ![...game.buildings.values()].some((o) => o.id !== b.id && o.site === b.site && o.perimeterSlot && distance(o, { x, z }) < o.radius + r + .1);
+  if (ok(b.x, b.z)) return { x: b.x, z: b.z, yaw: b.yaw || 0 };
+  if (!site) return null;
+  const dx = dxBetween(site.x, b.x), dz = b.z - site.z, rad = Math.hypot(dx, dz), bearing = Math.atan2(dx, dz);
+  let best = null, bestD = Infinity;
+  for (const off of [.08, -.08, .16, -.16, .24, -.24, .32, -.32, .4, -.4, .5, -.5]) for (const dr of [0, .3, -.3, .6, -.4]) {
+    const a = bearing + off, rr = Math.min(4, Math.max(2.6, rad + dr));
+    const x = wrapX(site.x + Math.sin(a) * rr), z = site.z + Math.cos(a) * rr;
+    const d = distance(b, { x, z });
+    if (d < bestD && ok(x, z)) { best = { x, z, yaw: a }; bestD = d; }
+  }
+  return best;
+}
+
+/** Why a perimeter sandbag position cannot take a turret now (null: it can). Shared by the command and the tests. */
+export function sandbagTurretBlock(game, civ, b) {
+  if (b?.owner !== civ.id || b.type !== 'barricade' || !b.perimeterSlot) return { error: 'Select one of your perimeter sandbag positions.' };
+  const site = game.siteById.get(b.site), hq = site && headquarters(game, site);
+  if (!hq?.done || site.owner !== civ.id) return { error: 'This base has no operational headquarters.', code: 'hq' };
+  if (!b.done) return { error: 'This sandbag position is still under construction.', code: 'busy' };
+  if ((site.tier || 1) < PERIMETER_POST.tier) return { error: `A turret here requires a Tier ${TIERS[PERIMETER_POST.tier - 1].label} base.`, code: 'tier' };
+  if (b.project || b.upg) return { error: 'This position already has a project underway.', code: 'busy' };
+  if (!sandbagTurretSpot(game, b)) return { error: 'No room for a turret here: clear the lot beside the road.', code: 'room' };
+  return null;
+}
+
+/** Command perimeterTurret { id }: rebuild a perimeter sandbag position (slots 1-4) as a perimeter turret, which then
+ *  chooses its path like the two built-in turrets (turret choice pass 2026-12-23). */
+export function sandbagTurret(game, civ, id) {
+  const b = game.buildings.get(id), block = sandbagTurretBlock(game, civ, b);
+  if (block) return block;
+  const error = affordable(civ, PERIMETER_POST.cost);
+  if (error) return error;
+  const site = game.siteById.get(b.site), point = sandbagTurretSpot(game, b), slot = b.perimeterSlot;
+  pay(civ, PERIMETER_POST.cost);
+  game.removeBuilding(b);
+  const t = addFacility(game, civ, site, 'city_turret', tileAt(point.x, point.z), { point, duration: PERIMETER_POST.time });
+  t.perimeterSlot = slot;
+  game.notify(civ.id, `${site.name}: a perimeter turret is going up on sandbag position ${slot}.`, { kind: 'building', tile: t.tile });
+  return { id: t.id };
 }
 
 /** The upgrade that already holds `key`'s line for this civ. Always null since the troop upgrades (the only

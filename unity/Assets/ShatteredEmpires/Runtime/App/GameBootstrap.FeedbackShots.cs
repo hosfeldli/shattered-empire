@@ -72,7 +72,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbroads" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport") return false;
+            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -116,7 +116,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" ? "fbveh" : group == "ruins" ? "fbruins" : group == "counters" || group == "report" ? "fbreport" : group == "art" ? "fbart" : "fbshots";
+            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" ? "fbveh" : group == "ruins" ? "fbruins" : group == "counters" || group == "report" ? "fbreport" : group == "readable" ? "fbreadable" : group == "art" ? "fbart" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -576,6 +576,38 @@ namespace SE.Runtime.App
                 Debug.Log($"FB-SHOTS perf {tag}storm operational: {waitFps:0.0} fps");
                 rts.PitchOverride = -1f;
             }
+            // mapevents turret pass (2026-12-23): the 'fbturret' staging (server stageTurrets; tools/fb-shots.mjs --scenario=turret, and
+            // --scenario=turretoff for the base without the conversions and with -perf-off turretui: the before frames). Shots
+            // turret_after_* / turret_before_*: the base, each turret close (the head and props by path and level), and the
+            // perimeter wheel opened on a sandbag position, on a turret's upgrade and on a new turret's path choice.
+            if (Want("turret"))
+            {
+                string tag = battleKey == "fbturret" ? "turret_after_" : "turret_before_";
+                var home = P(fbStage?["home"]);
+                int IdOf(string k) => fbStage?[k]?["id"] != null ? (int)fbStage[k]["id"] : 0;
+                Cam(home, 6.5f, 35f, 38f); yield return Settle(3f); Cam(home, 6.5f, 35f, 38f); yield return Shot(tag + "base");
+                foreach (var k in new[] { "conv", "open", "ai3", "aa1", "bag" })
+                {
+                    if (fbStage?[k] == null) continue;
+                    var at = P(fbStage[k]);
+                    Cam(at, 1.7f, 35f, 32f); yield return Settle(1.5f); Cam(at, 1.7f, 35f, 32f); yield return Shot(tag + k);
+                }
+                IEnumerator Ui(string name, int id, string enter, string hover)
+                {
+                    if (id == 0 || hud == null) yield break;
+                    var at = session.Structures.Buildings.TryGetValue(id, out var tb) && tb.HasPosition ? new Vector3(tb.X, 0f, tb.Z) : home;
+                    Cam(home + (at - home) * .5f, 7f, 35f, 45f); yield return Settle(1.5f);
+                    hud.FbOpenBuilding(id); yield return Wait(.6f);
+                    if (enter != null) { hud.FbEnter(enter); yield return Wait(.5f); }
+                    hud.FbHover(hover); yield return Wait(.8f);
+                    yield return WindowShot(tag + name);
+                    hud.FbClose(); yield return Wait(.3f);
+                }
+                yield return Ui("wheel_sandbag", IdOf("bag"), null, "sandbag:" + IdOf("bag"));
+                yield return Ui("wheel_upgrade", IdOf("aa1"), null, "turret:" + IdOf("aa1"));
+                yield return Ui("wheel_paths", IdOf("open"), "turret:" + IdOf("open"), "path:av");
+                rts.PitchOverride = -1f;
+            }
             if (Want("basewide"))
             {
                 var home = P(fbStage?["home"]);
@@ -653,6 +685,72 @@ namespace SE.Runtime.App
                 yield return Wait(5.5f);   // the card opens 3.5 s after the game-over message, then fades in
                 yield return WindowShot("report");
                 if (hud != null && hud.DevScrollPostMatch()) { yield return Wait(.6f); yield return WindowShot("report_scrolled"); }
+            }
+            // fb/readable (2026-12-23): the 'fbreadable' staging (server devReadableScenario.js; tools/fb-shots.mjs --scenario=readable).
+            // A big mixed fight (three sides) at every zoom, window shots (the icon counts are interface): readable_tactical, _mid,
+            // _operational, _operational_far, _strategic, _strategic_far, _low; then the frame cost per zoom (FB-SHOTS perf
+            // readable lines) and the counter tags over the fight's smoke (readable_tags_NN). With -perf-off readable: the same
+            // frames with the old strategic badges, enemy glyphs and bare counter words (the before shots).
+            if (Want("readable"))
+            {
+                UnitRenderer.CaptureHideRings = false;   // the team rings are part of what is judged here
+                var rf = P(fbStage?["field"]);
+                var rd = fbStage?["dir"] is JObject rdo ? new Vector2((float)rdo["x"], (float)rdo["z"]) : new Vector2(1f, 0f);
+                float across = YawAlong(-rd.y, rd.x);   // looking along the side axis: both lines in the frame
+                var staged = new System.Collections.Generic.List<int>();
+                foreach (var key in new[] { "mine", "theirs", "others" }) if (fbStage?[key] is JArray ids) foreach (var id in ids) staged.Add((int)id);
+                Vector3 Mid()
+                {
+                    Vector3 sum = Vector3.zero; int n = 0;
+                    foreach (int id in staged) { var p = UnitAt(id); if (p.HasValue) { sum += p.Value; n++; } }
+                    return n > 0 ? sum / n : rf;
+                }
+                // a few of your tanks selected: the selection must stay readable on the icons
+                var mineIds = Ids("mine");
+                for (int k = 0; k < Mathf.Min(6, mineIds.Length); k++) units.Selected.Add(mineIds[k]);
+                Cam(Mid(), 7f, across); yield return Settle(3f);
+                foreach (var (name, d, pitch) in new[] { ("tactical", 6f, -1f), ("mid", 12f, -1f), ("operational", 22f, -1f), ("operational_far", 38f, -1f), ("strategic", 70f, -1f), ("strategic_far", 140f, -1f), ("low", 16f, 24f) })
+                {
+                    Cam(Mid(), d, across, pitch); yield return Wait(1.2f);
+                    Cam(Mid(), d, across, pitch); yield return WindowShot("readable_" + name);
+                }
+                rts.PitchOverride = -1f;
+                // the frame cost per zoom: frame rate and the unit renderer's build time (pass 2, icons included) over 3 s
+                foreach (float d in new[] { 6f, 22f, 38f, 70f, 140f })
+                {
+                    Cam(Mid(), d, across); yield return Wait(1f);
+                    float t0 = Time.realtimeSinceStartup; int frames = 0; double build = 0;
+                    while (Time.realtimeSinceStartup - t0 < 3f) { build += units.BuildMs; frames++; yield return null; }
+                    Debug.Log($"FB-SHOTS perf readable zoom {d:0}: fps {frames / Mathf.Max(1e-3f, Time.realtimeSinceStartup - t0):0.0}, unit build {build / Mathf.Max(1, frames):0.000} ms, drawn {units.Drawn}, instances {units.Instances}, off {SE.Runtime.PerfFlags.DescribeOff()}");
+                }
+                // the counter tags over smoke and fire: close on the lines while they trade fire
+                units.Selected.Clear();
+                for (int k = 0; k < 8; k++)
+                {
+                    Cam(Mid(), k % 2 == 0 ? 6.5f : 5f, across + (k % 3 - 1) * 15f, 40f);
+                    yield return Wait(.8f);
+                    yield return WindowShot("readable_tags_" + k.ToString("00"));
+                }
+                rts.PitchOverride = -1f;
+                // the facility level badges (UnitRenderer.RankBadges.cs): each staged facility close up from two sides (the
+                // badge faces the screen whichever way the camera turns), then the base at two zooms (the fade-out)
+                if (fbStage?["facilities"] is JArray facilities && facilities.Count > 0)
+                {
+                    Vector3 sum = Vector3.zero;
+                    foreach (var f in facilities) sum += P(f);
+                    var baseMid = sum / facilities.Count;
+                    foreach (var f in facilities)
+                    {
+                        string name = (string)f["type"] + "_lv" + (int)f["level"];
+                        Cam(P(f), 4.5f, across); yield return Settle(1.5f); yield return WindowShot("readable_badge_" + name);
+                        Cam(P(f), 4.5f, across + 120f); yield return Wait(1f); yield return WindowShot("readable_badge_" + name + "_turned");
+                    }
+                    foreach (var (name, d) in new[] { ("base_close", 9f), ("base_fade", 17f), ("base_far", 24f) })
+                    {
+                        Cam(baseMid, d, across + 30f); yield return Wait(1.2f); yield return WindowShot("readable_badge_" + name);
+                    }
+                }
+                UnitRenderer.CaptureHideRings = true;
             }
 
             // 0. the Mire and the Worm (mirevol lane, 2026-12-20): the HordeBench heap and worm scenes (a synthetic field at
@@ -1624,6 +1722,26 @@ namespace SE.Runtime.App
                 // the row faces map heading `face` (atan2(dx, dz)); the view from its front looks back along it
                 float front = YawAlong(-Mathf.Sin(face), -Mathf.Cos(face));
                 yield return Settle(3f);
+                // 2026-12-23: the repair drone team's quadcopter welding the hurt tank (stageVehicles), close from two sides and at
+                // battle zoom (veh_repair_drone_*), and the team with its launch case (veh_repair_team)
+                {
+                    int droneType = session.Units.Types.IndexOf("repair_drone"), droneId = 0;
+                    for (float waited = 0; waited < 12f && droneId == 0; waited += .5f)
+                    {
+                        for (int s = 0; s < session.Units.SlotCount; s++) { var r = session.Units.Records[s]; if (r.InUse && r.TypeIndex == droneType && (r.Flags & 256) != 0) { droneId = r.Id; break; } }
+                        if (droneId == 0) yield return Wait(.5f);
+                    }
+                    Debug.Log("FB-SHOTS repair drone " + (droneId > 0 ? "welding (id " + droneId + ")" : "not found"));
+                    if (droneId > 0)
+                    {
+                        float[] dy = { front - 40f, front + 120f, front - 20f }, dd = { .9f, .9f, 4f }, dp = { 18f, 30f, 38f };
+                        string[] dt = { "close", "rear", "battle" };
+                        for (int v = 0; v < dy.Length; v++) { if (!AimAir(droneId, dd[v], dy[v], dp[v])) break; yield return Wait(.3f); AimAir(droneId, dd[v], dy[v], dp[v]); yield return Shot("veh_repair_drone_" + dt[v]); }
+                    }
+                    int teamIdx = vehTypes != null ? System.Array.IndexOf(vehTypes.ToObject<string[]>(), "repair_drone_team") : -1;
+                    var tp = teamIdx >= 0 && teamIdx < vehIds.Length ? UnitAt(vehIds[teamIdx]) : null;
+                    if (tp.HasValue) { AimAt(tp.Value, .05f, .9f, front - 35f, 22f); yield return Wait(.3f); AimAt(tp.Value, .05f, .9f, front - 35f, 22f); yield return Shot("veh_repair_team"); }
+                }
                 for (int i = 0; i < vehIds.Length; i++)
                 {
                     var p = UnitAt(vehIds[i]);
@@ -1659,6 +1777,41 @@ namespace SE.Runtime.App
                 }
                 rts.PitchOverride = -1f;
             }
+            // body cam (2026-12-23): the view through a rifleman's helmet, a tank's hatch, the helicopter's nose sight and the
+            // Warthog's nose (the 'fbveh' staging; -fb-only bodycam), two frames each a second and a half apart
+            if (Want("bodycam"))
+            {
+                int[] vehIds = Ids("veh"), airIds = Ids("air"), scaleIds = Ids("scale");
+                var vehTypes = fbStage?["vehTypes"] as JArray; var airTypes = fbStage?["airTypes"] as JArray;
+                var povs = new System.Collections.Generic.List<(string tag, int id)>();
+                if (scaleIds.Length > 0) povs.Add(("rifle", scaleIds[0]));
+                for (int i = 0; i < vehIds.Length; i++)
+                {
+                    string type = vehTypes != null && i < vehTypes.Count ? (string)vehTypes[i] : "";
+                    if (type == "tank" || type == "technical" || type == "apc") povs.Add((type, vehIds[i]));
+                }
+                for (int i = 0; i < airIds.Length; i++)
+                {
+                    string type = airTypes != null && i < airTypes.Count ? (string)airTypes[i] : "";
+                    if (type == "helicopter" || type == "fighter" || type == "recon_drone") povs.Add((type, airIds[i]));
+                }
+                yield return Settle(2f);
+                foreach (var (tag, id) in povs)
+                {
+                    if (!EnterBodyCam(id)) { Debug.Log("FB-SHOTS bodycam " + tag + ": cannot open " + id); continue; }
+                    yield return Wait(1.4f);
+                    yield return Shot("bodycam_" + tag + "_a");
+                    yield return Wait(1.5f);
+                    yield return WindowShot("bodycam_" + tag + "_b");   // the window: the burn-in overlay with it
+                    Debug.Log("FB-SHOTS bodycam " + tag + " category " + bodyCam.Category + " kind " + bodyCam.Kind + " eye " + bodyCam.EyeMap);
+                    ToggleBodyCam(-1);
+                    yield return Wait(.6f);
+                }
+                rts.PitchOverride = -1f;
+            }
+            // explosions lane (2026-12-22): every kind of blast framed mid-explosion, and a timed barrage (GameBootstrap.ExplosionShots.cs);
+            // only when asked for by name (-fb-only explosions), so a full run keeps its length
+            if (battleKey == "fbshots" && only.Contains(",explosions,")) yield return ExplosionShots(field, Cam, Wait, Shot);
 
             // artaudit (2026-12-23): the art audit's line-up ('fbart' staging, devFeedbackScenario.js stageArt; tools/fb-shots.mjs
             // --scenario=art). Your base at three zooms and low, each ring facility close and low, each field structure close, the

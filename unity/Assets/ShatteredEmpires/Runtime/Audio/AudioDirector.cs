@@ -49,6 +49,17 @@ namespace SE.Runtime.Audio
         readonly Dictionary<string, AudioClip> lastTrack = new Dictionary<string, AudioClip>();
         AudioSource ui;
 
+        AudioLowPassFilter closeMic;
+        /// <summary>Body cam 2026-12-23 (GameBootstrap.BodyCam.cs): a unit's point of view is heard through its close
+        /// microphone, the whole mix low-passed at <paramref name="cutoff"/> Hz (dipping hard after a close blast).</summary>
+        public void CloseMic(bool on, float cutoff)
+        {
+            if (!on) { if (closeMic != null && closeMic.enabled) closeMic.enabled = false; return; }
+            if (closeMic == null) { closeMic = listener.gameObject.AddComponent<AudioLowPassFilter>(); closeMic.lowpassResonanceQ = 1.1f; }
+            closeMic.enabled = true;
+            closeMic.cutoffFrequency = Mathf.Clamp(cutoff, 300f, 22000f);
+        }
+
         public AudioDirector(Camera cam)
         {
             RecordedAudio.Load();
@@ -558,10 +569,10 @@ namespace SE.Runtime.Audio
             switch (type)
             {
                 case "tank": case "autonomous_tank": case "mech_infantry": case "exo_infantry": case "sp_artillery": return "tank";
-                case "armored_car": case "supply_truck": case "scout_buggy": case "technical": case "field_gun": case "missile_battery": case "air_defense": return "truck";
+                case "armored_car": case "scout_buggy": case "technical": case "field_gun": case "missile_battery": case "air_defense": return "truck";
                 case "fighter": case "bomber": case "jet_fighter": return "jet";
                 case "helicopter": return "rotor";
-                case "recon_drone": case "oneway_drone": return "drone";
+                case "recon_drone": case "oneway_drone": case "repair_drone": return "drone";
                 default: return null;
             }
         }

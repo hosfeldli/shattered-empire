@@ -33,16 +33,18 @@ namespace SE.Runtime.Military
             Jet,   // 2026-12-19: the fighter jet
             FlameRifle,   // flame2 2026-12-20: a flame trooper between flamer volleys, rifle in hand and the wand on his pack (rig role 8)
             AirDefenseTurret, AirDefenseGuns, AirDefenseRadar,   // aamodel 2026-12-20: the AA gun's turret, twin guns and search radar (UnitRenderer.AirDefense.cs)
+            RepairDrone, RepairRotor, DroneCase,   // 2026-12-23: the repair drone team's quadcopter, its propeller and the launch case (UnitRenderer.RepairDrone.cs)
             Count
         }
 
-        enum Kind { Infantry, Exo, Tank, AutoTank, Apc, ArmoredCar, Buggy, Truck, FieldGun, SpGun, Launcher, AirDefense, Heli, Fighter, Bomber, Drone, Swarm, Mortar, Ifv, Technical, Jet }   // Ifv: exo_infantry since 2026-11-18; Technical 2026-12-19; Jet (jet_fighter) 2026-12-19; Swarm: no unit since the strike swarm went (2026-12-19), kept as a harmless kind
+        enum Kind { Infantry, Exo, Tank, AutoTank, Apc, ArmoredCar, Buggy, Truck, FieldGun, SpGun, Launcher, AirDefense, Heli, Fighter, Bomber, Drone, Swarm, Mortar, Ifv, Technical, Jet, Quad }   // Ifv: exo_infantry since 2026-11-18; Technical 2026-12-19; Jet (jet_fighter) 2026-12-19; Swarm: no unit since the strike swarm went (2026-12-19), kept as a harmless kind
 
         readonly InstanceBatch[] batches = new InstanceBatch[(int)Model.Count];
         readonly InstanceBatch[] details = new InstanceBatch[(int)Detail.Count];
         Kind[] kindOf = new Kind[0];
         Detail[] torsoOf = new Detail[0];
         bool[] strikeDrone = new bool[0];
+        bool[] droneTeam = new bool[0];   // 2026-12-23: a repair drone team (its launch case is drawn beside it)
         float[] yaw = new float[0], turret = new float[0], px = new float[0], pz = new float[0], seen = new float[0];
         float[] speed = new float[0], wheelPhase = new float[0], spread = new float[0];
         float[] gaitPhase = new float[0], turnRate = new float[0], suspensionPitch = new float[0], suspensionRoll = new float[0], treadTravel = new float[0];
@@ -85,7 +87,7 @@ namespace SE.Runtime.Military
         public int Drawn { get; private set; }
 
         /// <summary>A strategic badge: where it is (map), how many units it stands for, their role and owner.</summary>
-        public struct Badge { public float3 MapPos; public int Count, Category, Owner; }
+        public struct Badge { public float3 MapPos; public int Count, Category, Owner; public float Px; public float2 Offset; }   // fb/readable: icon pixels and stack offset (0: the old badges)
         /// <summary>This frame's strategic badges (empty at closer zoom), for the count labels.</summary>
         public readonly List<Badge> Badges = new List<Badge>();
         readonly Dictionary<long, int> badgeIndex = new Dictionary<long, int>();
@@ -215,6 +217,7 @@ namespace SE.Runtime.Military
                 MilitaryMeshes.Jet,
                 MilitaryMeshes.Torsos[0],   // FlameRifle: the procedural fallback is the rifleman's
                 MilitaryMeshes.AirDefenseTurret, MilitaryMeshes.AirDefenseGuns, MilitaryMeshes.AirDefenseRadar,
+                MilitaryMeshes.RepairDrone, MilitaryMeshes.RepairRotor, MilitaryMeshes.DroneCase,
             };
             for (int i = 0; i < detailed.Length; i++)
                 details[i] = new InstanceBatch(detailed[i], RenderResources.Instanced, 64)
@@ -252,7 +255,8 @@ namespace SE.Runtime.Military
                 case "armored_car": return Kind.ArmoredCar;
                 case "scout_buggy": return Kind.Buggy;
                 case "technical": return Kind.Technical;
-                case "supply_truck": case "colonist": return Kind.Truck;
+                case "colonist": return Kind.Truck;
+                case "repair_drone": return Kind.Quad;   // 2026-12-23: the repair drone team's quadcopter (the team itself is infantry)
                 case "field_gun": return Kind.FieldGun;
                 case "sp_artillery": return Kind.SpGun;
                 case "missile_battery": return Kind.Launcher;
@@ -268,7 +272,7 @@ namespace SE.Runtime.Military
             }
         }
 
-        static bool IsAir(Kind k) => k == Kind.Heli || k == Kind.Fighter || k == Kind.Bomber || k == Kind.Drone || k == Kind.Swarm || k == Kind.Jet;
+        static bool IsAir(Kind k) => k == Kind.Heli || k == Kind.Fighter || k == Kind.Bomber || k == Kind.Drone || k == Kind.Swarm || k == Kind.Jet || k == Kind.Quad;
         // Gun truck (armored car) layout, in step with tools/blender/build_military.py (CAR_* constants): wheel track,
         // axle offset, wheel centre height and wheel scale; the roof ring the weapon station turns on.
         const float CarTrack = .27f, CarAxle = .31f, CarWheelY = .12f, CarWheelScale = 1.15f;
@@ -283,7 +287,7 @@ namespace SE.Runtime.Military
         static Detail Torso(string type) => type switch
         {
             "engineer" => Detail.Engineer, "militia" => Detail.Militia, "special_forces" => Detail.Special, "exo_infantry" => Detail.Exo,
-            "anti_armor" => Detail.AntiArmor, "mortar_team" => Detail.MortarCrew, _ => Detail.Rifle
+            "anti_armor" => Detail.AntiArmor, "mortar_team" => Detail.MortarCrew, "repair_drone_team" => Detail.Engineer, _ => Detail.Rifle
         };
 
         /// <summary>
@@ -329,6 +333,7 @@ namespace SE.Runtime.Military
         {
             if (shooter > 0) { lastShot[shooter] = (target, time, point); shotCounts.TryGetValue(shooter, out int shots); shotCounts[shooter] = shots + 1; }
             if (target > 0) incoming[target] = (time, shooter);
+            ShotNoted?.Invoke(shooter, target);   // bodycam: recoil and incoming fire (SE.Runtime.CameraControl.BodyCam)
         }
 
         void Ensure(int n)
@@ -337,7 +342,7 @@ namespace SE.Runtime.Military
             int s = Math.Max(n, yaw.Length * 2);
             Array.Resize(ref yaw, s); Array.Resize(ref turret, s); Array.Resize(ref px, s); Array.Resize(ref pz, s);
             Array.Resize(ref seen, s); Array.Resize(ref kindOf, s);
-            Array.Resize(ref torsoOf, s); Array.Resize(ref strikeDrone, s);
+            Array.Resize(ref torsoOf, s); Array.Resize(ref strikeDrone, s); Array.Resize(ref droneTeam, s);
             Array.Resize(ref speed, s); Array.Resize(ref wheelPhase, s); Array.Resize(ref spread, s);
             Array.Resize(ref gaitPhase, s); Array.Resize(ref turnRate, s);
             Array.Resize(ref suspensionPitch, s); Array.Resize(ref suspensionRoll, s);
@@ -425,6 +430,7 @@ namespace SE.Runtime.Military
             readabilityCamDist = camDist;
             BeginReadability(civColor);
             Badges.Clear(); badgeIndex.Clear();
+            BeginIcons(camDist, Camera.main, focus);   // fb/readable: unit icons and ground team rings (UnitRenderer.Icons.cs)
             armorCount = 0;
             if (!world.Ready) return;
             var grid = world.Grid;
@@ -447,10 +453,11 @@ namespace SE.Runtime.Military
                 }
             }
             Ensure(store.SlotCount);
+            frameTime = time;
             SetAirZoom(camDist, Camera.main);   // airhimars: aircraft draw-height compression for this zoom (UnitRenderer.Flight.cs)
             int level = camDist > StrategicDistance ? 0 : camDist > OperationalDistance ? 1 : 2;
             var viewCam = Camera.main;
-            airEyeOk = viewCam != null;
+            airEyeOk = viewCam != null && !PovTrueHeights;   // bodycam: true sizes seen from the unit's own eye
             if (airEyeOk) airEye = viewCam.transform.position;
             bool cullView = !PerfFlags.LegacyUnitCull && viewCam != null;
             if (cullView) GeometryUtility.CalculateFrustumPlanes(viewCam, viewPlanes);
@@ -504,6 +511,7 @@ namespace SE.Runtime.Military
                     menMax[s] = (byte)Math.Min(MaxFigures, SquadMen(type));
                     ringSize[s] = RingSizeOf(kindOf[s], menMax[s]);
                     strikeDrone[s] = type == "oneway_drone";
+                    droneTeam[s] = type == "repair_drone_team";
                     store.Heading(s, out float hx0, out float hz0);
                     yaw[s] = turret[s] = u.Motion.Present ? store.Facing(s) : hx0 != 0 || hz0 != 0 ? Mathf.Atan2(hx0, hz0) : (u.Id * 0.618f) % 6.283f;
                     airLive[s] = false;
@@ -577,7 +585,7 @@ namespace SE.Runtime.Military
                 // The margin covers shadows cast into the frame and men stepping in at the screen edge.
                 // Scale phase 2: strategic badges are culled too (wider margin); LegacyUnitCull turns all culling off,
                 // LegacyUnitLod only the strategic part.
-                if (!emitting && cullView && (level > 0 || !PerfFlags.LegacyUnitLod) && !IsAir(kind))   // emitting: culled in GroundPrepass
+                if (!emitting && cullView && (level > 0 || !PerfFlags.LegacyUnitLod) && !IsAir(kind) && u.Id != PovUnit)   // emitting: culled in GroundPrepass; bodycam: never its own unit
                 {
                     var wp = new Vector3(x, tileHeight, -z);
                     bool inView = true;
@@ -644,7 +652,7 @@ namespace SE.Runtime.Military
                 float4 body = new float4(Paint(u.Owner, kind, team.xyz) * (0.84f + 0.16f * hp), 0);
                 var p = new float3(x, ground, z);
                 drawn++;
-                figureTeam = TeamWear(team.xyz);
+                figureTeam = HelmetPaint(team.xyz);   // fb/readable: field paint on the helmet cover, not a saturated sticker
                 bool selectedUnit = Selected.Contains(u.Id);
                 bool hostile = !IsAir(kind) && IsHostile != null && IsHostile(u.Owner);
                 // engineers carry no team circle (user request 2026-11-18): only the selection ring when selected
@@ -661,18 +669,27 @@ namespace SE.Runtime.Military
                 // the switches cover the zoomed-out team rings too (friend > 0 already fades them in from TeamRingDistance);
                 // enemy role glyphs stay whatever the switch says
                 bool ring = marked || friend > 0;
+                // fb/readable: every drawn unit into this frame's icons (aircraft at their drawn height), whose and what
+                bool foe = IsHostile != null && IsHostile(u.Owner);
+                if (iconsActive) IconUnit(s, kind, x, IsAir(kind) ? ground + (u.Motion.Present ? Mathf.Max(0f, DrawnAlt(s, airAlt[s])) : .6f) : ground + .04f, z,
+                    u.Owner, team, foe, selectedUnit, hovered, !foe && (IsOwn == null || IsOwn(u.Owner)));
                 if (level > 0 && (selectedUnit || !IsAir(kind)) && (ring || (hostile && camDist >= GlyphDistance)))
                 {
                     // whose unit it is: the team outline circle (or the selection ring)
                     if (!ringless && ring) GroundRing(x, emitting ? visRingGround[it] : RingGround(view, x, ground, z, s), z, s, team, selectedUnit, camDist, marked ? RingStyleOf(u.Stance, u.Flags) : RingSolid, u.Flags, marked, friend);
                     // and what it is: a role glyph over an enemy under the cursor, or over every enemy when zoomed out
-                    if (hostile && (hovered || camDist >= GlyphDistance)) RoleGlyph(s, kind, p, team, camDist);
+                    if (hostile && iconAlpha <= 0f && (hovered || camDist >= GlyphDistance)) RoleGlyph(s, kind, p, team, camDist);   // fb/readable: the icons say it once they show
                 }
                 else if (selectedUnit)
                     Put(Model.Ring, new float3(x, ground + 0.015f, z), 0, new float3(markerScale * 1.4f), new float4(.54f, .86f, .65f, .18f));
-                if (level > 0 && !IsAir(kind)) ContactShadow(kind, s, x, ground, z, yaw[s], close);   // grounding blob (UnitRenderer.ContactShadows.cs)
+                if (level > 0 && !IsAir(kind))
+                {
+                    ContactShadow(kind, s, x, ground, z, yaw[s], close);   // grounding blob (UnitRenderer.ContactShadows.cs)
+                    TeamPool(kind, s, x, ground, z, team, foe ? 3 : IsOwn == null || IsOwn(u.Owner) ? 1 : 2, camDist);   // fb/readable: the team ring on the ground at mid zoom
+                }
                 if (level == 0)
                 {
+                    if (iconsActive) continue;   // fb/readable: the icons stand for the unit (UnitRenderer.Icons.cs); -perf-off readable keeps these badges
                     // strategic (bible §29): one badge per type of unit on a hex, shaped by role (circle:
                     // infantry, rectangle: vehicles, diamond: aircraft) with a dark rim so shape, not
                     // colour alone, tells them apart; units of one kind sharing a hex merge into one
@@ -752,6 +769,7 @@ namespace SE.Runtime.Military
                         else
                             AddSquad(s, u.Id, kind, p, yaw[s], close ? 2 : 1, moving, target > 0 || shotAge < 2.4f, time, dt, shotAge, body, ground, view, x, z, u.Motion.Equipment,
                                 (u.Flags & 256) != 0, underFire, threat, deployHint, AliveMen(s, u.Id, u.Hp), (u.Flags >> 17) & 7, (u.Flags >> 20) & 3);
+                        if (close && droneTeam[s] && !moving) AddDroneCase(x, z, yaw[s], body, view);   // UnitRenderer.RepairDrone.cs
                         break;
                     }
                     case Kind.Tank:
@@ -821,7 +839,9 @@ namespace SE.Runtime.Military
                 OperationalKit(kind, s, p, sc, u.Motion.Equipment, level);   // UnitRenderer.UpgradeKit.cs
             }
             if (emitting) { FinishEmit(view, time, dt); emitting = false; }   // B1: squads, sort, one append per batch half
+            EndIcons();   // fb/readable: clusters into icons and count labels
             BuildingGlyphs(structures, world, civColor, camX, focus, camDist, time);   // §37 building-type cards (UnitRenderer.BuildingGlyphs.cs)
+            RankBadges(structures, world, civColor, camX, focus, camDist);   // fb/readable: facility level badges (UnitRenderer.RankBadges.cs)
             DrawCasualties(time, world, focus, camDist);
             long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
             foreach (var b in batches) b.Upload();
@@ -1084,9 +1104,14 @@ namespace SE.Runtime.Military
                     pose == PoseKneel || pose == PoseDeploy, dt, time, ref gait);
                 if (level == 2)
                 {
+                    // bodycam: the man carrying the camera is its eye; he is recorded and left undrawn (UnitRenderer.BodyCam.cs)
+                    if (PovFigureHere(id, f)) RecordFigurePov(slot, foot, figureFacing, facing, scale, gait, pose, shotAge);
+                    else
+                    {
                     if (stand < .5f) FigureContactShadow(foot, scale);   // not for a man down in a trench (UnitRenderer.ContactShadows.cs)
                     AddFigure(ManTorso(torsoOf[slot], equipment, f, flaming), foot, figureFacing, scale, body, rigStride, Mathf.Max(spread[slot], stand * .6f),
                         rigPhase, shotAge, equipment, view, assisting, reloadCycle, seed, pose, poseTime, gait, slot * MaxFigures + f, hitAge);
+                    }
                     if (f < flameMen && wandSet.N < 3)
                     {
                         var wp = new float4(foot, figureFacing);
@@ -1109,6 +1134,7 @@ namespace SE.Runtime.Military
                 }
             }
             if (flameMen > 0 && wandSet.N > 0) { wandSet.At = time; wands[id] = wandSet; }
+            if (level == 2) EndSquadPov(id);
             }   // fixed (trail)
             if (mortar && level == 2 && setup > .15f)
             {
@@ -1446,6 +1472,7 @@ namespace SE.Runtime.Military
             if (kind == Kind.AutoTank) scale *= 1.12f;
             if (kind == Kind.AirDefense) scale *= AirDefenseScale;   // R38: the rebuilt AA gun carrier, sized against the tanks
             if (kind == Kind.Buggy || kind == Kind.FieldGun) scale *= .84f;
+            if (IsPov(slot)) RecordVehiclePov(kind, slot, at, rot, scale, shotAge);   // bodycam (UnitRenderer.BodyCam.cs)
             var paint = new float4(body.xyz * 1.2f + .012f, 0);   // Paint already carries the team tint and the lift (no big additive grey: it washed red to salmon)
             // True proportions: the tracked hull models are drawn 64% as wide and 12% longer than built, so a
             // main battle tank is ~4 m wide, ~7.7 m long and ~2.4 m tall beside 1.75 m soldiers.
@@ -1776,7 +1803,7 @@ namespace SE.Runtime.Military
         void AddAircraft(Kind kind, int slot, int id, float3 p, int level, bool close, float time, float4 body, float altitude)
         {
             float phase = (id * 0.6180339f) % 1f * 6.283f;
-            float alt = kind == Kind.Heli ? 1.65f : kind == Kind.Fighter ? 2.8f : kind == Kind.Bomber ? 8.8f : kind == Kind.Jet ? 3.4f : 1.95f;   // the server cruise heights (fallback only; airhimars 2026-12-20, actionFlight; fb/cleanup: the bomber 8.8)
+            float alt = kind == Kind.Heli ? 1.65f : kind == Kind.Fighter ? 2.8f : kind == Kind.Bomber ? 8.8f : kind == Kind.Jet ? 3.4f : kind == Kind.Quad ? 1.05f : 1.95f;   // the server cruise heights (fallback only; airhimars 2026-12-20, actionFlight; fb/cleanup: the bomber 8.8)
             if (altitude >= 0) alt = altitude; else alt = DrawAlt(alt);   // airhimars: the caller passes the drawn height; the fallback is compressed here
             float a = phase + time * 1.6f;
             float heading = airH[slot];
@@ -1808,6 +1835,7 @@ namespace SE.Runtime.Military
                 float dAir = math.distance(airEye, (float3)MapSpace.W(pos)), dGround = math.distance(airEye, (float3)MapSpace.W(p));
                 s *= math.lerp(1f, math.clamp(dAir / math.max(dGround, 1e-3f), .4f, 1f), .85f);
             }
+            if (IsPov(slot)) RecordAirPov(kind, slot, pos, rot, s, alt);   // bodycam (UnitRenderer.BodyCam.cs)
             var heliColor = AtlasAir(kind) ? body : new float4(body.xyz * 1.35f + .07f, 0);   // atlas airframes: the team marking colour as is
             // beyond the detail distance: the merged LOD with the detailed model's transform (UnitRenderer.MergedLods.cs);
             // its helicopter LODs have no rotors, so the detailed main rotor turns over it
@@ -1819,7 +1847,7 @@ namespace SE.Runtime.Military
                 lodAir.Add(InstanceData.TRS(mat, rot, new float3(ms), kind == Kind.Heli ? heliColor : body));
                 if (kind == Kind.Heli)
                     DetailPart(Detail.Rotor, mat + math.rotate(rot, new float3(0, .316f, .08f) * ms),
-                        math.mul(rot, quaternion.RotateY(time * (19f + flightBlend * 32f) + phase)), ms * 1.55f, new float4(.75f, .77f, .72f, 0));
+                        math.mul(rot, quaternion.RotateY(time * (19f + flightBlend * 32f) + phase)), ms * 1.05f, new float4(.75f, .77f, .72f, 0));
                 AirKit(kind, slot, pos, rot, s, close, a);
                 return;
             }
@@ -1831,11 +1859,13 @@ namespace SE.Runtime.Military
                         float scale = .28f * s;
                         var center = MapSpace.W(pos);
                         DetailPart(Detail.Helicopter, center, rot, scale, heliColor);
+                        // air lane 2026-12-23: the main rotor at a real attack helicopter's proportion (disc about .48 of the
+                        // fuselage length; it was 1.55, a disc wider than the whole aircraft), the tail rotor to match
                         DetailPart(Detail.Rotor, center + math.rotate(rot, new float3(0, .316f, .08f) * scale),
-                            math.mul(rot, quaternion.RotateY(time * (19f + flightBlend * 32f) + phase)), scale * 1.55f, new float4(.75f, .77f, .72f, 0));
+                            math.mul(rot, quaternion.RotateY(time * (19f + flightBlend * 32f) + phase)), scale * 1.05f, new float4(.75f, .77f, .72f, 0));
                         var tail = center + math.rotate(rot, new float3(.052f, .28f, -.65f) * scale);
                         var tailSpin = math.mul(rot, math.mul(quaternion.RotateZ(math.PI * .5f), quaternion.RotateY(time * 74f + phase)));
-                        DetailPart(Detail.Rotor, tail, tailSpin, scale * .27f, new float4(.51f, .54f, .50f, 0));
+                        DetailPart(Detail.Rotor, tail, tailSpin, scale * .20f, new float4(.51f, .54f, .50f, 0));
                     }
                     else
                     {
@@ -1851,6 +1881,9 @@ namespace SE.Runtime.Military
                     break;
                 case Kind.Bomber:
                     (close ? details[(int)Detail.Bomber] : batches[(int)Model.Bomber]).Add(Q(pos, rot, new float3(0.64f * s), body));
+                    break;
+                case Kind.Quad:   // 2026-12-23: the repair drone (UnitRenderer.RepairDrone.cs)
+                    AddQuad(pos, rot, s, time, phase, body);
                     break;
                 case Kind.Swarm:
                     for (int k = 0; k < 6; k++)

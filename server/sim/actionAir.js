@@ -444,7 +444,7 @@ function missionScan(game, u, d, o) {
     if (u.fuel > 0) u.attack = t.id;
     return;
   }
-  if (o.kind !== 'patrol' || !o.radius || !o.point || !d.weapon || d.oneWay) return;
+  if (o.kind !== 'patrol' || !o.radius || !o.point || !d.weapon || d.kamikaze || d.oneWay) return;   // the action defs carry kamikaze (oneWay was never set)
   let held = u.attack ? game.units.get(u.attack) || game.buildings.get(u.attack) : null;
   if (held && (!(held.hp > 0) || distance(held, o.point) > o.radius + 1.5)) { u.attack = null; u.target = 0; held = null; }
   if (held || d.strafe || d.dogfight || u.fuel <= 0) return;   // the fighter jet hunts aircraft itself (airSuperiority.js)
@@ -541,7 +541,7 @@ export function airAttack(game, civ, air, cmd, p) {
     const result = moveGroup(game, [u], { x: t.x, z: t.z }, { mode: 'assault' });
     if (result.error) continue;
     u.run = null; u.airResume = null; u.bingo = false;
-    if (d.oneWay) { u.airOrder = { kind: 'strike', point: { x: t.x, z: t.z }, phase: 0 }; u.attack = null; }
+    if (d.kamikaze || d.oneWay) { u.airOrder = { kind: 'strike', point: { x: t.x, z: t.z }, phase: 0 }; u.attack = null; }
     else { u.airOrder = { kind: 'attack', target: t.id, point: { x: t.x, z: t.z }, phase: 0 }; u.attack = t.id; }
     attacking++;
   }
@@ -555,7 +555,7 @@ export function airAttack(game, civ, air, cmd, p) {
  * radius, clamped, route:[[x,z]]}}.
  */
 export function areaPatrol(game, civ, group, p, radius) {
-  const air = group.filter((u) => ACTION_UNITS[u.type].air && !ACTION_UNITS[u.type].oneWay);
+  const air = group.filter((u) => ACTION_UNITS[u.type].air && !ACTION_UNITS[u.type].kamikaze && !ACTION_UNITS[u.type].oneWay);
   if (!air.length) return { error: 'Select aircraft to patrol.', code: 'no_aircraft' };
   if (air.some((u) => overRidge(game, ACTION_UNITS[u.type], p))) return { error: 'Helicopters and drones cannot patrol over high mountains: choose lower ground.', code: 'ridge' };
   const r = Math.max(1.5, Math.min(AIR.maxPatrolRadius, radius || AIR.patrolRadius));
