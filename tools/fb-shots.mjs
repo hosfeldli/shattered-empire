@@ -46,6 +46,8 @@ for (const biome of biomes) {
   if (arg('scenario', '') === 'mire') args.push('-battle', 'fbmire', '-objective', 'horde');
   // --scenario=moves (miremoves, 2026-12-22): the Mire's moves forced in turn at a defended line ('fbmoves'); group 'moves'
   if (arg('scenario', '') === 'moves') args.push('-battle', 'fbmoves', '-objective', 'horde');
+  // --scenario=blightfx (2026-12-22): the Mire hurt, a tide on a line of machine guns and flamers under shellfire ('fbfx'); group 'blightfx'
+  if (arg('scenario', '') === 'blightfx') args.push('-battle', 'fbfx', '-objective', 'horde');
   // --scenario=reward (blightally, 2026-12-22): a horde sandbox in a breather with a reward offer open (group 'reward', under a minute)
   if (arg('scenario', '') === 'reward') args.push('-battle', 'fbreward', '-objective', 'horde');
   // --scenario=claim (claimunseen, 2026-12-20): fog on, two rifle squads right-click a never-seen site (group 'claim', about 1 minute)
