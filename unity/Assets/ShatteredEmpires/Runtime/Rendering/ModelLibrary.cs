@@ -69,7 +69,12 @@ namespace SE.Runtime.Rendering
             if (asset == null) asset = Resources.Load<TextAsset>("Models/" + name);
             if (asset != null)
             {
-                try { mesh = Decode(asset.bytes, name); }
+                var bytes = asset.bytes;
+                // An empty level (a header with no vertices: an LOD whose every part was too small to keep) is "not
+                // authored", so GetLod falls back to the level above without a warning.
+                if (bytes.Length >= 12 && bytes[0] == 'S' && bytes[1] == 'E' && bytes[2] == 'M' && BitConverter.ToInt32(bytes, 4) == 0 && BitConverter.ToInt32(bytes, 8) == 0)
+                { Resources.UnloadAsset(asset); cache[name] = null; return null; }
+                try { mesh = Decode(bytes, name); }
                 catch (Exception e) { Debug.LogWarning("Shattered Empires: model " + name + " unreadable (" + e.Message + "); using the built-in mesh"); }
                 Resources.UnloadAsset(asset);
             }

@@ -92,6 +92,9 @@ for (const biome of biomes) {
   // counter tags over the smoke) and the unit renderer's cost per zoom ('fbreadable'; group 'readable', about 1.5 minutes).
   // Before shots: --perf-off=readable
   if (arg('scenario', '') === 'readable') args.push('-battle', 'fbreadable');
+  // --scenario=bridges (worldart, 2026-12-23): intact timber and paved river crossings near your base, each close, low and
+  // at tactical zoom, two at night ('fbbridges'; group 'bridges')
+  if (arg('scenario', '') === 'bridges') args.push('-battle', 'fbbridges');
   // --scenario=icons (fb/icons, 2026-12-23): the same fight with --only=icons: zoom stills, still-camera frame sequences of a
   // moving army, a split and a merge, a slow zoom out, the icon-count flicker and the cost per zoom. Before: --perf-off=iconsmooth
   if (arg('scenario', '') === 'icons') args.push('-battle', 'fbreadable');

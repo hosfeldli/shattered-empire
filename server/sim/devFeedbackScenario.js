@@ -18,6 +18,7 @@ import { wormMass, wormPlan } from './mireWorm.js';
 import { constructDefense } from './actionBases.js';
 import { movesForce, movesState } from './mireMoves.js';
 import { offerRewards } from './hordeRewards.js';
+import { stageRoads } from './devRoadScenario.js';   // worldart: the bridge captures reuse its river crossings
 import { forceMapEvent, MEV_KIND } from './mapEvents.js';   // mapevents lane: 'fbmev' staging
 import { connect } from './actionMap.js';   // artaudit: 'fbroads' staging
 
@@ -921,6 +922,23 @@ export function stageArt(game) {
 // cities (the road planner's own routes, bridges where they cross a river), a dirt lane to the nearest point site, and
 // a paved road over the nearest river crossing 4-30 units from home when none of those crossed one. A tank and a rifle
 // squad of yours stand by the headquarters for scale. The client frames it (GameBootstrap.FeedbackShots.cs, group 'roads').
+// ------------------------------------------------------------------ 'fbbridges' (worldart, 2026-12-23)
+// Bridges to judge close up: a paved trunk road across the river nearest your headquarters and four more crossings along
+// it, all intact: two timber (dirt road) and two paved (stone or painted steel: the client picks per crossing from its
+// deck level, so three paved crossings show both). The client frames each (GameBootstrap.FeedbackShots.cs, 'bridges').
+export function stageBridges(game) {
+  const me = game.civs[0];
+  game.units.clear(); game.movers.clear(); game.projectiles.clear();
+  const home = game.sites.find((s) => s.owner === me.id && s.hq) || game.sites.find((s) => s.slots);
+  if (!home) return { error: 'No base to stage on.' };
+  const r = stageRoads(game, home, [[1, 100], [2, 100], [1, 100], [2, 100]]);
+  if (!r || r.error) return { error: r?.error || 'no river crossing' };
+  const at = (t, type) => { const c = centerOf(t); return { x: c.x, z: c.z, type }; };
+  const bridges = [at(r.bridge, 2), ...r.crossings.map((c) => at(c.tile, c.type))];
+  game.refreshVisibility();
+  return { reply: { t: 'ack', scenario: { name: 'fbbridges', arena: home.tile, A: [], B: [], fb: { home: { id: home.id, x: home.x, z: home.z }, bridges } } } };
+}
+
 export function stageCountryRoads(game) {
   const me = game.civs[0];
   game.units.clear(); game.movers.clear(); game.projectiles.clear();

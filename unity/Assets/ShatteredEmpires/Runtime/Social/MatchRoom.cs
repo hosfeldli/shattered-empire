@@ -62,6 +62,8 @@ namespace SE.Runtime.Social
         public string Objective = "domination", StartRes = "standard", Style = "", SizeKey = "";
         /// <summary>A random map's generation options (server `mapGen`, sketchMaps.js parseGen; only keys that differ from the standard), or null.</summary>
         public JObject MapGen;
+        /// <summary>mapbiome (2026-12-23): the host's look override for any map (server `look`: biome, season), or null (the map's own).</summary>
+        public JObject Look;
         public bool Public;
         /// <summary>You watch this lobby from a spectator seat (You is -1).</summary>
         public bool Spectator;
@@ -94,6 +96,7 @@ namespace SE.Runtime.Social
                 Style = Str(raw["style"]),
                 SizeKey = Str(raw["size"]),
                 MapGen = raw["mapGen"] as JObject,
+                Look = raw["look"] as JObject,
                 Public = Bool(raw["public"]),
                 Spectator = Bool(raw["spectator"]),
                 Sketch = raw["sketch"] as JObject,

@@ -7,7 +7,7 @@ import { addCrater, addSmoke, battlefieldSnapshot, battlefieldStep, rememberBatt
 import { bridgesFor } from './bridges.js';
 import { stageRoads } from './devRoadScenario.js';   // roads art 2026-12-13: dev 'roads' sandbox scenario (captures)
 import { stagePolish } from './devPolishScenario.js';   // polish-2 2026-12-13: dev 'polish' / 'polish_<station>' sandbox scenarios (captures)
-import { stageFeedback, stageMire, stageFx, stageMoves, stageClaim, stageReward, stageRef, stageRidge, stageVehicles, stageRuins, stageRazed, stageMapEvents, stageTurrets, stageArt, stageCountryRoads } from './devFeedbackScenario.js';   // 2026-12-19 perf lane: dev 'fbshots' sandbox scenario (captures)
+import { stageFeedback, stageMire, stageFx, stageMoves, stageClaim, stageReward, stageRef, stageRidge, stageVehicles, stageRuins, stageRazed, stageMapEvents, stageTurrets, stageArt, stageCountryRoads, stageBridges } from './devFeedbackScenario.js';   // 2026-12-19 perf lane: dev 'fbshots' sandbox scenario (captures)
 import { stageReport } from './devReportScenario.js';   // fb/matchreport 2026-12-22: counter markers and the end-of-match report (captures)
 import { stageReadable } from './devReadableScenario.js';   // fb/readable 2026-12-23: a big mixed fight for the unit icon captures   // fb/matchreport 2026-12-22: counter markers and the end-of-match report (captures)
 import { actionDefinitions, ACTION_BUILDINGS, ACTION_UNITS, OUTPOST_TYPES } from './actionDefinitions.js';
@@ -40,7 +40,7 @@ import { HORDE_OBJECTIVE, hordeOutcome, hordeStep, hordeWire, setupHorde } from 
 import { hordeHandover } from './hordeAllies.js';   // blightally: a fallen Blight teammate hands over
 import { blightPick } from './hordeRewards.js';     // blightally: breather rewards (pick one of three)
 import { applyUnitRules, normalizeRules, startResources } from './matchRules.js';   // Ticket 4: game creation settings
-import { forestLevelOf, mapStyleOf, sketchGen } from './sketchMaps.js';
+import { applyLook, forestLevelOf, mapStyleOf, parseLook, sketchGen } from './sketchMaps.js';
 import { dayCycleOf } from './dayCycle.js';
 import { makeUnit } from './unitShape.js';   // Scale Phase 3: one hidden class for every unit
 import { SOA_K } from '../snapBinary.js';
@@ -172,7 +172,10 @@ export class ActionGame extends Game {
     Object.defineProperty(this.defs, 'MATCH_RULES', { enumerable: true, configurable: true,
       get: () => ({ ...this.rules, income: this.civs.map((c) => c.income ?? 1) }) });
     // R13: the biome (an authored map may pin one; 'auto' resolves from the seed exactly as procMaps / sketches did)
-    this.defs.MAP_STYLE = mapStyleOf(this.mapGen || (this.world.mapDef?.biome ? { biome: this.world.mapDef.biome } : null), this.world.seed);
+    const ownLook = this.mapGen || (this.world.mapDef?.biome ? { biome: this.world.mapDef.biome } : null);
+    // mapbiome (2026-12-23): the host's biome / season override, the look only (sketchMaps.applyLook); saved (persist.js)
+    this.look = parseLook(options.look);
+    this.defs.MAP_STYLE = applyLook(mapStyleOf(ownLook, this.world.seed), this.look, ownLook);
     // a Blight lane map (mapCatalog hordeOnly: no symmetry, lanes) is only ever played against the Blight
     this.scenario = this.world.mapDef?.hordeOnly ? 'horde' : VALID_SCENARIOS.has(options.objective) ? options.objective : 'domination';
     // R45 (2026-12-18): strategic missiles hurt own and allied forces outside Blight; the client's targeting circle warns
@@ -1207,6 +1210,7 @@ export class ActionGame extends Game {
     if (key === 'fbturret' || key === 'fbturretoff') return stageTurrets(this, key);   // mapevents 2026-12-23: the turret choice pass
     if (key === 'fbrazed' || key === 'fbrazedold' || key === 'fbrazedfix') return stageRazed(this, key);   // destroyedbase 2026-12-23: a destroyed base (before / after / restored)
     if (key === 'fbruins') return stageRuins(this);   // ruins 2026-12-22: ruined cities of each kind, units for scale, damage bands on your base
+    if (key === 'fbbridges') return stageBridges(this);   // worldart 2026-12-23: intact timber and paved bridges for the bridge captures
     if (key === 'fbroads') return stageCountryRoads(this);   // artaudit 2026-12-23: a country road network (paved, dirt, a river crossing) for the road captures
     if (key === 'fbart') return stageArt(this);   // artaudit 2026-12-23: every facility, field structure, infantry type and aircraft for the art audit
     if (key === 'fbridge') return stageRidge(this);   // fb/cleanup 2026-12-22: aircraft crossing high ground (the client's slow terrain following)
