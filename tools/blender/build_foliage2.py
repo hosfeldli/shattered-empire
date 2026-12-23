@@ -512,12 +512,16 @@ CROWN = (.88, .92, .82)
 
 
 def crown_tree(name, lobes, cards, sides, trunk_h, trunk_r, cells, seed=5, size=(.07, .095), limbs=6, flare=True,
-               bark=BARK, marks=None, hang=0., card_scale=1., dead=1, crossed=True, twigs=2, sub=2):
+               bark=BARK, marks=None, hang=0., card_scale=1., dead=1, crossed=True, twigs=2, sub=2, spray=.14):
     """An open broadleaf: a trunk forking into limbs that carry a few separate clumps (sky and ground show between them).
     Each clump is a main mass and `sub` smaller lobes pushed outward and up, so its outline is lumpy, not a ball. Cards sit
     on the clump's outer shell, each rolled at random about its outward axis (no regular rows), cells mixed per card.
     Normals: the clump's sphere, lifted toward the sky and blended a little with the whole crown's. Vertex value: a lit
-    top over a shaded underside and darker toward the clump's heart and the lower crown (the shader adds the light)."""
+    top over a shaded underside and darker toward the clump's heart and the lower crown (the shader adds the light).
+    foliage round 2: each lobe has its own hue and value (a crown is never one green), vertex ALPHA carries the canopy's
+    ambient occlusion (deep inside the crown and under the clumps dark, the sunlit outer shell 1: SE/Foliage darkens the
+    sky light and part of the sun there, so a crown has visible depth), and a few larger single 'spray' cards stand out of
+    each lobe's shell so the outline is ragged, not a row of balls."""
     r = random.Random(seed)
     t = Mesh(name)
     spine = [(0, 0, 0), (.006, trunk_h * .25, .002), (.014, trunk_h * .5, -.006), (.010, trunk_h * .78, .004), (.0, trunk_h, .01)]
@@ -534,7 +538,7 @@ def crown_tree(name, lobes, cards, sides, trunk_h, trunk_r, cells, seed=5, size=
         for k in range(sub):
             a = r.uniform(0, math.tau)
             out = norm((math.cos(a), r.uniform(.1, .6), math.sin(a)))
-            pr = tuple(x * r.uniform(.52, .66) for x in rad)
+            pr = tuple(x * r.uniform(.44, .70) for x in rad)
             pc = (c[0] + out[0] * rad[0] * .62, c[1] + out[1] * rad[1] * .55, c[2] + out[2] * rad[2] * .62)
             parts.append((pc, pr))
         clumps.append((c, rad, parts))
@@ -565,7 +569,7 @@ def crown_tree(name, lobes, cards, sides, trunk_h, trunk_r, cells, seed=5, size=
     total = sum(vol)
     for (c, rad, parts) in clumps:
         for (pc, pr) in parts:
-            n = max(5, int(round(cards * pr[0] * pr[1] * pr[2] / total)))
+            n = max(4, int(round(cards * pr[0] * pr[1] * pr[2] / total)))
 
             def normal_of(p, c=c, rad=rad, pc=pc, pr=pr):
                 own = norm(((p[0] - pc[0]) / pr[0], (p[1] - pc[1]) / pr[1] + .25, (p[2] - pc[2]) / pr[2]))
@@ -573,13 +577,20 @@ def crown_tree(name, lobes, cards, sides, trunk_h, trunk_r, cells, seed=5, size=
                 whole = norm(((p[0] - cx_all) / span, (p[1] - cy) / ry + .4, (p[2] - cz_all) / span))
                 return norm(add(add(mul(own, .45), mul(clump, .35)), mul(whole, .20)))
 
-            def shade(p, c=c, rad=rad, pc=pc, pr=pr):
+            lobe_h = r.uniform(-1, 1); lobe_v = r.uniform(-1, 1)               # this lobe's own hue (yellower / bluer) and value
+
+            def shade(p, c=c, rad=rad, pc=pc, pr=pr, lobe_h=lobe_h, lobe_v=lobe_v):
                 v = max(-1., min(1., (p[1] - c[1]) / (rad[1] * 1.2)))          # the clump's top (1) to underside (-1)
                 d = math.sqrt(sum(((p[j] - pc[j]) / pr[j]) ** 2 for j in range(3)))
                 under = max(0., min(1., (cy - p[1]) / ry))                     # the lower crown in the upper clumps' shade
-                k = .30 + .42 * (v * .5 + .5) + .18 * min(1, d) - .10 * under
-                h = r.random()
-                return c8((CROWN[0] + (h - .5) * .06, CROWN[1], CROWN[2] + (.5 - h) * .06), k)
+                k = .52 + .26 * (v * .5 + .5) + .12 * min(1, d) - .08 * under + lobe_v * .07
+                h = r.random() - .5 + lobe_h * .9
+                col = (CROWN[0] + h * .085, CROWN[1] - abs(h) * .02, CROWN[2] - h * .10)
+                # canopy occlusion: how deep in the whole crown, in its lobe, and under the clump
+                shell = math.sqrt(((p[0] - cx_all) / span) ** 2 + ((p[1] - cy) / ry) ** 2 + ((p[2] - cz_all) / span) ** 2)
+                sh = max(0., min(1., (shell - .22) / .70)); sh = sh * sh * (3 - 2 * sh)
+                ao = (.16 + .84 * sh) * (.58 + .42 * min(1, d)) * (.70 + .30 * (v * .5 + .5)) * (1 - .30 * under)
+                return c8(col, k, max(.10, min(1., ao * 1.12)))
 
             for _ in range(n):
                 while True:
@@ -599,6 +610,15 @@ def crown_tree(name, lobes, cards, sides, trunk_h, trunk_r, cells, seed=5, size=
                 if crossed:
                     right2 = mul(norm(cross(out, side)), sz * .9)
                     t.card(cen, right2, up, cell[0], cell[1], normal_of, shade)
+            for _ in range(int(round(n * spray))):   # ragged outline: a larger single card standing out of the lobe's shell
+                a = r.uniform(0, math.tau); el = r.uniform(-.35, .85)
+                d = norm((math.cos(a) * math.cos(el), math.sin(el), math.sin(a) * math.cos(el)))
+                p = (pc[0] + d[0] * pr[0] * 1.02, pc[1] + d[1] * pr[1] * 1.0, pc[2] + d[2] * pr[2] * 1.02)
+                out = norm((d[0], d[1] * .7 + .22 - hang, d[2]))
+                side = rot(norm(cross(out, (0, 1, 0) if abs(out[1]) < .95 else (1, 0, 0))), out, r.uniform(-1.2, 1.2))
+                sz = r.uniform(*size) * card_scale * 1.28
+                cell = cells[r.randrange(len(cells))]
+                t.card(add(p, out, sz * .45), mul(side, sz * .95), mul(out, sz), cell[0], cell[1], normal_of, shade)
     return t
 
 
@@ -616,10 +636,15 @@ def spruce(name, tiers, arms, crossed=True, seed=9, height=1.12, reach0=.19, sid
 
     def outward(p): return norm((p[0], .42 + (p[1] - .5 * hs) / hs * .35, p[2]))
 
+    arm_tone = [0.]
+
     def shade(p):
+        # foliage round 2: the value a little flatter (the occlusion in alpha does the depth), each arm its own tone, and
+        # the occlusion: dark at the stem and under the tier above, the tips in the light
         reach = math.hypot(p[0], p[2]); top = p[1] / hs
-        k = .30 + .52 * min(1, reach / .13) + .14 * top
-        return c8((.80, .86, .80), k)
+        k = .50 + .32 * min(1, reach / .13) + .12 * top + arm_tone[0] * .07
+        ao = (.18 + .82 * min(1, reach / .15) ** 1.3) * (.80 + .20 * top)
+        return c8((.80 + arm_tone[0] * .03, .86, .80 - arm_tone[0] * .04), k, max(.1, min(1, ao)))
 
     for k in range(tiers):
         f = k / tiers
@@ -627,6 +652,7 @@ def spruce(name, tiers, arms, crossed=True, seed=9, height=1.12, reach0=.19, sid
         reach = reach0 * (1 - f) ** .9 + .03
         for j in range(arms):
             if k > 1 and r.random() < .15: continue
+            arm_tone[0] = r.uniform(-1, 1)
             a = j * math.tau / arms + k * 1.21 + r.uniform(-.2, .2)
             radial = (math.cos(a), 0, math.sin(a))
             reach_j = reach * r.uniform(.85, 1.12)
@@ -653,18 +679,22 @@ def narrow(lobes, k=.85, kr=.9):
 
 
 SPECIES = []
-BROAD = narrow([((0, .84, .02), (.13, .10, .12)), ((.24, .64, .05), (.11, .09, .10)), ((-.22, .66, -.09), (.11, .09, .10)),
-                ((.04, .58, -.23), (.10, .08, .09)), ((-.07, .52, .21), (.09, .07, .09))])
-SPECIES.append(('Broadleaf', crown_tree('TreeBroadleaf', BROAD, 170, 8, .44, .040, (BL_A, BL_B), size=(.058, .082)),
-                crown_tree('TreeBroadleafLo', BROAD, 56, 5, .44, .040, (BL_A, BL_B), limbs=5, flare=False, card_scale=1.45, size=(.06, .08), dead=0, twigs=0, sub=1)))
+# foliage round 2: more lobes of unequal size (a big leader mass, a heavy low limb reaching out to one side, a small high
+# knot), so the crown's outline is asymmetric and lumpy instead of a ring of equal balls
+BROAD = narrow([((0, .86, .02), (.14, .10, .12)), ((.25, .65, .05), (.12, .09, .10)), ((-.22, .68, -.09), (.10, .09, .10)),
+                ((.04, .58, -.24), (.10, .08, .09)), ((-.08, .53, .22), (.09, .07, .09)), ((.31, .50, -.13), (.08, .06, .07)),
+                ((-.10, 1.0, -.04), (.07, .06, .07))])
+SPECIES.append(('Broadleaf', crown_tree('TreeBroadleaf', BROAD, 132, 8, .44, .040, (BL_A, BL_B), size=(.056, .080), limbs=7, sub=3),
+                crown_tree('TreeBroadleafLo', BROAD, 40, 5, .44, .040, (BL_A, BL_B), limbs=5, flare=False, card_scale=1.45, size=(.06, .08), dead=0, twigs=0, sub=1)))
 SPECIES.append(('Fir', spruce('TreeFir', 17, 8), spruce('TreeFirLo', 9, 6, sides=4, stubs=False)))
 POPLAR = [((0, .44, .02), (.075, .10, .075)), ((.02, .63, -.01), (.085, .12, .085)), ((-.015, .84, .015), (.075, .11, .075)), ((.005, 1.01, 0), (.05, .08, .05))]
 SPECIES.append(('Poplar', crown_tree('TreePoplar', POPLAR, 120, 8, .30, .032, (BL_B,), seed=7, size=(.05, .07), dead=0, sub=1),
                 crown_tree('TreePoplarLo', POPLAR, 44, 5, .30, .032, (BL_B,), seed=7, limbs=4, flare=False, card_scale=1.35, size=(.055, .07), dead=0, twigs=0, sub=1)))
 OAK = narrow([((0, .66, 0), (.17, .09, .16)), ((.32, .53, .07), (.12, .07, .11)), ((-.30, .55, -.06), (.12, .07, .12)),
-              ((.04, .51, .30), (.11, .07, .10)), ((-.07, .53, -.29), (.11, .07, .10))], .86, .92)
-SPECIES.append(('Oak', crown_tree('TreeOak', OAK, 190, 8, .40, .058, (OAKC, OAKC, BL_A), seed=11, size=(.064, .09), dead=2),
-                crown_tree('TreeOakLo', OAK, 64, 5, .40, .058, (OAKC,), seed=11, limbs=5, flare=False, card_scale=1.4, size=(.07, .09), dead=0, twigs=0, sub=1)))
+              ((.04, .51, .30), (.11, .07, .10)), ((-.07, .53, -.29), (.11, .07, .10)), ((.20, .74, -.16), (.09, .06, .08)),
+              ((-.36, .44, .17), (.08, .05, .08))], .86, .92)
+SPECIES.append(('Oak', crown_tree('TreeOak', OAK, 140, 8, .40, .058, (OAKC, OAKC, BL_A), seed=11, size=(.062, .088), dead=2, limbs=7, sub=3),
+                crown_tree('TreeOakLo', OAK, 44, 5, .40, .058, (OAKC,), seed=11, limbs=5, flare=False, card_scale=1.4, size=(.07, .09), dead=0, twigs=0, sub=1)))
 BIRCHL = [((0, .70, 0), (.10, .12, .10)), ((.13, .55, .05), (.08, .09, .08)), ((-.11, .58, -.06), (.08, .10, .08)), ((.02, .87, .01), (.06, .07, .06))]
 def birch_marks(k): return .55 if k in (1, 3) else 1.0
 SPECIES.append(('Birch', crown_tree('TreeBirch', BIRCHL, 110, 7, .64, .024, (BIRCHC,), seed=13, size=(.05, .07), bark=BIRCH, marks=birch_marks, hang=.55, dead=1),
@@ -697,14 +727,21 @@ def shrub(name, lobes, per_lobe, stems, cells, size=(.13, .18), seed=3, snow=Non
             lob = norm(((p[0] - c[0]) / rad[0], (p[1] - c[1]) / rad[1] + .25, (p[2] - c[2]) / rad[2]))
             return norm(add(lob, mound_out(p), 1.2))
 
-        def shade(p, c=c, rad=rad):
+        lobe_h, lobe_v = r.uniform(-1, 1), r.uniform(-1, 1)   # foliage round 2: each lobe its own hue and value
+
+        def shade(p, c=c, rad=rad, lobe_h=lobe_h, lobe_v=lobe_v):
             d_lobe = math.sqrt(sum(((p[j] - c[j]) / rad[j]) ** 2 for j in range(3)))
             ground = max(0, min(1, p[1] / (top * .55)))                 # darker toward the soil
-            k = (.36 + .26 * min(1, d_lobe) + .26 * max(-1, min(1, p[1] / top - .2))) * (.62 + .38 * ground)
-            h = r.random(); base = (SGREEN[0] + (h - .5) * .05, SGREEN[1], SGREEN[2] + (.5 - h) * .05) if snow is None else SDARK
-            if snow is None: return c8(base, k)
+            k = (.52 + .18 * min(1, d_lobe) + .20 * max(-1, min(1, p[1] / top - .2)) + lobe_v * .06) * (.80 + .20 * ground)
+            # occlusion (vertex alpha): the mound's heart and its foot dark, the outer top in the light
+            mo = math.sqrt((p[0] / rx) ** 2 + ((p[1] - cy) / max(.01, top - cy)) ** 2 + (p[2] / rx) ** 2)
+            ao = (.22 + .78 * min(1, d_lobe)) * (.40 + .60 * ground) * (.55 + .45 * min(1, mo))
+            ao = max(.1, min(1, ao * 1.15))
+            h = r.random() - .5 + lobe_h * .8
+            base = (SGREEN[0] + h * .08, SGREEN[1], SGREEN[2] - h * .09) if snow is None else SDARK
+            if snow is None: return c8(base, k, ao)
             f = max(0, min(1, (p[1] / top - .55) / .3)) * max(0, min(1, d_lobe * 1.3))
-            return c8(tuple(a + (b - a) * f for a, b in zip(base, snow)), k + (1 - k) * f * .8)
+            return c8(tuple(a + (b - a) * f for a, b in zip(base, snow)), k + (1 - k) * f * .8, ao + (1 - ao) * f)
         for _ in range(per_lobe):
             while True:
                 d = (r.uniform(-1, 1), r.uniform(-.7, 1), r.uniform(-1, 1))
@@ -735,7 +772,7 @@ def shrub(name, lobes, per_lobe, stems, cells, size=(.13, .18), seed=3, snow=Non
         upv = norm(add((0, 1, 0), outdir, lean)); upv = mul(upv, hgt * .5)
         right = mul(norm(cross((0, 1, 0), outdir)), hgt * (.55 if fern_card else .75))
         cen = add(base, upv)
-        col = lambda p, hb=base[1]: c8(SGREEN if snow is None else SDRY, .40 + .55 * max(0, min(1, (p[1] - hb) / max(.01, hgt))))
+        col = lambda p, hb=base[1]: c8(SGREEN if snow is None else SDRY, .55 + .40 * max(0, min(1, (p[1] - hb) / max(.01, hgt))), .35 + .65 * max(0, min(1, (p[1] - hb) / max(.01, hgt))))
         nrm = norm(add((0, 1, 0), outdir, .5))
         cell = FERNC if fern_card else SKIRT
         m.card(cen, right, upv, cell[0], cell[1], None, col, normal=nrm)
@@ -752,14 +789,53 @@ def shrub_far(name, width, height, cell, col, top_col=None):
     return m
 
 
-BUSH = [((0, .26, 0), (.28, .21, .27)), ((.25, .18, .10), (.21, .16, .19)), ((-.23, .19, .12), (.21, .17, .18)),
-        ((.05, .17, -.26), (.22, .15, .18)), ((-.10, .34, -.04), (.17, .13, .16)), ((.16, .12, -.16), (.16, .11, .15))]
+# foliage round 2: an uneven bush (a taller back mass, a low lobe sprawling out at the front, a knot standing up), not a dome
+def fern_clump(name, fronds, seed, herbs=3, lo=False):
+    """foliage round 2: forest-floor undergrowth for wood edges and glades (ShrubFern, its own batch): a fern crown of
+    fronds arching out from one root, low bramble and herb leaves at its foot, a few grass blades. About .25 tall in model
+    units (well under a man at the game's scale: it never hides infantry). Vertex alpha: occlusion, dark at the crown."""
+    r = random.Random(seed)
+    m = Mesh(name)
+    FERN = (.80, .96, .62)
+    for k in range(fronds):
+        a = k / fronds * math.tau + r.uniform(-.35, .35)
+        outd = (math.cos(a), 0, math.sin(a))
+        ln = r.uniform(.20, .30) * (1.0 if k % 3 else 1.18)
+        tilt = r.uniform(.70, 1.05)                                   # from the vertical: the fronds arch outward
+        up = norm(add(mul((0, 1, 0), math.cos(tilt)), outd, math.sin(tilt)))
+        side = norm(cross(up, (0, 1, 0))) if abs(up[1]) < .98 else (1, 0, 0)
+        side = rot(side, up, r.uniform(-.5, .5))                      # the frond's face turned toward the sky a little
+        half = mul(up, ln * .5); right = mul(side, ln * .30)
+        cen = add((outd[0] * .012, -.008, outd[2] * .012), half)
+        col = lambda p: c8((FERN[0] + r.uniform(-.04, .04), FERN[1], FERN[2]), .62 + .30 * max(0, min(1, p[1] / .2)),
+                           .30 + .70 * max(0, min(1, math.hypot(p[0], p[2]) / .22)))
+        nrm = norm(add((0, 1, 0), outd, .6))
+        m.card(cen, right, half, FERNC[0], FERNC[1], None, col, normal=nrm)
+    for k in range(herbs):   # bramble and herb leaves: low clusters, almost flat, at the foot
+        a = r.uniform(0, math.tau); rr = r.uniform(.05, .14)
+        p = (math.cos(a) * rr, .03, math.sin(a) * rr)
+        sz = r.uniform(.07, .10)
+        upv = norm((math.cos(a) * .8, .6, math.sin(a) * .8)); upv = mul(upv, sz)
+        right = mul(norm(cross((0, 1, 0), (math.cos(a), 0, math.sin(a)))), sz)
+        cell = BL_A if k % 2 else OAKC
+        m.card(p, right, upv, cell[0], cell[1], None, lambda q: c8((.74, .86, .62), .70, .45 + .4 * max(0, min(1, q[1] / .08))), normal=norm((math.cos(a) * .4, 1, math.sin(a) * .4)))
+    for k in range(0 if lo else 2):   # a few grass blades through it
+        a = r.uniform(0, math.tau)
+        base = (math.cos(a) * .10, -.01, math.sin(a) * .10)
+        upv = (0, .10, 0); right = mul(norm(cross((0, 1, 0), (math.cos(a), 0, math.sin(a)))), .09)
+        m.card(add(base, upv), right, upv, SKIRT[0], SKIRT[1], None, lambda q, b=base: c8(SGREEN, .55 + .40 * max(0, min(1, (q[1] - b[1]) / .2)), .4 + .6 * max(0, min(1, (q[1] - b[1]) / .2))), normal=(0, 1, 0))
+    return m
+
+
+BUSH = [((0, .26, 0), (.28, .21, .27)), ((.27, .17, .10), (.21, .15, .19)), ((-.25, .20, .12), (.20, .18, .18)),
+        ((.05, .16, -.28), (.22, .14, .18)), ((-.12, .38, -.06), (.16, .14, .15)), ((.18, .10, -.19), (.17, .10, .15)),
+        ((.08, .44, .10), (.10, .10, .10)), ((-.33, .09, -.14), (.14, .08, .13))]
 SCRUB = [((0, .18, 0), (.24, .14, .24)), ((.27, .13, .12), (.17, .11, .16)), ((-.26, .12, -.08), (.18, .11, .17)),
          ((.06, .14, -.27), (.16, .10, .15))]
 MOUND = [((0, .24, 0), (.30, .20, .28)), ((.25, .16, .12), (.19, .15, .19)), ((-.24, .17, .08), (.20, .15, .18)),
          ((.02, .15, -.26), (.20, .14, .18))]
 SHRUBS = [
-    shrub('Shrub', BUSH, 6, 5, (BL_A, BL_B, BL_A, OAKC), seed=3, skirt=12),
+    shrub('Shrub', BUSH, 6, 7, (BL_A, BL_B, BL_A, OAKC), seed=3, skirt=12, twigs=1),
     shrub('ShrubLo', BUSH, 3, 0, (BL_A, BL_B), crossed=False, size=(.17, .23), seed=3, skirt=6),
     shrub_far('Shrub_lod2', .95, .52, BL_A, SGREEN),
     shrub('ShrubDry', SCRUB, 6, 5, (SPRIG,), size=(.07, .10), seed=5, twigs=1, skirt=8),
@@ -768,27 +844,34 @@ SHRUBS = [
     shrub('ShrubSnow', MOUND, 6, 3, (BL_A, OAKC), seed=7, snow=SNOW, skirt=6),
     shrub('ShrubSnowLo', MOUND, 3, 0, (BL_A,), crossed=False, size=(.17, .23), seed=7, snow=SNOW, skirt=3),
     shrub_far('ShrubSnow_lod2', .95, .45, BL_A, SDARK, top_col=SNOW),
+    fern_clump('ShrubFern', 9, 21),
+    fern_clump('ShrubFernLo', 5, 21, herbs=1, lo=True),
+    shrub_far('ShrubFern_lod2', .55, .22, FERNC, (.66, .80, .52)),
 ]
 
 
 # ------------------------------------------------------------------ grass patch
-def grass_patch(name, tufts, radius, seed, flowers_every=3, lo=False):
+def grass_patch(name, tufts, radius, seed, flowers_every=3, lo=False, lawn=0):
     """One grass instance: a patch of `tufts` tufts scattered over `radius` (two crossed tuft cards each, rooted a little
     below the ground; every few tufts a flower spray beside it). uv.x = 2 * card id + u (the shader picks each card's
     atlas cell per instance); normal = (root x, height, root z) for the distance shrink; vertex value: dark at the
     root, full at the tip (it sits in its own shade); vertex alpha: the card's own random (cell and keep choices)."""
+    # foliage round 2 (lawn read): plus `lawn` short, wide, two-card tufts between the tall ones, so at close and low zoom
+    # the patch reads as a continuous sward over the ground rather than separate tufts on bare soil
     r = random.Random(seed)
     m = Mesh(name)
     card_id = 0
-    for k in range(tufts):
+    total = tufts + lawn
+    for k in range(total):
+        short = k >= tufts
         a = k * 2.39996 + r.uniform(-.3, .3)
-        rr = radius * math.sqrt((k + .5) / tufts) * r.uniform(.85, 1.1)
+        rr = radius * math.sqrt((k + .5) / total) * r.uniform(.85, 1.1)
         root = (math.cos(a) * rr, -.0015, math.sin(a) * rr)
-        hgt = r.uniform(.012, .022)
-        wid = hgt * r.uniform(1.25, 1.7)
+        hgt = r.uniform(.006, .0105) if short else r.uniform(.012, .022)
+        wid = hgt * (r.uniform(2.0, 2.6) if short else r.uniform(1.25, 1.7))
         yaw = r.uniform(0, math.pi)
-        kinds = [TUFT, TUFT] if lo else [TUFT, TUFT, TUFT]
-        if not lo and flowers_every and k % flowers_every == 1: kinds.append(FLOWER)
+        kinds = [TUFT, TUFT] if lo or short else [TUFT, TUFT, TUFT]
+        if not lo and not short and flowers_every and k % flowers_every == 1: kinds.append(FLOWER)
         for j, kind in enumerate(kinds):
             ya = yaw + j * math.pi / (2 if lo else 3) + (r.uniform(-.4, .4) if kind == FLOWER else 0)
             off = (0, 0, 0) if kind != FLOWER else (math.cos(ya + 1.2) * wid * .25, 0, math.sin(ya + 1.2) * wid * .25)
@@ -811,10 +894,10 @@ def grass_patch(name, tufts, radius, seed, flowers_every=3, lo=False):
     return m
 
 
-GRASS = [grass_patch('GrassPatch', 11, .13, 17), grass_patch('GrassPatchLo', 7, .13, 17, lo=True)]
+GRASS = [grass_patch('GrassPatch', 12, .15, 17, lawn=16), grass_patch('GrassPatchLo', 8, .15, 17, lo=True, lawn=7)]
 
 # ------------------------------------------------------------------ impostors (bottom left of the atlas)
-SIDE_H, TOP_S, PAD = 400, 256, 8
+SIDE_H, TOP_S, PAD = 376, 256, 8
 cells = {}
 x = PAD
 for key, hi, _ in SPECIES:
@@ -872,7 +955,7 @@ def blender_object(t, mat):
 def render_impostors():
     """Each species' LOD0 from the side and from above (unlit: vertex colour x atlas, alpha-clipped at .35) into its cells."""
     import bpy
-    tmpdir = os.path.join(TEX, '_impostor_tmp2'); os.makedirs(tmpdir, exist_ok=True)
+    import tempfile; tmpdir = tempfile.mkdtemp(prefix='se_impostor_')  # outside the Unity project
     atlas_path = os.path.join(tmpdir, 'atlas_leaves.png')
     save_png(A, atlas_path, 'FoliageAtlas2Leaves')
     atlas = bpy.data.images.load(atlas_path)
