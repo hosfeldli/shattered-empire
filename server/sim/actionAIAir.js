@@ -14,7 +14,7 @@
 // mission (one pass, then home) for attacks, and the patrol radius is ignored. It detects them at load time, so the
 // merge needs no switch-over.
 import * as airApi from './actionAir.js';
-import { ACTION_UNITS } from './actionDefinitions.js';
+import { ACTION_BUILDINGS, ACTION_UNITS } from './actionDefinitions.js';
 import { distance } from './actionNavigation.js';
 import { weaponVs } from './weapons.js';
 import { enemyGrid, knownDefences } from './actionAIOps.js';
@@ -29,17 +29,29 @@ export const AIR_WING = {
   hunt: 13,           // armour hunted within this of the front or the aircraft
   covered: 4.5,       // a target within this of an observed air-defence vehicle is covered
   swarm: 3,           // one-way drones launch together once this many are ready
-  drones: .12,        // 2026-12-19: the lab's one-way drones are held to this share of the army's value (not the air share)
+  // 2026-12-19: the lab's one-way drones are held to this share of the army's value (not the air share). fb/aiair: .12 ->
+  // .025 with the price of a drone now its share of the flight's (value below): the same drone budget as before
+  drones: .025,
   scout: 40,          // s between recon re-tasks
   standoff: 7,        // behaviour pass (2026-12-19): a recon drone watches a base from this far out (sight 10.5), short of its guns
   recon: 180,         // s before a lost recon drone is replaced (71 % of them were shot down, each replaced at once)
   low: .32,           // hp share that sends an aircraft home
+  short: .8,          // fb/aiair: under this share of its budget the wing's next airframe is saved for (wingShort)
 };
+
+/** Probe hook (tools/ai-air-probe.mjs; off in play): why airPick / the airfield bought nothing, counted by reason. */
+export const AIR_DIAG = { on: false, counts: {} };
+const why = (r) => { if (AIR_DIAG.on) AIR_DIAG.counts[r] = (AIR_DIAG.counts[r] || 0) + 1; return null; };
 
 const LANE = Array.isArray(airApi.AIR_MISSIONS) && airApi.AIR_MISSIONS.includes('attack');
 const RUNS = airApi.AIR_RUNS || null;
 const DRONES = new Set(['oneway_drone']);   // (2026-12-19: the strike swarm is gone)
-const value = (t) => (ACTION_UNITS[t].cost.materials || 0) + (ACTION_UNITS[t].cost.energy || 0);
+// fb/aiair (2026-12-23): a unit's price is its share of the item's (a one-way drone is one of a flight of five for one price);
+// counted at the whole flight's price, each drone weighed five times what it cost, and the lab's drones filled the air share
+const value = (t) => ((ACTION_UNITS[t].cost.materials || 0) + (ACTION_UNITS[t].cost.energy || 0)) / (ACTION_UNITS[t].batch || 1);
+// fb/aiair: the airfield's share counts the airfield's airframes only; the lab's drones have their own budget (AIR_WING.drones)
+const AIRFRAMES = new Set(ACTION_BUILDINGS.airfield.trains.filter((t) => ACTION_UNITS[t]?.air));
+const airframe = (t) => AIRFRAMES.has(t);
 const isArmour = (v) => ['tracked', 'wheeled'].includes(ACTION_UNITS[v.type]?.move) && ACTION_UNITS[v.type].atk >= 10 && !ACTION_UNITS[v.type].air;
 
 /** The adapter: one air order for a group of the AI's aircraft. kind: patrol | attack | strike | scout | return. */
@@ -66,14 +78,14 @@ export function send(game, civ, units, kind, { point = null, radius = AIR_WING.f
 export function airPick(own, count, highest, facility = 'airfield', enemyAA = 0, reconOk = true, mult = null, lean = 1) {
   const tier = Math.min(3, highest);
   let share = (AIR_WING.share[tier] || 0) * lean;
-  if (!share) return null;
+  if (!share) return facility === 'airfield' ? why('tier') : null;
   if (enemyAA >= 4) share *= .6;
   let total = 0, air = 0, frames = 0;
   for (const u of own) {
     const d = ACTION_UNITS[u.type];
     if (!d) continue;
     total += value(u.type);
-    if (d.air) { air += value(u.type); frames++; }
+    if (airframe(u.type)) { air += value(u.type); frames++; }
   }
   // 2026-12-19: the lab (one-way drones, one recon drone) has its own budget: with the strike swarm gone and the fighter
   // jet in the wing, the airframes filled the air share and the lab idled
@@ -85,11 +97,27 @@ export function airPick(own, count, highest, facility = 'airfield', enemyAA = 0,
     if (drones >= 8 || drones * value('oneway_drone') >= total * AIR_WING.drones * (enemyAA >= 4 ? .6 : 1)) return null;
     return 'oneway_drone';
   }
-  if (air >= total * share && !(frames < AIR_WING.min && own.length >= 10)) return null;
+  if (air >= total * share && !(frames < AIR_WING.min && own.length >= 10))
+    return facility === 'airfield' ? why(enemyAA >= 4 && air < total * share / .6 ? 'share:aa' : lean < 1 && air < total * share / lean ? 'share:lean' : 'share') : null;
   if (facility !== 'airfield') return null;
   const mix = Object.entries(AIR_WING.mix).filter(([t]) => ACTION_UNITS[t].tier <= highest).map(([t, x]) => [t, x * (mult?.[t] ?? 1)]);
   const size = mix.reduce((n, [t]) => n + count(t), 0) + 1, w = mix.reduce((n, [, x]) => n + x, 0);
   return mix.map(([t, x]) => ({ t, gap: x / w * size - count(t) })).sort((a, b) => b.gap - a.gap)[0].t;
+}
+
+/**
+ * fb/aiair (2026-12-23): the wing is well short of its share (under AIR_WING.short of it) in an army of ten or more, so
+ * the other facilities leave the next airframe's price in the stock (actionAI.buildArmy). Without it the vehicle works
+ * and barracks spent each plan's stock first and the airfield, its pick unaffordable, bought nothing in 85 % of its
+ * free plans (tools/ai-air-probe.mjs).
+ */
+export function wingShort(own, highest, enemyAA = 0, lean = 1) {
+  let share = (AIR_WING.share[Math.min(3, highest)] || 0) * lean;
+  if (!share || own.length < 10) return false;
+  if (enemyAA >= 4) share *= .6;
+  let total = 0, air = 0;
+  for (const u of own) { const d = ACTION_UNITS[u.type]; if (!d) continue; total += value(u.type); if (airframe(u.type)) air += value(u.type); }
+  return air < total * share * AIR_WING.short;
 }
 
 /** Where the wing works: the AI's base under attack, else its objective, else forward of home toward the enemy. */

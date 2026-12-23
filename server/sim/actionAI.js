@@ -20,7 +20,7 @@ import { mireMoveReact } from './actionAIMireMoves.js';   // miremoves (2026-12-
 import { aiTactics, battleForce } from './actionAITactics.js';   // round 3 (2026-12-13): flanks, support for pinned squads, pull-backs
 import { ADAPT, adaptStep, opening as adaptiveOpening, powers, probeIds, pushAllowed, pushSize, runProbe, styleOf } from './actionAIAdaptive.js';   // R9/R20/R10 (2026-12-18)
 import { digConsolidation } from './actionAIWorks.js';
-import { AIR_WING, airPick, airWing } from './actionAIAir.js';   // R55 (2026-12-18): the air arm's budget and doctrine
+import { AIR_DIAG, AIR_WING, airPick, airWing, wingShort } from './actionAIAir.js';   // R55 (2026-12-18): the air arm's budget and doctrine
 import { wantFighter } from './actionAIFighters.js';
 import { COMP, ROLES, airThreat, airTilt, announce, answers, pictureCounts, updatePicture, weights } from './actionAIComposition.js';   // aicomp (2026-12-21): the answer to the enemy's army mix
 import { huntFirst, presumeBases, teamBias } from './actionAIWaves.js';   // 2026-12-19: late-game team offensives
@@ -190,7 +190,10 @@ function buildArmy(game, civ, bases, own, observed, p) {
     const main = s === bases[0];
     // a second Materials Processor early: materials, not energy, limit how many troops an AI can field
     // W2: enemy air seen in the last couple of minutes (p.enemyAir) brings the Heavy Weapons Works (AA vehicles) forward
-    let build = main ? ['depot', 'barracks', 'power_plant', 'motor_works', 'depot', ...(gunsFirst ? ['heavy_weapons', 'airfield'] : ['airfield', 'heavy_weapons']), 'advanced_lab'] :
+    // fb/aiair (2026-12-23, user: "The AI also has an aversion to using air vehicles"): the main base's airfield takes the
+    // fifth slot, the last a Tier II base has (ai-air-probe: behind the second processor it waited for Tier III, minute 20
+    // at the median, and a fifth of the AIs never built one); against enemy air the Heavy Weapons Works still comes first
+    let build = main ? ['depot', 'barracks', 'power_plant', 'motor_works', ...(gunsFirst ? ['depot', 'heavy_weapons', 'airfield'] : ['airfield', 'depot', 'heavy_weapons']), 'advanced_lab'] :
       s.kind === 'research' ? ['power_plant', 'advanced_lab', 'depot', 'missile_silo', 'airfield'] :
       // W2: the second base puts up the airfield (or, against enemy air, the AA-producing Heavy Weapons Facility) fourth,
       // so the AI fields an air arm at all (Wave 1: airfields only appeared at the seventh slot of a tier-3 base)
@@ -349,13 +352,19 @@ function buildArmy(game, civ, bases, own, observed, p) {
   const light = (b) => b.type === 'barracks' || b.type === 'town' || b.type === 'fort';
   // R55 verify (2026-12-19: 1 bomber in 20 4v4s): when the wing's next airframe is a bomber, the airfield buys first.
   // Last in line, it found the stock spent on cheaper units every plan and idled (no helicopters either) waiting for it.
-  const first = (b) => b.type === 'airfield' && airNext.airfield === 'bomber';
+  // fb/aiair: so does the airfield whenever the wing is short of its share (airPick names an airframe only then): last in
+  // line it found the stock spent by the vehicle works first, and 85 % of its free plans bought nothing (ai-air-probe)
+  const first = (b) => b.type === 'airfield' && !!airNext.airfield;
+  // fb/aiair: and while the wing is well short of its share the other facilities leave its next airframe's price in the
+  // stock (not while the army is badly short, nor for urgent answers), so the airfield is not starved plan after plan
+  let airSave = null;
   const facilities = [...bases.flatMap((s) => facilitiesAt(game, s)), ...hqs, ...forts].filter((b) => b.done && ACTION_BUILDINGS[b.type].trains && queuedCount(b) < queueCap)
     .sort((a, b) => Number(first(b)) - Number(first(a)) || Number(light(a)) - Number(light(b)) || a.id - b.id);
   // shorestuck (2026-12-21): the rally lies on the ground route to the objective (routeStaging), not on the straight line
   // (on an archipelago that line crosses the sea, and new units gathered on whatever shore was nearest it)
   const operation = game.siteById.get(p.target), staging = operation && bases[0] ? routeStaging(game, p, bases[0], operation,
     p.state === 'Attacking' || p.state === 'Final Assault' ? .38 : .10) : null;
+  if (airNext.airfield && !pressed && !hordeCoop && !p.script && facilities.some((b) => b.type === 'airfield') && wingShort(own, highest, enemyAA, airLean)) airSave = ACTION_UNITS[airNext.airfield].cost;
   for (const b of facilities) {
     if (staging) b.rally = staging;
     const s = game.siteById.get(b.site);
@@ -367,12 +376,14 @@ function buildArmy(game, civ, bases, own, observed, p) {
       // balance pass 2026-11-18: the strategic bank holds energy only against units that cost energy, so troops that
       // need none keep coming while the missile's energy is saved (energy is what an AI runs short of)
       const energyOk = nukeReserve && !d.cost.energy || stock.energy - (d.cost.energy || 0) >= energyReserve;
+      if (airSave && b.type !== 'airfield' && b.type !== 'advanced_lab' && !urgent.has(key) && (stock.materials - d.cost.materials < minimum + airSave.materials || (d.cost.energy || 0) && stock.energy - d.cost.energy < (airSave.energy || 0))) return false;
       if (slack && (stock.materials - d.cost.materials < minimum + slack.materials || (d.cost.energy || 0) && stock.energy - d.cost.energy < slack.energy)) return false;
       return stock.materials - d.cost.materials >= minimum && energyOk && canPay({ res: stock }, d.cost);
     };
     // 2026-12-19: a wanted fighter jet waits while the wing's next airframe is a bomber (it would take the airfield's slot)
     let type = preferred.find((key) => !(key === 'jet_fighter' && airNext.airfield === 'bomber') && affordable(key));
     if (!type && airNext[b.type] && affordable(airNext[b.type])) type = airNext[b.type];
+    if (AIR_DIAG.on && b.type === 'airfield') { const k = type ? (type === airNext.airfield ? 'air:' : 'pref:') + type : airNext.airfield ? 'poor:' + airNext.airfield : 'idle'; AIR_DIAG.counts[k] = (AIR_DIAG.counts[k] || 0) + 1; }   // probe hook
     // the most under-represented role this facility can train; a facility whose roles are all at or over their
     // share waits (saving materials for the vehicle works), except barracks while no vehicle facility exists yet
     if (!type) {
@@ -393,7 +404,8 @@ function buildArmy(game, civ, bases, own, observed, p) {
       stock.materials -= ACTION_UNITS[type].cost.materials || 0; stock.energy -= ACTION_UNITS[type].cost.energy || 0;
       if (type === 'scout_buggy') p.scoutBuiltAt = game.time;
       if (type === 'technical') p.technicalAt = game.time;
-      if (type === 'recon_drone') p.reconAt = game.time;   // behaviour pass: a lost recon drone is replaced after AIR_WING.recon s
+      if (type === 'recon_drone') p.reconAt = game.time;
+      if (b.type === 'airfield') airSave = null;   // fb/aiair: the airframe is bought   // behaviour pass: a lost recon drone is replaced after AIR_WING.recon s
     }
   }
   // (no upgrades to research: the troop upgrades went 2026-11-19, the Armory and its command upgrades 2026-11-20)
