@@ -39,7 +39,7 @@ server.stdout.resume(); server.stderr.resume();
 const stop = () => { try { server.kill(); } catch { /* gone */ } };
 process.on('exit', stop);
 await new Promise((res, rej) => { server.on('message', (m) => m?.t === 'listening' && res()); server.on('exit', (c) => rej(new Error('server exited ' + c))); setTimeout(res, 15000); });
-const biomes = arg('scenario', '') === 'ref' ? arg('biomes', 'temperate,autumn,boreal').split(',').filter(Boolean) : [null];
+const biomes = arg('scenario', '') === 'ref' || arg('scenario', '') === 'roads' ? arg('biomes', 'temperate,autumn,boreal').split(',').filter(Boolean) : [null];
 let ok = true;
 for (const biome of biomes) {
   rmSync(join(out, 'fb_done.txt'), { force: true });
@@ -65,6 +65,9 @@ for (const biome of biomes) {
   if (arg('scenario', '') === 'ruins') args.push('-battle', 'fbruins');
   // --scenario=art (artaudit, 2026-12-23): every ring facility, field structure, infantry type and aircraft, settlements, point sites, a bridge (group 'art', about 4 minutes)
   if (arg('scenario', '') === 'art') args.push('-battle', 'fbart');
+  // --scenario=roads (artaudit, 2026-12-23): the 'fbroads' staging (paved roads to the nearest cities, a dirt lane, a river
+  // crossing) and the roads group alone; per --biomes like ref. Before frames of the road fixes: --perf-off=roadfix
+  if (arg('scenario', '') === 'roads') args.push('-battle', 'fbroads', '-fb-only', 'roads');
   // --scenario=ridge (fb/cleanup, 2026-12-22): a Warthog, a helicopter and a bomber patrolling across the high ground by your base
   // ('fbridge'); group 'ridge' (about 1 minute). Before shots of the slow terrain following: --perf-off=airterrain
   if (arg('scenario', '') === 'ridge') args.push('-battle', 'fbridge');
@@ -74,7 +77,7 @@ for (const biome of biomes) {
   // --perf-off=counters,matchreport
   if (arg('scenario', '') === 'report') args.push('-battle', 'fbreport');
   if (arg('scenario', '') === 'reportblight') args.push('-battle', 'fbreport', '-objective', 'horde');
-  if (biome) args.push('-battle', 'fbref', '-biome', biome);
+  if (biome) args.push(...(arg('scenario', '') === 'roads' ? [] : ['-battle', 'fbref']), '-biome', biome);
   // --perf-off=a,b: feature switches (PerfFlags.ParseOff), e.g. mirepile for the Mire's piling off (a before shot)
   if (arg('perf-off', '')) args.push('-perf-off', arg('perf-off', ''));
   // --tod=dawn|day|dusk|night (lighting, 2026-12-22): the match's time of day (Atmosphere presets); the ref and wildfire

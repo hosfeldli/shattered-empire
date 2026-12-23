@@ -19,6 +19,7 @@ import { constructDefense } from './actionBases.js';
 import { movesForce, movesState } from './mireMoves.js';
 import { offerRewards } from './hordeRewards.js';
 import { forceMapEvent, MEV_KIND } from './mapEvents.js';   // mapevents lane: 'fbmev' staging
+import { connect } from './actionMap.js';   // artaudit: 'fbroads' staging
 
 export function stageFeedback(game) {
   const me = game.civs[0], foe = game.civs[1];
@@ -824,6 +825,51 @@ export function stageArt(game) {
         air: air.map((u) => u.id), airTypes, cities, points },
     } },
   };
+}
+
+// ------------------------------------------------------------------ 'fbroads' (artaudit, 2026-12-23)
+// A country road network for the road and bridge captures (a fresh sandbox has almost no roads outside the base
+// compounds: claim roads come later in a match). Paved roads from your headquarters to the three nearest neutral
+// cities (the road planner's own routes, bridges where they cross a river), a dirt lane to the nearest point site, and
+// a paved road over the nearest river crossing 4-30 units from home when none of those crossed one. A tank and a rifle
+// squad of yours stand by the headquarters for scale. The client frames it (GameBootstrap.FeedbackShots.cs, group 'roads').
+export function stageCountryRoads(game) {
+  const me = game.civs[0];
+  game.units.clear(); game.movers.clear(); game.projectiles.clear();
+  const home = game.sites.find((s) => s.owner === me.id && s.hq) || game.sites.find((s) => s.slots);
+  if (!home) return { error: 'No base to stage on.' };
+  const w = game.world, routes = [];
+  const lay = (to, kind) => { const r = connect(game, home.tile, to, kind); if (r.length > 1) routes.push({ to, kind, len: r.length, wet: r.some((t) => w.river[t]) }); };
+  const cities = game.sites.filter((s) => s.slots && s !== home && !isWater(w.terr[s.tile])).sort((p, q) => distance(p, home) - distance(q, home) || p.id - q.id);
+  for (const s of cities.slice(0, 3)) lay(s.tile, 2);
+  const point = game.sites.filter((s) => !s.slots && !isWater(w.terr[s.tile])).sort((p, q) => distance(p, home) - distance(q, home) || p.id - q.id)[0];
+  if (point) lay(point.tile, 1);
+  if (!routes.some((r) => r.wet)) {
+    // the nearest river hex with dry banks: a road from home to the far bank
+    let far = -1, best = Infinity;
+    for (let t = 0; t < N; t++) {
+      if (!w.river[t] || w.lake?.[t] || isWater(w.terr[t])) continue;
+      const d = distance(centerOf(t), home);
+      if (d < 4 || d > 30 || d >= best) continue;
+      const c = centerOf(t), hx = dxBetween(c.x, home.x), hz = home.z - c.z, hl = Math.hypot(hx, hz) || 1;
+      let o = -1, od = -Infinity;
+      for (let k = 0; k < 6; k++) {
+        const n = NB[t * 6 + k]; if (n < 0 || w.river[n] || isWater(w.terr[n]) || w.terr[n] >= T.MOUNTAIN) continue;
+        const p = centerOf(n), away = -(dxBetween(c.x, p.x) * hx + (p.z - c.z) * hz) / hl;
+        if (away > od) { od = away; o = n; }
+      }
+      if (o >= 0 && od > .5) { best = d; far = o; }
+    }
+    if (far >= 0) lay(far, 2);
+  }
+  const units = [];
+  for (const [type, k] of [['tank', 0], ['rifle_squad', 1]]) {
+    const p = { x: wrapX(home.x + 3.2 + k * .6), z: home.z + .4 };
+    const u = game.spawn(me, type, p, .05) || game.spawn(me, type, p, .4) || game.spawn(me, type, p, 1);
+    if (u) { u.mode = 'guard'; u.stance = 'holdFire'; units.push(u); }
+  }
+  game.refreshVisibility();
+  return { reply: { t: 'ack', scenario: { name: 'fbroads', arena: home.tile, A: units.map((u) => u.id), B: [], fb: { home: { id: home.id, x: home.x, z: home.z }, routes } } } };
 }
 
 // ------------------------------------------------------------------ 'fbmev' / 'fbmevoff' (mapevents lane, 2026-12-22)
