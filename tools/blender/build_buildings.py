@@ -45,7 +45,7 @@ PAL.update({
     'sidingd': ((.42, .45, .44), SHEET), 'tarmac': ((.34, .35, .34), ASPHALT),
     # base-art 2026-12-13: grimy, dark glass (bright sky-blue panes read toy-like from above)
     'window': ((.20, .23, .24), GLASS), 'glassb': ((.26, .30, .31), GLASS),
-    'sandbag': ((.64, .58, .45), FABRIC), 'sandbag2': ((.58, .53, .41), FABRIC), 'gabion': ((.56, .52, .42), FABRIC),
+    'sandbag': ((.64, .58, .45), FABRIC), 'sandbag2': ((.58, .53, .41), FABRIC), 'sandbag3': ((.55, .52, .43), FABRIC), 'sandbag_mud': ((.43, .37, .28), FABRIC), 'gabion': ((.56, .52, .42), FABRIC),
     'olive2': ((.40, .44, .32), PLAIN), 'olive': ((.47, .51, .38), ARMOR), 'hazard': ((.64, .54, .30), PLAIN),
     'rust': ((.55, .37, .26), SHEET), 'crate': ((.50, .38, .24), PLAIN), 'earth': ((.50, .43, .32), SOIL),
     'timber': ((.52, .40, .27), PLAIN), 'gun': ((.30, .31, .30), ARMOR), 'slit': ((.08, .08, .08), PLAIN),
@@ -153,12 +153,9 @@ def lattice_mast(a, x, y, z0, h, w=.05):
     a.beam((x, y, z0 + h), (x, y, z0 + h + .12), .0025, 'dark')
 
 def sandbags(a, x, y, length, along_x=True, rows=3):
-    for r in range(rows):
-        n = int(length / .05)
-        for k in range(n):
-            off = -length / 2 + (k + .5 + (r % 2) * .5) * length / n
-            px, py = (x + off, y) if along_x else (x, y + off)
-            a.box((px, py, .012 + r * .022), (.048 if along_x else .03, .03 if along_x else .048, .022), 'sandbag', bevel=.006)
+    # artaudit 2026-12-23: filled bags in running bond (build_defense_bodies dk_bag_run), was a stack of bevelled boxes
+    p0, p1 = ((x - length / 2, y), (x + length / 2, y)) if along_x else ((x, y - length / 2), (x, y + length / 2))
+    dk_bag_run(a, [p0, p1], rows=rows, seed=int(abs(x * 1000 + y * 100)) & 1023, L=.05, W=.03)
 
 def hesco(a, x, y, n, along_x=True):
     for k in range(n):
@@ -368,7 +365,7 @@ def headquarters(tier):
         for k in range(8):
             ang = k * math.pi / 4
             if k == 2: continue
-            a.box((-.30 + math.sin(ang) * .085, .12 + math.cos(ang) * .085, deck + .065), (.05, .03, .03), 'sandbag', bevel=.008)
+            a.sandbag((-.30 + math.sin(ang) * .085, .12 + math.cos(ang) * .085, deck + .05), ang + math.pi / 2, .052, .032, .03, 'sandbag', bend=-.6, seed=k)
         crates(a, -.10, -.40, 2, deck)
         for k in range(4): a.cyl((.36, .10 + k * .035, deck), 'z', .003, .003, .2 + (k % 2) * .06, 'steel', segs=5, bevel=0)
         dish(a, .36, -.05, deck + .08, .07, (-.4, .3, 1))
@@ -925,23 +922,14 @@ def missile_silo():
 
 # ================================================================== field defenses (bodies; heads stay in build_defenses.py)
 def bag_arc(a, r, a0, a1, rows=3, bag=.05, key='sandbag', z0=0., cy=0.):
-    length = abs(a1 - a0) * r
-    n = max(1, int(length / bag))
-    for row in range(rows):
-        for k in range(n + (row % 2 == 0)):
-            t = (k + (.5 if row % 2 == 0 else 1.0)) / (n + 1)
-            ang = a0 + (a1 - a0) * t
-            a.obox(math.sin(ang) * r, cy + math.cos(ang) * r, z0 + row * .021, z0 + row * .021 + .022, bag * .96, .032,
-                   ang + math.pi / 2, key if (k + row) % 3 else 'sandbag2', bevel=.005)
+    # artaudit 2026-12-23: filled bags that bend round the arc (dk_bag_run), was straight boxes chording it
+    n = max(2, int(abs(a1 - a0) * r / bag))
+    pts = [(math.sin(a0 + (a1 - a0) * k / n) * r, cy + math.cos(a0 + (a1 - a0) * k / n) * r) for k in range(n + 1)]
+    dk_bag_run(a, pts, rows=rows, z0=z0, seed=int(abs(r * 1000 + a0 * 100)) & 1023, L=bag)
 
 def bag_line(a, x0, y0, x1, y1, rows=3, bag=.05, z0=0.):
-    length = math.hypot(x1 - x0, y1 - y0); ang = math.atan2(x1 - x0, y1 - y0)
-    n = max(1, int(length / bag))
-    for row in range(rows):
-        for k in range(n):
-            t = (k + .5 + (row % 2) * .5) / (n + .5)
-            a.obox(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, z0 + row * .021, z0 + row * .021 + .022, .032, bag * .96, ang,
-                   'sandbag' if (k + row) % 3 else 'sandbag2', bevel=.005)
+    # artaudit 2026-12-23: filled bags in running bond (dk_bag_run), was bevelled boxes
+    dk_bag_run(a, [(x0, y0), (x1, y1)], rows=rows, z0=z0, seed=int(abs(x0 * 1000 + y0 * 100 + z0 * 10)) & 1023, L=bag)
 
 def crates(a, x, y, n=2, z0=0.):
     for k in range(n):

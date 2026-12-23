@@ -295,7 +295,7 @@ namespace SE.Runtime.Cities
             Mesh[] meshes ={ MeshKit.Box, MeshKit.Roof, MeshKit.Cylinder, MeshKit.Cone, MeshKit.Skyscraper, MeshKit.Silo,
                 MeshKit.Chimney, MeshKit.Crane, MeshKit.ShipHull, ModelLibrary.Or("RuinFrame_A", MeshKit.BrokenTower), MeshKit.Dome, MeshKit.Car, MilitaryMeshes.CargoTruck,
                 MeshKit.Box, MeshKit.Box, MeshKit.Box, MeshKit.Box, MeshKit.Box, MeshKit.Roof, ModelLibrary.Or("RuinHouse_A", MeshKit.RuinShell),
-                ModelLibrary.Or("RubbleMound_A", MeshKit.CollapsedBlock), MeshKit.Deciduous, satelliteDish, MeshKit.Coil, MeshKit.TankObstacle, MeshKit.StrategicHatch, MeshKit.Sandbag,
+                ModelLibrary.Or("RubbleMound_A", MeshKit.CollapsedBlock), MeshKit.Deciduous, satelliteDish, MeshKit.Coil, MeshKit.TankObstacle, MeshKit.StrategicHatch, ModelLibrary.Or("Prop_Sandbag", MeshKit.Sandbag),   // artaudit 2026-12-23: a filled, tied bag (tools/blender/build_sandbag.py)
                 AuthoredMesh(Part.BaseTown, MeshKit.Box), AuthoredMesh(Part.BaseBarracks, MeshKit.Box), AuthoredMesh(Part.BaseDepot, MeshKit.Box),
                 AuthoredMesh(Part.BaseMotorWorks, MeshKit.Box), AuthoredMesh(Part.BasePower, MeshKit.Box),
                 AuthoredMesh(Part.DefBarricade, MeshKit.Box), AuthoredMesh(Part.DefGuardPost, MeshKit.Box), AuthoredMesh(Part.DefBunker, MeshKit.Box),

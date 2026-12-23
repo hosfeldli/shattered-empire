@@ -142,7 +142,8 @@
       "Timber bridges are now wood and steel bridges painted metal, instead of looking like stone.",
       "Hovering or selecting a round field structure now shows a thin ring in its owner's colour, like units have, instead of a thick glowing white disc under it.",
       "Boulders no longer sit in town squares, city plazas, research sites, base pads or point sites.",
-      "Barbed wire has been removed from the game: it is no longer in the build menu or the AI's build lists. Wire in an older save is cleared and its cost refunded when the save loads."
+      "Barbed wire has been removed from the game: it is no longer in the build menu or the AI's build lists. Wire in an older save is cleared and its cost refunded when the save loads.",
+      "Sandbags are real filled bags now: slumped, pillow-ended and tied, laid in a running bond that bends round curved walls, muddy at the foot. Blasts knock whole bags out. Barricades, gun pits, bunkers, forts, the headquarters and trenches all use them."
      ]
     }
    ]

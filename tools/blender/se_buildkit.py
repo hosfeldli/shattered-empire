@@ -30,7 +30,7 @@ GLASS_KEYS = {'window', 'glass', 'optic', 'lamp', 'tail', 'glassb'}
 # tiles (tile, repeat size in model units; vertical / horizontal faces may differ); the rest falls back by surface kind.
 # Flat paint (hazard stripes, emblems, signs, lamps, glass) stays on the vertex-colour path.
 BASE_KEYS = {
-    'roof_tar': (2, .30), 'tarmac': (12, .40), 'apron': (1, .40), 'sandbag': (6, .12), 'sandbag2': (6, .12),
+    'roof_tar': (2, .30), 'tarmac': (12, .40), 'apron': (1, .40), 'sandbag': (6, .12), 'sandbag2': (6, .12), 'sandbag3': (6, .12), 'sandbag_mud': (6, .12),
     'gabion': (6, .16), 'camonet': (8, .18), 'timber': (7, .20), 'crate': (7, .14), 'rust': (9, .22),
     'earth': (10, .30), 'grass': (10, .30), 'ore': (10, .30), 'coal': (10, .30), 'rubble': (10, .25), 'rubble2': (10, .25),
     'roofl': (2, .30), 'roof_lab': (13, .28), 'interior': (15, .30), 'frame': (9, .20), 'scorch': (10, .30),
@@ -216,6 +216,7 @@ class Rec:
     def beam(self, *a, **k): return self._add('beam', a, k)
     def lathe(self, *a, **k): return self._add('lathe', a, k)
     def ellipsoid(self, *a, **k): return self._add('ellipsoid', a, k)
+    def sandbag(self, *a, **k): return self._add('sandbag', a, k)   # artaudit 2026-12-23: se_meshkit Asset.sandbag
     def ring(self, *a, **k): return self._add('ring', a, k)
     def berm(self, *a, **k): return self._add('berm', a, k)
     def rbox(self, *a, **k): return self._add('rbox', a, k)
@@ -311,6 +312,8 @@ def _replay(a, kind, args, kw, lod, flat=False):
         a.lathe(*args, **kw)
     elif kind == 'ellipsoid':
         a.ellipsoid(*args, **kw)
+    elif kind == 'sandbag':
+        a.sandbag(*args, lo=lod, **kw)   # LOD (or se_meshkit.DETAIL): no tie, fewer sections
     elif kind == 'berm':
         if lod: kw['segs'] = max(4, kw.get('segs', 16) // 2)
         berm_band(a, *args, **kw)
@@ -322,10 +325,10 @@ def _replay(a, kind, args, kw, lod, flat=False):
 
 
 def _key_arg(kind, args, kw):
-    pos = {'box': 2, 'prism': 4, 'cyl': 5, 'beam': 3, 'lathe': 2, 'ellipsoid': 2, 'ring': 4, 'rbox': 3, 'berm': 3}[kind]
+    pos = {'box': 2, 'prism': 4, 'cyl': 5, 'beam': 3, 'lathe': 2, 'ellipsoid': 2, 'ring': 4, 'rbox': 3, 'berm': 3, 'sandbag': 5}[kind]
     if 'key' in kw: return kw['key']
     if len(args) > pos: return args[pos]
-    return {'box': 'paint', 'prism': 'paint', 'cyl': 'steel', 'beam': 'steel', 'lathe': 'steel', 'ellipsoid': 'cloth', 'ring': 'concrete', 'rbox': 'rubble', 'berm': 'earth'}[kind]
+    return {'box': 'paint', 'prism': 'paint', 'cyl': 'steel', 'beam': 'steel', 'lathe': 'steel', 'ellipsoid': 'cloth', 'ring': 'concrete', 'rbox': 'rubble', 'berm': 'earth', 'sandbag': 'sandbag'}[kind]
 
 
 def _infer_role(kind, key, lo, hi):
@@ -333,6 +336,7 @@ def _infer_role(kind, key, lo, hi):
     base = key.split('~')[0]
     if base in GLASS_KEYS: return 'glass'
     if hi.z <= .026: return 'ground'
+    if kind == 'sandbag': return 'detail'   # artaudit 2026-12-23: a blast knocks whole bags out of the course
     mx, mn = max(s.x, s.y, s.z), min(s.x, s.y, s.z)
     if mx < .05: return 'detail'
     if mn < .012 and mx < .14: return 'detail'

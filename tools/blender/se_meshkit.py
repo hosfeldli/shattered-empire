@@ -77,6 +77,8 @@ PAL = {
     'stores': ((.80, .81, .79), ARMOR),   # 2026-12-19: air-to-air missiles and other light-grey stores
 }
 PAL.update(MASTER)   # artaudit: the master keys are palette keys too
+# artaudit 2026-12-23: the muddied lower part of a sandbag (Asset.sandbag mud=); builders may override the colour
+PAL.setdefault('sandbag_mud', ((.43, .37, .28), FABRIC))
 
 
 # Level-of-detail build mode (2026-12-12, art round 2): builders run unchanged while DETAIL[0] > 0, and every part
@@ -117,6 +119,76 @@ class Asset:
             v.co = Vector((c[0] + v.co.x * r[0], c[1] + v.co.y * r[1], c[2] + v.co.z * r[2]))
         faces = [f for f in self.bm.faces if f not in before]
         return self._finish(faces, key, 0)
+
+    # artaudit 2026-12-23 (user: "improve sandbag designs"): one filled sandbag as a soft form, not a bevelled box.
+    # Cross-section: a flat, spread base (the bag slumps under its own fill and the course above), bulging sides and a
+    # broad rounded crown. Along its length it is a pillow: full in the middle, the ends pressed thin (top and bottom
+    # meet at the seam) but nearly full width; one end folded under, the other gathered into a tied neck with a short
+    # ear. bend (radians across the bag) curves it round an arc so courses follow a curved wall instead of chording it.
+    # mud (0..1) gives the faces in the lower part of the bag the muddy key. ~100 triangles (LOD: 20, no tie).
+    # ten points, every turn under the exporter's 38 degree normal split, so the crown shades round, not faceted
+    BAG_SECTION = ((.44, 0.), (.53, .26), (.50, .55), (.38, .82), (.15, .98), (-.15, .98), (-.38, .82), (-.50, .55), (-.53, .26), (-.44, 0.))
+    BAG_SECTION_LO = ((.44, 0.), (.52, .40), (0., 1.), (-.52, .40), (-.44, 0.))
+
+    def sandbag(self, c, ang, L=.052, W=.032, H=.022, key='sandbag', bend=0., mud=0., mud_key='sandbag_mud', seed=0, tie=1,
+                lo=False, role=None):
+        """A filled sandbag lying at c (bottom centre) along heading ang (0 = +Y): L long, W wide, H high."""
+        rnd = random.Random(seed * 7919 + 17)
+        lo = lo or DETAIL[0] > 0
+        sec = self.BAG_SECTION_LO if lo else self.BAG_SECTION
+        us = (-.96, -.68, 0., .68, .96) if not lo else (-.9, .9)
+        sa, ca = math.sin(ang), math.cos(ang)
+        R = (L / bend) if abs(bend) > 1e-4 else None
+        sag = (rnd.random() - .5) * .16          # the crown dips or swells a little bag to bag
+        lean = (rnd.random() - .5) * .10         # slumped to one side
+        def P(u, y, z):
+            s = u * L * .5
+            if R is not None:                    # bend round a centre at across = R
+                phi = s / R
+                s, y = math.sin(phi) * (R - y), R - math.cos(phi) * (R - y)
+            return Vector((c[0] + s * sa + y * ca, c[1] + s * ca - y * sa, c[2] + z))
+        before = set(self.bm.faces)
+        rings = []
+        for u in us:
+            e = max(0., 1 - abs(u) ** 3) ** .5   # pillow: thick middle, thin pressed ends
+            ws, hs = .80 + .20 * e, .22 + .78 * e
+            zc = H * .40 * (1 - e)               # the end seam sits a little above the ground
+            r = []
+            for (py, pz) in sec:
+                y = py * W * ws + lean * W * pz * e
+                z = zc + pz * H * hs * (1 + sag * e * (pz > .5))
+                if not lo and 0 < pz < 1: y += (rnd.random() - .5) * .03 * W; z += (rnd.random() - .5) * .03 * H
+                r.append(self.bm.verts.new(P(u, y, z if pz > 0 else zc * .5)))
+            rings.append(r)
+        n = len(sec)
+        for k in range(len(rings) - 1):
+            r0, r1 = rings[k], rings[k + 1]
+            for i in range(n):
+                j = (i + 1) % n
+                self.bm.faces.new((r0[i], r0[j], r1[j], r1[i]))
+        def fan(r, tip, flip):
+            for i in range(n):
+                j = (i + 1) % n
+                self.bm.faces.new((r[j], r[i], tip) if not flip else (r[i], r[j], tip))
+        fan(rings[0], self.bm.verts.new(P(-1.01, 0., H * .30)), False)        # the folded end
+        zt = H * .38
+        neck = self.bm.verts.new(P(1.04, 0., zt))
+        fan(rings[-1], neck, True)                                             # gathered into the neck
+        if tie and not lo:
+            # the ear: a short flattened tuft past the tie (two crossed blades, four triangles)
+            tw, tl = W * (.16 + rnd.random() * .06), .09 + rnd.random() * .06   # tl: in half-lengths
+            tip = self.bm.verts.new(P(1.04 + tl, (rnd.random() - .5) * W * .2, zt + (rnd.random() - .3) * H * .25))
+            l = self.bm.verts.new(P(1.06, -tw, zt)); rr = self.bm.verts.new(P(1.06, tw, zt))
+            up = self.bm.verts.new(P(1.06, 0., zt + tw * .7)); dn = self.bm.verts.new(P(1.06, 0., zt - tw * .5))
+            for (p0, p1) in ((l, up), (up, rr), (rr, dn), (dn, l)):
+                self.bm.faces.new((p0, p1, tip))
+        faces = [f for f in self.bm.faces if f not in before]
+        bmesh.ops.recalc_face_normals(self.bm, faces=faces)
+        self._tag(faces, key)
+        if mud > 0 and mud_key in self.keys:
+            low = c[2] + H * mud
+            self._tag([f for f in faces if max(v.co.z for v in f.verts) <= low + 1e-6], mud_key)
+        return self
 
     def limb(self, p0, p1, r0, r1, key='cloth', segs=14):
         """A tapered limb segment between two points with rounded joint caps."""
@@ -265,7 +337,7 @@ class Asset:
             out.append(isl)
         return out
 
-    def drop_small(self, min_long, min_thin):
+    def drop_small(self, min_long, min_thin, keep_keys=()):
         """Remove parts too small to read at a LOD's distance: an island goes when its longest extent is under
         min_long, or it is thinner than min_thin (antennas, rails, bolts, thin cables). Thickness is surface area over
         three times the length (about a rod's diameter, two thirds of a plate's width), so a leaning rod whose box is
@@ -275,6 +347,7 @@ class Asset:
             vs = {v for g in isl for v in g.verts}
             ext = sorted(max(v.co[k] for v in vs) - min(v.co[k] for v in vs) for k in range(3))
             area = sum(g.calc_area() for g in isl)
+            if keep_keys and self.keys[isl[0][self.mat]].split('~')[0] in keep_keys: continue   # artaudit: e.g. sandbag courses
             if ext[2] < min_long or area / (3 * max(ext[2], 1e-6)) < min_thin: kill.extend(isl)
         if kill: bmesh.ops.delete(self.bm, geom=kill, context='FACES')
         return self

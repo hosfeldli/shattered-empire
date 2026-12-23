@@ -58,6 +58,28 @@ The before baseline is `D:\Projects\se_scratch\fb\artaudit_before`, at 4b5152fe4
   - Full `npm test`: 805 pass, 1 fail.
   - The failure is `spectator-delta-2026-11-19` ("no deltas for an old client", a timing assertion). It fails the same way on the 4b5152f baseline, so it was already failing.
 
+### Sandbags redesigned (user: "improve sandbag designs")
+- **New primitive.** `se_meshkit.Asset.sandbag` (Rec kind `sandbag` in se_buildkit) makes one filled bag:
+  - a flat, spread base, bulging sides and a rounded crown (a 10-point section, every turn under the exporter's 38 degree normal split);
+  - a pillow along its length: a full middle with pressed-thin ends;
+  - one end folded under, the other gathered into a tied neck with a small ear;
+  - `bend` curves the bag round an arc, and `mud` puts the lower faces on a `sandbag_mud` key on the burlap atlas tile.
+  - About 104 triangles per bag; the LOD build is 20, with no tie.
+- **Placement.** `dk_bag_run` lays running bond along any polyline. Each bag bends with the run's heading change across its own length, the bottom course is muddied, and keys vary over three tones. All of these now go through it:
+  - `bag_line` / `bag_arc` / `sandbags` in build_buildings;
+  - the defence bodies, the fort tower parapet and the gate chicane (both were sandbag-coloured slabs);
+  - the HQ flak pit;
+  - the burst bags in destroyed stages;
+  - the trench kit (`Fw_bags`, `_mgnest`, `_dugout`, `_foxhole`, `_debris`).
+- **Code-built scenery.** The base perimeter courses, level dressing and upgrade walls use the new `Prop_Sandbag` model (`tools/blender/build_sandbag.py`) in place of the ellipsoid.
+- **Damage.** Bags are 'detail' parts, except bottom-course bags, which stay 'ground'. A blast knocks whole bags out rather than refining every bag mesh.
+- **Far LOD.** `se_lod.simplify_static` keeps bag islands where bags are at least 23% of the surface (the barricade, trench bags). Otherwise its s2 lod2 lost the whole wall (12 tris). Elsewhere bags drop with the other small parts, as before.
+- **Cost.** LOD0 roughly doubles on defences and rises ~60% on the HQ (barricade s0 2524 to 4384, turret 4166 to 7886, town 5524 to 9228). The `_lo` levels rise 10–45% and lod2 is unchanged except where bags are kept. Fw_bags goes 308 / 84 / 46 to 728 / 140 / 108.
+- **Exports.** Every export is checked against a fresh export from HEAD's scripts. The committed Bld_ models match those, apart from vertex order and a few dozen triangles in fort and depot, so the re-export loses nothing.
+- **Known residual.** Faint seam lines on some bag tops, where the burlap atlas's per-face planar projection changes axis between faces. Fixing it needs a per-part projection in the exporter.
+- **Shots.** `D:\Projects\se_scratch\fb\artaudit_shots\pairs_bags` (a2 before, a4 after), and `crop_aa4.png` close up.
+- **Not done.** build_bases.py (`Base_*` models, only a fallback when the staged models are missing) still has box bags.
+
 ## Drifted bridge pieces (left as committed)
 These committed models differ from a fresh export of `build_bridges.py` in their geometry, not only their surfaces. They were not re-exported, so that someone's hand fix is not lost:
 - Steel: BridgeSteel_Fallen, BridgeSteel_Rail, BridgeSteel_Rail_D
@@ -65,19 +87,21 @@ These committed models differ from a fresh export of `build_bridges.py` in their
 
 BridgeTimber_Rail and BridgeTimber_Rail_D had also drifted. They keep their committed geometry, with the new WOOD surfaces spliced in.
 
+Caveat, found later during the sandbag work: the exporter does not keep vertex order from run to run. Many "drifted" Bld_ models turned out to be the same triangles in a different order. The bridge comparison was byte-level, so some of these pieces may only be re-ordered. Before re-exporting them, compare their sorted triangle sets (D:\Projects\se_scratch\fb\artaudit_logs\sortcmp.mjs).
+
 ## Release notes (also in docs/releases/0.13.0/notes.json, "World and art")
 - Structures and bridges wear their team colour as weathered field paint instead of a bright plastic tint, and their team glow is much quieter.
 - Timber bridges are now wood and steel bridges painted metal, instead of looking like stone.
 - Hovering or selecting a round field structure now shows a thin ring in its owner's colour, like units have, instead of a thick glowing white disc under it.
 - Boulders no longer sit in town squares, city plazas, research sites, base pads or point sites.
 - Barbed wire has been removed from the game: it is no longer in the build menu or the AI's build lists. Wire in an older save is cleared and its cost refunded when the save loads.
+- Sandbags are real filled bags now: slumped, pillow-ended and tied, laid in a running bond that bends round curved walls, muddy at the foot. Blasts knock whole bags out. Barricades, gun pits, bunkers, forts, the headquarters and trenches all use them.
 
 ## Queue
 1. Roads: take over fb/shoreline's roads work.
 2. Ocean seams.
-3. Sandbag redesign: individual stacked bags in running bond, burlap texture, following curves.
-4. Ruins completion: merge fb/ruins at 5add166 and compile it first.
-5. Building quality pass: scale, bevels, materials, readability; coordinate badge anchors with the readable lane.
-6. Bridges: a river crossing in the fbart staging, then capture.
-7. Cliffs and infantry shadow banding.
-8. Flood and drop smoke: fb/mapevents-polish at 804645f, coordinated with the gameplay agent.
+3. Ruins completion: merge fb/ruins at 5add166 and compile it first.
+4. Building quality pass: scale, bevels, materials, readability; coordinate badge anchors with the readable lane.
+5. Bridges: a river crossing in the fbart staging, then capture.
+6. Cliffs and infantry shadow banding.
+7. Flood and drop smoke: fb/mapevents-polish at 804645f, coordinated with the gameplay agent.
