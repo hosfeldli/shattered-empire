@@ -1617,6 +1617,26 @@ namespace SE.Runtime.App
                 // the row faces map heading `face` (atan2(dx, dz)); the view from its front looks back along it
                 float front = YawAlong(-Mathf.Sin(face), -Mathf.Cos(face));
                 yield return Settle(3f);
+                // 2026-12-23: the repair drone team's quadcopter welding the hurt tank (stageVehicles), close from two sides and at
+                // battle zoom (veh_repair_drone_*), and the team with its launch case (veh_repair_team)
+                {
+                    int droneType = session.Units.Types.IndexOf("repair_drone"), droneId = 0;
+                    for (float waited = 0; waited < 12f && droneId == 0; waited += .5f)
+                    {
+                        for (int s = 0; s < session.Units.SlotCount; s++) { var r = session.Units.Records[s]; if (r.InUse && r.TypeIndex == droneType && (r.Flags & 256) != 0) { droneId = r.Id; break; } }
+                        if (droneId == 0) yield return Wait(.5f);
+                    }
+                    Debug.Log("FB-SHOTS repair drone " + (droneId > 0 ? "welding (id " + droneId + ")" : "not found"));
+                    if (droneId > 0)
+                    {
+                        float[] dy = { front - 40f, front + 120f, front - 20f }, dd = { .9f, .9f, 4f }, dp = { 18f, 30f, 38f };
+                        string[] dt = { "close", "rear", "battle" };
+                        for (int v = 0; v < dy.Length; v++) { if (!AimAir(droneId, dd[v], dy[v], dp[v])) break; yield return Wait(.3f); AimAir(droneId, dd[v], dy[v], dp[v]); yield return Shot("veh_repair_drone_" + dt[v]); }
+                    }
+                    int teamIdx = vehTypes != null ? System.Array.IndexOf(vehTypes.ToObject<string[]>(), "repair_drone_team") : -1;
+                    var tp = teamIdx >= 0 && teamIdx < vehIds.Length ? UnitAt(vehIds[teamIdx]) : null;
+                    if (tp.HasValue) { AimAt(tp.Value, .05f, .9f, front - 35f, 22f); yield return Wait(.3f); AimAt(tp.Value, .05f, .9f, front - 35f, 22f); yield return Shot("veh_repair_team"); }
+                }
                 for (int i = 0; i < vehIds.Length; i++)
                 {
                     var p = UnitAt(vehIds[i]);

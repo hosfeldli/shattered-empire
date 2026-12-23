@@ -120,3 +120,23 @@ test('no perimeter sandbag position is unusable: on several maps every one finds
     }
   }
 });
+
+test('the AI rebuilds sandbags as turrets once its perimeter turrets have paths, two per base at most', async () => {
+  const { aiUpgrades } = await import('../server/sim/actionAIUpgrades.js');
+  const { g, site } = fortified();
+  site.tier = 2;
+  const civ = g.civs[0], turrets = () => perimeter(g, site).filter((b) => b.type === 'city_turret');
+  let firstConversion = null;
+  for (let i = 0; i < 80; i++) {
+    aiUpgrades(g, civ, [site], [], [], {});
+    if (firstConversion === null && turrets().length > 2) {
+      firstConversion = i;
+      assert.ok(turrets().filter((t) => t.perimeterSlot > 4).every((t) => t.path), 'the built-in turrets chose paths first');
+    }
+    productionStep(g, 30);
+  }
+  assert.ok(firstConversion !== null, 'a sandbag position became a turret');
+  assert.equal(turrets().length, 4, 'two sandbag positions became turrets, no more');
+  assert.equal(perimeter(g, site).length, 6);
+  assert.ok(turrets().every((t) => t.path), 'the new turrets chose paths too');
+});

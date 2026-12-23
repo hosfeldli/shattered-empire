@@ -615,6 +615,10 @@ export function stageVehicles(game) {
   ['rifle_squad', 'engineer'].forEach((type, i) => put(type, best.pts[n - 2 + i], scale, []));
   FB_AIRCRAFT.forEach((type, i) => put(type, { x: wrapX(best.c.x - best.d.x * 3.6), z: best.c.z - best.d.z * 3.6 + (i - 2.5) * 1.2 }, air, airTypes));
   for (const u of [...veh, ...scale, ...air]) { u.mode = 'guard'; u.stance = 'holdFire'; u.yaw = yaw; if ('turretYaw' in u) u.turretYaw = yaw; }
+  // 2026-12-23: the tank is hurt, so the repair drone team (3.9 from it in the rows) launches its drone and welds it for
+  // about a minute (the client's 'veh' group frames the drone at work: veh_repair_drone_*)
+  const tank = veh[types.indexOf('tank')];
+  if (tank) tank.hp = Math.round(tank.maxHp * .3);
   game.refreshVisibility();
   return {
     reply: { t: 'ack', scenario: {

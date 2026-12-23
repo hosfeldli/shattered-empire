@@ -1,9 +1,9 @@
 // The action AI's per-building upgrades and outposts (2026-11-20, BASE_MENU_REWORK.md §8). Called from
 // actionAI.developBases. Every purchase goes through the player commands (game.command), so the server's rules apply.
 // One purchase per call, a reserve kept for production; deterministic (ordered scans only).
-import { ACTION_BUILDINGS, ACTION_UNITS, CENTRE_TURRET, OUTPOST, PERIMETER_COST } from './actionDefinitions.js';
+import { ACTION_BUILDINGS, ACTION_UNITS, CENTRE_TURRET, OUTPOST, PERIMETER_COST, PERIMETER_POST } from './actionDefinitions.js';
 import { ugOf } from './actionUnitUpgrades.js';
-import { constructDefense, headquarters } from './actionBases.js';
+import { constructDefense, headquarters, sandbagTurretBlock } from './actionBases.js';
 import { centerOf, distance } from './actionNavigation.js';
 import { outpostPlots } from './actionOutposts.js';
 import { airThreat, pictureCounts } from './actionAIComposition.js';   // aicomp (2026-12-21): the enemy mix the AI has seen
@@ -56,6 +56,14 @@ export function aiUpgrades(game, civ, bases, own, observed, p) {
       const other = turrets.find((o) => o !== t && o.path)?.path || mine.find((o) => o.site === s.id && o !== t && o.path)?.path;
       if (cmd({ c: 'perimeterUpgrade', id: t.id, path: t.path || choosePath(p, observed, other) })) return 'perimeter';
     }
+  }
+  // 2b. turret choice pass (2026-12-23): once every perimeter turret at a Tier II base has a path, rebuild one sandbag
+  // position as a turret, up to two per base (four perimeter turrets in all)
+  for (const s of bases) {
+    const turrets = mine.filter((b) => b.site === s.id && b.type === 'city_turret' && b.perimeterSlot);
+    if (turrets.length >= 4 || turrets.some((t) => !t.path || t.project || t.upg) || !has(civ, PERIMETER_POST.cost, keep)) continue;
+    const bag = mine.find((b) => b.site === s.id && b.type === 'barricade' && b.perimeterSlot && !sandbagTurretBlock(game, civ, b));
+    if (bag && cmd({ c: 'perimeterTurret', id: bag.id })) return 'perimeter';
   }
   // 3. R49: for the unit types it fields most, the line that answers what it faces (lineScore), at the building that made most
   const count = new Map(), maker = new Map(), need = needs(game, observed, p);

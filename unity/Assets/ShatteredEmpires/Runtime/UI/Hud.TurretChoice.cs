@@ -88,10 +88,11 @@ namespace SE.Runtime.UI
             bool TierOk() => session.Objectives.TryGetValue(siteId, out var s) && s.Tier >= tier;
             return new RadialItem
             {
-                Id = "sandbag:" + id, Icon = "guard_post", Title = $"Build a turret on sandbag position {slot}", Confirm = true,
+                Id = "sandbag:" + id, Icon = "guard_post", Title = $"Turret on sandbags {slot}", Confirm = true,
                 Cost = post?["cost"], Seconds = ProtocolDecoder.Int(post?["time"], 22),
-                Detail = () => "Replaces these sandbags with a machine-gun turret that then picks a path: anti-air, anti-infantry or anti-vehicle",
-                Info = () => "Every sandbag position can hold a turret from a Tier " + Tier(tier) + " base.\n"
+                Detail = () => "A turret that picks a path",   // short: the ring centre holds three lines (the full text is on the side card)
+                Info = () => "Replaces these sandbags with a machine-gun turret that then picks a path: anti-air, anti-infantry or anti-vehicle.\n"
+                    + "Every sandbag position can hold a turret from a Tier " + Tier(tier) + " base.\n"
                     + string.Join("\n", (TurretPaths?.Properties() ?? Enumerable.Empty<JProperty>()).Select(p =>
                         $"{ProtocolDecoder.Str(p.Value["name"], p.Name)}: {ProtocolDecoder.Str(p.Value["role"], "")}, counters {ProtocolDecoder.Str(p.Value["counters"], "?").ToLowerInvariant()}")),
                 Enabled = () => TierOk() && Now().Done && Now().Project == null,
