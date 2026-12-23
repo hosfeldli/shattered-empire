@@ -32,6 +32,7 @@ Shader "SE/UnitIcon"
             #pragma vertex vert
             #pragma fragment frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"   // SRGBToLinear
 
             struct SEInstance { float4 row0, row1, row2, color; };
             StructuredBuffer<SEInstance> _Instances;

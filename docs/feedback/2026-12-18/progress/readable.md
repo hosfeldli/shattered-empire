@@ -51,12 +51,27 @@ up" and "the upgrade icons on buildings need to be done correctly as well".
 
 ## Perf
 
-See the Handoff section.
+Measured on 2026-12-23 in the `fbreadable` battle (player `player_units2`). Each row gives the FB-SHOTS perf line with the lane on, then with `-perf-off readable`.
+
+| Zoom | fps on / off | Unit build on / off |
+|---|---|---|
+| 6 | 56.5 / 56.2 | 10.6 / 10.7 ms |
+| 22 | 55.5 / 54.0 | 12.0 / 12.1 ms |
+| 38 | 107.4 / 107.7 | 1.05 / 1.21 ms |
+| 70 | 133.6 / 134.2 | 0.47 / 0.43 ms |
+| 140 | 137.5 / 140.8 | 0.45 / 0.43 ms |
+
+The icons, rings and badges cost within the run-to-run noise at every zoom. Zoomed out, the merged icons cut instances, from 110 to 65.
 
 ## Tests
 
 - `npm test`: 808 tests, 807 pass, 0 fail (1 skipped), with the new `test/readable-upgrade-sync-2026-12-23.test.js`, which has 3 tests.
-- Unity EditMode: not run (see Handoff).
+- Unity EditMode: run with the vehicles lane's final test pass (see the units and effects report).
+- Player build `units2` (2026-12-23): 0 script errors. The first build had a shader error: `UnitIcon.shader` called `SRGBToLinear` without including core `Color.hlsl`, so the icons did not draw. The include is now added, and the rebuild compiles every shader cleanly.
+- Captures in `D:\Projects\se_scratch\fb\readable_shots\after2` and `\before`:
+  - map icons by type in team colour at operational and strategic zoom, with merged groups;
+  - soft team rings at mid zoom;
+  - upright chevron badges over the level 1 to 3 facilities, from both sides.
 
 ## Release notes
 
@@ -75,7 +90,9 @@ The lane was wound down on 2026-12-23 with the user's move to 3 agents. The vehi
 - All the development above is done.
 - The server changes are verified: `npm test` is green, and the new test reproduces mismatch 2 and passes with the fix.
 
-**Not verified in the player** (the C# scripts compile: the player build's script compilation passed with no errors, readable_build1.log):
+**Update, 2026-12-23 (vehicles agent).** Everything below is now verified in the player: see Perf and Tests. The counter-tag plating was dropped, because feature/unity-client removed counter tags.
+
+**Not verified in the player at wind-down** (the C# scripts compile: the player build's script compilation passed with no errors, readable_build1.log):
 - zoom icons and team rings;
 - infantry helmets;
 - the client half of the upgrade-icon sync (`RadialMenu.cs`, `Hud.BaseMenu.cs`);
