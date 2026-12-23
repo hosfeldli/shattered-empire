@@ -119,6 +119,23 @@ The before baseline is `D:\Projects\se_scratch\fb\artaudit_before`, at 4b5152fe4
   - Deep open sea is opaque, like the ocean beyond the map, so no tone step shows where they meet.
 - **Shots.** `D:\Projects\se_scratch\fb\artaudit_shots\ocean`: `a6` and `a7` before, `a8` and `a8_s11` after, and `tri_dusk.png`.
 
+### Ruins (fb/ruins 5add166 merged as da3d108) and the faceted dome
+- **Merge.** feature/unity-client was merged first (33f9b81). Its conflicts were in actionGame.js, devFeedbackScenario.js, fb-shots.mjs, FeedbackShots.cs and PerfFlags.cs, each resolved as a union of both sides. npm test after that merge: 840 passed, 0 failed. Then fb/ruins: the only conflict was notes.json. It was resolved item by item: the ruins pass-3 bullets replaced the two old ruin bullets, and the walls bullet joined the map-events block.
+- **Compiled at last.** Player a9 (Mono) built with 0 errors; Terrain.shader gives only an isnan warning. EditMode: 19 passed, 1 skipped, 0 failed.
+- **Dome.** MeshKit.Dome is now a smooth 8x18 ellipsoid. It was Blob, a once-subdivided octahedron of 32 flat triangles, which read as the grey icosahedron in research plazas. The same mesh also serves observatories, radar, magazine mounds and the HQ domes.
+- **Captures.** D:\Projects\se_scratch\fb\ruins_shots\after3 (--scenario=ruins), with pair_*.png sheets against after2:
+  - the town plaza is broken flagstone, earth, craters and a fountain or column, instead of a bright paved disc;
+  - fences, yard clutter and most lamps are gone;
+  - houses carry holed roofs and lone chimneys;
+  - the research dome is smooth;
+  - the home base at defence level 2 shows the brick wall with gate piers;
+  - the lost facility leaves a ruin.
+- **Left as is.** The forecourt lot aprons and kerbs (Slicing.cs) are user-protected.
+
+### Country roads on a real map
+- `--scenario=ref --only=roads` (the ordinary fbref map, seed 3; temperate, autumn and boreal) with player a9. Audit: 3 pieces, 73k samples, sunk 0, floating 0 (max .020), kinks 0. Shots: D:\Projects\se_scratch\fb\artaudit_shots\roads\real_a9.
+- slope_close shows a flat deck section with dark edges where the road crosses the stream. It belongs to the bridges item, now with the units agent.
+
 ### Building quality pass, part 1: airfield, heavy weapons, motor works, depot
 - **Scale** (1 unit = 25 m; door at least .09, storey .12, vehicle bay at least .18):
   - **Airfield.** The two .35 arched hangars were smaller than the parked fighter (span .35). They are now one hangar, r .26 and .27 high, with a .42 x .22 door, end buttresses, a door head, crown strips and vents. The emblem sits on a plinth on its crown. The netted store, drums and gas bottles moved clear of it. Collision is one wall (.53 x .34) inside the old pair.
@@ -148,9 +165,8 @@ Caveat, found later during the sandbag work: the exporter does not keep vertex o
 - The seam on open sea is gone: the edge of the map no longer shows a dark hexagon outline with slivers of white sky where the map's water meets the ocean beyond it, at any zoom or time of day.
 - Factories are sized to what they build: the airfield has one hangar big enough for its fighter, the heavy weapons crane no longer towers over a plain box hall (now with windows, a cornice and a lean-to), and the motor works office is three storeys.
 - The supply depot's truck doors are truck-sized, and its loading chute now comes down to the truck under it.
+- Domes on research ruins, observatories, radar and earth-covered magazines are smooth instead of a faceted grey gem.
 
 ## Queue
-(Coordinator 2026-12-23: bridges, sandbags and barbed wire moved to the units agent. The bridge notes were sent to it.)
-1. Ruins completion: merge fb/ruins at 5add166 and compile it first.
-2. Building quality pass, the remaining types.
-3. Cliffs.
+(Coordinator 2026-12-23: bridges, sandbags and barbed wire moved to the units agent, and ocean seams and cliffs to the gameplay agent. Notes were sent to both.)
+1. Building quality pass, the remaining types (barracks, power plant, labs, silo, field structures). Nothing urgent was seen in the previews.
