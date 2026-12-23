@@ -194,7 +194,8 @@ Shader "SE/Terrain"
             half jointK = (half)(1.0 - saturate(min((dEdge.x - .06) / fw.x, (dEdge.y - .08) / fw.y) + .5));
             half visible = 1.0h - smoothstep(.18h, .45h, (half)max(fw.x, fw.y));
             half stoneH = (half)SE_Hash(id);
-            half3 stone = lerp(half3(.30h, .29h, .27h), half3(.42h, .40h, .36h), stoneH) * (.88h + grain * .24h);
+            // ruins pass 3: darker, weathered flags (they read near white in sun beside the ruins)
+            half3 stone = lerp(half3(.22h, .21h, .19h), half3(.32h, .30h, .27h), stoneH) * (.86h + grain * .24h);
             stone = lerp(stone, stone * half3(1.06h, .98h, .88h), smoothstep(.75h, .95h, (half)SE_Hash(id + 17.3)) * .6h);   // a few warm sandstone flags
             // where paving lies: the square, plus broken patches near the lots; stones missing at the patch edges
             half paveField = core * .95h + (n1 - .5h) * .55h + (n2 - .5h) * .25h + inside * .18h - .08h;
@@ -205,6 +206,7 @@ Shader "SE/Terrain"
             half3 paving = lerp(stone, joint, jointK);
             paving = lerp(g * .95h, paving, visible);
             paving *= 1.0h - smoothstep(.58h, .80h, n3) * .10h;   // grime and old stains
+            paving = lerp(paving, packed * .85h, smoothstep(.55h, .85h, n2) * .35h);   // ruins pass 3: dust and soot drifted over the flags
             g = lerp(g, paving, pave);
 
             // worn turf creeping in from the edge and in patches through the town, sparing the paving
@@ -509,6 +511,11 @@ Shader "SE/Terrain"
                         half townMask = smoothstep(.34h, .62h, bg.r + ragged) * (1.0h - steep * .7h);
                         half inside = saturate((bg.r - .5h) * 2.2h + ragged);
                         half core = saturate(bg.g / .55h);
+                        // ruins pass 3 (2026-12-23, review: "a huge, bright, flat paved disc ... an empty circle"): the old square
+                        // is broken into flagged patches with packed earth, gravel and turf between them, so it no longer reads
+                        // as one pale disc the size of the town
+                        half broken = (SE_Noise(wp.xz * 2.4 + 8.3) - .5h) * 1.5h + (SE_Noise(wp.xz * 5.7 + 2.9) - .5h) * .5h;
+                        core *= saturate(.45h + broken);
                         half tPave, tGreen;
                         half3 town = SE_TownGround(xz, xzFw, albedo, earth, aggregate, inside, core, grain, tPave, tGreen);
                         albedo = lerp(albedo, town, townMask);

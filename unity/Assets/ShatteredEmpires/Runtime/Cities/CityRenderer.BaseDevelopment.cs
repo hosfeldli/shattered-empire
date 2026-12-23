@@ -22,8 +22,8 @@ namespace SE.Runtime.Cities
         internal static int DevelopmentStage(float tenure)
             => tenure < 60f ? 0 : tenure < 180f ? 1 : tenure < 360f ? 2 : tenure < 600f ? 3 : 4;
 
-        /// <summary>Retired (fb/cleanup): the decorative development lots are gone. It is still called from the compound compose
-        /// (CityRenderer.Slicing.cs); drop that call and this stub together.</summary>
-        void ComposeBaseDevelopment(in ObjectiveSite site, BaseParcel[] lots) { }
+        /// <summary>Retired (fb/cleanup): the decorative development lots are gone. The compound compose (CityRenderer.Slicing.cs)
+        /// still calls this stage; it now only dresses an unclaimed compound's old square (CityRenderer.Ruins.cs RuinPlaza).</summary>
+        void ComposeBaseDevelopment(in ObjectiveSite site, BaseParcel[] lots) => RuinPlaza(site);
     }
 }
