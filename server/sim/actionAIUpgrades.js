@@ -123,7 +123,7 @@ const ARMOURED = new Set(['wheeled', 'tracked']);
  * weapons, artillery, air defence), hidden units (detection), the Blight (area fire and flame).
  */
 function needs(game, observed, p) {
-  let inf = 0, arm = 0, air = 0, arty = 0, at = 0, stealth = 0, n = 0;
+  let inf = 0, arm = 0, air = 0, arty = 0, at = 0, stealth = 0, n = 0, heli = 0;
   // aicomp (2026-12-21): the units counted are the AI's picture of the enemy mix (seen, remembered with decay;
   // actionAIComposition.pictureCounts) when it has one, else those in sight
   const pic = Object.entries(pictureCounts(p));
@@ -133,6 +133,7 @@ function needs(game, observed, p) {
     if (!d) continue;
     n += k;
     if (d.air) air += k;
+    if (type === 'helicopter' || type === 'oneway_drone') heli += k;   // fb/ruinperks: what a MANPADS gunner can lock
     else if (d.move === 'infantry') inf += k;
     else if (ARMOURED.has(d.move)) arm += k;
     if (d.ability === 'bombard') arty += k;
@@ -146,6 +147,8 @@ function needs(game, observed, p) {
     inf: horde ? 1 : share(inf) || .4, armour: horde ? .2 : share(arm) || .3, air: Math.max(share(air), (p.enemyAir || 0) >= 2 ? .7 : 0),
     bldg: horde ? .1 : .35, small: horde ? .4 : share(inf) || .3, at: share(at), blast: horde ? .2 : share(arty), aa: share(air) * .8,
     sight: stealth ? .8 : .25, mobility: .3, flame: horde ? 1.2 : .25, generic: .45,
+    // fb/ruinperks: a couple of helicopters seen is reason enough for MANPADS on the line squads (the infantry army's answer)
+    heli: heli >= 2 ? Math.min(1.3, .75 + share(heli)) : 0,
   };
 }
 
@@ -158,6 +161,7 @@ function lineScore(line, need) {
   if (t.flame) s += need.inf * .6 + need.flame;
   if (vs.armour || t.tandem || t.atgm || t.pierce || t.charge?.armour) s += need.armour;
   if (vs.air || vs.drone || t.sam || t.racks) s += need.air * 1.2;   // (racks: the fighter jet's missiles a sortie)
+  if (t.sam?.jets) s += need.heli;   // fb/ruinperks: MANPADS (helicopters and drones)
   if (vs.bldg || t.charge) s += need.bldg;
   if (res.small || t.supp || t.dig) s += need.small;
   if (res.at || res.rocket || t.reactive || t.smoke) s += need.at;

@@ -43,7 +43,21 @@ capture; tanks and aircraft can clear defenders. Use continuous world-space zone
 clearing every decorative building.
 
 Use six ruin identities: Provincial Town, Industrial City, Metropolitan Ruins, Military Installation,
-Coastal City and Research Complex. Explain their modest strategic differences.
+Coastal City and Research Complex. Each grants one clear perk while held with an operational headquarters
+(fb/ruinperks, 2026-12-22; `server/sim/ruinPerks.js`), shown on the ruin's card, in the capture notice and when the
+headquarters is up, so expansion choices matter:
+
+| Ruin | Perk |
+|---|---|
+| Provincial Town | Tax base: +40 Materials/min per town (stacks); its headquarters goes up 20% faster |
+| Industrial City | Vehicle plant: its Vehicle Works and Heavy Weapons Facility build 15% faster (every start is one) |
+| Metropolitan Ruins | Metro tunnels: your infantry move 20% faster on your own territory; headquarters +15% health |
+| Military Installation | Armoury: two free rifle squads the first time you establish it; its barracks train 12% faster |
+| Coastal City | Port supply: +20 army limit per port, at most two count; its airfield builds 12% faster |
+| Research Complex | Laboratories: all your unit and turret upgrades research 35% faster (does not stack) |
+
+The AI weighs the perk in its expansion choice (`ruinPerks.perkValue`: a detour of 1.5-3 hexes, little for a
+second copy of a perk that does not stack).
 
 At the actual site, show ownership, eligibility, capture zone/progress, contested status and
 Establish Base. Capture provides faction markings, a raised flag, concise audiovisual feedback
