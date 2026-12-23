@@ -105,7 +105,8 @@ test('AI airfields build a mix: helicopters and Warthogs, held to a share of the
   assert.equal(airPick(own, counter(own), 2), 'fighter');
   const jet = army([...ground, 'recon_drone', 'fighter']);
   assert.equal(airPick(jet, counter(jet), 2), 'helicopter');
-  own = army([...ground, 'recon_drone', 'helicopter', 'helicopter', 'helicopter', 'fighter', 'fighter']);
+  // fb/aiair (2026-12-23): the share counts the airfield's airframes only (the lab's recon drone has its own budget)
+  own = army([...ground, 'recon_drone', 'helicopter', 'helicopter', 'helicopter', 'fighter', 'fighter', 'fighter']);
   assert.equal(airPick(own, counter(own), 2), null, 'air stays near 16% of the army value');
   assert.equal(airPick(own, counter(own), 2, 'advanced_lab'), null, 'drones from Tier III only');
   own = army([...ground, 'recon_drone']);

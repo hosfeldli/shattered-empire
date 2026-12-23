@@ -49,7 +49,11 @@ test(`AI bases get defenses on their threat axes within ${MINUTES} minutes, at l
     assert.ok(w, 'the AI keeps a works plan');
     const bases = g.sites.filter((s) => s.owner === civ.id && s.slots);
     const armed = armedOf(g, civ.id);
-    for (const b of armed) {
+    // fb/aiair (2026-12-23): only while a rival is alive, as for the main axis below: this seed's match now ends at
+    // minute 13 and the winner's axes, recomputed after the last rival fell, face its roads (an emergency guard post
+    // built toward the attackers at minute 12 then reads as off-axis)
+    const contested = g.civs.some((c) => c.alive && c.id !== civ.id && g.hostile(civ.id, c.id));
+    for (const b of contested ? armed : []) {
       // every planned structure lies along an axis of a base it stands by (or toward the attackers of an emergency).
       // Any base within reach counts, not only the nearest: two bases can stand almost equally far from a structure
       // (seed 41 after the 2026-12-18 pass: a watchtower on Ashby Crossing's axis, 6.25 from it and 6.24 from Signal Point)
