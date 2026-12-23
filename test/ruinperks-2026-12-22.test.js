@@ -2,8 +2,7 @@
 //  - "Ruins worth fighting over": each of the six city ruin kinds grants one clear perk while held with an operational
 //    headquarters (ruinPerks.js), told on the ruin's card, on capture and when its headquarters is up; the AI values the
 //    perks in its expansion choice (perkValue).
-//  - "Air balance follow-ups": the rifle squad's MANPADS line (helicopters and drones; weak against jets), the fighter
-//    jet's x1.6 against helicopters, and the AI's MANPADS choice when it has seen helicopters.
+//  - "Air balance follow-ups": the fighter jet's x1.6 against helicopters (the rifle squad's MANPADS line was retired 2026-12-23).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -153,91 +152,8 @@ test('the AI values perks in its expansion choice; non-stacking ones less once h
 
 // ---- air balance follow-ups ----
 
-const MANPADS = ACTION_UNITS.rifle_squad.upgrades.findIndex((l) => l.key === 'manpads');
-function airScene(level, types) {
-  const g = create(), a = hqOf(g, 0), b = hqOf(g, 1), mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
-  for (const c of g.civs) { c.visible.fill(1); c.explored.fill(1); }
-  // placed by hand: the target index is told of the move (targetIndex.moved), as unit motion does
-  const place = (o, x, z, extra = {}) => { const ox = o.x, oz = o.z; Object.assign(o, { x, z, ...extra }); o.tile = tileAt(x, z); g.targets.moved(o, ox, oz); };
-  const u = g.spawn(g.civs[0], 'rifle_squad', a, 1.2);
-  place(u, mid.x, mid.z);
-  const lv = [0, 0, 0, 0]; lv[MANPADS] = level;
-  setMods(u, lineMods(ACTION_UNITS.rifle_squad, lv));
-  const air = types.map((t, i) => { const v = g.spawn(g.civs[1], t, b, 1.2); place(v, mid.x + .8 + i * .6, mid.z, { altitude: 1.2 }); return v; });
-  return { g, u, air };
-}
-
-test('MANPADS: the rifle squad\'s fourth line; a missile at the helicopter before the jet, jets x0.35', () => {
-  assert.ok(MANPADS >= 0, 'the rifle squad has a MANPADS line');
-  assert.equal(ACTION_UNITS.rifle_squad.upgrades.length, 4, 'still four lines');
-  const tiers = ACTION_UNITS.rifle_squad.upgrades[MANPADS].tiers;
-  assert.ok(tiers.every((t, i) => t.sam?.jets === .35 && (!i || t.sam.damage / t.sam.cooldown > tiers[i - 1].sam.damage / tiers[i - 1].sam.cooldown)), 'each level stronger');
-  const { g, u, air: [jet, heli] } = airScene(3, ['jet_fighter', 'helicopter']);
-  for (let i = 0; i < 6 && !(u.samReady > 0); i++) { g.tickN++; upgradeStep(g, .1); }
-  const shot = [...g.projectiles.values()].find((p) => p.shooter === u.id);
-  assert.ok(shot, 'a missile is launched');
-  assert.equal(shot.target, heli.id, 'at the helicopter, not the nearer jet');
-  assert.equal(shot.damage, tiers[2].sam.damage);
-  const lone = airScene(3, ['jet_fighter']);
-  for (let i = 0; i < 6 && !(lone.u.samReady > 0); i++) { lone.g.tickN++; upgradeStep(lone.g, .1); }
-  const j = [...lone.g.projectiles.values()].find((p) => p.shooter === lone.u.id);
-  assert.ok(j && Math.abs(j.damage - tiers[2].sam.damage * .35) < 1e-9, 'a jet alone is engaged, weakly');
-  assert.ok(jet);
-});
-
-test('MANPADS rifle squads bring a helicopter down; without it they cannot', () => {
-  const fight = (level) => {
-    const g = create(), a = hqOf(g, 0), b = hqOf(g, 1), mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
-    for (const c of g.civs) { c.visible.fill(1); c.explored.fill(1); }
-    const own = [];
-    for (let i = 0; i < 8; i++) {
-      const u = g.spawn(g.civs[0], 'rifle_squad', a, 1.2);
-      Object.assign(u, { x: mid.x - .5 + (i % 4) * .45, z: mid.z - .5 + Math.floor(i / 4) * .45 }); u.tile = tileAt(u.x, u.z);
-      const lv = [0, 0, 0, 0]; lv[MANPADS] = level; if (level) setMods(u, lineMods(ACTION_UNITS.rifle_squad, lv));
-      own.push(u);
-    }
-    const h = g.spawn(g.civs[1], 'helicopter', b, 1.2);
-    Object.assign(h, { x: mid.x + 4, z: mid.z, altitude: 1.2 }); h.tile = tileAt(h.x, h.z);
-    let aimed = 0;
-    for (let i = 0; i < 90 * TICK_HZ && h.hp > 0 && g.units.has(h.id); i++) {
-      const t = own.find((u) => u.hp > 0 && g.units.has(u.id));
-      if (!t) break;
-      if (t.id !== aimed) { aimed = t.id; g.command(1, { c: 'airMission', mission: 'attack', units: [h.id], target: t.id }); }
-      g.tick(); g.outbox.length = 0;
-    }
-    return !(h.hp > 0) || !g.units.has(h.id);
-  };
-  assert.equal(fight(0), false, 'plain rifles cannot touch it');
-  assert.equal(fight(3), true, 'MANPADS III shoot it down');
-});
-
 test('the fighter jet hits helicopters x1.6 (two missiles down one: airwing test)', () => {
   assert.equal(ACTION_UNITS.jet_fighter.vsHelicopter, 1.6);
   assert.ok(ACTION_UNITS.jet_fighter.desc.includes('helicopters'));
 });
 
-test('the AI buys MANPADS for its rifle squads once it has seen helicopters', () => {
-  const g = create(), civ = g.civs[1];
-  g.time = 900;
-  civ.res = { materials: 5000, energy: 5000 };
-  const home = g.sites.find((s) => s.owner === 1 && s.hq);
-  const hq = hqOf(g, 1);
-  hq.upg = { kind: 'gun', key: 'gun', level: 1, left: 999, total: 999, line: 0 };   // the headquarters busy: no engineer lines
-  const b = addFacility(g, civ, home, 'barracks', openSlots(g, home)[0], { instant: true });
-  const own = Array.from({ length: 4 }, () => { const u = g.spawn(civ, 'rifle_squad', b, 1.2); u.src = b.id; return u; });
-  const heli = Array.from({ length: 3 }, () => ({ type: 'helicopter', owner: 0, hp: 150 }));
-  for (let i = 0; i < 6 && !b.upg; i++) aiUpgrades(g, civ, [home], own, heli, {});   // (a perimeter turret may come first)
-  assert.equal(b.upg?.key, 'rifle_squad');
-  assert.equal(b.upg.line, MANPADS, 'the MANPADS line');
-  // without helicopters seen it picks something else
-  const g2 = create(), c2 = g2.civs[1];
-  g2.time = 900; c2.res = { materials: 5000, energy: 5000 };
-  const home2 = g2.sites.find((s) => s.owner === 1 && s.hq);
-  hqOf(g2, 1).upg = { kind: 'gun', key: 'gun', level: 1, left: 999, total: 999, line: 0 };
-  const b2 = addFacility(g2, c2, home2, 'barracks', openSlots(g2, home2)[0], { instant: true });
-  const own2 = Array.from({ length: 4 }, () => { const u = g2.spawn(c2, 'rifle_squad', b2, 1.2); u.src = b2.id; return u; });
-  const rifles = Array.from({ length: 3 }, () => ({ type: 'rifle_squad', owner: 0, hp: 108 }));
-  for (let i = 0; i < 6 && !b2.upg; i++) aiUpgrades(g2, c2, [home2], own2, rifles, {});
-  assert.ok(b2.upg, 'it buys a line');
-  assert.notEqual(b2.upg.line, MANPADS);
-});
