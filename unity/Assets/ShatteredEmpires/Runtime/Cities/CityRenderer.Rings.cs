@@ -216,7 +216,7 @@ namespace SE.Runtime.Cities
                     GroundDisc(p, r, float.NegativeInfinity, lift + .0006f, new float3(.19f, .18f, .17f), SurfaceKind.Asphalt);
                 }
             }
-            if (R(12) < .08f)
+            if (R(12) < .025f)   // pass 3 (calm): masonry in the gutter rarely; the rubble masses carry the debris
             {
                 var p = math.lerp(a, b, R(13)) + math.lerp(sideA, sideB, .5f) * (R(1) < .5f ? -1 : 1) * (h - .02f);
                 for (int i = 0; i < 2; i++)
@@ -228,7 +228,7 @@ namespace SE.Runtime.Cities
                 }
             }
             // a cast-iron street lamp on the kerb now and then (StreetLamp_A), arm over the road; some knocked askew
-            if (lampModel && R(22) < .09f)
+            if (lampModel && R(22) < .035f)   // pass 3: far fewer lamps (thin dark verticals read as speckle)
             {
                 float ls = R(23) < .5f ? -1 : 1;
                 var side = math.normalizesafe(math.lerp(sideA, sideB, .5f));
@@ -236,7 +236,7 @@ namespace SE.Runtime.Cities
                 var toward = -side * ls;
                 float yaw = math.atan2(toward.x, toward.y);
                 float y = Ground(p.x, p.y) - .004f;
-                if (R(24) < .3f)
+                if (R(24) < .6f)   // most of the survivors are bent or knocked down
                     PutRot(Part.Lamp, new float3(p.x, y, p.y), quaternion.EulerZXY((R(25) - .5f) * .7f, MapSpace.Yaw(yaw), (R(26) - .5f) * .7f), new float3(.13f), new float3(.9f));
                 else Put(Part.Lamp, new float3(p.x, y, p.y), yaw, new float3(.13f), new float3(.9f));
             }

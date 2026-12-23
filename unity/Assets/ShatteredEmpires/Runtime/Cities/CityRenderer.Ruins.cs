@@ -102,6 +102,7 @@ namespace SE.Runtime.Cities
                 switch (what)
                 {
                     case 0:   // a rubble drift: a low heap with brick dust thrown across the flags
+                    case 2:   // (pass 3, calm: no market stalls, small props read as speckle)
                     case 3:
                         Module(c, Part.CollapseB, 0, 0, new float3(.20f, .055f, .15f), new float3(.80f, .77f, .72f), Hash(seed, 40 + k) * 6.28f);
                         for (int j = 0; j < 3; j++)
@@ -120,17 +121,11 @@ namespace SE.Runtime.Cities
                         var s = p + Polar(a + 2.2f) * .09f;
                         GroundSector(s, 0, .06f, 0, 2 * math.PI, -.00105f, new float3(.27f, .25f, .23f), Yard(SurfaceKind.Soil));
                         break;
-                    case 2:   // collapsed market stalls: timber frames, tarps faded and fallen in
-                        for (int j = 0; j < 3; j++)
-                        {
-                            float x = -.11f + j * .11f, z = (j % 2) * .05f;
-                            var tarp = math.lerp(Tarp(seed + j * 7), new float3(.45f, .42f, .37f), .45f);
-                            Module(c, Part.Box, x, z, new float3(.075f, .035f, .06f), Timber(seed + j) * .7f);
-                            if (j == 1) ModuleRot(c, Part.Roof, x, z, new float3(.09f, .03f, .075f), tarp, .35f, .2f, 0, .02f);
-                            else Module(c, Part.Roof, x, z, new float3(.09f, .03f, .075f), tarp, 0, .035f);
-                        }
-                        Module(c, Part.CollapseB, .02f, -.08f, new float3(.12f, .03f, .08f), new float3(.62f, .52f, .42f), .6f);
-                        break;
+>>>
+<<<OLD
+                if (k == 1 && Hash(seed, 70) < .5f) break;
+===
+                if (k == 1) break;   // pass 3: one wreck per square
                     default:   // the square's centrepiece: a dry, broken fountain or a toppled monument
                         var stone = new float3(.52f, .50f, .46f);
                         if (Hash(seed, 3) < .5f)

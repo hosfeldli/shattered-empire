@@ -49,11 +49,11 @@ namespace SE.Runtime.Cities
             bool industrial = kind == "industrial" || kind == "military" || kind == "coastal";
             float width = industrial ? .68f : .49f;
             // env-art 2026-12-12: the lot round a ruined house: garden walls, a fence, beds, a path and clutter (TownYard_A)
-            if (!industrial && YardModel) Module(c, Part.Yard, 0, 0, new float3(.98f, .12f, .98f), new float3(.92f));
+            // ruins pass 3 (user: "too busy visually"): the yard's fences, beds and clutter are left out; one shrub stays
             // 2026-12-19 (user: "fix the bush"): the yard's bushes are leaf-card shrubs (Part.Shrub) where TownYard_A had its
             // smooth ellipsoid lumps (build_town.py town_yard, now left out of the model)
             if (!industrial && YardModel)
-                for (int k = 0; k < 3; k++)
+                for (int k = 1; k < 2; k++)
                 {
                     float sx = k == 0 ? .39f : k == 1 ? .42f : -.41f, sz = k == 0 ? .35f : k == 1 ? -.37f : -.05f, r = k == 1 ? .13f : .11f;
                     float g = Hash(seed, 140 + k);
