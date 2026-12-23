@@ -200,6 +200,7 @@ namespace SE.Runtime.App
             rts = new RtsCamera(cam);
             rts.Bind(session.World);
             commander = new Commander(session, rts, units);
+            InitBodyCam();   // body cam (GameBootstrap.BodyCam.cs)
             session.BeforeGeometryChange = terrain.CompleteAll;
             session.GeometryBusy = terrain.PollBusy;
             session.Welcomed += OnWelcomed;
@@ -333,6 +334,7 @@ namespace SE.Runtime.App
         // ------------------------------------------------------------------ menu with a living world behind it
         void ShowMenu(string status, bool rootPage = true)
         {
+            ResetBodyCam();
             EndMatchAudio();   // the last match's sound stops here (GameBootstrap.Horde.cs; blightaudio 2026-12-20)
             audioDirector?.MenuScore(true);
             // back from a match or a lobby: leave the Steam lobby too (never on the first menu, where an
@@ -888,6 +890,7 @@ namespace SE.Runtime.App
             rts.PointerOverUi = overUi;
             if (phase == Phase.Playing && !(hud?.MenuVisible ?? false))
             { if (reviewCapturing) rts.UserControl = false; rts.Update(dt); }
+            BodyCamBegin(dt);
             // comfort settings: shake, flashes, edge pan, pan speed, weather, marker contrast
             rts.Shake = fx.Shake * GameSettings.ShakeScale;
             fx.ViewFocus = new float3(rts.Focus.x, rts.Focus.y, rts.Focus.z); fx.ViewDistance = rts.Distance;   // blasts shake by proximity to the view
@@ -896,7 +899,7 @@ namespace SE.Runtime.App
             rts.PanSpeed = GameSettings.CameraSpeed;
             atmosphere.VisualIntensity = GameSettings.WeatherIntensity;
             units.HighContrast = GameSettings.HighContrastMarkers;
-            if (phase == Phase.Playing && !reviewCapturing) commander.Update(time, overUi);
+            if (phase == Phase.Playing && !reviewCapturing) commander.Update(time, overUi || BodyCamTakesPointer);
             long tq = Stopwatch.GetTimestamp();
             PhaseMarkers[0].Begin();
             PresentHorde(dt);   // BLIGHT survival mode (GameBootstrap.Horde.cs); reads this frame's events first
@@ -939,6 +942,7 @@ namespace SE.Runtime.App
             var cam = rts.Cam;
             float camX = SE.Runtime.Rendering.ViewLod.EyeOr(cam).x;   // the logical eye: the telephoto camera stands far back
             using (UnitsMarker.Auto()) units.Update(session.Units, world, session.CivColor, camX, rts.Focus, rts.Distance, time, dt, session.Structures);
+            BodyCamEnd(dt);
             using (AnimateMarker.Auto()) city.Animate(time, session.Units.RenderTime, rts.Focus, rts.Distance, atmosphere.WindMap);
             HudOverlayMarker.Begin();
             hud?.BadgeCounts(units.Badges, p => rts.ToScreen(new Vector3(p.x, p.y, p.z)));
@@ -976,6 +980,7 @@ namespace SE.Runtime.App
                 hud.Map.WeatherChanged();
             }
             atmosphere.Update(world, session.Weather, new float3(rts.Focus.x, rts.Focus.y, rts.Focus.z), rts.Distance, fx, time, dt);
+            BodyCamPresent();
             Mark(7, ref tq);
             fx.Wind = atmosphere.WindMap;
             if (fx.GroundAt == null) fx.GroundAt = world.GroundHeight;
@@ -1302,25 +1307,15 @@ namespace SE.Runtime.App
                     {
                         var p = EventPoint(e, false, .01f);
                         if (!Near(p, reach)) break;
-                        float scale = Mathf.Max(0.6f, e.Radius > 0 ? e.Radius * 1.4f : 0.7f);
                         if (e.Airburst && session.ActionRts && e.Weapon >= 0 && ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon], "") == "airburst") { }   // drawn by its 'flak' event (D)
                         else if (e.Airburst) { fx.AirBurst(p + new float3(0, IsAirTarget(e.Target) ? 0 : 1.6f, 0)); audioDirector?.Play("flak", p, 0.8f, 5f, 2, rts.Distance); }
                         // R48: a squad's hand grenade is drawn where the lob lands (EffectsRenderer GrenadeBurst), never as a shell's blast;
                         // its shoulder-fired rocket bursts at man scale
                         else if (e.Grenade) audioDirector?.Play("explosion", p, .45f, 3f, 2, rts.Distance);
-                        else if (e.Rocket) { fx.RocketHit(p, e.To >= 0 && e.To < world.Grid.N ? world.Biome[e.To] : 2); audioDirector?.Play("explosion", p, .6f, 4f, 2, rts.Distance); }
-                        // a tank's high-explosive round (2026-11-20, server def.blast): a fireball and a ring out to its blast radius
-                        else if (e.Radius > 0 && e.Weapon >= 0 && ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon], "") == "cannon")
-                        {
-                            fx.TankShellBlast(p, e.Radius, e.Radius > .5f);
-                            audioDirector?.Play("explosion_big", p, 1f, 6f, 3, rts.Distance);
-                        }
-                        else
-                        {
-                            fx.Impact(p, scale, e.To >= 0 && e.To < world.Grid.N ? world.Biome[e.To] : 2);
-                            if (!session.ActionRts) fx.Crater(p, .16f * scale + .06f);
-                            audioDirector?.Play(scale > 1.1f ? "explosion_big" : "explosion", p, 1f, 6f, 3, rts.Distance);
-                        }
+                        // explosions lane (2026-12-22): the blast itself, by calibre, shared with the -fb-shots explosions lab
+                        // (GameBootstrap.ExplosionShots.cs PresentBlastImpact)
+                        else PresentBlastImpact(e.Weapon >= 0 ? ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon], "") : "", p, e.Radius,
+                            e.To >= 0 && e.To < world.Grid.N ? world.Biome[e.To] : 2, e.Rocket);
                         break;
                     }
                     case "hit":

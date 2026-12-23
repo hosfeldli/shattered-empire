@@ -75,7 +75,7 @@ Every tree is well inside the 1,500-2,000 LOD0 budget. The spruce, the most comm
   - `temperate_forest_units`: units at a wood's edge at tactical zoom. Crowns were one bright, textured mass; now they are a few dark clumps on visible limbs, with the ground showing between and under them.
   - `temperate_forest_close`: closed ball crowns become open clumped trees with trunks and limbs in view.
   - `boreal_forest_tactical`: narrower spruces with sky through the tiers.
-- **Open point.** With the new lit-top/dark-underside value structure the crowns read somewhat darker overall than before. If the user finds them too dark, raise `.22` in the `shade()` base of `broadleaf()` toward `.28`, or raise `CROWN_TINT`.
+- **Crown tone.** With the lit-top/dark-underside value structure the crowns first read darker than before. Following review, the `shade()` base in `broadleaf()` was raised halfway back (.22 -> .25, of a possible .28), so they sit between the old and new tone.
 
 ## Perf
 

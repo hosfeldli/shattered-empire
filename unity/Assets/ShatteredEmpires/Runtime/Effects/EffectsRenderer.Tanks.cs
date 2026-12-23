@@ -59,7 +59,9 @@ namespace SE.Runtime.Effects
         public void TankShellBlast(float3 p, float radius, bool premium)
         {
             float scale = math.max(.75f, radius * 1.9f);
-            Explosion(p, scale);
+            // explosions lane (2026-12-22): the HE round by calibre (a fireball ~9 m, earth and smoke), then its lethal ring
+            if (!PerfFlags.OffExplosionFx) Detonate(p, CalibreOf("cannon", radius), 2);
+            else Explosion(p, scale);
             // the lethal area: a bright ring racing out to the blast radius and a scorched flash disc
             var ring = premium ? new float3(.7f, .9f, 1f) : new float3(1f, .78f, .42f);
             Emit(p + new float3(0, .02f, 0), float3.zero, .05f, radius * 5.2f, .38f, ring, new float3(1f, .45f, .12f), .55f, true, .6f, 0, 0, Ring);

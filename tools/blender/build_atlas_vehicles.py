@@ -77,11 +77,11 @@ MK_TECH = [('box', (.155, .03, .19), (.02, .055, .03), 0), ('box', (-.155, .03, 
            ('disc', (0, .33, .21), .04, .02)]                                                               # and a hood roundel
 # the technical's paint: a faded civilian white, sand and mud repaint instead of the military camouflage
 CAMO_TECH = [(.66, .63, .55), (.55, .47, .34), (.30, .27, .22)]
-MK_WARTHOG = [('disc', (.40, .02, .03), .058, .12), ('disc', (-.40, .02, .03), .058, .12),   # wing-top roundels
-              ('box', (.27, -.54, .12), (.03, .06, .07), 0), ('box', (-.27, -.54, .12), (.03, .06, .07), 0)]   # tail fins
-MK_HELI = [('box', (0, -.36, .2), (.07, .045, .3), 0),             # tail-boom band
-           ('box', (0, -.615, .2), (.16, .035, .3), 0),             # horizontal stabiliser
-           ('box', (.2, .01, .12), (.045, .05, .025), 0), ('box', (-.2, .01, .12), (.045, .05, .025), 0)]   # stub-wing tops (2026-12-13)
+# air lane 2026-12-23 (helicopter and Warthog redesign): small, faded national markings only (no bands or big panels)
+MK_WARTHOG = [('disc', (.44, .0, .0), .036, .10), ('disc', (-.44, .0, .0), .036, .10),   # wing-top roundels, outboard
+              ('box', (.207, -.50, .10), (.03, .05, .04), 0), ('box', (-.207, -.50, .10), (.03, .05, .04), 0)]   # fin flashes
+MK_HELI = [('box', (0, -.66, .31), (.04, .05, .05), 0),               # fin flash
+           ('box', (.15, .02, .17), (.035, .035, .02), 0), ('box', (-.15, .02, .17), (.035, .035, .02), 0)]   # stub-wing tops
 MK_RECON = [('box', (0, .0, .075), (.07, .13, .04), 0)]       # top deck panel (2026-12-13: drones on the atlas)
 MK_STRIKE = [('disc', (.30, -.10, .02), .05, .06), ('disc', (-.30, -.10, .02), .05, .06)]   # wing-top roundels
 MK_BOMBER = [('disc', (.45, -.08, .03), .075, .15), ('disc', (-.45, -.08, .03), .075, .15)]   # wing-top roundels
@@ -89,6 +89,8 @@ MK_JET = [('disc', (.28, -.17, .014), .045, .018), ('disc', (-.28, -.17, .014), 
           ('box', (.14, -.50, .19), (.04, .05, .03), 0), ('box', (-.14, -.50, .19), (.04, .05, .03), 0)]   # fin flashes on the canted fins
 # the jet's paint (2026-12-19 remodel): a two-tone air-superiority grey (light and medium grey in soft disruptive patches)
 CAMO_JET = [(.60, .63, .66), (.47, .50, .54), (.47, .50, .54)]
+# air lane 2026-12-23: the Warthog in a dark, matte two-tone ground-attack grey (the shared light air greys read as a toy)
+CAMO_WARTHOG = [(.42, .44, .45), (.35, .37, .38), (.29, .31, .32)]
 
 
 def table(ns):
@@ -160,7 +162,7 @@ def table(ns):
         cull=lambda c, n: n.z < -.9 and c.z < .08, seed=31.4, camo=CAMO_TECH, camo_scale=1.3)
     T['Warthog'] = dict(
         parts=[('Warthog', lambda: mil(ns, 'warthog', 'Warthog'), (1, 1, 1), (0, 0, 0), 0)],
-        gear=None, ground=-1.0, markings=MK_WARTHOG, cull=None, seed=21.0, camo=se_atlas.CAMO_AIR, camo_scale=1.6, panels=.32)
+        gear=None, ground=-1.0, markings=MK_WARTHOG, cull=None, seed=21.0, camo=CAMO_WARTHOG, camo_scale=1.6, panels=.14)
     # 2026-12-19: the Fighter Jet (build_military.jet_fighter, remodelled the same day): two-tone grey with panel lines,
     # the aircraft LOD budget (the Warthog's 1300 / 340)
     T['Jet'] = dict(
@@ -168,7 +170,7 @@ def table(ns):
         gear=None, ground=-1.0, markings=MK_JET, cull=None, seed=33.0, camo=CAMO_JET, camo_scale=2.6, panels=.12, lod=(1300, 340))
     T['Helicopter'] = dict(
         parts=[('Helicopter', lambda: mil(ns, 'helicopter', 'Helicopter'), (1, 1, 1), (0, 0, 0), 0)],
-        gear=None, ground=-1.0, markings=MK_HELI, cull=None, seed=23.0, camo=se_atlas.CAMO_HELI, camo_scale=2.2, panels=.3)
+        gear=None, ground=-1.0, markings=MK_HELI, cull=None, seed=23.0, camo=se_atlas.CAMO_HELI, camo_scale=2.2, panels=.14)
     T['Bomber'] = dict(
         parts=[('Bomber', lambda: mil(ns, 'bomber', 'Bomber', 0), (1, 1, 1), (0, 0, 0), 0)],
         gear=None, ground=-1.0, markings=MK_BOMBER, cull=None, seed=25.0, camo=se_atlas.CAMO_AIR, camo_scale=1.2, panels=.32,

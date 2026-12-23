@@ -1,0 +1,87 @@
+using SE.Runtime.CameraControl;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.RenderGraphModule;
+using UnityEngine.Rendering.RenderGraphModule.Util;
+using UnityEngine.Rendering.Universal;
+
+namespace SE.Runtime.Effects
+{
+    /// <summary>
+    /// Body cam footage (2026-12-23): while a unit's point of view is shown (<see cref="BodyCam"/>), one full-screen pass
+    /// after URP's post-processing turns the frame into helmet-camera footage (SE/BodyCam): a wide lens with barrel
+    /// distortion and colour fringing toward the corners, a slightly soft small sensor, a crushed, contrasty,
+    /// desaturated grade with a faint green cast, noise that grows in the shadows, a heavy vignette, and the shocks the
+    /// controller drives (blast blur and whiteout, the static and tearing of a feed taking over or dying, the black of a
+    /// lost signal). Exposure follows the controller's slow auto-exposure. Nothing runs while no view is shown.
+    /// PerfFlags.OffBodycamFx (-perf-off bodycamfx) shows the view without the footage look.
+    /// </summary>
+    public sealed class BodyCamPost : System.IDisposable
+    {
+        static readonly int ShockId = Shader.PropertyToID("_SE_BodyCam"), FeedId = Shader.PropertyToID("_SE_BodyCam2");
+        readonly BodyCam view;
+        readonly Material material;
+        readonly FootagePass pass;
+        Camera target;
+        bool on;
+
+        public BodyCamPost(BodyCam view)
+        {
+            this.view = view;
+            var shader = Resources.Load<Shader>("Shaders/BodyCam");
+            if (shader == null) shader = Shader.Find("SE/BodyCam");
+            if (shader == null) { Debug.LogWarning("Shattered Empires: SE/BodyCam shader missing; the body cam shows without its footage look"); return; }
+            material = new Material(shader) { name = "SE body cam", hideFlags = HideFlags.DontSave };
+            pass = new FootagePass(material);
+            RenderPipelineManager.beginCameraRendering += BeginCamera;
+        }
+
+        /// <summary>Per frame, after the controller placed the camera.</summary>
+        public void Update(Camera cam)
+        {
+            target = cam;
+            on = material != null && view != null && view.Active && !PerfFlags.OffBodycamFx;
+            if (!on) return;
+            material.SetVector(ShockId, new Vector4(view.Static, view.Black, view.Blur, view.Whiteout));
+            material.SetVector(FeedId, new Vector4(view.Glitch, Time.unscaledTime % 600f, Mathf.Max(.2f, view.Exposure), view.Shake));
+        }
+
+        void BeginCamera(ScriptableRenderContext context, Camera cam)
+        {
+            if (!on || cam != target) return;
+            cam.GetUniversalAdditionalCameraData()?.scriptableRenderer?.EnqueuePass(pass);
+        }
+
+        public void Dispose()
+        {
+            RenderPipelineManager.beginCameraRendering -= BeginCamera;
+            if (material != null) Object.Destroy(material);
+        }
+
+        /// <summary>The camera colour through SE/BodyCam into a copy that becomes the camera colour.</summary>
+        sealed class FootagePass : ScriptableRenderPass
+        {
+            readonly Material material;
+
+            public FootagePass(Material material)
+            {
+                this.material = material;
+                renderPassEvent = RenderPassEvent.AfterRenderingPostProcessing;
+                requiresIntermediateTexture = true;
+            }
+
+            public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
+            {
+                var resources = frameData.Get<UniversalResourceData>();
+                if (resources.isActiveTargetBackBuffer) return;
+                var source = resources.activeColorTexture;
+                if (!source.IsValid()) return;
+                var desc = renderGraph.GetTextureDesc(source);
+                desc.name = "SE body cam"; desc.clearBuffer = false;
+                var destination = renderGraph.CreateTexture(desc);
+                renderGraph.AddBlitPass(new RenderGraphUtils.BlitMaterialParameters(source, destination, material, 0), "SE body cam footage");
+                resources.cameraColor = destination;
+            }
+        }
+    }
+}

@@ -87,7 +87,7 @@ namespace SE.Runtime.Military
         public int Drawn { get; private set; }
 
         /// <summary>A strategic badge: where it is (map), how many units it stands for, their role and owner.</summary>
-        public struct Badge { public float3 MapPos; public int Count, Category, Owner; }
+        public struct Badge { public float3 MapPos; public int Count, Category, Owner; public float Px; public float2 Offset; }   // fb/readable: icon pixels and stack offset (0: the old badges)
         /// <summary>This frame's strategic badges (empty at closer zoom), for the count labels.</summary>
         public readonly List<Badge> Badges = new List<Badge>();
         readonly Dictionary<long, int> badgeIndex = new Dictionary<long, int>();
@@ -333,6 +333,7 @@ namespace SE.Runtime.Military
         {
             if (shooter > 0) { lastShot[shooter] = (target, time, point); shotCounts.TryGetValue(shooter, out int shots); shotCounts[shooter] = shots + 1; }
             if (target > 0) incoming[target] = (time, shooter);
+            ShotNoted?.Invoke(shooter, target);   // bodycam: recoil and incoming fire (SE.Runtime.CameraControl.BodyCam)
         }
 
         void Ensure(int n)
@@ -429,6 +430,7 @@ namespace SE.Runtime.Military
             readabilityCamDist = camDist;
             BeginReadability(civColor);
             Badges.Clear(); badgeIndex.Clear();
+            BeginIcons(camDist, Camera.main, focus);   // fb/readable: unit icons and ground team rings (UnitRenderer.Icons.cs)
             armorCount = 0;
             if (!world.Ready) return;
             var grid = world.Grid;
@@ -451,10 +453,11 @@ namespace SE.Runtime.Military
                 }
             }
             Ensure(store.SlotCount);
+            frameTime = time;
             SetAirZoom(camDist, Camera.main);   // airhimars: aircraft draw-height compression for this zoom (UnitRenderer.Flight.cs)
             int level = camDist > StrategicDistance ? 0 : camDist > OperationalDistance ? 1 : 2;
             var viewCam = Camera.main;
-            airEyeOk = viewCam != null;
+            airEyeOk = viewCam != null && !PovTrueHeights;   // bodycam: true sizes seen from the unit's own eye
             if (airEyeOk) airEye = viewCam.transform.position;
             bool cullView = !PerfFlags.LegacyUnitCull && viewCam != null;
             if (cullView) GeometryUtility.CalculateFrustumPlanes(viewCam, viewPlanes);
@@ -582,7 +585,7 @@ namespace SE.Runtime.Military
                 // The margin covers shadows cast into the frame and men stepping in at the screen edge.
                 // Scale phase 2: strategic badges are culled too (wider margin); LegacyUnitCull turns all culling off,
                 // LegacyUnitLod only the strategic part.
-                if (!emitting && cullView && (level > 0 || !PerfFlags.LegacyUnitLod) && !IsAir(kind))   // emitting: culled in GroundPrepass
+                if (!emitting && cullView && (level > 0 || !PerfFlags.LegacyUnitLod) && !IsAir(kind) && u.Id != PovUnit)   // emitting: culled in GroundPrepass; bodycam: never its own unit
                 {
                     var wp = new Vector3(x, tileHeight, -z);
                     bool inView = true;
@@ -649,7 +652,7 @@ namespace SE.Runtime.Military
                 float4 body = new float4(Paint(u.Owner, kind, team.xyz) * (0.84f + 0.16f * hp), 0);
                 var p = new float3(x, ground, z);
                 drawn++;
-                figureTeam = TeamWear(team.xyz);
+                figureTeam = HelmetPaint(team.xyz);   // fb/readable: field paint on the helmet cover, not a saturated sticker
                 bool selectedUnit = Selected.Contains(u.Id);
                 bool hostile = !IsAir(kind) && IsHostile != null && IsHostile(u.Owner);
                 // engineers carry no team circle (user request 2026-11-18): only the selection ring when selected
@@ -666,18 +669,27 @@ namespace SE.Runtime.Military
                 // the switches cover the zoomed-out team rings too (friend > 0 already fades them in from TeamRingDistance);
                 // enemy role glyphs stay whatever the switch says
                 bool ring = marked || friend > 0;
+                // fb/readable: every drawn unit into this frame's icons (aircraft at their drawn height), whose and what
+                bool foe = IsHostile != null && IsHostile(u.Owner);
+                if (iconsActive) IconUnit(s, kind, x, IsAir(kind) ? ground + (u.Motion.Present ? Mathf.Max(0f, DrawnAlt(s, airAlt[s])) : .6f) : ground + .04f, z,
+                    u.Owner, team, foe, selectedUnit, hovered, !foe && (IsOwn == null || IsOwn(u.Owner)));
                 if (level > 0 && (selectedUnit || !IsAir(kind)) && (ring || (hostile && camDist >= GlyphDistance)))
                 {
                     // whose unit it is: the team outline circle (or the selection ring)
                     if (!ringless && ring) GroundRing(x, emitting ? visRingGround[it] : RingGround(view, x, ground, z, s), z, s, team, selectedUnit, camDist, marked ? RingStyleOf(u.Stance, u.Flags) : RingSolid, u.Flags, marked, friend);
                     // and what it is: a role glyph over an enemy under the cursor, or over every enemy when zoomed out
-                    if (hostile && (hovered || camDist >= GlyphDistance)) RoleGlyph(s, kind, p, team, camDist);
+                    if (hostile && iconAlpha <= 0f && (hovered || camDist >= GlyphDistance)) RoleGlyph(s, kind, p, team, camDist);   // fb/readable: the icons say it once they show
                 }
                 else if (selectedUnit)
                     Put(Model.Ring, new float3(x, ground + 0.015f, z), 0, new float3(markerScale * 1.4f), new float4(.54f, .86f, .65f, .18f));
-                if (level > 0 && !IsAir(kind)) ContactShadow(kind, s, x, ground, z, yaw[s], close);   // grounding blob (UnitRenderer.ContactShadows.cs)
+                if (level > 0 && !IsAir(kind))
+                {
+                    ContactShadow(kind, s, x, ground, z, yaw[s], close);   // grounding blob (UnitRenderer.ContactShadows.cs)
+                    TeamPool(kind, s, x, ground, z, team, foe ? 3 : IsOwn == null || IsOwn(u.Owner) ? 1 : 2, camDist);   // fb/readable: the team ring on the ground at mid zoom
+                }
                 if (level == 0)
                 {
+                    if (iconsActive) continue;   // fb/readable: the icons stand for the unit (UnitRenderer.Icons.cs); -perf-off readable keeps these badges
                     // strategic (bible §29): one badge per type of unit on a hex, shaped by role (circle:
                     // infantry, rectangle: vehicles, diamond: aircraft) with a dark rim so shape, not
                     // colour alone, tells them apart; units of one kind sharing a hex merge into one
@@ -827,7 +839,9 @@ namespace SE.Runtime.Military
                 OperationalKit(kind, s, p, sc, u.Motion.Equipment, level);   // UnitRenderer.UpgradeKit.cs
             }
             if (emitting) { FinishEmit(view, time, dt); emitting = false; }   // B1: squads, sort, one append per batch half
+            EndIcons();   // fb/readable: clusters into icons and count labels
             BuildingGlyphs(structures, world, civColor, camX, focus, camDist, time);   // §37 building-type cards (UnitRenderer.BuildingGlyphs.cs)
+            RankBadges(structures, world, civColor, camX, focus, camDist);   // fb/readable: facility level badges (UnitRenderer.RankBadges.cs)
             DrawCasualties(time, world, focus, camDist);
             long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
             foreach (var b in batches) b.Upload();
@@ -1090,9 +1104,14 @@ namespace SE.Runtime.Military
                     pose == PoseKneel || pose == PoseDeploy, dt, time, ref gait);
                 if (level == 2)
                 {
+                    // bodycam: the man carrying the camera is its eye; he is recorded and left undrawn (UnitRenderer.BodyCam.cs)
+                    if (PovFigureHere(id, f)) RecordFigurePov(slot, foot, figureFacing, facing, scale, gait, pose, shotAge);
+                    else
+                    {
                     if (stand < .5f) FigureContactShadow(foot, scale);   // not for a man down in a trench (UnitRenderer.ContactShadows.cs)
                     AddFigure(ManTorso(torsoOf[slot], equipment, f, flaming), foot, figureFacing, scale, body, rigStride, Mathf.Max(spread[slot], stand * .6f),
                         rigPhase, shotAge, equipment, view, assisting, reloadCycle, seed, pose, poseTime, gait, slot * MaxFigures + f, hitAge);
+                    }
                     if (f < flameMen && wandSet.N < 3)
                     {
                         var wp = new float4(foot, figureFacing);
@@ -1115,6 +1134,7 @@ namespace SE.Runtime.Military
                 }
             }
             if (flameMen > 0 && wandSet.N > 0) { wandSet.At = time; wands[id] = wandSet; }
+            if (level == 2) EndSquadPov(id);
             }   // fixed (trail)
             if (mortar && level == 2 && setup > .15f)
             {
@@ -1452,6 +1472,7 @@ namespace SE.Runtime.Military
             if (kind == Kind.AutoTank) scale *= 1.12f;
             if (kind == Kind.AirDefense) scale *= AirDefenseScale;   // R38: the rebuilt AA gun carrier, sized against the tanks
             if (kind == Kind.Buggy || kind == Kind.FieldGun) scale *= .84f;
+            if (IsPov(slot)) RecordVehiclePov(kind, slot, at, rot, scale, shotAge);   // bodycam (UnitRenderer.BodyCam.cs)
             var paint = new float4(body.xyz * 1.2f + .012f, 0);   // Paint already carries the team tint and the lift (no big additive grey: it washed red to salmon)
             // True proportions: the tracked hull models are drawn 64% as wide and 12% longer than built, so a
             // main battle tank is ~4 m wide, ~7.7 m long and ~2.4 m tall beside 1.75 m soldiers.
@@ -1814,6 +1835,7 @@ namespace SE.Runtime.Military
                 float dAir = math.distance(airEye, (float3)MapSpace.W(pos)), dGround = math.distance(airEye, (float3)MapSpace.W(p));
                 s *= math.lerp(1f, math.clamp(dAir / math.max(dGround, 1e-3f), .4f, 1f), .85f);
             }
+            if (IsPov(slot)) RecordAirPov(kind, slot, pos, rot, s, alt);   // bodycam (UnitRenderer.BodyCam.cs)
             var heliColor = AtlasAir(kind) ? body : new float4(body.xyz * 1.35f + .07f, 0);   // atlas airframes: the team marking colour as is
             // beyond the detail distance: the merged LOD with the detailed model's transform (UnitRenderer.MergedLods.cs);
             // its helicopter LODs have no rotors, so the detailed main rotor turns over it
@@ -1825,7 +1847,7 @@ namespace SE.Runtime.Military
                 lodAir.Add(InstanceData.TRS(mat, rot, new float3(ms), kind == Kind.Heli ? heliColor : body));
                 if (kind == Kind.Heli)
                     DetailPart(Detail.Rotor, mat + math.rotate(rot, new float3(0, .316f, .08f) * ms),
-                        math.mul(rot, quaternion.RotateY(time * (19f + flightBlend * 32f) + phase)), ms * 1.55f, new float4(.75f, .77f, .72f, 0));
+                        math.mul(rot, quaternion.RotateY(time * (19f + flightBlend * 32f) + phase)), ms * 1.05f, new float4(.75f, .77f, .72f, 0));
                 AirKit(kind, slot, pos, rot, s, close, a);
                 return;
             }
@@ -1837,11 +1859,13 @@ namespace SE.Runtime.Military
                         float scale = .28f * s;
                         var center = MapSpace.W(pos);
                         DetailPart(Detail.Helicopter, center, rot, scale, heliColor);
+                        // air lane 2026-12-23: the main rotor at a real attack helicopter's proportion (disc about .48 of the
+                        // fuselage length; it was 1.55, a disc wider than the whole aircraft), the tail rotor to match
                         DetailPart(Detail.Rotor, center + math.rotate(rot, new float3(0, .316f, .08f) * scale),
-                            math.mul(rot, quaternion.RotateY(time * (19f + flightBlend * 32f) + phase)), scale * 1.55f, new float4(.75f, .77f, .72f, 0));
+                            math.mul(rot, quaternion.RotateY(time * (19f + flightBlend * 32f) + phase)), scale * 1.05f, new float4(.75f, .77f, .72f, 0));
                         var tail = center + math.rotate(rot, new float3(.052f, .28f, -.65f) * scale);
                         var tailSpin = math.mul(rot, math.mul(quaternion.RotateZ(math.PI * .5f), quaternion.RotateY(time * 74f + phase)));
-                        DetailPart(Detail.Rotor, tail, tailSpin, scale * .27f, new float4(.51f, .54f, .50f, 0));
+                        DetailPart(Detail.Rotor, tail, tailSpin, scale * .20f, new float4(.51f, .54f, .50f, 0));
                     }
                     else
                     {

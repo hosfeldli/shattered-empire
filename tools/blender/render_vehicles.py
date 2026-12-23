@@ -90,6 +90,11 @@ for name in names:
     vis = VIS.get(name, 1.0)
     for o in scene.objects:
         if o.type == 'MESH' and not o.hide_render: o.matrix_world = Matrix.Scale(vis, 4) @ o.matrix_world
+    # aircraft are modelled about their own centre: lift anything below the floor onto it, so wings and stores show
+    zs = [(o.matrix_world @ Vector(c)).z for o in scene.objects if o.type == 'MESH' and not o.hide_render for c in o.bound_box]
+    if zs and min(zs) < 0:
+        for o in scene.objects:
+            if o.type == 'MESH' and not o.hide_render: o.matrix_world = Matrix.Translation((0, 0, -min(zs) + .01)) @ o.matrix_world
     co = stage(scene, vis, 1)
     figure(scene, MAN, .48 * vis + .1, .1)
     bb = [o.matrix_world @ Vector(c) for o in scene.objects if o.type == 'MESH' and not o.hide_render and o.name not in ('floor', 'Man') for c in o.bound_box]
