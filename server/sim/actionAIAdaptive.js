@@ -34,7 +34,8 @@
 import { ADAPTIVE, aiLevel } from './constants.js';
 import { ACTION_UNITS } from './actionDefinitions.js';
 import { distance } from './actionNavigation.js';
-import { WAVES, tempo, teamPushing } from './actionAIWaves.js';   // 2026-12-19: late-game waves and team offensives
+import { WAVES, tempo, teamPushing } from './actionAIWaves.js';
+import { lateClock, paceSiege } from './mapPace.js';   // aimatch (2026-12-22): per-map pacing   // 2026-12-19: late-game waves and team offensives
 
 export const ADAPT = {
   every: 20,        // s between strength evaluations
@@ -59,11 +60,14 @@ export const SHIELD = { from: 1.2, full: 2.4, min: .72, siege: 60, fade: [1800, 
  * cycle; breather: [min, max] s after a push; consolidate: s holding a captured front; works: works budget factor;
  * armour / artillery: composition tilt; raid: task-force raiders (+1 always when large enough, -1 never); prep: s of
  * artillery preparation before a push steps off.
+ * aimatch (2026-12-22, actionAIStyles): fort: armed works per base beyond the tables (actionAIWorks.defendBase);
+ * worksStart: s added to the planned works' start; counter: counter-attacks a beaten attack at any level (actionAI);
+ * a raider (raid 1) also sends raid parties between pushes (actionAIStyles.raidParty).
  */
 export const STYLES = {
-  combined: { name: 'Combined arms', opening: 570, push: 1, probes: 1, breather: [80, 120], consolidate: 80, works: 1, armour: .03, artillery: .02, raid: 0, prep: 24 },
-  raider: { name: 'Raider', opening: 500, push: .85, probes: 2, breather: [55, 85], consolidate: 55, works: .8, armour: .06, artillery: -.02, raid: 1, prep: 16 },
-  turtler: { name: 'Turtler', opening: 690, push: 1.2, probes: 1, breather: [110, 160], consolidate: 120, works: 1.45, armour: -.02, artillery: .06, raid: -1, prep: 32 },
+  combined: { name: 'Combined arms', opening: 570, push: 1, probes: 1, breather: [80, 120], consolidate: 80, works: 1, armour: .03, artillery: .02, raid: 0, prep: 24, fort: 0, worksStart: 0, counter: false },
+  raider: { name: 'Raider', opening: 500, push: .85, probes: 2, breather: [55, 85], consolidate: 55, works: .8, armour: .06, artillery: -.02, raid: 1, prep: 16, fort: -1, worksStart: 60, counter: false },
+  turtler: { name: 'Turtler', opening: 690, push: 1.2, probes: 1, breather: [110, 160], consolidate: 120, works: 1.45, armour: -.02, artillery: .06, raid: -1, prep: 32, fort: 2, worksStart: -150, counter: true },
 };
 const STYLE_WEIGHTS = { warlord: { raider: 5, combined: 3, turtler: 1 }, merchant: { combined: 4, turtler: 3, raider: 2 }, builder: { turtler: 5, combined: 3, raider: 1 } };
 const BEATS = ['build', 'probe', 'push', 'consolidate', 'breather'];
@@ -131,9 +135,10 @@ export function updateStanding(game) {
     if (!c.alive || c.horde) { if (c.siegeShield !== undefined) c.siegeShield = 1; continue; }
     const [mine, theirs] = sides(game, c, tp);
     const lead = theirs / Math.max(1, mine);
-    const late = Math.max(0, Math.min(1, (SHIELD.fade[1] - game.time) / (SHIELD.fade[1] - SHIELD.fade[0])));
+    const clock = lateClock(game);
+    const late = Math.max(0, Math.min(1, (SHIELD.fade[1] - clock) / (SHIELD.fade[1] - SHIELD.fade[0])));
     const k = Math.max(0, Math.min(1, (lead - SHIELD.from) / (SHIELD.full - SHIELD.from))) * late;
-    const [l0, l1, lf] = SHIELD.late, worn = 1 + (lf - 1) * Math.max(0, Math.min(1, (game.time - l0) / (l1 - l0)));
+    const [l0, l1, lf] = SHIELD.late, worn = (1 + (lf - 1) * Math.max(0, Math.min(1, (clock - l0) / (l1 - l0)))) * paceSiege(game);
     c.siegeShield = Math.round((1 - (1 - SHIELD.min) * k) * worn * 1000) / 1000;
   }
 }
@@ -183,11 +188,12 @@ export function adaptStep(game, civ, p, owned, floor) {
     const off = 1 - ratio, past = Math.abs(off) - ADAPT.dead;
     // 2026-12-19 late-game tempo: the band fades out over ADAPT.band (minutes 35-45), so an even late match is decided by
     // play, not held level by the trailing side's skill boost (20-match check: 2v2 remnants of 4v4s ground on past 75 min)
-    const band = Math.max(0, Math.min(1, (ADAPT.band[1] - game.time) / (ADAPT.band[1] - ADAPT.band[0])));
+    const clock = lateClock(game);   // aimatch: the map's late-game clock (mapPace)
+    const band = Math.max(0, Math.min(1, (ADAPT.band[1] - clock) / (ADAPT.band[1] - ADAPT.band[0])));
     const want = past <= 0 ? ADAPTIVE.start : ADAPTIVE.start + Math.sign(off) * past * ADAPT.span * (off < 0 ? .6 : 1) * band;
     const lv = a.level ?? ADAPTIVE.start, goal = Math.max(ADAPTIVE.min, Math.min(ADAPTIVE.max, want));
     a.level = Math.round((lv + Math.max(-ADAPT.step, Math.min(ADAPT.step, goal - lv))) * 1000) / 1000;
-    const fade = Math.max(0, Math.min(1, (ADAPT.fade[1] - game.time) / (ADAPT.fade[1] - ADAPT.fade[0])));
+    const fade = Math.max(0, Math.min(1, (ADAPT.fade[1] - clock) / (ADAPT.fade[1] - ADAPT.fade[0])));
     a.ease = Math.round(Math.max(0, Math.min(1, (ratio - ADAPT.lead[0]) / (ADAPT.lead[1] - ADAPT.lead[0]))) * fade * 100) / 100;
   }
   // ---- beats
@@ -285,12 +291,14 @@ export function runProbe(game, civ, p, owned, enemy, home, target, moveGroup) {
   moveGroup(game, group, point, { mode: 'assault' });
 }
 /** Unit ids a probe holds (kept out of operations and expansions). */
-export const probeIds = (p) => (p.probe ? p.probe.ids : []);
+// aimatch (2026-12-22): and the raider's raid party between pushes (actionAIStyles.raidParty)
+export const probeIds = (p) => [...(p.probe ? p.probe.ids : []), ...(p.party ? p.party.ids : [])];
 
 /** A short summary for diagnostics and the spectator inspector. */
 export function adaptReport(civ) {
   const a = civ.aiPlan?.adapt;
   if (!a) return null;
-  return { level: Math.round(aiLevel(civ) * 100) / 100, style: STYLES[a.style]?.name || a.style, beat: a.beat, ratio: a.ratio, ease: a.ease, pushes: a.pushes, won: a.won, lost: a.lost };
+  return { level: Math.round(aiLevel(civ) * 100) / 100, style: STYLES[a.style]?.name || a.style, beat: a.beat, ratio: a.ratio, ease: a.ease, pushes: a.pushes, won: a.won, lost: a.lost,
+    raids: a.raids || 0, counters: a.counters || 0 };
 }
 export const _test = { hash, BEATS };

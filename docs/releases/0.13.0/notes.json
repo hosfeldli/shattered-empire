@@ -1,77 +1,148 @@
 {
- "schema": 1,
- "version": "0.13.0",
- "date": "2026-12-22",
- "draft": true,
- "title": "Shattered Empires 0.13.0",
- "summary": "TODO: two or three plain sentences on what changed for players.",
- "since": {
-  "version": "0.12.0",
-  "commit": "5f93e3f"
- },
- "sections": [
-  {
-   "heading": "Highlights",
-   "category": "gameplay",
-   "blocks": [
+  "schema": 1,
+  "version": "0.13.0",
+  "date": "2026-12-22",
+  "draft": true,
+  "title": "Shattered Empires 0.13.0",
+  "summary": "TODO: two or three plain sentences on what changed for players.",
+  "since": {
+    "version": "0.12.0",
+    "commit": "5f93e3f"
+  },
+  "sections": [
     {
-     "type": "bullets",
-     "items": [
-      "Fixed the Worm exploding over and over after it died. A worm that burnt to death as it landed kept striking the ground, damaging your units and buildings, and counting as killed again, every moment for the rest of the wave.",
-      "The Worm now dies once and reads like it: its body collapses into the tar where it fell and the mass that formed it bursts apart in a spray of creatures, then it is gone.",
-      "A Worm shot down in the air now counts as a boss kill in your score and match stats, and a strategic missile on its mound now hurts it like a shell does.",
-      "Blight waves are now directed: each wave is sized from your army, defences, buildings and income, aiming at a rising share of your strength, with build-ups, surges and breathers. Out-building the Mire no longer makes it harmless.",
-      "Blight Survival has a finish line: hold until the relief column arrives (wave 20 Recruit, 30 Veteran, 35 Nightmare, 40 Apocalypse) and survive the three-minute last stand to win.",
-      "New Blight mode: Endless. The relief wave is banked as a win and the Mire keeps coming for as long as you can hold.",
-      "Blight modes now have an army limit: 160 / 260 / 360 supply by era on Veteran (more on Recruit, less on harder tiers and in larger co-op games). Defences need no capacity, so hold with works and upgrades.",
-      "Between Blight waves the HUD shows the size of the next wave, and in Survival it counts down to the last stand and the relief.",
-      "Nightmare and Apocalypse ease in their extra health, damage and wave size over the first 15 waves, and directed waves come faster, so a Survival run to relief takes about an hour.",
-      "Bounty from enlarged Blight waves grows more slowly than the wave itself, so huge waves no longer pay out a runaway economy.",
-      "Blight co-op: AI allies now hold their own sector. They take the gates you are not holding, split the lanes between them (the far East Gate on Last Bastion too), and garrison a newly opened lane during the breather before its first wave.",
-      "AI allies keep their artillery behind an infantry screen and a mobile vehicle reserve behind the hardest-pressed gate, fall back to your line when a gate breaks, and fortify and rebuild their gates between waves.",
-      "AI allies no longer save for strategic missiles against the Blight, and only strike hives between waves when their army is strong; a strike is called back when the wave comes.",
-      "When a Blight co-op teammate falls, their surviving units and field works pass to the living teammates, with 60% of their stockpile, half their income for the rest of the run and a larger army limit."
-     ]
+      "heading": "Highlights",
+      "category": "gameplay",
+      "blocks": [
+        {
+          "type": "bullets",
+          "items": [
+            "Fixed the Worm exploding over and over after it died. A worm that burnt to death as it landed kept striking the ground, damaging your units and buildings, and counting as killed again, every moment for the rest of the wave.",
+            "The Worm now dies once and reads like it: its body collapses into the tar where it fell and the mass that formed it bursts apart in a spray of creatures, then it is gone.",
+            "A Worm shot down in the air now counts as a boss kill in your score and match stats, and a strategic missile on its mound now hurts it like a shell does.",
+            "Blight waves are now directed: each wave is sized from your army, defences, buildings and income, aiming at a rising share of your strength, with build-ups, surges and breathers. Out-building the Mire no longer makes it harmless.",
+            "Blight Survival has a finish line: hold until the relief column arrives (wave 20 Recruit, 30 Veteran, 35 Nightmare, 40 Apocalypse) and survive the three-minute last stand to win.",
+            "New Blight mode: Endless. The relief wave is banked as a win and the Mire keeps coming for as long as you can hold.",
+            "Blight modes now have an army limit: 160 / 260 / 360 supply by era on Veteran (more on Recruit, less on harder tiers and in larger co-op games). Defences need no capacity, so hold with works and upgrades.",
+            "Between Blight waves the HUD shows the size of the next wave, and in Survival it counts down to the last stand and the relief.",
+            "Nightmare and Apocalypse ease in their extra health, damage and wave size over the first 15 waves, and directed waves come faster, so a Survival run to relief takes about an hour.",
+            "Bounty from enlarged Blight waves grows more slowly than the wave itself, so huge waves no longer pay out a runaway economy.",
+            "Blight co-op: AI allies now hold their own sector. They take the gates you are not holding, split the lanes between them (the far East Gate on Last Bastion too), and garrison a newly opened lane during the breather before its first wave.",
+            "AI allies keep their artillery behind an infantry screen and a mobile vehicle reserve behind the hardest-pressed gate, fall back to your line when a gate breaks, and fortify and rebuild their gates between waves.",
+            "AI allies no longer save for strategic missiles against the Blight, and only strike hives between waves when their army is strong; a strike is called back when the wave comes.",
+            "When a Blight co-op teammate falls, their surviving units and field works pass to the living teammates, with 60% of their stockpile, half their income for the rest of the run and a larger army limit."
+          ]
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "The Blight's supply drop between waves is now shared in full among the surviving players, so losing a teammate no longer loses most of their share.",
+            "New: breather rewards. After each Blight wave choose one of three (reinforcements, an armoured group, a turret section, a weapon upgrade, an artillery barrage or a supply cache), with 1 / 2 / 3 or a click. Rewards grow with the wave.",
+            "An artillery barrage reward fires its salvos at the largest Mire mass near your line once the next wave arrives.",
+            "If you don't choose a breather reward before the next wave, one is chosen for you.",
+            "Coastlines are now drawn as natural curves with sandy beaches, a wet band at the waterline and a shallow shelf, instead of following the hex grid. Units, roads and buildings sit exactly as before.",
+            "New water: it darkens with depth so shallows and deep water read at a glance, with foam at the shore, moving waves, sky reflections and sun glitter. Rivers visibly flow downstream.",
+            "Ground textures blend naturally: sand, marsh, tundra and snow patches have soft, frayed edges instead of hexagons, and steep slopes show rock that no longer stretches.",
+            "Trees, shrubs and boulders no longer grow in the shallows or on the beach.",
+            "The Mire now has moves. Mid-wave it may surge round to your weakest side, pile against one stretch of wall to climb it, lash a tendril at an exposed gun, or fling tar over your walls. Each one is telegraphed on the ground and the minimap first.",
+            "Every Mire move has a counter, named the first time it appears. Keep a mobile reserve against flank surges, shell breach piles before they crest, screen your guns with infantry against tendrils, and put artillery on the piles that throw tar.",
+            "Moves come with the wave's rhythm: none on the breather after a surge, more on the surge and the finale, and more often on harder tiers.",
+            "AI allies answer the Mire's moves: they shell breach piles and coiling mounds, pull their guns back from a bulging slick and send a reserve to the threatened side.",
+            "Blight: the Worm no longer goes straight for your headquarters in the early waves. Until wave 15 it attacks your lines, field works and army, and stays clear of headquarters. From wave 15 your base is fair game again.",
+            "Blight: before every leap the Worm now rears up where it stands for a few seconds, open to every gun. The ground where it will land trembles and is pinged on the minimap: clear out, or hit it before it jumps."
+          ]
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Blight: damage you do to the Worm now sticks. Under the ground it only drinks back the tar it splashed, not its wounds, so steady fire and shells on its mound wear it down.",
+            "The Blight now brings its own weather: the sky turns a sick, darker green as a wave builds, spores drift off the slick, and the light fails over the thickest mass. It all eases back in the breather.",
+            "Night waves: from wave 4 some Blight waves come after dark. You get a warning in the breather, the light fades, and flares hang over the front while muzzle flashes and fire light the ground. The finale always comes at night.",
+            "The Blight kills the land it holds. Ground under the mass turns to grey ash and the trees die. It recovers slowly once the mass is driven off.",
+            "Before a big wave the sky darkens, a distant horn sounds and the ground rumbles. A low drone rises as it comes and falls silent in the breather.",
+            "Night flares look the part: a bright, flickering magnesium-white star under a small parachute that swings as it drifts down, trailing lit smoke, then gutters orange and fades.",
+            "Night flares light the battlefield: the light moves with the swinging flare and throws long shadows that sweep across the ground, with a soft glow instead of a blown-out screen.",
+            "The minimap rim pulses toward where the next wave will arrive: amber in the breather, quickening as it nears, then red as the wave lands.",
+            "Heavy fire into the Blight sounds like it: layered gunfire and screams, and shells bursting wetly in the mass.",
+            "The desert biome is gone. Dry, warm lands now generate as plains, and older maps and saves that had desert load with plains in its place. The Arid option is removed from the biome picker.",
+            "The strategic bomber now cruises twice as high as before, so it may slip past the top of the screen at close zoom. Its bombs take longer to fall and still land exactly when the hits register.",
+            "Bases no longer have decorative clutter: the yard vignettes, utility lots, water towers and decor camps are gone, so your real buildings, walls and defences read clearly.",
+            "Aircraft now ease over hills and valleys instead of hugging every bump of the ground. They start climbing before a ridge, keep a safe clearance and settle gently into valleys.",
+            "Tanks, IFVs, self-propelled guns and the autonomous tank were rebuilt to look like real armour. They have slim, full-length guns, seven or six paired road wheels, a raised drive sprocket and idler with return rollers, and tracks that follow them."
+          ]
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Vehicle paint is more muted and weathered. Team colour now shows as small tactical plates and thin stripes instead of large bright panels. Sights and sensors are dark coated glass instead of bright cyan.",
+            "Tanks are drawn closer to true scale (1.1x, was 1.25x), so they no longer dwarf the infantry and the other vehicles.",
+            "The autonomous tank's glowing light strips are now small marker lights, and its sensor mast is a compact real-world sensor head.",
+            "Sharper daylight: a stronger sun, darker shade and filmic ACES colour grading give every biome its own look (warm autumn woods, cool boreal and highland air), with units kept a touch brighter than the ground.",
+            "Units now sit on the ground: every vehicle and squad casts a soft contact shadow, and ambient occlusion is tuned to vehicle size, so tanks and soldiers no longer look like they float over the map.",
+            "Explosions, muzzle flashes and fires now light everything around them (trees, units, buildings, smoke and water), with up to 32 effect lights chosen by size and distance from the camera.",
+            "Forest fires glow: burning ground shines through the ash, the trunks and canopies round a fire catch its orange light, and smoke above a blaze is lit from below.",
+            "Fixed a fine grain that crawled over the ground and units up close: ambient occlusion now uses a stable noise pattern with a high-quality blur, and close-up ground textures no longer sparkle at the pixel level.",
+            "New time-of-day lighting presets (dawn, day, dusk and night) for every biome, each with its own sun, sky, fog and grading; maps and the -tod launch option can choose one. Lit windows glow at dusk and night.",
+            "AI opponents no longer tear down and rebuild a facility every half minute while preparing their strategic missile programme: they clear one ring site, hold it and build the missile lab there.",
+            "AI opponents now see an early tank rush coming: their scout watches your base, they rush anti-tank squads and field guns, mine the approach and fall back to their defences, then counter-attack once the push is spent.",
+            "AI commanders now play to their style: raiders send fast raid parties against your outposts and supply relays, turtlers dig in with extra works and counter-attack, combined-arms commanders make balanced pushes. You are told which on first contact.",
+            "Fortress Pass, Stepping Stones and Saltmarsh Estuary play to a finish sooner against the AI: a site that keeps changing hands no longer stalls the endgame, and long-held last strongholds wear down faster.",
+            "Ruins have been rebuilt at the game's true scale. Ruined houses now have proper 10 m frontages with doors a soldier fits through, ragged broken wall tops, collapsed floors and rubble slopes, in place of stepped, blocky walls."
+          ]
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "The ruined \"mini skyscrapers\" at metro sites are gone. Wide three- and four-storey concrete blocks with a collapsed corner, hanging floor slabs and rubble spill now stand in their place.",
+            "Ruins are cleaner to read from the RTS camera. Fussy shutters, window frames and floorboards are gone, rubble is faceted stone rather than cubes, and soot and scorch mark where the fire was.",
+            "A facility destroyed on your base now leaves a scorched ruin on its plot instead of vanishing. Heavy-damage rubble heaps on buildings use the same broken-stone rubble.",
+            "Each city ruin has its own perk while you hold it with a headquarters: towns +40 materials a minute, faster vehicles at industrial cities, faster infantry from the metropolis, free squads at military bases, +20 army limit at ports, faster upgrades from labs.",
+            "A ruin's card shows its type and perk before you capture it, the capture notice names the perk, and a notice confirms it when the headquarters is up. The AI now weighs these perks when it chooses where to expand.",
+            "Rifle squads have a new MANPADS upgrade in place of Marksman: shoulder-launched missiles that wear down and shoot down helicopters and drones, but barely scratch jets. The AI buys it once it has seen your helicopters.",
+            "Fighter jets are helicopter hunters again: their missiles hit helicopters 60% harder, so two bring one down, and they go after helicopters sooner.",
+            "Trees rebuilt: fuller, lower crowns on proper trunks; denser spruces; birches on boreal maps; distant trees now match the near ones instead of turning dark and ragged.",
+            "Fixed the grainy, dithered look of trees and pines, up close and far off: leaf edges are now clean at every zoom, and crowns no longer speckle with their own shadow.",
+            "Leaves flutter in the wind and glow softly when the sun is behind them; each tree and crown varies a little in colour, and trunks darken into the soil.",
+            "New rocks: weathered boulders, layered bedrock outcrops and scree, textured like the cliffs around them, gathered in natural clusters and seated in the ground on slopes. They never float or sit in water.",
+            "Forests thin out at their edges, with smaller trees stepping down into the open fields.",
+            "Gameplay",
+            "Map events: after the tenth minute, storm fronts, river floods and supply drops now shake up normal matches. Each is announced ahead of time, shown on the minimap and the top banner, and can be turned off in the lobby. Blight matches have none."
+          ]
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Storm fronts darken the sky over part of the map, or all of it, for about two minutes. Aircraft caught under one return to base, and none can take off beneath it. You get 45 seconds of warning.",
+            "River floods close a ford or shallow crossing for about three minutes. The water rises during a 40-second warning, units on the crossing step clear, and armies route around it until the water goes down.",
+            "Supply drops land a crate of materials or energy on contested ground, marked by orange smoke. Units standing on it collect it; if two sides stand on it, nobody does. Later drops are worth more.",
+            "AI",
+            "The AI recalls aircraft from storm fronts before they are grounded, and fights over supply drops it is close enough and strong enough to take."
+          ]
+        }
+      ]
     },
     {
-     "type": "bullets",
-     "items": [
-      "The Blight's supply drop between waves is now shared in full among the surviving players, so losing a teammate no longer loses most of their share.",
-      "New: breather rewards. After each Blight wave choose one of three (reinforcements, an armoured group, a turret section, a weapon upgrade, an artillery barrage or a supply cache), with 1 / 2 / 3 or a click. Rewards grow with the wave.",
-      "An artillery barrage reward fires its salvos at the largest Mire mass near your line once the next wave arrives.",
-      "If you don't choose a breather reward before the next wave, one is chosen for you.",
-      "Coastlines are now drawn as natural curves with sandy beaches, a wet band at the waterline and a shallow shelf, instead of following the hex grid. Units, roads and buildings sit exactly as before.",
-      "New water: it darkens with depth so shallows and deep water read at a glance, with foam at the shore, moving waves, sky reflections and sun glitter. Rivers visibly flow downstream.",
-      "Ground textures blend naturally: sand, marsh, tundra and snow patches have soft, frayed edges instead of hexagons, and steep slopes show rock that no longer stretches.",
-      "Trees, shrubs and boulders no longer grow in the shallows or on the beach.",
-      "The Mire now has moves. Mid-wave it may surge round to your weakest side, pile against one stretch of wall to climb it, lash a tendril at an exposed gun, or fling tar over your walls. Each one is telegraphed on the ground and the minimap first.",
-      "Every Mire move has a counter, named the first time it appears. Keep a mobile reserve against flank surges, shell breach piles before they crest, screen your guns with infantry against tendrils, and put artillery on the piles that throw tar.",
-      "Moves come with the wave's rhythm: none on the breather after a surge, more on the surge and the finale, and more often on harder tiers.",
-      "AI allies answer the Mire's moves: they shell breach piles and coiling mounds, pull their guns back from a bulging slick and send a reserve to the threatened side.",
-      "Blight: the Worm no longer goes straight for your headquarters in the early waves. Until wave 15 it attacks your lines, field works and army, and stays clear of headquarters. From wave 15 your base is fair game again.",
-      "Blight: before every leap the Worm now rears up where it stands for a few seconds, open to every gun. The ground where it will land trembles and is pinged on the minimap: clear out, or hit it before it jumps."
-     ]
-    },
-    {
-     "type": "bullets",
-     "items": [
-      "Blight: damage you do to the Worm now sticks. Under the ground it only drinks back the tar it splashed, not its wounds, so steady fire and shells on its mound wear it down.",
-      "The Blight now brings its own weather: the sky turns a sick, darker green as a wave builds, spores drift off the slick, and the light fails over the thickest mass. It all eases back in the breather.",
-      "Night waves: from wave 4 some Blight waves come after dark. You get a warning in the breather, the light fades, and flares hang over the front while muzzle flashes and fire light the ground. The finale always comes at night.",
-      "The Blight kills the land it holds. Ground under the mass turns to grey ash and the trees die. It recovers slowly once the mass is driven off.",
-      "Before a big wave the sky darkens, a distant horn sounds and the ground rumbles. A low drone rises as it comes and falls silent in the breather.",
-      "Night flares look the part: a bright, flickering magnesium-white star under a small parachute that swings as it drifts down, trailing lit smoke, then gutters orange and fades.",
-      "Night flares light the battlefield: the light moves with the swinging flare and throws long shadows that sweep across the ground, with a soft glow instead of a blown-out screen.",
-      "The minimap rim pulses toward where the next wave will arrive: amber in the breather, quickening as it nears, then red as the wave lands.",
-      "Heavy fire into the Blight sounds like it: layered gunfire and screams, and shells bursting wetly in the mass.",
-      "The desert biome is gone. Dry, warm lands now generate as plains, and older maps and saves that had desert load with plains in its place. The Arid option is removed from the biome picker.",
-      "The strategic bomber now cruises twice as high as before, so it may slip past the top of the screen at close zoom. Its bombs take longer to fall and still land exactly when the hits register.",
-      "Bases no longer have decorative clutter: the yard vignettes, utility lots, water towers and decor camps are gone, so your real buildings, walls and defences read clearly.",
-      "Aircraft now ease over hills and valleys instead of hugging every bump of the ground. They start climbing before a ridge, keep a safe clearance and settle gently into valleys."
-     ]
+      "heading": "The Mire, hurt",
+      "category": "visuals",
+      "blocks": [
+        {
+          "type": "bullets",
+          "items": [
+            "The Mire is now drawn where it really is: rounds land on the front of the mass instead of under it, the slick keeps up with its creatures, and no trail of bodies lags behind a moving mass.",
+            "Mire creatures near your units now go for them: they press in, rear and lunge to bite, flinch when hit, and the dead stay where they were shot.",
+            "The Mire now reacts to being hurt. Shells and bombs blow a clean hole in the mass and throw creatures outward, and the slick closes back over the crater over a few seconds.",
+            "Machine guns and autocannons carve a visible lane through a dense Mire front, with the dead stacking up along its edges. The lane fills back in once the gun stops.",
+            "Every hit on the Mire flashes and throws a wet puff of tar, coloured by the weapon: yellow sparks for machine guns, orange flares for cannon and shells, pale sparks for rifles, so you can see which guns are landing.",
+            "A Mire pile that is shot down, or loses the wall it was climbing, now slumps and spills outward instead of shrinking in place.",
+            "The Mire leaves its dead behind: husks lie on the slick and tar stains mark the ground, fading over about a minute.",
+            "Burning creatures thrash, glow and scatter, then curl up as charred husks. A fire line shows a churning wall of burning bodies, and its smoke thickens with the kill rate.",
+            "Napalm and flamethrowers scorch the slick black; it glows with embers at first, then steams as it cools.",
+            "Before the Worm surfaces the ground cracks and heaves in a ring, with dust and a brief shake. While it is up, a glowing core pulses on its body, faster when it is hurt.",
+            "Spore Spires swell and glow at the tip before each glob, so you can see a shot coming, and slump and wither into the slick when they are shot down."
+          ]
+        }
+      ]
     }
-   ]
-  }
- ],
- "fixes": []
+  ],
+  "fixes": []
 }

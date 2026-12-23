@@ -406,6 +406,7 @@ namespace SE.Core.Protocol
                 s.Fieldworks = o["fw"];
                 s.Battlefield = o["bf"] as JObject;
                 s.StrategicMissiles = o["ms"] as JArray; s.FalloutZones = o["fz"] as JArray;   // nuke pass 2026-12-13
+                s.MapEvents = o["mev"] as JArray;   // map events 2026-12-22 (server mapEvents.js)
                 if (o["bridges"] is JArray bridges)   // roads art 2026-12-13: [a, b, type, cond]; keep the damaged ones
                 {
                     var damaged = new List<int>();

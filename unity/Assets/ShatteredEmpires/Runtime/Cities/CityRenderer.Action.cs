@@ -97,7 +97,7 @@ namespace SE.Runtime.Cities
                         break;
                     }
                     default:
-                        Module(c, Part.Broken, .11f, -.12f, new float3(.22f, .19f, .20f), concrete);
+                        Module(c, Part.Collapse, .11f, -.12f, new float3(.30f, .13f, .26f), concrete);   // ruins overhaul: a rubble heap, not a scaled-down tower ruin
                         Module(c, Part.Siding, -.15f, .06f, new float3(.17f, .071f, .09f), rust, .2f);
                         break;
                 }
@@ -119,8 +119,10 @@ namespace SE.Runtime.Cities
             switch (site.Kind)
             {
                 case "metro":
-                    Module(c, Part.Broken, -.61f, -.28f, new float3(.34f, .85f, .36f), new float3(.91f));
-                    Module(c, Part.Broken, .58f, -.37f, new float3(.35f, .56f, .34f), new float3(.86f));
+                    // ruins overhaul 2026-12-22 (user: "the mini skyscrapers look ridiculous"): two wide, low mid-rise blocks
+                    // (13 m and 12 m frontages, three to four storeys) where two 21 m pencil towers stood
+                    Module(c, Part.Broken, -.62f, -.30f, new float3(.52f, .44f, .50f), new float3(.91f));
+                    Module(c, Part.Broken, .60f, -.36f, new float3(.50f, .36f, .46f), new float3(.86f), 3.1416f);
                     Module(c, Part.Collapse, .60f, .27f, new float3(.39f, .30f, .39f), new float3(.89f), .08f);
                     break;
                 case "industrial":
@@ -134,7 +136,8 @@ namespace SE.Runtime.Cities
                         Module(c, Part.Siding, -.55f, -.44f + k * .16f, new float3(.26f, .08f, .10f), Container(seed + 17 * k), .2f * k);
                     break;
                 case "military":
-                    Module(c, Part.Concrete, -.57f, -.29f, new float3(.31f, .14f, .37f), gray, .17f);
+                    // ruins overhaul 2026-12-22: a burnt-out drill hall (the kit's ruined hall) where a featureless grey block stood
+                    Module(c, Part.ShellD, -.57f, -.29f, new float3(.44f, .22f, .36f), new float3(.84f, .85f, .82f), .17f);
                     Module(c, Part.Shell, .55f, -.32f, new float3(.29f, .21f, .34f), new float3(.87f));
                     break;
                 case "research":

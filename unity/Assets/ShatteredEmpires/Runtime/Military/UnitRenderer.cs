@@ -422,6 +422,7 @@ namespace SE.Runtime.Military
             foreach (var b in details) b.Clear();
             foreach (var b in soldiers) b?.Clear();
             ClearMerged();
+            readabilityCamDist = camDist;
             BeginReadability(civColor);
             Badges.Clear(); badgeIndex.Clear();
             armorCount = 0;
@@ -669,6 +670,7 @@ namespace SE.Runtime.Military
                 }
                 else if (selectedUnit)
                     Put(Model.Ring, new float3(x, ground + 0.015f, z), 0, new float3(markerScale * 1.4f), new float4(.54f, .86f, .65f, .18f));
+                if (level > 0 && !IsAir(kind)) ContactShadow(kind, s, x, ground, z, yaw[s], close);   // grounding blob (UnitRenderer.ContactShadows.cs)
                 if (level == 0)
                 {
                     // strategic (bible §29): one badge per type of unit on a hex, shaped by role (circle:
@@ -1082,6 +1084,7 @@ namespace SE.Runtime.Military
                     pose == PoseKneel || pose == PoseDeploy, dt, time, ref gait);
                 if (level == 2)
                 {
+                    if (stand < .5f) FigureContactShadow(foot, scale);   // not for a man down in a trench (UnitRenderer.ContactShadows.cs)
                     AddFigure(ManTorso(torsoOf[slot], equipment, f, flaming), foot, figureFacing, scale, body, rigStride, Mathf.Max(spread[slot], stand * .6f),
                         rigPhase, shotAge, equipment, view, assisting, reloadCycle, seed, pose, poseTime, gait, slot * MaxFigures + f, hitAge);
                     if (f < flameMen && wandSet.N < 3)

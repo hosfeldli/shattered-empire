@@ -23,7 +23,8 @@ export const DOGFIGHT = {
   drop: 9,        // a chase further than this from its station is broken off
 };
 // target preference: threats to its own air force and ground forces first
-const PRIORITY = { jet_fighter: 1.6, bomber: 1.8, fighter: 1.4, helicopter: 1, recon_drone: .6, oneway_drone: .4 };
+// fb/ruinperks (2026-12-22): helicopter 1 -> 1.5, its natural prey (x1.6 missiles, def.vsHelicopter), level with the Warthog
+const PRIORITY = { jet_fighter: 1.6, bomber: 1.8, fighter: 1.4, helicopter: 1.5, recon_drone: .6, oneway_drone: .4 };
 const NEAR = [];
 
 /** Missiles a sortie for this jet (its definition plus the Missile Racks line). */

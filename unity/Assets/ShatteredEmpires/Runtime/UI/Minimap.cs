@@ -119,6 +119,10 @@ namespace SE.Runtime.UI
         /// Returns true while it animates (the marks layer is then repainted every frame).
         /// </summary>
         public Func<Painter2D, float, bool> Overlay;
+        /// <summary>Map events (2026-12-22, GameBootstrap.MapEvents.cs): storms, floods and supply drops, drawn after <see cref="Overlay"/> the same way.</summary>
+        public Func<Painter2D, float, bool> EventsOverlay;
+        /// <summary>Marks-layer units per world unit (map events: a storm's radius on the disc).</summary>
+        public float MapScale => scale;
         bool overlayAnimating;
 
         /// <summary>blightatmo (2026-12-22): the marks layer's disc (centre and radius), for marks on its rim (HordeMinimap's arrival edge).</summary>
@@ -951,6 +955,7 @@ namespace SE.Runtime.UI
             // another system's marks (the Blight's gates and masses)
             overlayAnimating = false;
             if (Overlay != null) overlayAnimating = Overlay(p, now);
+            if (EventsOverlay != null && EventsOverlay(p, now)) overlayAnimating = true;
 
             // alert pings: an expanding ring 12 → 36 across over 1.2 s
             for (int i = 0; i < MaxPings; i++)

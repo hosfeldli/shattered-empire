@@ -15,6 +15,9 @@ namespace SE.Runtime.Horde
     /// the slick as it grows, sways a little, its bands brighten as its next glob comes due and flare when it fires
     /// (NoteShot, from the 'glob' event), it slumps and melts as it burns or withers. A dozen at most: fixed arrays, no
     /// per-frame allocation, nothing at all while there are none.
+    /// blightfx (2026-12-22): before each glob the spire swells and its tip glows hotter (<see cref="TipFx"/>: sparks and
+    /// a glow at the mouth); shot down or withered (<see cref="NoteDeath"/>) it slumps, leans over and withers into the slick
+    /// over <see cref="DeathTime"/> s instead of vanishing.
     /// </summary>
     public sealed class MireSpires : IDisposable
     {
@@ -33,8 +36,15 @@ namespace SE.Runtime.Horde
         struct Track
         {
             public int Id, State;
-            public float X, Z, Health, Grown, Seen, ShotAt, Seed;
+            public float X, Z, Health, Grown, Seen, ShotAt, Seed, DiedAt, TipAt;
         }
+
+        /// <summary>blightfx: seconds a spire that was shot down takes to slump and wither away.</summary>
+        public const float DeathTime = 2.6f;
+        /// <summary>blightfx (null: off): the swelling tip before a glob, (map point of the mouth, 0..1 how near the shot).</summary>
+        public System.Action<float3, float> TipFx;
+        /// <summary>blightfx: the death slump is drawn (off: a spire vanishes when the server stops sending it).</summary>
+        public bool Fx = true;
 
         readonly Track[] tracks = new Track[Max];
         int count;
@@ -64,7 +74,8 @@ namespace SE.Runtime.Horde
             for (int i = 0; i < count; i++)
             {
                 bool still = false;
-                for (int k = 0; k < spires.Count; k++) if (spires[k].Id == tracks[i].Id) { still = true; break; }
+                if (tracks[i].DiedAt > 0f) still = Fx && time - tracks[i].DiedAt < DeathTime;   // dying: until it has withered
+                else for (int k = 0; k < spires.Count; k++) if (spires[k].Id == tracks[i].Id) { still = true; break; }
                 if (still) tracks[keep++] = tracks[i];
             }
             count = keep;
@@ -73,6 +84,7 @@ namespace SE.Runtime.Horde
                 var s = spires[k];
                 int i = 0;
                 while (i < count && tracks[i].Id != s.Id) i++;
+                if (i < count && tracks[i].DiedAt > 0f) continue;   // dying: what is still sent no longer moves it
                 if (i == count)
                 {
                     if (count >= Max) continue;
@@ -88,6 +100,19 @@ namespace SE.Runtime.Horde
         public void NoteShot(int id, float time)
         {
             for (int i = 0; i < count; i++) if (tracks[i].Id == id) { tracks[i].ShotAt = time; return; }
+        }
+
+        /// <summary>blightfx: spire <paramref name="id"/> was shot down or withered: it slumps and withers from now (once).</summary>
+        public bool NoteDeath(int id, float time)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                if (tracks[i].Id != id) continue;
+                if (tracks[i].DiedAt > 0f) return false;
+                tracks[i].DiedAt = time; tracks[i].Seen = time;
+                return true;
+            }
+            return false;
         }
 
         /// <summary>The mouth of spire <paramref name="id"/> (map coordinates: x, height, z), where its globs leave; false when unknown.</summary>
@@ -113,25 +138,38 @@ namespace SE.Runtime.Horde
             for (int i = 0; i < count; i++)
             {
                 ref var t = ref tracks[i];
-                if (time - t.Seen > 3f) continue;   // no longer sent (a new map, the match ended)
+                float dk = t.DiedAt > 0f ? Mathf.Clamp01((time - t.DiedAt) / DeathTime) : 0f;
+                if (t.DiedAt > 0f ? dk >= 1f : time - t.Seen > 3f) continue;   // withered; or no longer sent (a new map, the match ended)
                 float grow = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t.Grown));
                 bool dying = t.State >= 2;
                 // burning or withering: it slumps and melts back into the slick as it loses health
                 float melt = dying ? Mathf.Clamp01(1.1f - t.Health) : 0f;
-                float size = Height * (.15f + .85f * grow) * (1f - .35f * melt);
+                // blightfx: shot down: it melts, shrinks and sags into the slick over DeathTime
+                if (dk > 0f) melt = Mathf.Max(melt, Mathf.Clamp01(dk * 1.6f));
+                float size = Height * (.15f + .85f * grow) * (1f - .35f * melt) * (1f - .75f * dk * dk);
                 float x = world.Grid.NearX(t.X, camX);
                 float g = world.GroundHeight(t.X, t.Z);
-                var p = new Vector3(x, g - .02f * size, -t.Z);
+                var p = new Vector3(x, g - .02f * size - dk * dk * .25f * Height, -t.Z);
                 // sway: a slow lean, a shudder when it fires
                 float since = time - t.ShotAt;
                 float kick = since < .5f ? Mathf.Sin(since * 25f) * (1f - since * 2f) * .05f : 0f;
-                float sx = .035f * Mathf.Sin(time * .7f + t.Seed * 6.3f) + kick + melt * .25f, sz = .03f * Mathf.Sin(time * .53f + t.Seed * 11f);
+                // blightfx: the swell before each glob (the last third of the cooldown) and the lean as it topples
+                float swell = Fx && t.State == 1 && dk <= 0f ? Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((since / Cooldown - .62f) / .38f)) : 0f;
+                if (swell > 0f) size *= 1f + .11f * swell + .025f * swell * Mathf.Sin(time * 19f);
+                float sx = .035f * Mathf.Sin(time * .7f + t.Seed * 6.3f) + kick + melt * .25f + dk * (t.Seed < .5f ? 1.1f : -1.1f), sz = .03f * Mathf.Sin(time * .53f + t.Seed * 11f) + dk * .5f;
                 var f = new Vector3(sx, 1f, sz).normalized;
                 // the glow: charging toward the next glob (brightening), a flare as it fires; dimmer as it is hurt
                 float charge = Mathf.Clamp01(since / Cooldown);
                 float glow = t.State == 0 ? .35f + .3f * grow : .45f + .45f * charge * charge + (since < .6f ? (1f - since / .6f) * 1.2f : 0f);
                 glow *= .6f + .4f * Mathf.Clamp01(t.Health);
                 if (t.State == 2) glow += .6f;   // burning: the tar boils
+                glow += swell * 1.3f;
+                if (dk > 0f) glow *= 1f - dk;
+                if (TipFx != null && swell > .15f && time >= t.TipAt)
+                {
+                    t.TipAt = time + .08f;
+                    TipFx(new float3(t.X, g + size * .97f, t.Z), swell);
+                }
                 var inst = new HordeInstance
                 {
                     PosYaw = new float4(p.x, p.y, p.z, size),

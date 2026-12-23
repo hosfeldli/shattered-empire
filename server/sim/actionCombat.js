@@ -22,6 +22,7 @@ import { hordeHit, packHit } from './hordePacks.js';   // Blight packs (2026-12-
 import { MIRE_TYPE, mireBlast } from './mire.js';   // the Mire (R7): blasts act on the horde's density field
 import { wormBlast } from './mireWorm.js';   // the Worm: a blast on its mound reaches it under the ground
 import { flameCone } from './flames.js';
+import { counterMark } from './matchReport.js';   // fb/matchreport: counters you can see
 
 const VID = Object.fromEntries(WEAPON_KEYS.map((key, index) => [key, index]));
 const unitOf = (obj) => obj?.isUnit ? ACTION_UNITS[obj.type] : null;
@@ -199,6 +200,7 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
   // does nothing, so a mass of cheap squads can no longer grind down an IFV, a tank or a helicopter by the floor alone
   // (militia beat IFVs 10/12 and rifles beat helicopters 12/12 at equal cost). Light wheeled hulls keep the floor.
   let damage = Math.max(d && (d.move === 'tracked' || d.air) && SMALL_ARMS.has(weapon) ? 0 : 1, Math.round(amount * mult - (d?.def || 0) * .20));
+  if (d && !FRIENDLY_FIRE) counterMark(game, target, source, weapon, d);   // fb/matchreport: an 'Effective' / 'Resisted' marker (bounded, matchReport.js)
   // squads lose men one at a time, a hit killing at most its weapon's cap (actionUpgrades.squadHit, W3)
   if (d?.move === 'infantry' && d.men > 1 && damage > 0) {
     const shooter = game.units.get(source.id);
@@ -569,6 +571,9 @@ function fire(game, actor, def, target) {
   else if (def.vsInfantry && unitOf(target).move === 'infantry') damage *= def.vsInfantry;
   // R24 (2026-12-18): a defence's own weak multiplier against vehicles (def.vsArmor: the bunker MG .55)
   else if (def.vsArmor && !actor.isUnit && (unitOf(target).move === 'tracked' || unitOf(target).move === 'wheeled')) damage *= def.vsArmor;
+  // fb/ruinperks (plan "Air balance follow-ups": jets lost their anti-helicopter role): the fighter jet's missiles x1.6
+  // against helicopters (def.vsHelicopter), two hits instead of three, so it reads as the helicopter's hunter again
+  if (def.vsHelicopter && target.type === 'helicopter' && target.isUnit) damage *= def.vsHelicopter;
   if (actor.abilityUntil > game.time && (def.ability === 'focused_fire' || def.ability === 'intercept' && unitOf(target)?.air)) damage *= 1.40;
   // squads fire with the men still standing; era-upgraded defenses hit harder (B)
   damage *= (actor.isUnit ? squadFirepower(actor, game, def, target) : structureDamage(actor));
