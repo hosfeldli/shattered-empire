@@ -58,6 +58,9 @@ namespace SE.Runtime.UI
         public static readonly string[] BlightModes = { "survival", "holdout", "purge", "versus", "endless" };   // endless: Survival past the relief wave (blightcore)
         public static readonly string[] BlightDifficulties = { "veteran", "recruit", "nightmare", "apocalypse" };
         public static readonly string[] BlightOutbreaks = { "off", "low", "high" };
+        /// <summary>Map events (2026-12-22, server matchRules.js mapEvents; mapEvents.js): storms, floods and supply drops from minute 10. Null is On.</summary>
+        public string MapEvents;
+        public static readonly string[] MapEventChoices = { "on", "off" };
 
         /// <summary>The value when it is one of <paramref name="values"/> and not the default (the first); else null.</summary>
         public static string Choice(string value, string[] values) => value != null && value != values[0] && System.Array.IndexOf(values, value) > 0 ? value : null;
@@ -88,6 +91,7 @@ namespace SE.Runtime.UI
             Pick("blightMode", BlightMode, BlightModes);
             Pick("blightDifficulty", BlightDifficulty, BlightDifficulties);
             Pick("blightOutbreak", BlightOutbreak, BlightOutbreaks);
+            Pick("mapEvents", MapEvents, MapEventChoices);
             return o;
         }
 
@@ -104,6 +108,7 @@ namespace SE.Runtime.UI
             r.BlightMode = S("blightMode", BlightModes);
             r.BlightDifficulty = S("blightDifficulty", BlightDifficulties);
             r.BlightOutbreak = S("blightOutbreak", BlightOutbreaks);
+            r.MapEvents = S("mapEvents", MapEventChoices);
             return r;
         }
 

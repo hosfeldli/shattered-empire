@@ -270,6 +270,8 @@ namespace SE.Core.Protocol
         public JObject Battlefield;
         /// <summary>2026-12-13 (nuke pass): strategic missiles in flight this player may see (econ `ms`: id, x, z, left, f, r, o, ax, az) and live fallout zones (`fz`: [x, z, seconds left]).</summary>
         public JArray StrategicMissiles, FalloutZones;
+        /// <summary>Map events (2026-12-22, server mapEvents.js mevWire): econ `mev`, [id, kind, phase, seconds left, x, z, ...] per running event; null when none.</summary>
+        public JArray MapEvents;
         /// <summary>Roads art 2026-12-13: damaged bridge edges (econ `bridges` with condition 1..49), flattened a, b pairs; null when absent.</summary>
         public int[] DamagedBridges;
         public JObject Observer;

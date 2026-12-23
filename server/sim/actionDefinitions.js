@@ -23,7 +23,7 @@ export const ACTION_BUILDINGS = {
   heavy_weapons: building('heavy_assembly', 'Heavy Weapons Facility', 2, 310, 180, 32, { radius: .55, desc: 'Produces field guns, self-propelled artillery, mobile air defense and support trucks.' }),
   airfield: building('airfield', 'Airfield', 2, 360, 220, 38, { radius: .45, vision: 7, desc: 'Produces and services aircraft.' }),
   advanced_lab: building('advanced_lab', 'Advanced Systems Lab', 3, 450, 300, 42, { desc: 'Produces one-way drones, recon drones, autonomous tanks and missile batteries.' }),
-  missile_silo: building('missile_silo', 'Strategic Missile Facility', 3, 750, 500, 60, { hp: 1250, radius: .5, needs: 'advanced_lab', desc: 'Produces limited strategic missiles in a headquarters ring site.' }),
+  missile_silo: building('missile_silo', 'Strategic Missile Facility', 3, 680, 570, 60, { hp: 1250, radius: .5, needs: 'advanced_lab', desc: 'Produces limited strategic missiles in a headquarters ring site.' }),
   barricade: building('bunker', 'Sandbag Barricade', 1, 20, 0, 4, { field: true, radius: .26, width: .50, depth: .34, lowCover: true, hp: 240, cover: .25, desc: 'Rotatable sandbags, wire and tank obstacles. Infantry can shelter and fire over the low wall. Q / E rotates before placement.' }),
   // 2026-11-20 (user: "perimeter turrets need more range and line of sight"): range 2.6 -> 3.4 and vision 6 -> 7. At
   // 2.6 every rifle squad (2.79), armored car (2.79) and AT squad (3.25) outranged the base's own guns and shot them
@@ -485,7 +485,12 @@ export const ACTION_RESOURCES = ['materials', 'energy'];
 // .7 -> .85 (a fortified piece in the core keeps 19 %). `core` 3.2 -> 4.2 so the whole base (ring parcels at ~2,
 // perimeter positions at 3-3.7) takes the full blast, `radius` 7.5 -> 9 for the wider blast. Two warheads leave 0 HP on
 // every structure of a tier III base (test/nuke-two-strikes-2026-12-18.test.js).
-export const MISSILE_PROJECT = { cost: cost(2160, 1710), time: 120, range: 58, radius: 9, core: 4.2, damage: 2250,
+// pacing (2026-12-22, docs/balance/ECONOMY_PACING.md): the same total price (3,870, still 1.5x the 0.11 missile) moved
+// toward energy, 2160 / 1710 -> 1800 / 2070, and the silo 750 / 500 -> 680 / 570. In 64 AI-only matches materials ran out
+// (a median stock of 400-550 all match) while energy piled up (2,000 at minute 35, 4,300 left at the end), so a missile
+// meant 1.5 minutes of every material an AI made; players banked both (telemetry: 4-11k materials, 4-9k energy at
+// minutes 40-55). The strategic weapon now draws on the late game's spare energy instead of starving the army.
+export const MISSILE_PROJECT = { cost: cost(1800, 2070), time: 120, range: 58, radius: 9, core: 4.2, damage: 2250,
   structure: .95, hq: .85, hardened: .85, edge: .1, falloff: 1.6, flightBase: 14, flightPerUnit: .2, decide: .6,
   fallout: 60, falloutRadius: 4.2, falloutDps: .012 };
 /** Seconds a strategic missile flies `d` world units (the warning its target gets). */

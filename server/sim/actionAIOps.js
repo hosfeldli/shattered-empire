@@ -26,6 +26,7 @@ import { GROUND_PACE, moveGroup as orderGroup } from './actionOrders.js';
 import { battleForce } from './actionAITactics.js';   // round 3: strength with armour and posture (used at run time only)
 import { ADAPT, styleOf } from './actionAIAdaptive.js';
 import { cancelProduction, productionQueues } from './actionProduction.js';   // aimatch: a training spare is stopped before it is cleared
+import { CHURN_EVERYWHERE, CRUSH } from './pacing.js';   // pacing (2026-12-22): an overwhelming Final Assault does not walk in step
 import { lateClock, paceOf } from './mapPace.js';   // aimatch (2026-12-22): per-map pacing (the late-game clock)
 import { followUps, logWave } from './actionAIWaves.js';   // 2026-12-19: late-game waves   // R20: the match style (raiders, artillery preparation)
 
@@ -850,7 +851,7 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
       maxEta = Math.max(maxEta, distance(home, f.rally) / pace(ground));
     }
     // a Final Assault (clear superiority) waits at most a minute for stragglers: pressure matters more than form
-    op.musterLimit ??= game.time + Math.min(p.state === 'Final Assault' ? 60 : 220, 30 + maxEta * 1.15);
+    op.musterLimit ??= game.time + Math.min(p.state === 'Final Assault' ? (p.crush ? CRUSH.muster : 60) : 220, 30 + maxEta * 1.15);
     if (ready) p.progressAt = game.time;
     if (strike || !ready && game.time < op.musterLimit) return;
     // R20: a telegraphed push. Before the forces step off, the guns shell the objective for the style's preparation time
@@ -947,6 +948,7 @@ const lateOperation = (game, p) => p.state === 'Final Assault' || lateClock(game
 
 function approachMarch(game, civ, p, assault, unitsOf, enemy, home, target) {
   let far = false;
+  const bound = APPROACH.bound * (p.crush ? CRUSH.bound : 1);   // pacing: longer bounds for an overwhelming Final Assault
   for (const f of assault) {
     const ground = unitsOf(f).filter((u) => !isAir(u));
     if (!ground.length) { f.fieldSince = null; continue; }
@@ -994,7 +996,7 @@ function approachMarch(game, civ, p, assault, unitsOf, enemy, home, target) {
       const R = routeAlong(game, bodyAnchor(near, target, median), target, routeClasses(near));
       if (R) {
         if ((f.routeBest ?? 1e6) > R.total + .65) { f.routeBest = R.total; f.routeAt = game.time; f.progressAt = game.time; p.progressAt = Math.max(p.progressAt, game.time); }
-        const wp = pointAlong(game, R, Math.min(APPROACH.bound, Math.max(0, R.total - (APPROACH.near - 4))));
+        const wp = pointAlong(game, R, Math.min(bound, Math.max(0, R.total - (APPROACH.near - 4))));
         // forward only, unless the body has not gained ground on the route for APPROACH.stale s (the way changed: a bridge
         // fell, a crossing jammed): then the bound restarts from where the body stands
         const stale = game.time - (f.routeAt ?? game.time) > APPROACH.stale;
@@ -1005,7 +1007,7 @@ function approachMarch(game, civ, p, assault, unitsOf, enemy, home, target) {
       } else {
         // no ground route for any of the force's classes (a river without a bridge, the sea): the old line, then the
         // rally march (its own routing and the bridging engineers handle the crossing)
-        const want = Math.max(APPROACH.near - 4, median - APPROACH.bound);
+        const want = Math.max(APPROACH.near - 4, median - bound);
         if (f.wpDist == null || want < f.wpDist - 3) { f.wpDist = f.wpDist == null ? want : Math.min(f.wpDist, want); f.wp = wayPoint(game, near, target, f.wpDist) || f.wp; }
       }
     }
@@ -1088,7 +1090,8 @@ export function strategicProgram(game, civ, p, owned, enemy, bases) {
     // minutes: Fortress Pass's Keep, fought over for 50 minutes) is a tug of war, not a moving front, and stays out of the
     // key; before, every flip reset the stalemate clock and the strategic programme never started
     let churned = null;
-    if (paceOf(game)?.churn) {
+    // pacing (2026-12-22, pacing.js item 6): on every map unless its pace says churn: false
+    if (paceOf(game)?.churn ?? CHURN_EVERYWHERE) {
       const flips = n.flips ??= {};
       for (const s of game.sites) if (s.slots) {
         const f = flips[s.id] ??= { owner: s.owner, at: [] };

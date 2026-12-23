@@ -11,7 +11,7 @@
 //     brings it back to ADAPTIVE.start. The level is never a
 //     resource bonus: it only changes how well the AI plays (constants.aiProfile interpolates the skill).
 //     A side far ahead also *eases off* (p.adapt.ease 0..1): longer breathers and a bigger army before each push, so a
-//     lead is pressed home over several pushes instead of one avalanche. The ease fades out between minutes 25 and 35 (ADAPT.fade),
+//     lead is pressed home over several pushes instead of one avalanche. The ease fades out between minutes 20 and 30 (ADAPT.fade),
 //     so every match still comes to an end.
 //  2. Beats (R20). build -> (probe) -> push -> consolidate | breather -> build. A probe is a small fast detachment that
 //     feels out the enemy's front and harasses its outskirts. A push is the existing task-force operation, opened by a
@@ -27,7 +27,7 @@
 //     falls to SHIELD.min when the strongest hostile side is far ahead of its own, and its field defences are cheaper
 //     by the same factor while it is under attack (actionBases.fieldCost). The defender's advantage grows with the
 //     attacker's lead, so a snowball slows down at every base it reaches; it fades out over SHIELD.fade (minutes
-//     35-45), so a beaten side cannot hold its last bases for good.
+//     25-35 since the pacing pass, 2026-12-22), so a beaten side cannot hold its last bases for good.
 //
 // Determinism: no randomness (styles come from a hash of the seed and seat). Saved with the plan (p.adapt: plain
 // numbers and strings). Cost: one O(units) power pass every 10 s for the whole game, the rest per plan call.
@@ -43,17 +43,20 @@ export const ADAPT = {
   span: 4,          // level target: start + span x (the gap beyond the dead band) behind; ahead it eases at 60 % of that
   dead: .12,        // ratios within 1 +- dead: the level returns to ADAPTIVE.start
   lead: [1.3, 2],   // team power ratio where the leader starts to ease off, and where it eases off fully
-  fade: [1500, 2100],   // s: the ease fades out over this window (25 -> 35 min), so matches still end
+  fade: [1200, 1800],   // s: the ease fades out over this window (20 -> 30 min), so matches still end (pacing 2026-12-22: was 25 -> 35)
   // s: the closing bars (actionAI: superiority, a 30-strong army, parity, any 16-strong army) and the time after which
   // the beats no longer hold an attack back
-  close: [1200, 1500, 1800, 2100], free: 1800, band: [2100, 2700],   // 2026-12-19 late-game tempo: free 2100 -> 1800 (minute 30)
+  // pacing (2026-12-22, pacing.js item 5): band [2100, 2700] -> [1800, 2400] (minutes 30-40)
+  close: [1200, 1500, 1800, 2100], free: 1800, band: [1800, 2400],   // 2026-12-19 late-game tempo: free 2100 -> 1800 (minute 30)
 };
 // the defender's advantage (updateStanding): structures take x shield damage, field defences cost x shield under attack
 // fade: s, the window over which the advantage fades out late in a match (R10 verify: a beaten side kept it for good, and
 // with it the last bases of a 4v4 held out for 15-30 minutes)
 // late: [from s, full s, factor]: from minute 35 to 45 every structure takes up to 1.6x damage (2026-12-19 late-game tempo:
 // 4v4s ground on for 15-30 minutes once one side had won the field; long sieges now end)
-export const SHIELD = { from: 1.2, full: 2.4, min: .72, siege: 60, fade: [1800, 2400], late: [2100, 2700, 1.6] };   // 2026-12-19: fade [2100, 2700] -> [1800, 2400]
+// pacing (2026-12-22, pacing.js item 5): fade [1800, 2400] -> [1500, 2100] and late [2100, 2700] -> [1800, 2400] (five minutes
+// earlier: the economy pass brings the decisive lead about ten minutes sooner)
+export const SHIELD = { from: 1.2, full: 2.4, min: .72, siege: 60, fade: [1500, 2100], late: [1800, 2400, 1.6] };   // 2026-12-19: fade [2100, 2700] -> [1800, 2400]
 
 /**
  * Match styles. opening: earliest push (s); push: army needed for a push, as a share of the army floor; probes per
@@ -186,7 +189,7 @@ export function adaptStep(game, civ, p, owned, floor) {
     // integrate (+0.12 every 20 s while behind at all), so a lasting 15 % gap pinned the trailing team at Expert and the
     // leader at Standard for good: the skill gap cancelled the lead and evenly matched 4v4s ground on past 60 minutes.
     const off = 1 - ratio, past = Math.abs(off) - ADAPT.dead;
-    // 2026-12-19 late-game tempo: the band fades out over ADAPT.band (minutes 35-45), so an even late match is decided by
+    // 2026-12-19 late-game tempo: the band fades out over ADAPT.band (minutes 30-40 since pacing 2026-12-22), so an even late match is decided by
     // play, not held level by the trailing side's skill boost (20-match check: 2v2 remnants of 4v4s ground on past 75 min)
     const clock = lateClock(game);   // aimatch: the map's late-game clock (mapPace)
     const band = Math.max(0, Math.min(1, (ADAPT.band[1] - clock) / (ADAPT.band[1] - ADAPT.band[0])));

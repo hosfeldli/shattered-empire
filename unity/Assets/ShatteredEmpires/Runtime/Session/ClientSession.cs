@@ -45,6 +45,8 @@ namespace SE.Runtime.Session
         public JObject Econ;
         /// <summary>2026-12-13 (nuke pass): the last econ message's strategic missiles and fallout zones (see SnapshotMessage), and when they came (Time.time).</summary>
         public JArray StrategicMissiles, FalloutZones; public float StrategicAt;
+        /// <summary>Map events (2026-12-22): the last econ message's `mev` (SnapshotMessage.MapEvents), parsed (<see cref="MapEventRecord"/>), and when it came (Time.time).</summary>
+        public readonly System.Collections.Generic.List<MapEventRecord> MapEvents = new System.Collections.Generic.List<MapEventRecord>(); public float MapEventsAt; public int MapEventsRevision;
         public int Age;
         public string StatusText = "";
         public string LastError;
@@ -353,7 +355,7 @@ namespace SE.Runtime.Session
             }
             softGeo = false;
             deferredGeometry.Clear();   // updates for the world being replaced
-            Objectives.Clear(); Pickups.Clear(); ActionPlan = null; Econ = null; Age = 0; StrategicMissiles = FalloutZones = null;
+            Objectives.Clear(); Pickups.Clear(); ActionPlan = null; Econ = null; Age = 0; StrategicMissiles = FalloutZones = null; MapEvents.Clear(); MapEventsRevision++;
             ResetKeyed();
             Trenches =System.Array.Empty<TrenchRecord>(); Ruins = System.Array.Empty<RuinRecord>(); Battlefield = new BattlefieldState(); Weather = null;
             TrenchRevision++; RuinRevision++; BattlefieldRevision++; WeatherRevision++;
@@ -462,6 +464,7 @@ namespace SE.Runtime.Session
                 PartEnd(3);
                 Econ = s.Econ;
                 StrategicMissiles = s.StrategicMissiles; FalloutZones = s.FalloutZones; StrategicAt = UnityEngine.Time.time;   // nuke pass 2026-12-13
+                MapEventRecord.Parse(s.MapEvents, MapEvents); MapEventsAt = UnityEngine.Time.time; MapEventsRevision++;   // map events 2026-12-22
                 if (s.DamagedBridges != null) World.ApplyBridges(s.DamagedBridges, DirtyCells);   // roads art 2026-12-13: damaged bridge spans
                 ActionPlan = s.ActionPlan;
                 if (Econ != null) Age = ProtocolDecoder.Int(Econ["age"], Age);
