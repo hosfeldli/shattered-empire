@@ -90,7 +90,7 @@ namespace SE.Runtime.Cities
         /// </summary>
         public Func<int, float4> CivColor
         {
-            get => teamColor ??= Teams.Color;
+            get => teamColor ??= Teams.FieldPaint;   // artaudit 2026-12-23: structures wear team colour as field paint (ART_BIBLE §2.2)
             set => Teams.Raw = value ?? (_ => new float4(0.6f, 0.6f, 0.6f, 0));
         }
         Func<int, float4> teamColor;
@@ -119,6 +119,24 @@ namespace SE.Runtime.Cities
 
         /// <summary>Tiles that hold a building, a road or a developed district (no trees there).</summary>
         public bool IsBlocked(int tile) => (tile < hasBuilding.Length && hasBuilding[tile]) || world.Road[tile] != 0 || world.IsUrban(tile);
+
+        /// <summary>
+        /// artaudit 2026-12-23: no boulders on a hex that reaches into a settlement plaza, a base compound or a point site
+        /// (rocks lie anywhere in their hex, whose corners are 1 from its centre). Reach: a headquarters base its apron (3.4),
+        /// another ring base or settlement its compound (2.45), a point site its capture circle and a margin.
+        /// </summary>
+        public bool IsRockBlocked(int tile)
+        {
+            var g = world.Grid;
+            float x = g.CenterX(tile), z = g.CenterZ(tile);
+            foreach (var s in objectiveByTile.Values)
+            {
+                float reach = (s.IsBase ? (s.Headquarters != 0 ? 3.4f : 2.45f) : math.max(s.Radius, .9f) + .5f) + .9f;
+                float dx = g.DxWrap(x, s.X), dz = s.Z - z;
+                if (dx * dx + dz * dz < reach * reach) return true;
+            }
+            return false;
+        }
 
         void UpdateCells(Vector3 cameraPos, Landscape.TerrainRenderer terrain)
         {
@@ -277,7 +295,7 @@ namespace SE.Runtime.Cities
             Mesh[] meshes ={ MeshKit.Box, MeshKit.Roof, MeshKit.Cylinder, MeshKit.Cone, MeshKit.Skyscraper, MeshKit.Silo,
                 MeshKit.Chimney, MeshKit.Crane, MeshKit.ShipHull, ModelLibrary.Or("RuinFrame_A", MeshKit.BrokenTower), MeshKit.Dome, MeshKit.Car, MilitaryMeshes.CargoTruck,
                 MeshKit.Box, MeshKit.Box, MeshKit.Box, MeshKit.Box, MeshKit.Box, MeshKit.Roof, ModelLibrary.Or("RuinHouse_A", MeshKit.RuinShell),
-                ModelLibrary.Or("RubbleMound_A", MeshKit.CollapsedBlock), MeshKit.Deciduous, satelliteDish, MeshKit.Coil, MeshKit.TankObstacle, MeshKit.StrategicHatch, MeshKit.Sandbag,
+                ModelLibrary.Or("RubbleMound_A", MeshKit.CollapsedBlock), MeshKit.Deciduous, satelliteDish, MeshKit.Coil, MeshKit.TankObstacle, MeshKit.StrategicHatch, ModelLibrary.Or("Prop_Sandbag", MeshKit.Sandbag),   // artaudit 2026-12-23: a filled, tied bag (tools/blender/build_sandbag.py)
                 AuthoredMesh(Part.BaseTown, MeshKit.Box), AuthoredMesh(Part.BaseBarracks, MeshKit.Box), AuthoredMesh(Part.BaseDepot, MeshKit.Box),
                 AuthoredMesh(Part.BaseMotorWorks, MeshKit.Box), AuthoredMesh(Part.BasePower, MeshKit.Box),
                 AuthoredMesh(Part.DefBarricade, MeshKit.Box), AuthoredMesh(Part.DefGuardPost, MeshKit.Box), AuthoredMesh(Part.DefBunker, MeshKit.Box),
@@ -720,8 +738,6 @@ namespace SE.Runtime.Cities
             cx += (Hash(seed, 6) - 0.5f) * 0.06f; cz += (Hash(seed, 7) - 0.5f) * 0.06f;
             if (b.HasPosition) { cx = b.X; cz = b.Z; parcelScale = 1f; }
             if (b.HasYaw) yaw = b.Yaw;
-            // R22: a wire post is a stretch of a continuous wire run, drawn where the server laid it (CityRenderer.WireRuns.cs)
-            if (b.Type == "wire" && b.HasPosition) { WireRun(b, cx, cz, yaw); return; }
             // a defense near a road stands beside it, never on the carriageway (the barricade excepted)
             if (b.HasPosition) { var side = RoadsidePosition(b, new float2(cx, cz)); cx = side.x; cz = side.y; }
             var district = Districts.At(b.Tile);

@@ -115,26 +115,40 @@ namespace SE.Runtime.Cities
             => MapSpace.W(new float3(point.x, RoadCurve.Height(world, deck, point.x, point.y) + lift, point.y));
 
         void RoadStrip(float2 a, float2 b, float2 sideA, float2 sideB, float from, float to,
-            float deck, float lift, float3 color, SurfaceKind surface)
+            float deck, float lift, float3 color, SurfaceKind surface, int across = 1)
         {
-            streetGeometry.At(lift, surface).Quad(
-                StreetVertex(a + sideA * to, deck, lift), StreetVertex(a + sideA * from, deck, lift),
-                StreetVertex(b + sideB * from, deck, lift), StreetVertex(b + sideB * to, deck, lift),
-                new Color(color.x, color.y, color.z));
-            streetQuads++;
+            // artaudit 2026-12-23: a draped band is split across its width (Across): with only its two edges sampled, a band
+            // wider than the terrain's crease spacing cut straight through a ridge or hollow, and the layers under and over it
+            // (verge, carriageway, junction disc) did so at different places, so a lower layer showed through in wedges
+            // (GroundOverlay.shader reads the strip from the vertex alpha, 16 j + n, and puts uv.x back on the whole band's 0..1:
+            // the shader runs it from the 'to' edge, 0, to the 'from' edge, 1)
+            var layer = streetGeometry.At(lift, surface);
+            for (int k = 0; k < across; k++)
+            {
+                float f0 = math.lerp(from, to, k / (float)across), f1 = math.lerp(from, to, (k + 1) / (float)across);
+                float code = across > 1 ? ((across - 1 - k) * 16 + across + .25f) / 255f : 1f;
+                layer.Quad(StreetVertex(a + sideA * f1, deck, lift), StreetVertex(a + sideA * f0, deck, lift),
+                    StreetVertex(b + sideB * f0, deck, lift), StreetVertex(b + sideB * f1, deck, lift), new Color(color.x, color.y, color.z, code));
+                streetQuads++;
+            }
         }
+
+        /// <summary>How many strips a draped country band of this width is split into (about 6 cm each; RoadStrip).</summary>
+        public static int Across(float width) => Mathf.Clamp(Mathf.CeilToInt(width / .06f - .01f), 1, 8);
 
         /// <summary>
         /// A draped disc in one ground layer (a fan of thin wedges): junction mouths, turning circles and the
         /// verge or pavement under them, so half-streets meeting at an angle leave no notch or wedge.
         /// </summary>
-        void GroundDisc(float2 c, float radius, float deck, float lift, float3 color, SurfaceKind surface)
+        void GroundDisc(float2 c, float radius, float deck, float lift, float3 color, SurfaceKind surface, bool rings = false)
         {
             int segs = Mathf.Clamp(Mathf.CeilToInt(radius * 2 * math.PI / .05f), 12, 40);
+            // (rings: a country disc in rings too, so it drapes over a crown or a hollow instead of standing as a tent on its centre)
+            int across = rings ? Across(radius) : 1;
             for (int s = 0; s < segs; s++)
             {
                 float ta = s * 2 * math.PI / segs, tb = (s + 1) * 2 * math.PI / segs;
-                RoadStrip(c, c, new float2(math.sin(ta), math.cos(ta)), new float2(math.sin(tb), math.cos(tb)), 0, radius, deck, lift, color, surface);
+                RoadStrip(c, c, new float2(math.sin(ta), math.cos(ta)), new float2(math.sin(tb), math.cos(tb)), 0, radius, deck, lift, color, surface, across);
             }
         }
 
@@ -208,7 +222,7 @@ namespace SE.Runtime.Cities
             var kind = style == StreetStyle.Rural ? SurfaceKind.Soil : SurfaceKind.Asphalt;
             if (!OverWater(at))
             {
-                if (country) GroundDisc(at, radius * 2f, deck, -.003f, VergeColor(style), RoadSurface(kind, RoadVerge | RoadDisc));
+                if (country) GroundDisc(at, radius * 2f, deck, -.003f, VergeColor(style), RoadSurface(kind, RoadVerge | RoadDisc), !PerfFlags.OffRoadFix);
                 else
                 {
                     GroundDisc(at, radius * 1.12f, deck, -.002f, style == StreetStyle.Rural ? new float3(.47f, .46f, .39f) : road * 1.10f,
@@ -217,7 +231,7 @@ namespace SE.Runtime.Cities
                 }
             }
             // above the street surface and its wheel ruts, below the painted lines (which stop at the mouth)
-            GroundDisc(at, radius, deck, .001f, road, country ? RoadSurface(kind, RoadDisc) : kind);
+            GroundDisc(at, radius, deck, .001f, road, country ? RoadSurface(kind, RoadDisc) : kind, country && !PerfFlags.OffRoadFix);
         }
 
         // roads art 2026-12-13: surface flags read by SERoads.hlsl (GroundOverlay); the low four bits stay the kind
@@ -284,7 +298,7 @@ namespace SE.Runtime.Cities
                 if (!span)
                 {
                     if (country) { if ((DebugHideBridge & 128) == 0)
-                        RoadStrip(a, b, sa, sb, -half * 2f, half * 2f, deck, -.003f, VergeColor(style), RoadSurface(kind, RoadVerge | ruin)); }
+                        RoadStrip(a, b, sa, sb, -half * 2f, half * 2f, deck, -.003f, VergeColor(style), RoadSurface(kind, RoadVerge | ruin), PerfFlags.OffRoadFix ? 1 : Across(half * 4f)); }
                     else
                     {
                         float wobble = Mathf.Sin((a.x + a.y) * 8 + tile) * .022f;
@@ -303,7 +317,7 @@ namespace SE.Runtime.Cities
                     continue;
                 }
                 RoadStrip(a, b, sa, sb, -half, half, deck, 0, road,
-                    country ? RoadSurface(kind, ruin) : style == StreetStyle.Rural ? SurfaceKind.Soil : SurfaceKind.Asphalt);
+                    country ? RoadSurface(kind, ruin) : style == StreetStyle.Rural ? SurfaceKind.Soil : SurfaceKind.Asphalt, country && !PerfFlags.OffRoadFix ? Across(half * 2f) : 1);
                 if (!span && !country && style == StreetStyle.Rural)
                     for (int side = -1; side <= 1; side += 2)   // wheel ruts worn into the track
                         RoadStrip(a, b, sa, sb, side * half * .56f - half * .12f, side * half * .56f + half * .12f, deck, .0008f, road * .74f, SurfaceKind.Soil);

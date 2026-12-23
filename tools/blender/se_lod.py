@@ -212,14 +212,22 @@ def build_all(save, military_globals):
 # ---------------------------------------------------------------- static parts (bases, defences): same mesh, lower levels
 STATIC_LEVELS = {1: (.40, .035, .007), 2: (.15, .09, .018)}   # level: (share of LOD0 triangles, min_long, min_thin)
 
+# artaudit 2026-12-23: a sandbag wall is many small bags (se_meshkit Asset.sandbag islands); dropped as small parts the
+# far levels of a barricade lost their walls. Bag islands are kept where the bags carry the silhouette (about a quarter of
+# the surface or more, e.g. the barricade); elsewhere they go with the other small parts, as before.
+BAG_KEYS = ('sandbag', 'sandbag2', 'sandbag3', 'sandbag_mud')
+
 def simplify_static(a, min_long, min_thin, target, floor):
     """Drop small parts, but never most of the surface: a sandbag wall or a barricade is MADE of small parts, so when
     a pass would remove over 40 % of the area, retry with half the thresholds (then a quarter, then none). Then a
     collapse toward `target` that never goes below `floor` of what is left. Returns the triangles before the collapse."""
     area0 = sum(f.calc_area() for f in a.bm.faces) or 1.
+    bags = sum(f.calc_area() for f in a.bm.faces if a.keys[f[a.mat]].split('~')[0] in BAG_KEYS)
+    keep_keys = BAG_KEYS if bags >= .23 * area0 else ()
+    print('[lod] %s bag share %.2f%s' % (a.name, bags / area0, ' (kept)' if keep_keys else ''))
     keep = a.bm.copy()
     for k in (1., .5, .25, 0.):
-        a.drop_small(min_long * k, min_thin * k)
+        a.drop_small(min_long * k, min_thin * k, keep_keys)
         if sum(f.calc_area() for f in a.bm.faces) >= .6 * area0 or k == 0.: break
         a.bm.free(); a.bm = keep.copy()
         a.mat = a.bm.faces.layers.int.get('pal'); a.bone_layer = a.bm.faces.layers.int.get('bone')

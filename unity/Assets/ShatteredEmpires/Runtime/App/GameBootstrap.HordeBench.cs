@@ -52,7 +52,7 @@ namespace SE.Runtime.App
             public int NextId = 900000, Step;
             public float WallX, WallZ, WallNx, WallNz;
             public readonly List<(CreatureKind Kind, float X, float Z, float Yaw)> Specials = new List<(CreatureKind, float, float, float)>();
-            public readonly List<SE.Core.Protocol.BuildingRecord> Wire = new List<SE.Core.Protocol.BuildingRecord>();
+            public readonly List<SE.Core.Protocol.BuildingRecord> Staged = new List<SE.Core.Protocol.BuildingRecord>();
             // measurement
             public float MeasureUntil = -1f;
             public readonly List<float> Frames = new List<float>(4096), Gpu = new List<float>(4096);
@@ -71,7 +71,7 @@ namespace SE.Runtime.App
         internal string HordeBenchStart(int bodies, float spread, string scene)
         {
             if (session?.World == null || !session.World.Ready || rts?.Cam == null) return "no world (start a match first, e.g. Showcase.Start())";
-            BenchClearWire();
+            BenchClearStaged();
             hordeRenderer ??= new HordeRenderer();
             hordeRenderer.Clear();
             var run = new HordeBenchRun { Scene = scene, Cx = rts.Focus.x, Cz = rts.Focus.z, StartedAt = time };
@@ -115,19 +115,19 @@ namespace SE.Runtime.App
                 }
                 case "flame":
                 {
-                    // a Flame Squad position at the focus burning a Crawler pack that comes at it across a barbed wire line
-                    // (the wire is a client-only staging: building records the server never sent, re-added each frame)
+                    // a Flame Squad position at the focus burning a Crawler pack that comes at it across a barricade line
+                    // (the barricades are a client-only staging: building records the server never sent, re-added each frame; artaudit 2026-12-23: was barbed wire, removed)
                     AddBenchPack(run, CreatureKind.Crawler, 40, run.Cx, run.Cz + 1.6f, Mathf.PI, .05f, 0f);
                     AddBenchPack(run, CreatureKind.Husk, 20, run.Cx + .7f, run.Cz + 2.2f, Mathf.PI, .04f, 0f);
                     var g = world.Grid;
-                    for (int i = 0; i < 6; i++)
+                    for (int i = 0; i < 3; i++)
                     {
-                        float wx = run.Cx - 1.25f + i * .5f, wz = run.Cz + .75f;
+                        float wx = run.Cx - .8f + i * .8f, wz = run.Cz + .75f;
                         int tile = HexMath.TileAt(wx, wz, g.W, g.H, g.Wrap);
-                        run.Wire.Add(new SE.Core.Protocol.BuildingRecord
+                        run.Staged.Add(new SE.Core.Protocol.BuildingRecord
                         {
-                            Id = 990001 + i, Owner = session.CivId, Tile = tile, Type = "wire", Hp = i == 4 ? 55 : 100, Progress = i == 5 ? 45 : 100,
-                            Done = i != 5, Level = 1, Era = -1, HasPosition = true, X = wx, Z = wz, HasYaw = true, Yaw = 0f,
+                            Id = 990001 + i, Owner = session.CivId, Tile = tile, Type = "barricade", Hp = i == 1 ? 55 : 100, Progress = i == 2 ? 45 : 100,
+                            Done = i != 2, Level = 1, Era = -1, HasPosition = true, X = wx, Z = wz, HasYaw = true, Yaw = 0f,
                         });
                     }
                     break;
@@ -177,18 +177,18 @@ namespace SE.Runtime.App
         internal string HordeBenchStop()
         {
             if (hordeBench == null) return "not running";
-            BenchClearWire();
+            BenchClearStaged();
             hordeBench = null;
             hordeState.Mire.Clear(); mireBodies?.Clear(); hordeState.Worms.Clear(); mireWorms?.Clear();
             if (hordeRenderer != null) { hordeRenderer.ExtraPacks = null; hordeRenderer.Clear(); }
             return "stopped";
         }
 
-        /// <summary>Take the flame scene's staged wire records back out of the structure store.</summary>
-        void BenchClearWire()
+        /// <summary>Take the flame scene's staged barricade records back out of the structure store.</summary>
+        void BenchClearStaged()
         {
             if (hordeBench == null || session?.World == null) return;
-            foreach (var w in hordeBench.Wire)
+            foreach (var w in hordeBench.Staged)
                 if (session.Structures.Buildings.Remove(w.Id)) session.DirtyCells.Add(session.World.ChunkOf(w.Tile));
         }
 
@@ -272,8 +272,8 @@ namespace SE.Runtime.App
                 }
                 case "flame":
                 {
-                    // the wire (re-added if a building snapshot dropped it)
-                    foreach (var w in b.Wire)
+                    // the staged barricades (re-added if a building snapshot dropped it)
+                    foreach (var w in b.Staged)
                         if (!session.Structures.Buildings.ContainsKey(w.Id)) { session.Structures.Buildings[w.Id] = w; session.DirtyCells.Add(world.ChunkOf(w.Tile)); }
                     // a volley every 1.1 s from the squad at the focus at the pack front: jet, burning ground, bodies lost
                     if (now > b.NextEvent && age > 1f && b.Packs.Count > 0)

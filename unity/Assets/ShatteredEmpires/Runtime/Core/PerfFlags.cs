@@ -70,6 +70,8 @@ namespace SE.Runtime
         public static bool OffFxLights, OffFireGlow;
         /// <summary>2026-12-22 (grain): no SSAO at all / the old SSAO noise (blue noise, medium blur) / the old sharp close ground photo mips.</summary>
         public static bool OffSsao, OffAoFix, OffDetailSoft;
+        /// <summary>2026-12-23 (artaudit): no master-material response (SEMaterials.hlsl: roughness ranges, brightness band, grime and dust); before/after captures.</summary>
+        public static bool OffMaster;
         /// <summary>2026-12-23 (shadows): the near shadow cascade is not fitted to the zoom (Atmosphere.FollowCascadeSplits): the old coarse close-in shadows.</summary>
         public static bool OffTightCascade;
         /// <summary>2026-12-23 (roads): the open-country roads as before the roads pass (x-only height pad, no crease lift, square-on hex edges, width steps, the old dirt track look).</summary>
@@ -126,6 +128,7 @@ namespace SE.Runtime
                 if (k == "ssao") OffSsao = true;
                 if (k == "aofix") OffAoFix = true;
                 if (k == "detailsoft") OffDetailSoft = true;
+                if (k == "master") OffMaster = true;
                 if (k == "tightcascade") OffTightCascade = true;
                 if (k == "roadfix") OffRoadFix = true;
                 if (k == "blightsky") OffBlightSky = true;
@@ -149,7 +152,7 @@ namespace SE.Runtime
         public static string DescribeOff() =>
             (OffClouds ? "clouds," : "") + (OffShrubs ? "shrubs," : "") + (OffRocks ? "rocks," : "") + (OffDensity ? "density," : "") +
             (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "") + (OffMirePile ? "mirepile," : "") + (OffContact ? "contact," : "") + (OffFxLights ? "fxlights," : "") + (OffFireGlow ? "fireglow," : "") + (OffSsao ? "ssao," : "") + (OffAoFix ? "aofix," : "") + (OffDetailSoft ? "detailsoft," : "") + (OffTightCascade ? "tightcascade," : "") + (OffRoadFix ? "roadfix," : "") +
-            (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "") + (OffAirTerrain ? "airterrain," : "") + (OffBlightFx ? "blightfx," : "") + (OffMireAlign ? "mirealign," : "") + (OffCounters ? "counters," : "") + (OffMatchReport ? "matchreport," : "") + (OffTurretUi ? "turretui," : "") + (OffReadable ? "readable," : "") + (OffExplosionFx ? "explosions," : "") + (OffBodycam ? "bodycam," : "") + (OffBodycamFx ? "bodycamfx," : "");
+            (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "") + (OffAirTerrain ? "airterrain," : "") + (OffBlightFx ? "blightfx," : "") + (OffMireAlign ? "mirealign," : "") + (OffCounters ? "counters," : "") + (OffMatchReport ? "matchreport," : "") + (OffTurretUi ? "turretui," : "") + (OffReadable ? "readable," : "") + (OffExplosionFx ? "explosions," : "") + (OffBodycam ? "bodycam," : "") + (OffBodycamFx ? "bodycamfx," : "") + (OffMaster ? "master," : "");
 
         public static void Parse(string list)
         {

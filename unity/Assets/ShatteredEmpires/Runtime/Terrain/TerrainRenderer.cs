@@ -174,7 +174,7 @@ namespace SE.Runtime.Landscape
             if (oceanHorizon != null) Object.Destroy(oceanHorizon);
             if (horizonMaterial == null)
             {
-                horizonMaterial = new Material(RenderResources.WaterSurface) { name = "Ocean horizon", renderQueue = RenderResources.WaterSurface.renderQueue - 1 };
+                horizonMaterial = new Material(RenderResources.WaterSurface) { name = "Ocean horizon", renderQueue = RenderResources.WaterSurface.renderQueue + 1 };   // artaudit 2026-12-23: after the map's water (WaterSurface.shader _Horizon)
                 horizonMaterial.SetFloat("_Horizon", 1);
             }
             var mesh = new MeshBuilder(); var grid = world.Grid;
@@ -201,7 +201,16 @@ namespace SE.Runtime.Landscape
         }
 
         /// <summary>Set the no-tree flag of a tile; rebuilds its chunk only when the flag changes.</summary>
-        public void SetBlocked(int tile, bool blocked) => SetBlockBit(tile, BlockCity, blocked);
+        public void SetBlocked(int tile, bool blocked)
+        {
+            SetBlockBit(tile, BlockCity, blocked);
+            if (RockBlockedAt != null) SetBlockBit(tile, BlockRock, RockBlockedAt(tile));
+        }
+
+        /// <summary>artaudit 2026-12-23: whether a tile is under a settlement plaza, base compound or point site (no boulders
+        /// there; trees and grass are unaffected). CityRenderer supplies it; <see cref="SetBlocked"/> applies it as the city
+        /// composes the tile.</summary>
+        public System.Func<int, bool> RockBlockedAt;
 
         /// <summary>
         /// Mark a tile as battle wasteland (no trees). Perf pass 2: this used to share the town flag, so the ground
@@ -211,7 +220,7 @@ namespace SE.Runtime.Landscape
         /// </summary>
         public void SetWasteland(int tile, bool wasteland) => SetBlockBit(tile, PerfFlags.LegacyTrees ? BlockCity : BlockWaste, wasteland);
 
-        const byte BlockCity = 1, BlockWaste = 2;
+        const byte BlockCity = 1, BlockWaste = 2, BlockRock = 4;
 
         void SetBlockBit(int tile, byte bit, bool on)
         {
@@ -221,7 +230,8 @@ namespace SE.Runtime.Landscape
             byte b = on ? (byte)(was | bit) : (byte)(was & ~bit);
             if (was == b) return;
             Blocked[tile] = b;
-            if ((was != 0) != (b != 0)) chunks[world.ChunkOf(tile)].Dirty = true;   // only a change of "trees may grow" rebuilds
+            // only a change of "trees may grow" (bits 1, 2) or "rocks may lie" (bit 4) rebuilds
+            if (((was & 3) != 0) != ((b & 3) != 0) || ((was ^ b) & BlockRock) != 0) chunks[world.ChunkOf(tile)].Dirty = true;
         }
 
         /// <summary>

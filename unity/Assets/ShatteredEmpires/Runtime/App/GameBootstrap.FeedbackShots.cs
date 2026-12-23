@@ -72,7 +72,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable") return false;
+            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbroads") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -116,7 +116,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "roads" ? "fbref" : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" ? "fbveh" : group == "ruins" ? "fbruins" : group == "counters" || group == "report" ? "fbreport" : group == "readable" ? "fbreadable" : "fbshots";
+            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" ? "fbveh" : group == "art" ? "fbart" : group == "ruins" ? "fbruins" : group == "counters" || group == "report" ? "fbreport" : group == "readable" ? "fbreadable" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -381,19 +381,23 @@ namespace SE.Runtime.App
                 string tag = "roads_" + opts.Get("biome", "auto");
                 var home = P(fbStage?["home"]);
                 var near = new float2(home.x, home.z);
-                var audit = city.AuditCountryRoads(near, 40f);
+                // artaudit 2026-12-23: -fb-roads-reach N widens the audit and the spot search (the sandbox maps have few country roads near home)
+                float reach = float.TryParse(opts.Get("fb-roads-reach", "40"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var rr) ? rr : 40f;
+                var audit = city.AuditCountryRoads(near, reach);
                 Debug.Log($"FB-SHOTS roads audit {tag}: pieces {audit.Pieces}, compound lanes {audit.CompoundLanes}, samples {audit.Samples}, "
                     + $"sunk>{SE.Runtime.Cities.CityRenderer.AuditSink:0.000} {audit.Sunk} ({100f * audit.Sunk / Mathf.Max(1, audit.Samples):0.00}%) max {audit.MaxSink:0.000} at {audit.SinkAt}, "
                     + $"floating>{SE.Runtime.Cities.CityRenderer.AuditFloat:0.000} {audit.Floating} ({100f * audit.Floating / Mathf.Max(1, audit.Samples):0.00}%) max {audit.MaxFloat:0.000} at {audit.FloatAt}, "
-                    + $"mean |road-ground| {audit.MeanAbs:0.0000}, one-sided edges {audit.OneSided}, class steps {audit.ClassSteps}, dead ends {audit.DeadEnds}");
+                    + $"mean |road-ground| {audit.MeanAbs:0.0000}, one-sided edges {audit.OneSided}, class steps {audit.ClassSteps}, dead ends {audit.DeadEnds}, "
+                    + $"kinks>{SE.Runtime.Cities.CityRenderer.AuditKink:0}deg {audit.Kinks} max {audit.MaxKink:0.0}");
                 IEnumerator View(string name, Vector3 at, float d, float yaw, float pitch = -1f, float settle = 2.5f)
                 {
                     Cam(at, d, yaw, pitch); yield return Settle(settle); Cam(at, d, yaw, pitch); yield return Shot(tag + "_" + name);
                 }
                 Vector3 V(float2 p) => new Vector3(p.x, 0, p.y);
-                int Nearest(System.Func<int, bool> ok, float reach = 40f)
+                int Nearest(System.Func<int, bool> ok, float within = 0f)
                 {
-                    int best = -1; float bestD = reach * reach;
+                    if (within <= 0f) within = reach;
+                    int best = -1; float bestD = within * within;
                     for (int t = 0; t < g.N; t++)
                     {
                         if (wm.Known[t] == 0 || !ok(t)) continue;
@@ -410,6 +414,7 @@ namespace SE.Runtime.App
                 for (int i = 0; i < audit.SinkSpots.Count && i < 2; i++) yield return View("sunk_" + i, V(audit.SinkSpots[i]), 2.2f, 35f + i * 90f, 24f);
                 for (int i = 0; i < audit.FloatSpots.Count && i < 2; i++) yield return View("float_" + i, V(audit.FloatSpots[i]), 2.2f, 125f + i * 90f, 16f);
                 for (int i = 0; i < audit.HardEndsAt.Count && i < 2; i++) yield return View("hardend_" + i, V(audit.HardEndsAt[i]), 2.2f, 60f + i * 90f, 30f);
+                for (int i = 0; i < audit.KinkSpots.Count && i < 2; i++) yield return View("kink_" + i, V(audit.KinkSpots[i]), 3f, 20f + i * 90f, 55f);
                 // a base's access roads, from just outside its foundation
                 int access = Nearest(t => city.CountryRoadHex(t) && Far(t) && (g.CenterX(t) - home.x) * (g.CenterX(t) - home.x) + (g.CenterZ(t) - home.z) * (g.CenterZ(t) - home.z) < 64f);
                 if (access >= 0)
@@ -427,7 +432,7 @@ namespace SE.Runtime.App
                 {
                     if (!city.CountryRoadHex(t) || !Far(t)) continue;
                     float dx = g.DxWrap(home.x, g.CenterX(t)), dz = g.CenterZ(t) - home.z;
-                    if (dx * dx + dz * dz > 1600f) continue;
+                    if (dx * dx + dz * dz > reach * reach) continue;
                     for (int d = 0; d < 6; d++)
                     {
                         int n = g.Nb[t * 6 + d];
@@ -446,11 +451,45 @@ namespace SE.Runtime.App
                     yield return View("dirt_low", TileAt(lane), 1.2f, RoadYaw(lane) + 10f, 12f);
                     yield return View("dirt_tactical", TileAt(lane), 5f, RoadYaw(lane) + 35f);
                 }
-                int crossing = Nearest(t => wm.Road[t] != 0 && SE.Runtime.Cities.RoadCurve.IsWet(wm, t) && !wm.IsUrban(t), 60f);
+                int crossing = Nearest(t => wm.Road[t] != 0 && SE.Runtime.Cities.RoadCurve.IsWet(wm, t) && !wm.IsUrban(t), Mathf.Max(60f, reach));
                 if (crossing >= 0) { yield return View("bridge_close", TileAt(crossing), 2.6f, 30f, 28f); yield return View("bridge_low", TileAt(crossing), 1.8f, 120f, 12f); }
                 yield return View("network_operational", home, 18f, 20f);
                 yield return View("network_tactical", home + new Vector3(4f, 0, 3f), 8f, 20f);
                 Debug.Log($"FB-SHOTS roads {tag}: access {access}, junction {junction}, bend {bend}, slope {slope} ({steepest:0.00}), dead end {dead}, dirt {lane}, crossing {crossing}");
+                rts.PitchOverride = -1f;
+            }
+
+            // artaudit 2026-12-23: the open sea at the map's edge, where the map's water meets the ocean beyond it ('fbref'
+            // staging; only when asked for: --scenario=ref --only=ocean). The sea hex on the map's rim nearest home at close,
+            // tactical, operational and strategic zoom (the seam reported on open sea), and its tactical view at dusk.
+            if (RunOf("ocean") == battleKey && only.Contains(",ocean,"))
+            {
+                var wm = session.World;
+                string tag = "ocean_" + opts.Get("biome", "auto");
+                var home = P(fbStage?["home"]);
+                int rim = -1; float bestD = float.MaxValue;
+                for (int t = 0; t < g.N; t++)
+                {
+                    if (wm.Known[t] == 0 || !wm.IsSea(t) || wm.IsRiver(t)) continue;
+                    bool edge = false;
+                    for (int d = 0; d < 6; d++) if (g.Nb[t * 6 + d] < 0) edge = true;
+                    if (!edge) continue;
+                    float dx = g.DxWrap(home.x, g.CenterX(t)), dz = g.CenterZ(t) - home.z, dd = dx * dx + dz * dz;
+                    if (dd < bestD) { bestD = dd; rim = t; }
+                }
+                Debug.Log($"FB-SHOTS ocean {tag}: rim hex {rim}");
+                if (rim >= 0)
+                {
+                    var at = TileAt(rim);
+                    float yaw = YawAlong(g.DxWrap(home.x, at.x), at.z - home.z);
+                    foreach (var (oName, oDist, oPitch) in new[] { ("close", 2.5f, 55f), ("tactical", 7f, -1f), ("operational", 18f, -1f), ("strategic", 40f, -1f) })
+                    {
+                        Cam(at, oDist, yaw, oPitch); yield return Settle(2.5f); Cam(at, oDist, yaw, oPitch); yield return Shot(tag + "_" + oName);
+                    }
+                    int keepTod = atmosphere.TimeOfDay; atmosphere.TimeOfDay = 2; atmosphere.GameplayMood();
+                    Cam(at, 7f, yaw); yield return Settle(2.5f); Cam(at, 7f, yaw); yield return Shot(tag + "_tactical_dusk");
+                    atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
+                }
                 rts.PitchOverride = -1f;
             }
 
@@ -1773,6 +1812,114 @@ namespace SE.Runtime.App
             // explosions lane (2026-12-22): every kind of blast framed mid-explosion, and a timed barrage (GameBootstrap.ExplosionShots.cs);
             // only when asked for by name (-fb-only explosions), so a full run keeps its length
             if (battleKey == "fbshots" && only.Contains(",explosions,")) yield return ExplosionShots(field, Cam, Wait, Shot);
+
+            // artaudit (2026-12-23): the art audit's line-up ('fbart' staging, devFeedbackScenario.js stageArt; tools/fb-shots.mjs
+            // --scenario=art). Your base at three zooms and low, each ring facility close and low, each field structure close, the
+            // structure line, each infantry type close and the row, the nearest neutral settlements and point sites, a road
+            // bridge and a plain road, the aircraft followed, then the frame time over the base at three zooms. Names art_<what>.
+            if (Want("art"))
+            {
+                var wm = session.World;
+                var home = P(fbStage?["home"]);
+                var mid = P(fbStage?["field"]);
+                float face = fbStage?["yaw"] != null ? (float)fbStage["yaw"] : 0f;
+                float front = YawAlong(Mathf.Sin(face), Mathf.Cos(face));
+                IEnumerator View(string name, Vector3 at, float d, float yaw, float pitch = -1f, float settle = 2f)
+                {
+                    Cam(at, d, yaw, pitch); yield return Settle(settle); Cam(at, d, yaw, pitch); yield return Shot("art_" + name);
+                }
+                yield return Settle(3f);
+                yield return View("base_close", home, 3.2f, 35f, 36f, 3f);
+                yield return View("base_low", home, 2.2f, 125f, 15f);
+                yield return View("base_tactical", home, 7f, 35f);
+                yield return View("base_operational", home, 16f, 35f);
+                if (fbStage?["facilities"] is JArray facs)
+                    foreach (var fj in facs)
+                    {
+                        var fp = P(fj); string type = (string)fj["type"] ?? "facility";
+                        float toward = YawAlong(g.DxWrap(fp.x, home.x), home.z - fp.z);
+                        yield return View("fac_" + type, fp, 1.5f, toward + 200f, 32f, 1.2f);
+                        yield return View("fac_" + type + "_low", fp, 1.1f, toward + 150f, 14f, .6f);
+                    }
+                if (fbStage?["fieldworks"] is JArray works)
+                {
+                    foreach (var wj in works) yield return View("field_" + ((string)wj["type"] ?? "structure"), P(wj), .9f, front - 35f, 26f, .8f);
+                    yield return View("field_line", mid, 5f, front - 20f, 30f);
+                }
+                int[] infIds = Ids("inf"), airIds = Ids("air");
+                var infTypes = fbStage?["infTypes"] as JArray; var airTypes = fbStage?["airTypes"] as JArray;
+                for (int i = 0; i < infIds.Length; i++)
+                {
+                    var p = UnitAt(infIds[i]); if (!p.HasValue) continue;
+                    string type = infTypes != null && i < infTypes.Count ? (string)infTypes[i] : "u" + i;
+                    float d = type == "tank" ? 1.1f : .6f;
+                    AimAt(p.Value, .03f, d, front - 40f, 18f); yield return Wait(.3f);
+                    AimAt(p.Value, .03f, d, front - 40f, 18f); yield return Shot("art_inf_" + type);
+                }
+                if (infIds.Length > 0 && UnitAt(infIds[infIds.Length / 2]).HasValue)
+                {
+                    var c = UnitAt(infIds[infIds.Length / 2]).Value;
+                    AimAt(c, .03f, 2.6f, front - 30f, 24f); yield return Settle(.5f); yield return Shot("art_inf_row");
+                    AimAt(c, .03f, 7f, front - 30f, 40f); yield return Settle(.5f); yield return Shot("art_inf_row_tactical");
+                }
+                if (fbStage?["cities"] is JArray cities)
+                {
+                    int n = 0;
+                    foreach (var cj in cities)
+                    {
+                        var c = P(cj); string id = $"city{n++}_{(string)cj["kind"] ?? "city"}";
+                        float toward = YawAlong(g.DxWrap(c.x, home.x), home.z - c.z);
+                        yield return View(id + "_close", c, 2.6f, toward + 200f, 34f, 2.5f);
+                        yield return View(id + "_low", c, 1.6f, toward + 160f, 15f);
+                        yield return View(id + "_tactical", c, 6.5f, toward + 210f);
+                    }
+                }
+                if (fbStage?["points"] is JArray points)
+                    foreach (var pj in points)
+                    {
+                        var pp = P(pj); string kind = (string)pj["kind"] ?? "site";
+                        yield return View("point_" + kind + "_close", pp, 1.8f, 30f, 30f, 2.5f);
+                        yield return View("point_" + kind + "_tactical", pp, 5.5f, 30f);
+                    }
+                if (fbStage?["second"] is JObject sj) yield return View("base2_close", P(sj), 3.2f, 35f, 36f, 2.5f);
+                // a road bridge (a road over a river hex) and a plain road away from the base, the nearest to home within reach
+                float HomeD2(int t) { float dx = g.DxWrap(home.x, g.CenterX(t)), dz = g.CenterZ(t) - home.z; return dx * dx + dz * dz; }
+                int NearestTile(System.Func<int, bool> ok, float reach)
+                {
+                    int best = -1; float bestD = reach * reach;
+                    for (int t = 0; t < g.N; t++)
+                    {
+                        if (wm.Known[t] == 0 || !ok(t)) continue;
+                        float dd = HomeD2(t);
+                        if (dd < bestD) { bestD = dd; best = t; }
+                    }
+                    return best;
+                }
+                int bt = NearestTile(t => wm.IsRiver(t) && wm.Road[t] != 0, 70f);
+                if (bt >= 0)
+                {
+                    yield return View("bridge_close", TileAt(bt), 2.2f, 30f, 30f, 2.5f);
+                    yield return View("bridge_low", TileAt(bt), 1.4f, 120f, 14f);
+                    yield return View("bridge_tactical", TileAt(bt), 6f, 30f);
+                }
+                else Debug.Log("FB-SHOTS art: no bridge");
+                int rd = NearestTile(t => !wm.IsRiver(t) && !wm.IsSea(t) && wm.Road[t] != 0 && HomeD2(t) > 25f, 40f);
+                if (rd >= 0) yield return View("road_close", TileAt(rd), 1.8f, 60f, 32f, 2.5f);
+                rts.PitchOverride = -1f;
+                for (int i = 0; i < airIds.Length; i++)
+                {
+                    string type = airTypes != null && i < airTypes.Count ? (string)airTypes[i] : "a" + i;
+                    float d = type == "recon_drone" || type == "oneway_drone" ? 1.4f : type == "helicopter" ? 2.2f : 3.6f;
+                    yield return FollowAir("art_air_" + type, new[] { airIds[i] }, 2, d, d * 1.4f, 30f, 44f);
+                }
+                rts.PitchOverride = -1f;
+                foreach (var (zoomName, d) in new[] { ("tactical", 7f), ("operational", 16f), ("strategic", 60f) })
+                {
+                    Cam(home, d, 35f); yield return Settle(1.5f);
+                    yield return Wait(5f);
+                    Debug.Log($"FB-SHOTS perf art {zoomName}: {waitFps:0.0} fps, {1000f / Mathf.Max(.1f, waitFps):0.00} ms/frame");
+                }
+            }
 
             Debug.Log("FB-SHOTS particles live " + fx.Live + " skipped " + fx.Skipped);   // GPU ring overflow over the whole run (wildfire, flamers, smoke)
             File.WriteAllText(Path.Combine(dir, "fb_done.txt"), "done");

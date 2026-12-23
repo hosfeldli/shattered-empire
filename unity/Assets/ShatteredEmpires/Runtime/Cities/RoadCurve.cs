@@ -79,10 +79,16 @@ namespace SE.Runtime.Cities
         /// boundaries). Between two through-hexes it now follows the line through both hexes (the sum of their chords), the
         /// same tangent from either side; next to a junction, a town, a building, a bridge or a base it stays square-on.
         /// </summary>
+        /// <summary>Whether a road between two through-hexes crosses their edge on the line through both (EdgeTangent); off.</summary>
+        public static bool SlantEdges;
+
         public static float2 EdgeTangent(WorldModel w, int t, int d)
         {
             var normal = new float2(HexMath.DirX[d], HexMath.DirZ[d]);
-            if (PerfFlags.OffRoadFix) return normal;
+            // artaudit 2026-12-23: off by default. The road still has to cross every edge at its midpoint, so a slanted crossing
+            // made a diagonal run S-bend inside each hex: a saw-tooth at tactical zoom, worse than the square-on crossings'
+            // gentle meander (road captures seeds 3 and 11, fb-shots --scenario=roads)
+            if (PerfFlags.OffRoadFix || !SlantEdges) return normal;
             int n = w.Grid.Nb[t * 6 + d], back = (d + 3) % 6;
             if (n < 0 || w.RoadClass(t, d) == 0 || !Through(w, t) || !Through(w, n)) return normal;
             var outT = math.normalizesafe(Mid(w, t, d) - Mid(w, t, OtherEdge(w, t, d)), normal);
@@ -430,7 +436,7 @@ namespace SE.Runtime.Cities
         /// </summary>
         public static float CreaseLift(in TerrainView v, float x, float z, float y)
         {
-            const float r = .2f;
+            const float r = .08f;   // artaudit 2026-12-23: .2 (cap .04) tented junction discs on a crown; the bands are now sampled every 6 cm across
             float lift = 0;
             for (int k = 0; k < 3; k++)
             {
@@ -440,7 +446,7 @@ namespace SE.Runtime.Cities
                 if (math.abs(a - y) > .8f || math.abs(b - y) > .8f) continue;
                 lift = math.max(lift, y - (a + b) * .5f);
             }
-            return y + math.min(lift, .04f);
+            return y + math.min(lift, .025f);
         }
 
         /// <summary>Road surface height at (x, z): the ground across the road's width, or the bridge deck.</summary>

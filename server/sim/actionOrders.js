@@ -7,7 +7,6 @@ import { addWear } from './battlefield.js';
 import { flyAircraft } from './actionFlight.js';
 import { slotIn } from './stepRate.js';
 import { dist } from './hex.js';
-import { wirePace } from './wireField.js';   // R22: barbed wire slows hostile troops
 import { INFANTRY } from './infantryBehaviour.js';   // posture paces (unitMotion); a circular import, read at run time only
 import { FIRE } from './wildfire.js';   // R5 fire pace (read at run time only)
 import { speedMul } from './actionUnitUpgrades.js';   // R49: terrain lines, sprint (read at run time)
@@ -871,8 +870,6 @@ export function unitMotion(game, span = 1) {
     if (u.posture === 2 && mul > INFANTRY.pace.crawl) mul = INFANTRY.pace.crawl;
     else if (u.posture === 5 && mul > INFANTRY.pace.dive) mul = INFANTRY.pace.dive;
     if (mul !== 1) pace *= mul;
-    // R22: hostile barbed wire and its hedgehogs (wireField.js): infantry wade through the coils, vehicles grind over
-    if (!def.air) { const wire = wirePace(game, u, def); if (wire !== 1) pace *= wire; }
     if (!def.air && game.fireMask?.[u.tile]) pace *= FIRE.pace;   // R5: wading through a burning forest (wildfire.js FIRE.pace)
     const reversing = vehicle && u.reverse === true;
     if (reversing) pace *= .5;

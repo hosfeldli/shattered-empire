@@ -226,7 +226,6 @@ namespace SE.Runtime.Session
                 {
                     ref var p = ref strokeParts[i];
                     if (!p.Ok) { s.AddMark(FieldPreviewShapes.MarkKind.Refused, Ground(p.Ax, p.Az), Vector2.up, .14f, PreviewRed); continue; }
-                    if (WireStroke && i % 3 != 1) { shown++; continue; }   // R22: wire posts are .6 apart; a chevron every third
                     var dir = new Vector2(Mathf.Sin(p.Face), Mathf.Cos(p.Face));
                     s.AddMark(FieldPreviewShapes.MarkKind.Chevron, Ground(p.Ax + dir.x * .55f, p.Az + dir.y * .55f), dir, .3f, chevron);
                     shown++;

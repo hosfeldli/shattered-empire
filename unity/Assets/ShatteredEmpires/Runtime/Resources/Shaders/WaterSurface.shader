@@ -124,8 +124,11 @@ Shader "SE/WaterSurface"
                     // only the outermost ring keeps the old pixel-wide overlap, so no sky shows through at the map's edge
                     bool inMap = r >= 0 && r < (int)_OceanBounds.y && (_OceanBounds.z > .5 || q >= 0 && q < (int)_OceanBounds.x);
                     bool edgeRing = r == 0 || r == (int)_OceanBounds.y - 1 || (_OceanBounds.z < .5 && (q == 0 || q == (int)_OceanBounds.x - 1));
-                    float margin = edgeRing ? saturate(SE_ViewDistance(i.positionWS) * .0045 / .866) : 0.0;
-                    if (inMap && inner < 1.0 - margin) discard;
+                    // artaudit 2026-12-23 (the seam on open sea): the outermost ring is no longer cut at all. The ocean draws after
+                    // the map's water (TerrainRenderer: its queue is one later), so the stencil keeps it out wherever the map's own
+                    // water drew and it only fills what that left uncovered: before, it drew first along a band inside the ring's
+                    // hexes (a darker hex outline) and its own hex test, a hair off the mesh's, left slivers of sky between the two
+                    if (inMap && !edgeRing) discard;
                 }
                 float physicalDepth = lerp(i.color.a * .9, 1.4, _Horizon);
                 clip(physicalDepth - .0005);
@@ -184,6 +187,9 @@ Shader "SE/WaterSurface"
                 body = lerp(body, half3(.048h, .070h, .058h), river * .45h);   // silty running water
                 half opacity = lerp(.16h, .965h, (half)(1.0 - exp(-physicalDepth * 8.0)));
                 opacity = lerp(opacity, max(opacity, .55h + depthK * .4h), river);
+                // artaudit 2026-12-23: open sea (the depth's .9 cap) is opaque, as the ocean beyond the map is, so the map's edge
+                // shows no tone step where the two meet (the 3.5% of sea floor showing through was all that differed)
+                opacity = lerp(opacity, 1.0h, (half)smoothstep(.6, .88, physicalDepth) * (1.0h - river));
                 half coverage = river > .5h ? smoothstep(.005h, .11h, i.color.a) : smoothstep(.0005h, .012h, (half)physicalDepth);
 
                 half3 view = normalize(GetWorldSpaceViewDir(i.positionWS));
