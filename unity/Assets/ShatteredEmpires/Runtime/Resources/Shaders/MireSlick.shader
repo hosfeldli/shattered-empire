@@ -143,7 +143,8 @@ Shader "SE/MireSlick"
                 float thin = max(1 - saturate(edgeD * 3.2), (1 - saturate(dens * 2.2)) * .65);
                 // colour: oily, dark brown-green chitin (linear), each shell and clump a little different, never black;
                 // crevices darker; far, the average
-                half3 shellC = half3(.056h, .049h, .026h), creviceC = half3(.013h, .0115h, .0064h), thinC = half3(.085h, .072h, .04h);
+                // units-and-effects 2026-12-23 (after2: still near-black at operational zoom): shell and film 1.5x, crevices 1.6x
+                half3 shellC = half3(.084h, .073h, .039h), creviceC = half3(.021h, .018h, .010h), thinC = half3(.12h, .10h, .058h);
                 half3 shell = shellC * (half)(.72 + .56 * rnd) * (half)(.8 + .4 * clump);
                 half3 albedo = lerp(creviceC, shell, (half)body);
                 albedo = lerp(shellC * .8h + creviceC * .2h, albedo, (half)c.w) * (half)(.85 + .3 * clump);
@@ -160,6 +161,9 @@ Shader "SE/MireSlick"
                 float valley = MireLump(m, t);
                 half ao = (half)(lerp(.55, 1.0, body) * lerp(1, .5 + .5 * smoothstep(.2, .75, clump), lumpK)
                     * lerp(1, .62 + .38 * smoothstep(.25, .8, valley), saturate(i.pile.y / 4.5)));
+                // far, where the shells have faded to their average, the gaps they shade are sub-pixel: most of the occlusion
+                // goes with them (stacked, it turned the far mass into a black hole)
+                ao = lerp(max(ao, (half).82), ao, (half)c.w);
                 half3 color = SE_Shade(albedo, i.positionWS, n, 0) * ao;
                 half3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));
                 Light sun = GetMainLight(TransformWorldToShadowCoord(i.positionWS));

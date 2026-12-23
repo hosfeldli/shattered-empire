@@ -97,6 +97,15 @@ There is no measurable cost. The slick adds about four value-noise evaluations a
 - Scorched Mire shows scattered glowing cracks instead of orange contour lines.
 - Hits on the Mire are a tight hot splash of spatter where each round lands, instead of a broad soft glow.
 
+## Slick lift and verification (vehicles agent, 2026-12-23)
+
+- 88275e1 was built and captured with the merged branch (`mirepolish_shots\after2`). At operational zoom the slick was still close to black.
+- `MireSlick.shader` now lifts it further:
+  - shell (.084, .073, .039), crevice (.021, .018, .010) and thin film (.12, .10, .058), all linear;
+  - at range, the clump occlusion is held at .82 or above (`ao = lerp(max(ao, .82), ao, c.w)`), so the lumps keep their relief where the shells have averaged out.
+- `after3\blightfx` (player `units2`) shows lumpy brown-green relief across the mass in `blightfx_op_0` and `blightfx_front_1`, still darker than the ground. The darkest patches left are smoke from the fight over the slick and the Blight grade, not the slick itself.
+- Creature readability (Unfinished item 2) was not re-tuned.
+
 ## Handoff (wind-down, 2026-12-23)
 Branch `fb/mirepolish`. Commits:
 - e713852: first pass, built and captured;
