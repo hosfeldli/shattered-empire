@@ -30,10 +30,12 @@ namespace SE.Runtime.App
                 audioDirector?.Play("explosion_big", p, 1f, 6f, 3, rts.Distance);
                 return;
             }
+            // explosions lane: drawn by calibre (a mortar bomb, a howitzer shell, an aircraft bomb, a missile), heard by it too
+            fx.Shell(p, weapon, radius, biome);
             float scale = Mathf.Max(0.6f, radius > 0 ? radius * 1.4f : 0.7f);
-            fx.Impact(p, scale, biome);
-            if (!session.ActionRts) fx.Crater(p, .16f * scale + .06f);
-            audioDirector?.Play(scale > 1.1f ? "explosion_big" : "explosion", p, 1f, 6f, 3, rts.Distance);
+            if (!session.ActionRts) fx.Crater(p, .16f * scale + .06f);   // the client copy of the server's addCrater
+            var calibre = EffectsRenderer.CalibreOf(weapon, radius);
+            audioDirector?.Play(calibre.D >= .42f ? "explosion_big" : "explosion", p, Mathf.Min(1f, .7f + calibre.D * .6f), 5f + calibre.D * 4f, 3, rts.Distance);
         }
 
         IEnumerator ExplosionShots(Vector3 field, Action<Vector3, float, float, float> cam, Func<float, IEnumerator> wait, Func<string, IEnumerator> shot)

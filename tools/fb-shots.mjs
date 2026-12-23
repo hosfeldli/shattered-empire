@@ -6,6 +6,9 @@
 //          [--port=8095] [--width=1920] [--height=1080] [--quality=high] [--seed=3]
 // Groups for --only: base, flamer, himars, technical, aa, flares, warthog, jet, wildfire, rivers, strategic, burnt, benchmire, benchpile (default: all; a full
 // run takes about 8 minutes, most of it waiting for burnt ground to smoulder and cool).
+// --only=explosions (explosions lane, 2026-12-22; never in the default run): a lab of every blast in the game (mortar, howitzer,
+// bomb, missile, himars, tank HE, AT hit, rocket, vehicle, turret pop, building collapse, flak, water, strategic), each framed
+// mid-explosion at close and tactical zoom, then an 8 s barrage of about 30 shells/s logged as "FB-SHOTS perf barrage_*" (about 5 minutes).
 // --scenario=mire (shots2, 2026-12-20): a horde sandbox with the 'fbmire' staging (the Mire tide at a defended base, the Worm,
 // Spore Spires over held helicopters); its groups are mireworm, mirespire, mire, mirecreatures, mirehive (about 4 minutes).
 // --scenario=ref (shoreline, 2026-12-22): the fixed reference views for visual reviews ('fbref' staging: a quiet sandbox, units of yours
