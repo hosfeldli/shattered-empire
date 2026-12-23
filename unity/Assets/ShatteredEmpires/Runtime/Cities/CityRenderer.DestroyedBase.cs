@@ -15,8 +15,8 @@ namespace SE.Runtime.Cities
     /// </summary>
     public sealed unsafe partial class CityRenderer
     {
-        static readonly float3 Soot = new float3(.30f, .29f, .27f);
-        static readonly float3 Ash = new float3(.40f, .385f, .36f);
+        static readonly float3 RazedSoot = new float3(.30f, .29f, .27f);
+        static readonly float3 RazedAsh = new float3(.40f, .385f, .36f);
 
         /// <summary>The wrecked headquarters on its pad (ComposeOldWorld, the site's own tile).</summary>
         void DestroyedHeadquarters(in ObjectiveSite site)
@@ -42,8 +42,8 @@ namespace SE.Runtime.Cities
             var at = new float2(site.X, site.Z);
             if (!OverWater(at))
             {
-                GroundSector(at, 0, .50f, 0, 2 * math.PI, -.0026f, Soot * tint, Yard(SurfaceKind.Soil));
-                GroundSector(at, .50f, .62f, 0, 2 * math.PI, -.0025f, Ash * tint, Yard(SurfaceKind.Soil));
+                GroundSector(at, 0, .50f, 0, 2 * math.PI, -.0026f, RazedSoot * tint, Yard(SurfaceKind.Soil));
+                GroundSector(at, .50f, .62f, 0, 2 * math.PI, -.0025f, RazedAsh * tint, Yard(SurfaceKind.Soil));
             }
             Module(c, Part.CarWreck, .38f, .46f, new float3(.13f), new float3(.42f, .39f, .36f) * tint, Hash(seed, 9) * 6.28f);
             // a captured base without a new headquarters yet flies its new owner's flag on the wreck's forecourt
@@ -71,10 +71,10 @@ namespace SE.Runtime.Cities
                 var center = new float2(lot.X, lot.Z);
                 float w = lot.Width > .1f ? lot.Width : .95f, d = lot.Depth > .1f ? lot.Depth : .88f;
                 bool lost = !string.IsNullOrEmpty(lot.PreviousType);
-                GroundRoundRect(center, lot.Yaw, w + .08f, d + .08f, .14f, -.0030f, (lost ? math.lerp(PadConcrete, Soot, .45f) : PadConcrete * .92f) * memory, Yard(SurfaceKind.Concrete));
+                GroundRoundRect(center, lot.Yaw, w + .08f, d + .08f, .14f, -.0030f, (lost ? math.lerp(PadConcrete, RazedSoot, .45f) : PadConcrete * .92f) * memory, Yard(SurfaceKind.Concrete));
                 GroundRoundOutline(center, lot.Yaw, w + .08f, d + .08f, .14f, .022f, -.0026f, KerbConcrete * .72f * memory, Yard(SurfaceKind.Concrete));
                 if (lost && !OverWater(center))
-                    GroundSector(center, 0, .42f, 0, 2 * math.PI, -.0022f, Soot * memory, Yard(SurfaceKind.Soil));
+                    GroundSector(center, 0, .42f, 0, 2 * math.PI, -.0022f, RazedSoot * memory, Yard(SurfaceKind.Soil));
             }
 
             // shell craters across the slab: churned soil, a dark bowl, pale ejecta (as on a shelled square)
