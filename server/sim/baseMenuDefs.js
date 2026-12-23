@@ -46,10 +46,14 @@ export const UNIT_UPGRADE_LINES = {
       { d: 'Shell scrapes after 10 s halted: blast damage x0.75.', dig: { delay: 10, blast: .75, small: 1, supp: 1 } },
       { d: 'Sandbagged scrapes after 7 s: blast x0.7 and small arms x0.85.', dig: { delay: 7, blast: .7, small: .85, supp: 1 } },
       { d: 'Foxholes after 4 s: blast x0.6, small arms x0.8, suppression x0.6.', dig: { delay: 4, blast: .6, small: .8, supp: .6 } }]),
-    line('marksman', 'Marksman', KIT.optics, 'A designated marksman with a scoped rifle.', [
-      { d: 'The squad reaches 0.35 further.', range: .35 },
-      { d: 'Aimed shot: every 10 s he drops one man up to 1.2 beyond rifle range.', range: .35, snipe: { damage: 14, cooldown: 10, reach: 1.2 } },
-      { d: 'Scope and spotter: +0.6 reach, +0.8 sight, an aimed shot every 7 s.', range: .6, vision: .8, snipe: { damage: 18, cooldown: 7, reach: 1.4 } }]),
+    // fb/ruinperks (2026-12-22, plan "Air balance follow-ups": "infantry armies cannot answer helicopters"): MANPADS replaces
+    // the Marksman line (special forces are the marksmen; the snipe mechanic stays for any later line). A shoulder-launched
+    // missile (the SAM secondary, actionUnitUpgrades.sam) at the nearest helicopter or drone; fast jets and bombers are
+    // hard to lock (`jets`: damage x .35, picked last). The rocket tube on the men's packs is the anti-armour kit's (KIT.rockets).
+    line('manpads', 'MANPADS', KIT.rockets, 'A shoulder-launched anti-aircraft missile: good against helicopters and drones, weak against jets.', [
+      { d: 'A missile at helicopters and drones within 3.6 (3 damage) every 16 s; x0.35 against jets.', sam: { damage: 3, cooldown: 16, range: 3.6, jets: .35 } },
+      { d: '4 damage, every 14 s.', sam: { damage: 4, cooldown: 14, range: 3.6, jets: .35 } },
+      { d: 'Two gunners: 5 damage, reach 3.8, every 12 s.', sam: { damage: 5, cooldown: 12, range: 3.8, jets: .35 } }], 1.5),
   ],
   anti_armor: [
     line('camo', 'Ghillie Camouflage', KIT.camo, 'Hidden from sight once still and silent (only detection reveals it).', [
