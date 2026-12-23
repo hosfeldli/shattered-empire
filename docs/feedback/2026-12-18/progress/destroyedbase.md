@@ -78,5 +78,5 @@ Command: `node tools/fb-shots.mjs --scenario=razed` (or `razedold`). Group `raze
 ## Release notes
 
 Visuals
-- A base whose headquarters is destroyed now stays a destroyed base instead of turning back into a ruined town: the wrecked headquarters on its pad, the compound's roads and pads scorched and cratered, burnt-out facilities on the ring and broken walls at the perimeter.
+- A base whose headquarters is destroyed now stays a destroyed base instead of turning back into a ruined town: the wrecked HQ on its pad, scorched and cratered roads and pads, burnt-out facilities and broken perimeter walls.
 - A destroyed base you capture and restore keeps the ruins of its lost facilities until you build on those pads again.
