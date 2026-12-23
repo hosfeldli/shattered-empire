@@ -25,6 +25,7 @@ import { centerOf, distance, tileAt, wrapX } from './actionNavigation.js';
 import { GROUND_PACE, moveGroup as orderGroup } from './actionOrders.js';
 import { battleForce } from './actionAITactics.js';   // round 3: strength with armour and posture (used at run time only)
 import { ADAPT, styleOf } from './actionAIAdaptive.js';
+import { lateClock, paceOf } from './mapPace.js';   // aimatch (2026-12-22): per-map pacing (the late-game clock)
 import { followUps, logWave } from './actionAIWaves.js';   // 2026-12-19: late-game waves   // R20: the match style (raiders, artillery preparation)
 
 const { advanceBase, construct, demolish, facilitiesAt, headquarters, openSlots } = basesApi;
@@ -694,7 +695,7 @@ function engage(game, civ, p, f, units, target, enemy) {
   return true;
 }
 
-function runRaid(game, civ, p, op, f, units, home, target, enemy) {
+export function runRaid(game, civ, p, op, f, units, home, target, enemy) {
   if (!units.length) return;
   const centre = { x: units[0].x, z: units[0].z };
   let raid = f.raid && game.siteById.get(f.raid.site);
@@ -854,7 +855,7 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
     // R20: a telegraphed push. Before the forces step off, the guns shell the objective for the style's preparation time
     // and its owner is told an attack is coming (a human reads the barrage and gets ready, as against a human enemy)
     // R10 verify (2026-12-19): late in a match (ADAPT.free) a Final Assault goes in without the preparation (up to 80 s)
-    if (p.state === 'Final Assault' && game.time > ADAPT.free) op.prepDone = true;
+    if (p.state === 'Final Assault' && lateClock(game) > ADAPT.free) op.prepDone = true;
     if (!op.prepDone && prepare(game, civ, p, op, pool, target, home)) return;
     // step off: the force with the longest way in leaves first, so all axes reach the objective together
     const etas = assault.map((f) => { const g = unitsOf(f).filter((u) => !isAir(u)); return g.length ? distance(f.rally, target) / pace(g) : 0; });
@@ -941,7 +942,7 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
  * the muster-at-the-rally march.
  */
 export const APPROACH = { near: 24, bound: 14, body: .7, fight: 150, beaten: 1.85, regroup: 35, stale: 45 }   // 2026-12-19: regroup 20 -> 35 (order reversals);
-const lateOperation = (game, p) => p.state === 'Final Assault' || game.time > ADAPT.free;
+const lateOperation = (game, p) => p.state === 'Final Assault' || lateClock(game) > ADAPT.free;
 
 function approachMarch(game, civ, p, assault, unitsOf, enemy, home, target) {
   let far = false;
@@ -1082,7 +1083,20 @@ export function strategicProgram(game, civ, p, owned, enemy, bases) {
   const n = p.nuke ??= { frontKey: '', frontAt: game.time, launches: 0, next: 0, stalemate: false, saving: false };
   if (game.time >= (n.checkAt || 0)) {
     n.checkAt = game.time + 15;
-    const key = game.sites.filter((s) => s.slots && s.owner >= 0).map((s) => s.id + ':' + s.owner).join(',');
+    // aimatch (2026-12-22, mapPace churn): on a map whose pace says so, a site that keeps changing hands (3+ times in 10
+    // minutes: Fortress Pass's Keep, fought over for 50 minutes) is a tug of war, not a moving front, and stays out of the
+    // key; before, every flip reset the stalemate clock and the strategic programme never started
+    let churned = null;
+    if (paceOf(game)?.churn) {
+      const flips = n.flips ??= {};
+      for (const s of game.sites) if (s.slots) {
+        const f = flips[s.id] ??= { owner: s.owner, at: [] };
+        if (f.owner !== s.owner) { f.owner = s.owner; f.at.push(Math.round(game.time)); }
+        f.at = f.at.filter((t) => game.time - t < 600);
+      }
+      churned = new Set(Object.keys(flips).filter((id) => flips[id].at.length >= 3).map(Number));
+    }
+    const key = game.sites.filter((s) => s.slots && s.owner >= 0 && !churned?.has(s.id)).map((s) => s.id + ':' + s.owner).join(',');
     if (key !== n.frontKey) { n.frontKey = key; n.frontAt = game.time; }
   }
   // blightally (2026-12-22): The Blight is no rival for the strategic programme (in e61a5e the AI ally declared a
@@ -1090,11 +1104,12 @@ export function strategicProgram(game, civ, p, owned, enemy, bases) {
   const rivals = game.civs.some((c) => c.alive && !c.horde && c.id !== civ.id && game.hostile(civ.id, c.id));
   const failures = Math.max(0, ...Object.values(p.failedAt || {}));
   const ratio = sumStrength(owned) / Math.max(1, p.enemyPeak || 0);
-  const late = game.time >= prof.nukeAfter && rivals;
+  const clock = lateClock(game);   // aimatch: the map's late-game clock (mapPace)
+  const late = clock >= prof.nukeAfter && rivals;
   const reasons = [];
   if (late && game.time - n.frontAt >= prof.frontStall) reasons.push(`front unchanged for ${Math.round((game.time - n.frontAt) / 60)} min`);
   if (late && failures >= prof.failures) reasons.push(`${failures} failed assaults`);
-  if (late && game.time >= prof.nukeAfter + 240 && ratio > .7 && ratio < 1.45 && game.time - n.frontAt >= prof.frontStall / 2) reasons.push('forces at parity');
+  if (late && clock >= prof.nukeAfter + 240 && ratio > .7 && ratio < 1.45 && game.time - n.frontAt >= prof.frontStall / 2) reasons.push('forces at parity');
   const was = n.stalemate;
   // hysteresis: a declared stalemate holds for 3 minutes, so the programme does not flicker on and off
   if (reasons.length) n.stalemateAt = game.time;

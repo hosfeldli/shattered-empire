@@ -98,6 +98,9 @@ export const MAP_CATALOG = [
   },
   {
     id: 'saltmarsh_estuary', name: 'Saltmarsh Estuary', players: 4, teamSize: 2, size: 108, style: 'archipelago',
+    // aimatch (2026-12-22, mapPace.js): the sound's land bridges and causeway are the only ways across; the last base of a
+    // team held out behind them for 20-50 minutes once the field was won (up to 100 in telemetry)
+    pace: { late: 1.3, siege: 1.15, why: 'last bases held behind the land bridges' },
     description: 'A tidal sound splits the coast. Land bridges cross it to the north and south, and a causeway from each shore reaches Tidewater Isle in the middle; marsh and islets fill the lagoons between.',
     base: { elev: .13, moist: .46 },
     noise: { elev: .05, moist: .16, scale: 8, moistScale: 7, warp: 8, warpScale: 16, knolls: { amp: 2.4, scale: 6, above: .1 } },
@@ -523,6 +526,9 @@ export const MAP_CATALOG = [
   // ---- Maps wave 3: choke points, steep ranges, seas and gimmicks ------------------------------------
   {
     id: 'fortress_pass', name: 'Fortress Pass', players: 2, teamSize: 1, size: 84, style: 'continents',
+    // aimatch (2026-12-22, mapPace.js): one canyon and two goat trails; assaults on the Keep and the far capital stall in
+    // the canyon and the works there (45-66 minutes in sims and telemetry)
+    pace: { late: 1.3, siege: 1.2, churn: true, why: 'the Keep changes hands for good; assaults stall in the canyon' },
     description: 'A wall of impassable peaks splits the map. One winding canyon climbs through terraces to the Keep in its heart; two narrow goat trails cross the heights far to the north and south.',
     base: { elev: .14, moist: .44 },
     noise: { elev: .04, moist: .14, scale: 7, moistScale: 6, warp: 6, warpScale: 14, knolls: { amp: 2.4, scale: 5, above: .1 } },
@@ -615,6 +621,9 @@ export const MAP_CATALOG = [
   },
   {
     id: 'stepping_stones', name: 'Stepping Stones', players: 4, teamSize: 2, size: 104, style: 'archipelago',
+    // aimatch (2026-12-22, mapPace.js): each capital holds its own island; a team that had won the field sat in a Final
+    // Assault on the last island capital, over a single causeway, for 30+ minutes (51-71 minute matches)
+    pace: { late: 1.4, siege: 1.25, churn: true, why: 'island capitals over single causeways; Midsea Isle changes hands for good' },
     description: 'Each capital holds its own island. Causeways and bridged straits chain the islands into three lanes across the sea: the northern and southern islets and the central isle. Long ground routes; aircraft matter.',
     base: { elev: -.26, moist: .46 },
     noise: { elev: .04, moist: .16, scale: 8, moistScale: 7, warp: 6, warpScale: 16, knolls: { amp: 2.4, scale: 6, above: .1 } },
