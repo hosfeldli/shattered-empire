@@ -76,6 +76,8 @@ namespace SE.Runtime
         public static bool OffBlightAudio;
         /// <summary>fb/cleanup 2026-12-22: aircraft sit at a fixed height over the ground under them (no slow terrain reference, UnitRenderer.Flight.cs).</summary>
         public static bool OffAirTerrain;
+        /// <summary>fb/matchreport 2026-12-22: no counter markers or adaptation notices (Hud.Counters.cs) and the old army-only post-match chart (before captures).</summary>
+        public static bool OffCounters, OffMatchReport;
 
         public static void ParseOff(string list)
         {
@@ -98,13 +100,15 @@ namespace SE.Runtime
                 if (k == "nightlights") OffNightLights = true;
                 if (k == "blightaudio") OffBlightAudio = true;
                 if (k == "airterrain") OffAirTerrain = true;
+                if (k == "counters") OffCounters = true;
+                if (k == "matchreport") OffMatchReport = true;
             }
         }
 
         public static string DescribeOff() =>
             (OffClouds ? "clouds," : "") + (OffShrubs ? "shrubs," : "") + (OffRocks ? "rocks," : "") + (OffDensity ? "density," : "") +
             (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "") + (OffMirePile ? "mirepile," : "") +
-            (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "") + (OffAirTerrain ? "airterrain," : "");
+            (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "") + (OffAirTerrain ? "airterrain," : "") + (OffCounters ? "counters," : "") + (OffMatchReport ? "matchreport," : "");
 
         public static void Parse(string list)
         {

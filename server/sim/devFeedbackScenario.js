@@ -313,7 +313,7 @@ export function stageMire(game) {
  * Puts a dev task in the scheduler before the horde step. A live sandbox can be staged before its first tick, when the
  * scheduler does not exist yet: then the task goes in on the next tick (the game's own tick, wrapped once).
  */
-function addDevTask(game, task) {
+export function addDevTask(game, task) {
   const put = () => {
     const tasks = game.sched.tasks;
     if (tasks.some((x) => x.name === task.name)) return;

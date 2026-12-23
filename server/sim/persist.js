@@ -71,7 +71,9 @@ export function serializeGame(g) {
       // Scale Phase 3: the recent terrain changes (nav.pathTouched decides stuck-ladder replans from them)
       navChanges: g.nav?.changeLog || [],
       // BLIGHT survival mode (horde.js): waves, pending spawns, risings, hives, statistics and the shared flow fields
-      ...(g.horde ? { horde: serializeHorde(g) } : {}) } } : {}),
+      ...(g.horde ? { horde: serializeHorde(g) } : {}),
+      // fb/matchreport (2026-12-22): the end-of-match report's record (matchReport.js; never read by the simulation)
+      ...(g.matchReport ? { matchReport: g.matchReport } : {}) } } : {}),
     over: g.over, winner: g.winner, log: g.log.slice(-60), navVersion: g.navVersion, nextArmyId: getNextArmyId(),
     // v2: wrapped topology and world style
     wrap: WRAP, worldStyle: g.worldStyle, style: g.world.style,
@@ -79,7 +81,9 @@ export function serializeGame(g) {
     fieldworks: serializeFieldworks(g), logistics: { caches: [...(g.caches || new Map())], seq: g.convoySeq || 0 },
     formations: { list: [...(g.formations || new Map()).values()], nextId: g.nextFormationId || 0 },
     weather: g.weather ? g.weather.serialize() : null,
-    combat: { projectiles: [...g.projectiles.values()], pending: [...g.pending.entries()], eventSeq: g.eventSeq, battlefield: serializeBattlefield(g), missiles: g.missiles || [], fallout: [...(g.fallout || new Map())], missileSeq: g.missileSeq || 1, battles: g.battles || [], nextBattle: g.nextBattle || 1, battleSeq: g.battleSeq || 0, battleBacklog: battleBacklog(g) },
+    combat: { projectiles: [...g.projectiles.values()], pending: [...g.pending.entries()], eventSeq: g.eventSeq, battlefield: serializeBattlefield(g), missiles: g.missiles || [], fallout: [...(g.fallout || new Map())], missileSeq: g.missileSeq || 1, battles: g.battles || [], nextBattle: g.nextBattle || 1, battleSeq: g.battleSeq || 0, battleBacklog: battleBacklog(g),
+      // fb/matchreport: the counter markers' limits (matchReport.counterMark), so a restored match emits the same events
+      ...(g.cxSeen ? { cx: [g.cxSec ?? null, g.cxLeft ?? null, [...g.cxSeen]] } : {}) },
     units: [...g.units.values()], buildings: [...g.buildings.values()], cities: [...g.cities.values()], ruins: mapOut(g.ruins),
     civs, diplomacy: { pairs: diplo, nextProposal: g.diplomacy.nextProposal },
   };
@@ -128,6 +132,7 @@ export function restoreGame(data) {
   if (g.weather) { g.weather.climate(); if (data.weather) g.weather.load(data.weather); }
   g.missiles = cb.missiles || []; g.fallout = new Map(cb.fallout || []); g.missileSeq = cb.missileSeq || 1;
   g.battles = cb.battles || []; g.nextBattle = cb.nextBattle || 1; g.battleSeq = cb.battleSeq ?? g.eventSeq; g.battleBacklog = cb.battleBacklog || [];
+  if (cb.cx) { g.cxSec = cb.cx[0] ?? undefined; g.cxLeft = cb.cx[1] ?? undefined; g.cxSeen = new Map(cb.cx[2] || []); }   // fb/matchreport
   restoreFieldworks(g, data.fieldworks);
   g.caches = new Map(data.logistics?.caches || []); g.convoySeq = data.logistics?.seq || 0;
   g.formations = new Map((data.formations?.list || []).map((f) => [f.id, f])); g.nextFormationId = data.formations?.nextId || 0;
@@ -228,6 +233,7 @@ export function restoreGame(data) {
     if (data.action.navTerrainVersion != null) g.nav.terrainVersion = data.action.navTerrainVersion;
     if (Array.isArray(data.action.navChanges)) g.nav.changeLog = data.action.navChanges;
     if (data.action.horde) restoreHorde(g, data.action.horde, data.units);
+    if (data.action.matchReport) g.matchReport = data.action.matchReport;   // fb/matchreport (matchReport.js)
   } else g.rebuildTileUnits();
   return g;
 }

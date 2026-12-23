@@ -1,0 +1,122 @@
+// Capture staging for counters you can see and the end-of-match report (fb/matchreport, 2026-12-22; sandbox only, dev).
+// Key 'fbreport' (tools/fb-shots.mjs --scenario=report; with -objective horde for the Blight report: --scenario=reportblight).
+//
+// 1. A staged counter battle on open ground beside your headquarters: three of your tanks against four enemy anti-armor
+//    squads (EFFECTIVE on your tanks), three of your rifle squads firing on two enemy tanks (RESISTED) and two of your mortar
+//    teams on four enemy rifle squads (EFFECTIVE). Ordinary combat; the markers are the ordinary 'cx' events.
+// 2. At 8 s, an 'adapt' notice as the AI's composition response sends it (matchReport.pollAI).
+// 3. The report: a 38-minute history written into g.matchReport (every side's army value, five battles, captures, AI moves;
+//    in a Blight match the Mire's strength, its waves and its big moves), then at END_AT s the match ends in your favour, so
+//    the client's post-match card shows the report (group 'report').
+// The reply's `fb` map gives the client (GameBootstrap.FeedbackShots.cs) the field and the ids.
+import { isWater, T } from './constants.js';
+import { centerOf, distance, tileAt, wrapX } from './actionNavigation.js';
+import { addDevTask } from './devFeedbackScenario.js';
+import { reportState } from './matchReport.js';
+
+const END_AT = 46;   // sim s after staging: the match ends (the card opens 3.5 s later)
+
+export function stageReport(game) {
+  const me = game.civs[0], foe = game.civs[1];
+  if (!foe) return { error: 'fbreport needs a second side.' };
+  game.units.clear(); game.movers.clear(); game.projectiles.clear();
+  me.age = Math.max(me.age, 2); foe.age = Math.max(foe.age, 2);
+  const home = game.sites.find((s) => s.owner === me.id && s.hq) || game.sites.find((s) => s.slots);
+  if (!home) return { error: 'No base to stage on.' };
+  const w = game.world;
+  const open = (p) => { const t = tileAt(p.x, p.z); return t >= 0 && !isWater(w.terr[t]) && !w.river[t] && !w.lake?.[t] && w.terr[t] !== T.FOREST && w.terr[t] < T.MOUNTAIN; };
+  // the field: open ground 8 out from the base, the two lines 5 apart across it
+  let field = null, dir = { x: 1, z: 0 };
+  for (let k = 0; k < 16 && !field; k++) {
+    const a = k * Math.PI / 8, d = { x: Math.cos(a), z: Math.sin(a) };
+    const p = { x: wrapX(home.x + d.x * 8), z: home.z + d.z * 8 };
+    const q = { x: wrapX(p.x + d.x * 3), z: p.z + d.z * 3 }, r = { x: wrapX(p.x - d.x * 3), z: p.z - d.z * 3 };
+    if (open(p) && open(q) && open(r)) { field = p; dir = d; }
+  }
+  if (!field) field = { x: wrapX(home.x + 8), z: home.z };
+  const at = (along, side) => ({ x: wrapX(field.x + dir.x * along - dir.z * side), z: field.z + dir.z * along + dir.x * side });
+  const put = (civ, type, p, out) => { const u = game.spawn(civ, type, p, .05) || game.spawn(civ, type, p, .5) || game.spawn(civ, type, p, 1); if (u) out.push(u); return u; };
+  const mine = [], theirs = [];
+  [-1.4, 0, 1.4].forEach((s) => put(me, 'tank', at(-2.4, s - 2.2), mine));
+  [-1.6, -.5, .5, 1.6].forEach((s) => put(foe, 'anti_armor', at(2.2, s - 2.2), theirs));
+  [-1, 0, 1].forEach((s) => put(me, 'rifle_squad', at(-2.2, s + 2.4), mine));
+  [-.8, .8].forEach((s) => put(foe, 'tank', at(2.6, s + 2.4), theirs));
+  [-.6, .6].forEach((s) => put(me, 'mortar_team', at(-4.2, s), mine));
+  [-1.5, -.5, .5, 1.5].forEach((s) => put(foe, 'rifle_squad', at(3.4, s), theirs));
+  // the tanks are tough enough to stay in the frame for the shots
+  for (const u of [...mine, ...theirs]) { u.mode = 'guard'; if (u.type === 'tank') u.hp = u.maxHp; }
+
+  synthReport(game, me, foe);
+  game.reportStaged = true;
+  const t0 = game.time;
+  let told = false, ended = false;
+  addDevTask(game, { name: 'fbreport', every: 10, phase: 0, budget: 1, deferrable: false, fn: () => {
+    if (!told && game.time - t0 >= 8) {
+      told = true;
+      game.notify(me.id, `${foe.name || 'The enemy'} is massing anti-armor squads and field guns against your armour.`, { kind: 'adapt', level: 'info', title: 'Enemy adapting' });
+    }
+    if (!ended && game.time - t0 >= END_AT) { ended = true; game.endGame(me, 'Territorial Control'); }
+  } });
+  game.refreshVisibility();
+  return {
+    reply: { t: 'ack', scenario: {
+      name: 'fbreport', arena: tileAt(field.x, field.z), A: mine.map((u) => u.id), B: theirs.map((u) => u.id),
+      fb: { home: { id: home.id, x: home.x, z: home.z }, field, dir, endAt: END_AT, mine: mine.map((u) => u.id), theirs: theirs.map((u) => u.id) },
+    } },
+  };
+}
+
+/** A plausible 38-minute history in the report's own format (matchReport.js), every side and, in Blight, the Mire. */
+function synthReport(game, me, foe) {
+  const rep = reportState(game);
+  const step = 20, n = 114, end = n * step;
+  const civs = game.civs.filter((c) => !c.isRebel && !c.horde);
+  const sites = game.sites.filter((s) => s.slots).sort((a, b) => distance(a, centerOf(0)) - distance(b, centerOf(0)));
+  const name = (i) => sites[i % Math.max(1, sites.length)]?.name || 'the Crossing';
+  const battles = [
+    { t: 430, e: 520, a: 0, b: 1, l: [6, 11], n: name(1) }, { t: 905, e: 1010, a: 1, b: 2, l: [14, 9], n: name(2) },
+    { t: 1350, e: 1500, a: 0, b: 1, l: [22, 31], n: name(3) }, { t: 1760, e: 1840, a: 0, b: 2, l: [8, 17], n: name(4) },
+    { t: 2050, e: 2190, a: 0, b: 1, l: [12, 38], n: name(5) },
+  ];
+  rep.step = step; rep.n = n; rep.army = {};
+  civs.forEach((c, k) => {
+    const v = [];
+    for (let i = 0; i < n; i++) {
+      const t = i * step, grow = 1 / (1 + Math.exp(-(t - 700 - k * 90) / 260));
+      let x = 400 + (5200 + k * 900 * ((k * 37) % 3)) * grow + 260 * Math.sin(t / 170 + k);
+      for (const b of battles) if (b.a === c.id || b.b === c.id) {
+        const lost = b.a === c.id ? b.l[0] : b.l[1];
+        if (t >= b.t) x -= lost * 95 * Math.min(1, (t - b.t) / Math.max(1, b.e - b.t)) * Math.exp(-Math.max(0, t - b.e) / 420);
+      }
+      if (c.id === foe.id && t > 2100) x *= Math.max(.25, 1 - (t - 2100) / 300);
+      v.push(Math.max(0, Math.round(x)));
+    }
+    rep.army[c.id] = v;
+  });
+  rep.battles = battles.map((b) => ({ t: b.t, e: b.e, n: `Battle near ${b.n}`, o: [b.a, b.b].filter((o) => o < game.civs.length), l: { [b.a]: b.l[0], [b.b]: b.l[1] }, d: (b.l[0] + b.l[1]) * 160, tile: -1 }));
+  rep.caps = [
+    { t: 150, o: me.id, p: -1, n: name(6), b: 1 }, { t: 210, o: foe.id, p: -1, n: name(7), b: 1 }, { t: 560, o: me.id, p: foe.id, n: 'Ridge Outpost', b: 0 },
+    { t: 1030, o: 2 % game.civs.length, p: 1, n: name(2), b: 1 }, { t: 1520, o: me.id, p: foe.id, n: name(3), b: 1 }, { t: 1900, o: me.id, p: 2 % game.civs.length, n: name(4), b: 1 },
+    { t: 2230, o: me.id, p: foe.id, n: name(5), b: 1 },
+  ];
+  const ai = civs.filter((c) => c.id !== me.id);
+  const who = (k) => ai[k % Math.max(1, ai.length)]?.id ?? foe.id;
+  rep.moves = [
+    { t: 600, c: who(0), w: 3, x: `Attacked ${name(1)}` },
+    { t: 840, c: who(0), w: 3, x: 'Countered massed armour with anti-armor squads and field guns' },
+    { t: 1290, c: who(0), w: 4, x: `3-axis assault on ${name(3)}` },
+    { t: 1610, c: who(1), w: 3, x: 'Began a strategic missile programme' },
+    { t: 1980, c: who(0), w: 2, x: `Fell back to defend ${name(5)}` },
+    { t: 2160, c: who(1), w: 5, x: `Final assault on ${name(6)}` },
+  ];
+  if (game.horde) {
+    rep.mire = []; rep.waves = []; rep.mm = [];
+    for (let i = 0; i < n; i++) { const t = i * step, ph = (t % 150) / 150; rep.mire.push(Math.round((300 + t * .9) * (ph < .55 ? ph / .55 : Math.max(.15, 1 - (ph - .55) / .45)))); }
+    for (let wv = 1; wv * 150 <= end; wv++) rep.waves.push({ w: wv, t: wv * 150 - 80 });
+    const kinds = ['flank', 'lunge', 'breach', 'flank', 'volley', 'lunge', 'flank', 'breach'];
+    kinds.forEach((k, i) => rep.mm.push({ t: 700 + i * 200, k, w: 5 + i }));
+    rep.wave = rep.waves.length;
+  }
+  // the staged clock: the report's end is the latest of the match time and its samples (matchReport.reportWire)
+  return end;
+}

@@ -16,6 +16,7 @@
 import { ACTION_UNITS, CAPTURE, OUTPOST_TYPES } from './actionDefinitions.js';
 import { connectSiteRoads, planClaimRoad } from './actionBases.js';
 import { emit } from './combat.js';
+import { noteCapture } from './matchReport.js';   // fb/matchreport: captures in the end-of-match report
 
 const decayRate = (site) => site.captureTime / CAPTURE.decay;
 
@@ -64,6 +65,7 @@ export function captureStep(game, dt) {
     }
     site.claimedAt = game.time;
     emit(game, { k: 'capture', b: site.tile, bx: site.x, bz: site.z, ow: site.owner });
+    noteCapture(game, site, prev);   // fb/matchreport
     site.progress = 0;
     site.by = -1;
     ownershipChanged = true;

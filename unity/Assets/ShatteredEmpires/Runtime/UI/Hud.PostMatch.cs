@@ -31,6 +31,7 @@ namespace SE.Runtime.UI
             if (m?.T != "over" || m.Raw == null) return;
             overWinner = m.Raw["winner"] as JObject;
             overStats = m.Raw["stats"] as JArray;
+            overReport = m.Raw["report"] as JObject;   // fb/matchreport: the end-of-match report (Hud.Report.cs)
             // a Blight game ends on its own card (Horde/HordeHud.cs: run statistics and best runs); the summary opens
             // once that card is closed, so the two never stack
             if (overWinner?["horde"] is JObject)
@@ -101,8 +102,12 @@ namespace SE.Runtime.UI
             string winnerName = ProtocolDecoder.Str(overWinner?["name"], "");
             L((winnerId >= 0 ? winnerName + " · " : "") + (how.Length > 0 ? how + " · " : "") + "Match length " + length, "se-post-how", frame);
 
+            // fb/matchreport: with a report the card is wider and its body scrolls (the buttons stay in view)
+            bool report = overReport != null && overReport["army"] is JArray && !SE.Runtime.PerfFlags.OffMatchReport;
+            frame.EnableInClassList("se-post-frame--report", report);
+            VisualElement body = report ? UiKit.BoundedScroll(frame) : frame;
             // players, grouped by team, the winning team first
-            var table = El("se-post-table", frame);
+            var table = El("se-post-table", body);
             var head = El("se-post-row se-post-row--head", table);
             foreach (var (text, cls) in PostColumns) L(text, "se-post-cell " + cls, head);
             var rows = new List<JObject>();
@@ -134,10 +139,12 @@ namespace SE.Runtime.UI
                 L(Stat(r, "casualties"), "se-post-cell se-post-num", row);
                 L(Stat(r, "score"), "se-post-cell se-post-num se-post-score", row);
             }
-            if (overStats == null) L("Per-player numbers were not sent for this result.", "se-post-note", frame);
+            if (overStats == null) L("Per-player numbers were not sent for this result.", "se-post-note", body);
 
-            // your army over the match (client samples)
-            if (!session.Spectator && armySamples.Count >= 2)
+            // the server's report (every side's army, key battles, captures, the AIs' moves; Hud.Report.cs), else your
+            // army over the match from the client's own samples
+            if (report) BuildReport(body, overReport);
+            else if (!session.Spectator && armySamples.Count >= 2)
             {
                 var chartHead = El("se-post-chart-head", frame);
                 L("YOUR ARMY", "se-post-chart-title", chartHead);

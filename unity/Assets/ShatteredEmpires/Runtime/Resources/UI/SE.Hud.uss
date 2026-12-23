@@ -131,6 +131,62 @@
 .se-post-buttons { flex-direction: row; justify-content: flex-end; }
 .se-post-button { margin-left: 8px; min-width: 150px; }
 
+/* ---------------------------------------------------------------- end-of-match report (Hud.Report.cs; fb/matchreport 2026-12-22)
+   Under the player table: the army chart (every side's line in its relation colour, you on top with a soft fill; the
+   Mire's band in Blight), numbered key-battle badges along the top, capture diamonds along the bottom, then two columns
+   (key battles; the AIs' biggest moves or the Mire). The body scrolls; the buttons stay. */
+.se-post-frame--report { width: 960px; }
+.se-post-frame--report .bounded-scroll { flex-grow: 0; margin-bottom: 8px; }
+.se-report-head { flex-direction: row; align-items: center; margin-top: 12px; }
+.se-report-title { flex-grow: 0; margin-right: 16px; }
+.se-report-legend { flex-direction: row; flex-wrap: wrap; flex-grow: 1; flex-shrink: 1; align-items: center; }
+.se-report-chip { flex-direction: row; align-items: center; margin-right: 14px; height: 18px; }
+.se-report-swatch { width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; }
+.se-report-swatch--mire { height: 9px; background-color: rgba(120, 158, 76, 0.55); }
+.se-report-chip-text { font-size: 12px; color: var(--se-text-dim); padding: 0; margin: 0; white-space: nowrap; }
+.se-report-chart { height: 184px; margin: 6px 0 3px 0; background-color: rgba(255, 255, 255, 0.03); border-radius: var(--se-radius-small); overflow: hidden; }
+.se-report-badge {
+    position: absolute; top: 2px; width: 18px; height: 16px; margin-left: -9px; padding: 0;
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 11px; color: var(--se-accent); -unity-text-align: middle-center;
+}
+.se-report-wave { position: absolute; top: 1px; margin-left: 3px; padding: 0; font-size: 9px; color: rgba(168, 204, 116, 0.85); -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); }
+.se-report-ymax { position: absolute; left: 6px; top: 24px; padding: 0; font-size: 10px; color: var(--se-text-dim); }
+.se-report-axis { flex-direction: row; justify-content: space-between; margin: 0 0 12px 0; }
+.se-report-tick { font-size: 10px; color: var(--se-text-dim); padding: 0; margin: 0; -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); }
+.se-report-cols { flex-direction: row; margin-bottom: 4px; }
+.se-report-col { flex-grow: 1; flex-basis: 0; flex-shrink: 1; margin-right: 22px; }
+.se-report-col-title { -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 11px; letter-spacing: 1.5px; color: var(--se-accent); padding: 0; margin: 0 0 4px 0; }
+.se-report-row { flex-direction: row; align-items: center; min-height: 36px; border-bottom-width: 1px; border-color: var(--se-line); }
+.se-report-num {
+    width: 20px; height: 20px; border-radius: 10px; border-width: 1px; border-color: rgba(226, 182, 96, 0.6); margin: 0 10px 0 0; padding: 0;
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 11px; color: var(--se-accent); -unity-text-align: middle-center;
+}
+.se-report-pip { width: 8px; height: 8px; border-radius: 4px; margin: 0 16px 0 6px; flex-shrink: 0; }
+.se-report-pip--mire { background-color: rgb(150, 186, 96); }
+.se-report-row-body { flex-grow: 1; flex-shrink: 1; overflow: hidden; }
+.se-report-row-title { font-size: 13px; color: var(--se-text); padding: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.se-report-row-meta { font-size: 11px; color: var(--se-text-dim); padding: 0; margin: 1px 0 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.se-report-empty { font-size: 12px; color: var(--se-text-dim); padding: 6px 0; margin: 0; }
+.se-report-foot { font-size: 11px; color: var(--se-text-dim); padding: 0; margin: 6px 0 0 0; }
+
+/* ---------------------------------------------------------------- counters you can see (Hud.Counters.cs; fb/matchreport)
+   Floating words over struck units: EFFECTIVE (amber) and RESISTED (steel), placed with translate (no layout). */
+.se-cx-layer { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.se-cx {
+    position: absolute; left: 0; top: 0; width: 120px; padding: 0; margin: 0; -unity-text-align: middle-center;
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 12px; letter-spacing: 1.2px;
+    -unity-text-outline-width: 0.6px; -unity-text-outline-color: rgba(0, 0, 0, 0.85); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+.se-cx--eff { color: rgb(255, 202, 98); }
+.se-cx--res { color: rgb(170, 188, 202); font-size: 11px; }
+/* the AI answers your army: a small intel card under the top bar, on the right */
+.se-adapt {
+    position: absolute; right: 16px; top: 56px; width: 360px; padding: 8px 12px 9px 12px;
+    border-left-width: 3px; border-left-color: var(--se-warn);
+}
+.se-adapt-title { -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 11px; letter-spacing: 1.5px; color: var(--se-warn); padding: 0; margin: 0 0 2px 0; }
+.se-adapt-text { font-size: 13px; color: var(--se-text); white-space: normal; padding: 0; margin: 0; }
+
 /* ---------------------------------------------------------------- Blight HUD (Horde/HordeHud.cs; blight-ui 2026-12-13)
    The wave panel under the clock, announcements, edge markers and the end card, in the HUD's language: glass, Barlow
    for numbers and labels, Cormorant for the big lines. Blight colours stay restrained: rot green for the calm, amber
