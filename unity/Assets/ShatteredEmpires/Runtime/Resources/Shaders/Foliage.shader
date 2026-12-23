@@ -14,6 +14,16 @@
 //   - rocks (_Rock = 1): the terrain's own rock photo (TerrainAtlas quadrant 2, as Terrain.shader's slope rock), triplanar
 //     in world space at the terrain's scale and at a finer detail scale, weathered paler on top and dusty at the foot.
 // Burning woods char and glow exactly as in InstancedLit (_SE_FireTex read once per tree at its root).
+// foliage2 (2026-12-23, tools/blender/build_foliage2.py; off with -perf-off foliage2):
+//   - _Foliage2 = 1 (trees and shrubs on FoliageAtlas2): bark is the painted bark strip (furrowed, or birch for pale bark)
+//     with its relief; leaves vary clump by clump in value (and in hue on turned autumn crowns, gold to russet); the sun
+//     through the leaves is warmer and stronger at the crown's thin edges, a soft sky rim lifts the clump outlines, and a
+//     faint waxy sheen catches on the lit side;
+//   - _Grass = 1 (grass patches on GrassAtlas, SE_Grass*): each card picks its atlas cell per instance (lush, dry, forest
+//     floor or wildflower row; the instance alpha is its class and flower chance), the terrain's own worn-patch, tussock
+//     and dry fields (the _GroundNoise / _GroundDetail reads of Terrain.shader, at the root) thin, raise and dry it, so the
+//     grass follows the ground photo; tufts shrink to nothing with eye distance (calm at the battle zoom), bow in the
+//     wind with their tips, and are tinted by the ground colour under them (flowers keep their own).
 Shader "SE/Foliage"
 {
     Properties
@@ -25,6 +35,10 @@ Shader "SE/Foliage"
         _LeafMean ("Mean linear leaf detail of the atlas (build_trees.py prints it)", Float) = 0.25
         _Rock ("Rock (triplanar terrain rock, no cutout)", Float) = 0
         _RockTex ("Rock photo (TerrainAtlas)", 2D) = "grey" {}
+        _Foliage2 ("Foliage 2 (FoliageAtlas2: bark strips, clump colour, crown light)", Float) = 0
+        _Grass ("Grass patches (GrassAtlas cells, ground fields, distance shrink)", Float) = 0
+        _GroundNoise ("Ground noise (as Terrain)", 2D) = "gray" {}
+        _GroundDetail ("Ground detail (as Terrain)", 2D) = "gray" {}
     }
     SubShader
     {
@@ -46,8 +60,10 @@ Shader "SE/Foliage"
         float4 _SE_VisibleParams;
         uint SE_InstanceIndex(uint id) { return _SE_VisibleParams.x > .5 ? _SE_Visible[(uint)_SE_VisibleParams.y + id] : id; }
         float4 _SE_ImageOffset;
-        float _Wind, _Cutoff, _LeafMean, _Rock;
+        float _Wind, _Cutoff, _LeafMean, _Rock, _Foliage2, _Grass;
         float _SE_FirstPerson;   // bodycam2: 1 while the body cam is open (GameBootstrap.BodyCamControl)
+        TEXTURE2D(_GroundNoise); SAMPLER(sampler_GroundNoise);
+        TEXTURE2D(_GroundDetail); SAMPLER(sampler_GroundDetail);
         TEXTURE2D(_LeavesTex); SAMPLER(sampler_LeavesTex);
         TEXTURE2D(_RockTex); SAMPLER(sampler_RockTex);
         float4 _RockTex_TexelSize;
@@ -105,6 +121,92 @@ Shader "SE/Foliage"
 
         // Leaf coverage: the plain cutout for the depth and shadow passes
         half SE_LeafAlpha(float2 uv) { return SAMPLE_TEXTURE2D(_LeavesTex, sampler_LeavesTex, uv).a; }
+
+        // ---------------------------------------------------------------- foliage2 grass (_Grass = 1)
+        float SE_GrassHash(float2 p) { return frac(sin(dot(p, float2(41.7, 289.3))) * 23758.5453); }
+        float SE_GrassPeriod(float f) { float inv = _SE_FogParams.x; return inv > 1e-5 ? max(1.0, round(f / inv)) * inv : f; }
+        struct SEGrass
+        {
+            float3 positionOS;   // the card corner, shrunk toward its root
+            float2 cell;         // atlas cell (column, row) of this card
+            float tip;           // 0 at the root, 1 at the tip (wind weight, shading)
+            float height;        // the card's height after the shrink (object units)
+            half3 tint;          // sRGB ground tint, dried where the ground is dry
+            half flower;         // 1: a wildflower card (own colour)
+        };
+
+        // The grass card of instance id: which cell it shows, how big it is (the ground fields and the eye distance), its tint.
+        SEGrass SE_GrassSetup(uint id, float3 positionOS, float3 normalOS, float4 vcolor, float2 uv, uint surface)
+        {
+            SEGrass g;
+            SEInstance inst = _Instances[SE_InstanceIndex(id)];
+            float3 root = float3(inst.row0.w + _SE_ImageOffset.x, inst.row1.w, inst.row2.w);
+            float3 baseOS = float3(normalOS.x, 0, normalOS.z);
+            float cardH = max(normalOS.y, 1e-4);
+            float cardId = floor(uv.x * .5);
+            float r0 = vcolor.a;
+            float r1 = SE_GrassHash(root.xz * 7.31 + cardId * 1.37 + r0);
+            float r2 = SE_GrassHash(root.zx * 3.17 + cardId * .71 + r0 * 3.1);
+            float cls = floor(inst.color.a + .001), flowers = frac(inst.color.a + .001) * 2.0;
+            // the terrain's fields at the root (Terrain.shader: macro dry, meso clump and patch, cover -> sparse / worn)
+            float2 xz = root.xz;
+            float4 macA = SAMPLE_TEXTURE2D_LOD(_GroundNoise, sampler_GroundNoise, xz * SE_GrassPeriod(.0105) + float2(.13, .71), 0);
+            float dry = smoothstep(.30, .82, macA.r * .62 + macA.b * .38 + (root.y - .9) * .18);
+            float4 mesA = SAMPLE_TEXTURE2D_LOD(_GroundDetail, sampler_GroundDetail, xz * SE_GrassPeriod(.30) + float2(.31, .17), 0);
+            float4 mesB = SAMPLE_TEXTURE2D_LOD(_GroundDetail, sampler_GroundDetail, float2(-xz.y, xz.x) * SE_GrassPeriod(.21) + float2(.73, .41), 0);
+            float wM = smoothstep(.30, .70, macA.b);
+            float clump = lerp(mesA.r, mesB.r, wM), patch = lerp(mesA.g, mesB.g, wM);
+            float cover = patch + (dry - .5) * .26 + (macA.g - .5) * .10 + (clump - .5) * .12;
+            float sparse = smoothstep(.60, .80, cover), worn = smoothstep(.76, .86, cover);
+            // which tufts grow: fewer on sparse ground, none on the worn patches, the tussocks fullest
+            float keep = r0 > saturate(sparse * .55 + worn * .95 - clump * .25 + .08) ? 1.0 : 0.0;
+            bool flowerCard = surface == 15u;
+            if (flowerCard) keep = r0 < flowers * (1.0 - sparse) ? 1.0 : 0.0;
+            // the row: 3 lush, 2 dry and seeding, 1 wildflowers, 0 forest floor (classes: 0 meadow, 1 dry grassland, 2 woodland)
+            float pDry = cls > .5 && cls < 1.5 ? .72 : .14;
+            pDry = saturate(pDry + dry * .45 - (cls > 1.5 ? .3 : 0));
+            float row = r1 < pDry ? 2.0 : 3.0;
+            if (cls > 1.5 && r2 < .62) row = 0.0;
+            if (flowerCard) row = 1.0;
+            g.cell = float2(floor(frac(r2 * 7.13) * 3.999), row);
+            // size: tussocks taller, dry ground lower; shrink to the root with eye distance (gone by the battle zoom's edge)
+            float eye = SE_ViewDistance(root);
+            float fade = 1.0 - smoothstep(2.6, 5.6, eye);   // gone by the tactical zoom: the ground texture carries it there (no speckle)
+            float k = keep * fade * (.72 + clump * .50) * (1.0 - dry * .18) * lerp(.85, 1.15, r1);
+            if (row == 0.0) k *= 1.25;   // ferns stand a little taller than the grass
+            g.positionOS = baseOS + (positionOS - baseOS) * k;
+            g.tip = saturate(positionOS.y / cardH);
+            g.height = cardH * k;
+            // tint: the ground colour (instance), the terrain's own drift from lush to olive to straw (as Terrain's hue)
+            half3 lushT = half3(.88h, 1.04h, .93h), oliveT = half3(1.0h, 1.0h, .84h), dryT = half3(1.14h, 1.05h, .78h);
+            half dh = (half)dry;
+            half3 hue = dh < .5h ? lerp(lushT, oliveT, dh * 2.0h) : lerp(oliveT, dryT, dh * 2.0h - 1.0h);
+            g.tint = (half3)inst.color.rgb * lerp(half3(1, 1, 1), hue, .8h) * lerp(1.0h, (half)lerp(.88, 1.10, clump), .6h);
+            g.flower = flowerCard ? 1.0h : 0.0h;
+            return g;
+        }
+
+        // the grass card's corner in the world, its tip bowed by the wind (the shared gust front, InstancedLit's phase)
+        float3 SE_GrassWorld(uint id, SEGrass g, out float3 rootWS)
+        {
+            SEInstance inst = _Instances[SE_InstanceIndex(id)];
+            float3x4 m = float3x4(inst.row0, inst.row1, inst.row2);
+            rootWS = float3(inst.row0.w + _SE_ImageOffset.x, inst.row1.w, inst.row2.w);
+            float3 p = mul(m, float4(g.positionOS, 1.0)) + float3(_SE_ImageOffset.x, 0, 0);
+            float phase = dot(rootWS.xz, float2(.74, 1.21));
+            float2 wind = _SE_Wind.xy / max(.15, length(_SE_Wind.xy));
+            float along = dot(p.xz, wind);
+            float front = .5 + .5 * sin(along * .9 - _Time.y * (1.3 + min(_SE_Wind.z, 3) * .5) + sin(dot(p.xz, float2(-wind.y, wind.x)) * .3) * 1.7);
+            front *= front;
+            float gust = (.5 + .45 * sin(_Time.y * .63 + phase * .37)) * .45 + front * lerp(.5, 1.3, saturate(_SE_Wind.w));
+            float sway = sin(_Time.y * 2.3 + phase * 3.1) * .6 + sin(_Time.y * 4.1 + phase * 5.3) * .25;
+            float bend = g.tip * g.tip * g.height * (.10 + min(_SE_Wind.z, 3) * .14) * (gust + sway * .45);
+            p.xz += bend * wind;
+            p.y -= bend * bend / max(g.height, 1e-4) * .5;
+            return p;
+        }
+
+        float2 SE_GrassUV(float2 uv, float2 cell) { float2 local = float2(uv.x - floor(uv.x * .5) * 2.0, uv.y); return (cell + clamp(local, .004, .996)) * .25; }
         ENDHLSL
 
         Pass
@@ -135,6 +237,8 @@ Shader "SE/Foliage"
                 nointerpolation half4 fireI : TEXCOORD7;
                 nointerpolation half4 vary : TEXCOORD8;   // per tree: x value drift, y hue drift, z crown height (world), w unused
                 float3 rootWS : TEXCOORD9;
+                nointerpolation float4 grassCell : TEXCOORD10;   // foliage2 grass: xy atlas cell, z flower
+                float2 grassTip : TEXCOORD11;                     // x: 0 at the root, 1 at the tip
             };
 
             Varyings vert(Attributes v, uint instanceID : SV_InstanceID)
@@ -142,6 +246,24 @@ Shader "SE/Foliage"
                 Varyings o;
                 uint surface = (uint)v.surface.x;
                 float3 p, n, root, s; float4 c;
+                o.grassCell = 0; o.grassTip = 0;
+                UNITY_BRANCH if (_Grass > .5)
+                {
+                    SEGrass g = SE_GrassSetup(instanceID, v.positionOS, v.normalOS, v.vcolor, v.uv, surface);
+                    p = SE_GrassWorld(instanceID, g, root);
+                    o.positionWS = p; o.rootWS = root;
+                    o.normalWS = half3(0, 1, 0);
+                    o.fireI = (half4)SE_FireOwn(root); o.fireI.r = (half)SE_CorruptionOwn(root);
+                    // the card darkens toward its root (it stands in its own shade); flowers keep their colour
+                    o.color = half4(g.flower > .5h ? half3(1, 1, 1) : g.tint, 1);
+                    o.color.rgb *= (half)lerp(.76, 1.0, g.tip) * (half)lerp(.90, 1.0, v.vcolor.r) * 1.06h;
+                    o.vary = half4((half)SE_NHash(root.xz * 3.17), (half)SE_NHash(root.zx * 5.31 + 1.7), (half)g.height, 0);
+                    o.grassCell = float4(g.cell, g.flower, 0); o.grassTip = float2(g.tip, 0);
+                    o.positionCS = TransformWorldToHClip(p);
+                    o.fogCoord = ComputeFogFactor(o.positionCS.z);
+                    o.objectPos = 0; o.surface = surface; o.uv = v.uv;
+                    return o;
+                }
                 SE_NatureTransform(instanceID, v.positionOS, v.normalOS, surface == 12u, p, n, c, root, s);
                 o.positionWS = p; o.normalWS = n; o.rootWS = root;
                 o.fireI = _Rock < .5 ? (half4)SE_FireOwn(root) : 0;
@@ -191,9 +313,30 @@ Shader "SE/Foliage"
                 half3 albedo = SRGBToLinear(albedoS);      // linear from here on
                 half3 detail = 1;
                 // sampled and differentiated outside the branches (gradients stay defined in uniform control flow)
-                half4 tex = SAMPLE_TEXTURE2D(_LeavesTex, sampler_LeavesTex, i.uv);
+                bool grass = _Grass > .5;
+                bool v2 = _Foliage2 > .5;
+                // foliage2 grass: the card's cell (explicit gradients: uv.x jumps between cards, not within one)
+                float2 tuv = grass ? SE_GrassUV(i.uv, i.grassCell.xy) : i.uv;
+                half4 tex = SAMPLE_TEXTURE2D_GRAD(_LeavesTex, sampler_LeavesTex, tuv, ddx(i.uv) * (grass ? .25 : 1.0), ddy(i.uv) * (grass ? .25 : 1.0));
                 half alphaWidth = max((half)fwidth(tex.a), .0001h);
-                if (leaf)
+                // foliage2 bark: the painted strip (u wraps by girth, v along the limb; birch for pale bark), explicit gradients
+                bool barkV2 = v2 && !rock && i.surface == 13u;
+                half3 barkTex = 1;
+                UNITY_BRANCH if (barkV2)
+                {
+                    bool birchBark = dot(i.color.rgb, half3(.3h, .59h, .11h)) > .62h;
+                    float2 buv = float2(((birchBark ? 1440.0 : 1344.0) + 2.0 + frac(i.uv.x) * 92.0) / 2048.0, (2.0 + frac(i.uv.y) * 1020.0) / 2048.0);
+                    barkTex = SAMPLE_TEXTURE2D_GRAD(_LeavesTex, sampler_LeavesTex, buv, ddx(i.uv) * float2(92.0 / 2048.0, .498), ddy(i.uv) * float2(92.0 / 2048.0, .498)).rgb * 4.59h;   // stored at half in sRGB: x 2^2.2 in linear
+                }
+                if (grass)
+                {
+                    half a = (tex.a - (half)_Cutoff - fireV.a * .3h) / alphaWidth + .5h;
+                    clip(a - .02h);
+                    coverage = saturate(a);
+                    // tufts: the ground tint x the painted blades over their mean; flowers: their own colour (a little muted)
+                    detail = i.grassCell.z > .5 ? tex.rgb / max(albedo, .02h) * .85h : tex.rgb / max((half)_LeafMean, .02h) * .5h + .5h * dot(tex.rgb, half3(.3h, .59h, .11h)) / max((half)_LeafMean, .02h);
+                }
+                else if (leaf)
                 {
                     // sharpened alpha-to-coverage (see the header): a one-pixel ramp at the cutoff, never a dither
                     half cut = (half)_Cutoff + fireV.a * .3h + fireV.r * .12h;   // a charring crown thins out (and a dying one, blightatmo)
@@ -209,6 +352,16 @@ Shader "SE/Foliage"
                     half value = .90h + i.vary.x * .16h + (patch - .5h) * .14h;
                     half3 hue = lerp(half3(1.04h, 1.0h, .90h), half3(.95h, 1.0h, 1.06h), saturate(i.vary.y * .8h + patch * .4h));
                     detail *= value * hue;
+                    if (v2)
+                    {
+                        // foliage2: clump by clump (a coarse cell of the crown in object space) a little lighter or darker; a
+                        // turned autumn crown (warm tint) runs from gold to russet across its clumps, a few still green
+                        float3 cc = floor(i.objectPos / max(i.vary.z, .05) * 7.0);
+                        half ch = (half)SE_NHash(cc.xz * 1.7 + cc.y * 3.3 + i.vary.x * 9.0);
+                        detail *= .92h + ch * .16h;
+                        half warmT = saturate((i.color.r - i.color.g * 1.05h) * 6.0h);
+                        detail *= lerp(half3(1, 1, 1), lerp(half3(1.10h, .82h, .70h), half3(.92h, 1.10h, 1.12h), ch), warmT * .55h);
+                    }
                 }
                 else if (rock)
                 {
@@ -223,7 +376,12 @@ Shader "SE/Foliage"
                     detail *= 1.0h + saturate(n.y) * .12h;
                     n = SE_Relief(i.positionWS, n, lf, .0035h);
                 }
-                else if (_Wind > .5 && (i.surface == 13u || i.color.r > i.color.g * 1.1h))
+                else if (barkV2)
+                {
+                    detail = barkTex;
+                    n = SE_Relief(i.positionWS, n, dot(barkTex, half3(.3h, .59h, .11h)), .00045h);
+                }
+                else if (_Wind > .5 && !grass && (i.surface == 13u || i.color.r > i.color.g * 1.1h))
                 {
                     // bark: fine vertical furrows in object space, a little lichen green on the shaded side
                     float3 op = i.objectPos * 160.0;
@@ -234,7 +392,7 @@ Shader "SE/Foliage"
                 albedo *= detail;
                 // ground contact: soil-dark at the foot
                 half foot = i.color.a;
-                albedo *= lerp(rock ? .55h : .42h, 1.0h, smoothstep(0.0h, 1.0h, foot));
+                if (!grass) albedo *= lerp(rock ? .55h : .42h, 1.0h, smoothstep(0.0h, 1.0h, foot));
                 half ember = 0;
                 UNITY_BRANCH if (!rock && fireV.a > .01h)
                 {
@@ -275,6 +433,7 @@ Shader "SE/Foliage"
                 half lit = shadow * sun.distanceAttenuation * (1.0h - SE_CloudShadow(i.positionWS));
                 half nl = dot(n, sun.direction);
                 half diffuse = leaf ? saturate((nl + .55h) / 1.55h) : saturate(nl) * .75h + saturate((nl + .35h) / 1.35h) * .25h;
+                if (grass) diffuse = lerp(.74h, 1.0h, saturate(nl)) * lerp(.90h, 1.0h, (half)i.grassTip.x);   // blades face every way; the tips catch more
                 half3 light = sun.color * diffuse * lit;
                 #if defined(_ADDITIONAL_LIGHTS)
                 uint count = GetAdditionalLightsCount();
@@ -289,7 +448,26 @@ Shader "SE/Foliage"
                 half3 ambient = SE_Ambient(n);
                 half3 color = albedo * (light + ambient);
                 half3 viewDir = (half3)normalize(GetWorldSpaceViewDir(i.positionWS));
-                if (leaf || _Wind > .5 && !rock)
+                if (grass)
+                {
+                    // the sun through the blade tips when it is low behind them
+                    half back = saturate(dot(-viewDir, sun.direction));
+                    color += albedo * half3(1.10h, 1.15h, .65h) * sun.color * (pow(back, 4.0h) * .55h + .08h) * (half)i.grassTip.x * lit;
+                }
+                else if (leaf && v2)
+                {
+                    // foliage2: the sun through the leaves, warmer, strongest at the crown's thin outer leaves (their baked value
+                    // is high) and toward a low sun behind the tree; a soft sky rim on the clump outlines; a faint waxy sheen
+                    half back = saturate(dot(-viewDir, sun.direction));
+                    half thin = saturate(dot(i.color.rgb, half3(.3h, .59h, .11h)) * 2.2h);
+                    half through = (saturate(-nl) * .30h + pow(back, 4.0h) * .62h) * (.55h + .45h * thin);
+                    color += albedo * half3(1.18h, 1.16h, .58h) * sun.color * through * lit;
+                    half rim = pow(1.0h - saturate(dot(n, viewDir)), 3.0h);
+                    color += albedo * ambient * rim * .55h;
+                    half3 hv = normalize(sun.direction + viewDir);
+                    color += sun.color * pow(saturate(dot(n, hv)), 24.0h) * .035h * lit * saturate(nl * 2.0h);
+                }
+                else if (leaf || _Wind > .5 && !rock)
                 {
                     // sun through the leaves: a soft glow on the far side of the crown and toward a low sun behind it
                     half back = saturate(dot(-viewDir, sun.direction));
@@ -336,15 +514,28 @@ Shader "SE/Foliage"
             #pragma target 4.5
             #pragma vertex vert
             #pragma fragment frag
-            struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float2 surface : TEXCOORD1; };
-            struct DepthVaryings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation uint surface : TEXCOORD1; float3 positionWS : TEXCOORD2; };
+            struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; float4 vcolor : COLOR; float2 uv : TEXCOORD0; float2 surface : TEXCOORD1; };
+            struct DepthVaryings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation uint surface : TEXCOORD1; nointerpolation float2 cell : TEXCOORD2; float3 positionWS : TEXCOORD3; };
             DepthVaryings vert(Attributes v, uint instanceID : SV_InstanceID)
             {
                 float3 p, n, root, s; float4 c;
+                DepthVaryings o;
+                UNITY_BRANCH if (_Grass > .5)
+                {
+                    SEGrass g = SE_GrassSetup(instanceID, v.positionOS, v.normalOS, v.vcolor, v.uv, (uint)v.surface.x);
+                    p = SE_GrassWorld(instanceID, g, root);
+                    o.positionCS = TransformWorldToHClip(p); o.uv = v.uv; o.surface = 14u; o.cell = g.cell; o.positionWS = p; return o;
+                }
                 SE_NatureTransform(instanceID, v.positionOS, v.normalOS, (uint)v.surface.x == 12u, p, n, c, root, s);
-                DepthVaryings o; o.positionCS = TransformWorldToHClip(p); o.uv = v.uv; o.surface = (uint)v.surface.x; o.positionWS = p; return o;
+                o.positionCS = TransformWorldToHClip(p); o.uv = v.uv; o.surface = (uint)v.surface.x; o.cell = 0; o.positionWS = p; return o;
             }
-            half4 frag(DepthVaryings i) : SV_Target { SE_LensClip(i.positionWS, i.positionCS); if (i.surface == 12u) clip(SE_LeafAlpha(i.uv) - (half)_Cutoff); return 0; }
+            half4 frag(DepthVaryings i) : SV_Target
+            {
+                SE_LensClip(i.positionWS, i.positionCS);
+                if (i.surface == 14u) clip(SAMPLE_TEXTURE2D_GRAD(_LeavesTex, sampler_LeavesTex, SE_GrassUV(i.uv, i.cell), ddx(i.uv) * .25, ddy(i.uv) * .25).a - (half)_Cutoff);
+                else if (i.surface == 12u) clip(SE_LeafAlpha(i.uv) - (half)_Cutoff);
+                return 0;
+            }
             ENDHLSL
         }
     }

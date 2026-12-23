@@ -99,6 +99,10 @@ namespace SE.Runtime.Landscape
         /// <summary>Authored species available: bit 0 oak, bit 1 poplar (0: broadleaf and fir only, as before).</summary>
         public int Species;
         public NativeArray<InstanceData> Grass, Understory;
+        /// <summary>foliage2 (2026-12-23): 1 when the grass draws the F2 grass patches (SE/Foliage _Grass): their placement, ground tint and class.</summary>
+        public int Grass2;
+        /// <summary>foliage2 (2026-12-23): 1 with the F2 trees (autumn maps turn more of their woods, a tree here and there in the green ones).</summary>
+        public int Foliage2;
         public NativeArray<int> Counts;                    // trees A/B, grass, understory, trees C/D
         public NativeArray<float> BoundsOut;               // min xyz, max xyz
 
@@ -433,6 +437,9 @@ namespace SE.Runtime.Landscape
                 int wooded = 0;
                 for (int d = 0; d < 6; d++) { int n = Nb[i * 6 + d]; if (n < 0 || Known[n] == 0 || Wooded(n)) wooded++; }
                 count *= .42f + .58f * (wooded / 6f);
+                // foliage2 (2026-12-23, user: "more dense forests"): a wood's interior a quarter fuller; its fringe stays thin, so
+                // units at the edge stay in view (the open crowns keep the floor visible inside)
+                if (Foliage2 != 0 && wooded == 6) count *= 1.25f;
                 float glade = noise.snoise(new float2(cx, cz) * .21f + Seed * .017f + 31.7f);
                 count *= math.lerp(.3f, 1f, math.smoothstep(-.8f, -.4f, glade));
             }
@@ -519,7 +526,7 @@ namespace SE.Runtime.Landscape
         {
             int groveId = (int)math.floor(cx / 12f) + (int)math.floor(cz / 12f) * 4099;
             float groveHash = Hash(groveId, Seed + 11);
-            float autumn = groveHash < (Season == 1 ? .8f : Look == BiomeLook.Autumn ? .42f : .055f) ? 1f : 0f;
+            float autumn = groveHash < (Season == 1 ? .8f : Look == BiomeLook.Autumn ? (Foliage2 != 0 ? .56f : .42f) : .055f) ? 1f : 0f;
             var col = conifer ? new float4(.26f + g * .04f, .35f + g * .05f, .25f, 0)
                 : new float4(.36f + g * .07f + autumn * .14f, .44f + g * .06f - autumn * .04f, .29f + g * .025f, 0);
             if (Look == BiomeLook.Boreal && conifer) col.xyz = new float3(.19f + g * .03f, .27f + g * .04f, .22f + g * .02f);
@@ -530,6 +537,8 @@ namespace SE.Runtime.Landscape
                 float3 turn = pick < .32f + tone * .2f ? new float3(.74f, .56f, .17f) : pick < .68f + tone * .1f ? new float3(.76f, .38f, .12f) : new float3(.63f, .17f, .10f);
                 if (pick < .9f) col.xyz = math.lerp(col.xyz, turn * (.9f + g * .2f), .85f);
             }
+            else if (Foliage2 != 0 && Look == BiomeLook.Autumn && Season != 1 && Season != 2 && !conifer && Hash(i * 47 + t, Seed + 16) < .24f)
+                col.xyz = math.lerp(col.xyz, new float3(.70f, .58f, .20f), .5f);   // foliage2: a green grove on an autumn map has a few trees turning
             else if (Season == 1 && !conifer) col.xyz = math.lerp(col.xyz, new float3(.62f + g * .14f, .38f + g * .16f, .16f), .55f * autumn);
             else if (Season == 2) col.xyz = conifer ? math.lerp(col.xyz, new float3(.74f, .78f, .80f), .32f) : new float3(.40f + g * .05f, .35f + g * .04f, .30f);
             else if (Season == 3 && !conifer) col.xyz = groveHash < .12f ? new float3(.86f, .74f + g * .1f, .80f) : col.xyz * new float3(1.08f, 1.18f, .92f);
@@ -1179,7 +1188,7 @@ namespace SE.Runtime.Landscape
                     // §30 dense forest (infantry cannot pass): a closed canopy of darker trees over thick undergrowth.
                     // Only interior forest hexes are dense, and every extra tree goes through the same LOD bands.
                     bool dense = b == 4 && Dense != null && Dense[i] != 0;
-                    if (dense) count = (14f + grove * 3f) * (Look == BiomeLook.Desert ? .45f : 1f);   // R12: a closed canopy (was 11-12); trees2: 14-17 (was 17-21) with the open crowns
+                    if (dense) count = (14f + grove * 3f) * (Look == BiomeLook.Desert ? .45f : 1f) * (Foliage2 != 0 ? 1.18f : 1f);   // foliage2: infantry-proof cores fuller still   // R12: a closed canopy (was 11-12); trees2: 14-17 (was 17-21) with the open crowns
                     // R1/R15/R52: burnt and felled woods. Ash: charred snags, or the felled trunks lying away from the blast;
                     // scrub: a few of them left among low shrubs; young forest: the forest's own trees, small
                     int growth = Growth.IsCreated ? Growth[lr * Cs + lq] : 0, gStage = growth & 3, gDir = (growth >> 3) - 1;
@@ -1255,6 +1264,22 @@ namespace SE.Runtime.Landscape
                     // beneath it. All placement is seeded and regenerated only with its chunk.
                     // 2026-12-19 (denser world-gen): fuller ground cover; dry tufts on desert sand and straw on the tundra (were 48 / 30 / 18 / 0)
                     int plants = (int)((b == 2 || b == 3 ? 56 : b == 4 || b == 7 ? 36 : b == 8 ? 24 : b == 5 || b == 6 ? 18 : 0) * TreeDensity);
+                    // foliage2: grass patches (a few tufts each) tinted by the ground colour under them: a class (meadow, dry
+                    // grassland, woodland floor) and a wildflower chance in the instance alpha (SE/Foliage SE_GrassSetup)
+                    float3 g2Ground = 0; float4 g2Bio = 0; float g2Class = 0, g2Flowers = 0;
+                    if (Grass2 != 0)
+                    {
+                        plants = (int)((b == 2 || b == 3 ? 64 : b == 4 ? 44 : b == 7 ? 48 : b == 8 ? 40 : b == 6 ? 22 : b == 5 ? 16 : 0) * TreeDensity);
+                        BlurAttrs(v, i, cx, cz, out g2Ground, out g2Bio);
+                        plants = (int)(plants * (1f - math.saturate(g2Bio.w) * .55f));   // lying snow: a few stalks poke through
+                        g2Class = b == 4 || dense ? 2 : b == 3 || b == 5 || b == 6 || Look == BiomeLook.Desert ? 1 : 0;
+                        float meadow = noise.snoise(new float2(cx, cz) * .31f + Seed * .019f + 11.3f) * .5f + .5f;
+                        g2Flowers = (b == 2 ? .10f + .55f * math.smoothstep(.55f, .85f, meadow) : b == 3 ? .06f + .25f * math.smoothstep(.6f, .9f, meadow)
+                            : b == 8 ? .12f : b == 4 ? .04f : b == 7 ? .08f : 0f)
+                            * (Season == 2 ? 0f : Season == 1 || Look == BiomeLook.Autumn ? .35f : Look == BiomeLook.Boreal ? .45f : 1f);
+                        // winter and lying snow: a few dry, straw-coloured stalks through it (no leafy herbs or ferns on the snow)
+                        if (Season == 2 || g2Bio.w > .3f) { plants = (int)(plants * .45f); g2Class = 1; g2Flowers = 0; }
+                    }
                     if (gStage == 1 && gBurnt) plants = 0;               // ash: nothing grows yet
                     else if (gStage == 2 && gBurnt) plants /= 3;        // scrub: the first green comes back
                     for (int t = 0; t < plants; t++)
@@ -1277,6 +1302,17 @@ namespace SE.Runtime.Landscape
                         else if (Season == 1) color.xyz = math.lerp(color.xyz, new float3(.62f, .52f, .30f), .35f);   // autumn grass
                         if (Look == BiomeLook.Desert) color.xyz = math.lerp(color.xyz, new float3(.70f, .62f, .44f), .7f);        // R13: sun-bleached desert grass
                         else if (Look == BiomeLook.Autumn) color.xyz = math.lerp(color.xyz, new float3(.60f, .55f, .33f), .22f);  // R13: turning grass
+                        if (Grass2 != 0)
+                        {
+                            // the ground's own colour (the terrain palette), turned by season, a little drift per patch
+                            float3 gc = g2Ground * (.94f + variation * .12f);
+                            if (Season == 2) gc = math.lerp(gc, new float3(.64f, .60f, .49f), .55f);
+                            else if (Season == 1) gc = math.lerp(gc, new float3(.62f, .53f, .32f), .35f);
+                            if (Look == BiomeLook.Boreal && (b == 6 || b == 3 || b == 8)) gc = math.lerp(gc, new float3(.58f, .56f, .42f), .40f);   // tundra straw
+                            if (dense) gc *= .80f;   // shaded forest floor
+                            color = new float4(gc, g2Class + math.min(g2Flowers, .98f) * .5f);
+                            scale = .85f + variation * .30f;
+                        }
                         var plant = InstanceData.TRS(MapSpace.W(x, y - .0007f, z), MapSpace.Yaw(variation * 6.283f), new float3(scale), color);
                         if (grass < Grass.Length) Grass[grass++] = plant;
                         if (dense) color.xyz *= .78f;   // shaded forest floor

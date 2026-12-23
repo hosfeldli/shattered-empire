@@ -44,7 +44,18 @@
       "AI air wings are about three times larger in the mid game, fly twice as many sorties (patrols over the front, attacks on armour and aircraft, strikes) and still keep away from heavy air defence.",
       "Engineers sent to distant jobs now finish the trip: they no longer give up halfway after 45 seconds, turn back and pick another job.",
       "Units held by a wreck and other units at the same time, such as a column queued through a wreck pile at a bridge end, now push through in about 4 seconds instead of standing for up to 12.",
-      "Wheeled vehicles wedged nose-in between buildings, or against a crowd with no room to back out, now shuffle round in a couple of seconds instead of creeping round for 20-40 seconds."
+      "Wheeled vehicles wedged nose-in between buildings, or against a crowd with no room to back out, now shuffle round in a couple of seconds instead of creeping round for 20-40 seconds.",
+      "Trees are rebuilt: oak, broadleaf, poplar, birch and spruce now show real branches and separate leaf clumps with gaps between them, painted bark, and sunlight glowing through the thin outer leaves.",
+      "Grass now grows as tufts on open ground near the camera, following the ground's lush, dry and worn patches, with wildflowers in meadows and ferns on the forest floor. It bends in the wind and fades out before battle zoom, so units stay clear.",
+      "Shrubs now sit into the ground, with grass and ferns round their foot, instead of floating on it.",
+      "Autumn maps turn more of their woods to gold, orange and red, with a few turning trees among the green ones.",
+      "Random maps now grow large forests: big continuous woods cover about 37% of the land (was about 26%), and open fields stay clear along the routes between bases."
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Woods are fuller inside, but their edges stay thin, so units at a forest edge stay in view."
      ]
     }
    ]

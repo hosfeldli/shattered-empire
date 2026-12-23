@@ -128,7 +128,7 @@ export class MatchManager {
     // BLIGHT survival (objective 'horde', HORDE_MODE.md): every seat is on one co-op side; a format's team size (or an
     // FFA's player count) is the squad size, so 1v1 is solo and 2v2 brings one AI ally. Surplus AI seats are dropped.
     if (action && !sandbox && !pvp && objective === 'horde' && rules.blightMode !== 'versus') slots.splice(Math.max(humans, observe ? 1 : 0, hordeSeats(fmt, slots.length)));
-    const mapSize = authored ? authored.size : action ? (sandbox ? 64 : ACTION_SIZES[opts.mapSize] || (slots.length <= 2 ? ACTION_SIZES.small : slots.length <= 4 ? ACTION_SIZES.medium : ACTION_SIZES.large))
+    const mapSize = authored ? authored.size : action ? (sandbox ? (Object.hasOwn(ACTION_SIZES, opts.mapSize ?? '') ? ACTION_SIZES[opts.mapSize] : 64) : ACTION_SIZES[opts.mapSize] || (slots.length <= 2 ? ACTION_SIZES.small : slots.length <= 4 ? ACTION_SIZES.medium : ACTION_SIZES.large))
       : (sandbox ? 128 : SIZES[opts.mapSize] || autoSize(slots.length));
     const why = this.admit(mapSize);
     if (why) throw new Error(why);

@@ -68,13 +68,16 @@ const GEN_CHOICES = { dense: ['off', 'normal', 'thick'], season: ['summer', 'aut
  * moisture drives forest and marsh, temperature snow and tundra). Temperate: no bias (today's worlds).
  * Decision 2026-12-19 ("make sure world-gen is more dense"): `wood` is the moisture added inside woodland patches (procMaps,
  * world.finishTerrain): broad clustered woods and copses, with the open ground between them left open (roads, bases, armour).
+ * Decision 2026-12-23 (user: "there should be more dense forests around the world"): `mass` is the moisture added inside
+ * the forest masses, big continuous woodland bodies on a coarser field than the patches; the lanes between the seats and
+ * the aprons stay open (procMaps), so armies keep their approaches and room to manoeuvre.
  */
 export const BIOME_CLIMATE = Object.freeze({
-  temperate: Object.freeze({ moist: 0, temp: 0, wood: .065 }),
-  boreal: Object.freeze({ moist: .04, temp: -.25, wood: .05 }),   // R13: the open uplands behind the starts turn to tundra (snowfields)
-  wetland: Object.freeze({ moist: .16, temp: .02, wood: .04 }),
-  highland: Object.freeze({ moist: -.05, temp: -.1, wood: .05 }),
-  autumn: Object.freeze({ moist: .04, temp: -.05, wood: .045 }),   // R13: lots of trees (the user's "temperate with patches of autumn colour")
+  temperate: Object.freeze({ moist: 0, temp: 0, wood: .065, mass: .24 }),
+  boreal: Object.freeze({ moist: .04, temp: -.25, wood: .05, mass: .17 }),   // R13: the open uplands behind the starts turn to tundra (snowfields)
+  wetland: Object.freeze({ moist: .16, temp: .02, wood: .04, mass: .08 }),
+  highland: Object.freeze({ moist: -.05, temp: -.1, wood: .05, mass: .12 }),
+  autumn: Object.freeze({ moist: .04, temp: -.05, wood: .045, mass: .17 }),   // R13: lots of trees (the user's "temperate with patches of autumn colour")
 });
 /** fb/cleanup (2026-12-22): retired biome ids and what they now read as (sketches, lobby settings and saves that still name them). */
 export const RETIRED_BIOMES = Object.freeze({ arid: 'temperate' });

@@ -13,7 +13,10 @@ namespace SE.EditorTools
     {
         void OnPreprocessTexture()
         {
-            if (!assetPath.EndsWith("/Resources/Textures/FoliageAtlas.png", System.StringComparison.Ordinal)) return;
+            // foliage2 (2026-12-23): the second-generation leaf atlas and the grass atlas (tools/blender/build_foliage2.py) alike
+            bool grass = assetPath.EndsWith("/Resources/Textures/GrassAtlas.png", System.StringComparison.Ordinal);
+            if (!assetPath.EndsWith("/Resources/Textures/FoliageAtlas.png", System.StringComparison.Ordinal)
+                && !assetPath.EndsWith("/Resources/Textures/FoliageAtlas2.png", System.StringComparison.Ordinal) && !grass) return;
             var texture = (TextureImporter)assetImporter;
             texture.textureType = TextureImporterType.Default;
             texture.sRGBTexture = true;
@@ -26,11 +29,11 @@ namespace SE.EditorTools
             texture.wrapMode = TextureWrapMode.Clamp;
             texture.filterMode = FilterMode.Trilinear;
             texture.anisoLevel = 4;
-            texture.maxTextureSize = 2048;
+            texture.maxTextureSize = grass ? 1024 : 2048;
             texture.textureCompression = TextureImporterCompression.CompressedHQ;
             texture.isReadable = false;
             var standalone = texture.GetPlatformTextureSettings("Standalone");
-            if (standalone.overridden) { standalone.maxTextureSize = 2048; texture.SetPlatformTextureSettings(standalone); }
+            if (standalone.overridden) { standalone.maxTextureSize = grass ? 1024 : 2048; texture.SetPlatformTextureSettings(standalone); }
         }
     }
 }

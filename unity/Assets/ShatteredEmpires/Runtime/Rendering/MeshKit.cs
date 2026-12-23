@@ -210,7 +210,7 @@ namespace SE.Runtime.Rendering
         static readonly Color Roofing = new Color(0.62f, 0.58f, 0.55f);
 
         public static Mesh Box, Roof, Cylinder, Cone, Quad, Disc, Marker, Ring, RingThin;
-        public static Mesh Deciduous, Conifer, DeciduousLo, ConiferLo, DeciduousFar, ConiferFar, DeciduousSpeck, ConiferSpeck, Shrub, Grass, Understory, TankObstacle, StrategicHatch, StrategicMissile, Sandbag;
+        public static Mesh Deciduous, Conifer, DeciduousLo, ConiferLo, DeciduousFar, ConiferFar, DeciduousSpeck, ConiferSpeck, Shrub, Grass, GrassLo, Understory, TankObstacle, StrategicHatch, StrategicMissile, Sandbag;
         public static Mesh TankHull, TankTurret, Apc, Truck, Car, Buggy, Gun, Rocket, RocketPod, Soldier, Fighter, Bomber, HeliBody, Rotor, Drone, Mech;
         public static Mesh Tower, Skyscraper, Silo, Chimney, Crane, Wreck;
         public static Mesh ShipHull, Coil, Sandbags, Stump, Rotor4, AutoTankHull, AutoTankTurret, Dome, BrokenTower, RuinShell, CollapsedBlock;
@@ -468,6 +468,8 @@ namespace SE.Runtime.Rendering
             Deciduous = ModelLibrary.Get("TreeBroadleaf") ?? VegetationMeshes.Tree(false);
             Conifer = ModelLibrary.Get("TreeFir") ?? VegetationMeshes.Tree(true);
             Grass = VegetationMeshes.Grass();
+            // foliage2 (2026-12-23): grass patches of fanned tuft cards (tools/blender/build_foliage2.py) when they are drawn
+            if (RenderResources.Grass2) { Grass = ModelLibrary.Get("GrassPatch"); GrassLo = ModelLibrary.Get("GrassPatchLo") ?? Grass; }
             Understory = VegetationMeshes.Understory();
             Shrub = ModelLibrary.Get("Shrub") ?? Shrub;   // 2026-12-19: the Blender shrub (tools/blender/build_shrubs.py) for town yards and base greenery
             Coil = WorldMeshes.WireBelt();

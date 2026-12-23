@@ -39,6 +39,8 @@ const BY_STYLE = {
 };
 const SQ3 = Math.sqrt(3);
 const CX = SQ3 * (W - .5) / 2, CZ = 1.5 * (H - 1) / 2;
+/** Test hook: scales the forest masses (0 turns them off, for before / after measurements). */
+export const MASS_SCALE = +(globalThis.SE_FOREST_MASS ?? globalThis.process?.env?.SE_FOREST_MASS ?? 1);
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
@@ -102,6 +104,13 @@ export function generateProcedural(w, nCivs, rawGen = null) {
     // decision 2026-12-19 (denser world-gen): woodland patches, broad clustered woods and copses in sector space (every seat
     // the same), by the biome's `wood`; the open ground between them stays open, and the aprons below clear them again
     m += (climate.wood || 0) * smooth((fbm(a / 7.5, b / 7.5, sSeed + 12, 3) - .47) / .14);
+    // decision 2026-12-23 (user: "more dense forests around the world"): forest masses, big continuous woods on a coarse field
+    // (sector space, every seat the same), by the biome's `mass`. They keep off the seat's lanes (start - expansion - centre,
+    // and start - shared pass), so the approaches stay open fields; the aprons below clear the bases and the centre again
+    if (climate.mass) {
+      const lane = Math.min(segDist(a, b, Ra, 0, 0, 0), segDist(a, b, Ra, 0, passAb * Math.cos(half), passAb * Math.sin(half)));
+      m += climate.mass * MASS_SCALE * smooth((fbm(a / 12, b / 12, sSeed + 14, 3) - .43) / .16) * smooth((lane - 2.5) / 3.5);
+    }
     // home uplands behind each seat (a view over the base, cover on the back approaches)
     const up = Math.hypot((a - (Ra + R * .2)) / 1.4, b / 2.2);
     if (up < 14) e = Math.max(e, .26 + .15 * smooth(1 - up / 14) + (fbm(a / 5, b / 5, sSeed + 6, 2) - .5) * .06);
