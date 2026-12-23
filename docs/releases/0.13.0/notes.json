@@ -1,10 +1,9 @@
 {
  "schema": 1,
  "version": "0.13.0",
- "date": "2026-12-22",
- "draft": true,
+ "date": "2026-12-23",
  "title": "Shattered Empires 0.13.0",
- "summary": "TODO: two or three plain sentences on what changed for players.",
+ "summary": "Supply trucks are replaced by a Repair Drone Team, and you can now watch the battle through any unit's body cam. Explosions are a flash of dust and earth instead of fireballs, and tanks, aircraft, trees, ruins and factories have been rebuilt to look real. Turret upgrades are clearer, suicide drones need no fuel, and AI rivals finish lost free-for-alls sooner.",
  "since": {
   "version": "0.12.0",
   "commit": "5f93e3f"
@@ -17,44 +16,48 @@
     {
      "type": "bullets",
      "items": [
-      "Fixed the Worm exploding over and over after it died. A worm that burnt to death as it landed kept striking the ground, damaging your units and buildings, and counting as killed again, every moment for the rest of the wave.",
-      "The Worm now dies once and reads like it: its body collapses into the tar where it fell and the mass that formed it bursts apart in a spray of creatures, then it is gone.",
-      "A Worm shot down in the air now counts as a boss kill in your score and match stats, and a strategic missile on its mound now hurts it like a shell does.",
+      "Repair Drone Team replaces the Support Truck at the Heavy Weapons Facility (same cost and tier): a three-man team flies a repair quadcopter onto damaged vehicles, landed aircraft and structures within reach and welds them back up.",
+      "New body cam: select one of your units and press the eye on its card (or V) to see the battle through its eyes, from a rifleman's helmet camera, a tank commander's hatch, a gunship's nose sight or a drone's gimbal.",
+      "Shell and rocket hits no longer burst into orange fireballs. High explosive now gives a split-second white flash and light pulse, then a low, wide burst of earth, dust and smoke with clods, fragments and a ground surge rolling out.",
+      "Every perimeter sandbag position can now become a turret: click it at a Tier II base to build a perimeter turret there, which then picks anti-air, anti-infantry or anti-vehicle like the others. Before Tier II the button says what it needs.",
+      "Map events: after the tenth minute, storm fronts, river floods and supply drops now shake up normal matches. Each is announced ahead of time, shown on the minimap and the top banner, and can be turned off in the lobby. Blight matches have none.",
+      "AI opponents with an overwhelming army now open a second front: a detachment strikes another rival's base while the main army presses its attack, so a lost 4-player match no longer drags on base by base.",
+      "Ruined towns look freshly fought over. Many houses still stand with a shell hole in the roof; others are torn open or down to a wall and a chimney. Breaks are jagged masonry, colours are muted, and heavy rubble piles bury the walls and pour into the street.",
+      "Tanks, IFVs, self-propelled guns and the autonomous tank were rebuilt to look like real armour. They have slim, full-length guns, seven or six paired road wheels, a raised drive sprocket and idler with return rollers, and tracks that follow them.",
+      "Trees are thinner and more open. Crowns are a few separate leafy clumps on visible branches instead of one dense ball, so you can see the ground and your units under and between them from the battle camera.",
+      "Blight Survival has a finish line: hold until the relief column arrives (wave 20 Recruit, 30 Veteran, 35 Nightmare, 40 Apocalypse) and survive the three-minute last stand to win."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "The Blight",
+   "category": "gameplay",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
       "Blight waves are now directed: each wave is sized from your army, defences, buildings and income, aiming at a rising share of your strength, with build-ups, surges and breathers. Out-building the Mire no longer makes it harmless.",
-      "Blight Survival has a finish line: hold until the relief column arrives (wave 20 Recruit, 30 Veteran, 35 Nightmare, 40 Apocalypse) and survive the three-minute last stand to win.",
       "New Blight mode: Endless. The relief wave is banked as a win and the Mire keeps coming for as long as you can hold.",
       "Blight modes now have an army limit: 160 / 260 / 360 supply by era on Veteran (more on Recruit, less on harder tiers and in larger co-op games). Defences need no capacity, so hold with works and upgrades.",
       "Between Blight waves the HUD shows the size of the next wave, and in Survival it counts down to the last stand and the relief.",
       "Nightmare and Apocalypse ease in their extra health, damage and wave size over the first 15 waves, and directed waves come faster, so a Survival run to relief takes about an hour.",
       "Bounty from enlarged Blight waves grows more slowly than the wave itself, so huge waves no longer pay out a runaway economy.",
-      "Blight co-op: AI allies now hold their own sector. They take the gates you are not holding, split the lanes between them (the far East Gate on Last Bastion too), and garrison a newly opened lane during the breather before its first wave.",
-      "AI allies keep their artillery behind an infantry screen and a mobile vehicle reserve behind the hardest-pressed gate, fall back to your line when a gate breaks, and fortify and rebuild their gates between waves.",
-      "AI allies no longer save for strategic missiles against the Blight, and only strike hives between waves when their army is strong; a strike is called back when the wave comes.",
-      "When a Blight co-op teammate falls, their surviving units and field works pass to the living teammates, with 60% of their stockpile, half their income for the rest of the run and a larger army limit."
-     ]
-    },
-    {
-     "type": "bullets",
-     "items": [
+      "When a Blight co-op teammate falls, their surviving units and field works pass to the living teammates, with 60% of their stockpile, half their income for the rest of the run and a larger army limit.",
       "The Blight's supply drop between waves is now shared in full among the surviving players, so losing a teammate no longer loses most of their share.",
       "New: breather rewards. After each Blight wave choose one of three (reinforcements, an armoured group, a turret section, a weapon upgrade, an artillery barrage or a supply cache), with 1 / 2 / 3 or a click. Rewards grow with the wave.",
       "An artillery barrage reward fires its salvos at the largest Mire mass near your line once the next wave arrives.",
       "If you don't choose a breather reward before the next wave, one is chosen for you.",
-      "Coastlines are now drawn as natural curves with sandy beaches, a wet band at the waterline and a shallow shelf, instead of following the hex grid. Units, roads and buildings sit exactly as before.",
-      "New water: it darkens with depth so shallows and deep water read at a glance, with foam at the shore, moving waves, sky reflections and sun glitter. Rivers visibly flow downstream.",
-      "Ground textures blend naturally: sand, marsh, tundra and snow patches have soft, frayed edges instead of hexagons, and steep slopes show rock that no longer stretches.",
-      "Trees, shrubs and boulders no longer grow in the shallows or on the beach.",
       "The Mire now has moves. Mid-wave it may surge round to your weakest side, pile against one stretch of wall to climb it, lash a tendril at an exposed gun, or fling tar over your walls. Each one is telegraphed on the ground and the minimap first.",
       "Every Mire move has a counter, named the first time it appears. Keep a mobile reserve against flank surges, shell breach piles before they crest, screen your guns with infantry against tendrils, and put artillery on the piles that throw tar.",
-      "Moves come with the wave's rhythm: none on the breather after a surge, more on the surge and the finale, and more often on harder tiers.",
-      "AI allies answer the Mire's moves: they shell breach piles and coiling mounds, pull their guns back from a bulging slick and send a reserve to the threatened side.",
-      "Blight: the Worm no longer goes straight for your headquarters in the early waves. Until wave 15 it attacks your lines, field works and army, and stays clear of headquarters. From wave 15 your base is fair game again.",
-      "Blight: before every leap the Worm now rears up where it stands for a few seconds, open to every gun. The ground where it will land trembles and is pinged on the minimap: clear out, or hit it before it jumps."
+      "Moves come with the wave's rhythm: none on the breather after a surge, more on the surge and the finale, and more often on harder tiers."
      ]
     },
     {
      "type": "bullets",
      "items": [
+      "Blight: the Worm no longer goes straight for your headquarters in the early waves. Until wave 15 it attacks your lines, field works and army, and stays clear of headquarters. From wave 15 your base is fair game again.",
+      "Blight: before every leap the Worm now rears up where it stands for a few seconds, open to every gun. The ground where it will land trembles and is pinged on the minimap: clear out, or hit it before it jumps.",
       "Blight: damage you do to the Worm now sticks. Under the ground it only drinks back the tar it splashed, not its wounds, so steady fire and shells on its mound wear it down.",
       "The Blight now brings its own weather: the sky turns a sick, darker green as a wave builds, spores drift off the slick, and the light fails over the thickest mass. It all eases back in the breather.",
       "Night waves: from wave 4 some Blight waves come after dark. You get a warning in the breather, the light fades, and flares hang over the front while muzzle flashes and fire light the ground. The finale always comes at night.",
@@ -64,82 +67,190 @@
       "Night flares light the battlefield: the light moves with the swinging flare and throws long shadows that sweep across the ground, with a soft glow instead of a blown-out screen.",
       "The minimap rim pulses toward where the next wave will arrive: amber in the breather, quickening as it nears, then red as the wave lands.",
       "Heavy fire into the Blight sounds like it: layered gunfire and screams, and shells bursting wetly in the mass.",
-      "The desert biome is gone. Dry, warm lands now generate as plains, and older maps and saves that had desert load with plains in its place. The Arid option is removed from the biome picker.",
-      "The strategic bomber now cruises twice as high as before, so it may slip past the top of the screen at close zoom. Its bombs take longer to fall and still land exactly when the hits register.",
-      "Bases no longer have decorative clutter: the yard vignettes, utility lots, water towers and decor camps are gone, so your real buildings, walls and defences read clearly.",
-      "Aircraft now ease over hills and valleys instead of hugging every bump of the ground. They start climbing before a ridge, keep a safe clearance and settle gently into valleys.",
-      "Tanks, IFVs, self-propelled guns and the autonomous tank were rebuilt to look like real armour. They have slim, full-length guns, seven or six paired road wheels, a raised drive sprocket and idler with return rollers, and tracks that follow them."
+      "The Worm now dies once and reads like it: its body collapses into the tar where it fell and the mass that formed it bursts apart in a spray of creatures, then it is gone.",
+      "A Worm shot down in the air now counts as a boss kill in your score and match stats, and a strategic missile on its mound now hurts it like a shell does."
      ]
-    },
-    {
-     "type": "bullets",
-     "items": [
-      "Vehicle paint is more muted and weathered. Team colour now shows as small tactical plates and thin stripes instead of large bright panels. Sights and sensors are dark coated glass instead of bright cyan.",
-      "Tanks are drawn closer to true scale (1.1x, was 1.25x), so they no longer dwarf the infantry and the other vehicles.",
-      "The autonomous tank's glowing light strips are now small marker lights, and its sensor mast is a compact real-world sensor head.",
-      "Sharper daylight: a stronger sun, darker shade and filmic ACES colour grading give every biome its own look (warm autumn woods, cool boreal and highland air), with units kept a touch brighter than the ground.",
-      "Units now sit on the ground: every vehicle and squad casts a soft contact shadow, and ambient occlusion is tuned to vehicle size, so tanks and soldiers no longer look like they float over the map.",
-      "Explosions, muzzle flashes and fires now light everything around them (trees, units, buildings, smoke and water), with up to 32 effect lights chosen by size and distance from the camera.",
-      "Forest fires glow: burning ground shines through the ash, the trunks and canopies round a fire catch its orange light, and smoke above a blaze is lit from below.",
-      "Fixed a fine grain that crawled over the ground and units up close: ambient occlusion now uses a stable noise pattern with a high-quality blur, and close-up ground textures no longer sparkle at the pixel level.",
-      "New time-of-day lighting presets (dawn, day, dusk and night) for every biome, each with its own sun, sky, fog and grading; maps and the -tod launch option can choose one. Lit windows glow at dusk and night.",
-      "AI opponents no longer tear down and rebuild a facility every half minute while preparing their strategic missile programme: they clear one ring site, hold it and build the missile lab there.",
-      "AI opponents now see an early tank rush coming: their scout watches your base, they rush anti-tank squads and field guns, mine the approach and fall back to their defences, then counter-attack once the push is spent.",
-      "AI commanders now play to their style: raiders send fast raid parties against your outposts and supply relays, turtlers dig in with extra works and counter-attack, combined-arms commanders make balanced pushes. You are told which on first contact.",
-      "Fortress Pass, Stepping Stones and Saltmarsh Estuary play to a finish sooner against the AI: a site that keeps changing hands no longer stalls the endgame, and long-held last strongholds wear down faster.",
-      "Ruins have been rebuilt at the game's true scale. Ruined houses now have proper 10 m frontages with doors a soldier fits through, ragged broken wall tops, collapsed floors and rubble slopes, in place of stepped, blocky walls."
-     ]
-    },
-    {
-     "type": "bullets",
-     "items": [
-      "The ruined \"mini skyscrapers\" at metro sites are gone. In their place stand wide three- and four-storey blocks, open to the sky, with sagging floors, leaning walls and a collapsed corner spilling rubble into the street.",
-      "Ruined towns look freshly fought over. Many houses still stand with a shell hole in the roof; others are torn open or down to a wall and a chimney. Breaks are jagged masonry, colours are muted, and heavy rubble piles bury the walls and pour into the street.",
-      "Ruined towns are calmer to read. Fences, yard clutter, loose tiles and most street lamps are gone, and roads wear continuously along their curves, with cracks, potholes and kerb dust, instead of in blocky patches and dashes.",
-      "The old square at the heart of a ruined town is no longer a bright, empty paved disc. Its darker, weathered flagstones are broken by earth and weeds, with rubble drifts, shell craters, a dry fountain or toppled column and a burnt-out car.",
-      "A facility destroyed on your base now leaves a scorched ruin on its plot instead of vanishing. Heavy-damage rubble heaps on buildings use the same broken-stone rubble.",
-      "Each city ruin has its own perk while you hold it with a headquarters: towns +40 materials a minute, faster vehicles at industrial cities, faster infantry from the metropolis, free squads at military bases, +20 army limit at ports, faster upgrades from labs.",
-      "A ruin's card shows its type and perk before you capture it, the capture notice names the perk, and a notice confirms it when the headquarters is up. The AI now weighs these perks when it chooses where to expand.",
-      "Fighter jets are helicopter hunters again: their missiles hit helicopters 60% harder, so two bring one down, and they go after helicopters sooner.",
-      "Trees rebuilt: fuller, lower crowns on proper trunks; denser spruces; birches on boreal maps; distant trees now match the near ones instead of turning dark and ragged.",
-      "Fixed the grainy, dithered look of trees and pines, up close and far off: leaf edges are now clean at every zoom, and crowns no longer speckle with their own shadow.",
-      "Leaves flutter in the wind and glow softly when the sun is behind them; each tree and crown varies a little in colour, and trunks darken into the soil.",
-      "New rocks: weathered boulders, layered bedrock outcrops and scree, textured like the cliffs around them, gathered in natural clusters and seated in the ground on slopes. They never float or sit in water.",
-      "Forests thin out at their edges, with smaller trees stepping down into the open fields.",
-      "Map events: after the tenth minute, storm fronts, river floods and supply drops now shake up normal matches. Each is announced ahead of time, shown on the minimap and the top banner, and can be turned off in the lobby. Blight matches have none."
-     ]
-    },
+    }
+   ]
+  },
+  {
+   "heading": "Gameplay",
+   "category": "gameplay",
+   "blocks": [
     {
      "type": "bullets",
      "items": [
       "Storm fronts darken the sky over part of the map, or all of it, for about two minutes. Aircraft caught under one return to base, and none can take off beneath it. You get 45 seconds of warning.",
       "River floods close a ford or shallow crossing for about three minutes. The water rises during a 40-second warning, units on the crossing step clear, and armies route around it until the water goes down.",
       "Supply drops land a crate of materials or energy on contested ground, marked by orange smoke. Units standing on it collect it; if two sides stand on it, nobody does. Later drops are worth more.",
-      "The AI recalls aircraft from storm fronts before they are grounded, and fights over supply drops it is close enough and strong enough to take.",
-      "Battle reports end with one line per side on how the counters played out, for example \"Your tanks lost 6 to anti-armour squads (a hard counter).\"",
-      "When an AI rival changes its production to answer your army, a short \"Enemy adapting\" notice tells you what it is massing and against which of your units.",
-      "The victory and defeat screen has a match report: a timeline of every army's value, numbered key battles, base captures and the AI's biggest moves. In Blight it shows the waves and the Mire's moves instead.",
+      "Each city ruin has its own perk while you hold it with a headquarters: towns +40 materials a minute, faster vehicles at industrial cities, faster infantry from the metropolis, free squads at military bases, +20 army limit at ports, faster upgrades from labs.",
+      "A ruin's card shows its type and perk before you capture it, the capture notice names the perk, and a notice confirms it when the headquarters is up. The AI now weighs these perks when it chooses where to expand.",
+      "The desert biome is gone. Dry, warm lands now generate as plains, and older maps and saves that had desert load with plains in its place. The Arid option is removed from the biome picker.",
+      "The strategic bomber now cruises twice as high as before, so it may slip past the top of the screen at close zoom. Its bombs take longer to fall and still land exactly when the hits register.",
+      "Aircraft now ease over hills and valleys instead of hugging every bump of the ground. They start climbing before a ridge, keep a safe clearance and settle gently into valleys."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Units & balance",
+   "category": "units",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Suicide drones no longer carry fuel: they fly until they strike their target or are shot down, with no fuel gauge and no turning back for home.",
+      "The suicide drone's Fuel Cells upgrade is replaced by Reinforced Airframe: +25 %, +50 % and then +75 % health with small arms x0.7.",
+      "Attack orders on suicide drones now send them diving into the target, and area patrols no longer take suicide drones along: they only fly strikes.",
+      "Repair drones are fragile: rifles, machine guns and anti-air can shoot them down, and the team relaunches after 25 seconds. Watch for the welding sparks; protect the team and its drone to keep your armour in the fight.",
+      "New Repair Drone Team upgrades: Fast Welder (faster repairs, then field medics for infantry), Drone Bay (second and third drones, quicker relaunch), Hardened Rotors (tougher drones), Long-Range Link (longer reach and detection).",
+      "Older saves and replays still load: every Support Truck becomes a Repair Drone Team with its health kept, and truck upgrades carry over line for line. The truck's ammunition resupply is gone; nothing else used it.",
+      "Fighter jets are helicopter hunters again: their missiles hit helicopters 60% harder, so two bring one down, and they go after helicopters sooner.",
+      "The strategic missile now costs 1,800 Materials and 2,070 Energy (was 2,160 / 1,710), and the Strategic Missile Facility 680 / 570 (was 750 / 500): the same totals, drawing more on energy."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "AI",
+   "category": "ai",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "AI armies now choose their next objective by the actual ground route, so on island and river maps they take the base on the way first instead of marching past it.",
+      "In free-for-all matches, a player who runs away with the game now faces an alliance: the remaining AI rivals stop fighting each other and turn on the leader until the lead shrinks. You are told when it forms and when it breaks up.",
+      "When an AI destroys a headquarters, its army moves on to your next base after a minute instead of waiting at the ruin. An AI with overwhelming odds closes in faster.",
+      "The AI's catch-up help for a losing side (tougher defences, sharper play) now fades out five minutes earlier, from minute 25 to 40, so a decided match ends sooner. The early game is unchanged.",
+      "A site that keeps changing hands now counts as a stalemate on every map, so AI opponents turn to their strategic programme instead of trading it for an hour.",
+      "Fortress Pass, Stepping Stones and Saltmarsh Estuary play to a finish sooner against the AI: a site that keeps changing hands no longer stalls the endgame, and long-held last strongholds wear down faster.",
+      "AI opponents no longer tear down and rebuild a facility every half minute while preparing their strategic missile programme: they clear one ring site, hold it and build the missile lab there.",
+      "AI opponents now see an early tank rush coming: their scout watches your base, they rush anti-tank squads and field guns, mine the approach and fall back to their defences, then counter-attack once the push is spent.",
+      "AI commanders now play to their style: raiders send fast raid parties against your outposts and supply relays, turtlers dig in with extra works and counter-attack, combined-arms commanders make balanced pushes. You are told which on first contact.",
       "AI opponents now settle the cities they capture instead of leaving them empty for half the match, so their economy and armies grow through the mid game and battles build to a conclusion sooner.",
       "AI opponents that bank more energy than they can spend build extra Materials Processors instead of more Energy Generators.",
-      "The strategic missile now costs 1,800 Materials and 2,070 Energy (was 2,160 / 1,710), and the Strategic Missile Facility 680 / 570 (was 750 / 500): the same totals, drawing more on energy.",
-      "When an AI destroys a headquarters, its army moves on to your next base after a minute instead of waiting at the ruin. An AI with overwhelming odds closes in faster.",
-      "The AI's catch-up help for a losing side (tougher defences, sharper play) now fades out five minutes earlier, from minute 25 to 40, so a decided match ends sooner. The early game is unchanged."
+      "AI commanders now field a Repair Drone Team or two at home once they have a vehicle force, patching up their base and the damaged units they pull back.",
+      "AI commanders now rebuild their perimeter sandbags as turrets too, once their base's turrets have chosen paths: up to two extra turrets per base.",
+      "The AI recalls aircraft from storm fronts before they are grounded, and fights over supply drops it is close enough and strong enough to take."
      ]
     },
     {
      "type": "bullets",
      "items": [
-      "A site that keeps changing hands now counts as a stalemate on every map, so AI opponents turn to their strategic programme instead of trading it for an hour.",
-      "AI opponents with an overwhelming army now open a second front: a detachment strikes another rival's base while the main army presses its attack, so a lost 4-player match no longer drags on base by base.",
-      "AI armies now choose their next objective by the actual ground route, so on island and river maps they take the base on the way first instead of marching past it.",
-      "In free-for-all matches, a player who runs away with the game now faces an alliance: the remaining AI rivals stop fighting each other and turn on the leader until the lead shrinks. You are told when it forms and when it breaks up.",
-      "# Second pass (2026-12-23): \"The tanks don't look correct\"",
-      "Trees are thinner and more open. Crowns are a few separate leafy clumps on visible branches instead of one dense ball, so you can see the ground and your units under and between them from the battle camera.",
-      "Forests are a little less crowded, and spruces are slimmer with gaps between their branch tiers. Oaks spread wide and low, poplars stand as narrow columns, and birches are light and airy.",
-      "Tree foliage is calmer: each clump has a sunlit top and a shaded underside, and the fine leaf pattern no longer flickers as busy noise at the battle zoom.",
+      "When an AI rival changes its production to answer your army, a short \"Enemy adapting\" notice tells you what it is massing and against which of your units.",
+      "Blight co-op: AI allies now hold their own sector. They take the gates you are not holding, split the lanes between them (the far East Gate on Last Bastion too), and garrison a newly opened lane during the breather before its first wave.",
+      "AI allies keep their artillery behind an infantry screen and a mobile vehicle reserve behind the hardest-pressed gate, fall back to your line when a gate breaks, and fortify and rebuild their gates between waves.",
+      "AI allies no longer save for strategic missiles against the Blight, and only strike hives between waves when their army is strong; a strike is called back when the wave comes.",
+      "AI allies answer the Mire's moves: they shell breach piles and coiling mounds, pull their guns back from a bulging slick and send a reserve to the threatened side."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Interface",
+   "category": "interface",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Zoomed out, units turn into clear military map icons by type in their team's colour, and close groups merge into one icon with a count. Selected units keep their ring.",
+      "At mid zoom, each unit has a soft team-coloured ring on the ground, so you can tell sides apart without cartoon colours on the vehicles.",
+      "Building levels now show as a small upright badge with one chevron per level above upgraded facilities. It always faces you, never clips into roofs, and updates when an upgrade completes.",
+      "Turret choices now show each path's role and what it counters, with its health, damage and range. Upgrades show the current level against the next, and field defenses show what their next level adds.",
+      "Hovering a perimeter position says what it can become; the turret you click comes first in the perimeter menu.",
+      "The sandbag position's ring menu now reads \"Turret on sandbags\" with a short line, and the full explanation is on the side card, so the text no longer spills out of the ring.",
+      "The body cam looks like real helmet footage: a wide lens, grainy contrasty picture, exposure that catches up slowly, and jolts, blur and whiteout from close blasts. The sound is heard through its microphone. Escape, right click or V returns to command.",
+      "The body cam lifts the shadows, so soldiers, vehicles and walls against a bright sky keep their detail, and squad-mates right beside the camera no longer block the view.",
+      "The victory and defeat screen has a match report: a timeline of every army's value, numbered key battles, base captures and the AI's biggest moves. In Blight it shows the waves and the Mire's moves instead.",
+      "Battle reports end with one line per side on how the counters played out, for example \"Your tanks lost 6 to anti-armour squads (a hard counter).\""
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Vehicles and aircraft",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
       "Tank turrets are now lower and narrower, sitting on a visible turret ring with a wedge front and a centred gun mantlet, so the hull deck shows around them. The gun is slimmer and longer.",
       "Tanks, IFVs and SP guns have shorter side skirts that show the road wheels, tracks with link detail that sag between the return rollers, and panel seams, welds and hatches on the armour.",
       "Vehicle camouflage is smaller and crisper, edges show worn metal, the lower hull carries more dust and grime, and team markings are small sun-faded patches instead of bright panels.",
+      "Vehicle paint is more muted and weathered. Team colour now shows as small tactical plates and thin stripes instead of large bright panels. Sights and sensors are dark coated glass instead of bright cyan.",
+      "Tanks are drawn closer to true scale (1.1x, was 1.25x), so they no longer dwarf the infantry and the other vehicles.",
+      "The autonomous tank's glowing light strips are now small marker lights, and its sensor mast is a compact real-world sensor head.",
+      "The attack helicopter was rebuilt with real proportions: a slim body with a stepped two-seat cockpit, a nose sensor and chin gun, engines on the shoulders, stub wings with rocket pods and missiles, and a proper tail boom, fin and tail rotor.",
+      "The Warthog was rebuilt to match the real aircraft: a straight wing with stores under it, twin engine pods high on the rear fuselage, twin tails, the big nose cannon and a bubble canopy. It has a matte grey finish with faded markings.",
+      "The helicopter's rotor is smaller, sized to its body instead of covering nearby units.",
+      "Infantry helmets now wear a muted field-paint team tint instead of a bright glossy colour.",
+      "Structures and bridges wear their team colour as weathered field paint instead of a bright plastic tint, and their team glow is much quieter."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Explosions and fire",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Fire is kept for what really burns: destroyed vehicles burst into a fuel fireball with black smoke, a magazine hit roars fire out of the turret ring, and bombs show a brief small core of fire inside their dirt cloud.",
+      "Blasts scale with the weapon, from a mortar's quick dirty pop to a howitzer's heavy earth burst and an aircraft bomb's towering dirt cloud. Each one lights its surroundings with a short pulse.",
+      "Smoke from a blast hangs low for 10 to 20 seconds, spreading and thinning as the wind carries it off, instead of floating and bobbing upward. Dust and smoke sprites no longer spin or pop.",
+      "Thrown earth and debris land with a thud and stay down instead of bouncing around. Shells in water raise a white column and soft spray, without the hard flat foam sheet at the shore.",
+      "Collapsing buildings boil up a dust cloud, flak leaves black puffs hanging in the sky, and heavy barrages thin each blast automatically so big battles stay smooth.",
+      "High explosive rarely sets a forest alight now. Forest fires come from flamethrowers and burning wrecks and buildings, and a burning stand smoulders in low patches of flame under its smoke instead of a wall of tall flames.",
+      "Explosions, muzzle flashes and fires now light everything around them (trees, units, buildings, smoke and water), with up to 32 effect lights chosen by size and distance from the camera.",
+      "Forest fires glow: burning ground shines through the ash, the trunks and canopies round a fire catch its orange light, and smoke above a blaze is lit from below."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Ruins and buildings",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Ruined towns are calmer to read. Fences, yard clutter, loose tiles and most street lamps are gone, and roads wear continuously along their curves, with cracks, potholes and kerb dust, instead of in blocky patches and dashes.",
+      "The old square at the heart of a ruined town is no longer a bright, empty paved disc. Its darker, weathered flagstones are broken by earth and weeds, with rubble drifts, shell craters, a dry fountain or toppled column and a burnt-out car.",
+      "Ruins have been rebuilt at the game's true scale. Ruined houses now have proper 10 m frontages with doors a soldier fits through, ragged broken wall tops, collapsed floors and rubble slopes, in place of stepped, blocky walls.",
+      "The ruined \"mini skyscrapers\" at metro sites are gone. In their place stand wide three- and four-storey blocks, open to the sky, with sagging floors, leaning walls and a collapsed corner spilling rubble into the street.",
+      "A facility destroyed on your base now leaves a scorched ruin on its plot instead of vanishing. Heavy-damage rubble heaps on buildings use the same broken-stone rubble.",
+      "Upgrading a city's perimeter now raises its wall too. Level 1 is sandbags and rubble barricades, level 2 a brick town wall with gate piers where the roads pass through, and level 3 a concrete wall whose corner bastions rise into watchtowers.",
+      "Factories are sized to what they build: the airfield has one hangar big enough for its fighter, the heavy weapons crane no longer towers over a plain box hall (now with windows, a cornice and a lean-to), and the motor works office is three storeys.",
+      "The supply depot's truck doors are truck-sized, and its loading chute now comes down to the truck under it.",
+      "Domes on research ruins, observatories, radar and earth-covered magazines are smooth instead of a faceted grey gem.",
+      "Bases no longer have decorative clutter: the yard vignettes, utility lots, water towers and decor camps are gone, so your real buildings, walls and defences read clearly.",
+      "Barbed wire has been removed from the game: it is no longer in the build menu or the AI's build lists. Wire in an older save is cleared and its cost refunded when the save loads.",
+      "Sandbags are real filled bags now: slumped, pillow-ended and tied, laid in a running bond that bends round curved walls, muddy at the foot. Blasts knock whole bags out. Barricades, gun pits, bunkers, forts, the headquarters and trenches all use them.",
+      "Hovering or selecting a round field structure now shows a thin ring in its owner's colour, like units have, instead of a thick glowing white disc under it."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "World",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Forests are a little less crowded, and spruces are slimmer with gaps between their branch tiers. Oaks spread wide and low, poplars stand as narrow columns, and birches are light and airy.",
+      "Tree foliage is calmer: each clump has a sunlit top and a shaded underside, and the fine leaf pattern no longer flickers as busy noise at the battle zoom.",
+      "Trees rebuilt: fuller, lower crowns on proper trunks; denser spruces; birches on boreal maps; distant trees now match the near ones instead of turning dark and ragged.",
+      "Fixed the grainy, dithered look of trees and pines, up close and far off: leaf edges are now clean at every zoom, and crowns no longer speckle with their own shadow.",
+      "Leaves flutter in the wind and glow softly when the sun is behind them; each tree and crown varies a little in colour, and trunks darken into the soil.",
+      "New rocks: weathered boulders, layered bedrock outcrops and scree, textured like the cliffs around them, gathered in natural clusters and seated in the ground on slopes. They never float or sit in water.",
+      "Forests thin out at their edges, with smaller trees stepping down into the open fields.",
+      "Coastlines are now drawn as natural curves with sandy beaches, a wet band at the waterline and a shallow shelf, instead of following the hex grid. Units, roads and buildings sit exactly as before.",
+      "New water: it darkens with depth so shallows and deep water read at a glance, with foam at the shore, moving waves, sky reflections and sun glitter. Rivers visibly flow downstream.",
+      "Ground textures blend naturally: sand, marsh, tundra and snow patches have soft, frayed edges instead of hexagons, and steep slopes show rock that no longer stretches.",
+      "Trees, shrubs and boulders no longer grow in the shallows or on the beach.",
+      "The seam on open sea is gone: the edge of the map no longer shows a dark hexagon outline with slivers of white sky where the map's water meets the ocean beyond it, at any zoom or time of day.",
       "Country roads sit properly on the ground: they no longer float on slopes or get cut by terrain creases, and roads running across the hex grid curve smoothly instead of zig-zagging at every hex edge.",
       "Dirt lanes look like worn tracks: a wandering edge fraying into the grass, darker ruts and damp patches, and lanes into a base stay dirt lanes instead of turning into flat beige strips. Lanes meeting a paved road now get a proper junction mouth."
      ]
@@ -147,64 +258,16 @@
     {
      "type": "bullets",
      "items": [
-      "Sharper unit shadows up close: the nearest shadow cascade now follows the camera's zoom, so soldiers' shadows at the battlefield camera are solid and steady instead of smeared with flickering horizontal bands.",
-      "Release tooling: the Windows build can now be made with IL2CPP (faster startup, steadier frame times in busy matches), and IL2CPP's do-not-ship backup folder and stale files from the other backend are kept out of the download.",
-      "Cliffs and rock faces have sharper close-up detail with rock strata, and their shading is smoother, so mountainsides no longer show hard polygon facets at mid zoom.",
-      "Suicide drones no longer carry fuel: they fly until they strike their target or are shot down, with no fuel gauge and no turning back for home.",
-      "The suicide drone's Fuel Cells upgrade is replaced by Reinforced Airframe: +25 %, +50 % and then +75 % health with small arms x0.7.",
-      "Repair Drone Team replaces the Support Truck at the Heavy Weapons Facility (same cost and tier): a three-man team flies a repair quadcopter onto damaged vehicles, landed aircraft and structures within reach and welds them back up.",
-      "Repair drones are fragile: rifles, machine guns and anti-air can shoot them down, and the team relaunches after 25 seconds. Watch for the welding sparks; protect the team and its drone to keep your armour in the fight.",
-      "New Repair Drone Team upgrades: Fast Welder (faster repairs, then field medics for infantry), Drone Bay (second and third drones, quicker relaunch), Hardened Rotors (tougher drones), Long-Range Link (longer reach and detection).",
-      "Older saves and replays still load: every Support Truck becomes a Repair Drone Team with its health kept, and truck upgrades carry over line for line. The truck's ammunition resupply is gone; nothing else used it.",
-      "AI commanders now field a Repair Drone Team or two at home once they have a vehicle force, patching up their base and the damaged units they pull back.",
-      "AI commanders now rebuild their perimeter sandbags as turrets too, once their base's turrets have chosen paths: up to two extra turrets per base.",
-      "The sandbag position's ring menu now reads \"Turret on sandbags\" with a short line, and the full explanation is on the side card, so the text no longer spills out of the ring.",
-      "Every perimeter sandbag position can now become a turret: click it at a Tier II base to build a perimeter turret there, which then picks anti-air, anti-infantry or anti-vehicle like the others. Before Tier II the button says what it needs."
-     ]
-    },
-    {
-     "type": "bullets",
-     "items": [
-      "Turret choices now show each path's role and what it counters, with its health, damage and range. Upgrades show the current level against the next, and field defenses show what their next level adds.",
-      "Hovering a perimeter position says what it can become; the turret you click comes first in the perimeter menu.",
+      "Country roads lie on hills properly: no more pale verge wedges poking through the asphalt, no more tented junctions on a crest, and far less road hanging over or sinking into a slope. Long roads also meander gently again instead of zig-zagging at every hex.",
+      "Cliff faces now show irregular rock beds that dip and break along their length, instead of evenly ruled lines, so mountainsides read as weathered layered rock up close.",
+      "Timber bridges are now wood and steel bridges painted metal, instead of looking like stone.",
+      "Boulders no longer sit in town squares, city plazas, research sites, base pads or point sites.",
       "Floods now look like muddy floodwater that fits the flooded crossing, with soaked, darker banks, and no longer spills onto dry ground. Supply drops send up a thin orange signal-smoke column that drifts with the wind.",
-      "Upgrading a city's perimeter now raises its wall too. Level 1 is sandbags and rubble barricades, level 2 a brick town wall with gate piers where the roads pass through, and level 3 a concrete wall whose corner bastions rise into watchtowers."
-     ]
-    },
-    {
-     "type": "bullets",
-     "items": [
-      "The attack helicopter was rebuilt with real proportions: a slim body with a stepped two-seat cockpit, a nose sensor and chin gun, engines on the shoulders, stub wings with rocket pods and missiles, and a proper tail boom, fin and tail rotor.",
-      "The Warthog was rebuilt to match the real aircraft: a straight wing with stores under it, twin engine pods high on the rear fuselage, twin tails, the big nose cannon and a bubble canopy. It has a matte grey finish with faded markings.",
-      "The helicopter's rotor is smaller, sized to its body instead of covering nearby units."
-     ]
-    },
-    {
-     "type": "bullets",
-     "items": [
-      "Shell and rocket hits no longer burst into orange fireballs. High explosive now gives a split-second white flash and light pulse, then a low, wide burst of earth, dust and smoke with clods, fragments and a ground surge rolling out.",
-      "Fire is kept for what really burns: destroyed vehicles burst into a fuel fireball with black smoke, a magazine hit roars fire out of the turret ring, and bombs show a brief small core of fire inside their dirt cloud.",
-      "Blasts scale with the weapon, from a mortar's quick dirty pop to a howitzer's heavy earth burst and an aircraft bomb's towering dirt cloud. Each one lights its surroundings with a short pulse.",
-      "Smoke from a blast hangs low for 10 to 20 seconds, spreading and thinning as the wind carries it off, instead of floating and bobbing upward. Dust and smoke sprites no longer spin or pop.",
-      "Thrown earth and debris land with a thud and stay down instead of bouncing around. Shells in water raise a white column and soft spray, without the hard flat foam sheet at the shore.",
-      "Collapsing buildings boil up a dust cloud, flak leaves black puffs hanging in the sky, and heavy barrages thin each blast automatically so big battles stay smooth.",
-      "High explosive rarely sets a forest alight now. Forest fires come from flamethrowers and burning wrecks and buildings, and a burning stand smoulders in low patches of flame under its smoke instead of a wall of tall flames.",
-      "New body cam: select one of your units and press the eye on its card (or V) to see the battle through its eyes, from a rifleman's helmet camera, a tank commander's hatch, a gunship's nose sight or a drone's gimbal.",
-      "The body cam looks like real helmet footage: a wide lens, grainy contrasty picture, exposure that catches up slowly, and jolts, blur and whiteout from close blasts. The sound is heard through its microphone. Escape, right click or V returns to command.",
-      "The body cam lifts the shadows, so soldiers, vehicles and walls against a bright sky keep their detail, and squad-mates right beside the camera no longer block the view."
-     ]
-    },
-    {
-     "type": "bullets",
-     "items": [
-      "Zoomed out, units turn into clear military map icons by type in their team's colour, and close groups merge into one icon with a count. Selected units keep their ring.",
-      "At mid zoom, each unit has a soft team-coloured ring on the ground, so you can tell sides apart without cartoon colours on the vehicles.",
-      "Infantry helmets now wear a muted field-paint team tint instead of a bright glossy colour.",
-      "Fixed: an upgrade line's cost, time and description in an open upgrade ring now update the moment a level finishes, instead of showing the level you had just bought.",
-      "Fixed: units that change hands no longer gain or lose upgrades or veterancy when their former building finishes research, including after loading a save.",
-      "Building levels now show as a small upright badge with one chevron per level above upgraded facilities. It always faces you, never clips into roofs, and updates when an upgrade completes.",
-      "Gameplay",
-      "Interface"
+      "Sharper daylight: a stronger sun, darker shade and filmic ACES colour grading give every biome its own look (warm autumn woods, cool boreal and highland air), with units kept a touch brighter than the ground.",
+      "Units now sit on the ground: every vehicle and squad casts a soft contact shadow, and ambient occlusion is tuned to vehicle size, so tanks and soldiers no longer look like they float over the map.",
+      "Fixed a fine grain that crawled over the ground and units up close: ambient occlusion now uses a stable noise pattern with a high-quality blur, and close-up ground textures no longer sparkle at the pixel level.",
+      "New time-of-day lighting presets (dawn, day, dusk and night) for every biome, each with its own sun, sky, fog and grading; maps and the -tod launch option can choose one. Lit windows glow at dusk and night.",
+      "Sharper unit shadows up close: the nearest shadow cascade now follows the camera's zoom, so soldiers' shadows at the battlefield camera are solid and steady instead of smeared with flickering horizontal bands."
      ]
     }
    ]
@@ -226,15 +289,15 @@
       "Burning creatures thrash, glow and scatter, then curl up as charred husks. A fire line shows a churning wall of burning bodies, and its smoke thickens with the kill rate.",
       "Napalm and flamethrowers scorch the slick black; it glows with embers at first, then steams as it cools.",
       "Before the Worm surfaces the ground cracks and heaves in a ring, with dust and a brief shake. While it is up, a glowing core pulses on its body, faster when it is hurt.",
-      "Spore Spires swell and glow at the tip before each glob, so you can see a shot coming, and slump and wither into the slick when they are shot down."
+      "Spore Spires swell and glow at the tip before each glob, so you can see a shot coming, and slump and wither into the slick when they are shot down.",
+      "The Mire no longer looks like a black hole. Its mass shows lumpy heaps of bodies in oily brown-green, lighter wet edges where it thins, and a wet sheen that catches the sun.",
+      "Mire creatures stand out from the mass they crawl over: a lighter chitin, a sun-catching back and a rim of light, so you can see each one press in and bite.",
+      "Burning Mire stays a fierce orange-red with dark bodies in the flames, instead of washing out to a pale glow when many burn together."
      ]
     },
     {
      "type": "bullets",
      "items": [
-      "The Mire no longer looks like a black hole. Its mass shows lumpy heaps of bodies in oily brown-green, lighter wet edges where it thins, and a wet sheen that catches the sun.",
-      "Mire creatures stand out from the mass they crawl over: a lighter chitin, a sun-catching back and a rim of light, so you can see each one press in and bite.",
-      "Burning Mire stays a fierce orange-red with dark bodies in the flames, instead of washing out to a pale glow when many burn together.",
       "Scorched Mire shows scattered glowing cracks instead of orange contour lines.",
       "Hits on the Mire are a tight hot splash of spatter where each round lands, instead of a broad soft glow."
      ]
@@ -242,23 +305,15 @@
    ]
   },
   {
-   "heading": "World and art",
-   "category": "visuals",
+   "heading": "Fixes",
+   "category": "fixes",
    "blocks": [
     {
      "type": "bullets",
      "items": [
-      "Structures and bridges wear their team colour as weathered field paint instead of a bright plastic tint, and their team glow is much quieter.",
-      "Timber bridges are now wood and steel bridges painted metal, instead of looking like stone.",
-      "Hovering or selecting a round field structure now shows a thin ring in its owner's colour, like units have, instead of a thick glowing white disc under it.",
-      "Boulders no longer sit in town squares, city plazas, research sites, base pads or point sites.",
-      "Barbed wire has been removed from the game: it is no longer in the build menu or the AI's build lists. Wire in an older save is cleared and its cost refunded when the save loads.",
-      "Sandbags are real filled bags now: slumped, pillow-ended and tied, laid in a running bond that bends round curved walls, muddy at the foot. Blasts knock whole bags out. Barricades, gun pits, bunkers, forts, the headquarters and trenches all use them.",
-      "Country roads lie on hills properly: no more pale verge wedges poking through the asphalt, no more tented junctions on a crest, and far less road hanging over or sinking into a slope. Long roads also meander gently again instead of zig-zagging at every hex.",
-      "The seam on open sea is gone: the edge of the map no longer shows a dark hexagon outline with slivers of white sky where the map's water meets the ocean beyond it, at any zoom or time of day.",
-      "Factories are sized to what they build: the airfield has one hangar big enough for its fighter, the heavy weapons crane no longer towers over a plain box hall (now with windows, a cornice and a lean-to), and the motor works office is three storeys.",
-      "The supply depot's truck doors are truck-sized, and its loading chute now comes down to the truck under it.",
-      "Domes on research ruins, observatories, radar and earth-covered magazines are smooth instead of a faceted grey gem."
+      "Fixed the Worm exploding over and over after it died. A worm that burnt to death as it landed kept striking the ground, damaging your units and buildings, and counting as killed again, every moment for the rest of the wave.",
+      "Fixed: an upgrade line's cost, time and description in an open upgrade ring now update the moment a level finishes, instead of showing the level you had just bought.",
+      "Fixed: units that change hands no longer gain or lose upgrades or veterancy when their former building finishes research, including after loading a save."
      ]
     }
    ]
