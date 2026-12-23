@@ -25,6 +25,8 @@ namespace SE.Runtime.App
         public static bool ReducedMotion { get => B("reducedMotion", false); set => SetB("reducedMotion", value); }
         /// <summary>How strongly weather is drawn (rain, cloud puffs, lightning flashes), 0–1.</summary>
         public static float WeatherIntensity { get => F("weather", 1f); set => SetF("weather", Mathf.Clamp01(value)); }
+        /// <summary>daynight (2026-12-23): the match's light follows the server's day-night cycle; off is a fixed day.</summary>
+        public static bool DayNightCycle { get => B("dayNight", true); set => SetB("dayNight", value); }
         /// <summary>Pan the camera when the mouse touches the screen edge.</summary>
         public static bool EdgePan { get => B("edgePan", true); set => SetB("edgePan", value); }
         /// <summary>Camera pan speed multiplier (0.5–2).</summary>

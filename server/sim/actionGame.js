@@ -41,6 +41,7 @@ import { hordeHandover } from './hordeAllies.js';   // blightally: a fallen Blig
 import { blightPick } from './hordeRewards.js';     // blightally: breather rewards (pick one of three)
 import { applyUnitRules, normalizeRules, startResources } from './matchRules.js';   // Ticket 4: game creation settings
 import { forestLevelOf, mapStyleOf, sketchGen } from './sketchMaps.js';
+import { dayCycleOf } from './dayCycle.js';
 import { makeUnit } from './unitShape.js';   // Scale Phase 3: one hidden class for every unit
 import { SOA_K } from '../snapBinary.js';
 import { recordStep } from './stepRate.js';   // Round 6: adaptive tick rate
@@ -157,6 +158,10 @@ export class ActionGame extends Game {
     // R45 (2026-12-18): strategic missiles hurt own and allied forces outside Blight; the client's targeting circle warns
     Object.defineProperty(this.defs, 'MISSILE_FRIENDLY_FIRE', { enumerable: true, configurable: true, get: () => this.scenario !== 'horde' });
     this.tutorial = !!options.tutorial;
+    // daynight (2026-12-23): the day-night cycle on the match clock (this.time, saved with the match), so every client sees
+    // the same hour: { period, day, start } seconds (DAY_CYCLE in dayCycle.js). Visual only. None in Blight matches, which
+    // keep their own scripted wave nights, or in tutorials (a getter: the scenario and the Blight are known when it is sent).
+    Object.defineProperty(this.defs, 'DAY_CYCLE', { enumerable: true, configurable: true, get: () => dayCycleOf(this) });
     this.tutorialSite = 0;
     // a hand-authored map fixes the teams it was drawn for (mapCatalog.js); 'random' is procedural
     this.mapId = this.world.mapDef?.id || (this.world.sketch ? 'custom' : 'random');
