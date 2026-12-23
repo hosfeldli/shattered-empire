@@ -149,67 +149,12 @@ namespace SE.Runtime.Cities
         }
 
         /// <summary>
-        /// base-art 2026-12-13: a lived-in base. In the gap between each pair of neighbouring sockets, at the sockets' radius,
-        /// one yard vignette (tools/blender/build_buildings.py yard_*: a netted motor pool with trucks and a jeep, a supply
-        /// dump of pallets, drums and a sandbagged fuel point under a light mast, or a comms post with a lattice mast, dish,
-        /// generator and tent), picked per gap from the site id, turned to face the hub and slid along the ring off any
-        /// lane it would sit on. Staged models (instanced), no collision.
+        /// Retired (fb/cleanup 2026-12-22, user: "remove all the decorative buildings from the bases"): the yard vignettes once
+        /// placed between neighbouring sockets (a motor pool, a supply dump, a comms post: staged models with no server record
+        /// and no collision) are gone. It is still called from the compound compose (CityRenderer.Slicing.cs); drop that call
+        /// and this stub together.
         /// </summary>
-        void YardClutter(ObjectiveSite site, BaseParcel[] lots, float2 origin, float memory)
-        {
-            if (lots.Length < 2 || !HasStaged("yard_supply")) return;
-            RoadCurve.CompoundLanes.TryGetValue(site.Id, out var lanes);
-            bool OnLane(float2 p)
-            {
-                if (lanes == null) return false;
-                foreach (var lane in lanes)
-                    for (int k = 0; k + 1 < lane.Points.Length; k++)
-                    {
-                        var a = lane.Points[k]; var d = lane.Points[k + 1] - a;
-                        float t = math.saturate(math.dot(p - a, d) / math.max(1e-6f, math.lengthsq(d)));
-                        if (math.distance(p, a + d * t) < lane.Half + .24f) return true;
-                    }
-                return false;
-            }
-            bool OnPad(float2 p)
-            {
-                foreach (var lot in lots)
-                {
-                    float w = lot.Width > .1f ? lot.Width : .95f, d = lot.Depth > .1f ? lot.Depth : .88f;
-                    var q = p - new float2(lot.X, lot.Z);
-                    math.sincos(lot.Yaw, out float sn, out float cs);
-                    float lx = q.x * cs - q.y * sn, lz = q.x * sn + q.y * cs;
-                    if (math.abs(lx) < w * .5f + .24f && math.abs(lz) < d * .5f + .30f) return true;
-                }
-                return false;
-            }
-            for (int i = 0; i < lots.Length; i++)
-            {
-                var la = new float2(lots[i].X, lots[i].Z) - origin;
-                var lb = new float2(lots[(i + 1) % lots.Length].X, lots[(i + 1) % lots.Length].Z) - origin;
-                float aa = math.atan2(la.x, la.y), ab = math.atan2(lb.x, lb.y);
-                float gap = ab - aa;
-                while (gap <= -math.PI) gap += 2 * math.PI;
-                while (gap > math.PI) gap -= 2 * math.PI;
-                float r = (math.length(la) + math.length(lb)) * .5f;
-                float mid = aa + gap * .5f;
-                bool placed = false;
-                foreach (float slide in new[] { 0f, .14f, -.14f, .26f, -.26f })
-                {
-                    foreach (float rr in new[] { r, r * 1.12f, r * .9f })
-                    {
-                        var at = origin + Polar(mid + slide * gap) * rr;
-                        if (OnLane(at) || OnPad(at) || OverWater(at)) continue;
-                        float pick = Hash(site.Id * 41 + i, 3);
-                        string key = pick < .38f ? "yard_motorpool" : pick < .72f ? "yard_supply" : "yard_comms";
-                        var face = origin - at;
-                        PutStaged(key, 0, new float3(at.x, Ground(at.x, at.y) - .006f, at.y), math.atan2(face.x, face.y), new float3(1), new float3(memory));
-                        placed = true; break;
-                    }
-                    if (placed) break;
-                }
-            }
-        }
+        void YardClutter(ObjectiveSite site, BaseParcel[] lots, float2 origin, float memory) { }
 
         /// <summary>A small emissive box sitting on the draped ground (lights, conduit strips, beacons).</summary>
         void GroundLight(float2 at, float yaw, float3 size, float3 color, float emission, float lift = 0)

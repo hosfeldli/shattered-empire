@@ -101,6 +101,8 @@ namespace SE.Runtime.Horde
         /// </summary>
         public int NextSize, RelievedOn, ReliefIn = -1;
         public bool Endless;
+        /// <summary>blightatmo (server hordeDirector.nightFor, wire 'nt'): the next wave (between waves) or this one comes after dark.</summary>
+        public bool NightNext;
         public readonly List<VersusTeam> Teams = new List<VersusTeam>();
         /// <summary>The run's end (set with the 'over' phase): won, and how.</summary>
         public bool Won;
@@ -135,7 +137,7 @@ namespace SE.Runtime.Horde
         public void Reset()
         {
             Active = false; WaveNo = Phase = Countdown = Left = Live = Total = Score = Survived = 0;
-            Mode = FinalWave = HivesLeft = HeartHp = NextSize = RelievedOn = 0; ReliefIn = -1; Endless = false; Tier = 1; HeartShield = -1; Teams.Clear(); Won = false; How = "";
+            Mode = FinalWave = HivesLeft = HeartHp = NextSize = RelievedOn = 0; ReliefIn = -1; Endless = false; NightNext = false; Tier = 1; HeartShield = -1; Teams.Clear(); Won = false; How = "";
             Hives.Clear(); Threats.Clear(); Burrows.Clear(); Elite.Clear(); hiveKey = ""; HiveRevision++; Lanes.Clear(); LaneRevision++;
             Mire.Clear(); IsMire = false; Worms.Clear(); Spires.Clear(); Moves.Clear();
             Rewards.Clear(); rewardKey = 0; RewardRevision++;
@@ -165,6 +167,7 @@ namespace SE.Runtime.Horde
             HeartHp = ProtocolDecoder.Int(h["hh"]);
             NextSize = ProtocolDecoder.Int(h["nx"]);
             Endless = ProtocolDecoder.Int(h["en"]) == 1;
+            NightNext = ProtocolDecoder.Int(h["nt"]) == 1;
             RelievedOn = ProtocolDecoder.Int(h["rv"]);
             ReliefIn = h["rl"] != null ? ProtocolDecoder.Int(h["rl"]) : -1;
             if (h["won"] != null) { Won = ProtocolDecoder.Int(h["won"]) == 1; How = ProtocolDecoder.Str(h["how"]) ?? ""; }

@@ -542,3 +542,51 @@ export function stageVehicles(game) {
     } },
   };
 }
+
+// ------------------------------------------------------------------ 'fbridge' (fb/cleanup lane, 2026-12-22)
+// Aircraft crossing high ground, for the captures of the client's slow terrain following (UnitRenderer.Flight.cs
+// FollowTerrain; user: "planes shouldn't so tightly sit at their height above the ground"). A quiet sandbox: the highest
+// mountain, peak or hill hex within 24 of your headquarters is the ridge. A Warthog, a helicopter and a bomber of yours
+// fly a two-point patrol 7 either side of it, across it and back, held on hold fire with fuel topped up by a dev task.
+// The reply's `fb` map gives the client (GameBootstrap.FeedbackShots.cs, group 'ridge') the ridge, the line and the ids.
+export function stageRidge(game) {
+  const me = game.civs[0];
+  game.units.clear(); game.movers.clear(); game.projectiles.clear();
+  me.age = Math.max(me.age, 3);
+  const home = game.sites.find((s) => s.owner === me.id && s.hq) || game.sites.find((s) => s.slots);
+  if (!home) return { error: 'No base to stage on.' };
+  const w = game.world;
+  let ridge = -1, top = -Infinity;
+  for (let t = 0; t < N; t++) {
+    if (w.terr[t] !== T.HILLS && w.terr[t] !== T.MOUNTAIN && w.terr[t] !== T.PEAK) continue;
+    const d = distance(centerOf(t), home);
+    if (d > 24 || d < 4) continue;
+    const score = w.elev[t] - d * .004;
+    if (score > top) { top = score; ridge = t; }
+  }
+  if (ridge < 0) return { error: 'No high ground near the base.' };
+  const r = centerOf(ridge);
+  // the line crosses the ridge square to the bearing from the base (along the base side of it and out the far side)
+  const l = Math.hypot(dxBetween(home.x, r.x), r.z - home.z) || 1, dir = { x: dxBetween(home.x, r.x) / l, z: (r.z - home.z) / l };
+  const end = (k) => { for (let s = 7; s > 2; s -= .5) { const p = { x: wrapX(r.x + dir.x * s * k), z: r.z + dir.z * s * k }; if (tileAt(p.x, p.z) >= 0) return p; } return { x: r.x, z: r.z }; };
+  const from = end(-1), to = end(1);
+  const air = [];
+  for (const [type, side] of [['fighter', 0], ['helicopter', .8], ['bomber', -.9]]) {
+    const p = { x: wrapX(from.x - dir.z * side), z: from.z + dir.x * side };
+    const u = game.spawn(me, type, p, .05) || game.spawn(me, type, p, .6) || game.spawn(me, type, home, 2);
+    if (!u) continue;
+    Object.assign(u, { grounded: false, altitude: type === 'helicopter' ? 1.6 : 2.6, mode: 'guard', stance: 'holdFire', yaw: Math.atan2(dir.x, dir.z) });
+    air.push(u);
+  }
+  game.command(me.id, { c: 'patrol', units: air.map((u) => u.id), points: [to, from] });
+  addDevTask(game, { name: 'fbridge', every: 1, phase: 0, budget: 1, deferrable: false, fn: () => {
+    for (const u of air) if (game.units.get(u.id) === u) { u.fuel = ACTION_UNITS[u.type].fuel ?? u.fuel; u.hp = u.maxHp; }
+  } });
+  game.refreshVisibility();
+  return {
+    reply: { t: 'ack', scenario: {
+      name: 'fbridge', arena: home.tile, A: air.map((u) => u.id), B: [],
+      fb: { home: { id: home.id, x: home.x, z: home.z }, field: { x: r.x, z: r.z }, ridge: { x: r.x, z: r.z }, dir, from, to, ridgeAir: air.map((u) => u.id) },
+    } },
+  };
+}

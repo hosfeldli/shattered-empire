@@ -14,7 +14,7 @@ namespace SE.Runtime.App
             int id = origin ? e.Shooter : e.Target;
             if (!exact) return UnitOrTile(id, origin ? e.From : e.To, lift);
             float x = origin ? e.Origin.X : e.Destination.X, z = origin ? e.Origin.Z : e.Destination.Z;
-            float altitude = session.Units.TryGet(id, out var u) && u.Motion.Present ? SE.Runtime.Military.UnitRenderer.DrawAlt(u.Motion.Altitude) : 0;   // airhimars: an aircraft's drawn (zoom-compressed) height
+            float altitude = session.Units.TryGet(id, out var u) && u.Motion.Present ? AirAlt(id, u.Motion.Altitude) : 0;   // airhimars: an aircraft's drawn (zoom-compressed) height; fb/cleanup: with its terrain lift
             return new float3(x, session.World.GroundHeight(x, z) + lift + altitude, z);
         }
 

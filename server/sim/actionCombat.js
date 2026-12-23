@@ -251,9 +251,17 @@ function deathVariant(d, profile, weapon, blast, damage, maxHp, ar) {
 
 // delay (airhimars): the round leaves the launcher that many seconds after this tick (a HIMARS ripple); the launch event
 // carries it (dl) and the round lands as much later
+/**
+ * fb/cleanup (2026-12-22): a bomb's fall time from the bomber's altitude. Free fall goes as the square root of the height.
+ * Bombs from the old run height (BOMB_REF_ALT) or lower keep the weapon's flight; from the doubled run height (6.6) they
+ * fall about 1.4 times as long. The launch event's `f` carries it, so the client's bomb lands with the server's impact.
+ */
+const BOMB_REF_ALT = 3.3;
+export const bombFall = (w, altitude) => (w?.flight || .7) * Math.sqrt(Math.max(BOMB_REF_ALT, altitude || 0) / BOMB_REF_ALT);
+
 function projectile(game, shooter, target, weapon, damage, radius = null, delay = 0) {
   const w = WEAPONS[weapon], index = VID[weapon];
-  const flight = (w?.flight || .7) + Math.min(.65, distance(shooter, target) * .04);
+  const flight = (weapon === 'bombs' ? bombFall(w, shooter.altitude) : w?.flight || .7) + Math.min(.65, distance(shooter, target) * .04);
   const id = game.id_();
   const point = { x: target.x, z: target.z };
   // 2026-12-12 (counter web): direct-fire gunners lead a moving ground target (its velocity over the flight time); aimed at

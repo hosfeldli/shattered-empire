@@ -67,7 +67,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbveh") return false;
+            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -110,7 +110,7 @@ namespace SE.Runtime.App
             bool mireRun = battleKey == "fbmire";
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
-            string RunOf(string group) => group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "reward" ? "fbreward" : group == "ref" ? "fbref" : group == "veh" ? "fbveh" : "fbshots";
+            string RunOf(string group) => group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "reward" ? "fbreward" : group == "ref" ? "fbref" : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" ? "fbveh" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -310,6 +310,49 @@ namespace SE.Runtime.App
                     while (terrain.DirtyCount > 0) yield return null;
                     Debug.Log($"FB-SHOTS perf ref {tag} terrain rebuild: {(Time.realtimeSinceStartup - t0) * 1000f:0} ms for {terrain.ChunksFinished} chunks finished in total");
                 }
+                rts.PitchOverride = -1f;
+            }
+
+            // fb/cleanup (2026-12-22): the 'fbridge' staging (server stageRidge; tools/fb-shots.mjs --scenario=ridge). First your
+            // base close and wide (base_close, base_wide: no decorative buildings around it now). Then the ridge side-on and low,
+            // while a Warthog, a helicopter and a bomber patrol across it (ridge_NN, every .6 s while one is within 5 of it).
+            // With -perf-off airterrain the aircraft keep the old fixed height over the ground (the before shots). FB-ALT
+            // lines log each aircraft's drawn height over the ground under it.
+            if (Want("basewide"))
+            {
+                var home = P(fbStage?["home"]);
+                Cam(home, 6.5f, 35f, 38f); yield return Settle(3f); Cam(home, 6.5f, 35f, 38f); yield return Shot("base_close");
+                Cam(home, 12f, 35f); yield return Settle(1.5f); yield return Shot("base_wide");
+                rts.PitchOverride = -1f;
+            }
+            if (Want("ridge"))
+            {
+                var ridge = P(fbStage?["ridge"]);
+                var rdir = fbStage?["dir"] is JObject rd ? new Vector2((float)rd["x"], (float)rd["z"]) : new Vector2(1f, 0f);
+                int[] flyers = Ids("ridgeAir");
+                // side-on: the view looks across the flight line (square to it), from low
+                float side = YawAlong(-rdir.y, rdir.x);
+                int k = 0;
+                float giveUp = Time.realtimeSinceStartup + 90f;
+                while (k < 18 && Time.realtimeSinceStartup < giveUp)
+                {
+                    bool close = false;
+                    var sb = new System.Text.StringBuilder("FB-ALT ridge_" + k.ToString("00"));
+                    foreach (var id in flyers)
+                        if (units.TryGetDrawnPoint(session.Units, id, out var xz, out float a))
+                        {
+                            float dx = g.DxWrap(ridge.x, xz.x), dz = xz.y - ridge.z;
+                            if (dx * dx + dz * dz < 25f && a > .3f) close = true;
+                            sb.Append($" {units.KindName(session.Units, id)}@{dx:0.0},{dz:0.0} drawn {a:0.00} server {(session.Units.TryGet(id, out var su) ? su.Motion.Altitude : 0f):0.00} ground {session.World.GroundHeight(xz.x, xz.y):0.00}");
+                        }
+                    if (!close) { yield return Wait(.4f); continue; }
+                    Cam(ridge, 11f, side, 14f);
+                    yield return Wait(.6f);
+                    Cam(ridge, 11f, side, 14f);
+                    Debug.Log(sb.ToString());
+                    yield return Shot("ridge_" + (k++).ToString("00"));
+                }
+                if (k == 0) Debug.Log("FB-SHOTS ridge: no aircraft came near the ridge");
                 rts.PitchOverride = -1f;
             }
 
@@ -593,6 +636,56 @@ namespace SE.Runtime.App
                     var at = new Vector3(hv.X, 0, hv.Z);
                     AimAt(at, .2f, 2.6f, yawOut + 30f, 26f); yield return Settle(2f); yield return Shot("mire_hive_0");
                     AimAt(at, .2f, 5f, yawOut + 150f, 34f); yield return Settle(2f); yield return Shot("mire_hive_1");
+                    rts.PitchOverride = -1f;
+                }
+                // blightatmo (2026-12-22): the Blight's weather in the staged wave (the sky low over the tide, spore haze), a big
+                // wave's arrival and a night wave (both forced: the staging holds one long wave), then the corruption of the land
+                if (Want("mireatmo"))
+                {
+                    var wide = Vector3.Lerp(home, tide, .5f);
+                    var front = edge + new Vector3(dirM.x, 0, dirM.z) * .8f;
+                    Cam(wide, 18f, yawOut, 14f); yield return Settle(3f); yield return Shot("atmo_sky_wave");
+                    Cam(front, 3.4f, yawOut, 30f); yield return Settle(2f); yield return Shot("atmo_haze_edge");
+                    Cam(tide, 5f, yawOut + 30f, 26f); yield return Settle(3f); yield return Shot("atmo_haze_mass");
+                    fbForceArrival = 1f; hordeAudio?.Arrival(1f);
+                    Cam(wide, 18f, yawOut, 14f); yield return Settle(8f); yield return Shot("atmo_arrival_sky");
+                    Cam(wide, 26f, yawOut + 20f); yield return Settle(1f); yield return Shot("atmo_arrival_wide");
+                    fbForceArrival = -1f;
+                    fbForceNight = 1f;
+                    Cam(wide, 22f, yawOut); yield return Settle(12f); yield return Shot("atmo_night_wide");
+                    Cam(front, 4f, yawOut, 32f); yield return Settle(6f); yield return Shot("atmo_night_edge");
+                    Cam(front, 2.8f, yawOut + 70f, 24f); yield return Settle(3f); yield return Shot("atmo_night_close");
+                    Cam(wide, 12f, yawOut - 30f, 22f); yield return Settle(4f); yield return Shot("atmo_night_op");
+                    Debug.Log("FB-SHOTS night: flares " + (blightNight?.Burning ?? 0) + ", night " + nightBlend.ToString("0.00"));
+                    // the flares themselves: the oldest one in the air, from beside and below its height, then a moment later
+                    // (the swing and the shadows move), close and at play zoom
+                    for (int k = 0; k < 3; k++)
+                    {
+                        if (blightNight == null || !blightNight.TryOldest(out var fp)) { Debug.Log("FB-SHOTS no flare in the air"); break; }
+                        var fat = new Vector3(fp.x, 0, fp.z);
+                        float fh = fp.y - session.World.GroundHeight(fp.x, fp.z);
+                        float fd = k == 2 ? 9f : 4.5f;
+                        AimAt(fat, fh * .6f, fd, yawOut + 20f, k == 2 ? 30f : 18f); yield return Settle(k == 1 ? 1.4f : .6f);
+                        if (blightNight.TryOldest(out fp)) AimAt(new Vector3(fp.x, 0, fp.z), fh * .6f, fd, yawOut + 20f, k == 2 ? 30f : 18f);
+                        yield return Shot("atmo_flare_" + k);
+                        Debug.Log("FB-SHOTS flare " + k + ": height " + fh.ToString("0.00") + ", light " + blightNight.LightAmount.ToString("0.00"));
+                    }
+                    fbForceNight = -1f;
+                    rts.PitchOverride = -1f;
+                }
+                if (Want("mirecorrupt"))
+                {
+                    // the corruption as if the tide had held a minute longer, then the same views with the slick hidden
+                    mireCorruption?.Age(hordeState.Mire, 60f);
+                    var wide = Vector3.Lerp(home, tide, .5f);
+                    var front = edge + new Vector3(dirM.x, 0, dirM.z) * 1.6f;
+                    Cam(front, 4.5f, yawOut - 40f, 34f); yield return Settle(2f); yield return Shot("corrupt_edge");
+                    Cam(wide, 16f, yawOut); yield return Settle(2f); yield return Shot("corrupt_op");
+                    fbHideMire = true;
+                    Cam(wide, 16f, yawOut); yield return Settle(1f); yield return Shot("corrupt_under_op");
+                    Cam(front, 4.5f, yawOut - 40f, 34f); yield return Settle(1f); yield return Shot("corrupt_under_edge");
+                    fbHideMire = false;
+                    Debug.Log("FB-SHOTS corrupt: hexes " + (mireCorruption?.Count ?? 0));
                     rts.PitchOverride = -1f;
                 }
             }
