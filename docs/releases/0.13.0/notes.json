@@ -82,7 +82,11 @@
       "Explosions, muzzle flashes and fires now light everything around them (trees, units, buildings, smoke and water), with up to 32 effect lights chosen by size and distance from the camera.",
       "Forest fires glow: burning ground shines through the ash, the trunks and canopies round a fire catch its orange light, and smoke above a blaze is lit from below.",
       "Fixed a fine grain that crawled over the ground and units up close: ambient occlusion now uses a stable noise pattern with a high-quality blur, and close-up ground textures no longer sparkle at the pixel level.",
-      "New time-of-day lighting presets (dawn, day, dusk and night) for every biome, each with its own sun, sky, fog and grading; maps and the -tod launch option can choose one. Lit windows glow at dusk and night."
+      "New time-of-day lighting presets (dawn, day, dusk and night) for every biome, each with its own sun, sky, fog and grading; maps and the -tod launch option can choose one. Lit windows glow at dusk and night.",
+      "AI opponents no longer tear down and rebuild a facility every half minute while preparing their strategic missile programme: they clear one ring site, hold it and build the missile lab there.",
+      "AI opponents now see an early tank rush coming: their scout watches your base, they rush anti-tank squads and field guns, mine the approach and fall back to their defences, then counter-attack once the push is spent.",
+      "AI commanders now play to their style: raiders send fast raid parties against your outposts and supply relays, turtlers dig in with extra works and counter-attack, combined-arms commanders make balanced pushes. You are told which on first contact.",
+      "Fortress Pass, Stepping Stones and Saltmarsh Estuary play to a finish sooner against the AI: a site that keeps changing hands no longer stalls the endgame, and long-held last strongholds wear down faster."
      ]
     }
    ]
