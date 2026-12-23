@@ -300,6 +300,7 @@ Shader "SE/Billboard"
                 half3 sun = _MainLightColor.rgb * lit * (1 - SE_CloudShadow(i.positionWS));
                 half3 sky = SE_Ambient(half3(0, 1, 0)) * (.45h + .55h * avg);
                 half3 smoke = i.color.rgb * (sky * .9h + sun * .95h);
+                smoke = SE_SmokeNight(smoke, i.color.rgb, (half)pow(saturate(1 - s.a), 1.5h));
                 // the fire: the heat atlas scaled by the particle's remaining heat (it cools over its life)
                 half heat = (half)i.shape.w;
                 // the smoke bake's light and shade carry the billows: the fire glows through them unevenly, brightest in the
@@ -468,6 +469,7 @@ Shader "SE/Billboard"
                         half3 light = SE_Ambient(nw) * .85 + _MainLightColor.rgb * (wrapped * .85 * self + behind) * (1 - SE_CloudShadow(i.positionWS));
                         if (_SE_FxLightCount > 0) light += SE_FxLights(i.positionWS, nw) * .35h;   // lighting pass: fires and blasts light the smoke over them
                         color = i.color.rgb * clamp(light, .18, 1.6) * (.86 + (n - .5) * .28);
+                        color = SE_SmokeNight(color, i.color.rgb, (half)(saturate(r * r * 1.15) * (.6 + .4 * fine)));
                     }
                     a = i.color.a * edge;
                     if (_SE_SoftParticles > .5)
