@@ -41,6 +41,8 @@ namespace SE.Runtime.Military
         /// <summary>Sets the height compression for this frame's camera (called from <see cref="Update"/>).</summary>
         static void SetAirZoom(float camDist, Camera cam)
         {
+            // bodycam: seen from a unit's own eye aircraft fly at their true heights (no squeeze that follows the camera's pitch)
+            if (PovTrueHeights) { airKnee = AirKnee; airSqueeze = 1f; airTopDrawn = AirTop; airSqueezeHigh = 1f; return; }
             float pitch = cam != null ? Mathf.Asin(Mathf.Clamp(-cam.transform.forward.y, -1f, 1f)) : 50f * Mathf.Deg2Rad;
             float fovHalf = (cam != null && !cam.orthographic ? cam.fieldOfView : 40f) * .5f * Mathf.Deg2Rad;
             // the highest point straight above the focus that is still inside the top of the view

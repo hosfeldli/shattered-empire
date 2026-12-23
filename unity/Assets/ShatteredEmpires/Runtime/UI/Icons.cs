@@ -507,6 +507,14 @@ namespace SE.Runtime.UI
                 case "pointer": Poly(c, 0.18f, 0.2f, 0.82f, 0.2f, 0.5f, 0.86f); break;   // tutorial pointer (down)
                 // ---------------------------------------------------- shell controls
                 case "pause": Box(c, 0.26f, 0.18f, 0.42f, 0.82f); Box(c, 0.58f, 0.18f, 0.74f, 0.82f); break;
+                // bodycam (2026-12-23): the unit's own view (an eye: lids, iris, a glint)
+                case "eye":
+                    ArcLine(c, 0.075f, 0.5f, 0.86f, 0.5f, 225f, 315f);
+                    ArcLine(c, 0.075f, 0.5f, 0.14f, 0.5f, 45f, 135f);
+                    Circle(c, 0.5f, 0.5f, 0.16f);
+                    Circle(dark, 0.5f, 0.5f, 0.065f);
+                    Circle(c, 0.555f, 0.445f, 0.03f);
+                    break;
                 case "play": case "continue": Poly(c, 0.3f, 0.16f, 0.84f, 0.5f, 0.3f, 0.84f); break;
                 case "menu": Box(c, 0.16f, 0.22f, 0.84f, 0.32f); Box(c, 0.16f, 0.45f, 0.84f, 0.55f); Box(c, 0.16f, 0.68f, 0.84f, 0.78f); break;
                 case "close": Line(c, 0.1f, 0.24f, 0.24f, 0.76f, 0.76f); Line(c, 0.1f, 0.76f, 0.24f, 0.24f, 0.76f); break;

@@ -329,6 +329,7 @@ namespace SE.Runtime.Military
         {
             if (shooter > 0) { lastShot[shooter] = (target, time, point); shotCounts.TryGetValue(shooter, out int shots); shotCounts[shooter] = shots + 1; }
             if (target > 0) incoming[target] = (time, shooter);
+            ShotNoted?.Invoke(shooter, target);   // bodycam: recoil and incoming fire (SE.Runtime.CameraControl.BodyCam)
         }
 
         void Ensure(int n)
@@ -447,10 +448,11 @@ namespace SE.Runtime.Military
                 }
             }
             Ensure(store.SlotCount);
+            frameTime = time;
             SetAirZoom(camDist, Camera.main);   // airhimars: aircraft draw-height compression for this zoom (UnitRenderer.Flight.cs)
             int level = camDist > StrategicDistance ? 0 : camDist > OperationalDistance ? 1 : 2;
             var viewCam = Camera.main;
-            airEyeOk = viewCam != null;
+            airEyeOk = viewCam != null && !PovTrueHeights;   // bodycam: true sizes seen from the unit's own eye
             if (airEyeOk) airEye = viewCam.transform.position;
             bool cullView = !PerfFlags.LegacyUnitCull && viewCam != null;
             if (cullView) GeometryUtility.CalculateFrustumPlanes(viewCam, viewPlanes);
@@ -577,7 +579,7 @@ namespace SE.Runtime.Military
                 // The margin covers shadows cast into the frame and men stepping in at the screen edge.
                 // Scale phase 2: strategic badges are culled too (wider margin); LegacyUnitCull turns all culling off,
                 // LegacyUnitLod only the strategic part.
-                if (!emitting && cullView && (level > 0 || !PerfFlags.LegacyUnitLod) && !IsAir(kind))   // emitting: culled in GroundPrepass
+                if (!emitting && cullView && (level > 0 || !PerfFlags.LegacyUnitLod) && !IsAir(kind) && u.Id != PovUnit)   // emitting: culled in GroundPrepass; bodycam: never its own unit
                 {
                     var wp = new Vector3(x, tileHeight, -z);
                     bool inView = true;
@@ -1084,9 +1086,14 @@ namespace SE.Runtime.Military
                     pose == PoseKneel || pose == PoseDeploy, dt, time, ref gait);
                 if (level == 2)
                 {
+                    // bodycam: the man carrying the camera is its eye; he is recorded and left undrawn (UnitRenderer.BodyCam.cs)
+                    if (PovFigureHere(id, f)) RecordFigurePov(slot, foot, figureFacing, facing, scale, gait, pose, shotAge);
+                    else
+                    {
                     if (stand < .5f) FigureContactShadow(foot, scale);   // not for a man down in a trench (UnitRenderer.ContactShadows.cs)
                     AddFigure(ManTorso(torsoOf[slot], equipment, f, flaming), foot, figureFacing, scale, body, rigStride, Mathf.Max(spread[slot], stand * .6f),
                         rigPhase, shotAge, equipment, view, assisting, reloadCycle, seed, pose, poseTime, gait, slot * MaxFigures + f, hitAge);
+                    }
                     if (f < flameMen && wandSet.N < 3)
                     {
                         var wp = new float4(foot, figureFacing);
@@ -1109,6 +1116,7 @@ namespace SE.Runtime.Military
                 }
             }
             if (flameMen > 0 && wandSet.N > 0) { wandSet.At = time; wands[id] = wandSet; }
+            if (level == 2) EndSquadPov(id);
             }   // fixed (trail)
             if (mortar && level == 2 && setup > .15f)
             {
@@ -1444,6 +1452,7 @@ namespace SE.Runtime.Military
             if (kind == Kind.AutoTank) scale *= 1.12f;
             if (kind == Kind.AirDefense) scale *= AirDefenseScale;   // R38: the rebuilt AA gun carrier, sized against the tanks
             if (kind == Kind.Buggy || kind == Kind.FieldGun) scale *= .84f;
+            if (IsPov(slot)) RecordVehiclePov(kind, slot, at, rot, scale, shotAge);   // bodycam (UnitRenderer.BodyCam.cs)
             var paint = new float4(body.xyz * 1.2f + .012f, 0);   // Paint already carries the team tint and the lift (no big additive grey: it washed red to salmon)
             // True proportions: the tracked hull models are drawn 64% as wide and 12% longer than built, so a
             // main battle tank is ~4 m wide, ~7.7 m long and ~2.4 m tall beside 1.75 m soldiers.
@@ -1778,6 +1787,7 @@ namespace SE.Runtime.Military
                 float dAir = math.distance(airEye, (float3)MapSpace.W(pos)), dGround = math.distance(airEye, (float3)MapSpace.W(p));
                 s *= math.lerp(1f, math.clamp(dAir / math.max(dGround, 1e-3f), .4f, 1f), .85f);
             }
+            if (IsPov(slot)) RecordAirPov(kind, slot, pos, rot, s, alt);   // bodycam (UnitRenderer.BodyCam.cs)
             var heliColor = AtlasAir(kind) ? body : new float4(body.xyz * 1.35f + .07f, 0);   // atlas airframes: the team marking colour as is
             // beyond the detail distance: the merged LOD with the detailed model's transform (UnitRenderer.MergedLods.cs);
             // its helicopter LODs have no rotors, so the detailed main rotor turns over it

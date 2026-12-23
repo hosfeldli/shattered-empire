@@ -217,7 +217,7 @@ namespace SE.Runtime.Military
                 int tile = u.Tile;
                 bool onMap = tile >= 0 && tile < grid.N;
                 bool air = IsAir(kind);
-                if (cull && !air)
+                if (cull && !air && u.Id != PovUnit)   // bodycam: never its own unit
                 {
                     var wp = new Vector3(x, onMap ? view.Height[tile] : 0f, -z);
                     bool inView = true;
