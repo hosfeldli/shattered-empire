@@ -70,7 +70,7 @@ There is no regression. The frame rate in the before run (22–27) was lower tha
 
 ## Tests
 
-- `npm test`: see the end of this file.
+- `npm test`: 840 of 841 passed, 1 skipped, 0 failed.
 - The Windows player build compiled with 0 CS errors.
 
 ## Release notes
