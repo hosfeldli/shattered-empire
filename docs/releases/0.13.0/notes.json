@@ -93,8 +93,10 @@
     {
      "type": "bullets",
      "items": [
-      "The ruined \"mini skyscrapers\" at metro sites are gone. Wide three- and four-storey concrete blocks with a collapsed corner, hanging floor slabs and rubble spill now stand in their place.",
-      "Ruins are cleaner to read from the RTS camera. Fussy shutters, window frames and floorboards are gone, rubble is faceted stone rather than cubes, and soot and scorch mark where the fire was.",
+      "The ruined \"mini skyscrapers\" at metro sites are gone. In their place stand wide three- and four-storey blocks, open to the sky, with sagging floors, leaning walls and a collapsed corner spilling rubble into the street.",
+      "Ruined towns look freshly fought over. Many houses still stand with a shell hole in the roof; others are torn open or down to a wall and a chimney. Breaks are jagged masonry, colours are muted, and heavy rubble piles bury the walls and pour into the street.",
+      "Ruined towns are calmer to read. Fences, yard clutter, loose tiles and most street lamps are gone, and roads wear continuously along their curves, with cracks, potholes and kerb dust, instead of in blocky patches and dashes.",
+      "The old square at the heart of a ruined town is no longer a bright, empty paved disc. Its darker, weathered flagstones are broken by earth and weeds, with rubble drifts, shell craters, a dry fountain or toppled column and a burnt-out car.",
       "A facility destroyed on your base now leaves a scorched ruin on its plot instead of vanishing. Heavy-damage rubble heaps on buildings use the same broken-stone rubble.",
       "Each city ruin has its own perk while you hold it with a headquarters: towns +40 materials a minute, faster vehicles at industrial cities, faster infantry from the metropolis, free squads at military bases, +20 army limit at ports, faster upgrades from labs.",
       "A ruin's card shows its type and perk before you capture it, the capture notice names the perk, and a notice confirms it when the headquarters is up. The AI now weighs these perks when it chooses where to expand.",
@@ -165,7 +167,8 @@
      "items": [
       "Turret choices now show each path's role and what it counters, with its health, damage and range. Upgrades show the current level against the next, and field defenses show what their next level adds.",
       "Hovering a perimeter position says what it can become; the turret you click comes first in the perimeter menu.",
-      "Floods now look like muddy floodwater that fits the flooded crossing, with soaked, darker banks, and no longer spills onto dry ground. Supply drops send up a thin orange signal-smoke column that drifts with the wind."
+      "Floods now look like muddy floodwater that fits the flooded crossing, with soaked, darker banks, and no longer spills onto dry ground. Supply drops send up a thin orange signal-smoke column that drifts with the wind.",
+      "Upgrading a city's perimeter now raises its wall too. Level 1 is sandbags and rubble barricades, level 2 a brick town wall with gate piers where the roads pass through, and level 3 a concrete wall whose corner bastions rise into watchtowers."
      ]
     },
     {
@@ -232,6 +235,28 @@
       "Burning Mire stays a fierce orange-red with dark bodies in the flames, instead of washing out to a pale glow when many burn together.",
       "Scorched Mire shows scattered glowing cracks instead of orange contour lines.",
       "Hits on the Mire are a tight hot splash of spatter where each round lands, instead of a broad soft glow."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "World and art",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Structures and bridges wear their team colour as weathered field paint instead of a bright plastic tint, and their team glow is much quieter.",
+      "Timber bridges are now wood and steel bridges painted metal, instead of looking like stone.",
+      "Hovering or selecting a round field structure now shows a thin ring in its owner's colour, like units have, instead of a thick glowing white disc under it.",
+      "Boulders no longer sit in town squares, city plazas, research sites, base pads or point sites.",
+      "Barbed wire has been removed from the game: it is no longer in the build menu or the AI's build lists. Wire in an older save is cleared and its cost refunded when the save loads.",
+      "Sandbags are real filled bags now: slumped, pillow-ended and tied, laid in a running bond that bends round curved walls, muddy at the foot. Blasts knock whole bags out. Barricades, gun pits, bunkers, forts, the headquarters and trenches all use them.",
+      "Country roads lie on hills properly: no more pale verge wedges poking through the asphalt, no more tented junctions on a crest, and far less road hanging over or sinking into a slope. Long roads also meander gently again instead of zig-zagging at every hex.",
+      "The seam on open sea is gone: the edge of the map no longer shows a dark hexagon outline with slivers of white sky where the map's water meets the ocean beyond it, at any zoom or time of day.",
+      "Factories are sized to what they build: the airfield has one hangar big enough for its fighter, the heavy weapons crane no longer towers over a plain box hall (now with windows, a cornice and a lean-to), and the motor works office is three storeys.",
+      "The supply depot's truck doors are truck-sized, and its loading chute now comes down to the truck under it.",
+      "Domes on research ruins, observatories, radar and earth-covered magazines are smooth instead of a faceted grey gem."
      ]
     }
    ]

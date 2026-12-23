@@ -150,7 +150,6 @@ namespace SE.Runtime.UI
                     {
                         case Commander.Mode.Road: icon = "road"; title = "Build a road · your land or neutral ground"; cost = "15 Materials / link"; break;
                         case Commander.Mode.Trench:
-                            if (commander.WireStroke) { icon = "wire"; title = "Draw barbed wire · your land or neutral ground"; cost = $"{Commander.WirePostPrice} Materials / post"; break; }   // R22
                             icon = "trench"; title = "Draw a trench · your land or neutral ground"; cost = "35 Materials / segment"; break;
                         case Commander.Mode.Rally: icon = "rally"; title = commander.RallyAttackMoveArmed ? "Set an attack-move rally point" : "Set rally point"; break;
                         case Commander.Mode.Place: icon = Icons.BuildingKind(commander.Option); title = NameOf("BUILDINGS", commander.Option); cost = CmdCostText(Defs?["BUILDINGS"]?[commander.Option]?["cost"]); break;
@@ -241,7 +240,7 @@ namespace SE.Runtime.UI
                 if (!invalid && skipped > 0)
                 {
                     bool road = commander.Current == Commander.Mode.Road;
-                    reason = $"!  {skipped} {(road ? (skipped == 1 ? "segment" : "segments") : commander.WireStroke ? (skipped == 1 ? "post" : "posts") : (skipped == 1 ? "hex" : "hexes"))} skipped (red) · the rest will be built";
+                    reason = $"!  {skipped} {(road ? (skipped == 1 ? "segment" : "segments") : (skipped == 1 ? "hex" : "hexes"))} skipped (red) · the rest will be built";
                     invalid = strokePartial = true;
                 }
             }

@@ -39,7 +39,7 @@ export const REWARDS = {
   // by era (civ.age 0-2): what a reinforcement brings, in order, until its value is met (at least `min`, at most `max`)
   squad: { min: 2, max: 8, list: [['rifle_squad', 'rifle_squad', 'mortar_team'], ['rifle_squad', 'mortar_team', 'rifle_squad', 'anti_armor'], ['special_forces', 'rifle_squad', 'mortar_team', 'special_forces']] },
   armour: { min: 1, max: 5, list: [['technical', 'technical', 'scout_buggy'], ['mech_infantry', 'tank', 'sp_artillery'], ['tank', 'autonomous_tank', 'sp_artillery']] },
-  works: [['bunker', 'wire', 'wire', 'barricade', 'barricade'], ['turret', 'bunker', 'wire', 'wire', 'barricade'], ['artillery_post', 'turret', 'bunker', 'wire', 'wire']],
+  works: [['bunker', 'barricade', 'barricade'], ['turret', 'bunker', 'barricade'], ['artillery_post', 'turret', 'bunker']],   // artaudit 2026-12-23: barbed wire removed
   barrage: { salvos: 3, perWaves: 10, maxSalvos: 6, shells: 6, gap: 4, radius: 1.5, spread: 2.2, damage: 520, reach: 26, flight: 2.4, mass: 30 },
   cache: { materials: .8, energy: .3 },
 };

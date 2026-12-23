@@ -17,23 +17,33 @@ namespace SE.Runtime.Cities
         /// </summary>
         public struct RoadAuditResult
         {
-            public int Pieces, Samples, Sunk, Floating, OneSided, ClassSteps, DeadEnds, CompoundLanes;
-            public float MaxSink, MaxFloat, MeanAbs;
+            public int Pieces, Samples, Sunk, Floating, OneSided, ClassSteps, DeadEnds, CompoundLanes, Kinks;
+            public float MaxSink, MaxFloat, MeanAbs, MaxKink;
             public float2 SinkAt, FloatAt;
-            public List<float2> HardEndsAt, SinkSpots, FloatSpots;
+            public List<float2> HardEndsAt, SinkSpots, FloatSpots, KinkSpots;
         }
 
         /// <summary>Sunk: the ground over the road surface by more than this (the overlay's pull no longer hides it at low angles).</summary>
         public const float AuditSink = .012f;
         /// <summary>Floating: the road over the ground by more than this (a visible step at the band's edge).</summary>
         public const float AuditFloat = .03f;
+        /// <summary>Kink (artaudit 2026-12-23): the centre line turning by more than this many degrees at one point (a hex edge or a
+        /// through-hex's middle), where the half-streets on either side should share one tangent.</summary>
+        public const float AuditKink = 8f;
 
         public bool CountryRoadHex(int t)
             => t >= 0 && world.Known[t] != 0 && world.Road[t] != 0 && !world.IsUrban(t) && !RoadCurve.Built(t) && !RoadCurve.SkipHex(t) && !RoadCurve.IsWet(world, t);
 
         public RoadAuditResult AuditCountryRoads(float2 near, float reach)
         {
-            var r = new RoadAuditResult { HardEndsAt = new List<float2>(), SinkSpots = new List<float2>(), FloatSpots = new List<float2>() };
+            var r = new RoadAuditResult { HardEndsAt = new List<float2>(), SinkSpots = new List<float2>(), FloatSpots = new List<float2>(), KinkSpots = new List<float2>() };
+            var kinkByTile = new Dictionary<int, float>();
+            void Kink(float2 inDir, float2 outDir, float2 at, int tile)
+            {
+                float deg = math.degrees(math.acos(math.clamp(math.dot(math.normalizesafe(inDir), math.normalizesafe(outDir)), -1f, 1f)));
+                if (deg > r.MaxKink) r.MaxKink = deg;
+                if (deg > AuditKink) { r.Kinks++; if (!kinkByTile.TryGetValue(tile, out float k) || deg > k) kinkByTile[tile] = deg; }
+            }
             var g = world.Grid;
             double sumAbs = 0;
             int* e = stackalloc int[6];
@@ -71,6 +81,20 @@ namespace SE.Runtime.Cities
                 if (n == 1) r.DeadEnds++;
                 if (n == 2 && world.RoadClass(t, e[0]) != world.RoadClass(t, e[1])) r.ClassSteps++;
                 var node = RoadCurve.Node(world, t);
+                // the centre line's kinks: through the middle of a two-edge hex, and across each edge into a neighbour that
+                // draws the same kind of half-street (not a built hex: its streets wrap round the block)
+                if (n == 2 && all == 2)
+                    Kink(node - RoadCurve.HalfControl(world, t, e[0], node), RoadCurve.HalfControl(world, t, e[1], node) - node, node, t);
+                for (int i = 0; i < n; i++)
+                {
+                    int d = e[i], nb0 = g.Nb[t * 6 + d];
+                    if (world.RoadClass(t, d) == 4 || nb0 < 0 || nb0 < t && CountryRoadHex(nb0) || RoadCurve.Built(nb0) || RoadCurve.SkipHex(nb0) || RoadCurve.IsWet(world, nb0)) continue;
+                    int back = (d + 3) % 6;
+                    if (world.RoadClass(nb0, back) == 0 || RedundantEntrance(nb0, back)) continue;
+                    var nodeB = RoadCurve.Node(world, nb0);
+                    var m = RoadCurve.Mid(world, t, d);
+                    Kink(m - RoadCurve.HalfControl(world, t, d, node), RoadCurve.HalfControl(world, nb0, back, nodeB) - RoadCurve.Mid(world, nb0, back), m, t);
+                }
                 for (int i = 0; i < n; i++)
                 {
                     int d = e[i], cls = world.RoadClass(t, d), nb = g.Nb[t * 6 + d];
@@ -89,8 +113,14 @@ namespace SE.Runtime.Cities
                         var b = RoadCurve.Bezier(m, ctl, node, (step + 1) / (float)samples, out var tb);
                         ta = math.normalizesafe(ta, node - m); tb = math.normalizesafe(tb, node - m);
                         var sa = new float2(-ta.y, ta.x); var sb = new float2(-tb.y, tb.x);
-                        float2 qa = a + sa * half, qb = a - sa * half, qc = b - sb * half, qd = b + sb * half;
-                        Sample(qa, qb, qc, qd, Y(qa), Y(qb), Y(qc), Y(qd), t);
+                        // (in the strips the street mesh draws it in: CityRenderer.Streets.cs RoadStrip, Across)
+                        int across = PerfFlags.OffRoadFix ? 1 : Across(half * 2f);
+                        for (int k = 0; k < across; k++)
+                        {
+                            float f0 = math.lerp(-half, half, k / (float)across), f1 = math.lerp(-half, half, (k + 1) / (float)across);
+                            float2 qa = a + sa * f1, qb = a + sa * f0, qc = b + sb * f0, qd = b + sb * f1;
+                            Sample(qa, qb, qc, qd, Y(qa), Y(qb), Y(qc), Y(qd), t);
+                        }
                     }
                 }
             }
@@ -115,6 +145,7 @@ namespace SE.Runtime.Cities
             // the worst hexes of each kind (for the close-up shots)
             foreach (var kv in Worst(sinkByTile, 3)) r.SinkSpots.Add(RoadCurve.Centre(world, kv));
             foreach (var kv in Worst(floatByTile, 3)) r.FloatSpots.Add(RoadCurve.Centre(world, kv));
+            foreach (var kv in Worst(kinkByTile, 3)) r.KinkSpots.Add(RoadCurve.Centre(world, kv));
             return r;
         }
 

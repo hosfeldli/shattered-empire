@@ -93,7 +93,11 @@ Shader "SE/GroundOverlay"
                 o.positionWS = p;
                 o.normalWS = normalize(v.normalOS);
                 SEInstance inst = _Instances[id];
-                o.color = half4(inst.color.rgb * v.vcolor.rgb, inst.color.a * v.vcolor.a);
+                // artaudit 2026-12-23: a country road band split across its width (CityRenderer.RoadStrip) carries its strip in the
+                // vertex alpha (16 j + n: strip j of n, counted from the uv-0 edge), so uv.x still runs 0..1 across the whole band
+                uint strip = (uint)round(v.vcolor.a * 255.0);
+                bool split = strip < 255u && (strip & 15u) > 1u;
+                o.color = half4(inst.color.rgb * v.vcolor.rgb, inst.color.a * (split ? 1.0 : v.vcolor.a));
                 // Pull along the ray to the eye: for an orthographic camera that is the camera's back vector,
                 // for a perspective one the direction to the eye; either way the pixel stays where it is.
                 // (the telephoto match camera: the same pull as the orthographic one at that zoom, from its eye offset)
@@ -103,6 +107,7 @@ Shader "SE/GroundOverlay"
                 o.materialPos = v.positionOS;
                 o.surface = (uint)v.surface.x;
                 o.uv = v.uv;
+                if (split) o.uv.x = ((float)(strip >> 4) + v.uv.x) / (float)(strip & 15u);
                 return o;
             }
 

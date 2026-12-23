@@ -29,6 +29,14 @@ namespace SE.Runtime.Cities
             {
                 if (s.Tile < 0 || s.Tile >= world.Grid.N) continue;
                 objectiveTiles.Add(s.Tile);
+                // artaudit 2026-12-23: a new site clears the boulders within its reach (IsRockBlocked), which may run into the
+                // neighbouring chunks, so those recompose too
+                if (!objectiveByTile.ContainsKey(s.Tile))
+                    for (int ox = -1; ox <= 1; ox++) for (int oz = -1; oz <= 1; oz++)
+                    {
+                        int near = world.Grid.TileAt(s.X + ox * 4.3f, s.Z + oz * 4.3f);
+                        if (near >= 0 && near < world.Grid.N) dirty.Add(world.ChunkOf(near));
+                    }
                 if (!objectiveByTile.TryGetValue(s.Tile, out var old) || old.Owner != s.Owner || old.Tier != s.Tier || old.DevelopedAt != s.DevelopedAt ||
                     old.Headquarters != s.Headquarters || old.Operational != s.Operational || old.Memory != s.Memory || old.Slots?.Length != s.Slots?.Length
                     || old.Capacity != s.Capacity || old.DefenseLevel != s.DefenseLevel)
@@ -108,6 +116,7 @@ namespace SE.Runtime.Cities
             var gray = new float3(.42f, .45f, .43f);
             // Keep a clear forecourt inside the capture boundary. The surviving shells frame it.
             Module(c, Part.Shell, 0, -.50f, new float3(.65f, .34f, .43f), new float3(.93f));
+            RuinGround(c, 0, -.46f, .5f);   // ruins pass 2: dust and scorch round the ruins, past the plots
             Module(c, Part.Concrete, 0, -.27f, new float3(.29f, .031f, .11f), stone * .85f);
             for (int k = 0; k < 3; k++)
             {
@@ -124,11 +133,14 @@ namespace SE.Runtime.Cities
                     Module(c, Part.Broken, -.62f, -.30f, new float3(.52f, .44f, .50f), new float3(.91f));
                     Module(c, Part.Broken, .60f, -.36f, new float3(.50f, .36f, .46f), new float3(.86f), 3.1416f);
                     Module(c, Part.Collapse, .60f, .27f, new float3(.39f, .30f, .39f), new float3(.89f), .08f);
+                    RuinGround(c, -.62f, -.22f, .55f); RuinGround(c, .60f, -.2f, .52f);
+                    RuinWreck(c, -.1f, .02f, 0, 1f); RuinWreck(c, .2f, -.62f, 1, .5f);
                     break;
                 case "industrial":
                     Module(c, Part.Silo, .60f, -.35f, new float3(.26f, .38f, .26f), gray);
                     Module(c, Part.Chimney, .66f, -.52f, new float3(.07f, .73f, .07f), stone * .75f);
                     Module(c, Part.Shell, -.58f, -.17f, new float3(.36f, .29f, .47f), new float3(.91f, .88f, .84f));
+                    RuinGround(c, -.58f, -.12f, .42f);
                     break;
                 case "coastal":
                     Module(c, Part.Crane, .61f, -.30f, new float3(.51f, .43f, .51f), gray, .75f);
@@ -139,10 +151,13 @@ namespace SE.Runtime.Cities
                     // ruins overhaul 2026-12-22: a burnt-out drill hall (the kit's ruined hall) where a featureless grey block stood
                     Module(c, Part.ShellD, -.57f, -.29f, new float3(.44f, .22f, .36f), new float3(.84f, .85f, .82f), .17f);
                     Module(c, Part.Shell, .55f, -.32f, new float3(.29f, .21f, .34f), new float3(.87f));
+                    RuinGround(c, -.57f, -.25f, .45f); RuinGround(c, .55f, -.28f, .38f);
+                    RuinWreck(c, .05f, -.2f, 2, .6f);
                     break;
                 case "research":
                     Module(c, Part.Shell, -.58f, -.28f, new float3(.36f, .29f, .28f), new float3(.93f));
                     Module(c, Part.Dome, .56f, -.35f, new float3(.24f, .14f, .24f), gray, .1f, .10f);
+                    RuinGround(c, -.58f, -.24f, .4f);
                     break;
                 case "farm":
                     // Ticket 4 (map-builder farm ruins): a grain silo, a broken barn and a fenced yard
@@ -155,6 +170,8 @@ namespace SE.Runtime.Cities
                 default:
                     Module(c, Part.Shell, -.48f, -.18f, new float3(.27f, .21f, .28f), new float3(.89f));
                     Module(c, Part.Shell, .48f, -.24f, new float3(.27f, .20f, .28f), new float3(.94f));
+                    RuinGround(c, -.48f, -.14f, .4f); RuinGround(c, .48f, -.2f, .4f);
+                    RuinWreck(c, 0, -.1f, 3, .5f);
                     break;
             }
             Module(c, Part.Car, .46f, .34f, new float3(.14f), gray * .72f, 2.1f);

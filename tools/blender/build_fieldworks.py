@@ -44,7 +44,7 @@ PAL.update({
     'crate': ((.40, .42, .30), ARMOR), 'brass': ((.62, .50, .28), ARMOR),
 })
 # atlas rule: the Base layer's tiles, keyed by palette (slit / gun / brass stay flat)
-ATLAS_KEYS = {'sandbag': (6, .14), 'sandbag2': (6, .14), 'sandbag3': (6, .14), 'timber': (7, .30), 'timber2': (7, .30),
+ATLAS_KEYS = {'sandbag': (6, .14), 'sandbag2': (6, .14), 'sandbag3': (6, .14), 'sandbag_mud': (6, .14), 'timber': (7, .30), 'timber2': (7, .30),
               'timber3': (7, .30), 'earth': (10, .40), 'earth2': (10, .40), 'mud': (10, .40), 'roofm': (3, .26),
               'rust': (9, .30), 'canvas': (6, .20), 'crate': (5, .30)}
 def fw_rule(key, surf, n):
@@ -60,14 +60,10 @@ def save(a, ao=.12):
     return a
 
 
-def bag(a, x, y, z, ang, key='sandbag', L=.30, W=.20, H=.095, tilt=0.):
-    """A pillow sandbag lying along heading ang (0 = +Y): tapered, chamfered top; tilt lifts one end."""
-    s, c = math.sin(ang), math.cos(ang)
-    pts = [(x + u * c + v * s, y - u * s + v * c) for (u, v) in ((-W / 2, -L / 2), (W / 2, -L / 2), (W / 2, L / 2), (-W / 2, L / 2))]
-    a.prism(pts, 'z', z, z + H, key, bevel=.024, inset=(.80, .88))
-    if tilt:
-        # nudge the far end up (hand-laid, uneven)
-        pass
+def bag(a, x, y, z, ang, key='sandbag', L=.30, W=.20, H=.095, tilt=0., bend=0.):
+    """A filled sandbag lying along heading ang (0 = +Y): se_meshkit Asset.sandbag (slumped, pillow ends, a tied neck);
+    artaudit 2026-12-23, was a chamfered tapered prism. The bottom course is muddied."""
+    a.sandbag((x, y, z), ang, L, W, H, key, bend=bend, mud=.38 if z < .02 else 0., seed=int(abs(x * 977 + y * 331 + z * 113)) & 4095)
 
 
 def bag_course(a, y0, y1, rows, z0, x=0., seed=1, L=.30, W=.22, H=.088, skip=()):

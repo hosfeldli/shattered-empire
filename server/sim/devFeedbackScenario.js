@@ -7,9 +7,9 @@
 // rule. The reply's `fb` map gives the client (GameBootstrap.FeedbackShots.cs) the ids and points to frame.
 import { isWater, N, T } from './constants.js';
 import { NB } from './hex.js';
-import { ACTION_UNITS } from './actionDefinitions.js';
+import { ACTION_BUILDINGS, ACTION_UNITS } from './actionDefinitions.js';
 import { centerOf, distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
-import { addFacility, fortifyBase, openSlots, sandbagTurret, setLevel } from './actionBases.js';
+import { addFacility, fortifyBase, openSlots, sandbagTurret, setLevel, siteRefusal } from './actionBases.js';
 import { fuelOf, igniteTile } from './wildfire.js';
 import { KIT } from './baseMenuDefs.js';
 import { lineMods, setMods } from './actionUnitUpgrades.js';
@@ -19,6 +19,7 @@ import { constructDefense } from './actionBases.js';
 import { movesForce, movesState } from './mireMoves.js';
 import { offerRewards } from './hordeRewards.js';
 import { forceMapEvent, MEV_KIND } from './mapEvents.js';   // mapevents lane: 'fbmev' staging
+import { connect } from './actionMap.js';   // artaudit: 'fbroads' staging
 
 export function stageFeedback(game) {
   const me = game.civs[0], foe = game.civs[1];
@@ -642,6 +643,8 @@ export function stageRuins(game) {
   me.res = { materials: Math.max(me.res?.materials || 0, 6000), energy: Math.max(me.res?.energy || 0, 2500) };
   const home = game.sites.find((s) => s.owner === me.id && s.hq) || game.sites.find((s) => s.slots);
   if (!home) return { error: 'No base to stage on.' };
+  // ruins pass 3: the home base shows its upgraded perimeter wall (brick town wall with gate piers at level 2)
+  if (home.slots) home.defenseLevel = Math.max(home.defenseLevel || 1, 2);
   const land = (s) => !isWater(game.world.terr[s.tile]);
   const neutral = game.sites.filter((s) => s.slots && s.owner < 0 && !s.hq && land(s)).sort((p, q) => distance(p, home) - distance(q, home) || p.id - q.id);
   const picked = [], kinds = new Set();
@@ -740,6 +743,139 @@ export function stageRidge(game) {
       fb: { home: { id: home.id, x: home.x, z: home.z }, field: { x: r.x, z: r.z }, ridge: { x: r.x, z: r.z }, dir, from, to, ridgeAir: air.map((u) => u.id) },
     } },
   };
+}
+
+// ------------------------------------------------------------------ 'fbart' (artaudit lane, 2026-12-23)
+// The art audit's line-up (user: "they don't match the rest of the game"; plan visual area 7, one art direction). A quiet
+// sandbox. Your home base at tier 3 with every ring facility (the Advanced Lab on a second base of yours, since a ring holds
+// seven), a line of every field structure (barricade to outpost) on open ground beside it, every infantry type in a row
+// with a tank at the end for scale, the aircraft over the base on guard, and the nearest neutral settlements and point
+// sites (energy, supply, radar, defense, repair). Everything is ordinary gameplay data; nothing changes a rule. The
+// client (GameBootstrap.FeedbackShots.cs, group 'art') frames each, plus a road bridge it finds itself.
+export const FB_ART_FACILITIES = ['depot', 'power_plant', 'barracks', 'motor_works', 'heavy_weapons', 'airfield', 'missile_silo'];
+export const FB_ART_FIELD = ['barricade', 'guard_post', 'bunker', 'turret', 'aa_battery', 'sensor_post', 'repair_point', 'artillery_post', 'fort'];
+export const FB_ART_INFANTRY = ['rifle_squad', 'militia', 'engineer', 'anti_armor', 'mortar_team', 'special_forces', 'exo_infantry'];
+export function stageArt(game) {
+  const me = game.civs[0];
+  game.units.clear(); game.movers.clear(); game.projectiles.clear();
+  me.age = Math.max(me.age, 3);
+  me.res = { materials: Math.max(me.res?.materials || 0, 9000), energy: Math.max(me.res?.energy || 0, 4000) };
+  const home = game.sites.find((s) => s.owner === me.id && s.hq) || game.sites.find((s) => s.slots);
+  if (!home) return { error: 'No base to stage on.' };
+  home.tier = Math.max(home.tier || 1, 3);
+  const w = game.world;
+  const land = (s) => !isWater(w.terr[s.tile]);
+  const facilities = [];
+  const fac = (site, type) => {
+    const have = [...game.buildings.values()].find((b) => b.site === site.id && b.type === type);
+    if (have) { facilities.push({ id: have.id, type, x: have.x, z: have.z }); return; }
+    const tile = openSlots(game, site)[0];
+    if (tile === undefined) return;
+    const b = addFacility(game, me, site, type, tile, { instant: true });
+    if (b?.id) facilities.push({ id: b.id, type, x: b.x, z: b.z });
+  };
+  for (const type of FB_ART_FACILITIES) fac(home, type);
+  // a second base of yours (the nearest neutral ring site) for the Advanced Lab
+  const neutral = game.sites.filter((s) => s.slots && s.owner < 0 && !s.hq && land(s)).sort((p, q) => distance(p, home) - distance(q, home) || p.id - q.id);
+  const second = neutral[0];
+  if (second) {
+    second.owner = me.id; second.tier = Math.max(second.tier || 1, 2);
+    if (!second.hq) addFacility(game, me, second, 'town', second.tile, { instant: true });
+    fac(second, 'advanced_lab');
+  }
+  // open ground beside the base: the field structures in a line, the infantry in a row behind them
+  const dry = (p) => { const t = tileAt(p.x, p.z); return t >= 0 && !isWater(w.terr[t]) && !w.river[t] && !w.lake?.[t] && w.terr[t] !== T.FOREST && w.terr[t] < T.MOUNTAIN; };
+  const elevAt = (x, z) => w.elev[tileAt(wrapX(x), z)] ?? 0;
+  const gap = .95, nF = FB_ART_FIELD.length;
+  const lineAt = (c, d, n, back = 0) => { const pts = []; for (let i = 0; i < n; i++) { const o = (i - (n - 1) / 2) * gap; pts.push({ x: wrapX(c.x - d.z * o + d.x * back), z: c.z + d.x * o + d.z * back }); } return pts; };
+  let best = null, bestScore = Infinity;
+  for (let a = 0; a < 24; a++) for (const r of [4.5, 5.5, 6.5, 8, 9.5, 11]) {
+    const ang = a / 24 * Math.PI * 2, d = { x: Math.cos(ang), z: Math.sin(ang) };
+    const c = { x: wrapX(home.x + d.x * r), z: home.z + d.z * r };
+    const pts = [...lineAt(c, d, nF), ...lineAt(c, d, FB_ART_INFANTRY.length + 1, -1.4)];
+    if (!pts.every((p) => dry(p) && w.owner[tileAt(p.x, p.z)] === me.id)) continue;
+    const e = pts.map((p) => elevAt(p.x, p.z)), score = Math.max(...e) - Math.min(...e) + r * .004;
+    if (score < bestScore) { bestScore = score; best = { c, d }; }
+  }
+  if (!best) { const d = { x: 1, z: 0 }; best = { c: { x: wrapX(home.x + 6), z: home.z }, d }; }
+  const yaw = Math.atan2(best.d.x, best.d.z);
+  const field = [];
+  lineAt(best.c, best.d, nF).forEach((p, i) => {
+    const type = FB_ART_FIELD[i], def = ACTION_BUILDINGS[type];
+    // the line's place, else the nearest clear spot round it
+    for (const r of [0, .25, .5, .8]) for (let k = 0; k < (r ? 8 : 1); k++) {
+      const q = { x: wrapX(p.x + Math.sin(k * Math.PI / 4) * r), z: p.z + Math.cos(k * Math.PI / 4) * r };
+      if (siteRefusal(game, me, def, type, q, yaw, [])) continue;
+      const b = addFacility(game, me, null, type, tileAt(q.x, q.z), { instant: true, point: { x: q.x, z: q.z, yaw } });
+      if (b?.id) { field.push({ id: b.id, type, x: b.x, z: b.z }); return; }
+    }
+  });
+  const inf = [], infTypes = [], air = [], airTypes = [];
+  const put = (type, p, out, kinds) => { for (const r of [.05, .3, .6, 1]) { const u = game.spawn(me, type, p, r); if (u) { out.push(u); kinds.push(type); return u; } } return null; };
+  lineAt(best.c, best.d, FB_ART_INFANTRY.length + 1, -1.4).forEach((p, i) => put(i < FB_ART_INFANTRY.length ? FB_ART_INFANTRY[i] : 'tank', p, inf, infTypes));
+  FB_AIRCRAFT.forEach((type, i) => put(type, { x: wrapX(home.x - best.d.x * 2.5 + (i - 2.5) * .9), z: home.z - best.d.z * 2.5 }, air, airTypes));
+  for (const u of [...inf, ...air]) { u.mode = 'guard'; u.stance = 'holdFire'; u.yaw = yaw + Math.PI; if ('turretYaw' in u) u.turretYaw = u.yaw; }
+  // the nearest neutral settlements (one of each kind) and point sites (one of each kind)
+  const at = (s) => ({ id: s.id, kind: s.kind, x: s.x, z: s.z });
+  const seen = new Set(), cities = [];
+  for (const s of neutral.slice(1)) { if (cities.length >= 4) break; if (!seen.has(s.kind)) { seen.add(s.kind); cities.push(at(s)); } }
+  const pseen = new Set(), points = [];
+  for (const s of game.sites.filter((s) => !s.slots && land(s)).sort((p, q) => distance(p, home) - distance(q, home) || p.id - q.id))
+    if (!pseen.has(s.kind)) { pseen.add(s.kind); points.push(at(s)); }
+  game.refreshVisibility();
+  return {
+    reply: { t: 'ack', scenario: {
+      name: 'fbart', arena: home.tile, A: inf.map((u) => u.id), B: [],
+      fb: { home: { id: home.id, x: home.x, z: home.z }, field: best.c, row: { x: best.d.x, z: best.d.z }, yaw,
+        second: second ? at(second) : null, facilities, fieldworks: field, inf: inf.map((u) => u.id), infTypes,
+        air: air.map((u) => u.id), airTypes, cities, points },
+    } },
+  };
+}
+
+// ------------------------------------------------------------------ 'fbroads' (artaudit, 2026-12-23)
+// A country road network for the road and bridge captures (a fresh sandbox has almost no roads outside the base
+// compounds: claim roads come later in a match). Paved roads from your headquarters to the three nearest neutral
+// cities (the road planner's own routes, bridges where they cross a river), a dirt lane to the nearest point site, and
+// a paved road over the nearest river crossing 4-30 units from home when none of those crossed one. A tank and a rifle
+// squad of yours stand by the headquarters for scale. The client frames it (GameBootstrap.FeedbackShots.cs, group 'roads').
+export function stageCountryRoads(game) {
+  const me = game.civs[0];
+  game.units.clear(); game.movers.clear(); game.projectiles.clear();
+  const home = game.sites.find((s) => s.owner === me.id && s.hq) || game.sites.find((s) => s.slots);
+  if (!home) return { error: 'No base to stage on.' };
+  const w = game.world, routes = [];
+  const lay = (to, kind) => { const r = connect(game, home.tile, to, kind); if (r.length > 1) routes.push({ to, kind, len: r.length, wet: r.some((t) => w.river[t]) }); };
+  const cities = game.sites.filter((s) => s.slots && s !== home && !isWater(w.terr[s.tile])).sort((p, q) => distance(p, home) - distance(q, home) || p.id - q.id);
+  for (const s of cities.slice(0, 3)) lay(s.tile, 2);
+  const point = game.sites.filter((s) => !s.slots && !isWater(w.terr[s.tile])).sort((p, q) => distance(p, home) - distance(q, home) || p.id - q.id)[0];
+  if (point) lay(point.tile, 1);
+  if (!routes.some((r) => r.wet)) {
+    // the nearest river hex with dry banks: a road from home to the far bank
+    let far = -1, best = Infinity;
+    for (let t = 0; t < N; t++) {
+      if (!w.river[t] || w.lake?.[t] || isWater(w.terr[t])) continue;
+      const d = distance(centerOf(t), home);
+      if (d < 4 || d > 30 || d >= best) continue;
+      const c = centerOf(t), hx = dxBetween(c.x, home.x), hz = home.z - c.z, hl = Math.hypot(hx, hz) || 1;
+      let o = -1, od = -Infinity;
+      for (let k = 0; k < 6; k++) {
+        const n = NB[t * 6 + k]; if (n < 0 || w.river[n] || isWater(w.terr[n]) || w.terr[n] >= T.MOUNTAIN) continue;
+        const p = centerOf(n), away = -(dxBetween(c.x, p.x) * hx + (p.z - c.z) * hz) / hl;
+        if (away > od) { od = away; o = n; }
+      }
+      if (o >= 0 && od > .5) { best = d; far = o; }
+    }
+    if (far >= 0) lay(far, 2);
+  }
+  const units = [];
+  for (const [type, k] of [['tank', 0], ['rifle_squad', 1]]) {
+    const p = { x: wrapX(home.x + 3.2 + k * .6), z: home.z + .4 };
+    const u = game.spawn(me, type, p, .05) || game.spawn(me, type, p, .4) || game.spawn(me, type, p, 1);
+    if (u) { u.mode = 'guard'; u.stance = 'holdFire'; units.push(u); }
+  }
+  game.refreshVisibility();
+  return { reply: { t: 'ack', scenario: { name: 'fbroads', arena: home.tile, A: units.map((u) => u.id), B: [], fb: { home: { id: home.id, x: home.x, z: home.z }, routes } } } };
 }
 
 // ------------------------------------------------------------------ 'fbmev' / 'fbmevoff' (mapevents lane, 2026-12-22)

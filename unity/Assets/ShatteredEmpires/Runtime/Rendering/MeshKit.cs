@@ -440,7 +440,9 @@ namespace SE.Runtime.Rendering
                 .Box(new Vector3(-0.12f, 0.39f, -0.2f), new Vector3(0.03f, 0.22f, 0.03f), Dark)
                 .Box(new Vector3(-0.12f, 0.61f, -0.2f), new Vector3(0.09f, 0.04f, 0.05f), new Color(0.3f, 0.9f, 1f))
                 .Build("autotank_turret");
-            Dome = new MeshBuilder().Blob(Vector3.zero, new Vector3(0.5f, 0.5f, 0.5f), White).Build("dome");
+            // artaudit 2026-12-23: a smooth ellipsoid (it was Blob, a once-subdivided octahedron of 32 flat triangles that read as a
+            // faceted grey icosahedron on research ruins, observatories, radar and magazine mounds); same unit sphere at the origin
+            Dome = new MeshBuilder().Ellipsoid(Vector3.zero, new Vector3(0.5f, 0.5f, 0.5f), White, 8, 18).Build("dome");
             // a gutted tower: walls with jagged, uneven tops and no floors
             var broken = new MeshBuilder();
             for (int k = 0; k < 4; k++)

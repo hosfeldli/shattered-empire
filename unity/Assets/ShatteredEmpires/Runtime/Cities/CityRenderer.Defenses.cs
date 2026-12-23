@@ -48,8 +48,6 @@ namespace SE.Runtime.Cities
             ["sensor_post"] = new DefenseKind { Body = Part.DefSensor, Layout = "sensor_post", Ring = .27f },
             ["artillery_post"] = new DefenseKind { Body = Part.DefArtilleryBase, Layout = "artillery_post", Head = "Def_artillery_head", Kind = TurretKind.Artillery, Ring = .47f },
             ["repair_point"] = new DefenseKind { Body = Part.DefRepair, Layout = "repair_point" },
-            // blight-client 2026-12-14: barbed wire (server ACTION_BUILDINGS.wire, passable): staged Bld_wire_s0..s3 (tools/blender/build_wire.py), no layout walls
-            ["wire"] = new DefenseKind { Body = Part.DefBarricade, Layout = "wire", StagedOnly = true },
         };
 
         sealed class TurretMount
@@ -159,7 +157,7 @@ namespace SE.Runtime.Cities
             float prog = Mathf.Clamp01(b.Progress / 100f);
             float ground = DefenseDatum(cx, cz, kind.Ring > 0 ? kind.Ring * .55f : .2f);
             float memory = b.Memory ? .6f : 1f;
-            // wire: the wire itself (stage s0) going up, not a raw concrete body
+            // a staged-only kind: its stage s0 going up, not a raw concrete body
             if (kind.StagedOnly && HasStaged(b.Type)) PutStaged(b.Type, 0, new float3(cx, ground, cz), yaw, new float3(1, math.max(.2f, prog), 1), new float3(1) * memory);
             else Put(kind.Body, new float3(cx, ground, cz), yaw, new float3(1, math.max(.2f, prog), 1), new float3(.86f, .84f, .80f) * memory);
             // scaffold posts and a timber stack round the work, the team's survey tape on the posts

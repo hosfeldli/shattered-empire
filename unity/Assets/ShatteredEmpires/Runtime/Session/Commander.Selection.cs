@@ -79,7 +79,7 @@ namespace SE.Runtime.Session
                     float r = fp.Radius + .05f, h = w.GroundHeight(b.X, b.Z);
                     h = Mathf.Max(h, w.GroundHeight(b.X + r, b.Z)); h = Mathf.Max(h, w.GroundHeight(b.X - r, b.Z));
                     h = Mathf.Max(h, w.GroundHeight(b.X, b.Z + r)); h = Mathf.Max(h, w.GroundHeight(b.X, b.Z - r));
-                    rings.Add(InstanceData.TRS(MapSpace.W(new float3(b.X, h + .03f, b.Z)), 0, new float3(r * 2f, 1, r * 2f), new float4(color.xyz, .35f)));
+                    thinRings.Add(InstanceData.TRS(MapSpace.W(new float3(b.X, h + RingLift, b.Z)), 0, new float3(r * 2f, 1, r * 2f), OwnerRing(b.Owner, .5f)));
                 }
                 else FootprintBrackets(b.X, b.Z, b.HasYaw ? b.Yaw : 0f, fp.Width, fp.Depth, color);
             }
@@ -180,9 +180,10 @@ namespace SE.Runtime.Session
         /// <summary>The structure under the cursor in select mode (0 when none, over the interface or while dragging).</summary>
         public int HoverBuildingId => hoverBuildingFrame >= Time.frameCount - 1 ? hoverBuildingId : 0;
 
-        static readonly float4 HoverOwnBuilding = new float4(.86f, .96f, .92f, .55f);
-        static readonly float4 HoverHostileBuilding = new float4(1f, .58f, .48f, .55f);
-        static readonly float4 HoverNeutralBuilding = new float4(.95f, .88f, .62f, .5f);
+        /// <summary>A structure ring in its owner's relation colour, worn like a unit's team ring (UnitRenderer.TeamWear); alpha is its emission.</summary>
+        float4 OwnerRing(int owner, float alpha) => new float4(math.saturate(session.CivColor(owner).xyz * 1.08f + .05f), alpha);
+        const float RingLift = .014f;
+
 
         /// <summary>
         /// The hover highlight (called each frame from DrawActionOverlay with the selection rings): a bright ring (or
@@ -197,7 +198,7 @@ namespace SE.Runtime.Session
             if (!(PickBuilding(InputFacade.MousePosition) is BuildingRecord b)) return;
             hoverBuildingId = b.Id;
             var fp = BuildingFootprint(b.Type);
-            var color = b.Owner < 0 ? HoverNeutralBuilding : session.IsHostile(b.Owner) ? HoverHostileBuilding : HoverOwnBuilding;
+            var color = OwnerRing(b.Owner, .45f);
             bool selected = SelectedBuildings.Contains(b.Id);
             var w = session.World;
             if (fp.Round || !b.HasYaw)
@@ -205,8 +206,10 @@ namespace SE.Runtime.Session
                 float r = fp.PickRadius + PickMarginWorld, h = w.GroundHeight(b.X, b.Z);
                 h = Mathf.Max(h, w.GroundHeight(b.X + r, b.Z)); h = Mathf.Max(h, w.GroundHeight(b.X - r, b.Z));
                 h = Mathf.Max(h, w.GroundHeight(b.X, b.Z + r)); h = Mathf.Max(h, w.GroundHeight(b.X, b.Z - r));
-                rings.Add(InstanceData.TRS(MapSpace.W(new float3(b.X, h + .035f, b.Z)), 0, new float3(r * 2f, 1, r * 2f), color));
-                if (!selected) rings.Add(InstanceData.TRS(MapSpace.W(new float3(b.X, h + .033f, b.Z)), 0, new float3(r * 2f + .07f, 1, r * 2f + .07f), new float4(color.xyz, color.w * .45f)));
+                // artaudit 2026-12-23 (feedback: a thick opaque white ring round every hovered structure): one thin band in the
+                // owner's team colour, softly lit, laid just over the ground like a unit's ring; no halo. It was the thick
+                // ring mesh scaled to the footprint in a pale tint at .55 emission, with a second ring outside it.
+                if (!selected) thinRings.Add(InstanceData.TRS(MapSpace.W(new float3(b.X, h + RingLift, b.Z)), 0, new float3(r * 2f, 1, r * 2f), OwnerRing(b.Owner, .38f)));
             }
             else
             {

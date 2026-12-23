@@ -22,6 +22,7 @@ Shader "SE/InstancedLit"
         HLSLINCLUDE
         #include "SECommon.hlsl"
         #include "SESurfaces.hlsl"
+        #include "SEMaterials.hlsl"   // artaudit 2026-12-23: the master-material library
         struct SEInstance
         {
             float4 row0;   // object-to-world 3x4 rows
@@ -336,6 +337,8 @@ Shader "SE/InstancedLit"
                     smoothness = lerp(.025h,.24h,1.0h - material.y);
                     n = SE_Relief(i.positionWS,n,material.x,i.surface == 8u ? .000035h : .00012h);
                 }
+                // artaudit 2026-12-23: wood (surface 15, the master-material library) has procedural grain, no surface map layer
+                else if (i.surface == SE_SURFACE_WOOD) SE_MasterWood(i.materialPos, i.materialNormal, albedo, smoothness);
                 else if (i.surface != 0u)
                 {
                     half4 surface = SE_Surface(i.materialPos, i.materialNormal, i.surface);
@@ -356,6 +359,8 @@ Shader "SE/InstancedLit"
                 }
                 bool vegetation = _Wind > .5;
                 if (vegetation) smoothness = 0;
+                // artaudit 2026-12-23: one lighting response and wear per material class for every world asset (SEMaterials.hlsl)
+                else SE_MasterMaterial(i.surface, i.materialPos, i.positionWS, n, albedo, smoothness);
                 half ember = 0;
                 UNITY_BRANCH if (vegetation && fireV.a > .01h)
                 {

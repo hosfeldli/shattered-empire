@@ -57,7 +57,7 @@ namespace SE.Runtime.Session
         int hoverTile = -1;
 
         // overlay drawn in the world
-        readonly InstanceBatch rings, discs;
+        readonly InstanceBatch rings, discs, thinRings;   // thinRings: structure hover and selection (artaudit 2026-12-23)
 
         public sealed class Order
         {
@@ -75,6 +75,7 @@ namespace SE.Runtime.Session
             session = s; cam = c; units = u;
             rings = new InstanceBatch(MeshKit.Ring, RenderResources.Instanced, 512) { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), Shadows = ShadowCastingMode.Off, Buffering = 3 };
             discs = new InstanceBatch(MeshKit.Disc, RenderResources.Instanced, 512) { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), Shadows = ShadowCastingMode.Off, Buffering = 3 };
+            thinRings = new InstanceBatch(MeshKit.RingThin, RenderResources.Instanced, 64) { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), Shadows = ShadowCastingMode.Off, Buffering = 3 };
             routeLines = new InstanceBatch(MeshKit.Box, RenderResources.Instanced, 256) { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), Shadows = ShadowCastingMode.Off, Buffering = 3 };
         }
 
@@ -710,7 +711,7 @@ namespace SE.Runtime.Session
         /// <summary>Legal sites, the site under the cursor, pending and refused sites, the drawn path.</summary>
         public void DrawOverlay(WrapImages images, float time)
         {
-            rings.Clear(); discs.Clear(); routeLines.Clear();
+            rings.Clear(); discs.Clear(); thinRings.Clear(); routeLines.Clear();
             time = Time.unscaledTime;   // the same clock Update and the replies use
             var w = session.World;
             if (!w.Ready) return;
@@ -805,6 +806,7 @@ namespace SE.Runtime.Session
             DrawDefenseRanges(images, time);   // selected defenses and the minimap range toggle (Commander.DefenseRanges.cs)
             rings.DrawImages(images);
             discs.DrawImages(images);
+            thinRings.DrawImages(images);
         }
 
         public string ModeHint()
@@ -835,6 +837,6 @@ namespace SE.Runtime.Session
             }
         }
 
-        public void Dispose() { ResetOrderCursor(); rings.Dispose(); discs.Dispose(); routeLines.Dispose(); rangeLines?.Dispose(); }
+        public void Dispose() { ResetOrderCursor(); rings.Dispose(); discs.Dispose(); thinRings.Dispose(); routeLines.Dispose(); rangeLines?.Dispose(); }
     }
 }

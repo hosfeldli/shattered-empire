@@ -110,7 +110,7 @@ Kills bodies under the hull as it drives through, at most 8 per second
 Lets armour push into thin packs; thick ones slow it down
 Two additions
 • Flame Squad (Tier I infantry): a short cone that kills bodies over time and leaves burning ground for 6 seconds. Packs steer around fire, so it can hold a gap.
-• Wire obstacle (field defence): cheap, slows packs by half while they cross it, and keeps them in the machine guns' arc.
+• Wire obstacle (field defence): cheap, slowed packs by half while they crossed it. Removed 2026-12-23 (user: "Remove the barbed wire line"); old saves drop and refund it.
 The current design doc notes there is no dedicated anti-swarm weapon yet; these two fill that gap.
 Player side
 Players have no army limit in Blight matches (objective horde): they can build as many units as they can pay for. Outside Blight, the normal limits stay.
@@ -126,7 +126,7 @@ With no limit, money decides army size, so income has to keep pace with the wave
 • At wave 20 (about 3,600 bodies) the bounty adds about 900 materials, close to the wave drop of about 840, so the horde roughly doubles what a wave pays.
 • Hive and Heart payouts stay as they are.
 Defences
-Field defences (bunkers, sandbags, turrets, the new wire) need no capacity today, and that stays. Players hold lines with a mix of units and works, not units alone.
+Field defences (bunkers, sandbags, turrets) need no capacity today, and that stays. Players hold lines with a mix of units and works, not units alone.
 Kept from Blight
 Everything below works as it does now, now fed by packs.
 • Modes: Survival, Holdout (12 / 15 / 20 / 25 waves by difficulty, then The Tide), Purge (hives, then the Heart), Versus (spite sends extra bodies to the leading team) and Outbreak.
@@ -180,7 +180,7 @@ Build a Crawler-only prototype first and measure it before anything else. If the
 3.  Packs in full: split, merge, wall piles and climbing, husk and Broodsac packs, and save and restore (horde.js, hordeCreatures.js, hordeDefs.js).
 4.  New scaling: the body-count curve, flat health and damage, reserve instead of elites, specials per wave (hordeDefs.js: planRoster, hordeScale, wavePoints).
 5.  No army limit in horde matches (actionProduction.armyCapacity), the kill bounty, and the HUD count.
-6.  Weapons: burst and area kills against packs, tank trample, Flame Squad and wire (actionCombat.js, weapons.js, actionDefinitions.js).
+6.  Weapons: burst and area kills against packs, tank trample and Flame Squad (wire removed 2026-12-23) (actionCombat.js, weapons.js, actionDefinitions.js).
 7.  Unity: pack expansion, deaths, piles and climbing in HordeRenderer and HordeBatch, GPU vertex animation, and far-off detail levels.
 8.  Balance: sims across every mode and tier. Target: a solo Veteran Survival run usually ends between waves 18 and 25.
 Tests

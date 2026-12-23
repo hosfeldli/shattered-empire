@@ -23,7 +23,7 @@ namespace SE.Runtime.Cities
         // ---- team accents (overhaul §35): the recipe facilities wear their owner's colour like the authored models'
         // "mark" panels (AuthoredBase: c.Civ with a little emission), as a roof band seen from the RTS camera and a
         // panel over the main door. Recomposed with the cell on a change of owner, like every module.
-        const float TeamGlow = .22f;
+        const float TeamGlow = .05f;   // artaudit 2026-12-23: a marking, not a lamp (was .22, a glow by day; ART_BIBLE §2.2)
         static readonly float3 BermEarth = new float3(.50f, .44f, .32f);
 
         /// <summary>A team-coloured band laid across a flat roof (lift: the roof's top).</summary>

@@ -2,7 +2,7 @@
 # (Rec, finish, polygon, se_buildkit, math are taken from there). Owner: defences art agent (2026-12-13).
 #
 # Stylised-realism field fortification (Company of Heroes 3 / Iron Harvest / Steel Division): weathered cast concrete,
-# pillow-shaped sandbags laid in bond, timber revetments, piled earth with sod, steel obstacles, camouflage nets.
+# filled sandbags (slumped, tied, bent round curves) laid in bond, timber revetments, piled earth with sod, steel obstacles, camouflage nets.
 # Every type reads its role from the silhouette alone:
 #   barricade      a low bagged firing line with concertina wire and hedgehogs in front
 #   guard_post     a tall braced timber watchtower, pitched tin roof, MG and searchlight
@@ -31,21 +31,22 @@ class _Raw:
     def cyl(self, *a, role=None, **k): self.a.cyl(*a, **k)
     def beam(self, *a, role=None, **k): self.a.beam(*a, **k)
     def rbox(self, *a, role=None, **k): se_buildkit.rbox(self.a, *a, **k)
+    def sandbag(self, *a, role=None, **k): self.a.sandbag(*a, **k)
     def obox(self, cx, cy, z0, z1, w, d, ang, key, bevel=.004, role=None):
         s, c = math.sin(ang), math.cos(ang)
         self.a.prism([(cx + u * c + v * s, cy - u * s + v * c) for (u, v) in ((-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2))], 'z', z0, z1, key, bevel=bevel)
 
 
 # ------------------------------------------------------------------ kit
-def dk_bag(a, x, y, z, ang, key='sandbag', L=.052, W=.032, H=.022, role=None):
-    """One pillow-shaped sandbag (tapered top, rounded edges), lying along heading ang."""
-    s, c = math.sin(ang), math.cos(ang)
-    a.prism([(x + u * c + v * s, y - u * s + v * c) for (u, v) in ((-W / 2, -L / 2), (W / 2, -L / 2), (W / 2, L / 2), (-W / 2, L / 2))],
-            'z', z, z + H, key, bevel=.0065, inset=(.84, .9), role=role)
+def dk_bag(a, x, y, z, ang, key='sandbag', L=.052, W=.032, H=.022, role=None, bend=0., mud=0., seed=0):
+    """One filled sandbag (se_meshkit Asset.sandbag: slumped base, rounded crown, a tied end), lying along heading ang.
+    artaudit 2026-12-23: was a tapered bevelled prism (read as a stack of boxes)."""
+    a.sandbag((x, y, z), ang, L, W, H, key, bend=bend, mud=mud, seed=seed, role=role)
 
 
-def dk_bag_run(a, pts, rows=3, z0=0., seed=1, gap=None, L=.052, top_sag=True):
+def dk_bag_run(a, pts, rows=3, z0=0., seed=1, gap=None, L=.052, top_sag=True, W=.032, H=.022):
     """Sandbags in running bond along a polyline (pts), stretcher bags along the run; jittered like hand-laid work.
+    Each bag bends with the run (heading change across its own length), the bottom course is muddied.
     gap = (t0, t1): a firing gap in the top row (fraction along the run)."""
     rnd = _dk_random.Random(seed)
     segs = []
@@ -53,6 +54,7 @@ def dk_bag_run(a, pts, rows=3, z0=0., seed=1, gap=None, L=.052, top_sag=True):
     for i in range(len(pts) - 1):
         l = math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]); segs.append((total, l, i)); total += l
     def at(t):
+        t = min(max(t, 0.), total)
         for (t0, l, i) in segs:
             if t <= t0 + l or i == len(segs) - 1:
                 u = (t - t0) / max(l, 1e-6)
@@ -66,10 +68,14 @@ def dk_bag_run(a, pts, rows=3, z0=0., seed=1, gap=None, L=.052, top_sag=True):
             if t > total: continue
             if gap and row == rows - 1 and gap[0] <= t / total <= gap[1]: continue
             x, y, ang = at(t)
-            key = 'sandbag' if rnd.random() < .68 else 'sandbag2'
-            z = z0 + row * .0195 + (rnd.random() - .5) * .002
+            a0, a1 = at(t - L * .5)[2], at(t + L * .5)[2]
+            bend = (a1 - a0 + math.pi) % math.tau - math.pi
+            r = rnd.random()
+            key = 'sandbag' if r < .58 else 'sandbag2' if r < .86 else 'sandbag3'
+            z = z0 + row * H * .88 + (rnd.random() - .5) * .002
             if top_sag and row == rows - 1: z -= .002
-            dk_bag(a, x + (rnd.random() - .5) * .004, y + (rnd.random() - .5) * .004, z, ang + (rnd.random() - .5) * .14, key)
+            dk_bag(a, x + (rnd.random() - .5) * .004, y + (rnd.random() - .5) * .004, z, ang + (rnd.random() - .5) * .10, key,
+                   L=L * (.94 + rnd.random() * .1), W=W, H=H, bend=bend, mud=.38 if row == 0 and z0 < .012 else 0., seed=seed * 131 + row * 17 + k)
 
 
 def dk_arc(r, a0, a1, n=12, cx=0., cy=0.):
@@ -196,7 +202,11 @@ def dk_spill(b, x, y, n=6, spread=.06, keys=('sandbag~1', 'sandbag~2', 'sandbag2
     for k in range(n):
         b.new_pid()
         px, py = x + (r.random() - .5) * spread * 2, y + (r.random() - .5) * spread * 1.6
-        se_buildkit.rbox(a, (px, py, .008), (.05, .03, .016), ((r.random() - .5) * .5, (r.random() - .5) * .4, r.random() * 6.28), keys[k % len(keys)])
+        key = keys[k % len(keys)]
+        if key.startswith('sandbag'):   # artaudit 2026-12-23: a burst bag, slumped flat and half sunk
+            a.sandbag((px, py, -.004), r.random() * 6.28, .05, .034, .013, key, bend=(r.random() - .5) * .8, seed=k + int(px * 997))
+        else:
+            se_buildkit.rbox(a, (px, py, .008), (.05, .03, .016), ((r.random() - .5) * .5, (r.random() - .5) * .4, r.random() * 6.28), key)
 
 
 def dk_scorch(b, x, y, rx, ry):
@@ -507,8 +517,9 @@ def _fort_tower(a, x, y, h=.30, yaw=0.):
         for (p, q) in (((-1, -1), (1, 1)), ((1, -1), (-1, 1))):
             a.beam((x + p[0] * .055, y + p[1] * .055, z0), (x + q[0] * .045, y + q[1] * .045, z0 + .12), .0025, 'timber', segs=3, role='detail')
     a.box((x, y, h + .005), (.11, .11, .01), 'timber', bevel=.002, role='shell')
-    for (dx, dy, w, d) in ((0, .05, .11, .012), (0, -.05, .11, .012), (.05, 0, .012, .11), (-.05, 0, .012, .11)):
-        a.box((x + dx, y + dy, h + .03), (w, d, .04), 'sandbag', bevel=.004, role='detail')
+    # artaudit 2026-12-23: the cabin parapet is two courses of small bags (was four sandbag-coloured slabs)
+    sq = [(x - .05, y - .05), (x + .05, y - .05), (x + .05, y + .05), (x - .05, y + .05), (x - .05, y - .05)]
+    dk_bag_run(a, sq, rows=2, z0=h + .01, seed=int(x * 1000) & 255, L=.034, W=.014, H=.018)
     for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
         a.box((x + sx * .048, y + sy * .048, h + .07), (.006, .006, .08), 'timber', bevel=0, role='detail')
     a.prism([(x - .07, h + .105), (x + .07, h + .105), (x, h + .145)], 'y', y - .07, y + .07, 'roofm', bevel=.002, role='detail')
@@ -587,7 +598,8 @@ def d_fort(tier=1):
     sx_, sy_ = ox + math.sin(gang) * .13, oy + math.cos(gang) * .13
     dk_bag_run(a, dk_arc(.042, head - 2.2, head + 2.2, 4, sx_, sy_), rows=1, seed=60 + tier, L=.05)
     if tier < 3:
-        a.obox(ox - math.sin(gang) * .1 + gnx * .03, oy - math.cos(gang) * .1 + gny * .03, 0, .045, .03, .12, gang, 'sandbag', bevel=.008, role='detail')
+        cx_, cy_ = ox - math.sin(gang) * .1 + gnx * .03, oy - math.cos(gang) * .1 + gny * .03   # the chicane: a two-course bag wall
+        dk_bag_run(a, [(cx_ - math.sin(gang) * .06, cy_ - math.cos(gang) * .06), (cx_ + math.sin(gang) * .06, cy_ + math.cos(gang) * .06)], rows=2, seed=70 + tier, L=.05)
     else:
         for j in range(3):
             _fort_twall(a, ox - math.sin(gang) * (.07 + j * .052) + gnx * .05, oy - math.cos(gang) * (.07 + j * .052) + gny * .05, gang)
