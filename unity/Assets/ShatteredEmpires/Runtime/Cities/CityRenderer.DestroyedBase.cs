@@ -71,19 +71,40 @@ namespace SE.Runtime.Cities
                 var center = new float2(lot.X, lot.Z);
                 float w = lot.Width > .1f ? lot.Width : .95f, d = lot.Depth > .1f ? lot.Depth : .88f;
                 bool lost = !string.IsNullOrEmpty(lot.PreviousType);
-                GroundRoundRect(center, lot.Yaw, w + .08f, d + .08f, .14f, -.0030f, (lost ? math.lerp(PadConcrete, RazedSoot, .45f) : PadConcrete * .92f) * memory, Yard(SurfaceKind.Concrete));
-                GroundRoundOutline(center, lot.Yaw, w + .08f, d + .08f, .14f, .022f, -.0026f, KerbConcrete * .72f * memory, Yard(SurfaceKind.Concrete));
+                // (review of the first captures: a pad a shade off the slab did not read; the kerb is a dark, broken line)
+                GroundRoundRect(center, lot.Yaw, w + .08f, d + .08f, .14f, -.0030f, (lost ? math.lerp(PadConcrete, RazedSoot, .45f) : PadConcrete * .84f) * memory, Yard(SurfaceKind.Concrete));
+                GroundRoundOutline(center, lot.Yaw, w + .08f, d + .08f, .14f, .03f, -.0026f, KerbConcrete * .50f * memory, Yard(SurfaceKind.Concrete), .12f);
                 if (lost && !OverWater(center))
                     GroundSector(center, 0, .42f, 0, 2 * math.PI, -.0022f, RazedSoot * memory, Yard(SurfaceKind.Soil));
             }
 
-            // shell craters across the slab: churned soil, a dark bowl, pale ejecta (as on a shelled square)
-            for (int k = 0; k < 5; k++)
+            // blast scorch where the headquarters burned: broken arcs of soot round its pad, and fire-blackened patches
+            // across the slab (a few overlapping discs each, so no patch is a clean circle)
+            for (int k = 0; k < 3; k++)
             {
-                float a = Hash(seed, 10 + k) * 6.283f, r = .55f + Hash(seed, 20 + k) * (foundation - .7f);
+                float a0 = Hash(seed, 100 + k) * 6.283f, span = .9f + Hash(seed, 110 + k) * .9f;
+                GroundSector(origin, .60f, .80f + Hash(seed, 120 + k) * .2f, a0, a0 + span, -.0024f + k * .00005f, RazedSoot * (.95f + .1f * Hash(seed, 130 + k)) * memory, Yard(SurfaceKind.Soil), 10);
+            }
+            for (int k = 0; k < 6; k++)
+            {
+                float a = Hash(seed, 140 + k) * 6.283f, r = 1.0f + Hash(seed, 150 + k) * math.max(.2f, foundation - 1.5f);
+                var p = origin + Polar(a) * r;
+                if (OverWater(p)) continue;
+                for (int j = 0; j < 3; j++)
+                {
+                    var q = p + Polar(a + j * 2.1f + Hash(seed, 160 + k * 3 + j)) * (j == 0 ? 0 : .09f + .06f * Hash(seed, 170 + k * 3 + j));
+                    GroundSector(q, 0, (j == 0 ? .2f : .12f) + .08f * Hash(seed, 180 + k * 3 + j), 0, 2 * math.PI, -.0016f + j * .00005f,
+                        math.lerp(RazedSoot, RazedAsh, .35f * j) * memory, Yard(SurfaceKind.Soil), 12);
+                }
+            }
+
+            // shell craters across the slab: churned soil, a dark bowl, pale ejecta (as on a shelled square)
+            for (int k = 0; k < 7; k++)
+            {
+                float a = Hash(seed, 10 + k) * 6.283f, r = .95f + Hash(seed, 20 + k) * math.max(.2f, foundation - 1.3f);
                 var p = origin + Polar(a) * r;
                 if (OverWater(p) || RoadCurve.RoadDistance(world, p, out _, out _) < .05f) continue;
-                float s = .8f + Hash(seed, 30 + k) * .5f;
+                float s = 1.5f + Hash(seed, 30 + k) * .7f;
                 GroundSector(p, 0, .10f * s, 0, 2 * math.PI, -.0011f, new float3(.47f, .44f, .39f) * memory, Yard(SurfaceKind.Soil));
                 GroundSector(p, 0, .066f * s, 0, 2 * math.PI, -.0010f, new float3(.29f, .27f, .24f) * memory, Yard(SurfaceKind.Soil));
                 GroundSector(p, 0, .032f * s, 0, 2 * math.PI, -.0009f, new float3(.19f, .18f, .16f) * memory, Yard(SurfaceKind.Soil));
