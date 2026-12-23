@@ -43,7 +43,7 @@ namespace SE.Runtime.Cities
             var p = (Part)part;
             if (p >= Part.BrStoneBay && p <= Part.BrSteelCap) return true;   // bridges: the Mire runs under and over them
             return p is Part.Roof or Part.MetalRoof or Part.Glass or Part.Asphalt or Part.Wire or Part.Car or Part.Truck or Part.Lamp
-                or Part.Ship or Part.Crane or Part.Dish or Part.Yard or Part.CarWreck or Part.StrategicHatch;
+                or Part.Ship or Part.Crane or Part.Dish or Part.CarWreck or Part.StrategicHatch;
         }
 
         /// <summary>

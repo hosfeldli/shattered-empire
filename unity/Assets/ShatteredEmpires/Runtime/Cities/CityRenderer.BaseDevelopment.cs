@@ -23,7 +23,8 @@ namespace SE.Runtime.Cities
             => tenure < 60f ? 0 : tenure < 180f ? 1 : tenure < 360f ? 2 : tenure < 600f ? 3 : 4;
 
         /// <summary>Retired (fb/cleanup): the decorative development lots are gone. The compound compose (CityRenderer.Slicing.cs)
-        /// still calls this stage; it now only dresses an unclaimed compound's old square (CityRenderer.Ruins.cs RuinPlaza).</summary>
-        void ComposeBaseDevelopment(in ObjectiveSite site, BaseParcel[] lots) => RuinPlaza(site);
+        /// still calls this stage. allruins: the unclaimed compound's old town square (RuinPlaza) went with the town ruins;
+        /// a ruined city is a destroyed compound (CityRenderer.DestroyedBase.cs), so this draws nothing.</summary>
+        void ComposeBaseDevelopment(in ObjectiveSite site, BaseParcel[] lots) { }
     }
 }

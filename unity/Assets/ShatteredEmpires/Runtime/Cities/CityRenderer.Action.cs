@@ -60,124 +60,6 @@ namespace SE.Runtime.Cities
         }
         readonly List<int> scratchObjectives = new List<int>();
 
-        void ActionRuin(in ObjectiveSite site)
-        {
-            int seed = DistrictPlanner.StableHash(Seed, site.Tile, 47);
-            float angle = Hash(seed, 5) * 6.283f;
-            if (site.Parcels != null) foreach (var parcel in site.Parcels)
-                if (parcel.Tile == site.Tile) { angle = parcel.Yaw; break; }
-            float tint = site.Memory ? .69f : 1f;
-            var c = new Ctx
-            {
-                X = site.X, Z = site.Z, Yaw = angle, Seed = seed, Tint = new float3(tint), Civ = CivColor(site.Owner).xyz,
-                Era = 1, Level = 1, Kind = DistrictKind.Civic,
-            };
-            if (!site.IsBase)
-            {
-                float3 rust = new float3(.51f, .41f, .32f), concrete = new float3(.59f, .56f, .50f);
-                Module(c, Part.Concrete, 0, -.12f, new float3(.45f, .037f, .32f), concrete);
-                switch (site.Kind)
-                {
-                    case "radar":
-                        var mast = c; mast.Scale = .46f; LatticeMast(mast);
-                        break;
-                    case "energy":
-                        Module(c, Part.Concrete, -.26f, -.17f, new float3(.31f, .22f, .34f), concrete);
-                        Module(c, Part.MetalRoof, -.26f, -.17f, new float3(.34f, .035f, .36f), new float3(.37f, .42f, .40f), 0, .22f);
-                        Facade(c, -.26f, -.17f, .31f, .34f, .22f, 0, seed, true);
-                        for (int i = 0; i < 3; i++)
-                        {
-                            float z = -.25f + i * .19f;
-                            Module(c, Part.Siding, .15f, z, new float3(.24f, .14f, .14f), new float3(.47f, .52f, .48f));
-                            for (int j = -1; j <= 1; j += 2)
-                            {
-                                Module(c, Part.Cylinder, .15f + j * .07f, z, new float3(.025f, .14f, .025f), new float3(.49f, .34f, .26f), 0, .14f);
-                                Module(c, Part.Cylinder, .15f + j * .07f, z, new float3(.041f, .012f, .041f), new float3(.65f, .56f, .43f), 0, .23f);
-                            }
-                        }
-                        Module(c, Part.Siding, .15f, -.06f, new float3(.15f, .012f, .59f), SteelGrey, 0, .29f);
-                        Module(c, Part.Shell, -.16f, .32f, new float3(.27f, .16f, .21f), new float3(.86f));
-                        break;
-                    case "defense":
-                    {
-                        var ruin = c; ruin.GroundY = Ground(c.X, c.Z) - .01f;   // the bunker's destroyed stage where it is staged
-                        if (!StagedRuin(ruin, "bunker")) Defence(c, "bunker");
-                        break;
-                    }
-                    default:
-                        Module(c, Part.Collapse, .11f, -.12f, new float3(.30f, .13f, .26f), concrete);   // ruins overhaul: a rubble heap, not a scaled-down tower ruin
-                        Module(c, Part.Siding, -.15f, .06f, new float3(.17f, .071f, .09f), rust, .2f);
-                        break;
-                }
-                if (site.Owner >= 0) Flag(c, .30f, .24f, .42f);
-                return;
-            }
-            var stone = new float3(.59f, .55f, .49f);
-            var gray = new float3(.42f, .45f, .43f);
-            // Keep a clear forecourt inside the capture boundary. The surviving shells frame it.
-            Module(c, Part.Shell, 0, -.50f, new float3(.65f, .34f, .43f), new float3(.93f));
-            RuinGround(c, 0, -.46f, .5f);   // ruins pass 2: dust and scorch round the ruins, past the plots
-            Module(c, Part.Concrete, 0, -.27f, new float3(.29f, .031f, .11f), stone * .85f);
-            for (int k = 0; k < 3; k++)
-            {
-                float x = (Hash(seed, k * 7) - .5f) * 1.35f, z = -.38f - Hash(seed, k * 7 + 1) * .36f;
-                float w = .055f + Hash(seed, 13 + k) * .09f;
-                ModuleRot(c, Part.Concrete, x, z, new float3(w, .033f, w * .76f), stone * (.68f + Hash(seed, 20 + k) * .26f),
-                    Hash(seed, 35 + k) * .50f, Hash(seed, 45 + k) * .39f, Hash(seed, 53 + k) * 6f);
-            }
-            switch (site.Kind)
-            {
-                case "metro":
-                    // ruins overhaul 2026-12-22 (user: "the mini skyscrapers look ridiculous"): two wide, low mid-rise blocks
-                    // (13 m and 12 m frontages, three to four storeys) where two 21 m pencil towers stood
-                    Module(c, Part.Broken, -.62f, -.30f, new float3(.52f, .44f, .50f), new float3(.91f));
-                    Module(c, Part.Broken, .60f, -.36f, new float3(.50f, .36f, .46f), new float3(.86f), 3.1416f);
-                    Module(c, Part.Collapse, .60f, .27f, new float3(.39f, .30f, .39f), new float3(.89f), .08f);
-                    RuinGround(c, -.62f, -.22f, .55f); RuinGround(c, .60f, -.2f, .52f);
-                    RuinWreck(c, -.1f, .02f, 0, 1f); RuinWreck(c, .2f, -.62f, 1, .5f);
-                    break;
-                case "industrial":
-                    Module(c, Part.Silo, .60f, -.35f, new float3(.26f, .38f, .26f), gray);
-                    Module(c, Part.Chimney, .66f, -.52f, new float3(.07f, .73f, .07f), stone * .75f);
-                    Module(c, Part.Shell, -.58f, -.17f, new float3(.36f, .29f, .47f), new float3(.91f, .88f, .84f));
-                    RuinGround(c, -.58f, -.12f, .42f);
-                    break;
-                case "coastal":
-                    Module(c, Part.Crane, .61f, -.30f, new float3(.51f, .43f, .51f), gray, .75f);
-                    for (int k = 0; k < 3; k++)
-                        Module(c, Part.Siding, -.55f, -.44f + k * .16f, new float3(.26f, .08f, .10f), Container(seed + 17 * k), .2f * k);
-                    break;
-                case "military":
-                    // ruins overhaul 2026-12-22: a burnt-out drill hall (the kit's ruined hall) where a featureless grey block stood
-                    Module(c, Part.ShellD, -.57f, -.29f, new float3(.44f, .22f, .36f), new float3(.84f, .85f, .82f), .17f);
-                    Module(c, Part.Shell, .55f, -.32f, new float3(.29f, .21f, .34f), new float3(.87f));
-                    RuinGround(c, -.57f, -.25f, .45f); RuinGround(c, .55f, -.28f, .38f);
-                    RuinWreck(c, .05f, -.2f, 2, .6f);
-                    break;
-                case "research":
-                    Module(c, Part.Shell, -.58f, -.28f, new float3(.36f, .29f, .28f), new float3(.93f));
-                    Module(c, Part.Dome, .56f, -.35f, new float3(.24f, .14f, .24f), gray, .1f, .10f);
-                    RuinGround(c, -.58f, -.24f, .4f);
-                    break;
-                case "farm":
-                    // Ticket 4 (map-builder farm ruins): a grain silo, a broken barn and a fenced yard
-                    Module(c, Part.Silo, .60f, -.36f, new float3(.20f, .42f, .20f), new float3(.62f, .58f, .50f));
-                    Module(c, Part.Shell, -.56f, -.24f, new float3(.40f, .24f, .30f), new float3(.62f, .36f, .28f));
-                    Module(c, Part.Collapse, -.42f, -.02f, new float3(.22f, .10f, .18f), new float3(.55f, .42f, .30f));
-                    for (int k = 0; k < 3; k++)
-                        Module(c, Part.Siding, .38f - k * .16f, .02f, new float3(.12f, .035f, .02f), new float3(.48f, .40f, .30f), .3f * k);
-                    break;
-                default:
-                    Module(c, Part.Shell, -.48f, -.18f, new float3(.27f, .21f, .28f), new float3(.89f));
-                    Module(c, Part.Shell, .48f, -.24f, new float3(.27f, .20f, .28f), new float3(.94f));
-                    RuinGround(c, -.48f, -.14f, .4f); RuinGround(c, .48f, -.2f, .4f);
-                    RuinWreck(c, 0, -.1f, 3, .5f);
-                    break;
-            }
-            Module(c, Part.Car, .46f, .34f, new float3(.14f), gray * .72f, 2.1f);
-            if (site.Owner >= 0) Flag(c, -.31f, .37f, .52f);
-        }
-
         void MilitaryTierEquipment(in Ctx c, string type)
         {
             var steel = new float3(.40f, .44f, .43f);
@@ -235,7 +117,7 @@ namespace SE.Runtime.Cities
                 Module(c, Part.Cylinder, i * .31f, -.42f, new float3(.018f, .19f, .018f), SteelGrey, 0, h);
                 Flag(c, i * .28f, .26f, .48f);
             }
-            Module(c, Part.Shell, -.45f, -.47f, new float3(.22f, .19f, .17f), new float3(.84f));
+            Module(c, Part.Concrete, -.45f, -.47f, new float3(.22f, .15f, .17f), new float3(.62f, .61f, .57f));
             Module(c, Part.Asphalt, .23f, .36f, new float3(.33f, .012f, .22f), new float3(.34f, .36f, .34f), -.11f);
             Parked(c, .16f, .34f, 2.25f, c.Seed, true);
             if (c.Tier < 2) return;

@@ -36,84 +36,9 @@ namespace SE.Runtime.Cities
                 new float3(.55f, .55f, .51f) * c.Tint);
         }
 
-        static bool? yardModel;
-        static bool YardModel => yardModel ??= Rendering.ModelLibrary.Get("TownYard_A") != null;
-
-        void HistoricalBlock(in BaseParcel parcel, string kind)
-        {
-            int seed = DistrictPlanner.StableHash(Seed, parcel.Id, 731);
-            var c = new Ctx { X = parcel.X, Z = parcel.Z, Yaw = parcel.Yaw, Seed = seed,
-                Tint = new float3(1), Civ = new float3(.5f), Era = 1, Level = 1,
-                Kind = DistrictKind.Industrial, FixedGround = true, GroundY = Ground(parcel.X, parcel.Z) - .01f };
-            if (HistoricalFacility(c, parcel.PreviousType)) return;
-            bool industrial = kind == "industrial" || kind == "military" || kind == "coastal";
-            float width = industrial ? .68f : .49f;
-            // env-art 2026-12-12: the lot round a ruined house: garden walls, a fence, beds, a path and clutter (TownYard_A)
-            // ruins pass 3 (user: "too busy visually"): the yard's fences, beds and clutter are left out; one shrub stays
-            // 2026-12-19 (user: "fix the bush"): the yard's bushes are leaf-card shrubs (Part.Shrub) where TownYard_A had its
-            // smooth ellipsoid lumps (build_town.py town_yard, now left out of the model)
-            if (!industrial && YardModel)
-                for (int k = 1; k < 2; k++)
-                {
-                    float sx = k == 0 ? .39f : k == 1 ? .42f : -.41f, sz = k == 0 ? .35f : k == 1 ? -.37f : -.05f, r = k == 1 ? .13f : .11f;
-                    float g = Hash(seed, 140 + k);
-                    Module(c, Part.Shrub, sx, sz, new float3(r * (1f + g * .3f), r * (.75f + g * .3f), r * (1f + g * .3f)),
-                        math.lerp(new float3(.36f, .46f, .29f), new float3(.45f, .50f, .32f), g), g * 6.28f);
-                }
-            Module(c, industrial ? Part.ShellD : Part.Shell, -.12f, -.22f, new float3(width, industrial ? .29f : .31f, .47f), new float3(.89f, .88f, .83f));
-            Module(c, Part.Collapse, .22f, .18f, new float3(.39f, .16f, .32f), new float3(.88f), .08f);
-            if (!industrial && Hash(seed, 5) > .46f)
-                Module(c, Part.Shell, .34f, -.21f, new float3(.38f, .3f, .4f), new float3(.85f, .88f, .82f));   // ruins overhaul: a whole house (9.5 m), not a shed
-            if (industrial && Hash(seed, 6) > .5f)
-                Module(c, Part.MetalRoof, -.20f, -.34f, new float3(.32f, .033f, .22f), new float3(.46f, .49f, .47f), 0, .23f);
-            if (Hash(seed, 11) < .40f)
-                Module(c, Part.Tree, -.49f, .34f, new float3(.32f, .36f, .32f), new float3(.49f, .56f, .42f), Hash(seed, 12) * 6f);
-            // ruins pass 2: dust and scorch round the shells, and now and then a burnt-out car in the street
-            RuinGround(c, -.12f, -.18f, .42f);
-            RuinGround(c, .26f, .22f, .3f);
-            RuinWreck(c, .05f, .44f, 4, .18f);
-        }
-
-        bool HistoricalFacility(in Ctx c, string type)
-        {
-            if (string.IsNullOrEmpty(type)) return false;
-            // a staged Blender model's destroyed stage (s3, CityRenderer.StagedModels.cs) is the ruin where there is one
-            if (StagedRuin(c, type)) return true;
-            var concrete = new float3(.83f, .83f, .77f);
-            var charred = new float3(.39f, .41f, .37f);
-            switch (type)
-            {
-                case "power_plant":
-                    Module(c, Part.Shell, -.20f, -.19f, new float3(.47f, .25f, .36f), concrete);
-                    for (int k = 0; k < 3; k++)
-                    {
-                        Module(c, Part.Cylinder, .18f + k * .11f, -.20f, new float3(.082f, .19f - k * .035f, .082f), charred);
-                        Module(c, Part.Siding, .18f + k * .11f, -.20f, new float3(.10f, .027f, .10f), charred, .22f * k, .16f - k * .03f);
-                    }
-                    Module(c, Part.CollapseB, .14f, .21f, new float3(.44f, .13f, .31f), concrete * .85f);
-                    break;
-                case "motor_works": case "heavy_weapons": case "depot":
-                    Module(c, Part.Shell, -.07f, -.14f, new float3(.73f, .31f, .48f), concrete);
-                    Module(c, Part.MetalRoof, -.24f, -.29f, new float3(.32f, .06f, .32f), charred, -.08f, .27f);
-                    Module(c, Part.CollapseB, .22f, .18f, new float3(.43f, .18f, .32f), concrete * .83f);
-                    if (type == "heavy_weapons") Module(c, Part.Crane, .40f, -.31f, new float3(.21f, .27f, .21f), charred, .64f);
-                    break;
-                case "airfield":
-                    Module(c, Part.Shell, -.29f, -.26f, new float3(.35f, .22f, .32f), concrete);
-                    Module(c, Part.Shell, .14f, -.26f, new float3(.33f, .16f, .31f), concrete * .84f);
-                    for (int k = 0; k < 3; k++) Module(c, Part.Asphalt, -.30f + k * .31f, .20f, new float3(.27f, .004f, .22f), charred, (k - 1) * .025f);
-                    Module(c, Part.CollapseB, .42f, -.30f, new float3(.22f, .12f, .2f), concrete * .88f);   // ruins overhaul: the control tower fell
-                    break;
-                case "advanced_lab": case "missile_silo":
-                    Module(c, Part.Broken, -.22f, -.21f, new float3(.35f, type == "advanced_lab" ? .50f : .31f, .38f), concrete);
-                    Module(c, Part.Shell, .27f, -.18f, new float3(.35f, .22f, .42f), concrete * .91f);
-                    Module(c, Part.CollapseB, .06f, .27f, new float3(.54f, .15f, .28f), concrete * .82f);
-                    if (type == "missile_silo") Module(c, Part.Dome, .11f, .09f, new float3(.30f, .04f, .30f), charred);
-                    break;
-                default: return false;
-            }
-            return true;
-        }
+        /// <summary>A lost facility's burnt-out shell: its staged model's destroyed stage (s3, CityRenderer.StagedModels.cs);
+        /// false when the type has none (the caller heaps rubble). allruins: the code-built shell recipes are gone.</summary>
+        bool HistoricalFacility(in Ctx c, string type) => !string.IsNullOrEmpty(type) && StagedRuin(c, type);
 
         void ActionLandscaping(int tile)
         {
