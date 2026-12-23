@@ -130,7 +130,7 @@ namespace SE.Runtime.Cities
             siteSnapshot.Clear();
             if (actionRts)
                 foreach (var s in sites)
-                    if (s.IsBase && s.Parcels != null && s.Parcels.Length >= 4) siteSnapshot.Add((s.X, s.Z, s.Headquarters != 0 || s.Razed, s.Headquarters == 0 && s.Razed ? s.RazedTier : s.Tier));   // a destroyed base keeps its paved ground
+                    if (s.IsBase && s.Parcels != null && s.Parcels.Length >= 4) siteSnapshot.Add((s.X, s.Z, true, s.Headquarters != 0 ? s.Tier : CityRenderer.DestroyedTier(s)));   // allruins: every compound keeps its paved ground (a ruined city is a destroyed base)
             colourSnapshot.Clear();
             foreach (int o in ownerSnapshot)
                 if (o >= 0 && !colourSnapshot.ContainsKey(o))
