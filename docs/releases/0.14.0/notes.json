@@ -56,7 +56,12 @@
      "type": "bullets",
      "items": [
       "Woods are fuller inside, but their edges stay thin, so units at a forest edge stay in view.",
-      "New hotkey: Q (Y with WASD camera keys) selects every unit on screen of the same types as your selection. Ctrl+Q selects them across the whole map, and Shift adds to the selection. Rebind it in Settings > Controls."
+      "New hotkey: Q (Y with WASD camera keys) selects every unit on screen of the same types as your selection. Ctrl+Q selects them across the whole map, and Shift adds to the selection. Rebind it in Settings > Controls.",
+      "Body cam views lift deep shade close to the lens, so walls, rubble and hull sides show their brick, plaster and paint instead of black shapes.",
+      "In the body cam, walls, rubble and leaves right at the lens fade out, so a camera brushing a ruin or bush sees past it. Units and your own vehicle stay solid.",
+      "Driving from the body cam stops short of ruins and village houses instead of going through them. You can still back out or turn away.",
+      "Firing from the body cam brings the rifle up to the sight: you look along the optic and handguard, and your own rifle is lit so its shape reads.",
+      "The squad you watch through the body cam kneels at rest instead of lying flat. It still goes prone when pinned down."
      ]
     }
    ]
