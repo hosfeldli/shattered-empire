@@ -51,7 +51,7 @@ namespace SE.Runtime.UI
         {
             ["tank"] = (15, 9, 6), ["autonomous_tank"] = (15, 10, 6), ["exo_infantry"] = (8, 5, 4), ["mech_infantry"] = (7, 5, 3),
             ["armored_car"] = (4, 3, 2), ["sp_artillery"] = (6, 4, 3), ["air_defense"] = (4, 3, 2), ["scout_buggy"] = (1, 1, 1), ["technical"] = (2, 1, 1),
-            ["missile_battery"] = (2, 2, 1), ["supply_truck"] = (1, 1, 1), ["field_gun"] = (4, 0, 0),
+            ["missile_battery"] = (2, 2, 1), ["field_gun"] = (4, 0, 0),
         };
 
         readonly Dictionary<string, string> armourText = new Dictionary<string, string>(), countersText = new Dictionary<string, string>(),

@@ -32,7 +32,7 @@ test('four units per production building, militia and scout buggies at the headq
   assert.deepEqual(B.barracks.trains, ['rifle_squad', 'anti_armor', 'mortar_team', 'special_forces']);   // R47: no Flame Squad
   // R49: four units per production building
   for (const k of ['barracks', 'motor_works', 'heavy_weapons', 'airfield', 'advanced_lab']) assert.equal(B[k].trains.length, 4, k);
-  assert.ok(B.heavy_weapons.trains.includes('supply_truck') && B.advanced_lab.trains.includes('missile_battery'));
+  assert.ok(B.heavy_weapons.trains.includes('repair_drone_team') && B.advanced_lab.trains.includes('missile_battery'));
   const homed = new Set(Object.values(B).flatMap((d) => d.trains || []));
   for (const [key, d] of Object.entries(ACTION_UNITS)) if (!d.auto) assert.ok(homed.has(key), `${key} has a building`);
   // R49: every trainable unit (and the engineers) has four upgrade lines of three levels, each level with a description

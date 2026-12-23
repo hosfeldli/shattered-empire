@@ -127,7 +127,7 @@ async function run() {
   // ------------------------------------------------------------------------------------------------ setup: armies
   const MIX = ['rifle_squad', 'rifle_squad', 'rifle_squad', 'tank', 'armored_car', 'mortar_team', 'anti_armor', 'mech_infantry', 'militia', 'rifle_squad',
     'field_gun', 'scout_buggy', 'sp_artillery', 'air_defense', 'engineer', 'exo_infantry', 'special_forces', 'rifle_squad', 'tank', 'mech_infantry',
-    'helicopter', 'rifle_squad', 'tank', 'supply_truck', 'fighter'];
+    'helicopter', 'rifle_squad', 'tank', 'repair_drone_team', 'fighter'];
   const groups = [];          // { civ, ids:Set, role, next }
   const spawnAround = (civ, centre, n, radius0 = 2) => {
     const ids = [];

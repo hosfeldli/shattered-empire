@@ -62,7 +62,7 @@ test('two wrecks across each end of a single-lane bridge no longer close it: whe
   assert.equal(g.nav.routeOnce(west, east, car), null, 'precondition: no wreck-free way across');
   assert.ok(g.nav.route(west, east, car), 'route() plans through the wrecks instead of failing');
   for (const [types, from, to] of [
-    [['armored_car', 'armored_car', 'scout_buggy', 'supply_truck'], west, east],
+    [['armored_car', 'armored_car', 'scout_buggy', 'technical'], west, east],
     [['tank', 'tank', 'tank'], east, west],
     [['armored_car', 'tank', 'scout_buggy', 'rifle_squad'], east, west],
   ]) {

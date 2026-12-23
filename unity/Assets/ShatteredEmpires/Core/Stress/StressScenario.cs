@@ -26,7 +26,7 @@ namespace SE.Core.Stress
         static readonly string[] GroundMix =
         {
             "rifle_squad", "rifle_squad", "rifle_squad", "militia", "mortar_team", "mech_infantry", "tank", "tank", "armored_car",
-            "field_gun", "sp_artillery", "air_defense", "supply_truck", "engineer", "special_forces", "exo_infantry", "autonomous_tank",
+            "field_gun", "sp_artillery", "air_defense", "repair_drone_team", "engineer", "special_forces", "exo_infantry", "autonomous_tank",
             "missile_battery", "scout_buggy",
         };
         static readonly string[] AirMix = { "helicopter", "fighter", "bomber", "recon_drone", "oneway_drone", "jet_fighter" };

@@ -959,8 +959,14 @@ export class ActionGame extends Game {
     applyUnitRules(this.rules);
     const civ = this.civs[civId];
     if (!civ?.alive || this.over) return { error: 'Your faction is no longer active.', code: 'inactive' };
+    // 2026-12-23: the Support Truck became the Repair Drone Team; an older replay's or client's truck orders (train, queue,
+    // upgrade) name the team instead (repairDrones.js)
+    if (cmd.unit === 'supply_truck' || cmd.type === 'supply_truck') {
+      const to = (k) => k === 'supply_truck' ? 'repair_drone_team' : k;
+      cmd = { ...cmd, unit: to(cmd.unit), type: to(cmd.type) };
+    }
     // base engineers (u.auto) are automatic: player and AI orders never move them
-    const p = this.point(cmd.point || cmd, cmd.tile), group = ownedUnits(this, civ, cmd.units).filter((u) => !u.auto);
+    const p = this.point(cmd.point || cmd, cmd.tile), group = ownedUnits(this, civ, cmd.units).filter((u) => !u.auto && !ACTION_UNITS[u.type].drone);   // + repair drones (2026-12-23)
     if (['move', 'capture', 'attack', 'hold', 'withdraw', 'deploy', 'collect'].includes(cmd.c)) for (const u of group) {
       u.supportTask = null; u.enter = 0;
       if (u.groupJob) u.groupJob = 0;   // Pass 3: a field order replaces a queued group route
@@ -1202,7 +1208,7 @@ export class ActionGame extends Game {
       tanks: ['tank', 'rifle_squad', 'autonomous_tank', 'rifle_squad'],   // 2026-11-20 tank pass: main gun blasts and the coax MG
       // 2026-12-12 visual showcase (docs/agents/SHOWCASE.md): a combined-arms engagement for capture work
       // 2026-12-13 unit-art review: the wheeled vehicles, field gun, SP gun, IFV and drones side by side
-      review: ['supply_truck', 'field_gun', 'missile_battery', 'air_defense', 'mech_infantry', 'sp_artillery', 'recon_drone', 'oneway_drone', 'armored_car', 'rifle_squad'],
+      review: ['repair_drone_team', 'field_gun', 'missile_battery', 'air_defense', 'mech_infantry', 'sp_artillery', 'recon_drone', 'oneway_drone', 'armored_car', 'rifle_squad'],
       showcase: ['rifle_squad', 'tank', 'rifle_squad', 'mech_infantry', 'mortar_team', 'rifle_squad', 'anti_armor', 'sp_artillery', 'rifle_squad', 'helicopter', 'armored_car', 'fighter'],
     };
     const types = rosters[key] || ['rifle_squad', 'rifle_squad', 'tank', 'armored_car', 'mortar_team', 'sp_artillery', 'helicopter', 'air_defense'];
@@ -1365,7 +1371,7 @@ export class ActionGame extends Game {
   /** A unit record's flags field [8] (unitRecord, snapTable). */
   unitFlags(u, d) {
     return (this.time - u.lastCombat < 1.5 ? 1 : 0) | (u.blocked > 9 ? 16 : 0) | (d.cat === 'artillery' && !u.goal ? 64 : 0) | (u.waitingCrossing ? 128 : 0) | (u.assisting ? 256 : 0) |
-      (u.deployed ? 512 : 0) | (u.setupUntil ? 1024 : 0) | (u.braced && !u.goal ? 2048 : 0) | (u.auto ? 4096 : 0) | (u.inside ? 16384 : 0) | behaviourBits(u, this.time);   // bits 17-21: posture + suppression (behaviour.js)
+      (u.deployed ? 512 : 0) | (u.setupUntil ? 1024 : 0) | (u.braced && !u.goal ? 2048 : 0) | (u.auto || d.drone ? 4096 : 0) | (u.inside ? 16384 : 0) | behaviourBits(u, this.time);   // bits 17-21: posture + suppression (behaviour.js)
   }
 
   /** Scale Phase 2, round 5: a wire string's id in the match's append-only table (snapTable; 0 = null / undefined). */

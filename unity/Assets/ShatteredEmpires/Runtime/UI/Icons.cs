@@ -344,9 +344,20 @@ namespace SE.Runtime.UI
                     Poly(c, 0.46f, 0.52f, 0.5f, 0.36f, 0.66f, 0.36f, 0.76f, 0.52f); Box(dark, 0.53f, 0.4f, 0.63f, 0.48f);
                     Line(c, 0.035f, 0.26f, 0.52f, 0.26f, 0.32f); Line(c, 0.045f, 0.16f, 0.32f, 0.5f, 0.26f);
                     break;
-                case "supply_truck":
-                    Wheels(c, 0.22f, 0.5f, 0.78f); Box(c, 0.08f, 0.3f, 0.62f, 0.7f); Poly(c, 0.64f, 0.42f, 0.84f, 0.42f, 0.92f, 0.56f, 0.92f, 0.7f, 0.64f, 0.7f);
-                    Box(dark, 0.72f, 0.46f, 0.84f, 0.54f);
+                case "repair_drone_team":
+                    // 2026-12-23 (replaced the Support Truck): the controller with his tablet, his quadcopter above, a weld spark
+                    Soldier(c, 0.3f, 0.9f, false);
+                    Box(c, 0.36f, 0.5f, 0.5f, 0.6f); Box(glow, 0.38f, 0.52f, 0.48f, 0.58f);
+                    Line(c, 0.035f, 0.56f, 0.2f, 0.88f, 0.42f); Line(c, 0.035f, 0.88f, 0.2f, 0.56f, 0.42f);
+                    foreach (var (x, y) in new[] { (0.56f, 0.2f), (0.88f, 0.2f), (0.56f, 0.42f), (0.88f, 0.42f) }) { Circle(new Color(c.r, c.g, c.b, 0.35f), x, y, 0.09f); Circle(c, x, y, 0.025f); }
+                    Box(c, 0.67f, 0.26f, 0.77f, 0.36f);
+                    Line(new Color(1f, 0.8f, 0.35f, 1f), 0.025f, 0.72f, 0.5f, 0.72f, 0.74f); Line(new Color(1f, 0.8f, 0.35f, 1f), 0.025f, 0.62f, 0.66f, 0.82f, 0.66f);
+                    break;
+                case "repair_drone":
+                    // the team's quadcopter from above, its welding torch lit
+                    Line(c, 0.04f, 0.22f, 0.22f, 0.78f, 0.78f); Line(c, 0.04f, 0.78f, 0.22f, 0.22f, 0.78f);
+                    foreach (var (x, y) in new[] { (0.22f, 0.22f), (0.78f, 0.22f), (0.22f, 0.78f), (0.78f, 0.78f) }) { Circle(new Color(c.r, c.g, c.b, 0.35f), x, y, 0.15f); Circle(c, x, y, 0.04f); }
+                    Box(c, 0.4f, 0.4f, 0.6f, 0.6f); Circle(new Color(1f, 0.8f, 0.35f, 1f), 0.5f, 0.66f, 0.05f);
                     break;
                 // ---------------------------------------------------- aircraft
                 case "helicopter":

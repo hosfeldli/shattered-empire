@@ -39,7 +39,7 @@ game ticks) plus the notes below. Regenerate after any data change. Combat agent
 | sp_artillery | 6 | 4 | 3 | 2 |
 | air_defense | 4 | 3 | 2 | 2 |
 | field_gun (shield) | 4 | 0 | 0 | 0 |
-| scout_buggy, supply_truck, missile_battery | 1–2 | 1–2 | 1 | 1 |
+| scout_buggy, missile_battery | 1–2 | 1–2 | 1 | 1 |
 
 Weapon penetration: pistol 0, carbine/rifle 1, SMG/LMG 2, MG/coax/mortar 3, flak/airburst 4, autocannon/howitzer 8, AAM 10,
 rockets/30 mm 12, bombs 14, fortress gun 15, tank cannon 16, drone strike 18, AT gun/launcher 19, warhead 20, guided missile 22.
@@ -95,7 +95,7 @@ off the threat. p(pen) = clamp(.5 + (pen − armour)/6). Indirect fire and aircr
 | exo_infantry | Infantry Fighting Vehicle | 2 | motor_works | 235/85 | 405 | 27 | 5 | 240 | 0 | 15 | 15 | autocannon | 1.6 | 3.0 |  | 1.0 | 5.7 | focused_fire | ATGM 62/10s r3.6 |
 | scout_buggy | Scout Buggy | 1 | town | 85/10 | 105 | 17 | 3 | 60 | 0 | 2 | 3 | mg | 1.6 | 1.6 |  | 1.9 | 8.8 | scan | vsBld ×0.60 |
 | armored_car | Armored Car | 2 | motor_works | 125/30 | 185 | 21 | 4 | 150 | 0 | 9 | 12 | mg | 1.6 | 2.8 |  | 1.5 | 7.2 | scan | vsBld ×0.60 |
-| supply_truck | Support Truck | 2 | heavy_weapons | 140/35 | 210 | 21 | 3 | 70 | 0 | 2 | 0 | — | — | 0.5 |  | 1.3 | 4.1 | repair | vsBld ×0.60 |
+| repair_drone_team | Repair Drone Team | 2 | heavy_weapons | 140/35 | 60 | 21 | 3 | — | 0 | — | 0 | — | — | — |  | — | — | repair (drone: 40 HP, 5 HP/s, leash 6; 2026-12-23, replaced the Support Truck) | |
 | field_gun | Field Gun | 2 | heavy_weapons | 170/60 | 290 | 24 | 4 | 130 | 0 | 2 | 27 | atgun | 2.6 | 5.1 |  | 0.7 | 5.7 | focused_fire | setup 1.5s; vsBld ×2.50 |
 | mech_infantry | Mechanized Infantry | 2 | motor_works | 195/65 | 325 | 26 | 5 | 190 | 0 | 13 | 17 | autocannon | 1.6 | 2.8 |  | 1.2 | 5.7 | focused_fire |  |
 | tank | Main Battle Tank | 2 | motor_works | 295/100 | 495 | 29 | 6 | 495 | 0 | 18 | 67 | cannon | 3.5 | 3.5 |  | 1.1 | 5.7 | focused_fire | blast 0.46; coax 8/1.2s r2.3; vsInf ×1.25; clears forest |
@@ -119,7 +119,7 @@ off the threat. p(pen) = clamp(.5 + (pen − armour)/6). Indirect fire and aircr
 | power_plant | Energy Generator | 1 | 160/30 | 18 | 380 |  |  |  |  |  |  |  |
 | barracks | Barracks | 1 | 170/0 | 17 | 320 |  |  |  |  |  | 3/0 | trains rifle_squad, anti_armor, mortar_team, special_forces |
 | motor_works | Vehicle Works | 2 | 300/110 | 30 | 380 |  |  |  |  |  |  | trains armored_car, mech_infantry, exo_infantry, tank |
-| heavy_weapons | Heavy Weapons Facility | 2 | 310/180 | 32 | 520 |  |  |  |  |  |  | trains field_gun, sp_artillery, air_defense, supply_truck |
+| heavy_weapons | Heavy Weapons Facility | 2 | 310/180 | 32 | 520 |  |  |  |  |  |  | trains field_gun, sp_artillery, air_defense, repair_drone_team |
 | airfield | Airfield | 2 | 360/220 | 38 | 450 |  |  |  |  | 7 |  | trains helicopter, fighter, recon_drone, bomber |
 | advanced_lab | Advanced Systems Lab | 3 | 450/300 | 42 | 380 |  |  |  |  |  |  | trains oneway_drone, recon_drone, autonomous_tank, missile_battery |
 | missile_silo | Strategic Missile Facility | 3 | 680/570 | 60 | 1250 | fortified |  |  |  |  |  |  |

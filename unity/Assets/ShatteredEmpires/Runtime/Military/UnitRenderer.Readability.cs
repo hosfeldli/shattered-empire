@@ -53,7 +53,7 @@ namespace SE.Runtime.Military
         public static int SquadMen(string type) => type switch
         {
             "rifle_squad" => 12, "militia" => 10, "special_forces" => 8, "anti_armor" => 5,   // exo_infantry: a vehicle (IFV) since 2026-11-18
-            "mortar_team" => 4, "engineer" => 1, _ => 6,
+            "mortar_team" => 4, "engineer" => 1, "repair_drone_team" => 3, _ => 6,
         };
 
         void CreateReadability()

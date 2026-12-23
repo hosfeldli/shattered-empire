@@ -580,7 +580,7 @@ export function stageRef(game) {
 // Warthog, Fighter Jet, bomber, both drones) up over the row on guard. The client (GameBootstrap.FeedbackShots.cs, group
 // 'veh') frames each vehicle close from three sides, the row at battle and operational zoom, and follows each aircraft.
 export const FB_VEHICLES = ['tank', 'autonomous_tank', 'exo_infantry', 'mech_infantry', 'sp_artillery', 'missile_battery', 'air_defense',
-  'armored_car', 'technical', 'scout_buggy', 'supply_truck', 'field_gun'];
+  'armored_car', 'technical', 'scout_buggy', 'repair_drone_team', 'field_gun'];
 export const FB_AIRCRAFT = ['helicopter', 'fighter', 'jet_fighter', 'bomber', 'recon_drone', 'oneway_drone'];
 export function stageVehicles(game) {
   const me = game.civs[0];
