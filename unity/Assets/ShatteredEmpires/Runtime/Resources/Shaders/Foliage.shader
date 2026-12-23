@@ -136,6 +136,8 @@ Shader "SE/Foliage"
                 SE_NatureTransform(instanceID, v.positionOS, v.normalOS, surface == 12u, p, n, c, root, s);
                 o.positionWS = p; o.normalWS = n; o.rootWS = root;
                 o.fireI = _Rock < .5 ? (half4)SE_FireOwn(root) : 0;
+                // blightatmo (as InstancedLit): r, the fire's ash (unused here), carries the Mire's corruption at the root
+                if (_Rock < .5) o.fireI.r = (half)SE_CorruptionOwn(root);
                 // bark keeps its own warm albedo rather than inheriting a green canopy tint (as InstancedLit)
                 bool bark = _Rock < .5 && (surface == 13u || surface != 12u && v.vcolor.r > v.vcolor.g * 1.15);   // 13: bark (build_trees.py)
                 half3 tint = bark ? half3(1, 1, 1) : (half3)c.rgb;
@@ -184,7 +186,7 @@ Shader "SE/Foliage"
                 if (leaf)
                 {
                     // sharpened alpha-to-coverage (see the header): a one-pixel ramp at the cutoff, never a dither
-                    half cut = (half)_Cutoff + fireV.a * .3h;   // a charring crown thins out
+                    half cut = (half)_Cutoff + fireV.a * .3h + fireV.r * .12h;   // a charring crown thins out (and a dying one, blightatmo)
                     half a = (tex.a - cut) / alphaWidth + .5h;
                     clip(a - .02h);
                     coverage = saturate(a);
@@ -235,6 +237,12 @@ Shader "SE/Foliage"
                     half field = (half)(sin(sp.x + sin(sp.z * .83) * 2.1) * sin(sp.y * 1.17 + sin(sp.x * .71) * 2.3) * sin(sp.z * .93 + sp.y * .41));
                     ember = fireV.g * saturate(ch * 3.0h) * smoothstep(.82h, .95h, field) * (.25h + .45h * flick);
                 }
+                // blightatmo (as InstancedLit): a tree standing where the Mire's slick has held dies back to grey
+                UNITY_BRANCH if (!rock && fireV.r > .01h)
+                {
+                    half lum = dot(albedo, half3(.30h, .59h, .11h));
+                    albedo = lerp(albedo, half3(lum, lum, lum) * half3(.72h, .70h, .66h), saturate(fireV.r * 1.3h) * .9h);
+                }
                 half smoothness = 0;
                 if (_SE_WxParams.z > .5)
                 {
@@ -265,6 +273,9 @@ Shader "SE/Foliage"
                     light += l.color * saturate(dot(n, l.direction) * (leaf ? .6h : 1.0h) + (leaf ? .4h : 0.0h)) * l.distanceAttenuation;
                 LIGHT_LOOP_END
                 #endif
+                // effect lights (fires, blasts, muzzle flashes: SECommon SE_FxLights, as SE_Shade); crowns pass the light through
+                // and round them, as InstancedLit's lighting pass
+                if (_SE_FxLightCount > 0) light += SE_FxLights(i.positionWS, n) + (leaf ? SE_FxLights(i.positionWS, half3(0, 1, 0)) * 1.4h : 0);
                 half3 ambient = SE_Ambient(n);
                 half3 color = albedo * (light + ambient);
                 half3 viewDir = (half3)normalize(GetWorldSpaceViewDir(i.positionWS));
