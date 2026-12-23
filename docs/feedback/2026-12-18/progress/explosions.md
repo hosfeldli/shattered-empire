@@ -80,6 +80,40 @@ No Workshop or Asset Store textures are used.
 **API for blightfx.** `EffectsRenderer.Detonated` (`Action<BlastInfo>`: Point, Radius, Strength, Kind, Water, Air)
 fires once per blast drawn. Noted in docs/agents/REQUESTS.md. No Horde/Mire* file was touched.
 
+## HE pass (units and effects, 2026-12-23)
+
+Direction: high explosive does not burn. A detonation is a very brief flash and light pulse, then earth, dust, smoke, debris, a shock ring and a ground surge. Orange fire is kept for fuel, ammunition cook-offs, incendiaries and burning wrecks, plus a small, brief core in bombs. The blast should be low, wide and dirty, with no mushroom cap and no stack of blobs.
+
+- **Calibre table** (`EffectsRenderer.Explosions.cs` `CalibreOf`, `CalibreOfScale`, `RocketHit`). Fire drops to .10 to .20 for mortar, howitzer, HIMARS, missiles, rockets, tank HE, AT hits and the default shell, and to .4 for bombs. Dirt goes up a little.
+- **Fireball lobes only for fuel.** `Detonate` draws the simulated fireball sprites only for `BlastKind.Vehicle` and `CookOff`. The strategic warhead keeps its own fireball (`StrategicFireball`).
+- **Flash.** About three frames (.05 s), smaller (.6 of the old size) and whiter for HE. The .13 s orange core is drawn only for fuel and, shorter, for bombs.
+- **Light pulse** (`BlastLight`). For HE it is near-white and about half as long, with a faster decay. Fuel keeps the warm, longer pulse.
+- **Bomb core.** One small early dome of fire (a held flipbook frame, upright), gone in .34 s.
+- **The HE ground burst.** Four to eight earth-and-dust billows punched out sideways and a little up. They are braked hard by drag (2.6), so the cloud stays wide and close to the ground. On flak and air bursts they are dark smoke. Thrown earth plumes fan out wider (spread .4 to 1) and lower (1.5 × D rather than 2.4 × D, three quarters upward). The base surge is denser and lives longer.
+- **Fragments.** For HE: two plus three per strength, short (.12 to .26 s) pale streaks instead of long orange ones.
+- **Lingering smoke.** It now lives 10 to 20 s (was 6 to 12 s). It starts lower, barely rises (vertical speed .012 to .028, lift .006), drifts with the wind (drag 1.1, so it settles to a slow drift), spreads slowly (growth halved) and thins as it fades. It is a free billow of a denser smoke frame with its ground fade starting below the floor, because upright it stood as a column at range. Under load (rings above 60 %) there is half as much of it and it lives shorter, so a barrage thins its oldest smoke instead of evicting it.
+- **No bobbing or spin** (`Billboard.shader`). Blast sprites lose the vertical part of the smoke eddy and keep only a third of the sideways part. Free billows keep their birth angle rather than spinning, so they no longer pop or swim.
+- **Debris lands and stops.** One short thud (rebound .1 of the impact speed, only above .2) and a short skid (.22), then it lies still.
+- **Water foam.** The two flat foam rings (Ring kind 2), which the shore clipped into hard quarter-circle sheets, are replaced by four to five low, soft spray billows that fade into the water.
+- The barrage thinning is unchanged.
+
+HE pass captures: `D:\Projects\se_scratch\fb\explosions_shots\he1` to `he4`. `he4` is the final one (player `units4`). Compared with `after_final`:
+- `barrage_tactical`: no orange mushrooms. The field is covered in low, wide, dirty brown-grey bursts and a drifting pall, with a white flash only on the newest hits. Orange is left only in the wildfires.
+- `howitzer_b_fireball` and `howitzer_t_fireball`: a dark earth burst with clods and fragments thrown out, low on the ground beside the ruin.
+- `howitzer_t_smoke` and `bomb_t_smoke`: a thin dust and smoke haze over the impact at tactical zoom.
+- Steep earth fans read as dark vertical streaks at range in `he3`, so `he4` lowers and widens them.
+
+HE pass perf (same barrage):
+
+| Build | View | Quiet | Barrage avg | Worst | Skipped |
+|---|---|---|---|---|---|
+| he1 (units1) | tactical | 11.2 ms | 15.5 ms (64.5 fps) | 250 ms | 659 |
+| he3 (units3) | tactical | 11.6 ms | 14.4 ms (69.3 fps) | 222 ms | 997 |
+| he4 (units4) | tactical | 11.5 ms | 14.5 ms (69.0 fps) | 236 ms | 1228 |
+| he4 (units4) | operational | 10.1 ms | 12.3 ms (81.5 fps) | 188 ms | 1444 |
+
+Every run is well above the 41 fps cap. The "skipped" count rises because lingering smoke now lives 10 to 20 s, so the ring evicts its oldest particles during the 8 s barrage. Under load, the linger is halved and shortened, so the evicted ones are thinned, nearly faded smoke.
+
 ## Captures
 
 `node tools/fb-shots.mjs --player=<exe> --out=<dir> --only=explosions` is a new group, run only when named. It is a lab
@@ -135,12 +169,12 @@ fps.
 ## Release notes
 
 **Visuals & audio**
-- Explosions are rebuilt from a simulated fireball: every blast blooms, rolls over and rises as it cools, glowing through its own smoke, then leaves sun-lit smoke that drifts with the wind.
-- Blasts now scale with the weapon: a mortar bomb, a howitzer shell, a rocket strike and an aircraft bomb look and sound different, from a quick dirty pop to a towering fireball with a dark column of smoke.
-- Shells thrown into soil fling dark plumes of earth, clods that land and bounce, and a dust surge rolling out along the ground; in water they raise a white column and spray.
-- Destroyed vehicles burst into a fierce fuel fireball and black smoke; a magazine hit roars a column of fire out of the turret ring. Collapsing buildings boil up a dust cloud.
-- Flak bursts leave black puffs hanging in the sky, and a strategic warhead's fireball now rolls up under its mushroom cloud.
-- Each blast lights its surroundings with a warm pulse that lasts longer for bigger blasts; heavy barrages thin each blast automatically so big battles stay smooth.
+- Shell and rocket hits no longer burst into orange fireballs. High explosive now gives a split-second white flash and light pulse, then a low, wide burst of earth, dust and smoke with clods, fragments and a ground surge rolling out.
+- Fire is kept for what really burns: destroyed vehicles burst into a fuel fireball with black smoke, a magazine hit roars fire out of the turret ring, and bombs show a brief small core of fire inside their dirt cloud.
+- Blasts scale with the weapon, from a mortar's quick dirty pop to a howitzer's heavy earth burst and an aircraft bomb's towering dirt cloud. Each one lights its surroundings with a short pulse.
+- Smoke from a blast hangs low for 10 to 20 seconds, spreading and thinning as the wind carries it off, instead of floating and bobbing upward. Dust and smoke sprites no longer spin or pop.
+- Thrown earth and debris land with a thud and stay down instead of bouncing around. Shells in water raise a white column and soft spray, without the hard flat foam sheet at the shore.
+- Collapsing buildings boil up a dust cloud, flak leaves black puffs hanging in the sky, and heavy barrages thin each blast automatically so big battles stay smooth.
 
 ## Handoff
 
@@ -157,7 +191,9 @@ The vehicles lane continues from this branch.
 - The `Detonated` event.
 - The capture lab.
 
-**Unfinished / next steps:**
+**Update, 2026-12-23 (units and effects HE pass).** The shell fireball (mushroom) is gone for HE. The water foam sheet is replaced. Lingering smoke lives longer. Still open: at the close `_d_smoke` frame (4.5 s), the linger reads only faintly against bright grass, although it shows as a haze at tactical zoom. If it should read closer up, raise the linger alpha (.62 base) in `Detonate`.
+
+**Unfinished / next steps (at the explosions lane's wind-down; the first three are addressed above):**
 - The fireball shape still reads a little like a cartoon mushroom at the shell's .32 s frame (`bomb_b_fireball`). A wider, less symmetric charge in `tools/blender/build_explosion_flipbook.py` (for example two or three offset charges, or more BURST) and a re-bake at RES 64 would help. Copy the two PNGs to `Runtime/Resources/Textures/` and keep the metas.
 - Lingering smoke is thin by the `_d_smoke` shot (4.5 s+). Raise the linger alpha or life in `EffectsRenderer.Explosions.cs` Detonate (the "smoke it leaves" loop), and recapture.
 - Water: the white foam ring draws as a hard, quarter-circle "sheet" where the terrain clips it. It is the legacy `Ring` (kind 2) in `WaterBlast`: lower or remove it, or use a blast sprite.
