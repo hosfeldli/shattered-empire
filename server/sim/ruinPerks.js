@@ -4,7 +4,7 @@
 //
 //   town        Tax base: +40 Materials/min per town held (stacks); its headquarters still goes up 20% faster.
 //   industrial  Vehicle plant: the Vehicle Works and Heavy Weapons Facility of that base build 15% faster (was 12%, works only).
-//   metro       Metro tunnels: your infantry move 25% faster on your own territory (does not stack); its headquarters
+//   metro       Metro tunnels: your infantry move 20% faster on your own territory (does not stack); its headquarters
 //               keeps +15% health.
 //   military    Armoury: the first time you establish it, two rifle squads muster at the headquarters for free; its
 //               barracks train 12% faster.
@@ -23,7 +23,7 @@ import { ACTION_UNITS, RUIN_TYPES } from './actionDefinitions.js';
 export const RUIN_PERKS = {
   town: { materials: 40 / 60, hqTime: .8 },
   industrial: { factories: ['motor_works', 'heavy_weapons'], production: .85 },
-  metro: { infantryPace: 1.25, hqHp: 1.15 },
+  metro: { infantryPace: 1.2, hqHp: 1.15 },   // 1.25 in the first sims: metro holders won 74% (others 41-59%)
   military: { garrison: ['rifle_squad', 'rifle_squad'], factories: ['barracks'], production: .88 },
   coastal: { supply: 20, maxCount: 2, factories: ['airfield'], production: .88 },
   research: { research: .65 },
@@ -100,7 +100,7 @@ export function perkValue(game, civ, kind) {
     case 'military': return 2.5;
     case 'coastal': return perkCount(game, civ.id, 'coastal') < RUIN_PERKS.coastal.maxCount ? 2.5 : .5;
     case 'research': return perkCount(game, civ.id, 'research') ? .5 : 3;
-    case 'metro': return perkCount(game, civ.id, 'metro') ? .5 : 3;
+    case 'metro': return perkCount(game, civ.id, 'metro') ? .5 : 2;   // the centre is contested enough already
     default: return 0;
   }
 }
