@@ -67,7 +67,16 @@
       "The desert biome is gone. Dry, warm lands now generate as plains, and older maps and saves that had desert load with plains in its place. The Arid option is removed from the biome picker.",
       "The strategic bomber now cruises twice as high as before, so it may slip past the top of the screen at close zoom. Its bombs take longer to fall and still land exactly when the hits register.",
       "Bases no longer have decorative clutter: the yard vignettes, utility lots, water towers and decor camps are gone, so your real buildings, walls and defences read clearly.",
-      "Aircraft now ease over hills and valleys instead of hugging every bump of the ground. They start climbing before a ridge, keep a safe clearance and settle gently into valleys."
+      "Aircraft now ease over hills and valleys instead of hugging every bump of the ground. They start climbing before a ridge, keep a safe clearance and settle gently into valleys.",
+      "Tanks, IFVs, self-propelled guns and the autonomous tank were rebuilt to look like real armour. They have slim, full-length guns, seven or six paired road wheels, a raised drive sprocket and idler with return rollers, and tracks that follow them."
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Vehicle paint is more muted and weathered. Team colour now shows as small tactical plates and thin stripes instead of large bright panels. Sights and sensors are dark coated glass instead of bright cyan.",
+      "Tanks are drawn closer to true scale (1.1x, was 1.25x), so they no longer dwarf the infantry and the other vehicles.",
+      "The autonomous tank's glowing light strips are now small marker lights, and its sensor mast is a compact real-world sensor head."
      ]
     }
    ]
