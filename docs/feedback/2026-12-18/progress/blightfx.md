@@ -59,7 +59,7 @@ FB-SHOTS truth blightfx_op_0: ... centroid offset drawn-newest 0.000 u, field ag
 ### 4. Death debris
 - Up to 2,400 husks (pooled ring buffer, instanced): curled up, or on their backs with legs splayed. They sink into the tar and fade over about a minute.
 - Tar stains (a 900-entry fading-decal ring) fade over about a minute.
-- Husks and tumbling bodies are tar-dark. The model's pale belly read as cream paper cut-outs in the first captures.
+- Husks, tumbling bodies and bodies flipped onto their backs by craters and gun lanes are tar-dark. The model's pale belly read as cream paper cut-outs in the first captures.
 
 ### 5. Hit flashes and wet impact puffs
 - A flash on the slick, coloured by weapon:
@@ -94,6 +94,7 @@ FB-SHOTS truth blightfx_op_0: ... centroid offset drawn-newest 0.000 u, field ag
 
 Captures are in `D:\Projects\se_scratch\fb\blightfx_shots\{before,after}\{blightfx,mire}`.
 - `before` was run with `--perf-off=blightfx,mirealign`.
+- `after` is the first full build. `after2\{blightfx,mire}` is after the merge of feature/unity-client (blightatmo in). `after3\blightfx` is the final player, with bodies flipped onto their backs tarred dark (in `after2` they read as cream cut-outs along the gun lanes).
 - New capture groups:
   - `--scenario=blightfx`: group `blightfx`, server staging `fbfx`. A dense tide on a line of armoured cars, technicals, a buggy, an IFV and flamethrower squads, with SP guns and mortars shelling it.
   - Group `mirefx` in the mire run: the Worm heave and core, spire swell and spire death.
@@ -104,6 +105,12 @@ Best pairs:
 3. `mire/mire_creatures_0`: creatures in the base. After, they press and bite at the defenders, and the dead stay down.
 4. Proof of alignment: `after/blightfx/blightfx_op_0_truth.png`.
 
+In the final run (`after3`), the truth overlay counted 305 of 324 knots inside the drawn mass. 68 of 103 recent shots landed on it; this run's tide overran the line, so many shots went at bodies on open ground. The centroid offset was 0 to 0.43 u.
+
+### Known issues (left for a follow-up)
+- Burning bodies at the front can wash out to a pale flame colour where many burn together (`after3/blightfx_close_1`, top left).
+- On a wide scorch the thin ember veins still form a visible contour pattern (`after3/blightfx_close_1`, right). Dimming `MireHeap.hlsl`'s scorch emission or giving it a shorter life is a one-line change.
+
 ## Performance
 
 FPS was measured over the waits (`FB-SHOTS … fps`). The machine was shared with several other lanes' Unity builds and players, so single readings swing widely. Means are given.
@@ -112,6 +119,7 @@ FPS was measured over the waits (`FB-SHOTS … fps`). The machine was shared wit
 |---|---|---|
 | blightfx (26 shots, tide of ~5,500 on the line) | 67.9 | 71.0 |
 | mire wide/edge/creatures (14 shots) | 59.8 | 103.6 |
+| blightfx, final player (`after3`) | | 77.3 |
 
 There is no measurable cost; the differences are machine noise.
 - Everything is pooled: fixed arrays of 96 wounds, a 2,400-husk ring and the shared particle rings.
@@ -120,9 +128,8 @@ There is no measurable cost; the differences are machine noise.
 
 ## Tests
 - EditMode: `MireWoundsTests` (new). A crater opens a hole and closes; bodies are pushed to the rim; sustained fire carves one lane with banks; scorch merges.
-- Node: `npm test`.
-
-Results are in the hand-back.
+- Node: `npm test`. 779 tests: 778 passed, 0 failed, 1 skipped. The load test passed: four 12-empire matches, tick p95 44.6 to 49.2 ms.
+- Unity EditMode: 20 tests: 19 passed, 0 failed, 1 skipped (`CoreTests.ServerFixturesWhenPresent`, ignored when fixtures are absent). All 4 `MireWoundsTests` passed.
 
 ## Release notes
 - The Mire now reacts to being hurt. Shells and bombs blow a clean hole in the mass and throw creatures outward, and the slick closes back over the crater over a few seconds.
