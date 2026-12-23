@@ -47,6 +47,8 @@ for (const biome of biomes) {
   if (arg('scenario', '') === 'reward') args.push('-battle', 'fbreward', '-objective', 'horde');
   // --scenario=claim (claimunseen, 2026-12-20): fog on, two rifle squads right-click a never-seen site (group 'claim', about 1 minute)
   if (arg('scenario', '') === 'claim') args.push('-battle', 'fbclaim');
+  // --scenario=ruins (ruins, 2026-12-22): ruined cities of each kind with units for scale, the damage bands on your base (group 'ruins', about 3 minutes)
+  if (arg('scenario', '') === 'ruins') args.push('-battle', 'fbruins');
   if (biome) args.push('-battle', 'fbref', '-biome', biome);
   // --perf-off=a,b: feature switches (PerfFlags.ParseOff), e.g. mirepile for the Mire's piling off (a before shot)
   if (arg('perf-off', '')) args.push('-perf-off', arg('perf-off', ''));
