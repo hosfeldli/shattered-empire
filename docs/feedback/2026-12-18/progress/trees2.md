@@ -97,3 +97,12 @@ About 16% fewer trees are drawn per view. LOD0 triangles per tree are within +2%
 - Trees are thinner and more open. Crowns are a few separate leafy clumps on visible branches instead of one dense ball, so you can see the ground and your units under and between them from the battle camera.
 - Forests are a little less crowded, and spruces are slimmer with gaps between their branch tiers. Oaks spread wide and low, poplars stand as narrow columns, and birches are light and airy.
 - Tree foliage is calmer: each clump has a sunlit top and a shaded underside, and the fine leaf pattern no longer flickers as busy noise at the battle zoom.
+
+## Tests
+
+These ran after the last merge of feature/unity-client (`git merge` at bf615b3).
+
+- **`npm test`:** 810 tests: 807 pass, 2 fail, 1 skipped.
+  - The release-notes schema test failed on my added bullets: one Highlights block reached 20 bullets, over the limit of 14. The block was split (bf615b3), and the test now passes 5/5.
+  - The other failure was the known-flaky `worker: spectator deltas, resync, reconnect and pace`. Rerun alone, it passes 4/4.
+- **Unity EditMode** (batch, under the editor lock and BUILD_LOCK): 20 tests, 19 passed, 0 failed, 1 skipped.

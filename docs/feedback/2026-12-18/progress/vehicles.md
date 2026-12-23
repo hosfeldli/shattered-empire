@@ -226,3 +226,50 @@ All are under `D:\Projects\se_scratch\fb\vehicles_shots\`. The same staging and 
 - fb-shots fps across the vehicle shots: 44-114 in the final run and 55-136 in the run before it, with the same models and only the lens colour changed. Both were at 1920x1080, high quality, with other lanes' builds running. The swing between two runs of nearly the same build is the machine load.
 - The first pass gave 88-141 after and 53-115 before. There is no regression beyond machine noise, since the merged LOD tiers are on budget and instancing is unchanged.
 - Each tracked vehicle has a grouser plate per link, which doubles the instanced link boxes at close zoom only (Plate batch).
+
+## Tests (second pass and trees2)
+
+These ran after the last merge of feature/unity-client (`git merge` at bf615b3).
+
+- **`npm test`:** 810 tests: 807 pass, 2 fail, 1 skipped.
+  - The release-notes schema test failed on my added bullets: one Highlights block reached 20 bullets, over the limit of 14. The block was split (bf615b3), and the test now passes 5/5.
+  - The other failure was the known-flaky `worker: spectator deltas, resync, reconnect and pace`. Rerun alone, it passes 4/4.
+- **Unity EditMode** (batch, under the editor lock and BUILD_LOCK): 20 tests, 19 passed, 0 failed, 1 skipped.
+
+## Handoff (2026-12-23)
+
+**Done and committed on fb/vehicles (never pushed):**
+- vehicles pass 2 (all 8 critique points);
+- trees2 (`trees2.md`);
+- the forest-edge units ref views.
+
+**Not started.** The coordinator's units-and-effects queue arrived during this pass. Each item below is unstarted, with the briefs given:
+1. **Helicopter and Warthog redesign.**
+   - Proportions:
+     - helicopter: a tandem-cockpit attack helicopter with stub wings, pylons, a chin gun, tail boom, tail rotor and fin;
+     - Warthog: straight wings, twin engine pods high on the rear fuselage, twin tails, the nose cannon and hardpoints.
+   - Panel and rivet normals, framed canopy glass, a matte weathered finish with soot, faded markings, and no emissive lights.
+   - A rotor disc with a believable blade count and droop, and correct scale.
+   - The models come from `tools/blender/build_atlas_vehicles.py` (Helicopter, Warthog) with `se_atlas` bakes.
+2. **fb/readable** (HEAD 6d4e31a; handoff in `readable.md` on that branch). The upgrade-icon sync bug and the roof rank badges come first. Drop its counter-tag plating and that release note, because feature/unity-client 0171d04 removed counter tags.
+3. **fb/explosions** (HEAD 42d8d78; NOT merged by the coordinator). The user's direction:
+   - "Not so much fire is needed": HE detonations get a few-frame flash and light pulse, then dust, dirt, smoke, debris, a shock ring and a ground dust surge.
+   - No mushroom caps and no stacked blobs.
+   - Ballistic debris that lands and stops.
+   - Buoyant smoke that slows and drifts for 10-20 s, with no bobbing or hovering sprites.
+   - Soft particles.
+   - Fire only for fuel, cook-offs, incendiaries and wrecks, plus a small, brief core in bombs.
+   - Fix the hard water-foam sheet.
+   - Keep the barrage cap: 41 fps at tactical.
+   - Judge on `explosions_shots\after_final\barrage_tactical.png`.
+4. The rest of readable: zoom icons and team rings (mostly done), and infantry helmets.
+5. **fb/bodycam** (ec74864, WIP, not compiled; handoff in `bodycam.md` on that branch).
+6. **fb/mirepolish:**
+   - e713852 is built and verified;
+   - 88275e1 is WIP: brighter slick and creatures;
+   - handoff in `mirepolish.md`;
+   - build script `mirepolish_logs\build3.sh`.
+
+**Tooling for whoever continues** (scratchpad scripts in this session):
+- `build3.ps1 -name <tag> -caps "veh=<dir>;ref=<dir>"` waits on BUILD_NEXT and BUILD_LOCK, reserves BUILD_NEXT, builds the player, runs fb-shots, and restores the build-rewritten settings.
+- `editmode.ps1` runs EditMode under both locks.
