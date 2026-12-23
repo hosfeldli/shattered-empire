@@ -119,6 +119,15 @@ The before baseline is `D:\Projects\se_scratch\fb\artaudit_before`, at 4b5152fe4
   - Deep open sea is opaque, like the ocean beyond the map, so no tone step shows where they meet.
 - **Shots.** `D:\Projects\se_scratch\fb\artaudit_shots\ocean`: `a6` and `a7` before, `a8` and `a8_s11` after, and `tri_dusk.png`.
 
+### Building quality pass, part 1: airfield, heavy weapons, motor works, depot
+- **Scale** (1 unit = 25 m; door at least .09, storey .12, vehicle bay at least .18):
+  - **Airfield.** The two .35 arched hangars were smaller than the parked fighter (span .35). They are now one hangar, r .26 and .27 high, with a .42 x .22 door, end buttresses, a door head, crown strips and vents. The emblem sits on a plinth on its crown. The netted store, drums and gas bottles moved clear of it. Collision is one wall (.53 x .34) inside the old pair.
+  - **Heavy weapons.** The gantry was .76 wide and .40 tall, over the whole hall and above the ridge. It now spans only the bay apron: legs at x -.05 and .29, girder at .30, short rails. The hall gained a concrete cornice, a gutter, a sill band, four tall windows between the front pilasters, and a mono-pitch stores lean-to on the right flank (new collision wall .065 x .24). The right-side windows moved to one upper row.
+  - **Motor works.** The office is three storeys (.36), against the hall's .37 ridge. It has floor bands, a stair tower with a glazed slot, a plinth and a door canopy.
+  - **Depot.** The roller doors are .18 x .14 (they were .17 tall). The loadout bin and chute come down to the truck: chute foot .125, roof .31, legs .30.
+- **Badges.** FacilityAnchors.RankBadge (it arrives with feature/unity-client) has no entries. All four use the automatic roof anchor, which follows the new roofs.
+- **Previews.** D:\Projects\se_scratch\fb\artaudit_logs\bq\png (*_f.png is the front; new is on the left, HEAD on the right).
+
 ## Drifted bridge pieces (left as committed)
 These committed models differ from a fresh export of `build_bridges.py` in their geometry, not only their surfaces. They were not re-exported, so that someone's hand fix is not lost:
 - Steel: BridgeSteel_Fallen, BridgeSteel_Rail, BridgeSteel_Rail_D
@@ -137,10 +146,11 @@ Caveat, found later during the sandbag work: the exporter does not keep vertex o
 - Sandbags are real filled bags now: slumped, pillow-ended and tied, laid in a running bond that bends round curved walls, muddy at the foot. Blasts knock whole bags out. Barricades, gun pits, bunkers, forts, the headquarters and trenches all use them.
 - Country roads lie on hills properly: no more pale verge wedges poking through the asphalt, no more tented junctions on a crest, and far less road hanging over or sinking into a slope. Long roads also meander gently again instead of zig-zagging at every hex.
 - The seam on open sea is gone: the edge of the map no longer shows a dark hexagon outline with slivers of white sky where the map's water meets the ocean beyond it, at any zoom or time of day.
+- Factories are sized to what they build: the airfield has one hangar big enough for its fighter, the heavy weapons crane no longer towers over a plain box hall (now with windows, a cornice and a lean-to), and the motor works office is three storeys.
+- The supply depot's truck doors are truck-sized, and its loading chute now comes down to the truck under it.
 
 ## Queue
+(Coordinator 2026-12-23: bridges, sandbags and barbed wire moved to the units agent. The bridge notes were sent to it.)
 1. Ruins completion: merge fb/ruins at 5add166 and compile it first.
-2. Building quality pass: scale, bevels, materials, readability; coordinate badge anchors with the readable lane.
-3. Bridges: a river crossing in the fbart staging, then capture.
-4. Cliffs and infantry shadow banding.
-5. Flood and drop smoke: fb/mapevents-polish at 804645f, coordinated with the gameplay agent.
+2. Building quality pass, the remaining types.
+3. Cliffs.

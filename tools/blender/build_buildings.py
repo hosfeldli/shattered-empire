@@ -567,13 +567,21 @@ def vehicle_works():
     a.box((.10, y1 + .006, .252), (.33, .016, .02), 'hazard', bevel=0)
     tank(a, .10, .17, 0., UNIT_K)
     for x in (-.30, .10): a.accent(x, y1 + .017, .262, .2, .012, .012, .4)
-    # the office: two storeys, flat roof, the emblem
-    a.box((.42, -.25, EAVE_2ST / 2), (.22, .44, EAVE_2ST), 'brick', bevel=.008)
-    parapet_roof(a, .42, -.25, .22, .44, EAVE_2ST, 'roof_tar')
-    windows(a, .42, -.25, .22, .44, .0, 2, .12, 2); side_windows(a, .42, -.25, .22, .44, .0, 2, .12, 4, ('right',))
+    # the office: artaudit 2026-12-23: three storeys (it stood as a two-storey hut beside the hall), a stair tower with
+    # a glazed slot, a plinth course and a canopy over the door; flat roof, the emblem
+    OFF = .36
+    a.box((.42, -.25, .015), (.235, .455, .03), 'concrete2', bevel=.004)
+    a.box((.42, -.25, OFF / 2), (.22, .44, OFF), 'brick', bevel=.008)
+    for z in (.12, .24): a.box((.42, -.25, z), (.226, .446, .008), 'concrete2', bevel=.002)            # floor bands
+    parapet_roof(a, .42, -.25, .22, .44, OFF, 'roof_tar')
+    windows(a, .42, -.25, .22, .44, .0, 3, .12, 2); side_windows(a, .42, -.25, .22, .44, .0, 3, .12, 4, ('right',))
+    a.box((.30, -.36, (OFF + .05) / 2), (.05, .1, OFF + .05), 'brick', bevel=.006)                  # stair tower
+    a.box((.30, -.36, OFF + .055), (.058, .108, .01), 'concrete2', bevel=.002)
+    a.box((.30, -.309, OFF / 2 + .03), (.02, .006, OFF - .1), 'glassb', bevel=0)
     a.box((.42, -.028, .05), (.05, .008, .09), 'door', bevel=0, role='detail')
-    hvac(a, .42, -.42, EAVE_2ST + .01)
-    emblem(a, .42, -.2, EAVE_2ST + .013, .14)
+    a.box((.42, -.012, .1), (.09, .032, .008), 'concrete2', bevel=.002)                               # door canopy
+    hvac(a, .46, -.40, OFF + .01)
+    emblem(a, .44, -.2, OFF + .013, .14)
     # apron: concrete, oil stains under the bays and the crane
     pad(a, -.06, .23, .84, .28, 'concrete2')
     for (x, y, w, d, g) in ((-.30, .16, .12, .06, .3), (.10, .32, .1, .05, -.5), (-.36, .3, .08, .05, .9), (.3, .14, .06, .04, 0)):
@@ -604,7 +612,8 @@ def vehicle_works():
 def heavy_weapons():
     """An oxide-red assembly hall under a clerestory monitor, with a portal gantry crane on rails across the yard (an
     artillery barrel on its hook), a proof bunker and a howitzer on the test pad. R44: the hall drops to the shared .28
-    eave (it stood a storey above every other facility), the crane to .40, and the howitzer is at its in-game size."""
+    eave (it stood a storey above every other facility) and the howitzer is at its in-game size. artaudit 2026-12-23: the
+    gantry spans the bay apron only, under the eave; the hall gains a cornice, gutter, tall windows and a stores lean-to."""
     t = 'heavy_weapons'; a = Rec('Bld_' + t, t)
     plinth(a, 0, -.08, 1.04, .9)
     a.box((.12, -.18, .015), (.69, .48, .03), 'concrete2', bevel=.004)
@@ -613,25 +622,36 @@ def heavy_weapons():
     a.box((.12, -.18, .355), (.62, .14, .04), 'glassb', bevel=0)                        # clerestory monitor
     gable_x(a, -.19, .43, -.18, .14, .375, .40, 'roof_hvy', oh=.01)
     for k in range(5): a.box((-.18 + k * .15, .053, EAVE_HALL / 2), (.024, .02, EAVE_HALL), 'concrete2', bevel=.002, role='detail')
+    # artaudit 2026-12-23: the hall read as a plain brick box. A concrete eave cornice with a gutter, a sill band, tall
+    # windows between the front pilasters either side of the bay, and a mono-pitch lean-to (stores) on the right flank
+    a.box((.12, -.18, EAVE_HALL - .008), (.684, .474, .016), 'concrete2', bevel=.003)
+    a.box((.12, .062, EAVE_HALL - .018), (.69, .014, .01), 'dark', bevel=0, role='detail')
+    a.box((.12, .056, .085), (.672, .008, .008), 'concrete2', bevel=0, role='detail')
+    for x in (-.135, -.075, .315, .375): a.box((x, .054, .165), (.036, .006, .14), 'glassb', bevel=0)
+    a.prism([(.455, 0.), (.52, 0.), (.52, .125), (.455, .16)], 'y', -.38, -.14, 'brickr', bevel=.004)
+    a.prism([(.448, .158), (.528, .118), (.528, .13), (.448, .17)], 'y', -.39, -.13, 'roof_hvy', bevel=.002)
+    a.box((.523, -.26, .05), (.006, .05, .09), 'door', bevel=0, role='detail')
     roller_door(a, .12, .05, .30, .23)
     a.accent(.12, .07, .265, .32, .02, .012, .45)
-    side_windows(a, .12, -.18, .67, .46, .03, 2, .12, 5, ('right',))
+    side_windows(a, .12, -.18, .67, .46, .16, 1, .12, 5, ('right',))
     a.box((-.39, -.2, .07), (.2, .36, .14), 'concrete', bevel=.01)                      # proof bunker, earth-banked
     a.prism([(-.5, -.39), (-.5, -.01), (-.47, -.01), (-.47, -.39)], 'z', 0, .1, 'earth', bevel=.01, inset=(1, .9))
     a.box((-.39, -.2, .146), (.21, .37, .012), 'concrete2', bevel=.003)
-    # the gantry crane: legs on rails either side of the yard, a girder over the hall front, trolley and barrel
-    for x in (-.24, .48):
-        a.box((x, .02, .004), (.02, .84, .008), 'steel', bevel=0, role='ground')
-        for y in (.1, .34):
-            a.beam((x, y, 0), (x, y, .40), .011, 'crane', segs=6)
-        a.beam((x, .1, .38), (x, .34, .38), .009, 'crane', segs=6)
-        a.box((x, .22, .012), (.04, .3, .024), 'crane', bevel=.003)
-    a.box((.12, .22, .41), (.76, .05, .05), 'crane', bevel=.004)
-    for k in range(9): a.beam((-.24 + k * .09, .22, .385), (-.195 + k * .09, .22, .435), .003, 'dark', segs=4)
-    a.accent(.12, .22, .435, .5, .012, .052, .35)
-    a.box((.2, .22, .375), (.07, .07, .03), 'dark', bevel=.003)
-    a.beam((.2, .22, .36), (.2, .22, .2), .002, 'steel', segs=4)
-    a.cyl((.06, .22, .19), 'x', .018, .014, .34, 'gun', segs=10, bevel=0)                 # barrel on the hook
+    # the yard gantry: artaudit 2026-12-23: a portal over the bay apron only (it was .76 wide and .40 tall, over the whole
+    # hall front and above the ridge), legs on short rails, girder under the eave line, trolley and a barrel on the hook
+    for x in (-.05, .29):
+        a.box((x, .26, .004), (.018, .4, .008), 'steel', bevel=0, role='ground')
+        for y in (.13, .33):
+            a.beam((x, y, 0), (x, y, .29), .009, 'crane', segs=6)
+        a.beam((x, .13, .27), (x, .33, .27), .007, 'crane', segs=6)
+        a.beam((x, .13, .1), (x, .33, .1), .004, 'crane', segs=4)
+        a.box((x, .23, .012), (.035, .22, .024), 'crane', bevel=.003)
+    a.box((.12, .23, .30), (.40, .04, .04), 'crane', bevel=.004)
+    for k in range(5): a.beam((-.04 + k * .07, .23, .282), (-.005 + k * .07, .23, .318), .0025, 'dark', segs=4)
+    a.accent(.12, .23, .32, .3, .012, .042, .35)
+    a.box((.14, .23, .27), (.06, .06, .025), 'dark', bevel=.003)
+    a.beam((.14, .23, .258), (.14, .23, .15), .002, 'steel', segs=4)
+    a.cyl((.02, .23, .14), 'x', .017, .013, .24, 'gun', segs=10, bevel=0)                 # barrel on the hook
     # test pad and howitzer (in-game size)
     pad(a, .12, .3, .66, .3, 'tarmac')
     a.cyl((-.32, .29, .012), 'z', .13, .13, .008, 'concrete2', segs=20, bevel=0, role='ground')
@@ -640,14 +660,14 @@ def heavy_weapons():
     a.cyl((-.32, .33, .085), (0, 1, .5), .016, .012, .27, 'gun', segs=8, bevel=0)
     for s in (-1, 1): a.beam((-.32 + s * .04, .2, .025), (-.32 + s * .1, .1, .008), .008, 'olive', segs=6)
     for k in range(3): a.box((.42, .4 - k * .045, .02), (.08, .035, .04), 'crate', bevel=.003)
-    a.wall(.12, -.18, .69, .48); a.wall(-.39, -.2, .22, .38)
+    a.wall(.12, -.18, .69, .48); a.wall(-.39, -.2, .22, .38); a.wall(.4875, -.26, .065, .24)
     a.mark(.12, .062, .25, .3, .03, .006)
     a.flag(-.44, .36, .42)
     emblem(a, .12, .0, .33 - .204 * .18, .15, -math.atan(.204))      # on the front slope of the hall roof
     return finish(a)
 
 def airfield():
-    """Two pale arched hangars with open doors, a glazed control tower with a beacon, the runway with thresholds and
+    """A pale arched hangar (artaudit 2026-12-23: one, sized for the fighter) with open doors, a glazed control tower with a beacon, the runway with thresholds and
     edge lights, a parked jet on the apron and an ops hut."""
     t = 'airfield'; a = Rec('Bld_' + t, t)
     plinth(a, 0, -.08, 1.04, .9)
@@ -663,18 +683,21 @@ def airfield():
     for k in range(6):
         for s in (-1, 1): a.box((.25 - k * .17, .19 + s * .123, .02), (.014, .014, .012), 'lamp', bevel=0)
     pad(a, .1, -.05, .76, .2, 'concrete2')                                          # apron
-    for x in (.31, -.08):                                                           # arched hangars, doors to the front
-        def arch_of(r, z0=.02, h=.25, n=14):
-            return [(x - r * math.cos(math.pi * k / n), z0 + h * (r / .175) * math.sin(math.pi * k / n)) for k in range(n + 1)]
-        a.prism(arch_of(.175), 'y', -.455, -.125, 'roof_air', bevel=0)
-        a.box((x, -.12, .1), (.26, .012, .18), 'interior', bevel=0, role='detail')   # the open door: dark bay
-        for s in (-1, 1): a.box((x + s * .15, -.118, .09), (.05, .016, .17), 'sidingd', bevel=0)
-        a.accent(x, -.112, .195, .28, .022, .012, .45)
-        a.box((x, -.47, .1), (.3, .02, .2), 'siding', bevel=.003)
-        # R44: a glazed crown strip and ridge vents on the arch, and the door track in front of the bay
-        a.box((x, -.29, .267), (.035, .3, .008), 'glassb', bevel=0, role='detail')
-        for y in (-.43, -.15): a.box((x + .07, y, .258), (.03, .03, .016), 'sidingd', bevel=.002)
-        a.box((x, -.105, .0168), (.36, .008, .002), 'steel', bevel=0, role='ground')
+    # artaudit 2026-12-23: one main hangar sized for the fighter (two .35 hangars stood smaller than the jet's .35 span):
+    # r .26, .27 high, a .42 x .22 door, buttressed ends, a crown strip and ridge vents
+    x, r, H = .1, .26, .27
+    arch = [(x - r * math.cos(math.pi * k / 18), .02 + H * math.sin(math.pi * k / 18)) for k in range(19)]
+    a.prism(arch, 'y', -.465, -.125, 'roof_air', bevel=0)
+    a.box((x, -.12, .12), (.42, .012, .22), 'interior', bevel=0, role='detail')       # the open door: dark bay
+    for s in (-1, 1):
+        a.box((x + s * .235, -.118, .1), (.05, .016, .2), 'sidingd', bevel=0)          # door leaves run back
+        a.box((x + s * .262, -.135, .06), (.022, .03, .12), 'concrete2', bevel=.003)   # end buttresses
+    a.box((x, -.112, .238), (.46, .016, .03), 'sidingd', bevel=.002)                 # door head
+    a.accent(x, -.104, .238, .44, .022, .012, .45)
+    a.box((x, -.47, .13), (.44, .02, .26), 'siding', bevel=.003)
+    for k in (-1, 0, 1): a.box((x + k * .16, -.29, .02 + H * math.sin(math.acos(min(1, abs(k * .16) / r))) - .004), (.03, .32, .008), 'glassb', bevel=0, role='detail')
+    for y in (-.43, -.16): a.box((x + .09, y, .02 + H * math.sin(math.acos(.09 / r)) - .002), (.03, .03, .016), 'sidingd', bevel=.002)
+    a.box((x, -.105, .0168), (.52, .008, .002), 'steel', bevel=0, role='ground')
     # control tower
     a.box((-.42, -.29, .2), (.1, .12, .4), 'concrete', bevel=.006)
     a.prism(polygon(-.42, -.29, .1, 8, math.pi / 8), 'z', .40, .41, 'concrete2', bevel=0)
@@ -686,7 +709,7 @@ def airfield():
     # ops hut, fuel bowser, windsock
     a.box((-.43, .44, .05), (.25, .12, .1), 'siding', bevel=.005)
     a.box((-.43, .44, .105), (.27, .14, .012), 'roof_air', bevel=.002)
-    for k in range(2): a.cyl((-.2 + k * .07, -.47, .03), 'x', .025, .025, .06, 'white', segs=12, bevel=0)
+    for k in range(2): a.cyl((-.30 + k * .065, -.47, .03), 'x', .025, .025, .06, 'white', segs=12, bevel=0)
     a.beam((.47, .02, 0), (.47, .02, .22), .005, 'steel', segs=6)
     for k in range(3): a.cyl((.47 + k * .04, .02, .2), 'x', .02 - k * .004, .016 - k * .004, .04, 'hazard' if k % 2 == 0 else 'white', segs=8, bevel=0)
     jet(a, .1, -.03, math.pi / 2 + .25, k=1.15)                                     # R44: the in-game fighter's size
@@ -695,12 +718,12 @@ def airfield():
         a.prism([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 'z', 0, .06, 'earth', bevel=.008, inset=(.55, .92))
         bag_line(a, (x0 + x1) / 2, y0 + .02, (x0 + x1) / 2, y1 - .02, rows=1, bag=.04, z0=.05)
     oil(a, .12, -.02, .08, .05, .4)
-    camo_net(a, -.2, -.46, .1, .07, .07)
-    drums(a, -.26, -.4, 3)
-    a.wall(.31, -.29, .35, .33); a.wall(-.08, -.29, .35, .33); a.wall(-.42, -.29, .16, .19); a.wall(-.43, .44, .25, .12)
+    camo_net(a, -.25, -.21, .1, .07, .07)
+    drums(a, -.27, -.34, 3)
+    a.wall(.1, -.295, .53, .34); a.wall(-.42, -.29, .16, .19); a.wall(-.43, .44, .25, .12)
     a.mark(-.42, -.226, .3, .08, .03, .006)
-    a.box((.31, -.29, .2375), (.2, .22, .075), 'sidingd', bevel=.004)
-    emblem(a, .31, -.29, .275, .16)
+    a.box((.1, -.29, .286), (.16, .2, .048), 'sidingd', bevel=.004)                 # emblem plinth on the crown
+    emblem(a, .1, -.29, .31, .15)
     return finish(a)
 
 def generator():
@@ -788,7 +811,7 @@ def processor():
     gable_x(a, cx - w / 2, cx + w / 2, cy, d, eave, ridge, 'roof_dep', oh=.014)
     for x in (-.30, -.10, .10): a.box((x, cy, ridge + .008), (.06, .035, .022), 'sidingd', bevel=.002)   # ridge ventilators
     side_windows(a, cx, cy, w, d, .1, 1, .12, 4, ('left',), 'glassb')
-    for bay in range(2): roller_door(a, -.32 + bay * .25, cy + d / 2, .18, .17)
+    for bay in range(2): roller_door(a, -.32 + bay * .25, cy + d / 2, .18, .14)    # artaudit: 3.5 m, a truck's door (was .17)
     # the crusher house: a taller block rising out of the back of the hall
     a.box((-.32, -.36, .21), (.2, .17, .42), 'sidingd', bevel=.006)
     parapet_roof(a, -.32, -.36, .2, .17, .42, 'roof_dep')
@@ -812,10 +835,11 @@ def processor():
     conveyor(a, (.40, -.11, .455), (.39, .12, .36), 1)
     # truck loadout tower (front right) with a cargo truck under the chute
     for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-        a.beam((.39 + sx * .09, .2 + sy * .1, 0), (.39 + sx * .09, .2 + sy * .1, .34), .008, 'steel', segs=6)
-    a.prism([(.31, .11), (.47, .11), (.47, .29), (.31, .29)], 'z', .22, .34, 'rust', bevel=.004, inset=(1, 1))
-    a.prism([(.37, .18), (.41, .18), (.41, .22), (.37, .22)], 'z', .16, .22, 'rust', bevel=0, inset=(3.5, 3.5))
-    a.box((.39, .2, .35), (.18, .2, .014), 'roof_dep', bevel=.002)
+        a.beam((.39 + sx * .09, .2 + sy * .1, 0), (.39 + sx * .09, .2 + sy * .1, .30), .008, 'steel', segs=6)
+    # artaudit 2026-12-23: the bin and chute come down to the truck (the chute hung .07 above its canvas)
+    a.prism([(.31, .11), (.47, .11), (.47, .29), (.31, .29)], 'z', .19, .30, 'rust', bevel=.004, inset=(1, 1))
+    a.prism([(.37, .18), (.41, .18), (.41, .22), (.37, .22)], 'z', .125, .19, 'rust', bevel=0, inset=(3.5, 3.5))
+    a.box((.39, .2, .31), (.18, .2, .014), 'roof_dep', bevel=.002)
     cargo_truck(a, .39, .2, 0., k=1.5)
     # fuel farm: two horizontal tanks on saddles in a low bund, a fill stand; an ore heap by the hopper
     a.box((.03, .36, .015), (.30, .15, .004), 'concrete2', bevel=0, role='ground')
@@ -830,7 +854,7 @@ def processor():
     a.cyl((-.44, .3, .005), 'z', .07, .01, .07, 'ore', segs=12, bevel=0)
     a.cyl((-.42, -.5, .005), 'z', .07, .01, .06, 'coal', segs=12, bevel=0)                 # spill heap behind the crusher
     a.wall(-.07, -.17, .78, .59); a.wall(.39, .2, .22, .26); a.wall(.4, -.31, .1, .44); a.wall(-.39, -.45, .2, .2)
-    for bay in range(2): a.mark(-.32 + bay * .25, cy + d / 2 + .01, .21, .03, .02, .015)
+    for bay in range(2): a.mark(-.32 + bay * .25, cy + d / 2 + .01, .18, .03, .02, .015)
     slope = (ridge - eave) / (d / 2 + .014)
     emblem(a, .1, cy + d / 4, ridge - slope * d / 4, .16, -math.atan(slope))
     return finish(a)
