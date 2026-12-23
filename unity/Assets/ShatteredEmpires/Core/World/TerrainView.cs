@@ -400,7 +400,7 @@ namespace SE.Core.World
         /// </summary>
         public float CoastGround(int t, int k, float u, float v, float x, float z, float ground)
         {
-            float zone = CoastZone(t, k, u, v);
+            float zone = SmoothCoastZone(t, x, z);
             if (zone <= 0f) return ground;
             float s = CoastField(t, x, z, out float level, out float rise, out float depth);
             if (level <= NoWater * .5f) return ground;
@@ -414,6 +414,35 @@ namespace SE.Core.World
             float g = d0 + (target - d0) * near;
             g = s > 0f ? Math.Max(g, s * .05f) : Math.Min(g, s * .08f);
             return level + d0 + (g - d0) * zone;
+        }
+
+        /// <summary>
+        /// worldart 2026-12-23: the coast zone weight for the drawn ground, smooth across the hex. <see cref="CoastZone"/>
+        /// interpolates 0 / 1 over the sector triangles: the shaping peaked at every hex centre (a lattice of spots in the shelf
+        /// water) and its slope changed at every triangle edge, so the lowered beach folded along straight segments (a dark
+        /// sawtooth crease along its inland edge). This weight is the product, over the non-shore (and unknown) hexes within
+        /// two rings, of a smoothstep of the distance to their centres from 1.0 to 1.9: exactly 0 on every edge and corner a
+        /// non-shore hex shares (all within 1.0 of its centre), so the shore meshes still meet the coarse hexes beside them,
+        /// and 0 wherever CoastZone is 0 (the coarse LOD's shared points), 1 well inside the shore.
+        /// </summary>
+        public float SmoothCoastZone(int t, float x, float z)
+        {
+            int* ring = stackalloc int[19];
+            Ring2(t, ring);
+            bool wrap = Wrap != 0;
+            float w = 1f;
+            for (int c = 0; c < 19; c++)
+            {
+                int h = ring[c];
+                if (h < 0 || Known[h] != 0 && HasShore(h)) continue;
+                float dx = HexMath.DxWrap(x, HexMath.CenterX(h, W), Period, wrap), dz = HexMath.CenterZ(h, W) - z;
+                float d2 = dx * dx + dz * dz;
+                if (d2 >= 1.9f * 1.9f) continue;
+                float a = Math.Min(1f, Math.Max(0f, ((float)Math.Sqrt(d2) - 1f) / .9f));
+                w *= a * a * (3f - 2f * a);
+                if (w <= 0f) return 0f;
+            }
+            return w;
         }
 
         /// <summary>The coast field and its water level at a map point (no zone weighting): for shading the beach and the wet band.</summary>
