@@ -7,7 +7,7 @@ import { addCrater, addSmoke, battlefieldSnapshot, battlefieldStep, rememberBatt
 import { bridgesFor } from './bridges.js';
 import { stageRoads } from './devRoadScenario.js';   // roads art 2026-12-13: dev 'roads' sandbox scenario (captures)
 import { stagePolish } from './devPolishScenario.js';   // polish-2 2026-12-13: dev 'polish' / 'polish_<station>' sandbox scenarios (captures)
-import { stageFeedback, stageMire, stageFx, stageMoves, stageClaim, stageReward, stageRef, stageRidge, stageVehicles, stageRuins, stageMapEvents } from './devFeedbackScenario.js';   // 2026-12-19 perf lane: dev 'fbshots' sandbox scenario (captures)
+import { stageFeedback, stageMire, stageFx, stageMoves, stageClaim, stageReward, stageRef, stageRidge, stageVehicles, stageRuins, stageMapEvents, stageTurrets } from './devFeedbackScenario.js';   // 2026-12-19 perf lane: dev 'fbshots' sandbox scenario (captures)
 import { stageReport } from './devReportScenario.js';   // fb/matchreport 2026-12-22: counter markers and the end-of-match report (captures)
 import { actionDefinitions, ACTION_BUILDINGS, ACTION_UNITS, OUTPOST_TYPES } from './actionDefinitions.js';
 import { ActionNavigation, centerOf, distance, dxBetween, footprintReach, MoverIndex, SpatialIndex, tileAt, TILE_X, TILE_Z, wrapX } from './actionNavigation.js';
@@ -17,7 +17,7 @@ import { deployLine, moveGroup, ownedUnits, reachQuery, STANCES, stanceOf, stopU
 import { actionCombat, bombard, canEngage } from './actionCombat.js';
 import { airWire, patrolCommand, returnToBase, airAttack, areaPatrol } from './actionAir.js';
 import {
-  addFacility, advanceBase, armyCapacity, cancelTraining, connectSiteRoads, construct, constructDefense, cancelConstruction, cancelProject, demolish, establish, fortifyBase, headquarters,
+  addFacility, advanceBase, armyCapacity, cancelTraining, connectSiteRoads, construct, constructDefense, cancelConstruction, cancelProject, demolish, establish, fortifyBase, headquarters, sandbagTurret,
   missileCommand, openSlots, productionStep, repairFacility, startUpgrade, cancelUpgrade, train, trenchLine, trenchRoadMask, useAbility,
   cityAA, incomeStep, upgradeBuilding, upgradeDefenses, settlementCost,
   cancelProduction, clearQueue, pauseProduction, productionWire, setPriority, setRepeat,
@@ -1148,6 +1148,7 @@ export class ActionGame extends Game {
       case 'engineerUpgrade': return engineerUpgrade(this, civ, site);
       case 'centreTurret': return centreTurret(this, civ, site);
       case 'perimeterUpgrade': return perimeterUpgrade(this, civ, cmd.id ?? cmd.building, cmd.path);
+      case 'perimeterTurret': return sandbagTurret(this, civ, cmd.id ?? cmd.building);   // a sandbag position rebuilt as a turret
       case 'outpostBuild': return outpostBuild(this, civ, cmd.id ?? cmd.building, cmd.type);
       case 'upgradeDefenses': return upgradeDefenses(this, civ, site);
       case 'terrain': {
@@ -1174,6 +1175,7 @@ export class ActionGame extends Game {
     if (key === 'fbveh') return stageVehicles(this);   // vehicles 2026-12-22: every vehicle in a row (the realism pass)
     if (key === 'fbref') return stageRef(this);   // shoreline 2026-12-22: the reference views for visual reviews (a quiet sandbox, units on the coast)
     if (key === 'fbmev' || key === 'fbmevoff') return stageMapEvents(this, key);   // mapevents 2026-12-22: a storm, a flood and a supply drop (or the scene without them)
+    if (key === 'fbturret' || key === 'fbturretoff') return stageTurrets(this, key);   // mapevents 2026-12-23: the turret choice pass
     if (key === 'fbruins') return stageRuins(this);   // ruins 2026-12-22: ruined cities of each kind, units for scale, damage bands on your base
     if (key === 'fbridge') return stageRidge(this);   // fb/cleanup 2026-12-22: aircraft crossing high ground (the client's slow terrain following)
     if (key === 'fbreport') return stageReport(this);   // fb/matchreport 2026-12-22: a counter battle, an adaptation notice, then the match report

@@ -505,6 +505,17 @@ export const PERIMETER_PATHS = {
   av: { name: 'Anti-vehicle', weapon: 'cannon', attack: 24, range: 4.0, vision: 7,
     levels: ['Anti-tank cannon', 'Sabot rounds: defeat reactive armour, pierce fortification', 'Guided missile launcher: an anti-armour missile (reach 4.4)'] },
 };
+// Each path's role and what it counters (the turret menu's choice cards; turret choice pass 2026-12-23).
+Object.assign(PERIMETER_PATHS.aa, { role: 'Air defence', counters: 'Helicopters, gunships, jets and drones' });
+Object.assign(PERIMETER_PATHS.ai, { role: 'Infantry killer', counters: 'Infantry squads, crews and light trucks' });
+Object.assign(PERIMETER_PATHS.av, { role: 'Tank killer', counters: 'Tanks, armoured cars and other vehicles' });
+// What each level adds to a perimeter turret on any path, on top of the path's own line (actionBases.setLevel,
+// actionUpgrades.structureDamage / structureRange: the 'defense' building levels).
+export const PERIMETER_LEVEL_GAIN = { hp: .3, attack: .25, range: .35 };
+// A sandbag position (perimeter slots 1-4) can be rebuilt as a perimeter turret once its base is Tier II (turret choice
+// pass 2026-12-23; the user: sandbag placements "never become turrets but are clickable, which is confusing"). It then
+// chooses a path like the two built-in turrets. Command perimeterTurret { id } (actionBases.sandbagTurret).
+export const PERIMETER_POST = { tier: 2, cost: { materials: 110, energy: 30 }, time: 22 };
 export const PERIMETER_COST = [{ materials: 140, energy: 60 }, { materials: 240, energy: 120 }, { materials: 360, energy: 200 }];
 export const PERIMETER_TIME = [20, 28, 36];
 

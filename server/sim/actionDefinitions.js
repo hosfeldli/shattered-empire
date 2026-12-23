@@ -1,9 +1,9 @@
 import { BUILDINGS, UNITS } from './constants.js';
 import { BUILDING_WEAPON, UNIT_WEAPON } from './weapons.js';
 import { HILL_PACE, MAX_GRADIENT, MAX_SLOPE_DEG } from './actionNavigation.js';
-import { BUILDING_LEVEL, CENTRE_TURRET, ENGINEER_UPGRADES, ENGINEERS_BY_TIER, KIT, OUTPOST, PERIMETER_COST, PERIMETER_PATHS, PERIMETER_TIME, UNIT_UPGRADE_LINES, UPGRADE_TIME,
+import { BUILDING_LEVEL, CENTRE_TURRET, ENGINEER_UPGRADES, ENGINEERS_BY_TIER, KIT, OUTPOST, PERIMETER_COST, PERIMETER_LEVEL_GAIN, PERIMETER_PATHS, PERIMETER_POST, PERIMETER_TIME, UNIT_UPGRADE_LINES, UPGRADE_TIME,
   unitUpgradeCost } from './baseMenuDefs.js';
-export { BUILDING_LEVEL, CENTRE_TURRET, ENGINEER_UPGRADES, ENGINEERS_BY_TIER, KIT, OUTPOST, PERIMETER_COST, PERIMETER_PATHS, PERIMETER_TIME, UNIT_UPGRADE_LINES } from './baseMenuDefs.js';   // the climb limits, for the client's hover card (RULESET.mobility)
+export { BUILDING_LEVEL, CENTRE_TURRET, ENGINEER_UPGRADES, ENGINEERS_BY_TIER, KIT, OUTPOST, PERIMETER_COST, PERIMETER_LEVEL_GAIN, PERIMETER_PATHS, PERIMETER_POST, PERIMETER_TIME, UNIT_UPGRADE_LINES } from './baseMenuDefs.js';   // the climb limits, for the client's hover card (RULESET.mobility)
 
 const cost = (materials, energy = 0) => energy ? { materials, energy } : { materials };
 const building = (key, name, tier, materials, energy, time, extra = {}) => ({
@@ -542,7 +542,7 @@ export function actionDefinitions(base) {
       // engineer upgrades, perimeter turret paths, the centre turret, outpost plots; repairs are automatic (no repair
       // command); production runs in the order queued
       baseMenu: 2, repairButtons: false, productionOrder: 'queued', engineerUpgrades: ENGINEER_UPGRADES, perimeterPaths: PERIMETER_PATHS,
-      perimeterCost: PERIMETER_COST, perimeterTime: PERIMETER_TIME, centreTurret: CENTRE_TURRET, outpost: OUTPOST, kit: KIT,
+      perimeterCost: PERIMETER_COST, perimeterTime: PERIMETER_TIME, perimeterPost: PERIMETER_POST, perimeterGain: PERIMETER_LEVEL_GAIN, centreTurret: CENTRE_TURRET, outpost: OUTPOST, kit: KIT,
       terrain: TERRAIN_WORKS, influence: DEFENSE_INFLUENCE, capture: CAPTURE, garrison: GARRISON,
       // 2026-11-19 (client hover card: "slopes needed for pathfinding"): steepest climbable gradient (rise over run) per
       // movement class, wide-river flow, and who wades; read live from the navigation so the card never goes stale

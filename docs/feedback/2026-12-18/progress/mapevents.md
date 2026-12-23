@@ -93,6 +93,81 @@ Status: **done**. The three events, the lobby option, save/restore, the wire for
 - **Lobby.** `MainMenu.Blight.cs` adds a "Map events: On / Off" row for normal matches (hidden for Blight). `GameActions.MatchRulesOptions.MapEvents` carries it.
 - **FeedbackShots.** New `mev` group: warning UI, ford rising, drop warning, ford flooded, drop crate, live UI, the storm close and far, and the column's detour. It also logs fps.
 
+## Visual polish pass (2026-12-23, branch fb/mapevents-polish)
+
+The coordinator reviewed the captures and asked for changes to the flood water and the drop smoke. The storm was fine as it was.
+
+**Flood water** (new `Resources/Shaders/FloodWater.shader`, plus the mesh in `GameBootstrap.MapEvents.cs`; WaterSurface.shader and Water.shader are untouched)
+- **Fitted to the flooded hexes.**
+  - Each hex is a fan over its true outline: 6 corners and 6 edge midpoints at radius 1. Before, it was a circle of radius 1.25, which reached about 25 % past the tiles, so tanks on the dry bank looked like they were wading.
+  - Corner heights are shared between the flooded hexes that meet there, so the water is one continuous sheet.
+  - Each vertex carries how far it is inside the flood: 1 inside, 0 on the outline. The shader fades the margin over the outer hex and breaks it with two octaves of noise, so no polygon outline shows.
+- **Real floodwater.**
+  - Muddy brown-green: shallow silt colour, darker and greener with depth, with drifting silt swirls.
+  - Opaque where deep (≥ 93 % at the river channel), so the river ribbon underneath is hidden. Almost clear at the margin.
+  - Dull sky reflection and glints, rain rings in rain, a thin dirty scum line near the edge, and sparse froth streaks.
+  - The water now stands 0.3 above the bed and 0.1 above the bank, so tree bases standing in it are hidden under opaque water, which draws a waterline at the trunk.
+  - It is drawn after the river ribbon (queue Transparent-40), and the ribbon still shows faintly where it enters through the clear margin.
+- **Wet bank band.** A second material of the same shader multiplies the ground darker and browner in a band from 0.35 inside the water to 0.55 outside, draped on the terrain (5 samples per outline edge). It follows the rising level.
+- **Cost.** Two dynamic meshes (about 13 vertices per hex for the water and 12 per outline edge for the bank), rebuilt at 10 Hz only while the level moves, and two draws.
+
+**Supply-drop smoke** (`EffectsRenderer.MapEvents.cs`)
+- **Before:** one puff every 0.25 s that grew 0.6 a second to house size.
+- **Now, a signal-flare column:**
+  - At the crate, a small, bright, dense orange source puff that is slightly self-lit.
+  - Above it, a thin plume, about 8 puffs a second. Each starts 0.045 wide, grows 0.13–0.17 a second and lives 5–6.6 s, rising about 2–3 hexes.
+  - It billows wider and paler toward the top, and leans downwind through the wind drift and the particle shader's smoke shear.
+  - Opacity is 0.3, so the fight under it stays readable. About 50 live particles per drop.
+- The optional parachute or landing moment was skipped, as the coordinator asked.
+
+Captures: see below. `mev_after_*` in the earlier "after" folder is the before state for this pass.
+
+## Turret choice and upgrade pass (2026-12-23, branch fb/mapevents-polish)
+
+The user asked: "Improve the turret choice and upgrade experience. There are sandbag placements that never become turrets but are clickable, which is confusing."
+
+**What was wrong.**
+- A base perimeter is six positions. Slots 1–4 are sandbag barricades and slots 5–6 are machine-gun turrets (`fortifyBase`).
+- Clicking a sandbag position opened the perimeter wheel, which only listed the two turrets and the centre turret. `upgradeBuilding` refused with "Sandbag positions have no upgrades". So four clickable placements could never hold a turret.
+- A first version of the fix also turned up a real never-usable case. Sandbags may stand on a road, but turrets never may, and on the test map slot 1 sat on the base street. The spot search now handles this (see below).
+
+**Server (fix: every clickable placement is buildable)**
+- New command `perimeterTurret { id }` (`actionBases.sandbagTurret`). It rebuilds a perimeter sandbag position as a perimeter turret that keeps its slot.
+  - It needs a Tier II base. Cost 110 materials and 30 energy, built in 22 s (`PERIMETER_POST` in baseMenuDefs.js, in the ruleset as `perimeterPost`).
+  - The new turret then chooses its path and deepens it exactly like the two built-in turrets (`perimeterUpgrade`, the same costs).
+- `sandbagTurretSpot`: the turret stands where the sandbags were. If that spot is on a road or blocked, it uses the nearest spot on the perimeter ring (the bearing swung by up to 0.5 rad, radius 2.6–4.0) that is off the road, standable and clear of the other perimeter pieces.
+- `sandbagTurretBlock` gives the reason a position cannot take a turret now: not yours, still building, Tier I base, busy, or no room. The command and the tests share it.
+- If a converted turret is destroyed, `fortifyBase` rebuilds sandbags there, as before.
+- `upgradeBuilding` on a sandbag position now points to the turret: "A sandbag position is upgraded by building a turret on it (Tier II base)."
+- **Ruleset.** Each perimeter path gains `role` and `counters`:
+  - Anti-air: helicopters, gunships, jets and drones.
+  - Anti-infantry: squads, crews and light trucks.
+  - Anti-vehicle: tanks, armoured cars and other vehicles.
+  - `perimeterGain` (+30 % health, +25 % damage and +0.35 range per level) is what the building levels already do (actionUpgrades.structureDamage/structureRange, setLevel). Only the client reads it.
+- **AI.** It does not convert sandbags; that was outside the scope. It already upgrades any perimeter turret, including converted ones (actionAIUpgrades).
+
+**Client (existing HUD: the radial wheel and its side card, the hover card; no new styles)**
+- **Clicking a sandbag position** opens a wheel titled "Sandbag position N · base". Its first wedge is "Build a turret on sandbag position N", showing cost and time.
+  - It is locked with "Requires a Tier II base" until the base is Tier II, and takes two clicks once it is.
+  - The side card lists the three paths with what each counters.
+- **Path choice:** each card gives the role and what it counters, and the side card gives the level I stats (health, damage, range) and the three levels.
+- **Upgrade wedge:** the centre reads "Turret 5 · II → III: <the new ability>". The side card shows "Now II: health · damage · range" and "Next III: <ability>" with the new numbers.
+- **Field defenses' era level** (watchtower, bunker, AT and AA emplacements, artillery) shows the same current-against-next numbers on the side card.
+- **Hover card:** a sandbag position says "click to build a turret on it", or "takes a turret at a Tier II base". A perimeter turret names its path and what it counters, or says "click to choose its path".
+- **The turret you clicked** comes first in the perimeter wheel, numbered by its position.
+- **The model** changes with each upgrade through the existing upgrade kit (CityRenderer.UpgradeKit.cs): the head by path and level, the grenade box, searchlight, radar and missile box, the level badge and the blast-block ring. A converted sandbag position becomes a full turret model. The sandbag meshes are untouched; the artaudit lane owns them.
+- **Before shots:** `-perf-off turretui` turns off the new wedge, cards and hover roles.
+
+**Tests:** test/perimeter-sandbag-turrets-2026-12-23.test.js (6 tests):
+- the slot layout;
+- the Tier II refusal and the ruleset fields;
+- every sandbag converting, keeping its slot, then taking a path and an upgrade;
+- the refusals (not yours, not a sandbag, busy, funds, the upgradeBuilding message);
+- save and restore;
+- on five maps, every perimeter sandbag position of every starting base finding room for a turret.
+
+**Captures:** `fbturret` / `fbturretoff` staging and the `turret` shot group (`node tools/fb-shots.mjs --scenario=turret|turretoff --only=turret`). See Captures below.
+
 ## Sim results
 
 Probe: `D:/Projects/se_scratch/fb/mapevents_sims/probe-match.mjs` (AI-only matches, events on vs off, same seed).
@@ -178,5 +253,55 @@ Gameplay
 - River floods close a ford or shallow crossing for about three minutes. The water rises during a 40-second warning, units on the crossing step clear, and armies route around it until the water goes down.
 - Supply drops land a crate of materials or energy on contested ground, marked by orange smoke. Units standing on it collect it; if two sides stand on it, nobody does. Later drops are worth more.
 
+- Every perimeter sandbag position can now become a turret: click it at a Tier II base to build a perimeter turret there, which then picks anti-air, anti-infantry or anti-vehicle like the others. Before Tier II the button says what it needs.
+
+Interface
+- Turret choices now show each path's role and what it counters, with its health, damage and range. Upgrades show the current level against the next, and field defenses show what their next level adds.
+- Hovering a perimeter position says what it can become; the turret you click comes first in the perimeter menu.
+
+Visuals
+- Floods now look like muddy floodwater that fits the flooded crossing, with soaked, darker banks, and no longer spills onto dry ground. Supply drops send up a thin orange signal-smoke column that drifts with the wind.
+
 AI
 - The AI recalls aircraft from storm fronts before they are grounded, and fights over supply drops it is close enough and strong enough to take.
+
+## Handoff (2026-12-23, lane wound down)
+
+Branch `fb/mapevents-polish` (commits 7bdded3, 5fc5962, merge 9be1b81 with feature/unity-client, plus this doc commit). Not pushed.
+
+**Status: WIP. The client C# from the turret pass has never been compiled, and nothing from either pass is visually verified.**
+
+**Flood and smoke polish: code done, the last tweaks not captured**
+- One build was captured (player_mapevents2): mev_after_* in `D:\Projects\se_scratch\fb\mapevents_shots\polish`.
+  - The smoke column was good.
+  - The flood was fitted to the tiles but too grey, with a wide whitish scum band and a hard-edged, dark bank wedge.
+- Fixes since then, not captured: browner colours, a narrow scum line, the bank fading to 0 at its outer edge, and a lighter wet multiply (.66).
+- Files:
+  - `Runtime/Resources/Shaders/FloodWater.shader`
+  - `Runtime/App/GameBootstrap.MapEvents.cs` (BuildFloodMesh, the bank strip)
+  - `Runtime/Effects/EffectsRenderer.MapEvents.cs` (SignalSmoke)
+- Next: build, then run `node tools/fb-shots.mjs --player=<exe> --out=D:/Projects/se_scratch/fb/mapevents_shots/polish2 --scenario=mev --only=mev`. Compare with `...\mapevents_shots\after` (pre-polish) and `...\before` (events off).
+
+**Turret slots and upgrade UX: server done and tested; client written but not compiled**
+- **Findings:**
+  - Perimeter slots 1–4 are sandbag barricades and slots 5–6 are city_turrets (fortifyBase).
+  - The sandbags were clickable (they opened the perimeter wheel), but no command could ever turn one into a turret. upgradeBuilding refused them outright.
+  - Sandbags can also sit on a road, where a turret may not stand. On seed maps slot 1 often lands on the base street, so a naive in-place conversion fails with "no room".
+- **Server fix (tested, 6/6 in `test/perimeter-sandbag-turrets-2026-12-23.test.js`):**
+  - New `perimeterTurret {id}` command: Tier II base, 110 materials and 30 energy, 22 s.
+  - Code is in `actionBases.js` (sandbagTurret, sandbagTurretBlock, and sandbagTurretSpot with its ring search off roads).
+  - `PERIMETER_POST`, `PERIMETER_LEVEL_GAIN` and the path role/counters are in `baseMenuDefs.js`. The ruleset gains `perimeterPost` and `perimeterGain`.
+  - Staging scenarios `fbturret` and `fbturretoff` are in `devFeedbackScenario.js` (stageTurrets).
+- **Client (never compiled):**
+  - New `Runtime/UI/Hud.TurretChoice.cs`. Its .meta is not created yet; Unity makes it on import, so commit it then.
+  - Edits in Hud.BaseMenu.cs, Hud.Base.cs, Hud.HoverCard.cs, RadialMenu.cs (FbHoverId), Core/PerfFlags.cs (`turretui`), App/GameBootstrap.FeedbackShots.cs (the `turret` group) and tools/fb-shots.mjs (`turret`/`turretoff`).
+- **Next steps:**
+  1. Build under BUILD_LOCK (`D:/Projects/se_scratch/fb/mapevents_sims/unity.sh build`) and fix any `error CS`.
+  2. Capture `--scenario=turret --only=turret` to `D:\Projects\se_scratch\fb\mapevents_shots\turret_after` and `--scenario=turretoff --only=turret` to `...\turret_before`. Review the wheel_sandbag, wheel_upgrade and wheel_paths shots plus the closeups.
+  3. Run `npm test` once (rerun spectator-delta alone if it flakes), then EditMode.
+  4. Revert the build side effects in ProjectSettings, SE_URP.asset and the URP global settings, and rmdir an empty Assets/Resources.
+- **Not done:**
+  - The AI never converts sandbags.
+  - Model upgrade visuals were not changed. They already exist in CityRenderer.UpgradeKit.cs and cover converted turrets.
+  - The sandbag meshes were left to the artaudit lane.
+- The release notes above (Gameplay, Interface, Visuals) are drafted. Ship them only once the client is verified.

@@ -72,7 +72,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport") return false;
+            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -116,7 +116,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "roads" ? "fbref" : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" ? "fbveh" : group == "ruins" ? "fbruins" : group == "counters" || group == "report" ? "fbreport" : "fbshots";
+            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "roads" ? "fbref" : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" ? "fbveh" : group == "ruins" ? "fbruins" : group == "counters" || group == "report" ? "fbreport" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -535,6 +535,38 @@ namespace SE.Runtime.App
                 Debug.Log($"FB-SHOTS perf {tag}ford tactical: {waitFps:0.0} fps");
                 Cam(ford, 22f, along); yield return Wait(4f);
                 Debug.Log($"FB-SHOTS perf {tag}storm operational: {waitFps:0.0} fps");
+                rts.PitchOverride = -1f;
+            }
+            // mapevents turret pass (2026-12-23): the 'fbturret' staging (server stageTurrets; tools/fb-shots.mjs --scenario=turret, and
+            // --scenario=turretoff for the base without the conversions and with -perf-off turretui: the before frames). Shots
+            // turret_after_* / turret_before_*: the base, each turret close (the head and props by path and level), and the
+            // perimeter wheel opened on a sandbag position, on a turret's upgrade and on a new turret's path choice.
+            if (Want("turret"))
+            {
+                string tag = battleKey == "fbturret" ? "turret_after_" : "turret_before_";
+                var home = P(fbStage?["home"]);
+                int IdOf(string k) => fbStage?[k]?["id"] != null ? (int)fbStage[k]["id"] : 0;
+                Cam(home, 6.5f, 35f, 38f); yield return Settle(3f); Cam(home, 6.5f, 35f, 38f); yield return Shot(tag + "base");
+                foreach (var k in new[] { "conv", "open", "ai3", "aa1", "bag" })
+                {
+                    if (fbStage?[k] == null) continue;
+                    var at = P(fbStage[k]);
+                    Cam(at, 1.7f, 35f, 32f); yield return Settle(1.5f); Cam(at, 1.7f, 35f, 32f); yield return Shot(tag + k);
+                }
+                IEnumerator Ui(string name, int id, string enter, string hover)
+                {
+                    if (id == 0 || hud == null) yield break;
+                    var at = session.Structures.Buildings.TryGetValue(id, out var tb) && tb.HasPosition ? new Vector3(tb.X, 0f, tb.Z) : home;
+                    Cam(home + (at - home) * .5f, 7f, 35f, 45f); yield return Settle(1.5f);
+                    hud.FbOpenBuilding(id); yield return Wait(.6f);
+                    if (enter != null) { hud.FbEnter(enter); yield return Wait(.5f); }
+                    hud.FbHover(hover); yield return Wait(.8f);
+                    yield return WindowShot(tag + name);
+                    hud.FbClose(); yield return Wait(.3f);
+                }
+                yield return Ui("wheel_sandbag", IdOf("bag"), null, "sandbag:" + IdOf("bag"));
+                yield return Ui("wheel_upgrade", IdOf("aa1"), null, "turret:" + IdOf("aa1"));
+                yield return Ui("wheel_paths", IdOf("open"), "turret:" + IdOf("open"), "path:av");
                 rts.PitchOverride = -1f;
             }
             if (Want("basewide"))
