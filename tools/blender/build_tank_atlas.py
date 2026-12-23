@@ -31,12 +31,12 @@ def wheel_layout(n=7):
     return [(-.31 + .61 * a / (n - 1)) * 1.12 for a in range(n)], .022 + r, r / WHEEL_R
 WHEEL_Z, WHEEL_Y, _ = wheel_layout(7)
 TRUNNION = (0, .17, .42)
-GUN_LENGTH = .95   # vehicles lane 2026-12-22: 5.6 m from the trunnion (was .80); GameBootstrap.WeaponMuzzle uses it
-T_BASE, T_ROOF = .322, .468
+GUN_LENGTH = 1.10   # vehicles lane 2026-12-22: 6.5 m from the trunnion (was .80, then .95); GameBootstrap.WeaponMuzzle uses it
+T_BASE, T_ROOF = .322, .452   # second pass: a little lower (was .468)
 
 # turret plan (drawn): wide wedge front with angled cheeks, long bustle
-TURRET = [(-.12, .365), (.12, .365), (.282, .272), (.300, .10), (.296, -.30), (.272, -.43), (-.272, -.43), (-.296, -.30), (-.300, .10), (-.282, .272)]
-T_INSET = (.935, .965)
+TURRET = [(-.10, .30), (.10, .30), (.232, .228), (.250, .10), (.250, -.24), (.222, -.33), (-.222, -.33), (-.250, -.24), (-.250, .10), (-.232, .228)]
+T_INSET = (.86, .92)   # second pass: the walls raked well in (was .935 .965; a box on the deck)
 
 
 # vehicles lane (2026-12-22): the track path as UnitRenderer.TrackPoint runs it: the convex hull of the drive sprocket, the
@@ -58,7 +58,31 @@ def track_path(n=40):
     for p in reversed(pts[:-1]):
         while len(hull) >= lower and cross(hull[-2], hull[-1], p) <= 0: hull.pop()
         hull.append(p)
-    return hull[:-1]
+    return sag(hull[:-1])
+
+
+# second pass (2026-12-22): the upper run sags between its supports (sprocket top, the three return rollers' tops, idler
+# top) instead of running ruler-straight; in step with UnitRenderer.BuildTrackPath (ROLLER_Y model fore-aft, top .203)
+ROLLER_Y, ROLLER_TOP, TRACK_SAG = (-.20, -.02, .17), .203, .007
+
+
+def sag(path, step=.035):
+    """Subdivide the path to <= step and drop the upper run between its supports by a parabola of depth TRACK_SAG."""
+    out = []
+    for i in range(len(path)):
+        p0, p1 = path[i], path[(i + 1) % len(path)]
+        d = math.hypot(p1[0] - p0[0], p1[1] - p0[1]); k = max(1, int(math.ceil(d / step)))
+        for j in range(k): out.append((p0[0] + (p1[0] - p0[0]) * j / k, p0[1] + (p1[1] - p0[1]) * j / k))
+    sup = [(SPROCKET[0], SPROCKET[1] + SPROCKET[2])] + [(y, ROLLER_TOP) for y in ROLLER_Y] + [(IDLER[0], IDLER[1] + IDLER[2])]
+    res = []
+    for (x, y) in out:
+        if y > .17 and sup[0][0] < x < sup[-1][0]:
+            for a, b in zip(sup, sup[1:]):
+                if a[0] <= x <= b[0]:
+                    t = (x - a[0]) / (b[0] - a[0])
+                    y = min(y, a[1] + (b[1] - a[1]) * t - TRACK_SAG * 4 * t * (1 - t)); break
+        res.append((x, y))
+    return res
 
 
 def sprocket_idler(a, x, model=False, front_drive=False):
@@ -104,11 +128,12 @@ def hull():
             t = .022 if heavy else .012
             sx0, sx1 = sorted((s * .334, s * (.334 + t)))
             y0, y1 = ys[k] + .003, ys[k + 1] - .003
-            zb = .148 + (.006 if k % 2 else 0)
+            zb = .19 + (.005 if k % 2 else 0)   # second pass: shorter skirts (was .148): the road wheels show
             if k == 5:   # front panel: chamfered toward the idler
-                a.prism([(y0, zb), (y0, .30), (y1, .262), (y1 - .03, zb + .015)], 'x', sx0, sx1, 'edge' if heavy else 'paint', bevel=.006)
+                a.prism([(y0, zb), (y0, .30), (y1, .262), (y1 - .03, zb + .015)], 'x', sx0, sx1, 'skirt', bevel=.006)
             else:
-                a.prism([(y0, zb), (y0, .30), (y1, .30), (y1, zb)], 'x', sx0, sx1, 'edge' if heavy else 'paint', bevel=.005)
+                a.prism([(y0, zb), (y0, .30), (y1, .30), (y1, zb)], 'x', sx0, sx1, 'skirt', bevel=.005)
+            a.beam((s * (.334 + t), y0 + .004, zb + .002), (s * (.334 + t), y1 - .004, zb + .002), .0025, 'dark', segs=4)   # rubber strip on the edge
             if heavy:   # bolt heads along the top and bottom of the heavy panels
                 for j in range(3):
                     yy = y0 + (y1 - y0) * (j + .5) / 3
@@ -157,85 +182,98 @@ def hull():
     a.box((0, -.630, .225), (.27, .006, .08), 'dark', bevel=.002)
     a.box((0, -.632, .12), (.05, .03, .04), 'steel', bevel=.004)
     # turret ring
-    a.cyl((0, 0, DECK - .006), 'z', .205, .205, .016, 'dark', segs=28, bevel=0)
+    a.cyl((0, 0, DECK - .006), 'z', .19, .19, .016, 'dark', segs=28, bevel=0)
+    a.cyl((0, 0, DECK - .004), 'z', .205, .205, .0055, 'grille', segs=28, bevel=0)      # second pass: the ring's shadow gap
+    # weld seams: the upper glacis to the deck, the deck to the sponsons, and the rear deck plate joint
+    a.beam((-.226, .36, DECK + .001), (.226, .36, DECK + .001), .0025, 'dark', segs=4)
+    for s in (-1, 1):
+        a.beam((s * .226, .36, DECK + .001), (s * .226, -.60, DECK + .001), .0022, 'dark', segs=4)
+        a.beam((s * .226, .36, DECK + .001), (s * .226, .646, .207 + .001), .0022, 'dark', segs=4)
+    a.beam((-.226, -.22, DECK + .001), (.226, -.22, DECK + .001), .0022, 'dark', segs=4)
     return a
 
 
 def turret():
+    # vehicles lane, second pass (2026-12-22, user: "the tanks don't look correct"): a real MBT turret's proportions. The
+    # old one covered the whole deck (a casemate on tracks): this one is ~63% of the hull's length and ~70% of its width,
+    # centred on a visible ring with engine deck behind and glacis ahead, walls raked in (inset), a wedge front either side
+    # of a centred mantlet and gun shield, a dark crease at the base (the overhang shadow), weld seams round the roof.
     a = Asset('Turret')
-    a.cyl((0, 0, T_BASE - .012), 'z', .196, .2, .02, 'dark', segs=28, bevel=0)
-    a.prism(TURRET, 'z', T_BASE, T_ROOF, 'paint', bevel=.012, inset=T_INSET)
+    a.cyl((0, 0, T_BASE - .012), 'z', .172, .176, .02, 'dark', segs=28, bevel=0)                 # ring collar
+    a.prism(TURRET, 'z', T_BASE - .004, T_BASE + .012, 'grille', bevel=0, inset=(1.0, 1.0))      # overhang crease
+    a.prism(TURRET, 'z', T_BASE + .01, T_ROOF, 'paint2', bevel=.01, inset=T_INSET)
+    # roof weld seam round the plan edge, and two across the roof (plate joints)
+    rp = [(x * T_INSET[0], y * T_INSET[1]) for (x, y) in TURRET]
+    for i in range(len(rp)):
+        p0, p1 = rp[i], rp[(i + 1) % len(rp)]
+        a.beam((p0[0] * .97, p0[1] * .97, T_ROOF + .001), (p1[0] * .97, p1[1] * .97, T_ROOF + .001), .0022, 'dark', segs=4)
+    for yy in (.06, -.20):
+        a.beam((-.19, yy, T_ROOF + .001), (.19, yy, T_ROOF + .001), .0018, 'dark', segs=4)
     for s in (-1, 1):
-        # composite cheek modules bolted to the front corners
-        a.prism([(s * .125, .368), (s * .282, .276), (s * .292, .19), (s * .2, .29)], 'z', T_BASE + .012, T_ROOF - .01, 'edge', bevel=.008, inset=(.98, .98))
-        # vehicles lane (2026-12-22): spaced wedge add-on armour over the turret front either side of the mantlet (the flat
-        # vertical face read as a toy box): raked plates from the roof edge forward and down, with a bolted edge strip
-        x0, x1 = sorted((s * .10, s * .262))
-        a.prism([(.27, T_BASE + .014), (.27, T_ROOF - .002), (.372, T_ROOF - .004), (.468, T_BASE + .05), (.46, T_BASE + .016)], 'x', x0, x1, 'edge', bevel=.006)
-        a.beam((s * .102, .372, T_ROOF - .002), (s * .102, .468, T_BASE + .05), .004, 'dark', segs=5)
+        # spaced wedge add-on armour over the turret front either side of the mantlet: raked plates from the roof edge
+        # forward and down, with a bolted edge strip
+        x0, x1 = sorted((s * .085, s * .232))
+        a.prism([(.235, T_BASE + .016), (.235, T_ROOF - .004), (.30, T_ROOF - .006), (.392, T_BASE + .046), (.384, T_BASE + .018)], 'x', x0, x1, 'edge', bevel=.006)
+        a.beam((s * .087, .30, T_ROOF - .006), (s * .087, .392, T_BASE + .046), .0035, 'dark', segs=5)
         for j in range(3):
             t = (j + .5) / 3
-            a.cyl((s * (.10 + .162 * t), .372 + .096 * .5 + .004, T_ROOF - .004 + (T_BASE + .05 - T_ROOF + .004) * .5 + .003), (0, .55, .83), .0045, .004, .004, 'dark', segs=6, bevel=0)
-        # side stowage boxes on the turret flanks
-        a.box((s * .312, -.24, T_BASE + .07), (.032, .2, .07), 'edge', bevel=.006)
-        a.box((s * .330, -.24, T_BASE + .07), (.004, .17, .045), 'dark', bevel=0)
-        # smoke grenade launchers, two rows of three, angled forward and out
+            a.cyl((s * (.087 + .145 * t), .346 + .004, (T_ROOF - .006 + T_BASE + .046) * .5 + .003), (0, .55, .83), .004, .0035, .004, 'dark', segs=6, bevel=0)
+        # side stowage boxes on the raked turret flanks, behind the cheeks
+        a.box((s * .238, -.17, T_BASE + .062), (.026, .17, .058), 'edge', bevel=.006)
+        a.box((s * .2525, -.17, T_BASE + .062), (.004, .14, .036), 'dark', bevel=0)
+        # smoke grenade launchers, two rows of three, on the cheeks, angled forward and out
         for r in range(2):
             for k in range(3):
-                c = (s * (.268 + k * .014), .20 - k * .02, T_ROOF - .025 + r * .02)
-                a.cyl(c, (s * .45, .8, .3), .0095, .0095, .045, 'dark', segs=8, bevel=0)
+                c = (s * (.205 + k * .012), .17 - k * .018, T_ROOF - .024 + r * .017)
+                a.cyl(c, (s * .45, .8, .3), .008, .008, .04, 'dark', segs=8, bevel=0)
         # lifting eyes
-        a.box((s * .2, .22, T_ROOF + .006), (.012, .02, .012), 'dark', bevel=.002)
-        a.box((s * .22, -.36, T_ROOF + .006), (.012, .02, .012), 'dark', bevel=.002)
-    # raised roof plates (panel lines in the bake)
-    a.box((0, .17, T_ROOF + .002), (.30, .18, .004), 'edge', bevel=.002)
-    a.box((0, -.30, T_ROOF + .002), (.38, .16, .004), 'edge', bevel=.002)
-    # mantlet: a slim armoured block around the gun, and its sleeve
-    a.box((0, .365, .418), (.15, .05, .105), 'edge', bevel=.012)
-    a.cyl((0, .385, .42), 'y', .034, .031, .04, 'edge', segs=18, bevel=.003)   # vehicles lane: a slim gun sleeve (was a fat dark ring)
-    a.box((.085, .392, .40), (.03, .03, .03), 'dark', bevel=.004)                        # coax port
-    a.cyl((.085, .40, .40), 'y', .007, .007, .03, 'dark', segs=6, bevel=0)
+        a.box((s * .16, .19, T_ROOF + .005), (.01, .018, .01), 'dark', bevel=.002)
+        a.box((s * .17, -.29, T_ROOF + .005), (.01, .018, .01), 'dark', bevel=.002)
+    # mantlet: a centred armoured block round the gun, standing proud of the wedges, with the gun shield collar
+    a.box((0, .345, .418), (.13, .09, .108), 'edge', bevel=.012)
+    a.box((0, .392, .418), (.10, .012, .088), 'edge', bevel=.006)                    # gun shield plate
+    a.cyl((0, .396, .42), 'y', .032, .029, .036, 'edge', segs=18, bevel=.003)       # gun sleeve
+    a.box((.075, .40, .392), (.022, .02, .022), 'dark', bevel=.003)                    # coax port
+    a.cyl((.075, .41, .392), 'y', .006, .006, .02, 'dark', segs=6, bevel=0)
     # gunner's primary sight on the front right of the roof: armoured box, doors, glass
-    a.box((.17, .22, T_ROOF + .026), (.085, .095, .05), 'edge', bevel=.008)
-    a.box((.17, .2685, T_ROOF + .028), (.06, .004, .028), 'optic', bevel=0)
+    a.box((.135, .19, T_ROOF + .022), (.07, .08, .044), 'edge', bevel=.007)
+    a.box((.135, .2305, T_ROOF + .024), (.05, .004, .024), 'optic', bevel=0)
     # commander's cupola (right) with periscope ring, hatch and a heavy MG with its ammo can
-    cx, cy = .125, -.075
-    a.cyl((cx, cy, T_ROOF), 'z', .078, .074, .03, 'edge', segs=18, bevel=.004)
+    cx, cy = .095, -.06
+    a.cyl((cx, cy, T_ROOF), 'z', .066, .062, .026, 'edge', segs=18, bevel=.004)
     for k in range(6):
         ang = (k / 6 + .08) * math.tau
-        a.box((cx + math.cos(ang) * .072, cy + math.sin(ang) * .072, T_ROOF + .02), (.018, .018, .012), 'optic', bevel=0)
-    a.cyl((cx, cy, T_ROOF + .03), 'z', .062, .05, .014, 'paint', segs=18, bevel=.003)
-    a.box((cx - .01, cy + .09, T_ROOF + .052), (.026, .07, .026), 'dark', bevel=.004)
-    a.cyl((cx - .01, cy + .12, T_ROOF + .055), 'y', .0065, .006, .13, 'dark', segs=8, bevel=0)
-    a.box((cx + .025, cy + .085, T_ROOF + .045), (.022, .03, .022), 'jerry', bevel=.003)
-    a.beam((cx - .01, cy + .06, T_ROOF + .03), (cx - .01, cy + .08, T_ROOF + .05), .005, 'dark')
+        a.box((cx + math.cos(ang) * .061, cy + math.sin(ang) * .061, T_ROOF + .017), (.015, .015, .01), 'optic', bevel=0)
+    a.cyl((cx, cy, T_ROOF + .026), 'z', .052, .042, .012, 'paint2', segs=18, bevel=.003)
+    a.box((cx - .01, cy + .078, T_ROOF + .046), (.022, .06, .022), 'dark', bevel=.004)
+    a.cyl((cx - .01, cy + .105, T_ROOF + .049), 'y', .0055, .005, .11, 'dark', segs=8, bevel=0)
+    a.box((cx + .022, cy + .074, T_ROOF + .04), (.019, .026, .019), 'jerry', bevel=.003)
+    a.beam((cx - .01, cy + .052, T_ROOF + .026), (cx - .01, cy + .07, T_ROOF + .044), .0045, 'dark')
     # loader's hatch (left) and his machine gun on a pintle
-    lx, ly = -.12, -.10
-    a.cyl((lx, ly, T_ROOF), 'z', .066, .064, .014, 'edge', segs=18, bevel=.003)
-    a.box((lx, ly + .08, T_ROOF + .035), (.018, .05, .02), 'dark', bevel=.003)
-    a.cyl((lx, ly + .105, T_ROOF + .037), 'y', .005, .005, .09, 'dark', segs=6, bevel=0)
-    a.beam((lx, ly + .07, T_ROOF), (lx, ly + .075, T_ROOF + .03), .005, 'dark')
+    lx, ly = -.10, -.085
+    a.cyl((lx, ly, T_ROOF), 'z', .056, .054, .012, 'edge', segs=18, bevel=.003)
+    a.box((lx, ly + .07, T_ROOF + .03), (.016, .045, .018), 'dark', bevel=.003)
+    a.cyl((lx, ly + .092, T_ROOF + .032), 'y', .0045, .0045, .08, 'dark', segs=6, bevel=0)
+    a.beam((lx, ly + .06, T_ROOF), (lx, ly + .065, T_ROOF + .027), .0045, 'dark')
     # wind sensor mast and two antenna bases with one whip, at the rear corners
-    a.beam((0, -.38, T_ROOF), (0, -.38, T_ROOF + .07), .004, 'dark')
-    a.box((0, -.38, T_ROOF + .072), (.03, .006, .006), 'dark', bevel=0)
+    a.beam((0, -.30, T_ROOF), (0, -.30, T_ROOF + .06), .0035, 'dark')
+    a.box((0, -.30, T_ROOF + .062), (.026, .005, .005), 'dark', bevel=0)
     for s in (-1, 1):
-        a.cyl((s * .22, -.40, T_ROOF), 'z', .013, .011, .022, 'dark', segs=8, bevel=0)
-    a.beam((.22, -.40, T_ROOF + .022), (.226, -.43, T_ROOF + .29), .0022, 'dark', segs=4)
-    # bustle rack: a tube frame around the rear with a tarp roll, kit bags, an ammo box and a jerry can
-    zr0, zr1 = T_BASE + .03, T_ROOF - .005
-    yb = -.43 * T_INSET[1]
-    pts = [(-.285, -.38), (-.285, -.53), (.285, -.53), (.285, -.38)]
+        a.cyl((s * .17, -.31, T_ROOF), 'z', .011, .009, .02, 'dark', segs=8, bevel=0)
+    a.beam((.17, -.31, T_ROOF + .02), (.175, -.34, T_ROOF + .27), .002, 'dark', segs=4)
+    # bustle rack: a tube frame round the short rear overhang with a tarp roll, kit bags, an ammo box and a jerry can
+    zr0, zr1 = T_BASE + .028, T_ROOF - .006
+    pts = [(-.215, -.32), (-.215, -.415), (.215, -.415), (.215, -.32)]
     for z in (zr0, zr1):
         for i in range(3):
-            a.beam((pts[i][0], pts[i][1], z), (pts[i + 1][0], pts[i + 1][1], z), .0045, 'dark', segs=5)
-    for (x, y) in pts + [(-.1, -.53), (.1, -.53)]:
-        a.beam((x, y, zr0), (x, y, zr1), .0045, 'dark', segs=5)
-    a.box((0, -.48, zr0 - .002), (.56, .10, .006), 'dark', bevel=0)
-    a.cyl((-.27, -.465, zr0 + .036), 'x', .034, .034, .30, 'tarp', segs=12, bevel=.004)
-    a.ellipsoid((.10, -.47, zr0 + .04), (.07, .045, .04), 'canvas', segs=10, rings=6)
-    a.ellipsoid((.20, -.475, zr0 + .035), (.06, .045, .035), 'tarp', segs=10, rings=6)
-    a.box((.0, -.50, zr0 + .06), (.07, .035, .035), 'jerry', bevel=.004)
-    a.box((-.20, -.505, zr0 + .085), (.08, .03, .03), 'canvas', bevel=.006)
+            a.beam((pts[i][0], pts[i][1], z), (pts[i + 1][0], pts[i + 1][1], z), .004, 'dark', segs=5)
+    for (x, y) in pts + [(-.08, -.415), (.08, -.415)]:
+        a.beam((x, y, zr0), (x, y, zr1), .004, 'dark', segs=5)
+    a.box((0, -.37, zr0 - .002), (.42, .085, .005), 'dark', bevel=0)
+    a.cyl((-.205, -.36, zr0 + .03), 'x', .028, .028, .23, 'tarp', segs=12, bevel=.004)
+    a.ellipsoid((.08, -.365, zr0 + .034), (.06, .038, .034), 'canvas', segs=10, rings=6)
+    a.ellipsoid((.165, -.37, zr0 + .03), (.048, .038, .03), 'tarp', segs=10, rings=6)
+    a.box((-.02, -.385, zr0 + .05), (.06, .03, .03), 'jerry', bevel=.004)
     return a
 
 
@@ -322,18 +360,19 @@ def barrel():
     # the muzzle reference sensor on top, and the gun shield / cradle stub at the trunnion (drawn units: 1 = 5.875 m).
     a = Asset('GunBarrel')
     L = GUN_LENGTH
-    r0, r1, rm, re = .0235, .0205, .0180, .0285          # tube at the breech end, mid, muzzle; evacuator
-    prof = [(0, 0), (.040, 0), (.040, .045), (.034, .055), (.027, .07), (r0, .085),
-            (r0, .30), (re * .92, .325), (re, .345), (re, .43), (re * .92, .45), (r1 + .001, .475),
-            (r1, .62), (rm + .0015, L - .05), (rm + .003, L - .045), (rm + .003, L - .004), (rm + .001, L)]
+    # second pass: slimmer (0.24 m at the breech end, 0.19 m at the muzzle) and longer, the evacuator a gentle swell
+    r0, r1, rm, re = .0205, .0180, .0158, .0232          # tube at the breech end, mid, muzzle; evacuator
+    prof = [(0, 0), (.036, 0), (.036, .045), (.031, .055), (.025, .07), (r0, .085),
+            (r0, .36), (re * .95, .38), (re, .40), (re, .49), (re * .95, .51), (r1 + .0008, .53),
+            (r1, .70), (rm + .0012, L - .05), (rm + .0026, L - .045), (rm + .0026, L - .004), (rm + .001, L)]
     a.lathe(prof, 'y', 'paint', segs=18)
     a.lathe([(rm * .62, L - .001), (rm * .6, L - .05)], 'y', 'dark', segs=12)
     # thermal sleeve straps (thin, flush)
-    for t, rr in ((.16, r0), (.23, r0), (.53, r1 + .0006), (.70, r1 - .001), (.80, rm + .0013)):
+    for t, rr in ((.18, r0), (.27, r0), (.60, r1 + .0006), (.80, r1 - .001), (.93, rm + .0011)):
         a.lathe([(rr, t), (rr + .0016, t + .002), (rr + .0016, t + .008), (rr, t + .010)], 'y', 'dark', segs=18)
     # muzzle reference sensor: a small box on a stalk at the muzzle top, and its mirror cable run along the top
     a.box((0, L - .028, rm + .009), (.010, .016, .008), 'dark', bevel=.0015)
-    a.beam((0, .48, r1 + .0025), (0, L - .04, rm + .0025), .0012, 'dark', segs=4)
+    a.beam((0, .54, r1 + .0022), (0, L - .04, rm + .0022), .0011, 'dark', segs=4)
     return a
 
 
@@ -350,6 +389,18 @@ def road_wheel():
         for k in range(6):
             ang = k / 6 * math.tau
             a.cyl((o * .9, math.cos(ang) * R * .42, math.sin(ang) * R * .42), (s, 0, 0), .0035, .003, .004, 'dark', segs=5, bevel=0)
+    return a
+
+
+def road_wheel_lod():
+    """vehicles lane, second pass (2026-12-22): the merged LODs' road wheel, built cheap but round (~100 triangles): ten
+    segments, one tyre band and two flat discs. Collapse-decimating the detailed 836-triangle wheel left diamonds. Baked
+    into the atlas beside the vehicle (no AO from the hull), then laid on the axles for the LODs only; never exported alone."""
+    a = Asset('RoadWheelLod')
+    w, R = .024, WHEEL_R
+    a.lathe([(R * .80, -w), (R, -w * .75), (R, w * .75), (R * .80, w)], 'x', 'rubber', segs=10)
+    a.lathe([(0, -w * 1.02), (R * .80, -w * 1.0)], 'x', 'paint', segs=10)
+    a.lathe([(R * .80, w * 1.0), (0, w * 1.02)], 'x', 'paint', segs=10)
     return a
 
 
@@ -395,13 +446,14 @@ def build(coll):
         # the turret's floor (over the ring and the deck) and bottoms resting on the roof
         'Turret': lambda c, n: n.z < -.9 and (c.z < T_BASE + .01 or c.z > T_ROOF - .006),
     }
-    for fn in (hull, turret, barrel, road_wheel, track_loop):
+    for fn in (hull, turret, barrel, road_wheel, road_wheel_lod, track_loop):
         asset = fn()
         if asset.name in rules: se_atlas.cull(asset, rules[asset.name])
         ob = se_atlas.to_object(asset, asset.name, coll)
         objs[asset.name] = ob
     objs['GunBarrel'].location = TRUNNION
     objs['RoadWheel'].location = (-WHEEL_X, WHEEL_Z[2], WHEEL_Y)
+    objs['RoadWheelLod'].location = (-.95, 0, WHEEL_Y)   # apart for the bake (laid on the axle for the LODs)
     wheels = []
     for s in (-1, 1):
         for z in WHEEL_Z:
@@ -421,19 +473,19 @@ def run(models_dir, atlas_dir, bake=True, export=True):
     objs, wheels = build(coll)
     # ground plane: AO under the hull (not baked)
     bpy.ops.mesh.primitive_plane_add(size=6, location=(0, 0, 0)); ground = bpy.context.active_object; ground.name = 'Ground'
-    parts = [objs[k] for k in ('Tank', 'Turret', 'GunBarrel', 'RoadWheel', 'TrackLoop')]
-    se_atlas.pack(parts, margin=.004, weights={'TrackLoop': .25, 'RoadWheel': 1.6})
+    parts = [objs[k] for k in ('Tank', 'Turret', 'GunBarrel', 'RoadWheel', 'RoadWheelLod', 'TrackLoop')]
+    se_atlas.pack(parts, margin=.004, weights={'TrackLoop': .25, 'RoadWheel': 1.6, 'RoadWheelLod': .35})
     # vehicles lane (2026-12-22): team colour as real units carry it, not as big white panels: a thin recognition stripe
     # along each turret flank, a small air-recognition square on the bustle roof, and a tactical plate on each front skirt
     markings = [
-        ('box', (0, -.31, T_ROOF + .006), (.06, .045, .02), 0),            # turret roof: air-recognition square
-        ('box', (0, -.12, .438), (.40, .16, .0075), 0),                    # turret flanks: a thin stripe
+        ('box', (0, -.22, T_ROOF + .006), (.05, .035, .02), 0),            # turret roof: a small air-recognition panel
+        ('box', (0, .06, .395), (.40, .04, .016), 0),                      # turret flanks: a small patch either side
         ('box', (.35, .47, .262), (.03, .05, .018), 0),                    # front skirts: tactical plates
         ('box', (-.35, .47, .262), (.03, .05, .018), 0),
     ]
     if bake:
-        bake_set = [objs['Tank'], objs['Turret'], objs['GunBarrel'], objs['RoadWheel'], objs['TrackLoop']]
-        se_atlas.bake(bake_set, LAYER, atlas_dir, size=1024, markings=markings)
+        bake_set = [objs['Tank'], objs['Turret'], objs['GunBarrel'], objs['RoadWheel'], objs['RoadWheelLod'], objs['TrackLoop']]
+        se_atlas.bake(bake_set, LAYER, atlas_dir, size=1024, markings=markings, camo_scale=se_atlas.CAMO_SCALE_GROUND)
     ground.hide_set(True); ground.hide_render = True
     out = []
     if export:
@@ -444,11 +496,10 @@ def run(models_dir, atlas_dir, bake=True, export=True):
         ex(objs['Turret'], 'Turret', (.8, 1, 1))
         ex(objs['GunBarrel'], 'GunBarrel', (1, 1, 1), TRUNNION)
         ex(objs['RoadWheel'], 'RoadWheel', (1, 1, 1), tuple(objs['RoadWheel'].location))
-        # the merged LODs' wheels: one decimated mesh for all fourteen (se_atlas.lod_mesh)
-        lw = se_atlas.lod_mesh(objs['RoadWheel'], 150)
-        lod_wheel = bpy.data.objects.new('RoadWheel_lod', lw); bpy.context.scene.collection.objects.link(lod_wheel)
-        lod_wheel.location = objs['RoadWheel'].location
-        for w in wheels: w.data = lw
+        # the merged LODs' wheels: the cheap round RoadWheelLod on all fourteen axles (road_wheel_lod)
+        lod_wheel = objs['RoadWheelLod']; lod_wheel.location = objs['RoadWheel'].location
+        for w in wheels: w.data = lod_wheel.data
+        bpy.context.view_layer.update()
         allp = [objs['Tank'], objs['Turret'], objs['GunBarrel'], lod_wheel, objs['TrackLoop']] + wheels
         l1 = se_atlas.lod(allp, 1, 'Tank_lod1', min_long=.035, target=1800)
         ex(l1, 'Tank_lod1', (.64, 1.12, 1))

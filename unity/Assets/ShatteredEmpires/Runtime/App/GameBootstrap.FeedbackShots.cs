@@ -72,7 +72,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbart") return false;
+            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -115,7 +115,8 @@ namespace SE.Runtime.App
             bool mireRun = battleKey == "fbmire";
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
-            string RunOf(string group) => group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" ? "fbref" : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" ? "fbveh" : group == "ruins" ? "fbruins" : group == "art" ? "fbart" : "fbshots";
+            // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
+            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "roads" ? "fbref" : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" ? "fbveh" : group == "ruins" ? "fbruins" : group == "counters" || group == "report" ? "fbreport" : group == "art" ? "fbart" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -323,6 +324,18 @@ namespace SE.Runtime.App
                     yield return View("forest_operational", TileAt(ft), 16f, 150f);
                 }
                 else Debug.Log("FB-SHOTS ref: no forest edge");
+                // trees2 (vehicles lane, 2026-12-23): units at a wood's edge (staged by stageRef), framed from the open ground
+                // looking into the trees, at tactical zoom and closer: how much of the ground and the units stays in view
+                if (fbStage?["forestEdge"] is JObject fe)
+                {
+                    var fp = new Vector3((float)fe["x"], 0, (float)fe["z"]);
+                    var op = new Vector3((float)fe["ox"], 0, (float)fe["oz"]);
+                    var mid = Vector3.Lerp(fp, op, .38f); mid.y = fp.y;
+                    float into = YawAlong(g.DxWrap(op.x, fp.x), fp.z - op.z);
+                    yield return View("forest_units", mid, 5f, into);
+                    yield return View("forest_units_close", mid, 2.4f, into + 20f, 30f);
+                }
+                else Debug.Log("FB-SHOTS ref: no staged forest edge");
                 int kt = Nearest(t => wm.Biome[t] == 8 || wm.Biome[t] == 9, land, 70f);
                 if (kt >= 0) yield return View("rocks_close", TileAt(kt), 2.4f, 110f, 26f);
                 else Debug.Log("FB-SHOTS ref: no hill");
@@ -354,6 +367,90 @@ namespace SE.Runtime.App
                     while (terrain.DirtyCount > 0) yield return null;
                     Debug.Log($"FB-SHOTS perf ref {tag} terrain rebuild: {(Time.realtimeSinceStartup - t0) * 1000f:0} ms for {terrain.ChunksFinished} chunks finished in total");
                 }
+                rts.PitchOverride = -1f;
+            }
+
+            // shoreline roads pass (2026-12-23): the open-country roads ('fbref' staging; only when asked for:
+            // --scenario=ref --only=roads, any --seed). A measured audit first (CityRenderer.AuditCountryRoads: the road
+            // surface against the ground, one-sided edges, class steps), then the problem spots it finds and the kinds of
+            // road worth a look near home: a base's access roads, a country junction, a bend, the steepest road edge, a dead
+            // end, a dirt lane close and low, a river crossing, and the network at operational zoom. Names roads_<biome>_<spot>.
+            if (RunOf("roads") == battleKey && only.Contains(",roads,"))
+            {
+                var wm = session.World;
+                string tag = "roads_" + opts.Get("biome", "auto");
+                var home = P(fbStage?["home"]);
+                var near = new float2(home.x, home.z);
+                var audit = city.AuditCountryRoads(near, 40f);
+                Debug.Log($"FB-SHOTS roads audit {tag}: pieces {audit.Pieces}, compound lanes {audit.CompoundLanes}, samples {audit.Samples}, "
+                    + $"sunk>{SE.Runtime.Cities.CityRenderer.AuditSink:0.000} {audit.Sunk} ({100f * audit.Sunk / Mathf.Max(1, audit.Samples):0.00}%) max {audit.MaxSink:0.000} at {audit.SinkAt}, "
+                    + $"floating>{SE.Runtime.Cities.CityRenderer.AuditFloat:0.000} {audit.Floating} ({100f * audit.Floating / Mathf.Max(1, audit.Samples):0.00}%) max {audit.MaxFloat:0.000} at {audit.FloatAt}, "
+                    + $"mean |road-ground| {audit.MeanAbs:0.0000}, one-sided edges {audit.OneSided}, class steps {audit.ClassSteps}, dead ends {audit.DeadEnds}");
+                IEnumerator View(string name, Vector3 at, float d, float yaw, float pitch = -1f, float settle = 2.5f)
+                {
+                    Cam(at, d, yaw, pitch); yield return Settle(settle); Cam(at, d, yaw, pitch); yield return Shot(tag + "_" + name);
+                }
+                Vector3 V(float2 p) => new Vector3(p.x, 0, p.y);
+                int Nearest(System.Func<int, bool> ok, float reach = 40f)
+                {
+                    int best = -1; float bestD = reach * reach;
+                    for (int t = 0; t < g.N; t++)
+                    {
+                        if (wm.Known[t] == 0 || !ok(t)) continue;
+                        float dx = g.DxWrap(home.x, g.CenterX(t)), dz = g.CenterZ(t) - home.z, dd = dx * dx + dz * dz;
+                        if (dd < bestD) { bestD = dd; best = t; }
+                    }
+                    return best;
+                }
+                int Count(int t) { int c = 0; for (int d = 0; d < 6; d++) if (wm.RoadClass(t, d) != 0 && wm.RoadClass(t, d) != 4 && g.Nb[t * 6 + d] >= 0) c++; return c; }
+                int First(int t) { for (int d = 0; d < 6; d++) if (wm.RoadClass(t, d) != 0 && wm.RoadClass(t, d) != 4 && g.Nb[t * 6 + d] >= 0) return d; return 0; }
+                float RoadYaw(int t) { int d = First(t); return YawAlong(SE.Core.World.HexMath.DirX[d], SE.Core.World.HexMath.DirZ[d]); }
+                bool Far(int t) { float dx = g.DxWrap(home.x, g.CenterX(t)), dz = g.CenterZ(t) - home.z; return dx * dx + dz * dz > 30f; }
+                // the problem spots the audit found (worst first)
+                for (int i = 0; i < audit.SinkSpots.Count && i < 2; i++) yield return View("sunk_" + i, V(audit.SinkSpots[i]), 2.2f, 35f + i * 90f, 24f);
+                for (int i = 0; i < audit.FloatSpots.Count && i < 2; i++) yield return View("float_" + i, V(audit.FloatSpots[i]), 2.2f, 125f + i * 90f, 16f);
+                for (int i = 0; i < audit.HardEndsAt.Count && i < 2; i++) yield return View("hardend_" + i, V(audit.HardEndsAt[i]), 2.2f, 60f + i * 90f, 30f);
+                // a base's access roads, from just outside its foundation
+                int access = Nearest(t => city.CountryRoadHex(t) && Far(t) && (g.CenterX(t) - home.x) * (g.CenterX(t) - home.x) + (g.CenterZ(t) - home.z) * (g.CenterZ(t) - home.z) < 64f);
+                if (access >= 0)
+                {
+                    var mid = (TileAt(access) + home) * .5f;
+                    yield return View("access_close", mid, 3f, YawAlong(g.DxWrap(home.x, g.CenterX(access)), g.CenterZ(access) - home.z) + 150f, 28f);
+                    yield return View("access_tactical", mid, 7f, 40f);
+                }
+                int junction = Nearest(t => city.CountryRoadHex(t) && Far(t) && Count(t) >= 3);
+                if (junction >= 0) { yield return View("junction_close", TileAt(junction), 2f, 20f, 30f); yield return View("junction_low", TileAt(junction), 1.4f, 200f, 14f); }
+                int bend = Nearest(t => { if (!city.CountryRoadHex(t) || !Far(t) || Count(t) != 2) return false; int a = First(t); return wm.RoadClass(t, (a + 3) % 6) == 0; });
+                if (bend >= 0) yield return View("bend_close", TileAt(bend), 2.2f, 75f, 34f);
+                int slope = -1; float steepest = 0;
+                for (int t = 0; t < g.N; t++)
+                {
+                    if (!city.CountryRoadHex(t) || !Far(t)) continue;
+                    float dx = g.DxWrap(home.x, g.CenterX(t)), dz = g.CenterZ(t) - home.z;
+                    if (dx * dx + dz * dz > 1600f) continue;
+                    for (int d = 0; d < 6; d++)
+                    {
+                        int n = g.Nb[t * 6 + d];
+                        if (n < 0 || wm.RoadClass(t, d) == 0 || wm.RoadClass(t, d) == 4) continue;
+                        float s = Mathf.Abs(wm.Height[n] - wm.Height[t]);
+                        if (s > steepest) { steepest = s; slope = t; }
+                    }
+                }
+                if (slope >= 0) { yield return View("slope_close", TileAt(slope), 2.6f, RoadYaw(slope) + 90f, 22f); yield return View("slope_tactical", TileAt(slope), 6f, RoadYaw(slope) + 60f); }
+                int dead = Nearest(t => city.CountryRoadHex(t) && Far(t) && Count(t) == 1);
+                if (dead >= 0) yield return View("deadend_close", TileAt(dead), 1.8f, 140f, 30f);
+                int lane = Nearest(t => { if (!city.CountryRoadHex(t) || !Far(t) || Count(t) != 2) return false; int a = First(t); return wm.RoadClass(t, a) == 1 && wm.RoadClass(t, (a + 3) % 6) == 1; });
+                if (lane >= 0)
+                {
+                    yield return View("dirt_close", TileAt(lane), 1.6f, RoadYaw(lane) + 20f, 26f);
+                    yield return View("dirt_low", TileAt(lane), 1.2f, RoadYaw(lane) + 10f, 12f);
+                    yield return View("dirt_tactical", TileAt(lane), 5f, RoadYaw(lane) + 35f);
+                }
+                int crossing = Nearest(t => wm.Road[t] != 0 && SE.Runtime.Cities.RoadCurve.IsWet(wm, t) && !wm.IsUrban(t), 60f);
+                if (crossing >= 0) { yield return View("bridge_close", TileAt(crossing), 2.6f, 30f, 28f); yield return View("bridge_low", TileAt(crossing), 1.8f, 120f, 12f); }
+                yield return View("network_operational", home, 18f, 20f);
+                yield return View("network_tactical", home + new Vector3(4f, 0, 3f), 8f, 20f);
+                Debug.Log($"FB-SHOTS roads {tag}: access {access}, junction {junction}, bend {bend}, slope {slope} ({steepest:0.00}), dead end {dead}, dirt {lane}, crossing {crossing}");
                 rts.PitchOverride = -1f;
             }
 
@@ -412,6 +509,34 @@ namespace SE.Runtime.App
             // while a Warthog, a helicopter and a bomber patrol across it (ridge_NN, every .6 s while one is within 5 of it).
             // With -perf-off airterrain the aircraft keep the old fixed height over the ground (the before shots). FB-ALT
             // lines log each aircraft's drawn height over the ground under it.
+            // mapevents (2026-12-22): the 'fbmev' staging (server stageMapEvents; tools/fb-shots.mjs --scenario=mev, and
+            // --scenario=mevoff for the same scene without events). Shots are named mev_after_* / mev_before_*: the warnings with
+            // the interface (banner, minimap marks), the ford as the water rises and once it is flooded with the column turning
+            // away, the supply crate and its smoke with your squads claiming it, and the storm at operational and strategic zoom.
+            if (Want("mev"))
+            {
+                string tag = battleKey == "fbmev" ? "mev_after_" : "mev_before_";
+                var ford = P(fbStage?["ford"]); var drop = P(fbStage?["drop"]); var from = P(fbStage?["from"]);
+                var fdir = fbStage?["dir"] is JObject fd ? new Vector2((float)fd["x"], (float)fd["z"]) : new Vector2(1f, 0f);
+                float across = YawAlong(-fdir.y, fdir.x), along = YawAlong(fdir.x, fdir.y);
+                float t0 = Time.realtimeSinceStartup;
+                IEnumerator At(float s) { while (Time.realtimeSinceStartup - t0 < s) yield return null; }
+                Cam(ford, 16f, along + 25f); yield return At(2.5f); Cam(ford, 16f, along + 25f);
+                yield return WindowShot(tag + "warn_ui");
+                Cam(ford, 5f, across, 30f); yield return At(4.5f); Cam(ford, 5f, across, 30f); yield return Shot(tag + "ford_rising");
+                Cam(drop, 4f, along + 40f, 32f); yield return At(7f); Cam(drop, 4f, along + 40f, 32f); yield return Shot(tag + "drop_warn");
+                Cam(ford, 5f, across, 30f); yield return At(13f); Cam(ford, 5f, across, 30f); yield return Shot(tag + "ford_flooded");
+                Cam(drop, 3.6f, along + 40f, 30f); yield return At(16f); Cam(drop, 3.6f, along + 40f, 30f); yield return Shot(tag + "drop_crate");
+                Cam(ford, 16f, along + 25f); yield return At(19f); Cam(ford, 16f, along + 25f); yield return WindowShot(tag + "live_ui");
+                Cam(ford, 22f, along); yield return Settle(1f); yield return Shot(tag + "storm_op");
+                Cam(ford, 70f, along); yield return Settle(1.5f); yield return Shot(tag + "storm_far");
+                Cam(ford + (from - ford) * .4f, 10f, across + 20f, 40f); yield return At(30f); Cam(ford + (from - ford) * .4f, 10f, across + 20f, 40f); yield return Shot(tag + "column");
+                Cam(ford, 5f, across, 30f); yield return Wait(4f);
+                Debug.Log($"FB-SHOTS perf {tag}ford tactical: {waitFps:0.0} fps");
+                Cam(ford, 22f, along); yield return Wait(4f);
+                Debug.Log($"FB-SHOTS perf {tag}storm operational: {waitFps:0.0} fps");
+                rts.PitchOverride = -1f;
+            }
             if (Want("basewide"))
             {
                 var home = P(fbStage?["home"]);
@@ -448,6 +573,47 @@ namespace SE.Runtime.App
                 }
                 if (k == 0) Debug.Log("FB-SHOTS ridge: no aircraft came near the ridge");
                 rts.PitchOverride = -1f;
+            }
+            // fb/matchreport (2026-12-22): the 'fbreport' staging (server devReportScenario.js; tools/fb-shots.mjs --scenario=report,
+            // or reportblight for the Blight report). 'counters': the staged counter battle side-on while the EFFECTIVE / RESISTED
+            // markers come up (counters_NN; window shots, the markers are interface), then the adaptation notice (adapt_notice).
+            // 'report': the staging ends the match at its endAt; the post-match card with the report (report, report_scrolled).
+            // With -perf-off counters,matchreport: no markers, no notice and the old army-only chart (the before shots).
+            if (Want("counters"))
+            {
+                var cf = P(fbStage?["field"]);
+                var cd = fbStage?["dir"] is JObject cdo ? new Vector2((float)cdo["x"], (float)cdo["z"]) : new Vector2(1f, 0f);
+                float side = YawAlong(-cd.y, cd.x);
+                // the frame follows the fight: the middle of the staged units still standing (the field point if none are)
+                var staged = new System.Collections.Generic.List<int>();
+                foreach (var key in new[] { "mine", "theirs" }) if (fbStage?[key] is JArray ids) foreach (var id in ids) staged.Add((int)id);
+                Vector3 Fight()
+                {
+                    Vector3 sum = Vector3.zero; int n = 0;
+                    foreach (int id in staged) { var p = UnitAt(id); if (p.HasValue) { sum += p.Value; n++; } }
+                    if (n > 0) Debug.Log("FB-SHOTS counters: " + n + " staged units around " + (sum / n) + ", field " + cf);
+                    return n > 0 ? sum / n : cf;
+                }
+                cf = Fight();
+                Cam(cf, 6.5f, side, 40f);
+                yield return Settle(2.5f);
+                for (int k = 0; k < 8; k++)
+                {
+                    Cam(Fight(), k % 2 == 0 ? 6.5f : 4.8f, side + (k % 3 - 1) * 14f, 40f);
+                    yield return Wait(.9f);
+                    yield return WindowShot("counters_" + k.ToString("00"));
+                }
+                yield return WindowShot("adapt_notice");
+                rts.PitchOverride = -1f;
+            }
+            if (Want("report"))
+            {
+                float until = Time.realtimeSinceStartup + 150f;
+                while (!session.MatchOver && Time.realtimeSinceStartup < until) yield return Wait(.5f);
+                Debug.Log("FB-SHOTS report: match over " + session.MatchOver);
+                yield return Wait(5.5f);   // the card opens 3.5 s after the game-over message, then fades in
+                yield return WindowShot("report");
+                if (hud != null && hud.DevScrollPostMatch()) { yield return Wait(.6f); yield return WindowShot("report_scrolled"); }
             }
 
             // 0. the Mire and the Worm (mirevol lane, 2026-12-20): the HordeBench heap and worm scenes (a synthetic field at

@@ -199,6 +199,7 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
   // does nothing, so a mass of cheap squads can no longer grind down an IFV, a tank or a helicopter by the floor alone
   // (militia beat IFVs 10/12 and rifles beat helicopters 12/12 at equal cost). Light wheeled hulls keep the floor.
   let damage = Math.max(d && (d.move === 'tracked' || d.air) && SMALL_ARMS.has(weapon) ? 0 : 1, Math.round(amount * mult - (d?.def || 0) * .20));
+  // 2026-12-23: the 'Effective' / 'Resisted' hit markers were removed at the user's request (matchReport.counterMark is no longer called)
   // squads lose men one at a time, a hit killing at most its weapon's cap (actionUpgrades.squadHit, W3)
   if (d?.move === 'infantry' && d.men > 1 && damage > 0) {
     const shooter = game.units.get(source.id);

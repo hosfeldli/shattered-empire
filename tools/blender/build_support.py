@@ -60,9 +60,11 @@ def ifv_hull(save, name='Ifv'):
     for s in (-1, 1):
         # Full-length armour skirt with five bolt-on tiles (the reactive-armour look of a modern IFV).
         sx0, sx1 = (.47, .506) if s > 0 else (-.506, -.47)
-        a.prism([(-.56, .15), (-.56, .392), (.44, .392), (.548, .25), (.51, .15)], 'x', sx0, sx1, 'paint', bevel=.01)
+        # vehicles lane, second pass (2026-12-22): the skirt ends higher (bottom .19, was .15) so the road wheels show,
+        # and a darker, dirtier skirt tone (se_atlas 'skirt') against the hull
+        a.prism([(-.56, .19), (-.56, .392), (.44, .392), (.548, .25), (.525, .19)], 'x', sx0, sx1, 'skirt', bevel=.01)
         for k in range(5):
-            a.box((s * .517, -.44 + k * .19, .282), (.022, .176, .19), 'edge' if k % 2 == 0 else 'paint', bevel=.008)
+            a.box((s * .517, -.44 + k * .19, .292), (.022, .176, .17), 'edge' if k % 2 == 0 else 'skirt', bevel=.008)
             a.cyl((s * .529, -.44 + k * .19, .355), (s, 0, 0), .007, .007, .006, 'dark', segs=6, bevel=0)
         # Vision blocks along the roof edge of the troop compartment.
         for k in range(3):

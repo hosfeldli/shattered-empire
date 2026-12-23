@@ -280,6 +280,8 @@ namespace SE.Runtime.Effects
             // grain fix (2026-12-22): the close ground photo layers one mip notch softer (Terrain.shader _SE_DetailSoft)
             Shader.SetGlobalFloat("_SE_DetailSoft", SE.Runtime.PerfFlags.OffDetailSoft ? 1f : 1.6f);
             SE.Runtime.Rendering.MasterMaterials.Bind();   // artaudit 2026-12-23: the master-material response (after -perf-off is read)
+            // roads pass (2026-12-23): the open-country dirt tracks in their worn look (SERoads.hlsl; 1: the old look)
+            Shader.SetGlobalFloat("_SE_RoadsOld", SE.Runtime.PerfFlags.OffRoadFix ? 1f : 0f);
             sky = new Material(Resources.Load<Shader>("Shaders/Sky")) { name = "SE Sky" };
             RenderSettings.skybox = sky;
             cam.clearFlags = CameraClearFlags.Skybox;
@@ -429,7 +431,7 @@ namespace SE.Runtime.Effects
             RenderSettings.fogStartDistance = camDistance * 1.65f * fogScale + eyeOffset;
             RenderSettings.fogEndDistance = (camDistance * 3.8f + 125f) * Mathf.Max(.42f, fogScale) + eyeOffset;
             Shader.SetGlobalVector(HazeId, new Vector4((Haze + Fog * .6f) * .035f, camDistance * .9f + eyeOffset, 0, 0));
-            FollowShadowDistance(eyeOffset);
+            FollowShadowDistance(eyeOffset, camDistance);
             Shader.SetGlobalColor(HazeColorId, horizon.linear);
             sky.SetColor(HorizonId, horizon);
             sky.SetFloat(OvercastId, Mathf.Max(overcast, gloom * .75f));
@@ -526,7 +528,7 @@ namespace SE.Runtime.Effects
         // base (re-read whenever something else sets it) and pushed back by the telephoto offset, so the
         // shadowed band still covers what the player sees; the base is restored on exit (the asset is shared).
         float shadowBase = -1f, shadowSet = -1f;
-        void FollowShadowDistance(float eyeOffset)
+        void FollowShadowDistance(float eyeOffset, float camDistance)
         {
             var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
             if (urp == null) return;
@@ -538,7 +540,7 @@ namespace SE.Runtime.Effects
             shadowSet = shadowBase + eyeOffset;
             if (Mathf.Abs(urp.shadowDistance - shadowSet) > .5f) urp.shadowDistance = shadowSet;
             else shadowSet = urp.shadowDistance;
-            FollowCascadeSplits(urp, eyeOffset);
+            FollowCascadeSplits(urp, eyeOffset, camDistance);
         }
 
         // Client Phase 3 (client-perf): URP splits the cascades as fractions of the whole shadow distance, measured from the
@@ -547,16 +549,29 @@ namespace SE.Runtime.Effects
         // splits are now the asset's fractions of the shadowed band past the offset. -perf-legacy cascades keeps the asset's.
         static readonly Vector3 Base4Split = new Vector3(.067f, .2f, .467f);
         const float Base2Split = .25f;
-        float cascadeOffset = -1f;
-        void FollowCascadeSplits(UniversalRenderPipelineAsset urp, float eyeOffset)
+        //
+        // Shadow pass (2026-12-23): close in, the near cascade is also fitted to the ground in view. On the High preset (two
+        // cascades) its end stood ~33 units from the eye at every zoom, so at the battlefield camera (eye ~2.4 units from the
+        // focus) one shadow texel covered ~30 screen pixels: a soldier's sun shadow was a soft blob whose filter showed
+        // horizontal texel bands crawling as the men moved. The near cascade now ends at most 2.5 eye distances (+3) from
+        // the eye, and the 4-cascade splits are capped at 1x / 3x / 8x that, so close views get 3-4x finer shadow texels.
+        // Further out the cap is past the asset's split and changes nothing. -perf-off tightcascade keeps the old splits.
+        float cascadeOffset = -1f, cascadeCap = -1f;
+        void FollowCascadeSplits(UniversalRenderPipelineAsset urp, float eyeOffset, float camDistance)
         {
             if (SE.Runtime.PerfFlags.LegacyCascades || shadowBase <= 0f) return;
-            if (Mathf.Abs(eyeOffset - cascadeOffset) < .25f) return;
-            cascadeOffset = eyeOffset;
+            float cap = SE.Runtime.PerfFlags.OffTightCascade ? 1e6f : (eyeOffset + camDistance) * 2.5f + 3f;
+            if (Mathf.Abs(eyeOffset - cascadeOffset) < .25f && Mathf.Abs(cap - cascadeCap) < Mathf.Max(.25f, cap * .04f)) return;
+            cascadeOffset = eyeOffset; cascadeCap = cap;
             float total = shadowBase + eyeOffset;
-            float Remap(float s) => Mathf.Clamp((eyeOffset + s * shadowBase) / total, .01f, .99f);
-            urp.cascade2Split = Remap(Base2Split);
-            urp.cascade4Split = new Vector3(Remap(Base4Split.x), Remap(Base4Split.y), Remap(Base4Split.z));
+            // a split given as a distance from the eye, as a fraction of the shadowed distance
+            float F(float d) => Mathf.Clamp(d / total, .01f, .99f);
+            float D(float s) => eyeOffset + s * shadowBase;
+            urp.cascade2Split = F(Mathf.Min(D(Base2Split), cap));
+            float a = F(Mathf.Min(D(Base4Split.x), cap));
+            float b = Mathf.Max(F(Mathf.Min(D(Base4Split.y), cap * 3f)), a + .01f);
+            float c = Mathf.Max(F(Mathf.Min(D(Base4Split.z), cap * 8f)), b + .01f);
+            urp.cascade4Split = new Vector3(a, Mathf.Min(b, .98f), Mathf.Min(c, .99f));
         }
 
         void RestoreShadowDistance()

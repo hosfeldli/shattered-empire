@@ -18,6 +18,7 @@ import { wormMass, wormPlan } from './mireWorm.js';
 import { constructDefense } from './actionBases.js';
 import { movesForce, movesState } from './mireMoves.js';
 import { offerRewards } from './hordeRewards.js';
+import { forceMapEvent, MEV_KIND } from './mapEvents.js';   // mapevents lane: 'fbmev' staging
 
 export function stageFeedback(game) {
   const me = game.civs[0], foe = game.civs[1];
@@ -372,7 +373,7 @@ export function stageFx(game) {
  * Puts a dev task in the scheduler before the horde step. A live sandbox can be staged before its first tick, when the
  * scheduler does not exist yet: then the task goes in on the next tick (the game's own tick, wrapped once).
  */
-function addDevTask(game, task) {
+export function addDevTask(game, task) {
   const put = () => {
     const tasks = game.sched.tasks;
     if (tasks.some((x) => x.name === task.name)) return;
@@ -540,12 +541,34 @@ export function stageRef(game) {
       if (u) { u.mode = 'guard'; u.stance = 'holdFire'; units.push(u); }
     }
   }
+  // trees2 (vehicles lane, 2026-12-23): units at a wood's edge, so the trees can be judged by how much of the ground and
+  // the units under and beside them stays in view (two squads and a tank of yours in the open, an enemy squad among the
+  // first trees; everyone holds fire, so the scene stays quiet for the other views)
+  let edge = -1, edgeBest = Infinity, open = -1;
+  for (let t = 0; t < N; t++) {
+    if (w.terr[t] !== T.FOREST || w.river[t]) continue;
+    let o = -1; for (let d = 0; d < 6; d++) { const n = NB[t * 6 + d]; if (n >= 0 && (w.terr[n] === T.GRASS || w.terr[n] === T.PLAINS) && !w.river[n]) { o = n; break; } }
+    if (o < 0) continue;
+    const d = distance(centerOf(t), home);
+    if (d > 4 && d < edgeBest) { edgeBest = d; edge = t; open = o; }
+  }
+  const edgeUnits = [];
+  const foe = game.civs.find((c) => c && c.id !== me.id && !c.horde);
+  if (edge >= 0) {
+    const fc = centerOf(edge), oc = centerOf(open);
+    const ex = dxBetween(fc.x, oc.x), ez = oc.z - fc.z, el = Math.hypot(ex, ez) || 1, ux = ex / el, uz = ez / el;
+    const at = (k, side) => ({ x: wrapX(fc.x + ux * k - uz * side), z: fc.z + uz * k + ux * side });
+    const place = (civ, type, p) => { const u = civ && (game.spawn(civ, type, p, .05) || game.spawn(civ, type, p, .3)); if (u) { u.mode = 'guard'; u.stance = 'holdFire'; edgeUnits.push(u); } return u; };
+    place(me, 'rifle_squad', at(.62, -.18)); place(me, 'rifle_squad', at(.62, .2)); place(me, 'tank', at(.82, 0));
+    place(foe, 'rifle_squad', at(.05, 0));
+  }
   game.refreshVisibility();
   const cp = coast >= 0 ? centerOf(coast) : null;
+  const ec = edge >= 0 ? centerOf(edge) : null, eo = edge >= 0 ? centerOf(open) : null;
   return {
     reply: { t: 'ack', scenario: {
-      name: 'fbref', arena: home.tile, A: units.map((u) => u.id), B: [],
-      fb: { home: { id: home.id, x: home.x, z: home.z }, field: { x: home.x, z: home.z }, coast: cp ? { x: cp.x, z: cp.z } : null, seaward, coastUnits: units.map((u) => u.id) },
+      name: 'fbref', arena: home.tile, A: units.concat(edgeUnits.filter((u) => u.owner === me.id)).map((u) => u.id), B: edgeUnits.filter((u) => u.owner !== me.id).map((u) => u.id),
+      fb: { home: { id: home.id, x: home.x, z: home.z }, field: { x: home.x, z: home.z }, coast: cp ? { x: cp.x, z: cp.z } : null, seaward, coastUnits: units.map((u) => u.id), forestEdge: ec ? { x: ec.x, z: ec.z, ox: eo.x, oz: eo.z } : null, edgeUnits: edgeUnits.map((u) => u.id) },
     } },
   };
 }
@@ -799,6 +822,70 @@ export function stageArt(game) {
       fb: { home: { id: home.id, x: home.x, z: home.z }, field: best.c, row: { x: best.d.x, z: best.d.z }, yaw,
         second: second ? at(second) : null, facilities, fieldworks: field, inf: inf.map((u) => u.id), infTypes,
         air: air.map((u) => u.id), airTypes, cities, points },
+    } },
+  };
+}
+
+// ------------------------------------------------------------------ 'fbmev' / 'fbmevoff' (mapevents lane, 2026-12-22)
+// The map events (mapEvents.js) staged for captures. A fordable river stretch 6-30 units from your headquarters: a
+// column of yours (rifle squads and tanks) ordered across it, and a supply crate's landing point on dry ground beside it
+// with two of your squads waiting there; a storm front over the whole scene with two of your helicopters ordered into it.
+// 'fbmev' then forces the three events with short warnings (storm 12 s, flood 5 s, drop 10 s); 'fbmevoff' stages the same
+// scene with no events (the "before" frames). The client frames it (GameBootstrap.FeedbackShots.cs, group 'mev').
+export function stageMapEvents(game, key) {
+  const me = game.civs[0];
+  game.units.clear(); game.movers.clear(); game.projectiles.clear();
+  me.age = Math.max(me.age, 3);
+  const home = game.sites.find((s) => s.owner === me.id && s.hq) || game.sites.find((s) => s.slots);
+  if (!home) return { error: 'No base to stage on.' };
+  const w = game.world;
+  // the ford: the nearest narrow river hex without a bridge with walkable banks on both sides
+  let ford = -1, best = Infinity;
+  for (let t = 0; t < N; t++) {
+    if (!w.river[t] || w.flow[t] >= 94 || w.road[t] || w.lake[t] || isWater(w.terr[t])) continue;
+    const c = centerOf(t), d = distance(c, home);
+    if (d < 6 || d > 30) continue;
+    let banks = 0;
+    for (let k = 0; k < 6; k++) { const n = NB[t * 6 + k]; if (n >= 0 && !w.river[n] && !isWater(w.terr[n]) && w.terr[n] < T.MOUNTAIN) banks++; }
+    if (banks < 2) continue;
+    const s = d + w.elev[t] * 8 - banks * .5;
+    if (s < best) { best = s; ford = t; }
+  }
+  if (ford < 0) return { error: 'No ford near the base.' };
+  const f = centerOf(ford);
+  // across the river: the bank hexes on either side, farthest apart
+  const banks = [];
+  for (let k = 0; k < 6; k++) { const n = NB[ford * 6 + k]; if (n >= 0 && !w.river[n] && !isWater(w.terr[n]) && w.terr[n] < T.MOUNTAIN) banks.push(centerOf(n)); }
+  let A = banks[0], B = banks[banks.length - 1], far = -1;
+  for (const a of banks) for (const b of banks) { const d = distance(a, b); if (d > far) { far = d; A = a; B = b; } }
+  if (distance(A, home) > distance(B, home)) [A, B] = [B, A];
+  const dir = { x: dxBetween(A.x, B.x) / (far || 1), z: (B.z - A.z) / (far || 1) };
+  const from = game.nav.nearest({ x: wrapX(f.x - dir.x * 7), z: f.z - dir.z * 7 }, ACTION_UNITS.tank, 2) || A;
+  const to = game.nav.nearest({ x: wrapX(f.x + dir.x * 4), z: f.z + dir.z * 4 }, ACTION_UNITS.tank, 2) || B;
+  // the drop: dry open ground beside the ford, on the near bank, off the column's line
+  const side = { x: -dir.z, z: dir.x };
+  const drop = game.nav.nearest({ x: wrapX(f.x - dir.x * 2 + side.x * 3.5), z: f.z - dir.z * 2 + side.z * 3.5 }, ACTION_UNITS.rifle_squad, 2.5) || from;
+  const column = [], waiting = [], air = [];
+  const put = (type, p, out) => { for (const r of [.05, .4, .8, 1.2]) { const u = game.spawn(me, type, p, r); if (u) { out.push(u); return u; } } return null; };
+  for (const type of ['tank', 'rifle_squad', 'tank', 'rifle_squad', 'rifle_squad', 'armored_car']) put(type, from, column);
+  for (const type of ['rifle_squad', 'rifle_squad']) put(type, drop, waiting);
+  for (const type of ['helicopter', 'helicopter']) put(type, { x: wrapX(home.x + side.x * 2), z: home.z + side.z * 2 }, air);
+  for (const u of [...column, ...waiting]) { u.mode = 'guard'; u.stance = 'holdFire'; }
+  for (const u of air) Object.assign(u, { grounded: false, altitude: 1.6, mode: 'guard', stance: 'holdFire' });
+  const live = key === 'fbmev';
+  // the column sets off once the warnings are out (the flood rises in front of it and it turns for another way)
+  game.command(me.id, { c: 'move', units: column.map((u) => u.id), x: to.x, z: to.z });
+  game.command(me.id, { c: 'patrol', units: air.map((u) => u.id), points: [f, { x: wrapX(f.x + side.x * 6), z: f.z + side.z * 6 }] });
+  if (live) {
+    forceMapEvent(game, MEV_KIND.STORM, { at: { x: f.x, z: f.z }, radius: 16, warn: 12, live: 240, whole: false });
+    forceMapEvent(game, MEV_KIND.FLOOD, { at: { x: f.x, z: f.z }, warn: 5, live: 240 });
+    forceMapEvent(game, MEV_KIND.DROP, { at: { x: drop.x, z: drop.z }, warn: 10, live: 240, amount: 600, res: 'materials' });
+  }
+  game.refreshVisibility();
+  return {
+    reply: { t: 'ack', scenario: {
+      name: key, arena: ford, A: column.map((u) => u.id), B: [],
+      fb: { home: { id: home.id, x: home.x, z: home.z }, field: f, ford: f, drop, from, to, dir, live, column: column.map((u) => u.id), air: air.map((u) => u.id) },
     } },
   };
 }

@@ -44,6 +44,8 @@ MASTER = {
 PAL = {
     'paint':  ((.88, .90, .84), ARMOR),   # faction-painted armour
     'edge':   ((.72, .74, .68), ARMOR),   # secondary painted plates
+    'paint2': ((.90, .92, .86), ARMOR),   # vehicles lane: the atlas turret tone (se_atlas), painted armour here
+    'skirt':  ((.80, .82, .76), ARMOR),   # vehicles lane: the atlas skirt tone (se_atlas), painted armour here
     'dark':   ((.22, .23, .22), ARMOR),   # unpainted dark fittings
     'steel':  ((.50, .53, .52), ARMOR),   # bare steel, tools
     'rubber': ((.15, .15, .15), RUBBER),
@@ -69,6 +71,7 @@ PAL = {
     # 'glow' is exempt from the instance tint (SKIN surface), so lenses stay cyan and glow where the instance emits
     'trim':   ((.96, .96, .94), ARMOR),
     'glow':   ((.30, .50, .52), SKIN),   # vehicles lane: a coated-lens teal (was a toy cyan .55 .95 1)
+    'lens':   ((.11, .14, .15), SKIN),   # vehicles lane pass 2: dark coated sensor glass for the autonomous tank (no glow)
     # atlas-textured vehicles (se_atlas.py, 2026-12-12): extra keys; their real look is the atlas bake (se_atlas.SPEC)
     'tarp':   ((.34, .35, .25), FABRIC),
     'jerry':  ((.30, .33, .22), ARMOR),

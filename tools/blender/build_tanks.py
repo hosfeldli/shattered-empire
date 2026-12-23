@@ -187,10 +187,11 @@ def auto_hull(save):
         a.prism([(-.585, .245), (-.55, deck - .01), (.36, deck - .01), (.585, .21), (.56, .2)], 'x', x0, x1, 'paint', bevel=.01)
         # faceted armour skirt: a lower vertical plate and an upper plate chamfered inward
         sx0, sx1 = (.48, .512) if s > 0 else (-.512, -.48)
-        a.prism([(-.56, .15), (-.56, .25), (.47, .25), (.565, .19), (.53, .15)], 'x', sx0, sx1, 'paint', bevel=.01)
+        # vehicles lane, second pass (2026-12-22): a shorter skirt (bottom .19, was .15): the road wheels show
+        a.prism([(-.56, .19), (-.56, .25), (.47, .25), (.55, .215), (.53, .19)], 'x', sx0, sx1, 'skirt', bevel=.01)
         ux0, ux1 = (.47, .505) if s > 0 else (-.505, -.47)
         a.prism([(-.53, .25), (-.50, .29), (.40, .29), (.50, .25)], 'x', ux0, ux1, 'edge', bevel=.008)
-        a.box((s * .515, .05, .20), (.006, .86, .012), 'dark', bevel=0)              # skirt seam
+        a.box((s * .515, .05, .218), (.006, .86, .008), 'dark', bevel=0)             # skirt seam
         # sensor pods at the front corners and rear corners (lenses in AutoTrim)
         a.box((s * .36, .47, deck - .055), (.09, .07, .05), 'dark', bevel=.012)
         a.box((s * .40, -.56, .27), (.07, .05, .04), 'dark', bevel=.01)
@@ -216,21 +217,23 @@ def auto_trim(save):
             a.box((s * .516, y, .225), (.005, .03, .010), 'trim', bevel=0)
         a.box((s * .516, -.10, .225), (.005, .09, .008), 'trim', bevel=0)
         # sensor lenses on the corner pods
-        a.box((s * .36, .506, deck - .055), (.06, .004, .022), 'glow', bevel=0)
-        a.box((s * .40, -.587, .27), (.045, .004, .016), 'glow', bevel=0)
+        a.box((s * .36, .506, deck - .055), (.06, .004, .022), 'lens', bevel=0)
+        a.box((s * .40, -.587, .27), (.045, .004, .016), 'lens', bevel=0)
         # chevron light on the active-protection boxes
         a.box((s * .40, .15, deck + .0415), (.03, .04, .003), 'trim', bevel=0)
     # the glacis sensor bar's light line and a rear light bar
-    a.box((0, .3785, .262), (.12, .004, .008), 'glow', bevel=0)
+    a.box((0, .3785, .262), (.12, .004, .008), 'lens', bevel=0)
     for s in (-1, 1):
         a.box((s * .30, -.5875, .21), (.04, .004, .012), 'trim', bevel=0)   # tail lamps (was a full-width light bar)
     save(a, ao_rays=6)
 
-AUTO_TURRET = [(-.10, .36), (.10, .36), (.28, .17), (.30, -.10), (.25, -.37), (-.25, -.37), (-.30, -.10), (-.28, .17)]
+# vehicles lane, second pass (2026-12-22): the turret 82% of its old plan (it covered the deck like a casemate) and lower
+AUTO_TURRET = [(x * .82, y * .82) for (x, y) in [(-.10, .36), (.10, .36), (.28, .17), (.30, -.10), (.25, -.37), (-.25, -.37), (-.30, -.10), (-.28, .17)]]
+AUTO_TOP = .415
 
 def auto_turret(save):
     a = Asset('RemoteTurret')
-    base, top = .305, .43
+    base, top = .305, AUTO_TOP
     a.cyl((0, -.03, base - .01), 'z', .215, .22, .026, 'dark', segs=24)
     # a low faceted unmanned turret: an arrowhead plan with steeply raked walls
     a.prism(AUTO_TURRET, 'z', base, top, 'paint', bevel=.014, inset=(.84, .9))
@@ -244,26 +247,26 @@ def auto_turret(save):
         a.cyl((s * .12, .35, .345), 'y', .01, .01, .08, 'dark', segs=8)
     # sensor mast: a tall pole with a big rotating sensor head (its eye glows in RemoteTrim)
     # vehicles lane (2026-12-22): a short, slim mast and a compact sensor head (the old lollipop read as a toy)
-    a.cyl((-.15, -.20, top + .03), 'z', .012, .010, .09, 'dark', segs=10)
-    a.box((-.15, -.20, top + .14), (.065, .05, .04), 'edge', bevel=.008)
-    a.box((-.15, -.20, top + .166), (.035, .035, .012), 'dark', bevel=.004)
+    a.cyl((-.12, -.17, top + .03), 'z', .012, .010, .09, 'dark', segs=10)
+    a.box((-.12, -.17, top + .14), (.065, .05, .04), 'edge', bevel=.008)
+    a.box((-.12, -.17, top + .166), (.035, .035, .012), 'dark', bevel=.004)
     # a remote weapon station with its sight on the right of the roof
-    a.box((.15, -.06, top + .05), (.08, .12, .05), 'edge', bevel=.01)
-    a.cyl((.15, .00, top + .055), 'y', .008, .008, .15, 'dark', segs=8)
+    a.box((.12, -.06, top + .05), (.08, .12, .05), 'edge', bevel=.01)
+    a.cyl((.12, .00, top + .055), 'y', .008, .008, .15, 'dark', segs=8)
     # radar / jammer panels on the rear corners
     for s in (-1, 1):
-        a.box((s * .21, -.31, base + .07), (.05, .10, .08), 'dark', bevel=.01)
+        a.box((s * .17, -.25, base + .065), (.05, .09, .07), 'dark', bevel=.01)
     save(a, ground_ao=None)
 
 def remote_trim(save):
     a = Asset('RemoteTrim')
-    base, top = .305, .43
+    base, top = .305, AUTO_TOP
     # the mast's sensor eye (front) and the RWS sight lens
-    a.box((-.15, -.1735, top + .14), (.045, .004, .018), 'glow', bevel=0)
-    a.box((.15, .0025, top + .05), (.05, .004, .02), 'glow', bevel=0)
+    a.box((-.12, -.1435, top + .14), (.045, .004, .018), 'lens', bevel=0)
+    a.box((.12, .0025, top + .05), (.05, .004, .02), 'lens', bevel=0)
     # gun-pod lenses
     for s in (-1, 1):
-        a.box((s * .12, .3515, .37), (.03, .003, .01), 'glow', bevel=0)
+        a.box((s * .12, .3515, .37), (.03, .003, .01), 'lens', bevel=0)
     # vehicles lane (2026-12-22): the turret's edge light loop is gone; the team colour is a small air-recognition
     # square on the raised roof deck (was a .36 x .24 plate)
     a.box((0, -.17, top + .0305), (.06, .05, .003), 'trim', bevel=0)

@@ -280,11 +280,12 @@ CROWN_TINT = (.86, .90, .80)
 
 
 def broadleaf(name, lobes, clusters, sides, trunk_h, trunk_r, height, crossed=True, seed=5, size=(.10, .14),
-              limbs=6, flare=True, bark=BARK, marks=None, hang=0., card_scale=1.):
-    """A broadleaf with volume: the crown is several lobes (sub-crowns), each a shell of leaf clusters, each cluster two
-    crossed cards (a tuft with depth from any side). Card normals blend the lobe's and the whole crown's outward direction,
-    so the crown lights as lumpy masses with one sunlit side; clusters deep in the crown and under lobes carry baked
-    occlusion. hang > 0 turns the clusters down (birch). lobes: [(centre, radii)] in model units, the tree `height` tall."""
+              limbs=6, flare=True, bark=BARK, marks=None, hang=0., card_scale=1., dead=1):
+    """trees2 (2026-12-23, "too busy, too thick, blocks the ground"): an OPEN broadleaf. The crown is a few separate clumps
+    (lobes: 3-5, with real sky between them) on visible limbs, not one closed shell. Each clump is its own simple mass: its
+    cards' normals are spherized about the clump (each clump lights as one ball), and its baked value is a plain lit top over
+    a dark underside, so at the tactical zoom a tree reads as a few calm shapes, not leaf noise. A dead bare branch or two
+    breaks the outline. hang > 0 turns the cards down (birch). lobes: [(centre, radii)] in model units."""
     r = random.Random(seed)
     t = Tree(name)
     spine = [(0, 0, 0), (.006, trunk_h * .25, .002), (.014, trunk_h * .5, -.006), (.010, trunk_h * .78, .004), (.0, trunk_h, .01)]
@@ -296,40 +297,48 @@ def broadleaf(name, lobes, clusters, sides, trunk_h, trunk_r, height, crossed=Tr
                    [trunk_r * .35, trunk_r * .45], 4, bark)
     lo = [l[0][1] - l[1][1] for l in lobes]; hi = [l[0][1] + l[1][1] for l in lobes]
     cy = (min(lo) + max(hi)) / 2; ry = (max(hi) - min(lo)) / 2
-    rx = max(max(abs(l[0][0]) + l[1][0], abs(l[0][2]) + l[1][2]) for l in lobes)
-    for (c, rad) in lobes[:limbs]:   # a limb into every lobe
-        start = (0, trunk_h * (.55 + r.uniform(0, .4)), 0)
-        mid = ((start[0] + c[0]) * .55, (start[1] + c[1]) * .5 + .02, (start[2] + c[2]) * .55)
-        t.tube([start, mid, c], [trunk_r * .42, trunk_r * .26, trunk_r * .1], 4 if sides > 5 else 3, bark)
+    lsides = 4 if sides > 5 else 3
+    for (c, rad) in lobes[:limbs]:   # a limb into every clump, from a fork on the trunk, carried into the clump's heart
+        start = (0, min(trunk_h * (.62 + r.uniform(0, .3)), c[1] - rad[1] * .4), 0)
+        mid = (c[0] * .55, (start[1] + c[1]) * .5 + .015, c[2] * .55)
+        t.tube([start, mid, (c[0], c[1] - rad[1] * .15, c[2])], [trunk_r * .46, trunk_r * .30, trunk_r * .14], lsides, bark)
+    for k in range(dead):   # a dead bare branch reaching out of the crown between the clumps
+        a = r.uniform(0, math.tau)
+        start = (0, trunk_h * r.uniform(.78, .95), 0)
+        reach = max(max(abs(l[0][0]) + l[1][0], abs(l[0][2]) + l[1][2]) for l in lobes) * r.uniform(.62, .75)
+        mid = (math.cos(a) * reach * .55, start[1] + .07, math.sin(a) * reach * .55)
+        end = (math.cos(a + .3) * reach, start[1] + .13, math.sin(a + .3) * reach)
+        twig = (math.cos(a - .4) * reach * .8, start[1] + .19, math.sin(a - .4) * reach * .8)
+        t.tube([start, mid, end], [trunk_r * .26, trunk_r * .16, trunk_r * .05], 3, bark)
+        t.tube([mid, twig], [trunk_r * .11, trunk_r * .04], 3, bark)
 
-    def crown_out(p): return norm((p[0] / rx, (p[1] - cy) / ry + .25, p[2] / rx))
     total = sum(l[1][0] * l[1][1] * l[1][2] for l in lobes)
     for (c, rad) in lobes:
-        n = max(3, int(round(clusters * rad[0] * rad[1] * rad[2] / total)))
+        n = max(6, int(round(clusters * rad[0] * rad[1] * rad[2] / total)))
 
         def normal_of(p, c=c, rad=rad):
-            lob = norm(((p[0] - c[0]) / rad[0], (p[1] - c[1]) / rad[1] + .2, (p[2] - c[2]) / rad[2]))
-            return norm(add(lob, crown_out(p), 1.))
+            # spherized about the clump (one ball of light per clump), lifted a little so the clump tops catch the sky
+            return norm(((p[0] - c[0]) / rad[0], (p[1] - c[1]) / rad[1] + .30, (p[2] - c[2]) / rad[2]))
 
         def shade(p, c=c, rad=rad):
-            d_lobe = math.sqrt(sum(((p[j] - c[j]) / rad[j]) ** 2 for j in range(3)))
-            d_crown = math.sqrt((p[0] / rx) ** 2 + ((p[1] - cy) / ry) ** 2 + (p[2] / rx) ** 2)
-            under = max(0., min(1., (cy - p[1]) / ry))   # the crown's underside, shaded by everything above it
-            k = .40 + .30 * min(1, d_lobe) + .24 * min(1, d_crown) + .10 * (p[1] - c[1]) / rad[1] - .12 * under
+            v = max(-1., min(1., (p[1] - c[1]) / rad[1]))             # the clump's own top (1) to underside (-1)
+            d = math.sqrt(sum(((p[j] - c[j]) / rad[j]) ** 2 for j in range(3)))
+            under = max(0., min(1., (cy - p[1]) / ry))                   # the lower crown sits in the upper clumps' shade
+            k = .22 + .46 * (v * .5 + .5) + .16 * min(1, d) - .10 * under
             return c8(CROWN_TINT, k)
 
         for _ in range(n):
             while True:
                 d = (r.uniform(-1, 1), r.uniform(-1, 1), r.uniform(-1, 1))
                 l = math.sqrt(sum(x * x for x in d))
-                if .2 < l <= 1: break
-            s = l ** .4
-            p = (c[0] + d[0] / l * s * rad[0] * .88, c[1] + d[1] / l * s * rad[1] * .88, c[2] + d[2] / l * s * rad[2] * .88)
-            out = norm(((p[0] - c[0]) * .7 + p[0] * .3, (p[1] - c[1]) * .6 + .14 - hang, (p[2] - c[2]) * .7 + p[2] * .3))
+                if .25 < l <= 1: break
+            s = l ** .35
+            p = (c[0] + d[0] / l * s * rad[0] * .84, c[1] + d[1] / l * s * rad[1] * .84, c[2] + d[2] / l * s * rad[2] * .84)
+            out = norm(((p[0] - c[0]) / rad[0], (p[1] - c[1]) / rad[1] * .7 + .16 - hang, (p[2] - c[2]) / rad[2]))
             side = norm(cross(out, (r.uniform(-.3, .3), 1, r.uniform(-.3, .3))))
             sz = r.uniform(*size) * card_scale
             up = tuple(x * sz for x in out); right = tuple(x * sz * .95 for x in side)
-            cen = add(p, out, sz * .45)
+            cen = add(p, out, sz * .30)
             t.card(cen, right, up, TWIG[0], TWIG[1], normal_of, shade)
             if crossed:
                 right2 = tuple(x * sz * .9 for x in norm(cross(out, side)))
@@ -337,7 +346,7 @@ def broadleaf(name, lobes, clusters, sides, trunk_h, trunk_r, height, crossed=Tr
     return t
 
 
-def spruce(name, tiers, arms, crossed=True, seed=9, height=1.12, reach0=.23, sides=6):
+def spruce(name, tiers, arms, crossed=True, seed=9, height=1.12, reach0=.185, sides=6):
     """A Norway spruce: tiers of drooping frond cards around a straight leader, a narrow cone down to near the ground (about
     .4 of its height across), the lower tiers longer and heavier, the tip a short upright spire. Crossed: each branch also
     carries a second frond turned about it, so the tiers have depth from the side instead of reading as fins."""
@@ -350,7 +359,7 @@ def spruce(name, tiers, arms, crossed=True, seed=9, height=1.12, reach0=.23, sid
 
     def shade(p):
         reach = math.hypot(p[0], p[2]); top = p[1] / hs
-        k = .42 + .46 * min(1, reach / .16) + .14 * top
+        k = .26 + .56 * min(1, reach / .13) + .12 * top   # trees2: dark gaps at the stem, lit frond tips
         return c8((.80, .86, .80), k)
 
     for k in range(tiers):
@@ -358,6 +367,7 @@ def spruce(name, tiers, arms, crossed=True, seed=9, height=1.12, reach0=.23, sid
         y = (.07 + f * .84) * hs
         reach = reach0 * (1 - f) ** .9 + .03
         for j in range(arms):
+            if k > 1 and r.random() < .18: continue   # trees2: a missing branch here and there (sky through the tiers)
             a = j * math.tau / arms + k * 1.21 + r.uniform(-.2, .2)
             radial = (math.cos(a), 0, math.sin(a))
             reach_j = reach * r.uniform(.85, 1.12)
@@ -372,31 +382,42 @@ def spruce(name, tiers, arms, crossed=True, seed=9, height=1.12, reach0=.23, sid
             if crossed:
                 tilt = norm(add(cross(along, flat), flat, .4))
                 t.card(add(cen, (0, -.012, 0)), tuple(x * half * .72 for x in tilt), up, SPRIG[0], SPRIG[1], outward, shade)
-    for a in (0, math.pi / 3, 2 * math.pi / 3):   # the leader's upright spire
-        right = (math.cos(a) * .035, 0, math.sin(a) * .035)
-        t.card((0, height - .055, 0), right, (0, .065, 0), SPRIG[0], SPRIG[1], outward, shade)
+    for a in (0, math.pi / 3, 2 * math.pi / 3):   # the leader's upright spire, a little ragged (trees2)
+        right = (math.cos(a) * .03, 0, math.sin(a) * .03)
+        lean = r.uniform(-.012, .012)
+        t.card((lean, height - .05, -lean), right, (lean, .06, 0), SPRIG[0], SPRIG[1], outward, shade)
     return t
 
 
 # ------------------------------------------------------------------ species
 SPECIES = []   # (key, lod0, lo)
 # a real broadleaf carries its crown over about two thirds of its height (the old .5-tall bare trunk read as a lollipop)
-BROAD = [((0, .64, 0), (.22, .21, .22)), ((.19, .54, .05), (.17, .16, .16)), ((-.17, .57, .10), (.17, .17, .16)),
-         ((.03, .51, -.19), (.17, .15, .16)), ((-.10, .45, -.07), (.16, .14, .16)), ((.08, .79, .06), (.15, .14, .14))]
-SPECIES.append(('Broadleaf', broadleaf('TreeBroadleaf', BROAD, 150, 8, .40, .040, 1.0),
-                broadleaf('TreeBroadleafLo', BROAD, 56, 5, .40, .040, 1.0, limbs=3, flare=False, card_scale=1.4, size=(.11, .14))))
-SPECIES.append(('Fir', spruce('TreeFir', 16, 8), spruce('TreeFirLo', 9, 5, sides=4)))
-POPLAR = [((0, .66, 0), (.10, .34, .10)), ((.03, .44, .03), (.09, .17, .09)), ((-.02, .96, .0), (.07, .14, .07)), ((0, .76, -.04), (.08, .2, .08))]
-SPECIES.append(('Poplar', broadleaf('TreePoplar', POPLAR, 120, 8, .26, .032, 1.12, seed=7, size=(.075, .10)),
-                broadleaf('TreePoplarLo', POPLAR, 48, 5, .26, .032, 1.12, seed=7, limbs=3, flare=False, card_scale=1.35, size=(.08, .10))))
-OAK = [((0, .56, 0), (.32, .15, .30)), ((.27, .50, .08), (.18, .12, .17)), ((-.26, .51, -.06), (.18, .12, .18)),
-       ((.05, .50, .26), (.17, .11, .15)), ((-.06, .52, -.25), (.17, .11, .16)), ((-.05, .66, .05), (.19, .10, .18))]
-SPECIES.append(('Oak', broadleaf('TreeOak', OAK, 170, 8, .36, .058, .82, seed=11),
-                broadleaf('TreeOakLo', OAK, 62, 5, .36, .058, .82, seed=11, limbs=4, flare=False, card_scale=1.4, size=(.11, .14))))
-BIRCHL = [((0, .62, 0), (.14, .19, .13)), ((.10, .50, .05), (.10, .12, .10)), ((-.09, .55, -.06), (.10, .13, .10)), ((.03, .79, .01), (.08, .10, .08)), ((-.03, .42, .07), (.08, .08, .08))]
+# trees2 (2026-12-23): open crowns of a few separate clumps on visible limbs, smaller and narrower than the closed shells
+# before, so the ground and the units under and between trees stay in view from the RTS camera
+BROAD = [((0, .84, .02), (.13, .10, .12)), ((.24, .64, .05), (.11, .09, .10)), ((-.22, .66, -.09), (.11, .09, .10)),
+         ((.04, .58, -.23), (.10, .08, .09)), ((-.07, .52, .21), (.09, .07, .09))]
+def narrow(lobes, k=.85, kr=.9):
+    """trees2: draw a crown in toward its trunk (centres x k across, radii x kr), keeping the gaps between its clumps."""
+    return [((c[0] * k, c[1], c[2] * k), (r[0] * kr, r[1], r[2] * kr)) for c, r in lobes]
+BROAD = narrow(BROAD)
+SPECIES.append(('Broadleaf', broadleaf('TreeBroadleaf', BROAD, 150, 8, .44, .040, 1.0, size=(.065, .09)),
+                broadleaf('TreeBroadleafLo', BROAD, 52, 5, .44, .040, 1.0, limbs=5, flare=False, card_scale=1.4, size=(.07, .09), dead=0)))
+SPECIES.append(('Fir', spruce('TreeFir', 14, 7), spruce('TreeFirLo', 8, 5, sides=4)))
+# poplar: a narrow column of small clumps up a tall trunk
+POPLAR = [((0, .44, .02), (.075, .10, .075)), ((.02, .63, -.01), (.085, .12, .085)), ((-.015, .84, .015), (.075, .11, .075)), ((.005, 1.01, 0), (.05, .08, .05))]
+SPECIES.append(('Poplar', broadleaf('TreePoplar', POPLAR, 110, 8, .30, .032, 1.12, seed=7, size=(.055, .075), dead=0),
+                broadleaf('TreePoplarLo', POPLAR, 42, 5, .30, .032, 1.12, seed=7, limbs=4, flare=False, card_scale=1.35, size=(.06, .075), dead=0)))
+# oak: broad and layered, flat clumps spread wide on a short heavy trunk, two dead limbs
+OAK_WIDE = [((0, .66, 0), (.17, .09, .16)), ((.32, .53, .07), (.12, .07, .11)), ((-.30, .55, -.06), (.12, .07, .12)),
+       ((.04, .51, .30), (.11, .07, .10)), ((-.07, .53, -.29), (.11, .07, .10))]
+OAK = narrow(OAK_WIDE, .86, .92)
+SPECIES.append(('Oak', broadleaf('TreeOak', OAK, 170, 8, .40, .058, .82, seed=11, size=(.07, .10), dead=2),
+                broadleaf('TreeOakLo', OAK, 60, 5, .40, .058, .82, seed=11, limbs=5, flare=False, card_scale=1.4, size=(.075, .10), dead=0)))
+# birch: airy, a few small drooping clumps high on a slender white trunk
+BIRCHL = [((0, .70, 0), (.10, .12, .10)), ((.13, .55, .05), (.08, .09, .08)), ((-.11, .58, -.06), (.08, .10, .08)), ((.02, .87, .01), (.06, .07, .06))]
 def birch_marks(k): return .55 if k in (1, 3) else 1.0
-SPECIES.append(('Birch', broadleaf('TreeBirch', BIRCHL, 110, 7, .62, .024, .9, seed=13, size=(.08, .11), bark=BIRCH, marks=birch_marks, hang=.55),
-                broadleaf('TreeBirchLo', BIRCHL, 44, 5, .62, .024, .9, seed=13, limbs=3, flare=False, card_scale=1.35, size=(.085, .11), bark=BIRCH, marks=birch_marks, hang=.55)))
+SPECIES.append(('Birch', broadleaf('TreeBirch', BIRCHL, 100, 7, .64, .024, .9, seed=13, size=(.055, .075), bark=BIRCH, marks=birch_marks, hang=.55),
+                broadleaf('TreeBirchLo', BIRCHL, 40, 5, .64, .024, .9, seed=13, limbs=4, flare=False, card_scale=1.35, size=(.06, .075), bark=BIRCH, marks=birch_marks, hang=.55, dead=0)))
 
 # ------------------------------------------------------------------ impostor cells (bottom half of the atlas)
 SIDE_H, TOP_S, PAD = 520, 392, 8

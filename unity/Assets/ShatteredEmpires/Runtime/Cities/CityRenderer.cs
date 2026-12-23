@@ -623,6 +623,9 @@ namespace SE.Runtime.Cities
             for (int i = 0; i < n; i++) best = Math.Max(best, world.RoadClass(t, e[i]));
             // (n != all: the node was placed for every edge, so the drawn streets may meet there at an angle)
             bool junction = (n >= 3 || n == 1 || n != all) && best != 4;
+            // shoreline roads pass (2026-12-23): where a lane meets a wider road (a dirt track joining the paved road) the
+            // narrower half-street ended square in the wider one's flank: a junction mouth covers it, as at a three-way
+            if (!PerfFlags.OffRoadFix && n == 2 && best != 4 && world.RoadClass(t, e[0]) != world.RoadClass(t, e[1])) junction = true;
             float junctionRadius = RoadCurve.Width(best) * .5f * (n == 1 ? 1.3f : 1.05f);
             // kerbs, pavements and painted lines stop at the junction mouth instead of crossing the side streets
             if (junction) streetClear.Add(new float3(node, junctionRadius + .012f));
@@ -631,6 +634,12 @@ namespace SE.Runtime.Cities
                 int d = e[i], cls = world.RoadClass(t, d);
                 float2 m = RoadCurve.Mid(world, t, d);
                 StreetPiece(t, m, RoadCurve.HalfControl(world, t, d, node), node, cls, world.RoadBroken(t, d), g.Nb[t * 6 + d], -1, 4, i == 0);   // roads art: one pier at the junction
+                // shoreline roads pass: an edge the hex beyond draws nothing on (its road edge is missing or hidden) ended in a
+                // square cut at the hex edge; a country road ends there in a rounded worn end instead
+                int nb = g.Nb[t * 6 + d];
+                if (!PerfFlags.OffRoadFix && cls != 4 && nb >= 0 && !world.IsUrban(t) && !RoadCurve.SkipHex(nb) && !RoadCurve.IsWet(world, nb) && !RoadCurve.IsWet(world, t)
+                    && (world.RoadClass(nb, (d + 3) % 6) == 0 || RedundantEntrance(nb, (d + 3) % 6)))
+                    JunctionPatch(t, m, cls, RoadCurve.Width(cls) * .5f, false);
             }
             streetClear.Clear();
             // a junction (or turning circle) where streets meet: rounded, never a square plaza; railways

@@ -1421,7 +1421,9 @@ namespace SE.Runtime.Military
         static float4 TankTrimColor(Kind kind, float4 team)
         {
             float3 c = math.saturate(team.xyz * 1.15f + .04f);
-            return kind == Kind.AutoTank ? new float4(math.saturate(team.xyz * .9f + .18f), .9f) : new float4(c, 0f);
+            // vehicles lane, second pass (2026-12-22): the autonomous tank's marker lights are faded team paint with a faint
+            // glow (was team x .9 + .18 at emission .9: glowing toy strips and teal lenses)
+            return kind == Kind.AutoTank ? new float4(TeamMarking(team).xyz, .04f) : new float4(c, 0f);
         }
 
         void AddVehicle(Kind kind, int slot, float3 p, float scale, float4 body, float4 team, float shotAge,
@@ -1471,7 +1473,12 @@ namespace SE.Runtime.Military
                     TrackPoint(link / (float)TrackLinks + travel / TrackLength(), out float ty, out float tz, out float tangentAngle);
                     var center = at + math.rotate(rot, new float3(side * .434f, ty, tz) * prop * scale);
                     var tangent = math.mul(rot, quaternion.RotateX(tangentAngle));
-                    batches[(int)Model.Plate].Add(InstanceData.TRS(center, tangent, new float3(.143f * prop.x, .016f, .050f * prop.z) * scale, new float4(.21f, .21f, .20f, 0)));
+                    // second pass (2026-12-22): shorter links with a gap between them (the track no longer reads as one band),
+                    // each with a raised grouser across its outer face; dusty dark steel, every other link a shade apart
+                    float shade = (link & 1) == 0 ? 1f : .9f;
+                    batches[(int)Model.Plate].Add(InstanceData.TRS(center, tangent, new float3(.143f * prop.x, .014f, .040f * prop.z) * scale, new float4(.20f * shade, .19f * shade, .17f * shade, 0)));
+                    var outward = math.mul(tangent, new float3(0, -1f, 0));   // the link's outer face (the path runs counter-clockwise)
+                    batches[(int)Model.Plate].Add(InstanceData.TRS(center + outward * (.010f * scale), tangent, new float3(.150f * prop.x, .007f, .012f * prop.z) * scale, new float4(.16f, .15f, .135f, 0)));
                 }
                 if ((equipment & 2) != 0) for (int side = -1; side <= 1; side += 2) for (int tile = 0; tile < 4; tile++)
                 {
@@ -1586,7 +1593,30 @@ namespace SE.Runtime.Military
             int lower = hull.Count + 1;
             for (int i = pts.Count - 2; i >= 0; i--) { var p = pts[i]; while (hull.Count >= lower && Cross(hull[hull.Count - 2], hull[hull.Count - 1], p) <= 0) hull.RemoveAt(hull.Count - 1); hull.Add(p); }
             hull.RemoveAt(hull.Count - 1);   // counter-clockwise in (fore-aft, up): forward along the bottom, up the front, back over the top
-            trackPath = hull.ToArray();
+            // second pass (2026-12-22): the upper run sags between the sprocket, the three return rollers and the idler
+            // (build_tank_atlas.py sag: ROLLER_Y, ROLLER_TOP, TRACK_SAG), sampled every .02
+            var sup = new[] { new float2(TrackCircles[0].x, TrackCircles[0].y + TrackCircles[0].z), new float2(-.20f, .203f), new float2(-.02f, .203f),
+                new float2(.17f, .203f), new float2(TrackCircles[3].x, TrackCircles[3].y + TrackCircles[3].z) };
+            var fine = new System.Collections.Generic.List<float2>();
+            for (int i = 0; i < hull.Count; i++)
+            {
+                float2 p0 = hull[i], p1 = hull[(i + 1) % hull.Count];
+                int k = math.max(1, (int)math.ceil(math.distance(p0, p1) / .02f));
+                for (int j = 0; j < k; j++)
+                {
+                    var q = math.lerp(p0, p1, j / (float)k);
+                    if (q.y > .17f && q.x > sup[0].x && q.x < sup[4].x)
+                        for (int m = 0; m < 4; m++)
+                            if (q.x >= sup[m].x && q.x <= sup[m + 1].x)
+                            {
+                                float t = (q.x - sup[m].x) / (sup[m + 1].x - sup[m].x);
+                                q.y = math.min(q.y, math.lerp(sup[m].y, sup[m + 1].y, t) - .007f * 4f * t * (1f - t));
+                                break;
+                            }
+                    fine.Add(q);
+                }
+            }
+            trackPath = fine.ToArray();
             trackS = new float[trackPath.Length + 1];
             for (int i = 0; i < trackPath.Length; i++) trackS[i + 1] = trackS[i] + math.distance(trackPath[i], trackPath[(i + 1) % trackPath.Length]);
             trackLength = trackS[trackPath.Length];

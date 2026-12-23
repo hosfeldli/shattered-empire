@@ -18,6 +18,7 @@ import { moveGroup } from './actionOrders.js';
 import { cityAA } from './actionBases.js';
 import { emit } from './combat.js';
 import { loiterRadius, racetrackSize } from './actionFlight.js';
+import { stormGrounds, stormNoteDue } from './mapEvents.js';   // map events (2026-12-22): a storm event grounds aircraft under it
 
 export const AIR = {
   reserve: 6,          // seconds of fuel kept in hand on the way home
@@ -59,6 +60,7 @@ export function overRidge(game, d, p) {
 export function airAccess(game, d, p) {
   if (overRidge(game, d, p)) return { ok: false, error: `${d.name} cannot hold station over high mountains.` };
   const t = tileAt(wrapX(p.x), p.z);
+  if (stormGrounds(game, t)) return { ok: true, note: 'A storm grounds aircraft over that area: they will turn back until it passes.' };
   if (stormy(game, t)) return { ok: true, note: 'A storm covers that area: aircraft there fly slower and burn more fuel.' };
   return { ok: true };
 }
@@ -314,7 +316,7 @@ export function airStep(game, u) {
     }
     if (u.fuel >= full) {
       u.bingo = false;
-      if (stormy(game, base.tile)) return true;   // storm-bound: no take-off until the storm passes (§31)
+      if (stormy(game, base.tile) || stormGrounds(game, base.tile)) return true;   // storm-bound: no take-off until the storm passes (§31; map events)
       // AI aircraft go back up once serviced: the planner only commands airborne aircraft.
       if (!u.airResume && !game.civs[u.owner]?.human && u.hp >= u.maxHp * .9) u.airResume = { kind: 'orbit', point: { x: base.x, z: base.z } };
       if (u.airResume) relaunch(game, u, base);
@@ -324,7 +326,14 @@ export function airStep(game, u) {
   if (u.airResume) u.airResume = null;   // ordered off the pad before it finished refuelling
   // §31 weather and relief: one storm-cell lookup and one elevation read at the aircraft's own hex
   const storm = stormy(game, u.tile);
-  if (u.onPad && storm) {
+  // map events (2026-12-22): a storm event grounds aircraft under it: none takes off, and those flying in it turn for
+  // home (landing is allowed under it: the aircraft is grounded, which is the point) and stay down until it passes
+  const grounds = (u.onPad || (game.tickN + u.id) % 5 === 3) && stormGrounds(game, u.tile);
+  if (grounds && !u.onPad && u.airOrder?.kind !== 'return') {
+    if (game.civs[u.owner]?.human && stormNoteDue(game, u.owner)) game.notify(u.owner, `${d.name} turns back: the storm grounds aircraft here.`, { kind: 'warning', tile: u.tile, level: 'minor' });
+    returnToBase(game, u, null);
+  }
+  if (u.onPad && (storm || grounds)) {
     // ordered off the pad under a storm: hold on the ground, order kept, until it passes
     const x = wrapX(u.x - u.vx * DT), z = u.z - u.vz * DT, t = tileAt(x, z);
     if (t >= 0) { u.x = x; u.z = z; u.tile = t; }
@@ -341,9 +350,12 @@ export function airStep(game, u) {
     const x = wrapX(u.x - u.vx * DT * k), z = u.z - u.vz * DT * k, t = tileAt(x, z);
     if (t >= 0) { u.x = x; u.z = z; u.tile = t; u.vx *= pace; u.vz *= pace; }
   }
+  // 2026-12-23 (the user: "remove the fuel system from the suicide drones"): one-way drones never burn fuel, never
+  // turn for home on fuel and never limp dry; they fly until they strike or are shot down.
+  if (d.kamikaze) u.fuel = full;
   // burn
   const wasDry = u.fuel <= 0;
-  u.fuel = Math.max(0, u.fuel - DT * (storm ? AIR_WEATHER.stormBurn : 1) * (ridge ? AIR_WEATHER.ridgeBurn : 1));
+  if (!d.kamikaze) u.fuel = Math.max(0, u.fuel - DT * (storm ? AIR_WEATHER.stormBurn : 1) * (ridge ? AIR_WEATHER.ridgeBurn : 1));
   const order = u.airOrder;
   if (u.fuel <= 0) {
     // limping: undo part of this tick's movement so the aircraft crawls at minimum speed
@@ -355,7 +367,7 @@ export function airStep(game, u) {
       if (game.civs[u.owner]?.human) game.notify(u.owner, `${d.name} is out of fuel and limping home.`, { kind: 'warning', tile: u.tile, level: 'minor' });
     }
     if (order?.kind !== 'return' && (game.tickN + u.id) % 10 === 0) returnToBase(game, u, resumeOf(game, u));
-  } else if (order?.kind !== 'return' && !u.bingo && (game.tickN + u.id) % 5 === 0) {
+  } else if (!d.kamikaze && order?.kind !== 'return' && !u.bingo && (game.tickN + u.id) % 5 === 0) {
     const base = nearestRefuel(game, u);
     if (base && u.fuel <= distance(u, base) / airSpeed(game, u) + AIR.reserve) {
       u.bingo = true;
@@ -566,6 +578,7 @@ export function areaPatrol(game, civ, group, p, radius) {
 /** The snapshot's air array: [state, fuel 0-255, 0, mission index, mission tile, -1, 0]. Fuel is owner-only (-1 otherwise). */
 export function airWire(u, own, game = null) {
   if (!own) return [u.grounded ? AIR_STATE.grounded : AIR_STATE.airborne, -1, 0, -1, -1, -1, 0];
+  if (ACTION_UNITS[u.type]?.kamikaze) { const o = u.airOrder, p = o?.point; return [u.grounded ? AIR_STATE.grounded : AIR_STATE.airborne, -1, 0, o ? AIR_MISSIONS.indexOf(o.kind) : -1, p ? tileAt(p.x, p.z) : -1, -1, 0]; }   // no fuel on one-way drones (-1: no fuel row)
   const full = maxFuel(game, u) || 1;
   const fuel = Math.round(255 * Math.max(0, Math.min(1, fuelOf(u, game) / full)));
   const o = u.airOrder;

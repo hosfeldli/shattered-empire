@@ -50,8 +50,45 @@ namespace SE.Runtime.Cities
             int count = Edges(w, t, edges);
             float2 control = JunctionControl(w, t);
             // De Casteljau midpoint: the two half-streets share exactly one tangent.
+            if (count == 2 && !PerfFlags.OffRoadFix && !Built(t)) return (HalfControl(w, t, edges[0], control) + HalfControl(w, t, edges[1], control)) * .5f;
             if (count == 2) return (Mid(w, t, edges[0]) + Mid(w, t, edges[1])) * .25f + control * .5f;
             return control;
+        }
+
+        /// <summary>
+        /// shoreline roads pass (2026-12-23): an open-country hex a road simply passes through (two road edges, no building,
+        /// no water, not a town or a base compound, no railway). Its edges may cross the hex boundary at a slant.
+        /// </summary>
+        static bool Through(WorldModel w, int t)
+        {
+            if (t < 0 || w.Road[t] == 0 || Built(t) || SkipHex(t) || IsWet(w, t) || w.IsUrban(t)) return false;
+            int* e = stackalloc int[6];
+            return Edges(w, t, e) == 2 && w.RoadClass(t, e[0]) != 4 && w.RoadClass(t, e[1]) != 4;
+        }
+
+        static int OtherEdge(WorldModel w, int t, int d)
+        {
+            int* e = stackalloc int[6];
+            Edges(w, t, e);
+            return e[0] == d ? e[1] : e[0];
+        }
+
+        /// <summary>
+        /// The road's direction where it crosses edge d of hex t (unit, out of t). It used to cross every edge square-on, so a
+        /// road running between the six hex directions zig-zagged, a bend in every hex (the stair-step at the hex
+        /// boundaries). Between two through-hexes it now follows the line through both hexes (the sum of their chords), the
+        /// same tangent from either side; next to a junction, a town, a building, a bridge or a base it stays square-on.
+        /// </summary>
+        public static float2 EdgeTangent(WorldModel w, int t, int d)
+        {
+            var normal = new float2(HexMath.DirX[d], HexMath.DirZ[d]);
+            if (PerfFlags.OffRoadFix) return normal;
+            int n = w.Grid.Nb[t * 6 + d], back = (d + 3) % 6;
+            if (n < 0 || w.RoadClass(t, d) == 0 || !Through(w, t) || !Through(w, n)) return normal;
+            var outT = math.normalizesafe(Mid(w, t, d) - Mid(w, t, OtherEdge(w, t, d)), normal);
+            var inN = math.normalizesafe(Mid(w, n, OtherEdge(w, n, back)) - Mid(w, n, back), normal);
+            var tangent = math.normalizesafe(outT + inN, normal);
+            return math.dot(tangent, normal) < .8f ? normal : tangent;
         }
 
         static float2 JunctionControl(WorldModel w, int t)
@@ -94,7 +131,8 @@ namespace SE.Runtime.Cities
         {
             float2 m = Mid(w, t, d);
             int* edges = stackalloc int[6];
-            if (Edges(w, t, edges) == 2) return (m + JunctionControl(w, t)) * .5f;
+            if (Edges(w, t, edges) == 2)
+                return PerfFlags.OffRoadFix || Built(t) ? (m + JunctionControl(w, t)) * .5f : m - EdgeTangent(w, t, d) * (Inradius * .5f);
             return m - new float2(HexMath.DirX[d], HexMath.DirZ[d]) * (math.distance(m, node) * 0.5f);
         }
 
@@ -382,11 +420,35 @@ namespace SE.Runtime.Cities
             return ground;
         }
 
+        /// <summary>
+        /// shoreline roads pass (2026-12-23): the height of a draped road vertex at (x, z) over ground y, raised as far as it must so the terrain's creases
+        /// between it and its neighbours (the road quads are a tenth of a hex across, the terrain's triangles half a hex) do
+        /// not poke through the road. The ground is piecewise flat, so on a plane the lift is 0 (the old pad, the highest of
+        /// x ± .06, floated every road on an east-west slope and covered no crease running east-west); across a ridge crease
+        /// it is the ground's rise over the chord through two samples either side, in three directions. Valleys need none.
+        /// A function of the map point alone, so neighbouring pieces, hexes and layers agree.
+        /// </summary>
+        public static float CreaseLift(in TerrainView v, float x, float z, float y)
+        {
+            const float r = .2f;
+            float lift = 0;
+            for (int k = 0; k < 3; k++)
+            {
+                float dx = k == 0 ? r : r * .5f, dz = k == 0 ? 0 : (k == 1 ? r : -r) * .8660254f;
+                float a = v.GroundHeight(x + dx, z + dz), b = v.GroundHeight(x - dx, z - dz);
+                // a cliff or the edge of the known map is not a crease
+                if (math.abs(a - y) > .8f || math.abs(b - y) > .8f) continue;
+                lift = math.max(lift, y - (a + b) * .5f);
+            }
+            return y + math.min(lift, .04f);
+        }
+
         /// <summary>Road surface height at (x, z): the ground across the road's width, or the bridge deck.</summary>
         public static float Height(WorldModel w, float deck, float x, float z)
         {
             var v = w.View;
-            float y = Mathf.Max(v.GroundHeight(x, z), Mathf.Max(v.GroundHeight(x + 0.06f, z), v.GroundHeight(x - 0.06f, z)));
+            float y = PerfFlags.OffRoadFix ? Mathf.Max(v.GroundHeight(x, z), Mathf.Max(v.GroundHeight(x + 0.06f, z), v.GroundHeight(x - 0.06f, z)))
+                : CreaseLift(v, x, z, v.GroundHeight(x, z));
             if (float.IsNegativeInfinity(deck)) return Mathf.Max(y + .006f, SupportHeight(w, x, z));
             int tile = w.Grid.TileAt(x, z);
             // The span is level; its dry bank tiles grade back into the terrain.

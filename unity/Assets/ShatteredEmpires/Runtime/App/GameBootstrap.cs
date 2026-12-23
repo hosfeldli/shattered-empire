@@ -483,6 +483,17 @@ namespace SE.Runtime.App
             net.Connect(serverUrl);
         }
 
+        // Startup markers (IL2CPP step, 2026-12-23): one log line at the first frame and one at the first frame with a world on
+        // screen (the menu world, or a match's), in seconds since the engine started. tools/startup-time.mjs times them from
+        // the process launch, so Mono and IL2CPP players can be compared.
+        bool startupFirstLogged, startupWorldLogged;
+        void LogStartup()
+        {
+            if (startupWorldLogged) return;
+            if (!startupFirstLogged) { startupFirstLogged = true; Debug.Log($"SE startup: first frame at {Time.realtimeSinceStartupAsDouble:F2} s"); }
+            if (session.Ready) { startupWorldLogged = true; Debug.Log($"SE startup: world ready ({phase}) at {Time.realtimeSinceStartupAsDouble:F2} s"); }
+        }
+
         void OnWelcomed()
         {
             if (phase == Phase.Connecting) phase = Phase.Playing;
@@ -835,6 +846,7 @@ namespace SE.Runtime.App
             hideUi = hud != null && hud.InterfaceHidden;            // the HUD's hide-interface key (F10) also hides the readout
             long tp = Stopwatch.GetTimestamp();
             if (session.Ready) Present(dt);
+            LogStartup();
             if (!reviewStarted && opts.Has("review") && time > 5 && (phase == Phase.Menu || phase == Phase.Playing && session.Snapshots >= 8))
             { reviewStarted = true; StartCoroutine(ReviewScenes()); }
             stallPresent = Ms(tp);
@@ -1409,6 +1421,7 @@ namespace SE.Runtime.App
             session.Events.Clear();
             UpdateGunRuns(Time.deltaTime);   // bursts in progress walk their impacts (GameBootstrap.GunRun.cs)
             UpdateNuke(Time.deltaTime);   // inbound sirens, fallout haze, armed silo steam (GameBootstrap.Nuke.cs)
+            UpdateMapEvents(Time.deltaTime);   // storms, floods, supply drops: minimap marks, flood water, signal smoke (GameBootstrap.MapEvents.cs)
             // a building model dropping to a worse destruction stage: a dust burst over the swap (CityRenderer.StagedModels.cs)
             if (city.StageDust.Count > 0)
             {

@@ -14,7 +14,7 @@ test/action-w3-squads-world.test.js.
 
 | | Before (2026-11-19) | After (2026-12-13) |
 |---|---|---|
-| Path to it | Tier III base → Advanced Systems Lab → Strategic Missile Facility (750/500, 60 s, 1250 HP, fortified) | unchanged |
+| Path to it | Tier III base → Advanced Systems Lab → Strategic Missile Facility (750/500, 60 s, 1250 HP, fortified; 680/570 since pacing 2026-12-22) | unchanged |
 | Missile cost | 1440 materials / 1140 energy | unchanged (about 10 min of a tier-III economy's energy) |
 | Charge (assembly) | 52 s | **120 s**. One missile per silo; the next charge starts only after launch, so the charge is the cooldown. A damaged silo can be destroyed while charging. |
 | Range | 58 | unchanged |
@@ -54,7 +54,7 @@ User: "Make the nuclear missile 50% more expensive and 50% more damaging. Two mi
 
 | | 2026-12-13 | R26 |
 |---|---|---|
-| Cost | 1440 / 1140 | **2160 / 1710** |
+| Cost | 1440 / 1140 | **2160 / 1710** (pacing 2026-12-22: **1800 / 2070**, the same total leaning toward energy; docs/balance/ECONOMY_PACING.md) |
 | Unit damage | 1500 × falloff | **2250** × falloff |
 | Core / radius | 3.2 / 7.5 | **4.2 / 9** (the whole base, perimeter included, is in the core) |
 | Facility share | .82 (keeps 18 %) | **.95** (keeps 5 %) |

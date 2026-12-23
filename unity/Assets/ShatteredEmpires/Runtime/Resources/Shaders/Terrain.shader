@@ -467,6 +467,23 @@ Shader "SE/Terrain"
                 half3 rock = GroundPhoto(wp.zy * .73, 2u) * weights.x
                     + GroundPhoto(p * .58, 2u) * weights.y + GroundPhoto(wp.xy * .73, 2u) * weights.z;
                 rock *= half3(.93h, .94h, .93h) * (.92h + m2 * .16h);
+                // cliffs (art review 2026-12-23: close-up rock read as blurry, smeared grey noise). A second, finer octave of
+                // the rock photo (triplanar, about 3x the frequency) adds its own contrast over the coarse read, mean-preserving,
+                // near the camera; and sedimentary strata run along the height, warped by slow noise so they undulate, each layer
+                // its own tone with a dark parting between layers. Strata show on steep faces only and fade out with their own
+                // screen frequency, so far cliffs never shimmer. Both feed rockLuma, so the relief normal picks up the ledges.
+                half nearRock = 1.0h - smoothstep(14.0h, 70.0h, (half)camDist);
+                half coarseLuma = dot(rock, half3(.3h, .5h, .2h));
+                half3 rockFine = SurfacePhoto(wp.zy * 2.31 + .19, 2u) * weights.x + SurfacePhoto(p * 1.83 + .53, 2u) * weights.y
+                    + SurfacePhoto(wp.xy * 2.31 + .71, 2u) * weights.z;
+                half fineLuma = dot(rockFine, half3(.3h, .5h, .2h)) * (.92h + m2 * .16h) * .93h;
+                rock *= clamp(1.0h + (fineLuma - coarseLuma) * 1.1h * nearRock, .45h, 1.6h);
+                float sy = wp.y * 5.5 + (SE_Noise(wp.xz * .31 + 5.3) - .5) * 1.8 + (SE_Noise(wp.xz * 1.7 + 1.1) - .5) * .3;
+                float syFw = fwidth(sy), fy = frac(sy);
+                half layerTone = (half)SE_Hash22(float2(floor(sy), 3.7)).x;
+                half parting = (half)smoothstep(0.0, max(syFw * 1.5, .07), min(fy, 1.0 - fy));
+                half strataK = (half)saturate(1.0 - syFw * 1.4) * saturate((1.0h - abs(n.y)) * 2.2h - .35h);
+                rock *= lerp(1.0h, (.86h + layerTone * .26h) * lerp(.72h, 1.0h, parting), strataK * .85h);
                 half rockLuma = dot(rock, half3(.3h, .5h, .2h));
                 // Height-aware transition: bright ledges show first, grass holds in the cracks.
                 // shoreline: rock takes slopes over about 35 degrees (1 - cos 35 = .18), feathered by noise, and meets the turf

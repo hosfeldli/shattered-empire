@@ -8,8 +8,10 @@ namespace SE.EditorTools
 {
     /// <summary>
     /// Command-line builds (CI and local):
-    ///   Unity -batchmode -quit -projectPath unity -executeMethod SE.EditorTools.BuildScript.BuildWindows [-buildOutput PATH]
-    /// Exits non-zero when the build fails, so CI stops.
+    ///   Unity -batchmode -quit -projectPath unity -executeMethod SE.EditorTools.BuildScript.BuildWindows [-buildOutput PATH] [-il2cpp]
+    /// Exits non-zero when the build fails, so CI stops. The scripting backend is Mono unless -il2cpp is given
+    /// (ProjectSetup.Run; IL2CPP needs the Visual Studio C++ build tools). The output folder is cleared of the other
+    /// backend's files first, so a Mono build over an IL2CPP one (or the reverse) never ships both.
     /// </summary>
     public static class BuildScript
     {
@@ -51,6 +53,8 @@ namespace SE.EditorTools
             PlayerSettings.fullScreenMode = FullScreenMode.FullScreenWindow;
             PlayerSettings.resizableWindow = true;
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output)));
+            var backend = PlayerSettings.GetScriptingBackend(UnityEditor.Build.NamedBuildTarget.Standalone);
+            if (target == BuildTarget.StandaloneWindows64) ClearOtherBackend(output, backend == ScriptingImplementation.IL2CPP);
             var options = new BuildPlayerOptions
             {
                 scenes = new[] { "Assets/ShatteredEmpires/Scenes/Main.unity" },
@@ -60,7 +64,7 @@ namespace SE.EditorTools
             };
             var report = BuildPipeline.BuildPlayer(options);
             var s = report.summary;
-            Debug.Log($"Shattered Empires build {s.result}: {s.totalSize / 1048576} MB, {s.totalErrors} errors, {s.totalTime.TotalSeconds:F0} s -> {output}");
+            Debug.Log($"Shattered Empires build {s.result} ({backend}): {s.totalSize / 1048576} MB, {s.totalErrors} errors, {s.totalTime.TotalSeconds:F0} s -> {output}");
             if (s.result == BuildResult.Succeeded)
             {
                 // Steam app id next to the player (SteamInvites also reads it when started from a shortcut):
@@ -85,6 +89,34 @@ namespace SE.EditorTools
                 }
             }
             if (Application.isBatchMode) EditorApplication.Exit(s.result == BuildResult.Succeeded ? 0 : 1);
+        }
+
+        /// <summary>Removes the files only the other scripting backend writes from a Windows player folder: IL2CPP's
+        /// GameAssembly.dll, &lt;name&gt;_Data/il2cpp_data and the &lt;name&gt;_BackUpThisFolder_ButDontShipItWithYourGame
+        /// folder before a Mono build; the managed assemblies (&lt;name&gt;_Data/Managed) and MonoBleedingEdge before an
+        /// IL2CPP build. Unity overwrites its own files but leaves the other backend's, and a folder holding both ships both.</summary>
+        static void ClearOtherBackend(string output, bool il2cpp)
+        {
+            var dir = Path.GetDirectoryName(Path.GetFullPath(output));
+            var name = Path.GetFileNameWithoutExtension(output);
+            if (!Directory.Exists(dir)) return;
+            void File_(string p) { if (File.Exists(p)) { File.Delete(p); Debug.Log("cleared " + p); } }
+            void Dir_(string p) { if (Directory.Exists(p)) { Directory.Delete(p, true); Debug.Log("cleared " + p); } }
+            try
+            {
+                if (il2cpp)
+                {
+                    Dir_(Path.Combine(dir, name + "_Data", "Managed"));
+                    Dir_(Path.Combine(dir, "MonoBleedingEdge"));
+                }
+                else
+                {
+                    File_(Path.Combine(dir, "GameAssembly.dll"));
+                    Dir_(Path.Combine(dir, name + "_Data", "il2cpp_data"));
+                    Dir_(Path.Combine(dir, name + "_BackUpThisFolder_ButDontShipItWithYourGame"));
+                }
+            }
+            catch (Exception e) { Debug.LogWarning("could not clear the other backend's files: " + e.Message); }
         }
     }
 }

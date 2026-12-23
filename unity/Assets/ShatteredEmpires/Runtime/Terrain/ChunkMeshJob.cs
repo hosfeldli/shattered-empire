@@ -179,12 +179,18 @@ namespace SE.Runtime.Landscape
             return new Color32((byte)(c.x * 255f), (byte)(c.y * 255f), (byte)(c.z * 255f), (byte)(math.saturate(a) * 255f));
         }
 
+        // The ground normal: the local gradient (+-0.1) blended with a wider one (+-0.4, about two mesh steps). The local one
+        // alone followed each sector crease of the height field, so the coarse far mesh (7 vertices a hex) and steep ground
+        // lit as hard polygon facets (art review 2026-12-23: cliff shading). The blend keeps small relief, smooths the creases.
         float3 Normal(in TerrainView v, float x, float z)
         {
-            const float e = 0.1f;
+            const float e = 0.1f, w = 0.4f;
             float hx = v.GroundHeight(x + e, z) - v.GroundHeight(x - e, z);
             float hz = v.GroundHeight(x, z + e) - v.GroundHeight(x, z - e);
-            return math.normalize(new float3(-hx, 2f * e, hz));   // map gradient, mirrored into Unity space
+            float wx = v.GroundHeight(x + w, z) - v.GroundHeight(x - w, z);
+            float wz = v.GroundHeight(x, z + w) - v.GroundHeight(x, z - w);
+            float sx = .4f * hx / (2f * e) + .6f * wx / (2f * w), sz = .4f * hz / (2f * e) + .6f * wz / (2f * w);
+            return math.normalize(new float3(-sx, 1f, sz));   // map gradient, mirrored into Unity space
         }
 
         /// <summary>
@@ -420,7 +426,8 @@ namespace SE.Runtime.Landscape
         /// </summary>
         float TreeCount(int i, int b, float cx, float cz, float grove)
         {
-            float count = b == 4 ? 9.5f + grove * 5f : b == 6 ? 1.3f : b == 7 ? 2 : b == 8 ? 1 + grove * 2 : b == 9 ? .8f : b == 2 ? .12f + grove * 2.4f : b == 3 ? grove * 1.25f : 0;
+            float count = b == 4 ? 7.8f + grove * 4f :   // trees2: forests a little thinner (was 9.5 + 5 grove), so the ground shows between crowns
+                 b == 6 ? 1.3f : b == 7 ? 2 : b == 8 ? 1 + grove * 2 : b == 9 ? .8f : b == 2 ? .12f + grove * 2.4f : b == 3 ? grove * 1.25f : 0;
             if (b == 4)
             {
                 int wooded = 0;
@@ -1172,7 +1179,7 @@ namespace SE.Runtime.Landscape
                     // §30 dense forest (infantry cannot pass): a closed canopy of darker trees over thick undergrowth.
                     // Only interior forest hexes are dense, and every extra tree goes through the same LOD bands.
                     bool dense = b == 4 && Dense != null && Dense[i] != 0;
-                    if (dense) count = (17f + grove * 4f) * (Look == BiomeLook.Desert ? .45f : 1f);   // R12: a closed canopy (was 11-12)
+                    if (dense) count = (14f + grove * 3f) * (Look == BiomeLook.Desert ? .45f : 1f);   // R12: a closed canopy (was 11-12); trees2: 14-17 (was 17-21) with the open crowns
                     // R1/R15/R52: burnt and felled woods. Ash: charred snags, or the felled trunks lying away from the blast;
                     // scrub: a few of them left among low shrubs; young forest: the forest's own trees, small
                     int growth = Growth.IsCreated ? Growth[lr * Cs + lq] : 0, gStage = growth & 3, gDir = (growth >> 3) - 1;

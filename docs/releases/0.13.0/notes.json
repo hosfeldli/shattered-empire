@@ -98,13 +98,61 @@
       "A facility destroyed on your base now leaves a scorched ruin on its plot instead of vanishing. Heavy-damage rubble heaps on buildings use the same broken-stone rubble.",
       "Each city ruin has its own perk while you hold it with a headquarters: towns +40 materials a minute, faster vehicles at industrial cities, faster infantry from the metropolis, free squads at military bases, +20 army limit at ports, faster upgrades from labs.",
       "A ruin's card shows its type and perk before you capture it, the capture notice names the perk, and a notice confirms it when the headquarters is up. The AI now weighs these perks when it chooses where to expand.",
-      "Rifle squads have a new MANPADS upgrade in place of Marksman: shoulder-launched missiles that wear down and shoot down helicopters and drones, but barely scratch jets. The AI buys it once it has seen your helicopters.",
       "Fighter jets are helicopter hunters again: their missiles hit helicopters 60% harder, so two bring one down, and they go after helicopters sooner.",
       "Trees rebuilt: fuller, lower crowns on proper trunks; denser spruces; birches on boreal maps; distant trees now match the near ones instead of turning dark and ragged.",
       "Fixed the grainy, dithered look of trees and pines, up close and far off: leaf edges are now clean at every zoom, and crowns no longer speckle with their own shadow.",
       "Leaves flutter in the wind and glow softly when the sun is behind them; each tree and crown varies a little in colour, and trunks darken into the soil.",
       "New rocks: weathered boulders, layered bedrock outcrops and scree, textured like the cliffs around them, gathered in natural clusters and seated in the ground on slopes. They never float or sit in water.",
-      "Forests thin out at their edges, with smaller trees stepping down into the open fields."
+      "Forests thin out at their edges, with smaller trees stepping down into the open fields.",
+      "Gameplay",
+      "Map events: after the tenth minute, storm fronts, river floods and supply drops now shake up normal matches. Each is announced ahead of time, shown on the minimap and the top banner, and can be turned off in the lobby. Blight matches have none."
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Storm fronts darken the sky over part of the map, or all of it, for about two minutes. Aircraft caught under one return to base, and none can take off beneath it. You get 45 seconds of warning.",
+      "River floods close a ford or shallow crossing for about three minutes. The water rises during a 40-second warning, units on the crossing step clear, and armies route around it until the water goes down.",
+      "Supply drops land a crate of materials or energy on contested ground, marked by orange smoke. Units standing on it collect it; if two sides stand on it, nobody does. Later drops are worth more.",
+      "AI",
+      "The AI recalls aircraft from storm fronts before they are grounded, and fights over supply drops it is close enough and strong enough to take.",
+      "Battle reports end with one line per side on how the counters played out, for example \"Your tanks lost 6 to anti-armour squads (a hard counter).\"",
+      "When an AI rival changes its production to answer your army, a short \"Enemy adapting\" notice tells you what it is massing and against which of your units.",
+      "The victory and defeat screen has a match report: a timeline of every army's value, numbered key battles, base captures and the AI's biggest moves. In Blight it shows the waves and the Mire's moves instead.",
+      "AI opponents now settle the cities they capture instead of leaving them empty for half the match, so their economy and armies grow through the mid game and battles build to a conclusion sooner.",
+      "AI opponents that bank more energy than they can spend build extra Materials Processors instead of more Energy Generators.",
+      "The strategic missile now costs 1,800 Materials and 2,070 Energy (was 2,160 / 1,710), and the Strategic Missile Facility 680 / 570 (was 750 / 500): the same totals, drawing more on energy.",
+      "When an AI destroys a headquarters, its army moves on to your next base after a minute instead of waiting at the ruin. An AI with overwhelming odds closes in faster.",
+      "The AI's catch-up help for a losing side (tougher defences, sharper play) now fades out five minutes earlier, from minute 25 to 40, so a decided match ends sooner. The early game is unchanged."
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "A site that keeps changing hands now counts as a stalemate on every map, so AI opponents turn to their strategic programme instead of trading it for an hour.",
+      "AI opponents with an overwhelming army now open a second front: a detachment strikes another rival's base while the main army presses its attack, so a lost 4-player match no longer drags on base by base.",
+      "AI armies now choose their next objective by the actual ground route, so on island and river maps they take the base on the way first instead of marching past it.",
+      "In free-for-all matches, a player who runs away with the game now faces an alliance: the remaining AI rivals stop fighting each other and turn on the leader until the lead shrinks. You are told when it forms and when it breaks up.",
+      "---",
+      "# Second pass (2026-12-23): \"The tanks don't look correct\"",
+      "Trees are thinner and more open. Crowns are a few separate leafy clumps on visible branches instead of one dense ball, so you can see the ground and your units under and between them from the battle camera.",
+      "Forests are a little less crowded, and spruces are slimmer with gaps between their branch tiers. Oaks spread wide and low, poplars stand as narrow columns, and birches are light and airy.",
+      "Tree foliage is calmer: each clump has a sunlit top and a shaded underside, and the fine leaf pattern no longer flickers as busy noise at the battle zoom.",
+      "Tank turrets are now lower and narrower, sitting on a visible turret ring with a wedge front and a centred gun mantlet, so the hull deck shows around them. The gun is slimmer and longer.",
+      "Tanks, IFVs and SP guns have shorter side skirts that show the road wheels, tracks with link detail that sag between the return rollers, and panel seams, welds and hatches on the armour.",
+      "Vehicle camouflage is smaller and crisper, edges show worn metal, the lower hull carries more dust and grime, and team markings are small sun-faded patches instead of bright panels.",
+      "Country roads sit properly on the ground: they no longer float on slopes or get cut by terrain creases, and roads running across the hex grid curve smoothly instead of zig-zagging at every hex edge.",
+      "Dirt lanes look like worn tracks: a wandering edge fraying into the grass, darker ruts and damp patches, and lanes into a base stay dirt lanes instead of turning into flat beige strips. Lanes meeting a paved road now get a proper junction mouth."
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Sharper unit shadows up close: the nearest shadow cascade now follows the camera's zoom, so soldiers' shadows at the battlefield camera are solid and steady instead of smeared with flickering horizontal bands.",
+      "Release tooling: the Windows build can now be made with IL2CPP (faster startup, steadier frame times in busy matches), and IL2CPP's do-not-ship backup folder and stale files from the other backend are kept out of the download.",
+      "Cliffs and rock faces have sharper close-up detail with rock strata, and their shading is smoother, so mountainsides no longer show hard polygon facets at mid zoom.",
+      "Suicide drones no longer carry fuel: they fly until they strike their target or are shot down, with no fuel gauge and no turning back for home.",
+      "The suicide drone's Fuel Cells upgrade is replaced by Reinforced Airframe: +25 %, +50 % and then +75 % health with small arms x0.7."
      ]
     }
    ]

@@ -12,18 +12,20 @@ import { aiOrders, allyClaim, bridgeToward, canReach, cutOff, enemyGrid, moveGro
 import { aiEmergencyWorks, aiWorks, braceAxis } from './actionAIWorks.js';
 import { rushAnswer, rushGuns, rushHolds, rushStage, rushStep, rushWatch } from './actionAIRush.js';
 import { raidParty, styleNotice } from './actionAIStyles.js';
+import { CRUSH, RUIN_MOVE_ON, SETTLE_FIRST, energyRich, keepsGenerators, keepsReserve, materialsList, ruinMoveOn, settleFirst } from './pacing.js';   // pacing (2026-12-22): settle captured cities, energy-rich build lists
 import { lateClock } from './mapPace.js';   // aimatch (2026-12-22): per-map pacing (the late-game clock)   // aimatch (2026-12-22): recognisable match styles   // aimatch (2026-12-22): the answer to an early armoured push
 import { blightFront, laneHold } from './horde.js';
 import { blightDefend, fortifyGate, fortifyLanes } from './actionAIBlight.js';   // blightally (2026-12-22): sectors, layered lines, fall-back, lane works   // Blight lane maps: where to hold for the coming wave (2026-12-13, blight maps)
 import { mireMoveReact } from './actionAIMireMoves.js';   // miremoves (2026-12-22): the counters to the Mire's moves   // Blight lane maps: where to hold for the coming wave (2026-12-13, blight maps)
 import { aiTactics, battleForce } from './actionAITactics.js';   // round 3 (2026-12-13): flanks, support for pinned squads, pull-backs
-import { ADAPT, adaptStep, opening as adaptiveOpening, probeIds, pushAllowed, pushSize, runProbe, styleOf } from './actionAIAdaptive.js';   // R9/R20/R10 (2026-12-18)
+import { ADAPT, adaptStep, opening as adaptiveOpening, powers, probeIds, pushAllowed, pushSize, runProbe, styleOf } from './actionAIAdaptive.js';   // R9/R20/R10 (2026-12-18)
 import { digConsolidation } from './actionAIWorks.js';
 import { AIR_WING, airPick, airWing } from './actionAIAir.js';   // R55 (2026-12-18): the air arm's budget and doctrine
 import { wantFighter } from './actionAIFighters.js';
 import { COMP, ROLES, airThreat, airTilt, announce, answers, pictureCounts, updatePicture, weights } from './actionAIComposition.js';   // aicomp (2026-12-21): the answer to the enemy's army mix
 import { huntFirst, presumeBases, teamBias } from './actionAIWaves.js';   // 2026-12-19: late-game team offensives
 import { perkValue } from './ruinPerks.js';   // fb/ruinperks: ruin perks in the expansion choice
+import { coalitionStep, frontIds, inPact, openFront, rankDistance, runFront } from './lateFronts.js';   // ffapace (2026-12-23): second fronts, objectives by ground route, rivals allying against a runaway leader
 
 const force = (u) => ACTION_UNITS[u.type].atk * Math.max(.25, u.hp / u.maxHp);
 /**
@@ -173,6 +175,10 @@ function buildArmy(game, civ, bases, own, observed, p) {
   // 2026-12-12 (blight request): before each Blight wave the AI fortifies (walls, bunkers) like a defender
   const defensive = p.state === 'Defending' || (game.horde?.phase === 'prep' || game.horde?.phase === 'breather');
   const highest = civ.age + 1, starved = energyBound(game, civ);
+  // pacing (2026-12-22, pacing.js): from minute 10 a city held a minute without a headquarters is settled first, and an AI
+  // banking energy it cannot spend builds Materials Processors where an outer base's list has an Energy Generator
+  const settle = settleFirst(game, civ, bases), settleReserve = settle ? settlementCost(game, civ, settle.claimRoad).materials : 0;
+  const rich = !starved && energyRich(game, civ) && keepsGenerators(game, civ, bases);
   for (const s of bases) {
     const hq = headquarters(game, s);
     if (!hq?.done) continue;
@@ -192,6 +198,7 @@ function buildArmy(game, civ, bases, own, observed, p) {
         ...(gunsFirst ? ['heavy_weapons', 'airfield'] : ['airfield', 'heavy_weapons']), 'barracks', 'advanced_lab'] :
       ['depot', 'power_plant', s.kind === 'military' ? 'barracks' : 'motor_works', 'barracks', 'heavy_weapons', 'airfield', 'advanced_lab'];
     if (starved) build = energyList(build);
+    else if (rich && !main) build = materialsList(build);
     // AI_OPERATIONS.md: the strategic programme's host base keeps its free ring sites for the lab and silo (aimatch
     // 2026-12-22: also while it only prepares, through programmeHold; a site it cleared was refilled at once before)
     const held = p.nuke?.saving && p.nuke.host === s.id ? Infinity : programmeHold(game, p, s);
@@ -201,9 +208,12 @@ function buildArmy(game, civ, bases, own, observed, p) {
       const type = build.find((t) => (wanted[t] = (wanted[t] || 0) + 1) > (have[t] || 0) && ACTION_BUILDINGS[t].tier <= highest &&
         (!ACTION_BUILDINGS[t].needs || facilities.some((b) => b.type === ACTION_BUILDINGS[t].needs && b.done)));
       // outposts build out only once the army floor is met: facilities everywhere and no troops loses wars
-      if (type && (main || own.length >= armyFloor(game) * .6 && civ.res.materials >= ACTION_BUILDINGS[type].cost.materials + 60)) construct(game, civ, s, type);
+      if (type && keepsReserve(civ, type, settleReserve) && (main || own.length >= armyFloor(game) * .6 && civ.res.materials >= ACTION_BUILDINGS[type].cost.materials + 60)) construct(game, civ, s, type);
     }
-    if (s.tier < 3 && !hq.project && game.time >= (s.tier === 1 ? 110 : 420) && (main || !p.nuke?.saving && !openSlots(game, s).length && civ.res.materials > 780))
+    // the next era waits for a city that has waited less than SETTLE_FIRST.era s beyond its minute (tuning runs: always
+    // first, Tier III slipped from minute 19 to 25; never, the settlement bank bought it at minute 14)
+    const eraWaits = settle && s.tier === 2 && game.time - settle.claimedAt < SETTLE_FIRST.wait + SETTLE_FIRST.era && civ.res.materials - TIERS[s.tier].cost.materials < settleReserve;
+    if (s.tier < 3 && !hq.project && game.time >= (s.tier === 1 ? 110 : 420) && !eraWaits && (main || !p.nuke?.saving && !openSlots(game, s).length && civ.res.materials > 780))
       advanceBase(game, civ, s);
   }
   const cap = armyCapacity(game, civ);
@@ -216,14 +226,14 @@ function buildArmy(game, civ, bases, own, observed, p) {
   // on rifle squads and was still at Tier I at minute 12 with 700 energy banked, while a Relaxed AI teched at minute 5):
   // saving for a settlement or the next tier stops only while the army is badly short (under 70 % of its floor, or below
   // the floor in the first five minutes), not whenever it is a squad or two under it or a raid is being fought off
-  const pressed = belowFloor && (own.length < armyFloor(game) * .7 || game.time < 300);
+  const pressed = belowFloor && (own.length < armyFloor(game) * (settle ? SETTLE_FIRST.floor : .7) || game.time < 300);
   // round 2 (blight-sim): in the co-op Blight modes the next tier comes before another settlement; the AI expanded all
   // game at tier I with 500 energy unspent, and infantry alone cannot hold wave 5
   const hordeCoop = !!game.horde && game.horde.mode !== 'versus' && game.horde.mode !== 'outbreak';
   // round 3 (difficulty trace: a Standard AI captured a city ruin at minute 3, moved on to the next target and never saved
   // the 400/120 of its headquarters, so it fought on half the income of a Relaxed AI): the AI saves for the headquarters of
   // any settlement it holds without one, not only while that settlement is its current target
-  const unsettled = bases.find((s) => !s.hq && !s.contested);
+  const unsettled = settle || bases.find((s) => !s.hq && !s.contested);
   const reserveForBase = !pressed && !!unsettled && !(hordeCoop && highest === 1 && game.time > 135);
   const reserveForTier = !pressed && highest === 1 && game.time > 135 && !headquarters(game, bases[0])?.project;
   // the settlement price includes the claim road planned at capture (ROADS_AND_CLAIMS.md)
@@ -741,7 +751,7 @@ function alliedObjectives(game, civ) {
   const out = new Map();
   for (const c of game.civs) {
     const q = c.aiPlan;
-    if (c === civ || !c.alive || !q || !game.allied(civ.id, c.id)) continue;
+    if (c === civ || !c.alive || !q || !(game.allied(civ.id, c.id) || inPact(game, civ.id, c.id))) continue;   // ffapace: + coalition partners
     if (!((q.state === 'Attacking' || q.state === 'Final Assault') && q.target)) continue;
     let f = 0;
     for (const id of q.troops || []) { const u = game.units.get(id); if (u) f += force(u); }
@@ -922,7 +932,9 @@ function developBases(game, civ, bases, own, p) {
   }
   // 2026-11-20 (BASE_MENU_REWORK.md §8): engineers, perimeter paths (anti-air answers enemy air), unit lines, the centre
   // turret, outposts and building levels, one purchase per pass
-  if (!saving) aiUpgrades(game, civ, bases, own, p.observed || [], p);
+  // pacing (2026-12-22): a city waiting for its headquarters comes before the unit lines and the perimeter paths
+  const settle = settleFirst(game, civ, bases);
+  if (!saving && (!settle || civ.res.materials > settlementCost(game, civ, settle.claimRoad).materials + 300)) aiUpgrades(game, civ, bases, own, p.observed || [], p);
   if (saving || game.time < 420 || bases.length >= 5 || civ.res.materials < 1350 || p.state === 'Expanding' || game.time < (p.newBaseAt || 0)) return;
   // the New Base left the game (2026-11-20): an outpost toward the enemy instead (actionAIUpgrades.aiOutpost)
   p.newBaseAt = game.time + 30;
@@ -963,6 +975,7 @@ function plan(game, civ) {
   // R9: the Adaptive band plans every ~2.9 s at Standard down to ~1.9 s at Expert
   p.next = game.time + Math.round((3.4 - .5 * aiLevel(civ)) * 10) / 10;
   capSyncRoutes(game);
+  coalitionStep(game, powers);   // ffapace: rivals ally against a runaway leader (lateFronts.js, every 10 s)
   const stage = p.stage = ((p.stage ?? 1) + 1) % 2;
   // base engineers (u.auto) work on their own and are never drafted into operations
   const owned = [...game.units.values()].filter((u) => u.owner === civ.id && !u.auto);
@@ -1003,6 +1016,7 @@ function plan(game, civ) {
   managePickets(game, civ, p, owned, enemy);
   if (!blightHold) regroupStragglers(game, civ, p, owned, bases);   // behaviour pass: lone idle units rejoin a base
   aiTactics(game, civ, owned, enemy, p);   // round 3: battle tactics by difficulty (actionAITactics.js)
+  if (!blightHold) runFront(game, civ, p, owned, enemy, home);   // ffapace: a second front runs its own operation
   if (blightHold) return;   // a co-op Blight wave: the army holds the base (blightStep), no operations
 
   // Retreats commit for a bounded period. The operation cannot flip back into attack
@@ -1170,7 +1184,8 @@ function plan(game, civ) {
   // 0.8.1 (no Decisive Domination any more: a beaten rival on its last base kept the match alive while the leader took a
   // stronger rival apart base by base): closing in, a rival's last base ranks 14 nearer, each further base 8 further
   const left = (s) => enemyBases.filter((o) => o.owner === s.owner).length;
-  const rank = (s) => distance(s, home) + (closing ? Math.min(40, defenceAt(s) / Math.max(1, strikeForce) * 30) + (left(s) - 1) * 8 - (left(s) === 1 ? 14 : 0) :
+  // ffapace (lateFronts ROUTE_RANK): closing in from minute 15, the distance is the ground route's (a base on the way first)
+  const rank = (s) => rankDistance(game, home, s, closing) + (closing ? Math.min(40, defenceAt(s) / Math.max(1, strikeForce) * 30) + (left(s) - 1) * 8 - (left(s) === 1 ? 14 : 0) :
     level >= 1 ? Math.min(15, defenceAt(s) / Math.max(1, strikeForce) * 12) + (enemyBases.filter((o) => o.owner === s.owner).length - 1) * 2 : 0) -
     (s.id === p.target ? 12 : 0) + (p.failedAt?.[s.id] || 0) * 9 + defences.filter((d) => distance(d, s) < 6).length * 1.5 +
     // R10: shared fronts. Teammates spread their pushes over different enemy bases (a base an allied AI is already
@@ -1194,6 +1209,14 @@ function plan(game, civ) {
   if (adapt.beat === 'consolidate') consolidate(game, civ, p, bases, owned, enemyBases[0]);
   let target = known.find((s) => s.id === p.target) || enemyBases.find((s) => s.presumed && s.id === p.target);
   if (target && hunt && p.state === 'Expanding') { objective(game, p, 'Preparing'); target = null; }
+  // pacing (2026-12-22, pacing.js): a Final Assault on a fallen headquarters moves on to the rival's next base after a minute
+  const onward = target && p.state === 'Final Assault' ? ruinMoveOn(game, civ, p, target, enemyBases) : null;
+  if (onward) {
+    note(game, p, `${game.siteById.get(target.id)?.name || 'The objective'} has fallen: the assault moves on to ${game.siteById.get(onward.id)?.name || 'the next base'}.`);
+    p.avoid = target.id; p.avoidUntil = game.time + RUIN_MOVE_ON.avoid; p.ruinAt = null;
+    objective(game, p, 'Final Assault', onward.id);
+    target = onward;
+  }
   if (target?.owner === civ.id) { leavePicket(game, civ, p, owned, target); objective(game, p, 'Consolidating'); target = null; }
   // R54: the objective was taken (or is being taken) by an ally meanwhile: drop it. The troops on their way stood in a
   // zone they can never capture; if enemies threaten the ally's site they guard it for a while instead.
@@ -1256,10 +1279,16 @@ function plan(game, civ) {
   const contestedSite = !attacking && level >= 1 && enemy.some((e) => !ACTION_UNITS[e.type].air && distance(e, target) < 9);
   const group = troopsFor(p, owned, Math.min(attacking ? 160 : held || contestedSite ? Math.min(30, Math.max(12, Math.round(owned.length * (contestedSite ? .6 : .3)))) : Math.min(16, Math.max(9, Math.round(owned.length * .25))),Math.max(1, owned.length - (attacking ? Math.max(2, Math.floor(owned.length * .14)) : 1))), true, game);
   if (!group.length) return;
+  // pacing (2026-12-22, pacing.js CRUSH): a Final Assault with overwhelming odds marches in longer bounds and musters briefly
+  p.crush = p.state === 'Final Assault' && odds(target) >= CRUSH.odds;
   if (attacking) {
     // AI_OPERATIONS.md: task forces on separate corridors, mustered and launched together; the ruin left by a
     // destroyed headquarters is then taken and held (secureSite)
-    if (group.length >= 3 || p.op) runOperation(game, civ, p, owned, enemy, home, target);
+    // ffapace (lateFronts SECOND_FRONT): crushing odds open a second front on another rival's base; its troops leave the
+    // main operation
+    if (p.state === 'Final Assault') openFront(game, civ, p, owned, target, enemyBases, (s, share) => (strikeForce * share + (allyTargets.get(s.id) || 0) * .85) / Math.max(1, defenceAt(s) * 1.2), left);
+    const front = p.front ? new Set(frontIds(p)) : null;
+    if (group.length >= 3 || p.op) runOperation(game, civ, p, front ? owned.filter((u) => !front.has(u.id)) : owned, enemy, home, target);
   } else {
     // Expanding: hold the zone until it flips (R7: progress decays as soon as nobody stands in it). Vehicles cut off by
     // an unbridged river stay behind (infantry wade and take it); the engineers are ordered to bridge it meanwhile.
