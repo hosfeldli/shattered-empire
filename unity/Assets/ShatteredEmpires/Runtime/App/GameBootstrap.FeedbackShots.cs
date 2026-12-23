@@ -2143,7 +2143,7 @@ namespace SE.Runtime.App
                     {
                         bcSimDrive = keys[s];
                         for (int k = 0; k < frames[s]; k++) { yield return Wait(.35f); yield return Shot("bodycam_drive_" + tag + "_" + (n++).ToString("00")); }
-                        Debug.Log("FB-SHOTS bodycam drive " + tag + " keys " + keys[s] + " at " + BcPos(id) + " speed " + units.Pov.Speed.ToString("F3") + " reply '" + bcDriveReply + "'");
+                        Debug.Log("FB-SHOTS bodycam drive " + tag + " keys " + keys[s] + " at " + BcPos(id) + " speed " + units.Pov.Speed.ToString("F3") + " reply '" + bcDriveReply + "' clear " + bcDriveClear.ToString("F3"));
                     }
                     bcSimDrive = Vector2.zero;
                     yield return Wait(2f);
