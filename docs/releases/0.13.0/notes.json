@@ -150,7 +150,9 @@
      "items": [
       "Sharper unit shadows up close: the nearest shadow cascade now follows the camera's zoom, so soldiers' shadows at the battlefield camera are solid and steady instead of smeared with flickering horizontal bands.",
       "Release tooling: the Windows build can now be made with IL2CPP (faster startup, steadier frame times in busy matches), and IL2CPP's do-not-ship backup folder and stale files from the other backend are kept out of the download.",
-      "Cliffs and rock faces have sharper close-up detail with rock strata, and their shading is smoother, so mountainsides no longer show hard polygon facets at mid zoom."
+      "Cliffs and rock faces have sharper close-up detail with rock strata, and their shading is smoother, so mountainsides no longer show hard polygon facets at mid zoom.",
+      "Suicide drones no longer carry fuel: they fly until they strike their target or are shot down, with no fuel gauge and no turning back for home.",
+      "The suicide drone's Fuel Cells upgrade is replaced by Reinforced Airframe: +25 %, +50 % and then +75 % health with small arms x0.7."
      ]
     }
    ]
