@@ -32,7 +32,9 @@ namespace SE.Runtime.Cities
             BrTimberBay, BrTimberBayD, BrTimberRail, BrTimberRailD, BrTimberPier, BrTimberAbut, BrTimberFallen,
             BrTrussBay, BrTrussBayD, BrSteelCap,
             // 2026-12-19: the leaf-card shrub (MeshKit.Shrub, tools/blender/build_shrubs.py), its mesh appended after the bridge kit
-            Shrub, Count }
+            Shrub,
+            // ruins overhaul 2026-12-22: the low wide mid-rise ruin (RuinFrame_B) and both mid-rise ruins mirrored, after the shrub
+            BrokenB, BrokenM, BrokenBM, Count }
 
         sealed class Cell
         {
@@ -291,6 +293,12 @@ namespace SE.Runtime.Cities
             // roads art 2026-12-13: the bridge kit after the town kit (Part.BrStoneBay onward)
             { var kit = BridgeMeshes(); int at = meshes.Length; System.Array.Resize(ref meshes, at + kit.Length); kit.CopyTo(meshes, at); }
             { int at = meshes.Length; System.Array.Resize(ref meshes, at + 1); meshes[at] = MeshKit.Shrub; }   // Part.Shrub (2026-12-19)
+            {   // Part.BrokenB, BrokenM, BrokenBM (ruins overhaul 2026-12-22)
+                int at = meshes.Length; System.Array.Resize(ref meshes, at + 3);
+                meshes[at] = ModelLibrary.Or("RuinFrame_B", MeshKit.BrokenTower);
+                meshes[at + 1] = ModelLibrary.Or("RuinFrame_A_M", MeshKit.BrokenTower);
+                meshes[at + 2] = ModelLibrary.Or("RuinFrame_B_M", MeshKit.BrokenTower);
+            }
             for (int i = 0; i < cell.Batches.Length; i++)
             {
                 SurfaceKind material = (Part)i switch
@@ -336,21 +344,25 @@ namespace SE.Runtime.Cities
         /// </summary>
         static void RuinKit(ref Part part, float3 mapPos, ref float3 size, ref float3 color)
         {
-            // feedback 2026-12-18 (R16): a ruined house is never smaller than a real one (about 7.5 m across, .30 units):
-            // the objective-site recipes asked for 5.5-7 m shells, which read as sheds beside a .27-unit tank
-            if (part == Part.Shell)
-            {
-                float least = math.min(size.x, size.z);
-                if (least > 1e-4f && least < .30f) size *= math.min(.30f / least, 1.35f);
-            }
-            float w = math.sqrt(math.max(size.x * size.z, 1e-6f));
-            float natural = part == Part.Shell ? .66f : part == Part.ShellD ? .5f : part == Part.Collapse ? .42f : 2.4f;
-            size.y = math.clamp(size.y, w * natural * .8f, w * natural * 1.25f);
+            // ruins overhaul 2026-12-22 (user: "scaled better to the game"): the kit is authored at true frontages now
+            // (build_town.py: a house 10 m with 2.2 m doors, a mid-rise block 16 m, a hall 20 m), so a ruin drawn much
+            // smaller than that shrinks its doors below a soldier. A house is never under .38 units (9.5 m) across, a
+            // mid-rise block never under .46 (11.5 m); the recipes ask for about that (R16 had .30 against the old kit).
+            float least = math.min(size.x, size.z);
+            float floor = part == Part.Shell ? .38f : part == Part.Broken ? .46f : 0f;
+            if (least > 1e-4f && least < floor) size *= math.min(floor / least, 1.5f);
             uint h = unchecked((uint)((int)math.floor(mapPos.x * 37.1f) * 73856093 + (int)math.floor(mapPos.z * 41.3f) * 19349663));
             h = (h ^ (h >> 13)) * 1274126177u;
             float v = ((h ^ (h >> 16)) & 0xffff) / 65536f;
             uint h2 = (h ^ (h >> 16)) * 2246822519u;
             bool mirror = (h2 & 0x10000u) != 0;
+            // the mid-rise ruin: four storeys (RuinFrame_A, H .88) or three with a lost wing (RuinFrame_B, H .68); the old
+            // eight-storey frame (H 2.4, a 21 m pencil tower on an 8 m plot) is gone
+            bool lowBlock = part == Part.Broken && ((h2 >> 20) & 1u) != 0;
+            float w = math.sqrt(math.max(size.x * size.z, 1e-6f));
+            float natural = part == Part.Shell ? .92f : part == Part.ShellD ? .5f : part == Part.Collapse ? .42f : lowBlock ? .68f : .88f;
+            size.y = math.clamp(size.y, w * natural * .8f, w * natural * 1.25f);
+            if (part == Part.Broken) part = lowBlock ? (mirror ? Part.BrokenBM : Part.BrokenB) : (mirror ? Part.BrokenM : Part.Broken);
             // env-art round 2: five house styles, three mounds, each one way round or mirrored (_M), so a street of
             // ruins never shows the same model twice the same way
             if (part == Part.Shell)
@@ -418,7 +430,9 @@ namespace SE.Runtime.Cities
                 if (site.Headquarters == 0 || !site.IsBase) ActionRuin(site);
                 return;
             }
-            if (ActionRts) { OutpostRuin(t); return; }   // outpost 0.8.1: a destroyed outpost keeps its ruin (CityRenderer.Outposts.cs)
+            // outpost 0.8.1: a destroyed outpost keeps its ruin (CityRenderer.Outposts.cs); ruins overhaul: so does a facility
+            // lost on a held base, until it is rebuilt (CityRenderer.Ruins.cs)
+            if (ActionRts) { if (!OutpostRuin(t)) FacilityRuin(t); return; }
             if (Ruins.TryGetValue(t, out var ruin)) { if (!hasBuildingAt(t)) Ruin(t, cx, cz, ruin.Type ?? "", (ruin.Flags & 4) != 0); return; }
             if (Showcase) return;
             if (hasBuildingAt(t) || world.Road[t] != 0 || world.IsUrban(t)) return;
@@ -448,7 +462,7 @@ namespace SE.Runtime.Cities
                 case "city":
                 {
                     // Collapse retains the original footprint and a supported service core.
-                    Module(c, Part.Broken, -.22f, -.17f, new float3(.43f, .78f + Hash(seed, 6) * .25f, .46f), new float3(.91f));
+                    Module(c, Part.Broken, -.2f, -.17f, new float3(.58f, .44f + Hash(seed, 6) * .1f, .56f), new float3(.91f));   // ruins overhaul: a mid-rise block, not a pencil tower
                     Module(c, Part.Collapse, .22f, .23f, new float3(.66f, .46f, .59f), new float3(.90f), .08f);
                     if (type == "city")
                         Module(c, Part.Shell, -.44f, .39f, new float3(.32f, .24f, .31f), new float3(.93f));
@@ -1040,10 +1054,12 @@ namespace SE.Runtime.Cities
                     for (int k = 0; k < towers; k++)
                     {
                         float a = k * 6.283f / towers + Hash(c.Seed, k) * 0.5f;
-                        float h = 0.9f + Hash(c.Seed, 20 + k) * 0.9f + (c.Era - 3) * 0.6f;
-                        float lx = Mathf.Cos(a) * 0.42f, lz = Mathf.Sin(a) * 0.42f;
-                        Module(c, Part.Skyscraper, lx, lz, new float3(0.34f, h, 0.34f), math.lerp(Stucco(c.Seed + k), new float3(0.72f, 0.55f, 0.42f), Hash(c.Seed, 40 + k) * 0.6f));
-                        Module(c, Part.Box, lx, lz, new float3(0.26f, 0.025f, 0.26f), new float3(0.3f, 0.46f, 0.24f), 0, h);
+                        // ruins overhaul 2026-12-22 (user: "the mini skyscrapers look ridiculous"): wide mid-rise blocks of
+                        // 6-9 storeys (17-27 m) on 11 m plots, not 22-52 m towers on 8.5 m ones
+                        float h = 0.68f + Hash(c.Seed, 20 + k) * 0.28f + (c.Era - 3) * 0.12f;
+                        float lx = Mathf.Cos(a) * 0.46f, lz = Mathf.Sin(a) * 0.46f;
+                        Module(c, Part.Skyscraper, lx, lz, new float3(0.44f, h, 0.40f), math.lerp(Stucco(c.Seed + k), new float3(0.72f, 0.55f, 0.42f), Hash(c.Seed, 40 + k) * 0.6f));
+                        Module(c, Part.Box, lx, lz, new float3(0.34f, 0.025f, 0.3f), new float3(0.3f, 0.46f, 0.24f), 0, h);
                     }
                     Module(c, Part.Box, 0, 0, new float3(0.6f, 0.012f, 0.6f), new float3(0.34f, 0.46f, 0.28f));   // a shared garden
                     return;
@@ -1163,9 +1179,10 @@ namespace SE.Runtime.Cities
             {
                 float a = k * 2.4f + Hash(c.Seed, k);
                 float r = 0.45f + Hash(c.Seed, 10 + k) * 0.35f;
-                float h = c.Era >= 3 ? 1.4f + Hash(c.Seed, 20 + k) * 1.6f + (c.Era - 3) * 0.9f + c.Tier * 0.2f : 0.6f + Hash(c.Seed, 20 + k) * 0.4f;
+                // ruins overhaul 2026-12-22: a downtown of wide mid-rise blocks (up to about 30 m), not a cluster of 35-110 m pencil towers
+                float h = c.Era >= 3 ? 0.75f + Hash(c.Seed, 20 + k) * 0.35f + (c.Era - 3) * 0.12f + c.Tier * 0.04f : 0.45f + Hash(c.Seed, 20 + k) * 0.25f;
                 var part = c.Era >= 3 ? Part.Skyscraper : Part.Box;
-                Module(c, part, Mathf.Cos(a) * r, Mathf.Sin(a) * r + 0.15f, new float3(0.3f, h, 0.3f), Concrete(c.Seed + k));
+                Module(c, part, Mathf.Cos(a) * r, Mathf.Sin(a) * r + 0.15f, new float3(0.4f, h, 0.36f), Concrete(c.Seed + k));
             }
             if (c.Era < 2)
             {
@@ -1724,8 +1741,9 @@ namespace SE.Runtime.Cities
                 {
                     // late eras: glass towers downtown, mid-rise around them
                     bool tower = centrality > 0.65f && Hash(seed, 7) < 0.55f;
-                    float w = tower ? 0.22f + h01 * 0.06f : 0.26f + h01 * 0.06f;
-                    float h = tower ? 0.9f + centrality * 0.9f + Hash(seed, 3) * 0.8f + (c.Era - 3) * 0.5f : 0.3f + centrality * 0.35f + Hash(seed, 3) * 0.15f;
+                    // ruins overhaul 2026-12-22: downtown blocks are wider and lower (6-10 storeys), not 22-65 m towers on 6 m plots
+                    float w = tower ? 0.3f + h01 * 0.05f : 0.26f + h01 * 0.06f;
+                    float h = tower ? 0.62f + centrality * 0.3f + Hash(seed, 3) * 0.2f + (c.Era - 3) * 0.1f : 0.3f + centrality * 0.35f + Hash(seed, 3) * 0.15f;
                     var col = tower ? math.lerp(new float3(0.5f, 0.6f, 0.68f), new float3(0.72f, 0.74f, 0.72f), Hash(seed, 8)) : Concrete(seed);
                     Module(c, tower ? Part.Skyscraper : Part.Box, lx, lz, new float3(w, h, w), col, face);
                     if (!tower && streetSide) Module(c, Part.Box, lx, lz, new float3(w * 1.02f, 0.04f, w * 1.02f), new float3(0.6f, 0.5f, 0.36f), face, 0, 0.25f);
@@ -1885,8 +1903,9 @@ namespace SE.Runtime.Cities
         void Wonder(in Ctx c)
         {
             Module(c, Part.Cylinder, 0, 0, new float3(1.2f, 0.2f, 1.2f), new float3(0.78f, 0.8f, 0.82f));
-            Module(c, Part.Skyscraper, 0, 0, new float3(0.5f, 3.6f, 0.5f), new float3(0.82f, 0.86f, 0.9f), 0.4f);
-            Module(c, Part.Cone, 0, 0, new float3(0.5f, 0.6f, 0.5f), new float3(0.6f, 0.8f, 1f), 0.4f, 3.6f, 0.6f);
+            // ruins overhaul 2026-12-22: a broad landmark (about 55 m to the spire tip) rather than a 90 m pencil
+            Module(c, Part.Skyscraper, 0, 0, new float3(0.7f, 1.7f, 0.7f), new float3(0.82f, 0.86f, 0.9f), 0.4f);
+            Module(c, Part.Cone, 0, 0, new float3(0.6f, 0.5f, 0.6f), new float3(0.6f, 0.8f, 1f), 0.4f, 1.7f, 0.6f);
         }
 
         /// <summary>
