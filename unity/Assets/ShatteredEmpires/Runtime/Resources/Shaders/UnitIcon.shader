@@ -4,7 +4,8 @@
 // Per instance (InstanceData, 64 bytes):
 //   row0 = world position (xyz), icon size in screen pixels at the screen's height (w)
 //   row1 = symbol cell in the atlas (x), frame (y: 0 friendly rectangle, 1 hostile diamond, 2 friendly air circle,
-//          3 hostile air diamond), opacity (z), flags (w: 1 selected, 2 hovered, 4 your own)
+//          3 hostile air diamond, 4 a facility's rank badge: x is then its level), opacity (z), flags (w: 1 selected,
+//          2 hovered, 4 your own)
 //   row2 = screen-pixel offset (xy, the stack of a group), -, -
 //   color = team fill (rgb)
 // The frame is an analytic signed distance (crisp at any size); the symbol is a distance-field atlas (4 x 4 cells of 64 px)
@@ -74,6 +75,41 @@ Shader "SE/UnitIcon"
 
             float SdBox(float2 p, float2 h, float r) { float2 d = abs(p) - h + r; return length(max(d, 0)) + min(max(d.x, d.y), 0) - r; }
             float SdDiamond(float2 p, float h) { p = abs(p); return (p.x + p.y - h) * 0.70710678; }
+            float SdSeg(float2 p, float2 a, float2 b) { float2 pa = p - a, ba = b - a; float h = saturate(dot(pa, ba) / dot(ba, ba)); return length(pa - ba * h); }
+
+            // frame 4 (UnitRenderer.RankBadges.cs): a dark plate with a team border, one gold chevron per level stacked
+            // upwards (the half height matches the C# offset that stands the badge on its anchor)
+            half4 RankBadge(float2 p, float size, float levels, half3 team, float opacity)
+            {
+                float n = clamp(round(levels), 1, 5);
+                float pitch = .27 * size;
+                float2 h = float2(.5 * size, .5 * (.48 * size + pitch * (n - 1)));
+                float d = SdBox(p, h, .14 * size);
+                float cd = 1e3;
+                [unroll] for (int k = 0; k < 5; k++)
+                {
+                    if (k < (int)n)
+                    {
+                        float cy = -h.y + .24 * size + k * pitch;
+                        float2 apex = float2(0, cy + .08 * size);
+                        cd = min(cd, min(SdSeg(p, float2(-.27 * size, cy - .08 * size), apex), SdSeg(p, apex, float2(.27 * size, cy - .08 * size))) - .058 * size);
+                    }
+                }
+                float shadow = saturate(1 - max(d, 0) / max(2.5, size * .14));
+                half4 col = half4(0.02, 0.025, 0.03, .45 * shadow * shadow);
+                float border = max(1.3, size * .085);
+                float inside = saturate(.5 - d);
+                float plate = saturate(.5 - (d + border));
+                half3 c = lerp(team, half3(.105, .11, .115), plate);
+                float chev = saturate(.5 - cd) * plate;
+                c = lerp(c, half3(.04, .04, .04), saturate(.5 - (cd - 1.0)) * plate * .6);
+                c = lerp(c, half3(1.0, .80, .36), chev);
+                col = lerp(col, half4(c, 1), inside);
+                col.rgb = SRGBToLinear(col.rgb);
+                col.a *= opacity;
+                clip(col.a - .004);
+                return col;
+            }
 
             half4 frag(Varyings i) : SV_Target
             {
@@ -81,6 +117,7 @@ Shader "SE/UnitIcon"
                 int frame = (int)(i.a.z + .5);
                 uint flags = (uint)(i.b.x + .5);
                 float2 p = i.px;
+                if (frame == 4) return RankBadge(p, size, i.a.y, i.fill, i.a.w);
                 // the frame (pixels): friendly rectangle 1.5 : 1, hostile diamond, friendly air circle
                 float d;
                 float symHalf;

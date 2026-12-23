@@ -10,6 +10,7 @@
 import { isWater, T } from './constants.js';
 import { distance, tileAt, wrapX } from './actionNavigation.js';
 import { ACTION_UNITS } from './actionDefinitions.js';
+import { addFacility, openSlots, setLevel } from './actionBases.js';
 
 export function stageReadable(game) {
   const me = game.civs[0], foe = game.civs[1], third = game.civs.find((c, i) => i >= 2 && !c.isRebel && !c.horde) || null;
@@ -77,11 +78,23 @@ export function stageReadable(game) {
   const yawMine = Math.atan2(dir.x, dir.z), yawTheirs = Math.atan2(-dir.x, -dir.z);
   for (const u of mine) { u.mode = 'guard'; u.yaw = yawMine; u.maxHp *= 3; u.hp = u.maxHp; }
   for (const u of [...theirs, ...others]) { u.mode = 'guard'; u.yaw = yawTheirs; u.maxHp *= 3; u.hp = u.maxHp; }
+  // the facility level badges (UnitRenderer.RankBadges.cs): production facilities at levels 1, 2 and 3 on your base's open
+  // pads (the motor works with two tank lines bought), so the badges can be judged against the menus
+  const facilities = [];
+  const pads = openSlots(game, home);
+  for (const [k, [type, level]] of [['motor_works', 3], ['heavy_weapons', 2], ['depot', 1], ['airfield', 2], ['barracks', 3]].entries()) {
+    if (k >= pads.length) break;
+    const b = addFacility(game, me, home, type, pads[k], { instant: true });
+    if (!b) continue;
+    if (level > 1) setLevel(b, level);
+    if (type === 'motor_works') b.ug = { tank: [2, 0, 1, 0] };
+    facilities.push({ id: b.id, type, level, x: b.x, z: b.z });
+  }
   game.refreshVisibility();
   return {
     reply: { t: 'ack', scenario: {
       name: 'fbreadable', arena: tileAt(field.x, field.z), A: mine.map((u) => u.id), B: theirs.map((u) => u.id),
-      fb: { home: { id: home.id, x: home.x, z: home.z }, field, dir, mine: mine.map((u) => u.id), theirs: theirs.map((u) => u.id), others: others.map((u) => u.id) },
+      fb: { home: { id: home.id, x: home.x, z: home.z }, field, dir, mine: mine.map((u) => u.id), theirs: theirs.map((u) => u.id), others: others.map((u) => u.id), facilities },
     } },
   };
 }

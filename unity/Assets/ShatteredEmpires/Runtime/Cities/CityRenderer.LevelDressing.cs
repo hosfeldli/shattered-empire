@@ -227,6 +227,16 @@ namespace SE.Runtime.Cities
         /// </summary>
         void RankMark(in Ctx c, string type, string key, int stage, in LevelFrame f, int level)
         {
+            // fb/readable (2026-12-23): a screen-facing badge at the model's anchor (FacilityAnchors, UnitRenderer.RankBadges.cs)
+            // replaces the roof plaque; it reads the building's live level, so only the anchor is recorded here
+            if (!PerfFlags.OffReadable)
+            {
+                if (composing < 0) return;
+                var a = RankAnchorOf(key, stage, f);
+                math.sincos(c.Yaw, out float asn, out float acs);
+                FacilityAnchors.Placed[composing] = new float3(c.X + a.x * acs + a.z * asn, c.GroundY + a.y, c.Z - a.x * asn + a.z * acs);
+                return;
+            }
             level = math.clamp(level, 1, 5);
             var spot = RankSpotOf(key, stage, f, level);
             math.sincos(c.Yaw, out float sn, out float cs);
@@ -245,6 +255,35 @@ namespace SE.Runtime.Cities
                 Put(Part.Box, new float3(cx - A * .5f, y + .008f, apexZ + H * .5f), ang, new float3(len, .006f, T), gold, .9f * glow);
                 Put(Part.Box, new float3(cx + A * .5f, y + .008f, apexZ + H * .5f), -ang, new float3(len, .006f, T), gold, .9f * glow);
             }
+        }
+
+        static readonly Dictionary<(string, int), float3> rankAnchors = new Dictionary<(string, int), float3>();
+
+        /// <summary>
+        /// fb/readable: a model's rank badge anchor (recipe frame): its <see cref="FacilityAnchors.RankBadge"/> entry, else above
+        /// the middle of its roof (the centroid of the roof grid) at the highest point of the whole roof plus a small gap, so the
+        /// badge never touches a ridge, a stack or a mast. Cached per model and stage.
+        /// </summary>
+        static float3 RankAnchorOf(string key, int stage, in LevelFrame f)
+        {
+            if (FacilityAnchors.RankBadge.TryGetValue(key, out var authored)) return authored;
+            if (rankAnchors.TryGetValue((key, stage), out var a)) return a;
+            a = new float3(0f, math.max(.2f, f.Height) + .06f, 0f);
+            var grid = RoofGridOf(key, stage);
+            if (grid != null)
+            {
+                float sx = 0, sz = 0, top = 0; int count = 0;
+                for (int j = 0; j < RoofGridN; j++)
+                    for (int i = 0; i < RoofGridN; i++)
+                    {
+                        float y = grid[j * RoofGridN + i];
+                        top = math.max(top, y);
+                        if (y > .12f) { sx += i; sz += j; count++; }
+                    }
+                if (count > 0) a = new float3(-RoofGridHalf + sx / count * RoofGridStep, top + .06f, -RoofGridHalf + sz / count * RoofGridStep);
+            }
+            rankAnchors[(key, stage)] = a;
+            return a;
         }
 
         /// <summary>A thin mast on the roof at (lx, lz) when there is roof there, else on the ground at (gx, gz); a beacon or a dish on top.</summary>

@@ -118,6 +118,21 @@ namespace SE.Runtime.Military
             return n;
         }
 
+        /// <summary>
+        /// fb/readable (2026-12-23, coordinator review: "solid, saturated, glossy blue helmets read as cartoonish"): the team
+        /// colour on a soldier's helmet cover and shoulder patches as field paint (TeamPalette.FieldPaint's recipe in
+        /// fb/artaudit: 70% of the chroma at .85 of the value), then laid over a drab cover so it reads as a dyed cover, not a
+        /// sticker. Ownership at range is carried by the ground team rings and the unit icons (UnitRenderer.Icons.cs).
+        /// -perf-off readable keeps the old worn colour.
+        /// </summary>
+        static float3 HelmetPaint(float3 team)
+        {
+            if (PerfFlags.OffReadable) return TeamWear(team);
+            float l = math.dot(team, new float3(.3f, .59f, .11f));
+            var paint = math.saturate(math.lerp(new float3(l), team, .7f) * .85f + .015f);
+            return math.lerp(new float3(.34f, .35f, .28f), paint, .62f);
+        }
+
         /// <summary>The team colour as worn: strong and saturated, never dark.</summary>
         static float3 TeamWear(float3 team) => math.saturate(team * 1.08f + .05f);
 

@@ -645,7 +645,7 @@ namespace SE.Runtime.Military
                 float4 body = new float4(Paint(u.Owner, kind, team.xyz) * (0.84f + 0.16f * hp), 0);
                 var p = new float3(x, ground, z);
                 drawn++;
-                figureTeam = TeamWear(team.xyz);
+                figureTeam = HelmetPaint(team.xyz);   // fb/readable: field paint on the helmet cover, not a saturated sticker
                 bool selectedUnit = Selected.Contains(u.Id);
                 bool hostile = !IsAir(kind) && IsHostile != null && IsHostile(u.Owner);
                 // engineers carry no team circle (user request 2026-11-18): only the selection ring when selected
@@ -833,6 +833,7 @@ namespace SE.Runtime.Military
             if (emitting) { FinishEmit(view, time, dt); emitting = false; }   // B1: squads, sort, one append per batch half
             EndIcons();   // fb/readable: clusters into icons and count labels
             BuildingGlyphs(structures, world, civColor, camX, focus, camDist, time);   // §37 building-type cards (UnitRenderer.BuildingGlyphs.cs)
+            RankBadges(structures, world, civColor, camX, focus, camDist);   // fb/readable: facility level badges (UnitRenderer.RankBadges.cs)
             DrawCasualties(time, world, focus, camDist);
             long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
             foreach (var b in batches) b.Upload();

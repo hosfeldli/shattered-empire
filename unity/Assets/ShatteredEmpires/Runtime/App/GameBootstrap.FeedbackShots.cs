@@ -565,6 +565,24 @@ namespace SE.Runtime.App
                     yield return WindowShot("readable_tags_" + k.ToString("00"));
                 }
                 rts.PitchOverride = -1f;
+                // the facility level badges (UnitRenderer.RankBadges.cs): each staged facility close up from two sides (the
+                // badge faces the screen whichever way the camera turns), then the base at two zooms (the fade-out)
+                if (fbStage?["facilities"] is JArray facilities && facilities.Count > 0)
+                {
+                    Vector3 sum = Vector3.zero;
+                    foreach (var f in facilities) sum += P(f);
+                    var baseMid = sum / facilities.Count;
+                    foreach (var f in facilities)
+                    {
+                        string name = (string)f["type"] + "_lv" + (int)f["level"];
+                        Cam(P(f), 4.5f, across); yield return Settle(1.5f); yield return WindowShot("readable_badge_" + name);
+                        Cam(P(f), 4.5f, across + 120f); yield return Wait(1f); yield return WindowShot("readable_badge_" + name + "_turned");
+                    }
+                    foreach (var (name, d) in new[] { ("base_close", 9f), ("base_fade", 17f), ("base_far", 24f) })
+                    {
+                        Cam(baseMid, d, across + 30f); yield return Wait(1.2f); yield return WindowShot("readable_badge_" + name);
+                    }
+                }
                 UnitRenderer.CaptureHideRings = true;
             }
 

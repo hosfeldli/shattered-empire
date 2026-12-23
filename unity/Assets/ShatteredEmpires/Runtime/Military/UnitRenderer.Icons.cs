@@ -342,12 +342,12 @@ namespace SE.Runtime.Military
             pools.Add(InstanceData.TRS(MapSpace.W(new float3(x, ground + .006f, z)), 0f, new float3(size, 1f, size), new float4(c, a * poolFade)));
         }
 
-        void UploadIcons() { icons?.Upload(); pools?.Upload(); }
-        void DrawIcons() { pools?.Draw(); icons?.Draw(); }
-        int IconInstances() => (icons?.Count ?? 0) + (pools?.Count ?? 0);
+        void UploadIcons() { icons?.Upload(); pools?.Upload(); rankBadges?.Upload(); }
+        void DrawIcons() { pools?.Draw(); rankBadges?.Draw(); icons?.Draw(); }
+        int IconInstances() => (icons?.Count ?? 0) + (pools?.Count ?? 0) + (rankBadges?.Count ?? 0);
         void DisposeIcons()
         {
-            icons?.Dispose(); pools?.Dispose();
+            icons?.Dispose(); pools?.Dispose(); rankBadges?.Dispose();
             if (poolMaterial != null) UnityEngine.Object.Destroy(poolMaterial);
             if (poolTexture != null) UnityEngine.Object.Destroy(poolTexture);
         }
