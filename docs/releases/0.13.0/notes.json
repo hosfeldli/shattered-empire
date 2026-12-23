@@ -99,7 +99,12 @@
       "Each city ruin has its own perk while you hold it with a headquarters: towns +40 materials a minute, faster vehicles at industrial cities, faster infantry from the metropolis, free squads at military bases, +20 army limit at ports, faster upgrades from labs.",
       "A ruin's card shows its type and perk before you capture it, the capture notice names the perk, and a notice confirms it when the headquarters is up. The AI now weighs these perks when it chooses where to expand.",
       "Rifle squads have a new MANPADS upgrade in place of Marksman: shoulder-launched missiles that wear down and shoot down helicopters and drones, but barely scratch jets. The AI buys it once it has seen your helicopters.",
-      "Fighter jets are helicopter hunters again: their missiles hit helicopters 60% harder, so two bring one down, and they go after helicopters sooner."
+      "Fighter jets are helicopter hunters again: their missiles hit helicopters 60% harder, so two bring one down, and they go after helicopters sooner.",
+      "Trees rebuilt: fuller, lower crowns on proper trunks; denser spruces; birches on boreal maps; distant trees now match the near ones instead of turning dark and ragged.",
+      "Fixed the grainy, dithered look of trees and pines, up close and far off: leaf edges are now clean at every zoom, and crowns no longer speckle with their own shadow.",
+      "Leaves flutter in the wind and glow softly when the sun is behind them; each tree and crown varies a little in colour, and trunks darken into the soil.",
+      "New rocks: weathered boulders, layered bedrock outcrops and scree, textured like the cliffs around them, gathered in natural clusters and seated in the ground on slopes. They never float or sit in water.",
+      "Forests thin out at their edges, with smaller trees stepping down into the open fields."
      ]
     }
    ]
