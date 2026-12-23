@@ -104,7 +104,6 @@
       "Leaves flutter in the wind and glow softly when the sun is behind them; each tree and crown varies a little in colour, and trunks darken into the soil.",
       "New rocks: weathered boulders, layered bedrock outcrops and scree, textured like the cliffs around them, gathered in natural clusters and seated in the ground on slopes. They never float or sit in water.",
       "Forests thin out at their edges, with smaller trees stepping down into the open fields.",
-      "Gameplay",
       "Map events: after the tenth minute, storm fronts, river floods and supply drops now shake up normal matches. Each is announced ahead of time, shown on the minimap and the top banner, and can be turned off in the lobby. Blight matches have none."
      ]
     },
@@ -114,7 +113,6 @@
       "Storm fronts darken the sky over part of the map, or all of it, for about two minutes. Aircraft caught under one return to base, and none can take off beneath it. You get 45 seconds of warning.",
       "River floods close a ford or shallow crossing for about three minutes. The water rises during a 40-second warning, units on the crossing step clear, and armies route around it until the water goes down.",
       "Supply drops land a crate of materials or energy on contested ground, marked by orange smoke. Units standing on it collect it; if two sides stand on it, nobody does. Later drops are worth more.",
-      "AI",
       "The AI recalls aircraft from storm fronts before they are grounded, and fights over supply drops it is close enough and strong enough to take.",
       "Battle reports end with one line per side on how the counters played out, for example \"Your tanks lost 6 to anti-armour squads (a hard counter).\"",
       "When an AI rival changes its production to answer your army, a short \"Enemy adapting\" notice tells you what it is massing and against which of your units.",
@@ -133,7 +131,6 @@
       "AI opponents with an overwhelming army now open a second front: a detachment strikes another rival's base while the main army presses its attack, so a lost 4-player match no longer drags on base by base.",
       "AI armies now choose their next objective by the actual ground route, so on island and river maps they take the base on the way first instead of marching past it.",
       "In free-for-all matches, a player who runs away with the game now faces an alliance: the remaining AI rivals stop fighting each other and turn on the leader until the lead shrinks. You are told when it forms and when it breaks up.",
-      "---",
       "# Second pass (2026-12-23): \"The tanks don't look correct\"",
       "Trees are thinner and more open. Crowns are a few separate leafy clumps on visible branches instead of one dense ball, so you can see the ground and your units under and between them from the battle camera.",
       "Forests are a little less crowded, and spruces are slimmer with gaps between their branch tiers. Oaks spread wide and low, poplars stand as narrow columns, and birches are light and airy.",
@@ -152,7 +149,23 @@
       "Release tooling: the Windows build can now be made with IL2CPP (faster startup, steadier frame times in busy matches), and IL2CPP's do-not-ship backup folder and stale files from the other backend are kept out of the download.",
       "Cliffs and rock faces have sharper close-up detail with rock strata, and their shading is smoother, so mountainsides no longer show hard polygon facets at mid zoom.",
       "Suicide drones no longer carry fuel: they fly until they strike their target or are shot down, with no fuel gauge and no turning back for home.",
-      "The suicide drone's Fuel Cells upgrade is replaced by Reinforced Airframe: +25 %, +50 % and then +75 % health with small arms x0.7."
+      "The suicide drone's Fuel Cells upgrade is replaced by Reinforced Airframe: +25 %, +50 % and then +75 % health with small arms x0.7.",
+      "Repair Drone Team replaces the Support Truck at the Heavy Weapons Facility (same cost and tier): a three-man team flies a repair quadcopter onto damaged vehicles, landed aircraft and structures within reach and welds them back up.",
+      "Repair drones are fragile: rifles, machine guns and anti-air can shoot them down, and the team relaunches after 25 seconds. Watch for the welding sparks; protect the team and its drone to keep your armour in the fight.",
+      "New Repair Drone Team upgrades: Fast Welder (faster repairs, then field medics for infantry), Drone Bay (second and third drones, quicker relaunch), Hardened Rotors (tougher drones), Long-Range Link (longer reach and detection).",
+      "Older saves and replays still load: every Support Truck becomes a Repair Drone Team with its health kept, and truck upgrades carry over line for line. The truck's ammunition resupply is gone; nothing else used it.",
+      "AI commanders now field a Repair Drone Team or two at home once they have a vehicle force, patching up their base and the damaged units they pull back.",
+      "AI commanders now rebuild their perimeter sandbags as turrets too, once their base's turrets have chosen paths: up to two extra turrets per base.",
+      "The sandbag position's ring menu now reads \"Turret on sandbags\" with a short line, and the full explanation is on the side card, so the text no longer spills out of the ring.",
+      "Every perimeter sandbag position can now become a turret: click it at a Tier II base to build a perimeter turret there, which then picks anti-air, anti-infantry or anti-vehicle like the others. Before Tier II the button says what it needs."
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Turret choices now show each path's role and what it counters, with its health, damage and range. Upgrades show the current level against the next, and field defenses show what their next level adds.",
+      "Hovering a perimeter position says what it can become; the turret you click comes first in the perimeter menu.",
+      "Floods now look like muddy floodwater that fits the flooded crossing, with soaked, darker banks, and no longer spills onto dry ground. Supply drops send up a thin orange signal-smoke column that drifts with the wind."
      ]
     }
    ]
