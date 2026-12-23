@@ -32,13 +32,12 @@ namespace SE.Runtime.UI
         };
         static readonly (string id, string label)[] BiomeOptions =
         {
-            ("auto", "Random"), ("temperate", "Temperate"), ("autumn", "Autumn"), ("boreal", "Boreal tundra"), ("arid", "Rocky desert"), ("wetland", "Wetland"), ("highland", "Highland"),
+            ("auto", "Random"), ("temperate", "Temperate"), ("autumn", "Autumn"), ("boreal", "Boreal tundra"), ("wetland", "Wetland"), ("highland", "Highland"),
         };
         static readonly (string id, string help)[] BiomeHelp =
         {
-            ("auto", "Picked from the seed: temperate, autumn, boreal tundra or rocky desert."),
+            ("auto", "Picked from the seed: temperate, autumn or boreal tundra."),
             ("temperate", "Green fields and mixed forest."),
-            ("arid", "Rocky desert: dry gravel plains, sand seas and rock outcrops; little forest, open lines of fire."),
             ("boreal", "Boreal tundra: dense spruce stands, snowfields on the heights and lying snow."),
             ("wetland", "Marsh and wet forest that slow vehicles."),
             ("highland", "Rugged uplands, more hills and rock."),
@@ -100,7 +99,7 @@ namespace SE.Runtime.UI
             };
         }
 
-        /// <summary>"Lanes · Arid · more water" for a lobby summary line; empty when everything is standard.</summary>
+        /// <summary>"Lanes · Boreal tundra · more water" for a lobby summary line; empty when everything is standard.</summary>
         static string GenerationSummary(JObject gen)
         {
             if (gen == null || gen.Count == 0) return "";

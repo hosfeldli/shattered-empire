@@ -67,7 +67,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref") return false;
+            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -110,7 +110,7 @@ namespace SE.Runtime.App
             bool mireRun = battleKey == "fbmire";
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
-            string RunOf(string group) => group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "reward" ? "fbreward" : group == "ref" ? "fbref" : "fbshots";
+            string RunOf(string group) => group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "reward" ? "fbreward" : group == "ref" ? "fbref" : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" ? "fbveh" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -265,6 +265,8 @@ namespace SE.Runtime.App
                 yield return View("strategic", land, 110f, 0f, -1f, 4f);
                 yield return View("coast_close", coast + new Vector3(seaward.x, 0, seaward.y) * .6f, 2.4f, alongYaw + 35f, 26f);
                 yield return View("coast_units", coast, 1.8f, seaYaw - 30f, 30f);
+                // grain check (2026-12-22): the same view two frames later; a difference of the pair shows per-frame noise
+                yield return Shot(tag + "_coast_units_next");
                 yield return View("coast_low", coast + new Vector3(seaward.x, 0, seaward.y) * .8f, 3.2f, alongYaw - 20f, 14f);
                 yield return View("coast_tactical", coast, 7f, alongYaw + 60f);
                 yield return View("coast_operational", coast, 18f, seaYaw);
@@ -296,6 +298,20 @@ namespace SE.Runtime.App
                 else Debug.Log("FB-SHOTS ref: no mountain");
                 int lt = Nearest(t => wm.IsLake(t), land, 80f);
                 if (lt >= 0) yield return View("lake_tactical", TileAt(lt), 8f, 40f, 40f);
+                // lighting pass (2026-12-22): the biome's dawn, dusk and night presets (Atmosphere time of day), the
+                // countryside at tactical zoom and the units on the coast; then back to the day for the perf lines
+                {
+                    int keepTod = atmosphere.TimeOfDay;
+                    for (int tod = 0; tod < 4; tod++)
+                    {
+                        if (tod == 1) continue;
+                        atmosphere.TimeOfDay = tod; atmosphere.GameplayMood();
+                        string tn = SE.Runtime.Effects.Atmosphere.TimeOfDayNames[tod];
+                        yield return View("tactical_" + tn, land, 5f, seaYaw + 25f, -1f, 4f);
+                        yield return View("coast_units_" + tn, coast, 1.8f, seaYaw - 30f, 30f);
+                    }
+                    atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
+                }
                 // the frame time at three zooms over the coast, and a full rebuild of every terrain chunk (the Burst jobs)
                 foreach (var (zoomName, d) in new[] { ("tactical", 6f), ("operational", 22f), ("strategic", 110f) })
                 {
@@ -310,6 +326,49 @@ namespace SE.Runtime.App
                     while (terrain.DirtyCount > 0) yield return null;
                     Debug.Log($"FB-SHOTS perf ref {tag} terrain rebuild: {(Time.realtimeSinceStartup - t0) * 1000f:0} ms for {terrain.ChunksFinished} chunks finished in total");
                 }
+                rts.PitchOverride = -1f;
+            }
+
+            // fb/cleanup (2026-12-22): the 'fbridge' staging (server stageRidge; tools/fb-shots.mjs --scenario=ridge). First your
+            // base close and wide (base_close, base_wide: no decorative buildings around it now). Then the ridge side-on and low,
+            // while a Warthog, a helicopter and a bomber patrol across it (ridge_NN, every .6 s while one is within 5 of it).
+            // With -perf-off airterrain the aircraft keep the old fixed height over the ground (the before shots). FB-ALT
+            // lines log each aircraft's drawn height over the ground under it.
+            if (Want("basewide"))
+            {
+                var home = P(fbStage?["home"]);
+                Cam(home, 6.5f, 35f, 38f); yield return Settle(3f); Cam(home, 6.5f, 35f, 38f); yield return Shot("base_close");
+                Cam(home, 12f, 35f); yield return Settle(1.5f); yield return Shot("base_wide");
+                rts.PitchOverride = -1f;
+            }
+            if (Want("ridge"))
+            {
+                var ridge = P(fbStage?["ridge"]);
+                var rdir = fbStage?["dir"] is JObject rd ? new Vector2((float)rd["x"], (float)rd["z"]) : new Vector2(1f, 0f);
+                int[] flyers = Ids("ridgeAir");
+                // side-on: the view looks across the flight line (square to it), from low
+                float side = YawAlong(-rdir.y, rdir.x);
+                int k = 0;
+                float giveUp = Time.realtimeSinceStartup + 90f;
+                while (k < 18 && Time.realtimeSinceStartup < giveUp)
+                {
+                    bool close = false;
+                    var sb = new System.Text.StringBuilder("FB-ALT ridge_" + k.ToString("00"));
+                    foreach (var id in flyers)
+                        if (units.TryGetDrawnPoint(session.Units, id, out var xz, out float a))
+                        {
+                            float dx = g.DxWrap(ridge.x, xz.x), dz = xz.y - ridge.z;
+                            if (dx * dx + dz * dz < 25f && a > .3f) close = true;
+                            sb.Append($" {units.KindName(session.Units, id)}@{dx:0.0},{dz:0.0} drawn {a:0.00} server {(session.Units.TryGet(id, out var su) ? su.Motion.Altitude : 0f):0.00} ground {session.World.GroundHeight(xz.x, xz.y):0.00}");
+                        }
+                    if (!close) { yield return Wait(.4f); continue; }
+                    Cam(ridge, 11f, side, 14f);
+                    yield return Wait(.6f);
+                    Cam(ridge, 11f, side, 14f);
+                    Debug.Log(sb.ToString());
+                    yield return Shot("ridge_" + (k++).ToString("00"));
+                }
+                if (k == 0) Debug.Log("FB-SHOTS ridge: no aircraft came near the ridge");
                 rts.PitchOverride = -1f;
             }
 
@@ -1095,6 +1154,15 @@ namespace SE.Runtime.App
                     var at = BurningNear(fire.Value + new Vector3(k * 1.2f, 0, 0)) ?? fire.Value;
                     Cam(at, 1.8f, 20f + k * 90f, 30f); yield return Settle(2f); yield return Shot("wildfire_close_" + k);
                 }
+                // lighting pass (2026-12-22): the same fire at night, where its light carries the scene (new shots)
+                {
+                    int keepTod = atmosphere.TimeOfDay;
+                    atmosphere.TimeOfDay = 3; atmosphere.GameplayMood();
+                    var at = BurningNear(fire.Value) ?? fire.Value;
+                    Cam(at, 4.5f, -20f); yield return Settle(4f); yield return Shot("wildfire_battle_night");
+                    Cam(at, 1.8f, 20f, 30f); yield return Settle(2f); yield return Shot("wildfire_close_night");
+                    atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
+                }
                 rts.PitchOverride = -1f;
             }
 
@@ -1139,6 +1207,53 @@ namespace SE.Runtime.App
                     Cam(TileAt(t), 1.9f, 40f, 32f); yield return Settle(1f); yield return Shot("burnt_cold");
                 }
                 else Debug.Log("FB-SHOTS no burnt ground in time");
+                rts.PitchOverride = -1f;
+            }
+
+            // vehicles lane (2026-12-22): the 'fbveh' row (devFeedbackScenario.js stageVehicles): each vehicle close from a front
+            // three-quarter, the side and a rear three-quarter (veh_<type>_front / _side / _rear), the row at tactical, battle,
+            // operational and strategic zoom (veh_row_*), the scale end of the row (veh_scale), and each aircraft followed (veh_air_<type>_N)
+            if (Want("veh"))
+            {
+                int[] vehIds = Ids("veh"), airIds = Ids("air"), scaleIds = Ids("scale");
+                var vehTypes = fbStage?["vehTypes"] as JArray; var airTypes = fbStage?["airTypes"] as JArray;
+                float face = fbStage?["yaw"] != null ? (float)fbStage["yaw"] : 0f;
+                // the row faces map heading `face` (atan2(dx, dz)); the view from its front looks back along it
+                float front = YawAlong(-Mathf.Sin(face), -Mathf.Cos(face));
+                yield return Settle(3f);
+                for (int i = 0; i < vehIds.Length; i++)
+                {
+                    var p = UnitAt(vehIds[i]);
+                    if (!p.HasValue) continue;
+                    string type = vehTypes != null && i < vehTypes.Count ? (string)vehTypes[i] : "v" + i;
+                    float near = type == "scout_buggy" || type == "technical" || type == "field_gun" ? .8f : 1.05f;
+                    for (int v = 0; v < 3; v++)
+                    {
+                        string tag = v == 0 ? "front" : v == 1 ? "side" : "rear";
+                        float yaw = v == 0 ? front - 40f : v == 1 ? front - 90f : front + 140f, pitch = v == 0 ? 20f : v == 1 ? 9f : 26f, d = v == 1 ? near * 1.1f : near;
+                        AimAt(p.Value, .07f, d, yaw, pitch);
+                        yield return Wait(.25f);
+                        AimAt(p.Value, .07f, d, yaw, pitch);
+                        yield return Shot("veh_" + type + "_" + tag);
+                    }
+                }
+                var mid = P(fbStage?["field"]);
+                float[] rowD = { 4.5f, 8f, 18f, 34f }, rowPitch = { 24f, 38f, 50f, 58f };
+                string[] rowTag = { "tactical", "battle", "operational", "strategic" };
+                for (int r = 0; r < rowD.Length; r++) { AimAt(mid, .05f, rowD[r], front - 25f, rowPitch[r]); yield return Settle(1f); yield return Shot("veh_row_" + rowTag[r]); }
+                if (scaleIds.Length > 0 && vehIds.Length > 0)
+                {
+                    var a = UnitAt(scaleIds[0]); var b = UnitAt(vehIds[vehIds.Length - 1]); var t = UnitAt(vehIds[0]);
+                    if (a.HasValue && b.HasValue) { AimAt((a.Value + b.Value) * .5f, .05f, 2.2f, front - 30f, 18f); yield return Settle(.5f); yield return Shot("veh_scale"); }
+                    if (t.HasValue && vehIds.Length > 1 && UnitAt(vehIds[1]).HasValue) { AimAt((t.Value + UnitAt(vehIds[1]).Value) * .5f, .05f, 2.4f, front - 50f, 22f); yield return Settle(.5f); yield return Shot("veh_tanks_pair"); }
+                }
+                rts.PitchOverride = -1f;
+                for (int i = 0; i < airIds.Length; i++)
+                {
+                    string type = airTypes != null && i < airTypes.Count ? (string)airTypes[i] : "a" + i;
+                    float d = type == "recon_drone" || type == "oneway_drone" ? 1.4f : type == "helicopter" ? 2.2f : 3.6f;
+                    yield return FollowAir("veh_air_" + type, new[] { airIds[i] }, 2, d, d * 1.4f, 30f, 44f);
+                }
                 rts.PitchOverride = -1f;
             }
 

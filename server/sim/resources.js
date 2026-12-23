@@ -19,7 +19,7 @@ export const RESOURCE_INFO = {
 
 // where each placement rule lets a building go, in words
 export const PLACE_INFO = {
-  farm: 'grassland, plains, hills, forest, tundra, marsh, ash, or desert on a river',
+  farm: 'grassland, plains, hills, forest, tundra, marsh or ash',
   forest: 'forest hexes',
   quarry: 'hills, mountains or a stone deposit',
   mine: 'an iron or coal deposit',

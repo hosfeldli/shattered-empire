@@ -55,22 +55,24 @@ def one(f, name=None):
 # parts: (export name, asset thunk, scale (x, y fwd, z), origin (drawn), elevation about x for the bake/LOD pose)
 # gear: running gear for the merged LODs: ('tracked',) or ('wheeled', track, axle ys, z, wheel scale)
 # markings: team-mask shapes in drawn space (se_atlas._shape_mask); only camouflaged surfaces take them
-MK_HOWITZER = [('box', (0, -.15, .585), (.12, .10, .04), 0),        # cabin roof panel
-               ('box', (0, -.12, .45), (.30, .20, .03), 0)]         # cabin flank band
-MK_HIMARS = [('box', (0, .40, .52), (.14, .10, .03), 0),          # R30/R39: cab roof panel
-             ('box', (0, .40, .34), (.40, .12, .05), 0)]          # cab door band
-MK_CARRIER = [('box', (0, -.30, .45), (.15, .10, .08), 0),          # roof, behind the weapon station
-              ('box', (.36, -.05, .30), (.03, .12, .05), 0), ('box', (-.36, -.05, .30), (.03, .12, .05), 0)]   # flank doors
-MK_CAR = [('box', (.17, .33, .296), (.05, .045, .04), 0), ('box', (-.17, .33, .296), (.05, .045, .04), 0)]     # hood plates
-MK_CAB = [('box', (0, .38, .47), (.15, .09, .05), 0),               # cab roof
-          ('box', (.334, .36, .33), (.03, .07, .05), 0), ('box', (-.334, .36, .33), (.03, .07, .05), 0)]       # cab doors
+# vehicles lane (2026-12-22): every vehicle's team colour cut to small tactical plates and thin stripes (the old panels and
+# bands painted whole flanks: a toy look)
+MK_HOWITZER = [('box', (0, -.15, .585), (.06, .05, .04), 0),        # cabin roof: air-recognition square
+               ('box', (0, -.12, .45), (.30, .20, .008), 0)]        # cabin flank stripe
+MK_HIMARS = [('box', (0, .40, .52), (.07, .05, .03), 0),          # R30/R39: cab roof square
+             ('box', (0, .40, .34), (.40, .06, .012), 0)]         # cab door stripe
+MK_CARRIER = [('box', (0, -.30, .45), (.05, .036, .08), 0),          # roof, behind the weapon station
+              ('box', (.36, -.05, .30), (.03, .05, .025), 0), ('box', (-.36, -.05, .30), (.03, .05, .025), 0)]   # flank plates
+MK_CAR = [('box', (.17, .33, .296), (.03, .028, .04), 0), ('box', (-.17, .33, .296), (.03, .028, .04), 0)]     # hood plates
+MK_CAB = [('box', (0, .38, .47), (.07, .05, .05), 0),               # cab roof
+          ('box', (.334, .36, .33), (.03, .04, .03), 0), ('box', (-.334, .36, .33), (.03, .04, .03), 0)]       # cab doors
 # aamodel 2026-12-20: the AA gun's team colour as on the IFV: bands on the flank armour modules, the turret cheeks behind
 # the gun bearings and a panel on the turret roof behind the hatches (drawn space; turret ring at (0, -.06, .345))
-MK_AD = [('box', (.25, -.285, .30), (.012, .055, .02), 0), ('box', (-.25, -.285, .30), (.012, .055, .02), 0),
-         ('box', (.25, .035, .30), (.012, .055, .02), 0), ('box', (-.25, .035, .30), (.012, .055, .02), 0),
+MK_AD = [('box', (.25, -.285, .30), (.012, .032, .014), 0), ('box', (-.25, -.285, .30), (.012, .032, .014), 0),
+         ('box', (.25, .035, .30), (.012, .032, .014), 0), ('box', (-.25, .035, .30), (.012, .032, .014), 0),
          ('box', (.15, -.115, .43), (.025, .04, .03), 0), ('box', (-.15, -.115, .43), (.025, .04, .03), 0),
          ('box', (0, -.255, .497), (.07, .03, .012), 0)]
-MK_SCOUT = [('disc', (0, .30, .30), .065, .09)]                     # roundel on the hood
+MK_SCOUT = [('disc', (0, .30, .30), .04, .09)]                     # roundel on the hood
 MK_TECH = [('box', (.155, .03, .19), (.02, .055, .03), 0), ('box', (-.155, .03, .19), (.02, .055, .03), 0),   # 2026-12-19: door panels
            ('disc', (0, .33, .21), .04, .02)]                                                               # and a hood roundel
 # the technical's paint: a faded civilian white, sand and mud repaint instead of the military camouflage
@@ -94,23 +96,24 @@ def table(ns):
     T['Ifv'] = dict(
         parts=[('Ifv', lambda: one(build_support.ifv_hull), PROP, (0, 0, 0), 0),
                ('IfvTurret', lambda: one(build_support.ifv_turret), (.86, 1, 1), (0, .02, 0), 0)],
-        gear=('tracked',), ground=.0,
-        markings=[('box', (0, -.43, .445), (.15, .075, .03), 0),                   # troop roof: rear panel across both hatches
-                  ('box', (.335, -.10, .33), (.03, .45, .028), 0), ('box', (-.335, -.10, .33), (.03, .45, .028), 0),   # skirt bands
-                  ('box', (.17, .40, .385), (.05, .06, .03), 0), ('box', (-.17, .40, .385), (.05, .06, .03), 0)],      # front deck plates
+        gear=('tracked', 6), ground=.0,
+        # vehicles lane (2026-12-22): small tactical plates and a thin skirt stripe instead of full-length white bands
+        markings=[('box', (0, -.43, .445), (.06, .045, .03), 0),                   # troop roof: air-recognition square
+                  ('box', (.335, .12, .325), (.03, .10, .008), 0), ('box', (-.335, .12, .325), (.03, .10, .008), 0),   # skirt stripes
+                  ('box', (.17, .40, .385), (.03, .035, .03), 0), ('box', (-.17, .40, .385), (.03, .035, .03), 0)],    # front deck plates
         cull=lambda c, n: n.z < -.9 and c.z < .095, seed=1.7)
     T['Autonomous'] = dict(
         parts=[('Autonomous', lambda: one(build_tanks.auto_hull), PROP, (0, 0, 0), 0),
                ('RemoteTurret', lambda: one(build_tanks.auto_turret), (.8, 1, 1), (0, 0, 0), 0),
                ('AutoBarrel', lambda: one(build_tanks.auto_barrel), (1, 1, 1), (0, .17, .362), 0)],
-        gear=('tracked',), ground=.0,
+        gear=('tracked', 6), ground=.0,
         markings=[],   # its team colour is the emissive light strips (AutoTrim / RemoteTrim, still drawn)
         cull=lambda c, n: n.z < -.9 and c.z < .095, seed=3.1)
     T['Howitzer'] = dict(
         parts=[('Howitzer', build_tank_atlas.spg_hull, PROP, (0, 0, 0), 0, True),   # 2026-12-12: remodelled in drawn space
                ('HowitzerTurret', build_tank_atlas.spg_turret, (.8, 1, 1), (0, 0, 0), 0, True),
                ('HowitzerBarrel', build_tank_atlas.spg_barrel, (1, 1, 1), (0, .17, .455), .25)],
-        gear=('tracked',), ground=.0, markings=MK_HOWITZER, cull=lambda c, n: n.z < -.9 and c.z < .095, seed=5.3)
+        gear=('tracked', 7), ground=.0, markings=MK_HOWITZER, cull=lambda c, n: n.z < -.9 and c.z < .095, seed=5.3)
     T['Carrier'] = dict(
         parts=[('Carrier', lambda: mil(ns, 'carrier', 'Carrier'), (1, 1, 1), (0, 0, 0), 0)],
         gear=('wheeled', .30, [-.38 + (.36 + .38) * i / 3 for i in range(4)], .104, 1.), ground=.0, markings=MK_CARRIER,
@@ -211,14 +214,16 @@ def build(name, ns=None):
     extras, lod_only = [], []
     gear = spec.get('gear')
     if gear and gear[0] == 'tracked':
+        # vehicles lane (2026-12-22): seven or six road wheels (build_tank_atlas.wheel_layout, UnitRenderer RoadWheelR7 / R6)
+        wz, wy, wsc = build_tank_atlas.wheel_layout(gear[1] if len(gear) > 1 else 7)
         w = se_atlas.to_object(build_tank_atlas.road_wheel(), name + 'Wheel', coll)
-        w.location = (-build_tank_atlas.WHEEL_X, build_tank_atlas.WHEEL_Z[2], build_tank_atlas.WHEEL_Y)
+        w.scale = (wsc, wsc, wsc); w.location = (-build_tank_atlas.WHEEL_X, wz[2], wy)
         t = se_atlas.to_object(build_tank_atlas.track_loop(), name + 'Track', coll)
         extras += [w, t]
         for s in (-1, 1):
-            for z in build_tank_atlas.WHEEL_Z:
+            for z in wz:
                 d = bpy.data.objects.new(name + 'Wheel_dup', w.data); coll.objects.link(d)
-                d.location = (s * build_tank_atlas.WHEEL_X, z, build_tank_atlas.WHEEL_Y); lod_only.append(d)
+                d.scale = (wsc, wsc, wsc); d.location = (s * build_tank_atlas.WHEEL_X, z, wy); lod_only.append(d)
     elif gear and gear[0] == 'wheeled':
         _, track, ys, zc, ws = gear
         wa = mil(ns, 'truck_wheel', 'LodWheel')
@@ -248,12 +253,22 @@ def run(name, models_dir, atlas_dir, bake=True, export=True, ns=None):
             v, t = se_atlas.export(ob, os.path.join(models_dir, ob.name + '.bytes'), name, tuple(scale), tuple(origin), rot)
             out.append((ob.name, v, t)); print('[se] %-16s %6d verts %6d tris' % (ob.name, v, t))
         hull_scale = tuple(parts[0]['sa_scale'])
+        # vehicles lane (2026-12-22): the LOD wheels share one decimated mesh (se_atlas.lod_mesh): the detailed paired
+        # road wheels as many closed islands held the collapse decimation far over budget
+        if spec.get('gear') and spec['gear'][0] == 'tracked' and lod_only:
+            lw = se_atlas.lod_mesh(extras[0], 150)
+            for d in lod_only: d.data = lw
+            extras[0].hide_render = True
+            lod_w = bpy.data.objects.new(name + 'Wheel_lod', lw); bpy.context.scene.collection.objects.link(lod_w)
+            lod_w.matrix_world = extras[0].matrix_world.copy()
+            extras = [lod_w] + extras[1:]
         allp = parts + extras + lod_only
         allp = [o for o in allp if not o.name.endswith('Track')] + [o for o in allp if o.name.endswith('Track')]
         budget = spec.get('lod') or ((1800, 480) if spec.get('gear') and spec['gear'][0] == 'tracked' else (1300, 340))
         l1 = se_atlas.lod(allp, 1, name + '_lod1', min_long=.035, target=budget[0])
         v, t = se_atlas.export(l1, os.path.join(models_dir, name + '_lod1.bytes'), name, hull_scale); out.append((name + '_lod1', v, t))
-        l2 = se_atlas.lod(allp, 1, name + '_lod2', min_long=.08, target=budget[1])
+        l2 = se_atlas.lod(allp, 1, name + '_lod2', min_long=.08, target=budget[1],
+                          drop=(lambda o: 'Wheel' in o.name) if spec.get('gear') and spec['gear'][0] == 'tracked' else None)
         v, t = se_atlas.export(l2, os.path.join(models_dir, name + '_lod2.bytes'), name, hull_scale); out.append((name + '_lod2', v, t))
         print('[se] %s lods %s' % (name, out[-2:]))
         l1.hide_set(True); l2.hide_set(True)

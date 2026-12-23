@@ -14,7 +14,7 @@ namespace SE.Runtime.App
             int id = origin ? e.Shooter : e.Target;
             if (!exact) return UnitOrTile(id, origin ? e.From : e.To, lift);
             float x = origin ? e.Origin.X : e.Destination.X, z = origin ? e.Origin.Z : e.Destination.Z;
-            float altitude = session.Units.TryGet(id, out var u) && u.Motion.Present ? SE.Runtime.Military.UnitRenderer.DrawAlt(u.Motion.Altitude) : 0;   // airhimars: an aircraft's drawn (zoom-compressed) height
+            float altitude = session.Units.TryGet(id, out var u) && u.Motion.Present ? AirAlt(id, u.Motion.Altitude) : 0;   // airhimars: an aircraft's drawn (zoom-compressed) height; fb/cleanup: with its terrain lift
             return new float3(x, session.World.GroundHeight(x, z) + lift + altitude, z);
         }
 
@@ -46,8 +46,10 @@ namespace SE.Runtime.App
                 return units != null && units.TryAirDefenseMuzzle(session.Units, id, out var adTip, out _)
                     ? new float3(source.x + adTip.x, session.World.GroundHeight(source.x, source.z) + adTip.y, source.z + adTip.z)
                     : source + dir * .10f + new float3(0, .11f, 0);
-            if (type == "tank") return source + dir * .285f + new float3(0, .05f, 0);
-            if (type == "autonomous_tank") return source + dir * .355f + new float3(0, .045f, 0);
+            // vehicles lane (2026-12-22): the tank gun is .95 long (build_tank_atlas GUN_LENGTH), both tanks drawn x1.1:
+            // (.17 + .95) x .235 x 1.1; the autonomous tank (.17 + .92) x .235 x 1.1 x 1.12
+            if (type == "tank") return source + dir * .29f + new float3(0, .045f, 0);
+            if (type == "autonomous_tank") return source + dir * .315f + new float3(0, .04f, 0);
             float length = infantry ? .035f : type.Contains("tank") || type == "sp_artillery" ? .30f : type == "exo_infantry" ? .2f : .12f;
             return source + dir * length + new float3(0, infantry ? .035f : .04f, 0);
         }

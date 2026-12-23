@@ -28,10 +28,12 @@ SURF = {'PLAIN': 0, 'CONCRETE': 1, 'BRICK': 2, 'SHEET': 3, 'ROOFTILE': 4, 'ASPHA
 # Paint scheme (stylised realism): a three-tone disruptive camouflage, sRGB-valued like vertex colour, slightly
 # lighter and warmer than real paint so it survives the desaturating grade. Every faction shares it; the team colour
 # lives in the markings (team mask), never in the paint.
-CAMO = [(.36, .38, .25), (.33, .27, .18), (.15, .15, .13)]   # olive green, earth brown, black
+# vehicles lane (2026-12-22, user: vehicles 'too cartoonish'): lower-saturation, closer-valued tones like real NATO-style
+# paint seen through dust (the old olive was a toy green and the black patches read as cartoon blots)
+CAMO = [(.335, .335, .262), (.315, .285, .225), (.205, .205, .185)]   # olive drab, earth brown, dark drab
 CAMO_AIR = [(.56, .59, .61), (.44, .47, .50), (.36, .38, .41)]   # aircraft: two greys (third tone a darker grey)
 CAMO_HELI = [(.30, .33, .25), (.24, .26, .21), (.16, .17, .15)]  # helicopters: dark green tones
-DUST = (.52, .46, .36)
+DUST = (.47, .42, .34)   # vehicles lane 2026-12-22: a little darker (the lower hull and wheels read as pale toy plastic)
 STEEL = (.50, .50, .48)
 
 # Authoring materials. col: base colour, or 'camo'. surf: SurfaceKind. wear: edge wear to bare metal (0..1).
@@ -45,7 +47,7 @@ SPEC = {
     # Fresnel sky reflection; the pale blue read as a solid block on canopies and windscreens)
     'rubber':  dict(col=(.19, .185, .17), surf='RUBBER', wear=0, grime=1.2, ao=.6),
     'glass':   dict(col=(.07, .095, .11), surf='GLASS', wear=0, grime=0, ao=.3),
-    'optic':   dict(col=(.20, .55, .66), surf='GLASS', wear=0, grime=0, ao=.3),
+    'optic':   dict(col=(.075, .095, .10), surf='GLASS', wear=0, grime=0, ao=.3),   # vehicles lane: dark coated glass (was a toy cyan)
     'lamp':    dict(col=(.95, .90, .72), surf='GLASS', wear=0, grime=0, ao=.3),
     'tail':    dict(col=(.80, .22, .14), surf='GLASS', wear=0, grime=0, ao=.3),
     'canvas':  dict(col=(.46, .43, .32), surf='FABRIC', wear=0, grime=.8, ao=.9),
@@ -57,7 +59,7 @@ SPEC = {
     'cable':   dict(col=(.22, .21, .19), surf='ARMOR', wear=0, grime=.6, ao=.6),
     'team':    dict(col=(.90, .90, .88), surf='ARMOR', wear=1.0, grime=.8, ao=.85, team=1),
     'trim':    dict(col=(.90, .90, .88), surf='ARMOR', wear=1.0, grime=.8, ao=.85, team=1),
-    'glow':    dict(col=(.55, .95, 1.0), surf='SKIN', wear=0, grime=0, ao=0),
+    'glow':    dict(col=(.30, .50, .52), surf='SKIN', wear=0, grime=0, ao=0),   # vehicles lane: coated-lens teal (was toy cyan)
     'sheet':   dict(col='camo', surf='ARMOR', wear=.8, grime=1.0, ao=.85),   # soft-skin vehicles: painted sheet metal
     'polymer': dict(col=(.26, .27, .25), surf='ARMOR', wear=0, grime=.5, ao=.7),
     # crews riding on vehicles (scout): field uniform, skin, kit
@@ -330,7 +332,7 @@ def _bake_material(src, mode, markings, ground=0.0, camo_scale=1.9, seed=0.0, ca
         cav = _math(nt, 'SUBTRACT', 1.0, ao.outputs['AO'])
         up = _smooth(nt, sepn.outputs['Z'], .55, .95)
         dustn = _smooth(nt, _noise(nt, pos, 6., 4, .6), .42, .7)
-        g = _math(nt, 'MAXIMUM', _math(nt, 'MULTIPLY', low, .75), _math(nt, 'MULTIPLY', _math(nt, 'MULTIPLY', up, dustn), .32), clamp=True)
+        g = _math(nt, 'MAXIMUM', _math(nt, 'MULTIPLY', low, .58), _math(nt, 'MULTIPLY', _math(nt, 'MULTIPLY', up, dustn), .32), clamp=True)
         g = _math(nt, 'MAXIMUM', g, _math(nt, 'MULTIPLY', cav, .5), clamp=True)
         c = _mix(nt, _math(nt, 'MULTIPLY', g, s['grime']), c, DUST)
         # streaks: vertical rain/oil streaks on side faces
@@ -652,7 +654,61 @@ def lod(objs, ratio, name, coll=None, drop=None, min_long=0.0, target=0):
     if ratio < 1:
         dec = out.modifiers.new('dec', 'DECIMATE'); dec.ratio = ratio; dec.use_collapse_triangulate = True
         apply_mods(out)
+    # vehicles lane (2026-12-22): one collapse pass undershoots on hulls of many small closed parts (the detailed running
+    # gear); a couple more passes toward the target, then the smallest islands go until it fits
+    for _ in range(3):
+        if not target or tris(out) <= target * 1.08: break
+        dec = out.modifiers.new('dec', 'DECIMATE'); dec.ratio = max(.3, target / tris(out)); dec.use_collapse_triangulate = True
+        apply_mods(out)
+    if target and tris(out) > target * 1.08:
+        bm = bmesh.new(); bm.from_mesh(out.data)
+        seen, isles = set(), []
+        for f in bm.faces:
+            if f in seen: continue
+            seen.add(f); stack, isl = [f], []
+            while stack:
+                g = stack.pop(); isl.append(g)
+                for e in g.edges:
+                    for h in e.link_faces:
+                        if h not in seen: seen.add(h); stack.append(h)
+            isles.append((sum(g.calc_area() for g in isl), isl))
+        isles.sort(key=lambda t: t[0])
+        total, kill = sum(len(f.verts) - 2 for f in bm.faces), []
+        for area, isl in isles:
+            if total <= target: break
+            kill.extend(isl); total -= sum(len(f.verts) - 2 for f in isl)
+        if kill: bmesh.ops.delete(bm, geom=kill, context='FACES')
+        bm.to_mesh(out.data); bm.free()
     return out
+
+
+def lod_mesh(ob, target, min_long=.012):
+    """vehicles lane (2026-12-22): a decimated copy of ob's mesh (its own space, atlas UVs kept) for the merged LODs'
+    repeated parts (road wheels): the detailed paired wheel is ~840 triangles, and fourteen of them as many closed
+    islands left the collapse decimation of a whole vehicle far over its budget. Bolts and other specks are dropped."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
+    tmp = bpy.data.objects.new(ob.name + '_lodmesh', me); bpy.context.scene.collection.objects.link(tmp)
+    bm = bmesh.new(); bm.from_mesh(me)
+    seen, kill = set(), []
+    for f in bm.faces:
+        if f in seen: continue
+        seen.add(f); stack, isl = [f], []
+        while stack:
+            g = stack.pop(); isl.append(g)
+            for e in g.edges:
+                for h in e.link_faces:
+                    if h not in seen: seen.add(h); stack.append(h)
+        vs = {v for g in isl for v in g.verts}
+        if max(max(v.co[k] for v in vs) - min(v.co[k] for v in vs) for k in range(3)) < min_long: kill.extend(isl)
+    if kill: bmesh.ops.delete(bm, geom=kill, context='FACES')
+    bm.to_mesh(me); bm.free()
+    if tris(tmp) > target:
+        dec = tmp.modifiers.new('dec', 'DECIMATE'); dec.ratio = target / tris(tmp); dec.use_collapse_triangulate = True
+        apply_mods(tmp)
+    me = tmp.data
+    bpy.data.objects.remove(tmp)
+    return me
 
 
 def tris(ob):

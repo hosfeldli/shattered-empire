@@ -204,6 +204,8 @@ Shader "SE/WaterSurface"
                 // a little light scattered back up in the shallows and on the swell's crests
                 half3 scatter = shallowC * illumination * (1.0h - depthK) * .35h + body * illumination * saturate(wa.a - .55h) * .5h;
                 half3 color = body * illumination + scatter;
+                // light from effects (SECommon SE_FxLights): a fire or a blast on the bank lights the water beside it
+                if (_SE_FxLightCount > 0) color += body * SE_FxLights(i.positionWS, n) * .6h;
 
                 // foam: a band at the waterline, wavelets lapping in over the shelf, broken by the scrolling foam field
                 half foamField = wa.b * .55h + wb.b * .45h;

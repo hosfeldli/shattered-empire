@@ -64,6 +64,12 @@ namespace SE.Runtime
         public static bool OffTreeShadows;
         /// <summary>2026-12-20 (mirepile): the Mire does not pile against trees, walls and buildings (no MireObstacles field).</summary>
         public static bool OffMirePile;
+        /// <summary>2026-12-22 (lighting): no contact-shadow blobs under units (UnitRenderer.ContactShadows.cs).</summary>
+        public static bool OffContact;
+        /// <summary>2026-12-22 (lighting): no effect lights on surfaces (EffectsRenderer.Lights.cs) / no fire ground glow (Wildfire).</summary>
+        public static bool OffFxLights, OffFireGlow;
+        /// <summary>2026-12-22 (grain): no SSAO at all / the old SSAO noise (blue noise, medium blur) / the old sharp close ground photo mips.</summary>
+        public static bool OffSsao, OffAoFix, OffDetailSoft;
         /// <summary>2026-12-22 (blightatmo): no Blight weather (the darker, greener sky, the night waves' dark, the shade over a dense mass); the old pressure dim stays.</summary>
         public static bool OffBlightSky;
         /// <summary>2026-12-22 (blightatmo): no spore haze drifting over the slick (EffectsRenderer.BlightAtmo particles).</summary>
@@ -74,6 +80,8 @@ namespace SE.Runtime
         public static bool OffNightLights;
         /// <summary>2026-12-22 (blightatmo): no extra Blight sound layers (heavy-fire gunfire and screams, wet bursts in the mass, the arrival drone, horn and rumble).</summary>
         public static bool OffBlightAudio;
+        /// <summary>fb/cleanup 2026-12-22: aircraft sit at a fixed height over the ground under them (no slow terrain reference, UnitRenderer.Flight.cs).</summary>
+        public static bool OffAirTerrain;
 
         public static void ParseOff(string list)
         {
@@ -90,18 +98,25 @@ namespace SE.Runtime
                 if (k == "wildfire") OffWildfire = true;
                 if (k == "treeshadows") OffTreeShadows = true;
                 if (k == "mirepile") OffMirePile = true;
+                if (k == "contact") OffContact = true;
+                if (k == "fxlights") OffFxLights = true;
+                if (k == "fireglow") OffFireGlow = true;
+                if (k == "ssao") OffSsao = true;
+                if (k == "aofix") OffAoFix = true;
+                if (k == "detailsoft") OffDetailSoft = true;
                 if (k == "blightsky") OffBlightSky = true;
                 if (k == "sporehaze") OffSporeHaze = true;
                 if (k == "corruption") OffCorruption = true;
                 if (k == "nightlights") OffNightLights = true;
                 if (k == "blightaudio") OffBlightAudio = true;
+                if (k == "airterrain") OffAirTerrain = true;
             }
         }
 
         public static string DescribeOff() =>
             (OffClouds ? "clouds," : "") + (OffShrubs ? "shrubs," : "") + (OffRocks ? "rocks," : "") + (OffDensity ? "density," : "") +
-            (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "") + (OffMirePile ? "mirepile," : "") +
-            (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "");
+            (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "") + (OffMirePile ? "mirepile," : "") + (OffContact ? "contact," : "") + (OffFxLights ? "fxlights," : "") + (OffFireGlow ? "fireglow," : "") + (OffSsao ? "ssao," : "") + (OffAoFix ? "aofix," : "") + (OffDetailSoft ? "detailsoft," : "") +
+            (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "") + (OffAirTerrain ? "airterrain," : "");
 
         public static void Parse(string list)
         {
