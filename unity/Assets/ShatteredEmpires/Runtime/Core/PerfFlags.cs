@@ -100,6 +100,8 @@ namespace SE.Runtime
         public static bool OffTurretUi;
         /// <summary>fb/readable 2026-12-23: no unit icons or ground team rings (the old strategic badges and enemy glyphs), the old small counter tags (before shots).</summary>
         public static bool OffReadable;
+        /// <summary>fb/icons 2026-12-23: the unit icons as 0.13.0 shipped them (per-frame grid clusters, no tracking or glide, appearing from 17) for before shots.</summary>
+        public static bool OffIconSmooth;
         /// <summary>2026-12-22 (explosions): the old procedural blasts (no simulated fireball and smoke sprites, dirt plumes, calibre table or blast light budget; EffectsRenderer.Explosions).</summary>
         public static bool OffExplosionFx;
         /// <summary>Body cam 2026-12-23: no eye button or hotkey (the unit's point of view cannot be opened).</summary>
@@ -143,6 +145,7 @@ namespace SE.Runtime
                 if (k == "mirealign") OffMireAlign = true;
                 if (k == "turretui") OffTurretUi = true;
                 if (k == "readable") OffReadable = true;
+                if (k == "iconsmooth") OffIconSmooth = true;
                 if (k == "explosions") OffExplosionFx = true;
                 if (k == "bodycam") OffBodycam = true;
                 if (k == "bodycamfx") OffBodycamFx = true;
@@ -152,7 +155,7 @@ namespace SE.Runtime
         public static string DescribeOff() =>
             (OffClouds ? "clouds," : "") + (OffShrubs ? "shrubs," : "") + (OffRocks ? "rocks," : "") + (OffDensity ? "density," : "") +
             (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "") + (OffMirePile ? "mirepile," : "") + (OffContact ? "contact," : "") + (OffFxLights ? "fxlights," : "") + (OffFireGlow ? "fireglow," : "") + (OffSsao ? "ssao," : "") + (OffAoFix ? "aofix," : "") + (OffDetailSoft ? "detailsoft," : "") + (OffTightCascade ? "tightcascade," : "") + (OffRoadFix ? "roadfix," : "") +
-            (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "") + (OffAirTerrain ? "airterrain," : "") + (OffBlightFx ? "blightfx," : "") + (OffMireAlign ? "mirealign," : "") + (OffCounters ? "counters," : "") + (OffMatchReport ? "matchreport," : "") + (OffTurretUi ? "turretui," : "") + (OffReadable ? "readable," : "") + (OffExplosionFx ? "explosions," : "") + (OffBodycam ? "bodycam," : "") + (OffBodycamFx ? "bodycamfx," : "") + (OffMaster ? "master," : "");
+            (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "") + (OffAirTerrain ? "airterrain," : "") + (OffBlightFx ? "blightfx," : "") + (OffMireAlign ? "mirealign," : "") + (OffCounters ? "counters," : "") + (OffMatchReport ? "matchreport," : "") + (OffTurretUi ? "turretui," : "") + (OffReadable ? "readable," : "") + (OffIconSmooth ? "iconsmooth," : "") + (OffExplosionFx ? "explosions," : "") + (OffBodycam ? "bodycam," : "") + (OffBodycamFx ? "bodycamfx," : "") + (OffMaster ? "master," : "");
 
         public static void Parse(string list)
         {

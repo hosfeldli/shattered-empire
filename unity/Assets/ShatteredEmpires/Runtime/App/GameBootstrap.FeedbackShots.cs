@@ -116,7 +116,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" ? "fbveh" : group == "ruins" ? "fbruins" : group == "counters" || group == "report" ? "fbreport" : group == "readable" ? "fbreadable" : group == "art" ? "fbart" : "fbshots";
+            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" ? "fbveh" : group == "ruins" ? "fbruins" : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" ? "fbreadable" : group == "art" ? "fbart" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -750,6 +750,84 @@ namespace SE.Runtime.App
                         Cam(baseMid, d, across + 30f); yield return Wait(1.2f); yield return WindowShot("readable_badge_" + name);
                     }
                 }
+                UnitRenderer.CaptureHideRings = true;
+            }
+
+            // fb/icons (2026-12-23; the user: "The icons in game are glitchy, smooth them out so they don't jolt, and increase the
+            // level where they appear"). The 'fbreadable' fight (tools/fb-shots.mjs --scenario=icons; before: --perf-off=iconsmooth):
+            // icons_zoom_<d> at several zooms; then frame sequences with the camera still, so a jolt shows as a jump between
+            // frames: icons_move_NN (your army driving across), icons_split_NN (half of it peeling off), icons_merge_NN (it
+            // rejoins), icons_zoomout_NN (a slow zoom out across the icons' fade). Each sequence logs FB-SHOTS icons <name>:
+            // the frame-to-frame changes in the icon count (flicker: every merge or split that flips back and forth counts).
+            if (Want("icons"))
+            {
+                UnitRenderer.CaptureHideRings = false;
+                var rf = P(fbStage?["field"]);
+                var rd = fbStage?["dir"] is JObject rdo ? new Vector2((float)rdo["x"], (float)rdo["z"]) : new Vector2(1f, 0f);
+                float across = YawAlong(-rd.y, rd.x);
+                var mine = Ids("mine");
+                Vector3 MineMid()
+                {
+                    Vector3 sum = Vector3.zero; int n = 0;
+                    foreach (int id in mine) { var p = UnitAt(id); if (p.HasValue) { sum += p.Value; n++; } }
+                    return n > 0 ? sum / n : rf;
+                }
+                void Move(int[] ids, Vector3 to)
+                {
+                    var arr = new JArray(); foreach (int id in ids) arr.Add(id);
+                    net?.Command(new JObject { ["c"] = "move", ["units"] = arr, ["point"] = new JObject { ["x"] = session.World.Grid.BaseX(to.x), ["z"] = to.z } }, r => { });
+                }
+                IEnumerator Sequence(string name, int frames, float every, System.Action<int> step = null)
+                {
+                    int flips = 0, last = units.IconCount, maxN = 0, minN = int.MaxValue;
+                    for (int k = 0; k < frames; k++)
+                    {
+                        step?.Invoke(k);
+                        float until = Time.realtimeSinceStartup + every;
+                        while (Time.realtimeSinceStartup < until)
+                        {
+                            yield return null;
+                            int n = units.IconCount; if (n != last) flips++; last = n; maxN = Mathf.Max(maxN, n); minN = Mathf.Min(minN, n);
+                        }
+                        yield return WindowShot("icons_" + name + "_" + k.ToString("00"));
+                    }
+                    Debug.Log($"FB-SHOTS icons {name}: icon count changes {flips} over {frames * every:0.0} s (icons {minN}..{maxN}), off {SE.Runtime.PerfFlags.DescribeOff()}");
+                }
+                var start = MineMid();
+                Cam(start, 40f, across); yield return Settle(3f);
+                foreach (float d in new[] { 14f, 22f, 30f, 38f, 46f, 60f, 100f })
+                {
+                    Cam(start, d, across); yield return Wait(1.2f);
+                    Cam(start, d, across); yield return WindowShot("icons_zoom_" + d.ToString("0"));
+                }
+                // your army drives off across the field (the camera holds still over the start and the goal)
+                var side = new Vector3(-rd.y, 0, rd.x);
+                var goal = start - new Vector3(rd.x, 0, rd.y) * 6f + side * 3f;
+                Cam(Vector3.Lerp(start, goal, .5f), 56f, across);
+                Move(mine, goal);
+                yield return Sequence("move", 16, .25f);
+                yield return Wait(4f);
+                // half of it peels off sideways (a split), then rejoins (a merge)
+                var half = new int[mine.Length / 2]; System.Array.Copy(mine, half, half.Length);
+                var aside = goal + side * 7f;
+                Cam(Vector3.Lerp(goal, aside, .5f), 56f, across);
+                Move(half, aside);
+                yield return Sequence("split", 16, .25f);
+                yield return Wait(3f);
+                Move(half, goal);
+                yield return Sequence("merge", 16, .25f);
+                // a slow zoom out across the fade (24 to 60 over 8 s, the camera still otherwise)
+                var held = MineMid();
+                yield return Sequence("zoomout", 16, .5f, k => Cam(held, Mathf.Lerp(24f, 60f, k / 15f), across));
+                // the cost: the unit renderer's build time (icons included) per zoom
+                foreach (float d in new[] { 22f, 38f, 46f, 70f, 140f })
+                {
+                    Cam(held, d, across); yield return Wait(1f);
+                    float t0 = Time.realtimeSinceStartup; int frames = 0; double build = 0;
+                    while (Time.realtimeSinceStartup - t0 < 3f) { build += units.BuildMs; frames++; yield return null; }
+                    Debug.Log($"FB-SHOTS perf icons zoom {d:0}: fps {frames / Mathf.Max(1e-3f, Time.realtimeSinceStartup - t0):0.0}, unit build {build / Mathf.Max(1, frames):0.000} ms, icons {units.IconCount}, drawn {units.Drawn}, off {SE.Runtime.PerfFlags.DescribeOff()}");
+                }
+                rts.PitchOverride = -1f;
                 UnitRenderer.CaptureHideRings = true;
             }
 
