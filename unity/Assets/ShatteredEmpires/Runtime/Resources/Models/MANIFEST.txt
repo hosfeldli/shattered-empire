@@ -24,8 +24,8 @@ Rotor 396 312
 Rifle 1532 752
 TankTrim 384 180
 TurretTrim 96 48
-AutoTrim 288 144
-RemoteTrim 372 200
+AutoTrim 360 180
+RemoteTrim 120 60
 AutoBarrel 793 714
 Ifv 5798 3340
 IfvTurret 4154 2674
@@ -38,7 +38,7 @@ CivilianCar 2856 1852
 Tank_lod1 2889 1826
 TankTrim_lod1 264 132
 Autonomous_lod1 2647 1674
-AutoTrim_lod1 570 292
+AutoTrim_lod1 216 108
 Howitzer_lod1 2873 1856
 Ifv_lod1 2948 1800
 Carrier_lod1 1652 916
@@ -57,7 +57,7 @@ Helicopter_lod1 981 576
 Tank_lod2 1006 592
 TankTrim_lod2 240 120
 Autonomous_lod2 868 504
-AutoTrim_lod2 72 36
+AutoTrim_lod2 0 0
 Howitzer_lod2 1072 704
 Ifv_lod2 1124 632
 Carrier_lod2 602 320
@@ -79,8 +79,8 @@ TankTrimBase_lod1 168 84
 TankTrimTop_lod1 96 48
 AutonomousBase_lod1 1602 1068
 AutonomousTop_lod1 1093 606
-AutoTrimBase_lod1 288 144
-AutoTrimTop_lod1 258 136
+AutoTrimBase_lod1 144 72
+AutoTrimTop_lod1 24 12
 HowitzerBase_lod1 2638 1620
 HowitzerTop_lod1 924 700
 IfvBase_lod1 2020 1276
@@ -91,8 +91,8 @@ TankTrimBase_lod2 168 84
 TankTrimTop_lod2 72 36
 AutonomousBase_lod2 662 380
 AutonomousTop_lod2 676 356
-AutoTrimBase_lod2 48 24
-AutoTrimTop_lod2 24 12
+AutoTrimBase_lod2 0 0
+AutoTrimTop_lod2 0 0
 HowitzerBase_lod2 588 380
 HowitzerTop_lod2 538 344
 IfvBase_lod2 874 472

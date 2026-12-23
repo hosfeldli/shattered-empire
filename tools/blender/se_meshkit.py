@@ -22,6 +22,8 @@ PLAIN, CONCRETE, BRICK, SHEET, ROOFTILE, ASPHALT, ARMOR, RUBBER, FABRIC, GLASS, 
 PAL = {
     'paint':  ((.88, .90, .84), ARMOR),   # faction-painted armour
     'edge':   ((.72, .74, .68), ARMOR),   # secondary painted plates
+    'paint2': ((.90, .92, .86), ARMOR),   # vehicles lane: the atlas turret tone (se_atlas), painted armour here
+    'skirt':  ((.80, .82, .76), ARMOR),   # vehicles lane: the atlas skirt tone (se_atlas), painted armour here
     'dark':   ((.22, .23, .22), ARMOR),   # unpainted dark fittings
     'steel':  ((.50, .53, .52), ARMOR),   # bare steel, tools
     'rubber': ((.15, .15, .15), RUBBER),

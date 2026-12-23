@@ -219,7 +219,10 @@ def build(name, ns=None):
         w = se_atlas.to_object(build_tank_atlas.road_wheel(), name + 'Wheel', coll)
         w.scale = (wsc, wsc, wsc); w.location = (-build_tank_atlas.WHEEL_X, wz[2], wy)
         t = se_atlas.to_object(build_tank_atlas.track_loop(), name + 'Track', coll)
-        extras += [w, t]
+        # second pass: the merged LODs' cheap round wheel (build_tank_atlas.road_wheel_lod), baked apart from the hull
+        wl = se_atlas.to_object(build_tank_atlas.road_wheel_lod(), name + 'WheelLod', coll)
+        wl.scale = (wsc, wsc, wsc); wl.location = (-.95, 0, wy)
+        extras += [w, t, wl]
         for s in (-1, 1):
             for z in wz:
                 d = bpy.data.objects.new(name + 'Wheel_dup', w.data); coll.objects.link(d)
@@ -240,10 +243,10 @@ def build(name, ns=None):
 def run(name, models_dir, atlas_dir, bake=True, export=True, ns=None):
     spec, parts, extras, lod_only = build(name, ns)
     bpy.ops.mesh.primitive_plane_add(size=6, location=(0, 0, min(0., spec.get('ground', 0)))); ground = bpy.context.active_object; ground.name = 'Ground'
-    weights = {e.name: (.25 if e.name.endswith('Track') else 1.0) for e in extras}
+    weights = {e.name: (.25 if e.name.endswith('Track') else .35 if e.name.endswith('WheelLod') else 1.0) for e in extras}
     se_atlas.pack(parts + extras, margin=.004, weights=weights)
     if bake:
-        se_atlas.bake(parts + extras, name, atlas_dir, size=1024, markings=spec['markings'], ground=spec.get('ground', 0), seed=spec.get('seed', 0), camo=spec.get('camo'), camo_scale=spec.get('camo_scale', 1.9), panels=spec.get('panels', 0.0))
+        se_atlas.bake(parts + extras, name, atlas_dir, size=1024, markings=spec['markings'], ground=spec.get('ground', 0), seed=spec.get('seed', 0), camo=spec.get('camo'), camo_scale=spec.get('camo_scale', se_atlas.CAMO_SCALE_GROUND), panels=spec.get('panels', 0.0))
     ground.hide_set(True); ground.hide_render = True
     out = []
     if export:
@@ -253,15 +256,15 @@ def run(name, models_dir, atlas_dir, bake=True, export=True, ns=None):
             v, t = se_atlas.export(ob, os.path.join(models_dir, ob.name + '.bytes'), name, tuple(scale), tuple(origin), rot)
             out.append((ob.name, v, t)); print('[se] %-16s %6d verts %6d tris' % (ob.name, v, t))
         hull_scale = tuple(parts[0]['sa_scale'])
-        # vehicles lane (2026-12-22): the LOD wheels share one decimated mesh (se_atlas.lod_mesh): the detailed paired
-        # road wheels as many closed islands held the collapse decimation far over budget
+        # vehicles lane (2026-12-22): the LOD wheels are the cheap round WheelLod (the detailed paired road wheels as many
+        # closed islands held the collapse decimation far over budget, and decimated alone they turned to diamonds)
         if spec.get('gear') and spec['gear'][0] == 'tracked' and lod_only:
-            lw = se_atlas.lod_mesh(extras[0], 150)
-            for d in lod_only: d.data = lw
+            wl = next(e for e in extras if e.name.endswith('WheelLod'))
+            wl.location = extras[0].location.copy()
+            for d in lod_only: d.data = wl.data
+            bpy.context.view_layer.update()
             extras[0].hide_render = True
-            lod_w = bpy.data.objects.new(name + 'Wheel_lod', lw); bpy.context.scene.collection.objects.link(lod_w)
-            lod_w.matrix_world = extras[0].matrix_world.copy()
-            extras = [lod_w] + extras[1:]
+            extras = [e for e in extras if e is not extras[0]]
         allp = parts + extras + lod_only
         allp = [o for o in allp if not o.name.endswith('Track')] + [o for o in allp if o.name.endswith('Track')]
         budget = spec.get('lod') or ((1800, 480) if spec.get('gear') and spec['gear'][0] == 'tracked' else (1300, 340))
