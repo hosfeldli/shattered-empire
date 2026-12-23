@@ -248,6 +248,34 @@ half SE_CloudShadow(float3 positionWS)
 // wet ground, puddles, rain ripples and snow cover (SE_SurfaceWeather, SE_WetSheen)
 #include "SEWeatherSurface.hlsl"
 
+// Light from effects (lighting pass, 2026-12-22): explosions, muzzle flashes and fires, chosen on the CPU each frame
+// (EffectsRenderer.Lights.cs: capped by the effects setting, prioritised by size and distance from the view) and
+// summed here, so every SE_Shade surface (ground, trees, units, buildings, decals, the Mire) is lit by every chosen
+// light. URP's forward path gives an instanced batch only its few per-object lights for the whole batch; this does not.
+// A wrapped diffuse so trunks and canopies facing away from a fire still catch some of its colour. One uniform loop,
+// skipped entirely when no light is live.
+float _SE_FxLightCount;
+float4 _SE_FxLightPos[32];     // xyz world position, w = 1 / range^2
+half4 _SE_FxLightColor[32];    // rgb linear colour x intensity
+half3 SE_FxLights(float3 positionWS, half3 normalWS)
+{
+    half3 sum = 0;
+    int n = (int)_SE_FxLightCount;
+    [loop] for (int k = 0; k < n; k++)
+    {
+        float3 d = _SE_FxLightPos[k].xyz - positionWS;
+        float d2 = dot(d, d);
+        float f = d2 * _SE_FxLightPos[k].w;
+        if (f < 1.0)
+        {
+            half fade = (half)saturate(1.0 - f * f);
+            half ndl = saturate((half)dot(normalWS, (half3)(d * rsqrt(max(d2, 1e-6)))) * .7h + .3h);
+            sum += _SE_FxLightColor[k].rgb * (fade * fade / (half)max(d2, .012)) * ndl;
+        }
+    }
+    return sum;
+}
+
 half3 SE_Shade(half3 albedo, float3 positionWS, half3 normalWS, half emission)
 {
     // The caller supplies linear reflectance, including decoded colour textures.
@@ -265,6 +293,7 @@ half3 SE_Shade(half3 albedo, float3 positionWS, half3 normalWS, half emission)
         light += l.color * saturate(dot(normalWS, l.direction)) * l.distanceAttenuation;
     LIGHT_LOOP_END
     #endif
+    if (_SE_FxLightCount > 0) light += SE_FxLights(positionWS, normalWS);
     half3 ambient = SE_Ambient(normalWS);
     half3 color = albedo * (light + ambient) + albedo * emission;
     return color;
@@ -311,6 +340,7 @@ half3 SE_Specular(half3 n, half3 v, Light sun, half smoothness, half shadow)
 
 // A cool sky rim on troops and vehicles so they separate from the ground at operational zoom (strongest there,
 // gone in the low close view where the models carry themselves).
+float _SE_UnitLift;   // lighting pass (2026-12-22): troop and vehicle materials x this (Atmosphere, by time of day; >= 1)
 half3 SE_UnitRim(half3 n, half3 v, float3 positionWS)
 {
     half rim = pow(1.0h - saturate(dot(n, v)), 3.0h);

@@ -501,6 +501,8 @@ namespace SE.Runtime.App
             int biomeLook = SE.Runtime.Landscape.BiomeLook.Parse(ProtocolDecoder.Str(mapStyle?["biome"], "temperate"));
             SE.Runtime.UI.Minimap.BiomeLook = biomeLook;
             atmosphere.Biome = biomeLook;   // R2: the biome's light and air (applied by GameplayMood below)
+            // lighting pass (2026-12-22): the time of day (defs.MAP_STYLE.timeOfDay when a map names one; -tod dawn|day|dusk|night overrides)
+            atmosphere.TimeOfDay = Atmosphere.ParseTimeOfDay(opts.Get("tod", ProtocolDecoder.Str(mapStyle?["timeOfDay"], "day")));
             terrain.SetMapStyle(season == "autumn" ? 1 : season == "winter" ? 2 : season == "spring" ? 3 : 0, ProtocolDecoder.Float(mapStyle?["treeHeight"], 1f), biomeLook);
             city.Seed = session.Welcome.Seed;
             city.ActionRts = session.ActionRts;

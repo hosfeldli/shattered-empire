@@ -389,6 +389,9 @@ Shader "SE/InstancedLit"
                 if (_Wind > .5)
                     color += SRGBToLinear(saturate(albedo)) * sun.color * .08h * saturate(dot(-n, sun.direction)) * sun.shadowAttenuation;
                 color += half3(1.0h, .30h, .05h) * ember * .5h;   // embers in a burning crown (vegetation clamps at 1 below)
+                // lighting pass (2026-12-22): leaves pass a fire's light through and round the crown, so canopies near a
+                // fire or a blast take an orange tint on top of the light SE_Shade already gave them
+                if (vegetation && _SE_FxLightCount > 0) color += SRGBToLinear(saturate(albedo)) * SE_FxLights(i.positionWS, half3(0, 1, 0)) * 1.4h + SE_FxLights(i.positionWS, n) * .025h;
                 if (i.surface == 9u)
                 {
                     half fresnel = pow(1.0h - saturate(dot(n, viewDir)), 4.0h);
@@ -397,7 +400,10 @@ Shader "SE/InstancedLit"
                 // visual fidelity pass (0.8.0): energy-normalised sun highlight with Fresnel plus sky reflection at
                 // grazing angles (SECommon.hlsl), and a cool rim on troop and vehicle materials for readability
                 if (!vegetation) color += SE_Specular(n, viewDir, sun, smoothness, sun.shadowAttenuation);
-                if (i.surface == 6u || i.surface == 8u) color += SE_UnitRim(n, viewDir, i.positionWS);
+                // lighting pass (2026-12-22): units a touch brighter than the land, with a soft sky fill on the side away from
+                // the (now stronger) sun so a squad seen against the light still reads
+                if (i.surface == 6u || i.surface == 8u)
+                    color = color * max((half)_SE_UnitLift, 1.0h) + SRGBToLinear(saturate(albedo)) * SE_Ambient(n) * .3h + SE_UnitRim(n, viewDir, i.positionWS);
                 // Tiny cutout geometry must never introduce invalid HDR values into the
                 // bloom pyramid. Vegetation is diffuse and cannot become an emissive flare.
                 if (any(isnan(color)) || any(isinf(color))) color = SRGBToLinear(saturate(albedo)) * .35h;

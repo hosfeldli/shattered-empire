@@ -13,6 +13,8 @@
 // close, with units, low, tactical, operational and far, river_close / river_tactical, mountain_close / mountain_tactical, lake_tactical,
 // and FB-SHOTS perf lines (frame time at three zooms, a full terrain rebuild) in fb-shots-<biome>.log. About 2 minutes a biome:
 //   node tools/fb-shots.mjs --player=D:/path/ShatteredEmpires.exe --out=D:/path/shots --scenario=ref
+// Lighting (2026-12-22): --scenario=ref also shoots <biome>_tactical_<tod> and <biome>_coast_units_<tod> for dawn, dusk and
+// night, and --only=wildfire adds wildfire_battle_night / wildfire_close_night.
 // Example (re-capture the Fighter Jet after a model change):
 //   node tools/fb-shots.mjs --player=D:/Projects/se_scratch/fb/player_visfix/ShatteredEmpires.exe --out=D:/Projects/se_scratch/shots/visfix --only=jet
 import { spawn } from 'node:child_process';
@@ -48,6 +50,11 @@ for (const biome of biomes) {
   if (biome) args.push('-battle', 'fbref', '-biome', biome);
   // --perf-off=a,b: feature switches (PerfFlags.ParseOff), e.g. mirepile for the Mire's piling off (a before shot)
   if (arg('perf-off', '')) args.push('-perf-off', arg('perf-off', ''));
+  // --tod=dawn|day|dusk|night (lighting, 2026-12-22): the match's time of day (Atmosphere presets); the ref and wildfire
+  // groups also take their own dawn / dusk / night shots whatever this is
+  if (arg('tod', '')) args.push('-tod', arg('tod', ''));
+  // --extra="-grade .4,-5,-4": further player arguments, space separated (look reviews)
+  if (arg('extra', '')) args.push(...arg('extra', '').split(' ').filter(Boolean));
   console.log(`fb-shots: ${player} ${args.join(' ')}`);
   const run = spawn(player, args, { stdio: 'ignore' });
   const timer = setTimeout(() => { console.error('fb-shots: timed out'); run.kill(); }, 20 * 60 * 1000);
