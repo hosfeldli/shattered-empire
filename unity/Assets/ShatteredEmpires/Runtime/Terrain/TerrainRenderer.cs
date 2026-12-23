@@ -114,9 +114,9 @@ namespace SE.Runtime.Landscape
         readonly float[] shrubLodDistances = { 10f, 26f };
         /// <summary>Shrubs past this eye distance are not drawn (GPU path); the chunk band below ends them too.</summary>
         public float ShrubDistance = 60f;
-        /// <summary>foliage2: grass patches past this eye distance are not drawn (they have shrunk away in the shader by 7.5); the two-card Lo past 4.6.</summary>
-        public float GrassDistance = 9f;
-        readonly float[] grassLodDistances = { 4.6f };
+        /// <summary>foliage2: grass patches past this eye distance are not drawn (they have shrunk away in the shader by 5.6); the two-card Lo past 3.6.</summary>
+        public float GrassDistance = 6.5f;
+        readonly float[] grassLodDistances = { 3.6f };
         int ShrubKindNow() => Look == BiomeLook.Desert ? 1 : Look == BiomeLook.Boreal && Season == 2 ? 2 : 0;
         static void LoadShrubs()
         {
@@ -418,7 +418,7 @@ namespace SE.Runtime.Landscape
                 Meshes = p.Meshes, Layout = layout, Blocked = p.Blocked, Growth = p.Growth, TreeScars = p.TreeScars, GrassScars = p.GrassScars, StickyScars = PerfFlags.LegacyTrees ? 0 : 1, TreesA = p.TreesA, TreesB = p.TreesB, Grass = p.Grass, Understory = p.Understory, Counts = p.Counts, BoundsOut = p.Bounds,
                 TreesC = p.TreesC, TreesD = p.TreesD, Species = SpeciesMask(),
                 Look = Look, Rocks = p.Rocks,   // R13
-                Grass2 = RenderResources.Grass2 ? 1 : 0,   // foliage2: grass patches
+                Grass2 = RenderResources.Grass2 ? 1 : 0, Foliage2 = RenderResources.Foliage2 ? 1 : 0,   // foliage2: grass patches
             };
             p.Handle = job.Schedule();
             pending.Add(p);

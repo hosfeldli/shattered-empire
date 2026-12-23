@@ -251,13 +251,13 @@ def frond(cx0, cy0, w, h, seed):
     print('[se] frond coverage %.2f' % float((reg > .35).mean()))
 
 
-def fern(C, cx0, cy0, w, h, seed, tint=(.86, 1.0, .72), grain=1.0, clip=None, bend=1.2):
+def fern(C, cx0, cy0, w, h, seed, tint=(.86, 1.0, .72), grain=1.0, clip=None, bend=1.2, n=34, pw=.075):
     """A fern frond up a w x h cell: a curved rachis with paired pinnae that shorten to the tip (C: the canvas; clip: the
     cell it may paint in, when the frond is offset inside a shared cell)."""
     C.clip[:] = list(clip) if clip else [cx0 + 3, cx0 + w - 3, cy0 + 3, cy0 + h - 3]
     rnd = random.Random(seed)
     x0, y0 = cx0 + w * .5, cy0 + 4
-    n = 34
+    n = int(n)
     pts = [(x0 + math.sin(k / n * abs(bend)) * w * .10 * (1 if bend > 0 else -1), y0 + (h - 14) * k / n) for k in range(n + 1)]
     for k in range(n):
         C.stem(pts[k], pts[k + 1], 3.2 * grain * (1 - k / n * .7), 3.2 * grain * (1 - (k + 1) / n * .7), (.44, .50, .30))
@@ -267,7 +267,7 @@ def fern(C, cx0, cy0, w, h, seed, tint=(.86, 1.0, .72), grain=1.0, clip=None, be
         L = w * .30 * math.sin(math.pi * min(1, t * 1.02)) ** .7 + 4
         for side in (-1, 1):
             ang = math.pi / 2 - side * (1.05 - .45 * t) + rnd.uniform(-.06, .06)
-            C.leaf(px, py, ang, L, L * .075 + 1.4, rnd.uniform(.70, .84) * (.88 + .12 * t), tint, 'pinna')
+            C.leaf(px, py, ang, L, L * pw + 1.4, rnd.uniform(.70, .84) * (.88 + .12 * t), tint, 'pinna')
     if not clip:
         reg = C.img[cy0:cy0 + h, cx0:cx0 + w, 3]
         print('[se] fern coverage %.2f' % float((reg > .35).mean()))
@@ -416,9 +416,9 @@ flowers(G, *gcell(1, 1), CELL, CELL, 302, 'butter')
 flowers(G, *gcell(2, 1), CELL, CELL, 303, 'purple')
 flowers(G, *gcell(3, 1), CELL, CELL, 304, 'poppy')
 for k in range(3):   # a fern clump: three fronds fanning from one crown
-    fern(G, (k - 1) * 40, 0, CELL, int(CELL * (.80 + .12 * (k == 1))), 401 + k, grain=.7, clip=(2, CELL - 2, 1, CELL - 2), bend=(k - 1) * 1.6 + .3)
+    fern(G, (k - 1) * 40, 0, CELL, int(CELL * (.80 + .12 * (k == 1))), 401 + k, grain=.7, clip=(2, CELL - 2, 1, CELL - 2), bend=(k - 1) * 1.6 + .3, n=17, pw=.045)
 for k in range(2):   # bracken: two taller, paler fronds
-    fern(G, CELL + (k * 2 - 1) * 28, 0, CELL, CELL - 6, 411 + k, tint=(.92, 1.0, .66), grain=.7, clip=(CELL + 2, 2 * CELL - 2, 1, CELL - 2), bend=(k * 2 - 1) * 1.4)
+    fern(G, CELL + (k * 2 - 1) * 28, 0, CELL, CELL - 6, 411 + k, tint=(.92, 1.0, .66), grain=.7, clip=(CELL + 2, 2 * CELL - 2, 1, CELL - 2), bend=(k * 2 - 1) * 1.4, n=17, pw=.045)
 herbs(G, *gcell(2, 0), CELL, CELL, 421, broad=True)
 herbs(G, *gcell(3, 0), CELL, CELL, 422, broad=False)
 G.clip[:] = [0, 1024, 0, 1024]

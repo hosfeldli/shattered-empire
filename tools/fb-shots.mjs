@@ -94,6 +94,11 @@ for (const biome of biomes) {
   if (biome) args.push(...(arg('scenario', '') === 'roads' ? [] : ['-battle', 'fbref']), '-biome', biome);
   // --perf-off=a,b: feature switches (PerfFlags.ParseOff), e.g. mirepile for the Mire's piling off (a before shot)
   if (arg('perf-off', '')) args.push('-perf-off', arg('perf-off', ''));
+  // --vsync=0 (foliage2, 2026-12-23): uncapped frames, so the FB-SHOTS perf lines measure cost rather than the display's refresh
+  if (arg('vsync', '')) args.push('-vsync', arg('vsync', ''));
+  // --map=small|medium|large (forest masses, 2026-12-23): the sandbox on a procedural map of that size (the default sandbox is a
+  // 64-hex legacy world), e.g. --scenario=ref --map=small for the world generator's woods at strategic zoom
+  if (arg('map', '')) args.push('-map', arg('map', ''));
   // --tod=dawn|day|dusk|night (lighting, 2026-12-22): the match's time of day (Atmosphere presets); the ref and wildfire
   // groups also take their own dawn / dusk / night shots whatever this is
   if (arg('tod', '')) args.push('-tod', arg('tod', ''));

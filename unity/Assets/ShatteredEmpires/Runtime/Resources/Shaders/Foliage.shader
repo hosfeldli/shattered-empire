@@ -162,7 +162,7 @@ Shader "SE/Foliage"
             g.cell = float2(floor(frac(r2 * 7.13) * 3.999), row);
             // size: tussocks taller, dry ground lower; shrink to the root with eye distance (gone by the battle zoom's edge)
             float eye = SE_ViewDistance(root);
-            float fade = 1.0 - smoothstep(2.6, 7.5, eye);
+            float fade = 1.0 - smoothstep(2.6, 5.6, eye);   // gone by the tactical zoom: the ground texture carries it there (no speckle)
             float k = keep * fade * (.72 + clump * .50) * (1.0 - dry * .18) * lerp(.85, 1.15, r1);
             if (row == 0.0) k *= 1.25;   // ferns stand a little taller than the grass
             g.positionOS = baseOS + (positionOS - baseOS) * k;
@@ -247,7 +247,7 @@ Shader "SE/Foliage"
                     o.fireI = (half4)SE_FireOwn(root); o.fireI.r = (half)SE_CorruptionOwn(root);
                     // the card darkens toward its root (it stands in its own shade); flowers keep their colour
                     o.color = half4(g.flower > .5h ? half3(1, 1, 1) : g.tint, 1);
-                    o.color.rgb *= (half)lerp(.55, 1.0, g.tip) * (half)lerp(.80, 1.0, v.vcolor.r);
+                    o.color.rgb *= (half)lerp(.76, 1.0, g.tip) * (half)lerp(.90, 1.0, v.vcolor.r) * 1.06h;
                     o.vary = half4((half)SE_NHash(root.xz * 3.17), (half)SE_NHash(root.zx * 5.31 + 1.7), (half)g.height, 0);
                     o.grassCell = float4(g.cell, g.flower, 0); o.grassTip = float2(g.tip, 0);
                     o.positionCS = TransformWorldToHClip(p);
@@ -423,7 +423,7 @@ Shader "SE/Foliage"
                 half lit = shadow * sun.distanceAttenuation * (1.0h - SE_CloudShadow(i.positionWS));
                 half nl = dot(n, sun.direction);
                 half diffuse = leaf ? saturate((nl + .55h) / 1.55h) : saturate(nl) * .75h + saturate((nl + .35h) / 1.35h) * .25h;
-                if (grass) diffuse = lerp(.62h, 1.0h, saturate(nl)) * lerp(.80h, 1.0h, (half)i.grassTip.x);   // blades face every way; the tips catch more
+                if (grass) diffuse = lerp(.74h, 1.0h, saturate(nl)) * lerp(.90h, 1.0h, (half)i.grassTip.x);   // blades face every way; the tips catch more
                 half3 light = sun.color * diffuse * lit;
                 #if defined(_ADDITIONAL_LIGHTS)
                 uint count = GetAdditionalLightsCount();

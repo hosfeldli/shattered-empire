@@ -277,6 +277,8 @@ namespace SE.Runtime.App
                 yield return View("tactical", land, 5f, seaYaw + 25f);
                 yield return View("operational", land, 22f, seaYaw + 25f);
                 yield return View("strategic", land, 110f, 0f, -1f, 4f);
+                // forest masses (2026-12-23): the whole map from above, centred (the world generator's woods and open ground)
+                yield return View("map_overview", TileAt((g.H / 2) * g.W + g.W / 2), g.W * 1.55f, 0f, -1f, 4f);
                 yield return View("coast_close", coast + new Vector3(seaward.x, 0, seaward.y) * .6f, 2.4f, alongYaw + 35f, 26f);
                 yield return View("coast_units", coast, 1.8f, seaYaw - 30f, 30f);
                 // grain check (2026-12-22): the same view two frames later; a difference of the pair shows per-frame noise
@@ -342,7 +344,7 @@ namespace SE.Runtime.App
                 // foliage2 (2026-12-23): open meadow (a grass or plains hex with no wood beside it) close and low for the
                 // grass, and the home base's edge for the shrubs and hedgerows round it
                 bool WoodNear(int t) { for (int d = 0; d < 6; d++) { int n = g.Nb[t * 6 + d]; if (n >= 0 && wm.Biome[n] == 4) return true; } return false; }
-                int mw = Nearest(t => (wm.Biome[t] == 2 || wm.Biome[t] == 3) && !WoodNear(t) && wm.Road[t] == 0 && !wm.IsRiver(t), land, 70f);
+                int mw = Nearest(t => (wm.Biome[t] == 2 || wm.Biome[t] == 3) && !WoodNear(t) && wm.Road[t] == 0 && !wm.IsRiver(t) && (new Vector2(g.DxWrap(home.x, g.CenterX(t)), g.CenterZ(t) - home.z)).sqrMagnitude > 36f, land, 70f);   // clear of the base
                 if (mw >= 0)
                 {
                     yield return View("meadow_close", TileAt(mw), 2.2f, 70f, 24f);
