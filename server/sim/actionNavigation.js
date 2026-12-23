@@ -565,6 +565,7 @@ export class ActionNavigation {
     this.localLeft = Infinity;   // fine local-grid nodes left to the route() in progress (ROUTE_LOCAL_BUDGET)
     this.fromStand = 0;          // Scale Phase 2: canMoveXZ's report of the start's standing test (1 / 2) when it ran it
     this.trafficWait = 0;        // Movement quality: trafficAllows' report of the crossing (and direction) that refused a step
+    this.orderGoals = new WeakSet();   // fb/pathing: the goals of ground move orders under way (actionOrders.orderBegun)
     // Scale Phase 2, round 5 (perf): the caches and flags set later (lazily), declared so the navigation keeps one hidden
     // class all match (a late field deoptimised every function depending on its stable map; see ActionGame GAME_LATE)
     lateFields(this, NAV_LATE);
