@@ -21,6 +21,9 @@ namespace SE.Runtime.Cities
             public float Apron;
             /// <summary>env-art: the socket id a docking causeway leads to (-1: not a causeway). Unheld compounds draw it as a lot apron.</summary>
             public int Lot = -1;
+            /// <summary>shoreline roads pass (2026-12-23): a country lane (class 1) arriving at the base, drawn as the lane it is
+            /// outside (a rutted dirt track with its verge) all the way to the hub, not as a flat strip of track-coloured asphalt.</summary>
+            public bool Country;
         }
 
         /// <summary>The hex base height under a map point (no craters or relief: a stable input for road layout).</summary>
@@ -118,7 +121,9 @@ namespace SE.Runtime.Cities
                 // where the trunk leaves the ring road and where its approaches fork: a junction apron, so the
                 // mouths read as real intersections rather than lanes overlapping at a point
                 result.Add(new CompoundRoute { Points = new[] { mouth }, Apron = .17f });
-                if (entry.Value.Count > 1) result.Add(new CompoundRoute { Points = new[] { hub }, Apron = .16f });
+                bool countryApproach = !PerfFlags.OffRoadFix && entry.Value.Any(x => world.RoadClass(x.tile, x.direction) == 1);
+                // (a dirt lane starting at the hub needs the mouth too: the asphalt trunk would end square there)
+                if (entry.Value.Count > 1 || countryApproach) result.Add(new CompoundRoute { Points = new[] { hub }, Apron = .16f });
                 foreach (var anchor in entry.Value)
                 {
                     var end = RoadCurve.Mid(world, anchor.tile, anchor.direction);
@@ -147,6 +152,12 @@ namespace SE.Runtime.Cities
                     var points = new float2[40];
                     for (int k = 0; k < points.Length; k++) points[k] = Cubic(hub, a, b, end, k / (float)(points.Length - 1));
                     int cls = world.RoadClass(anchor.tile, anchor.direction);
+                    if (cls == 1 && !PerfFlags.OffRoadFix)
+                    {
+                        result.Add(new CompoundRoute { Points = points, Width = RoadCurve.Width(1), EndWidth = RoadCurve.Width(1), Pavement = false, Country = true,
+                            BaseColor = StreetColor(anchor.tile, -1, 1, false), EndColor = StreetColor(anchor.tile, -1, 1, false), Surface = SurfaceKind.Soil });
+                        continue;
+                    }
                     // country roads (class 1) arrive as kerbless lanes in their own surface colour; streets keep the verge
                     result.Add(new CompoundRoute { Points = points, EndWidth = RoadCurve.Width(cls),
                         EndPavement = Sidewalked(anchor.tile) && cls >= 2 ? .048f : 0, Pavement = cls >= 2,

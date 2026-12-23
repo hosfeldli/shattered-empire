@@ -82,7 +82,7 @@ Every step is skipped when it's already done, so you can re-run the script after
      The Unity path comes from `ProjectVersion.txt`. The log is `<ReleaseDir>\unity-build-<sha>.log`.
    - The script warns if the build looks older than the client source.
    - **Package.**
-     - Copies the build to `<ReleaseDir>\stage-<sha>` without the `*DoNotShip*` folders.
+     - Copies the build to `<ReleaseDir>\stage-<sha>` without the `*DoNotShip*` and `*DontShip*` folders (Burst debug information; the IL2CPP backup folder). It reports the scripting backend, and stops if the folder holds both backends' files. `-Il2cpp` builds the player with IL2CPP; Mono is the default.
      - Writes `build_id.txt` (`build=<sha>`, `version=`, `date=`).
      - Zips it to `<ReleaseDir>\ShatteredEmpires-Windows-<sha>.zip` with `/` separators, and computes the SHA-256.
      - `<ReleaseDir>` defaults to `D:\Projects\se_scratch\release`.

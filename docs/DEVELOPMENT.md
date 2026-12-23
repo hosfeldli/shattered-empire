@@ -60,8 +60,10 @@ New-Item -ItemType Directory -Path Build -Force | Out-Null
 ```
 
 Interactive builds use **Shattered Empires → Build Windows x64**. The build entry point accepts
-`-development 1`; normal builds use `BuildOptions.None`. Choose the scripting backend through
-actual project/build settings. The earlier README's unsupported `-il2cpp` switch is not a build API.
+`-development 1`; normal builds use `BuildOptions.None`. The scripting backend is Mono unless the
+command line has `-il2cpp` (read by `ProjectSetup.Run`, which every build calls). IL2CPP needs the Visual Studio
+C++ build tools (here `D:\VS\BuildTools2022`), and `BuildScript` clears the other backend's files from the
+output folder first. `tools/release.ps1 -Il2cpp` builds a release that way.
 
 Build logs and managed player data establish a rebuild; the executable stub timestamp alone does
 not. Avoid rebuilding files held by a running review player. A `BuildMac` entry point exists, but

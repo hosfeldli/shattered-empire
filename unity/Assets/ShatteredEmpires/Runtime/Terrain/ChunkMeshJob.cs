@@ -178,12 +178,18 @@ namespace SE.Runtime.Landscape
             return new Color32((byte)(c.x * 255f), (byte)(c.y * 255f), (byte)(c.z * 255f), (byte)(math.saturate(a) * 255f));
         }
 
+        // The ground normal: the local gradient (+-0.1) blended with a wider one (+-0.4, about two mesh steps). The local one
+        // alone followed each sector crease of the height field, so the coarse far mesh (7 vertices a hex) and steep ground
+        // lit as hard polygon facets (art review 2026-12-23: cliff shading). The blend keeps small relief, smooths the creases.
         float3 Normal(in TerrainView v, float x, float z)
         {
-            const float e = 0.1f;
+            const float e = 0.1f, w = 0.4f;
             float hx = v.GroundHeight(x + e, z) - v.GroundHeight(x - e, z);
             float hz = v.GroundHeight(x, z + e) - v.GroundHeight(x, z - e);
-            return math.normalize(new float3(-hx, 2f * e, hz));   // map gradient, mirrored into Unity space
+            float wx = v.GroundHeight(x + w, z) - v.GroundHeight(x - w, z);
+            float wz = v.GroundHeight(x, z + w) - v.GroundHeight(x, z - w);
+            float sx = .4f * hx / (2f * e) + .6f * wx / (2f * w), sz = .4f * hz / (2f * e) + .6f * wz / (2f * w);
+            return math.normalize(new float3(-sx, 1f, sz));   // map gradient, mirrored into Unity space
         }
 
         /// <summary>
