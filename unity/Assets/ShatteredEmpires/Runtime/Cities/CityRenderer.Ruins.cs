@@ -76,8 +76,8 @@ namespace SE.Runtime.Cities
         /// <summary>
         /// Ruins pass 3 (2026-12-23, review: "the plaza is a huge, bright, flat paved disc with nothing on it ... an empty
         /// circle with ruins around the edge"). An unclaimed compound's old square, inside its ring road, gets what a
-        /// shelled town square holds: rubble drifts spilling over the flags, shell craters and scorch, a burnt car or two by
-        /// the kerb, a few collapsed market stalls and a broken fountain or monument. The terrain shader breaks the flagstones
+        /// shelled town square holds: rubble drifts spilling over the flags, shell craters and scorch, a burnt car by
+        /// the kerb and a broken fountain or monument (pass 3, calm: no stalls). The terrain shader breaks the flagstones
         /// up into patches and darkens them (Terrain.shader, the abandoned-compound branch). Everything is instanced kit
         /// parts and ground sectors in the compound's record, so the cache replays it.
         /// </summary>
@@ -121,11 +121,6 @@ namespace SE.Runtime.Cities
                         var s = p + Polar(a + 2.2f) * .09f;
                         GroundSector(s, 0, .06f, 0, 2 * math.PI, -.00105f, new float3(.27f, .25f, .23f), Yard(SurfaceKind.Soil));
                         break;
->>>
-<<<OLD
-                if (k == 1 && Hash(seed, 70) < .5f) break;
-===
-                if (k == 1) break;   // pass 3: one wreck per square
                     default:   // the square's centrepiece: a dry, broken fountain or a toppled monument
                         var stone = new float3(.52f, .50f, .46f);
                         if (Hash(seed, 3) < .5f)
@@ -148,7 +143,7 @@ namespace SE.Runtime.Cities
             // a burnt-out car or two by the inner kerb
             for (int k = 0; k < 2; k++)
             {
-                if (k == 1 && Hash(seed, 70) < .5f) break;
+                if (k == 1) break;   // pass 3: one wreck per square
                 float a = turn + .52f + k * 2.6f;
                 var p = origin + Polar(a) * .56f;
                 if (OverWater(p)) continue;
