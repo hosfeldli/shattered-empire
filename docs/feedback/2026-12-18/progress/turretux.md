@@ -44,3 +44,18 @@ Gameplay
 
 Interface
 - The sandbag position's ring menu now reads "Turret on sandbags" with a short line, and the full explanation is on the side card, so the text no longer spills out of the ring.
+
+## Follow-up (2026-12-23): one-way drone orders and the label rebuild
+
+- **One-way drone orders.** Three checks in `actionAir.js` tested `d.oneWay`, which no action unit sets; the definitions carry `kamikaze`. They now test `d.kamikaze || d.oneWay`:
+  - `airAttack`: an attack order on a one-way drone now becomes a strike on the target's position (it dives in). Before, it was a normal attack order.
+  - `areaPatrol`: area patrols now leave one-way drones out. A selection of only one-way drones is refused with "Select aircraft to patrol."
+  - The patrol scan (`missionScan`): skips one-way drones.
+  - Test: `test/nofuel-oneway-2026-12-23.test.js`, "an attack order turns a one-way drone into a strike…". It fails on the old code and passes now.
+- **Label rebuild.** After merging feature/unity-client 2d9f1c1, the Windows player was rebuilt with 33eae99 (0 CS errors) and the turret capture rerun in `D:/se_ffapace/shots/turret3`. In `turret_after_wheel_sandbag`, "Turret on sandbags 2 / Picks a path" with the cost line now sits inside the ring centre.
+- **Tests after the merge.** `npm test`: 838 of 839 passed, 1 skipped, 0 failed.
+
+### Release notes
+
+Gameplay
+- Attack orders on one-way strike drones now send them diving into the target, and area patrols no longer take one-way drones along: they only fly strikes.
