@@ -83,7 +83,12 @@
             "Trees are thinner and more open. Crowns are a few separate leafy clumps on visible branches instead of one dense ball, so you can see the ground and your units under and between them from the battle camera.",
             "Forests are a little less crowded, and spruces are slimmer with gaps between their branch tiers. Oaks spread wide and low, poplars stand as narrow columns, and birches are light and airy.",
             "Tree foliage is calmer: each clump has a sunlit top and a shaded underside, and the fine leaf pattern no longer flickers as busy noise at the battle zoom.",
-            "Sharper daylight: a stronger sun, darker shade and filmic ACES colour grading give every biome its own look (warm autumn woods, cool boreal and highland air), with units kept a touch brighter than the ground.",
+            "Sharper daylight: a stronger sun, darker shade and filmic ACES colour grading give every biome its own look (warm autumn woods, cool boreal and highland air), with units kept a touch brighter than the ground."
+          ]
+        },
+        {
+          "type": "bullets",
+          "items": [
             "Units now sit on the ground: every vehicle and squad casts a soft contact shadow, and ambient occlusion is tuned to vehicle size, so tanks and soldiers no longer look like they float over the map.",
             "Explosions, muzzle flashes and fires now light everything around them (trees, units, buildings, smoke and water), with up to 32 effect lights chosen by size and distance from the camera.",
             "Forest fires glow: burning ground shines through the ash, the trunks and canopies round a fire catch its orange light, and smoke above a blaze is lit from below.",
