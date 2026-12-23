@@ -8,6 +8,7 @@ import { bridgesFor } from './bridges.js';
 import { stageRoads } from './devRoadScenario.js';   // roads art 2026-12-13: dev 'roads' sandbox scenario (captures)
 import { stagePolish } from './devPolishScenario.js';   // polish-2 2026-12-13: dev 'polish' / 'polish_<station>' sandbox scenarios (captures)
 import { stageFeedback, stageMire, stageFx, stageMoves, stageClaim, stageReward, stageRef, stageRidge, stageVehicles, stageRuins, stageMapEvents } from './devFeedbackScenario.js';   // 2026-12-19 perf lane: dev 'fbshots' sandbox scenario (captures)
+import { stageReport } from './devReportScenario.js';   // fb/matchreport 2026-12-22: counter markers and the end-of-match report (captures)
 import { actionDefinitions, ACTION_BUILDINGS, ACTION_UNITS, OUTPOST_TYPES } from './actionDefinitions.js';
 import { ActionNavigation, centerOf, distance, dxBetween, footprintReach, MoverIndex, SpatialIndex, tileAt, TILE_X, TILE_Z, wrapX } from './actionNavigation.js';
 import { TargetIndex } from './targetIndex.js';
@@ -48,6 +49,7 @@ import { lateFields, mutableCounters } from './lateFields.js';   // round 5: one
 import { supplyStep } from './actionProduction.js';   // 2026-12-19: late-game supply growth (SUPPLY_GROWTH)
 import { mapEventsStep, mevWire, setupMapEvents } from './mapEvents.js';   // Round 4 (2026-12-22): storms, floods and supply drops
 import { mapEventsAI } from './actionAIEvents.js';   // ... and the AI's answers to them
+import { counterLine, noteBattle, reportStep, reportWire, tallyKill } from './matchReport.js';   // fb/matchreport: counters you can see, the match report
 
 const round = (n, f = 100) => Math.round(n * f) / f;
 // Scale Phase 2, round 5: the game object's late fields (declared in the constructor: one hidden class all match)
@@ -55,7 +57,7 @@ const GAME_LATE = Object.freeze(['convoys', 'groupSpent', 'garrisonQueue', 'ener
   'forestNavAt', 'impactHealAt', 'impactCount', 'territoryDirty', 'dominance', 'fogOld', 'fogRadii', 'visViewOf', 'visTeams', 'visState',
   'visSources', 'visPasses', 'obstacleLists', 'snapShare', 'tileScans', 'wpqCache', 'wireIndex', 'allSeen', 'snapStrings', 'snapPool',
   'snapVerify', 'soaViewers', 'flatViewers', 'observer', 'horde', 'speedVote', 'pendingSpeed', 'resumeSpeed', 'sandbox', 'sandboxReveal', 'adaptive',
-  'navSpan', 'stepLog', 'fogBase', 'supplyStage', 'mapEvents']);
+  'navSpan', 'stepLog', 'fogBase', 'supplyStage', 'mapEvents', 'cxSeen', 'cxSec', 'cxLeft', 'matchReport', 'reportStaged']);
 /** navStats with every counter the navigation and motion code keep (round 5: one hidden class; 0 reads as the old absent). */
 export function newNavStats() {
   return mutableCounters({ fullInvalidate: 0, localInvalidate: 0, roadInvalidate: 0, terrainInvalidate: 0, corridorKept: 0, corridorDropped: 0,
@@ -539,7 +541,7 @@ export class ActionGame extends Game {
     if (attacker && ACTION_UNITS[attacker.type].move === 'infantry' && this.world.terr[source.tile] === T.FOREST && this.civs[target.owner]?.visible[source.tile])
       battle.cover[target.owner] = 'Attackers fired from forest cover.';
     (battle.weapons[side] ??= {})[weapon] = ((battle.weapons[side] || {})[weapon] || 0) + damage;
-    if (target.hp <= 0) battle.losses[side] = (battle.losses[side] || 0) + 1;
+    if (target.hp <= 0) { battle.losses[side] = (battle.losses[side] || 0) + 1; tallyKill(this, battle, target, source); }   // fb/matchreport: kills by type (counterLine)
     if (!target.isUnit && this.time - (this.civs[target.owner].underAttackAt || -30) > 25) {
       this.civs[target.owner].underAttackAt = this.time;
       this.notify(target.owner, `${this.siteById.get(target.site)?.name || ACTION_BUILDINGS[target.type]?.name || 'Forward position'} is under attack.`, { kind: 'war', tile: target.tile, level: 'major' });
@@ -555,12 +557,15 @@ export class ActionGame extends Game {
       if (battle.damage < 110) continue;
       this.reports.push(battle);
       if (this.reports.length > 30) this.reports.shift();
+      noteBattle(this, battle);   // fb/matchreport: the key battles of the end-of-match report
       for (const id of battle.owners) {
         const own = battle.losses[id] || 0;
         if (!own && !this.civs[id]?.visible[battle.tile]) continue;
         const causes = Object.entries(battle.weapons[id] || {}).sort((a, b) => b[1] - a[1]);
         const cause = causes.length ? descriptions[causes[0][0]] || 'direct fire' : 'enemy fire';
-        this.notify(id, `${own ? `${own} friendly unit${own === 1 ? "" : "s"} lost` : "No friendly units lost"} near ${battle.name}. ${cause.charAt(0).toUpperCase() + cause.slice(1)} caused the most damage.${battle.cover[id] ? ' ' + battle.cover[id] : ''}`,
+        // fb/matchreport: the side's counter sentence ("Your tanks lost 6 to anti-armor squads.") replaces the damage line when there is one
+        const line = counterLine(battle, id) || `${cause.charAt(0).toUpperCase() + cause.slice(1)} caused the most damage.`;
+        this.notify(id, `${own ? `${own} friendly unit${own === 1 ? "" : "s"} lost` : "No friendly units lost"} near ${battle.name}. ${line}${battle.cover[id] ? ' ' + battle.cover[id] : ''}`,
           { kind: 'result', title: `Battle near ${battle.name}`, tile: battle.tile });
       }
     }
@@ -845,6 +850,7 @@ export class ActionGame extends Game {
       { name: 'warzone', every: 10, phase: 5, fn: () => {
         battlefieldStep(this, 1, { fieldPositions: false });
         this.engagementReports();
+        reportStep(this);   // fb/matchreport: army samples, AI moves, Blight waves (matchReport.js)
         this.world.dirty.clear();
       }, budget: 4 },
       { name: 'ai', every: 3, deferrable: true, fn: () => this.runAI(), budget: 15 },
@@ -910,7 +916,7 @@ export class ActionGame extends Game {
         this.over = true;
         this.winner = { civ: -1, name: 'Draw', how: 'Both sides lost command' };
         // the post-match summary shows the same table on a draw (REQUESTS.md, ui)
-        this.outbox.push([-1, { t: 'over', winner: this.winner, stats: this.civs.filter((c) => !c.isRebel).map((c) => this.civSummary(c)) }]);
+        this.outbox.push([-1, { t: 'over', winner: this.winner, stats: this.civs.filter((c) => !c.isRebel).map((c) => this.civSummary(c)), report: this.overReport() }]);
       }
       return;
     }
@@ -927,6 +933,9 @@ export class ActionGame extends Game {
       }
     }
   }
+
+  /** fb/matchreport: the end-of-match report for the game-over message (matchReport.reportWire; game.js endGame). */
+  overReport() { return reportWire(this); }
 
   civSummary(c) {
     const sites = this.sites.filter((s) => s.owner === c.id && headquarters(this, s)?.done).length;
@@ -1160,6 +1169,7 @@ export class ActionGame extends Game {
     if (key === 'fbmev' || key === 'fbmevoff') return stageMapEvents(this, key);   // mapevents 2026-12-22: a storm, a flood and a supply drop (or the scene without them)
     if (key === 'fbruins') return stageRuins(this);   // ruins 2026-12-22: ruined cities of each kind, units for scale, damage bands on your base
     if (key === 'fbridge') return stageRidge(this);   // fb/cleanup 2026-12-22: aircraft crossing high ground (the client's slow terrain following)
+    if (key === 'fbreport') return stageReport(this);   // fb/matchreport 2026-12-22: a counter battle, an adaptation notice, then the match report
     const count = { rifles: 10, mixed: 20, armor: 18, artillery: 24, air: 24, strategic: 30, stronghold: 36, nuke: 30, large: 30, massive: 500, stress: 1000, tanks: 30, showcase: 36, review: 20, roads: 8 }[key];
     if (!Number.isInteger(count)) return { error: 'Unknown combat scenario.' };
     if (key === 'stronghold' || key === 'nuke') {   // 2026-12-13 'nuke': the same bases, the silo first and armed (nuke captures)

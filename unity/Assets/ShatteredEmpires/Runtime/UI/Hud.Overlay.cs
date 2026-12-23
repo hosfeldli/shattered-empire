@@ -174,6 +174,7 @@ namespace SE.Runtime.UI
                 if (orderMarks.Count > 0) orderMarks.Clear();
                 if (underFire.Count > 0) underFire.Clear();
                 HideHoverCard();
+                HideCounterMarks();   // Hud.Counters.cs
                 return;
             }
             if (battleOverlay == null) { battleOverlay = new OverlayCanvas(); root.Insert(0, battleOverlay); }
@@ -275,6 +276,7 @@ namespace SE.Runtime.UI
             foreach (int id in overlayScratch) underFire.Remove(id);
             battleOverlay.RepaintIfChanged();
             UpdateHoverCard(toScreen, unitAt, time);   // Hud.HoverCard.cs
+            UpdateCounterMarks(toScreen, unitAt, time, zoom);   // Hud.Counters.cs: 'Effective' / 'Resisted' markers (fb/matchreport)
         }
     }
 }
