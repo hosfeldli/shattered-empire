@@ -42,10 +42,15 @@ namespace SE.Runtime.App
         float fbFlareAt = -1f, fbFlareHeading;
         float3 fbFlareP;
         string fbWormType = "";
+        // blightfx (2026-12-22): the last shell blast in the Mire ('throw') and spire death, as presented
+        float fbThrowAt = -1f, fbSpireDieAt = -1f;
+        Vector3 fbThrowP, fbSpireDieP;
         Vector3 fbWormP, fbGlobFrom, fbGlobTo;
 
         void FbHordeEvent(CombatEvent e, float3 p)
         {
+            if (e.Outcome == "throw") { fbThrowP = new Vector3(p.x, 0, p.z); fbThrowAt = Time.realtimeSinceStartup; }
+            else if (e.Outcome == "spire" && (e.UnitType == "die" || e.UnitType == "wither")) { fbSpireDieP = new Vector3(p.x, 0, p.z); fbSpireDieAt = Time.realtimeSinceStartup; }
             if (e.Outcome == "worm") { fbWormType = e.UnitType ?? ""; fbWormP = new Vector3(p.x, 0, p.z); fbWormAt = Time.realtimeSinceStartup; }
             else if (e.Outcome == "glob" && e.HasDestination)
             {
@@ -67,7 +72,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh") return false;
+            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -110,7 +115,8 @@ namespace SE.Runtime.App
             bool mireRun = battleKey == "fbmire";
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
-            string RunOf(string group) => group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "reward" ? "fbreward" : group == "ref" ? "fbref" : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" ? "fbveh" : "fbshots";
+            // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
+            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" ? "fbref" : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" ? "fbveh" : group == "ruins" ? "fbruins" : group == "counters" || group == "report" ? "fbreport" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -142,8 +148,16 @@ namespace SE.Runtime.App
             {
                 int w = Mathf.Max(1600, Screen.width), h = Mathf.Max(900, Mathf.RoundToInt(w * Screen.height / (float)Mathf.Max(1, Screen.width)));
                 var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
-                tex.SetPixels32(RenderShot(w, h)); tex.Apply();
+                var shotPx = RenderShot(w, h);
+                tex.SetPixels32(shotPx); tex.Apply();
                 File.WriteAllBytes(Path.Combine(dir, name + ".png"), tex.EncodeToPNG());
+                // blightfx: in a Mire run, the same shot with the server's truth over it (GameBootstrap.MireTruth.cs)
+                if (hordeState.IsMire && hordeState.Mire.HasMass)
+                {
+                    PaintMireTruth(shotPx, w, h, name);
+                    tex.SetPixels32(shotPx); tex.Apply();
+                    File.WriteAllBytes(Path.Combine(dir, name + "_truth.png"), tex.EncodeToPNG());
+                }
                 Destroy(tex);
                 Debug.Log("FB-SHOTS " + name + " (particles live " + fx.Live + ", skipped so far " + fx.Skipped + ", fps " + waitFps.ToString("0.0") + ")");
             }
@@ -298,6 +312,21 @@ namespace SE.Runtime.App
                 else Debug.Log("FB-SHOTS ref: no mountain");
                 int lt = Nearest(t => wm.IsLake(t), land, 80f);
                 if (lt >= 0) yield return View("lake_tactical", TileAt(lt), 8f, 40f, 40f);
+                // foliage lane (2026-12-22): a wood's edge (a forest hex with open ground beside it) close up, at tactical and
+                // operational zoom, and rocks on the nearest hill or fell close up; the tree counts go in the perf lines
+                bool OpenNear(int t) { for (int d = 0; d < 6; d++) { int n = g.Nb[t * 6 + d]; if (n >= 0 && wm.Known[n] != 0 && (wm.Biome[n] == 2 || wm.Biome[n] == 3)) return true; } return false; }
+                int ft = Nearest(t => wm.Biome[t] == 4 && OpenNear(t), land, 70f);
+                if (ft >= 0)
+                {
+                    yield return View("forest_close", TileAt(ft), 2.2f, 150f, 22f);
+                    yield return View("forest_low", TileAt(ft), 1.4f, 60f, 12f);
+                    yield return View("forest_tactical", TileAt(ft), 5f, 150f);
+                    yield return View("forest_operational", TileAt(ft), 16f, 150f);
+                }
+                else Debug.Log("FB-SHOTS ref: no forest edge");
+                int kt = Nearest(t => wm.Biome[t] == 8 || wm.Biome[t] == 9, land, 70f);
+                if (kt >= 0) yield return View("rocks_close", TileAt(kt), 2.4f, 110f, 26f);
+                else Debug.Log("FB-SHOTS ref: no hill");
                 // lighting pass (2026-12-22): the biome's dawn, dusk and night presets (Atmosphere time of day), the
                 // countryside at tactical zoom and the units on the coast; then back to the day for the perf lines
                 {
@@ -317,7 +346,7 @@ namespace SE.Runtime.App
                 {
                     Cam(coast, d, alongYaw + 60f); yield return Settle(1.5f);
                     yield return Wait(5f);
-                    Debug.Log($"FB-SHOTS perf ref {tag} {zoomName}: {waitFps:0.0} fps, {1000f / Mathf.Max(.1f, waitFps):0.00} ms/frame");
+                    Debug.Log($"FB-SHOTS perf ref {tag} {zoomName}: {waitFps:0.0} fps, {1000f / Mathf.Max(.1f, waitFps):0.00} ms/frame, trees {terrain.TreeInstancesDrawn} (shadows {terrain.TreeShadowInstances}), rocks {terrain.RockInstancesDrawn}");
                 }
                 {
                     float t0 = Time.realtimeSinceStartup;
@@ -329,11 +358,89 @@ namespace SE.Runtime.App
                 rts.PitchOverride = -1f;
             }
 
+            // ruins lane (2026-12-22): the ruin overhaul's views ('fbruins' staging, devFeedbackScenario.js stageRuins;
+            // tools/fb-shots.mjs --scenario=ruins). Each ruined city (a tank and a rifle squad of yours beside it for scale)
+            // at close, tactical and operational zoom, plus a low close-up; the point objective ruin; your base's four
+            // damage bands and the facility lost outright; then the frame time over the biggest ruined city at three zooms.
+            if (Want("ruins"))
+            {
+                var home = P(fbStage?["home"]);
+                IEnumerator View(string name, Vector3 at, float d, float yaw, float pitch = -1f, float settle = 2.5f)
+                {
+                    Cam(at, d, yaw, pitch); yield return Settle(settle); Cam(at, d, yaw, pitch); yield return Shot("ruins_" + name);
+                }
+                var cities = fbStage?["cities"] as JArray;
+                int n = 0;
+                if (cities != null) foreach (var cj in cities)
+                {
+                    var c = P(cj);
+                    string kind = (string)cj["kind"] ?? "city";
+                    float toward = YawAlong(g.DxWrap(c.x, home.x), home.z - c.z);
+                    string id = $"{n++}_{kind}";
+                    yield return View(id + "_close", c, 2.6f, toward + 200f, 34f);
+                    yield return View(id + "_low", c + Quaternion.Euler(0, toward, 0) * new Vector3(0, 0, -.6f), 1.6f, toward + 160f, 16f);
+                    yield return View(id + "_tactical", c, 6.5f, toward + 210f);
+                    yield return View(id + "_operational", c, 15f, toward + 210f);
+                }
+                if (fbStage?["point"] is JObject pj)
+                {
+                    var pp = P(pj);
+                    yield return View("point_" + ((string)pj["kind"] ?? "site") + "_close", pp, 2.2f, 30f, 32f);
+                    yield return View("point_" + ((string)pj["kind"] ?? "site") + "_tactical", pp, 6f, 30f);
+                }
+                if (fbStage?["damaged"] is JArray dmg)
+                {
+                    foreach (var dj in dmg)
+                    {
+                        var dp = P(dj);
+                        yield return View("damage_" + (int)dj["hp"], dp, 2.2f, 40f, 30f, 3f);
+                    }
+                    yield return View("damage_base_tactical", home, 7f, 40f);
+                }
+                if (cities != null && cities.Count > 0)
+                {
+                    var c = P(cities[0]);
+                    foreach (var (zoomName, d) in new[] { ("tactical", 6.5f), ("operational", 15f), ("strategic", 60f) })
+                    {
+                        Cam(c, d, 30f); yield return Settle(1.5f);
+                        yield return Wait(5f);
+                        Debug.Log($"FB-SHOTS perf ruins {zoomName}: {waitFps:0.0} fps, {1000f / Mathf.Max(.1f, waitFps):0.00} ms/frame");
+                    }
+                }
+            }
             // fb/cleanup (2026-12-22): the 'fbridge' staging (server stageRidge; tools/fb-shots.mjs --scenario=ridge). First your
             // base close and wide (base_close, base_wide: no decorative buildings around it now). Then the ridge side-on and low,
             // while a Warthog, a helicopter and a bomber patrol across it (ridge_NN, every .6 s while one is within 5 of it).
             // With -perf-off airterrain the aircraft keep the old fixed height over the ground (the before shots). FB-ALT
             // lines log each aircraft's drawn height over the ground under it.
+            // mapevents (2026-12-22): the 'fbmev' staging (server stageMapEvents; tools/fb-shots.mjs --scenario=mev, and
+            // --scenario=mevoff for the same scene without events). Shots are named mev_after_* / mev_before_*: the warnings with
+            // the interface (banner, minimap marks), the ford as the water rises and once it is flooded with the column turning
+            // away, the supply crate and its smoke with your squads claiming it, and the storm at operational and strategic zoom.
+            if (Want("mev"))
+            {
+                string tag = battleKey == "fbmev" ? "mev_after_" : "mev_before_";
+                var ford = P(fbStage?["ford"]); var drop = P(fbStage?["drop"]); var from = P(fbStage?["from"]);
+                var fdir = fbStage?["dir"] is JObject fd ? new Vector2((float)fd["x"], (float)fd["z"]) : new Vector2(1f, 0f);
+                float across = YawAlong(-fdir.y, fdir.x), along = YawAlong(fdir.x, fdir.y);
+                float t0 = Time.realtimeSinceStartup;
+                IEnumerator At(float s) { while (Time.realtimeSinceStartup - t0 < s) yield return null; }
+                Cam(ford, 16f, along + 25f); yield return At(2.5f); Cam(ford, 16f, along + 25f);
+                yield return WindowShot(tag + "warn_ui");
+                Cam(ford, 5f, across, 30f); yield return At(4.5f); Cam(ford, 5f, across, 30f); yield return Shot(tag + "ford_rising");
+                Cam(drop, 4f, along + 40f, 32f); yield return At(7f); Cam(drop, 4f, along + 40f, 32f); yield return Shot(tag + "drop_warn");
+                Cam(ford, 5f, across, 30f); yield return At(13f); Cam(ford, 5f, across, 30f); yield return Shot(tag + "ford_flooded");
+                Cam(drop, 3.6f, along + 40f, 30f); yield return At(16f); Cam(drop, 3.6f, along + 40f, 30f); yield return Shot(tag + "drop_crate");
+                Cam(ford, 16f, along + 25f); yield return At(19f); Cam(ford, 16f, along + 25f); yield return WindowShot(tag + "live_ui");
+                Cam(ford, 22f, along); yield return Settle(1f); yield return Shot(tag + "storm_op");
+                Cam(ford, 70f, along); yield return Settle(1.5f); yield return Shot(tag + "storm_far");
+                Cam(ford + (from - ford) * .4f, 10f, across + 20f, 40f); yield return At(30f); Cam(ford + (from - ford) * .4f, 10f, across + 20f, 40f); yield return Shot(tag + "column");
+                Cam(ford, 5f, across, 30f); yield return Wait(4f);
+                Debug.Log($"FB-SHOTS perf {tag}ford tactical: {waitFps:0.0} fps");
+                Cam(ford, 22f, along); yield return Wait(4f);
+                Debug.Log($"FB-SHOTS perf {tag}storm operational: {waitFps:0.0} fps");
+                rts.PitchOverride = -1f;
+            }
             if (Want("basewide"))
             {
                 var home = P(fbStage?["home"]);
@@ -370,6 +477,47 @@ namespace SE.Runtime.App
                 }
                 if (k == 0) Debug.Log("FB-SHOTS ridge: no aircraft came near the ridge");
                 rts.PitchOverride = -1f;
+            }
+            // fb/matchreport (2026-12-22): the 'fbreport' staging (server devReportScenario.js; tools/fb-shots.mjs --scenario=report,
+            // or reportblight for the Blight report). 'counters': the staged counter battle side-on while the EFFECTIVE / RESISTED
+            // markers come up (counters_NN; window shots, the markers are interface), then the adaptation notice (adapt_notice).
+            // 'report': the staging ends the match at its endAt; the post-match card with the report (report, report_scrolled).
+            // With -perf-off counters,matchreport: no markers, no notice and the old army-only chart (the before shots).
+            if (Want("counters"))
+            {
+                var cf = P(fbStage?["field"]);
+                var cd = fbStage?["dir"] is JObject cdo ? new Vector2((float)cdo["x"], (float)cdo["z"]) : new Vector2(1f, 0f);
+                float side = YawAlong(-cd.y, cd.x);
+                // the frame follows the fight: the middle of the staged units still standing (the field point if none are)
+                var staged = new System.Collections.Generic.List<int>();
+                foreach (var key in new[] { "mine", "theirs" }) if (fbStage?[key] is JArray ids) foreach (var id in ids) staged.Add((int)id);
+                Vector3 Fight()
+                {
+                    Vector3 sum = Vector3.zero; int n = 0;
+                    foreach (int id in staged) { var p = UnitAt(id); if (p.HasValue) { sum += p.Value; n++; } }
+                    if (n > 0) Debug.Log("FB-SHOTS counters: " + n + " staged units around " + (sum / n) + ", field " + cf);
+                    return n > 0 ? sum / n : cf;
+                }
+                cf = Fight();
+                Cam(cf, 6.5f, side, 40f);
+                yield return Settle(2.5f);
+                for (int k = 0; k < 8; k++)
+                {
+                    Cam(Fight(), k % 2 == 0 ? 6.5f : 4.8f, side + (k % 3 - 1) * 14f, 40f);
+                    yield return Wait(.9f);
+                    yield return WindowShot("counters_" + k.ToString("00"));
+                }
+                yield return WindowShot("adapt_notice");
+                rts.PitchOverride = -1f;
+            }
+            if (Want("report"))
+            {
+                float until = Time.realtimeSinceStartup + 150f;
+                while (!session.MatchOver && Time.realtimeSinceStartup < until) yield return Wait(.5f);
+                Debug.Log("FB-SHOTS report: match over " + session.MatchOver);
+                yield return Wait(5.5f);   // the card opens 3.5 s after the game-over message, then fades in
+                yield return WindowShot("report");
+                if (hud != null && hud.DevScrollPostMatch()) { yield return Wait(.6f); yield return WindowShot("report_scrolled"); }
             }
 
             // 0. the Mire and the Worm (mirevol lane, 2026-12-20): the HordeBench heap and worm scenes (a synthetic field at
@@ -620,6 +768,61 @@ namespace SE.Runtime.App
                     }
                     else Debug.Log("FB-SHOTS no standing spire");
                 }
+                // blightfx (2026-12-22): the Worm about to surface (the ground cracking and heaving in a ring) and its glowing core,
+                // a Spore Spire swelling before a glob, and a spire dying if one is shot down
+                if (Want("mirefx"))
+                {
+                    float giveUp = Time.realtimeSinceStartup + 120f, yawSide = yawOut + 90f;
+                    int heave = 0, core = 0, heaveKey = -1;
+                    float coreNext = 0f;
+                    while (Time.realtimeSinceStartup < giveUp && (heave < 4 || core < 3))
+                    {
+                        if (hordeState.Worms.Count == 0) { yield return null; continue; }
+                        var w = hordeState.Worms[0];
+                        float el = w.Elapsed + (time - w.At), left = w.Duration - el;
+                        int key = w.Id * 100000 + Mathf.RoundToInt(w.X0 * 37f + w.Z0 * 101f);
+                        if (w.Phase == 2 && left < 1.4f && left > .1f && heave < 4 && key != heaveKey)
+                        {
+                            heaveKey = key;
+                            var at = new Vector3(w.X1, 0, w.Z1);
+                            AimAt(at, .1f, heave % 2 == 0 ? 4.5f : 9f, yawSide, heave % 2 == 0 ? 30f : 44f);
+                            yield return null;
+                            Clean("mirefx_heave_" + heave++);
+                            continue;
+                        }
+                        if ((w.Phase == 0 || w.Phase == 1) && core < 3 && Time.realtimeSinceStartup > coreNext && w.Mass > .5f)
+                        {
+                            var at = w.Phase == 0 ? new Vector3(w.X0, 0, w.Z0) : new Vector3((w.X0 + w.X1) * .5f, 0, (w.Z0 + w.Z1) * .5f);
+                            AimAt(at, w.Phase == 0 ? .5f * w.Mass : w.Apex * .55f, w.Phase == 0 ? 3.6f : 7f, yawOut + 60f + core * 60f, 18f);
+                            yield return null;
+                            Clean("mirefx_core_" + core++);
+                            coreNext = Time.realtimeSinceStartup + 2f;
+                        }
+                        yield return null;
+                    }
+                    Debug.Log("FB-SHOTS mirefx worm: heave " + heave + " core " + core);
+                    int standing = -1;
+                    for (int i = 0; i < hordeState.Spires.Count; i++) if (hordeState.Spires[i].State == 1 && hordeState.Spires[i].Grown >= .99f) { standing = i; break; }
+                    if (standing >= 0)
+                    {
+                        var sp = hordeState.Spires[standing];
+                        var at = new Vector3(sp.X, 0, sp.Z);
+                        for (int k = 0; k < 10; k++) { AimAt(at, .5f, 2.4f, yawOut + 40f, 24f); yield return Wait(.35f); AimAt(at, .5f, 2.4f, yawOut + 40f, 24f); yield return Shot("mirefx_spire_" + k); }
+                    }
+                    float seenDie = fbSpireDieAt; giveUp = Time.realtimeSinceStartup + 40f;
+                    while (fbSpireDieAt == seenDie && Time.realtimeSinceStartup < giveUp) yield return null;
+                    if (fbSpireDieAt != seenDie)
+                    {
+                        var at = fbSpireDieP; float t0 = Time.realtimeSinceStartup;
+                        foreach (float f in new[] { .2f, .9f, 1.8f, 2.6f })
+                        {
+                            while (Time.realtimeSinceStartup < t0 + f) { AimAt(at, .4f, 2.6f, yawOut + 40f, 26f); yield return null; }
+                            Clean("mirefx_spiredie_" + Mathf.RoundToInt(f * 10f));
+                        }
+                    }
+                    else Debug.Log("FB-SHOTS mirefx: no spire died");
+                    rts.PitchOverride = -1f;
+                }
                 if (Want("mire"))
                 {
                     var wide = Vector3.Lerp(home, tide, .5f);
@@ -704,6 +907,71 @@ namespace SE.Runtime.App
                     Debug.Log("FB-SHOTS corrupt: hexes " + (mireCorruption?.Count ?? 0));
                     rts.PitchOverride = -1f;
                 }
+            }
+
+            // BF. blightfx (2026-12-22, 'fbfx' staging, server devFeedbackScenario.js stageFx): the Mire hurt. The tide reaching a
+            // line of machine guns and flamethrowers with guns shelling it: the front at operational zoom over time (lanes,
+            // the fire line and its smoke, husks), shell craters as they open and close (blightfx_crater_<n>_<s>), the lanes
+            // and the fire line at battle zoom, the dead and the scorch after
+            if (Want("blightfx"))
+            {
+                var home = P(fbStage?["home"]); var edge = P(fbStage?["edge"]); var dirM = P(fbStage?["dir"]); var guns = P(fbStage?["guns"]);
+                float yawOut = YawAlong(dirM.x, dirM.z);
+                var front = edge + new Vector3(dirM.x, 0, dirM.z) * 1.2f;
+                // wait for the mass to reach the guns (the front within 3 of the line), at most 90 s
+                float until = Time.realtimeSinceStartup + 90f;
+                Cam(Vector3.Lerp(home, front, .7f), 20f, yawOut);
+                while (Time.realtimeSinceStartup < until)
+                {
+                    var f = hordeState.Mire; bool close = false;
+                    if (f.HasMass)
+                        for (int i = 0; i < f.ActiveCount && !close; i++)
+                        {
+                            int t = f.Active[i];
+                            float x = SE.Core.World.HexMath.CenterX(t, f.W), z = SE.Core.World.HexMath.CenterZ(t, f.W);
+                            float dx = g.DxWrap(edge.x, x), dz = z - edge.z;
+                            if (dx * dx + dz * dz < 9f && f.Mass(t, 1f) > 30f) close = true;
+                        }
+                    if (close) break;
+                    yield return Wait(.5f);
+                }
+                Debug.Log("FB-SHOTS blightfx engaged after " + (Time.realtimeSinceStartup - started).ToString("0") + " s");
+                yield return Settle(6f);
+                Cam(front, 18f, yawOut, 50f); yield return Settle(1f); yield return Shot("blightfx_op_0");
+                Cam(front, 24f, yawOut + 30f, 55f); yield return Settle(1f); yield return Shot("blightfx_op_1");
+                // craters: each new blast framed as it opens and as it closes
+                int craters = 0; float seen = fbThrowAt; until = Time.realtimeSinceStartup + 50f;
+                while (craters < 3 && Time.realtimeSinceStartup < until)
+                {
+                    if (fbThrowAt == seen) { yield return null; continue; }
+                    seen = fbThrowAt;
+                    var at = fbThrowP; float t0 = Time.realtimeSinceStartup;
+                    float[] when = { .15f, .9f, 2.2f, 4.2f };
+                    for (int s = 0; s < when.Length; s++)
+                    {
+                        while (Time.realtimeSinceStartup < t0 + when[s]) { AimAt(at, .2f, s == 0 ? 6f : 5f, yawOut + 30f, 42f); yield return null; }
+                        Clean("blightfx_crater_" + craters + "_" + s);
+                    }
+                    AimAt(at, .2f, 14f, yawOut, 50f); yield return null; Clean("blightfx_crater_" + craters + "_op");
+                    craters++;
+                    seen = fbThrowAt;
+                }
+                // the lanes and the fire line at battle zoom, along and across the line
+                for (int k = 0; k < 4; k++)
+                {
+                    var at = front + new Vector3(-dirM.z, 0, dirM.x) * ((k - 1.5f) * 1.6f);
+                    AimAt(at, .2f, k % 2 == 0 ? 6f : 8f, yawOut + (k % 2 == 0 ? 15f : -35f), 38f);
+                    yield return Settle(1.5f);
+                    yield return Shot("blightfx_front_" + k);
+                }
+                AimAt(front, .2f, 3.2f, yawOut + 20f, 30f); yield return Settle(1f); yield return Shot("blightfx_close_0");
+                AimAt(front, .2f, 3.2f, yawOut - 60f, 34f); yield return Settle(1f); yield return Shot("blightfx_close_1");
+                // a minute on: the dead, the scorch and the smoke at operational zoom and close
+                yield return Settle(25f);
+                Cam(front, 18f, yawOut, 50f); yield return Settle(1f); yield return Shot("blightfx_op_2");
+                AimAt(edge + new Vector3(dirM.x, 0, dirM.z) * .6f, .1f, 4f, yawOut + 40f, 40f); yield return Settle(1f); yield return Shot("blightfx_after_0");
+                Cam(Vector3.Lerp(guns, front, .6f), 11f, yawOut + 90f, 35f); yield return Settle(1f); yield return Shot("blightfx_after_1");
+                rts.PitchOverride = -1f;
             }
 
             // MV. miremoves (2026-12-22): the Mire's moves ('fbmoves' staging, server devFeedbackScenario.js stageMoves forces

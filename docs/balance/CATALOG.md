@@ -122,7 +122,7 @@ off the threat. p(pen) = clamp(.5 + (pen − armour)/6). Indirect fire and aircr
 | heavy_weapons | Heavy Weapons Facility | 2 | 310/180 | 32 | 520 |  |  |  |  |  |  | trains field_gun, sp_artillery, air_defense, supply_truck |
 | airfield | Airfield | 2 | 360/220 | 38 | 450 |  |  |  |  | 7 |  | trains helicopter, fighter, recon_drone, bomber |
 | advanced_lab | Advanced Systems Lab | 3 | 450/300 | 42 | 380 |  |  |  |  |  |  | trains oneway_drone, recon_drone, autonomous_tank, missile_battery |
-| missile_silo | Strategic Missile Facility | 3 | 750/500 | 60 | 1250 | fortified |  |  |  |  |  |  |
+| missile_silo | Strategic Missile Facility | 3 | 680/570 | 60 | 1250 | fortified |  |  |  |  |  |  |
 | barricade | Sandbag Barricade | 1 | 20/0 | 4 | 240 | fortified |  |  |  |  |  | cover 0.25 |
 | city_turret | Perimeter Turret | 1 | 85/20 | 20 | 360 | fortified | 13 | mg | 3.4 | 7 |  |  |
 | guard_post | Watchtower | 1 | 100/15 | 16 | 180 | fortified | 10 | mg_light | 2.3 | 6 | 1/1 |  |
@@ -313,8 +313,8 @@ off the threat. p(pen) = clamp(.5 + (pen − armour)/6). Indirect fire and aircr
 ## Strategic missile (nuke pass, 2026-12-13; details and before/after in NUKE.md)
 | Item | Value |
 |---|---|
-| Prerequisites | Tier III base, Advanced Systems Lab, Strategic Missile Facility (750/500, 60 s, 1250 HP, fortified) |
-| Missile | 1440 materials / 1140 energy, 120 s charge, one per silo (the charge is the cooldown) |
+| Prerequisites | Tier III base, Advanced Systems Lab, Strategic Missile Facility (680/570, 60 s, 1250 HP, fortified) |
+| Missile | 1800 materials / 2070 energy (pacing 2026-12-22; R26 2160 / 1710), 120 s charge, one per silo (the charge is the cooldown) |
 | Range, flight | 58; 14 + 0.2 × distance s (17–26 s) |
 | Warning | global launch notice; target marker, countdown and siren for anyone with forces within radius + 3 or eyes on the aim point |
 | Interception | decided at 60 % of the flight: AA battery 38 %, air defence vehicle 30 %, ≤ 4 shots, 8 s cooldown per interceptor |

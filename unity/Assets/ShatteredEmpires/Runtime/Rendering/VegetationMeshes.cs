@@ -150,7 +150,7 @@ namespace SE.Runtime.Rendering
         public static Mesh Speck(bool pine)
         {
             var m = new MeshBuilder();
-            if (pine) m.Cylinder(Vector3.up * .14f, .32f, 0, .86f, 5, Color.white);
+            if (pine) m.Cylinder(Vector3.up * .10f, .27f, 0, 1.0f, 5, Color.white);   // foliage lane: the narrow spruce (build_trees.py)
             else m.Ellipsoid(new Vector3(.02f, .71f, .02f), new Vector3(.36f, .33f, .34f), Color.white, 3, 5);
             return m.Build(pine ? "Far fir speck" : "Far broadleaf speck");
         }

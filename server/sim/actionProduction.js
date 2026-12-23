@@ -19,6 +19,7 @@ import { ACTION_BUILDINGS, ACTION_RESOURCES, ACTION_UNITS, PRODUCTION, trainsAt 
 import { stampUnit } from './actionUnitUpgrades.js';
 import { itemCapacity } from './droneSwarm.js';
 import { blightArmyLimit } from './hordeDefs.js';
+import { factoryFactor, portSupply } from './ruinPerks.js';   // fb/ruinperks
 //
 // 2026-11-20 (Ticket 1 "still missing" / Ticket 3, BASE_MENU_REWORK.md §2): items are produced in the order they were
 // queued. b.order lists every queued item's unit type in queue order (the per-type queues keep their counts, payment
@@ -35,9 +36,8 @@ export function productionCapacity(game, b) {
   const def = ACTION_BUILDINGS[b.type];
   if (!def?.trains || !b.done) return 0;
   const site = game.siteById.get(b.site);
-  const bonus = !!site && (site.kind === 'industrial' && b.type === 'motor_works' || site.kind === 'military' && b.type === 'barracks' ||
-    site.kind === 'coastal' && b.type === 'airfield');
-  return (def.production ?? 1) / ((bonus ? .88 : 1) * (1 - .15 * ((b.level || 1) - 1)));
+  // ruin perks (fb/ruinperks): industrial works and heavy weapons .85, military barracks .88, coastal airfield .88
+  return (def.production ?? 1) / (factoryFactor(site, b.type) * (1 - .15 * ((b.level || 1) - 1)));
 }
 
 const zero = () => { const o = {}; for (const k of ACTION_RESOURCES) o[k] = 0; return o; };
@@ -139,7 +139,8 @@ function supplyMax(game) { return Math.min(ERA_ARMY_LIMIT[2] + SUPPLY_GROWTH.bon
 /** A civ's army limit at a game time (era limit + the supply bonus, within the match's maximum and the lobby limit). */
 export function eraLimit(game, civ, time = game.time) {
   const base = ERA_ARMY_LIMIT[Math.max(0, Math.min(2, civ.age))];
-  return Math.min(game.armyLimit, Math.max(base, Math.min(supplyMax(game), base + supplyBonus(game, time))));
+  // fb/ruinperks: + the coastal cities' port supply (ruinPerks.portSupply; still within the lobby limit)
+  return Math.min(game.armyLimit, Math.max(base, Math.min(supplyMax(game), base + supplyBonus(game, time))) + portSupply(game, civ));
 }
 /** The next supply raise for a civ: { at (game s), limit }, or null when the limit no longer grows. */
 export function nextSupply(game, civ) {

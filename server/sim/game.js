@@ -690,7 +690,8 @@ export class Game {
     if (this.over) return;
     this.over = true;
     this.winner = { civ: civ.id, name: civ.name, how, team: civ.team };   // team: the whole team wins (action team games)
-    this.outbox.push([-1, { t: 'over', winner: this.winner, stats: this.civs.filter((c) => !c.isRebel).map((c) => this.civSummary(c)) }]);
+    // report: the action RTS's end-of-match report (ActionGame.overReport, matchReport.js); absent in the legacy ruleset
+    this.outbox.push([-1, { t: 'over', winner: this.winner, stats: this.civs.filter((c) => !c.isRebel).map((c) => this.civSummary(c)), report: this.overReport?.() }]);
   }
   eliminate(civ) {
     if (!civ.alive || civ.isRebel) return;

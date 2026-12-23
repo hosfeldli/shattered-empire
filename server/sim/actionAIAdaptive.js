@@ -11,7 +11,7 @@
 //     brings it back to ADAPTIVE.start. The level is never a
 //     resource bonus: it only changes how well the AI plays (constants.aiProfile interpolates the skill).
 //     A side far ahead also *eases off* (p.adapt.ease 0..1): longer breathers and a bigger army before each push, so a
-//     lead is pressed home over several pushes instead of one avalanche. The ease fades out between minutes 25 and 35 (ADAPT.fade),
+//     lead is pressed home over several pushes instead of one avalanche. The ease fades out between minutes 20 and 30 (ADAPT.fade),
 //     so every match still comes to an end.
 //  2. Beats (R20). build -> (probe) -> push -> consolidate | breather -> build. A probe is a small fast detachment that
 //     feels out the enemy's front and harasses its outskirts. A push is the existing task-force operation, opened by a
@@ -27,14 +27,15 @@
 //     falls to SHIELD.min when the strongest hostile side is far ahead of its own, and its field defences are cheaper
 //     by the same factor while it is under attack (actionBases.fieldCost). The defender's advantage grows with the
 //     attacker's lead, so a snowball slows down at every base it reaches; it fades out over SHIELD.fade (minutes
-//     35-45), so a beaten side cannot hold its last bases for good.
+//     25-35 since the pacing pass, 2026-12-22), so a beaten side cannot hold its last bases for good.
 //
 // Determinism: no randomness (styles come from a hash of the seed and seat). Saved with the plan (p.adapt: plain
 // numbers and strings). Cost: one O(units) power pass every 10 s for the whole game, the rest per plan call.
 import { ADAPTIVE, aiLevel } from './constants.js';
 import { ACTION_UNITS } from './actionDefinitions.js';
 import { distance } from './actionNavigation.js';
-import { WAVES, tempo, teamPushing } from './actionAIWaves.js';   // 2026-12-19: late-game waves and team offensives
+import { WAVES, tempo, teamPushing } from './actionAIWaves.js';
+import { lateClock, paceSiege } from './mapPace.js';   // aimatch (2026-12-22): per-map pacing   // 2026-12-19: late-game waves and team offensives
 
 export const ADAPT = {
   every: 20,        // s between strength evaluations
@@ -42,28 +43,34 @@ export const ADAPT = {
   span: 4,          // level target: start + span x (the gap beyond the dead band) behind; ahead it eases at 60 % of that
   dead: .12,        // ratios within 1 +- dead: the level returns to ADAPTIVE.start
   lead: [1.3, 2],   // team power ratio where the leader starts to ease off, and where it eases off fully
-  fade: [1500, 2100],   // s: the ease fades out over this window (25 -> 35 min), so matches still end
+  fade: [1200, 1800],   // s: the ease fades out over this window (20 -> 30 min), so matches still end (pacing 2026-12-22: was 25 -> 35)
   // s: the closing bars (actionAI: superiority, a 30-strong army, parity, any 16-strong army) and the time after which
   // the beats no longer hold an attack back
-  close: [1200, 1500, 1800, 2100], free: 1800, band: [2100, 2700],   // 2026-12-19 late-game tempo: free 2100 -> 1800 (minute 30)
+  // pacing (2026-12-22, pacing.js item 5): band [2100, 2700] -> [1800, 2400] (minutes 30-40)
+  close: [1200, 1500, 1800, 2100], free: 1800, band: [1800, 2400],   // 2026-12-19 late-game tempo: free 2100 -> 1800 (minute 30)
 };
 // the defender's advantage (updateStanding): structures take x shield damage, field defences cost x shield under attack
 // fade: s, the window over which the advantage fades out late in a match (R10 verify: a beaten side kept it for good, and
 // with it the last bases of a 4v4 held out for 15-30 minutes)
 // late: [from s, full s, factor]: from minute 35 to 45 every structure takes up to 1.6x damage (2026-12-19 late-game tempo:
 // 4v4s ground on for 15-30 minutes once one side had won the field; long sieges now end)
-export const SHIELD = { from: 1.2, full: 2.4, min: .72, siege: 60, fade: [1800, 2400], late: [2100, 2700, 1.6] };   // 2026-12-19: fade [2100, 2700] -> [1800, 2400]
+// pacing (2026-12-22, pacing.js item 5): fade [1800, 2400] -> [1500, 2100] and late [2100, 2700] -> [1800, 2400] (five minutes
+// earlier: the economy pass brings the decisive lead about ten minutes sooner)
+export const SHIELD = { from: 1.2, full: 2.4, min: .72, siege: 60, fade: [1500, 2100], late: [1800, 2400, 1.6] };   // 2026-12-19: fade [2100, 2700] -> [1800, 2400]
 
 /**
  * Match styles. opening: earliest push (s); push: army needed for a push, as a share of the army floor; probes per
  * cycle; breather: [min, max] s after a push; consolidate: s holding a captured front; works: works budget factor;
  * armour / artillery: composition tilt; raid: task-force raiders (+1 always when large enough, -1 never); prep: s of
  * artillery preparation before a push steps off.
+ * aimatch (2026-12-22, actionAIStyles): fort: armed works per base beyond the tables (actionAIWorks.defendBase);
+ * worksStart: s added to the planned works' start; counter: counter-attacks a beaten attack at any level (actionAI);
+ * a raider (raid 1) also sends raid parties between pushes (actionAIStyles.raidParty).
  */
 export const STYLES = {
-  combined: { name: 'Combined arms', opening: 570, push: 1, probes: 1, breather: [80, 120], consolidate: 80, works: 1, armour: .03, artillery: .02, raid: 0, prep: 24 },
-  raider: { name: 'Raider', opening: 500, push: .85, probes: 2, breather: [55, 85], consolidate: 55, works: .8, armour: .06, artillery: -.02, raid: 1, prep: 16 },
-  turtler: { name: 'Turtler', opening: 690, push: 1.2, probes: 1, breather: [110, 160], consolidate: 120, works: 1.45, armour: -.02, artillery: .06, raid: -1, prep: 32 },
+  combined: { name: 'Combined arms', opening: 570, push: 1, probes: 1, breather: [80, 120], consolidate: 80, works: 1, armour: .03, artillery: .02, raid: 0, prep: 24, fort: 0, worksStart: 0, counter: false },
+  raider: { name: 'Raider', opening: 500, push: .85, probes: 2, breather: [55, 85], consolidate: 55, works: .8, armour: .06, artillery: -.02, raid: 1, prep: 16, fort: -1, worksStart: 60, counter: false },
+  turtler: { name: 'Turtler', opening: 690, push: 1.2, probes: 1, breather: [110, 160], consolidate: 120, works: 1.45, armour: -.02, artillery: .06, raid: -1, prep: 32, fort: 2, worksStart: -150, counter: true },
 };
 const STYLE_WEIGHTS = { warlord: { raider: 5, combined: 3, turtler: 1 }, merchant: { combined: 4, turtler: 3, raider: 2 }, builder: { turtler: 5, combined: 3, raider: 1 } };
 const BEATS = ['build', 'probe', 'push', 'consolidate', 'breather'];
@@ -131,9 +138,10 @@ export function updateStanding(game) {
     if (!c.alive || c.horde) { if (c.siegeShield !== undefined) c.siegeShield = 1; continue; }
     const [mine, theirs] = sides(game, c, tp);
     const lead = theirs / Math.max(1, mine);
-    const late = Math.max(0, Math.min(1, (SHIELD.fade[1] - game.time) / (SHIELD.fade[1] - SHIELD.fade[0])));
+    const clock = lateClock(game);
+    const late = Math.max(0, Math.min(1, (SHIELD.fade[1] - clock) / (SHIELD.fade[1] - SHIELD.fade[0])));
     const k = Math.max(0, Math.min(1, (lead - SHIELD.from) / (SHIELD.full - SHIELD.from))) * late;
-    const [l0, l1, lf] = SHIELD.late, worn = 1 + (lf - 1) * Math.max(0, Math.min(1, (game.time - l0) / (l1 - l0)));
+    const [l0, l1, lf] = SHIELD.late, worn = (1 + (lf - 1) * Math.max(0, Math.min(1, (clock - l0) / (l1 - l0)))) * paceSiege(game);
     c.siegeShield = Math.round((1 - (1 - SHIELD.min) * k) * worn * 1000) / 1000;
   }
 }
@@ -181,13 +189,14 @@ export function adaptStep(game, civ, p, owned, floor) {
     // integrate (+0.12 every 20 s while behind at all), so a lasting 15 % gap pinned the trailing team at Expert and the
     // leader at Standard for good: the skill gap cancelled the lead and evenly matched 4v4s ground on past 60 minutes.
     const off = 1 - ratio, past = Math.abs(off) - ADAPT.dead;
-    // 2026-12-19 late-game tempo: the band fades out over ADAPT.band (minutes 35-45), so an even late match is decided by
+    // 2026-12-19 late-game tempo: the band fades out over ADAPT.band (minutes 30-40 since pacing 2026-12-22), so an even late match is decided by
     // play, not held level by the trailing side's skill boost (20-match check: 2v2 remnants of 4v4s ground on past 75 min)
-    const band = Math.max(0, Math.min(1, (ADAPT.band[1] - game.time) / (ADAPT.band[1] - ADAPT.band[0])));
+    const clock = lateClock(game);   // aimatch: the map's late-game clock (mapPace)
+    const band = Math.max(0, Math.min(1, (ADAPT.band[1] - clock) / (ADAPT.band[1] - ADAPT.band[0])));
     const want = past <= 0 ? ADAPTIVE.start : ADAPTIVE.start + Math.sign(off) * past * ADAPT.span * (off < 0 ? .6 : 1) * band;
     const lv = a.level ?? ADAPTIVE.start, goal = Math.max(ADAPTIVE.min, Math.min(ADAPTIVE.max, want));
     a.level = Math.round((lv + Math.max(-ADAPT.step, Math.min(ADAPT.step, goal - lv))) * 1000) / 1000;
-    const fade = Math.max(0, Math.min(1, (ADAPT.fade[1] - game.time) / (ADAPT.fade[1] - ADAPT.fade[0])));
+    const fade = Math.max(0, Math.min(1, (ADAPT.fade[1] - clock) / (ADAPT.fade[1] - ADAPT.fade[0])));
     a.ease = Math.round(Math.max(0, Math.min(1, (ratio - ADAPT.lead[0]) / (ADAPT.lead[1] - ADAPT.lead[0]))) * fade * 100) / 100;
   }
   // ---- beats
@@ -285,12 +294,14 @@ export function runProbe(game, civ, p, owned, enemy, home, target, moveGroup) {
   moveGroup(game, group, point, { mode: 'assault' });
 }
 /** Unit ids a probe holds (kept out of operations and expansions). */
-export const probeIds = (p) => (p.probe ? p.probe.ids : []);
+// aimatch (2026-12-22): and the raider's raid party between pushes (actionAIStyles.raidParty)
+export const probeIds = (p) => [...(p.probe ? p.probe.ids : []), ...(p.party ? p.party.ids : [])];
 
 /** A short summary for diagnostics and the spectator inspector. */
 export function adaptReport(civ) {
   const a = civ.aiPlan?.adapt;
   if (!a) return null;
-  return { level: Math.round(aiLevel(civ) * 100) / 100, style: STYLES[a.style]?.name || a.style, beat: a.beat, ratio: a.ratio, ease: a.ease, pushes: a.pushes, won: a.won, lost: a.lost };
+  return { level: Math.round(aiLevel(civ) * 100) / 100, style: STYLES[a.style]?.name || a.style, beat: a.beat, ratio: a.ratio, ease: a.ease, pushes: a.pushes, won: a.won, lost: a.lost,
+    raids: a.raids || 0, counters: a.counters || 0 };
 }
 export const _test = { hash, BEATS };

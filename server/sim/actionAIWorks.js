@@ -27,7 +27,8 @@ import { aiArmyLimit } from './actionProduction.js';
 import { productionCommitment } from './actionProduction.js';
 import { centerOf, distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
 import { enemyGrid, moveGroup, picketIds, UnitGrid } from './actionAIOps.js';
-import { styleOf } from './actionAIAdaptive.js';   // R20: a turtler fortifies more, a raider less
+import { styleOf } from './actionAIAdaptive.js';
+import { settleFirst } from './pacing.js';   // pacing (2026-12-22): a city waiting for its headquarters   // R20: a turtler fortifies more, a raider less
 
 // Perf (2026-11-19): a works pass asked "which of my structures / trench hexes are near here" dozens of times, each a
 // scan of every building (or fieldwork) in the game. The civ's own lists are gathered once per tick and refreshed
@@ -220,6 +221,9 @@ function budget(game, civ, p, w, bases, own) {
   let reserve = 0;
   const target = game.siteById.get(p.target), nearFloor = own.length >= armyFloor(game) * .8;
   if (p.state === 'Expanding' && target?.owner === civ.id && !target.hq) reserve = Math.max(reserve, settlementCost(game, civ, target.claimRoad).materials);
+  // pacing (2026-12-22): from minute 10 any city held a minute without a headquarters (settleFirst), not only the target
+  const settle = settleFirst(game, civ, bases);
+  if (settle) reserve = Math.max(reserve, settlementCost(game, civ, settle.claimRoad).materials);
   if (nearFloor && civ.age === 0 && game.time > 135 && bases[0] && !headquarters(game, bases[0])?.project && own.length >= 7) reserve = Math.max(reserve, TIERS[1].cost.materials);
   // the economy build-out comes first: while the main base has an open ring site, keep the price of a facility in hand
   if (bases[0] && openSlots(game, bases[0]).length) reserve = Math.max(reserve, 200);
@@ -321,7 +325,8 @@ const trenchNear = (game, civ, point, r) => { let n = 0; for (const f of ownWork
 function defendBase(game, civ, p, w, b, ctx, s, plan, main) {
   const level = b.level, era = civ.age >= 1 ? 1 : 0, minute = game.time / 60;
   const attacked = w.attacks.some((r) => r.site === s.id && game.time - r.t < 180), recent = attacked || w.attacks.some((r) => r.site === s.id && game.time - r.t < 300);
-  let cap = AI_WORKS.baseCap[level] + (minute >= 18 && level >= 1 ? 2 : 0) + (attacked ? 1 : 0);
+  // aimatch (2026-12-22): the style's own lean (a turtler +2 armed works per base, a raider -1)
+  let cap = Math.max(1, AI_WORKS.baseCap[level] + (minute >= 18 && level >= 1 ? 2 : 0) + (attacked ? 1 : 0) + (styleOf(civ).fort || 0));
   if (!main && !attacked) cap = Math.max(1, Math.ceil(cap * .6));
   let total = fieldNear(game, civ, s, 11).length, waiting = false;
   for (let i = 0; i < plan.axes.length && total < cap; i++) {
@@ -540,7 +545,7 @@ export function aiWorks(game, civ, bases, own, enemy, p) {
   w.wantAt = game.time + 1.5;
   const b = budget(game, civ, p, w, bases, own);
   manLines(game, civ, p, bases, own);
-  if (game.time < AI_WORKS.start[level] && !b.threatened) return;
+  if (game.time < AI_WORKS.start[level] + (styleOf(civ).worksStart || 0) && !b.threatened) return;   // aimatch: a turtler digs in sooner
   const ctx = { tries: AI_WORKS.tries, builds: AI_WORKS.builds + (level >= 3 ? 1 : 0), strokes: 1 };
   // engineers can only build so much at once: no new orders while several are still unbuilt
   let pending = 0;
@@ -674,6 +679,25 @@ export function digConsolidation(game, civ, p, bases, own, at, toward) {
   }
   if (!fieldNear(game, civ, at, 3.2).length) place(game, civ, w, b, ctx, civ.age >= 1 && w.armor >= 2 ? 'turret' : 'bunker', along(at, a, -1.1), a);
   return dug;
+}
+
+/**
+ * aimatch (2026-12-22): brace a base for an armoured push seen coming (actionAIRush). The approach counts as an attack axis
+ * (the works budget runs as threatened, the axes are recomputed toward it) and as armour (axisMix puts Anti-Armor
+ * Emplacements on it); the next works pass runs at once. Paid from the works wallet like any planned work.
+ */
+export function braceAxis(game, civ, p, site, toward) {
+  if (!AI_WORKS.enabled || !site || !toward) return;
+  const w = state(game, civ, p), a = round2(bearing(site, toward));
+  w.armor = Math.max(w.armor || 0, 3);
+  const last = w.attacks.find((r) => r.site === site.id && angDiff(r.a, a) < .5);
+  if (last) last.t = game.time;
+  else {
+    w.attacks.unshift({ site: site.id, a, t: game.time });
+    const plan = w.bases[site.id];
+    if (plan && !plan.axes.some((x) => angDiff(x.a, a) < .62)) plan.at = -1e9;
+  }
+  w.next = Math.min(w.next, game.time);
 }
 
 export const _test = { angDiff, bearing, along, chokeAlong, frontOf, state };

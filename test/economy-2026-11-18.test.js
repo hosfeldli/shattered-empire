@@ -14,18 +14,18 @@ const { commandAck } = await import('../server/commandAck.js');
 const create = () => new ActionGame({ id: 'econ-1118', seed: 41, style: 'pangaea', slots: [{ human: true }, { human: true }] });
 
 test('strategic missiles cost three times the old price; the missile battery vehicle is unchanged', () => {
-  assert.deepEqual(MISSILE_PROJECT.cost, { materials: 2160, energy: 1710 });   // R26 (2026-12-18): 1.5x the 1440 / 1140
+  assert.deepEqual(MISSILE_PROJECT.cost, { materials: 1800, energy: 2070 });   // pacing (2026-12-22): R26's 3870 total, now energy-leaning
   assert.deepEqual(ACTION_UNITS.missile_battery.cost, { materials: 310, energy: 185 });
   const g = create(), civ = g.civs[0], site = g.sites[0], slots = openSlots(g, site);
   civ.age = 2;
   addFacility(g, civ, site, 'advanced_lab', slots[0], { instant: true });
   const silo = addFacility(g, civ, site, 'missile_silo', slots[1], { instant: true });
-  civ.res = { materials: 2159, energy: 5000 };
+  civ.res = { materials: 1799, energy: 5000 };
   assert.ok(g.command(0, { c: 'missileBuild', id: silo.id }).error, 'the old price no longer suffices');
-  civ.res = { materials: 2500, energy: 1800 };
+  civ.res = { materials: 2500, energy: 2100 };
   assert.ok(!g.command(0, { c: 'missileBuild', id: silo.id }).error);
-  assert.deepEqual(civ.res, { materials: 340, energy: 90 });
-  assert.equal(g.defs.MISSILE.cost.materials, 2160, 'the client reads the price from defs');
+  assert.deepEqual(civ.res, { materials: 700, energy: 30 });
+  assert.equal(g.defs.MISSILE.cost.materials, 1800, 'the client reads the price from defs');
 });
 
 test('every trainable unit queues with an empty stockpile and starts once funds arrive (train, batchTrain, legacy)', () => {

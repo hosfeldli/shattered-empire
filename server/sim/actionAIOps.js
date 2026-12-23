@@ -25,6 +25,9 @@ import { centerOf, distance, tileAt, wrapX } from './actionNavigation.js';
 import { GROUND_PACE, moveGroup as orderGroup } from './actionOrders.js';
 import { battleForce } from './actionAITactics.js';   // round 3: strength with armour and posture (used at run time only)
 import { ADAPT, styleOf } from './actionAIAdaptive.js';
+import { cancelProduction, productionQueues } from './actionProduction.js';   // aimatch: a training spare is stopped before it is cleared
+import { CHURN_EVERYWHERE, CRUSH } from './pacing.js';   // pacing (2026-12-22): an overwhelming Final Assault does not walk in step
+import { lateClock, paceOf } from './mapPace.js';   // aimatch (2026-12-22): per-map pacing (the late-game clock)
 import { followUps, logWave } from './actionAIWaves.js';   // 2026-12-19: late-game waves   // R20: the match style (raiders, artillery preparation)
 
 const { advanceBase, construct, demolish, facilitiesAt, headquarters, openSlots } = basesApi;
@@ -694,7 +697,7 @@ function engage(game, civ, p, f, units, target, enemy) {
   return true;
 }
 
-function runRaid(game, civ, p, op, f, units, home, target, enemy) {
+export function runRaid(game, civ, p, op, f, units, home, target, enemy) {
   if (!units.length) return;
   const centre = { x: units[0].x, z: units[0].z };
   let raid = f.raid && game.siteById.get(f.raid.site);
@@ -848,13 +851,13 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
       maxEta = Math.max(maxEta, distance(home, f.rally) / pace(ground));
     }
     // a Final Assault (clear superiority) waits at most a minute for stragglers: pressure matters more than form
-    op.musterLimit ??= game.time + Math.min(p.state === 'Final Assault' ? 60 : 220, 30 + maxEta * 1.15);
+    op.musterLimit ??= game.time + Math.min(p.state === 'Final Assault' ? (p.crush ? CRUSH.muster : 60) : 220, 30 + maxEta * 1.15);
     if (ready) p.progressAt = game.time;
     if (strike || !ready && game.time < op.musterLimit) return;
     // R20: a telegraphed push. Before the forces step off, the guns shell the objective for the style's preparation time
     // and its owner is told an attack is coming (a human reads the barrage and gets ready, as against a human enemy)
     // R10 verify (2026-12-19): late in a match (ADAPT.free) a Final Assault goes in without the preparation (up to 80 s)
-    if (p.state === 'Final Assault' && game.time > ADAPT.free) op.prepDone = true;
+    if (p.state === 'Final Assault' && lateClock(game) > ADAPT.free) op.prepDone = true;
     if (!op.prepDone && prepare(game, civ, p, op, pool, target, home)) return;
     // step off: the force with the longest way in leaves first, so all axes reach the objective together
     const etas = assault.map((f) => { const g = unitsOf(f).filter((u) => !isAir(u)); return g.length ? distance(f.rally, target) / pace(g) : 0; });
@@ -941,10 +944,11 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
  * the muster-at-the-rally march.
  */
 export const APPROACH = { near: 24, bound: 14, body: .7, fight: 150, beaten: 1.85, regroup: 35, stale: 45 }   // 2026-12-19: regroup 20 -> 35 (order reversals);
-const lateOperation = (game, p) => p.state === 'Final Assault' || game.time > ADAPT.free;
+const lateOperation = (game, p) => p.state === 'Final Assault' || lateClock(game) > ADAPT.free;
 
 function approachMarch(game, civ, p, assault, unitsOf, enemy, home, target) {
   let far = false;
+  const bound = APPROACH.bound * (p.crush ? CRUSH.bound : 1);   // pacing: longer bounds for an overwhelming Final Assault
   for (const f of assault) {
     const ground = unitsOf(f).filter((u) => !isAir(u));
     if (!ground.length) { f.fieldSince = null; continue; }
@@ -992,7 +996,7 @@ function approachMarch(game, civ, p, assault, unitsOf, enemy, home, target) {
       const R = routeAlong(game, bodyAnchor(near, target, median), target, routeClasses(near));
       if (R) {
         if ((f.routeBest ?? 1e6) > R.total + .65) { f.routeBest = R.total; f.routeAt = game.time; f.progressAt = game.time; p.progressAt = Math.max(p.progressAt, game.time); }
-        const wp = pointAlong(game, R, Math.min(APPROACH.bound, Math.max(0, R.total - (APPROACH.near - 4))));
+        const wp = pointAlong(game, R, Math.min(bound, Math.max(0, R.total - (APPROACH.near - 4))));
         // forward only, unless the body has not gained ground on the route for APPROACH.stale s (the way changed: a bridge
         // fell, a crossing jammed): then the bound restarts from where the body stands
         const stale = game.time - (f.routeAt ?? game.time) > APPROACH.stale;
@@ -1003,7 +1007,7 @@ function approachMarch(game, civ, p, assault, unitsOf, enemy, home, target) {
       } else {
         // no ground route for any of the force's classes (a river without a bridge, the sea): the old line, then the
         // rally march (its own routing and the bridging engineers handle the crossing)
-        const want = Math.max(APPROACH.near - 4, median - APPROACH.bound);
+        const want = Math.max(APPROACH.near - 4, median - bound);
         if (f.wpDist == null || want < f.wpDist - 3) { f.wpDist = f.wpDist == null ? want : Math.min(f.wpDist, want); f.wp = wayPoint(game, near, target, f.wpDist) || f.wp; }
       }
     }
@@ -1082,7 +1086,21 @@ export function strategicProgram(game, civ, p, owned, enemy, bases) {
   const n = p.nuke ??= { frontKey: '', frontAt: game.time, launches: 0, next: 0, stalemate: false, saving: false };
   if (game.time >= (n.checkAt || 0)) {
     n.checkAt = game.time + 15;
-    const key = game.sites.filter((s) => s.slots && s.owner >= 0).map((s) => s.id + ':' + s.owner).join(',');
+    // aimatch (2026-12-22, mapPace churn): on a map whose pace says so, a site that keeps changing hands (3+ times in 10
+    // minutes: Fortress Pass's Keep, fought over for 50 minutes) is a tug of war, not a moving front, and stays out of the
+    // key; before, every flip reset the stalemate clock and the strategic programme never started
+    let churned = null;
+    // pacing (2026-12-22, pacing.js item 6): on every map unless its pace says churn: false
+    if (paceOf(game)?.churn ?? CHURN_EVERYWHERE) {
+      const flips = n.flips ??= {};
+      for (const s of game.sites) if (s.slots) {
+        const f = flips[s.id] ??= { owner: s.owner, at: [] };
+        if (f.owner !== s.owner) { f.owner = s.owner; f.at.push(Math.round(game.time)); }
+        f.at = f.at.filter((t) => game.time - t < 600);
+      }
+      churned = new Set(Object.keys(flips).filter((id) => flips[id].at.length >= 3).map(Number));
+    }
+    const key = game.sites.filter((s) => s.slots && s.owner >= 0 && !churned?.has(s.id)).map((s) => s.id + ':' + s.owner).join(',');
     if (key !== n.frontKey) { n.frontKey = key; n.frontAt = game.time; }
   }
   // blightally (2026-12-22): The Blight is no rival for the strategic programme (in e61a5e the AI ally declared a
@@ -1090,11 +1108,12 @@ export function strategicProgram(game, civ, p, owned, enemy, bases) {
   const rivals = game.civs.some((c) => c.alive && !c.horde && c.id !== civ.id && game.hostile(civ.id, c.id));
   const failures = Math.max(0, ...Object.values(p.failedAt || {}));
   const ratio = sumStrength(owned) / Math.max(1, p.enemyPeak || 0);
-  const late = game.time >= prof.nukeAfter && rivals;
+  const clock = lateClock(game);   // aimatch: the map's late-game clock (mapPace)
+  const late = clock >= prof.nukeAfter && rivals;
   const reasons = [];
   if (late && game.time - n.frontAt >= prof.frontStall) reasons.push(`front unchanged for ${Math.round((game.time - n.frontAt) / 60)} min`);
   if (late && failures >= prof.failures) reasons.push(`${failures} failed assaults`);
-  if (late && game.time >= prof.nukeAfter + 240 && ratio > .7 && ratio < 1.45 && game.time - n.frontAt >= prof.frontStall / 2) reasons.push('forces at parity');
+  if (late && clock >= prof.nukeAfter + 240 && ratio > .7 && ratio < 1.45 && game.time - n.frontAt >= prof.frontStall / 2) reasons.push('forces at parity');
   const was = n.stalemate;
   // hysteresis: a declared stalemate holds for 3 minutes, so the programme does not flicker on and off
   if (reasons.length) n.stalemateAt = game.time;
@@ -1160,6 +1179,20 @@ function buildSilo(game, civ, p, n, bases, labOnly = false) {
   return (n.siloReserve = siloStep(game, civ, p, n, bases, labOnly));
 }
 
+// aimatch (2026-12-22): the strategic programme's hold on its host base. While the programme works toward its lab and
+// silo, buildArmy keeps `keep` free ring sites at the host (programmeHold). Before, the reservation applied only while
+// the programme banked (n.saving), which the preparation phase never does: the AI pulled down a "redundant" Barracks
+// to clear a ring site, buildArmy put a new Barracks on the empty site the same second, and 10-30 s later the programme
+// pulled that one down again (up to 17 demolitions a match in tools/ai-demolish-probe.mjs, a base that never settled).
+const HOLD = { span: 90, clearEvery: 45 };
+const DEMOLISH_ORDER = ['barracks', 'heavy_weapons', 'airfield', 'motor_works'];
+/** Free ring sites at `site` that the strategic programme holds for its lab and silo (0: none). */
+export function programmeHold(game, p, site) {
+  const h = p?.nuke?.hold;
+  if (!h || h.site !== site.id || game.time >= h.until) return 0;
+  return h.keep;
+}
+
 function siloStep(game, civ, p, n, bases, labOnly) {
   const silo = ACTION_BUILDINGS.missile_silo.cost, labCost = ACTION_BUILDINGS.advanced_lab.cost;
   // only bases with a known enemy headquarters within missile range can host the programme (when any can)
@@ -1168,29 +1201,47 @@ function siloStep(game, civ, p, n, bases, labOnly) {
   const operational = bases.filter((s) => headquarters(game, s)?.done);
   const ready = operational.some(inRange) ? operational.filter(inRange) : operational;
   const lab = (s) => facilitiesAt(game, s).find((b) => b.type === 'advanced_lab');
-  if (labOnly && ready.some(lab)) return null;
+  // the free ring sites the host still needs: one for the silo, one more while it has no lab
+  const hold = (s) => { n.host = s.id; n.hold = { site: s.id, until: game.time + HOLD.span, keep: lab(s) ? 1 : 2 }; };
   for (const s of ready) if (lab(s)?.done && openSlots(game, s).length) {
-    n.host = s.id;
-    if (!construct(game, civ, s, 'missile_silo').error) { note(game, p, `Strategic Missile Facility under construction at ${s.name}.`); return null; }
+    hold(s);
+    if (labOnly) return null;   // preparation: the lab stands, the silo waits for the stalemate (its site stays held)
+    if (!construct(game, civ, s, 'missile_silo').error) { n.hold = null; note(game, p, `Strategic Missile Facility under construction at ${s.name}.`); return null; }
     return silo;
   }
-  if (ready.some((s) => lab(s) && !lab(s).done)) return labOnly ? null : silo;   // a lab is being built: wait for it, saving for the silo
-  // a lab where a second ring site will be free for the silo (research cities first)
-  const host = ready.filter((s) => s.tier >= 2).sort((a, b) => Number(b.kind === 'research') - Number(a.kind === 'research') ||
+  const building = ready.find((s) => lab(s) && !lab(s).done);
+  if (building) { hold(building); return labOnly ? null : silo; }   // a lab is being built: wait for it, saving for the silo
+  // the host: the one already chosen while it is still fit (a host that changed with every free site cleared a site at
+  // one base, then another), else a tier-2 base with a lab, else the research city or the base with the most free sites
+  const fit = ready.filter((s) => s.tier >= 2);
+  const host = fit.find((s) => s.id === n.host) || fit.find((s) => lab(s)) || fit.sort((a, b) => Number(b.kind === 'research') - Number(a.kind === 'research') ||
     openSlots(game, b).length - openSlots(game, a).length || a.id - b.id)[0];
   if (!host) return null;
-  n.host = host.id;   // buildArmy leaves this base's free ring sites to the programme
-  if (lab(host)?.done || openSlots(game, host).length >= (lab(host) ? 1 : 2)) {
-    if (!lab(host) && !construct(game, civ, host, 'advanced_lab').error) { note(game, p, `Advanced Systems Lab under construction at ${host.name}.`); return labOnly ? null : silo; }
+  hold(host);   // buildArmy leaves this base's free ring sites to the programme
+  if (labOnly && lab(host)) return null;
+  const free = openSlots(game, host).length;
+  if (!lab(host) && free >= 2) {
+    if (!construct(game, civ, host, 'advanced_lab').error) { note(game, p, `Advanced Systems Lab under construction at ${host.name}.`); return labOnly ? null : silo; }
     return labCost;
   }
-  // no ring site free: demolish one redundant facility (a type the AI holds two of), as a player would
-  const all = bases.flatMap((s) => facilitiesAt(game, s)).filter((b) => b.done);
-  const count = (type) => all.filter((b) => b.type === type).length;
-  const spare = facilitiesAt(game, host).filter((b) => b.done && !b.project && ['barracks', 'heavy_weapons', 'airfield', 'motor_works'].includes(b.type) && count(b.type) >= 2)
-    .sort((a, b) => ['barracks', 'heavy_weapons', 'airfield', 'motor_works'].indexOf(a.type) - ['barracks', 'heavy_weapons', 'airfield', 'motor_works'].indexOf(b.type) || a.id - b.id)[0];
-  if (spare && !demolish(game, civ, spare.id).error) note(game, p, `Cleared a ring site at ${host.name} for the strategic programme.`);
-  return labCost;
+  // no ring site free (a lab with no site for the silo, or no room for both): demolish one redundant facility (a type
+  // the AI holds two of), as a player would, at most one every HOLD.clearEvery s; the freed site stays held
+  if (game.time >= (n.clearAt ?? -1e9)) {
+    const all = bases.flatMap((s) => facilitiesAt(game, s)).filter((b) => b.done);
+    const count = (type) => all.filter((b) => b.type === type).length;
+    // an idle spare first; when every spare is training (the AI keeps both its works busy, so the demolition was refused
+    // for good and the lab never got its second site), its queue is cancelled (refunded) first, as a player would
+    const busy = (b) => productionQueues(b, game).length > 0;
+    const spare = facilitiesAt(game, host).filter((b) => b.done && !b.project && !b.upg && DEMOLISH_ORDER.includes(b.type) && count(b.type) >= 2)
+      .sort((a, b) => Number(busy(a)) - Number(busy(b)) || DEMOLISH_ORDER.indexOf(a.type) - DEMOLISH_ORDER.indexOf(b.type) || a.id - b.id)[0];
+    if (spare) for (const q of [...productionQueues(spare, game)]) cancelProduction(game, civ, spare.id, q.unit, 'all');
+    if (spare && !demolish(game, civ, spare.id).error) {
+      n.clearAt = game.time + HOLD.clearEvery;
+      n.cleared = (n.cleared || 0) + 1;
+      note(game, p, `Cleared a ring site at ${host.name} for the strategic programme.`);
+    }
+  }
+  return lab(host) ? silo : labCost;
 }
 
 /**

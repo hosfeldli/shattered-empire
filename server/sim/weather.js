@@ -109,6 +109,7 @@ export class Weather {
     this.cyclones = []; this.nextCy = 1;     // { id, x, y (cells), r (cells), s (0..1), spin (+1/-1), age, life (steps) } (legacy saves only: no new ones form)
     // storm systems: { id, kind, x, z (world), h (heading, radians, z south), v (world units/s), turn (rad/s), r, s, peak, fuel, spin, age, life (s), name }
     this.systems = []; this.nextSys = 1;
+    this.stamp = null;   // map events (mapEvents.js): (sc, sr, ss, weather) adds a storm event's cloud, rain and storm each step
     this.sysAt = STORM_SCHEDULE.first + this.rng.int(STORM_SCHEDULE.firstSpan);   // weather step (ver) of the next arrival
     this.climate();
     // a plausible start: some cloud where the air is humid
@@ -166,6 +167,7 @@ export class Weather {
     const sc = this.sc, sr = this.sr, ss = this.ss;
     sc.fill(0); sr.fill(0); ss.fill(0);
     if (this.systems.length) this.stampSystems(sc, sr, ss);
+    if (this.stamp) this.stamp(sc, sr, ss, this);
     for (let c = 0; c < n; c++) {
       const temp = this.temp[c] - 0.12 * Math.cos(season * Math.PI * 2);     // a seasonal swing
       // humidity: the sea and wet ground evaporate into the air, which slowly dries over land (fair to

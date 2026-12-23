@@ -142,7 +142,7 @@ namespace SE.Runtime.Rendering
             get
             {
                 if (gpuShader < 0)
-                    gpuShader = Material != null && RenderResources.Instanced != null && Material.shader == RenderResources.Instanced.shader ? 1 : 0;
+                    gpuShader = RenderResources.ReadsVisibleList(Material) ? 1 : 0;   // foliage lane: SE/Foliage reads it too
                 return gpuShader == 1;
             }
         }
