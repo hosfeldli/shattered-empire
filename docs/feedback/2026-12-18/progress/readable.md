@@ -98,7 +98,7 @@ The lane was wound down on 2026-12-23 with the user's move to 3 agents. The vehi
 - `tools/fb-shots.mjs`, `test/readable-upgrade-sync-2026-12-23.test.js`
 
 **Next steps.**
-1. Build the player under BUILD_LOCK and fix any compile errors.
+1. A player built from a9ebc80 is at D:\Projects\se_scratch\fb\player_readable\ShatteredEmpires.exe (Unity exit 0, no compile errors; log D:\Projects\se_scratch\fb\readable_build1.log). Rebuild under BUILD_LOCK after any change.
 2. Run the captures:
    - after: `node tools/fb-shots.mjs --player=<exe> --out=D:\Projects\se_scratch\fb\readable_shots\after --scenario=readable`
    - before: the same with `--perf-off=readable` into `...\readable_shots\before`.
