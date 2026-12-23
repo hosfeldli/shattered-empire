@@ -142,7 +142,12 @@ Release player at 1920x1080, high quality, with other lanes building on the same
 
 ## Tests
 
-See the final report (`npm test`, Unity EditMode).
+These ran after merging `feature/unity-client`.
+
+- `npm test`: 779 tests, 778 passed, 0 failed (the remaining one skipped). The 256x256 tick-budget test passed.
+- Unity EditMode (batch, under the editor lock): 16 tests, 15 passed, 1 ignored, 0 failed.
+
+Building footprints are unchanged, so `server/sim/actionFootprints.json` was not touched.
 
 ## Release notes
 
