@@ -263,11 +263,12 @@ test('map pacing: structures on a paced map take the map\'s siege factor while a
   assert.ok(Math.abs(g.civs[0].siegeShield - plain * 1.2) < .01, `${g.civs[0].siegeShield} vs ${plain} x 1.2`);
 });
 
-test('map pacing: on a churn map a site that keeps changing hands does not reset the stalemate clock', () => {
-  for (const churn of [true, false]) {
+// pacing (2026-12-22): the churn rule is the default on every map now (pacing.CHURN_EVERYWHERE); a map opts out with churn: false
+test('map pacing: a site that keeps changing hands does not reset the stalemate clock (unless the map opts out)', () => {
+  for (const churn of [true, undefined, false]) {
     const g = create([{ human: false, difficulty: 'normal' }, { human: true }]);
     const civ = g.civs[0], p = civ.aiPlan;
-    g.world.mapDef = { ...(g.world.mapDef || {}), pace: churn ? { churn: true } : {} };
+    g.world.mapDef = { ...(g.world.mapDef || {}), pace: churn === undefined ? undefined : { churn } };
     const site = g.sites.find((s) => s.slots && s.owner < 0);
     const bases = g.sites.filter((s) => s.owner === civ.id && s.slots);
     let t = 1000;
@@ -276,7 +277,7 @@ test('map pacing: on a churn map a site that keeps changing hands does not reset
     for (let i = 0; i < 4; i++) { site.owner = i % 2; step(); }
     const settled = p.nuke.frontAt;
     site.owner = 0; step(); site.owner = 1; step();
-    if (churn) assert.equal(p.nuke.frontAt, settled, 'flips of a churned site leave the clock alone');
-    else assert.ok(p.nuke.frontAt > settled, 'without the map flag every flip still resets it');
+    if (churn !== false) assert.equal(p.nuke.frontAt, settled, `flips of a churned site leave the clock alone (pace churn ${churn})`);
+    else assert.ok(p.nuke.frontAt > settled, 'a map that opts out: every flip still resets it');
   }
 });

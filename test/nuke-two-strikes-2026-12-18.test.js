@@ -38,9 +38,10 @@ function strike(g, silo, point) {
   for (let i = 0; i < 600 && [...g.projectiles.values()].some((p) => p.strategic); i++) { g.tick(); g.outbox.length = 0; }
 }
 
-test('R26: the missile costs 50% more (2160 / 1710)', () => {
-  assert.equal(MISSILE_PROJECT.cost.materials, 2160);
-  assert.equal(MISSILE_PROJECT.cost.energy, 1710);
+test('R26: the missile costs 50% more (3870 in all; 1800 / 2070 since the 2026-12-22 pacing pass)', () => {
+  assert.equal(MISSILE_PROJECT.cost.materials + MISSILE_PROJECT.cost.energy, 3870);
+  assert.equal(MISSILE_PROJECT.cost.materials, 1800);
+  assert.equal(MISSILE_PROJECT.cost.energy, 2070);
 });
 
 test('R26: one warhead leaves a tier III headquarters standing; two leave nothing of the base', () => {
