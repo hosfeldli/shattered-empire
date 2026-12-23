@@ -44,6 +44,13 @@ namespace SE.Runtime.UI
             ("low", "Hives erupt in neutral land from minute 7 and send slow waves at whoever is nearest. Burning a hive pays out."),
             ("high", "Hives erupt from minute 5 and send bigger, faster waves at whoever is nearest. Burning a hive pays out."),
         };
+        // map events (2026-12-22, server mapEvents.js): shown with the other victories, never with the Blight
+        static readonly (string id, string label)[] MapEventOptions = { ("on", "On"), ("off", "Off") };
+        static readonly (string id, string text)[] MapEventHelp =
+        {
+            ("on", "From minute 10, now and then: storms that ground aircraft, floods that close a river crossing, supply drops on contested ground. Each is announced ahead."),
+            ("off", "No storms, floods or supply drops: the map stays as it is."),
+        };
 
         /// <summary>
         /// Builds the Blight rows into <paramref name="parent"/>. <paramref name="objective"/> returns the chosen victory;
@@ -75,6 +82,12 @@ namespace SE.Runtime.UI
                 v => { set("blightOutbreak", MatchRulesOptions.Choice(v, MatchRulesOptions.BlightOutbreaks)); outbreakHelp.text = HelpFor(BlightOutbreakHelp, v); }, outbreakRows, 96);
             outbreakHelp = Line(HelpFor(BlightOutbreakHelp, outbreak.Value), "se-menu-help-line", outbreakRows);
 
+            Line("Map events", "se-menu-label", outbreakRows);
+            Label eventsHelp = null;
+            var events = UiKit.Segmented(Options(MapEventOptions), Cur(r => r.MapEvents, MatchRulesOptions.MapEventChoices),
+                v => { set("mapEvents", MatchRulesOptions.Choice(v, MatchRulesOptions.MapEventChoices)); eventsHelp.text = HelpFor(MapEventHelp, v); }, outbreakRows, 96);
+            eventsHelp = Line(HelpFor(MapEventHelp, events.Value), "se-menu-help-line", outbreakRows);
+
             void Refresh()
             {
                 bool horde = objective() == "horde";
@@ -92,6 +105,7 @@ namespace SE.Runtime.UI
                 mode.Value = Cur(r => r.BlightMode, MatchRulesOptions.BlightModes); modeHelp.text = HelpFor(BlightModeHelp, mode.Value);
                 difficulty.Value = Cur(r => r.BlightDifficulty, MatchRulesOptions.BlightDifficulties); difficultyHelp.text = HelpFor(BlightDifficultyHelp, difficulty.Value);
                 outbreak.Value = Cur(r => r.BlightOutbreak, MatchRulesOptions.BlightOutbreaks); outbreakHelp.text = HelpFor(BlightOutbreakHelp, outbreak.Value);
+                events.Value = Cur(r => r.MapEvents, MatchRulesOptions.MapEventChoices); eventsHelp.text = HelpFor(MapEventHelp, events.Value);
             }
             Refresh();
             return Refresh;
@@ -141,6 +155,7 @@ namespace SE.Runtime.UI
             if (key == "blightMode") rules.BlightMode = value;
             else if (key == "blightDifficulty") rules.BlightDifficulty = value;
             else if (key == "blightOutbreak") rules.BlightOutbreak = value;
+            else if (key == "mapEvents") rules.MapEvents = value;
         }
 
         /// <summary>The Blight pair that no longer applies after a victory change is cleared (local rules).</summary>
@@ -178,7 +193,9 @@ namespace SE.Runtime.UI
                 string m = OptionLabel(BlightModeOptions, r.BlightMode ?? "survival"), d = OptionLabel(BlightDifficultyOptions, r.BlightDifficulty ?? "veteran");
                 return $"Blight: {m}, {d}";
             }
-            return r.BlightOutbreak != null ? "Blight outbreak: " + OptionLabel(BlightOutbreakOptions, r.BlightOutbreak) : "";
+            var outbreak = r.BlightOutbreak != null ? "Blight outbreak: " + OptionLabel(BlightOutbreakOptions, r.BlightOutbreak) : "";
+            if (r.MapEvents == "off") outbreak = outbreak.Length > 0 ? outbreak + " · Map events: Off" : "Map events: Off";
+            return outbreak;
         }
     }
 }

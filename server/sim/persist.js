@@ -16,6 +16,7 @@ import { serializeBattlefield, restoreBattlefield } from './battlefield.js';
 import { serializeFieldworks, restoreFieldworks } from './fieldworks.js';
 import { battleBacklog } from './battles.js';
 import { restoreHorde, serializeHorde } from './horde.js';
+import { restoreMapEvents, serializeMapEvents } from './mapEvents.js';   // Round 4 map events
 import { restoreBuilding, restoreUnit } from './unitShape.js';
 import { lineMods, setMods, stampEngineer, stampUnit, ugOf } from './actionUnitUpgrades.js';   // R49 save migration
 
@@ -71,7 +72,9 @@ export function serializeGame(g) {
       // Scale Phase 3: the recent terrain changes (nav.pathTouched decides stuck-ladder replans from them)
       navChanges: g.nav?.changeLog || [],
       // BLIGHT survival mode (horde.js): waves, pending spawns, risings, hives, statistics and the shared flow fields
-      ...(g.horde ? { horde: serializeHorde(g) } : {}) } } : {}),
+      ...(g.horde ? { horde: serializeHorde(g) } : {}),
+      // Round 4 (2026-12-22): map events (schedule, generator, running events; a live flood's hexes)
+      mapEvents: serializeMapEvents(g) } } : {}),
     over: g.over, winner: g.winner, log: g.log.slice(-60), navVersion: g.navVersion, nextArmyId: getNextArmyId(),
     // v2: wrapped topology and world style
     wrap: WRAP, worldStyle: g.worldStyle, style: g.world.style,
@@ -228,6 +231,7 @@ export function restoreGame(data) {
     if (data.action.navTerrainVersion != null) g.nav.terrainVersion = data.action.navTerrainVersion;
     if (Array.isArray(data.action.navChanges)) g.nav.changeLog = data.action.navChanges;
     if (data.action.horde) restoreHorde(g, data.action.horde, data.units);
+    restoreMapEvents(g, data.action.mapEvents);
   } else g.rebuildTileUnits();
   return g;
 }
