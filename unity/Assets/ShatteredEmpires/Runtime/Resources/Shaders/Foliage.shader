@@ -192,7 +192,7 @@ Shader "SE/Foliage"
                     coverage = saturate(a);
                     // the painted leaf light and shade, eased a quarter toward flat: at the tactical zoom a full-contrast card
                     // reads as dark speckle between the leaves (stylized realism: quiet crowns, the silhouette and light carry them)
-                    detail = lerp(1.0h, tex.rgb / max((half)_LeafMean, .02h), .75h);
+                    detail = lerp(1.0h, tex.rgb / max((half)_LeafMean, .02h), .55h);   // trees2: eased 45% toward flat (calm at the tactical zoom; the clump value structure carries the form)
                     // a slow drift over the crown (branch to branch) and per tree, so a canopy is never one flat green
                     float3 q = i.positionWS * 9.0;
                     half patch = (half)(sin(q.x + sin(q.z * 1.3) * 1.7) * sin(q.z * .9 + q.y * 1.4) * .5 + .5);
