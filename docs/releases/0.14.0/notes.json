@@ -41,7 +41,10 @@
       "A base whose headquarters is destroyed now stays a destroyed base instead of turning back into a ruined town: the wrecked HQ on its pad, scorched and cratered roads and pads, burnt-out facilities and broken perimeter walls.",
       "A destroyed base you capture and restore keeps the ruins of its lost facilities until you build on those pads again.",
       "AI opponents now build an air arm from Tier II: the airfield goes up around minute 9 instead of 20, and the AI saves for helicopters, Warthogs and fighter jets instead of letting its ground factories spend everything first.",
-      "AI air wings are about three times larger in the mid game, fly twice as many sorties (patrols over the front, attacks on armour and aircraft, strikes) and still keep away from heavy air defence."
+      "AI air wings are about three times larger in the mid game, fly twice as many sorties (patrols over the front, attacks on armour and aircraft, strikes) and still keep away from heavy air defence.",
+      "Engineers sent to distant jobs now finish the trip: they no longer give up halfway after 45 seconds, turn back and pick another job.",
+      "Units held by a wreck and other units at the same time, such as a column queued through a wreck pile at a bridge end, now push through in about 4 seconds instead of standing for up to 12.",
+      "Wheeled vehicles wedged nose-in between buildings, or against a crowd with no room to back out, now shuffle round in a couple of seconds instead of creeping round for 20-40 seconds."
      ]
     }
    ]
