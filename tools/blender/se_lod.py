@@ -122,6 +122,9 @@ def finish(save, a, cls, level, **kw):
     pre = a.tri_count()
     a.decimate(max(budget, int(pre * .8)))   # gentle only: heavier collapses tear hard-surface parts
     print('[lod] %-18s %5d tris after dropping small parts -> %d' % (a.name, pre, a.tri_count()))
+    if a.tri_count() == 0:   # every part too small for this level (the autonomous tank's marker-light trim at lod2): write
+        print('[lod] %-18s empty, not written (the level above draws here)' % a.name)   # nothing; the runtime uses lod1
+        return
     save(a, ao_rays=8 if level == 1 else 5, **kw)
 
 # ---------------------------------------------------------------- vehicles
