@@ -541,12 +541,34 @@ export function stageRef(game) {
       if (u) { u.mode = 'guard'; u.stance = 'holdFire'; units.push(u); }
     }
   }
+  // trees2 (vehicles lane, 2026-12-23): units at a wood's edge, so the trees can be judged by how much of the ground and
+  // the units under and beside them stays in view (two squads and a tank of yours in the open, an enemy squad among the
+  // first trees; everyone holds fire, so the scene stays quiet for the other views)
+  let edge = -1, edgeBest = Infinity, open = -1;
+  for (let t = 0; t < N; t++) {
+    if (w.terr[t] !== T.FOREST || w.river[t]) continue;
+    let o = -1; for (let d = 0; d < 6; d++) { const n = NB[t * 6 + d]; if (n >= 0 && (w.terr[n] === T.GRASS || w.terr[n] === T.PLAINS) && !w.river[n]) { o = n; break; } }
+    if (o < 0) continue;
+    const d = distance(centerOf(t), home);
+    if (d > 4 && d < edgeBest) { edgeBest = d; edge = t; open = o; }
+  }
+  const edgeUnits = [];
+  const foe = game.civs.find((c) => c && c.id !== me.id && !c.horde);
+  if (edge >= 0) {
+    const fc = centerOf(edge), oc = centerOf(open);
+    const ex = dxBetween(fc.x, oc.x), ez = oc.z - fc.z, el = Math.hypot(ex, ez) || 1, ux = ex / el, uz = ez / el;
+    const at = (k, side) => ({ x: wrapX(fc.x + ux * k - uz * side), z: fc.z + uz * k + ux * side });
+    const place = (civ, type, p) => { const u = civ && (game.spawn(civ, type, p, .05) || game.spawn(civ, type, p, .3)); if (u) { u.mode = 'guard'; u.stance = 'holdFire'; edgeUnits.push(u); } return u; };
+    place(me, 'rifle_squad', at(.62, -.18)); place(me, 'rifle_squad', at(.62, .2)); place(me, 'tank', at(.82, 0));
+    place(foe, 'rifle_squad', at(.05, 0));
+  }
   game.refreshVisibility();
   const cp = coast >= 0 ? centerOf(coast) : null;
+  const ec = edge >= 0 ? centerOf(edge) : null, eo = edge >= 0 ? centerOf(open) : null;
   return {
     reply: { t: 'ack', scenario: {
-      name: 'fbref', arena: home.tile, A: units.map((u) => u.id), B: [],
-      fb: { home: { id: home.id, x: home.x, z: home.z }, field: { x: home.x, z: home.z }, coast: cp ? { x: cp.x, z: cp.z } : null, seaward, coastUnits: units.map((u) => u.id) },
+      name: 'fbref', arena: home.tile, A: units.concat(edgeUnits.filter((u) => u.owner === me.id)).map((u) => u.id), B: edgeUnits.filter((u) => u.owner !== me.id).map((u) => u.id),
+      fb: { home: { id: home.id, x: home.x, z: home.z }, field: { x: home.x, z: home.z }, coast: cp ? { x: cp.x, z: cp.z } : null, seaward, coastUnits: units.map((u) => u.id), forestEdge: ec ? { x: ec.x, z: ec.z, ox: eo.x, oz: eo.z } : null, edgeUnits: edgeUnits.map((u) => u.id) },
     } },
   };
 }

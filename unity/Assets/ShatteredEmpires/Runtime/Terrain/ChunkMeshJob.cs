@@ -419,7 +419,8 @@ namespace SE.Runtime.Landscape
         /// </summary>
         float TreeCount(int i, int b, float cx, float cz, float grove)
         {
-            float count = b == 4 ? 9.5f + grove * 5f : b == 6 ? 1.3f : b == 7 ? 2 : b == 8 ? 1 + grove * 2 : b == 9 ? .8f : b == 2 ? .12f + grove * 2.4f : b == 3 ? grove * 1.25f : 0;
+            float count = b == 4 ? 7.8f + grove * 4f :   // trees2: forests a little thinner (was 9.5 + 5 grove), so the ground shows between crowns
+                 b == 6 ? 1.3f : b == 7 ? 2 : b == 8 ? 1 + grove * 2 : b == 9 ? .8f : b == 2 ? .12f + grove * 2.4f : b == 3 ? grove * 1.25f : 0;
             if (b == 4)
             {
                 int wooded = 0;
@@ -1171,7 +1172,7 @@ namespace SE.Runtime.Landscape
                     // §30 dense forest (infantry cannot pass): a closed canopy of darker trees over thick undergrowth.
                     // Only interior forest hexes are dense, and every extra tree goes through the same LOD bands.
                     bool dense = b == 4 && Dense != null && Dense[i] != 0;
-                    if (dense) count = (17f + grove * 4f) * (Look == BiomeLook.Desert ? .45f : 1f);   // R12: a closed canopy (was 11-12)
+                    if (dense) count = (14f + grove * 3f) * (Look == BiomeLook.Desert ? .45f : 1f);   // R12: a closed canopy (was 11-12); trees2: 14-17 (was 17-21) with the open crowns
                     // R1/R15/R52: burnt and felled woods. Ash: charred snags, or the felled trunks lying away from the blast;
                     // scrub: a few of them left among low shrubs; young forest: the forest's own trees, small
                     int growth = Growth.IsCreated ? Growth[lr * Cs + lq] : 0, gStage = growth & 3, gDir = (growth >> 3) - 1;

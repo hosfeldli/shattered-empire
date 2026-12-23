@@ -33,6 +33,9 @@ SURF = {'PLAIN': 0, 'CONCRETE': 1, 'BRICK': 2, 'SHEET': 3, 'ROOFTILE': 4, 'ASPHA
 CAMO = [(.335, .335, .262), (.315, .285, .225), (.205, .205, .185)]   # olive drab, earth brown, dark drab
 CAMO_AIR = [(.56, .59, .61), (.44, .47, .50), (.36, .38, .41)]   # aircraft: two greys (third tone a darker grey)
 CAMO_HELI = [(.30, .33, .25), (.24, .26, .21), (.16, .17, .15)]  # helicopters: dark green tones
+# second pass (2026-12-22): ground vehicles' camouflage at a smaller, crisper scale (drawn units; was 1.9: two soft blobs a
+# hull, read as a smeared texture); aircraft keep their own
+CAMO_SCALE_GROUND = 4.6
 DUST = (.47, .42, .34)   # vehicles lane 2026-12-22: a little darker (the lower hull and wheels read as pale toy plastic)
 STEEL = (.50, .50, .48)
 
@@ -41,6 +44,9 @@ STEEL = (.50, .50, .48)
 SPEC = {
     'paint':   dict(col='camo', surf='ARMOR', wear=1.0, grime=1.0, ao=.85),
     'edge':    dict(col='camo', surf='ARMOR', wear=1.2, grime=1.0, ao=.85, shade=.86),   # bolted-on plates, a touch darker
+    # second pass (2026-12-22): tonal steps so turret, hull and skirts do not merge into one flat green
+    'paint2':  dict(col='camo', surf='ARMOR', wear=1.0, grime=.9, ao=.85, shade=1.07),   # turret: a touch lighter (sun-faded)
+    'skirt':   dict(col='camo', surf='ARMOR', wear=1.3, grime=1.25, ao=.85, shade=.90),  # side skirts: darker, dirtier
     'dark':    dict(col=(.20, .20, .19), surf='ARMOR', wear=.5, grime=.6, ao=.7),
     'steel':   dict(col=STEEL, surf='ARMOR', wear=0, grime=.6, ao=.7),
     # 2026-12-13: tyres are dark grey dusty rubber (they read as black blocks), glass is dark tinted (the shader adds the
@@ -60,6 +66,7 @@ SPEC = {
     'team':    dict(col=(.90, .90, .88), surf='ARMOR', wear=1.0, grime=.8, ao=.85, team=1),
     'trim':    dict(col=(.90, .90, .88), surf='ARMOR', wear=1.0, grime=.8, ao=.85, team=1),
     'glow':    dict(col=(.30, .50, .52), surf='SKIN', wear=0, grime=0, ao=0),   # vehicles lane: coated-lens teal (was toy cyan)
+    'lens':    dict(col=(.11, .14, .15), surf='SKIN', wear=0, grime=0, ao=0),   # vehicles lane pass 2: dark coated sensor glass
     'sheet':   dict(col='camo', surf='ARMOR', wear=.8, grime=1.0, ao=.85),   # soft-skin vehicles: painted sheet metal
     'polymer': dict(col=(.26, .27, .25), surf='ARMOR', wear=0, grime=.5, ao=.7),
     # crews riding on vehicles (scout): field uniform, skin, kit
@@ -288,9 +295,9 @@ def _bake_material(src, mode, markings, ground=0.0, camo_scale=1.9, seed=0.0, ca
     if s['col'] == 'camo':
         off = _n(nt, 'ShaderNodeVectorMath', operation='ADD'); nt.links.new(pos, off.inputs[0]); off.inputs[1].default_value = (seed, seed * .7, 0)
         p = off.outputs[0]
-        n1 = _noise(nt, p, camo_scale, 3, .5, .5)
+        n1 = _noise(nt, p, camo_scale, 2, .45, .35)
         off2 = _n(nt, 'ShaderNodeVectorMath', operation='ADD'); nt.links.new(p, off2.inputs[0]); off2.inputs[1].default_value = (7.3, 2.1, 5.5)
-        n2 = _noise(nt, off2.outputs[0], camo_scale * 1.3, 3, .5, .5)
+        n2 = _noise(nt, off2.outputs[0], camo_scale * 1.3, 2, .45, .35)
         brown = _smooth(nt, n1, .505, .515)
         black = _smooth(nt, n2, .585, .595)
         c = _mix(nt, brown, camo[0], camo[1])
@@ -322,17 +329,18 @@ def _bake_material(src, mode, markings, ground=0.0, camo_scale=1.9, seed=0.0, ca
         edge = _math(nt, 'SUBTRACT', 1.0, dot.outputs['Value'])
         chip = _noise(nt, pos, 60., 3, .7)
         wear = _smooth(nt, _math(nt, 'ADD', _math(nt, 'MULTIPLY', edge, 9.0 * s['wear']), _math(nt, 'MULTIPLY', _math(nt, 'SUBTRACT', chip, .5), 1.4)), .45, .75)
-        c = _mix(nt, _math(nt, 'MULTIPLY', wear, .8), c, (.44, .43, .40))
+        c = _mix(nt, _math(nt, 'MULTIPLY', wear, .9), c, (.52, .51, .47))   # second pass: brighter worn-metal edges
     # --- ambient occlusion (all parts) and cavity grime
-    ao = _n(nt, 'ShaderNodeAmbientOcclusion'); ao.samples = 24; ao.inputs['Distance'].default_value = .06; ao.only_local = False
+    ao = _n(nt, 'ShaderNodeAmbientOcclusion'); ao.samples = 24; ao.inputs['Distance'].default_value = .09; ao.only_local = False   # second pass: deeper creases (was .06)
     aof = _math(nt, 'ADD', _math(nt, 'MULTIPLY', ao.outputs['AO'], s['ao']), 1 - s['ao'])
     # --- dust and mud: lower hull gradient with noisy edge, dust on up-facing surfaces
     if s['grime'] > 0:
-        low = _smooth(nt, _math(nt, 'ADD', seppos.outputs['Z'], _math(nt, 'MULTIPLY', _math(nt, 'SUBTRACT', _noise(nt, pos, 9., 3, .6), .5), .08)), ground + .20, ground + .05)
+        low = _smooth(nt, _math(nt, 'ADD', seppos.outputs['Z'], _math(nt, 'MULTIPLY', _math(nt, 'SUBTRACT', _noise(nt, pos, 9., 3, .6), .5), .08)), ground + .26, ground + .05)
         cav = _math(nt, 'SUBTRACT', 1.0, ao.outputs['AO'])
         up = _smooth(nt, sepn.outputs['Z'], .55, .95)
         dustn = _smooth(nt, _noise(nt, pos, 6., 4, .6), .42, .7)
-        g = _math(nt, 'MAXIMUM', _math(nt, 'MULTIPLY', low, .58), _math(nt, 'MULTIPLY', _math(nt, 'MULTIPLY', up, dustn), .32), clamp=True)
+        g = _math(nt, 'MAXIMUM', _math(nt, 'MULTIPLY', low, .78),   # second pass: a stronger lower-hull gradient (was .58)
+                   _math(nt, 'MULTIPLY', _math(nt, 'MULTIPLY', up, dustn), .32), clamp=True)
         g = _math(nt, 'MAXIMUM', g, _math(nt, 'MULTIPLY', cav, .5), clamp=True)
         c = _mix(nt, _math(nt, 'MULTIPLY', g, s['grime']), c, DUST)
         # streaks: vertical rain/oil streaks on side faces
@@ -340,7 +348,7 @@ def _bake_material(src, mode, markings, ground=0.0, camo_scale=1.9, seed=0.0, ca
         sc = _n(nt, 'ShaderNodeCombineXYZ'); nt.links.new(seppos.outputs['X'], sc.inputs[0]); nt.links.new(seppos.outputs['Y'], sc.inputs[1])
         sc.inputs[2].default_value = 0
         str_n = _noise(nt, sc.outputs[0], 40., 2, .5)
-        streak = _math(nt, 'MULTIPLY', _smooth(nt, str_n, .55, .75), _math(nt, 'MULTIPLY', side, .22 * s['grime']))
+        streak = _math(nt, 'MULTIPLY', _smooth(nt, str_n, .55, .75), _math(nt, 'MULTIPLY', side, .30 * s['grime']))
         c = _mix(nt, streak, c, (.18, .16, .13))
     c = _mul(nt, c, None) if False else c
     aoc = _n(nt, 'ShaderNodeCombineColor')

@@ -324,6 +324,18 @@ namespace SE.Runtime.App
                     yield return View("forest_operational", TileAt(ft), 16f, 150f);
                 }
                 else Debug.Log("FB-SHOTS ref: no forest edge");
+                // trees2 (vehicles lane, 2026-12-23): units at a wood's edge (staged by stageRef), framed from the open ground
+                // looking into the trees, at tactical zoom and closer: how much of the ground and the units stays in view
+                if (fbStage?["forestEdge"] is JObject fe)
+                {
+                    var fp = new Vector3((float)fe["x"], 0, (float)fe["z"]);
+                    var op = new Vector3((float)fe["ox"], 0, (float)fe["oz"]);
+                    var mid = Vector3.Lerp(fp, op, .38f); mid.y = fp.y;
+                    float into = YawAlong(g.DxWrap(op.x, fp.x), fp.z - op.z);
+                    yield return View("forest_units", mid, 5f, into);
+                    yield return View("forest_units_close", mid, 2.4f, into + 20f, 30f);
+                }
+                else Debug.Log("FB-SHOTS ref: no staged forest edge");
                 int kt = Nearest(t => wm.Biome[t] == 8 || wm.Biome[t] == 9, land, 70f);
                 if (kt >= 0) yield return View("rocks_close", TileAt(kt), 2.4f, 110f, 26f);
                 else Debug.Log("FB-SHOTS ref: no hill");

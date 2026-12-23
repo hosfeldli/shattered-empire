@@ -132,7 +132,15 @@
       "A site that keeps changing hands now counts as a stalemate on every map, so AI opponents turn to their strategic programme instead of trading it for an hour.",
       "AI opponents with an overwhelming army now open a second front: a detachment strikes another rival's base while the main army presses its attack, so a lost 4-player match no longer drags on base by base.",
       "AI armies now choose their next objective by the actual ground route, so on island and river maps they take the base on the way first instead of marching past it.",
-      "In free-for-all matches, a player who runs away with the game now faces an alliance: the remaining AI rivals stop fighting each other and turn on the leader until the lead shrinks. You are told when it forms and when it breaks up."
+      "In free-for-all matches, a player who runs away with the game now faces an alliance: the remaining AI rivals stop fighting each other and turn on the leader until the lead shrinks. You are told when it forms and when it breaks up.",
+      "---",
+      "# Second pass (2026-12-23): \"The tanks don't look correct\"",
+      "Trees are thinner and more open. Crowns are a few separate leafy clumps on visible branches instead of one dense ball, so you can see the ground and your units under and between them from the battle camera.",
+      "Forests are a little less crowded, and spruces are slimmer with gaps between their branch tiers. Oaks spread wide and low, poplars stand as narrow columns, and birches are light and airy.",
+      "Tree foliage is calmer: each clump has a sunlit top and a shaded underside, and the fine leaf pattern no longer flickers as busy noise at the battle zoom.",
+      "Tank turrets are now lower and narrower, sitting on a visible turret ring with a wedge front and a centred gun mantlet, so the hull deck shows around them. The gun is slimmer and longer.",
+      "Tanks, IFVs and SP guns have shorter side skirts that show the road wheels, tracks with link detail that sag between the return rollers, and panel seams, welds and hatches on the armour.",
+      "Vehicle camouflage is smaller and crisper, edges show worn metal, the lower hull carries more dust and grime, and team markings are small sun-faded patches instead of bright panels."
      ]
     }
    ]
