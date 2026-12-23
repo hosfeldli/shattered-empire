@@ -543,6 +543,71 @@ export function stageVehicles(game) {
   };
 }
 
+// ------------------------------------------------------------------ 'fbruins' (ruins lane, 2026-12-22)
+// The ruin overhaul's reference views (user: "do an overhaul of the ruins so that they are scaled better to the game").
+// A quiet sandbox. Up to four neutral ruined cities of different kinds (the Metropolitan Ruins first), a tank and a
+// rifle squad of yours parked beside each for scale; on the nearest one the ring parcels remember destroyed facilities
+// (site.history, drawn as their burnt-out shells); a point objective (radar, energy...) ruin; and on your own base four
+// facilities at the four damage bands (100 / 70 / 45 / 20 %) plus one lost outright (its ruin). The client
+// (GameBootstrap.FeedbackShots.cs, group 'ruins') frames each at close, tactical and operational zoom.
+export function stageRuins(game) {
+  const me = game.civs[0];
+  game.units.clear(); game.movers.clear(); game.projectiles.clear();
+  me.res = { materials: Math.max(me.res?.materials || 0, 6000), energy: Math.max(me.res?.energy || 0, 2500) };
+  const home = game.sites.find((s) => s.owner === me.id && s.hq) || game.sites.find((s) => s.slots);
+  if (!home) return { error: 'No base to stage on.' };
+  const land = (s) => !isWater(game.world.terr[s.tile]);
+  const neutral = game.sites.filter((s) => s.slots && s.owner < 0 && !s.hq && land(s)).sort((p, q) => distance(p, home) - distance(q, home) || p.id - q.id);
+  const picked = [], kinds = new Set();
+  const metro = neutral.find((s) => s.kind === 'metro');
+  if (metro) { picked.push(metro); kinds.add('metro'); }
+  for (const s of neutral) { if (picked.length >= 4) break; if (!kinds.has(s.kind)) { picked.push(s); kinds.add(s.kind); } }
+  const units = [];
+  const park = (s) => {
+    const dx = dxBetween(s.x, home.x), dz = home.z - s.z, l = Math.hypot(dx, dz) || 1;
+    const p = { x: wrapX(s.x + dx / l * 1.15), z: s.z + dz / l * 1.15 };
+    for (const [type, side] of [['tank', -.25], ['rifle_squad', .3]]) {
+      const q = { x: wrapX(p.x - dz / l * side), z: p.z + dx / l * side };
+      const u = game.spawn(me, type, q, .05) || game.spawn(me, type, q, .4) || game.spawn(me, type, q, .9);
+      if (u) { u.mode = 'guard'; u.stance = 'holdFire'; units.push(u); }
+    }
+  };
+  for (const s of picked) park(s);
+  // the nearest ruined city remembers burnt-out facilities on its ring parcels
+  const remembered = picked.find((s) => s.kind !== 'metro') || picked[0];
+  if (remembered) {
+    const types = ['barracks', 'motor_works', 'power_plant', 'depot', 'airfield', 'advanced_lab'];
+    let k = 0;
+    for (const p of remembered.parcels || []) if (p.id && k < types.length) (remembered.history ??= {})[p.id] = { type: types[k++], owner: me.id, at: game.time };
+  }
+  const point = game.sites.filter((s) => !s.slots && s.owner < 0 && land(s)).sort((p, q) => distance(p, home) - distance(q, home) || p.id - q.id)[0];
+  if (point) park(point);
+  // your base: the four damage bands and one facility lost outright
+  const damaged = [];
+  // the base engineers would patch the damage up before the shots: none are staffed for this staging
+  for (const s of game.sites) if (s.owner === me.id && s.slots) { s.engineerHq = s.hq; s.engineerAt = Infinity; }
+  // one facility is lost outright (a ruin on its parcel; that slot is then left alone), then the bands fill the other slots
+  const first = openSlots(game, home)[0], lost = first === undefined ? null : addFacility(game, me, home, 'barracks', first, { instant: true });
+  if (lost?.id) { damaged.push({ id: -1, x: lost.x, z: lost.z, hp: 0 }); game.loseBuilding(lost); }
+  for (const [type, f] of [['depot', .45], ['power_plant', .2], ['motor_works', .7]]) {
+    const tile = openSlots(game, home).find((t) => t !== first);
+    if (tile === undefined) break;
+    const b = addFacility(game, me, home, type, tile, { instant: true });
+    if (!b?.id) continue;
+    b.hp = b.maxHp * f;
+    damaged.push({ id: b.id, x: b.x, z: b.z, hp: Math.round(f * 100) });
+  }
+  game.refreshVisibility();
+  const at = (s) => ({ id: s.id, kind: s.kind, x: s.x, z: s.z });
+  return {
+    reply: { t: 'ack', scenario: {
+      name: 'fbruins', arena: home.tile, A: units.map((u) => u.id), B: [],
+      fb: { home: { id: home.id, x: home.x, z: home.z }, field: { x: home.x, z: home.z }, cities: picked.map(at),
+        remembered: remembered ? remembered.id : -1, point: point ? at(point) : null, damaged },
+    } },
+  };
+}
+
 // ------------------------------------------------------------------ 'fbridge' (fb/cleanup lane, 2026-12-22)
 // Aircraft crossing high ground, for the captures of the client's slow terrain following (UnitRenderer.Flight.cs
 // FollowTerrain; user: "planes shouldn't so tightly sit at their height above the ground"). A quiet sandbox: the highest

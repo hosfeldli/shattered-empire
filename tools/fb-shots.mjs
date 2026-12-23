@@ -52,6 +52,8 @@ for (const biome of biomes) {
   if (arg('scenario', '') === 'claim') args.push('-battle', 'fbclaim');
   // --scenario=veh (vehicles, 2026-12-22): every vehicle in a row, close from three sides, the row at four zooms, the aircraft followed (group 'veh', about 2 minutes)
   if (arg('scenario', '') === 'veh') args.push('-battle', 'fbveh');
+  // --scenario=ruins (ruins, 2026-12-22): ruined cities of each kind with units for scale, the damage bands on your base (group 'ruins', about 3 minutes)
+  if (arg('scenario', '') === 'ruins') args.push('-battle', 'fbruins');
   // --scenario=ridge (fb/cleanup, 2026-12-22): a Warthog, a helicopter and a bomber patrolling across the high ground by your base
   // ('fbridge'); group 'ridge' (about 1 minute). Before shots of the slow terrain following: --perf-off=airterrain
   if (arg('scenario', '') === 'ridge') args.push('-battle', 'fbridge');

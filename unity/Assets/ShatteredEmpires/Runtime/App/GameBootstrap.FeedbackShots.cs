@@ -67,7 +67,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh") return false;
+            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -110,7 +110,7 @@ namespace SE.Runtime.App
             bool mireRun = battleKey == "fbmire";
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
-            string RunOf(string group) => group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "reward" ? "fbreward" : group == "ref" ? "fbref" : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" ? "fbveh" : "fbshots";
+            string RunOf(string group) => group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "reward" ? "fbreward" : group == "ref" ? "fbref" : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" ? "fbveh" : group == "ruins" ? "fbruins" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -329,6 +329,56 @@ namespace SE.Runtime.App
                 rts.PitchOverride = -1f;
             }
 
+            // ruins lane (2026-12-22): the ruin overhaul's views ('fbruins' staging, devFeedbackScenario.js stageRuins;
+            // tools/fb-shots.mjs --scenario=ruins). Each ruined city (a tank and a rifle squad of yours beside it for scale)
+            // at close, tactical and operational zoom, plus a low close-up; the point objective ruin; your base's four
+            // damage bands and the facility lost outright; then the frame time over the biggest ruined city at three zooms.
+            if (Want("ruins"))
+            {
+                var home = P(fbStage?["home"]);
+                IEnumerator View(string name, Vector3 at, float d, float yaw, float pitch = -1f, float settle = 2.5f)
+                {
+                    Cam(at, d, yaw, pitch); yield return Settle(settle); Cam(at, d, yaw, pitch); yield return Shot("ruins_" + name);
+                }
+                var cities = fbStage?["cities"] as JArray;
+                int n = 0;
+                if (cities != null) foreach (var cj in cities)
+                {
+                    var c = P(cj);
+                    string kind = (string)cj["kind"] ?? "city";
+                    float toward = YawAlong(g.DxWrap(c.x, home.x), home.z - c.z);
+                    string id = $"{n++}_{kind}";
+                    yield return View(id + "_close", c, 2.6f, toward + 200f, 34f);
+                    yield return View(id + "_low", c + Quaternion.Euler(0, toward, 0) * new Vector3(0, 0, -.6f), 1.6f, toward + 160f, 16f);
+                    yield return View(id + "_tactical", c, 6.5f, toward + 210f);
+                    yield return View(id + "_operational", c, 15f, toward + 210f);
+                }
+                if (fbStage?["point"] is JObject pj)
+                {
+                    var pp = P(pj);
+                    yield return View("point_" + ((string)pj["kind"] ?? "site") + "_close", pp, 2.2f, 30f, 32f);
+                    yield return View("point_" + ((string)pj["kind"] ?? "site") + "_tactical", pp, 6f, 30f);
+                }
+                if (fbStage?["damaged"] is JArray dmg)
+                {
+                    foreach (var dj in dmg)
+                    {
+                        var dp = P(dj);
+                        yield return View("damage_" + (int)dj["hp"], dp, 2.2f, 40f, 30f, 3f);
+                    }
+                    yield return View("damage_base_tactical", home, 7f, 40f);
+                }
+                if (cities != null && cities.Count > 0)
+                {
+                    var c = P(cities[0]);
+                    foreach (var (zoomName, d) in new[] { ("tactical", 6.5f), ("operational", 15f), ("strategic", 60f) })
+                    {
+                        Cam(c, d, 30f); yield return Settle(1.5f);
+                        yield return Wait(5f);
+                        Debug.Log($"FB-SHOTS perf ruins {zoomName}: {waitFps:0.0} fps, {1000f / Mathf.Max(.1f, waitFps):0.00} ms/frame");
+                    }
+                }
+            }
             // fb/cleanup (2026-12-22): the 'fbridge' staging (server stageRidge; tools/fb-shots.mjs --scenario=ridge). First your
             // base close and wide (base_close, base_wide: no decorative buildings around it now). Then the ridge side-on and low,
             // while a Warthog, a helicopter and a bomber patrol across it (ridge_NN, every .6 s while one is within 5 of it).
