@@ -1310,6 +1310,8 @@ namespace SE.Runtime.App
                         }
                         break;
                     }
+                    // fb/matchreport: a counter marker (server matchReport.counterMark: d 1 effective, -1 resisted); the HUD pools them
+                    case "cx": hud?.NoteCounter(e.Target, e.Damage > 0, time); break;
                     case "hit":
                         if (store.TryGet(e.Target, out var victim) && victim.Owner == session.CivId)
                         { var vp = EventPoint(e, false, 0); hud?.NoteUnderFire(e.Target, new Vector3(vp.x, vp.y, vp.z), false, time); }
@@ -1409,6 +1411,7 @@ namespace SE.Runtime.App
             session.Events.Clear();
             UpdateGunRuns(Time.deltaTime);   // bursts in progress walk their impacts (GameBootstrap.GunRun.cs)
             UpdateNuke(Time.deltaTime);   // inbound sirens, fallout haze, armed silo steam (GameBootstrap.Nuke.cs)
+            UpdateMapEvents(Time.deltaTime);   // storms, floods, supply drops: minimap marks, flood water, signal smoke (GameBootstrap.MapEvents.cs)
             // a building model dropping to a worse destruction stage: a dust burst over the swap (CityRenderer.StagedModels.cs)
             if (city.StageDust.Count > 0)
             {

@@ -54,11 +54,21 @@ for (const biome of biomes) {
   if (arg('scenario', '') === 'claim') args.push('-battle', 'fbclaim');
   // --scenario=veh (vehicles, 2026-12-22): every vehicle in a row, close from three sides, the row at four zooms, the aircraft followed (group 'veh', about 2 minutes)
   if (arg('scenario', '') === 'veh') args.push('-battle', 'fbveh');
+  // --scenario=mev (mapevents, 2026-12-22): a storm, a flood over a ford and a supply drop forced at once by a ford near your base
+  // ('fbmev'); --scenario=mevoff stages the same scene without the events (the before frames). Group 'mev' (about 45 s)
+  if (arg('scenario', '') === 'mev') args.push('-battle', 'fbmev');
+  if (arg('scenario', '') === 'mevoff') args.push('-battle', 'fbmevoff');
   // --scenario=ruins (ruins, 2026-12-22): ruined cities of each kind with units for scale, the damage bands on your base (group 'ruins', about 3 minutes)
   if (arg('scenario', '') === 'ruins') args.push('-battle', 'fbruins');
   // --scenario=ridge (fb/cleanup, 2026-12-22): a Warthog, a helicopter and a bomber patrolling across the high ground by your base
   // ('fbridge'); group 'ridge' (about 1 minute). Before shots of the slow terrain following: --perf-off=airterrain
   if (arg('scenario', '') === 'ridge') args.push('-battle', 'fbridge');
+  // --scenario=report (fb/matchreport, 2026-12-22): a staged counter battle (EFFECTIVE / RESISTED markers), an adaptation notice,
+  // then a forced match end with a 38-minute report ('fbreport'); groups 'counters' and 'report' (about 1.5 minutes).
+  // --scenario=reportblight: the same in a Blight sandbox (the report's Mire band, waves and moves). Before shots:
+  // --perf-off=counters,matchreport
+  if (arg('scenario', '') === 'report') args.push('-battle', 'fbreport');
+  if (arg('scenario', '') === 'reportblight') args.push('-battle', 'fbreport', '-objective', 'horde');
   if (biome) args.push('-battle', 'fbref', '-biome', biome);
   // --perf-off=a,b: feature switches (PerfFlags.ParseOff), e.g. mirepile for the Mire's piling off (a before shot)
   if (arg('perf-off', '')) args.push('-perf-off', arg('perf-off', ''));
