@@ -279,6 +279,7 @@ namespace SE.Runtime.Effects
             ReadGradeArgs();
             // grain fix (2026-12-22): the close ground photo layers one mip notch softer (Terrain.shader _SE_DetailSoft)
             Shader.SetGlobalFloat("_SE_DetailSoft", SE.Runtime.PerfFlags.OffDetailSoft ? 1f : 1.6f);
+            SE.Runtime.Rendering.MasterMaterials.Bind();   // artaudit 2026-12-23: the master-material response (after -perf-off is read)
             sky = new Material(Resources.Load<Shader>("Shaders/Sky")) { name = "SE Sky" };
             RenderSettings.skybox = sky;
             cam.clearFlags = CameraClearFlags.Skybox;

@@ -17,6 +17,28 @@ from mathutils.bvhtree import BVHTree
 
 # SurfaceKind (Runtime/Rendering/SurfaceTextures.cs)
 PLAIN, CONCRETE, BRICK, SHEET, ROOFTILE, ASPHALT, ARMOR, RUBBER, FABRIC, GLASS, SOIL, ROCK, FOLIAGE, SKIN = range(14)
+WOOD = 15   # artaudit 2026-12-23: procedural timber grain (SEMaterials.hlsl SE_SURFACE_WOOD); 14 is the tread band
+
+# Master-material library (artaudit 2026-12-23; docs/art/ART_BIBLE.md §5, Runtime/Rendering/MasterMaterials.cs: keep the two
+# tables in step). Canonical sRGB albedo and surface kind of each master material, for new world models (buildings,
+# props, bridges, objectives): use these keys instead of ad-hoc colours so Blender models, code-built geometry and the
+# bought packs' photos sit in one palette and one lighting response. The shader holds the roughness range, brightness
+# band and wear per kind whatever the vertex colour, so these are the starting values, not a limit.
+MASTER = {
+    'm_paint':    ((.50, .53, .48), SHEET),     # painted metal (structures; units keep ARMOR)
+    'm_paint2':   ((.42, .45, .41), SHEET),     # second tone of painted metal
+    'm_concrete': ((.58, .57, .53), CONCRETE),
+    'm_concrete2':((.50, .49, .46), CONCRETE),
+    'm_brick':    ((.55, .40, .32), BRICK),
+    'm_wood':     ((.45, .36, .26), WOOD),
+    'm_rubber':   ((.15, .15, .14), RUBBER),
+    'm_canvas':   ((.56, .54, .43), FABRIC),
+    'm_glass':    ((.24, .30, .33), GLASS),
+    'm_asphalt':  ((.33, .33, .32), ASPHALT),
+    'm_tile':     ((.50, .34, .28), ROOFTILE),
+    'm_steel':    ((.46, .48, .47), SHEET),     # bare and galvanised steel
+    'm_hazard':   ((.62, .50, .18), SHEET),     # hazard and signal paint: field paint, never toy yellow
+}
 
 # Palette entries: colour (multiplied by the instance's faction paint) and surface kind.
 PAL = {
@@ -54,6 +76,7 @@ PAL = {
     'team':   ((.90, .90, .88), ARMOR),
     'stores': ((.80, .81, .79), ARMOR),   # 2026-12-19: air-to-air missiles and other light-grey stores
 }
+PAL.update(MASTER)   # artaudit: the master keys are palette keys too
 
 
 # Level-of-detail build mode (2026-12-12, art round 2): builders run unchanged while DETAIL[0] > 0, and every part

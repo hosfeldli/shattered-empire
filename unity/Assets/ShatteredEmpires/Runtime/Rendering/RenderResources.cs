@@ -34,6 +34,7 @@ namespace SE.Runtime.Rendering
             if (Instanced != null) return;
             Shader.SetGlobalFloat("_SE_CityPower", 1);
             Shader.SetGlobalFloat("_SE_Glare", 1);
+            MasterMaterials.Bind();   // artaudit 2026-12-23: the master-material library (SEMaterials.hlsl); Atmosphere binds it again after -perf-off
             GpuCulling.BindDefaults();   // client phase 3: InstancedLit reads _SE_Visible / _SE_VisibleParams; bound before any draw
             Instanced = Make("Shaders/InstancedLit", "SE Instanced");
             InstancedGloss = Make("Shaders/InstancedLit", "SE Instanced Gloss");
