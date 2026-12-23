@@ -174,7 +174,7 @@ namespace SE.Runtime.Landscape
             if (oceanHorizon != null) Object.Destroy(oceanHorizon);
             if (horizonMaterial == null)
             {
-                horizonMaterial = new Material(RenderResources.WaterSurface) { name = "Ocean horizon", renderQueue = RenderResources.WaterSurface.renderQueue - 1 };
+                horizonMaterial = new Material(RenderResources.WaterSurface) { name = "Ocean horizon", renderQueue = RenderResources.WaterSurface.renderQueue + 1 };   // artaudit 2026-12-23: after the map's water (WaterSurface.shader _Horizon)
                 horizonMaterial.SetFloat("_Horizon", 1);
             }
             var mesh = new MeshBuilder(); var grid = world.Grid;

@@ -80,6 +80,45 @@ The before baseline is `D:\Projects\se_scratch\fb\artaudit_before`, at 4b5152fe4
 - **Shots.** `D:\Projects\se_scratch\fb\artaudit_shots\pairs_bags` (a2 before, a4 after), and `crop_aa4.png` close up.
 - **Not done.** build_bases.py (`Base_*` models, only a fallback when the staged models are missing) still has box bags.
 
+### Country roads (from fb/shoreline's roads pass)
+- **A real road network to shoot.** A fresh sandbox has almost no roads outside the base compounds; claim roads come later in a match. The new `fbroads` staging (`server/sim/devFeedbackScenario.js` `stageCountryRoads`) lays the road planner's own routes from your headquarters:
+  - paved roads to the three nearest cities, with bridges where they cross a river;
+  - a dirt lane to the nearest point site;
+  - a paved road over the nearest river when none of those crossed one.
+- **Capturing.** `node tools/fb-shots.mjs --scenario=roads --seed=N --biomes=temperate [--perf-off=roadfix] --extra="-fb-roads-reach 60"`. It runs only the roads group. `-fb-roads-reach N` widens the audit and the spot search, which default to 40.
+- **What the shots showed** (seeds 3 and 11; before = `--perf-off=roadfix`, after = the shoreline fixes):
+  - **Wedges.** Pale verge wedges poked through the asphalt round junctions and at hex edges.
+  - **Tents.** Junction discs stood as a tent on a crest.
+  - **Zig-zag.** Long country roads zig-zagged at every hex.
+- **The causes:**
+  - **Wedges and tents.** Every draped band (verge, carriageway, junction disc) was one quad across its width. Only its two edges sampled the ground, so each layer cut through a crown or a hollow at a different place, and the lower layer showed through. `CreaseLift` (r .2, cap .04) lifted single vertices a lot on convex ground, which made it worse.
+  - **Zig-zag.** `EdgeTangent` slanted each crossing along the line through both hexes. The road still crosses every edge at its midpoint, so a diagonal run S-bends inside each hex. The centre line stays smooth (the new kink audit measures 0 degrees everywhere); the saw-tooth comes from the midpoints, not from a broken tangent.
+- **The fixes:**
+  - **Strips.** Country bands are now split across their width into about 6 cm strips (`CityRenderer.RoadStrip` `across`, `Across()`), and junction discs into rings. The strip index rides in the vertex alpha (16 j + n), so `GroundOverlay.shader` puts uv.x back on the whole band's 0..1 and the SERoads shading is unchanged. Town streets keep one quad.
+  - **Crease lift.** `CreaseLift` now uses r .08 and cap .025.
+  - **Slant off.** `RoadCurve.SlantEdges` is false by default, so crossings are square-on again.
+- **Audit** (`CityRenderer.AuditCountryRoads`, which now also counts kinks over 8 degrees):
+
+  | Seed | Before: sunk / floating | Shoreline fixes | Now |
+  |---|---|---|---|
+  | 3 | 208 / 1687 | 108 / 694 | 0 / 482 |
+  | 11 | 0 / 1471 | 3 / 327 | 31 / 5 (max sink .014) |
+
+  Samples per run are about 100k to 160k.
+- **Not covered.** Dirt lanes: the staged lane merges into the compound street, so the `dirt` spot finder found no two-edge dirt hex. Bridges are covered by the bridges item.
+- **Shots.** `D:\Projects\se_scratch\fb\artaudit_shots\roads`: `before_s*`, `after_s*`, `a7_s*` and `a8_s11`, with side-by-side sheets in `pairs\`.
+
+### Ocean seam (user: seams on open sea)
+- **Seen.** A new `ocean` group (`--scenario=ref --only=ocean`) frames the sea hex on the map's rim nearest home, at close, tactical, operational and strategic zoom and at dusk. Along the map's edge it showed:
+  - a dark hexagon outline round the outermost ring;
+  - slivers of white sky on the ring's outer edges.
+- **Cause.** The ocean beyond the map (`TerrainRenderer` horizon quad, `WaterSurface.shader` `_Horizon`) drew before the map's water. It cut the map's hexes out with its own hex test, which sits a hair off the mesh's. In the outermost ring it drew a band inside each hex (the outline, a slightly different tone) and missed slivers at the edge.
+- **Fix:**
+  - The horizon's queue is now one after the map's water.
+  - The outermost ring is no longer cut, so the stencil keeps the ocean out wherever the map's water drew, and it fills only what was left uncovered.
+  - Deep open sea is opaque, like the ocean beyond the map, so no tone step shows where they meet.
+- **Shots.** `D:\Projects\se_scratch\fb\artaudit_shots\ocean`: `a6` and `a7` before, `a8` and `a8_s11` after, and `tri_dusk.png`.
+
 ## Drifted bridge pieces (left as committed)
 These committed models differ from a fresh export of `build_bridges.py` in their geometry, not only their surfaces. They were not re-exported, so that someone's hand fix is not lost:
 - Steel: BridgeSteel_Fallen, BridgeSteel_Rail, BridgeSteel_Rail_D
@@ -96,12 +135,12 @@ Caveat, found later during the sandbag work: the exporter does not keep vertex o
 - Boulders no longer sit in town squares, city plazas, research sites, base pads or point sites.
 - Barbed wire has been removed from the game: it is no longer in the build menu or the AI's build lists. Wire in an older save is cleared and its cost refunded when the save loads.
 - Sandbags are real filled bags now: slumped, pillow-ended and tied, laid in a running bond that bends round curved walls, muddy at the foot. Blasts knock whole bags out. Barricades, gun pits, bunkers, forts, the headquarters and trenches all use them.
+- Country roads lie on hills properly: no more pale verge wedges poking through the asphalt, no more tented junctions on a crest, and far less road hanging over or sinking into a slope. Long roads also meander gently again instead of zig-zagging at every hex.
+- The seam on open sea is gone: the edge of the map no longer shows a dark hexagon outline with slivers of white sky where the map's water meets the ocean beyond it, at any zoom or time of day.
 
 ## Queue
-1. Roads: take over fb/shoreline's roads work.
-2. Ocean seams.
-3. Ruins completion: merge fb/ruins at 5add166 and compile it first.
-4. Building quality pass: scale, bevels, materials, readability; coordinate badge anchors with the readable lane.
-5. Bridges: a river crossing in the fbart staging, then capture.
-6. Cliffs and infantry shadow banding.
-7. Flood and drop smoke: fb/mapevents-polish at 804645f, coordinated with the gameplay agent.
+1. Ruins completion: merge fb/ruins at 5add166 and compile it first.
+2. Building quality pass: scale, bevels, materials, readability; coordinate badge anchors with the readable lane.
+3. Bridges: a river crossing in the fbart staging, then capture.
+4. Cliffs and infantry shadow banding.
+5. Flood and drop smoke: fb/mapevents-polish at 804645f, coordinated with the gameplay agent.

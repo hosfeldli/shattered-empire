@@ -116,7 +116,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" ? "fbveh" : group == "ruins" ? "fbruins" : group == "counters" || group == "report" ? "fbreport" : group == "art" ? "fbart" : "fbshots";
+            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" ? "fbveh" : group == "ruins" ? "fbruins" : group == "counters" || group == "report" ? "fbreport" : group == "art" ? "fbart" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -387,7 +387,8 @@ namespace SE.Runtime.App
                 Debug.Log($"FB-SHOTS roads audit {tag}: pieces {audit.Pieces}, compound lanes {audit.CompoundLanes}, samples {audit.Samples}, "
                     + $"sunk>{SE.Runtime.Cities.CityRenderer.AuditSink:0.000} {audit.Sunk} ({100f * audit.Sunk / Mathf.Max(1, audit.Samples):0.00}%) max {audit.MaxSink:0.000} at {audit.SinkAt}, "
                     + $"floating>{SE.Runtime.Cities.CityRenderer.AuditFloat:0.000} {audit.Floating} ({100f * audit.Floating / Mathf.Max(1, audit.Samples):0.00}%) max {audit.MaxFloat:0.000} at {audit.FloatAt}, "
-                    + $"mean |road-ground| {audit.MeanAbs:0.0000}, one-sided edges {audit.OneSided}, class steps {audit.ClassSteps}, dead ends {audit.DeadEnds}");
+                    + $"mean |road-ground| {audit.MeanAbs:0.0000}, one-sided edges {audit.OneSided}, class steps {audit.ClassSteps}, dead ends {audit.DeadEnds}, "
+                    + $"kinks>{SE.Runtime.Cities.CityRenderer.AuditKink:0}deg {audit.Kinks} max {audit.MaxKink:0.0}");
                 IEnumerator View(string name, Vector3 at, float d, float yaw, float pitch = -1f, float settle = 2.5f)
                 {
                     Cam(at, d, yaw, pitch); yield return Settle(settle); Cam(at, d, yaw, pitch); yield return Shot(tag + "_" + name);
@@ -413,6 +414,7 @@ namespace SE.Runtime.App
                 for (int i = 0; i < audit.SinkSpots.Count && i < 2; i++) yield return View("sunk_" + i, V(audit.SinkSpots[i]), 2.2f, 35f + i * 90f, 24f);
                 for (int i = 0; i < audit.FloatSpots.Count && i < 2; i++) yield return View("float_" + i, V(audit.FloatSpots[i]), 2.2f, 125f + i * 90f, 16f);
                 for (int i = 0; i < audit.HardEndsAt.Count && i < 2; i++) yield return View("hardend_" + i, V(audit.HardEndsAt[i]), 2.2f, 60f + i * 90f, 30f);
+                for (int i = 0; i < audit.KinkSpots.Count && i < 2; i++) yield return View("kink_" + i, V(audit.KinkSpots[i]), 3f, 20f + i * 90f, 55f);
                 // a base's access roads, from just outside its foundation
                 int access = Nearest(t => city.CountryRoadHex(t) && Far(t) && (g.CenterX(t) - home.x) * (g.CenterX(t) - home.x) + (g.CenterZ(t) - home.z) * (g.CenterZ(t) - home.z) < 64f);
                 if (access >= 0)
@@ -454,6 +456,40 @@ namespace SE.Runtime.App
                 yield return View("network_operational", home, 18f, 20f);
                 yield return View("network_tactical", home + new Vector3(4f, 0, 3f), 8f, 20f);
                 Debug.Log($"FB-SHOTS roads {tag}: access {access}, junction {junction}, bend {bend}, slope {slope} ({steepest:0.00}), dead end {dead}, dirt {lane}, crossing {crossing}");
+                rts.PitchOverride = -1f;
+            }
+
+            // artaudit 2026-12-23: the open sea at the map's edge, where the map's water meets the ocean beyond it ('fbref'
+            // staging; only when asked for: --scenario=ref --only=ocean). The sea hex on the map's rim nearest home at close,
+            // tactical, operational and strategic zoom (the seam reported on open sea), and its tactical view at dusk.
+            if (RunOf("ocean") == battleKey && only.Contains(",ocean,"))
+            {
+                var wm = session.World;
+                string tag = "ocean_" + opts.Get("biome", "auto");
+                var home = P(fbStage?["home"]);
+                int rim = -1; float bestD = float.MaxValue;
+                for (int t = 0; t < g.N; t++)
+                {
+                    if (wm.Known[t] == 0 || !wm.IsSea(t) || wm.IsRiver(t)) continue;
+                    bool edge = false;
+                    for (int d = 0; d < 6; d++) if (g.Nb[t * 6 + d] < 0) edge = true;
+                    if (!edge) continue;
+                    float dx = g.DxWrap(home.x, g.CenterX(t)), dz = g.CenterZ(t) - home.z, dd = dx * dx + dz * dz;
+                    if (dd < bestD) { bestD = dd; rim = t; }
+                }
+                Debug.Log($"FB-SHOTS ocean {tag}: rim hex {rim}");
+                if (rim >= 0)
+                {
+                    var at = TileAt(rim);
+                    float yaw = YawAlong(g.DxWrap(home.x, at.x), at.z - home.z);
+                    foreach (var (oName, oDist, oPitch) in new[] { ("close", 2.5f, 55f), ("tactical", 7f, -1f), ("operational", 18f, -1f), ("strategic", 40f, -1f) })
+                    {
+                        Cam(at, oDist, yaw, oPitch); yield return Settle(2.5f); Cam(at, oDist, yaw, oPitch); yield return Shot(tag + "_" + oName);
+                    }
+                    int keepTod = atmosphere.TimeOfDay; atmosphere.TimeOfDay = 2; atmosphere.GameplayMood();
+                    Cam(at, 7f, yaw); yield return Settle(2.5f); Cam(at, 7f, yaw); yield return Shot(tag + "_tactical_dusk");
+                    atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
+                }
                 rts.PitchOverride = -1f;
             }
 
