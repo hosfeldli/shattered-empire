@@ -316,7 +316,7 @@ namespace SE.Runtime.App
                 {
                     Cam(coast, d, alongYaw + 60f); yield return Settle(1.5f);
                     yield return Wait(5f);
-                    Debug.Log($"FB-SHOTS perf ref {tag} {zoomName}: {waitFps:0.0} fps, {1000f / Mathf.Max(.1f, waitFps):0.00} ms/frame, trees {terrain.TreeInstancesDrawn} (shadows {terrain.TreeShadowInstances})");
+                    Debug.Log($"FB-SHOTS perf ref {tag} {zoomName}: {waitFps:0.0} fps, {1000f / Mathf.Max(.1f, waitFps):0.00} ms/frame, trees {terrain.TreeInstancesDrawn} (shadows {terrain.TreeShadowInstances}), rocks {terrain.RockInstancesDrawn}");
                 }
                 {
                     float t0 = Time.realtimeSinceStartup;
