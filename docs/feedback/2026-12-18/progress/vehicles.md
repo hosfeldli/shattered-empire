@@ -113,8 +113,10 @@ The wheeled vehicles and aircraft have the same counts; only their paint was re-
 ## Perf
 
 The `fb-shots` capture player logs FPS on each shot (1920x1080, quality high, the staged row of 12 vehicles and 6 aircraft):
-- before: 72-96 fps;
-- after: see the after log (`vehicles_shots/after_ingame/fb-shots.log`).
+- before: 53-115 fps;
+- after: 88-141 fps.
+
+The machine was more loaded during the before run, so these numbers show no regression, not a speed-up. The logs are `vehicles_shots/{before,after}_ingame/fb-shots.log`.
 
 The large-army cost is set by the merged LOD tiers. Those are unchanged in triangle count, and instancing is unchanged.
 
@@ -136,7 +138,12 @@ All are under `D:\Projects\se_scratch\fb\vehicles_shots\`.
 
 ## Tests
 
-See the final report: `npm test` and Unity EditMode, run after `git merge feature/unity-client`.
+These ran after `git merge feature/unity-client`. The merge conflicts were the capture-staging registrations; both the `fbveh` and `fbridge` stagings are kept.
+
+- **`npm test`:** 779 tests: 777 pass, 1 fail, 1 skipped. The failure was the known-flaky `worker: spectator deltas, resync, reconnect and pace`. Rerun alone (`test/spectator-delta-2026-11-19.test.js`), it passes 4/4.
+- **Unity EditMode** (batch, under the editor lock and BUILD_LOCK): 16 tests, 15 passed, 1 ignored, 0 failed. The post-merge code compiled.
+
+The after player (`player_vehicles_after`) was built before the last fix. That fix moved the autonomous tank's skirt marker lights onto the skirt ends (`AutoTrim`), and it is not in the after captures, which show the lights floating just past the hull ends.
 
 ## Release notes
 
