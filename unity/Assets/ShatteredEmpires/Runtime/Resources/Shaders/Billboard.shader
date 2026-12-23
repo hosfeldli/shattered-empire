@@ -1,7 +1,8 @@
 // Particles for combat and weather, drawn from a pooled StructuredBuffer in one call per blend mode.
 // Kinds (extra.w): 0 soft puff (smoke, dust, fireballs), 1 flame (rising, flickering, white-hot core),
 // 2 flat ring on the ground (shockwaves, dust rings), 3 streak stretched along extra.xyz (tracers,
-// rain, sparks), 4 fire ribbon along extra.xyz (flame2: the flamethrower stream). Procedural except the flipbook.
+// rain, sparks), 4 fire ribbon along extra.xyz (flame2: the flamethrower stream), 5 blast sprite (explosions lane: a simulated
+// fireball / smoke flipbook with six-way sun lighting and blackbody emission). Procedural except the flipbooks.
 Shader "SE/Billboard"
 {
     Properties
@@ -38,7 +39,9 @@ Shader "SE/Billboard"
                 float4 motion;     // size, grow, drag, rise
                 float4 spin;       // rotation, spin, seed, heat
                 float4 stretch;    // xyz stretch (world), w flags: 1 stretch with velocity, 2 bounce, 4 smoke, 8 flipbook flame (R6)
-                float4 ground;     // x floor y for a bouncing chunk
+                float4 ground;     // x floor y for a bouncing chunk; kind 5: y frame (< 0: play through life, the curve
+                                   // exponent -y; >= 0: hold that frame, evolving slowly), z ground y under it (soft fade), w pivot
+                                   // (the frame's v at the particle centre) + 2 when upright
             };
             StructuredBuffer<SEParticle> _Particles;
             // a particle as drawn this frame (evaluated from its record and age)
@@ -53,6 +56,10 @@ Shader "SE/Billboard"
             float _SE_SoftParticles;    // 1 while the camera depth texture is available (Shroud.Active)
             // R6 (feedback 2026-12-18): the flame flipbook, 8 x 8 looping frames of heat (r) and shape (a), EffectsRenderer.FlameAtlas
             TEXTURE2D(_SE_FlameAtlas); SAMPLER(sampler_SE_FlameAtlas);
+            // explosions lane (2026-12-22): the blast flipbook (EffectsRenderer.BlastAtlas: tools/blender/build_explosion_flipbook.py),
+            // 8 x 8 frames played once: r/g/b the smoke lit from screen right / left / above, a coverage; the heat atlas the fire's emission
+            TEXTURE2D(_SE_BlastAtlas); SAMPLER(sampler_SE_BlastAtlas);
+            TEXTURE2D(_SE_BlastHeat); SAMPLER(sampler_SE_BlastHeat);
             float _SE_FxTime;           // the particle clock
             float4 _SE_FxRing;          // x ring tail slot, y ring capacity
             float4 _SE_FxWrap;          // x camera x, y map period, z 1 on a wrapping map
@@ -77,7 +84,7 @@ Shader "SE/Billboard"
                 float flags = p.stretch.w;
                 bool bounce = fmod(flags, 4) >= 2;
                 bool smoke = fmod(flags, 8) >= 4;
-                bool puff = p.color1.a < .5;
+                bool puff = p.color1.a < .5 || p.color1.a > 4.5;   // blast sprites billow like puffs
                 float3 a = float3(0, p.motion.w, 0);
                 if (smoke)
                 {
@@ -133,6 +140,9 @@ Shader "SE/Billboard"
                 float kind : TEXCOORD3;
                 float fogCoord : TEXCOORD4;
                 float3 positionWS : TEXCOORD5;
+                float4 blast : TEXCOORD6;     // kind 5: x frame, y mirrored, z ground y (soft fade), w soft fade height
+                float4 light6 : TEXCOORD7;    // kind 5: six-way sun weights right, left, top, bottom
+                float2 light6b : TEXCOORD8;   // kind 5: front, back
             };
 
             Varyings vert(Attributes v, uint id : SV_InstanceID)
@@ -154,6 +164,8 @@ Shader "SE/Billboard"
                 // the nearest image of the particle on a wrapping map
                 if (_SE_FxWrap.z > .5) pos.x += _SE_FxWrap.y * round((_SE_FxWrap.x - pos.x) / _SE_FxWrap.y);
                 float fade = kind > 1.5 && kind < 2.5 ? 1 - u : u < .1 ? u / .1 : 1 - smoothstep(.4, 1, u);
+                // a blast plays from its first frame at once (no fade-in) and holds its density longer
+                if (kind > 4.5) fade = rec.ground.y < 0 ? (u < .015 ? u / .015 : 1 - smoothstep(.6, 1, u)) : (u < .08 ? u / .08 : 1 - smoothstep(.45, 1, u));
                 // the old per-particle record, rebuilt: position + size, colour, shape (rot, -, seed, heat), extra (stretch, kind)
                 SEDrawParticle p;
                 p.position = float4(pos, size);
@@ -163,7 +175,7 @@ Shader "SE/Billboard"
                 float3 centre = p.position.xyz + float3(_SE_ImageOffset.x, 0, 0);
                 // overdraw limits (smoke puffs only): a puff may not cover more than a tier's share of the screen
                 // height, and fades as the camera moves into it
-                if (kind < .5 && p.shape.w <= 0)
+                if ((kind < .5 || kind > 4.5) && p.shape.w <= 0)
                 {
                     float dist = length(_WorldSpaceCameraPos - centre);
                     float pixel = (unity_OrthoParams.w > .5 ? 2.0 : 2.0 * dist) / max(abs(UNITY_MATRIX_P._m11) * _ScreenParams.y, 1e-4);
@@ -192,6 +204,39 @@ Shader "SE/Billboard"
                     p.color.a *= p.position.w / halfWidth;
                     float3 side = normalize(cross(dir, toCam)) * halfWidth;
                     world = centre + dir * (v.positionOS.y * len) + side * v.positionOS.x;
+                }
+                else if (kind > 4.5)
+                {
+                    // a blast sprite: upright (a fireball or plume standing on its ground pivot, leaning back toward the camera
+                    // so the high RTS view does not flatten it) or free (a drifting smoke billow, spinning); pivoted at the
+                    // frame's v given in ground.w, mirrored at random by its seed
+                    float pivotV = frac(rec.ground.w * .5) * 2;   // the pivot (w is pivot + 2 when upright)
+                    bool upright = rec.ground.w >= 2;
+                    float rr = upright ? 0 : p.shape.x;
+                    float s, c;
+                    sincos(rr, s, c);
+                    float3 right = UNITY_MATRIX_V[0].xyz;
+                    float3 up = upright ? normalize(float3(0, 1, 0) + UNITY_MATRIX_V[1].xyz * .6) : UNITY_MATRIX_V[1].xyz;
+                    float3 sx = right * c + up * s, sy = -right * s + up * c;
+                    // the frame plays (ground.y < 0: frame = u^-y over the 64) or holds (from frame ground.y, 7 frames over its
+                    // life); the flipbook crops each played frame to a window that grows with the blast (.24 of the full
+                    // frame at the first, all of it at the last: build_explosion_flipbook.py window), so the quad grows with it
+                    // and the sprite keeps one world scale through the whole play
+                    bool playing = rec.ground.y < 0;
+                    float frame = playing ? pow(u, -rec.ground.y) * 63 : min(63, rec.ground.y + u * 7);
+                    float window = playing ? .24 + .76 * pow(frame / 63, .85) : 1;
+                    float2 q = float2(v.positionOS.x, v.positionOS.y + .5 - pivotV) * (p.position.w * window);
+                    world = centre + sx * q.x + sy * q.y;
+                    // six-way lighting: the sun's direction in the sprite's frame, squared into weights that sum to one
+                    float3 toCam = normalize(_WorldSpaceCameraPos - centre);
+                    float3 sun = normalize(_MainLightPosition.xyz);
+                    float lx = dot(sun, sx), ly = dot(sun, sy), lz = dot(sun, toCam);
+                    bool mirror = frac(p.shape.z * .173) > .5;
+                    if (mirror) lx = -lx;
+                    o.light6 = float4(lx > 0 ? lx * lx : 0, lx < 0 ? lx * lx : 0, ly > 0 ? ly * ly : 0, ly < 0 ? ly * ly : 0);
+                    o.light6b = float2(lz > 0 ? lz * lz : 0, lz < 0 ? lz * lz : 0);
+                    // y: mirrored + 2 when upright (a free billow fades its lower edge itself: it has no ground to stand on)
+                    o.blast = float4(frame, (mirror ? 1 : 0) + (upright ? 2 : 0), rec.ground.z, max(p.position.w * window * .18, .01));
                 }
                 else
                 {
@@ -229,8 +274,54 @@ Shader "SE/Billboard"
             }
             float fbm(float2 p) { return noise(p) * 0.55 + noise(p * 2.1) * 0.3 + noise(p * 4.3) * 0.15; }
 
+            // explosions lane: one frame of the blast flipbooks (frame k at column k % 8, row k / 8 from the top of the image)
+            float2 BlastUV(float frame, float2 uv) { return (float2(fmod(frame, 8), 7 - floor(frame / 8)) + uv) / 8; }
+
+            // a blast sprite (kind 5): simulated smoke lit six ways by the sun and the sky, the fire inside it glowing through
+            // a blackbody ramp (white-yellow where it is thickest and youngest, deep red at the torn edges as it cools), soft
+            // against the ground by height (the camera has no depth texture) and by depth when it does
+            half4 BlastFrag(Varyings i)
+            {
+                float2 uv = clamp(i.uv, .004, .996);
+                if (fmod(i.blast.y, 2) > .5) uv.x = 1 - uv.x;
+                float f0 = floor(i.blast.x), fb = i.blast.x - f0, f1 = min(f0 + 1, 63);
+                half4 s = lerp(SAMPLE_TEXTURE2D(_SE_BlastAtlas, sampler_SE_BlastAtlas, BlastUV(f0, uv)),
+                               SAMPLE_TEXTURE2D(_SE_BlastAtlas, sampler_SE_BlastAtlas, BlastUV(f1, uv)), (half)fb);
+                half h = lerp(SAMPLE_TEXTURE2D(_SE_BlastHeat, sampler_SE_BlastHeat, BlastUV(f0, uv)).r,
+                              SAMPLE_TEXTURE2D(_SE_BlastHeat, sampler_SE_BlastHeat, BlastUV(f1, uv)).r, (half)fb);
+                half avg = (s.r + s.g + s.b) * (1.0h / 3.0h);
+                // the side facing the sun lit by its bake, the far side by light through the thin edges
+                half back = pow(saturate(1 - s.a), .6h) * 1.5h + avg * .2h;
+                half lit = s.r * i.light6.x + s.g * i.light6.y + s.b * i.light6.z + avg * .32h * i.light6.w + avg * 1.05h * i.light6b.x + back * i.light6b.y;
+                half3 sun = _MainLightColor.rgb * lit * (1 - SE_CloudShadow(i.positionWS));
+                half3 sky = SE_Ambient(half3(0, 1, 0)) * (.45h + .55h * avg);
+                half3 smoke = i.color.rgb * (sky * .9h + sun * .95h);
+                // the fire: the heat atlas scaled by the particle's remaining heat (it cools over its life)
+                half heat = (half)i.shape.w;
+                half e = saturate(h * heat * .45h);   // no heat (a smoke billow): no fire
+                half3 fire = lerp(half3(.28h, .025h, .004h), half3(1, .3h, .03h), saturate(e * 2.2h));
+                fire = lerp(fire, half3(1, .64h, .2h), saturate(e * 2.4h - .75h));
+                fire = lerp(fire, half3(1, .93h, .72h), saturate(e * 2.6h - 1.7h));
+                half glow = saturate(e * 3);
+                half3 rgb = SRGBToLinear(saturate(smoke)) * (1 - glow) + SRGBToLinear(fire) * glow * (1 + heat * .8h);
+                half a = saturate(max(s.a, glow * .9h)) * i.color.a;
+                // soft against the ground: fade the sprite out over its lowest metres
+                a *= saturate((i.positionWS.y - i.blast.z) / i.blast.w);
+                // a free billow: the flipbook frame is cut flat at its ground line, so soften that edge
+                if (i.blast.y < 1.5) a *= smoothstep(0, .3, i.uv.y);
+                if (_SE_SoftParticles > .5)
+                {
+                    float2 suv = GetNormalizedScreenSpaceUV(i.positionCS);
+                    float scene = LinearEyeDepth(SampleSceneDepth(suv), _ZBufferParams);
+                    float here = LinearEyeDepth(i.positionCS.z, _ZBufferParams);
+                    a *= saturate((scene - here) / .08);
+                }
+                return half4(SE_MixFog(rgb, i.fogCoord, SE_SunScatter(i.positionWS)), saturate(a));
+            }
+
             half4 frag(Varyings i) : SV_Target
             {
+                if (i.kind > 4.5) return BlastFrag(i);
                 float2 d = i.uv * 2 - 1;
                 float t = _Time.y;
                 half3 color;
@@ -302,7 +393,7 @@ Shader "SE/Billboard"
                     a = (edge + trail) * (0.7 + 0.3 * n) * i.color.a;
                     color = i.color.rgb * (1 + i.shape.w);
                 }
-                else if (i.kind > 3.5)
+                else if (i.kind > 3.5 && i.kind < 4.5)
                 {
                     // flame2 pass 2: a fire ribbon (kind 4), one segment of a flamethrower stream laid along the stretch
                     // vector: a turbulent edge torn by noise scrolling down the stream, white-yellow at its axis, the

@@ -40,6 +40,8 @@ namespace SE.Runtime.Effects
     public sealed partial class EffectsRenderer : IDisposable
     {
         public const int Puff = 0, Flame = 1, Ring = 2, Streak = 3, Ribbon = 4;   // Ribbon: flame2 fire ribbon (Billboard kind 4)
+        /// <summary>Explosions lane (2026-12-22): a simulated blast sprite, fireball or smoke billow (Billboard kind 5, EffectsRenderer.Explosions).</summary>
+        public const int BlastSprite = 5;
 
         static readonly int ParticlesId = Shader.PropertyToID("_Particles");
         static readonly int ImageOffsetId = Shader.PropertyToID("_SE_ImageOffset");
@@ -205,7 +207,7 @@ namespace SE.Runtime.Effects
         {
             if (life <= 0f) return;
             // smoke: a lit, non-additive puff with buoyancy (or none); the shader gives it wind shear, eddies and fading lift
-            bool smoke = kind == Puff && !additive && rise >= 0 && !bounce;
+            bool smoke = (kind == Puff || kind == BlastSprite) && !additive && rise >= 0 && !bounce;   // blast sprites drift and shear like smoke
             float flags = (stretchWithVelocity ? 1 : 0) + (bounce ? 2 : 0) + (smoke ? 4 : 0) + (emitFlipbook && kind == Flame ? 8 : 0);   // 8: R6 flipbook flame
             float born = fxClock + emitDelay;   // a delayed particle stays invisible until its birth (the shader skips negative ages)
             var g = new ParticleGpu
@@ -217,7 +219,7 @@ namespace SE.Runtime.Effects
                 Motion = new float4(size, grow, drag, rise),
                 Spin = new float4(R() * 6.28f, (R() - 0.5f) * 1.2f, R() * 100f, heat),
                 Stretch = new float4(MapSpace.W(mapStretch), flags),
-                Ground = new float4(floorY, 0, 0, 0),
+                Ground = kind == BlastSprite ? BlastGround(floorY) : new float4(floorY, 0, 0, 0),   // the blast sprite's frame, ground and pivot (Explosions.cs)
             };
             if (!(additive ? addRing : alphaRing).Write(g, born + life)) Skipped++;
         }
@@ -231,7 +233,15 @@ namespace SE.Runtime.Effects
             => EmitCore(mapPos, mapVel, size, 0, life, color, color * .8f, 1f, false, 0, .12f, gravity, Puff, default, false, floorY + size * .4f, true);
 
         // ------------------------------------------------------------------ combat
+        /// <summary>A blast of legacy scale (about 1.3 for a shell) on soil: drawn by calibre (EffectsRenderer.Explosions), or the
+        /// old procedural blast with -perf-off explosions.</summary>
         public void Explosion(float3 p, float scale)
+        {
+            if (!PerfFlags.OffExplosionFx) { Detonate(p, CalibreOfScale(scale), 2); return; }
+            LegacyExplosion(p, scale);
+        }
+
+        void LegacyExplosion(float3 p, float scale)
         {
             Blast?.Invoke(p, scale);
             AddHeat(p, .2f + scale * .3f);
@@ -312,6 +322,8 @@ namespace SE.Runtime.Effects
 
         public void AirBurst(float3 p)
         {
+            // explosions lane: an air-defence shell bursting at altitude, as the flak volleys draw theirs (EffectsRenderer.Air)
+            if (!PerfFlags.OffExplosionFx) { FlakBurst(p, 1f); return; }
             Emit(p, float3.zero, 0.2f, 0.7f, 0.12f, new float3(1f, 0.85f, 0.6f), new float3(1f, 0.6f, 0.3f), 1f, true, 2.2f);
             for (int k = 0; k < 5; k++)
                 Emit(p, RandDir() * 1.4f, 0.006f, 0, 0.35f, new float3(1f, 0.85f, 0.5f), new float3(1f, 0.4f, 0.1f), 1f, true, 2f, 1f, -0.5f, Streak, default, true);
@@ -391,7 +403,8 @@ namespace SE.Runtime.Effects
             Flash = Mathf.Max(Flash, scale);
             ShakeAt(p, 1.2f * scale);   // nuke pass: by distance (the shock-front shake comes later, NukeAftermath)
             Emit(p + new float3(0, 0.5f * size, 0), float3.zero, 3f * size, 9f * size, 0.5f, new float3(1f, 0.97f, 0.9f), new float3(1f, 0.7f, 0.4f), 1f, true, 4f);
-            for (int k = 0; k < 18; k++)
+            if (!PerfFlags.OffExplosionFx) StrategicFireball(p, size);   // explosions lane: the simulated fireball under the mushroom
+            for (int k = 0; k < (PerfFlags.OffExplosionFx ? 18 : 8); k++)
             {
                 var v = new float3(R() - 0.5f, 0.6f + R() * 0.5f, R() - 0.5f) * 1.6f * size;
                 Emit(p + new float3(0, 0.3f, 0), v, 0.9f * size, 1.4f * size, 1.6f + R(), new float3(1f, 0.7f, 0.3f), new float3(0.6f, 0.15f, 0.05f), 0.95f, true, 2.5f, 1.5f, 0.6f);

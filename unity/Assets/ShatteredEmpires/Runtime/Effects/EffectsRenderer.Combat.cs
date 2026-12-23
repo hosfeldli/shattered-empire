@@ -43,6 +43,11 @@ namespace SE.Runtime.Effects
         /// launch or a flamer splash, that must not flood the ground around them), raised by <paramref name="lift"/> and
         /// lasting <paramref name="life"/> seconds (airhimars: the HIMARS mouth and backblast flashes are shorter).</summary>
         void FlashLight(float3 point, float intensity, float range, float lift, float life = .16f)
+            => FlashLight(point, intensity, range, lift, life, 22f, new Color(1, .63f, .28f));
+
+        /// <summary>Explosions lane (2026-12-22): a pooled flash light with its own decay rate (per second; the shared 22 is
+        /// the old pop, a big blast's pulse fades slower: EffectsRenderer.Explosions UpdateBlastLights) and colour.</summary>
+        void FlashLight(float3 point, float intensity, float range, float lift, float life, float decay, Color color)
         {
             if (Intensity < .7f) return;
             if (lightRoot == null)
@@ -60,6 +65,7 @@ namespace SE.Runtime.Effects
             flashLights[slot].transform.position = MapSpace.W(point + new float3(0, lift, 0));
             flashLights[slot].intensity = intensity;
             flashLights[slot].range = range;   // battle feel: a little wider than before (.65 + 1.3); 1 + 2 washed a whole town orange
+            flashLights[slot].color = color; flashDecay[slot] = decay;
             flashLights[slot].enabled = true; flashLife[slot] = life;
         }
 
@@ -332,6 +338,8 @@ namespace SE.Runtime.Effects
 
         public void Impact(float3 p, float scale, int biome, bool armor = false)
         {
+            // explosions lane (2026-12-22): a blast by its legacy scale through the calibre path (EffectsRenderer.Explosions)
+            if (!PerfFlags.OffExplosionFx && !armor) { Detonate(p, CalibreOfScale(scale), biome); return; }
             // Water produces spray; armored impacts produce sparks; earth and rock throw different debris.
             if (biome <= 1 && !armor)
             {
@@ -341,7 +349,7 @@ namespace SE.Runtime.Effects
                 Emit(p + new float3(0, .015f, 0), float3.zero, .1f, scale * 1.4f, 1.6f, new float3(.73f, .84f, .85f), new float3(.63f, .72f, .75f), .45f, false, 0, 0, 0, Ring);
                 return;
             }
-            Explosion(p, scale * (armor ? .40f : .9f));   // battle feel: shell impacts a little heavier (was .78)
+            LegacyExplosion(p, scale * (armor ? .40f : .9f));   // battle feel: shell impacts a little heavier (was .78)
             var color = armor ? new float3(.49f, .48f, .42f) : biome >= 9 ? new float3(.49f, .47f, .43f) : biome == 5 ? new float3(.69f, .58f, .39f) : new float3(.40f, .34f, .24f);
             for (int k = 0; k < 7 * Intensity; k++)
             {
@@ -379,7 +387,9 @@ namespace SE.Runtime.Effects
         /// </summary>
         public void RocketHit(float3 p, int biome)
         {
-            Explosion(p, .24f);
+            // explosions lane: a small HEAT blast through the calibre path (a fireball ~4 m, a little earth)
+            if (!PerfFlags.OffExplosionFx) { Detonate(p, new Calibre(.12f, .8f, .45f, .35f, .45f, .4f, BlastKind.Small), biome); return; }
+            LegacyExplosion(p, .24f);
             var color = biome >= 9 ? new float3(.49f, .47f, .43f) : biome == 5 ? new float3(.69f, .58f, .39f) : new float3(.40f, .34f, .24f);
             for (int k = 0; k < 4 * Intensity; k++)
                 Emit(p, new float3(R() - .5f, .4f + R() * .6f, R() - .5f) * .3f, .01f, .012f, .6f + R() * .3f, color, color * .8f, .9f, false, 0, .5f, -2f);
