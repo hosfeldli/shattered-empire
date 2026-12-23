@@ -55,7 +55,8 @@
     {
      "type": "bullets",
      "items": [
-      "Woods are fuller inside, but their edges stay thin, so units at a forest edge stay in view."
+      "Woods are fuller inside, but their edges stay thin, so units at a forest edge stay in view.",
+      "New hotkey: Q (Y with WASD camera keys) selects every unit on screen of the same types as your selection. Ctrl+Q selects them across the whole map, and Shift adds to the selection. Rebind it in Settings > Controls."
      ]
     }
    ]
