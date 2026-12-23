@@ -212,7 +212,7 @@ def auto_trim(save):
     for s in (-1, 1):
         # vehicles lane (2026-12-22): small marker lights at the skirt ends instead of full-length light strips (the strips
         # read as a toy); the team colour stays in a short IFF stripe on each skirt
-        for y in (.80, -.80):
+        for y in (.43, -.43):   # box sizes are full extents: the skirt ends
             a.box((s * .516, y, .225), (.005, .03, .010), 'trim', bevel=0)
         a.box((s * .516, -.10, .225), (.005, .09, .008), 'trim', bevel=0)
         # sensor lenses on the corner pods
