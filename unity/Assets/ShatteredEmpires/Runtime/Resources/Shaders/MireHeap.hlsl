@@ -28,6 +28,15 @@ float MireNoise(float2 p)
     return lerp(lerp(MireHash(i), MireHash(i + float2(1, 0)), u.x), lerp(MireHash(i + float2(0, 1)), MireHash(i + float2(1, 1)), u.x), u.y);
 }
 float MireFbm(float2 p) { return MireNoise(p) * .55 + MireNoise(p * 2.13 + 7.1) * .3 + MireNoise(p * 4.37 + 3.3) * .15; }
+// value noise with its analytic gradient: (value, d/dp.x, d/dp.y) (mirepolish: the body clumps' normals, no extra taps)
+float3 MireNoiseD(float2 p)
+{
+    float2 i = floor(p), f = frac(p);
+    float2 u = f * f * (3 - 2 * f), du = 6 * f * (1 - f);
+    float a = MireHash(i), b = MireHash(i + float2(1, 0)), c = MireHash(i + float2(0, 1)), d = MireHash(i + float2(1, 1));
+    float k1 = b - a, k2 = c - a, k3 = a - b - c + d;
+    return float3(a + k1 * u.x + k2 * u.y + k3 * u.x * u.y, du * float2(k1 + k3 * u.y, k2 + k3 * u.x));
+}
 
 /// metres of heap a hex of `mass` creatures with `pile` metres of server pile stands (MireHeap.cs HexHeap)
 float MireHexHeap(float mass, float pile)
@@ -296,16 +305,27 @@ float MireWoundShade(float2 m, float t, out float3 emis, out float steam)
             float c = A.w * (1 - smoothstep(.62, 1.0, dd + (nz - .5) * .45));
             charred = max(charred, c);
             // (captures: wide bright bands read as orange cartoon blobs; thin dim veins of embers instead)
-            float cracks = saturate(1 - abs(MireNoise(m * 17.3 + A.xy) - .5) * 26);
+            // mirepolish (2026-12-23): one iso-line of a smooth noise drew long closed loops over a wide scorch (a contour map).
+            // Now the cracks are domain-warped (crooked, crackled), broken into short dashes and kept only in scattered
+            // patches, a third as bright and deep red where they fade, so a scorch reads as charred ground with embers
+            float2 wq = m * 7.3 + A.xy * 2.3;
+            float2 warp = float2(MireNoise(wq), MireNoise(wq + 5.7)) - .5;
+            float cracks = saturate(1 - abs(MireNoise(m * 21.7 + warp * 3.1 + A.xy) - .5) * 18);
+            cracks *= smoothstep(.5, .78, MireNoise(m * 5.9 + A.yx * 1.7 + 11.3));      // patches, not a net over the whole scorch
+            cracks *= smoothstep(.25, .6, MireNoise(m * 58.3 + warp * 7));               // dashes, not lines
             float flick = .7 + .3 * sin(t * 6.3 + nz * 13);
-            emis += float3(1, .26, .04) * cracks * c * B.y * B.y * B.y * .9 * flick;
+            float hot = B.y * B.y * B.y;
+            emis += lerp(float3(.55, .07, .01), float3(1, .3, .05), hot) * cracks * c * hot * .32 * flick;
             steam = max(steam, c * (1 - B.y));
         }
         else
         {
             // a hit flash: hot white-yellow for machine guns, orange for cannon and shells, red-orange flame, pale for rifles
             float3 col = B.y < .5 ? float3(1, .7, .35) * 1.6 : B.y < 1.5 ? float3(1, .5, .18) * 2.4 : B.y < 2.5 ? float3(1, .35, .07) * 2 : float3(1, .85, .65) * .9;
-            emis += col * A.w * exp(-dd * dd * 3.5);
+            // mirepolish (2026-12-23): a wide soft disc read as a spotlight on the slick, not a round landing; now a small hot
+            // splash (broken by noise into spatter) with a faint glow round it, so each hit reads as fire landing on bodies
+            float spat = smoothstep(.35, .7, MireNoise(m * 90 + A.xy * 13 + t * 3));
+            emis += col * A.w * (exp(-dd * dd * 22) * 1.6 * (.55 + .45 * spat) + exp(-dd * dd * 5) * spat * .45 + exp(-dd * dd * 2.5) * .08);
         }
     }
     return charred;
