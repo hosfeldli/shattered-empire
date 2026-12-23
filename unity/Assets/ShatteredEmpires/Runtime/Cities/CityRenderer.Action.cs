@@ -22,7 +22,7 @@ namespace SE.Runtime.Cities
                 parcelEpoch = world.Epoch;
                 historicalParcels.Clear();
                 objectiveByTile.Clear();
-                pickups.Clear(); maturityStages.Clear();
+                pickups.Clear();
             }
             objectiveTiles.Clear();
             foreach (var s in sites)
@@ -49,7 +49,6 @@ namespace SE.Runtime.Cities
                 objectiveByTile.Remove(tile);
                 if (tile >= 0 && tile < world.Grid.N) dirty.Add(world.ChunkOf(tile));
             }
-            UpdateCityMaturation();
         }
         readonly List<int> scratchObjectives = new List<int>();
 

@@ -227,6 +227,8 @@ Shader "SE/InstancedLit"
                 {
                     SEInstance fi = _Instances[SE_InstanceIndex(instanceID)];
                     o.fireI = (half4)SE_FireOwn(float3(fi.row0.w + _SE_ImageOffset.x, fi.row1.w, fi.row2.w));
+                    // blightatmo: r (the fire's ash, unused by trees) carries the Mire's corruption at the root (SECommon SE_CorruptionOwn)
+                    o.fireI.r = (half)SE_CorruptionOwn(float3(fi.row0.w + _SE_ImageOffset.x, fi.row1.w, fi.row2.w));
                 }
                 // vertex colour tints parts of a mesh (windows, tracks, roofs); white keeps the instance colour
                 // Bark keeps its own warm albedo rather than inheriting a green canopy tint.
@@ -308,7 +310,7 @@ Shader "SE/InstancedLit"
                 if (i.surface == 12u)
                 {
                     half4 leaf = SAMPLE_TEXTURE2D(_LeavesTex, sampler_LeavesTex, i.uv);
-                    clip(leaf.a - .35h - fireV.a * .3h);   // a charring crown thins out
+                    clip(leaf.a - .35h - fireV.a * .3h - fireV.r * .12h);   // a charring crown thins out (and a dying one, blightatmo)
                     coverage = leaf.a;
                     albedo *= .72h + saturate(leaf.rgb) * 1.15h;
                 }
@@ -374,6 +376,12 @@ Shader "SE/InstancedLit"
                     // field's peaks glow now, at a fifth of the area, and the burning flames (EffectsRenderer.Wildfire) carry the fire
                     half spot = smoothstep(.82h, .95h, field);
                     ember = fireV.g * saturate(ch * 3.0h) * spot * (.25h + .45h * flick);
+                }
+                // blightatmo (2026-12-22): a tree standing where the Mire's slick has held dies back to grey (MireCorruption)
+                UNITY_BRANCH if (vegetation && fireV.r > .01h)
+                {
+                    half lum = dot(albedo, half3(.30h, .59h, .11h));
+                    albedo = lerp(albedo, half3(lum, lum, lum) * half3(.72h, .70h, .66h), saturate(fireV.r * 1.3h) * .9h);
                 }
                 // surface weather (world: weather pass 2026-12-12, SEWeatherSurface.hlsl): rain-dark, glossier materials
                 // and snow on roofs, hulls and canopies; no puddles on models. Only where the regional weather is live.

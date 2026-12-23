@@ -59,12 +59,18 @@ const GROUND = .045;         // altitude of an aircraft on the ground
 // ground target it is ordered to attack and climbs and dives through a dogfight (dogfightAlt); the bomber dips from 4.4 to
 // 3.3 for its runs; helicopters drop from 1.65 to .95 to fire. The Mire's reach moved with them (mireSpires SPIRE.maxAlt
 // 2.2, mireWorm WORM.swat.low 1.4), so it still reaches only helicopters, drones and aircraft on low attack runs.
+// fb/cleanup (2026-12-22, user: "the strategic bomber should fly 2x as high"): the bomber cruises at 8.8 and runs at 6.6
+// (were 4.4 / 3.3). Its dive line onto the run height is twice as steep (diveSlope .25 -> .5, dive .26 -> .52), so the dip
+// starts as far out as before. It comes home at its old cruise (homeAlt 4.4), so the glide slope onto its airfield is as
+// long as before. AA reach is horizontal and flak bursts at the aircraft's altitude, so air defence still reaches it.
+// Its bombs fall for longer from the new height (actionCombat.bombFall), and the launch event carries that flight time
+// to the client.
 export const ROTARY_ALT = { helicopter: { cruise: 1.65, engaged: .95 }, drone: { cruise: 1.95, engaged: 1.2 } };
 const FLIGHT = {
   fighter: { bank: .96, roll: 1.5, pitch: 1.1, climb: .3, dive: .5, cruise: 2.8, runAlt: .52, runSpeed: .9, loiter: 3.0,
     loiterSpeed: .85, rotate: .5, approach: .6, thrust: .45, drag: .3, glide: .17, diveSlope: .6, runIn: 4.2 },
-  bomber: { bank: .8, roll: .9, pitch: .7, climb: .2, dive: .26, cruise: 4.4, runAlt: 3.3, runSpeed: 1, loiter: 3.8,
-    loiterSpeed: .85, rotate: .5, approach: .6, thrust: .35, drag: .25, glide: .2, diveSlope: .25, runIn: 3.2 },
+  bomber: { bank: .8, roll: .9, pitch: .7, climb: .2, dive: .52, cruise: 8.8, runAlt: 6.6, runSpeed: 1, loiter: 3.8,
+    loiterSpeed: .85, rotate: .5, approach: .6, thrust: .35, drag: .25, glide: .2, diveSlope: .5, runIn: 3.2, homeAlt: 4.4 },
   // 2026-12-19 the fighter jet (airSuperiority.js): the most agile and the fastest; in a chase it slows to about its
   // corner speed (chaseSpeed) so it can turn inside a helicopter's circle; it holds near its quarry's height
   jet_fighter: { bank: 1.2, roll: 2.2, pitch: 1.5, climb: .4, dive: .5, cruise: 3.4, runAlt: .8, runSpeed: 1, loiter: 2.6,
@@ -307,13 +313,16 @@ function fixedWing(game, u, pace, spec, stopUnit) {
     const kind = u.airOrder?.kind;
     if (p) {
       err = steer(u, p, r);
+      // fb/cleanup: homeward, a bomber lets down from its high cruise to its old one (homeAlt), so it reaches the glide slope
+      const top = kind === 'return' ? spec.homeAlt ?? spec.cruise : spec.cruise;
+      alt = Math.min(alt, top);
       if (kind === 'return' && u.path.length <= 1) {
         // finals: down the glide slope to the landing spot, slowing to approach speed
         final = true;
         const d = distance(u, p);
-        alt = Math.min(spec.cruise, GROUND + Math.max(0, d - .4) * spec.glide);
+        alt = Math.min(top, GROUND + Math.max(0, d - .4) * spec.glide);
         // on the slope the sink follows the closing speed (feed-forward), the controller trims the rest
-        if (alt < spec.cruise && d > .4) sink = spec.glide * v * Math.max(0, Math.cos(angleDelta(u.yaw, Math.atan2(dxBetween(u.x, p.x), p.z - u.z))));
+        if (alt < top && d > .4) sink = spec.glide * v * Math.max(0, Math.cos(angleDelta(u.yaw, Math.atan2(dxBetween(u.x, p.x), p.z - u.z))));
         want = pace * (spec.approach + (spec.loiterSpeed - spec.approach) * clamp((d - 3) / 5, 0, 1));
       } else if (ORBIT_ORDERS.has(kind)) { want = pace * spec.loiterSpeed; station = true; }
     } else { err = orbit(u, u.anchor, spec.loiter, u.id % 2 ? 1 : -1); want = pace * spec.loiterSpeed; station = true; }

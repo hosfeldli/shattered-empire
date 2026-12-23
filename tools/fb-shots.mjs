@@ -7,9 +7,10 @@
 // Groups for --only: base, flamer, himars, technical, aa, flares, warthog, jet, wildfire, rivers, strategic, burnt, benchmire, benchpile (default: all; a full
 // run takes about 8 minutes, most of it waiting for burnt ground to smoulder and cool).
 // --scenario=mire (shots2, 2026-12-20): a horde sandbox with the 'fbmire' staging (the Mire tide at a defended base, the Worm,
-// Spore Spires over held helicopters); its groups are mireworm, mirespire, mire, mirecreatures, mirehive (about 4 minutes).
+// Spore Spires over held helicopters); its groups are mireworm, mirespire, mire, mirecreatures, mirehive (about 4 minutes),
+// and (blightatmo, 2026-12-22) mireatmo (the Blight sky, spore haze, a forced big-wave arrival and night wave) and mirecorrupt.
 // --scenario=ref (shoreline, 2026-12-22): the fixed reference views for visual reviews ('fbref' staging: a quiet sandbox, units of yours
-// on the coast), once per biome in --biomes (default temperate,autumn,boreal,arid): <biome>_tactical / _operational / _strategic, the coast
+// on the coast), once per biome in --biomes (default temperate,autumn,boreal; fb/cleanup 2026-12-22: the arid biome is gone): <biome>_tactical / _operational / _strategic, the coast
 // close, with units, low, tactical, operational and far, river_close / river_tactical, mountain_close / mountain_tactical, lake_tactical,
 // and FB-SHOTS perf lines (frame time at three zooms, a full terrain rebuild) in fb-shots-<biome>.log. About 2 minutes a biome:
 //   node tools/fb-shots.mjs --player=D:/path/ShatteredEmpires.exe --out=D:/path/shots --scenario=ref
@@ -33,7 +34,7 @@ server.stdout.resume(); server.stderr.resume();
 const stop = () => { try { server.kill(); } catch { /* gone */ } };
 process.on('exit', stop);
 await new Promise((res, rej) => { server.on('message', (m) => m?.t === 'listening' && res()); server.on('exit', (c) => rej(new Error('server exited ' + c))); setTimeout(res, 15000); });
-const biomes = arg('scenario', '') === 'ref' ? arg('biomes', 'temperate,autumn,boreal,arid').split(',').filter(Boolean) : [null];
+const biomes = arg('scenario', '') === 'ref' ? arg('biomes', 'temperate,autumn,boreal').split(',').filter(Boolean) : [null];
 let ok = true;
 for (const biome of biomes) {
   rmSync(join(out, 'fb_done.txt'), { force: true });
@@ -49,6 +50,9 @@ for (const biome of biomes) {
   if (arg('scenario', '') === 'claim') args.push('-battle', 'fbclaim');
   // --scenario=ruins (ruins, 2026-12-22): ruined cities of each kind with units for scale, the damage bands on your base (group 'ruins', about 3 minutes)
   if (arg('scenario', '') === 'ruins') args.push('-battle', 'fbruins');
+  // --scenario=ridge (fb/cleanup, 2026-12-22): a Warthog, a helicopter and a bomber patrolling across the high ground by your base
+  // ('fbridge'); group 'ridge' (about 1 minute). Before shots of the slow terrain following: --perf-off=airterrain
+  if (arg('scenario', '') === 'ridge') args.push('-battle', 'fbridge');
   if (biome) args.push('-battle', 'fbref', '-biome', biome);
   // --perf-off=a,b: feature switches (PerfFlags.ParseOff), e.g. mirepile for the Mire's piling off (a before shot)
   if (arg('perf-off', '')) args.push('-perf-off', arg('perf-off', ''));

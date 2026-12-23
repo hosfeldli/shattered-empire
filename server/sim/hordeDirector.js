@@ -185,6 +185,23 @@ export function movesFor(wave, diffKey, finale = false, frac = 0) {
   return Math.floor(n) + (frac < n - Math.floor(n) ? 1 : 0);
 }
 
+/**
+ * Night waves (blightatmo, 2026-12-22): some co-op waves come after dark. Presentation only (the client darkens the sky
+ * and lights the field with flares, muzzle flashes and fire); the rules are the same as by day. Decided for the next wave
+ * when a breather starts (horde.js planNight), saved as h.night and sent on the wire ('nt'), so the squad sees it coming
+ * through the whole breather. Never before wave NIGHT.from, never on the breather wave after a surge (wave % 5 === 1),
+ * never two nights running; always for the finale (The Tide, the relief wave). Otherwise a chance that grows with the
+ * wave, higher for a surge, x the tier, held under NIGHT.max; `frac` is a hash of the seed and the wave in [0, 1).
+ */
+export const NIGHT = { from: 4, base: .18, surge: .45, perWave: .004, max: .65, tier: { recruit: .6, veteran: 1, nightmare: 1.2, apocalypse: 1.4 } };
+export function nightFor(wave, diffKey, finale = false, prev = false, frac = 0) {
+  if (wave < NIGHT.from) return false;
+  if (finale) return true;
+  if (wave % 5 === 1 || prev) return false;
+  const p = Math.min(NIGHT.max, ((wave % 5 === 0 ? NIGHT.surge : NIGHT.base) + NIGHT.perWave * wave) * (NIGHT.tier[diffKey] ?? 1));
+  return frac < p;
+}
+
 /** The kill bounty's multiplier for a wave the director grew past the curve (the bounty per wave grows as its root). */
 export const bountyScale = (curve, n) => (n > curve ? r3(Math.sqrt(curve / n)) : 1);
 

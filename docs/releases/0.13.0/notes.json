@@ -55,7 +55,19 @@
     {
      "type": "bullets",
      "items": [
-      "Blight: damage you do to the Worm now sticks. Under the ground it only drinks back the tar it splashed, not its wounds, so steady fire and shells on its mound wear it down."
+      "Blight: damage you do to the Worm now sticks. Under the ground it only drinks back the tar it splashed, not its wounds, so steady fire and shells on its mound wear it down.",
+      "The Blight now brings its own weather: the sky turns a sick, darker green as a wave builds, spores drift off the slick, and the light fails over the thickest mass. It all eases back in the breather.",
+      "Night waves: from wave 4 some Blight waves come after dark. You get a warning in the breather, the light fades, and flares hang over the front while muzzle flashes and fire light the ground. The finale always comes at night.",
+      "The Blight kills the land it holds. Ground under the mass turns to grey ash and the trees die. It recovers slowly once the mass is driven off.",
+      "Before a big wave the sky darkens, a distant horn sounds and the ground rumbles. A low drone rises as it comes and falls silent in the breather.",
+      "Night flares look the part: a bright, flickering magnesium-white star under a small parachute that swings as it drifts down, trailing lit smoke, then gutters orange and fades.",
+      "Night flares light the battlefield: the light moves with the swinging flare and throws long shadows that sweep across the ground, with a soft glow instead of a blown-out screen.",
+      "The minimap rim pulses toward where the next wave will arrive: amber in the breather, quickening as it nears, then red as the wave lands.",
+      "Heavy fire into the Blight sounds like it: layered gunfire and screams, and shells bursting wetly in the mass.",
+      "The desert biome is gone. Dry, warm lands now generate as plains, and older maps and saves that had desert load with plains in its place. The Arid option is removed from the biome picker.",
+      "The strategic bomber now cruises twice as high as before, so it may slip past the top of the screen at close zoom. Its bombs take longer to fall and still land exactly when the hits register.",
+      "Bases no longer have decorative clutter: the yard vignettes, utility lots, water towers and decor camps are gone, so your real buildings, walls and defences read clearly.",
+      "Aircraft now ease over hills and valleys instead of hugging every bump of the ground. They start climbing before a ridge, keep a safe clearance and settle gently into valleys."
      ]
     }
    ]
