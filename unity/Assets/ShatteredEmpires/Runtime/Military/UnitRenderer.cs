@@ -713,7 +713,7 @@ namespace SE.Runtime.Military
                     Badges.Add(new Badge { MapPos = bp, Count = 1, Category = cat, Owner = u.Owner });
                     continue;
                 }
-                // 2026-11-20 tank pass: both tanks are drawn 25% larger (the server hitbox is unchanged)
+                // 2026-11-20 tank pass: both tanks are drawn larger (10% since the vehicles lane, 2026-12-22) (the server hitbox is unchanged)
                 float sc = vehicleScale * (kind == Kind.Tank || kind == Kind.AutoTank ? TankVisualScale : 1f);
                 attView = view; attPosture = (int)((u.Flags >> 17) & 7);   // hull attitude for the merged LOD (UnitRenderer.Vehicles.cs)
                 if (KitBegin(s, kind, p, sc, body, team, u.Motion.Equipment)) continue;   // upgrade kit hook (UnitRenderer.UpgradeKit.cs; never replaces the model since 2026-12-19)
@@ -1399,7 +1399,14 @@ namespace SE.Runtime.Military
         }
 
         /// <summary>Both tanks are drawn this much larger than true scale (2026-11-20 tank pass; the server hitbox is unchanged).</summary>
-        const float TankVisualScale = 1.25f;
+        // vehicles lane (2026-12-22): 1.25 -> 1.1 (user: vehicles "too cartoonish"; a 9.6 m tank dwarfed the IFV and the infantry);
+        // still the biggest vehicle on the field. GameBootstrap.WeaponMuzzle and RingSizeOf follow it.
+        const float TankVisualScale = 1.1f;
+        /// <summary>vehicles lane (2026-12-22): tracked running gear, in step with tools/blender/build_tank_atlas.py wheel_layout: the
+        /// RoadWheel mesh is built at RoadWheelR7 (seven wheels: tank, SP gun); six-wheel hulls (IFV, autonomous tank) draw it at
+        /// RoadWheelR6; axles evenly from RoadWheelRear to RoadWheelFront (hull model y, x1.12 drawn), centres .022 + R up.</summary>
+        const int TrackLinks = 40;
+        const float RoadWheelR7 = .055f, RoadWheelR6 = .064f, RoadWheelRear = -.31f, RoadWheelFront = .30f;
         /// <summary>R38 (2026-12-18): the AA gun carrier is drawn 18% larger than true scale, so it reads as a heavy weapon beside the tanks (1.25).
         /// aamodel (2026-12-20): the 8x8 SPAAG remodel keeps it (7.7 m long, ~4.9 m to the top of the radar).</summary>
         const float AirDefenseScale = 1.18f;
@@ -1454,13 +1461,14 @@ namespace SE.Runtime.Military
             if (kind == Kind.Launcher) AddLauncherRig(slot, at, rot, scale, paint, false);
             if (tracked)
             {
-                for (int side = -1; side <= 1; side += 2) for (int link = 0; link < 26; link++)
+                // vehicles lane (2026-12-22): 40 shorter links a side (was 26 long plates: a toy track up close)
+                for (int side = -1; side <= 1; side += 2) for (int link = 0; link < TrackLinks; link++)
                 {
                     float travel = (treadTravel[slot] + side * treadTurn[slot]) / math.max(.01f, scale);   // a pivot turns the tracks against each other (UnitRenderer.Vehicles.cs)
-                    TrackPoint(link / 26f + travel / (1.48f + math.PI * .218f), out float ty, out float tz, out float tangentAngle);
+                    TrackPoint(link / (float)TrackLinks + travel / TrackLength(), out float ty, out float tz, out float tangentAngle);
                     var center = at + math.rotate(rot, new float3(side * .434f, ty, tz) * prop * scale);
                     var tangent = math.mul(rot, quaternion.RotateX(tangentAngle));
-                    batches[(int)Model.Plate].Add(InstanceData.TRS(center, tangent, new float3(.143f * prop.x, .018f, .078f * prop.z) * scale, new float4(.25f, .26f, .23f, 0)));
+                    batches[(int)Model.Plate].Add(InstanceData.TRS(center, tangent, new float3(.143f * prop.x, .016f, .050f * prop.z) * scale, new float4(.21f, .21f, .20f, 0)));
                 }
                 if ((equipment & 2) != 0) for (int side = -1; side <= 1; side += 2) for (int tile = 0; tile < 4; tile++)
                 {
@@ -1469,25 +1477,29 @@ namespace SE.Runtime.Military
                 }
             }
             bool airDefense = kind == Kind.AirDefense;   // aamodel: the 8x8 SPAAG (UnitRenderer.AirDefense.cs)
-            int axles = tracked ? 5 : kind == Kind.Apc || airDefense ? 4 : kind == Kind.Truck || kind == Kind.Launcher ? 3 : 2;
+            // vehicles lane (2026-12-22): real running gear: seven road wheels on the tank and the SP gun (the MBT chassis), six on
+            // the IFV and the autonomous tank, between the sprocket and the idler (RoadWheelR7 / R6; build_tank_atlas.wheel_layout)
+            int axles = tracked ? (kind == Kind.Tank || kind == Kind.SpGun ? 7 : 6) : kind == Kind.Apc || airDefense ? 4 : kind == Kind.Truck || kind == Kind.Launcher ? 3 : 2;
             float axleWidth = tracked ? .432f : kind == Kind.Buggy ? .239f : kind == Kind.Apc ? .30f : kind == Kind.ArmoredCar ? CarTrack : kind == Kind.Launcher ? LauncherTrack : kind == Kind.Technical ? TechTrack : airDefense ? AdTrack : .277f;
             // the gun truck rides big off-road tyres (the shared wheel at 1.15x) under its fender arches; the technical small
             // pickup tyres (.62x)
             bool gunTruck = kind == Kind.ArmoredCar, pickup = kind == Kind.Technical;
             float wheelScale = gunTruck ? CarWheelScale : pickup ? TechWheelScale : 1f;
+            float roadR = axles == 7 ? RoadWheelR7 : RoadWheelR6;   // tracked: the drawn road-wheel radius
+            if (tracked) wheelScale = roadR / .084f;   // spin: the phase is rolled for the old .084 wheel (wheelPhase, .0247)
             for (int side = -1; side <= 1; side += 2)
                 for (int a = 0; a < axles; a++)
                 {
-                    float z = gunTruck ? (a == 0 ? -CarAxle : CarAxle) : pickup ? (a == 0 ? TechAxleRear : TechAxleFront) : kind == Kind.Launcher ? LauncherAxles[a] : airDefense ? AdAxles[a] : Mathf.Lerp(-.38f, .36f, (float)a / (axles - 1));
+                    float z = gunTruck ? (a == 0 ? -CarAxle : CarAxle) : pickup ? (a == 0 ? TechAxleRear : TechAxleFront) : kind == Kind.Launcher ? LauncherAxles[a] : airDefense ? AdAxles[a] : tracked ? Mathf.Lerp(RoadWheelRear, RoadWheelFront, (float)a / (axles - 1)) : Mathf.Lerp(-.38f, .36f, (float)a / (axles - 1));
                     float sx = p.x + (side * axleWidth * prop.x * cs + z * prop.z * sn) * scale;
                     float sz = p.z + (-side * axleWidth * prop.x * sn + z * prop.z * cs) * scale;
                     float response = Mathf.Clamp((view.GroundHeight(sx, sz) - p.y) / scale, -.027f, .027f);
-                    float y = (tracked ? .106f : gunTruck ? CarWheelY : pickup ? TechWheelY : airDefense ? AdWheelY : .104f) + response;
+                    float y = (tracked ? .022f + roadR : gunTruck ? CarWheelY : pickup ? TechWheelY : airDefense ? AdWheelY : .104f) + response;
                     var pivot = at + math.rotate(rot, new float3(side * axleWidth, y, z) * prop * scale);
                     float steer = !tracked && a >= axles - 1 ? Mathf.Clamp(-turnRate[slot] * .34f, -.49f, .49f)
                         : airDefense && a == axles - 2 ? Mathf.Clamp(-turnRate[slot] * .2f, -.3f, .3f) : 0;   // 8x8: the second axle steers less
                     var wheel = math.mul(rot, math.mul(quaternion.RotateY(steer), quaternion.RotateX((wheelPhase[slot] + (tracked ? side * treadTurn[slot] / .0247f : 0f)) / wheelScale)));
-                    DetailPart(tracked ? Detail.RoadWheel : Detail.Wheel, pivot, wheel, scale * wheelScale, new float4(.71f, .73f, .70f, 0));
+                    DetailPart(tracked ? Detail.RoadWheel : Detail.Wheel, pivot, wheel, scale * (tracked ? roadR / RoadWheelR7 : wheelScale), new float4(.71f, .73f, .70f, 0));
                 }
             if (gunTruck)
             {
@@ -1550,15 +1562,45 @@ namespace SE.Runtime.Military
             }
         }
 
+        // vehicles lane (2026-12-22): the track runs as on a real tank, not round a stadium: raised drive sprocket at the rear,
+        // raised idler at the front, the lower run flat under the road wheels and ramping up to both, the upper run over the
+        // return rollers. The path is the convex hull of the sprocket, idler and end road wheels (hull model space: z fore-aft,
+        // y up; in step with tools/blender/build_tank_atlas.py TRACK_*), sampled once into an arc-length table.
+        static readonly float4[] TrackCircles = { new float4(-.375f, .150f, .060f, 0), new float4(-.31f, .077f, .055f, 0), new float4(.30f, .077f, .055f, 0), new float4(.372f, .140f, .056f, 0) };
+        static float2[] trackPath;
+        static float[] trackS;
+        static float trackLength;
+
+        static void BuildTrackPath()
+        {
+            var pts = new System.Collections.Generic.List<float2>();
+            foreach (var c in TrackCircles)
+                for (int k = 0; k < 40; k++) { float a = k / 40f * math.PI * 2f; pts.Add(new float2(c.x + math.cos(a) * c.z, c.y + math.sin(a) * c.z)); }
+            pts.Sort((p, q) => p.x != q.x ? p.x.CompareTo(q.x) : p.y.CompareTo(q.y));
+            float Cross(float2 o, float2 a, float2 b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+            var hull = new System.Collections.Generic.List<float2>();
+            foreach (var p in pts) { while (hull.Count >= 2 && Cross(hull[hull.Count - 2], hull[hull.Count - 1], p) <= 0) hull.RemoveAt(hull.Count - 1); hull.Add(p); }
+            int lower = hull.Count + 1;
+            for (int i = pts.Count - 2; i >= 0; i--) { var p = pts[i]; while (hull.Count >= lower && Cross(hull[hull.Count - 2], hull[hull.Count - 1], p) <= 0) hull.RemoveAt(hull.Count - 1); hull.Add(p); }
+            hull.RemoveAt(hull.Count - 1);   // counter-clockwise in (fore-aft, up): forward along the bottom, up the front, back over the top
+            trackPath = hull.ToArray();
+            trackS = new float[trackPath.Length + 1];
+            for (int i = 0; i < trackPath.Length; i++) trackS[i + 1] = trackS[i] + math.distance(trackPath[i], trackPath[(i + 1) % trackPath.Length]);
+            trackLength = trackS[trackPath.Length];
+        }
+
+        static float TrackLength() { if (trackPath == null) BuildTrackPath(); return trackLength; }
+
         static void TrackPoint(float phase, out float y, out float z, out float angle)
         {
-            const float straight = .74f, radius = .109f, arc = math.PI * radius;
-            float path = math.frac(phase) * (straight * 2 + arc * 2);
-            if (path < straight) { y = .021f; z = -.37f + path; angle = 0; }
-            else if ((path -= straight) < arc)
-            { float a = path / radius; y = .130f - math.cos(a) * radius; z = .37f + math.sin(a) * radius; angle = -a; }
-            else if ((path -= arc) < straight) { y = .239f; z = .37f - path; angle = -math.PI; }
-            else { float a = (path - straight) / radius; y = .130f + math.cos(a) * radius; z = -.37f - math.sin(a) * radius; angle = -math.PI - a; }
+            if (trackPath == null) BuildTrackPath();
+            float s = math.frac(phase) * trackLength;
+            int lo = 0, hi = trackPath.Length - 1;
+            while (lo < hi) { int mid = (lo + hi + 1) >> 1; if (trackS[mid] <= s) lo = mid; else hi = mid - 1; }
+            float2 a = trackPath[lo], b = trackPath[(lo + 1) % trackPath.Length];
+            float t = (s - trackS[lo]) / math.max(1e-6f, trackS[lo + 1] - trackS[lo]);
+            z = math.lerp(a.x, b.x, t); y = math.lerp(a.y, b.y, t);
+            angle = -math.atan2(b.y - a.y, b.x - a.x);
         }
 
         /// <summary>

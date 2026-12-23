@@ -491,6 +491,58 @@ export function stageRef(game) {
   };
 }
 
+// ------------------------------------------------------------------ 'fbveh' (vehicles lane, 2026-12-22)
+// Every vehicle side by side for the realism pass (user: "the vehicles ... look too cartoonish"). A quiet sandbox: one of
+// each ground vehicle of yours parked in a row on the flattest open ground near your headquarters, all facing the same
+// way and holding fire, a rifle squad and an engineer squad at the end of the row for scale, and the aircraft (helicopter,
+// Warthog, Fighter Jet, bomber, both drones) up over the row on guard. The client (GameBootstrap.FeedbackShots.cs, group
+// 'veh') frames each vehicle close from three sides, the row at battle and operational zoom, and follows each aircraft.
+export const FB_VEHICLES = ['tank', 'autonomous_tank', 'exo_infantry', 'mech_infantry', 'sp_artillery', 'missile_battery', 'air_defense',
+  'armored_car', 'technical', 'scout_buggy', 'supply_truck', 'field_gun'];
+export const FB_AIRCRAFT = ['helicopter', 'fighter', 'jet_fighter', 'bomber', 'recon_drone', 'oneway_drone'];
+export function stageVehicles(game) {
+  const me = game.civs[0];
+  game.units.clear(); game.movers.clear(); game.projectiles.clear();
+  me.age = Math.max(me.age, 3);
+  const home = game.sites.find((s) => s.owner === me.id && s.hq) || game.sites.find((s) => s.slots);
+  if (!home) return { error: 'No base to stage on.' };
+  const w = game.world;
+  const dry = (p) => { const t = tileAt(p.x, p.z); return t >= 0 && !isWater(w.terr[t]) && !w.river[t] && !w.lake?.[t] && w.terr[t] !== T.FOREST && w.terr[t] < T.MOUNTAIN; };
+  const elevAt = (x, z) => w.elev[tileAt(wrapX(x), z)] ?? 0;
+  const stand = (p, type) => game.nav.canStand(p.x, p.z, ACTION_UNITS[type]);
+  // the rows: two rows of 7 places 1.15 apart, 1.7 between the rows, across a heading; of the headings and distances
+  // round the HQ, the levellest open pair of rows with no forest within a tile of any place (trees hide the close shots)
+  const n = FB_VEHICLES.length + 2, per = Math.ceil(n / 2), gap = 1.15, rowGap = 1.7;
+  const open = (p) => { for (const ox of [-1, 0, 1]) for (const oz of [-1, 0, 1]) { const t = tileAt(wrapX(p.x + ox), p.z + oz); if (t < 0 || w.terr[t] === T.FOREST) return false; } return true; };
+  const rowsAt = (c, d) => { const pts = []; for (let i = 0; i < n; i++) { const o = (i % per - (per - 1) / 2) * gap, back = i < per ? 0 : -rowGap; pts.push({ x: wrapX(c.x - d.z * o + d.x * back), z: c.z + d.x * o + d.z * back }); } return pts; };
+  let best = null, bestScore = Infinity;
+  for (let a = 0; a < 24; a++) for (const r of [4, 5, 6, 7.5, 9, 11, 13, 15, 18]) {
+    const ang = a / 24 * Math.PI * 2, d = { x: Math.cos(ang), z: Math.sin(ang) };
+    const c = { x: wrapX(home.x + d.x * r), z: home.z + d.z * r };
+    const pts = rowsAt(c, d);
+    if (!pts.every((p) => dry(p) && stand(p, 'tank'))) continue;
+    const e = pts.map((p) => elevAt(p.x, p.z)), score = Math.max(...e) - Math.min(...e) + r * .004 + (pts.every(open) ? 0 : 1);
+    if (score < bestScore) { bestScore = score; best = { c, d, pts }; }
+  }
+  if (!best) { const d = { x: 1, z: 0 }, c = { x: wrapX(home.x + 6), z: home.z }; best = { c, d, pts: rowsAt(c, d) }; }
+  // facing out from the base, a little turned, so a three-quarter view of one is a three-quarter view of all
+  const yaw = Math.atan2(best.d.x, best.d.z) + .35;
+  const veh = [], types = [], scale = [], air = [], airTypes = [];
+  const put = (type, p, out, kinds) => { for (const r of [.05, .3, .6, 1]) { const u = game.spawn(me, type, p, r); if (u) { out.push(u); kinds.push(type); return u; } } return null; };
+  FB_VEHICLES.forEach((type, i) => put(type, best.pts[i], veh, types));
+  ['rifle_squad', 'engineer'].forEach((type, i) => put(type, best.pts[n - 2 + i], scale, []));
+  FB_AIRCRAFT.forEach((type, i) => put(type, { x: wrapX(best.c.x - best.d.x * 3.6), z: best.c.z - best.d.z * 3.6 + (i - 2.5) * 1.2 }, air, airTypes));
+  for (const u of [...veh, ...scale, ...air]) { u.mode = 'guard'; u.stance = 'holdFire'; u.yaw = yaw; if ('turretYaw' in u) u.turretYaw = yaw; }
+  game.refreshVisibility();
+  return {
+    reply: { t: 'ack', scenario: {
+      name: 'fbveh', arena: tileAt(best.c.x, best.c.z), A: veh.map((u) => u.id), B: [],
+      fb: { home: { id: home.id, x: home.x, z: home.z }, field: best.c, row: { x: best.d.x, z: best.d.z }, yaw,
+        veh: veh.map((u) => u.id), vehTypes: types, scale: scale.map((u) => u.id), air: air.map((u) => u.id), airTypes },
+    } },
+  };
+}
+
 // ------------------------------------------------------------------ 'fbridge' (fb/cleanup lane, 2026-12-22)
 // Aircraft crossing high ground, for the captures of the client's slow terrain following (UnitRenderer.Flight.cs
 // FollowTerrain; user: "planes shouldn't so tightly sit at their height above the ground"). A quiet sandbox: the highest
