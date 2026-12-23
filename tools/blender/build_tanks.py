@@ -18,13 +18,12 @@ from se_meshkit import Asset
 
 # ======================================================================= shared running gear
 def _running_gear(a, autonomous):
+    # vehicles lane (2026-12-22): the raised sprocket and idler on the real track path (build_tank_atlas.sprocket_idler), and
+    # return rollers under the upper run; model space (the renderer draws the hull .64 wide x 1.12 long)
+    import build_tank_atlas as bta
     for s in (-1, 1):
-        # drive sprocket (rear) and idler (front) inside the renderer's track loop
-        a.lathe([(0, -.032), (.092, -.032), (.104, -.02), (.104, .02), (.092, .032), (0, .032)], 'x', 'dark', segs=16, center=(s * .434, -.40, .13))
-        for t in range(8):
-            ang = t / 8 * math.tau
-            a.box((s * .434, -.40 + math.cos(ang) * .108, .13 + math.sin(ang) * .108), (.05, .022, .022), 'dark', bevel=0)
-        a.lathe([(0, -.03), (.09, -.03), (.096, -.02), (.096, .02), (.09, .03), (0, .03)], 'x', 'steel', segs=16, center=(s * .434, .41, .14))
+        bta.sprocket_idler(a, s * .434, model=True)
+        bta.return_rollers(a, s * .434, s, model=True)
 
 # ======================================================================= main battle tank
 def tank_hull(save):
@@ -211,17 +210,20 @@ def auto_trim(save):
     a = Asset('AutoTrim')
     deck = .30
     for s in (-1, 1):
-        # long light strips along the skirts and the fender edges
-        a.box((s * .516, .02, .225), (.005, .90, .016), 'trim', bevel=0)
-        a.box((s * .40, .02, deck + .002), (.012, .50, .004), 'trim', bevel=0)
+        # vehicles lane (2026-12-22): small marker lights at the skirt ends instead of full-length light strips (the strips
+        # read as a toy); the team colour stays in a short IFF stripe on each skirt
+        for y in (.80, -.80):
+            a.box((s * .516, y, .225), (.005, .03, .010), 'trim', bevel=0)
+        a.box((s * .516, -.10, .225), (.005, .09, .008), 'trim', bevel=0)
         # sensor lenses on the corner pods
         a.box((s * .36, .506, deck - .055), (.06, .004, .022), 'glow', bevel=0)
         a.box((s * .40, -.587, .27), (.045, .004, .016), 'glow', bevel=0)
         # chevron light on the active-protection boxes
-        a.box((s * .40, .15, deck + .0415), (.07, .10, .003), 'trim', bevel=0)
+        a.box((s * .40, .15, deck + .0415), (.03, .04, .003), 'trim', bevel=0)
     # the glacis sensor bar's light line and a rear light bar
-    a.box((0, .3785, .262), (.30, .004, .012), 'glow', bevel=0)
-    a.box((0, -.5875, .21), (.36, .004, .014), 'trim', bevel=0)
+    a.box((0, .3785, .262), (.12, .004, .008), 'glow', bevel=0)
+    for s in (-1, 1):
+        a.box((s * .30, -.5875, .21), (.04, .004, .012), 'trim', bevel=0)   # tail lamps (was a full-width light bar)
     save(a, ao_rays=6)
 
 AUTO_TURRET = [(-.10, .36), (.10, .36), (.28, .17), (.30, -.10), (.25, -.37), (-.25, -.37), (-.30, -.10), (-.28, .17)]
@@ -241,9 +243,10 @@ def auto_turret(save):
         a.box((s * .12, .30, .345), (.05, .10, .045), 'dark', bevel=.008)
         a.cyl((s * .12, .35, .345), 'y', .01, .01, .08, 'dark', segs=8)
     # sensor mast: a tall pole with a big rotating sensor head (its eye glows in RemoteTrim)
-    a.cyl((-.15, -.20, top + .03), 'z', .022, .016, .17, 'dark', segs=10)
-    a.box((-.15, -.20, top + .23), (.10, .08, .06), 'edge', bevel=.014)
-    a.box((-.15, -.20, top + .27), (.05, .05, .02), 'dark', bevel=.006)
+    # vehicles lane (2026-12-22): a short, slim mast and a compact sensor head (the old lollipop read as a toy)
+    a.cyl((-.15, -.20, top + .03), 'z', .012, .010, .09, 'dark', segs=10)
+    a.box((-.15, -.20, top + .14), (.065, .05, .04), 'edge', bevel=.008)
+    a.box((-.15, -.20, top + .166), (.035, .035, .012), 'dark', bevel=.004)
     # a remote weapon station with its sight on the right of the roof
     a.box((.15, -.06, top + .05), (.08, .12, .05), 'edge', bevel=.01)
     a.cyl((.15, .00, top + .055), 'y', .008, .008, .15, 'dark', segs=8)
@@ -256,32 +259,28 @@ def remote_trim(save):
     a = Asset('RemoteTrim')
     base, top = .305, .43
     # the mast's sensor eye (front) and the RWS sight lens
-    a.box((-.15, -.157, top + .23), (.07, .004, .03), 'glow', bevel=0)
+    a.box((-.15, -.1735, top + .14), (.045, .004, .018), 'glow', bevel=0)
     a.box((.15, .0025, top + .05), (.05, .004, .02), 'glow', bevel=0)
     # gun-pod lenses
     for s in (-1, 1):
         a.box((s * .12, .3515, .37), (.03, .003, .01), 'glow', bevel=0)
-    # team light lines along the turret's upper edge (inset .84 x / .9 y at the roof)
-    pts = [(x * .84, y * .9 + (1 - .9) * (-.0175)) for (x, y) in AUTO_TURRET]
-    for i in range(len(pts)):
-        p0, p1 = pts[i], pts[(i + 1) % len(pts)]
-        if p0[1] < -.2 and p1[1] < -.2: continue   # not across the rear
-        a.beam((p0[0], p0[1], top + .002), (p1[0], p1[1], top + .002), .006, 'trim')
-    # a team plate on the raised roof deck
-    a.box((0, -.17, top + .0305), (.18, .12, .003), 'trim', bevel=0)
+    # vehicles lane (2026-12-22): the turret's edge light loop is gone; the team colour is a small air-recognition
+    # square on the raised roof deck (was a .36 x .24 plate)
+    a.box((0, -.17, top + .0305), (.06, .05, .003), 'trim', bevel=0)
     save(a, ao_rays=6)
 
 def auto_barrel(save):
     a = Asset('AutoBarrel')
-    L, r = .92, .034
-    prof = [(0, 0), (r * 1.9, 0), (r * 1.9, .05), (r * 1.25, .07), (r * 1.25, L - .14), (r * 1.6, L - .13), (r * 1.6, L - .02), (r * 1.1, L)]
-    a.lathe(prof, 'y', 'paint', segs=12)
-    a.lathe([(r * .72, L - .001), (r * .6, L - .05)], 'y', 'dark', segs=12)
-    # cooling collars along the tube
-    for t in (.14, .26, .38, .50, .62):
-        a.lathe([(r * 1.3, t), (r * 1.48, t + .006), (r * 1.48, t + .03), (r * 1.3, t + .036)], 'y', 'dark', segs=12)
-    # an angular muzzle shroud
-    a.box((0, L - .075, 0), (r * 3.2, .07, r * 2.4), 'edge', bevel=.008, taper=(.8, 1))
+    # vehicles lane (2026-12-22): a real 120-130 mm tube's girth (was 0.5 m across: a toy cannon): a slim sleeved tube, a
+    # faceted thermal shroud over the breech end, flush cooling collars and a compact muzzle shroud
+    L, r = .92, .0195
+    prof = [(0, 0), (r * 2.0, 0), (r * 2.0, .05), (r * 1.35, .075), (r * 1.25, L - .12), (r * 1.4, L - .11), (r * 1.4, L - .015), (r * 1.15, L)]
+    a.lathe(prof, 'y', 'paint', segs=16)
+    a.lathe([(r * .72, L - .001), (r * .66, L - .05)], 'y', 'dark', segs=12)
+    for t in (.16, .30, .44, .58):
+        a.lathe([(r * 1.25, t), (r * 1.36, t + .004), (r * 1.36, t + .016), (r * 1.25, t + .02)], 'y', 'dark', segs=16)
+    a.box((0, .13, 0), (r * 3.0, .10, r * 2.9), 'edge', bevel=.006, taper=(.85, 1))
+    a.box((0, L - .06, r * 1.4 + .006), (.012, .03, .008), 'dark', bevel=.002)
     save(a)
 
 def build_all(save):

@@ -77,12 +77,11 @@ def ifv_hull(save, name='Ifv'):
         a.box((s * .37, -.615, .35), (.15, .06, .09), 'canvas', bevel=.012)
         a.beam((s * .30, -.645, .31), (s * .44, -.645, .31), .005, 'dark')
         a.box((s * .37, -.585, .23), (.07, .03, .10), 'edge', bevel=.006)
-        # Drive sprocket (FRONT: front-engined) and idler (rear) inside the renderer's track loop.
-        a.lathe([(0, -.032), (.092, -.032), (.104, -.02), (.104, .02), (.092, .032), (0, .032)], 'x', 'dark', segs=16, center=(s * .434, .40, .13))
-        for t in range(8):
-            ang = t / 8 * math.tau
-            a.box((s * .434, .40 + math.cos(ang) * .108, .13 + math.sin(ang) * .108), (.05, .022, .022), 'dark', bevel=0)
-        a.lathe([(0, -.03), (.09, -.03), (.096, -.02), (.096, .02), (.09, .03), (0, .03)], 'x', 'steel', segs=16, center=(s * .434, -.41, .14))
+        # Drive sprocket (FRONT: front-engined) and idler (rear) on the real track path, and return rollers (vehicles lane
+        # 2026-12-22: build_tank_atlas.sprocket_idler, model space)
+        import build_tank_atlas as bta
+        bta.sprocket_idler(a, s * .434, model=True, front_drive=True)
+        bta.return_rollers(a, s * .434, s, model=True)
         # Whip antennas on the rear corners of the roof.
         _whip(a, s * .40, -.50, deck, .34)
     # Engine deck: louvred grille ahead of the step (kept clear of the team-plate spots at x +-.19..+-.34, y .28..36).
@@ -129,12 +128,15 @@ def ifv_turret(save, name='IfvTurret'):
             a.cyl((s * (.15 + k * .016), .13 - k * .012, top - .02 - (k % 2) * .018), (s * .4, .85, .35), .012, .012, .05, 'dark', segs=8)
     # Mantlet and the 30 mm autocannon: recoil sleeve, slim barrel, a box muzzle brake. Coaxial MG to its right.
     a.box((0, .215, gz), (.13, .06, .085), 'edge', bevel=.012)
-    a.lathe([(0, .24), (.027, .24), (.027, .31), (.017, .325), (.0135, .335), (.0135, .585), (.018, .59), (.018, .60), (.012, .605)],
+    # vehicles lane (2026-12-22): a real 30 mm gun's length and girth (was a 1.6 m stub, 0.16 m thick, with a box brake):
+    # 2.4 m of 0.12 m barrel past the mantlet, a 0.18 m jacket, a slim cylindrical muzzle brake
+    a.lathe([(0, .24), (.024, .24), (.024, .30), (.016, .315), (.0105, .325), (.0105, .735), (.0135, .74), (.0135, .772), (.0095, .776)],
             'y', 'dark', segs=12, center=(0, 0, gz))
-    a.box((0, .625, gz), (.042, .05, .03), 'dark', bevel=.004)
-    a.lathe([(.0135, .335), (.019, .34), (.019, .44), (.0135, .445)], 'y', 'paint', segs=12, center=(0, 0, gz))  # barrel jacket
-    for t in (.37, .41):
-        a.lathe([(.020, t), (.023, t + .004), (.023, t + .012), (.020, t + .016)], 'y', 'steel', segs=12, center=(0, 0, gz))
+    for t in (.745, .757):
+        a.box((0, t + .005, gz), (.034, .006, .008), 'dark', bevel=0)
+    a.lathe([(.0105, .325), (.0152, .33), (.0152, .45), (.0105, .455)], 'y', 'paint', segs=12, center=(0, 0, gz))  # barrel jacket
+    for t in (.37, .42):
+        a.lathe([(.0155, t), (.0172, t + .003), (.0172, t + .010), (.0155, t + .013)], 'y', 'steel', segs=12, center=(0, 0, gz))
     a.cyl((.062, .24, gz - .022), 'y', .008, .008, .11, 'dark', segs=8)
     # Anti-tank missile launcher on the left cheek: arm bracket and a twin-tube box with dark caps.
     a.box((-.20, -.03, gz + .005), (.05, .09, .04), 'dark', bevel=.006)

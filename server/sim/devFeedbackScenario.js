@@ -510,25 +510,28 @@ export function stageVehicles(game) {
   const dry = (p) => { const t = tileAt(p.x, p.z); return t >= 0 && !isWater(w.terr[t]) && !w.river[t] && !w.lake?.[t] && w.terr[t] !== T.FOREST && w.terr[t] < T.MOUNTAIN; };
   const elevAt = (x, z) => w.elev[tileAt(wrapX(x), z)] ?? 0;
   const stand = (p, type) => game.nav.canStand(p.x, p.z, ACTION_UNITS[type]);
-  // the row: 13 places 1.15 apart across a heading; of the headings and distances round the HQ, the levellest open row
-  const n = FB_VEHICLES.length + 1, gap = 1.15;
+  // the rows: two rows of 7 places 1.15 apart, 1.7 between the rows, across a heading; of the headings and distances
+  // round the HQ, the levellest open pair of rows with no forest within a tile of any place (trees hide the close shots)
+  const n = FB_VEHICLES.length + 2, per = Math.ceil(n / 2), gap = 1.15, rowGap = 1.7;
+  const open = (p) => { for (const ox of [-1, 0, 1]) for (const oz of [-1, 0, 1]) { const t = tileAt(wrapX(p.x + ox), p.z + oz); if (t < 0 || w.terr[t] === T.FOREST) return false; } return true; };
+  const rowsAt = (c, d) => { const pts = []; for (let i = 0; i < n; i++) { const o = (i % per - (per - 1) / 2) * gap, back = i < per ? 0 : -rowGap; pts.push({ x: wrapX(c.x - d.z * o + d.x * back), z: c.z + d.x * o + d.z * back }); } return pts; };
   let best = null, bestScore = Infinity;
-  for (let a = 0; a < 16; a++) for (const r of [4, 5, 6, 7.5, 9]) {
-    const ang = a / 16 * Math.PI * 2, d = { x: Math.cos(ang), z: Math.sin(ang) };
+  for (let a = 0; a < 24; a++) for (const r of [4, 5, 6, 7.5, 9, 11, 13, 15, 18]) {
+    const ang = a / 24 * Math.PI * 2, d = { x: Math.cos(ang), z: Math.sin(ang) };
     const c = { x: wrapX(home.x + d.x * r), z: home.z + d.z * r };
-    const pts = []; for (let i = 0; i < n; i++) { const o = (i - (n - 1) / 2) * gap; pts.push({ x: wrapX(c.x - d.z * o), z: c.z + d.x * o }); }
+    const pts = rowsAt(c, d);
     if (!pts.every((p) => dry(p) && stand(p, 'tank'))) continue;
-    const e = pts.map((p) => elevAt(p.x, p.z)), score = Math.max(...e) - Math.min(...e) + r * .004;
+    const e = pts.map((p) => elevAt(p.x, p.z)), score = Math.max(...e) - Math.min(...e) + r * .004 + (pts.every(open) ? 0 : 1);
     if (score < bestScore) { bestScore = score; best = { c, d, pts }; }
   }
-  if (!best) { const d = { x: 1, z: 0 }, c = { x: wrapX(home.x + 6), z: home.z }; best = { c, d, pts: Array.from({ length: n }, (_, i) => ({ x: wrapX(c.x), z: c.z + (i - (n - 1) / 2) * gap })) }; }
+  if (!best) { const d = { x: 1, z: 0 }, c = { x: wrapX(home.x + 6), z: home.z }; best = { c, d, pts: rowsAt(c, d) }; }
   // facing out from the base, a little turned, so a three-quarter view of one is a three-quarter view of all
   const yaw = Math.atan2(best.d.x, best.d.z) + .35;
   const veh = [], types = [], scale = [], air = [], airTypes = [];
   const put = (type, p, out, kinds) => { for (const r of [.05, .3, .6, 1]) { const u = game.spawn(me, type, p, r); if (u) { out.push(u); kinds.push(type); return u; } } return null; };
   FB_VEHICLES.forEach((type, i) => put(type, best.pts[i], veh, types));
-  for (const type of ['rifle_squad', 'engineer']) put(type, best.pts[n - 1], scale, []);
-  FB_AIRCRAFT.forEach((type, i) => put(type, { x: wrapX(best.c.x - best.d.x * 2.5), z: best.c.z - best.d.z * 2.5 + (i - 2.5) * 1.2 }, air, airTypes));
+  ['rifle_squad', 'engineer'].forEach((type, i) => put(type, best.pts[n - 2 + i], scale, []));
+  FB_AIRCRAFT.forEach((type, i) => put(type, { x: wrapX(best.c.x - best.d.x * 3.6), z: best.c.z - best.d.z * 3.6 + (i - 2.5) * 1.2 }, air, airTypes));
   for (const u of [...veh, ...scale, ...air]) { u.mode = 'guard'; u.stance = 'holdFire'; u.yaw = yaw; if ('turretYaw' in u) u.turretYaw = yaw; }
   game.refreshVisibility();
   return {
