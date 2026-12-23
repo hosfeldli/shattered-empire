@@ -102,16 +102,18 @@ namespace SE.Runtime.Military
             foreach (var b in soldierTeam) b?.Clear();
             glyphs?.Clear();
             ClearStanceRings(); ClearBadges();
+            BeginContactShadows(readabilityCamDist);
             var cam = Camera.main;
             if (cam != null) { var q = cam.transform.rotation; cameraRotation = new quaternion(q.x, q.y, q.z, q.w); }
         }
 
-        void UploadReadability() { foreach (var b in soldierTeam) b?.Upload(); glyphs?.Upload(); UploadStanceRings(); UploadBadges(); }
-        void DrawReadability() { foreach (var b in soldierTeam) b?.Draw(); glyphs?.Draw(); DrawStanceRings(); DrawBadges(); }
-        void DisposeReadability() { foreach (var b in soldierTeam) b?.Dispose(); glyphs?.Dispose(); DisposeStanceRings(); DisposeBadges(); }
+        void UploadReadability() { foreach (var b in soldierTeam) b?.Upload(); glyphs?.Upload(); UploadStanceRings(); UploadBadges(); UploadContactShadows(); }
+        void DrawReadability() { foreach (var b in soldierTeam) b?.Draw(); glyphs?.Draw(); DrawStanceRings(); DrawBadges(); DrawContactShadows(); }
+        void DisposeReadability() { foreach (var b in soldierTeam) b?.Dispose(); glyphs?.Dispose(); DisposeStanceRings(); DisposeBadges(); DisposeContactShadows(); }
+        float readabilityCamDist = 10f;   // this frame's camera distance (set before BeginReadability)
         int ReadabilityInstances()
         {
-            int n = (glyphs != null ? glyphs.Count : 0) + StanceRingInstances() + BadgeInstances();
+            int n = (glyphs != null ? glyphs.Count : 0) + StanceRingInstances() + BadgeInstances() + ContactShadowInstances();
             foreach (var b in soldierTeam) if (b != null) n += b.Count;
             return n;
         }
@@ -148,9 +150,9 @@ namespace SE.Runtime.Military
             switch (kind)
             {
                 case Kind.Infantry: case Kind.Mortar: case Kind.Exo: return men <= 1 ? .30f : SquadRingSize;
-                case Kind.AutoTank: return .50f;   // 2026-11-20: tanks drawn 25% larger (TankVisualScale)
+                case Kind.AutoTank: return .46f;   // 2026-11-20: tanks drawn larger (TankVisualScale; 1.1 since 2026-12-22)
                 case Kind.SpGun: return .38f;
-                case Kind.Tank: return .45f;
+                case Kind.Tank: return .41f;
                 case Kind.Apc: case Kind.Launcher: return .34f;
                 case Kind.Ifv: return .35f;
                 case Kind.ArmoredCar: case Kind.AirDefense: return .33f;

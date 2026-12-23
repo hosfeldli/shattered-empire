@@ -24,9 +24,9 @@ namespace SE.Runtime.Horde
         static float R() => (float)rng.NextDouble() * 2f - 1f;
         static bool registered;
         GameObject root;
-        AudioSource horn, bed, swarmFar, swarmNear;
-        AudioClip hornClip, bedClip;
-        float bedLevel, farLevel, nearLevel;
+        AudioSource horn, bed, swarmFar, swarmNear, drone;
+        AudioClip hornClip, bedClip, farHornClip, rumbleClip;
+        float bedLevel, farLevel, nearLevel, droneLevel;
         /// <summary>Playback gains of the swarm loops at full level (their files sit at -20 and -25.5 LUFS): the far
         /// tide at full strength lands near -29 LUFS, about 2 dB over the 0.10.0 chorus it replaces.</summary>
         const float FarGain = .37f, NearGain = .62f;
@@ -46,6 +46,12 @@ namespace SE.Runtime.Horde
             // the swarm (Swarm): the mass heard from afar and up close, both following the live count
             swarmFar = Loop("blight_swarm_far");
             swarmNear = Loop("blight_swarm_near");
+            // blightatmo (2026-12-22): a big wave's approach: the drone rising under it, a distant horn and a rumble 12 s out
+            drone = root.AddComponent<AudioSource>();
+            drone.spatialBlend = 0; drone.loop = true; drone.playOnAwake = false; drone.volume = 0; drone.dopplerLevel = 0;
+            drone.clip = Clip("blight_drone", Drone(16f), true);
+            farHornClip = Clip("blight_horn_far", HornFar(), false);
+            rumbleClip = Clip("blight_arrival_rumble", ArrivalRumble(), false);
         }
 
         AudioSource Loop(string key)
@@ -81,6 +87,8 @@ namespace SE.Runtime.Horde
             // blightaudio 2026-12-20: hits and deaths crack a carapace instead of squelching (the synthesized squelch
             // stays only as the fallback if the recordings are missing)
             if (RecordedAudio.Shots.TryGetValue("blight_crunch", out var crunch)) RecordedAudio.Shots["blight_wet"] = crunch;
+            // blightatmo (2026-12-22): a shell bursting in the mass: a deep thump, a wet tearing burst and a spatter coming down
+            Put("blight_splat", 3, v => Splat(v));
         }
 
         /// <summary>b added onto a (scaled), as long as the longer of the two.</summary>
@@ -128,11 +136,12 @@ namespace SE.Runtime.Horde
         /// <summary>The wave horn: once per wave start.</summary>
         public void Horn(float volume = 1f) { if (horn != null) horn.PlayOneShot(hornClip, volume); }
 
-        /// <summary>Per frame: the tension bed follows the pressure (0 calm .. 1 overrun), scaled by the music volume.</summary>
-        public void Update(float pressure, float master, float dt)
+        /// <summary>Per frame: the tension bed follows the pressure (0 calm .. 1 overrun), scaled by the music volume.
+        /// <paramref name="hush"/> (blightatmo: the breather) cuts it to silence within a second or two.</summary>
+        public void Update(float pressure, float master, float dt, bool hush = false)
         {
             if (bed == null) return;
-            bedLevel = Mathf.MoveTowards(bedLevel, Mathf.Clamp01(pressure) * master, dt * .25f);
+            bedLevel = hush ? Mathf.MoveTowards(bedLevel, 0f, dt * .6f) : Mathf.MoveTowards(bedLevel, Mathf.Clamp01(pressure) * master, dt * .25f);
             bed.volume = bedLevel * .55f;
             bed.pitch = .94f + pressure * .12f;
             if (bedLevel > .002f && !bed.isPlaying) bed.Play();
@@ -147,6 +156,32 @@ namespace SE.Runtime.Horde
         {
             Update(0, 0, dt);
             Swarm(0, 0, 0, 0, 0, dt);
+            Drone(0, 0, dt);
+        }
+
+        /// <summary>
+        /// blightatmo (2026-12-22): the drone before a big wave. <paramref name="level"/> 0..1 (rising over the last 30 s of
+        /// the breather) scaled by <paramref name="master"/>; it swells slowly, its pitch climbing with it, and is cut to
+        /// silence within about a second when the level drops (the wave has come, or the breather is quiet).
+        /// </summary>
+        public void Drone(float level, float master, float dt)
+        {
+            if (drone == null) return;
+            float want = Mathf.Clamp01(level) * master;
+            droneLevel = want > droneLevel ? Mathf.MoveTowards(droneLevel, want, dt * .08f) : Mathf.MoveTowards(droneLevel, want, dt * .9f);
+            drone.volume = droneLevel * .7f;
+            drone.pitch = .8f + .3f * Mathf.Clamp01(level);
+            if (drone.clip == null) return;
+            if (droneLevel > .002f && !drone.isPlaying) drone.Play();
+            else if (droneLevel <= .002f && drone.isPlaying) drone.Pause();
+        }
+
+        /// <summary>blightatmo: a big wave is 12 s out: a distant horn over the hills and a rumble through the ground.</summary>
+        public void Arrival(float volume = 1f)
+        {
+            if (horn == null) return;
+            horn.PlayOneShot(farHornClip, .8f * volume);
+            horn.PlayOneShot(rumbleClip, .9f * volume);
         }
 
         /// <summary>
@@ -155,16 +190,19 @@ namespace SE.Runtime.Horde
         /// </summary>
         public void Reset()
         {
-            bedLevel = farLevel = nearLevel = 0;
+            bedLevel = farLevel = nearLevel = droneLevel = 0;
             if (horn != null) horn.Stop();   // its volume is a fixed setting for PlayOneShot, kept
             foreach (var s in Loops) if (s != null) { s.Stop(); s.volume = 0; }
         }
 
         /// <summary>The match-scoped sources (horn, bed, far and near swarm), for Reset and the tests.</summary>
-        public AudioSource[] Sources => new[] { horn, bed, swarmFar, swarmNear };
+        public AudioSource[] Sources => new[] { horn, bed, swarmFar, swarmNear, drone };
 
-        /// <summary>The looping sources (bed, far and near swarm), whose volumes follow the levels.</summary>
-        public AudioSource[] Loops => new[] { bed, swarmFar, swarmNear };
+        /// <summary>The looping sources (bed, far and near swarm, the arrival drone), whose volumes follow the levels.</summary>
+        public AudioSource[] Loops => new[] { bed, swarmFar, swarmNear, drone };
+
+        /// <summary>blightatmo: the arrival drone's level before its gain (0 after Reset).</summary>
+        public float DroneLevel => droneLevel;
 
         /// <summary>The current levels (bed, far swarm, near swarm) before the clip gains: all zero after Reset.</summary>
         public (float bed, float far, float near) Levels => (bedLevel, farLevel, nearLevel);
@@ -401,6 +439,100 @@ namespace SE.Runtime.Horde
             LowPass(d, 900);
             Echo(d, .42f, .38f, 3);
             return d;
+        }
+
+        /// <summary>
+        /// blightatmo: the same horn far off (a big wave 12 s out): lower, darker, with a long echo off the hills.
+        /// </summary>
+        static float[] HornFar()
+        {
+            var h = Horn();
+            int n = h.Length + (int)(2.2f * Rate);
+            var d = new float[n];
+            for (int i = 0; i < h.Length; i++) d[i] = h[i];
+            LowPass(d, 380);
+            Echo(d, .61f, .45f, 3);
+            return d;
+        }
+
+        /// <summary>blightatmo: the ground under a big wave's approach: a slow swell of sub rumble with distant cracks (6 s).</summary>
+        static float[] ArrivalRumble()
+        {
+            rng = new System.Random(77);
+            float seconds = 6f;
+            int n = (int)(seconds * Rate);
+            var d = new float[n];
+            double ph = 0;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)Rate;
+                ph += (28 + 6 * Math.Sin(t * .9)) / Rate;
+                float env = Env(t, 2.2f, seconds);
+                d[i] = (R() * .9f + (float)Math.Sin(ph * 6.283) * .8f) * env + (R() > .9996f ? R() * 3f * env : 0f);
+            }
+            LowPass(d, 160);
+            return d;
+        }
+
+        /// <summary>
+        /// blightatmo: a shell bursting in the mass: a deep thump, a wet tearing burst (noise through a fast, falling
+        /// resonance) and a spatter of drops coming down over half a second.
+        /// </summary>
+        static float[] Splat(int v)
+        {
+            rng = new System.Random(120 + v);
+            float seconds = .9f;
+            int n = (int)(seconds * Rate);
+            var d = new float[n];
+            double ph = 0;
+            float y1 = 0, y2 = 0;
+            const float pole = .985f;   // a two-pole resonator (stable: pole < 1)
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)Rate;
+                ph += (70 - 40 * Math.Min(1, t * 5)) / Rate;
+                float thump = (float)Math.Sin(ph * 6.283) * (float)Math.Exp(-t * 9);
+                // the resonance sweeps down from ~900 Hz through the noise burst: the wet tear
+                float f = 900f * (float)Math.Exp(-t * 3.2f) + 180f + v * 60f, w = 2f * (float)Math.PI * f / Rate;
+                float x = R() * (float)Math.Exp(-t * 7);
+                float y = x * (1f - pole) + 2f * pole * (float)Math.Cos(w) * y1 - pole * pole * y2;
+                y2 = y1; y1 = y;
+                float drops = t > .12f && R() > .9985f ? R() * (float)Math.Exp(-(t - .12f) * 4) * 1.5f : 0f;
+                d[i] = thump * 1.1f + y * 12f + drops;
+            }
+            LowPass(d, 2600 + v * 400);
+            Echo(d, .09f, .25f, 1);
+            return d;
+        }
+
+        /// <summary>
+        /// blightatmo: the drone before a big wave (a seamless 16 s loop): low detuned saws beating against each other over
+        /// a sub tone, with a slow swell and a band of filtered rumble; whole cycles over the loop so it wraps cleanly.
+        /// </summary>
+        static float[] Drone(float seconds)
+        {
+            rng = new System.Random(88);
+            // rendered a second past the loop, filtered, then that tail cross-faded into the start: the loop joins without a click
+            int n = (int)(seconds * Rate), fade = Rate, m = n + fade;
+            var d = new float[m];
+            var noise = new float[m];
+            for (int i = 0; i < m; i++) noise[i] = R();
+            LowPass(noise, 120);
+            LowPass(noise, 120);
+            for (int i = 0; i < m; i++)
+            {
+                float t = i / (float)Rate;
+                // 36, 36.5, 54.25 and 27 Hz: whole cycles in 16 s
+                float a = (float)((36.0 * t) % 1.0) * 2 - 1, b = (float)((36.5 * t) % 1.0) * 2 - 1, c = (float)((54.25 * t) % 1.0) * 2 - 1;
+                float sub = (float)Math.Sin(2 * Math.PI * 27 * t);
+                float swell = .7f + .3f * (float)Math.Sin(2 * Math.PI * t / 8);   // two swells a loop
+                d[i] = ((a + b) * .35f + c * .18f + sub * .6f) * swell + noise[i] * 3f;
+            }
+            LowPass(d, 320);
+            var loop = new float[n];
+            for (int i = 0; i < n; i++) loop[i] = d[i];
+            for (int i = 0; i < fade; i++) { float k = i / (float)fade; loop[i] = d[i] * k + d[n + i] * (1f - k); }
+            return loop;
         }
 
         /// <summary>The tension bed (seamless loop): a sub drone, a slow heartbeat and distant chittering.</summary>

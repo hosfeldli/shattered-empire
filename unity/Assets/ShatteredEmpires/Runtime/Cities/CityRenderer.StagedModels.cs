@@ -31,16 +31,12 @@ namespace SE.Runtime.Cities
         {
             "town", "town_t2", "town_t3", "barracks", "motor_works", "heavy_weapons", "airfield", "power_plant", "depot",
             "advanced_lab", "missile_silo",
-            // base-art 2026-12-13: yard clutter between a held base's sockets (CityRenderer.BasePresentation.cs YardClutter)
-            "yard_motorpool", "yard_supply", "yard_comms",
             "barricade", "guard_post", "bunker", "turret", "aa_battery", "city_turret", "fort", "sensor_post", "artillery_post", "repair_point",
             // outpost 0.8.1: the outpost (fort) models its tiers like the headquarters (Bld_fort = tier 1); appended last so
-            // the slots of every earlier key keep their index
+            // the slots of every earlier key keep their index (fb/cleanup 2026-12-22: the yard_* and decor_* base decorations were removed)
             "fort_t2", "fort_t3",
             // blight-client 2026-12-14: barbed wire (tools/blender/build_wire.py), appended last for the same reason
             "wire",
-            // feedback 2026-12-18 (R43): base development dressing (CityRenderer.BaseDevelopment.cs), appended last
-            "decor_yard", "decor_utility", "decor_camp",
         };
         const int StageCount = 4;
         static int ModelSlots => StagedKeys.Length * StageCount;

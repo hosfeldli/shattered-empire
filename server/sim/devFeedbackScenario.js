@@ -490,3 +490,168 @@ export function stageRef(game) {
     } },
   };
 }
+
+// ------------------------------------------------------------------ 'fbveh' (vehicles lane, 2026-12-22)
+// Every vehicle side by side for the realism pass (user: "the vehicles ... look too cartoonish"). A quiet sandbox: one of
+// each ground vehicle of yours parked in a row on the flattest open ground near your headquarters, all facing the same
+// way and holding fire, a rifle squad and an engineer squad at the end of the row for scale, and the aircraft (helicopter,
+// Warthog, Fighter Jet, bomber, both drones) up over the row on guard. The client (GameBootstrap.FeedbackShots.cs, group
+// 'veh') frames each vehicle close from three sides, the row at battle and operational zoom, and follows each aircraft.
+export const FB_VEHICLES = ['tank', 'autonomous_tank', 'exo_infantry', 'mech_infantry', 'sp_artillery', 'missile_battery', 'air_defense',
+  'armored_car', 'technical', 'scout_buggy', 'supply_truck', 'field_gun'];
+export const FB_AIRCRAFT = ['helicopter', 'fighter', 'jet_fighter', 'bomber', 'recon_drone', 'oneway_drone'];
+export function stageVehicles(game) {
+  const me = game.civs[0];
+  game.units.clear(); game.movers.clear(); game.projectiles.clear();
+  me.age = Math.max(me.age, 3);
+  const home = game.sites.find((s) => s.owner === me.id && s.hq) || game.sites.find((s) => s.slots);
+  if (!home) return { error: 'No base to stage on.' };
+  const w = game.world;
+  const dry = (p) => { const t = tileAt(p.x, p.z); return t >= 0 && !isWater(w.terr[t]) && !w.river[t] && !w.lake?.[t] && w.terr[t] !== T.FOREST && w.terr[t] < T.MOUNTAIN; };
+  const elevAt = (x, z) => w.elev[tileAt(wrapX(x), z)] ?? 0;
+  const stand = (p, type) => game.nav.canStand(p.x, p.z, ACTION_UNITS[type]);
+  // the rows: two rows of 7 places 1.15 apart, 1.7 between the rows, across a heading; of the headings and distances
+  // round the HQ, the levellest open pair of rows with no forest within a tile of any place (trees hide the close shots)
+  const n = FB_VEHICLES.length + 2, per = Math.ceil(n / 2), gap = 1.15, rowGap = 1.7;
+  const open = (p) => { for (const ox of [-1, 0, 1]) for (const oz of [-1, 0, 1]) { const t = tileAt(wrapX(p.x + ox), p.z + oz); if (t < 0 || w.terr[t] === T.FOREST) return false; } return true; };
+  const rowsAt = (c, d) => { const pts = []; for (let i = 0; i < n; i++) { const o = (i % per - (per - 1) / 2) * gap, back = i < per ? 0 : -rowGap; pts.push({ x: wrapX(c.x - d.z * o + d.x * back), z: c.z + d.x * o + d.z * back }); } return pts; };
+  let best = null, bestScore = Infinity;
+  for (let a = 0; a < 24; a++) for (const r of [4, 5, 6, 7.5, 9, 11, 13, 15, 18]) {
+    const ang = a / 24 * Math.PI * 2, d = { x: Math.cos(ang), z: Math.sin(ang) };
+    const c = { x: wrapX(home.x + d.x * r), z: home.z + d.z * r };
+    const pts = rowsAt(c, d);
+    if (!pts.every((p) => dry(p) && stand(p, 'tank'))) continue;
+    const e = pts.map((p) => elevAt(p.x, p.z)), score = Math.max(...e) - Math.min(...e) + r * .004 + (pts.every(open) ? 0 : 1);
+    if (score < bestScore) { bestScore = score; best = { c, d, pts }; }
+  }
+  if (!best) { const d = { x: 1, z: 0 }, c = { x: wrapX(home.x + 6), z: home.z }; best = { c, d, pts: rowsAt(c, d) }; }
+  // facing out from the base, a little turned, so a three-quarter view of one is a three-quarter view of all
+  const yaw = Math.atan2(best.d.x, best.d.z) + .35;
+  const veh = [], types = [], scale = [], air = [], airTypes = [];
+  const put = (type, p, out, kinds) => { for (const r of [.05, .3, .6, 1]) { const u = game.spawn(me, type, p, r); if (u) { out.push(u); kinds.push(type); return u; } } return null; };
+  FB_VEHICLES.forEach((type, i) => put(type, best.pts[i], veh, types));
+  ['rifle_squad', 'engineer'].forEach((type, i) => put(type, best.pts[n - 2 + i], scale, []));
+  FB_AIRCRAFT.forEach((type, i) => put(type, { x: wrapX(best.c.x - best.d.x * 3.6), z: best.c.z - best.d.z * 3.6 + (i - 2.5) * 1.2 }, air, airTypes));
+  for (const u of [...veh, ...scale, ...air]) { u.mode = 'guard'; u.stance = 'holdFire'; u.yaw = yaw; if ('turretYaw' in u) u.turretYaw = yaw; }
+  game.refreshVisibility();
+  return {
+    reply: { t: 'ack', scenario: {
+      name: 'fbveh', arena: tileAt(best.c.x, best.c.z), A: veh.map((u) => u.id), B: [],
+      fb: { home: { id: home.id, x: home.x, z: home.z }, field: best.c, row: { x: best.d.x, z: best.d.z }, yaw,
+        veh: veh.map((u) => u.id), vehTypes: types, scale: scale.map((u) => u.id), air: air.map((u) => u.id), airTypes },
+    } },
+  };
+}
+
+// ------------------------------------------------------------------ 'fbruins' (ruins lane, 2026-12-22)
+// The ruin overhaul's reference views (user: "do an overhaul of the ruins so that they are scaled better to the game").
+// A quiet sandbox. Up to four neutral ruined cities of different kinds (the Metropolitan Ruins first), a tank and a
+// rifle squad of yours parked beside each for scale; on the nearest one the ring parcels remember destroyed facilities
+// (site.history, drawn as their burnt-out shells); a point objective (radar, energy...) ruin; and on your own base four
+// facilities at the four damage bands (100 / 70 / 45 / 20 %) plus one lost outright (its ruin). The client
+// (GameBootstrap.FeedbackShots.cs, group 'ruins') frames each at close, tactical and operational zoom.
+export function stageRuins(game) {
+  const me = game.civs[0];
+  game.units.clear(); game.movers.clear(); game.projectiles.clear();
+  me.res = { materials: Math.max(me.res?.materials || 0, 6000), energy: Math.max(me.res?.energy || 0, 2500) };
+  const home = game.sites.find((s) => s.owner === me.id && s.hq) || game.sites.find((s) => s.slots);
+  if (!home) return { error: 'No base to stage on.' };
+  const land = (s) => !isWater(game.world.terr[s.tile]);
+  const neutral = game.sites.filter((s) => s.slots && s.owner < 0 && !s.hq && land(s)).sort((p, q) => distance(p, home) - distance(q, home) || p.id - q.id);
+  const picked = [], kinds = new Set();
+  const metro = neutral.find((s) => s.kind === 'metro');
+  if (metro) { picked.push(metro); kinds.add('metro'); }
+  for (const s of neutral) { if (picked.length >= 4) break; if (!kinds.has(s.kind)) { picked.push(s); kinds.add(s.kind); } }
+  const units = [];
+  const park = (s) => {
+    const dx = dxBetween(s.x, home.x), dz = home.z - s.z, l = Math.hypot(dx, dz) || 1;
+    const p = { x: wrapX(s.x + dx / l * 1.15), z: s.z + dz / l * 1.15 };
+    for (const [type, side] of [['tank', -.25], ['rifle_squad', .3]]) {
+      const q = { x: wrapX(p.x - dz / l * side), z: p.z + dx / l * side };
+      const u = game.spawn(me, type, q, .05) || game.spawn(me, type, q, .4) || game.spawn(me, type, q, .9);
+      if (u) { u.mode = 'guard'; u.stance = 'holdFire'; units.push(u); }
+    }
+  };
+  for (const s of picked) park(s);
+  // the nearest ruined city remembers burnt-out facilities on its ring parcels
+  const remembered = picked.find((s) => s.kind !== 'metro') || picked[0];
+  if (remembered) {
+    const types = ['barracks', 'motor_works', 'power_plant', 'depot', 'airfield', 'advanced_lab'];
+    let k = 0;
+    for (const p of remembered.parcels || []) if (p.id && k < types.length) (remembered.history ??= {})[p.id] = { type: types[k++], owner: me.id, at: game.time };
+  }
+  const point = game.sites.filter((s) => !s.slots && s.owner < 0 && land(s)).sort((p, q) => distance(p, home) - distance(q, home) || p.id - q.id)[0];
+  if (point) park(point);
+  // your base: the four damage bands and one facility lost outright
+  const damaged = [];
+  // the base engineers would patch the damage up before the shots: none are staffed for this staging
+  for (const s of game.sites) if (s.owner === me.id && s.slots) { s.engineerHq = s.hq; s.engineerAt = Infinity; }
+  // one facility is lost outright (a ruin on its parcel; that slot is then left alone), then the bands fill the other slots
+  const first = openSlots(game, home)[0], lost = first === undefined ? null : addFacility(game, me, home, 'barracks', first, { instant: true });
+  if (lost?.id) { damaged.push({ id: -1, x: lost.x, z: lost.z, hp: 0 }); game.loseBuilding(lost); }
+  for (const [type, f] of [['depot', .45], ['power_plant', .2], ['motor_works', .7]]) {
+    const tile = openSlots(game, home).find((t) => t !== first);
+    if (tile === undefined) break;
+    const b = addFacility(game, me, home, type, tile, { instant: true });
+    if (!b?.id) continue;
+    b.hp = b.maxHp * f;
+    damaged.push({ id: b.id, x: b.x, z: b.z, hp: Math.round(f * 100) });
+  }
+  game.refreshVisibility();
+  const at = (s) => ({ id: s.id, kind: s.kind, x: s.x, z: s.z });
+  return {
+    reply: { t: 'ack', scenario: {
+      name: 'fbruins', arena: home.tile, A: units.map((u) => u.id), B: [],
+      fb: { home: { id: home.id, x: home.x, z: home.z }, field: { x: home.x, z: home.z }, cities: picked.map(at),
+        remembered: remembered ? remembered.id : -1, point: point ? at(point) : null, damaged },
+    } },
+  };
+}
+
+// ------------------------------------------------------------------ 'fbridge' (fb/cleanup lane, 2026-12-22)
+// Aircraft crossing high ground, for the captures of the client's slow terrain following (UnitRenderer.Flight.cs
+// FollowTerrain; user: "planes shouldn't so tightly sit at their height above the ground"). A quiet sandbox: the highest
+// mountain, peak or hill hex within 24 of your headquarters is the ridge. A Warthog, a helicopter and a bomber of yours
+// fly a two-point patrol 7 either side of it, across it and back, held on hold fire with fuel topped up by a dev task.
+// The reply's `fb` map gives the client (GameBootstrap.FeedbackShots.cs, group 'ridge') the ridge, the line and the ids.
+export function stageRidge(game) {
+  const me = game.civs[0];
+  game.units.clear(); game.movers.clear(); game.projectiles.clear();
+  me.age = Math.max(me.age, 3);
+  const home = game.sites.find((s) => s.owner === me.id && s.hq) || game.sites.find((s) => s.slots);
+  if (!home) return { error: 'No base to stage on.' };
+  const w = game.world;
+  let ridge = -1, top = -Infinity;
+  for (let t = 0; t < N; t++) {
+    if (w.terr[t] !== T.HILLS && w.terr[t] !== T.MOUNTAIN && w.terr[t] !== T.PEAK) continue;
+    const d = distance(centerOf(t), home);
+    if (d > 24 || d < 4) continue;
+    const score = w.elev[t] - d * .004;
+    if (score > top) { top = score; ridge = t; }
+  }
+  if (ridge < 0) return { error: 'No high ground near the base.' };
+  const r = centerOf(ridge);
+  // the line crosses the ridge square to the bearing from the base (along the base side of it and out the far side)
+  const l = Math.hypot(dxBetween(home.x, r.x), r.z - home.z) || 1, dir = { x: dxBetween(home.x, r.x) / l, z: (r.z - home.z) / l };
+  const end = (k) => { for (let s = 7; s > 2; s -= .5) { const p = { x: wrapX(r.x + dir.x * s * k), z: r.z + dir.z * s * k }; if (tileAt(p.x, p.z) >= 0) return p; } return { x: r.x, z: r.z }; };
+  const from = end(-1), to = end(1);
+  const air = [];
+  for (const [type, side] of [['fighter', 0], ['helicopter', .8], ['bomber', -.9]]) {
+    const p = { x: wrapX(from.x - dir.z * side), z: from.z + dir.x * side };
+    const u = game.spawn(me, type, p, .05) || game.spawn(me, type, p, .6) || game.spawn(me, type, home, 2);
+    if (!u) continue;
+    Object.assign(u, { grounded: false, altitude: type === 'helicopter' ? 1.6 : 2.6, mode: 'guard', stance: 'holdFire', yaw: Math.atan2(dir.x, dir.z) });
+    air.push(u);
+  }
+  game.command(me.id, { c: 'patrol', units: air.map((u) => u.id), points: [to, from] });
+  addDevTask(game, { name: 'fbridge', every: 1, phase: 0, budget: 1, deferrable: false, fn: () => {
+    for (const u of air) if (game.units.get(u.id) === u) { u.fuel = ACTION_UNITS[u.type].fuel ?? u.fuel; u.hp = u.maxHp; }
+  } });
+  game.refreshVisibility();
+  return {
+    reply: { t: 'ack', scenario: {
+      name: 'fbridge', arena: home.tile, A: air.map((u) => u.id), B: [],
+      fb: { home: { id: home.id, x: home.x, z: home.z }, field: { x: r.x, z: r.z }, ridge: { x: r.x, z: r.z }, dir, from, to, ridgeAir: air.map((u) => u.id) },
+    } },
+  };
+}

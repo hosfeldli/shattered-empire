@@ -409,7 +409,7 @@ namespace SE.Runtime.App
                 if (opts.Has("map")) msg["mapSize"] = opts.Get("map");
                 if (opts.Has("objective")) msg["objective"] = opts.Get("objective");
                 if (opts.Has("wrap")) msg["wrap"] = true;
-                // shoreline 2026-12-22: -biome temperate|autumn|boreal|arid|... picks a random map's look (the reference views per biome)
+                // shoreline 2026-12-22: -biome temperate|autumn|boreal|... picks a random map's look (the reference views per biome)
                 if (opts.Has("biome")) msg["mapGen"] = new JObject { ["biome"] = opts.Get("biome") };
                 // the New Campaign screen's choices (server options: style, mapSize, ais, difficulty, seed); Watch AI
                 // Match sends the same setup with every seat an AI (no seat of yours: AI entry i is seat i)
@@ -501,6 +501,8 @@ namespace SE.Runtime.App
             int biomeLook = SE.Runtime.Landscape.BiomeLook.Parse(ProtocolDecoder.Str(mapStyle?["biome"], "temperate"));
             SE.Runtime.UI.Minimap.BiomeLook = biomeLook;
             atmosphere.Biome = biomeLook;   // R2: the biome's light and air (applied by GameplayMood below)
+            // lighting pass (2026-12-22): the time of day (defs.MAP_STYLE.timeOfDay when a map names one; -tod dawn|day|dusk|night overrides)
+            atmosphere.TimeOfDay = Atmosphere.ParseTimeOfDay(opts.Get("tod", ProtocolDecoder.Str(mapStyle?["timeOfDay"], "day")));
             terrain.SetMapStyle(season == "autumn" ? 1 : season == "winter" ? 2 : season == "spring" ? 3 : 0, ProtocolDecoder.Float(mapStyle?["treeHeight"], 1f), biomeLook);
             city.Seed = session.Welcome.Seed;
             city.ActionRts = session.ActionRts;

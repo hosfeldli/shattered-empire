@@ -359,6 +359,7 @@ Shader "SE/Billboard"
                             self = lerp(.5, 1.08, saturate(.55 + (n - toward) * 2.4 - core * .3));
                         }
                         half3 light = SE_Ambient(nw) * .85 + _MainLightColor.rgb * (wrapped * .85 * self + behind) * (1 - SE_CloudShadow(i.positionWS));
+                        if (_SE_FxLightCount > 0) light += SE_FxLights(i.positionWS, nw) * .35h;   // lighting pass: fires and blasts light the smoke over them
                         color = i.color.rgb * clamp(light, .18, 1.6) * (.86 + (n - .5) * .28);
                     }
                     a = i.color.a * edge;

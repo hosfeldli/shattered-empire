@@ -46,7 +46,7 @@ PAL = {
     # tanks (build_tanks.py, 2026-11-20): 'trim' parts live in the team-colour trim meshes (white x the team colour);
     # 'glow' is exempt from the instance tint (SKIN surface), so lenses stay cyan and glow where the instance emits
     'trim':   ((.96, .96, .94), ARMOR),
-    'glow':   ((.55, .95, 1.0), SKIN),
+    'glow':   ((.30, .50, .52), SKIN),   # vehicles lane: a coated-lens teal (was a toy cyan .55 .95 1)
     # atlas-textured vehicles (se_atlas.py, 2026-12-12): extra keys; their real look is the atlas bake (se_atlas.SPEC)
     'tarp':   ((.34, .35, .25), FABRIC),
     'jerry':  ((.30, .33, .22), ARMOR),

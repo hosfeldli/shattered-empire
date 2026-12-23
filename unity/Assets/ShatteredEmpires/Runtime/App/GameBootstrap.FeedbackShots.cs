@@ -67,7 +67,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref") return false;
+            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -110,7 +110,7 @@ namespace SE.Runtime.App
             bool mireRun = battleKey == "fbmire";
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
-            string RunOf(string group) => group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "reward" ? "fbreward" : group == "ref" ? "fbref" : "fbshots";
+            string RunOf(string group) => group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "reward" ? "fbreward" : group == "ref" ? "fbref" : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" ? "fbveh" : group == "ruins" ? "fbruins" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -265,6 +265,8 @@ namespace SE.Runtime.App
                 yield return View("strategic", land, 110f, 0f, -1f, 4f);
                 yield return View("coast_close", coast + new Vector3(seaward.x, 0, seaward.y) * .6f, 2.4f, alongYaw + 35f, 26f);
                 yield return View("coast_units", coast, 1.8f, seaYaw - 30f, 30f);
+                // grain check (2026-12-22): the same view two frames later; a difference of the pair shows per-frame noise
+                yield return Shot(tag + "_coast_units_next");
                 yield return View("coast_low", coast + new Vector3(seaward.x, 0, seaward.y) * .8f, 3.2f, alongYaw - 20f, 14f);
                 yield return View("coast_tactical", coast, 7f, alongYaw + 60f);
                 yield return View("coast_operational", coast, 18f, seaYaw);
@@ -311,6 +313,20 @@ namespace SE.Runtime.App
                 int kt = Nearest(t => wm.Biome[t] == 8 || wm.Biome[t] == 9, land, 70f);
                 if (kt >= 0) yield return View("rocks_close", TileAt(kt), 2.4f, 110f, 26f);
                 else Debug.Log("FB-SHOTS ref: no hill");
+                // lighting pass (2026-12-22): the biome's dawn, dusk and night presets (Atmosphere time of day), the
+                // countryside at tactical zoom and the units on the coast; then back to the day for the perf lines
+                {
+                    int keepTod = atmosphere.TimeOfDay;
+                    for (int tod = 0; tod < 4; tod++)
+                    {
+                        if (tod == 1) continue;
+                        atmosphere.TimeOfDay = tod; atmosphere.GameplayMood();
+                        string tn = SE.Runtime.Effects.Atmosphere.TimeOfDayNames[tod];
+                        yield return View("tactical_" + tn, land, 5f, seaYaw + 25f, -1f, 4f);
+                        yield return View("coast_units_" + tn, coast, 1.8f, seaYaw - 30f, 30f);
+                    }
+                    atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
+                }
                 // the frame time at three zooms over the coast, and a full rebuild of every terrain chunk (the Burst jobs)
                 foreach (var (zoomName, d) in new[] { ("tactical", 6f), ("operational", 22f), ("strategic", 110f) })
                 {
@@ -325,6 +341,99 @@ namespace SE.Runtime.App
                     while (terrain.DirtyCount > 0) yield return null;
                     Debug.Log($"FB-SHOTS perf ref {tag} terrain rebuild: {(Time.realtimeSinceStartup - t0) * 1000f:0} ms for {terrain.ChunksFinished} chunks finished in total");
                 }
+                rts.PitchOverride = -1f;
+            }
+
+            // ruins lane (2026-12-22): the ruin overhaul's views ('fbruins' staging, devFeedbackScenario.js stageRuins;
+            // tools/fb-shots.mjs --scenario=ruins). Each ruined city (a tank and a rifle squad of yours beside it for scale)
+            // at close, tactical and operational zoom, plus a low close-up; the point objective ruin; your base's four
+            // damage bands and the facility lost outright; then the frame time over the biggest ruined city at three zooms.
+            if (Want("ruins"))
+            {
+                var home = P(fbStage?["home"]);
+                IEnumerator View(string name, Vector3 at, float d, float yaw, float pitch = -1f, float settle = 2.5f)
+                {
+                    Cam(at, d, yaw, pitch); yield return Settle(settle); Cam(at, d, yaw, pitch); yield return Shot("ruins_" + name);
+                }
+                var cities = fbStage?["cities"] as JArray;
+                int n = 0;
+                if (cities != null) foreach (var cj in cities)
+                {
+                    var c = P(cj);
+                    string kind = (string)cj["kind"] ?? "city";
+                    float toward = YawAlong(g.DxWrap(c.x, home.x), home.z - c.z);
+                    string id = $"{n++}_{kind}";
+                    yield return View(id + "_close", c, 2.6f, toward + 200f, 34f);
+                    yield return View(id + "_low", c + Quaternion.Euler(0, toward, 0) * new Vector3(0, 0, -.6f), 1.6f, toward + 160f, 16f);
+                    yield return View(id + "_tactical", c, 6.5f, toward + 210f);
+                    yield return View(id + "_operational", c, 15f, toward + 210f);
+                }
+                if (fbStage?["point"] is JObject pj)
+                {
+                    var pp = P(pj);
+                    yield return View("point_" + ((string)pj["kind"] ?? "site") + "_close", pp, 2.2f, 30f, 32f);
+                    yield return View("point_" + ((string)pj["kind"] ?? "site") + "_tactical", pp, 6f, 30f);
+                }
+                if (fbStage?["damaged"] is JArray dmg)
+                {
+                    foreach (var dj in dmg)
+                    {
+                        var dp = P(dj);
+                        yield return View("damage_" + (int)dj["hp"], dp, 2.2f, 40f, 30f, 3f);
+                    }
+                    yield return View("damage_base_tactical", home, 7f, 40f);
+                }
+                if (cities != null && cities.Count > 0)
+                {
+                    var c = P(cities[0]);
+                    foreach (var (zoomName, d) in new[] { ("tactical", 6.5f), ("operational", 15f), ("strategic", 60f) })
+                    {
+                        Cam(c, d, 30f); yield return Settle(1.5f);
+                        yield return Wait(5f);
+                        Debug.Log($"FB-SHOTS perf ruins {zoomName}: {waitFps:0.0} fps, {1000f / Mathf.Max(.1f, waitFps):0.00} ms/frame");
+                    }
+                }
+            }
+            // fb/cleanup (2026-12-22): the 'fbridge' staging (server stageRidge; tools/fb-shots.mjs --scenario=ridge). First your
+            // base close and wide (base_close, base_wide: no decorative buildings around it now). Then the ridge side-on and low,
+            // while a Warthog, a helicopter and a bomber patrol across it (ridge_NN, every .6 s while one is within 5 of it).
+            // With -perf-off airterrain the aircraft keep the old fixed height over the ground (the before shots). FB-ALT
+            // lines log each aircraft's drawn height over the ground under it.
+            if (Want("basewide"))
+            {
+                var home = P(fbStage?["home"]);
+                Cam(home, 6.5f, 35f, 38f); yield return Settle(3f); Cam(home, 6.5f, 35f, 38f); yield return Shot("base_close");
+                Cam(home, 12f, 35f); yield return Settle(1.5f); yield return Shot("base_wide");
+                rts.PitchOverride = -1f;
+            }
+            if (Want("ridge"))
+            {
+                var ridge = P(fbStage?["ridge"]);
+                var rdir = fbStage?["dir"] is JObject rd ? new Vector2((float)rd["x"], (float)rd["z"]) : new Vector2(1f, 0f);
+                int[] flyers = Ids("ridgeAir");
+                // side-on: the view looks across the flight line (square to it), from low
+                float side = YawAlong(-rdir.y, rdir.x);
+                int k = 0;
+                float giveUp = Time.realtimeSinceStartup + 90f;
+                while (k < 18 && Time.realtimeSinceStartup < giveUp)
+                {
+                    bool close = false;
+                    var sb = new System.Text.StringBuilder("FB-ALT ridge_" + k.ToString("00"));
+                    foreach (var id in flyers)
+                        if (units.TryGetDrawnPoint(session.Units, id, out var xz, out float a))
+                        {
+                            float dx = g.DxWrap(ridge.x, xz.x), dz = xz.y - ridge.z;
+                            if (dx * dx + dz * dz < 25f && a > .3f) close = true;
+                            sb.Append($" {units.KindName(session.Units, id)}@{dx:0.0},{dz:0.0} drawn {a:0.00} server {(session.Units.TryGet(id, out var su) ? su.Motion.Altitude : 0f):0.00} ground {session.World.GroundHeight(xz.x, xz.y):0.00}");
+                        }
+                    if (!close) { yield return Wait(.4f); continue; }
+                    Cam(ridge, 11f, side, 14f);
+                    yield return Wait(.6f);
+                    Cam(ridge, 11f, side, 14f);
+                    Debug.Log(sb.ToString());
+                    yield return Shot("ridge_" + (k++).ToString("00"));
+                }
+                if (k == 0) Debug.Log("FB-SHOTS ridge: no aircraft came near the ridge");
                 rts.PitchOverride = -1f;
             }
 
@@ -608,6 +717,56 @@ namespace SE.Runtime.App
                     var at = new Vector3(hv.X, 0, hv.Z);
                     AimAt(at, .2f, 2.6f, yawOut + 30f, 26f); yield return Settle(2f); yield return Shot("mire_hive_0");
                     AimAt(at, .2f, 5f, yawOut + 150f, 34f); yield return Settle(2f); yield return Shot("mire_hive_1");
+                    rts.PitchOverride = -1f;
+                }
+                // blightatmo (2026-12-22): the Blight's weather in the staged wave (the sky low over the tide, spore haze), a big
+                // wave's arrival and a night wave (both forced: the staging holds one long wave), then the corruption of the land
+                if (Want("mireatmo"))
+                {
+                    var wide = Vector3.Lerp(home, tide, .5f);
+                    var front = edge + new Vector3(dirM.x, 0, dirM.z) * .8f;
+                    Cam(wide, 18f, yawOut, 14f); yield return Settle(3f); yield return Shot("atmo_sky_wave");
+                    Cam(front, 3.4f, yawOut, 30f); yield return Settle(2f); yield return Shot("atmo_haze_edge");
+                    Cam(tide, 5f, yawOut + 30f, 26f); yield return Settle(3f); yield return Shot("atmo_haze_mass");
+                    fbForceArrival = 1f; hordeAudio?.Arrival(1f);
+                    Cam(wide, 18f, yawOut, 14f); yield return Settle(8f); yield return Shot("atmo_arrival_sky");
+                    Cam(wide, 26f, yawOut + 20f); yield return Settle(1f); yield return Shot("atmo_arrival_wide");
+                    fbForceArrival = -1f;
+                    fbForceNight = 1f;
+                    Cam(wide, 22f, yawOut); yield return Settle(12f); yield return Shot("atmo_night_wide");
+                    Cam(front, 4f, yawOut, 32f); yield return Settle(6f); yield return Shot("atmo_night_edge");
+                    Cam(front, 2.8f, yawOut + 70f, 24f); yield return Settle(3f); yield return Shot("atmo_night_close");
+                    Cam(wide, 12f, yawOut - 30f, 22f); yield return Settle(4f); yield return Shot("atmo_night_op");
+                    Debug.Log("FB-SHOTS night: flares " + (blightNight?.Burning ?? 0) + ", night " + nightBlend.ToString("0.00"));
+                    // the flares themselves: the oldest one in the air, from beside and below its height, then a moment later
+                    // (the swing and the shadows move), close and at play zoom
+                    for (int k = 0; k < 3; k++)
+                    {
+                        if (blightNight == null || !blightNight.TryOldest(out var fp)) { Debug.Log("FB-SHOTS no flare in the air"); break; }
+                        var fat = new Vector3(fp.x, 0, fp.z);
+                        float fh = fp.y - session.World.GroundHeight(fp.x, fp.z);
+                        float fd = k == 2 ? 9f : 4.5f;
+                        AimAt(fat, fh * .6f, fd, yawOut + 20f, k == 2 ? 30f : 18f); yield return Settle(k == 1 ? 1.4f : .6f);
+                        if (blightNight.TryOldest(out fp)) AimAt(new Vector3(fp.x, 0, fp.z), fh * .6f, fd, yawOut + 20f, k == 2 ? 30f : 18f);
+                        yield return Shot("atmo_flare_" + k);
+                        Debug.Log("FB-SHOTS flare " + k + ": height " + fh.ToString("0.00") + ", light " + blightNight.LightAmount.ToString("0.00"));
+                    }
+                    fbForceNight = -1f;
+                    rts.PitchOverride = -1f;
+                }
+                if (Want("mirecorrupt"))
+                {
+                    // the corruption as if the tide had held a minute longer, then the same views with the slick hidden
+                    mireCorruption?.Age(hordeState.Mire, 60f);
+                    var wide = Vector3.Lerp(home, tide, .5f);
+                    var front = edge + new Vector3(dirM.x, 0, dirM.z) * 1.6f;
+                    Cam(front, 4.5f, yawOut - 40f, 34f); yield return Settle(2f); yield return Shot("corrupt_edge");
+                    Cam(wide, 16f, yawOut); yield return Settle(2f); yield return Shot("corrupt_op");
+                    fbHideMire = true;
+                    Cam(wide, 16f, yawOut); yield return Settle(1f); yield return Shot("corrupt_under_op");
+                    Cam(front, 4.5f, yawOut - 40f, 34f); yield return Settle(1f); yield return Shot("corrupt_under_edge");
+                    fbHideMire = false;
+                    Debug.Log("FB-SHOTS corrupt: hexes " + (mireCorruption?.Count ?? 0));
                     rts.PitchOverride = -1f;
                 }
             }
@@ -1060,6 +1219,15 @@ namespace SE.Runtime.App
                     var at = BurningNear(fire.Value + new Vector3(k * 1.2f, 0, 0)) ?? fire.Value;
                     Cam(at, 1.8f, 20f + k * 90f, 30f); yield return Settle(2f); yield return Shot("wildfire_close_" + k);
                 }
+                // lighting pass (2026-12-22): the same fire at night, where its light carries the scene (new shots)
+                {
+                    int keepTod = atmosphere.TimeOfDay;
+                    atmosphere.TimeOfDay = 3; atmosphere.GameplayMood();
+                    var at = BurningNear(fire.Value) ?? fire.Value;
+                    Cam(at, 4.5f, -20f); yield return Settle(4f); yield return Shot("wildfire_battle_night");
+                    Cam(at, 1.8f, 20f, 30f); yield return Settle(2f); yield return Shot("wildfire_close_night");
+                    atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
+                }
                 rts.PitchOverride = -1f;
             }
 
@@ -1104,6 +1272,53 @@ namespace SE.Runtime.App
                     Cam(TileAt(t), 1.9f, 40f, 32f); yield return Settle(1f); yield return Shot("burnt_cold");
                 }
                 else Debug.Log("FB-SHOTS no burnt ground in time");
+                rts.PitchOverride = -1f;
+            }
+
+            // vehicles lane (2026-12-22): the 'fbveh' row (devFeedbackScenario.js stageVehicles): each vehicle close from a front
+            // three-quarter, the side and a rear three-quarter (veh_<type>_front / _side / _rear), the row at tactical, battle,
+            // operational and strategic zoom (veh_row_*), the scale end of the row (veh_scale), and each aircraft followed (veh_air_<type>_N)
+            if (Want("veh"))
+            {
+                int[] vehIds = Ids("veh"), airIds = Ids("air"), scaleIds = Ids("scale");
+                var vehTypes = fbStage?["vehTypes"] as JArray; var airTypes = fbStage?["airTypes"] as JArray;
+                float face = fbStage?["yaw"] != null ? (float)fbStage["yaw"] : 0f;
+                // the row faces map heading `face` (atan2(dx, dz)); the view from its front looks back along it
+                float front = YawAlong(-Mathf.Sin(face), -Mathf.Cos(face));
+                yield return Settle(3f);
+                for (int i = 0; i < vehIds.Length; i++)
+                {
+                    var p = UnitAt(vehIds[i]);
+                    if (!p.HasValue) continue;
+                    string type = vehTypes != null && i < vehTypes.Count ? (string)vehTypes[i] : "v" + i;
+                    float near = type == "scout_buggy" || type == "technical" || type == "field_gun" ? .8f : 1.05f;
+                    for (int v = 0; v < 3; v++)
+                    {
+                        string tag = v == 0 ? "front" : v == 1 ? "side" : "rear";
+                        float yaw = v == 0 ? front - 40f : v == 1 ? front - 90f : front + 140f, pitch = v == 0 ? 20f : v == 1 ? 9f : 26f, d = v == 1 ? near * 1.1f : near;
+                        AimAt(p.Value, .07f, d, yaw, pitch);
+                        yield return Wait(.25f);
+                        AimAt(p.Value, .07f, d, yaw, pitch);
+                        yield return Shot("veh_" + type + "_" + tag);
+                    }
+                }
+                var mid = P(fbStage?["field"]);
+                float[] rowD = { 4.5f, 8f, 18f, 34f }, rowPitch = { 24f, 38f, 50f, 58f };
+                string[] rowTag = { "tactical", "battle", "operational", "strategic" };
+                for (int r = 0; r < rowD.Length; r++) { AimAt(mid, .05f, rowD[r], front - 25f, rowPitch[r]); yield return Settle(1f); yield return Shot("veh_row_" + rowTag[r]); }
+                if (scaleIds.Length > 0 && vehIds.Length > 0)
+                {
+                    var a = UnitAt(scaleIds[0]); var b = UnitAt(vehIds[vehIds.Length - 1]); var t = UnitAt(vehIds[0]);
+                    if (a.HasValue && b.HasValue) { AimAt((a.Value + b.Value) * .5f, .05f, 2.2f, front - 30f, 18f); yield return Settle(.5f); yield return Shot("veh_scale"); }
+                    if (t.HasValue && vehIds.Length > 1 && UnitAt(vehIds[1]).HasValue) { AimAt((t.Value + UnitAt(vehIds[1]).Value) * .5f, .05f, 2.4f, front - 50f, 22f); yield return Settle(.5f); yield return Shot("veh_tanks_pair"); }
+                }
+                rts.PitchOverride = -1f;
+                for (int i = 0; i < airIds.Length; i++)
+                {
+                    string type = airTypes != null && i < airTypes.Count ? (string)airTypes[i] : "a" + i;
+                    float d = type == "recon_drone" || type == "oneway_drone" ? 1.4f : type == "helicopter" ? 2.2f : 3.6f;
+                    yield return FollowAir("veh_air_" + type, new[] { airIds[i] }, 2, d, d * 1.4f, 30f, 44f);
+                }
                 rts.PitchOverride = -1f;
             }
 
