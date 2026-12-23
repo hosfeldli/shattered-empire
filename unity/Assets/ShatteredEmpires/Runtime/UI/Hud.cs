@@ -294,6 +294,8 @@ namespace SE.Runtime.UI
                     var b = badges[k];
                     if (b.Count < 2 || used >= 160) continue;
                     var s = toScreen(b.MapPos);
+                    // fb/readable: an icon's count sits on its upper-right corner (the icon's pixels and its place in a row)
+                    if (b.Px > 0f) { s.x += b.Offset.x + b.Px * .5f; s.y += b.Offset.y + b.Px * .4f; }
                     if (s.z <= 0 || s.x < 0 || s.y < 0 || s.x > Screen.width || s.y > Screen.height) continue;
                     if (used >= badgeLabels.Count)
                     {
@@ -306,7 +308,8 @@ namespace SE.Runtime.UI
                     var l = badgeLabels[i];
                     var p = RuntimePanelUtils.ScreenToPanel(root.panel, new Vector2(s.x, Screen.height - s.y));
                     if (badgeLabelCount[i] != b.Count) { badgeLabelCount[i] = b.Count; l.text = b.Count.ToString(); }
-                    var at = new Vector2(p.x + 8, p.y - 18);
+                    var at = b.Px > 0f ? new Vector2(p.x - 7, p.y - 11) : new Vector2(p.x + 8, p.y - 18);
+                    l.EnableInClassList("badge-count--icon", b.Px > 0f);
                     if (!((at - badgeLabelAt[i]).sqrMagnitude <= .0025f)) { badgeLabelAt[i] = at; l.style.translate = new Translate(at.x, at.y); }
                     if (l.style.display != DisplayStyle.Flex) l.style.display = DisplayStyle.Flex;
                 }

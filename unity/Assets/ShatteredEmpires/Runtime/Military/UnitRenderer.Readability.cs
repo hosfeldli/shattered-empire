@@ -107,13 +107,13 @@ namespace SE.Runtime.Military
             if (cam != null) { var q = cam.transform.rotation; cameraRotation = new quaternion(q.x, q.y, q.z, q.w); }
         }
 
-        void UploadReadability() { foreach (var b in soldierTeam) b?.Upload(); glyphs?.Upload(); UploadStanceRings(); UploadBadges(); UploadContactShadows(); }
-        void DrawReadability() { foreach (var b in soldierTeam) b?.Draw(); glyphs?.Draw(); DrawStanceRings(); DrawBadges(); DrawContactShadows(); }
-        void DisposeReadability() { foreach (var b in soldierTeam) b?.Dispose(); glyphs?.Dispose(); DisposeStanceRings(); DisposeBadges(); DisposeContactShadows(); }
+        void UploadReadability() { foreach (var b in soldierTeam) b?.Upload(); glyphs?.Upload(); UploadStanceRings(); UploadBadges(); UploadContactShadows(); UploadIcons(); }
+        void DrawReadability() { foreach (var b in soldierTeam) b?.Draw(); glyphs?.Draw(); DrawStanceRings(); DrawBadges(); DrawContactShadows(); DrawIcons(); }
+        void DisposeReadability() { foreach (var b in soldierTeam) b?.Dispose(); glyphs?.Dispose(); DisposeStanceRings(); DisposeBadges(); DisposeContactShadows(); DisposeIcons(); }
         float readabilityCamDist = 10f;   // this frame's camera distance (set before BeginReadability)
         int ReadabilityInstances()
         {
-            int n = (glyphs != null ? glyphs.Count : 0) + StanceRingInstances() + BadgeInstances() + ContactShadowInstances();
+            int n = (glyphs != null ? glyphs.Count : 0) + StanceRingInstances() + BadgeInstances() + ContactShadowInstances() + IconInstances();
             foreach (var b in soldierTeam) if (b != null) n += b.Count;
             return n;
         }

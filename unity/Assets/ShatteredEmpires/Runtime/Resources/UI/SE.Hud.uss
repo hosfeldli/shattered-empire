@@ -179,6 +179,15 @@
 }
 .se-cx--eff { color: rgb(255, 206, 102); }
 .se-cx--res { color: rgb(184, 204, 220); font-size: 13px; }
+/* fb/readable (2026-12-23): the tag as a plate: light text on a dark backing with a coloured edge (reads over smoke and fire) */
+.se-cx-slot { position: absolute; left: 0; top: 0; width: 220px; flex-direction: row; justify-content: center; align-items: center; }
+.se-cx--plate {
+    position: relative; width: auto; font-size: 19px; letter-spacing: 1.4px; padding: 1px 9px 2px 8px;
+    background-color: rgba(9, 11, 13, 0.86); border-radius: 3px; border-width: 1px; border-left-width: 4px;
+    -unity-text-outline-width: 0.6px; text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+}
+.se-cx--plate.se-cx--eff { color: rgb(255, 240, 208); border-color: rgba(255, 186, 72, 0.95); }
+.se-cx--plate.se-cx--res { color: rgb(230, 238, 246); border-color: rgba(140, 172, 204, 0.9); font-size: 17px; }
 /* the AI answers your army: a small intel card under the top bar, on the right */
 .se-adapt {
     position: absolute; right: 16px; top: 56px; width: 360px; padding: 8px 12px 9px 12px;

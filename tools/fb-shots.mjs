@@ -69,6 +69,10 @@ for (const biome of biomes) {
   // --perf-off=counters,matchreport
   if (arg('scenario', '') === 'report') args.push('-battle', 'fbreport');
   if (arg('scenario', '') === 'reportblight') args.push('-battle', 'fbreport', '-objective', 'horde');
+  // --scenario=readable (fb/readable, 2026-12-23): a big three-sided mixed fight at every zoom (unit icons, ground team rings,
+  // counter tags over the smoke) and the unit renderer's cost per zoom ('fbreadable'; group 'readable', about 1.5 minutes).
+  // Before shots: --perf-off=readable
+  if (arg('scenario', '') === 'readable') args.push('-battle', 'fbreadable');
   if (biome) args.push('-battle', 'fbref', '-biome', biome);
   // --perf-off=a,b: feature switches (PerfFlags.ParseOff), e.g. mirepile for the Mire's piling off (a before shot)
   if (arg('perf-off', '')) args.push('-perf-off', arg('perf-off', ''));

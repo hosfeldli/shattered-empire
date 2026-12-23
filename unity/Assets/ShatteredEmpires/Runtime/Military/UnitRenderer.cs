@@ -85,7 +85,7 @@ namespace SE.Runtime.Military
         public int Drawn { get; private set; }
 
         /// <summary>A strategic badge: where it is (map), how many units it stands for, their role and owner.</summary>
-        public struct Badge { public float3 MapPos; public int Count, Category, Owner; }
+        public struct Badge { public float3 MapPos; public int Count, Category, Owner; public float Px; public float2 Offset; }   // fb/readable: icon pixels and stack offset (0: the old badges)
         /// <summary>This frame's strategic badges (empty at closer zoom), for the count labels.</summary>
         public readonly List<Badge> Badges = new List<Badge>();
         readonly Dictionary<long, int> badgeIndex = new Dictionary<long, int>();
@@ -425,6 +425,7 @@ namespace SE.Runtime.Military
             readabilityCamDist = camDist;
             BeginReadability(civColor);
             Badges.Clear(); badgeIndex.Clear();
+            BeginIcons(camDist, Camera.main, focus);   // fb/readable: unit icons and ground team rings (UnitRenderer.Icons.cs)
             armorCount = 0;
             if (!world.Ready) return;
             var grid = world.Grid;
@@ -661,18 +662,27 @@ namespace SE.Runtime.Military
                 // the switches cover the zoomed-out team rings too (friend > 0 already fades them in from TeamRingDistance);
                 // enemy role glyphs stay whatever the switch says
                 bool ring = marked || friend > 0;
+                // fb/readable: every drawn unit into this frame's icons (aircraft at their drawn height), whose and what
+                bool foe = IsHostile != null && IsHostile(u.Owner);
+                if (iconsActive) IconUnit(s, kind, x, IsAir(kind) ? ground + (u.Motion.Present ? Mathf.Max(0f, DrawnAlt(s, airAlt[s])) : .6f) : ground + .04f, z,
+                    u.Owner, team, foe, selectedUnit, hovered, !foe && (IsOwn == null || IsOwn(u.Owner)));
                 if (level > 0 && (selectedUnit || !IsAir(kind)) && (ring || (hostile && camDist >= GlyphDistance)))
                 {
                     // whose unit it is: the team outline circle (or the selection ring)
                     if (!ringless && ring) GroundRing(x, emitting ? visRingGround[it] : RingGround(view, x, ground, z, s), z, s, team, selectedUnit, camDist, marked ? RingStyleOf(u.Stance, u.Flags) : RingSolid, u.Flags, marked, friend);
                     // and what it is: a role glyph over an enemy under the cursor, or over every enemy when zoomed out
-                    if (hostile && (hovered || camDist >= GlyphDistance)) RoleGlyph(s, kind, p, team, camDist);
+                    if (hostile && iconAlpha <= 0f && (hovered || camDist >= GlyphDistance)) RoleGlyph(s, kind, p, team, camDist);   // fb/readable: the icons say it once they show
                 }
                 else if (selectedUnit)
                     Put(Model.Ring, new float3(x, ground + 0.015f, z), 0, new float3(markerScale * 1.4f), new float4(.54f, .86f, .65f, .18f));
-                if (level > 0 && !IsAir(kind)) ContactShadow(kind, s, x, ground, z, yaw[s], close);   // grounding blob (UnitRenderer.ContactShadows.cs)
+                if (level > 0 && !IsAir(kind))
+                {
+                    ContactShadow(kind, s, x, ground, z, yaw[s], close);   // grounding blob (UnitRenderer.ContactShadows.cs)
+                    TeamPool(kind, s, x, ground, z, team, foe ? 3 : IsOwn == null || IsOwn(u.Owner) ? 1 : 2, camDist);   // fb/readable: the team ring on the ground at mid zoom
+                }
                 if (level == 0)
                 {
+                    if (iconsActive) continue;   // fb/readable: the icons stand for the unit (UnitRenderer.Icons.cs); -perf-off readable keeps these badges
                     // strategic (bible §29): one badge per type of unit on a hex, shaped by role (circle:
                     // infantry, rectangle: vehicles, diamond: aircraft) with a dark rim so shape, not
                     // colour alone, tells them apart; units of one kind sharing a hex merge into one
@@ -821,6 +831,7 @@ namespace SE.Runtime.Military
                 OperationalKit(kind, s, p, sc, u.Motion.Equipment, level);   // UnitRenderer.UpgradeKit.cs
             }
             if (emitting) { FinishEmit(view, time, dt); emitting = false; }   // B1: squads, sort, one append per batch half
+            EndIcons();   // fb/readable: clusters into icons and count labels
             BuildingGlyphs(structures, world, civColor, camX, focus, camDist, time);   // §37 building-type cards (UnitRenderer.BuildingGlyphs.cs)
             DrawCasualties(time, world, focus, camDist);
             long t2 = System.Diagnostics.Stopwatch.GetTimestamp();

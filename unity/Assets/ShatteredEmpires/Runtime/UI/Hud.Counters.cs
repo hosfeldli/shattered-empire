@@ -30,6 +30,7 @@ namespace SE.Runtime.UI
             public Vector3 Last;
             public bool HasLast;
             public Label Label;
+            public VisualElement Box;   // fb/readable: what moves and shows (a centring slot round the plated label; the label itself with -perf-off readable)
             public Vector2 Panel;
         }
 
@@ -73,10 +74,16 @@ namespace SE.Runtime.UI
             root.Insert(Mathf.Min(1, root.childCount), counterLayer);
             for (int i = 0; i < CounterPool; i++)
             {
-                var l = L("", "se-cx", counterLayer);
+                // fb/readable (2026-12-23): a light word on a dark plate with a coloured edge, centred in a fixed-width slot, so it
+                // reads over smoke, fire and snow alike; -perf-off readable keeps the old bare words (before shots)
+                bool plate = !SE.Runtime.PerfFlags.OffReadable;
+                VisualElement box = plate ? El("se-cx-slot", counterLayer) : null;
+                var l = L("", plate ? "se-cx se-cx--plate" : "se-cx", plate ? box : counterLayer);
                 l.pickingMode = PickingMode.Ignore;
-                l.style.display = DisplayStyle.None;
+                if (box != null) box.pickingMode = PickingMode.Ignore;
+                (box ?? l).style.display = DisplayStyle.None;
                 counterMarks[i].Label = l;
+                counterMarks[i].Box = box ?? l;
             }
         }
 
@@ -89,9 +96,9 @@ namespace SE.Runtime.UI
 
         static void SetMarkShown(ref CounterMark m, bool on)
         {
-            if (m.Shown == on || m.Label == null) return;
+            if (m.Shown == on || m.Box == null) return;
             m.Shown = on;
-            m.Label.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
+            m.Box.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         /// <summary>Per frame from <see cref="DrawBattleOverlay"/> (which has the projection).</summary>
@@ -145,8 +152,9 @@ namespace SE.Runtime.UI
                 // rise 22 px over its life; in over .12 s, out over the last .45 s
                 float rise = Mathf.SmoothStep(0f, 22f, age / CounterLife);
                 float opacity = Mathf.Clamp01(age / .12f) * Mathf.Clamp01((CounterLife - age) / .45f);
-                m.Label.style.translate = new Translate(panel.x - 60f, panel.y - 18f - rise);
-                if (Mathf.Abs(opacity - m.Opacity) > .02f) { m.Opacity = opacity; m.Label.style.opacity = opacity; }
+                float half = m.Box == m.Label ? 60f : 110f;   // the slot's half width (se-cx-slot 220 px; the bare word 120)
+                m.Box.style.translate = new Translate(panel.x - half, panel.y - (m.Box == m.Label ? 18f : 24f) - rise);
+                if (Mathf.Abs(opacity - m.Opacity) > .02f) { m.Opacity = opacity; m.Box.style.opacity = opacity; }
             }
         }
 

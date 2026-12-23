@@ -469,6 +469,11 @@
     position: absolute; font-size: 12px; -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); color: rgb(246, 240, 224);
     background-color: rgba(10, 15, 17, 0.75); border-radius: 7px; padding: 0 5px; min-width: 14px; -unity-text-align: middle-center;
 }
+/* fb/readable: a unit icon's count, on its upper-right corner (UnitRenderer.Icons.cs) */
+.badge-count--icon {
+    font-size: 13px; color: rgb(252, 250, 242); background-color: rgba(8, 10, 12, 0.9); border-radius: 3px;
+    border-width: 1px; border-color: rgba(232, 228, 214, 0.55); padding: 0 4px 1px 4px; min-width: 12px;
+}
 
 /* city card summary (bible §31) */
 .city-facts { flex-direction: row; flex-wrap: wrap; margin: 6px 0; }
