@@ -676,7 +676,7 @@ namespace SE.Runtime.Landscape
             if (crag && !OnChannel(i, ox, oz) && math.abs(v.DamageHeight(i, ox, oz)) <= .02f && !v.OnTrenchWorks(i, ox, oz) && outcrops < third)
             {
                 float h = Hash(i * 87, Seed + 81);
-                float size = (.13f + h * .10f) * (b >= 9 ? 1.5f : b == 8 ? 1.2f : 1f);
+                float size = (.10f + h * .08f) * (b >= 9 ? 1.5f : b == 8 ? 1.2f : 1f);
                 if (SitRock(v, i, ox, oz, size, h, .8f, new float3(1f), out var inst, out float3 down))
                 {
                     var col = tint; col.xyz *= .86f + h * .18f;
@@ -724,6 +724,7 @@ namespace SE.Runtime.Landscape
         bool SitRock(in TerrainView v, int i, float x, float z, float size, float h, float follow, float3 stretch, out InstanceData inst, out float3 down)
         {
             inst = default; down = default;
+            size *= 2f;   // the authored rocks are ~1 across (build_rocks.py); the sizes above are the old radius-1 boulder's
             float y = v.GroundHeight(x, z);
             if (AtWater(v, i, y, .004f)) return false;   // shoreline: rocks stay out of the water and off the beach
             float e = math.max(size * .5f, .02f);
