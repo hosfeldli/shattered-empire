@@ -643,6 +643,8 @@ export function stageRuins(game) {
   me.res = { materials: Math.max(me.res?.materials || 0, 6000), energy: Math.max(me.res?.energy || 0, 2500) };
   const home = game.sites.find((s) => s.owner === me.id && s.hq) || game.sites.find((s) => s.slots);
   if (!home) return { error: 'No base to stage on.' };
+  // ruins pass 3: the home base shows its upgraded perimeter wall (brick town wall with gate piers at level 2)
+  if (home.slots) home.defenseLevel = Math.max(home.defenseLevel || 1, 2);
   const land = (s) => !isWater(game.world.terr[s.tile]);
   const neutral = game.sites.filter((s) => s.slots && s.owner < 0 && !s.hq && land(s)).sort((p, q) => distance(p, home) - distance(q, home) || p.id - q.id);
   const picked = [], kinds = new Set();

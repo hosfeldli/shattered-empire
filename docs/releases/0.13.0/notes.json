@@ -93,8 +93,10 @@
     {
      "type": "bullets",
      "items": [
-      "The ruined \"mini skyscrapers\" at metro sites are gone. Wide three- and four-storey concrete blocks with a collapsed corner, hanging floor slabs and rubble spill now stand in their place.",
-      "Ruins are cleaner to read from the RTS camera. Fussy shutters, window frames and floorboards are gone, rubble is faceted stone rather than cubes, and soot and scorch mark where the fire was.",
+      "The ruined \"mini skyscrapers\" at metro sites are gone. In their place stand wide three- and four-storey blocks, open to the sky, with sagging floors, leaning walls and a collapsed corner spilling rubble into the street.",
+      "Ruined towns look freshly fought over. Many houses still stand with a shell hole in the roof; others are torn open or down to a wall and a chimney. Breaks are jagged masonry, colours are muted, and heavy rubble piles bury the walls and pour into the street.",
+      "Ruined towns are calmer to read. Fences, yard clutter, loose tiles and most street lamps are gone, and roads wear continuously along their curves, with cracks, potholes and kerb dust, instead of in blocky patches and dashes.",
+      "The old square at the heart of a ruined town is no longer a bright, empty paved disc. Its darker, weathered flagstones are broken by earth and weeds, with rubble drifts, shell craters, a dry fountain or toppled column and a burnt-out car.",
       "A facility destroyed on your base now leaves a scorched ruin on its plot instead of vanishing. Heavy-damage rubble heaps on buildings use the same broken-stone rubble.",
       "Each city ruin has its own perk while you hold it with a headquarters: towns +40 materials a minute, faster vehicles at industrial cities, faster infantry from the metropolis, free squads at military bases, +20 army limit at ports, faster upgrades from labs.",
       "A ruin's card shows its type and perk before you capture it, the capture notice names the perk, and a notice confirms it when the headquarters is up. The AI now weighs these perks when it chooses where to expand.",
@@ -165,7 +167,8 @@
      "items": [
       "Turret choices now show each path's role and what it counters, with its health, damage and range. Upgrades show the current level against the next, and field defenses show what their next level adds.",
       "Hovering a perimeter position says what it can become; the turret you click comes first in the perimeter menu.",
-      "Floods now look like muddy floodwater that fits the flooded crossing, with soaked, darker banks, and no longer spills onto dry ground. Supply drops send up a thin orange signal-smoke column that drifts with the wind."
+      "Floods now look like muddy floodwater that fits the flooded crossing, with soaked, darker banks, and no longer spills onto dry ground. Supply drops send up a thin orange signal-smoke column that drifts with the wind.",
+      "Upgrading a city's perimeter now raises its wall too. Level 1 is sandbags and rubble barricades, level 2 a brick town wall with gate piers where the roads pass through, and level 3 a concrete wall whose corner bastions rise into watchtowers."
      ]
     },
     {
