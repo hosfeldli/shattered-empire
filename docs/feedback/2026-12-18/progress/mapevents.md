@@ -93,6 +93,35 @@ Status: **done**. The three events, the lobby option, save/restore, the wire for
 - **Lobby.** `MainMenu.Blight.cs` adds a "Map events: On / Off" row for normal matches (hidden for Blight). `GameActions.MatchRulesOptions.MapEvents` carries it.
 - **FeedbackShots.** New `mev` group: warning UI, ford rising, drop warning, ford flooded, drop crate, live UI, the storm close and far, and the column's detour. It also logs fps.
 
+## Visual polish pass (2026-12-23, branch fb/mapevents-polish)
+
+The coordinator reviewed the captures and asked for changes to the flood water and the drop smoke. The storm was fine as it was.
+
+**Flood water** (new `Resources/Shaders/FloodWater.shader`, plus the mesh in `GameBootstrap.MapEvents.cs`; WaterSurface.shader and Water.shader are untouched)
+- **Fitted to the flooded hexes.**
+  - Each hex is a fan over its true outline: 6 corners and 6 edge midpoints at radius 1. Before, it was a circle of radius 1.25, which reached about 25 % past the tiles, so tanks on the dry bank looked like they were wading.
+  - Corner heights are shared between the flooded hexes that meet there, so the water is one continuous sheet.
+  - Each vertex carries how far it is inside the flood: 1 inside, 0 on the outline. The shader fades the margin over the outer hex and breaks it with two octaves of noise, so no polygon outline shows.
+- **Real floodwater.**
+  - Muddy brown-green: shallow silt colour, darker and greener with depth, with drifting silt swirls.
+  - Opaque where deep (≥ 93 % at the river channel), so the river ribbon underneath is hidden. Almost clear at the margin.
+  - Dull sky reflection and glints, rain rings in rain, a thin dirty scum line near the edge, and sparse froth streaks.
+  - The water now stands 0.3 above the bed and 0.1 above the bank, so tree bases standing in it are hidden under opaque water, which draws a waterline at the trunk.
+  - It is drawn after the river ribbon (queue Transparent-40), and the ribbon still shows faintly where it enters through the clear margin.
+- **Wet bank band.** A second material of the same shader multiplies the ground darker and browner in a band from 0.35 inside the water to 0.55 outside, draped on the terrain (5 samples per outline edge). It follows the rising level.
+- **Cost.** Two dynamic meshes (about 13 vertices per hex for the water and 12 per outline edge for the bank), rebuilt at 10 Hz only while the level moves, and two draws.
+
+**Supply-drop smoke** (`EffectsRenderer.MapEvents.cs`)
+- **Before:** one puff every 0.25 s that grew 0.6 a second to house size.
+- **Now, a signal-flare column:**
+  - At the crate, a small, bright, dense orange source puff that is slightly self-lit.
+  - Above it, a thin plume, about 8 puffs a second. Each starts 0.045 wide, grows 0.13–0.17 a second and lives 5–6.6 s, rising about 2–3 hexes.
+  - It billows wider and paler toward the top, and leans downwind through the wind drift and the particle shader's smoke shear.
+  - Opacity is 0.3, so the fight under it stays readable. About 50 live particles per drop.
+- The optional parachute or landing moment was skipped, as the coordinator asked.
+
+Captures: see below. `mev_after_*` in the earlier "after" folder is the before state for this pass.
+
 ## Sim results
 
 Probe: `D:/Projects/se_scratch/fb/mapevents_sims/probe-match.mjs` (AI-only matches, events on vs off, same seed).
