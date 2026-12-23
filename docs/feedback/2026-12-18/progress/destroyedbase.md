@@ -72,6 +72,7 @@ Command: `node tools/fb-shots.mjs --scenario=razed` (or `razedold`). Group `raze
   - the site can be captured by troops, is still razed until an HQ stands, and is restored by a new HQ, which clears the wreck and brings back its perk;
   - generated ruins are unchanged;
   - an old save is migrated, while held bases and never-settled ruins are left alone.
+- `npm test` (run once, with fb/aiair in the same tree): 849 tests, 846 passed, 1 skipped. The 2 failures were fb/aiair's and are fixed there; none came from this lane.
 - The Windows player build compiled with 0 CS errors.
 
 ## Release notes
