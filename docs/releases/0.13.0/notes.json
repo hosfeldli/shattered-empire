@@ -185,8 +185,10 @@
       "Smoke from a blast hangs low for 10 to 20 seconds, spreading and thinning as the wind carries it off, instead of floating and bobbing upward. Dust and smoke sprites no longer spin or pop.",
       "Thrown earth and debris land with a thud and stay down instead of bouncing around. Shells in water raise a white column and soft spray, without the hard flat foam sheet at the shore.",
       "Collapsing buildings boil up a dust cloud, flak leaves black puffs hanging in the sky, and heavy barrages thin each blast automatically so big battles stay smooth.",
+      "High explosive rarely sets a forest alight now. Forest fires come from flamethrowers and burning wrecks and buildings, and a burning stand smoulders in low patches of flame under its smoke instead of a wall of tall flames.",
       "New body cam: select one of your units and press the eye on its card (or V) to see the battle through its eyes, from a rifleman's helmet camera, a tank commander's hatch, a gunship's nose sight or a drone's gimbal.",
-      "The body cam looks like real helmet footage: a wide lens, grainy contrasty picture, exposure that catches up slowly, and jolts, blur and whiteout from close blasts. The sound is heard through its microphone. Escape, right click or V returns to command."
+      "The body cam looks like real helmet footage: a wide lens, grainy contrasty picture, exposure that catches up slowly, and jolts, blur and whiteout from close blasts. The sound is heard through its microphone. Escape, right click or V returns to command.",
+      "The body cam lifts the shadows, so soldiers, vehicles and walls against a bright sky keep their detail, and squad-mates right beside the camera no longer block the view."
      ]
     },
     {
