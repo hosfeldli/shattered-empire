@@ -140,7 +140,17 @@
       "Tree foliage is calmer: each clump has a sunlit top and a shaded underside, and the fine leaf pattern no longer flickers as busy noise at the battle zoom.",
       "Tank turrets are now lower and narrower, sitting on a visible turret ring with a wedge front and a centred gun mantlet, so the hull deck shows around them. The gun is slimmer and longer.",
       "Tanks, IFVs and SP guns have shorter side skirts that show the road wheels, tracks with link detail that sag between the return rollers, and panel seams, welds and hatches on the armour.",
-      "Vehicle camouflage is smaller and crisper, edges show worn metal, the lower hull carries more dust and grime, and team markings are small sun-faded patches instead of bright panels."
+      "Vehicle camouflage is smaller and crisper, edges show worn metal, the lower hull carries more dust and grime, and team markings are small sun-faded patches instead of bright panels.",
+      "Country roads sit properly on the ground: they no longer float on slopes or get cut by terrain creases, and roads running across the hex grid curve smoothly instead of zig-zagging at every hex edge.",
+      "Dirt lanes look like worn tracks: a wandering edge fraying into the grass, darker ruts and damp patches, and lanes into a base stay dirt lanes instead of turning into flat beige strips. Lanes meeting a paved road now get a proper junction mouth."
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Sharper unit shadows up close: the nearest shadow cascade now follows the camera's zoom, so soldiers' shadows at the battlefield camera are solid and steady instead of smeared with flickering horizontal bands.",
+      "Release tooling: the Windows build can now be made with IL2CPP (faster startup, steadier frame times in busy matches), and IL2CPP's do-not-ship backup folder and stale files from the other backend are kept out of the download.",
+      "Cliffs and rock faces have sharper close-up detail with rock strata, and their shading is smoother, so mountainsides no longer show hard polygon facets at mid zoom."
      ]
     }
    ]
