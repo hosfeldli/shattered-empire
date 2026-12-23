@@ -166,6 +166,8 @@ fps.
 - Unity EditMode under the build/editor locks: 20 tests, 19 passed, 1 skipped, 0 failed (`D:\Projects\se_scratch\fb\explosions_logs\editmode.xml`).
 - Player build in batch mode: succeeded, 0 errors (`explosions_logs/build_final.log`).
 
+- Final vehicles-lane pass (2026-12-23, after the HE, body cam, readable and Mire commits): `npm test` 822 tests, 821 passed, 0 failed, 1 skipped. Unity EditMode under the build and editor locks: 20 tests, 19 passed, 1 skipped, 0 failed (`D:\Projects\se_scratch\fb\vehicles_logs\editmode_final.xml`).
+
 ## Release notes
 
 **Visuals & audio**

@@ -53,6 +53,8 @@ Status: **wired in and working in the player** (units-and-effects agent, 2026-12
 - The log reports a category, kind and eye height for each: infantry eye .88, tank .96, helicopter 3.49.
 - The first pass crushed the shadows to near black. The grade is now lifted (`(col - .45) * 1.16 + .457`). Player `player_units2` (`bodycam_shots\a2`) shows the backlit rifle view readable. Its `_b` frames are window captures, so the overlay shows in them: the REC dot, the date and clock, the unit number and type, the exit hint and the eye button.
 
+- Final vehicles-lane pass (2026-12-23, after the HE, body cam, readable and Mire commits): `npm test` 822 tests, 821 passed, 0 failed, 1 skipped. Unity EditMode under the build and editor locks: 20 tests, 19 passed, 1 skipped, 0 failed (`D:\Projects\se_scratch\fb\vehicles_logs\editmode_final.xml`).
+
 ## Release notes
 
 - New body cam: select one of your units and press the eye on its card (or V) to see the battle through its eyes, from a rifleman's helmet camera, a tank commander's hatch, a gunship's nose sight or a drone's gimbal.

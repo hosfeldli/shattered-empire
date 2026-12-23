@@ -73,6 +73,8 @@ The icons, rings and badges cost within the run-to-run noise at every zoom. Zoom
   - soft team rings at mid zoom;
   - upright chevron badges over the level 1 to 3 facilities, from both sides.
 
+- Final vehicles-lane pass (2026-12-23, after the HE, body cam, readable and Mire commits): `npm test` 822 tests, 821 passed, 0 failed, 1 skipped. Unity EditMode under the build and editor locks: 20 tests, 19 passed, 1 skipped, 0 failed (`D:\Projects\se_scratch\fb\vehicles_logs\editmode_final.xml`).
+
 ## Release notes
 
 - Zoomed out, units turn into clear military map icons by type in their team's colour, and close groups merge into one icon with a count. Selected units keep their ring.

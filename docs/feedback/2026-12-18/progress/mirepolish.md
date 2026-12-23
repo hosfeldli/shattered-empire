@@ -90,6 +90,8 @@ There is no measurable cost. The slick adds about four value-noise evaluations a
 - `npm test` (after merging feature/unity-client at 1fa4ceb): 810 tests, 809 passed, 0 failed, 1 skipped. The load test passed.
 - **Unity EditMode: not run.** The run was queued with the a2 build under the build lock, but the lane was wound down before it got the lock. The a1 player build compiled all shaders and scripts without errors (`mirepolish_logs/build_a1.log`, "Build Finished, Result: Success").
 
+- Final vehicles-lane pass (2026-12-23, after the HE, body cam, readable and Mire commits): `npm test` 822 tests, 821 passed, 0 failed, 1 skipped. Unity EditMode under the build and editor locks: 20 tests, 19 passed, 1 skipped, 0 failed (`D:\Projects\se_scratch\fb\vehicles_logs\editmode_final.xml`).
+
 ## Release notes
 - The Mire no longer looks like a black hole. Its mass shows lumpy heaps of bodies in oily brown-green, lighter wet edges where it thins, and a wet sheen that catches the sun.
 - Mire creatures stand out from the mass they crawl over: a lighter chitin, a sun-catching back and a rim of light, so you can see each one press in and bite.
