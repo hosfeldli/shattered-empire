@@ -66,6 +66,7 @@ SPEC = {
     'team':    dict(col=(.90, .90, .88), surf='ARMOR', wear=1.0, grime=.8, ao=.85, team=1),
     'trim':    dict(col=(.90, .90, .88), surf='ARMOR', wear=1.0, grime=.8, ao=.85, team=1),
     'glow':    dict(col=(.30, .50, .52), surf='SKIN', wear=0, grime=0, ao=0),   # vehicles lane: coated-lens teal (was toy cyan)
+    'lens':    dict(col=(.11, .14, .15), surf='SKIN', wear=0, grime=0, ao=0),   # vehicles lane pass 2: dark coated sensor glass
     'sheet':   dict(col='camo', surf='ARMOR', wear=.8, grime=1.0, ao=.85),   # soft-skin vehicles: painted sheet metal
     'polymer': dict(col=(.26, .27, .25), surf='ARMOR', wear=0, grime=.5, ao=.7),
     # crews riding on vehicles (scout): field uniform, skin, kit

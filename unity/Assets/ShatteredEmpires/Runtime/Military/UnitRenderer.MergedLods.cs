@@ -120,7 +120,7 @@ namespace SE.Runtime.Military
         {
             float l = math.dot(team.xyz, new float3(.3f, .59f, .11f));
             // vehicles lane: field paint, sun-faded, not a swatch (.85 / .92 before; .68 / .82 in the first pass)
-            return new float4(math.saturate(math.lerp(new float3(l), team.xyz, .48f) * .74f + .03f), 0);
+            return new float4(math.saturate(math.lerp(new float3(l), team.xyz, .34f) * .66f + .04f), 0);
         }
 
         static readonly byte[] atlasAirKind = new byte[64];

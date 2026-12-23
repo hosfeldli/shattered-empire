@@ -1423,7 +1423,7 @@ namespace SE.Runtime.Military
             float3 c = math.saturate(team.xyz * 1.15f + .04f);
             // vehicles lane, second pass (2026-12-22): the autonomous tank's marker lights are faded team paint with a faint
             // glow (was team x .9 + .18 at emission .9: glowing toy strips and teal lenses)
-            return kind == Kind.AutoTank ? new float4(TeamMarking(team).xyz, .12f) : new float4(c, 0f);
+            return kind == Kind.AutoTank ? new float4(TeamMarking(team).xyz, .04f) : new float4(c, 0f);
         }
 
         void AddVehicle(Kind kind, int slot, float3 p, float scale, float4 body, float4 team, float shotAge,

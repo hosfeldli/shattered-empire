@@ -217,12 +217,12 @@ def auto_trim(save):
             a.box((s * .516, y, .225), (.005, .03, .010), 'trim', bevel=0)
         a.box((s * .516, -.10, .225), (.005, .09, .008), 'trim', bevel=0)
         # sensor lenses on the corner pods
-        a.box((s * .36, .506, deck - .055), (.06, .004, .022), 'glow', bevel=0)
-        a.box((s * .40, -.587, .27), (.045, .004, .016), 'glow', bevel=0)
+        a.box((s * .36, .506, deck - .055), (.06, .004, .022), 'lens', bevel=0)
+        a.box((s * .40, -.587, .27), (.045, .004, .016), 'lens', bevel=0)
         # chevron light on the active-protection boxes
         a.box((s * .40, .15, deck + .0415), (.03, .04, .003), 'trim', bevel=0)
     # the glacis sensor bar's light line and a rear light bar
-    a.box((0, .3785, .262), (.12, .004, .008), 'glow', bevel=0)
+    a.box((0, .3785, .262), (.12, .004, .008), 'lens', bevel=0)
     for s in (-1, 1):
         a.box((s * .30, -.5875, .21), (.04, .004, .012), 'trim', bevel=0)   # tail lamps (was a full-width light bar)
     save(a, ao_rays=6)
@@ -262,11 +262,11 @@ def remote_trim(save):
     a = Asset('RemoteTrim')
     base, top = .305, AUTO_TOP
     # the mast's sensor eye (front) and the RWS sight lens
-    a.box((-.12, -.1435, top + .14), (.045, .004, .018), 'glow', bevel=0)
-    a.box((.12, .0025, top + .05), (.05, .004, .02), 'glow', bevel=0)
+    a.box((-.12, -.1435, top + .14), (.045, .004, .018), 'lens', bevel=0)
+    a.box((.12, .0025, top + .05), (.05, .004, .02), 'lens', bevel=0)
     # gun-pod lenses
     for s in (-1, 1):
-        a.box((s * .12, .3515, .37), (.03, .003, .01), 'glow', bevel=0)
+        a.box((s * .12, .3515, .37), (.03, .003, .01), 'lens', bevel=0)
     # vehicles lane (2026-12-22): the turret's edge light loop is gone; the team colour is a small air-recognition
     # square on the raised roof deck (was a .36 x .24 plate)
     a.box((0, -.17, top + .0305), (.06, .05, .003), 'trim', bevel=0)
