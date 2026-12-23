@@ -24,7 +24,13 @@
       "Night stays readable: moonlight is a dark blue, not black, and units, rings and icons stay clear. The cycle is visual only and does not change vision or combat.",
       "Everyone in a match sees the same time of day: it follows the match clock, so spectators, a reconnect and a loaded save all match.",
       "Blight modes keep their own wave-driven nights instead of the cycle.",
-      "A small sun-and-moon dial beside the match clock shows the time of day. Settings > Graphics > \"Day-night cycle\" turns the cycle off for a fixed day."
+      "A small sun-and-moon dial beside the match clock shows the time of day. Settings > Graphics > \"Day-night cycle\" turns the cycle off for a fixed day.",
+      "Trees are rebuilt: oak, broadleaf, poplar, birch and spruce now show real branches and separate leaf clumps with gaps between them, painted bark, and sunlight glowing through the thin outer leaves.",
+      "Grass now grows as tufts on open ground near the camera, following the ground's lush, dry and worn patches, with wildflowers in meadows and ferns on the forest floor. It bends in the wind and fades out before battle zoom, so units stay clear.",
+      "Shrubs now sit into the ground, with grass and ferns round their foot, instead of floating on it.",
+      "Autumn maps turn more of their woods to gold, orange and red, with a few turning trees among the green ones.",
+      "Random maps now grow large forests: big continuous woods cover about 37% of the land (was about 26%), and open fields stay clear along the routes between bases.",
+      "Woods are fuller inside, but their edges stay thin, so units at a forest edge stay in view."
      ]
     }
    ]
