@@ -27,8 +27,13 @@ namespace SE.Runtime.Military
     /// </summary>
     public sealed partial class UnitRenderer
     {
-        /// <summary>Camera distance at which the icons start to fade in over the models, and where they are fully opaque.</summary>
-        public static float IconFadeStart = 17f, IconFadeFull = 32f;
+        /// <summary>Camera distance at which the icons start to fade in over the models, and where they are fully opaque.
+        /// fb/icons (2026-12-23, the user: "increase the level where they appear"): 30 and 46, was 17 and 32 (0.13.0, kept under
+        /// <c>-perf-off iconsmooth</c>), so the models carry the whole mid zoom range; still opaque before the strategic level
+        /// (<see cref="StrategicDistance"/> 52), where the models stop.</summary>
+        public static float IconFadeStart = 30f, IconFadeFull = 46f;
+        const float OldIconFadeStart = 17f, OldIconFadeFull = 32f;
+        static bool IconsSmooth => !PerfFlags.OffIconSmooth;
         /// <summary>Icon height in pixels at 1080 lines (scaled with the screen height). Groups grow a little with their count.</summary>
         public static float IconPx = 21f;
         /// <summary>Camera distances between which the ground team ring shows (fading in from the first, out as icons arrive).</summary>
@@ -130,9 +135,13 @@ namespace SE.Runtime.Military
             stamp++;
             if (stamp == int.MaxValue) { stamp = 1; Array.Clear(tableStamp, 0, TableSize); Array.Clear(sTableStamp, 0, TableSize); }
             iconsActive = false;
-            iconAlpha = IconsOn ? Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(IconFadeStart, IconFadeFull, camDist)) : 0f;
+            float fadeStart = IconsSmooth ? IconFadeStart : OldIconFadeStart, fadeFull = IconsSmooth ? IconFadeFull : OldIconFadeFull;
+            float wantAlpha = IconsOn ? Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(fadeStart, fadeFull, camDist)) : 0f;
+            // fb/icons: the zoom fade also eases over time (a full fade takes .2 s), so a mouse-wheel step's jump in zoom glides
+            iconShown = Mathf.MoveTowards(iconShown, wantAlpha, Mathf.Min(.1f, Time.unscaledDeltaTime) * 5f);
+            iconAlpha = IconsSmooth ? iconShown : wantAlpha;
             poolFade = IconsOn && !CaptureHideRings ? Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(PoolNear, PoolFull, camDist)) * (1f - iconAlpha) : 0f;
-            if (iconAlpha <= .001f || cam == null || !EnsureIcons()) return;
+            if (iconAlpha <= .001f || cam == null || !EnsureIcons()) { ResetTracks(); return; }
             float scale = Mathf.Max(.5f, Screen.height / 1080f);
             iconPx = IconPx * scale;
             // world units per screen pixel at the view's focus (the telephoto camera: project two points a world unit apart)
@@ -144,6 +153,7 @@ namespace SE.Runtime.Military
             iconCell = Mathf.Max(.05f, iconPx * 1.05f / pxPerUnit);
             iconMaterial.SetVector(IconScreenId, new Vector4(2f / Mathf.Max(1, Screen.width), 2f / Mathf.Max(1, Screen.height), 0, 0));
             iconsActive = true;
+            if (IconsSmooth) BeginTracks(); else ResetTracks();
         }
 
         static int Slot(long key) => (int)((ulong)(key * unchecked((long)0x9E3779B97F4A7C15UL)) >> (64 - TableBits));
@@ -170,6 +180,7 @@ namespace SE.Runtime.Military
             if (!iconsActive) return;
             byte cls = IconClass(slot, kind);
             bool air = IsAir(kind);
+            if (IconsSmooth) { TrackUnit(slot, cls, air, x, y, z, owner, team, hostile, selected, hovered, own); return; }   // fb/icons (UnitRenderer.IconTracks.cs)
             int cx = (int)math.floor(x / iconCell), cz = (int)math.floor(z / iconCell);
             long key = ClusterKey(cx, cz, owner, cls, selected ? 1 : 0);
             int h = Slot(key), c = -1, free = -1;
@@ -206,6 +217,7 @@ namespace SE.Runtime.Military
         /// <summary>After the unit loop: merge neighbouring clusters, lay groups out as rows, write the icons and the count labels.</summary>
         void EndIcons()
         {
+            if (iconsActive && IconsSmooth) { EndTracks(); return; }   // fb/icons (UnitRenderer.IconTracks.cs)
             if (!iconsActive || clusterCount == 0) return;
             // 1. a cluster merges with the same owner's, class's and selection's cluster in a neighbouring cell when their
             // centres are closer than a cell (so a group straddling a cell edge is still one icon)
@@ -342,6 +354,8 @@ namespace SE.Runtime.Military
             pools.Add(InstanceData.TRS(MapSpace.W(new float3(x, ground + .006f, z)), 0f, new float3(size, 1f, size), new float4(c, a * poolFade)));
         }
 
+        /// <summary>Icons drawn this frame (fb/icons captures: the flicker count).</summary>
+        public int IconCount => icons?.Count ?? 0;
         void UploadIcons() { icons?.Upload(); pools?.Upload(); rankBadges?.Upload(); }
         void DrawIcons() { pools?.Draw(); rankBadges?.Draw(); icons?.Draw(); }
         int IconInstances() => (icons?.Count ?? 0) + (pools?.Count ?? 0) + (rankBadges?.Count ?? 0);

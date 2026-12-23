@@ -88,6 +88,9 @@ for (const biome of biomes) {
   // counter tags over the smoke) and the unit renderer's cost per zoom ('fbreadable'; group 'readable', about 1.5 minutes).
   // Before shots: --perf-off=readable
   if (arg('scenario', '') === 'readable') args.push('-battle', 'fbreadable');
+  // --scenario=icons (fb/icons, 2026-12-23): the same fight with --only=icons: zoom stills, still-camera frame sequences of a
+  // moving army, a split and a merge, a slow zoom out, the icon-count flicker and the cost per zoom. Before: --perf-off=iconsmooth
+  if (arg('scenario', '') === 'icons') args.push('-battle', 'fbreadable');
   if (biome) args.push(...(arg('scenario', '') === 'roads' ? [] : ['-battle', 'fbref']), '-biome', biome);
   // --perf-off=a,b: feature switches (PerfFlags.ParseOff), e.g. mirepile for the Mire's piling off (a before shot)
   if (arg('perf-off', '')) args.push('-perf-off', arg('perf-off', ''));
