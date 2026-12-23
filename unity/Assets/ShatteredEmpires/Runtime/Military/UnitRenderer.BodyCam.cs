@@ -94,12 +94,12 @@ namespace SE.Runtime.Military
         }
 
         /// <summary>AddSquad: a man within about 1.5 m of the infantry body cam (last frame's eye), left undrawn so a squad-mate
-        /// does not block the view. A man is about .9 local units tall, so 1.5 m is about .75 x his scale.</summary>
+        /// does not block the view. The body cam's standing eye is .066 world units (about 1.65 m, BodyCam.cs), so 1.5 m is about .06.</summary>
         bool PovTooClose(float3 foot, float scale)
         {
             if (PovUnit <= 0 || Pov.Category != 0 || frameNo - Pov.Frame > 2) return false;
             var w = MapSpace.W(foot);
-            float dx = w.x - Pov.Point.x, dz = w.z - Pov.Point.z, r = .75f * math.max(scale, Pov.Scale);
+            float dx = w.x - Pov.Point.x, dz = w.z - Pov.Point.z, r = .062f;
             return dx * dx + dz * dz < r * r;
         }
 
