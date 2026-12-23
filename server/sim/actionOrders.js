@@ -131,8 +131,15 @@ function assign(game, u, goal, opts, path) {
   u.pursuit = null;
   if (u.grounded) u.grounded = false;
   startOrder(game, u, order);
+  if (PATH_DIAG.on) PATH_DIAG.start(game, u, opts.mode || 'move');
   return true;
 }
+
+/**
+ * Pathing probe hook (fb/pathing, tools/path-probe.mjs): off in play. When on, start(game, u, mode) is told of every new
+ * move order a unit begins (assign, a queued order taken up) and gaveUp(game, u) of every stuck-ladder give-up.
+ */
+export const PATH_DIAG = { on: false, start: null, gaveUp: null };
 
 function startOrder(game, u, order) {
   // 2026-11-20: a capture order (order.capture: the site id) holds the queue at the site until the capture is decided
@@ -211,6 +218,7 @@ export function stopUnit(game, u, advance = false) {
     const next = u.orders.shift();
     next.path = null;
     startOrder(game, u, next);
+    if (PATH_DIAG.on && next.goal) PATH_DIAG.start(game, u, next.mode || 'move');
   }
 }
 
@@ -423,6 +431,7 @@ function captureWaitStep(game, u) {
   const next = u.orders.shift();
   next.path = null;
   startOrder(game, u, next);
+  if (PATH_DIAG.on && next.goal) PATH_DIAG.start(game, u, next.mode || 'move');
 }
 
 export function moveGroup(game, group, point, opts = {}) {
@@ -1364,6 +1373,7 @@ function stallCheck(game, u, def) {
   // the goal for STUCK.giveUp ticks (a long detour away from the goal is not stuck episodes), it gives up all the same.
   if (n > STUCK.giveUp || (u.goalStall || 0) >= STUCK.giveUp && (u.stuckEpisodes || 0) >= 3 && n >= STUCK.ghost) {
     S.gaveUp++;
+    if (PATH_DIAG.on) PATH_DIAG.gaveUp(game, u);
     const log = game.navStats.stuckLog ??= [];
     log.push({ t: Math.round(game.time), id: u.id, type: u.type, tile: u.tile, goal: tileAt(u.goal.x, u.goal.z), replans: u.stuckReplans || 0 });
     if (log.length > 32) log.shift();
