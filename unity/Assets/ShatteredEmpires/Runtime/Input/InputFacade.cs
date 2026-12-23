@@ -331,8 +331,20 @@ namespace SE.Runtime.Input
             return KeyCode.None;
         }
 
-        public static bool Held(KeyCode k) => !(Typing && k != KeyCode.Escape) && HeldRaw(k);
-        public static bool Pressed(KeyCode k) => !(Typing && k != KeyCode.Escape && k != KeyCode.Return) && PressedRaw(k);
+        public static bool Held(KeyCode k) => !(Typing && k != KeyCode.Escape) && !BodyCamClaims(k) && HeldRaw(k);
+        public static bool Pressed(KeyCode k) => !(Typing && k != KeyCode.Escape && k != KeyCode.Return) && !BodyCamClaims(k) && PressedRaw(k);
+
+        /// <summary>bodycam2 (2026-12-23): set while a body cam is open. Its controls take W/A/S/D, the arrow keys and Left
+        /// Alt for themselves (moving the unit, freeing the cursor), so no camera pan or order bound to them fires meanwhile
+        /// (Arrow scheme: W withdraw, A select, S stance; WASD scheme: the pan keys). The body cam's own key is never taken.</summary>
+        public static bool BodyCamKeys;
+        static bool BodyCamClaims(KeyCode k) => BodyCamKeys && IsBodyCamKey(k) && k != KeyFor("bodycam");
+        /// <summary>The keys the body cam's controls read.</summary>
+        public static bool IsBodyCamKey(KeyCode k) => k == KeyCode.W || k == KeyCode.A || k == KeyCode.S || k == KeyCode.D || k == KeyCode.LeftAlt
+            || k == KeyCode.UpArrow || k == KeyCode.DownArrow || k == KeyCode.LeftArrow || k == KeyCode.RightArrow;
+        /// <summary>The body cam's controls: a key held or pressed even while they claim it (not while typing).</summary>
+        public static bool BodyCamHeld(KeyCode k) => !Typing && HeldRaw(k);
+        public static bool BodyCamPressed(KeyCode k) => !Typing && PressedRaw(k);
 
 #if SE_INPUT_SYSTEM && ENABLE_INPUT_SYSTEM
         static Keyboard K => Keyboard.current;

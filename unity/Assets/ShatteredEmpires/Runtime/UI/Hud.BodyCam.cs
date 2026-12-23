@@ -18,7 +18,8 @@ namespace SE.Runtime.UI
         public static System.Func<int> BodyCamUnit;
 
         VisualElement bcLayer, bcDot;
-        Label bcId, bcClock, bcHint, bcLost;
+        Label bcId, bcClock, bcHint, bcLost, bcAlert;
+        bool bcCanDrive;
         bool bcShown;
         int bcChildren = -1, bcClockSecond = -1, bcUnit = -1;
         float bcOpenedAt;
@@ -64,6 +65,17 @@ namespace SE.Runtime.UI
                 bcId.text = $"UNIT {cam.UnitId % 10000:0000}  ·  {NameOf("UNITS", cam.UnitType).ToUpperInvariant()}";
                 bcOpenedAt = Time.unscaledTime;
             }
+            if (cam.CanDrive != bcCanDrive || bcHint.text.Length == 0)
+            {
+                // bodycam2: the controls (driving only one's own ground units; otherwise the view can only be looked around)
+                bcCanDrive = cam.CanDrive;
+                bcHint.text = (bcCanDrive ? "Mouse: look  ·  W A S D: move  ·  " : "Mouse: look  ·  ") + "Left Alt: free the cursor  ·  "
+                    + HudKey("bodycam", "V") + ", Escape or right click: back to command";
+            }
+            // bodycam2: critical notices stay, small: an attack on your forces as one line under the timestamp
+            bool alert = attackUntil > 0 && attackText != null;
+            bcAlert.style.display = alert ? DisplayStyle.Flex : DisplayStyle.None;
+            if (alert && bcAlert.text != attackText.text) bcAlert.text = attackText.text;
             var now = System.DateTime.Now;
             int sec = now.Hour * 3600 + now.Minute * 60 + now.Second;
             if (sec != bcClockSecond) { bcClockSecond = sec; bcClock.text = now.ToString("yyyy-MM-dd  HH:mm:ss"); }
@@ -84,7 +96,9 @@ namespace SE.Runtime.UI
             L("REC", "se-bc-text", rec).pickingMode = PickingMode.Ignore;
             bcClock = L("", "se-bc-text", top); bcClock.pickingMode = PickingMode.Ignore;
             bcId = L("", "se-bc-text se-bc-id", bcLayer); bcId.pickingMode = PickingMode.Ignore;
-            bcHint = L(HudKey("bodycam", "V") + ", Escape or right click: back to command", "se-bc-hint", bcLayer); bcHint.pickingMode = PickingMode.Ignore;
+            bcHint = L("", "se-bc-hint", bcLayer); bcHint.pickingMode = PickingMode.Ignore;
+            bcAlert = L("", "se-bc-text se-bc-alert", bcLayer); bcAlert.pickingMode = PickingMode.Ignore;
+            bcAlert.style.display = DisplayStyle.None;
             bcLost = L("SIGNAL LOST", "se-bc-lost", bcLayer); bcLost.pickingMode = PickingMode.Ignore;
             bcLost.style.display = DisplayStyle.None;
             var exit = UiKit.IconButton("eye", () => BodyCamToggle?.Invoke(-1), "Back to the command view", bcLayer, 34);

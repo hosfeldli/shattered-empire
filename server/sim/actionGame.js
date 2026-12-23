@@ -133,6 +133,26 @@ const DOOR_STEP = .05;
 const ASSEMBLY = { distance: .95, spread: .55 };
 const NO_OBSTACLES = Object.freeze([]);
 
+// bodycam2 (2026-12-23): body cam driving (the client's WASD while one of your own units' views is open). A short move
+// order through the normal command path: the group is ownedUnits' (your own, no engineers or drones), and it is held to
+// what a held key could ask for: one ground unit, a point within DRIVE_REACH of it, no faster than DRIVE_INTERVAL per
+// unit (faster ones are dropped, not queued). The client refreshes it while a key is held and sends stop on release.
+const DRIVE_REACH = .6, DRIVE_INTERVAL = .12;
+const DRIVE_AT = new WeakMap();   // unit -> game time of its last drive order (kept off the unit record)
+function driveOrder(game, group, p, stop) {
+  if (group.length !== 1) return { error: 'Drive one unit at a time.', code: 'drive_one' };
+  const u = group[0];
+  if (ACTION_UNITS[u.type].air || u.inside || u.hp <= 0) return { error: 'This unit cannot be driven.', code: 'drive_unit' };
+  if (stop) { u.orders.length = 0; stopUnit(game, u); return {}; }
+  if (!p) return { error: 'Choose a destination.', code: 'no_point' };
+  if (distance(u, p) > DRIVE_REACH) return { error: 'Too far to drive in one step.', code: 'drive_far' };
+  const last = DRIVE_AT.get(u);
+  if (last != null && game.time - last < DRIVE_INTERVAL && game.time >= last) return { code: 'drive_rate' };
+  DRIVE_AT.set(u, game.time);
+  u.orders.length = 0; u.attack = null; u.pursuit = null;
+  return moveGroup(game, group, p, { mode: 'move' });
+}
+
 // refreshTerritory scratch (N is fixed per process; the result is copied into world.owner)
 const TERRITORY_NEXT = new Int8Array(N), TERRITORY_PRUNED = new Uint8Array(N), TERRITORY_REACHED = new Uint8Array(N), TERRITORY_QUEUE = new Int32Array(N);
 
@@ -976,6 +996,7 @@ export class ActionGame extends Game {
     const site = this.siteById.get(cmd.site) || this.siteById.get(this.buildings.get(cmd.id)?.site);
     switch (cmd.c) {
       case 'move': {
+        if (cmd.drive === true) return driveOrder(this, group, p, cmd.stop === true);
         if (!p) return { error: 'Choose a destination.', code: 'no_point' };
         // VISION (2026-11-20): an order into undiscovered ground never says whether it can be reached (moveGroup opts.unknown)
         const unknown = !civ.explored[tileAt(p.x, p.z)];
