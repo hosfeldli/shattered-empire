@@ -2026,7 +2026,7 @@ namespace SE.Runtime.App
                 int bcFoe = fbStage?["target"] != null ? (int)fbStage["target"] : 0;
                 IEnumerator BcSequence(string name, int frames, float every = .25f)
                 {
-                    for (int k = 0; k < frames; k++) { yield return Wait(every); yield return Shot("bodycam_" + name + "_" + k.ToString("00")); Debug.Log("FB-SHOTS bodycam " + name + "_" + k.ToString("00") + PovLine() + " close " + units.CloseDrawn); }
+                    for (int k = 0; k < frames; k++) { yield return Wait(every); yield return Shot("bodycam_" + name + "_" + k.ToString("00")); Debug.Log("FB-SHOTS bodycam " + name + "_" + k.ToString("00") + PovLine() + " close " + units.CloseDrawn + " arms " + units.PovArmsAdded + " " + bodyCam.SightInfo); }
                 }
                 int bcRifleFoe = fbStage?["rifleTarget"] != null ? (int)fbStage["rifleTarget"] : 0;
                 if (bcRifleFoe <= 0) bcRifleFoe = bcFoe;
