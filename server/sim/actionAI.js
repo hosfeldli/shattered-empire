@@ -18,13 +18,14 @@ import { blightFront, laneHold } from './horde.js';
 import { blightDefend, fortifyGate, fortifyLanes } from './actionAIBlight.js';   // blightally (2026-12-22): sectors, layered lines, fall-back, lane works   // Blight lane maps: where to hold for the coming wave (2026-12-13, blight maps)
 import { mireMoveReact } from './actionAIMireMoves.js';   // miremoves (2026-12-22): the counters to the Mire's moves   // Blight lane maps: where to hold for the coming wave (2026-12-13, blight maps)
 import { aiTactics, battleForce } from './actionAITactics.js';   // round 3 (2026-12-13): flanks, support for pinned squads, pull-backs
-import { ADAPT, adaptStep, opening as adaptiveOpening, probeIds, pushAllowed, pushSize, runProbe, styleOf } from './actionAIAdaptive.js';   // R9/R20/R10 (2026-12-18)
+import { ADAPT, adaptStep, opening as adaptiveOpening, powers, probeIds, pushAllowed, pushSize, runProbe, styleOf } from './actionAIAdaptive.js';   // R9/R20/R10 (2026-12-18)
 import { digConsolidation } from './actionAIWorks.js';
 import { AIR_WING, airPick, airWing } from './actionAIAir.js';   // R55 (2026-12-18): the air arm's budget and doctrine
 import { wantFighter } from './actionAIFighters.js';
 import { COMP, ROLES, airThreat, airTilt, announce, answers, pictureCounts, updatePicture, weights } from './actionAIComposition.js';   // aicomp (2026-12-21): the answer to the enemy's army mix
 import { huntFirst, presumeBases, teamBias } from './actionAIWaves.js';   // 2026-12-19: late-game team offensives
 import { perkValue } from './ruinPerks.js';   // fb/ruinperks: ruin perks in the expansion choice
+import { coalitionStep, frontIds, inPact, openFront, rankDistance, runFront } from './lateFronts.js';   // ffapace (2026-12-23): second fronts, objectives by ground route, rivals allying against a runaway leader
 
 const force = (u) => ACTION_UNITS[u.type].atk * Math.max(.25, u.hp / u.maxHp);
 /**
@@ -750,7 +751,7 @@ function alliedObjectives(game, civ) {
   const out = new Map();
   for (const c of game.civs) {
     const q = c.aiPlan;
-    if (c === civ || !c.alive || !q || !game.allied(civ.id, c.id)) continue;
+    if (c === civ || !c.alive || !q || !(game.allied(civ.id, c.id) || inPact(game, civ.id, c.id))) continue;   // ffapace: + coalition partners
     if (!((q.state === 'Attacking' || q.state === 'Final Assault') && q.target)) continue;
     let f = 0;
     for (const id of q.troops || []) { const u = game.units.get(id); if (u) f += force(u); }
@@ -974,6 +975,7 @@ function plan(game, civ) {
   // R9: the Adaptive band plans every ~2.9 s at Standard down to ~1.9 s at Expert
   p.next = game.time + Math.round((3.4 - .5 * aiLevel(civ)) * 10) / 10;
   capSyncRoutes(game);
+  coalitionStep(game, powers);   // ffapace: rivals ally against a runaway leader (lateFronts.js, every 10 s)
   const stage = p.stage = ((p.stage ?? 1) + 1) % 2;
   // base engineers (u.auto) work on their own and are never drafted into operations
   const owned = [...game.units.values()].filter((u) => u.owner === civ.id && !u.auto);
@@ -1014,6 +1016,7 @@ function plan(game, civ) {
   managePickets(game, civ, p, owned, enemy);
   if (!blightHold) regroupStragglers(game, civ, p, owned, bases);   // behaviour pass: lone idle units rejoin a base
   aiTactics(game, civ, owned, enemy, p);   // round 3: battle tactics by difficulty (actionAITactics.js)
+  if (!blightHold) runFront(game, civ, p, owned, enemy, home);   // ffapace: a second front runs its own operation
   if (blightHold) return;   // a co-op Blight wave: the army holds the base (blightStep), no operations
 
   // Retreats commit for a bounded period. The operation cannot flip back into attack
@@ -1181,7 +1184,8 @@ function plan(game, civ) {
   // 0.8.1 (no Decisive Domination any more: a beaten rival on its last base kept the match alive while the leader took a
   // stronger rival apart base by base): closing in, a rival's last base ranks 14 nearer, each further base 8 further
   const left = (s) => enemyBases.filter((o) => o.owner === s.owner).length;
-  const rank = (s) => distance(s, home) + (closing ? Math.min(40, defenceAt(s) / Math.max(1, strikeForce) * 30) + (left(s) - 1) * 8 - (left(s) === 1 ? 14 : 0) :
+  // ffapace (lateFronts ROUTE_RANK): closing in from minute 15, the distance is the ground route's (a base on the way first)
+  const rank = (s) => rankDistance(game, home, s, closing) + (closing ? Math.min(40, defenceAt(s) / Math.max(1, strikeForce) * 30) + (left(s) - 1) * 8 - (left(s) === 1 ? 14 : 0) :
     level >= 1 ? Math.min(15, defenceAt(s) / Math.max(1, strikeForce) * 12) + (enemyBases.filter((o) => o.owner === s.owner).length - 1) * 2 : 0) -
     (s.id === p.target ? 12 : 0) + (p.failedAt?.[s.id] || 0) * 9 + defences.filter((d) => distance(d, s) < 6).length * 1.5 +
     // R10: shared fronts. Teammates spread their pushes over different enemy bases (a base an allied AI is already
@@ -1280,7 +1284,11 @@ function plan(game, civ) {
   if (attacking) {
     // AI_OPERATIONS.md: task forces on separate corridors, mustered and launched together; the ruin left by a
     // destroyed headquarters is then taken and held (secureSite)
-    if (group.length >= 3 || p.op) runOperation(game, civ, p, owned, enemy, home, target);
+    // ffapace (lateFronts SECOND_FRONT): crushing odds open a second front on another rival's base; its troops leave the
+    // main operation
+    if (p.state === 'Final Assault') openFront(game, civ, p, owned, target, enemyBases, (s, share) => (strikeForce * share + (allyTargets.get(s.id) || 0) * .85) / Math.max(1, defenceAt(s) * 1.2), left);
+    const front = p.front ? new Set(frontIds(p)) : null;
+    if (group.length >= 3 || p.op) runOperation(game, civ, p, front ? owned.filter((u) => !front.has(u.id)) : owned, enemy, home, target);
   } else {
     // Expanding: hold the zone until it flips (R7: progress decays as soon as nobody stands in it). Vehicles cut off by
     // an unbridged river stay behind (infantry wade and take it); the engineers are ordered to bridge it meanwhile.

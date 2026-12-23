@@ -66,3 +66,14 @@ prints before / after).
   rival's power with two bases or fewer would have ended matches only 0-1.4 minutes sooner. The last stretch is the leader
   taking a rival's remaining bases, not a hopeless rival hiding.
 - **Global price or income multipliers.** These speed up the opening too.
+
+## The 4-player last stretch (ffapace lane, 2026-12-23)
+`server/sim/lateFronts.js`; numbers in docs/feedback/2026-12-18/progress/ffapace.md.
+- **Second front**: a Final Assault with crushing odds (3:1), a 2x lead in the match and 50+ units detaches a second
+  operation against another rival's base (a rival's last base first), never below 2:1 for the main thrust.
+- **Objectives by the ground route**: closing in, from minute 15, the objective ranking uses the ground route's length.
+- **Rivals ally against a runaway human leader** in free-for-alls (1.8x the next side, from minute 20; ends under
+  1.3x). It is not used against an AI leader, because in AI-only Crossroads it made matches longer.
+- Result (64 matches): Stepping Stones 50.4 → 45.9, Highland Fork 44.9 → 43.9, Saltmarsh 34.5 → 33.9, Crossroads 51.9 →
+  54.6 (seed noise; still open). The early game is identical; the anti-snowball windows are unchanged (snowball check
+  in the progress doc).

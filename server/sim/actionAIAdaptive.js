@@ -295,7 +295,8 @@ export function runProbe(game, civ, p, owned, enemy, home, target, moveGroup) {
 }
 /** Unit ids a probe holds (kept out of operations and expansions). */
 // aimatch (2026-12-22): and the raider's raid party between pushes (actionAIStyles.raidParty)
-export const probeIds = (p) => [...(p.probe ? p.probe.ids : []), ...(p.party ? p.party.ids : [])];
+// ffapace (2026-12-23, lateFronts.js): and a second front's troops
+export const probeIds = (p) => [...(p.probe ? p.probe.ids : []), ...(p.party ? p.party.ids : []), ...(p.front ? p.front.ids : [])];
 
 /** A short summary for diagnostics and the spectator inspector. */
 export function adaptReport(civ) {
