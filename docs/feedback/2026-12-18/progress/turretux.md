@@ -14,7 +14,7 @@ Inherited from fb/mapevents-polish (804645f); the design and the first notes are
   - It comes after engineer upgrades and the path upgrades, so it shows up mostly in rich or long games.
   - In a 4-AI 30-minute match the AIs were too short of materials to use it. With resources topped up, the bases converted their sandbags.
 - **Wheel label.** The sandbag wedge's centre text overflowed the ring ("Build a turret on sandbag position 2" plus a long description).
-  - The ring centre now reads "Turret on sandbags 2" / "A turret that picks a path".
+  - The ring centre now reads "Turret on sandbags 2" / "Picks a path" (the first wording still wrapped in the turret2 capture; this last string change was not rebuilt).
   - The full sentence moved to the side card.
 
 ## Captures

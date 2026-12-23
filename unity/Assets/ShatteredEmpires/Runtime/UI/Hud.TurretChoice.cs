@@ -90,7 +90,7 @@ namespace SE.Runtime.UI
             {
                 Id = "sandbag:" + id, Icon = "guard_post", Title = $"Turret on sandbags {slot}", Confirm = true,
                 Cost = post?["cost"], Seconds = ProtocolDecoder.Int(post?["time"], 22),
-                Detail = () => "A turret that picks a path",   // short: the ring centre holds three lines (the full text is on the side card)
+                Detail = () => "Picks a path",   // short: the ring centre holds three lines (the full text is on the side card)
                 Info = () => "Replaces these sandbags with a machine-gun turret that then picks a path: anti-air, anti-infantry or anti-vehicle.\n"
                     + "Every sandbag position can hold a turret from a Tier " + Tier(tier) + " base.\n"
                     + string.Join("\n", (TurretPaths?.Properties() ?? Enumerable.Empty<JProperty>()).Select(p =>
