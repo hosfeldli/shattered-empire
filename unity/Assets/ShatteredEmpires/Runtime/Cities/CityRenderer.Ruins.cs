@@ -17,7 +17,7 @@ namespace SE.Runtime.Cities
         bool FacilityRuin(int t)
         {
             if (!Ruins.TryGetValue(t, out var ruin) || string.IsNullOrEmpty(ruin.Type) || hasBuildingAt(t)) return false;
-            if (ruin.Type == "town" || ruin.Type == "fort" || ruin.Type == "outpost") return false;
+            if (ruin.Type == "town" || ruin.Type == "base" || ruin.Type == "fort" || ruin.Type == "outpost") return false;
             foreach (var site in objectiveByTile.Values)
             {
                 if (site.Parcels == null || site.Headquarters == 0 || site.Owner < 0) continue;
@@ -84,6 +84,7 @@ namespace SE.Runtime.Cities
         void RuinPlaza(in ObjectiveSite site)
         {
             if (site.Headquarters != 0 && site.Owner >= 0) return;   // a held base keeps its clean hub
+            if (site.Razed) return;   // a destroyed base's hub is its scorched slab (CityRenderer.DestroyedBase.cs)
             var origin = new float2(site.X, site.Z);
             int seed = DistrictPlanner.StableHash(Seed, site.Id, 977);
             float turn = Hash(seed, 1) * 6.283f;

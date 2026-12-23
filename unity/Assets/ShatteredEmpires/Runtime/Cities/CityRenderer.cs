@@ -445,7 +445,9 @@ namespace SE.Runtime.Cities
             float cx = g.CenterX(t), cz = g.CenterZ(t);
             if (ActionRts && objectiveByTile.TryGetValue(t, out var site))
             {
-                if (site.Headquarters == 0 || !site.IsBase) ActionRuin(site);
+                // a destroyed base (its HQ fell) keeps its wrecked headquarters, not a generated city ruin (CityRenderer.DestroyedBase.cs)
+                if (site.Headquarters == 0 && site.IsBase && site.Razed) DestroyedHeadquarters(site);
+                else if (site.Headquarters == 0 || !site.IsBase) ActionRuin(site);
                 return;
             }
             // outpost 0.8.1: a destroyed outpost keeps its ruin (CityRenderer.Outposts.cs); ruins overhaul: so does a facility

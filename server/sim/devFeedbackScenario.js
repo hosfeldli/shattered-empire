@@ -697,6 +697,64 @@ export function stageRuins(game) {
   };
 }
 
+// ------------------------------------------------------------------ 'fbrazed' (fb/destroyedbase, 2026-12-23)
+/**
+ * A destroyed base for the destroyed-base captures (tools/fb-shots.mjs --scenario=razed, group 'razed'): the nearest
+ * neutral ring city becomes a Tier II base of the rival with four facilities, and its headquarters is destroyed
+ * (actionGame.loseBuilding, as in a match). 'fbrazedold' then puts back what the old rule left (the site's generated
+ * city ruin on the HQ tile, no razed record): the before frames. 'fbrazedfix' (sent mid-run by the capture) has you
+ * capture the site and stand a new headquarters and a barracks on it: the restored frames.
+ */
+export function stageRazed(game, key) {
+  const me = game.civs[0], rival = game.civs[1] || me;
+  const home = game.sites.find((s) => s.owner === me.id && s.hq) || game.sites.find((s) => s.slots);
+  if (!home) return { error: 'No base to stage on.' };
+  if (key === 'fbrazedfix') {
+    const s = game.sites.find((x) => x.id === game.fbRazedSite);
+    if (!s) return { error: 'Stage fbrazed first.' };
+    s.owner = me.id; s.progress = 0; s.by = -1; s.claimedAt = game.time; s.everEstablished = true;
+    addFacility(game, me, s, 'town', s.tile, { instant: true });
+    const slot = openSlots(game, s)[0];
+    if (slot !== undefined) addFacility(game, me, s, 'barracks', slot, { instant: true });
+    s.engineerHq = s.hq; s.engineerAt = Infinity;
+    game.refreshTerritory(); game.refreshVisibility();
+    return { reply: { t: 'ack', scenario: { name: key, fb: { site: { id: s.id, x: s.x, z: s.z } } } } };
+  }
+  game.units.clear(); game.movers.clear(); game.projectiles.clear();
+  const land = (s) => !isWater(game.world.terr[s.tile]);
+  const s = game.sites.filter((x) => x.slots && x.owner < 0 && !x.hq && x.start === undefined && land(x))
+    .sort((p, q) => distance(p, home) - distance(q, home) || p.id - q.id)[0];
+  if (!s) return { error: 'No neutral city to stage on.' };
+  game.fbRazedSite = s.id;
+  s.owner = rival.id; s.claimedAt = game.time; s.everEstablished = true; s.developedAt = game.time;
+  s.tier = 2; s.visualTier = 2;
+  addFacility(game, rival, s, 'town', s.tile, { instant: true });
+  for (const type of ['barracks', 'motor_works', 'power_plant', 'depot']) {
+    const slot = openSlots(game, s)[0];
+    if (slot !== undefined) addFacility(game, rival, s, type, slot, { instant: true });
+  }
+  const hq = [...game.buildings.values()].find((b) => b.site === s.id && b.type === 'town');
+  if (hq) game.loseBuilding(hq);
+  if (key === 'fbrazedold' && hq) {
+    // the rule before 2026-12-23: the generated city ruin on the HQ tile, nothing to say the base was razed
+    const r = game.ruins.get(hq.tile);
+    if (r) r.type = s.ruin;
+    delete s.razedAt; delete s.razedTier;
+  }
+  // a tank and a rifle squad of yours on the near side, for scale and sight
+  const units = [];
+  const dx = dxBetween(s.x, home.x), dz = home.z - s.z, l = Math.hypot(dx, dz) || 1;
+  const p = { x: wrapX(s.x + dx / l * 2.4), z: s.z + dz / l * 2.4 };
+  for (const [type, side] of [['tank', -.25], ['rifle_squad', .3]]) {
+    const q = { x: wrapX(p.x - dz / l * side), z: p.z + dx / l * side };
+    const u = game.spawn(me, type, q, .05) || game.spawn(me, type, q, .4) || game.spawn(me, type, q, .9);
+    if (u) { u.mode = 'guard'; u.stance = 'holdFire'; units.push(u); }
+  }
+  game.refreshVisibility();
+  return { reply: { t: 'ack', scenario: { name: key, arena: s.tile, A: units.map((u) => u.id), B: [],
+    fb: { home: { id: home.id, x: home.x, z: home.z }, field: { x: s.x, z: s.z }, site: { id: s.id, x: s.x, z: s.z, kind: s.kind } } } } };
+}
+
 // ------------------------------------------------------------------ 'fbridge' (fb/cleanup lane, 2026-12-22)
 // Aircraft crossing high ground, for the captures of the client's slow terrain following (UnitRenderer.Flight.cs
 // FollowTerrain; user: "planes shouldn't so tightly sit at their height above the ground"). A quiet sandbox: the highest

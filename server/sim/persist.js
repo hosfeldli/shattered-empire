@@ -243,9 +243,29 @@ export function restoreGame(data) {
     if (Array.isArray(data.action.navChanges)) g.nav.changeLog = data.action.navChanges;
     if (data.action.horde) restoreHorde(g, data.action.horde, data.units);
     restoreMapEvents(g, data.action.mapEvents);
+    migrateRazedBases(g);
     if (data.action.matchReport) g.matchReport = data.action.matchReport;   // fb/matchreport (matchReport.js)
   } else g.rebuildTileUnits();
   return g;
+}
+
+/**
+ * 2026-12-23 destroyed bases, for a save from before them: a ring base that once had a headquarters (everEstablished)
+ * and has none now (no 'town' building on the site) fell in the war, so it is marked razed and the ruin on its centre
+ * tile becomes the wrecked headquarters ('base') in place of the generated city ruin. Neutral cities never settled
+ * keep their ruins. Deterministic: site order.
+ */
+function migrateRazedBases(g) {
+  if (!Array.isArray(g.sites)) return;
+  const held = new Set();
+  for (const b of g.buildings.values()) if (b.type === 'town') held.add(b.site);
+  for (const s of g.sites) {
+    if (!s.slots || !s.everEstablished || s.razedAt != null || held.has(s.id)) continue;
+    s.razedAt = g.time || 0;
+    s.razedTier = Math.max(1, Math.min(3, s.visualTier || 1));
+    const r = g.ruins.get(s.tile);
+    if (r && r.type === s.ruin) r.type = 'base';
+  }
 }
 
 /**
