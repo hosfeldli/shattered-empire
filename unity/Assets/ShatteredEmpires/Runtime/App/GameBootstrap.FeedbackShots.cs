@@ -1092,6 +1092,10 @@ namespace SE.Runtime.App
                 rts.PitchOverride = -1f;
             }
 
+            // explosions lane (2026-12-22): every kind of blast framed mid-explosion, and a timed barrage (GameBootstrap.ExplosionShots.cs);
+            // only when asked for by name (-fb-only explosions), so a full run keeps its length
+            if (battleKey == "fbshots" && only.Contains(",explosions,")) yield return ExplosionShots(field, Cam, Wait, Shot);
+
             Debug.Log("FB-SHOTS particles live " + fx.Live + " skipped " + fx.Skipped);   // GPU ring overflow over the whole run (wildfire, flamers, smoke)
             File.WriteAllText(Path.Combine(dir, "fb_done.txt"), "done");
             reviewCapturing = false;

@@ -1284,25 +1284,15 @@ namespace SE.Runtime.App
                     {
                         var p = EventPoint(e, false, .01f);
                         if (!Near(p, reach)) break;
-                        float scale = Mathf.Max(0.6f, e.Radius > 0 ? e.Radius * 1.4f : 0.7f);
                         if (e.Airburst && session.ActionRts && e.Weapon >= 0 && ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon], "") == "airburst") { }   // drawn by its 'flak' event (D)
                         else if (e.Airburst) { fx.AirBurst(p + new float3(0, IsAirTarget(e.Target) ? 0 : 1.6f, 0)); audioDirector?.Play("flak", p, 0.8f, 5f, 2, rts.Distance); }
                         // R48: a squad's hand grenade is drawn where the lob lands (EffectsRenderer GrenadeBurst), never as a shell's blast;
                         // its shoulder-fired rocket bursts at man scale
                         else if (e.Grenade) audioDirector?.Play("explosion", p, .45f, 3f, 2, rts.Distance);
-                        else if (e.Rocket) { fx.RocketHit(p, e.To >= 0 && e.To < world.Grid.N ? world.Biome[e.To] : 2); audioDirector?.Play("explosion", p, .6f, 4f, 2, rts.Distance); }
-                        // a tank's high-explosive round (2026-11-20, server def.blast): a fireball and a ring out to its blast radius
-                        else if (e.Radius > 0 && e.Weapon >= 0 && ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon], "") == "cannon")
-                        {
-                            fx.TankShellBlast(p, e.Radius, e.Radius > .5f);
-                            audioDirector?.Play("explosion_big", p, 1f, 6f, 3, rts.Distance);
-                        }
-                        else
-                        {
-                            fx.Impact(p, scale, e.To >= 0 && e.To < world.Grid.N ? world.Biome[e.To] : 2);
-                            if (!session.ActionRts) fx.Crater(p, .16f * scale + .06f);
-                            audioDirector?.Play(scale > 1.1f ? "explosion_big" : "explosion", p, 1f, 6f, 3, rts.Distance);
-                        }
+                        // explosions lane (2026-12-22): the blast itself, by calibre, shared with the -fb-shots explosions lab
+                        // (GameBootstrap.ExplosionShots.cs PresentBlastImpact)
+                        else PresentBlastImpact(e.Weapon >= 0 ? ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon], "") : "", p, e.Radius,
+                            e.To >= 0 && e.To < world.Grid.N ? world.Biome[e.To] : 2, e.Rocket);
                         break;
                     }
                     case "hit":
