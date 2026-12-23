@@ -118,7 +118,8 @@ namespace SE.Runtime.UI
                 var row = El("se-report-row", left);
                 L((i + 1).ToString(), "se-report-num", row);
                 var body = El("se-report-row-body", row);
-                L(ProtocolDecoder.Str(b["n"], "Field battle"), "se-report-row-title", body);
+                string place = ProtocolDecoder.Str(b["n"], "");   // the nearest site (actionGame.recordEngagement)
+                L(place.Length == 0 ? "Field battle" : "Battle near " + place, "se-report-row-title", body);
                 int total = 0, mine = 0;
                 if (b["l"] is JObject l) foreach (var p in l.Properties()) { int n = ProtocolDecoder.Int(p.Value); total += n; if (p.Name == session.CivId.ToString()) mine = n; }
                 string sides = "";

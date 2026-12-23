@@ -93,7 +93,7 @@ function synthReport(game, me, foe) {
     }
     rep.army[c.id] = v;
   });
-  rep.battles = battles.map((b) => ({ t: b.t, e: b.e, n: `Battle near ${b.n}`, o: [b.a, b.b].filter((o) => o < game.civs.length), l: { [b.a]: b.l[0], [b.b]: b.l[1] }, d: (b.l[0] + b.l[1]) * 160, tile: -1 }));
+  rep.battles = battles.map((b) => ({ t: b.t, e: b.e, n: b.n, o: [b.a, b.b].filter((o) => o < game.civs.length), l: { [b.a]: b.l[0], [b.b]: b.l[1] }, d: (b.l[0] + b.l[1]) * 160, tile: -1 }));
   rep.caps = [
     { t: 150, o: me.id, p: -1, n: name(6), b: 1 }, { t: 210, o: foe.id, p: -1, n: name(7), b: 1 }, { t: 560, o: me.id, p: foe.id, n: 'Ridge Outpost', b: 0 },
     { t: 1030, o: 2 % game.civs.length, p: 1, n: name(2), b: 1 }, { t: 1520, o: me.id, p: foe.id, n: name(3), b: 1 }, { t: 1900, o: me.id, p: 2 % game.civs.length, n: name(4), b: 1 },
@@ -103,7 +103,7 @@ function synthReport(game, me, foe) {
   const who = (k) => ai[k % Math.max(1, ai.length)]?.id ?? foe.id;
   rep.moves = [
     { t: 600, c: who(0), w: 3, x: `Attacked ${name(1)}` },
-    { t: 840, c: who(0), w: 3, x: 'Countered massed armour with anti-armor squads and field guns' },
+    { t: 840, c: who(0), w: 2, x: 'Countered massed armour with anti-armor squads and field guns' },
     { t: 1290, c: who(0), w: 4, x: `3-axis assault on ${name(3)}` },
     { t: 1610, c: who(1), w: 3, x: 'Began a strategic missile programme' },
     { t: 1980, c: who(0), w: 2, x: `Fell back to defend ${name(5)}` },

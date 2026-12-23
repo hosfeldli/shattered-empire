@@ -104,20 +104,27 @@ export function tallyKill(game, battle, target, source) {
   m[key] = (m[key] || 0) + 1;
 }
 
-/** One side's counter sentence for a battle's notice, or '' (needs three kills of one kind). */
+/**
+ * One side's counter sentence for a battle's notice, or '' (needs three kills of one kind). The pair told is the one that
+ * says most about counters: kills count more where the killer's type beats the victim's (the counter table's edge) and
+ * half where a type killed its own kind (an even trade says nothing about counters).
+ */
 export function counterLine(battle, side) {
   if (!battle.kt) return '';
   let loss = null, kill = null;
+  const score = (n, vt, kt) => n * (vt === kt ? .5 : 1 + Math.max(0, edge(kt, vt)));
   for (const [key, n] of Object.entries(battle.kt)) {
+    if (n < 3) continue;
     const [vo, ko, vt, kt] = key.split('|');
-    if (+vo === side && (!loss || n > loss.n)) loss = { n, vt, kt };
-    else if (+ko === side && +vo !== side && (!kill || n > kill.n)) kill = { n, vt, kt };
+    const s = score(n, vt, kt);
+    if (+vo === side && (!loss || s > loss.s)) loss = { n, vt, kt, s };
+    else if (+ko === side && +vo !== side && (!kill || s > kill.s)) kill = { n, vt, kt, s };
   }
-  if (loss && loss.n >= 3 && loss.n >= (kill?.n || 0)) {
+  if (loss && loss.s >= (kill?.s || 0)) {
     const hard = edge(loss.kt, loss.vt) >= .5 ? ' (a hard counter)' : '';
     return `Your ${plural(loss.vt)} lost ${loss.n} to ${loss.kt === 'defence' ? 'enemy defences' : plural(loss.kt)}${hard}.`;
   }
-  if (kill && kill.n >= 3) return `Your ${plural(kill.kt)} destroyed ${kill.n} ${plural(kill.vt)}.`;
+  if (kill) return `Your ${plural(kill.kt)} destroyed ${kill.n} ${plural(kill.vt)}.`;
   return '';
 }
 
@@ -160,7 +167,7 @@ function capList(list, cap, weight) {
 
 function addMove(g, rep, civ, w, text) {
   const t = Math.round(g.time);
-  if (rep.moves.some((m) => m.c === civ.id && m.x === text && t - m.t < 180)) return;
+  if (rep.moves.some((m) => m.c === civ.id && m.x === text && t - m.t < 600)) return;
   rep.moves.push({ t, c: civ.id, w, x: text });
   capList(rep.moves, REPORT.moves, (m) => m.w * 1e6 + m.t);
 }
@@ -168,7 +175,7 @@ function addMove(g, rep, civ, w, text) {
 const NOTE_MOVES = [
   [/^(\d+)-axis assault on (.+)\.$/, 4, (m) => `${m[1]}-axis assault on ${m[2]}`],
   [/^Strategic strike on (.+)\.$/, 5, (m) => `Strategic strike on ${m[1]}`],
-  [/^Massed (.+) seen: shifting production to (.+)\.$/, 3, (m) => `Countered massed ${m[1]} with ${answerPlural(m[2])}`],
+  [/^Massed (.+) seen: shifting production to (.+)\.$/, 2, (m) => `Countered massed ${m[1]} with ${answerPlural(m[2])}`],
   [/^Artillery preparation on (.+)\.$/, 2, (m) => `Artillery preparation on ${m[1]}`],
   [/^Strategic Missile Facility under construction/, 3, () => 'Began a strategic missile programme'],
   [/^Raiders sent to (.+)\.$/, 1, (m) => `Raided ${m[1]}`],
@@ -275,7 +282,18 @@ export function reportWire(g) {
   const tail = new Float64Array(g.civs.length);
   for (const u of g.units.values()) { const d = ACTION_UNITS[u.type]; if (d && d.cat !== 'horde' && d.cat !== 'support' && u.hp > 0 && u.owner >= 0 && u.owner < tail.length) tail[u.owner] += unitValue(u.type); }
   for (const a of army) a.v.push(Math.round(tail[a.c]));
-  const moves = [...rep.moves].sort((a, b) => b.w - a.w || a.t - b.t).slice(0, REPORT.wireMoves).sort((a, b) => a.t - b.t);
+  // the weightiest moves; among equals, spread over the match (each next pick the furthest in time from those taken)
+  const moves = [], pool = [...rep.moves].sort((a, b) => b.w - a.w || a.t - b.t);
+  while (moves.length < REPORT.wireMoves && pool.length) {
+    const w = pool[0].w;
+    let k = 0, far = -1;
+    for (let i = 0; i < pool.length && pool[i].w === w; i++) {
+      const d = moves.length ? Math.min(...moves.map((m) => Math.abs(m.t - pool[i].t))) : -pool[i].t;
+      if (d > far) { far = d; k = i; }
+    }
+    moves.push(pool.splice(k, 1)[0]);
+  }
+  moves.sort((a, b) => a.t - b.t);
   return {
     v: 1, step: rep.step, end, army,
     ...(g.horde ? { mire: [...rep.mire, Math.round(g.horde.count || 0)], waves: rep.waves, mm: rep.mm, mc: g.horde.civ } : {}),
