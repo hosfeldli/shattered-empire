@@ -69,6 +69,14 @@
       "The look changes only how the map looks: ground colours, trees and their seasons, snow and the light. The ground, water, bases, lanes and gameplay stay exactly as the map was designed.",
       "The chosen look is saved with the match, so a restored save or a rejoin looks the same."
      ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Every ruin now looks like a destroyed base: ruined cities are scorched compounds around a wrecked headquarters, with burnt-out facility shells and rubble on their pads. Wreck sizes follow the city's size and kind, and the wrecks vary from city to city.",
+      "Small sites (radar, energy, supply, defense, repair) show their facility's wreck on a scorched, cratered yard instead of a half-standing building.",
+      "The old bombed-out town ruins are gone: ruined houses, halls, mid-rise frames, garden yards and the old town squares. Capture, cover, restoring and site perks work exactly as before."
+     ]
     }
    ]
   }
