@@ -94,8 +94,8 @@
           "type": "bullets",
           "items": [
             "The ruined \"mini skyscrapers\" at metro sites are gone. In their place stand wide three- and four-storey blocks, open to the sky, with sagging floors, leaning walls and a collapsed corner spilling rubble into the street.",
-            "Ruins no longer look like clean grey boxes: walls carry rain streaks, damp stains, soot over the windows and a dirt line at the foot, and brick shows through where the render broke away. Fussy shutters and window frames are gone.",
-            "Town ruins have lost most of their roofs. Rafters lie fallen into the rooms, chimneys stand alone, and loose tiles, dust, scorch marks and the odd burnt-out car sit round each ruin, so a ruined city reads as one at any zoom.",
+            "Ruined towns look freshly fought over. Many houses still stand with a shell hole in the roof; others are torn open or down to a wall and a chimney. Breaks are jagged masonry, colours are muted, and heavy rubble piles bury the walls and pour into the street.",
+            "Ruined towns are calmer to read. Fences, yard clutter, loose tiles and most street lamps are gone, and roads wear continuously along their curves, with cracks, potholes and kerb dust, instead of in blocky patches and dashes.",
             "The old square at the heart of a ruined town is no longer a bright, empty paved disc. Its darker, weathered flagstones are broken by earth and weeds, with rubble drifts, shell craters, a dry fountain or toppled column and a burnt-out car.",
             "A facility destroyed on your base now leaves a scorched ruin on its plot instead of vanishing. Heavy-damage rubble heaps on buildings use the same broken-stone rubble.",
             "Each city ruin has its own perk while you hold it with a headquarters: towns +40 materials a minute, faster vehicles at industrial cities, faster infantry from the metropolis, free squads at military bases, +20 army limit at ports, faster upgrades from labs.",
@@ -112,7 +112,8 @@
         {
           "type": "bullets",
           "items": [
-            "Map events: after the tenth minute, storm fronts, river floods and supply drops now shake up normal matches. Each is announced ahead of time, shown on the minimap and the top banner, and can be turned off in the lobby. Blight matches have none."
+            "Map events: after the tenth minute, storm fronts, river floods and supply drops now shake up normal matches. Each is announced ahead of time, shown on the minimap and the top banner, and can be turned off in the lobby. Blight matches have none.",
+            "Upgrading a city's perimeter now raises its wall too. Level 1 is sandbags and rubble barricades, level 2 a brick town wall with gate piers where the roads pass through, and level 3 a concrete wall whose corner bastions rise into watchtowers."
           ]
         },
         {
