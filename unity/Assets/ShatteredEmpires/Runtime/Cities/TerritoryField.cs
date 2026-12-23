@@ -86,7 +86,7 @@ namespace SE.Runtime.Cities
             {
                 foreach (var s in sites)
                 {
-                    Mix(s.Id); Mix(s.Owner); Mix(s.Tier); Mix(s.Headquarters != 0 ? 1 : 0); Mix(s.IsBase ? 1 : 0);
+                    Mix(s.Id); Mix(s.Owner); Mix(s.Tier); Mix(s.Headquarters != 0 ? 1 : 0); Mix(s.IsBase ? 1 : 0); Mix(s.RazedTier);
                     Mix(Mathf.RoundToInt(s.X * 16)); Mix(Mathf.RoundToInt(s.Z * 16));
                     if (s.Owner < 0) continue;
                     float r = s.IsBase ? (s.Headquarters != 0 ? 3.1f + .55f * Mathf.Clamp(s.Tier, 1, 3) : 2.2f) : 1.6f;
@@ -130,7 +130,7 @@ namespace SE.Runtime.Cities
             siteSnapshot.Clear();
             if (actionRts)
                 foreach (var s in sites)
-                    if (s.IsBase && s.Parcels != null && s.Parcels.Length >= 4) siteSnapshot.Add((s.X, s.Z, s.Headquarters != 0, s.Tier));
+                    if (s.IsBase && s.Parcels != null && s.Parcels.Length >= 4) siteSnapshot.Add((s.X, s.Z, s.Headquarters != 0 || s.Razed, s.Headquarters == 0 && s.Razed ? s.RazedTier : s.Tier));   // a destroyed base keeps its paved ground
             colourSnapshot.Clear();
             foreach (int o in ownerSnapshot)
                 if (o >= 0 && !colourSnapshot.ContainsKey(o))

@@ -70,6 +70,10 @@ for (const biome of biomes) {
   if (arg('scenario', '') === 'turretoff') args.push('-battle', 'fbturretoff', '-perf-off', 'turretui');
   // --scenario=ruins (ruins, 2026-12-22): ruined cities of each kind with units for scale, the damage bands on your base (group 'ruins', about 3 minutes)
   if (arg('scenario', '') === 'ruins') args.push('-battle', 'fbruins');
+  // --scenario=razed (destroyedbase, 2026-12-23): a destroyed base, then the same base recaptured and restored (group 'razed',
+  // about a minute); --scenario=razedold stages the old rule's city ruin on the destroyed base (the before frames)
+  if (arg('scenario', '') === 'razed') args.push('-battle', 'fbrazed', '-fb-only', 'razed');
+  if (arg('scenario', '') === 'razedold') args.push('-battle', 'fbrazedold', '-fb-only', 'razed');
   // --scenario=art (artaudit, 2026-12-23): every ring facility, field structure, infantry type and aircraft, settlements, point sites, a bridge (group 'art', about 4 minutes)
   if (arg('scenario', '') === 'art') args.push('-battle', 'fbart');
   // --scenario=roads (artaudit, 2026-12-23): the 'fbroads' staging (paved roads to the nearest cities, a dirt lane, a river

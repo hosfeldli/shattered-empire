@@ -7,7 +7,7 @@ import { addCrater, addSmoke, battlefieldSnapshot, battlefieldStep, rememberBatt
 import { bridgesFor } from './bridges.js';
 import { stageRoads } from './devRoadScenario.js';   // roads art 2026-12-13: dev 'roads' sandbox scenario (captures)
 import { stagePolish } from './devPolishScenario.js';   // polish-2 2026-12-13: dev 'polish' / 'polish_<station>' sandbox scenarios (captures)
-import { stageFeedback, stageMire, stageFx, stageMoves, stageClaim, stageReward, stageRef, stageRidge, stageVehicles, stageRuins, stageMapEvents, stageTurrets, stageArt, stageCountryRoads } from './devFeedbackScenario.js';   // 2026-12-19 perf lane: dev 'fbshots' sandbox scenario (captures)
+import { stageFeedback, stageMire, stageFx, stageMoves, stageClaim, stageReward, stageRef, stageRidge, stageVehicles, stageRuins, stageRazed, stageMapEvents, stageTurrets, stageArt, stageCountryRoads } from './devFeedbackScenario.js';   // 2026-12-19 perf lane: dev 'fbshots' sandbox scenario (captures)
 import { stageReport } from './devReportScenario.js';   // fb/matchreport 2026-12-22: counter markers and the end-of-match report (captures)
 import { stageReadable } from './devReadableScenario.js';   // fb/readable 2026-12-23: a big mixed fight for the unit icon captures   // fb/matchreport 2026-12-22: counter markers and the end-of-match report (captures)
 import { actionDefinitions, ACTION_BUILDINGS, ACTION_UNITS, OUTPOST_TYPES } from './actionDefinitions.js';
@@ -467,8 +467,14 @@ export class ActionGame extends Game {
     if (b.slot && site) (site.history ??= {})[b.slot] = { type: b.type, owner: b.owner, at: this.time };
     this.removeBuilding(b);
     // removeBuilding has already invalidated the nav caches; addRuin touches no navigation state
-    this.addRuin(b.tile, b.type === 'town' ? site.ruin : b.type, b.owner, site?.name || 'Field position');
+    // 2026-12-23 (user: "Don't have ruins appear when you destroy a player's base, just leave it as a destroyed base"):
+    // a fallen headquarters leaves a 'base' ruin (the wrecked HQ), not the site's generated city ruin (site.ruin), and
+    // the site remembers it was razed (razedAt, razedTier: the HQ tier that fell) so the client draws a destroyed base.
+    // Nothing in the action rules keys off the ruin type (cover reads ruins.has; perks and capture read the site).
+    this.addRuin(b.tile, b.type === 'town' ? 'base' : b.type, b.owner, site?.name || 'Field position');
     if (b.type !== 'town') return;
+    site.razedAt = this.time;
+    site.razedTier = Math.max(1, Math.min(3, site.tier || 1));
     this.notify(b.owner, `${site.name} headquarters lost.`, { kind: 'loss', level: 'critical', tile: site.tile });
     for (const other of [...this.buildings.values()]) if (other.site === site.id && !ACTION_BUILDINGS[other.type].field) {
       if (other.slot) (site.history ??= {})[other.slot] = { type: other.type, owner: other.owner, at: this.time };
@@ -1199,6 +1205,7 @@ export class ActionGame extends Game {
     if (key === 'fbref') return stageRef(this);   // shoreline 2026-12-22: the reference views for visual reviews (a quiet sandbox, units on the coast)
     if (key === 'fbmev' || key === 'fbmevoff') return stageMapEvents(this, key);   // mapevents 2026-12-22: a storm, a flood and a supply drop (or the scene without them)
     if (key === 'fbturret' || key === 'fbturretoff') return stageTurrets(this, key);   // mapevents 2026-12-23: the turret choice pass
+    if (key === 'fbrazed' || key === 'fbrazedold' || key === 'fbrazedfix') return stageRazed(this, key);   // destroyedbase 2026-12-23: a destroyed base (before / after / restored)
     if (key === 'fbruins') return stageRuins(this);   // ruins 2026-12-22: ruined cities of each kind, units for scale, damage bands on your base
     if (key === 'fbroads') return stageCountryRoads(this);   // artaudit 2026-12-23: a country road network (paved, dirt, a river crossing) for the road captures
     if (key === 'fbart') return stageArt(this);   // artaudit 2026-12-23: every facility, field structure, infantry type and aircraft for the art audit
@@ -1521,6 +1528,8 @@ export class ActionGame extends Game {
       parcels: s.parcels ? s.parcels.map((p) => [p.tile, p.x, p.z, p.yaw, p.id, p.tier, p.width, p.depth,
         own || god || civ.visible[p.tile] ? s.history?.[p.id]?.type || null : civ.siteIntel.get(s.id)?.parcels?.find((v) => v[4] === p.id)?.[8] || null]) : undefined,
       memory: !live, starting: s.start !== undefined,
+      // a destroyed base (loseBuilding) until a headquarters stands there again: the tier of the HQ that fell
+      razed: s.razedAt != null && !hq ? s.razedTier || 1 : undefined,
       // 2026-11-18 (ROADS_AND_CLAIMS.md): an own captured city without a headquarters shows its settlement price, the
       // claim road included ({ materials, energy, road: segments, to: base name }); the plan cached at capture time
       settle: own && s.slots && !s.hq ? this.settleWire(s, civ) : undefined };

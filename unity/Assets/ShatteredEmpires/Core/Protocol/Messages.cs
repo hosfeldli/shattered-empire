@@ -78,6 +78,10 @@ namespace SE.Core.Protocol
             if (MaturityLive) Maturity = System.Math.Min(35f, System.Math.Max(0f, time - DevelopedAt));
         }
         public bool IsBase, Contested, Operational, Memory, Starting;
+        /// <summary>A destroyed base (server `razed`, 2026-12-23): its headquarters fell and none stands there yet. RazedTier
+        /// is the tier of the headquarters that fell (1..3, its wreck model); 0 when the site is not razed.</summary>
+        public int RazedTier;
+        public bool Razed => RazedTier > 0;
         /// <summary>Capture (W2, R7): progress fell during the last server step (nobody capturing, or a rival draining the claim).</summary>
         public bool Decaying;
         /// <summary>Own captured city without a headquarters (server `settle`, 2026-11-18): the settlement price with its

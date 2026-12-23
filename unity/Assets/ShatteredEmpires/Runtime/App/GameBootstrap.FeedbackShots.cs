@@ -72,7 +72,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable") return false;
+            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -116,7 +116,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" ? "fbveh" : group == "ruins" ? "fbruins" : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : "fbshots";
+            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" ? "fbveh" : group == "ruins" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -590,6 +590,32 @@ namespace SE.Runtime.App
                     }
                 }
             }
+            // destroyedbase (2026-12-23): a base whose headquarters was destroyed ('fbrazed', or 'fbrazedold' for the old rule's
+            // city ruin; devFeedbackScenario.js stageRazed; tools/fb-shots.mjs --scenario=razed / razedold) at close, low and
+            // tactical zoom; then the capture asks for 'fbrazedfix' (you take the site and stand a new HQ and a barracks) and
+            // shoots the restored base the same way.
+            if (Want("razed"))
+            {
+                var razedSite = P(fbStage?["site"]);
+                var razedHome = P(fbStage?["home"]);
+                float razedToward = YawAlong(g.DxWrap(razedSite.x, razedHome.x), razedHome.z - razedSite.z);
+                IEnumerator RazedViews(string tag)
+                {
+                    foreach (var (name, d, yawOff, pitch) in new[] { ("close", 2.8f, 200f, 34f), ("low", 1.9f, 160f, 18f), ("tactical", 6.5f, 210f, -1f) })
+                    {
+                        Cam(razedSite, d, razedToward + yawOff, pitch); yield return Settle(3f); Cam(razedSite, d, razedToward + yawOff, pitch); yield return Shot("razed_" + tag + "_" + name);
+                    }
+                }
+                yield return RazedViews("destroyed");
+                bool razedFixed = false;
+                net?.Command(new JObject { ["c"] = "sandbox", ["op"] = "scenario", ["key"] = "fbrazedfix" }, r => razedFixed = true);
+                float razedUntil = Time.realtimeSinceStartup + 10f;
+                while (!razedFixed && Time.realtimeSinceStartup < razedUntil) yield return null;
+                yield return Wait(3f);
+                yield return RazedViews("restored");
+                rts.PitchOverride = -1f;
+            }
+
             // fb/cleanup (2026-12-22): the 'fbridge' staging (server stageRidge; tools/fb-shots.mjs --scenario=ridge). First your
             // base close and wide (base_close, base_wide: no decorative buildings around it now). Then the ridge side-on and low,
             // while a Warthog, a helicopter and a bomber patrol across it (ridge_NN, every .6 s while one is within 5 of it).
