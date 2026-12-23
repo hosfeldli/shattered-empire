@@ -29,6 +29,7 @@ namespace SE.Runtime.App
         /// <summary>At a match's welcome: the cycle the server sends (none in Blight matches, tutorials and older servers).</summary>
         void ReadDayCycle(Newtonsoft.Json.Linq.JToken cycle)
         {
+            if (cycle != null && cycle.Type != Newtonsoft.Json.Linq.JTokenType.Object) cycle = null;   // Blight sends DAY_CYCLE: null, a JValue rather than a C# null
             dayPeriod = cycle == null ? 0f : Mathf.Max(0f, ProtocolDecoder.Float(cycle["period"], 0f));
             dayLength = Mathf.Clamp(ProtocolDecoder.Float(cycle?["day"], dayPeriod * .8f), dayPeriod * .2f, dayPeriod * .95f);
             dayStart = ProtocolDecoder.Float(cycle?["start"], 90f);
