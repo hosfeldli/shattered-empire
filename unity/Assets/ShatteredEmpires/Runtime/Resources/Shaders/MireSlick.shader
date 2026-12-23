@@ -143,10 +143,10 @@ Shader "SE/MireSlick"
                 float thin = max(1 - saturate(edgeD * 3.2), (1 - saturate(dens * 2.2)) * .65);
                 // colour: oily, dark brown-green chitin (linear), each shell and clump a little different, never black;
                 // crevices darker; far, the average
-                half3 shellC = half3(.034h, .030h, .016h), creviceC = half3(.0085h, .0075h, .0042h), thinC = half3(.062h, .053h, .029h);
+                half3 shellC = half3(.056h, .049h, .026h), creviceC = half3(.013h, .0115h, .0064h), thinC = half3(.085h, .072h, .04h);
                 half3 shell = shellC * (half)(.72 + .56 * rnd) * (half)(.8 + .4 * clump);
                 half3 albedo = lerp(creviceC, shell, (half)body);
-                albedo = lerp(shellC * .62h + creviceC * .38h, albedo, (half)c.w) * (half)(.85 + .3 * clump);
+                albedo = lerp(shellC * .8h + creviceC * .2h, albedo, (half)c.w) * (half)(.85 + .3 * clump);
                 // some clumps redder, some greener (bodies of a few kinds packed together)
                 albedo *= lerp(half3(1.12h, .94h, .82h), half3(.92h, 1.04h, 1.0h), (half)smoothstep(.3, .7, n1.x));
                 albedo = lerp(albedo, thinC, (half)(thin * .7));

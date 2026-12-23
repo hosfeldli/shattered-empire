@@ -99,7 +99,7 @@ Shader "SE/MireCreature"
                 float jph = T * 23 + h.motion.w * 6.2832;
                 positionWS += (right * sin(jph) * .08 + float3(0, 1, 0) * max(0, sin(jph * .61)) * .1) * scale * h.extra.z;
                 normalWS = normalize(float3(UNITY_MATRIX_V[2].x, 0, UNITY_MATRIX_V[2].z) + float3(1e-4, 0, 0));   // toward the camera (view row 2 = -forward)
-                glow = 0; albedo = float3(.05, .036, .027);   // mirepolish: the chitin colour (MC_Chitin)
+                glow = 0; albedo = float3(.085, .058, .042);   // mirepolish: the chitin colour (MC_Chitin)
                 return;
             }
             MC_Animate(vid, h, p, n);
@@ -125,7 +125,7 @@ Shader "SE/MireCreature"
             glow = mask * mask * mask * h.events.y;
             // mirepolish (2026-12-23): the model's vertex colour is a near-black (~.04, ~.003 linear) carrying its baked occlusion;
             // read it as that shade over a dark red-brown chitin a value lighter than the slick, so a body reads on the mass
-            albedo = lerp(float3(.05, .036, .027) * saturate(vcolor.rgb * 22), float3(.022, .016, .013), mask * .8);
+            albedo = lerp(float3(.085, .058, .042) * saturate(vcolor.rgb * 22), float3(.022, .016, .013), mask * .8);
             // blightfx: burning bodies char as they burn; husks are charred black or tar-dark
             float charK = h.extra.w < 0 ? -h.extra.w : saturate(h.extra.w) * .65;
             albedo = lerp(albedo, float3(.012, .01, .009), charK);
@@ -243,7 +243,7 @@ Shader "SE/MireCreature"
                 half nv = saturate(dot(n, viewDir));
                 half rim = pow(1.0h - nv, 2.6h);
                 half backlit = (half)saturate(dot(-viewDir, sun.direction) * .5 + .5);
-                half3 rimC = _SE_AmbientSky.rgb * .16h + sun.color * (half3(.11h, .085h, .065h) * (.35h + .65h * backlit)) * sun.shadowAttenuation;
+                half3 rimC = _SE_AmbientSky.rgb * .3h + sun.color * (half3(.2h, .15h, .11h) * (.35h + .65h * backlit)) * sun.shadowAttenuation;
                 color += rimC * rim * saturate(n.y * .6h + .6h) * (half)(1 - saturate(heat * 1.5));
                 // ember: the eyes and the cracks smoulder and flicker (the back's cracks dimmer, so a body reads as a dark
                 // shape with ember eyes and seams, not an orange blotch)
