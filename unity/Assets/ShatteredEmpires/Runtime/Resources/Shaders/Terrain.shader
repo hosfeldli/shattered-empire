@@ -480,12 +480,18 @@ Shader "SE/Terrain"
                     + SurfacePhoto(wp.xy * 2.31 + .71, 2u) * weights.z;
                 half fineLuma = dot(rockFine, half3(.3h, .5h, .2h)) * (.92h + m2 * .16h) * .93h;
                 rock *= clamp(1.0h + (fineLuma - coarseLuma) * 1.1h * nearRock, .45h, 1.6h);
-                float sy = wp.y * 5.5 + (SE_Noise(wp.xz * .31 + 5.3) - .5) * 1.8 + (SE_Noise(wp.xz * 1.7 + 1.1) - .5) * .3;
+                // cliff capture review (2026-12-23): evenly spaced, unbroken partings read as ruled contour lines. The beds now
+                // dip across the range (a slow tilt), warp more, skip about 45% of partings (beds one to three units thick), and
+                // each parting breaks along its length, so the face reads as weathered layered rock
+                float sy = wp.y * 5.5 + dot(wp.xz, float2(.21, -.13)) + (SE_Noise(wp.xz * .31 + 5.3) - .5) * 2.6
+                    + (SE_Noise(wp.xz * 1.7 + 1.1) - .5) * .45;
                 float syFw = fwidth(sy), fy = frac(sy);
-                half layerTone = (half)SE_Hash22(float2(floor(sy), 3.7)).x;
-                half parting = (half)smoothstep(0.0, max(syFw * 1.5, .07), min(fy, 1.0 - fy));
+                float2 bed = SE_Hash22(float2(floor(sy), 3.7));
+                half layerTone = (half)bed.x;
+                half keepParting = (half)step(.45, bed.y) * (half)smoothstep(.25, .6, SE_Noise(wp.xz * 2.3 + wp.y * 1.3 + floor(sy) * 7.1));
+                half parting = lerp(1.0h, (half)smoothstep(0.0, max(syFw * 1.5, .07), min(fy, 1.0 - fy)), keepParting);
                 half strataK = (half)saturate(1.0 - syFw * 1.4) * saturate((1.0h - abs(n.y)) * 2.2h - .35h);
-                rock *= lerp(1.0h, (.86h + layerTone * .26h) * lerp(.72h, 1.0h, parting), strataK * .85h);
+                rock *= lerp(1.0h, (.84h + layerTone * .30h) * lerp(.70h, 1.0h, parting), strataK * .85h);
                 half rockLuma = dot(rock, half3(.3h, .5h, .2h));
                 // Height-aware transition: bright ledges show first, grass holds in the cracks.
                 // shoreline: rock takes slopes over about 35 degrees (1 - cos 35 = .18), feathered by noise, and meets the turf
