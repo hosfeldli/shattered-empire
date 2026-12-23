@@ -252,6 +252,44 @@ export function mapStyleOf(gen, seed = 0) {
   return { season, treeHeight: gen?.treeHeight ?? 1, biome };
 }
 
+/**
+ * Map look (mapbiome, 2026-12-23; docs/feedback/2026-12-18/progress/mapbiome.md): the host's override of any map's biome
+ * and season (catalog, authored, Blight, sketch and generated maps). It changes the LOOK only: the client's defs.MAP_STYLE
+ * (ground palette, tree species and colours, snow, grading, the day-night presets). Terrain, heights, water, sites,
+ * lanes, terrain classes, movement and the economy stay exactly as the map makes them (a generated map's own Biome
+ * still shapes its generation; this does not). Absent values ('default') keep the map's own look.
+ */
+export const LOOK_CHOICES = Object.freeze({ biome: Object.freeze(['temperate', 'boreal', 'wetland', 'highland', 'autumn']), season: Object.freeze(['summer', 'autumn', 'winter', 'spring']) });
+
+/** Validate a look override ({ biome?, season? }; 'default' or absent keeps the map's); null when nothing is overridden. */
+export function parseLook(raw) {
+  if (raw == null) return null;
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Map look: expected { biome, season }');
+  const out = {};
+  for (const key of ['biome', 'season']) {
+    const v = raw[key];
+    if (v == null || v === 'default' || v === 'auto') continue;
+    if (!LOOK_CHOICES[key].includes(v)) throw new Error(`Map look: unknown ${key} "${String(v).slice(0, 20)}"`);
+    out[key] = v;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/**
+ * The map's look with the override applied. A biome override re-derives the season as the biome would (boreal: winter,
+ * others: summer) unless the map chose a season of its own; an explicit season override always wins.
+ */
+export function applyLook(style, look, gen = null) {
+  if (!look) return style;
+  const out = { ...style };
+  if (look.biome) {
+    out.biome = look.biome;
+    out.season = gen?.season && gen.season !== 'summer' ? gen.season : look.biome === 'boreal' ? 'winter' : 'summer';
+  }
+  if (look.season) out.season = look.season;
+  return out;
+}
+
 /** Maps round 1: the biome's moisture / temperature bias ({ moist, temp }, added to world.moist / world.temp). */
 export const climateOf = (gen, seed = 0) => BIOME_CLIMATE[biomeOf(gen, seed)] || BIOME_CLIMATE.temperate;
 

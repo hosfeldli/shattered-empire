@@ -22,6 +22,8 @@ namespace SE.Runtime.UI
         public string Format;
         /// <summary>A random map's generation options (server `mapGen`: layout, biome, water, relief; docs/maps/PROGRESS.md contract 2). Null: standard.</summary>
         public Newtonsoft.Json.Linq.JObject MapGen;
+        /// <summary>mapbiome (2026-12-23): the map's look override (server `look`: biome, season; sketchMaps.js parseLook), any map. Null: the map's own.</summary>
+        public Newtonsoft.Json.Linq.JObject Look;
         /// <summary>One entry per AI seat in seat order (seat 1 on): its difficulty and personality ("random" allowed).</summary>
         public List<AiSeatOption> Ais = new List<AiSeatOption>();
         /// <summary>

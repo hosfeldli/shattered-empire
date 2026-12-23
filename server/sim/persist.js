@@ -62,7 +62,7 @@ export function serializeGame(g) {
       coalition: g.coalition || null, coalitionEnded: g.coalitionEnded ?? null,
       materialCaches: mapOut(g.materialCaches), energyCacheAt: g.energyCacheAt ?? null,
       // Ticket 4: the match rules and a custom map's generation options (matchRules.js, sketchMaps.js)
-      ...(g.rules && { rules: g.rules }), ...(g.mapGen && { mapGen: g.mapGen }), roadProjects: g.roadProjects, armyLimit: g.armyLimit,
+      ...(g.rules && { rules: g.rules }), ...(g.mapGen && { mapGen: g.mapGen }), ...(g.look && { look: g.look }), roadProjects: g.roadProjects, armyLimit: g.armyLimit,
       territoryDirty: !!g.territoryDirty, groupJobs: g.groupJobs || [], nextGroupJob: g.nextGroupJob || 0,
       // Round 6 (adaptive tick rate, stepRate.js): the 2-tick steps taken so far (absent while every step was one tick)
       stepLog: g.stepLog?.length ? g.stepLog : undefined,

@@ -571,6 +571,7 @@ namespace SE.Runtime.UI
             Btn("Roll", () => seedField.value = UnityEngine.Random.Range(1, 999999).ToString(), seedRow).tooltip = "A random seed you can note down and share";
             UiKit.IconButton("close", () => seedField.value = "", "Clear the seed", seedRow, 36);
             GenerationOptions(skirmishRandomBox, () => skirmish.MapGen, g => skirmish.MapGen = g);   // MainMenu.Generation.cs
+            LookOptions(right, () => skirmish.Look, g => skirmish.Look = g);   // mapbiome: any map's biome and season (MainMenu.Look.cs)
 
             if (!watching)
             {
@@ -1151,6 +1152,7 @@ namespace SE.Runtime.UI
         // ------------------------------------------------------------------ lobby (B16)
         MatchRoom lobby;
         Action lobbyGenRefresh;   // MainMenu.Generation.cs: re-reads the room's mapGen
+        Action lobbyLookRefresh;   // MainMenu.Look.cs: re-reads the room's look
         Action lobbyBlightRefresh;   // MainMenu.Blight.cs: re-reads the room's Blight rules and victory
         string lobbyCode = "", lobbyMapName = "";
         Label lobbyTitle, lobbyCodeLabel, lobbyMap, lobbySocial, lobbyWaiting, lobbySides, lobbyRules, lobbySpectatorNames;
@@ -1212,6 +1214,7 @@ namespace SE.Runtime.UI
             Line("World size", "se-menu-label", lobbyRandomBox);
             lobbySizeSeg = UiKit.Segmented(Options(LobbySizeOptions), "auto", v => game.SendLobby(LobbyMessages.Option("size", v)), lobbyRandomBox, 79);
             lobbyGenRefresh = GenerationOptions(lobbyRandomBox, () => lobby?.MapGen, g => game.SendLobby(LobbyMessages.Option("mapGen", g ?? (JToken)JValue.CreateNull())));
+            lobbyLookRefresh = LookOptions(lobbyRulesHost, () => lobby?.Look, g => game.SendLobby(LobbyMessages.Option("look", g ?? (JToken)JValue.CreateNull())));
             Section("Rules", lobbyRulesHost);
             Line("Victory", "se-menu-label", lobbyRulesHost);
             lobbyVictorySeg = UiKit.Segmented(Options(VictoryOptions), "domination", v =>
@@ -1406,6 +1409,7 @@ namespace SE.Runtime.UI
                 lobbyStyleSeg.Value = string.IsNullOrEmpty(r.Style) ? "pangaea" : r.Style;
                 lobbySizeSeg.Value = string.IsNullOrEmpty(r.SizeKey) ? "auto" : r.SizeKey;
                 lobbyGenRefresh?.Invoke();
+                lobbyLookRefresh?.Invoke();
                 lobbyBlightRefresh?.Invoke();
             }
             var roomRules = r == null ? null : MatchRulesOptions.FromJson(r.Rules);
@@ -1414,6 +1418,7 @@ namespace SE.Runtime.UI
             if (blightRules.Length > 0) customRules = customRules.Length > 0 ? blightRules + " · " + customRules : blightRules;
             lobbyRules.text = r == null ? "" : $"Victory: {OptionLabel(VictoryOptions, r.Objective)} · Start: {OptionLabel(StartResOptions, r.StartRes)}" +
                 (random ? $" · World: {OptionLabel(StyleOptions, string.IsNullOrEmpty(r.Style) ? "pangaea" : r.Style)}" + (GenerationSummary(r.MapGen) is string gs && gs.Length > 0 ? " · " + gs : "") : "") +
+                (LookSummary(r.Look) is string ls && ls.Length > 0 ? " · " + ls : "") +
                 (customRules.Length > 0 ? " · " + customRules : "");
             if (isHost) SyncLobbyRulesEditor(r);
             lobbyRules.tooltip = r == null ? null : HelpFor(VictoryHelp, r.Objective) + " " + HelpFor(StartResHelp, r.StartRes);

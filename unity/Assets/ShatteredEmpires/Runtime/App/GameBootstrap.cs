@@ -413,6 +413,15 @@ namespace SE.Runtime.App
                 if (opts.Has("wrap")) msg["wrap"] = true;
                 // shoreline 2026-12-22: -biome temperate|autumn|boreal|... picks a random map's look (the reference views per biome)
                 if (opts.Has("biome")) msg["mapGen"] = new JObject { ["biome"] = opts.Get("biome") };
+                // mapbiome 2026-12-23 (captures): -map-id <catalog id> plays an authored map; -look-biome / -look-season override its look
+                if (opts.Has("map-id")) msg["map"] = opts.Get("map-id");
+                if (opts.Has("look-biome") || opts.Has("look-season"))
+                {
+                    var look = new JObject();
+                    if (opts.Has("look-biome")) look["biome"] = opts.Get("look-biome");
+                    if (opts.Has("look-season")) look["season"] = opts.Get("look-season");
+                    msg["look"] = look;
+                }
                 // the New Campaign screen's choices (server options: style, mapSize, ais, difficulty, seed); Watch AI
                 // Match sends the same setup with every seat an AI (no seat of yours: AI entry i is seat i)
                 if (pendingCampaign != null && (mode == "ai" || mode == "observe"))
@@ -425,6 +434,7 @@ namespace SE.Runtime.App
                     if (!string.IsNullOrEmpty(c.Map) && c.Map != "random") msg["map"] = c.Map;
                     if (c.Map == "custom" && c.Sketch != null) msg["sketch"] = c.Sketch;   // the map builder's sketch
                     if ((string.IsNullOrEmpty(c.Map) || c.Map == "random") && c.MapGen != null && c.MapGen.Count > 0) msg["mapGen"] = c.MapGen;   // random-map generation options (MainMenu.Generation.cs)
+                    if (c.Look != null && c.Look.Count > 0) msg["look"] = c.Look;   // mapbiome: any map's biome / season look (MainMenu.Look.cs)
                     if (int.TryParse(c.Seed, out int s)) msg["seed"] = s;
                     msg["title"] = c.Tutorial ? "Tutorial" : $"{playerName} · {c.Style}";
                     // New Skirmish: a format (teams or free-for-all) and each AI's difficulty and personality, in seat order

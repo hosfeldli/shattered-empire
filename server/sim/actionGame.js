@@ -40,7 +40,7 @@ import { HORDE_OBJECTIVE, hordeOutcome, hordeStep, hordeWire, setupHorde } from 
 import { hordeHandover } from './hordeAllies.js';   // blightally: a fallen Blight teammate hands over
 import { blightPick } from './hordeRewards.js';     // blightally: breather rewards (pick one of three)
 import { applyUnitRules, normalizeRules, startResources } from './matchRules.js';   // Ticket 4: game creation settings
-import { forestLevelOf, mapStyleOf, sketchGen } from './sketchMaps.js';
+import { applyLook, forestLevelOf, mapStyleOf, parseLook, sketchGen } from './sketchMaps.js';
 import { dayCycleOf } from './dayCycle.js';
 import { makeUnit } from './unitShape.js';   // Scale Phase 3: one hidden class for every unit
 import { SOA_K } from '../snapBinary.js';
@@ -152,7 +152,10 @@ export class ActionGame extends Game {
     Object.defineProperty(this.defs, 'MATCH_RULES', { enumerable: true, configurable: true,
       get: () => ({ ...this.rules, income: this.civs.map((c) => c.income ?? 1) }) });
     // R13: the biome (an authored map may pin one; 'auto' resolves from the seed exactly as procMaps / sketches did)
-    this.defs.MAP_STYLE = mapStyleOf(this.mapGen || (this.world.mapDef?.biome ? { biome: this.world.mapDef.biome } : null), this.world.seed);
+    const ownLook = this.mapGen || (this.world.mapDef?.biome ? { biome: this.world.mapDef.biome } : null);
+    // mapbiome (2026-12-23): the host's biome / season override, the look only (sketchMaps.applyLook); saved (persist.js)
+    this.look = parseLook(options.look);
+    this.defs.MAP_STYLE = applyLook(mapStyleOf(ownLook, this.world.seed), this.look, ownLook);
     // a Blight lane map (mapCatalog hordeOnly: no symmetry, lanes) is only ever played against the Blight
     this.scenario = this.world.mapDef?.hordeOnly ? 'horde' : VALID_SCENARIOS.has(options.objective) ? options.objective : 'domination';
     // R45 (2026-12-18): strategic missiles hurt own and allied forces outside Blight; the client's targeting circle warns
