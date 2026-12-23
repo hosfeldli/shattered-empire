@@ -52,6 +52,7 @@ namespace SE.Runtime.Input
             new ActionDef { Id = "group_8", Label = "Control group 8 (Ctrl: assign; Ctrl+Shift: add the selection; Shift: add the group to the selection)", Default = KeyCode.Alpha8 },
             new ActionDef { Id = "group_9", Label = "Control group 9 (Ctrl: assign; Ctrl+Shift: add the selection; Shift: add the group to the selection)", Default = KeyCode.Alpha9 },
             new ActionDef { Id = "select_local", Label = "Select your units on screen (Ctrl: every unit; Shift adds)", Default = KeyCode.A, Wasd = KeyCode.Q },
+            new ActionDef { Id = "select_type", Label = "Select every unit on screen of the selected units' types (Ctrl: whole map; Shift adds)", Default = KeyCode.Q, Wasd = KeyCode.Y },
             new ActionDef { Id = "select_production", Label = "Select every production building (Ctrl: every building; Shift adds)", Default = KeyCode.E },
             new ActionDef { Id = "attack", Label = "Attack move, then click (twice: units on screen; Ctrl: whole army)", Default = KeyCode.F },
             new ActionDef { Id = "stance", Label = "Cycle stance: aggressive, defensive, hold fire", Default = KeyCode.S, Wasd = KeyCode.V },
@@ -100,9 +101,11 @@ namespace SE.Runtime.Input
         // 2026-12-12 (v6): camera bookmarks (F5–F8), idle units (F1), event log (L) and hide interface (F10). New
         // actions whose default lands on a key the player already gave to another action start unbound instead.
         // 2026-12-12 (v7): the performance readout (F3) became a rebindable action (it was hard-wired, and F10 also hid it).
-        const int BindingVersion = 7;
+        // 2026-12-23 (v8): select the selected units' types on screen (Arrow Q / WASD Y).
+        const int BindingVersion = 8;
         static readonly string[] V6Actions = { "camera_1", "camera_2", "camera_3", "camera_4", "idle_units", "event_log", "toggle_hud" };
         static readonly string[] V7Actions = { "diagnostics" };
+        static readonly string[] V8Actions = { "select_type" };
         static bool migrated;
         static void Migrate()
         {
@@ -123,6 +126,7 @@ namespace SE.Runtime.Input
             if (saved < 5) MigrateSelectionKeys(SE.Runtime.App.GameSettings.WasdCameraKeys);
             if (saved < 6) PinNewActions(V6Actions, SE.Runtime.App.GameSettings.WasdCameraKeys);
             PinNewActions(V7Actions, SE.Runtime.App.GameSettings.WasdCameraKeys);
+            PinNewActions(V8Actions, SE.Runtime.App.GameSettings.WasdCameraKeys);
             PlayerPrefs.SetInt("se.keys.version", BindingVersion);
             PlayerPrefs.Save();
         }

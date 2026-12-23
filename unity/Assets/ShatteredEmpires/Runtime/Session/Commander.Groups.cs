@@ -40,6 +40,49 @@ namespace SE.Runtime.Session
             if (lineDrag || rightPress || dragging) return;
             if (InputFacade.Action("select_local")) SelectFriendlyUnits(!InputFacade.Ctrl, InputFacade.Shift);
             if (InputFacade.Action("select_production")) SelectOwnBuildings(!InputFacade.Ctrl, InputFacade.Shift);
+            if (InputFacade.Action("select_type")) SelectSelectedTypes(!InputFacade.Ctrl, InputFacade.Shift);
+        }
+
+        readonly HashSet<int> typeScratch = new HashSet<int>();
+        readonly HashSet<string> buildingTypeScratch = new HashSet<string>();
+
+        /// <summary>
+        /// select_type (Arrow Q / WASD Y): every unit of ours whose type matches one of the selected units, inside the
+        /// camera view (or map-wide). With only buildings selected, the same for their building types. Shift keeps the
+        /// current selection; otherwise the selection is replaced. Returns how many units and buildings are selected.
+        /// </summary>
+        public int SelectSelectedTypes(bool onScreenOnly, bool add = false)
+        {
+            var st = session.Units;
+            typeScratch.Clear(); buildingTypeScratch.Clear();
+            foreach (int id in units.Selected)
+                if (st.SlotOf.TryGetValue(id, out int slot) && st.Records[slot].InUse) typeScratch.Add(st.Records[slot].TypeIndex);
+            if (typeScratch.Count == 0)
+                foreach (int id in SelectedBuildings)
+                    if (session.Structures.Buildings.TryGetValue(id, out var b) && b.Type != "town") buildingTypeScratch.Add(b.Type);
+            if (typeScratch.Count == 0 && buildingTypeScratch.Count == 0) { Say("Select a unit first", false, Time.unscaledTime); return 0; }
+            if (!add)
+            {
+                units.Selected.Clear(); SelectedBuildings.Clear(); SelectedCity = -1;
+                SelectedObjective = SelectedPickup = SelectedRingSlot = 0; ClearRingPreview();
+            }
+            if (typeScratch.Count > 0)
+                for (int s = 0; s < st.SlotCount; s++)
+                {
+                    ref var u = ref st.Records[s];
+                    if (!u.InUse || !Selectable(u) || !typeScratch.Contains(u.TypeIndex)) continue;
+                    if (onScreenOnly && !(ScreenOf(s, out var sp) && sp.x >= 0 && sp.y >= 0 && sp.x <= Screen.width && sp.y <= Screen.height)) continue;
+                    units.Selected.Add(u.Id);
+                }
+            else
+                foreach (var b in session.Structures.Buildings.Values)
+                {
+                    if (b.Memory || !buildingTypeScratch.Contains(b.Type) || !(b.Owner == session.CivId || session.Spectator)) continue;
+                    if (onScreenOnly && !(TileScreen(b.Tile, out var sp) && sp.x >= 0 && sp.y >= 0 && sp.x <= Screen.width && sp.y <= Screen.height)) continue;
+                    SelectedBuildings.Add(b.Id);
+                }
+            SelectionChanged?.Invoke();
+            return units.Selected.Count + SelectedBuildings.Count;
         }
 
         /// <summary>
