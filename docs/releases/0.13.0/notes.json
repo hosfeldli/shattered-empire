@@ -95,7 +95,11 @@
      "items": [
       "The ruined \"mini skyscrapers\" at metro sites are gone. Wide three- and four-storey concrete blocks with a collapsed corner, hanging floor slabs and rubble spill now stand in their place.",
       "Ruins are cleaner to read from the RTS camera. Fussy shutters, window frames and floorboards are gone, rubble is faceted stone rather than cubes, and soot and scorch mark where the fire was.",
-      "A facility destroyed on your base now leaves a scorched ruin on its plot instead of vanishing. Heavy-damage rubble heaps on buildings use the same broken-stone rubble."
+      "A facility destroyed on your base now leaves a scorched ruin on its plot instead of vanishing. Heavy-damage rubble heaps on buildings use the same broken-stone rubble.",
+      "Each city ruin has its own perk while you hold it with a headquarters: towns +40 materials a minute, faster vehicles at industrial cities, faster infantry from the metropolis, free squads at military bases, +20 army limit at ports, faster upgrades from labs.",
+      "A ruin's card shows its type and perk before you capture it, the capture notice names the perk, and a notice confirms it when the headquarters is up. The AI now weighs these perks when it chooses where to expand.",
+      "Rifle squads have a new MANPADS upgrade in place of Marksman: shoulder-launched missiles that wear down and shoot down helicopters and drones, but barely scratch jets. The AI buys it once it has seen your helicopters.",
+      "Fighter jets are helicopter hunters again: their missiles hit helicopters 60% harder, so two bring one down, and they go after helicopters sooner."
      ]
     }
    ]
