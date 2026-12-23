@@ -75,6 +75,8 @@
     {
      "type": "bullets",
      "items": [
+      "The Mire is now drawn where it really is: rounds land on the front of the mass instead of under it, the slick keeps up with its creatures, and no trail of bodies lags behind a moving mass.",
+      "Mire creatures near your units now go for them: they press in, rear and lunge to bite, flinch when hit, and the dead stay where they were shot.",
       "The Mire now reacts to being hurt. Shells and bombs blow a clean hole in the mass and throw creatures outward, and the slick closes back over the crater over a few seconds.",
       "Machine guns and autocannons carve a visible lane through a dense Mire front, with the dead stacking up along its edges. The lane fills back in once the gun stops.",
       "Every hit on the Mire flashes and throws a wet puff of tar, coloured by the weapon: yellow sparks for machine guns, orange flares for cannon and shells, pale sparks for rifles, so you can see which guns are landing.",
