@@ -118,7 +118,11 @@ something else"; the user chose a Repair Drone Team.
   - the old train-order alias.
 - Updated: the base-menu test (the facility trains the team), and the nav tests and tools that used `supply_truck` as a
   wheeled type (they now use `technical`).
-- Results: see the end of this item (the full `npm test` runs once, at the end of development).
+- Results (one full `npm test` after both items, 2026-12-23): 830 of 832 passed, 1 skipped, 1 failed. The failure was
+  `action-w3-squads-world`, which pins the SQUAD_MEN table and did not list the new `repair_drone_team: 3`. The expected
+  table is updated and that file passes (10/10).
+- Sims: a 4-AI 30-minute match (seed 7, no errors): teams appear by minute 25, at most 8 teams (2 per AI), up to 2
+  drones aloft, welding seen. Unity: batch compile and Windows player build, 0 CS errors.
 
 ## Release notes
 

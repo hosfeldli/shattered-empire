@@ -25,7 +25,7 @@ const run = (g, n) => { for (let i = 0; i < n; i++) { g.tick(); g.outbox.length 
 // ------------------------------------------------------------------ squads
 test('squads field more men; maxHp = men x HP per man; the snapshot carries the living men (extra[8])', () => {
   // 2026-11-18: exo_infantry is a vehicle (IFV) now; rifle HP per man 14 -> 9 (numbers below scaled to keep each case's men)
-  assert.deepEqual(SQUAD_MEN, { rifle_squad: 12, militia: 10, special_forces: 8, anti_armor: 5, mortar_team: 4, engineer: 1 });
+  assert.deepEqual(SQUAD_MEN, { rifle_squad: 12, militia: 10, special_forces: 8, anti_armor: 5, mortar_team: 4, engineer: 1, repair_drone_team: 3 });   // 2026-12-23: the Repair Drone Team (three men)
   assert.equal(ACTION_UNITS.rifle_squad.hp, 12 * 9);
   assert.equal(ACTION_UNITS.mortar_team.hp, 120);
   const g = create(), s = g.sites[0];
