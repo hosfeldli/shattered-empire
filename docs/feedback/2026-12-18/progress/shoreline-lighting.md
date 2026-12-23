@@ -108,6 +108,7 @@ Plan: "Shattered Empires: fun and visuals plan", graphics queue step 2.
 All at 1920×1080, `-quality high`, seed 3, `--scenario=ref` plus `--only=wildfire`. Folders are under `D:\Projects\se_scratch\fb\`.
 - **Before:** `lighting_shots/before`, from a player built at 24490b6 (`player_lighting_before`).
 - **After:** `lighting_shots/after` (ref for temperate, autumn and boreal, with the new dawn, dusk and night views per biome) and `lighting_shots/after_fire2` (the wildfire set from the build with the glow-clipping fix). The arid biome was left out because the cleanup lane is removing it.
+- **Post-merge check:** `lighting_shots/merge`, after merging `feature/unity-client` (Blight atmosphere d64c429, desert retired): wildfire plus the temperate ref. The land-crop grain metric is 0.11; contact sheet `shoreline_logs/crops/merge_check.png`. In `Atmosphere.cs` the time-of-day presets and the Blight night-wave and gloom terms now combine (sun, ambient, fog, grading and shafts).
 - **Grain bisect:** `lighting_shots/grain/{fixed, off_ssao, off_aofix, off_detailsoft, off_aofix_detailsoft, fire_off_fireglow, fire_off_fxlights}`.
 - **Side-by-sides and diff maps:** `shoreline_logs/crops`, including:
   - `cmp_last_temperate_coast_units.png`: shadow contrast and contact-grounded squads and tank;
@@ -142,7 +143,8 @@ Cost by design:
 
 Run after development was finished:
 - **Unity EditMode** (batch, under the editor lock): 13 cases, 12 passed, 0 failed, 1 skipped (ignored).
-- **`npm test`** (the server is untouched): see below.
+- **`npm test`** after the merge (the server is untouched): 779 tests, 778 passed, 0 failed, 1 skipped. An earlier run during several concurrent Unity builds timed out in some files; those files pass on their own and in this run.
+- **Unity EditMode after the merge:** not run. It waited about 90 minutes for BUILD_LOCK behind other lanes and was cancelled. The merged tree compiles: the post-merge player build succeeded, and its captures are in `lighting_shots/merge`.
 
 ## Release notes
 
