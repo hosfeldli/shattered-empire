@@ -365,11 +365,22 @@ namespace SE.Runtime.App
                 var cf = P(fbStage?["field"]);
                 var cd = fbStage?["dir"] is JObject cdo ? new Vector2((float)cdo["x"], (float)cdo["z"]) : new Vector2(1f, 0f);
                 float side = YawAlong(-cd.y, cd.x);
+                // the frame follows the fight: the middle of the staged units still standing (the field point if none are)
+                var staged = new System.Collections.Generic.List<int>();
+                foreach (var key in new[] { "mine", "theirs" }) if (fbStage?[key] is JArray ids) foreach (var id in ids) staged.Add((int)id);
+                Vector3 Fight()
+                {
+                    Vector3 sum = Vector3.zero; int n = 0;
+                    foreach (int id in staged) { var p = UnitAt(id); if (p.HasValue) { sum += p.Value; n++; } }
+                    if (n > 0) Debug.Log("FB-SHOTS counters: " + n + " staged units around " + (sum / n) + ", field " + cf);
+                    return n > 0 ? sum / n : cf;
+                }
+                cf = Fight();
                 Cam(cf, 6.5f, side, 40f);
                 yield return Settle(2.5f);
                 for (int k = 0; k < 8; k++)
                 {
-                    Cam(cf, k % 2 == 0 ? 6.5f : 4.8f, side + (k % 3 - 1) * 14f, 40f);
+                    Cam(Fight(), k % 2 == 0 ? 6.5f : 4.8f, side + (k % 3 - 1) * 14f, 40f);
                     yield return Wait(.9f);
                     yield return WindowShot("counters_" + k.ToString("00"));
                 }

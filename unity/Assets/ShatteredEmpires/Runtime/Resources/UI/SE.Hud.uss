@@ -146,7 +146,7 @@
 .se-report-chip-text { font-size: 12px; color: var(--se-text-dim); padding: 0; margin: 0; white-space: nowrap; }
 .se-report-chart { height: 184px; margin: 6px 0 3px 0; background-color: rgba(255, 255, 255, 0.03); border-radius: var(--se-radius-small); overflow: hidden; }
 .se-report-badge {
-    position: absolute; top: 2px; width: 18px; height: 16px; margin-left: -9px; padding: 0;
+    position: absolute; top: -2px; width: 18px; height: 20px; margin-left: -9px; padding: 0;   /* the glyph sits low: its box centred 2 px above the ring (y 10) */
     -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 11px; color: var(--se-accent); -unity-text-align: middle-center;
 }
 .se-report-wave { position: absolute; top: 1px; margin-left: 3px; padding: 0; font-size: 9px; color: rgba(168, 204, 116, 0.85); -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); }
@@ -174,11 +174,11 @@
 .se-cx-layer { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
 .se-cx {
     position: absolute; left: 0; top: 0; width: 120px; padding: 0; margin: 0; -unity-text-align: middle-center;
-    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 12px; letter-spacing: 1.2px;
-    -unity-text-outline-width: 0.6px; -unity-text-outline-color: rgba(0, 0, 0, 0.85); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 15px; letter-spacing: 1.2px;
+    -unity-text-outline-width: 1px; -unity-text-outline-color: rgba(0, 0, 0, 0.9); text-shadow: 0 1px 4px rgba(0, 0, 0, 1);
 }
-.se-cx--eff { color: rgb(255, 202, 98); }
-.se-cx--res { color: rgb(170, 188, 202); font-size: 11px; }
+.se-cx--eff { color: rgb(255, 206, 102); }
+.se-cx--res { color: rgb(184, 204, 220); font-size: 13px; }
 /* the AI answers your army: a small intel card under the top bar, on the right */
 .se-adapt {
     position: absolute; right: 16px; top: 56px; width: 360px; padding: 8px 12px 9px 12px;

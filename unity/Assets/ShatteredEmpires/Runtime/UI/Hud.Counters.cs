@@ -37,6 +37,7 @@ namespace SE.Runtime.UI
         readonly Dictionary<int, float> counterSeen = new Dictionary<int, float>(64);
         readonly List<int> counterScratch = new List<int>(64);
         VisualElement counterLayer;
+        bool counterLogged, counterShownLogged;   // one log line each per session (the first marker received, the first shown)
         static readonly string[] EffectiveText = { "EFFECTIVE", "EFFECTIVE", "EFFECTIVE ×2", "EFFECTIVE ×3", "EFFECTIVE ×4", "EFFECTIVE ×5", "EFFECTIVE ×6", "EFFECTIVE ×7", "EFFECTIVE ×8", "EFFECTIVE ×9+" };
         static readonly string[] ResistedText = { "RESISTED", "RESISTED", "RESISTED ×2", "RESISTED ×3", "RESISTED ×4", "RESISTED ×5", "RESISTED ×6", "RESISTED ×7", "RESISTED ×8", "RESISTED ×9+" };
 
@@ -52,6 +53,7 @@ namespace SE.Runtime.UI
                 foreach (int id in counterScratch) counterSeen.Remove(id);
             }
             counterSeen[targetId] = time;
+            if (!counterLogged) { counterLogged = true; Debug.Log("HUD counters: first marker " + (effective ? "effective" : "resisted") + " on unit " + targetId + " at " + time.ToString("0.0")); }
             // a free slot, else the oldest
             int slot = -1; float oldest = float.MaxValue;
             for (int i = 0; i < CounterPool; i++)
@@ -137,6 +139,7 @@ namespace SE.Runtime.UI
                     continue;
                 }
                 m.Panel = panel;
+                if (!counterShownLogged) { counterShownLogged = true; Debug.Log("HUD counters: first marker shown at panel " + panel + " (zoom " + zoom.ToString("0.0") + ")"); }
                 SetMarkShown(ref m, true);
                 SetCounterText(ref m);
                 // rise 22 px over its life; in over .12 s, out over the last .45 s

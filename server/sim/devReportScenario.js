@@ -12,6 +12,7 @@
 import { isWater, T } from './constants.js';
 import { centerOf, distance, tileAt, wrapX } from './actionNavigation.js';
 import { addDevTask } from './devFeedbackScenario.js';
+import { ACTION_UNITS } from './actionDefinitions.js';
 import { reportState } from './matchReport.js';
 
 const END_AT = 46;   // sim s after staging: the match ends (the card opens 3.5 s later)
@@ -24,25 +25,35 @@ export function stageReport(game) {
   const home = game.sites.find((s) => s.owner === me.id && s.hq) || game.sites.find((s) => s.slots);
   if (!home) return { error: 'No base to stage on.' };
   const w = game.world;
-  const open = (p) => { const t = tileAt(p.x, p.z); return t >= 0 && !isWater(w.terr[t]) && !w.river[t] && !w.lake?.[t] && w.terr[t] !== T.FOREST && w.terr[t] !== T.MARSH && w.terr[t] < T.MOUNTAIN; };
-  // the field: the most open stretch 8-16 out from the base (the battle's footprint, 10 along by 8 across, sampled)
-  let field = null, dir = { x: 1, z: 0 }, best = -1;
-  for (let k = 0; k < 24; k++) for (let dist = 8; dist <= 16; dist += 2) {
+  const open = (p) => { const t = tileAt(p.x, p.z); return t >= 0 && !isWater(w.terr[t]) && !w.river[t] && !w.lake?.[t] && w.terr[t] !== T.FOREST && w.terr[t] !== T.MARSH && w.terr[t] < T.HILLS && !game.sites.some((s) => distance(s, p) < 3.6) && game.nav.canStand(p.x, p.z, ACTION_UNITS.tank); };
+  // the field: the most open stretch 6-16 out from the base, clear of every city (the battle's footprint, 6 along by 9 across, sampled)
+  let field = null, dir = { x: 1, z: 0 }, best = -Infinity;
+  for (let k = 0; k < 24; k++) for (let dist = 6; dist <= 16; dist += 2) {
     const a = k * Math.PI / 12, d = { x: Math.cos(a), z: Math.sin(a) };
     const p = { x: wrapX(home.x + d.x * dist), z: home.z + d.z * dist };
-    let n = 0;
-    for (let al = -5; al <= 4; al += 1.5) for (let sd = -4; sd <= 4; sd += 2) if (open({ x: wrapX(p.x + d.x * al - d.z * sd), z: p.z + d.z * al + d.x * sd })) n++;
-    if (n - dist * .05 > best) { best = n - dist * .05; field = p; dir = d; }
+    if (game.sites.some((s) => distance(s, p) < 5.5)) continue;   // never in a town (its plaza is flat and open, but no field)
+    let n = 0, lo = Infinity, hi = -Infinity;
+    for (let al = -3; al <= 3; al += 1.5) for (let sd = -4.5; sd <= 4.5; sd += 1.5) {
+      const q = { x: wrapX(p.x + d.x * al - d.z * sd), z: p.z + d.z * al + d.x * sd };
+      if (!open(q)) continue;
+      n++;
+      const e = w.elev[tileAt(q.x, q.z)]; lo = Math.min(lo, e); hi = Math.max(hi, e);
+    }
+    // open ground first (35 samples), then flat: a slope or a bluff across the fight hides half of it side-on
+    const s = n - (n ? (hi - lo) * 15 : 0) - dist * .05;
+    if (s > best) { best = s; field = p; dir = d; }
   }
+  if (!field) field = { x: wrapX(home.x + 8), z: home.z };   // towns everywhere: beside the base
   const at = (along, side) => ({ x: wrapX(field.x + dir.x * along - dir.z * side), z: field.z + dir.z * along + dir.x * side });
   const put = (civ, type, p, out) => { const u = game.spawn(civ, type, p, .05) || game.spawn(civ, type, p, .5) || game.spawn(civ, type, p, 1); if (u) out.push(u); return u; };
   const mine = [], theirs = [];
-  [-1.4, 0, 1.4].forEach((s) => put(me, 'tank', at(-2.4, s - 2.2), mine));
-  [-1.6, -.5, .5, 1.6].forEach((s) => put(foe, 'anti_armor', at(2.2, s - 2.2), theirs));
-  [-1, 0, 1].forEach((s) => put(me, 'rifle_squad', at(-2.2, s + 2.4), mine));
-  [-.8, .8].forEach((s) => put(foe, 'tank', at(2.6, s + 2.4), theirs));
-  [-.6, .6].forEach((s) => put(me, 'mortar_team', at(-4.2, s), mine));
-  [-1.5, -.5, .5, 1.5].forEach((s) => put(foe, 'rifle_squad', at(3.4, s), theirs));
+  // each pair stands inside both sides' reach (tank 3.5, anti-armor 3.35, rifles 2.8, mortar 5.1), the lanes 4.6 apart
+  [-1.4, 0, 1.4].forEach((s) => put(me, 'tank', at(-1.2, s - 2.3), mine));
+  [-1.6, -.5, .5, 1.6].forEach((s) => put(foe, 'anti_armor', at(1.2, s - 2.3), theirs));
+  [-1, 0, 1].forEach((s) => put(me, 'rifle_squad', at(-1.1, s + 2.3), mine));
+  [-.8, .8].forEach((s) => put(foe, 'tank', at(1.3, s + 2.3), theirs));
+  [-.6, .6].forEach((s) => put(me, 'mortar_team', at(-2.4, s), mine));
+  [-1.5, -.5, .5, 1.5].forEach((s) => put(foe, 'rifle_squad', at(1.8, s), theirs));
   // the tanks are tough enough to stay in the frame for the shots
   for (const u of [...mine, ...theirs]) { u.mode = 'guard'; if (u.type === 'tank') u.hp = u.maxHp; }
 
@@ -61,7 +72,7 @@ export function stageReport(game) {
   return {
     reply: { t: 'ack', scenario: {
       name: 'fbreport', arena: tileAt(field.x, field.z), A: mine.map((u) => u.id), B: theirs.map((u) => u.id),
-      fb: { home: { id: home.id, x: home.x, z: home.z }, field, dir, endAt: END_AT, mine: mine.map((u) => u.id), theirs: theirs.map((u) => u.id) },
+      fb: { home: { id: home.id, x: home.x, z: home.z }, field, dir,  endAt: END_AT, mine: mine.map((u) => u.id), theirs: theirs.map((u) => u.id) },
     } },
   };
 }
