@@ -19,6 +19,7 @@ import { restoreHorde, serializeHorde } from './horde.js';
 import { restoreMapEvents, serializeMapEvents } from './mapEvents.js';   // Round 4 map events
 import { restoreBuilding, restoreUnit } from './unitShape.js';
 import { migrateSupplyTrucks } from './repairDrones.js';
+import { placeRocks } from './staticObstacles.js';   // fb/citywalls
 import { lineMods, setMods, stampEngineer, stampUnit, ugOf } from './actionUnitUpgrades.js';   // R49 save migration
 
 const WORLD_ARRAYS = ['elev', 'stab', 'moist', 'temp', 'rate', 'stress', 'plate', 'terr', 'res', 'river', 'lake', 'flowDir', 'flow', 'road', 'soil', 'lava', 'ash', 'drought', 'owner', 'ver'];
@@ -72,6 +73,7 @@ export function serializeGame(g) {
       // Pass 3: units compare a path's u.navVer with the navigation's terrain version (stuck ladder: replan a path planned
       // before a terrain change); the counter restarted on restore, so every moving unit replanned at its first stall check
       navTerrainVersion: g.nav?.terrainVersion ?? 0, nextConvoy: g.nextConvoy || 0,
+      rocks: g.rocks || [],   // fb/citywalls: the large rocks (staticObstacles.js)
       // Scale Phase 3: the recent terrain changes (nav.pathTouched decides stuck-ladder replans from them)
       navChanges: g.nav?.changeLog || [],
       // BLIGHT survival mode (horde.js): waves, pending spawns, risings, hives, statistics and the shared flow fields
@@ -176,6 +178,9 @@ export function restoreGame(data) {
     // §30 dense forest: saved since 2026-11-18; an older save derives it from its (possibly cleared) terrain
     if (data.world.arrays.dense) { w.dense = fromB64(data.world.arrays.dense, Uint8Array); g.nav.invalidate(); } else markDenseForest(g);
     g.rebuildBuildingIndex();
+    // fb/citywalls: the large rocks as placed at the match's start (an older save places them on its terrain now); the
+    // wall index and the static obstacles are rebuilt from the restored buildings and sites
+    g.rocks = data.action.rocks || placeRocks(g); g.staticObs = null; g.wallIx = null; g.wallsVer = (g.wallsVer || 0) + 1; g.nav.invalidate();
     migrateProduction(g);   // W1: pre-scheduler saves carry one FIFO `queue` per building
     // 2026-11-19: a removed troop upgrade in progress is abandoned and its cost (paid up front) refunded
     for (const b of g.buildings.values())

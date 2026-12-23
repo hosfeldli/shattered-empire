@@ -2,7 +2,8 @@ import { BUILDINGS, UNITS } from './constants.js';
 import { BUILDING_WEAPON, UNIT_WEAPON } from './weapons.js';
 import { HILL_PACE, MAX_GRADIENT, MAX_SLOPE_DEG } from './actionNavigation.js';
 import { BUILDING_LEVEL, CENTRE_TURRET, ENGINEER_UPGRADES, ENGINEERS_BY_TIER, KIT, OUTPOST, PERIMETER_COST, PERIMETER_LEVEL_GAIN, PERIMETER_PATHS, PERIMETER_POST, PERIMETER_TIME, UNIT_UPGRADE_LINES, UPGRADE_TIME,
-  unitUpgradeCost } from './baseMenuDefs.js';
+  unitUpgradeCost, WALLS } from './baseMenuDefs.js';
+export { WALLS } from './baseMenuDefs.js';   // fb/citywalls
 export { BUILDING_LEVEL, CENTRE_TURRET, ENGINEER_UPGRADES, ENGINEERS_BY_TIER, KIT, OUTPOST, PERIMETER_COST, PERIMETER_LEVEL_GAIN, PERIMETER_PATHS, PERIMETER_POST, PERIMETER_TIME, UNIT_UPGRADE_LINES } from './baseMenuDefs.js';   // the climb limits, for the client's hover card (RULESET.mobility)
 
 const cost = (materials, energy = 0) => energy ? { materials, energy } : { materials };
@@ -48,6 +49,11 @@ export const ACTION_BUILDINGS = {
   artillery_post: building('fort', 'Artillery Emplacement', 2, 340, 220, 52, { field: true, radius: .38, attack: 29, range: 7.5, weapon: 'howitzer', claims: 1 }),
   fort: building('fort', 'Outpost', 2, 300, 90, 45, { field: true, radius: .45, vision: 8, attack: 26, range: 3.6, claims: 2,
     desc: 'A tiny base: claims the hexes within two of it, trains militia (scout buggies from tier 2), one build plot per tier, and an engineer at tier 3.' }),
+  // fb/citywalls (2026-12-23): the city wall ring's pieces (cityWalls.js). Built only with the City perimeter (never
+  // from the build wheel: `wall`); a gate is no obstacle in the shared navigation (`passable`) and is closed to hostile
+  // units by the movement rule instead (cityWalls.gateRefusal). hp is set by the wall level (WALLS.levels).
+  city_wall: building('bunker', 'City Wall', 1, 0, 0, 25, { field: true, wall: true, radius: .3, hp: 700, desc: 'A piece of the city wall. Blocks hostile ground units and direct fire; artillery and aircraft strike over it. Destroy it to open a breach.' }),
+  city_gate: building('bunker', 'City Gate', 1, 0, 0, 25, { field: true, wall: true, passable: true, radius: .3, hp: 700, desc: 'A gate in the city wall: open to its own side, closed to hostile ground units. Destroy it to force the way in.' }),
   // (2026-11-20, BASE_MENU_REWORK.md: "remove the build a new base option": the New Base `base_site` left the build wheel;
   // an older save's is refunded, REMOVED_BUILDINGS. Outposts are the tiny bases now.)
 };
@@ -56,7 +62,7 @@ export const ACTION_BUILDINGS = {
 // drag tool and wireField pace) has left the game; an older save's wire is dropped and refunded (REMOVED_BUILDINGS).
 for (const [key, def] of Object.entries(ACTION_BUILDINGS)) if (!def.weapon) def.weapon = BUILDING_WEAPON[key];
 // Fortified structures resist small arms and light explosives (actionCombat.structureArmour, 2026-11-17).
-for (const key of ['town', 'barricade', 'city_turret', 'guard_post', 'bunker', 'turret', 'aa_battery', 'artillery_post', 'fort', 'missile_silo'])
+for (const key of ['town', 'barricade', 'city_turret', 'guard_post', 'bunker', 'turret', 'aa_battery', 'artillery_post', 'fort', 'missile_silo', 'city_wall', 'city_gate'])
   ACTION_BUILDINGS[key].armor = 'fortified';
 // Ring of influence (2026-11-17). Defensive structures (`def.defense`: anything armed, plus barricades) may be
 // placed on your own territory or on neutral ground (never in another player's territory); every other build-wheel
@@ -100,9 +106,9 @@ export const GARRISON = { reach: .9, protection: .6, rangeBonus: .6, fireBonus: 
 for (const [key, garrison, firingSlots] of [['town', 4, 2], ['fort', 4, 3], ['bunker', 2, 2], ['guard_post', 1, 1], ['barracks', 3, 0]])
   Object.assign(ACTION_BUILDINGS[key], { garrison, firingSlots });
 export const BASE_FACILITIES = Object.keys(ACTION_BUILDINGS).filter((key) => key !== 'town' && !ACTION_BUILDINGS[key].field);
-export const FIELD_FACILITIES = Object.keys(ACTION_BUILDINGS).filter((key) => ACTION_BUILDINGS[key].field);
+export const FIELD_FACILITIES = Object.keys(ACTION_BUILDINGS).filter((key) => ACTION_BUILDINGS[key].field && !ACTION_BUILDINGS[key].wall);
 export const CITY_DEFENSES = { name: 'City perimeter', cost: cost(240, 60), time: 25, pieces: 6,
-  desc: 'Constructs four sandbag positions and two machine-gun turrets outside the building ring. Uses no development sites. Missing positions can be rebuilt at proportional cost. Click a perimeter position for its upgrades: each turret chooses an anti-air, anti-infantry or anti-vehicle path.' };
+  desc: 'Constructs a barrier wall with gates round the base (it stops hostile troops and direct fire), four sandbag positions and two machine-gun turrets outside it. Uses no development sites. Missing positions can be rebuilt at proportional cost. Click a perimeter position for its upgrades: each turret chooses an anti-air, anti-infantry or anti-vehicle path.' };
 // 2026-11-20 (BASE_MENU_REWORK.md §6): the old perimeter upgrade (command `upgradeDefenses`, site.defenseLevel 2-3, every
 // piece hardened) is replaced by per-turret paths (PERIMETER_PATHS). What its levels cost, refunded to an older save.
 export const REMOVED_PERIMETER_LEVELS = [cost(260, 140), cost(420, 240)];
@@ -530,7 +536,7 @@ export function actionDefinitions(base) {
   return {
     W: base.W, H: base.H, TERRAIN: base.TERRAIN, ROAD_TYPES: base.ROAD_TYPES, DIFFICULTY: base.DIFFICULTY,
     CIV_COLORS: base.CIV_COLORS, STANCES: base.STANCES, FORMATIONS: base.FORMATIONS, WEAPON_KEYS: base.WEAPON_KEYS,
-    AGES: TIERS, TECHS: ACTION_UPGRADES, CITY_DEFENSES, GOODS: ACTION_RESOURCES, GOOD_NAMES: { materials: 'Materials', energy: 'Energy' },
+    AGES: TIERS, TECHS: ACTION_UPGRADES, CITY_DEFENSES, WALLS, GOODS: ACTION_RESOURCES, GOOD_NAMES: { materials: 'Materials', energy: 'Energy' },
     RULESET: { id: 'action-v2', ringVersion: 1, cancelConstruction: true, upgradeLines: false, cancelResearch: true, placementSnap: 2, slots: [3, 5, 7], commandCapacity: [80, 120, 160], fieldConstruction: 'engineers', engineerRequired: false,
       autoEngineers: [...ENGINEERS_BY_TIER], territoryBuild: true,
       // 2026-11-20 base menu rework (BASE_MENU_REWORK.md): per-building unit upgrades, building levels with veterancy,

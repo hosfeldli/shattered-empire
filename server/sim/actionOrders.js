@@ -11,6 +11,7 @@ import { INFANTRY } from './infantryBehaviour.js';   // posture paces (unitMotio
 import { FIRE } from './wildfire.js';   // R5 fire pace (read at run time only)
 import { speedMul } from './actionUnitUpgrades.js';   // R49: terrain lines, sprint (read at run time)
 import { transitPace } from './ruinPerks.js';   // fb/ruinperks: the metropolis's tunnels (infantry on own territory)
+import { gateRefusal, walledAt, wallIndex } from './cityWalls.js';   // fb/citywalls: gates are closed to hostiles
 
 const SIDESTEPS = [.34, -.34, .66, -.66, 1.04, -1.04, 1.48, -1.48];
 const YIELD_NEAR = [];   // unitMotion: scratch for an idle ally's yield-step clearance test
@@ -52,7 +53,7 @@ const turn = (from, to, max) => {
 //  hard / soft: the unit's own standing test at (ox, oz) with wrecks solid / soft, once worked out by canMoveXZ for
 //  this unit this tick (1 stands, 2 not; 0 unknown). The unit does not move, and no building, wreck or nav mode
 //  changes, between its tests, so the answer is the same each time canMove would ask it.
-const STEER = { game: null, nav: null, u: null, def: null, near: null, ghost: false, home: false, ox: 0, oz: 0, hard: 0, soft: 0, r2: Infinity };
+const STEER = { game: null, nav: null, u: null, def: null, near: null, ghost: false, home: false, ox: 0, oz: 0, hard: 0, soft: 0, r2: Infinity, gates: false, gate: null };
 
 /** Old unitsOk(x, z): no other unit's body is entered (or the step leaves it no deeper). */
 function steerUnits(x, z) {
@@ -74,6 +75,12 @@ function steerUnits(x, z) {
 
 /** Old groundOk(x, z, soft): nav.canMove(u, x, z, def), with wrecks soft when `soft`. */
 function steerGround(x, z, soft) {
+  const ok = steerGround0(x, z, soft), S = STEER;
+  // fb/citywalls: a hostile ground unit never steps inwards into a standing gate of a walled city (cityWalls.gateRefusal)
+  if (ok && S.gates) { const g = gateRefusal(S.game, S.u, S.u.x, S.u.z, x, z, S.def.radius); if (g) { S.gate = g; return false; } }
+  return ok;
+}
+function steerGround0(x, z, soft) {
   const S = STEER, nav = S.nav, u = S.u, def = S.def;
   if (!soft || def.air) {
     nav.fromStand = 0;
@@ -88,6 +95,30 @@ function steerGround(x, z, soft) {
     if (nav.fromStand) S.soft = nav.fromStand;
     return ok;
   } finally { nav.softWrecks = false; }
+}
+
+/**
+ * fb/citywalls: a gate of a hostile walled city refused unit u's step (steerGround). Bound inside the walls: a unit that
+ * can damage buildings attacks the gate and goes on to its goal once the gate falls (u.tacticalResume); one that cannot
+ * halts. Bound past the city: it is routed round the city's inside (nav.avoidRoute). Refused again within 20 s (no way
+ * round, or a stale plan led back to the gate): it halts. Handled at most once a second (u.wallAt), so never a route a tick.
+ */
+function gateRefused(game, u, def, g) {
+  if (u.attack === g.id || !u.goal) return;
+  const since = game.time - (u.wallAt || -Infinity);
+  if (since < 1) return;
+  const inside = walledAt(game, u.goal);
+  if (inside && inside.site === g.site) {
+    const goal = u.goal;
+    u.wallAt = game.time;
+    stopUnit(game, u);
+    if (def.weapon && !def.defensiveOnly) { u.attack = g.id; u.mode = 'assault'; u.tacticalResume = { goal }; u.tacticalUntil = game.time + 120; }
+    return;
+  }
+  const entry = wallIndex(game).sites.get(g.site);
+  const path = since > 20 && entry ? game.nav.avoidRoute(u, u.goal, def, entry.inner) : null;
+  u.wallAt = game.time;
+  if (path && path.length) { u.path = path; u.blocked = 0; u.navVer = game.nav.terrainVersion; } else stopUnit(game, u, true);
 }
 
 /** Old allowed(x, z). */
@@ -762,6 +793,7 @@ export function unitMotion(game, span = 1) {
   groupRouteStep(game, span);   // Pass 3: queued members of large group orders
   // Scale Phase 3: per-tick motion counters (navStats: motionIdle / Skip / Steps / Side / Blocked), for the scale bench
   let nIdle = 0, nSkip = 0, nSteps = 0, nSide = 0, nBlocked = 0;
+  const wix0 = game.wallsVer ? wallIndex(game) : null, wix = wix0?.any ? wix0 : null;   // fb/citywalls: gates (steerGround)
   for (const u of game.units.values()) {
     if (u.inside) continue;   // W4: garrisoned squads do not move (actionGarrison.js)
     u.waitingCrossing = false;
@@ -972,6 +1004,7 @@ export function unitMotion(game, span = 1) {
     const wreckPass = !def.air && u.wreckPassUntil > game.time;
     STEER.game = game; STEER.nav = nav; STEER.u = u; STEER.def = def; STEER.near = near; STEER.ghost = ghost;
     STEER.home = homeGround; STEER.ox = ox; STEER.oz = oz; STEER.hard = 0; STEER.soft = 0; STEER.r2 = stepR * stepR;
+    STEER.gate = null; STEER.gates = wix !== null && !def.air && wix.zoneA[u.tile] > 0;   // fb/citywalls
     const dir = vehicle ? (reversing || backing ? yaw + Math.PI : yaw) : desired;
     let nx = wrapX(ox + Math.sin(dir) * step), nz = oz + Math.cos(dir) * step;
     const px = nx, pz = nz;
@@ -1123,6 +1156,7 @@ export function unitMotion(game, span = 1) {
         }
       }
     }
+    if (!ok && STEER.gate) gateRefused(game, u, def, STEER.gate);   // fb/citywalls
     // the stuck watchdog counts ticks (STUCK): once per tick this step moved the unit through
     for (let k = 0; k < ticks && u.goal && !def.air; k++) stallCheck(game, u, def);
   }

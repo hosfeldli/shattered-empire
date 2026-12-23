@@ -21,7 +21,7 @@ import {
   addFacility, advanceBase, armyCapacity, cancelTraining, connectSiteRoads, construct, constructDefense, cancelConstruction, cancelProject, demolish, establish, fortifyBase, headquarters, sandbagTurret,
   missileCommand, openSlots, productionStep, repairFacility, startUpgrade, cancelUpgrade, train, trenchLine, trenchRoadMask, useAbility,
   cityAA, incomeStep, upgradeBuilding, upgradeDefenses, settlementCost,
-  cancelProduction, clearQueue, pauseProduction, productionWire, setPriority, setRepeat,
+  cancelProduction, clearQueue, pauseProduction, productionWire, setPriority, setRepeat, raiseBaseWalls,
 } from './actionBases.js';
 import { planActionAI } from './actionAI.js';
 import { collectOrder, fieldEconomyStep, roadBuild, seedMaterialCaches, visibleCaches } from './actionEconomy.js';
@@ -43,6 +43,8 @@ import { applyUnitRules, normalizeRules, startResources } from './matchRules.js'
 import { forestLevelOf, mapStyleOf, sketchGen } from './sketchMaps.js';
 import { dayCycleOf } from './dayCycle.js';
 import { makeUnit } from './unitShape.js';   // Scale Phase 3: one hidden class for every unit
+import { razeWalls, wallBreaches, wallTiles } from './cityWalls.js';   // fb/citywalls
+import { placeRocks, rocksWire } from './staticObstacles.js';   // fb/citywalls: large rocks block the ground
 import { SOA_K } from '../snapBinary.js';
 import { recordStep } from './stepRate.js';   // Round 6: adaptive tick rate
 import { captureFogBase, fogBaseOf } from './fogBase.js';   // 0.8.1 Halo Wars fog: the match-start map for never-seen ground
@@ -58,7 +60,8 @@ const GAME_LATE = Object.freeze(['convoys', 'groupSpent', 'garrisonQueue', 'ener
   'forestNavAt', 'impactHealAt', 'impactCount', 'territoryDirty', 'dominance', 'fogOld', 'fogRadii', 'visViewOf', 'visTeams', 'visState',
   'visSources', 'visPasses', 'obstacleLists', 'snapShare', 'tileScans', 'wpqCache', 'wireIndex', 'allSeen', 'snapStrings', 'snapPool',
   'snapVerify', 'soaViewers', 'flatViewers', 'observer', 'horde', 'speedVote', 'pendingSpeed', 'resumeSpeed', 'sandbox', 'sandboxReveal', 'adaptive',
-  'navSpan', 'stepLog', 'fogBase', 'supplyStage', 'mapEvents', 'cxSeen', 'cxSec', 'cxLeft', 'matchReport', 'reportStaged']);
+  'navSpan', 'stepLog', 'fogBase', 'supplyStage', 'mapEvents', 'cxSeen', 'cxSec', 'cxLeft', 'matchReport', 'reportStaged',
+  'rocks', 'staticObs', 'wallIx', 'wallsVer']);   // fb/citywalls
 /** navStats with every counter the navigation and motion code keep (round 5: one hidden class; 0 reads as the old absent). */
 export function newNavStats() {
   return mutableCounters({ fullInvalidate: 0, localInvalidate: 0, roadInvalidate: 0, terrainInvalidate: 0, corridorKept: 0, corridorDropped: 0,
@@ -220,6 +223,7 @@ export class ActionGame extends Game {
     if (this.mapGen?.streets !== false) for (const civ of this.civs) for (const e of baseStreets(this, this.sites[civ.id])) this.roads.set(e.a, e.b, 2);
     this.nav.invalidate();
     if (this.mapGen?.dense !== 'off') markDenseForest(this, this.mapGen?.dense === 'thick' ? { lane: 8 } : {});   // §30: infantry-proof forest cores, with an infantry connectivity guarantee (actionMap.js)
+    this.rocks = placeRocks(this); this.nav.invalidate();   // fb/citywalls: the large rocks (staticObstacles.js)
     // buildActionMap reshapes terrain after Game built the weather's static climate (sea, relief,
     // rivers per cell); recompute it so a live match and a restored save (which calls climate()
     // on the saved terrain) evolve identical weather. This was the save-determinism divergence.
@@ -263,6 +267,8 @@ export class ActionGame extends Game {
     civ.aiPlan = civ.isAI ? { state: 'Opening', since: 0, next: 3, target: 0, troops: [], notes: [] } : null;
   }
 
+  /** fb/citywalls: the large rocks for the welcome message (staticObstacles.rocksWire). */
+  rocksWire() { return rocksWire(this); }
   /** §30 dense-forest bitset for the welcome message (actionMap.denseWire). */
   denseWire() { return denseWire(this.world); }
 
@@ -309,7 +315,8 @@ export class ActionGame extends Game {
   registerBuilding(b) {
     this.buildingsVer = (this.buildingsVer || 0) + 1;   // Scale Phase 2: building-set version (actionAir refuel cache; not saved)
     if (ACTION_BUILDINGS[b.type]?.passable) return;   // 2026-12-14: wire blocks nothing (no obstacle cells; hordePacks finds it)
-    for (const tile of [b.tile, ...Array.from({ length: 6 }, (_, d) => NB[b.tile * 6 + d])]) {
+    // fb/citywalls: a wall piece is listed on every hex its arc touches
+    for (const tile of b.wr !== undefined ? wallTiles(b) : [b.tile, ...Array.from({ length: 6 }, (_, d) => NB[b.tile * 6 + d])]) {
       if (tile < 0) continue;
       if (!this.buildingCells.has(tile)) this.buildingCells.set(tile, new Set());
       this.buildingCells.get(tile).add(b.id);
@@ -341,14 +348,16 @@ export class ActionGame extends Game {
     this.buildingsVer = (this.buildingsVer || 0) + 1;
     this.buildings.delete(b.id);
     if (b.done && ACTION_BUILDINGS[b.type]?.claims) this.territoryDirty = true;   // its claim goes at the next step
-    for (const tile of [b.tile, ...Array.from({ length: 6 }, (_, d) => NB[b.tile * 6 + d])]) {
+    const wall = b.wr !== undefined;   // fb/citywalls: a wall piece's hexes (cityWalls.wallTiles)
+    if (wall) this.wallsVer = (this.wallsVer || 0) + 1;
+    for (const tile of wall ? wallTiles(b) : [b.tile, ...Array.from({ length: 6 }, (_, d) => NB[b.tile * 6 + d])]) {
       if (this.obstacleLists) this.obstacleLists[tile] = undefined;
       const set = this.buildingCells.get(tile); if (!set) continue;
       set.delete(b.id); if (!set.size) this.buildingCells.delete(tile);
     }
     this.tileB[b.tile] = this.buildingAtTile(b.tile)?.id ?? -1;
     this.world.touch(b.tile);
-    this.nav.invalidate([b.tile], 'removed');   // Pass 6: only the caches around the building (actionNavigation.invalidateNear)
+    this.nav.invalidate(wall ? wallTiles(b) : [b.tile], 'removed');   // Pass 6: only the caches around the building (actionNavigation.invalidateNear)
     if (b.garrison?.length) ejectAll(this, b);   // W4: occupants step out (hurt when it was destroyed)
   }
 
@@ -466,6 +475,12 @@ export class ActionGame extends Game {
     const site = this.siteById.get(b.site);
     if (b.slot && site) (site.history ??= {})[b.slot] = { type: b.type, owner: b.owner, at: this.time };
     this.removeBuilding(b);
+    // fb/citywalls: a destroyed wall piece is a breach (no ruin of its own: the client draws the rubble in the gap)
+    if (b.wr !== undefined) {
+      if (site && (site.breachNotice ?? -30) + 20 < this.time) { site.breachNotice = this.time; this.notify(b.owner, `The walls of ${site.name} are breached.`, { kind: 'warning', tile: b.tile }); }
+      emit(this, { k: 'breach', b: b.tile, bx: b.x, bz: b.z, ow: b.owner });
+      return;
+    }
     // removeBuilding has already invalidated the nav caches; addRuin touches no navigation state
     // 2026-12-23 (user: "Don't have ruins appear when you destroy a player's base, just leave it as a destroyed base"):
     // a fallen headquarters leaves a 'base' ruin (the wrecked HQ), not the site's generated city ruin (site.ruin), and
@@ -481,6 +496,7 @@ export class ActionGame extends Game {
       this.removeBuilding(other);
       this.addRuin(other.tile, other.type, other.owner, site.name);
     }
+    razeWalls(this, site);   // fb/citywalls: the walls fall with the headquarters
     site.hq = 0;
     site.maturityElapsed = Math.min(35, Math.max(0, this.time - site.developedAt));
     site.owner = -1;
@@ -1086,6 +1102,7 @@ export class ActionGame extends Game {
       case 'fieldBuild': return constructDefense(this, civ, cmd.type, p, false, cmd.yaw);
       case 'fieldPreview': return constructDefense(this, civ, cmd.type, p, true, cmd.yaw);
       case 'baseDefenses': return fortifyBase(this, civ, site);
+      case 'raiseWalls': return raiseBaseWalls(this, civ, site);   // fb/citywalls
       case 'roadBuild': {
         const stroke = (Array.isArray(cmd.points) ? cmd.points : []).slice(0, 96);
         const samples = stroke.length <= 12 ? stroke : Array.from({ length: 12 }, (_, i) => stroke[Math.round(i * (stroke.length - 1) / 11)]);
@@ -1515,7 +1532,9 @@ export class ActionGame extends Game {
       hq: hq?.id || 0, operational: !!hq?.done, build: hq ? round(hq.progress * 100, 1) : 0, tier: s.tier,
       defenseCount: own ? this.siteCount('def', s.id, civ.id) : undefined,
       slots: own && s.slots ? this.openSlotsWire(s) : undefined, capacity: s.slots ? Math.min(7, 3 + (s.tier - 1) * 2) : undefined,
-      defenseLevel: s.slots ? s.defenseLevel || 1 : undefined, aa: s.slots && this.airCoverWire(s) ? 1 : undefined, founded: s.founded ? 1 : undefined,
+      defenseLevel: s.slots ? s.defenseLevel || 1 : undefined,
+      wall: s.slots && s.wall ? s.wall : undefined, wallBreaches: own && s.wall ? wallBreaches(this, s) : undefined,   // fb/citywalls
+      aa: s.slots && this.airCoverWire(s) ? 1 : undefined, founded: s.founded ? 1 : undefined,
       engineers: own && s.slots ? this.siteCount('eng', s.id, s.owner) : undefined,
       ...(own && s.slots ? engineerWire(this, s) : {}),   // engQuota, engLevel, engNext (BASE_MENU_REWORK.md §5)
       // road spokes leaving the hub: hex directions (0-5, the server's NB order) of usable road edges at the
@@ -1601,6 +1620,7 @@ export class ActionGame extends Game {
       return ({ id: b.id, o: b.owner, ty: b.type, t: b.tile, px: b.x, pz: b.z, yaw: b.yaw, hp: round(b.hp / b.maxHp * 100, 1),
         d: b.done ? 1 : 0, p: round(b.progress * 100, 1), st: b.state, lv: b.level, ea: b.era, ti: site?.tier || this.civs[b.owner].age + 1, slot: b.slot,
         pa: b.path, gn: b.gun || undefined, ps: b.perimeterSlot || undefined, ol: b.outpost || undefined, pi: b.plot || undefined,   // base menu rework
+        wl: b.wr !== undefined ? [round(b.wa, 10000), round(b.wh, 10000), round(b.wr, 1000), b.site, round(b.wcx, 1000), round(b.wcz, 1000)] : undefined,   // fb/citywalls: a wall piece's arc
         f: b.fire > 0 ? 1 : 0, a: b.done && (ACTION_BUILDINGS[b.type].materials || ACTION_BUILDINGS[b.type].energy || q) ? 1 : 0,
         ...(own ? { c: b.site, s: 1, ...(ACTION_BUILDINGS[b.type].trains ? productionWire(this, b) : { q: [], tr: 0 }),
           wk: p ? [p.kind === 'repair' ? 'r' : 'u', round((1 - p.left / p.total) * 100, 1)] : undefined, project: p?.kind,
@@ -1609,7 +1629,7 @@ export class ActionGame extends Game {
           // W4 garrison: occupant unit ids in entry order (the first def.firingSlots fire) and the exit rally point
           gar: garrisonWire(this, b), ge: b.exitRally ? [round(b.exitRally.x), round(b.exitRally.z)] : undefined } : {}),
         // R23: a structural upgrade under way, seen by everyone (the scaffold rises in quarters): 1..4, else omitted
-        bu: p && (p.kind === 'level' || p.kind === 'tier' || p.kind === 'perimeter') ? Math.min(4, 1 + Math.floor((1 - p.left / (p.total || 1)) * 4)) : undefined });
+        bu: p && (p.kind === 'level' || p.kind === 'tier' || p.kind === 'perimeter' || p.kind === 'walls') ? Math.min(4, 1 + Math.floor((1 - p.left / (p.total || 1)) * 4)) : undefined });
     }
   }
 
