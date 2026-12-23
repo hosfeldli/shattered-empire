@@ -99,6 +99,8 @@ namespace SE.Runtime.Landscape
         /// <summary>Authored species available: bit 0 oak, bit 1 poplar (0: broadleaf and fir only, as before).</summary>
         public int Species;
         public NativeArray<InstanceData> Grass, Understory;
+        /// <summary>foliage2 (2026-12-23): 1 when the grass draws the F2 grass patches (SE/Foliage _Grass): their placement, ground tint and class.</summary>
+        public int Grass2;
         public NativeArray<int> Counts;                    // trees A/B, grass, understory, trees C/D
         public NativeArray<float> BoundsOut;               // min xyz, max xyz
 
@@ -1255,6 +1257,20 @@ namespace SE.Runtime.Landscape
                     // beneath it. All placement is seeded and regenerated only with its chunk.
                     // 2026-12-19 (denser world-gen): fuller ground cover; dry tufts on desert sand and straw on the tundra (were 48 / 30 / 18 / 0)
                     int plants = (int)((b == 2 || b == 3 ? 56 : b == 4 || b == 7 ? 36 : b == 8 ? 24 : b == 5 || b == 6 ? 18 : 0) * TreeDensity);
+                    // foliage2: grass patches (a few tufts each) tinted by the ground colour under them: a class (meadow, dry
+                    // grassland, woodland floor) and a wildflower chance in the instance alpha (SE/Foliage SE_GrassSetup)
+                    float3 g2Ground = 0; float4 g2Bio = 0; float g2Class = 0, g2Flowers = 0;
+                    if (Grass2 != 0)
+                    {
+                        plants = (int)((b == 2 || b == 3 ? 60 : b == 4 ? 44 : b == 7 ? 48 : b == 8 ? 40 : b == 6 ? 22 : b == 5 ? 16 : 0) * TreeDensity);
+                        BlurAttrs(v, i, cx, cz, out g2Ground, out g2Bio);
+                        plants = (int)(plants * (1f - math.saturate(g2Bio.w) * .55f));   // lying snow: a few stalks poke through
+                        g2Class = b == 4 || dense ? 2 : b == 3 || b == 5 || b == 6 || Look == BiomeLook.Desert ? 1 : 0;
+                        float meadow = noise.snoise(new float2(cx, cz) * .31f + Seed * .019f + 11.3f) * .5f + .5f;
+                        g2Flowers = (b == 2 ? .10f + .55f * math.smoothstep(.55f, .85f, meadow) : b == 3 ? .06f + .25f * math.smoothstep(.6f, .9f, meadow)
+                            : b == 8 ? .12f : b == 4 ? .04f : b == 7 ? .08f : 0f)
+                            * (Season == 2 ? 0f : Season == 1 || Look == BiomeLook.Autumn ? .35f : Look == BiomeLook.Boreal ? .45f : 1f);
+                    }
                     if (gStage == 1 && gBurnt) plants = 0;               // ash: nothing grows yet
                     else if (gStage == 2 && gBurnt) plants /= 3;        // scrub: the first green comes back
                     for (int t = 0; t < plants; t++)
@@ -1277,6 +1293,17 @@ namespace SE.Runtime.Landscape
                         else if (Season == 1) color.xyz = math.lerp(color.xyz, new float3(.62f, .52f, .30f), .35f);   // autumn grass
                         if (Look == BiomeLook.Desert) color.xyz = math.lerp(color.xyz, new float3(.70f, .62f, .44f), .7f);        // R13: sun-bleached desert grass
                         else if (Look == BiomeLook.Autumn) color.xyz = math.lerp(color.xyz, new float3(.60f, .55f, .33f), .22f);  // R13: turning grass
+                        if (Grass2 != 0)
+                        {
+                            // the ground's own colour (the terrain palette), turned by season, a little drift per patch
+                            float3 gc = g2Ground * (.94f + variation * .12f);
+                            if (Season == 2) gc = math.lerp(gc, new float3(.64f, .60f, .49f), .55f);
+                            else if (Season == 1) gc = math.lerp(gc, new float3(.62f, .53f, .32f), .35f);
+                            if (Look == BiomeLook.Boreal && (b == 6 || b == 3 || b == 8)) gc = math.lerp(gc, new float3(.58f, .56f, .42f), .40f);   // tundra straw
+                            if (dense) gc *= .80f;   // shaded forest floor
+                            color = new float4(gc, g2Class + math.min(g2Flowers, .98f) * .5f);
+                            scale = .85f + variation * .30f;
+                        }
                         var plant = InstanceData.TRS(MapSpace.W(x, y - .0007f, z), MapSpace.Yaw(variation * 6.283f), new float3(scale), color);
                         if (grass < Grass.Length) Grass[grass++] = plant;
                         if (dense) color.xyz *= .78f;   // shaded forest floor

@@ -61,7 +61,12 @@ namespace SE.Runtime.Rendering
         {
             if (cache.TryGetValue(name, out var cached)) return cached;
             Mesh mesh = null;
-            var asset = Resources.Load<TextAsset>("Models/" + name);
+            // foliage2 (2026-12-23): trees, shrubs and grass load their second generation (tools/blender/build_foliage2.py,
+            // F2_<name>) unless -perf-off foliage2; they draw with FoliageAtlas2, so every vegetation model switches together
+            TextAsset asset = null;
+            if (!PerfFlags.OffFoliage2 && (name.StartsWith("Tree", StringComparison.Ordinal) || name.StartsWith("Shrub", StringComparison.Ordinal) || name.StartsWith("Grass", StringComparison.Ordinal)))
+                asset = Resources.Load<TextAsset>("Models/F2_" + name);
+            if (asset == null) asset = Resources.Load<TextAsset>("Models/" + name);
             if (asset != null)
             {
                 try { mesh = Decode(asset.bytes, name); }
