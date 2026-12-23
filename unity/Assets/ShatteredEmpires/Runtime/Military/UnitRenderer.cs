@@ -189,7 +189,7 @@ namespace SE.Runtime.Military
             };
             for (int i = 0; i < batches.Length; i++)
             {
-                batches[i] = new InstanceBatch(meshes[i], i == (int)Model.Fighter || i == (int)Model.Bomber ? RenderResources.InstancedGloss : RenderResources.Instanced, 512)
+                batches[i] = new InstanceBatch(meshes[i], i == (int)Model.Fighter || i == (int)Model.Bomber ? RenderResources.UnitInstancedGloss : RenderResources.UnitInstanced, 512)
                 {
                     Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f),
                     Buffering = 3,   // rewritten every frame
@@ -220,7 +220,7 @@ namespace SE.Runtime.Military
                 MilitaryMeshes.RepairDrone, MilitaryMeshes.RepairRotor, MilitaryMeshes.DroneCase,
             };
             for (int i = 0; i < detailed.Length; i++)
-                details[i] = new InstanceBatch(detailed[i], RenderResources.Instanced, 64)
+                details[i] = new InstanceBatch(detailed[i], RenderResources.UnitInstanced, 64)
                 {
                     Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f),
                     Buffering = 3,

@@ -58,7 +58,7 @@ Shader "SE/Foliage"
         void SE_LensClip(float3 positionWS, float4 positionCS)
         {
             if (_SE_FirstPerson < .5 || _Rock > .5) return;
-            float k = saturate((distance(positionWS, _WorldSpaceCameraPos) - .04) / .07);   // gone within ~1 m, whole past ~2.75 m
+            float k = saturate((distance(positionWS, _WorldSpaceCameraPos) - .055) / .075);   // bodycam3: gone within ~1.4 m, whole past ~3.25 m
             clip(k - SE_NHash(floor(positionCS.xy)) * .999 - .0005);
         }
 

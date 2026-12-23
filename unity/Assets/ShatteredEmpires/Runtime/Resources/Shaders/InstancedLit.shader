@@ -13,6 +13,7 @@ Shader "SE/InstancedLit"
         _Skinned ("Skinned (bone animation texture)", Float) = 0
         _SE_UpperMask ("Upper-body bone mask (skinned blends)", Float) = 0
         _ZTest ("ZTest (forward pass; 4 = LessEqual, 8 = Always for map markers)", Float) = 4
+        _KeepLens ("Never fade at the body cam's lens (unit materials)", Float) = 0
     }
     SubShader
     {
@@ -52,6 +53,16 @@ Shader "SE/InstancedLit"
         // The instance colour's alpha carries 2 + frame (fractional frames interpolate).
         Texture2D<float4> _SE_AnimTex;
         float _Skinned;
+        // bodycam3: with the body cam open, world geometry (walls, rubble, props; never the unit materials, _KeepLens, nor
+        // skinned soldiers) within about a metre of the lens dithers away, so a mounted camera brushing a wall or a ruin sees
+        // past it instead of into it; leaves within a few metres (the old InstancedLit foliage copy)
+        void SE_LensClip(float3 positionWS, float4 positionCS)
+        {
+            if (_SE_FirstPerson < .5 || _KeepLens > .5 || _Skinned > .5) return;
+            float2 r = _Wind > .5 ? float2(.03, .05) : float2(.012, .035);
+            float k = saturate((distance(positionWS, _WorldSpaceCameraPos) - r.x) / r.y);
+            clip(k - frac(sin(dot(floor(positionCS.xy), float2(127.1, 311.7))) * 43758.5453) * .999 - .0005);
+        }
         float3x4 SE_BoneMatrix(int bone, int frame)
         {
             int x = bone * 3;
@@ -287,6 +298,7 @@ Shader "SE/InstancedLit"
 
             half4 frag(Varyings i) : SV_Target
             {
+                SE_LensClip(i.positionWS, i.positionCS);
                 float3 suppliedNormal = i.normalWS;
                 half3 n = suppliedNormal * rsqrt(max(dot(suppliedNormal, suppliedNormal), 1e-8));
                 half3 albedo = i.color.rgb;
@@ -474,15 +486,15 @@ Shader "SE/InstancedLit"
             #pragma vertex vert
             #pragma fragment frag
             struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; float4 vcolor : COLOR; float2 uv : TEXCOORD0; float2 surface : TEXCOORD1; };
-            struct DepthVaryings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation uint surface : TEXCOORD1; };
+            struct DepthVaryings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation uint surface : TEXCOORD1; float3 positionWS : TEXCOORD2; };
             DepthVaryings vert(Attributes v, uint instanceID : SV_InstanceID)
             {
                 float3 p, n; float4 c; bool varOn; uint seed;
                 SE_Variant(instanceID, v.vcolor.a, v.positionOS, varOn, seed);
                 SE_InstanceTransform(instanceID, v.positionOS, v.normalOS, v.uv, p, n, c);
-                DepthVaryings o; o.positionCS = TransformWorldToHClip(p); o.uv = v.uv; o.surface = (uint)v.surface.x; return o;
+                DepthVaryings o; o.positionCS = TransformWorldToHClip(p); o.uv = v.uv; o.surface = (uint)v.surface.x; o.positionWS = p; return o;
             }
-            half4 frag(DepthVaryings i) : SV_Target { if (i.surface == 12u) clip(SAMPLE_TEXTURE2D(_LeavesTex, sampler_LeavesTex, i.uv).a - .35h); return 0; }
+            half4 frag(DepthVaryings i) : SV_Target { SE_LensClip(i.positionWS, i.positionCS); if (i.surface == 12u) clip(SAMPLE_TEXTURE2D(_LeavesTex, sampler_LeavesTex, i.uv).a - .35h); return 0; }
             ENDHLSL
         }
     }
