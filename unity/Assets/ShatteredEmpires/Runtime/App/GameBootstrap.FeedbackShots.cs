@@ -67,7 +67,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh") return false;
+            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -110,7 +110,7 @@ namespace SE.Runtime.App
             bool mireRun = battleKey == "fbmire";
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
-            string RunOf(string group) => group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "reward" ? "fbreward" : group == "ref" ? "fbref" : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" ? "fbveh" : "fbshots";
+            string RunOf(string group) => group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "reward" ? "fbreward" : group == "ref" ? "fbref" : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" ? "fbveh" : group == "ruins" ? "fbruins" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -265,6 +265,8 @@ namespace SE.Runtime.App
                 yield return View("strategic", land, 110f, 0f, -1f, 4f);
                 yield return View("coast_close", coast + new Vector3(seaward.x, 0, seaward.y) * .6f, 2.4f, alongYaw + 35f, 26f);
                 yield return View("coast_units", coast, 1.8f, seaYaw - 30f, 30f);
+                // grain check (2026-12-22): the same view two frames later; a difference of the pair shows per-frame noise
+                yield return Shot(tag + "_coast_units_next");
                 yield return View("coast_low", coast + new Vector3(seaward.x, 0, seaward.y) * .8f, 3.2f, alongYaw - 20f, 14f);
                 yield return View("coast_tactical", coast, 7f, alongYaw + 60f);
                 yield return View("coast_operational", coast, 18f, seaYaw);
@@ -296,6 +298,20 @@ namespace SE.Runtime.App
                 else Debug.Log("FB-SHOTS ref: no mountain");
                 int lt = Nearest(t => wm.IsLake(t), land, 80f);
                 if (lt >= 0) yield return View("lake_tactical", TileAt(lt), 8f, 40f, 40f);
+                // lighting pass (2026-12-22): the biome's dawn, dusk and night presets (Atmosphere time of day), the
+                // countryside at tactical zoom and the units on the coast; then back to the day for the perf lines
+                {
+                    int keepTod = atmosphere.TimeOfDay;
+                    for (int tod = 0; tod < 4; tod++)
+                    {
+                        if (tod == 1) continue;
+                        atmosphere.TimeOfDay = tod; atmosphere.GameplayMood();
+                        string tn = SE.Runtime.Effects.Atmosphere.TimeOfDayNames[tod];
+                        yield return View("tactical_" + tn, land, 5f, seaYaw + 25f, -1f, 4f);
+                        yield return View("coast_units_" + tn, coast, 1.8f, seaYaw - 30f, 30f);
+                    }
+                    atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
+                }
                 // the frame time at three zooms over the coast, and a full rebuild of every terrain chunk (the Burst jobs)
                 foreach (var (zoomName, d) in new[] { ("tactical", 6f), ("operational", 22f), ("strategic", 110f) })
                 {
@@ -313,6 +329,56 @@ namespace SE.Runtime.App
                 rts.PitchOverride = -1f;
             }
 
+            // ruins lane (2026-12-22): the ruin overhaul's views ('fbruins' staging, devFeedbackScenario.js stageRuins;
+            // tools/fb-shots.mjs --scenario=ruins). Each ruined city (a tank and a rifle squad of yours beside it for scale)
+            // at close, tactical and operational zoom, plus a low close-up; the point objective ruin; your base's four
+            // damage bands and the facility lost outright; then the frame time over the biggest ruined city at three zooms.
+            if (Want("ruins"))
+            {
+                var home = P(fbStage?["home"]);
+                IEnumerator View(string name, Vector3 at, float d, float yaw, float pitch = -1f, float settle = 2.5f)
+                {
+                    Cam(at, d, yaw, pitch); yield return Settle(settle); Cam(at, d, yaw, pitch); yield return Shot("ruins_" + name);
+                }
+                var cities = fbStage?["cities"] as JArray;
+                int n = 0;
+                if (cities != null) foreach (var cj in cities)
+                {
+                    var c = P(cj);
+                    string kind = (string)cj["kind"] ?? "city";
+                    float toward = YawAlong(g.DxWrap(c.x, home.x), home.z - c.z);
+                    string id = $"{n++}_{kind}";
+                    yield return View(id + "_close", c, 2.6f, toward + 200f, 34f);
+                    yield return View(id + "_low", c + Quaternion.Euler(0, toward, 0) * new Vector3(0, 0, -.6f), 1.6f, toward + 160f, 16f);
+                    yield return View(id + "_tactical", c, 6.5f, toward + 210f);
+                    yield return View(id + "_operational", c, 15f, toward + 210f);
+                }
+                if (fbStage?["point"] is JObject pj)
+                {
+                    var pp = P(pj);
+                    yield return View("point_" + ((string)pj["kind"] ?? "site") + "_close", pp, 2.2f, 30f, 32f);
+                    yield return View("point_" + ((string)pj["kind"] ?? "site") + "_tactical", pp, 6f, 30f);
+                }
+                if (fbStage?["damaged"] is JArray dmg)
+                {
+                    foreach (var dj in dmg)
+                    {
+                        var dp = P(dj);
+                        yield return View("damage_" + (int)dj["hp"], dp, 2.2f, 40f, 30f, 3f);
+                    }
+                    yield return View("damage_base_tactical", home, 7f, 40f);
+                }
+                if (cities != null && cities.Count > 0)
+                {
+                    var c = P(cities[0]);
+                    foreach (var (zoomName, d) in new[] { ("tactical", 6.5f), ("operational", 15f), ("strategic", 60f) })
+                    {
+                        Cam(c, d, 30f); yield return Settle(1.5f);
+                        yield return Wait(5f);
+                        Debug.Log($"FB-SHOTS perf ruins {zoomName}: {waitFps:0.0} fps, {1000f / Mathf.Max(.1f, waitFps):0.00} ms/frame");
+                    }
+                }
+            }
             // fb/cleanup (2026-12-22): the 'fbridge' staging (server stageRidge; tools/fb-shots.mjs --scenario=ridge). First your
             // base close and wide (base_close, base_wide: no decorative buildings around it now). Then the ridge side-on and low,
             // while a Warthog, a helicopter and a bomber patrol across it (ridge_NN, every .6 s while one is within 5 of it).
@@ -1137,6 +1203,15 @@ namespace SE.Runtime.App
                 {
                     var at = BurningNear(fire.Value + new Vector3(k * 1.2f, 0, 0)) ?? fire.Value;
                     Cam(at, 1.8f, 20f + k * 90f, 30f); yield return Settle(2f); yield return Shot("wildfire_close_" + k);
+                }
+                // lighting pass (2026-12-22): the same fire at night, where its light carries the scene (new shots)
+                {
+                    int keepTod = atmosphere.TimeOfDay;
+                    atmosphere.TimeOfDay = 3; atmosphere.GameplayMood();
+                    var at = BurningNear(fire.Value) ?? fire.Value;
+                    Cam(at, 4.5f, -20f); yield return Settle(4f); yield return Shot("wildfire_battle_night");
+                    Cam(at, 1.8f, 20f, 30f); yield return Settle(2f); yield return Shot("wildfire_close_night");
+                    atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
                 }
                 rts.PitchOverride = -1f;
             }
