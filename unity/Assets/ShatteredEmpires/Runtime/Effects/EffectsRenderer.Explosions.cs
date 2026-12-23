@@ -283,7 +283,7 @@ namespace SE.Runtime.Effects
                 float s = i == 0 ? 1f : .62f + R() * .18f;
                 var o = i == 0 ? float3.zero : new float3((R() - .5f) * D * .5f, 0, (R() - .5f) * D * .5f);
                 EmitBlast(p + o, new float3(0, .02f, 0), D * 3.4f * s * boost, D * .15f, lifeF * (i == 0 ? 1f : .78f + R() * .12f),
-                    soot, sootLate, .97f, .9f + 2.2f * c.Fire, .8f, .015f, i == 0 ? -1f : 1f + R() * 4f, true, .05f, floor - D * .08f);   // the others hold early domes: a clump, not mushrooms
+                    soot, sootLate, .97f, (.9f + 2.2f * c.Fire) * (i == 0 ? 1f : .7f), .8f, .015f, i == 0 ? -1f : 3f + R() * 5f, true, .05f, floor - D * .08f);   // the others hold early domes: a clump, not mushrooms
             }
             Detonated?.Invoke(new BlastInfo { Point = p, Radius = D * .5f, Strength = k, Kind = c.Kind, Air = air });
             if (offView)
@@ -313,12 +313,12 @@ namespace SE.Runtime.Effects
                     var v = new float3(math.cos(a) * tilt, 1f, math.sin(a) * tilt) * (1.3f + R() * 1.1f) * (.55f + .45f * k) * (.6f + .4f * dirt);
                     Emit(p + new float3(0, .01f, 0), v, .012f * (.6f + .5f * k), .02f, .55f + R() * .35f, earth * .8f, earth, .9f, false, 0, 1.6f, -2.6f, Streak, default, true);
                 }
-                int plumes = (int)((2 + 3 * dirt) * detail);
+                int plumes = (int)((3 + 4 * dirt) * detail);
                 for (int i = 0; i < plumes; i++)
                 {
                     float a = R() * 6.283f, spread = R() * .45f;
                     var v = new float3(math.cos(a) * spread, 1f, math.sin(a) * spread) * (.9f + R() * .8f) * D * 2.4f * (.6f + .4f * dirt);
-                    EmitBlast(p + new float3((R() - .5f) * D * .3f, D * .1f, (R() - .5f) * D * .3f), v, D * (.55f + R() * .3f) * boost, D * .7f, 1.4f + R() * .9f + D,
+                    EmitBlast(p + new float3((R() - .5f) * D * .3f, D * .1f, (R() - .5f) * D * .3f), v, D * (.8f + R() * .4f) * boost, D * .8f, 1.6f + R() * .9f + D,
                         earth, math.lerp(earth, dust, .6f), .9f, 0f, 2.1f, -1.1f, 22f + R() * 14f, false, .5f, floor);
                 }
                 int clods = (int)((6 + 9 * c.Debris * k) * detail);

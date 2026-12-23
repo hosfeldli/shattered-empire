@@ -303,7 +303,10 @@ Shader "SE/Billboard"
                 // the smoke bake's light and shade carry the billows: the fire glows through them unevenly, brightest in the
                 // thick, lit lobes (a uniform glow read as a flat cut-out)
                 half detail = saturate(avg * 1.6h);
-                half e = saturate(h * sqrt(sqrt(h)) * heat * .42h) * (.62h + .38h * detail);   // no heat (a smoke billow): no fire
+                // and a slow boiling noise (per sprite, drifting with the frame) breaks up the young fireball, which the sim bakes
+                // as one evenly hot dome
+                half boil = (half)fbm(uv * 4.5 + i.shape.z * .37 + float2(0, -i.blast.x * .06));
+                half e = saturate(h * sqrt(sqrt(h)) * heat * .42h) * (.62h + .38h * detail) * (.55h + .7h * boil);   // no heat (a smoke billow): no fire
                 half3 fire = lerp(half3(.28h, .025h, .004h), half3(1, .3h, .03h), saturate(e * 2.2h));
                 fire = lerp(fire, half3(1, .64h, .2h), saturate(e * 2.4h - .75h));
                 fire = lerp(fire, half3(1, .93h, .72h), saturate(e * 2.6h - 1.7h));
