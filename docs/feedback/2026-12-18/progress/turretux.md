@@ -52,7 +52,8 @@ Interface
   - `areaPatrol`: area patrols now leave one-way drones out. A selection of only one-way drones is refused with "Select aircraft to patrol."
   - The patrol scan (`missionScan`): skips one-way drones.
   - Test: `test/nofuel-oneway-2026-12-23.test.js`, "an attack order turns a one-way drone into a strike…". It fails on the old code and passes now.
-- **Label rebuild.** The player was rebuilt with 33eae99 ("Picks a path") and the turret capture rerun (`D:/se_ffapace/shots/turret3`).
+- **Label rebuild.** After merging feature/unity-client 2d9f1c1, the Windows player was rebuilt with 33eae99 (0 CS errors) and the turret capture rerun in `D:/se_ffapace/shots/turret3`. In `turret_after_wheel_sandbag`, "Turret on sandbags 2 / Picks a path" with the cost line now sits inside the ring centre.
+- **Tests after the merge.** `npm test`: 838 of 839 passed, 1 skipped, 0 failed.
 
 ### Release notes
 
