@@ -133,3 +133,37 @@ defences → artillery; round 3's "no armoured cars") are replaced by one data-d
 
 Verification: `tools/ai-comp-probe.mjs` (1v1 on twin_rivers, a scripted side held to one composition via the plan's probe
 hook `p.script.only` against an Adaptive AI); numbers in docs/feedback/2026-12-18/progress/aicomp.md.
+
+## Normal matches (aimatch, 2026-12-22, fun and visuals plan round 4)
+Numbers and before/after tables: docs/feedback/2026-12-18/progress/aimatch.md.
+
+- **Strategic programme hold** (`actionAIOps.siloStep`, `programmeHold`). The preparation phase cleared a ring slot for the
+  missile lab, then buildArmy refilled it at once (only `n.saving`, which preparation never set, held a slot), and the host
+  base changed between steps: a demolish/rebuild loop every half minute. Now a cleared site is held for 90 s
+  (`HOLD.span`) with one or two open slots kept free (`p.nuke.hold.keep`), the host is sticky, and at most one building is
+  pulled down every 45 s (`HOLD.clearEvery`). The hold ends once the silo stands.
+- **Early armour answer** (`server/sim/actionAIRush.js`). From minute 5 to 21 (`RUSH.window`) the composition picture
+  (`p.comp`) is read for one owner's armour (tanks, exo / mech infantry, autonomous tanks): 900+ value seen and half of
+  what that owner shows is an armour mass. The AI then: notes it; puts anti-tank squads and field guns first while its own
+  anti-tank value is under 80 % of the armour (`rushAnswer`, the 0.12.0 composition answers, only earlier); braces the
+  nearest base with mines and AT works on the axis of the column (`actionAIWorks.braceAxis`); does not start its own
+  assault while short (`rushHolds`); and, with the column within 34 of a base, pulls its free army back to a line 4.5 short
+  of that base (`rushStage`) instead of meeting the tanks in the open. Once two thirds of the column has died near its
+  bases the push is spent: a counter-attack at any level for 60 s. The scout buggy looks at the nearest enemy base every
+  140 s from minute 6 (`rushWatch`) so the column is seen before it arrives. Not on scripted sides or against the Blight.
+- **Styles that read differently** (`server/sim/actionAIStyles.js`, `STYLES.*.fort / worksStart / counter`).
+  Raider: a raid party between its own assaults every 130 s (3 to 6 units: fast vehicles plus up to two rifle squads to
+  take an outpost) that hits supply relays, outposts and lightly held economy through `runRaid` and comes home when its
+  time is up or it has lost 35 % of its strength; one armed work per base fewer, works start a minute later. Turtler: two
+  more armed works per base, works start 150 s sooner, and a counter-attack at any level once an attack on its bases has
+  been beaten off. Combined arms: the baseline. On first contact each human side is told once which way the commander
+  leans ("<AI>: their commander favours raids: guard your outposts and supply relays."), through the existing notices.
+- **Map pacing** (`server/sim/mapPace.js`, `pace` on a map's catalog entry; only the maps that dragged). `late` speeds the
+  late-game clock (nuke programme start, closing bars, siege-shield fade, waves tempo) and `siege` the wear on a long-held
+  defence; `churn` keeps a site that changed hands 3+ times in 10 minutes out of the stalemate key, so a tug of war over
+  one site no longer resets the strategic programme's clock. Saltmarsh Estuary late 1.3 / siege 1.15; Fortress Pass 1.3 /
+  1.2 / churn; Stepping Stones 1.4 / 1.25 / churn. The other maps are unchanged.
+
+Verification: `tools/ai-demolish-probe.mjs` (self-demolitions and refills of cleared sites), `tools/ai-comp-probe.mjs tanks`
+(scripted mono-armour side), `tools/ai-style-probe.mjs` (per-style raids, works, counter-attacks, rush alerts, win share,
+and match length per map).
