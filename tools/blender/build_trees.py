@@ -324,7 +324,7 @@ def broadleaf(name, lobes, clusters, sides, trunk_h, trunk_r, height, crossed=Tr
             v = max(-1., min(1., (p[1] - c[1]) / rad[1]))             # the clump's own top (1) to underside (-1)
             d = math.sqrt(sum(((p[j] - c[j]) / rad[j]) ** 2 for j in range(3)))
             under = max(0., min(1., (cy - p[1]) / ry))                   # the lower crown sits in the upper clumps' shade
-            k = .22 + .46 * (v * .5 + .5) + .16 * min(1, d) - .10 * under
+            k = .25 + .46 * (v * .5 + .5) + .16 * min(1, d) - .10 * under   # trees2: .22 read too dark; halfway back toward the old tone
             return c8(CROWN_TINT, k)
 
         for _ in range(n):

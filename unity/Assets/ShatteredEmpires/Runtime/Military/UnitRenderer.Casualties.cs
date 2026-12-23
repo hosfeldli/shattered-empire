@@ -33,7 +33,7 @@ namespace SE.Runtime.Military
                 break;
             }
             casualties[casualtyHead++ % casualties.Length] = new Casualty { Epoch = epoch, Point = point, Facing = facing, At = time, Torso = Torso(type), Color = new float4(Paint(owner, Kind.Infantry, new float3(.40f, .42f, .35f)), 0),
-                Team = lastCivColor != null ? TeamWear(lastCivColor(owner).xyz) * .85f : new float3(.6f, .6f, .58f), Variant = variant, Stance = stance };
+                Team = lastCivColor != null ? HelmetPaint(lastCivColor(owner).xyz) * .85f : new float3(.6f, .6f, .58f), Variant = variant, Stance = stance };
         }
 
         /// <summary>The death clip: by cause (blast, fire, crushed), else one of three falls seeded by the man.</summary>

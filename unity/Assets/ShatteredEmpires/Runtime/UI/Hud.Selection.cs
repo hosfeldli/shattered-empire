@@ -110,6 +110,7 @@ namespace SE.Runtime.UI
             if (single)
             {
                 int id = selected[0].Id;
+                if (selected[0].Owner == session.CivId || session.Spectator) BodyCamEye(head, id);   // body cam (Hud.BodyCam.cs)
                 int shownVet = -1;
                 cmdCardLive.Add(() =>
                 {

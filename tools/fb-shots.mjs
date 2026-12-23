@@ -6,6 +6,9 @@
 //          [--port=8095] [--width=1920] [--height=1080] [--quality=high] [--seed=3]
 // Groups for --only: base, flamer, himars, technical, aa, flares, warthog, jet, wildfire, rivers, strategic, burnt, benchmire, benchpile (default: all; a full
 // run takes about 8 minutes, most of it waiting for burnt ground to smoulder and cool).
+// --only=explosions (explosions lane, 2026-12-22; never in the default run): a lab of every blast in the game (mortar, howitzer,
+// bomb, missile, himars, tank HE, AT hit, rocket, vehicle, turret pop, building collapse, flak, water, strategic), each framed
+// mid-explosion at close and tactical zoom, then an 8 s barrage of about 30 shells/s logged as "FB-SHOTS perf barrage_*" (about 5 minutes).
 // --scenario=mire (shots2, 2026-12-20): a horde sandbox with the 'fbmire' staging (the Mire tide at a defended base, the Worm,
 // Spore Spires over held helicopters); its groups are mireworm, mirespire, mire, mirecreatures, mirehive (about 4 minutes),
 // and (blightatmo, 2026-12-22) mireatmo (the Blight sky, spore haze, a forced big-wave arrival and night wave) and mirecorrupt.
@@ -76,6 +79,10 @@ for (const biome of biomes) {
   // --perf-off=counters,matchreport
   if (arg('scenario', '') === 'report') args.push('-battle', 'fbreport');
   if (arg('scenario', '') === 'reportblight') args.push('-battle', 'fbreport', '-objective', 'horde');
+  // --scenario=readable (fb/readable, 2026-12-23): a big three-sided mixed fight at every zoom (unit icons, ground team rings,
+  // counter tags over the smoke) and the unit renderer's cost per zoom ('fbreadable'; group 'readable', about 1.5 minutes).
+  // Before shots: --perf-off=readable
+  if (arg('scenario', '') === 'readable') args.push('-battle', 'fbreadable');
   if (biome) args.push('-battle', 'fbref', '-biome', biome);
   // --perf-off=a,b: feature switches (PerfFlags.ParseOff), e.g. mirepile for the Mire's piling off (a before shot)
   if (arg('perf-off', '')) args.push('-perf-off', arg('perf-off', ''));

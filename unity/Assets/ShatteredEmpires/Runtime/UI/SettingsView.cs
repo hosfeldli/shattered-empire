@@ -366,7 +366,7 @@ namespace SE.Runtime.UI
         /// <summary>The Controls group of an action (unknown actions land in Interface and game, so a new one is never lost).</summary>
         static int KeyGroupOf(string id)
         {
-            if (id.StartsWith("pan_") || id.StartsWith("rotate_") || id.StartsWith("camera_") || id == "back" || id == "follow" || id == "minimap_zoom") return 0;
+            if (id.StartsWith("pan_") || id.StartsWith("rotate_") || id.StartsWith("camera_") || id == "back" || id == "follow" || id == "bodycam" || id == "minimap_zoom") return 0;
             if (id.StartsWith("group_") || id.StartsWith("select_") || id == "idle_units") return 1;
             if (id == "attack" || id == "stance" || id == "hold" || id == "withdraw" || id == "air_patrol" || id == "flip" || id == "commands") return 2;
             if (id == "build" || id == "terrain" || id == "upgrade_base" || id.StartsWith("brush_")) return 3;
