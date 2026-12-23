@@ -25,6 +25,7 @@ import { centerOf, distance, tileAt, wrapX } from './actionNavigation.js';
 import { GROUND_PACE, moveGroup as orderGroup } from './actionOrders.js';
 import { battleForce } from './actionAITactics.js';   // round 3: strength with armour and posture (used at run time only)
 import { ADAPT, styleOf } from './actionAIAdaptive.js';
+import { cancelProduction, productionQueues } from './actionProduction.js';   // aimatch: a training spare is stopped before it is cleared
 import { lateClock, paceOf } from './mapPace.js';   // aimatch (2026-12-22): per-map pacing (the late-game clock)
 import { followUps, logWave } from './actionAIWaves.js';   // 2026-12-19: late-game waves   // R20: the match style (raiders, artillery preparation)
 
@@ -1225,8 +1226,12 @@ function siloStep(game, civ, p, n, bases, labOnly) {
   if (game.time >= (n.clearAt ?? -1e9)) {
     const all = bases.flatMap((s) => facilitiesAt(game, s)).filter((b) => b.done);
     const count = (type) => all.filter((b) => b.type === type).length;
-    const spare = facilitiesAt(game, host).filter((b) => b.done && !b.project && DEMOLISH_ORDER.includes(b.type) && count(b.type) >= 2)
-      .sort((a, b) => DEMOLISH_ORDER.indexOf(a.type) - DEMOLISH_ORDER.indexOf(b.type) || a.id - b.id)[0];
+    // an idle spare first; when every spare is training (the AI keeps both its works busy, so the demolition was refused
+    // for good and the lab never got its second site), its queue is cancelled (refunded) first, as a player would
+    const busy = (b) => productionQueues(b, game).length > 0;
+    const spare = facilitiesAt(game, host).filter((b) => b.done && !b.project && !b.upg && DEMOLISH_ORDER.includes(b.type) && count(b.type) >= 2)
+      .sort((a, b) => Number(busy(a)) - Number(busy(b)) || DEMOLISH_ORDER.indexOf(a.type) - DEMOLISH_ORDER.indexOf(b.type) || a.id - b.id)[0];
+    if (spare) for (const q of [...productionQueues(spare, game)]) cancelProduction(game, civ, spare.id, q.unit, 'all');
     if (spare && !demolish(game, civ, spare.id).error) {
       n.clearAt = game.time + HOLD.clearEvery;
       n.cleared = (n.cleared || 0) + 1;

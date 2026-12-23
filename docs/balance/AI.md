@@ -141,7 +141,9 @@ Numbers and before/after tables: docs/feedback/2026-12-18/progress/aimatch.md.
   missile lab, then buildArmy refilled it at once (only `n.saving`, which preparation never set, held a slot), and the host
   base changed between steps: a demolish/rebuild loop every half minute. Now a cleared site is held for 90 s
   (`HOLD.span`) with one or two open slots kept free (`p.nuke.hold.keep`), the host is sticky, and at most one building is
-  pulled down every 45 s (`HOLD.clearEvery`). The hold ends once the silo stands.
+  pulled down every 45 s (`HOLD.clearEvery`), an idle spare first; when every spare is training, its queue is
+  cancelled (refunded) before it is pulled down (a demolition is refused while a facility trains, and the AI kept both
+  its works busy, so the lab could wait for good). The hold ends once the silo stands.
 - **Early armour answer** (`server/sim/actionAIRush.js`). From minute 5 to 21 (`RUSH.window`) the composition picture
   (`p.comp`) is read for one owner's armour (tanks, exo / mech infantry, autonomous tanks): 900+ value seen and half of
   what that owner shows is an armour mass. The AI then: notes it; puts anti-tank squads and field guns first while its own

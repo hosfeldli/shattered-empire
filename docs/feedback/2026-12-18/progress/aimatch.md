@@ -16,6 +16,12 @@ built.
 two slots kept open, the host is sticky, the lab goes in as soon as two slots are free, and at most one building is
 pulled down every 45 s. The hold ends when the silo stands.
 
+The final test run turned up a second cause: a demolition is refused while a facility is training, and the AI keeps both
+its Heavy Weapons Works busy, so the second site for the lab could stay blocked for good. The programme now pulls down
+an idle spare first and, when every spare is training, cancels that facility's queue (refunded) first, as a player
+would. The probe numbers below were measured before this last fix, so they understate the lab and silo counts if
+anything.
+
 `node tools/ai-demolish-probe.mjs` on twin_rivers, fortress_pass, crossroads and stepping_stones, seeds 1 and 2, 45 min
 (8 matches):
 
@@ -126,8 +132,8 @@ human player usually ends a match sooner than AI against AI.
 
 ## Tests
 `test/ai-match-2026-12-22.test.js`:
-- **Programme.** A cleared ring site is held for the lab, with no ordinary refill and at most two demolitions in 240 s;
-  `programmeHold` semantics.
+- **Programme.** A cleared ring site is held for the lab, with no ordinary refill and at most two demolitions in 240 s,
+  and the lab goes up even when the only spare facilities are training; `programmeHold` semantics.
 - **Rush.** The alert is raised for massed tanks, not for a combined mix and not outside the window. Also covered: the
   anti-tank answer, the assault hold and its lapse, the fall-back line and the counter after the column is spent, and
   the scout watch timing.

@@ -79,7 +79,7 @@ export function styleNotice(game, civ, p, enemy) {
   for (const u of enemy) {
     const o = u.owner, foe = game.civs[o];
     if (told[o] || !foe?.human || foe.horde) continue;
-    told[o] = game.time;
+    told[o] = game.time || 1e-3; // a time of 0 must still read as told
     game.notify(o, `${civ.name || 'The enemy'}: their commander ${STYLE_TELL[style]}.`, { kind: 'war', level: 'info' });
   }
 }
