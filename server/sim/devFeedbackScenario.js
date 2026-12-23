@@ -15,6 +15,8 @@ import { KIT } from './baseMenuDefs.js';
 import { lineMods, setMods } from './actionUnitUpgrades.js';
 import { mirePour, mireState, mireTotal } from './mire.js';
 import { wormMass, wormPlan } from './mireWorm.js';
+import { constructDefense } from './actionBases.js';
+import { movesForce, movesState } from './mireMoves.js';
 import { offerRewards } from './hordeRewards.js';
 
 export function stageFeedback(game) {
@@ -299,6 +301,103 @@ export function stageMire(game) {
   };
 }
 
+// ------------------------------------------------------------------ 'fbmoves' (miremoves lane, 2026-12-22)
+// The Mire's moves (mireMoves.js) for the captures: a horde sandbox (objective 'horde') with a short defended line of
+// bunkers and wire 5.5 out across the tide's road (troops kept alive behind it), nothing on the left flank (the weak side a
+// flank surge swings to), a self-propelled gun standing alone and unscreened 4.5 out on the right (a tendril's prize), a
+// depot 3 behind the line (a tar volley's target) and a tide of 5,000 12 out, topped up to about 7,000 (a mid-game wave's
+// mass: more buries the whole base and the tells with it). A dev task forces the moves in turn,
+// each until it starts (flank, lunge, breach, volley, then again), heals the line and keeps the gun in place, so every tell
+// and every move plays out with the ordinary code. The reply's `fb` map gives the client the points.
+/**
+ * Puts a dev task in the scheduler before the horde step. A live sandbox can be staged before its first tick, when the
+ * scheduler does not exist yet: then the task goes in on the next tick (the game's own tick, wrapped once).
+ */
+function addDevTask(game, task) {
+  const put = () => {
+    const tasks = game.sched.tasks;
+    if (tasks.some((x) => x.name === task.name)) return;
+    const i = tasks.findIndex((x) => x.name === 'horde');
+    tasks.splice(i < 0 ? tasks.length : i, 0, task);
+  };
+  if (game.sched?.tasks) { put(); return; }
+  const tick = game.tick;
+  game.tick = function (...a) {
+    if (this.sched?.tasks) { delete this.tick; put(); }
+    return tick.apply(this, a);
+  };
+}
+
+export function stageMoves(game) {
+  const me = game.civs[0], h = game.horde;
+  if (!h) return { error: 'fbmoves needs a horde sandbox (-objective horde).' };
+  for (const [id, u] of [...game.units]) if (!game.civs[u.owner]?.horde) game.units.delete(id);
+  game.movers.clear(); game.projectiles.clear();
+  me.age = Math.max(me.age, 3);
+  me.res = { materials: 20000, energy: 8000 };
+  const home = game.sites.find((s) => s.owner === me.id && s.hq);
+  if (!home) return { error: 'No base to stage on.' };
+  const w = game.world;
+  const dry = (p) => { const t = tileAt(p.x, p.z); return t >= 0 && !isWater(w.terr[t]) && !w.river[t] && !w.lake?.[t]; };
+  const mid = centerOf(N >> 1);
+  let dir = null;
+  const a0 = Math.atan2(mid.z - home.z, dxBetween(home.x, mid.x));
+  for (let k = 0; k < 16 && !dir; k++) {
+    const a = a0 + (k >> 1) * .35 * (k & 1 ? -1 : 1), d = { x: Math.cos(a), z: Math.sin(a) };
+    if ([4, 6, 8, 10, 12, 13].every((r) => dry({ x: wrapX(home.x + d.x * r), z: home.z + d.z * r }))) dir = d;
+  }
+  dir ??= { x: Math.cos(a0), z: Math.sin(a0) };
+  const at = (along, side = 0) => ({ x: wrapX(home.x + dir.x * along - dir.z * side), z: home.z + dir.z * along + dir.x * side });
+  const built = (type, p, yaw) => {
+    const r = constructDefense(game, me, type, p, false, yaw);
+    const b = r.building && game.buildings.get(r.building);
+    if (b) { b.done = true; b.progress = 1; b.state = 'operational'; b.hp = b.maxHp; game.buildingsVer = (game.buildingsVer || 0) + 1; }
+    return b;
+  };
+  const yawOut = Math.atan2(dir.x, dir.z);
+  const works = [];
+  for (let i = -3; i <= 3; i++) { const b = built(i % 2 ? 'barricade' : 'bunker', at(5.5, i * 1.1), yawOut); if (b) works.push(b); }
+  const depot = built('city_turret', at(3, -.6), yawOut);
+  if (depot) works.push(depot);
+  const line = [];
+  const spawn = (type, p) => { const u = game.spawn(me, type, p, .05) || game.spawn(me, type, p, .5) || game.spawn(me, type, p, 1.2); if (u) { u.mode = 'guard'; u.yaw = yawOut; line.push(u); } return u; };
+  for (let i = -2; i <= 2; i++) spawn(i === 0 ? 'tank' : 'rifle_squad', at(4.6, i * 1.2));
+  const gunP = at(6.5, 5.2);
+  const gun = game.spawn(me, 'sp_artillery', gunP, .05) || game.spawn(me, 'sp_artillery', gunP, .6);
+  if (gun) { gun.mode = 'guard'; gun.stance = 'holdFire'; }
+  mireState(h);
+  const tide = at(12);
+  for (let left = 5000; left > 0; left -= 1000) mirePour(game, h, tide.x, tide.z, 1000, 2.2);
+  h.wave = Math.max(h.wave, 12); h.phase = 'wave'; h.waveStart = game.time; h.waveLimit = 1e9; h.waveTotal = Math.round(mireTotal(h)); h.clockAt = game.time;
+  movesState(h).left = 0;   // no planned moves: the task below forces them in turn
+  const order = ['flank', 'lunge', 'breach', 'volley'];
+  let turn = 0, nextAt = game.time + 8;
+  const t0 = game.time;
+  const task = { name: 'fbstage', every: 1, phase: 0, budget: 5, deferrable: false, fn: () => {
+    const t = game.time - t0, k = game.tickN;
+    if (k % 20 === 0 && t < 600 && mireTotal(h) < 7000) mirePour(game, h, tide.x, tide.z, 700, 2.2);
+    for (const u of line) if (game.units.get(u.id) === u) u.hp = Math.max(u.hp, u.maxHp * .8);
+    if (gun && game.units.get(gun.id) === gun) {
+      gun.hp = Math.max(gun.hp, gun.maxHp * .6);
+      if (Math.hypot(dxBetween(gun.x, gunP.x), gun.z - gunP.z) > .4) { gun.x = gunP.x; gun.z = gunP.z; gun.tile = tileAt(gunP.x, gunP.z); gun.goal = null; gun.path = []; gun.orders = []; }
+    }
+    for (const b of game.buildings.values()) if (b.owner === me.id && b.hp < b.maxHp * .6) b.hp = b.maxHp * .6;
+    const live = h.mv?.list?.some((e) => e.ph < 3);
+    if (!live && game.time >= nextAt && k % 5 === 0) {
+      if (movesForce(game, h, order[turn % order.length])) { turn++; nextAt = game.time + 6; }
+      else if (game.time > nextAt + 20) { turn++; nextAt = game.time; }   // no target for it here: the next one
+    }
+  } };
+  addDevTask(game, task);
+  game.refreshVisibility();
+  return {
+    reply: { t: 'ack', scenario: {
+      name: 'fbmoves', arena: tileAt(at(8).x, at(8).z), A: [], B: [],
+      fb: { home: { id: home.id, x: home.x, z: home.z }, dir, tide, edge: at(5.5), gun: gun?.id ?? -1, gunP, works: works.map((b) => b.id) },
+    } },
+  };
+}
+
 // ------------------------------------------------------------------ 'fbclaim' (claimunseen lane, 2026-12-20)
 // A capture order on a site you have never seen (user: "you can't send troops to cities you haven't seen yet to claim").
 // The sandbox reveals the whole map to humans (worker.js sandboxReveal), so this staging turns that off for the match and
@@ -388,6 +487,54 @@ export function stageRef(game) {
     reply: { t: 'ack', scenario: {
       name: 'fbref', arena: home.tile, A: units.map((u) => u.id), B: [],
       fb: { home: { id: home.id, x: home.x, z: home.z }, field: { x: home.x, z: home.z }, coast: cp ? { x: cp.x, z: cp.z } : null, seaward, coastUnits: units.map((u) => u.id) },
+    } },
+  };
+}
+
+// ------------------------------------------------------------------ 'fbridge' (fb/cleanup lane, 2026-12-22)
+// Aircraft crossing high ground, for the captures of the client's slow terrain following (UnitRenderer.Flight.cs
+// FollowTerrain; user: "planes shouldn't so tightly sit at their height above the ground"). A quiet sandbox: the highest
+// mountain, peak or hill hex within 24 of your headquarters is the ridge. A Warthog, a helicopter and a bomber of yours
+// fly a two-point patrol 7 either side of it, across it and back, held on hold fire with fuel topped up by a dev task.
+// The reply's `fb` map gives the client (GameBootstrap.FeedbackShots.cs, group 'ridge') the ridge, the line and the ids.
+export function stageRidge(game) {
+  const me = game.civs[0];
+  game.units.clear(); game.movers.clear(); game.projectiles.clear();
+  me.age = Math.max(me.age, 3);
+  const home = game.sites.find((s) => s.owner === me.id && s.hq) || game.sites.find((s) => s.slots);
+  if (!home) return { error: 'No base to stage on.' };
+  const w = game.world;
+  let ridge = -1, top = -Infinity;
+  for (let t = 0; t < N; t++) {
+    if (w.terr[t] !== T.HILLS && w.terr[t] !== T.MOUNTAIN && w.terr[t] !== T.PEAK) continue;
+    const d = distance(centerOf(t), home);
+    if (d > 24 || d < 4) continue;
+    const score = w.elev[t] - d * .004;
+    if (score > top) { top = score; ridge = t; }
+  }
+  if (ridge < 0) return { error: 'No high ground near the base.' };
+  const r = centerOf(ridge);
+  // the line crosses the ridge square to the bearing from the base (along the base side of it and out the far side)
+  const l = Math.hypot(dxBetween(home.x, r.x), r.z - home.z) || 1, dir = { x: dxBetween(home.x, r.x) / l, z: (r.z - home.z) / l };
+  const end = (k) => { for (let s = 7; s > 2; s -= .5) { const p = { x: wrapX(r.x + dir.x * s * k), z: r.z + dir.z * s * k }; if (tileAt(p.x, p.z) >= 0) return p; } return { x: r.x, z: r.z }; };
+  const from = end(-1), to = end(1);
+  const air = [];
+  for (const [type, side] of [['fighter', 0], ['helicopter', .8], ['bomber', -.9]]) {
+    const p = { x: wrapX(from.x - dir.z * side), z: from.z + dir.x * side };
+    const u = game.spawn(me, type, p, .05) || game.spawn(me, type, p, .6) || game.spawn(me, type, home, 2);
+    if (!u) continue;
+    Object.assign(u, { grounded: false, altitude: type === 'helicopter' ? 1.6 : 2.6, mode: 'guard', stance: 'holdFire', yaw: Math.atan2(dir.x, dir.z) });
+    air.push(u);
+  }
+  game.command(me.id, { c: 'patrol', units: air.map((u) => u.id), points: [to, from] });
+  addDevTask(game, { name: 'fbridge', every: 1, phase: 0, budget: 1, deferrable: false, fn: () => {
+    for (const u of air) if (game.units.get(u.id) === u) { u.fuel = ACTION_UNITS[u.type].fuel ?? u.fuel; u.hp = u.maxHp; }
+  } });
+  game.refreshVisibility();
+  return {
+    reply: { t: 'ack', scenario: {
+      name: 'fbridge', arena: home.tile, A: air.map((u) => u.id), B: [],
+      fb: { home: { id: home.id, x: home.x, z: home.z }, field: { x: r.x, z: r.z }, ridge: { x: r.x, z: r.z }, dir, from, to, ridgeAir: air.map((u) => u.id) },
     } },
   };
 }

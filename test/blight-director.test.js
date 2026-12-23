@@ -172,3 +172,40 @@ test('Holdout stays distinct: its own count, The Tide has no timer and must be c
   run(g, 2000);
   assert.ok(!(g.over && g.winner?.horde?.won), 'The Tide is not won by waiting');
 });
+
+// blightatmo (2026-12-22): night waves. The director picks them (hordeDirector.nightFor), the breather announces them,
+// they are saved (h.night) and sent on the wire ('nt'); presentation only.
+test('night waves: never early, never the breather wave or two running, always the finale; a surge is likelier', () => {
+  assert.equal(D.nightFor(3, 'veteran', false, false, 0), false, 'not before wave 4');
+  assert.equal(D.nightFor(11, 'veteran', false, false, 0), false, 'the breather wave after a surge is daylight');
+  assert.equal(D.nightFor(8, 'veteran', false, true, 0), false, 'never two nights running');
+  assert.equal(D.nightFor(20, 'recruit', true, true, .99), true, 'the finale comes after dark');
+  let surge = 0, plain = 0;
+  for (let i = 0; i < 1000; i++) { const f = i / 1000; if (D.nightFor(10, 'veteran', false, false, f)) surge++; if (D.nightFor(8, 'veteran', false, false, f)) plain++; }
+  assert.ok(surge > plain && plain > 0 && surge < 1000, `surge ${surge} > plain ${plain}`);
+  let tough = 0;
+  for (let i = 0; i < 1000; i++) if (D.nightFor(8, 'apocalypse', false, false, i / 1000)) tough++;
+  assert.ok(tough > plain, 'the hard tiers see more nights');
+});
+
+test('night waves: decided as the breather starts, on the wire, saved and restored; off in Versus', () => {
+  const g = create({ hordePrep: 5 }), h = g.horde;
+  run(g, 120, () => h.phase !== 'wave');
+  assert.equal(h.phase, 'wave');
+  assert.equal(h.night, 0, 'wave 1 is by day');
+  // the wave before the last stand: the last stand comes after dark
+  h.wave = h.final - 1; h.groups.length = 0; h.waveStart = g.time - h.waveLimit - 1;   // its time is up
+  run(g, 1);
+  assert.equal(h.phase, 'breather');
+  assert.equal(h.night, 1);
+  const msg = g.snapshots(0, true).find(([id]) => id === 0)[1];
+  assert.equal(msg.horde.nt, 1, 'on the wire through the breather');
+  const r = restoreGame(JSON.parse(JSON.stringify(serializeGame(g))));
+  assert.equal(r.horde.night, 1, 'saved');
+  assert.equal(stateHash(r), stateHash(g));
+  const v = create({ teamSize: 1, slots: [{ human: true }, { human: false }], rules: { blightMode: 'versus' }, hordePrep: 5 });
+  run(v, 120, () => v.horde.phase !== 'wave');
+  v.horde.wave = 9; v.horde.groups.length = 0; v.horde.waveStart = v.time - v.horde.waveLimit - 1;
+  run(v, 1);
+  assert.equal(v.horde.night, 0, 'Versus waves are not directed');
+});

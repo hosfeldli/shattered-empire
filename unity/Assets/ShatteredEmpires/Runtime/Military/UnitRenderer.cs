@@ -429,6 +429,7 @@ namespace SE.Runtime.Military
             if (!world.Ready) return;
             var grid = world.Grid;
             var view = world.View;
+            airGround = view;   // fb/cleanup: the ground the aircraft's terrain reference follows (UnitRenderer.Flight.cs)
             if (structures != null && (footprintRevision != structures.Revision || footprintEpoch != world.Epoch))
             {
                 footprintRevision = structures.Revision; footprintEpoch = world.Epoch;
@@ -814,7 +815,7 @@ namespace SE.Runtime.Military
                         Put(Model.Turret, p + new float3(0, sc * 0.05f, 0), turret[s], new float3(sc * 0.6f, sc * 0.6f, sc * 0.4f), body);
                         break;
                     default:
-                        AddAircraft(kind, s, u.Id, p, level, closeVehicle, time, AtlasAir(kind) ? TeamMarking(team) : body, u.Motion.Present ? Mathf.Max(0f, DrawAlt(airAlt[s])) : -1f);   // airhimars: drawn height compressed with zoom (Flight.cs)
+                        AddAircraft(kind, s, u.Id, p, level, closeVehicle, time, AtlasAir(kind) ? TeamMarking(team) : body, u.Motion.Present ? Mathf.Max(0f, DrawnAlt(s, airAlt[s])) : -1f);   // airhimars: drawn height compressed with zoom; fb/cleanup: plus the slow terrain lift (Flight.cs)
                         break;
                 }
                 OperationalKit(kind, s, p, sc, u.Motion.Equipment, level);   // UnitRenderer.UpgradeKit.cs
@@ -1656,6 +1657,7 @@ namespace SE.Runtime.Military
                 airLive[s] = true;
                 airX[s] = tx; airZ[s] = tz; airH[s] = store.Facing(s); airBank[s] = 0; airAlt[s] = m.Altitude;
                 ResetFlight(s, vx, vz, m.Altitude);
+                FollowTerrain(s, airX[s], airZ[s], vx, vz, 0f, true);   // fb/cleanup: the terrain reference starts on the ground ahead
                 px[s] = airX[s]; pz[s] = airZ[s];
                 return;
             }
@@ -1670,7 +1672,9 @@ namespace SE.Runtime.Military
             }
             float altBefore = airAlt[s];
             airAlt[s] = Mathf.Lerp(airAlt[s], store.SmoothAltitude(s), 1f - Mathf.Exp(-dt * 4f));
-            FlightAttitude(s, kind, vx, vz, (airAlt[s] - altBefore) / dt, dt);
+            // fb/cleanup: the slow terrain reference (UnitRenderer.Flight.cs FollowTerrain); its climb and sink pitch the nose too
+            float terrainRate = FollowTerrain(s, airX[s], airZ[s], vx, vz, dt, false) * Mathf.Clamp01((airAlt[s] - .12f) / TerrainBlend);
+            FlightAttitude(s, kind, vx, vz, (airAlt[s] - altBefore) / dt + terrainRate, dt);
             float limit, bankMax;
             switch (kind)
             {
@@ -1700,7 +1704,7 @@ namespace SE.Runtime.Military
         void AddAircraft(Kind kind, int slot, int id, float3 p, int level, bool close, float time, float4 body, float altitude)
         {
             float phase = (id * 0.6180339f) % 1f * 6.283f;
-            float alt = kind == Kind.Heli ? 1.65f : kind == Kind.Fighter ? 2.8f : kind == Kind.Bomber ? 4.4f : kind == Kind.Jet ? 3.4f : 1.95f;   // the server cruise heights (fallback only; airhimars 2026-12-20, actionFlight)
+            float alt = kind == Kind.Heli ? 1.65f : kind == Kind.Fighter ? 2.8f : kind == Kind.Bomber ? 8.8f : kind == Kind.Jet ? 3.4f : 1.95f;   // the server cruise heights (fallback only; airhimars 2026-12-20, actionFlight; fb/cleanup: the bomber 8.8)
             if (altitude >= 0) alt = altitude; else alt = DrawAlt(alt);   // airhimars: the caller passes the drawn height; the fallback is compressed here
             float a = phase + time * 1.6f;
             float heading = airH[slot];

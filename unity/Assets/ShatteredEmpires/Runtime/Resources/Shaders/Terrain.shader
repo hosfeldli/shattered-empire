@@ -615,7 +615,18 @@ Shader "SE/Terrain"
                 }
                 half woodland = saturate((i.color.g - i.color.r) * 7.0h);
                 albedo = lerp(albedo, earth * half3(.82h, .93h, .73h), woodland * nearDetail * .26h * (1.0h - apron));
-                half damp = smoothstep(.60h, .85h, m2) * vegetated * .5h;
+                // blightatmo (2026-12-22): ground the Mire's slick has held goes grey and dead, ragged at its edge, and
+                // recovers once it is clear (Horde/MireCorruption.cs, SECommon SE_Corruption: one texture read, 0 outside the Blight)
+                half rot = (half)SE_Corruption(wp);
+                UNITY_BRANCH if (rot > .004h)
+                {
+                    half rn = (half)SE_Noise(wp.xz * 2.9 + 4.1) * .65h + (half)SE_Noise(wp.xz * 13.0 - 1.7) * .35h;
+                    half rotK = smoothstep(.12h, .62h, rot + (rn - .5h) * .38h) * (1.0h - apron);
+                    half lum = dot(albedo, half3(.30h, .59h, .11h));
+                    half3 dead = lerp(half3(lum, lum, lum) * half3(.78h, .77h, .74h), earth * half3(.40h, .39h, .37h), .3h + .3h * rn);
+                    albedo = lerp(albedo, dead, rotK * .92h);
+                }
+                half damp =smoothstep(.60h, .85h, m2) * vegetated * .5h;
                 // ground under falling rain is wet at once (regional rain, WeatherField); the server's wetness builds up slowly
                 half wet = saturate(max(max(max(_SE_Wetness, gf.b), SE_WeatherAt(wp.xz).g * .85h), wetBiome) + damp * .35h);
                 // shoreline: the wet band at the waterline (ChunkMeshJob.CoastShade): wet sand and mud, darker and glossy; rain

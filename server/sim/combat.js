@@ -318,8 +318,10 @@ export function testImpact(g, owner, tile, wk, str = 20) {
   impact(g, { id: g.id_(), owner, src: 0, sb: 0, w: wk, from: tile, to: tile, aim: tile, tg: { kind: 'tile', id: 0 }, at: g.time, launched: g.time, str, acc: 1, vsB: 1, bonus: null });
 }
 
+// fb/cleanup (2026-12-22): hex.disk takes a whole radius; a fractional blast (the drone's .5, HIMARS 1.1) collided in its
+// cache with the other row parity or gave off-grid tiles, so a warhead could miss a unit on its own aim tile
 function blast(g, src, wpn, str, acc, center, tg) {
-  for (const t of disk(center, wpn.blast)) {
+  for (const t of disk(center, Math.floor(wpn.blast))) {
     const f = t === center ? 1 : wpn.falloff ?? 0.4;
     const ids = g.tileUnits.get(t);
     if (ids) for (const id of [...ids]) {

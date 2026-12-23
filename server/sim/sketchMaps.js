@@ -46,10 +46,13 @@ export const SKETCH_LIMITS = { minGrid: 16, maxGrid: 128, minBases: 2, maxBases:
  *               cities, generated outposts, the supply caches beside the cities, the starting bases' compound streets
  *   power       0..3   power supplies (energy caches appearing over time, actionEconomy ENERGY_CACHES): 0 none, 1 standard
  * Maps round 1 (2026-12-12, docs/maps/PROGRESS.md contract 2):
- *   biome       auto | temperate | arid | boreal | wetland | highland | autumn   moisture / temperature bias (climateOf:
+ *   biome       auto | temperate | boreal | wetland | highland | autumn   moisture / temperature bias (climateOf:
  *               world.climate, read by world.finishTerrain); highland also roughens the lowland; boreal turns a summer season
  *               to winter. R13 (feedback 2026-12-18): 'auto', the default, picks one of RANDOM_BIOMES from the world seed
- *               (biomeOf), so random, sketched and catalog maps come up temperate, autumn, boreal tundra or rocky desert (arid)
+ *               (biomeOf), so random, sketched and catalog maps come up temperate, autumn or boreal tundra.
+ *               fb/cleanup (2026-12-22, user: "remove the desert biome, it's too different and looks too bad"): the rocky
+ *               desert ('arid') is gone. An old sketch, lobby setting or save that names it is read as temperate
+ *               (RETIRED_BIOMES), and the world generator no longer makes desert terrain (world.classify)
  *   water       0..2   river and lake amount (waterOf: world.flowScale / world.lakeScale; 0 dry: no rivers, no lakes)
  *   relief      0..2   roughness of the lowland (swells, knolls; 0 flat, 1 standard)
  *   layout      auto | open | lanes | highlands | rivers | lakes | islands | canyons   procedural random maps only (procMaps.js)
@@ -59,21 +62,22 @@ export const SKETCH_GEN = Object.freeze({ forest: 1, dense: 'normal', season: 's
   biome: 'auto', water: 1, relief: 1, layout: 'auto' });
 const GEN_RANGE = { forest: [0, 2], treeHeight: [.6, 1.6], hillHeight: [0, 1], hillGradient: [0, 1], power: [0, 3], water: [0, 2], relief: [0, 2] };
 const GEN_CHOICES = { dense: ['off', 'normal', 'thick'], season: ['summer', 'autumn', 'winter', 'spring'], ruins: ['mixed', 'city', 'residential', 'farm'],
-  biome: ['auto', 'temperate', 'arid', 'boreal', 'wetland', 'highland', 'autumn'], layout: ['auto', 'open', 'lanes', 'highlands', 'rivers', 'lakes', 'islands', 'canyons'] };
+  biome: ['auto', 'temperate', 'boreal', 'wetland', 'highland', 'autumn'], layout: ['auto', 'open', 'lanes', 'highlands', 'rivers', 'lakes', 'islands', 'canyons'] };
 /**
  * Maps round 1: each biome's bias of the world's moisture and temperature fields (added after finishTerrain computes them;
- * moisture drives forest and marsh, temperature snow, tundra and desert). Temperate: no bias (today's worlds).
+ * moisture drives forest and marsh, temperature snow and tundra). Temperate: no bias (today's worlds).
  * Decision 2026-12-19 ("make sure world-gen is more dense"): `wood` is the moisture added inside woodland patches (procMaps,
  * world.finishTerrain): broad clustered woods and copses, with the open ground between them left open (roads, bases, armour).
  */
 export const BIOME_CLIMATE = Object.freeze({
   temperate: Object.freeze({ moist: 0, temp: 0, wood: .065 }),
-  arid: Object.freeze({ moist: -.15, temp: .12, wood: .035 }),   // R13: dry plains and patches of sand sea; start aprons stay plains (moist .30)
   boreal: Object.freeze({ moist: .04, temp: -.25, wood: .05 }),   // R13: the open uplands behind the starts turn to tundra (snowfields)
   wetland: Object.freeze({ moist: .16, temp: .02, wood: .04 }),
   highland: Object.freeze({ moist: -.05, temp: -.1, wood: .05 }),
   autumn: Object.freeze({ moist: .04, temp: -.05, wood: .045 }),   // R13: lots of trees (the user's "temperate with patches of autumn colour")
 });
+/** fb/cleanup (2026-12-22): retired biome ids and what they now read as (sketches, lobby settings and saves that still name them). */
+export const RETIRED_BIOMES = Object.freeze({ arid: 'temperate' });
 /** Ticket 4: the kinds of hand-placed points of interest. */
 export const POI_KINDS = Object.freeze(['city', 'supply', 'energy', 'radar', 'repair', 'defense', 'cache', 'power']);
 const CLASS = 'olmh';   // 0 ocean, 1 land, 2 mountain, 3 hills
@@ -188,8 +192,9 @@ function genOptions(raw, bad) {
   if (raw == null) return null;
   if (typeof raw !== 'object' || Array.isArray(raw)) bad('gen must be an object');
   const out = {};
-  for (const [k, v] of Object.entries(raw)) {
+  for (let [k, v] of Object.entries(raw)) {
     if (k === 'features') continue;   // removed 2026-12-13 (countryside cover features dropped); older sketches still carry it
+    if (k === 'biome' && Object.hasOwn(RETIRED_BIOMES, v)) v = RETIRED_BIOMES[v];   // fb/cleanup: an old 'arid' reads as temperate
     if (!Object.hasOwn(SKETCH_GEN, k)) bad(`unknown generation option "${k.slice(0, 20)}"`);
     if (GEN_RANGE[k]) {
       const [lo, hi] = GEN_RANGE[k];
@@ -214,11 +219,13 @@ export const sketchGen = (sk) => ({ ...SKETCH_GEN, ...(sk?.gen || {}), pois: sk?
 export const forestLevelOf = (gen) => ((gen?.forest ?? 1) <= 0 ? 9 : .53 + (1 - (gen?.forest ?? 1)) * .14);
 
 /**
- * R13 (feedback 2026-12-18): the biomes an 'auto' map draws from, with their weights: the user's three new looks (temperate
- * woods with patches of autumn colour, boreal tundra with large patches of spruce and snow, rocky desert) beside the
- * familiar temperate mix. Wetland and highland stay explicit choices (they reshape the battlefield more than its look).
+ * R13 (feedback 2026-12-18): the biomes an 'auto' map draws from, with their weights: the user's new looks (temperate woods
+ * with patches of autumn colour, boreal tundra with large patches of spruce and snow) beside the familiar temperate mix.
+ * Wetland and highland stay explicit choices (they reshape the battlefield more than its look).
+ * fb/cleanup (2026-12-22): the rocky desert's share (the last .23) now goes to temperate. The slots keep their order, so
+ * every other seed still resolves the biome it did before.
  */
-export const RANDOM_BIOMES = Object.freeze([['temperate', .3], ['autumn', .23], ['boreal', .24], ['arid', .23]]);
+export const RANDOM_BIOMES = Object.freeze([['temperate', .3], ['autumn', .23], ['boreal', .24], ['temperate', .23]]);
 
 /**
  * R13: the biome a map is played in. An explicit choice is kept; 'auto' (or none) picks from RANDOM_BIOMES by the world
@@ -226,7 +233,7 @@ export const RANDOM_BIOMES = Object.freeze([['temperate', .3], ['autumn', .23], 
  * restored save (same seed) resolves the same biome.
  */
 export function biomeOf(gen, seed = 0) {
-  const b = gen?.biome;
+  const b = Object.hasOwn(RETIRED_BIOMES, gen?.biome ?? '') ? RETIRED_BIOMES[gen.biome] : gen?.biome;   // fb/cleanup: a retired id (an old save's 'arid') reads as its replacement
   if (b && b !== 'auto' && GEN_CHOICES.biome.includes(b)) return b;
   let x = hash2(311, 977, seed | 0);
   for (const [id, weight] of RANDOM_BIOMES) { if (x < weight) return id; x -= weight; }
@@ -258,8 +265,8 @@ export function waterOf(gen) {
   return { flow: wa <= 0 ? 1 : .35 + .65 * wa, lake: wa <= 0 ? 1 : .4 + .6 * wa, dry: wa <= 0 };
 }
 
-/** Maps round 1: lowland roughness (0 flat, 1 standard, 2 rough); a highland biome roughens it by a quarter, R13: a rocky desert a little (more knolls). */
-export const reliefOf = (gen, seed = 0) => { const b = biomeOf(gen, seed); return (gen?.relief ?? 1) * (b === 'highland' ? 1.25 : b === 'arid' ? 1.12 : 1); };
+/** Maps round 1: lowland roughness (0 flat, 1 standard, 2 rough); a highland biome roughens it by a quarter. */
+export const reliefOf = (gen, seed = 0) => (gen?.relief ?? 1) * (biomeOf(gen, seed) === 'highland' ? 1.25 : 1);
 
 /** Team n (0-based) as the lobby names it. */
 const teamName = (t, ts, ffa) => (ffa ? `Player ${t + 1}` : `Team ${t + 1}`);

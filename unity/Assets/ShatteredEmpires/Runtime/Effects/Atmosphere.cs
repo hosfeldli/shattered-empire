@@ -62,6 +62,24 @@ namespace SE.Runtime.Effects
         public Color SunTint = Color.white;
         public Color AmbientTint = Color.white;
         public float Haze = .16f, Exposure = .08f;
+        /// <summary>
+        /// blightatmo (2026-12-22, Round 3 "Blight look"), set every frame by GameBootstrap.HordeMood and 0 outside a Blight
+        /// match: <see cref="BlightSky"/> 0..1 a darker, greener sky and air over the Blight (deeper as a wave builds, eased
+        /// back in the breather, darkest before a big wave); <see cref="Night"/> 0..1 a night wave's dark (a dim moonlit sun,
+        /// low blue ambient, deep-blue air, no sun shafts, a little more bloom so flares, muzzle flashes and fire glow);
+        /// <see cref="MassShade"/> 0..1 dimmer light at the view over a dense mass. Constants on the existing passes only.
+        /// </summary>
+        public float BlightSky, Night, MassShade;
+        /// <summary>
+        /// blightatmo: an illumination flare near the view at night (Horde/BlightNight.cs). <see cref="FlareLight"/> 0..1 (times
+        /// <see cref="Night"/>) turns the main light toward <see cref="FlareLightDir"/> (Unity world, from the flare down to
+        /// the view). The main light becomes a warm-white flare light with firm shadows, so everything throws a long shadow
+        /// that swings as the flare swings. It reuses the main light's shadow map.
+        /// </summary>
+        public float FlareLight;
+        public Vector3 FlareLightDir = Vector3.down;
+        Quaternion flareSunBase;
+        bool flareSunHeld;
 
         // ------------------------------------------------------------------ biome grade (R2, feedback 2026-12-18)
         /// <summary>The map's biome look (Landscape.BiomeLook, from defs.MAP_STYLE.biome), set before GameplayMood. Each biome
@@ -235,7 +253,7 @@ namespace SE.Runtime.Effects
             // Fair-weather panoramas are partly hidden by heavy weather; cinematic skies stay as directed.
             float weather = SkyPhoto == null ? Mathf.Lerp(.92f, .55f, Mathf.Clamp01(Storm + Fog)) : 1f;
             sky.SetFloat(PanoAmountId, skyBlend * weather);
-            sky.SetFloat(PanoExposureId, SkyExposure * Dim);
+            sky.SetFloat(PanoExposureId, SkyExposure * Dim * Mathf.Lerp(1f, .12f, Mathf.Clamp01(Night)) * Mathf.Lerp(1f, .7f, Mathf.Clamp01(BlightSky)));
             sky.SetColor(PanoTintId, SkyTint);
         }
         bool hasPhoto;
@@ -353,21 +371,35 @@ namespace SE.Runtime.Effects
             lens.intensity.Override(-kick * .22f);
             lens.scale.Override(1f - kick * .03f);
             // a little more bloom than before (.065): muzzle flashes, tracers, fires and blasts glow; sunlit concrete stays below the threshold
-            bloom.intensity.Override(.1f * Mathf.Clamp01(Glare)); bloom.scatter.Override(.55f);
+            bloom.intensity.Override(.1f * Mathf.Clamp01(Glare) + .14f * Mathf.Clamp01(Night)); bloom.scatter.Override(.55f);
             Shader.SetGlobalFloat(GlareId, Mathf.Clamp01(Glare));
             int tod = Tod;
             // lighting pass (2026-12-22): a stronger sun and darker shade in clear weather (was 1.38 and .85, with the
-            // ambient 12% brighter), so shadows read as shadows; overcast flattens it back to the old soft light
-            sun.intensity = (Mathf.Lerp(1.58f, .94f, overcast) * TSun[tod] + flash * 2.5f) * Dim;   // 0.8.1 polish: .78 under full overcast read as dusk in storms
-            // the low sun's colour greys under cloud
-            sun.color = Color.Lerp(Color.Lerp(new Color(1f, .97f, .92f), new Color(.93f, .96f, 1f), overcast), SunTint, SunTintAmount * (tod == 1 ? 1f : 1f - overcast * .55f));
+            // ambient 12% brighter), so shadows read as shadows; overcast flattens it back to the old soft light.
+            // blightatmo: a night wave dims the sun to moonlight, a dense mass at the view shades it (BlightSky, Night, MassShade)
+            float night = Mathf.Clamp01(Night), gloom = Mathf.Clamp01(BlightSky), shade = Mathf.Clamp01(MassShade);
+            float dark = Mathf.Lerp(1f, .2f, night) * (1f - .3f * shade) * (1f - .2f * gloom);
+            sun.intensity = (Mathf.Lerp(1.58f, .94f, overcast) * TSun[tod] * dark + flash * 2.5f) * Dim;   // 0.8.1 polish: .78 under full overcast read as dusk in storms
+            // the low sun's colour greys under cloud; a night wave turns it to moonlight
+            sun.color = Color.Lerp(Color.Lerp(Color.Lerp(new Color(1f, .97f, .92f), new Color(.93f, .96f, 1f), overcast), SunTint, SunTintAmount * (tod == 1 ? 1f : 1f - overcast * .55f)), new Color(.6f, .7f, 1f), night * .85f);
             if (SunElevation >= 0) sun.transform.rotation = Quaternion.Euler(SunElevation, SunAzimuth, 0);
-            sun.shadowStrength = Mathf.Lerp(.95f, .55f, overcast) * TShadow[tod];
-            float shade = Mathf.Lerp(.88f, 1f, overcast);
+            sun.shadowStrength = Mathf.Lerp(Mathf.Lerp(.95f, .55f, overcast) * TShadow[tod], .4f, night);
+            float flareK = Mathf.Clamp01(FlareLight) * night;
+            if (flareK > 0f && FlareLightDir.sqrMagnitude > .01f)
+            {
+                if (!flareSunHeld || SunElevation >= 0) { flareSunBase = sun.transform.rotation; flareSunHeld = true; }
+                sun.transform.rotation = Quaternion.Slerp(flareSunBase, Quaternion.LookRotation(FlareLightDir), Mathf.Clamp01(flareK * 1.5f));
+                sun.intensity += .3f * flareK * Dim;
+                sun.color = Color.Lerp(sun.color, new Color(1f, .9f, .74f), flareK);
+                sun.shadowStrength = Mathf.Lerp(sun.shadowStrength, .82f, flareK);
+            }
+            else if (flareSunHeld) { sun.transform.rotation = flareSunBase; flareSunHeld = false; }
+            float ambientShade = Mathf.Lerp(.88f, 1f, overcast);
             // RenderSettings' ambient colours are written only when they change: each write re-derives the ambient probe
-            var ambientSky = Color.Lerp(new Color(.48f, .55f, .66f) * shade, new Color(.54f, .58f, .63f), overcast) * (1 + flash) * AmbientTint;
-            var ambientEquator = new Color(.36f, .41f, .47f) * shade * AmbientTint;
-            var ambientGround = new Color(.23f, .25f, .25f) * shade * AmbientTint;
+            var nightAmbient = Color.Lerp(Color.Lerp(Color.white, new Color(.86f, .92f, .8f), gloom), new Color(.34f, .4f, .55f), night) * (1f - .2f * shade);
+            var ambientSky = Color.Lerp(new Color(.48f, .55f, .66f) * ambientShade, new Color(.54f, .58f, .63f), overcast) * (1 + flash) * AmbientTint * nightAmbient;
+            var ambientEquator = new Color(.36f, .41f, .47f) * ambientShade * AmbientTint * nightAmbient;
+            var ambientGround = new Color(.23f, .25f, .25f) * ambientShade * AmbientTint * nightAmbient;
             if (!Same(ambientSky, lastAmbientSky) || !Same(ambientEquator, lastAmbientEquator) || !Same(ambientGround, lastAmbientGround))
             {
                 lastAmbientSky = ambientSky; lastAmbientEquator = ambientEquator; lastAmbientGround = ambientGround;
@@ -385,9 +417,12 @@ namespace SE.Runtime.Effects
             horizon = Color.Lerp(horizon, horizon * BHorizon[look], 1f - overcast * .6f);
             // the time of day's air (dawn's rose, dusk's amber, night's blue-black), less so under cloud except at night
             horizon = Color.Lerp(horizon, horizon * THorizon[tod], tod == 3 ? 1f : 1f - overcast * .5f);
+            // blightatmo: the Blight's air is a sick olive, a night wave's a deep blue-black
+            horizon = Color.Lerp(horizon, new Color(.3f, .37f, .24f), gloom * .8f);
+            horizon = Color.Lerp(horizon, new Color(.05f, .065f, .1f), night * .9f);
             RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear;
             RenderSettings.fogColor = horizon;
-            float fogScale = (1f - Mathf.Clamp01(Fog * 0.7f + Rain * 0.35f)) * BFogRange[look] * TFogRange[tod];
+            float fogScale = (1f - Mathf.Clamp01(Fog * 0.7f + Rain * 0.35f)) * BFogRange[look] * TFogRange[tod] * (1f - .18f * gloom);
             // ranges are measured from the logical eye: the telephoto camera stands EyeOffset further back
             float eyeOffset = ViewLod.Telephoto ? ViewLod.EyeOffset : 0f;
             RenderSettings.fogStartDistance = camDistance * 1.65f * fogScale + eyeOffset;
@@ -396,12 +431,12 @@ namespace SE.Runtime.Effects
             FollowShadowDistance(eyeOffset);
             Shader.SetGlobalColor(HazeColorId, horizon.linear);
             sky.SetColor(HorizonId, horizon);
-            sky.SetFloat(OvercastId, overcast);
+            sky.SetFloat(OvercastId, Mathf.Max(overcast, gloom * .75f));
             sky.SetFloat(FlashId, flash * 0.6f);
-            grading.saturation.Override(Mathf.Lerp(-5f, -15f, overcast) + BSaturation[look] + TSaturation[tod] + AcesSaturation);
-            if (whiteBalance != null) whiteBalance.temperature.Override((BWarmth[look] + TWarmth[tod]) * (1f - overcast * .5f));
+            grading.saturation.Override(Mathf.Lerp(-5f, -15f, overcast) + BSaturation[look] + TSaturation[tod] + AcesSaturation - 10f * gloom - 18f * night);
+            if (whiteBalance != null) { whiteBalance.temperature.Override((BWarmth[look] + TWarmth[tod]) * (1f - overcast * .5f) - 14f * night); whiteBalance.tint.Override(-9f * gloom * (1f - night)); }
             grading.postExposure.Override(Exposure + AcesExposure + flash * .8f + kick * .35f);
-            grading.contrast.Override(Mathf.Lerp(8f, 4f, overcast) + AcesContrast);
+            grading.contrast.Override(Mathf.Lerp(8f, 4f, overcast) + AcesContrast + 6f * night);
             if (liftGammaGain != null)
             {
                 liftGammaGain.lift.Override(Vector4.Lerp(BLift[look], new Vector4(1, 1, 1, 0), overcast * .5f));
@@ -415,9 +450,9 @@ namespace SE.Runtime.Effects
             Shader.SetGlobalFloat(UnitLiftId, TUnitLift[tod]);
             var skyReflect = Color.Lerp(horizon, ambientSky, .35f).linear;
             Shader.SetGlobalVector(SkyReflectId, new Vector4(skyReflect.r, skyReflect.g, skyReflect.b, biomeGrade ? (tod == 1 ? .3f : .55f) : 0f));
-            SE.Runtime.Military.UnitRenderer.ContactStrength = BContact[look] * Mathf.Lerp(1f, .7f, overcast) * (tod == 3 ? .8f : 1f);
+            SE.Runtime.Military.UnitRenderer.ContactStrength = BContact[look] * Mathf.Lerp(1f, .7f, overcast) * (tod == 3 ? .8f : 1f) * Mathf.Lerp(1f, .7f, night);
             // a soft frame close in (the battlefield view), almost none at strategic zoom where the edges matter
-            vignette.intensity.Override(Mathf.Lerp(.15f, .05f, Mathf.InverseLerp(4f, 60f, camDistance)) + Storm * .04f);
+            vignette.intensity.Override(Mathf.Lerp(.15f, .05f, Mathf.InverseLerp(4f, 60f, camDistance)) + Storm * .04f + night * .1f + gloom * .04f);
             UpdateDepthOfField(camDistance, eyeOffset);
             UpdateAmbientOcclusion(camDistance, eyeOffset);
             // sun shafts (world round 3, Ultra): beams through cloud gaps and past ridges and buildings in the low views
@@ -425,7 +460,7 @@ namespace SE.Runtime.Effects
             {
                 shafts ??= new SunShafts();
                 float elevation = Mathf.Asin(Mathf.Clamp(-sun.transform.forward.y, -1f, 1f)) * Mathf.Rad2Deg;
-                shafts.Draw(cam, DepthAvailable, .28f * BShafts[look] * TShafts[tod] * Mathf.Clamp01(1f - overcast * 1.1f) * Dim, elevation, camDistance, BShaftHaze[look]);
+                shafts.Draw(cam, DepthAvailable, .28f * BShafts[look] * TShafts[tod] * Mathf.Clamp01(1f - overcast * 1.1f) * Dim * (1f - night) * (1f - .5f * gloom), elevation, camDistance, BShaftHaze[look]);
             }
             var windU = MapSpace.W(WindMap);
             // Cloud fields drift by an integrated offset (wind x time would jump whenever the wind changed);

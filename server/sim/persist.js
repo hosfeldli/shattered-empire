@@ -8,7 +8,7 @@ import { setLevel } from './actionBases.js';
 import { markDenseForest } from './actionMap.js';
 import { ACTION_BUILDINGS, ACTION_UNITS, ACTION_UPGRADES, REMOVED_BUILDINGS, REMOVED_PERIMETER_LEVELS, REMOVED_UPGRADES } from './actionDefinitions.js';
 import { WRAP } from './hex.js';
-import { BUILDINGS, TECHS, POLICIES } from './constants.js';
+import { BUILDINGS, TECHS, POLICIES, T } from './constants.js';
 import { AI } from './ai.js';
 import { RebelAI } from './rebels.js';
 import { getNextArmyId, setNextArmyId } from './armies.js';
@@ -101,6 +101,8 @@ export function restoreGame(data) {
   const w = g.world;
   if (w.elev.length !== data.size) throw new Error(`snapshot map size ${data.size} does not match this worker (${w.elev.length})`);
   for (const k of WORLD_ARRAYS) w[k] = fromB64(data.world.arrays[k], w[k].constructor);
+  // fb/cleanup (2026-12-22): desert terrain is retired (world.classify makes none); an older save's desert is dry plains now
+  for (let i = 0; i < w.terr.length; i++) if (w.terr[i] === T.DESERT) w.terr[i] = T.PLAINS;
   Object.assign(w, { volcanoes: data.world.volcanoes, riftTiles: data.world.riftTiles, faultTiles: data.world.faultTiles, starts: data.world.starts });
   if (data.world.stab0) w.stab0 = fromB64(data.world.stab0, Float32Array);
   w.dirty.clear(); w.wiped.clear(); if (data.world.dirty) w.dirty.add(-1); for (const t of data.world.wiped || []) w.wiped.add(t);

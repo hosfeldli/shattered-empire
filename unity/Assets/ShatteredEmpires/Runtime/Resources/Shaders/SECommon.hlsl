@@ -30,6 +30,14 @@ float4 SE_Fire(float3 positionWS) { return SAMPLE_TEXTURE2D_LOD(_SE_FireTex, sam
 // char, 2026-12-19): borrowing sampler_SE_GroundTex there fails to compile, and the pass then draws nothing
 SAMPLER(sampler_SE_FireTex);
 float4 SE_FireOwn(float3 positionWS) { return SAMPLE_TEXTURE2D_LOD(_SE_FireTex, sampler_SE_FireTex, SE_MapUV(positionWS), 0); }
+// blightatmo (2026-12-22): corruption of the land (Horde/MireCorruption.cs). r = how long the Mire's slick has held the hex
+// (0 clean .. 1 dead grey ground and trees), one texel per hex in map UV; _SE_BlightParams.x 1 while a Blight match draws
+// it, 0 everywhere else (both helpers return 0 without a texture read). No sampler of its own: SE_Corruption borrows the
+// ground texture's (Terrain), SE_CorruptionOwn the fire texture's (InstancedLit, which never samples the ground texture).
+TEXTURE2D(_SE_BlightTex);
+float4 _SE_BlightParams;
+float SE_Corruption(float3 positionWS) { return _SE_BlightParams.x < .5 ? 0 : SAMPLE_TEXTURE2D_LOD(_SE_BlightTex, sampler_SE_GroundTex, SE_MapUV(positionWS), 0).r; }
+float SE_CorruptionOwn(float3 positionWS) { return _SE_BlightParams.x < .5 ? 0 : SAMPLE_TEXTURE2D_LOD(_SE_BlightTex, sampler_SE_FireTex, SE_MapUV(positionWS), 0).r; }
 
 // drifting cloud shadows: x = cover (0..1), y = wind x, z = wind z, w = speed
 float4 _SE_Clouds;

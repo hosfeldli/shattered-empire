@@ -21,6 +21,8 @@ namespace SE.Runtime.Horde
         /// <summary>The obstacle field the heap banks against (MireObstacles.Cells; a one-cell placeholder with Obst.N = 0 when there is none).</summary>
         public NativeArray<float2> ObstCells;
         public MireObstParams Obst;
+        /// <summary>The Mire's moves this frame (MireMoves.Build): the tells and moves that lift the heap (none: N = 0).</summary>
+        public MireMoveSet Moves;
         public int W, H;
         public bool Wrap;
         public float Fuse = 40f, Cap = 240f;
@@ -127,11 +129,12 @@ namespace SE.Runtime.Horde
         /// The heap's top above the ground at a map position, in metres (SE/MireSlick MireHeight without its noisy edge);
         /// mass = the creatures there.
         /// </summary>
-        public static float Surface(in NativeArray<float4> tiles, int w, int h, bool wrap, float fuse, float cap, in NativeArray<float2> ocells, in MireObstParams op, float2 m, float t, out float mass)
+        public static float Surface(in NativeArray<float4> tiles, int w, int h, bool wrap, float fuse, float cap, in NativeArray<float2> ocells, in MireObstParams op, in MireMoveSet mv, float2 m, float t, out float mass)
         {
             float3 f = Field(tiles, w, h, wrap, m);
             mass = f.x;
-            float fused = math.saturate((f.x - fuse * .8f) / (fuse * .9f)) * (1f - f.z);
+            float boost = 0f, lift = mv.N > 0 ? mv.Lift(m, t, ref boost) : 0f;
+            float fused = math.max(math.saturate((f.x - fuse * .8f) / (fuse * .9f)) * (1f - f.z), boost);
             float hh = Shape(f.y, Lump(m, t));
             float dens = math.saturate(f.x / math.max(1f, cap * 2f));
             float heave = (Noise(m * 2.3f + new float2(t * .8f, t * .55f)) - .5f) * (.25f + .7f * dens) * fused;
@@ -142,6 +145,7 @@ namespace SE.Runtime.Horde
                 float2 ob = MireObstacles.Sample(ocells, op, m, out float fade);
                 baseH += Bank(ob, fade, dens, smooth, baseH);
             }
+            if (lift != 0f) baseH = math.max(baseH + lift * smooth, .2f * fused);
             return baseH;
         }
 

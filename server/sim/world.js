@@ -293,7 +293,8 @@ export class World {
     else {
       const m = this.moist[i], tp = this.temp[i];
       if (tp < 0.24) t = T.TUNDRA;
-      else if (m < 0.27 && tp > 0.5) t = T.DESERT;
+      // fb/cleanup (2026-12-22, user: "remove the desert biome"): no desert terrain any more. Dry, warm lowland is plains
+      // (dry grassland); T.DESERT stays as an id only, for old saves (persist.restoreGame turns it into plains)
       else if (m > 0.7 && e < 0.08) t = T.MARSH;
       else if (m > (this.forestLevel ?? 0.53)) t = T.FOREST;   // Ticket 4: a sketch's forest coverage (sketchMaps forestLevelOf)
       else if (m > 0.38) t = T.GRASS;
@@ -334,7 +335,6 @@ export class World {
       else if (t === T.HILLS) { if (y < 0.07) r = RES.IRON; else if (y < 0.13) r = RES.COAL; else if (y < 0.18) r = RES.STONE; else if (y < 0.19) r = RES.RARE; }
       else if (t === T.FOREST) { if (y < 0.03) r = RES.COAL; else if (y < 0.045) r = RES.RUINS; }
       else if (t === T.MARSH || t === T.TUNDRA) { if (y < 0.05) r = RES.OIL; else if (y < 0.07) r = RES.COAL; }
-      else if (t === T.DESERT) { if (y < 0.06) r = RES.OIL; else if (y < 0.09) r = RES.RUINS; else if (y < 0.1) r = RES.RARE; }
       else if (t === T.GRASS || t === T.PLAINS) { if (y < 0.03) r = RES.RUINS; else if (y < 0.04) r = RES.OIL; else if (y < 0.045) r = RES.STONE; }
       else if (t === T.SHALLOW && !this.lake[i]) {
         let coast = false; for (let k = 0; k < 6; k++) { const n = NB[i * 6 + k]; if (n >= 0 && this.elev[n] >= 0) coast = true; }
