@@ -1310,8 +1310,6 @@ namespace SE.Runtime.App
                         }
                         break;
                     }
-                    // fb/matchreport: a counter marker (server matchReport.counterMark: d 1 effective, -1 resisted); the HUD pools them
-                    case "cx": hud?.NoteCounter(e.Target, e.Damage > 0, time); break;
                     case "hit":
                         if (store.TryGet(e.Target, out var victim) && victim.Owner == session.CivId)
                         { var vp = EventPoint(e, false, 0); hud?.NoteUnderFire(e.Target, new Vector3(vp.x, vp.y, vp.z), false, time); }
