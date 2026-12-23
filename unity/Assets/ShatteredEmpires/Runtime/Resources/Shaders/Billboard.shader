@@ -109,11 +109,11 @@ Shader "SE/Billboard"
                         float3 o1, v1;
                         SE_DragMotion(p.velLife.xyz, float3(0, g, 0), p.motion.z, t1, o1, v1);
                         float impact = vy + g * t1;
-                        float vy2 = impact < -.12 ? -.22 * impact : 0;
+                        float vy2 = impact < -.2 ? -.1 * impact : 0;   // units-and-effects 2026-12-23: a short thud, then it stops
                         float t2 = -2 * vy2 / g;
                         float s = min(t - t1, t2);
-                        pos = float3(p.posBirth.x + o1.x + v1.x * .4 * s, floorY + vy2 * s + .5 * g * s * s, p.posBirth.z + o1.z + v1.z * .4 * s);
-                        vel = t - t1 < t2 ? float3(v1.x * .4, vy2 + g * s, v1.z * .4) : 0;
+                        pos = float3(p.posBirth.x + o1.x + v1.x * .22 * s, floorY + vy2 * s + .5 * g * s * s, p.posBirth.z + o1.z + v1.z * .22 * s);
+                        vel = t - t1 < t2 ? float3(v1.x * .22, vy2 + g * s, v1.z * .22) : 0;
                         spinTime = t1 + .4 * s;
                     }
                     pos.y = max(pos.y, floorY);
@@ -123,6 +123,8 @@ Shader "SE/Billboard"
                     // slow eddies (a curl of the seed and age) make neighbouring puffs roll apart
                     float s0 = p.spin.z, e = s0 + t * .9;
                     float3 eddy = float3(sin(e * 1.7) - sin(s0 * 1.7), .4 * (sin(e * 1.3 + 1) - sin(s0 * 1.3 + 1)), cos(e * 1.1) - cos(s0 * 1.1));
+                    // units-and-effects 2026-12-23: blast smoke only spreads sideways (a vertical eddy read as bobbing, floating puffs)
+                    if (p.color1.a > 4.5) eddy *= float3(.35, 0, .35);
                     pos += eddy * p.motion.x * .25;
                 }
                 // billows spread fast, then slowly
@@ -214,7 +216,7 @@ Shader "SE/Billboard"
                     // frame's v given in ground.w, mirrored at random by its seed
                     float pivotV = frac(rec.ground.w * .5) * 2;   // the pivot (w is pivot + 2 when upright)
                     bool upright = rec.ground.w >= 2;
-                    float rr = upright ? 0 : p.shape.x;
+                    float rr = upright ? 0 : rec.spin.x;   // units-and-effects 2026-12-23: a free billow keeps its birth angle (spinning smoke popped and swam)
                     float s, c;
                     sincos(rr, s, c);
                     float3 right = UNITY_MATRIX_V[0].xyz;

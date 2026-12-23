@@ -353,7 +353,7 @@ namespace SE.Runtime.Effects
         public void RocketHit(float3 p, int biome)
         {
             // explosions lane: a small HEAT blast through the calibre path (a fireball ~4 m, a little earth)
-            if (!PerfFlags.OffExplosionFx) { Detonate(p, new Calibre(.12f, .8f, .45f, .35f, .45f, .4f, BlastKind.Small), biome); return; }
+            if (!PerfFlags.OffExplosionFx) { Detonate(p, new Calibre(.12f, .12f, .55f, .35f, .4f, .4f, BlastKind.Small), biome); return; }
             LegacyExplosion(p, .24f);
             var color = biome >= 9 ? new float3(.49f, .47f, .43f) : biome == 5 ? new float3(.69f, .58f, .39f) : new float3(.40f, .34f, .24f);
             for (int k = 0; k < 4 * Intensity; k++)

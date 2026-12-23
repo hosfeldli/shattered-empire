@@ -62,17 +62,19 @@ namespace SE.Runtime.Effects
             Calibre c;
             switch (weapon)
             {
-                case "mortar": c = new Calibre(.30f, .55f, 1f, .8f, .22f, 1f, BlastKind.Mortar); break;
-                case "howitzer": c = new Calibre(.42f, .7f, 1.2f, 1f, .3f, 1.3f, BlastKind.Artillery); break;
-                case "bombs": c = new Calibre(.62f, .9f, 1.5f, 1.4f, .45f, 1.8f, BlastKind.Bomb); break;
-                case "himars": c = new Calibre(.50f, 1f, .9f, 1.1f, .6f, 1.2f, BlastKind.Missile); break;
-                case "missile": case "warhead": case "aam": c = new Calibre(.46f, 1f, .7f, 1.1f, .7f, 1.1f, BlastKind.Missile); break;
-                case "rockets": case "drone_strike": case "drone_charge": c = new Calibre(.24f, .85f, .6f, .6f, .55f, .7f, BlastKind.Shell); break;
+                // units-and-effects 2026-12-23 (HE pass): high explosive does not burn. Fire is now only the flash and light
+                // pulse (and a bomb's brief core); the blast reads as earth, dust and smoke thrown low and wide
+                case "mortar": c = new Calibre(.30f, .12f, 1.1f, .85f, .22f, 1f, BlastKind.Mortar); break;
+                case "howitzer": c = new Calibre(.42f, .15f, 1.3f, 1f, .3f, 1.3f, BlastKind.Artillery); break;
+                case "bombs": c = new Calibre(.62f, .4f, 1.5f, 1.4f, .45f, 1.8f, BlastKind.Bomb); break;
+                case "himars": c = new Calibre(.50f, .2f, 1.1f, 1.1f, .5f, 1.2f, BlastKind.Missile); break;
+                case "missile": case "warhead": case "aam": c = new Calibre(.46f, .2f, .9f, 1.05f, .55f, 1.1f, BlastKind.Missile); break;
+                case "rockets": case "drone_strike": case "drone_charge": c = new Calibre(.24f, .15f, .75f, .6f, .45f, .7f, BlastKind.Shell); break;
                 case "cannon":
-                    c = radius > 0 ? new Calibre(.30f, .75f, .7f, .7f, .4f, .9f, BlastKind.TankRound) : new Calibre(.17f, .5f, .55f, .45f, .35f, .6f, BlastKind.ArmourHit);
+                    c = radius > 0 ? new Calibre(.30f, .12f, .85f, .7f, .35f, .9f, BlastKind.TankRound) : new Calibre(.17f, .1f, .55f, .45f, .35f, .6f, BlastKind.ArmourHit);
                     break;
-                case "atgun": case "fortgun": case "railgun": c = new Calibre(.17f, .5f, .55f, .45f, .35f, .6f, BlastKind.ArmourHit); break;
-                default: c = new Calibre(math.clamp(.2f + radius * .24f, .2f, .5f), .7f, 1f, .9f, .3f, 1f, BlastKind.Shell); break;
+                case "atgun": case "fortgun": case "railgun": c = new Calibre(.17f, .1f, .55f, .45f, .35f, .6f, BlastKind.ArmourHit); break;
+                default: c = new Calibre(math.clamp(.2f + radius * .24f, .2f, .5f), .12f, 1.1f, .9f, .3f, 1f, BlastKind.Shell); break;
             }
             // a bigger blast radius (upgrades) draws a little bigger
             if (radius > .7f) c.D *= math.clamp(radius / .92f, .9f, 1.25f);
@@ -83,7 +85,7 @@ namespace SE.Runtime.Effects
         public static Calibre CalibreOfScale(float scale)
         {
             float s = math.max(.15f, scale);
-            return new Calibre(math.clamp(.325f * s, .1f, .8f), .7f, 1f, .9f, .3f, 1f, s >= 1.1f ? BlastKind.Artillery : s >= .6f ? BlastKind.Shell : BlastKind.Small);
+            return new Calibre(math.clamp(.325f * s, .1f, .8f), .12f, 1.1f, .9f, .3f, 1f, s >= 1.1f ? BlastKind.Artillery : s >= .6f ? BlastKind.Shell : BlastKind.Small);
         }
 
         /// <summary>
@@ -207,8 +209,10 @@ namespace SE.Runtime.Effects
             if (live >= BlastLightsLive) return;
             blastLightsThisFrame++;
             float kk = math.min(k, 2.5f);
-            FlashLight(p, (2.4f + kk * 3.2f) * (.6f + .4f * fire), .9f + kk * 1.7f, .1f + .12f * kk, .14f + .1f * kk, 14f - kk * 3f,
-                LinearColor(new Color(1f, .7f + .08f * (1 - fire), .38f)));
+            // HE (fire low): a short, near-white pulse of a few frames; fuel and ammunition: a longer, warmer glow
+            float hold = .45f + .55f * fire;
+            FlashLight(p, (2.4f + kk * 3.2f) * (.75f + .25f * fire), .9f + kk * 1.7f, .1f + .12f * kk, (.14f + .1f * kk) * hold, (14f - kk * 3f) / hold,
+                LinearColor(new Color(1f, .72f + .2f * (1 - fire), .4f + .38f * (1 - fire))));
         }
 
         /// <summary>Per frame: the blast light budget renews.</summary>
@@ -256,9 +260,13 @@ namespace SE.Runtime.Effects
             float crowd = math.clamp(8f / blastRate, .3f, 1f);
             float detail = Intensity * (1f - zoomOut * .55f) * (load > .8f ? .45f : load > .6f ? .75f : 1f) * crowd;
 
-            // the flash: a white-hot pop at the instant of detonation (two frames) and a hot core that blooms out
-            Emit(p + new float3(0, D * .12f, 0), float3.zero, D * .9f * boost, D * 5f, .055f, new float3(1f, .97f, .9f), new float3(1f, .8f, .5f), 1f, true, 3f);
-            if (!water) Emit(p + new float3(0, D * .15f, 0), float3.zero, D * .55f * boost, D * 2.2f, .13f + c.Fire * .05f, new float3(1f, .78f, .4f), new float3(.9f, .3f, .06f), .85f, true, 2.2f, 2f);
+            // units-and-effects 2026-12-23: only fuel and ammunition burn (a vehicle, a cook-off); bombs show a small, brief
+            // core; every other blast is high explosive: a flash of a few frames, then earth, dust and smoke
+            bool fuel = c.Kind == BlastKind.Vehicle || c.Kind == BlastKind.CookOff;
+            bool core = c.Kind == BlastKind.Bomb;
+            // the flash: a white-hot pop at the instant of detonation (about three frames); fuel also blooms a hot core
+            Emit(p + new float3(0, D * .1f, 0), float3.zero, D * (fuel ? .9f : .6f) * boost, D * (fuel ? 5f : 3.2f), fuel ? .055f : .05f, new float3(1f, .97f, .9f), new float3(1f, .86f, .64f), 1f, true, 3f);
+            if (!water && (fuel || core)) Emit(p + new float3(0, D * .15f, 0), float3.zero, D * (fuel ? .55f : .4f) * boost, D * 2.2f, fuel ? .13f + c.Fire * .05f : .1f, new float3(1f, .78f, .4f), new float3(.9f, .3f, .06f), .85f, true, 2.2f, 2f);
 
             if (water) { WaterBlast(p, c, boost, detail, offView); Detonated?.Invoke(new BlastInfo { Point = p, Radius = D * .5f, Strength = k, Kind = c.Kind, Water = true }); return; }
 
@@ -269,14 +277,33 @@ namespace SE.Runtime.Effects
             var sootLate = math.lerp(dust * .95f, new float3(.24f, .23f, .22f), dark);
             float lifeF = (1.05f + D * 1.9f) * (.8f + .4f * c.Fire);
 
-            // the fireball: simulated sprites standing on the ground, blooming, turning over and rising as they cool
-            int lobes = offView || crowd < .5f ? 1 : D > .4f && crowd > .8f ? 3 : 2;
+            // fuel: the fireball, simulated sprites standing on the ground, blooming, turning over and rising as they cool
+            int lobes = !fuel ? 0 : offView || crowd < .5f ? 1 : D > .4f && crowd > .8f ? 3 : 2;
             for (int i = 0; i < lobes; i++)
             {
                 float s = i == 0 ? 1f : .62f + R() * .18f;
                 var o = i == 0 ? float3.zero : new float3((R() - .5f) * D * .5f, 0, (R() - .5f) * D * .5f);
                 EmitBlast(p + o, new float3(0, .02f, 0), D * 3.4f * s * boost, D * .15f, lifeF * (i == 0 ? 1f : .78f + R() * .12f),
                     soot, sootLate, .97f, (.9f + 2.2f * c.Fire) * (i == 0 ? 1f : .7f), .8f, .015f, i == 0 ? -1f : 3f + R() * 5f, true, .05f, floor - D * .08f);   // the others hold early domes: a clump, not mushrooms
+            }
+            // a bomb's core: one small early dome of fire that is gone in about a third of a second
+            if (core && !offView)
+                EmitBlast(p, new float3(0, .02f, 0), D * 1.5f * boost, D * .3f, .34f, soot, sootLate, .95f, 1.6f, .8f, 0f, 3f + R() * 2f, true, .05f, floor - D * .08f);
+            // high explosive: a low, wide, dirty ground burst. Earth and dust billows punched out sideways and a little up,
+            // braked hard by the air so the cloud stays wide and close to the ground (no stem, no cap)
+            if (!fuel)
+            {
+                int burst = offView ? 1 : math.max(3, (int)((4f + 3f * math.min(k, 1.6f)) * detail));
+                var near = air ? soot : math.lerp(earth, soot, .3f);
+                var far = air ? sootLate : math.lerp(dust, sootLate, .45f);
+                for (int i = 0; i < burst; i++)
+                {
+                    float a = i / (float)burst * 6.283f + R() * .7f, r0 = D * (.08f + R() * .28f);
+                    var dir = new float3(math.cos(a), 0, math.sin(a));
+                    var v = dir * D * (1f + R() * .8f) + new float3(0, D * (air ? .1f : .3f + R() * .45f), 0);
+                    EmitBlast(p + dir * r0 + new float3(0, D * (.06f + R() * .12f), 0), v, D * (.8f + R() * .45f) * boost, D * .65f, 1.9f + R() * 1.2f + D * 1.5f,
+                        near, far, .9f, 0f, 2.6f, 0f, 22f + R() * 14f, false, .5f, floor);
+                }
             }
             Detonated?.Invoke(new BlastInfo { Point = p, Radius = D * .5f, Strength = k, Kind = c.Kind, Air = air });
             if (offView)
@@ -288,11 +315,12 @@ namespace SE.Runtime.Effects
             BlastLight(p, k, c.Fire);
 
             // fragments and burning debris: hot streaks flung out on arcs
-            int sparks = (int)((4 + 7 * k) * detail);
+            int sparks = (int)((fuel ? 4 + 7 * k : 2 + 3 * k) * detail);
             for (int i = 0; i < sparks; i++)
             {
                 var v = RandDir() * (1.1f + R() * 1.2f) * (.6f + .5f * k); v.y = math.abs(v.y) + .5f;
-                Emit(p + new float3(0, D * .1f, 0), v, .007f + .003f * k, 0, .4f + R() * .45f, new float3(1f, .82f, .45f), new float3(1f, .35f, .08f), 1f, true, 2.2f, .7f, -2f, Streak, default, true);
+                if (fuel) Emit(p + new float3(0, D * .1f, 0), v, .007f + .003f * k, 0, .4f + R() * .45f, new float3(1f, .82f, .45f), new float3(1f, .35f, .08f), 1f, true, 2.2f, .7f, -2f, Streak, default, true);
+                else Emit(p + new float3(0, D * .1f, 0), v * 1.3f, .005f + .002f * k, 0, .12f + R() * .14f, new float3(1f, .9f, .7f), new float3(.9f, .55f, .3f), .9f, true, 1.4f, .7f, -2f, Streak, default, true);
             }
 
             if (!air)
@@ -309,8 +337,8 @@ namespace SE.Runtime.Effects
                 int plumes = (int)((3 + 4 * dirt) * detail);
                 for (int i = 0; i < plumes; i++)
                 {
-                    float a = R() * 6.283f, spread = R() * .45f;
-                    var v = new float3(math.cos(a) * spread, 1f, math.sin(a) * spread) * (.9f + R() * .8f) * D * 2.4f * (.6f + .4f * dirt);
+                    float a = R() * 6.283f, spread = .25f + R() * .55f;   // a wide fan of earth, not a column
+                    var v = new float3(math.cos(a) * spread, 1f, math.sin(a) * spread) * (.9f + R() * .7f) * D * 1.8f * (.6f + .4f * dirt);
                     EmitBlast(p + new float3((R() - .5f) * D * .3f, D * .1f, (R() - .5f) * D * .3f), v, D * (.8f + R() * .4f) * boost, D * .8f, 1.6f + R() * .9f + D,
                         earth, math.lerp(earth, dust, .6f), .9f, 0f, 2.1f, -1.1f, 22f + R() * 14f, false, .5f, floor);
                 }
@@ -328,7 +356,7 @@ namespace SE.Runtime.Effects
                     float a = i / (float)surge * 6.283f + R() * .5f;
                     var dir = new float3(math.cos(a), 0, math.sin(a));
                     EmitBlast(p + dir * D * .25f + new float3(0, D * .12f, 0), dir * D * (1.6f + R() * .8f) + new float3(0, .02f, 0), D * (.5f + R() * .2f) * boost, D * .5f,
-                        2.4f + R() * 1.4f + D * 2f, math.lerp(dust, soot, .25f), dust * 1.05f, .55f, 0f, 2.2f, .01f, 24f + R() * 16f, false, .5f, floor);
+                        3f + R() * 1.6f + D * 2.5f, math.lerp(dust, soot, .25f), dust * 1.05f, .62f, 0f, 2.2f, 0f, 24f + R() * 16f, false, .5f, floor);
                 }
                 // the shock: a flat ring tearing out along the ground, the ground wave and (big blasts) the air shimmer
                 Emit(p + new float3(0, .015f, 0), float3.zero, D * .3f, D * 9f, .32f, dust * 1.2f, dust, .5f, false, 0, 0, 0, Ring);
@@ -339,13 +367,14 @@ namespace SE.Runtime.Effects
                 if (D >= .45f) Scorch(p, D * .45f);
             }
 
-            // the smoke it leaves: sun-lit billows that rise slowly and drift with the wind, darker and denser for bigger blasts
+            // the smoke it leaves: sun-lit billows that hang low for 10 to 20 s, spreading and thinning as the wind carries them
+            // off (a slow drift, barely any lift: settled smoke, not floating puffs), darker and denser for bigger blasts
             int linger = (int)((1.5f + 2.5f * c.Smoke) * detail * (load > .7f ? .5f : 1f));
             for (int i = 0; i < math.max(1, linger); i++)
             {
-                var o = new float3((R() - .5f) * D * .6f, D * (.6f + R() * .5f), (R() - .5f) * D * .6f);
-                EmitBlast(p + o, Wind * .03f + new float3((R() - .5f) * .04f, .05f + R() * .05f, (R() - .5f) * .04f) * (.6f + .4f * k), D * (1.3f + R() * .5f) * boost,
-                    D * (.32f + .1f * c.Smoke), 6f + R() * 3f + 3f * c.Smoke * k, math.lerp(soot, sootLate, .45f), sootLate, math.min(.88f, .56f + .16f * k * c.Smoke), 0f, .35f, .03f,
+                var o = new float3((R() - .5f) * D * .8f, D * (.35f + R() * .35f), (R() - .5f) * D * .8f);
+                EmitBlast(p + o, Wind * .04f + new float3((R() - .5f) * .03f, .012f + R() * .016f, (R() - .5f) * .03f) * (.6f + .4f * k), D * (1.3f + R() * .5f) * boost,
+                    D * (.16f + .05f * c.Smoke), 10f + R() * 5f + 4f * math.min(c.Smoke * k, 1.25f), math.lerp(soot, sootLate, .45f), sootLate, math.min(.8f, .5f + .14f * k * c.Smoke), 0f, .3f, .006f,
                     26f + R() * 14f, false, .5f, floor);
             }
             ShakeAt(p, .05f + .12f * k);
@@ -371,8 +400,15 @@ namespace SE.Runtime.Effects
                 var v = new float3(R() - .5f, .9f + R() * 1.3f, R() - .5f) * (1.2f + R()) * D * 2.4f;
                 Emit(p, v, .01f * k + .006f, .01f, .7f + R() * .5f, white, spray, .85f, false, 0, .4f, -2.8f, Streak, default, true);
             }
-            Emit(p + new float3(0, .012f, 0), float3.zero, D * .3f, D * 5f, 1.8f, white, spray, .35f, false, 0, 0, 0, Ring);
-            Emit(p + new float3(0, .01f, 0), float3.zero, D * .2f, D * 2.6f, 3.2f, spray, spray, .35f, false, 0, 0, 0, Ring);
+            // the foam: low, soft spray billows spreading over the water (flat foam rings were cut into hard sheets by the shore)
+            int foam = math.max(3, (int)(5f * detail));
+            for (int i = 0; i < foam; i++)
+            {
+                float a = i / (float)foam * 6.283f + R() * .6f;
+                var dir = new float3(math.cos(a), 0, math.sin(a));
+                EmitBlast(p + dir * D * .2f + new float3(0, D * .06f, 0), dir * D * (.7f + R() * .4f), D * (.5f + R() * .2f) * boost, D * .45f, 2.2f + R() * 1.2f,
+                    white, spray, .4f, 0f, 2.4f, 0f, 24f + R() * 14f, false, .5f, p.y);
+            }
             for (int i = 0; i < 3; i++)
                 EmitBlast(p + new float3((R() - .5f) * D * .5f, D * .3f, (R() - .5f) * D * .5f), Wind * .07f + new float3(0, .03f, 0), D * 1.1f * boost, D * .4f, 3.5f + R() * 2f,
                     white, spray, .3f, 0f, .4f, .01f, 30f + R() * 12f, false, .5f, p.y);
