@@ -126,7 +126,7 @@ All in `D:\Projects\se_scratch\fb\cleanup_shots\`:
   - Rerunning those 6 files alone: 63 of 63 pass.
   - `npm run test:load`: 1 of 1 passes.
   - spectator-delta did not fail.
-- Unity EditMode: under the editor lock (and the new BUILD_LOCK): 16 tests, 15 passed, 1 skipped (ignored), 0 failed (). The first attempt aborted when ILPP hit "paging file too small" during the parallel builds.
+- Unity EditMode: under the editor lock (and the new BUILD_LOCK): 16 tests, 15 passed, 1 skipped (ignored), 0 failed (`cleanup_shots\editmode.xml`). The first attempt aborted when ILPP hit "paging file too small" during the parallel builds.
 - **Unity player build:** the first attempt failed with Burst running out of memory, during 7 parallel lane builds. The rerun succeeded with 0 errors (`cleanup_shots\build2.log`).
 
 ## Release notes
