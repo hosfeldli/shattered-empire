@@ -177,8 +177,10 @@ Shader "SE/MireWorm"
                     float veins = saturate(1 - abs(MireNoise(i.hide * .9 + float2(T * .7, 0)) - .5) * 6);
                     half k = (half)i.data.x;
                     color = SE_Shade(half3(.05h, .02h, .01h), i.positionWS, n, 0)
-                        + (half3)_Ember.rgb * (half)((2.2 + 4.5 * k) * (.35 + .65 * facing) + veins * 2.5 * k)
-                        + half3(1.0h, .85h, .5h) * (half)(pow(facing, 4) * 3.0 * k);
+                        // (captures: brighter read as a flat cream patch, the tonemapper washing it out; deep red-orange, a hot
+                        // middle only at the pulse's peak, a dark crust round its rim)
+                        + half3(.9h, .22h, .03h) * (half)((.8 + 1.6 * k) * (.25 + .75 * facing * facing) + veins * 1.1 * k)
+                        + half3(1.0h, .55h, .15h) * (half)(pow(facing, 6) * 1.2 * k * k);
                 }
                 if (any(isnan(color)) || any(isinf(color))) color = albedo;
                 color = clamp(color, 0, 12.0h);

@@ -527,7 +527,7 @@ namespace SE.Runtime.Horde
                     PosYaw = new float4(b.P - new float3(0, .6f * M * grow, 0), b.Yaw),
                     Motion = new float4(M * grow, 5, b.Start, b.Seed),
                     Events = new float4(1.6f, .6f, 0, 0),
-                    Extra = new float4(b.Spin, b.Start, 1f, 0),
+                    Extra = new float4(b.Spin, b.Start, 1f, Fx ? -.5f : 0f),   // blightfx: tumbling, the pale belly darkened with tar
                 };
                 if (lod == 0) outs[0][c0++] = inst; else if (lod == 1) outs[1][c1++] = inst; else outs[2][c2++] = inst;
                 var p = (Vector3)b.P;
@@ -618,7 +618,8 @@ namespace SE.Runtime.Horde
                     PosYaw = new float4(p.x, p.y - (slump ? 0f : .25f * s), p.z, hk.Yaw),
                     Motion = new float4(s, hk.Clip, slump ? time - .62f : 0f, hk.Seed),
                     Events = new float4(slump ? 1f : 0f, smoulder, 0f, hk.Roll),
-                    Extra = new float4(0f, 0f, 0f, -hk.Char),
+                    // (captures: belly-up, the model's pale underside read as cream paper cut-outs on the ground: tar-dark at least)
+                    Extra = new float4(0f, 0f, 0f, -Mathf.Max(hk.Char, .6f)),
                 };
                 if (lod == 0) outs[0][c0++] = inst; else if (lod == 1) outs[1][c1++] = inst; else outs[2][c2++] = inst;
                 los[lod] = Vector3.Min(los[lod], p - Vector3.one * s * 1.6f); his[lod] = Vector3.Max(his[lod], p + Vector3.one * s * 1.6f);
