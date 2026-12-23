@@ -37,7 +37,11 @@
      "type": "bullets",
      "items": [
       "The body cam hides the command overlays (path lines, rings, icons, health bars, markers and build grids) and brings them all back when you leave. Warnings such as \"under attack\" still show.",
-      "The scout buggy has been rebuilt as a light recon buggy: an open roll cage, long-travel suspension, big off-road tyres, a pintle gun, a spare wheel and jerry cans, in matte weathered paint with a small faded team mark."
+      "The scout buggy has been rebuilt as a light recon buggy: an open roll cage, long-travel suspension, big off-road tyres, a pintle gun, a spare wheel and jerry cans, in matte weathered paint with a small faded team mark.",
+      "A base whose headquarters is destroyed now stays a destroyed base instead of turning back into a ruined town: the wrecked HQ on its pad, scorched and cratered roads and pads, burnt-out facilities and broken perimeter walls.",
+      "A destroyed base you capture and restore keeps the ruins of its lost facilities until you build on those pads again.",
+      "AI opponents now build an air arm from Tier II: the airfield goes up around minute 9 instead of 20, and the AI saves for helicopters, Warthogs and fighter jets instead of letting its ground factories spend everything first.",
+      "AI air wings are about three times larger in the mid game, fly twice as many sorties (patrols over the front, attacks on armour and aircraft, strikes) and still keep away from heavy air defence."
      ]
     }
    ]
