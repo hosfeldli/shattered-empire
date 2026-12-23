@@ -116,7 +116,6 @@
             "Supply drops land a crate of materials or energy on contested ground, marked by orange smoke. Units standing on it collect it; if two sides stand on it, nobody does. Later drops are worth more.",
             "AI",
             "The AI recalls aircraft from storm fronts before they are grounded, and fights over supply drops it is close enough and strong enough to take.",
-            "Hits that exploit a counter now show a brief \"Effective\" tag over the target, and hits a unit shrugs off show \"Resisted\". Tags are throttled and fold together so big fights stay readable.",
             "Battle reports end with one line per side on how the counters played out, for example \"Your tanks lost 6 to anti-armour squads (a hard counter).\"",
             "When an AI rival changes its production to answer your army, a short \"Enemy adapting\" notice tells you what it is massing and against which of your units.",
             "The victory and defeat screen has a match report: a timeline of every army's value, numbered key battles, base captures and the AI's biggest moves. In Blight it shows the waves and the Mire's moves instead.",
