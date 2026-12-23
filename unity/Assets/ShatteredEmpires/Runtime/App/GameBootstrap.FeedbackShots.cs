@@ -381,7 +381,9 @@ namespace SE.Runtime.App
                 string tag = "roads_" + opts.Get("biome", "auto");
                 var home = P(fbStage?["home"]);
                 var near = new float2(home.x, home.z);
-                var audit = city.AuditCountryRoads(near, 40f);
+                // artaudit 2026-12-23: -fb-roads-reach N widens the audit and the spot search (the sandbox maps have few country roads near home)
+                float reach = float.TryParse(opts.Get("fb-roads-reach", "40"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var rr) ? rr : 40f;
+                var audit = city.AuditCountryRoads(near, reach);
                 Debug.Log($"FB-SHOTS roads audit {tag}: pieces {audit.Pieces}, compound lanes {audit.CompoundLanes}, samples {audit.Samples}, "
                     + $"sunk>{SE.Runtime.Cities.CityRenderer.AuditSink:0.000} {audit.Sunk} ({100f * audit.Sunk / Mathf.Max(1, audit.Samples):0.00}%) max {audit.MaxSink:0.000} at {audit.SinkAt}, "
                     + $"floating>{SE.Runtime.Cities.CityRenderer.AuditFloat:0.000} {audit.Floating} ({100f * audit.Floating / Mathf.Max(1, audit.Samples):0.00}%) max {audit.MaxFloat:0.000} at {audit.FloatAt}, "
@@ -391,9 +393,10 @@ namespace SE.Runtime.App
                     Cam(at, d, yaw, pitch); yield return Settle(settle); Cam(at, d, yaw, pitch); yield return Shot(tag + "_" + name);
                 }
                 Vector3 V(float2 p) => new Vector3(p.x, 0, p.y);
-                int Nearest(System.Func<int, bool> ok, float reach = 40f)
+                int Nearest(System.Func<int, bool> ok, float within = 0f)
                 {
-                    int best = -1; float bestD = reach * reach;
+                    if (within <= 0f) within = reach;
+                    int best = -1; float bestD = within * within;
                     for (int t = 0; t < g.N; t++)
                     {
                         if (wm.Known[t] == 0 || !ok(t)) continue;
@@ -427,7 +430,7 @@ namespace SE.Runtime.App
                 {
                     if (!city.CountryRoadHex(t) || !Far(t)) continue;
                     float dx = g.DxWrap(home.x, g.CenterX(t)), dz = g.CenterZ(t) - home.z;
-                    if (dx * dx + dz * dz > 1600f) continue;
+                    if (dx * dx + dz * dz > reach * reach) continue;
                     for (int d = 0; d < 6; d++)
                     {
                         int n = g.Nb[t * 6 + d];
@@ -446,7 +449,7 @@ namespace SE.Runtime.App
                     yield return View("dirt_low", TileAt(lane), 1.2f, RoadYaw(lane) + 10f, 12f);
                     yield return View("dirt_tactical", TileAt(lane), 5f, RoadYaw(lane) + 35f);
                 }
-                int crossing = Nearest(t => wm.Road[t] != 0 && SE.Runtime.Cities.RoadCurve.IsWet(wm, t) && !wm.IsUrban(t), 60f);
+                int crossing = Nearest(t => wm.Road[t] != 0 && SE.Runtime.Cities.RoadCurve.IsWet(wm, t) && !wm.IsUrban(t), Mathf.Max(60f, reach));
                 if (crossing >= 0) { yield return View("bridge_close", TileAt(crossing), 2.6f, 30f, 28f); yield return View("bridge_low", TileAt(crossing), 1.8f, 120f, 12f); }
                 yield return View("network_operational", home, 18f, 20f);
                 yield return View("network_tactical", home + new Vector3(4f, 0, 3f), 8f, 20f);
