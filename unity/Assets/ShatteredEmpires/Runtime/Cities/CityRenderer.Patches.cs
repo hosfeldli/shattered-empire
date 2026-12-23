@@ -76,6 +76,7 @@ namespace SE.Runtime.Cities
 
         public void Update(Vector3 cameraPos, Landscape.TerrainRenderer terrain)
         {
+            if (terrain != null) terrain.RockBlockedAt ??= IsRockBlocked;   // artaudit 2026-12-23: no boulders in plazas and sites
             UpdateCells(cameraPos, terrain);
             UpdatePatches();
         }

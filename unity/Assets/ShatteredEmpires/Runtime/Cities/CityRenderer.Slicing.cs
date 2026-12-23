@@ -208,7 +208,6 @@ namespace SE.Runtime.Cities
                     ComposeOldWorld(t);
                     long th3 = System.Diagnostics.Stopwatch.GetTimestamp();
                     terrain.SetBlocked(t, IsBlocked(t));
-                    terrain.SetRockBlocked(t, IsRockBlocked(t));
                     long th4 = System.Diagnostics.Stopwatch.GetTimestamp();
                     double kk = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
                     HexLoopMs[1] += (th3 - th2) * kk; HexLoopMs[2] += (th4 - th3) * kk;

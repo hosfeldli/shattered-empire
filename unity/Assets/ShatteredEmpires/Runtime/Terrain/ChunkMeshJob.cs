@@ -1242,7 +1242,7 @@ namespace SE.Runtime.Landscape
                         else if (treeA < TreesA.Length) TreesA[treeA++] = inst;
                     }
                     // R13: rock outcrops and scattered boulders (the rocky desert above all; fells, hills and tundra elsewhere)
-                    // artaudit 2026-12-23: never in a settlement plaza, base compound or point site (TerrainRenderer.SetRockBlocked)
+                    // artaudit 2026-12-23: never in a settlement plaza, base compound or point site (TerrainRenderer.RockBlockedAt)
                     if ((Blocked[lr * Cs + lq] & RockBlockBit) == 0) PlaceRocks(v, i, b, cx, cz, ref rocks, ref outcrops, ref screes);
                     // Meadows and forest edges have coherent groundcover, with a quiet soil base
                     // beneath it. All placement is seeded and regenerated only with its chunk.

@@ -201,7 +201,16 @@ namespace SE.Runtime.Landscape
         }
 
         /// <summary>Set the no-tree flag of a tile; rebuilds its chunk only when the flag changes.</summary>
-        public void SetBlocked(int tile, bool blocked) => SetBlockBit(tile, BlockCity, blocked);
+        public void SetBlocked(int tile, bool blocked)
+        {
+            SetBlockBit(tile, BlockCity, blocked);
+            if (RockBlockedAt != null) SetBlockBit(tile, BlockRock, RockBlockedAt(tile));
+        }
+
+        /// <summary>artaudit 2026-12-23: whether a tile is under a settlement plaza, base compound or point site (no boulders
+        /// there; trees and grass are unaffected). CityRenderer supplies it; <see cref="SetBlocked"/> applies it as the city
+        /// composes the tile.</summary>
+        public System.Func<int, bool> RockBlockedAt;
 
         /// <summary>
         /// Mark a tile as battle wasteland (no trees). Perf pass 2: this used to share the town flag, so the ground
@@ -210,10 +219,6 @@ namespace SE.Runtime.Landscape
         /// now separate bits (PerfFlags.LegacyTrees restores the shared flag).
         /// </summary>
         public void SetWasteland(int tile, bool wasteland) => SetBlockBit(tile, PerfFlags.LegacyTrees ? BlockCity : BlockWaste, wasteland);
-
-        /// <summary>artaudit 2026-12-23: no boulders on a tile under a settlement plaza, base compound or point site (trees and
-        /// grass are unaffected; CityRenderer sets it as it composes the tile).</summary>
-        public void SetRockBlocked(int tile, bool blocked) => SetBlockBit(tile, BlockRock, blocked);
 
         const byte BlockCity = 1, BlockWaste = 2, BlockRock = 4;
 
