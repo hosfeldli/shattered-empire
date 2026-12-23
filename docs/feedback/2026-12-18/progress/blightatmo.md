@@ -75,7 +75,11 @@ Run them on their own (`--only=mireatmo,mirecorrupt`). After the mire, creature 
 ## Captures
 - Before: `D:\Projects\se_scratch\fb\blightatmo_shots\before` (mire, mirecreatures, mirehive).
 - After, first build: `D:\Projects\se_scratch\fb\blightatmo_shots\after` (all groups) and `after_atmo` (atmosphere and corruption alone).
-- After, final build (stronger gloom and arrival, larger haze): `D:\Projects\se_scratch\fb\blightatmo_shots\after_atmo2`.
+- After, final build (stronger gloom and arrival, larger haze): `D:\Projects\se_scratch\fb\blightatmo_shots\after_atmo2`. This is also the "before" for the flare rework (its atmo_night_* frames).
+- Night flares after the rework: `D:\Projects\se_scratch\fb\blightatmo_shots\after_flares2` (atmo_night_*, atmo_flare_0-2). The intermediate build is in `after_flares`.
+  - The flare reads as a bright point with a soft halo and a lit smoke puff.
+  - The ground under it is lit warm, and buildings, towers and trees throw long shadows away from it (atmo_flare_0, atmo_flare_2). The rest of the field stays dark.
+  - Frame rate with 3–4 flares and 8,000–14,000 live particles: 46–64 FPS.
 
 What I saw:
 - **Night:** works and stays readable. Flares light a pool of ground, the slick's embers glow, and fire and tracers stand out (atmo_night_close, atmo_night_wide).
@@ -91,7 +95,12 @@ Player at 1920×1080, High preset, same machine, frame rate at each capture:
 - No capture fell below 30 FPS except the first warm-up frame. All the new work runs at 4 Hz, or per corrupted hex, or reuses existing pools.
 
 ## Tests
-See the final section (filled in after the merge with feature/unity-client).
+Run after `git merge feature/unity-client`:
+- `npm test`: 780 tests, 779 pass, 0 fail (1 skipped). This includes the two new night-wave tests in `test/blight-director.test.js`: the rules, and decided at the breather, on the wire, saved and restored, and off in Versus.
+- Unity EditMode: 16 tests, 15 pass, 0 fail, 1 ignored (`D:\Projects\se_scratch\fb\blightatmo_logs\editmode.xml`).
+  - The first two runs stopped at script compilation. One had an ILPostProcessor out-of-memory error and one a locked DLL, both while other lanes' editors were building.
+  - The third run compiled and passed.
+- Player builds: a1–a4 built cleanly, apart from two a4 attempts that failed on the same machine load (ILPP and Burst out of memory).
 
 ## Audio licences
 - No new recordings. The drone, the far horn, the arrival rumble, the wet burst and the wet cracks are synthesized at load in `Horde/HordeAudio.cs`.
