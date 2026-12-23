@@ -45,8 +45,8 @@ namespace SE.Runtime.Military
             public int Pose;
             /// <summary>Seconds since the unit last fired (large: not recently).</summary>
             public float ShotAge;
-            /// <summary>Aircraft: drawn height above the ground.</summary>
-            public float Altitude;
+            /// <summary>Aircraft: drawn height above the ground; a tank's gun elevation (rad).</summary>
+            public float Altitude, GunElevation;
         }
 
         /// <summary>The unit whose point of view is shown, or -1.</summary>
@@ -55,6 +55,8 @@ namespace SE.Runtime.Military
         public int PovFigure = -1;
         /// <summary>Set when the man with the camera fell and another took it this frame (a short glitch on the feed).</summary>
         public bool PovFigureChanged;
+        /// <summary>bodycam2: the mouse look's turn of the camera man's body (map radians, added to his drawn facing; BodyCam.cs).</summary>
+        public float PovBodyTurn;
         public PovMount Pov;
         /// <summary>The renderer's frame counter (compare with <see cref="PovMount.Frame"/>).</summary>
         public int PovFrame => frameNo;
@@ -119,26 +121,37 @@ namespace SE.Runtime.Military
             var swivel = turreted ? math.mul(rot, quaternion.RotateY(facing - turret[slot])) : rot;
             // where the camera rides, in model units: the commander's hatch on a turret, the gunner at a pintle mount, the
             // driver's hatch or the cab otherwise (tools/blender/build_military.py proportions; true-proportion tracked hulls)
-            float3 local; bool onTurret = turreted;
+            float3 local; bool onTurret = turreted, onGun = kind == Kind.Tank || kind == Kind.AutoTank;
             switch (kind)
             {
-                case Kind.Tank: local = new float3(.075f, .55f, -.02f); break;
-                case Kind.AutoTank: local = new float3(0f, .5f, .06f); break;
+                // bodycam2 (2026-12-23): on a tank the camera is bolted to the gun's sleeve ahead of the mantlet, on its right
+                // (a gun camera), so it traverses with the turret and elevates with the gun (pivoting on the trunnion), with the
+                // barrel running out in frame beside it
+                case Kind.Tank: local = new float3(.085f, .47f, .34f); break;
+                case Kind.AutoTank: local = new float3(.075f, .41f, .3f); break;
                 case Kind.SpGun: local = new float3(.09f, .64f, .05f); break;
                 case Kind.Ifv: local = new float3(.06f, .52f, .04f); break;
                 case Kind.ArmoredCar: local = (float3)CarRing + new float3(0f, .2f, -.03f); break;
-                case Kind.Technical: local = (float3)TechMount + new float3(0f, .27f, -.02f); break;
+                case Kind.Technical: local = (float3)TechMount + new float3(.02f, .34f, -.13f); break;   // bodycam2: the gunner's eye over the gun (was in its top cover)
                 case Kind.AirDefense: local = new float3(.08f, .5f, .1f); break;
-                case Kind.Buggy: local = new float3(-.06f, .3f, .02f); onTurret = false; break;
+                case Kind.Buggy: local = new float3(0f, .568f, -.205f); onTurret = false; break;   // bodycam2: the gunner's helmet camera over the pintle gun (build_support.py SC_EYE)
                 case Kind.FieldGun: local = new float3(.05f, .2f, -.32f); onTurret = false; break;
                 case Kind.Apc: local = new float3(-.1f, .43f, .26f); onTurret = false; break;
                 default: local = new float3(-.09f, .4f, .34f); onTurret = false; break;   // truck cabs, the launcher's cab
             }
             var mount = onTurret ? swivel : rot;
+            float3 point = at + math.rotate(mount, local * scale);
+            if (onGun)
+            {
+                // the trunnion (the barrel's pivot, AddVehicle: y .42, .17 forward): the camera swings about it with the gun
+                float3 trunnion = new float3(0f, kind == Kind.AutoTank ? .362f : .42f, .17f);
+                mount = math.mul(swivel, quaternion.RotateX(-gunElev[slot]));
+                point = at + math.rotate(swivel, trunnion * scale) + math.rotate(mount, (local - trunnion) * scale);
+            }
             Pov = new PovMount
             {
                 Frame = frameNo, Category = 1, KindName = kind.ToString(),
-                Point = (Vector3)(at + math.rotate(mount, local * scale)), Rotation = mount, Body = rot,
+                Point = (Vector3)point, Rotation = mount, Body = rot, GunElevation = onGun ? gunElev[slot] : 0f,
                 Facing = onTurret ? turret[slot] : facing, HullFacing = facing, Scale = scale,
                 Speed = speed[slot], TurnRate = turnRate[slot], ShotAge = shotAge,
             };
@@ -168,5 +181,7 @@ namespace SE.Runtime.Military
         }
 
         float frameTime;
+        // bodycam2: the shown aircraft's turn rate, averaged over its circuit (Fly)
+        float povTurn;
     }
 }

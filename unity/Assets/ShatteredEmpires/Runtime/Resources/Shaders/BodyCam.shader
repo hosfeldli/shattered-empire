@@ -1,5 +1,12 @@
 // Body cam footage (2026-12-23, Effects/BodyCamPost.cs): the frame as helmet or body-cam footage, after URP's post.
-// _SE_BodyCam: x static, y black, z blur, w whiteout; _SE_BodyCam2: x glitch, y time, z exposure, w shake.
+// _SE_BodyCam: x static, y black, z blur, w whiteout; _SE_BodyCam2: x glitch, y time, z exposure, w shake;
+// _SE_BodyCam3: xy the sun's viewport position, z sun glare 0..1 (the sun in or near the frame), w the scene-brightness
+// change the sensor has not yet caught up with (BodyCam.cs auto-exposure).
+// bodycam2 (2026-12-23, user: "like real helmet-cam combat footage, not fog"): an action camera's look. A wide lens with
+// strong barrel distortion and a little lateral colour toward the edges, the camera's own sharpening, 4:2:0 chroma and a
+// faint macroblock step of a compressed stream, fine luma grain; graded in display space with a punchy S-curve that keeps
+// a lifted black floor (no crushed shadows), natural, slightly warm colour (no grey-green cast), a soft highlight shoulder
+// and a veil of glare when the lens faces the sun.
 Shader "SE/BodyCam"
 {
     SubShader
@@ -17,14 +24,23 @@ Shader "SE/BodyCam"
 
             float4 _SE_BodyCam;
             float4 _SE_BodyCam2;
+            float4 _SE_BodyCam3;
 
             float3 Tap(float2 uv) { return SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp, saturate(uv), 0).rgb; }
             float Hash(float2 p) { return frac(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453); }
+            float Luma(float3 c) { return dot(c, float3(.2126, .7152, .0722)); }
+
+            // the lens: barrel distortion in aspect-true radius (1 at the corners), normalised so the corners stay put and
+            // the middle is magnified (BodyCam.Fov is widened to match)
+            static const float K = .26;
+            float Radius2(float2 c) { float a = _ScreenParams.x / _ScreenParams.y; float2 q = c * float2(a, 1); return dot(q, q) / ((a * a + 1) * .25); }
+            float2 Lens(float2 uv, out float r2) { float2 c = uv - .5; r2 = Radius2(c); return .5 + c * (1 + K * r2) / (1 + K); }
 
             half4 Frag(Varyings input) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
                 float2 uv = input.texcoord;
+                float2 px = 1 / _ScreenParams.xy;
                 float t = _SE_BodyCam2.y;
                 float glitch = _SE_BodyCam2.x;
                 // tearing: a few horizontal bands slip sideways while the feed glitches
@@ -32,42 +48,58 @@ Shader "SE/BodyCam"
                 float band = floor(uv.y * 22);
                 float slip = Hash(float2(band, tick)) - .5;
                 uv.x += slip * .07 * glitch * step(1 - glitch * .7, Hash(float2(band * 1.7 + 3, tick)));
-                // a wide lens: barrel distortion normalised so the corners stay on screen
-                float2 c = uv - .5;
-                float r2 = dot(c, c);
-                float2 d = c * (1 + .16 * r2) / (1 + .16 * .5);
-                float2 uvD = d + .5;
-                // colour fringing toward the edges
-                float ca = .0015 + r2 * .007;
+                float r2;
+                float2 uvD = Lens(uv, r2);
+                float2 d = uvD - .5;
+                // lateral colour: red and blue a few pixels apart toward the corners, none in the middle
+                float ca = .0004 + .0042 * r2 * r2;
                 float3 col = float3(Tap(.5 + d * (1 + ca)).r, Tap(uvD).g, Tap(.5 + d * (1 - ca)).b);
-                // a small, slightly soft sensor; a close blast smears it
-                float blur = .0008 + _SE_BodyCam.z * .0045;
-                float3 soft = Tap(uvD + float2(blur, 0)) + Tap(uvD - float2(blur, 0)) + Tap(uvD + float2(0, blur * 1.7)) + Tap(uvD - float2(0, blur * 1.7));
-                col = lerp(col, soft * .25, saturate(.3 + _SE_BodyCam.z));
-                // exposure (lagging auto-exposure), then the footage grade: crushed blacks, hard contrast, washed colour, a green cast
-                col *= _SE_BodyCam2.z * 1.12;
-                // units and effects 2026-12-23: a shadow lift (a small sensor's wide latitude), so backlit soldiers, vehicles and
-                // walls keep their detail instead of going to black silhouettes against the sky
-                col = pow(max(col, 0), .74) * .94 + .025;
-                col = col / (1 + col * .35);
-                float luma = dot(col, float3(.299, .587, .114));
-                col = lerp(luma.xxx, col, .6);
-                col = saturate((col - .45) * 1.1 + .45 + .012);   // contrasty, the blacks crushed but not to pure black
-                col *= float3(.95, 1.02, .93);
-                // sensor noise, heavier in the shadows, re-rolled every frame
-                float n = Hash(floor(input.texcoord * _ScreenParams.xy) + frac(t * 37.1) * 311) - .5;
-                col += n * (.035 + .08 * (1 - saturate(luma * 1.6)));
-                // vignette
-                col *= saturate(1.08 - r2 * 1.5);
+                // the camera's sharpening (an unsharp mask a pixel and a bit wide); a close blast smears the frame instead
+                float blur = saturate(_SE_BodyCam.z);
+                float2 rad = px * 1.25 + blur * .0045;
+                float3 soft = (Tap(uvD + float2(rad.x, 0)) + Tap(uvD - float2(rad.x, 0)) + Tap(uvD + float2(0, rad.y)) + Tap(uvD - float2(0, rad.y))) * .25;
+                col = max(col + (col - soft) * (.65 * (1 - saturate(blur * 2)) - blur), 0);
+                // the stream: chroma at a quarter resolution (4 px blocks) and a faint 16 px macroblock step in luma
+                float2 pix = uv * _ScreenParams.xy;
+                float rb;
+                float3 c4 = Tap(Lens((floor(pix / 4) + .5) * 4 * px, rb));
+                float l16 = Luma(Tap(Lens((floor(pix / 16) + .5) * 16 * px, rb)));
+                float l = Luma(col);
+                col = l + lerp(col - l, c4 - Luma(c4), .55);
+                col += (l16 - l) * .045;
+                // exposure: the lagging auto-exposure, times the brightness change it has not caught up with
+                col = max(col, 0) * _SE_BodyCam2.z * _SE_BodyCam3.w;
+                // a soft highlight shoulder (no hard clip in a blown sky)
+                col = lerp(col, .78 + .22 * (1 - exp(-max(col - .78, 0) / .22)), step(.78, col));
+                // ---- the grade, in display space
+                float3 g = pow(saturate(col), 1 / 2.2);
+                float3 s = g * g * (3 - 2 * g);
+                g = lerp(g, s, .42);                           // punchy contrast
+                g = .03 + g * .97;                             // a black floor: shadows keep their detail
+                g += .05 * pow(saturate(1 - g * 3.2), 2);      // and a soft lift in the deepest shadows (backlit men keep their faces)
+                float lg = Luma(g);
+                g = lerp(lg.xxx, g, 1.04);                     // natural saturation
+                g *= float3(1.01, 1.0, .985);                  // a little warm
+                g += float3(.01, .004, -.006) * smoothstep(.55, 1, lg);   // warmer highlights
+                // glare: a veil and a bloom round the sun when the lens faces it
+                float glare = saturate(_SE_BodyCam3.z);
+                float2 sv = (uvD - _SE_BodyCam3.xy) * float2(_ScreenParams.x / _ScreenParams.y, 1);
+                float sd2 = dot(sv, sv);
+                g += float3(1, .9, .74) * glare * (.07 + .55 * exp(-sd2 * 22) + .25 * exp(-sd2 * 260));
+                // grain: fine luma noise, re-rolled every frame, a little heavier in the shadows
+                float n = Hash(floor(pix) + frac(t * 37.1) * 311) - .5;
+                g += n * (.022 + .03 * (1 - saturate(lg * 1.5)));
+                // lens shading toward the corners
+                g *= 1 - .2 * r2 * r2;
                 // whiteout: a blast too close for the sensor
-                col = lerp(col, float3(1, 1, .96), saturate(_SE_BodyCam.w));
+                g = lerp(g, float3(1, 1, .97), saturate(_SE_BodyCam.w));
                 // static: the feed taking over or dying (coarse snow with rolling scan lines)
                 float st = saturate(_SE_BodyCam.x);
                 float snow = Hash(floor(input.texcoord * _ScreenParams.xy / 2) + tick * 13.1);
                 float lines = step(.55, frac(uv.y * 160 + t * 31)) * .12;
-                col = lerp(col, (snow * .85 + lines).xxx, st * .9);
-                col *= 1 - saturate(_SE_BodyCam.y);
-                return half4(col, 1);
+                g = lerp(g, (snow * .85 + lines).xxx, st * .9);
+                g *= 1 - saturate(_SE_BodyCam.y);
+                return half4(pow(saturate(g), 2.2), 1);
             }
             ENDHLSL
         }

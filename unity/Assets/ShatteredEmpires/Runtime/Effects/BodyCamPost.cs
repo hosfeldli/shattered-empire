@@ -9,16 +9,17 @@ namespace SE.Runtime.Effects
 {
     /// <summary>
     /// Body cam footage (2026-12-23): while a unit's point of view is shown (<see cref="BodyCam"/>), one full-screen pass
-    /// after URP's post-processing turns the frame into helmet-camera footage (SE/BodyCam): a wide lens with barrel
-    /// distortion and colour fringing toward the corners, a slightly soft small sensor, a crushed, contrasty,
-    /// desaturated grade with a faint green cast, noise that grows in the shadows, a heavy vignette, and the shocks the
+    /// after URP's post-processing turns the frame into helmet-camera footage (SE/BodyCam): a wide action-camera lens with
+    /// barrel distortion and light colour fringing toward the corners, the camera's sharpening and a compressed stream's
+    /// chroma and macroblocks, a punchy, slightly warm grade with a lifted black floor (bodycam2), fine grain, lens
+    /// shading, glare when the lens faces the sun, and the shocks the
     /// controller drives (blast blur and whiteout, the static and tearing of a feed taking over or dying, the black of a
     /// lost signal). Exposure follows the controller's slow auto-exposure. Nothing runs while no view is shown.
     /// PerfFlags.OffBodycamFx (-perf-off bodycamfx) shows the view without the footage look.
     /// </summary>
     public sealed class BodyCamPost : System.IDisposable
     {
-        static readonly int ShockId = Shader.PropertyToID("_SE_BodyCam"), FeedId = Shader.PropertyToID("_SE_BodyCam2");
+        static readonly int ShockId = Shader.PropertyToID("_SE_BodyCam"), FeedId = Shader.PropertyToID("_SE_BodyCam2"), SunId = Shader.PropertyToID("_SE_BodyCam3");
         readonly BodyCam view;
         readonly Material material;
         readonly FootagePass pass;
@@ -44,6 +45,7 @@ namespace SE.Runtime.Effects
             if (!on) return;
             material.SetVector(ShockId, new Vector4(view.Static, view.Black, view.Blur, view.Whiteout));
             material.SetVector(FeedId, new Vector4(view.Glitch, Time.unscaledTime % 600f, Mathf.Max(.2f, view.Exposure), view.Shake));
+            material.SetVector(SunId, new Vector4(view.SunView.x, view.SunView.y, view.Glare, view.SceneGain));
         }
 
         void BeginCamera(ScriptableRenderContext context, Camera cam)
