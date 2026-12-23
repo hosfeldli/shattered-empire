@@ -55,6 +55,12 @@ bool SER_DirtHole(float2 p, float c, half churn, bool ruined)
     return ruined && SEY_Noise(p * 9.0) < churn * .5;
 }
 
+// roads pass (2026-12-23): 1 restores the old dirt track look (PerfFlags roadfix, before shots)
+float _SE_RoadsOld;
+
+// How far a dirt track's edge wanders in or out (verge coordinate), along its length: the same at a point for both bands.
+float SER_TrackWobble(float2 p) { return (SEY_Noise(p * 1.4 + 2.0) - .5) * .16 + (SEY_Noise(p * 4.3 + 7.0) - .5) * .05; }
+
 // Weather a road pixel. albedo is the vertex colour (sRGB); height and gloss feed relief and spec. May clip.
 half3 SE_Road(half3 albedo, float3 wp, uint surface, float2 uv, inout half height, inout half gloss)
 {
@@ -64,6 +70,7 @@ half3 SE_Road(half3 albedo, float3 wp, uint surface, float2 uv, inout half heigh
     bool disc = (surface & 1024u) != 0u;
     bool deck = (surface & 2048u) != 0u;
     bool paved = kind == 5u;
+    bool oldLook = _SE_RoadsOld > .5;
     float2 p = wp.xz;
     float fw = max(max(fwidth(p.x), fwidth(p.y)), 1e-5);
     float near = saturate(.025 / fw);   // fine detail fades out at operational zoom and beyond
@@ -155,6 +162,21 @@ half3 SE_Road(half3 albedo, float3 wp, uint surface, float2 uv, inout half heigh
                 height = (half)(1.0 - bowl * .6);
                 if (d > .85 && SEY_Noise(p * 30.0) > .5) clip(-1);
             }
+        }
+        else if (!oldLook)
+        {
+            // roads pass (2026-12-23): a dirt track's edge is trampled turf, not a pale band: the track's width wanders
+            // (SER_TrackWobble), the trodden margin is darker earth with grass through it, and the fray into the turf is a
+            // broad dither at range (fine noise only where it resolves), so the edge is soft at every zoom
+            float wob = SER_TrackWobble(p);
+            float edge = .60 + wob;
+            if (v > edge + .10) clip(-1);
+            if (c < 1.0 && SER_DirtHole(p, c, churn, ruined)) clip(-1);
+            float thin = saturate((v - (edge - .16)) / .26);
+            float fray = lerp(SEY_Noise(p * 6.5) * .6 + SEY_Noise(p * 2.3) * .4, SEY_Noise(p * 30.0) * .6 + SEY_Noise(p * 7.0) * .4, near);
+            if (fray < thin * .95) clip(-1);
+            col = lerp(albedo * .86h, half3(.31h, .31h, .23h), .45h + (half)thin * .25h) * (half)(.88 + .22 * fine * near + .14 * g2);
+            height = (half)(.85 + .2 * fine * near);
         }
         else
         {
@@ -251,9 +273,22 @@ half3 SE_Road(half3 albedo, float3 wp, uint surface, float2 uv, inout half heigh
         col = lerp(col, lerp(SER_Mud, half3(.16h, .17h, .17h), .6h), puddle * .85h);
         gloss = max(gloss, puddle * .75h);
         height = lerp(height, .2h, puddle);
+        if (!oldLook)
+        {
+            // roads pass (2026-12-23): worn earth, not tape: broad damp and dusty lengths, the ruts darker and wetter, grass
+            // creeping in from the margins; the edge wanders with the verge's (same SER_TrackWobble), so the width varies
+            col *= (half)lerp(.80, 1.10, SEY_Fbm(p * .7 + 11.0));
+            col = lerp(col, col * half3(.80h, .82h, .74h), (half)rut * .45h);
+            float wob = SER_TrackWobble(p);
+            if (!disc && e > .86 + wob * 2.0) clip(-1);
+            col = lerp(col, half3(.33h, .33h, .25h), (half)smoothstep(.55, .86 + wob * 2.0, e) * .55h);
+        }
+        else
+        {
         // the edge: ragged, into the trampled verge beneath
         if (!disc && e > .90) clip(-1);
         col = lerp(col, col * 1.08h, (half)smoothstep(.70, .90, e) * .5h);
+        }
         // shelling churns the track to mud; a ruined stretch is mostly gone
         col = lerp(col, SER_Mud * (half)(.75 + .5 * SEY_Noise(p * 25.0)), churn * .75h);
         height -= churn * (half)SEY_Noise(p * 20.0) * .8h;

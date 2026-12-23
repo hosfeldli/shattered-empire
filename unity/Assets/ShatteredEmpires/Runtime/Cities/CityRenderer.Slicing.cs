@@ -433,6 +433,21 @@ namespace SE.Runtime.Cities
                     continue;
                 }
                 if (!restored && route.Lot >= 0) { LotApron(route); if (ComposeOverBudget) yield return false; continue; }   // env-art
+                if (route.Country)
+                {
+                    // shoreline roads pass (2026-12-23): a dirt lane to the base, in the country road bands (SERoads.hlsl: verge,
+                    // ruts, grassy crown), leaving the hub's asphalt mouth rather than starting inside it
+                    float h = route.Width * .5f;
+                    for (int k = 0; k + 1 < route.Points.Length; k++)
+                    {
+                        if (math.distance(route.Points[k], route.Points[0]) < .12f) continue;
+                        var a = route.Points[k]; var b = route.Points[k + 1]; var sa = RouteSide(route, k); var sb = RouteSide(route, k + 1);
+                        CompoundBand(a, b, sa, sb, -h * 2f, h * 2f, -h * 2f, h * 2f, -.003f, VergeColor(StreetStyle.Rural), RoadSurface(SurfaceKind.Soil, RoadVerge));
+                        CompoundBand(a, b, sa, sb, -h, h, -h, h, 0, route.EndColor, RoadSurface(SurfaceKind.Soil, 0));
+                        if (ComposeOverBudget) yield return false;
+                    }
+                    continue;
+                }
                 for (int k = 0; k + 1 < route.Points.Length; k++)
                 {
                     var a = route.Points[k]; var b = route.Points[k + 1]; var sa = RouteSide(route, k); var sb = RouteSide(route, k + 1);

@@ -16,6 +16,9 @@
 //   node tools/fb-shots.mjs --player=D:/path/ShatteredEmpires.exe --out=D:/path/shots --scenario=ref
 // Lighting (2026-12-22): --scenario=ref also shoots <biome>_tactical_<tod> and <biome>_coast_units_<tod> for dawn, dusk and
 // night, and --only=wildfire adds wildfire_battle_night / wildfire_close_night.
+// Roads (2026-12-23): --scenario=ref --only=roads (any --seed) runs only the open-country roads group: an FB-SHOTS roads audit
+// line (road surface against the ground, one-sided edges, class steps) and roads_<biome>_* views of the problem spots and road kinds.
+// Add --perf-off=roadfix for the roads as they were before the roads pass.
 // Example (re-capture the Fighter Jet after a model change):
 //   node tools/fb-shots.mjs --player=D:/Projects/se_scratch/fb/player_visfix/ShatteredEmpires.exe --out=D:/Projects/se_scratch/shots/visfix --only=jet
 import { spawn } from 'node:child_process';

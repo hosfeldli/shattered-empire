@@ -371,8 +371,8 @@ namespace SE.Runtime.App
                 var near = new float2(home.x, home.z);
                 var audit = city.AuditCountryRoads(near, 40f);
                 Debug.Log($"FB-SHOTS roads audit {tag}: pieces {audit.Pieces}, compound lanes {audit.CompoundLanes}, samples {audit.Samples}, "
-                    + $"sunk>{CityRenderer.AuditSink:0.000} {audit.Sunk} ({100f * audit.Sunk / Mathf.Max(1, audit.Samples):0.00}%) max {audit.MaxSink:0.000} at {audit.SinkAt}, "
-                    + $"floating>{CityRenderer.AuditFloat:0.000} {audit.Floating} ({100f * audit.Floating / Mathf.Max(1, audit.Samples):0.00}%) max {audit.MaxFloat:0.000} at {audit.FloatAt}, "
+                    + $"sunk>{SE.Runtime.Cities.CityRenderer.AuditSink:0.000} {audit.Sunk} ({100f * audit.Sunk / Mathf.Max(1, audit.Samples):0.00}%) max {audit.MaxSink:0.000} at {audit.SinkAt}, "
+                    + $"floating>{SE.Runtime.Cities.CityRenderer.AuditFloat:0.000} {audit.Floating} ({100f * audit.Floating / Mathf.Max(1, audit.Samples):0.00}%) max {audit.MaxFloat:0.000} at {audit.FloatAt}, "
                     + $"mean |road-ground| {audit.MeanAbs:0.0000}, one-sided edges {audit.OneSided}, class steps {audit.ClassSteps}, dead ends {audit.DeadEnds}");
                 IEnumerator View(string name, Vector3 at, float d, float yaw, float pitch = -1f, float settle = 2.5f)
                 {

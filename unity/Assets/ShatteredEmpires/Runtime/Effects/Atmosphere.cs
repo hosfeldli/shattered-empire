@@ -279,6 +279,8 @@ namespace SE.Runtime.Effects
             ReadGradeArgs();
             // grain fix (2026-12-22): the close ground photo layers one mip notch softer (Terrain.shader _SE_DetailSoft)
             Shader.SetGlobalFloat("_SE_DetailSoft", SE.Runtime.PerfFlags.OffDetailSoft ? 1f : 1.6f);
+            // roads pass (2026-12-23): the open-country dirt tracks in their worn look (SERoads.hlsl; 1: the old look)
+            Shader.SetGlobalFloat("_SE_RoadsOld", SE.Runtime.PerfFlags.OffRoadFix ? 1f : 0f);
             sky = new Material(Resources.Load<Shader>("Shaders/Sky")) { name = "SE Sky" };
             RenderSettings.skybox = sky;
             cam.clearFlags = CameraClearFlags.Skybox;
