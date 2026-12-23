@@ -350,9 +350,12 @@ export function airStep(game, u) {
     const x = wrapX(u.x - u.vx * DT * k), z = u.z - u.vz * DT * k, t = tileAt(x, z);
     if (t >= 0) { u.x = x; u.z = z; u.tile = t; u.vx *= pace; u.vz *= pace; }
   }
+  // 2026-12-23 (the user: "remove the fuel system from the suicide drones"): one-way drones never burn fuel, never
+  // turn for home on fuel and never limp dry; they fly until they strike or are shot down.
+  if (d.kamikaze) u.fuel = full;
   // burn
   const wasDry = u.fuel <= 0;
-  u.fuel = Math.max(0, u.fuel - DT * (storm ? AIR_WEATHER.stormBurn : 1) * (ridge ? AIR_WEATHER.ridgeBurn : 1));
+  if (!d.kamikaze) u.fuel = Math.max(0, u.fuel - DT * (storm ? AIR_WEATHER.stormBurn : 1) * (ridge ? AIR_WEATHER.ridgeBurn : 1));
   const order = u.airOrder;
   if (u.fuel <= 0) {
     // limping: undo part of this tick's movement so the aircraft crawls at minimum speed
@@ -364,7 +367,7 @@ export function airStep(game, u) {
       if (game.civs[u.owner]?.human) game.notify(u.owner, `${d.name} is out of fuel and limping home.`, { kind: 'warning', tile: u.tile, level: 'minor' });
     }
     if (order?.kind !== 'return' && (game.tickN + u.id) % 10 === 0) returnToBase(game, u, resumeOf(game, u));
-  } else if (order?.kind !== 'return' && !u.bingo && (game.tickN + u.id) % 5 === 0) {
+  } else if (!d.kamikaze && order?.kind !== 'return' && !u.bingo && (game.tickN + u.id) % 5 === 0) {
     const base = nearestRefuel(game, u);
     if (base && u.fuel <= distance(u, base) / airSpeed(game, u) + AIR.reserve) {
       u.bingo = true;
@@ -575,6 +578,7 @@ export function areaPatrol(game, civ, group, p, radius) {
 /** The snapshot's air array: [state, fuel 0-255, 0, mission index, mission tile, -1, 0]. Fuel is owner-only (-1 otherwise). */
 export function airWire(u, own, game = null) {
   if (!own) return [u.grounded ? AIR_STATE.grounded : AIR_STATE.airborne, -1, 0, -1, -1, -1, 0];
+  if (ACTION_UNITS[u.type]?.kamikaze) { const o = u.airOrder, p = o?.point; return [u.grounded ? AIR_STATE.grounded : AIR_STATE.airborne, -1, 0, o ? AIR_MISSIONS.indexOf(o.kind) : -1, p ? tileAt(p.x, p.z) : -1, -1, 0]; }   // no fuel on one-way drones (-1: no fuel row)
   const full = maxFuel(game, u) || 1;
   const fuel = Math.round(255 * Math.max(0, Math.min(1, fuelOf(u, game) / full)));
   const o = u.airOrder;
