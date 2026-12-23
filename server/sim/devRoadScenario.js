@@ -34,7 +34,9 @@ function crossing(w, t, reach) {
   return { line: RoadNet.densify([...b.reverse(), ...a.slice(1)]), flow: { x: fx / l, z: fz / l }, across: { x: px, z: pz } };
 }
 
-export function stageRoads(game, center) {
+// worldart 2026-12-23: `kinds` ([road type, condition] per further crossing) lets the bridge captures ('fbbridges') lay
+// intact timber and paved crossings instead of the damaged and destroyed ones.
+export function stageRoads(game, center, kinds = [[1, 30], [2, 0], [4, 100]]) {
   const w = game.world;
   // river hexes near the centre, nearest first, whose crossing reaches dry land within 4 hexes on both sides
   const rivers = [];
@@ -53,7 +55,7 @@ export function stageRoads(game, center) {
   const found = [];
   const seen = new Set(main.line);
   for (const t of rivers.slice(0, 600)) {
-    if (found.length >= 3) break;
+    if (found.length >= kinds.length) break;
     if (distance(centerOf(t), centerOf(at)) < 3.2 * (found.length + 1) || seen.has(t)) continue;
     const c = crossing(w, t, 3);
     if (!c || c.line.some((x) => seen.has(x))) continue;
@@ -61,7 +63,6 @@ export function stageRoads(game, center) {
     found.push({ at: t, line: c.line });
     for (const x of c.line) seen.add(x);
   }
-  const kinds = [[1, 30], [2, 0], [4, 100]];
   found.forEach((f, i) => set(f.line, kinds[i][0], kinds[i][1]));
   return { bridge: at, crossings: found.map((f, i) => ({ tile: f.at, type: kinds[i][0], cond: kinds[i][1] })) };
 }
