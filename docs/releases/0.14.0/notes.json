@@ -24,7 +24,9 @@
       "Night stays readable: moonlight is a dark blue, not black, and units, rings and icons stay clear. The cycle is visual only and does not change vision or combat.",
       "Everyone in a match sees the same time of day: it follows the match clock, so spectators, a reconnect and a loaded save all match.",
       "Blight modes keep their own wave-driven nights instead of the cycle.",
-      "A small sun-and-moon dial beside the match clock shows the time of day. Settings > Graphics > \"Day-night cycle\" turns the cycle off for a fixed day."
+      "A small sun-and-moon dial beside the match clock shows the time of day. Settings > Graphics > \"Day-night cycle\" turns the cycle off for a fixed day.",
+      "Units stand out at night: troops and vehicles catch a cool moonlit rim and top light, so infantry no longer disappear into the dark ground. The terrain stays dark.",
+      "Dawns are clearer: less mist and a softer glare on water, so dawn reads as low warm light with long shadows instead of fog."
      ]
     }
    ]
