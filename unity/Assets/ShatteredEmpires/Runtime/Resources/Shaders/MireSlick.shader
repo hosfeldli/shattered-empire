@@ -9,6 +9,10 @@
 // thick; now it is a heap of bodies: the height follows the density (thin edges stay low, one layer ~4 m, the densest
 // cores 7-14 m with mounds and towers), the surface is drawn as two layers of crawling, twitching chitin shells with legs
 // and ember eyes over dark matte crevices (MireCarpet), with no wet sheen; the creatures (SE/MireCreature) clamber over it.
+// 2026-12-23 (mirepolish; the coordinator: "almost pure black ... a black hole in the map"): value structure. The chitin is
+// an oily dark brown-green (never black), clumps of bodies a few metres across bend the normal and shade their gaps at every
+// zoom, the gaps between the mounds of a tall heap are occluded, thin film at the edge is lighter, and the ichor between the
+// bodies catches the sun in a subtle wet sheen and glints.
 //   field texel: r = q (mass: creatures = (q/255)^2 x cap x layers), g = pile (decimetres), b = meta (bits 0-2 flow, 3 burning,
 //   4 on a structure, 5 trench)
 //   _MireGrid = (W, H, period, wrap)   _MireParams = (fuse, cap x layers, time, cap)
@@ -19,8 +23,6 @@ Shader "SE/MireSlick"
         _Gloss ("Chitin gloss", Range(0, 1)) = .5
         _Ember ("Ember colour", Color) = (1, .34, .07, 1)
         _EmberStrength ("Ember strength", Float) = 1.1
-        _Base ("Shell colour", Color) = (.06, .048, .042, 1)
-        _Crevice ("Crevice colour", Color) = (.012, .009, .008, 1)
     }
     SubShader
     {
@@ -31,7 +33,7 @@ Shader "SE/MireSlick"
         #include "SECommon.hlsl"
         #include "MireHeap.hlsl"
         float _Gloss, _EmberStrength;
-        float4 _Ember, _Base, _Crevice;
+        float4 _Ember;   // (mirepolish: the shell, crevice and thin-film colours are linear constants in the fragment)
 
         // a depth bias: the vertex moved toward the camera along its own view ray (it stays on the same pixel), by about
         // a metre at operational zoom and less closer in, so the surface wins over terrain it hugs only approximately
@@ -42,7 +44,7 @@ Shader "SE/MireSlick"
             return p + toCam / max(d, 1e-3) * min(.004 + d * .0009, .12);
         }
 
-        struct SlickOut { float3 positionWS; float3 normalWS; float2 map; float fused; float mass; float pile; };
+        struct SlickOut { float3 positionWS; float3 normalWS; float2 map; float fused; float mass; float pile; float heap; };
 
         // normals: forward differences (3 heap evaluations, not 5) and only for the lit pass; the depth and shadow passes
         // take the up vector (the shadow bias barely cares)
@@ -63,7 +65,7 @@ Shader "SE/MireSlick"
                 o.normalWS = normalize(float3(-hx / e, 1, hz / e));
             }
             o.positionWS = positionWS + float3(0, h, 0);
-            o.map = m; o.fused = fused; o.mass = f.x; o.pile = f.y;
+            o.map = m; o.fused = fused; o.mass = f.x; o.pile = f.y; o.heap = h / MIRE_M;
             return o;
         }
         ENDHLSL
@@ -89,7 +91,7 @@ Shader "SE/MireSlick"
                 half3 normalWS : TEXCOORD1;
                 float4 data : TEXCOORD2;     // map x, map z, fused, mass
                 float fogCoord : TEXCOORD3;
-                float pile : TEXCOORD4;      // heap metres
+                float2 pile : TEXCOORD4;     // x the hexes' heap (metres), y the drawn heap's height above the ground (metres)
             };
 
             Varyings vert(Attributes v)
@@ -99,7 +101,7 @@ Shader "SE/MireSlick"
                 SlickOut s = MireVertex(wp, true);
                 o.positionWS = s.positionWS; o.normalWS = s.normalWS;
                 o.data = float4(s.map, s.fused, s.mass);
-                o.pile = s.pile;
+                o.pile = float2(s.pile, s.heap);
                 o.positionCS = TransformWorldToHClip(SlickPull(s.positionWS));
                 o.fogCoord = ComputeFogFactor(o.positionCS.z);
                 return o;
@@ -111,35 +113,65 @@ Shader "SE/MireSlick"
                 float2 m = i.data.xy;
                 // the edge: per-pixel noise on the interpolated fusing, so blobs merge and pinch off instead of following triangles
                 float edge = (MireFbm(m * 6.1 + float2(-t * .11, t * .08)) - .5) * .55;
-                clip(i.data.z + edge - .5);
+                float edgeD = i.data.z + edge - .5;
+                clip(edgeD);
                 float dens = saturate(i.data.w / max(1, _MireParams.w * 2));
                 float agit = saturate(.45 + dens * .8);
                 // the bodies: two layers of crawling shells over dark crevices (metres)
                 float eye, rnd;
                 float4 c = MireCarpet(m / MIRE_M, t, agit, eye, rnd);
                 half3 n = normalize((float3)i.normalWS);
+                // mirepolish (2026-12-23; the coordinator: "almost pure black over large areas ... a black hole in the map"):
+                // value structure that holds at every zoom. Clumps of bodies a few metres across (two octaves drifting and
+                // heaving, analytic gradients) bend the normal and shade their gaps, so the mass reads lumpy where the carpet's
+                // single shells have faded to their average; stronger where it is dense
+                float2 fwm = fwidth(m);
+                float pxm = max(fwm.x, fwm.y);
+                float3 n1 = MireNoiseD(m * 6.3 + float2(t * .045, -t * .035));
+                float3 n2 = MireNoiseD(m * 14.9 + float2(-t * .07, t * .06) + 3.1);
+                float k2 = saturate(1.3 - pxm * 14.9 * 1.4);                        // the small octave fades under ~1.5 px a clump
+                float clump = n1.x * .62 + lerp(.5, n2.x, k2) * .38;
+                float heaveK = .85 + .15 * sin(t * 2.1 + clump * 9);                // the clumps swell and settle as bodies shove
+                float lumpK = (.35 + .65 * dens) * saturate(i.data.z * 1.5) * heaveK;
+                float2 cg = (n1.yz * 6.3 * .62 + n2.yz * 14.9 * .38 * k2) * (1.5 * MIRE_M) * lumpK;   // rise per world unit (clumps ~1.5 m)
+                n = normalize(n + half3(-cg.x, 0, cg.y));
                 // the shells' slopes on the heap's normal (map z is Unity -z)
                 float3 tn = float3(-c.y, 0, c.z) * .8;
                 n = normalize(n + (half3)tn);
                 float body = smoothstep(.08, .2, c.x);
-                // shells: dark chitin, each a little different; crevices: near black, matte
-                half3 shell = (half3)_Base.rgb * (half)(.7 + .6 * rnd);
-                half3 albedo = lerp((half3)_Crevice.rgb, shell, (half)body);
-                albedo = lerp((half3)(_Base.rgb * .55 + _Crevice.rgb * .45), albedo, (half)c.w);   // far: the average
+                // thin: near the edge of the mass and where it is sparse, the film is lighter (a thin wet skin over the ground)
+                float thin = max(1 - saturate(edgeD * 3.2), (1 - saturate(dens * 2.2)) * .65);
+                // colour: oily, dark brown-green chitin (linear), each shell and clump a little different, never black;
+                // crevices darker; far, the average
+                half3 shellC = half3(.034h, .030h, .016h), creviceC = half3(.0085h, .0075h, .0042h), thinC = half3(.062h, .053h, .029h);
+                half3 shell = shellC * (half)(.72 + .56 * rnd) * (half)(.8 + .4 * clump);
+                half3 albedo = lerp(creviceC, shell, (half)body);
+                albedo = lerp(shellC * .62h + creviceC * .38h, albedo, (half)c.w) * (half)(.85 + .3 * clump);
+                // some clumps redder, some greener (bodies of a few kinds packed together)
+                albedo *= lerp(half3(1.12h, .94h, .82h), half3(.92h, 1.04h, 1.0h), (half)smoothstep(.3, .7, n1.x));
+                albedo = lerp(albedo, thinC, (half)(thin * .7));
                 // blightfx (2026-12-22): scorched slick (napalm, flamers, burnt ground) is charred black with embers in its
                 // cracks while fresh; hit flashes show which weapons land where (MireHeap.hlsl MireWoundShade)
                 float3 wem = 0; float steam = 0, charred = 0;
                 [branch] if (_MireWoundN.y > .5) charred = MireWoundShade(m, t, wem, steam);
-                albedo = lerp(albedo, half3(.009h, .008h, .007h), (half)(charred * .9));
+                albedo = lerp(albedo, half3(.011h, .0095h, .008h), (half)(charred * .85));
                 eye *= 1 - charred;
-                half ao = (half)lerp(.45, 1.0, body);
+                // occlusion: in the gaps between clumps, between the mounds where the heap is tall, under the shells
+                float valley = MireLump(m, t);
+                half ao = (half)(lerp(.55, 1.0, body) * lerp(1, .5 + .5 * smoothstep(.2, .75, clump), lumpK)
+                    * lerp(1, .62 + .38 * smoothstep(.25, .8, valley), saturate(i.pile.y / 4.5)));
                 half3 color = SE_Shade(albedo, i.positionWS, n, 0) * ao;
                 half3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));
                 Light sun = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
-                // a dull chitin sheen on the shells' tops only (no wet gloss)
+                // a dull chitin sheen on the shells' tops
                 color += SE_Specular(n, viewDir, sun, (half)_Gloss, sun.shadowAttenuation) * (half)(.35 * body * c.w * (1 - charred));
+                // mirepolish: wet. The ichor between the bodies and the thin film catch the sun: a broad sheen over the
+                // clumps' sunward faces and sharp glints, brightest on the wet edge; none on the charred
+                half wet = (half)(saturate(.3 + .4 * (1 - body) + .55 * thin) * (1 - charred));
+                color += SE_Specular(n, viewDir, sun, .5h, sun.shadowAttenuation) * wet * .55h * ao;
+                color += SE_Specular(n, viewDir, sun, .82h, sun.shadowAttenuation) * wet * .4h * half3(1.0h, .95h, .82h);
                 // ember: the eyes, and a faint smoulder deep in the crevices where the heap is compressed
-                float compress = saturate(i.data.w / max(1, _MireParams.w * 2.5)) + saturate(i.pile / 8.0);
+                float compress = saturate(i.data.w / max(1, _MireParams.w * 2.5)) + saturate(i.pile.x / 8.0);
                 float open = smoothstep(.55, .75, MireFbm(m * .7 + float2(-t * .012, t * .01)));
                 float smoulder = pow(saturate(1 - c.x * 2.2), 4) * open * saturate(compress) * .07 * c.w;
                 float pulse = .75 + .25 * sin(t * 2.1 + rnd * 17);
