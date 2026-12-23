@@ -34,7 +34,7 @@ PAL.update({
     'frame_w': ((.58, .56, .51), PLAIN), 'frame_g': ((.27, .33, .29), PLAIN), 'frame_b': ((.26, .30, .35), PLAIN),
     'dark': ((.08, .08, .08), PLAIN), 'glass_d': ((.14, .17, .19), GLASS),
     'conc': ((.66, .65, .61), CONCRETE), 'conc_d': ((.50, .50, .47), CONCRETE), 'rebar': ((.40, .30, .24), PLAIN),
-    'rub_brick': ((.48, .38, .32), ROCK), 'rub_yel': ((.60, .52, .41), ROCK), 'rub_a': ((.56, .53, .48), ROCK), 'rub_b': ((.50, .45, .39), ROCK), 'dust': ((.47, .42, .36), SOIL),
+    'rub_brick': ((.50, .35, .29), ROCK), 'rub_yel': ((.58, .51, .41), ROCK), 'rub_a': ((.56, .53, .48), ROCK), 'rub_b': ((.50, .45, .39), ROCK), 'dust': ((.47, .42, .36), SOIL),
     'metal_r': ((.50, .34, .25), SHEET), 'sheet_g': ((.50, .55, .52), SHEET),
 })
 
@@ -85,8 +85,12 @@ class TownAsset(Asset):
 
         def corner_normal(v, f):
             n = Vector()
+            # ruins pass 3 (coordinator: "hard-faceted blobs with visible triangles"): rubble mounds and chunks shade
+            # smooth (every adjoining organic face averages), so a pile reads as a soft slope, not a faceted boulder
+            soft = self.keys[f[self.mat]] in organic_keys
             for g in v.link_faces:
-                if g.normal.dot(f.normal) >= cos_split: n += g.normal * max(g.calc_area(), 1e-9)
+                if soft and self.keys[g[self.mat]] in organic_keys: n += g.normal * max(g.calc_area(), 1e-9)
+                elif not soft and g.normal.dot(f.normal) >= cos_split: n += g.normal * max(g.calc_area(), 1e-9)
             return n.normalized() if n.length > 0 else f.normal
 
         def occl(p, n):
@@ -322,21 +326,24 @@ def masonry_profile(L, base, drops, seed, rough=.035, course=.0085):
     noise); along it the masonry breaks out in irregular blocks: columns of random width (one to four bricks), each
     top snapped to a brick course, now and then a loose course missing or a single block standing proud. Unlike the
     old regular staircase (crenellations), widths and risers vary, so it reads as jagged broken masonry."""
+    # (coordinator review of p5: the course-snapped columns read as Minecraft staircases. Now the tear is a rough, mostly
+    # diagonal line and only now and then a small, irregular step breaks out of it; the brick detail is in the texture)
     r = random.Random(seed * 7 + 3)
-    raw = organic_profile(L, base, drops, seed, rough=rough * 1.25, step=.012, teeth=0.)
+    raw = organic_profile(L, base, drops, seed, rough=rough, step=.02, teeth=0.)
     out = []
     t = 0.
     while t < 1 - 1e-6:
-        t1 = min(1., t + (.014 + r.random() * .03) / L)   # blocks of two to five bricks, irregular
-        zb = min(base(t), base(t1))
-        z = min(profile_z(raw, t), profile_z(raw, t1), profile_z(raw, (t + t1) * .5))
-        if z < zb - .004:   # broken: snap to a course; a loose course out, or a block left standing
-            q = r.random()
-            z = math.floor(z / course) * course - (course if q < .15 else 0.) + (r.random() - .5) * course * .6
-            z = max(.03, min(z, zb))
-            out.append((t, z)); out.append((t1, z))
-        else:   # intact top (eave line or gable slope) follows the base exactly
-            out.append((t, base(t))); out.append((t1, base(t1)))
+        t1 = min(1., t + (.03 + r.random() * .05) / L)
+        za, zb_ = profile_z(raw, t), profile_z(raw, t1)
+        broken = za < base(t) - .004 or zb_ < base(t1) - .004
+        if broken and r.random() < .22 and abs(za - zb_) > .012:
+            # a small block holding at the upper level for part of the run, then a short riser
+            hi, lo = max(za, zb_), min(za, zb_)
+            tm = t + (t1 - t) * (.35 + r.random() * .3)
+            if za > zb_: out += [(t, za), (tm, za - r.random() * .004), (tm, lo + (hi - lo) * .3), (t1, zb_)]
+            else: out += [(t, za), (tm, lo + (hi - lo) * .3), (tm, zb_ - r.random() * .004), (t1, zb_)]
+        else:
+            out += [(t, za), (t1, zb_)]
         t = t1
     clean = []
     for p in out:
@@ -452,9 +459,10 @@ def heap(a, x, y, rx, ry, h, keys, n, rnd, chunk=(.015, .04), beams=0, beam_key=
     # ruins overhaul (2026-12-22): a smoother mound (more rings: slopes, not facets) under half as many chunks, each
     # bigger and a faceted broken block (rock) rather than a cube: the heap reads as a rubble slope at game distance
     segs, rings = (20, 7) if LOD[0] == 0 else ((12, 4) if LOD[0] == 1 else (8, 2))
-    n = (max(1, int(n * .5)) if n else 0) if LOD[0] == 0 else (n // 6 if LOD[0] == 1 else 0)
+    # pass 3 (user: "too busy"): a third of the old chunk count across the kit (mounds, frames, halls), each bigger
+    n = (max(1, int(n * .32)) if n else 0) if LOD[0] == 0 else (n // 8 if LOD[0] == 1 else 0)
     chunk = (chunk[0] * 2.2, chunk[1] * 2.1)   # pass 3: fewer, bigger blocks half sunk into the slope
-    beams = (beams + 1) // 2 if LOD[0] < 2 else 0   # ruins overhaul: half as many beams, each thicker
+    beams = min(2, (beams + 1) // 3) if LOD[0] < 2 else 0   # pass 3: at most two heavy beams per mass
     bm = a.bm
     grid = []
     for r in range(rings + 1):
@@ -607,8 +615,9 @@ def fallen_rafters(a, x0, x1, ytop, ztop, ybot, zbot, n, rnd, key='char'):
 
 
 def scatter_tiles(a, x, y, rx, ry, n, rnd, key='tile'):
-    """Loose roof tiles and slates thrown onto the ground around a ruin (small dark plates, a few strong flecks)."""
-    if LOD[0] >= 1: return
+    """Loose roof tiles and slates thrown onto the ground around a ruin (small dark plates, a few strong flecks).
+    Ruins pass 3: retired (confetti at tactical zoom); kept as a no-op for the kit's call sites."""
+    return
     for k in range(n):
         ang = rnd.random() * math.tau; d = .55 + rnd.random() * .45
         rbox(a, (x + math.cos(ang) * rx * d, y + math.sin(ang) * ry * d, .006), (.05 + rnd.random() * .04, .035 + rnd.random() * .03, .01),
@@ -776,8 +785,9 @@ def ruin_house(name, seed, style):
             fallen_rafters(a, xk + .04, x1 - .08, y1 - .03, eave - .02, .05, .12, 2, rnd, 'char')
             rbox(a, ((xk + x1) * .5, .1, eave * .55), (x1 - xk - .02, .42, .022), (.7, -.2, .1), roofk)
         # one rubble mass: the hole's debris inside, and a calm slope spilling out where the gable was hit
-        heap(a, .25, 0, .26, .3, .14 if style == 'plaster' else .09, [wall_key, roofk], 10, rnd, beams=1 if style == 'plaster' else 0, beam_key='char', mound_key=mound)
-        heap(a, .5, .4, .3, .22, .08, [wall_key], 6, rnd, mound_key=mound)
+        # (review of p5: piles merged into the building, burying the wall bases and pouring out of the breach)
+        heap(a, .22, 0, .3, .4, .16 if style == 'plaster' else .1, [wall_key, roofk], 10, rnd, beams=1 if style == 'plaster' else 0, beam_key='char', mound_key=mound)
+        heap(a, .42, .44, .26, .16, .09, [wall_key], 6, rnd, mound_key=mound)   # straddles the front wall under the hit
         a.scorch.append(((.3, .1, eave), .3, .35))
         return a
     joists(a, x0 + th, x1 - th, y0 + th * .5, y1 - th * .5, storey - .015, 4, rnd, broken=((.0, .5),), size=.034)
@@ -797,9 +807,12 @@ def ruin_house(name, seed, style):
     # spilling out through the broken front into the street, one smaller slope at the foot of the right wall; big
     # chunks embedded in the slopes, no loose tiles thrown about
     heavy = style in ('corner', 'dark')
-    heap(a, .18, .05, .38 if heavy else .32, .42 if heavy else .36, .26 if heavy else .2, [wall_key, roofk, wall_key, 'char'], 16, rnd, beams=1, beam_key='char', mound_key=mound)
-    heap(a, .38, .62, .4, .24, .12, [wall_key, wall_key, roofk], 8, rnd, mound_key=mound)
-    heap(a, .7, .25, .2, .32, .1, [wall_key], 4, rnd, mound_key=mound)
+    # (review of p5: the piles start inside the footprint, bury the wall bases and pour out through the breaches;
+    # highest where the right gable and the front fell)
+    heap(a, .2, .05, .44 if heavy else .38, .46 if heavy else .4, .28 if heavy else .22, [wall_key, roofk, wall_key, 'char'], 16, rnd, beams=1, beam_key='char', mound_key=mound)
+    heap(a, .3, .5, .42, .2, .14, [wall_key, wall_key, roofk], 8, rnd, mound_key=mound)   # out through the broken front
+    heap(a, .52, .2, .14, .38, .13, [wall_key], 4, rnd, mound_key=mound)   # over the foot of the right gable
+    heap(a, -.2, -.36, .3, .12, .06, [wall_key], 2, rnd, mound_key=mound)   # a low drift burying the back wall's base
     a.scorch.append(((.2, -.05, 0), .45, .32))
     return a
 
