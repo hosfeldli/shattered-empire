@@ -9,7 +9,7 @@ import { isWater, N, T } from './constants.js';
 import { NB } from './hex.js';
 import { ACTION_UNITS } from './actionDefinitions.js';
 import { centerOf, distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
-import { addFacility, openSlots } from './actionBases.js';
+import { addFacility, fortifyBase, openSlots, sandbagTurret, setLevel } from './actionBases.js';
 import { fuelOf, igniteTile } from './wildfire.js';
 import { KIT } from './baseMenuDefs.js';
 import { lineMods, setMods } from './actionUnitUpgrades.js';
@@ -580,7 +580,7 @@ export function stageRef(game) {
 // Warthog, Fighter Jet, bomber, both drones) up over the row on guard. The client (GameBootstrap.FeedbackShots.cs, group
 // 'veh') frames each vehicle close from three sides, the row at battle and operational zoom, and follows each aircraft.
 export const FB_VEHICLES = ['tank', 'autonomous_tank', 'exo_infantry', 'mech_infantry', 'sp_artillery', 'missile_battery', 'air_defense',
-  'armored_car', 'technical', 'scout_buggy', 'supply_truck', 'field_gun'];
+  'armored_car', 'technical', 'scout_buggy', 'repair_drone_team', 'field_gun'];
 export const FB_AIRCRAFT = ['helicopter', 'fighter', 'jet_fighter', 'bomber', 'recon_drone', 'oneway_drone'];
 export function stageVehicles(game) {
   const me = game.civs[0];
@@ -615,6 +615,10 @@ export function stageVehicles(game) {
   ['rifle_squad', 'engineer'].forEach((type, i) => put(type, best.pts[n - 2 + i], scale, []));
   FB_AIRCRAFT.forEach((type, i) => put(type, { x: wrapX(best.c.x - best.d.x * 3.6), z: best.c.z - best.d.z * 3.6 + (i - 2.5) * 1.2 }, air, airTypes));
   for (const u of [...veh, ...scale, ...air]) { u.mode = 'guard'; u.stance = 'holdFire'; u.yaw = yaw; if ('turretYaw' in u) u.turretYaw = yaw; }
+  // 2026-12-23: the tank is hurt, so the repair drone team (3.9 from it in the rows) launches its drone and welds it for
+  // about a minute (the client's 'veh' group frames the drone at work: veh_repair_drone_*)
+  const tank = veh[types.indexOf('tank')];
+  if (tank) tank.hp = Math.round(tank.maxHp * .3);
   game.refreshVisibility();
   return {
     reply: { t: 'ack', scenario: {
@@ -798,6 +802,44 @@ export function stageMapEvents(game, key) {
     reply: { t: 'ack', scenario: {
       name: key, arena: ford, A: column.map((u) => u.id), B: [],
       fb: { home: { id: home.id, x: home.x, z: home.z }, field: f, ford: f, drop, from, to, dir, live, column: column.map((u) => u.id), air: air.map((u) => u.id) },
+    } },
+  };
+}
+
+// ------------------------------------------------------------------ 'fbturret' / 'fbturretoff' (mapevents lane, 2026-12-23)
+// The turret choice pass (user: "Improve the turret choice and upgrade experience. There are sandbag placements that never
+// become turrets but are clickable, which is confusing"). Your headquarters at Tier II with its perimeter built. In
+// 'fbturret' sandbag positions 1 and 3 have been rebuilt as turrets (perimeterTurret): position 1 on the anti-vehicle
+// path at level II, position 3 still choosing its path; turret 5 is anti-infantry III and turret 6 anti-air I.
+// 'fbturretoff' is the same base without the conversions (the before frames). The client (GameBootstrap.FeedbackShots.cs,
+// group 'turret') frames the base and each turret, and opens the perimeter wheel on a sandbag position and on two turrets.
+export function stageTurrets(game, key) {
+  const me = game.civs[0];
+  game.units.clear(); game.movers.clear(); game.projectiles.clear();
+  me.age = Math.max(me.age, 2);
+  me.res = { materials: 9000, energy: 9000 };
+  const home = game.sites.find((s) => s.owner === me.id && s.hq);
+  if (!home) return { error: 'No base to stage on.' };
+  home.tier = Math.max(home.tier || 1, 2);
+  const hq = game.buildings.get(home.hq);
+  if (hq) hq.project = null;
+  fortifyBase(game, me, home);
+  if (hq) hq.project = null;
+  const finish = (b) => { b.done = true; b.progress = 1; b.hp = b.maxHp; b.state = 'operational'; };
+  const pieces = () => [...game.buildings.values()].filter((b) => b.site === home.id && b.owner === me.id && b.perimeterSlot);
+  for (const b of pieces()) finish(b);
+  const at = (slot) => pieces().find((b) => b.perimeterSlot === slot);
+  if (key === 'fbturret') for (const slot of [1, 3]) { const bag = at(slot); if (bag) { const r = sandbagTurret(game, me, bag.id); if (r.id) finish(game.buildings.get(r.id)); } }
+  const path = (slot, p, level) => { const b = at(slot); if (b?.type !== 'city_turret') return; b.path = p; if (level > 1) setLevel(b, level); };
+  path(1, 'av', 2); path(5, 'ai', 3); path(6, 'aa', 1);
+  game.territoryDirty = true;
+  game.refreshVisibility();
+  const spot = (b) => b ? { id: b.id, x: b.x, z: b.z, type: b.type, slot: b.perimeterSlot } : null;
+  return {
+    reply: { t: 'ack', scenario: {
+      name: key, arena: home.tile, A: [], B: [],
+      fb: { home: { id: home.id, x: home.x, z: home.z }, field: { x: home.x, z: home.z },
+        bag: spot(at(2)), conv: spot(at(1)), open: spot(at(3)), ai3: spot(at(5)), aa1: spot(at(6)) },
     } },
   };
 }

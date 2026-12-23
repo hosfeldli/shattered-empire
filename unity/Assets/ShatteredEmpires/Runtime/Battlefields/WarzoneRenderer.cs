@@ -160,7 +160,7 @@ namespace SE.Runtime.Battlefields
             if (air) return type == "bomber" ? .34f : type == "helicopter" ? .22f : type.EndsWith("drone") ? .1f : type == "jet_fighter" ? .3f : .26f;
             if (type.Contains("tank") || type == "sp_artillery") return .235f;
             if (type == "mech_infantry" || type == "exo_infantry") return .22f;   // exo_infantry: the IFV (2026-11-18)
-            if (type == "supply_truck" || type == "colonist" || type == "missile_battery" || type == "air_defense") return .2f;
+            if (type == "colonist" || type == "missile_battery" || type == "air_defense") return .2f;
             if (type == "armored_car") return .19f;
             if (type == "field_gun") return .16f;
             if (type == "scout_buggy") return .14f;
@@ -173,7 +173,7 @@ namespace SE.Runtime.Battlefields
         {
             "tank" or "autonomous_tank" or "sp_artillery" => Part.WreckTank,
             "mech_infantry" or "exo_infantry" or "armored_car" => Part.WreckApc,
-            "supply_truck" or "colonist" or "missile_battery" or "air_defense" => Part.WreckTruck,
+            "colonist" or "missile_battery" or "air_defense" => Part.WreckTruck,
             "scout_buggy" or "technical" => Part.WreckLight,
             "field_gun" => Part.WreckGun,
             "helicopter" => Part.WreckHeli,

@@ -239,7 +239,7 @@ namespace SE.Runtime.UI
                 var rel = UiKit.RelationColor(session, b.Owner);
                 hoverOwner.style.color = rel;
                 hoverDot.style.backgroundColor = rel;
-                hoverRole.text = StructureRole(b.Type);
+                hoverRole.text = PerimeterRole(b) ?? StructureRole(b.Type);   // turret choice pass: a perimeter piece says what it can become
                 hoverTerrain.style.display = DisplayStyle.None;
             }
             hoverBuildingFilled = b.Id; hoverBuildingHp = b.Hp; hoverBuildingLevel = b.Level; hoverBuildingProgress = progress;

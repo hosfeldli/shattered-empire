@@ -33,16 +33,18 @@ namespace SE.Runtime.Military
             Jet,   // 2026-12-19: the fighter jet
             FlameRifle,   // flame2 2026-12-20: a flame trooper between flamer volleys, rifle in hand and the wand on his pack (rig role 8)
             AirDefenseTurret, AirDefenseGuns, AirDefenseRadar,   // aamodel 2026-12-20: the AA gun's turret, twin guns and search radar (UnitRenderer.AirDefense.cs)
+            RepairDrone, RepairRotor, DroneCase,   // 2026-12-23: the repair drone team's quadcopter, its propeller and the launch case (UnitRenderer.RepairDrone.cs)
             Count
         }
 
-        enum Kind { Infantry, Exo, Tank, AutoTank, Apc, ArmoredCar, Buggy, Truck, FieldGun, SpGun, Launcher, AirDefense, Heli, Fighter, Bomber, Drone, Swarm, Mortar, Ifv, Technical, Jet }   // Ifv: exo_infantry since 2026-11-18; Technical 2026-12-19; Jet (jet_fighter) 2026-12-19; Swarm: no unit since the strike swarm went (2026-12-19), kept as a harmless kind
+        enum Kind { Infantry, Exo, Tank, AutoTank, Apc, ArmoredCar, Buggy, Truck, FieldGun, SpGun, Launcher, AirDefense, Heli, Fighter, Bomber, Drone, Swarm, Mortar, Ifv, Technical, Jet, Quad }   // Ifv: exo_infantry since 2026-11-18; Technical 2026-12-19; Jet (jet_fighter) 2026-12-19; Swarm: no unit since the strike swarm went (2026-12-19), kept as a harmless kind
 
         readonly InstanceBatch[] batches = new InstanceBatch[(int)Model.Count];
         readonly InstanceBatch[] details = new InstanceBatch[(int)Detail.Count];
         Kind[] kindOf = new Kind[0];
         Detail[] torsoOf = new Detail[0];
         bool[] strikeDrone = new bool[0];
+        bool[] droneTeam = new bool[0];   // 2026-12-23: a repair drone team (its launch case is drawn beside it)
         float[] yaw = new float[0], turret = new float[0], px = new float[0], pz = new float[0], seen = new float[0];
         float[] speed = new float[0], wheelPhase = new float[0], spread = new float[0];
         float[] gaitPhase = new float[0], turnRate = new float[0], suspensionPitch = new float[0], suspensionRoll = new float[0], treadTravel = new float[0];
@@ -215,6 +217,7 @@ namespace SE.Runtime.Military
                 MilitaryMeshes.Jet,
                 MilitaryMeshes.Torsos[0],   // FlameRifle: the procedural fallback is the rifleman's
                 MilitaryMeshes.AirDefenseTurret, MilitaryMeshes.AirDefenseGuns, MilitaryMeshes.AirDefenseRadar,
+                MilitaryMeshes.RepairDrone, MilitaryMeshes.RepairRotor, MilitaryMeshes.DroneCase,
             };
             for (int i = 0; i < detailed.Length; i++)
                 details[i] = new InstanceBatch(detailed[i], RenderResources.Instanced, 64)
@@ -252,7 +255,8 @@ namespace SE.Runtime.Military
                 case "armored_car": return Kind.ArmoredCar;
                 case "scout_buggy": return Kind.Buggy;
                 case "technical": return Kind.Technical;
-                case "supply_truck": case "colonist": return Kind.Truck;
+                case "colonist": return Kind.Truck;
+                case "repair_drone": return Kind.Quad;   // 2026-12-23: the repair drone team's quadcopter (the team itself is infantry)
                 case "field_gun": return Kind.FieldGun;
                 case "sp_artillery": return Kind.SpGun;
                 case "missile_battery": return Kind.Launcher;
@@ -268,7 +272,7 @@ namespace SE.Runtime.Military
             }
         }
 
-        static bool IsAir(Kind k) => k == Kind.Heli || k == Kind.Fighter || k == Kind.Bomber || k == Kind.Drone || k == Kind.Swarm || k == Kind.Jet;
+        static bool IsAir(Kind k) => k == Kind.Heli || k == Kind.Fighter || k == Kind.Bomber || k == Kind.Drone || k == Kind.Swarm || k == Kind.Jet || k == Kind.Quad;
         // Gun truck (armored car) layout, in step with tools/blender/build_military.py (CAR_* constants): wheel track,
         // axle offset, wheel centre height and wheel scale; the roof ring the weapon station turns on.
         const float CarTrack = .27f, CarAxle = .31f, CarWheelY = .12f, CarWheelScale = 1.15f;
@@ -283,7 +287,7 @@ namespace SE.Runtime.Military
         static Detail Torso(string type) => type switch
         {
             "engineer" => Detail.Engineer, "militia" => Detail.Militia, "special_forces" => Detail.Special, "exo_infantry" => Detail.Exo,
-            "anti_armor" => Detail.AntiArmor, "mortar_team" => Detail.MortarCrew, _ => Detail.Rifle
+            "anti_armor" => Detail.AntiArmor, "mortar_team" => Detail.MortarCrew, "repair_drone_team" => Detail.Engineer, _ => Detail.Rifle
         };
 
         /// <summary>
@@ -337,7 +341,7 @@ namespace SE.Runtime.Military
             int s = Math.Max(n, yaw.Length * 2);
             Array.Resize(ref yaw, s); Array.Resize(ref turret, s); Array.Resize(ref px, s); Array.Resize(ref pz, s);
             Array.Resize(ref seen, s); Array.Resize(ref kindOf, s);
-            Array.Resize(ref torsoOf, s); Array.Resize(ref strikeDrone, s);
+            Array.Resize(ref torsoOf, s); Array.Resize(ref strikeDrone, s); Array.Resize(ref droneTeam, s);
             Array.Resize(ref speed, s); Array.Resize(ref wheelPhase, s); Array.Resize(ref spread, s);
             Array.Resize(ref gaitPhase, s); Array.Resize(ref turnRate, s);
             Array.Resize(ref suspensionPitch, s); Array.Resize(ref suspensionRoll, s);
@@ -504,6 +508,7 @@ namespace SE.Runtime.Military
                     menMax[s] = (byte)Math.Min(MaxFigures, SquadMen(type));
                     ringSize[s] = RingSizeOf(kindOf[s], menMax[s]);
                     strikeDrone[s] = type == "oneway_drone";
+                    droneTeam[s] = type == "repair_drone_team";
                     store.Heading(s, out float hx0, out float hz0);
                     yaw[s] = turret[s] = u.Motion.Present ? store.Facing(s) : hx0 != 0 || hz0 != 0 ? Mathf.Atan2(hx0, hz0) : (u.Id * 0.618f) % 6.283f;
                     airLive[s] = false;
@@ -752,6 +757,7 @@ namespace SE.Runtime.Military
                         else
                             AddSquad(s, u.Id, kind, p, yaw[s], close ? 2 : 1, moving, target > 0 || shotAge < 2.4f, time, dt, shotAge, body, ground, view, x, z, u.Motion.Equipment,
                                 (u.Flags & 256) != 0, underFire, threat, deployHint, AliveMen(s, u.Id, u.Hp), (u.Flags >> 17) & 7, (u.Flags >> 20) & 3);
+                        if (close && droneTeam[s] && !moving) AddDroneCase(x, z, yaw[s], body, view);   // UnitRenderer.RepairDrone.cs
                         break;
                     }
                     case Kind.Tank:
@@ -1776,7 +1782,7 @@ namespace SE.Runtime.Military
         void AddAircraft(Kind kind, int slot, int id, float3 p, int level, bool close, float time, float4 body, float altitude)
         {
             float phase = (id * 0.6180339f) % 1f * 6.283f;
-            float alt = kind == Kind.Heli ? 1.65f : kind == Kind.Fighter ? 2.8f : kind == Kind.Bomber ? 8.8f : kind == Kind.Jet ? 3.4f : 1.95f;   // the server cruise heights (fallback only; airhimars 2026-12-20, actionFlight; fb/cleanup: the bomber 8.8)
+            float alt = kind == Kind.Heli ? 1.65f : kind == Kind.Fighter ? 2.8f : kind == Kind.Bomber ? 8.8f : kind == Kind.Jet ? 3.4f : kind == Kind.Quad ? 1.05f : 1.95f;   // the server cruise heights (fallback only; airhimars 2026-12-20, actionFlight; fb/cleanup: the bomber 8.8)
             if (altitude >= 0) alt = altitude; else alt = DrawAlt(alt);   // airhimars: the caller passes the drawn height; the fallback is compressed here
             float a = phase + time * 1.6f;
             float heading = airH[slot];
@@ -1851,6 +1857,9 @@ namespace SE.Runtime.Military
                     break;
                 case Kind.Bomber:
                     (close ? details[(int)Detail.Bomber] : batches[(int)Model.Bomber]).Add(Q(pos, rot, new float3(0.64f * s), body));
+                    break;
+                case Kind.Quad:   // 2026-12-23: the repair drone (UnitRenderer.RepairDrone.cs)
+                    AddQuad(pos, rot, s, time, phase, body);
                     break;
                 case Kind.Swarm:
                     for (int k = 0; k < 6; k++)

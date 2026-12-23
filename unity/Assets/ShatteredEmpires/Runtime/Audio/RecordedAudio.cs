@@ -70,6 +70,11 @@ namespace SE.Runtime.Audio
             // R29 (2026-12-18): an incoming shell's whistle: a recording if one is added, otherwise synthesized
             Shot("whistle", "whistle_01", "whistle_02");
             if (!Shots.ContainsKey("whistle")) Shots["whistle"] = new[] { AudioSynth.ShellWhistle(0), AudioSynth.ShellWhistle(1) };
+            // 2026-12-23 (repair drone team): its torch and its lift-off: recordings if added, otherwise synthesized (AudioSynth.Drone.cs)
+            Shot("weld", "weld_01", "weld_02");
+            if (!Shots.ContainsKey("weld")) Shots["weld"] = new[] { AudioSynth.Weld(0), AudioSynth.Weld(1), AudioSynth.Weld(2) };
+            Shot("drone_launch", "drone_launch_01");
+            if (!Shots.ContainsKey("drone_launch")) Shots["drone_launch"] = new[] { AudioSynth.DroneLaunch(0), AudioSynth.DroneLaunch(1) };
             Shot("pickup", "pickup_01"); Shot("energy", "energy_01");
             Shot("siren", "siren_01"); Shot("distant_blast", "distant_blast");
             Shot("collapse", "debris_01", "debris_02", "rumble_02");

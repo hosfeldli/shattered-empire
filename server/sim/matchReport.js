@@ -81,7 +81,7 @@ export function counterMark(game, target, source, weapon, d) {
 const PLURAL = {
   rifle_squad: 'rifle squads', militia: 'militia', engineer: 'engineers', anti_armor: 'anti-armor squads', mortar_team: 'mortar teams',
   special_forces: 'special forces', exo_infantry: 'IFVs', scout_buggy: 'scout buggies', armored_car: 'armored cars', technical: 'technicals',
-  supply_truck: 'support trucks', field_gun: 'field guns', mech_infantry: 'mechanized infantry', tank: 'tanks', sp_artillery: 'SP guns',
+  repair_drone_team: 'repair drone teams', repair_drone: 'repair drones', field_gun: 'field guns', mech_infantry: 'mechanized infantry', tank: 'tanks', sp_artillery: 'SP guns',
   air_defense: 'AA vehicles', missile_battery: 'missile batteries', helicopter: 'helicopters', fighter: 'Warthogs', jet_fighter: 'fighter jets',
   bomber: 'bombers', oneway_drone: 'strike drones', autonomous_tank: 'autonomous tanks', recon_drone: 'recon drones',
   defence: 'defences', mire: 'the Mire',

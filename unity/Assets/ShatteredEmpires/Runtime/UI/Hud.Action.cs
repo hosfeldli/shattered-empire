@@ -94,7 +94,7 @@ namespace SE.Runtime.UI
             "bomber" => "Heavy strikes on ground targets · weak to air defense",
             "helicopter" => "Hunts armor from the air · weak to air defense",
             "oneway_drone" => "Cheap swarm: flights of five dive in and explode · very weak to air defense",   // R31
-            "supply_truck" => "Repairs and resupplies in the field · unarmed",
+            "repair_drone_team" => "Flies a repair drone onto damaged vehicles, landed aircraft and structures · the drone is easily shot down",   // 2026-12-23 (was the Support Truck)
             _ => "Ground support"
         };
 

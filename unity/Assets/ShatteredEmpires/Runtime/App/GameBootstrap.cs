@@ -980,6 +980,7 @@ namespace SE.Runtime.App
             fx.Wind = atmosphere.WindMap;
             if (fx.GroundAt == null) fx.GroundAt = world.GroundHeight;
             if (fx.TreesNear == null && terrain != null) fx.TreesNear = terrain.TreeCrowns;
+            if (phase == Phase.Playing) RepairDroneFx(dt);   // 2026-12-23: welding sparks and launch sounds (GameBootstrap.RepairDrones.cs)
             fx.Update(dt, camX, world.Grid.Period, world.Grid.Wrap, phase == Phase.Playing ? session.Paused ? 0 : session.PlayRate : 1);
             // birds freeze with the game while it is paused (workstream A)
             if (world.Ready) wildlife?.Update(phase == Phase.Playing && session.Paused ? 0f : dt, new float3(rts.Focus.x, rts.Focus.y, rts.Focus.z), rts.Distance, world.GroundHeight);

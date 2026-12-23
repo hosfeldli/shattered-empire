@@ -18,6 +18,7 @@ import { battleBacklog } from './battles.js';
 import { restoreHorde, serializeHorde } from './horde.js';
 import { restoreMapEvents, serializeMapEvents } from './mapEvents.js';   // Round 4 map events
 import { restoreBuilding, restoreUnit } from './unitShape.js';
+import { migrateSupplyTrucks } from './repairDrones.js';
 import { lineMods, setMods, stampEngineer, stampUnit, ugOf } from './actionUnitUpgrades.js';   // R49 save migration
 
 const WORLD_ARRAYS = ['elev', 'stab', 'moist', 'temp', 'rate', 'stress', 'plate', 'terr', 'res', 'river', 'lake', 'flowDir', 'flow', 'road', 'soil', 'lava', 'ash', 'drought', 'owner', 'ver'];
@@ -121,11 +122,13 @@ export function restoreGame(data) {
   g.roads.load(data.roads); g.roads.traffic = new Map(data.roads.traffic || []);
   // Scale Phase 3: units made by makeUnit go back onto the shared hidden class, in the same key order (unitShape.js)
   // unit types that have left the game are dropped (the old Blight roster, 2026-12-19: restoreHorde pours them into the Mire)
-  g.units = new Map(data.units.filter((u) => !action || ACTION_UNITS[u.type]).map((u) => [u.id, restoreUnit(u)]));
+  // 2026-12-23: a Support Truck is kept here and becomes a Repair Drone Team below (repairDrones.migrateSupplyTrucks)
+  g.units = new Map(data.units.filter((u) => !action || ACTION_UNITS[u.type] || u.type === 'supply_truck').map((u) => [u.id, restoreUnit(u)]));
   // buildings whose type has since left the game (seismic stations, stabilizers) are dropped; an action-mode one listed
   // in REMOVED_BUILDINGS (the Armory, 2026-11-20) is refunded below, once the civs are restored
   const retired = action ? data.buildings.filter((b) => Object.hasOwn(REMOVED_BUILDINGS, b.type)) : [];
   g.buildings = new Map(data.buildings.filter((b) => (action ? ACTION_BUILDINGS : BUILDINGS)[b.type]).map((b) => [b.id, restoreBuilding(b)]));
+  if (action) migrateSupplyTrucks(g);   // 2026-12-23: Support Trucks (units, upgrade levels, queues) -> Repair Drone Teams
   g.cities = new Map(data.cities.map((c) => [c.id, { ...c, freight: c.capital ? Infinity : c.freight ?? 0 }]));
   // players' cities run themselves by default now: an older save's untouched advisor becomes autonomous
   for (const c of g.cities.values()) { const gv = c.governor, civ = data.civs[c.owner]; if (gv && civ && civ.human && !gv.chosen && (gv.level === 'advisor' || !gv.level)) { gv.level = 'autonomous'; gv.enabled = true; } }

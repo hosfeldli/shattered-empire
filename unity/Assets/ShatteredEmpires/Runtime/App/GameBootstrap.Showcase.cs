@@ -75,7 +75,7 @@ namespace SE.Runtime.App
 
         /// <summary>
         /// Follow one unit with the camera (motion agent, docs/art/MOTION.md): <paramref name="what"/> is a unit id, a
-        /// server type ("tank", "supply_truck", "helicopter", "fighter", ...) or a renderer kind ("Tank", "Truck", "Heli",
+        /// server type ("tank", "repair_drone_team", "helicopter", "fighter", ...) or a renderer kind ("Tank", "Truck", "Heli",
         /// "Fighter", "Ifv", "ArmoredCar", "Infantry", ...). A moving unit is preferred; when it dies the camera picks the
         /// next one of the same kind. distance as in <see cref="Camera"/>; yaw in degrees (NaN keeps the current yaw).
         /// <see cref="FollowInfo"/> reads its speed, turn rate, body attitude, turret and flight state.

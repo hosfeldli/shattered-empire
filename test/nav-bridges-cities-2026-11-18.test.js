@@ -97,7 +97,7 @@ test('groups cross real bridges both ways with no unit left at a bridge end (tan
     const { g, spans } = roadedMap(seed);
     const span = spans[0];
     assert.ok(span, `seed ${seed} has a wide-river bridge`);
-    for (const types of [Array(6).fill('tank'), ['armored_car', 'armored_car', 'scout_buggy', 'supply_truck', 'field_gun', 'armored_car'],
+    for (const types of [Array(6).fill('tank'), ['armored_car', 'armored_car', 'scout_buggy', 'technical', 'field_gun', 'armored_car'],
       ['tank', 'tank', 'armored_car', 'armored_car', 'rifle_squad', 'rifle_squad', 'rifle_squad', 'anti_armor', 'mech_infantry', 'scout_buggy']]) {
       for (const [from, to] of [[span.a, span.b], [span.b, span.a]]) {
         const d0 = ACTION_UNITS[types[0]];
@@ -140,7 +140,7 @@ test('units leave and cross a developed base and enter its court (seed 41: a bug
   const g = S.makeGame(sim, 41);
   const site = S.developBase(sim, g);
   const ring = (r, a) => ({ x: site.x + Math.sin(a) * r, z: site.z + Math.cos(a) * r });
-  const wheeled = ['armored_car', 'armored_car', 'scout_buggy', 'supply_truck', 'field_gun', 'armored_car'];
+  const wheeled = ['armored_car', 'armored_car', 'scout_buggy', 'technical', 'field_gun', 'armored_car'];
   for (const a of [0, 2.1, 4.2]) {
     const def = ACTION_UNITS.armored_car;
     const start = g.nav.nearest(ring(1.4, a), def, 1), goal = g.nav.nearest(ring(6, a + Math.PI), def, 1.5);

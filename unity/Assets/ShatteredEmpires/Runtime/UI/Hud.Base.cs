@@ -1061,7 +1061,7 @@ namespace SE.Runtime.UI
                 };
                 item.Seconds = ProtocolDecoder.Int(def?["time"], 25);
                 item.Title = count > 0 ? $"Rebuild perimeter ({count}/6)" : "Build city perimeter";
-                item.Detail = () => "Four sandbag positions and two machine-gun turrets around the base. Uses no sites.";
+                item.Detail = () => "Four sandbag positions and two machine-gun turrets around the base (each sandbag position can take a turret at Tier II). Uses no sites.";
                 item.Enabled = () => HqOf(siteId).Project == null;
                 item.Reason = () => PerimeterProject(HqOf(siteId).Project) ? $"Under construction · {HqOf(siteId).WorksPct}%" : HqOf(siteId).Project != null ? "The headquarters is busy" : null;
                 item.Click = _ => Send(new JObject { ["c"] = "baseDefenses", ["site"] = siteId }, "Construction started", r =>
@@ -1401,6 +1401,7 @@ namespace SE.Runtime.UI
                 // a building at its maximum level offers no upgrade: the button goes (user, 2026-12-14); the ring is rebuilt on a level change
                 Visible = () => current < max,
                 Detail = () => ProtocolDecoder.Str(levels?["desc"], "Era upgrade") + $" · Level {current} of {max}" + (own.Length > 1 ? " · cost per building" : ""),
+                Info = () => DefenseLevelInfo(first.Type, current),   // turret choice pass: current against next (Hud.TurretChoice.cs)
                 Enabled = () => Ready().Length > 0,
                 Reason = () =>
                 {

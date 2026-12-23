@@ -64,7 +64,7 @@ export const MOVES = {
 };
 
 /** The units a tendril goes for first (guns, support vehicles, engineers). */
-const PRIZE = new Set(['mortar_team', 'field_gun', 'sp_artillery', 'missile_battery', 'air_defense', 'supply_truck', 'engineer', 'anti_armor']);
+const PRIZE = new Set(['mortar_team', 'field_gun', 'sp_artillery', 'missile_battery', 'air_defense', 'repair_drone_team', 'engineer', 'anti_armor']);
 const NOTICE = {
   flank: ['Flank surge', 'The Mire is splitting to swing round to your weakest side. Counter: hold a mobile reserve and defend every approach, not only the front.'],
   breach: ['Breach pile', 'The Mire is piling up against one stretch of your line to climb over it. Counter: shell or burn the mound before it crests.'],

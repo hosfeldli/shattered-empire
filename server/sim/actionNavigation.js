@@ -411,7 +411,7 @@ export function wreckHull(type) {
   let h = HULLS.get(type);
   if (!h) {
     const t = String(type || ''), tracked = t.includes('tank') || t === 'sp_artillery';
-    const s = tracked ? .235 : t === 'mech_infantry' || t === 'exo_infantry' ? .22 : ['supply_truck', 'colonist', 'missile_battery', 'air_defense'].includes(t) ? .2
+    const s = tracked ? .235 : t === 'mech_infantry' || t === 'exo_infantry' ? .22 : ['colonist', 'missile_battery', 'air_defense'].includes(t) ? .2
       : t === 'armored_car' ? .19 : t === 'field_gun' ? .16 : t === 'scout_buggy' ? .14 : t === 'technical' ? .16 : .17;
     const hw = (tracked ? .44 : .37) * s, hl = (tracked ? .5 : .455) * s;
     HULLS.set(type, h = { hw, hl, r: hyp(hw, hl) });

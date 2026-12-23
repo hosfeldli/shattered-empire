@@ -328,6 +328,11 @@ function buildArmy(game, civ, bases, own, observed, p) {
   const raidStyle = styleOf(civ).raid || 0;
   const technicals = raidStyle > 0 ? (game.time < 90 ? 0 : game.time < 600 ? 2 : Math.min(5, 2 + bases.length)) : raidStyle === 0 && game.time > 240 ? 1 : 0;
   if (count('technical') < technicals && game.time - (p.technicalAt ?? -1e9) > 40 && !p.script) preferred.push('technical');
+  // 2026-12-23 (repair drone team, which replaced the support truck): from Tier II, one team per ten ground vehicles (two
+  // at most). Operations never draft it (ability 'repair', actionAIOps.poolOf), so it stays at home with the Heavy
+  // Weapons Facility, where it patches up the base and the wounded that evacuateWounded sends back
+  const hulls = own.reduce((n, u) => n + (!ACTION_UNITS[u.type].air && ACTION_UNITS[u.type].move !== 'infantry' ? 1 : 0), 0);
+  if (highest >= 2 && !p.script && trainable.has('repair_drone_team') && count('repair_drone_team') < Math.min(2, Math.floor(hulls / 10))) preferred.push('repair_drone_team');
   // W1: production is paid progressively as it is built, so what is already queued is a commitment against the
   // stockpile: the AI queues only what the stock left after those commitments can sustain, keeps at most two items
   // per facility, and gives urgent answers (air defence, anti-armour) high priority and scouts low priority.
@@ -583,12 +588,12 @@ function chooseExpansion(game, civ, known, home, enemy) {
 const sumForce = (list) => list.reduce((n, u) => n + force(u), 0);
 
 // Badly wounded ground units that are still under fire fall back to the main base, where engineers and
-// support trucks repair them; they rejoin operations once patched up (troopsFor skips them until then).
+// repair drone teams repair them; they rejoin operations once patched up (troopsFor skips them until then).
 function evacuateWounded(game, civ, own, home, p) {
   p.wounded = (p.wounded || []).filter((id) => { const u = game.units.get(id); return u && u.hp < u.maxHp * .8; });
   if (!home || game.time < (p.evacAt || 0)) return;
   p.evacAt = game.time + 4;
-  // the base's automatic engineers (not in `own`) or a support truck patch them up at home
+  // the base's automatic engineers (not in `own`) or a repair drone team patch them up at home
   if (![...game.units.values()].some((u) => u.owner === civ.id && ACTION_UNITS[u.type].ability === 'repair' && distance(u, home) < 6)) return;
   // round 3: Hard+ sends its damaged units back earlier (38 % health), so a lost fight costs it fewer units
   // R20: the Adaptive band sends damaged units back from 30 % health (Standard) to 38 % (Expert)
@@ -871,7 +876,7 @@ function tacticalSupport(game, civ, own, observed) {
     if (d.air && d.ability !== 'scan') continue;   // R55: the air wing flies the aircraft (actionAIAir.airWing)
     if (u.abilityReady > game.time) continue;
     let use = false, point;
-    if (d.ability === 'repair' && d.passive) use = false;   // automatic (the support truck, 2026-11-20)
+    if (d.ability === 'repair' && d.passive) use = false;   // automatic (the repair drone team, 2026-12-23; the support truck before it)
     else if (d.ability === 'repair') use = own.some((v) => v.hp < v.maxHp * .70 && distance(u, v) < 3.2) || game.roads.edgesOf(u.tile).some((e) => e.cond < 70);
     else if (d.ability === 'cover') use = !u.goal && game.time - u.lastCombat < 3;
     else if (d.ability === 'scan') use = !!u.goal && grid.any(u, d.vision + 2);
@@ -978,11 +983,12 @@ function plan(game, civ) {
   coalitionStep(game, powers);   // ffapace: rivals ally against a runaway leader (lateFronts.js, every 10 s)
   const stage = p.stage = ((p.stage ?? 1) + 1) % 2;
   // base engineers (u.auto) work on their own and are never drafted into operations
-  const owned = [...game.units.values()].filter((u) => u.owner === civ.id && !u.auto);
+  const owned = [...game.units.values()].filter((u) => u.owner === civ.id && !u.auto && !ACTION_UNITS[u.type].drone);   // repair drones fly themselves
   const bases = game.sites.filter((s) => s.owner === civ.id && s.slots).sort((a, b) => b.tier - a.tier || a.id - b.id);
   const home = bases[0] || game.sites[civ.id];
   const known = [...civ.siteIntel.values()];
-  const enemy = [...game.units.values()].filter((u) => game.hostile(civ.id, u.owner) && game.sees(civ, u));
+  // 2026-12-23: an enemy repair drone is no threat to answer (no weapon): left out of the picture
+  const enemy = [...game.units.values()].filter((u) => game.hostile(civ.id, u.owner) && game.sees(civ, u) && !ACTION_UNITS[u.type].drone);
   // W2: short strategic memory. Enemy air seen recently (decays to half in ~2.3 min) drives AA and fighter
   // production; the strongest enemy force seen recently (half-life ~3.5 min) is what field superiority is judged against.
   p.enemyAir = Math.max(enemy.filter((u) => ACTION_UNITS[u.type].air).length, (p.enemyAir || 0) * .985);
@@ -1022,7 +1028,7 @@ function plan(game, civ) {
   // Retreats commit for a bounded period. The operation cannot flip back into attack
   // on the next planning tick, and threat estimates use observed forces only.
   if (p.recoverUntil > game.time) {
-    // (repairs at home are automatic: base engineers and the support trucks' passive field repair)
+    // (repairs at home are automatic: base engineers and the repair drone teams)
     scout(game, civ, owned, home, p, enemy);
     return;
   }

@@ -1,9 +1,9 @@
 import { BUILDINGS, UNITS } from './constants.js';
 import { BUILDING_WEAPON, UNIT_WEAPON } from './weapons.js';
 import { HILL_PACE, MAX_GRADIENT, MAX_SLOPE_DEG } from './actionNavigation.js';
-import { BUILDING_LEVEL, CENTRE_TURRET, ENGINEER_UPGRADES, ENGINEERS_BY_TIER, KIT, OUTPOST, PERIMETER_COST, PERIMETER_PATHS, PERIMETER_TIME, UNIT_UPGRADE_LINES, UPGRADE_TIME,
+import { BUILDING_LEVEL, CENTRE_TURRET, ENGINEER_UPGRADES, ENGINEERS_BY_TIER, KIT, OUTPOST, PERIMETER_COST, PERIMETER_LEVEL_GAIN, PERIMETER_PATHS, PERIMETER_POST, PERIMETER_TIME, UNIT_UPGRADE_LINES, UPGRADE_TIME,
   unitUpgradeCost } from './baseMenuDefs.js';
-export { BUILDING_LEVEL, CENTRE_TURRET, ENGINEER_UPGRADES, ENGINEERS_BY_TIER, KIT, OUTPOST, PERIMETER_COST, PERIMETER_PATHS, PERIMETER_TIME, UNIT_UPGRADE_LINES } from './baseMenuDefs.js';   // the climb limits, for the client's hover card (RULESET.mobility)
+export { BUILDING_LEVEL, CENTRE_TURRET, ENGINEER_UPGRADES, ENGINEERS_BY_TIER, KIT, OUTPOST, PERIMETER_COST, PERIMETER_LEVEL_GAIN, PERIMETER_PATHS, PERIMETER_POST, PERIMETER_TIME, UNIT_UPGRADE_LINES } from './baseMenuDefs.js';   // the climb limits, for the client's hover card (RULESET.mobility)
 
 const cost = (materials, energy = 0) => energy ? { materials, energy } : { materials };
 const building = (key, name, tier, materials, energy, time, extra = {}) => ({
@@ -20,7 +20,7 @@ export const ACTION_BUILDINGS = {
   power_plant: building('power_plant', 'Energy Generator', 1, 160, 30, 18, { energy: 110 / 60, desc: 'Generates Energy for technology and advanced forces.' }),
   barracks: building('barracks', 'Barracks', 1, 170, 0, 17, { desc: 'Trains rifle squads, anti-armor squads, mortar teams and special forces.' }),
   motor_works: building('motor_works', 'Vehicle Works', 2, 300, 110, 30, { radius: .57, desc: 'Produces armored cars, infantry carriers, infantry fighting vehicles and main battle tanks.' }),
-  heavy_weapons: building('heavy_assembly', 'Heavy Weapons Facility', 2, 310, 180, 32, { radius: .55, desc: 'Produces field guns, self-propelled artillery, mobile air defense and support trucks.' }),
+  heavy_weapons: building('heavy_assembly', 'Heavy Weapons Facility', 2, 310, 180, 32, { radius: .55, desc: 'Produces field guns, self-propelled artillery, mobile air defense and repair drone teams.' }),
   airfield: building('airfield', 'Airfield', 2, 360, 220, 38, { radius: .45, vision: 7, desc: 'Produces and services aircraft.' }),
   advanced_lab: building('advanced_lab', 'Advanced Systems Lab', 3, 450, 300, 42, { desc: 'Produces one-way drones, recon drones, autonomous tanks and missile batteries.' }),
   missile_silo: building('missile_silo', 'Strategic Missile Facility', 3, 680, 570, 60, { hp: 1250, radius: .5, needs: 'advanced_lab', desc: 'Produces limited strategic missiles in a headquarters ring site.' }),
@@ -182,7 +182,18 @@ export const ACTION_UNITS = {
   technical: unit('technical', 'town', 1, 80, 10, 3, { name: 'Technical', glyph: 'Te', move: 'wheeled', cat: 'wheeled', ability: 'focused_fire', time: 14,
     hp: 100, atk: 8, def: 3, vision: 6.2, speed: 1.75, range: 2.45, radius: .18, weapon: 'mg', antiBuilding: .6, capture: false, vsInfantry: 1.3 }),
   // 2026-11-20 (BASE_MENU_REWORK.md): Heavy Weapons (was the Vehicle Works); its Field Repair is automatic (no button)
-  supply_truck: unit('supply_truck', 'heavy_weapons', 2, 140, 35, 3, { name: 'Support Truck', ability: 'repair', passive: true, time: 21 }),
+  // 2026-12-23 (user: "Remove supply trucks from the game, replace them with something else"): the Support Truck is
+  // replaced by the Repair Drone Team (repairDrones.js), same facility, tier, cost (140/35), capacity and training time.
+  // Three men (a controller with a tablet, two with the launch case), 20 HP a man, carbines for self-defence only. It
+  // launches a quadcopter (repair_drone below) onto hurt friendly vehicles, grounded aircraft and structures within its
+  // leash (6), which hovers over each welding 5 HP/s. Saves and replays: a truck becomes a team (persist.js).
+  repair_drone_team: unit('repair_drone_team', 'heavy_weapons', 2, 140, 35, 3, { name: 'Repair Drone Team', glyph: 'RD', ability: 'repair', passive: true,
+    droneTeam: true, time: 21, atk: 3, range: 2.2, weapon: 'carbine', defensiveOnly: true, capture: false, antiBuilding: .2,
+    desc: 'A three-man team that flies a repair quadcopter onto damaged friendly vehicles, grounded aircraft and structures within 6, welding 5 HP/s. Small arms and anti-air can shoot the drone down; the team relaunches after 25 s.' }),
+  // the team's quadcopter: not trained (auto), launched and flown by its team (repairDrones.droneFly); 40 HP, no weapon,
+  // half damage from small arms (actionCombat.weaponVs) and x2 from anti-aircraft fire
+  repair_drone: unit('repair_drone', 'heavy_weapons', 2, 0, 0, 0, { name: 'Repair Drone', glyph: 'rd', move: 'aircraft', cat: 'air', air: true, alt: 'low',
+    auto: true, drone: true, hp: 40, atk: 0, def: 0, weapon: undefined, vision: 3.2, speed: 2.6, radius: .1, capture: false, antiBuilding: 0, aaVulnerable: 2, time: 0 }),
   field_gun: unit('field_gun', 'heavy_weapons', 2, 170, 60, 4, { ability: 'focused_fire', time: 24, hp: 130, atk: 27 }), // W2: hp 90 -> 130; 2026-11-17: atk 24 -> 27 (tanks gained HP)
   mech_infantry: unit('mech_infantry', 'motor_works', 2, 195, 65, 5, { ability: 'focused_fire', time: 26 }),
   // 2026-11-17: hp 280 -> 330, HE vs infantry. 2026-11-20 tank pass (TANK PASS below the table): 235/80 -> 295/100,
@@ -282,7 +293,7 @@ for (const [key, def] of Object.entries(ACTION_UNITS)) {
 // at the headquarters and at outposts (tier-gated there by OUTPOST.trainsAt)
 Object.assign(ACTION_BUILDINGS.barracks, { trains: ['rifle_squad', 'anti_armor', 'mortar_team', 'special_forces'] });
 Object.assign(ACTION_BUILDINGS.motor_works, { trains: ['armored_car', 'mech_infantry', 'exo_infantry', 'tank'] });
-Object.assign(ACTION_BUILDINGS.heavy_weapons, { trains: ['field_gun', 'sp_artillery', 'air_defense', 'supply_truck'] });
+Object.assign(ACTION_BUILDINGS.heavy_weapons, { trains: ['field_gun', 'sp_artillery', 'air_defense', 'repair_drone_team'] });
 Object.assign(ACTION_BUILDINGS.airfield, { trains: ['helicopter', 'fighter', 'jet_fighter', 'bomber'] });
 Object.assign(ACTION_BUILDINGS.advanced_lab, { trains: ['oneway_drone', 'recon_drone', 'autonomous_tank', 'missile_battery'] });
 Object.assign(ACTION_BUILDINGS.town, { trains: ['militia', 'scout_buggy', 'technical'] });   // 2026-12-19: + the technical
@@ -308,11 +319,11 @@ for (const def of Object.values(ACTION_BUILDINGS)) if (def.trains) def.productio
 // 2026-11-18 (user: infantry are cheap, disposable grunts): HP per man rifle 14 -> 9 (168 -> 108), militia 13 -> 8
 // (130 -> 80), special forces 30 -> 26 (240 -> 208), anti-armor 26 -> 22 (130 -> 110); mortar 30 unchanged.
 // exo_infantry left both tables: it is an Infantry Fighting Vehicle now (no men, no squad casualties).
-export const SQUAD_MEN = { rifle_squad: 12, militia: 10, special_forces: 8, anti_armor: 5, mortar_team: 4, engineer: 1 };
+export const SQUAD_MEN = { rifle_squad: 12, militia: 10, special_forces: 8, anti_armor: 5, mortar_team: 4, engineer: 1, repair_drone_team: 3 };
 // 2026-12-12 (counter web, round 2): anti_armor 22 -> 26 per man (110 -> 130): a dispersed team, each man a separate
 // target for a tank's HE; at 22 a team lost 40% to every round and could not live long enough to kill its MBT
 // special_forces 26 -> 32 per man (208 -> 256, round 2: body armour; see ACTION_BALANCE)
-export const SQUAD_HP_PER_MAN = { rifle_squad: 9, militia: 8, special_forces: 32, anti_armor: 26, mortar_team: 30 };
+export const SQUAD_HP_PER_MAN = { rifle_squad: 9, militia: 8, special_forces: 32, anti_armor: 26, mortar_team: 30, repair_drone_team: 20 };
 for (const [key, men] of Object.entries(SQUAD_MEN)) ACTION_UNITS[key].men = men;
 for (const [key, per] of Object.entries(SQUAD_HP_PER_MAN)) ACTION_UNITS[key].hp = SQUAD_MEN[key] * per;
 // Heavy tracked hulls flatten forest they drive through (battlefield.js forest clearing, R5).
@@ -531,7 +542,7 @@ export function actionDefinitions(base) {
       // engineer upgrades, perimeter turret paths, the centre turret, outpost plots; repairs are automatic (no repair
       // command); production runs in the order queued
       baseMenu: 2, repairButtons: false, productionOrder: 'queued', engineerUpgrades: ENGINEER_UPGRADES, perimeterPaths: PERIMETER_PATHS,
-      perimeterCost: PERIMETER_COST, perimeterTime: PERIMETER_TIME, centreTurret: CENTRE_TURRET, outpost: OUTPOST, kit: KIT,
+      perimeterCost: PERIMETER_COST, perimeterTime: PERIMETER_TIME, perimeterPost: PERIMETER_POST, perimeterGain: PERIMETER_LEVEL_GAIN, centreTurret: CENTRE_TURRET, outpost: OUTPOST, kit: KIT,
       terrain: TERRAIN_WORKS, influence: DEFENSE_INFLUENCE, capture: CAPTURE, garrison: GARRISON,
       // 2026-11-19 (client hover card: "slopes needed for pathfinding"): steepest climbable gradient (rise over run) per
       // movement class, wide-river flow, and who wades; read live from the navigation so the card never goes stale

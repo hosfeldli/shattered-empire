@@ -21,6 +21,10 @@ namespace SE.Runtime.Rendering
         /// barrels along +z) and search radar antenna (origin on its pedestal); tools/blender/build_military.py air_defense_*.
         /// Without the authored models the turret falls back to the IFV's and the guns and radar to nothing.</summary>
         public static Mesh AirDefenseTurret, AirDefenseGuns, AirDefenseRadar;
+        /// <summary>2026-12-23 (tools/blender/build_repair_drone.py, metres): the repair drone team's quadcopter (origin at the
+        /// body centre, motor hubs at (+-.40, .085, +-.40)), one of its propellers (hub at the origin) and the launch case with
+        /// the controller's ground station (origin on the ground). The code-built fallbacks are plain boxes.</summary>
+        public static Mesh RepairDrone, RepairRotor, DroneCase;
         public static Mesh Jet;   // 2026-12-19: the fighter jet (unit jet_fighter; tools/blender/build_military.py jet_fighter)
         public static Mesh Carrier, Scout, ArmoredCar, CargoTruck, RocketTruck, AirDefense, FieldGun, Mortar, ReconDrone, StrikeDrone;
         public static Mesh Fighter, Bomber, Helicopter, Rotor, Wheel, RoadWheel, CivilianCar;
@@ -95,6 +99,10 @@ namespace SE.Runtime.Rendering
                 .Box(P(0, -.009f, .016f), P(.015f, .008f, .025f), Dark)
                 .Box(P(0, .027f, .054f), P(.007f, .009f, .008f), Steel)
                 .Build("Engineer defensive pistol");
+            RepairDrone = new MeshBuilder().Surface(SurfaceKind.Armor).Box(P(0, 0, 0), P(.24f, .09f, .34f), Paint)
+                .Box(P(0, .02f, 0), P(.9f, .02f, .05f), Dark).Box(P(0, .02f, 0), P(.05f, .02f, .9f), Dark).Build("Repair quadcopter");
+            RepairRotor = new MeshBuilder().Surface(SurfaceKind.Armor).Box(P(0, 0, 0), P(.36f, .008f, .03f), Dark).Build("Quadcopter propeller");
+            DroneCase = new MeshBuilder().Surface(SurfaceKind.Armor).Box(P(0, .1f, 0), P(.62f, .2f, .44f), Paint).Box(P(.47f, .5f, 0), P(.26f, .18f, .03f), Dark).Build("Drone launch case");
             UseAuthoredModels();
         }
 
@@ -125,6 +133,7 @@ namespace SE.Runtime.Rendering
             Jet = ModelLibrary.Or("Jet", Fighter);   // 2026-12-19: the fighter jet; fallback: the Warthog airframe
             ReconDrone = ModelLibrary.Or("ReconDrone", ReconDrone); StrikeDrone = ModelLibrary.Or("StrikeDrone", StrikeDrone);
             CivilianCar = ModelLibrary.Or("CivilianCar", CivilianCar);
+            RepairDrone = ModelLibrary.Or("RepairDrone", RepairDrone); RepairRotor = ModelLibrary.Or("RepairRotor", RepairRotor); DroneCase = ModelLibrary.Or("DroneCase", DroneCase);
         }
 
         /// <summary>
