@@ -64,6 +64,12 @@ namespace SE.Runtime
         public static bool OffTreeShadows;
         /// <summary>2026-12-20 (mirepile): the Mire does not pile against trees, walls and buildings (no MireObstacles field).</summary>
         public static bool OffMirePile;
+        /// <summary>2026-12-22 (lighting): no contact-shadow blobs under units (UnitRenderer.ContactShadows.cs).</summary>
+        public static bool OffContact;
+        /// <summary>2026-12-22 (lighting): no effect lights on surfaces (EffectsRenderer.Lights.cs) / no fire ground glow (Wildfire).</summary>
+        public static bool OffFxLights, OffFireGlow;
+        /// <summary>2026-12-22 (grain): no SSAO at all / the old SSAO noise (blue noise, medium blur) / the old sharp close ground photo mips.</summary>
+        public static bool OffSsao, OffAoFix, OffDetailSoft;
         /// <summary>2026-12-22 (blightatmo): no Blight weather (the darker, greener sky, the night waves' dark, the shade over a dense mass); the old pressure dim stays.</summary>
         public static bool OffBlightSky;
         /// <summary>2026-12-22 (blightatmo): no spore haze drifting over the slick (EffectsRenderer.BlightAtmo particles).</summary>
@@ -78,6 +84,11 @@ namespace SE.Runtime
         public static bool OffAirTerrain;
         /// <summary>fb/matchreport 2026-12-22: no counter markers or adaptation notices (Hud.Counters.cs) and the old army-only post-match chart (before captures).</summary>
         public static bool OffCounters, OffMatchReport;
+        /// <summary>2026-12-22 (blightfx): none of the Mire's damage and fire effects (craters, lanes, collapses, husks, tar stains, hit flashes, burning bodies, fire columns, scorch, the Worm's surfacing and core, the spires' swell and slump): the before shots.</summary>
+        public static bool OffBlightFx;
+        /// <summary>blightfx (2026-12-22): -perf-off mirealign: the Mire drawn as before the alignment fix (the slick blended over
+        /// the whole send interval, emptied hexes slumping for 1.3 s, rounds ending on the ground at the knot) for a before shot.</summary>
+        public static bool OffMireAlign;
 
         public static void ParseOff(string list)
         {
@@ -94,6 +105,12 @@ namespace SE.Runtime
                 if (k == "wildfire") OffWildfire = true;
                 if (k == "treeshadows") OffTreeShadows = true;
                 if (k == "mirepile") OffMirePile = true;
+                if (k == "contact") OffContact = true;
+                if (k == "fxlights") OffFxLights = true;
+                if (k == "fireglow") OffFireGlow = true;
+                if (k == "ssao") OffSsao = true;
+                if (k == "aofix") OffAoFix = true;
+                if (k == "detailsoft") OffDetailSoft = true;
                 if (k == "blightsky") OffBlightSky = true;
                 if (k == "sporehaze") OffSporeHaze = true;
                 if (k == "corruption") OffCorruption = true;
@@ -102,13 +119,15 @@ namespace SE.Runtime
                 if (k == "airterrain") OffAirTerrain = true;
                 if (k == "counters") OffCounters = true;
                 if (k == "matchreport") OffMatchReport = true;
+                if (k == "blightfx") OffBlightFx = true;
+                if (k == "mirealign") OffMireAlign = true;
             }
         }
 
         public static string DescribeOff() =>
             (OffClouds ? "clouds," : "") + (OffShrubs ? "shrubs," : "") + (OffRocks ? "rocks," : "") + (OffDensity ? "density," : "") +
-            (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "") + (OffMirePile ? "mirepile," : "") +
-            (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "") + (OffAirTerrain ? "airterrain," : "") + (OffCounters ? "counters," : "") + (OffMatchReport ? "matchreport," : "");
+            (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "") + (OffMirePile ? "mirepile," : "") + (OffContact ? "contact," : "") + (OffFxLights ? "fxlights," : "") + (OffFireGlow ? "fireglow," : "") + (OffSsao ? "ssao," : "") + (OffAoFix ? "aofix," : "") + (OffDetailSoft ? "detailsoft," : "") +
+            (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "") + (OffAirTerrain ? "airterrain," : "") + (OffBlightFx ? "blightfx," : "") + (OffMireAlign ? "mirealign," : "") + (OffCounters ? "counters," : "") + (OffMatchReport ? "matchreport," : "");
 
         public static void Parse(string list)
         {

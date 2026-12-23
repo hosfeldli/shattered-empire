@@ -571,6 +571,9 @@ function fire(game, actor, def, target) {
   else if (def.vsInfantry && unitOf(target).move === 'infantry') damage *= def.vsInfantry;
   // R24 (2026-12-18): a defence's own weak multiplier against vehicles (def.vsArmor: the bunker MG .55)
   else if (def.vsArmor && !actor.isUnit && (unitOf(target).move === 'tracked' || unitOf(target).move === 'wheeled')) damage *= def.vsArmor;
+  // fb/ruinperks (plan "Air balance follow-ups": jets lost their anti-helicopter role): the fighter jet's missiles x1.6
+  // against helicopters (def.vsHelicopter), two hits instead of three, so it reads as the helicopter's hunter again
+  if (def.vsHelicopter && target.type === 'helicopter' && target.isUnit) damage *= def.vsHelicopter;
   if (actor.abilityUntil > game.time && (def.ability === 'focused_fire' || def.ability === 'intercept' && unitOf(target)?.air)) damage *= 1.40;
   // squads fire with the men still standing; era-upgraded defenses hit harder (B)
   damage *= (actor.isUnit ? squadFirepower(actor, game, def, target) : structureDamage(actor));

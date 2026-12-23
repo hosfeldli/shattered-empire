@@ -68,6 +68,7 @@ namespace SE.Runtime.App
         {
             hordeState.Reset(); hordeWave = hordePhase = -1; blazeCount = 0; hordeOver = false; chitterAt = 0;
             hordeRenderer?.Clear(); hordeTelegraphs?.Clear(); mireSurface?.Clear(); mireBodies?.Clear(); mireBodies?.ForgetGround(); mireWorms?.Clear(); mireSpires?.Clear();
+            mireWounds?.Clear(); MireWounds.ClearGlobals(); mireWoundRev = -1; mireHuskAcc = 0;   // blightfx
             spireWarned = false; movesAnnounced = 0;
             MireMoves.SetGlobals(default);   // no move lifts the slick of the next match (or the bench)
             hordeAudio?.Reset();
@@ -233,12 +234,14 @@ namespace SE.Runtime.App
             var moveSet = MireMoves.Build(hordeState.Moves, time, f.Period, f.Wrap);
             MireMoves.SetGlobals(moveSet);
             mireBodies.Heap.Moves = moveSet;
+            PresentBlightFx(f, world);   // blightfx: craters, lanes, collapses, scorch and flashes into the slick and the heap
             mireSurface.Update(f, world, rts.Cam, camX);
             // the worms: phases and points from the horde block, the motion drawn here (MireWorms); first, so the bodies
             // clinging to them (2026-12-20) go out with this frame's creatures
             mireWorms ??= new MireWorms();
             wormMoundFx ??= (p, s) => fx.BlightSpores(p, s);
             mireWorms.Sync(hordeState.Worms, time);
+            BlightFxWorms();
             mireWorms.Update(world, camX, time, wormMoundFx, mireBodies, dt);
             mireBodies.Update(f, world, rts.Cam, rts.Cam.transform.position, camX, time, dt);
             // Spore Spires: built on the first one, then idle (no work) while there are none
@@ -303,6 +306,7 @@ namespace SE.Runtime.App
                     switch (e.Kind)
                     {
                         case "fire":
+                            if (e.Target > 0 && hordeState.IsMire && BlightFxFire(e, world)) break;   // blightfx: a shot at a Mire knot
                             if (e.Target > 0 && hordeRenderer.IsPack(e.Target))
                             {
                                 // the impact point, else the bodies facing the shooter
@@ -317,7 +321,7 @@ namespace SE.Runtime.App
                             if (hordeRenderer.IsPack(e.Target)) hordeRenderer.NoteKilled(e.Target, time);
                             break;
                         case "blaze":
-                            if (e.HasDestination) NoteBlaze(e.Destination.X, e.Destination.Z, e.Radius > 0 ? e.Radius : .6f, e.Flight > 0 ? e.Flight : 6f);
+                            if (e.HasDestination) { NoteBlaze(e.Destination.X, e.Destination.Z, e.Radius > 0 ? e.Radius : .6f, e.Flight > 0 ? e.Flight : 6f); BlightFxBlaze(e.Destination.X, e.Destination.Z, e.Radius > 0 ? e.Radius : .6f); }
                             break;
                     }
                     BlightAtmoEvent(e, world);   // blightatmo: the front's fire, blasts in the mass
@@ -467,6 +471,7 @@ namespace SE.Runtime.App
                     case "throw":
                         // the Mire (mire.js mireBlast): a shell blew a hole in the mass; Flight = bodies thrown clear
                         mireBodies?.NoteThrow(world, p.x, p.z, e.Radius, Mathf.RoundToInt(e.Flight), time);
+                        BlightFxThrow(world, p, e.Radius, e.Damage);   // blightfx: the crater, the dead and the spray
                         if (near) { fx.BlightBurst(p); audioDirector?.Play("blight_wet", p, 1f, 4f, 2, rts.Distance); }
                         break;
                     case "worm":
@@ -568,6 +573,7 @@ namespace SE.Runtime.App
                                 if (!spireWarned) { spireWarned = true; hordeHud?.Announce("SPORE SPIRE", "The Mire grows spires under your aircraft. Keep them off the slick, or shell and burn the spires.", new Color(.95f, .45f, .12f), time, "ANTI-AIR"); }
                                 break;
                             case "die":
+                                if (BlightFx) mireSpires?.NoteDeath(e.Shooter, time);   // blightfx: it slumps and withers
                                 fx.BlightGore(p, .06f, true);
                                 audioDirector?.Play("blight_wet", p, 1f, 6f, 3, rts.Distance);
                                 break;
@@ -576,6 +582,7 @@ namespace SE.Runtime.App
                                 fx.BlightHiveBurn(p);
                                 break;
                             case "wither":
+                                if (BlightFx) mireSpires?.NoteDeath(e.Shooter, time);
                                 if (near) fx.BlightRecede(p, .6f);
                                 break;
                         }
@@ -644,6 +651,7 @@ namespace SE.Runtime.App
                 case 2:
                     // beaten: the pile slumps, the bulge or the coil bursts apart
                     if (near) { fx.BlightBurst(from); fx.BlightGore(from, .05f, true); }
+                    if (kind == MireMoves.Breach) BlightFxPileBeaten(world, ox, oz);   // blightfx: it slumps and spills outward
                     audioDirector?.Play("blight_wet", from, 1f, 8f, 3, rts.Distance);
                     if (kind == MireMoves.Breach) hordeHud?.Announce("THE PILE COLLAPSED", "It broke before it could crest your line.", new Color(.72f, .86f, .3f), time, "BREACH BROKEN");
                     break;

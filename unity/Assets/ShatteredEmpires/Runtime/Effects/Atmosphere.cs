@@ -106,8 +106,72 @@ namespace SE.Runtime.Effects
         static readonly float[] BCloudFloor =  { .24f,     .10f,    .32f,    .34f,    .40f,    .28f };   // SE_CloudShadow / StormSky (_SE_Clouds.w)
         static readonly float[] BShafts =      { 1f,       1.2f,    .9f,     1.1f,    .9f,     1.3f };
         static readonly float[] BShaftHaze =   { 2.2f,     3.0f,    1.7f,    2.0f,    1.8f,    2.6f };   // the shafts' haze scale height
+        // lighting pass (2026-12-22, graphics queue step 2): each biome's own grade under the ACES tonemapper (lift, gamma,
+        // gain as rgb multipliers and an offset in w), and its contact-shadow darkness
+        static readonly Vector4[] BLift =  { new Vector4(1f, 1f, 1.02f, 0f), new Vector4(1.02f, 1f, .97f, 0f), new Vector4(.98f, 1f, 1.04f, 0f),
+                                             new Vector4(.99f, 1.01f, 1.02f, 0f), new Vector4(.99f, 1f, 1.03f, 0f), new Vector4(1.02f, 1f, .97f, 0f) };
+        static readonly Vector4[] BGamma = { new Vector4(1f, 1f, 1f, 0f), new Vector4(1f, 1f, .99f, 0f), new Vector4(1f, 1f, 1.01f, 0f),
+                                             new Vector4(1f, 1.01f, 1f, 0f), new Vector4(1f, 1f, 1f, 0f), new Vector4(1.01f, 1f, .99f, 0f) };
+        static readonly Vector4[] BGain =  { new Vector4(1.01f, 1f, .98f, 0f), new Vector4(1.03f, 1f, .95f, 0f), new Vector4(.98f, 1f, 1.03f, 0f),
+                                             new Vector4(1f, 1f, 1f, 0f), new Vector4(1f, 1f, 1.01f, 0f), new Vector4(1.03f, 1f, .94f, 0f) };
+        static readonly float[] BContact = { .5f, .55f, .45f, .45f, .5f, .5f };
         int Look => biomeGrade ? Mathf.Clamp(Biome, 0, BSunElevation.Length - 1) : 0;
         WhiteBalance whiteBalance;
+        LiftGammaGain liftGammaGain;
+
+        // ------------------------------------------------------------------ time of day (lighting pass, 2026-12-22)
+        /// <summary>The match's time of day: 0 dawn, 1 day (the default), 2 dusk, 3 night. Set before GameplayMood (from
+        /// defs.MAP_STYLE.timeOfDay when the server sends one, or the -tod launch option); the captures switch it live.
+        /// Each preset is data in the tables below, combined with the biome's own light (BSunTint, BAmbient, ...) so every
+        /// biome has its own dawn, day, dusk and night, and the weather blends over it (overcast greys the low sun's colour
+        /// and flattens the shadows exactly as it does by day).</summary>
+        public int TimeOfDay = 1;
+        public static readonly string[] TimeOfDayNames = { "dawn", "day", "dusk", "night" };
+        public static int ParseTimeOfDay(string s)
+        {
+            int i = Array.IndexOf(TimeOfDayNames, (s ?? "").Trim().ToLowerInvariant());
+            return i >= 0 ? i : 1;
+        }
+        //                                        dawn     day     dusk     night (moonlight)
+        static readonly float[] TElevation =   { 18f,     -1f,    16f,     40f };   // -1: the biome's own sun height
+        static readonly float[] TAzimuth =     { 64f,     -32f,   -82f,    20f };
+        static readonly Color[] TSunTint =     { new Color(1f, .72f, .50f), Color.white, new Color(1f, .60f, .36f), new Color(.62f, .72f, 1f) };
+        static readonly float[] TTintAmount =  { .62f,    -1f,    .72f,    .92f };  // -1: the biome's own tint amount
+        static readonly float[] TSun =         { 1.05f,   1f,     1.0f,    .34f };  // sun (moon) strength
+        static readonly Color[] TAmbient =     { new Color(.92f, .90f, 1.0f), Color.white, new Color(1.06f, .92f, .96f), new Color(.44f, .52f, .80f) };
+        static readonly Color[] THorizon =     { new Color(1.12f, .92f, .80f), Color.white, new Color(1.14f, .84f, .70f), new Color(.30f, .37f, .54f) };
+        static readonly float[] TExposure =    { .14f,    0f,     .2f,     .26f };
+        static readonly float[] TSaturation =  { -2f,     0f,     3f,      -22f };
+        static readonly float[] TWarmth =      { 5f,      0f,     10f,     -16f };
+        static readonly float[] TShadow =      { .92f,    1f,     .92f,    .72f };  // shadow strength
+        static readonly float[] TMist =        { 2.0f,    1f,     1.3f,    1.25f }; // valley mist
+        static readonly float[] TFogRange =    { .86f,    1f,     .92f,    .80f };
+        static readonly float[] TShafts =      { 1.5f,    1f,     1.4f,    0f };
+        static readonly float[] TCity =        { 1.3f,    1f,     1.9f,    2.8f };  // lit windows (_SE_CityPower)
+        static readonly float[] TUnitLift =    { 1.18f,   1.16f,  1.2f,    1.32f }; // units and threats a little brighter than the land
+        static readonly string[] TSky =        { "SkyDawn", null, "SkyDusk", "SkyNight" };
+        int Tod => biomeGrade ? Mathf.Clamp(TimeOfDay, 0, 3) : 1;
+        /// <summary>ACES's offsets to the grade that was tuned under the Neutral tonemapper: ACES darkens the mid-tones and
+        /// adds its own contrast and saturation. -grade exposure,contrast,saturation overrides them (look reviews).</summary>
+        static float AcesExposure = .55f, AcesContrast = -8f, AcesSaturation = -4f;
+        static bool gradeArgsRead;
+        static void ReadGradeArgs()
+        {
+            if (gradeArgsRead) return;
+            gradeArgsRead = true;
+            var a = Environment.GetCommandLineArgs();
+            for (int i = 0; i + 1 < a.Length; i++)
+            {
+                if (a[i] != "-grade") continue;
+                var v = a[i + 1].Split(',');
+                var inv = System.Globalization.CultureInfo.InvariantCulture;
+                if (v.Length > 0 && float.TryParse(v[0], System.Globalization.NumberStyles.Float, inv, out float e)) AcesExposure = e;
+                if (v.Length > 1 && float.TryParse(v[1], System.Globalization.NumberStyles.Float, inv, out float c)) AcesContrast = c;
+                if (v.Length > 2 && float.TryParse(v[2], System.Globalization.NumberStyles.Float, inv, out float s)) AcesSaturation = s;
+            }
+        }
+        static readonly int CityPowerId = Shader.PropertyToID("_SE_CityPower"), UnitLiftId = Shader.PropertyToID("_SE_UnitLift"),
+            SkyReflectId = Shader.PropertyToID("_SE_SkyReflect"), TimeOfDayId = Shader.PropertyToID("_SE_TimeOfDay");
         // the valley mist's ceiling: the map's low ground (a percentile of the land heights, re-read every few seconds while
         // terrain arrives), so river bottoms and basins hold it and the hills stand clear wherever the camera is
         readonly float[] lowSamples = new float[768];
@@ -117,10 +181,17 @@ namespace SE.Runtime.Effects
         {
             int b = Mathf.Clamp(Biome, 0, BSunElevation.Length - 1);
             biomeGrade = true;
-            Dim = 1; SunElevation = BSunElevation[b]; SunAzimuth = -32; SunTintAmount = BSunTintAmount[b];
-            SunTint = BSunTint[b]; AmbientTint = BAmbient[b]; Haze = BHaze[b]; Exposure = BExposure[b];
+            int t = Mathf.Clamp(TimeOfDay, 0, 3);
+            Dim = 1;
+            // the biome's day, carried into the time of day: a low sun keeps a little of the biome's height and colour
+            SunElevation = TElevation[t] < 0 ? BSunElevation[b] : TElevation[t] + (BSunElevation[b] - 48f) * .2f;
+            SunAzimuth = TAzimuth[t];
+            SunTintAmount = TTintAmount[t] < 0 ? BSunTintAmount[b] : TTintAmount[t];
+            SunTint = t == 1 ? BSunTint[b] : Color.Lerp(BSunTint[b], TSunTint[t], .8f);
+            AmbientTint = BAmbient[b] * TAmbient[t]; Haze = BHaze[b] * (t == 3 ? .7f : 1f); Exposure = BExposure[b] + TExposure[t];
             lightning = 0;
-            SkyPhoto = null; Impact = 0; SkyExposure = 1f; SkyTint = Color.white;
+            SkyPhoto = TSky[t]; Impact = 0; SkyExposure = t == 3 ? .9f : 1f; SkyTint = Color.white;
+            Shader.SetGlobalVector(TimeOfDayId, new Vector4(t, t == 3 ? 1f : 0f, t == 0 || t == 2 ? 1f : 0f, 0f));
         }
 
         void UpdateValley(WorldModel world, float time)
@@ -205,6 +276,9 @@ namespace SE.Runtime.Effects
         public Atmosphere(Camera camera, Light sunLight)
         {
             cam = camera; sun = sunLight;
+            ReadGradeArgs();
+            // grain fix (2026-12-22): the close ground photo layers one mip notch softer (Terrain.shader _SE_DetailSoft)
+            Shader.SetGlobalFloat("_SE_DetailSoft", SE.Runtime.PerfFlags.OffDetailSoft ? 1f : 1.6f);
             sky = new Material(Resources.Load<Shader>("Shaders/Sky")) { name = "SE Sky" };
             RenderSettings.skybox = sky;
             cam.clearFlags = CameraClearFlags.Skybox;
@@ -214,10 +288,12 @@ namespace SE.Runtime.Effects
             data.stopNaN = true;
             data.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
             profile = ScriptableObject.CreateInstance<VolumeProfile>();
-            var tone = profile.Add<Tonemapping>(true); tone.mode.Override(TonemappingMode.Neutral);
+            // lighting pass (2026-12-22): ACES, with the exposure and contrast retuned for its toe and shoulder (Update)
+            var tone = profile.Add<Tonemapping>(true); tone.mode.Override(TonemappingMode.ACES);
             bloom = profile.Add<Bloom>(true); bloom.threshold.Override(1.35f); bloom.intensity.Override(.08f); bloom.scatter.Override(.4f); bloom.clamp.Override(4f);
             grading = profile.Add<ColorAdjustments>(true); grading.postExposure.Override(.18f); grading.contrast.Override(3f); grading.saturation.Override(-5f);
             var wb = profile.Add<WhiteBalance>(true); wb.temperature.Override(0f); whiteBalance = wb;
+            liftGammaGain = profile.Add<LiftGammaGain>(true);
             vignette = profile.Add<Vignette>(true); vignette.intensity.Override(.035f); vignette.smoothness.Override(.6f);
             Grain = profile.Add<FilmGrain>(true); Grain.intensity.Override(0f);
             aberration = profile.Add<ChromaticAberration>(true); aberration.intensity.Override(0f);
@@ -228,7 +304,7 @@ namespace SE.Runtime.Effects
             split = profile.Add<SplitToning>(true);
             split.shadows.Override(new Color(.45f, .5f, .56f)); split.highlights.Override(new Color(.56f, .52f, .45f)); split.balance.Override(12f);
             tones = profile.Add<ShadowsMidtonesHighlights>(true);
-            tones.shadows.Override(new Vector4(.97f, .99f, 1.03f, .015f)); tones.midtones.Override(new Vector4(1f, 1f, 1f, 0f)); tones.highlights.Override(new Vector4(1.02f, 1f, .97f, 0f));
+            tones.shadows.Override(new Vector4(.97f, .99f, 1.03f, .04f));   // lighting pass: a little more lift under ACES's toe (was .015) tones.midtones.Override(new Vector4(1f, 1f, 1f, 0f)); tones.highlights.Override(new Vector4(1.02f, 1f, .97f, 0f));
             // Close-zoom depth of field: a half-resolution Gaussian far blur, only in the low battlefield view.
             dof = profile.Add<DepthOfField>(true); dof.mode.Override(DepthOfFieldMode.Off);
             var go = new GameObject("SE Post Volume");
@@ -297,13 +373,17 @@ namespace SE.Runtime.Effects
             // a little more bloom than before (.065): muzzle flashes, tracers, fires and blasts glow; sunlit concrete stays below the threshold
             bloom.intensity.Override(.1f * Mathf.Clamp01(Glare) + .14f * Mathf.Clamp01(Night)); bloom.scatter.Override(.55f);
             Shader.SetGlobalFloat(GlareId, Mathf.Clamp01(Glare));
+            int tod = Tod;
+            // lighting pass (2026-12-22): a stronger sun and darker shade in clear weather (was 1.38 and .85, with the
+            // ambient 12% brighter), so shadows read as shadows; overcast flattens it back to the old soft light.
             // blightatmo: a night wave dims the sun to moonlight, a dense mass at the view shades it (BlightSky, Night, MassShade)
             float night = Mathf.Clamp01(Night), gloom = Mathf.Clamp01(BlightSky), shade = Mathf.Clamp01(MassShade);
             float dark = Mathf.Lerp(1f, .2f, night) * (1f - .3f * shade) * (1f - .2f * gloom);
-            sun.intensity = (Mathf.Lerp(1.38f, .94f, overcast) * dark + flash * 2.5f) * Dim;   // 0.8.1 polish: .78 under full overcast read as dusk in storms
-            sun.color = Color.Lerp(Color.Lerp(Color.Lerp(new Color(1f, .97f, .92f), new Color(.93f, .96f, 1f), overcast), SunTint, SunTintAmount), new Color(.6f, .7f, 1f), night * .85f);
+            sun.intensity = (Mathf.Lerp(1.58f, .94f, overcast) * TSun[tod] * dark + flash * 2.5f) * Dim;   // 0.8.1 polish: .78 under full overcast read as dusk in storms
+            // the low sun's colour greys under cloud; a night wave turns it to moonlight
+            sun.color = Color.Lerp(Color.Lerp(Color.Lerp(new Color(1f, .97f, .92f), new Color(.93f, .96f, 1f), overcast), SunTint, SunTintAmount * (tod == 1 ? 1f : 1f - overcast * .55f)), new Color(.6f, .7f, 1f), night * .85f);
             if (SunElevation >= 0) sun.transform.rotation = Quaternion.Euler(SunElevation, SunAzimuth, 0);
-            sun.shadowStrength = Mathf.Lerp(Mathf.Lerp(.85f, .52f, overcast), .4f, night);
+            sun.shadowStrength = Mathf.Lerp(Mathf.Lerp(.95f, .55f, overcast) * TShadow[tod], .4f, night);
             float flareK = Mathf.Clamp01(FlareLight) * night;
             if (flareK > 0f && FlareLightDir.sqrMagnitude > .01f)
             {
@@ -314,11 +394,12 @@ namespace SE.Runtime.Effects
                 sun.shadowStrength = Mathf.Lerp(sun.shadowStrength, .82f, flareK);
             }
             else if (flareSunHeld) { sun.transform.rotation = flareSunBase; flareSunHeld = false; }
+            float ambientShade = Mathf.Lerp(.88f, 1f, overcast);
             // RenderSettings' ambient colours are written only when they change: each write re-derives the ambient probe
             var nightAmbient = Color.Lerp(Color.Lerp(Color.white, new Color(.86f, .92f, .8f), gloom), new Color(.34f, .4f, .55f), night) * (1f - .2f * shade);
-            var ambientSky = Color.Lerp(new Color(.48f, .55f, .66f), new Color(.54f, .58f, .63f), overcast) * (1 + flash) * AmbientTint * nightAmbient;
-            var ambientEquator = new Color(.36f, .41f, .47f) * AmbientTint * nightAmbient;
-            var ambientGround = new Color(.23f, .25f, .25f) * AmbientTint * nightAmbient;
+            var ambientSky = Color.Lerp(new Color(.48f, .55f, .66f) * ambientShade, new Color(.54f, .58f, .63f), overcast) * (1 + flash) * AmbientTint * nightAmbient;
+            var ambientEquator = new Color(.36f, .41f, .47f) * ambientShade * AmbientTint * nightAmbient;
+            var ambientGround = new Color(.23f, .25f, .25f) * ambientShade * AmbientTint * nightAmbient;
             if (!Same(ambientSky, lastAmbientSky) || !Same(ambientEquator, lastAmbientEquator) || !Same(ambientGround, lastAmbientGround))
             {
                 lastAmbientSky = ambientSky; lastAmbientEquator = ambientEquator; lastAmbientGround = ambientGround;
@@ -334,12 +415,14 @@ namespace SE.Runtime.Effects
             int look = Look;
             // R2: the biome's air colours the distance (dusty warm desert, cold blue boreal, golden autumn), less so under cloud
             horizon = Color.Lerp(horizon, horizon * BHorizon[look], 1f - overcast * .6f);
+            // the time of day's air (dawn's rose, dusk's amber, night's blue-black), less so under cloud except at night
+            horizon = Color.Lerp(horizon, horizon * THorizon[tod], tod == 3 ? 1f : 1f - overcast * .5f);
             // blightatmo: the Blight's air is a sick olive, a night wave's a deep blue-black
             horizon = Color.Lerp(horizon, new Color(.3f, .37f, .24f), gloom * .8f);
             horizon = Color.Lerp(horizon, new Color(.05f, .065f, .1f), night * .9f);
             RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear;
             RenderSettings.fogColor = horizon;
-            float fogScale = (1f - Mathf.Clamp01(Fog * 0.7f + Rain * 0.35f)) * BFogRange[look] * (1f - .18f * gloom);
+            float fogScale = (1f - Mathf.Clamp01(Fog * 0.7f + Rain * 0.35f)) * BFogRange[look] * TFogRange[tod] * (1f - .18f * gloom);
             // ranges are measured from the logical eye: the telephoto camera stands EyeOffset further back
             float eyeOffset = ViewLod.Telephoto ? ViewLod.EyeOffset : 0f;
             RenderSettings.fogStartDistance = camDistance * 1.65f * fogScale + eyeOffset;
@@ -350,10 +433,24 @@ namespace SE.Runtime.Effects
             sky.SetColor(HorizonId, horizon);
             sky.SetFloat(OvercastId, Mathf.Max(overcast, gloom * .75f));
             sky.SetFloat(FlashId, flash * 0.6f);
-            grading.saturation.Override(Mathf.Lerp(-5f, -15f, overcast) + BSaturation[look] - 10f * gloom - 18f * night);
-            if (whiteBalance != null) { whiteBalance.temperature.Override(BWarmth[look] * (1f - overcast * .5f) - 14f * night); whiteBalance.tint.Override(-9f * gloom * (1f - night)); }
-            grading.postExposure.Override(Exposure + flash * .8f + kick * .35f);
-            grading.contrast.Override(Mathf.Lerp(8f, 4f, overcast) + 6f * night);
+            grading.saturation.Override(Mathf.Lerp(-5f, -15f, overcast) + BSaturation[look] + TSaturation[tod] + AcesSaturation - 10f * gloom - 18f * night);
+            if (whiteBalance != null) { whiteBalance.temperature.Override((BWarmth[look] + TWarmth[tod]) * (1f - overcast * .5f) - 14f * night); whiteBalance.tint.Override(-9f * gloom * (1f - night)); }
+            grading.postExposure.Override(Exposure + AcesExposure + flash * .8f + kick * .35f);
+            grading.contrast.Override(Mathf.Lerp(8f, 4f, overcast) + AcesContrast + 6f * night);
+            if (liftGammaGain != null)
+            {
+                liftGammaGain.lift.Override(Vector4.Lerp(BLift[look], new Vector4(1, 1, 1, 0), overcast * .5f));
+                liftGammaGain.gamma.Override(BGamma[look]);
+                liftGammaGain.gain.Override(Vector4.Lerp(BGain[look], new Vector4(1, 1, 1, 0), overcast * .5f));
+            }
+            // shared lighting globals: lit windows at dusk and night, units kept a little brighter than the land, the
+            // sky the water reflects (WaterSurface: the horizon's colour, so a dusk sea turns amber), and contact shadows
+            // as dark as the sun's shadow is strong
+            Shader.SetGlobalFloat(CityPowerId, biomeGrade ? TCity[tod] : 1f);
+            Shader.SetGlobalFloat(UnitLiftId, TUnitLift[tod]);
+            var skyReflect = Color.Lerp(horizon, ambientSky, .35f).linear;
+            Shader.SetGlobalVector(SkyReflectId, new Vector4(skyReflect.r, skyReflect.g, skyReflect.b, biomeGrade ? (tod == 1 ? .3f : .55f) : 0f));
+            SE.Runtime.Military.UnitRenderer.ContactStrength = BContact[look] * Mathf.Lerp(1f, .7f, overcast) * (tod == 3 ? .8f : 1f) * Mathf.Lerp(1f, .7f, night);
             // a soft frame close in (the battlefield view), almost none at strategic zoom where the edges matter
             vignette.intensity.Override(Mathf.Lerp(.15f, .05f, Mathf.InverseLerp(4f, 60f, camDistance)) + Storm * .04f + night * .1f + gloom * .04f);
             UpdateDepthOfField(camDistance, eyeOffset);
@@ -363,7 +460,7 @@ namespace SE.Runtime.Effects
             {
                 shafts ??= new SunShafts();
                 float elevation = Mathf.Asin(Mathf.Clamp(-sun.transform.forward.y, -1f, 1f)) * Mathf.Rad2Deg;
-                shafts.Draw(cam, DepthAvailable, .28f * BShafts[look] * Mathf.Clamp01(1f - overcast * 1.1f) * Dim * (1f - night) * (1f - .5f * gloom), elevation, camDistance, BShaftHaze[look]);
+                shafts.Draw(cam, DepthAvailable, .28f * BShafts[look] * TShafts[tod] * Mathf.Clamp01(1f - overcast * 1.1f) * Dim * (1f - night) * (1f - .5f * gloom), elevation, camDistance, BShaftHaze[look]);
             }
             var windU = MapSpace.W(WindMap);
             // Cloud fields drift by an integrated offset (wind x time would jump whenever the wind changed);
@@ -388,7 +485,7 @@ namespace SE.Runtime.Effects
             Shader.SetGlobalVector(FogBankId, new Vector4(fogBankY + .35f, 1.1f + Fog * .9f, RegionalWeather ? Mathf.Clamp01(VisualIntensity) : 0f, 0f));
             // R2: standing valley mist over the map's low ground (thicker on cool, damp biomes; none in the desert)
             if (biomeGrade) UpdateValley(world, time);
-            Shader.SetGlobalVector(ValleyId, new Vector4(valleyY, .55f, biomeGrade ? BValleyMist[look] : 0f, 0f));
+            Shader.SetGlobalVector(ValleyId, new Vector4(valleyY, .55f, biomeGrade ? Mathf.Clamp01(BValleyMist[look] * TMist[tod]) : 0f, 0f));
             // Rain and snow (weather pass, 2026-12-12): with the regional weather the drops are drawn on the GPU under the
             // rain cells (Precipitation); the effects pool only adds splash rings close in. Without it, the CPU streaks.
             bool ready = world != null && world.Ready;
@@ -515,7 +612,7 @@ namespace SE.Runtime.Effects
         public static bool UltraPreset { get; private set; }
         ScreenSpaceAmbientOcclusion[] aoFeatures;
         object[] aoSettings;
-        System.Reflection.FieldInfo aoRadius, aoFalloff, aoIntensity, aoDownsample, aoSamples;
+        System.Reflection.FieldInfo aoRadius, aoFalloff, aoIntensity, aoDownsample, aoSamples, aoMethod, aoBlur;
         int aoApplied = -1;
         /// <summary>The camera depth texture exists this frame (the shroud asks for it; ambient occlusion copies it): soft particles can use it.</summary>
         public bool DepthAvailable => NeedsDepth || (aoFeatures != null && aoActive && aoTier > 0);
@@ -538,6 +635,7 @@ namespace SE.Runtime.Effects
                 var t = settingsField.FieldType;
                 aoRadius = t.GetField("Radius", F); aoFalloff = t.GetField("Falloff", F); aoIntensity = t.GetField("Intensity", F);
                 aoDownsample = t.GetField("Downsample", F); aoSamples = t.GetField("Samples", F);
+                aoMethod = t.GetField("AOMethod", F); aoBlur = t.GetField("BlurQuality", F);
             }
             catch (Exception e) { Debug.LogWarning("Ambient occlusion settings unavailable: " + e.Message); aoSettings = null; }
         }
@@ -554,7 +652,7 @@ namespace SE.Runtime.Effects
             if (aoFeatures == null) return;
             // Half-precision depth in URP's SSAO cannot resolve contact detail once the telephoto eye is hundreds of
             // units away, and the shade is a few pixels wide there anyway: off beyond zoom 95 (that also saves its cost).
-            bool active = aoTier > 0 && camDistance < 95f;
+            bool active = aoTier > 0 && camDistance < 95f && !SE.Runtime.PerfFlags.OffSsao;
             if (active != aoActive)
             {
                 aoActive = active;
@@ -566,14 +664,22 @@ namespace SE.Runtime.Effects
                 aoApplied = aoTier;
                 SetAo(aoDownsample, aoTier < 2);
                 if (aoSamples != null) SetAo(aoSamples, Enum.ToObject(aoSamples.FieldType, aoTier >= 2 ? 1 : 2));   // Medium (8) : Low (4)
+                // grain fix (2026-12-22, "grainy up close"): the renderer's blue-noise SSAO is re-seeded every frame, and with
+                // 4 samples, a medium blur and the wider vehicle-sized radius it crawled over the ground near the camera as a
+                // fine grain. Interleaved gradient noise is a fixed screen pattern the high-quality (bilateral, two pass)
+                // blur removes, so the shade is smooth and still. -perf-off aofix restores the old pair.
+                bool fix = !SE.Runtime.PerfFlags.OffAoFix;
+                if (aoMethod != null) SetAo(aoMethod, Enum.ToObject(aoMethod.FieldType, fix ? 1 : 0));   // InterleavedGradient : BlueNoise
+                if (aoBlur != null) SetAo(aoBlur, Enum.ToObject(aoBlur.FieldType, fix ? 0 : 1));         // High : Medium
                 aoShownRadius = aoShownFalloff = aoShownIntensity = -1f;
             }
-            // the radius follows the zoom so the shade keeps about the same width on screen: a soldier's contact
-            // shadow close in, the foot of a building block at operational zoom
-            float radius = Mathf.Clamp(camDistance * .0055f, .03f, .45f);
+            // lighting pass (2026-12-22): tuned for the top-down camera, the radius about a vehicle's size (a hull's
+            // width close in, growing slowly so the foot of a building block still darkens at operational zoom; it was
+            // .03 close in, a few pixels of edge darkening), at a moderate strength
+            float radius = Mathf.Clamp(.14f + camDistance * .004f, .14f, .45f);
             float eye = camDistance + eyeOffset;
             float falloff = eye * 4f + 20f;   // URP fades AO linearly with depth: the focus keeps ~3/4 of it
-            float intensity = Mathf.Lerp(.95f, .6f, Mathf.InverseLerp(10f, 95f, camDistance));
+            float intensity = Mathf.Lerp(.68f, .5f, Mathf.InverseLerp(10f, 95f, camDistance));
             if (Mathf.Abs(radius - aoShownRadius) > aoShownRadius * .06f) { aoShownRadius = radius; SetAo(aoRadius, radius); }
             if (Mathf.Abs(falloff - aoShownFalloff) > aoShownFalloff * .08f) { aoShownFalloff = falloff; SetAo(aoFalloff, falloff); }
             if (Mathf.Abs(intensity - aoShownIntensity) > .03f) { aoShownIntensity = intensity; SetAo(aoIntensity, intensity); }
@@ -585,6 +691,8 @@ namespace SE.Runtime.Effects
             if (aoFeatures == null) return;
             for (int i = 0; i < aoFeatures.Length; i++) if (aoFeatures[i] != null) aoFeatures[i].SetActive(true);
             SetAo(aoRadius, .12f); SetAo(aoFalloff, 400f); SetAo(aoIntensity, .85f); SetAo(aoDownsample, true);
+            if (aoMethod != null) SetAo(aoMethod, Enum.ToObject(aoMethod.FieldType, 0));
+            if (aoBlur != null) SetAo(aoBlur, Enum.ToObject(aoBlur.FieldType, 1));
             if (aoSamples != null) SetAo(aoSamples, Enum.ToObject(aoSamples.FieldType, 2));
         }
 

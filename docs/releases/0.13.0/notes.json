@@ -67,7 +67,66 @@
       "The desert biome is gone. Dry, warm lands now generate as plains, and older maps and saves that had desert load with plains in its place. The Arid option is removed from the biome picker.",
       "The strategic bomber now cruises twice as high as before, so it may slip past the top of the screen at close zoom. Its bombs take longer to fall and still land exactly when the hits register.",
       "Bases no longer have decorative clutter: the yard vignettes, utility lots, water towers and decor camps are gone, so your real buildings, walls and defences read clearly.",
-      "Aircraft now ease over hills and valleys instead of hugging every bump of the ground. They start climbing before a ridge, keep a safe clearance and settle gently into valleys."
+      "Aircraft now ease over hills and valleys instead of hugging every bump of the ground. They start climbing before a ridge, keep a safe clearance and settle gently into valleys.",
+      "Tanks, IFVs, self-propelled guns and the autonomous tank were rebuilt to look like real armour. They have slim, full-length guns, seven or six paired road wheels, a raised drive sprocket and idler with return rollers, and tracks that follow them."
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Vehicle paint is more muted and weathered. Team colour now shows as small tactical plates and thin stripes instead of large bright panels. Sights and sensors are dark coated glass instead of bright cyan.",
+      "Tanks are drawn closer to true scale (1.1x, was 1.25x), so they no longer dwarf the infantry and the other vehicles.",
+      "The autonomous tank's glowing light strips are now small marker lights, and its sensor mast is a compact real-world sensor head.",
+      "Sharper daylight: a stronger sun, darker shade and filmic ACES colour grading give every biome its own look (warm autumn woods, cool boreal and highland air), with units kept a touch brighter than the ground.",
+      "Units now sit on the ground: every vehicle and squad casts a soft contact shadow, and ambient occlusion is tuned to vehicle size, so tanks and soldiers no longer look like they float over the map.",
+      "Explosions, muzzle flashes and fires now light everything around them (trees, units, buildings, smoke and water), with up to 32 effect lights chosen by size and distance from the camera.",
+      "Forest fires glow: burning ground shines through the ash, the trunks and canopies round a fire catch its orange light, and smoke above a blaze is lit from below.",
+      "Fixed a fine grain that crawled over the ground and units up close: ambient occlusion now uses a stable noise pattern with a high-quality blur, and close-up ground textures no longer sparkle at the pixel level.",
+      "New time-of-day lighting presets (dawn, day, dusk and night) for every biome, each with its own sun, sky, fog and grading; maps and the -tod launch option can choose one. Lit windows glow at dusk and night.",
+      "AI opponents no longer tear down and rebuild a facility every half minute while preparing their strategic missile programme: they clear one ring site, hold it and build the missile lab there.",
+      "AI opponents now see an early tank rush coming: their scout watches your base, they rush anti-tank squads and field guns, mine the approach and fall back to their defences, then counter-attack once the push is spent.",
+      "AI commanders now play to their style: raiders send fast raid parties against your outposts and supply relays, turtlers dig in with extra works and counter-attack, combined-arms commanders make balanced pushes. You are told which on first contact.",
+      "Fortress Pass, Stepping Stones and Saltmarsh Estuary play to a finish sooner against the AI: a site that keeps changing hands no longer stalls the endgame, and long-held last strongholds wear down faster.",
+      "Ruins have been rebuilt at the game's true scale. Ruined houses now have proper 10 m frontages with doors a soldier fits through, ragged broken wall tops, collapsed floors and rubble slopes, in place of stepped, blocky walls."
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "The ruined \"mini skyscrapers\" at metro sites are gone. Wide three- and four-storey concrete blocks with a collapsed corner, hanging floor slabs and rubble spill now stand in their place.",
+      "Ruins are cleaner to read from the RTS camera. Fussy shutters, window frames and floorboards are gone, rubble is faceted stone rather than cubes, and soot and scorch mark where the fire was.",
+      "A facility destroyed on your base now leaves a scorched ruin on its plot instead of vanishing. Heavy-damage rubble heaps on buildings use the same broken-stone rubble.",
+      "Each city ruin has its own perk while you hold it with a headquarters: towns +40 materials a minute, faster vehicles at industrial cities, faster infantry from the metropolis, free squads at military bases, +20 army limit at ports, faster upgrades from labs.",
+      "A ruin's card shows its type and perk before you capture it, the capture notice names the perk, and a notice confirms it when the headquarters is up. The AI now weighs these perks when it chooses where to expand.",
+      "Rifle squads have a new MANPADS upgrade in place of Marksman: shoulder-launched missiles that wear down and shoot down helicopters and drones, but barely scratch jets. The AI buys it once it has seen your helicopters.",
+      "Fighter jets are helicopter hunters again: their missiles hit helicopters 60% harder, so two bring one down, and they go after helicopters sooner.",
+      "Trees rebuilt: fuller, lower crowns on proper trunks; denser spruces; birches on boreal maps; distant trees now match the near ones instead of turning dark and ragged.",
+      "Fixed the grainy, dithered look of trees and pines, up close and far off: leaf edges are now clean at every zoom, and crowns no longer speckle with their own shadow.",
+      "Leaves flutter in the wind and glow softly when the sun is behind them; each tree and crown varies a little in colour, and trunks darken into the soil.",
+      "New rocks: weathered boulders, layered bedrock outcrops and scree, textured like the cliffs around them, gathered in natural clusters and seated in the ground on slopes. They never float or sit in water.",
+      "Forests thin out at their edges, with smaller trees stepping down into the open fields."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "The Mire, hurt",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "The Mire is now drawn where it really is: rounds land on the front of the mass instead of under it, the slick keeps up with its creatures, and no trail of bodies lags behind a moving mass.",
+      "Mire creatures near your units now go for them: they press in, rear and lunge to bite, flinch when hit, and the dead stay where they were shot.",
+      "The Mire now reacts to being hurt. Shells and bombs blow a clean hole in the mass and throw creatures outward, and the slick closes back over the crater over a few seconds.",
+      "Machine guns and autocannons carve a visible lane through a dense Mire front, with the dead stacking up along its edges. The lane fills back in once the gun stops.",
+      "Every hit on the Mire flashes and throws a wet puff of tar, coloured by the weapon: yellow sparks for machine guns, orange flares for cannon and shells, pale sparks for rifles, so you can see which guns are landing.",
+      "A Mire pile that is shot down, or loses the wall it was climbing, now slumps and spills outward instead of shrinking in place.",
+      "The Mire leaves its dead behind: husks lie on the slick and tar stains mark the ground, fading over about a minute.",
+      "Burning creatures thrash, glow and scatter, then curl up as charred husks. A fire line shows a churning wall of burning bodies, and its smoke thickens with the kill rate.",
+      "Napalm and flamethrowers scorch the slick black; it glows with embers at first, then steams as it cools.",
+      "Before the Worm surfaces the ground cracks and heaves in a ring, with dust and a brief shake. While it is up, a glowing core pulses on its body, faster when it is hurt.",
+      "Spore Spires swell and glow at the tip before each glob, so you can see a shot coming, and slump and wither into the slick when they are shot down."
      ]
     }
    ]

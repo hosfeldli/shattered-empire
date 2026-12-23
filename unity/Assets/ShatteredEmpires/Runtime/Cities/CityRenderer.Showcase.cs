@@ -51,7 +51,9 @@ namespace SE.Runtime.Cities
         void ModernBlock(in Ctx c, bool office, bool ruined, bool overgrown)
         {
             float width = (office ? .57f : .53f) + Hash(c.Seed, 7) * .12f, depth = .40f + Hash(c.Seed, 8) * .15f;
-            float height = .28f + Mathf.Clamp(c.Level, 1, 13) * (office ? .17f : .12f);
+            // ruins overhaul 2026-12-22 (user: "the mini skyscrapers look ridiculous"): offices top out at about eight storeys
+            // (25 m) on their 15 m plots instead of 62 m slabs
+            float height = .28f + Mathf.Clamp(c.Level, 1, 7) * (office ? .1f : .08f);
             var wall = office ? math.lerp(new float3(.48f, .55f, .58f), new float3(.72f, .71f, .66f), Hash(c.Seed, 12))
                 : math.lerp(new float3(.52f, .38f, .29f), new float3(.74f, .70f, .59f), Hash(c.Seed, 12));
             var frame = new float3(.41f, .45f, .45f);

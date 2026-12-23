@@ -306,6 +306,13 @@ namespace SE.Runtime.UI
             // the portrait's edge names the owner (not yours); the line under the name says the site's state in words
             var head = CardHeader(glyph, site.Name, null, site.Owner < 0 ? int.MinValue : site.Owner);
             head.Portrait.tooltip = site.IsBase ? "A base site: capture its command zone, then establish a base" : "An outpost site";
+            // fb/ruinperks: a city ruin names its kind and the perk its headquarters brings (RUIN_TYPES bonus), on every card
+            if (site.IsBase && SiteDefinition(site) is JToken ruinDef)
+            {
+                string perk = ProtocolDecoder.Str(ruinDef["name"], "Ruin") + " · " + ProtocolDecoder.Str(ruinDef["bonus"], "");
+                UiKit.Text(perk, "se-cmd-card-meta", card);
+                head.Portrait.tooltip += "\n" + perk;
+            }
             string shownStatus = null;
             int statusSnap = -1;
             void LiveStatus(Func<ObjectiveSite, string> text) => cmdCardLive.Add(() =>
