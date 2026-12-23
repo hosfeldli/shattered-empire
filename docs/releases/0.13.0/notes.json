@@ -106,7 +106,12 @@
             "Leaves flutter in the wind and glow softly when the sun is behind them; each tree and crown varies a little in colour, and trunks darken into the soil.",
             "New rocks: weathered boulders, layered bedrock outcrops and scree, textured like the cliffs around them, gathered in natural clusters and seated in the ground on slopes. They never float or sit in water.",
             "Forests thin out at their edges, with smaller trees stepping down into the open fields.",
-            "Gameplay",
+            "Gameplay"
+          ]
+        },
+        {
+          "type": "bullets",
+          "items": [
             "Map events: after the tenth minute, storm fronts, river floods and supply drops now shake up normal matches. Each is announced ahead of time, shown on the minimap and the top banner, and can be turned off in the lobby. Blight matches have none."
           ]
         },
