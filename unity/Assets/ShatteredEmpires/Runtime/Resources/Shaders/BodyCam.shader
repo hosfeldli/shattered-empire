@@ -49,7 +49,7 @@ Shader "SE/BodyCam"
                 col = col / (1 + col * .35);
                 float luma = dot(col, float3(.299, .587, .114));
                 col = lerp(luma.xxx, col, .6);
-                col = saturate((col - .45) * 1.22 + .45 - .02);
+                col = saturate((col - .45) * 1.16 + .45 + .012);   // contrasty, the blacks crushed but not to pure black
                 col *= float3(.95, 1.02, .93);
                 // sensor noise, heavier in the shadows, re-rolled every frame
                 float n = Hash(floor(input.texcoord * _ScreenParams.xy) + frac(t * 37.1) * 311) - .5;

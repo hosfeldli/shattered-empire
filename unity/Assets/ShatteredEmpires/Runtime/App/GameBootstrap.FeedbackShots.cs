@@ -1711,7 +1711,7 @@ namespace SE.Runtime.App
                     yield return Wait(1.4f);
                     yield return Shot("bodycam_" + tag + "_a");
                     yield return Wait(1.5f);
-                    yield return Shot("bodycam_" + tag + "_b");
+                    yield return WindowShot("bodycam_" + tag + "_b");   // the window: the burn-in overlay with it
                     Debug.Log("FB-SHOTS bodycam " + tag + " category " + bodyCam.Category + " kind " + bodyCam.Kind + " eye " + bodyCam.EyeMap);
                     ToggleBodyCam(-1);
                     yield return Wait(.6f);

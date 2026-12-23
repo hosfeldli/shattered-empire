@@ -1,8 +1,63 @@
-# Body cam lane (WIP, wound down 2026-12-23)
+# Body cam lane
 
 User request: "start an agent on making the cinematic cam that should have that body cam look and feel and be available when you click on a unit an eye should appear to see their view".
 
-Status: **work in progress, not wired into the game, and not compiled yet** (no Unity batch compile was run: the lock was held and the worktree has no Library). Every change does nothing unless `UnitRenderer.PovUnit > 0`, and nothing sets it yet, so the RTS view is unchanged.
+Status: **wired in and working in the player** (units-and-effects agent, 2026-12-23, on fb/vehicles). The original handoff is kept below, under Handoff.
+
+## Changes (units and effects, 2026-12-23)
+
+- **Wiring** (`App/GameBootstrap.BodyCam.cs`):
+  - `InitBodyCam` runs after the commander is created. It subscribes `units.ShotNoted` and `fx.Blast`, and sets the HUD hooks.
+  - In Present, `BodyCamBegin` runs right after `rts.Update` and handles the keys, leaving and `BeginFrame`.
+  - `BodyCamEnd` runs right after `units.Update` and calls `EndFrame`.
+  - `BodyCamPresent` runs after `atmosphere.Update`. It sets the eye-level fog (1.5 to 90), updates the footage pass, the close-mic and the overlay.
+  - The commander gets `overUi` while the view is shown, so clicks give no orders.
+  - `ShowMenu` resets the view.
+  - The view also closes when the match leaves `Playing` or the menu opens.
+- **Opening and leaving**:
+  - The eye button sits on a single selected unit's card (`Hud.BodyCam.cs` `BodyCamEye`, called from `Hud.Selection.cs`). It shows for your own units, and for any unit when spectating.
+  - The InputFacade action `bodycam` is V by default and N with the WASD camera keys. It is in the Camera key group in Settings.
+  - To leave: the key again, the eye on the overlay, Escape (which sets `commander.EscapeFrame`, so the pause menu stays shut) or a right click.
+- **Footage pass** (`Effects/BodyCamPost.cs`, `Resources/Shaders/BodyCam.shader`). This is a render-graph pass at `AfterRenderingPostProcessing` (`requiresIntermediateTexture`, `AddBlitPass` into a copy that becomes `cameraColor`). In order, it applies:
+  1. Tearing bands while the feed glitches.
+  2. Barrel distortion normalised to the corners.
+  3. Radial colour fringing.
+  4. A soft sensor, plus blast blur.
+  5. The lagging auto-exposure.
+  6. A crushed, contrasty, 60%-saturation grade with a faint green cast.
+  7. Shadow-weighted noise.
+  8. A vignette.
+  9. Whiteout.
+  10. Static with scan lines.
+  11. Black for a lost signal.
+  It costs nothing while no view is shown.
+- **Depth of field.** `Atmosphere.NoDepthOfField` holds the close-zoom Gaussian blur off while viewing, so everything stays in focus as on a small sensor.
+- **Close-mic sound** (`AudioDirector.CloseMic`). An AudioLowPassFilter sits on the focus listener: 7 kHz on foot and 4.2 kHz in a vehicle or aircraft. It dips toward 700 Hz after a close blast and recovers over about 1.6 s.
+- **Overlay** (`Hud.BodyCam.cs`, `.se-bc*` in `SE.Hud.uss`):
+  - The interface steps aside (the hide-interface pattern, lazily built elements included).
+  - The burn-in shows a blinking REC dot, a running timestamp, the unit's call sign and type, a key hint that fades after 3.5 s, an eye button to leave, and SIGNAL LOST while the unit's signal dies.
+- **Perf flags.** `-perf-off bodycam` removes the eye and the key. `-perf-off bodycamfx` shows the view without the footage look.
+- **Mounts for the new aircraft models.** The helicopter's nose sight is at (0, .12, .60) and the Warthog's nose at (0, .04, .64).
+- **Captures.** The client group `bodycam` runs in the `fbveh` staging: `node tools/fb-shots.mjs --scenario=veh --only=bodycam`. It opens the rifle squad, tank, technical, helicopter, Warthog and recon drone views, two frames each. The second is a window shot, with the overlay.
+
+## Verified
+
+- Player `player_units1`: every script compiled with 0 `error CS`.
+- The captures in `D:\Projects\se_scratch\fb\bodycam_shots\a1` show these views working:
+  - the rifleman's helmet view, with squad mates and the ruin ahead;
+  - the tank commander's hatch, with the gun over the turret roof;
+  - the technical's mount;
+  - the helicopter's nose sight, banked over the coast;
+  - the Warthog's nose;
+  - the recon drone's gimbal.
+- The log reports a category, kind and eye height for each: infantry eye .88, tank .96, helicopter 3.49.
+- The first pass crushed the shadows to near black. The grade is now lifted (`(col - .45) * 1.16 + .457`). Player `player_units2` (`bodycam_shots\a2`) shows the backlit rifle view readable. Its `_b` frames are window captures, so the overlay shows in them: the REC dot, the date and clock, the unit number and type, the exit hint and the eye button.
+
+## Release notes
+
+- New body cam: select one of your units and press the eye on its card (or V) to see the battle through its eyes, from a rifleman's helmet camera, a tank commander's hatch, a gunship's nose sight or a drone's gimbal.
+- The body cam looks like real helmet footage: a wide lens, grainy contrasty picture, exposure that catches up slowly, and jolts, blur and whiteout from close blasts. The sound is heard through its microphone. Escape, right click or V returns to command.
+
 
 ## Handoff
 
@@ -88,5 +143,3 @@ Nothing can be seen in game yet. The pose recording and the camera controller ar
 6. Build the capture scenario, take shots, and iterate on the look. Check near-clip, tree impostors and the fog of war at ground level.
 7. Run `npm test` and Unity EditMode once, then add release notes.
 
-## Release notes
-(none yet: the feature is not player-visible)
