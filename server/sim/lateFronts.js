@@ -25,9 +25,12 @@
 //    the next strongest, the AI rivals stop fighting each other: a pact (ActionGame.hostile) until the leader falls back
 //    under COALITION.end times the next, a rival falls, or only two sides are left. Everyone is told ("Rivals are allying
 //    against <leader>"). Only AIs join; when a human is among the rivals there is no pact (a player is never bound by an
-//    agreement it did not make, and two AIs are not freed to turn on a weak human together). A human leader is the case
-//    it is made for: the AIs it is beating gang up on it. Their committed troops count together in the odds
-//    (actionAI.alliedObjectives) and they converge on the leader's bases.
+//    agreement it did not make, and two AIs are not freed to turn on a weak human together). Their committed troops
+//    count together in the odds (actionAI.alliedObjectives) and they converge on the leader's bases.
+//    Only against a human leader (COALITION.aiLeader false). Measured in AI-only Crossroads matches with an AI leader
+//    as well, it made them longer, not shorter (6 seeds: median 54.5 -> 61 minutes; seed 3 41 -> 63): the rivals stopped
+//    wearing each other down and the leader had to beat each one at full strength. Against a runaway human it is the
+//    anti-snowball moment it is meant to be; AI-only matches play without it.
 //
 // Determinism: no randomness; the front lives in the AI plan (p.front, plain data, saved with it), the pact in
 // game.coalition (saved by persist.js). Cost: the front's operation is one more runOperation per plan for the AIs that
@@ -57,7 +60,7 @@ export const SECOND_FRONT = {
 // switches for the balance tools (each rule can be measured alone); all on in play
 export const LATE_FRONTS = { front: true, route: true, coalition: true };
 export const ROUTE_RANK = { from: 900 };
-export const COALITION = { from: 1200, start: 1.8, end: 1.3, every: 10, again: 300 };
+export const COALITION = { from: 1200, start: 1.8, end: 1.3, every: 10, again: 300, aiLeader: false };
 
 const strength = (u) => ACTION_UNITS[u.type].atk * Math.max(.25, u.hp / u.maxHp);
 const fighter = (u) => { const d = ACTION_UNITS[u.type]; return !d.air && d.atk > 0 && u.type !== 'engineer' && u.type !== 'militia' && u.type !== 'scout_buggy' && u.type !== 'recon_drone' && d.ability !== 'repair'; };
@@ -203,6 +206,7 @@ export function coalitionStep(game, powers) {
   if (!(pw[lead.id] >= COALITION.start * Math.max(1, pw[next.id]))) return null;
   const rivals = sides.filter((c) => c !== lead);
   if (rivals.some((c) => !c.isAI || !c.aiPlan)) return null;   // only AIs join, and only when every rival is an AI
+  if (lead.isAI && !COALITION.aiLeader) return null;   // only against a human leader (see the header)
   game.coalition = { leader: lead.id, members: rivals.map((c) => c.id), since: Math.round(game.time) };
   game.notify(-1, `Rivals are allying against ${lead.name}: ${rivals.map((c) => c.name).join(', ')} stop fighting each other.`, { kind: 'diplo', level: 'major' });
   return game.coalition;

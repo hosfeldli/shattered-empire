@@ -128,8 +128,10 @@ function ffa(slots) {
 }
 const power = (values) => () => Float64Array.from(values);
 
-test('coalition: the AI rivals of a runaway leader ally against it, from minute 20', () => {
-  const g = ffa([ai, ai, ai, ai]);
+test('coalition: the AI rivals of a runaway human leader ally against it, from minute 20', () => {
+  const aiLed = ffa([ai, ai, ai, ai]);
+  assert.equal(coalitionStep(aiLed, power([9000, 4000, 3000, 2000])), null, 'an AI leader: no alliance (it made AI-only matches longer)');
+  const g = ffa([{ human: true }, ai, ai, ai]);
   at(g, COALITION.from - 30);
   assert.equal(coalitionStep(g, power([9000, 4000, 3000, 2000])), null, 'not before minute 20');
   at(g, COALITION.from + 60);
@@ -154,23 +156,23 @@ test('coalition: the AI rivals of a runaway leader ally against it, from minute 
 });
 
 test('coalition: only AIs, never binding a human, never in team matches, ends with a fallen rival', () => {
-  const withHuman = ffa([ai, ai, { human: true }, ai]);
+  const withHuman = ffa([{ human: true }, ai, { human: true }, ai]);
   assert.equal(coalitionStep(withHuman, power([9000, 4000, 3000, 2000])), null, 'a human among the rivals: no pact');
   const humanLeader = ffa([{ human: true }, ai, ai, ai]);
   assert.ok(coalitionStep(humanLeader, power([9000, 4000, 3000, 2000])), 'a runaway human leader: the AIs gang up');
   humanLeader.civs[2].alive = false;
   at(humanLeader, COALITION.from + 90);
   assert.equal(coalitionStep(humanLeader, power([9000, 4000, 0, 2000])), null, 'a member fell: the alliance is over');
-  const teams = new ActionGame({ id: 'ffapace-teams', seed: 5, style: 'pangaea', slots: [ai, ai, ai, ai], teamSize: 2 });
+  const teams = new ActionGame({ id: 'ffapace-teams', seed: 5, style: 'pangaea', slots: [{ human: true }, ai, ai, ai], teamSize: 2 });
   at(teams, COALITION.from + 60);
   assert.equal(coalitionStep(teams, power([9000, 4000, 3000, 2000])), null, 'team matches keep their teams');
-  const duel = ffa([ai, ai, ai]);
+  const duel = ffa([{ human: true }, ai, ai]);
   duel.civs[2].alive = false;
   assert.equal(coalitionStep(duel, power([9000, 1000, 0])), null, 'two sides left: no alliance');
 });
 
 test('coalition: saved with the match', { skip: !serializeGame || !restoreGame }, () => {
-  const g = ffa([ai, ai, ai, ai]);
+  const g = ffa([{ human: true }, ai, ai, ai]);
   coalitionStep(g, power([9000, 4000, 3000, 2000]));
   const back = restoreGame(JSON.parse(JSON.stringify(serializeGame(g))));
   assert.deepEqual(back.coalition, g.coalition);
