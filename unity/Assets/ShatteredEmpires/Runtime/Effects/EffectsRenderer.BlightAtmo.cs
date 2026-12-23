@@ -20,16 +20,26 @@ namespace SE.Runtime.Effects
                 SporeHazeA, SporeHazeB, alpha, false, 0, .1f, .004f);
         }
 
-        /// <summary>One frame of a burning flare's glow (additive, short-lived: call it every frame it burns).</summary>
-        public void NightGlow(float3 p, float size, float3 color, float alpha)
+        /// <summary>One frame of a burning flare's glow (additive; <paramref name="life"/> about one frame, so call it every frame it burns).</summary>
+        public void NightGlow(float3 p, float size, float3 color, float alpha, float life = .07f)
         {
-            Emit(p, float3.zero, size, 0f, .07f, color, color * .8f, alpha, true, 3f, 1f, 0f);
+            Emit(p, float3.zero, size, 0f, life, color, color * .8f, alpha, true, 3f, 1f, 0f);
         }
 
-        /// <summary>The smoke a hanging flare trails (a pale puff that lingers and drifts).</summary>
+        /// <summary>One frame of an illumination flare's parachute: a small pale canopy, lit from below by
+        /// <paramref name="lit"/> 0..1 (its own flare's burn).</summary>
+        public void FlareCanopy(float3 p, float size, float lit, float life)
+        {
+            var c = math.lerp(new float3(.16f, .17f, .2f), new float3(.92f, .86f, .74f), lit);
+            Emit(p, float3.zero, size, 0f, life, c, c, .95f, false, 0f, 1f, 0f);
+        }
+
+        /// <summary>The smoke a hanging flare trails: lit warm where it leaves the star, cooling to the night's blue-grey as it
+        /// spreads, lingers and drifts (the trail stays up as the flare sinks under it).</summary>
         public void FlareSmoke(float3 p, float size, float3 drift)
         {
-            Emit(p, drift + new float3(0, .01f, 0), size, size * 1.6f, 3.5f + R(), new float3(.62f, .62f, .6f), new float3(.4f, .41f, .42f), .22f, false, 0, .5f, .005f);
+            Emit(p, drift + new float3((R() - .5f) * .004f, .004f, (R() - .5f) * .004f), size, size * 2.2f, 5f + R() * 1.5f,
+                new float3(.88f, .84f, .76f), new float3(.2f, .22f, .27f), .3f, false, 0, .6f, .002f);
         }
 
         /// <summary>A night wave: a muzzle flash or a burst lights the ground round it for a moment (the pooled combat lights).</summary>

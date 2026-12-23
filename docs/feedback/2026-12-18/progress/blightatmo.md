@@ -25,7 +25,14 @@ Lane `fb/blightatmo`. Round 3 of the fun and visuals plan: the Blight should fee
 - Client: `HordeState.NightNext`. Dusk falls over the last 30 s of the breather and stays for the wave:
   - A moonlit blue sun at 20 %, blue ambient light and a dark sky dome.
   - More contrast and bloom, and no sun shafts.
-- **Night lights** (`BlightNight.cs`): up to 4 parachute flares (1 on Low, 2 on Medium). Each has a point light without shadows. They hang over the front nearest the view, drift with the wind, sink, flicker and trail smoke.
+- **Night lights** (`BlightNight.cs`): up to 4 illumination flares (1 on Low, 2 on Medium) over the front nearest the view. The user's note "the night-time flares do not look good" was handed to this lane, and the flares were reworked:
+  - **The flare:** a hard magnesium-white star with a soft halo and a faint wide glow, hanging under a small pale parachute that its own light lights from below.
+  - **Motion:** it sinks slowly, drifts with the wind and swings like a pendulum (about 3 s a swing, with a slower sideways sway). It flickers.
+  - **Smoke trail:** puffs leave the star every .1 s. They are lit warm near the star, cool to the night's blue-grey as they spread, and stay up as the flare sinks.
+  - **Moving light:** one pooled point light per flare follows the swinging star, capped by preset.
+  - **Long, swinging shadows:** URP's additional-light shadows are off in this project, and per-flare shadow maps would be too expensive. Instead, the strongest flare near the view turns the main (moon) light toward the view from the flare's position, at 18–55° up. The main light warms to flare white and its shadows firm, so buildings, trees and units throw long shadows that swing with the flare. It reuses the main light's existing shadow map, so it costs nothing extra. It is off on the Low preset.
+  - **Bloom and burnout:** the halo is kept small, so bloom stays soft without blowing out the screen. Over the last 18 % of a 24 s burn the flare gutters orange, sputters and fades, and its light fades with it.
+  - **By day:** no illumination flares go up (only below night .55). The aircraft decoy flares (`EffectsRenderer.Air.cs`) are unchanged.
   - Front-line muzzle fire near the view briefly lights the ground. It uses the pooled combat lights, at most once every .08 s.
 
 ### 3. Corruption of the land (client)
@@ -95,5 +102,7 @@ See the final section (filled in after the merge with feature/unity-client).
 - Night waves: from wave 4 some Blight waves come after dark. You get a warning in the breather, the light fades, and flares hang over the front while muzzle flashes and fire light the ground. The finale always comes at night.
 - The Blight kills the land it holds. Ground under the mass turns to grey ash and the trees die. It recovers slowly once the mass is driven off.
 - Before a big wave the sky darkens, a distant horn sounds and the ground rumbles. A low drone rises as it comes and falls silent in the breather.
+- Night flares look the part: a bright, flickering magnesium-white star under a small parachute that swings as it drifts down, trailing lit smoke, then gutters orange and fades.
+- Night flares light the battlefield: the light moves with the swinging flare and throws long shadows that sweep across the ground, with a soft glow instead of a blown-out screen.
 - The minimap rim pulses toward where the next wave will arrive: amber in the breather, quickening as it nears, then red as the wave lands.
 - Heavy fire into the Blight sounds like it: layered gunfire and screams, and shells bursting wetly in the mass.

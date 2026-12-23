@@ -614,6 +614,19 @@ namespace SE.Runtime.App
                     Cam(front, 2.8f, yawOut + 70f, 24f); yield return Settle(3f); yield return Shot("atmo_night_close");
                     Cam(wide, 12f, yawOut - 30f, 22f); yield return Settle(4f); yield return Shot("atmo_night_op");
                     Debug.Log("FB-SHOTS night: flares " + (blightNight?.Burning ?? 0) + ", night " + nightBlend.ToString("0.00"));
+                    // the flares themselves: the oldest one in the air, from beside and below its height, then a moment later
+                    // (the swing and the shadows move), close and at play zoom
+                    for (int k = 0; k < 3; k++)
+                    {
+                        if (blightNight == null || !blightNight.TryOldest(out var fp)) { Debug.Log("FB-SHOTS no flare in the air"); break; }
+                        var fat = new Vector3(fp.x, 0, fp.z);
+                        float fh = fp.y - session.World.GroundHeight(fp.x, fp.z);
+                        float fd = k == 2 ? 9f : 4.5f;
+                        AimAt(fat, fh * .6f, fd, yawOut + 20f, k == 2 ? 30f : 18f); yield return Settle(k == 1 ? 1.4f : .6f);
+                        if (blightNight.TryOldest(out fp)) AimAt(new Vector3(fp.x, 0, fp.z), fh * .6f, fd, yawOut + 20f, k == 2 ? 30f : 18f);
+                        yield return Shot("atmo_flare_" + k);
+                        Debug.Log("FB-SHOTS flare " + k + ": height " + fh.ToString("0.00") + ", light " + blightNight.LightAmount.ToString("0.00"));
+                    }
                     fbForceNight = -1f;
                     rts.PitchOverride = -1f;
                 }

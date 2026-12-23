@@ -70,6 +70,16 @@ namespace SE.Runtime.Effects
         /// <see cref="MassShade"/> 0..1 dimmer light at the view over a dense mass. Constants on the existing passes only.
         /// </summary>
         public float BlightSky, Night, MassShade;
+        /// <summary>
+        /// blightatmo: an illumination flare near the view at night (Horde/BlightNight.cs). <see cref="FlareLight"/> 0..1 (times
+        /// <see cref="Night"/>) turns the main light toward <see cref="FlareLightDir"/> (Unity world, from the flare down to
+        /// the view). The main light becomes a warm-white flare light with firm shadows, so everything throws a long shadow
+        /// that swings as the flare swings. It reuses the main light's shadow map.
+        /// </summary>
+        public float FlareLight;
+        public Vector3 FlareLightDir = Vector3.down;
+        Quaternion flareSunBase;
+        bool flareSunHeld;
 
         // ------------------------------------------------------------------ biome grade (R2, feedback 2026-12-18)
         /// <summary>The map's biome look (Landscape.BiomeLook, from defs.MAP_STYLE.biome), set before GameplayMood. Each biome
@@ -294,6 +304,16 @@ namespace SE.Runtime.Effects
             sun.color = Color.Lerp(Color.Lerp(Color.Lerp(new Color(1f, .97f, .92f), new Color(.93f, .96f, 1f), overcast), SunTint, SunTintAmount), new Color(.6f, .7f, 1f), night * .85f);
             if (SunElevation >= 0) sun.transform.rotation = Quaternion.Euler(SunElevation, SunAzimuth, 0);
             sun.shadowStrength = Mathf.Lerp(Mathf.Lerp(.85f, .52f, overcast), .4f, night);
+            float flareK = Mathf.Clamp01(FlareLight) * night;
+            if (flareK > 0f && FlareLightDir.sqrMagnitude > .01f)
+            {
+                if (!flareSunHeld || SunElevation >= 0) { flareSunBase = sun.transform.rotation; flareSunHeld = true; }
+                sun.transform.rotation = Quaternion.Slerp(flareSunBase, Quaternion.LookRotation(FlareLightDir), Mathf.Clamp01(flareK * 1.5f));
+                sun.intensity += .3f * flareK * Dim;
+                sun.color = Color.Lerp(sun.color, new Color(1f, .9f, .74f), flareK);
+                sun.shadowStrength = Mathf.Lerp(sun.shadowStrength, .82f, flareK);
+            }
+            else if (flareSunHeld) { sun.transform.rotation = flareSunBase; flareSunHeld = false; }
             // RenderSettings' ambient colours are written only when they change: each write re-derives the ambient probe
             var nightAmbient = Color.Lerp(Color.Lerp(Color.white, new Color(.86f, .92f, .8f), gloom), new Color(.34f, .4f, .55f), night) * (1f - .2f * shade);
             var ambientSky = Color.Lerp(new Color(.48f, .55f, .66f), new Color(.54f, .58f, .63f), overcast) * (1 + flash) * AmbientTint * nightAmbient;

@@ -82,13 +82,13 @@ namespace SE.Runtime.App
             arrivalBlend = Mathf.MoveTowards(arrivalBlend, sky ? ArrivalTarget() : 0f, dt * .15f);
             if (hordeMoodBlend <= 0f && nightBlend <= 0f && arrivalBlend <= 0f)
             {
-                if (atmosphere.BlightSky != 0f || atmosphere.Night != 0f || atmosphere.MassShade != 0f) { atmosphere.BlightSky = atmosphere.Night = atmosphere.MassShade = 0f; }
+                if (atmosphere.BlightSky != 0f || atmosphere.Night != 0f || atmosphere.MassShade != 0f) { atmosphere.BlightSky = atmosphere.Night = atmosphere.MassShade = atmosphere.FlareLight = 0f; }
                 if (!on) return;
             }
             atmosphere.BlightSky = sky ? Mathf.Clamp01(hordeMoodBlend * .75f + arrivalBlend * .45f) : 0f;
             atmosphere.Night = nightBlend;
             if (hordeMoodSaved) atmosphere.Dim *= 1f - .32f * arrivalBlend;   // HordeMood set Dim from its saved value this frame
-            if (!on) { atmosphere.MassShade = massShade = Mathf.MoveTowards(massShade, 0f, dt); blightNight?.Clear(); return; }
+            if (!on) { atmosphere.MassShade = massShade = Mathf.MoveTowards(massShade, 0f, dt); atmosphere.FlareLight = 0f; blightNight?.Clear(); return; }
             var world = session.World;
             if (world == null || !world.Ready) return;
             if (!ReferenceEquals(blightGroundOf, world)) { blightGroundOf = world; blightGround = world.GroundHeight; }   // one delegate per map, not per frame
@@ -128,7 +128,10 @@ namespace SE.Runtime.App
                     if (d < best) { best = d; front = new float3(rts.Focus.x + dx * .7f, 0, rts.Focus.z + dz * .7f); }
                 }
                 string preset = GameSettings.GraphicsPreset;
-                blightNight.Update(fx, nightBlend, hordeState.Phase == HordeState.Wave, front, fx.Wind, blightGround, rts.Distance, time, dt, preset == "low" ? 1 : preset == "medium" ? 2 : BlightNight.MaxFlares);
+                blightNight.Update(fx, nightBlend, hordeState.Phase == HordeState.Wave, front, fx.Wind, blightGround, new float3(rts.Focus.x, 0, rts.Focus.z), rts.Distance, time, dt, preset == "low" ? 1 : preset == "medium" ? 2 : BlightNight.MaxFlares);
+                // the strongest flare near the view steers the main light: long shadows that swing with it (not on Low)
+                atmosphere.FlareLight = preset == "low" ? 0f : blightNight.LightAmount;
+                atmosphere.FlareLightDir = blightNight.LightDir;
             }
         }
 
@@ -281,7 +284,7 @@ namespace SE.Runtime.App
             mireCorruption?.Clear(); blightNight?.Clear();
             nightBlend = arrivalBlend = massShade = 0f; arrivalCued = -1;
             frontHeat = 0f; frontCount = frontNext = 0; hazeBudget = 0f;
-            if (atmosphere != null) atmosphere.BlightSky = atmosphere.Night = atmosphere.MassShade = 0f;
+            if (atmosphere != null) atmosphere.BlightSky = atmosphere.Night = atmosphere.MassShade = atmosphere.FlareLight = 0f;
         }
 
         void DisposeBlightAtmo()
