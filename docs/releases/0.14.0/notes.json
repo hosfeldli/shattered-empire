@@ -26,7 +26,18 @@
       "Blight modes keep their own wave-driven nights instead of the cycle.",
       "A small sun-and-moon dial beside the match clock shows the time of day. Settings > Graphics > \"Day-night cycle\" turns the cycle off for a fixed day.",
       "Units stand out at night: troops and vehicles catch a cool moonlit rim and top light, so infantry no longer disappear into the dark ground. The terrain stays dark.",
-      "Dawns are clearer: less mist and a softer glare on water, so dawn reads as low warm light with long shadows instead of fog."
+      "Dawns are clearer: less mist and a softer glare on water, so dawn reads as low warm light with long shadows instead of fog.",
+      "The body cam shows close soldiers in full detail: covered helmets, plate carriers, packs, gloved hands and rifles with optics, moving through every animation. You see your own arms and rifle, which sway as you walk, kick when you fire and drop for the reload.",
+      "Infantry raise their rifles to the shoulder before they shoot, hold them up while they fight and lower them to low ready when the fight stops. Nobody fires from the hip any more.",
+      "In the body cam, the mouse looks around and W A S D moves your own unit: soldiers walk and strafe where you look, vehicles drive and steer. Left Alt frees the cursor. Spectators can look but not drive.",
+      "Body cam views are mounted on the unit: the tank's sight turns with the turret and gun, other vehicles ride the hull, aircraft bank with the airframe and drones keep a level gimbal. The picture looks like real helmet footage and stays clear in the distance."
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "The body cam hides the command overlays (path lines, rings, icons, health bars, markers and build grids) and brings them all back when you leave. Warnings such as \"under attack\" still show.",
+      "The scout buggy has been rebuilt as a light recon buggy: an open roll cage, long-travel suspension, big off-road tyres, a pintle gun, a spare wheel and jerry cans, in matte weathered paint with a small faded team mark."
      ]
     }
    ]
