@@ -426,8 +426,46 @@ namespace SE.Runtime.UI
                     if (s > 0 && (nukeLeft < 0 || s < nukeLeft)) { nukeLeft = s; nukeOurs = ProtocolDecoder.Int(m["o"], -1) == session.CivId; }
                 }
             if (nukeLeft > 0) { team = -2 - (nukeOurs ? 1 : 0); left = nukeLeft; }
+            // map events (2026-12-22, server mapEvents.js): a storm or flood warning, a supply drop's warning and claim window
+            SE.Runtime.Session.MapEventRecord mev = null;
+            if (team < 0)
+                foreach (var e in session.MapEvents)
+                    if (e.Phase == SE.Runtime.Session.MapEventRecord.Warning || e.Kind == SE.Runtime.Session.MapEventRecord.Drop) { mev = e; break; }
+            if (mev != null) { team = -10 - mev.Kind * 4 - mev.Phase * 2 - (mev.Contested ? 1 : 0); left = Mathf.CeilToInt(mev.LeftAt(Time.time, session.MapEventsAt)) * 10000 + mev.Amount; }
             if (team == shownDomTeam && left == shownDomSeconds) return;
             shownDomTeam = team; shownDomSeconds = left;
+            if (mev != null)
+            {
+                int s = left / 10000;
+                string clock = $"{s / 60}:{s % 60:00}", res = mev.Energy ? "Energy" : "Materials";
+                bool drop = mev.Kind == SE.Runtime.Session.MapEventRecord.Drop, warn = mev.Phase == SE.Runtime.Session.MapEventRecord.Warning;
+                if (mev.Kind == SE.Runtime.Session.MapEventRecord.Storm)
+                {
+                    dominanceTitle.text = $"STORM FRONT · AIRCRAFT GROUNDED IN {clock}";
+                    dominanceText.text = mev.Radius > 0f ? "Aircraft under the marked storm cannot fly for about two minutes: land them or keep them clear" : "The storm covers the whole map: every aircraft will be grounded for about two minutes";
+                }
+                else if (mev.Kind == SE.Runtime.Session.MapEventRecord.Flood)
+                {
+                    dominanceTitle.text = $"FLOOD WARNING · CROSSING CLOSES IN {clock}";
+                    dominanceText.text = "The marked river crossing floods for a few minutes: ground units will have to go around";
+                }
+                else if (warn)
+                {
+                    dominanceTitle.text = $"SUPPLY DROP · LANDS IN {clock}";
+                    dominanceText.text = $"{mev.Amount} {res} at the marked point: hold the crate alone to claim it";
+                }
+                else
+                {
+                    dominanceTitle.text = mev.Contested ? $"SUPPLY CRATE CONTESTED · {clock} LEFT" : $"SUPPLY CRATE DOWN · {clock} LEFT";
+                    dominanceText.text = mev.Contested ? "Two sides stand on the crate: drive the enemy off it to claim it" : $"{mev.Amount} {res} left in the crate: stand on it to claim it";
+                }
+                dominanceBanner.EnableInClassList("se-dominance--ours", drop && !mev.Contested);
+                dominanceBanner.EnableInClassList("se-dominance--enemy", !drop || mev.Contested);
+                UiKit.Show(dominanceBanner);
+                focusPill.style.top = 116;
+                root.EnableInClassList("se-hud--dominance", true);
+                return;
+            }
             if (team <= -2)
             {
                 dominanceTitle.text = nukeOurs ? $"STRATEGIC MISSILE IN FLIGHT · IMPACT IN 0:{left:00}" : $"NUCLEAR STRIKE INBOUND · IMPACT IN 0:{left:00}";

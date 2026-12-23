@@ -1404,6 +1404,7 @@ namespace SE.Runtime.App
             session.Events.Clear();
             UpdateGunRuns(Time.deltaTime);   // bursts in progress walk their impacts (GameBootstrap.GunRun.cs)
             UpdateNuke(Time.deltaTime);   // inbound sirens, fallout haze, armed silo steam (GameBootstrap.Nuke.cs)
+            UpdateMapEvents(Time.deltaTime);   // storms, floods, supply drops: minimap marks, flood water, signal smoke (GameBootstrap.MapEvents.cs)
             // a building model dropping to a worse destruction stage: a dust burst over the swap (CityRenderer.StagedModels.cs)
             if (city.StageDust.Count > 0)
             {
