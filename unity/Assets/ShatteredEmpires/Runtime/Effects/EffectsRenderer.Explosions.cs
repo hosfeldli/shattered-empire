@@ -381,7 +381,7 @@ namespace SE.Runtime.Effects
             {
                 var o = new float3((R() - .5f) * D * .9f, D * (.3f + R() * .3f), (R() - .5f) * D * .9f);
                 EmitBlast(foot + o, Wind * .06f + new float3((R() - .5f) * .03f, .012f + R() * .016f, (R() - .5f) * .03f) * (.6f + .4f * k), D * (1.9f + R() * .6f) * boost,
-                    D * (.2f + .06f * c.Smoke), (10f + R() * 5f + 4f * math.min(c.Smoke * k, 1.25f)) * hold, math.lerp(soot, sootLate, .45f), sootLate, math.min(.86f, .62f + .14f * k * c.Smoke), 0f, 1.1f, .006f,   // drag 1.1: the shader's wind push settles to a slow drift (at .3 a bank left the view in seconds)
+                    D * (.2f + .06f * c.Smoke), (10f + R() * 5f + 4f * math.min(c.Smoke * k, 1.25f)) * hold, math.lerp(soot, sootLate, .45f), sootLate, math.min(.95f, .78f + .14f * k * c.Smoke), 0f, 2.2f, .006f,   // drag 2.2: the shader's wind push settles to a slow drift (at .3 a bank left the view in seconds, at 1.1 the close view in 4 s)
                     16f + R() * 12f, false, .5f, floor - D * .6f);   // a denser frame (the late frames were too thin to read at 4 s)   // a free billow (upright it stood as a column at range); its ground fade starts low
             }
             ShakeAt(p, .05f + .12f * k);

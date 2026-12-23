@@ -154,6 +154,20 @@ BridgeTimber_Rail and BridgeTimber_Rail_D had also drifted. They keep their comm
 
 Caveat, found later during the sandbag work: the exporter does not keep vertex order from run to run. Many "drifted" Bld_ models turned out to be the same triangles in a different order. The bridge comparison was byte-level, so some of these pieces may only be re-ordered. Before re-exporting them, compare their sorted triangle sets (D:\Projects\se_scratch\fb\artaudit_logs\sortcmp.mjs).
 
+## Taken over by the units and effects agent (2026-12-23)
+
+fb/artaudit is merged into fb/vehicles (4c0b9a6). The conflicts were in the capture plumbing only, and both sides were kept.
+- **Barbed wire** (1f62f2e):
+  - The server, AI, horde rewards, client and save refund are as described above. `test/wire-removed-2026-12-23.test.js` passes.
+  - No upgrade line belonged to the wire, so no line became free. Every building keeps its four lines.
+  - The barricade model's own pickets and hedgehogs, and the trench and battlefield wire belts, stay.
+- **Sandbags** (f856e5b): captured in the merged player (`D:\Projects\se_scratch\fb\vehicles_shots\art1`).
+  - `art_field_barricade`: two courses of slumped, overlapping bags in running bond, following the barricade's curve.
+  - `art_road_close`: rings of bags round the gun pits and the AA battery, calm and muddy-tan at the foot.
+- **The drifted bridge pieces are only reordered.** A fresh headless export of `build_bridges.py` (scratch dir; the live Blender was not used) was compared with sortcmp against every committed Steel, Stone and Timber Rail, Bay and Fallen piece, with their LODs. Every file has the same size and the same sorted triangle set. The one exception is `BridgeTimber_Rail_D`: 4 triangles differ, by less than .01 units, which is rounding. None need re-exporting, and the "Drifted bridge pieces" section above can be read as resolved.
+- **The 22 surface-kind changes** (898cffe) touch only the surface bytes. The geometry matches a fresh export.
+- **Open:** there is no in-game bridge capture. Neither `--scenario=roads --seed=3` (with `-fb-roads-reach 60`) nor `--scenario=ref` found a road over water ("crossing -1"; `ref1\temperate_river_close` shows a river with no road). A bridge shot needs staging that places a bridge where the capture looks.
+
 ## Release notes (also in docs/releases/0.13.0/notes.json, "World and art")
 - Structures and bridges wear their team colour as weathered field paint instead of a bright plastic tint, and their team glow is much quieter.
 - Timber bridges are now wood and steel bridges painted metal, instead of looking like stone.

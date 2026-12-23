@@ -57,7 +57,7 @@ export function stageReadable(game) {
   block(me, 'mortar_team', 4, -5.2, -4.6, 4, .7, mine);
   block(me, 'sp_artillery', 4, -6.2, 0, 4, .8, mine);
   block(me, 'air_defense', 2, -5.2, 3.6, 2, .8, mine);
-  block(me, 'supply_truck', 2, -7.4, 2.4, 2, .8, mine);
+  block(me, 'repair_drone_team', 2, -7.4, 2.4, 2, .8, mine);   // 770aa89: the Repair Drone Team replaced the supply truck
   block(me, 'helicopter', 3, -4.4, -1.2, 3, .9, mine);
   // theirs (the +along side), the same mix facing back
   block(foe, 'tank', 18, 1.6, .4, 6, .62, theirs, -1);

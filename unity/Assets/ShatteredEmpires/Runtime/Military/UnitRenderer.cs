@@ -1106,6 +1106,7 @@ namespace SE.Runtime.Military
                 {
                     // bodycam: the man carrying the camera is its eye; he is recorded and left undrawn (UnitRenderer.BodyCam.cs)
                     if (PovFigureHere(id, f)) RecordFigurePov(slot, foot, figureFacing, facing, scale, gait, pose, shotAge);
+                    else if (PovTooClose(foot, scale)) { }   // a squad-mate right at the body cam's lens is left out (he filled the frame)
                     else
                     {
                     if (stand < .5f) FigureContactShadow(foot, scale);   // not for a man down in a trench (UnitRenderer.ContactShadows.cs)

@@ -55,11 +55,19 @@ Status: **wired in and working in the player** (units-and-effects agent, 2026-12
 
 - Final vehicles-lane pass (2026-12-23, after the HE, body cam, readable and Mire commits): `npm test` 822 tests, 821 passed, 0 failed, 1 skipped. Unity EditMode under the build and editor locks: 20 tests, 19 passed, 1 skipped, 0 failed (`D:\Projects\se_scratch\fb\vehicles_logs\editmode_final.xml`).
 
+## Round 2 (units and effects, 2026-12-23)
+
+- **Shadow lift** (`BodyCam.shader`). The exposure gets x1.12, then a toe lift (`pow(col, .74) * .94 + .025`), and the footage contrast eases from 1.16 to 1.1. A backlit soldier or ruin keeps its pack, helmet and wall detail instead of going to a black silhouette.
+- **Squad-mates at the lens** (`UnitRenderer.BodyCam.cs` `PovTooClose`, called from `UnitRenderer.cs` `AddSquad`). A man within .062 world units (about 1.5 m; the standing eye is .066, about 1.65 m) of the infantry body cam's eye is left undrawn. This uses last frame's eye, for infantry only.
+- Captures: `D:\Projects\se_scratch\fb\bodycam_shots\a3` (lift) and `a4` (lift and squad-mate fade).
+  - In `a4\bodycam_rifle_b`, the two men ahead read with their packs and helmets, and the man who filled the right edge in `a2`/`a3` is gone.
+  - The ruin is still dark against the bright sky, but its walls show.
+
 ## Release notes
 
 - New body cam: select one of your units and press the eye on its card (or V) to see the battle through its eyes, from a rifleman's helmet camera, a tank commander's hatch, a gunship's nose sight or a drone's gimbal.
 - The body cam looks like real helmet footage: a wide lens, grainy contrasty picture, exposure that catches up slowly, and jolts, blur and whiteout from close blasts. The sound is heard through its microphone. Escape, right click or V returns to command.
-
+- The body cam lifts the shadows, so soldiers, vehicles and walls against a bright sky keep their detail, and squad-mates right beside the camera no longer block the view.
 
 ## Handoff
 

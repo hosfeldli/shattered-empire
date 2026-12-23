@@ -241,7 +241,7 @@ namespace SE.Runtime.Effects
             int trees = TreesNear != null ? TreesNear(p.x, p.z, .8f, treeBuf) : 0;
             if (trees > 0)
             {
-                int lit = math.min(trees, 1 + (int)(level * 3.5f * math.max(.5f, Intensity)));
+                int lit = math.min(trees, 1 + (int)(level * 2f * math.max(.5f, Intensity)));   // units and effects 2026-12-23 ("not so much fire"): fewer trees aflame at once, so a stand smoulders in patches
                 for (int k = 0; k < lit; k++)
                 {
                     var t = treeBuf[(int)(R() * trees) % trees];
@@ -250,20 +250,20 @@ namespace SE.Runtime.Effects
                     var lean = new float3(Wind.x * (.05f + R() * .06f), .14f + R() * .14f, Wind.z * (.05f + R() * .06f));
                     float body = .55f + .45f * level;
                     // the crown fire: one to two big tongues in the canopy, their tops licking up past it
-                    int crown = level > .5f ? 2 : 1;
+                    int crown = level > .85f ? 2 : 1;
                     for (int c = 0; c < crown; c++)
                     {
                         float a = R() * 6.283f, rr = cr * .55f * math.sqrt(R());
-                        var at = new float3(t.x + math.cos(a) * rr, gy + h * (.32f + R() * .36f), t.y + math.sin(a) * rr);
-                        float s = h * (.26f + R() * .2f) * body;
+                        var at = new float3(t.x + math.cos(a) * rr, gy + h * (.18f + R() * .26f), t.y + math.sin(a) * rr);
+                        float s = h * (.15f + R() * .12f) * body;   // low tongues in the canopy, not flames licking high above it
                         EmitFlipbook(at, lean, s, s * (.2f + R() * .25f), .6f + R() * .5f, FlameHot, FlameDeep, .9f, .45f, .6f, .05f);
                         spent++;
                     }
                     // the white-hot heart of the crown fire, smaller and lower
-                    if (close || R() < .5f)
+                    if (close && R() < .6f)
                     {
-                        var at = new float3(t.x + (R() - .5f) * cr * .4f, gy + h * (.3f + R() * .2f), t.y + (R() - .5f) * cr * .4f);
-                        float s = h * (.14f + R() * .08f) * body;
+                        var at = new float3(t.x + (R() - .5f) * cr * .4f, gy + h * (.2f + R() * .15f), t.y + (R() - .5f) * cr * .4f);
+                        float s = h * (.1f + R() * .06f) * body;
                         EmitFlipbook(at, lean * .7f, s, s * .15f, .3f + R() * .2f, FlameCore, FlameHot, .95f, .9f, .6f, .03f);
                         spent++;
                     }
@@ -272,7 +272,7 @@ namespace SE.Runtime.Effects
                     {
                         float a = R() * 6.283f, rr = cr * (.2f + R() * .5f);
                         var at = new float3(t.x + math.cos(a) * rr, gy, t.y + math.sin(a) * rr);
-                        float s = h * (.14f + R() * .12f) * body;
+                        float s = h * (.11f + R() * .09f) * body;
                         EmitFlipbook(at, lean * .8f, s, s * .3f, .45f + R() * .4f, FlameHot, FlameDeep, .85f, .5f, .5f, .06f);
                         spent++;
                     }
@@ -286,7 +286,7 @@ namespace SE.Runtime.Effects
                 at.y = GroundAt != null ? GroundAt(at.x, at.z) : p.y;
                 // sizes vary widely, tongues lean with the wind; the body runs from orange to a deep red at its tips (the
                 // flipbook's heat ramp) and a smaller white-hot core burns at its root
-                float s = (.08f + R() * R() * .22f) * (.55f + .45f * level);   // visfix follow-up: no tall single tongues close up
+                float s = (.06f + R() * R() * .14f) * (.55f + .45f * level);   // 2026-12-23: smaller, lower ground fire   // visfix follow-up: no tall single tongues close up
                 var lean = new float3(Wind.x * (.05f + R() * .06f), .16f + R() * .16f, Wind.z * (.05f + R() * .06f));
                 EmitFlipbook(at + new float3(0, s * .2f, 0), lean, s, s * (.15f + R() * .3f), .35f + R() * .45f,
                     FlameHot, FlameDeep, .85f, .4f, .6f, .05f);
@@ -303,8 +303,8 @@ namespace SE.Runtime.Effects
                 if (level > .45f && R() < level * .7f)
                 {
                     // a crown fire: flames among the branches, above the trunks
-                    float sc = (.07f + R() * .12f) * level;
-                    EmitFlipbook(at + new float3(0, .22f + R() * .3f, 0), lean * .8f, sc, sc * .6f, .25f + R() * .3f,
+                    float sc = (.05f + R() * .08f) * level;
+                    EmitFlipbook(at + new float3(0, .14f + R() * .18f, 0), lean * .8f, sc, sc * .6f, .25f + R() * .3f,
                         FlameCore, FlameDeep, .8f, .5f, .5f, .05f);
                     spent++;
                 }
