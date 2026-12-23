@@ -26,6 +26,7 @@ import { flameCone } from './flames.js';
 import { menOf } from './actionUpgrades.js';
 import { unitHp } from './matchRules.js';   // Ticket 4: the match's unit health multiplier
 import { T } from './constants.js';
+import { researchFactor } from './ruinPerks.js';   // fb/ruinperks
 
 const VID = Object.fromEntries(WEAPON_KEYS.map((key, index) => [key, index]));
 const RES = ['materials', 'energy'];
@@ -75,7 +76,7 @@ export function unitUpgrade(game, civ, id, unit, line = 0) {
   if (busy(b)) return busy(b);
   if (!canPay(civ, tier.cost)) return funds;
   pay(civ, tier.cost);
-  begin(b, 'unit', unit, level, tier.time, k);
+  begin(b, 'unit', unit, level, tier.time * researchFactor(game, civ.id), k);   // fb/ruinperks: a research complex held
   return { reply: { t: 'ack', upgrade: { unit, line: k, tier: level } } };
 }
 
@@ -96,7 +97,7 @@ export function centreTurret(game, civ, site) {
   if (busy(hq)) return busy(hq);
   if (!canPay(civ, spec.cost)) return funds;
   pay(civ, spec.cost);
-  begin(hq, 'gun', 'gun', level, spec.time);
+  begin(hq, 'gun', 'gun', level, spec.time * researchFactor(game, civ.id));
   return { reply: { t: 'ack', upgrade: { gun: level } } };
 }
 
@@ -114,7 +115,7 @@ export function perimeterUpgrade(game, civ, id, path) {
   const cost = PERIMETER_COST[level - 1];
   if (!canPay(civ, cost)) return funds;
   pay(civ, cost);
-  begin(b, 'path', b.path || path, level, PERIMETER_TIME[level - 1]);
+  begin(b, 'path', b.path || path, level, PERIMETER_TIME[level - 1] * researchFactor(game, civ.id));
   return { reply: { t: 'ack', upgrade: { path: b.path || path, level } } };
 }
 
@@ -635,17 +636,22 @@ function snipe(game, u, d, m) {
 }
 
 /** The SAM launcher: a guided missile at the nearest visible hostile aircraft within reach. */
+// fb/ruinperks: the airframes a shoulder-launched missile struggles to lock (the MANPADS line's `jets` factor)
+const FAST_JETS = new Set(['fighter', 'jet_fighter', 'bomber']);
 function sam(game, u, s) {
   const civ = game.civs[u.owner];
   let pick = null, best = Infinity;
   for (const v of game.targets.query(u.x, u.z, s.range, SCAN_NEAR)) {
     if (!v.isUnit || v.hp <= 0 || !ACTION_UNITS[v.type]?.air || v.grounded || !game.hostile(u.owner, v.owner)) continue;
     const r = distance(u, v);
-    if (r > s.range || r >= best || !game.sees(civ, v)) continue;
-    best = r; pick = v;
+    // MANPADS (s.jets): a helicopter or drone in reach first; a jet only when nothing slower is there
+    const score = s.jets && FAST_JETS.has(v.type) ? r + 100 : r;
+    if (r > s.range || score >= best || !game.sees(civ, v)) continue;
+    best = score; pick = v;
   }
   if (!pick) return;
   u.samReady = game.time + s.cooldown;
   u.lastCombat = game.time;
-  lob(game, u, pick, 'aam', s.damage, 0, 'sm', { air: true, target: pick.id, kit: 'sam' });
+  const damage = s.jets && FAST_JETS.has(pick.type) ? s.damage * s.jets : s.damage;
+  lob(game, u, pick, 'aam', damage, 0, 'sm', { air: true, target: pick.id, kit: 'sam' });
 }

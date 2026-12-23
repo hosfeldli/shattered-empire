@@ -43,7 +43,8 @@ import { blazeStep, creditKills, creditWorm, rebuildFire, recount, slowUnit, slo
 // the Mire (2026-12-18, R7 R8 R21 R56): the horde as a density field (mire.js)
 import { MIRE, MIRE_TYPE, mireConstants, mireHooks, mireKeyframe, mireLoad, mirePour, mireSave, mireSpawner, mireState, mireStep, mireThreats, mireTotal, mireWire } from './mire.js';
 // the wave director (blightcore, 2026-12-22): co-op waves sized from the defenders' measured strength (hordeDirector.js)
-import { bountyScale, directed, directorSample, directorSize, directorState } from './hordeDirector.js';
+import { bountyScale, directed, directorSample, directorSize, directorState, nightFor } from './hordeDirector.js';
+import { hash2 } from './rng.js';
 // blightally (2026-12-22): a fallen ally hands over (hordeAllies.js); breather rewards, pick one of three (hordeRewards.js)
 import { alliesSample } from './hordeAllies.js';
 import { offerRewards, rewardsStep, rewardsWire, settleRewards } from './hordeRewards.js';
@@ -122,6 +123,7 @@ export function setupHorde(game, options = {}) {
     mv: null,   // the Mire's moves (mireMoves.js): the wave's plan, the live moves, what was announced, the record
     // blightally (2026-12-22): fallen allies' estates (hordeAllies.js) and the breather rewards (hordeRewards.js)
     bequest: {}, allyInc: {}, handovers: [], offers: {}, picks: [], barrages: [], shells: [],
+    night: 0,   // blightatmo (2026-12-22): the next wave (the current one, during a wave) comes after dark (hordeDirector.nightFor)
   };
   const h = game.horde;
   directorState(h);
@@ -320,7 +322,7 @@ export function restoreHorde(game, data, units = null) {
   const defaults = { mode: 'survival', diff: 'veteran', outbreak: null, waveLimit: 0, clockAt: 0, squad: 1, teams: [0], spite: {}, killsAt: {}, lostAt: 0,
     regrow: 0, heart: 0, heartStage: 0, heartPrev: 0, final: 0, receding: [], outcome: null, lanes: [], next: [], cur: [], cx: 0, cz: 0,
     blaze: [], blazeVer: 0, slowed: [], mHp: 1, mDmg: 1, mSpeed: 1, worms: [], wormSeq: 0, dir: null, bm: 1, endless: 0, relieved: 0,
-    bequest: {}, allyInc: {}, handovers: [], offers: {}, picks: [], barrages: [], shells: [], mv: null };
+    bequest: {}, allyInc: {}, handovers: [], offers: {}, picks: [], barrages: [], shells: [], mv: null, night: 0 };
   for (const [k, v] of Object.entries(defaults)) if (!(k in h)) h[k] = v;
   // the save bug (REQUESTS.md, 2026-12-12): the version and The Blight's civ index must survive any save, also one that
   // lost them (written by an older build, or by a tool that copied the state without them): the civ is the one flagged
@@ -442,7 +444,7 @@ function phaseStep(game, h, time) {
       const next = h.wave + 1, fin = h.final && next === h.final, relief = fin && h.mode === 'survival';
       const via = h.next.length ? ` It comes through ${laneNames(h, h.next)}.` : '';
       const text = relief ? `The last stand begins in 10 seconds. Hold for ${Math.round(BLIGHT_MODES.survival.reliefSeconds / 60)} minutes and the relief column reaches you.${via}`
-        : fin ? `The Tide comes in 10 seconds. Hold this last wave and the line is yours.${via}` : `Wave ${next}${h.final ? ` of ${h.final}` : ''} in 10 seconds.${via}`;
+        : fin ? `The Tide comes in 10 seconds. Hold this last wave and the line is yours.${via}` : `Wave ${next}${h.final ? ` of ${h.final}` : ''} in 10 seconds.${via}${h.night ? ' Night is falling.' : ''}`;
       const gate = h.next.length ? h.lanes[h.next[0]] : null, tile = gate ? tileAt(gate.gx, gate.gz) : undefined;
       for (const c of livePlayers(game)) game.notify(c.id, text, { kind: 'warning', level: 'major', title: relief ? 'The last stand' : fin ? 'The Tide' : 'The Blight stirs', ...(tile >= 0 && { tile }) });
     }
@@ -641,6 +643,7 @@ function endWave(game, h, time, cleared) {
   if (h.final && h.wave >= h.final && h.mode === 'survival') { if (relieve(game, h)) return; }
   else if (h.final && h.wave >= h.final && cleared) { finish(game, h, true, `Held the line through The Tide (${h.final} waves)`); return; }
   h.phase = 'breather';
+  planNight(game, h);   // blightatmo: whether the next wave comes after dark (decided now: the breather shows it coming)
   // comeback: a squad that bled last wave gets a longer breather and a bigger drop
   const regroup = h.mode !== 'outbreak' && lost >= REGROUP_LOSSES * Math.max(1, live.length * .75);
   const breather = h.mode === 'outbreak' ? BLIGHT_MODES.outbreak[h.outbreak].cycle * .2 : breatherSeconds(h.wave) * diff.breather + (regroup ? 15 : 0);
@@ -656,7 +659,7 @@ function endWave(game, h, time, cleared) {
     const via = h.next.length ? ` It will come through ${laneNames(h, h.next)}.` : '';
     // the director's read of the next wave (its size with the defence as it stands now)
     const nx = directed(h) ? h.dir.nx = previewNext(game, h, time) : 0;
-    const size = nx ? ` Next wave: about ${nx.toLocaleString('en-US')} creatures in ${Math.round(breather)} s.` : ` Next wave in ${Math.round(breather)} s.`;
+    const size = (nx ? ` Next wave: about ${nx.toLocaleString('en-US')} creatures in ${Math.round(breather)} s.` : ` Next wave in ${Math.round(breather)} s.`) + (h.night ? ' It comes after dark.' : '');
     for (const c of live) {
       c.res.materials += mats; c.res.energy += energy;
       game.notify(c.id, `${cleared ? `Wave ${h.wave} cleared.` : `Wave ${h.wave} is thinning out.`}${regroup ? ' Regroup: a heavier drop and more time.' : ''} Supply drop: +${mats} materials, +${energy} energy.${size}${via}`,
@@ -681,6 +684,15 @@ function endWave(game, h, time, cleared) {
   const target = h.mode === 'outbreak' ? Math.min(BLIGHT_MODES.outbreak[h.outbreak].hivesMax, BLIGHT_MODES.outbreak[h.outbreak].hives + Math.floor(h.wave / HORDE.hiveEvery))
     : Math.min(HORDE.hiveMax, HORDE.hiveFirst + extra + Math.floor(h.wave / HORDE.hiveEvery));
   if (h.hives.length < target && time - h.hiveLostAt > 45) growHive(game, h, false);
+}
+
+/**
+ * blightatmo (2026-12-22): the next wave's night flag (hordeDirector.nightFor), from a hash of the seed and the wave: no
+ * randomness drawn, saved with the horde state (h.night), on the wire as 'nt'. Co-op modes only (the director's modes).
+ */
+function planNight(game, h) {
+  const next = h.wave + 1, frac = hash2(next * 197 + 5, 23, ((game.seed ?? 1) | 0) ^ 0x6e1a7c3b);
+  h.night = directed(h) && nightFor(next, h.diff, h.final > 0 && next >= h.final, h.night === 1, frac) ? 1 : 0;
 }
 
 /** Where a wave comes from: the hives, or (with every hive burned) the far ground they would grow on. */
@@ -1182,6 +1194,7 @@ function wireOf(game, h, econ, full) {
   // blightcore: the director's next wave (creatures, between waves), an endless run and the wave it was relieved on
   if (h.phase !== 'wave' && h.dir?.nx) out.nx = h.dir.nx;
   if (h.endless) out.en = 1;
+  if (h.night) out.nt = 1;   // blightatmo: the next wave (between waves) or this one comes after dark
   // blightally: the open breather rewards (every seat's; the client shows its own): hordeRewards.rewardsWire
   { const rw = rewardsWire(h); if (rw) out.rw = rw; }
   if (h.relieved) out.rv = h.relieved;

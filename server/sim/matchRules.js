@@ -34,6 +34,8 @@ export const RULE_CHOICES = Object.freeze({
   blightMode: { values: ['survival', 'holdout', 'purge', 'versus', 'endless'], name: 'Blight mode' },   // endless: Survival past the relief wave (blightcore)
   blightDifficulty: { values: ['veteran', 'recruit', 'nightmare', 'apocalypse'], name: 'Blight difficulty' },
   blightOutbreak: { values: ['off', 'low', 'high'], name: 'Blight outbreak' },
+  // Round 4 (2026-12-22): storms, floods and supply drops from minute 10 (mapEvents.js); never in the Blight modes
+  mapEvents: { values: ['on', 'off'], name: 'Map events' },
 });
 const MULTIPLIERS = ['unitSpeed', 'unitRange', 'unitHealth'];
 
@@ -131,7 +133,8 @@ export function describeRules(rules, incomes = []) {
   if (units.length) parts.push(`Units: ${units.join(', ')}`);
   const inc = incomes.map((v, i) => (v != null && v !== 1 ? `P${i + 1} ${multText(v)}` : null)).filter(Boolean);
   if (inc.length) parts.push(`Income: ${inc.join(', ')}`);
-  const blight = Object.entries(RULE_CHOICES).filter(([k, ch]) => r[k] != null && r[k] !== ch.values[0]).map(([k, ch]) => `${ch.name.replace('Blight ', '')} ${r[k]}`);
+  const blight = Object.entries(RULE_CHOICES).filter(([k, ch]) => k.startsWith('blight') && r[k] != null && r[k] !== ch.values[0]).map(([k, ch]) => `${ch.name.replace('Blight ', '')} ${r[k]}`);
   if (blight.length) parts.push(`Blight: ${blight.join(', ')}`);
+  if (r.mapEvents === 'off') parts.push('Map events off');
   return parts.join(' · ');
 }

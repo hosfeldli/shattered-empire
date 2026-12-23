@@ -55,6 +55,7 @@ Shader "SE/Terrain"
         TEXTURE2D(_SE_DamageTex); SAMPLER(sampler_SE_DamageTex);
         float _SE_DamageOn;
         TEXTURE2D(_SE_BaseGroundTex);
+        float _SE_DetailSoft;   // grain fix (2026-12-22, Atmosphere): >1 biases the close photo layers one notch blurrier
         float4 _SE_TerritoryParams;
         // Ring of influence edge (TerritoryField, 2026-11-18): _SE_InfluenceTex r = signed distance to the edge of the local
         // player's defense ring of influence (0.5 = the edge, inside > 0.5), same encoding as the territory alpha.
@@ -294,7 +295,7 @@ Shader "SE/Terrain"
                 half grain = .5h; half2 grainGrad = 0;
                 float sMi = SE_PeriodScale(1.15);
                 float2 uvMi = xz * sMi + float2(.21, .67);
-                float2 gdxMi = ddx(uvMi), gdyMi = ddy(uvMi);
+                float2 gdxMi = ddx(uvMi) * max(_SE_DetailSoft, 1.0), gdyMi = ddy(uvMi) * max(_SE_DetailSoft, 1.0);
                 UNITY_BRANCH if (microDetail > .001h)
                 {
                     half4 micro = SAMPLE_TEXTURE2D_GRAD(_GroundDetail, sampler_GrassTex, uvMi, gdxMi, gdyMi);
@@ -307,10 +308,14 @@ Shader "SE/Terrain"
                 // (perf, workstream A) the close-up photo layers (four hex-tiled reads, twelve samples) only
                 // run where they show; the gradients come from outside the branch so mips stay correct
                 float2 gdx = ddx(wp.xz), gdy = ddy(wp.xz);
+                // grain fix (2026-12-22): the close photo layers (grass and earth colour and normals) read a little further
+                // down their mips, so their near-pixel detail (lit harder by the stronger sun) no longer sparkles as grain
+                float detailSoft = max(_SE_DetailSoft, 1.0);
+                float2 tdx = gdx * detailSoft, tdy = gdy * detailSoft;
                 bool nearOn = nearDetail > .001h;
                 half3 grassFar = SAMPLE_TEXTURE2D(_GrassTex, sampler_GrassTex, wp.xz * .83 + .21).rgb;
                 half3 grass = grassFar;
-                UNITY_BRANCH if (nearOn) grass = SE_HexTiledGrad(TEXTURE2D_ARGS(_GrassTex, sampler_GrassTex), wp.xz * 7.0, .45, gdx * 7.0, gdy * 7.0).rgb;
+                UNITY_BRANCH if (nearOn) grass = SE_HexTiledGrad(TEXTURE2D_ARGS(_GrassTex, sampler_GrassTex), wp.xz * 7.0, .45, tdx * 7.0, tdy * 7.0).rgb;
                 half grassLuma = dot(grass, half3(.25h, .60h, .15h));
                 half farLuma = dot(grassFar, half3(.25h, .60h, .15h));
                 half3 palette = SRGBToLinear(i.color.rgb);
@@ -352,7 +357,7 @@ Shader "SE/Terrain"
                 // Far away the soil takes the photograph's mean colour (its smallest mip) instead of a
                 // near-black constant: churned ground and crater floors read as earth, not black blobs.
                 half3 earthDetail = SAMPLE_TEXTURE2D_LOD(_EarthTex, sampler_EarthTex, float2(.5, .5), 12).rgb;
-                UNITY_BRANCH if (nearOn) earthDetail = lerp(earthDetail, SE_HexTiledGrad(TEXTURE2D_ARGS(_EarthTex, sampler_EarthTex), wp.xz * 3.2, .5, gdx * 3.2, gdy * 3.2).rgb, nearDetail);
+                UNITY_BRANCH if (nearOn) earthDetail = lerp(earthDetail, SE_HexTiledGrad(TEXTURE2D_ARGS(_EarthTex, sampler_EarthTex), wp.xz * 3.2, .5, tdx * 3.2, tdy * 3.2).rgb, nearDetail);
                 half3 earth = lerp(half3(.075h, .061h, .038h), earthDetail, .72h);
                 // Worn ground: sparse, yellowed grass around small patches of brown soil or pale dust (more on dry
                 // rises and slopes, fewer in damp lowland), and broad trodden areas at the macro scale.
@@ -610,7 +615,18 @@ Shader "SE/Terrain"
                 }
                 half woodland = saturate((i.color.g - i.color.r) * 7.0h);
                 albedo = lerp(albedo, earth * half3(.82h, .93h, .73h), woodland * nearDetail * .26h * (1.0h - apron));
-                half damp = smoothstep(.60h, .85h, m2) * vegetated * .5h;
+                // blightatmo (2026-12-22): ground the Mire's slick has held goes grey and dead, ragged at its edge, and
+                // recovers once it is clear (Horde/MireCorruption.cs, SECommon SE_Corruption: one texture read, 0 outside the Blight)
+                half rot = (half)SE_Corruption(wp);
+                UNITY_BRANCH if (rot > .004h)
+                {
+                    half rn = (half)SE_Noise(wp.xz * 2.9 + 4.1) * .65h + (half)SE_Noise(wp.xz * 13.0 - 1.7) * .35h;
+                    half rotK = smoothstep(.12h, .62h, rot + (rn - .5h) * .38h) * (1.0h - apron);
+                    half lum = dot(albedo, half3(.30h, .59h, .11h));
+                    half3 dead = lerp(half3(lum, lum, lum) * half3(.78h, .77h, .74h), earth * half3(.40h, .39h, .37h), .3h + .3h * rn);
+                    albedo = lerp(albedo, dead, rotK * .92h);
+                }
+                half damp =smoothstep(.60h, .85h, m2) * vegetated * .5h;
                 // ground under falling rain is wet at once (regional rain, WeatherField); the server's wetness builds up slowly
                 half wet = saturate(max(max(max(_SE_Wetness, gf.b), SE_WeatherAt(wp.xz).g * .85h), wetBiome) + damp * .35h);
                 // shoreline: the wet band at the waterline (ChunkMeshJob.CoastShade): wet sand and mud, darker and glossy; rain
@@ -634,9 +650,9 @@ Shader "SE/Terrain"
                 n = normalize(n + half3(-groundGrad.x, 0, -groundGrad.y) * land * (1.0h - steep * .6h));
                 UNITY_BRANCH if (nearOn)
                 {
-                    half3 grassNormal = UnpackNormal(SE_HexTiledGrad(TEXTURE2D_ARGS(_GrassNormal, sampler_GrassNormal), wp.xz * 7.0, .45, gdx * 7.0, gdy * 7.0));
+                    half3 grassNormal = UnpackNormal(SE_HexTiledGrad(TEXTURE2D_ARGS(_GrassNormal, sampler_GrassNormal), wp.xz * 7.0, .45, tdx * 7.0, tdy * 7.0));
                     n = normalize(n + half3(grassNormal.x, 0, grassNormal.y) * nearDetail * (1 - steep) * (1.0h - apron) * .10h);
-                    half3 earthNormal = UnpackNormal(SE_HexTiledGrad(TEXTURE2D_ARGS(_EarthNormal, sampler_EarthNormal), wp.xz * 3.2, .5, gdx * 3.2, gdy * 3.2));
+                    half3 earthNormal = UnpackNormal(SE_HexTiledGrad(TEXTURE2D_ARGS(_EarthNormal, sampler_EarthNormal), wp.xz * 3.2, .5, tdx * 3.2, tdy * 3.2));
                     n = normalize(n + half3(earthNormal.x, 0, earthNormal.y) * nearDetail * max(max(scar, woodland), max(soilness, bare)) * .06h);
                 }
                 // Churned ground and crater walls catch the light instead of reading as smooth bowls.

@@ -101,7 +101,7 @@ namespace SE.Runtime.Effects
                 EmitBlast(new float3(p.x, floor, p.z) + o, new float3(0, .25f * size, 0), (i == 0 ? 13f : 8f + R() * 2f) * size, 1f * size, 6f + R() * 2.5f,
                     new float3(.2f, .17f, .14f), new float3(.42f, .38f, .34f), 1f, 2.2f, .5f, .04f, -.9f, true, .05f, floor - .3f * size);
             }
-            FlashLight(p, 14f * size, 10f * size, 1.4f * size, 2f, 2.4f, new Color(1f, .86f, .66f));
+            FlashLight(p, 14f * size, 10f * size, 1.4f * size, 2f, 2.4f, LinearColor(new Color(1f, .86f, .66f)));
             Detonated?.Invoke(new BlastInfo { Point = p, Radius = 3f * size, Strength = 25f * size, Kind = BlastKind.Strategic });
         }
 
@@ -188,38 +188,31 @@ namespace SE.Runtime.Effects
         }
 
         // ------------------------------------------------------------------ lights
-        // at most this many new blast lights a frame (a barrage would otherwise strobe all eight every frame)
+        // at most this many new blast lights a frame (a barrage would otherwise strobe the effect lights every frame)
         const int BlastLightsPerFrame = 3;
         int blastLightsThisFrame;
-        const int BlastLightsLive = 5;
+        // the effect flashes (EffectsRenderer.Lights, MaxFlashes) are shared with muzzle flashes, rocket launches and the
+        // Blight night waves (EffectsRenderer.BlightAtmo NightFlash): slow blast pulses may hold at most this many of them
+        const int BlastLightsLive = 16;
         float blastRate, blastRateAt;
-        readonly float[] flashDecay = new float[8];
 
-        /// <summary>A blast's light pulse: brighter, wider and slower to fade for a bigger blast; capped per frame.</summary>
+        static float3 LinearColor(Color c) { c = c.linear; return new float3(c.r, c.g, c.b); }
+
+        /// <summary>A blast's light pulse: brighter, wider and slower to fade for a bigger blast; capped per frame and in all.</summary>
         void BlastLight(float3 p, float k, float fire)
         {
             if (blastLightsThisFrame >= BlastLightsPerFrame) return;
-            // the eight pooled lights are shared with muzzle flashes and the Blight night waves (EffectsRenderer.BlightAtmo
-            // NightFlash): slow blast pulses may hold at most BlastLightsLive of them, so a barrage never starves the rest
             int live = 0;
-            for (int i = 0; i < flashLights.Length; i++)
-                if (flashLights[i] != null && flashLights[i].enabled && flashLife[i] > 0f && flashDecay[i] < 22f) live++;
+            for (int i = 0; i < flashCount; i++) if (flashDecay[i] < 22f) live++;
             if (live >= BlastLightsLive) return;
             blastLightsThisFrame++;
             float kk = math.min(k, 2.5f);
             FlashLight(p, (2.4f + kk * 3.2f) * (.6f + .4f * fire), .9f + kk * 1.7f, .1f + .12f * kk, .14f + .1f * kk, 14f - kk * 3f,
-                new Color(1f, .7f + .08f * (1 - fire), .38f));
+                LinearColor(new Color(1f, .7f + .08f * (1 - fire), .38f)));
         }
 
-        /// <summary>Per frame: the light budget renews and slow-decay blast lights are held up against the shared fast decay.</summary>
-        void UpdateBlastLights()
-        {
-            blastLightsThisFrame = 0;
-            float dt = Time.deltaTime;
-            for (int i = 0; i < flashLights.Length; i++)
-                if (flashLights[i] != null && flashLights[i].enabled && flashDecay[i] > 0f)
-                    flashLights[i].intensity *= math.exp(dt * (22f - flashDecay[i]));   // Update decays every light at 22/s
-        }
+        /// <summary>Per frame: the blast light budget renews.</summary>
+        void UpdateBlastLights() => blastLightsThisFrame = 0;
 
         // ------------------------------------------------------------------ the blast
         /// <summary>Soil colours by biome: (thrown earth, dust).</summary>

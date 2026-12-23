@@ -126,12 +126,18 @@ Shader "SE/MireSlick"
                 half3 shell = (half3)_Base.rgb * (half)(.7 + .6 * rnd);
                 half3 albedo = lerp((half3)_Crevice.rgb, shell, (half)body);
                 albedo = lerp((half3)(_Base.rgb * .55 + _Crevice.rgb * .45), albedo, (half)c.w);   // far: the average
+                // blightfx (2026-12-22): scorched slick (napalm, flamers, burnt ground) is charred black with embers in its
+                // cracks while fresh; hit flashes show which weapons land where (MireHeap.hlsl MireWoundShade)
+                float3 wem = 0; float steam = 0, charred = 0;
+                [branch] if (_MireWoundN.y > .5) charred = MireWoundShade(m, t, wem, steam);
+                albedo = lerp(albedo, half3(.009h, .008h, .007h), (half)(charred * .9));
+                eye *= 1 - charred;
                 half ao = (half)lerp(.45, 1.0, body);
                 half3 color = SE_Shade(albedo, i.positionWS, n, 0) * ao;
                 half3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));
                 Light sun = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
                 // a dull chitin sheen on the shells' tops only (no wet gloss)
-                color += SE_Specular(n, viewDir, sun, (half)_Gloss, sun.shadowAttenuation) * (half)(.35 * body * c.w);
+                color += SE_Specular(n, viewDir, sun, (half)_Gloss, sun.shadowAttenuation) * (half)(.35 * body * c.w * (1 - charred));
                 // ember: the eyes, and a faint smoulder deep in the crevices where the heap is compressed
                 float compress = saturate(i.data.w / max(1, _MireParams.w * 2.5)) + saturate(i.pile / 8.0);
                 float open = smoothstep(.55, .75, MireFbm(m * .7 + float2(-t * .012, t * .01)));
@@ -139,6 +145,7 @@ Shader "SE/MireSlick"
                 float pulse = .75 + .25 * sin(t * 2.1 + rnd * 17);
                 float ember = (eye * 1.6 + smoulder) * pulse;
                 color += (half3)_Ember.rgb * (half)(ember * _EmberStrength);
+                color += (half3)wem;
                 color = clamp(color, 0, 12.0h);
                 return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), 1);
             }

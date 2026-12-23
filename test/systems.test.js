@@ -134,7 +134,8 @@ test('a city cut off from the network lives on local reserves and recovers when 
   c2.pop = 20;
   // nothing local grows food (its governor may have added a port or farms while it was connected)
   for (const b of g.buildings.values()) if (b.cityId === c2.id && (BUILDINGS[b.type].produce?.food || BUILDINGS[b.type].base?.food)) g.removeBuilding(b);
-  run(g, 200);
+  // a short stretch: as the colony's border grows it can meet the capital's and rejoin the network overland (cart tracks)
+  run(g, 40);
   assert.ok(c2.stock.food < food0 || c2.foodShort, 'isolated city consumes its own reserves');
   const credits0 = civ.res.credits; void credits0;
 });

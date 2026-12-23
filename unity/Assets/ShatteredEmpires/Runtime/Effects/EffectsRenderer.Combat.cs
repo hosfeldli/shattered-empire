@@ -32,42 +32,7 @@ namespace SE.Runtime.Effects
         int flightCount;
         InstanceBatch missileBodies;
         public float3 Wind;
-        // battle feel (2026-12-12): 8 pooled lights (was 4) so a firefight's blasts and big guns light the ground around them
-        readonly Light[] flashLights = new Light[8];
-        readonly float[] flashLife = new float[8];
-        GameObject lightRoot;
-
-        void FlashLight(float3 point, float scale) => FlashLight(point, 1.6f + scale * 2.2f, .8f + scale * 1.4f, .15f);
-
-        /// <summary>A pooled flash light with its own strength and reach (flame2 2026-12-20: local flashes, e.g. a rocket
-        /// launch or a flamer splash, that must not flood the ground around them), raised by <paramref name="lift"/> and
-        /// lasting <paramref name="life"/> seconds (airhimars: the HIMARS mouth and backblast flashes are shorter).</summary>
-        void FlashLight(float3 point, float intensity, float range, float lift, float life = .16f)
-            => FlashLight(point, intensity, range, lift, life, 22f, new Color(1, .63f, .28f));
-
-        /// <summary>Explosions lane (2026-12-22): a pooled flash light with its own decay rate (per second; the shared 22 is
-        /// the old pop, a big blast's pulse fades slower: EffectsRenderer.Explosions UpdateBlastLights) and colour.</summary>
-        void FlashLight(float3 point, float intensity, float range, float lift, float life, float decay, Color color)
-        {
-            if (Intensity < .7f) return;
-            if (lightRoot == null)
-            {
-                lightRoot = new GameObject("Pooled combat lights");
-                for (int i = 0; i < flashLights.Length; i++)
-                {
-                    var child = new GameObject("Impact light " + i); child.transform.SetParent(lightRoot.transform);
-                    var light = child.AddComponent<Light>(); light.type = LightType.Point; light.shadows = LightShadows.None;
-                    light.color = new Color(1, .63f, .28f); light.enabled = false; flashLights[i] = light;
-                }
-            }
-            int slot = 0;
-            for (int i = 1; i < flashLights.Length; i++) if (flashLife[i] < flashLife[slot]) slot = i;
-            flashLights[slot].transform.position = MapSpace.W(point + new float3(0, lift, 0));
-            flashLights[slot].intensity = intensity;
-            flashLights[slot].range = range;   // battle feel: a little wider than before (.65 + 1.3); 1 + 2 washed a whole town orange
-            flashLights[slot].color = color; flashDecay[slot] = decay;
-            flashLights[slot].enabled = true; flashLife[slot] = life;
-        }
+        // effect lights: EffectsRenderer.Lights.cs (lighting pass 2026-12-22; was a pool of 8 URP point lights here)
 
         public void EngineTrail(float3 point, float3 velocity, bool damaged, bool dusty)
         {

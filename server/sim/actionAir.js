@@ -18,6 +18,7 @@ import { moveGroup } from './actionOrders.js';
 import { cityAA } from './actionBases.js';
 import { emit } from './combat.js';
 import { loiterRadius, racetrackSize } from './actionFlight.js';
+import { stormGrounds, stormNoteDue } from './mapEvents.js';   // map events (2026-12-22): a storm event grounds aircraft under it
 
 export const AIR = {
   reserve: 6,          // seconds of fuel kept in hand on the way home
@@ -59,6 +60,7 @@ export function overRidge(game, d, p) {
 export function airAccess(game, d, p) {
   if (overRidge(game, d, p)) return { ok: false, error: `${d.name} cannot hold station over high mountains.` };
   const t = tileAt(wrapX(p.x), p.z);
+  if (stormGrounds(game, t)) return { ok: true, note: 'A storm grounds aircraft over that area: they will turn back until it passes.' };
   if (stormy(game, t)) return { ok: true, note: 'A storm covers that area: aircraft there fly slower and burn more fuel.' };
   return { ok: true };
 }
@@ -314,7 +316,7 @@ export function airStep(game, u) {
     }
     if (u.fuel >= full) {
       u.bingo = false;
-      if (stormy(game, base.tile)) return true;   // storm-bound: no take-off until the storm passes (§31)
+      if (stormy(game, base.tile) || stormGrounds(game, base.tile)) return true;   // storm-bound: no take-off until the storm passes (§31; map events)
       // AI aircraft go back up once serviced: the planner only commands airborne aircraft.
       if (!u.airResume && !game.civs[u.owner]?.human && u.hp >= u.maxHp * .9) u.airResume = { kind: 'orbit', point: { x: base.x, z: base.z } };
       if (u.airResume) relaunch(game, u, base);
@@ -324,7 +326,14 @@ export function airStep(game, u) {
   if (u.airResume) u.airResume = null;   // ordered off the pad before it finished refuelling
   // §31 weather and relief: one storm-cell lookup and one elevation read at the aircraft's own hex
   const storm = stormy(game, u.tile);
-  if (u.onPad && storm) {
+  // map events (2026-12-22): a storm event grounds aircraft under it: none takes off, and those flying in it turn for
+  // home (landing is allowed under it: the aircraft is grounded, which is the point) and stay down until it passes
+  const grounds = (u.onPad || (game.tickN + u.id) % 5 === 3) && stormGrounds(game, u.tile);
+  if (grounds && !u.onPad && u.airOrder?.kind !== 'return') {
+    if (game.civs[u.owner]?.human && stormNoteDue(game, u.owner)) game.notify(u.owner, `${d.name} turns back: the storm grounds aircraft here.`, { kind: 'warning', tile: u.tile, level: 'minor' });
+    returnToBase(game, u, null);
+  }
+  if (u.onPad && (storm || grounds)) {
     // ordered off the pad under a storm: hold on the ground, order kept, until it passes
     const x = wrapX(u.x - u.vx * DT), z = u.z - u.vz * DT, t = tileAt(x, z);
     if (t >= 0) { u.x = x; u.z = z; u.tile = t; }

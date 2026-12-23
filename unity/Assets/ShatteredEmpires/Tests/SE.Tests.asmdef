@@ -5,6 +5,7 @@
         "SE.Core",
         "SE.Net",
         "SE.Runtime",
+        "Unity.Mathematics",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

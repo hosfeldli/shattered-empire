@@ -163,7 +163,7 @@ Generated from the live definitions (costs are materials/energy; "Mechanics" lis
 | 1 | **Flamethrowers** (flame) | One flame trooper joins the squad (reach 1.9, the ground burns 6 s). | Two flame troopers; reach 2.1, burning 7 s. | Three flame troopers; reach 2.4, burning 9 s. | 45 · 80 · 125 | flame{men,reach,burn} |
 | 2 | **Grenades** (grenades) | One grenade every 9 s at infantry within 1.7 (blast 0.45). | Two grenades a throw, also into bunkers, garrisons and trenches; every 8 s. | Three grenades a throw, blast 0.6, every 6 s. | 35 · 55 · 85 | grenade{damage,cooldown,radius,reach,n,cover} |
 | 3 | **Entrenching Tools** (dig) | Shell scrapes after 10 s halted: blast damage x0.75. | Sandbagged scrapes after 7 s: blast x0.7 and small arms x0.85. | Foxholes after 4 s: blast x0.6, small arms x0.8, suppression x0.6. | 35 · 55 · 85 | dig{delay,blast,small,supp} |
-| 4 | **Marksman** (optics) | The squad reaches 0.35 further. | Aimed shot: every 10 s he drops one man up to 1.2 beyond rifle range. | Scope and spotter: +0.6 reach, +0.8 sight, an aimed shot every 7 s. | 35 · 55 · 85 | range vision snipe{damage,cooldown,reach} |
+| 4 | **MANPADS** (rockets) | A missile at helicopters and drones within 3.6 (3 damage) every 16 s; x0.35 against jets. | 4 damage, every 14 s. | Two gunners: 5 damage, reach 3.8, every 12 s. | 50 · 85 · 125 | sam{damage,cooldown,range,jets} (fb/ruinperks 2026-12-22: replaced Marksman) |
 
 ### Anti-Armor Squad (`anti_armor`, Tier 1, 110/30)
 

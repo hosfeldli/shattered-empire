@@ -641,9 +641,9 @@ namespace SE.Runtime.UI
         static readonly (string id, string label)[] RuinOpts = { ("mixed", "Mixed"), ("city", "City"), ("residential", "Housing"), ("farm", "Farm") };
         static readonly (string id, string label)[] PowerOpts = { ("0", "None"), ("0.5", "Few"), ("1", "Normal"), ("2", "Many"), ("3", "Plenty") };
         // maps round 1
-        // R13 (2026-12-18): Random (the default) picks temperate, autumn, boreal tundra or rocky desert from the seed
+        // R13 (2026-12-18): Random (the default) picks temperate, autumn or boreal tundra from the seed (fb/cleanup 2026-12-22: the rocky desert is gone)
         static readonly (string id, string label)[] BiomeOptsA = { ("auto", "Random"), ("temperate", "Temperate"), ("autumn", "Autumn"), ("boreal", "Boreal") };
-        static readonly (string id, string label)[] BiomeOptsB = { ("arid", "Desert"), ("wetland", "Wetland"), ("highland", "Highland") };
+        static readonly (string id, string label)[] BiomeOptsB = { ("wetland", "Wetland"), ("highland", "Highland") };
         static readonly (string id, string label)[] AmountOpts = { ("0", "Dry"), ("0.5", "Little"), ("1", "Normal"), ("1.5", "Much"), ("2", "Abundant") };
         static readonly (string id, string label)[] ReliefOpts = { ("0", "Flat"), ("0.5", "Gentle"), ("1", "Normal"), ("1.5", "Rolling"), ("2", "Rugged") };
         Segmented biomeA, biomeB;
@@ -699,7 +699,7 @@ namespace SE.Runtime.UI
             biomeA = UiKit.Segmented(Opts(BiomeOptsA), sketch.GenStr("biome"), v => { sketch.SetGen("biome", v); biomeB.Value = ""; }, g, 80);
             biomeB = UiKit.Segmented(Opts(BiomeOptsB), sketch.GenStr("biome"), v => { sketch.SetGen("biome", v); biomeA.Value = ""; }, g, 80);
             biomeA.tooltip = biomeB.tooltip =
-                "The climate (Random: picked from the seed): Desert dries the land into gravel plains, sand seas and rock; Boreal is cold, with spruce, snow and tundra on the heights; Wetland brings marsh and lakes; Highland rolls up into hills; Autumn colours the woods";
+                "The climate (Random: picked from the seed): Boreal is cold, with spruce, snow and tundra on the heights; Wetland brings marsh and lakes; Highland rolls up into hills; Autumn colours the woods";
             Label("Water (rivers and lakes)", g);
             UiKit.Segmented(Opts(AmountOpts), Nearest(AmountOpts, sketch.GenNum("water")), v => sketch.SetGen("water", ParseNum(v)), g, 64).tooltip =
                 "How many and how large the rivers and lakes are (Dry: none at all)";

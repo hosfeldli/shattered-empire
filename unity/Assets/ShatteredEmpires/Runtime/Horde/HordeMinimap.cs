@@ -43,6 +43,25 @@ namespace SE.Runtime.Horde
             }
         }
 
+        /// <summary>
+        /// blightatmo: an arc on the minimap's rim facing map (x, z), as seen from the disc's centre: a soft wide band under a
+        /// bright one, both pulsing (beat 0..1), wider and stronger as the wave nears (hurry 0..1).
+        /// </summary>
+        static bool RimEdge(Painter2D p, Minimap m, float x, float z, Color col, float beat, float hurry)
+        {
+            if (!m.MapToPanelFree(x, z, out var at)) return false;
+            var c = Minimap.DiscCentre;
+            var d = at - c;
+            if (d.sqrMagnitude < 1f) return false;
+            float a = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg, half = 16f + 10f * hurry, r = Minimap.DiscRadius - 3f;
+            p.lineCap = LineCap.Round;
+            p.strokeColor = new Color(col.r, col.g, col.b, (.12f + .18f * beat) * (.6f + .4f * hurry)); p.lineWidth = 9f;
+            p.BeginPath(); p.Arc(c, r, a - half - 6f, a + half + 6f); p.Stroke();
+            p.strokeColor = new Color(col.r, col.g, col.b, .45f + .5f * beat); p.lineWidth = 2.5f + 2f * beat * hurry;
+            p.BeginPath(); p.Arc(c, r, a - half, a + half); p.Stroke();
+            return true;
+        }
+
         bool Paint(Painter2D p, float now)
         {
             var s = state;
@@ -76,6 +95,32 @@ namespace SE.Runtime.Horde
                     anim = true;
                 }
                 else G.Arrow(p, gate, dir, 5f, col);
+            }
+
+            // blightatmo (2026-12-22): a pulsing edge on the rim toward where the next wave will arrive (the next lanes' gates,
+            // else the living hives), amber through the breather and quickening over its last 20 s, red for the first 10 s
+            // of the wave as it pours in
+            bool arriving = s.Phase == HordeState.Wave && s.Countdown <= 10;
+            if ((between || arriving) && !s.IsOutbreak)
+            {
+                float hurry = between ? 1f - Mathf.Clamp01(s.Countdown / 20f) : 1f;
+                float beat = .5f + .5f * Mathf.Sin(now * (3f + 5f * hurry));
+                var rim = arriving ? G.Danger : G.Amber;
+                int drawn = 0;
+                bool lanes = s.Lanes.Count > 0;
+                if (lanes)
+                    foreach (var l in s.Lanes)
+                    {
+                        if (drawn >= 4) break;
+                        if (l.State == (arriving ? HordeState.LaneActive : HordeState.LaneNext) && RimEdge(p, m, l.X, l.Z, rim, beat, hurry)) drawn++;
+                    }
+                else
+                    foreach (var h in s.Hives)
+                    {
+                        if (drawn >= 4) break;
+                        if (h.Flag == 0 && h.Hp > 0 && RimEdge(p, m, h.X, h.Z, rim, beat, hurry)) drawn++;
+                    }
+                anim |= drawn > 0;
             }
 
             // the creature masses during a wave

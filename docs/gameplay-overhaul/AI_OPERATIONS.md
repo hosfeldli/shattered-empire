@@ -130,6 +130,12 @@ These started 4 minutes earlier in the first version. With the programme banking
   1. Tier III on the main base (`advanceBase`).
   2. An Advanced Systems Lab at the base chosen as host: one within missile range of a known enemy headquarters, research cities first.
   3. The Strategic Missile Facility (`construct`). If no ring site is free, one duplicate facility is demolished (barracks first), as a player would. `buildArmy` leaves the host's free sites alone meanwhile.
+     aimatch (2026-12-22): the host is sticky (the base already chosen, else the one with a lab) and holds the free sites it
+     still needs (`p.nuke.hold`: one for the silo, one more without a lab) for 90 s after every programme step, also while
+     the programme only prepares and banks nothing (`programmeHold`, read by `buildArmy`). At most one demolition every
+     45 s. Before, a prepared programme pulled down a Barracks, `buildArmy` put a new one on the empty site the same second,
+     and the programme pulled that down again 10-30 s later (10.4 demolitions and 7 refills a match in
+     `tools/ai-demolish-probe.mjs`, 8 matches of 45 min; after: 3.6 and 0.4, with more silos built: 6 -> 9).
   4. `missileBuild`, then `missileLaunch`.
 - **Targets:**
   - Known enemy headquarters: worth 700 + 250 × tier, +1200 when it is the stalled operation's objective, +500 per failed assault.

@@ -227,6 +227,8 @@ Shader "SE/InstancedLit"
                 {
                     SEInstance fi = _Instances[SE_InstanceIndex(instanceID)];
                     o.fireI = (half4)SE_FireOwn(float3(fi.row0.w + _SE_ImageOffset.x, fi.row1.w, fi.row2.w));
+                    // blightatmo: r (the fire's ash, unused by trees) carries the Mire's corruption at the root (SECommon SE_CorruptionOwn)
+                    o.fireI.r = (half)SE_CorruptionOwn(float3(fi.row0.w + _SE_ImageOffset.x, fi.row1.w, fi.row2.w));
                 }
                 // vertex colour tints parts of a mesh (windows, tracks, roofs); white keeps the instance colour
                 // Bark keeps its own warm albedo rather than inheriting a green canopy tint.
@@ -308,7 +310,7 @@ Shader "SE/InstancedLit"
                 if (i.surface == 12u)
                 {
                     half4 leaf = SAMPLE_TEXTURE2D(_LeavesTex, sampler_LeavesTex, i.uv);
-                    clip(leaf.a - .35h - fireV.a * .3h);   // a charring crown thins out
+                    clip(leaf.a - .35h - fireV.a * .3h - fireV.r * .12h);   // a charring crown thins out (and a dying one, blightatmo)
                     coverage = leaf.a;
                     albedo *= .72h + saturate(leaf.rgb) * 1.15h;
                 }
@@ -375,6 +377,12 @@ Shader "SE/InstancedLit"
                     half spot = smoothstep(.82h, .95h, field);
                     ember = fireV.g * saturate(ch * 3.0h) * spot * (.25h + .45h * flick);
                 }
+                // blightatmo (2026-12-22): a tree standing where the Mire's slick has held dies back to grey (MireCorruption)
+                UNITY_BRANCH if (vegetation && fireV.r > .01h)
+                {
+                    half lum = dot(albedo, half3(.30h, .59h, .11h));
+                    albedo = lerp(albedo, half3(lum, lum, lum) * half3(.72h, .70h, .66h), saturate(fireV.r * 1.3h) * .9h);
+                }
                 // surface weather (world: weather pass 2026-12-12, SEWeatherSurface.hlsl): rain-dark, glossier materials
                 // and snow on roofs, hulls and canopies; no puddles on models. Only where the regional weather is live.
                 if (_SE_WxParams.z > .5)
@@ -389,6 +397,9 @@ Shader "SE/InstancedLit"
                 if (_Wind > .5)
                     color += SRGBToLinear(saturate(albedo)) * sun.color * .08h * saturate(dot(-n, sun.direction)) * sun.shadowAttenuation;
                 color += half3(1.0h, .30h, .05h) * ember * .5h;   // embers in a burning crown (vegetation clamps at 1 below)
+                // lighting pass (2026-12-22): leaves pass a fire's light through and round the crown, so canopies near a
+                // fire or a blast take an orange tint on top of the light SE_Shade already gave them
+                if (vegetation && _SE_FxLightCount > 0) color += SRGBToLinear(saturate(albedo)) * SE_FxLights(i.positionWS, half3(0, 1, 0)) * 1.4h + SE_FxLights(i.positionWS, n) * .025h;
                 if (i.surface == 9u)
                 {
                     half fresnel = pow(1.0h - saturate(dot(n, viewDir)), 4.0h);
@@ -397,7 +408,10 @@ Shader "SE/InstancedLit"
                 // visual fidelity pass (0.8.0): energy-normalised sun highlight with Fresnel plus sky reflection at
                 // grazing angles (SECommon.hlsl), and a cool rim on troop and vehicle materials for readability
                 if (!vegetation) color += SE_Specular(n, viewDir, sun, smoothness, sun.shadowAttenuation);
-                if (i.surface == 6u || i.surface == 8u) color += SE_UnitRim(n, viewDir, i.positionWS);
+                // lighting pass (2026-12-22): units a touch brighter than the land, with a soft sky fill on the side away from
+                // the (now stronger) sun so a squad seen against the light still reads
+                if (i.surface == 6u || i.surface == 8u)
+                    color = color * max((half)_SE_UnitLift, 1.0h) + SRGBToLinear(saturate(albedo)) * SE_Ambient(n) * .3h + SE_UnitRim(n, viewDir, i.positionWS);
                 // Tiny cutout geometry must never introduce invalid HDR values into the
                 // bloom pyramid. Vegetation is diffuse and cannot become an emissive flare.
                 if (any(isnan(color)) || any(isinf(color))) color = SRGBToLinear(saturate(albedo)) * .35h;
