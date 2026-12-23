@@ -16,6 +16,7 @@
 import { ACTION_UNITS, CAPTURE, OUTPOST_TYPES } from './actionDefinitions.js';
 import { connectSiteRoads, planClaimRoad } from './actionBases.js';
 import { emit } from './combat.js';
+import { perkText } from './ruinPerks.js';
 
 const decayRate = (site) => site.captureTime / CAPTURE.decay;
 
@@ -67,7 +68,9 @@ export function captureStep(game, dt) {
     site.progress = 0;
     site.by = -1;
     ownershipChanged = true;
-    game.notify(site.owner, site.slots ? `${site.name} secured. Establish a headquarters.` : `${site.name} secured. ${OUTPOST_TYPES[site.kind].benefit}.`,
+    // fb/ruinperks: a city ruin's notice names the perk its headquarters will bring (ruinPerks.js)
+    const perk = site.slots ? perkText(site.kind) : '';
+    game.notify(site.owner, site.slots ? `${site.name} secured. Establish a headquarters${perk ? ` for its perk: ${perk}` : ''}.` : `${site.name} secured. ${OUTPOST_TYPES[site.kind].benefit}.`,
       { kind: 'capture', site: site.id, tile: site.tile, level: 'major' });
     if (prev >= 0) game.notify(prev, `${site.name} was captured.`, { kind: 'loss', tile: site.tile });
     // An outpost (claimed by capture, no price) links itself by a free automatic road. A city gets its road when its
