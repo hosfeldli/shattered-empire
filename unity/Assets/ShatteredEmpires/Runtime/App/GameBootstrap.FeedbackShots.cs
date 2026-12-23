@@ -72,7 +72,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbturret" && battleKey != "fbturretoff") return false;
+            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -116,7 +116,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" ? "fbref" : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" ? "fbveh" : group == "ruins" ? "fbruins" : "fbshots";
+            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" ? "fbref" : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" ? "fbveh" : group == "ruins" ? "fbruins" : group == "counters" || group == "report" ? "fbreport" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -509,6 +509,47 @@ namespace SE.Runtime.App
                 }
                 if (k == 0) Debug.Log("FB-SHOTS ridge: no aircraft came near the ridge");
                 rts.PitchOverride = -1f;
+            }
+            // fb/matchreport (2026-12-22): the 'fbreport' staging (server devReportScenario.js; tools/fb-shots.mjs --scenario=report,
+            // or reportblight for the Blight report). 'counters': the staged counter battle side-on while the EFFECTIVE / RESISTED
+            // markers come up (counters_NN; window shots, the markers are interface), then the adaptation notice (adapt_notice).
+            // 'report': the staging ends the match at its endAt; the post-match card with the report (report, report_scrolled).
+            // With -perf-off counters,matchreport: no markers, no notice and the old army-only chart (the before shots).
+            if (Want("counters"))
+            {
+                var cf = P(fbStage?["field"]);
+                var cd = fbStage?["dir"] is JObject cdo ? new Vector2((float)cdo["x"], (float)cdo["z"]) : new Vector2(1f, 0f);
+                float side = YawAlong(-cd.y, cd.x);
+                // the frame follows the fight: the middle of the staged units still standing (the field point if none are)
+                var staged = new System.Collections.Generic.List<int>();
+                foreach (var key in new[] { "mine", "theirs" }) if (fbStage?[key] is JArray ids) foreach (var id in ids) staged.Add((int)id);
+                Vector3 Fight()
+                {
+                    Vector3 sum = Vector3.zero; int n = 0;
+                    foreach (int id in staged) { var p = UnitAt(id); if (p.HasValue) { sum += p.Value; n++; } }
+                    if (n > 0) Debug.Log("FB-SHOTS counters: " + n + " staged units around " + (sum / n) + ", field " + cf);
+                    return n > 0 ? sum / n : cf;
+                }
+                cf = Fight();
+                Cam(cf, 6.5f, side, 40f);
+                yield return Settle(2.5f);
+                for (int k = 0; k < 8; k++)
+                {
+                    Cam(Fight(), k % 2 == 0 ? 6.5f : 4.8f, side + (k % 3 - 1) * 14f, 40f);
+                    yield return Wait(.9f);
+                    yield return WindowShot("counters_" + k.ToString("00"));
+                }
+                yield return WindowShot("adapt_notice");
+                rts.PitchOverride = -1f;
+            }
+            if (Want("report"))
+            {
+                float until = Time.realtimeSinceStartup + 150f;
+                while (!session.MatchOver && Time.realtimeSinceStartup < until) yield return Wait(.5f);
+                Debug.Log("FB-SHOTS report: match over " + session.MatchOver);
+                yield return Wait(5.5f);   // the card opens 3.5 s after the game-over message, then fades in
+                yield return WindowShot("report");
+                if (hud != null && hud.DevScrollPostMatch()) { yield return Wait(.6f); yield return WindowShot("report_scrolled"); }
             }
 
             // 0. the Mire and the Worm (mirevol lane, 2026-12-20): the HordeBench heap and worm scenes (a synthetic field at

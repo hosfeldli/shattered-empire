@@ -768,6 +768,7 @@ namespace SE.Runtime.UI
                 var meta = i < session.NoteMeta.Count ? session.NoteMeta[i] : default;
                 if (text.StartsWith("(earlier)")) continue;
                 LogEvent(text, level, meta.Tile);   // every note goes to the event log (Hud.Navigation.cs)
+                if (meta.Kind == "adapt" && session.ActionRts) AdaptNotice(text);   // the AI answers your army (Hud.Counters.cs)
                 bool outcome = meta.Kind == "result" || !string.IsNullOrEmpty(meta.Title);
                 if (outcome && !session.ActionRts) ResultCard(meta.Title ?? "Outcome", text, meta.Tile);
                 // §30: a unit that gave up on its destination (server quiet note after 60 s, e.g. infantry facing dense

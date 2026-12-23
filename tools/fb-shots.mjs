@@ -67,6 +67,12 @@ for (const biome of biomes) {
   // --scenario=ridge (fb/cleanup, 2026-12-22): a Warthog, a helicopter and a bomber patrolling across the high ground by your base
   // ('fbridge'); group 'ridge' (about 1 minute). Before shots of the slow terrain following: --perf-off=airterrain
   if (arg('scenario', '') === 'ridge') args.push('-battle', 'fbridge');
+  // --scenario=report (fb/matchreport, 2026-12-22): a staged counter battle (EFFECTIVE / RESISTED markers), an adaptation notice,
+  // then a forced match end with a 38-minute report ('fbreport'); groups 'counters' and 'report' (about 1.5 minutes).
+  // --scenario=reportblight: the same in a Blight sandbox (the report's Mire band, waves and moves). Before shots:
+  // --perf-off=counters,matchreport
+  if (arg('scenario', '') === 'report') args.push('-battle', 'fbreport');
+  if (arg('scenario', '') === 'reportblight') args.push('-battle', 'fbreport', '-objective', 'horde');
   if (biome) args.push('-battle', 'fbref', '-biome', biome);
   // --perf-off=a,b: feature switches (PerfFlags.ParseOff), e.g. mirepile for the Mire's piling off (a before shot)
   if (arg('perf-off', '')) args.push('-perf-off', arg('perf-off', ''));
