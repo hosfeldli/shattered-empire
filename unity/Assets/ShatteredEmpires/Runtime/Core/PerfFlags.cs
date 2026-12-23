@@ -87,6 +87,9 @@ namespace SE.Runtime
         /// <summary>blightfx (2026-12-22): -perf-off mirealign: the Mire drawn as before the alignment fix (the slick blended over
         /// the whole send interval, emptied hexes slumping for 1.3 s, rounds ending on the ground at the knot) for a before shot.</summary>
         public static bool OffMireAlign;
+        /// <summary>mapevents turret pass (2026-12-23): -perf-off turretui: the perimeter wheel without the sandbag position's turret wedge,
+        /// the path and upgrade side cards and the perimeter hover roles (the before shots).</summary>
+        public static bool OffTurretUi;
 
         public static void ParseOff(string list)
         {
@@ -117,13 +120,14 @@ namespace SE.Runtime
                 if (k == "airterrain") OffAirTerrain = true;
                 if (k == "blightfx") OffBlightFx = true;
                 if (k == "mirealign") OffMireAlign = true;
+                if (k == "turretui") OffTurretUi = true;
             }
         }
 
         public static string DescribeOff() =>
             (OffClouds ? "clouds," : "") + (OffShrubs ? "shrubs," : "") + (OffRocks ? "rocks," : "") + (OffDensity ? "density," : "") +
             (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "") + (OffMirePile ? "mirepile," : "") + (OffContact ? "contact," : "") + (OffFxLights ? "fxlights," : "") + (OffFireGlow ? "fireglow," : "") + (OffSsao ? "ssao," : "") + (OffAoFix ? "aofix," : "") + (OffDetailSoft ? "detailsoft," : "") +
-            (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "") + (OffAirTerrain ? "airterrain," : "") + (OffBlightFx ? "blightfx," : "") + (OffMireAlign ? "mirealign," : "");
+            (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "") + (OffAirTerrain ? "airterrain," : "") + (OffBlightFx ? "blightfx," : "") + (OffMireAlign ? "mirealign," : "") + (OffTurretUi ? "turretui," : "");
 
         public static void Parse(string list)
         {

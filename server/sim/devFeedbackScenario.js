@@ -9,7 +9,7 @@ import { isWater, N, T } from './constants.js';
 import { NB } from './hex.js';
 import { ACTION_UNITS } from './actionDefinitions.js';
 import { centerOf, distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
-import { addFacility, openSlots } from './actionBases.js';
+import { addFacility, fortifyBase, openSlots, sandbagTurret, setLevel } from './actionBases.js';
 import { fuelOf, igniteTile } from './wildfire.js';
 import { KIT } from './baseMenuDefs.js';
 import { lineMods, setMods } from './actionUnitUpgrades.js';
@@ -776,6 +776,44 @@ export function stageMapEvents(game, key) {
     reply: { t: 'ack', scenario: {
       name: key, arena: ford, A: column.map((u) => u.id), B: [],
       fb: { home: { id: home.id, x: home.x, z: home.z }, field: f, ford: f, drop, from, to, dir, live, column: column.map((u) => u.id), air: air.map((u) => u.id) },
+    } },
+  };
+}
+
+// ------------------------------------------------------------------ 'fbturret' / 'fbturretoff' (mapevents lane, 2026-12-23)
+// The turret choice pass (user: "Improve the turret choice and upgrade experience. There are sandbag placements that never
+// become turrets but are clickable, which is confusing"). Your headquarters at Tier II with its perimeter built. In
+// 'fbturret' sandbag positions 1 and 3 have been rebuilt as turrets (perimeterTurret): position 1 on the anti-vehicle
+// path at level II, position 3 still choosing its path; turret 5 is anti-infantry III and turret 6 anti-air I.
+// 'fbturretoff' is the same base without the conversions (the before frames). The client (GameBootstrap.FeedbackShots.cs,
+// group 'turret') frames the base and each turret, and opens the perimeter wheel on a sandbag position and on two turrets.
+export function stageTurrets(game, key) {
+  const me = game.civs[0];
+  game.units.clear(); game.movers.clear(); game.projectiles.clear();
+  me.age = Math.max(me.age, 2);
+  me.res = { materials: 9000, energy: 9000 };
+  const home = game.sites.find((s) => s.owner === me.id && s.hq);
+  if (!home) return { error: 'No base to stage on.' };
+  home.tier = Math.max(home.tier || 1, 2);
+  const hq = game.buildings.get(home.hq);
+  if (hq) hq.project = null;
+  fortifyBase(game, me, home);
+  if (hq) hq.project = null;
+  const finish = (b) => { b.done = true; b.progress = 1; b.hp = b.maxHp; b.state = 'operational'; };
+  const pieces = () => [...game.buildings.values()].filter((b) => b.site === home.id && b.owner === me.id && b.perimeterSlot);
+  for (const b of pieces()) finish(b);
+  const at = (slot) => pieces().find((b) => b.perimeterSlot === slot);
+  if (key === 'fbturret') for (const slot of [1, 3]) { const bag = at(slot); if (bag) { const r = sandbagTurret(game, me, bag.id); if (r.id) finish(game.buildings.get(r.id)); } }
+  const path = (slot, p, level) => { const b = at(slot); if (b?.type !== 'city_turret') return; b.path = p; if (level > 1) setLevel(b, level); };
+  path(1, 'av', 2); path(5, 'ai', 3); path(6, 'aa', 1);
+  game.territoryDirty = true;
+  game.refreshVisibility();
+  const spot = (b) => b ? { id: b.id, x: b.x, z: b.z, type: b.type, slot: b.perimeterSlot } : null;
+  return {
+    reply: { t: 'ack', scenario: {
+      name: key, arena: home.tile, A: [], B: [],
+      fb: { home: { id: home.id, x: home.x, z: home.z }, field: { x: home.x, z: home.z },
+        bag: spot(at(2)), conv: spot(at(1)), open: spot(at(3)), ai3: spot(at(5)), aa1: spot(at(6)) },
     } },
   };
 }

@@ -217,6 +217,8 @@ namespace SE.Runtime.UI
         /// </summary>
         public float Scale = 1f;
 
+        /// <summary>Feedback captures only: the item id to show as hovered (null: the pointer decides).</summary>
+        public string FbHoverId;
         public bool IsOpen { get; private set; }
         public bool Hot { get; private set; }
         /// <summary>0 at the root ring, 1+ inside sub-rings.</summary>
@@ -562,6 +564,8 @@ namespace SE.Runtime.UI
                 var picked = Picker != null ? Picker(Pointer) : panel.Pick(Pointer);
                 if (picked == this) hit =HitTest(rel / s + new Vector2(Half, Half));
             }
+            // feedback captures (GameBootstrap.FeedbackShots): a wedge held hovered by its item id, so its side card shows
+            if (FbHoverId != null) for (int k = 0; k < Segments; k++) if (!slots[k].More && !slots[k].Empty && slots[k].Item?.Id == FbHoverId) { hit = k; break; }
             bool hoverChanged = SetHover(hit);
             bool highlightChanged = HighlightId != paintedHighlight;
             paintedHighlight = HighlightId;

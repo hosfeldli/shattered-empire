@@ -58,6 +58,10 @@ for (const biome of biomes) {
   // ('fbmev'); --scenario=mevoff stages the same scene without the events (the before frames). Group 'mev' (about 45 s)
   if (arg('scenario', '') === 'mev') args.push('-battle', 'fbmev');
   if (arg('scenario', '') === 'mevoff') args.push('-battle', 'fbmevoff');
+  // --scenario=turret (mapevents, 2026-12-23): the turret choice pass at your Tier II base ('fbturret'); --scenario=turretoff the
+  // same base without the sandbag conversions and with the old wheel (-perf-off turretui): the before frames. Group 'turret' (about 1 minute)
+  if (arg('scenario', '') === 'turret') args.push('-battle', 'fbturret');
+  if (arg('scenario', '') === 'turretoff') args.push('-battle', 'fbturretoff', '-perf-off', 'turretui');
   // --scenario=ruins (ruins, 2026-12-22): ruined cities of each kind with units for scale, the damage bands on your base (group 'ruins', about 3 minutes)
   if (arg('scenario', '') === 'ruins') args.push('-battle', 'fbruins');
   // --scenario=ridge (fb/cleanup, 2026-12-22): a Warthog, a helicopter and a bomber patrolling across the high ground by your base
