@@ -508,10 +508,12 @@ namespace SE.Runtime.Military
                         for (int side = -1; side <= 1; side += 2)
                             for (int n = 0; n < tier; n++)
                             {
-                                var pod = new float3(side * (.26f + n * .1f), -.09f, .04f);
-                                KitPart(at, rot, k, pod + new float3(0, .05f, 0), new float3(.015f, .04f, .08f), KitDark);    // pylon
-                                KitPart(at, rot, k, pod, new float3(.07f * b, .07f * b, .26f), new float4(.22f, .24f, .22f, 0));
-                                KitPart(at, rot, k, pod + new float3(0, 0, .14f), new float3(.05f * b, .05f * b, .03f), KitLight);   // the tubes' front cap
+                                // air lane 2026-12-23: the redesigned Warthog carries a bomb, a missile and a rocket pod a side at
+                                // x .225 / .33 / .44 (build_military.warthog); the kit's pods hang between and outboard of them
+                                var pod = new float3(side * (n == 0 ? .275f : n == 1 ? .385f : .50f), -.095f, .02f);
+                                KitPart(at, rot, k, pod + new float3(0, .045f, 0), new float3(.012f, .04f, .07f), KitDark);    // pylon
+                                KitPart(at, rot, k, pod, new float3(.05f * b, .05f * b, .20f), new float4(.22f, .24f, .22f, 0));
+                                KitPart(at, rot, k, pod + new float3(0, 0, .105f), new float3(.036f * b, .036f * b, .02f), KitDark);   // the tubes' front cap
                             }
                     }
                     break;

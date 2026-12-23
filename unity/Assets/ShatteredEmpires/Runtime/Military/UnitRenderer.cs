@@ -1819,7 +1819,7 @@ namespace SE.Runtime.Military
                 lodAir.Add(InstanceData.TRS(mat, rot, new float3(ms), kind == Kind.Heli ? heliColor : body));
                 if (kind == Kind.Heli)
                     DetailPart(Detail.Rotor, mat + math.rotate(rot, new float3(0, .316f, .08f) * ms),
-                        math.mul(rot, quaternion.RotateY(time * (19f + flightBlend * 32f) + phase)), ms * 1.55f, new float4(.75f, .77f, .72f, 0));
+                        math.mul(rot, quaternion.RotateY(time * (19f + flightBlend * 32f) + phase)), ms * 1.05f, new float4(.75f, .77f, .72f, 0));
                 AirKit(kind, slot, pos, rot, s, close, a);
                 return;
             }
@@ -1831,11 +1831,13 @@ namespace SE.Runtime.Military
                         float scale = .28f * s;
                         var center = MapSpace.W(pos);
                         DetailPart(Detail.Helicopter, center, rot, scale, heliColor);
+                        // air lane 2026-12-23: the main rotor at a real attack helicopter's proportion (disc about .48 of the
+                        // fuselage length; it was 1.55, a disc wider than the whole aircraft), the tail rotor to match
                         DetailPart(Detail.Rotor, center + math.rotate(rot, new float3(0, .316f, .08f) * scale),
-                            math.mul(rot, quaternion.RotateY(time * (19f + flightBlend * 32f) + phase)), scale * 1.55f, new float4(.75f, .77f, .72f, 0));
+                            math.mul(rot, quaternion.RotateY(time * (19f + flightBlend * 32f) + phase)), scale * 1.05f, new float4(.75f, .77f, .72f, 0));
                         var tail = center + math.rotate(rot, new float3(.052f, .28f, -.65f) * scale);
                         var tailSpin = math.mul(rot, math.mul(quaternion.RotateZ(math.PI * .5f), quaternion.RotateY(time * 74f + phase)));
-                        DetailPart(Detail.Rotor, tail, tailSpin, scale * .27f, new float4(.51f, .54f, .50f, 0));
+                        DetailPart(Detail.Rotor, tail, tailSpin, scale * .20f, new float4(.51f, .54f, .50f, 0));
                     }
                     else
                     {

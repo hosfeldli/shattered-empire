@@ -142,6 +142,14 @@
       "Tanks, IFVs and SP guns have shorter side skirts that show the road wheels, tracks with link detail that sag between the return rollers, and panel seams, welds and hatches on the armour.",
       "Vehicle camouflage is smaller and crisper, edges show worn metal, the lower hull carries more dust and grime, and team markings are small sun-faded patches instead of bright panels."
      ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "The attack helicopter was rebuilt with real proportions: a slim body with a stepped two-seat cockpit, a nose sensor and chin gun, engines on the shoulders, stub wings with rocket pods and missiles, and a proper tail boom, fin and tail rotor.",
+      "The Warthog was rebuilt to match the real aircraft: a straight wing with stores under it, twin engine pods high on the rear fuselage, twin tails, the big nose cannon and a bubble canopy. It has a matte grey finish with faded markings.",
+      "The helicopter's rotor is smaller, sized to its body instead of covering nearby units."
+     ]
     }
    ]
   },
