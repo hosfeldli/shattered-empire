@@ -614,7 +614,7 @@ namespace SE.Runtime.Military
                 store.Heading(s, out float hx, out float hz);
                 bool moving = hx != 0 || hz != 0;
                 float wantHull = u.Motion.Present ? store.Facing(s) : moving ? Mathf.Atan2(hx, hz) : yaw[s];
-                float wantTurret = wantHull, aimRange = -1f;
+                float wantTurret = wantHull, aimRange = -1f, aimDy = 0f;
                 int aimSlot = -1;   // aamodel: the target's slot (the AA guns elevate toward an aircraft as drawn)
                 int target = u.Target;
                 float shotAge = lastShot.TryGetValue(u.Id, out var shot) ? time - shot.time : 100f;
@@ -625,6 +625,7 @@ namespace SE.Runtime.Military
                     if (tx * tx + tz * tz > 1e-6f)
                     {
                         wantTurret = Mathf.Atan2(tx, tz); aimRange = Mathf.Sqrt(tx * tx + tz * tz); aimSlot = ts;
+                        if (kind == Kind.Tank || kind == Kind.AutoTank) aimDy = view.GroundHeight(px[ts], pz[ts]) - ground;   // bodycam2: the gun elevates to it
                         if (!moving && !HasTurret(kind)) wantHull = wantTurret;   // guns, infantry and cars turn bodily
                     }
                 }
@@ -632,6 +633,7 @@ namespace SE.Runtime.Military
                 {
                     var aim = shot.point.Value;
                     wantTurret = Mathf.Atan2(grid.DxWrap(x, aim.x), aim.y - z); aimRange = new Vector2(grid.DxWrap(x, aim.x), aim.y - z).magnitude;
+                    if (kind == Kind.Tank || kind == Kind.AutoTank) aimDy = view.GroundHeight(aim.x, aim.y) - ground;
                     if (!moving && !HasTurret(kind)) wantHull = wantTurret;
                 }
                 float previousFacing = yaw[s];
@@ -646,6 +648,7 @@ namespace SE.Runtime.Military
                 // airhimars: the missile battery's pod traverses on its turntable only while the battery is on its jacks
                 if (kind == Kind.Launcher) wantTurret = LauncherAim(s, u.Flags, moving, yaw[s], wantTurret, aimRange);
                 TurretSlew(s, kind, wantTurret, time, dt);
+                if (kind == Kind.Tank || kind == Kind.AutoTank) GunElevate(s, aimDy, aimRange, dt);   // bodycam2 (UnitRenderer.Vehicles.cs)
                 if (kind == Kind.AirDefense) AirDefenseStep(s, aimSlot, aimRange);   // gun elevation (UnitRenderer.AirDefense.cs)
                 float4 team = civColor(u.Owner);
                 float hp = Mathf.Clamp01(u.Hp / 100f);
@@ -1105,7 +1108,20 @@ namespace SE.Runtime.Military
                 if (level == 2)
                 {
                     // bodycam: the man carrying the camera is its eye; he is recorded and left undrawn (UnitRenderer.BodyCam.cs)
-                    if (PovFigureHere(id, f)) RecordFigurePov(slot, foot, figureFacing, facing, scale, gait, pose, shotAge);
+                    if (PovFigureHere(id, f))
+                    {
+                        figureFacing += PovBodyTurn;   // bodycam2: the mouse look turned his body past what his head turns
+                        RecordFigurePov(slot, foot, figureFacing, facing, scale, gait, pose, shotAge);
+                        // bodycam2: his arms and weapon at his own animation frame, the camera on his head (UnitRenderer.CloseSoldier.cs)
+                        var povTorso = ManTorso(torsoOf[slot], equipment, f, flaming);
+                        if (PovArmsFor(povTorso))
+                        {
+                            povArmsDraw = true;
+                            AddFigure(povTorso, foot, figureFacing, scale, body, rigStride, Mathf.Max(spread[slot], stand * .6f),
+                                rigPhase, shotAge, equipment, view, assisting, reloadCycle, seed, pose, poseTime, gait, slot * MaxFigures + f, hitAge);
+                            povArmsDraw = false;
+                        }
+                    }
                     else if (PovTooClose(foot, scale)) { }   // a squad-mate right at the body cam's lens is left out (he filled the frame)
                     else
                     {
@@ -1259,7 +1275,14 @@ namespace SE.Runtime.Military
                 trans = figTrans[fig];
                 if (trans >= 0 && clock - figTransAt[fig] >= rig.Duration((SoldierRig.Clip)trans)) trans = figTrans[fig] = -1;
             }
-            bool firing = aim > .25f && shotAge >= reaction && shotAge < reaction + rig.Duration(SoldierRig.Clip.Fire);
+            // bodycam2 (2026-12-23, user: "infantry must bring their weapons up to fire"): the rifle comes up to the shoulder
+            // when he engages (about a third of a second), stays up while he fights and comes down to low ready ~2.5 s after
+            // his last shot; a shot is shown only once the rifle is up (UnitRenderer.CloseSoldier.cs WeaponRaise)
+            bool engaged = aim > .25f || shotAge < 2.5f;
+            float raise = WeaponRaise(fig, engaged);
+            if (povArmsDraw) PovRaise = raise;
+            bool firing = aim > .25f && raise >= .97f && shotAge >= reaction && shotAge < reaction + rig.Duration(SoldierRig.Clip.Fire);
+            float lowReady = -1f;   // standing, raising or lowering: the low-ready frame blended under the aim by 1 - raise
             float reloadAt = reaction + .35f;
             bool reloading = reloadCycle && shotAge >= reloadAt;   // the clip itself ends the window
             if (trans >= 0)
@@ -1325,9 +1348,10 @@ namespace SE.Runtime.Military
                         frame = rig.Cycle(gaitClip, Locked(gaitClip)); key = (int)gaitClip;
                         if (advance && firing) layer = rig.Frame(SoldierRig.Clip.Fire, shotAge - reaction);
                     }
-                    else if (aim > .25f)
+                    else if (aim > .25f || raise > .03f)
                     {
                         var c = Stance(SoldierRig.Clip.Aim, SoldierRig.Clip.Fire, SoldierRig.Clip.Reload, firing, reloading, shotAge, reaction, reloadAt, rig);
+                        if (raise < .97f) { c = SoldierRig.Clip.Aim; lowReady = rig.Frame(SoldierRig.Clip.Idle, now * (.85f + Trait(seed, 8) * .3f)); }
                         frame = c == SoldierRig.Clip.Aim ? rig.Frame(c, now * (.8f + Trait(seed, 6) * .4f)) : rig.Frame(c, shotAge - (c == SoldierRig.Clip.Fire ? reaction : reloadAt));
                         key = (int)c;
                         if (c == SoldierRig.Clip.Aim) look = Mathf.Sin(now * .35f) * .05f;
@@ -1364,6 +1388,7 @@ namespace SE.Runtime.Military
                 if (fade > 0f) { frameB = figFrom[fig]; weight = fade * fade * (3f - 2f * fade); }
             }
             if (weight <= .004f && layer >= 0f) { frameB = layer; weight = 1f; upper = true; }
+            if (weight <= .004f && lowReady >= 0f) { float w = 1f - raise; frameB = lowReady; weight = w * w * (3f - 2f * w); upper = true; }
             facing += look;
             var rot = quaternion.RotateY(MapSpace.Yaw(facing));
             // lying down (prone, crawl, dive, and through to_prone / from_prone): along the ground's slope, never into it
@@ -1377,8 +1402,8 @@ namespace SE.Runtime.Military
             if (lie > 0f && groundView.IsValid && !LegacyPosture) { rot = LieOnGround(groundView, foot, facing, scale * height, lie, false, out float lieY); foot.y = lieY; }
             var at = MapSpace.W(foot);
             var figure = InstanceData.TRS(at, rot, new float3(scale * build, scale * height, scale * build), SoldierRig.Blend(color.xyz, frame, frameB, weight, upper));
-            soldiers[role].Add(figure);
-            AddTeamGear(role, figure, frame, frameB, weight, upper);   // helmet and shoulders in the team colour
+            // bodycam2: close to a body cam's lens the close figure, the camera's own man his first-person cut (UnitRenderer.CloseSoldier.cs)
+            if (!PlaceRigged(role, figure, at, rot, new float3(scale * build, scale * height, scale * build), frame, frameB, weight, upper)) return;
             if (!kit) return;   // lying down: the worn kit plates follow a standing torso, so they are left off
             if ((equipment & (KitArmour | KitCamo)) != 0) RiggedKit(role, at, rot, scale * height, build, kitDrop, kitForward, kitLean, equipment, seed);   // UnitRenderer.UpgradeKit.cs
             if ((equipment & (32 | 64 | 128 | 256 | KitDig)) == 0) return;
@@ -1574,7 +1599,7 @@ namespace SE.Runtime.Military
                 float recoil = BarrelRecoil(kind, shotAge);   // UnitRenderer.Recoil.cs (effects pass): longer stroke, artillery more
                 var pivot = ring + math.rotate(swivel, new float3(0, y, .17f - recoil) * (scale * k));
                 DetailPart(kind == Kind.SpGun ? Detail.HowitzerBarrel : kind == Kind.AutoTank ? Detail.AutoBarrel : Detail.Barrel, pivot,
-                    math.mul(swivel, quaternion.RotateX(kind == Kind.SpGun ? -.25f : -.02f)), scale * k, paint);
+                    math.mul(swivel, quaternion.RotateX(kind == Kind.SpGun ? -.25f : -.02f - gunElev[slot])), scale * k, paint);
             }
             // team markings: a pair of bold squares on the glacis, readable from the RTS camera
             var wear = new float4(TeamWear(team.xyz), .12f);
@@ -1793,6 +1818,10 @@ namespace SE.Runtime.Military
             flTurn[s] += (rateWant - flTurn[s]) * (1f - Mathf.Exp(-dt * (kind == Kind.Bomber ? 2.5f : 4f)));
             airH[s] += flTurn[s] * dt;
             float rate = flTurn[s];
+            // bodycam2 (2026-12-23): the aircraft whose view is shown banks for its mean turn, not for every corner of its
+            // circuit (a helicopter's idle circuit is eight legs: chasing each corner pinned its bank at the 26 deg limit, a
+            // 30 deg horizon through its nose sight). The coordinated bank for the circuit's own curvature is ~10-14 deg.
+            if (IsPov(s)) { povTurn = Mathf.Lerp(povTurn, rate, 1f - Mathf.Exp(-dt / 1.1f)); rate = povTurn; }
             // coordinated turn with the server flight model's gravity AIR_G = 4 (PROTOCOL.md §6): a 64°/s loiter turn at
             // 3.2 u/s is a ~42° bank, a hard 90°/s break 55° (with .8 every jet turn pinned at the limit)
             float bankWant = Mathf.Clamp(Mathf.Atan(rate * Mathf.Max(.3f, v) * .25f), -bankMax, bankMax);
@@ -1907,9 +1936,14 @@ namespace SE.Runtime.Military
         /// <summary>An instance from map position and a rotation already in Unity space.</summary>
         static InstanceData Q(float3 mapPos, quaternion unityRotation, float3 s, float4 c) => InstanceData.TRS(MapSpace.W(mapPos), unityRotation, s, c);
 
+        /// <summary>bodycam2 (2026-12-23): set while a body cam is open: the strategy overlays (selection, team and stance
+        /// rings, order pulses, role glyphs, badges, team pools, rank badges, icons) are not drawn in first person.</summary>
+        public static bool HideOverlays;
+
         public void Draw()
         {
-            foreach (var b in batches) b.Draw();
+            for (int i = 0; i < batches.Length; i++)
+                if (!HideOverlays || (i != (int)Model.Ring && i != (int)Model.RingThin && i != (int)Model.Disc)) batches[i].Draw();
             foreach (var b in details) b.Draw();
             foreach (var b in soldiers) b?.Draw();
             DrawMerged();

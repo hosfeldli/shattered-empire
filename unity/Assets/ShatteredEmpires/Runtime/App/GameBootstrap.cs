@@ -929,10 +929,11 @@ namespace SE.Runtime.App
             // ring of influence edge (TerritoryField, 2026-11-18): our ring, drawn faintly always and fully while placing a defense
             city.Territory.InfluenceCiv = city.ActionRts ? session.CivId : -1;
             city.Territory.InfluenceReach = city.ActionRts ? ProtocolDecoder.Int(session.Defs?["RULESET"]?["influence"]?["reach"], 0) : 0;
-            city.Territory.SetInfluenceStrength(phase == Phase.Playing && commander.PlacingInfluencedStructure ? 1f : .3f);
+            city.Territory.SetInfluenceStrength(BodyCamViewing ? 0f : phase == Phase.Playing && commander.PlacingInfluencedStructure ? 1f : .3f);   // bodycam2: no strategy lines at eye level
             city.Update(camMap, terrain);
             // the building being placed, drawn where it would stand (green: allowed, red: not)
-            if (phase == Phase.Playing && commander.RingPreviewParcel is BaseParcel ringParcel) city.SetGhost(commander.RingPreviewType, ringParcel.Tile, session.CivId, true, ringParcel);
+            if (BodyCamViewing) city.ClearGhost();   // bodycam2: no placement ghost in first person
+            else if (phase == Phase.Playing && commander.RingPreviewParcel is BaseParcel ringParcel) city.SetGhost(commander.RingPreviewType, ringParcel.Tile, session.CivId, true, ringParcel);
             else if (phase == Phase.Playing && commander.FieldPreviewParcel is BaseParcel fieldParcel) city.SetGhost(commander.Option, fieldParcel.Tile, session.CivId, commander.FieldPreviewValid, fieldParcel);
             else if (phase == Phase.Playing && commander.PlacementTile >= 0) city.SetGhost(commander.Option, commander.PlacementTile, session.CivId, commander.PlacementLegal && (commander.PlacementSite == null || ProtocolDecoder.Bool(commander.PlacementSite["valid"], true)), commander.PlacementParcel);
             else city.ClearGhost();
@@ -1011,7 +1012,7 @@ namespace SE.Runtime.App
             fx.Draw(images);
             wildlife?.Draw(images);
             weather.Draw();
-            if (phase == Phase.Playing) commander.DrawOverlay(images, time);
+            if (phase == Phase.Playing && !BodyCamViewing) commander.DrawOverlay(images, time);   // bodycam2: order lines, markers, rings and grids stay off in first person
             DrawMark(4, ref td);
             Mark(9, ref tq);
             phaseFrames++;

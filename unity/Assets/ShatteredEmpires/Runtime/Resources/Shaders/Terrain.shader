@@ -57,6 +57,8 @@ Shader "SE/Terrain"
         TEXTURE2D(_SE_BaseGroundTex);
         float _SE_DetailSoft;   // grain fix (2026-12-22, Atmosphere): >1 biases the close photo layers one notch blurrier
         float4 _SE_TerritoryParams;
+        // bodycam2 (2026-12-23): 1 while a body cam is open (GameBootstrap.BodyCam.cs): the territory border line is not drawn
+        float _SE_FirstPerson;
         // Ring of influence edge (TerritoryField, 2026-11-18): _SE_InfluenceTex r = signed distance to the edge of the local
         // player's defense ring of influence (0.5 = the edge, inside > 0.5), same encoding as the territory alpha.
         // _SE_InfluenceParams: x strength (0 off, faint when idle, 1 while placing a defense), y range. _SE_InfluenceColor: sRGB team colour.
@@ -704,7 +706,7 @@ Shader "SE/Terrain"
                 if (territoryOn)
                 {
                     half4 tt = SAMPLE_TEXTURE2D_LOD(_SE_TerritoryTex, sampler_SE_TerritoryTex, SE_MapUV(wp), 0);
-                    if (tt.a > .004h)
+                    if (tt.a > .004h && _SE_FirstPerson < .5)
                     {
                         float d = (tt.a - .5) * 2.0 * _SE_TerritoryParams.y;
                         float width = clamp(camDist * .0045, .045, .40);

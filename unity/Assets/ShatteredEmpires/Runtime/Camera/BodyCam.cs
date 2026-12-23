@@ -44,6 +44,9 @@ namespace SE.Runtime.CameraControl
         public float Exposure = 1f;
         /// <summary>A short digital glitch (a man taking over the camera, a hard jolt).</summary>
         public float Glitch;
+        /// <summary>bodycam2: the sun's viewport position, its glare in the lens (0..1), and the scene's brightness against
+        /// what the auto-exposure has settled on (facing the sun the frame is brighter until the sensor stops down).</summary>
+        public Vector2 SunView; public float Glare, SceneGain = 1f;
 
         // ---- for the sound (AudioDirector close-mic mode)
         /// <summary>The camera, map coordinates (x east, y up, z south).</summary>
@@ -57,7 +60,50 @@ namespace SE.Runtime.CameraControl
         /// <summary>Set when the view opened or the signal was lost this frame (static bursts for the sound).</summary>
         public bool StaticBurst;
 
-        public float Fov = 74f;
+        /// <summary>Vertical field of view; bodycam2: wider (was 74), since the lens's barrel distortion magnifies the middle ~1.3x.</summary>
+        public float Fov = 84f;
+        /// <summary>The mount's own attitude this frame (degrees, nose up and right-wing-down positive; for the capture logs).</summary>
+        public float MountPitch, MountRoll;
+        /// <summary>bodycam2: the helmet camera on the head bone (rig units, rest pose: right of the brow, on the helmet's front).</summary>
+        static readonly Vector3 HelmetCam = new Vector3(.03f, .93f, .075f);
+        // bodycam2: the helmet camera with the rifle shouldered, in the weapon bone's rest frame (rig units: the optic's
+        // ocular sits at about (.056, .802, .124), build_soldier_close.py): over and a little left of it, an eye relief back
+        static readonly Vector3 OverSight = new Vector3(.028f, .868f, .035f);
+
+        // ---- bodycam2 controls (App/GameBootstrap.BodyCamControl.cs)
+        /// <summary>The mouse look away from the mount (degrees; yaw to the right, pitch down positive): on foot the head
+        /// and then the body, on a vehicle or aircraft the camera on its mount. Held to what the mount allows; left alone
+        /// for two seconds it settles back.</summary>
+        public float LookYaw, LookPitch;
+        /// <summary>The viewer is driving the unit (a move key held): the look is held against the body turning under it.</summary>
+        public bool Driving;
+        /// <summary>The viewer may drive this unit (one of their own ground units; set by the controls).</summary>
+        public bool CanDrive;
+        float lookIdle = 99f, lastBodyYaw = float.NaN;
+
+        /// <summary>The mouse moved (degrees).</summary>
+        public void Look(float dYaw, float dPitch) { LookYaw += dYaw; LookPitch += dPitch; lookIdle = 0f; }
+
+        /// <summary>How far the view may turn from the mount: a turret view free-looks, a hull or cab camera keeps clear of
+        /// the hull behind it, a nose camera of the airframe; a drone's gimbal turns all the way round.</summary>
+        void LookLimits(out float yawMax, out float up, out float down)
+        {
+            if (Category == 0) { yawMax = 180f; up = 55f; down = 50f; return; }
+            if (Category == 2)
+            {
+                if (Kind == "Drone" || Kind == "Swarm" || Kind == "Quad") { yawMax = 180f; up = 45f; down = 45f; }
+                else if (Kind == "Heli") { yawMax = 110f; up = 25f; down = 45f; }
+                else { yawMax = 60f; up = 20f; down = 30f; }
+                return;
+            }
+            switch (Kind)
+            {
+                case "Tank": case "AutoTank": case "SpGun": case "Ifv": case "ArmoredCar": case "Technical": case "AirDefense":
+                    yawMax = 150f; up = 20f; down = 20f; break;
+                case "Buggy": yawMax = 140f; up = 25f; down = 25f; break;   // the gunner stands in an open cage
+                default: yawMax = 100f; up = 20f; down = 25f; break;          // a cab or hull hatch
+            }
+        }
 
         readonly RtsCamera rts;
         readonly Camera cam;
@@ -107,6 +153,7 @@ namespace SE.Runtime.CameraControl
             fresh = true; StaticBurst = true;
             eyeHeight = -1f;
             Exposure = 1.25f; exposureTarget = 1f;   // the sensor opens a little bright and settles
+            LookYaw = LookPitch = 0f; lookIdle = 99f; lastBodyYaw = float.NaN; Driving = false;
             return true;
         }
 
@@ -135,7 +182,7 @@ namespace SE.Runtime.CameraControl
 
         void RestoreUnit(UnitRenderer units)
         {
-            units.PovUnit = -1; units.PovFigure = -1;
+            units.PovUnit = -1; units.PovFigure = -1; units.PovEyeOk = false; units.PovBodyTurn = 0f; units.PovRaise = 0f;
             UnitRenderer.PovTrueHeights = false;
         }
 
@@ -236,7 +283,7 @@ namespace SE.Runtime.CameraControl
         {
             cam.transform.SetPositionAndRotation(eye, look);
             cam.fieldOfView = Fov;
-            cam.nearClipPlane = Category == 2 ? .01f : .0025f;
+            cam.nearClipPlane = Category == 2 ? .01f : Category == 0 ? .0012f : .0025f;   // bodycam2: his own rifle a hand's width from the lens
             cam.farClipPlane = 150f;
             ViewLod.Set(eye, 0f, false);
         }
@@ -276,6 +323,13 @@ namespace SE.Runtime.CameraControl
             Spring(ref kickYaw, ref kickYawV, 0f, 12f, .7f, udt);
             Spring(ref kickBack, ref kickBackV, 0f, 20f, .6f, udt);
 
+            // bodycam2: the mouse look, held to what the mount allows; left alone (and not driving) it settles back
+            LookLimits(out float lookYawMax, out float lookUp, out float lookDown);
+            LookYaw = lookYawMax < 179f ? Mathf.Clamp(LookYaw, -lookYawMax, lookYawMax) : Mathf.DeltaAngle(0f, LookYaw);
+            LookPitch = Mathf.Clamp(LookPitch, -lookUp, lookDown);
+            lookIdle += udt;
+            if (lookIdle > 2f && !Driving) { float settle = 1f - Mathf.Exp(-udt / .7f); LookYaw -= LookYaw * settle; LookPitch -= LookPitch * settle; }
+
             trauma = Mathf.Max(0f, trauma - udt * .9f);
             Shake = Mathf.Max(trauma * trauma, Suppression * .18f);
             float shakeDeg = Shake * (Category == 2 ? 2.2f : 3.2f);
@@ -303,7 +357,10 @@ namespace SE.Runtime.CameraControl
             Speed = pov.Speed;
             if (pov.Category == 0)
             {
-                // ---- on foot: a helmet camera. Eye height by stance (kneeling, prone), lower and shakier when suppressed
+                // ---- on foot: a helmet camera. Eye height by stance (kneeling, prone), lower and shakier when suppressed.
+                // bodycam2: when his rig drew him this frame the camera rides his head bone instead (below), so the view
+                // follows his animation exactly: the gait's bob and sway, the aim, the reload, his body and head turning
+                bool rigHead = units.PovHead(HelmetCam, out var headPos, out var headRot);
                 float stand = .066f, h;
                 switch (pov.Pose)
                 {
@@ -322,13 +379,25 @@ namespace SE.Runtime.CameraControl
                 float bob = -Mathf.Abs(Mathf.Sin(ph)) * amp * 2f + amp;
                 float sway = Mathf.Cos(ph) * amp * .9f;
                 float steps = Mathf.Floor(ph / Mathf.PI);
-                if (!fresh && steps != stepPhaseLast && loco > .15f) { Steps++; StepStrength = .4f + run * .6f; kickPitchV += (2f + run * 5f) * loco; }
+                if (!fresh && steps != stepPhaseLast && loco > .15f) { Steps++; StepStrength = .4f + run * .6f; kickPitchV += (2f + run * 5f) * loco * (rigHead ? .35f : 1f); }
                 stepPhaseLast = steps;
                 // stopping: the head dips forward and settles
                 float decel = (lastSpeed - Speed) / Mathf.Max(udt, 1e-3f);
                 if (decel > .25f) kickPitchV += Mathf.Min(decel, 2f) * 4f * udt * 60f * .1f;
                 lastSpeed = Speed;
                 baseYaw = MapSpace.Yaw(pov.Facing) * Mathf.Rad2Deg;
+                // bodycam2: the mouse look turns his head up to 35 deg, then his body (drawn turned: UnitRenderer.PovBodyTurn,
+                // applied from the next frame, so this frame's view adds the difference). While he is driven the look is
+                // held in the world: his own turn toward where he walks is taken back out of it
+                float oldBody = -units.PovBodyTurn * Mathf.Rad2Deg;
+                float ownYaw = baseYaw - oldBody;
+                if (Driving && !float.IsNaN(lastBodyYaw)) LookYaw -= Mathf.DeltaAngle(lastBodyYaw, ownYaw);
+                lastBodyYaw = ownYaw;
+                // shouldered, the head stays on the stock: the look turns his body and the rifle with it
+                float headMax = 35f * (1f - Mathf.Clamp01(units.PovRaise));
+                float headLook = Mathf.Clamp(LookYaw, -headMax, headMax), bodyLook = LookYaw - headLook;
+                units.PovBodyTurn = -bodyLook * Mathf.Deg2Rad;
+                float lookCorr = bodyLook - oldBody + headLook;
                 float fwdYaw = baseYaw * Mathf.Deg2Rad;
                 var fwd = new Vector3(Mathf.Sin(fwdYaw), 0f, Mathf.Cos(fwdYaw));
                 var right = new Vector3(fwd.z, 0f, -fwd.x);
@@ -338,7 +407,9 @@ namespace SE.Runtime.CameraControl
                 float breathe = Mathf.Sin(t * breathRate * Mathf.PI * 2f) * (.35f + Breath * .6f);
                 float pitch = 4f + Suppression * 9f + breathe + Mathf.Cos(ph * 2f) * loco * (.5f + run) + Noise(t * .7f, 2.2f) * 1.4f;
                 float roll = Mathf.Sin(ph) * loco * (.9f + run * 1.4f) - pov.TurnRate * 3.2f + Noise(t * .5f, 5.5f) * 1.2f;
-                float headYaw = Noise(t * .35f, 8.8f) * 6f;
+                // bodycam2: the helmet turns with his head, and his head with his body: a few degrees of restless head
+                // and a short lag (was 6 deg and .16 s, which floated the view off the man)
+                float headYaw = Noise(t * .35f, 8.8f) * 3f;
                 wantYaw = baseYaw + headYaw;
                 // glance toward fire coming in (for a moment), then back where he faces
                 if (timeNow - threatAt < 1.8f && threat > 0 && units.TryGetPosition(store, threat, out var tp))
@@ -348,47 +419,114 @@ namespace SE.Runtime.CameraControl
                     float off = Mathf.DeltaAngle(baseYaw, ty);
                     if (Mathf.Abs(off) < 150f) wantYaw = baseYaw + off * .55f * Mathf.Clamp01(1f - (timeNow - threatAt) / 1.8f);
                 }
+                wantYaw += lookCorr;
                 if (fresh) { yaw = wantYaw; yawVel = 0f; }
-                yaw = Mathf.SmoothDampAngle(yaw, wantYaw, ref yawVel, .16f, 600f, udt);
-                Spring(ref attPitch, ref attPitchV, pitch, 9f, .8f, udt);
-                Spring(ref attRoll, ref attRollV, roll, 9f, .8f, udt);
+                yaw = Mathf.SmoothDampAngle(yaw, wantYaw, ref yawVel, .06f, 900f, udt);
+                SpringSub(ref attPitch, ref attPitchV, pitch, 14f, .8f, udt);
+                SpringSub(ref attRoll, ref attRollV, roll, 14f, .8f, udt);
+                MountPitch = -attPitch; MountRoll = attRoll;
                 if (fresh) { attPitch = pitch; attRoll = roll; }
-                rot = Quaternion.Euler(0f, yaw + kickYaw, 0f) * Quaternion.Euler(attPitch + kickPitch, 0f, attRoll) * Quaternion.Euler(shakeRot);
+                rot = Quaternion.Euler(0f, yaw + kickYaw, 0f) * Quaternion.Euler(Mathf.Clamp(attPitch + kickPitch + LookPitch, -60f, 60f), 0f, attRoll) * Quaternion.Euler(shakeRot);
+                if (rigHead)
+                {
+                    // on his helmet: the head bone's pose, plus what the clips do not carry (a glance toward fire coming
+                    // in, a few degrees of restless head, the jolt of his own shots and the flinch of a near miss)
+                    float extraYaw = Mathf.DeltaAngle(baseYaw, yaw);
+                    float extraPitch = 1.5f + Suppression * 5f + Noise(t * .7f, 2.2f) * .8f + breathe * .5f;
+                    float extraRoll = Noise(t * .5f, 5.5f) * .8f - pov.TurnRate * 1.5f;
+                    at = headPos + headRot * new Vector3(0f, 0f, kickBack);
+                    // the head's heading, nod and tilt; a man lying prone or bent over the gun lifts his face to look ahead,
+                    // so the nod is held between 25 deg up and 10 deg down, the tilt to half
+                    var hf = headRot * Vector3.forward; var hr = headRot * Vector3.right;
+                    float hYaw = Mathf.Atan2(hf.x, hf.z) * Mathf.Rad2Deg;
+                    float hPitch = Mathf.Clamp(-Mathf.Asin(Mathf.Clamp(hf.y, -1f, 1f)) * Mathf.Rad2Deg, -25f, 10f);
+                    float hRoll = -Mathf.Asin(Mathf.Clamp(hr.y, -1f, 1f)) * Mathf.Rad2Deg * .5f;
+                    rot = Quaternion.Euler(0f, hYaw + extraYaw + kickYaw * .6f, 0f) * Quaternion.Euler(Mathf.Clamp(hPitch + extraPitch + kickPitch * .6f + LookPitch, -60f, 60f), 0f, hRoll + extraRoll) * Quaternion.Euler(shakeRot);
+                    // shouldered (UnitRenderer.PovRaise): his cheek goes down onto the stock, so the helmet camera sits just over
+                    // and left of the optic and looks along the rifle: the raise brings the rifle up into the lower right of the
+                    // frame, each shot kicks the view with it, and lowering it lifts the head back off the gun
+                    float raise = Mathf.SmoothStep(0f, 1f, units.PovRaise) * .85f;
+                    if (raise > .01f && units.PovWeapon(OverSight, out var sightPos, out var sightRot))
+                    {
+                        var sf = sightRot * Vector3.forward;
+                        float sYaw = Mathf.Atan2(sf.x, sf.z) * Mathf.Rad2Deg;
+                        float sPitch = -Mathf.Asin(Mathf.Clamp(sf.y, -1f, 1f)) * Mathf.Rad2Deg;
+                        var aimRot = Quaternion.Euler(0f, sYaw + kickYaw + headLook, 0f) * Quaternion.Euler(Mathf.Clamp(sPitch + 4f + kickPitch + extraPitch * .3f + LookPitch, -60f, 60f), 0f, hRoll * .5f) * Quaternion.Euler(shakeRot);
+                        at = Vector3.Lerp(at, sightPos + sightRot * new Vector3(0f, 0f, kickBack), raise);
+                        rot = Quaternion.Slerp(rot, aimRot, raise);
+                    }
+                }
                 Breath = Mathf.MoveTowards(Breath, Mathf.Clamp01(.15f + loco * .3f + run * .45f + Suppression * .45f + (timeNow - threatAt < 4f ? .25f : 0f)), udt * .25f);
             }
             else
             {
-                // ---- a mount on a hull or an airframe: the body's attitude, ridden loosely (vehicles) or stiffly (aircraft)
-                var f = pov.Rotation * Vector3.forward;
+                // ---- a camera bolted to a hull, a turret or gun, or an airframe (bodycam2, 2026-12-23, user: "physically
+                // attached ... as if bolted on"): the view IS the mount's rotation this frame, with no smoothing of its yaw
+                // or attitude. What a real bolted mount adds is kept small: the bracket's own stiff spring (a few tenths of a
+                // degree of lag and overshoot when the hull jolts), suspension and engine judder, the gun's kick. A drone's
+                // camera is a stabilised gimbal ball: level, slewing after the airframe's heading.
+                bool air = pov.Category == 2;
+                bool gimbal = air && (Kind == "Drone" || Kind == "Swarm" || Kind == "Quad");
+                var mountRot = pov.Rotation;
+                var f = mountRot * Vector3.forward;
                 baseYaw = Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg;
-                var att = Quaternion.Inverse(Quaternion.Euler(0f, baseYaw, 0f)) * pov.Rotation;
+                var att = Quaternion.Inverse(Quaternion.Euler(0f, baseYaw, 0f)) * mountRot;
                 var e = att.eulerAngles;
                 float wantPitch = Mathf.DeltaAngle(0f, e.x), wantRoll = Mathf.DeltaAngle(0f, e.z);
-                bool air = pov.Category == 2;
-                float tilt = !air ? 5f : Kind == "Heli" ? 13f : Kind == "Drone" || Kind == "Swarm" ? 34f : Kind == "Bomber" ? 9f : 6f;
-                if (fresh) { attPitch = wantPitch; attRoll = wantRoll; yaw = baseYaw; yawVel = 0f; }
-                // vehicles: an underdamped mount, so ruts and halts jolt it; aircraft: a stiff gimballed nose camera
-                Spring(ref attPitch, ref attPitchV, wantPitch, air ? 10f : 13f, air ? .85f : .38f, udt);
-                Spring(ref attRoll, ref attRollV, wantRoll, air ? 10f : 13f, air ? .85f : .4f, udt);
-                yaw = Mathf.SmoothDampAngle(yaw, baseYaw + Noise(t * .3f, 3.3f) * (air ? 1.5f : 2.5f), ref yawVel, air ? .08f : .14f, 900f, udt);
-                // engine: a buzz that grows with speed; rotor beat on a helicopter
+                MountPitch = -wantPitch; MountRoll = wantRoll;
+                // the mount's fixed down-angle: a hull or turret camera a few degrees, the helicopter's chin sight more
+                float tilt = !air ? (Kind == "Tank" || Kind == "AutoTank" ? 2.5f : 5f) : Kind == "Heli" ? 10f : gimbal ? 34f : Kind == "Bomber" ? 9f : 6f;
+                if (fresh) { attPitch = wantPitch; attRoll = wantRoll; attPitchV = attRollV = 0f; yaw = baseYaw; yawVel = 0f; }
+                // the bracket: a stiff spring on the body's attitude (w 34 rad/s, damping .45), its lag clamped to 1.5 deg
+                SpringSub(ref attPitch, ref attPitchV, wantPitch, 34f, .45f, udt);
+                SpringSub(ref attRoll, ref attRollV, wantRoll, 34f, .45f, udt);
+                attPitch = wantPitch + Mathf.Clamp(Mathf.DeltaAngle(wantPitch, attPitch), -1.5f, 1.5f);
+                attRoll = wantRoll + Mathf.Clamp(Mathf.DeltaAngle(wantRoll, attRoll), -1.5f, 1.5f);
+                float lagPitch = Mathf.DeltaAngle(wantPitch, attPitch), lagRoll = Mathf.DeltaAngle(wantRoll, attRoll);
+                // engine and running gear: a buzz that grows with speed, track and wheel judder over the ground; rotor beat
                 float speedK = Mathf.Clamp01(pov.Speed * 4f);
-                float buzz = air ? (Kind == "Heli" ? .28f : Kind == "Drone" || Kind == "Swarm" ? .12f : .18f) : .07f + speedK * .35f;
-                var vib = new Vector3(Noise(t * 31f, 1.9f), Noise(t * 27f, 6.1f), Noise(t * 37f, 9.3f)) * buzz;
-                if (!air && speedK > .05f) vib.x += Noise(t * 4f, 12.4f) * speedK * 1.2f;   // terrain: slow pitching over the ground
+                float buzz = air ? (Kind == "Heli" ? .22f : gimbal ? .04f : .14f) : .06f + speedK * .28f;
+                var vib = new Vector3(Noise(t * 31f, 1.9f), Noise(t * 27f, 6.1f) * .5f, Noise(t * 37f, 9.3f)) * buzz;
+                if (!air && speedK > .05f) vib.x += Noise(t * 11f, 12.4f) * speedK * .35f;   // suspension judder (the hull's own pitch is in the mount)
                 float decel = (lastSpeed - pov.Speed) / Mathf.Max(udt, 1e-3f);
-                if (!air && decel > .15f) attPitchV += Mathf.Min(decel, 1.5f) * 30f * udt;   // braking: the hull and the camera nod
+                if (!air && decel > .15f) attPitchV += Mathf.Min(decel, 1.5f) * 24f * udt;   // braking: the bracket nods past the hull
                 lastSpeed = pov.Speed;
-                at = pov.Point + pov.Rotation * new Vector3(0f, 0f, kickBack * 2f);
-                rot = Quaternion.Euler(0f, yaw + kickYaw, 0f) * Quaternion.Euler(attPitch + tilt + kickPitch, 0f, attRoll) * Quaternion.Euler(vib + shakeRot);
+                at = pov.Point + mountRot * new Vector3(0f, 0f, kickBack * 2f);
+                if (gimbal)
+                {
+                    // stabilised: level horizon, the gimbal slewing after the heading (a quarter-second servo)
+                    if (fresh) yaw = baseYaw;
+                    yaw = Mathf.SmoothDampAngle(yaw, baseYaw, ref yawVel, .25f, 400f, udt);
+                    rot = Quaternion.Euler(0f, yaw + kickYaw + LookYaw, 0f) * Quaternion.Euler(tilt + LookPitch + kickPitch * .3f, 0f, 0f) * Quaternion.Euler(vib + shakeRot * .4f);
+                }
+                else
+                {
+                    yaw = baseYaw;
+                    // bodycam2: the mouse look turns the camera on its mount (about the mount's own up and right axes)
+                    rot = mountRot * Quaternion.Euler(0f, LookYaw, 0f) * Quaternion.Euler(tilt + LookPitch + lagPitch + kickPitch, kickYaw, lagRoll) * Quaternion.Euler(vib + shakeRot);
+                }
                 Breath = Mathf.MoveTowards(Breath, air ? 0f : .1f, udt * .3f);
             }
 
-            // auto exposure: the sensor brightens toward the ground, darkens toward the sky, and catches up slowly
+            // auto exposure (bodycam2): what the lens faces sets how bright the scene is: the sky and above all the sun
+            // brighter, the ground darker. The frame takes that at once (SceneGain) and the sensor catches up after it, a
+            // little faster stopping down than opening up, so turning into the sun flares the frame and turning away
+            // leaves it dark for a moment before it opens
             var fwdDir = rot * Vector3.forward;
-            exposureTarget = 1f - Mathf.Clamp01(fwdDir.y * 2.5f) * .3f + Mathf.Clamp01(-fwdDir.y * 2f) * .12f;
-            if (Whiteout > .05f) exposureTarget *= .7f;
-            Exposure = Mathf.Lerp(Exposure, exposureTarget, 1f - Mathf.Exp(-udt / 1.2f));
+            Vector3 toSun = Vector3.up;
+            var sun = RenderSettings.sun != null ? RenderSettings.sun : GpuCulling.Sun;
+            if (sun != null) toSun = -sun.transform.forward;
+            float facing = Vector3.Dot(fwdDir, toSun) * Mathf.Clamp01(toSun.y * 6f + .3f);
+            Glare = Mathf.Clamp01((facing - .55f) / .4f);
+            Glare *= Glare;
+            var sv = cam.WorldToViewportPoint(at + toSun * 100f);
+            SunView = sv.z > 0f ? new Vector2(sv.x, sv.y) : new Vector2(.5f, 3f);
+            float scene = (1f + Mathf.Clamp01((facing - .1f) / .8f) * .45f + Mathf.Clamp01(fwdDir.y * 2.5f) * .2f) * (1f - Mathf.Clamp01(-fwdDir.y * 2f) * .12f);
+            if (Whiteout > .05f) scene *= 1.4f;
+            exposureTarget = 1f / scene;
+            if (fresh) Exposure = exposureTarget * 1.2f;   // the sensor opens a little bright and settles
+            Exposure = Mathf.Lerp(Exposure, exposureTarget, 1f - Mathf.Exp(-udt / (exposureTarget < Exposure ? .7f : 1.4f)));
+            SceneGain = scene;
             // the brief shocks fade
             Whiteout = Mathf.Max(0f, Whiteout - udt * 1.4f);
             Blur = Mathf.Max(0f, Blur - udt * 1.6f);
@@ -397,6 +535,7 @@ namespace SE.Runtime.CameraControl
             Black = 0f;
 
             eye = at; look = rot; fresh = false;
+            units.PovEye = eye; units.PovEyeOk = true;   // bodycam2: the close figures' range (UnitRenderer.CloseSoldier.cs)
             Place();
             EyeMap = MapSpace.ToMap(eye);
         }
@@ -409,6 +548,13 @@ namespace SE.Runtime.CameraControl
         {
             v += (-2f * z * w * v - w * w * (x - target)) * dt;
             x += v * dt;
+        }
+
+        /// <summary><see cref="Spring"/> in substeps, stable for stiff springs at a slow frame.</summary>
+        static void SpringSub(ref float x, ref float v, float target, float w, float z, float dt)
+        {
+            int n = Mathf.Clamp(Mathf.CeilToInt(w * dt / .35f), 1, 12);
+            for (int i = 0; i < n; i++) Spring(ref x, ref v, target, w, z, dt / n);
         }
     }
 }

@@ -23,11 +23,14 @@ namespace SE.Runtime.Military
 
         float[] turretVel = new float[0], turretAt = new float[0];
         int[] turretOwner = new int[0];
+        /// <summary>bodycam2 (2026-12-23): a tank's main-gun elevation (rad, up positive), eased toward its target's height.</summary>
+        float[] gunElev = new float[0];
 
         void EnsureVehicleMotion(int slots)
         {
             if (attitudeFrame.Length >= slots) return;
             int old = attitudeFrame.Length;
+            System.Array.Resize(ref gunElev, slots);
             System.Array.Resize(ref accelSmooth, slots); System.Array.Resize(ref heaveY, slots); System.Array.Resize(ref heaveV, slots); System.Array.Resize(ref treadTurn, slots);
             System.Array.Resize(ref attitudeFrame, slots); System.Array.Resize(ref attitudeRot, slots); System.Array.Resize(ref attitudeHeave, slots);
             System.Array.Resize(ref turretVel, slots); System.Array.Resize(ref turretAt, slots); System.Array.Resize(ref turretOwner, slots);
@@ -73,6 +76,17 @@ namespace SE.Runtime.Military
             if (Mathf.Abs(step) >= Mathf.Abs(err) && Mathf.Sign(step) == Mathf.Sign(err) || Mathf.Abs(err) < .002f && Mathf.Abs(turretVel[s]) < .05f)
             { turret[s] = want; turretVel[s] = 0f; return; }
             turret[s] = Mathf.Repeat(turret[s] + step + math.PI, math.PI * 2f) - math.PI;
+        }
+
+        /// <summary>
+        /// bodycam2 (2026-12-23): the main gun elevates toward what it aims at (the height difference over the range, plus a
+        /// little superelevation with range), at a gun drive's ~11 deg/s, and settles back level when it has nothing to aim at.
+        /// The drawn barrel and the turret-mounted body cam both follow it.
+        /// </summary>
+        void GunElevate(int s, float aimDy, float aimRange, float dt)
+        {
+            float want = aimRange > .05f ? Mathf.Clamp(Mathf.Atan2(aimDy, aimRange) + aimRange * .004f, -.12f, .3f) : 0f;
+            gunElev[s] = Mathf.MoveTowards(gunElev[s], want, .19f * Mathf.Max(dt, 0f));
         }
 
         /// <summary>The hull's rotation (Unity space) this frame and its heave (map units, added to the ground height).</summary>

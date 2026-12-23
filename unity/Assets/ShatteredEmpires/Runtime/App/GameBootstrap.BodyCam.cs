@@ -70,6 +70,7 @@ namespace SE.Runtime.App
                     bodyCam.Exit(session.Units, units);
                 }
             }
+            BodyCamControl(playing && !PerfFlags.OffBodycam);   // bodycam2: overlays, cursor, mouse look, WASD (GameBootstrap.BodyCamControl.cs)
             bodyCam.BeginFrame(dt, session.Units, units);
             Atmosphere.NoDepthOfField = bodyCam.Viewing;
         }
@@ -90,9 +91,11 @@ namespace SE.Runtime.App
             if (bodyCam == null) return;
             if (bodyCam.Viewing)
             {
-                // at eye level the haze starts close and closes the far ground off (the command view's fog is set for height)
-                RenderSettings.fogStartDistance = 1.5f;
-                RenderSettings.fogEndDistance = 90f;
+                // at eye level the haze starts close and closes the far ground off (the command view's fog is set for height).
+                // bodycam2: clear air (was 1.5 to 90, a grey wash over everything past ~40 m): aerial haze from ~100 m,
+                // closing the far ground off at the far plane
+                RenderSettings.fogStartDistance = 4f;
+                RenderSettings.fogEndDistance = 150f;
             }
             bodyCamPost?.Update(rts.Cam);
             if (audioDirector != null)
@@ -108,6 +111,7 @@ namespace SE.Runtime.App
         {
             if (bodyCam == null) return;
             bodyCam.Reset(session.Units, units);
+            BodyCamControl(false);   // bodycam2: the cursor, the overlays and the keys back as they were
             Atmosphere.NoDepthOfField = false;
             audioDirector?.CloseMic(false, 22000f);
             hud?.DrawBodyCam(bodyCam);

@@ -37,6 +37,12 @@ namespace SE.Runtime.Rendering
         public readonly ClipInfo[] Clips = new ClipInfo[ClipCount];
         /// <summary>Bit b set when deform bone b belongs to the upper body (the layered blend's mask).</summary>
         public int UpperMask;
+        /// <summary>bodycam2: the close figure, its team overlay and the first-person cut on the same bones
+        /// (Models/SoldierClose&lt;r&gt;, SoldierCloseTeam&lt;r&gt;, SoldierArms&lt;r&gt;, tools/blender/build_soldier_close.py), or null.</summary>
+        public Mesh CloseMesh, CloseTeamMesh, ArmsMesh;
+        // the baked skinning matrices kept on the CPU (the body cam rides the head bone): per frame, per bone, 3 rows of 4
+        float[] bones; int boneCount, frameCount;
+        public bool HasBones => bones != null;
 
         static readonly string[] ClipNames =
         {
@@ -95,6 +101,7 @@ namespace SE.Runtime.Rendering
             try
             {
                 var rig = new SoldierRig { Mesh = mesh, TeamMesh = ModelLibrary.Get("SoldierTeam" + role) };
+                rig.CloseMesh = ModelLibrary.Get("SoldierClose" + role); rig.CloseTeamMesh = ModelLibrary.Get("SoldierCloseTeam" + role); rig.ArmsMesh = ModelLibrary.Get("SoldierArms" + role);
                 for (int l = 0; l < 3; l++)
                 {
                     rig.Lods[l] = ModelLibrary.GetLod("Soldier" + role, l) ?? mesh;
@@ -136,12 +143,28 @@ namespace SE.Runtime.Rendering
             Animation = new Texture2D(bones * 3, frames, TextureFormat.RGBAFloat, false, true)
             { name = "Soldier animation " + role, filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontUnloadUnusedAsset };
             Animation.SetPixelData(data, 0);
+            this.bones = data; boneCount = bones; frameCount = frames;
             Animation.Apply(false, true);
             // never unloaded behind our back (an unused-asset sweep would leave every soldier invisible)
             Material = new Material(RenderResources.Instanced) { name = "SE Soldier " + role, enableInstancing = true, hideFlags = HideFlags.DontUnloadUnusedAsset };
             Material.SetFloat("_Skinned", 1);
             Material.SetTexture("_SE_AnimTex", Animation);
             Material.SetFloat(UpperMaskId, UpperMask);   // an exact integer below 2^24
+        }
+
+        /// <summary>bodycam2: deform bone b's skinning matrix (rest to posed, rig units, Unity space) at a fractional frame.</summary>
+        public Matrix4x4 BoneMatrix(int b, float frame)
+        {
+            var m = Matrix4x4.identity;
+            if (bones == null || b < 0 || b >= boneCount) return m;
+            float f = Mathf.Clamp(frame, 0f, frameCount - 1.001f);
+            int f0 = (int)f, f1 = Mathf.Min(f0 + 1, frameCount - 1);
+            float t = f - f0;
+            int o0 = (f0 * boneCount + b) * 12, o1 = (f1 * boneCount + b) * 12;
+            for (int r = 0; r < 3; r++)
+                for (int c = 0; c < 4; c++)
+                    m[r, c] = Mathf.Lerp(bones[o0 + r * 4 + c], bones[o1 + r * 4 + c], t);
+            return m;
         }
 
         /// <summary>The baked frame (fractional) for a clip at a time in seconds (loops or holds the last frame).</summary>

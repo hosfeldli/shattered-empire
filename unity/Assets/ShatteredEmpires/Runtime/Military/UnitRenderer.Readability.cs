@@ -58,6 +58,7 @@ namespace SE.Runtime.Military
 
         void CreateReadability()
         {
+            CreateCloseSoldiers();   // bodycam2 (UnitRenderer.CloseSoldier.cs)
             for (int r = 0; r < rigs.Length; r++)
                 if (rigs[r] != null && rigs[r].TeamMesh != null)
                     soldierTeam[r] = new InstanceBatch(rigs[r].TeamMesh, rigs[r].Material, 128)
@@ -100,6 +101,7 @@ namespace SE.Runtime.Military
             float age = Time.unscaledTime - OrderPulseAt;
             orderPulse = age >= 0f && age < OrderPulseSeconds ? age / OrderPulseSeconds : -1f;
             foreach (var b in soldierTeam) b?.Clear();
+            ClearCloseSoldiers();   // bodycam2 (UnitRenderer.CloseSoldier.cs)
             glyphs?.Clear();
             ClearStanceRings(); ClearBadges();
             BeginContactShadows(readabilityCamDist);
@@ -107,9 +109,16 @@ namespace SE.Runtime.Military
             if (cam != null) { var q = cam.transform.rotation; cameraRotation = new quaternion(q.x, q.y, q.z, q.w); }
         }
 
-        void UploadReadability() { foreach (var b in soldierTeam) b?.Upload(); glyphs?.Upload(); UploadStanceRings(); UploadBadges(); UploadContactShadows(); UploadIcons(); }
-        void DrawReadability() { foreach (var b in soldierTeam) b?.Draw(); glyphs?.Draw(); DrawStanceRings(); DrawBadges(); DrawContactShadows(); DrawIcons(); }
-        void DisposeReadability() { foreach (var b in soldierTeam) b?.Dispose(); glyphs?.Dispose(); DisposeStanceRings(); DisposeBadges(); DisposeContactShadows(); DisposeIcons(); }
+        void UploadReadability() { foreach (var b in soldierTeam) b?.Upload(); UploadCloseSoldiers(); glyphs?.Upload(); UploadStanceRings(); UploadBadges(); UploadContactShadows(); UploadIcons(); }
+        void DrawReadability()
+        {
+            foreach (var b in soldierTeam) b?.Draw();
+            DrawCloseSoldiers();
+            if (!HideOverlays) { glyphs?.Draw(); DrawStanceRings(); DrawBadges(); }   // bodycam2: none in first person
+            DrawContactShadows();
+            if (!HideOverlays) DrawIcons();
+        }
+        void DisposeReadability() { foreach (var b in soldierTeam) b?.Dispose(); DisposeCloseSoldiers(); glyphs?.Dispose(); DisposeStanceRings(); DisposeBadges(); DisposeContactShadows(); DisposeIcons(); }
         float readabilityCamDist = 10f;   // this frame's camera distance (set before BeginReadability)
         int ReadabilityInstances()
         {

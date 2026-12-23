@@ -1976,11 +1976,15 @@ namespace SE.Runtime.App
                 int[] vehIds = Ids("veh"), airIds = Ids("air"), scaleIds = Ids("scale");
                 var vehTypes = fbStage?["vehTypes"] as JArray; var airTypes = fbStage?["airTypes"] as JArray;
                 var povs = new System.Collections.Generic.List<(string tag, int id)>();
+                // the mount as recorded (map yaw of the mount and hull, gun elevation, deg) and the camera's own attitude
+                string PovLine() => string.Format(System.Globalization.CultureInfo.InvariantCulture, " mount {0:F1} hull {1:F1} gun {2:F1} pitch {3:F1} roll {4:F1} turn {5:F2} fps {6:F0} pose {7} raise {8:F2} posture {9}",
+                    units.Pov.Facing * Mathf.Rad2Deg, units.Pov.HullFacing * Mathf.Rad2Deg, units.Pov.GunElevation * Mathf.Rad2Deg, bodyCam.MountPitch, bodyCam.MountRoll, units.Pov.TurnRate, waitFps,
+                    units.Pov.Pose, units.PovRaise, session.Units.TryGet(bodyCam.UnitId, out var plr) ? (int)((plr.Flags >> 17) & 7) : -1);
                 if (scaleIds.Length > 0) povs.Add(("rifle", scaleIds[0]));
                 for (int i = 0; i < vehIds.Length; i++)
                 {
                     string type = vehTypes != null && i < vehTypes.Count ? (string)vehTypes[i] : "";
-                    if (type == "tank" || type == "technical" || type == "apc") povs.Add((type, vehIds[i]));
+                    if (type == "tank" || type == "technical" || type == "apc" || type == "scout_buggy") povs.Add((type, vehIds[i]));
                 }
                 for (int i = 0; i < airIds.Length; i++)
                 {
@@ -1988,17 +1992,169 @@ namespace SE.Runtime.App
                     if (type == "helicopter" || type == "fighter" || type == "recon_drone") povs.Add((type, airIds[i]));
                 }
                 yield return Settle(2f);
+                // bodycam2 (2026-12-23): perf: the command view over the rows first (its frame rate is the one that must not
+                // regress), then each body cam's below
+                yield return Wait(3f);
+                Debug.Log("FB-SHOTS bodycam perf command view fps " + waitFps.ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
+                int bcTank = 0, bcRifle = 0;
                 foreach (var (tag, id) in povs)
                 {
                     if (!EnterBodyCam(id)) { Debug.Log("FB-SHOTS bodycam " + tag + ": cannot open " + id); continue; }
+                    if (tag == "rifle")
+                    {
+                        // the squad walks a few metres up the field, so its men are seen moving (gaits locked to the ground)
+                        bcRifle = id;
+                        if (units.TryGetPosition(session.Units, id, out var bcRp))
+                        {
+                            float bcRf = units.Pov.HullFacing;
+                            net.Command(new JObject { ["c"] = "move", ["units"] = new JArray(id), ["point"] = new JObject { ["x"] = session.World.Grid.BaseX(bcRp.x + Mathf.Sin(bcRf) * 1.6f), ["z"] = bcRp.y + Mathf.Cos(bcRf) * 1.6f } }, r => { });
+                        }
+                    }
+                    if (tag == "tank") bcTank = id;
                     yield return Wait(1.4f);
                     yield return Shot("bodycam_" + tag + "_a");
                     yield return Wait(1.5f);
                     yield return WindowShot("bodycam_" + tag + "_b");   // the window: the burn-in overlay with it
-                    Debug.Log("FB-SHOTS bodycam " + tag + " category " + bodyCam.Category + " kind " + bodyCam.Kind + " eye " + bodyCam.EyeMap);
+                    Debug.Log("FB-SHOTS bodycam " + tag + " category " + bodyCam.Category + " kind " + bodyCam.Kind + " eye " + bodyCam.EyeMap + PovLine() + " close " + units.CloseDrawn);
                     ToggleBodyCam(-1);
                     yield return Wait(.6f);
                 }
+                // bodycam2: the mounts seen working, a frame every quarter second. The rifle squad ordered onto the staged
+                // enemy tank (the men aim and fire; his own rifle kicks), then the tank: onto the same tank off its flank (the
+                // turret traverses, the gun elevates and fires), and once its gun has let go of the target, driven off to its
+                // rear quarter (the hull turns under the camera)
+                int bcFoe = fbStage?["target"] != null ? (int)fbStage["target"] : 0;
+                IEnumerator BcSequence(string name, int frames, float every = .25f)
+                {
+                    for (int k = 0; k < frames; k++) { yield return Wait(every); yield return Shot("bodycam_" + name + "_" + k.ToString("00")); Debug.Log("FB-SHOTS bodycam " + name + "_" + k.ToString("00") + PovLine() + " close " + units.CloseDrawn); }
+                }
+                int bcRifleFoe = fbStage?["rifleTarget"] != null ? (int)fbStage["rifleTarget"] : 0;
+                if (bcRifleFoe <= 0) bcRifleFoe = bcFoe;
+                if (bcRifle > 0 && bcRifleFoe > 0 && EnterBodyCam(bcRifle))
+                {
+                    yield return BcSequence("rifle_ready", 3, .3f);   // low ready before the order
+                    net.Command(new JObject { ["c"] = "stance", ["units"] = new JArray(bcRifle), ["stance"] = "aggressive" }, r => { });
+                    net.Command(new JObject { ["c"] = "attack", ["units"] = new JArray(bcRifle), ["target"] = bcRifleFoe }, r => Debug.Log("FB-SHOTS bodycam rifle attack: " + r));
+                    yield return BcSequence("rifle_fire", 24, .12f);   // the raise to the shoulder, the aim and the recoil, about 8 fps
+                    net.Command(new JObject { ["c"] = "stance", ["units"] = new JArray(bcRifle), ["stance"] = "holdFire" }, r => { });
+                    net.Command(new JObject { ["c"] = "hold", ["units"] = new JArray(bcRifle) }, r => { });
+                    yield return BcSequence("rifle_lower", 8, .5f);   // the fight stops: back to low ready
+                    Debug.Log("FB-SHOTS bodycam perf rifle fps " + waitFps.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " close " + units.CloseDrawn);
+                    ToggleBodyCam(-1);
+                    yield return Wait(.6f);
+                }
+                if (bcTank > 0 && EnterBodyCam(bcTank))
+                {
+                    yield return Wait(1f);
+                    if (bcFoe > 0)
+                    {
+                        net.Command(new JObject { ["c"] = "stance", ["units"] = new JArray(bcTank), ["stance"] = "aggressive" }, r => { });
+                        net.Command(new JObject { ["c"] = "attack", ["units"] = new JArray(bcTank), ["target"] = bcFoe }, r => Debug.Log("FB-SHOTS bodycam attack: " + r));
+                        yield return BcSequence("tank_trav", 16);
+                        net.Command(new JObject { ["c"] = "stance", ["units"] = new JArray(bcTank), ["stance"] = "holdFire" }, r => { });
+                        yield return Wait(6.5f);   // the turret holds a target for 6 s after its last shot (UnitRenderer wantTurret)
+                    }
+                    yield return Wait(3f);
+                    Debug.Log("FB-SHOTS bodycam perf tank fps " + waitFps.ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
+                    if (units.TryGetPosition(session.Units, bcTank, out var bcTp))
+                    {
+                        float bcHf = units.Pov.HullFacing + 2.3f;
+                        float bcMx = bcTp.x + Mathf.Sin(bcHf) * 2.5f, bcMz = bcTp.y + Mathf.Cos(bcHf) * 2.5f;
+                        net.Command(new JObject { ["c"] = "move", ["units"] = new JArray(bcTank), ["point"] = new JObject { ["x"] = session.World.Grid.BaseX(bcMx), ["z"] = bcMz } }, r => Debug.Log("FB-SHOTS bodycam move: " + r));
+                        yield return BcSequence("tank_hull", 16);
+                    }
+                    ToggleBodyCam(-1);
+                    yield return Wait(.6f);
+                }
+                // bodycam2 controls (2026-12-23, user: mouse look, WASD, overlays hidden in first person; and the rebuilt
+                // scout buggy). The buggy in the command view and from its gunner's eye; the strategy overlays around a
+                // selected squad with its order line before, inside and after the view; the mouse look on the rifleman,
+                // the tank, the buggy and the drone (bodyCam.Look, as the mouse does); and WASD driving the buggy and the
+                // rifle squad (bcSimDrive stands in for the keys), its position logged before and after
+                int bcBuggy = 0, bcDrone = 0;
+                for (int i = 0; i < vehIds.Length; i++) if (vehTypes != null && i < vehTypes.Count && (string)vehTypes[i] == "scout_buggy") bcBuggy = vehIds[i];
+                for (int i = 0; i < airIds.Length; i++) if (airTypes != null && i < airTypes.Count && (string)airTypes[i] == "recon_drone") bcDrone = airIds[i];
+                float bcFace = fbStage?["yaw"] != null ? (float)fbStage["yaw"] : 0f;
+                float bcFront = YawAlong(-Mathf.Sin(bcFace), -Mathf.Cos(bcFace));
+                string BcPos(int id) => units.TryGetPosition(session.Units, id, out var q) ? q.x.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) + "," + q.y.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) : "?";
+                if (bcBuggy > 0 && UnitAt(bcBuggy) is Vector3 bcBp)
+                {
+                    for (int v = 0; v < 3; v++)
+                    {
+                        string tag = v == 0 ? "front" : v == 1 ? "side" : "rear";
+                        float vy = v == 0 ? bcFront - 40f : v == 1 ? bcFront - 90f : bcFront + 140f, vp = v == 0 ? 20f : v == 1 ? 9f : 26f, vd = v == 1 ? .88f : .8f;
+                        AimAt(bcBp, .07f, vd, vy, vp); yield return Wait(.3f); AimAt(bcBp, .07f, vd, vy, vp);
+                        yield return Shot("bodycam_buggy_view_" + tag);
+                    }
+                    AimAt(bcBp, .05f, 4.5f, bcFront - 30f, 34f); yield return Wait(.3f); AimAt(bcBp, .05f, 4.5f, bcFront - 30f, 34f);
+                    yield return Shot("bodycam_buggy_view_tactical");
+                }
+                if (bcRifle > 0 && bcBuggy > 0 && UnitAt(bcBuggy) is Vector3 bcOp)
+                {
+                    units.Selected.Clear(); units.Selected.Add(bcRifle); units.Selected.Add(bcBuggy);
+                    if (units.TryGetPosition(session.Units, bcRifle, out var bcRq))
+                        net.Command(new JObject { ["c"] = "move", ["units"] = new JArray(bcRifle), ["point"] = new JObject { ["x"] = session.World.Grid.BaseX(bcRq.x + 1.4f), ["z"] = bcRq.y - 1.4f } }, r => { });
+                    AimAt(bcOp, .05f, 2.6f, bcFront - 30f, 30f); yield return Settle(.8f); AimAt(bcOp, .05f, 2.6f, bcFront - 30f, 30f);
+                    yield return WindowShot("bodycam_overlay_before");
+                    if (EnterBodyCam(bcBuggy))
+                    {
+                        yield return Wait(1.6f);
+                        yield return WindowShot("bodycam_overlay_in");
+                        Debug.Log("FB-SHOTS bodycam overlays hidden " + UnitRenderer.HideOverlays + " keys " + SE.Runtime.Input.InputFacade.BodyCamKeys + " cursor " + Cursor.lockState);
+                        ToggleBodyCam(-1);
+                        yield return Wait(.8f);
+                    }
+                    AimAt(bcOp, .05f, 2.6f, bcFront - 30f, 30f); yield return Settle(.5f); AimAt(bcOp, .05f, 2.6f, bcFront - 30f, 30f);
+                    yield return WindowShot("bodycam_overlay_after");
+                    Debug.Log("FB-SHOTS bodycam overlays after " + UnitRenderer.HideOverlays + " keys " + SE.Runtime.Input.InputFacade.BodyCamKeys + " cursor " + Cursor.lockState);
+                    units.Selected.Clear();
+                }
+                IEnumerator BcLook(string tag, int id, float yawA, float pitchA, float yawB, float pitchB)
+                {
+                    if (id <= 0 || !EnterBodyCam(id)) yield break;
+                    yield return Wait(1.2f);
+                    yield return Shot("bodycam_look_" + tag + "_0");
+                    for (int k = 1; k <= 2; k++)
+                    {
+                        float ty = k == 1 ? yawA : yawB, tp = k == 1 ? pitchA : pitchB;
+                        // the mouse moving for a third of a second, as a hand would
+                        for (int m = 0; m < 10; m++) { bodyCam.Look((ty - bodyCam.LookYaw) * .3f, (tp - bodyCam.LookPitch) * .3f); yield return Wait(.035f); }
+                        yield return Wait(.15f);
+                        yield return Shot("bodycam_look_" + tag + "_" + k);
+                        Debug.Log("FB-SHOTS bodycam look " + tag + "_" + k + " yaw " + bodyCam.LookYaw.ToString("F0") + " pitch " + bodyCam.LookPitch.ToString("F0") + " body " + (units.PovBodyTurn * Mathf.Rad2Deg).ToString("F0"));
+                    }
+                    yield return Wait(3.2f);   // let go: it settles back to the mount
+                    yield return Shot("bodycam_look_" + tag + "_settled");
+                    Debug.Log("FB-SHOTS bodycam look " + tag + " settled yaw " + bodyCam.LookYaw.ToString("F1"));
+                    ToggleBodyCam(-1);
+                    yield return Wait(.6f);
+                }
+                yield return BcLook("rifle", bcRifle, 30f, -12f, 110f, 0f);
+                yield return BcLook("tank", bcTank, -75f, 0f, 150f, -8f);
+                yield return BcLook("buggy", bcBuggy, -120f, 5f, 90f, -10f);
+                yield return BcLook("drone", bcDrone, 120f, 25f, -60f, -15f);
+                IEnumerator BcDrive(string tag, int id, Vector2[] keys, int[] frames)
+                {
+                    if (id <= 0 || !EnterBodyCam(id)) yield break;
+                    yield return Wait(1.2f);
+                    Debug.Log("FB-SHOTS bodycam drive " + tag + " from " + BcPos(id) + " can " + bodyCam.CanDrive);
+                    int n = 0;
+                    for (int s = 0; s < keys.Length; s++)
+                    {
+                        bcSimDrive = keys[s];
+                        for (int k = 0; k < frames[s]; k++) { yield return Wait(.35f); yield return Shot("bodycam_drive_" + tag + "_" + (n++).ToString("00")); }
+                        Debug.Log("FB-SHOTS bodycam drive " + tag + " keys " + keys[s] + " at " + BcPos(id) + " speed " + units.Pov.Speed.ToString("F3") + " reply '" + bcDriveReply + "'");
+                    }
+                    bcSimDrive = Vector2.zero;
+                    yield return Wait(2f);
+                    Debug.Log("FB-SHOTS bodycam drive " + tag + " released at " + BcPos(id) + " speed " + units.Pov.Speed.ToString("F3"));
+                    yield return Wait(1f);
+                    Debug.Log("FB-SHOTS bodycam drive " + tag + " stopped at " + BcPos(id) + " speed " + units.Pov.Speed.ToString("F3"));
+                    ToggleBodyCam(-1);
+                    yield return Wait(.6f);
+                }
+                yield return BcDrive("buggy", bcBuggy, new[] { new Vector2(0f, 1f), new Vector2(-1f, 1f), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -1f) }, new[] { 3, 3, 2, 4, 3 });   // short legs: the field past the row has ruins (a buggy driven into one stops there) and a long left turn swings it back into the parked row
+                yield return BcDrive("rifle", bcRifle, new[] { new Vector2(0f, 1f), new Vector2(1f, 0f) }, new[] { 5, 4 });
                 rts.PitchOverride = -1f;
             }
             // explosions lane (2026-12-22): every kind of blast framed mid-explosion, and a timed barrage (GameBootstrap.ExplosionShots.cs);

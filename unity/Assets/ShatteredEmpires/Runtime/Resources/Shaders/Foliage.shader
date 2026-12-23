@@ -47,11 +47,20 @@ Shader "SE/Foliage"
         uint SE_InstanceIndex(uint id) { return _SE_VisibleParams.x > .5 ? _SE_Visible[(uint)_SE_VisibleParams.y + id] : id; }
         float4 _SE_ImageOffset;
         float _Wind, _Cutoff, _LeafMean, _Rock;
+        float _SE_FirstPerson;   // bodycam2: 1 while the body cam is open (GameBootstrap.BodyCamControl)
         TEXTURE2D(_LeavesTex); SAMPLER(sampler_LeavesTex);
         TEXTURE2D(_RockTex); SAMPLER(sampler_RockTex);
         float4 _RockTex_TexelSize;
 
         float SE_NHash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+        // bodycam2: with the body cam open, a tree's or shrub's leaves and twigs within a few metres of the lens dither away
+        // (a bush beside the man filled the whole frame); its shadow stays. Rocks are left alone
+        void SE_LensClip(float3 positionWS, float4 positionCS)
+        {
+            if (_SE_FirstPerson < .5 || _Rock > .5) return;
+            float k = saturate((distance(positionWS, _WorldSpaceCameraPos) - .04) / .07);   // gone within ~1 m, whole past ~2.75 m
+            clip(k - SE_NHash(floor(positionCS.xy)) * .999 - .0005);
+        }
 
         // The instance transform and the wind (InstancedLit's bend, unchanged, so grass, shrubs and trees still bow
         // together in a gust front), plus a leaf flutter on the cards of trees and shrubs.
@@ -172,6 +181,7 @@ Shader "SE/Foliage"
 
             half4 frag(Varyings i) : SV_Target
             {
+                SE_LensClip(i.positionWS, i.positionCS);
                 half3 n = (half3)normalize(i.normalWS);
                 bool rock = _Rock > .5;
                 bool leaf = i.surface == 12u;
@@ -327,14 +337,14 @@ Shader "SE/Foliage"
             #pragma vertex vert
             #pragma fragment frag
             struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float2 surface : TEXCOORD1; };
-            struct DepthVaryings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation uint surface : TEXCOORD1; };
+            struct DepthVaryings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation uint surface : TEXCOORD1; float3 positionWS : TEXCOORD2; };
             DepthVaryings vert(Attributes v, uint instanceID : SV_InstanceID)
             {
                 float3 p, n, root, s; float4 c;
                 SE_NatureTransform(instanceID, v.positionOS, v.normalOS, (uint)v.surface.x == 12u, p, n, c, root, s);
-                DepthVaryings o; o.positionCS = TransformWorldToHClip(p); o.uv = v.uv; o.surface = (uint)v.surface.x; return o;
+                DepthVaryings o; o.positionCS = TransformWorldToHClip(p); o.uv = v.uv; o.surface = (uint)v.surface.x; o.positionWS = p; return o;
             }
-            half4 frag(DepthVaryings i) : SV_Target { if (i.surface == 12u) clip(SE_LeafAlpha(i.uv) - (half)_Cutoff); return 0; }
+            half4 frag(DepthVaryings i) : SV_Target { SE_LensClip(i.positionWS, i.positionCS); if (i.surface == 12u) clip(SE_LeafAlpha(i.uv) - (half)_Cutoff); return 0; }
             ENDHLSL
         }
     }

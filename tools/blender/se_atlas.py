@@ -268,7 +268,7 @@ def _shape_mask(nt, pos, shapes):
     return total
 
 
-def _bake_material(src, mode, markings, ground=0.0, camo_scale=1.9, seed=0.0, camo=None, panels=0.0):
+def _bake_material(src, mode, markings, ground=0.0, camo_scale=1.9, seed=0.0, camo=None, panels=0.0, mark_fade=0.0):
     camo = camo or CAMO
     """Emission material for the bake. mode 'col' -> final albedo, 'mask' -> team mask in R."""
     key = src.get('sa_key', 'paint')
@@ -284,6 +284,10 @@ def _bake_material(src, mode, markings, ground=0.0, camo_scale=1.9, seed=0.0, ca
     sepn = _n(nt, 'ShaderNodeSeparateXYZ'); nt.links.new(geo.outputs['Normal'], sepn.inputs[0])
     team = 1.0 if s.get('team') else 0.0
     shape = _shape_mask(nt, pos, markings) if markings and s['col'] == 'camo' else None
+    # bodycam2 (the scout buggy): a sun-faded, scuffed marking; the shape scaled down and broken by a fine wear noise
+    if mark_fade and shape is not None:
+        wear = _smooth(nt, _noise(nt, pos, 90., 3, .65), .38, .62)
+        shape = _math(nt, 'MULTIPLY', shape, _math(nt, 'MULTIPLY', _math(nt, 'ADD', _math(nt, 'MULTIPLY', wear, .55), .45), 1.0 - mark_fade))
     if mode == 'mask':
         val = shape if shape is not None else team
         if isinstance(val, float):
@@ -359,7 +363,7 @@ def _bake_material(src, mode, markings, ground=0.0, camo_scale=1.9, seed=0.0, ca
     return m
 
 
-def bake(objs, layer, out_dir, size=1024, markings=(), ground=0.0, samples=48, margin=8, seed=0.0, camo=None, camo_scale=1.9, panels=0.0):
+def bake(objs, layer, out_dir, size=1024, markings=(), ground=0.0, samples=48, margin=8, seed=0.0, camo=None, camo_scale=1.9, panels=0.0, mark_fade=0.0):
     """Bake colour and team mask of objs (already packed into one UV square) into <out_dir>/<layer>.png (RGBA)."""
     import numpy as np
     scene = bpy.context.scene
@@ -379,7 +383,7 @@ def bake(objs, layer, out_dir, size=1024, markings=(), ground=0.0, samples=48, m
             orig = list(me.materials)
             saved.append((me, orig))
             for i, src in enumerate(orig):
-                bm = _bake_material(src, mode, markings, ground, camo_scale=camo_scale, seed=seed, camo=camo, panels=panels)
+                bm = _bake_material(src, mode, markings, ground, camo_scale=camo_scale, seed=seed, camo=camo, panels=panels, mark_fade=mark_fade)
                 tex = bm.node_tree.nodes.new('ShaderNodeTexImage'); tex.image = img
                 bm.node_tree.nodes.active = tex
                 me.materials[i] = bm

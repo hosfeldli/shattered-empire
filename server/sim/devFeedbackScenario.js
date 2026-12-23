@@ -620,12 +620,36 @@ export function stageVehicles(game) {
   // about a minute (the client's 'veh' group frames the drone at work: veh_repair_drone_*)
   const tank = veh[types.indexOf('tank')];
   if (tank) tank.hp = Math.round(tank.maxHp * .3);
+  // bodycam2 (2026-12-23): an enemy tank (hold fire) square off the tank's flank, 5 out on the side away from the rows, so
+  // the body cam captures can order the tank to engage it (the turret traverses about 90 degrees and the gun fires)
+  let target = null;
+  const foe = game.civs.find((c) => c && c.id !== me.id && !c.horde);
+  if (tank && foe) {
+    const sides = [1, -1].map((s) => ({ x: wrapX(tank.x + Math.sin(yaw + s * 1.57) * 5), z: tank.z + Math.cos(yaw + s * 1.57) * 5 }));
+    sides.sort((a, b) => Math.hypot(dxBetween(best.c.x, b.x), b.z - best.c.z) - Math.hypot(dxBetween(best.c.x, a.x), a.z - best.c.z));
+    for (const p of sides) { if (!dry(p) || !stand(p, 'tank')) continue; target = game.spawn(foe, 'tank', p, .3); if (target) break; }
+    if (target) Object.assign(target, { mode: 'guard', stance: 'holdFire', yaw: yaw + Math.PI });
+  }
+  // and an enemy rifle squad (hold fire) 1.7 in front of your rifle squad, inside its range, for the body cam's weapon-raise
+  // frames: men facing infantry kneel and shoot from the shoulder (enemy armour within 6 would put them flat on the ground)
+  let rifleTarget = null;
+  const ours = scale[0];
+  if (ours && foe) {
+    for (const k of [1.7, 1.5, 1.9, 1.3]) {
+      const p = { x: wrapX(ours.x + Math.sin(yaw) * k), z: ours.z + Math.cos(yaw) * k };
+      if (!dry(p) || !stand(p, 'rifle_squad')) continue;
+      rifleTarget = game.spawn(foe, 'rifle_squad', p, .05);
+      if (rifleTarget) break;
+    }
+    if (rifleTarget) Object.assign(rifleTarget, { mode: 'guard', stance: 'holdFire', yaw: yaw + Math.PI });
+    ours.coverReady = 1e9;   // fights where it stands (no dash into the bushes for cover out of the frames)
+  }
   game.refreshVisibility();
   return {
     reply: { t: 'ack', scenario: {
       name: 'fbveh', arena: tileAt(best.c.x, best.c.z), A: veh.map((u) => u.id), B: [],
       fb: { home: { id: home.id, x: home.x, z: home.z }, field: best.c, row: { x: best.d.x, z: best.d.z }, yaw,
-        veh: veh.map((u) => u.id), vehTypes: types, scale: scale.map((u) => u.id), air: air.map((u) => u.id), airTypes },
+        veh: veh.map((u) => u.id), vehTypes: types, scale: scale.map((u) => u.id), air: air.map((u) => u.id), airTypes, target: target?.id ?? 0, rifleTarget: rifleTarget?.id ?? 0 },
     } },
   };
 }
