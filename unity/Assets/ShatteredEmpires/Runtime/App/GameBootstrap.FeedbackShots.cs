@@ -116,7 +116,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" ? "fbveh" : group == "ruins" ? "fbruins" : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" ? "fbreadable" : group == "art" ? "fbart" : "fbshots";
+            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" ? "fbveh" : group == "ruins" ? "fbruins" : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" ? "fbreadable" : group == "art" ? "fbart" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -490,6 +490,53 @@ namespace SE.Runtime.App
                     Cam(at, 7f, yaw); yield return Settle(2.5f); Cam(at, 7f, yaw); yield return Shot(tag + "_tactical_dusk");
                     atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
                 }
+                rts.PitchOverride = -1f;
+            }
+
+            // daynight (2026-12-23): the day-night cycle (opt-in, 'fbref' staging: --scenario=ref --only=daynight). The units
+            // on the coast and the home base at tactical zoom at dawn, noon, dusk and night (the clock pinned, fbDayTime), a
+            // sequence through dusk, and the frame time (mean, p99, worst) with the fixed day and at noon, dusk and night.
+            if (RunOf("daynight") == battleKey && only.Contains(",daynight,"))
+            {
+                string tag = "daynight_" + opts.Get("biome", "auto");
+                var home = P(fbStage?["home"]);
+                var coastAt = fbStage?["coast"] is JObject ? P(fbStage["coast"]) : home;
+                var sea = fbStage?["seaward"] is JObject dnSea ? new Vector2((float)dnSea["x"], (float)dnSea["z"]) : new Vector2(1f, 0f);
+                float seaYawD = YawAlong(sea.x, sea.y);
+                float keepDay = fbDayTime;
+                IEnumerator DayView(string name, Vector3 at, float d, float yaw, float settle = 2.5f)
+                {
+                    Cam(at, d, yaw); yield return Settle(settle); Cam(at, d, yaw); yield return Shot(tag + "_" + name);
+                }
+                foreach (var (pn, ps) in new[] { ("dawn", 15f), ("noon", 480f), ("dusk", 955f), ("night", 1080f) })
+                {
+                    fbDayTime = ps;
+                    yield return DayView(pn + "_units", coastAt, 6f, seaYawD - 30f);
+                    yield return DayView(pn + "_base", home, 7f, seaYawD + 150f);
+                }
+                for (int k = 0; k <= 8; k++)
+                {
+                    fbDayTime = 880f + 20f * k;
+                    yield return DayView("dusk_seq_" + k, coastAt, 6f, seaYawD - 30f, k == 0 ? 2.5f : .6f);
+                }
+                // the frame time: a fixed day (the cycle off), then the cycle at noon, dusk and night, the clock running
+                foreach (var (pn, ps) in new[] { ("fixedday", -1f), ("noon", 480f), ("dusk", 955f), ("night", 1080f) })
+                {
+                    fbDayTime = ps; float pinnedFrom = ps;
+                    Cam(coastAt, 6f, seaYawD - 30f); yield return Settle(1.5f);
+                    var dts = new System.Collections.Generic.List<float>(600);
+                    float until = Time.realtimeSinceStartup + 6f, last = Time.realtimeSinceStartup;
+                    while (Time.realtimeSinceStartup < until)
+                    {
+                        yield return null;
+                        float now = Time.realtimeSinceStartup; dts.Add((now - last) * 1000f); last = now;
+                        if (pinnedFrom >= 0f) fbDayTime = pinnedFrom + 20f * (6f - (until - now));   // the sun moving, 20x real time
+                    }
+                    dts.Sort();
+                    float mean = 0f; foreach (var v in dts) mean += v; mean /= Mathf.Max(1, dts.Count);
+                    Debug.Log($"FB-SHOTS perf {tag} {pn}: {1000f / Mathf.Max(.1f, mean):0.0} fps, mean {mean:0.00} ms, p99 {dts[Mathf.Min(dts.Count - 1, (int)(dts.Count * .99f))]:0.00} ms, worst {dts[dts.Count - 1]:0.00} ms over {dts.Count} frames");
+                }
+                fbDayTime = keepDay;
                 rts.PitchOverride = -1f;
             }
 

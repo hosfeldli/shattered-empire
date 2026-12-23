@@ -89,6 +89,8 @@ namespace SE.Runtime.UI
             clock.Add(new Glyph("clock", "se-clock-glyph"));
             clockText = L("0:00", "se-clock-text", clock);
             clockText.pickingMode = PickingMode.Ignore;
+            dayDial = new DayDial();   // daynight: the time of day beside the clock (hidden with the cycle off)
+            clock.Add(dayDial);
             clock.style.display = DisplayStyle.None;
 
             focusPill = UiKit.Fx(L("", "se-status-pill", topbar), "se-fx--cdown");

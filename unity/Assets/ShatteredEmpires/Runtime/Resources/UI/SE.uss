@@ -516,6 +516,7 @@
     background-color: rgba(8, 12, 14, 0.86); border-width: 1px; border-color: var(--se-line); border-radius: 4px;
 }
 .se-clock-glyph { width: 14px; height: 14px; margin-right: 6px; }
+.se-clock-day { width: 22px; height: 13px; margin-left: 7px; }
 .se-clock-text { -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 15px; letter-spacing: 0.5px; padding: 0; margin: 0; }
 
 /* ruleset-scoped placement: clear of the clock and of the console */

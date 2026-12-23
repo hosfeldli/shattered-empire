@@ -148,9 +148,89 @@ namespace SE.Runtime.Effects
         static readonly float[] TFogRange =    { .86f,    1f,     .92f,    .80f };
         static readonly float[] TShafts =      { 1.5f,    1f,     1.4f,    0f };
         static readonly float[] TCity =        { 1.3f,    1f,     1.9f,    2.8f };  // lit windows (_SE_CityPower)
-        static readonly float[] TUnitLift =    { 1.18f,   1.16f,  1.2f,    1.32f }; // units and threats a little brighter than the land
+        static readonly float[] TUnitLift =    { 1.18f,   1.16f,  1.26f,   1.55f }; // units and threats a little brighter than the land (daynight: more at dusk and night, so units stay clear)
         static readonly string[] TSky =        { "SkyDawn", null, "SkyDusk", "SkyNight" };
         int Tod => biomeGrade ? Mathf.Clamp(TimeOfDay, 0, 3) : 1;
+
+        // ------------------------------------------------------------------ day-night cycle (daynight, 2026-12-23)
+        /// <summary>Seconds into the day-night cycle (0 = sunrise), or -1 for the fixed <see cref="TimeOfDay"/>. Set every frame
+        /// by GameBootstrap.DayNight from the server's match clock (defs.DAY_CYCLE), so every player and spectator sees the
+        /// same hour. The cycle blends the four presets above (<see cref="W"/>) and moves the sun along one arc: east at
+        /// sunrise, high at noon, west at sunset, then the moon swings on round the north back to the east, so the light's
+        /// direction is continuous all the way round (no jump, no stepping). A Blight night wave (<see cref="Night"/>)
+        /// overrides it: the cycle eases back to the day while the scripted night darkens, so the two never stack.</summary>
+        public float CycleTime = -1f;
+        public float CyclePeriod = 1200f, CycleDay = 960f;
+        /// <summary>The presets' weights (dawn, day, dusk, night) this frame: one-hot on the fixed time of day.</summary>
+        readonly float[] W = { 0f, 1f, 0f, 0f };
+        public bool CycleOn => biomeGrade && CycleTime >= 0f;
+        float T(float[] tbl) => W[0] * tbl[0] + W[1] * tbl[1] + W[2] * tbl[2] + W[3] * tbl[3];
+        Color TC(Color[] tbl) => tbl[0] * W[0] + tbl[1] * W[1] + tbl[2] * W[2] + tbl[3] * W[3];
+        void OneHot(int t) { for (int i = 0; i < 4; i++) W[i] = i == t ? 1f : 0f; }
+
+        /// <summary>The presets' weights at <paramref name="c"/> seconds into a cycle of <paramref name="period"/> with
+        /// <paramref name="day"/> seconds of daylight: dawn eases into the day over the first eighth of it, the day into dusk
+        /// over the last eighth, dusk into night over the first quarter of the dark and night back into dawn over its last.</summary>
+        public static void CycleWeights(float c, float period, float day, float[] w)
+        {
+            w[0] = w[1] = w[2] = w[3] = 0f;
+            float a = day * .125f, n = (period - day) * .25f;
+            if (c < a) { float s = Mathf.SmoothStep(0f, 1f, c / a); w[0] = 1f - s; w[1] = s; }
+            else if (c < day - a) w[1] = 1f;
+            else if (c < day) { float s = Mathf.SmoothStep(0f, 1f, (c - day + a) / a); w[1] = 1f - s; w[2] = s; }
+            else if (c < day + n) { float s = Mathf.SmoothStep(0f, 1f, (c - day) / n); w[2] = 1f - s; w[3] = s; }
+            else if (c < period - n) w[3] = 1f;
+            else { float s = Mathf.SmoothStep(0f, 1f, (c - period + n) / n); w[3] = 1f - s; w[0] = s; }
+        }
+
+        /// <summary>The cycle's light direction: the sun from the dawn preset's bearing (east) through the biome's noon height
+        /// to the dusk preset's (west) over the day, then the moon on round through the north, highest mid-night, back to
+        /// the dawn bearing. The presets' own directions are the cycle's at sunrise and sunset.</summary>
+        void CycleSun(int b, float c)
+        {
+            float adj = (BSunElevation[b] - 48f) * .2f, rise = TElevation[0] + adj, set = TElevation[2] + adj;
+            if (c < CycleDay)
+            {
+                float u = c / CycleDay, low = Mathf.Lerp(rise, set, u);
+                SunAzimuth = 64f - 238f * u + 92f * u * u;   // 64 at sunrise, -32 at noon (the day preset), -82 at sunset
+                SunElevation = low + (BSunElevation[b] - low) * Mathf.Sin(Mathf.PI * u);
+            }
+            else
+            {
+                float v = (c - CycleDay) / Mathf.Max(1f, CyclePeriod - CycleDay), low = Mathf.Lerp(set, rise, v);
+                SunAzimuth = -82f - 214f * v;                 // on round through the north to the sunrise bearing (64 - 360)
+                SunElevation = low + (TElevation[3] + adj - low) * Mathf.Sin(Mathf.PI * v);
+            }
+        }
+
+        /// <summary>The presets' sun tint, ambient, haze, exposure and sky, blended by <see cref="W"/> on the biome's own.</summary>
+        void BlendMood(int b)
+        {
+            float amount = 0f; Color tint = Color.clear; int top = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                amount += W[i] * (TTintAmount[i] < 0 ? BSunTintAmount[b] : TTintAmount[i]);
+                tint += W[i] * (i == 1 ? BSunTint[b] : Color.Lerp(BSunTint[b], TSunTint[i], .8f));
+                if (W[i] > W[top]) top = i;
+            }
+            SunTintAmount = amount; SunTint = tint;
+            AmbientTint = BAmbient[b] * TC(TAmbient); Haze = BHaze[b] * (1f - .3f * W[3]); Exposure = BExposure[b] + T(TExposure);
+            SkyPhoto = TSky[top]; SkyExposure = 1f - .1f * W[3];
+            Shader.SetGlobalVector(TimeOfDayId, new Vector4(top, W[3], W[0] + W[2], 0f));
+        }
+
+        /// <summary>Per frame in a match with the cycle on: the weights at the clock, the Blight's scripted night taking over
+        /// from the cycle's (eased back to the day as it darkens), the sun on its arc and the blended mood.</summary>
+        void CycleFrame()
+        {
+            int b = Mathf.Clamp(Biome, 0, BSunElevation.Length - 1);
+            float c = Mathf.Repeat(CycleTime, CyclePeriod);
+            CycleWeights(c, CyclePeriod, CycleDay, W);
+            float scripted = Mathf.Clamp01(Night);
+            if (scripted > 0f) { for (int i = 0; i < 4; i++) W[i] *= 1f - scripted; W[1] += scripted; }
+            CycleSun(b, c);
+            BlendMood(b);
+        }
         /// <summary>ACES's offsets to the grade that was tuned under the Neutral tonemapper: ACES darkens the mid-tones and
         /// adds its own contrast and saturation. -grade exposure,contrast,saturation overrides them (look reviews).</summary>
         static float AcesExposure = .55f, AcesContrast = -8f, AcesSaturation = -4f;
@@ -186,12 +266,10 @@ namespace SE.Runtime.Effects
             // the biome's day, carried into the time of day: a low sun keeps a little of the biome's height and colour
             SunElevation = TElevation[t] < 0 ? BSunElevation[b] : TElevation[t] + (BSunElevation[b] - 48f) * .2f;
             SunAzimuth = TAzimuth[t];
-            SunTintAmount = TTintAmount[t] < 0 ? BSunTintAmount[b] : TTintAmount[t];
-            SunTint = t == 1 ? BSunTint[b] : Color.Lerp(BSunTint[b], TSunTint[t], .8f);
-            AmbientTint = BAmbient[b] * TAmbient[t]; Haze = BHaze[b] * (t == 3 ? .7f : 1f); Exposure = BExposure[b] + TExposure[t];
-            lightning = 0;
-            SkyPhoto = TSky[t]; Impact = 0; SkyExposure = t == 3 ? .9f : 1f; SkyTint = Color.white;
-            Shader.SetGlobalVector(TimeOfDayId, new Vector4(t, t == 3 ? 1f : 0f, t == 0 || t == 2 ? 1f : 0f, 0f));
+            lightning = 0; Impact = 0; SkyTint = Color.white;
+            // daynight: one preset is the cycle's blend with all its weight on it (the same tint, ambient, haze, exposure and sky)
+            OneHot(t);
+            if (CycleTime >= 0f) CycleFrame(); else BlendMood(b);
         }
 
         void UpdateValley(WorldModel world, float time)
@@ -377,16 +455,18 @@ namespace SE.Runtime.Effects
             bloom.intensity.Override(.1f * Mathf.Clamp01(Glare) + .14f * Mathf.Clamp01(Night)); bloom.scatter.Override(.55f);
             Shader.SetGlobalFloat(GlareId, Mathf.Clamp01(Glare));
             int tod = Tod;
+            // daynight: the cycle's preset weights, sun arc and mood at the match clock; else all weight on the fixed preset
+            if (CycleOn) CycleFrame(); else OneHot(tod);
             // lighting pass (2026-12-22): a stronger sun and darker shade in clear weather (was 1.38 and .85, with the
             // ambient 12% brighter), so shadows read as shadows; overcast flattens it back to the old soft light.
             // blightatmo: a night wave dims the sun to moonlight, a dense mass at the view shades it (BlightSky, Night, MassShade)
             float night = Mathf.Clamp01(Night), gloom = Mathf.Clamp01(BlightSky), shade = Mathf.Clamp01(MassShade);
             float dark = Mathf.Lerp(1f, .2f, night) * (1f - .3f * shade) * (1f - .2f * gloom);
-            sun.intensity = (Mathf.Lerp(1.58f, .94f, overcast) * TSun[tod] * dark + flash * 2.5f) * Dim;   // 0.8.1 polish: .78 under full overcast read as dusk in storms
+            sun.intensity = (Mathf.Lerp(1.58f, .94f, overcast) * T(TSun) * dark + flash * 2.5f) * Dim;   // 0.8.1 polish: .78 under full overcast read as dusk in storms
             // the low sun's colour greys under cloud; a night wave turns it to moonlight
-            sun.color = Color.Lerp(Color.Lerp(Color.Lerp(new Color(1f, .97f, .92f), new Color(.93f, .96f, 1f), overcast), SunTint, SunTintAmount * (tod == 1 ? 1f : 1f - overcast * .55f)), new Color(.6f, .7f, 1f), night * .85f);
+            sun.color = Color.Lerp(Color.Lerp(Color.Lerp(new Color(1f, .97f, .92f), new Color(.93f, .96f, 1f), overcast), SunTint, SunTintAmount * Mathf.Lerp(1f - overcast * .55f, 1f, W[1])), new Color(.6f, .7f, 1f), night * .85f);
             if (SunElevation >= 0) sun.transform.rotation = Quaternion.Euler(SunElevation, SunAzimuth, 0);
-            sun.shadowStrength = Mathf.Lerp(Mathf.Lerp(.95f, .55f, overcast) * TShadow[tod], .4f, night);
+            sun.shadowStrength = Mathf.Lerp(Mathf.Lerp(.95f, .55f, overcast) * T(TShadow), .4f, night);
             float flareK = Mathf.Clamp01(FlareLight) * night;
             if (flareK > 0f && FlareLightDir.sqrMagnitude > .01f)
             {
@@ -419,13 +499,13 @@ namespace SE.Runtime.Effects
             // R2: the biome's air colours the distance (dusty warm desert, cold blue boreal, golden autumn), less so under cloud
             horizon = Color.Lerp(horizon, horizon * BHorizon[look], 1f - overcast * .6f);
             // the time of day's air (dawn's rose, dusk's amber, night's blue-black), less so under cloud except at night
-            horizon = Color.Lerp(horizon, horizon * THorizon[tod], tod == 3 ? 1f : 1f - overcast * .5f);
+            horizon = Color.Lerp(horizon, horizon * TC(THorizon), Mathf.Lerp(1f - overcast * .5f, 1f, W[3]));
             // blightatmo: the Blight's air is a sick olive, a night wave's a deep blue-black
             horizon = Color.Lerp(horizon, new Color(.3f, .37f, .24f), gloom * .8f);
             horizon = Color.Lerp(horizon, new Color(.05f, .065f, .1f), night * .9f);
             RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear;
             RenderSettings.fogColor = horizon;
-            float fogScale = (1f - Mathf.Clamp01(Fog * 0.7f + Rain * 0.35f)) * BFogRange[look] * TFogRange[tod] * (1f - .18f * gloom);
+            float fogScale = (1f - Mathf.Clamp01(Fog * 0.7f + Rain * 0.35f)) * BFogRange[look] * T(TFogRange) * (1f - .18f * gloom);
             // ranges are measured from the logical eye: the telephoto camera stands EyeOffset further back
             float eyeOffset = ViewLod.Telephoto ? ViewLod.EyeOffset : 0f;
             RenderSettings.fogStartDistance = camDistance * 1.65f * fogScale + eyeOffset;
@@ -436,8 +516,8 @@ namespace SE.Runtime.Effects
             sky.SetColor(HorizonId, horizon);
             sky.SetFloat(OvercastId, Mathf.Max(overcast, gloom * .75f));
             sky.SetFloat(FlashId, flash * 0.6f);
-            grading.saturation.Override(Mathf.Lerp(-5f, -15f, overcast) + BSaturation[look] + TSaturation[tod] + AcesSaturation - 10f * gloom - 18f * night);
-            if (whiteBalance != null) { whiteBalance.temperature.Override((BWarmth[look] + TWarmth[tod]) * (1f - overcast * .5f) - 14f * night); whiteBalance.tint.Override(-9f * gloom * (1f - night)); }
+            grading.saturation.Override(Mathf.Lerp(-5f, -15f, overcast) + BSaturation[look] + T(TSaturation) + AcesSaturation - 10f * gloom - 18f * night);
+            if (whiteBalance != null) { whiteBalance.temperature.Override((BWarmth[look] + T(TWarmth)) * (1f - overcast * .5f) - 14f * night); whiteBalance.tint.Override(-9f * gloom * (1f - night)); }
             grading.postExposure.Override(Exposure + AcesExposure + flash * .8f + kick * .35f);
             grading.contrast.Override(Mathf.Lerp(8f, 4f, overcast) + AcesContrast + 6f * night);
             if (liftGammaGain != null)
@@ -449,11 +529,11 @@ namespace SE.Runtime.Effects
             // shared lighting globals: lit windows at dusk and night, units kept a little brighter than the land, the
             // sky the water reflects (WaterSurface: the horizon's colour, so a dusk sea turns amber), and contact shadows
             // as dark as the sun's shadow is strong
-            Shader.SetGlobalFloat(CityPowerId, biomeGrade ? TCity[tod] : 1f);
-            Shader.SetGlobalFloat(UnitLiftId, TUnitLift[tod]);
+            Shader.SetGlobalFloat(CityPowerId, biomeGrade ? T(TCity) : 1f);
+            Shader.SetGlobalFloat(UnitLiftId, T(TUnitLift));
             var skyReflect = Color.Lerp(horizon, ambientSky, .35f).linear;
-            Shader.SetGlobalVector(SkyReflectId, new Vector4(skyReflect.r, skyReflect.g, skyReflect.b, biomeGrade ? (tod == 1 ? .3f : .55f) : 0f));
-            SE.Runtime.Military.UnitRenderer.ContactStrength = BContact[look] * Mathf.Lerp(1f, .7f, overcast) * (tod == 3 ? .8f : 1f) * Mathf.Lerp(1f, .7f, night);
+            Shader.SetGlobalVector(SkyReflectId, new Vector4(skyReflect.r, skyReflect.g, skyReflect.b, biomeGrade ? Mathf.Lerp(.55f, .3f, W[1]) : 0f));
+            SE.Runtime.Military.UnitRenderer.ContactStrength = BContact[look] * Mathf.Lerp(1f, .7f, overcast) * Mathf.Lerp(1f, .8f, W[3]) * Mathf.Lerp(1f, .7f, night);
             // a soft frame close in (the battlefield view), almost none at strategic zoom where the edges matter
             vignette.intensity.Override(Mathf.Lerp(.15f, .05f, Mathf.InverseLerp(4f, 60f, camDistance)) + Storm * .04f + night * .1f + gloom * .04f);
             UpdateDepthOfField(camDistance, eyeOffset);
@@ -463,7 +543,7 @@ namespace SE.Runtime.Effects
             {
                 shafts ??= new SunShafts();
                 float elevation = Mathf.Asin(Mathf.Clamp(-sun.transform.forward.y, -1f, 1f)) * Mathf.Rad2Deg;
-                shafts.Draw(cam, DepthAvailable, .28f * BShafts[look] * TShafts[tod] * Mathf.Clamp01(1f - overcast * 1.1f) * Dim * (1f - night) * (1f - .5f * gloom), elevation, camDistance, BShaftHaze[look]);
+                shafts.Draw(cam, DepthAvailable, .28f * BShafts[look] * T(TShafts) * Mathf.Clamp01(1f - overcast * 1.1f) * Dim * (1f - night) * (1f - .5f * gloom), elevation, camDistance, BShaftHaze[look]);
             }
             var windU = MapSpace.W(WindMap);
             // Cloud fields drift by an integrated offset (wind x time would jump whenever the wind changed);
@@ -488,7 +568,7 @@ namespace SE.Runtime.Effects
             Shader.SetGlobalVector(FogBankId, new Vector4(fogBankY + .35f, 1.1f + Fog * .9f, RegionalWeather ? Mathf.Clamp01(VisualIntensity) : 0f, 0f));
             // R2: standing valley mist over the map's low ground (thicker on cool, damp biomes; none in the desert)
             if (biomeGrade) UpdateValley(world, time);
-            Shader.SetGlobalVector(ValleyId, new Vector4(valleyY, .55f, biomeGrade ? Mathf.Clamp01(BValleyMist[look] * TMist[tod]) : 0f, 0f));
+            Shader.SetGlobalVector(ValleyId, new Vector4(valleyY, .55f, biomeGrade ? Mathf.Clamp01(BValleyMist[look] * T(TMist)) : 0f, 0f));
             // Rain and snow (weather pass, 2026-12-12): with the regional weather the drops are drawn on the GPU under the
             // rain cells (Precipitation); the effects pool only adds splash rings close in. Without it, the CPU streaks.
             bool ready = world != null && world.Ready;

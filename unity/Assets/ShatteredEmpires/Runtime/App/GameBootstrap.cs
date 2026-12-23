@@ -516,6 +516,8 @@ namespace SE.Runtime.App
             atmosphere.Biome = biomeLook;   // R2: the biome's light and air (applied by GameplayMood below)
             // lighting pass (2026-12-22): the time of day (defs.MAP_STYLE.timeOfDay when a map names one; -tod dawn|day|dusk|night overrides)
             atmosphere.TimeOfDay = Atmosphere.ParseTimeOfDay(opts.Get("tod", ProtocolDecoder.Str(mapStyle?["timeOfDay"], "day")));
+            ReadDayCycle(session.Welcome.Defs?["DAY_CYCLE"]);   // daynight: the server's cycle (none in Blight matches)
+            DayNightFrame();
             terrain.SetMapStyle(season == "autumn" ? 1 : season == "winter" ? 2 : season == "spring" ? 3 : 0, ProtocolDecoder.Float(mapStyle?["treeHeight"], 1f), biomeLook);
             city.Seed = session.Welcome.Seed;
             city.ActionRts = session.ActionRts;
@@ -979,6 +981,7 @@ namespace SE.Runtime.App
                 hud.Map.Storms = weather.Systems;
                 hud.Map.WeatherChanged();
             }
+            DayNightFrame();
             atmosphere.Update(world, session.Weather, new float3(rts.Focus.x, rts.Focus.y, rts.Focus.z), rts.Distance, fx, time, dt);
             BodyCamPresent();
             Mark(7, ref tq);

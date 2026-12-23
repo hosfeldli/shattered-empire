@@ -217,6 +217,8 @@ namespace SE.Runtime.UI
                 v => Knob(() => GameSettings.BattleDetail = int.TryParse(v, out int n) ? n : 2), null, 80), c);
             UiKit.SettingRow("Cloud deck", UiKit.Switch(GameSettings.CloudDeck, v => Knob(() => GameSettings.CloudDeck = v)), c);
             UiKit.SettingRow("Weather effects", UiKit.SliderRow(GameSettings.WeatherIntensity, 0f, 1f, Percent, v => GameSettings.WeatherIntensity = v), c);
+            // daynight (2026-12-23): off keeps every match in a fixed day (the cycle is visual only, so this changes no play)
+            UiKit.SettingRow("Day-night cycle", UiKit.Switch(GameSettings.DayNightCycle, v => GameSettings.DayNightCycle = v), c);
             UiKit.SettingRow("Render scale", UiKit.SliderRow(GameSettings.RenderScale, .5f, 1.25f, Percent, v => Knob(() => GameSettings.RenderScale = v), true), c);
             UiKit.SettingRow("Anti-aliasing", UiKit.Segmented(Items(("off", "Off"), ("fxaa", "FXAA"), ("smaa", "SMAA"), ("msaa2", "MSAA 2×"), ("msaa4", "MSAA 4×")), GameSettings.AntiAliasing,
                 v => Knob(() => GameSettings.AntiAliasing = v), null, 72), c);
