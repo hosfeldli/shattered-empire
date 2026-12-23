@@ -120,6 +120,24 @@ namespace SE.Runtime.Cities
         /// <summary>Tiles that hold a building, a road or a developed district (no trees there).</summary>
         public bool IsBlocked(int tile) => (tile < hasBuilding.Length && hasBuilding[tile]) || world.Road[tile] != 0 || world.IsUrban(tile);
 
+        /// <summary>
+        /// artaudit 2026-12-23: no boulders on a hex that reaches into a settlement plaza, a base compound or a point site
+        /// (rocks lie anywhere in their hex, whose corners are 1 from its centre). Reach: a headquarters base its apron (3.4),
+        /// another ring base or settlement its compound (2.45), a point site its capture circle and a margin.
+        /// </summary>
+        public bool IsRockBlocked(int tile)
+        {
+            var g = world.Grid;
+            float x = g.CenterX(tile), z = g.CenterZ(tile);
+            foreach (var s in objectiveByTile.Values)
+            {
+                float reach = (s.IsBase ? (s.Headquarters != 0 ? 3.4f : 2.45f) : math.max(s.Radius, .9f) + .5f) + .9f;
+                float dx = g.DxWrap(x, s.X), dz = s.Z - z;
+                if (dx * dx + dz * dz < reach * reach) return true;
+            }
+            return false;
+        }
+
         void UpdateCells(Vector3 cameraPos, Landscape.TerrainRenderer terrain)
         {
             if (!world.Ready) return;

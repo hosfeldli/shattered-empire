@@ -29,6 +29,14 @@ namespace SE.Runtime.Cities
             {
                 if (s.Tile < 0 || s.Tile >= world.Grid.N) continue;
                 objectiveTiles.Add(s.Tile);
+                // artaudit 2026-12-23: a new site clears the boulders within its reach (IsRockBlocked), which may run into the
+                // neighbouring chunks, so those recompose too
+                if (!objectiveByTile.ContainsKey(s.Tile))
+                    for (int ox = -1; ox <= 1; ox++) for (int oz = -1; oz <= 1; oz++)
+                    {
+                        int near = world.Grid.TileAt(s.X + ox * 4.3f, s.Z + oz * 4.3f);
+                        if (near >= 0 && near < world.Grid.N) dirty.Add(world.ChunkOf(near));
+                    }
                 if (!objectiveByTile.TryGetValue(s.Tile, out var old) || old.Owner != s.Owner || old.Tier != s.Tier || old.DevelopedAt != s.DevelopedAt ||
                     old.Headquarters != s.Headquarters || old.Operational != s.Operational || old.Memory != s.Memory || old.Slots?.Length != s.Slots?.Length
                     || old.Capacity != s.Capacity || old.DefenseLevel != s.DefenseLevel)

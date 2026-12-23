@@ -211,7 +211,11 @@ namespace SE.Runtime.Landscape
         /// </summary>
         public void SetWasteland(int tile, bool wasteland) => SetBlockBit(tile, PerfFlags.LegacyTrees ? BlockCity : BlockWaste, wasteland);
 
-        const byte BlockCity = 1, BlockWaste = 2;
+        /// <summary>artaudit 2026-12-23: no boulders on a tile under a settlement plaza, base compound or point site (trees and
+        /// grass are unaffected; CityRenderer sets it as it composes the tile).</summary>
+        public void SetRockBlocked(int tile, bool blocked) => SetBlockBit(tile, BlockRock, blocked);
+
+        const byte BlockCity = 1, BlockWaste = 2, BlockRock = 4;
 
         void SetBlockBit(int tile, byte bit, bool on)
         {
@@ -221,7 +225,8 @@ namespace SE.Runtime.Landscape
             byte b = on ? (byte)(was | bit) : (byte)(was & ~bit);
             if (was == b) return;
             Blocked[tile] = b;
-            if ((was != 0) != (b != 0)) chunks[world.ChunkOf(tile)].Dirty = true;   // only a change of "trees may grow" rebuilds
+            // only a change of "trees may grow" (bits 1, 2) or "rocks may lie" (bit 4) rebuilds
+            if (((was & 3) != 0) != ((b & 3) != 0) || ((was ^ b) & BlockRock) != 0) chunks[world.ChunkOf(tile)].Dirty = true;
         }
 
         /// <summary>

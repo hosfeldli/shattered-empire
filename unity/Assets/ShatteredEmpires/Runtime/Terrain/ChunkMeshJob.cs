@@ -83,7 +83,8 @@ namespace SE.Runtime.Landscape
 
         public Mesh.MeshDataArray Meshes;                 // 0 detailed ground, 1 coarse ground, 2 water
         [ReadOnly] public NativeArray<VertexAttributeDescriptor> Layout;   // TerrainVertex layout (Burst needs a native array)
-        [ReadOnly] public NativeArray<byte> Blocked;       // chunk-local: no trees (towns, roads, buildings)
+        [ReadOnly] public NativeArray<byte> Blocked;       // chunk-local: no trees (towns, roads, buildings: bits 1, 2), no rocks (bit 4: sites)
+        const byte TreeBlockBits = 3, RockBlockBit = 4;
         // chunk-local burnt / felled ground (TerrainRenderer.Growth, feedback 2026-12-18 R1/R15/R52): bits 0-1 stage, bit 2 burnt, bits 3-8 fall dir + 1
         [ReadOnly] public NativeArray<ushort> Growth;
         // chunk-local, read and extended (perf pass 2): tree / groundcover slots already destroyed by a crater or a
@@ -369,7 +370,7 @@ namespace SE.Runtime.Landscape
                 if (n < 0) continue;
                 if (IsChannel(n)) return true;
                 int lr = n / W - n0, lq = n % W - q0;
-                if (lr >= 0 && lr < Cs && lq >= 0 && lq < Cs && Blocked[lr * Cs + lq] != 0) return true;
+                if (lr >= 0 && lr < Cs && lq >= 0 && lq < Cs && (Blocked[lr * Cs + lq] & TreeBlockBits) != 0) return true;
             }
             return false;
         }
@@ -597,7 +598,7 @@ namespace SE.Runtime.Landscape
                 int n = Nb[i * 6 + HexMath.PosMod(1 - k, 6)];
                 if (n < 0 || Known[n] == 0) continue;
                 int nq = n % W - q0, nr = n / W - n0;
-                bool road = nq >= 0 && nq < Cs && nr >= 0 && nr < Cs && Blocked[nr * Cs + nq] != 0;
+                bool road = nq >= 0 && nq < Cs && nr >= 0 && nr < Cs && (Blocked[nr * Cs + nq] & TreeBlockBits) != 0;
                 int nb = Biome[n];
                 bool hedge;
                 if (road) hedge = Hash(i * 7 + k, Seed + 88) < .45f;   // a hedge or tree line along the road (or a town's edge)
@@ -1163,7 +1164,7 @@ namespace SE.Runtime.Landscape
                         }
                     }
                     // trees
-                    if (seaFloor || v.IsLake(i) || Blocked[lr * Cs + lq] != 0) continue;
+                    if (seaFloor || v.IsLake(i) || (Blocked[lr * Cs + lq] & TreeBlockBits) != 0) continue;
                     int b = Biome[i];
                     float groveNoise = noise.snoise(new float2(cx, cz) * .095f + Seed * .013f) * .5f + .5f;
                     float grove = math.smoothstep(.40f, .72f, groveNoise);
@@ -1241,7 +1242,8 @@ namespace SE.Runtime.Landscape
                         else if (treeA < TreesA.Length) TreesA[treeA++] = inst;
                     }
                     // R13: rock outcrops and scattered boulders (the rocky desert above all; fells, hills and tundra elsewhere)
-                    PlaceRocks(v, i, b, cx, cz, ref rocks, ref outcrops, ref screes);
+                    // artaudit 2026-12-23: never in a settlement plaza, base compound or point site (TerrainRenderer.SetRockBlocked)
+                    if ((Blocked[lr * Cs + lq] & RockBlockBit) == 0) PlaceRocks(v, i, b, cx, cz, ref rocks, ref outcrops, ref screes);
                     // Meadows and forest edges have coherent groundcover, with a quiet soil base
                     // beneath it. All placement is seeded and regenerated only with its chunk.
                     // 2026-12-19 (denser world-gen): fuller ground cover; dry tufts on desert sand and straw on the tundra (were 48 / 30 / 18 / 0)
