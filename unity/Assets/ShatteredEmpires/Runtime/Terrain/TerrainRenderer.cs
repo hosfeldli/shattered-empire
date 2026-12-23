@@ -24,7 +24,9 @@ namespace SE.Runtime.Landscape
             public float OriginX;
             public InstanceBatch TreesA, TreesB, Grass, Understory;
             public InstanceBatch TreesC, TreesD;   // oak, poplar (art round 2; empty when not authored)
-            public InstanceBatch Rocks;            // R13: boulders and outcrops (VegetationMeshes.Boulder)
+            public InstanceBatch Rocks;            // R13: boulders (foliage lane 2026-12-22: tools/blender/build_rocks.py RockBoulder)
+            public InstanceBatch Outcrops, Scree;  // foliage lane: stratified bedrock outcrops and the scree spilled below them
+            public bool Birch;                     // foliage lane: TreesA draws the birch (boreal maps) instead of the broadleaf
             public int ShrubKind = -1;             // 2026-12-19: which shrub the Understory batch draws (ShrubMeshes)
         }
 
@@ -61,6 +63,8 @@ namespace SE.Runtime.Landscape
 
         // Art round 2 species (tools/blender/build_trees.py): oak and poplar, each with Lo and a cross-card _lod2; null when not authored
         static Mesh oak, oakLo, oakFar, poplar, poplarLo, poplarFar;
+        // foliage lane (2026-12-22): the birch, the broadleaf of boreal maps (TreesA there)
+        static Mesh birch, birchLo, birchFar;
         static bool speciesLoaded;
         static int SpeciesMask()
         {
@@ -69,6 +73,7 @@ namespace SE.Runtime.Landscape
                 speciesLoaded = true;
                 oak = ModelLibrary.Get("TreeOak"); oakLo = ModelLibrary.GetLod("TreeOak", 1); oakFar = ModelLibrary.GetLod("TreeOak", 2);
                 poplar = ModelLibrary.Get("TreePoplar"); poplarLo = ModelLibrary.GetLod("TreePoplar", 1); poplarFar = ModelLibrary.GetLod("TreePoplar", 2);
+                birch = ModelLibrary.Get("TreeBirch"); birchLo = ModelLibrary.GetLod("TreeBirch", 1); birchFar = ModelLibrary.GetLod("TreeBirch", 2);
             }
             return (oak != null ? 1 : 0) | (poplar != null ? 2 : 0);
         }
@@ -88,8 +93,17 @@ namespace SE.Runtime.Landscape
             MarkAllDirty();
         }
 
-        // R13: the boulder meshes (built on first use) and their far-LOD band
-        static Mesh boulder, boulderLo;
+        // R13: the boulder meshes (built on first use) and their far-LOD band; foliage lane (2026-12-22): the Blender rocks
+        // (boulder, outcrop, scree, each with a Lo), the code-built boulder only when they are missing
+        static Mesh boulder, boulderLo, outcrop, outcropLo, scree, screeLo;
+        static void LoadRocks()
+        {
+            if (boulder != null) return;
+            boulder = ModelLibrary.Get("RockBoulder") ?? VegetationMeshes.Boulder(false);
+            boulderLo = ModelLibrary.Get("RockBoulderLo") ?? VegetationMeshes.Boulder(true);
+            outcrop = ModelLibrary.Get("RockOutcrop") ?? boulder; outcropLo = ModelLibrary.Get("RockOutcropLo") ?? boulderLo;
+            scree = ModelLibrary.Get("RockScree") ?? boulderLo; screeLo = ModelLibrary.Get("RockScreeLo") ?? boulderLo;
+        }
         readonly float[] rockLodDistances = { 45f };
         // Decision 2026-12-19 (user: "fix the bush"): the understory, scattered shrubs and hedgerows draw the Blender shrub
         // (tools/blender/build_shrubs.py, ~120 / 20-30 / 6 triangles): broadleaf, dry desert scrub, or snow-laden on a boreal
@@ -117,7 +131,7 @@ namespace SE.Runtime.Landscape
         public int DirtyCount { get; private set; }
         /// <summary>Diagnostics (perf soak): main-thread time collecting finished chunks (total, worst), chunks finished, tree instances drawn and of those casting shadows.</summary>
         public double FinishMsTotal, FinishMsMax;
-        public int ChunksFinished, TreeInstancesDrawn, TreeShadowInstances;
+        public int ChunksFinished, TreeInstancesDrawn, TreeShadowInstances, RockInstancesDrawn;   // rocks: foliage lane, boulders + outcrops + scree
         /// <summary>Diagnostics: chunk tree refills, the net tree count change summed over them, and trees that came back (a refill with more trees than before).</summary>
         public int TreeRefills, TreeChurn, TreesRegrown;
         int epoch = -1, seed, denseRevision = -1;
@@ -362,7 +376,7 @@ namespace SE.Runtime.Landscape
                 Understory = new NativeArray<InstanceData>(cs * cs * 14, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),   // 2026-12-19: + scattered shrubs and hedgerows
                 TreesC = new NativeArray<InstanceData>(cs * cs * 8, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
                 TreesD = new NativeArray<InstanceData>(cs * cs * 8, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
-                Counts = new NativeArray<int>(7, Allocator.Persistent),
+                Counts = new NativeArray<int>(9, Allocator.Persistent),   // foliage lane: 7, 8 outcrops and scree (in Rocks' second and third thirds)
                 Rocks = new NativeArray<InstanceData>(cs * cs * 9, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
                 Bounds = new NativeArray<float>(6, Allocator.Persistent),
             };
@@ -457,10 +471,27 @@ namespace SE.Runtime.Landscape
                 }
                 if (ch.Rocks == null)
                 {
-                    boulder ??= VegetationMeshes.Boulder(false); boulderLo ??= VegetationMeshes.Boulder(true);
-                    ch.Rocks = new InstanceBatch(boulder, RenderResources.Instanced, 64) { GpuCull = true, Lods = new[] { boulderLo }, LodDistances = rockLodDistances };
+                    LoadRocks();
+                    var rockMat = RenderResources.Rock != null ? RenderResources.Rock : RenderResources.Instanced;
+                    ch.Rocks = new InstanceBatch(boulder, rockMat, 64) { GpuCull = true, Lods = new[] { boulderLo }, LodDistances = rockLodDistances };
+                    ch.Outcrops = new InstanceBatch(outcrop, rockMat, 16) { GpuCull = true, Lods = new[] { outcropLo }, LodDistances = rockLodDistances };
+                    ch.Scree = new InstanceBatch(scree, rockMat, 32) { GpuCull = true, Lods = new[] { screeLo }, LodDistances = rockLodDistances };
                 }
+                // foliage lane: boulders, outcrops and scree share one job array in thirds (ChunkMeshJob.PlaceRocks)
+                int third = p.Rocks.Length / 3;
                 Fill(ch.Rocks, p.Rocks, p.Counts[6], bounds);
+                Fill(ch.Outcrops, p.Rocks.GetSubArray(third, third), p.Counts[7], bounds);
+                Fill(ch.Scree, p.Rocks.GetSubArray(third * 2, third), p.Counts[8], bounds);
+                bool wantBirch = Look == BiomeLook.Boreal && birch != null;
+                if (ch.Birch != wantBirch)
+                {
+                    // foliage lane: a boreal map's broadleaves are birches (same batch, its own mesh and LODs)
+                    ch.TreesA.Dispose();
+                    ch.TreesA = wantBirch
+                        ? new InstanceBatch(birch, RenderResources.TreeFoliage, 256) { GpuCull = true, Lods = new[] { birchLo, birchFar }, LodDistances = treeLodDistances }
+                        : new InstanceBatch(MeshKit.Deciduous, RenderResources.TreeFoliage, 256) { GpuCull = true, Lods = new[] { MeshKit.DeciduousLo, MeshKit.DeciduousFar }, LodDistances = treeLodDistances };
+                    ch.Birch = wantBirch;
+                }
                 int oldTrees = ch.TreesA.Count + ch.TreesB.Count + ch.TreesC.Count + ch.TreesD.Count, newTrees = p.Counts[0] + p.Counts[1] + p.Counts[4] + p.Counts[5];
                 if (oldTrees > 0 || newTrees > 0) { TreeRefills++; TreeChurn += System.Math.Abs(newTrees - oldTrees); if (newTrees > oldTrees && ch.HasMesh) TreesRegrown += newTrees - oldTrees; }
                 Fill(ch.TreesA, p.TreesA, p.Counts[0], bounds);
@@ -591,7 +622,7 @@ namespace SE.Runtime.Landscape
 
         public void Draw(WrapImages images, Vector3 cameraPos)
         {
-            DrawnChunks = 0; TreeInstancesDrawn = 0; TreeShadowInstances = 0;
+            DrawnChunks = 0; TreeInstancesDrawn = 0; TreeShadowInstances = 0; RockInstancesDrawn = 0;
             treeLodDistances[0] = TreeLoDistance; treeLodDistances[1] = TreeFarDistance;
             if (ViewLod.Valid) cameraPos = ViewLod.Eye;   // detail bands follow the zoom, not the telephoto eye
             var terrainParams = new RenderParams(RenderResources.Terrain) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
@@ -642,7 +673,7 @@ namespace SE.Runtime.Landscape
                         ch.TreesA.Shadows = shadows; ch.TreesB.Shadows = shadows; ch.TreesC.Shadows = shadows; ch.TreesD.Shadows = shadows;
                         int trees = ch.TreesA.Count + ch.TreesB.Count + ch.TreesC.Count + ch.TreesD.Count;
                         TreeInstancesDrawn += trees; if (shadows == ShadowCastingMode.On) TreeShadowInstances += trees;
-                        ch.TreesA.Draw(off, k, meshOverride: dist < TreeLoDistance ? null : dist < TreeFarDistance ? MeshKit.DeciduousLo : dist < TreeSpeckDistance ? MeshKit.DeciduousFar : MeshKit.DeciduousSpeck);
+                        ch.TreesA.Draw(off, k, meshOverride: dist < TreeLoDistance ? null : dist < TreeFarDistance ? (ch.Birch ? birchLo : MeshKit.DeciduousLo) : dist < TreeSpeckDistance ? (ch.Birch ? birchFar : MeshKit.DeciduousFar) : MeshKit.DeciduousSpeck);
                         ch.TreesB.Draw(off, k, meshOverride: dist < TreeLoDistance ? null : dist < TreeFarDistance ? MeshKit.ConiferLo : dist < TreeSpeckDistance ? MeshKit.ConiferFar : MeshKit.ConiferSpeck);
                         // oak and poplar (art round 2): the same bands with their own Lo and cross-card _lod2
                         if (ch.TreesC.Count > 0)
@@ -656,7 +687,21 @@ namespace SE.Runtime.Landscape
                         // perf (2026-12-19): a chunk under the GPU-cull threshold (most of them: rocks are sparse) took the
                         // CPU path at the full 128-triangle boulder out to 260; past the LOD band it draws the far boulder
                         ch.Rocks.Shadows = dist < TreeShadowDistance && !PerfFlags.OffTreeShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                        RockInstancesDrawn += ch.Rocks.Count;
                         ch.Rocks.Draw(off, k, meshOverride: ch.Rocks.GpuPath || dist < rockLodDistances[0] ? null : boulderLo);
+                    }
+                    // foliage lane: outcrops and scree, the same bands (an outcrop reads from further out: it is bigger)
+                    if (ch.Outcrops != null && ch.Outcrops.Count > 0 && dist < 260f && !PerfFlags.OffRocks)
+                    {
+                        ch.Outcrops.Shadows = dist < TreeShadowDistance && !PerfFlags.OffTreeShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                        RockInstancesDrawn += ch.Outcrops.Count;
+                        ch.Outcrops.Draw(off, k, meshOverride: ch.Outcrops.GpuPath || dist < rockLodDistances[0] ? null : outcropLo);
+                    }
+                    if (ch.Scree != null && ch.Scree.Count > 0 && dist < 120f && !PerfFlags.OffRocks)
+                    {
+                        ch.Scree.Shadows = ShadowCastingMode.Off;
+                        RockInstancesDrawn += ch.Scree.Count;
+                        ch.Scree.Draw(off, k, meshOverride: ch.Scree.GpuPath || dist < rockLodDistances[0] ? null : screeLo);
                     }
                     if (dist < 28f * Mathf.Clamp(TreeDensity, .55f, 1.1f))
                     { ch.Grass.Shadows = ShadowCastingMode.Off; ch.Grass.Draw(off, k); }
@@ -682,7 +727,7 @@ namespace SE.Runtime.Landscape
             if (c == null) return;
             if (c.Hi != null) { Object.Destroy(c.Hi); Object.Destroy(c.Lo); Object.Destroy(c.Water); }
             c.TreesA?.Dispose(); c.TreesB?.Dispose(); c.TreesC?.Dispose(); c.TreesD?.Dispose(); c.Grass?.Dispose(); c.Understory?.Dispose();
-            c.Rocks?.Dispose();
+            c.Rocks?.Dispose(); c.Outcrops?.Dispose(); c.Scree?.Dispose();
         }
 
         public void Dispose()

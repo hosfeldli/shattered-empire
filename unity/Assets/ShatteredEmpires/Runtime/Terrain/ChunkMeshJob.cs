@@ -77,7 +77,8 @@ namespace SE.Runtime.Landscape
         /// <summary>R13 (feedback 2026-12-18): the map's biome look (<see cref="BiomeLook"/>, server defs.MAP_STYLE.biome): ground
         /// palette, snow cover, tree species and density, rocks.</summary>
         public int Look;
-        /// <summary>R13: boulders and rock outcrops (Counts[6]).</summary>
+        /// <summary>R13: boulders and rock outcrops (Counts[6]); foliage lane (2026-12-22): in thirds, boulders (Counts[6]),
+        /// bedrock outcrops (Counts[7]) and scree (Counts[8]).</summary>
         public NativeArray<InstanceData> Rocks;
 
         public Mesh.MeshDataArray Meshes;                 // 0 detailed ground, 1 coarse ground, 2 water
@@ -477,6 +478,24 @@ namespace SE.Runtime.Landscape
             return conifer;
         }
 
+        /// <summary>
+        /// Foliage lane (2026-12-22): how close (x, z) in wood hex i lies to an edge facing open ground: 0 inside the wood, rising to
+        /// 1 at such an edge. The wood's outer trees are made younger and lower by it (a mantle of smaller trees and shrubs).
+        /// </summary>
+        float EdgeOpen(int i, float x, float z, float cx, float cz)
+        {
+            float best = 0f;
+            for (int k = 0; k < 6; k++)
+            {
+                int n = Nb[i * 6 + HexMath.PosMod(1 - k, 6)];   // the neighbour across sector k's outer edge (as TreePosition)
+                if (n < 0 || Known[n] == 0 || Wooded(n)) continue;
+                float mx = (HexMath.CornerX[k] + HexMath.CornerX[(k + 1) % 6]) * .5f, mz = (HexMath.CornerZ[k] + HexMath.CornerZ[(k + 1) % 6]) * .5f;
+                float t = ((x - cx) * mx + (z - cz) * mz) / math.max(1e-4f, mx * mx + mz * mz);
+                best = math.max(best, math.smoothstep(.35f, .95f, t));
+            }
+            return best;
+        }
+
         /// <summary>R13: tree size by biome look: scrubby in the rocky desert, tall spruce in the boreal woods.</summary>
         float LookTreeScale(int b) => Look == BiomeLook.Desert ? .76f : Look == BiomeLook.Boreal && (b == 4 || b == 6) ? 1.06f : 1f;
 
@@ -631,7 +650,7 @@ namespace SE.Runtime.Landscape
         /// outcrops where a broad noise rises, a stray boulder between. 1-3.5 m boulders, now and then an 8 m crag. Rocks are
         /// scenery: they never block movement, and they skip river margins, craters and trench works.
         /// </summary>
-        void PlaceRocks(in TerrainView v, int i, int b, float cx, float cz, ref int rocks)
+        void PlaceRocks(in TerrainView v, int i, int b, float cx, float cz, ref int rocks, ref int outcrops, ref int screes)
         {
             float per;
             switch (Look)
@@ -642,28 +661,90 @@ namespace SE.Runtime.Landscape
                 default: per = b == 8 ? .45f : b == 9 ? 1.4f : b == 2 || b == 3 ? .14f : b == 4 ? .1f : 0f; break;   // 2026-12-19: stray boulders in the fields and woods
             }
             if (per <= 0f || !Rocks.IsCreated) return;
+            int third = Rocks.Length / 3;
             float crop = noise.snoise(new float2(cx, cz) * .14f + Seed * .019f - 11.3f) * .5f + .5f;
             float count = per * math.lerp(.15f, 2.4f, math.smoothstep(.35f, .85f, crop)) * math.max(.5f, TreeDensity);
             int whole = (int)math.min(count, 8f);
             if (whole < 8 && Hash(i, Seed + 71) < count - whole) whole++;
+            var tint = Look == BiomeLook.Desert ? new float4(.82f, .63f, .48f, 0) : Look == BiomeLook.Boreal ? new float4(.60f, .62f, .64f, 0) : new float4(.66f, .64f, .60f, 0);
+            // foliage lane (2026-12-22): where the outcrop noise peaks on rocky ground, bedrock breaks the surface: a stratified
+            // outcrop, the boulders gathered round it and scree spilled downhill of it. Elsewhere the boulders still gather
+            // about one point of the hex (a cluster with strays), never an even scatter.
+            bool crag = crop > .58f && per >= .8f && Hash(i, Seed + 77) < .75f;
+            float ox = cx, oz = cz;
+            {
+                int k = (int)(Hash(i * 71, Seed + 78) * 6) % 6, k2 = (k + 1) % 6;
+                float u = Hash(i * 73, Seed + 79) * .55f, w = Hash(i * 75, Seed + 80) * .55f;
+                ox = cx + u * HexMath.CornerX[k] + w * HexMath.CornerX[k2]; oz = cz + u * HexMath.CornerZ[k] + w * HexMath.CornerZ[k2];
+            }
+            if (crag && !OnChannel(i, ox, oz) && math.abs(v.DamageHeight(i, ox, oz)) <= .02f && !v.OnTrenchWorks(i, ox, oz) && outcrops < third)
+            {
+                float h = Hash(i * 87, Seed + 81);
+                float size = (.10f + h * .08f) * (b >= 9 ? 1.5f : b == 8 ? 1.2f : 1f);
+                if (SitRock(v, i, ox, oz, size, h, .8f, new float3(1f), out var inst, out float3 down))
+                {
+                    var col = tint; col.xyz *= .86f + h * .18f;
+                    inst.Color = col;
+                    Rocks[third + outcrops++] = inst;
+                    // scree below it: one or two spills on the downhill side
+                    for (int sc = 0; sc < (b >= 8 ? 2 : 1) && screes < third; sc++)
+                    {
+                        float sa = (Hash(i * 91 + sc, Seed + 82) - .5f) * 1.6f;
+                        float2 dir = math.normalizesafe(new float2(down.x, -down.z) + new float2(math.cos(sa), math.sin(sa)) * .6f, new float2(1, 0));
+                        float d = size * (.75f + .35f * sc);
+                        float sx = ox + dir.x * d, sz = oz + dir.y * d;
+                        if (OnChannel(i, sx, sz) || v.OnTrenchWorks(i, sx, sz)) continue;
+                        float ss = size * (.55f + Hash(i * 93 + sc, Seed + 83) * .3f);
+                        if (SitRock(v, i, sx, sz, ss, Hash(i * 95 + sc, Seed + 84), 1f, new float3(1f), out var si, out _)) { si.Color = col * .97f; Rocks[third * 2 + screes++] = si; }
+                    }
+                }
+            }
             for (int r = 0; r < whole; r++)
             {
                 int k = (int)(Hash(i * 79 + r, Seed + 74) * 6) % 6, k2 = (k + 1) % 6;
                 float u = Hash(i * 97 + r, Seed + 75), w = Hash(i * 101 + r, Seed + 76);
                 if (u + w > 1f) { u = 1f - u; w = 1f - w; }
                 float x = cx + u * HexMath.CornerX[k] + w * HexMath.CornerX[k2], z = cz + u * HexMath.CornerZ[k] + w * HexMath.CornerZ[k2];
+                // two in three gather about the hex's rock point (the outcrop when there is one)
+                if (Hash(i * 103 + r, Seed + 85) < .67f) { float g = crag ? .45f : .3f; x = ox + (x - cx) * g; z = oz + (z - cz) * g; }
                 if (OnChannel(i, x, z) || math.abs(v.DamageHeight(i, x, z)) > .02f || v.OnTrenchWorks(i, x, z)) continue;
                 float h = Hash(i * 83 + r, Seed + 72), big = Hash(i * 89 + r, Seed + 73);
                 float size = (.05f + h * .09f) * (big > .84f ? 2.2f : 1f) * (b >= 8 ? 1.25f : 1f);
-                float y = v.GroundHeight(x, z);
-                if (AtWater(v, i, y, .004f)) continue;   // shoreline: boulders stay out of the water
-                var tint = Look == BiomeLook.Desert ? new float4(.82f + h * .08f, .63f + h * .06f, .48f, 0)
-                    : Look == BiomeLook.Boreal ? new float4(.60f, .62f, .64f, 0) : new float4(.66f, .64f, .60f, 0);
-                tint.xyz *= .82f + big * .26f;
-                var inst = InstanceData.TRS(MapSpace.W(x, y - size * .1f, z), MapSpace.Yaw(h * 6.283f + r),
-                    new float3(size * (.8f + big * .5f), size * (.6f + h * .6f), size * (.8f + (1f - big) * .4f)), tint);
-                if (rocks < Rocks.Length) Rocks[rocks++] = inst;
+                if (!SitRock(v, i, x, z, size, h + r, .6f, new float3(.8f + big * .5f, .6f + h * .6f, .8f + (1f - big) * .4f), out var inst, out _)) continue;
+                var col = tint; col.xyz *= (.82f + big * .26f) * (.95f + h * .1f);
+                inst.Color = col;
+                if (rocks < third) Rocks[rocks++] = inst;
+                // now and then a little scree at a big boulder's foot
+                if (big > .84f && screes < third && SitRock(v, i, x + size * .7f, z - size * .3f, size * .5f, big, 1f, new float3(1f), out var s2, out _)) { s2.Color = col; Rocks[third * 2 + screes++] = s2; }
             }
+        }
+
+        /// <summary>
+        /// Foliage lane (2026-12-22): a rock of the given size at map (x, z), seated IN the ground: tilted toward the slope under
+        /// it (by <paramref name="follow"/>, 0..1), at the lowest ground under its footprint (the mesh reaches about a fifth of its
+        /// height below its ground line, so no edge floats on a slope), turned by <paramref name="h"/>. False in the water or on
+        /// the beach. <paramref name="down"/>: the downhill direction (Unity space).
+        /// </summary>
+        bool SitRock(in TerrainView v, int i, float x, float z, float size, float h, float follow, float3 stretch, out InstanceData inst, out float3 down)
+        {
+            inst = default; down = default;
+            size *= 2f;   // the authored rocks are ~1 across (build_rocks.py); the sizes above are the old radius-1 boulder's
+            float y = v.GroundHeight(x, z);
+            if (AtWater(v, i, y, .004f)) return false;   // shoreline: rocks stay out of the water and off the beach
+            float e = math.max(size * .5f, .02f);
+            float hx0 = v.GroundHeight(x - e, z), hx1 = v.GroundHeight(x + e, z), hz0 = v.GroundHeight(x, z - e), hz1 = v.GroundHeight(x, z + e);
+            float low = math.min(math.min(math.min(hx0, hx1), math.min(hz0, hz1)), y);
+            // ground normal in Unity space (map z is Unity -z)
+            var n = math.normalize(new float3(-(hx1 - hx0) / (2f * e), 1f, (hz1 - hz0) / (2f * e)));
+            down = new float3(n.x, 0, n.z);
+            var up = new float3(0, 1, 0);
+            var tilt = math.normalize(math.lerp(up, n, follow));
+            float3 axis = math.cross(up, tilt);
+            float s = math.length(axis);
+            var q = quaternion.RotateY(MapSpace.Yaw(h * 6.283f));
+            if (s > 1e-4f) q = math.mul(quaternion.AxisAngle(axis / s, math.asin(math.min(1f, s))), q);
+            inst = InstanceData.TRS(MapSpace.W(x, math.lerp(y, low, .7f) - size * .04f, z), q, size * stretch, new float4(1, 1, 1, 0));
+            return true;
         }
 
         float2 ChannelDirection(int tile)
@@ -974,7 +1055,7 @@ namespace SE.Runtime.Landscape
             var lix = lo.GetIndexData<uint>();
             int vh = 0, ih = 0, vl = 0, il = 0;
             float* h7 = stackalloc float[7];
-            int treeA = 0, treeB = 0, treeC = 0, treeD = 0, grass = 0, understory = 0, rocks = 0;
+            int treeA = 0, treeB = 0, treeC = 0, treeD = 0, grass = 0, understory = 0, rocks = 0, outcrops = 0, screes = 0;
             for (int lr = 0; lr < Cs; lr++)
                 for (int lq = 0; lq < Cs; lq++)
                 {
@@ -1144,6 +1225,7 @@ namespace SE.Runtime.Landscape
                             continue;
                         }
                         if (gStage == 3) s *= .5f + Hash(i * 41 + t, Seed + 13) * .15f;   // young forest
+                        else if (b == 4 && !dense || Look == BiomeLook.Boreal && b == 6) s *= 1f - .3f * EdgeOpen(i, x, z, cx, cz) * (.6f + .4f * Hash(i * 43 + t, Seed + 16));   // foliage lane: the wood's mantle
                         float g = Hash(i * 29 + t, Seed + 6);
                         // R13: the biome's species mix (boreal spruce, desert juniper and pine) and size; the colour by season,
                         // biome (autumn patches) and stand (R2: broad tonal drift across the canopy)
@@ -1159,7 +1241,7 @@ namespace SE.Runtime.Landscape
                         else if (treeA < TreesA.Length) TreesA[treeA++] = inst;
                     }
                     // R13: rock outcrops and scattered boulders (the rocky desert above all; fells, hills and tundra elsewhere)
-                    PlaceRocks(v, i, b, cx, cz, ref rocks);
+                    PlaceRocks(v, i, b, cx, cz, ref rocks, ref outcrops, ref screes);
                     // Meadows and forest edges have coherent groundcover, with a quiet soil base
                     // beneath it. All placement is seeded and regenerated only with its chunk.
                     // 2026-12-19 (denser world-gen): fuller ground cover; dry tufts on desert sand and straw on the tundra (were 48 / 30 / 18 / 0)
@@ -1199,7 +1281,7 @@ namespace SE.Runtime.Landscape
                 }
             lo.subMeshCount = 1;
             lo.SetSubMesh(0, new SubMeshDescriptor(0, il), MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices);
-            Counts[0] = treeA; Counts[1] = treeB; Counts[2] = grass; Counts[3] = understory; Counts[4] = treeC; Counts[5] = treeD; Counts[6] = rocks;
+            Counts[0] = treeA; Counts[1] = treeB; Counts[2] = grass; Counts[3] = understory; Counts[4] = treeC; Counts[5] = treeD; Counts[6] = rocks; Counts[7] = outcrops; Counts[8] = screes;
 
             // ---------------- water: flat hexes at the water level, river ribbons along the flow
             var wm = Meshes[2];
