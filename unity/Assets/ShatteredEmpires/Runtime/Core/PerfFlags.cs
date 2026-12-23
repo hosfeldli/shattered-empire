@@ -64,6 +64,8 @@ namespace SE.Runtime
         public static bool OffTreeShadows;
         /// <summary>2026-12-20 (mirepile): the Mire does not pile against trees, walls and buildings (no MireObstacles field).</summary>
         public static bool OffMirePile;
+        /// <summary>fb/cleanup 2026-12-22: aircraft sit at a fixed height over the ground under them (no slow terrain reference, UnitRenderer.Flight.cs).</summary>
+        public static bool OffAirTerrain;
 
         public static void ParseOff(string list)
         {
@@ -80,12 +82,13 @@ namespace SE.Runtime
                 if (k == "wildfire") OffWildfire = true;
                 if (k == "treeshadows") OffTreeShadows = true;
                 if (k == "mirepile") OffMirePile = true;
+                if (k == "airterrain") OffAirTerrain = true;
             }
         }
 
         public static string DescribeOff() =>
             (OffClouds ? "clouds," : "") + (OffShrubs ? "shrubs," : "") + (OffRocks ? "rocks," : "") + (OffDensity ? "density," : "") +
-            (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "") + (OffMirePile ? "mirepile," : "");
+            (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "") + (OffMirePile ? "mirepile," : "") + (OffAirTerrain ? "airterrain," : "");
 
         public static void Parse(string list)
         {

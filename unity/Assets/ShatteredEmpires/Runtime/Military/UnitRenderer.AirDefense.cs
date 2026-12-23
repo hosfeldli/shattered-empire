@@ -65,7 +65,7 @@ namespace SE.Runtime.Military
             if (aimSlot >= 0 && aimSlot < kindOf.Length && range > 0f)
             {
                 if (IsAir(kindOf[aimSlot]) && aimSlot < airLive.Length && airLive[aimSlot])
-                    want = Mathf.Clamp(Mathf.Atan2((DrawAlt(airAlt[aimSlot]) - .12f) * AdAirLift, range), AdAirMin, AdAirMax);
+                    want = Mathf.Clamp(Mathf.Atan2((DrawnAlt(aimSlot, airAlt[aimSlot]) - .12f) * AdAirLift, range), AdAirMin, AdAirMax);
                 else if (!IsAir(kindOf[aimSlot])) want = AdGround;
             }
             adElevWant[slot] = want;

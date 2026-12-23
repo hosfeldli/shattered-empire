@@ -497,7 +497,7 @@ namespace SE.Runtime.App
                             case "swat":
                             {
                                 // it snapped an aircraft out of the air (Target, at Altitude): the head lunges, tar and embers burst
-                                var sAt = AirAim(e.Target, new float3(p.x, world.GroundHeight(p.x, p.z) + SE.Runtime.Military.UnitRenderer.DrawAlt(e.Altitude), p.z));
+                                var sAt = AirAim(e.Target, new float3(p.x, world.GroundHeight(p.x, p.z) + AirAlt(e.Target, e.Altitude), p.z));
                                 fx.MireSwat(sAt, Mathf.Clamp(rts.Distance / 16f, 1f, 3f));
                                 mireWorms?.NoteSwat(e.Shooter, sAt.x, sAt.y, sAt.z, time);
                                 audioDirector?.Play("blight_slam", sAt, 1f, 10f, 3, rts.Distance);
@@ -534,7 +534,7 @@ namespace SE.Runtime.App
                         if (!near || !e.HasDestination) break;
                         float3 gFrom = mireSpires != null && mireSpires.TryMouth(world, e.Shooter, out var mouth) ? mouth : EventPoint(e, true, MireSpires.Height);
                         float gx = e.Destination.X, gz = e.Destination.Z;
-                        var gTo = new float3(gx, world.GroundHeight(gx, gz) + SE.Runtime.Military.UnitRenderer.DrawAlt(e.Altitude), gz);   // airhimars: drawn height
+                        var gTo = new float3(gx, world.GroundHeight(gx, gz) + AirAlt(e.Target, e.Altitude), gz);   // airhimars: drawn height
                         fx.MireGlob(gFrom, gTo, e.Flight, Mathf.Clamp(rts.Distance / 16f, 1f, 2.6f));
                         audioDirector?.Play("blight_spit", gFrom, .8f, 4f, 2, rts.Distance);
                         break;
