@@ -68,6 +68,10 @@ namespace SE.Runtime.Cities
                 Module(c, Part.MetalRoof, -.20f, -.34f, new float3(.32f, .033f, .22f), new float3(.46f, .49f, .47f), 0, .23f);
             if (Hash(seed, 11) < .40f)
                 Module(c, Part.Tree, -.49f, .34f, new float3(.32f, .36f, .32f), new float3(.49f, .56f, .42f), Hash(seed, 12) * 6f);
+            // ruins pass 2: dust and scorch round the shells, and now and then a burnt-out car in the street
+            RuinGround(c, -.12f, -.18f, .42f);
+            RuinGround(c, .26f, .22f, .3f);
+            RuinWreck(c, .05f, .44f, 4, .18f);
         }
 
         bool HistoricalFacility(in Ctx c, string type)

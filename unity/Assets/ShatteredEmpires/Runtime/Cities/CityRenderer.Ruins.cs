@@ -43,5 +43,35 @@ namespace SE.Runtime.Cities
             }
             return false;
         }
+
+        /// <summary>
+        /// Ruins pass 2 (2026-12-22, coordinator: "rubble and debris around ruins ... so it sits in the world"): dust and
+        /// scorch on the ground round a ruin, a few soft overlapping discs at a module's local position (lx, lz, radius r in
+        /// the recipe's frame): one charred patch where the fire was and settled brick dust thrown past the plot edge. Ground
+        /// sectors join the cell's ground batches (no extra draw calls).
+        /// </summary>
+        void RuinGround(in Ctx c, float lx, float lz, float r)
+        {
+            float k = S(c);
+            math.sincos(c.Yaw, out float sn, out float cs);
+            lx *= k; lz *= k; r *= k * .7f;   // after2 review: full-size discs read as grey puddles round every ruin
+            float x = c.X + lx * cs + lz * sn, z = c.Z - lx * sn + lz * cs;
+            for (int j = 0; j < 4; j++)
+            {
+                float a = Hash(c.Seed, 900 + j) * 6.283f, d = j == 0 ? r * .15f : r * (.35f + Hash(c.Seed, 910 + j) * .45f);
+                var at = new float2(x + math.sin(a) * d, z + math.cos(a) * d);
+                if (OverWater(at)) continue;
+                float rad = r * (j == 0 ? .5f : .26f + Hash(c.Seed, 920 + j) * .22f);
+                var col = j == 0 ? new float3(.37f, .34f, .30f) : new float3(.56f, .51f, .43f) * (.9f + Hash(c.Seed, 930 + j) * .12f);
+                GroundSector(at, 0, rad, 0, 2 * math.PI, -.0012f + j * .0001f, col, Yard(SurfaceKind.Soil));
+            }
+        }
+
+        /// <summary>A burnt-out car hulk beside a ruin, now and then (ruins pass 2: sparingly, a few per city).</summary>
+        void RuinWreck(in Ctx c, float lx, float lz, int salt, float chance)
+        {
+            if (Hash(c.Seed, 950 + salt) >= chance) return;
+            Module(c, Part.CarWreck, lx, lz, new float3(.13f), new float3(.52f, .47f, .42f), Hash(c.Seed, 960 + salt) * 6.28f);
+        }
     }
 }
