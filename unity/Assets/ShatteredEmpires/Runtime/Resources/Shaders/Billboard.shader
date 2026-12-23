@@ -189,7 +189,7 @@ Shader "SE/Billboard"
                     // flat on the ground
                     world = centre + float3(v.positionOS.x, 0, v.positionOS.y) * p.position.w;
                 }
-                else if (kind > 2.5)
+                else if (kind > 2.5 && kind < 4.5)   // streaks and ribbons (kind 5, the blast sprite, below)
                 {
                     // a streak along the stretch vector, facing the camera across it
                     float3 axis = p.extra.xyz;
