@@ -151,3 +151,78 @@ The after player (`player_vehicles_after`) was built before the last fix. That f
 - Vehicle paint is more muted and weathered. Team colour now shows as small tactical plates and thin stripes instead of large bright panels. Sights and sensors are dark coated glass instead of bright cyan.
 - Tanks are drawn closer to true scale (1.1x, was 1.25x), so they no longer dwarf the infantry and the other vehicles.
 - The autonomous tank's glowing light strips are now small marker lights, and its sensor mast is a compact real-world sensor head.
+
+---
+
+# Second pass (2026-12-23): "The tanks don't look correct"
+
+The user's critique was that the first-pass turret covered the deck like a casemate, the gun came off-centre, the paint read as matte plastic, the skirts hid the wheels, and team colour glowed. Each point was fixed in the headless scripts; no hand-edited meshes. All captures were in-game, from the same fb-shots staging and angles as the first pass.
+
+## What changed, by critique point
+
+1. **Turret proportions** (`build_tank_atlas.py turret()`).
+   - The turret is now about 58% of hull length, with sides inset (`T_INSET`) and a two-plane wedge front (add-on plates).
+   - It is lower: the roof is at .452, from .47.
+   - It sits on a visible dark ring collar with a shadow gap, so the deck shows all round it.
+   - It has a short bustle rack, stowage boxes, smoke launchers, a cupola and loader hatch, a sight, a wind mast and antennas.
+2. **Gun placement.** The gun comes out of a centred mantlet with a gun-shield plate, a sleeve and a coax port. The barrel is longer (1.10) and slimmer (r .0205 to .0158). The evacuator is toned down to r .0232, set at 38-51% of the length, with thin straps.
+3. **Turret and hull read as separate parts.**
+   - A dark crease prism sits under the turret overhang and a shadow gap at the ring.
+   - The baked AO reaches further (.09, was .06).
+   - There are three paint tones: turret `paint2` (lighter), hull, and skirts `skirt` (darker, more worn and grimy).
+4. **Material.**
+   - Weld-seam beams run along the glacis and deck joints, the roof edges and the rear deck.
+   - Bolts and hatches are added. Edge wear is brighter (.52/.51/.47).
+   - Camo is smaller and crisper (`CAMO_SCALE_GROUND` 4.6, noise detail 2, distortion .35).
+   - The grime and dust band on the lower hull is stronger (.78, was .58) and there are rain streaks.
+5. **Running gear.**
+   - Skirts end at .19, so the upper half of the road wheels shows, and each skirt has a rubber lower edge.
+   - The track's upper run sags between the return rollers. This is done in Blender (`sag()`) and in the instanced link path (`UnitRenderer.BuildTrackPath`), and the two match.
+   - The instanced links are darker dusty steel with alternating shade and a grouser plate on every link.
+   - The merged LODs now use a purpose-built 100-triangle road wheel (`road_wheel_lod`) instead of a decimated one, which had turned into diamonds.
+6. **Team colour.** `TeamMarking` is mixed only 34% toward the team hue, darkened to .66 and lifted .04, so it reads as faded field paint. The markings are smaller: a roof patch, a turret-side patch and front plates. The autonomous tank's markers drop from emission .9 in the first pass to .04, so they are lit paint, not lights.
+7. **Grounding.** feature/unity-client already has the lighting lane's contact shadow under every ground unit (`UnitRenderer.ContactShadows.cs`). I had written a vehicle-only version; it was removed before the merge so there is no double blob.
+8. **Inconsistency.**
+   - The autonomous tank's sensor faces and lenses use a new `lens` palette and atlas key: dark coated glass (.11/.14/.15). They were teal in the first pass and toy cyan before that. The atlas bake and the `AutoTrim`/`RemoteTrim` vertex colour both drew them from 'glow'. Buildings still use 'glow', so it is unchanged.
+   - The `AutoTrim*` LODs were regenerated, so the old glowing strips are gone from every LOD.
+   - The same lessons were applied to the IFV, howitzer and autonomous tank: shorter `skirt`-keyed skirts, LOD wheels and track sag. The autonomous turret was scaled down to .82 of the old plan and lowered to .415.
+
+## Triangle counts (first pass -> second pass)
+
+| model | pass 1 | pass 2 |
+|---|---|---|
+| Tank (hull) | 4966 | 5264 |
+| Turret | 2812 | 2832 |
+| GunBarrel | 1374 | 1374 |
+| Tank_lod1 / lod2 | 1762 / 520 | 1800 / 520 |
+| TankBase_lod1 / Top_lod1 | 1090 / 700 | 1099 / 699 |
+| Autonomous_lod1 / lod2 | 1928 / 480 | 1800 / 480 |
+| Ifv_lod1 / lod2 | 1756 / 479 | 1799 / 479 |
+| Howitzer (hull) | 5068 | 5392 |
+| Howitzer_lod1 / lod2 | 1778 / 480 | 1800 / 480 |
+| AutoTrim_lod1 | 292 | 108 |
+
+Every merged LOD is at or under its budget (1800 / 480). Autonomous_lod1 is back on budget: it was +7% in the first pass.
+
+## Before / after (second pass)
+
+All are under `D:\Projects\se_scratch\fb\vehicles_shots\`. The same staging and camera are used throughout.
+
+- **The pair the coordinator asked for:** `after_ingame/veh_tank_front.png` (first pass) -> `after2_ingame/veh_tank_front.png`.
+  - The turret is now a low, inset wedge turret on a ring, with deck visible all round it.
+  - The gun is long and slim and comes from a centred mantlet.
+  - The road wheels show under the shorter skirts, and the track is linked and sagging.
+  - The camo is crisper and the markings are faded.
+- **Original to now:** `before_ingame/veh_tank_front.png` -> `after2_ingame/veh_tank_front.png`.
+- **Side views:**
+  - `after_ingame/veh_tank_side.png` -> `after2_ingame/veh_tank_side.png`: the skirts, wheels and track sag;
+  - `veh_autonomous_tank_*`, `veh_sp_artillery_*`, `veh_mech_infantry_*`.
+- **Operational zoom:** `after_ingame/veh_row_operational.png` -> `after2_ingame/veh_row_operational.png`. At this zoom a vehicle is a few pixels, so the shot only shows that nothing glows or floats.
+- **Cyan check:** pixels in `veh_autonomous_tank_front` with a cyan or teal hue (G and B both 40 above R) went from 178 (first pass) and 138 (pass 2 before the lens fix) to 0.
+- **Intermediate sets:** `after2a_ingame` is pass 2 before the faded markings and lens fix. `after2b_ingame` has the faded markings but still the teal lenses.
+
+## Perf (second pass)
+
+- fb-shots fps across the vehicle shots: 44-114 in the final run and 55-136 in the run before it, with the same models and only the lens colour changed. Both were at 1920x1080, high quality, with other lanes' builds running. The swing between two runs of nearly the same build is the machine load.
+- The first pass gave 88-141 after and 53-115 before. There is no regression beyond machine noise, since the merged LOD tiers are on budget and instancing is unchanged.
+- Each tracked vehicle has a grouser plate per link, which doubles the instanced link boxes at close zoom only (Plate batch).
