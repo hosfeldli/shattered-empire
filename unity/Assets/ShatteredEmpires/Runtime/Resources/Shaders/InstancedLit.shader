@@ -416,7 +416,10 @@ Shader "SE/InstancedLit"
                 // lighting pass (2026-12-22): units a touch brighter than the land, with a soft sky fill on the side away from
                 // the (now stronger) sun so a squad seen against the light still reads
                 if (i.surface == 6u || i.surface == 8u)
+                {
                     color = color * max((half)_SE_UnitLift, 1.0h) + SRGBToLinear(saturate(albedo)) * SE_Ambient(n) * .3h + SE_UnitRim(n, viewDir, i.positionWS);
+                    color = SE_UnitNightLift(color, SRGBToLinear(saturate(albedo)), n, viewDir);   // daynight: units read at night
+                }
                 // Tiny cutout geometry must never introduce invalid HDR values into the
                 // bloom pyramid. Vegetation is diffuse and cannot become an emissive flare.
                 if (any(isnan(color)) || any(isinf(color))) color = SRGBToLinear(saturate(albedo)) * .35h;

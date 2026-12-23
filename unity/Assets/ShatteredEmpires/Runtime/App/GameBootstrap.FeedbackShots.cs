@@ -116,7 +116,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" ? "fbveh" : group == "ruins" ? "fbruins" : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" ? "fbreadable" : group == "art" ? "fbart" : "fbshots";
+            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" ? "fbveh" : group == "ruins" ? "fbruins" : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -738,6 +738,73 @@ namespace SE.Runtime.App
             // _operational, _operational_far, _strategic, _strategic_far, _low; then the frame cost per zoom (FB-SHOTS perf
             // readable lines) and the counter tags over the fight's smoke (readable_tags_NN). With -perf-off readable: the same
             // frames with the old strategic badges, enemy glyphs and bare counter words (the before shots).
+            // daynight follow-up (2026-12-23): units at night ('fbreadable' staging, opt-in: --scenario=readable
+            // --only=daynightfight). The big fight with six of your tanks selected at noon, dusk and night (HUD on: the
+            // time-of-day dial by the match clock; and the clean frame), the firefight close up at night, then the Settings
+            // switch flipped live (off: a fixed day, the dial hidden; on: the night again) and the Settings page itself.
+            if (RunOf("daynightfight") == battleKey && only.Contains(",daynightfight,"))
+            {
+                UnitRenderer.CaptureHideRings = false;
+                var dnField = P(fbStage?["field"]);
+                var dnDir = fbStage?["dir"] is JObject dnDo ? new Vector2((float)dnDo["x"], (float)dnDo["z"]) : new Vector2(1f, 0f);
+                float dnAcross = YawAlong(-dnDir.y, dnDir.x);
+                var dnStaged = new System.Collections.Generic.List<int>();
+                foreach (var key in new[] { "mine", "theirs", "others" }) if (fbStage?[key] is JArray ids) foreach (var id in ids) dnStaged.Add((int)id);
+                Vector3 DnMid()
+                {
+                    Vector3 sum = Vector3.zero; int n = 0;
+                    foreach (int id in dnStaged) { var p = UnitAt(id); if (p.HasValue) { sum += p.Value; n++; } }
+                    return n > 0 ? sum / n : dnField;
+                }
+                var dnMine = Ids("mine");
+                for (int k = 0; k < Mathf.Min(6, dnMine.Length); k++) units.Selected.Add(dnMine[k]);
+                bool keepCycle = GameSettings.DayNightCycle;
+                GameSettings.DayNightCycle = true;
+                Cam(DnMid(), 6f, dnAcross); yield return Settle(3f);
+                foreach (var (pn, ps) in new[] { ("noon", 480f), ("dusk", 955f), ("night", 1080f) })
+                {
+                    fbDayTime = ps;
+                    Cam(DnMid(), 6f, dnAcross); yield return Wait(1.5f);
+                    Cam(DnMid(), 6f, dnAcross); yield return WindowShot("dnf_" + pn + "_selected");
+                    yield return Shot("dnf_" + pn + "_selected_clean");
+                }
+                units.Selected.Clear();
+                // the rifle squads (staged after 24 tanks and 8 exo infantry), half of them selected
+                Vector3 inf = Vector3.zero; int infN = 0;
+                for (int k = 32; k < Mathf.Min(42, dnMine.Length); k++) { var p = UnitAt(dnMine[k]); if (p.HasValue) { inf += p.Value; infN++; if (k < 37) units.Selected.Add(dnMine[k]); } }
+                if (infN > 0)
+                {
+                    inf /= infN;
+                    foreach (var (pn, ps) in new[] { ("noon", 480f), ("dusk", 955f), ("night", 1080f) })
+                    {
+                        fbDayTime = ps;
+                        Cam(inf, 4.5f, dnAcross); yield return Wait(1.2f);
+                        yield return WindowShot("dnf_" + pn + "_infantry");
+                    }
+                }
+                units.Selected.Clear();
+                fbDayTime = 1080f;
+                for (int k = 0; k < 4; k++)
+                {
+                    Cam(DnMid(), k % 2 == 0 ? 5f : 4f, dnAcross + (k - 1.5f) * 12f, 40f);
+                    yield return Wait(.7f);
+                    yield return WindowShot("dnf_night_fight_" + k);
+                }
+                rts.PitchOverride = -1f;
+                Cam(DnMid(), 7f, dnAcross);
+                GameSettings.DayNightCycle = false; yield return Wait(1.2f);
+                Debug.Log($"FB-SHOTS daynight switch off: cycle time {atmosphere.CycleTime:0}, dial shown {hud != null && hud.DevDayDialShown}");
+                yield return WindowShot("dnf_switch_off");
+                GameSettings.DayNightCycle = true; yield return Wait(1.2f);
+                Debug.Log($"FB-SHOTS daynight switch on: cycle time {atmosphere.CycleTime:0}, dial shown {hud != null && hud.DevDayDialShown}");
+                yield return WindowShot("dnf_switch_on");
+                hud?.DevSettingsPage(true); yield return Wait(1f);
+                yield return WindowShot("dnf_settings");
+                hud?.DevSettingsPage(false); yield return Wait(.5f);
+                GameSettings.DayNightCycle = keepCycle;
+                fbDayTime = -1f;
+            }
+
             if (Want("readable"))
             {
                 UnitRenderer.CaptureHideRings = false;   // the team rings are part of what is judged here

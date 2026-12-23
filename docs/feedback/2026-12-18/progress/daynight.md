@@ -102,6 +102,39 @@ In `Atmosphere.cs`, every preset lookup `T*[tod]` is now a weighted blend. The f
 - `npm test`: 844 passed, 0 failed (includes `test/day-cycle.test.js`, 4 tests: the cycle in defs, none in Blight or tutorials, the morning start and phase order, the hour across a save and restore).
 - EditMode: 20 tests, 19 passed, 1 skipped, 0 failed.
 
+## Follow-ups (2026-12-23)
+
+**Night units.** The fix is a unit-only lift; exposure and the terrain are unchanged.
+- `SE_UnitNightLift` in `SECommon.hlsl` runs on troops and vehicles only (`InstancedLit` surfaces 6 and 8). It does three things:
+  - raises the floor of the unit colour to a cool moonlight share of its albedo;
+  - adds a moonlit top light;
+  - adds a cool rim that is stronger on the upper surfaces.
+- `Atmosphere` drives it through `_SE_UnitNight` (weight, then a moon colour). The weight is the night weight plus .45 of dusk, so it is 0 by day and in non-biome grades.
+- Vehicle headlights and marker lights were skipped. The meshes have no light tags, so placing lights would need per-model authoring. That is not cheap.
+
+**Dawn.**
+- Dawn mist was cut from 2.0 to 1.1 and the fog range pushed from .86 to .97.
+- Dawn exposure was cut from .14 to .07 and the horizon tint tempered.
+- The sky reflection on water at dawn and noon dropped (dawn .36, noon .3, dusk and night still .55), so the lake no longer turns milky.
+
+**Settings switch.** The Settings switch now also overrides the pinned capture clock, so it can be checked live in a capture run. Two dev hooks on `Hud` support the check: `DevDayDialShown` and `DevSettingsPage`.
+
+**Captures** (player dn4, `node tools/fb-shots.mjs --scenario=readable --only=daynightfight`, opt-in group on the 'fbreadable' fight; dawn from dn3 `--scenario=ref --only=daynight`)
+- Locations:
+  - `D:\Projects\se_scratch\fb\artaudit_shots\daynight\dn4fight` (and `dn3fight`);
+  - `D:\Projects\se_scratch\fb\artaudit_shots\daynight\dn3` (dawn; compare with `dn2`).
+- `dnf_<noon|dusk|night>_selected`: six tanks selected, HUD on, with the dial beside the match clock (a sun by day, a moon at night). A `_clean` copy of each has no HUD.
+- `dnf_<noon|dusk|night>_infantry`: five rifle squads selected at tactical zoom. At night the squads read as moonlit figures inside their rings, and the tanks have a cool rim. The ground stays dark blue.
+- `dnf_night_fight_0..3`: the lines trading fire at night. Muzzle flashes, tracers and fires read bright against the dark.
+- Live switch: `dnf_switch_off` and `dnf_switch_on`, plus `dnf_settings`, the Settings > Graphics page with the switch. The log:
+  - with the switch off: `cycle time -1, dial shown False` (a fixed day, the dial hidden);
+  - with it back on: `cycle time 1080, dial shown True` (night again).
+- Dawn (`dn3/*_dawn_*` against `dn2`): low warm light with long shadows. The haze is lighter, and the lake and the ground keep their colour instead of washing out.
+
+**Tests**
+- `npm test`: 845 tests, 844 passed, 0 failed.
+- EditMode: 20 tests, 19 passed, 1 skipped, 0 failed.
+
 ## Release notes
 
 - New day-night cycle: matches now pass through dawn, day, dusk and night. A full day lasts about 20 minutes, with about 4 minutes of night, and every match starts in the morning.
@@ -110,3 +143,5 @@ In `Atmosphere.cs`, every preset lookup `T*[tod]` is now a weighted blend. The f
 - Everyone in a match sees the same time of day: it follows the match clock, so spectators, a reconnect and a loaded save all match.
 - Blight modes keep their own wave-driven nights instead of the cycle.
 - A small sun-and-moon dial beside the match clock shows the time of day. Settings > Graphics > "Day-night cycle" turns the cycle off for a fixed day.
+- Units stand out at night: troops and vehicles catch a cool moonlit rim and top light, so infantry no longer disappear into the dark ground. The terrain stays dark.
+- Dawns are clearer: less mist and a softer glare on water, so dawn reads as low warm light with long shadows instead of fog.

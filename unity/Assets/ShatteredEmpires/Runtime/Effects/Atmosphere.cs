@@ -139,13 +139,13 @@ namespace SE.Runtime.Effects
         static readonly float[] TTintAmount =  { .62f,    -1f,    .72f,    .92f };  // -1: the biome's own tint amount
         static readonly float[] TSun =         { 1.05f,   1f,     1.0f,    .34f };  // sun (moon) strength
         static readonly Color[] TAmbient =     { new Color(.92f, .90f, 1.0f), Color.white, new Color(1.06f, .92f, .96f), new Color(.44f, .52f, .80f) };
-        static readonly Color[] THorizon =     { new Color(1.12f, .92f, .80f), Color.white, new Color(1.14f, .84f, .70f), new Color(.30f, .37f, .54f) };
-        static readonly float[] TExposure =    { .14f,    0f,     .2f,     .26f };
+        static readonly Color[] THorizon =     { new Color(1.04f, .86f, .74f), Color.white, new Color(1.14f, .84f, .70f), new Color(.30f, .37f, .54f) };
+        static readonly float[] TExposure =    { .07f,    0f,     .2f,     .26f };   // (dawn .14 blew out the water)
         static readonly float[] TSaturation =  { -2f,     0f,     3f,      -22f };
         static readonly float[] TWarmth =      { 5f,      0f,     10f,     -16f };
         static readonly float[] TShadow =      { .92f,    1f,     .92f,    .72f };  // shadow strength
-        static readonly float[] TMist =        { 2.0f,    1f,     1.3f,    1.25f }; // valley mist
-        static readonly float[] TFogRange =    { .86f,    1f,     .92f,    .80f };
+        static readonly float[] TMist =        { 1.1f,    1f,     1.3f,    1.25f }; // valley mist (daynight: dawn 2.0 read as fog over everything)
+        static readonly float[] TFogRange =    { .97f,    1f,     .92f,    .80f };  // (dawn .86: a washed-out, milky distance)
         static readonly float[] TShafts =      { 1.5f,    1f,     1.4f,    0f };
         static readonly float[] TCity =        { 1.3f,    1f,     1.9f,    2.8f };  // lit windows (_SE_CityPower)
         static readonly float[] TUnitLift =    { 1.18f,   1.16f,  1.26f,   1.55f }; // units and threats a little brighter than the land (daynight: more at dusk and night, so units stay clear)
@@ -251,7 +251,7 @@ namespace SE.Runtime.Effects
             }
         }
         static readonly int CityPowerId = Shader.PropertyToID("_SE_CityPower"), UnitLiftId = Shader.PropertyToID("_SE_UnitLift"),
-            SkyReflectId = Shader.PropertyToID("_SE_SkyReflect"), TimeOfDayId = Shader.PropertyToID("_SE_TimeOfDay");
+            SkyReflectId = Shader.PropertyToID("_SE_SkyReflect"), UnitNightId = Shader.PropertyToID("_SE_UnitNight"), TimeOfDayId = Shader.PropertyToID("_SE_TimeOfDay");
         // the valley mist's ceiling: the map's low ground (a percentile of the land heights, re-read every few seconds while
         // terrain arrives), so river bottoms and basins hold it and the hills stand clear wherever the camera is
         readonly float[] lowSamples = new float[768];
@@ -531,8 +531,13 @@ namespace SE.Runtime.Effects
             // as dark as the sun's shadow is strong
             Shader.SetGlobalFloat(CityPowerId, biomeGrade ? T(TCity) : 1f);
             Shader.SetGlobalFloat(UnitLiftId, T(TUnitLift));
+            // daynight follow-up: the unit-only moonlit lift (SECommon SE_UnitNightLift): full at night, partly at dusk, and
+            // under a Blight night wave too; the moon's colour follows the night ambient
+            float unitNight = biomeGrade ? Mathf.Max(W[3] + .45f * W[2], night) : 0f;
+            var moon = new Color(.42f, .52f, .78f).linear;
+            Shader.SetGlobalVector(UnitNightId, new Vector4(unitNight, moon.r, moon.g, moon.b));
             var skyReflect = Color.Lerp(horizon, ambientSky, .35f).linear;
-            Shader.SetGlobalVector(SkyReflectId, new Vector4(skyReflect.r, skyReflect.g, skyReflect.b, biomeGrade ? Mathf.Lerp(.55f, .3f, W[1]) : 0f));
+            Shader.SetGlobalVector(SkyReflectId, new Vector4(skyReflect.r, skyReflect.g, skyReflect.b, biomeGrade ? .36f * W[0] + .3f * W[1] + .55f * (W[2] + W[3]) : 0f));
             SE.Runtime.Military.UnitRenderer.ContactStrength = BContact[look] * Mathf.Lerp(1f, .7f, overcast) * Mathf.Lerp(1f, .8f, W[3]) * Mathf.Lerp(1f, .7f, night);
             // a soft frame close in (the battlefield view), almost none at strategic zoom where the edges matter
             vignette.intensity.Override(Mathf.Lerp(.15f, .05f, Mathf.InverseLerp(4f, 60f, camDistance)) + Storm * .04f + night * .1f + gloom * .04f);
