@@ -74,9 +74,11 @@ Shader "SE/BodyCam"
                 // ---- the grade, in display space
                 float3 g = pow(saturate(col), 1 / 2.2);
                 float3 s = g * g * (3 - 2 * g);
-                g = lerp(g, s, .42);                           // punchy contrast
-                g = .03 + g * .97;                             // a black floor: shadows keep their detail
-                g += .05 * pow(saturate(1 - g * 3.2), 2);      // and a soft lift in the deepest shadows (backlit men keep their faces)
+                // bodycam3: the S-curve only above the mid-tones (it crushed a backlit ruin to black), a higher black floor and a
+                // broader shadow lift
+                g = lerp(g, s, .42 * smoothstep(.12, .5, g));  // punchy contrast in the light
+                g = .035 + g * .965;                           // a black floor: shadows keep their detail
+                g += .09 * pow(saturate(1 - g * 2.5), 2);      // and a lift in the shadows (backlit walls and men keep their texture)
                 float lg = Luma(g);
                 g = lerp(lg.xxx, g, 1.04);                     // natural saturation
                 g *= float3(1.01, 1.0, .985);                  // a little warm

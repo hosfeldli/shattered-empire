@@ -41,6 +41,11 @@ Shader "SE/InstancedLit"
         float _Surface;
         float _Wind;
         TEXTURE2D(_LeavesTex); SAMPLER(sampler_LeavesTex);
+        float _KeepLens;
+        // bodycam3 (2026-12-23, GameBootstrap.BodyCamControl): _SE_FirstPerson is 1 while the body cam is open, and
+        // _SE_BodyCamFill its ambient fill (0 otherwise; a camera on a hull or a helmet shows shadowed faces close up)
+        float _SE_FirstPerson;
+        float _SE_BodyCamFill;
 
         // Skinned soldiers (tools/blender/build_soldiers.py): every vertex is rigid to one bone (uv0.x);
         // _SE_AnimTex row f holds, per bone, the 3x4 skinning matrix of baked frame f in three texels.
@@ -413,6 +418,13 @@ Shader "SE/InstancedLit"
                 // visual fidelity pass (0.8.0): energy-normalised sun highlight with Fresnel plus sky reflection at
                 // grazing angles (SECommon.hlsl), and a cool rim on troop and vehicle materials for readability
                 if (!vegetation) color += SE_Specular(n, viewDir, sun, smoothness, sun.shadowAttenuation);
+                // bodycam3: the body cam's ambient fill, so a wall, rubble or a hull side in shade shows its texture up close
+                // (0 outside the body cam)
+                // and the camera man's own arms and weapon (skinned, within a hand's reach of the lens: squad-mates are never
+                // drawn that close) an extra fill and a soft key from above, so the receiver, optic and handguard read as forms
+                half nearFill = _Skinned > .5 && _SE_FirstPerson > .5 ? (half)(.55 * (1 - saturate((distance(i.positionWS, _WorldSpaceCameraPos) - .012) / .02))) : 0;
+                half fill = (half)_SE_BodyCamFill + nearFill;
+                if (fill > 0) color += SRGBToLinear(saturate(albedo)) * photoVariation * (SE_Ambient(n) * fill * (vegetation ? .4h : 1.0h) + nearFill * .35h * saturate(n.y * .5h + .5h));
                 // lighting pass (2026-12-22): units a touch brighter than the land, with a soft sky fill on the side away from
                 // the (now stronger) sun so a squad seen against the light still reads
                 if (i.surface == 6u || i.surface == 8u)

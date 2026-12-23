@@ -24,6 +24,8 @@ namespace SE.Runtime.App
     public sealed partial class GameBootstrap
     {
         static readonly int FirstPersonId = Shader.PropertyToID("_SE_FirstPerson");
+        static readonly int FillId = Shader.PropertyToID("_SE_BodyCamFill");
+        const float BodyCamFill = .6f;
         /// <summary>Degrees of look per pixel of mouse movement.</summary>
         const float BodyCamLookPerPixel = .11f;
         /// <summary>Seconds between drive orders while a key is held (the server drops faster ones: actionGame.js).</summary>
@@ -44,6 +46,7 @@ namespace SE.Runtime.App
             {
                 bcOverlaysHidden = shown;
                 Shader.SetGlobalFloat(FirstPersonId, shown ? 1f : 0f);
+                Shader.SetGlobalFloat(FillId, shown ? BodyCamFill : 0f);   // bodycam3: the ambient fill for faces in shade up close
             }
             UnitRenderer.HideOverlays = shown;
             InputFacade.BodyCamKeys = shown;
