@@ -72,7 +72,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins") return false;
+            if (battleKey != "fbshots" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbart") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -115,7 +115,7 @@ namespace SE.Runtime.App
             bool mireRun = battleKey == "fbmire";
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
-            string RunOf(string group) => group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" ? "fbref" : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" ? "fbveh" : group == "ruins" ? "fbruins" : "fbshots";
+            string RunOf(string group) => group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" ? "fbref" : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" ? "fbveh" : group == "ruins" ? "fbruins" : group == "art" ? "fbart" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -1453,6 +1453,114 @@ namespace SE.Runtime.App
                     yield return FollowAir("veh_air_" + type, new[] { airIds[i] }, 2, d, d * 1.4f, 30f, 44f);
                 }
                 rts.PitchOverride = -1f;
+            }
+
+            // artaudit (2026-12-23): the art audit's line-up ('fbart' staging, devFeedbackScenario.js stageArt; tools/fb-shots.mjs
+            // --scenario=art). Your base at three zooms and low, each ring facility close and low, each field structure close, the
+            // structure line, each infantry type close and the row, the nearest neutral settlements and point sites, a road
+            // bridge and a plain road, the aircraft followed, then the frame time over the base at three zooms. Names art_<what>.
+            if (Want("art"))
+            {
+                var wm = session.World;
+                var home = P(fbStage?["home"]);
+                var mid = P(fbStage?["field"]);
+                float face = fbStage?["yaw"] != null ? (float)fbStage["yaw"] : 0f;
+                float front = YawAlong(Mathf.Sin(face), Mathf.Cos(face));
+                IEnumerator View(string name, Vector3 at, float d, float yaw, float pitch = -1f, float settle = 2f)
+                {
+                    Cam(at, d, yaw, pitch); yield return Settle(settle); Cam(at, d, yaw, pitch); yield return Shot("art_" + name);
+                }
+                yield return Settle(3f);
+                yield return View("base_close", home, 3.2f, 35f, 36f, 3f);
+                yield return View("base_low", home, 2.2f, 125f, 15f);
+                yield return View("base_tactical", home, 7f, 35f);
+                yield return View("base_operational", home, 16f, 35f);
+                if (fbStage?["facilities"] is JArray facs)
+                    foreach (var fj in facs)
+                    {
+                        var fp = P(fj); string type = (string)fj["type"] ?? "facility";
+                        float toward = YawAlong(g.DxWrap(fp.x, home.x), home.z - fp.z);
+                        yield return View("fac_" + type, fp, 1.5f, toward + 200f, 32f, 1.2f);
+                        yield return View("fac_" + type + "_low", fp, 1.1f, toward + 150f, 14f, .6f);
+                    }
+                if (fbStage?["fieldworks"] is JArray works)
+                {
+                    foreach (var wj in works) yield return View("field_" + ((string)wj["type"] ?? "structure"), P(wj), .9f, front - 35f, 26f, .8f);
+                    yield return View("field_line", mid, 5f, front - 20f, 30f);
+                }
+                int[] infIds = Ids("inf"), airIds = Ids("air");
+                var infTypes = fbStage?["infTypes"] as JArray; var airTypes = fbStage?["airTypes"] as JArray;
+                for (int i = 0; i < infIds.Length; i++)
+                {
+                    var p = UnitAt(infIds[i]); if (!p.HasValue) continue;
+                    string type = infTypes != null && i < infTypes.Count ? (string)infTypes[i] : "u" + i;
+                    float d = type == "tank" ? 1.1f : .6f;
+                    AimAt(p.Value, .03f, d, front - 40f, 18f); yield return Wait(.3f);
+                    AimAt(p.Value, .03f, d, front - 40f, 18f); yield return Shot("art_inf_" + type);
+                }
+                if (infIds.Length > 0 && UnitAt(infIds[infIds.Length / 2]).HasValue)
+                {
+                    var c = UnitAt(infIds[infIds.Length / 2]).Value;
+                    AimAt(c, .03f, 2.6f, front - 30f, 24f); yield return Settle(.5f); yield return Shot("art_inf_row");
+                    AimAt(c, .03f, 7f, front - 30f, 40f); yield return Settle(.5f); yield return Shot("art_inf_row_tactical");
+                }
+                if (fbStage?["cities"] is JArray cities)
+                {
+                    int n = 0;
+                    foreach (var cj in cities)
+                    {
+                        var c = P(cj); string id = $"city{n++}_{(string)cj["kind"] ?? "city"}";
+                        float toward = YawAlong(g.DxWrap(c.x, home.x), home.z - c.z);
+                        yield return View(id + "_close", c, 2.6f, toward + 200f, 34f, 2.5f);
+                        yield return View(id + "_low", c, 1.6f, toward + 160f, 15f);
+                        yield return View(id + "_tactical", c, 6.5f, toward + 210f);
+                    }
+                }
+                if (fbStage?["points"] is JArray points)
+                    foreach (var pj in points)
+                    {
+                        var pp = P(pj); string kind = (string)pj["kind"] ?? "site";
+                        yield return View("point_" + kind + "_close", pp, 1.8f, 30f, 30f, 2.5f);
+                        yield return View("point_" + kind + "_tactical", pp, 5.5f, 30f);
+                    }
+                if (fbStage?["second"] is JObject sj) yield return View("base2_close", P(sj), 3.2f, 35f, 36f, 2.5f);
+                // a road bridge (a road over a river hex) and a plain road away from the base, the nearest to home within reach
+                float HomeD2(int t) { float dx = g.DxWrap(home.x, g.CenterX(t)), dz = g.CenterZ(t) - home.z; return dx * dx + dz * dz; }
+                int NearestTile(System.Func<int, bool> ok, float reach)
+                {
+                    int best = -1; float bestD = reach * reach;
+                    for (int t = 0; t < g.N; t++)
+                    {
+                        if (wm.Known[t] == 0 || !ok(t)) continue;
+                        float dd = HomeD2(t);
+                        if (dd < bestD) { bestD = dd; best = t; }
+                    }
+                    return best;
+                }
+                int bt = NearestTile(t => wm.IsRiver(t) && wm.Road[t] != 0, 70f);
+                if (bt >= 0)
+                {
+                    yield return View("bridge_close", TileAt(bt), 2.2f, 30f, 30f, 2.5f);
+                    yield return View("bridge_low", TileAt(bt), 1.4f, 120f, 14f);
+                    yield return View("bridge_tactical", TileAt(bt), 6f, 30f);
+                }
+                else Debug.Log("FB-SHOTS art: no bridge");
+                int rd = NearestTile(t => !wm.IsRiver(t) && !wm.IsSea(t) && wm.Road[t] != 0 && HomeD2(t) > 25f, 40f);
+                if (rd >= 0) yield return View("road_close", TileAt(rd), 1.8f, 60f, 32f, 2.5f);
+                rts.PitchOverride = -1f;
+                for (int i = 0; i < airIds.Length; i++)
+                {
+                    string type = airTypes != null && i < airTypes.Count ? (string)airTypes[i] : "a" + i;
+                    float d = type == "recon_drone" || type == "oneway_drone" ? 1.4f : type == "helicopter" ? 2.2f : 3.6f;
+                    yield return FollowAir("art_air_" + type, new[] { airIds[i] }, 2, d, d * 1.4f, 30f, 44f);
+                }
+                rts.PitchOverride = -1f;
+                foreach (var (zoomName, d) in new[] { ("tactical", 7f), ("operational", 16f), ("strategic", 60f) })
+                {
+                    Cam(home, d, 35f); yield return Settle(1.5f);
+                    yield return Wait(5f);
+                    Debug.Log($"FB-SHOTS perf art {zoomName}: {waitFps:0.0} fps, {1000f / Mathf.Max(.1f, waitFps):0.00} ms/frame");
+                }
             }
 
             Debug.Log("FB-SHOTS particles live " + fx.Live + " skipped " + fx.Skipped);   // GPU ring overflow over the whole run (wildfire, flamers, smoke)
