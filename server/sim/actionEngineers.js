@@ -16,7 +16,7 @@ import { centerOf, distance, dxBetween, HEAVY_GROUND, tileAt, TILE_Z } from './a
 import { baseStreets, isBridgeSegment, planRing, ROAD_SEARCH } from './actionMap.js';
 import { roadBuild } from './actionEconomy.js';
 import { addFacility, canPay, connectSiteRoads, headquarters } from './actionBases.js';
-import { moveGroup, stopUnit } from './actionOrders.js';
+import { GROUND_PACE, moveGroup, stopUnit } from './actionOrders.js';
 import { emit } from './combat.js';
 import { ENGINEERS_BY_TIER, OUTPOST } from './baseMenuDefs.js';
 import { stampEngineer } from './actionUnitUpgrades.js';
@@ -366,7 +366,10 @@ function runEngineer(game, civ, u, jobs, byKey, load, working, dt, homes = null)
   if (!job) {
     u.job = null;
     job = pickJob(game, u, hq, jobs, load, homes);
-    if (job) { u.job = job.key; u.jobAt = game.time; load.set(job.key, (load.get(job.key) || 0) + 1); }
+    // fb/pathing (2026-12-23): the 45 s 'stuck on the way' clock below starts once the trip there should be over (at
+    // the engineer's cruising pace, beyond the first 30 s): an engineer sent 25+ away gave its job up halfway there,
+    // turned back and picked another (prod save 8c65de: ~100 jobs dropped in 15 minutes, 15 short of the job)
+    if (job) { u.job = job.key; u.jobAt = game.time + Math.max(0, distance(u, job) / (ACTION_UNITS[u.type].speed * GROUND_PACE) - 30); load.set(job.key, (load.get(job.key) || 0) + 1); }
   }
   if (!job) {
     if (hq && !u.goal && distance(u, hq) > hq.radius + 2.2) goNear(game, u, hq, hq.radius + 1.1);

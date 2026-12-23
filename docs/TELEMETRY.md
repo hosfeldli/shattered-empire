@@ -103,6 +103,11 @@ the tool only ever adds columns).
   the scheduler system that was running (`navigation`, `combat`, `ai`, `field economy`, `production`, ...), `command`
   (a player order) or `outside`. `nav_counters[]`: every other `game.navStats` counter's delta (deferrals, refusals,
   admitted, wait ticks, local / full invalidations, memo and corridor kept / dropped, soft-wreck routes...).
+  fb/pathing (2026-12-23): `moves.started` / `moves.arrived` / `moves.short` are ground move orders begun (a player's
+  or AI's order, a queued one taken up; chases excluded) and how many ended at their goal (within 1 + 2r) or halted
+  short of it (the near / close rules, a path that ran out). Give-ups stay in `stuck[]` (`gaveUp`). Arrival rate per
+  match: `SUM(arrived) / NULLIF(SUM(arrived) + SUM(short), 0)` over `nav_counters` rows with those names; orders still
+  under way, superseded by a new order or ended by the unit's death are in neither.
 * `subsystems[]` (name, calls, total_ms, avg_ms, max_ms): `snapshot.build`, `snapshot.delta`, `snapshot.stringify`,
   `snapshot.geo`, `post.out` (postMessage to the main thread), `autosave.serialize`, `autosave.stringify`,
   `autosave.gzip_wall` (pool thread, start to callback), `visibility.stamp` (sources into team bitmaps),

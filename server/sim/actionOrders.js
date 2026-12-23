@@ -27,7 +27,11 @@ const LANE_HOP_WIDE = .16, LANE_HOP_HELD = 4;   // 0.10.1: the wider hop out of 
 // A wreck is pushed through after PUSH.wreckEarly ticks held by it alone when the unit's path was planned through wrecks
 // (route() found no wreck-free way and tagged the path `soft`), else after PUSH.wreck ticks in a row (time for sidesteps
 // and a collision re-route to find the way round first).
-export const PUSH = Object.freeze({ wreck: 25, wreckEarly: 3, units: 12, foes: 25, pass: 1.5, goal: .9, cross: 80, crossPass: 3 });
+// fb/pathing (2026-12-23): a unit held by a wreck AND other units' bodies at once (a wreck pile at a bridge end with the
+// column queued through it) never pushed through: wreckHeld counts only ticks held by a wreck alone, and the bodies
+// alone never cleared, so it waited 6-12 s for the stuck ladder's escape rung (prod save 8c65de: whole columns at a
+// bridge end). Held PUSH.both ticks by both, it passes both.
+export const PUSH = Object.freeze({ wreck: 25, wreckEarly: 3, units: 12, foes: 25, both: 40, pass: 1.5, goal: .9, cross: 80, crossPass: 3 });
 // 2026-11-16: every ground unit moves ~30% slower than its definition speed (Rowen: 20-50% slower),
 // and terrain only nudges pace (roads +20%, rough ground at most -20%) so a unit type keeps a consistent speed.
 export const GROUND_PACE = .7;
@@ -131,8 +135,32 @@ function assign(game, u, goal, opts, path) {
   u.pursuit = null;
   if (u.grounded) u.grounded = false;
   startOrder(game, u, order);
+  orderBegun(game, u, opts.mode);
   return true;
 }
+
+/**
+ * fb/pathing (2026-12-23), telemetry: ground move orders begun and how they ended (game.navStats.moves, sent per minute in
+ * server_match_minute.nav_counters as moves.started / moves.arrived / moves.short). A halt at the end of the order
+ * (stopUnit with advance) within 1 + 2r of its goal is an arrival, further off a short halt (the near / close rules, a
+ * path that ran out); give-ups are stuck.gaveUp. The order's goal is remembered by identity (nav.orderGoals), so a
+ * chase's stand-off spot never counts. A few operations per order.
+ */
+function orderBegun(game, u, mode) {
+  if (PATH_DIAG.on) PATH_DIAG.start(game, u, mode || 'move');
+  if (!u.goal || ACTION_UNITS[u.type].air) return;
+  if (!game.nav?.orderGoals) return;
+  game.nav.orderGoals.add(u.goal);
+  moveStats(game).started++;
+}
+const moveStats = (game) => (game.navStats ??= {}).moves ??= { started: 0, arrived: 0, short: 0 };
+
+/**
+ * Pathing probe hook (fb/pathing, tools/path-probe.mjs): off in play. When on, start(game, u, mode) is told of every new
+ * move order a unit begins (assign, a queued order taken up), gaveUp(game, u) of every stuck-ladder give-up and
+ * stop(game, u, advance) of every halt of a unit with a goal (stopUnit).
+ */
+export const PATH_DIAG = { on: false, start: null, gaveUp: null, stop: null };
 
 function startOrder(game, u, order) {
   // 2026-11-20: a capture order (order.capture: the site id) holds the queue at the site until the capture is decided
@@ -181,6 +209,11 @@ function settleRoute(game, u) {
 }
 
 export function stopUnit(game, u, advance = false) {
+  if (PATH_DIAG.on && u.goal) PATH_DIAG.stop?.(game, u, advance);
+  if (u.goal && game.nav?.orderGoals?.delete(u.goal) && advance) {
+    const r = ACTION_UNITS[u.type].radius, d = distance(u, u.goal);
+    moveStats(game)[d <= 1 + 2 * r ? 'arrived' : 'short']++;
+  }
   u.goal = null;
   settleRoute(game, u);
   u.convoy = 0;
@@ -211,6 +244,7 @@ export function stopUnit(game, u, advance = false) {
     const next = u.orders.shift();
     next.path = null;
     startOrder(game, u, next);
+    orderBegun(game, u, next.mode);
   }
 }
 
@@ -423,6 +457,7 @@ function captureWaitStep(game, u) {
   const next = u.orders.shift();
   next.path = null;
   startOrder(game, u, next);
+  orderBegun(game, u, next.mode);
 }
 
 export function moveGroup(game, group, point, opts = {}) {
@@ -677,6 +712,7 @@ const ARC_ERR = 1.1;   // unitMotion: a tracked hull rolls round a corner below 
 // (a three-point turn): up to BACK.time at BACK.pace of its pace, nose swinging toward the way it wants to go, until it
 // faces within BACK.done of it. Not again within BACK.cooldown of the last back-out's end.
 const BACK = Object.freeze({ held: 6, err: .6, time: 1.8, pace: .5, done: .3, cooldown: 1.5, probe: .12 });
+const WEDGE_TURN = .6;   // rad/s: a wedged wheeled vehicle's shuffle-round turn (see unitMotion)
 function cruising(game, u) {
   // Scale Phase 3: convoy members cruise too (the convoy pace reads distances to the goal, not the tick rate)
   if (u.blocked || u.reverse === true || u.backUntil > game.time || u.path.length < 2 || u.ghostUntil > game.time || u.wreckPassUntil > game.time || u.crossPassUntil > game.time) return false;
@@ -899,10 +935,15 @@ export function unitMotion(game, span = 1) {
     // creeping floor instead of turning on the spot); tracked hulls turn at .9 rad/s and, under ARC_ERR of heading error,
     // keep a .2 speed floor and a .15 step floor (a tight rolling arc instead of stopping dead and pivoting at every
     // corner); larger errors still pivot
-    const turnRate = def.air ? 3 : !vehicle ? 7 : wheeled ? Math.min(1.65, .1 + u.speed / .22) : .9;
     // reversing: the hull turns toward the opposite of the way it moves (rear first)
     const hullWant = reversing ? desired + Math.PI : desired;
     const headingError = Math.abs(angleDelta(u.yaw, hullWant));
+    // fb/pathing (2026-12-23): a wheeled vehicle held nose-in (BACK.held ticks blocked, BACK.err off its heading) where it
+    // cannot back out either (a gap between two facilities, a crowd behind) crept round at the .1 rad/s rest floor: 20-40 s
+    // wedged, and longer when a replan flipped the side it turned to (probe: technicals between a barracks and an
+    // airfield). It shuffles round at WEDGE_TURN instead (a many-point turn; bodies are circles, so turning never collides).
+    const wedged = wheeled && !backing && u.blocked >= BACK.held && headingError > BACK.err;
+    const turnRate = def.air ? 3 : !vehicle ? 7 : wheeled ? Math.min(1.65, Math.max(wedged ? WEDGE_TURN : 0, .1 + u.speed / .22)) : .9;
     const corner = backing ? 1 : vehicle ? Math.max(wheeled ? .25 : headingError < ARC_ERR ? .2 : 0, Math.cos(headingError) ** 2 * (Math.cos(headingError) > 0 ? 1 : 0)) : 1;
     const braking = vehicle && u.path.length === 1 && !backing ? Math.min(1, Math.sqrt(Math.max(.015, length) / .35)) : 1;
     const targetSpeed = Math.min(followingSpeed,(u.target && u.mode === 'assault' && !def.air ? pace * .45 : pace) * corner * braking);
@@ -1003,7 +1044,8 @@ export function unitMotion(game, span = 1) {
       // ticks in a row held by a wreck alone (not by the crowd queueing beside one)
       u.wreckHeld = softFree && !wreckFree && bodies ? (u.wreckHeld || 0) + ticks : 0;
       if (softFree) {
-        const passWreck = !wreckFree && (u.wreckHeld >= PUSH.wreck || u.wreckHeld >= PUSH.wreckEarly && !!u.path?.soft), passUnits = !bodies && held >= (foeNear(game, u, near, stepR * stepR) ? PUSH.foes : PUSH.units);
+        const passUnits = !bodies && held >= (foeNear(game, u, near, stepR * stepR) ? PUSH.foes : PUSH.units);
+        const passWreck = !wreckFree && (u.wreckHeld >= PUSH.wreck || u.wreckHeld >= PUSH.wreckEarly && !!u.path?.soft || passUnits && held >= PUSH.both);
         if ((wreckFree || passWreck) && (bodies || passUnits)) {
           const S = stuckStats(game);
           if (passWreck) { u.wreckPassUntil = game.time + PUSH.pass; S.wreckPass++; }
@@ -1364,6 +1406,7 @@ function stallCheck(game, u, def) {
   // the goal for STUCK.giveUp ticks (a long detour away from the goal is not stuck episodes), it gives up all the same.
   if (n > STUCK.giveUp || (u.goalStall || 0) >= STUCK.giveUp && (u.stuckEpisodes || 0) >= 3 && n >= STUCK.ghost) {
     S.gaveUp++;
+    if (PATH_DIAG.on) PATH_DIAG.gaveUp(game, u);
     const log = game.navStats.stuckLog ??= [];
     log.push({ t: Math.round(game.time), id: u.id, type: u.type, tile: u.tile, goal: tileAt(u.goal.x, u.goal.z), replans: u.stuckReplans || 0 });
     if (log.length > 32) log.shift();
