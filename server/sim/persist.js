@@ -57,6 +57,8 @@ export function serializeGame(g) {
     v: actionRules(g) ? 5 : 3, ruleset: g.ruleset, id: g.id, seed: g.seed, size: w.elev.length, time: g.time, tickN: g.tickN, nextId: g.nextId, rng: g.rng.getState(), cityNameIdx: g.cityNameIdx,
     ...(actionRules(g) ? { action: { sites: g.sites, objective: g.scenario, teamSize: g.teamSize, map: g.mapId, tutorial: g.tutorial,
       tutorialSite: g.tutorialSite, teamHold: g.teamHold, engagements: mapOut(g.engagements), reports: g.reports,
+      // ffapace (2026-12-23, lateFronts.js): the coalition against a runaway leader
+      coalition: g.coalition || null, coalitionEnded: g.coalitionEnded ?? null,
       materialCaches: mapOut(g.materialCaches), energyCacheAt: g.energyCacheAt ?? null,
       // Ticket 4: the match rules and a custom map's generation options (matchRules.js, sketchMaps.js)
       ...(g.rules && { rules: g.rules }), ...(g.mapGen && { mapGen: g.mapGen }), roadProjects: g.roadProjects, armyLimit: g.armyLimit,
@@ -187,6 +189,7 @@ export function restoreGame(data) {
     for (const civ of g.civs) civ.cacheIntel ??= new Map();
     g.tutorialSite = data.action.tutorialSite || 0;
     g.teamHold = data.action.teamHold;
+    g.coalition = data.action.coalition || null; if (data.action.coalitionEnded != null) g.coalitionEnded = data.action.coalitionEnded;   // ffapace
     g.engagements = new Map(data.action.engagements || []);
     g.reports = data.action.reports || [];
     // (0.8.1: the decisive-domination countdown is gone; an older save's is ignored)

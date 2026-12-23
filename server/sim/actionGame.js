@@ -330,7 +330,8 @@ export class ActionGame extends Game {
   dx(a, b) { return dxBetween(a, b); }
   lerpPoint(a, b, t) { return { x: wrapX(a.x + dxBetween(a.x, b.x) * t), z: a.z + (b.z - a.z) * t }; }
   allied(a, b) { return a === b || a >= 0 && b >= 0 && this.civs[a]?.team === this.civs[b]?.team; }
-  hostile(a, b) { return a !== b && !this.allied(a, b); }
+  // ffapace (2026-12-23, lateFronts.js COALITION): rivals allied against a runaway leader do not fight each other
+  hostile(a, b) { return a !== b && !this.allied(a, b) && !(this.coalition && this.coalition.members.includes(a) && this.coalition.members.includes(b)); }
   detects(id, u) { return this.sees(this.civs[id], u); }
 
   /**
