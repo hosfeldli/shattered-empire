@@ -18,7 +18,13 @@
      "type": "bullets",
      "items": [
       "Unit map icons no longer jolt: each icon now glides with its units, groups merge and split smoothly with a short cross-fade instead of flickering at the edge, and icon sizes and draw order stay steady.",
-      "Unit map icons now appear only further out (from camera distance 30, fully shown by 46; was 17 to 32), so you see the actual soldiers and vehicles with their team rings through the whole middle zoom range."
+      "Unit map icons now appear only further out (from camera distance 30, fully shown by 46; was 17 to 32), so you see the actual soldiers and vehicles with their team rings through the whole middle zoom range.",
+      "New day-night cycle: matches now pass through dawn, day, dusk and night. A full day lasts about 20 minutes, with about 4 minutes of night, and every match starts in the morning.",
+      "The sun crosses the sky and shadows turn with it. The sky, haze and colour grade shift through warm dawns, amber dusks and a dark blue moonlit night with stars, and the lights of bases and towns come on at dusk.",
+      "Night stays readable: moonlight is a dark blue, not black, and units, rings and icons stay clear. The cycle is visual only and does not change vision or combat.",
+      "Everyone in a match sees the same time of day: it follows the match clock, so spectators, a reconnect and a loaded save all match.",
+      "Blight modes keep their own wave-driven nights instead of the cycle.",
+      "A small sun-and-moon dial beside the match clock shows the time of day. Settings > Graphics > \"Day-night cycle\" turns the cycle off for a fixed day."
      ]
     }
    ]
