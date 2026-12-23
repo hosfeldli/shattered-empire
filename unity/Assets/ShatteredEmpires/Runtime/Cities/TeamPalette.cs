@@ -80,8 +80,25 @@ namespace SE.Runtime.Cities
             if (k == key) return false;
             key = k;
             cache.Clear();
+            paintCache.Clear();
             return true;
         }
+
+        /// <summary>
+        /// artaudit 2026-12-23 (docs/art/ART_BIBLE.md §2.2): the owner's colour as field paint for structures (roof bands,
+        /// door panels, bollards, flags, emblems): 70% of its chroma at .85 of its value, as the vehicles lane paints unit
+        /// markings (UnitRenderer.TeamMarking). The relation palette itself stays saturated for the interface and territory.
+        /// </summary>
+        public float4 FieldPaint(int id)
+        {
+            if (paintCache.TryGetValue(id, out var cached)) return cached;
+            var c = Color(id);
+            float l = math.dot(c.xyz, new float3(.3f, .59f, .11f));
+            var paint = new float4(math.saturate(math.lerp(new float3(l), c.xyz, .7f) * .85f + .015f), c.w);
+            paintCache[id] = paint;
+            return paint;
+        }
+        readonly Dictionary<int, float4> paintCache = new Dictionary<int, float4>();
 
         /// <summary>The owner's team colour as sRGB-style albedo (what city tints and the territory texture use).</summary>
         public float4 Color(int id)

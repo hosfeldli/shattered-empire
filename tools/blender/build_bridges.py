@@ -24,7 +24,7 @@ from mathutils import Vector, Matrix, Euler
 HERE = os.path.dirname(os.path.abspath(__file__)) if '__file__' in globals() else r"D:/Projects/shattered_empires/tools/blender"
 sys.path.insert(0, HERE)
 import se_meshkit; importlib.reload(se_meshkit)
-from se_meshkit import Asset, PAL, PLAIN, CONCRETE, SHEET, ROCK, SOIL
+from se_meshkit import Asset, PAL, PLAIN, CONCRETE, SHEET, ROCK, SOIL, WOOD
 
 REF_W, REF_L, ABUT_L, ABUT_H = .275, .2, .09, .24
 HW = REF_W * .5
@@ -34,8 +34,8 @@ PAL.update({
     'stone_d': ((.47, .45, .40), CONCRETE), 'coping': ((.72, .70, .64), CONCRETE), 'soffit': ((.42, .40, .36), CONCRETE),
     'conc': ((.62, .61, .57), CONCRETE), 'conc_d': ((.48, .47, .44), CONCRETE),
     'girder': ((.36, .40, .37), SHEET), 'girder_d': ((.28, .31, .29), SHEET), 'rust': ((.42, .28, .20), SHEET),
-    'rail': ((.30, .33, .31), SHEET), 'iron': ((.22, .23, .22), PLAIN),
-    'timber': ((.44, .34, .24), PLAIN), 'timber2': ((.38, .29, .20), PLAIN), 'timber_d': ((.30, .23, .16), PLAIN),
+    'rail': ((.30, .33, .31), SHEET), 'iron': ((.22, .23, .22), SHEET),   # artaudit: master kinds (painted metal, wood)
+    'timber': ((.44, .34, .24), WOOD), 'timber2': ((.38, .29, .20), WOOD), 'timber_d': ((.30, .23, .16), WOOD),
     'char': ((.12, .10, .09), PLAIN), 'rubble': ((.50, .47, .42), ROCK), 'fill': ((.42, .38, .32), SOIL),
 })
 STONES = ('stone', 'stone2', 'stone3')

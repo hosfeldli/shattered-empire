@@ -90,7 +90,7 @@ namespace SE.Runtime.Cities
         /// </summary>
         public Func<int, float4> CivColor
         {
-            get => teamColor ??= Teams.Color;
+            get => teamColor ??= Teams.FieldPaint;   // artaudit 2026-12-23: structures wear team colour as field paint (ART_BIBLE §2.2)
             set => Teams.Raw = value ?? (_ => new float4(0.6f, 0.6f, 0.6f, 0));
         }
         Func<int, float4> teamColor;

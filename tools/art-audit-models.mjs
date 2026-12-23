@@ -10,7 +10,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', 'unity/Assets/ShatteredEmpires/Runtime/Resources/Models');
 const args = process.argv.slice(2), csvAt = args.indexOf('--csv'), csv = csvAt >= 0 ? args[csvAt + 1] : null;
-const filter = new RegExp(args.find((a, i) => !a.startsWith('--') && i !== csvAt + 1) || '.');
+const filter = new RegExp(args.find((a, i) => !a.startsWith('--') && (csvAt < 0 || i !== csvAt + 1)) || '.');
 const KINDS = ['plain', 'concrete', 'brick', 'sheet', 'rooftile', 'asphalt', 'armor', 'rubber', 'fabric', 'glass', 'soil', 'rock', 'foliage', 'skin', 'tread', 'wood'];
 function parse(buf) {
   const tag = buf.toString('ascii', 0, 4), v = buf.readInt32LE(4), n = buf.readInt32LE(8);
