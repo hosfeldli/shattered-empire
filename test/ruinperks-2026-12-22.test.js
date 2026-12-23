@@ -157,11 +157,13 @@ const MANPADS = ACTION_UNITS.rifle_squad.upgrades.findIndex((l) => l.key === 'ma
 function airScene(level, types) {
   const g = create(), a = hqOf(g, 0), b = hqOf(g, 1), mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
   for (const c of g.civs) { c.visible.fill(1); c.explored.fill(1); }
+  // placed by hand: the target index is told of the move (targetIndex.moved), as unit motion does
+  const place = (o, x, z, extra = {}) => { const ox = o.x, oz = o.z; Object.assign(o, { x, z, ...extra }); o.tile = tileAt(x, z); g.targets.moved(o, ox, oz); };
   const u = g.spawn(g.civs[0], 'rifle_squad', a, 1.2);
-  Object.assign(u, { x: mid.x, z: mid.z }); u.tile = tileAt(u.x, u.z);
+  place(u, mid.x, mid.z);
   const lv = [0, 0, 0, 0]; lv[MANPADS] = level;
   setMods(u, lineMods(ACTION_UNITS.rifle_squad, lv));
-  const air = types.map((t, i) => { const v = g.spawn(g.civs[1], t, b, 1.2); Object.assign(v, { x: mid.x + .8 + i * .6, z: mid.z, altitude: 1.2 }); v.tile = tileAt(v.x, v.z); return v; });
+  const air = types.map((t, i) => { const v = g.spawn(g.civs[1], t, b, 1.2); place(v, mid.x + .8 + i * .6, mid.z, { altitude: 1.2 }); return v; });
   return { g, u, air };
 }
 
