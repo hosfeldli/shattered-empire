@@ -2065,7 +2065,7 @@ namespace SE.Runtime.App
                 int bcFoe = fbStage?["target"] != null ? (int)fbStage["target"] : 0;
                 IEnumerator BcSequence(string name, int frames, float every = .25f)
                 {
-                    for (int k = 0; k < frames; k++) { yield return Wait(every); yield return Shot("bodycam_" + name + "_" + k.ToString("00")); Debug.Log("FB-SHOTS bodycam " + name + "_" + k.ToString("00") + PovLine() + " close " + units.CloseDrawn); }
+                    for (int k = 0; k < frames; k++) { yield return Wait(every); yield return Shot("bodycam_" + name + "_" + k.ToString("00")); Debug.Log("FB-SHOTS bodycam " + name + "_" + k.ToString("00") + PovLine() + " close " + units.CloseDrawn + " arms " + units.PovArmsAdded + " " + bodyCam.SightInfo); }
                 }
                 int bcRifleFoe = fbStage?["rifleTarget"] != null ? (int)fbStage["rifleTarget"] : 0;
                 if (bcRifleFoe <= 0) bcRifleFoe = bcFoe;
@@ -2182,7 +2182,7 @@ namespace SE.Runtime.App
                     {
                         bcSimDrive = keys[s];
                         for (int k = 0; k < frames[s]; k++) { yield return Wait(.35f); yield return Shot("bodycam_drive_" + tag + "_" + (n++).ToString("00")); }
-                        Debug.Log("FB-SHOTS bodycam drive " + tag + " keys " + keys[s] + " at " + BcPos(id) + " speed " + units.Pov.Speed.ToString("F3") + " reply '" + bcDriveReply + "'");
+                        Debug.Log("FB-SHOTS bodycam drive " + tag + " keys " + keys[s] + " at " + BcPos(id) + " speed " + units.Pov.Speed.ToString("F3") + " reply '" + bcDriveReply + "' clear " + bcDriveClear.ToString("F3"));
                     }
                     bcSimDrive = Vector2.zero;
                     yield return Wait(2f);

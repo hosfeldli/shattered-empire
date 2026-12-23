@@ -64,11 +64,14 @@ namespace SE.Runtime.CameraControl
         public float Fov = 84f;
         /// <summary>The mount's own attitude this frame (degrees, nose up and right-wing-down positive; for the capture logs).</summary>
         public float MountPitch, MountRoll;
+        /// <summary>bodycam3: the shouldered camera's state this frame (capture logs).</summary>
+        public string SightInfo = "";
         /// <summary>bodycam2: the helmet camera on the head bone (rig units, rest pose: right of the brow, on the helmet's front).</summary>
         static readonly Vector3 HelmetCam = new Vector3(.03f, .93f, .075f);
         // bodycam2: the helmet camera with the rifle shouldered, in the weapon bone's rest frame (rig units: the optic's
-        // ocular sits at about (.056, .802, .124), build_soldier_close.py): over and a little left of it, an eye relief back
-        static readonly Vector3 OverSight = new Vector3(.028f, .868f, .035f);
+        // ocular sits at about (.056, .802, .124), build_soldier_close.py). bodycam3: right down on the sight line, a touch
+        // left and just over the optic's top at an eye relief back (was .028, .868, .035: the rifle sat at the frame's foot)
+        static readonly Vector3 OverSight = new Vector3(.045f, .856f, .012f);
 
         // ---- bodycam2 controls (App/GameBootstrap.BodyCamControl.cs)
         /// <summary>The mouse look away from the mount (degrees; yaw to the right, pitch down positive): on foot the head
@@ -442,17 +445,19 @@ namespace SE.Runtime.CameraControl
                     float hPitch = Mathf.Clamp(-Mathf.Asin(Mathf.Clamp(hf.y, -1f, 1f)) * Mathf.Rad2Deg, -25f, 10f);
                     float hRoll = -Mathf.Asin(Mathf.Clamp(hr.y, -1f, 1f)) * Mathf.Rad2Deg * .5f;
                     rot = Quaternion.Euler(0f, hYaw + extraYaw + kickYaw * .6f, 0f) * Quaternion.Euler(Mathf.Clamp(hPitch + extraPitch + kickPitch * .6f + LookPitch, -60f, 60f), 0f, hRoll + extraRoll) * Quaternion.Euler(shakeRot);
-                    // shouldered (UnitRenderer.PovRaise): his cheek goes down onto the stock, so the helmet camera sits just over
-                    // and left of the optic and looks along the rifle: the raise brings the rifle up into the lower right of the
-                    // frame, each shot kicks the view with it, and lowering it lifts the head back off the gun
-                    float raise = Mathf.SmoothStep(0f, 1f, units.PovRaise) * .85f;
+                    // shouldered (UnitRenderer.PovRaise): his cheek goes down onto the stock, so the camera comes down to the sight
+                    // line just behind the optic and looks along the rifle: the raise brings the optic and handguard up into the
+                    // lower middle of the frame, each shot kicks the view with it, and lowering it lifts the head back off the gun
+                    float raise = Mathf.SmoothStep(0f, 1f, units.PovRaise);
+                    SightInfo = "head";
                     if (raise > .01f && units.PovWeapon(OverSight, out var sightPos, out var sightRot))
                     {
                         var sf = sightRot * Vector3.forward;
                         float sYaw = Mathf.Atan2(sf.x, sf.z) * Mathf.Rad2Deg;
                         float sPitch = -Mathf.Asin(Mathf.Clamp(sf.y, -1f, 1f)) * Mathf.Rad2Deg;
-                        var aimRot = Quaternion.Euler(0f, sYaw + kickYaw + headLook, 0f) * Quaternion.Euler(Mathf.Clamp(sPitch + 4f + kickPitch + extraPitch * .3f + LookPitch, -60f, 60f), 0f, hRoll * .5f) * Quaternion.Euler(shakeRot);
+                        var aimRot = Quaternion.Euler(0f, sYaw + kickYaw + headLook, 0f) * Quaternion.Euler(Mathf.Clamp(sPitch + 1.5f + kickPitch * .7f + extraPitch * .2f + LookPitch, -60f, 60f), 0f, hRoll * .3f) * Quaternion.Euler(shakeRot);
                         at = Vector3.Lerp(at, sightPos + sightRot * new Vector3(0f, 0f, kickBack), raise);
+                        SightInfo = string.Format(System.Globalization.CultureInfo.InvariantCulture, "sight ok raise {0:F2} cam-sight {1:F4} pitch {2:F1}", raise, Vector3.Distance(at, sightPos), sPitch);
                         rot = Quaternion.Slerp(rot, aimRot, raise);
                     }
                 }

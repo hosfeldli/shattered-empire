@@ -13,6 +13,7 @@ Shader "SE/InstancedLit"
         _Skinned ("Skinned (bone animation texture)", Float) = 0
         _SE_UpperMask ("Upper-body bone mask (skinned blends)", Float) = 0
         _ZTest ("ZTest (forward pass; 4 = LessEqual, 8 = Always for map markers)", Float) = 4
+        _KeepLens ("Never fade at the body cam's lens (unit materials)", Float) = 0
     }
     SubShader
     {
@@ -41,12 +42,27 @@ Shader "SE/InstancedLit"
         float _Surface;
         float _Wind;
         TEXTURE2D(_LeavesTex); SAMPLER(sampler_LeavesTex);
+        float _KeepLens;
+        // bodycam3 (2026-12-23, GameBootstrap.BodyCamControl): _SE_FirstPerson is 1 while the body cam is open, and
+        // _SE_BodyCamFill its ambient fill (0 otherwise; a camera on a hull or a helmet shows shadowed faces close up)
+        float _SE_FirstPerson;
+        float _SE_BodyCamFill;
 
         // Skinned soldiers (tools/blender/build_soldiers.py): every vertex is rigid to one bone (uv0.x);
         // _SE_AnimTex row f holds, per bone, the 3x4 skinning matrix of baked frame f in three texels.
         // The instance colour's alpha carries 2 + frame (fractional frames interpolate).
         Texture2D<float4> _SE_AnimTex;
         float _Skinned;
+        // bodycam3: with the body cam open, world geometry (walls, rubble, props; never the unit materials, _KeepLens, nor
+        // skinned soldiers) within about a metre of the lens dithers away, so a mounted camera brushing a wall or a ruin sees
+        // past it instead of into it; leaves within a few metres (the old InstancedLit foliage copy)
+        void SE_LensClip(float3 positionWS, float4 positionCS)
+        {
+            if (_SE_FirstPerson < .5 || _KeepLens > .5 || _Skinned > .5) return;
+            float2 r = _Wind > .5 ? float2(.03, .05) : float2(.012, .035);
+            float k = saturate((distance(positionWS, _WorldSpaceCameraPos) - r.x) / r.y);
+            clip(k - frac(sin(dot(floor(positionCS.xy), float2(127.1, 311.7))) * 43758.5453) * .999 - .0005);
+        }
         float3x4 SE_BoneMatrix(int bone, int frame)
         {
             int x = bone * 3;
@@ -282,6 +298,7 @@ Shader "SE/InstancedLit"
 
             half4 frag(Varyings i) : SV_Target
             {
+                SE_LensClip(i.positionWS, i.positionCS);
                 float3 suppliedNormal = i.normalWS;
                 half3 n = suppliedNormal * rsqrt(max(dot(suppliedNormal, suppliedNormal), 1e-8));
                 half3 albedo = i.color.rgb;
@@ -413,6 +430,13 @@ Shader "SE/InstancedLit"
                 // visual fidelity pass (0.8.0): energy-normalised sun highlight with Fresnel plus sky reflection at
                 // grazing angles (SECommon.hlsl), and a cool rim on troop and vehicle materials for readability
                 if (!vegetation) color += SE_Specular(n, viewDir, sun, smoothness, sun.shadowAttenuation);
+                // bodycam3: the body cam's ambient fill, so a wall, rubble or a hull side in shade shows its texture up close
+                // (0 outside the body cam)
+                // and the camera man's own arms and weapon (skinned, within a hand's reach of the lens: squad-mates are never
+                // drawn that close) an extra fill and a soft key from above, so the receiver, optic and handguard read as forms
+                half nearFill = _Skinned > .5 && _SE_FirstPerson > .5 ? (half)(.55 * (1 - saturate((distance(i.positionWS, _WorldSpaceCameraPos) - .012) / .02))) : 0;
+                half fill = (half)_SE_BodyCamFill + nearFill;
+                if (fill > 0) color += SRGBToLinear(saturate(albedo)) * photoVariation * (SE_Ambient(n) * fill * (vegetation ? .4h : 1.0h) + nearFill * .35h * saturate(n.y * .5h + .5h));
                 // lighting pass (2026-12-22): units a touch brighter than the land, with a soft sky fill on the side away from
                 // the (now stronger) sun so a squad seen against the light still reads
                 if (i.surface == 6u || i.surface == 8u)
@@ -462,15 +486,15 @@ Shader "SE/InstancedLit"
             #pragma vertex vert
             #pragma fragment frag
             struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; float4 vcolor : COLOR; float2 uv : TEXCOORD0; float2 surface : TEXCOORD1; };
-            struct DepthVaryings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation uint surface : TEXCOORD1; };
+            struct DepthVaryings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation uint surface : TEXCOORD1; float3 positionWS : TEXCOORD2; };
             DepthVaryings vert(Attributes v, uint instanceID : SV_InstanceID)
             {
                 float3 p, n; float4 c; bool varOn; uint seed;
                 SE_Variant(instanceID, v.vcolor.a, v.positionOS, varOn, seed);
                 SE_InstanceTransform(instanceID, v.positionOS, v.normalOS, v.uv, p, n, c);
-                DepthVaryings o; o.positionCS = TransformWorldToHClip(p); o.uv = v.uv; o.surface = (uint)v.surface.x; return o;
+                DepthVaryings o; o.positionCS = TransformWorldToHClip(p); o.uv = v.uv; o.surface = (uint)v.surface.x; o.positionWS = p; return o;
             }
-            half4 frag(DepthVaryings i) : SV_Target { if (i.surface == 12u) clip(SAMPLE_TEXTURE2D(_LeavesTex, sampler_LeavesTex, i.uv).a - .35h); return 0; }
+            half4 frag(DepthVaryings i) : SV_Target { SE_LensClip(i.positionWS, i.positionCS); if (i.surface == 12u) clip(SAMPLE_TEXTURE2D(_LeavesTex, sampler_LeavesTex, i.uv).a - .35h); return 0; }
             ENDHLSL
         }
     }

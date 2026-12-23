@@ -59,7 +59,7 @@ namespace SE.Runtime.Military
                 var lod2 = ModelLibrary.Get(VLodNames[i] + "_lod2");
                 bool trim = i == (int)VLod.TankTrim || i == (int)VLod.AutoTrim || i == (int)VLod.TankTrimBase || i == (int)VLod.TankTrimTop
                     || i == (int)VLod.AutoTrimBase || i == (int)VLod.AutoTrimTop;
-                merged[i] = new InstanceBatch(lod1, RenderResources.Instanced, 64)
+                merged[i] = new InstanceBatch(lod1, RenderResources.UnitInstanced, 64)
                 {
                     Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f),
                     Buffering = 3,   // rewritten every frame
