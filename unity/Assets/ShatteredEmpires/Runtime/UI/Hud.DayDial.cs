@@ -11,6 +11,18 @@ namespace SE.Runtime.UI
         /// cycle (0 sunrise), or -1 with the cycle off (the dial hides).</summary>
         public void SetDayTime(float c, float period, float day) => dayDial?.Set(c, period, day);
 
+        /// <summary>Captures (the daynight HUD check): whether the dial is showing.</summary>
+        public bool DevDayDialShown => dayDial != null && dayDial.style.display == DisplayStyle.Flex;
+
+        /// <summary>Captures (the daynight HUD check): the pause menu open on its Settings page (Graphics, where the
+        /// "Day-night cycle" switch is), or closed.</summary>
+        public void DevSettingsPage(bool open)
+        {
+            if (!open) { ClosePauseMenu(true); return; }
+            OpenPauseMenu();
+            pausePages?.Push("settings", PauseSettings, true);
+        }
+
         /// <summary>
         /// A small sky arc over a horizon line: the sun crosses it by day (warm, low and amber at dawn and dusk), the moon by
         /// night (pale blue). Repainted only when the body moves a visible step (about 120 steps an arc), not per frame.

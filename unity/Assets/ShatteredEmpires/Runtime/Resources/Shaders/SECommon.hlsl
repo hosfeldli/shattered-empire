@@ -349,6 +349,23 @@ half3 SE_Specular(half3 n, half3 v, Light sun, half smoothness, half shadow)
 // A cool sky rim on troops and vehicles so they separate from the ground at operational zoom (strongest there,
 // gone in the low close view where the models carry themselves).
 float _SE_UnitLift;   // lighting pass (2026-12-22): troop and vehicle materials x this (Atmosphere, by time of day; >= 1)
+// daynight follow-up (2026-12-23): a unit-only moonlit lift at dusk and night (Atmosphere: x strength 0..1, yzw the moon's
+// linear colour). The land stays dark blue; troop and vehicle materials get a floor of cool ambient, a top light and a rim
+// that outlines them against the ground, so a squad reads at tactical zoom in the dark.
+float4 _SE_UnitNight;
+half3 SE_UnitNightLift(half3 color, half3 albedoLinear, half3 n, half3 v)
+{
+    half k = (half)_SE_UnitNight.x;
+    if (k <= 0.0h) return color;
+    half3 moon = (half3)_SE_UnitNight.yzw;
+    half up = saturate(n.y);
+    half rim = pow(1.0h - saturate(dot(n, v)), 2.5h);
+    color = max(color, albedoLinear * moon * (.5h * k));                       // a floor of moonlit ambient on the unit
+    color += albedoLinear * moon * up * (.45h * k);                            // light from the sky above
+    color += moon * rim * (.35h + .65h * up) * (.5h * k);                      // a cool rim against the dark ground
+    return color;
+}
+
 half3 SE_UnitRim(half3 n, half3 v, float3 positionWS)
 {
     half rim = pow(1.0h - saturate(dot(n, v)), 3.0h);

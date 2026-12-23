@@ -36,8 +36,8 @@ namespace SE.Runtime.App
         }
 
         /// <summary>Whether this match's light follows the cycle (or a pinned capture hour).</summary>
-        bool DayCycleActive => fbDayTime >= 0f
-            || dayPeriod > 0f && GameSettings.DayNightCycle && !opts.Has("tod") && (!opts.Has("fb-shots") || opts.Has("daycycle"));
+        bool DayCycleActive => GameSettings.DayNightCycle && (fbDayTime >= 0f
+            || dayPeriod > 0f && !opts.Has("tod") && (!opts.Has("fb-shots") || opts.Has("daycycle")));
 
         /// <summary>Per frame, before the atmosphere: the cycle's time from the match clock (or -1 for the fixed day).</summary>
         void DayNightFrame()
