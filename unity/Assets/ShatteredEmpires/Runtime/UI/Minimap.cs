@@ -121,6 +121,30 @@ namespace SE.Runtime.UI
         public Func<Painter2D, float, bool> Overlay;
         bool overlayAnimating;
 
+        /// <summary>blightatmo (2026-12-22): the marks layer's disc (centre and radius), for marks on its rim (HordeMinimap's arrival edge).</summary>
+        public static Vector2 DiscCentre => new Vector2(InnerR, InnerR);
+        public const float DiscRadius = InnerR;
+
+        /// <summary>
+        /// blightatmo (2026-12-22): map (x, z) on the marks layer without clipping to the disc (the wrap copy nearest its
+        /// centre), so a point off the shown map still gives the direction to it. False before the map is laid out.
+        /// </summary>
+        public bool MapToPanelFree(float x, float z, out Vector2 at)
+        {
+            at = default;
+            var g = grid;
+            if (g == null || scale <= 0f) return false;
+            float sx = mapLeft + (g.Wrap ? g.BaseX(x) : x) * scale;
+            if (g.Wrap && mapW > 0f)
+            {
+                float best = sx;
+                for (int k = -1; k <= 1; k += 2) { float c = sx + k * mapW; if (Mathf.Abs(c - InnerR) < Mathf.Abs(best - InnerR)) best = c; }
+                sx = best;
+            }
+            at = PainterGuard.Clamp(new Vector2(sx, mapTop + z * scale));
+            return true;
+        }
+
         /// <summary>Map (x, z) to the marks layer (the first wrap copy); false when it falls outside the circle (by <paramref name="margin"/>).</summary>
         public bool MapToPanel(float x, float z, float margin, out Vector2 at)
         {

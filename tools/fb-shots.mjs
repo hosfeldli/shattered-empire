@@ -7,7 +7,8 @@
 // Groups for --only: base, flamer, himars, technical, aa, flares, warthog, jet, wildfire, rivers, strategic, burnt, benchmire, benchpile (default: all; a full
 // run takes about 8 minutes, most of it waiting for burnt ground to smoulder and cool).
 // --scenario=mire (shots2, 2026-12-20): a horde sandbox with the 'fbmire' staging (the Mire tide at a defended base, the Worm,
-// Spore Spires over held helicopters); its groups are mireworm, mirespire, mire, mirecreatures, mirehive (about 4 minutes).
+// Spore Spires over held helicopters); its groups are mireworm, mirespire, mire, mirecreatures, mirehive (about 4 minutes),
+// and (blightatmo, 2026-12-22) mireatmo (the Blight sky, spore haze, a forced big-wave arrival and night wave) and mirecorrupt.
 // --scenario=ref (shoreline, 2026-12-22): the fixed reference views for visual reviews ('fbref' staging: a quiet sandbox, units of yours
 // on the coast), once per biome in --biomes (default temperate,autumn,boreal,arid): <biome>_tactical / _operational / _strategic, the coast
 // close, with units, low, tactical, operational and far, river_close / river_tactical, mountain_close / mountain_tactical, lake_tactical,
