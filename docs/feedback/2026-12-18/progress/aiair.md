@@ -87,7 +87,9 @@ The wing's mean share of army value (10 to 11 %) stays under its 16 to 18 % budg
   - the lab's drone budget is unchanged at the per-drone price;
   - `wingShort` holds only for a wing well short of its share in an army of ten or more, from Tier II;
   - the main base's fifth Tier II slot goes to the airfield.
-- `npm test`: see the report.
+- `npm test` (run once, with fb/destroyedbase in the same tree): 849 tests, 846 passed, 1 skipped and 2 failed. Both failures came from this lane and are fixed; their two files then passed (15 of 15).
+  - `action-wave2`: the 16 % share case had one more airframe added, since the recon drone no longer counts toward the airfield's share.
+  - `ai-works-2026-11-18`: seed 41's match now ends at minute 13. The winner's threat axes are recomputed after the last rival falls, so a guard post built toward the attackers at minute 12 read as off-axis. The per-structure axis check now runs only while a rival is alive, as the main-axis check already did.
 
 ## Release notes
 
