@@ -9,7 +9,6 @@ namespace SE.Runtime.Cities
 {
     public sealed unsafe partial class CityRenderer
     {
-        readonly Dictionary<int, int> maturityStages = new Dictionary<int, int>();
         int ringBuildingRevision = -1;
         void InvalidateRingDistricts()
         {
@@ -125,18 +124,6 @@ namespace SE.Runtime.Cities
             {
                 float a = turn + k * 2 * math.PI / sides, b = turn + (k + 1) * 2 * math.PI / sides;
                 RoadStrip(p, p, Polar(a), Polar(b), Inner, Outer, float.NegativeInfinity, -.0012f, colour * dim, SurfaceKind.Plain);
-            }
-        }
-
-        void UpdateCityMaturation()
-        {
-            foreach (var site in objectiveByTile.Values)
-            {
-                // (the development stage by tenure regrows the base dressing, CityRenderer.BaseDevelopment.cs)
-                int stage = DevelopmentStage(site.Tenure);   // (maturity only grew the removed settlement houses)
-                if (maturityStages.TryGetValue(site.Id, out int old) && old == stage) continue;
-                maturityStages[site.Id] = stage;
-                dirty.Add(world.ChunkOf(site.Tile));
             }
         }
 

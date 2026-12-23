@@ -1,5 +1,6 @@
 using System;
 using SE.Core.Units;
+using SE.Core.World;
 using Unity.Mathematics;
 using UnityEngine;
 
@@ -28,27 +29,103 @@ namespace SE.Runtime.Military
         // points of missiles, flak and Spire globs (GameBootstrap).
         // AirSqueezeMin: close in, the squeeze stops at .3 so a dive (2.8 -> .52) still reads as one; the very highest
         // fliers may then leave the top of a close, low view, which shows only a small patch of ground anyway
-        const float AirTop = 4.4f, AirKnee = 1.3f, AirFrame = .8f, AirSqueezeMin = .3f;
-        static float airKnee = AirKnee, airSqueeze = 1f;
+        // fb/cleanup (2026-12-22, user: "the strategic bomber should fly 2x as high and it's okay if it leaves the camera a
+        // little bit"): the bomber now cruises at 8.8 (runs at 6.6). Every height up to AirTop (4.4) maps exactly as before,
+        // so the jets, Warthogs and helicopters look unchanged. Above AirTop a second segment runs on to AirTopHigh (8.8),
+        // squeezed so the bomber's cruise straight above the screen centre lands just past the top edge of the view
+        // (AirFrameOut: 110% of the half field of view). At the battle zoom a bomber overhead may leave the frame a little.
+        // Zoomed out, where nothing is squeezed, it flies at its true doubled height.
+        const float AirTop = 4.4f, AirTopHigh = 8.8f, AirKnee = 1.3f, AirFrame = .8f, AirFrameOut = 1.1f, AirSqueezeMin = .3f;
+        static float airKnee = AirKnee, airSqueeze = 1f, airTopDrawn = AirTop, airSqueezeHigh = 1f;
 
         /// <summary>Sets the height compression for this frame's camera (called from <see cref="Update"/>).</summary>
         static void SetAirZoom(float camDist, Camera cam)
         {
             float pitch = cam != null ? Mathf.Asin(Mathf.Clamp(-cam.transform.forward.y, -1f, 1f)) : 50f * Mathf.Deg2Rad;
-            float half = (cam != null && !cam.orthographic ? cam.fieldOfView : 40f) * .5f * Mathf.Deg2Rad * AirFrame;
+            float fovHalf = (cam != null && !cam.orthographic ? cam.fieldOfView : 40f) * .5f * Mathf.Deg2Rad;
             // the highest point straight above the focus that is still inside the top of the view
-            float top = camDist * (Mathf.Sin(pitch) + Mathf.Cos(pitch) * Mathf.Tan(Mathf.Clamp(half - pitch, -1.4f, 1.4f)));
+            float Top(float frame) => camDist * (Mathf.Sin(pitch) + Mathf.Cos(pitch) * Mathf.Tan(Mathf.Clamp(fovHalf * frame - pitch, -1.4f, 1.4f)));
+            float top = Top(AirFrame);
             airKnee = Mathf.Min(AirKnee, .25f * camDist);
             airSqueeze = top >= AirTop ? 1f : Mathf.Clamp((top - airKnee) / (AirTop - airKnee), AirSqueezeMin, 1f);
+            airTopDrawn = AirTop <= airKnee || airSqueeze >= 1f ? AirTop : airKnee + (AirTop - airKnee) * airSqueeze;
+            float topOut = Top(AirFrameOut);
+            airSqueezeHigh = topOut >= airTopDrawn + (AirTopHigh - AirTop) ? 1f : Mathf.Clamp((topOut - airTopDrawn) / (AirTopHigh - AirTop), AirSqueezeMin, 1f);
         }
 
-        public static float DrawAlt(float alt) => alt <= airKnee || airSqueeze >= 1f ? alt : airKnee + (alt - airKnee) * airSqueeze;
+        public static float DrawAlt(float alt)
+            => alt > AirTop ? airTopDrawn + (alt - AirTop) * airSqueezeHigh
+            : alt <= airKnee || airSqueeze >= 1f ? alt : airKnee + (alt - airKnee) * airSqueeze;
 
         void EnsureFlight(int n)
         {
             if (flPitch.Length >= n) return;
             Array.Resize(ref flPitch, n); Array.Resize(ref flVx, n); Array.Resize(ref flVz, n); Array.Resize(ref flAccel, n); Array.Resize(ref flTurn, n);
+            Array.Resize(ref flRef, n); Array.Resize(ref flLift, n);
         }
+
+        // fb/cleanup (2026-12-22, user: "planes shouldn't so tightly sit at their height above the ground, they should slowly
+        // adjust to new ground heights"). The server's altitude is height above the ground. Drawn as ground(x, z) + altitude,
+        // every aircraft traced each hill and valley beneath it. Now the height is measured from a terrain reference that
+        // follows the ground slowly. Its target is the highest ground under the aircraft and along its track ahead (up to
+        // TerrainLook seconds, at most TerrainReach units), so the aircraft starts climbing before a ridge. The reference
+        // then eases toward the target at a limited climb rate (TerrainClimb) and a slower descent rate (TerrainSink), so the
+        // aircraft settles gently into a valley after a crest. flLift is the reference's height over the local ground.
+        // DrawnAlt adds it to the drawn altitude, faded in from the ground (TerrainBlend), so take-off, landing and
+        // touch-and-go servicing stay on the real ground. A floor keeps the aircraft at least TerrainClear above the local
+        // ground (or at its own altitude, if lower), so it never clips a mountain.
+        // Client only: the server has no terrain under its aircraft (AA range is horizontal; the Mire's reach and Spire hits
+        // compare altitudes above the ground). Every client consumer of an aircraft's height reads DrawnAlt or DrawnAltitude.
+        // That covers the model and its shadow, TryGetAirPose, TryGetDrawnPoint, AA turret aim, and the GameBootstrap event
+        // points (bomb release, missiles, flak, flares, Spire globs). Weapon effects therefore leave the aircraft where it is
+        // drawn.
+        float[] flRef = new float[0], flLift = new float[0];
+        TerrainView airGround;   // set each frame in Update
+        const float TerrainLook = 2.6f, TerrainReach = 7f, TerrainClimb = .55f, TerrainSink = .22f, TerrainClear = .3f, TerrainBlend = .5f;
+        static readonly float[] TerrainAhead = { 0f, .2f, .4f, .65f, 1f };   // look-ahead sample points, as shares of the reach
+
+        /// <summary>Advance slot s's terrain reference; returns the reference's vertical speed (world units/s, for the pitch).</summary>
+        float FollowTerrain(int s, float x, float z, float vx, float vz, float dt, bool reset)
+        {
+            if (PerfFlags.OffAirTerrain) { flLift[s] = 0f; return 0f; }   // -perf-off airterrain: the old fixed height over the ground (before shots)
+            var view = airGround;
+            float here = view.GroundHeight(x, z);
+            float v = Mathf.Sqrt(vx * vx + vz * vz);
+            float reach = Mathf.Min(TerrainReach, v * TerrainLook);
+            float target = here;
+            if (reach > .05f)
+            {
+                float dx = vx / v, dz = vz / v;
+                for (int k = 1; k < TerrainAhead.Length; k++)
+                {
+                    float d = reach * TerrainAhead[k];
+                    target = Mathf.Max(target, view.GroundHeight(x + dx * d, z + dz * d));
+                }
+            }
+            if (reset || dt <= 0f) { flRef[s] = target; flLift[s] = target - here; return 0f; }
+            float before = flRef[s];
+            float gap = target - flRef[s];
+            // an eased approach (about a second's time constant), capped at the climb and sink rates
+            flRef[s] += Mathf.Clamp(gap * 1.2f, -TerrainSink, TerrainClimb) * dt;
+            flLift[s] = flRef[s] - here;
+            return (flRef[s] - before) / dt;
+        }
+
+        /// <summary>Slot s's drawn height above the local ground for server altitude alt: zoom-compressed (DrawAlt) plus the terrain lift.</summary>
+        float DrawnAlt(int s, float alt)
+        {
+            float drawn = DrawAlt(alt);
+            if (s >= flLift.Length) return drawn;
+            float blend = Mathf.Clamp01((alt - .12f) / TerrainBlend);
+            return Mathf.Max(drawn + flLift[s] * blend, Mathf.Min(drawn, TerrainClear));
+        }
+
+        /// <summary>
+        /// Aircraft id's drawn height above the ground under it for a server altitude (an event's), with its terrain lift; for
+        /// an aircraft not drawn, the zoom-compressed height alone.
+        /// </summary>
+        public float DrawnAltitude(UnitStore store, int id, float alt)
+            => id > 0 && store.SlotOf.TryGetValue(id, out int s) && s < ids.Length && ids[s] == id && s < airLive.Length && airLive[s] ? DrawnAlt(s, alt) : DrawAlt(alt);
 
         void ResetFlight(int s, float vx, float vz, float altitude)
         {
@@ -106,7 +183,7 @@ namespace SE.Runtime.Military
         {
             mapPos = default; heading = 0;
             if (!store.SlotOf.TryGetValue(id, out int s) || s >= px.Length || ids[s] != id || !airLive[s]) return false;
-            mapPos = new float3(px[s], DrawAlt(airAlt[s]), pz[s]);   // airhimars: the drawn (zoom-compressed) height
+            mapPos = new float3(px[s], DrawnAlt(s, airAlt[s]), pz[s]);   // airhimars: the drawn (zoom-compressed) height; fb/cleanup: with the terrain lift
             heading = airH[s];
             return true;
         }

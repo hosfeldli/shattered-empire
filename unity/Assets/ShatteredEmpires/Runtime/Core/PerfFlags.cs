@@ -74,6 +74,8 @@ namespace SE.Runtime
         public static bool OffNightLights;
         /// <summary>2026-12-22 (blightatmo): no extra Blight sound layers (heavy-fire gunfire and screams, wet bursts in the mass, the arrival drone, horn and rumble).</summary>
         public static bool OffBlightAudio;
+        /// <summary>fb/cleanup 2026-12-22: aircraft sit at a fixed height over the ground under them (no slow terrain reference, UnitRenderer.Flight.cs).</summary>
+        public static bool OffAirTerrain;
 
         public static void ParseOff(string list)
         {
@@ -95,13 +97,14 @@ namespace SE.Runtime
                 if (k == "corruption") OffCorruption = true;
                 if (k == "nightlights") OffNightLights = true;
                 if (k == "blightaudio") OffBlightAudio = true;
+                if (k == "airterrain") OffAirTerrain = true;
             }
         }
 
         public static string DescribeOff() =>
             (OffClouds ? "clouds," : "") + (OffShrubs ? "shrubs," : "") + (OffRocks ? "rocks," : "") + (OffDensity ? "density," : "") +
             (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "") + (OffMirePile ? "mirepile," : "") +
-            (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "");
+            (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "") + (OffAirTerrain ? "airterrain," : "");
 
         public static void Parse(string list)
         {

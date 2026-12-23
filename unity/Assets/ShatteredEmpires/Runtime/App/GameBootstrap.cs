@@ -409,7 +409,7 @@ namespace SE.Runtime.App
                 if (opts.Has("map")) msg["mapSize"] = opts.Get("map");
                 if (opts.Has("objective")) msg["objective"] = opts.Get("objective");
                 if (opts.Has("wrap")) msg["wrap"] = true;
-                // shoreline 2026-12-22: -biome temperate|autumn|boreal|arid|... picks a random map's look (the reference views per biome)
+                // shoreline 2026-12-22: -biome temperate|autumn|boreal|... picks a random map's look (the reference views per biome)
                 if (opts.Has("biome")) msg["mapGen"] = new JObject { ["biome"] = opts.Get("biome") };
                 // the New Campaign screen's choices (server options: style, mapSize, ais, difficulty, seed); Watch AI
                 // Match sends the same setup with every seat an AI (no seat of yours: AI entry i is seat i)

@@ -18,10 +18,14 @@ namespace SE.Runtime.Landscape
     /// </summary>
     public static class BiomeLook
     {
+        /// <remarks>Desert (1) is retired (fb/cleanup 2026-12-22, user: "remove the desert biome, it's too different and looks too
+        /// bad"). The server no longer generates it, and an old 'arid' map (a save or a sketch) parses as Temperate, so nothing
+        /// sets it. Its branches in this file are unreachable. The number stays reserved so the per-look tables (Atmosphere)
+        /// keep their columns.</remarks>
         public const int Temperate = 0, Desert = 1, Boreal = 2, Wetland = 3, Highland = 4, Autumn = 5;
         public static int Parse(string id) => id switch
         {
-            "arid" => Desert, "boreal" => Boreal, "wetland" => Wetland, "highland" => Highland, "autumn" => Autumn, _ => Temperate,
+            "boreal" => Boreal, "wetland" => Wetland, "highland" => Highland, "autumn" => Autumn, _ => Temperate,   // ('arid' too)
         };
     }
 
