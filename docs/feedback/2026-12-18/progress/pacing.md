@@ -165,6 +165,13 @@ Updated tests:
 
 Probe: `tools/pacing-probe.mjs` (new).
 
+Results:
+- `npm test` after merging feature/unity-client: 812 pass, 1 skipped, 0 fail after one fix. The settle-first plan
+  test had set its scene up at Tier I, so the AI's Tier II advance and an economy upgrade spent the bank. Both are
+  meant to go ahead.
+- Post-merge sanity, seed 1 on all 8 maps, with ruinperks, mapevents and matchreport in: median 38.5, mean 38.9, all
+  decided by Military Domination. The same seeds before the merge gave 37.1 and 40.8.
+
 ## Files
 - New: server/sim/pacing.js, tools/pacing-probe.mjs, test/pacing-2026-12-22.test.js, docs/balance/ECONOMY_PACING.md.
 - Changed:

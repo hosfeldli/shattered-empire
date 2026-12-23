@@ -49,7 +49,7 @@ test('settle first: only from minute 10, only a city held a minute without a hea
 test('settle first: a captured city keeps its price in the bank instead of buying troops while the army is short', () => {
   const run = (waiting) => {
     const g = twoAI(), civ = g.civs[0], p = civ.aiPlan, home = g.sites[0];
-    at(g, 900);
+    at(g, 900); civ.age = 1; home.tier = 2;   // at Tier II by minute 15, as every AI is (the Tier II advance never waits for a city)
     for (const type of ['depot', 'barracks', 'power_plant']) { const slot = openSlots(g, home)[0]; if (slot != null) addFacility(g, civ, home, type, slot, { instant: true }); }
     const site = capture(g, civ, 900, waiting ? 120 : 5);
     // an army a little under 70 % of its floor (8 + 15 = 23 at minute 15): "pressed" by the old rule
@@ -62,7 +62,9 @@ test('settle first: a captured city keeps its price in the bank instead of buyin
   };
   const fresh = run(false), waiting = run(true);
   assert.ok(fresh.left < fresh.price - 120, `a city just taken: the short army is fed first (${fresh.left} of ${fresh.price} left)`);
-  assert.ok(waiting.left >= waiting.price - 60 - 1, `a city waiting a minute: its price is kept (${waiting.left} of ${waiting.price} left)`);
+  // economy buildings and their upgrades still go ahead (a Materials Processor level is 150 here); troops do not
+  assert.ok(waiting.left >= waiting.price - 60 - 150 - 1, `a city waiting a minute: its price is kept (${waiting.left} of ${waiting.price} left)`);
+  assert.ok(waiting.left > fresh.left + 100, `more is kept for a waiting city (${waiting.left}) than for a fresh one (${fresh.left})`);
 });
 
 test('settle first: facilities and the unit lines wait for the headquarters, economy buildings do not', () => {
