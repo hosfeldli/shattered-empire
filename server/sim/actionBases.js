@@ -10,6 +10,7 @@ import { newBaseRing } from './actionEngineers.js';
 import { beginProduction, productionQueues as queuesOf, runProduction, warProduction } from './actionProduction.js';
 import { baseAirCover, promoteUnits, researchStep, upgradeStep } from './actionUnitUpgrades.js';
 import { makeBuilding } from './unitShape.js';   // 2026-11-20 (BASE_MENU_REWORK.md)
+import { onEstablished, townIncome } from './ruinPerks.js';   // fb/ruinperks
 
 const ERA = [0, 1, 2, 4];
 export const canPay = (civ, cost) => ACTION_RESOURCES.every((key) => civ.res[key] >= (cost[key] || 0));
@@ -701,6 +702,7 @@ export function productionStep(game, dt) {
           // a headquarters paid with its claim road (establish) is already connected; older saves link for free
           if (!site.claimRoadBuilt) connectSiteRoads(game, site);
           game.notify(civ.id, `${site.name} headquarters operational.`, { kind: 'city', tile: b.tile });
+          onEstablished(game, civ, site);   // fb/ruinperks: the perk notice and the military ruin's free garrison
         }
       }
       continue;
@@ -723,6 +725,8 @@ export function productionStep(game, dt) {
     if (def.trains) runProduction(game, civ, b, dt);
   }
   upgradeStep(game, dt);   // the passive mechanics of upgraded units
+  // fb/ruinperks: the provincial towns' tax base (ruinPerks.townIncome: per town held with an operational headquarters)
+  for (const c of game.civs) if (c.alive && rates[c.id]) { const tax = townIncome(game, c.id); if (tax) rates[c.id].materials += tax; }
   for (const site of game.sites) {
     if (site.owner < 0 || site.slots) continue;
     const def = OUTPOST_TYPES[site.kind];

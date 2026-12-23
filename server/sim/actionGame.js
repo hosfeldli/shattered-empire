@@ -7,7 +7,7 @@ import { addCrater, addSmoke, battlefieldSnapshot, battlefieldStep, rememberBatt
 import { bridgesFor } from './bridges.js';
 import { stageRoads } from './devRoadScenario.js';   // roads art 2026-12-13: dev 'roads' sandbox scenario (captures)
 import { stagePolish } from './devPolishScenario.js';   // polish-2 2026-12-13: dev 'polish' / 'polish_<station>' sandbox scenarios (captures)
-import { stageFeedback, stageMire, stageMoves, stageClaim, stageReward, stageRef, stageRidge, stageVehicles, stageRuins } from './devFeedbackScenario.js';   // 2026-12-19 perf lane: dev 'fbshots' sandbox scenario (captures)
+import { stageFeedback, stageMire, stageFx, stageMoves, stageClaim, stageReward, stageRef, stageRidge, stageVehicles, stageRuins } from './devFeedbackScenario.js';   // 2026-12-19 perf lane: dev 'fbshots' sandbox scenario (captures)
 import { actionDefinitions, ACTION_BUILDINGS, ACTION_UNITS, OUTPOST_TYPES } from './actionDefinitions.js';
 import { ActionNavigation, centerOf, distance, dxBetween, footprintReach, MoverIndex, SpatialIndex, tileAt, TILE_X, TILE_Z, wrapX } from './actionNavigation.js';
 import { TargetIndex } from './targetIndex.js';
@@ -1146,6 +1146,7 @@ export class ActionGame extends Game {
     if (typeof key === 'string' && key.startsWith('polish')) return stagePolish(this, key);   // dev capture staging (devPolishScenario.js)
     if (key === 'fbshots') return stageFeedback(this);   // dev capture staging (devFeedbackScenario.js)
     if (key === 'fbmire') return stageMire(this);   // shots2 2026-12-20: the Mire, the Worm and Spore Spires (needs objective 'horde')
+    if (key === 'fbfx') return stageFx(this);   // blightfx 2026-12-22: the Mire hurt (craters, MG lanes, fire line; needs objective 'horde')
     if (key === 'fbmoves') return stageMoves(this);   // miremoves 2026-12-22: the Mire's moves, forced in turn (needs objective 'horde')
     if (key === 'fbreward') return stageReward(this);   // blightally 2026-12-22: the breather reward picker (needs objective 'horde')
     if (key === 'fbclaim') return stageClaim(this);   // claimunseen 2026-12-20: a capture order on a never-seen site (fog on)

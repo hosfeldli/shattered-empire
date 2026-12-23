@@ -10,6 +10,10 @@ namespace SE.Runtime.Rendering
         /// <summary>Shoreline lane (2026-12-22): the in-game sea, lakes and rivers (WaterSurface.shader: depth colour, shore foam,
         /// flowing rivers). Water (Water.shader) stays for anything else that draws with it.</summary>
         public static Material WaterSurface;
+        /// <summary>Foliage lane (2026-12-22): boulders, outcrops and scree (SE/Foliage with _Rock: the terrain's rock photo, triplanar).</summary>
+        public static Material Rock;
+        /// <summary>The materials whose shader reads instances through the GPU-cull visible list (SE/InstancedLit and SE/Foliage).</summary>
+        public static bool ReadsVisibleList(Material m) => m != null && (Instanced != null && m.shader == Instanced.shader || TreeFoliage != null && m.shader == TreeFoliage.shader);
         static readonly Material[] SurfaceMaterials = new Material[(int)SurfaceKind.Count];
 
         public static Material Surface(SurfaceKind kind)
@@ -39,9 +43,30 @@ namespace SE.Runtime.Rendering
             Foliage.SetFloat("_Cull", 0f);
             Foliage.SetTexture("_LeavesTex", Tex("FoliageBranches"));
             // Blender trees map their leaf cards onto the painted atlas (left: broadleaf cluster, right: fir sprig).
-            TreeFoliage = new Material(Foliage) { name = "SE Tree foliage" };
+            // Foliage lane (2026-12-22): trees, shrubs and rocks draw with their own shader (SE/Foliage: sharpened alpha-to-coverage
+            // leaf cards, crown lighting with sun transmission, leaf flutter, triplanar terrain rock); the old InstancedLit copy if it is missing
             var atlas = Resources.Load<Texture2D>("Textures/FoliageAtlas");
-            if (atlas != null && ModelLibrary.Get("TreeBroadleaf") != null) TreeFoliage.SetTexture("_LeavesTex", atlas);
+            var foliageShader = Resources.Load<Shader>("Shaders/Foliage");
+            if (foliageShader != null && atlas != null && ModelLibrary.Get("TreeBroadleaf") != null)
+            {
+                TreeFoliage = new Material(foliageShader) { name = "SE Tree foliage", enableInstancing = true };
+                TreeFoliage.SetFloat("_Wind", 1f);
+                TreeFoliage.SetFloat("_Cull", 0f);
+                TreeFoliage.SetFloat("_Cutoff", .35f);   // the FoliageAtlas importer's coverage reference (Editor/FoliageImport.cs)
+                TreeFoliage.SetFloat("_LeafMean", FoliageLeafMean);
+                TreeFoliage.SetTexture("_LeavesTex", atlas);
+                Rock = new Material(foliageShader) { name = "SE Rock", enableInstancing = true };
+                Rock.SetFloat("_Rock", 1f);
+                Rock.SetFloat("_Wind", 0f);
+                Rock.SetFloat("_Cull", 2f);
+                Rock.SetTexture("_RockTex", Tex("TerrainAtlas"));
+                Rock.renderQueue = (int)RenderQueue.Geometry;
+            }
+            else
+            {
+                TreeFoliage = new Material(Foliage) { name = "SE Tree foliage" };
+                if (atlas != null && ModelLibrary.Get("TreeBroadleaf") != null) TreeFoliage.SetTexture("_LeavesTex", atlas);
+            }
             GroundCover = new Material(Foliage) { name = "SE Meadow grass" };
             GroundCover.SetFloat("_Wind", 2f);
             // Meadow cards use photographed grass blades when the workshop set is present.
@@ -93,6 +118,10 @@ namespace SE.Runtime.Rendering
 
         /// <summary>Equirectangular sky photograph from the workshop set, or null (procedural sky only).</summary>
         public static Texture2D Sky(string name) => Resources.Load<Texture2D>("Workshop/Sky/" + name);
+
+        /// <summary>The mean linear leaf detail of FoliageAtlas.png (printed by tools/blender/build_trees.py): SE/Foliage divides
+        /// by it, so a textured crown, its impostor and the untextured far speck share one brightness.</summary>
+        public const float FoliageLeafMean = .161f;
 
         static Material Make(string path, string name)
         {
