@@ -7,7 +7,7 @@ import { addCrater, addSmoke, battlefieldSnapshot, battlefieldStep, rememberBatt
 import { bridgesFor } from './bridges.js';
 import { stageRoads } from './devRoadScenario.js';   // roads art 2026-12-13: dev 'roads' sandbox scenario (captures)
 import { stagePolish } from './devPolishScenario.js';   // polish-2 2026-12-13: dev 'polish' / 'polish_<station>' sandbox scenarios (captures)
-import { stageFeedback, stageMire, stageMoves, stageClaim, stageReward, stageRef, stageRidge, stageVehicles } from './devFeedbackScenario.js';   // 2026-12-19 perf lane: dev 'fbshots' sandbox scenario (captures)
+import { stageFeedback, stageMire, stageMoves, stageClaim, stageReward, stageRef, stageRidge, stageVehicles, stageMapEvents } from './devFeedbackScenario.js';   // 2026-12-19 perf lane: dev 'fbshots' sandbox scenario (captures)
 import { actionDefinitions, ACTION_BUILDINGS, ACTION_UNITS, OUTPOST_TYPES } from './actionDefinitions.js';
 import { ActionNavigation, centerOf, distance, dxBetween, footprintReach, MoverIndex, SpatialIndex, tileAt, TILE_X, TILE_Z, wrapX } from './actionNavigation.js';
 import { TargetIndex } from './targetIndex.js';
@@ -46,6 +46,8 @@ import { wireLine } from './wireWorks.js';   // R22: barbed wire lines
 import { captureFogBase, fogBaseOf } from './fogBase.js';   // 0.8.1 Halo Wars fog: the match-start map for never-seen ground
 import { lateFields, mutableCounters } from './lateFields.js';   // round 5: one hidden class for the game, nav, civs   // Scale Phase 2, round 5: the snapshot thread's unit table layout
 import { supplyStep } from './actionProduction.js';   // 2026-12-19: late-game supply growth (SUPPLY_GROWTH)
+import { mapEventsStep, mevWire, setupMapEvents } from './mapEvents.js';   // Round 4 (2026-12-22): storms, floods and supply drops
+import { mapEventsAI } from './actionAIEvents.js';   // ... and the AI's answers to them
 
 const round = (n, f = 100) => Math.round(n * f) / f;
 // Scale Phase 2, round 5: the game object's late fields (declared in the constructor: one hidden class all match)
@@ -53,7 +55,7 @@ const GAME_LATE = Object.freeze(['convoys', 'groupSpent', 'garrisonQueue', 'ener
   'forestNavAt', 'impactHealAt', 'impactCount', 'territoryDirty', 'dominance', 'fogOld', 'fogRadii', 'visViewOf', 'visTeams', 'visState',
   'visSources', 'visPasses', 'obstacleLists', 'snapShare', 'tileScans', 'wpqCache', 'wireIndex', 'allSeen', 'snapStrings', 'snapPool',
   'snapVerify', 'soaViewers', 'flatViewers', 'observer', 'horde', 'speedVote', 'pendingSpeed', 'resumeSpeed', 'sandbox', 'sandboxReveal', 'adaptive',
-  'navSpan', 'stepLog', 'fogBase', 'supplyStage']);
+  'navSpan', 'stepLog', 'fogBase', 'supplyStage', 'mapEvents']);
 /** navStats with every counter the navigation and motion code keep (round 5: one hidden class; 0 reads as the old absent). */
 export function newNavStats() {
   return mutableCounters({ fullInvalidate: 0, localInvalidate: 0, roadInvalidate: 0, terrainInvalidate: 0, corridorKept: 0, corridorDropped: 0,
@@ -208,6 +210,7 @@ export class ActionGame extends Game {
     }
     // the Blight (horde.js): every 'horde' match, and Outbreak (rules.blightOutbreak) as a third party in the other objectives
     if (this.scenario === HORDE_OBJECTIVE || this.rules?.blightOutbreak) setupHorde(this, options);
+    setupMapEvents(this);   // Round 4: map events (off in the Blight modes, the tutorial and by lobby rule; mapEvents.js)
     this.refreshTerritory();
     this.refreshVisibility();
     this.fogBase = captureFogBase(this);   // 0.8.1 Halo Wars fog: the match-start map shown under never-seen ground
@@ -846,6 +849,7 @@ export class ActionGame extends Game {
       }, budget: 4 },
       { name: 'ai', every: 3, deferrable: true, fn: () => this.runAI(), budget: 15 },
       { name: 'victory', every: 10, fn: () => { this.checkVictory(); supplyStep(this); }, budget: 4 },   // + the late supply raises (actionProduction)
+      { name: 'map events', every: 10, phase: 7, fn: () => mapEventsStep(this), budget: 1 },   // Round 4 (mapEvents.js)
       ...(this.horde ? [{ name: 'horde', fn: () => hordeStep(this), budget: 8 }] : []),
     ], { adaptive: !!this.adaptive });
     this.sched.run(this.tickN, this);
@@ -864,9 +868,10 @@ export class ActionGame extends Game {
     if (!next) return;
     // Pass 7 diagnostics: plan time per seat for telemetry (the probe's ai_seats rows); planning itself is untouched
     const tm = this.tm;
-    if (!tm) { planActionAI(this, next); return; }
+    if (!tm) { planActionAI(this, next); mapEventsAI(this, next); return; }
     const t0 = performance.now();
     planActionAI(this, next);
+    mapEventsAI(this, next);   // Round 4: storms, floods and supply drops (actionAIEvents.js)
     tm.aiPlan(next.id, performance.now() - t0);
   }
 
@@ -1151,6 +1156,7 @@ export class ActionGame extends Game {
     if (key === 'fbclaim') return stageClaim(this);   // claimunseen 2026-12-20: a capture order on a never-seen site (fog on)
     if (key === 'fbveh') return stageVehicles(this);   // vehicles 2026-12-22: every vehicle in a row (the realism pass)
     if (key === 'fbref') return stageRef(this);   // shoreline 2026-12-22: the reference views for visual reviews (a quiet sandbox, units on the coast)
+    if (key === 'fbmev' || key === 'fbmevoff') return stageMapEvents(this, key);   // mapevents 2026-12-22: a storm, a flood and a supply drop (or the scene without them)
     if (key === 'fbridge') return stageRidge(this);   // fb/cleanup 2026-12-22: aircraft crossing high ground (the client's slow terrain following)
     const count = { rifles: 10, mixed: 20, armor: 18, artillery: 24, air: 24, strategic: 30, stronghold: 36, nuke: 30, large: 30, massive: 500, stress: 1000, tanks: 30, showcase: 36, review: 20, roads: 8 }[key];
     if (!Number.isInteger(count)) return { error: 'Unknown combat scenario.' };
@@ -1580,7 +1586,7 @@ export class ActionGame extends Game {
     const projects = this.roadProjects.filter((p) => !p.auto && (god || p.owner === civ.id)).map((p) => ({ id: p.id || 0, o: p.owner,
       kind: p.kind === 'terrain' ? 'terrain' : 'road', op: p.op, t: p.tile, tiles: p.kind === 'terrain' ? p.tiles : undefined,
       edges: p.kind === 'terrain' ? undefined : p.edges.map((e) => [e.a, e.b]), p: round((1 - p.left / (p.total || p.left || 1)) * 100, 1) }));
-    return { econ, buildings, cities, civs, ruins, bridges: bridgesFor(this, civ, vis), ms, fz, projects,
+    return { econ, buildings, cities, civs, ruins, bridges: bridgesFor(this, civ, vis), ms, fz, projects, mev: mevWire(this),   // mev: map events (mapEvents.js)
       bf: battlefieldSnapshot(this, vis, view.explored, civ.battlefieldMemory, god),
       ...(god && civ.aiPlan ? { actionPlan: civ.aiPlan } : {}) };
   }

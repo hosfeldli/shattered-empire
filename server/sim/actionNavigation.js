@@ -18,7 +18,7 @@ for (const [type, rects] of Object.entries(FOOTPRINTS)) SOLID[type] = rects.filt
 // Scale Phase 2, round 5: ActionNavigation's late fields (declared in its constructor)
 const NAV_LATE = Object.freeze(['wreckUsed', 'wreckOdd', 'wreckFlat', 'wreckCells', 'wreckVer', 'roadOnlyCache', 'ringMark', 'primeState', 'markWide',
   'mark', 'laneCache', 'fastCost', 'failed', 'crowdRadii', 'crowd', 'crossTile', 'crossOdd', 'components', 'changeLog', 'centreCache', 'badSteps',
-  'astar', 'strict', 'softWrecks', 'batch', 'lastFail', 'budgetScale']);
+  'astar', 'strict', 'softWrecks', 'batch', 'lastFail', 'budgetScale', 'flood']);
 const NO_OWNER = -99;   // obstacleAt's skipOwner when no side's structures are skipped (owners are >= -1)
 /** The farthest solid wall corner of a building type from its origin (0 without recorded walls). */
 export const footprintReach = (type) => SOLID[type]?.length ? footprintPre(SOLID[type]).reach : 0;
@@ -717,6 +717,25 @@ export class ActionNavigation {
   }
 
   /**
+   * Map events (mapEvents.js, 2026-12-22): a flood raises or lowers the water over river hexes `tiles`. While flooded
+   * a hex is impassable for every ground class (cost Infinity, road-only: the flooded hexes never carry a bridge). The
+   * caches are dropped as for a terrain change of those hexes (invalidateTerrain), as a new terrain version whose
+   * change log names them (pathTouched: only paths near the water re-plan).
+   */
+  setFlood(tiles, on) {
+    const f = this.flood ??= new Uint8Array(N);
+    for (const t of tiles) f[t] = on ? 1 : 0;
+    if (this.batch) this.beginBatch();
+    this.terrainVersion++;
+    const log = this.changeLog ??= [];
+    log.push(this.terrainVersion, Array.from(tiles));
+    if (log.length > CHANGE_LOG * 2) log.splice(0, log.length - CHANGE_LOG * 2);
+    const stats = this.game.navStats ??= {};
+    stats.terrainInvalidate = (stats.terrainInvalidate || 0) + 1;
+    this.invalidateTerrain({ tiles: Array.from(tiles), edges: [] });
+  }
+
+  /**
    * Scale Phase 2, round 4: terrain types / dense-forest marks of a few hexes changed, and maybe road edges (terrainDiff),
    * with water, lakes, rivers, flow and elevation unchanged. Dropped here, and only here: centre costs, road-only marks,
    * lane marks and crowding entries of the changed hexes and their neighbours (each reads at most a hex's own ground and
@@ -979,6 +998,7 @@ export class ActionNavigation {
       const w = this.world;
       let only = isWater(w.terr[t]) || !!w.lake[t] || !Number.isFinite(TERRAIN_COST[def.move]?.[w.terr[t]] ?? Infinity);
       if (!only && w.river[t] && w.flow[t] >= 94 && def.move !== 'infantry') only = true;
+      if (!only && this.flood !== undefined && this.flood[t]) only = true;   // map events: a flooded ford (setFlood)
       if (!only && this.gradientOf(t) > (MAX_GRADIENT[def.move] ?? .5) && !(def.move === 'infantry' && w.river[t])) only = true;
       // dense forest (actionMap.markDenseForest): infantry enter it only along a road
       if (!only && def.move === 'infantry' && w.dense?.[t] && w.terr[t] === T.FOREST) only = true;
@@ -1512,6 +1532,7 @@ export class ActionNavigation {
     const w = this.world, terrain = w.terr[t];
     if (isWater(terrain) || w.lake[t]) return this.roadAt(t, x, z, def, true) ? 1.15 : Infinity;
     if (isMountain(terrain)) return Infinity;   // HILLS_MOUNTAINS: a wall for every ground class, road or not
+    if (this.flood !== undefined && this.flood[t]) return Infinity;   // map events: a flooded ford (setFlood; never a bridge hex)
     let base = TERRAIN_COST[def.move][terrain];
     // NAV_BRIDGES (2026-11-18): a wide river (flow >= 94) is road-only for vehicles over the WHOLE hex, as the coarse
     // graph (roadOnly) has it. Before, only the drawn channel was impassable: a vehicle nudged onto the dry part of a
