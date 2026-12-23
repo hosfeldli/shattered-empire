@@ -218,9 +218,9 @@ Colour is baked per vertex, so a facade made of a few big triangles could not ca
 
 | Model | Pass 1 LOD0 | Pass 2 LOD0 | Pass 2 LOD1 | Pass 2 LOD2 |
 |---|---|---|---|---|
-| RuinHouse_A | 3,432 | 7,104 | about 3,200 | 864 |
-| RuinFrame_A | 4,062 | 9,842 | 4,396 | 1,230 |
-| RuinFrame_B | 3,836 | 7,988 | 5,214 | 1,330 |
+| RuinHouse_A | 3,432 | 7,104 | 3,198 | 852 |
+| RuinFrame_A | 4,062 | 9,842 | 4,204 | 1,180 |
+| RuinFrame_B | 3,836 | 7,988 | 3,464 | 956 |
 
 - The extra triangles come from the split faces that carry the weathering. The rest of the kit sits between these.
 - Instancing and the LOD set are unchanged.
