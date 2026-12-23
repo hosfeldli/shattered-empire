@@ -257,3 +257,86 @@ These are also in `docs/releases/0.13.0/notes.json`.
 - Ruins no longer look like clean grey boxes: walls carry rain streaks, damp stains, soot over the windows and a dirt line at the foot, and brick shows through where the render broke away. Fussy shutters and window frames are gone.
 - Town ruins have lost most of their roofs. Rafters lie fallen into the rooms, chimneys stand alone, and loose tiles, dust, scorch marks and the odd burnt-out car sit round each ruin, so a ruined city reads as one at any zoom.
 - A facility destroyed on your base now leaves a scorched ruin on its plot instead of vanishing. Heavy-damage rubble heaps on buildings use the same broken-stone rubble.
+
+## Third pass (user direction: calm, battle-damaged towns, like Company of Heroes) — WIP
+
+Commits on `fb/ruins`, oldest first:
+
+| Commit | What it does |
+|---|---|
+| d0584e3 | Plaza fix: patchy, darker flags; rubble drifts, craters, a fountain or column, and a wreck |
+| 95407b5 | Continuous road wear |
+| dcafb0e | House rebuild |
+| c63563f | Review fixes on the kit |
+| 5709fde | Perimeter walls |
+| 93d9dc7 | Plaza fix-up (dcafb0e had committed a broken patch in `CityRenderer.Ruins.cs`) |
+| e9158c2 | Release notes |
+
+**None of this third pass has been compiled, built or captured.** The lane was wound down while the player build `player_ruins_c` was still queued behind other lanes' BUILD_LOCK.
+
+- **Kit** (`tools/blender/build_town.py`, re-exported to `Resources/Models` Ruin*/Rubble*; `ruins_work/models4` holds the exports):
+  - muted palette, plus a `brk_core` tone on break tops and step risers;
+  - `masonry_profile`: rough diagonal tears with sparse small steps;
+  - a mix of house states: A brick and B plaster stand with holed roofs, D timber is partly collapsed, C corner is torn open, E dark is two walls and a chimney;
+  - heavier and fewer rafters, no tile-course holes;
+  - `scatter_tiles` retired;
+  - `heap` makes a third as many chunks, bigger, with at most 2 beams;
+  - rubble shades smooth (organic faces average their normals in `export`);
+  - piles are placed to bury the walls and pour out of the breaches.
+  - Triangle counts are no higher than pass 2 (House_A 7.3k, Frame_A 9.5k at LOD0).
+- **Plaza:**
+  - `Terrain.shader`: the abandoned-compound branch breaks the `core` paving with noise, and `SE_TownGround` flags are darker with dust drifted over them.
+  - `CityRenderer.Ruins.cs` `RuinPlaza`: drifts, craters and scorch, a fountain or column, and one wreck. It is called from the retired `ComposeBaseDevelopment` stub (`CityRenderer.BaseDevelopment.cs`), so `Slicing.cs` is untouched.
+- **Roads:** `CityRenderer.Rings.cs` `StreetWear` now uses smooth noise of the map position (`WearNoise`), so wear is continuous along the curve:
+  - kerb dust, rubble spill, meandering cracks, round potholes, and soil over the outer verge;
+  - fewer lamps, and most of the survivors bent or down;
+  - fewer gutter chunks.
+- **Calm:** `HistoricalBlock` (`CityRenderer.Architecture.cs`) no longer draws the TownYard model (fences, beds) and keeps 1 shrub instead of 3. The plaza has no stalls.
+- **Walls:** `CityRenderer.UpgradeVisuals.cs` `BasePerimeter` uses `max(tier, site.DefenseLevel)`:
+  - level 1: sandbags with rubble barricade bays;
+  - level 2: a brick wall with a concrete coping, and gate piers at road gaps;
+  - level 3: the existing concrete wall, plus gate towers, and bastions raised into roofed watchtowers.
+  - `devFeedbackScenario.js` stageRuins sets the home base to `defenseLevel` 2 so the captures show it.
+
+## Handoff
+
+**Done and verified:**
+- Passes 1 and 2: npm test passed (spectator-delta passes when rerun alone), EditMode was 19 passed and 1 skipped, and there are captures in `ruins_shots/after2`.
+- Pass 3 was checked only in Blender preview lineups (vertex colour, no in-game textures). The coordinator approved the direction at p5:
+  - `D:\Projects\se_scratch\fb\ruins_work\p5_wide.png` and `p5_close.png`;
+  - after the review fixes, `p6_wide.png` and `p6_close.png`.
+
+**Unfinished, next steps:**
+1. **Compile and build:**
+   - Command: `bash D:/Projects/se_scratch/fb/ruins_logs/build.sh D:/Projects/se_scratch/fb/player_ruins_c player_ruins_c`. It respects BUILD_LOCK and BUILD_NEXT.
+   - Watch for C# errors in: `CityRenderer.Ruins.cs` (`RuinPlaza`, the local function `At`), `CityRenderer.Rings.cs` (`WearNoise`, new `StreetWear`), and `CityRenderer.UpgradeVisuals.cs`.
+   - Check `Terrain.shader` for compile errors (the new `broken` variable in the abandoned branch).
+2. **Captures:**
+   - Command: `node tools/fb-shots.mjs --player=D:/Projects/se_scratch/fb/player_ruins_c/ShatteredEmpires.exe --out=D:/Projects/se_scratch/fb/ruins_shots/after3 --scenario=ruins --port=8197`.
+   - Compare against `ruins_shots/after2` and `artaudit_shots/before/art_city*`. Judge at tactical zoom first.
+3. **Then:** npm test (rerun spectator-delta alone if it fails), and EditMode via `ruins_logs/editmode.sh`.
+
+**Open items from the coordinator's notes:**
+- **Stepped breaks:** now rough diagonal lines with sparse steps (`masonry_profile`). Not yet seen in game. If they still read as noise, lower the step probability (`.22`) or raise the minimum riser (`.012`).
+- **Rubble texture and tint:** done — mounds are ROCK/SOIL surfaces with smooth normals, tinted from the building's masonry (`mound` key per style; `rub_brick` and `rub_yel` adjusted). There is no dedicated rubble normal or albedo texture with brick chunks. That needs a new `SurfaceKind` or a photo layer in `SESurfaces.hlsl`.
+- **Rubble merged into the walls:** done for houses (heap positions in `ruin_house`). `concrete_frame` and `ruin_warehouse` still use their pass-2 heap placement, with fewer chunks.
+- **Roof rows:** unchecked. The tiles are 6 courses per slope at LOD0 on the RoofTile surface. Confirm in game that the rows read at tactical zoom.
+- **Roads in settlements:** wear is continuous now. Ring and lot geometry are unchanged:
+  - The forecourt lot aprons in `CityRenderer.Slicing.cs` `LotApron` still alternate flag and earth bands per segment (blocky). That file is user-protected; the fix is to draw the flag band always and leave the earth to StreetWear.
+  - The pale unheld verge and kerb colours are also in Slicing (`verge .55`, `kerb .63`).
+- **City walls:** first version done, unverified.
+  - Gate piers sit at the ends of each road gap.
+  - No artaudit sandbag pieces are used (the existing `Part.Sandbag`).
+  - Walls are chords on a circle, not the settlement outline.
+
+**Known bugs and risks:**
+- Plaza props sit at radius .36–.52 around the site origin and can overlap the central ruin block.
+- `RuinPlaza` runs for any unheld compound, captured towns without an HQ included.
+- The pass-3 kit is not exported for TownYard_A or StreetLamp_A (unchanged, deliberately).
+
+**Latest shots:**
+- Blender lineups: `D:\Projects\se_scratch\fb\ruins_work\p5_*.png`, `p6_*.png`.
+- In game: `D:\Projects\se_scratch\fb\ruins_shots\after2` (pass 2).
+- No pass-3 in-game shots yet.
+
+**Release notes:** `docs/releases/0.13.0/notes.json`. The ruin bullets in block 4 were revised for pass 3, and the walls bullet is in block 5.
