@@ -64,6 +64,11 @@ namespace SE.Runtime
         public static bool OffTreeShadows;
         /// <summary>2026-12-20 (mirepile): the Mire does not pile against trees, walls and buildings (no MireObstacles field).</summary>
         public static bool OffMirePile;
+        /// <summary>2026-12-22 (blightfx): none of the Mire's damage and fire effects (craters, lanes, collapses, husks, tar stains, hit flashes, burning bodies, fire columns, scorch, the Worm's surfacing and core, the spires' swell and slump): the before shots.</summary>
+        public static bool OffBlightFx;
+        /// <summary>blightfx (2026-12-22): -perf-off mirealign: the Mire drawn as before the alignment fix (the slick blended over
+        /// the whole send interval, emptied hexes slumping for 1.3 s, rounds ending on the ground at the knot) for a before shot.</summary>
+        public static bool OffMireAlign;
 
         public static void ParseOff(string list)
         {
@@ -80,12 +85,14 @@ namespace SE.Runtime
                 if (k == "wildfire") OffWildfire = true;
                 if (k == "treeshadows") OffTreeShadows = true;
                 if (k == "mirepile") OffMirePile = true;
+                if (k == "blightfx") OffBlightFx = true;
+                if (k == "mirealign") OffMireAlign = true;
             }
         }
 
         public static string DescribeOff() =>
             (OffClouds ? "clouds," : "") + (OffShrubs ? "shrubs," : "") + (OffRocks ? "rocks," : "") + (OffDensity ? "density," : "") +
-            (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "") + (OffMirePile ? "mirepile," : "");
+            (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "") + (OffMirePile ? "mirepile," : "") + (OffBlightFx ? "blightfx," : "") + (OffMireAlign ? "mirealign," : "");
 
         public static void Parse(string list)
         {

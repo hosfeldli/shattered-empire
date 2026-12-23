@@ -301,6 +301,65 @@ export function stageMire(game) {
   };
 }
 
+// ------------------------------------------------------------------ 'fbfx' (blightfx lane, 2026-12-22)
+// The Mire hurt, for the captures: a horde sandbox (objective 'horde') with a dense tide 11 out running onto a line 5.5 out
+// of machine guns (armoured cars, technicals, buggies, an autocannon IFV) and flamethrower squads, with self-propelled guns
+// and mortar teams 2.5 out shelling the mass. So the client shows its craters, machine-gun lanes, fire line, husks and
+// scorch with the ordinary combat and Mire code. A dev task tops the tide up and keeps the line and the guns alive.
+export function stageFx(game) {
+  const me = game.civs[0], h = game.horde;
+  if (!h) return { error: 'fbfx needs a horde sandbox (-objective horde).' };
+  for (const [id, u] of [...game.units]) if (!game.civs[u.owner]?.horde) game.units.delete(id);
+  game.movers.clear(); game.projectiles.clear();
+  me.age = Math.max(me.age, 3);
+  me.res = { materials: 9000, energy: 4000 };
+  const home = game.sites.find((s) => s.owner === me.id && s.hq);
+  if (!home) return { error: 'No base to stage on.' };
+  const w = game.world;
+  const dry = (p) => { const t = tileAt(p.x, p.z); return t >= 0 && !isWater(w.terr[t]) && !w.river[t] && !w.lake?.[t]; };
+  const mid = centerOf(N >> 1);
+  let dir = null;
+  const a0 = Math.atan2(mid.z - home.z, dxBetween(home.x, mid.x));
+  for (let k = 0; k < 16 && !dir; k++) {
+    const a = a0 + (k >> 1) * .35 * (k & 1 ? -1 : 1), d = { x: Math.cos(a), z: Math.sin(a) };
+    if ([3, 5, 7, 9, 11, 12].every((r) => dry({ x: wrapX(home.x + d.x * r), z: home.z + d.z * r }))) dir = d;
+  }
+  dir ??= { x: Math.cos(a0), z: Math.sin(a0) };
+  const at = (along, side = 0) => ({ x: wrapX(home.x + dir.x * along - dir.z * side), z: home.z + dir.z * along + dir.x * side });
+  const spawn = (type, p, out) => { const u = game.spawn(me, type, p, .05) || game.spawn(me, type, p, .5) || game.spawn(me, type, p, 1.2); if (u) out.push(u); return u; };
+  const keep = [];
+  const rifle = ACTION_UNITS.rifle_squad, flameLine = rifle.upgrades?.findIndex((l) => l.kit & KIT.flame) ?? -1;
+  const roster = ['armored_car', 'flame', 'technical', 'mech_infantry', 'flame', 'scout_buggy', 'armored_car', 'flame', 'technical'];
+  const yaw = Math.atan2(dir.x, dir.z);
+  roster.forEach((type, i) => {
+    const u = spawn(type === 'flame' ? 'rifle_squad' : type, at(5.5, (i - (roster.length - 1) / 2) * .7), keep);
+    if (u && type === 'flame' && flameLine >= 0) { const lv = [0, 0, 0, 0]; lv[flameLine] = 3; setMods(u, lineMods(rifle, lv)); }
+    if (u) { u.mode = 'guard'; u.yaw = yaw; }
+  });
+  ['sp_artillery', 'mortar_team', 'mortar_team', 'mortar_team', 'sp_artillery'].forEach((type, i) => {
+    const u = spawn(type, at(2.5, (i - 2) * 1.1), keep);
+    if (u) { u.mode = 'guard'; u.yaw = yaw; }
+  });
+  mireState(h);
+  const tide = at(11);
+  for (let left = 9000; left > 0; left -= 1500) mirePour(game, h, tide.x, tide.z, 1500, 2.2);
+  h.wave = Math.max(h.wave, 3); h.phase = 'wave'; h.waveStart = game.time; h.waveLimit = 1e9; h.waveTotal = Math.round(mireTotal(h)); h.clockAt = game.time;
+  const t0 = game.time;
+  addDevTask(game, { name: 'fbstage', every: 1, phase: 0, budget: 5, deferrable: false, fn: () => {
+    const t = game.time - t0, k = game.tickN;
+    if (k % 20 === 0 && t < 400 && mireTotal(h) < 12000) mirePour(game, h, tide.x, tide.z, 900, 2.2);
+    for (const u of keep) if (game.units.get(u.id) === u) u.hp = Math.max(u.hp, u.maxHp * .8);
+    for (const b of game.buildings.values()) if (b.owner === me.id && b.hp < b.maxHp * .7) b.hp = b.maxHp * .7;
+  } });
+  game.refreshVisibility();
+  return {
+    reply: { t: 'ack', scenario: {
+      name: 'fbfx', arena: tileAt(at(7).x, at(7).z), A: [], B: [],
+      fb: { home: { id: home.id, x: home.x, z: home.z }, dir, tide, edge: at(5.5), guns: at(2.5), line: keep.map((u) => u.id) },
+    } },
+  };
+}
+
 // ------------------------------------------------------------------ 'fbmoves' (miremoves lane, 2026-12-22)
 // The Mire's moves (mireMoves.js) for the captures: a horde sandbox (objective 'horde') with a short defended line of
 // bunkers and wire 5.5 out across the tide's road (troops kept alive behind it), nothing on the left flank (the weak side a

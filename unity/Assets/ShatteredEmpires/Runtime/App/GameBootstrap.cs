@@ -1138,6 +1138,9 @@ namespace SE.Runtime.App
                             sound = aa ? "flak" : heavy ? "cannon" : "mg";
                         }
                         var target = EventPoint(e, false, .05f);
+                        // blightfx: a round at the Mire ends on the mass where the line of fire meets it, not on the ground
+                        // under the heap at its knot's centre (GameBootstrap.MireTruth.cs MireImpact)
+                        if (MireImpact(e, p, out var onMire)) target = onMire;
                         p = WeaponMuzzle(e.Shooter, p, target);
                         // blight-client 2026-12-14: a Flame Squad's volley, a jet of fire over its cone (GameBootstrap.Horde.cs Flamer)
                         if (e.Weapon >= 0 && ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon], "") == "flamer") { Flamer(e, p, target); break; }

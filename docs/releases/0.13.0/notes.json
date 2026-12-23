@@ -59,6 +59,26 @@
      ]
     }
    ]
+  },
+  {
+   "heading": "The Mire, hurt",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "The Mire now reacts to being hurt. Shells and bombs blow a clean hole in the mass and throw creatures outward, and the slick closes back over the crater over a few seconds.",
+      "Machine guns and autocannons carve a visible lane through a dense Mire front, with the dead stacking up along its edges. The lane fills back in once the gun stops.",
+      "Every hit on the Mire flashes and throws a wet puff of tar, coloured by the weapon: yellow sparks for machine guns, orange flares for cannon and shells, pale sparks for rifles, so you can see which guns are landing.",
+      "A Mire pile that is shot down, or loses the wall it was climbing, now slumps and spills outward instead of shrinking in place.",
+      "The Mire leaves its dead behind: husks lie on the slick and tar stains mark the ground, fading over about a minute.",
+      "Burning creatures thrash, glow and scatter, then curl up as charred husks. A fire line shows a churning wall of burning bodies, and its smoke thickens with the kill rate.",
+      "Napalm and flamethrowers scorch the slick black; it glows with embers at first, then steams as it cools.",
+      "Before the Worm surfaces the ground cracks and heaves in a ring, with dust and a brief shake. While it is up, a glowing core pulses on its body, faster when it is hurt.",
+      "Spore Spires swell and glow at the tip before each glob, so you can see a shot coming, and slump and wither into the slick when they are shot down."
+     ]
+    }
+   ]
   }
  ],
  "fixes": []

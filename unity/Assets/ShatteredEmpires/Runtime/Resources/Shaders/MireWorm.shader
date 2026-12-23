@@ -5,7 +5,8 @@
 //   events  x glow (0..1, falls with its health), y seed, z melt (0 solid .. 1 sinking into the mass), w spacing (world
 //           units between segments: the along-body coordinate)
 //   extra   x roll (radians), y segment index from the head (-1 the maw), z flow (metres a second the hide streams
-//           toward the head), w 1 the Worm (its hide is lumped; Spore Spires, MireSpires.cs, pass 0: carpet only)
+//           toward the head), w 1 the Worm (its hide is lumped; Spore Spires, MireSpires.cs, pass 0: carpet only), 2 the
+//           Worm's weak point (blightfx 2026-12-22: a molten core lit from within, events.x its pulse)
 // Mesh: local +z forward, radius 1, length 1; vertex colour a = 0 a deep seam (the old molten band, the throat),
 // g = 0 a tooth.
 // 2026-12-20 (mirevol lane; the user: "the worm looks way too simple, they need to be a flowing worm mass", "too
@@ -64,7 +65,7 @@ Shader "SE/MireWorm"
             float along = (max(h.extra.y, 0) * h.events.w - p.z * len) / MIRE_M;
             float q = along + T * h.extra.z;                       // the hide streams toward the head
             // knobbly: lumps of bodies push the surface out (not the maw's lip and teeth)
-            float lump = maw || h.extra.w < .5 ? .45 : MW_Lump(phi, q, rm);
+            float lump = maw || h.extra.w < .5 || h.extra.w > 1.5 ? .45 : MW_Lump(phi, q, rm);
             float bulge = 1 + (lump - .45) * .42 + sin(T * 7 + q * 1.3 + phi * 3) * .03;
             float3 lp = float3(p.xy * bulge, p.z);
             // melting into the mass near the ground: it sags, spreads and churns
@@ -75,7 +76,7 @@ Shader "SE/MireWorm"
             o.positionWS = h.posYaw.xyz + (R2 * lp.x + U2 * lp.y) * rad + F * lp.z * len;
             o.normalWS = normalize(R2 * n.x + U2 * n.y + F * n.z * saturate(rad / max(len, 1e-4)));
             // data: x seam glow, y tooth, z melt, w segment index
-            o.data = float4((1 - vcolor.a) * h.events.x, 1 - vcolor.g, melt, h.extra.w > .5 ? h.extra.y : -2 - h.extra.y);
+            o.data = float4(h.extra.w > 1.5 ? h.events.x : (1 - vcolor.a) * h.events.x, 1 - vcolor.g, melt, h.extra.w > 1.5 ? 100 : h.extra.w > .5 ? h.extra.y : -2 - h.extra.y);
             // round the body in metres: the Worm's segments are unit-radius meshes, but a spire's model is a slim column
             // in a unit-height box, so its own radius is used (with rad alone, its hide ran ~10x too fast round it: the
             // seams' noise aliased into flat orange patches and the bodies into vertical streaks)
@@ -169,6 +170,16 @@ Shader "SE/MireWorm"
                 }
                 float ember = seam * _BandStrength + eye * 1.6 * (1 - i.data.z * .5);
                 color += (half3)_Ember.rgb * (half)ember;
+                // blightfx: the weak point: a molten core lit from within, brightest at its middle and pulsing, veined
+                if (i.data.w > 99.5)
+                {
+                    half facing = saturate(dot(n, viewDir));
+                    float veins = saturate(1 - abs(MireNoise(i.hide * .9 + float2(T * .7, 0)) - .5) * 6);
+                    half k = (half)i.data.x;
+                    color = SE_Shade(half3(.05h, .02h, .01h), i.positionWS, n, 0)
+                        + (half3)_Ember.rgb * (half)((2.2 + 4.5 * k) * (.35 + .65 * facing) + veins * 2.5 * k)
+                        + half3(1.0h, .85h, .5h) * (half)(pow(facing, 4) * 3.0 * k);
+                }
                 if (any(isnan(color)) || any(isinf(color))) color = albedo;
                 color = clamp(color, 0, 12.0h);
                 return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), 1);

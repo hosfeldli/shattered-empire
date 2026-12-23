@@ -34,6 +34,12 @@ namespace SE.Runtime.Horde
     /// writhing on their backs on top, all agitated (fast gaits, snapping headings, jerks; SE/MireCreature adds a shudder)
     /// the more so the denser the hex. The Worm's bodies (MireWorms) come in through <see cref="AddClinger"/> and share
     /// the levels of detail and budgets.
+    ///
+    /// Damage and fire (blightfx, 2026-12-22): bodies are shoved out of the craters and machine-gun lanes the wounds open
+    /// (MireWounds: they pile on the rims and banks, some on their backs), flash when a hit lands on their knot, burn in
+    /// burning hexes (thrashing, wrapped in flame, scattering, then curling up charred), press into a wall at a fire line
+    /// with its front ranks alight, and leave husks (<see cref="AddHusk"/>: charred or tar-dark corpses, a pooled ring of
+    /// <see cref="MaxHusks"/>, sinking into the tar and fading over about a minute).
     /// </summary>
     public sealed class MireBodies : IDisposable
     {
@@ -41,7 +47,11 @@ namespace SE.Runtime.Horde
         const float M = 1f / 25f;   // world units a metre (WorldScale.MetresPerUnit)
         public int Budget0 = 2000, Budget1 = 20000, BudgetImpostor = 60000;
         public bool Shadows = true;
-        public int Drawn0, Drawn1, DrawnImpostor, Thrown;
+        public int Drawn0, Drawn1, DrawnImpostor, Thrown, Husks;
+        /// <summary>blightfx: the effects of damage and fire on the bodies (PerfFlags.OffBlightFx: off, the bodies as before).</summary>
+        public bool Fx = true;
+        public const int MaxHusks = 2400;
+        public const float HuskLife = 62f;
 
         static readonly int VatId = Shader.PropertyToID("_MireVat"), VatInfoId = Shader.PropertyToID("_MireVatInfo"), ClipsId = Shader.PropertyToID("_MireClips");
         static readonly int ImpostorId = Shader.PropertyToID("_Impostor"), HordeTimeId = Shader.PropertyToID("_HordeTime");
@@ -63,6 +73,12 @@ namespace SE.Runtime.Horde
         int shownCount, stamp, revision = -1, n, geoRev = int.MinValue;
         int[] lodOf;
         float[] pxOf;
+        float[] hitAt;            // blightfx: when a hit last landed on each hex's knot (the bodies there flash)
+
+        // blightfx: the dead (husks), a ring in age order: charred or tar-dark corpses sinking into the tar
+        struct Husk { public float3 P; public float Ground, Top, Yaw, Roll, Born, Char, Seed, Scale; public int Clip; }
+        readonly Husk[] husks = new Husk[MaxHusks];
+        int huskHead, huskCount;
 
         // thrown bodies (a shell landed in the mass)
         struct Flyer { public float3 P, V; public float Start, Spin, Seed, Yaw; }
@@ -101,7 +117,8 @@ namespace SE.Runtime.Horde
             batches[0] = new HordeBatch(m0 ?? quad, m0 != null ? materials[0] : materials[2], 256, ShadowCastingMode.On);
             batches[1] = new HordeBatch(m1 ?? quad, m1 != null ? materials[1] : materials[2], 1024, ShadowCastingMode.On);
             batches[2] = new HordeBatch(quad, materials[2], 1024, ShadowCastingMode.Off);
-            for (int l = 0; l < 3; l++) outs[l] = new NativeArray<HordeInstance>(l == 0 ? Budget0 + 64 : l == 1 ? Budget1 + 64 : BudgetImpostor + 64, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+            // blightfx: room for the husks on top of the living (they never take a living body's place)
+            for (int l = 0; l < 3; l++) outs[l] = new NativeArray<HordeInstance>(l == 0 ? Budget0 + 64 + 256 : l == 1 ? Budget1 + 64 + MaxHusks : BudgetImpostor + 64 + MaxHusks, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
             ok = true;
         }
 
@@ -165,6 +182,8 @@ namespace SE.Runtime.Horde
             groundY = new float[n]; groundGx = new float[n]; groundGz = new float[n];
             for (int i = 0; i < n; i++) groundY[i] = float.NaN;
             shown = new int[n]; mark = new int[n]; lodOf = new int[n]; pxOf = new float[n];
+            hitAt = new float[n];
+            for (int i = 0; i < n; i++) hitAt[i] = -100f;
             shownCount = 0; revision = -1;
             if (work.IsCreated) work.Dispose();
             work = new NativeArray<TileWork>(Math.Min(n, 1 << 16), Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
@@ -173,9 +192,10 @@ namespace SE.Runtime.Horde
         public void Clear()
         {
             if (curN != null) { Array.Clear(curN, 0, n); Array.Clear(prevN, 0, n); shownCount = 0; revision = -1; }
-            flyerCount = 0; clingerCount = 0;
+            flyerCount = 0; clingerCount = 0; huskHead = huskCount = 0;
+            if (hitAt != null) for (int i = 0; i < hitAt.Length; i++) hitAt[i] = -100f;
             for (int l = 0; l < 3; l++) batches[l]?.Clear();
-            Drawn0 = Drawn1 = DrawnImpostor = Thrown = 0;
+            Drawn0 = Drawn1 = DrawnImpostor = Thrown = Husks = 0;
         }
 
         /// <summary>The terrain changed under the field (a new map): forget the cached ground planes.</summary>
@@ -193,7 +213,7 @@ namespace SE.Runtime.Horde
         {
             if (!Heap.Tiles.IsCreated) return 0f;
             if (!Heap.ObstCells.IsCreated) Heap.SetObstacles(Obstacles);
-            return MireHeap.Surface(Heap.Tiles, Heap.W, Heap.H, Heap.Wrap, Heap.Fuse, Heap.Cap, Heap.ObstCells, Heap.Obst, Heap.Moves, new float2(x, z), time, out _) * M;
+            return MireHeap.Surface(Heap.Tiles, Heap.W, Heap.H, Heap.Wrap, Heap.Fuse, Heap.Cap, Heap.ObstCells, Heap.Obst, Heap.Moves, Heap.Wounds, new float2(x, z), time, out _) * M;
         }
 
         /// <summary>
@@ -221,13 +241,15 @@ namespace SE.Runtime.Horde
         public void NoteThrow(WorldModel world, float x, float z, float radius, int count, float time)
         {
             if (!ok || world == null || !world.Ready) return;
-            int k = Math.Min(24, Math.Max(count > 0 ? 3 : 0, count / 4));
+            int k = Fx ? Math.Min(44, Math.Max(count > 0 ? 6 : 0, count / 3)) : Math.Min(24, Math.Max(count > 0 ? 3 : 0, count / 4));
             uint seed = (uint)(x * 1000f) * 73856093u ^ (uint)(z * 1000f) * 19349663u ^ (uint)(time * 60f);
             for (int i = 0; i < k && flyerCount < flyers.Length; i++)
             {
                 float a = U(seed, i * 7) * 6.2832f, r = radius * .5f * U(seed, i * 7 + 1);
                 float sx = x + Mathf.Cos(a) * r, sz = z + Mathf.Sin(a) * r;
                 float speed = .35f + .9f * U(seed, i * 7 + 2), up = 1.1f + 1.3f * U(seed, i * 7 + 3);
+                // blightfx: thrown outward, flat and fast, as the hole is blown clear (and a few high)
+                if (Fx) { speed = (.6f + 1.1f * U(seed, i * 7 + 2)) * Mathf.Clamp(radius * 2f, .8f, 1.8f); up = i % 5 == 0 ? 1.6f + 1.2f * U(seed, i * 7 + 3) : .55f + .8f * U(seed, i * 7 + 3); }
                 // map -> Unity: (x, y, -z)
                 flyers[flyerCount++] = new Flyer
                 {
@@ -239,6 +261,38 @@ namespace SE.Runtime.Horde
         }
 
         static float U(uint seed, int i) => Pcg(seed + (uint)i * 2654435761u) * (1f / 4294967296f);
+
+        /// <summary>
+        /// blightfx: a dead creature left at map point (x, z): charred (fire) or tar-dark (shot, blown apart), lying curled or on
+        /// its back where it fell (on the heap's top, sinking into it), gone after <see cref="HuskLife"/> s. A pooled ring:
+        /// the oldest makes way when it is full.
+        /// </summary>
+        public void AddHusk(WorldModel world, float x, float z, bool charred, float time)
+        {
+            if (!ok || !Fx || world == null || !world.Ready) return;
+            int slot;
+            if (huskCount < MaxHusks) slot = (huskHead + huskCount++) % MaxHusks;
+            else { slot = huskHead; huskHead = (huskHead + 1) % MaxHusks; }
+            uint h = (uint)(x * 7919f) * 2654435761u ^ (uint)(z * 104729f) * 2246822519u ^ (uint)(time * 211f);
+            float g = world.GroundHeight(x, z);
+            float top = HeapTop(x, z, time);
+            bool back = U(h, 1) < .5f;
+            husks[slot] = new Husk
+            {
+                P = new float3(x, 0f, -z), Ground = g, Top = top, Yaw = U(h, 2) * 6.2832f,
+                Roll = back ? (U(h, 3) < .5f ? 2.75f : -2.75f) + (U(h, 4) - .5f) * .5f : (U(h, 3) - .5f) * 1.1f,
+                Born = time, Char = charred ? .85f + .15f * U(h, 5) : .3f + .25f * U(h, 5), Seed = U(h, 6) * 10f,
+                Scale = .8f + .35f * U(h, 7), Clip = back ? 5 : 4,
+            };
+        }
+
+        /// <summary>blightfx: a hit landed on the knot over map point (x, z): the bodies of that hex flash.</summary>
+        public void NoteHit(WorldModel world, float x, float z, float time)
+        {
+            if (!Fx || hitAt == null || world == null || !world.Ready) return;
+            int t = world.Grid.TileAt(x, z);
+            if ((uint)t < (uint)hitAt.Length) hitAt[t] = time;
+        }
         static uint Pcg(uint v)
         {
             uint state = v * 747796405u + 2891336453u;
@@ -274,7 +328,7 @@ namespace SE.Runtime.Horde
             for (int i = 0; i < shownCount; i++)
             {
                 int t = shown[i];
-                bool slumping = time - changeAt[t] < 1.3f;
+                bool slumping = time - changeAt[t] < Slump;
                 int draw = slumping ? Math.Max(curN[t], prevN[t]) : curN[t];
                 if (draw == 0 && !slumping) continue;    // gone: drop from the list
                 shown[keep++] = t;
@@ -313,6 +367,15 @@ namespace SE.Runtime.Horde
                     Grow = grow, Lift = Mathf.Min(.12f, .004f + eyeDist * .0009f),   // the slick's depth bias (MireSlick SlickPull)
                     Top = top,
                 };
+                if (Fx)
+                {
+                    float since = time - hitAt[t];
+                    w.Flash = since >= 0f && since < .5f ? Mathf.Exp(-since * 9f) : 0f;
+                    if ((w.Flags & 8) != 0) FireDir(f, t, out w.FireX, out w.FireZ);
+                    w.Flags |= 16;   // the effects are on (the job's switch)
+                    NearestPrey(x, mz, ref w);
+                }
+                else w.PreyD = 99f;
                 pxOf[workCount] = px * grow;
                 work[workCount++] = w;
             }
@@ -323,7 +386,7 @@ namespace SE.Runtime.Horde
             var job = new BodyJob
             {
                 Work = work, Out0 = outs[0], Out1 = outs[1], Out2 = outs[2], Time = time, Fuse = f.Fuse, Cap = f.Cap,
-                Tiles = Heap.Tiles, W = Heap.W, H = Heap.H, Wrap = Heap.Wrap, Obst = Heap.ObstCells, OP = Heap.Obst, Moves = Heap.Moves,
+                Tiles = Heap.Tiles, W = Heap.W, H = Heap.H, Wrap = Heap.Wrap, Obst = Heap.ObstCells, OP = Heap.Obst, Moves = Heap.Moves, Wounds = Heap.Wounds, SlumpT = Slump,
             };
             job.Schedule(workCount, 4).Complete();
             int c0 = Drawn0, c1 = Drawn1, c2 = DrawnImpostor;
@@ -339,10 +402,33 @@ namespace SE.Runtime.Horde
             }
             Thrown = Fly(f, world, eye, pixK, orthoPx, time, dt, ref c0, ref c1, ref c2, los, his);
             Cling(eye, pixK, orthoPx, ref c0, ref c1, ref c2, los, his);
+            Husks = DrawHusks(world, eye, pixK, orthoPx, camX, time, ref c0, ref c1, ref c2, los, his);
             batches[0].UploadRange(outs[0], 0, c0, los[0], his[0]);
             batches[1].UploadRange(outs[1], 0, c1, los[1], his[1]);
             batches[2].UploadRange(outs[2], 0, c2, los[2], his[2]);
             Drawn0 = c0; Drawn1 = c1; DrawnImpostor = c2;
+        }
+
+        /// <summary>
+        /// blightfx: the enemies the bodies go for (the user: "every enemy doesn't feel like a real enemy"): the players' units
+        /// near the view at their drawn points (map x already brought near the camera), set each frame by the caller.
+        /// </summary>
+        /// <summary>blightfx: seconds the bodies of a hex the mass left take to slump away (was 1.3: a tail of bodies trailed
+        /// the moving mass by more than a unit, where nothing could be hit and nothing attacked).</summary>
+        public const float SlumpTime = .75f;
+        float Slump => SE.Runtime.PerfFlags.OffMireAlign ? 1.3f : SlumpTime;
+
+        public readonly float2[] Prey = new float2[256];
+        public int PreyCount;
+
+        void NearestPrey(float x, float z, ref TileWork w)
+        {
+            float best = 2.4f * 2.4f; w.PreyD = 99f;
+            for (int i = 0; i < PreyCount; i++)
+            {
+                float dx = Prey[i].x - x, dz = Prey[i].y - z, d = dx * dx + dz * dz;
+                if (d < best) { best = d; w.PreyX = Prey[i].x; w.PreyZ = Prey[i].y; w.PreyD = Mathf.Sqrt(d); }
+            }
         }
 
         /// <summary>A field message landed: each hex's body count; those that changed rise or slump from now.</summary>
@@ -358,7 +444,7 @@ namespace SE.Runtime.Horde
                 int want = TargetN(f, f.CreaturesOf(f.Q[t]));
                 if (want != curN[t])
                 {
-                    bool wasShown = curN[t] > 0 || time - changeAt[t] < 1.3f;
+                    bool wasShown = curN[t] > 0 || time - changeAt[t] < Slump;
                     prevN[t] = curN[t]; curN[t] = (short)want; changeAt[t] = time;
                     if (!wasShown && keep < shown.Length) shown[keep++] = t;
                 }
@@ -421,7 +507,12 @@ namespace SE.Runtime.Horde
                 b.P += b.V * dt;
                 // landed: back in the mass (on the heap's top where there is one)
                 float ground = world.GroundHeight(b.P.x, -b.P.z) + HeapTop(b.P.x, -b.P.z, time);
-                if (b.P.y < ground && b.V.y < 0) continue;
+                if (b.P.y < ground && b.V.y < 0)
+                {
+                    // blightfx: a share of the thrown land dead (a husk where it fell)
+                    if (Fx && math.frac(b.Seed * 3.17f) < .4f) AddHusk(world, b.P.x, -b.P.z, false, time);
+                    continue;
+                }
                 if (time - b.Start > 4f) continue;
                 flyers[keep++] = b;
                 float dist = Mathf.Max(.01f, Vector3.Distance(eye, b.P));
@@ -475,6 +566,67 @@ namespace SE.Runtime.Horde
             clingerCount = 0;
         }
 
+        /// <summary>Where the fire is from hex t (map axes, unit; zero when no neighbour burns): the sum of its burning neighbours' directions.</summary>
+        static void FireDir(MireField f, int t, out float fx, out float fz)
+        {
+            fx = fz = 0f;
+            int q = t % f.W, r = t / f.W;
+            var dirs = (r & 1) == 0 ? HexMath.DirsEven : HexMath.DirsOdd;
+            for (int d = 0; d < 6; d++)
+            {
+                int nq = q + dirs[d * 2], nr = r + dirs[d * 2 + 1];
+                if (nr < 0 || nr >= f.H) continue;
+                if (f.Wrap) nq = ((nq % f.W) + f.W) % f.W; else if (nq < 0 || nq >= f.W) continue;
+                int nt = nr * f.W + nq;
+                if (f.Burning(nt)) { fx += HexMath.DirX[d]; fz += HexMath.DirZ[d]; }
+            }
+            float l = Mathf.Sqrt(fx * fx + fz * fz);
+            if (l > 1e-3f) { fx /= l; fz /= l; }
+        }
+
+        /// <summary>blightfx: the husks in view, each at its level by on-screen size, sinking into the tar, then into the ground as they fade.</summary>
+        int DrawHusks(WorldModel world, Vector3 eye, float pixK, float orthoPx, float camX, float time, ref int c0, ref int c1, ref int c2, Vector3[] los, Vector3[] his)
+        {
+            // retire the oldest that are over
+            while (huskCount > 0 && time - husks[huskHead].Born > HuskLife) { huskHead = (huskHead + 1) % MaxHusks; huskCount--; }
+            if (!Fx || huskCount == 0) return 0;
+            int drawn = 0;
+            for (int i = 0; i < huskCount; i++)
+            {
+                ref var hk = ref husks[(huskHead + i) % MaxHusks];
+                float age = time - hk.Born;
+                if (age < 0f) continue;
+                // on the heap's top it sinks into the tar over ~8 s; at the end it settles into the ground and shrinks
+                float top = Mathf.Max(0f, hk.Top - age * hk.Top / 8f);
+                float fade = Mathf.Clamp01((age - (HuskLife - 14f)) / 14f);
+                float x = world.Grid.NearX(hk.P.x, camX);
+                var p = new Vector3(x, hk.Ground + top - fade * .02f, hk.P.z);
+                if (!GeometryUtility.TestPlanesAABB(planes, new Bounds(p, new Vector3(.12f, .12f, .12f)))) continue;
+                float dist = Mathf.Max(.01f, Vector3.Distance(eye, p));
+                float px = orthoPx > 0 ? M * orthoPx : M * pixK / dist;
+                float grow = Mathf.Clamp(14f / Mathf.Max(.01f, px * 1.4f), 1f, 3f);
+                px *= grow;
+                if (px < 1.4f) continue;
+                int lod = px >= 28f && c0 < outs[0].Length ? 0 : px >= 7f && c1 < outs[1].Length ? 1 : 2;
+                if (lod == 2 && c2 >= outs[2].Length) continue;
+                float s = M * grow * hk.Scale * (1f - .55f * fade);
+                // frozen poses: the slump part-way (curled, melting) or the thrown clip still (on its back, legs splayed)
+                bool slump = hk.Clip == 4;
+                float smoulder = hk.Char > .7f ? Mathf.Clamp01(1f - age / 9f) * .5f : 0f;
+                var inst = new HordeInstance
+                {
+                    PosYaw = new float4(p.x, p.y - (slump ? 0f : .25f * s), p.z, hk.Yaw),
+                    Motion = new float4(s, hk.Clip, slump ? time - .62f : 0f, hk.Seed),
+                    Events = new float4(slump ? 1f : 0f, smoulder, 0f, hk.Roll),
+                    Extra = new float4(0f, 0f, 0f, -hk.Char),
+                };
+                if (lod == 0) outs[0][c0++] = inst; else if (lod == 1) outs[1][c1++] = inst; else outs[2][c2++] = inst;
+                los[lod] = Vector3.Min(los[lod], p - Vector3.one * s * 1.6f); his[lod] = Vector3.Max(his[lod], p + Vector3.one * s * 1.6f);
+                drawn++;
+            }
+            return drawn;
+        }
+
         public void Draw()
         {
             if (!ok) return;
@@ -498,8 +650,10 @@ namespace SE.Runtime.Horde
         // ------------------------------------------------------------------ the per-hex job
         struct TileWork
         {
-            public int Tile, Cur, Prev, Draw, Dir, Flags, Lod, Offset;
+            public int Tile, Cur, Prev, Draw, Dir, Flags, Lod, Offset;   // Flags: 1 burning, 2 climbing, 4 trench, 8 at a fire line, 16 blightfx on
             public float X, Z, Gy, Gx, Gz, ChangeAt, Mass, Pile, Grow, Lift, Top;
+            public float Flash, FireX, FireZ;   // blightfx: a hit landing (0..1); the direction of the fire at a fire line (map, unit)
+            public float PreyX, PreyZ, PreyD;   // blightfx: the nearest enemy to the hex (drawn point, camera-near map x), its distance (99: none)
         }
 
         [BurstCompile]
@@ -511,6 +665,8 @@ namespace SE.Runtime.Horde
             [ReadOnly] public NativeArray<float2> Obst;     // MireObstacles.Cells (OP.N = 0: none)
             public MireObstParams OP;
             public MireMoveSet Moves;                       // the Mire's moves lifting the heap (MireHeap.Moves)
+            public float SlumpT;                            // blightfx: MireBodies.SlumpTime (1.3: the old trailing slump, -perf-off mirealign)
+            public MireWoundSet Wounds;                     // blightfx: craters, lanes, collapses (MireHeap.Wounds)
             public int W, H;
             public bool Wrap;
             public float Time, Fuse, Cap;
@@ -539,7 +695,7 @@ namespace SE.Runtime.Horde
             }
 
             /// <summary>The heap's top at a map point (world units above the ground).</summary>
-            float Top(float2 m) => MireHeap.Surface(Tiles, W, H, Wrap, Fuse, Cap, Obst, OP, Moves, m, Time, out _) * (1f / 25f);
+            float Top(float2 m) => MireHeap.Surface(Tiles, W, H, Wrap, Fuse, Cap, Obst, OP, Moves, Wounds, m, Time, out _) * (1f / 25f);
 
             float Dist(float2 m) => MireObstacles.Sample(Obst, OP, m, out _).x;
 
@@ -548,6 +704,9 @@ namespace SE.Runtime.Horde
                 var w = Work[i];
                 if (w.Lod < 0) return;
                 bool thick = w.Mass >= Fuse, burning = (w.Flags & 1) != 0, scorched = (w.Flags & 8) != 0, climbing = (w.Flags & 2) != 0 || w.Pile > 1.5f;
+                bool fx = (w.Flags & 16) != 0;
+                float2 fireDir = new float2(w.FireX, w.FireZ);
+                bool wall = fx && scorched && !burning && math.lengthsq(fireDir) > .1f;
                 float2 dir = DirVec(w.Dir);
                 bool flowing = w.Dir < 6;
                 bool heap = (thick || climbing) && !burning;
@@ -565,6 +724,8 @@ namespace SE.Runtime.Horde
                     float yaw, edge = 0f, rate;
                     int clip = 0;
                     float start = 0f, pitch = 0f, roll = 0f, scaleK = 1f;
+                    float heat = 0f, husk = 0f;   // blightfx: on fire (0..1); a corpse curled up in the flames (char, extra.w < 0)
+                    float r10 = R(id, 10), r11 = R(id, 11);
                     // jerks: the heading snaps a few times a second, the body shoves sideways
                     uint tick = (uint)(int)math.floor(Time * (5f + 6f * r9) + r4 * 7f);
                     float jerk = (Hash(id * 977u + tick) * (1f / 4294967296f) - .5f);
@@ -590,7 +751,30 @@ namespace SE.Runtime.Horde
                     }
                     yaw += jerk * (.5f + 1.1f * agit);
                     ox += jerk * .03f * agit; oz -= jerk * .03f * agit;
-                    if (burning) { yaw += math.sin(Time * 5f + r7 * 9f) * .9f; clip = 0; rate *= 1.5f; }
+                    if (burning && fx)
+                    {
+                        // blightfx: on fire: it thrashes and bolts in its own direction, wrapped in flame, and a share of
+                        // them curl up charred before the cycle starts again (the persistent husks come from MireWounds' caller)
+                        float u = math.frac(Time * (.2f + .16f * r6) + r4 * 3.1f);
+                        float a2 = r9 * 6.2832f;
+                        float run = math.smoothstep(0f, .65f, u) * (.18f + .3f * r3);
+                        ox += math.cos(a2) * run; oz += math.sin(a2) * run;
+                        yaw = math.atan2(math.cos(a2), -math.sin(a2)) + math.sin(Time * 9f + r7 * 9f) * .9f;
+                        clip = 0; rate = 3f + 1.6f * r6;
+                        roll = math.sin(Time * (12f + 7f * r5) + r4 * 9f) * .85f;
+                        pitch = math.sin(Time * (10f + 5f * r8) + r7 * 7f) * .35f;
+                        heat = .75f + .25f * math.sin(Time * 17f + r4 * 20f);
+                        if (u > .7f && r10 < .45f)
+                        {
+                            float curl = math.smoothstep(.7f, .78f, u);
+                            clip = 4; start = Time - .62f * curl; rate = 1f;
+                            roll = (r7 < .5f ? 1f : -1f) * 2.3f * curl + roll * (1f - curl);
+                            pitch *= 1f - curl;
+                            heat *= 1f - curl * .7f;
+                            husk = curl * (.7f + .3f * r11);
+                        }
+                    }
+                    else if (burning) { yaw += math.sin(Time * 5f + r7 * 9f) * .9f; clip = 0; rate *= 1.5f; }
                     else if (scorched)
                     {
                         // 2026-12-19: at a fire line the front recoils: bodies flinch back from the flames (against the flow) in
@@ -651,6 +835,38 @@ namespace SE.Runtime.Horde
                             // shoving through: heading anywhere, fast
                             clip = 0; rate = 2.2f + 1.4f * agit + .5f * r6;
                         }
+                        // blightfx: at a fire line the front ranks press into a wall of bodies toward the flames, those nearest
+                        // them alight and thrashing; behind them the rest climb over to get at it
+                        float wallK = 0f;
+                        if (wall)
+                        {
+                            float side = ox * fireDir.x + oz * fireDir.y;
+                            wallK = math.saturate((side + .15f) / .75f);
+                            if (wallK > 0f)
+                            {
+                                ox += fireDir.x * wallK * .12f; oz += fireDir.y * wallK * .12f;
+                                yaw = math.atan2(fireDir.x, -fireDir.y) + (r5 - .5f) * 1.2f + jerk * .7f;
+                                clip = 2; rate = 2.6f + 1.4f * r6; pitch = .6f * wallK + jerk * .3f;
+                                layer += (int)math.round(wallK * 2f * (.6f + .8f * r3));
+                                if (wallK > .55f && r10 < .7f)
+                                {
+                                    heat = math.saturate((wallK - .55f) / .4f) * (.65f + .35f * math.sin(Time * 15f + r4 * 17f));
+                                    roll += math.sin(Time * (11f + 6f * r5) + r4 * 9f) * .9f * heat;
+                                }
+                            }
+                        }
+                        // blightfx: shoved out of a crater or a machine-gun lane onto its rim or bank, stacked over the others there
+                        float pushed = 0f;
+                        if (Wounds.N > 0)
+                        {
+                            float2 pv = Wounds.Push(new float2(w.X + ox, w.Z + oz), out pushed);
+                            ox += pv.x; oz += pv.y;
+                            if (pushed > .05f)
+                            {
+                                layer += 1 + (int)(pushed * 2f * r3);
+                                if (r10 < .35f) { roll = (r7 < .5f ? 1f : -1f) * (1.8f + 1.2f * r6); clip = 5; start = Time - r4; rate = 1.6f; }
+                            }
+                        }
                         // the heap under it at its (moved) point
                         m = new float2(w.X + ox, w.Z + oz);
                         float top = Top(m);
@@ -707,9 +923,45 @@ namespace SE.Runtime.Horde
                     {
                         rate *= 1f + .3f * agit;
                         scale *= 1f - edge;
+                        // blightfx: thin ground too: a blast or a lane clears the bodies out of it
+                        if (fx && Wounds.N > 0)
+                        {
+                            float2 pv = Wounds.Push(new float2(w.X + ox, w.Z + oz), out float pushed);
+                            ox += pv.x; oz += pv.y;
+                            if (pushed > .05f) { ground = w.Gy + w.Gx * ox + w.Gz * oz; y = ground; }
+                        }
+                    }
+                    // blightfx: a body near one of the players' units goes for it: it turns and presses in, rears and darts
+                    // forward to bite, pulls back and strikes again (staggered body by body); the rest of the hex keeps flowing
+                    if (fx && w.PreyD < 9f && !burning && r10 > .2f)
+                    {
+                        float2 tp = new float2(w.PreyX - (w.X + ox), w.PreyZ - (w.Z + oz));
+                        float d = math.length(tp);
+                        if (d < 1.5f && d > 1e-3f)
+                        {
+                            float2 to = tp / d;
+                            float k = math.saturate((1.5f - d) / .9f);
+                            float pull = math.min(math.max(0f, d - .07f), .3f * k);
+                            ox += to.x * pull; oz += to.y * pull;
+                            float per = .5f + .45f * r6, u = math.frac(Time / per + r4);
+                            float dart = u < .16f ? math.smoothstep(0f, .16f, u) : 1f - math.smoothstep(.16f, .62f, u);
+                            float reachK = math.min(.11f, math.max(0f, d - pull - .045f)) * k;
+                            ox += to.x * dart * reachK; oz += to.y * dart * reachK;
+                            yaw = math.lerp(yaw, math.atan2(to.x, -to.y) + jerk * .25f, k);
+                            pitch = math.lerp(pitch, .55f * (1f - dart) - .45f * dart, k);
+                            if (clip != 2) { clip = 0; rate = math.max(rate, 3.2f + 1.6f * r6); }
+                            y += dart * k * scale * .35f;
+                        }
+                    }
+                    // blightfx: hit: the bodies the round lands among jerk back, rear and twist
+                    if (fx && w.Flash > .05f && r11 < .45f)
+                    {
+                        pitch += .75f * w.Flash; roll += (r7 - .5f) * 1.8f * w.Flash;
+                        y += w.Flash * scale * .25f;
                     }
                     // rising out of the mass (a slot that was not there) or slumping into it (a slot no longer there)
-                    if (s >= w.Cur) { clip = 4; start = w.ChangeAt + r4 * .15f; rate = 1.4f; }
+                    // (blightfx: within SlumpTime, shrinking away as it goes: the mass has moved on, its bodies do not trail it)
+                    if (s >= w.Cur) { clip = 4; start = w.ChangeAt + r4 * .15f; rate = 1.4f; if (SlumpT < 1f) scale *= 1f - math.smoothstep(SlumpT * .45f, SlumpT, Time - w.ChangeAt); }
                     else if (s >= w.Prev) { clip = 3; start = w.ChangeAt + r4 * .3f; rate = 1.4f; }
                     if (scale < .002f) scale = 0f;
                     var inst = new HordeInstance
@@ -717,7 +969,8 @@ namespace SE.Runtime.Horde
                         PosYaw = new float4(w.X + ox, y, -(w.Z + oz), yaw),
                         Motion = new float4(scale, clip, start, r6 * 10f),
                         Events = new float4(rate, burning ? 1.3f : scorched ? .8f : (.28f + .14f * r2) * math.saturate(1.6f / w.Grow - .1f), pitch, roll),   // far (grown) bodies glow less: no orange speckle at wide zoom
-                        Extra = new float4(0f, 0f, agit, 0f),   // z: the shudder (SE/MireCreature)
+                        // z: the shudder (SE/MireCreature); y: a hit flash on some of the hex's bodies; w: on fire (> 0) or a curled husk (< 0)
+                        Extra = new float4(0f, r11 < .45f ? w.Flash : 0f, agit, husk > 0f ? -husk : heat),
                     };
                     int o2 = w.Offset + s;
                     if (w.Lod == 0) Out0[o2] = inst; else if (w.Lod == 1) Out1[o2] = inst; else Out2[o2] = inst;
