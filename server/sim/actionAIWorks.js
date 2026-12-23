@@ -27,7 +27,8 @@ import { aiArmyLimit } from './actionProduction.js';
 import { productionCommitment } from './actionProduction.js';
 import { centerOf, distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
 import { enemyGrid, moveGroup, picketIds, UnitGrid } from './actionAIOps.js';
-import { styleOf } from './actionAIAdaptive.js';   // R20: a turtler fortifies more, a raider less
+import { styleOf } from './actionAIAdaptive.js';
+import { settleFirst } from './pacing.js';   // pacing (2026-12-22): a city waiting for its headquarters   // R20: a turtler fortifies more, a raider less
 
 // Perf (2026-11-19): a works pass asked "which of my structures / trench hexes are near here" dozens of times, each a
 // scan of every building (or fieldwork) in the game. The civ's own lists are gathered once per tick and refreshed
@@ -220,6 +221,9 @@ function budget(game, civ, p, w, bases, own) {
   let reserve = 0;
   const target = game.siteById.get(p.target), nearFloor = own.length >= armyFloor(game) * .8;
   if (p.state === 'Expanding' && target?.owner === civ.id && !target.hq) reserve = Math.max(reserve, settlementCost(game, civ, target.claimRoad).materials);
+  // pacing (2026-12-22): from minute 10 any city held a minute without a headquarters (settleFirst), not only the target
+  const settle = settleFirst(game, civ, bases);
+  if (settle) reserve = Math.max(reserve, settlementCost(game, civ, settle.claimRoad).materials);
   if (nearFloor && civ.age === 0 && game.time > 135 && bases[0] && !headquarters(game, bases[0])?.project && own.length >= 7) reserve = Math.max(reserve, TIERS[1].cost.materials);
   // the economy build-out comes first: while the main base has an open ring site, keep the price of a facility in hand
   if (bases[0] && openSlots(game, bases[0]).length) reserve = Math.max(reserve, 200);

@@ -169,3 +169,20 @@ Numbers and before/after tables: docs/feedback/2026-12-18/progress/aimatch.md.
 Verification: `tools/ai-demolish-probe.mjs` (self-demolitions and refills of cleared sites), `tools/ai-comp-probe.mjs tanks`
 (scripted mono-armour side), `tools/ai-style-probe.mjs` (per-style raids, works, counter-attacks, rush alerts, win share,
 and match length per map).
+
+## Economy and pacing (pacing, 2026-12-22)
+Design notes: docs/balance/ECONOMY_PACING.md; numbers: docs/feedback/2026-12-18/progress/pacing.md.
+
+- **Settle first** (`pacing.settleFirst`, `buildArmy`, `developBases`, `actionAIWorks` budget). From minute 10, a city held
+  60 s without a headquarters keeps its price in the bank. The army counts as pressed below 45 % of its floor (was 70 %),
+  facilities other than processors and generators wait, as do the unit lines and works, and Tier III waits for it at most 150 s.
+- **Energy-rich build lists** (`pacing.energyRich`, `materialsList`, `keepsGenerators`). While energy is banked and materials
+  run out, an outer base's Energy Generator slot becomes a Materials Processor, down to one generator per two bases.
+- **Ruin move-on** (`pacing.ruinMoveOn`, `plan`). A Final Assault whose objective's headquarters has fallen gives the ruin a
+  minute, then turns to the rival's next base. A picket takes the ruin.
+- **Crush** (`pacing.CRUSH`, `p.crush`, `actionAIOps.approachMarch` / muster). With odds of 3:1 or better, the late approach
+  march uses bounds twice as long and the muster waits at most 15 s.
+- **Windows** (`ADAPT.fade` 20-30 min, `ADAPT.band` 30-40, `SHIELD.fade` 25-35, `SHIELD.late` 30-40: each five minutes
+  earlier) and **churn on every map** (`pacing.CHURN_EVERYWHERE`).
+
+Verification: `tools/pacing-probe.mjs` (income, stocks, spending, eras, first battle, postures, length and how matches end).
