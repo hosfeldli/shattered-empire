@@ -162,34 +162,63 @@ namespace SE.Runtime.Cities
         }
 
         /// <summary>
-        /// env-art 2026-12-12: an abandoned street is not a clean strip of asphalt. Per segment (hashed from its position,
-        /// so stable across recomposes): dust and grit drifted against one kerb, patched or broken asphalt in the lane,
-        /// a dark crack line, and now and then masonry fallen into the gutter. A few quads and at most two instances.
+        /// env-art 2026-12-12: an abandoned street is not a clean strip of asphalt. Ruins pass 3 (2026-12-23, user: "the
+        /// roads in ruins look very blocky"): the wear used to be hashed per segment, so the kerb dust flipped side and width
+        /// every few metres, patches were rectangles and the crack line jumped sideways: stair-stepped edges and dashes.
+        /// Now every layer follows smooth noise of the map position, so it runs continuously along the curve: dust and grit
+        /// drifting in and out against both kerbs, rubble spilling across the lane, long meandering cracks, round potholes
+        /// with dusty rims, and soil washing over the outer verge so the road edge blends into the land. Lamps, masonry and
+        /// a rare burnt car are still placed per segment. Quads in the cell's street mesh and at most two instances.
         /// </summary>
         void StreetWear(float2 a, float2 b, float2 sideA, float2 sideB, float h, float lift)
         {
             uint k = unchecked((uint)((int)math.floor(a.x * 53.3f) * 73856093 + (int)math.floor(a.y * 47.9f) * 19349663 + 7));
             float R(int n) { uint x = (k + (uint)n * 2654435761u); x = (x ^ (x >> 13)) * 1274126177u; return ((x ^ (x >> 16)) & 0xffff) / 65536f; }
             var dust = new float3(.47f, .43f, .36f);
-            float s = R(1) < .5f ? -1 : 1, drift = .02f + R(2) * .035f;
-            RoadStrip(a, b, sideA, sideB, s > 0 ? h - drift : -h, s > 0 ? h : -h + drift, float.NegativeInfinity, lift + .0004f, dust * (.92f + R(3) * .16f), SurfaceKind.Soil);
-            if (R(4) < .2f)
+            var mid = (a + b) * .5f;
+            float tone = .90f + WearNoise(mid * 3.1f, 1) * .18f;
+            // dust and grit against each kerb, its width rising and falling along the street
+            for (int s = -1; s <= 1; s += 2)
             {
-                float t0 = R(5) * .5f, t1 = t0 + .25f + R(6) * .25f;
-                float c = (R(7) - .5f) * h * .8f, w = h * (.25f + R(8) * .35f);
-                bool broken = R(9) < .4f;
-                RoadStrip(math.lerp(a, b, t0), math.lerp(a, b, t1), math.normalizesafe(math.lerp(sideA, sideB, t0)), math.normalizesafe(math.lerp(sideA, sideB, t1)),
-                    c - w, c + w, float.NegativeInfinity, lift + .0002f,
-                    broken ? new float3(.40f, .36f, .30f) : new float3(.24f, .25f, .25f), broken ? SurfaceKind.Soil : SurfaceKind.Asphalt);
+                float wa = math.min(h * .55f, math.max(0, WearNoise(a * 5.2f, 2 + s) * .085f - .022f));
+                float wb = math.min(h * .55f, math.max(0, WearNoise(b * 5.2f, 2 + s) * .085f - .022f));
+                if (wa + wb > .002f)
+                    CompoundBand(a, b, sideA, sideB, s * (h - wa), s * h, s * (h - wb), s * h, lift + .0004f, dust * tone, SurfaceKind.Soil);
+                // soil washed over the outer verge: the road's edge breaks up into the land instead of a hard line
+                float oa = math.max(0, WearNoise(a * 4.3f, 9 + s) * .07f - .018f), ob = math.max(0, WearNoise(b * 4.3f, 9 + s) * .07f - .018f);
+                if (oa + ob > .002f)
+                    CompoundBand(a, b, sideA, sideB, s * (h + .052f - oa), s * (h + .062f), s * (h + .052f - ob), s * (h + .062f), lift + .0065f,
+                        new float3(.43f, .40f, .34f) * tone, SurfaceKind.Soil);
             }
-            if (R(10) < .5f)
+            // rubble and earth spilling across the lane from one kerb where a building came down
+            float spillA = WearNoise(a * 2.4f, 7), spillB = WearNoise(b * 2.4f, 7);
+            if (spillA > .66f || spillB > .66f)
             {
-                float c = (R(11) - .5f) * h * 1.2f;
-                RoadStrip(a, b, sideA, sideB, c - .0035f, c + .0035f, float.NegativeInfinity, lift + .0003f, new float3(.17f, .17f, .17f), SurfaceKind.Asphalt);
+                float s = WearNoise(mid * .9f, 8) < .5f ? -1 : 1;
+                float ra = math.saturate((spillA - .66f) * 3.2f) * h * 1.3f, rb = math.saturate((spillB - .66f) * 3.2f) * h * 1.3f;
+                CompoundBand(a, b, sideA, sideB, s * (h - ra), s * h, s * (h - rb), s * h, lift + .0005f, new float3(.42f, .38f, .32f) * tone, SurfaceKind.Soil);
+            }
+            // a long crack meandering along the lane, broken into runs
+            if (WearNoise(a * 3.3f, 6) > .5f && WearNoise(b * 3.3f, 6) > .5f)
+            {
+                float ca = (WearNoise(a * 4.1f, 5) - .5f) * h * 1.3f, cb = (WearNoise(b * 4.1f, 5) - .5f) * h * 1.3f;
+                CompoundBand(a, b, sideA, sideB, ca - .0032f, ca + .0032f, cb - .0032f, cb + .0032f, lift + .0003f, new float3(.17f, .17f, .17f), SurfaceKind.Asphalt);
+            }
+            // a round pothole (or two) with a dusty rim, now and then
+            if (h > .05f && R(4) < .09f)
+            {
+                var side = math.normalizesafe(math.lerp(sideA, sideB, .5f));
+                for (int i = 0; i < (R(5) < .3f ? 2 : 1); i++)
+                {
+                    var p = math.lerp(a, b, R(6 + i)) + side * (R(8 + i) - .5f) * h * 1.2f;
+                    float r = .011f + R(10 + i) * .013f;
+                    GroundDisc(p, r * 1.5f, float.NegativeInfinity, lift + .0005f, dust * .92f, SurfaceKind.Soil);
+                    GroundDisc(p, r, float.NegativeInfinity, lift + .0006f, new float3(.19f, .18f, .17f), SurfaceKind.Asphalt);
+                }
             }
             if (R(12) < .08f)
             {
-                var p = math.lerp(a, b, R(13)) + math.lerp(sideA, sideB, .5f) * s * (h - .02f);
+                var p = math.lerp(a, b, R(13)) + math.lerp(sideA, sideB, .5f) * (R(1) < .5f ? -1 : 1) * (h - .02f);
                 for (int i = 0; i < 2; i++)
                 {
                     var q = p + new float2(R(14 + i) - .5f, R(16 + i) - .5f) * .05f;
@@ -221,6 +250,14 @@ namespace SE.Runtime.Cities
                 float yaw = math.atan2(along.x, along.y) + (R(29) - .5f) * .6f;
                 Put(Part.CarWreck, new float3(p.x, Ground(p.x, p.y) - .004f, p.y), yaw, new float3(.13f), new float3(.82f, .78f, .74f));
             }
+        }
+        /// <summary>Smooth value noise in [0, 1] of a map position (ruins pass 3: continuous street wear).</summary>
+        static float WearNoise(float2 p, int salt)
+        {
+            var i = math.floor(p); var f = p - i; f = f * f * (3 - 2 * f);
+            int x = (int)i.x, y = (int)i.y;
+            float L(int u, int v) { uint q = unchecked((uint)(u * 73856093) ^ (uint)(v * 19349663) ^ (uint)(salt * 83492791)); q = (q ^ (q >> 13)) * 1274126177u; return ((q ^ (q >> 16)) & 0xffff) / 65536f; }
+            return math.lerp(math.lerp(L(x, y), L(x + 1, y), f.x), math.lerp(L(x, y + 1), L(x + 1, y + 1), f.x), f.y);
         }
         static bool? carModelCache;
         static bool carModel => carModelCache ??= ModelLibrary.Get("Wreck_Light") != null;
