@@ -116,7 +116,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "roads" ? "fbref" : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" ? "fbveh" : group == "ruins" ? "fbruins" : group == "counters" || group == "report" ? "fbreport" : group == "readable" ? "fbreadable" : "fbshots";
+            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "roads" ? "fbref" : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" ? "fbveh" : group == "ruins" ? "fbruins" : group == "counters" || group == "report" ? "fbreport" : group == "readable" ? "fbreadable" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -1683,6 +1683,38 @@ namespace SE.Runtime.App
                     string type = airTypes != null && i < airTypes.Count ? (string)airTypes[i] : "a" + i;
                     float d = type == "recon_drone" || type == "oneway_drone" ? 1.4f : type == "helicopter" ? 2.2f : 3.6f;
                     yield return FollowAir("veh_air_" + type, new[] { airIds[i] }, 2, d, d * 1.4f, 30f, 44f);
+                }
+                rts.PitchOverride = -1f;
+            }
+            // body cam (2026-12-23): the view through a rifleman's helmet, a tank's hatch, the helicopter's nose sight and the
+            // Warthog's nose (the 'fbveh' staging; -fb-only bodycam), two frames each a second and a half apart
+            if (Want("bodycam"))
+            {
+                int[] vehIds = Ids("veh"), airIds = Ids("air"), scaleIds = Ids("scale");
+                var vehTypes = fbStage?["vehTypes"] as JArray; var airTypes = fbStage?["airTypes"] as JArray;
+                var povs = new System.Collections.Generic.List<(string tag, int id)>();
+                if (scaleIds.Length > 0) povs.Add(("rifle", scaleIds[0]));
+                for (int i = 0; i < vehIds.Length; i++)
+                {
+                    string type = vehTypes != null && i < vehTypes.Count ? (string)vehTypes[i] : "";
+                    if (type == "tank" || type == "technical" || type == "apc") povs.Add((type, vehIds[i]));
+                }
+                for (int i = 0; i < airIds.Length; i++)
+                {
+                    string type = airTypes != null && i < airTypes.Count ? (string)airTypes[i] : "";
+                    if (type == "helicopter" || type == "fighter" || type == "recon_drone") povs.Add((type, airIds[i]));
+                }
+                yield return Settle(2f);
+                foreach (var (tag, id) in povs)
+                {
+                    if (!EnterBodyCam(id)) { Debug.Log("FB-SHOTS bodycam " + tag + ": cannot open " + id); continue; }
+                    yield return Wait(1.4f);
+                    yield return Shot("bodycam_" + tag + "_a");
+                    yield return Wait(1.5f);
+                    yield return Shot("bodycam_" + tag + "_b");
+                    Debug.Log("FB-SHOTS bodycam " + tag + " category " + bodyCam.Category + " kind " + bodyCam.Kind + " eye " + bodyCam.EyeMap);
+                    ToggleBodyCam(-1);
+                    yield return Wait(.6f);
                 }
                 rts.PitchOverride = -1f;
             }

@@ -582,6 +582,8 @@ namespace SE.Runtime.Effects
         // ------------------------------------------------------------------ quality-scaled screen effects
         int aoTier = 1;
         bool dofAllowed = true;
+        /// <summary>Body cam 2026-12-23: a unit's point of view is shown (a small sensor: everything in focus).</summary>
+        public static bool NoDepthOfField;
         int shadowTier = 2;
 
         /// <summary>
@@ -604,7 +606,7 @@ namespace SE.Runtime.Effects
         {
             // fades in below zoom 7 (the low battlefield camera is below 2.6): the blur starts a little behind the
             // focus and reaches full strength several zooms further back, so the ground at the focus stays sharp
-            float k = dofAllowed && !cam.orthographic ? Mathf.InverseLerp(7f, 3f, camDistance) : 0f;
+            float k = dofAllowed && !NoDepthOfField && !cam.orthographic ? Mathf.InverseLerp(7f, 3f, camDistance) : 0f;
             if (k <= 0f)
             {
                 if (dof.mode.value != DepthOfFieldMode.Off) dof.mode.Override(DepthOfFieldMode.Off);

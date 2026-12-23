@@ -200,6 +200,7 @@ namespace SE.Runtime.App
             rts = new RtsCamera(cam);
             rts.Bind(session.World);
             commander = new Commander(session, rts, units);
+            InitBodyCam();   // body cam (GameBootstrap.BodyCam.cs)
             session.BeforeGeometryChange = terrain.CompleteAll;
             session.GeometryBusy = terrain.PollBusy;
             session.Welcomed += OnWelcomed;
@@ -333,6 +334,7 @@ namespace SE.Runtime.App
         // ------------------------------------------------------------------ menu with a living world behind it
         void ShowMenu(string status, bool rootPage = true)
         {
+            ResetBodyCam();
             EndMatchAudio();   // the last match's sound stops here (GameBootstrap.Horde.cs; blightaudio 2026-12-20)
             audioDirector?.MenuScore(true);
             // back from a match or a lobby: leave the Steam lobby too (never on the first menu, where an
@@ -888,6 +890,7 @@ namespace SE.Runtime.App
             rts.PointerOverUi = overUi;
             if (phase == Phase.Playing && !(hud?.MenuVisible ?? false))
             { if (reviewCapturing) rts.UserControl = false; rts.Update(dt); }
+            BodyCamBegin(dt);
             // comfort settings: shake, flashes, edge pan, pan speed, weather, marker contrast
             rts.Shake = fx.Shake * GameSettings.ShakeScale;
             fx.ViewFocus = new float3(rts.Focus.x, rts.Focus.y, rts.Focus.z); fx.ViewDistance = rts.Distance;   // blasts shake by proximity to the view
@@ -896,7 +899,7 @@ namespace SE.Runtime.App
             rts.PanSpeed = GameSettings.CameraSpeed;
             atmosphere.VisualIntensity = GameSettings.WeatherIntensity;
             units.HighContrast = GameSettings.HighContrastMarkers;
-            if (phase == Phase.Playing && !reviewCapturing) commander.Update(time, overUi);
+            if (phase == Phase.Playing && !reviewCapturing) commander.Update(time, overUi || BodyCamTakesPointer);
             long tq = Stopwatch.GetTimestamp();
             PhaseMarkers[0].Begin();
             PresentHorde(dt);   // BLIGHT survival mode (GameBootstrap.Horde.cs); reads this frame's events first
@@ -939,6 +942,7 @@ namespace SE.Runtime.App
             var cam = rts.Cam;
             float camX = SE.Runtime.Rendering.ViewLod.EyeOr(cam).x;   // the logical eye: the telephoto camera stands far back
             using (UnitsMarker.Auto()) units.Update(session.Units, world, session.CivColor, camX, rts.Focus, rts.Distance, time, dt, session.Structures);
+            BodyCamEnd(dt);
             using (AnimateMarker.Auto()) city.Animate(time, session.Units.RenderTime, rts.Focus, rts.Distance, atmosphere.WindMap);
             HudOverlayMarker.Begin();
             hud?.BadgeCounts(units.Badges, p => rts.ToScreen(new Vector3(p.x, p.y, p.z)));
@@ -976,6 +980,7 @@ namespace SE.Runtime.App
                 hud.Map.WeatherChanged();
             }
             atmosphere.Update(world, session.Weather, new float3(rts.Focus.x, rts.Focus.y, rts.Focus.z), rts.Distance, fx, time, dt);
+            BodyCamPresent();
             Mark(7, ref tq);
             fx.Wind = atmosphere.WindMap;
             if (fx.GroundAt == null) fx.GroundAt = world.GroundHeight;
