@@ -42,3 +42,22 @@ test('the one-way drone has 4 upgrade lines and none of them is fuel', () => {
   assert.ok(!src.includes('"fuel"'), 'no fuel upgrade');
   assert.ok(src.includes('Reinforced Airframe'));
 });
+
+// 2026-12-23: actionAir checked d.oneWay, which no action unit sets (they carry kamikaze); both orders below were dead
+test('an attack order turns a one-way drone into a strike on the target, and area patrols leave one-way drones out', () => {
+  const g = create(), hq = hqOf(g, 0), foe = hqOf(g, 1);
+  g.sees = () => true;
+  const d = g.spawn(g.civs[0], 'oneway_drone', hq, 1.2), h = g.spawn(g.civs[0], 'helicopter', hq, 1.4);
+  for (const u of [d, h]) { u.altitude = .6; u.grounded = false; }
+  const r = g.command(0, { c: 'airMission', mission: 'attack', units: [d.id], target: foe.id });
+  assert.ok(!r.error, r.error);
+  assert.equal(d.airOrder?.kind, 'strike', 'dives in as a strike');
+  assert.equal(d.attack, null);
+  assert.ok(Math.hypot(d.airOrder.point.x - foe.x, d.airOrder.point.z - foe.z) < 1e-6);
+  d.airOrder = null;
+  const p = g.command(0, { c: 'airMission', mission: 'patrol', units: [d.id, h.id], point: { x: hq.x + 3, z: hq.z + 3 }, radius: 2 });
+  assert.ok(!p.error, p.error);
+  assert.notEqual(d.airOrder?.kind, 'patrol', 'the one-way drone is not sent on the patrol');
+  assert.equal(h.airOrder?.kind, 'patrol');
+  assert.equal(g.command(0, { c: 'airMission', mission: 'patrol', units: [d.id], point: { x: hq.x + 3, z: hq.z + 3 }, radius: 2 }).code, 'no_aircraft');
+});
