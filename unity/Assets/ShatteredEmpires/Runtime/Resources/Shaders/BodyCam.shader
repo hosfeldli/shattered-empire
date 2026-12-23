@@ -45,11 +45,14 @@ Shader "SE/BodyCam"
                 float3 soft = Tap(uvD + float2(blur, 0)) + Tap(uvD - float2(blur, 0)) + Tap(uvD + float2(0, blur * 1.7)) + Tap(uvD - float2(0, blur * 1.7));
                 col = lerp(col, soft * .25, saturate(.3 + _SE_BodyCam.z));
                 // exposure (lagging auto-exposure), then the footage grade: crushed blacks, hard contrast, washed colour, a green cast
-                col *= _SE_BodyCam2.z;
+                col *= _SE_BodyCam2.z * 1.12;
+                // units and effects 2026-12-23: a shadow lift (a small sensor's wide latitude), so backlit soldiers, vehicles and
+                // walls keep their detail instead of going to black silhouettes against the sky
+                col = pow(max(col, 0), .74) * .94 + .025;
                 col = col / (1 + col * .35);
                 float luma = dot(col, float3(.299, .587, .114));
                 col = lerp(luma.xxx, col, .6);
-                col = saturate((col - .45) * 1.16 + .45 + .012);   // contrasty, the blacks crushed but not to pure black
+                col = saturate((col - .45) * 1.1 + .45 + .012);   // contrasty, the blacks crushed but not to pure black
                 col *= float3(.95, 1.02, .93);
                 // sensor noise, heavier in the shadows, re-rolled every frame
                 float n = Hash(floor(input.texcoord * _ScreenParams.xy) + frac(t * 37.1) * 311) - .5;
