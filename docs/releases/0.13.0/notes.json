@@ -197,7 +197,9 @@
       "Infantry helmets now wear a muted field-paint team tint instead of a bright glossy colour.",
       "Fixed: an upgrade line's cost, time and description in an open upgrade ring now update the moment a level finishes, instead of showing the level you had just bought.",
       "Fixed: units that change hands no longer gain or lose upgrades or veterancy when their former building finishes research, including after loading a save.",
-      "Building levels now show as a small upright badge with one chevron per level above upgraded facilities. It always faces you, never clips into roofs, and updates when an upgrade completes."
+      "Building levels now show as a small upright badge with one chevron per level above upgraded facilities. It always faces you, never clips into roofs, and updates when an upgrade completes.",
+      "Gameplay",
+      "Interface"
      ]
     }
    ]
