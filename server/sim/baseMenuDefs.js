@@ -340,10 +340,11 @@ export const UNIT_UPGRADE_LINES = {
       { d: 'Homes in from 0.5 further.', range: .5 },
       { d: 'Thermal seeker: +1.5 sight.', range: .5, vision: 1.5 },
       { d: 'Detects hidden units within 3; +0.8 reach.', range: .8, vision: 1.5, detect: 3 }]),
-    line('fuel', 'Fuel Cells', 0, 'Endurance for longer strikes.', [
-      { d: 'Endurance x1.3.', fuel: 1.3 },
-      { d: 'Endurance x1.6.', fuel: 1.6 },
-      { d: 'Endurance x2.', fuel: 2 }]),
+    // 2026-12-23: one-way drones no longer carry fuel, so Fuel Cells became a tougher airframe
+    line('airframe', 'Reinforced Airframe', 0, 'A sturdier frame that survives more fire on the way in.', [
+      { d: '+25% health.', hp: 1.25 },
+      { d: '+50% health.', hp: 1.5 },
+      { d: '+75% health; small arms x0.7.', hp: 1.75, res: { small: .7 } }]),
   ],
   recon_drone: [
     line('thermal', 'Thermal Camera', KIT.mast, 'A thermal sensor ball: detects hidden units below it.', [

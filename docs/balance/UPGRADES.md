@@ -317,7 +317,7 @@ The airfield's air-superiority fighter. It carries six air-to-air missiles (`aam
 | 1 | **Warhead** (ammo) | Blast x1.2. | Shaped charge: x1.25 against armour. | Thermobaric: blast x1.4, x1.3 against structures. | 65/40 · 105/70 · 165/105 | blast vs{armour,bldg} |
 | 2 | **Terrain-Hugging Flight** (not drawn) | Anti-aircraft x0.8. | Anti-aircraft x0.65. | Anti-aircraft x0.5; decoy flares every 20 s. | 65/40 · 105/70 · 165/105 | res{air} flares{cooldown} |
 | 3 | **Seeker Head** (not drawn) | Homes in from 0.5 further. | Thermal seeker: +1.5 sight. | Detects hidden units within 3; +0.8 reach. | 65/40 · 105/70 · 165/105 | range vision detect |
-| 4 | **Fuel Cells** (not drawn) | Endurance x1.3. | Endurance x1.6. | Endurance x2. | 65/40 · 105/70 · 165/105 | fuel |
+| 4 | **Reinforced Airframe** (not drawn; was Fuel Cells until 2026-12-23) | +25% health. | +50% health. | +75% health; small arms x0.7. | 65/40 · 105/70 · 165/105 | hp, res |
 
 ### Recon Drone (`recon_drone`, Tier 3, 115/65; Advanced Lab since 2026-12-19)
 

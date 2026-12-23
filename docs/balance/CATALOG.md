@@ -107,7 +107,7 @@ off the threat. p(pen) = clamp(.5 + (pen − armour)/6). Indirect fire and aircr
 | jet_fighter | Fighter Jet | 2 | airfield | 340/180 | 700 | 36 | 7 | 170 | 0 | 10 | 22 | aam | 2.0 | 4.2 |  | 5.9 | 9.5 | patrol | vsBld ×0.20; fuel 50s |
 | recon_drone | Recon Drone | 3 | advanced_lab | 115/65 | 245 | 19 | 2 | 40 | 0 | 2 | 0 | — | — | 0.5 |  | 4.3 | 10.5 | scan | fuel 42s |
 | bomber | Tactical Bomber | 3 | airfield | 470/250 | 970 | 46 | 9 | 200 | 0 | 6 | 34 | bombs | 3.0 | 1.6 |  | 4.2 | 7.2 | strike | vsBld ×2.50; fuel 76s |
-| oneway_drone | One-Way Strike Drone | 3 | advanced_lab | 125/80 | 285 | 18 | 2 | 30 | 0 | 1 | 26 | warhead | 1.0 | 0.5 |  | 5.5 | 5.7 | strike | vsBld ×2.00; fuel 30s |
+| oneway_drone | One-Way Strike Drone | 3 | advanced_lab | 125/80 | 285 | 18 | 2 | 30 | 0 | 1 | 26 | warhead | 1.0 | 0.5 |  | 5.5 | 5.7 | strike | vsBld ×2.00; no fuel limit (2026-12-23) |
 | autonomous_tank | Autonomous Tank | 3 | advanced_lab | 425/190 | 805 | 42 | 8 | 700 | 0 | 32 | 85 | cannon | 3.2 | 4.3 |  | 1.3 | 7.2 | focused_fire | blast 0.52; coax 12/1s r2.6; vsInf ×1.2; clears forest |
 
 ## Structures
