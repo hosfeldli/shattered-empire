@@ -181,7 +181,9 @@ Shader "SE/Billboard"
                     float pixel = (unity_OrthoParams.w > .5 ? 2.0 : 2.0 * dist) / max(abs(UNITY_MATRIX_P._m11) * _ScreenParams.y, 1e-4);
                     float cap = _SE_FxLimits.x * _ScreenParams.y * pixel;
                     p.position.w = min(p.position.w, cap);
-                    if (unity_OrthoParams.w < .5) p.color.a *= saturate(dist / max(p.position.w * 2.5, 1e-3) - .4);
+                    // (a blast billow is big and meant to be flown through at the closest zoom: it thins much later)
+                    if (unity_OrthoParams.w < .5) p.color.a *= kind > 4.5 ? saturate(dist / max(p.position.w * 1.1, 1e-3) - .15)
+                                                                          : saturate(dist / max(p.position.w * 2.5, 1e-3) - .4);
                 }
                 float3 world;
                 if (kind > 1.5 && kind < 2.5)
@@ -236,7 +238,7 @@ Shader "SE/Billboard"
                     o.light6 = float4(lx > 0 ? lx * lx : 0, lx < 0 ? lx * lx : 0, ly > 0 ? ly * ly : 0, ly < 0 ? ly * ly : 0);
                     o.light6b = float2(lz > 0 ? lz * lz : 0, lz < 0 ? lz * lz : 0);
                     // y: mirrored + 2 when upright (a free billow fades its lower edge itself: it has no ground to stand on)
-                    o.blast = float4(frame, (mirror ? 1 : 0) + (upright ? 2 : 0), rec.ground.z, max(p.position.w * window * .18, .01));
+                    o.blast = float4(frame, (mirror ? 1 : 0) + (upright ? 2 : 0), rec.ground.z, max(p.position.w * window * (upright ? .18 : .7), .01));   // a free billow fades over most of its height (a sharp level line showed)
                 }
                 else
                 {
@@ -298,13 +300,19 @@ Shader "SE/Billboard"
                 half3 smoke = i.color.rgb * (sky * .9h + sun * .95h);
                 // the fire: the heat atlas scaled by the particle's remaining heat (it cools over its life)
                 half heat = (half)i.shape.w;
-                half e = saturate(h * heat * .45h);   // no heat (a smoke billow): no fire
+                // the smoke bake's light and shade carry the billows: the fire glows through them unevenly, brightest in the
+                // thick, lit lobes (a uniform glow read as a flat cut-out)
+                half detail = saturate(avg * 1.6h);
+                half e = saturate(h * sqrt(sqrt(h)) * heat * .42h) * (.62h + .38h * detail);   // no heat (a smoke billow): no fire
                 half3 fire = lerp(half3(.28h, .025h, .004h), half3(1, .3h, .03h), saturate(e * 2.2h));
                 fire = lerp(fire, half3(1, .64h, .2h), saturate(e * 2.4h - .75h));
                 fire = lerp(fire, half3(1, .93h, .72h), saturate(e * 2.6h - 1.7h));
-                half glow = saturate(e * 3);
-                half3 rgb = SRGBToLinear(saturate(smoke)) * (1 - glow) + SRGBToLinear(fire) * glow * (1 + heat * .8h);
-                half a = saturate(max(s.a, glow * .9h)) * i.color.a;
+                half glow = saturate(e * 2.6h);
+                half3 rgb = lerp(SRGBToLinear(saturate(smoke)), SRGBToLinear(fire) * (1 + heat * .5h) * (.55h + .6h * detail), glow);
+                // thin edges thinner (the 64-voxel sim's coverage ends in a hard rim), and a soft foot on the frame's cut
+                half a = pow(saturate(max(s.a, glow * .85h)), 1.35h) * i.color.a * smoothstep(0, .07, i.uv.y);
+                // the frame's other edges: a held smoke frame can reach the top and sides of its window
+                a *= smoothstep(0, .1, i.uv.x) * smoothstep(1, .9, i.uv.x) * smoothstep(1, .86, i.uv.y);
                 // soft against the ground: fade the sprite out over its lowest metres
                 a *= saturate((i.positionWS.y - i.blast.z) / i.blast.w);
                 // a free billow: the flipbook frame is cut flat at its ground line, so soften that edge

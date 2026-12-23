@@ -99,7 +99,7 @@ namespace SE.Runtime.Effects
                 float a = i * 2.39996f, r = i == 0 ? 0f : .55f * size * math.sqrt(i / 6f);
                 var o = new float3(math.cos(a) * r, 0, math.sin(a) * r);
                 EmitBlast(new float3(p.x, floor, p.z) + o, new float3(0, .25f * size, 0), (i == 0 ? 13f : 8f + R() * 2f) * size, 1f * size, 6f + R() * 2.5f,
-                    new float3(.2f, .17f, .14f), new float3(.42f, .38f, .34f), 1f, 3.2f, .5f, .04f, -.9f, true, .05f, floor - .3f * size);
+                    new float3(.2f, .17f, .14f), new float3(.42f, .38f, .34f), 1f, 2.2f, .5f, .04f, -.9f, true, .05f, floor - .3f * size);
             }
             FlashLight(p, 14f * size, 10f * size, 1.4f * size, 2f, 2.4f, new Color(1f, .86f, .66f));
             Detonated?.Invoke(new BlastInfo { Point = p, Radius = 3f * size, Strength = 25f * size, Kind = BlastKind.Strategic });
@@ -192,6 +192,7 @@ namespace SE.Runtime.Effects
         const int BlastLightsPerFrame = 3;
         int blastLightsThisFrame;
         const int BlastLightsLive = 5;
+        float blastRate, blastRateAt;
         readonly float[] flashDecay = new float[8];
 
         /// <summary>A blast's light pulse: brighter, wider and slower to fade for a bigger blast; capped per frame.</summary>
@@ -256,7 +257,11 @@ namespace SE.Runtime.Effects
             float boost = 1f + zoomOut * 1.3f;
             // the rings near full (a huge barrage): drop the lingering smoke first, then the dust
             float load = alphaRing.Window / (float)alphaRing.Capacity;
-            float detail = Intensity * (1f - zoomOut * .55f) * (load > .8f ? .45f : load > .6f ? .75f : 1f);
+            // a barrage (many blasts a second, time constant 1 s) thins every blast in proportion past eight a second, so
+            // overdraw stays bounded however many shells land
+            blastRate = blastRate * math.exp(-math.max(fxClock - blastRateAt, 0f)) + 1f; blastRateAt = fxClock;
+            float crowd = math.clamp(8f / blastRate, .3f, 1f);
+            float detail = Intensity * (1f - zoomOut * .55f) * (load > .8f ? .45f : load > .6f ? .75f : 1f) * crowd;
 
             // the flash: a white-hot pop at the instant of detonation (two frames) and a hot core that blooms out
             Emit(p + new float3(0, D * .12f, 0), float3.zero, D * .9f * boost, D * 5f, .055f, new float3(1f, .97f, .9f), new float3(1f, .8f, .5f), 1f, true, 3f);
@@ -272,12 +277,12 @@ namespace SE.Runtime.Effects
             float lifeF = (1.05f + D * 1.9f) * (.8f + .4f * c.Fire);
 
             // the fireball: simulated sprites standing on the ground, blooming, turning over and rising as they cool
-            int lobes = offView ? 1 : D > .4f ? 3 : 2;
+            int lobes = offView || crowd < .5f ? 1 : D > .4f && crowd > .8f ? 3 : 2;
             for (int i = 0; i < lobes; i++)
             {
                 float s = i == 0 ? 1f : .62f + R() * .18f;
                 var o = i == 0 ? float3.zero : new float3((R() - .5f) * D * .5f, 0, (R() - .5f) * D * .5f);
-                EmitBlast(p + o, new float3(0, .02f, 0), D * 4.2f * s * boost, D * .15f, lifeF * (i == 0 ? 1f : .78f + R() * .12f),
+                EmitBlast(p + o, new float3(0, .02f, 0), D * 3.4f * s * boost, D * .15f, lifeF * (i == 0 ? 1f : .78f + R() * .12f),
                     soot, sootLate, .97f, .9f + 2.2f * c.Fire, .8f, .015f, i == 0 ? -1f : -.85f, true, .05f, floor - D * .08f);
             }
             Detonated?.Invoke(new BlastInfo { Point = p, Radius = D * .5f, Strength = k, Kind = c.Kind, Air = air });
@@ -345,9 +350,9 @@ namespace SE.Runtime.Effects
             int linger = (int)((1.5f + 2.5f * c.Smoke) * detail * (load > .7f ? .5f : 1f));
             for (int i = 0; i < math.max(1, linger); i++)
             {
-                var o = new float3((R() - .5f) * D * .6f, D * (.35f + R() * .5f), (R() - .5f) * D * .6f);
-                EmitBlast(p + o, Wind * .06f + new float3((R() - .5f) * .04f, .05f + R() * .05f, (R() - .5f) * .04f) * (.6f + .4f * k), D * (1.05f + R() * .4f) * boost,
-                    D * (.32f + .1f * c.Smoke), 6f + R() * 3f + 3f * c.Smoke * k, math.lerp(soot, sootLate, .45f), sootLate, math.min(.75f, .42f + .14f * k * c.Smoke), 0f, .35f, .03f,
+                var o = new float3((R() - .5f) * D * .6f, D * (.6f + R() * .5f), (R() - .5f) * D * .6f);
+                EmitBlast(p + o, Wind * .06f + new float3((R() - .5f) * .04f, .05f + R() * .05f, (R() - .5f) * .04f) * (.6f + .4f * k), D * (1.3f + R() * .5f) * boost,
+                    D * (.32f + .1f * c.Smoke), 6f + R() * 3f + 3f * c.Smoke * k, math.lerp(soot, sootLate, .45f), sootLate, math.min(.88f, .56f + .16f * k * c.Smoke), 0f, .35f, .03f,
                     26f + R() * 14f, false, .5f, floor);
             }
             ShakeAt(p, .05f + .12f * k);
@@ -373,7 +378,7 @@ namespace SE.Runtime.Effects
                 var v = new float3(R() - .5f, .9f + R() * 1.3f, R() - .5f) * (1.2f + R()) * D * 2.4f;
                 Emit(p, v, .01f * k + .006f, .01f, .7f + R() * .5f, white, spray, .85f, false, 0, .4f, -2.8f, Streak, default, true);
             }
-            Emit(p + new float3(0, .012f, 0), float3.zero, D * .3f, D * 5f, 1.8f, white, spray, .55f, false, 0, 0, 0, Ring);
+            Emit(p + new float3(0, .012f, 0), float3.zero, D * .3f, D * 5f, 1.8f, white, spray, .35f, false, 0, 0, 0, Ring);
             Emit(p + new float3(0, .01f, 0), float3.zero, D * .2f, D * 2.6f, 3.2f, spray, spray, .35f, false, 0, 0, 0, Ring);
             for (int i = 0; i < 3; i++)
                 EmitBlast(p + new float3((R() - .5f) * D * .5f, D * .3f, (R() - .5f) * D * .5f), Wind * .07f + new float3(0, .03f, 0), D * 1.1f * boost, D * .4f, 3.5f + R() * 2f,
