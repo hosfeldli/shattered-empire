@@ -365,11 +365,11 @@ namespace SE.Runtime.App
                 var cf = P(fbStage?["field"]);
                 var cd = fbStage?["dir"] is JObject cdo ? new Vector2((float)cdo["x"], (float)cdo["z"]) : new Vector2(1f, 0f);
                 float side = YawAlong(-cd.y, cd.x);
-                Cam(cf, 12f, side, 44f);
+                Cam(cf, 6.5f, side, 40f);
                 yield return Settle(2.5f);
                 for (int k = 0; k < 8; k++)
                 {
-                    Cam(cf, k % 2 == 0 ? 12f : 8.5f, side + (k % 3 - 1) * 14f, 44f);
+                    Cam(cf, k % 2 == 0 ? 6.5f : 4.8f, side + (k % 3 - 1) * 14f, 40f);
                     yield return Wait(.9f);
                     yield return WindowShot("counters_" + k.ToString("00"));
                 }

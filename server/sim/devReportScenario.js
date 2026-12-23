@@ -24,16 +24,16 @@ export function stageReport(game) {
   const home = game.sites.find((s) => s.owner === me.id && s.hq) || game.sites.find((s) => s.slots);
   if (!home) return { error: 'No base to stage on.' };
   const w = game.world;
-  const open = (p) => { const t = tileAt(p.x, p.z); return t >= 0 && !isWater(w.terr[t]) && !w.river[t] && !w.lake?.[t] && w.terr[t] !== T.FOREST && w.terr[t] < T.MOUNTAIN; };
-  // the field: open ground 8 out from the base, the two lines 5 apart across it
-  let field = null, dir = { x: 1, z: 0 };
-  for (let k = 0; k < 16 && !field; k++) {
-    const a = k * Math.PI / 8, d = { x: Math.cos(a), z: Math.sin(a) };
-    const p = { x: wrapX(home.x + d.x * 8), z: home.z + d.z * 8 };
-    const q = { x: wrapX(p.x + d.x * 3), z: p.z + d.z * 3 }, r = { x: wrapX(p.x - d.x * 3), z: p.z - d.z * 3 };
-    if (open(p) && open(q) && open(r)) { field = p; dir = d; }
+  const open = (p) => { const t = tileAt(p.x, p.z); return t >= 0 && !isWater(w.terr[t]) && !w.river[t] && !w.lake?.[t] && w.terr[t] !== T.FOREST && w.terr[t] !== T.MARSH && w.terr[t] < T.MOUNTAIN; };
+  // the field: the most open stretch 8-16 out from the base (the battle's footprint, 10 along by 8 across, sampled)
+  let field = null, dir = { x: 1, z: 0 }, best = -1;
+  for (let k = 0; k < 24; k++) for (let dist = 8; dist <= 16; dist += 2) {
+    const a = k * Math.PI / 12, d = { x: Math.cos(a), z: Math.sin(a) };
+    const p = { x: wrapX(home.x + d.x * dist), z: home.z + d.z * dist };
+    let n = 0;
+    for (let al = -5; al <= 4; al += 1.5) for (let sd = -4; sd <= 4; sd += 2) if (open({ x: wrapX(p.x + d.x * al - d.z * sd), z: p.z + d.z * al + d.x * sd })) n++;
+    if (n - dist * .05 > best) { best = n - dist * .05; field = p; dir = d; }
   }
-  if (!field) field = { x: wrapX(home.x + 8), z: home.z };
   const at = (along, side) => ({ x: wrapX(field.x + dir.x * along - dir.z * side), z: field.z + dir.z * along + dir.x * side });
   const put = (civ, type, p, out) => { const u = game.spawn(civ, type, p, .05) || game.spawn(civ, type, p, .5) || game.spawn(civ, type, p, 1); if (u) out.push(u); return u; };
   const mine = [], theirs = [];
@@ -53,7 +53,7 @@ export function stageReport(game) {
   addDevTask(game, { name: 'fbreport', every: 10, phase: 0, budget: 1, deferrable: false, fn: () => {
     if (!told && game.time - t0 >= 8) {
       told = true;
-      game.notify(me.id, `${foe.name || 'The enemy'} is massing anti-armor squads and field guns against your armour.`, { kind: 'adapt', level: 'info', title: 'Enemy adapting' });
+      game.notify(me.id, `${foe.name || 'The enemy'} is massing anti-armor squads and field guns against your armour.`, { kind: 'adapt', level: 'info' });
     }
     if (!ended && game.time - t0 >= END_AT) { ended = true; game.endGame(me, 'Territorial Control'); }
   } });

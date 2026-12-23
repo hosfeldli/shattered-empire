@@ -220,7 +220,7 @@ function pollAI(g, rep) {
       const note = notes.find((n) => /^Massed .+ seen: shifting production to /.test(n.text));
       const m = note && /^Massed (.+) seen: shifting production to (.+)\.$/.exec(note.text);
       if (!m) continue;
-      g.notify(+o, `${civ.name || 'The enemy'} is massing ${answerPlural(m[2])} against your ${m[1]}.`, { kind: 'adapt', level: 'info', title: 'Enemy adapting' });
+      g.notify(+o, `${civ.name || 'The enemy'} is massing ${answerPlural(m[2])} against your ${m[1]}.`, { kind: 'adapt', level: 'info' });   // (no title: a titled note is an outcome card)
     }
   }
 }
@@ -281,7 +281,7 @@ export function reportWire(g) {
   // the last point: the armies as they stand at the end
   const tail = new Float64Array(g.civs.length);
   for (const u of g.units.values()) { const d = ACTION_UNITS[u.type]; if (d && d.cat !== 'horde' && d.cat !== 'support' && u.hp > 0 && u.owner >= 0 && u.owner < tail.length) tail[u.owner] += unitValue(u.type); }
-  for (const a of army) a.v.push(Math.round(tail[a.c]));
+  if (!g.reportStaged) for (const a of army) a.v.push(Math.round(tail[a.c]));   // (a staged capture's history ends with its own samples)
   // the weightiest moves; among equals, spread over the match (each next pick the furthest in time from those taken)
   const moves = [], pool = [...rep.moves].sort((a, b) => b.w - a.w || a.t - b.t);
   while (moves.length < REPORT.wireMoves && pool.length) {

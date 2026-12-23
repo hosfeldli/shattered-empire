@@ -72,6 +72,7 @@ namespace SE.Runtime.UI
         {
             if (MenuVisible || !session.Ready) return;
             UiKit.HideAndRemove(postMatch);
+            UiKit.HideAndRemove(resultCard);   // fb/matchreport: the game-over result card would show through the summary
             int winnerId = ProtocolDecoder.Int(overWinner?["civ"], -1), winnerTeam = ProtocolDecoder.Int(overWinner?["team"], int.MinValue);
             bool won = winnerId >= 0 && !session.Spectator && (winnerId == session.CivId || !session.IsHostile(winnerId));
             string result = winnerId < 0 ? "Draw" : session.Spectator ? "Match complete" : won ? "Victory" : "Defeat";
