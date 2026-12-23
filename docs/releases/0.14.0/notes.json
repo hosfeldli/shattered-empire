@@ -1,0 +1,28 @@
+{
+ "schema": 1,
+ "version": "0.14.0",
+ "date": "2026-12-23",
+ "draft": true,
+ "title": "Shattered Empires 0.14.0",
+ "summary": "TODO: two or three plain sentences on what changed for players.",
+ "since": {
+  "version": "0.13.0",
+  "commit": "1142373"
+ },
+ "sections": [
+  {
+   "heading": "Highlights",
+   "category": "gameplay",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Unit map icons no longer jolt: each icon now glides with its units, groups merge and split smoothly with a short cross-fade instead of flickering at the edge, and icon sizes and draw order stay steady.",
+      "Unit map icons now appear only further out (from camera distance 30, fully shown by 46; was 17 to 32), so you see the actual soldiers and vehicles with their team rings through the whole middle zoom range."
+     ]
+    }
+   ]
+  }
+ ],
+ "fixes": []
+}
