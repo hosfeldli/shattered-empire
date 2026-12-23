@@ -8,7 +8,8 @@ import { bridgesFor } from './bridges.js';
 import { stageRoads } from './devRoadScenario.js';   // roads art 2026-12-13: dev 'roads' sandbox scenario (captures)
 import { stagePolish } from './devPolishScenario.js';   // polish-2 2026-12-13: dev 'polish' / 'polish_<station>' sandbox scenarios (captures)
 import { stageFeedback, stageMire, stageFx, stageMoves, stageClaim, stageReward, stageRef, stageRidge, stageVehicles, stageRuins, stageMapEvents } from './devFeedbackScenario.js';   // 2026-12-19 perf lane: dev 'fbshots' sandbox scenario (captures)
-import { stageReport } from './devReportScenario.js';   // fb/matchreport 2026-12-22: counter markers and the end-of-match report (captures)
+import { stageReport } from './devReportScenario.js';
+import { stageReadable } from './devReadableScenario.js';   // fb/readable 2026-12-23: a big mixed fight for the unit icon captures   // fb/matchreport 2026-12-22: counter markers and the end-of-match report (captures)
 import { actionDefinitions, ACTION_BUILDINGS, ACTION_UNITS, OUTPOST_TYPES } from './actionDefinitions.js';
 import { ActionNavigation, centerOf, distance, dxBetween, footprintReach, MoverIndex, SpatialIndex, tileAt, TILE_X, TILE_Z, wrapX } from './actionNavigation.js';
 import { TargetIndex } from './targetIndex.js';
@@ -1170,6 +1171,7 @@ export class ActionGame extends Game {
     if (key === 'fbmev' || key === 'fbmevoff') return stageMapEvents(this, key);   // mapevents 2026-12-22: a storm, a flood and a supply drop (or the scene without them)
     if (key === 'fbruins') return stageRuins(this);   // ruins 2026-12-22: ruined cities of each kind, units for scale, damage bands on your base
     if (key === 'fbridge') return stageRidge(this);   // fb/cleanup 2026-12-22: aircraft crossing high ground (the client's slow terrain following)
+    if (key === 'fbreadable') return stageReadable(this);   // fb/readable 2026-12-23: a big mixed fight (unit icons, team rings, counter tags)
     if (key === 'fbreport') return stageReport(this);   // fb/matchreport 2026-12-22: a counter battle, an adaptation notice, then the match report
     const count = { rifles: 10, mixed: 20, armor: 18, artillery: 24, air: 24, strategic: 30, stronghold: 36, nuke: 30, large: 30, massive: 500, stress: 1000, tanks: 30, showcase: 36, review: 20, roads: 8 }[key];
     if (!Number.isInteger(count)) return { error: 'Unknown combat scenario.' };

@@ -134,7 +134,7 @@ export function researchStep(game, civ, b, dt) {
       const site = game.siteById.get(b.site);
       if (site) site.engLevel = Math.max(...levels);   // the panel's caption (engineerWire)
       for (const u of game.units.values()) if (u.auto && u.home === b.site && u.owner === b.owner) stampEngineer(game, u, site);
-    } else for (const u of game.units.values()) if (u.src === b.id && u.type === r.key && u.hp > 0) stampUnit(game, u, b);
+    } else for (const u of game.units.values()) if (u.src === b.id && u.type === r.key && u.owner === b.owner && u.hp > 0) stampUnit(game, u, b);   // fb/readable: not a unit that changed hands
     const spec = ACTION_UNITS[r.key].upgrades[r.line | 0];
     game.notify(civ.id, `${ACTION_UNITS[r.key].name}: ${spec.name} ${ROMAN[r.level]} ready at the ${ACTION_BUILDINGS[b.type].name}.`, { kind: 'tech', tile: b.tile });
   } else if (r.kind === 'engineer') {   // a research started before R49 (an older save)
@@ -223,7 +223,7 @@ export function stampUnit(game, u, b) {
 export function promoteUnits(game, b) {
   const rank = levelRank(b);
   if (!rank) return;
-  for (const u of game.units.values()) if (u.src === b.id && u.hp > 0) u.kills = Math.max(u.kills || 0, rank * 4);
+  for (const u of game.units.values()) if (u.src === b.id && u.owner === b.owner && u.hp > 0) u.kills = Math.max(u.kills || 0, rank * 4);
 }
 
 /** A base engineer: the engineer lines bought at its base's headquarters (an outpost engineer: none). */

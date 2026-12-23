@@ -220,8 +220,8 @@ namespace SE.Runtime.UI
             string name = ProtocolDecoder.Str(spec?["name"], "Upgrade"), desc = ProtocolDecoder.Str(spec?["desc"], "");
             var tiers = spec?["tiers"] as JArray;
             int Current() { var h = hosts(); if (h.Length == 0) return 0; int t = 3; foreach (var b in h) t = Mathf.Min(t, b.UnitUpgrade(type, k)); return t; }
-            int current = Current(), next = Mathf.Min(3, current + 1);
-            var nextSpec = tiers?.ElementAtOrDefault(next - 1);
+            // fb/readable (2026-12-23): the next level's spec follows the live level (the sub-ring outlives a rebuild of the root)
+            JToken NextSpec() { int c = Current(); return c < 3 ? tiers?.ElementAtOrDefault(c) : null; }
             int BaseTier() => engineers && session.Objectives.TryGetValue(siteId, out var s) ? s.Tier : 3;
             bool Free(BuildingRecord b, int c) => b.ResearchKind == null && b.UnitUpgrade(type, k) == c;
             BuildingRecord Researching() { foreach (var b in hosts()) if (b.ResearchKind == "unit" && b.ResearchKey == type && b.ResearchLine == k) return b; return default; }
@@ -229,12 +229,12 @@ namespace SE.Runtime.UI
             {
                 Id = "ugl:" + type + ":" + k, Icon = LineIcon(ProtocolDecoder.Str(spec?["key"], ""), type), Title = name,
                 Name = () => Current() >= 3 ? $"{name} III · complete" : $"{name} {UpgradeRoman[Mathf.Clamp(Current() + 1, 1, 3)]}",
-                Cost = current < 3 ? nextSpec?["cost"] : null, Seconds = current < 3 ? ProtocolDecoder.Int(nextSpec?["time"]) : 0,
+                CostNow = () => NextSpec()?["cost"], SecondsNow = () => ProtocolDecoder.Int(NextSpec()?["time"]),
                 Caption = () => Current() > 0 ? UpgradeRoman[Current()] : null,
                 Pips = Current, Level = Current,
                 // a complete line stays in its place with three pips (the grid is a fixed 4×4); it is marked done
                 Done = () => Current() >= 3,
-                Detail = () => $"{NameOf("UNITS", type)} · {name}: {desc}" + (Current() < 3 ? $"\nLevel {UpgradeRoman[Mathf.Clamp(Current() + 1, 1, 3)]}: {ProtocolDecoder.Str(nextSpec?["d"], "")}" : "")
+                Detail = () => $"{NameOf("UNITS", type)} · {name}: {desc}" + (Current() < 3 ? $"\nLevel {UpgradeRoman[Mathf.Clamp(Current() + 1, 1, 3)]}: {ProtocolDecoder.Str(NextSpec()?["d"], "")}" : "")
                     + (engineers ? " · every engineer of this base" : hosts().Length > 1 ? $" · on {hosts().Length} buildings" : " · this building only"),
                 Info = () => UpgradeLineText(type, k, tiers, Current()),
                 Enabled = () =>

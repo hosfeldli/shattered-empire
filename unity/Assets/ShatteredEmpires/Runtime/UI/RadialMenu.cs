@@ -11,8 +11,18 @@ namespace SE.Runtime.UI
     public sealed class RadialItem
     {
         public string Id, Icon, Title, Hotkey;
-        public JToken Cost;
-        public int Seconds;
+        /// <summary>The cost shown and checked (a live <see cref="CostNow"/> wins over the value set when the item was built).</summary>
+        public JToken Cost { get => CostNow != null ? CostNow() : cost; set => cost = value; }
+        public int Seconds { get => SecondsNow != null ? SecondsNow() : seconds; set => seconds = value; }
+        JToken cost;
+        int seconds;
+        /// <summary>
+        /// fb/readable (2026-12-23, user: "the upgrade icons don't sync up"): a cost and time that follow the live state (an
+        /// upgrade line's next level). A sub-ring keeps the items it opened with while the root ring is rebuilt, so a value
+        /// fixed at build time showed the level just bought.
+        /// </summary>
+        public Func<JToken> CostNow;
+        public Func<int> SecondsNow;
         /// <summary>False: the wedge is disabled (dimmed, lock glyph); the reason explains why.</summary>
         public Func<bool> Enabled;
         /// <summary>Shown when disabled (or as an informational line when enabled).</summary>

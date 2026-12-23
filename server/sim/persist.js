@@ -206,7 +206,7 @@ export function restoreGame(data) {
       if (u.type === 'flame_squad') { u.type = 'rifle_squad'; setMods(u, lineMods(ACTION_UNITS.rifle_squad, [2, 0, 0, 0])); continue; }
       const src = u.src ? g.buildings.get(u.src) : null;
       if (u.auto && u.type === 'engineer') stampEngineer(g, u, g.siteById?.get(u.home));
-      else if (src) stampUnit(g, u, src);
+      else if (src && src.owner === u.owner) stampUnit(g, u, src);   // fb/readable: a unit that changed hands keeps its kit
       else if (u.mods?.mech) setMods(u, null);
     }
     // 2026-11-18 unit rebalance: a unit whose type changed its health (infantry squads lost HP per man; exo_infantry
