@@ -14,7 +14,8 @@
 //  - Neither blocks sight or fire (rocks are low; a standing headquarters is a building and blocks as before).
 // Cost: obstacleAt reads one short list per hex (most hexes: none); nothing per tick.
 import { N, T, isWater } from './constants.js';
-import { NB } from './hex.js';
+import { NB, disk } from './hex.js';
+import { MinHeap } from './world.js';
 import { TILE_X, TILE_Z, distance } from './actionNavigation.js';
 
 export const CENTRE_BLOCK = Object.freeze({ base: .55, outpost: .42 });
@@ -36,16 +37,40 @@ const impassable = (w, t) => t < 0 || isWater(w.terr[t]) || !!w.lake[t] || w.ter
  * The large rocks of a new match: a flat array of ROCK_FIELDS numbers per rock. Never on a road, river, lake or
  * reserved hex, nowhere near a settlement, and not in a pass (a hex with two or more impassable neighbours) unless the
  * hex is itself a mountain (nothing walks there anyway).
+ * fb/citywalls2 (pacing: AI matches stopped ending with the rocks on, user: "Make pathing a priority"): also never on the
+ * ways armies take (laneMask: the cheapest tank routes from every start to every site and the map's centre, a hex either
+ * side), nor beside a river (bridge and ford mouths), nor in a narrow place (ROCK_NARROW or more impassable hexes within
+ * two), and spaced: two rocks always leave ROCK_GAP of open ground between their blocking discs (a tank and a margin),
+ * so rocks never seal a gap.
  */
+export const ROCK_GAP = .8, ROCK_NARROW = 5;
 export function placeRocks(game) {
   const w = game.world, out = [], seed = (game.seed | 0) || 1;
   const sites = game.sites || [];
+  const lanes = laneMask(game);
+  const placed = new Map();   // hex -> [x, z, blocking radius] of rocks placed there
+  const spaced = (t, x, z, r) => {
+    for (let d = -1; d < 6; d++) {
+      const n = d < 0 ? t : NB[t * 6 + d], list = n >= 0 && placed.get(n);
+      if (list) for (let i = 0; i < list.length; i += 3) if (Math.hypot(list[i] - x, list[i + 1] - z) < list[i + 2] + r + ROCK_GAP) return false;
+    }
+    return true;
+  };
+  const keep = (t, x, z, size) => { const list = placed.get(t) || []; list.push(x, z, size * ROCK_BLOCK); placed.set(t, list); };
   for (let t = 0; t < N; t++) {
     const terr = w.terr[t], chance = ROCK_CHANCE[terr];
     if (!chance || w.road[t] || w.river[t] || w.lake[t] || game.reservedTiles?.has(t)) continue;
     let walls = 0;
     for (let d = 0; d < 6; d++) if (impassable(w, NB[t * 6 + d])) walls++;
     if (walls >= 2 && terr !== T.MOUNTAIN) continue;
+    if (terr !== T.MOUNTAIN) {
+      if (lanes[t]) continue;
+      let river = false, narrow = 0;
+      for (let d = 0; d < 6; d++) { const n = NB[t * 6 + d]; if (n >= 0 && w.river[n]) river = true; }
+      if (river) continue;
+      for (const n of disk(t, 2)) if (impassable(w, n)) narrow++;
+      if (narrow >= ROCK_NARROW) continue;
+    }
     const c = { x: TILE_X[t], z: TILE_Z[t] };
     if (sites.some((s) => distance(s, c) < (s.slots ? 4.9 : 2.1))) continue;
     const h1 = hash(t, seed, 11), h2 = hash(t, seed, 12);
@@ -54,7 +79,10 @@ export function placeRocks(game) {
       const a = hash(t, seed, 13) * Math.PI * 2, r = .15 + hash(t, seed, 14) * .35, h = hash(t, seed, 15);
       ox = c.x + Math.sin(a) * r; oz = c.z + Math.cos(a) * r;
       const size = (.10 + h * .08) * (terr === T.MOUNTAIN ? 1.5 : terr === T.HILLS ? 1.2 : 1);
-      out.push(t, +ox.toFixed(3), +oz.toFixed(3), +size.toFixed(3), 1, Math.floor(hash(t, seed, 16) * 256));
+      if (terr === T.MOUNTAIN || spaced(t, ox, oz, size * ROCK_BLOCK)) {
+        keep(t, ox, oz, size);
+        out.push(t, +ox.toFixed(3), +oz.toFixed(3), +size.toFixed(3), 1, Math.floor(hash(t, seed, 16) * 256));
+      } else ox = null;
     }
     if (h2 < chance[1]) {
       for (let k = 0; k < 3; k++) {
@@ -63,12 +91,54 @@ export function placeRocks(game) {
         if (ox != null && Math.hypot(x - ox, z - oz) < .55) continue;
         const h = hash(t, seed, 26);
         const size = (.05 + h * .09) * 2.2 * (terr === T.MOUNTAIN || terr === T.HILLS ? 1.25 : 1);
+        if (terr !== T.MOUNTAIN && !spaced(t, x, z, size * ROCK_BLOCK)) continue;
+        keep(t, x, z, size);
         out.push(t, +x.toFixed(3), +z.toFixed(3), +size.toFixed(3), 2, Math.floor(hash(t, seed, 27) * 256));
         break;
       }
     }
   }
   return out;
+}
+
+/**
+ * fb/citywalls2: the hexes armies travel (1) at match start: from every start site, the cheapest tank-class way (coarse
+ * centre costs, as the router weighs them) to every other site and to the map's centre, widened by a hex either side.
+ * One Dijkstra over the map per start (a few tens of ms on the largest map), at match creation only.
+ */
+function laneMask(game) {
+  const mask = new Uint8Array(N), nav = game.nav, def = game.defs?.UNITS?.tank;
+  if (!nav || !def) return mask;
+  const sites = (game.sites || []).filter((s) => s.tile >= 0), starts = sites.filter((s) => s.start !== undefined);
+  const goals = sites.map((s) => s.tile);
+  let ct = -1, best = Infinity;
+  const cx = (Math.min(...TILE_X) + Math.max(...TILE_X)) / 2, cz = (Math.min(...TILE_Z) + Math.max(...TILE_Z)) / 2;
+  for (let t = 0; t < N; t++) { const d = (TILE_X[t] - cx) ** 2 + (TILE_Z[t] - cz) ** 2; if (d < best && Number.isFinite(nav.centreCost(t, def))) { best = d; ct = t; } }
+  if (ct >= 0) goals.push(ct);
+  const cost = new Float64Array(N), parent = new Int32Array(N), shut = new Uint8Array(N);
+  for (const s of starts) {
+    cost.fill(Infinity); parent.fill(-1); shut.fill(0);
+    const heap = new MinHeap();
+    cost[s.tile] = 0; heap.push(s.tile, 0);
+    while (heap.size) {
+      const t = heap.pop(), c = cost[t];
+      if (shut[t]) continue;
+      shut[t] = 1;
+      for (let d = 0; d < 6; d++) {
+        const n = NB[t * 6 + d];
+        if (n < 0 || !nav.edgeOk(t, n, def)) continue;
+        const step = nav.centreCost(n, def);
+        if (!Number.isFinite(step) || c + step >= cost[n]) continue;
+        cost[n] = c + step; parent[n] = t; heap.push(n, c + step);
+      }
+    }
+    for (const g of goals) for (let t = g, k = 0; t >= 0 && k < N; t = parent[t], k++) {
+      mask[t] = 1;
+      for (let d = 0; d < 6; d++) { const n = NB[t * 6 + d]; if (n >= 0) mask[n] = 1; }
+      if (t === s.tile) break;
+    }
+  }
+  return mask;
 }
 
 /** The rocks for the welcome message: [tile, x*1000, z*1000, size*1000, kind*256 + seed] per rock, as plain numbers. */

@@ -4,7 +4,7 @@
 //
 //  Building up
 //  - No perimeter, no wall. The City perimeter purchase (actionBases.fortifyBase) lays the wall ring at level 1, a barrier
-//    line, with its sandbag positions and turrets (those now stand just outside the wall). Levels 2 (sandbag walls, a
+//    line (fb/citywalls2: every level is concrete), with its sandbag positions and turrets (those now stand just outside the wall). Levels 2 (reinforced walls, a
 //    Tier II base) and 3 (concrete walls with gatehouses, a Tier III base) are headquarters projects (command
 //    raiseWalls). The level is site.wall (0 none); every piece carries it as b.level and its health from WALLS.levels.
 //  - The ring stands WALL_MARGIN outside the building ring (wallRadius) and is cut into pieces of at most MAX_SPAN:
@@ -37,7 +37,7 @@ import { WALL_HALF, angleOff, onSpan, ringDistance, wallDepth } from './wallShap
 import { makeBuilding } from './unitShape.js';
 
 export const WALL_MARGIN = .62, WALL_MIN_R = 3.0, WALL_MAX_R = 3.6;
-const MAX_SPAN = 40 * Math.PI / 180, SAMPLES = 90, GATE_HALF = .28, ZONE = 1.8;
+const MAX_SPAN = 40 * Math.PI / 180, SAMPLES = 90, GATE_HALF = .28, ZONE = 1.8, GATE_MIN = .7;
 const STEP = Math.PI * 2 / SAMPLES;
 export const MEND_CLEAR = 4;   // wallpace: hostile ground troops this near a breach keep it from being mended (wallWork)
 
@@ -145,6 +145,16 @@ export function wallLayout(game, site, R = wallRadius(site)) {
     p.a = (lo + hi) / 2; p.h = (hi - lo) / 2;
     gates.splice((i + 1) % gates.length, 1); i--;
   }
+  // fb/citywalls2: every gate at least GATE_MIN either side of its middle (a clear opening of 2 x GATE_MIN less the end
+  // caps, ~1.24: two tanks abreast, a formation's column without squeezing); widening may make neighbours touch
+  for (const g of gates) g.h = Math.max(g.h, GATE_MIN / R);
+  for (let i = 0; i < gates.length && gates.length > 1; i++) {
+    const p = gates[i], q = gates[(i + 1) % gates.length];
+    if (p === q || Math.abs(angleOff(p.a, q.a)) > p.h + q.h) continue;
+    const lo = p.a - p.h, hi = p.a + angleOff(p.a, q.a) + q.h;
+    p.a = (lo + hi) / 2; p.h = (hi - lo) / 2;
+    gates.splice((i + 1) % gates.length, 1); i--;
+  }
   // walls: the standable samples no gate covers, in runs, each split into pieces of at most MAX_SPAN
   const wallable = new Uint8Array(SAMPLES);
   for (let k = 0; k < SAMPLES; k++) wallable[k] = ground[k] && !gates.some((g) => Math.abs(angleOff(g.a, k * STEP)) <= g.h) ? 1 : 0;
@@ -194,8 +204,9 @@ export function wallBuilt(game, b) {
   // fb/citywalls2: the mended piece clears the rubble in its gap
   const site = game.siteById.get(b.site);
   if (site?.wallRubble) { site.wallRubble = site.wallRubble.filter((r) => !onSpan(b, r[0])); if (!site.wallRubble.length) site.wallRubble = undefined; }
-  if (ACTION_BUILDINGS[b.type].passable) return;
+  // (a gate too: it is closed to hostiles in the navigation, fb/citywalls2)
   game.nav.invalidate(wallTiles(b), 'added');
+  if (ACTION_BUILDINGS[b.type].passable) return;
   const near = game.movers.query(b.wcx, b.wcz, b.wr + 1, []);
   for (const u of near) {
     const d = ACTION_UNITS[u.type];
@@ -306,18 +317,12 @@ function gapList(game, site, e) {
  * body of the unit type `def` can stand on; null when the ring is closed or no mouth fits. A gate refusal routes the unit there (actionOrders.gateRefused), not to the gate.
  */
 export function breachMouth(game, siteId, from, def) {
-  const site = game.siteById.get(siteId), e = site && wallIndex(game).sites.get(siteId);
-  if (!e) return null;
-  const gaps = gapList(game, site, e);
-  if (!gaps.length) return null;
-  const bearing = Math.atan2(dxBetween(e.cx, from.x), from.z - e.cz);
-  const order = gaps.slice().sort((p, q) => Math.abs(angleOff(bearing, p.a)) - Math.abs(angleOff(bearing, q.a)));
-  const pt = (a, r) => ({ x: wrapX(e.cx + Math.sin(a) * r), z: e.cz + Math.cos(a) * r });
-  for (const p of order) for (const inset of [1, .7, 1.4]) {
-    const q = pt(p.a, e.r - inset), o = pt(p.a, e.r + 1.1);
-    if (game.nav.canStand(q.x, q.z, def) && game.nav.canStand(o.x, o.z, def)) return { x: q.x, z: q.z, a: p.a, outer: o };
-  }
-  return null;
+  // fb/citywalls2: a thin view of nearestOpening for a hostile side (the router itself now walks hostiles in through gaps)
+  const e = wallIndex(game).sites.get(siteId);
+  if (!e || !e.openFoe.length) return null;   // closed ring: no mouth
+  const side = game.civs.find((c) => game.hostile(e.owner, c.id))?.id ?? -1;
+  const o = nearestOpening(game, siteId, from.owner >= 0 && game.hostile(e.owner, from.owner) ? from.owner : side, from, def);
+  return o && o.kind === 'gap' ? { x: o.inner.x, z: o.inner.z, a: o.a, outer: o.outer } : null;
 }
 
 /** How many pieces of a walled base's current layout are missing (0 without a wall). */

@@ -1,14 +1,18 @@
 // City walls capture staging (fb/citywalls, 2026-12-23; sandbox only, dev). Keys:
-//   'fbwalls'       your headquarters (Tier III) with its perimeter and the wall at level 1 (a barrier line), finished; an
+//   'fbwalls'       your headquarters (Tier III) with its perimeter and the wall at level 1 (concrete), finished; an
 //                   enemy rifle squad and tank ordered into the city (the gate turns them back, they attack it) and one of
 //                   your rifle squads walking in through another gate; the nearest server rock to frame.
-//   'fbwalls2' / 'fbwalls3'   the same wall raised to sandbag walls / concrete walls (wallsRaised, as the project ends).
-//   'fbwallsbreach' one wall piece destroyed (a breach, as combat leaves it).
+//   'fbwalls2' / 'fbwalls3'   the same wall raised to reinforced / fortress walls (wallsRaised, as the project ends).
+//   'fbwallsbreach' one wall piece destroyed (a breach, as combat leaves it: its rubble in the gap).
+//   fb/citywalls2: 'fbwallsdamage' pieces knocked down to the damage bands (cracks, chunks missing);
+//   'fbwallsforms'  two pieces destroyed and mended (wallWork): their concrete forms, half poured;
+//   'fbwallsexit'   your troops (rifle squads, tanks) inside the court ordered out in six directions: each leaves by
+//                   its nearest gate (the reply's 'gates' lists them).
 // Everything is ordinary gameplay state; the reply's `fb` map gives the client (GameBootstrap.FeedbackShots.cs, group
 // 'walls') the points to frame.
 import { fortifyBase } from './actionBases.js';
 import { dxBetween, wrapX } from './actionNavigation.js';
-import { wallsRaised } from './cityWalls.js';
+import { wallWork, wallsRaised } from './cityWalls.js';
 
 export function stageWalls(game, key) {
   const me = game.civs[0], foe = game.civs.find((c) => c.id !== me.id && game.hostile(me.id, c.id));
@@ -31,6 +35,33 @@ export function stageWalls(game, key) {
   } else if (key === 'fbwalls2' || key === 'fbwalls3') {
     wallsRaised(game, home, key === 'fbwalls2' ? 2 : 3);
     for (const b of pieces()) finish(b);
+  }
+  if (key === 'fbwallsdamage') {
+    const list = pieces().filter((b) => b.type === 'city_wall').sort((p, q) => p.id - q.id);
+    list.forEach((b, i) => { if (i % 3 === 0) b.hp = b.maxHp * .45; else if (i % 3 === 1) b.hp = b.maxHp * .18; });
+  }
+  if (key === 'fbwallsforms') {
+    const list = pieces().filter((b) => b.type === 'city_wall').sort((p, q) => p.id - q.id).slice(3, 5);
+    for (const b of list) { b.hp = 0; game.loseBuilding(b); }
+    wallWork(game, me, home, { duration: 20 });
+    pieces().filter((b) => !b.done).forEach((b, i) => { b.progress = i ? .7 : .35; });
+  }
+  let exits = null;
+  if (key === 'fbwallsexit') {
+    game.units.clear(); game.movers.clear(); game.projectiles.clear();
+    const R = pieces()[0]?.wr || 3.3, out = [];
+    for (let k = 0; k < 6; k++) {
+      const a = k * Math.PI / 3 + .35, type = k % 2 ? 'tank' : 'rifle_squad', from = { x: wrapX(home.x + Math.sin(a + 2.2) * 1.6), z: home.z + Math.cos(a + 2.2) * 1.6 };
+      const units = [];
+      for (let j = 0; j < 3; j++) { const p = game.nav.nearest({ x: from.x + j * .3, z: from.z }, game.defs.UNITS[type], 1.2); const u = p && game.spawn(me, type, p, .05); if (u) units.push(u); }
+      // the first reachable ground out that way (a cliff or the shore can shut the straight-out point)
+      for (const [d, t] of [[4, 0], [3, 0], [5, 0], [4, .4], [4, -.4], [6, .7], [6, -.7]]) {
+        const goal = units.length && game.nav.nearest({ x: wrapX(home.x + Math.sin(a + t) * (R + d)), z: home.z + Math.cos(a + t) * (R + d) }, game.defs.UNITS.tank, 1.5);
+        if (goal && !game.command(me.id, { c: 'move', units: units.map((u) => u.id), point: goal })?.error) break;
+      }
+      out.push(...units.map((u) => u.id));
+    }
+    exits = out;
   }
   let breach = null;
   if (key === 'fbwallsbreach') {
@@ -62,6 +93,12 @@ export function stageWalls(game, key) {
   }
   reply.rock = rock;
   reply.breach = breach;
+  if (exits) reply.exits = exits;
+  reply.gateList = gates.map((b) => out(b, 0));
+  const forms = all.filter((b) => !b.done);
+  if (forms.length) reply.forms = out(forms[0], 0);
+  const hurt = all.filter((b) => b.done && b.hp < b.maxHp * .3);
+  if (hurt.length) reply.hurt = out(hurt[0], 0);
   game.refreshVisibility();
   return { reply: { t: 'ack', scenario: { name: key, arena: home.tile, A: [], B: [], fb: reply } } };
 }

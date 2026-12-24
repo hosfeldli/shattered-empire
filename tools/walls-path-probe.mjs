@@ -60,6 +60,8 @@ for (const seed of seeds) {
     const eps = [];
     for (const o of orders) {
       if (!o.units.length) continue;
+      // a goal the class cannot reach at all (another region: water, a cliff) is no pathing case
+      if (o.goal && g.nav.reachability(o.units[0], o.goal, ACTION_UNITS[o.units[0].type]) !== 'ok') { for (const u of o.units) g.units.delete(u.id); continue; }
       if (o.goal) g.command(o.units[0].owner, { c: 'move', units: o.units.map((u) => u.id), point: o.goal });
       for (const u of o.units) eps.push({ u, goal: o.goal || null, x0: u.x, z0: u.z, drove: 0, lx: u.x, lz: u.z, still: 0, stuck: 0, gateQ: 0, t0: g.time, done: -1, win: [] });
     }
@@ -100,7 +102,7 @@ for (const seed of seeds) {
         const line = Math.hypot(g.dx(e.x0, e.goal.x), e.goal.z - e.z0), t = (e.done >= 0 ? e.done : g.time) - e.t0;
         total.time.push(t); w.time.push(t);
         if (line > 2) { total.detour.push(e.drove / line); w.detour.push(e.drove / line); total.ratio.push(t / (line / ACTION_UNITS[u.type].speed)); }
-      } else { total.short++; w.short++; const wh = 'short:' + where(u) + ':' + u.type; total.stuckWhere[wh] = (total.stuckWhere[wh] || 0) + 1; }
+      } else { total.short++; w.short++; const wh = 'short:' + name + ':' + where(u) + ':' + u.type; if (flags.verbose) console.error(seed, name, u.type, u.id, 'at', u.x.toFixed(2), u.z.toFixed(2), 'goal', e.goal && e.goal.x.toFixed(2), e.goal && e.goal.z.toFixed(2), 'from', e.x0.toFixed(2), e.z0.toFixed(2), 'home', home.x.toFixed(2), home.z.toFixed(2), 'path', u.path?.length, 'ugoal', !!u.goal, 'blocked', u.blocked); total.stuckWhere[wh] = (total.stuckWhere[wh] || 0) + 1; }
       total.stuck += e.stuck; w.stuck += e.stuck; total.gateQueue += e.gateQ; w.gateQueue += e.gateQ;
     }
     seedOut.waves[name] = { orders: eps.length, arrived: eps.filter((e) => g.units.has(e.u.id) && (e.done >= 0 ? e.arrived : e.goal && dist(e.u, e.goal) <= 1 + 2 * ACTION_UNITS[e.u.type].radius)).length };

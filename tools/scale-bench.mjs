@@ -91,6 +91,12 @@ async function run() {
       addFacility(g, civ, site, FAC[k++ % FAC.length], p.id, { instant: true }); facilities++;   // facility parcels are addressed by parcel id
     }
   }
+  // fb/citywalls2 (--walls): every base gets its wall ring, finished (a walls-heavy match)
+  if (flags.walls && flags.walls !== '0') {
+    const { wallWork, wallBuilt } = await import(SIM + 'cityWalls.js');
+    for (const site of g.sites) if (site.slots && site.owner >= 0 && site.hq) wallWork(g, g.civs[site.owner], site, { duration: 1 });
+    for (const b of [...g.buildings.values()]) if (b.wr !== undefined && !b.done) { b.done = true; b.progress = 1; b.hp = b.maxHp; b.state = 'operational'; wallBuilt(g, b); }
+  }
   // field structures: per civ, spread over its side of the map (rings 4..R around home and its sites), weighted
   // towards the fronts; tiles must be land, standable for a tank and not reserved by a site
   const FIELD = [['barricade', 25], ['guard_post', 15], ['bunker', 12], ['turret', 12], ['city_turret', 10], ['aa_battery', 6], ['sensor_post', 6], ['repair_point', 5], ['artillery_post', 5], ['fort', 4]];
