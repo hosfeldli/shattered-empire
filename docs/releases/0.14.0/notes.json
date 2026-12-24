@@ -121,7 +121,16 @@
       "The ground inside a headquarters is solid. Vehicles no longer get routed into the gaps between its blocks and stuck there, and guards no longer stand inside it.",
       "City walls look like cast concrete: capped panels with joints, form-tie holes and grime at the foot, in the same tone as their towers. Damaged walls show cracks, spalled chunks and bare rebar.",
       "Wall gates read as gates: framed steel leaves swung open, team stripes on the piers and a painted threshold across the opening.",
-      "Backlit city walls read as grey concrete instead of black. Spalled chunks show as raw concrete, cracks read as fine cracks, and the form-tie holes are smaller and fainter."
+      "Backlit city walls read as grey concrete instead of black. Spalled chunks show as raw concrete, cracks read as fine cracks, and the form-tie holes are smaller and fainter.",
+      "AI armies on the march no longer wait for reinforcements still leaving home: the approach follows the leading group, so Final Assaults reach the enemy city sooner.",
+      "AI forces stopped outside a walled city now attack the headquarters together, and their artillery shells the city even when no one can see the headquarters over the walls.",
+      "The AI builds more mortars, SP artillery and missile batteries once it has seen a walled enemy city."
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Late in the match, the AI takes an open enemy base on its way before a walled one, unless the walled base is its owner's last."
      ]
     }
    ]
