@@ -69,7 +69,7 @@ Mean FPS over each capture wait (1920x1080, High preset, tide of about 15,000). 
 No measurable cost; the readings are noisy (other lanes were building). Somewhat more bodies are drawn at range, because the thinning went with the grow, but they are now mostly impostors instead of the 300-triangle LOD1. Everything stays above 50 FPS, and well above the 30 FPS target.
 
 ## Tests
-See the final report (`npm test` once at the end).
+`npm test` (once, at the end): 923 tests, 922 passed, 0 failed, 1 skipped; the load test (four 12-empire matches on 256x256) passed. Log: `D:\Projects\se_scratch\fb\mirescale_logs\npmtest.log`. The a1 player build compiled with no errors (`mirescale_logs\build_a1.log`). Unity EditMode tests were not run.
 
 ## Release notes
 - The Mire no longer swells as you zoom out: its creatures stay their true size beside your soldiers, tanks and buildings at every zoom, and from afar the swarm reads as a dense living mass instead of a scatter of giants.
