@@ -15,7 +15,7 @@
 import { droneTeamStep } from './repairDrones.js';
 import { ACTION_BUILDINGS, ACTION_UNITS, BUILDING_LEVEL, CENTRE_TURRET, PERIMETER_COST, PERIMETER_PATHS, PERIMETER_TIME,
   TIERS, trainsAt } from './actionDefinitions.js';
-import { KIT, KIT_FLAME_SHIFT, KIT_TIER_SHIFT, MECH, OUTPOST } from './baseMenuDefs.js';
+import { KIT, KIT_FLAME_SHIFT, KIT_TIER_SHIFT, MECH } from './baseMenuDefs.js';
 import { WEAPONS, WEAPON_KEYS } from './weapons.js';
 import { distance, tileAt, wrapX } from './actionNavigation.js';
 import { emit } from './combat.js';
@@ -521,7 +521,6 @@ export function detectRadius(source) {
   if (source.isUnit) return source.mods?.detect || 0;
   if (source.path === 'aa' && (source.level || 1) >= 3) return 5;
   if (source.path === 'ai' && (source.level || 1) >= 3) return 4;
-  if (source.type === 'fort' && source.done && (source.level || 1) >= 3) return OUTPOST.detect;
   return 0;
 }
 /** Extra vision from the unit's lines. */

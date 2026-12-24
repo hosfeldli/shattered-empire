@@ -1,5 +1,7 @@
 # Base menu rework and per-building upgrades (2026-11-20, Ticket 3)
 
+> **2026-12-24 (fb/nooutpost):** the Outpost (`fort`, §7) has left the game (user: "remove the outpost from the game and replace its spot with field repair"). Field Repair (`repair_point`) takes its build-wheel segment; an older save's outposts are dropped and refunded. See docs/feedback/2026-12-18/progress/nooutpost.md.
+
 User intent (Ticket 3, plus the follow-up "have the upgrades all be meaningful, gameplay affecting upgrades that are
 visually identifiable, not just stat boosts"). This replaces the troop upgrades and the Armory removed on 2026-11-19/20
 (UPGRADES.md) with a per-building design: every upgrade is bought on one building and applies only to what that

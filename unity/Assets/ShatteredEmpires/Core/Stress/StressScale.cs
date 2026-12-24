@@ -41,7 +41,7 @@ namespace SE.Core.Stress
         };
         static readonly string[] AirMix = { "helicopter", "fighter", "bomber", "recon_drone", "oneway_drone", "jet_fighter" };
         static readonly string[] Facilities = { "depot", "power_plant", "barracks", "motor_works", "heavy_weapons", "airfield", "advanced_lab", "missile_silo" };
-        static readonly string[] Defences = { "barricade", "barricade", "guard_post", "bunker", "turret", "turret", "city_turret", "aa_battery", "sensor_post", "repair_point", "artillery_post", "fort" };
+        static readonly string[] Defences = { "barricade", "barricade", "guard_post", "bunker", "turret", "turret", "city_turret", "aa_battery", "sensor_post", "repair_point", "artillery_post" };
 
         readonly Random rng;
         readonly List<Unit> units = new List<Unit>();

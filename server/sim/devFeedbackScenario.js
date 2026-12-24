@@ -853,7 +853,7 @@ export function stageRidge(game) {
 // sites (energy, supply, radar, defense, repair). Everything is ordinary gameplay data; nothing changes a rule. The
 // client (GameBootstrap.FeedbackShots.cs, group 'art') frames each, plus a road bridge it finds itself.
 export const FB_ART_FACILITIES = ['depot', 'power_plant', 'barracks', 'motor_works', 'heavy_weapons', 'airfield', 'missile_silo'];
-export const FB_ART_FIELD = ['barricade', 'guard_post', 'bunker', 'turret', 'aa_battery', 'sensor_post', 'repair_point', 'artillery_post', 'fort'];
+export const FB_ART_FIELD = ['barricade', 'guard_post', 'bunker', 'turret', 'aa_battery', 'sensor_post', 'repair_point', 'artillery_post'];
 export const FB_ART_INFANTRY = ['rifle_squad', 'militia', 'engineer', 'anti_armor', 'mortar_team', 'special_forces', 'exo_infantry'];
 export function stageArt(game) {
   const me = game.civs[0];
@@ -915,6 +915,12 @@ export function stageArt(game) {
   lineAt(best.c, best.d, FB_ART_INFANTRY.length + 1, -1.4).forEach((p, i) => put(i < FB_ART_INFANTRY.length ? FB_ART_INFANTRY[i] : 'tank', p, inf, infTypes));
   FB_AIRCRAFT.forEach((type, i) => put(type, { x: wrapX(home.x - best.d.x * 2.5 + (i - 2.5) * .9), z: home.z - best.d.z * 2.5 }, air, airTypes));
   for (const u of [...inf, ...air]) { u.mode = 'guard'; u.stance = 'holdFire'; u.yaw = yaw + Math.PI; if ('turretYaw' in u) u.turretYaw = u.yaw; }
+  // fb/nooutpost (2026-12-24): the Field Repair at work: two damaged vehicles parked in front of it (client: art_fieldrepair_*)
+  const fr = field.find((f) => f.type === 'repair_point'), mending = [];
+  if (fr) for (const [i, type] of ['tank', 'armored_car'].entries()) {
+    const u = game.spawn(me, type, { x: wrapX(fr.x + best.d.x * 1.15 + (i - .5) * .7 * -best.d.z), z: fr.z + best.d.z * 1.15 + (i - .5) * .7 * best.d.x }, .05);
+    if (u) { u.hp = Math.round(u.maxHp * .35); u.mode = 'guard'; u.stance = 'holdFire'; u.yaw = yaw + Math.PI; if ('turretYaw' in u) u.turretYaw = u.yaw; mending.push(u.id); }
+  }
   // the nearest neutral settlements (one of each kind) and point sites (one of each kind)
   const at = (s) => ({ id: s.id, kind: s.kind, x: s.x, z: s.z });
   const seen = new Set(), cities = [];
@@ -928,7 +934,7 @@ export function stageArt(game) {
       name: 'fbart', arena: home.tile, A: inf.map((u) => u.id), B: [],
       fb: { home: { id: home.id, x: home.x, z: home.z }, field: best.c, row: { x: best.d.x, z: best.d.z }, yaw,
         second: second ? at(second) : null, facilities, fieldworks: field, inf: inf.map((u) => u.id), infTypes,
-        air: air.map((u) => u.id), airTypes, cities, points },
+        air: air.map((u) => u.id), airTypes, cities, points, fieldRepair: fr ? { id: fr.id, x: fr.x, z: fr.z } : null, mending },
     } },
   };
 }

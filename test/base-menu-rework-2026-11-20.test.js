@@ -14,7 +14,6 @@ const { beginProduction, runProduction } = await import('../server/sim/actionPro
 const { jobScore } = await import('../server/sim/actionEngineers.js');
 const { incoming, stampUnit, structureDef } = await import('../server/sim/actionUnitUpgrades.js');
 const { serializeGame, restoreGame, stateHash } = await import('../server/sim/persist.js');
-const { outpostPlots } = await import('../server/sim/actionOutposts.js');
 
 const create = (seed = 41) => new ActionGame({ id: 'bmr-' + seed, seed, style: 'pangaea', slots: [{ human: true }, { human: true }] });
 const rich = (g, age = 2) => { for (const c of g.civs) { c.res = { materials: 1e5, energy: 1e5 }; c.age = age; } };
@@ -44,11 +43,6 @@ test('four units per production building, militia and scout buggies at the headq
       assert.ok(u.tiers[0].cost.materials < u.tiers[2].cost.materials);
     }
   }
-  // an outpost trains militia from tier 1, buggies from tier 2
-  const fort = { type: 'fort', level: 1 };
-  assert.ok(trainsAt(fort, 'militia') && !trainsAt(fort, 'scout_buggy'));
-  assert.ok(trainsAt({ type: 'fort', level: 2 }, 'scout_buggy'));
-  assert.ok(!trainsAt(fort, 'technical') && trainsAt({ type: 'fort', level: 2 }, 'technical'), 'technicals from outpost tier 2');
   const g = create(); rich(g, 0);
   const hq = hqOf(g), barracks = addFacility(g, g.civs[0], g.sites[0], 'barracks', openSlots(g, g.sites[0])[0], { instant: true });
   assert.ok(!g.command(0, { c: 'train', id: hq.id, type: 'militia' }).error);
@@ -182,42 +176,9 @@ test('perimeter turrets choose a path and deepen it; the centre turret; the old 
   assert.equal(g.siteWire(site, g.civs[0], true).aa, 1, 'the airburst fuze gives the base its AA');
 });
 
-test('outposts: tiny bases with one plot per tier, militia then buggies, an engineer at tier 3; no New Base', () => {
-  const g = create(); rich(g);
-  const civ = g.civs[0];
+test('no New Base (the Outpost has left the game too: fb/nooutpost)', () => {
   assert.equal(ACTION_BUILDINGS.base_site, undefined);
-  // an outpost beside the base, in own territory
-  let fort = null;
-  const home = g.sites[0];
-  for (let r = 3; r <= 5 && !fort; r += .5) for (let k = 0; k < 12 && !fort; k++) {
-    const p = { x: home.x + Math.sin(k * Math.PI / 6) * r, z: home.z + Math.cos(k * Math.PI / 6) * r };
-    const res = g.command(0, { c: 'fieldBuild', type: 'fort', point: p });
-    if (!res.error) fort = g.buildings.get(res.building);
-  }
-  assert.ok(fort, 'an outpost could be placed');
-  fort.done = true; fort.progress = 1; fort.hp = fort.maxHp; fort.state = 'operational';
-  assert.ok(!g.command(0, { c: 'train', id: fort.id, type: 'militia' }).error);
-  assert.ok(g.command(0, { c: 'train', id: fort.id, type: 'scout_buggy' }).error, 'buggies from tier 2');
-  assert.ok(g.command(0, { c: 'train', id: fort.id, type: 'technical' }).error, 'technicals from tier 2');
-  assert.ok(!g.command(0, { c: 'outpostBuild', id: fort.id, type: 'depot' }).error);
-  assert.equal(g.command(0, { c: 'outpostBuild', id: fort.id, type: 'power_plant' }).code, 'plots', 'one plot per tier');
-  assert.equal(g.command(0, { c: 'outpostBuild', id: fort.id, type: 'airfield' }).code, 'type');
-  assert.ok(!g.command(0, { c: 'upgradeBuilding', id: fort.id }).error);
-  productionStep(g, 30);
-  assert.equal(fort.level, 2);
-  assert.ok(!g.command(0, { c: 'train', id: fort.id, type: 'scout_buggy' }).error);
-  assert.ok(!g.command(0, { c: 'train', id: fort.id, type: 'technical' }).error);
-  assert.ok(!g.command(0, { c: 'outpostBuild', id: fort.id, type: 'power_plant' }).error);
-  assert.equal(outpostPlots(g, fort).length, 2);
-  assert.ok(outpostPlots(g, fort).every((b) => b.site === -1 && b.outpost === fort.id));
-  assert.ok(!engineers(g).some((u) => u.outpost === fort.id), 'no engineer before tier 3');
-  assert.ok(!g.command(0, { c: 'upgradeBuilding', id: fort.id }).error);
-  productionStep(g, 40);
-  run(g, 3);
-  assert.equal(engineers(g).filter((u) => u.outpost === fort.id).length, 1, 'tier 3: one engineer');
-  // plot facilities build themselves and produce
-  run(g, 30);
-  assert.ok(outpostPlots(g, fort).every((b) => b.done));
+  assert.equal(ACTION_BUILDINGS.fort, undefined);
 });
 
 test('an older save: moved units refunded, New Base and perimeter levels refunded, health and production intact', () => {

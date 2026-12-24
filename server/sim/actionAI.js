@@ -1,7 +1,7 @@
 import { T, aiLevel, aiProfile } from './constants.js';
 import { NB, disk } from './hex.js';
 import { ACTION_BUILDINGS, ACTION_UNITS, MISSILE_PROJECT, TIERS, trainsAt } from './actionDefinitions.js';
-import { aiOutpost, aiUpgrades } from './actionAIUpgrades.js';   // 2026-11-20 per-building upgrades and outposts (BASE_MENU_REWORK.md §8)
+import { aiUpgrades } from './actionAIUpgrades.js';   // 2026-11-20 per-building upgrades (BASE_MENU_REWORK.md §8)
 import { advanceBase, armyCapacity, canPay, construct, constructDefense, demolish, establish, facilitiesAt, fieldCost, fortifyBase, headquarters, openSlots, train,
   upgradeBuilding, settlementCost } from './actionBases.js';
 import { aiArmyLimit, productionCommitment, queuedCount } from './actionProduction.js';
@@ -361,8 +361,7 @@ function buildArmy(game, civ, bases, own, observed, p) {
   // facilities idle between plans and it builds up more slowly (a readable, forgiving handicap; no hidden numbers)
   const queueCap = ease >= .6 ? 1 : 2;
   const hqs = bases.map((s) => headquarters(game, s)).filter(Boolean);
-  const forts = [...game.buildings.values()].filter((b) => b.owner === civ.id && b.type === 'fort');
-  const light = (b) => b.type === 'barracks' || b.type === 'town' || b.type === 'fort';
+  const light = (b) => b.type === 'barracks' || b.type === 'town';
   // R55 verify (2026-12-19: 1 bomber in 20 4v4s): when the wing's next airframe is a bomber, the airfield buys first.
   // Last in line, it found the stock spent on cheaper units every plan and idled (no helicopters either) waiting for it.
   // fb/aiair: so does the airfield whenever the wing is short of its share (airPick names an airframe only then): last in
@@ -371,7 +370,7 @@ function buildArmy(game, civ, bases, own, observed, p) {
   // fb/aiair: and while the wing is well short of its share the other facilities leave its next airframe's price in the
   // stock (not while the army is badly short, nor for urgent answers), so the airfield is not starved plan after plan
   let airSave = null;
-  const facilities = [...bases.flatMap((s) => facilitiesAt(game, s)), ...hqs, ...forts].filter((b) => b.done && ACTION_BUILDINGS[b.type].trains && queuedCount(b) < queueCap)
+  const facilities = [...bases.flatMap((s) => facilitiesAt(game, s)), ...hqs].filter((b) => b.done && ACTION_BUILDINGS[b.type].trains && queuedCount(b) < queueCap)
     .sort((a, b) => Number(first(b)) - Number(first(a)) || Number(light(a)) - Number(light(b)) || a.id - b.id);
   // shorestuck (2026-12-21): the rally lies on the ground route to the objective (routeStaging), not on the straight line
   // (on an archipelago that line crosses the sea, and new units gathered on whatever shore was nearest it)
@@ -965,10 +964,8 @@ function developBases(game, civ, bases, own, p) {
   // pacing (2026-12-22): a city waiting for its headquarters comes before the unit lines and the perimeter paths
   const settle = settleFirst(game, civ, bases);
   if (!saving && (!settle || civ.res.materials > settlementCost(game, civ, settle.claimRoad).materials + 300)) aiUpgrades(game, civ, bases, own, p.observed || [], p);
-  if (saving || game.time < 420 || bases.length >= 5 || civ.res.materials < 1350 || p.state === 'Expanding' || game.time < (p.newBaseAt || 0)) return;
-  // the New Base left the game (2026-11-20): an outpost toward the enemy instead (actionAIUpgrades.aiOutpost)
-  p.newBaseAt = game.time + 30;
-  if (aiOutpost(game, civ, bases, p)) note(game, p, 'Founding an outpost.');
+  // (the New Base left the game 2026-11-20 and its replacement, the Outpost, fb/nooutpost 2026-12-24: the AI expands by
+  // capturing settlements, the Expanding state)
 }
 
 // Perf (2026-11-19, TELEMETRY_ANALYSIS_2026-11-19 B1): a plan call is bounded.

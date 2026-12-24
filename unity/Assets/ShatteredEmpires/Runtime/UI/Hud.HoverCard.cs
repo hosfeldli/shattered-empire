@@ -271,9 +271,8 @@ namespace SE.Runtime.UI
                 case "turret": case "at_emplacement": return "Anti-armor gun · strong vs vehicles";
                 case "aa_battery": return "Anti-air · engages aircraft only";
                 case "artillery_post": return "Howitzer · long range, slow to traverse";
-                case "fort": case "outpost": return "Outpost · heavy gun, claims ground";
                 case "sensor_post": return "Radar · wide vision";
-                case "repair_point": return "Repairs nearby vehicles";
+                case "repair_point": return "Field Repair · mends nearby units and structures";
                 default:
                     var desc = ProtocolDecoder.Str(Defs?["BUILDINGS"]?[type ?? ""]?["desc"], "");
                     int stop = desc.IndexOf('.');

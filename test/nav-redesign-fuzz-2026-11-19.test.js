@@ -53,7 +53,7 @@ function field(seed) {
     if (r() < .5) { const row = 3 + Math.floor(r() * (ROWS - 6)); S.paintRoad(sim, g, [area.at(row, col - 1), area.at(row, col), area.at(row, col + 1)], 2); }
   }
   // field structures at random angles
-  const types = ['bunker', 'barricade', 'guard_post', 'turret', 'repair_point', 'fort'];
+  const types = ['bunker', 'barricade', 'guard_post', 'turret', 'repair_point', 'artillery_post'];
   for (let k = 0; k < 18; k++) {
     const t = pick(), c = centerOf(t);
     if (!Number.isFinite(g.nav.cost(t, c.x, c.z, ACTION_UNITS.rifle_squad)) && g.world.terr[t] !== T.GRASS) continue;

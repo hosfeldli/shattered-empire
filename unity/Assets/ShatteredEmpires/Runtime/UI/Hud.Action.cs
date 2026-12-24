@@ -17,7 +17,7 @@ namespace SE.Runtime.UI
     {
         static readonly string[] TierLabels = { "I", "II", "III" };
         static readonly string[] Facilities = { "depot", "power_plant", "barracks", "motor_works", "heavy_weapons", "airfield", "advanced_lab", "missile_silo" };
-        static readonly string[] Defenses = { "barricade", "guard_post", "bunker", "turret", "aa_battery", "sensor_post", "repair_point", "artillery_post", "fort" };
+        static readonly string[] Defenses = { "barricade", "guard_post", "bunker", "turret", "aa_battery", "sensor_post", "artillery_post", "repair_point" };   // fb/nooutpost: Field Repair in the Outpost's place
 
         static string Tier(int tier) => TierLabels[Mathf.Clamp(tier - 1, 0, 2)];
 

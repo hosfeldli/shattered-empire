@@ -29,7 +29,7 @@ const P = ['warlord', 'merchant', 'builder'];
 const n = job.teamOf ? job.teamOf.length : job.players;
 const slots = Array.from({ length: n }, (_, i) => ({ human: false, difficulty: 'adaptive', personality: P[(i + job.seed) % 3] }));
 const g = new ActionGame({ id: 'style-' + job.id + '-' + job.seed, seed: job.seed, map: job.id, slots, ...(job.teamOf ? { teamOf: job.teamOf, teamSize: Math.max(...job.teamOf.map((t) => job.teamOf.filter((x) => x === t).length)) } : {}) });
-const ARMED = new Set(['bunker', 'turret', 'guard_post', 'fort', 'aa_battery', 'artillery_post', 'city_turret']);
+const ARMED = new Set(['bunker', 'turret', 'guard_post', 'aa_battery', 'artillery_post', 'city_turret']);
 const works = g.civs.map(() => new Set()), raiders = g.civs.map(() => new Set()), firstPush = g.civs.map(() => null), contact = { t: null };
 let error = null;
 try {
