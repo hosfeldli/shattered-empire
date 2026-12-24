@@ -250,8 +250,24 @@ export function pointAlong(game, R, at) {
     }
     if (k < 0) k = i;
   }
-  const c = centerOf(R.tiles[k]);
+  // aimarch: off a rock or a settlement centre on that hex (a hex centre is no standing point by itself)
+  const c = groundSpot(game, centerOf(R.tiles[k]), [TRACKED, R.def, INFANTRY], 1.6) || centerOf(R.tiles[k]);
   return { x: c.x, z: c.z, left: R.total - R.cum[k] };
+}
+/**
+ * aimarch (2026-12-23): the nearest point to `p` (within `max`) the first class of `defs` that can stand near it can
+ * stand on, in that class's land region at `p` when `p` lies in one (never across a river or on another island); null when
+ * none of the classes can stand within `max`. Rocks, settlement centres, walls and water all fail canStand.
+ */
+export function groundSpot(game, p, defs = [TRACKED, INFANTRY], max = 2.5) {
+  const nav = game.nav, t = tileAt(p.x, p.z);
+  for (const def of defs) {
+    if (nav.canStand(p.x, p.z, def)) return { x: p.x, z: p.z };
+    const comp = t >= 0 ? nav.componentOf(t, def) : -1;
+    const s = nav.nearest(p, def, max, comp > 0 ? (x, z) => nav.componentOf(tileAt(x, z), def) === comp : null);
+    if (s) return s;
+  }
+  return null;
 }
 /** The ground classes a group needs routes for, most restrictive first (wheeled, tracked, infantry). */
 export function routeClasses(units) {
@@ -269,7 +285,7 @@ export function routeStaging(game, holder, home, target, frac) {
   const memo = holder.stagingMemo;
   if (memo?.key === key && game.time - memo.at < 60) return { x: memo.x, z: memo.z };
   const R = routeAlong(game, home, target);
-  const p = R ? pointAlong(game, R, R.total * frac) : lerp(game, home, target, frac);
+  const p = R ? pointAlong(game, R, R.total * frac) : (({ x, z }) => groundSpot(game, { x, z }) || { x, z })(lerp(game, home, target, frac));
   holder.stagingMemo = { key, at: game.time, x: p.x, z: p.z };
   return { x: p.x, z: p.z };
 }
@@ -968,7 +984,7 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
  * distance the body closes (here) and damage to the objective (engage, once there). Early raids, probes and pushes keep
  * the muster-at-the-rally march.
  */
-export const APPROACH = { near: 24, bound: 14, body: .7, fight: 150, beaten: 1.85, regroup: 35, stale: 45 }   // 2026-12-19: regroup 20 -> 35 (order reversals);
+export const APPROACH = { near: 24, bound: 14, body: .7, fight: 150, beaten: 1.85, regroup: 35, stale: 45, stall: 60 }   // aimarch: stall (s);   2026-12-19: regroup 20 -> 35 (order reversals);
 const lateOperation = (game, p) => p.state === 'Final Assault' || lateClock(game) > ADAPT.free;
 
 function approachMarch(game, civ, p, assault, unitsOf, enemy, home, target) {
@@ -977,6 +993,7 @@ function approachMarch(game, civ, p, assault, unitsOf, enemy, home, target) {
   for (const f of assault) {
     const ground = unitsOf(f).filter((u) => !isAir(u));
     if (!ground.length) { f.fieldSince = null; continue; }
+    if (f.noApproach) continue;   // aimarch: a bound it could not close on: the rally muster instead (below)
     // the body: the nearest APPROACH.body of the members (fresh reinforcements far behind do not anchor it at home)
     const ds = ground.map((u) => distance(u, target)).sort((a, b) => a - b);
     const body = ds.slice(0, Math.max(1, Math.ceil(ds.length * APPROACH.body)));
@@ -1038,6 +1055,19 @@ function approachMarch(game, civ, p, assault, unitsOf, enemy, home, target) {
     }
     f.boundAt = game.time;
     if (!f.wp) { f.wpDist = null; march(game, f, ground, target, true); continue; }
+    // aimarch (2026-12-23): a bound the body does not close on (APPROACH.stall s without the body's median gaining on the
+    // waypoint, out of a fight) is given up: the force musters at its rally and goes in from there. Traced on mirefen_gap:
+    // 100+ troops of a Final Assault stood 11-25 off an unreachable bound for six minutes, 26 off the objective.
+    const wpKey = Math.round(f.wp.x * 4) + ':' + Math.round(f.wp.z * 4);
+    const toWp = ground.map((u) => distance(u, f.wp)).sort((a, b) => a - b), mid = toWp[Math.floor(toWp.length * APPROACH.body / 2)];
+    if (f.wpKey !== wpKey) { f.wpKey = wpKey; f.wpBest = mid; f.wpGainAt = game.time; }
+    else if (f.wpBest > mid + .65 || inFight) { f.wpBest = Math.min(f.wpBest, mid); f.wpGainAt = game.time; }
+    if (game.time - f.wpGainAt > APPROACH.stall) {
+      f.noApproach = true; f.wp = null; f.wpDist = null;
+      note(game, p, 'The march is held up: the force gathers at its rally instead.');
+      march(game, f, ground, target, true);
+      continue;
+    }
     // everyone not fighting heads for the waypoint (members ahead wait there, stragglers catch up), fighting their way
     const idle = ground.filter((u) => needsOrder(game, u, f.wp, 3));
     if (idle.length) {
@@ -1061,7 +1091,7 @@ function wayPoint(game, units, target, dist) {
   const cx = units.reduce((n, u) => n + game.dx(target.x, u.x), 0) / units.length, cz = units.reduce((n, u) => n + u.z - target.z, 0) / units.length;
   const len = Math.hypot(cx, cz) || 1, k = Math.min(1, dist / len);
   const point = { x: wrapX(target.x + cx * k), z: target.z + cz * k };
-  return game.nav.nearest(point, INFANTRY, 3) || null;
+  return groundSpot(game, point, [TRACKED, INFANTRY], 3);   // aimarch: ground a tank can stand on first
 }
 
 /**
