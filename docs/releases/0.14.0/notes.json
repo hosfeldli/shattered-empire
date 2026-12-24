@@ -117,7 +117,10 @@
       "Destroyed wall sections leave concrete rubble in the breach, which troops can cross. Mending the wall clears it.",
       "Walled cities have at least four gates spread round the wall, each wide enough for tanks. Your troops leave and enter by the nearest gate, and production heads straight out to its rally point.",
       "Pathing knows the walls: your units route through your gates and round hostile walls without stopping at them. Troops sent into a hostile walled city go straight to its nearest gate or breach.",
-      "Large rocks no longer appear on the routes between bases, at bridge and ford mouths or in narrow passes, and always leave room to pass between them."
+      "Large rocks no longer appear on the routes between bases, at bridge and ford mouths or in narrow passes, and always leave room to pass between them.",
+      "The ground inside a headquarters is solid. Vehicles no longer get routed into the gaps between its blocks and stuck there, and guards no longer stand inside it.",
+      "City walls look like cast concrete: capped panels with joints, form-tie holes and grime at the foot, in the same tone as their towers. Damaged walls show cracks, spalled chunks and bare rebar.",
+      "Wall gates read as gates: framed steel leaves swung open, team stripes on the piers and a painted threshold across the opening."
      ]
     }
    ]
