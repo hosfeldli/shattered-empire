@@ -51,6 +51,7 @@ namespace SE.Runtime.UI
             pickingMode = PickingMode.Ignore;
 
             BuildTitleBackdrop();   // MainMenu.Title.cs: the scrims, embers and corner marks of the title screen (behind the frame)
+            BuildMireBackdrop();    // MainMenu.Mire.cs: the tar creeping in behind the Blight's pages
             frame = Box("se-menu-frame", this);
             frame.pickingMode = PickingMode.Position;
             pageHost = Box("se-menu-page-host", frame);
@@ -199,25 +200,36 @@ namespace SE.Runtime.UI
             {
                 case "root": case "root_compact": break;
                 case "root_focus": schedule.Execute(() => { NavigateFocus(1); NavigateFocus(1); }).StartingIn(150); break;   // the second item focused (keyboard / controller look)
-                case "lobby":
+                case "lobby": case "lobby_blight":
                     Go("multiplayer");
-                    ShowLobby(new JObject
+                    ShowLobby(ReviewRoom(id == "lobby_blight"));
+                    break;
+                case "skirmish_teams":   // 3 v 2: you and an AI ally, against two AIs with an empty seat
+                    soloSetup.Objective = "domination"; soloSetup.Format = "3v3"; soloSetup.Ais.Clear();
+                    for (int k = 0; k < 5; k++) soloSetup.Ais.Add(new AiSeatOption { Personality = k % 2 == 0 ? "warlord" : "builder", Closed = k == 4 });
+                    Go("skirmish"); break;
+                case "blight_teams":   // a squad of three against the Mire
+                    blightSetup.Format = "3v3"; (blightSetup.Rules ??= new MatchRulesOptions()).BlightMode = "survival"; Go("blight"); break;
+                case "blight_versus":   // Versus: two teams, each against the same Mire
+                    blightSetup.Format = "2v2"; (blightSetup.Rules ??= new MatchRulesOptions()).BlightMode = "versus"; Go("blight"); break;
+                case "friends": case "code": case "browse": Go("multiplayer"); Go(id); break;
+                case "guide": Go("training"); Go("guide"); break;
+                default: Go(id); break;
+            }
+        }
+
+        /// <summary>A review lobby: 2v2 with the host, an AI, a guest and an open seat (against the Blight when <paramref name="blight"/>).</summary>
+        static JObject ReviewRoom(bool blight) => new JObject
                     {
                         ["t"] = "room", ["code"] = "k3x9qa", ["match"] = "k3x9qa", ["name"] = "Commander's match", ["status"] = "lobby",
-                        ["mode"] = "pvp", ["mapSize"] = 152, ["teamSize"] = 2, ["teams"] = 2, ["format"] = "2v2", ["map"] = "random", ["mapName"] = "Random",
+                        ["mode"] = "pvp", ["objective"] = blight ? "horde" : "domination", ["rules"] = blight ? new JObject { ["blightMode"] = "survival", ["blightDifficulty"] = "veteran" } : null, ["mapSize"] = 152, ["teamSize"] = 2, ["teams"] = 2, ["format"] = "2v2", ["map"] = "random", ["mapName"] = "Random",
                         ["host"] = "Commander", ["you"] = 0, ["isHost"] = true, ["canStart"] = true, ["open"] = 1, ["waitForReady"] = true,
                         ["slots"] = new JArray(
                             new JObject { ["name"] = "Commander", ["human"] = true, ["taken"] = true, ["connected"] = true, ["ready"] = true, ["host"] = true },
                             new JObject { ["name"] = "AI", ["human"] = false, ["difficulty"] = "adaptive", ["personality"] = "warlord" },
                             new JObject { ["name"] = "Guest", ["human"] = true, ["taken"] = true, ["connected"] = true, ["ready"] = false },
                             new JObject { ["name"] = "Open seat", ["human"] = true, ["taken"] = false, ["connected"] = false, ["ready"] = false }),
-                    });
-                    break;
-                case "friends": case "code": case "browse": Go("multiplayer"); Go(id); break;
-                case "guide": Go("training"); Go("guide"); break;
-                default: Go(id); break;
-            }
-        }
+                    };
 
         // ------------------------------------------------------------------ navigation
         void Go(string id)
@@ -257,6 +269,7 @@ namespace SE.Runtime.UI
             EnableInClassList("se-menu--title", title);
             frame.EnableInClassList("se-menu-frame--title", title);
             if (title) RefreshTitle();   // MainMenu.Title.cs: captions follow the setups changed meanwhile
+            SyncMire();   // MainMenu.Mire.cs: the Blight's pages switch to the Mire's own look and sound
         }
 
         void Back() => HandleEscape();
@@ -512,7 +525,7 @@ namespace SE.Runtime.UI
         VisualElement BuildSetup()
         {
             string kind = setupKind;
-            var p = SubPage(watching ? "Watch AI Match" : blightPage ? "Blight · against the Mire" : "New Skirmish");
+            var p = SubPage(watching ? "Watch AI Match" : blightPage ? "Blight" : "New Skirmish");
             var columns = Box("se-menu-columns", p.Content);
             var left = Box("se-menu-column", columns);
             var right = Box("se-menu-column", columns);
@@ -524,17 +537,22 @@ namespace SE.Runtime.UI
             // ---- Blight: the Mire's mode and difficulty lead the page (the objective is fixed)
             if (blightPage)
             {
-                Section("The Mire", left, true);
-                Line("Hold your walls against waves of tar creatures. 1v1 is solo; 2v2 brings an AI ally (or a friend: host a lobby).", "se-menu-note se-menu-note--wrap", left);
                 skirmishVictorySeg = null; skirmishVictoryHelp = null;
-                blightRefresh = BlightOptions(left, () => "horde", () => skirmish.Rules, (k, val) => SetBlightRule(skirmish.Rules ??= new MatchRulesOptions(), k, val),
+                MireHero(left);   // MainMenu.Mire.cs: the Mire's own screen, its title and threat line
+                Section("The tide", left);
+                blightRefresh = BlightOptions(left, () => "horde", () => skirmish.Rules, (k, val) => { SetBlightRule(skirmish.Rules ??= new MatchRulesOptions(), k, val); FillSkirmishAis(); RefreshMireHero(); },
                     () => FindMap(skirmish.Map)?.HordeOnly == true);
                 skirmishBlightRefresh = blightRefresh;
             }
 
             // ---- sides: the format, then one row per seat (you, allies, rivals) with each AI's settings
-            Section(watching ? "Nations" : blightPage ? "Squad" : "Sides", left, !blightPage);
+            Section(watching ? "Nations" : blightPage ? "Who holds the walls" : "Sides", left, !blightPage);
             skirmishFormatSeg = new FormatPicker(SkirmishFormat, v => SetSkirmishFormat(v), left);
+            // the Blight's co-op: a squad size instead of teams (MainMenu.Teams.cs)
+            skirmishSquadRow = Box("se-format-row se-squad-row", left);
+            Line(watching ? "Squad" : "Squad size", "se-format-caption", skirmishSquadRow);
+            skirmishSquadSeg = UiKit.Segmented(Options(SquadOptions), SquadFormat(SquadOf(SkirmishFormat)), v => SetSkirmishFormat(v), skirmishSquadRow, 58);
+            skirmishSquadSeg.tooltip = "How many commanders hold the walls together: you and up to three AI allies";
             skirmishAiList = Box("se-ai-list se-ai-list--seats", left);
             skirmishSides = Line("", "se-menu-help-line", left);
             skirmish.Difficulty = "adaptive";
@@ -552,12 +570,15 @@ namespace SE.Runtime.UI
                         if (victoryHelp != null) victoryHelp.text = HelpFor(VictoryHelp, v);
                         ClearInapplicableBlight(skirmish.Rules, v);   // MainMenu.Blight.cs
                         blightRefresh?.Invoke();
+                        if (v == "horde" && kind == "solo") { OpenBlightFromSkirmish(); return; }   // MainMenu.Mire.cs: its own screen
+                        SyncSkirmish();   // the seats regroup at once (Watch AI against the Blight: one squad)
+                        SyncMire();
                     }, left, 99);   // four victory options (Blight added) in the formats row width
                 victoryHelp = Line(HelpFor(VictoryHelp, skirmish.Objective), "se-menu-help-line", left);
                 skirmishVictoryHelp = victoryHelp;
                 ClearInapplicableBlight(skirmish.Rules, skirmish.Objective);
                 // Blight mode and difficulty (Victory = Blight) or an outbreak (other victories); a Blight lane map locks Victory
-                blightRefresh = BlightOptions(left, () => skirmish.Objective, () => skirmish.Rules, (k, val) => SetBlightRule(skirmish.Rules ??= new MatchRulesOptions(), k, val),
+                blightRefresh = BlightOptions(left, () => skirmish.Objective, () => skirmish.Rules, (k, val) => { SetBlightRule(skirmish.Rules ??= new MatchRulesOptions(), k, val); FillSkirmishAis(); },
                     () => FindMap(skirmish.Map)?.HordeOnly == true);
                 skirmishBlightRefresh = blightRefresh;
             }
@@ -814,7 +835,7 @@ namespace SE.Runtime.UI
                 skirmishPicker.Seats = MapPreview.Seats(SkirmishFormat);
                 skirmishPicker.Format = SkirmishFormat;
                 skirmishPicker.RandomStyle = skirmish.Style;
-                skirmishPicker.ClosedSeats = SkirmishClosedMask();
+                skirmishPicker.ClosedSeats = SkirmishClosedMask() | SquadSpareMask();   // the Blight's co-op: only the squad's starts
                 skirmishPicker.Selected = skirmish.Map;
                 skirmishPicker.Refresh();
             }
@@ -832,69 +853,7 @@ namespace SE.Runtime.UI
             return string.Join(" v ", parts) + (teams == perTeam.Count ? "" : " · a side is empty");
         }
 
-        void FillSkirmishAis()
-        {
-            if (skirmishAiList == null) return;
-            UiKit.EnterAdded(skirmishAiList, skirmishAiList.childCount);   // added seats ease in
-            skirmishAiList.Clear();
-            string format = SkirmishFormat;
-            int ts = MapPreview.TeamSizeOf(format);
-            bool ffa = format.StartsWith("ffa", StringComparison.Ordinal);
-            bool random = SkirmishRandom;
-            int teams = Mathf.Max(2, MapPreview.Seats(format) / Mathf.Max(1, ts));
-            var perTeam = new int[teams];
-
-            // you: seat 0, team 1 (Watch AI Match has no seat of yours: every seat is an AI)
-            if (!watching)
-            {
-                perTeam[0] = 1;
-                var you = Box("se-ai-row se-ai-row--you", skirmishAiList);
-                Box("se-team-dot", you).style.backgroundColor = (Color)MapPreview.TeamColor(0);
-                Line(ffa ? "You" : "You · Team 1", "se-ai-row-name", you);
-                Line(string.IsNullOrEmpty(game.PlayerName) ? "Commander" : game.PlayerName, "se-ai-row-tag", you);
-                IncomeControl(you, skirmish.PlayerIncome, true, v => skirmish.PlayerIncome = v);   // Ticket 4
-            }
-
-            for (int i = 0; i < skirmish.Ais.Count; i++)
-            {
-                var ai = skirmish.Ais[i];
-                int seat = i + SeatBase, team = seat / ts, index = i;
-                bool closed = ai.Closed;
-                if (!closed && team < teams) perTeam[team]++;
-                var row = Box("se-ai-row", skirmishAiList);
-                row.EnableInClassList("se-ai-row--closed", closed);
-                var dot = Box("se-team-dot", row);
-                dot.style.backgroundColor = closed ? (Color)new Color32(0, 0, 0, 0) : (Color)MapPreview.TeamColor(team);
-                dot.EnableInClassList("se-team-dot--empty", closed);
-                string who = watching ? (ffa ? $"Nation {seat + 1}" : $"Nation {seat + 1} · Team {team + 1}")
-                    : ffa ? $"Rival {seat}" : team == 0 ? "Ally" : $"Rival · Team {team + 1}";
-                if (closed)
-                {
-                    Line(who + " · seat left empty", "se-ai-row-name se-ai-row-name--closed", row);
-                    SmallButton("+ AI", () => { ai.Closed = false; SyncSkirmish(); }, row, "Put an AI in this seat again");
-                    continue;
-                }
-                Line(who, "se-ai-row-name", row);
-                ai.Difficulty = "adaptive";
-                Cycle(PersonalityIds, PersonalityNames, ai.Personality, v => ai.Personality = v, row, "Personality: Warlord attacks early, Merchant builds an economy, Builder fortifies");
-                IncomeControl(row, ai.Income, true, v => ai.Income = v);   // Ticket 4
-                var remove = UiKit.IconButton("close", () =>
-                {
-                    if (!SidesPlayable(index)) { SetStatus(watching ? "At least two sides need an AI nation" : "Both sides need at least one player"); return; }
-                    ai.Closed = true;
-                    SyncSkirmish();
-                }, "Leave this seat empty (uneven sides: 2 v 1, 1 v 3 …)", row, 26);
-                remove.AddToClassList("se-lobby-icon");
-                remove.SetEnabled(SidesPlayable(index));
-            }
-            // a custom map: which team starts on which base (MainMenu.Builder.cs, MAP_BUILDER_TEAMS.md)
-            if (!random && skirmish.Map == "custom" && skirmishSketch != null)
-                BaseOwnerRows(skirmishAiList, skirmishSketch, MapPreview.Seats(format), ts, SkirmishClosedMask(), ffa, true,
-                    next => { skirmishSketch = next; skirmishCustom = next.ToEntry(); SyncSkirmish(); });
-            if (skirmishSides != null)
-                skirmishSides.text = SidesText(perTeam, ffa, watching ? "AI nations" : "players") + (skirmish.Ais.Count < 2 ? "" : " · ✕ leaves a seat empty for uneven sides") +
-                    (!random && FindMap(skirmish.Map) is MapCatalogEntry sm && sm.Players > MapPreview.Seats(format) ? $" · {sm.Name} has {sm.Players} starts; the spare ones stay neutral" : "");
-        }
+        // FillSkirmishAis: MainMenu.Teams.cs (the seats grouped by side)
 
         // ------------------------------------------------------------------ multiplayer
         Label mpSocial;
@@ -1394,7 +1353,8 @@ namespace SE.Runtime.UI
             string code = r?.Code ?? lobbyCode;
             bool isHost = r != null && r.IsHost;
             bool spectator = r != null && r.Spectator;
-            if (lobbyTitle != null) lobbyTitle.text = r != null && !string.IsNullOrEmpty(r.Name) ? "Lobby · " + r.Name : "Lobby";
+            string lobbyWord = r != null && r.Objective == "horde" ? "Blight lobby" : "Lobby";   // the Mire's own screen (MainMenu.Mire.cs)
+            if (lobbyTitle != null) lobbyTitle.text = r != null && !string.IsNullOrEmpty(r.Name) ? lobbyWord + " · " + r.Name : lobbyWord;
             lobbyCodeLabel.text = string.IsNullOrEmpty(code) ? "······" : code;
 
             // format: editable by the host; a format the buttons do not offer (ffa5) still reads correctly
@@ -1417,28 +1377,8 @@ namespace SE.Runtime.UI
             {
                 int teamSize = Mathf.Max(1, r.TeamSize);
                 int teams = Mathf.Max(r.Teams, (r.Seats.Count + teamSize - 1) / teamSize);
-                int myTeam = r.You >= 0 && r.You < r.Seats.Count ? r.Seats[r.You].Team : -1;
                 var perTeam = new int[teams];
-                for (int t = 0; t < teams; t++)
-                {
-                    var team = Box("se-lobby-team", lobbySeats);
-                    var head = Box("se-lobby-team-head", team);
-                    var swatch = Box("se-team-dot", head);
-                    swatch.style.backgroundColor = (Color)MapPreview.TeamColor(t);
-                    Line(teamSize == 1 && teams > 2 ? "Player " + (t + 1) : "Team " + (t + 1), "se-lobby-team-title", head);
-                    Box("se-menu-spacer", head);
-                    if (t != myTeam && myTeam >= 0 && HasFreeSeat(r, t))
-                    {
-                        int target = t;
-                        SmallButton("Join team", () => game.SendLobby(LobbyMessages.Team(target)), head, "Move to this team");
-                    }
-                    for (int i = t * teamSize; i < Mathf.Min(r.Seats.Count, (t + 1) * teamSize); i++)
-                    {
-                        if (!r.Seats[i].Closed) perTeam[t]++;
-                        else if (i < 63) closedMask |= 1UL << i;
-                        SeatRow(r, i, team, random);
-                    }
-                }
+                FillLobbySeats(r, random, perTeam, ref closedMask);   // MainMenu.Teams.cs: a card per side, or the squad against the Mire
                 int readyHumans = 0;
                 foreach (var s in r.Seats) if (s.Human && s.Taken) { humans++; if (s.Ready) readyHumans++; }
                 // a custom map: the host assigns the bases to teams (sent as the room's sketch; guests see it)
@@ -1448,7 +1388,8 @@ namespace SE.Runtime.UI
                 var lm = r.Map == "custom" ? lobbyCustom : FindMap(r.Map);
                 // who is ready, in words (the per-row icon is small): "2 of 3 players ready"
                 string readyText = humans > 1 ? $" · {readyHumans} of {humans} players ready" : "";
-                lobbySides.text = SidesText(perTeam, format.StartsWith("ffa", StringComparison.Ordinal)) + readyText +
+                bool squadOnly = BlightCoop(r.Objective, MatchRulesOptions.FromJson(r.Rules));
+                lobbySides.text = (squadOnly ? perTeam[0] + " in the squad against the Mire" : SidesText(perTeam, format.StartsWith("ffa", StringComparison.Ordinal))) + readyText +
                     (isHost ? " · Close leaves an empty seat out (uneven sides)" : "") +
                     (lm != null && lm.Players > r.Seats.Count ? $" · {lm.Name} has {lm.Players} starts; the spare ones stay neutral" : "");
             }
@@ -1500,6 +1441,7 @@ namespace SE.Runtime.UI
                 (customRules.Length > 0 ? " · " + customRules : "");
             if (isHost) SyncLobbyRulesEditor(r);
             lobbyRules.tooltip = r == null ? null : HelpFor(VictoryHelp, r.Objective) + " " + HelpFor(StartResHelp, r.StartRes);
+            SyncMire();   // a Blight lobby takes the Mire's look (MainMenu.Mire.cs)
 
             lobbyMap.text = r == null ? "" : (!string.IsNullOrEmpty(lobbyMapName) ? lobbyMapName + " · " : "Random world · ") + (r.MapSize > 0 ? $"{r.MapSize}×{r.MapSize} · " : "") +
                 MapPreview.FormatLabel(r.Format) + (r.Open > 0 ? $" · {r.Open} open seat{(r.Open == 1 ? "" : "s")}" : "") +
@@ -1540,14 +1482,14 @@ namespace SE.Runtime.UI
             return false;
         }
 
-        void SeatRow(MatchRoom r, int i, VisualElement parent, bool random)
+        void SeatRow(MatchRoom r, int i, VisualElement parent, bool random, bool coop = false)
         {
             var s = r.Seats[i];
             var row = Box("se-lobby-seat se-lobby-seat--team", parent);
             bool you = i == r.You, host = r.IsHost;
             int seat = i;
             // the team's colour as the row's left edge (L2): sides read at a glance, not only from the team head's swatch
-            if (!s.Closed) row.style.borderLeftColor = (Color)MapPreview.TeamColor(Mathf.Max(0, s.Team));
+            if (!s.Closed) row.style.borderLeftColor = coop ? SquadColor : (Color)MapPreview.TeamColor(Mathf.Max(0, s.Team));
             var dot = Box("se-lobby-dot", row);
             if (s.Closed)
             {
@@ -1595,10 +1537,10 @@ namespace SE.Runtime.UI
             else
             {
                 // the host may move another player to the next team
-                if (host && !you && r.Teams > 1)
+                if (host && !you && r.Teams > 1 && !coop)
                 {
                     int next = (s.Team + 1) % r.Teams;
-                    SmallButton("Team ›", () => game.SendLobby(LobbyMessages.Team(next, seat)), row, $"Host: move {s.Name} to team {next + 1} (swaps with a free seat there)").AddToClassList("se-lobby-host-action");
+                    SmallButton("Team ›", () => game.SendLobby(LobbyMessages.Team(next, seat)), row, $"Host: move {s.Name} to Team {next + 1} · {TeamName(next)} (swaps with a free seat there)").AddToClassList("se-lobby-host-action");
                 }
                 var ready = new IconElement(s.Ready ? "check" : "queued");
                 ready.AddToClassList("se-lobby-ready");

@@ -173,6 +173,8 @@ namespace SE.Runtime.App
             menuStarted = time; menuSnapshotAt = 0; menuShellAt = time + 6f;
             AnimateMenuCamera(0f);
             atmosphere.MenuMood();
+            // fb/titlescreen: a lower, redder sun through more haze and drifting cloud, so the scene reads as dusk on a front
+            atmosphere.SunElevation = 15f; atmosphere.SunTintAmount = .78f; atmosphere.Haze = .58f; atmosphere.Cloud = .34f; atmosphere.Dim = .9f;
         }
 
         /// <summary>
@@ -259,14 +261,20 @@ namespace SE.Runtime.App
             if (!menuRingsHidden) return;
             menuRingsHidden = false;
             SE.Runtime.UI.Hud.ApplyUnitRings();
+            SE.Runtime.Military.UnitRenderer.CaptureHideRings = false;
         }
 
         void AnimateMenuWorld(float dt)
         {
             // the backdrop is a picture, not your army: no team rings under its patrols
             SE.Runtime.Military.UnitRenderer.FriendlyRings = false;
+            SE.Runtime.Military.UnitRenderer.CaptureHideRings = true;   // nor the mid-zoom team pools
             menuRingsHidden = true;
             AnimateMenuCamera(dt);
+            // the light moves: the sun creeps along the horizon (the shadows turn slowly) and cloud thickens and thins
+            float mood = time - menuStarted;
+            atmosphere.SunAzimuth = -46f + 9f * Mathf.Sin(mood * .021f);
+            atmosphere.Cloud = .30f + .12f * Mathf.Sin(mood * .05f + 1.3f);
             // the smoke columns, and now and then a shell landing far out on the plain (a flash and a plume on the horizon)
             if (menuSmoke.Count > 0 && UnityEngine.Random.value < Mathf.Min(1f, dt * 7f))
                 foreach (var p in menuSmoke) fx.Smoke(p, atmosphere.WindMap, false, 1.1f);
@@ -281,7 +289,7 @@ namespace SE.Runtime.App
             if (time < menuSnapshotAt) return; menuSnapshotAt = time + .18f;
             // the patrol: two tanks and two rifle squads circling inside the wall (a loop with no reset, so nothing pops), and
             // two squads holding the breach
-            var actors = new UnitWire[6]; var g = session.World.Grid;
+            var actors = new UnitWire[8]; var g = session.World.Grid;
             float clock = time - menuStarted;
             const float Speed = .11f;   // map units a second
             float baseAngle = clock * Speed / MenuPatrolRadius;
@@ -300,6 +308,16 @@ namespace SE.Runtime.App
                 float x = menuHeadquarters.x + math.sin(a) * r, z = menuHeadquarters.y + math.cos(a) * r;
                 actors[4 + i] = new UnitWire { Id = 60 + i, Type = "rifle_squad", Owner = 0, Tile = g.TileAt(x, z), Next = -1, Hp = 100, Supply = 100, AirState = -1,
                     Motion = new WorldMotion { Present = true, X = x, Z = z, Yaw = a, Men = -1 } };
+            }
+            // two helicopters on a wide, slow orbit over the compound and the plain, one behind the other
+            for (int i = 0; i < 2; i++)
+            {
+                const float HeliRadius = 6.2f, HeliSpeed = .42f;
+                float a = -clock * HeliSpeed / HeliRadius + i * .55f;
+                float x = menuHeadquarters.x + math.sin(a) * HeliRadius, z = menuHeadquarters.y + math.cos(a) * HeliRadius * .8f;
+                float heading = a - math.PI * .5f;   // decreasing bearing
+                actors[6 + i] = new UnitWire { Id = 70 + i, Type = "helicopter", Owner = 0, Tile = g.TileAt(x, z), Next = -1, Hp = 100, Supply = 100, AirState = 2, Fuel = -1,
+                    Motion = new WorldMotion { Present = true, X = x, Z = z, Yaw = heading, Vx = math.sin(heading) * HeliSpeed, Vz = math.cos(heading) * HeliSpeed, Altitude = 1.5f, Men = -1 } };
             }
             session.Units.Apply(new SnapshotMessage { Time = clock + 1, Units = actors });
         }
