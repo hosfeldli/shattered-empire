@@ -71,7 +71,7 @@ namespace SE.Runtime.CameraControl
         // bodycam2: the helmet camera with the rifle shouldered, in the weapon bone's rest frame (rig units: the optic's
         // ocular sits at about (.056, .802, .124), build_soldier_close.py). bodycam3: right down on the sight line, a touch
         // left and just over the optic's top at an eye relief back (was .028, .868, .035: the rifle sat at the frame's foot)
-        static readonly Vector3 OverSight = new Vector3(.045f, .856f, .012f);
+        static readonly Vector3 OverSight = new Vector3(.045f, .868f, .02f);
 
         // ---- bodycam2 controls (App/GameBootstrap.BodyCamControl.cs)
         /// <summary>The mouse look away from the mount (degrees; yaw to the right, pitch down positive): on foot the head
@@ -121,6 +121,7 @@ namespace SE.Runtime.CameraControl
         float yaw, yawVel, glanceYaw, glanceUntil = -1f;
         float attPitch, attPitchV, attRoll, attRollV;
         float kickPitch, kickPitchV, kickYaw, kickYawV, kickBack, kickBackV;
+        Quaternion adsRot = Quaternion.identity; bool adsHave;   // bodycam4: the shouldered eye's trailing rotation
         float eyeHeight = -1f, eyeHeightV;
         float stepPhaseLast; float lastSpeed;
         float trauma;
@@ -450,12 +451,19 @@ namespace SE.Runtime.CameraControl
                     // lower middle of the frame, each shot kicks the view with it, and lowering it lifts the head back off the gun
                     float raise = Mathf.SmoothStep(0f, 1f, units.PovRaise);
                     SightInfo = "head";
+                    if (raise <= .01f) adsHave = false;
                     if (raise > .01f && units.PovWeapon(OverSight, out var sightPos, out var sightRot))
                     {
                         var sf = sightRot * Vector3.forward;
                         float sYaw = Mathf.Atan2(sf.x, sf.z) * Mathf.Rad2Deg;
                         float sPitch = -Mathf.Asin(Mathf.Clamp(sf.y, -1f, 1f)) * Mathf.Rad2Deg;
-                        var aimRot = Quaternion.Euler(0f, sYaw + kickYaw + headLook, 0f) * Quaternion.Euler(Mathf.Clamp(sPitch + 1.5f + kickPitch * .7f + extraPitch * .2f + LookPitch, -60f, 60f), 0f, hRoll * .3f) * Quaternion.Euler(shakeRot);
+                        var aimRot = Quaternion.Euler(0f, sYaw + kickYaw + headLook, 0f) * Quaternion.Euler(Mathf.Clamp(sPitch + 1.5f + kickPitch * .45f + extraPitch * .2f + LookPitch + breathe * .3f, -60f, 60f), Noise(t * .4f, 3.3f) * .35f, hRoll * .3f) * Quaternion.Euler(shakeRot);
+                        // bodycam4 (coordinator: "a little sway and recoil kick when firing"): the eye trails the rifle by a few
+                        // hundredths of a second and takes less of the kick than the gun does, and his breathing drifts the eye
+                        // a little off the sight line, so the rifle visibly kicks up and settles and sways in the frame
+                        if (!adsHave || fresh) { adsRot = aimRot; adsHave = true; }
+                        adsRot = Quaternion.Slerp(adsRot, aimRot, 1f - Mathf.Exp(-udt * 16f));
+                        aimRot = adsRot;
                         at = Vector3.Lerp(at, sightPos + sightRot * new Vector3(0f, 0f, kickBack), raise);
                         SightInfo = string.Format(System.Globalization.CultureInfo.InvariantCulture, "sight ok raise {0:F2} cam-sight {1:F4} pitch {2:F1}", raise, Vector3.Distance(at, sightPos), sPitch);
                         rot = Quaternion.Slerp(rot, aimRot, raise);

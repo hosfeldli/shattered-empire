@@ -56,12 +56,20 @@ Shader "SE/InstancedLit"
         // bodycam3: with the body cam open, world geometry (walls, rubble, props; never the unit materials, _KeepLens, nor
         // skinned soldiers) within about a metre of the lens dithers away, so a mounted camera brushing a wall or a ruin sees
         // past it instead of into it; leaves within a few metres (the old InstancedLit foliage copy)
+        // bodycam4: interleaved gradient noise, re-seeded every frame (Jimenez 2014): a fine, even dither with no visible
+        // cells; frame to frame it shimmers instead of standing as a screen door, so a fading leaf or wall reads as a soft fade
+        float SE_LensNoise(float2 pixel)
+        {
+            float2 p = floor(pixel) + 5.588238 * fmod(floor(_Time.y * 60), 64);
+            return frac(52.9829189 * frac(dot(p, float2(.06711056, .00583715))));
+        }
         void SE_LensClip(float3 positionWS, float4 positionCS)
         {
             if (_SE_FirstPerson < .5 || _KeepLens > .5 || _Skinned > .5) return;
-            float2 r = _Wind > .5 ? float2(.03, .05) : float2(.012, .035);
-            float k = saturate((distance(positionWS, _WorldSpaceCameraPos) - r.x) / r.y);
-            clip(k - frac(sin(dot(floor(positionCS.xy), float2(127.1, 311.7))) * 43758.5453) * .999 - .0005);
+            // bodycam4: only what is right at the lens (leaves within ~.5 m, solid by ~1.4 m; walls within ~15 cm, solid by ~60 cm)
+            float2 r = _Wind > .5 ? float2(.02, .035) : float2(.006, .018);
+            float k = smoothstep(0, 1, saturate((distance(positionWS, _WorldSpaceCameraPos) - r.x) / r.y));
+            clip(k - SE_LensNoise(positionCS.xy) * .999 - .0005);
         }
         float3x4 SE_BoneMatrix(int bone, int frame)
         {
