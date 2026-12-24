@@ -3,6 +3,9 @@ import { lateFields } from './lateFields.js';
 import { NB, WRAP, center, dist, disk } from './hex.js';
 import { MinHeap } from './world.js';
 import { readFileSync } from 'node:fs';
+import { wallDepth } from './wallShape.js';   // fb/citywalls: wall pieces are arcs
+import { staticBlocks, staticObstacles } from './staticObstacles.js';   // fb/citywalls: large rocks and settlement centres
+import { wallBlocksShot } from './cityWalls.js';
 
 // Building walls as drawn by the client (exported from CityRenderer.ExportJson):
 // { type: [[x, z, halfWidth, halfDepth, yaw], …] } in the building frame. Types without an entry
@@ -1567,6 +1570,8 @@ export class ActionNavigation {
     for (let i = 0; i < near.length; i++) {
       const b = near[i];
       if (b.id === ignore || b.id === ignoreTarget || b.owner === skipOwner) continue;
+      // fb/citywalls: a finished wall piece is an arc band (wallShape.wallDepth); sight lines meet walls in clearShot
+      if (b.wr !== undefined) { if (!sight && b.done && wallDepth(b, x, z, radius + .015) > 0) return true; continue; }
       // Scale Phase 2 (perf, exact): the walls and their precomputed data come from SOLID_PRE (same lists, same
       // footprintPre objects); the definition is read only where it is used (sight's low cover, the box test). Both
       // lookups are side-effect free, so the verdict is unchanged.
@@ -1583,6 +1588,16 @@ export class ActionNavigation {
         const lx = Math.abs(dx * cs - dz * sn) - def.width * .5, lz = Math.abs(dx * sn + dz * cs) - def.depth * .5;
         if (Math.max(0,lx) ** 2 + Math.max(0,lz) ** 2 < (radius + .015) ** 2) return true;
       } else if (dxBetween(x, b.x) ** 2 + (b.z - z) ** 2 < (b.radius + radius) ** 2) return true;
+    }
+    // fb/citywalls: large rocks and settlement centres (staticObstacles.js), never for sight; a rock on a road hex is cleared
+    if (!sight) {
+      const S = staticObstacles(this.game), st = S.start, data = S.data, road = this.world.road;
+      for (let k = st[t], end = st[t + 1]; k < end; k++) {
+        const j = k * 4;
+        if (!staticBlocks(this.game, road, data[j + 3])) continue;
+        const dx = dxBetween(data[j], x), dz = z - data[j + 1], rr = data[j + 2] + radius + .015;
+        if (dx * dx + dz * dz < rr * rr) return true;
+      }
     }
     // Pass 5: wrecks never close the way. A soft-wreck test (nav.softWrecks: a route no clear way exists for, a unit
     // pushing past a wreck) ignores them; sight lines (clearShot) and the ordinary planner still see them.
@@ -1692,6 +1707,17 @@ export class ActionNavigation {
   escapeTileXZ(t, fx, fz, x, z, def) {
     let escaping = 0;
     const near = this.game.obstaclesAtTile(t);
+    // fb/citywalls: static discs (rocks, settlement centres) and wall arcs by the same rule: out, never deeper in
+    const S = staticObstacles(this.game), st = S.start, data = S.data, road = this.world.road;
+    for (let k = st[t], end = st[t + 1]; k < end; k++) {
+      const j = k * 4;
+      if (!staticBlocks(this.game, road, data[j + 3])) continue;
+      const radius = (data[j + 2] + def.radius) ** 2;
+      const before = dxBetween(fx, data[j]) ** 2 + (fz - data[j + 1]) ** 2, after = dxBetween(x, data[j]) ** 2 + (z - data[j + 1]) ** 2;
+      if (after >= radius) continue;
+      if (before >= radius || after <= before + 1e-7) return -1;
+      escaping = 1;
+    }
     for (let i = 0; i < near.length + 1; i++) {
       let list, n;
       if (i < near.length) { list = null; n = 1; } else {
@@ -1700,7 +1726,17 @@ export class ActionNavigation {
       }
       for (let k = 0; k < n; k++) {
         let ox, oz, or;
-        if (!list) { const o = near[i]; ox = o.x; oz = o.z; or = o.radius; } else {
+        if (!list) {
+          const o = near[i];
+          if (o.wr !== undefined) {   // fb/citywalls: a wall arc (unfinished: no obstacle)
+            if (!o.done) continue;
+            const after = wallDepth(o, x, z, def.radius);
+            if (after <= 0) continue;
+            if (wallDepth(o, fx, fz, def.radius) <= 0 || after >= wallDepth(o, fx, fz, def.radius) - 1e-7) return -1;
+            escaping = 1; continue;
+          }
+          ox = o.x; oz = o.z; or = o.radius;
+        } else {
           const w = list[k];
           if (w.air || w.x == null) continue;
           ox = w.x; oz = w.z; or = wreckHull(w.type).r;
@@ -2180,6 +2216,8 @@ export class ActionNavigation {
    * (tower.owner: its base's facilities and defenses do not block it).
    */
   clearShot(a, b, tower = null) {
+    // fb/citywalls: a standing wall piece stops direct fire across it (not the wall owner's side shooting out)
+    if (this.game.wallsVer && wallBlocksShot(this.game, a, b)) return false;
     const dx = dxBetween(a.x, b.x), dz = b.z - a.z, steps = Math.ceil(hyp(dx, dz) / .44);
     const start = tileAt(a.x, a.z), end = tileAt(b.x, b.z);
     const elev = this.world.elev, lo = (elev[start] ?? 0) + (tower?.rise || 0), hi = elev[end] ?? 0, own = tower ? tower.owner : NO_OWNER;
@@ -2192,4 +2230,21 @@ export class ActionNavigation {
   }
 
   region(centerTile, radius) { return disk(centerTile, radius); }
+
+  /**
+   * fb/citywalls: a route that keeps out of the hexes in `avoid` (a hostile walled city's inside: they cost AVOID_PENALTY
+   * times as much), for a unit a gate refused on its way past (cityWalls.gateRefusal). Null when none was found.
+   */
+  avoidRoute(from, to, def, avoid) {
+    const a = tileAt(from.x, from.z), b = tileAt(to.x, to.z);
+    if (a < 0 || b < 0 || def.air) return null;
+    const w0 = this.work, own = !this.batch && !this.batchOff;
+    if (own) this.beginBatch();
+    this.localLeft = ROUTE_LOCAL_BUDGET; this.lastFail = null; this.failTiles = []; this.lastCoarse = null;
+    try {
+      if (!this.canStand(to.x, to.z, def)) return null;
+      const coarse = this.strategic(a, b, def, false, true, STRATEGIC_LIMIT, avoid);
+      return coarse ? this.fineRoute(from, to, def, coarse).path || null : null;
+    } finally { this.localLeft = Infinity; if (own) this.endBatch(); this.spend(this.work - w0); }
+  }
 }

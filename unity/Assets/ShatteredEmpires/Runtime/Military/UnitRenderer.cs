@@ -442,9 +442,12 @@ namespace SE.Runtime.Military
                 // B5: the per-tile lists are pooled (a revision bump, several a second in a big battle, rebuilt ~4,000 lists)
                 foreach (var old in footprints.Values) { old.Clear(); footprintPool.Push(old); }
                 footprints.Clear();
+                wallPieces.Clear();
                 foreach (var b in structures.Buildings.Values)
                 {
                     if (!b.HasPosition || b.Memory) continue;
+                    // fb/citywalls: wall arcs are tested on their own (a gate lets men through)
+                    if (b.IsWall) { if (b.Done && b.Type != "city_gate") wallPieces.Add(b); continue; }
                     int tile = HexMath.TileAt(b.X, b.Z, view.W, view.H, view.Wrap != 0);
                     if (tile < 0) continue;
                     if (!footprints.TryGetValue(tile, out var list))
@@ -1041,7 +1044,7 @@ namespace SE.Runtime.Military
                     float blend = Mathf.SmoothStep(0f, 1f, myCover);
                     fx = Mathf.Lerp(fx, gx, blend); fz = Mathf.Lerp(fz, gz, blend);
                 }
-                if (level == 2 && footprints.Count > 0)
+                if (level == 2 && (footprints.Count > 0 || wallPieces.Count > 0 || view.ServerRocks != 0))
                     for (int attempt = 0; attempt < 6 && FigureBlocked(world: view, x: fx, z: fz); attempt++)
                     {
                         // Slide toward the squad's own (server-legal) position first; then fan sideways.
@@ -1182,13 +1185,32 @@ namespace SE.Runtime.Military
             return blend > 0;
         }
 
+        /// <summary>fb/citywalls: the standing city wall pieces (their arcs, BuildingRecord.IsWall), rebuilt with the footprints.</summary>
+        readonly List<SE.Core.Protocol.BuildingRecord> wallPieces = new List<SE.Core.Protocol.BuildingRecord>();
+
         unsafe bool FigureBlocked(TerrainView world, float x, float z)
         {
             int tile = HexMath.TileAt(x, z, world.W, world.H, world.Wrap != 0);
             if (tile < 0) return true;
+            // fb/citywalls: a wall arc (its band .08 either side of the ring line) and the server's large rocks
+            foreach (var w in wallPieces)
+            {
+                float wx = HexMath.DxWrap(w.WallCx, x, world.Period, world.Wrap != 0), wz = z - w.WallCz;
+                float r = Mathf.Sqrt(wx * wx + wz * wz);
+                if (Mathf.Abs(r - w.WallRadius) > .1f) continue;
+                if (Mathf.Abs(Mathf.DeltaAngle(w.WallAngle * Mathf.Rad2Deg, Mathf.Atan2(wx, wz) * Mathf.Rad2Deg)) <= w.WallHalf * Mathf.Rad2Deg) return true;
+            }
             for (int d = -1; d < 6; d++)
             {
                 int n = d < 0 ? tile : world.Nb[tile * 6 + d];
+                if (n >= 0 && world.ServerRocks != 0 && world.Rocks != null)
+                    for (int s = 0; s < TerrainView.RockSlots; s++)
+                    {
+                        float* rk = world.Rocks + (n * TerrainView.RockSlots + s) * 4;
+                        if (rk[2] <= 0) continue;
+                        float rx = HexMath.DxWrap(rk[0], x, world.Period, world.Wrap != 0), rz = z - rk[1], rr = rk[2] * .85f + .018f;
+                        if (rx * rx + rz * rz < rr * rr) return true;
+                    }
                 if (!footprints.TryGetValue(n, out var list)) continue;
                 foreach (var b in list)
                 {

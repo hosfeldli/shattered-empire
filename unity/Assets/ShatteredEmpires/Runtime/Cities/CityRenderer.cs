@@ -623,6 +623,7 @@ namespace SE.Runtime.Cities
 
         void ComposeBuilding(in BuildingRecord b)
         {
+            if (b.IsWall) { WallPiece(b); return; }   // fb/citywalls: a city wall piece follows its own arc (CityRenderer.Walls.cs)
             var g = world.Grid;
             float cx = g.CenterX(b.Tile), cz = g.CenterZ(b.Tile);
             int seed = DistrictPlanner.StableHash(Seed, b.Slot > 0 ? b.Slot : b.HasPosition ? b.Tile : b.Id, b.Tile);

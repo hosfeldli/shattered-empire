@@ -61,6 +61,9 @@ namespace SE.Core.Protocol
         public int Id, Tile, Owner, Capturing, Headquarters, Tier, Capacity, RingVersion, VisualTier, DefenseCount;
         /// <summary>Action RTS own bases: perimeter upgrade level (1..3, server `defenseLevel`); 0 when not sent.</summary>
         public int DefenseLevel;
+        /// <summary>fb/citywalls: the city wall's level (0 none, 1 barrier line, 2 sandbag walls, 3 concrete walls) and, for own bases, the
+        /// gaps in it (destroyed pieces the perimeter rebuild mends).</summary>
+        public int Wall, WallBreaches;
         /// <summary>Own bases (2026-11-20): engineers alive, the tier's quota, the engineer upgrade level (0..3) and seconds until the next replacement (-1: none due).</summary>
         public int Engineers, EngineerQuota, EngineerLevel;
         public float EngineerNext;
@@ -149,6 +152,11 @@ namespace SE.Core.Protocol
         /// </summary>
         public string Path;
         public int Gun, PerimeterSlot, OutpostId, Plot;
+        /// <summary>fb/citywalls: a city wall piece (econ <c>wl:[angle, halfSpan, radius, site, cx, cz]</c>): an arc of the ring round
+        /// base WallSite centred on (WallCx, WallCz), bearing WallAngle (atan2(dx, dz)) +- WallHalf radians.</summary>
+        public bool IsWall;
+        public int WallSite;
+        public float WallAngle, WallHalf, WallRadius, WallCx, WallCz;
         /// <summary>Own buildings: the per-building unit upgrade tiers (econ <c>ug</c>: unit type to 1..3); null when none.</summary>
         public System.Collections.Generic.Dictionary<string, int> UnitUpgrades;
         /// <summary>Own buildings: the upgrade being researched (econ <c>rs:[kind, key, level, pct]</c>: kind unit / engineer / gun / path).</summary>
@@ -337,5 +345,8 @@ namespace SE.Core.Protocol
         public JObject Defs;
         /// <summary>§30 dense forest (world.dense): bitset, hex t = bit (t &amp; 7) of byte t &gt;&gt; 3; null when the server sends none.</summary>
         public byte[] Dense;
+        /// <summary>fb/citywalls: the large rocks that block ground movement (world.rocks), five numbers each: tile, x*1000, z*1000,
+        /// size*1000, kind*256 + seed (kind 1 outcrop, 2 boulder); null when the server sends none.</summary>
+        public float[] Rocks;
     }
 }

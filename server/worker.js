@@ -340,7 +340,7 @@ parentPort.on('message', (m) => {
     } else if (m.t === 'welcome') {
       const civ = game.civs[m.civId];
       civ.connected = true;
-      send(m.civId, { t: 'welcome', match: game.id, ruleset: game.ruleset, speed: game.speed, civId: m.civId, seed: game.seed, defs: game.defs, world: { wrap: globalThis.SE_WRAP, style: game.world.style, map: game.mapId || 'random', dense: game.denseWire?.() }, sandbox: !!game.sandbox, canPause: game.civs.filter((c) => c.human).length === 1 || !!game.sandbox, canSpeed: speedMode(game) === 'direct', speedVote: speedMode(game) === 'vote', paused: !game.speed,
+      send(m.civId, { t: 'welcome', match: game.id, ruleset: game.ruleset, speed: game.speed, civId: m.civId, seed: game.seed, defs: game.defs, world: { wrap: globalThis.SE_WRAP, style: game.world.style, map: game.mapId || 'random', dense: game.denseWire?.(), rocks: game.rocksWire?.() }, sandbox: !!game.sandbox, canPause: game.civs.filter((c) => c.human).length === 1 || !!game.sandbox, canSpeed: speedMode(game) === 'direct', speedVote: speedMode(game) === 'vote', paused: !game.speed,
         civs: game.civs.map((c) => ({ id: c.id, team: c.team, name: c.name, color: c.color, human: c.human, leader: c.leader, rebel: c.isRebel, ai: !c.human && !c.isRebel ? { difficulty: c.difficulty, personality: c.personality, profile: c.diffProfile, advantages: aiProfile(c).adv } : undefined })), start: game.world.starts[m.civId], time: game.time });
       // Pass 4: keyed deltas for sites / buildings / battlefield when the client negotiated them (server/delta.js)
       setEncoder(m.civId, m.caps?.includes('udelta') ? newEncoder(m.caps) : null);
@@ -353,7 +353,7 @@ parentPort.on('message', (m) => {
       if (!m.on) { geoViewers.delete(-2); setEncoder(-2, null); }
     } else if (m.t === 'obsWelcome') {
       const o = game.setObserver({ connected: true });
-      send(-2, { t: 'welcome', match: game.id, ruleset: game.ruleset, speed: game.speed, civId: o.follow, spectator: true, seed: game.seed, defs: game.defs, world: { wrap: globalThis.SE_WRAP, style: game.world.style, map: game.mapId || 'random', dense: game.denseWire?.() },
+      send(-2, { t: 'welcome', match: game.id, ruleset: game.ruleset, speed: game.speed, civId: o.follow, spectator: true, seed: game.seed, defs: game.defs, world: { wrap: globalThis.SE_WRAP, style: game.world.style, map: game.mapId || 'random', dense: game.denseWire?.(), rocks: game.rocksWire?.() },
         civs: game.civs.map((c) => ({ id: c.id, team: c.team, name: c.name, color: c.color, human: c.human, leader: c.leader, rebel: c.isRebel, ai: !c.human && !c.isRebel ? { difficulty: c.difficulty, personality: c.personality, profile: c.diffProfile, advantages: aiProfile(c).adv } : undefined })), start: game.world.starts[o.follow], time: game.time });
       // B5 (2026-11-19): spectators get the same per-viewer deltas as players. They share one channel (-2), so the
       // manager passes `shared`: the capabilities every connected spectator negotiated (an old client among them keeps

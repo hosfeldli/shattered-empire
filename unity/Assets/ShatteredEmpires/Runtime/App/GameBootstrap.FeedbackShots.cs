@@ -73,7 +73,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges") return false;
+            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -117,7 +117,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
+            string RunOf(string group) => group == "walls" ? "fbwalls" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -665,6 +665,41 @@ namespace SE.Runtime.App
                 while (!razedFixed && Time.realtimeSinceStartup < razedUntil) yield return null;
                 yield return Wait(3f);
                 yield return RazedViews("restored");
+                rts.PitchOverride = -1f;
+            }
+
+            // fb/citywalls (2026-12-23): the 'fbwalls' staging (server devWallsScenario.js; tools/fb-shots.mjs --scenario=walls). Your
+            // city's wall at level 1 (walls_l1_*), a hostile squad and tank turned back at a gate (walls_gate_hostiles), the wall
+            // raised to sandbags and concrete (walls_l2_*, walls_l3_*), a breach, and the nearest large rock (rocks_*).
+            if (Want("walls"))
+            {
+                var home = P(fbStage?["home"]);
+                IEnumerator Restage(string key)
+                {
+                    bool done = false;
+                    net?.Command(new JObject { ["c"] = "sandbox", ["op"] = "scenario", ["key"] = key }, r => { if (r.Raw?["scenario"]?["fb"] is JObject f) fbStage = f; done = true; });
+                    float until = Time.realtimeSinceStartup + 10f;
+                    while (!done && Time.realtimeSinceStartup < until) yield return null;
+                    yield return Wait(2.5f);
+                }
+                IEnumerator WallViews(string tag)
+                {
+                    var gate = P(fbStage?["gate"]);
+                    float toward = YawAlong(g.DxWrap(gate.x, home.x), home.z - gate.z);
+                    Cam(home, 8f, 30f, -1f); yield return Settle(3f); Cam(home, 8f, 30f, -1f); yield return Shot("walls_" + tag + "_tactical");
+                    Cam(gate, 2.4f, toward + 180f, 30f); yield return Settle(1.5f); yield return Shot("walls_" + tag + "_gate");
+                    Cam(gate, 2.4f, toward + 120f, 22f); yield return Settle(1f); yield return Shot("walls_" + tag + "_close");
+                }
+                yield return WallViews("l1");
+                var gate0 = P(fbStage?["gate"]);
+                yield return Wait(6f);
+                Debug.Log("FB-SHOTS walls hostiles " + fbStage?["hostile"]);
+                Cam(gate0, 3.2f, YawAlong(g.DxWrap(gate0.x, home.x), home.z - gate0.z) + 200f, 34f); yield return Settle(1f); yield return Shot("walls_gate_hostiles");
+                yield return Restage("fbwalls2"); yield return WallViews("l2");
+                yield return Restage("fbwalls3"); yield return WallViews("l3");
+                yield return Restage("fbwallsbreach");
+                if (fbStage?["breach"] is JObject) { var br = P(fbStage["breach"]); Cam(br, 2.6f, 60f, 30f); yield return Settle(1.5f); yield return Shot("walls_breach"); }
+                if (fbStage?["rock"] is JObject) { var rk = P(fbStage["rock"]); Cam(rk, 1.6f, 40f, 28f); yield return Settle(2f); yield return Shot("rocks_close"); Cam(rk, 5f, 40f, -1f); yield return Settle(1f); yield return Shot("rocks_tactical"); }
                 rts.PitchOverride = -1f;
             }
 

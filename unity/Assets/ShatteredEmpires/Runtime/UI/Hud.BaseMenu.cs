@@ -142,7 +142,8 @@ namespace SE.Runtime.UI
             layout.UnitRow(EngineersItem(siteId, 0f), UnitUpgradeGroup("engineer", host, out var engLines, siteId), engLines);
             // the perimeter is built here (and upgraded by clicking it); the centre turret beside it
             layout.Right.Add(hq.Id != 0 ? CentreTurretItem(siteId) : null);
-            layout.Left.Add(site.DefenseCount < 6 ? PerimeterItem(site) : null);
+            layout.Left.Add(site.DefenseCount < 6 || site.WallBreaches > 0 ? PerimeterItem(site) : null);
+            if (site.Wall > 0) layout.Left.Add(WallsItem(site));   // fb/citywalls: the walls raised a level
             layout.Hidden.Add(PadEntryItem(siteId));
             return layout;
         }
@@ -524,7 +525,8 @@ namespace SE.Runtime.UI
             foreach (var t in turrets.Where(x => x.Id == fromBuilding)) list.Add(TurretItem(t, t.PerimeterSlot));
             foreach (var t in turrets.Where(x => x.Id != fromBuilding)) list.Add(TurretItem(t, t.PerimeterSlot));
             list.Add(CentreTurretItem(siteId));
-            if (session.Objectives.TryGetValue(siteId, out var site) && site.DefenseCount < 6) list.Add(PerimeterItem(site));
+            if (session.Objectives.TryGetValue(siteId, out var site) && (site.DefenseCount < 6 || site.WallBreaches > 0)) list.Add(PerimeterItem(site));
+            if (site.Wall > 0) list.Add(WallsItem(site));   // fb/citywalls
             return list;
         }
 

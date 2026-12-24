@@ -28,6 +28,7 @@ import { ADAPT, styleOf } from './actionAIAdaptive.js';
 import { cancelProduction, productionQueues } from './actionProduction.js';   // aimatch: a training spare is stopped before it is cleared
 import { CHURN_EVERYWHERE, CRUSH } from './pacing.js';   // pacing (2026-12-22): an overwhelming Final Assault does not walk in step
 import { lateClock, paceOf } from './mapPace.js';   // aimatch (2026-12-22): per-map pacing (the late-game clock)
+import { breachTarget } from './cityWalls.js';   // fb/citywalls: a walled city is breached before its headquarters is stormed
 import { followUps, logWave } from './actionAIWaves.js';   // 2026-12-19: late-game waves   // R20: the match style (raiders, artillery preparation)
 
 const { advanceBase, construct, demolish, facilitiesAt, headquarters, openSlots } = basesApi;
@@ -637,6 +638,7 @@ function positionArtillery(game, f, guns, target, home) {
 }
 
 /** The siege at a headquarters for one force; true when the force is fighting there (no approach order needed). */
+const BREACH = { b: null };   // fb/citywalls: engage's breach point (no field added to the force)
 function engage(game, civ, p, f, units, target, enemy) {
   const visible = game.buildings.get(target.hq);
   if (!visible || !game.sees(civ, visible)) return false;
@@ -669,6 +671,17 @@ function engage(game, civ, p, f, units, target, enemy) {
     f.attackAt = game.time;
     if (nearest.hp < (f.lastEmplacementHp ?? Infinity)) progress();
     f.lastEmplacementHp = nearest.hp;
+  } else if (local.length >= 3 && game.time - (f.attackAt ?? -30) > 8 && (BREACH.b = game.wallsVer ? breachTarget(game, civ, target, local[0]) : null)) {
+    // fb/citywalls: the walls stand unbroken. Direct-fire troops breach the nearest gate (or wall piece); artillery and
+    // other arc weapons, which fire over walls, shell the headquarters meanwhile. Once a gap is open the branch below storms in.
+    const breach = BREACH.b, direct = local.filter((u) => !artillery(u) && u.attack !== breach.id && ACTION_UNITS[u.type].weapon);
+    if (direct.length) game.command(civ.id, { c: 'attack', target: breach.id, units: direct.map((u) => u.id) });
+    const guns = local.filter((u) => artillery(u) && u.attack !== visible.id);
+    if (guns.length) game.command(civ.id, { c: 'attack', target: visible.id, units: guns.map((u) => u.id) });
+    for (const u of local) if (ACTION_UNITS[u.type].ability === 'bombard' && (u.abilityReady || 0) <= game.time) game.command(civ.id, { c: 'ability', ability: 'bombard', units: [u.id], point: target });
+    f.attackAt = game.time; BREACH.b = null;
+    if (breach.hp < (f.lastBreachHp ?? Infinity)) progress();
+    f.lastBreachHp = breach.hp;
   } else if (local.length >= 3 && game.time - (f.attackAt ?? -30) > 8) {
     const fresh = local.filter((u) => u.attack !== visible.id);
     if (fresh.length) game.command(civ.id, { c: 'attack', target: visible.id, units: fresh.map((u) => u.id) });

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 globalThis.SE_MAP_SIZE = 64;
 globalThis.SE_WRAP = false;
 const { ActionGame } = await import('../server/sim/actionGame.js');
-const { ACTION_BUILDINGS, ACTION_UNITS, CITY_DEFENSES } = await import('../server/sim/actionDefinitions.js');
+const { ACTION_BUILDINGS, ACTION_UNITS, CITY_DEFENSES, WALLS } = await import('../server/sim/actionDefinitions.js');
 const { addFacility } = await import('../server/sim/actionBases.js');
 const { centerOf, distance, tileAt } = await import('../server/sim/actionNavigation.js');
 const { damageActionTarget, structureArmour, FORTIFIED_VS } = await import('../server/sim/actionCombat.js');
@@ -138,7 +138,8 @@ test('base perimeter defenses do not need every outer lot in sight', () => {
   assert.ok(r.placed >= 1);
   const pieces = [...g.buildings.values()].filter((b) => b.site === s.id && b.perimeterSlot);
   assert.equal(pieces.length, r.placed);
-  assert.equal(m - civ.res.materials, Math.ceil(CITY_DEFENSES.cost.materials * r.placed / 6), 'paid pro rata for the positions built');
+  // fb/citywalls: plus the city wall the perimeter lays (a whole ring at level 1)
+  assert.equal(m - civ.res.materials, Math.ceil(CITY_DEFENSES.cost.materials * r.placed / 6) + (r.walls ? WALLS.ring.materials : 0), 'paid pro rata for the positions built');
   // field defenses inside your own territory may be placed on fogged ground too
   const t = disk(s.tile, 3).find((k) => g.world.owner[k] === 0 && !g.command(0, { c: 'fieldPreview', type: 'guard_post', point: centerOf(k) }).error);
   assert.ok(t != null, 'a fogged own-territory spot accepts a watchtower');

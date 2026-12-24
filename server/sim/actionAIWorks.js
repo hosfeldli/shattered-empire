@@ -22,7 +22,9 @@
 import { T, W, H, isWater, aiLevel } from './constants.js';
 import { NB, disk, dist as hexDist, idx } from './hex.js';
 import { ACTION_BUILDINGS, ACTION_UNITS, CITY_DEFENSES, TIERS } from './actionDefinitions.js';
-import { armyCapacity, constructDefense, fieldCost, fortifyBase, headquarters, openSlots, settlementCost, trenchLine, upgradeBuilding } from './actionBases.js';
+import { armyCapacity, constructDefense, fieldCost, fortifyBase, headquarters, openSlots, settlementCost, trenchLine, upgradeBuilding, raiseBaseWalls } from './actionBases.js';
+import { wallBreaches, wallWork } from './cityWalls.js';   // fb/citywalls: the AI mends and raises its walls
+import { WALLS } from './baseMenuDefs.js';
 import { aiArmyLimit } from './actionProduction.js';
 import { productionCommitment } from './actionProduction.js';
 import { centerOf, distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
@@ -514,11 +516,17 @@ function upgrade(game, civ, w, b, bases) {
     const hq = headquarters(game, s);
     if (!hq?.done || hq.project || wantsAdvance(game, civ, s, s === bases[0])) continue;
     const pieces = ownStructures(game, civ).filter((o) => o.site === s.id && o.perimeterSlot).length;
-    if (pieces < 6 && (b.level >= 2 || !pieces || w.attacks.some((r) => r.site === s.id && game.time - r.t < 300))) {
-      const cost = { materials: Math.ceil(CITY_DEFENSES.cost.materials * (6 - pieces) / 6), energy: Math.ceil(CITY_DEFENSES.cost.energy * (6 - pieces) / 6) };
+    // fb/citywalls: a breached wall is mended by the same perimeter rebuild (fortifyBase lays the missing pieces)
+    const breaches = s.wall ? wallBreaches(game, s) : 0;
+    if ((pieces < 6 || breaches > 0) && (b.level >= 2 || !pieces || breaches > 0 || w.attacks.some((r) => r.site === s.id && game.time - r.t < 300))) {
+      const wall = wallWork(game, civ, s, { preview: true }).cost;
+      const cost = { materials: Math.ceil(CITY_DEFENSES.cost.materials * (6 - pieces) / 6) + (wall.materials || 0), energy: Math.ceil(CITY_DEFENSES.cost.energy * (6 - pieces) / 6) };
       if (affordable(b, w, cost) && !fortifyBase(game, civ, s).error) { spend(b, w, cost); return; }
       continue;
     }
+    // fb/citywalls: the walls raised a level (sandbags at Tier II, concrete at Tier III) once the perimeter stands
+    const next = s.wall ? WALLS.levels[s.wall] : null;
+    if (next && (s.tier || 1) >= next.tier && b.level >= 2 && affordable(b, w, next.cost) && !raiseBaseWalls(game, civ, s).error) { spend(b, w, next.cost); return; }
     // (perimeter turrets choose and deepen their paths in actionAIUpgrades, 2026-11-20)
   }
 }

@@ -74,6 +74,8 @@ for (const biome of biomes) {
   // about a minute); --scenario=razedold stages the old rule's city ruin on the destroyed base (the before frames)
   if (arg('scenario', '') === 'razed') args.push('-battle', 'fbrazed', '-fb-only', 'razed');
   if (arg('scenario', '') === 'razedold') args.push('-battle', 'fbrazedold', '-fb-only', 'razed');
+  // --scenario=walls (fb/citywalls, 2026-12-23): your city's wall at each level, hostiles turned back at a gate, a breach, a large rock (group 'walls')
+  if (arg('scenario', '') === 'walls') args.push('-battle', 'fbwalls', '-fb-only', 'walls');
   // --scenario=art (artaudit, 2026-12-23): every ring facility, field structure, infantry type and aircraft, settlements, point sites, a bridge (group 'art', about 4 minutes)
   if (arg('scenario', '') === 'art') args.push('-battle', 'fbart');
   // --scenario=roads (artaudit, 2026-12-23): the 'fbroads' staging (paved roads to the nearest cities, a dirt lane, a river

@@ -40,6 +40,9 @@ namespace SE.Runtime.Cities
             float radius = foundation + .16f + apron * .75f;
             // the apron: packed gravel outside the slab, so a higher tier reads as a larger footprint
             if (apron > 0) GroundBand(origin, foundation + .06f, foundation + .10f + apron, -.0054f, Gravel * memory, Yard(SurfaceKind.Concrete, EdgeBit));
+            // fb/citywalls: the wall is the server's now (city_wall / city_gate pieces laid by the perimeter, CityRenderer.Walls.cs):
+            // no perimeter, no wall. The decorative ring below stays for reference only.
+            if (!LegacyPerimeterRing) return;
 
             RoadCurve.CompoundLanes.TryGetValue(site.Id, out var lanes);
             // buildings standing on the perimeter line (perimeter turrets, field works) keep it open round them
@@ -149,6 +152,8 @@ namespace SE.Runtime.Cities
             }
         }
         readonly List<float2> blockers = new List<float2>();
+        /// <summary>fb/citywalls: draw the old decorative ring (before walls were real buildings); off.</summary>
+        static readonly bool LegacyPerimeterRing = false;
 
         /// <summary>
         /// A defence's level badge from level 2: a post beside the emplacement carrying a team plate with one gold bar

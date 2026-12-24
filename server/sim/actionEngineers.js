@@ -101,7 +101,7 @@ function homeOf(game, u) {
   if (s && s.owner === u.owner && headquarters(game, s)?.done) return s;
   s = null;
   for (const v of game.sites) if (v.slots && v.owner === u.owner && headquarters(game, v)?.done && (!s || distance(u, v) < distance(u, s))) s = v;
-  if (s) u.home = s.id;
+  if (s && s.id !== u.home) { u.home = s.id; stampEngineer(game, u, s); }   // fb/citywalls: its new base's engineer lines (as a restore stamps it)
   return s;
 }
 
@@ -238,7 +238,7 @@ function rawJobsFor(game, civ, mine = null) {
   for (const b of mine ? mine.buildings : game.buildings.values()) {
     if (b.owner !== civ.id || b.hp <= 0) continue;
     const def = ACTION_BUILDINGS[b.type];
-    if (!b.done) { if (def.field && !b.perimeterSlot) jobs.push({ key: 'b' + b.id, kind: 'build', x: b.x, z: b.z, reach: b.radius + .5, target: b }); }
+    if (!b.done) { if (def.field && !b.perimeterSlot && !def.wall) jobs.push({ key: 'b' + b.id, kind: 'build', x: b.x, z: b.z, reach: b.radius + .5, target: b }); }
     else if (b.hp < b.maxHp - 1 && b.project?.kind !== 'repair') jobs.push({ key: 'b' + b.id, kind: 'repair', x: b.x, z: b.z, reach: b.radius + .55, target: b });
   }
   for (const f of game.fieldworks.values()) if (f.owner === civ.id && f.progress < 1)

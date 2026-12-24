@@ -19,7 +19,8 @@ const tick = (g) => { g.tick(); g.outbox.length = 0; };
 function setup(id) {
   const g = create(id), s = g.sites[0];
   clean(g);
-  const u = g.spawn(g.civs[0], 'rifle_squad', { x: s.x + 3, z: s.z }, .05);
+  // fb/citywalls: a little off the east axis, where a point site's centre (it blocks ground units now) lies on the line
+  const u = g.spawn(g.civs[0], 'rifle_squad', { x: s.x + 3, z: s.z - 1.2 }, .05);
   assert.ok(u, 'spawned');
   return { g, u, dest: { x: u.x + 4, z: u.z } };
 }

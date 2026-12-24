@@ -1051,7 +1051,7 @@ namespace SE.Runtime.UI
             int count = site.DefenseCount;
             var item = new RadialItem { Id = "perimeter", Icon = "sandbags", Angle = PerimeterAngle };
             item.Progress = () => PerimeterProject(HqOf(siteId).Project) ? HqOf(siteId).WorksPct / 100f : -1f;
-            if (count < 6)
+            if (count < 6 || site.WallBreaches > 0)
             {
                 int missing = Mathf.Clamp(6 - count, 0, 6);
                 item.Cost = new JObject
@@ -1060,8 +1060,9 @@ namespace SE.Runtime.UI
                     ["energy"] = Mathf.CeilToInt(ProtocolDecoder.Float(def?["cost"]?["energy"], 60) * missing / 6f)
                 };
                 item.Seconds = ProtocolDecoder.Int(def?["time"], 25);
-                item.Title = count > 0 ? $"Rebuild perimeter ({count}/6)" : "Build city perimeter";
-                item.Detail = () => "Four sandbag positions and two machine-gun turrets around the base (each sandbag position can take a turret at Tier II). Uses no sites.";
+                // fb/citywalls: the perimeter also lays the city wall (gates at the roads), and a rebuild mends its breaches
+                item.Title = count >= 6 ? $"Mend the walls ({site.WallBreaches} breach{(site.WallBreaches == 1 ? "" : "es")})" : count > 0 ? $"Rebuild perimeter ({count}/6)" : "Build city perimeter";
+                item.Detail = () => "Four sandbag positions and two machine-gun turrets around the base (each sandbag position can take a turret at Tier II), and a wall round the city with gates at its roads. Hostile troops cannot pass the wall or its gates and their direct fire cannot cross it; artillery, mortars, missiles and aircraft still can. Uses no sites.";
                 item.Enabled = () => HqOf(siteId).Project == null;
                 item.Reason = () => PerimeterProject(HqOf(siteId).Project) ? $"Under construction · {HqOf(siteId).WorksPct}%" : HqOf(siteId).Project != null ? "The headquarters is busy" : null;
                 item.Click = _ => Send(new JObject { ["c"] = "baseDefenses", ["site"] = siteId }, "Construction started", r =>
@@ -1100,6 +1101,38 @@ namespace SE.Runtime.UI
                 return h.Project != null ? "The headquarters is busy" : null;
             };
             item.Click = _ => Send(new JObject { ["c"] = "upgradeDefenses", ["site"] = siteId }, "Perimeter upgrade started");
+            return item;
+        }
+
+        /// <summary>
+        /// fb/citywalls: raise the city wall one level (server raiseWalls; Defs WALLS.levels): barrier line, sandbag walls
+        /// (Tier II), concrete walls (Tier III). Every piece rises together and gains health.
+        /// </summary>
+        RadialItem WallsItem(ObjectiveSite site)
+        {
+            int siteId = site.Id, level = Mathf.Max(1, site.Wall);
+            var levels = Defs?["WALLS"]?["levels"] as JArray;
+            var item = new RadialItem { Id = "walls", Icon = "upgrade", Angle = PerimeterAngle + 25f };
+            string Name(int l) => ProtocolDecoder.Str(levels?.ElementAtOrDefault(l - 1)?["name"], l == 1 ? "Barrier Line" : l == 2 ? "Sandbag Walls" : "Concrete Walls");
+            item.Caption = () => "Lv " + level;
+            item.Progress = () => HqOf(siteId).Project == "walls" ? HqOf(siteId).WorksPct / 100f : -1f;
+            if (levels == null || level >= levels.Count)
+            {
+                item.Title = "City walls · " + Name(level);
+                item.Detail = () => "The walls are at their highest level. Hostile troops cannot pass them; artillery, missiles and aircraft still reach inside.";
+                item.Enabled = () => false;
+                item.Reason = () => "Maximum level";
+                return item;
+            }
+            var next = levels[level];
+            int tier = ProtocolDecoder.Int(next["tier"], level + 1);
+            item.Title = "Raise walls: " + Name(level + 1);
+            item.Cost = next["cost"];
+            item.Seconds = ProtocolDecoder.Int(next["time"], 30);
+            item.Detail = () => $"Every piece of the wall rises to {Name(level + 1)} ({ProtocolDecoder.Int(next["hp"])} health each). Needs a Tier {Tier(tier)} base.";
+            item.Enabled = () => site.Tier >= tier && HqOf(siteId).Project == null;
+            item.Reason = () => site.Tier < tier ? $"Requires a Tier {Tier(tier)} base" : HqOf(siteId).Project == "walls" ? $"Raising the walls · {HqOf(siteId).WorksPct}%" : HqOf(siteId).Project != null ? "The headquarters is busy" : null;
+            item.Click = _ => Send(new JObject { ["c"] = "raiseWalls", ["site"] = siteId }, "Raising the walls");
             return item;
         }
 
@@ -1893,7 +1926,7 @@ namespace SE.Runtime.UI
                 foreach (var p in all.Properties())
                 {
                     string key = p.Name;
-                    if (!ProtocolDecoder.Bool(p.Value["field"]) || key == "city_turret" || key == NewBaseType || ProtocolDecoder.Bool(p.Value["newBase"])) continue;
+                    if (!ProtocolDecoder.Bool(p.Value["field"]) || key == "city_turret" || key == NewBaseType || ProtocolDecoder.Bool(p.Value["newBase"]) || ProtocolDecoder.Bool(p.Value["wall"])) continue;   // fb/citywalls: walls come with the perimeter
                     if (Array.IndexOf(BuildWheelOrder, key) >= 0 || Array.IndexOf(BuildWheelExtras, key) >= 0) continue;
                     if (list.Count < 5) list.Add(BuildItem(key, false));
                 }

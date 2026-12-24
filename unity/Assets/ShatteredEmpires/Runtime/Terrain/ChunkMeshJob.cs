@@ -69,6 +69,8 @@ namespace SE.Runtime.Landscape
         [NativeDisableUnsafePtrRestriction] public float* Pads;   // building pads (TerrainView.Pads); null: none
         [NativeDisableUnsafePtrRestriction] public byte* Geo;
         [NativeDisableUnsafePtrRestriction] public byte* Dense;   // §30 dense forest (WorldModel.Dense), 1 per hex; null: none
+        [NativeDisableUnsafePtrRestriction] public float* ServerRockSlots;   // fb/citywalls: the server's large rocks (TerrainView.Rocks); null: none
+        public int ServerRocks;
         public int W, H, WrapFlag, Cx, Cy, Cs, Seed;
         public float Period, OriginX, TreeDensity;
         /// <summary>Ticket 4: a custom map's look (server defs.MAP_STYLE): tree season (0 summer, 1 autumn, 2 winter, 3 spring) and tree height.</summary>
@@ -110,6 +112,7 @@ namespace SE.Runtime.Landscape
         {
             W = W, H = H, Wrap = WrapFlag, Period = Period, Height = Height, Water = Water, Known = Known,
             GeoFlags = GeoFlags, Biome = Biome, Nb = Nb, Impacts = Impacts, ImpactCounts = ImpactCounts, Trenches = Trenches, Pads = Pads,
+            Rocks = ServerRockSlots, ServerRocks = ServerRocks,   // fb/citywalls
         };
 
         static float Hash(int a, int b)
@@ -667,8 +670,14 @@ namespace SE.Runtime.Landscape
         /// outcrops where a broad noise rises, a stray boulder between. 1-3.5 m boulders, now and then an 8 m crag. Rocks are
         /// scenery: they never block movement, and they skip river margins, craters and trench works.
         /// </summary>
-        void PlaceRocks(in TerrainView v, int i, int b, float cx, float cz, ref int rocks, ref int outcrops, ref int screes)
+        void PlaceRocks(in TerrainView v, int i, int b, float cx, float cz, bool rockFree, ref int rocks, ref int outcrops, ref int screes)
         {
+            // fb/citywalls (user: "have collisions on large rocks"): the crags and big boulders are the server's (staticObstacles.js,
+            // sent in the welcome), which block ground movement; drawn first, at the server's place and size. The terrain adds
+            // only the small boulders and scree, which units walk through.
+            bool server = v.ServerRocks != 0 && v.Rocks != null;
+            if (server && Rocks.IsCreated) ServerRockPieces(v, i, ref rocks, ref outcrops, ref screes);
+            if (!rockFree) return;
             float per;
             switch (Look)
             {
@@ -687,7 +696,7 @@ namespace SE.Runtime.Landscape
             // foliage lane (2026-12-22): where the outcrop noise peaks on rocky ground, bedrock breaks the surface: a stratified
             // outcrop, the boulders gathered round it and scree spilled downhill of it. Elsewhere the boulders still gather
             // about one point of the hex (a cluster with strays), never an even scatter.
-            bool crag = crop > .58f && per >= .8f && Hash(i, Seed + 77) < .75f;
+            bool crag = !server && crop > .58f && per >= .8f && Hash(i, Seed + 77) < .75f;
             float ox = cx, oz = cz;
             {
                 int k = (int)(Hash(i * 71, Seed + 78) * 6) % 6, k2 = (k + 1) % 6;
@@ -726,6 +735,7 @@ namespace SE.Runtime.Landscape
                 if (Hash(i * 103 + r, Seed + 85) < .67f) { float g = crag ? .45f : .3f; x = ox + (x - cx) * g; z = oz + (z - cz) * g; }
                 if (OnChannel(i, x, z) || math.abs(v.DamageHeight(i, x, z)) > .02f || v.OnTrenchWorks(i, x, z)) continue;
                 float h = Hash(i * 83 + r, Seed + 72), big = Hash(i * 89 + r, Seed + 73);
+                if (server && big > .84f) continue;   // fb/citywalls: big boulders come from the server
                 float size = (.05f + h * .09f) * (big > .84f ? 2.2f : 1f) * (b >= 8 ? 1.25f : 1f);
                 if (!SitRock(v, i, x, z, size, h + r, .6f, new float3(.8f + big * .5f, .6f + h * .6f, .8f + (1f - big) * .4f), out var inst, out _)) continue;
                 var col = tint; col.xyz *= (.82f + big * .26f) * (.95f + h * .1f);
@@ -733,6 +743,49 @@ namespace SE.Runtime.Landscape
                 if (rocks < third) Rocks[rocks++] = inst;
                 // now and then a little scree at a big boulder's foot
                 if (big > .84f && screes < third && SitRock(v, i, x + size * .7f, z - size * .3f, size * .5f, big, 1f, new float3(1f), out var s2, out _)) { s2.Color = col; Rocks[third * 2 + screes++] = s2; }
+            }
+        }
+
+        /// <summary>
+        /// fb/citywalls: hex i's server rocks (TerrainView.Rocks): an outcrop with scree below it, or a big boulder, as the
+        /// terrain drew them before (same sizes and look), at the server's position so what is drawn is what blocks.
+        /// </summary>
+        void ServerRockPieces(in TerrainView v, int i, ref int rocks, ref int outcrops, ref int screes)
+        {
+            int third = Rocks.Length / 3;
+            var tint = Look == BiomeLook.Desert ? new float4(.82f, .63f, .48f, 0) : Look == BiomeLook.Boreal ? new float4(.60f, .62f, .64f, 0) : new float4(.66f, .64f, .60f, 0);
+            for (int s = 0; s < TerrainView.RockSlots; s++)
+            {
+                float* r = v.Rocks + (i * TerrainView.RockSlots + s) * 4;
+                float size = r[2];
+                if (size <= 0) continue;
+                float x = r[0], z = r[1];
+                int kind = (int)r[3] >> 8;
+                float h = ((int)r[3] & 255) / 255f;
+                if (kind == 1)
+                {
+                    if (outcrops >= third || !SitRock(v, i, x, z, size, h, .8f, new float3(1f), out var inst, out float3 down)) continue;
+                    var col = tint; col.xyz *= .86f + h * .18f;
+                    inst.Color = col;
+                    Rocks[third + outcrops++] = inst;
+                    for (int sc = 0; sc < 2 && screes < third; sc++)
+                    {
+                        float sa = (Hash(i * 91 + sc, Seed + 82) - .5f) * 1.6f;
+                        float2 dir = math.normalizesafe(new float2(down.x, -down.z) + new float2(math.cos(sa), math.sin(sa)) * .6f, new float2(1, 0));
+                        float d = size * (.75f + .35f * sc);
+                        float sx = x + dir.x * d, sz = z + dir.y * d;
+                        float ss = size * (.55f + Hash(i * 93 + sc, Seed + 83) * .3f);
+                        if (SitRock(v, i, sx, sz, ss, Hash(i * 95 + sc, Seed + 84), 1f, new float3(1f), out var si, out _)) { si.Color = col * .97f; Rocks[third * 2 + screes++] = si; }
+                    }
+                }
+                else
+                {
+                    if (rocks >= third || !SitRock(v, i, x, z, size, h, .6f, new float3(1.25f, .6f + h * .6f, .85f), out var inst, out _)) continue;
+                    var col = tint; col.xyz *= 1.06f * (.95f + h * .1f);
+                    inst.Color = col;
+                    Rocks[rocks++] = inst;
+                    if (screes < third && SitRock(v, i, x + size * .7f, z - size * .3f, size * .5f, h, 1f, new float3(1f), out var s2, out _)) { s2.Color = col; Rocks[third * 2 + screes++] = s2; }
+                }
             }
         }
 
@@ -1180,7 +1233,9 @@ namespace SE.Runtime.Landscape
                         }
                     }
                     // trees
-                    if (seaFloor || v.IsLake(i) || (Blocked[lr * Cs + lq] & TreeBlockBits) != 0) continue;
+                    if (seaFloor || v.IsLake(i)) continue;
+                    // fb/citywalls: a server rock blocks movement even where no trees grow (a plaza's edge), so it is drawn there too
+                    if ((Blocked[lr * Cs + lq] & TreeBlockBits) != 0) { if (v.ServerRocks != 0) PlaceRocks(v, i, Biome[i], cx, cz, false, ref rocks, ref outcrops, ref screes); continue; }
                     int b = Biome[i];
                     float groveNoise = noise.snoise(new float2(cx, cz) * .095f + Seed * .013f) * .5f + .5f;
                     float grove = math.smoothstep(.40f, .72f, groveNoise);
@@ -1259,7 +1314,9 @@ namespace SE.Runtime.Landscape
                     }
                     // R13: rock outcrops and scattered boulders (the rocky desert above all; fells, hills and tundra elsewhere)
                     // artaudit 2026-12-23: never in a settlement plaza, base compound or point site (TerrainRenderer.RockBlockedAt)
-                    if ((Blocked[lr * Cs + lq] & RockBlockBit) == 0) PlaceRocks(v, i, b, cx, cz, ref rocks, ref outcrops, ref screes);
+                    // fb/citywalls: the server's large rocks block movement, so they are drawn wherever they are (TerrainView.Rocks)
+                    bool rockFree = (Blocked[lr * Cs + lq] & RockBlockBit) == 0;
+                    if (rockFree || v.ServerRocks != 0) PlaceRocks(v, i, b, cx, cz, rockFree, ref rocks, ref outcrops, ref screes);
                     // Meadows and forest edges have coherent groundcover, with a quiet soil base
                     // beneath it. All placement is seeded and regenerated only with its chunk.
                     // 2026-12-19 (denser world-gen): fuller ground cover; dry tufts on desert sand and straw on the tundra (were 48 / 30 / 18 / 0)

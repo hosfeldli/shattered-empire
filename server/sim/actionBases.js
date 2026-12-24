@@ -11,6 +11,8 @@ import { beginProduction, productionQueues as queuesOf, runProduction, warProduc
 import { baseAirCover, promoteUnits, researchStep, upgradeStep } from './actionUnitUpgrades.js';
 import { makeBuilding } from './unitShape.js';   // 2026-11-20 (BASE_MENU_REWORK.md)
 import { onEstablished, townIncome } from './ruinPerks.js';   // fb/ruinperks
+import { raiseWalls, wallBuilt, wallRadius, wallsRaised, wallWork } from './cityWalls.js';   // fb/citywalls
+import { WALLS } from './actionDefinitions.js';   // fb/citywalls
 
 const ERA = [0, 1, 2, 4];
 export const canPay = (civ, cost) => ACTION_RESOURCES.every((key) => civ.res[key] >= (cost[key] || 0));
@@ -277,7 +279,7 @@ function groundRefusal(game, x, z, r, edgeFactor = PLACEMENT.edge) {
 
 export function constructDefense(game, civ, type, point, preview = false, yaw = 0) {
   const def = Object.hasOwn(ACTION_BUILDINGS, type) ? ACTION_BUILDINGS[type] : null;
-  if (!def?.field || !point || !Number.isFinite(point.x) || !Number.isFinite(point.z)) return refuse('invalid', 'Choose a tactical defense and a location.');
+  if (!def?.field || def.wall || !point || !Number.isFinite(point.x) || !Number.isFinite(point.z)) return refuse('invalid', 'Choose a tactical defense and a location.');
   if (typeof yaw !== 'number' || !Number.isFinite(yaw)) return refuse('invalid', 'Choose a valid structure rotation.');
   yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
   const tile = tileAt(point.x, point.z);
@@ -439,7 +441,9 @@ export function fortifyBase(game, civ, site) {
   if (hq.project) return { error: 'Finish the current headquarters project first.' };
   const existing = [...game.buildings.values()].filter((b) => b.owner === civ.id && b.site === site.id && b.perimeterSlot);
   const missing = Array.from({ length: 6 }, (_, i) => i + 1).filter((i) => !existing.some((b) => b.perimeterSlot === i));
-  if (!missing.length) return { error: 'All six perimeter positions already exist. Repair damaged defenses from their controls.' };
+  // fb/citywalls: the purchase lays the wall ring too (level 1), and a rebuild mends its breaches (cityWalls.wallWork)
+  const wall = wallWork(game, civ, site, { preview: true }), R = wallRadius(site);
+  if (!missing.length && !wall.pieces) return { error: 'All six perimeter positions and the walls stand. Repair damaged defenses from their controls.' };
   // 2026-11-17: your own base's perimeter lots need not be in sight (a fogged outer lot no longer blocks the
   // purchase), and a lot that is blocked or contested is skipped: the positions that fit are built and paid for
   // pro rata; the rest can be added later. Refused only when none fits.
@@ -449,7 +453,8 @@ export function fortifyBase(game, civ, site) {
     const angle = hq.yaw + Math.PI / 8 + (slot <= 4 ? (slot - 1) * Math.PI / 2 : Math.PI / 4 + (slot - 5) * Math.PI);
     let point;
     // 2026-11-18: turrets keep off roads (barricades may stand on them); two wider bearings give them room
-    for (const offset of [0, .16, -.16, .32, -.32]) for (const radius of [3.0, 3.35, 3.7]) {
+    // fb/citywalls: the positions stand outside the wall ring (R + .45 .. R + 1.15; they were at 3.0 .. 3.7)
+    for (const offset of [0, .16, -.16, .32, -.32]) for (const radius of [R + .45, R + .8, R + 1.15]) {
       const a = angle + offset, p = { x: site.x + Math.sin(a) * radius, z: site.z + Math.cos(a) * radius, yaw: a };
       const tile = tileAt(p.x, p.z);
       if (point || tile < 0 || game.hasEnemyAt({ ...p, radius: .7 }, civ.id) ||
@@ -460,16 +465,17 @@ export function fortifyBase(game, civ, site) {
     }
     if (point) plans.push({ type, point, slot });
   }
-  if (!plans.length) return { error: 'Clear the outer perimeter lots before purchasing defenses.' };
-  const cost = Object.fromEntries(Object.entries(CITY_DEFENSES.cost).map(([key, value]) => [key, Math.ceil(value * plans.length / 6)]));
+  if (!plans.length && !wall.pieces) return { error: 'Clear the outer perimeter lots before purchasing defenses.' };
+  const cost = Object.fromEntries(Object.entries(CITY_DEFENSES.cost).map(([key, value]) => [key, Math.ceil(value * plans.length / 6) + (wall.cost[key] || 0)]));
   const error = affordable(civ, cost); if (error) return error;
   pay(civ, cost);
   for (const plan of plans) {
     const b = addFacility(game, civ, site, plan.type, tileAt(plan.point.x, plan.point.z), { point: plan.point, duration: CITY_DEFENSES.time });
     b.perimeterSlot = plan.slot;
   }
+  if (wall.pieces) wallWork(game, civ, site, { duration: CITY_DEFENSES.time });
   hq.project = { kind: 'perimeter', total: CITY_DEFENSES.time, left: CITY_DEFENSES.time };
-  return { placed: plans.length, skipped: missing.length - plans.length };
+  return { placed: plans.length, skipped: missing.length - plans.length, walls: wall.pieces };
 }
 
 /**
@@ -487,7 +493,8 @@ export function sandbagTurretSpot(game, b) {
   const dx = dxBetween(site.x, b.x), dz = b.z - site.z, rad = Math.hypot(dx, dz), bearing = Math.atan2(dx, dz);
   let best = null, bestD = Infinity;
   for (const off of [.08, -.08, .16, -.16, .24, -.24, .32, -.32, .4, -.4, .5, -.5]) for (const dr of [0, .3, -.3, .6, -.4]) {
-    const a = bearing + off, rr = Math.min(4, Math.max(2.6, rad + dr));
+    // fb/citywalls: outside the wall ring (was 2.6 .. 4.0)
+    const wr = wallRadius(site), a = bearing + off, rr = Math.min(wr + 1.3, Math.max(wr + .35, rad + dr));
     const x = wrapX(site.x + Math.sin(a) * rr), z = site.z + Math.cos(a) * rr;
     const d = distance(b, { x, z });
     if (d < bestD && ok(x, z)) { best = { x, z, yaw: a }; bestD = d; }
@@ -506,6 +513,9 @@ export function sandbagTurretBlock(game, civ, b) {
   if (!sandbagTurretSpot(game, b)) return { error: 'No room for a turret here: clear the lot beside the road.', code: 'room' };
   return null;
 }
+
+/** fb/citywalls: command raiseWalls { site } (cityWalls.raiseWalls). */
+export function raiseBaseWalls(game, civ, site) { return raiseWalls(game, civ, site, headquarters, affordable, pay); }
 
 /** Command perimeterTurret { id }: rebuild a perimeter sandbag position (slots 1-4) as a perimeter turret, which then
  *  chooses its path like the two built-in turrets (turret choice pass 2026-12-23). */
@@ -701,6 +711,9 @@ function completeProject(game, civ, b, p) {
     game.notify(civ.id, `${site.name} perimeter upgraded to level ${p.level}${cityAA(site) ? ': the city now has anti-aircraft defenses' : ''}.`, { kind: 'building', tile: site.tile });
   } else if (p.kind === 'perimeter') {
     game.notify(civ.id, `${site.name} perimeter defenses constructed.`, { kind: 'building', tile: site.tile });
+  } else if (p.kind === 'walls') {   // fb/citywalls
+    wallsRaised(game, site, p.level);
+    game.notify(civ.id, `${site.name}: ${WALLS.levels[p.level - 1].name.toLowerCase()} raised.`, { kind: 'building', tile: site.tile });
   } else if (p.kind === 'upgrade') {
     if (!ACTION_UPGRADES[p.key]) return;   // a removed troop upgrade (persist.js refunds these on load)
     civ.techs.add(p.key);
@@ -728,7 +741,7 @@ export function productionStep(game, dt) {
     // moves units or changes the engineers it counts
     b.fire = Math.max(0, b.fire - dt);
     // field structures are built by the base engineers (actionEngineers.js); perimeter pieces by the HQ project
-    if (!b.done && def.field && !b.perimeterSlot) continue;
+    if (!b.done && def.field && !b.perimeterSlot && !def.wall) continue;   // (fb/citywalls: wall pieces too)
     if (!b.done) {
       const buildRate = helperRate(game, b);
       const add = Math.min(1 - b.progress, dt * buildRate / b.buildTime);
@@ -742,6 +755,7 @@ export function productionStep(game, dt) {
         game.ruins.delete(b.tile);
         game.world.touch(b.tile);
         game.clearFootprint(b);   // its finished walls can reach past the construction site: no unit stays inside
+        if (def.wall) wallBuilt(game, b);   // fb/citywalls: the arc closes (units out of its band, routes planned again)
         if (site) growBase(game, site);
         if (b.type === 'town') {
           if (site.maturityElapsed != null) site.developedAt = game.time - site.maturityElapsed;
