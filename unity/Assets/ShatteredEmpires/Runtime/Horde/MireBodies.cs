@@ -23,13 +23,12 @@ namespace SE.Runtime.Horde
     /// impostors' reach the slick alone shows the mass. The per-hex work is a Burst job over all cores; no per-frame
     /// allocation.
     ///
-    /// Legibility (2026-12-19, verification vs the mockups): a 1.4 m creature is a speck at operational zoom, so bodies are
-    /// drawn larger the smaller they are on screen (about 14 px long, up to 3.5x), wading bodies sit higher in the slick
+    /// Legibility (2026-12-19, verification vs the mockups): wading bodies sit higher in the slick
     /// (and above its depth bias, MireSlick SlickPull), and the cached ground is re-sampled when the terrain changes.
     ///
     /// Heaps (2026-12-20, mirevol lane; the user: "volumetric when dense ... more creatures clambering over each other, they
-    /// look very relaxed"): a thick hex now shows up to 192 bodies (24 + one per 5 creatures; fewer when they are drawn
-    /// grown, at a distance), standing on the heap SE/MireSlick draws (MireHeap: the same height on the CPU), stacked in
+    /// look very relaxed"): a thick hex now shows up to 192 bodies (24 + one per 5 creatures), standing on the heap
+    /// SE/MireSlick draws (MireHeap: the same height on the CPU), stacked in
     /// layers where it is dense: climbers facing up the slope, bodies spilling and tumbling down its sides, others
     /// writhing on their backs on top, all agitated (fast gaits, snapping headings, jerks; SE/MireCreature adds a shudder)
     /// the more so the denser the hex. The Worm's bodies (MireWorms) come in through <see cref="AddClinger"/> and share
@@ -44,6 +43,12 @@ namespace SE.Runtime.Horde
     public sealed class MireBodies : IDisposable
     {
         public const int MaxThin = 48, MaxThick = 192;
+        /// <summary>
+        /// fb/mirescale (2026-12-24; the user: "the mire zoomed out are getting too large compared to their actual size"):
+        /// bodies are always drawn at their true size (the 2026-12-19 legibility pass grew them up to 3.5x as the camera
+        /// pulled back). A body shorter than this on screen (1080p-scale pixels) is not drawn: the slick shows the mass.
+        /// </summary>
+        public static float MinBodyPixels = 1.6f;
         const float M = 1f / 25f;   // world units a metre (WorldScale.MetresPerUnit)
         public int Budget0 = 2000, Budget1 = 20000, BudgetImpostor = 60000;
         public bool Shadows = true;
@@ -349,22 +354,18 @@ namespace SE.Runtime.Horde
                 if (!GeometryUtility.TestPlanesAABB(planes, new Bounds(centre, new Vector3(1.9f, .2f + top, 1.9f)))) continue;
                 float eyeDist = Vector3.Distance(eye, centre), dist = Mathf.Max(.01f, eyeDist - .6f);
                 float px = orthoPx > 0 ? M * orthoPx : M * pixK / dist;
-                // legibility: a body is drawn at least ~14 px long (up to 3.5x its size); below ~1.6 px even so, the slick shows it
-                float grow = Mathf.Clamp(14f / Mathf.Max(.01f, px * 1.4f), 1f, 3.5f);
-                if (px * grow * 1.4f < 1.6f) continue;
-                // grown bodies cover more of the heap each: fewer of them (the same slots, so a body stays the same body)
+                // true size at every zoom (fb/mirescale, 2026-12-24: the 2026-12-19 legibility grow drew far bodies up to 3.5x,
+                // so the zoomed-out Mire was a carpet of giants next to the units and buildings). A body under ~1.6 px long is
+                // left to the slick, which carries the mass at range (MireSlick: its far shading).
+                float len = px * 1.4f;
+                if (len < MinBodyPixels) continue;
                 int cur = curN[t], prev = slumping ? prevN[t] : curN[t];
-                if (mass >= f.Fuse)
-                {
-                    float k = Mathf.Clamp(1.7f / grow, .35f, 1f);
-                    draw = Mathf.CeilToInt(draw * k); cur = Mathf.CeilToInt(cur * k); prev = Mathf.CeilToInt(prev * k);
-                }
                 var w = new TileWork
                 {
                     Tile = t, X = x, Z = mz, Gy = groundY[t], Gx = groundGx[t], Gz = groundGz[t],
                     Cur = cur, Prev = prev, Draw = draw, ChangeAt = changeAt[t],
                     Mass = mass, Pile = pile, Dir = f.Dir(t), Flags = (f.Burning(t) ? 1 : 0) | (f.Climbing(t) ? 2 : 0) | (f.Trench(t) ? 4 : 0) | (f.Scorched(t) ? 8 : 0),
-                    Grow = grow, Lift = Mathf.Min(.12f, .004f + eyeDist * .0009f),   // the slick's depth bias (MireSlick SlickPull)
+                    Far = Mathf.Clamp(14f / Mathf.Max(.01f, len), 1f, 3.5f), Lift = Mathf.Min(.12f, .004f + eyeDist * .0009f),   // the slick's depth bias (MireSlick SlickPull)
                     Top = top,
                 };
                 if (Fx)
@@ -376,7 +377,7 @@ namespace SE.Runtime.Horde
                     NearestPrey(x, mz, ref w);
                 }
                 else w.PreyD = 99f;
-                pxOf[workCount] = px * grow;
+                pxOf[workCount] = px;
                 work[workCount++] = w;
             }
             shownCount = keep;
@@ -397,7 +398,7 @@ namespace SE.Runtime.Horde
                 var w = work[i];
                 if (w.Lod < 0) continue;
                 var a = new Vector3(w.X - 1f, w.Gy - .2f, -w.Z - 1f);
-                var b = new Vector3(w.X + 1f, w.Gy + .3f + w.Top + w.Grow * 1.2f * M + w.Lift, -w.Z + 1f);
+                var b = new Vector3(w.X + 1f, w.Gy + .3f + w.Top + 1.2f * M + w.Lift, -w.Z + 1f);
                 los[w.Lod] = Vector3.Min(los[w.Lod], a); his[w.Lod] = Vector3.Max(his[w.Lod], b);
             }
             Thrown = Fly(f, world, eye, pixK, orthoPx, time, dt, ref c0, ref c1, ref c2, los, his);
@@ -517,15 +518,13 @@ namespace SE.Runtime.Horde
                 flyers[keep++] = b;
                 float dist = Mathf.Max(.01f, Vector3.Distance(eye, b.P));
                 float px = orthoPx > 0 ? M * orthoPx : M * pixK / dist;
-                float grow = Mathf.Clamp(14f / Mathf.Max(.01f, px * 1.4f), 1f, 3.5f);
-                px *= grow;
-                if (px < .9f) continue;
+                if (px * 1.4f < MinBodyPixels) continue;   // true size (fb/mirescale)
                 int lod = px >= 28f && c0 < outs[0].Length ? 0 : px >= 7f && c1 < outs[1].Length ? 1 : 2;
                 if (lod == 2 && c2 >= outs[2].Length) continue;
                 var inst = new HordeInstance
                 {
-                    PosYaw = new float4(b.P - new float3(0, .6f * M * grow, 0), b.Yaw),
-                    Motion = new float4(M * grow, 5, b.Start, b.Seed),
+                    PosYaw = new float4(b.P - new float3(0, .6f * M, 0), b.Yaw),
+                    Motion = new float4(M, 5, b.Start, b.Seed),
                     Events = new float4(1.6f, .6f, 0, 0),
                     Extra = new float4(b.Spin, b.Start, 1f, Fx ? -.8f : 0f),   // blightfx: tumbling, the pale belly darkened with tar
                 };
@@ -537,7 +536,7 @@ namespace SE.Runtime.Horde
             return keep;
         }
 
-        /// <summary>The bodies other systems placed this frame (AddClinger): each at its level by on-screen size, grown like the rest.</summary>
+        /// <summary>The bodies other systems placed this frame (AddClinger): each at its level by on-screen size, at its true size like the rest.</summary>
         void Cling(Vector3 eye, float pixK, float orthoPx, ref int c0, ref int c1, ref int c2, Vector3[] los, Vector3[] his)
         {
             for (int i = 0; i < clingerCount; i++)
@@ -545,12 +544,10 @@ namespace SE.Runtime.Horde
                 var b = clingers[i];
                 float dist = Mathf.Max(.01f, Vector3.Distance(eye, b.P));
                 float px = (orthoPx > 0 ? orthoPx : pixK / dist) * b.Scale;
-                float grow = Mathf.Clamp(14f / Mathf.Max(.01f, px * 1.4f), 1f, 2.5f);
-                px *= grow;
-                if (px < 1.2f) continue;
+                if (px * 1.4f < MinBodyPixels) continue;   // true size (fb/mirescale)
                 int lod = px >= 28f && c0 < outs[0].Length ? 0 : px >= 7f && c1 < outs[1].Length ? 1 : 2;
                 if (lod == 2 && c2 >= outs[2].Length) continue;
-                float s = b.Scale * grow;
+                float s = b.Scale;
                 var inst = new HordeInstance
                 {
                     PosYaw = new float4(b.P, b.Yaw),
@@ -604,12 +601,10 @@ namespace SE.Runtime.Horde
                 if (!GeometryUtility.TestPlanesAABB(planes, new Bounds(p, new Vector3(.12f, .12f, .12f)))) continue;
                 float dist = Mathf.Max(.01f, Vector3.Distance(eye, p));
                 float px = orthoPx > 0 ? M * orthoPx : M * pixK / dist;
-                float grow = Mathf.Clamp(14f / Mathf.Max(.01f, px * 1.4f), 1f, 3f);
-                px *= grow;
-                if (px < 1.4f) continue;
+                if (px * 1.4f < MinBodyPixels) continue;   // true size (fb/mirescale)
                 int lod = px >= 28f && c0 < outs[0].Length ? 0 : px >= 7f && c1 < outs[1].Length ? 1 : 2;
                 if (lod == 2 && c2 >= outs[2].Length) continue;
-                float s = M * grow * hk.Scale * (1f - .55f * fade);
+                float s = M * hk.Scale * (1f - .55f * fade);
                 // frozen poses: the slump part-way (curled, melting) or the thrown clip still (on its back, legs splayed)
                 bool slump = hk.Clip == 4;
                 float smoulder = hk.Char > .7f ? Mathf.Clamp01(1f - age / 9f) * .5f : 0f;
@@ -652,7 +647,7 @@ namespace SE.Runtime.Horde
         struct TileWork
         {
             public int Tile, Cur, Prev, Draw, Dir, Flags, Lod, Offset;   // Flags: 1 burning, 2 climbing, 4 trench, 8 at a fire line, 16 blightfx on
-            public float X, Z, Gy, Gx, Gz, ChangeAt, Mass, Pile, Grow, Lift, Top;
+            public float X, Z, Gy, Gx, Gz, ChangeAt, Mass, Pile, Far, Lift, Top;   // Far: 1 near, up to 3.5 for a body a few pixels long (dims the glow only, never the size)
             public float Flash, FireX, FireZ;   // blightfx: a hit landing (0..1); the direction of the fire at a fire line (map, unit)
             public float PreyX, PreyZ, PreyD;   // blightfx: the nearest enemy to the hex (drawn point, camera-near map x), its distance (99: none)
         }
@@ -786,7 +781,7 @@ namespace SE.Runtime.Horde
                     }
                     float ground = w.Gy + w.Gx * ox + w.Gz * oz;
                     float y = ground;
-                    float scale = (1f / 25f) * (.85f + .3f * r7) * w.Grow;
+                    float scale = (1f / 25f) * (.85f + .3f * r7);
                     if (heap)
                     {
                         // on the heap (MireHeap: the surface the slick draws), its slope from two more samples
@@ -972,7 +967,7 @@ namespace SE.Runtime.Horde
                     {
                         PosYaw = new float4(w.X + ox, y, -(w.Z + oz), yaw),
                         Motion = new float4(scale, clip, start, r6 * 10f),
-                        Events = new float4(rate, burning ? 1.3f : scorched ? .8f : (.28f + .14f * r2) * math.saturate(1.6f / w.Grow - .1f), pitch, roll),   // far (grown) bodies glow less: no orange speckle at wide zoom
+                        Events = new float4(rate, burning ? 1.3f : scorched ? .8f : (.28f + .14f * r2) * math.saturate(1.6f / w.Far - .1f), pitch, roll),   // far (small on screen) bodies glow less: no orange speckle at wide zoom
                         // z: the shudder (SE/MireCreature); y: a hit flash on some of the hex's bodies; w: on fire (> 0) or a curled husk (< 0)
                         Extra = new float4(0f, r11 < .22f ? w.Flash : 0f, agit, husk > 0f ? -husk : tar > .01f ? -tar : heat),
                     };
