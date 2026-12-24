@@ -45,6 +45,32 @@ namespace SE.Core.World
                 Dense[t] = bits != null && (t >> 3) < bits.Length && (bits[t >> 3] & (1 << (t & 7))) != 0 ? (byte)1 : (byte)0;
             DenseRevision++;
         }
+        /// <summary>fb/citywalls: the server's large rocks per hex (TerrainView.Rocks layout); see <see cref="SetRocks"/>.</summary>
+        public float[] Rocks = Array.Empty<float>();
+        public int RocksRevision { get; private set; }
+
+        /// <summary>
+        /// fb/citywalls: unpack the welcome's rock list (five numbers a rock: tile, x*1000, z*1000, size*1000, kind*256 + seed)
+        /// into the per-hex slots; null (an older server) leaves the terrain's own scenery rocks.
+        /// </summary>
+        public void SetRocks(float[] wire)
+        {
+            if (Grid == null) return;
+            Array.Clear(Rocks, 0, Rocks.Length);
+            view.ServerRocks = wire != null ? 1 : 0;
+            if (wire != null)
+                for (int k = 0; k + 4 < wire.Length; k += 5)
+                {
+                    int t = (int)wire[k];
+                    if (t < 0 || t >= Grid.N) continue;
+                    int at = t * TerrainView.RockSlots * 4;
+                    if (Rocks[at + 2] > 0) at += 4;
+                    if (Rocks[at + 2] > 0) continue;
+                    Rocks[at] = wire[k + 1] / 1000f; Rocks[at + 1] = wire[k + 2] / 1000f; Rocks[at + 2] = wire[k + 3] / 1000f; Rocks[at + 3] = wire[k + 4];
+                }
+            RocksRevision++;
+        }
+
         public byte[] GeoFlags = Array.Empty<byte>();
         public float[] Height = Array.Empty<float>();
         public float[] Water = Array.Empty<float>();
@@ -97,6 +123,7 @@ namespace SE.Core.World
                 Known = new byte[n];
                 Biome = new byte[n];
                 Dense = new byte[n];
+                Rocks = new float[n * TerrainView.RockSlots * 4];   // fb/citywalls
                 GeoFlags = new byte[n];
                 Height = new float[n];
                 Water = new float[n];
@@ -126,6 +153,7 @@ namespace SE.Core.World
                 Array.Clear(Impacts, 0, Impacts.Length); Array.Clear(ImpactCounts, 0, ImpactCounts.Length);
                 Array.Clear(TrenchGeometry, 0, TrenchGeometry.Length);
                 Array.Clear(PadGeometry, 0, PadGeometry.Length);
+                Array.Clear(Rocks, 0, Rocks.Length); view.ServerRocks = 0;   // fb/citywalls
             }
             impactTiles.Clear();
             padTiles.Clear();
@@ -148,6 +176,7 @@ namespace SE.Core.World
                 Impacts = (float*)PinArray(Impacts), ImpactCounts = (byte*)PinArray(ImpactCounts),
                 Trenches = (float*)PinArray(TrenchGeometry),
                 Pads = (float*)PinArray(PadGeometry),
+                Rocks = (float*)PinArray(Rocks),   // fb/citywalls
             };
             GeoPtr = (byte*)PinArray(Geo);
             DensePtr = (byte*)PinArray(Dense);

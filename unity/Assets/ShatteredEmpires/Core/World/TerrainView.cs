@@ -39,6 +39,14 @@ namespace SE.Core.World
         /// </summary>
         public float* Pads;
         public const int PadSlots = 3;
+        /// <summary>
+        /// fb/citywalls: the server's large rocks (welcome world.rocks; they block ground movement), per hex <see cref="RockSlots"/>
+        /// records [x, z, size, kind * 256 + seed] (size 0: none; kind 1 outcrop, 2 boulder). <see cref="ServerRocks"/> 1 once the
+        /// server sent its list: the terrain then draws these and no crags or big boulders of its own.
+        /// </summary>
+        public float* Rocks;
+        public int ServerRocks;
+        public const int RockSlots = 2;
         public const float PadBlend = .32f;
 
         public const float NoWater = -1e9f;

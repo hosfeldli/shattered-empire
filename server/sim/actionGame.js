@@ -45,6 +45,7 @@ import { dayCycleOf } from './dayCycle.js';
 import { makeUnit } from './unitShape.js';   // Scale Phase 3: one hidden class for every unit
 import { razeWalls, wallBreaches, wallTiles } from './cityWalls.js';   // fb/citywalls
 import { placeRocks, rocksWire } from './staticObstacles.js';   // fb/citywalls: large rocks block the ground
+import { stageWalls } from './devWallsScenario.js';   // fb/citywalls: the walls capture staging
 import { SOA_K } from '../snapBinary.js';
 import { recordStep } from './stepRate.js';   // Round 6: adaptive tick rate
 import { captureFogBase, fogBaseOf } from './fogBase.js';   // 0.8.1 Halo Wars fog: the match-start map for never-seen ground
@@ -1225,6 +1226,7 @@ export class ActionGame extends Game {
     if (key === 'fbrazed' || key === 'fbrazedold' || key === 'fbrazedfix') return stageRazed(this, key);   // destroyedbase 2026-12-23: a destroyed base (before / after / restored)
     if (key === 'fbruins') return stageRuins(this);   // ruins 2026-12-22: ruined cities of each kind, units for scale, damage bands on your base
     if (key === 'fbroads') return stageCountryRoads(this);   // artaudit 2026-12-23: a country road network (paved, dirt, a river crossing) for the road captures
+    if (typeof key === 'string' && key.startsWith('fbwalls')) return stageWalls(this, key);   // fb/citywalls 2026-12-23: the city walls captures
     if (key === 'fbart') return stageArt(this);   // artaudit 2026-12-23: every facility, field structure, infantry type and aircraft for the art audit
     if (key === 'fbridge') return stageRidge(this);   // fb/cleanup 2026-12-22: aircraft crossing high ground (the client's slow terrain following)
     if (key === 'fbreadable') return stageReadable(this);   // fb/readable 2026-12-23: a big mixed fight (unit icons, team rings, counter tags)

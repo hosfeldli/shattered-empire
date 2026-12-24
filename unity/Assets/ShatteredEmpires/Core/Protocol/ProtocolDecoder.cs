@@ -478,6 +478,7 @@ namespace SE.Core.Protocol
                     {
                         Id = Int(st["id"]), Tile = Int(st["tile"], -1), Owner = Int(st["owner"], -1), Capturing = Int(st["by"], -1),
                         Headquarters = Int(st["hq"]), Tier = Int(st["tier"], 1), Capacity = Int(st["capacity"]), DefenseCount = Int(st["defenseCount"]), DefenseLevel = Int(st["defenseLevel"]),
+                        Wall = Int(st["wall"]), WallBreaches = Int(st["wallBreaches"]),
                         Engineers = Int(st["engineers"]), EngineerQuota = Int(st["engQuota"]), EngineerLevel = Int(st["engLevel"]), EngineerNext = Float(st["engNext"], -1),
                         X = Float(st["x"]), Z = Float(st["z"]), Radius = Float(st["radius"]), Capture = Float(st["capture"]), Build = Float(st["build"]),
                         IsBase = Bool(st["base"]), Contested = Bool(st["contested"]), Decaying = Bool(st["decaying"]), Operational = Bool(st["operational"]),
@@ -534,6 +535,11 @@ namespace SE.Core.Protocol
                 // base menu rework (2026-11-20): perimeter paths, centre turret, outpost plots, per-building unit upgrades, research, queue order
                 list[k].Path = Str(b["pa"]); list[k].Gun = Int(b["gn"]); list[k].PerimeterSlot = Int(b["ps"]);
                 list[k].OutpostId = Int(b["ol"]); list[k].Plot = Int(b["pi"]);
+                if (b["wl"] is JArray wl && wl.Count >= 6)   // fb/citywalls: a wall piece's arc
+                {
+                    list[k].IsWall = true; list[k].WallAngle = Float(wl[0]); list[k].WallHalf = Float(wl[1]); list[k].WallRadius = Float(wl[2]);
+                    list[k].WallSite = Int(wl[3]); list[k].WallCx = Float(wl[4]); list[k].WallCz = Float(wl[5]);
+                }
                 if (b["ug"] is JObject ug && ug.Count > 0)
                 {
                     var tiers = new System.Collections.Generic.Dictionary<string, int>();
@@ -625,6 +631,7 @@ namespace SE.Core.Protocol
                 Paused = Bool(o["paused"]), CanPause = Bool(o["canPause"]), Start = Int(o["start"], -1), Defs = defs,
                 W = Int(defs?["W"], 128), H = Int(defs?["H"], 128), Wrap = world?["wrap"]?.Type != JTokenType.Boolean || (bool)world["wrap"],
                 Dense = world?["dense"]?.Type == JTokenType.String ? Base64(world["dense"]) : null,
+                Rocks = world?["rocks"] is JArray ? Floats(world["rocks"]) : null,
             };
             if (o["civs"] is JArray civs)
             {

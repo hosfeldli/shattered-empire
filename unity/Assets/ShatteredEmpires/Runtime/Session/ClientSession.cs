@@ -369,6 +369,7 @@ namespace SE.Runtime.Session
             World.ActionLandscape = w.Ruleset == "action-v2";
             World.Reset(w.W, w.H, w.Wrap);
             World.SetDense(w.Dense);   // §30 dense forest (welcome world.dense)
+            World.SetRocks(w.Rocks);   // fb/citywalls: the large rocks (welcome world.rocks)
             Units.Reset(World.Grid);
             Structures.Clear();
             Events.Clear();
