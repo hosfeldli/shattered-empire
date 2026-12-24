@@ -21,8 +21,8 @@ Tree: feature/unity-client 37b8d8e3, then 988694f4 merged in (heli, bodycam4, ci
 | stuck at a gate / at a wall | - | 11 / 5 | 27 / 8 |
 | wedged vehicle-seconds | 599 | 628 | 607 |
 | matches ended (2-player) | 7 of 16 (6 of 8) | 4 of 16 (3 of 8) | 4 of 16 (3 of 8) |
-| siege unit-seconds | - | 21,693 | 6,311 |
-| walled bases fell | - | 22 | 21 |
+| siege unit-seconds | - | 15,693 | 6,311 |
+| walled bases fell (of walled) | - | 22 of 76 | 21 of 81 |
 
 **The stall.**
 - In twin_rivers seed 2 an army sat at a walled base from minute 25 to the 40-minute cap.
@@ -34,7 +34,7 @@ Tree: feature/unity-client 37b8d8e3, then 988694f4 merged in (heli, bodycam4, ci
 - An open ring is not breached: the AI storms in.
 - An open ring's pieces are no target of opportunity, unless a unit is ordered to attack one.
 - In the same match the base fell at minute 31 and the next siege began.
-- Across the 16 matches, siege time fell by 71 %.
+- Across the 16 matches, siege time fell by 60 %.
 
 **Still open (balance, not pathing).**
 - 2-player matches end less often than before walls: 3 of 8 against 6 of 8. In the open 2-player games the attackers seldom reach the walled bases (in serpentine seed 2 there were 58 siege unit-seconds and no wall fight to speak of). The wall's cost and levels and the AI's mending make bases more durable, and the armies are smaller.
