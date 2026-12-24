@@ -137,7 +137,10 @@
       "The Outpost has been removed. Its place in the build wheel is now Field Repair, a small station that mends your nearby units and structures, also on neutral ground.",
       "Saved games with Outposts load: each one is removed and its cost, including any tiers bought, is refunded. Facilities built on its plots stay.",
       "Bases no longer draw the old rows of jersey barriers and the concrete watch towers behind their buildings. The city wall is now the only perimeter.",
-      "The Mire no longer swells as you zoom out: its creatures stay their true size beside your soldiers, tanks and buildings at every zoom, and from afar the swarm reads as a dense living mass instead of a scatter of giants."
+      "The Mire no longer swells as you zoom out: its creatures stay their true size beside your soldiers, tanks and buildings at every zoom, and from afar the swarm reads as a dense living mass instead of a scatter of giants.",
+      "The AI now fights from its trenches. When a base is attacked, its infantry man the trench sections facing the attackers, and idle squads step into nearby trenches, including captured or abandoned ones.",
+      "AI squads leave a trench when they are sent to attack, flanked from behind, or clearly outnumbered. Once a match is decided against an AI, it stops holding its lines.",
+      "An AI base attacked without trenches facing the attack now digs a short line toward the attackers."
      ]
     }
    ]
