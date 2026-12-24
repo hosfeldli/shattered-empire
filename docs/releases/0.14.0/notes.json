@@ -83,8 +83,7 @@
       "Your own rifle in the body cam is a detailed model: rail, slotted handguard, curved magazine, flash hider or suppressor, an optic with coated lenses, and a sling, in matte black and dark-earth polymer with worn edges.",
       "Shouldering your rifle in the body cam, you see it kick up with each shot and settle, and sway gently with your breathing.",
       "Close up, soldiers have a slimmer assault pack with straps and webbing, and trimmer boots with padded collars and lugged soles.",
-      "City walls: building a city's perimeter now lays a wall round it with gates at its roads. Hostile troops cannot pass the wall or its gates and their direct fire cannot cross it; artillery, mortars, missiles and aircraft still can.",
-      "City walls are concrete and rise in three levels from the headquarters: a concrete wall, reinforced walls with towers at Tier II and fortress walls with gatehouses at Tier III. Destroyed sections leave rubble in the breach; rebuilding the perimeter mends them.",
+      "City walls: building a city's perimeter now lays a concrete wall round it with gates. Hostile troops cannot pass the wall or its gates and their direct fire cannot cross it; artillery, mortars, missiles and aircraft still can.",
       "Troops sent into a hostile walled city attack its gate first, then carry on in once it falls; troops passing by go round the city. The AI breaches gates, shells over walls and mends its own.",
       "Large rocks (outcrops and big boulders) and the centre of every settlement, standing or destroyed, now block ground units. Small rocks are still scenery you walk through."
      ]
@@ -134,9 +133,7 @@
       "From minute 25, an AI with a decided lead finishes faster. Its armies march straight in, stage from the cities they already took, and move on to the nearest remaining base.",
       "An AI that has a 1v1 match won can now split off a second front against another of its rival's bases. A rival holding a strong position still faces the full, careful assault.",
       "Vehicles pressed against a cliff, a riverbank, a building, a barricade or a wreck now slide along it instead of grinding to a halt. Columns get round base corners and jagged hill edges without stalling.",
-      "Vehicle routes avoid one-hex gaps between impassable ground when a short detour exists, so columns no longer funnel single file through them.",
-      "Fix 2 (widening necks on main roads at world generation): no road runs through a one-cell neck on any map, so there was",
-      "Units stuck inside a facility's footprint in their own court (see Base courts)."
+      "Vehicle routes avoid one-hex gaps between impassable ground when a short detour exists, so columns no longer funnel single file through them."
      ]
     }
    ]
