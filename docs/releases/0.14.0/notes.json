@@ -130,7 +130,9 @@
     {
      "type": "bullets",
      "items": [
-      "Late in the match, the AI takes an open enemy base on its way before a walled one, unless the walled base is its owner's last."
+      "Late in the match, the AI takes an open enemy base on its way before a walled one, unless the walled base is its owner's last.",
+      "From minute 25, an AI with a decided lead finishes faster. Its armies march straight in, stage from the cities they already took, and move on to the nearest remaining base.",
+      "An AI that has a 1v1 match won can now split off a second front against another of its rival's bases. A rival holding a strong position still faces the full, careful assault."
      ]
     }
    ]

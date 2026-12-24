@@ -893,7 +893,8 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
   // ---- 2026-12-19: waves. The operation's first wave is logged; late, its reinforcements go forward in packets
   if (!op.logged) { op.logged = true; logWave(game, p, assault.reduce((n, f) => n + f.ids.length, 0), p.state === 'Final Assault' ? 'final' : 'main'); }
   if (!strike && lateOperation(game, p)) held = followUps(game, civ, p, op, assault, unitsOf, target, routeStaging(game, op, home, target, .38), moveGroup);
-  if (!strike && lateOperation(game, p) && approachMarch(game, civ, p, assault, unitsOf, enemy, home, target)) return;
+  // fb/endgame (endgame.js, p.finish): a decided match goes straight for the rally, without the bounds
+  if (!strike && lateOperation(game, p) && !p.finish && approachMarch(game, civ, p, assault, unitsOf, enemy, home, target)) return;
   // ---- muster: every assault force gathers at its own rally point
   if (!op.launched) {
     let ready = true, maxEta = 0;
