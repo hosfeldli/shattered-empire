@@ -98,7 +98,11 @@
       "More kinds of shrub: white, yellow and pink blossom, red-leaved bushes and heather, in irregular shapes. Fern clumps, bracken and herbs now cover the ground at wood edges and in glades.",
       "Forests stand out from the strategic zoom: the ground under a wood darkens into a deep green canopy mass (gold and red in autumn woods), while roads, fields and burnt or cratered ground stay clear.",
       "Grass no longer floats off hillsides: patches lie along the slope, and steep banks stay bare.",
-      "Armies storming a breached city now go through the gap instead of shooting the wall pieces around it, and a breach that is still being mended counts as open, so sieges of walled cities no longer stall."
+      "Armies storming a breached city now go through the gap instead of shooting the wall pieces around it, and a breach that is still being mended counts as open, so sieges of walled cities no longer stall.",
+      "Troops ordered into a walled city that has a breach now walk round to the gap and go in, instead of stopping to batter the gate.",
+      "A breach can't be rebuilt while enemy troops stand in it: drive them off first. The AI also mends a city's breaches at most once a minute.",
+      "AI sieges of walled cities: the attackers breach the gate instead of chasing defenders behind the wall, and idle troops at the walls shell or storm the headquarters.",
+      "AI players no longer raise their walls to sandbags or concrete before they have a real army."
      ]
     }
    ]
