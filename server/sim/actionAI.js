@@ -47,6 +47,15 @@ function reservedIds(game, p) {
 // past its role shares
 const FILL_MARGIN = 150;
 // the standing army an AI keeps before it saves for expansion or tiers: 8 at the start, ~28 by minute 20
+export const SIEGE_GUNS = 1.8;   // aisiege: indirect-fire weight against known walled enemy bases
+export function siegeWeights(game, civ, mult) {
+  if (!game.wallsVer || !game.sites.some((s) => s.wall && s.hq && s.owner >= 0 && s.owner !== civ.id && game.hostile(civ.id, s.owner) && civ.siteIntel?.has(s.id))) return mult;
+  const out = { ...(mult || {}) };
+  for (const t of ['mortar_team', 'sp_artillery', 'missile_battery']) out[t] = (out[t] ?? 1) * SIEGE_GUNS;
+  return out;
+}
+export const SIEGE_BYPASS = 14;  // aisiege: closing in, a walled base that is not its owner's last ranks this much further
+export const wallBypass = (game, s, closing, left) => closing && game.wallsVer && s.wall && left > 1 ? SIEGE_BYPASS : 0;
 const armyFloor = (game) => Math.min(40, 8 + Math.floor(game.time / 60));
 // Stalemate pass (2026-11-19, TELEMETRY_ANALYSIS B6: late 4v4 AIs banked 10-17k materials with 150-500 energy): energy is
 // the binding constraint once materials pile up and energy income is under a quarter of the materials income. Then
@@ -166,7 +175,10 @@ function buildArmy(game, civ, bases, own, observed, p) {
   // aicomp (2026-12-21): the enemy mix the AI has seen (actionAIComposition: p.comp, updated in plan) and its answer to it.
   // Not against the Blight (its creatures are not in the counter table; blightStep and the horde rules below answer them).
   const counter = aiProfile(civ).skill.counter || 0;
-  const mult = game.horde ? null : weights(p, counter, civ.age + 1);
+  let mult = game.horde ? null : weights(p, counter, civ.age + 1);
+  // aisiege (2026-12-24): against walled enemy bases it knows of, more indirect fire (it fires over walls; direct fire
+  // does not cross them, and the defenders shoot out from behind them): SIEGE_GUNS x the indirect types' weights
+  if (!game.horde) mult = siegeWeights(game, civ, mult);
   const seenAir = airThreat(p);
   // the Heavy Weapons Works (field guns, SP guns, AA vehicles) comes before the airfield against enemy air, and when the
   // answer to the mix leans on its guns
@@ -1206,6 +1218,8 @@ function plan(game, civ) {
   const rank = (s) => rankDistance(game, home, s, closing) + (closing ? Math.min(40, defenceAt(s) / Math.max(1, strikeForce) * 30) + (left(s) - 1) * 8 - (left(s) === 1 ? 14 : 0) :
     level >= 1 ? Math.min(15, defenceAt(s) / Math.max(1, strikeForce) * 12) + (enemyBases.filter((o) => o.owner === s.owner).length - 1) * 2 : 0) -
     (s.id === p.target ? 12 : 0) + (p.failedAt?.[s.id] || 0) * 9 + defences.filter((d) => distance(d, s) < 6).length * 1.5 +
+    // aisiege (2026-12-24): closing in, an open base before a walled one, unless the walled one finishes its owner
+    wallBypass(game, s, closing, left(s)) +
     // R10: shared fronts. Teammates spread their pushes over different enemy bases (a base an allied AI is already
     // attacking ranks 8 further), except when closing in, where joining the ally's final assault finishes a rival (R10
     // verify: 25 nearer, was 6; base-to-base distances on the 4v4 maps run to 100-200, so 6 rarely changed the choice)
