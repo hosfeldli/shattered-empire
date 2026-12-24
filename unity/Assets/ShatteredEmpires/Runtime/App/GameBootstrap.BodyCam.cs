@@ -26,7 +26,12 @@ namespace SE.Runtime.App
         {
             bodyCam = new BodyCam(rts);
             bodyCamPost = new BodyCamPost(bodyCam);
-            units.ShotNoted += (shooter, target) => bodyCam.OnShot(shooter, target, session.Units);
+            units.ShotNoted += (shooter, target) =>
+            {
+                bodyCam.OnShot(shooter, target, session.Units);
+                // trailer lane 2026-12-24: the wearer's own rifle by the ear (AudioDirector.BodyCam.cs)
+                if (shooter == bodyCam.UnitId && bodyCam.Mode == BodyCam.State.Live) audioDirector?.BodyCamShot(bodyCam.Category, bodyCam.UnitType);
+            };
             fx.Blast += bodyCam.OnBlast;
             Hud.BodyCamToggle = PerfFlags.OffBodycam ? null : (System.Action<int>)ToggleBodyCam;
             Hud.BodyCamUnit = () => bodyCam != null && bodyCam.Viewing ? bodyCam.UnitId : -1;
@@ -103,6 +108,9 @@ namespace SE.Runtime.App
                 // close mic: the world through a helmet microphone, dipping hard for a moment after a close blast
                 float deafen = bodyCam.Deafen * Mathf.Exp(-Mathf.Max(0f, Time.time - bodyCam.DeafenAt) / 1.6f);
                 audioDirector.CloseMic(bodyCam.Viewing, Mathf.Lerp(bodyCam.Category == 0 ? 7000f : 4200f, 700f, Mathf.Clamp01(deafen)));
+                // trailer lane 2026-12-24: his breathing, footfalls, kit, the squad radio and the signal's static (AudioDirector.BodyCam.cs)
+                audioDirector.BodyCam(bodyCam.Mode == BodyCam.State.Live, bodyCam.Category, bodyCam.Breath, bodyCam.Steps, bodyCam.StepStrength,
+                    bodyCam.StaticBurst, atmosphere != null ? atmosphere.SnowCover : 0f, Time.unscaledDeltaTime);
             }
             hud?.DrawBodyCam(bodyCam);
         }

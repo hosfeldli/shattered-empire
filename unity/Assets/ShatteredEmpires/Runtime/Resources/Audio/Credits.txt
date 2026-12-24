@@ -92,5 +92,8 @@ Outdoor Ground Textures — A dog's life software. Free architectural textures �
 Yughues Free Metal Materials — Nobiax / Yughues. 8K Skybox Pack Free — BG Studio.
 Blood splatter decal package — NorSat Entertainment. Grass Flowers Pack Free — Objective Environment.
 
+Body camera sounds (breathing, footsteps, radio chatter, static, rifle action, cloth) — synthesized for
+Shattered Empires (tools/bodycam-audio.mjs).
+
 Vehicle, aircraft and weapon models — modelled for Shattered Empires in Blender
 (tools/blender/build_military.py).

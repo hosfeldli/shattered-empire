@@ -323,9 +323,9 @@ namespace SE.Runtime.CameraControl
                     else { kickPitchV += -size * 30f; trauma = Mathf.Min(1f, trauma - size * .12f); }
                     kicks--; kickAt[k] = kickAt[kicks]; kickSize[k] = kickSize[kicks]; k--;
                 }
-            Spring(ref kickPitch, ref kickPitchV, 0f, 16f, .55f, udt);
-            Spring(ref kickYaw, ref kickYawV, 0f, 12f, .7f, udt);
-            Spring(ref kickBack, ref kickBackV, 0f, 20f, .6f, udt);
+            SpringSub(ref kickPitch, ref kickPitchV, 0f, 16f, .55f, udt);
+            SpringSub(ref kickYaw, ref kickYawV, 0f, 12f, .7f, udt);
+            SpringSub(ref kickBack, ref kickBackV, 0f, 20f, .6f, udt);
 
             // bodycam2: the mouse look, held to what the mount allows; left alone (and not driving) it settles back
             LookLimits(out float lookYawMax, out float lookUp, out float lookDown);
@@ -376,7 +376,7 @@ namespace SE.Runtime.CameraControl
                 }
                 h -= Suppression * .008f;
                 if (eyeHeight < 0f || fresh) eyeHeight = h;
-                Spring(ref eyeHeight, ref eyeHeightV, h, 7f, .9f, udt);
+                SpringSub(ref eyeHeight, ref eyeHeightV, h, 7f, .9f, udt);
                 // gait: two footfalls per cycle; vertical bob, lateral sway and roll, a small nod
                 float ph = pov.Gait, loco = Mathf.Clamp01(pov.Loco), run = Mathf.Clamp01(pov.Run);
                 float amp = loco * (.0011f + run * .0019f);

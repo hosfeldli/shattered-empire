@@ -16,7 +16,7 @@ namespace SE.Runtime.Audio
     /// life near developed districts, wind and birds over open country, running water near rivers, rain
     /// in the weather, a distant battle bed when fighting is near. Purely presentation.
     /// </summary>
-    public sealed class AudioDirector : IDisposable
+    public sealed partial class AudioDirector : IDisposable
     {
         sealed class Voice { public AudioSource Src; public AudioLowPassFilter Lp; public float Until, Gain; public int Priority; public string Key; }
         sealed class Engine { public AudioSource Src, Tracks; public AudioLowPassFilter Lp; public int Unit = -1; public string Clip; }
