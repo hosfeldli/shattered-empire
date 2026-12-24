@@ -133,7 +133,9 @@
       "From minute 25, an AI with a decided lead finishes faster. Its armies march straight in, stage from the cities they already took, and move on to the nearest remaining base.",
       "An AI that has a 1v1 match won can now split off a second front against another of its rival's bases. A rival holding a strong position still faces the full, careful assault.",
       "Vehicles pressed against a cliff, a riverbank, a building, a barricade or a wreck now slide along it instead of grinding to a halt. Columns get round base corners and jagged hill edges without stalling.",
-      "Vehicle routes avoid one-hex gaps between impassable ground when a short detour exists, so columns no longer funnel single file through them."
+      "Vehicle routes avoid one-hex gaps between impassable ground when a short detour exists, so columns no longer funnel single file through them.",
+      "The Outpost has been removed. Its place in the build wheel is now Field Repair, a small station that mends your nearby units and structures, also on neutral ground.",
+      "Saved games with Outposts load: each one is removed and its cost, including any tiers bought, is refunded. Facilities built on its plots stay."
      ]
     }
    ]
