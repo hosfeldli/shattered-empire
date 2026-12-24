@@ -22,7 +22,7 @@ test('fortified structures shrug off small arms; ring facilities do not; demolit
   const squad = g.spawn(g.civs[1], 'rifle_squad', { x: s.x + 4, z: s.z }, .2);
   const bunker = addFacility(g, g.civs[0], null, 'bunker', tileAt(s.x + 3, s.z + 2), { instant: true, point: { x: s.x + 3, z: s.z + 2, yaw: 0 } });
   assert.equal(ACTION_BUILDINGS.bunker.armor, 'fortified');
-  assert.equal(ACTION_BUILDINGS.fort.armor, 'fortified');
+  assert.equal(ACTION_BUILDINGS.artillery_post.armor, 'fortified');   // (the Outpost left the game: fb/nooutpost)
   assert.equal(ACTION_BUILDINGS.barracks.armor, undefined, 'ring facilities are not fortified');
   assert.equal(structureArmour(bunker, 'rifle'), FORTIFIED_VS.smallArms);
   assert.equal(structureArmour(bunker, 'mg'), FORTIFIED_VS.smallArms);

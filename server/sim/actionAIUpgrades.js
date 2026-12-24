@@ -1,11 +1,9 @@
-// The action AI's per-building upgrades and outposts (2026-11-20, BASE_MENU_REWORK.md §8). Called from
+// The action AI's per-building upgrades (2026-11-20, BASE_MENU_REWORK.md §8). Called from
 // actionAI.developBases. Every purchase goes through the player commands (game.command), so the server's rules apply.
 // One purchase per call, a reserve kept for production; deterministic (ordered scans only).
-import { ACTION_BUILDINGS, ACTION_UNITS, CENTRE_TURRET, OUTPOST, PERIMETER_COST, PERIMETER_POST } from './actionDefinitions.js';
+import { ACTION_BUILDINGS, ACTION_UNITS, CENTRE_TURRET, PERIMETER_COST, PERIMETER_POST } from './actionDefinitions.js';
 import { ugOf } from './actionUnitUpgrades.js';
-import { constructDefense, headquarters, sandbagTurretBlock } from './actionBases.js';
-import { centerOf, distance } from './actionNavigation.js';
-import { outpostPlots } from './actionOutposts.js';
+import { headquarters, sandbagTurretBlock } from './actionBases.js';
 import { airThreat, pictureCounts } from './actionAIComposition.js';   // aicomp (2026-12-21): the enemy mix the AI has seen
 
 const has = (civ, cost, keep) => civ.res.materials >= (cost.materials || 0) + keep.materials && civ.res.energy >= (cost.energy || 0) + keep.energy;
@@ -25,7 +23,7 @@ export function choosePath(p, observed, other) {
 
 /**
  * One upgrade decision: engineers at the main base, perimeter paths, the line of the unit type it fields most, the
- * centre turret when attacked, outpost tiers and plots, production building levels when rich.
+ * centre turret when attacked, production building levels when rich.
  */
 export function aiUpgrades(game, civ, bases, own, observed, p) {
   // the reserve keeps what the field works have saved up (AI_WORKS wallet) out of reach: defenses come first
@@ -100,17 +98,7 @@ export function aiUpgrades(game, civ, bases, own, observed, p) {
     const attacked = p.state === 'Defending' && p.target === s.id;
     if ((attacked || civ.res.materials > 2200) && has(civ, next.cost, attacked ? { materials: 60, energy: 20 } : keep) && cmd({ c: 'centreTurret', site: s.id })) return 'gun';
   }
-  // 5. outposts: tiers, then their plots (processors first, generators when energy binds)
-  for (const fort of mine.filter((b) => b.type === 'fort').sort((a, b) => a.id - b.id)) {
-    const plots = outpostPlots(game, fort);
-    if (plots.length < (fort.level || 1)) {
-      const type = civ.res.energy < civ.res.materials * .3 ? 'power_plant' : plots.some((b) => b.type === 'depot') ? 'power_plant' : 'depot';
-      if (has(civ, ACTION_BUILDINGS[type].cost, keep) && cmd({ c: 'outpostBuild', id: fort.id, type })) return 'plot';
-    } else if ((fort.level || 1) < Math.min(3, civ.age + 1) && !fort.project) {
-      const cost = OUTPOST.levelCost[(fort.level || 1) - 1];
-      if (has(civ, cost, keep) && cmd({ c: 'upgradeBuilding', id: fort.id })) return 'outpost';
-    }
-  }
+  // 5. (outposts left the game, fb/nooutpost 2026-12-24)
   // 6. production building levels (expensive: veterancy for everything trained there) when the stock is rich
   const factory = mine.filter((b) => ACTION_BUILDINGS[b.type].levels?.effect === 'production' && !b.project && (b.level || 1) < civ.age + 1)
     .sort((a, b) => (a.level || 1) - (b.level || 1) || a.id - b.id)[0];
@@ -181,29 +169,3 @@ function lineScore(line, need) {
   return s;
 }
 
-/**
- * An outpost (instead of the retired New Base): in own, visible territory, 4-10 hexes out from the main base toward the
- * nearest known enemy base, clear of other bases and outposts. Returns true when one was ordered.
- */
-export function aiOutpost(game, civ, bases, p) {
-  const home = bases[0];
-  if (!home) return false;
-  const forts = [...game.buildings.values()].filter((b) => b.owner === civ.id && b.type === 'fort');
-  if (forts.length >= Math.min(3, bases.length + 1) || forts.some((b) => !b.done)) return false;
-  const enemy = [...civ.siteIntel.values()].filter((s) => s.hq && s.owner >= 0 && game.hostile(civ.id, s.owner))
-    .sort((a, b) => distance(home, a) - distance(home, b) || a.id - b.id)[0];
-  const w = game.world, candidates = [];
-  for (let t = 0; t < w.owner.length; t++) {
-    if (w.owner[t] !== civ.id || !civ.visible[t]) continue;
-    const c = centerOf(t), d = distance(home, c);
-    if (d < 4 || d > 10) continue;
-    if (game.sites.some((s) => distance(s, c) < (s.slots ? 3.4 : 2.6)) || forts.some((b) => distance(b, c) < 5)) continue;
-    candidates.push({ c, t, score: (enemy ? distance(c, enemy) : -d) + (t % 7) * .01 });
-  }
-  candidates.sort((a, b) => a.score - b.score || a.t - b.t);
-  for (const { c } of candidates.slice(0, 16)) {
-    if (constructDefense(game, civ, 'fort', c, true).error) continue;
-    if (!constructDefense(game, civ, 'fort', c).error) return true;
-  }
-  return false;
-}

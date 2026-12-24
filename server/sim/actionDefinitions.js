@@ -1,10 +1,10 @@
 import { BUILDINGS, UNITS } from './constants.js';
 import { BUILDING_WEAPON, UNIT_WEAPON } from './weapons.js';
 import { HILL_PACE, MAX_GRADIENT, MAX_SLOPE_DEG } from './actionNavigation.js';
-import { BUILDING_LEVEL, CENTRE_TURRET, ENGINEER_UPGRADES, ENGINEERS_BY_TIER, KIT, OUTPOST, PERIMETER_COST, PERIMETER_LEVEL_GAIN, PERIMETER_PATHS, PERIMETER_POST, PERIMETER_TIME, UNIT_UPGRADE_LINES, UPGRADE_TIME,
+import { BUILDING_LEVEL, CENTRE_TURRET, ENGINEER_UPGRADES, ENGINEERS_BY_TIER, KIT, PERIMETER_COST, PERIMETER_LEVEL_GAIN, PERIMETER_PATHS, PERIMETER_POST, PERIMETER_TIME, UNIT_UPGRADE_LINES, UPGRADE_TIME,
   unitUpgradeCost, WALLS } from './baseMenuDefs.js';
 export { WALLS } from './baseMenuDefs.js';   // fb/citywalls
-export { BUILDING_LEVEL, CENTRE_TURRET, ENGINEER_UPGRADES, ENGINEERS_BY_TIER, KIT, OUTPOST, PERIMETER_COST, PERIMETER_LEVEL_GAIN, PERIMETER_PATHS, PERIMETER_POST, PERIMETER_TIME, UNIT_UPGRADE_LINES } from './baseMenuDefs.js';   // the climb limits, for the client's hover card (RULESET.mobility)
+export { BUILDING_LEVEL, CENTRE_TURRET, ENGINEER_UPGRADES, ENGINEERS_BY_TIER, KIT, PERIMETER_COST, PERIMETER_LEVEL_GAIN, PERIMETER_PATHS, PERIMETER_POST, PERIMETER_TIME, UNIT_UPGRADE_LINES } from './baseMenuDefs.js';   // the climb limits, for the client's hover card (RULESET.mobility)
 
 const cost = (materials, energy = 0) => energy ? { materials, energy } : { materials };
 const building = (key, name, tier, materials, energy, time, extra = {}) => ({
@@ -45,24 +45,26 @@ export const ACTION_BUILDINGS = {
   turret: building('bunker', 'Anti-Armor Emplacement', 2, 195, 85, 26, { field: true, radius: .30, attack: 26, range: 3.3, weapon: 'cannon', claims: 1 }),
   aa_battery: building('aa_battery', 'AA Battery', 2, 200, 125, 28, { field: true, radius: .29, attack: 19, range: 5.5, vision: 7, claims: 1 }),
   sensor_post: building('comms_tower', 'Radar / Sensor Post', 2, 140, 85, 22, { field: true, radius: .23, vision: 11 }),
-  repair_point: building('depot', 'Forward Repair Station', 2, 165, 70, 28, { field: true, radius: .25, repair: 3.5 }),
+  // fb/nooutpost (2026-12-24, user: "remove the outpost from the game and replace its spot with field repair"): the Forward
+  // Repair Station is the Field Repair, in the Outpost's build-wheel segment: it mends friendly units and structures
+  // within 2.4 (actionBases, repairAround) at 3.5 HP/s each
+  repair_point: building('depot', 'Field Repair', 2, 165, 70, 28, { field: true, radius: .25, repair: 3.5,
+    desc: 'A field repair point: mends friendly units and structures within 2.4 of it, 3.5 health a second each.' }),
   artillery_post: building('fort', 'Artillery Emplacement', 2, 340, 220, 52, { field: true, radius: .38, attack: 29, range: 7.5, weapon: 'howitzer', claims: 1 }),
-  fort: building('fort', 'Outpost', 2, 300, 90, 45, { field: true, radius: .45, vision: 8, attack: 26, range: 3.6, claims: 2,
-    desc: 'A tiny base: claims the hexes within two of it, trains militia (scout buggies from tier 2), one build plot per tier, and an engineer at tier 3.' }),
   // fb/citywalls (2026-12-23): the city wall ring's pieces (cityWalls.js). Built only with the City perimeter (never
   // from the build wheel: `wall`); a gate is no obstacle in the shared navigation (`passable`) and is closed to hostile
   // units by the movement rule instead (cityWalls.gateRefusal). hp is set by the wall level (WALLS.levels).
   city_wall: building('bunker', 'City Wall', 1, 0, 0, 25, { field: true, wall: true, radius: .3, hp: 700, desc: 'A piece of the city wall. Blocks hostile ground units and direct fire; artillery and aircraft strike over it. Destroy it to open a breach.' }),
   city_gate: building('bunker', 'City Gate', 1, 0, 0, 25, { field: true, wall: true, passable: true, radius: .3, hp: 700, desc: 'A gate in the city wall: open to its own side, closed to hostile ground units. Destroy it to force the way in.' }),
   // (2026-11-20, BASE_MENU_REWORK.md: "remove the build a new base option": the New Base `base_site` left the build wheel;
-  // an older save's is refunded, REMOVED_BUILDINGS. Outposts are the tiny bases now.)
+  // an older save's is refunded, REMOVED_BUILDINGS. fb/nooutpost 2026-12-24: the Outpost (`fort`) has left too.)
 };
 
 // artaudit 2026-12-23 (user: "remove the barbed wire line"): the Barbed Wire field structure (2026-12-14, the R22 wireLine
 // drag tool and wireField pace) has left the game; an older save's wire is dropped and refunded (REMOVED_BUILDINGS).
 for (const [key, def] of Object.entries(ACTION_BUILDINGS)) if (!def.weapon) def.weapon = BUILDING_WEAPON[key];
 // Fortified structures resist small arms and light explosives (actionCombat.structureArmour, 2026-11-17).
-for (const key of ['town', 'barricade', 'city_turret', 'guard_post', 'bunker', 'turret', 'aa_battery', 'artillery_post', 'fort', 'missile_silo', 'city_wall', 'city_gate'])
+for (const key of ['town', 'barricade', 'city_turret', 'guard_post', 'bunker', 'turret', 'aa_battery', 'artillery_post', 'missile_silo', 'city_wall', 'city_gate'])
   ACTION_BUILDINGS[key].armor = 'fortified';
 // Ring of influence (2026-11-17). Defensive structures (`def.defense`: anything armed, plus barricades) may be
 // placed on your own territory or on neutral ground (never in another player's territory); every other build-wheel
@@ -103,7 +105,7 @@ export const CAPTURE = { base: 20, outpost: 12, decay: 15 };
 //  rangeBonus  range added to a firing occupant's weapon; fireBonus: its damage multiplier (steadier aim)
 //  ejectDamage share of max HP an occupant loses when its structure is destroyed and it is thrown out
 export const GARRISON = { reach: .9, protection: .6, rangeBonus: .6, fireBonus: 1.15, ejectDamage: .3 };
-for (const [key, garrison, firingSlots] of [['town', 4, 2], ['fort', 4, 3], ['bunker', 2, 2], ['guard_post', 1, 1], ['barracks', 3, 0]])
+for (const [key, garrison, firingSlots] of [['town', 4, 2], ['bunker', 2, 2], ['guard_post', 1, 1], ['barracks', 3, 0]])
   Object.assign(ACTION_BUILDINGS[key], { garrison, firingSlots });
 export const BASE_FACILITIES = Object.keys(ACTION_BUILDINGS).filter((key) => key !== 'town' && !ACTION_BUILDINGS[key].field);
 export const FIELD_FACILITIES = Object.keys(ACTION_BUILDINGS).filter((key) => ACTION_BUILDINGS[key].field && !ACTION_BUILDINGS[key].wall);
@@ -129,9 +131,6 @@ for (const [key, def] of Object.entries(ACTION_BUILDINGS)) {
   // trained there leave with veterancy (rank 1 / 2) on top of the faster training
   if (effect === 'production') Object.assign(def.levels, { desc: BUILDING_LEVEL.desc, cost: BUILDING_LEVEL.price.map((f) => levelCost(def, f)), time: [...BUILDING_LEVEL.time] });
 }
-// the outpost is a tiny base: its levels are its tiers (one more build plot each; buggies at 2, an engineer at 3)
-Object.assign(ACTION_BUILDINGS.fort.levels, { cost: OUTPOST.levelCost.map((c) => ({ ...c })), time: [...OUTPOST.levelTime],
-  desc: 'Outpost tier: +1 build plot, +30% health and +25% firepower per tier. Tier 2 trains scout buggies and technicals; tier 3 gets an engineer and a radar (detects hidden units).' });
 
 function unit(key, facility, tier, materials, energy, capacity, extra = {}) {
   const old = UNITS[key] || UNITS.rifle_squad;
@@ -290,14 +289,13 @@ for (const [key, def] of Object.entries(ACTION_UNITS)) {
   (factory.trains ??= []).push(key);
 }
 // 2026-11-20 (BASE_MENU_REWORK.md §2): four units per production building, in wheel order; militia and scout buggies
-// at the headquarters and at outposts (tier-gated there by OUTPOST.trainsAt)
+// at the headquarters
 Object.assign(ACTION_BUILDINGS.barracks, { trains: ['rifle_squad', 'anti_armor', 'mortar_team', 'special_forces'] });
 Object.assign(ACTION_BUILDINGS.motor_works, { trains: ['armored_car', 'mech_infantry', 'exo_infantry', 'tank'] });
 Object.assign(ACTION_BUILDINGS.heavy_weapons, { trains: ['field_gun', 'sp_artillery', 'air_defense', 'repair_drone_team'] });
 Object.assign(ACTION_BUILDINGS.airfield, { trains: ['helicopter', 'fighter', 'jet_fighter', 'bomber'] });
 Object.assign(ACTION_BUILDINGS.advanced_lab, { trains: ['oneway_drone', 'recon_drone', 'autonomous_tank', 'missile_battery'] });
 Object.assign(ACTION_BUILDINGS.town, { trains: ['militia', 'scout_buggy', 'technical'] });   // 2026-12-19: + the technical
-Object.assign(ACTION_BUILDINGS.fort, { trains: ['militia', 'scout_buggy', 'technical'], trainsAt: { ...OUTPOST.trainsAt }, plots: [...OUTPOST.plots] });
 /** True when building `b` (its type and, for an outpost, its tier) trains unit `type` (BASE_MENU_REWORK.md §2). */
 export function trainsAt(b, type) {
   const def = ACTION_BUILDINGS[b?.type];
@@ -429,6 +427,9 @@ export const REMOVED_BUILDINGS = {
   armory: { name: 'Armory', cost: cost(240, 90) },   // 2026-11-20
   base_site: { name: 'New Base', cost: cost(1000) },   // 2026-11-20 (BASE_MENU_REWORK.md: outposts replace it)
   wire: { name: 'Barbed Wire', cost: cost(12, 0) },   // artaudit 2026-12-23 (user: remove the barbed wire line)
+  // fb/nooutpost 2026-12-24 (user: remove the outpost). keepRuins: 'fort' is also the ruin art of Military Installation
+  // sites (RUIN_TYPES), so ruins and memories of that type stay; its tier upgrades are refunded too (persist.js)
+  fort: { name: 'Outpost', cost: cost(300, 90), keepRuins: true, levels: [cost(200, 80), cost(320, 140)] },
 };
 
 export const ABILITIES = {
@@ -540,10 +541,10 @@ export function actionDefinitions(base) {
     RULESET: { id: 'action-v2', ringVersion: 1, cancelConstruction: true, upgradeLines: false, cancelResearch: true, placementSnap: 2, slots: [3, 5, 7], commandCapacity: [80, 120, 160], fieldConstruction: 'engineers', engineerRequired: false,
       autoEngineers: [...ENGINEERS_BY_TIER], territoryBuild: true,
       // 2026-11-20 base menu rework (BASE_MENU_REWORK.md): per-building unit upgrades, building levels with veterancy,
-      // engineer upgrades, perimeter turret paths, the centre turret, outpost plots; repairs are automatic (no repair
+      // engineer upgrades, perimeter turret paths, the centre turret; repairs are automatic (no repair
       // command); production runs in the order queued
       baseMenu: 2, repairButtons: false, productionOrder: 'queued', engineerUpgrades: ENGINEER_UPGRADES, perimeterPaths: PERIMETER_PATHS,
-      perimeterCost: PERIMETER_COST, perimeterTime: PERIMETER_TIME, perimeterPost: PERIMETER_POST, perimeterGain: PERIMETER_LEVEL_GAIN, centreTurret: CENTRE_TURRET, outpost: OUTPOST, kit: KIT,
+      perimeterCost: PERIMETER_COST, perimeterTime: PERIMETER_TIME, perimeterPost: PERIMETER_POST, perimeterGain: PERIMETER_LEVEL_GAIN, centreTurret: CENTRE_TURRET, kit: KIT,
       terrain: TERRAIN_WORKS, influence: DEFENSE_INFLUENCE, capture: CAPTURE, garrison: GARRISON,
       // 2026-11-19 (client hover card: "slopes needed for pathfinding"): steepest climbable gradient (rise over run) per
       // movement class, wide-river flow, and who wades; read live from the navigation so the card never goes stale

@@ -88,7 +88,7 @@ test('finished defenses claim the unclaimed hexes around them; trenches do not',
   assert.ok(outside.every((n) => g.world.owner[n] < 0), 'an unfinished tower claims nothing');
   tower.done = true; g.refreshTerritory();
   assert.ok(outside.every((n) => g.world.owner[n] === 0), 'a finished watchtower claims radius 1');
-  assert.equal(ACTION_BUILDINGS.fort.name, 'Outpost'); assert.equal(ACTION_BUILDINGS.fort.claims, 2);
+  assert.equal(ACTION_BUILDINGS.fort, undefined, 'the Outpost (claims 2) left the game: fb/nooutpost');
   g.removeBuilding(tower); g.refreshTerritory();
   assert.ok(outside.every((n) => g.world.owner[n] < 0));
   g.fieldworks.set(edge, { tile: edge, ...centerOf(edge), owner: 0, progress: 1, facing: 0, hp: 100 });

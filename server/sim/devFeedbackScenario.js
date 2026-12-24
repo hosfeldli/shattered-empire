@@ -853,7 +853,7 @@ export function stageRidge(game) {
 // sites (energy, supply, radar, defense, repair). Everything is ordinary gameplay data; nothing changes a rule. The
 // client (GameBootstrap.FeedbackShots.cs, group 'art') frames each, plus a road bridge it finds itself.
 export const FB_ART_FACILITIES = ['depot', 'power_plant', 'barracks', 'motor_works', 'heavy_weapons', 'airfield', 'missile_silo'];
-export const FB_ART_FIELD = ['barricade', 'guard_post', 'bunker', 'turret', 'aa_battery', 'sensor_post', 'repair_point', 'artillery_post', 'fort'];
+export const FB_ART_FIELD = ['barricade', 'guard_post', 'bunker', 'turret', 'aa_battery', 'sensor_post', 'repair_point', 'artillery_post'];
 export const FB_ART_INFANTRY = ['rifle_squad', 'militia', 'engineer', 'anti_armor', 'mortar_team', 'special_forces', 'exo_infantry'];
 export function stageArt(game) {
   const me = game.civs[0];
@@ -903,8 +903,9 @@ export function stageArt(game) {
   lineAt(best.c, best.d, nF).forEach((p, i) => {
     const type = FB_ART_FIELD[i], def = ACTION_BUILDINGS[type];
     // the line's place, else the nearest clear spot round it
-    for (const r of [0, .25, .5, .8]) for (let k = 0; k < (r ? 8 : 1); k++) {
-      const q = { x: wrapX(p.x + Math.sin(k * Math.PI / 4) * r), z: p.z + Math.cos(k * Math.PI / 4) * r };
+    // (fb/nooutpost: out to 1.6 and 12 bearings: the radar and the Field Repair were refused at every spot of the old 0.8 ring)
+    for (const r of [0, .25, .5, .8, 1.2, 1.6]) for (let k = 0; k < (r ? 12 : 1); k++) {
+      const q = { x: wrapX(p.x + Math.sin(k * Math.PI / 6) * r), z: p.z + Math.cos(k * Math.PI / 6) * r };
       if (siteRefusal(game, me, def, type, q, yaw, [])) continue;
       const b = addFacility(game, me, null, type, tileAt(q.x, q.z), { instant: true, point: { x: q.x, z: q.z, yaw } });
       if (b?.id) { field.push({ id: b.id, type, x: b.x, z: b.z }); return; }
@@ -915,6 +916,18 @@ export function stageArt(game) {
   lineAt(best.c, best.d, FB_ART_INFANTRY.length + 1, -1.4).forEach((p, i) => put(i < FB_ART_INFANTRY.length ? FB_ART_INFANTRY[i] : 'tank', p, inf, infTypes));
   FB_AIRCRAFT.forEach((type, i) => put(type, { x: wrapX(home.x - best.d.x * 2.5 + (i - 2.5) * .9), z: home.z - best.d.z * 2.5 }, air, airTypes));
   for (const u of [...inf, ...air]) { u.mode = 'guard'; u.stance = 'holdFire'; u.yaw = yaw + Math.PI; if ('turretYaw' in u) u.turretYaw = u.yaw; }
+  // fb/nooutpost (2026-12-24): the Field Repair at work: two damaged vehicles parked in front of it (client: art_fieldrepair_*)
+  const fr = field.find((f) => f.type === 'repair_point'), mending = [];
+  if (fr) for (const [i, type] of ['tank', 'armored_car'].entries()) {
+    // the first standing spot round it, toward the line's front first (it may sit on a slope)
+    let u = null;
+    for (const r of [.8, 1.1, 1.4]) for (let k = 0; k < 12 && !u; k++) {
+      const a = Math.atan2(best.d.x, best.d.z) + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * Math.PI / 6 + i * .9;
+      const q = { x: wrapX(fr.x + Math.sin(a) * r), z: fr.z + Math.cos(a) * r };
+      if (game.nav.canStand(q.x, q.z, ACTION_UNITS[type])) u = game.spawn(me, type, q, .05);
+    }
+    if (u) { u.hp = Math.round(u.maxHp * .35); u.mode = 'guard'; u.stance = 'holdFire'; u.yaw = yaw + Math.PI; if ('turretYaw' in u) u.turretYaw = u.yaw; mending.push(u.id); }
+  }
   // the nearest neutral settlements (one of each kind) and point sites (one of each kind)
   const at = (s) => ({ id: s.id, kind: s.kind, x: s.x, z: s.z });
   const seen = new Set(), cities = [];
@@ -928,7 +941,7 @@ export function stageArt(game) {
       name: 'fbart', arena: home.tile, A: inf.map((u) => u.id), B: [],
       fb: { home: { id: home.id, x: home.x, z: home.z }, field: best.c, row: { x: best.d.x, z: best.d.z }, yaw,
         second: second ? at(second) : null, facilities, fieldworks: field, inf: inf.map((u) => u.id), infTypes,
-        air: air.map((u) => u.id), airTypes, cities, points },
+        air: air.map((u) => u.id), airTypes, cities, points, fieldRepair: fr ? { id: fr.id, x: fr.x, z: fr.z } : null, mending },
     } },
   };
 }

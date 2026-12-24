@@ -73,7 +73,7 @@ const sample = () => {
       level: c.aiPlan?.adapt?.level, style: c.aiPlan?.adapt?.style, beat: c.aiPlan?.adapt?.beat, ratio: c.aiPlan?.adapt?.ratio, ease: c.aiPlan?.adapt?.ease, shield: c.siegeShield,
       pushes: c.aiPlan?.adapt?.pushes, won: c.aiPlan?.adapt?.won, lost: c.aiPlan?.adapt?.lost };
   });
-  let field = 0; for (const b of g.buildings.values()) if (b.done !== false && ['barricade', 'trench', 'guard_post', 'bunker', 'city_turret', 'turret', 'fort', 'outpost'].includes(b.type)) field++;
+  let field = 0; for (const b of g.buildings.values()) if (b.done !== false && ['barricade', 'trench', 'guard_post', 'bunker', 'city_turret', 'turret', 'outpost'].includes(b.type)) field++;
   samples.push({ t: Math.round(g.time), civs, craters: g.craters?.size || 0, wrecks: g.wrecks?.size || 0, field });
 };
 const t0 = performance.now();

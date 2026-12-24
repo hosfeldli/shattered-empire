@@ -283,10 +283,15 @@ function retireBuildings(g, retired) {
   for (const b of retired) {
     const civ = g.civs[b.owner];
     if (!civ?.res) continue;
-    for (const [k, v] of Object.entries(REMOVED_BUILDINGS[b.type].cost)) civ.res[k] = (civ.res[k] || 0) + v;
+    const gone = REMOVED_BUILDINGS[b.type];
+    for (const [k, v] of Object.entries(gone.cost)) civ.res[k] = (civ.res[k] || 0) + v;
+    // fb/nooutpost: the tiers it had been raised to (and one being raised) are refunded with it
+    for (let i = 0; i < (gone.levels?.length || 0); i++) if ((b.level || 1) > i + 1 || i + 1 === (b.level || 1) && b.project?.kind === 'level')
+      for (const [k, v] of Object.entries(gone.levels[i])) civ.res[k] = (civ.res[k] || 0) + v;
     if (b.project?.kind === 'upgrade' && Object.hasOwn(REMOVED_UPGRADES, b.project.key)) refundUpgrade(civ, b.project.key);
   }
-  const gone = (type) => Object.hasOwn(REMOVED_BUILDINGS, type);
+  // (a type whose ruin art other things share, keepRuins: the Outposts' 'fort', keeps its ruins and memories)
+  const gone = (type) => Object.hasOwn(REMOVED_BUILDINGS, type) && !REMOVED_BUILDINGS[type].keepRuins;
   for (const [tile, r] of [...g.ruins]) if (gone(r.type)) g.ruins.delete(tile);
   for (const s of g.sites) if (s.history) for (const [slot, h] of Object.entries(s.history)) if (gone(h?.type)) delete s.history[slot];
   for (const civ of g.civs) {

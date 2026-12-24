@@ -130,9 +130,8 @@ off the threat. p(pen) = clamp(.5 + (pen − armour)/6). Indirect fire and aircr
 | turret | Anti-Armor Emplacement | 2 | 195/85 | 26 | 450 | fortified | 26 | cannon | 3.3 |  |  |  |
 | aa_battery | AA Battery | 2 | 200/125 | 28 | 300 | fortified | 19 | airburst | 5.5 | 7 |  |  |
 | sensor_post | Radar / Sensor Post | 2 | 140/85 | 22 | 260 |  |  |  |  | 11 |  |  |
-| repair_point | Forward Repair Station | 2 | 165/70 | 28 | 300 |  |  |  |  |  |  | repair 3.5/s |
+| repair_point | Field Repair | 2 | 165/70 | 28 | 300 |  |  |  |  |  |  | repair 3.5/s |
 | artillery_post | Artillery Emplacement | 2 | 340/220 | 52 | 1300 | fortified | 29 | howitzer | 7.5 |  |  |  |
-| fort | Outpost | 2 | 300/90 | 45 | 1300 | fortified | 26 | fortgun | 3.6 | 8 | 4/3 | trains militia, scout_buggy |
 
 ## Time to kill one target (s) — front facing
 

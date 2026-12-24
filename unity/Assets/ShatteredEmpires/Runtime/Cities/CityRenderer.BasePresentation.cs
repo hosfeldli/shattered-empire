@@ -419,8 +419,6 @@ namespace SE.Runtime.Cities
             if (OverWater(p)) return;
             // outpost 0.8.1: an outpost lays a mini-base compound (CityRenderer.Outposts.cs) and its supply track to the
             // nearest base starts at its ring track; a facility on an outpost plot takes a lane from that ring instead
-            if (b.Type == "fort" || b.Type == "outpost") { OutpostYard(b, p, Mathf.Clamp(b.Level, 1, 3)); ImprovementPath(b, p, OutpostRing + .06f); return; }
-            if (b.OutpostId > 0 && OutpostPlotLane(b, p)) return;
             bool barricade = b.Type == "barricade" || b.Type == "sandbags";
             float r = b.Type == "city_turret" || b.Type == "turret" ? .22f : .34f;
             if (!barricade)

@@ -1904,10 +1904,12 @@ namespace SE.Runtime.UI
 
         // ------------------------------------------------------------------ Build wheel (B)
         /// <summary>The nine segments, in order clockwise from the top (plan §2.G).</summary>
-        // 2026-11-20 (Ticket 3): the New Base option is gone (outposts are the tiny bases); the artillery emplacement takes its segment
-        static readonly string[] BuildWheelOrder = { "trench", "road", "barricade", "guard_post", "bunker", "turret", "aa_battery", "fort", "artillery_post" };
+        // 2026-11-20 (Ticket 3): the New Base option is gone; the artillery emplacement takes its segment
+        // fb/nooutpost (2026-12-24, user: "remove the outpost from the game and replace its spot with field repair"): the
+        // Outpost's segment is the Field Repair (repair_point), which leaves the outer arc
+        static readonly string[] BuildWheelOrder = { "trench", "road", "barricade", "guard_post", "bunker", "turret", "aa_battery", "repair_point", "artillery_post" };
         /// <summary>Support emplacements on the outer arc (any other field building the server adds joins them).</summary>
-        static readonly string[] BuildWheelExtras = { "sensor_post", "repair_point" };   // artaudit 2026-12-23: barbed wire removed
+        static readonly string[] BuildWheelExtras = { "sensor_post" };   // artaudit 2026-12-23: barbed wire removed
 
         string NewBaseType => ProtocolDecoder.Str(Defs?["RULESET"]?["newBase"]?["type"], "base_site");
 

@@ -173,7 +173,7 @@ namespace SE.Runtime.UI
             {
                 SetDockLabel(dockBuild, "Build · " + HudKey("build", "B"));
                 SetDockLabel(dockTerrain, "Terrain · " + HudKey("terrain", "T"));
-                dockBuild.tooltip = "Build\nDefenses, roads, trenches, outposts and new bases. Defenses, sandbags, roads and trenches can also go on neutral ground.";
+                dockBuild.tooltip = "Build\nDefenses, roads, trenches and Field Repair. Defenses, sandbags, roads and trenches can also go on neutral ground.";
                 dockTerrain.tooltip = "Terrain (" + HudKey("terrain", "T") + ")\nPick raise, lower, flatten or smooth, then drag across your own territory like a brush (" + HudKey("brush_smaller", "[") + " " + HudKey("brush_larger", "]") + " or Ctrl + wheel: size). The cost grows with the hexes painted.";
                 zoomButton.tooltip = "Local view (" + HudKey("minimap_zoom", "Z") + ")\nCycle the minimap: whole map, the area around the camera, then a closer view.";
                 idleButton.tooltip = "Idle units (" + HudKey("idle_units", "F1") + ")\nSelects every idle unit and jumps to one; again for the next. Ctrl+" + HudKey("idle_units", "F1") + " selects without moving the camera.";

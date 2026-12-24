@@ -13,7 +13,7 @@ namespace SE.Runtime.UI
     /// left, the engineer panel, build perimeter while incomplete; the two bottom segments unused), the production
     /// building wheel (building upgrade on top, four units each with its upgrade to its left), the outpost wheel (tier,
     /// militia, buggies, three plots, garrison) and the perimeter wheel (each turret's path, the centre turret, rebuild).
-    /// Server commands: unitUpgrade, engineerUpgrade, centreTurret, perimeterUpgrade, outpostBuild, upgradeBuilding.
+    /// Server commands: unitUpgrade, engineerUpgrade, centreTurret, perimeterUpgrade, upgradeBuilding.
     /// </summary>
     public sealed partial class Hud
     {
@@ -381,15 +381,14 @@ namespace SE.Runtime.UI
             return list;
         }
 
-        // ------------------------------------------------------------------ production buildings and outposts
+        // ------------------------------------------------------------------ production buildings
         /// <summary>
         /// A building selection's layout: the era level upgrade on top; per unit type (definition order, then any other
         /// type a mixed selection trains) the unit on the right and its upgrade line on the left; then the garrison and
-        /// the missile on the right and any techs on the left. An outpost is a tiny base (<see cref="OutpostLayout"/>).
+        /// the missile on the right and any techs on the left. (fb/nooutpost: the Outpost and its build plots left the game.)
         /// </summary>
         CommandLayout BuildingLayout(BuildingRecord[] own)
         {
-            if (own.Length == 1 && own[0].Type == "fort" && own[0].Done) return OutpostLayout(own[0]);
             var layout = new CommandLayout();
             if (own.Length == 0) return layout;
             int[] ids = own.Select(b => b.Id).ToArray();
@@ -412,67 +411,6 @@ namespace SE.Runtime.UI
                 layout.Left.AddRange(techs);
             }
             return layout;
-        }
-
-        /// <summary>An outpost: tier on top, militia and buggies with their upgrades, the garrison, then the three build plots on the left.</summary>
-        CommandLayout OutpostLayout(BuildingRecord fort)
-        {
-            int[] ids = { fort.Id };
-            var layout = new CommandLayout { LeftLabel = "Upgrades · plots" };
-            if (Mathf.Max(1, fort.Level) < 3) layout.Top = LevelUpgradeItem(ids);
-            foreach (string type in TrainList(fort.Type, "militia", "scout_buggy", "technical"))
-                layout.UnitRow(TrainItem(type, ids), UnitUpgradeGroup(type, ids, out var lines), lines);
-            if (GarrisonCapacity(fort.Type) > 0) layout.Spare.Add(GarrisonWedge(fort.Id, null));
-            for (int k = 1; k <= 3; k++) layout.Left.Add(PlotItem(fort.Id, k));
-            return layout;
-        }
-
-        RadialItem PlotItem(int fortId, int plot)
-        {
-            BuildingRecord Occupant() { foreach (var b in session.Structures.Buildings.Values) if (b.OutpostId == fortId && b.Plot == plot && b.Owner == session.CivId) return b; return default; }
-            int FortLevel() => session.Structures.Buildings.TryGetValue(fortId, out var f) ? Mathf.Max(1, f.Level) : 1;
-            var occ = Occupant();
-            if (occ.Id != 0)
-            {
-                int oid = occ.Id;
-                return new RadialItem
-                {
-                    Id = "plot:" + plot, Icon = Icons.BuildingKind(occ.Type), Title = NameOf("BUILDINGS", occ.Type),
-                    Caption = () => "plot " + plot,
-                    Level = () => LevelMark(oid),   // 0.9.0: rank chevrons on the icon
-                    Progress = () => session.Structures.Buildings.TryGetValue(oid, out var b) && !b.Done ? b.Progress / 100f : -1f,
-                    Detail = () => session.Structures.Buildings.TryGetValue(oid, out var b) && !b.Done ? $"Under construction {b.Progress}%" : "Outpost plot · click to open it",
-                    Click = _ => commander.SelectProduction(new[] { oid }),
-                };
-            }
-            var options = Defs?["RULESET"]?["outpost"]?["plots"] as JArray;
-            return new RadialItem
-            {
-                Id = "plot:" + plot, Icon = "plus", Title = "Empty plot", Pulse = true,
-                Caption = () => "plot " + plot,
-                Enabled = () => FortLevel() >= plot,
-                Reason = () => FortLevel() >= plot ? "One build plot per outpost tier" : $"Unlocks at outpost tier {Tier(plot)}",
-                Detail = () => "A Materials Processor, Energy Generator or Barracks beside the outpost",
-                Children = () =>
-                {
-                    var list = new List<RadialItem>();
-                    foreach (var t in options ?? new JArray("depot", "power_plant", "barracks"))
-                    {
-                        string type = (string)t;
-                        var d = Defs?["BUILDINGS"]?[type];
-                        int tier = ProtocolDecoder.Int(d?["tier"], 1);
-                        list.Add(new RadialItem
-                        {
-                            Id = "plotbuild:" + type, Icon = Icons.BuildingKind(type), Title = NameOf("BUILDINGS", type), Cost = d?["cost"], Seconds = ProtocolDecoder.Int(d?["time"]),
-                            Detail = () => ProtocolDecoder.Str(d?["desc"], ""),
-                            Enabled = () => tier <= Age + 1,
-                            Reason = () => tier > Age + 1 ? $"Requires Tier {Tier(tier)}" : null,
-                            Click = _ => { Send(new JObject { ["c"] = "outpostBuild", ["id"] = fortId, ["type"] = type }, NameOf("BUILDINGS", type) + " under construction"); CloseWheel(); },
-                        });
-                    }
-                    return list;
-                },
-            };
         }
 
         // ------------------------------------------------------------------ perimeter wheel (click a perimeter position)

@@ -188,7 +188,6 @@ namespace SE.Runtime.Cities
             bool outpost = b.Type == "fort" || b.Type == "outpost";
             string staged = StagedKey(b.Type, outpost ? level : 1);
             if (staged != null) PutStaged(staged, c.Stage, new float3(c.X, c.GroundY, c.Z), c.Yaw, new float3(1), c.Tint);
-            if (outpost && b.Id >= 0 && b.Tile >= 0) outpostSpots[b.Tile] = new float4(c.X, c.Z, c.Yaw, level);   // its ruin's place
             else if (!(kind.StagedOnly && staged != null)) Put(kind.Body, new float3(c.X, c.GroundY, c.Z), c.Yaw, new float3(1), c.Tint);
             math.sincos(c.Yaw, out float sn, out float cs);
             float3 Map(float3 at) => new float3(c.X + at.x * cs + at.z * sn, c.GroundY + at.y, c.Z - at.x * sn + at.z * cs);

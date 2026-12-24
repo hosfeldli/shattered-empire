@@ -530,9 +530,7 @@ export const CENTRE_TURRET = {
   ],
 };
 
-// Outposts (the 'fort' structure): a tiny base.
-export const OUTPOST = { plots: ['depot', 'power_plant', 'barracks'], trainsAt: { militia: 1, scout_buggy: 2, technical: 2 }, engineerLevel: 3, detect: 4,
-  levelCost: [{ materials: 200, energy: 80 }, { materials: 320, energy: 140 }], levelTime: [25, 35] };
+// (Outposts, the 'fort' structure, left the game: fb/nooutpost 2026-12-24.)
 
 // Production building levels (the top wedge): veterancy for every unit trained there.
 export const BUILDING_LEVEL = { price: [1, 1.6], time: [25, 35], rank: [0, 1, 2],

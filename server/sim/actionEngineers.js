@@ -18,7 +18,7 @@ import { roadBuild } from './actionEconomy.js';
 import { addFacility, canPay, connectSiteRoads, headquarters } from './actionBases.js';
 import { GROUND_PACE, moveGroup, stopUnit } from './actionOrders.js';
 import { emit } from './combat.js';
-import { ENGINEERS_BY_TIER, OUTPOST } from './baseMenuDefs.js';
+import { ENGINEERS_BY_TIER } from './baseMenuDefs.js';
 import { stampEngineer } from './actionUnitUpgrades.js';
 //
 // 2026-11-20 base menu rework (BASE_MENU_REWORK.md §5): 3 / 5 / 8 engineers by base tier, a lost one requeued every
@@ -48,20 +48,6 @@ export function engineerWire(game, s) {
   return { engQuota: quota, engLevel: s.engLevel || 0, engNext: have < quota && s.engineerAt != null ? Math.max(0, Math.round((s.engineerAt - game.time) * 10) / 10) : -1 };
 }
 
-// A tier-3 outpost keeps one engineer of its own (OUTPOST.engineerLevel); replaced like a base's
-function maintainOutposts(game, counts) {
-  for (const b of game.buildings.values()) {
-    if (b.type !== 'fort' || !b.done || (b.level || 1) < OUTPOST.engineerLevel || !game.civs[b.owner]?.alive) continue;
-    if ((counts.get('o' + b.id) || 0) >= 1) { b.engineerAt = null; continue; }
-    if (b.engineerAt == null) { b.engineerAt = b.staffed ? game.time + RESPAWN : game.time; b.staffed = true; }
-    if (game.time < b.engineerAt) continue;
-    const u = game.spawn(game.civs[b.owner], 'engineer', b, b.radius + .38);
-    if (!u) continue;
-    u.auto = true; u.home = -1; u.outpost = b.id; u.job = null; u.mode = 'guard';
-    b.engineerAt = null;
-  }
-}
-
 /** Fills a base's engineer team at once (a new or re-established headquarters). */
 export function staffBase(game, site) {
   const hq = headquarters(game, site);
@@ -75,7 +61,6 @@ export function staffBase(game, site) {
 function maintainEngineers(game) {
   const counts = new Map();
   for (const u of game.units.values()) if (u.auto && u.hp > 0) { const k = u.outpost ? 'o' + u.outpost : u.home; counts.set(k, (counts.get(k) || 0) + 1); }
-  maintainOutposts(game, counts);
   for (const s of game.sites) {
     if (!s.slots || s.owner < 0) continue;
     const hq = headquarters(game, s);

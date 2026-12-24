@@ -2442,6 +2442,23 @@ namespace SE.Runtime.App
                     foreach (var wj in works) yield return View("field_" + ((string)wj["type"] ?? "structure"), P(wj), .9f, front - 35f, 26f, .8f);
                     yield return View("field_line", mid, 5f, front - 20f, 30f);
                 }
+                // fb/nooutpost (2026-12-24): the Field Repair in the Outpost's place: two damaged vehicles mending in front of it
+                // (art_fieldrepair_close / _later / _tactical), then the build wheel with its segment hovered (art_fieldrepair_wheel)
+                if (fbStage?["fieldRepair"] is JObject frj)
+                {
+                    var fr = P(frj);
+                    yield return View("fieldrepair_close", fr, 1.5f, front - 25f, 24f, 1f);
+                    yield return View("fieldrepair_later", fr, 1.5f, front - 25f, 24f, 8f);
+                    yield return View("fieldrepair_tactical", fr, 4f, front - 25f, 34f, .5f);
+                    if (hud != null)
+                    {
+                        Cam(fr, 4f, front - 25f, 34f);
+                        hud.OpenBuildWheel(); yield return Wait(.6f);
+                        hud.FbHover("build:repair_point"); yield return Wait(.8f);
+                        yield return WindowShot("art_fieldrepair_wheel");
+                        hud.FbClose(); yield return Wait(.3f);
+                    }
+                }
                 int[] infIds = Ids("inf"), airIds = Ids("air");
                 var infTypes = fbStage?["infTypes"] as JArray; var airTypes = fbStage?["airTypes"] as JArray;
                 for (int i = 0; i < infIds.Length; i++)

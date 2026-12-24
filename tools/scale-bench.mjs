@@ -99,7 +99,7 @@ async function run() {
   }
   // field structures: per civ, spread over its side of the map (rings 4..R around home and its sites), weighted
   // towards the fronts; tiles must be land, standable for a tank and not reserved by a site
-  const FIELD = [['barricade', 25], ['guard_post', 15], ['bunker', 12], ['turret', 12], ['city_turret', 10], ['aa_battery', 6], ['sensor_post', 6], ['repair_point', 5], ['artillery_post', 5], ['fort', 4]];
+  const FIELD = [['barricade', 25], ['guard_post', 15], ['bunker', 12], ['turret', 12], ['city_turret', 10], ['aa_battery', 6], ['sensor_post', 6], ['repair_point', 5], ['artillery_post', 5], ['repair_point', 4]];
   const fieldPick = () => { let r = rnd() * 100; for (const [t, w] of FIELD) { if ((r -= w) < 0) return t; } return 'barricade'; };
   const tank = ACTION_UNITS.tank;
   const free = (t) => t >= 0 && t < N && !isWater(g.world.terr[t]) && g.tileB[t] < 0 && !g.reservedTiles.has(t);   // neighbours of a building may hold another (dense bases); canStand below keeps footprints apart

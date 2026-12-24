@@ -31,7 +31,6 @@ import { menOf } from './actionUpgrades.js';
 import { behaviourBits } from './behaviour.js';
 import { centreTurret, concealed, detectRadius, engineerUpgrade, kitBits, perimeterUpgrade, unitUpgrade, visionBonus } from './actionUnitUpgrades.js';
 import { engineerWire } from './actionEngineers.js';
-import { outpostBuild } from './actionOutposts.js';
 import { emit } from './combat.js';
 import { captureStep } from './actionCapture.js';
 import { ejectAll, garrisonCommand, garrisonRally, garrisonStep, garrisonWire, leaveBuilding, ungarrisonCommand } from './actionGarrison.js';
@@ -1200,7 +1199,7 @@ export class ActionGame extends Game {
       case 'centreTurret': return centreTurret(this, civ, site);
       case 'perimeterUpgrade': return perimeterUpgrade(this, civ, cmd.id ?? cmd.building, cmd.path);
       case 'perimeterTurret': return sandbagTurret(this, civ, cmd.id ?? cmd.building);   // a sandbag position rebuilt as a turret
-      case 'outpostBuild': return outpostBuild(this, civ, cmd.id ?? cmd.building, cmd.type);
+      case 'outpostBuild': return { error: 'Outposts have left the game.', code: 'removed' };   // fb/nooutpost 2026-12-24
       case 'upgradeDefenses': return upgradeDefenses(this, civ, site);
       case 'terrain': {
         // brush stroke: {points:[{x,z}…], radius}; legacy: a single point / tile
@@ -1627,7 +1626,7 @@ export class ActionGame extends Game {
       const site = this.siteById.get(b.site), q = b.queues?.length, p = b.project;
       return ({ id: b.id, o: b.owner, ty: b.type, t: b.tile, px: b.x, pz: b.z, yaw: b.yaw, hp: round(b.hp / b.maxHp * 100, 1),
         d: b.done ? 1 : 0, p: round(b.progress * 100, 1), st: b.state, lv: b.level, ea: b.era, ti: site?.tier || this.civs[b.owner].age + 1, slot: b.slot,
-        pa: b.path, gn: b.gun || undefined, ps: b.perimeterSlot || undefined, ol: b.outpost || undefined, pi: b.plot || undefined,   // base menu rework
+        pa: b.path, gn: b.gun || undefined, ps: b.perimeterSlot || undefined,   // (ol / pi, the outpost plot fields, left with the Outpost: fb/nooutpost)
         wl: b.wr !== undefined ? [round(b.wa, 10000), round(b.wh, 10000), round(b.wr, 1000), b.site, round(b.wcx, 1000), round(b.wcz, 1000)] : undefined,   // fb/citywalls: a wall piece's arc
         f: b.fire > 0 ? 1 : 0, a: b.done && (ACTION_BUILDINGS[b.type].materials || ACTION_BUILDINGS[b.type].energy || q) ? 1 : 0,
         ...(own ? { c: b.site, s: 1, ...(ACTION_BUILDINGS[b.type].trains ? productionWire(this, b) : { q: [], tr: 0 }),
