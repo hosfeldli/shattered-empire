@@ -58,6 +58,21 @@ const where = (u) => {
   if (w.terr[t] === T.MARSH) return 'marsh';
   return 'open';
 };
+// citywalls3: what a unit stuck in a base court was doing (--trace lists them): whose base, inside or outside its wall,
+// where its goal lies, its order mode, path and blocking state, and what stands next to it
+const traces = [];
+const trace = (u, ep) => {
+  let site = null, best = Infinity;
+  for (const s of g.sites) if (s.slots && s.owner >= 0) { const d = dist(u, s); if (d < best) { best = d; site = s; } }
+  const piece = [...g.buildings.values()].find((b) => b.site === site?.id && b.wr !== undefined);
+  const R = piece?.wr ?? 0, gd = site ? dist(ep.goal, site) : 0;
+  let near = null, nd = Infinity;
+  for (const b of g.buildings.values()) { const d = dist(u, b) - (ACTION_BUILDINGS[b.type]?.radius || 0); if (d < nd) { nd = d; near = b; } }
+  let crowd = 0; for (const v of g.units.values()) if (v !== u && dist(u, v) < .8) crowd++;
+  const rel = !site ? '-' : site.owner === u.owner ? 'own' : g.hostile(site.owner, u.owner) ? 'hostile' : 'ally';
+  return { t: Math.round(g.time), type: u.type, mode: ep.mode, rel, r: +best.toFixed(2), R: +R.toFixed(2), goalR: +gd.toFixed(2), line: +ep.line.toFixed(1),
+    path: u.path.length, blocked: u.blocked | 0, near: near ? near.type + (near.done ? '' : '*') + '@' + nd.toFixed(2) : '-', crowd, attack: u.attack || 0, x: +u.x.toFixed(1), z: +u.z.toFixed(1) };
+};
 const engOut = { arrived: 0, short: 0, gaveUp: 0, superseded: 0, died: 0, open: 0 }, stuckDur = [];
 let wedgedSec = 0;
 const end = (ep, kind) => {
@@ -134,6 +149,7 @@ try {
           stuckEpisodes++; ep.stuck = true;
           const k = where(u); stuckWhere[k] = (stuckWhere[k] || 0) + 1;
           let crowd = 0; for (const v of g.units.values()) if (v !== u && v.owner === u.owner && Math.abs(v.x - u.x) < 1.5 && Math.abs(v.z - u.z) < 1.5) crowd++;
+          if (traces.length < 150) traces.push({ where: k, ...trace(u, ep) });
           const key = u.tile; const s = stuckSpots.get(key) || { t: key, n: 0, crowd: 0, where: k, cls: {} }; s.n++; s.crowd += crowd; s.cls[ep.cls] = (s.cls[ep.cls] || 0) + 1; stuckSpots.set(key, s);
         }
         if (ep.still >= 8) stuckSec++;
@@ -151,7 +167,7 @@ const spots = [...stuckSpots.values()].sort((x, y) => y.n - x.n).slice(0, 8).map
 parentPort.postMessage({ map: job.id + (job.horde ? ':horde' : ''), seed: job.seed, players: job.players, error, length: Math.round(g.time), over: !!g.over,
   wall: Math.round((performance.now() - t0) / 1000), out, engOut, stuckDur, wedgedSec, byMode, done, stuckEpisodes, stuckSec, orderSec, stuckWhere, spots,
   tick: { mean: tickMs / Math.max(1, ticks), p99: tickHist[Math.floor(tickHist.length * .99)] || 0, perK: tickMs / Math.max(1, unitTicks) * 1000, units: Math.round(unitTicks / Math.max(1, ticks)) },
-  stuck: { ...(g.navStats?.stuck || {}) }, stops,
+  stuck: { ...(g.navStats?.stuck || {}) }, stops, traces,
   walls: { pieces: wallSeen.size, destroyed: [...wallSeen.keys()].filter((id) => !g.buildings.has(id)).length, sites: walledSites.size,
     fell: [...walledSites.values()].filter((w) => w.fell != null).length, fellAfter: [...walledSites.values()].filter((w) => w.fell != null).map((w) => w.fell), siegeSec },
   winner: g.winner ?? g.result?.winner ?? null, nav: { ...(g.navStats || {}), stuck: undefined, stuckLog: undefined }, log: (g.navStats?.stuckLog || []).slice(-12) });
@@ -227,5 +243,6 @@ for (const [k, s] of Object.entries(ST).sort((a, b) => b[1].n - a[1].n).slice(0,
 lines.push('', 'Matches (length min, ended, walled bases / fell, wall pieces / destroyed, siege unit-s):');
 for (const r of ok) lines.push(`- ${r.map} s${r.seed} (${r.players}p): ${Math.round(r.length / 60)} min, ${r.over ? 'ended' : 'open at cap'}${r.walls ? `, walls ${r.walls.sites} / ${r.walls.fell}${r.walls.fellAfter?.length ? ' (after ' + r.walls.fellAfter.map((x) => Math.round(x / 60) + 'm').join(' ') + ')' : ''}, pieces ${r.walls.pieces} / ${r.walls.destroyed}, siege ${r.walls.siegeSec}` : ''}`);
 lines.push(`Ended: ${ok.filter((r) => r.over).length} of ${ok.length}; mean length ${Math.round(ok.reduce((n, r) => n + r.length, 0) / Math.max(1, ok.length) / 60)} min`);
+if (flags.trace) for (const r of ok) for (const t of r.traces || []) lines.push(`${r.map} s${r.seed} stuck ${JSON.stringify(t)}`);
 if (flags.spots) for (const r of ok) lines.push(`${r.map} s${r.seed} spots: ${r.spots.map((s) => `t${s.t} ${s.where} x${s.n} crowd ${s.crowd} ${Object.keys(s.cls).join('/')}`).join('; ')}`);
 console.log(lines.join('\n'));

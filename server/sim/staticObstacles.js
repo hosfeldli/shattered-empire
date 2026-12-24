@@ -156,7 +156,7 @@ export function rocksWire(game) {
 /**
  * The per-hex static obstacle lists (rebuilt when the sites or the rocks change identity): start[t]..start[t+1] index
  * entries of data, four numbers each (x, z, blocking radius, and the rock's own hex; for a settlement centre -2 - its index
- * in game.sites: the disc stands aside while the site's headquarters stands, whose own walls block the centre then).
+ * in game.sites; the disc always blocks, fb/citywalls3).
  * Test an entry with staticBlocks.
  */
 export function staticObstacles(game) {
@@ -183,11 +183,11 @@ export function staticObstacles(game) {
 
 /**
  * Whether static entry `own` (data[k + 3]) blocks now: a rock unless a road was built through its hex since; a settlement
- * centre unless its headquarters stands (a live base's centre is its headquarters' footprint; a destroyed base, a ruined
- * town or an outpost keeps the disc).
+ * centre always (fb/citywalls3: before, the disc stood aside while the headquarters stood, and its footprint blocked).
  */
 export function staticBlocks(game, road, own) {
-  if (own >= 0) return !road[own];
-  const s = game.sites[-2 - own];
-  return !(s && s.hq && game.buildings.has(s.hq));
+  // fb/citywalls3: a settlement centre's disc blocks while its headquarters stands too. The headquarters' footprint
+  // has gaps between its wall blocks: routes threaded vehicles into the courtyard, guard squads stood in it, and the
+  // way out was narrower than the way in for a hull (the largest share of base-court stuck episodes in the path probe).
+  return own >= 0 ? !road[own] : true;
 }
