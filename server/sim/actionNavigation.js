@@ -5,7 +5,7 @@ import { MinHeap } from './world.js';
 import { readFileSync } from 'node:fs';
 import { wallDepth } from './wallShape.js';   // fb/citywalls: wall pieces are arcs
 import { staticBlocks, staticObstacles } from './staticObstacles.js';   // fb/citywalls: large rocks and settlement centres
-import { wallBlocksShot } from './cityWalls.js';
+import { gateBlocks, nearestOpening, sideKey, walledAt, wallBlocksShot, wallEdgeBlocked, wallIndex } from './cityWalls.js';   // fb/citywalls2: walls in the graph
 
 // Building walls as drawn by the client (exported from CityRenderer.ExportJson):
 // { type: [[x, z, halfWidth, halfDepth, yaw], …] } in the building frame. Types without an entry
@@ -569,6 +569,7 @@ export class ActionNavigation {
     this.fromStand = 0;          // Scale Phase 2: canMoveXZ's report of the start's standing test (1 / 2) when it ran it
     this.trafficWait = 0;        // Movement quality: trafficAllows' report of the crossing (and direction) that refused a step
     this.orderGoals = new WeakSet();   // fb/pathing: the goals of ground move orders under way (actionOrders.orderBegun)
+    this.side = -1;   // fb/citywalls2: the owner the current route or step test is for (-1: neutral; cityWalls.sideKey)
     // Scale Phase 2, round 5 (perf): the caches and flags set later (lazily), declared so the navigation keeps one hidden
     // class all match (a late field deoptimised every function depending on its stable map; see ActionGame GAME_LATE)
     lateFields(this, NAV_LATE);
@@ -1189,7 +1190,7 @@ export class ActionNavigation {
 
   /** Coarse step weight from t to n (Infinity when impossible), shared by flow fields and A*. */
   stepCost(t, n, def) {
-    if (!this.edgeOk(t, n, def)) return Infinity;
+    if (!this.edgeOk(t, n, def) || this.wallStep(t, n)) return Infinity;
     let terrain = this.centreCost(n, def);
     if (!Number.isFinite(terrain)) return Infinity;
     const crowd = this.crowding(n, def);
@@ -1273,14 +1274,44 @@ export class ActionNavigation {
     return this.gradient[t];
   }
 
+  /** fb/citywalls2: the walls' cache key for the current side ('' with no wall hostile to it). */
+  wallKey() { return this.game.wallsVer && this.side >= 0 ? sideKey(this.game, this.side) : ''; }
+
+  /** fb/citywalls2: sets the side to `from`'s owner (a unit or building) for a request; returns the side to restore. */
+  takeSide(from) { const s = this.side; if (from && from.owner !== undefined && from.owner >= 0) this.side = from.owner; return s; }
+
+  /** fb/citywalls2: whether the coarse step t -> n crosses a wall closed to the current side. */
+  wallStep(t, n) {
+    if (!this.game.wallsVer) return false;
+    for (let d = 0; d < 6; d++) if (NB[t * 6 + d] === n) return wallEdgeBlocked(this.game, t, n, d, this.side);
+    return false;
+  }
+
+  /** fb/citywalls2: a finished gate closed to the current side touches the disc (x, z, r) on hex t. */
+  gateAt(t, x, z, r) {
+    const g = this.game, ix = g.wallIx && g.wallIx.ver === g.wallsVer ? g.wallIx : wallIndex(g);
+    if (!ix.any || !ix.zoneA[t]) return false;
+    for (let k = 0; k < 2; k++) {
+      const id = k ? ix.zoneB[t] : ix.zoneA[t], e = id && ix.sites.get(id);
+      if (!e || !e.gates.length || !gateBlocks(g, e.gates[0], this.side)) continue;
+      for (let i = 0; i < e.gates.length; i++) if (wallDepth(e.gates[i], x, z, r) > 0) return true;
+    }
+    return false;
+  }
+
   primeGroup(group, point) {
+    const s0 = this.takeSide(group[0]);
+    try { this.primeGroup0(group, point); } finally { this.side = s0; }
+  }
+
+  primeGroup0(group, point) {
     this.activeFlows.clear();
     if (group.length < 4) return;   // groups share one flow field so they take the same corridor around obstacles
     const goal = tileAt(point.x, point.z);
     if (goal < 0) return;
     for (const def of group.map((u) => this.game.defs.UNITS[u.type])) {
-      if (def.air || this.activeFlows.has(def.move)) continue;
-      const key = `${def.move}:${goal}`;
+      if (def.air || this.activeFlows.has(def.move + this.wallKey())) continue;
+      const key = `${def.move}:${goal}` + this.wallKey();
       // review S: the field must reach the members' own tiles. With a fixed 4300-node bound a long order on
       // a large map (an AI final assault across a 208 world) fell back to per-unit bounded A*, which
       // exhausted its budget: ~40 ms per unit and a quarter of the group left behind with no route.
@@ -1326,7 +1357,7 @@ export class ActionNavigation {
           for (let d = 0; d < 6; d++) {
             const n = NB[t * 6 + d]; if (n < 0 || shut[n] === gen) continue;
             // flows run goal-outward: the unit will step n -> t
-            if (!Number.isFinite(this.centreCost(n, def)) || !this.edgeOk(n, t, def)) continue;
+            if (!Number.isFinite(this.centreCost(n, def)) || !this.edgeOk(n, t, def) || this.wallStep(n, t)) continue;
             if (enter !== enter) {
               enter = this.centreCost(t, def);
               if (Number.isFinite(enter)) { const crowd = this.crowding(t, def); if (crowd >= 1) enter *= 4; else if (crowd > 0) enter *= 1 + crowd * 1.6; if (this.game.fireMask?.[t]) enter *= fireAvoid(def); }
@@ -1343,7 +1374,7 @@ export class ActionNavigation {
         if (this.flows.size >= 24) this.flows.delete(this.flows.keys().next().value);
         this.flows.set(key, flow);
       }
-      this.activeFlows.set(def.move, flow);
+      this.activeFlows.set(def.move + this.wallKey(), flow);
     }
   }
 
@@ -1589,6 +1620,8 @@ export class ActionNavigation {
         if (Math.max(0,lx) ** 2 + Math.max(0,lz) ** 2 < (radius + .015) ** 2) return true;
       } else if (dxBetween(x, b.x) ** 2 + (b.z - z) ** 2 < (b.radius + radius) ** 2) return true;
     }
+    // fb/citywalls2: a gate is solid for a side hostile to its wall's owner (never for sight; neutral tests see it open)
+    if (!sight && this.side >= 0 && this.game.wallsVer && this.gateAt(t, x, z, radius + .015)) return true;
     // fb/citywalls: large rocks and settlement centres (staticObstacles.js), never for sight; a rock on a road hex is cleared
     if (!sight) {
       const S = staticObstacles(this.game), st = S.start, data = S.data, road = this.world.road;
@@ -1718,6 +1751,21 @@ export class ActionNavigation {
       if (before >= radius || after <= before + 1e-7) return -1;
       escaping = 1;
     }
+    // fb/citywalls2: a gate closed to the side, by the wall rule (out of its band, never deeper in)
+    if (this.side >= 0 && this.game.wallsVer) {
+      const g = this.game, ix = g.wallIx && g.wallIx.ver === g.wallsVer ? g.wallIx : wallIndex(g);
+      if (ix.any && ix.zoneA[t]) for (let k = 0; k < 2; k++) {
+        const id = k ? ix.zoneB[t] : ix.zoneA[t], e = id && ix.sites.get(id);
+        if (!e || !e.gates.length || !gateBlocks(g, e.gates[0], this.side)) continue;
+        for (const o of e.gates) {
+          const after = wallDepth(o, x, z, def.radius);
+          if (after <= 0) continue;
+          const before = wallDepth(o, fx, fz, def.radius);
+          if (before <= 0 || after >= before - 1e-7) return -1;
+          escaping = 1;
+        }
+      }
+    }
     for (let i = 0; i < near.length + 1; i++) {
       let list, n;
       if (i < near.length) { list = null; n = 1; } else {
@@ -1771,7 +1819,7 @@ export class ActionNavigation {
   // such a search neither reads nor fills the corridor cache and ignores flow fields.
   strategic(from, to, def, buildingRoads = false, skipFlow = false, limit = STRATEGIC_LIMIT, avoid = null) {
     if (from === to) return [to];
-    const flow = !buildingRoads && !skipFlow && !avoid && this.activeFlows.get(def.move);
+    const flow = !buildingRoads && !skipFlow && !avoid && this.activeFlows.get(def.move + this.wallKey());
     if (flow && dist(to, flow.goal) <= 4 && flow.next[from] >= 0) {
       const route = [from]; let t = from;
       while (t !== flow.goal && dist(t, to) > 3 && route.length < 4300) { t = flow.next[t]; if (t < 0) break; route.push(t); }
@@ -1780,8 +1828,8 @@ export class ActionNavigation {
         if (tail) return route.concat(tail.slice(1));
       }
     }
-    const key = `${def.move}:${from}:${to}`;
-    if (!buildingRoads && !avoid && this.corridors.has(key)) return this.corridors.get(key);
+    const key = `${def.move}:${from}:${to}` + this.wallKey();
+    if (!buildingRoads && !avoid) { const st = this.game.navStats ??= {}; if (this.corridors.has(key)) { st.corridorHit = (st.corridorHit || 0) + 1; return this.corridors.get(key); } st.corridorMiss = (st.corridorMiss || 0) + 1; }   // fb/citywalls2: cache hit rate
     // NAV_BRIDGES (2026-11-18, late game): the search state lives in reused typed arrays stamped per search (it was
     // three Maps/Sets per call, the bulk of a long search's time); same expansion order, same result.
     const A = this.astar ??= { best: new Float64Array(N), parent: new Int32Array(N), seen: new Uint32Array(N), shut: new Uint32Array(N), gen: 0 };
@@ -1848,6 +1896,11 @@ export class ActionNavigation {
    */
   route(from, to, def) {
     if (def.air) return this.routeOnce(from, to, def);
+    const s0 = this.takeSide(from);
+    try { return this.route0(from, to, def); } finally { this.side = s0; }
+  }
+
+  route0(from, to, def) {
     // Pass 6: the work is charged to the tick's routing budget (mayRoute), whoever asked. One route's coarse re-plans
     // and its soft-wreck retry share a batch (beginBatch), so the corridor steps they have in common (portals, hubs,
     // straight lines, detours) are worked out once.
@@ -1863,7 +1916,7 @@ export class ActionNavigation {
     // start and goal to a FAIL_CELL grid, the class, the body and strictness; any invalidate() (terrain, buildings,
     // roads) forgets them all. Wrecks never fail a route (below), so the battlefield changing does not matter.
     const g = this.game, tick = g.tickN ?? 0;
-    const key = def.move + ':' + def.radius + (this.strict ? 's' : '') + ':' + Math.floor(wrapX(from.x) / FAIL_CELL) + ',' + Math.floor(from.z / FAIL_CELL) + ':'
+    const key = def.move + ':' + def.radius + (this.strict ? 's' : '') + this.wallKey() + ':' + Math.floor(wrapX(from.x) / FAIL_CELL) + ',' + Math.floor(from.z / FAIL_CELL) + ':'
       + Math.floor(wrapX(to.x) / FAIL_CELL) + ',' + Math.floor(to.z / FAIL_CELL);
     const memo = this.failed ??= new Map(), seen = memo.get(key);
     if (seen !== undefined) {
@@ -1973,7 +2026,7 @@ export class ActionNavigation {
     return null;
   }
 
-  stepVariant(def) { return def.move + ':' + def.radius + (this.strict ? 's' : '') + (this.softWrecks ? 'w' : ''); }
+  stepVariant(def) { return def.move + ':' + def.radius + (this.strict ? 's' : '') + (this.softWrecks ? 'w' : '') + this.wallKey(); }
 
   /** Pass 6: the index in `coarse` of the first step this class failed to thread within BAD_STEP_TICKS, or -1. */
   knownBad(coarse, def) {
@@ -1996,6 +2049,11 @@ export class ActionNavigation {
    */
   coarsePath(from, to, def) {
     if (def.air) return [to];
+    const s0 = this.takeSide(from);
+    try { return this.coarsePath0(from, to, def); } finally { this.side = s0; }
+  }
+
+  coarsePath0(from, to, def) {
     const a = tileAt(from.x, from.z), b = tileAt(to.x, to.z);
     if (a < 0 || b < 0) return null;
     const ca = this.componentOf(a, def);
@@ -2027,6 +2085,11 @@ export class ActionNavigation {
 
   /** routeOrNearest() after route(from, to, def) has just failed (reads its lastFail). */
   fallback(from, to, def) {
+    const s0 = this.takeSide(from);
+    try { return this.fallback0(from, to, def); } finally { this.side = s0; }
+  }
+
+  fallback0(from, to, def) {
     const why = this.lastFail === 'memo' ? this.memoWhy : this.lastFail;
     const none = { path: null, reason: why || 'none', goal: null };
     if (def.air) return none;
@@ -2038,6 +2101,14 @@ export class ActionNavigation {
     }
     const ca = this.componentOf(a, def);
     if (ca < 0 || b < 0) return none;
+    // fb/citywalls2: a goal inside a ring shut to the unit's side (no gap; its gates are closed to hostiles): the way to
+    // the front of its nearest gate (the unit then batters it: actionOrders.gateRefused)
+    const ring = this.game.wallsVer && this.side >= 0 ? walledAt(this.game, to) : null;
+    if (ring && this.game.hostile(ring.owner, this.side)) {
+      const o = nearestOpening(this.game, ring.site, this.side, from, def);
+      const g = o && (o.kind === 'shut' ? o.outer : o.inner), p = g && this.route(from, g, def);
+      if (p?.length) { stats.fallbackWalls = (stats.fallbackWalls || 0) + 1; return { path: p, reason: 'walls', goal: g, gate: o.kind === 'shut' ? o.gate.id : 0 }; }
+    }
     if (this.componentOf(b, def) === ca) {
       const cp = this.coarsePath(from, to, def);
       if (cp?.length) { stats.fallbackFine = (stats.fallbackFine || 0) + 1; return { path: cp, reason: 'fine', goal: cp[cp.length - 1] }; }
@@ -2236,6 +2307,11 @@ export class ActionNavigation {
    * times as much), for a unit a gate refused on its way past (cityWalls.gateRefusal). Null when none was found.
    */
   avoidRoute(from, to, def, avoid) {
+    const s0 = this.takeSide(from);
+    try { return this.avoidRoute0(from, to, def, avoid); } finally { this.side = s0; }
+  }
+
+  avoidRoute0(from, to, def, avoid) {
     const a = tileAt(from.x, from.z), b = tileAt(to.x, to.z);
     if (a < 0 || b < 0 || def.air) return null;
     const w0 = this.work, own = !this.batch && !this.batchOff;

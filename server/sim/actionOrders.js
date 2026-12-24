@@ -11,7 +11,7 @@ import { INFANTRY } from './infantryBehaviour.js';   // posture paces (unitMotio
 import { FIRE } from './wildfire.js';   // R5 fire pace (read at run time only)
 import { speedMul } from './actionUnitUpgrades.js';   // R49: terrain lines, sprint (read at run time)
 import { transitPace } from './ruinPerks.js';   // fb/ruinperks: the metropolis's tunnels (infantry on own territory)
-import { breachMouth, gateRefusal, walledAt, wallIndex } from './cityWalls.js';   // fb/citywalls: gates are closed to hostiles
+import { gateRefusal, nearestOpening, walledAt, wallIndex } from './cityWalls.js';   // fb/citywalls: gates are closed to hostiles
 
 const SIDESTEPS = [.34, -.34, .66, -.66, 1.04, -1.04, 1.48, -1.48];
 const YIELD_NEAR = [];   // unitMotion: scratch for an idle ally's yield-step clearance test
@@ -76,8 +76,9 @@ function steerUnits(x, z) {
 /** Old groundOk(x, z, soft): nav.canMove(u, x, z, def), with wrecks soft when `soft`. */
 function steerGround(x, z, soft) {
   const ok = steerGround0(x, z, soft), S = STEER;
-  // fb/citywalls: a hostile ground unit never steps inwards into a standing gate of a walled city (cityWalls.gateRefusal)
-  if (ok && S.gates) { const g = gateRefusal(S.game, S.u, S.u.x, S.u.z, x, z, S.def.radius); if (g) { S.gate = g; return false; } }
+  // fb/citywalls2: a gate is solid for a hostile in the navigation itself (nav.side, set per unit in unitMotion); a step
+  // it refused is told apart here (the gate the unit is pressing into), for gateRefused
+  if (!ok && S.gates && !S.gate) S.gate = gateRefusal(S.game, S.u, S.u.x, S.u.z, x, z, S.def.radius);
   return ok;
 }
 function steerGround0(x, z, soft) {
@@ -98,42 +99,27 @@ function steerGround0(x, z, soft) {
 }
 
 /**
- * fb/citywalls: a gate of a hostile walled city refused unit u's step (steerGround). Bound inside the walls: through an
- * open breach when the ring has one (wallpace, cityWalls.breachMouth); else a unit that can damage buildings attacks the gate and goes on to its goal once the gate falls (u.tacticalResume); one that cannot
- * halts. Bound past the city: it is routed round the city's inside (nav.avoidRoute). Refused again within 20 s (no way
- * round, or a stale plan led back to the gate): it halts. Handled at most once a second (u.wallAt), so never a route a tick.
+ * fb/citywalls: unit u is pressing into a gate of a hostile walled city (closed to it in the navigation: fb/citywalls2,
+ * nav.side). The router knows the gates are shut, so a fresh route (once the ring is open somewhere, through the gap;
+ * bound past the city, round it) is tried first, at most every 4 s. No way in and the goal inside this ring: a unit that
+ * can damage buildings attacks the gate and goes on to its goal once the gate falls (u.tacticalResume); one that cannot
+ * halts. No way at all otherwise: it halts. Handled at most once a second (u.wallAt), so never a route a tick.
  */
 function gateRefused(game, u, def, g) {
   if (u.attack === g.id || !u.goal) return;
   const since = game.time - (u.wallAt || -Infinity);
   if (since < 1) return;
-  const inside = walledAt(game, u.goal);
+  u.wallAt = game.time;
+  const goal = u.goal, inside = walledAt(game, goal);
+  const path = since > 4 ? game.nav.route(u, goal, def) : null;
+  // (route() only answers a real way: through a gate closed to u it finds none)
+  if (path?.length) { u.path = path; u.blocked = 0; u.navVer = game.nav.terrainVersion; return; }
   if (inside && inside.site === g.site) {
-    const detour = u.tacticalResume?.breach ? u.tacticalResume : null, goal = detour ? detour.goal : u.goal;
-    // on the detour, a step refused while it turns away from the gate is only that step: it falls back to the gate after 8 s
-    if (detour && game.time - detour.at < 8) return;
-    u.wallAt = game.time;
-    // wallpace: the ring is open somewhere (a breach): the unit walks round to it and on to its goal (u.tacticalResume,
-    // as a cover move does), routed outside the city (nav.avoidRoute), instead of stopping to batter the gate. Once per
-    // refusal streak: still refused 8 s into the detour (a stale plan, or the breach was closed), it falls back to the gate.
-    const mouth = !detour && breachMouth(game, g.site, u, def);
-    // outside the ring to the mouth (nav does not know the gate is shut: a route to the inner point ran along the gate),
-    // then in through the gap
-    const path = mouth && game.nav.avoidRoute(u, mouth.outer, def, wallIndex(game).sites.get(g.site).inner);
-    if (path?.length && game.nav.line(mouth.outer, mouth, def)) {
-      path.push({ x: mouth.x, z: mouth.z });
-      u.goal = { x: mouth.x, z: mouth.z }; u.path = path; u.blocked = 0; u.navVer = game.nav.terrainVersion;
-      u.tacticalResume = { goal, breach: true, at: game.time }; u.tacticalUntil = game.time + 60;
-      return;
-    }
     stopUnit(game, u);
     if (def.weapon && !def.defensiveOnly) { u.attack = g.id; u.mode = 'assault'; u.tacticalResume = { goal }; u.tacticalUntil = game.time + 120; }
     return;
   }
-  const entry = wallIndex(game).sites.get(g.site);
-  const path = since > 20 && entry ? game.nav.avoidRoute(u, u.goal, def, entry.inner) : null;
-  u.wallAt = game.time;
-  if (path && path.length) { u.path = path; u.blocked = 0; u.navVer = game.nav.terrainVersion; } else stopUnit(game, u, true);
+  if (since > 4) stopUnit(game, u, true);
 }
 
 /** Old allowed(x, z). */
@@ -223,8 +209,13 @@ function startOrder(game, u, order) {
   // NAV_REDESIGN (no silent failure): a goal with no route is not a reason to stand still. The best way that exists
   // (nav.fallback: the nearest standable spot, the coarse corridor, or the nearest reachable ground in the unit's own
   // region) is taken instead; the reason is counted in game.navStats (fallbackGoal / fallbackFine / fallbackCut).
-  if (!u.path) u.path = game.nav.fallback(u, order.goal, ACTION_UNITS[u.type]).path || [];
+  let shut = 0;
+  if (!u.path) { const fb = game.nav.fallback(u, order.goal, ACTION_UNITS[u.type]); u.path = fb.path || []; shut = fb.reason === 'walls' ? fb.gate : 0; }
   u.mode = order.mode;
+  // fb/citywalls2: the goal is inside a hostile ring with no gap: the way leads to its nearest gate, which a unit that can
+  // damage buildings batters (going on to the goal once it falls, u.tacticalResume); one that cannot waits before it
+  const sdef = ACTION_UNITS[u.type];
+  if (shut && sdef.weapon && !sdef.defensiveOnly) { u.attack = shut; u.mode = 'assault'; u.tacticalResume = { goal: order.goal }; u.tacticalUntil = game.time + 120; }
   u.destinationFacing = order.facing;
   u.blocked = 0;
   u.convoy = order.convoy || 0; u.convoySpeed = order.convoySpeed || 0;
@@ -419,6 +410,18 @@ function candidate(game, u, point, reserved, max, start = u, preview = false, ct
 const EXACT_SLOT = .45, EXACT_ROOM = 1.55;
 function routeSlot(game, u, p, reserved, opts, routing) {
   if (routing) { routing.far = false; routing.noRoom = false; }
+  // fb/citywalls2: a slot inside a hostile ring with no gap (its gates closed to this side in the navigation): the slot is
+  // the front of its nearest gate, and the member batters that gate (assignPick) instead of taking ground beside the wall
+  if (game.wallsVer && !ACTION_UNITS[u.type].air) {
+    const ring = walledAt(game, p);
+    if (ring && game.hostile(ring.owner, u.owner)) {
+      const o = nearestOpening(game, ring.site, u.owner, u, ACTION_UNITS[u.type]);
+      if (o?.kind === 'shut') {
+        const pick = candidate(game, u, o.outer, reserved, 1.55, u, false, routing);
+        if (pick) { pick.gate = o.gate.id; pick.goal = { x: p.x, z: p.z }; return pick; }
+      }
+    }
+  }
   if (opts.exact) return candidate(game, u, p, reserved, EXACT_SLOT, u, false, routing) || (!!routing?.noRoom && candidate(game, u, p, reserved, EXACT_ROOM, u, false, routing));
   return candidate(game, u, p, reserved, 1.55, u, false, routing) || (!routing?.far && candidate(game, u, p, reserved, 3.1, u, false, routing));
 }
@@ -467,13 +470,21 @@ export function groupRouteStep(game, span = 1) {
         if (!pick && job.opts.unknown) { unknownGoal(game, u, { x: job.x, z: job.z }, job.opts); continue; }   // VISION
         if (!pick) continue;
         if (!ACTION_UNITS[u.type].air) job.slots.push([pick.slot.x, pick.slot.z, ACTION_UNITS[u.type].radius]);
-        assign(game, u, pick.slot, job.opts, pick.path);
+        assignPick(game, u, pick, job.opts);
       }
       job.failed = routing.failed;
       game.nav.activeFlows.clear();
     } finally { game.nav.endBatch(); }
     if (!job.rest.length) jobs.shift();
   }
+}
+
+/** assign() for a routed slot; fb/citywalls2: a slot at a shut gate (routeSlot) attacks that gate, the order's own point kept to resume. */
+function assignPick(game, u, pick, opts) {
+  if (!assign(game, u, pick.slot, opts, pick.path)) return false;
+  const d = ACTION_UNITS[u.type];
+  if (pick.gate && !opts.queue && d.weapon && !d.defensiveOnly) { u.goal = null; u.path = []; u.attack = pick.gate; u.mode = 'assault'; u.tacticalResume = { goal: pick.goal }; u.tacticalUntil = game.time + 120; }
+  return true;
 }
 
 /** VISION: a member of an order into undiscovered ground with no route there: the nearest reachable ground toward it. */
@@ -580,7 +591,7 @@ function moveGroupBatched(game, group, point, opts) {
     // a crowded destination (a base court, a bridgehead) widens the slot search instead of leaving the unit behind
     const pick = routeSlot(game, u, p, reserved, opts, routing);
     if (!pick) { left.push(u); continue; }
-    if (assign(game, u, pick.slot, orderOpts, pick.path)) placed++;
+    if (assignPick(game, u, pick, orderOpts)) placed++;
   }
   if (defer?.length) {
     const id = game.nextGroupJob = (game.nextGroupJob || 0) + 1;
@@ -808,6 +819,10 @@ function convoyOf(game, id, phase) {
  * second tick of such a step; ground units have moved through it already, aircraft fly (they fly every tick).
  */
 export function unitMotion(game, span = 1) {
+  try { unitMotion0(game, span); } finally { game.nav.side = -1; }   // fb/citywalls2: the side set per unit (STEER) ends with the pass
+}
+
+function unitMotion0(game, span) {
   const near = [], index = game.movers;
   // span 0: the mover index is the one the step's first tick built, kept current by its moves (index.moved)
   if (span === 0) {
@@ -1042,6 +1057,7 @@ export function unitMotion(game, span = 1) {
     STEER.game = game; STEER.nav = nav; STEER.u = u; STEER.def = def; STEER.near = near; STEER.ghost = ghost;
     STEER.home = homeGround; STEER.ox = ox; STEER.oz = oz; STEER.hard = 0; STEER.soft = 0; STEER.r2 = stepR * stepR;
     STEER.gate = null; STEER.gates = wix !== null && !def.air && wix.zoneA[u.tile] > 0;   // fb/citywalls
+    game.nav.side = u.owner;   // fb/citywalls2: the step tests see the gates as this unit's side does
     const dir = vehicle ? (reversing || backing ? yaw + Math.PI : yaw) : desired;
     let nx = wrapX(ox + Math.sin(dir) * step), nz = oz + Math.cos(dir) * step;
     const px = nx, pz = nz;

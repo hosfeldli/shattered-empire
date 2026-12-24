@@ -61,9 +61,13 @@ namespace SE.Core.Protocol
         public int Id, Tile, Owner, Capturing, Headquarters, Tier, Capacity, RingVersion, VisualTier, DefenseCount;
         /// <summary>Action RTS own bases: perimeter upgrade level (1..3, server `defenseLevel`); 0 when not sent.</summary>
         public int DefenseLevel;
-        /// <summary>fb/citywalls: the city wall's level (0 none, 1 barrier line, 2 sandbag walls, 3 concrete walls) and, for own bases, the
+        /// <summary>fb/citywalls: the city wall's level (0 none, 1 concrete wall, 2 reinforced walls, 3 fortress walls: all concrete, fb/citywalls2) and, for own bases, the
         /// gaps in it (destroyed pieces the perimeter rebuild mends).</summary>
         public int Wall, WallBreaches;
+        /// <summary>fb/citywalls2: rubble left by destroyed wall pieces, bearing and half-span pairs on the ring of radius
+        /// <see cref="WallR"/> round the site (server site.wallRubble); null when there is none.</summary>
+        public float[] WallRubble;
+        public float WallR;
         /// <summary>Own bases (2026-11-20): engineers alive, the tier's quota, the engineer upgrade level (0..3) and seconds until the next replacement (-1: none due).</summary>
         public int Engineers, EngineerQuota, EngineerLevel;
         public float EngineerNext;

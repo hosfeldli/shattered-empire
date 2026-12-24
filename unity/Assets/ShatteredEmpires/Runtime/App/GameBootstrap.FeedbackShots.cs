@@ -686,7 +686,9 @@ namespace SE.Runtime.App
 
             // fb/citywalls (2026-12-23): the 'fbwalls' staging (server devWallsScenario.js; tools/fb-shots.mjs --scenario=walls). Your
             // city's wall at level 1 (walls_l1_*), a hostile squad and tank turned back at a gate (walls_gate_hostiles), the wall
-            // raised to sandbags and concrete (walls_l2_*, walls_l3_*), a breach, and the nearest large rock (rocks_*).
+            // raised to reinforced and fortress concrete (walls_l2_*, walls_l3_*), a breach, and the nearest large rock (rocks_*).
+            // fb/citywalls2: a low shot per level, damaged pieces (walls_damage_*), mended pieces in their forms (walls_forms_*),
+            // your troops leaving by several gates (walls_exit_*) and the breach's rubble close, low and tactical.
             if (Want("walls"))
             {
                 var home = P(fbStage?["home"]);
@@ -705,16 +707,40 @@ namespace SE.Runtime.App
                     Cam(home, 8f, 30f, -1f); yield return Settle(3f); Cam(home, 8f, 30f, -1f); yield return Shot("walls_" + tag + "_tactical");
                     Cam(gate, 2.4f, toward + 180f, 30f); yield return Settle(1.5f); yield return Shot("walls_" + tag + "_gate");
                     Cam(gate, 2.4f, toward + 120f, 22f); yield return Settle(1f); yield return Shot("walls_" + tag + "_close");
+                    Cam(gate, 1.7f, toward + 150f, 12f); yield return Settle(1f); yield return Shot("walls_" + tag + "_low");
+                }
+                IEnumerator Views(string tag, Vector3 at)
+                {
+                    float toward = YawAlong(g.DxWrap(at.x, home.x), home.z - at.z);
+                    foreach (var (name, d, yawOff, pitch) in new[] { ("close", 2.2f, 160f, 30f), ("low", 1.6f, 200f, 13f), ("tactical", 6f, 190f, -1f) })
+                    {
+                        Cam(at, d, toward + yawOff, pitch); yield return Settle(1.5f); yield return Shot("walls_" + tag + "_" + name);
+                    }
                 }
                 yield return WallViews("l1");
                 var gate0 = P(fbStage?["gate"]);
                 yield return Wait(6f);
                 Debug.Log("FB-SHOTS walls hostiles " + fbStage?["hostile"]);
                 Cam(gate0, 3.2f, YawAlong(g.DxWrap(gate0.x, home.x), home.z - gate0.z) + 200f, 34f); yield return Settle(1f); yield return Shot("walls_gate_hostiles");
+                yield return Restage("fbwallsdamage");
+                if (fbStage?["hurt"] is JObject) yield return Views("damage", P(fbStage["hurt"]));
+                yield return Restage("fbwallsforms");
+                if (fbStage?["forms"] is JObject) yield return Views("forms", P(fbStage["forms"]));
                 yield return Restage("fbwalls2"); yield return WallViews("l2");
                 yield return Restage("fbwalls3"); yield return WallViews("l3");
+                yield return Restage("fbwallsexit");
+                Debug.Log("FB-SHOTS walls exits " + fbStage?["exits"] + " gates " + fbStage?["gateList"]);
+                Cam(home, 7f, 30f, -1f); yield return Settle(1.5f); yield return Shot("walls_exit_tactical_a");
+                if (fbStage?["gateList"] is JArray gl)
+                    for (int k = 0; k < Mathf.Min(2, gl.Count); k++)
+                    {
+                        var gk = P(gl[k]); float tw = YawAlong(g.DxWrap(gk.x, home.x), home.z - gk.z);
+                        Cam(gk, 2.3f, tw + 150f, 26f); yield return Settle(.8f); yield return Shot("walls_exit_gate" + k + "_close");
+                        Cam(gk, 1.6f, tw + 200f, 12f); yield return Settle(.6f); yield return Shot("walls_exit_gate" + k + "_low");
+                    }
+                Cam(home, 7f, 30f, -1f); yield return Settle(1f); yield return Shot("walls_exit_tactical_b");
                 yield return Restage("fbwallsbreach");
-                if (fbStage?["breach"] is JObject) { var br = P(fbStage["breach"]); Cam(br, 2.6f, 60f, 30f); yield return Settle(1.5f); yield return Shot("walls_breach"); }
+                if (fbStage?["breach"] is JObject) { var br = P(fbStage["breach"]); Cam(br, 2.6f, 60f, 30f); yield return Settle(1.5f); yield return Shot("walls_breach"); yield return Views("breach", br); }
                 if (fbStage?["rock"] is JObject) { var rk = P(fbStage["rock"]); Cam(rk, 1.6f, 40f, 28f); yield return Settle(2f); yield return Shot("rocks_close"); Cam(rk, 5f, 40f, -1f); yield return Settle(1f); yield return Shot("rocks_tactical"); }
                 rts.PitchOverride = -1f;
             }

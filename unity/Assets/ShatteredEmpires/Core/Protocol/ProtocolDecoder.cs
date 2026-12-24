@@ -479,6 +479,7 @@ namespace SE.Core.Protocol
                         Id = Int(st["id"]), Tile = Int(st["tile"], -1), Owner = Int(st["owner"], -1), Capturing = Int(st["by"], -1),
                         Headquarters = Int(st["hq"]), Tier = Int(st["tier"], 1), Capacity = Int(st["capacity"]), DefenseCount = Int(st["defenseCount"]), DefenseLevel = Int(st["defenseLevel"]),
                         Wall = Int(st["wall"]), WallBreaches = Int(st["wallBreaches"]),
+                        WallRubble = st["wallRubble"] is JArray ? Floats(st["wallRubble"]) : null, WallR = Float(st["wallR"]),
                         Engineers = Int(st["engineers"]), EngineerQuota = Int(st["engQuota"]), EngineerLevel = Int(st["engLevel"]), EngineerNext = Float(st["engNext"], -1),
                         X = Float(st["x"]), Z = Float(st["z"]), Radius = Float(st["radius"]), Capture = Float(st["capture"]), Build = Float(st["build"]),
                         IsBase = Bool(st["base"]), Contested = Bool(st["contested"]), Decaying = Bool(st["decaying"]), Operational = Bool(st["operational"]),

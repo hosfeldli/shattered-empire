@@ -42,6 +42,7 @@ namespace SE.Runtime.Cities
             if (apron > 0) GroundBand(origin, foundation + .06f, foundation + .10f + apron, -.0054f, Gravel * memory, Yard(SurfaceKind.Concrete, EdgeBit));
             // fb/citywalls: the wall is the server's now (city_wall / city_gate pieces laid by the perimeter, CityRenderer.Walls.cs):
             // no perimeter, no wall. The decorative ring below stays for reference only.
+            WallRubble(site, origin, memory);   // fb/citywalls2: the rubble of destroyed wall pieces
             if (!LegacyPerimeterRing) return;
 
             RoadCurve.CompoundLanes.TryGetValue(site.Id, out var lanes);

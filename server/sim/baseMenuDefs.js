@@ -540,16 +540,16 @@ export const BUILDING_LEVEL = { price: [1, 1.6], time: [25, 35], rank: [0, 1, 2]
 
 // City walls (fb/citywalls, 2026-12-23, user: "Have the walls around the cities be tied to building up the city perimeter
 // and actually have it block hostiles"; rules in cityWalls.js). Level 1 comes with the City perimeter purchase (a barrier
-// line); levels 2 and 3 are headquarters projects (command raiseWalls), each needing that base tier. `hp`: each wall and
+// line; fb/citywalls2: every level is concrete); levels 2 and 3 are headquarters projects (command raiseWalls), each needing that base tier. `hp`: each wall and
 // gate piece's health at that level. `ring`: the price of a whole level-1 ring inside the perimeter purchase; a breached
 // piece is rebuilt (with the perimeter's rebuild) at ring x level x its share of the pieces.
 export const WALLS = {
   levels: [
-    { level: 1, name: 'Barrier Line', hp: 700, desc: 'Concrete barriers and tank obstacles round the base, with gates on the roads.' },
-    { level: 2, name: 'Sandbag Walls', hp: 1200, tier: 2, cost: { materials: 200, energy: 40 }, time: 30,
-      desc: 'A high sandbag berm on a timber frame, gates of steel.' },
-    { level: 3, name: 'Concrete Walls', hp: 1900, tier: 3, cost: { materials: 320, energy: 120 }, time: 40,
-      desc: 'Cast concrete walls with gatehouses and corner towers.' },
+    { level: 1, name: 'Concrete Wall', hp: 700, desc: 'A cast concrete wall round the base, with gates on the roads and all round the ring.' },
+    { level: 2, name: 'Reinforced Walls', hp: 1200, tier: 2, cost: { materials: 200, energy: 40 }, time: 30,
+      desc: 'Taller, thicker concrete with towers at the joints and steel gates.' },
+    { level: 3, name: 'Fortress Walls', hp: 1900, tier: 3, cost: { materials: 320, energy: 120 }, time: 40,
+      desc: 'High concrete walls with a parapet, tall towers and gatehouses.' },
   ],
   ring: { materials: 120 },
   rules: 'Hostile ground units cannot cross the wall or pass its gates (your own and allied units use the gates). Direct fire cannot cross it either way, except your own side shooting out; artillery, mortars, missiles, grenades and aircraft still strike inside. Every piece can be destroyed: a breach lets anyone through.',

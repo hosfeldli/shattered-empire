@@ -1105,15 +1105,15 @@ namespace SE.Runtime.UI
         }
 
         /// <summary>
-        /// fb/citywalls: raise the city wall one level (server raiseWalls; Defs WALLS.levels): barrier line, sandbag walls
-        /// (Tier II), concrete walls (Tier III). Every piece rises together and gains health.
+        /// fb/citywalls: raise the city wall one level (server raiseWalls; Defs WALLS.levels): concrete wall, reinforced walls
+        /// (Tier II), fortress walls (Tier III). Every piece rises together and gains health.
         /// </summary>
         RadialItem WallsItem(ObjectiveSite site)
         {
             int siteId = site.Id, level = Mathf.Max(1, site.Wall);
             var levels = Defs?["WALLS"]?["levels"] as JArray;
             var item = new RadialItem { Id = "walls", Icon = "upgrade", Angle = PerimeterAngle + 25f };
-            string Name(int l) => ProtocolDecoder.Str(levels?.ElementAtOrDefault(l - 1)?["name"], l == 1 ? "Barrier Line" : l == 2 ? "Sandbag Walls" : "Concrete Walls");
+            string Name(int l) => ProtocolDecoder.Str(levels?.ElementAtOrDefault(l - 1)?["name"], l == 1 ? "Concrete Wall" : l == 2 ? "Reinforced Walls" : "Fortress Walls");
             item.Caption = () => "Lv " + level;
             item.Progress = () => HqOf(siteId).Project == "walls" ? HqOf(siteId).WorksPct / 100f : -1f;
             if (levels == null || level >= levels.Count)
