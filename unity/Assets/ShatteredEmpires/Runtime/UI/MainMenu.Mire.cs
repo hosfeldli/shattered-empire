@@ -160,7 +160,7 @@ namespace SE.Runtime.UI
     {
         const int Tendrils = 30, Eyes = 9, Spores = 34, Segments = 8;
         static readonly float[] seeds = Seeds(Tendrils * 6 + Eyes * 4 + Spores * 4);
-        static readonly Color Tar = new Color(.018f, .03f, .022f, .98f), TarSheen = new Color(.36f, .48f, .24f, .45f), Rim = new Color(.85f, .32f, .10f, .22f), Ember = new Color(1f, .45f, .15f);
+        static readonly Color Tar = new Color(.018f, .03f, .022f, .98f), TarSheen = new Color(.36f, .48f, .24f, .32f), Rim = new Color(.85f, .32f, .10f, .16f), Ember = new Color(1f, .45f, .15f);
         IVisualElementScheduledItem ticker;
 
         static float[] Seeds(int n)
@@ -187,6 +187,8 @@ namespace SE.Runtime.UI
         }
 
         bool still;
+        readonly Vector2[] pts = new Vector2[Segments + 1];
+        readonly float[] wid = new float[Segments + 1];
 
         void Paint(MeshGenerationContext ctx)
         {
@@ -223,25 +225,26 @@ namespace SE.Runtime.UI
                 var side = new Vector2(-dir.y, dir.x);
                 float reach = H * (.16f + c * .26f) * (.55f + .45f * (Mathf.Sin(t * (.12f + d * .1f) + e * 6.28f) * .5f + .5f));
                 float width = 16f + f * 26f;
-                Vector2 prev = root;
+                // the tendril's points, then three passes over them: a faint ember rim, the tar, a wet line of sheen
+                pts[0] = root; wid[0] = width;
                 for (int sgm = 1; sgm <= Segments; sgm++)
                 {
                     float s = sgm / (float)Segments;
                     float wave = Mathf.Sin(s * 5f + t * (.8f + d) + e * 9f) * (10f + c * 18f) * s;
-                    var pt = root + dir * (reach * s) + side * wave;
-                    float w = Mathf.Lerp(width, 2f, s * s);
-                    // an ember-lit rim first, so the tar reads against the dark ground
-                    p.strokeColor = Rim; p.lineWidth = w + 3f; p.lineCap = LineCap.Round;
-                    p.BeginPath(); p.MoveTo(prev); p.LineTo(pt); p.Stroke();
-                    p.strokeColor = Tar; p.lineWidth = w; p.lineCap = LineCap.Round;
-                    p.BeginPath(); p.MoveTo(prev); p.LineTo(pt); p.Stroke();
-                    if (sgm % 2 == 0 && w > 3f)
-                    {
-                        p.strokeColor = TarSheen; p.lineWidth = w * .22f;
-                        p.BeginPath(); p.MoveTo(prev + side * (w * .22f)); p.LineTo(pt + side * (w * .22f)); p.Stroke();
-                    }
-                    prev = pt;
+                    pts[sgm] = root + dir * (reach * s) + side * wave;
+                    wid[sgm] = Mathf.Lerp(width, 2f, s * s);
                 }
+                p.lineCap = LineCap.Round; p.lineJoin = LineJoin.Round;
+                for (int pass = 0; pass < 2; pass++)
+                    for (int sgm = 1; sgm <= Segments; sgm++)
+                    {
+                        p.strokeColor = pass == 0 ? Rim : Tar; p.lineWidth = wid[sgm - 1] + (pass == 0 ? 4f : 0f);
+                        p.BeginPath(); p.MoveTo(pts[sgm - 1]); p.LineTo(pts[sgm]); p.Stroke();
+                    }
+                p.strokeColor = TarSheen; p.lineWidth = 1.6f;
+                p.BeginPath(); p.MoveTo(pts[0] + side * (wid[0] * .25f));
+                for (int sgm = 1; sgm < Segments; sgm++) p.LineTo(pts[sgm] + side * (wid[sgm] * .25f));
+                p.Stroke();
             }
 
             // ember eyes in the mass: pairs that open slowly, glow and close
