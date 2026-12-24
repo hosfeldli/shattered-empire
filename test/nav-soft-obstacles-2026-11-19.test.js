@@ -101,7 +101,10 @@ test('a one-hex chokepoint between lakes jammed by wrecks: a mixed column gets t
   for (const w of wrecks) { const t = tileAt(w.x, w.z); g.wrecks.set(t, [...(g.wrecks.get(t) || []), w]); }
   g.bfVer++; g.nav.invalidate();
   const from = area.point(7, 3), to = area.point(7, 15);
-  assert.equal(g.nav.routeOnce(from, to, ACTION_UNITS.tank), null, 'precondition: the gap is closed by the hulls');
+  // fb/necks: the gap is a one-cell neck (lake on both flanks), so a tank's coarse search now prices the way round the
+  // lake wall's end within reach and may return that; either way no route goes through the hulls
+  const plan = g.nav.routeOnce(from, to, ACTION_UNITS.tank);
+  assert.ok(!plan || plan.every((p) => sim.distance(p, gap) > .6), 'precondition: the gap is closed by the hulls');
   const res = cross(g, ['tank', 'armored_car', 'armored_car', 'scout_buggy', 'rifle_squad', 'rifle_squad'], from, to);
   assert.deepEqual(res.missed, []);
   assert.equal(res.gaveUp, 0);
