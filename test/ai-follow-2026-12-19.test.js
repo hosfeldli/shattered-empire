@@ -13,6 +13,7 @@ const { distance, tileAt } = await import('../server/sim/actionNavigation.js');
 const { moveGroup } = await import('../server/sim/actionOrders.js');
 const { _behaviour } = await import('../server/sim/actionAI.js');
 const { TICK_HZ } = await import('../server/sim/constants.js');
+const { CENTRE_BLOCK } = await import('../server/sim/staticObstacles.js');
 
 const create = (seed) => new ActionGame({ id: 'follow-' + seed, seed, style: 'pangaea', slots: [{ human: true }, { human: true }] });
 const run = (g, seconds) => { for (let i = 0; i < seconds * TICK_HZ; i++) { g.tick(); g.outbox.length = 0; } };
@@ -27,8 +28,9 @@ for (const seed of [3, 7]) {
     const g = create(seed);
     const civ = g.civs[0], hq = [...g.buildings.values()].find((b) => b.owner === civ.id && b.type === 'town');
     const u = g.spawn(civ, 'technical', hq, 1.4);
-    // in the court, a hair in front of the main block, facing it; its order lies the other way, out of the court
-    put(g, u, g.buildingPoint(hq, 0, .16));
+    // a hair in front of the headquarters, facing it; its order lies the other way, out of the court (fb/citywalls3:
+    // the courtyard inside the headquarters is solid now, so it noses into the centre disc's edge instead)
+    put(g, u, g.buildingPoint(hq, 0, CENTRE_BLOCK.base + ACTION_UNITS.technical.radius + .02));
     u.yaw = (hq.yaw || 0) + Math.PI;
     assert.ok(g.nav.canStand(u.x, u.z, ACTION_UNITS.technical), 'it stands there');
     const to = g.nav.nearest(g.buildingPoint(hq, 0, 5), ACTION_UNITS.technical, 2);

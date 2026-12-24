@@ -121,6 +121,11 @@ test('large rocks and settlement centres block ground movement; small ground doe
   // a site centre: the headquarters' own walls while it stands, the centre disc once it is destroyed (or never built)
   const s = g.sites.find((x) => x.slots && x.hq);
   assert.equal(g.nav.obstacleAt(s.tile, s.x, s.z, .14, 0, 0, false), true, 'the centre of a live base');
+  // fb/citywalls3: and its courtyard, the gaps between the headquarters' wall blocks (routes threaded hulls in there)
+  for (let k = 0; k < 8; k++) {
+    const x = s.x + Math.sin(k * Math.PI / 4) * .3, z = s.z + Math.cos(k * Math.PI / 4) * .3;
+    assert.equal(g.nav.obstacleAt(s.tile, x, z, .1, 0, 0, false), true, `the headquarters' courtyard, bearing ${k}`);
+  }
   const hq = g.buildings.get(s.hq); hq.hp = 0; g.loseBuilding(hq);
   assert.equal(g.nav.obstacleAt(s.tile, s.x, s.z, .14, 0, 0, false), true, 'the centre of a destroyed base');
   assert.equal(g.nav.canStand(s.x, s.z, { radius: .14, move: 'infantry' }), false);
