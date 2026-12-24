@@ -684,20 +684,20 @@ SPECIES = []
 BROAD = narrow([((0, .86, .02), (.14, .10, .12)), ((.25, .65, .05), (.12, .09, .10)), ((-.22, .68, -.09), (.10, .09, .10)),
                 ((.04, .58, -.24), (.10, .08, .09)), ((-.08, .53, .22), (.09, .07, .09)), ((.31, .50, -.13), (.08, .06, .07)),
                 ((-.10, 1.0, -.04), (.07, .06, .07))])
-SPECIES.append(('Broadleaf', crown_tree('TreeBroadleaf', BROAD, 132, 8, .44, .040, (BL_A, BL_B), size=(.056, .080), limbs=7, sub=3),
+SPECIES.append(('Broadleaf', crown_tree('TreeBroadleaf', BROAD, 186, 8, .44, .040, (BL_A, BL_B), size=(.050, .073), limbs=7, sub=3),
                 crown_tree('TreeBroadleafLo', BROAD, 40, 5, .44, .040, (BL_A, BL_B), limbs=5, flare=False, card_scale=1.45, size=(.06, .08), dead=0, twigs=0, sub=1)))
 SPECIES.append(('Fir', spruce('TreeFir', 17, 8), spruce('TreeFirLo', 9, 6, sides=4, stubs=False)))
 POPLAR = [((0, .44, .02), (.075, .10, .075)), ((.02, .63, -.01), (.085, .12, .085)), ((-.015, .84, .015), (.075, .11, .075)), ((.005, 1.01, 0), (.05, .08, .05))]
-SPECIES.append(('Poplar', crown_tree('TreePoplar', POPLAR, 120, 8, .30, .032, (BL_B,), seed=7, size=(.05, .07), dead=0, sub=1),
+SPECIES.append(('Poplar', crown_tree('TreePoplar', POPLAR, 160, 8, .30, .032, (BL_B,), seed=7, size=(.046, .064), dead=0, sub=1),
                 crown_tree('TreePoplarLo', POPLAR, 44, 5, .30, .032, (BL_B,), seed=7, limbs=4, flare=False, card_scale=1.35, size=(.055, .07), dead=0, twigs=0, sub=1)))
 OAK = narrow([((0, .66, 0), (.17, .09, .16)), ((.32, .53, .07), (.12, .07, .11)), ((-.30, .55, -.06), (.12, .07, .12)),
               ((.04, .51, .30), (.11, .07, .10)), ((-.07, .53, -.29), (.11, .07, .10)), ((.20, .74, -.16), (.09, .06, .08)),
               ((-.36, .44, .17), (.08, .05, .08))], .86, .92)
-SPECIES.append(('Oak', crown_tree('TreeOak', OAK, 140, 8, .40, .058, (OAKC, OAKC, BL_A), seed=11, size=(.062, .088), dead=2, limbs=7, sub=3),
+SPECIES.append(('Oak', crown_tree('TreeOak', OAK, 196, 8, .40, .058, (OAKC, OAKC, BL_A), seed=11, size=(.055, .080), dead=2, limbs=7, sub=3),
                 crown_tree('TreeOakLo', OAK, 44, 5, .40, .058, (OAKC,), seed=11, limbs=5, flare=False, card_scale=1.4, size=(.07, .09), dead=0, twigs=0, sub=1)))
 BIRCHL = [((0, .70, 0), (.10, .12, .10)), ((.13, .55, .05), (.08, .09, .08)), ((-.11, .58, -.06), (.08, .10, .08)), ((.02, .87, .01), (.06, .07, .06))]
 def birch_marks(k): return .55 if k in (1, 3) else 1.0
-SPECIES.append(('Birch', crown_tree('TreeBirch', BIRCHL, 110, 7, .64, .024, (BIRCHC,), seed=13, size=(.05, .07), bark=BIRCH, marks=birch_marks, hang=.55, dead=1),
+SPECIES.append(('Birch', crown_tree('TreeBirch', BIRCHL, 150, 7, .64, .024, (BIRCHC,), seed=13, size=(.046, .064), bark=BIRCH, marks=birch_marks, hang=.55, dead=1),
                 crown_tree('TreeBirchLo', BIRCHL, 42, 5, .64, .024, (BIRCHC,), seed=13, limbs=4, flare=False, card_scale=1.35, size=(.055, .07), bark=BIRCH, marks=birch_marks, hang=.55, dead=0, twigs=0, sub=1)))
 
 # ------------------------------------------------------------------ shrubs
@@ -863,12 +863,14 @@ def grass_patch(name, tufts, radius, seed, flowers_every=3, lo=False, lawn=0):
     card_id = 0
     total = tufts + lawn
     for k in range(total):
-        short = k >= tufts
+        short = int((k + 1) * tufts / total) == int(k * tufts / total)   # round 2b: tall tufts spread through the patch, not all at its heart
         a = k * 2.39996 + r.uniform(-.3, .3)
         rr = radius * math.sqrt((k + .5) / total) * r.uniform(.85, 1.1)
         root = (math.cos(a) * rr, -.0015, math.sin(a) * rr)
-        hgt = r.uniform(.006, .0105) if short else r.uniform(.012, .022)
-        wid = hgt * (r.uniform(2.0, 2.6) if short else r.uniform(1.25, 1.7))
+        # foliage round 2b (user: "much more lush"): the lawn tufts are bigger and lie back toward the ground (below), so
+        # from the RTS camera they show their blades' faces and knit into a carpet; the tall tufts vary more in height
+        hgt = r.uniform(.010, .016) if short else r.uniform(.011, .026)
+        wid = hgt * (r.uniform(2.4, 3.2) if short else r.uniform(1.25, 1.7))
         yaw = r.uniform(0, math.pi)
         kinds = [TUFT, TUFT] if lo or short else [TUFT, TUFT, TUFT]
         if not lo and not short and flowers_every and k % flowers_every == 1: kinds.append(FLOWER)
@@ -881,20 +883,21 @@ def grass_patch(name, tufts, radius, seed, flowers_every=3, lo=False, lawn=0):
             right = (math.cos(ya) * w * .5, 0, math.sin(ya) * w * .5)
             # fanned: each card tilts out of the vertical about its own width (alternately), so from the RTS camera a
             # tuft shows the faces of its blades instead of three edge-on strokes crossing in an X
-            tilt = (.55 if j % 2 == 0 else -.55) * r.uniform(.8, 1.15) if kind == TUFT else r.uniform(-.2, .2)
+            lean = .80 if short else .55
+            tilt = (lean if j % 2 == 0 else -lean) * r.uniform(.85, 1.12) if kind == TUFT else r.uniform(-.2, .2)
             up = (math.cos(ya + 1.5708) * h * math.sin(tilt) * .5, h * math.cos(tilt) * .5, math.sin(ya + 1.5708) * h * math.sin(tilt) * .5)
             base = add(base, (-up[0] * .35, 0, -up[2] * .35))
             cen = add(base, up)
             rnd = r.random()
             col = lambda p, b=base, hh=h, rnd=rnd: c8((1, 1, 1), .50 + .50 * max(0, min(1, (p[1] - b[1]) / hh)), rnd)
             nrm = (base[0], h, base[2])
-            u0 = card_id * 2
+            u0 = (card_id + (1000 if short else 0)) * 2   # round 2b: lawn cards carry card ids from 1000 (SE/Foliage keeps them grass)
             m.card(cen, right, up, (u0, 0), (u0 + 1, 1), None, col, surface=kind, normal=nrm)
             card_id += 1
     return m
 
 
-GRASS = [grass_patch('GrassPatch', 12, .15, 17, lawn=16), grass_patch('GrassPatchLo', 8, .15, 17, lo=True, lawn=7)]
+GRASS = [grass_patch('GrassPatch', 20, .21, 17, lawn=58), grass_patch('GrassPatchLo', 10, .21, 17, lo=True, lawn=20)]
 
 # ------------------------------------------------------------------ impostors (bottom left of the atlas)
 SIDE_H, TOP_S, PAD = 376, 256, 8

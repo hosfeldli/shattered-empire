@@ -150,7 +150,7 @@ namespace SE.Runtime.Landscape
         public int DirtyCount { get; private set; }
         /// <summary>Diagnostics (perf soak): main-thread time collecting finished chunks (total, worst), chunks finished, tree instances drawn and of those casting shadows.</summary>
         public double FinishMsTotal, FinishMsMax;
-        public int ChunksFinished, TreeInstancesDrawn, TreeShadowInstances, RockInstancesDrawn;   // rocks: foliage lane, boulders + outcrops + scree
+        public int ChunksFinished, TreeInstancesDrawn, TreeShadowInstances, RockInstancesDrawn, GrassInstancesDrawn;   // grass: foliage round 2b (patches in the drawn chunks, before the GPU cull)   // rocks: foliage lane, boulders + outcrops + scree
         /// <summary>Diagnostics: chunk tree refills, the net tree count change summed over them, and trees that came back (a refill with more trees than before).</summary>
         public int TreeRefills, TreeChurn, TreesRegrown;
         int epoch = -1, seed, denseRevision = -1;
@@ -401,7 +401,7 @@ namespace SE.Runtime.Landscape
                 // R12: up to 30 trees a hex (dense stands), all of one kind in a boreal spruce wood
                 TreesA = new NativeArray<InstanceData>(cs * cs * 30, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
                 TreesB = new NativeArray<InstanceData>(cs * cs * 30, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
-                Grass = new NativeArray<InstanceData>(cs * cs * 64, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
+                Grass = new NativeArray<InstanceData>(cs * cs * 72, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
                 Understory = new NativeArray<InstanceData>(cs * cs * 14, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),   // 2026-12-19: + scattered shrubs and hedgerows
                 TreesC = new NativeArray<InstanceData>(cs * cs * 8, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
                 TreesD = new NativeArray<InstanceData>(cs * cs * 8, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
@@ -664,7 +664,7 @@ namespace SE.Runtime.Landscape
 
         public void Draw(WrapImages images, Vector3 cameraPos)
         {
-            DrawnChunks = 0; TreeInstancesDrawn = 0; TreeShadowInstances = 0; RockInstancesDrawn = 0;
+            DrawnChunks = 0; TreeInstancesDrawn = 0; TreeShadowInstances = 0; RockInstancesDrawn = 0; GrassInstancesDrawn = 0;
             treeLodDistances[0] = TreeLoDistance; treeLodDistances[1] = TreeFarDistance;
             if (ViewLod.Valid) cameraPos = ViewLod.Eye;   // detail bands follow the zoom, not the telephoto eye
             var terrainParams = new RenderParams(RenderResources.Terrain) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
@@ -746,7 +746,7 @@ namespace SE.Runtime.Landscape
                         ch.Scree.Draw(off, k, meshOverride: ch.Scree.GpuPath || dist < rockLodDistances[0] ? null : screeLo);
                     }
                     if (dist < 28f * Mathf.Clamp(TreeDensity, .55f, 1.1f))
-                    { ch.Grass.Shadows = ShadowCastingMode.Off; ch.Grass.Draw(off, k); }
+                    { ch.Grass.Shadows = ShadowCastingMode.Off; GrassInstancesDrawn += ch.Grass.Count; ch.Grass.Draw(off, k); }
                     if (dist < ShrubDistance * Mathf.Clamp(TreeDensity, .6f, 1.1f) && !PerfFlags.OffShrubs)   // shrubs, understory, hedgerows (was 65)
                     {
                         // perf (2026-12-19): the same for shrubs: a chunk on the CPU path drew every shrub at its full mesh

@@ -725,7 +725,7 @@ namespace SE.Runtime.Landscape
             for (int d = 0; d < 6; d++) { int n = Nb[i * 6 + d]; if (n < 0 || Known[n] == 0 || Wooded(n)) wooded++; }
             float count = !wood ? 2f : dense ? 8f : wooded < 6 ? 6f + (6 - wooded) * .8f : 4f;
             if (Look == BiomeLook.Desert) count *= .3f;
-            else if (Look == BiomeLook.Boreal || Season == 2) count *= .55f;
+            else if (Look == BiomeLook.Boreal || Season == 2) count *= .40f;
             count *= TreeDensity;
             int whole = (int)math.min(count, 12f);
             if (whole < 12 && Hash(i, Seed + 120) < count - whole) whole++;
@@ -744,8 +744,7 @@ namespace SE.Runtime.Landscape
                 float sc = (.10f + g * .06f) * (dense ? 1.1f : 1f);
                 float3 c = new float3(.36f + g * .06f, .46f + g * .05f, .26f + g * .03f);
                 if (Season == 1 || Look == BiomeLook.Autumn) c = math.lerp(c, new float3(.60f, .44f, .18f), Season == 1 ? .6f : .35f + g * .3f);   // bracken turning
-                else if (Season == 2) c = new float3(.46f, .36f, .24f);   // dead winter bracken
-                if (Look == BiomeLook.Boreal) c *= new float3(.92f, .95f, .92f);
+                else if (Season == 2 || Look == BiomeLook.Boreal) c = new float3(.44f + g * .05f, .35f + g * .04f, .24f);   // dead winter bracken (boreal: through the lying snow)
                 if (dense) c *= .85f;
                 Floor[floor++] = InstanceData.TRS(MapSpace.W(x, y - .003f, z), MapSpace.Yaw(g * 6.283f + t), new float3(sc, sc * (.85f + g * .3f), sc), new float4(c, 0));
             }
@@ -1367,7 +1366,7 @@ namespace SE.Runtime.Landscape
                     float3 g2Ground = 0; float4 g2Bio = 0; float g2Class = 0, g2Flowers = 0;
                     if (Grass2 != 0)
                     {
-                        plants = (int)((b == 2 || b == 3 ? 64 : b == 4 ? 54 : b == 7 ? 52 : b == 8 ? 40 : b == 6 ? 22 : b == 5 ? 16 : 0) * TreeDensity);
+                        plants = (int)((b == 2 || b == 3 ? 72 : b == 4 ? 58 : b == 7 ? 54 : b == 8 ? 42 : b == 6 ? 24 : b == 5 ? 16 : 0) * TreeDensity);   // foliage round 2b: a fuller carpet (was 64 / 54 / 52 / 40 / 22)
                         BlurAttrs(v, i, cx, cz, out g2Ground, out g2Bio);
                         plants = (int)(plants * (1f - math.saturate(g2Bio.w) * .55f));   // lying snow: a few stalks poke through
                         g2Class = b == 4 || dense ? 2 : b == 3 || b == 5 || b == 6 || Look == BiomeLook.Desert ? 1 : 0;
@@ -1376,7 +1375,7 @@ namespace SE.Runtime.Landscape
                             : b == 8 ? .12f : b == 4 ? .04f : b == 7 ? .08f : 0f)
                             * (Season == 2 ? 0f : Season == 1 || Look == BiomeLook.Autumn ? .35f : Look == BiomeLook.Boreal ? .45f : 1f);
                         // winter and lying snow: a few dry, straw-coloured stalks through it (no leafy herbs or ferns on the snow)
-                        if (Season == 2 || g2Bio.w > .3f) { plants = (int)(plants * .45f); g2Class = 1; g2Flowers = 0; }
+                        if (Season == 2 || g2Bio.w > .3f) { plants = (int)(plants * .32f); g2Class = 1; g2Flowers = 0; }   // round 2b: was .45 (the fuller patches)
                     }
                     if (gStage == 1 && gBurnt) plants = 0;               // ash: nothing grows yet
                     else if (gStage == 2 && gBurnt) plants /= 3;        // scrub: the first green comes back
@@ -1407,11 +1406,24 @@ namespace SE.Runtime.Landscape
                             if (Season == 2) gc = math.lerp(gc, new float3(.64f, .60f, .49f), .55f);
                             else if (Season == 1) gc = math.lerp(gc, new float3(.62f, .53f, .32f), .35f);
                             if (Look == BiomeLook.Boreal && (b == 6 || b == 3 || b == 8)) gc = math.lerp(gc, new float3(.58f, .56f, .42f), .40f);   // tundra straw
+                            if (g2Bio.w > .3f) gc = math.lerp(gc, new float3(.62f, .58f, .46f), .65f);   // round 2b: dry stalks through lying snow, not the summer green under it
                             if (dense) gc *= .80f;   // shaded forest floor
                             color = new float4(gc, g2Class + math.min(g2Flowers, .98f) * .5f);
                             scale = .85f + variation * .30f;
                         }
-                        var plant = InstanceData.TRS(MapSpace.W(x, y - .0007f, z), MapSpace.Yaw(variation * 6.283f), new float3(scale), color);
+                        quaternion plantRot = quaternion.RotateY(MapSpace.Yaw(variation * 6.283f));
+                        if (Grass2 != 0)
+                        {
+                            // foliage round 2b: the patch (about 10 m across) lies on the ground's slope, so on a hillside its downhill
+                            // tufts do not hover above the ground; steep banks carry none (the terrain's sward fades there too)
+                            float gx = (v.GroundHeight(x + .1f, z) - v.GroundHeight(x - .1f, z)) * 5f, gz = (v.GroundHeight(x, z + .1f) - v.GroundHeight(x, z - .1f)) * 5f;
+                            float3 gn = math.normalize(new float3(-gx, 1f, gz));   // Unity space (map z is flipped)
+                            if (gn.y < .90f) continue;   // steeper than about 26 degrees: bare (tufts tipped onto a steep bank read as dark strokes)
+                            float3 axis = math.cross(new float3(0, 1, 0), gn);
+                            float al = math.length(axis);
+                            if (al > 1e-4f) plantRot = math.mul(quaternion.AxisAngle(axis / al, math.asin(math.min(al, 1f))), plantRot);
+                        }
+                        var plant = InstanceData.TRS(MapSpace.W(x, y - .0007f, z), plantRot, new float3(scale), color);
                         if (grass < Grass.Length) Grass[grass++] = plant;
                         if (dense) color.xyz *= .78f;   // shaded forest floor
                         // 2026-12-19: the understory is the Blender shrub now (about 1 unit across: 3-6 m bushes; it was a 1/2-unit

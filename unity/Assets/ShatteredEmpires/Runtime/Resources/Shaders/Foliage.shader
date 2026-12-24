@@ -177,23 +177,23 @@ Shader "SE/Foliage"
             float4 mesB = SAMPLE_TEXTURE2D_LOD(_GroundDetail, sampler_GroundDetail, float2(-xz.y, xz.x) * SE_GrassPeriod(.21) + float2(.73, .41), 0);
             float wM = smoothstep(.30, .70, macA.b);
             float clump = lerp(mesA.r, mesB.r, wM), patch = lerp(mesA.g, mesB.g, wM);
-            float cover = patch + (dry - .5) * .26 + (macA.g - .5) * .10 + (clump - .5) * .12;
+            float cover = patch + (dry - .5) * .26 + (macA.g - .5) * .10 + (clump - .5) * .12 - .09;   // round 2b: fewer worn patches (Terrain.shader's _Foliage2Ground shift)
             float sparse = smoothstep(.60, .80, cover), worn = smoothstep(.76, .86, cover);
             // which tufts grow: fewer on sparse ground, none on the worn patches, the tussocks fullest
-            float keep = r0 > saturate(sparse * .55 + worn * .95 - clump * .25 + .08) ? 1.0 : 0.0;
+            float keep = r0 > saturate(sparse * .42 + worn * .95 - clump * .30 + .03) ? 1.0 : 0.0;   // round 2b: a fuller carpet (was .55 / .25 / .08)
             bool flowerCard = surface == 15u;
             if (flowerCard) keep = r0 < flowers * (1.0 - sparse) ? 1.0 : 0.0;
             // the row: 3 lush, 2 dry and seeding, 1 wildflowers, 0 forest floor (classes: 0 meadow, 1 dry grassland, 2 woodland)
             float pDry = cls > .5 && cls < 1.5 ? .72 : .14;
             pDry = saturate(pDry + dry * .45 - (cls > 1.5 ? .3 : 0));
             float row = r1 < pDry ? 2.0 : 3.0;
-            if (cls > 1.5 && r2 < .62) row = 0.0;
+            if (cls > 1.5 && r2 < .42 && cardId < 999.5) row = 0.0;   // round 2b: the lawn cards (ids from 1000) stay grass; a fern or herb leaf lying flat reads as litter
             if (flowerCard) row = 1.0;
             g.cell = float2(floor(frac(r2 * 7.13) * 3.999), row);
             // size: tussocks taller, dry ground lower; shrink to the root with eye distance (gone by the battle zoom's edge)
             float eye = SE_ViewDistance(root);
-            float fade = 1.0 - smoothstep(3.0, 6.4, eye);   // shrinks into the terrain's sward (Terrain.shader, foliage round 2) by the tactical zoom's edge (no speckle)
-            float k = keep * fade * (.72 + clump * .50) * (1.0 - dry * .18) * lerp(.85, 1.15, r1);
+            float fade = 1.0 - smoothstep(3.3, 6.6, eye);   // shrinks into the terrain's sward (Terrain.shader, foliage round 2) by the tactical zoom's edge (no speckle)
+            float k = keep * fade * (.66 + clump * .62) * (1.0 - dry * .18) * lerp(.78, 1.24, r1);   // round 2b: more height variation
             if (row == 0.0) k *= 1.25;   // ferns stand a little taller than the grass
             g.positionOS = baseOS + (positionOS - baseOS) * k;
             g.tip = saturate(positionOS.y / cardH);
@@ -205,7 +205,9 @@ Shader "SE/Foliage"
             g.tint = (half3)inst.color.rgb * lerp(half3(1, 1, 1), hue, .8h) * lerp(1.0h, (half)lerp(.88, 1.10, clump), .6h);
             // foliage round 2 (lush): a fuller green than the bare ground (the sward's own push, Terrain.shader), drifting tuft to
             // tuft between a deep and a fresh green so the carpet has colour variation, not one tint
-            g.tint *= lerp(half3(.90h, 1.04h, .80h), half3(1.04h, 1.08h, .86h), (half)r2) * lerp(1.0h, .94h, (half)dry);
+            half3 lushMul = lerp(half3(.86h, 1.05h, .76h), half3(1.03h, 1.10h, .83h), (half)r2) * lerp(1.0h, .94h, (half)dry);   // round 2b: greener
+            g.tint *= cls > .5 && cls < 1.5 ? lerp(half3(1, 1, 1), lushMul, .35h) : lushMul;   // dry grassland and straw on snow stay pale
+            if (row == 0.0) g.tint *= half3(.84h, .86h, .80h);   // round 2b: ferns and herbs a deeper, quieter green than the grass (no lime leaves)
             g.flower = flowerCard ? 1.0h : 0.0h;
             return g;
         }
@@ -344,6 +346,8 @@ Shader "SE/Foliage"
                 float2 tuv = grass ? SE_GrassUV(i.uv, i.grassCell.xy) : i.uv;
                 half4 tex = SAMPLE_TEXTURE2D_GRAD(_LeavesTex, sampler_LeavesTex, tuv, ddx(i.uv) * (grass ? .25 : 1.0), ddy(i.uv) * (grass ? .25 : 1.0));
                 half alphaWidth = max((half)fwidth(tex.a), .0001h);
+                float3 bloomP = i.objectPos / max(i.vary.z, .05) * 46.0;                 // shrub blossom cells (below), differentiated here
+                half bloomFar = smoothstep(.45h, .95h, (half)length(fwidth(bloomP)));
                 // foliage2 bark: the painted strip (u wraps by girth, v along the limb; birch for pale bark), explicit gradients
                 bool barkV2 = v2 && !rock && i.surface == 13u;
                 half3 barkTex = 1;
@@ -402,10 +406,16 @@ Shader "SE/Foliage"
                             if (variant > .7h) detail *= half3(1.30h, .78h, .74h);   // red-leaved (dogwood, barberry)
                             else
                             {
-                                float3 bq = floor(i.objectPos / max(i.vary.z, .05) * 46.0);
-                                half fleck = step(.80h, (half)SE_NHash(bq.xz * 1.31 + bq.y * 7.7)) * smoothstep(.45h, .75h, ao2);
-                                half3 bloom = variant < .3h ? half3(.98h, .96h, .90h) : variant < .5h ? half3(1.0h, .84h, .16h) : half3(.86h, .48h, .70h);
-                                detail = lerp(detail, bloom / max(albedo, .03h), fleck * .85h);
+                                // round 2b: round blossoms (a dot in each chosen cell, not the cell's square), softer white, and
+                                // faded to a faint overall tint where the cells get smaller than a pixel or two (no speckle further out)
+                                float3 bp = bloomP;
+                                float3 bq = floor(bp);
+                                half dotK = 1.0h - smoothstep(.26h, .44h, (half)length(frac(bp) - .5));
+                                half far = bloomFar;
+                                half fleck = step(.82h, (half)SE_NHash(bq.xz * 1.31 + bq.y * 7.7)) * dotK * smoothstep(.45h, .75h, ao2);
+                                fleck = lerp(fleck, .10h * smoothstep(.45h, .75h, ao2), far);
+                                half3 bloom = variant < .3h ? half3(.84h, .82h, .76h) : variant < .5h ? half3(.92h, .76h, .16h) : half3(.80h, .46h, .66h);
+                                detail = lerp(detail, bloom / max(albedo, .03h), fleck * .80h);
                             }
                         }
                         half warmT = saturate((i.color.r - i.color.g * 1.05h) * 6.0h);

@@ -370,7 +370,7 @@ Shader "SE/Terrain"
                 // Worn ground: sparse, yellowed grass around small patches of brown soil or pale dust (more on dry
                 // rises and slopes, fewer in damp lowland), and broad trodden areas at the macro scale.
                 // tussocks fray the patch edges, so they never read as flat cut-outs
-                half cover = patch + (dry - .5h) * .26h + slope * .70h + (m3 - .5h) * .10h + (clump - .5h) * .12h + (grain - .5h) * .06h;
+                half cover = patch + (dry - .5h) * .26h + slope * .70h + (m3 - .5h) * .10h + (clump - .5h) * .12h + (grain - .5h) * .06h - (half)_Foliage2Ground * .09h;   // foliage round 2b: fewer worn patches in the lush sward
                 half sparse = smoothstep(.66h - soft, .81h, cover) * lushland;
                 half worn = smoothstep(.82h - soft, .82h + soft, cover) * lushland;
                 // each patch its own soil: dark loam, brown earth or pale dust (dust only where it is dry)
@@ -396,14 +396,17 @@ Shader "SE/Terrain"
                 half2 swardGrad = 0;
                 UNITY_BRANCH if (_Foliage2Ground > .5)
                 {
-                    half swVis = grassy * (1.0h - worn) * (1.0h - smoothstep(18.0h, 56.0h, (half)camDist));
+                    half swVis = grassy * (1.0h - worn) * (1.0h - smoothstep(22.0h, 64.0h, (half)camDist));
                     half4 sA = SAMPLE_TEXTURE2D_GRAD(_GroundDetail, sampler_GrassTex, xz * SE_PeriodScale(3.3) + float2(.41, .09), gdx * SE_PeriodScale(3.3), gdy * SE_PeriodScale(3.3));
                     half4 sB = SAMPLE_TEXTURE2D_GRAD(_GroundDetail, sampler_GrassTex, float2(xz.y, -xz.x) * SE_PeriodScale(8.1) + float2(.17, .63), float2(gdx.y, -gdx.x) * SE_PeriodScale(8.1), float2(gdy.y, -gdy.x) * SE_PeriodScale(8.1));
                     half sward = sA.r * .58h + sB.r * .42h;
+                    // round 2b: a broad drift between deep and fresh green meadow (about 20 m), so a field is never one flat tint
+                    half drift = (half)SAMPLE_TEXTURE2D_GRAD(_GroundDetail, sampler_GrassTex, xz * SE_PeriodScale(1.15) + float2(.66, .28), gdx * SE_PeriodScale(1.15), gdy * SE_PeriodScale(1.15)).g;
                     half lushK = lushland * (1.0h - worn) * (1.0h - sparse * .5h);
-                    albedo = lerp(albedo, albedo * half3(.86h, 1.06h, .78h), lushK * (.30h + .22h * (1.0h - dry)));
-                    albedo *= lerp(1.0h, lerp(.76h, 1.16h, sward), swVis * .85h);
-                    albedo = lerp(albedo, albedo * half3(1.05h, 1.10h, .82h), saturate(sward * 2.2h - 1.2h) * swVis * .50h);
+                    albedo = lerp(albedo, albedo * half3(.82h, 1.08h, .70h), lushK * (.50h + .26h * (1.0h - dry)));   // round 2b: a fuller green
+                    albedo *= lerp(half3(1, 1, 1), lerp(half3(.84h, .92h, .94h), half3(1.08h, 1.06h, .90h), smoothstep(.30h, .70h, drift)), lushK * .55h);
+                    albedo *= lerp(1.0h, lerp(.66h, 1.20h, sward), swVis);
+                    albedo = lerp(albedo, albedo * half3(1.06h, 1.12h, .80h), saturate(sward * 2.2h - 1.2h) * swVis * .60h);
                     swardGrad = (sA.ba - .5h) * 2.0h * swVis;
                 }
 
