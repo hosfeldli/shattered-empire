@@ -92,7 +92,12 @@
     {
      "type": "bullets",
      "items": [
-      "Fixed: an engineer that moved to a new base after its own fell kept its old base's tool upgrades until the match was reloaded."
+      "Fixed: an engineer that moved to a new base after its own fell kept its old base's tool upgrades until the match was reloaded.",
+      "Grass is much lusher: meadows grow a dense carpet of short tufts with taller tussocks through it, and the ground under them is a fuller green with deep and fresh patches, so a field still reads as thick turf at battle zoom.",
+      "Trees are fuller and deeper: denser crowns, each clump its own shade of green, darker shaded hearts under a sunlit outer shell, crowns of different widths, and branches that sway in the wind.",
+      "More kinds of shrub: white, yellow and pink blossom, red-leaved bushes and heather, in irregular shapes. Fern clumps, bracken and herbs now cover the ground at wood edges and in glades.",
+      "Forests stand out from the strategic zoom: the ground under a wood darkens into a deep green canopy mass (gold and red in autumn woods), while roads, fields and burnt or cratered ground stay clear.",
+      "Grass no longer floats off hillsides: patches lie along the slope, and steep banks stay bare."
      ]
     }
    ]

@@ -126,6 +126,7 @@ namespace SE.Runtime.Rendering
             SE.Runtime.Landscape.GroundNoise.Build(out var groundNoise, out var groundDetail);
             Terrain.SetTexture("_GroundNoise", groundNoise);
             Terrain.SetTexture("_GroundDetail", groundDetail);
+            Terrain.SetFloat("_Foliage2Ground", Foliage2 ? 1f : 0f);   // foliage round 2: the lush sward and the woods' floor and canopy (Terrain.shader)
             if (Grass2) { GroundCover.SetTexture("_GroundNoise", groundNoise); GroundCover.SetTexture("_GroundDetail", groundDetail); }   // foliage2: the worn-patch and dry fields
             Water = Make("Shaders/Water", "SE Water");
             Water.renderQueue = (int)RenderQueue.Transparent - 50;

@@ -24,6 +24,14 @@
 //     and dry fields (the _GroundNoise / _GroundDetail reads of Terrain.shader, at the root) thin, raise and dry it, so the
 //     grass follows the ground photo; tufts shrink to nothing with eye distance (calm at the battle zoom), bow in the
 //     wind with their tips, and are tinted by the ground colour under them (flowers keep their own).
+// foliage round 2 (2026-12-23, user: "the grass can definitely be much more lush and the trees can definitely look much better"):
+//   - canopy depth: the F2 models carry ambient occlusion in vertex alpha (deep in the crown, under the clumps, at a bush's
+//     foot); it takes most of the sky light and part of the sun there, cooled toward blue, so a crown has a lit shell and a
+//     shaded heart instead of one flat green; a firmer terminator on the crown's own normals models the masses;
+//   - colour: wider per-tree value and hue (yellow-green to blue-green, a few olive trees), per-clump value, paler
+//     yellow-green new growth on the sunlit tops, translucency strongest at the thin outer shell;
+//   - shrubs: the instance alpha picks a variant (white or yellow or pink blossom, red-leaved), blossom flecks on the outer shell;
+//   - wind: each clump of a tree or shrub sways on its own phase and period on top of the tree's bend and the leaf flutter.
 Shader "SE/Foliage"
 {
     Properties
@@ -110,6 +118,19 @@ Shader "SE/Foliage"
                 float weight = _Wind > 1.5 ? h * .9 : h * h;
                 float bend = weight * (.006 + min(_SE_Wind.z, 3) * .012) * (gust + sway * .36);
                 positionWS.xz += bend * wind;
+                if (leaf && _Wind < 1.5 && _Foliage2 > .5)
+                {
+                    // foliage round 2: the clump sways on its own (phase and period from its place in the crown), more the further
+                    // it reaches from the trunk; along the wind with a little across it and a slight lift
+                    float rr = length(positionOS.xz);
+                    float3 cl = floor(positionOS * 6.0);
+                    float cph = dot(cl, float3(1.7, 3.1, 2.3)) + phase;
+                    float bs = sin(_Time.y * (1.5 + frac(cph * .13) * .9) + cph);
+                    float bs2 = sin(_Time.y * (2.6 + frac(cph * .29) * .8) + cph * 1.7);
+                    float bamp = (.010 + min(_SE_Wind.z, 3) * .009) * rr * scale.y * (.5 + .5 * gust);
+                    positionWS.xz += (wind * (bs * .6 + .3) + float2(-wind.y, wind.x) * bs2 * .35) * bamp;
+                    positionWS.y += bs2 * bamp * .25;
+                }
                 if (leaf && _Wind < 1.5)
                 {
                     // leaf flutter: each card corner on its own phase, a few centimetres, stronger in a gust and up the crown
@@ -164,23 +185,23 @@ Shader "SE/Foliage"
             float4 mesB = SAMPLE_TEXTURE2D_LOD(_GroundDetail, sampler_GroundDetail, float2(-xz.y, xz.x) * SE_GrassPeriod(.21) + float2(.73, .41), 0);
             float wM = smoothstep(.30, .70, macA.b);
             float clump = lerp(mesA.r, mesB.r, wM), patch = lerp(mesA.g, mesB.g, wM);
-            float cover = patch + (dry - .5) * .26 + (macA.g - .5) * .10 + (clump - .5) * .12;
+            float cover = patch + (dry - .5) * .26 + (macA.g - .5) * .10 + (clump - .5) * .12 - .09;   // round 2b: fewer worn patches (Terrain.shader's _Foliage2Ground shift)
             float sparse = smoothstep(.60, .80, cover), worn = smoothstep(.76, .86, cover);
             // which tufts grow: fewer on sparse ground, none on the worn patches, the tussocks fullest
-            float keep = r0 > saturate(sparse * .55 + worn * .95 - clump * .25 + .08) ? 1.0 : 0.0;
+            float keep = r0 > saturate(sparse * .42 + worn * .95 - clump * .30 + .03) ? 1.0 : 0.0;   // round 2b: a fuller carpet (was .55 / .25 / .08)
             bool flowerCard = surface == 15u;
             if (flowerCard) keep = r0 < flowers * (1.0 - sparse) ? 1.0 : 0.0;
             // the row: 3 lush, 2 dry and seeding, 1 wildflowers, 0 forest floor (classes: 0 meadow, 1 dry grassland, 2 woodland)
             float pDry = cls > .5 && cls < 1.5 ? .72 : .14;
             pDry = saturate(pDry + dry * .45 - (cls > 1.5 ? .3 : 0));
             float row = r1 < pDry ? 2.0 : 3.0;
-            if (cls > 1.5 && r2 < .62) row = 0.0;
+            if (cls > 1.5 && r2 < .42 && cardId < 999.5) row = 0.0;   // round 2b: the lawn cards (ids from 1000) stay grass; a fern or herb leaf lying flat reads as litter
             if (flowerCard) row = 1.0;
             g.cell = float2(floor(frac(r2 * 7.13) * 3.999), row);
             // size: tussocks taller, dry ground lower; shrink to the root with eye distance (gone by the battle zoom's edge)
             float eye = SE_ViewDistance(root);
-            float fade = 1.0 - smoothstep(2.6, 5.6, eye);   // gone by the tactical zoom: the ground texture carries it there (no speckle)
-            float k = keep * fade * (.72 + clump * .50) * (1.0 - dry * .18) * lerp(.85, 1.15, r1);
+            float fade = 1.0 - smoothstep(3.3, 6.6, eye);   // shrinks into the terrain's sward (Terrain.shader, foliage round 2) by the tactical zoom's edge (no speckle)
+            float k = keep * fade * (.66 + clump * .62) * (1.0 - dry * .18) * lerp(.78, 1.24, r1);   // round 2b: more height variation
             if (row == 0.0) k *= 1.25;   // ferns stand a little taller than the grass
             g.positionOS = baseOS + (positionOS - baseOS) * k;
             g.tip = saturate(positionOS.y / cardH);
@@ -190,6 +211,11 @@ Shader "SE/Foliage"
             half dh = (half)dry;
             half3 hue = dh < .5h ? lerp(lushT, oliveT, dh * 2.0h) : lerp(oliveT, dryT, dh * 2.0h - 1.0h);
             g.tint = (half3)inst.color.rgb * lerp(half3(1, 1, 1), hue, .8h) * lerp(1.0h, (half)lerp(.88, 1.10, clump), .6h);
+            // foliage round 2 (lush): a fuller green than the bare ground (the sward's own push, Terrain.shader), drifting tuft to
+            // tuft between a deep and a fresh green so the carpet has colour variation, not one tint
+            half3 lushMul = lerp(half3(.86h, 1.05h, .76h), half3(1.03h, 1.10h, .83h), (half)r2) * lerp(1.0h, .94h, (half)dry);   // round 2b: greener
+            g.tint *= cls > .5 && cls < 1.5 ? lerp(half3(1, 1, 1), lushMul, .35h) : lushMul;   // dry grassland and straw on snow stay pale
+            if (row == 0.0) g.tint *= half3(.84h, .86h, .80h);   // round 2b: ferns and herbs a deeper, quieter green than the grass (no lime leaves)
             g.flower = flowerCard ? 1.0h : 0.0h;
             return g;
         }
@@ -284,7 +310,8 @@ Shader "SE/Foliage"
                 half foot = _Wind > 1.5 ? 1.0h : (half)saturate(v.positionOS.y * s.y / max(.0001, (_Rock > .5 ? .09 : .06) * max(s.y, .05)) + .08);
                 o.color = half4(tint * (half3)v.vcolor.rgb, foot);
                 float hv = SE_NHash(root.xz * 3.17), hh = SE_NHash(root.zx * 5.31 + 1.7);
-                o.vary = half4((half)hv, (half)hh, (half)(s.y), 0);
+                o.vary = half4((half)hv, (half)hh, (half)(s.y), (half)c.a);   // w: the instance alpha (shrub variant, foliage round 2)
+                o.grassTip = float2(0, _Foliage2 > .5 ? v.vcolor.a : 1.0);    // y: the model's canopy occlusion (F2 vertex alpha)
                 o.positionCS = TransformWorldToHClip(p);
                 o.fogCoord = ComputeFogFactor(o.positionCS.z);
                 o.objectPos = v.positionOS * s;
@@ -327,6 +354,8 @@ Shader "SE/Foliage"
                 float2 tuv = grass ? SE_GrassUV(i.uv, i.grassCell.xy) : i.uv;
                 half4 tex = SAMPLE_TEXTURE2D_GRAD(_LeavesTex, sampler_LeavesTex, tuv, ddx(i.uv) * (grass ? .25 : 1.0), ddy(i.uv) * (grass ? .25 : 1.0));
                 half alphaWidth = max((half)fwidth(tex.a), .0001h);
+                float3 bloomP = i.objectPos / max(i.vary.z, .05) * 46.0;                 // shrub blossom cells (below), differentiated here
+                half bloomFar = smoothstep(.45h, .95h, (half)length(fwidth(bloomP)));
                 // foliage2 bark: the painted strip (u wraps by girth, v along the limb; birch for pale bark), explicit gradients
                 bool barkV2 = v2 && !rock && i.surface == 13u;
                 half3 barkTex = 1;
@@ -359,6 +388,13 @@ Shader "SE/Foliage"
                     half patch = (half)(sin(q.x + sin(q.z * 1.3) * 1.7) * sin(q.z * .9 + q.y * 1.4) * .5 + .5);
                     half value = .90h + i.vary.x * .16h + (patch - .5h) * .14h;
                     half3 hue = lerp(half3(1.04h, 1.0h, .90h), half3(.95h, 1.0h, 1.06h), saturate(i.vary.y * .8h + patch * .4h));
+                    if (v2)
+                    {
+                        // foliage round 2: trees differ more from each other (value, yellow-green to blue-green, a few olive)
+                        value = .84h + i.vary.x * .28h + (patch - .5h) * .12h;
+                        hue = lerp(half3(1.09h, 1.03h, .82h), half3(.91h, 1.0h, 1.09h), saturate(i.vary.y * 1.1h - .05h + patch * .25h));
+                        if (i.vary.y > .86h) hue *= half3(1.08h, 1.02h, .80h);
+                    }
                     detail *= value * hue;
                     if (v2)
                     {
@@ -366,7 +402,30 @@ Shader "SE/Foliage"
                         // turned autumn crown (warm tint) runs from gold to russet across its clumps, a few still green
                         float3 cc = floor(i.objectPos / max(i.vary.z, .05) * 7.0);
                         half ch = (half)SE_NHash(cc.xz * 1.7 + cc.y * 3.3 + i.vary.x * 9.0);
-                        detail *= .92h + ch * .16h;
+                        detail *= .86h + ch * .26h;
+                        // new growth: the sunlit top of the crown paler and yellower
+                        half ao2 = (half)i.grassTip.y;
+                        half tops = saturate(n.y * 1.4h - .25h) * ao2 * ao2;
+                        detail *= lerp(half3(1, 1, 1), half3(1.14h, 1.13h, .82h), tops * .38h);
+                        // shrubs (instance alpha, ChunkMeshJob.ShrubColor): blossom flecks on the outer shell, or red leaves
+                        half variant = i.vary.w;
+                        UNITY_BRANCH if (variant > .05h)
+                        {
+                            if (variant > .7h) detail *= half3(1.30h, .78h, .74h);   // red-leaved (dogwood, barberry)
+                            else
+                            {
+                                // round 2b: round blossoms (a dot in each chosen cell, not the cell's square), softer white, and
+                                // faded to a faint overall tint where the cells get smaller than a pixel or two (no speckle further out)
+                                float3 bp = bloomP;
+                                float3 bq = floor(bp);
+                                half dotK = 1.0h - smoothstep(.26h, .44h, (half)length(frac(bp) - .5));
+                                half far = bloomFar;
+                                half fleck = step(.82h, (half)SE_NHash(bq.xz * 1.31 + bq.y * 7.7)) * dotK * smoothstep(.45h, .75h, ao2);
+                                fleck = lerp(fleck, .10h * smoothstep(.45h, .75h, ao2), far);
+                                half3 bloom = variant < .3h ? half3(.84h, .82h, .76h) : variant < .5h ? half3(.92h, .76h, .16h) : half3(.80h, .46h, .66h);
+                                detail = lerp(detail, bloom / max(albedo, .03h), fleck * .80h);
+                            }
+                        }
                         half warmT = saturate((i.color.r - i.color.g * 1.05h) * 6.0h);
                         detail *= lerp(half3(1, 1, 1), lerp(half3(1.10h, .82h, .70h), half3(.92h, 1.10h, 1.12h), ch), warmT * .55h);
                     }
@@ -441,6 +500,8 @@ Shader "SE/Foliage"
                 half lit = shadow * sun.distanceAttenuation * (1.0h - SE_CloudShadow(i.positionWS));
                 half nl = dot(n, sun.direction);
                 half diffuse = leaf ? saturate((nl + .55h) / 1.55h) : saturate(nl) * .75h + saturate((nl + .35h) / 1.35h) * .25h;
+                half canopyAO = leaf && v2 ? (half)i.grassTip.y : 1.0h;
+                if (leaf && v2) diffuse = saturate((nl + .30h) / 1.30h) * lerp(.42h, 1.0h, canopyAO);   // foliage round 2: the shaded heart gets less sun
                 if (grass) diffuse = lerp(.74h, 1.0h, saturate(nl)) * lerp(.90h, 1.0h, (half)i.grassTip.x);   // blades face every way; the tips catch more
                 half3 light = sun.color * diffuse * lit;
                 #if defined(_ADDITIONAL_LIGHTS)
@@ -454,6 +515,7 @@ Shader "SE/Foliage"
                 // and round them, as InstancedLit's lighting pass
                 if (_SE_FxLightCount > 0) light += SE_FxLights(i.positionWS, n) + (leaf ? SE_FxLights(i.positionWS, half3(0, 1, 0)) * 1.4h : 0);
                 half3 ambient = SE_Ambient(n);
+                if (leaf && v2) ambient *= lerp(half3(.22h, .26h, .32h), half3(1.04h, 1.04h, 1.0h), canopyAO);   // foliage round 2: canopy occlusion, cool in the shade
                 half3 color = albedo * (light + ambient);
                 half3 viewDir = (half3)normalize(GetWorldSpaceViewDir(i.positionWS));
                 if (grass)
@@ -467,7 +529,7 @@ Shader "SE/Foliage"
                     // foliage2: the sun through the leaves, warmer, strongest at the crown's thin outer leaves (their baked value
                     // is high) and toward a low sun behind the tree; a soft sky rim on the clump outlines; a faint waxy sheen
                     half back = saturate(dot(-viewDir, sun.direction));
-                    half thin = saturate(dot(i.color.rgb, half3(.3h, .59h, .11h)) * 2.2h);
+                    half thin = canopyAO;   // foliage round 2: the thin outer shell (high occlusion value) lets the most light through
                     half through = (saturate(-nl) * .30h + pow(back, 4.0h) * .62h) * (.55h + .45h * thin);
                     color += albedo * half3(1.18h, 1.16h, .58h) * sun.color * through * lit;
                     half rim = pow(1.0h - saturate(dot(n, viewDir)), 3.0h);

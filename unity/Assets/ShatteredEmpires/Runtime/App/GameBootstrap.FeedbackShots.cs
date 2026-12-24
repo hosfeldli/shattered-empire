@@ -337,6 +337,22 @@ namespace SE.Runtime.App
                     float into = YawAlong(g.DxWrap(op.x, fp.x), fp.z - op.z);
                     yield return View("forest_units", mid, 5f, into);
                     yield return View("forest_units_close", mid, 2.4f, into + 20f, 30f);
+                    // foliage round 2 (2026-12-23): the body cam on the first squad as it walks into the wood (bodycam2's
+                    // lens dither: leaves within a few metres of the lens must dissolve, grass and trees still drawn and depth-primed)
+                    if (fbStage?["edgeUnits"] is JArray eus && eus.Count > 0)
+                    {
+                        int bcId = (int)eus[0];
+                        net.Command(new JObject { ["c"] = "move", ["units"] = new JArray(bcId), ["point"] = new JObject { ["x"] = fp.x, ["z"] = fp.z } }, r => { });
+                        yield return Wait(2.5f);
+                        if (EnterBodyCam(bcId))
+                        {
+                            yield return Wait(1.6f); yield return Shot(tag + "_forest_bodycam_a");
+                            yield return Wait(2.2f); yield return Shot(tag + "_forest_bodycam_b");
+                            Debug.Log("FB-SHOTS ref " + tag + " forest bodycam fps " + waitFps.ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
+                            ToggleBodyCam(-1); yield return Wait(.6f);
+                        }
+                        else Debug.Log("FB-SHOTS ref " + tag + ": cannot open the body cam on " + bcId);
+                    }
                 }
                 else Debug.Log("FB-SHOTS ref: no staged forest edge");
                 int kt = Nearest(t => wm.Biome[t] == 8 || wm.Biome[t] == 9, land, 70f);
@@ -372,7 +388,7 @@ namespace SE.Runtime.App
                 {
                     Cam(coast, d, alongYaw + 60f); yield return Settle(1.5f);
                     yield return Wait(5f);
-                    Debug.Log($"FB-SHOTS perf ref {tag} {zoomName}: {waitFps:0.0} fps, {1000f / Mathf.Max(.1f, waitFps):0.00} ms/frame, trees {terrain.TreeInstancesDrawn} (shadows {terrain.TreeShadowInstances}), rocks {terrain.RockInstancesDrawn}");
+                    Debug.Log($"FB-SHOTS perf ref {tag} {zoomName}: {waitFps:0.0} fps, {1000f / Mathf.Max(.1f, waitFps):0.00} ms/frame, trees {terrain.TreeInstancesDrawn} (shadows {terrain.TreeShadowInstances}), rocks {terrain.RockInstancesDrawn}, grass {terrain.GrassInstancesDrawn}");
                 }
                 {
                     float t0 = Time.realtimeSinceStartup;
