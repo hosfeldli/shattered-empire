@@ -147,9 +147,26 @@ Per wave (arrived):
 - Before, the shorts were mostly hostile tanks and armoured cars pressed against the wall on the way round.
 - After, 4 shorts remain: 2 armoured cars in the court when entering, 1 at a gate, and 1 produced tank.
 - Output: `D:/Projects/se_scratch/fb/citywalls2_shots/wprobe-before.json`, `wprobe-a2.json`, `a2-short.txt`.
+- After the merge with fb/aimarch (default 4 seeds, 776 orders): 100 % arrived, 0 stuck episodes, gate queue 1.1 s an
+  order, detour 1.13 / 1.25 (`wprobe-a3.json`).
 
-**AI-match path probe** (`tools/path-probe.mjs`, 9 maps x 2 seeds, 30 min, adaptive AI). Before is d8855ce8
-(feature/unity-client with fb/wallpace), after is this branch:
+**AI-match path probe** (`tools/path-probe.mjs`, 9 maps x 2 seeds, 30 min, adaptive AI).
+
+After merging feature/unity-client 7eecb43d (fb/aimarch: standPoint, groundSpot). Before is 7eecb43d, after is this
+branch merged:
+
+| | orders | arrived | halted short | stuck episodes (8 s+) | at a gate | at a wall | base court | open | tick ms / p99 |
+|---|---|---|---|---|---|---|---|---|---|
+| before | 67,349 | 97.0 % | 3.0 % | 192 (1,946 s held) | 25 | 18 | 43 | 101 | 2.35 / 38.6 |
+| after | 64,666 | 96.9 % | 3.1 % | 167 (1,623 s held) | 7 | 3 | 65 | 86 | 1.84 / 11.2 |
+
+- Gate and wall stuck episodes are cut from 43 to 10. aimarch measured 13 and 12 before this branch.
+- Arrival is level. The shorts left are AI halts (`actionAIOps` callers), not wall stops.
+- Base-court stuck episodes rose (43 to 65), as in the pre-merge pair below. They are units inside a court; which
+  ones has not been traced yet. This is the next thing to look at.
+- Output: `D:/Projects/se_scratch/fb/citywalls2_shots/pprobe-before3.txt` and `pprobe-after3.txt`.
+
+Before the merge (before is d8855ce8, feature/unity-client with fb/wallpace; after is this branch before the merge):
 
 | | orders | arrived | halted short | gave up | detour med / p90 | time ratio med / p90 | stuck episodes (8 s+) | at a gate | at a wall | base court | tick ms / p99 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -211,11 +228,13 @@ Per wave (arrived):
 - Mean length is about 2.5 min shorter than the pre-walls 34.7. The range is 27.6 to 38.1 min.
 - No AI, cost, health or mend knob was changed. Walled cities now open faster to an army (the nearest gate is closer,
   and no attacker stands idle outside), which may account for some of it.
+- Read with care: 8-match sets swing by about 2 endings (fb/aimarch's finding). fb/aimarch's 24-match set, with rocks
+  on, ended 19 of 24 after its own AI ground fix. This set predates that merge and was not rerun on the merged tree.
 - Output: `D:/Projects/se_scratch/fb/citywalls2_shots/ops/before`, `ops/after1` (`node sum.mjs <tag>` in that folder).
 
 ## Tests
 
-TESTS_LINE
+Full `npm test` on the merged branch: 911 tests, 910 pass, 0 fail (log `D:/Projects/se_scratch/fb/citywalls2_shots/npm-test2.txt`). The first run, before the merge, had 7 failures. Four were tests that needed updating for native routing: a tank now reaches the gate and can bring it down within the run; a test used the wrong `obstacleAt` signature; a test routed from site centres; and `breachMouth` crashed on a shut ring for a body type with no `move`, which is now fixed in cityWalls.js. One release note was 262 characters. The AI defence-axis test failed on that match course and passes after the merge.
 
 New in `test/city-walls-2026-12-23.test.js`:
 - at least four spread gates, each 1.4 wide;
@@ -228,7 +247,20 @@ The raise-walls test title no longer says sandbags. wallpace's breach test passe
 
 ## Screenshots
 
-SHOTS_LINE
+`D:/Projects/se_scratch/fb/citywalls2_shots/shots2/` (this branch merged, a player build,
+`node tools/fb-shots.mjs --scenario=walls`):
+- `walls_l1_*`, `walls_l2_*`, `walls_l3_*` (tactical, gate, close, low): the concrete wall, reinforced walls with end
+  towers and steel gate leaves, and fortress walls with a parapet and crenellated gatehouse piers.
+- `walls_gate_hostiles`: an enemy squad and tank attacking a gate.
+- `walls_damage_*`: pieces at 45 % and 18 % health, cracked and with chunks out and rebar showing.
+- `walls_forms_*`: two mended pieces in plywood forms with rebar, and the old rubble at their foot.
+- `walls_exit_tactical_a` and `_b`, and `walls_exit_gate0_*` and `gate1_*` (close, low): rifle squads and tanks
+  ordered out in six directions, leaving by four gates.
+- `walls_breach` and `walls_breach_*` (close, low, tactical): the rubble of a destroyed fortress piece in its gap.
+- `rocks_close`, `rocks_tactical`.
+
+`shots1/` is the first build. Its level-3 gate had a lintel across the 1.4-wide opening that read as a bridge, so the
+lintel was replaced by crenellated piers.
 
 ## Caveats
 
