@@ -67,7 +67,7 @@ namespace SE.Runtime.UI
             Line("Blight mode", "se-menu-label", hordeRows);
             Label modeHelp = null;
             var mode = UiKit.Segmented(Options(BlightModeOptions), Cur(r => r.BlightMode, MatchRulesOptions.BlightModes),
-                v => { set("blightMode", MatchRulesOptions.Choice(v, MatchRulesOptions.BlightModes)); modeHelp.text = HelpFor(BlightModeHelp, v); }, hordeRows, 96);
+                v => { set("blightMode", MatchRulesOptions.Choice(v, MatchRulesOptions.BlightModes)); modeHelp.text = HelpFor(BlightModeHelp, v); }, hordeRows, 76);   // five modes fit the 400-wide column
             modeHelp = Line(HelpFor(BlightModeHelp, mode.Value), "se-menu-help-line", hordeRows);
 
             Line("Blight difficulty", "se-menu-label", hordeRows);

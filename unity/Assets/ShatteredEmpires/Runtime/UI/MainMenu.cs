@@ -21,12 +21,22 @@ namespace SE.Runtime.UI
         readonly VisualElement frame, pageHost;
         readonly Label statusLabel;
         readonly UiKit.PageStack pages;
-        // New Skirmish and Watch AI Match share one setup page (BuildSetup); each keeps its own choices
-        readonly CampaignOptions soloSetup = new CampaignOptions(), watchSetup = new CampaignOptions { Observe = true, Format = "ffa4" };
-        bool watching;   // the setup page is Watch AI Match: every seat an AI, no seat of yours
-        CampaignOptions skirmish => watching ? watchSetup : soloSetup;
+        // New Skirmish, Blight and Watch AI Match share one setup page (BuildSetup); each keeps its own choices, remembered
+        // between sessions, and the title screen's Quick start plays the last ones at once (MainMenu.Title.cs)
+        readonly CampaignOptions soloSetup = new CampaignOptions(), watchSetup = new CampaignOptions { Observe = true, Format = "ffa4" },
+            blightSetup = new CampaignOptions { Objective = "horde", Format = "1v1" };
+        string setupKind = "solo";   // which setup the page shows: "solo" (New Skirmish), "blight" or "watch"
+        bool watching => setupKind == "watch";   // Watch AI Match: every seat an AI, no seat of yours
+        bool blightPage => setupKind == "blight";   // Blight: the objective is the Blight, its mode and difficulty lead the page
+        CampaignOptions skirmish => setupKind == "watch" ? watchSetup : setupKind == "blight" ? blightSetup : soloSetup;
 
-        static readonly HashSet<string> WidePages = new HashSet<string> { "skirmish", "watch", "lobby", "settings", "guide", "browse", "builder" };
+        /// <summary>
+        /// What the menu last launched, in words ("1v1 vs Adaptive AI · Twin Rivers"); the bootstrap stores it with the match
+        /// code when the match starts, so the title screen's Continue can say what it rejoins (fb/titlescreen).
+        /// </summary>
+        public static string LaunchLabel { get; private set; } = "";
+
+        static readonly HashSet<string> WidePages = new HashSet<string> { "skirmish", "watch", "blight", "lobby", "settings", "guide", "browse", "builder" };
 
         bool advancedOpen;
         string codeMode = "join";
@@ -40,6 +50,7 @@ namespace SE.Runtime.UI
             AddToClassList("se-menu");
             pickingMode = PickingMode.Ignore;
 
+            BuildTitleBackdrop();   // MainMenu.Title.cs: the scrims, embers and corner marks of the title screen (behind the frame)
             frame = Box("se-menu-frame", this);
             frame.pickingMode = PickingMode.Position;
             pageHost = Box("se-menu-page-host", frame);
@@ -70,7 +81,13 @@ namespace SE.Runtime.UI
             }
             soloSetup.Wrap = false;
             watchSetup.Wrap = false;
-            LoadWatchSetup();
+            blightSetup.Wrap = false;
+            LoadSetup(WatchSetupKey, watchSetup, "ffa4");
+            LoadSetup(SoloSetupKey, soloSetup, "1v1");
+            LoadSetup(BlightSetupKey, blightSetup, "1v1");
+            blightSetup.Objective = "horde";
+            // short windows (a high UI scale, a small window): the title screen drops its captions and shrinks the logo
+            RegisterCallback<GeometryChangedEvent>(e => EnableInClassList("se-menu--compact", compactForced || e.newRect.height < 860f));
         }
 
         // ------------------------------------------------------------------ contract (Hud)
@@ -109,6 +126,8 @@ namespace SE.Runtime.UI
             var focused = panel?.focusController?.focusedElement as UnityEngine.UIElements.Button;
             int at = focused != null ? navButtons.IndexOf(focused) : -1;
             int next = at < 0 ? (dir > 0 ? 0 : navButtons.Count - 1) : ((at + dir) % navButtons.Count + navButtons.Count) % navButtons.Count;
+            // the first press lands on the page's primary action (Continue or Quick Skirmish on the title screen)
+            if (at < 0) { int primary = navButtons.FindIndex(b => b.ClassListContains("se-menu-item--primary")); if (primary >= 0) next = primary; }
             var target = navButtons[next];
             target.focusable = true;
             target.Focus();
@@ -138,6 +157,8 @@ namespace SE.Runtime.UI
             SyncLobbySketch(parsed);   // MainMenu.Builder.cs
             // the server's copy of your ready flag is the truth
             if (parsed.You >= 0 && parsed.You < parsed.Seats.Count) lobbyReadyOn = parsed.Seats[parsed.You].Ready;
+            ApplyPendingBlightLobby(parsed);   // a Blight co-op lobby opened from the Blight page takes its rules
+            LaunchLabel = "Multiplayer · " + MapPreview.FormatLabel(parsed.Format) + (string.IsNullOrEmpty(lobbyMapName) ? " · random world" : " · " + lobbyMapName);
             OpenLobbyPage();
         }
 
@@ -171,10 +192,13 @@ namespace SE.Runtime.UI
         public void ReviewPage(string id)
         {
             Show(true, null);
+            compactForced = id == "root_compact";
+            EnableInClassList("se-menu--compact", compactForced || resolvedStyle.height < 860f);
             ResetToRoot();
             switch (id)
             {
-                case "root": break;
+                case "root": case "root_compact": break;
+                case "root_focus": schedule.Execute(() => { NavigateFocus(1); NavigateFocus(1); }).StartingIn(150); break;   // the second item focused (keyboard / controller look)
                 case "lobby":
                     Go("multiplayer");
                     ShowLobby(new JObject
@@ -191,7 +215,6 @@ namespace SE.Runtime.UI
                     break;
                 case "friends": case "code": case "browse": Go("multiplayer"); Go(id); break;
                 case "guide": Go("training"); Go("guide"); break;
-                case "watch": Go("training"); Go("watch"); break;
                 default: Go(id); break;
             }
         }
@@ -209,6 +232,7 @@ namespace SE.Runtime.UI
             {
                 case "skirmish": return BuildSkirmish;
                 case "watch": return BuildWatch;
+                case "blight": return BuildBlight;
                 case "multiplayer": return BuildMultiplayer;
                 case "friends": return BuildFriends;
                 case "browse": return BuildBrowse;
@@ -228,6 +252,11 @@ namespace SE.Runtime.UI
         {
             frame.EnableInClassList("se-frame--wide", wide);
             frame.EnableInClassList("se-menu-frame--wide", wide);
+            // the title screen (root page) has no panel: the logo and actions stand on the scrim over the backdrop
+            bool title = pages.Top == "root";
+            EnableInClassList("se-menu--title", title);
+            frame.EnableInClassList("se-menu-frame--title", title);
+            if (title) RefreshTitle();   // MainMenu.Title.cs: captions follow the setups changed meanwhile
         }
 
         void Back() => HandleEscape();
@@ -324,58 +353,27 @@ namespace SE.Runtime.UI
             return parts;
         }
 
-        // ------------------------------------------------------------------ root
-        Button quitButton;
+        // ------------------------------------------------------------------ root (the title screen: MainMenu.Title.cs builds it)
+        VisualElement quitHide;   // what the inline "Quit? Yes / No" replaces while it asks
         VisualElement quitConfirm;
         bool quitArmed;
         float quitUntil;
 
-        VisualElement BuildRoot()
-        {
-            quitArmed = false;
-            var page = Box("se-menu-page se-menu-page--root", null);
-            var titleBlock = Box("se-menu-title-block", page);
-            Line("SHATTERED", "se-menu-title", titleBlock);
-            Line("EMPIRES", "se-menu-title", titleBlock);
-
-            var list = Box("se-menu-list", page);
-            bool hasMatch = PlayerPrefs.GetString("se.match", "") != "";
-            var resume = Item("continue", "Continue", () => game.StartMatch("rejoin", ""), list);
-            resume.SetEnabled(hasMatch);
-            resume.tooltip = hasMatch ? null : "No match to continue";
-            var fresh = Item("skirmish", "New Skirmish", () => Go("skirmish"), list);
-            (hasMatch ? resume : fresh).AddToClassList("se-menu-item--primary");
-            Item("multiplayer", "Multiplayer", () => Go("multiplayer"), list);
-            Item("terrain", "Map builder", () => OpenBuilder("root"), list);
-            Item("training", "Training & Extras", () => Go("training"), list);
-            Item("settings", "Settings", () => Go("settings"), list);
-
-            // Quit asks inline for four seconds: "Quit? [Yes] [No]" in the same 56 px slot
-            var quitSlot = Box("se-menu-quit-slot", list);
-            quitButton = Item("quit", "Quit", ArmQuit, quitSlot);
-            quitConfirm = Box("se-menu-quit-confirm", quitSlot);
-            Line("Quit?", "se-menu-quit-label", quitConfirm);
-            Box("se-menu-spacer", quitConfirm);
-            Btn("Yes", () => game.Quit(), quitConfirm, null, true);
-            Btn("No", DisarmQuit, quitConfirm);
-            quitConfirm.style.display = DisplayStyle.None;
-            return page;
-        }
-
         void ArmQuit()
         {
-            if (quitButton == null || quitConfirm == null) return;
+            if (quitHide == null || quitConfirm == null) return;
             quitArmed = true;
             quitUntil = Time.realtimeSinceStartup + 4f;
-            quitButton.style.display = DisplayStyle.None;
+            quitHide.style.display = DisplayStyle.None;
             quitConfirm.style.display = DisplayStyle.Flex;
+            quitConfirm.Q<Button>()?.Focus();   // Yes takes the focus: Enter (or A) confirms, Escape (or B) cancels
             quitConfirm.schedule.Execute(() => { if (quitArmed && Time.realtimeSinceStartup >= quitUntil - 0.05f) DisarmQuit(); }).ExecuteLater(4000);
         }
 
         void DisarmQuit()
         {
             quitArmed = false;
-            if (quitButton != null) quitButton.style.display = DisplayStyle.Flex;
+            if (quitHide != null) quitHide.style.display = DisplayStyle.Flex;
             if (quitConfirm != null) quitConfirm.style.display = DisplayStyle.None;
         }
 
@@ -489,32 +487,53 @@ namespace SE.Runtime.UI
             return l;
         }
 
-        VisualElement BuildSkirmish() { watching = false; return BuildSetup(); }
+        VisualElement BuildSkirmish() { setupKind = "solo"; return BuildSetup(); }
+
+        /// <summary>Blight (fb/titlescreen): the New Skirmish page with the Blight as the objective and its mode and difficulty first.</summary>
+        VisualElement BuildBlight() { setupKind = "blight"; blightSetup.Objective = "horde"; RestoreCustomMap(blightSetup); return BuildSetup(); }
 
         /// <summary>Watch AI Match: the New Skirmish page with every seat an AI, plus speed and the spectator's view.</summary>
         VisualElement BuildWatch()
         {
-            watching = true;
-            // a built map remembered from last time: the builder's last sketch, else a random world
-            if (watchSetup.Map == "custom" && skirmishCustom == null)
-            {
-                var last = MapSketch.Load(-1);
-                if (last != null) { skirmishSketch = last; skirmishCustom = last.ToEntry(); }
-                else watchSetup.Map = "random";
-            }
+            setupKind = "watch";
+            RestoreCustomMap(watchSetup);
             return BuildSetup();
+        }
+
+        /// <summary>A built map remembered from last time: the builder's last sketch, else a random world.</summary>
+        void RestoreCustomMap(CampaignOptions setup)
+        {
+            if (setup.Map != "custom" || skirmishCustom != null) return;
+            var last = MapSketch.Load(-1);
+            if (last != null) { skirmishSketch = last; skirmishCustom = last.ToEntry(); }
+            else setup.Map = "random";
         }
 
         VisualElement BuildSetup()
         {
-            var p = SubPage(watching ? "Watch AI Match" : "New Skirmish");
+            string kind = setupKind;
+            var p = SubPage(watching ? "Watch AI Match" : blightPage ? "Blight · against the Mire" : "New Skirmish");
             var columns = Box("se-menu-columns", p.Content);
             var left = Box("se-menu-column", columns);
             var right = Box("se-menu-column", columns);
             if (string.IsNullOrEmpty(skirmish.Format)) skirmish.Format = watching ? "ffa4" : "1v1";
+            skirmish.Rules ??= new MatchRulesOptions();
+            Label victoryHelp = null;
+            Action blightRefresh = null;
+
+            // ---- Blight: the Mire's mode and difficulty lead the page (the objective is fixed)
+            if (blightPage)
+            {
+                Section("The Mire", left, true);
+                Line("Hold your walls against waves of tar creatures. 1v1 is solo; 2v2 brings an AI ally (or a friend: host a lobby).", "se-menu-note se-menu-note--wrap", left);
+                skirmishVictorySeg = null; skirmishVictoryHelp = null;
+                blightRefresh = BlightOptions(left, () => "horde", () => skirmish.Rules, (k, val) => SetBlightRule(skirmish.Rules ??= new MatchRulesOptions(), k, val),
+                    () => FindMap(skirmish.Map)?.HordeOnly == true);
+                skirmishBlightRefresh = blightRefresh;
+            }
 
             // ---- sides: the format, then one row per seat (you, allies, rivals) with each AI's settings
-            Section(watching ? "Nations" : "Sides", left, true);
+            Section(watching ? "Nations" : blightPage ? "Squad" : "Sides", left, !blightPage);
             skirmishFormatSeg = new FormatPicker(SkirmishFormat, v => SetSkirmishFormat(v), left);
             skirmishAiList = Box("se-ai-list se-ai-list--seats", left);
             skirmishSides = Line("", "se-menu-help-line", left);
@@ -523,25 +542,25 @@ namespace SE.Runtime.UI
 
             // ---- rules
             Section("Rules", left);
-            Line("Victory", "se-menu-label", left);
-            Label victoryHelp = null;
-            Action blightRefresh = null;
-            skirmish.Rules ??= new MatchRulesOptions();
-            skirmishVictorySeg = UiKit.Segmented(Options(VictoryOptions), skirmish.Objective,
-                v =>
-                {
-                    skirmish.Objective = v;
-                    if (victoryHelp != null) victoryHelp.text = HelpFor(VictoryHelp, v);
-                    ClearInapplicableBlight(skirmish.Rules, v);   // MainMenu.Blight.cs
-                    blightRefresh?.Invoke();
-                }, left, 99);   // four victory options (Blight added) in the formats row width
-            victoryHelp = Line(HelpFor(VictoryHelp, skirmish.Objective), "se-menu-help-line", left);
-            skirmishVictoryHelp = victoryHelp;
-            ClearInapplicableBlight(skirmish.Rules, skirmish.Objective);
-            // Blight mode and difficulty (Victory = Blight) or an outbreak (other victories); a Blight lane map locks Victory
-            blightRefresh = BlightOptions(left, () => skirmish.Objective, () => skirmish.Rules, (k, val) => SetBlightRule(skirmish.Rules ??= new MatchRulesOptions(), k, val),
-                () => FindMap(skirmish.Map)?.HordeOnly == true);
-            skirmishBlightRefresh = blightRefresh;
+            if (!blightPage)
+            {
+                Line("Victory", "se-menu-label", left);
+                skirmishVictorySeg = UiKit.Segmented(Options(VictoryOptions), skirmish.Objective,
+                    v =>
+                    {
+                        skirmish.Objective = v;
+                        if (victoryHelp != null) victoryHelp.text = HelpFor(VictoryHelp, v);
+                        ClearInapplicableBlight(skirmish.Rules, v);   // MainMenu.Blight.cs
+                        blightRefresh?.Invoke();
+                    }, left, 99);   // four victory options (Blight added) in the formats row width
+                victoryHelp = Line(HelpFor(VictoryHelp, skirmish.Objective), "se-menu-help-line", left);
+                skirmishVictoryHelp = victoryHelp;
+                ClearInapplicableBlight(skirmish.Rules, skirmish.Objective);
+                // Blight mode and difficulty (Victory = Blight) or an outbreak (other victories); a Blight lane map locks Victory
+                blightRefresh = BlightOptions(left, () => skirmish.Objective, () => skirmish.Rules, (k, val) => SetBlightRule(skirmish.Rules ??= new MatchRulesOptions(), k, val),
+                    () => FindMap(skirmish.Map)?.HordeOnly == true);
+                skirmishBlightRefresh = blightRefresh;
+            }
             Line("Starting resources", "se-menu-label", left);
             Label resHelp = null;
             UiKit.Segmented(Options(StartResOptions), string.IsNullOrEmpty(skirmish.StartRes) ? "standard" : skirmish.StartRes,
@@ -556,7 +575,7 @@ namespace SE.Runtime.UI
             Section("Battlefield", right, true);
             skirmishPicker = new MapPicker(() => WithCustom(skirmishCustom), OnSkirmishMap);
             right.Add(skirmishPicker);
-            Btn("Map builder", () => OpenBuilder(watching ? "watch" : "skirmish"), right, "terrain").tooltip = "Paint your own map: sea, land, mountains and the bases";
+            Btn("Map builder", () => OpenBuilder(kind == "solo" ? "skirmish" : kind), right, "terrain").tooltip = "Paint your own map: sea, land, mountains and the bases";
             RequestMaps();
             skirmishRandomBox = Box("se-menu-random", right);
             Line("World style", "se-menu-label", skirmishRandomBox);
@@ -582,18 +601,62 @@ namespace SE.Runtime.UI
             }
 
             SyncSkirmish();
-            bool watch = watching;
-            var start = Btn(watch ? "Watch" : "Start", () =>
+            if (kind == "blight")
             {
-                skirmish.Wrap = false;
-                EnsureSkirmishAis();
-                skirmish.Rivals = skirmish.Ais.Count;
-                skirmish.Sketch = skirmish.Map == "custom" ? skirmishSketch?.Encode() : null;
-                if (watch) { SaveWatchSetup(); SetStatus("Starting the AI match…"); }
-                game.StartCampaign(skirmish);
-            }, p.Footer, watch ? "observer" : "play", true);
-            if (watch) start.tooltip = "Start the AI match and watch it as a spectator; speed and view change in the match too";
+                var host = Btn("Host co-op lobby", HostBlightLobby, p.Footer, "invite");
+                host.tooltip = "Open a 2v2 lobby already set to the Blight with this mode and difficulty; friends join with its code or a Steam invite";
+            }
+            var start = Btn(kind == "watch" ? "Watch" : "Start", () => Launch(kind), p.Footer, kind == "watch" ? "observer" : "play", true);
+            if (kind == "watch") start.tooltip = "Start the AI match and watch it as a spectator; speed and view change in the match too";
+            // Enter (or a controller's A) lands on Start: the page opens ready to play
+            start.schedule.Execute(() => { if (start.panel != null && !HasFocus) start.Focus(); }).ExecuteLater(60);
             return p.Root;
+        }
+
+        /// <summary>
+        /// Start the setup of <paramref name="kind"/> ("solo", "blight", "watch") as it stands: the setup page's Start and the
+        /// title screen's one-click Quick start (MainMenu.Title.cs). The choices are remembered for the next session.
+        /// </summary>
+        void Launch(string kind)
+        {
+            setupKind = kind;
+            var s = skirmish;
+            if (kind == "blight") s.Objective = "horde";
+            RestoreCustomMap(s);
+            if (s.Map == "custom" && skirmishSketch == null) s.Map = "random";
+            if (FindMap(s.Map) is MapCatalogEntry m && !m.Fits(MapPreview.Seats(SkirmishFormat))) s.Format = m.Format;
+            s.Wrap = false;
+            EnsureSkirmishAis();
+            s.Rivals = s.Ais.Count;
+            s.Sketch = s.Map == "custom" ? skirmishSketch?.Encode() : null;
+            SaveSetup(kind);
+            LaunchLabel = SetupSummary(kind);
+            SetStatus(kind == "watch" ? "Starting the AI match…" : kind == "blight" ? "The Mire is gathering…" : "Starting the skirmish…");
+            game.StartCampaign(s);
+        }
+
+        /// <summary>Blight with friends: host a 2v2 lobby and, once the server opens it, set its victory and Blight rules to this setup.</summary>
+        bool pendingBlightLobby;
+        void HostBlightLobby()
+        {
+            SaveSetup("blight");
+            pendingBlightLobby = true;
+            LaunchLabel = "Blight co-op lobby";
+            SetStatus("Opening a Blight lobby…");
+            game.HostMultiplayer(2, "random", "2v2");
+        }
+
+        /// <summary>The first room of a lobby opened by <see cref="HostBlightLobby"/>: the host's Blight choices go to the server.</summary>
+        void ApplyPendingBlightLobby(MatchRoom room)
+        {
+            if (!pendingBlightLobby || room == null || !room.IsHost) return;
+            pendingBlightLobby = false;
+            game.SendLobby(LobbyMessages.Option("objective", "horde"));
+            var r = blightSetup.Rules;
+            var rules = new JObject();
+            if (r?.BlightMode != null) rules["blightMode"] = r.BlightMode;
+            if (r?.BlightDifficulty != null) rules["blightDifficulty"] = r.BlightDifficulty;
+            if (rules.Count > 0) game.SendLobby(LobbyMessages.Rules(rules));
         }
 
         // ---- Watch AI Match: the exhibition's starting speed and what the spectator sees (both change in the match)
@@ -635,20 +698,26 @@ namespace SE.Runtime.UI
             viewHelp = Line(HelpFor(WatchViewHelp, view), "se-menu-help-line", parent);
         }
 
-        const string WatchSetupKey = "se.watch.setup";
+        const string WatchSetupKey = "se.watch.setup", SoloSetupKey = "se.skirmish.setup", BlightSetupKey = "se.blight.setup";
 
-        /// <summary>The last Watch AI Match choices (PlayerPrefs, like the other menu settings); defaults: four AIs, free for all.</summary>
-        void LoadWatchSetup()
+        static string SetupKey(string kind) => kind == "watch" ? WatchSetupKey : kind == "blight" ? BlightSetupKey : SoloSetupKey;
+        CampaignOptions SetupOf(string kind) => kind == "watch" ? watchSetup : kind == "blight" ? blightSetup : soloSetup;
+
+        /// <summary>
+        /// The last choices of one setup (PlayerPrefs, like the other menu settings): Watch AI Match, New Skirmish and Blight
+        /// each keep their own (fb/titlescreen: the title screen's Quick start plays them). Defaults: Watch four AIs in a free
+        /// for all; New Skirmish and Blight 1v1 on a random world.
+        /// </summary>
+        void LoadSetup(string key, CampaignOptions w, string defaultFormat)
         {
-            string json = PlayerPrefs.GetString(WatchSetupKey, "");
+            string json = PlayerPrefs.GetString(key, "");
             if (string.IsNullOrEmpty(json)) return;
             try
             {
                 var o = JObject.Parse(json);
-                var w = watchSetup;
-                string Str(string key, string fallback) => (string)o[key] is string v && v.Length > 0 ? v : fallback;
+                string Str(string k, string fallback) => (string)o[k] is string v && v.Length > 0 ? v : fallback;
                 w.Format = Str("format", w.Format);
-                if (MapPreview.Seats(w.Format) < 2) w.Format = "ffa4";
+                if (MapPreview.Seats(w.Format) < 2) w.Format = defaultFormat;
                 w.Map = Str("map", w.Map);
                 w.Style = Str("style", w.Style);
                 w.MapSize = Str("mapSize", w.MapSize);
@@ -658,26 +727,34 @@ namespace SE.Runtime.UI
                 w.Seed = (string)o["seed"] ?? "";
                 w.Speed = (int?)o["speed"] ?? 1;
                 w.ObserverFog = (bool?)o["fog"] ?? false;
+                if (o["rules"] is JObject rules) w.Rules = MatchRulesOptions.FromJson(rules);
+                if (o["look"] is JObject look && look.Count > 0) w.Look = look;
+                if (o["mapGen"] is JObject gen && gen.Count > 0) w.MapGen = gen;
+                if (o["income"] != null && o["income"].Type != JTokenType.Null) w.PlayerIncome = Mathf.Clamp((float)o["income"], MatchRulesOptions.MinIncome, MatchRulesOptions.MaxIncome);
                 w.Ais.Clear();
                 if (o["ais"] is JArray ais)
                     foreach (var t in ais)
                         if (t is JObject a)
-                            w.Ais.Add(new AiSeatOption { Difficulty = "adaptive", Personality = (string)a["personality"] ?? "random", Closed = (bool?)a["closed"] ?? false });
+                            w.Ais.Add(new AiSeatOption { Difficulty = "adaptive", Personality = (string)a["personality"] ?? "random", Closed = (bool?)a["closed"] ?? false,
+                                Income = a["income"] != null && a["income"].Type != JTokenType.Null ? Mathf.Clamp((float)a["income"], MatchRulesOptions.MinIncome, MatchRulesOptions.MaxIncome) : 1f });
             }
-            catch (Exception e) { Debug.LogWarning("Watch AI Match: could not read the saved setup (" + e.Message + ")"); }
+            catch (Exception e) { Debug.LogWarning("Menu: could not read the saved setup " + key + " (" + e.Message + ")"); }
         }
 
-        void SaveWatchSetup()
+        void SaveSetup(string kind)
         {
-            var w = watchSetup;
+            var w = SetupOf(kind);
             var ais = new JArray();
-            foreach (var ai in w.Ais) ais.Add(new JObject { ["difficulty"] = ai.Difficulty, ["personality"] = ai.Personality, ["closed"] = ai.Closed });
+            foreach (var ai in w.Ais) ais.Add(new JObject { ["difficulty"] = ai.Difficulty, ["personality"] = ai.Personality, ["closed"] = ai.Closed, ["income"] = ai.Income });
             var o = new JObject
             {
                 ["format"] = w.Format, ["map"] = w.Map, ["style"] = w.Style, ["mapSize"] = w.MapSize, ["difficulty"] = w.Difficulty,
                 ["objective"] = w.Objective, ["startRes"] = w.StartRes, ["seed"] = w.Seed ?? "", ["speed"] = w.Speed, ["fog"] = w.ObserverFog, ["ais"] = ais,
+                ["rules"] = (w.Rules ?? new MatchRulesOptions()).ToJson(), ["income"] = w.PlayerIncome,
             };
-            PlayerPrefs.SetString(WatchSetupKey, o.ToString(Newtonsoft.Json.Formatting.None));
+            if (w.Look != null) o["look"] = w.Look.DeepClone();
+            if (w.MapGen != null) o["mapGen"] = w.MapGen.DeepClone();
+            PlayerPrefs.SetString(SetupKey(kind), o.ToString(Newtonsoft.Json.Formatting.None));
             PlayerPrefs.Save();
         }
 
@@ -829,7 +906,7 @@ namespace SE.Runtime.UI
 
             Section("Host", p.Content, true);
             var hostRow = Box("se-menu-host-row", p.Content);
-            var host = Item("invite", "Host a lobby", () => game.HostMultiplayer(MapPreview.TeamSizeOf(hostFormat), "random", hostFormat), hostRow);
+            var host = Item("invite", "Host a lobby", HostLobby, hostRow);
             host.AddToClassList("se-menu-grow");
             host.AddToClassList("se-menu-item--primary");
             host.tooltip = "Open a match lobby; choose the map, teams, AI and rules there, then share its code or invite Steam friends";
@@ -935,8 +1012,8 @@ namespace SE.Runtime.UI
                     "se-menu-friend-lobby", names);
                 Line($"{players}/{seats}", "se-menu-friend-slots", row).tooltip = $"{players} players seated, {open} open seat{(open == 1 ? "" : "s")}";
                 string c = code;
-                Btn("Watch", () => { SetStatus("Opening lobby " + c + " as a spectator…"); game.StartMatch("spectate", c); }, row).tooltip = "Take a spectator seat; you watch the match when it starts";
-                var join = Btn("Join", () => { SetStatus("Joining lobby " + c + "…"); game.StartMatch("join", c); }, row, null, true);
+                Btn("Watch", () => { SetStatus("Opening lobby " + c + " as a spectator…"); LaunchLabel = "Spectating match " + c; game.StartMatch("spectate", c); }, row).tooltip = "Take a spectator seat; you watch the match when it starts";
+                var join = Btn("Join", () => { SetStatus("Joining lobby " + c + "…"); LaunchLabel = "Multiplayer match " + c; game.StartMatch("join", c); }, row, null, true);
                 join.AddToClassList("se-menu-friend-join");
                 join.SetEnabled(open > 0);
                 if (open == 0) join.tooltip = "Every seat is taken";
@@ -1134,6 +1211,7 @@ namespace SE.Runtime.UI
             {
                 string code = LobbyMessages.NormalizeCode(field.value);
                 if (code == "") { SetStatus("Enter the match code: six letters and digits, for example k3x9qa"); return; }
+                LaunchLabel = (watch ? "Spectating match " : "Multiplayer match ") + code;
                 SetStatus(watch ? "Opening match " + code + "…" : "Joining match " + code + "…");
                 game.StartMatch(mode, code);
             }
@@ -1549,9 +1627,10 @@ namespace SE.Runtime.UI
             Item("training", "Tutorial", () =>
             {
                 PlayerPrefs.SetInt("se.tutorial.done", 0);
+                LaunchLabel = "Tutorial";
                 game.StartCampaign(new CampaignOptions { MapSize = "small", Rivals = 1, Difficulty = "adaptive", Tutorial = true });
             }, p.Content).tooltip = "A small guided match against one forgiving rival";
-            Item("skirmish", "Combat Sandbox", () => game.StartMatch("sandbox", ""), p.Content).tooltip = "Stage a battle at once and try tactics";
+            Item("skirmish", "Combat Sandbox", () => { LaunchLabel = "Combat Sandbox"; game.StartMatch("sandbox", ""); }, p.Content).tooltip = "Stage a battle at once and try tactics";
             Item("observer", "Watch AI Match", () => Go("watch"), p.Content).tooltip = "Set up a match between AI nations (map, teams, each AI, rules, speed) and watch it";
             Item("guide", "Field Guide", () => Go("guide"), p.Content);
             if (Application.isEditor || Debug.isDebugBuild) Item("overview", "Performance stress scene", () => game.StartStress(), p.Content);

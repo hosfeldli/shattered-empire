@@ -737,6 +737,16 @@ namespace SE.Runtime.UI
                 case "strike": Line(c, 0.1f, 0.5f, 0.1f, 0.5f, 0.6f); Poly(c, 0.3f, 0.5f, 0.5f, 0.8f, 0.7f, 0.5f); Line(c, 0.06f, 0.2f, 0.9f, 0.8f, 0.9f); break;
                 case "infiltrate": Almond(c); Circle(dark, 0.5f, 0.5f, 0.11f); Line(c, 0.07f, 0.18f, 0.82f, 0.82f, 0.18f); break;
                 case "observer": Almond(c); Circle(dark, 0.5f, 0.5f, 0.12f); Circle(c, 0.5f, 0.5f, 0.05f); break;
+                case "blight":
+                    // fb/titlescreen: the Mire, a tar core with six spore tendrils reaching out to blobs
+                    for (int k = 0; k < 6; k++)
+                    {
+                        float a = k * Mathf.PI / 3f + 0.3f, ex = 0.5f + Mathf.Sin(a) * 0.36f, ey = 0.5f + Mathf.Cos(a) * 0.36f;
+                        Line(c, 0.07f, 0.5f, 0.5f, 0.5f + Mathf.Sin(a + 0.25f) * 0.2f, 0.5f + Mathf.Cos(a + 0.25f) * 0.2f, ex, ey);
+                        Circle(c, ex, ey, k % 2 == 0 ? 0.085f : 0.06f);
+                    }
+                    Circle(c, 0.5f, 0.5f, 0.2f); Circle(dark, 0.5f, 0.5f, 0.09f);
+                    break;
                 case "missile_launch":
                     Poly(c, Xf(0.85f, 30f, 0f, 0f, 0.5f, 0.06f, 0.62f, 0.24f, 0.62f, 0.72f, 0.74f, 0.88f, 0.26f, 0.88f, 0.38f, 0.72f, 0.38f, 0.24f));
                     Poly(new Color(0.95f, 0.62f, 0.25f, c.a), Xf(0.85f, 30f, 0f, 0f, 0.38f, 0.88f, 0.62f, 0.88f, 0.5f, 1.0f));

@@ -463,6 +463,7 @@ namespace SE.Runtime.UI
                     if (Input.InputFacade.Pressed(KeyCode.DownArrow)) mainMenu.NavigateFocus(1);
                     else if (Input.InputFacade.Pressed(KeyCode.UpArrow)) mainMenu.NavigateFocus(-1);
                 }
+                if (!SettingsView.Capturing) mainMenu.TickGamepad();   // fb/titlescreen: a controller's first press focuses the menu, B goes back
                 return;
             }
             if (!session.Ready) return;

@@ -329,3 +329,123 @@
 .se-settings-search { width: 240px; margin-left: auto; height: 32px; }
 .se-settings-search-head { margin-top: 14px; }
 .se-key-group { margin-top: 12px; }
+
+/* ======================================================================================================
+   Title screen (MainMenu.Title.cs, fb/titlescreen 2026-12-24): on the root page the frame loses its panel
+   and stands on scrims over the live backdrop. Reference 1920×1080; short windows get se-menu--compact.
+   ====================================================================================================== */
+.se-menu.se-menu--title { background-color: rgba(0, 0, 0, 0); }
+.se-title-backdrop { position: absolute; left: 0; top: 0; right: 0; bottom: 0; display: none; }
+.se-menu--title .se-title-backdrop { display: flex; }
+.se-title-scrim-left, .se-title-scrim-bottom, .se-title-scrim-top, .se-title-scrim-right { position: absolute; -unity-background-scale-mode: stretch-to-fill; }
+.se-title-scrim-left { left: 0; top: 0; bottom: 0; width: 64%; }
+.se-title-scrim-bottom { left: 0; right: 0; bottom: 0; height: 40%; }
+.se-title-scrim-top { left: 0; right: 0; top: 0; height: 20%; }
+.se-title-scrim-right { right: 0; top: 0; bottom: 0; width: 22%; }
+.se-title-embers { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+
+.se-menu-frame.se-menu-frame--title {
+    left: 104px; top: 60px; bottom: 36px; width: 640px; min-height: 520px; padding: 0;
+    background-color: rgba(0, 0, 0, 0); border-width: 0; border-left-width: 0; border-radius: 0;
+}
+.se-menu-frame--title .se-menu-foot { border-top-width: 0; margin-top: 4px; }
+.se-menu-frame--title .se-menu-version { color: rgba(200, 196, 180, 0.55); }
+
+/* the logo lockup */
+.se-title-logo { flex-direction: row; align-items: center; flex-shrink: 0; height: 128px; }
+.se-title-emblem { width: 96px; height: 108px; flex-shrink: 0; margin-right: 22px; }
+.se-title-words { flex-direction: column; flex-shrink: 1; }
+.se-title-word {
+    -unity-font: resource("Fonts/CormorantGaramond"); font-size: 88px; height: 84px; letter-spacing: 9px; margin: 0; padding: 0;
+    color: rgb(246, 236, 210); white-space: nowrap; -unity-text-align: middle-left;
+    text-shadow: 0 3px 14px rgba(0, 0, 0, 0.85);
+}
+.se-title-sub { flex-direction: row; align-items: center; height: 30px; margin-left: 4px; }
+.se-title-rule { height: 1px; flex-grow: 1; background-color: rgba(226, 182, 96, 0.55); }
+.se-title-rule--right { background-color: rgba(226, 182, 96, 0.35); }
+.se-title-sub-word {
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 24px; letter-spacing: 22px; margin: 0 0 0 18px; padding: 0;
+    color: rgb(226, 182, 96); white-space: nowrap; -unity-text-align: middle-center; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
+}
+.se-title-tagline {
+    font-size: 16px; color: rgba(214, 208, 190, 0.82); margin: 10px 0 26px 118px; padding: 0; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; letter-spacing: 0.5px; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+
+/* the actions */
+.se-title-body { flex-grow: 1; flex-shrink: 1; min-height: 0; }
+.se-title-list { flex-direction: column; width: 600px; }
+.se-title-row { flex-direction: row; height: 66px; min-height: 66px; margin-bottom: 8px; flex-shrink: 0; }
+.se-title .se-title-item {
+    flex-grow: 1; flex-shrink: 1; height: 66px; margin: 0; padding: 0 20px 0 18px; flex-direction: row; align-items: center;
+    background-color: rgba(10, 15, 16, 0.62); border-width: 0; border-left-width: 3px; border-color: rgba(255, 255, 255, 0.0);
+    border-left-color: rgba(226, 182, 96, 0.18); border-radius: 3px;
+    transition-property: background-color, border-color, translate; transition-duration: 0.14s; transition-timing-function: ease-out;
+}
+.se-title .se-title-item:hover, .se-title .se-title-item:focus {
+    background-color: rgba(58, 48, 28, 0.82); border-left-color: rgb(236, 196, 116); translate: 6px 0;
+}
+.se-title .se-title-item:active { translate: 3px 1px; background-color: rgba(84, 68, 36, 0.9); }
+.se-title-item-icon { width: 28px; height: 28px; min-width: 28px; margin-right: 18px; flex-shrink: 0; }
+.se-title-item-texts { flex-direction: column; flex-grow: 1; flex-shrink: 1; min-width: 0; }
+.se-title-item-label {
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 23px; height: 28px; letter-spacing: 1.5px; margin: 0; padding: 0;
+    color: rgb(244, 236, 216); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; -unity-text-align: middle-left;
+}
+.se-title-item-caption {
+    font-size: 14px; height: 20px; margin: 1px 0 0 0; padding: 0; color: rgba(196, 196, 182, 0.85);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; -unity-text-align: middle-left;
+}
+.se-title .se-title-item.se-title-item--primary { background-color: rgba(196, 156, 84, 0.96); border-left-color: rgb(255, 228, 160); }
+.se-title .se-title-item.se-title-item--primary:hover, .se-title .se-title-item.se-title-item--primary:focus { background-color: rgb(226, 184, 104); }
+.se-title-item--primary .se-title-item-label { color: rgb(22, 18, 10); }
+.se-title-item--primary .se-title-item-caption { color: rgba(34, 28, 16, 0.86); }
+
+.se-title .se-btn.se-title-side {
+    width: 118px; height: 66px; min-height: 66px; margin: 0 0 0 8px; padding: 0 12px; flex-shrink: 0; justify-content: center;
+    background-color: rgba(10, 15, 16, 0.62); border-width: 0; border-radius: 3px;
+}
+.se-title .se-btn.se-title-side:hover, .se-title .se-btn.se-title-side:focus { background-color: rgba(58, 48, 28, 0.82); border-width: 1px; border-color: rgb(236, 196, 116); }
+.se-title-side .se-btn-label { font-size: 16px; color: rgba(232, 224, 204, 0.92); }
+.se-title-side .se-btn-icon { width: 18px; height: 18px; }
+
+/* friend's code */
+.se-title-code {
+    flex-direction: row; align-items: center; height: 50px; min-height: 50px; margin: 6px 0 0 0; padding: 0 8px 0 18px; flex-shrink: 0;
+    background-color: rgba(10, 15, 16, 0.5); border-radius: 3px; border-left-width: 3px; border-left-color: rgba(255, 255, 255, 0.06);
+}
+.se-title-code-label { font-size: 15px; color: rgba(214, 208, 190, 0.9); width: 116px; flex-shrink: 0; -unity-text-align: middle-left; margin: 0; padding: 0; }
+.se-menu-field.se-title-code-field { flex-grow: 1; flex-shrink: 1; height: 34px; min-height: 34px; margin: 0 8px 0 0; font-size: 17px; letter-spacing: 2px; }
+.se-title .se-btn.se-title-code-join { width: 96px; height: 34px; min-height: 34px; margin: 0; }
+
+/* the rest in a row */
+.se-title-minis { height: 46px; min-height: 46px; margin-top: 14px; flex-shrink: 0; }
+.se-title-mini-row { flex-direction: row; height: 46px; }
+.se-title .se-btn.se-title-mini {
+    flex-grow: 1; flex-basis: 0; height: 46px; min-height: 46px; margin: 0 8px 0 0; padding: 0 10px; justify-content: center;
+    background-color: rgba(10, 15, 16, 0.5); border-width: 0; border-radius: 3px;
+}
+.se-title .se-btn.se-title-mini:hover, .se-title .se-btn.se-title-mini:focus { background-color: rgba(58, 48, 28, 0.82); border-width: 1px; border-color: rgb(236, 196, 116); }
+.se-title-mini .se-btn-label { font-size: 15px; color: rgba(226, 220, 200, 0.9); }
+.se-title-mini .se-btn-icon { width: 18px; height: 18px; }
+.se-menu-quit-confirm.se-title-quit-confirm { height: 46px; margin-right: 8px; }
+
+/* compact: short windows or a large UI scale */
+.se-menu--compact .se-menu-frame--title { top: 28px; bottom: 20px; left: 64px; }
+.se-menu--compact .se-title-logo { height: 84px; }
+.se-menu--compact .se-title-emblem { width: 62px; height: 70px; margin-right: 14px; }
+.se-menu--compact .se-title-word { font-size: 58px; height: 56px; letter-spacing: 6px; }
+.se-menu--compact .se-title-sub { height: 22px; }
+.se-menu--compact .se-title-sub-word { font-size: 17px; letter-spacing: 15px; }
+.se-menu--compact .se-title-tagline { display: none; }
+.se-menu--compact .se-title-logo { margin-bottom: 14px; }
+.se-menu--compact .se-title-row, .se-menu--compact .se-title .se-title-item, .se-menu--compact .se-title .se-btn.se-title-side { height: 48px; min-height: 48px; }
+.se-menu--compact .se-title-row { margin-bottom: 6px; }
+.se-menu--compact .se-title-item-caption { display: none; }
+.se-menu--compact .se-title-item-label { font-size: 20px; }
+.se-menu--compact .se-title-code { height: 44px; min-height: 44px; }
+.se-menu--compact .se-title-minis { margin-top: 8px; }
+
+.se-calm .se-title .se-title-item { transition-duration: 0s; }
+.se-calm .se-title .se-title-item:hover, .se-calm .se-title .se-title-item:focus { translate: 0 0; }
+.se-calm .se-title-embers { display: none; }

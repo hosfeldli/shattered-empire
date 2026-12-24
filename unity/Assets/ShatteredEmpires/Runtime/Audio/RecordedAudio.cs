@@ -115,7 +115,7 @@ namespace SE.Runtime.Audio
             }
             List("calm", "music_calm", "music_highlands", "music_wasteland_bass", "music_tension");
             List("combat", "music_combat", "music_battlefield", "music_battle_begins", "music_blood_steel", "music_incursion", "music_last_stand");
-            List("menu", "music_at_the_gates", "music_menu", "music_wasteland_menu");
+            List("menu", "music_at_the_gates", "music_menu", "music_wasteland_menu", "music_intro");   // fb/titlescreen: the trailer score joins the title rotation
             List("dread", "music_dread", "music_tension_high", "music_ominous");
         }
     }

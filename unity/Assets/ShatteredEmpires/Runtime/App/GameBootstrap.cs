@@ -552,6 +552,9 @@ namespace SE.Runtime.App
             {
                 PlayerPrefs.SetString("se.match", net.SessionMatch ?? "");
                 PlayerPrefs.SetString("se.token", net.SessionToken ?? "");
+                // fb/titlescreen: what Continue rejoins, in words ("1v1 vs Adaptive AI · Twin Rivers"), and when it started
+                if (pendingMode != "rejoin" && pendingMode != "rejoin-same")
+                { PlayerPrefs.SetString("se.match.label", MainMenuView.LaunchLabel ?? ""); PlayerPrefs.SetString("se.match.at", DateTime.Now.ToString("o")); }
                 PlayerPrefs.Save();
             }
             // a rejoin of the same match keeps the camera where it was; a new match starts at home
@@ -664,7 +667,12 @@ namespace SE.Runtime.App
             if (m.T == "room") OnRoom(m.Raw);
             // handled after this frame's messages (the connection is dropped)
             if (m.T == "lobbyClosed") lobbyClosed = ProtocolDecoder.Str(m.Raw["error"], "The host closed the lobby");
-            if (m.T == "over" && phase == Phase.Playing) hud?.MatchEnded(m.Raw?["winner"] as JObject);
+            if (m.T == "over" && phase == Phase.Playing)
+            {
+                hud?.MatchEnded(m.Raw?["winner"] as JObject);
+                // fb/titlescreen: a finished match is nothing to continue (the title screen offers Continue for a live one only)
+                if (!opts.Has("review")) { PlayerPrefs.DeleteKey("se.match"); PlayerPrefs.Save(); }
+            }
         }
 
         string lobbyClosed;
@@ -855,7 +863,7 @@ namespace SE.Runtime.App
             if (stress != null) StepStress(dt);
             StepStressScale(dt);   // scale pass: 8k-unit stress scene (GameBootstrap.Scale.cs)
             StepInterest();        // Scale Phase 2: camera rect for snapshot interest (GameBootstrap.Interest.cs)
-            if (phase == Phase.Menu) { AnimateMenuWorld(); rts.Yaw += dt * .4f; rts.Apply(); }
+            if (phase == Phase.Menu) AnimateMenuWorld(dt); else MenuRingsBack();   // the title backdrop and its camera (GameBootstrap.MenuDistrict.cs)
             if (InputFacade.Action("diagnostics")) showDiag = !showDiag;   // rebindable (Settings › Controls), default F3
             hideUi = hud != null && hud.InterfaceHidden;            // the HUD's hide-interface key (F10) also hides the readout
             long tp = Stopwatch.GetTimestamp();
