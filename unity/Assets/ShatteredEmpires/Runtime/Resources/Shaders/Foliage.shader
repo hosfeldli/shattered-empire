@@ -71,11 +71,19 @@ Shader "SE/Foliage"
         float SE_NHash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
         // bodycam2: with the body cam open, a tree's or shrub's leaves and twigs within a few metres of the lens dither away
         // (a bush beside the man filled the whole frame); its shadow stays. Rocks are left alone
+        // bodycam4: interleaved gradient noise, re-seeded every frame (Jimenez 2014): a fine, even dither with no visible
+        // cells; frame to frame it shimmers instead of standing as a screen door, so a fading leaf or wall reads as a soft fade
+        float SE_LensNoise(float2 pixel)
+        {
+            float2 p = floor(pixel) + 5.588238 * fmod(floor(_Time.y * 60), 64);
+            return frac(52.9829189 * frac(dot(p, float2(.06711056, .00583715))));
+        }
         void SE_LensClip(float3 positionWS, float4 positionCS)
         {
             if (_SE_FirstPerson < .5 || _Rock > .5) return;
-            float k = saturate((distance(positionWS, _WorldSpaceCameraPos) - .055) / .075);   // bodycam3: gone within ~1.4 m, whole past ~3.25 m
-            clip(k - SE_NHash(floor(positionCS.xy)) * .999 - .0005);
+            // bodycam4: only leaves right at the lens (gone within ~.5 m, whole past ~1.6 m; bodycam3 faded whole canopies to 3.25 m)
+            float k = smoothstep(0, 1, saturate((distance(positionWS, _WorldSpaceCameraPos) - .02) / .042));
+            clip(k - SE_LensNoise(positionCS.xy) * .999 - .0005);
         }
 
         // The instance transform and the wind (InstancedLit's bend, unchanged, so grass, shrubs and trees still bow
