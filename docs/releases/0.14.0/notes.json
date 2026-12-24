@@ -1,10 +1,9 @@
 {
  "schema": 1,
  "version": "0.14.0",
- "date": "2026-12-23",
- "draft": true,
+ "date": "2026-12-24",
  "title": "Shattered Empires 0.14.0",
- "summary": "TODO: two or three plain sentences on what changed for players.",
+ "summary": "Cities can now be walled in with concrete walls and gates, and the AI knows how to besiege them and fight from its trenches. Matches pass through dawn, day, dusk and night, infantry fall realistically and their bodies stay on the field, and the title screen and match setup are rebuilt, with a dark screen of its own for the Blight. The Outpost is gone; Field Repair takes its place.",
  "since": {
   "version": "0.13.0",
   "commit": "1142373"
@@ -15,11 +14,192 @@
    "category": "gameplay",
    "blocks": [
     {
+     "type": "image",
+     "image": "title.jpg",
+     "caption": "The new title screen over a live front-line compound at dusk.",
+     "alt": "Title screen with the Shattered Empires logo and play options over a walled base at dusk"
+    },
+    {
      "type": "bullets",
      "items": [
-      "Unit map icons no longer jolt: each icon now glides with its units, groups merge and split smoothly with a short cross-fade instead of flickering at the edge, and icon sizes and draw order stay steady.",
-      "Unit map icons now appear only further out (from camera distance 30, fully shown by 46; was 17 to 32), so you see the actual soldiers and vehicles with their team rings through the whole middle zoom range.",
+      "New title screen: a live, walled front-line compound at dusk with patrols, helicopters, smoke and distant shelling behind a new logo, with embers rising.",
+      "City walls: building a city's perimeter now lays a concrete wall round it with gates. Hostile troops cannot pass the wall or its gates and their direct fire cannot cross it; artillery, mortars, missiles and aircraft still can.",
+      "Infantry now fall by how they died: knocked back or pitched forward by where the shot came from, knees buckling, crumpling, thrown and tumbling away from a blast. They drop their weapons, and men in a squad fall on their own beat.",
       "New day-night cycle: matches now pass through dawn, day, dusk and night. A full day lasts about 20 minutes, with about 4 minutes of night, and every match starts in the morning.",
+      "Blight co-op now shows what it is: your squad, allied against the Mire. Squad size replaces teams, and the map preview shows only your squad's bases.",
+      "The AI now fights from its trenches. When a base is attacked, its infantry man the trench sections facing the attackers, and idle squads step into nearby trenches, including captured or abandoned ones.",
+      "The Outpost has been removed. Its place in the build wheel is now Field Repair, a small station that mends your nearby units and structures, also on neutral ground.",
+      "The Mire no longer swells as you zoom out: its creatures stay their true size beside your soldiers, tanks and buildings at every zoom, and from afar the swarm reads as a dense living mass instead of a scatter of giants.",
+      "The body cam shows close soldiers in full detail: covered helmets, plate carriers, packs, gloved hands and rifles with optics, moving through every animation. You see your own arms and rifle, which sway as you walk, kick when you fire and drop for the reload.",
+      "Random maps now grow large forests: big continuous woods cover about 37% of the land (was about 26%), and open fields stay clear along the routes between bases."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Title screen and match setup",
+   "category": "interface",
+   "blocks": [
+    {
+     "type": "image",
+     "image": "blight-setup.jpg",
+     "caption": "Blight setup: your squad, allied against the Mire, with tar creeping in from the edges.",
+     "alt": "Blight setup screen with a squad card and dark tar tendrils around the edges"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Every way to play is one click from the title screen: Quick Skirmish, Blight and Watch AI Match start with your last setup, and Set up changes it.",
+      "Continue appears only while your last match is still running, and says what it was. Join a friend's match by typing their code on the title screen.",
+      "The title screen works with keyboard and controller (D-pad or stick to move, A to choose, B to go back) and has a compact layout for small windows and large UI scales.",
+      "Setup and lobby show each side as its own card, with its colour, name and your team marked. Add AI, Move › and ✕ build any sides, and the format follows.",
+      "The Blight has its own screen: tar creeps in from the edges, the panel turns ember-dark, the swarm is heard far off, and the Mire's mode and difficulty come first.",
+      "Unit map icons no longer jolt: each icon now glides with its units, groups merge and split smoothly with a short cross-fade instead of flickering at the edge, and icon sizes and draw order stay steady.",
+      "Unit map icons now appear only further out (from camera distance 30, fully shown by 46; was 17 to 32), so you see the actual soldiers and vehicles with their team rings through the whole middle zoom range."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "City walls",
+   "category": "gameplay",
+   "blocks": [
+    {
+     "type": "image",
+     "image": "city-wall-gate.jpg",
+     "caption": "Troops leaving a walled city by one of its gates.",
+     "alt": "Soldiers walking out through an open steel gate in a concrete city wall"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Troops sent into a hostile walled city attack its gate first, then carry on in once it falls; troops passing by go round the city. The AI breaches gates, shells over walls and mends its own.",
+      "Armies storming a breached city now go through the gap instead of shooting the wall pieces around it, and a breach that is still being mended counts as open, so sieges of walled cities no longer stall.",
+      "Troops ordered into a walled city that has a breach now walk round to the gap and go in, instead of stopping to batter the gate.",
+      "A breach can't be rebuilt while enemy troops stand in it: drive them off first. The AI also mends a city's breaches at most once a minute.",
+      "City walls are concrete at every level: a concrete wall, reinforced walls with towers at Tier II and fortress walls with gatehouses at Tier III. Pieces under construction stand in concrete forms; damaged ones crack and lose chunks.",
+      "Destroyed wall sections leave concrete rubble in the breach, which troops can cross. Mending the wall clears it.",
+      "Walled cities have at least four gates spread round the wall, each wide enough for tanks. Your troops leave and enter by the nearest gate, and production heads straight out to its rally point.",
+      "Pathing knows the walls: your units route through your gates and round hostile walls without stopping at them. Troops sent into a hostile walled city go straight to its nearest gate or breach.",
+      "City walls look like cast concrete: capped panels with joints, form-tie holes and grime at the foot, in the same tone as their towers. Damaged walls show cracks, spalled chunks and bare rebar.",
+      "Wall gates read as gates: framed steel leaves swung open, team stripes on the piers and a painted threshold across the opening.",
+      "Backlit city walls read as grey concrete instead of black. Spalled chunks show as raw concrete, cracks read as fine cracks, and the form-tie holes are smaller and fainter."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Gameplay and movement",
+   "category": "gameplay",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "New hotkey: Q (Y with WASD camera keys) selects every unit on screen of the same types as your selection. Ctrl+Q selects them across the whole map, and Shift adds to the selection. Rebind it in Settings > Controls.",
+      "Saved games with Outposts load: each one is removed and its cost, including any tiers bought, is refunded. Facilities built on its plots stay.",
+      "Group move orders onto a rock, a settlement centre or a headquarters now go to the nearest open ground beside it, so the group gathers there instead of milling round an unreachable point.",
+      "Engineers sent to distant jobs now finish the trip: they no longer give up halfway after 45 seconds, turn back and pick another job.",
+      "Units held by a wreck and other units at the same time, such as a column queued through a wreck pile at a bridge end, now push through in about 4 seconds instead of standing for up to 12.",
+      "Wheeled vehicles wedged nose-in between buildings, or against a crowd with no room to back out, now shuffle round in a couple of seconds instead of creeping round for 20-40 seconds.",
+      "Vehicles pressed against a cliff, a riverbank, a building, a barricade or a wreck now slide along it instead of grinding to a halt. Columns get round base corners and jagged hill edges without stalling.",
+      "Vehicle routes avoid one-hex gaps between impassable ground when a short detour exists, so columns no longer funnel single file through them.",
+      "Large rocks (outcrops and big boulders) and the centre of every settlement, standing or destroyed, now block ground units. Small rocks are still scenery you walk through.",
+      "Large rocks no longer appear on the routes between bases, at bridge and ford mouths or in narrow passes, and always leave room to pass between them.",
+      "The ground inside a headquarters is solid. Vehicles no longer get routed into the gaps between its blocks and stuck there, and guards no longer stand inside it."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "AI",
+   "category": "ai",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "AI squads leave a trench when they are sent to attack, flanked from behind, or clearly outnumbered. Once a match is decided against an AI, it stops holding its lines.",
+      "An AI base attacked without trenches facing the attack now digs a short line toward the attackers.",
+      "AI opponents now build an air arm from Tier II: the airfield goes up around minute 9 instead of 20, and the AI saves for helicopters, Warthogs and fighter jets instead of letting its ground factories spend everything first.",
+      "AI air wings are about three times larger in the mid game, fly twice as many sorties (patrols over the front, attacks on armour and aircraft, strikes) and still keep away from heavy air defence.",
+      "AI sieges of walled cities: the attackers breach the gate instead of chasing defenders behind the wall, and idle troops at the walls shell or storm the headquarters.",
+      "AI players no longer upgrade their walls before they have a real army.",
+      "AI armies no longer gather on rocks, settlement centres or the shore: march waypoints, rally and staging points move to ground the troops can stand on, and a march held up for a minute regroups at its rally and attacks from there.",
+      "AI armies on the march no longer wait for reinforcements still leaving home: the approach follows the leading group, so Final Assaults reach the enemy city sooner.",
+      "AI forces stopped outside a walled city now attack the headquarters together, and their artillery shells the city even when no one can see the headquarters over the walls.",
+      "The AI builds more mortars, SP artillery and missile batteries once it has seen a walled enemy city.",
+      "Late in the match, the AI takes an open enemy base on its way before a walled one, unless the walled base is its owner's last.",
+      "From minute 25, an AI with a decided lead finishes faster. Its armies march straight in, stage from the cities they already took, and move on to the nearest remaining base.",
+      "An AI that has a 1v1 match won can now split off a second front against another of its rival's bases. A rival holding a strong position still faces the full, careful assault."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Infantry, vehicles and aircraft",
+   "category": "units",
+   "blocks": [
+    {
+     "type": "image",
+     "image": "infantry-falls.jpg",
+     "caption": "Every soldier lost now leaves a body, and bodies stay for six minutes.",
+     "alt": "Fallen soldiers lying in a field with their rifles beside them"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Every soldier lost now leaves a body where he stood, not only the squad's last man. Bodies settle onto slopes and into craters.",
+      "Bodies now stay on the battlefield for six minutes (up to 3,000 at once, 1,500 in Mire matches) and can be seen out to the operational zoom; the oldest sink away first, and the strategic map stays clear.",
+      "The scout buggy has been rebuilt as a light recon buggy: an open roll cage, long-travel suspension, big off-road tyres, a pintle gun, a spare wheel and jerry cans, in matte weathered paint with a small faded team mark.",
+      "Attack helicopters now line up their shots: they hover at standoff range, turn their nose onto the target and fire only once it is in front of them, sidestepping between salvos instead of circling.",
+      "Helicopter rockets and missiles leave the stub-wing pods and racks straight ahead out of the nose, then curve onto the target. Through the helicopter's body cam they streak forward through the view.",
+      "Fighter jet missiles and Warthog kit rockets also leave their wing rails along the nose before turning onto the target, instead of flying out sideways from the middle of the aircraft."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Body cam",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Infantry raise their rifles to the shoulder before they shoot, hold them up while they fight and lower them to low ready when the fight stops. Nobody fires from the hip any more.",
+      "In the body cam, the mouse looks around and W A S D moves your own unit: soldiers walk and strafe where you look, vehicles drive and steer. Left Alt frees the cursor. Spectators can look but not drive.",
+      "Body cam views are mounted on the unit: the tank's sight turns with the turret and gun, other vehicles ride the hull, aircraft bank with the airframe and drones keep a level gimbal. The picture looks like real helmet footage and stays clear in the distance.",
+      "The body cam hides the command overlays (path lines, rings, icons, health bars, markers and build grids) and brings them all back when you leave. Warnings such as \"under attack\" still show.",
+      "Body cam views lift deep shade close to the lens, so walls, rubble and hull sides show their brick, plaster and paint instead of black shapes.",
+      "In the body cam, walls, rubble and leaves right at the lens fade out, so a camera brushing a ruin or bush sees past it. Units and your own vehicle stay solid.",
+      "Driving from the body cam stops short of ruins and village houses instead of going through them. You can still back out or turn away.",
+      "Firing from the body cam brings the rifle up to the sight: you look along the optic and handguard, and your own rifle is lit so its shape reads.",
+      "The squad you watch through the body cam kneels at rest instead of lying flat. It still goes prone when pinned down.",
+      "The body cam's fade for leaves and walls right at the lens is now a fine, soft fade, and only for what is really at the lens. Nearby bushes and tree canopies no longer turn see-through.",
+      "Your own rifle in the body cam is a detailed model: rail, slotted handguard, curved magazine, flash hider or suppressor, an optic with coated lenses, and a sling, in matte black and dark-earth polymer with worn edges.",
+      "Shouldering your rifle in the body cam, you see it kick up with each shot and settle, and sway gently with your breathing.",
+      "Close up, soldiers have a slimmer assault pack with straps and webbing, and trimmer boots with padded collars and lugged soles."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Day and night",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "image",
+     "image": "dusk.jpg",
+     "caption": "Dusk: golden light as the sun sets.",
+     "alt": "A base at dusk in low golden light"
+    },
+    {
+     "type": "image",
+     "image": "night-battle.jpg",
+     "caption": "A night battle: smoke is lit grey-blue by the moon and the fires.",
+     "alt": "Tanks fighting at night under moonlight"
+    },
+    {
+     "type": "bullets",
+     "items": [
       "The sun crosses the sky and shadows turn with it. The sky, haze and colour grade shift through warm dawns, amber dusks and a dark blue moonlit night with stars, and the lights of bases and towns come on at dusk.",
       "Night stays readable: moonlight is a dark blue, not black, and units, rings and icons stay clear. The cycle is visual only and does not change vision or combat.",
       "Everyone in a match sees the same time of day: it follows the match clock, so spectators, a reconnect and a loaded save all match.",
@@ -27,136 +207,83 @@
       "A small sun-and-moon dial beside the match clock shows the time of day. Settings > Graphics > \"Day-night cycle\" turns the cycle off for a fixed day.",
       "Units stand out at night: troops and vehicles catch a cool moonlit rim and top light, so infantry no longer disappear into the dark ground. The terrain stays dark.",
       "Dawns are clearer: less mist and a softer glare on water, so dawn reads as low warm light with long shadows instead of fog.",
-      "The body cam shows close soldiers in full detail: covered helmets, plate carriers, packs, gloved hands and rifles with optics, moving through every animation. You see your own arms and rifle, which sway as you walk, kick when you fire and drop for the reload.",
-      "Infantry raise their rifles to the shoulder before they shoot, hold them up while they fight and lower them to low ready when the fight stops. Nobody fires from the hip any more.",
-      "In the body cam, the mouse looks around and W A S D moves your own unit: soldiers walk and strafe where you look, vehicles drive and steer. Left Alt frees the cursor. Spectators can look but not drive.",
-      "Body cam views are mounted on the unit: the tank's sight turns with the turret and gun, other vehicles ride the hull, aircraft bank with the airframe and drones keep a level gimbal. The picture looks like real helmet footage and stays clear in the distance."
+      "Smoke at night is lit by the moon and the fires: dark grey-blue with lit edges, instead of black holes."
      ]
+    }
+   ]
+  },
+  {
+   "heading": "Bases and ruins",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "A base whose headquarters is destroyed now stays a destroyed base instead of turning back into a ruined town: the wrecked HQ on its pad, scorched and cratered roads and pads, burnt-out facilities and broken perimeter walls.",
+      "A destroyed base you capture and restore keeps the ruins of its lost facilities until you build on those pads again.",
+      "Every ruin now looks like a destroyed base: ruined cities are scorched compounds around a wrecked headquarters, with burnt-out facility shells and rubble on their pads. Wreck sizes follow the city's size and kind, and the wrecks vary from city to city.",
+      "Small sites (radar, energy, supply, defense, repair) show their facility's wreck on a scorched, cratered yard instead of a half-standing building.",
+      "The old bombed-out town ruins are gone: ruined houses, halls, mid-rise frames, garden yards and the old town squares. Capture, cover, restoring and site perks work exactly as before.",
+      "Bases no longer draw the old rows of jersey barriers and the concrete watch towers behind their buildings. The city wall is now the only perimeter."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "World",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "image",
+     "image": "forest-edge.jpg",
+     "caption": "Fuller trees and a dense grass carpet; infantry stay visible at the forest edge.",
+     "alt": "Infantry at the edge of a dense forest with thick grass"
+    },
+    {
+     "type": "image",
+     "image": "autumn-forest.jpg",
+     "caption": "Autumn woods in gold, orange and red.",
+     "alt": "An autumn forest with gold, orange and red trees"
     },
     {
      "type": "bullets",
      "items": [
-      "The body cam hides the command overlays (path lines, rings, icons, health bars, markers and build grids) and brings them all back when you leave. Warnings such as \"under attack\" still show.",
-      "The scout buggy has been rebuilt as a light recon buggy: an open roll cage, long-travel suspension, big off-road tyres, a pintle gun, a spare wheel and jerry cans, in matte weathered paint with a small faded team mark.",
-      "A base whose headquarters is destroyed now stays a destroyed base instead of turning back into a ruined town: the wrecked HQ on its pad, scorched and cratered roads and pads, burnt-out facilities and broken perimeter walls.",
-      "A destroyed base you capture and restore keeps the ruins of its lost facilities until you build on those pads again.",
-      "AI opponents now build an air arm from Tier II: the airfield goes up around minute 9 instead of 20, and the AI saves for helicopters, Warthogs and fighter jets instead of letting its ground factories spend everything first.",
-      "AI air wings are about three times larger in the mid game, fly twice as many sorties (patrols over the front, attacks on armour and aircraft, strikes) and still keep away from heavy air defence.",
-      "Engineers sent to distant jobs now finish the trip: they no longer give up halfway after 45 seconds, turn back and pick another job.",
-      "Units held by a wreck and other units at the same time, such as a column queued through a wreck pile at a bridge end, now push through in about 4 seconds instead of standing for up to 12.",
-      "Wheeled vehicles wedged nose-in between buildings, or against a crowd with no room to back out, now shuffle round in a couple of seconds instead of creeping round for 20-40 seconds.",
       "Trees are rebuilt: oak, broadleaf, poplar, birch and spruce now show real branches and separate leaf clumps with gaps between them, painted bark, and sunlight glowing through the thin outer leaves.",
       "Grass now grows as tufts on open ground near the camera, following the ground's lush, dry and worn patches, with wildflowers in meadows and ferns on the forest floor. It bends in the wind and fades out before battle zoom, so units stay clear.",
       "Shrubs now sit into the ground, with grass and ferns round their foot, instead of floating on it.",
       "Autumn maps turn more of their woods to gold, orange and red, with a few turning trees among the green ones.",
-      "Random maps now grow large forests: big continuous woods cover about 37% of the land (was about 26%), and open fields stay clear along the routes between bases."
-     ]
-    },
-    {
-     "type": "bullets",
-     "items": [
       "Woods are fuller inside, but their edges stay thin, so units at a forest edge stay in view.",
-      "New hotkey: Q (Y with WASD camera keys) selects every unit on screen of the same types as your selection. Ctrl+Q selects them across the whole map, and Shift adds to the selection. Rebind it in Settings > Controls.",
-      "Body cam views lift deep shade close to the lens, so walls, rubble and hull sides show their brick, plaster and paint instead of black shapes.",
-      "In the body cam, walls, rubble and leaves right at the lens fade out, so a camera brushing a ruin or bush sees past it. Units and your own vehicle stay solid.",
-      "Driving from the body cam stops short of ruins and village houses instead of going through them. You can still back out or turn away.",
-      "Firing from the body cam brings the rifle up to the sight: you look along the optic and handguard, and your own rifle is lit so its shape reads.",
-      "The squad you watch through the body cam kneels at rest instead of lying flat. It still goes prone when pinned down.",
-      "Smoke at night is lit by the moon and the fires: dark grey-blue with lit edges, instead of black holes.",
-      "Shallow coastal water no longer shows a pattern of dark dots on the sea bed.",
-      "A bridge now spans the river and its banks, instead of running as a long viaduct over the dry ground beside a stream.",
-      "Any map can now have its look chosen, including catalog maps, Blight maps, sketches and generated worlds. Pick a biome and a season under Map look in New Skirmish, Watch AI or the lobby, where the host chooses for everyone.",
-      "The look changes only how the map looks: ground colours, trees and their seasons, snow and the light. The ground, water, bases, lanes and gameplay stay exactly as the map was designed.",
-      "The chosen look is saved with the match, so a restored save or a rejoin looks the same."
-     ]
-    },
-    {
-     "type": "bullets",
-     "items": [
-      "Every ruin now looks like a destroyed base: ruined cities are scorched compounds around a wrecked headquarters, with burnt-out facility shells and rubble on their pads. Wreck sizes follow the city's size and kind, and the wrecks vary from city to city.",
-      "Small sites (radar, energy, supply, defense, repair) show their facility's wreck on a scorched, cratered yard instead of a half-standing building.",
-      "The old bombed-out town ruins are gone: ruined houses, halls, mid-rise frames, garden yards and the old town squares. Capture, cover, restoring and site perks work exactly as before.",
-      "Attack helicopters now line up their shots: they hover at standoff range, turn their nose onto the target and fire only once it is in front of them, sidestepping between salvos instead of circling.",
-      "Helicopter rockets and missiles leave the stub-wing pods and racks straight ahead out of the nose, then curve onto the target. Through the helicopter's body cam they streak forward through the view.",
-      "Fighter jet missiles and Warthog kit rockets also leave their wing rails along the nose before turning onto the target, instead of flying out sideways from the middle of the aircraft.",
-      "The body cam's fade for leaves and walls right at the lens is now a fine, soft fade, and only for what is really at the lens. Nearby bushes and tree canopies no longer turn see-through.",
-      "Your own rifle in the body cam is a detailed model: rail, slotted handguard, curved magazine, flash hider or suppressor, an optic with coated lenses, and a sling, in matte black and dark-earth polymer with worn edges.",
-      "Shouldering your rifle in the body cam, you see it kick up with each shot and settle, and sway gently with your breathing.",
-      "Close up, soldiers have a slimmer assault pack with straps and webbing, and trimmer boots with padded collars and lugged soles.",
-      "City walls: building a city's perimeter now lays a concrete wall round it with gates. Hostile troops cannot pass the wall or its gates and their direct fire cannot cross it; artillery, mortars, missiles and aircraft still can.",
-      "Troops sent into a hostile walled city attack its gate first, then carry on in once it falls; troops passing by go round the city. The AI breaches gates, shells over walls and mends its own.",
-      "Large rocks (outcrops and big boulders) and the centre of every settlement, standing or destroyed, now block ground units. Small rocks are still scenery you walk through."
-     ]
-    },
-    {
-     "type": "bullets",
-     "items": [
-      "Fixed: an engineer that moved to a new base after its own fell kept its old base's tool upgrades until the match was reloaded.",
       "Grass is much lusher: meadows grow a dense carpet of short tufts with taller tussocks through it, and the ground under them is a fuller green with deep and fresh patches, so a field still reads as thick turf at battle zoom.",
       "Trees are fuller and deeper: denser crowns, each clump its own shade of green, darker shaded hearts under a sunlit outer shell, crowns of different widths, and branches that sway in the wind.",
       "More kinds of shrub: white, yellow and pink blossom, red-leaved bushes and heather, in irregular shapes. Fern clumps, bracken and herbs now cover the ground at wood edges and in glades.",
       "Forests stand out from the strategic zoom: the ground under a wood darkens into a deep green canopy mass (gold and red in autumn woods), while roads, fields and burnt or cratered ground stay clear.",
       "Grass no longer floats off hillsides: patches lie along the slope, and steep banks stay bare.",
-      "Armies storming a breached city now go through the gap instead of shooting the wall pieces around it, and a breach that is still being mended counts as open, so sieges of walled cities no longer stall.",
-      "Troops ordered into a walled city that has a breach now walk round to the gap and go in, instead of stopping to batter the gate.",
-      "A breach can't be rebuilt while enemy troops stand in it: drive them off first. The AI also mends a city's breaches at most once a minute.",
-      "AI sieges of walled cities: the attackers breach the gate instead of chasing defenders behind the wall, and idle troops at the walls shell or storm the headquarters.",
-      "AI players no longer upgrade their walls before they have a real army.",
       "Beaches no longer have a dark, straight-edged strip running along them a little way up the sand. Wet sand now runs smoothly to the water and on under the clear shallows, on every coast and at every zoom.",
       "The sand's inland edge follows the curve of the coast instead of breaking into straight segments along the map's hexes, and grass no longer draws a dark brown fringe where it fades into sand.",
-      "Fixed a small step in the ground at some lake edges."
+      "A bridge now spans the river and its banks, instead of running as a long viaduct over the dry ground beside a stream.",
+      "Any map can now have its look chosen, including catalog maps, Blight maps, sketches and generated worlds. Pick a biome and a season under Map look in New Skirmish, Watch AI or the lobby, where the host chooses for everyone."
      ]
     },
     {
      "type": "bullets",
      "items": [
-      "AI armies no longer gather on rocks, settlement centres or the shore: march waypoints, rally and staging points move to ground the troops can stand on, and a march held up for a minute regroups at its rally and attacks from there.",
-      "Group move orders onto a rock, a settlement centre or a headquarters now go to the nearest open ground beside it, so the group gathers there instead of milling round an unreachable point.",
-      "City walls are concrete at every level: a concrete wall, reinforced walls with towers at Tier II and fortress walls with gatehouses at Tier III. Pieces under construction stand in concrete forms; damaged ones crack and lose chunks.",
-      "Destroyed wall sections leave concrete rubble in the breach, which troops can cross. Mending the wall clears it.",
-      "Walled cities have at least four gates spread round the wall, each wide enough for tanks. Your troops leave and enter by the nearest gate, and production heads straight out to its rally point.",
-      "Pathing knows the walls: your units route through your gates and round hostile walls without stopping at them. Troops sent into a hostile walled city go straight to its nearest gate or breach.",
-      "Large rocks no longer appear on the routes between bases, at bridge and ford mouths or in narrow passes, and always leave room to pass between them.",
-      "The ground inside a headquarters is solid. Vehicles no longer get routed into the gaps between its blocks and stuck there, and guards no longer stand inside it.",
-      "City walls look like cast concrete: capped panels with joints, form-tie holes and grime at the foot, in the same tone as their towers. Damaged walls show cracks, spalled chunks and bare rebar.",
-      "Wall gates read as gates: framed steel leaves swung open, team stripes on the piers and a painted threshold across the opening.",
-      "Backlit city walls read as grey concrete instead of black. Spalled chunks show as raw concrete, cracks read as fine cracks, and the form-tie holes are smaller and fainter.",
-      "AI armies on the march no longer wait for reinforcements still leaving home: the approach follows the leading group, so Final Assaults reach the enemy city sooner.",
-      "AI forces stopped outside a walled city now attack the headquarters together, and their artillery shells the city even when no one can see the headquarters over the walls.",
-      "The AI builds more mortars, SP artillery and missile batteries once it has seen a walled enemy city."
+      "The look changes only how the map looks: ground colours, trees and their seasons, snow and the light. The ground, water, bases, lanes and gameplay stay exactly as the map was designed.",
+      "The chosen look is saved with the match, so a restored save or a rejoin looks the same."
      ]
-    },
+    }
+   ]
+  },
+  {
+   "heading": "Fixes",
+   "category": "fixes",
+   "blocks": [
     {
      "type": "bullets",
      "items": [
-      "Late in the match, the AI takes an open enemy base on its way before a walled one, unless the walled base is its owner's last.",
-      "From minute 25, an AI with a decided lead finishes faster. Its armies march straight in, stage from the cities they already took, and move on to the nearest remaining base.",
-      "An AI that has a 1v1 match won can now split off a second front against another of its rival's bases. A rival holding a strong position still faces the full, careful assault.",
-      "Vehicles pressed against a cliff, a riverbank, a building, a barricade or a wreck now slide along it instead of grinding to a halt. Columns get round base corners and jagged hill edges without stalling.",
-      "Vehicle routes avoid one-hex gaps between impassable ground when a short detour exists, so columns no longer funnel single file through them.",
-      "The Outpost has been removed. Its place in the build wheel is now Field Repair, a small station that mends your nearby units and structures, also on neutral ground.",
-      "Saved games with Outposts load: each one is removed and its cost, including any tiers bought, is refunded. Facilities built on its plots stay.",
-      "Bases no longer draw the old rows of jersey barriers and the concrete watch towers behind their buildings. The city wall is now the only perimeter.",
-      "The Mire no longer swells as you zoom out: its creatures stay their true size beside your soldiers, tanks and buildings at every zoom, and from afar the swarm reads as a dense living mass instead of a scatter of giants.",
-      "The AI now fights from its trenches. When a base is attacked, its infantry man the trench sections facing the attackers, and idle squads step into nearby trenches, including captured or abandoned ones.",
-      "AI squads leave a trench when they are sent to attack, flanked from behind, or clearly outnumbered. Once a match is decided against an AI, it stops holding its lines.",
-      "An AI base attacked without trenches facing the attack now digs a short line toward the attackers.",
-      "Infantry now fall by how they died: knocked back or pitched forward by where the shot came from, knees buckling, crumpling, thrown and tumbling away from a blast. They drop their weapons, and men in a squad fall on their own beat.",
-      "Every soldier lost now leaves a body where he stood, not only the squad's last man. Bodies settle onto slopes and into craters."
-     ]
-    },
-    {
-     "type": "bullets",
-     "items": [
-      "Bodies now stay on the battlefield for six minutes (up to 3,000 at once, 1,500 in Mire matches) and can be seen out to the operational zoom; the oldest sink away first, and the strategic map stays clear.",
-      "New title screen: a live, walled front-line compound at dusk with patrols, helicopters, smoke and distant shelling behind a new logo, with embers rising.",
-      "Every way to play is one click from the title screen: Quick Skirmish, Blight and Watch AI Match start with your last setup, and Set up changes it.",
-      "Continue appears only while your last match is still running, and says what it was. Join a friend's match by typing their code on the title screen.",
-      "The title screen works with keyboard and controller (D-pad or stick to move, A to choose, B to go back) and has a compact layout for small windows and large UI scales.",
-      "Setup and lobby show each side as its own card, with its colour, name and your team marked. Add AI, Move › and ✕ build any sides, and the format follows.",
-      "Blight co-op now shows what it is: your squad, allied against the Mire. Squad size replaces teams, and the map preview shows only your squad's bases.",
-      "The Blight has its own screen: tar creeps in from the edges, the panel turns ember-dark, the swarm is heard far off, and the Mire's mode and difficulty come first.",
-      "Fixed: the fifth Blight mode (Endless) was cut off at the edge of the setup page."
+      "Fixed: the fifth Blight mode (Endless) was cut off at the edge of the setup page.",
+      "Fixed: an engineer that moved to a new base after its own fell kept its old base's tool upgrades until the match was reloaded.",
+      "Fixed a small step in the ground at some lake edges.",
+      "Shallow coastal water no longer shows a pattern of dark dots on the sea bed."
      ]
     }
    ]
