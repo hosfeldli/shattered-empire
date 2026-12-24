@@ -609,7 +609,8 @@ namespace SE.Runtime.Cities
                 else if (needs > 0) LockedSocket(center, lot.Yaw, w, d, needs, memory, alt);
                 // (2026-11-19: the identity glyph moved off the causeway onto the building's roof, CityRenderer.FacilityIdentity.cs)
                 if (built || open) DockingArm(origin, nodes[i], hubY, team, built && building.Done, glow, memory);
-                if (tier >= 2) SocketWall(center, lot.Yaw, w, d, tier, team, memory, glow, i, outward);
+                // fb/baseclean (2026-12-24, user: "remove the barricades and the fake watch tower"): no tier walls behind the
+                // sockets (barrier blocks, T-wall runs, watch towers): the city wall is the only perimeter
                 if (ComposeOverBudget) yield return false;
             }
 

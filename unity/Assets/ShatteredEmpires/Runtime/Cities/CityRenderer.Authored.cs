@@ -61,7 +61,6 @@ namespace SE.Runtime.Cities
             Part.DefSensor => ModelLibrary.Or("Def_sensor_post", fallback),
             Part.DefArtilleryBase => ModelLibrary.Or("Def_artillery_base", fallback),
             Part.DefRepair => ModelLibrary.Or("Def_repair_point", fallback),
-            Part.DefWall => ModelLibrary.Or("Def_wall", fallback),
             _ => fallback
         };
 

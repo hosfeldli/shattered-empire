@@ -304,26 +304,7 @@ def repair_point():
     save(a)
     wall(t, -.2, -.19, .09, .06)
 
-def perimeter_wall():
-    """One T-wall section for tier walls around the sockets: the client lays them in runs (scaled along x)."""
-    a = Asset('Def_wall')
-    # defences 2026-12-13: two precast T-wall slabs per section in the base's weathered concrete: an inverted-T profile
-    # (a wide foot, a stem tapering to the top), chipped top corners, a lifting loop, a pour line, a stencil plate, a
-    # drainage slot; same footprint (.26 x .12) and height (.13) as before
-    for k, (x0, x1) in enumerate(((-.13, -.002), (.002, .13))):
-        cx = (x0 + x1) * .5; w = x1 - x0
-        top = .13 - k * .004
-        prof = [(-.06, -.02), (.06, -.02), (.06, .006), (.024, .016), (.016, top - .006), (.01, top), (-.01, top), (-.016, top - .006), (-.024, .016), (-.06, .006)]
-        a.prism(prof, 'x', x0 + .002, x1 - .002, 'conc_hq', bevel=.002)
-        for s in (-1, 1):                                                                 # chipped top corners
-            ex = x0 + .006 if s < 0 else x1 - .006
-            a.box((ex, 0, top - .004), (.012, .024, .01), 'conc_hq2', bevel=.002)
-            a.box((cx, s * .0205, .062), (w * .92, .002, .003), 'conc_d', bevel=0)          # pour line
-        a.box((cx - w * .18, .0215, .045), (w * .34, .002, .022), 'concrete2', bevel=0)       # stencil plate (one face)
-        a.box((cx + w * .22, -.0215, .03), (.004, .002, .034), 'olive', bevel=0)            # painted tally stripe
-        a.lathe([(.006, -.003), (.006, .003)], 'y', 'gun', segs=6, center=(cx, 0, top + .006))   # lifting loop
-        a.box((cx, 0, .004), (.02, .116, .008), 'slit', bevel=0)                              # drainage slot under the foot
-    save(a, ao=.04)
+# fb/baseclean (2026-12-24): the perimeter T-wall (Def_wall) is gone with the tier walls behind the base sockets
 
 def trench_post():
     """A trench-side revetment post with a sandbag cap (for the trench renderer)."""
@@ -474,7 +455,7 @@ def artillery_head():
 
 def build_all():
     barricade(); guard_post(); bunker(); at_base(); aa_base(); mg_base(); fort(); sensor_post(); artillery_base(); repair_point()
-    perimeter_wall(); trench_post()
+    trench_post()
     for lv in (1, 2, 3): at_head(lv); aa_head(lv); mg_head(lv)
     fort_head(); artillery_head()
 

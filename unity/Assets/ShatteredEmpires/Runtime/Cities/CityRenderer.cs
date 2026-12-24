@@ -24,7 +24,7 @@ namespace SE.Runtime.Cities
         enum Part { Box, Roof, Cylinder, Cone, Skyscraper, Silo, Chimney, Crane, Ship, Dome, Car, Truck,
             Concrete, Brick, Siding, Glass, Asphalt, MetalRoof, RubbleA, Tree, Dish, Wire, TankObstacle, StrategicHatch, Sandbag,
             BaseTown, BaseBarracks, BaseDepot, BaseMotorWorks, BasePower,
-            DefBarricade, DefGuardPost, DefBunker, DefAtBase, DefAaBase, DefMgBase, DefFort, DefSensor, DefArtilleryBase, DefRepair, DefWall,
+            DefBarricade, DefGuardPost, DefBunker, DefAtBase, DefAaBase, DefMgBase, DefFort, DefSensor, DefArtilleryBase, DefRepair,
             // rubble mounds, the street lamp and the scout-car wreck (tools/blender/build_town.py)
             CollapseB, Lamp, CarWreck, RubbleC,
             // roads art 2026-12-13: the bridge kit (tools/blender/build_bridges.py; CityRenderer.Bridges.cs), meshes in this order
@@ -300,7 +300,7 @@ namespace SE.Runtime.Cities
                 AuthoredMesh(Part.DefBarricade, MeshKit.Box), AuthoredMesh(Part.DefGuardPost, MeshKit.Box), AuthoredMesh(Part.DefBunker, MeshKit.Box),
                 AuthoredMesh(Part.DefAtBase, MeshKit.Box), AuthoredMesh(Part.DefAaBase, MeshKit.Box), AuthoredMesh(Part.DefMgBase, MeshKit.Box),
                 AuthoredMesh(Part.DefFort, MeshKit.Box), AuthoredMesh(Part.DefSensor, MeshKit.Box), AuthoredMesh(Part.DefArtilleryBase, MeshKit.Box),
-                AuthoredMesh(Part.DefRepair, MeshKit.Box), AuthoredMesh(Part.DefWall, MeshKit.Box),
+                AuthoredMesh(Part.DefRepair, MeshKit.Box),
                 ModelLibrary.Or("RubbleMound_B", MeshKit.CollapsedBlock), ModelLibrary.Or("StreetLamp_A", MeshKit.Cylinder), ModelLibrary.Or("Wreck_Light", MeshKit.Box),
                 ModelLibrary.Or("RubbleMound_C", MeshKit.CollapsedBlock) };
             // roads art 2026-12-13: the bridge kit after the town kit (Part.BrStoneBay onward)
