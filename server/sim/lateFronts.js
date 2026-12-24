@@ -78,7 +78,7 @@ export const frontIds = (p) => (p.front ? p.front.ids : []);
  * Opens a second front when the main Final Assault has crushing odds. `odds(site, share)`: the strike force's odds on a
  * site with `share` of it; `left(site)`: the bases its owner has left. Called from the planner's objective section.
  */
-export function openFront(game, civ, p, owned, target, enemyBases, odds, left) {
+export function openFront(game, civ, p, owned, target, enemyBases, odds, left, duel = false) {
   if (!LATE_FRONTS.front || p.front || game.horde || p.state !== 'Final Assault' || !target?.hq || game.time < (p.frontAt ?? 0)) return null;
   if (game.time < SECOND_FRONT.real || lateClock(game) < SECOND_FRONT.from) return null;
   p.frontAt = game.time + SECOND_FRONT.every;
@@ -87,7 +87,8 @@ export function openFront(game, civ, p, owned, target, enemyBases, odds, left) {
   if (!(odds(target, 1) >= CRUSH.odds) || !((p.adapt?.ratio ?? 0) >= SECOND_FRONT.lead)) return null;
   const pool = owned.filter((u) => fighter(u) && !u.inside && u.hp > u.maxHp * .5);
   if (pool.length < SECOND_FRONT.army) return null;
-  const sameOwnerOk = game.civs.filter((c) => !c.horde && !c.isRebel).length >= 3;
+  // fb/endgame (endgame.js ENDGAME.duel): a decided duel may open the front on another base of the same rival
+  const sameOwnerOk = duel || game.civs.filter((c) => !c.horde && !c.isRebel).length >= 3;
   const avoid = p.frontAvoid && p.frontAvoid.until > game.time ? p.frontAvoid.site : null;
   let best = null;
   for (const s of enemyBases) {
