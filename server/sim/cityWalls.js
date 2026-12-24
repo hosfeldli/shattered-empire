@@ -232,6 +232,23 @@ export function razeWalls(game, site) {
   game.wallsVer = (game.wallsVer || 0) + 1;
 }
 
+/** combined-check2: whether a walled site's ring is open somewhere (a breach, mended or not): its pieces are then no
+ * target of opportunity for hostiles (actionCombat.acquire), who storm the gap instead. */
+export function wallOpen(game, siteId) {
+  const site = game.siteById.get(siteId), e = site && wallIndex(game).sites.get(siteId);
+  return !!e && openGaps(game, site, e) > 0;
+}
+
+/** How many stretches of a walled base's layout no finished, standing piece covers (breaches, mended or not). */
+function openGaps(game, site, e) {
+  if (!site.wall) return 0;
+  const ix = wallIndex(game), known = ix.gaps.get(site.id);
+  if (known !== undefined) return known;
+  const n = wallLayout(game, site).filter((p) => !e.pieces.some((b) => onSpan(b, p.a))).length;
+  ix.gaps.set(site.id, n);
+  return n;
+}
+
 /** How many pieces of a walled base's current layout are missing (0 without a wall). */
 export function wallBreaches(game, site) {
   if (!site.wall) return 0;
@@ -254,7 +271,7 @@ export function wallIndex(game) {
   if (ix && ix.ver === ver) return ix;
   const zoneA = ix?.zoneA || new Int32Array(N), zoneB = ix?.zoneB || new Int32Array(N);
   if (ix?.any) { zoneA.fill(0); zoneB.fill(0); }
-  ix = { ver, any: false, zoneA, zoneB, sites: new Map(), breaches: new Map() };
+  ix = { ver, any: false, zoneA, zoneB, sites: new Map(), breaches: new Map(), gaps: new Map() };
   for (const b of game.buildings.values()) {
     if (!ACTION_BUILDINGS[b.type]?.wall || !b.done || !(b.hp > 0)) continue;
     let e = ix.sites.get(b.site);
@@ -361,8 +378,11 @@ function crossesStanding(e, a, b) {
 export function breachTarget(game, civ, site, from) {
   const e = wallIndex(game).sites.get(site.id);
   if (!e || !game.hostile(civ.id, e.owner)) return null;
-  // an open stretch of ground the hostile could walk through (a breach) needs no breaching
-  if (wallBreaches(game, site) > 0) return null;
+  // an open stretch of ground the hostile could walk through (a breach) needs no breaching. combined-check2: that
+  // includes a breach the owner is mending, whose new piece is still a construction site (it does not block until
+  // finished); counting it as closed sent the attackers back to the gate while the gap stood open, and an AI that
+  // mends every breach at once was never stormed
+  if (openGaps(game, site, e) > 0) return null;
   const list = e.gates.length ? e.gates : e.pieces;
   let best = null, bd = Infinity;
   for (const p of list) { const d = distance(p, from) + p.hp / 900; if (d < bd) { bd = d; best = p; } }
