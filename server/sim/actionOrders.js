@@ -11,7 +11,7 @@ import { INFANTRY } from './infantryBehaviour.js';   // posture paces (unitMotio
 import { FIRE } from './wildfire.js';   // R5 fire pace (read at run time only)
 import { speedMul } from './actionUnitUpgrades.js';   // R49: terrain lines, sprint (read at run time)
 import { transitPace } from './ruinPerks.js';   // fb/ruinperks: the metropolis's tunnels (infantry on own territory)
-import { gateRefusal, walledAt, wallIndex } from './cityWalls.js';   // fb/citywalls: gates are closed to hostiles
+import { breachMouth, gateRefusal, walledAt, wallIndex } from './cityWalls.js';   // fb/citywalls: gates are closed to hostiles
 
 const SIDESTEPS = [.34, -.34, .66, -.66, 1.04, -1.04, 1.48, -1.48];
 const YIELD_NEAR = [];   // unitMotion: scratch for an idle ally's yield-step clearance test
@@ -98,8 +98,8 @@ function steerGround0(x, z, soft) {
 }
 
 /**
- * fb/citywalls: a gate of a hostile walled city refused unit u's step (steerGround). Bound inside the walls: a unit that
- * can damage buildings attacks the gate and goes on to its goal once the gate falls (u.tacticalResume); one that cannot
+ * fb/citywalls: a gate of a hostile walled city refused unit u's step (steerGround). Bound inside the walls: through an
+ * open breach when the ring has one (wallpace, cityWalls.breachMouth); else a unit that can damage buildings attacks the gate and goes on to its goal once the gate falls (u.tacticalResume); one that cannot
  * halts. Bound past the city: it is routed round the city's inside (nav.avoidRoute). Refused again within 20 s (no way
  * round, or a stale plan led back to the gate): it halts. Handled at most once a second (u.wallAt), so never a route a tick.
  */
@@ -109,8 +109,23 @@ function gateRefused(game, u, def, g) {
   if (since < 1) return;
   const inside = walledAt(game, u.goal);
   if (inside && inside.site === g.site) {
-    const goal = u.goal;
+    const detour = u.tacticalResume?.breach ? u.tacticalResume : null, goal = detour ? detour.goal : u.goal;
+    // on the detour, a step refused while it turns away from the gate is only that step: it falls back to the gate after 8 s
+    if (detour && game.time - detour.at < 8) return;
     u.wallAt = game.time;
+    // wallpace: the ring is open somewhere (a breach): the unit walks round to it and on to its goal (u.tacticalResume,
+    // as a cover move does), routed outside the city (nav.avoidRoute), instead of stopping to batter the gate. Once per
+    // refusal streak: still refused 8 s into the detour (a stale plan, or the breach was closed), it falls back to the gate.
+    const mouth = !detour && breachMouth(game, g.site, u, def);
+    // outside the ring to the mouth (nav does not know the gate is shut: a route to the inner point ran along the gate),
+    // then in through the gap
+    const path = mouth && game.nav.avoidRoute(u, mouth.outer, def, wallIndex(game).sites.get(g.site).inner);
+    if (path?.length && game.nav.line(mouth.outer, mouth, def)) {
+      path.push({ x: mouth.x, z: mouth.z });
+      u.goal = { x: mouth.x, z: mouth.z }; u.path = path; u.blocked = 0; u.navVer = game.nav.terrainVersion;
+      u.tacticalResume = { goal, breach: true, at: game.time }; u.tacticalUntil = game.time + 60;
+      return;
+    }
     stopUnit(game, u);
     if (def.weapon && !def.defensiveOnly) { u.attack = g.id; u.mode = 'assault'; u.tacticalResume = { goal }; u.tacticalUntil = game.time + 120; }
     return;

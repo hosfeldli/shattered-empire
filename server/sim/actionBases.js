@@ -11,7 +11,7 @@ import { beginProduction, productionQueues as queuesOf, runProduction, warProduc
 import { baseAirCover, promoteUnits, researchStep, upgradeStep } from './actionUnitUpgrades.js';
 import { makeBuilding } from './unitShape.js';   // 2026-11-20 (BASE_MENU_REWORK.md)
 import { onEstablished, townIncome } from './ruinPerks.js';   // fb/ruinperks
-import { raiseWalls, wallBuilt, wallRadius, wallsRaised, wallWork } from './cityWalls.js';   // fb/citywalls
+import { raiseWalls, wallBreaches, wallBuilt, wallRadius, wallsRaised, wallWork } from './cityWalls.js';   // fb/citywalls
 import { WALLS } from './actionDefinitions.js';   // fb/citywalls
 
 const ERA = [0, 1, 2, 4];
@@ -443,6 +443,8 @@ export function fortifyBase(game, civ, site) {
   const missing = Array.from({ length: 6 }, (_, i) => i + 1).filter((i) => !existing.some((b) => b.perimeterSlot === i));
   // fb/citywalls: the purchase lays the wall ring too (level 1), and a rebuild mends its breaches (cityWalls.wallWork)
   const wall = wallWork(game, civ, site, { preview: true }), R = wallRadius(site);
+  // wallpace: breaches with hostile troops in them are not mended (cityWalls.MEND_CLEAR)
+  if (!missing.length && !wall.pieces && wallBreaches(game, site)) return { error: 'Hostile troops stand in the breaches: drive them off before mending the wall.', code: 'contested' };
   if (!missing.length && !wall.pieces) return { error: 'All six perimeter positions and the walls stand. Repair damaged defenses from their controls.' };
   // 2026-11-17: your own base's perimeter lots need not be in sight (a fogged outer lot no longer blocks the
   // purchase), and a lot that is blocked or contested is skipped: the positions that fit are built and paid for
