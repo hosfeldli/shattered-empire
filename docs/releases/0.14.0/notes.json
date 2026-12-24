@@ -102,7 +102,10 @@
       "Troops ordered into a walled city that has a breach now walk round to the gap and go in, instead of stopping to batter the gate.",
       "A breach can't be rebuilt while enemy troops stand in it: drive them off first. The AI also mends a city's breaches at most once a minute.",
       "AI sieges of walled cities: the attackers breach the gate instead of chasing defenders behind the wall, and idle troops at the walls shell or storm the headquarters.",
-      "AI players no longer raise their walls to sandbags or concrete before they have a real army."
+      "AI players no longer raise their walls to sandbags or concrete before they have a real army.",
+      "Beaches no longer have a dark, straight-edged strip running along them a little way up the sand. Wet sand now runs smoothly to the water and on under the clear shallows, on every coast and at every zoom.",
+      "The sand's inland edge follows the curve of the coast instead of breaking into straight segments along the map's hexes, and grass no longer draws a dark brown fringe where it fades into sand.",
+      "Fixed a small step in the ground at some lake edges."
      ]
     }
    ]
