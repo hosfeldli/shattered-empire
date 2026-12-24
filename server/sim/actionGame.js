@@ -43,7 +43,7 @@ import { applyUnitRules, normalizeRules, startResources } from './matchRules.js'
 import { applyLook, forestLevelOf, mapStyleOf, parseLook, sketchGen } from './sketchMaps.js';
 import { dayCycleOf } from './dayCycle.js';
 import { makeUnit } from './unitShape.js';   // Scale Phase 3: one hidden class for every unit
-import { razeWalls, wallBreaches, wallTiles } from './cityWalls.js';   // fb/citywalls
+import { razeWalls, rubbleWire, wallBreaches, wallRubble, wallTiles } from './cityWalls.js';   // fb/citywalls
 import { placeRocks, rocksWire } from './staticObstacles.js';   // fb/citywalls: large rocks block the ground
 import { stageWalls } from './devWallsScenario.js';   // fb/citywalls: the walls capture staging
 import { SOA_K } from '../snapBinary.js';
@@ -481,6 +481,7 @@ export class ActionGame extends Game {
     this.removeBuilding(b);
     // fb/citywalls: a destroyed wall piece is a breach (no ruin of its own: the client draws the rubble in the gap)
     if (b.wr !== undefined) {
+      wallRubble(this, site, b);   // fb/citywalls2: a heap of concrete in the gap (drawn only)
       if (site && (site.breachNotice ?? -30) + 20 < this.time) { site.breachNotice = this.time; this.notify(b.owner, `The walls of ${site.name} are breached.`, { kind: 'warning', tile: b.tile }); }
       emit(this, { k: 'breach', b: b.tile, bx: b.x, bz: b.z, ow: b.owner });
       return;
@@ -1557,7 +1558,8 @@ export class ActionGame extends Game {
       razed: s.razedAt != null && !hq ? s.razedTier || 1 : undefined,
       // 2026-11-18 (ROADS_AND_CLAIMS.md): an own captured city without a headquarters shows its settlement price, the
       // claim road included ({ materials, energy, road: segments, to: base name }); the plan cached at capture time
-      settle: own && s.slots && !s.hq ? this.settleWire(s, civ) : undefined };
+      settle: own && s.slots && !s.hq ? this.settleWire(s, civ) : undefined,
+      wallRubble: s.slots ? rubbleWire(s) : undefined, wallR: s.slots && s.wallR ? round(s.wallR, 1000) : undefined };   // fb/citywalls2: rubble in the wall's gaps (cityWalls.wallRubble)
   }
 
   settleWire(s, civ) {

@@ -111,6 +111,30 @@ export function wallLayout(game, site, R = wallRadius(site)) {
       if (ground[o]) gates.push({ gate: true, a: o * STEP, h: GATE_HALF * 1.6 / R + STEP / 2 });
     }
   }
+  // fb/citywalls2 (user: "Have there be multiple gates that friendly units can leave from"): gates spread round the
+  // whole ring, not only on the roads. While there are fewer than gateCount(R), one more goes into the widest stretch
+  // between gates, at the clear bearing nearest its middle (ground to stand on at the wall line and a step either side
+  // of it, no structure in the way), so troops leave and enter by whichever gate is nearest
+  const clearAt = (a, r) => {
+    const p = at(site, a, r), t = tileAt(p.x, p.z);
+    return t >= 0 && Number.isFinite(nav.cost(t, p.x, p.z, LIGHT_GROUND)) && !game.obstaclesAtTile(t).some((b) => b.wr === undefined && touchesBuilding(game, b, p.x, p.z, .2));
+  };
+  const clear = (a) => standable(a) && clearAt(a, R - .5) && clearAt(a, R + .5);
+  const tried = [];
+  for (let want = gateCount(R), guard = 0; gates.length < want && guard < 3 * want; guard++) {
+    let mid = 0, gap = 0;
+    if (!gates.length) gap = Math.PI * 2;
+    const order = gates.map((g) => norm(g.a)).sort((p, q) => p - q);
+    for (let i = 0; i < order.length; i++) {
+      const lo = order[i], w = order.length === 1 ? Math.PI * 2 : norm(order[(i + 1) % order.length] - lo), m = lo + w / 2;
+      if (w > gap && !tried.some((v) => Math.abs(angleOff(v, m)) < STEP)) { gap = w; mid = m; }
+    }
+    if (gap < Math.PI * 2 / want * .8) break;   // spread enough (and every wider stretch tried)
+    tried.push(mid);
+    let a = null;
+    for (let k = 0; k * STEP <= gap * .3 && a === null; k++) for (const sgn of k ? [1, -1] : [1]) if (a === null && clear(mid + sgn * k * STEP)) a = mid + sgn * k * STEP;
+    if (a !== null) gates.push({ gate: true, a: norm(a), h: GATE_HALF * 1.6 / R + STEP / 2 });
+  }
   // merge gates that touch
   gates.sort((p, q) => norm(p.a) - norm(q.a));
   for (let i = 0; i < gates.length && gates.length > 1; i++) {
@@ -131,6 +155,10 @@ export function wallLayout(game, site, R = wallRadius(site)) {
   return pieces.sort((p, q) => p.a - q.a);
 }
 const norm = (a) => { const t = Math.PI * 2; return ((a % t) + t) % t; };
+
+/** fb/citywalls2: how many gates a ring of radius R has at least (road gates come on top): four, one more per GATE_EVERY of circumference past that. */
+export const GATE_EVERY = 4.8;
+export const gateCount = (R) => Math.max(4, Math.round(Math.PI * 2 * R / GATE_EVERY));
 
 /** The hexes a piece touches (its arc sampled every .3, each sample's hex and its six neighbours). */
 export function wallTiles(b) {
@@ -162,6 +190,9 @@ function addPiece(game, owner, site, piece, R, level, { instant = false, duratio
 /** A piece finished (or placed finished): no unit stays inside its band, and the routes round it are planned again. */
 export function wallBuilt(game, b) {
   game.wallsVer = (game.wallsVer || 0) + 1;
+  // fb/citywalls2: the mended piece clears the rubble in its gap
+  const site = game.siteById.get(b.site);
+  if (site?.wallRubble) { site.wallRubble = site.wallRubble.filter((r) => !onSpan(b, r[0])); if (!site.wallRubble.length) site.wallRubble = undefined; }
   if (ACTION_BUILDINGS[b.type].passable) return;
   game.nav.invalidate(wallTiles(b), 'added');
   const near = game.movers.query(b.wcx, b.wcz, b.wr + 1, []);
@@ -225,10 +256,25 @@ export function wallsRaised(game, site, level) {
   game.wallsVer = (game.wallsVer || 0) + 1;
 }
 
+/**
+ * fb/citywalls2 (user: "when they're destroyed they should leave some rubble"): a finished piece destroyed leaves rubble
+ * in its gap, site.wallRubble [[bearing, half-span]] (saved with the site, sent as the site wire's wallRubble). Only
+ * drawn: the breach stays open ground. Cleared where a mended piece is finished (wallBuilt), and with the ring (razeWalls).
+ */
+export function wallRubble(game, site, b) {
+  if (!site || !b.done || b.wr === undefined) return;
+  const list = site.wallRubble ??= [];
+  if (list.some((r) => Math.abs(angleOff(r[0], b.wa)) < 1e-3)) return;
+  list.push([+b.wa.toFixed(4), +b.wh.toFixed(4)]);
+}
+
+/** The site wire's wallRubble: [bearing, half-span, ...] flat (undefined when there is none). */
+export const rubbleWire = (site) => site.wallRubble?.length ? site.wallRubble.flat() : undefined;
+
 /** The headquarters fell: its walls fall with it (the ruin is captured as before; a new owner builds its own). */
 export function razeWalls(game, site) {
   for (const b of piecesOf(game, site)) game.removeBuilding(b);
-  site.wall = 0; site.wallR = 0;
+  site.wall = 0; site.wallR = 0; site.wallRubble = undefined;   // (the destroyed base draws its own debris)
   game.wallsVer = (game.wallsVer || 0) + 1;
 }
 
@@ -271,7 +317,9 @@ export function wallIndex(game) {
   if (ix && ix.ver === ver) return ix;
   const zoneA = ix?.zoneA || new Int32Array(N), zoneB = ix?.zoneB || new Int32Array(N);
   if (ix?.any) { zoneA.fill(0); zoneB.fill(0); }
-  ix = { ver, any: false, zoneA, zoneB, sites: new Map(), breaches: new Map(), gaps: new Map() };
+  const edge = ix?.edge && ix.edge.length === N * 6 ? ix.edge : new Uint8Array(N * 6), edgeSite = ix?.edgeSite || new Int32Array(N * 6);
+  if (ix?.any) edge.fill(0);
+  ix = { ver, any: false, zoneA, zoneB, sites: new Map(), breaches: new Map(), gaps: new Map(), edge, edgeSite, owners: [], sideKeys: new Map() };
   for (const b of game.buildings.values()) {
     if (!ACTION_BUILDINGS[b.type]?.wall || !b.done || !(b.hp > 0)) continue;
     let e = ix.sites.get(b.site);
@@ -289,9 +337,128 @@ export function wallIndex(game) {
       if (d < e.r - .5) inner.push(t);
     }
     e.inner = new Set(inner);
+    // fb/citywalls2: where the ring is open, for the owner's side (a gate or a gap) and for hostiles (a gap only)
+    e.openAlly = openSpans(e, false); e.openFoe = openSpans(e, true);
+    if (!ix.owners.includes(e.owner)) ix.owners.push(e.owner);
   }
   game.wallIx = ix;
   return ix;
+}
+
+// ---- fb/citywalls2: the walls in the navigation graph -------------------------------------------------------------
+// (user: "Make pathing a priority": walls must be in the server nav graph, gates passable for owners and allies only,
+// breaches passable for all, not stop-and-retarget hacks.) The navigation asks with a side (nav.side: the mover's owner,
+// -1 for a neutral test such as a placement, which sees every gate open):
+//  - fine stage and motion (obstacleAt, the escape rule): a finished wall piece is solid for everyone; a finished gate is
+//    solid for a side hostile to the wall's owner (gateBlocks), open to the owner and its allies;
+//  - coarse hex graph (stepCost, flow fields): a hex edge whose centre line crosses a ring is closed for a side when no
+//    stretch of the ring open to that side (OPEN_NEED wide or more) meets the edge's window (wallEdgeBlocked), cached per
+//    edge and wall version;
+//  - caches (corridors, flow fields, failed routes, bad steps) carry sideKey(side): '' when no wall owner is hostile to
+//    the side (every gate open: the neutral answer, shared by all such sides), else a mask of the hostile wall owners, so
+//    at most one variant per alliance pattern (FFA: per player with walls), and '' everywhere when no wall stands.
+const SPAN_SAMPLES = 360, OPEN_NEED = .62, EDGE_SLACK = .35;
+
+/** Open stretches of a ring ({ a, h } bearings): not under a finished piece (gates count as closed when `foe`). */
+function openSpans(e, foe) {
+  const shut = new Uint8Array(SPAN_SAMPLES), step = Math.PI * 2 / SPAN_SAMPLES, cap = WALL_HALF / e.r;
+  for (const p of e.pieces) {
+    if (!foe && ACTION_BUILDINGS[p.type].passable) continue;
+    const lo = Math.floor((p.wa - p.wh - cap) / step), hi = Math.ceil((p.wa + p.wh + cap) / step);
+    for (let k = lo; k <= hi; k++) shut[((k % SPAN_SAMPLES) + SPAN_SAMPLES) % SPAN_SAMPLES] = 1;
+  }
+  const out = [];
+  let first = -1;
+  for (let k = 0; k < SPAN_SAMPLES; k++) if (shut[k]) { first = k; break; }
+  if (first < 0) return [{ a: 0, h: Math.PI }];
+  for (let k = first + 1, seen = 0; seen < SPAN_SAMPLES; ) {
+    const i = k % SPAN_SAMPLES;
+    if (shut[i]) { k++; seen++; continue; }
+    let n = 0;
+    while (!shut[(i + n) % SPAN_SAMPLES] && n < SPAN_SAMPLES) n++;
+    // samples i .. i + n - 1 are open: the stretch between the closed samples either side (less a sample's slack)
+    const h = (n - 1) * step / 2;
+    if (h * 2 * e.r >= OPEN_NEED) out.push({ a: norm((i + (n - 1) / 2) * step), h });
+    k += n; seen += n;
+  }
+  return out;
+}
+
+/** The side's cache key for walls: '' when no wall owner is hostile to `side` (or no wall stands), else a mask. */
+export function sideKey(game, side) {
+  if (!game.wallsVer || side < 0) return '';
+  const ix = wallIndex(game);
+  if (!ix.any) return '';
+  let k = ix.sideKeys.get(side);
+  if (k === undefined) {
+    let m = 0;
+    for (let i = 0; i < ix.owners.length; i++) if (game.hostile(ix.owners[i], side)) m |= 1 << i;
+    ix.sideKeys.set(side, k = m ? 'w' + m : '');
+  }
+  return k;
+}
+
+/** Whether a finished gate (wall piece b, passable) is closed to `side`. */
+export const gateBlocks = (game, b, side) => side >= 0 && game.hostile(b.owner, side);
+
+/**
+ * Whether the coarse step t -> n (n = NB[t * 6 + d]) crosses a walled ring with no opening for `side` near the crossing.
+ * Off the wall zones: one array read. Cached per edge: bit 1 worked out, 2 a ring is crossed, 4 closed to the owner's
+ * side, 8 closed to hostiles.
+ */
+export function wallEdgeBlocked(game, t, n, d, side) {
+  const ix = game.wallIx && game.wallIx.ver === (game.wallsVer || 0) ? game.wallIx : wallIndex(game);
+  if (!ix.any || !ix.zoneA[t] && !ix.zoneA[n]) return false;
+  const k = t * 6 + d;
+  let f = ix.edge[k];
+  if (!f) f = ix.edge[k] = edgeFlags(game, ix, t, n, k);
+  if (!(f & 2)) return false;
+  if (f & 4) return true;
+  if (!(f & 8)) return false;
+  const e = ix.sites.get(ix.edgeSite[k]);
+  return !!e && side >= 0 && game.hostile(e.owner, side);
+}
+
+function edgeFlags(game, ix, t, n, k) {
+  for (const id of [ix.zoneA[t], ix.zoneB[t], ix.zoneA[n], ix.zoneB[n]]) {
+    const e = id && ix.sites.get(id);
+    if (!e) continue;
+    const ax = dxBetween(e.cx, TILE_X[t]), az = TILE_Z[t] - e.cz, bx = dxBetween(e.cx, TILE_X[n]), bz = TILE_Z[n] - e.cz;
+    if ((ax * ax + az * az < e.r * e.r) === (bx * bx + bz * bz < e.r * e.r)) continue;
+    // the window: the bearings of the hexes' shared edge (its two corners, side 1) from the ring's centre, with slack
+    const mx = (ax + bx) / 2, mz = (az + bz) / 2, ex = bx - ax, ez = bz - az, el = Math.hypot(ex, ez) || 1;
+    const px = -ez / el * .5, pz = ex / el * .5;
+    const b1 = Math.atan2(mx + px, mz + pz), b2 = Math.atan2(mx - px, mz - pz);
+    const c = b1 + angleOff(b1, b2) / 2, h = Math.abs(angleOff(b1, b2)) / 2 + EDGE_SLACK / e.r;
+    const meets = (list) => list.some((o) => Math.abs(angleOff(o.a, c)) < o.h + h);
+    ix.edgeSite[k] = e.site;
+    return 1 | 2 | (meets(e.openAlly) ? 0 : 4) | (meets(e.openFoe) ? 0 : 8);
+  }
+  return 1;
+}
+
+/**
+ * fb/citywalls2: where a unit of `side` at `from` gets into (or out of) walled site `siteId`: the stretch open to that
+ * side nearest by bearing (a gap, or for the owner's side a gate too), as { a, inner, outer, kind: 'gap' | 'gate' } with
+ * a point inside the ring (inner) and one outside (outer) a body of `def` stands on; for a hostile side with the ring
+ * shut, the nearest gate to batter ({ kind: 'shut', gate, outer }). Null when the site has no standing wall. For the
+ * AI's siege targeting (fb/wallpace) and the router's fallback for goals inside a hostile ring.
+ */
+export function nearestOpening(game, siteId, side, from, def) {
+  const e = wallIndex(game).sites.get(siteId);
+  if (!e) return null;
+  const foe = side >= 0 && game.hostile(e.owner, side), bearing = Math.atan2(dxBetween(e.cx, from.x), from.z - e.cz);
+  const pt = (a, r) => ({ x: wrapX(e.cx + Math.sin(a) * r), z: e.cz + Math.cos(a) * r });
+  const list = (foe ? e.openFoe : e.openAlly).slice().sort((p, q) => Math.abs(angleOff(bearing, p.a)) - Math.abs(angleOff(bearing, q.a)));
+  for (const o of list) for (const off of [0, .4, -.4]) {
+    const a = o.a + off * o.h;
+    const inner = game.nav.nearest(pt(a, e.r - .8), def, .5), outer = game.nav.nearest(pt(a, e.r + .9), def, .5);
+    if (inner && outer) return { a, inner, outer, kind: e.gates.some((g) => onSpan(g, a)) ? 'gate' : 'gap' };
+  }
+  if (!foe || !e.gates.length) return null;
+  let best = null, bd = Infinity;
+  for (const g of e.gates) { const d = Math.abs(angleOff(bearing, g.wa)); if (d < bd) { bd = d; best = g; } }
+  return { a: best.wa, gate: best, outer: game.nav.nearest(pt(best.wa, e.r + .7), def, .6) || pt(best.wa, e.r + .7), kind: 'shut' };
 }
 
 /** The walled site entry whose ring holds point p (inside the band's inner edge), or null. */
