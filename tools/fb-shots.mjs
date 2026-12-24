@@ -12,6 +12,7 @@
 // --scenario=mire (shots2, 2026-12-20): a horde sandbox with the 'fbmire' staging (the Mire tide at a defended base, the Worm,
 // Spore Spires over held helicopters); its groups are mireworm, mirespire, mire, mirecreatures, mirehive (about 4 minutes),
 // and (blightatmo, 2026-12-22) mireatmo (the Blight sky, spore haze, a forced big-wave arrival and night wave) and mirecorrupt.
+// --only=mirescale (fb/mirescale, 2026-12-24): the tide on the defended line beside your units and base at close, tactical, operational and strategic zoom.
 // --scenario=ref (shoreline, 2026-12-22): the fixed reference views for visual reviews ('fbref' staging: a quiet sandbox, units of yours
 // on the coast), once per biome in --biomes (default temperate,autumn,boreal; fb/cleanup 2026-12-22: the arid biome is gone): <biome>_tactical / _operational / _strategic, the coast
 // close, with units, low, tactical, operational and far, river_close / river_tactical, mountain_close / mountain_tactical, lake_tactical,
