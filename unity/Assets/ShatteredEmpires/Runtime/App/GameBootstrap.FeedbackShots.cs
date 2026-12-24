@@ -116,7 +116,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" ? "fbveh" : group == "ruins" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
+            string RunOf(string group) => group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -601,6 +601,44 @@ namespace SE.Runtime.App
                         yield return Wait(5f);
                         Debug.Log($"FB-SHOTS perf ruins {zoomName}: {waitFps:0.0} fps, {1000f / Mathf.Max(.1f, waitFps):0.00} ms/frame");
                     }
+                }
+            }
+            // combined-check (2026-12-23): the body cam drive guard (CityRenderer.DriveGuard.cs) against a ruined city's
+            // destroyed compound ('fbruins'; -fb-only ruindrive). The first city's tank is ordered to a point just short of
+            // the wrecked headquarters (so its hull faces it), then driven straight at it with W from its own view: the
+            // log's distance to the centre must stop at the wreck's edge, not cross it.
+            if (Want("ruindrive") && battleUnits != null && battleUnits.Count > 0 && fbStage?["cities"] is JArray rdCities && rdCities.Count > 0)
+            {
+                var rc = P(rdCities[0]);
+                int tank = (int)battleUnits[0];
+                string Dist() => units.TryGetPosition(session.Units, tank, out var q)
+                    ? Mathf.Sqrt(Mathf.Pow(g.DxWrap(q.x, rc.x), 2) + Mathf.Pow(q.y - rc.z, 2)).ToString("F3", System.Globalization.CultureInfo.InvariantCulture) : "?";
+                if (units.TryGetPosition(session.Units, tank, out var t0))
+                {
+                    var away = new Vector2(-g.DxWrap(t0.x, rc.x), t0.y - rc.z).normalized;   // from the centre toward the tank
+                    var stop = new Vector2(rc.x, rc.z) + away * .85f;
+                    net.Command(new JObject { ["c"] = "move", ["units"] = new JArray(tank), ["point"] = new JObject { ["x"] = g.BaseX(stop.x), ["z"] = stop.y } }, r => { });
+                    Cam(rc, 3f, YawAlong(-away.x, -away.y) + 180f, 30f);
+                    yield return Wait(6f);
+                    Debug.Log("FB-SHOTS ruindrive start dist " + Dist());
+                    if (EnterBodyCam(tank))
+                    {
+                        yield return Wait(1.2f);
+                        bcSimDrive = new Vector2(0f, 1f);
+                        for (int k = 0; k < 16; k++)
+                        {
+                            yield return Wait(.5f);
+                            if (k % 4 == 3) yield return Shot("ruindrive_pov_" + k.ToString("00"));
+                            Debug.Log("FB-SHOTS ruindrive " + k.ToString("00") + " dist " + Dist() + " clear " + bcDriveClear.ToString("F3") + " speed " + units.Pov.Speed.ToString("F3"));
+                        }
+                        bcSimDrive = Vector2.zero;
+                        yield return Wait(2f);
+                        Debug.Log("FB-SHOTS ruindrive end dist " + Dist());
+                        ToggleBodyCam(-1);
+                        yield return Wait(.6f);
+                    }
+                    else Debug.Log("FB-SHOTS ruindrive: cannot open the body cam");
+                    Cam(rc, 3f, YawAlong(-away.x, -away.y) + 180f, 34f); yield return Settle(2f); yield return Shot("ruindrive_after");
                 }
             }
             // destroyedbase (2026-12-23): a base whose headquarters was destroyed ('fbrazed', or 'fbrazedold' for the old rule's
