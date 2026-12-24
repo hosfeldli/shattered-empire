@@ -16,6 +16,7 @@ Choose the camera scheme in Settings › Controls › Camera keys. "Arrow keys" 
 | **Select every unit** | **Ctrl+A** | **Ctrl+Q** | Same action with Ctrl: works world-wide. |
 | **Select production buildings** (`select_production`) | **E** | **E** | Every finished building of yours that trains units, anywhere on the map. Shift adds. |
 | **Select every building** | **Ctrl+E** | **Ctrl+E** | Same action with Ctrl. Towns stay with their base. |
+| **Select the selected types on screen** (`select_type`) | **Q** | **Y** | Every unit of yours on screen whose type matches any selected unit (with only buildings selected: their building types). Ctrl: the whole map. Shift adds. |
 | Same type on screen | double-click | double-click | Works on units and buildings (existing behaviour). |
 | **Same type everywhere** | **Ctrl + double-click** | **Ctrl + double-click** | Units and buildings. |
 | Attack move (`attack`) | **F** (was A) | F | Then click a destination. Press twice: every combat unit on screen. Ctrl+F: the whole army. With only production selected, sets an attack-move rally point. |

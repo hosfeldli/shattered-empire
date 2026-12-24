@@ -72,7 +72,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbwalls") return false;
+            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -116,7 +116,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "walls" ? "fbwalls" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" ? "fbveh" : group == "ruins" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : "fbshots";
+            string RunOf(string group) => group == "walls" ? "fbwalls" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" ? "fbveh" : group == "ruins" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -877,6 +877,31 @@ namespace SE.Runtime.App
                 hud?.DevSettingsPage(false); yield return Wait(.5f);
                 GameSettings.DayNightCycle = keepCycle;
                 fbDayTime = -1f;
+            }
+
+            // worldart (2026-12-23): the bridges ('fbbridges' staging, --scenario=bridges): every intact crossing close, low along
+            // the deck and at tactical zoom, by day, then the first two close at night. Names bridge_<n>_<timber|paved>_<view>.
+            if (Want("bridges") && fbStage?["bridges"] is JArray brs)
+            {
+                for (int k = 0; k < brs.Count; k++)
+                {
+                    var bp = P(brs[k]);
+                    string bn = "bridge_" + k + "_" + ((int)brs[k]["type"] == 1 ? "timber" : "paved");
+                    float by = 35f + k * 23f;
+                    Cam(bp, 2.4f, by, 30f); yield return Settle(k == 0 ? 3f : 1.5f); Cam(bp, 2.4f, by, 30f); yield return Shot(bn + "_close");
+                    Cam(bp, 1.7f, by + 95f, 12f); yield return Wait(.8f); yield return Shot(bn + "_low");
+                    Cam(bp, 6f, by); yield return Wait(.8f); yield return Shot(bn + "_tactical");
+                }
+                rts.PitchOverride = -1f;
+                fbDayTime = 1080f;
+                for (int k = 0; k < Mathf.Min(2, brs.Count); k++)
+                {
+                    var bp = P(brs[k]);
+                    Cam(bp, 2.4f, 35f + k * 23f, 30f); yield return Wait(1.2f);
+                    yield return Shot("bridge_" + k + "_" + ((int)brs[k]["type"] == 1 ? "timber" : "paved") + "_night");
+                }
+                fbDayTime = -1f;
+                rts.PitchOverride = -1f;
             }
 
             if (Want("readable"))
@@ -2100,7 +2125,7 @@ namespace SE.Runtime.App
                 int bcFoe = fbStage?["target"] != null ? (int)fbStage["target"] : 0;
                 IEnumerator BcSequence(string name, int frames, float every = .25f)
                 {
-                    for (int k = 0; k < frames; k++) { yield return Wait(every); yield return Shot("bodycam_" + name + "_" + k.ToString("00")); Debug.Log("FB-SHOTS bodycam " + name + "_" + k.ToString("00") + PovLine() + " close " + units.CloseDrawn); }
+                    for (int k = 0; k < frames; k++) { yield return Wait(every); yield return Shot("bodycam_" + name + "_" + k.ToString("00")); Debug.Log("FB-SHOTS bodycam " + name + "_" + k.ToString("00") + PovLine() + " close " + units.CloseDrawn + " arms " + units.PovArmsAdded + " " + bodyCam.SightInfo); }
                 }
                 int bcRifleFoe = fbStage?["rifleTarget"] != null ? (int)fbStage["rifleTarget"] : 0;
                 if (bcRifleFoe <= 0) bcRifleFoe = bcFoe;
@@ -2217,7 +2242,7 @@ namespace SE.Runtime.App
                     {
                         bcSimDrive = keys[s];
                         for (int k = 0; k < frames[s]; k++) { yield return Wait(.35f); yield return Shot("bodycam_drive_" + tag + "_" + (n++).ToString("00")); }
-                        Debug.Log("FB-SHOTS bodycam drive " + tag + " keys " + keys[s] + " at " + BcPos(id) + " speed " + units.Pov.Speed.ToString("F3") + " reply '" + bcDriveReply + "'");
+                        Debug.Log("FB-SHOTS bodycam drive " + tag + " keys " + keys[s] + " at " + BcPos(id) + " speed " + units.Pov.Speed.ToString("F3") + " reply '" + bcDriveReply + "' clear " + bcDriveClear.ToString("F3"));
                     }
                     bcSimDrive = Vector2.zero;
                     yield return Wait(2f);

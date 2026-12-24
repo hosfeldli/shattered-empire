@@ -7,6 +7,7 @@ namespace SE.Runtime.Rendering
     public static class RenderResources
     {
         public static Material Instanced, InstancedGloss, Foliage, TreeFoliage, GroundCover, Terrain, Water, Additive, AlphaBlend;
+        public static Material UnitInstanced, UnitInstancedGloss;
         /// <summary>Shoreline lane (2026-12-22): the in-game sea, lakes and rivers (WaterSurface.shader: depth colour, shore foam,
         /// flowing rivers). Water (Water.shader) stays for anything else that draws with it.</summary>
         public static Material WaterSurface;
@@ -39,6 +40,12 @@ namespace SE.Runtime.Rendering
             Instanced = Make("Shaders/InstancedLit", "SE Instanced");
             InstancedGloss = Make("Shaders/InstancedLit", "SE Instanced Gloss");
             InstancedGloss.SetFloat("_Gloss", 0.6f);
+            // bodycam3: the units' copies, never faded at the body cam's lens (InstancedLit SE_LensClip: their own hull, turret
+            // and gun sit right at a mounted camera)
+            UnitInstanced = new Material(Instanced) { name = "SE Unit" };
+            UnitInstanced.SetFloat("_KeepLens", 1f);
+            UnitInstancedGloss = new Material(InstancedGloss) { name = "SE Unit Gloss" };
+            UnitInstancedGloss.SetFloat("_KeepLens", 1f);
             Foliage = new Material(Instanced) { name = "SE Foliage" };
             Foliage.SetFloat("_Wind", 1f);
             Foliage.SetFloat("_Cull", 0f);

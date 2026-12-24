@@ -189,7 +189,7 @@ namespace SE.Runtime.Military
             };
             for (int i = 0; i < batches.Length; i++)
             {
-                batches[i] = new InstanceBatch(meshes[i], i == (int)Model.Fighter || i == (int)Model.Bomber ? RenderResources.InstancedGloss : RenderResources.Instanced, 512)
+                batches[i] = new InstanceBatch(meshes[i], i == (int)Model.Fighter || i == (int)Model.Bomber ? RenderResources.UnitInstancedGloss : RenderResources.UnitInstanced, 512)
                 {
                     Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f),
                     Buffering = 3,   // rewritten every frame
@@ -220,7 +220,7 @@ namespace SE.Runtime.Military
                 MilitaryMeshes.RepairDrone, MilitaryMeshes.RepairRotor, MilitaryMeshes.DroneCase,
             };
             for (int i = 0; i < detailed.Length; i++)
-                details[i] = new InstanceBatch(detailed[i], RenderResources.Instanced, 64)
+                details[i] = new InstanceBatch(detailed[i], RenderResources.UnitInstanced, 64)
                 {
                     Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f),
                     Buffering = 3,
@@ -920,6 +920,9 @@ namespace SE.Runtime.Military
             float dt, float shotAge, float4 body, float ground, SE.Core.World.TerrainView view, float x, float z, int equipment, bool assisting,
             bool underFire, float2 threat, int deployHint, int alive = 6, int posture = 0, int suppression = 0)
         {
+            // bodycam3 (coordinator: "the squad lying prone at rest in body cam looked odd"): the squad carrying the body cam
+            // kneels where the server has it lying down by choice (the expected-fight posture); pinned (suppressed) it stays down
+            if (id == PovUnit && posture == 2 && suppression < 2) posture = 1;
             bool flaming = level == 2 && Flaming(id, time);   // flame2: the flame troopers hold the wand while volleys come
             int flameMen = torsoOf[slot] == Detail.Rifle ? (equipment >> KitFlameShift) & 3 : 0;
             var wandSet = new WandSet();

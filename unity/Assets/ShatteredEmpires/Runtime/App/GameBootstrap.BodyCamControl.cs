@@ -24,6 +24,8 @@ namespace SE.Runtime.App
     public sealed partial class GameBootstrap
     {
         static readonly int FirstPersonId = Shader.PropertyToID("_SE_FirstPerson");
+        static readonly int FillId = Shader.PropertyToID("_SE_BodyCamFill");
+        const float BodyCamFill = .6f;
         /// <summary>Degrees of look per pixel of mouse movement.</summary>
         const float BodyCamLookPerPixel = .11f;
         /// <summary>Seconds between drive orders while a key is held (the server drops faster ones: actionGame.js).</summary>
@@ -34,6 +36,7 @@ namespace SE.Runtime.App
         Vector3 bcDriveDir;
         /// <summary>The capture tools' stand-in for the drive keys (x: D minus A, y: W minus S); zero: the keyboard.</summary>
         Vector2 bcSimDrive;
+        float bcDriveClear = -1f;
         string bcDriveReply = "";   // the server's answer to the last drive order (capture logs)
 
         /// <summary>BodyCamBegin, every frame: the overlays, the cursor, the look and the drive keys.</summary>
@@ -44,6 +47,7 @@ namespace SE.Runtime.App
             {
                 bcOverlaysHidden = shown;
                 Shader.SetGlobalFloat(FirstPersonId, shown ? 1f : 0f);
+                Shader.SetGlobalFloat(FillId, shown ? BodyCamFill : 0f);   // bodycam3: the ambient fill for faces in shade up close
             }
             UnitRenderer.HideOverlays = shown;
             InputFacade.BodyCamKeys = shown;
@@ -113,6 +117,19 @@ namespace SE.Runtime.App
                     reach = .5f;    // about 12 m (the server takes up to .6): the vehicle keeps rolling between orders
                 }
                 dir.y = 0f; dir.Normalize();
+                // bodycam3: ruins, decor houses and base dressing are composed on the client only, so the server's paths
+                // run through them; the drive stops short of their walls instead (CityRenderer.DriveGuard.cs)
+                bool vehicle = bodyCam.Category != 0;
+                float clear = city != null ? city.ClearAhead(pov.Point, dir, reach, vehicle ? .035f : .009f, vehicle ? .05f : .06f) : reach;
+                bcDriveClear = clear;
+                if (clear < (vehicle ? .03f : .012f))
+                {
+                    if (bcDriving && net != null && bcDriveUnit > 0)
+                        net.Command(new JObject { ["c"] = "move", ["units"] = new JArray(bcDriveUnit), ["drive"] = true, ["stop"] = true }, reply => { });
+                    bcDriving = false; bcDriveDir = Vector3.zero;
+                    return;
+                }
+                reach = clear;
                 bool turned = Vector3.Angle(dir, bcDriveDir) > 20f;
                 if (povNow && (!bcDriving || Time.unscaledTime - bcDriveAt >= (turned ? .15f : DriveInterval)))
                 {

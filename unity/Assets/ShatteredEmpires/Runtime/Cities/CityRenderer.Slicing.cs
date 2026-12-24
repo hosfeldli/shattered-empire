@@ -354,7 +354,7 @@ namespace SE.Runtime.Cities
             var origin = new float2(site.X, site.Z);
             var nodes = lots.Select(p => origin + (new float2(p.X, p.Z) - origin) * .57f).ToArray();
             // a destroyed base keeps its paved roads and pads (scorched by DestroyedBaseGround), not an abandoned town's wear
-            bool restored = site.Headquarters != 0 || site.Razed;
+            bool restored = site.Headquarters != 0 || DestroyedLook(site);
             double s0 = ComposeActiveMs();
             var network = BuildCompoundRoadNetwork(site, lots, nodes);
             // published for the road queries (trench crossings follow the roads actually drawn)
@@ -389,8 +389,7 @@ namespace SE.Runtime.Cities
                 var parcel = lots[i];
                 bool occupied = structures.Buildings.Values.Any(b => b.City == site.Id && b.Slot == parcel.Id);
                 if (occupied) continue;
-                if (site.Razed) DestroyedBaseParcel(parcel);   // the lost facility's shell, not an old town block
-                else HistoricalBlock(parcel, site.Kind);
+                DestroyedBaseParcel(parcel, site);   // allruins: a burnt shell, rubble or a bare pad (CityRenderer.DestroyedBase.cs)
             }
             NoteBaseStage(4, ComposeActiveMs() - s4);
             EndBaseRecord(site.Id, record, outerMin, outerMax, flagStart);
@@ -555,7 +554,7 @@ namespace SE.Runtime.Cities
         IEnumerator<bool> ComposeBasePresentationSteps(ObjectiveSite site, BaseParcel[] lots, float2[] nodes)
         {
             bool held = site.Headquarters != 0 && site.Owner >= 0;
-            if (!held && site.Headquarters == 0 && site.Razed) DestroyedBaseGround(site, lots);
+            if (!held && DestroyedLook(site)) DestroyedBaseGround(site, lots);
             if (!held) yield break;
             var origin = new float2(site.X, site.Z);
             float memory = site.Memory ? .62f : 1f;

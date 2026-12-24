@@ -408,12 +408,52 @@ namespace SE.Runtime.Cities
             : w.Road[tile] != 0 ? SpanLevel(w, tile)
             : (w.View.Water[tile] > -1e8f ? w.View.Water[tile] : w.Height[tile] + WorldModel.RiverDepth) + DeckClearance;
 
+        /// <summary>
+        /// worldart 2026-12-23: how far (x, z) lies outside the drawn channel of river hex t (CityRenderer.OnRiverChannel's
+        /// shape: the centre to the upstream and downstream edges, its half-width by flow bucket), in world units; 0 on it.
+        /// </summary>
+        public static float ChannelDistance(WorldModel w, int t, float x, float z)
+        {
+            float half = math.min(.33f, .13f + (math.max(1, w.FlowBucket(t)) - 1) * .05f) * 1.45f;
+            var c = new float2(w.Grid.NearX(w.Grid.CenterX(t), x), w.Grid.CenterZ(t));
+            var p = new float2(x, z);
+            float best = math.distance(p, c);
+            int downstream = w.FlowDir(t);
+            for (int d = 0; d < 6; d++)
+            {
+                int n = w.Grid.Nb[t * 6 + d];
+                if (n < 0 || (d != downstream && !(w.IsRiver(n) && w.FlowDir(n) == (d + 3) % 6))) continue;
+                var e = new float2(HexMath.DirX[d], HexMath.DirZ[d]) * Inradius;
+                float s = math.saturate(math.dot(p - c, e) / math.lengthsq(e));
+                best = math.min(best, math.distance(p, c + e * s));
+            }
+            return math.max(0f, best - half);
+        }
+
+        /// <summary>Over this much ground beside a river's drawn channel the level deck grades back down to the terrain.</summary>
+        const float ChannelRamp = .75f;
+
+        /// <summary>
+        /// worldart 2026-12-23: the deck height at (x, z) in wet hex t. A lake or the sea keeps the level span; in a river hex
+        /// the deck is level over the drawn channel and its banks and grades down to the ground beyond (a road that runs along
+        /// a river hex no longer rides a viaduct over the dry part of the hex).
+        /// </summary>
+        static float WetDeck(WorldModel w, int t, float deck, float x, float z, float ground)
+        {
+            if (!w.IsRiver(t) || w.View.Water[t] > -1e8f) return Mathf.Max(ground, deck);
+            // the nearest drawn channel of this hex and its river neighbours, so two river hexes agree on their shared edge
+            float dist = ChannelDistance(w, t, x, z);
+            for (int d = 0; d < 6; d++) { int n = w.Grid.Nb[t * 6 + d]; if (n >= 0 && w.IsRiver(n) && w.View.Water[n] <= -1e8f) dist = math.min(dist, ChannelDistance(w, n, x, z)); }
+            float ramp = math.smoothstep(0f, 1f, math.saturate((dist - .08f) / ChannelRamp));
+            return Mathf.Max(ground, math.lerp(deck, ground, ramp));
+        }
+
         public static float SupportHeight(WorldModel w, float x, float z)
         {
             float ground = w.GroundHeight(x, z);
             int tile = w.Grid.TileAt(x, z);
             if (tile < 0 || w.Road[tile] == 0) return ground;
-            if (IsWet(w, tile)) return Mathf.Max(ground, SpanLevel(w, tile) + .006f);
+            if (IsWet(w, tile)) return WetDeck(w, tile, SpanLevel(w, tile) + .006f, x, z, ground);
             for (int d = 0; d < 6; d++)
             {
                 int n = w.Grid.Nb[tile * 6 + d];
@@ -421,7 +461,9 @@ namespace SE.Runtime.Cities
                 var edge = Mid(w, tile, d); var away = math.normalizesafe(Centre(w, tile) - edge);
                 float along = math.dot(new float2(x, z) - edge, away);
                 float ramp = math.smoothstep(0, 1, math.saturate(along / 1.65f));
-                ground = Mathf.Max(ground, math.lerp(SpanLevel(w, n) + .006f, ground, ramp));
+                // the approach starts from the wet hex's deck where the road meets it (graded too, so the two hexes agree)
+                float start = WetDeck(w, n, SpanLevel(w, n) + .006f, edge.x, edge.y, w.GroundHeight(edge.x, edge.y));
+                ground = Mathf.Max(ground, math.lerp(start, ground, ramp));
             }
             return ground;
         }
@@ -458,7 +500,7 @@ namespace SE.Runtime.Cities
             if (float.IsNegativeInfinity(deck)) return Mathf.Max(y + .006f, SupportHeight(w, x, z));
             int tile = w.Grid.TileAt(x, z);
             // The span is level; its dry bank tiles grade back into the terrain.
-            return tile >= 0 && !IsWet(w, tile) ? Mathf.Max(y + .006f, SupportHeight(w, x, z)) : Mathf.Max(y, deck) + .006f;
+            return tile >= 0 && !IsWet(w, tile) ? Mathf.Max(y + .006f, SupportHeight(w, x, z)) : (tile >= 0 ? WetDeck(w, tile, deck, x, z, y) : Mathf.Max(y, deck)) + .006f;
         }
     }
 }

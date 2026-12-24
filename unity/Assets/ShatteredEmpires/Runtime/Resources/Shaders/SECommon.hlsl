@@ -353,6 +353,18 @@ float _SE_UnitLift;   // lighting pass (2026-12-22): troop and vehicle materials
 // linear colour). The land stays dark blue; troop and vehicle materials get a floor of cool ambient, a top light and a rim
 // that outlines them against the ground, so a squad reads at tactical zoom in the dark.
 float4 _SE_UnitNight;
+// worldart 2026-12-23: smoke at night. Without it a dark plume's albedo times the weak night light read as a black hole.
+// The smoke's colour lightens toward grey and takes a moonlit floor (gamma space, as the particle colours), and its thin
+// edges catch the moon, so a plume reads dark grey-blue with lit edges. 0 by day (_SE_UnitNight.x is the night weight).
+half3 SE_SmokeNight(half3 color, half3 albedo, half rim)
+{
+    half k = (half)_SE_UnitNight.x;
+    if (k <= 0.0h) return color;
+    half3 moon = sqrt(max((half3)_SE_UnitNight.yzw, 0.0h));
+    half3 tint = lerp(albedo, half3(.5h, .5h, .5h), .55h);
+    color = max(color, tint * moon * (.72h * k));
+    return color + tint * moon * rim * (.55h * k);
+}
 half3 SE_UnitNightLift(half3 color, half3 albedoLinear, half3 n, half3 v)
 {
     half k = (half)_SE_UnitNight.x;

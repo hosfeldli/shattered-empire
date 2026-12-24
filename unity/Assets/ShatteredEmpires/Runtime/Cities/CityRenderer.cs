@@ -18,23 +18,22 @@ namespace SE.Runtime.Cities
     /// </summary>
     public sealed unsafe partial class CityRenderer : IDisposable
     {
-        enum Part { Box, Roof, Cylinder, Cone, Skyscraper, Silo, Chimney, Crane, Ship, Broken, Dome, Car, Truck,
-            Concrete, Brick, Siding, Glass, Asphalt, MetalRoof, Shell, Collapse, Tree, Dish, Wire, TankObstacle, StrategicHatch, Sandbag,
+        // allruins (2026-12-23, user: "Replace all ruins with the destroyed base visual and remove the old ruins"): the
+        // town ruin kit (ruined houses, halls, mid-rise frames, town yards and the code-built shells) is gone; every ruin
+        // draws as a destroyed base (CityRenderer.DestroyedBase.cs). The rubble mounds stay (RubbleA, CollapseB, RubbleC).
+        enum Part { Box, Roof, Cylinder, Cone, Skyscraper, Silo, Chimney, Crane, Ship, Dome, Car, Truck,
+            Concrete, Brick, Siding, Glass, Asphalt, MetalRoof, RubbleA, Tree, Dish, Wire, TankObstacle, StrategicHatch, Sandbag,
             BaseTown, BaseBarracks, BaseDepot, BaseMotorWorks, BasePower,
             DefBarricade, DefGuardPost, DefBunker, DefAtBase, DefAaBase, DefMgBase, DefFort, DefSensor, DefArtilleryBase, DefRepair, DefWall,
-            // env-art 2026-12-12: variants of the authored town ruin kit (tools/blender/build_town.py), picked per instance in Put
-            ShellB, ShellC, CollapseB, Yard, ShellD, Lamp, CarWreck,
-            // env-art round 2: two more house styles, a burnt timber mound, and every house / mound / hall mirrored (_M models)
-            ShellE, ShellF, CollapseC, ShellM, ShellBM, ShellCM, ShellEM, ShellFM, CollapseM, CollapseCM, ShellDM,
+            // rubble mounds, the street lamp and the scout-car wreck (tools/blender/build_town.py)
+            CollapseB, Lamp, CarWreck, RubbleC,
             // roads art 2026-12-13: the bridge kit (tools/blender/build_bridges.py; CityRenderer.Bridges.cs), meshes in this order
             BrStoneBay, BrStoneBayD, BrStoneRail, BrStoneRailD, BrStonePier, BrStoneAbut, BrStoneFallen,
             BrSteelBay, BrSteelBayD, BrSteelRail, BrSteelRailD, BrSteelPier, BrConcAbut, BrSteelFallen,
             BrTimberBay, BrTimberBayD, BrTimberRail, BrTimberRailD, BrTimberPier, BrTimberAbut, BrTimberFallen,
             BrTrussBay, BrTrussBayD, BrSteelCap,
             // 2026-12-19: the leaf-card shrub (MeshKit.Shrub, tools/blender/build_shrubs.py), its mesh appended after the bridge kit
-            Shrub,
-            // ruins overhaul 2026-12-22: the low wide mid-rise ruin (RuinFrame_B) and both mid-rise ruins mirrored, after the shrub
-            BrokenB, BrokenM, BrokenBM, Count }
+            Shrub, Count }
 
         sealed class Cell
         {
@@ -293,8 +292,8 @@ namespace SE.Runtime.Cities
             if (satelliteDish == null) satelliteDish = WorldMeshes.SatelliteDish();
             var cell = new Cell { Preview = preview };
             Mesh[] meshes ={ MeshKit.Box, MeshKit.Roof, MeshKit.Cylinder, MeshKit.Cone, MeshKit.Skyscraper, MeshKit.Silo,
-                MeshKit.Chimney, MeshKit.Crane, MeshKit.ShipHull, ModelLibrary.Or("RuinFrame_A", MeshKit.BrokenTower), MeshKit.Dome, MeshKit.Car, MilitaryMeshes.CargoTruck,
-                MeshKit.Box, MeshKit.Box, MeshKit.Box, MeshKit.Box, MeshKit.Box, MeshKit.Roof, ModelLibrary.Or("RuinHouse_A", MeshKit.RuinShell),
+                MeshKit.Chimney, MeshKit.Crane, MeshKit.ShipHull, MeshKit.Dome, MeshKit.Car, MilitaryMeshes.CargoTruck,
+                MeshKit.Box, MeshKit.Box, MeshKit.Box, MeshKit.Box, MeshKit.Box, MeshKit.Roof,
                 ModelLibrary.Or("RubbleMound_A", MeshKit.CollapsedBlock), MeshKit.Deciduous, satelliteDish, MeshKit.Coil, MeshKit.TankObstacle, MeshKit.StrategicHatch, ModelLibrary.Or("Prop_Sandbag", MeshKit.Sandbag),   // artaudit 2026-12-23: a filled, tied bag (tools/blender/build_sandbag.py)
                 AuthoredMesh(Part.BaseTown, MeshKit.Box), AuthoredMesh(Part.BaseBarracks, MeshKit.Box), AuthoredMesh(Part.BaseDepot, MeshKit.Box),
                 AuthoredMesh(Part.BaseMotorWorks, MeshKit.Box), AuthoredMesh(Part.BasePower, MeshKit.Box),
@@ -302,21 +301,11 @@ namespace SE.Runtime.Cities
                 AuthoredMesh(Part.DefAtBase, MeshKit.Box), AuthoredMesh(Part.DefAaBase, MeshKit.Box), AuthoredMesh(Part.DefMgBase, MeshKit.Box),
                 AuthoredMesh(Part.DefFort, MeshKit.Box), AuthoredMesh(Part.DefSensor, MeshKit.Box), AuthoredMesh(Part.DefArtilleryBase, MeshKit.Box),
                 AuthoredMesh(Part.DefRepair, MeshKit.Box), AuthoredMesh(Part.DefWall, MeshKit.Box),
-                ModelLibrary.Or("RuinHouse_B", MeshKit.RuinShell), ModelLibrary.Or("RuinHouse_C", MeshKit.RuinShell),
-                ModelLibrary.Or("RubbleMound_B", MeshKit.CollapsedBlock), ModelLibrary.Or("TownYard_A", MeshKit.Box), ModelLibrary.Or("RuinHall_A", MeshKit.RuinShell), ModelLibrary.Or("StreetLamp_A", MeshKit.Cylinder), ModelLibrary.Or("Wreck_Light", MeshKit.Box),
-                ModelLibrary.Or("RuinHouse_D", MeshKit.RuinShell), ModelLibrary.Or("RuinHouse_E", MeshKit.RuinShell), ModelLibrary.Or("RubbleMound_C", MeshKit.CollapsedBlock),
-                ModelLibrary.Or("RuinHouse_A_M", MeshKit.RuinShell), ModelLibrary.Or("RuinHouse_B_M", MeshKit.RuinShell), ModelLibrary.Or("RuinHouse_C_M", MeshKit.RuinShell),
-                ModelLibrary.Or("RuinHouse_D_M", MeshKit.RuinShell), ModelLibrary.Or("RuinHouse_E_M", MeshKit.RuinShell),
-                ModelLibrary.Or("RubbleMound_A_M", MeshKit.CollapsedBlock), ModelLibrary.Or("RubbleMound_C_M", MeshKit.CollapsedBlock), ModelLibrary.Or("RuinHall_A_M", MeshKit.RuinShell) };
+                ModelLibrary.Or("RubbleMound_B", MeshKit.CollapsedBlock), ModelLibrary.Or("StreetLamp_A", MeshKit.Cylinder), ModelLibrary.Or("Wreck_Light", MeshKit.Box),
+                ModelLibrary.Or("RubbleMound_C", MeshKit.CollapsedBlock) };
             // roads art 2026-12-13: the bridge kit after the town kit (Part.BrStoneBay onward)
             { var kit = BridgeMeshes(); int at = meshes.Length; System.Array.Resize(ref meshes, at + kit.Length); kit.CopyTo(meshes, at); }
             { int at = meshes.Length; System.Array.Resize(ref meshes, at + 1); meshes[at] = MeshKit.Shrub; }   // Part.Shrub (2026-12-19)
-            {   // Part.BrokenB, BrokenM, BrokenBM (ruins overhaul 2026-12-22)
-                int at = meshes.Length; System.Array.Resize(ref meshes, at + 3);
-                meshes[at] = ModelLibrary.Or("RuinFrame_B", MeshKit.BrokenTower);
-                meshes[at + 1] = ModelLibrary.Or("RuinFrame_A_M", MeshKit.BrokenTower);
-                meshes[at + 2] = ModelLibrary.Or("RuinFrame_B_M", MeshKit.BrokenTower);
-            }
             for (int i = 0; i < cell.Batches.Length; i++)
             {
                 SurfaceKind material = (Part)i switch
@@ -345,63 +334,12 @@ namespace SE.Runtime.Cities
         void Put(Part part, float3 mapPos, float mapYaw, float3 size, float3 color, float emission = 0)
         {
             if (part == Part.Car || part == Part.Truck) return;
-            if (part is Part.Shell or Part.Collapse or Part.Broken or Part.ShellD) RuinKit(ref part, mapPos, ref size, ref color);
             var p = MapSpace.W(mapPos);
             var data = InstanceData.TRS(p, MapSpace.Yaw(mapYaw), size, new float4(color, emission));
             current.Batches[(int)part].Add(data);
             instanceTap?.Add(((int)part, data));
             float r = math.max(size.x, size.z);
             bmin = math.min(bmin, p - new float3(r, 0, r)); bmax = math.max(bmax, p + new float3(r, size.y, r));
-        }
-
-        /// <summary>
-        /// env-art 2026-12-12: the town ruin kit (tools/blender/build_town.py) is authored at real proportions and normalized
-        /// to the unit box, height ratio H (houses .66, mounds .42, the concrete frame 2.4). A recipe size that squashes or
-        /// stretches it far from H is pulled back toward it (visual height only; footprints keep x/z), and houses and mounds
-        /// pick a variant from the instance position (stable across recomposes).
-        /// </summary>
-        static void RuinKit(ref Part part, float3 mapPos, ref float3 size, ref float3 color)
-        {
-            // ruins overhaul 2026-12-22 (user: "scaled better to the game"): the kit is authored at true frontages now
-            // (build_town.py: a house 10 m with 2.2 m doors, a mid-rise block 16 m, a hall 20 m), so a ruin drawn much
-            // smaller than that shrinks its doors below a soldier. A house is never under .38 units (9.5 m) across, a
-            // mid-rise block never under .46 (11.5 m); the recipes ask for about that (R16 had .30 against the old kit).
-            float least = math.min(size.x, size.z);
-            float floor = part == Part.Shell ? .38f : part == Part.Broken ? .46f : 0f;
-            if (least > 1e-4f && least < floor) size *= math.min(floor / least, 1.5f);
-            uint h = unchecked((uint)((int)math.floor(mapPos.x * 37.1f) * 73856093 + (int)math.floor(mapPos.z * 41.3f) * 19349663));
-            h = (h ^ (h >> 13)) * 1274126177u;
-            float v = ((h ^ (h >> 16)) & 0xffff) / 65536f;
-            uint h2 = (h ^ (h >> 16)) * 2246822519u;
-            bool mirror = (h2 & 0x10000u) != 0;
-            // the mid-rise ruin: four storeys (RuinFrame_A, H .88) or three with a lost wing (RuinFrame_B, H .68); the old
-            // eight-storey frame (H 2.4, a 21 m pencil tower on an 8 m plot) is gone
-            bool lowBlock = part == Part.Broken && ((h2 >> 20) & 1u) != 0;
-            float w = math.sqrt(math.max(size.x * size.z, 1e-6f));
-            float natural = part == Part.Shell ? .92f : part == Part.ShellD ? .5f : part == Part.Collapse ? .42f : lowBlock ? .68f : .88f;
-            size.y = math.clamp(size.y, w * natural * .8f, w * natural * 1.25f);
-            if (part == Part.Broken) part = lowBlock ? (mirror ? Part.BrokenBM : Part.BrokenB) : (mirror ? Part.BrokenM : Part.Broken);
-            // env-art round 2: five house styles, three mounds, each one way round or mirrored (_M), so a street of
-            // ruins never shows the same model twice the same way
-            if (part == Part.Shell)
-            {
-                int k = (int)(v * 5f);
-                part = k switch
-                {
-                    0 => mirror ? Part.ShellM : Part.Shell,
-                    1 => mirror ? Part.ShellBM : Part.ShellB,
-                    2 => mirror ? Part.ShellCM : Part.ShellC,
-                    3 => mirror ? Part.ShellEM : Part.ShellE,
-                    _ => mirror ? Part.ShellFM : Part.ShellF,
-                };
-            }
-            else if (part == Part.Collapse)
-                part = v < .3f ? Part.CollapseB : v < .62f ? (mirror ? Part.CollapseCM : Part.CollapseC) : (mirror ? Part.CollapseM : Part.Collapse);
-            else if (part == Part.ShellD && mirror) part = Part.ShellDM;
-            // and a per-instance colour drift (the baked palette carries the material; this shifts weathering and age):
-            // value .88-1.06, a little warmer or cooler
-            float tone = ((h2 >> 4) & 0xff) / 255f, warm = (((h2 >> 12) & 0xff) / 255f - .5f) * .08f;
-            color *= (.88f + tone * .18f) * new float3(1 + warm, 1, 1 - warm);
         }
 
         internal static float Hash(int a, int b)
@@ -445,15 +383,17 @@ namespace SE.Runtime.Cities
             float cx = g.CenterX(t), cz = g.CenterZ(t);
             if (ActionRts && objectiveByTile.TryGetValue(t, out var site))
             {
-                // a destroyed base (its HQ fell) keeps its wrecked headquarters, not a generated city ruin (CityRenderer.DestroyedBase.cs)
-                if (site.Headquarters == 0 && site.IsBase && site.Razed) DestroyedHeadquarters(site);
-                else if (site.Headquarters == 0 || !site.IsBase) ActionRuin(site);
+                // allruins: every ruin site is a destroyed base (CityRenderer.DestroyedBase.cs): a base site without a
+                // headquarters (a ruined city of the map, or a base whose HQ fell) its wrecked headquarters, a small site
+                // (an energy plant, a radar, a depot...) its wrecked facility on a scorched yard
+                if (site.Headquarters == 0 && site.IsBase) DestroyedHeadquarters(site);
+                else if (!site.IsBase) DestroyedSmallSite(site);
                 return;
             }
-            // outpost 0.8.1: a destroyed outpost keeps its ruin (CityRenderer.Outposts.cs); ruins overhaul: so does a facility
-            // lost on a held base, until it is rebuilt (CityRenderer.Ruins.cs)
+            // outpost 0.8.1: a destroyed outpost keeps its wreck (CityRenderer.Outposts.cs); so does a facility lost on a held
+            // base, until it is rebuilt (CityRenderer.Ruins.cs)
             if (ActionRts) { if (!OutpostRuin(t)) FacilityRuin(t); return; }
-            if (Ruins.TryGetValue(t, out var ruin)) { if (!hasBuildingAt(t)) Ruin(t, cx, cz, ruin.Type ?? "", (ruin.Flags & 4) != 0); return; }
+            if (Ruins.TryGetValue(t, out var ruin)) { if (!hasBuildingAt(t)) RuinTile(t, cx, cz, ruin.Type); return; }
             if (Showcase) return;
             if (hasBuildingAt(t) || world.Road[t] != 0 || world.IsUrban(t)) return;
             float h = Hash(t, Seed + 77);
@@ -466,43 +406,6 @@ namespace SE.Runtime.Cities
                 return;
             }
             if (world.IsLake(t) || world.IsRiver(t) || world.Biome[t] >= 9) return;
-            if (ActionRts) return;
-            if (h < 0.006f) Ruin(t, cx, cz, "tower", false);
-            else if (h < 0.016f) Ruin(t, cx, cz, "suburb", world.Biome[t] == 4);
-        }
-
-        void Ruin(int t, float cx, float cz, string type, bool overgrown)
-        {
-            int seed = t * 31 + Seed;
-            float3 concrete = overgrown ? new float3(0.42f, 0.47f, 0.38f) : new float3(0.5f, 0.49f, 0.46f);
-            var c = new Ctx { X = cx, Z = cz, Yaw = Hash(seed, 1) * 6.28f, Seed = seed, Tint = new float3(1), Civ = new float3(0.5f), Era = 1, Level = 1 };
-            switch (type)
-            {
-                case "tower":
-                case "city":
-                {
-                    // Collapse retains the original footprint and a supported service core.
-                    Module(c, Part.Broken, -.2f, -.17f, new float3(.58f, .44f + Hash(seed, 6) * .1f, .56f), new float3(.91f));   // ruins overhaul: a mid-rise block, not a pencil tower
-                    Module(c, Part.Collapse, .22f, .23f, new float3(.66f, .46f, .59f), new float3(.90f), .08f);
-                    if (type == "city")
-                        Module(c, Part.Shell, -.44f, .39f, new float3(.32f, .24f, .31f), new float3(.93f));
-                    break;
-                }
-                case "plant":
-                    Module(c, Part.Silo, 0.25f, 0, new float3(0.6f, 0.38f, 0.6f), concrete);
-                    Module(c, Part.Shell, -.32f, .15f, new float3(.48f, .33f, .55f), new float3(.85f));
-                    Module(c, Part.Collapse, -.09f, -.35f, new float3(.35f, .17f, .28f), new float3(.81f));
-                    break;
-                default:
-                    // Two surviving street-front parcels, with a shared alley.
-                    for (int k = 0; k < 2; k++)
-                    {
-                        Module(c, Part.Shell, -.27f + k * .54f, -.10f, new float3(.39f, .23f + Hash(seed, 90 + k) * .10f, .48f),
-                            overgrown ? new float3(.80f, .85f, .78f) : new float3(.91f, .88f, .82f));
-                    }
-                    Module(c, Part.Collapse, .20f, .33f, new float3(.36f, .13f, .25f), new float3(.84f));
-                    break;
-            }
         }
 
         void Ship(int t, float cx, float cz)
@@ -1147,7 +1050,7 @@ namespace SE.Runtime.Cities
             if (c.Level >= 2)
             {
                 // a gutted old-world block brought back into use: its shell patched with tarps and sheet
-                Module(c, Part.Broken, -0.15f, -0.1f, new float3(0.5f, 0.3f + c.Level * 0.08f, 0.36f), new float3(0.58f, 0.56f, 0.52f));
+                Module(c, Part.Concrete, -0.15f, -0.1f, new float3(0.5f, 0.3f + c.Level * 0.08f, 0.36f), new float3(0.58f, 0.56f, 0.52f));
                 for (int k = 0; k < 3; k++)
                     Module(c, Part.Box, -0.15f + (k - 1) * 0.14f, -0.1f + 0.19f, new float3(0.12f, 0.1f, 0.01f), Tarp(c.Seed + k), 0, 0.06f + k * 0.07f);
                 int stacks = c.Level >= 3 ? 3 : 2;
@@ -1177,7 +1080,7 @@ namespace SE.Runtime.Cities
                 // the first town hall is an old-world building reclaimed: a patched concrete shell with
                 // a radio mast and the flag, a market of tarp stalls in its forecourt, and the water tower
                 Module(c, Part.Box, 0, 0.1f, new float3(1.1f, 0.012f, 0.9f), new float3(0.5f, 0.47f, 0.42f));
-                Module(c, Part.Broken, 0, -0.32f, new float3(0.7f, 0.42f, 0.4f), new float3(0.62f, 0.6f, 0.56f));
+                Module(c, Part.Concrete, 0, -0.32f, new float3(0.7f, 0.42f, 0.4f), new float3(0.62f, 0.6f, 0.56f));
                 Module(c, Part.Box, 0, -0.32f, new float3(0.6f, 0.015f, 0.36f), Tarp(c.Seed), 0.05f, 0.3f);
                 Module(c, Part.Box, 0.32f, -0.42f, new float3(0.015f, 0.85f, 0.015f), new float3(0.55f, 0.55f, 0.55f));   // radio mast
                 Flag(c, -0.42f, 0.0f, 0.55f);

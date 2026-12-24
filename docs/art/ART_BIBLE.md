@@ -125,7 +125,7 @@ Consequences for authoring:
 | Outcrop | 8–20 m | | |
 | Hex | 43.3 m across the flats | Radius 1 | |
 
-**How to check an asset's scale:** beside a 1.75 m soldier and the tank. `tools/blender/preview_ruins.py` and the `fbart` captures (`art_inf_row`, `art_fac_*_low`) both give a scale line-up.
+**How to check an asset's scale:** beside a 1.75 m soldier and the tank. The `fbart` captures (`art_inf_row`, `art_fac_*_low`) both give a scale line-up.
 
 **Hard rules:**
 - A door must admit a soldier: at least 2.1 m.

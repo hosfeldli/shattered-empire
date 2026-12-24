@@ -11,7 +11,7 @@ import { Worker } from 'node:worker_threads';
 import { negotiate, PROTOCOL_VERSION, CAPABILITIES } from './protocol.js';
 import { cores as effectiveCores } from './cpuCores.js';
 import { MAPS_BY_ID, mapList, mapMode } from './sim/mapCatalog.js';
-import { baseOwnersProblem, parseGen, parseSketch, sketchForTeams } from './sim/sketchMaps.js';
+import { baseOwnersProblem, parseGen, parseLook, parseSketch, sketchForTeams } from './sim/sketchMaps.js';
 import { parseIncome, parseRules } from './sim/matchRules.js';   // Ticket 4: game creation settings
 
 const PARKED_TTL_MS = +(process.env.PARKED_TTL_HOURS || 168) * 3600 * 1000;
@@ -85,7 +85,8 @@ export class MatchManager {
     const observe = opts.mode === 'observe';   // AI-only match watched by spectators (no fog, speed control)
     const sandbox = opts.mode === 'sandbox';   // developer combat sandbox: one player, one passive opponent
     // a hand-authored map (mapCatalog.js) fixes its size; 'random' (the default) is procedural
-    const mapId = action && !sandbox && opts.map && opts.map !== 'random' ? String(opts.map) : 'random';
+    // mapbiome 2026-12-23: a sandbox may name a catalog map too (dev captures of a map's look; never a sketch)
+    const mapId = action && opts.map && opts.map !== 'random' && !(sandbox && opts.map === 'custom') ? String(opts.map) : 'random';
     // 'custom': the host's map-builder sketch, validated here (a bad one refuses the match)
     const sketch = mapId === 'custom' ? parseSketch(opts.sketch) : null;
     // Ticket 4: custom match rules (matchRules.js; the action RTS only) and per-seat resource multipliers (rules.income)
@@ -176,6 +177,8 @@ export class MatchManager {
     }
     // random-map generation options (maps agent, docs/maps/PROGRESS.md contract 2), validated; random worlds only
     if (action && mapId === 'random' && opts.mapGen != null) { const gen = parseGen(opts.mapGen); if (gen && Object.keys(gen).length) m.mapGen = gen; }
+    // mapbiome (2026-12-23): any map's biome / season look (sketchMaps.parseLook; the look only, never the terrain)
+    if (action && opts.look != null) { const look = parseLook(opts.look); if (look) m.look = look; }
     m.waitForReady = pvp && opts.waitForReady === true;
     m.public = pvp && opts.public === true;   // listed in /api/lobbies (the in-game lobby browser)
     this.matches.set(id, m);
@@ -264,7 +267,7 @@ export class MatchManager {
     const worker = new Worker(new URL('./worker.js', import.meta.url), {
       workerData: { ruleset: m.ruleset || LEGACY_RULESET, id: m.id, seed: m.seed, mapSize: m.mapSize, rebels: m.rebels, restore: restoreBuf, observe: m.mode === 'observe', wrap: m.wrap !== false, style: m.style, sandbox: m.mode === 'sandbox',
         teamSize: m.teamSize, map: m.map || 'random', sketch: startSketch || null, tutorial: m.tutorial, objective: m.objective, startRes: m.startRes || 'standard', teamOf: m.teamOf,
-        rules: m.rules || null, mapGen: m.map === 'random' ? m.mapGen || null : null,
+        rules: m.rules || null, mapGen: m.map === 'random' ? m.mapGen || null : null, look: m.look || null,
         speed: m.mode === 'observe' ? m.speed || 1 : undefined, observerFog: m.mode === 'observe' && !!m.observerFog, telemetry: this.telemetry?.workerOptions() || null,
         slots: m.slots.map((s) => ({ human: s.human, name: undefined, leader: s.name, personality: s.personality, difficulty: s.difficulty, fairPlay: s.fairPlay, income: s.income })) },
       // Scale Phase 2: a larger young generation on big maps, so a round's short-lived snapshot / order garbage dies in
@@ -412,7 +415,7 @@ export class MatchManager {
     const room = { t: 'room', match: m.id, code: m.id, name: m.name, status: m.status, mode: m.mode, ruleset: m.ruleset, mapSize: m.mapSize, teamSize: m.teamSize, map: m.map || 'random', mapName: mapDefOf(m)?.name || 'Random',
       mapPlayers: mapDefOf(m)?.players || 0, mapFormat: mapDefOf(m) ? mapMode(mapDefOf(m)) : null, sketch: m.map === 'custom' ? m.sketch : undefined,
       teams, format: formatName(ts, teams), players: m.slots.filter((x) => !x.closed).length, waitForReady: !!m.waitForReady, host: host?.name, open, slots, spectators,
-      objective: m.objective || 'domination', startRes: m.startRes || 'standard', style: m.style, size: m.sizeKey || null, public: !!m.public, rules: m.rules || {}, mapGen: m.mapGen || null };
+      objective: m.objective || 'domination', startRes: m.startRes || 'standard', style: m.style, size: m.sizeKey || null, public: !!m.public, rules: m.rules || {}, mapGen: m.mapGen || null, look: m.look || null };
     m.slots.forEach((s, i) => {
       if (s.ws) this.send(s.ws, { ...room, you: i, isHost: s === host, canStart: s === host && m.status === 'lobby' });
     });
@@ -720,6 +723,7 @@ export class MatchManager {
         // Ticket 4: rules (matchRules.js) merge into the current ones (a null value restores that rule's standard)
         needHost('change the match options');
         const rules = msg.rules != null ? parseRules(msg.rules, m.rules || {}) : null;
+        const look = msg.look !== undefined ? parseLook(msg.look) : undefined;   // mapbiome: validated before anything changes
         if (msg.objective != null && !OBJECTIVES.includes(msg.objective)) throw new Error('Unknown victory condition');
         if (msg.startRes != null && !START_RESOURCES.includes(msg.startRes)) throw new Error('Unknown starting resources');
         if (msg.style != null && !STYLES.includes(msg.style)) throw new Error('Unknown world style');
@@ -731,6 +735,7 @@ export class MatchManager {
         if (msg.public != null) m.public = msg.public === true;
         if (msg.mapGen !== undefined && m.map === 'random') { const gen = msg.mapGen === null ? null : parseGen(msg.mapGen); if (gen && Object.keys(gen).length) m.mapGen = gen; else delete m.mapGen; }
         if (rules) { if (Object.keys(rules).length) m.rules = rules; else delete m.rules; }
+        if (look !== undefined) { if (look) m.look = look; else delete m.look; }   // mapbiome: null clears it
         return;
       }
       case 'income': {

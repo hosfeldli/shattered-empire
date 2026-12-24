@@ -213,7 +213,7 @@ namespace SE.Runtime.Rendering
         public static Mesh Deciduous, Conifer, DeciduousLo, ConiferLo, DeciduousFar, ConiferFar, DeciduousSpeck, ConiferSpeck, Shrub, Grass, GrassLo, Understory, TankObstacle, StrategicHatch, StrategicMissile, Sandbag;
         public static Mesh TankHull, TankTurret, Apc, Truck, Car, Buggy, Gun, Rocket, RocketPod, Soldier, Fighter, Bomber, HeliBody, Rotor, Drone, Mech;
         public static Mesh Tower, Skyscraper, Silo, Chimney, Crane, Wreck;
-        public static Mesh ShipHull, Coil, Sandbags, Stump, Rotor4, AutoTankHull, AutoTankTurret, Dome, BrokenTower, RuinShell, CollapsedBlock;
+        public static Mesh ShipHull, Coil, Sandbags, Stump, Rotor4, AutoTankHull, AutoTankTurret, Dome, CollapsedBlock;
 
         public static void Build()
         {
@@ -443,17 +443,6 @@ namespace SE.Runtime.Rendering
             // artaudit 2026-12-23: a smooth ellipsoid (it was Blob, a once-subdivided octahedron of 32 flat triangles that read as a
             // faceted grey icosahedron on research ruins, observatories, radar and magazine mounds); same unit sphere at the origin
             Dome = new MeshBuilder().Ellipsoid(Vector3.zero, new Vector3(0.5f, 0.5f, 0.5f), White, 8, 18).Build("dome");
-            // a gutted tower: walls with jagged, uneven tops and no floors
-            var broken = new MeshBuilder();
-            for (int k = 0; k < 4; k++)
-            {
-                float h = 0.55f + 0.45f * Mathf.Abs(Mathf.Sin(k * 2.3f));
-                var side = k switch { 0 => new Vector3(0, 0, 0.47f), 1 => new Vector3(0, 0, -0.47f), 2 => new Vector3(0.47f, 0, 0), _ => new Vector3(-0.47f, 0, 0) };
-                var size = k < 2 ? new Vector3(1f, h, 0.06f) : new Vector3(0.06f, h * 0.8f, 1f);
-                broken.Box(side, size, new Color(0.55f, 0.53f, 0.5f));
-                broken.Box(side + new Vector3(k < 2 ? 0.25f : 0, h, k < 2 ? 0 : 0.2f), new Vector3(k < 2 ? 0.3f : 0.06f, 0.12f, k < 2 ? 0.06f : 0.3f), new Color(0.5f, 0.48f, 0.45f));
-            }
-            BrokenTower = broken.Build("broken_tower");
             MilitaryMeshes.Build();
             Car = MilitaryMeshes.CivilianCar;
             // Blender trees (tools/blender/build_trees.py) with their painted leaf atlas; code-built ones as fallback.
@@ -477,9 +466,7 @@ namespace SE.Runtime.Rendering
             Sandbag = new MeshBuilder().Surface(SurfaceKind.Fabric).Ellipsoid(new Vector3(0, .5f, 0), new Vector3(.5f, .5f, .5f), Color.white, 5, 10).Build("Soft filled sandbag");
             StrategicHatch = WorldMeshes.StrategicHatch();
             StrategicMissile = WorldMeshes.StrategicMissile();
-            Skyscraper = WorldMeshes.Tower(false);
-            BrokenTower = WorldMeshes.Tower(true);
-            RuinShell = WorldMeshes.Shell();
+            Skyscraper = WorldMeshes.Tower();
             CollapsedBlock = WorldMeshes.CollapsedBlock();
             Wreck = WorldMeshes.Wreck();
         }

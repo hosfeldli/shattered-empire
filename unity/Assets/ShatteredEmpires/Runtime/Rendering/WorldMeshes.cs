@@ -8,46 +8,37 @@ namespace SE.Runtime.Rendering
         static readonly Color Stone = new Color(.80f, .78f, .73f);
         static readonly Color Edge = new Color(.58f, .55f, .51f);
         static readonly Color Steel = new Color(.43f, .46f, .46f);
+        static readonly Color RuinConcrete = new Color(.59f, .60f, .57f);
+        static readonly Color RuinEdge = new Color(.67f, .66f, .61f);
+        static readonly Color RuinInterior = new Color(.31f, .32f, .30f);
 
-        public static Mesh Tower(bool damaged)
+        /// <summary>allruins (2026-12-23): the intact tower only; the ruined frame and masonry shell meshes went with the town ruins.</summary>
+        public static Mesh Tower()
         {
-            if (damaged) return RuinedFrame();
             var m = new MeshBuilder().Surface(SurfaceKind.Concrete);
-            int floors = damaged ? 5 : 9;
-            float rise = damaged ? .178f : .105f;
+            const int floors = 9;
+            const float rise = .105f;
             for (int i = 0; i <= floors; i++)
             {
                 float y = i * rise;
-                float slab = damaged && i > 2 ? .62f + (i % 3) * .10f : 1f;
-                m.Surface(SurfaceKind.Concrete).Box(P((1f - slab) * -.3f, y, 0), P(slab, .025f, slab), i == 0 ? Edge : Stone);
+                m.Surface(SurfaceKind.Concrete).Box(P(0, y, 0), P(1f, .025f, 1f), i == 0 ? Edge : Stone);
                 if (i == floors) break;
                 for (int side = -1; side <= 1; side += 2)
                     for (int bay = 0; bay < 4; bay++)
                     {
                         float x = (bay - 1.5f) * .237f;
-                        if (damaged && i > 1 && (i + bay + side + 1) % 4 < 2) continue;
                         m.Surface(SurfaceKind.Concrete).Box(P(x, y + .024f, side * .483f), P(.031f, rise * .93f, .038f), Stone)
                             .Box(P(side * .483f, y + .024f, x), P(.037f, rise * .93f, .033f), Stone);
-                        if (damaged)
-                        {
-                            m.Surface(SurfaceKind.Armor).Beam(P(x, y + rise, side * .483f),
-                                P(x - .024f, y + rise + .060f, side * .514f), .005f, .004f, 4, Steel);
-                            continue;
-                        }
                         var glass = Color.Lerp(new Color(.43f, .58f, .66f), new Color(.72f, .79f, .83f), ((i * 13 + bay * 7 + side + 1) % 11) / 12f);
                         m.Surface(SurfaceKind.Glass).Box(P(x + .074f, y + .028f, side * .484f), P(.139f, rise - .035f, .020f), glass)
                             .Box(P(side * .484f, y + .028f, x + .074f), P(.020f, rise - .035f, .139f), glass);
                     }
             }
             m.Surface(SurfaceKind.Concrete);
-            if (!damaged)
-                m.Box(P(.17f, .965f, -.12f), P(.33f, .095f, .31f), Stone)
-                    .Surface(SurfaceKind.SheetMetal).Box(P(.15f, 1.06f, -.12f), P(.24f, .021f, .23f), Steel)
-                    .Beam(P(-.27f, .95f, .30f), P(-.27f, 1.13f, .30f), .012f, .006f, 5, Steel);
-            else
-                m.Armor(P(-.11f, .03f, .09f), P(.66f, .10f, .47f), new Vector2(.38f, .26f), .09f, Edge)
-                    .Armor(P(.27f, .01f, -.32f), P(.26f, .07f, .32f), new Vector2(.15f, .19f), .04f, Stone);
-            return m.Build(damaged ? "Broken concrete frame and exposed rebar" : "Curtain wall and rooftop plant");
+            m.Box(P(.17f, .965f, -.12f), P(.33f, .095f, .31f), Stone)
+                .Surface(SurfaceKind.SheetMetal).Box(P(.15f, 1.06f, -.12f), P(.24f, .021f, .23f), Steel)
+                .Beam(P(-.27f, .95f, .30f), P(-.27f, 1.13f, .30f), .012f, .006f, 5, Steel);
+            return m.Build("Curtain wall and rooftop plant");
         }
 
         public static Mesh Tree(bool conifer)
@@ -89,6 +80,27 @@ namespace SE.Runtime.Rendering
                 .Armor(P(.40f, .008f, -.16f), P(.15f, .089f, .72f), new Vector2(.14f, .67f), .06f, Steel * .50f)
                 .Surface(SurfaceKind.Armor).Beam(P(.46f, .05f, -.27f), P(.55f, .05f, -.26f), .075f, .065f, 9, Edge * .61f)
                 .Beam(P(.42f, .023f, .25f), P(.57f, .021f, .31f), .071f, .064f, 9, Steel * .64f).Build("Scorched armored hull");
+        }
+
+        /// <summary>The code-built rubble heap, the fallback for the RubbleMound models (allruins: moved from WorldMeshes.Ruins.cs).</summary>
+        public static Mesh CollapsedBlock()
+        {
+            var m = new MeshBuilder().Surface(SurfaceKind.Concrete)
+                .Armor(P(0, 0, 0), P(.97f, .10f, .94f), new Vector2(.78f, .73f), .14f, RuinInterior);
+            for (int i = 0; i < 4; i++)
+            {
+                float z = -.25f + i * .16f, y = .06f + i * .042f;
+                var a = P(-.36f + i * .018f, y, z - .17f);
+                var b = P(.36f - i * .049f, y + .017f, z - .13f);
+                var c = P(.34f - i * .035f, y + .10f, z + .14f);
+                var d = P(-.39f + i * .025f, y + .08f, z + .11f);
+                m.Quad(a, d, c, b, Color.Lerp(RuinConcrete, RuinEdge, i * .17f))
+                    .Quad(a - P(0, .023f, 0), a, b, b - P(0, .023f, 0), RuinInterior);
+            }
+            m.Box(P(-.36f, .05f, -.35f), P(.07f, .38f, .07f), RuinConcrete)
+                .Box(P(-.19f, .06f, -.35f), P(.045f, .24f, .05f), RuinConcrete)
+                .Surface(SurfaceKind.Armor).Beam(P(-.34f, .13f, .20f), P(.29f, .21f, .33f), .009f, .007f, 5, Steel * .65f);
+            return m.Build("Collapsed reinforced slabs and a fractured column base");
         }
     }
 }

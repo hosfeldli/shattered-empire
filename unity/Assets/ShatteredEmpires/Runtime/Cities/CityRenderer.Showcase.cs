@@ -48,6 +48,21 @@ namespace SE.Runtime.Cities
             }
         }
 
+        /// <summary>allruins (2026-12-23): a ruined block of the menu city in the destroyed-base look: now and then a burnt-out
+        /// facility shell (a staged model's destroyed stage), else a rubble heap, on soot; a sapling or two when overgrown.</summary>
+        void ShowcaseWreck(in Ctx c, string type, bool overgrown)
+        {
+            var w = c; w.GroundY = Ground(c.X, c.Z) - .01f; w.FixedGround = true;
+            var at = new float2(c.X, c.Z);
+            if (!OverWater(at)) GroundSector(at, 0, .40f, 0, 2 * math.PI, -.0026f, RazedSoot, Yard(SurfaceKind.Soil), 12);
+            if (Hash(c.Seed, 31) >= .45f || !StagedRuin(w, type)) RubbleHeap(w);
+            if (overgrown)
+            {
+                Module(c, Part.Tree, -.33f, .19f, new float3(.21f, .34f, .21f), new float3(.42f, .51f, .35f));
+                Module(c, Part.Shrub, .29f, -.19f, new float3(.14f, .11f, .14f), new float3(.46f, .54f, .40f));
+            }
+        }
+
         void ModernBlock(in Ctx c, bool office, bool ruined, bool overgrown)
         {
             float width = (office ? .57f : .53f) + Hash(c.Seed, 7) * .12f, depth = .40f + Hash(c.Seed, 8) * .15f;
@@ -57,19 +72,7 @@ namespace SE.Runtime.Cities
             var wall = office ? math.lerp(new float3(.48f, .55f, .58f), new float3(.72f, .71f, .66f), Hash(c.Seed, 12))
                 : math.lerp(new float3(.52f, .38f, .29f), new float3(.74f, .70f, .59f), Hash(c.Seed, 12));
             var frame = new float3(.41f, .45f, .45f);
-            if (ruined)
-            {
-                float remnant = .30f + Hash(c.Seed, 27) * .53f;
-                Module(c, Part.Broken, -.12f, -.09f, new float3(width * .66f, height * remnant, depth * .83f), new float3(.89f), (Hash(c.Seed, 28) - .5f) * .17f);
-                Module(c, Part.Collapse, .16f, .12f, new float3(width * .90f, height * .23f, depth * .83f), new float3(.82f), Hash(c.Seed, 29) * 1.7f);
-                Module(c, Part.Shell, .20f, -.10f, new float3(width * .31f, height * (.20f + Hash(c.Seed, 30) * .40f), depth * .9f), new float3(.86f));
-                if (overgrown)
-                {
-                    Module(c, Part.Tree, -.33f, .19f, new float3(.21f, .34f, .21f), new float3(.42f, .51f, .35f));
-                    Module(c, Part.Tree, .29f, -.19f, new float3(.16f, .27f, .16f), new float3(.46f, .54f, .40f));
-                }
-                return;
-            }
+            if (ruined) { ShowcaseWreck(c, office ? "advanced_lab" : "barracks", overgrown); return; }
             bool setback = office && c.Level >= 7;
             if (setback)
             {
@@ -105,14 +108,7 @@ namespace SE.Runtime.Cities
             var wall = civic ? new float3(.75f, .71f, .61f) : industrial ? new float3(.56f, .55f, .50f)
                 : math.lerp(new float3(.56f, .37f, .27f), new float3(.78f, .72f, .60f), Hash(c.Seed, 12));
             var roof = math.lerp(new float3(.27f, .30f, .32f), new float3(.43f, .30f, .22f), Hash(c.Seed, 7));
-            if (ruined)
-            {
-                Module(c, Part.Shell, -.14f, -.08f, new float3(width * .64f, height * (.48f + Hash(c.Seed, 14) * .43f), depth), new float3(.88f));
-                Module(c, Part.Collapse, .18f, .11f, new float3(width * .76f, height * .46f, depth * .79f), new float3(.84f), Hash(c.Seed, 15) * 2);
-                if (industrial && c.Level == 3) Module(c, Part.Chimney, -.34f, -.27f, new float3(.065f, .58f, .065f), wall * .73f);
-                if (overgrown) Module(c, Part.Tree, .25f, -.13f, new float3(.20f, .29f, .20f), new float3(.45f, .53f, .38f));
-                return;
-            }
+            if (ruined) { ShowcaseWreck(c, industrial ? "motor_works" : civic ? "barracks" : "depot", overgrown); return; }
             if (!industrial && !civic)
             {
                 // Narrow joined terraces: pitched roofs, chimneys and real entrances.

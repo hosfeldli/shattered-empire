@@ -65,7 +65,7 @@ namespace SE.Runtime.Military
                 { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), Buffering = 3, Shadows = shadows };
                 soldierClose[r] = Make(rig.CloseMesh, ShadowCastingMode.On);
                 soldierCloseTeam[r] = Make(rig.CloseTeamMesh, ShadowCastingMode.Off);
-                soldierArms[r] = Make(rig.ArmsMesh, ShadowCastingMode.Off);
+                soldierArms[r] = Make(rig.ArmsMesh, ShadowCastingMode.Off);   // bodycam3: its extra fill is the shader's (InstancedLit nearFill)
             }
         }
 
@@ -81,6 +81,7 @@ namespace SE.Runtime.Military
             if (povArmsDraw)
             {
                 soldierArms[role]?.Add(figure);
+                PovArmsAdded = soldierArms[role] != null ? soldierArms[role].Count : -1;
                 povRigRole = role; povRigFrame = frameNo;
                 povFrameA = frameA; povFrameB = frameB; povWeight = weight; povUpper = upper;
                 povRigAt = at; povRigRot = rot; povRigScale = scale3;
@@ -123,6 +124,8 @@ namespace SE.Runtime.Military
 
         /// <summary>bodycam2: how far the camera man's weapon is up this frame (0 low ready .. 1 shouldered: WeaponRaise).</summary>
         public float PovRaise;
+        /// <summary>bodycam3: the arms batch's count after the camera man was added (capture logs; -1: no arms batch).</summary>
+        public int PovArmsAdded;
 
         bool PovBone(int bone, Vector3 local, out Vector3 point, out Quaternion rotation)
         {
