@@ -124,6 +124,9 @@ namespace SE.Runtime.Military
 
         /// <summary>bodycam2: how far the camera man's weapon is up this frame (0 low ready .. 1 shouldered: WeaponRaise).</summary>
         public float PovRaise;
+        /// <summary>Trailer lane 2026-12-24: the camera man's fire clip is playing this frame (the rifle's kick; BodyCam.cs draws
+        /// his muzzle flash and takes the recoil as it starts).</summary>
+        public bool PovFiring;
         /// <summary>bodycam3: the arms batch's count after the camera man was added (capture logs; -1: no arms batch).</summary>
         public int PovArmsAdded;
 

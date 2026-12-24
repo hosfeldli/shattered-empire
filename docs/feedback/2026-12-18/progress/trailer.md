@@ -37,3 +37,11 @@ The 0.14 trailer leans on body cam footage, so the body cam's sound had to come 
 ## Release notes
 - Body cam view now has sound: your soldier's breathing, footsteps on soil, snow or pavement, his own rifle up close, squad radio chatter and signal static.
 - Fixed the body cam going black on foot when the game ran at a low frame rate.
+- Body cam firing now reads on screen: your soldier's own rifle flashes at the muzzle and lights the ground and men around him, a tracer leaves the barrel, a brass case flies out and smoke drifts off, with the camera recoil landing on the same frame as the rifle's kick.
+- A tank's body cam shot now throws up a muzzle blast, a shock of smoke and a ring of dust around the hull.
+- The body cam is steadier: the head camera no longer passes on the walk cycle's frame-to-frame jitter, turns ease in instead of snapping, footfalls nod the view less, and the handheld sway runs on the game clock.
+
+## Second pass (2026-12-24): firing and a steadier body cam
+- Cause of the jolts in the trailer captures: BodyCam.cs ran its springs, head sway and handheld noise on real time (Time.unscaledDeltaTime / unscaledTime), which Time.captureFramerate does not slow, so a frame-locked capture at ~6 fps ran every wobble about 6x fast. It now runs on the game clock (Time.timeScale is never changed in play, so players see the same timing), and BodyCamPost's grain clock too.
+- Real body cam faults fixed for players too: the head bone pose is low-passed (45 ms position, 70 ms rotation), the yaw follow is .13 s (was .06, so a path corner snapped the view), and the footfall nod is about half.
+- Why firing did not show: a rifle squad's volley is drawn spread over the squad (EffectsRenderer.Volley), never at the camera man's own rifle, so the first-person rifle kicked (the fire clip) with no flash. Now the wearer's shot waits for his fire clip's first frame (UnitRenderer.PovFiring) and EffectsRenderer.PovShot draws the flash, light, tracer, brass and smoke at his muzzle (weapon bone 13, flash hider at (.056, .765, .45) rig units), with the recoil kick in the same frame. Vehicles: PovShot adds the blast and dust ring at the gun.

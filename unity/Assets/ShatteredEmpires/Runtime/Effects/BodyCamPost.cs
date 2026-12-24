@@ -44,7 +44,7 @@ namespace SE.Runtime.Effects
             on = material != null && view != null && view.Active && !PerfFlags.OffBodycamFx;
             if (!on) return;
             material.SetVector(ShockId, new Vector4(view.Static, view.Black, view.Blur, view.Whiteout));
-            material.SetVector(FeedId, new Vector4(view.Glitch, Time.unscaledTime % 600f, Mathf.Max(.2f, view.Exposure), view.Shake));
+            material.SetVector(FeedId, new Vector4(view.Glitch, Time.time % 600f, Mathf.Max(.2f, view.Exposure), view.Shake));
             material.SetVector(SunId, new Vector4(view.SunView.x, view.SunView.y, view.Glare, view.SceneGain));
         }
 

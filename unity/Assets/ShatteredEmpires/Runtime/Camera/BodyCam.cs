@@ -72,6 +72,9 @@ namespace SE.Runtime.CameraControl
         // ocular sits at about (.056, .802, .124), build_soldier_close.py). bodycam3: right down on the sight line, a touch
         // left and just over the optic's top at an eye relief back (was .028, .868, .035: the rifle sat at the frame's foot)
         static readonly Vector3 OverSight = new Vector3(.045f, .868f, .02f);
+        /// <summary>Trailer lane 2026-12-24: the rifle's flash hider in the weapon bone's rest frame (build_soldier_close.py fp_rifle:
+        /// the barrel's tip about .3 rig units ahead of WEAPON_AT, on the bore line).</summary>
+        static readonly Vector3 Muzzle = new Vector3(.056f, .765f, .45f);
 
         // ---- bodycam2 controls (App/GameBootstrap.BodyCamControl.cs)
         /// <summary>The mouse look away from the mount (degrees; yaw to the right, pitch down positive): on foot the head
@@ -131,6 +134,17 @@ namespace SE.Runtime.CameraControl
         readonly float[] kickAt = new float[8]; readonly float[] kickSize = new float[8]; int kicks;
         // the shooter whose fire last came in, for a glance toward him
         int threat; float threatAt = -100f;
+        // trailer lane 2026-12-24 (user: "there's no firing animation or muzzle shake"): his own shot waits for the fire clip
+        // (UnitRenderer.PovFiring) so the flash, the rifle's kick and the camera's recoil land on the same frame
+        float ownAt = -100f; int ownTarget; bool firingLast, vehicleShot, vehicleHeavy;
+        // trailer lane 2026-12-24 (user: "the body cam views are too jolty"): the head bone's pose, low-passed, so the
+        // clips' frame-to-frame jitter and footfall snaps don't reach the lens (a steady handheld, not a shaken one)
+        Vector3 headAt; Quaternion headRotS = Quaternion.identity; bool headHave;
+        /// <summary>Trailer lane 2026-12-24: the viewed unit's own shot, as it shows (Unity space: the muzzle, the way it
+        /// points, the target unit or 0, a gun's blast or a rifle's). GameBootstrap.BodyCam.cs draws the flash there.</summary>
+        public System.Action<Vector3, Vector3, int, bool> OwnShot;
+        /// <summary>Own shots shown since the view opened (capture logs).</summary>
+        public int OwnShots;
         System.Random rng = new System.Random(7);
 
         public BodyCam(RtsCamera rts) { this.rts = rts; cam = rts.Cam; }
@@ -154,6 +168,7 @@ namespace SE.Runtime.CameraControl
             rts.UserControl = false; rts.FollowTarget = null;
             Mode = State.Live; LiveTime = 0f; LostTime = 0f;
             Static = 1f; Black = 0f; Blur = .6f; Whiteout = 0f; Glitch = .6f; trauma = 0f; kicks = 0;
+            ownAt = -100f; firingLast = false; vehicleShot = false; headHave = false; OwnShots = 0;
             fresh = true; StaticBurst = true;
             eyeHeight = -1f;
             Exposure = 1.25f; exposureTarget = 1f;   // the sensor opens a little bright and settles
@@ -201,7 +216,7 @@ namespace SE.Runtime.CameraControl
                 if (Category == 0)
                 {
                     // the squad's volley: this man's own shot is the big kick, his mates' a few softer cracks near him
-                    QueueKick(0f, 1f);
+                    ownAt = timeNow; ownTarget = target;   // his own round: on the fire clip's first frame (EndFrame)
                     if (t != "sniper") { QueueKick(.09f + R() * .05f, .45f); QueueKick(.22f + R() * .08f, .35f); }
                 }
                 else if (Category == 1)
@@ -209,6 +224,7 @@ namespace SE.Runtime.CameraControl
                     bool gun = t.Contains("tank") || t == "field_gun" || t == "sp_artillery" || t == "mech_infantry";
                     if (gun && t != "mech_infantry") { QueueKick(0f, 4.5f); trauma = Mathf.Min(1f, trauma + .55f); Blur = Mathf.Max(Blur, .55f); Exposure *= .8f; }
                     else for (int k = 0; k < (t == "mech_infantry" ? 3 : 5); k++) QueueKick(k * (t == "mech_infantry" ? .16f : .09f), t == "mech_infantry" ? 1.5f : .7f);
+                    vehicleShot = true; ownTarget = target; vehicleHeavy = gun && t != "mech_infantry";
                 }
                 else for (int k = 0; k < 4; k++) QueueKick(k * .07f, .5f);   // a door gun or cannon burst
             }
@@ -256,13 +272,13 @@ namespace SE.Runtime.CameraControl
             if (Mode == State.Off) return;
             if (Mode == State.Leaving)
             {
-                leaveT += Time.unscaledDeltaTime;
+                leaveT += Mathf.Min(Time.deltaTime, .1f);
                 Static = Mathf.Clamp01(1f - leaveT / .3f);
                 Blur = Whiteout = 0f; Black = 0f;
                 if (leaveT >= .3f) Mode = State.Off;
                 return;
             }
-            float udt = Mathf.Min(Time.unscaledDeltaTime, .1f);
+            float udt = Mathf.Min(Time.deltaTime, .1f);   // trailer lane 2026-12-24: the game clock (was real time: a frame-locked capture ran every spring and wobble 6x fast)
             if (Mode == State.Live)
             {
                 LiveTime += udt;
@@ -296,8 +312,8 @@ namespace SE.Runtime.CameraControl
         public void EndFrame(float dt, UnitStore store, UnitRenderer units)
         {
             if (!Viewing) return;
-            float udt = Mathf.Min(Time.unscaledDeltaTime, .1f);
-            float t = Time.unscaledTime;
+            float udt = Mathf.Min(Time.deltaTime, .1f);   // trailer lane 2026-12-24: the game clock (was real time: a frame-locked capture ran every spring and wobble 6x fast)
+            float t = Time.time;
             var pov = units.Pov;
             bool current = pov.Frame == units.PovFrame && Mode == State.Live;
             if (!current && fresh) { Static = 1f; return; }   // nothing recorded yet: hold the static
@@ -383,7 +399,7 @@ namespace SE.Runtime.CameraControl
                 float bob = -Mathf.Abs(Mathf.Sin(ph)) * amp * 2f + amp;
                 float sway = Mathf.Cos(ph) * amp * .9f;
                 float steps = Mathf.Floor(ph / Mathf.PI);
-                if (!fresh && steps != stepPhaseLast && loco > .15f) { Steps++; StepStrength = .4f + run * .6f; kickPitchV += (2f + run * 5f) * loco * (rigHead ? .35f : 1f); }
+                if (!fresh && steps != stepPhaseLast && loco > .15f) { Steps++; StepStrength = .4f + run * .6f; kickPitchV += (1.2f + run * 2.6f) * loco * (rigHead ? .25f : .7f); }
                 stepPhaseLast = steps;
                 // stopping: the head dips forward and settles
                 float decel = (lastSpeed - Speed) / Mathf.Max(udt, 1e-3f);
@@ -425,7 +441,7 @@ namespace SE.Runtime.CameraControl
                 }
                 wantYaw += lookCorr;
                 if (fresh) { yaw = wantYaw; yawVel = 0f; }
-                yaw = Mathf.SmoothDampAngle(yaw, wantYaw, ref yawVel, .06f, 900f, udt);
+                yaw = Mathf.SmoothDampAngle(yaw, wantYaw, ref yawVel, .13f, 600f, udt);   // trailer lane: .13 s (was .06: a path's corner snapped the view)
                 SpringSub(ref attPitch, ref attPitchV, pitch, 14f, .8f, udt);
                 SpringSub(ref attRoll, ref attRollV, roll, 14f, .8f, udt);
                 MountPitch = -attPitch; MountRoll = attRoll;
@@ -438,6 +454,10 @@ namespace SE.Runtime.CameraControl
                     float extraYaw = Mathf.DeltaAngle(baseYaw, yaw);
                     float extraPitch = 1.5f + Suppression * 5f + Noise(t * .7f, 2.2f) * .8f + breathe * .5f;
                     float extraRoll = Noise(t * .5f, 5.5f) * .8f - pov.TurnRate * 1.5f;
+                    if (!headHave || fresh) { headAt = headPos; headRotS = headRot; headHave = true; }
+                    float hk = 1f - Mathf.Exp(-udt / .045f), hrk = 1f - Mathf.Exp(-udt / .07f);
+                    headAt = Vector3.Lerp(headAt, headPos, hk); headRotS = Quaternion.Slerp(headRotS, headRot, hrk);
+                    headPos = headAt; headRot = headRotS;
                     at = headPos + headRot * new Vector3(0f, 0f, kickBack);
                     // the head's heading, nod and tilt; a man lying prone or bent over the gun lifts his face to look ahead,
                     // so the nod is held between 25 deg up and 10 deg down, the tilt to half
@@ -469,6 +489,20 @@ namespace SE.Runtime.CameraControl
                         rot = Quaternion.Slerp(rot, aimRot, raise);
                     }
                 }
+                // his own round shows with the fire clip's first frame (or a third of a second after the event without a rig)
+                bool firingNow = units.PovFiring;
+                if (timeNow - ownAt < .6f && ((firingNow && !firingLast) || (!rigHead && timeNow - ownAt > .05f) || timeNow - ownAt > .35f))
+                {
+                    ownAt = -100f;
+                    QueueKick(0f, 1.25f);
+                    trauma = Mathf.Min(1f, trauma + .06f);
+                    Vector3 mz, md;
+                    if (rigHead && units.PovWeapon(Muzzle, out var mp, out var mr)) { mz = mp; md = mr * Vector3.forward; }
+                    else { var lf = rot * Vector3.forward; mz = at + lf * .02f - (rot * Vector3.up) * .004f + (rot * Vector3.right) * .002f; md = lf; }
+                    OwnShots++; OwnShot?.Invoke(mz, md, ownTarget, false);
+                }
+                firingLast = firingNow;
+                if (!rigHead) headHave = false;
                 Breath = Mathf.MoveTowards(Breath, Mathf.Clamp01(.15f + loco * .3f + run * .45f + Suppression * .45f + (timeNow - threatAt < 4f ? .25f : 0f)), udt * .25f);
             }
             else
@@ -517,6 +551,12 @@ namespace SE.Runtime.CameraControl
                     yaw = baseYaw;
                     // bodycam2: the mouse look turns the camera on its mount (about the mount's own up and right axes)
                     rot = mountRot * Quaternion.Euler(0f, LookYaw, 0f) * Quaternion.Euler(tilt + LookPitch + lagPitch + kickPitch, kickYaw, lagRoll) * Quaternion.Euler(vib + shakeRot);
+                }
+                if (vehicleShot)
+                {
+                    vehicleShot = false;
+                    var gf = pov.Rotation * Vector3.forward;
+                    OwnShots++; OwnShot?.Invoke(pov.Point + gf * (vehicleHeavy ? .06f : .03f), gf, ownTarget, vehicleHeavy);
                 }
                 Breath = Mathf.MoveTowards(Breath, air ? 0f : .1f, udt * .3f);
             }

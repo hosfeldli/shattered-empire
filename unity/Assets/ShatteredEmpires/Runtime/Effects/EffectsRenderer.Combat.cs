@@ -377,5 +377,58 @@ namespace SE.Runtime.Effects
             for (int i = 0; i < 6; i++)
                 Emit(p + new float3((R() - .5f) * .5f, .08f, (R() - .5f) * .5f), new float3(0, .18f, 0), .015f, 0, .8f, color, color, .6f, true);
         }
+        /// <summary>
+        /// Trailer lane 2026-12-24 (user: "there's no firing animation or muzzle shake or anything"): the body cam wearer's own
+        /// shot, drawn at his own muzzle (map space) so it reads from behind the gun: a hot flash with the flash hider's prongs,
+        /// light on the ground and walls around him, a tracer leaving the barrel, a brass case thrown out to the right and a
+        /// wisp of smoke. A vehicle's gun (heavy) adds a big blast, a shock of smoke and dust kicked off the ground around the
+        /// hull. Pooled particles only.
+        /// </summary>
+        public void PovShot(float3 muzzle, float3 dir, float3 target, bool heavy, float groundY)
+        {
+            dir = math.normalizesafe(dir, new float3(0, 0, 1));
+            var side = math.normalizesafe(new float3(dir.z, 0, -dir.x));
+            var up = math.cross(side, dir);
+            AddHeat(muzzle, heavy ? .05f : .015f);
+            FlashLight(muzzle + dir * .02f, heavy ? 1.6f : .32f, heavy ? .7f : .12f, .01f, heavy ? .09f : .04f, 45f, new float3(1f, .72f, .38f));
+            float s = heavy ? 3.2f : 1f;
+            // the core and the forward jet
+            Emit(muzzle + dir * .008f * s, float3.zero, .016f * s, .08f, .045f, new float3(1f, .93f, .7f), new float3(1f, .5f, .14f), 1f, true, 2f, 0, 0, Puff);
+            Emit(muzzle + dir * .012f * s, float3.zero, .011f * s, 0, .05f, new float3(1f, .82f, .45f), new float3(.9f, .3f, .05f), .95f, true, 1.6f, 0, 0, Streak, dir * .045f * s);
+            // the flash hider's prongs: short petals out to the sides
+            for (int k = 0; k < 4; k++)
+            {
+                float a = k * 1.5708f + .785f;
+                var petal = side * math.cos(a) + up * math.sin(a);
+                Emit(muzzle + dir * .006f * s, float3.zero, .005f * s, 0, .04f, new float3(1f, .8f, .45f), new float3(1f, .4f, .1f), .85f, true, 1.4f, 0, 0, Streak, (petal * .7f + dir * .5f) * .02f * s);
+            }
+            // the round: a tracer from the barrel to where it lands
+            if (math.lengthsq(target - muzzle) > .01f)
+            {
+                ShotsPresented++;
+                float len = math.length(target - muzzle), speed = heavy ? 11f : 16f;
+                var rd = (target - muzzle) / len;
+                Emit(muzzle + rd * .01f, rd * speed, TracerWidth(heavy) * (heavy ? 1f : 1.3f), 0, len / speed, new float3(1f, .86f, .5f), new float3(1f, .55f, .2f), .95f, true, 2.6f, 0, 0, Streak, rd * TracerLength(heavy));
+            }
+            // smoke off the muzzle, drifting up
+            Emit(muzzle + dir * .01f * s, dir * .04f * s + new float3(0, .015f, 0), .006f * s, .05f * s, heavy ? 1.6f : .7f, new float3(.62f, .6f, .56f), new float3(.72f, .7f, .67f), heavy ? .5f : .28f, false, 0, 2.2f, .03f);
+            if (!heavy)
+            {
+                // brass: a bright case thrown out to the right and back, tumbling down
+                Emit(muzzle - dir * .016f + side * .003f, side * (.12f + R() * .05f) + new float3(0, .09f + R() * .04f, 0) - dir * .03f, .0016f, 0, .5f,
+                    new float3(.98f, .8f, .4f), new float3(.65f, .48f, .2f), .95f, false, .5f, .6f, -2.6f);
+                return;
+            }
+            // a gun's blast: the fireball, and the ground around the hull thrown up in a ring of dust
+            Emit(muzzle + dir * .03f, dir * .3f, .03f, .35f, .08f, new float3(1f, .9f, .62f), new float3(1f, .45f, .12f), .95f, true, 1.8f, 4f);
+            for (int k = 0; k < 9; k++)
+            {
+                float a = k / 9f * 6.2832f;
+                var o = new float3(math.cos(a), 0, math.sin(a));
+                var at = new float3(muzzle.x - dir.x * .03f + o.x * .05f, groundY + .008f, muzzle.z - dir.z * .03f + o.z * .05f);
+                Emit(at, o * (.16f + R() * .08f) + dir * .1f + new float3(0, .05f + R() * .04f, 0), .03f, .1f, .9f + R() * .5f,
+                    new float3(.5f, .45f, .36f), new float3(.64f, .6f, .52f), .5f, false, 0, 2.4f, .02f);
+            }
+        }
     }
 }

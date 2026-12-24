@@ -1309,6 +1309,7 @@ namespace SE.Runtime.Military
             float raise = WeaponRaise(fig, engaged);
             if (povArmsDraw) PovRaise = raise;
             bool firing = aim > .25f && raise >= .97f && shotAge >= reaction && shotAge < reaction + rig.Duration(SoldierRig.Clip.Fire);
+            if (povArmsDraw) PovFiring = firing;   // trailer lane 2026-12-24: the body cam fires its own muzzle flash with the clip (BodyCam.cs)
             float lowReady = -1f;   // standing, raising or lowering: the low-ready frame blended under the aim by 1 - raise
             float reloadAt = reaction + .35f;
             bool reloading = reloadCycle && shotAge >= reloadAt;   // the clip itself ends the window
