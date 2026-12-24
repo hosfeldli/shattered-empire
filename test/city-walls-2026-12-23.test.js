@@ -149,3 +149,34 @@ test('rocks and walls survive a save and restore', () => {
   const outside = { ...onRing(wall, 1), owner: 1 }, inside = { x: wrapX(site.x + Math.sin(wall.wa) * 1.6), z: site.z + Math.cos(wall.wa) * 1.6, owner: 0 };
   assert.equal(back.nav.clearShot(outside, inside), false, 'still blocks fire after the restore');
 });
+
+// combined-check2 (2026-12-23): AI-only matches showed sieges stalling. Troops assault-moving into a breached city kept
+// shooting the standing pieces round the gap, and a breach the owner was mending (its new piece still a construction
+// site, which does not block) counted as closed, so the attackers went back to the gate while the gap stood open.
+test('a breached ring: its pieces are no target of opportunity, and a mending piece still leaves a gap to storm', () => {
+  const { g, site } = walled();
+  const ring = pieces(g, site);
+  const wallPiece = ring.find((b) => b.type === 'city_wall');
+  assert.equal(W.wallOpen(g, site.id), false, 'closed ring');
+  const foe = g.civs[1];
+  const from = onRing(wallPiece, 1.5);
+  assert.ok(W.breachTarget(g, foe, site, from), 'a closed ring is breached first');
+  // a tank beside the closed wall takes a piece as its target of opportunity
+  const tank = g.spawn(foe, 'tank', onRing(wallPiece, .9), .15);
+  assert.ok(tank);
+  for (let i = 0; i < 40; i++) g.tick();
+  const t0 = g.buildings.get(tank.target);
+  assert.ok(t0 && t0.site === site.id, 'it shoots the wall while the ring is closed');
+  // breach the ring elsewhere; the owner lays the missing piece again (a construction site)
+  const other = ring.find((b) => b !== wallPiece && b !== t0 && b.type === 'city_wall');
+  g.loseBuilding ? g.loseBuilding(other) : g.removeBuilding(other);
+  assert.equal(W.wallOpen(g, site.id), true, 'breached');
+  W.wallWork(g, g.civs[site.owner], site);
+  assert.equal(W.wallBreaches(g, site), 0, 'the layout is covered again, by a construction site');
+  assert.equal(W.wallOpen(g, site.id), true, 'but the gap is open until the piece is finished');
+  assert.equal(W.breachTarget(g, foe, site, from), null, 'nothing to breach: storm the gap');
+  tank.target = 0;
+  for (let i = 0; i < 40; i++) g.tick();
+  const t1 = g.buildings.get(tank.target);
+  assert.ok(!(t1 && t1.site === site.id && t1.wr !== undefined), 'no wall piece as a target of opportunity');
+});
