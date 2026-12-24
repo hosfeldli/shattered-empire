@@ -412,7 +412,7 @@ namespace SE.Runtime.Landscape
             {
                 Height = v.Height, Water = v.Water, Known = v.Known, GeoFlags = v.GeoFlags, Biome = v.Biome, Nb = v.Nb, Geo = world.GeoPtr, Dense = world.DensePtr,
                 Impacts = v.Impacts, ImpactCounts = v.ImpactCounts,
-                Trenches = v.Trenches, Pads = v.Pads,
+                Trenches = v.Trenches, Pads = v.Pads, ServerRockSlots = v.Rocks, ServerRocks = v.ServerRocks,   // fb/citywalls
                 W = world.Grid.W, H = world.Grid.H, WrapFlag = world.Grid.Wrap ? 1 : 0, Period = world.Grid.Period,
                 Cx = cx, Cy = cy, Cs = cs, Seed = seed, OriginX = ch.OriginX, TreeDensity = PerfFlags.OffDensity ? TreeDensity * .5f : TreeDensity, Season = Season, TreeHeight = TreeHeight,
                 Meshes = p.Meshes, Layout = layout, Blocked = p.Blocked, Growth = p.Growth, TreeScars = p.TreeScars, GrassScars = p.GrassScars, StickyScars = PerfFlags.LegacyTrees ? 0 : 1, TreesA = p.TreesA, TreesB = p.TreesB, Grass = p.Grass, Understory = p.Understory, Counts = p.Counts, BoundsOut = p.Bounds,

@@ -69,6 +69,8 @@ namespace SE.Runtime.Landscape
         [NativeDisableUnsafePtrRestriction] public float* Pads;   // building pads (TerrainView.Pads); null: none
         [NativeDisableUnsafePtrRestriction] public byte* Geo;
         [NativeDisableUnsafePtrRestriction] public byte* Dense;   // §30 dense forest (WorldModel.Dense), 1 per hex; null: none
+        [NativeDisableUnsafePtrRestriction] public float* ServerRockSlots;   // fb/citywalls: the server's large rocks (TerrainView.Rocks); null: none
+        public int ServerRocks;
         public int W, H, WrapFlag, Cx, Cy, Cs, Seed;
         public float Period, OriginX, TreeDensity;
         /// <summary>Ticket 4: a custom map's look (server defs.MAP_STYLE): tree season (0 summer, 1 autumn, 2 winter, 3 spring) and tree height.</summary>
@@ -110,6 +112,7 @@ namespace SE.Runtime.Landscape
         {
             W = W, H = H, Wrap = WrapFlag, Period = Period, Height = Height, Water = Water, Known = Known,
             GeoFlags = GeoFlags, Biome = Biome, Nb = Nb, Impacts = Impacts, ImpactCounts = ImpactCounts, Trenches = Trenches, Pads = Pads,
+            Rocks = ServerRockSlots, ServerRocks = ServerRocks,   // fb/citywalls
         };
 
         static float Hash(int a, int b)
@@ -1230,7 +1233,9 @@ namespace SE.Runtime.Landscape
                         }
                     }
                     // trees
-                    if (seaFloor || v.IsLake(i) || (Blocked[lr * Cs + lq] & TreeBlockBits) != 0) continue;
+                    if (seaFloor || v.IsLake(i)) continue;
+                    // fb/citywalls: a server rock blocks movement even where no trees grow (a plaza's edge), so it is drawn there too
+                    if ((Blocked[lr * Cs + lq] & TreeBlockBits) != 0) { if (v.ServerRocks != 0) PlaceRocks(v, i, Biome[i], cx, cz, false, ref rocks, ref outcrops, ref screes); continue; }
                     int b = Biome[i];
                     float groveNoise = noise.snoise(new float2(cx, cz) * .095f + Seed * .013f) * .5f + .5f;
                     float grove = math.smoothstep(.40f, .72f, groveNoise);
