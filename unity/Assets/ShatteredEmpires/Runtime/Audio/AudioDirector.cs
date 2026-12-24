@@ -33,7 +33,7 @@ namespace SE.Runtime.Audio
         readonly List<(float d, int id, string clip)> enginePicks = new List<(float, int, string)>(64);
         readonly HashSet<int> engineKeep = new HashSet<int>();
         readonly AudioSource music;
-        bool cinematicMusic, menuMusic;
+        bool cinematicMusic, menuMusic, titleThemePlayed;
         float cinematicGain = 1, cinematicCityGain;
         float3 cinematicCityPoint;
         readonly System.Random rng = new System.Random(3);
@@ -315,7 +315,14 @@ namespace SE.Runtime.Audio
         public void StopCue(string key) { foreach (var voice in voices) if (voice.Key == key) { voice.Src.Stop(); voice.Until = 0; } }
         public void MenuScore(bool on)
         {
-            if (on && !menuMusic && scores.TryGetValue("menu", out var score)) { score.Stop(); score.clip = null; NextTrack("menu", score); }
+            if (on && !menuMusic && scores.TryGetValue("menu", out var score))
+            {
+                score.Stop(); score.clip = null;
+                // fb/titlescreen: the first title screen of a session opens on the menu theme; later visits pick from the playlist
+                if (!titleThemePlayed && RecordedAudio.Loops.TryGetValue("music_menu", out var theme))
+                { titleThemePlayed = true; lastTrack["menu"] = theme; score.clip = theme; score.time = 0; score.Play(); }
+                else NextTrack("menu", score);
+            }
             menuMusic = on;
         }
 

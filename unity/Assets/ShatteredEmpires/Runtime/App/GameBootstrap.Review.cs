@@ -75,10 +75,10 @@ namespace SE.Runtime.App
             var menuView = MenuView;
             if (phase == Phase.Menu && menuView != null)
             {
-                foreach (var page in new[] { "root", "skirmish", "multiplayer", "code", "friends", "lobby", "training", "settings", "guide" })
+                foreach (var page in new[] { "root", "root_focus", "root_compact", "skirmish", "skirmish_teams", "blight", "blight_teams", "blight_versus", "watch", "multiplayer", "code", "friends", "lobby", "lobby_blight", "training", "settings", "guide" })
                 {
                     menuView.ReviewPage(page);
-                    yield return new WaitForSecondsRealtime(.3f);
+                    yield return new WaitForSecondsRealtime(.9f);   // the title screen's entrance settles (fb/titlescreen)
                     yield return CaptureReviewHud(Path.Combine(directory, "menu_" + page + "_hud.png"));
                 }
                 menuView.ReviewPage("root");
