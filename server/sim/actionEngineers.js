@@ -101,7 +101,7 @@ function homeOf(game, u) {
   if (s && s.owner === u.owner && headquarters(game, s)?.done) return s;
   s = null;
   for (const v of game.sites) if (v.slots && v.owner === u.owner && headquarters(game, v)?.done && (!s || distance(u, v) < distance(u, s))) s = v;
-  if (s) u.home = s.id;
+  if (s && s.id !== u.home) { u.home = s.id; stampEngineer(game, u, s); }   // fb/citywalls: its new base's engineer lines (as a restore stamps it)
   return s;
 }
 

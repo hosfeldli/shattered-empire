@@ -4,7 +4,7 @@ import { NB, WRAP, center, dist, disk } from './hex.js';
 import { MinHeap } from './world.js';
 import { readFileSync } from 'node:fs';
 import { wallDepth } from './wallShape.js';   // fb/citywalls: wall pieces are arcs
-import { staticObstacles } from './staticObstacles.js';   // fb/citywalls: large rocks and settlement centres
+import { staticBlocks, staticObstacles } from './staticObstacles.js';   // fb/citywalls: large rocks and settlement centres
 import { wallBlocksShot } from './cityWalls.js';
 
 // Building walls as drawn by the client (exported from CityRenderer.ExportJson):
@@ -1593,8 +1593,8 @@ export class ActionNavigation {
     if (!sight) {
       const S = staticObstacles(this.game), st = S.start, data = S.data, road = this.world.road;
       for (let k = st[t], end = st[t + 1]; k < end; k++) {
-        const j = k * 4, own = data[j + 3];
-        if (own >= 0 && road[own]) continue;
+        const j = k * 4;
+        if (!staticBlocks(this.game, road, data[j + 3])) continue;
         const dx = dxBetween(data[j], x), dz = z - data[j + 1], rr = data[j + 2] + radius + .015;
         if (dx * dx + dz * dz < rr * rr) return true;
       }
@@ -1710,8 +1710,8 @@ export class ActionNavigation {
     // fb/citywalls: static discs (rocks, settlement centres) and wall arcs by the same rule: out, never deeper in
     const S = staticObstacles(this.game), st = S.start, data = S.data, road = this.world.road;
     for (let k = st[t], end = st[t + 1]; k < end; k++) {
-      const j = k * 4, own = data[j + 3];
-      if (own >= 0 && road[own]) continue;
+      const j = k * 4;
+      if (!staticBlocks(this.game, road, data[j + 3])) continue;
       const radius = (data[j + 2] + def.radius) ** 2;
       const before = dxBetween(fx, data[j]) ** 2 + (fz - data[j + 1]) ** 2, after = dxBetween(x, data[j]) ** 2 + (z - data[j + 1]) ** 2;
       if (after >= radius) continue;

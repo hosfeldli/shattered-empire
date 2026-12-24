@@ -21,7 +21,8 @@ function place(g, owner, type, point) {
 
 test('a drive order moves your own unit a short step and stop halts it where it is', () => {
   const g = create(), s = g.sites.find((x) => x.slots && x.owner < 0); g.units.clear(); reindex(g);
-  const u = place(g, 0, 'rifle_squad', s), origin = { x: u.x, z: u.z };
+  // fb/citywalls: beside the site's centre (an empty base site's centre blocks ground units now)
+  const u = place(g, 0, 'rifle_squad', g.nav.nearest({ x: s.x + 1, z: s.z }, ACTION_UNITS.rifle_squad, 1)), origin = { x: u.x, z: u.z };
   const ahead = g.nav.nearest({ x: u.x + .3, z: u.z }, ACTION_UNITS[u.type], 1);
   assert.ok(ahead);
   const r = g.command(0, { c: 'move', units: [u.id], drive: true, point: ahead });

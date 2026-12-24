@@ -85,15 +85,17 @@ export function rocksWire(game) {
 
 /**
  * The per-hex static obstacle lists (rebuilt when the sites or the rocks change identity): start[t]..start[t+1] index
- * entries of data, four numbers each (x, z, blocking radius, and the rock's own hex: -1 for a settlement centre, which
- * never clears).
+ * entries of data, four numbers each (x, z, blocking radius, and the rock's own hex; for a settlement centre -2 - its index
+ * in game.sites: the disc stands aside while the site's headquarters stands, whose own walls block the centre then).
+ * Test an entry with staticBlocks.
  */
 export function staticObstacles(game) {
   let S = game.staticObs;
   if (S && S.sites === game.sites && S.rocks === game.rocks) return S;
   const entries = [];
   // five numbers an entry while building: x, z, radius, the hex it is registered round, the hex whose road clears it
-  for (const s of game.sites || []) if (s.tile >= 0) entries.push(s.x, s.z, s.slots ? CENTRE_BLOCK.base : CENTRE_BLOCK.outpost, s.tile, -1);
+  const sites = game.sites || [];
+  for (let i = 0; i < sites.length; i++) { const s = sites[i]; if (s.tile >= 0) entries.push(s.x, s.z, s.slots ? CENTRE_BLOCK.base : CENTRE_BLOCK.outpost, s.tile, -2 - i); }
   const r = game.rocks || [];
   for (let i = 0; i < r.length; i += ROCK_FIELDS) entries.push(r[i + 1], r[i + 2], r[i + 3] * ROCK_BLOCK, r[i], r[i]);
   const count = new Int32Array(N + 1);
@@ -107,4 +109,15 @@ export function staticObstacles(game) {
   }
   S = game.staticObs = { sites: game.sites, rocks: game.rocks, start: count, data };
   return S;
+}
+
+/**
+ * Whether static entry `own` (data[k + 3]) blocks now: a rock unless a road was built through its hex since; a settlement
+ * centre unless its headquarters stands (a live base's centre is its headquarters' footprint; a destroyed base, a ruined
+ * town or an outpost keeps the disc).
+ */
+export function staticBlocks(game, road, own) {
+  if (own >= 0) return !road[own];
+  const s = game.sites[-2 - own];
+  return !(s && s.hq && game.buildings.has(s.hq));
 }

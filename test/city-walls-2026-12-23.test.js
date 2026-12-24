@@ -117,9 +117,14 @@ test('large rocks and settlement centres block ground movement; small ground doe
   const g = create();
   assert.ok(g.rocks.length >= 6, 'rocks placed');
   const def = { radius: .14, move: 'infantry' };
-  // a site centre
-  const s = g.sites.find((x) => x.slots);
-  assert.equal(g.nav.obstacleAt(s.tile, s.x, s.z, .14, 0, 0, false), true, 'the centre of a base');
+  // a site centre: the headquarters' own walls while it stands, the centre disc once it is destroyed (or never built)
+  const s = g.sites.find((x) => x.slots && x.hq);
+  assert.equal(g.nav.obstacleAt(s.tile, s.x, s.z, .14, 0, 0, false), true, 'the centre of a live base');
+  const hq = g.buildings.get(s.hq); hq.hp = 0; g.loseBuilding(hq);
+  assert.equal(g.nav.obstacleAt(s.tile, s.x, s.z, .14, 0, 0, false), true, 'the centre of a destroyed base');
+  assert.equal(g.nav.canStand(s.x, s.z, { radius: .14, move: 'infantry' }), false);
+  const empty = g.sites.find((x) => x.slots && !x.hq);
+  if (empty) assert.equal(g.nav.obstacleAt(empty.tile, empty.x, empty.z, .14, 0, 0, false), true, 'an empty base site');
   // a rock not on a road
   const R = g.rocks;
   let checked = 0;
