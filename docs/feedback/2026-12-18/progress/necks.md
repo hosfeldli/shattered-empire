@@ -97,4 +97,4 @@ lakes jammed by wrecks", whose precondition asserted a tank had no route at all.
 search now prices the way round the lake wall's end within reach and returns it. The precondition now asserts that no
 route goes through the hulls; the rest of the test (the mixed column gets through, nobody gives up) is unchanged and the
 file passes (5 / 5). New: test/necks-2026-12-24.test.js (neck geometry and price, a column routing round a neck, a tank
-sliding along a cliff).
+sliding along a cliff). `npm run test:load` (skipped by the failure) run after: 1 / 1 pass.
