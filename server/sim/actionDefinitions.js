@@ -49,7 +49,7 @@ export const ACTION_BUILDINGS = {
   // Repair Station is the Field Repair, in the Outpost's build-wheel segment: it mends friendly units and structures
   // within 2.4 (actionBases, repairAround) at 3.5 HP/s each
   repair_point: building('depot', 'Field Repair', 2, 165, 70, 28, { field: true, radius: .25, repair: 3.5,
-    desc: 'A field repair point: mends friendly units and structures within 2.4 of it, 3.5 health a second each. Can stand on neutral ground.' }),
+    desc: 'A field repair point: mends friendly units and structures within 2.4 of it, 3.5 health a second each.' }),
   artillery_post: building('fort', 'Artillery Emplacement', 2, 340, 220, 52, { field: true, radius: .38, attack: 29, range: 7.5, weapon: 'howitzer', claims: 1 }),
   // fb/citywalls (2026-12-23): the city wall ring's pieces (cityWalls.js). Built only with the City perimeter (never
   // from the build wheel: `wall`); a gate is no obstacle in the shared navigation (`passable`) and is closed to hostile

@@ -903,8 +903,9 @@ export function stageArt(game) {
   lineAt(best.c, best.d, nF).forEach((p, i) => {
     const type = FB_ART_FIELD[i], def = ACTION_BUILDINGS[type];
     // the line's place, else the nearest clear spot round it
-    for (const r of [0, .25, .5, .8]) for (let k = 0; k < (r ? 8 : 1); k++) {
-      const q = { x: wrapX(p.x + Math.sin(k * Math.PI / 4) * r), z: p.z + Math.cos(k * Math.PI / 4) * r };
+    // (fb/nooutpost: out to 1.6 and 12 bearings: the radar and the Field Repair were refused at every spot of the old 0.8 ring)
+    for (const r of [0, .25, .5, .8, 1.2, 1.6]) for (let k = 0; k < (r ? 12 : 1); k++) {
+      const q = { x: wrapX(p.x + Math.sin(k * Math.PI / 6) * r), z: p.z + Math.cos(k * Math.PI / 6) * r };
       if (siteRefusal(game, me, def, type, q, yaw, [])) continue;
       const b = addFacility(game, me, null, type, tileAt(q.x, q.z), { instant: true, point: { x: q.x, z: q.z, yaw } });
       if (b?.id) { field.push({ id: b.id, type, x: b.x, z: b.z }); return; }
@@ -918,7 +919,13 @@ export function stageArt(game) {
   // fb/nooutpost (2026-12-24): the Field Repair at work: two damaged vehicles parked in front of it (client: art_fieldrepair_*)
   const fr = field.find((f) => f.type === 'repair_point'), mending = [];
   if (fr) for (const [i, type] of ['tank', 'armored_car'].entries()) {
-    const u = game.spawn(me, type, { x: wrapX(fr.x + best.d.x * 1.15 + (i - .5) * .7 * -best.d.z), z: fr.z + best.d.z * 1.15 + (i - .5) * .7 * best.d.x }, .05);
+    // the first standing spot round it, toward the line's front first (it may sit on a slope)
+    let u = null;
+    for (const r of [.8, 1.1, 1.4]) for (let k = 0; k < 12 && !u; k++) {
+      const a = Math.atan2(best.d.x, best.d.z) + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * Math.PI / 6 + i * .9;
+      const q = { x: wrapX(fr.x + Math.sin(a) * r), z: fr.z + Math.cos(a) * r };
+      if (game.nav.canStand(q.x, q.z, ACTION_UNITS[type])) u = game.spawn(me, type, q, .05);
+    }
     if (u) { u.hp = Math.round(u.maxHp * .35); u.mode = 'guard'; u.stance = 'holdFire'; u.yaw = yaw + Math.PI; if ('turretYaw' in u) u.turretYaw = u.yaw; mending.push(u.id); }
   }
   // the nearest neutral settlements (one of each kind) and point sites (one of each kind)
