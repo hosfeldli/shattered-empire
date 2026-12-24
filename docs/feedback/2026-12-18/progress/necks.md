@@ -89,3 +89,12 @@ tick, path 4.4 -> 3.7, ghost 2329 -> 1285, slide 5817. Within run-to-run noise o
 - Fix 2 (widening necks on main roads at world generation): no road runs through a one-cell neck on any map, so there was
   nothing to widen.
 - Units stuck inside a facility's footprint in their own court (see Base courts).
+
+## Tests
+
+`npm test` once at the end: 920 tests, 918 pass, 1 skipped, 1 failed: nav-soft-obstacles "a one-hex chokepoint between
+lakes jammed by wrecks", whose precondition asserted a tank had no route at all. The gap is a one-cell neck, so the coarse
+search now prices the way round the lake wall's end within reach and returns it. The precondition now asserts that no
+route goes through the hulls; the rest of the test (the mixed column gets through, nobody gives up) is unchanged and the
+file passes (5 / 5). New: test/necks-2026-12-24.test.js (neck geometry and price, a column routing round a neck, a tank
+sliding along a cliff).
