@@ -67,12 +67,12 @@ export const keepsReserve = (civ, type, reserve) => !reserve || type === 'depot'
 //    out of the objectives for RUIN_MOVE_ON.avoid s and a passing squad takes it as a picket (managePickets).
 export const RUIN_MOVE_ON = { hold: 60, most: 150, avoid: 120 };
 /** The next enemy base a Final Assault on a fallen headquarters should move on to, or null to keep at the ruin. */
-export function ruinMoveOn(game, civ, p, target, enemyBases) {
+export function ruinMoveOn(game, civ, p, target, enemyBases, hold = RUIN_MOVE_ON.hold) {
   const live = game.siteById.get(target?.id);
   if (!live || !live.slots || live.hq || live.owner === civ.id) { if (p.ruinAt) p.ruinAt = null; return null; }
   if (p.ruinAt?.site !== live.id) p.ruinAt = { site: live.id, at: game.time };
   const held = game.time - p.ruinAt.at;
-  if (held < RUIN_MOVE_ON.hold) return null;
+  if (held < hold) return null;
   if (held < RUIN_MOVE_ON.most && live.by === civ.id && live.progress > 0 && !live.contested) return null;   // nearly taken: finish it
   return enemyBases.find((s) => s.id !== live.id && s.hq) || null;
 }

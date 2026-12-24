@@ -25,6 +25,7 @@ import { wantFighter } from './actionAIFighters.js';
 import { COMP, ROLES, airThreat, airTilt, announce, answers, pictureCounts, updatePicture, weights } from './actionAIComposition.js';   // aicomp (2026-12-21): the answer to the enemy's army mix
 import { huntFirst, presumeBases, teamBias } from './actionAIWaves.js';   // 2026-12-19: late-game team offensives
 import { perkValue } from './ruinPerks.js';   // fb/ruinperks: ruin perks in the expansion choice
+import { ENDGAME, decided, nearestOnward, stagingHome } from './endgame.js';   // fb/endgame (2026-12-24): a dominant AI finishes the match
 import { coalitionStep, frontIds, inPact, openFront, rankDistance, runFront } from './lateFronts.js';   // ffapace (2026-12-23): second fronts, objectives by ground route, rivals allying against a runaway leader
 
 const force = (u) => ACTION_UNITS[u.type].atk * Math.max(.25, u.hp / u.maxHp);
@@ -1242,7 +1243,10 @@ function plan(game, civ) {
   let target = known.find((s) => s.id === p.target) || enemyBases.find((s) => s.presumed && s.id === p.target);
   if (target && hunt && p.state === 'Expanding') { objective(game, p, 'Preparing'); target = null; }
   // pacing (2026-12-22, pacing.js): a Final Assault on a fallen headquarters moves on to the rival's next base after a minute
-  const onward = target && p.state === 'Final Assault' ? ruinMoveOn(game, civ, p, target, enemyBases) : null;
+  // fb/endgame: a decided match moves on sooner, to the rival's base nearest the fallen one (endgame.js)
+  const finishing = !!target && !target.hq && decided(game, p, target, enemyBases);
+  let onward = target && p.state === 'Final Assault' ? ruinMoveOn(game, civ, p, target, enemyBases, finishing ? ENDGAME.hold : RUIN_MOVE_ON.hold) : null;
+  if (onward && finishing && ENDGAME.onward) onward = nearestOnward(target, enemyBases) || onward;
   if (onward) {
     note(game, p, `${game.siteById.get(target.id)?.name || 'The objective'} has fallen: the assault moves on to ${game.siteById.get(onward.id)?.name || 'the next base'}.`);
     p.avoid = target.id; p.avoidUntil = game.time + RUIN_MOVE_ON.avoid; p.ruinAt = null;
@@ -1318,9 +1322,11 @@ function plan(game, civ) {
     // destroyed headquarters is then taken and held (secureSite)
     // ffapace (lateFronts SECOND_FRONT): crushing odds open a second front on another rival's base; its troops leave the
     // main operation
-    if (p.state === 'Final Assault') openFront(game, civ, p, owned, target, enemyBases, (s, share) => (strikeForce * share + (allyTargets.get(s.id) || 0) * .85) / Math.max(1, defenceAt(s) * 1.2), left);
+    if (p.state === 'Final Assault') openFront(game, civ, p, owned, target, enemyBases, (s, share) => (strikeForce * share + (allyTargets.get(s.id) || 0) * .85) / Math.max(1, defenceAt(s) * 1.2), left, ENDGAME.duel && decided(game, p, target, enemyBases));
     const front = p.front ? new Set(frontIds(p)) : null;
-    if (group.length >= 3 || p.op) runOperation(game, civ, p, front ? owned.filter((u) => !front.has(u.id)) : owned, enemy, home, target);
+    const done = decided(game, p, target, enemyBases);
+    p.finish = ENDGAME.march && done;
+    if (group.length >= 3 || p.op) runOperation(game, civ, p, front ? owned.filter((u) => !front.has(u.id)) : owned, enemy, done ? stagingHome(home, bases, target) : home, target);
   } else {
     // Expanding: hold the zone until it flips (R7: progress decays as soon as nobody stands in it). Vehicles cut off by
     // an unbridged river stay behind (infantry wade and take it); the engineers are ordered to bridge it meanwhile.
