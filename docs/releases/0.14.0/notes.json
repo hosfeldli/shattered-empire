@@ -82,7 +82,17 @@
       "The body cam's fade for leaves and walls right at the lens is now a fine, soft fade, and only for what is really at the lens. Nearby bushes and tree canopies no longer turn see-through.",
       "Your own rifle in the body cam is a detailed model: rail, slotted handguard, curved magazine, flash hider or suppressor, an optic with coated lenses, and a sling, in matte black and dark-earth polymer with worn edges.",
       "Shouldering your rifle in the body cam, you see it kick up with each shot and settle, and sway gently with your breathing.",
-      "Close up, soldiers have a slimmer assault pack with straps and webbing, and trimmer boots with padded collars and lugged soles."
+      "Close up, soldiers have a slimmer assault pack with straps and webbing, and trimmer boots with padded collars and lugged soles.",
+      "City walls: building a city's perimeter now lays a wall round it with gates at its roads. Hostile troops cannot pass the wall or its gates and their direct fire cannot cross it; artillery, mortars, missiles and aircraft still can.",
+      "City walls rise in three levels from the headquarters: a barrier line, sandbag walls at Tier II and concrete walls with gatehouses at Tier III. Destroyed sections leave breaches; rebuilding the perimeter mends them.",
+      "Troops sent into a hostile walled city attack its gate first, then carry on in once it falls; troops passing by go round the city. The AI breaches gates, shells over walls and mends its own.",
+      "Large rocks (outcrops and big boulders) and the centre of every settlement, standing or destroyed, now block ground units. Small rocks are still scenery you walk through."
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Fixed: an engineer that moved to a new base after its own fell kept its old base's tool upgrades until the match was reloaded."
      ]
     }
    ]
