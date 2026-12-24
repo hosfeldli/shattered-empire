@@ -1,6 +1,7 @@
 import { T, aiLevel, aiProfile } from './constants.js';
 import { NB, disk } from './hex.js';
 import { ACTION_BUILDINGS, ACTION_UNITS, MISSILE_PROJECT, TIERS, trainsAt } from './actionDefinitions.js';
+import { manDefence } from './aiTrenches.js';   // fb/aitrench (2026-12-24): defenders fight from the trenches
 import { aiUpgrades } from './actionAIUpgrades.js';   // 2026-11-20 per-building upgrades (BASE_MENU_REWORK.md §8)
 import { advanceBase, armyCapacity, canPay, construct, constructDefense, demolish, establish, facilitiesAt, fieldCost, fortifyBase, headquarters, openSlots, train,
   upgradeBuilding, settlementCost } from './actionBases.js';
@@ -1109,7 +1110,9 @@ function plan(game, civ) {
       const ids = new Set(guard.map((u) => u.id));
       p.troops = p.troops.filter((id) => !ids.has(id));
       p.guard = { ids: [...ids], until: game.time + 20 };
-      const post = game.lerpPoint(defended, vanguard, .72), fresh = guard.filter((u) => needsOrder(game, u, post, 2.8));
+      // fb/aitrench: the guard fills the trenches facing the raid first (aiTrenches.manDefence); the rest go to the post
+      const holders = manDefence(game, civ, p, guard, defended, vanguard, enemy, moveGroup);
+      const post = game.lerpPoint(defended, vanguard, .72), fresh = guard.filter((u) => !holders.has(u.id) && needsOrder(game, u, post, 2.8));
       if (fresh.length) moveGroup(game, fresh, post, { mode: 'assault', urgent: true });
     }
   } else if (defended) {
@@ -1119,7 +1122,10 @@ function plan(game, civ) {
     objective(game, p, 'Defending', defended.id);
     const group = troopsFor(p, owned, Math.min(80, owned.length), false, game);
     const vanguard = enemiesNearHome.find((u) => !ACTION_UNITS[u.type].air) || enemiesNearHome[0];
-    approach(game, p, group, game.lerpPoint(defended, vanguard, .72), 'assault');
+    // fb/aitrench: infantry first man the trenches facing the attackers (aiTrenches.manDefence) and are left out of the
+    // approach while they hold
+    const holders = manDefence(game, civ, p, group, defended, vanguard, enemy, moveGroup);
+    approach(game, p, holders.size ? group.filter((u) => !holders.has(u.id)) : group, game.lerpPoint(defended, vanguard, .72), 'assault');
     if (game.time > (p.defenseAt || 0)) {
       aiEmergencyWorks(game, civ, defended, vanguard, enemiesNearHome, p);   // AI_WORKS.md: list price only, sets p.defenseAt
     }

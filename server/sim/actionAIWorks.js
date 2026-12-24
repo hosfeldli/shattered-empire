@@ -29,7 +29,8 @@ import { aiArmyLimit } from './actionProduction.js';
 import { productionCommitment } from './actionProduction.js';
 import { centerOf, distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
 import { enemyGrid, moveGroup, picketIds, UnitGrid } from './actionAIOps.js';
-import { styleOf } from './actionAIAdaptive.js';
+import { probeIds, styleOf } from './actionAIAdaptive.js';
+import { beaten, holdGround } from './aiTrenches.js';   // fb/aitrench: idle infantry hold the trenches near them
 import { settleFirst } from './pacing.js';   // pacing (2026-12-22): a city waiting for its headquarters   // R20: a turtler fortifies more, a raider less
 
 // Perf (2026-11-19): a works pass asked "which of my structures / trench hexes are near here" dozens of times, each a
@@ -563,6 +564,10 @@ export function aiWorks(game, civ, bases, own, enemy, p) {
   w.wantAt = game.time + 1.5;
   const b = budget(game, civ, p, w, bases, own);
   manLines(game, civ, p, bases, own);
+  // fb/aitrench (aiTrenches.holdGround): idle infantry anywhere step into a free completed section beside them; an
+  // operation's troops (while it attacks), pickets, the scout, the wounded and a guard on duty keep their jobs
+  const attacking = ['Attacking', 'Final Assault', 'Expanding'].includes(p.state);
+  holdGround(game, civ, p, own, enemy, new Set([...(attacking ? p.troops || [] : []), ...picketIds(p), p.scoutId, ...(p.wounded || []), ...probeIds(p)]), moveGroup);
   if (game.time < AI_WORKS.start[level] + (styleOf(civ).worksStart || 0) && !b.threatened) return;   // aimatch: a turtler digs in sooner
   const ctx = { tries: AI_WORKS.tries, builds: AI_WORKS.builds + (level >= 3 ? 1 : 0), strokes: 1 };
   // engineers can only build so much at once: no new orders while several are still unbuilt
@@ -648,6 +653,12 @@ export function aiEmergencyWorks(game, civ, defended, vanguard, enemiesNearHome,
   const w = state(game, civ, p);
   const a = bearing(defended, vanguard);
   if (!w.attacks.some((r) => r.site === defended.id && angDiff(r.a, a) < .5)) w.attacks.unshift({ site: defended.id, a: round2(a), t: game.time });
+  emergencyStructure(game, civ, w, defended, vanguard, a, level, enemiesNearHome);
+  // fb/aitrench: then a trench line, round the structure (dug first, the line took the structure's spot on the axis)
+  emergencyTrench(game, civ, w, defended, vanguard, a, p);
+}
+
+function emergencyStructure(game, civ, w, defended, vanguard, a, level, enemiesNearHome) {
   const standing = fieldNear(game, civ, defended, 4).length;
   if (standing >= AI_WORKS.emergencyMax[level]) return;
   const air = enemiesNearHome.filter((u) => ACTION_UNITS[u.type].air).length;
@@ -676,6 +687,41 @@ export function aiEmergencyWorks(game, civ, defended, vanguard, enemiesNearHome,
       return;
     }
   }
+}
+
+/**
+ * fb/aitrench (2026-12-24): an attacked base with no trench facing the attack digs a 4-hex fire line across the way in,
+ * AI_TRENCH_DIG.out toward the attackers (the defenders man it as it is finished: aiTrenches.manDefence). At most one
+ * every AI_TRENCH_DIG.every s per AI, from the works wallet or, when that is empty, the stock above AI_TRENCH_DIG.keep.
+ */
+export const AI_TRENCH_DIG = { out: 2.6, hexes: 4, every: 75, keep: 250, facing: 3 };
+function emergencyTrench(game, civ, w, defended, vanguard, a, p) {
+  if (game.time < (p.trenchDigAt || 0) || levelOf(civ) < 1 || beaten(game, p)) return;
+  // the sections already there (dug or being dug) within 6 that face the attackers
+  let facing = 0;
+  for (const f of game.fieldworks.values()) {
+    if (f.owner !== civ.id) continue;
+    const c = centerOf(f.tile);
+    if (distance(c, defended) > 6) continue;
+    const dx = dxBetween(c.x, vanguard.x), dz = vanguard.z - c.z;
+    if (dx * Math.sin(f.facing) + dz * Math.cos(f.facing) > 0) facing++;
+  }
+  if (facing >= AI_TRENCH_DIG.facing) return;
+  p.trenchDigAt = game.time + AI_TRENCH_DIG.every;
+  const length = Math.max(.1, distance(defended, vanguard));
+  const c = game.lerpPoint(defended, vanguard, Math.min(.7, AI_TRENCH_DIG.out / length));
+  const half = (AI_TRENCH_DIG.hexes - 1) * 1.73 / 2;
+  const points = [-1, -.5, 0, .5, 1].map((k, i) => along(c, a, i % 2 ? .5 : 0, k * half));
+  const dry = trenchLine(game, civ, points, false, true);
+  const n = dry.reply?.trench?.positions?.length || 0;
+  if (dry.error || n < 2) return;
+  const cost = n * 35;
+  if (w.wallet < cost && civ.res.materials - cost < AI_TRENCH_DIG.keep) return;
+  const done = trenchLine(game, civ, points, false, false);
+  if (done.error || !done.hexes) return;
+  const paid = done.hexes * 35;
+  w.wallet = Math.max(0, w.wallet - paid); w.spent += paid; w.dug += done.hexes;
+  note(game, p, 'Digging in at the attacked base.');
 }
 
 /**

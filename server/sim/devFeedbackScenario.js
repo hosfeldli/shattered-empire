@@ -21,6 +21,8 @@ import { offerRewards } from './hordeRewards.js';
 import { stageRoads } from './devRoadScenario.js';   // worldart: the bridge captures reuse its river crossings
 import { forceMapEvent, MEV_KIND } from './mapEvents.js';   // mapevents lane: 'fbmev' staging
 import { connect } from './actionMap.js';   // artaudit: 'fbroads' staging
+import { manDefence } from './aiTrenches.js';   // fb/aitrench: the AI's trench line in 'fbart'
+import { moveGroup } from './actionAIOps.js';
 
 export function stageFeedback(game) {
   const me = game.civs[0], foe = game.civs[1];
@@ -928,6 +930,40 @@ export function stageArt(game) {
     }
     if (u) { u.hp = Math.round(u.maxHp * .35); u.mode = 'guard'; u.stance = 'holdFire'; u.yaw = yaw + Math.PI; if ('turretYaw' in u) u.turretYaw = u.yaw; mending.push(u.id); }
   }
+  // fb/aitrench (2026-12-24): the AI's defence of a trench line (client: art_aitrench_*). Another side's line of five
+  // sections out past your field line, facing your base, its rifle squads posted by the AI's own code (aiTrenches.manDefence,
+  // which the AI runs when it defends a base) against three of your squads holding fire, then walked in and on the fire step.
+  const them = game.civs.find((c) => c.id !== me.id), aiTrench = { units: [] };
+  if (them) {
+    const putFor = (civ, p) => { for (const r of [.05, .3, .6]) { const u = game.spawn(civ, 'rifle_squad', p, r); if (u) return u; } return null; };
+    // open dry ground out from your base (the field line's bearing first), the line across the bearing, facing your base
+    // (the most open of the candidates: archipelago and continent seeds rarely have the whole patch clear)
+    let spot = null, d = null, most = 9;
+    const a0 = Math.atan2(best.d.z, best.d.x);
+    const clear = (p) => dry(p) && game.nav.canStand(p.x, p.z, ACTION_UNITS.rifle_squad) && !game.buildingAtTile(tileAt(p.x, p.z)) && !game.fieldworks.has(tileAt(p.x, p.z));
+    for (const r of [7, 8.5, 10, 12, 14]) for (let k = 0; k < 24; k++) {
+      const ang = a0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * Math.PI / 12, dd = { x: Math.cos(ang), z: Math.sin(ang) };
+      const c = { x: wrapX(home.x + dd.x * r), z: home.z + dd.z * r };
+      const line = lineAt(c, dd, 5).filter(clear).length;
+      const n = line * 2 + lineAt(c, dd, 5, .9).filter(clear).length + lineAt(c, dd, 3, -3).filter(clear).length;
+      if (line >= 4 && n > most) { most = n; spot = c; d = dd; }
+    }
+    const tyaw = d ? Math.atan2(-d.x, -d.z) : 0;
+    if (spot) {
+      for (const p of lineAt(spot, d, 5)) {
+        const t = tileAt(p.x, p.z); if (t < 0 || !clear(p)) continue;
+        const c = centerOf(t); game.fieldworks.set(t, { tile: t, x: c.x, z: c.z, owner: them.id, progress: 1, facing: tyaw, hp: 100 });
+      }
+      const squads = lineAt(spot, d, 5, .9).map((p) => putFor(them, p)).filter(Boolean);
+      const foes = lineAt(spot, d, 3, -3).map((p) => putFor(me, p)).filter(Boolean);
+      for (const u of foes) { u.mode = 'guard'; u.stance = 'holdFire'; u.yaw = tyaw + Math.PI; }
+      const plan = {};
+      const site = { x: wrapX(spot.x + d.x * 1.5), z: spot.z + d.z * 1.5 };
+      manDefence(game, them, plan, squads, site, foes[0] || { x: wrapX(spot.x - d.x * 3), z: spot.z - d.z * 3 }, foes, moveGroup);
+      for (let i = 0; i < 160; i++) game.tick();
+      Object.assign(aiTrench, { x: spot.x, z: spot.z, yaw: tyaw, owner: them.id, units: squads.map((u) => u.id), posted: plan.trenchManned || 0 });
+    }
+  }
   // the nearest neutral settlements (one of each kind) and point sites (one of each kind)
   const at = (s) => ({ id: s.id, kind: s.kind, x: s.x, z: s.z });
   const seen = new Set(), cities = [];
@@ -941,7 +977,8 @@ export function stageArt(game) {
       name: 'fbart', arena: home.tile, A: inf.map((u) => u.id), B: [],
       fb: { home: { id: home.id, x: home.x, z: home.z }, field: best.c, row: { x: best.d.x, z: best.d.z }, yaw,
         second: second ? at(second) : null, facilities, fieldworks: field, inf: inf.map((u) => u.id), infTypes,
-        air: air.map((u) => u.id), airTypes, cities, points, fieldRepair: fr ? { id: fr.id, x: fr.x, z: fr.z } : null, mending },
+        air: air.map((u) => u.id), airTypes, cities, points, fieldRepair: fr ? { id: fr.id, x: fr.x, z: fr.z } : null, mending,
+        aiTrench: aiTrench.units.length ? aiTrench : null },
     } },
   };
 }
