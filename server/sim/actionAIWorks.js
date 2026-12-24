@@ -494,13 +494,18 @@ function digFront(game, civ, p, w, b, ctx, own, enemy, sites) {
   w.frontAt = game.time + 12;
 }
 
+// wallpace (2026-12-23): the AI's wall spending. mend: s between two mends of one base's breaches; army: the share of the
+// army floor (actionAI.armyFloor) the AI fields before it raises a wall a level
+export const WALL_PACE = { mend: 60, army: 1 };
+const armyFloorOf = (game) => Math.min(40, 8 + Math.floor(game.time / 60));   // = actionAI.armyFloor (not exported there)
+
 // ---- upgrades ----------------------------------------------------------------------------------------------------
 
 function wantsAdvance(game, civ, s, main) {
   return s.tier < 3 && game.time >= (s.tier === 1 ? 110 : 420) && (main || !openSlots(game, s).length && civ.res.materials > 780);
 }
 
-function upgrade(game, civ, w, b, bases) {
+function upgrade(game, civ, w, b, bases, own = []) {
   if (b.level < 1) return;
   // era levels of the AI's own field defenses: the most exposed (fewest levels) first
   const target = ownStructures(game, civ).filter((o) => o.done && !o.project && !o.perimeterSlot &&
@@ -517,16 +522,21 @@ function upgrade(game, civ, w, b, bases) {
     if (!hq?.done || hq.project || wantsAdvance(game, civ, s, s === bases[0])) continue;
     const pieces = ownStructures(game, civ).filter((o) => o.site === s.id && o.perimeterSlot).length;
     // fb/citywalls: a breached wall is mended by the same perimeter rebuild (fortifyBase lays the missing pieces)
-    const breaches = s.wall ? wallBreaches(game, s) : 0;
+    // wallpace: a breach is mended at most once a minute per base (WALL_PACE.mend; under the enemy's feet it is not mended
+    // at all: cityWalls.MEND_CLEAR)
+    w.mendAt ??= {};
+    const breaches = s.wall && game.time - (w.mendAt[s.id] ?? -1e9) >= WALL_PACE.mend ? wallBreaches(game, s) : 0;
     if ((pieces < 6 || breaches > 0) && (b.level >= 2 || !pieces || breaches > 0 || w.attacks.some((r) => r.site === s.id && game.time - r.t < 300))) {
       const wall = wallWork(game, civ, s, { preview: true }).cost;
       const cost = { materials: Math.ceil(CITY_DEFENSES.cost.materials * (6 - pieces) / 6) + (wall.materials || 0), energy: Math.ceil(CITY_DEFENSES.cost.energy * (6 - pieces) / 6) };
-      if (affordable(b, w, cost) && !fortifyBase(game, civ, s).error) { spend(b, w, cost); return; }
+      if (affordable(b, w, cost) && !fortifyBase(game, civ, s).error) { spend(b, w, cost); if (breaches) w.mendAt[s.id] = game.time; return; }
       continue;
     }
     // fb/citywalls: the walls raised a level (sandbags at Tier II, concrete at Tier III) once the perimeter stands
+    // wallpace: not before the AI has a real army (WALL_PACE.army x the army floor): walls bought ahead of the army
+    // left it too small to finish a rival
     const next = s.wall ? WALLS.levels[s.wall] : null;
-    if (next && (s.tier || 1) >= next.tier && b.level >= 2 && affordable(b, w, next.cost) && !raiseBaseWalls(game, civ, s).error) { spend(b, w, next.cost); return; }
+    if (next && (s.tier || 1) >= next.tier && b.level >= 2 && own.length >= armyFloorOf(game) * WALL_PACE.army && affordable(b, w, next.cost) && !raiseBaseWalls(game, civ, s).error) { spend(b, w, next.cost); return; }
     // (perimeter turrets choose and deepen their paths in actionAIUpgrades, 2026-11-20)
   }
 }
@@ -621,7 +631,7 @@ export function aiWorks(game, civ, bases, own, enemy, p) {
     }
   }
   // upgrades last, and only when no wanted defense is waiting for the wallet
-  if (!saving) upgrade(game, civ, w, b, bases);
+  if (!saving) upgrade(game, civ, w, b, bases, own);
   w.want = Number.isFinite(b.want) ? Math.round(b.want) : 0;
   w.wallet = round2(w.wallet);
 }
