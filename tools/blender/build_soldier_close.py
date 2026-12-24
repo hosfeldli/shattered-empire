@@ -216,7 +216,7 @@ FP_PAL = {
     'fpdark': ((.035, .035, .037), 'PLAIN', .3, 0, 0),       # slots, ports and bores
     'fde': ((.36, .29, .20), 'ARMOR', .5, .1, .35),           # dark-earth polymer furniture
     'fplens': ((.10, .26, .30), 'GLASS', .15, 0, 0),          # coated objective
-    'fpglint': ((.62, .80, .86), 'GLASS', 0, 0, 0),           # the ocular lens: sky caught in the glass
+    'fpglint': ((.17, .25, .29), 'GLASS', 0, 0, 0),           # the ocular lens: dark coated glass that catches the sky (GLASS sheen)
 }
 FP_KINDS = ('rifle', 'carbine')
 

@@ -71,7 +71,7 @@ namespace SE.Runtime.CameraControl
         // bodycam2: the helmet camera with the rifle shouldered, in the weapon bone's rest frame (rig units: the optic's
         // ocular sits at about (.056, .802, .124), build_soldier_close.py). bodycam3: right down on the sight line, a touch
         // left and just over the optic's top at an eye relief back (was .028, .868, .035: the rifle sat at the frame's foot)
-        static readonly Vector3 OverSight = new Vector3(.045f, .856f, .012f);
+        static readonly Vector3 OverSight = new Vector3(.045f, .868f, .02f);
 
         // ---- bodycam2 controls (App/GameBootstrap.BodyCamControl.cs)
         /// <summary>The mouse look away from the mount (degrees; yaw to the right, pitch down positive): on foot the head
