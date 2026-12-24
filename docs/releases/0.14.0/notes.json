@@ -140,7 +140,15 @@
       "The Mire no longer swells as you zoom out: its creatures stay their true size beside your soldiers, tanks and buildings at every zoom, and from afar the swarm reads as a dense living mass instead of a scatter of giants.",
       "The AI now fights from its trenches. When a base is attacked, its infantry man the trench sections facing the attackers, and idle squads step into nearby trenches, including captured or abandoned ones.",
       "AI squads leave a trench when they are sent to attack, flanked from behind, or clearly outnumbered. Once a match is decided against an AI, it stops holding its lines.",
-      "An AI base attacked without trenches facing the attack now digs a short line toward the attackers."
+      "An AI base attacked without trenches facing the attack now digs a short line toward the attackers.",
+      "Infantry now fall by how they died: knocked back or pitched forward by where the shot came from, knees buckling, crumpling, thrown and tumbling away from a blast. They drop their weapons, and men in a squad fall on their own beat.",
+      "Every soldier lost now leaves a body where he stood, not only the squad's last man. Bodies settle onto slopes and into craters."
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Bodies now stay on the battlefield for six minutes (up to 3,000 at once, 1,500 in Mire matches) and can be seen out to the operational zoom; the oldest sink away first, and the strategic map stays clear."
      ]
     }
    ]
