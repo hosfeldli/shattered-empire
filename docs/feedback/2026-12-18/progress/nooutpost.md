@@ -47,7 +47,7 @@ Where Field Repair now sits:
 - **Defence palette:** the Outpost's last place (Hud.Action Defenses).
 - **Text:** hover card "Field Repair · mends nearby units and structures". The Field Guide, build tooltip and dock tooltip say Field Repair instead of outposts.
 
-The build wheel has no per-segment hotkeys (B opens it), so no hotkey moved.
+Field Repair also takes the Outpost's wheel key (8; B opens the wheel).
 
 ### Client
 - The outpost command layout (tier, militia, plots) is gone from Hud.BaseMenu.
@@ -59,6 +59,8 @@ The art audit staging (`--scenario=art`) puts a tank and an armoured car at 35 %
 - `art_fieldrepair_close` and `art_fieldrepair_later` (8 s on);
 - `art_fieldrepair_tactical`;
 - `art_fieldrepair_wheel`: the build wheel with the Field Repair segment hovered.
+
+The staging also widened its spot search: the radar and the Field Repair had been refused at every spot of the old ring, so they were missing from the art line-up. The captures are in D:/se_ffapace/no/final.
 
 ### Tests and docs
 - test/no-outpost-2026-12-24.test.js:
