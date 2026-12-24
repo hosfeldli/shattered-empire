@@ -644,6 +644,17 @@ function march(game, f, units, target, now = false) {
   return ahead;
 }
 
+/** aisiege (2026-12-24): siege tuning. idle: troops of an assault force this near the objective with no order attack it. */
+export const SIEGE = { idle: 16 };
+// aisiege: the approach body from the members' sorted distances to the objective: the nearest APPROACH.body of them, and
+// only those within APPROACH.depth of the leading fifth (exported for the tests)
+export function leadingBody(ds) {
+  const lead = ds[Math.floor((ds.length - 1) * .2)];
+  let cut = Math.max(1, Math.ceil(ds.length * APPROACH.body));
+  while (cut > 1 && ds[cut - 1] > lead + APPROACH.depth) cut--;
+  return ds.slice(0, cut);
+}
+
 function positionArtillery(game, f, guns, target, home) {
   if (!guns.length || game.time < (f.artilleryAt || 0)) return;
   f.artilleryAt = game.time + 10;
@@ -656,7 +667,16 @@ function positionArtillery(game, f, guns, target, home) {
 /** The siege at a headquarters for one force; true when the force is fighting there (no approach order needed). */
 function engage(game, civ, p, f, units, target, enemy) {
   const visible = game.buildings.get(target.hq);
-  if (!visible || !game.sees(civ, visible)) return false;
+  if (!visible || !game.sees(civ, visible)) {
+    // aisiege: a headquarters out of sight (behind its walls, in the fog) is still shelled where it was last seen: the guns
+    // of the force within SIEGE.idle bombard its site, so the barrage does not wait for a spotter
+    if (visible && game.time - (f.blindAt ?? -30) > 8) {
+      f.blindAt = game.time;
+      for (const u of units) if (ACTION_UNITS[u.type].ability === 'bombard' && (u.abilityReady || 0) <= game.time && !u.bombardAt && distance(u, target) < SIEGE.idle)
+        game.command(civ.id, { c: 'ability', ability: 'bombard', units: [u.id], point: { x: target.x, z: target.z } });
+    }
+    return false;
+  }
   const local = units.filter((u) => distance(u, target) < 10);
   if (!local.length) return false;
   const progress = () => { f.progressAt = game.time; p.progressAt = game.time; };
@@ -714,7 +734,9 @@ function engage(game, civ, p, f, units, target, enemy) {
   // defenders, troops whose defender stands behind a wall) shell or storm the headquarters. Traced at a walled base:
   // 15-26 of the assault force stood idle within 9 of the headquarters for five minutes while it held
   if (game.time - (f.idleAt ?? -30) > 8) {
-    const idle = local.filter((u) => !u.goal && !u.attack && !u.target && ACTION_UNITS[u.type].weapon && !ACTION_UNITS[u.type].defensiveOnly);
+    // aisiege: the whole force within SIEGE.idle of the objective, not only the troops within 10 (a force held clear of a
+    // strategic strike, or stopped at the wall, stood 11-13 off a walled headquarters with no order for minutes)
+    const idle = units.filter((u) => !isAir(u) && distance(u, target) < SIEGE.idle && !u.goal && !u.attack && !u.target && ACTION_UNITS[u.type].weapon && !ACTION_UNITS[u.type].defensiveOnly);
     if (idle.length) game.command(civ.id, { c: 'attack', target: visible.id, units: idle.map((u) => u.id) });
     f.idleAt = game.time;
   }
@@ -984,7 +1006,7 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
  * distance the body closes (here) and damage to the objective (engage, once there). Early raids, probes and pushes keep
  * the muster-at-the-rally march.
  */
-export const APPROACH = { near: 24, bound: 14, body: .7, fight: 150, beaten: 1.85, regroup: 35, stale: 45, stall: 60 }   // aimarch: stall (s);   2026-12-19: regroup 20 -> 35 (order reversals);
+export const APPROACH = { near: 24, bound: 14, body: .7, fight: 150, beaten: 1.85, regroup: 35, stale: 45, stall: 60, depth: 18 }   // aimarch: stall (s);   2026-12-19: regroup 20 -> 35 (order reversals);
 const lateOperation = (game, p) => p.state === 'Final Assault' || lateClock(game) > ADAPT.free;
 
 function approachMarch(game, civ, p, assault, unitsOf, enemy, home, target) {
@@ -996,7 +1018,10 @@ function approachMarch(game, civ, p, assault, unitsOf, enemy, home, target) {
     if (f.noApproach) continue;   // aimarch: a bound it could not close on: the rally muster instead (below)
     // the body: the nearest APPROACH.body of the members (fresh reinforcements far behind do not anchor it at home)
     const ds = ground.map((u) => distance(u, target)).sort((a, b) => a - b);
-    const body = ds.slice(0, Math.max(1, Math.ceil(ds.length * APPROACH.body)));
+    // aisiege (2026-12-24): and only the members within APPROACH.depth of the leading fifth. A Final Assault takes in every
+    // new unit; with 100+ streaming up from home the nearest 70 % reached back to the factories, the bound was placed
+    // ahead of that, went stale, restarted from further back, and the front waited 50-75 off the objective for minutes
+    const body = leadingBody(ds);
     const median = body[Math.floor(body.length / 2)];
     if (median <= APPROACH.near && f.wpDist == null) continue;   // already close: the normal muster and assault
     if (median <= APPROACH.near) { f.wpDist = null; f.wp = null; continue; }
