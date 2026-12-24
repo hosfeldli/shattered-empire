@@ -174,7 +174,24 @@ static class Program
             if (world.Known[i] == 0) continue;
             float cx = g.CenterX(i), cz = g.CenterZ(i);
             float expectCentre = world.Height[i] + v.Relief(i) * (v.Ridge(HexMath.FPosMod(cx, g.Period), cz) - 0.25f);
-            Check(Math.Abs(v.GroundHeight(cx, cz) - expectCentre) < 1e-3, $"{label}: centre height of {i}");
+            float centre = v.GroundHeight(cx, cz);
+            if (!v.HasShore(i))
+                Check(Math.Abs(centre - expectCentre) < 1e-3, $"{label}: centre height of {i}");
+            else
+            {
+                // beach lane (2026-12-23): a shore hex is drawn on the smooth coast (TerrainView.CoastGround), so its centre is
+                // not its hex height by design (this check failed on every lowered beach and shaped shelf since the shoreline
+                // lane). What the coast promises is that every hex keeps its own side of the waterline: the coast field is
+                // positive at a land centre and negative at a water centre, and where the hex data has the centre on its side
+                // of the water, the drawn ground has it there too. (Synthetic worlds can put a land hex below a lake beside it;
+                // no side is promised for the drawn ground then.)
+                bool water = v.Water[i] > TerrainView.NoWater * .5f;
+                float field = v.CoastField(i, cx, cz, out float fieldLevel, out _, out _);
+                Check(fieldLevel <= TerrainView.NoWater * .5f || (water ? field < 0f : field > 0f), $"{label}: coast field keeps hex {i} on its own side ({field:F3})");
+                float level = water ? v.Water[i] : v.NearWaterLevel(i);
+                if (water ? expectCentre < level : expectCentre > level)
+                    Check(water ? centre < level : centre > level, $"{label}: shore hex {i} drawn on its own side of the water ({centre:F3} against {level:F3})");
+            }
             for (int k = 0; k < 6; k++)
             {
                 // a point on the edge between corners k and k+1, approached from this hex and from beyond

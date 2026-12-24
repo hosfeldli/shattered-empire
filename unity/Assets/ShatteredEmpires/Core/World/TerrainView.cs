@@ -416,7 +416,10 @@ namespace SE.Core.World
             float target = s > 0f ? s * (.10f + .55f * Math.Min(rise, 2f)) : s * (.12f + .5f * Math.Min(depth, 1.5f));
             // ground already above the water is only ever lowered toward the beach profile, never raised: raising it drew
             // an embankment along the coast zone's edge (a dark crease following the hex sectors)
-            if (s > 0f && d0 > 0f) target = Math.Min(target, d0);
+            // beach lane (2026-12-23): continuous in d0. It was min(target, d0) for d0 > 0 only, so where the plain ground sat
+            // at the water line the target jumped from the floor to the full beach profile: a step in the drawn ground at a
+            // lake edge. Land the hex data leaves under the water is now raised only to the floor the clamp below keeps anyway.
+            if (s > 0f) target = Math.Min(target, Math.Max(d0, s * .05f));
             float a = Math.Min(1f, Math.Max(0f, (Math.Abs(s) - .5f) / .55f));
             float near = 1f - a * a * (3f - 2f * a);
             float g = d0 + (target - d0) * near;
