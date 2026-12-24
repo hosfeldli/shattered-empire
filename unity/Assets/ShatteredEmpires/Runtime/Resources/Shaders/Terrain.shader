@@ -22,6 +22,7 @@ Shader "SE/Terrain"
         _DetailStrength ("Detail strength", Range(0, 0.5)) = 0.10
         _GroundNoise ("Ground noise (GroundNoise.cs)", 2D) = "gray" {}
         _GroundDetail ("Ground detail (GroundNoise.cs)", 2D) = "gray" {}
+        _Foliage2Ground ("foliage2: lush sward and wood canopy (RenderResources)", Float) = 0
     }
     SubShader
     {
@@ -43,6 +44,7 @@ Shader "SE/Terrain"
         CBUFFER_START(UnityPerMaterial)
             float _DetailScale;
             float _DetailStrength;
+            float _Foliage2Ground;
         CBUFFER_END
         // _SE_Wetness (global rain wetness) is declared in SECommon.hlsl since the weather pass (2026-12-12)
 
@@ -232,7 +234,7 @@ Shader "SE/Terrain"
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHTS
             #pragma multi_compile_fog
 
-            struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; half4 color : COLOR; half4 biome : TEXCOORD0; };
+            struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; half4 color : COLOR; half4 biome : TEXCOORD0; half4 wood : TEXCOORD1; };
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
@@ -241,6 +243,7 @@ Shader "SE/Terrain"
                 half4 color : TEXCOORD2;
                 float fogCoord : TEXCOORD3;
                 half4 biome : TEXCOORD4;   // biome material weights: x desert, y tundra, z marsh, w lying snow (R13; ChunkMeshJob.HexBiome)
+                half4 wood : TEXCOORD5;    // foliage round 2: r forest cover, g dense core, b turned autumn grove, a conifer (ChunkMeshJob.WoodAt)
             };
 
             Varyings vert(Attributes v)
@@ -250,6 +253,7 @@ Shader "SE/Terrain"
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
                 o.color = v.color;
                 o.biome = v.biome;
+                o.wood = v.wood;
                 o.positionCS = TransformWorldToHClip(o.positionWS);
                 o.fogCoord = ComputeFogFactor(o.positionCS.z);
                 return o;
@@ -366,7 +370,7 @@ Shader "SE/Terrain"
                 // Worn ground: sparse, yellowed grass around small patches of brown soil or pale dust (more on dry
                 // rises and slopes, fewer in damp lowland), and broad trodden areas at the macro scale.
                 // tussocks fray the patch edges, so they never read as flat cut-outs
-                half cover = patch + (dry - .5h) * .26h + slope * .70h + (m3 - .5h) * .10h + (clump - .5h) * .12h + (grain - .5h) * .06h;
+                half cover = patch + (dry - .5h) * .26h + slope * .70h + (m3 - .5h) * .10h + (clump - .5h) * .12h + (grain - .5h) * .06h - (half)_Foliage2Ground * .09h;   // foliage round 2b: fewer worn patches in the lush sward
                 half sparse = smoothstep(.66h - soft, .81h, cover) * lushland;
                 half worn = smoothstep(.82h - soft, .82h + soft, cover) * lushland;
                 // each patch its own soil: dark loam, brown earth or pale dust (dust only where it is dry)
@@ -384,6 +388,27 @@ Shader "SE/Terrain"
                 albedo = lerp(albedo, earth * half3(1.30h, 1.25h, 1.15h) * (.85h + grain * .3h), bare);
                 // cavity: the hollows between tussocks hold shade
                 albedo *= lerp(1.0h, .88h + clump * .12h, grassy * (1.0h - worn));
+                // foliage round 2 (2026-12-23, user: "the grass can definitely be much more lush"): with foliage2 the grassland
+                // is a living sward at every zoom where it can be seen. Two finer reads of the clump field (about 1 and 3 m
+                // tufts) shade it into dark gaps and sunlit, yellow-green tops with their own relief, so at the tactical zoom,
+                // where the grass cards have shrunk away, the ground still reads as thick turf; and the palette's straw drift
+                // is pulled back toward a fuller green (dry rises stay a little paler, worn patches keep their soil).
+                half2 swardGrad = 0;
+                UNITY_BRANCH if (_Foliage2Ground > .5)
+                {
+                    half swVis = grassy * (1.0h - worn) * (1.0h - smoothstep(22.0h, 64.0h, (half)camDist));
+                    half4 sA = SAMPLE_TEXTURE2D_GRAD(_GroundDetail, sampler_GrassTex, xz * SE_PeriodScale(3.3) + float2(.41, .09), gdx * SE_PeriodScale(3.3), gdy * SE_PeriodScale(3.3));
+                    half4 sB = SAMPLE_TEXTURE2D_GRAD(_GroundDetail, sampler_GrassTex, float2(xz.y, -xz.x) * SE_PeriodScale(8.1) + float2(.17, .63), float2(gdx.y, -gdx.x) * SE_PeriodScale(8.1), float2(gdy.y, -gdy.x) * SE_PeriodScale(8.1));
+                    half sward = sA.r * .58h + sB.r * .42h;
+                    // round 2b: a broad drift between deep and fresh green meadow (about 20 m), so a field is never one flat tint
+                    half drift = (half)SAMPLE_TEXTURE2D_GRAD(_GroundDetail, sampler_GrassTex, xz * SE_PeriodScale(1.15) + float2(.66, .28), gdx * SE_PeriodScale(1.15), gdy * SE_PeriodScale(1.15)).g;
+                    half lushK = lushland * (1.0h - worn) * (1.0h - sparse * .5h);
+                    albedo = lerp(albedo, albedo * half3(.82h, 1.08h, .70h), lushK * (.50h + .26h * (1.0h - dry)));   // round 2b: a fuller green
+                    albedo *= lerp(half3(1, 1, 1), lerp(half3(.84h, .92h, .94h), half3(1.08h, 1.06h, .90h), smoothstep(.30h, .70h, drift)), lushK * .55h);
+                    albedo *= lerp(1.0h, lerp(.66h, 1.20h, sward), swVis);
+                    albedo = lerp(albedo, albedo * half3(1.06h, 1.12h, .80h), saturate(sward * 2.2h - 1.2h) * swVis * .60h);
+                    swardGrad = (sA.ba - .5h) * 2.0h * swVis;
+                }
 
                 // Biome materials (world round 3, maps request: arid maps carry DESERT, boreal TUNDRA, wetland MARSH).
                 // The weights blend across hex edges like the colour, so each material fades in at its border.
@@ -647,6 +672,27 @@ Shader "SE/Terrain"
                 }
                 half woodland = saturate((i.color.g - i.color.r) * 7.0h);
                 albedo = lerp(albedo, earth * half3(.82h, .93h, .73h), woodland * nearDetail * .26h * (1.0h - apron));
+                // foliage round 2: the woods (ChunkMeshJob.WoodAt; foliage2 only). Under the trees the floor is shaded darker and
+                // mossier (more inside a wood and in its dense core); from the operational zoom out the canopy itself is laid
+                // over it, a lumpy mass of crowns in the wood's own colour (green, spruce blue-green, or the turned groves'
+                // gold, orange and red), so the big forests read as dark masses from the strategic camera while the open
+                // ground and routes between them keep their own colour. Burnt, felled and shelled woods lose it.
+                UNITY_BRANCH if (_Foliage2Ground > .5 && i.wood.r > .004h)
+                {
+                    half fw = saturate(i.wood.r) * (1.0h - apron) * (1.0h - steep * .5h);
+                    half gone = saturate((fireG.r + fireG.b) * 3.0h + scar * 1.2h);
+                    fw *= 1.0h - gone;
+                    albedo *= lerp(half3(1, 1, 1), half3(.78h, .84h, .72h) * (1.0h - (half)i.wood.g * .12h), fw);
+                    half4 cn = SAMPLE_TEXTURE2D_GRAD(_GroundDetail, sampler_GrassTex, xz * SE_PeriodScale(2.6) + float2(.29, .83), gdx * SE_PeriodScale(2.6), gdy * SE_PeriodScale(2.6));
+                    half crowns = cn.r * .7h + clump * .3h;
+                    half3 green = lerp(half3(.050h, .080h, .036h), half3(.030h, .052h, .040h), (half)i.wood.a);
+                    half pick = (half)SE_Noise(xz * .9 + 3.7);
+                    half3 turned = pick < .38h ? half3(.30h, .19h, .035h) : pick < .72h ? half3(.31h, .11h, .025h) : half3(.20h, .05h, .025h);
+                    half3 canopy = lerp(green, turned, saturate((half)i.wood.b)) * lerp(.62h, 1.30h, crowns) * (1.0h - (half)i.wood.g * .15h);
+                    canopy *= .92h + macro * .16h;
+                    half far = smoothstep(10.0h, 44.0h, (half)camDist) * smoothstep(.15h, .65h, fw);
+                    albedo = lerp(albedo, canopy, far * .88h);
+                }
                 // blightatmo (2026-12-22): ground the Mire's slick has held goes grey and dead, ragged at its edge, and
                 // recovers once it is clear (Horde/MireCorruption.cs, SECommon SE_Corruption: one texture read, 0 outside the Blight)
                 half rot = (half)SE_Corruption(wp);
@@ -678,7 +724,7 @@ Shader "SE/Terrain"
                 // Ground relief from the filtered gradients: broad hummocks everywhere on land, tussocks on grass and
                 // grain close in, so the low sun catches the ground instead of a flat wash. Paving stays flat.
                 half land = landK * (1.0h - apron) * (1.0h - max(townPave, district * .3h));
-                half2 groundGrad = hummockGrad * .10h + tussockGrad * (.05h + grassy * (.08h + nearDetail * .10h)) * (1.0h - worn * .5h) + grainGrad * .12h + biomeGrad;
+                half2 groundGrad = hummockGrad * .10h + tussockGrad * (.05h + grassy * (.08h + nearDetail * .10h)) * (1.0h - worn * .5h) + grainGrad * .12h + biomeGrad + swardGrad * .07h;
                 n = normalize(n + half3(-groundGrad.x, 0, -groundGrad.y) * land * (1.0h - steep * .6h));
                 UNITY_BRANCH if (nearOn)
                 {

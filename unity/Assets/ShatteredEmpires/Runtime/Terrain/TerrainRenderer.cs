@@ -28,6 +28,7 @@ namespace SE.Runtime.Landscape
             public InstanceBatch Outcrops, Scree;  // foliage lane: stratified bedrock outcrops and the scree spilled below them
             public bool Birch;                     // foliage lane: TreesA draws the birch (boreal maps) instead of the broadleaf
             public int ShrubKind = -1;             // 2026-12-19: which shrub the Understory batch draws (ShrubMeshes)
+            public InstanceBatch Floor;            // foliage round 2: forest-floor fern clumps (F2_ShrubFern; null without foliage2)
         }
 
         sealed class Pending
@@ -40,6 +41,7 @@ namespace SE.Runtime.Landscape
             public NativeArray<uint> TreeScars;
             public NativeArray<ulong> GrassScars;
             public NativeArray<InstanceData> TreesA, TreesB, Grass, Understory, TreesC, TreesD;
+            public NativeArray<InstanceData> Floor;   // foliage round 2
             public NativeArray<int> Counts;
             public NativeArray<float> Bounds;
             public NativeArray<InstanceData> Rocks;   // R13
@@ -112,11 +114,25 @@ namespace SE.Runtime.Landscape
         static readonly Mesh[] shrubHi = new Mesh[3], shrubLo = new Mesh[3], shrubFar = new Mesh[3];
         static bool shrubsLoaded;
         readonly float[] shrubLodDistances = { 10f, 26f };
+        // foliage round 2: the forest-floor fern clumps (knee high; Lo past 8, the cross cards past 18, none past FloorDistance)
+        static Mesh fernHi, fernLo, fernFar;
+        static bool fernLoaded;
+        readonly float[] floorLodDistances = { 8f, 18f };
+        public float FloorDistance = 34f;
+        static void LoadFern()
+        {
+            if (fernLoaded) return;
+            fernLoaded = true;
+            if (!RenderResources.Foliage2) return;
+            fernHi = ModelLibrary.Get("ShrubFern");
+            fernLo = fernHi != null ? ModelLibrary.GetLod("ShrubFern", 1) : null;
+            fernFar = fernHi != null ? ModelLibrary.GetLod("ShrubFern", 2) : null;
+        }
         /// <summary>Shrubs past this eye distance are not drawn (GPU path); the chunk band below ends them too.</summary>
         public float ShrubDistance = 60f;
         /// <summary>foliage2: grass patches past this eye distance are not drawn (they have shrunk away in the shader by 5.6); the two-card Lo past 3.6.</summary>
-        public float GrassDistance = 6.5f;
-        readonly float[] grassLodDistances = { 3.6f };
+        public float GrassDistance = 7.2f;   // foliage round 2: the shrink runs to 6.4 (was 6.5 / 5.6)
+        readonly float[] grassLodDistances = { 4.0f };
         int ShrubKindNow() => Look == BiomeLook.Desert ? 1 : Look == BiomeLook.Boreal && Season == 2 ? 2 : 0;
         static void LoadShrubs()
         {
@@ -134,7 +150,7 @@ namespace SE.Runtime.Landscape
         public int DirtyCount { get; private set; }
         /// <summary>Diagnostics (perf soak): main-thread time collecting finished chunks (total, worst), chunks finished, tree instances drawn and of those casting shadows.</summary>
         public double FinishMsTotal, FinishMsMax;
-        public int ChunksFinished, TreeInstancesDrawn, TreeShadowInstances, RockInstancesDrawn;   // rocks: foliage lane, boulders + outcrops + scree
+        public int ChunksFinished, TreeInstancesDrawn, TreeShadowInstances, RockInstancesDrawn, GrassInstancesDrawn;   // grass: foliage round 2b (patches in the drawn chunks, before the GPU cull)   // rocks: foliage lane, boulders + outcrops + scree
         /// <summary>Diagnostics: chunk tree refills, the net tree count change summed over them, and trees that came back (a refill with more trees than before).</summary>
         public int TreeRefills, TreeChurn, TreesRegrown;
         int epoch = -1, seed, denseRevision = -1;
@@ -385,11 +401,12 @@ namespace SE.Runtime.Landscape
                 // R12: up to 30 trees a hex (dense stands), all of one kind in a boreal spruce wood
                 TreesA = new NativeArray<InstanceData>(cs * cs * 30, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
                 TreesB = new NativeArray<InstanceData>(cs * cs * 30, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
-                Grass = new NativeArray<InstanceData>(cs * cs * 64, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
+                Grass = new NativeArray<InstanceData>(cs * cs * 72, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
                 Understory = new NativeArray<InstanceData>(cs * cs * 14, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),   // 2026-12-19: + scattered shrubs and hedgerows
                 TreesC = new NativeArray<InstanceData>(cs * cs * 8, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
                 TreesD = new NativeArray<InstanceData>(cs * cs * 8, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
-                Counts = new NativeArray<int>(9, Allocator.Persistent),   // foliage lane: 7, 8 outcrops and scree (in Rocks' second and third thirds)
+                Counts = new NativeArray<int>(10, Allocator.Persistent),   // foliage lane: 7, 8 outcrops and scree (in Rocks' second and third thirds); foliage round 2: 9 floor
+                Floor = new NativeArray<InstanceData>(cs * cs * 12, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
                 Rocks = new NativeArray<InstanceData>(cs * cs * 9, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
                 Bounds = new NativeArray<float>(6, Allocator.Persistent),
             };
@@ -416,7 +433,7 @@ namespace SE.Runtime.Landscape
                 W = world.Grid.W, H = world.Grid.H, WrapFlag = world.Grid.Wrap ? 1 : 0, Period = world.Grid.Period,
                 Cx = cx, Cy = cy, Cs = cs, Seed = seed, OriginX = ch.OriginX, TreeDensity = PerfFlags.OffDensity ? TreeDensity * .5f : TreeDensity, Season = Season, TreeHeight = TreeHeight,
                 Meshes = p.Meshes, Layout = layout, Blocked = p.Blocked, Growth = p.Growth, TreeScars = p.TreeScars, GrassScars = p.GrassScars, StickyScars = PerfFlags.LegacyTrees ? 0 : 1, TreesA = p.TreesA, TreesB = p.TreesB, Grass = p.Grass, Understory = p.Understory, Counts = p.Counts, BoundsOut = p.Bounds,
-                TreesC = p.TreesC, TreesD = p.TreesD, Species = SpeciesMask(),
+                TreesC = p.TreesC, TreesD = p.TreesD, Species = SpeciesMask(), Floor = p.Floor,
                 Look = Look, Rocks = p.Rocks,   // R13
                 Grass2 = RenderResources.Grass2 ? 1 : 0, Foliage2 = RenderResources.Foliage2 ? 1 : 0,   // foliage2: grass patches
             };
@@ -487,6 +504,13 @@ namespace SE.Runtime.Landscape
                         ? new InstanceBatch(hiShrub, RenderResources.TreeFoliage, 128) { GpuCull = true, Lods = new[] { shrubLo[shrubKind] ?? shrubLo[0], shrubFar[shrubKind] ?? shrubFar[0] }, LodDistances = shrubLodDistances, MaxDistance = ShrubDistance }
                         : new InstanceBatch(MeshKit.Understory, RenderResources.Foliage, 128);
                 }
+                if (ch.Floor == null)
+                {
+                    LoadFern();
+                    if (fernHi != null)
+                        ch.Floor = new InstanceBatch(fernHi, RenderResources.TreeFoliage, 64) { GpuCull = true, Lods = new[] { fernLo ?? fernHi, fernFar ?? fernLo ?? fernHi }, LodDistances = floorLodDistances, MaxDistance = FloorDistance };
+                }
+                if (ch.Floor != null) Fill(ch.Floor, p.Floor, p.Counts[9], bounds);
                 if (ch.Rocks == null)
                 {
                     LoadRocks();
@@ -536,7 +560,7 @@ namespace SE.Runtime.Landscape
                 ChunksBuilt++;
             }
             else p.Meshes.Dispose();
-            p.Blocked.Dispose(); p.Growth.Dispose(); p.TreeScars.Dispose(); p.GrassScars.Dispose(); p.TreesA.Dispose(); p.TreesB.Dispose(); p.Grass.Dispose(); p.Understory.Dispose(); p.TreesC.Dispose(); p.TreesD.Dispose(); p.Counts.Dispose(); p.Bounds.Dispose();
+            p.Blocked.Dispose(); p.Growth.Dispose(); p.TreeScars.Dispose(); p.GrassScars.Dispose(); p.TreesA.Dispose(); p.TreesB.Dispose(); p.Grass.Dispose(); p.Understory.Dispose(); p.TreesC.Dispose(); p.TreesD.Dispose(); p.Floor.Dispose(); p.Counts.Dispose(); p.Bounds.Dispose();
         }
 
         /// <summary>Bumped whenever a chunk's trees are rebuilt (TreePoints results may have changed).</summary>
@@ -640,7 +664,7 @@ namespace SE.Runtime.Landscape
 
         public void Draw(WrapImages images, Vector3 cameraPos)
         {
-            DrawnChunks = 0; TreeInstancesDrawn = 0; TreeShadowInstances = 0; RockInstancesDrawn = 0;
+            DrawnChunks = 0; TreeInstancesDrawn = 0; TreeShadowInstances = 0; RockInstancesDrawn = 0; GrassInstancesDrawn = 0;
             treeLodDistances[0] = TreeLoDistance; treeLodDistances[1] = TreeFarDistance;
             if (ViewLod.Valid) cameraPos = ViewLod.Eye;   // detail bands follow the zoom, not the telephoto eye
             var terrainParams = new RenderParams(RenderResources.Terrain) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
@@ -722,7 +746,7 @@ namespace SE.Runtime.Landscape
                         ch.Scree.Draw(off, k, meshOverride: ch.Scree.GpuPath || dist < rockLodDistances[0] ? null : screeLo);
                     }
                     if (dist < 28f * Mathf.Clamp(TreeDensity, .55f, 1.1f))
-                    { ch.Grass.Shadows = ShadowCastingMode.Off; ch.Grass.Draw(off, k); }
+                    { ch.Grass.Shadows = ShadowCastingMode.Off; GrassInstancesDrawn += ch.Grass.Count; ch.Grass.Draw(off, k); }
                     if (dist < ShrubDistance * Mathf.Clamp(TreeDensity, .6f, 1.1f) && !PerfFlags.OffShrubs)   // shrubs, understory, hedgerows (was 65)
                     {
                         // perf (2026-12-19): the same for shrubs: a chunk on the CPU path drew every shrub at its full mesh
@@ -735,6 +759,13 @@ namespace SE.Runtime.Landscape
                         }
                         ch.Understory.Shadows = ShadowCastingMode.Off; ch.Understory.Draw(off, k, meshOverride: shrubMesh);
                     }
+                    // foliage round 2: the forest floor's fern clumps (GPU-culled with their own LODs and end distance)
+                    if (ch.Floor != null && ch.Floor.Count > 0 && dist < FloorDistance && !PerfFlags.OffShrubs)
+                    {
+                        Mesh floorMesh = null;
+                        if (!ch.Floor.GpuPath && dist >= floorLodDistances[0]) floorMesh = dist >= floorLodDistances[1] ? fernFar : fernLo;
+                        ch.Floor.Shadows = ShadowCastingMode.Off; ch.Floor.Draw(off, k, meshOverride: floorMesh);
+                    }
                     DrawnChunks++;
                 }
             }
@@ -744,7 +775,7 @@ namespace SE.Runtime.Landscape
         {
             if (c == null) return;
             if (c.Hi != null) { Object.Destroy(c.Hi); Object.Destroy(c.Lo); Object.Destroy(c.Water); }
-            c.TreesA?.Dispose(); c.TreesB?.Dispose(); c.TreesC?.Dispose(); c.TreesD?.Dispose(); c.Grass?.Dispose(); c.Understory?.Dispose();
+            c.TreesA?.Dispose(); c.TreesB?.Dispose(); c.TreesC?.Dispose(); c.TreesD?.Dispose(); c.Grass?.Dispose(); c.Understory?.Dispose(); c.Floor?.Dispose();
             c.Rocks?.Dispose(); c.Outcrops?.Dispose(); c.Scree?.Dispose();
         }
 
