@@ -29,7 +29,10 @@ namespace SE.Runtime.Cities
         static readonly float3 Formwork = new float3(.62f, .50f, .34f), Rebar = new float3(.30f, .22f, .18f), WallCrack = new float3(.20f, .20f, .19f);
         static readonly float3 RubbleConcrete = new float3(.58f, .56f, .52f);
         // fb/citywalls3: rust on bared rebar, the fresh grey of spalled concrete, base grime, form-tie holes, gate steel
-        static readonly float3 RebarRust = new float3(.38f, .23f, .13f), Spall = new float3(.74f, .72f, .67f), Grime = new float3(.30f, .29f, .26f);
+        static readonly float3 RebarRust = new float3(.38f, .23f, .13f), Spall = new float3(.84f, .82f, .76f), Grime = new float3(.30f, .29f, .26f);
+        // fb/citywalls4: a little self-light on the wall's concrete, so a backlit face reads as grey concrete and not black
+        // (scaled by _SE_CityPower like every emission; walls are lit faces, not windows, so keep it small)
+        const float Lift = .1f, SpallLift = .14f;
         static readonly float3 TieHole = new float3(.16f, .16f, .15f), GateSteel = new float3(.43f, .45f, .46f), Sill = new float3(.50f, .49f, .46f), Stripe = new float3(.78f, .62f, .16f);
 
         /// <summary>The tangent (along the ring) at bearing a.</summary>
@@ -114,22 +117,22 @@ namespace SE.Runtime.Cities
                 // heavy damage: chunks knocked out of the top with a stepped, broken edge, debris and bared rebar
                 float bite = band >= 2 && Hash(seed, k) < (band == 2 ? .3f : .5f) ? (band == 2 ? .4f : .65f) * (.7f + .3f * Hash(seed, k + 9)) : 0f;
                 float sh = h * (1f - bite);
-                Put(Part.Concrete, new float3(at.x, y, at.y), a, new float3(chordW * .985f, sh, t), face);
+                Put(Part.Concrete, new float3(at.x, y, at.y), a, new float3(chordW * .985f, sh, t), face, Lift);
                 if (bite == 0f)
                 {
                     // the cap: a coping proud of both faces, a dark drip line under it
-                    Put(Part.Concrete, new float3(at.x, y + sh, at.y), a, new float3(chordW * .99f, .013f, t + .018f), face * 1.04f);
+                    Put(Part.Concrete, new float3(at.x, y + sh, at.y), a, new float3(chordW * .99f, .013f, t + .018f), face * 1.04f, Lift);
                     Put(Part.Box, new float3(at.x, y + sh - .004f, at.y), a, new float3(chordW * .99f, .004f, t + .006f), face * .55f);
                     if (level == 3 && k % 2 == 0)   // a parapet: low merlons on the coping
-                        Put(Part.Concrete, new float3(at.x, y + sh + .013f, at.y), a, new float3(chordW * .5f, .024f, t * .6f), face * .97f);
+                        Put(Part.Concrete, new float3(at.x, y + sh + .013f, at.y), a, new float3(chordW * .5f, .024f, t * .6f), face * .97f, Lift);
                 }
                 else
                 {
                     // the broken edge: a stub of the lost top left standing on one side, rebar bared above the break
                     float side = Hash(seed, k + 34) < .5f ? -1f : 1f;
                     var stub = at + Tan(a) * (side * chordW * .3f);
-                    Put(Part.Concrete, new float3(stub.x, y + sh, stub.y), a + .05f, new float3(chordW * .35f, (h - sh) * .55f, t * .92f), face * .97f);
-                    Put(Part.Box, new float3(at.x, y + sh - .002f, at.y), a, new float3(chordW * .6f, .006f, t * .8f), Spall * memory);
+                    Put(Part.Concrete, new float3(stub.x, y + sh, stub.y), a + .05f, new float3(chordW * .35f, (h - sh) * .55f, t * .92f), face * .97f, Lift);
+                    Put(Part.Box, new float3(at.x, y + sh - .002f, at.y), a, new float3(chordW * .6f, .006f, t * .8f), Spall * memory, SpallLift);
                     for (int s = 0; s < 4; s++)
                     {
                         var bar = at + Tan(a) * ((s - 1.5f) * chordW * .17f) + Polar(a) * ((s % 2 == 0 ? .25f : -.25f) * t);
@@ -145,7 +148,7 @@ namespace SE.Runtime.Cities
                 {
                     var joint = origin + Polar(mid - half + (float)k / count * 2f * half) * r;
                     Put(Part.Box, new float3(joint.x, y, joint.y), a, new float3(.007f, math.min(sh, h) + .002f, t + .004f), face * .5f);
-                    if (level == 1) Put(Part.Concrete, new float3(joint.x, y, joint.y), a, new float3(.02f, sh + .008f, t + .014f), face * .96f);   // a pilaster
+                    if (level == 1) Put(Part.Concrete, new float3(joint.x, y, joint.y), a, new float3(.02f, sh + .008f, t + .014f), face * .96f, Lift);   // a pilaster
                 }
                 for (int s = -1; s <= 1; s += 2)
                 {
@@ -160,7 +163,7 @@ namespace SE.Runtime.Cities
                             float hy = level == 1 ? .55f : row == 0 ? .38f : .74f;
                             if (hy * h > sh - .01f) continue;
                             var hole = origin + Polar(a) * (off + s * .0005f) + Tan(a) * (col * chordW * .28f);
-                            Put(Part.Box, new float3(hole.x, y + hy * h, hole.y), a, new float3(.008f, .008f, .003f), TieHole * memory);
+                            Put(Part.Box, new float3(hole.x, y + hy * h, hole.y), a, new float3(.005f, .005f, .003f), math.lerp(TieHole * memory, face, .35f));
                         }
                     // damage you can read: stepped cracks down the face, spalled patches with the rebar showing
                     if (band >= 1 && Hash(seed, k * 3 + s + 60) < .45f + .2f * band)
@@ -171,10 +174,10 @@ namespace SE.Runtime.Cities
                         {
                             float len = sh * (.07f + .06f * Hash(seed, k * 7 + seg + 64 + s)), dx = drift + (Hash(seed, k * 7 + seg + 80 + s) - .5f) * chordW * .05f;
                             var v = origin + Polar(a) * (off + s * .001f) + Tan(a) * cx;
-                            Put(Part.Box, new float3(v.x, y + math.max(0f, cy - len), v.y), a, new float3(.0055f, math.min(len, cy), .003f), WallCrack * memory * .7f);
+                            Put(Part.Box, new float3(v.x, y + math.max(0f, cy - len), v.y), a, new float3(.005f, math.min(len, cy), .003f), math.lerp(WallCrack * memory, face, .3f));
                             cy -= len;
                             var hz = origin + Polar(a) * (off + s * .001f) + Tan(a) * (cx + dx * .5f);
-                            Put(Part.Box, new float3(hz.x, y + math.max(0f, cy), hz.y), a, new float3(math.abs(dx) + .0055f, .0055f, .003f), WallCrack * memory * .7f);
+                            Put(Part.Box, new float3(hz.x, y + math.max(0f, cy), hz.y), a, new float3(math.abs(dx) + .0055f, .0055f, .003f), math.lerp(WallCrack * memory, face, .3f));
                             cx += dx;
                         }
                     }
@@ -186,9 +189,9 @@ namespace SE.Runtime.Cities
                         float pw = .016f + .01f * Hash(seed, k + 93 + s) + .004f * band;
                         var sp2 = sp + Tan(a) * ((Hash(seed, k + 94 + s) - .5f) * pw);
                         var sp3 = sp - Tan(a) * ((Hash(seed, k + 95 + s) - .3f) * pw * .8f);
-                        Put(Part.Box, new float3(sp.x, y + py, sp.y), a, new float3(pw, pw * .6f, .0045f), Spall * memory);
-                        Put(Part.Box, new float3(sp2.x, y + py + pw * .3f, sp2.y), a, new float3(pw * .65f, pw * .55f, .0045f), Spall * memory * .95f);
-                        Put(Part.Box, new float3(sp3.x, y + py - pw * .2f, sp3.y), a, new float3(pw * .5f, pw * .4f, .0042f), Spall * memory * .9f);
+                        Put(Part.Box, new float3(sp.x, y + py, sp.y), a, new float3(pw, pw * .6f, .0045f), Spall * memory, SpallLift);
+                        Put(Part.Box, new float3(sp2.x, y + py + pw * .3f, sp2.y), a, new float3(pw * .65f, pw * .55f, .0045f), Spall * memory * .95f, SpallLift);
+                        Put(Part.Box, new float3(sp3.x, y + py - pw * .2f, sp3.y), a, new float3(pw * .5f, pw * .4f, .0042f), Spall * memory * .9f, SpallLift);
                         if (band >= 2)
                             Put(Part.Box, new float3(sp.x, y + py + pw * .25f, sp.y), a, new float3(pw * 1.05f, .0035f, .0055f), RebarRust * memory);
                     }
@@ -201,16 +204,16 @@ namespace SE.Runtime.Cities
                 var at = origin + Polar(a) * r;
                 if (OverWater(at)) continue;
                 float y = Ground(at.x, at.y) - .012f;
-                if (level == 1) { Put(Part.Concrete, new float3(at.x, y, at.y), a, new float3(.05f, h + .015f, t + .02f), stone * .92f); continue; }
+                if (level == 1) { Put(Part.Concrete, new float3(at.x, y, at.y), a, new float3(.05f, h + .015f, t + .02f), stone * .92f, Lift); continue; }
                 float th = TowerH[li] * (band >= 3 ? .7f : 1f), tw = TowerW[li];
-                Put(Part.Concrete, new float3(at.x, y, at.y), a, new float3(tw, th, tw), stone * .95f);
-                Put(Part.Concrete, new float3(at.x, y + th, at.y), a, new float3(tw * 1.12f, .016f, tw * 1.12f), stone * .84f);
+                Put(Part.Concrete, new float3(at.x, y, at.y), a, new float3(tw, th, tw), stone * .95f, Lift);
+                Put(Part.Concrete, new float3(at.x, y + th, at.y), a, new float3(tw * 1.12f, .016f, tw * 1.12f), stone * .84f, Lift);
                 if (level == 3)
                 {
                     for (int m = 0; m < 4; m++)
                     {
                         var c = at + Polar(a + m * math.PI * .5f + math.PI * .25f) * tw * .42f;
-                        Put(Part.Concrete, new float3(c.x, y + th + .016f, c.y), a, new float3(tw * .22f, .024f, tw * .22f), stone * .88f);
+                        Put(Part.Concrete, new float3(c.x, y + th + .016f, c.y), a, new float3(tw * .22f, .024f, tw * .22f), stone * .88f, Lift);
                     }
                     Put(Part.Box, new float3(at.x, y + th + .016f, at.y), a, new float3(.026f, .026f, .026f), team, .5f);
                 }
@@ -230,8 +233,8 @@ namespace SE.Runtime.Cities
                 var at = origin + Polar(a) * r;
                 if (OverWater(at)) continue;
                 float y = Ground(at.x, at.y) - .012f;
-                Put(Part.Concrete, new float3(at.x, y, at.y), a, new float3(pierW, pierH, pierW), stone * .95f);
-                Put(Part.Concrete, new float3(at.x, y + pierH, at.y), a, new float3(pierW * 1.15f, .016f, pierW * 1.15f), stone * .86f);
+                Put(Part.Concrete, new float3(at.x, y, at.y), a, new float3(pierW, pierH, pierW), stone * .95f, Lift);
+                Put(Part.Concrete, new float3(at.x, y + pierH, at.y), a, new float3(pierW * 1.15f, .016f, pierW * 1.15f), stone * .86f, Lift);
                 Put(Part.Box, new float3(at.x, y + pierH + .016f, at.y), a, new float3(.022f, .022f, .022f), team, .5f);
                 // fb/citywalls3: a steel gate leaf hinged on the pier and swung open against the inside of the wall: a frame
                 // of rails and stiles with bars between (a flat sheet read as more wall), lighter steel, every level
@@ -290,7 +293,7 @@ namespace SE.Runtime.Cities
                     float cx = (c & 1) == 0 ? -1f : 1f, cz = (c & 2) == 0 ? -1f : 1f;
                     var tan = Polar(a + math.PI * .5f); var rad = Polar(a);
                     var m = at + tan * (cx * pierW * .42f) + rad * (cz * pierW * .42f);
-                    Put(Part.Concrete, new float3(m.x, y, m.y), a, new float3(pierW * .26f, .03f, pierW * .26f), stone * .9f);
+                    Put(Part.Concrete, new float3(m.x, y, m.y), a, new float3(pierW * .26f, .03f, pierW * .26f), stone * .9f, Lift);
                 }
                 var plate = origin + Polar(a) * (r + pierW * .5f + .004f);
                 Put(Part.Box, new float3(plate.x, y - pierH * .45f, plate.y), a, new float3(pierW * .6f, .035f, .006f), team, .2f);
