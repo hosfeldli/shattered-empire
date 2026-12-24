@@ -148,7 +148,15 @@
     {
      "type": "bullets",
      "items": [
-      "Bodies now stay on the battlefield for six minutes (up to 3,000 at once, 1,500 in Mire matches) and can be seen out to the operational zoom; the oldest sink away first, and the strategic map stays clear."
+      "Bodies now stay on the battlefield for six minutes (up to 3,000 at once, 1,500 in Mire matches) and can be seen out to the operational zoom; the oldest sink away first, and the strategic map stays clear.",
+      "New title screen: a live, walled front-line compound at dusk with patrols, helicopters, smoke and distant shelling behind a new logo, with embers rising.",
+      "Every way to play is one click from the title screen: Quick Skirmish, Blight and Watch AI Match start with your last setup, and Set up changes it.",
+      "Continue appears only while your last match is still running, and says what it was. Join a friend's match by typing their code on the title screen.",
+      "The title screen works with keyboard and controller (D-pad or stick to move, A to choose, B to go back) and has a compact layout for small windows and large UI scales.",
+      "Setup and lobby show each side as its own card, with its colour, name and your team marked. Add AI, Move › and ✕ build any sides, and the format follows.",
+      "Blight co-op now shows what it is: your squad, allied against the Mire. Squad size replaces teams, and the map preview shows only your squad's bases.",
+      "The Blight has its own screen: tar creeps in from the edges, the panel turns ember-dark, the swarm is heard far off, and the Mire's mode and difficulty come first.",
+      "Fixed: the fifth Blight mode (Endless) was cut off at the edge of the setup page."
      ]
     }
    ]
