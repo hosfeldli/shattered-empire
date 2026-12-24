@@ -297,6 +297,75 @@ function fly(u, path) {
   u.blocked = 0;
 }
 
+// ------------------------------------------------------------------ attack helicopters line up their shots
+// fb/heli (2026-12-23, user: "The helicopter should launch the missiles straight in front of it, this will help with the
+// body cam as well. It doesn't need to continuously fly, it can line up the shots"). An attack helicopter with a ground
+// target (its ordered one, or one its gunner picked up in reach) stops circling: it flies to a firing spot at a standoff
+// of LINE_UP.standoff x its weapon range on its own side of the target, comes to a hover there, turns its nose onto the
+// target and fires only while the nose is within LINE_UP.cone of it (actionCombat: lineUpFire). Between salvos it stays
+// put unless the target leaves the band around the standoff (it lines up again from where it is), and after `jink`
+// launches from one spot it sidesteps round the target by `sidestep` rad (alternating sides) so it never sits still for
+// long; it keeps its nose on the target while it sidesteps (actionFlight.rotary), so it can fire on the move too. Per
+// tick: two map lookups and a distance; the firing spot (u.heliHold) is one small object per helicopter, reused.
+export const LINE_UP = { cone: .16, standoff: .8, band: .55, jink: 3, sidestep: .5, faceNear: 1.4, grace: 4 };
+const HOVER_ATTACK = new Set(['helicopter']);
+/** Whether this aircraft lines up its shots (hovers, turns its nose onto the target and fires straight ahead). */
+export const linesUp = (u) => HOVER_ATTACK.has(u.type);
+const angleTo = (u, t) => { const b = Math.atan2(dxBetween(u.x, t.x), t.z - u.z) - (u.yaw || 0); return Math.atan2(Math.sin(b), Math.cos(b)); };
+/** Whether target t lies within `cone` rad of the aircraft's nose. */
+export const noseOn = (u, t, cone = LINE_UP.cone) => Math.abs(angleTo(u, t)) <= cone;
+/** actionCombat, just before a line-up aircraft fires at target: false holds fire (nose not on it yet); true counts the launch. */
+export function lineUpFire(u, target) {
+  if (!noseOn(u, target)) return false;
+  if (u.heliHold && u.heliHold.t === target.id) u.heliHold.shots++;
+  return true;
+}
+
+function releaseHold(u) {
+  const h = u.heliHold;
+  // still flying to the firing spot: drop that leg, so the order's own pattern is flown again
+  if (u.goal && Math.abs(u.goal.x - h.x) < 1e-6 && Math.abs(u.goal.z - h.z) < 1e-6) { u.path = []; u.goal = null; }
+  u.heliHold = undefined;
+}
+
+/** One tick of a line-up aircraft's engagement (airStep). Returns true while it is engaging (its flight is handled). */
+function lineUpStep(game, u, d, o) {
+  const h = u.heliHold;
+  let t = null;
+  if (u.fuel > 0 && u.mode !== 'move' && !u.bingo && o?.kind !== 'return' && o?.kind !== 'strike') {
+    const id = u.attack || u.target;
+    t = id ? game.units.get(id) || game.buildings.get(id) : null;
+    if (t && (!(t.hp > 0) || t.inside || t.isUnit && ACTION_UNITS[t.type]?.air || !game.hostile(u.owner, t.owner) || !game.sees(game.civs[u.owner], t))) t = null;
+    // lost from sight for a moment (smoke, a flicker at the edge of vision): hold the spot for LINE_UP.grace seconds
+    // without firing, instead of turning away into the order's circuit and back
+    if (!t && h) {
+      const v = game.units.get(h.t) || game.buildings.get(h.t);
+      if (v?.hp > 0 && !v.inside && game.hostile(u.owner, v.owner) && !game.sees(game.civs[u.owner], v)) {
+        if (h.lost < 0) h.lost = game.time;
+        if (game.time - h.lost < LINE_UP.grace) return true;
+      }
+    }
+  }
+  if (!t) { if (h) releaseHold(u); return false; }
+  if (h) h.lost = -1;
+  const R = d.range * LINE_UP.standoff;
+  let need = !h || h.t !== t.id, swing = 0;
+  if (!need) {
+    if (Math.abs(distance(h, t) - R) > LINE_UP.band) need = true;   // the target moved off: line up again
+    else if (h.shots >= LINE_UP.jink && !u.goal) { need = true; swing = LINE_UP.sidestep * h.side; }   // a sidestep between salvos
+  }
+  if (!need) return true;
+  // the firing spot: on the helicopter's own side of the target (swung round for a sidestep), at the standoff
+  const a = Math.atan2(dxBetween(t.x, u.x), u.z - t.z) + swing;
+  const p = onMap(game, d, { x: t.x + Math.sin(a) * R, z: t.z + Math.cos(a) * R });
+  if (!p || overRidge(game, d, p)) { if (h) releaseHold(u); return false; }
+  const side = h && h.t === t.id ? (swing ? -h.side : h.side) : u.id % 2 ? 1 : -1;
+  if (h) { h.x = p.x; h.z = p.z; h.t = t.id; h.shots = 0; h.side = side; }
+  else u.heliHold = { x: p.x, z: p.z, t: t.id, shots: 0, side, lost: -1 };
+  fly(u, [p]);
+  return true;
+}
+
 // ------------------------------------------------------------------ per-tick step
 /**
  * One aircraft for one tick (called from actionCombat before its weapons). Returns true when the aircraft
@@ -376,6 +445,7 @@ export function airStep(game, u) {
   }
   if (u.airOrder && (game.tickN + u.id) % 5 === 2) missionScan(game, u, d, u.airOrder);
   const current = u.airOrder;
+  if ((u.heliHold || u.attack || u.target) && linesUp(u) && lineUpStep(game, u, d, current)) return false;   // fb/heli: hovering to line up its shots
   if (u.goal) {
     // queue the next lap before the last point is reached, so the aircraft never pauses between laps
     if (u.path.length === 1 && current && (current.kind === 'route' || current.point && !['strike', 'return'].includes(current.kind))

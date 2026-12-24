@@ -1809,7 +1809,8 @@ namespace SE.Runtime.Military
                 case Kind.Heli: limit = 3.5f; bankMax = .45f; break;   // motion pass 3: a gunship banks ~24° in a hard turn (it sat at 18° in every turn)
                 default: limit = 4f; bankMax = .55f; break;
             }
-            float want = v > .05f ? Mathf.Atan2(vx, vz) : store.Facing(s);
+            // fb/heli: a helicopter's nose is the server's (it hovers and side-slips with its nose on the target it lines up)
+            float want = kind == Kind.Heli || v <= .05f ? store.Facing(s) : Mathf.Atan2(vx, vz);
             // motion pass (docs/art/MOTION.md): the heading turns with an eased turn rate of its own (it used to jump
             // between none and the full limit, so the bank snapped in and out); roll-in and roll-out now take time, as
             // with a real aircraft, and the bank is the coordinated-turn angle for that rate and speed
@@ -1824,7 +1825,7 @@ namespace SE.Runtime.Military
             if (IsPov(s)) { povTurn = Mathf.Lerp(povTurn, rate, 1f - Mathf.Exp(-dt / 1.1f)); rate = povTurn; }
             // coordinated turn with the server flight model's gravity AIR_G = 4 (PROTOCOL.md §6): a 64°/s loiter turn at
             // 3.2 u/s is a ~42° bank, a hard 90°/s break 55° (with .8 every jet turn pinned at the limit)
-            float bankWant = Mathf.Clamp(Mathf.Atan(rate * Mathf.Max(.3f, v) * .25f), -bankMax, bankMax);
+            float bankWant = Mathf.Clamp(Mathf.Atan(rate * Mathf.Max(.3f, v) * .25f) + (kind == Kind.Heli ? flSide[s] : 0f), -bankMax, bankMax);   // fb/heli: + the roll into a side-slip
             airBank[s] = Mathf.Lerp(airBank[s], bankWant, 1f - Mathf.Exp(-dt * 6f));
             speed[s] = Mathf.Lerp(speed[s], v, 1f - Mathf.Exp(-dt * 6f));
             px[s] = airX[s]; pz[s] = airZ[s];
@@ -1866,6 +1867,7 @@ namespace SE.Runtime.Military
                 s *= math.lerp(1f, math.clamp(dAir / math.max(dGround, 1e-3f), .4f, 1f), .85f);
             }
             if (IsPov(slot)) RecordAirPov(kind, slot, pos, rot, s, alt);   // bodycam (UnitRenderer.BodyCam.cs)
+            NoteAirPose(slot, pos, rot, s);   // fb/heli: weapon rails launch from the airframe as drawn (UnitRenderer.Flight.cs TryAirRail)
             var heliColor = AtlasAir(kind) ? body : new float4(body.xyz * 1.35f + .07f, 0);   // atlas airframes: the team marking colour as is
             // beyond the detail distance: the merged LOD with the detailed model's transform (UnitRenderer.MergedLods.cs);
             // its helicopter LODs have no rotors, so the detailed main rotor turns over it

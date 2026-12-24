@@ -8,7 +8,7 @@ import { blastForest, blastTrees } from './shockwave.js';
 import { emit } from './combat.js';
 import { centerOf, distance, dxBetween, tileAt, trenchPosition, wrapX } from './actionNavigation.js';
 import { budgetRoute, chase, DEFERRED, moveGroup, stanceOf, stopUnit } from './actionOrders.js';
-import { airStep, CITY_AA, cityHasAA, flakBurst } from './actionAir.js';
+import { airStep, CITY_AA, cityHasAA, flakBurst, lineUpFire, linesUp, noseOn } from './actionAir.js';
 import { attackRuns } from './actionFlight.js';
 import { SMALL_ARMS, squadFirepower, squadHit, structureDamage, structureRange, suppress } from './actionUpgrades.js';
 import { firingSlot, garrisonRange, shelterBlast, sightFrom } from './actionGarrison.js';
@@ -680,7 +680,8 @@ const atgmTarget = (v) => { const d = unitOf(v); return d ? !d.air && (d.move ==
 export function fireAtgm(game, actor, def, target) {
   if ((actor.atgmReady || 0) > game.time) return;
   const spec = def.atgm, civ = game.civs[actor.owner];
-  const usable = (v) => alive(v) && game.hostile(actor.owner, v.owner) && atgmTarget(v) && distance(actor, v) <= spec.range && game.sees(civ, v) && game.nav.clearShot(actor, v);
+  // fb/heli: a helicopter's rail missile goes at what is in front of it (within 3x its rocket cone), not over its shoulder
+  const usable = (v) => alive(v) && game.hostile(actor.owner, v.owner) && atgmTarget(v) && distance(actor, v) <= spec.range && game.sees(civ, v) && (!actor.isUnit || !linesUp(actor) || noseOn(actor, v, .5)) && game.nav.clearShot(actor, v);
   let pick = usable(target) ? target : null;
   if (!pick) {
     // Scale Phase 2 (perf, exact): other sides only, ties to the lower rank (see hostileNear)
@@ -952,7 +953,7 @@ export function actionCombat(game) {
     const civ = game.civs[u.owner];
     const explicit = u.attack ? game.units.get(u.attack) || game.buildings.get(u.attack) : null;
     const seen = alive(explicit) && game.sees(civ, explicit);
-    if (seen && !def.defensiveOnly && (game.tickN + u.id) % 9 === 0) {
+    if (seen && !def.defensiveOnly && (game.tickN + u.id) % 9 === 0 && !(def.air && linesUp(u))) {   // fb/heli: a line-up aircraft flies its own approach (actionAir.lineUpStep)
       const r = attackRange(game, u, def, explicit);
       if (!hitChance(game, u, def.weapon, explicit, r)) {
         // Pass 6: a chase deferred by the routing budget is asked again on the unit's next turn (u.chase left as it was)
@@ -968,6 +969,7 @@ export function actionCombat(game) {
     if (target) {
       // behaviour: infantry and guns turn bodily; a turreted vehicle keeps its hull angled and lets the turret traverse
       if (!u.goal && !def.air) { if (def.move === 'infantry') u.yaw = Math.atan2(dxBetween(u.x, target.x), target.z - u.z); else if (faceTarget(game, u, def, target) === false) continue; }
+      if (def.air && linesUp(u) && !lineUpFire(u, target)) continue;   // fb/heli: an attack helicopter fires only with its nose on the target
       // Mortars and towed guns halt (unitMotion holds them while a target is in range), set up, then fire.
       if (def.setup && !u.deployed) {
         if (!u.setupUntil) u.setupUntil = game.time + def.setup * setupMul(u);   // R49 quick setup

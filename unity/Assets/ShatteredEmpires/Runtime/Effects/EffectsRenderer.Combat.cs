@@ -23,6 +23,9 @@ namespace SE.Runtime.Effects
             // airhimars: a HIMARS rocket (EffectsRenderer.Himars.cs): the pod's tube axis it leaves along (map space)
             public bool Himars;
             public float3 Dir;
+            // fb/heli (2026-12-23): fired from an aircraft's weapon rail (EffectsRenderer.Rails.cs): out along Dir, the
+            // airframe's nose, then onto the target
+            public bool Rail;
             // fb/flares (2026-12-21): a guided missile the target's flares decoyed: it flies toward the aircraft (Bend), then
             // swings off onto the flares behind it (To) and bursts there (the server's 'impact' with o 'decoy')
             public bool Decoy;
@@ -48,7 +51,8 @@ namespace SE.Runtime.Effects
         /// <param name="emplacement">fired by a structure (the Artillery Emplacement): a heavier shell (EffectsRenderer.Shells.cs)</param>
         /// <param name="launchAxis">airhimars: the tube axis a HIMARS rocket leaves along (map space; zero: toward the target at 45 degrees)</param>
         /// <param name="delay">airhimars: seconds before the round leaves (a HIMARS ripple); it still lands at the end of its duration after that</param>
-        public void Projectile(float3 from, float3 to, string weapon, float duration, bool emplacement = false, float3 launchAxis = default, float delay = 0f)
+        /// <param name="rail">fb/heli: fired from an aircraft's weapon rail along <paramref name="launchAxis"/> (the nose; EffectsRenderer.Rails.cs)</param>
+        public void Projectile(float3 from, float3 to, string weapon, float duration, bool emplacement = false, float3 launchAxis = default, float delay = 0f, bool rail = false)
         {
             if (flightCount >= flights.Length) return;
             bool strategic = weapon == "warhead" && duration > 3;
@@ -71,7 +75,14 @@ namespace SE.Runtime.Effects
                 Himars = himars, Dir = himars ? (math.lengthsq(launchAxis) > 1e-6f ? math.normalize(launchAxis) : DefaultLaunchAxis(from, to)) : default,
                 Age = himars ? -math.max(0f, delay) : 0f,
             };
-            if (himars) { if (delay <= 0f) HimarsLaunch(from, flights[flightCount - 1].Dir); }
+            rail &= !himars && !strategic && math.lengthsq(launchAxis) > 1e-6f;
+            if (rail)
+            {
+                ref var r = ref flights[flightCount - 1];
+                r.Rail = true; r.Dir = math.normalize(launchAxis); r.Age = -math.max(0f, delay);
+                if (delay <= 0f) RailLaunch(from, r.Dir, missile);
+            }
+            else if (himars) { if (delay <= 0f) HimarsLaunch(from, flights[flightCount - 1].Dir); }
             else if (strategic || missile) MissileLaunch(from, to, strategic ? 1f : .6f, strategic);
         }
 
@@ -104,7 +115,7 @@ namespace SE.Runtime.Effects
                 {
                     // airhimars: a rippled rocket still waiting in its tube; it leaves when its delay is up
                     f.Age += dt;
-                    if (f.Age >= 0f) { HimarsLaunch(f.From, f.Dir); f.Age = 0f; }
+                    if (f.Age >= 0f) { if (f.Rail) RailLaunch(f.From, f.Dir, f.Missile); else HimarsLaunch(f.From, f.Dir); f.Age = 0f; }
                     continue;
                 }
                 f.Age += dt;
