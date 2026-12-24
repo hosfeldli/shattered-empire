@@ -2479,6 +2479,22 @@ namespace SE.Runtime.App
                         hud.FbClose(); yield return Wait(.3f);
                     }
                 }
+                // fb/aitrench (2026-12-24): another side's rifle squads in the trench line its AI code posted them to, facing
+                // your squads (art_aitrench_close / _low / _tactical, and art_aitrench_squad on one of them)
+                if (fbStage?["aiTrench"] is JObject atj)
+                {
+                    var tp = P(atj);
+                    float ty = atj["yaw"] != null ? (float)atj["yaw"] : 0f;
+                    float tFront = YawAlong(Mathf.Sin(ty), Mathf.Cos(ty));
+                    yield return View("aitrench_close", tp, 1.6f, tFront + 150f, 28f, 1.5f);
+                    yield return View("aitrench_low", tp, 1.1f, tFront + 200f, 14f, .6f);
+                    yield return View("aitrench_tactical", tp, 4.5f, tFront + 160f, 36f, .6f);
+                    if (atj["units"] is JArray tus && tus.Count > 0)
+                    {
+                        var sq = UnitAt((int)tus[tus.Count / 2]);
+                        if (sq.HasValue) { AimAt(sq.Value, .03f, .7f, tFront + 160f, 20f); yield return Wait(.4f); AimAt(sq.Value, .03f, .7f, tFront + 160f, 20f); yield return Shot("art_aitrench_squad"); }
+                    }
+                }
                 int[] infIds = Ids("inf"), airIds = Ids("air");
                 var infTypes = fbStage?["infTypes"] as JArray; var airTypes = fbStage?["airTypes"] as JArray;
                 for (int i = 0; i < infIds.Length; i++)
