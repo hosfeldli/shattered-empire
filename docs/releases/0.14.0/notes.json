@@ -102,7 +102,7 @@
       "Troops ordered into a walled city that has a breach now walk round to the gap and go in, instead of stopping to batter the gate.",
       "A breach can't be rebuilt while enemy troops stand in it: drive them off first. The AI also mends a city's breaches at most once a minute.",
       "AI sieges of walled cities: the attackers breach the gate instead of chasing defenders behind the wall, and idle troops at the walls shell or storm the headquarters.",
-      "AI players no longer raise their walls to sandbags or concrete before they have a real army.",
+      "AI players no longer upgrade their walls before they have a real army.",
       "Beaches no longer have a dark, straight-edged strip running along them a little way up the sand. Wet sand now runs smoothly to the water and on under the clear shallows, on every coast and at every zoom.",
       "The sand's inland edge follows the curve of the coast instead of breaking into straight segments along the map's hexes, and grass no longer draws a dark brown fringe where it fades into sand.",
       "Fixed a small step in the ground at some lake edges."
@@ -112,7 +112,12 @@
      "type": "bullets",
      "items": [
       "AI armies no longer gather on rocks, settlement centres or the shore: march waypoints, rally and staging points move to ground the troops can stand on, and a march held up for a minute regroups at its rally and attacks from there.",
-      "Group move orders onto a rock, a settlement centre or a headquarters now go to the nearest open ground beside it, so the group gathers there instead of milling round an unreachable point."
+      "Group move orders onto a rock, a settlement centre or a headquarters now go to the nearest open ground beside it, so the group gathers there instead of milling round an unreachable point.",
+      "City walls are concrete at every level: a concrete wall, reinforced walls with towers at Tier II and fortress walls with gatehouses at Tier III. Pieces under construction stand in concrete forms; damaged ones crack and lose chunks.",
+      "Destroyed wall sections leave concrete rubble in the breach, which troops can cross. Mending the wall clears it.",
+      "Walled cities have at least four gates spread round the wall, each wide enough for tanks. Your troops leave and enter by the nearest gate, and production heads straight out to its rally point.",
+      "Pathing knows the walls: your units route through your gates and round hostile walls without stopping at them. Troops sent into a hostile walled city go straight to its nearest gate or breach.",
+      "Large rocks no longer appear on the routes between bases, at bridge and ford mouths or in narrow passes, and always leave room to pass between them."
      ]
     }
    ]
