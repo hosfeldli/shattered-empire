@@ -26,7 +26,7 @@ const RUN = `
 const { parentPort, workerData: job } = await import('node:worker_threads');
 globalThis.SE_MAP_SIZE = job.size; globalThis.SE_WRAP = false;
 const { ActionGame } = await import(job.sim + 'actionGame.js');
-const { ACTION_UNITS } = await import(job.sim + 'actionDefinitions.js');
+const { ACTION_UNITS, ACTION_BUILDINGS } = await import(job.sim + 'actionDefinitions.js');
 const orders = await import(job.sim + 'actionOrders.js');
 const { T } = await import(job.sim + 'constants.js');
 const { tileAt } = await import(job.sim + 'actionNavigation.js');
@@ -50,6 +50,8 @@ let stuckEpisodes = 0, stuckSec = 0, orderSec = 0;
 const where = (u) => {
   const t = u.tile, w = g.world, def = ACTION_UNITS[u.type];
   if (g.nav.roadOnly?.(t, def)) return 'bridge';
+  // combined-check2 (citywalls): pressed against a city wall piece or gate
+  for (const b of g.buildings.values()) if (ACTION_BUILDINGS[b.type]?.wall && dist(u, b) < 1.0) return ACTION_BUILDINGS[b.type].passable ? 'gate' : 'wall';
   if (w.river[t]) return 'river/ford';
   for (const s of g.sites) if (s.slots && s.owner >= 0 && dist(u, s) < 4.5) return 'base court';
   if (w.terr[t] === T.FOREST) return 'forest';
@@ -95,6 +97,18 @@ D.stop = (game, u, advance) => {
   const k = (advance ? 'adv ' : 'halt ') + (u.path.length ? 'path ' : 'nopath ') + st;
   const s = stops[k] ??= { n: 0, off: 0, far: 0 }; s.n++; s.off += off; if (off > 6) s.far++;
 };
+// city walls (combined-check2): pieces seen, sites walled, siege unit-seconds (a unit's target is a wall piece), and
+// what became of each walled base (its HQ fell, or it changed hands)
+const wallSeen = new Map(), walledSites = new Map();
+let siegeSec = 0;
+const wallSample = () => {
+  for (const b of g.buildings.values()) if (ACTION_BUILDINGS[b.type]?.wall) {
+    if (!wallSeen.has(b.id)) wallSeen.set(b.id, b.site);
+    if (!walledSites.has(b.site)) { const st = g.sites.find((x) => x.id === b.site); walledSites.set(b.site, { at: g.time, owner: st?.owner, fell: null }); }
+  }
+  for (const [id, w] of walledSites) if (w.fell == null) { const st = g.sites.find((x) => x.id === id); if (st && (!st.hq || st.owner !== w.owner)) w.fell = Math.round(g.time - w.at); }
+  for (const u of g.units.values()) if (u.target && ACTION_BUILDINGS[g.buildings.get(u.target)?.type]?.wall) siegeSec++;
+};
 let error = null, tickMs = 0, ticks = 0, unitTicks = 0;
 const tickHist = [];
 const t0 = performance.now();
@@ -105,6 +119,7 @@ try {
     const ms = performance.now() - a;
     tickMs += ms; ticks++; unitTicks += g.units.size; tickHist.push(ms);
     if (i % 10) continue;
+    wallSample();
     for (const ep of open.values()) {
       const u = g.units.get(ep.id);
       if (!u || u.hp <= 0) { end(ep, 'died'); continue; }
@@ -136,7 +151,10 @@ const spots = [...stuckSpots.values()].sort((x, y) => y.n - x.n).slice(0, 8).map
 parentPort.postMessage({ map: job.id + (job.horde ? ':horde' : ''), seed: job.seed, players: job.players, error, length: Math.round(g.time), over: !!g.over,
   wall: Math.round((performance.now() - t0) / 1000), out, engOut, stuckDur, wedgedSec, byMode, done, stuckEpisodes, stuckSec, orderSec, stuckWhere, spots,
   tick: { mean: tickMs / Math.max(1, ticks), p99: tickHist[Math.floor(tickHist.length * .99)] || 0, perK: tickMs / Math.max(1, unitTicks) * 1000, units: Math.round(unitTicks / Math.max(1, ticks)) },
-  stuck: { ...(g.navStats?.stuck || {}) }, stops, nav: { ...(g.navStats || {}), stuck: undefined, stuckLog: undefined }, log: (g.navStats?.stuckLog || []).slice(-12) });
+  stuck: { ...(g.navStats?.stuck || {}) }, stops,
+  walls: { pieces: wallSeen.size, destroyed: [...wallSeen.keys()].filter((id) => !g.buildings.has(id)).length, sites: walledSites.size,
+    fell: [...walledSites.values()].filter((w) => w.fell != null).length, fellAfter: [...walledSites.values()].filter((w) => w.fell != null).map((w) => w.fell), siegeSec },
+  winner: g.winner ?? g.result?.winner ?? null, nav: { ...(g.navStats || {}), stuck: undefined, stuckLog: undefined }, log: (g.navStats?.stuckLog || []).slice(-12) });
 `;
 
 function run(job) {
@@ -205,5 +223,9 @@ lines.push(`Units (mean) / ms a tick per 1,000 units: ${Math.round(ok.reduce((n,
 const ST = {}; for (const r of ok) for (const [k, s] of Object.entries(r.stops || {})) { const o = (ST[k] ??= { n: 0, off: 0, far: 0 }); o.n += s.n; o.off += s.off; o.far += s.far; }
 lines.push('', 'Halts short of the goal, by caller (n, mean distance off, n over 6 off):');
 for (const [k, s] of Object.entries(ST).sort((a, b) => b[1].n - a[1].n).slice(0, 14)) lines.push(`- ${k}: ${s.n}, ${f2(s.off / s.n)}, ${s.far}`);
+// combined-check2: match outcomes and city walls
+lines.push('', 'Matches (length min, ended, walled bases / fell, wall pieces / destroyed, siege unit-s):');
+for (const r of ok) lines.push(`- ${r.map} s${r.seed} (${r.players}p): ${Math.round(r.length / 60)} min, ${r.over ? 'ended' : 'open at cap'}${r.walls ? `, walls ${r.walls.sites} / ${r.walls.fell}${r.walls.fellAfter?.length ? ' (after ' + r.walls.fellAfter.map((x) => Math.round(x / 60) + 'm').join(' ') + ')' : ''}, pieces ${r.walls.pieces} / ${r.walls.destroyed}, siege ${r.walls.siegeSec}` : ''}`);
+lines.push(`Ended: ${ok.filter((r) => r.over).length} of ${ok.length}; mean length ${Math.round(ok.reduce((n, r) => n + r.length, 0) / Math.max(1, ok.length) / 60)} min`);
 if (flags.spots) for (const r of ok) lines.push(`${r.map} s${r.seed} spots: ${r.spots.map((s) => `t${s.t} ${s.where} x${s.n} crowd ${s.crowd} ${Object.keys(s.cls).join('/')}`).join('; ')}`);
 console.log(lines.join('\n'));

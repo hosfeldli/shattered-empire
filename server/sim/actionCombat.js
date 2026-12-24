@@ -23,6 +23,7 @@ import { hordeHit, packHit } from './hordePacks.js';   // Blight packs (2026-12-
 import { MIRE_TYPE, mireBlast } from './mire.js';   // the Mire (R7): blasts act on the horde's density field
 import { wormBlast } from './mireWorm.js';   // the Worm: a blast on its mound reaches it under the ground
 import { flameCone } from './flames.js';
+import { wallOpen } from './cityWalls.js';   // combined-check2: a breached wall is no target of opportunity
 
 const VID = Object.fromEntries(WEAPON_KEYS.map((key, index) => [key, index]));
 const unitOf = (obj) => obj?.isUnit ? ACTION_UNITS[obj.type] : null;
@@ -780,7 +781,12 @@ function acquire(game, actor, def, near) {
   for (let i = 0; i < list.length; i++) {
     const v = list[i], rank = ranks ? ranks[i] : i;
     if (!alive(v) || !game.hostile(actor.owner, v.owner)) continue;
-    const targetDef = unitOf(v), armored = targetDef?.move === 'tracked' || targetDef?.move === 'wheeled';
+    const targetDef = unitOf(v);
+    // combined-check2: troops assault-moving into a breached city shot at the standing wall pieces round the gap
+    // (they are buildings in range) instead of going through it, while the owner mended the breach behind them. A wall
+    // piece is still a target when ordered, and when the ring is closed (then it is the way in).
+    if (!targetDef && ACTION_BUILDINGS[v.type]?.wall && v.id !== actor.attack && wallOpen(game, v.site)) continue;
+    const armored = targetDef?.move === 'tracked' || targetDef?.move === 'wheeled';
     const counter = targetDef?.air ? weaponVs(def.weapon, targetDef) * .20 : armored && profile?.vsArmor >= 1.1 ? .48 : 0;
     const d = distance(actor, v) + (targetDef ? 0 : .31) - counter - (v.id === actor.target ? .26 : 0) - (v.hp < 20 ? .18 : 0) -
       (focus > 0 && v.maxHp > 0 ? focus * (1 - v.hp / v.maxHp) : 0);
