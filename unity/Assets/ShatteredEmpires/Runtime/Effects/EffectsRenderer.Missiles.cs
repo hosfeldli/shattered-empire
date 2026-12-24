@@ -41,6 +41,7 @@ namespace SE.Runtime.Effects
                 float h = u * u * (3 - 2 * u);
                 return math.lerp(f.From + Up * .9f * (1f - u), f.To, h) + Up * (4 * f.Arc * u * (1 - u));
             }
+            if (f.Rail) return RailPosition(f, t);       // fb/heli: out of the aircraft's rail along its nose, then onto the target
             if (f.Himars) return HimarsPosition(f, t);   // airhimars: out along the tube, then over onto the target
             if (f.Missile)
             {

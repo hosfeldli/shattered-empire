@@ -32,7 +32,7 @@ import { WEAPON_KEYS } from './weapons.js';
 import { ACTION_UNITS } from './actionDefinitions.js';
 import { distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
 import { emit } from './combat.js';
-import { AIR_RUNS, resumeOf, returnToBase } from './actionAir.js';   // (circular, used at run time only)
+import { AIR_RUNS, LINE_UP, resumeOf, returnToBase } from './actionAir.js';   // (circular, used at run time only)
 import { kamikazeDive } from './droneSwarm.js';
 import { dogfightStep } from './airSuperiority.js';
 
@@ -408,7 +408,9 @@ function rotary(game, u, pace, stopUnit) {
   // forward and braking acceleration, and the sideways (turning) acceleration of a banked turn
   const accel = pace * (heli ? .7 : 1.1), brake = pace * (heli ? .75 : 1.2), side = pace * (heli ? .55 : 1.1);
   let vx = u.fvx || 0, vz = u.fvz || 0, wx = 0, wz = 0;
-  const kind = u.airOrder?.kind, through = ORBIT_ORDERS.has(kind);
+  // fb/heli: flying to its firing spot (actionAir.lineUpStep) it brakes into a hover there, whatever the order
+  const hold = heli ? u.heliHold : undefined;
+  const kind = u.airOrder?.kind, through = ORBIT_ORDERS.has(kind) && !hold;
   if (u.goal) {
     // on station (patrol, scouting, support) the craft flies through its orbit points without braking
     // flown by: the curve onto the next leg starts early (the turn radius at this speed x tan(half the change))
@@ -450,7 +452,11 @@ function rotary(game, u, pace, stopUnit) {
   u.speed = v;
   // nose along the flight path when moving; toward what it is engaging when hovering
   let face = null;
-  if (v > pace * .18) face = Math.atan2(vx, vz);
+  // fb/heli: lining up a shot, the nose stays on the target while it hovers and while it closes the last stretch to its
+  // firing spot or sidesteps (a pedal turn and a side-slip, as an attack helicopter does); on a longer leg it flies nose first
+  const held = hold && (game.units.get(hold.t) || game.buildings.get(hold.t));
+  if (held && (v <= pace * .18 || Math.hypot(dxBetween(u.x, hold.x), hold.z - u.z) < LINE_UP.faceNear)) face = Math.atan2(dxBetween(u.x, held.x), held.z - u.z);
+  else if (v > pace * .18) face = Math.atan2(vx, vz);
   else if (u.target) {
     const t = game.units.get(u.target) || game.buildings.get(u.target);
     if (t) face = Math.atan2(dxBetween(u.x, t.x), t.z - u.z);

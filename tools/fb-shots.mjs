@@ -4,7 +4,7 @@
 //
 // Usage: node tools/fb-shots.mjs --player=D:/path/ShatteredEmpires.exe --out=D:/path/shots [--only=jet,warthog]
 //          [--port=8095] [--width=1920] [--height=1080] [--quality=high] [--seed=3]
-// Groups for --only: base, flamer, himars, technical, aa, flares, warthog, jet, wildfire, rivers, strategic, burnt, benchmire, benchpile (default: all; a full
+// Groups for --only: base, flamer, himars, technical, aa, flares, warthog, jet, helilaunch (fb/heli: the helicopter lining up and firing), wildfire, rivers, strategic, burnt, benchmire, benchpile (default: all; a full
 // run takes about 8 minutes, most of it waiting for burnt ground to smoulder and cool).
 // --only=explosions (explosions lane, 2026-12-22; never in the default run): a lab of every blast in the game (mortar, howitzer,
 // bomb, missile, himars, tank HE, AT hit, rocket, vehicle, turret pop, building collapse, flak, water, strategic), each framed

@@ -1262,6 +1262,12 @@ namespace SE.Runtime.App
                         // airhimars: a HIMARS rocket leaves the next tube of its pod along the pod's axis (UnitRenderer.Launcher.cs)
                         float3 launchAxis = default;
                         if (weapon == "himars" && units != null && units.TryLauncherTube(session.Units, e.Shooter, out var tube, out launchAxis)) p = launchGround + tube;
+                        // fb/heli: a round from an aircraft's weapon rail (helicopter pods and missile racks, Warthog pods, jet rails)
+                        // leaves the rail as drawn, along the nose, then curves onto the target (UnitRenderer.TryAirRail, EffectsRenderer.Rails)
+                        float3 railMouth = default;
+                        bool rail = (weapon == "rockets" || weapon == "aam" || weapon == "missile" || e.Rocket) && units != null
+                            && units.TryAirRail(session.Units, e.Shooter, weapon == "missile", out railMouth, out launchAxis);
+                        if (rail) { p = railMouth; fbRailLaunch = Time.realtimeSinceStartup; fbRailShooter = e.Shooter; }   // (-fb-shots 'helilaunch' frames its series on this)
                         // R31: a one-way drone diving in: a short bright streak onto the target (its blast is the impact event)
                         if (weapon == "drone_charge") { fx.Tracer(p, target, true); audioDirector?.Play("launch", p, .5f, 3f, 1, rts.Distance); break; }
                         // R42: the autonomous tank's railgun: an instant blue beam, ion trail and shock ring (EffectsRenderer.Railgun.cs)
@@ -1274,8 +1280,8 @@ namespace SE.Runtime.App
                         }
                         // barracks kit (server event flags, J): a lobbed grenade, or a squad's anti-tank rocket
                         if (e.Grenade) { weapon = "grenade"; NoteUpgradeFx(0, p); }
-                        else if (e.Rocket) { weapon = "at_rocket"; NoteUpgradeFx(1, p); fx.RocketBackBlast(p, target); }
-                        else if (e.Tow) fx.RocketBackBlast(p, target);   // the IFV anti-tank missile (server fireAtgm, 2026-11-18)
+                        else if (e.Rocket) { weapon = "at_rocket"; NoteUpgradeFx(1, p); if (!rail) fx.RocketBackBlast(p, target); }
+                        else if (e.Tow && !rail) fx.RocketBackBlast(p, target);   // the IFV anti-tank missile (server fireAtgm, 2026-11-18)
                         // a guided missile leaves its rail with a motor flare and exhaust (fx.MissileLaunch, called by
                         // Projectile), never a gun's muzzle flash (2026-11-18: missile trucks read as shooting)
                         // R32: an AA battery's airburst volley climbs to the aircraft as a tracer stream (its shells burst in the 'flak' event)
@@ -1285,7 +1291,7 @@ namespace SE.Runtime.App
                             audioDirector?.Play("flak", p, 0.7f, 4f, 2, rts.Distance);
                             break;
                         }
-                        if (!e.Grenade && weapon != "missile" && weapon != "himars") fx.Muzzle(p, true, target-p);
+                        if (!e.Grenade && !rail && weapon != "missile" && weapon != "himars") fx.Muzzle(p, true, target-p);
                         // a structure's gun (the Artillery Emplacement's howitzer): a heavy shell and a bigger blast (2026-11-19)
                         bool emplacement = !session.Units.TryGet(e.Shooter, out _);
                         if (emplacement && weapon == "howitzer") fx.ArtilleryBlast(p, target - p);
@@ -1294,7 +1300,7 @@ namespace SE.Runtime.App
                             fx.TankGunBlast(p, target - p, session.Units.Types.Name(gunner.TypeIndex) == "autonomous_tank", ((gunner.Flags >> 17) & 7) == 6);   // world: hull-down (posture 6) dust only at the crest
                         // fb/flares: a missile the target's flares decoyed (server dc) closes on the aircraft, then swings onto the flares
                         if (e.Decoy && IsAirTarget(e.Target)) fx.DecoyedMissile(p, AirAim(e.Target, target), target, weapon, e.Flight);
-                        else fx.Projectile(e.Grenade ? p + new float3(0, .02f, 0) : p, target, weapon, e.Flight, emplacement, launchAxis, e.Delay);
+                        else fx.Projectile(e.Grenade ? p + new float3(0, .02f, 0) : p, target, weapon, e.Flight, emplacement, launchAxis, e.Delay, rail);
                         units.NoteShot(e.Shooter, e.Target, time, new Vector2(target.x, target.z));
                         audioDirector?.Play(weapon == "cannon" || weapon == "howitzer" || weapon == "atgun" || weapon == "fortgun" ? "cannon" : "launch", p, 0.9f, 5f, 2, rts.Distance, weapon == "himars" ? e.Delay : 0f);
                         // R29: mortars, field guns and SP guns throw a dust ring as they fire; their rounds whistle in over the

@@ -34,6 +34,7 @@ namespace SE.Runtime.App
         JObject fbStage;
         float fbHimarsLaunch = -1f;   // the realtime of the last HIMARS launch the client presented (the "launch" event)
         int fbHimarsShooter = -1;     // airhimars: and the battery that fired it
+        float fbRailLaunch = -1f; int fbRailShooter = -1;   // fb/heli: the last round the client launched from an aircraft's rail, and its shooter
         // shots2 (2026-12-20): the Mire run ('fbmire'): the last Worm event (rise / impact / erupt / swat / die) and Spore
         // Spire glob, as the client presented them (GameBootstrap.Horde.cs HordeEvents)
         float fbWormAt = -1f, fbGlobAt = -1f, fbGlobFlight;
@@ -1683,6 +1684,74 @@ namespace SE.Runtime.App
                     LogAlt("heli_" + k.ToString("00"), heliIds);
                     Clean("heli_" + k.ToString("00"));
                 }
+            }
+            // fb/heli (2026-12-23, user: "The helicopter should launch the missiles straight in front of it ... it can line up the
+            // shots"): the staged helicopter on its made-to-last tank ('heliLine', 'heliMark'). First it is watched from wide
+            // while it closes, hovers and yaws onto the tank (helilaunch_hover_NN, every .5 s; FB-HELI lines log its drawn
+            // heading, the bearing to the tank and its speed), then three series begin on a launch, a frame every ~.07 s:
+            // side-on (helilaunch_side_NN), from behind along its nose (helilaunch_behind_NN), and through its nose sight
+            // (helilaunch_pov_NN), so the rounds are seen leaving the rails straight ahead before they turn onto the tank.
+            int[] heliLine = Ids("heliLine"), heliMark = Ids("heliMark");
+            if (Want("helilaunch") && heliLine.Length > 0 && heliMark.Length > 0)
+            {
+                int hid = heliLine[0];
+                string HeliLine()
+                {
+                    if (!units.TryGetAirPose(session.Units, hid, out var hp, out float hh)) return " (not drawn)";
+                    var tk = UnitAt(heliMark[0]);
+                    float bearing = tk.HasValue ? Mathf.Atan2(g.DxWrap(hp.x, tk.Value.x), tk.Value.z - hp.z) : 0f;
+                    float spd = session.Units.TryGet(hid, out var hr) && hr.Motion.Present ? Mathf.Sqrt(hr.Motion.Vx * hr.Motion.Vx + hr.Motion.Vz * hr.Motion.Vz) : -1f;
+                    return string.Format(System.Globalization.CultureInfo.InvariantCulture, " heading {0:F1} bearing {1:F1} off {2:F1} speed {3:F2} alt {4:F2}",
+                        hh * Mathf.Rad2Deg, bearing * Mathf.Rad2Deg, Mathf.DeltaAngle(hh * Mathf.Rad2Deg, bearing * Mathf.Rad2Deg), spd, hp.y);
+                }
+                for (int k = 0; k < 16; k++)
+                {
+                    var tk = UnitAt(heliMark[0]);
+                    if (tk.HasValue) AimAt(tk.Value, .5f, 7.5f, 35f, 30f);
+                    yield return Wait(.5f);
+                    Clean("helilaunch_hover_" + k.ToString("00"));
+                    Debug.Log("FB-HELI hover_" + k.ToString("00") + HeliLine());
+                }
+                // one frame per launch, each a little later into the round's flight (a frame takes ~.5 s to render at 1920, longer
+                // than the whole flight), so the series reads as one launch: leaving the rail, straight out ahead, turning onto the tank
+                float[] after = { 0f, .07f, .14f, .22f, .3f, .38f, .47f, .56f };
+                void Frame(string name)
+                {
+                    if (name.StartsWith("pov") || !units.TryGetAirPose(session.Units, hid, out var ap, out float ah)) return;
+                    var tk = UnitAt(heliMark[0]);
+                    if (name == "side")
+                    {
+                        // side-on, looking along the airframe's right, centred between the helicopter and the tank
+                        var mid = tk.HasValue ? new Vector3(ap.x + g.DxWrap(ap.x, tk.Value.x) * .45f, 0, ap.z + (tk.Value.z - ap.z) * .45f) : new Vector3(ap.x, 0, ap.z);
+                        AimAt(mid, ap.y * .5f, 3.4f, YawAlong(Mathf.Cos(ah), -Mathf.Sin(ah)), 18f);
+                    }
+                    else AimAt(new Vector3(ap.x, 0, ap.z), ap.y * .85f, 2.2f, YawAlong(Mathf.Sin(ah), Mathf.Cos(ah)), 16f);   // from behind, along its nose
+                }
+                IEnumerator LaunchSeries(string name)
+                {
+                    for (int k = 0; k < after.Length; k++)
+                    {
+                        float seen = fbRailShooter == hid ? fbRailLaunch : -1f, giveUp = Time.realtimeSinceStartup + 9f;
+                        while (!(fbRailShooter == hid && fbRailLaunch != seen) && Time.realtimeSinceStartup < giveUp) { Frame(name); yield return null; }
+                        if (!(fbRailShooter == hid && fbRailLaunch != seen)) { Debug.Log("FB-HELI no launch for " + name); yield break; }
+                        float at = fbRailLaunch + after[k];
+                        while (Time.realtimeSinceStartup < at) { Frame(name); yield return null; }
+                        Frame(name);
+                        Clean("helilaunch_" + name + "_" + k.ToString("00"));
+                        Debug.Log("FB-HELI " + name + "_" + k.ToString("00") + " since " + (Time.realtimeSinceStartup - fbRailLaunch).ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + HeliLine());
+                    }
+                }
+                yield return LaunchSeries("side");
+                yield return LaunchSeries("behind");
+                if (EnterBodyCam(hid))
+                {
+                    yield return Wait(1.2f);
+                    yield return LaunchSeries("pov");
+                    ToggleBodyCam(-1);
+                    yield return Wait(.6f);
+                }
+                else Debug.Log("FB-HELI cannot open the body cam of " + hid);
+                rts.PitchOverride = -1f;
             }
             if (Want("airzoom"))
             {

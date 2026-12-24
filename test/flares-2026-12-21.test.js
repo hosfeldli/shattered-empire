@@ -21,6 +21,8 @@ function engage(source, ticks = 1500) {
   if (source === 'base') { enemy.gun = 2; aa = enemy; }   // the centre turret's Airburst Fuze: the base's airburst AA
   else if (source === 'sam') { aa = g.spawn(g.civs[1], 'mech_infantry', enemy, 1.5); aa.mods = { sam: { damage: 18, cooldown: 3, range: 5 } }; }
   else aa = g.spawn(g.civs[1], source, enemy, 1.5);
+  // the helicopter now lines up and hits from standoff (fb/heli): keep the IFV alive long enough to draw flares
+  if (aa.type === 'mech_infantry') aa.hp = aa.maxHp = 1e5;
   const heli = g.spawn(g.civs[0], 'helicopter', hq, 1.2);
   heli.hp = heli.maxHp = 50000;
   heli.mods = { flares: { cooldown: 10 } };

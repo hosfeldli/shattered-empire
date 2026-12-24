@@ -152,6 +152,22 @@ export function stageFeedback(game) {
   if (jet[1] && foeAir[0]) jet[1].attack = foeAir[0].id;
   spawn(me, 'helicopter', at(-1.5, 3), heli);
   for (const u of heli) { u.mode = 'guard'; u.attack = enemy[0]?.id ?? null; }
+  // fb/heli (2026-12-23): a helicopter of yours lining up its shots on a made-to-last hold-fire enemy tank clear of the group
+  // (group 'helilaunch': hovering and yawing onto it, then the missiles leaving its rails side-on, from behind and through its nose sight)
+  const heliLine = [], heliMark = [];
+  // the levellest open, dry spot off the far side of the field (clear of the group, the flamers and the base)
+  let markAt = at(3, -6), markBest = Infinity;
+  for (let side = -9; side <= 9; side += .7) for (let along = -2; along <= 8; along += .7) {
+    if (Math.abs(side) < 3.4) continue;
+    const p = at(along, side);
+    if (!stand(p, 'tank') || tileAt(p.x, p.z) < 0 || isWater(w.terr[tileAt(p.x, p.z)])) continue;
+    const sc = bump(p) + (dry(p) ? 0 : .5) + (dry(at(along - 2.2, side)) ? 0 : .3) + Math.abs(along - 3) * .01 + (side > 0 ? .02 : 0);
+    if (sc < markBest) { markBest = sc; markAt = p; }
+  }
+  close(foe, 'tank', markAt, heliMark);
+  for (const u of heliMark) { u.mode = 'guard'; u.stance = 'holdFire'; u.braced = true; u.maxHp *= 60; u.hp = u.maxHp; }
+  spawn(me, 'helicopter', { x: wrapX(markAt.x - dir.x * 3.2), z: markAt.z - dir.z * 3.2 }, heliLine);
+  for (const u of heliLine) { u.mode = 'guard'; u.fuel = 1e4; u.attack = heliMark[0]?.id ?? null; }
   // airhimars (zoom-compressed heights): a bomber flying runs on the (40x hp) mark, so a battle-zoom shot can hold a jet and
   // a bomber at their cruise heights in one frame
   const bomber = [];
@@ -208,6 +224,7 @@ export function stageFeedback(game) {
         enemy: enemy.map((u) => u.id), field, fire: fc, lit: lit.length, flamers: flamers.map((u) => u.id), flameFlat, flameBump: Number.isFinite(flatBest) ? +flatBest.toFixed(3) : null, burnt: burnt.map((u) => u.id),
         technical: technical.map((u) => u.id), parked: parked.map((u) => u.id),
         himarsTurn: himarsTurn.map((u) => u.id), foeAir: foeAir.map((u) => u.id), heli: heli.map((u) => u.id), bomber: bomber.map((u) => u.id),
+        heliLine: heliLine.map((u) => u.id), heliMark: heliMark.map((u) => u.id),
         aa: aa.map((u) => u.id), aaAir: aaAir.map((u) => u.id) },
     } },
   };

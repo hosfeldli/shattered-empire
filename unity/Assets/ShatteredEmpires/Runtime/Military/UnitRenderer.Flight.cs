@@ -1,6 +1,7 @@
 using System;
 using SE.Core.Units;
 using SE.Core.World;
+using SE.Runtime.Rendering;
 using Unity.Mathematics;
 using UnityEngine;
 
@@ -15,7 +16,7 @@ namespace SE.Runtime.Military
     /// </summary>
     public sealed partial class UnitRenderer
     {
-        float[] flPitch = new float[0], flVx = new float[0], flVz = new float[0], flAccel = new float[0], flTurn = new float[0];
+        float[] flPitch = new float[0], flVx = new float[0], flVz = new float[0], flAccel = new float[0], flTurn = new float[0], flSide = new float[0];
 
         // airhimars (2026-12-20, coordinator: the raised flight heights put jets (3.4) and bombers (4.4) above the top of
         // the screen at the battle zoom). The drawn height is compressed with the camera, on the client only: the server
@@ -62,7 +63,7 @@ namespace SE.Runtime.Military
         void EnsureFlight(int n)
         {
             if (flPitch.Length >= n) return;
-            Array.Resize(ref flPitch, n); Array.Resize(ref flVx, n); Array.Resize(ref flVz, n); Array.Resize(ref flAccel, n); Array.Resize(ref flTurn, n);
+            Array.Resize(ref flPitch, n); Array.Resize(ref flVx, n); Array.Resize(ref flVz, n); Array.Resize(ref flAccel, n); Array.Resize(ref flTurn, n); Array.Resize(ref flSide, n);
             Array.Resize(ref flRef, n); Array.Resize(ref flLift, n);
         }
 
@@ -131,7 +132,7 @@ namespace SE.Runtime.Military
 
         void ResetFlight(int s, float vx, float vz, float altitude)
         {
-            flPitch[s] = 0; flVx[s] = vx; flVz[s] = vz; flAccel[s] = 0; flTurn[s] = 0;
+            flPitch[s] = 0; flVx[s] = vx; flVz[s] = vz; flAccel[s] = 0; flTurn[s] = 0; flSide[s] = 0;
         }
 
         /// <summary>Update the pitch of the aircraft in slot s from its smoothed velocity and climb rate.</summary>
@@ -142,6 +143,16 @@ namespace SE.Runtime.Military
             // forward acceleration: the change of velocity along the direction of flight (smoothed)
             float ax = (vx - flVx[s]) / dt, az = (vz - flVz[s]) / dt;
             float forward = v > .02f ? (ax * vx + az * vz) / v : 0f;
+            // fb/heli: a helicopter's attitude is in its body frame (its nose is not always along its track: it side-slips and
+            // pedal-turns while lining up a shot): pitch from the speed and acceleration along the nose, roll into a side-slip
+            float hx = 0f, hz = 0f, vSide = 0f, aSide = 0f, vFore = v;
+            if (kind == Kind.Heli)
+            {
+                hx = Mathf.Sin(airH[s]); hz = Mathf.Cos(airH[s]);
+                vFore = vx * hx + vz * hz; forward = ax * hx + az * hz;
+                vSide = vx * hz - vz * hx; aSide = ax * hz - az * hx;
+                flSide[s] = Mathf.Lerp(flSide[s], Mathf.Clamp(vSide * .1f + aSide * .05f, -.22f, .22f), 1f - Mathf.Exp(-dt * 3f));
+            }
             flAccel[s] = Mathf.Lerp(flAccel[s], Mathf.Clamp(forward, -6f, 6f), 1f - Mathf.Exp(-dt * 3f));
             flVx[s] = vx; flVz[s] = vz;
             float want;
@@ -150,7 +161,7 @@ namespace SE.Runtime.Military
                 // cruise attitude grows with speed; accelerating tips the nose down further, braking flares it up
                 // motion pass 3: a touch more of both (a gunship at 2 u/s cruises ~8° nose-down; a hard stop flares ~10°
                 // nose-up), as in Company of Heroes / Iron Harvest helicopters
-                float cruise = Mathf.Clamp(v * .065f, 0f, .19f);
+                float cruise = kind == Kind.Heli ? Mathf.Clamp(vFore * .065f, -.08f, .19f) : Mathf.Clamp(v * .065f, 0f, .19f);
                 want = Mathf.Clamp(cruise + flAccel[s] * .09f, -.26f, .36f);
             }
             else
@@ -187,6 +198,59 @@ namespace SE.Runtime.Military
             if (!store.SlotOf.TryGetValue(id, out int s) || s >= px.Length || ids[s] != id || !airLive[s]) return false;
             mapPos = new float3(px[s], DrawnAlt(s, airAlt[s]), pz[s]);   // airhimars: the drawn (zoom-compressed) height; fb/cleanup: with the terrain lift
             heading = airH[s];
+            return true;
+        }
+
+        // ---------------------------------------------------------------- weapon rails (fb/heli 2026-12-23)
+        // user: "The helicopter should launch the missiles straight in front of it, this will help with the body cam as well".
+        // The drawn pose of each aircraft (map position, Unity rotation with pitch and bank, model scale) is noted as it is
+        // drawn (AddAircraft), so a launch event can leave from the weapon it came from as drawn this frame: the helicopter's
+        // rocket pods and missile racks on its stub wings (tools/blender/build_military.py helicopter), the Warthog's
+        // pods, the fighter jet's wing rails. Rounds alternate sides. Per-slot arrays, grown with the slots; no allocation
+        // per launch or frame.
+        float3[] poseAt = new float3[0];
+        quaternion[] poseRot = new quaternion[0];
+        float[] poseScale = new float[0];
+        int[] poseFrame = new int[0];
+        byte[] railNext = new byte[0];
+
+        void NoteAirPose(int s, float3 pos, quaternion rot, float scale)
+        {
+            if (s >= poseAt.Length)
+            {
+                int n = Math.Max(s + 1, ids.Length);
+                Array.Resize(ref poseAt, n); Array.Resize(ref poseRot, n); Array.Resize(ref poseScale, n); Array.Resize(ref poseFrame, n); Array.Resize(ref railNext, n);
+            }
+            poseAt[s] = pos; poseRot[s] = rot; poseScale[s] = scale; poseFrame[s] = frameNo;
+        }
+
+        /// <summary>
+        /// fb/heli: the mouth of the weapon rail aircraft <paramref name="id"/> launches from, as drawn this frame, and the
+        /// rail's axis (the airframe's nose, with its pitch), both in map space. <paramref name="missile"/>: the outboard
+        /// missile rack (the helicopter's anti-tank missile), else the rocket pods. False when the aircraft is not drawn.
+        /// </summary>
+        public bool TryAirRail(UnitStore store, int id, bool missile, out float3 mouth, out float3 axis)
+        {
+            mouth = default; axis = default;
+            if (!store.SlotOf.TryGetValue(id, out int s) || s >= ids.Length || ids[s] != id || s >= poseAt.Length || frameNo - poseFrame[s] > 2) return false;
+            var kind = kindOf[s];
+            if (!IsAir(kind)) return false;
+            float side = (railNext[s] ^= 1) == 0 ? -1f : 1f;
+            float size; float3 local;
+            switch (kind)
+            {
+                // helicopter (build_military.helicopter, x side, z up, y forward -> Unity (x, z, y)): the rocket pod's mouth at
+                // (.135, .105, .08), the four-missile rack's tips at (.215, .094, .055)
+                case Kind.Heli: size = .28f; local = missile ? new float3(side * .215f, .094f, .055f) : new float3(side * .135f, .105f, .08f); break;
+                case Kind.Fighter: size = .48f; local = new float3(side * .33f, -.095f, .12f); break;    // the Warthog's wing stores (x .33)
+                case Kind.Jet: size = .48f; local = new float3(side * .3f, -.05f, .1f); break;
+                case Kind.Bomber: size = .64f; local = new float3(0f, -.06f, .05f); break;
+                default: size = .12f; local = new float3(side * .1f, -.05f, .1f); break;
+            }
+            var rot = poseRot[s];
+            var at = MapSpace.W(poseAt[s]) + math.rotate(rot, local * size * poseScale[s]);
+            mouth = MapSpace.W(at);
+            axis = math.normalizesafe(MapSpace.W(math.rotate(rot, new float3(0, 0, 1))), new float3(0, 0, 1));
             return true;
         }
     }
