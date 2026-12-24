@@ -39,6 +39,7 @@ import { makeBuilding } from './unitShape.js';
 export const WALL_MARGIN = .62, WALL_MIN_R = 3.0, WALL_MAX_R = 3.6;
 const MAX_SPAN = 40 * Math.PI / 180, SAMPLES = 90, GATE_HALF = .28, ZONE = 1.8;
 const STEP = Math.PI * 2 / SAMPLES;
+export const MEND_CLEAR = 4;   // wallpace: hostile ground troops this near a breach keep it from being mended (wallWork)
 
 export const isWall = (type) => !!ACTION_BUILDINGS[type]?.wall;
 const piecesOf = (game, site) => { const out = []; for (const b of game.buildings.values()) if (b.site === site.id && ACTION_BUILDINGS[b.type]?.wall) out.push(b); return out; };
@@ -187,7 +188,9 @@ export function wallBuilt(game, b) {
 export function wallWork(game, civ, site, { preview = false, duration = 25 } = {}) {
   const level = site.wall || 1, R = wallRadius(site), layout = wallLayout(game, site, R);
   const standing = piecesOf(game, site);
-  const missing = site.wall ? layout.filter((p) => !standing.some((b) => onSpan(b, p.a))) : layout;
+  // wallpace: a breach with hostile troops within MEND_CLEAR of it is not mended (no rebuilding under the enemy's feet:
+  // an AI mending every breach at once kept a besieged ring shut); the rest of the ring is
+  const missing = site.wall ? layout.filter((p) => !standing.some((b) => onSpan(b, p.a)) && !game.hasEnemyAt({ ...at(site, p.a, R), radius: MEND_CLEAR }, civ.id)) : layout;
   const share = layout.length ? missing.length / layout.length : 0;
   const cost = { materials: Math.ceil(WALLS.ring.materials * level * share) };
   if (preview || !missing.length) return { pieces: missing.length, cost };
@@ -240,13 +243,35 @@ export function wallOpen(game, siteId) {
 }
 
 /** How many stretches of a walled base's layout no finished, standing piece covers (breaches, mended or not). */
-function openGaps(game, site, e) {
-  if (!site.wall) return 0;
+function openGaps(game, site, e) { return gapList(game, site, e).length; }
+/** Those stretches ({ a, h } of the layout), cached per wall version. */
+function gapList(game, site, e) {
+  if (!site.wall) return [];
   const ix = wallIndex(game), known = ix.gaps.get(site.id);
   if (known !== undefined) return known;
-  const n = wallLayout(game, site).filter((p) => !e.pieces.some((b) => onSpan(b, p.a))).length;
-  ix.gaps.set(site.id, n);
-  return n;
+  const list = wallLayout(game, site).filter((p) => !e.pieces.some((b) => onSpan(b, p.a)));
+  ix.gaps.set(site.id, list);
+  return list;
+}
+
+/**
+ * wallpace: where a hostile unit at `from` walks into a walled base whose ring is open: the open stretch nearest it (by
+ * bearing from the centre), as a point just inside the ring (R - 1) and one just outside it (outer, R + 1.1) that a
+ * body of the unit type `def` can stand on; null when the ring is closed or no mouth fits. A gate refusal routes the unit there (actionOrders.gateRefused), not to the gate.
+ */
+export function breachMouth(game, siteId, from, def) {
+  const site = game.siteById.get(siteId), e = site && wallIndex(game).sites.get(siteId);
+  if (!e) return null;
+  const gaps = gapList(game, site, e);
+  if (!gaps.length) return null;
+  const bearing = Math.atan2(dxBetween(e.cx, from.x), from.z - e.cz);
+  const order = gaps.slice().sort((p, q) => Math.abs(angleOff(bearing, p.a)) - Math.abs(angleOff(bearing, q.a)));
+  const pt = (a, r) => ({ x: wrapX(e.cx + Math.sin(a) * r), z: e.cz + Math.cos(a) * r });
+  for (const p of order) for (const inset of [1, .7, 1.4]) {
+    const q = pt(p.a, e.r - inset), o = pt(p.a, e.r + 1.1);
+    if (game.nav.canStand(q.x, q.z, def) && game.nav.canStand(o.x, o.z, def)) return { x: q.x, z: q.z, a: p.a, outer: o };
+  }
+  return null;
 }
 
 /** How many pieces of a walled base's current layout are missing (0 without a wall). */

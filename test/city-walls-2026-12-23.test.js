@@ -168,7 +168,8 @@ test('a breached ring: its pieces are no target of opportunity, and a mending pi
   const t0 = g.buildings.get(tank.target);
   assert.ok(t0 && t0.site === site.id, 'it shoots the wall while the ring is closed');
   // breach the ring elsewhere; the owner lays the missing piece again (a construction site)
-  const other = ring.find((b) => b !== wallPiece && b !== t0 && b.type === 'city_wall');
+  // (the piece furthest from the tank: a breach with hostile troops beside it is not mended, wallpace)
+  const other = ring.filter((b) => b !== wallPiece && b !== t0 && b.type === 'city_wall').sort((p, q) => rd(tank, q) - rd(tank, p))[0];
   g.loseBuilding ? g.loseBuilding(other) : g.removeBuilding(other);
   assert.equal(W.wallOpen(g, site.id), true, 'breached');
   W.wallWork(g, g.civs[site.owner], site);
@@ -179,4 +180,46 @@ test('a breached ring: its pieces are no target of opportunity, and a mending pi
   for (let i = 0; i < 40; i++) g.tick();
   const t1 = g.buildings.get(tank.target);
   assert.ok(!(t1 && t1.site === site.id && t1.wr !== undefined), 'no wall piece as a target of opportunity');
+});
+
+test('wallpace: a hostile bound inside a breached ring walks round through the breach instead of battering the gate', () => {
+  const { g, site } = walled();
+  const ring = pieces(g, site);
+  const gate = ring.find((b) => b.type === 'city_gate');
+  const off = (b) => Math.abs(Math.atan2(Math.sin(b.wa - gate.wa), Math.cos(b.wa - gate.wa)));
+  const near = ring.filter((b) => b.type === 'city_wall').sort((p, q) => off(p) - off(q))[0];
+  g.removeBuilding(near);
+  assert.equal(W.wallOpen(g, site.id), true, 'breached');
+  const mouth = W.breachMouth(g, site.id, onRing(gate, 1.2), { radius: .2, move: 'tracked' });
+  assert.ok(mouth && rd(site, mouth) < gate.wr, 'the breach mouth lies inside the ring');
+  const goal = { x: wrapX(site.x + Math.sin(gate.wa) * 1.3), z: site.z + Math.cos(gate.wa) * 1.3 };
+  const tank = g.spawn(g.civs[1], 'tank', onRing(gate, 1.2), .15);
+  assert.ok(tank);
+  assert.ok(!g.command(1, { c: 'move', units: [tank.id], point: goal }).error);
+  let minR = Infinity, gateAttacked = false;
+  for (let i = 0; i < 900; i++) { g.tick(); if (tank.attack === gate.id) gateAttacked = true; minR = Math.min(minR, rd(site, tank)); }
+  assert.ok(!gateAttacked, 'it did not stop to attack the gate');
+  assert.ok(minR < gate.wr - .5, `it got inside through the breach (${minR.toFixed(2)})`);
+  // a closed ring still turns it back to the gate (the old rule)
+  const { g: h, site: s2 } = walled();
+  const gate2 = pieces(h, s2).find((b) => b.type === 'city_gate');
+  assert.equal(W.breachMouth(h, s2.id, onRing(gate2, 1.2), { radius: .2 }), null, 'no mouth in a closed ring');
+});
+
+test('wallpace: a breach with hostile troops in it is not mended; once they are gone it is', () => {
+  const { g, site } = walled();
+  const piece = pieces(g, site).find((b) => b.type === 'city_wall');
+  const spot = onRing(piece, 0);
+  g.removeBuilding(piece);
+  assert.equal(W.wallBreaches(g, site), 1);
+  const tank = g.spawn(g.civs[1], 'tank', onRing(piece, 1.2), .15);
+  assert.ok(tank);
+  g.tick();
+  assert.equal(W.wallWork(g, g.civs[0], site, { preview: true }).pieces, 0, 'contested: nothing to lay');
+  const r = g.command(0, { c: 'baseDefenses', site: site.id });
+  assert.equal(r.code, 'contested', r.error);
+  g.removeUnit ? g.removeUnit(tank) : g.units.delete(tank.id);
+  g.tick();
+  assert.equal(W.wallWork(g, g.civs[0], site, { preview: true }).pieces, 1, 'clear again: the breach is mended');
+  assert.ok(rd(site, spot) > 0);
 });
