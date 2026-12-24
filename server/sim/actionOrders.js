@@ -517,6 +517,27 @@ function captureWaitStep(game, u) {
   orderBegun(game, u, next.mode);
 }
 
+/**
+ * aimarch (2026-12-23): the point of a ground group order, moved off ground its bulkiest member cannot stand on (a large
+ * rock, a settlement centre disc, a wall, water) to the nearest point it can, within GOAL_SNAP, in the same land region
+ * for that member's movement class when there is one. Traced in the AI ops probe: a fifth of the AI's march waypoints,
+ * every capture and picket order (a site's centre disc), every withdrawal (the headquarters itself) and a fifth of the
+ * factories' rally points lay on such ground; a group sent there stood strung out round a point none of it could reach,
+ * and an approach march waiting for its body to gather there waited for minutes. The point unchanged when it is standable
+ * or nothing standable is near (the slots then find their own ground, as before), and for exact orders (a capture: the
+ * slots are placed round the point itself).
+ */
+export const GOAL_SNAP = 2.5;
+export function standPoint(game, point, ground) {
+  let big = ACTION_UNITS[ground[0].type];
+  for (let i = 1; i < ground.length; i++) { const d = ACTION_UNITS[ground[i].type]; if (d.radius > big.radius) big = d; }
+  const nav = game.nav;
+  if (nav.canStand(point.x, point.z, big)) return point;
+  const t = tileAt(point.x, point.z), comp = t >= 0 ? nav.componentOf(t, big) : -1;
+  const same = comp > 0 ? (x, z) => nav.componentOf(tileAt(x, z), big) === comp : null;
+  return nav.nearest(point, big, GOAL_SNAP, same) || (same && nav.nearest(point, big, GOAL_SNAP)) || point;
+}
+
 export function moveGroup(game, group, point, opts = {}) {
   if (!group.length) return { error: 'Select units to give an order.' };
   game.nav.beginBatch();
@@ -524,8 +545,9 @@ export function moveGroup(game, group, point, opts = {}) {
 }
 
 function moveGroupBatched(game, group, point, opts) {
-  game.nav.primeGroup(group, point);
   const ground = group.filter((u) => !ACTION_UNITS[u.type].air), air = group.filter((u) => ACTION_UNITS[u.type].air);
+  if (ground.length && !opts.exact) point = standPoint(game, point, ground);   // aimarch (exact orders place their own slots round the point)
+  game.nav.primeGroup(group, point);
   // The formation faces from the group's centre to the destination (not from whichever unit was listed first).
   const base = ground[0] || air[0], members = ground.length ? ground : air;
   let cx = 0, cz = 0;

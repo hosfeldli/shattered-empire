@@ -98,7 +98,21 @@
       "More kinds of shrub: white, yellow and pink blossom, red-leaved bushes and heather, in irregular shapes. Fern clumps, bracken and herbs now cover the ground at wood edges and in glades.",
       "Forests stand out from the strategic zoom: the ground under a wood darkens into a deep green canopy mass (gold and red in autumn woods), while roads, fields and burnt or cratered ground stay clear.",
       "Grass no longer floats off hillsides: patches lie along the slope, and steep banks stay bare.",
-      "Armies storming a breached city now go through the gap instead of shooting the wall pieces around it, and a breach that is still being mended counts as open, so sieges of walled cities no longer stall."
+      "Armies storming a breached city now go through the gap instead of shooting the wall pieces around it, and a breach that is still being mended counts as open, so sieges of walled cities no longer stall.",
+      "Troops ordered into a walled city that has a breach now walk round to the gap and go in, instead of stopping to batter the gate.",
+      "A breach can't be rebuilt while enemy troops stand in it: drive them off first. The AI also mends a city's breaches at most once a minute.",
+      "AI sieges of walled cities: the attackers breach the gate instead of chasing defenders behind the wall, and idle troops at the walls shell or storm the headquarters.",
+      "AI players no longer raise their walls to sandbags or concrete before they have a real army.",
+      "Beaches no longer have a dark, straight-edged strip running along them a little way up the sand. Wet sand now runs smoothly to the water and on under the clear shallows, on every coast and at every zoom.",
+      "The sand's inland edge follows the curve of the coast instead of breaking into straight segments along the map's hexes, and grass no longer draws a dark brown fringe where it fades into sand.",
+      "Fixed a small step in the ground at some lake edges."
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "AI armies no longer gather on rocks, settlement centres or the shore: march waypoints, rally and staging points move to ground the troops can stand on, and a march held up for a minute regroups at its rally and attacks from there.",
+      "Group move orders onto a rock, a settlement centre or a headquarters now go to the nearest open ground beside it, so the group gathers there instead of milling round an unreachable point."
      ]
     }
    ]
