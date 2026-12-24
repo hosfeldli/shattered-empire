@@ -1440,6 +1440,26 @@ namespace SE.Runtime.App
                     Cam(front, 4.5f, yawOut - 60f, 34f); yield return Settle(2f); yield return Shot("mire_edge_2");
                     rts.PitchOverride = -1f;
                 }
+                // fb/mirescale (2026-12-24; the user: "the mire zoomed out are getting too large compared to their actual size"):
+                // the tide on the defended line beside your units, and your base behind it, at close, tactical, operational
+                // and strategic zoom (two passes 20 s apart), each logged with the bodies drawn per level
+                if (Want("mirescale"))
+                {
+                    yield return Settle(25f);
+                    var front = edge + new Vector3(dirM.x, 0, dirM.z) * .5f;
+                    var mid = Vector3.Lerp(home, edge, .6f);
+                    for (int pass = 0; pass < 2; pass++)
+                    {
+                        foreach (var (oName, at, oDist, oPitch) in new[] { ("close", front, 2.5f, 40f), ("tactical", front, 7f, -1f), ("operational", mid, 18f, -1f), ("strategic", mid, 40f, -1f) })
+                        {
+                            Cam(at, oDist, yawOut + 35f, oPitch); yield return Settle(2f); Cam(at, oDist, yawOut + 35f, oPitch);
+                            yield return Shot("mirescale_" + oName + "_" + pass);
+                            if (mireBodies != null) Debug.Log("FB-SHOTS mirescale " + oName + " bodies lod0 " + mireBodies.Drawn0 + " lod1 " + mireBodies.Drawn1 + " impostor " + mireBodies.DrawnImpostor);
+                        }
+                        if (pass == 0) yield return Wait(20f);
+                    }
+                    rts.PitchOverride = -1f;
+                }
                 if (Want("mirecreatures"))
                 {
                     for (int k = 0; k < 8; k++)

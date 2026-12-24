@@ -131,7 +131,9 @@ namespace SE.Runtime.App
             float step = .15f;
             mireFireAt = time + step;
             float blend = f.Blend(time);
-            float reach = Mathf.Max(14f, rts.Distance * 1.5f), scale = BlightFxScale;
+            // fb/mirescale (2026-12-24): the flames and oily smoke over the burning mass at their true size (they grew with the
+            // zoom, up to 2.6x, and the smoke spread a black pall far wider than the fire); hits and globs keep BlightFxScale
+            float reach = Mathf.Max(14f, rts.Distance * 1.5f), scale = 1f;
             int done = 0;
             for (int i = 0; i < f.ActiveCount && done < 40; i++)
             {
