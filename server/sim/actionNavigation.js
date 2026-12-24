@@ -128,6 +128,8 @@ for (let i = 0; i < N; i++) [X[i], Z[i]] = center(i);
 export const centerOf = (t) => ({ x: X[t], z: Z[t] });
 // R5 (feedback 2026-12-18): a burning hex weighs this much more in route searches (wildfire.js FIRE.avoid / avoidVehicle)
 const fireAvoid = (def) => def.move === 'infantry' ? 4 : 2;
+// fb/necks: extra coarse cost of a one-cell neck step for a vehicle (nav.neck): a detour of about three hexes is preferred
+const NECK_COST = 3;
 /** Tile centre coordinates as flat arrays (centerOf without the allocation). */
 export const TILE_X = X, TILE_Z = Z;
 export const wrapX = (x) => WRAP ? ((x % PERIOD) + PERIOD) % PERIOD : x;
@@ -1196,7 +1198,25 @@ export class ActionNavigation {
     const crowd = this.crowding(n, def);
     if (crowd >= 1) terrain *= 4; else if (crowd > 0) terrain *= 1 + crowd * 1.6;
     if (this.game.fireMask?.[n]) terrain *= fireAvoid(def);   // R5: routes keep out of a burning forest (wildfire.js)
+    if (def.move !== 'infantry' && this.neck(t, n, def)) terrain += NECK_COST;
     return terrain;
+  }
+
+  /**
+   * fb/necks: is the step t -> n a one-cell neck for this vehicle class? Both hexes the two share as neighbours are
+   * ground the class cannot enter, so the way between them is the one hex edge (1.0 wide: a tank, radius .25, passes
+   * single file and a column jams there). Road-only lanes (bridges, cuttings) are single file by design and priced as
+   * before. Read from the centre costs (cached per class, dropped with them), so flow fields and A* see the same price.
+   */
+  neck(t, n, def) {
+    if (this.roadOnly(t, def) || this.roadOnly(n, def)) return false;
+    const o = t * 6;
+    for (let d = 0; d < 6; d++) {
+      if (NB[o + d] !== n) continue;
+      const a = NB[o + (d + 1) % 6], b = NB[o + (d + 5) % 6];
+      return (a < 0 || !Number.isFinite(this.centreCost(a, def))) && (b < 0 || !Number.isFinite(this.centreCost(b, def)));
+    }
+    return false;
   }
 
   /**
@@ -1364,7 +1384,8 @@ export class ActionNavigation {
             }
             const terrain = enter;
             if (!Number.isFinite(terrain)) continue;
-            const cost = weights[t] + terrain * (this.roadEdge(t, n) ? .94 : 1);
+            // fb/necks: the one-cell neck price stepCost adds for a vehicle (nav.neck), here per neighbour
+            const cost = weights[t] + terrain * (this.roadEdge(t, n) ? .94 : 1) + (def.move !== 'infantry' && this.neck(n, t, def) ? NECK_COST : 0);
             if (wGen[n] === gen && cost >= weights[n]) continue;
             weights[n] = cost; wGen[n] = gen; next[n] = t; heap.push(n, cost + h(n));
           }

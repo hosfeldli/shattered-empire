@@ -30,6 +30,7 @@ const { ACTION_UNITS, ACTION_BUILDINGS } = await import(job.sim + 'actionDefinit
 const orders = await import(job.sim + 'actionOrders.js');
 const { T } = await import(job.sim + 'constants.js');
 const { tileAt } = await import(job.sim + 'actionNavigation.js');
+const { NB } = await import(job.sim + 'hex.js');
 const P = ['warlord', 'merchant', 'builder'];
 const slots = Array.from({ length: job.players }, (_, i) => ({ human: false, difficulty: 'adaptive', personality: P[(i + job.seed) % 3] }));
 let g;
@@ -61,6 +62,16 @@ const where = (u) => {
 // citywalls3: what a unit stuck in a base court was doing (--trace lists them): whose base, inside or outside its wall,
 // where its goal lies, its order mode, path and blocking state, and what stands next to it
 const traces = [];
+// fb/necks: body at (x, z) touches ground its class cannot enter (centre or a rim probe on another hex at infinite cost)
+const TE = (x, z, ud) => {
+  const t = tileAt(x, z);
+  if (t < 0 || !Number.isFinite(g.nav.cost(t, x, z, ud))) return true;
+  for (let d = 0; d < 4; d++) {
+    const xx = x + (d < 2 ? (d === 0 ? 1 : -1) * ud.radius : 0), zz = z + (d >= 2 ? (d === 2 ? 1 : -1) * ud.radius : 0), n = tileAt(xx, zz);
+    if (n !== t && (n < 0 || !Number.isFinite(g.nav.cost(n, xx, zz, ud)))) return true;
+  }
+  return false;
+};
 const trace = (u, ep) => {
   let site = null, best = Infinity;
   for (const s of g.sites) if (s.slots && s.owner >= 0) { const d = dist(u, s); if (d < best) { best = d; site = s; } }
@@ -70,7 +81,28 @@ const trace = (u, ep) => {
   for (const b of g.buildings.values()) { const d = dist(u, b) - (ACTION_BUILDINGS[b.type]?.radius || 0); if (d < nd) { nd = d; near = b; } }
   let crowd = 0; for (const v of g.units.values()) if (v !== u && dist(u, v) < .8) crowd++;
   const rel = !site ? '-' : site.owner === u.owner ? 'own' : g.hostile(site.owner, u.owner) ? 'hostile' : 'ally';
-  return { t: Math.round(g.time), type: u.type, mode: ep.mode, rel, r: +best.toFixed(2), R: +R.toFixed(2), goalR: +gd.toFixed(2), line: +ep.line.toFixed(1),
+  // fb/necks: the ground round it: hexes beside it its class cannot enter, its hex road-only for it, and its clearance
+  // (the nearest point in 16 directions, out to .8, where its body cannot stand)
+  const ud = ACTION_UNITS[u.type];
+  let imp = 0;
+  for (let d = 0; d < 6; d++) { const n = NB[u.tile * 6 + d]; if (n < 0 || !Number.isFinite(g.nav.centreCost(n, ud))) imp++; }
+  let clr = .8;
+  for (let k = 0; k < 16 && ud.move !== 'air'; k++) { const a = k * Math.PI / 8; for (let r = .05; r < clr; r += .05) if (!g.nav.canStand(u.x + Math.sin(a) * r, u.z + Math.cos(a) * r, ud)) { clr = r; break; } }
+  const ro = !!g.nav.roadOnly?.(u.tile, ud), road = g.world.road[u.tile] | 0;
+  // what holds it on the way to its next waypoint (.1 to .3 ahead): terrain its class cannot enter, a structure / rock /
+  // wreck, or nothing (other units); and how far its hull faces off that way
+  let ahead = '-', off = 0;
+  const wp = u.path?.[0];
+  if (wp && ud.move !== 'air') {
+    const ax = g.dx(u.x, wp.x), az = wp.z - u.z, al = Math.hypot(ax, az) || 1;
+    off = +Math.abs(Math.atan2(Math.sin(Math.atan2(ax, az) - (u.yaw || 0)), Math.cos(Math.atan2(ax, az) - (u.yaw || 0)))).toFixed(2);
+    ahead = 'units';
+    for (const r of [.1, .2, .3]) {
+      const x = u.x + ax / al * r, z = u.z + az / al * r;
+      if (!g.nav.canStand(x, z, ud)) { ahead = TE(x, z, ud) ? "terrain" : "struct"; break; }
+    }
+  }
+  return { t: Math.round(g.time), type: u.type, mode: ep.mode, rel, imp, ro, road, ahead, off, clr: +clr.toFixed(2), r: +best.toFixed(2), R: +R.toFixed(2), goalR: +gd.toFixed(2), line: +ep.line.toFixed(1),
     path: u.path.length, blocked: u.blocked | 0, near: near ? near.type + (near.done ? '' : '*') + '@' + nd.toFixed(2) : '-', crowd, attack: u.attack || 0, x: +u.x.toFixed(1), z: +u.z.toFixed(1) };
 };
 const engOut = { arrived: 0, short: 0, gaveUp: 0, superseded: 0, died: 0, open: 0 }, stuckDur = [];

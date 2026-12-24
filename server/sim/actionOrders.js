@@ -14,6 +14,8 @@ import { transitPace } from './ruinPerks.js';   // fb/ruinperks: the metropolis'
 import { gateRefusal, nearestOpening, walledAt, wallIndex } from './cityWalls.js';   // fb/citywalls: gates are closed to hostiles
 
 const SIDESTEPS = [.34, -.34, .66, -.66, 1.04, -1.04, 1.48, -1.48];
+// fb/necks: the angles off its way at which a vehicle held by an impassable edge slides along it (unitMotion), nearest first
+const SLIDES = [.5, .85, 1.2, 1.45];
 const YIELD_NEAR = [];   // unitMotion: scratch for an idle ally's yield-step clearance test
 // unitMotion: the longest step over a sliver of unstandable ground on a lane (matches actionNavigation LANE_STRIDE)
 const LANE_HOP = .07;
@@ -1118,6 +1120,19 @@ function unitMotion0(game, span) {
         if (steerAllowed(nx, nz, wreckPass)) { ok = true; u.yaw = vehicle ? angle - back : turn(yaw, angle, dt * 3.7); u.sideStep = s + 1; break; }
       }
     } else if (u.sideStep) u.sideStep = 0;
+    // fb/necks: a vehicle pressed against ground it cannot stand on (a cliff or a wide river's bank, a facility's or a
+    // barricade's side, a rock, a wreck: ground0, the step's ground test, refused) slides along it instead of jamming.
+    // A vehicle cannot sidestep (it only turns), so it moves at up to SLIDES either side of its way, the side its hull
+    // already leans to first, and turns toward that line. Only ever onto standing ground clear of bodies (steerAllowed).
+    // A vehicle held by other units alone does not slide (the push-past rungs below handle a crowd).
+    if (!ok && vehicle && !reversing && !backing && step > .0001 && !ground0) {
+      const lean = angleDelta(desired, yaw) >= 0 ? 1 : -1;
+      slide: for (let k = 0; k < SLIDES.length; k++) for (let j = 0; j < 2; j++) {
+        const angle = desired + SLIDES[k] * (j ? -lean : lean);
+        const sx = wrapX(ox + Math.sin(angle) * step * .75), sz = oz + Math.cos(angle) * step * .75;
+        if (steerAllowed(sx, sz, wreckPass)) { nx = sx; nz = sz; ok = true; u.yaw = turn(yaw, angle, dt * turnRate); stuckStats(game).slide++; break slide; }
+      }
+    }
     // Pass 5: no way round. Push through what holds the unit, if it is only wrecks and/or other units (never terrain or
     // structures), once it has been held long enough to have tried going round.
     if (!ok && !def.air && step > .0001 && distance(u, u.goal) > PUSH.goal) {
@@ -1244,7 +1259,7 @@ export const STUCK = Object.freeze({ move: .5, slot: 12, near: 25, ghost: 30, re
   giveUp: 600, blockedReplans: 10, unstickRadius: .9, unstickCooldown: 300, closeRadius: 1.5, closeGain: .15, closeTicks: 60 });
 const stuckStats = (game) => (game.navStats ??= {}).stuck ??= mutableCounters({ ghost: 0, wedge: 0, invalidated: 0, replan: 0, replanFail: 0, altGoal: 0,
   escape: 0, unstick: 0, gaveUp: 0, arrivedNear: 0, repeat: 0, blockedCapped: 0, wreckPass: 0, pushPast: 0, crossPass: 0, coarse: 0, aheadClear: 0, blockedClear: 0,
-  localReplan: 0, slotSwap: 0, laneHop: 0 });   // round 5: every counter in the literal, mutable from the start (one hidden class)
+  localReplan: 0, slotSwap: 0, laneHop: 0, slide: 0 });   // round 5: every counter in the literal, mutable from the start (one hidden class)
 
 /**
  * NAV_BRIDGES (2026-11-18): a blocked unit's re-route checks its lines finely beside structures and wrecks too
