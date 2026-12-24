@@ -21,8 +21,9 @@ namespace SE.Runtime.Cities
     /// - open sockets stand out (2026-11-19, user: "thicker lines"): a thick bright team outline, a dashed inner
     ///   line, a team-washed floor, a large build cross and bright corner lamps; locked sockets (next tier) are
     ///   faint grey pads with one dot per tier they need;
-    /// - tier reads in the world: tier 2 adds barrier blocks behind every socket, HQ radomes and a beacon;
-    ///   tier 3 raises T-wall runs with a team band and watch towers, plaza flags and the HQ crown.
+    /// - tier reads in the world: tier 2 adds HQ radomes and a beacon; tier 3 plaza flags and the HQ crown (fb/baseclean
+    ///   2026-12-24: the barrier blocks, T-wall runs and watch towers behind the sockets are gone; the city wall is the
+    ///   only perimeter).
     /// Unclaimed compounds (no headquarters) keep only their ruins and roads.
     ///
     /// All ground pieces go into the street mesh's ground layers (<see cref="GroundLayers"/>): a lift is a paint
@@ -275,74 +276,6 @@ namespace SE.Runtime.Cities
             for (int k = 0; k < needs; k++)
                 GroundSector(LocalToMap(center, yaw, (k - (needs - 1) * .5f) * .07f, 0), 0, .022f, 0, 2 * math.PI, -.0012f - alt,
                     new float3(.40f, .40f, .38f) * memory, Yard(SurfaceKind.Plain), 8);
-        }
-
-        /// <summary>Tier 2: barrier blocks behind the socket. Tier 3: a T-wall run with a team band and a watch tower.</summary>
-        void SocketWall(float2 center, float yaw, float w, float d, int tier, float3 team, float memory, float glow, int index, bool gate = false)
-        {
-            math.sincos(yaw, out float sn, out float cs);
-            var forward = new float2(sn, cs); var right = new float2(cs, -sn);
-            var line = center - forward * (d * .5f + .15f);
-            float span = w + .12f;
-            // 0.9.0: behind a troop producer (doors outwards) the wall opens into a gate: only its two end pieces stand,
-            // so units leaving the doors walk out through the gap (the server knows no wall here)
-            const float GateEnd = .2f;
-            bool InGate(float t) => gate && math.abs(t) < span * .5f - GateEnd;
-            var stone = new float3(.55f, .545f, .51f) * memory;   // base-art: weathered
-            var band = math.lerp(team, new float3(.5f, .5f, .47f), .4f);   // a painted team band, unlit (was glowing)
-            if (tier == 2)
-            {
-                int blocks = Mathf.Max(3, Mathf.FloorToInt(span / .12f));
-                for (int k = 0; k < blocks; k++)
-                {
-                    if (InGate(((k + .5f) / blocks - .5f) * span)) continue;
-                    var at = line + right * ((k + .5f) / blocks - .5f) * span;
-                    Put(Part.Concrete, new float3(at.x, Ground(at.x, at.y) - .01f, at.y), yaw, new float3(.10f, .05f, .035f), stone);
-                }
-                return;
-            }
-            bool authoredWall = AuthoredMesh(Part.DefWall, null) != null;
-            int panels = Mathf.Max(2, Mathf.FloorToInt(span / .26f));
-            if (gate)
-            {
-                // the two end pieces of a gated wall, each GateEnd long, and hazard-striped gate posts at the opening
-                for (int e = -1; e <= 1; e += 2)
-                {
-                    var at = line + right * e * (span * .5f - GateEnd * .5f);
-                    float y = Ground(at.x, at.y) - .015f;
-                    Put(Part.Concrete, new float3(at.x, y, at.y), yaw, new float3(GateEnd - .01f, .10f, .035f), stone);
-                    var gatePost = line + right * e * (span * .5f - GateEnd - .02f);
-                    float py = Ground(gatePost.x, gatePost.y) - .015f;
-                    Put(Part.Concrete, new float3(gatePost.x, py, gatePost.y), yaw, new float3(.04f, .14f, .045f), stone * .92f);
-                    Put(Part.Box, new float3(gatePost.x, py + .1f, gatePost.y), yaw, new float3(.042f, .022f, .047f), Hazard * memory, 0f);
-                }
-                panels = 0;
-            }
-            for (int k = 0; k < panels; k++)
-            {
-                var at = line + right * ((k + .5f) / panels - .5f) * span;
-                float y = Ground(at.x, at.y) - .015f;
-                float length = span / panels - .01f;
-                if (authoredWall)
-                {
-                    Put(Part.DefWall, new float3(at.x, y, at.y), yaw, new float3(length / .25f, .85f, 1), new float3(memory));
-                    // base-art 2026-12-13: one painted team panel by the tower, not a band along every wall
-                    if (k == panels - 1) Put(Part.Box, new float3(at.x, y + .108f, at.y), yaw, new float3(length * .3f, .008f, .05f), band * memory, 0f);
-                }
-                else
-                {
-                    Put(Part.Concrete, new float3(at.x, y, at.y), yaw, new float3(length, .10f, .035f), stone);
-                    if (k == panels - 1) Put(Part.Box, new float3(at.x, y + .085f, at.y), yaw, new float3(length * .3f, .012f, .038f), band * memory, 0f);
-                }
-            }
-            if (index % 2 != 0) return;
-            // a watch tower at the wall's end, beacon in the team colour
-            var post = line + right * (span * .5f + .05f);
-            float g = Ground(post.x, post.y) - .015f;
-            Put(Part.Concrete, new float3(post.x, g, post.y), yaw, new float3(.07f, .30f, .07f), stone * .92f);
-            Put(Part.Siding, new float3(post.x, g + .30f, post.y), yaw, new float3(.11f, .055f, .11f), Olive * memory);
-            Put(Part.Siding, new float3(post.x, g + .355f, post.y), yaw, new float3(.13f, .012f, .13f), RoofFloor(SteelGrey) * memory);
-            Put(Part.Box, new float3(post.x, g + .367f, post.y), yaw, new float3(.02f, .02f, .02f), team, .7f * glow);
         }
 
         /// <summary>
