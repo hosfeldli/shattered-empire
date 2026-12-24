@@ -61,6 +61,7 @@ def make_rig(collection, name, kind, offset):
     arm = bpy.data.objects.new(name, arm_data)
     collection.objects.link(arm)
     arm.location = offset
+    arm['se_weapon'] = kind   # fb/deaths: how high the dropped weapon lies (drop_weapons)
     bpy.context.view_layer.objects.active = arm
     for ob in bpy.context.selected_objects: ob.select_set(False)
     arm.select_set(True)
@@ -389,11 +390,149 @@ def animate(arm):
                                           (35, add(BUCKLE, chest=(Z3, (.2, .3, 0)), gl=(-.05, -.05, .15))), (45, mix(BUCKLE, DEAD_FWD, .6)),
                                           (52, DEAD_FWD), (60, DEAD_FWD)]))
 
+    # --- fb/deaths (2026-12-24, user: "improve the infantry dying animations"): more falls, appended after the 2026-12-12 set so
+    # every earlier clip keeps its frames. The renderer picks one from where the round or the blast came from and turns the man
+    # so he goes down away from it (UnitRenderer.Casualties.cs DeathClip).
+    # knocked back: the round snaps the chest back, he staggers two steps backward and goes down flat on his back
+    clip('die_back', 48, False, sequence([
+        (0, AIMP),
+        (3, add(AIMP, root=((0, -.03, 0), (.1, 0, 0)), chest=(Z3, (.3, 0, .05)), head=(Z3, (.35, .1, 0)))),
+        (8, P(root=((0, -.14, 0), (.16, 0, .04)), hips=((0, -.04, 0), Z3), chest=(.28, 0, .06), head=(.3, .1, 0),
+              weapon=((-.03, .02, .04), (.5, 0, .3)), fl=((0, .14, 0), Z3), fr=((0, .02, .07), Z3), gl=(-.04, -.03, .06))),
+        (13, P(root=((0, -.28, -.02), (.3, 0, .07)), hips=((0, -.07, 0), Z3), chest=(.3, -.05, .08), head=(.32, .05, 0),
+               weapon=((-.04, .02, .02), (.3, 0, .4)), fl=((0, .18, .07), Z3), fr=((0, -.02, 0), Z3), gl=(-.06, -.04, .08))),
+        (18, P(root=((0, -.34, -.05), (.5, 0, .1)), hips=((0, -.14, 0), Z3), chest=(.25, -.05, .1), head=(.4, 0, 0),
+               weapon=((-.05, -.02, -.04), (-.2, 0, .4)), fl=((0, .1, 0), Z3), fr=((0, .05, .02), Z3), gl=(-.08, -.05, .1))),
+        (25, P(root=((0, -.2, .05), (1.1, 0, .14)), hips=((0, -.08, 0), Z3), chest=(-.05, 0, .05), head=(.1, .2, 0),
+               weapon=((-.05, -.05, -.1), (-.6, 0, .5)), fl=((0, .1, .05), Z3), fr=((0, .02, .1), Z3))),
+        (31, add(DEAD_BACK, root=((0, -.4, .035), (-.12, 0, 0)))),
+        (36, add(DEAD_BACK, root=((0, -.4, .005), (.03, 0, 0)))),
+        (42, add(DEAD_BACK, root=((0, -.4, 0), Z3))), (48, add(DEAD_BACK, root=((0, -.4, 0), Z3)))]))
+    # the knees buckle: down onto both knees, a sway, then he pitches forward onto his face with the feet still behind
+    KNEES = P(hips=((0, -.25, 0), Z3), chest=(-.3, 0, 0), head=(-.35, 0, 0), weapon=((-.05, -.05, -.16), (-.9, .1, .4)),
+              fl=((0, -.28, .03), TOE_DOWN), fr=((0, -.3, .03), TOE_DOWN))
+    clip('die_knees', 52, False, sequence([
+        (0, AIMP),
+        (3, add(AIMP, chest=(Z3, (-.12, 0, 0)), head=(Z3, (-.15, 0, 0)))),
+        (9, mix(BUCKLE, KNEES, .5)),
+        (15, add(KNEES, root=((0, 0, -.01), Z3))),
+        (22, add(KNEES, chest=(Z3, (-.15, .15, .1)), head=(Z3, (-.25, .25, 0)))),
+        (30, P(root=((0, -.1, .04), (-.8, 0, .1)), hips=((0, -.2, 0), Z3), chest=(-.3, .1, .1), head=(-.2, .3, 0),
+               weapon=((-.05, -.05, -.18), (-1.0, .1, .5)), fl=((0, -.28, .03), TOE_DOWN), fr=((0, -.3, .03), TOE_DOWN))),
+        (37, add(DEAD_FWD, root=((0, -.08, .03), Z3))),
+        (42, add(DEAD_FWD, root=((0, -.08, 0), Z3))), (52, add(DEAD_FWD, root=((0, -.08, 0), Z3)))]))
+    # crumpling where he stands: the legs go, he folds down and rolls onto his side, knees drawn up
+    CURL = dict(fl=((0, .12, .02), Z3), fr=((0, .1, .04), Z3))
+    clip('die_crumple', 44, False, sequence([
+        (0, AIMP),
+        (3, add(AIMP, chest=(Z3, (-.1, .2, 0)), head=(Z3, (-.1, .25, 0)))),
+        (9, P(root=(Z3, (0, .08, .05)), hips=((0, -.3, 0), Z3), chest=(-.45, .2, .25), head=(-.4, .3, .3),
+              weapon=((-.05, -.05, -.2), (-1.1, .1, .4)), fl=((-.02, .08, 0), Z3), fr=((.03, -.05, 0), Z3))),
+        (16, P(root=((.08, -.04, .03), (0, .55, .45)), hips=((0, -.3, 0), Z3), chest=(-.5, .15, .2), head=(-.35, .3, .3),
+               weapon=((-.05, -.05, -.2), (-1.1, .3, .7)), fl=((-.02, .1, .02), Z3), fr=((.03, .02, .02), Z3))),
+        (24, add(SIDE, root=((-.12, -.12, .03), (0, 0, -.45)), **CURL)),
+        (30, add(SIDE, root=((-.12, -.12, 0), (0, 0, -.45)), **CURL)),
+        (44, add(SIDE, root=((-.12, -.12, 0), (0, 0, -.45)), **CURL))]))
+    # a blast from the side: thrown sideways (s = 1 to his right, -1 to his left), rolling over in the air, face down on landing
+    def tumble(s):
+        land = 22 / 46
+        def fn(t):
+            if t < land:
+                u = t / land
+                z = .32 * 4 * u * (1 - u) + .085 * u
+                loose = math.sin(u * math.pi)
+                return P(root=((s * .6 * u, -.1 * u, z), (PRONE_TILT * ease(u), s * 1.6 * loose, s * .5 * u)),
+                         hips=((0, -.05 * loose, 0), Z3), chest=(-.3 * loose, s * .3 * loose, 0), head=(-.4 * loose, s * .4 * loose, 0),
+                         weapon=((.05 * loose, .1 * loose, .15 * loose), (-1.2 * u, .8 * u, 1.2 * u)),
+                         fl=((-.04, .1 * loose, .14 * loose), Z3), fr=((.05, -.06 * loose, .1 * loose), Z3),
+                         gl=(-.1 * loose, -.1 * loose, .2 * loose), gr=(.1 * loose, -.05 * loose, .15 * loose))
+            u = (t - land) / (1 - land)
+            bounce = .045 * math.exp(-u * 5) * abs(math.sin(u * math.pi * 3))
+            rock = s * .2 * math.sin(u * math.pi) * math.exp(-u * 3)
+            return add(DEAD_FWD, root=((s * .6 + s * .08 * ease(u), .1, bounce), (.05, rock, s * .5 - .1)))
+        return fn
+    clip('die_tumble', 46, False, keyed(46, tumble(1), 1))
+    clip('die_tumble_l', 46, False, keyed(46, tumble(-1), 1))
+    # a blast from behind: thrown forward off his feet, arms out, and down on his face
+    def thrown(t):
+        land = 20 / 44
+        if t < land:
+            u = t / land
+            z = .3 * 4 * u * (1 - u) + .085 * u
+            loose = math.sin(u * math.pi)
+            return P(root=((0, .65 * u, z), (PRONE_TILT * ease(min(1, u * 1.15)), .3 * loose, .2 * u)),
+                     hips=((0, -.05 * loose, 0), Z3), chest=(.3 * loose, .2 * loose, 0), head=(.45 * loose, .2 * loose, 0),
+                     weapon=((.05 * loose, .2 * loose, .1 * loose), (1.0 * u, .5 * u, .8 * u)),
+                     fl=((-.04, -.1 * loose, .18 * loose), Z3), fr=((.05, -.15 * loose, .12 * loose), Z3),
+                     gl=(-.12 * loose, .1 * loose, .2 * loose), gr=(.12 * loose, .05 * loose, .2 * loose))
+        u = (t - land) / (1 - land)
+        bounce = .04 * math.exp(-u * 5) * abs(math.sin(u * math.pi * 3))
+        return add(DEAD_FWD, root=((0, .85 + .06 * ease(u), bounce), (.05 * math.exp(-u * 4), 0, .1)))
+    clip('die_thrown', 44, False, keyed(44, thrown, 1))
+
     for fc in action_fcurves(arm):
         for kp in fc.keyframe_points:
             kp.interpolation = 'BEZIER'; kp.handle_left_type = kp.handle_right_type = 'AUTO_CLAMPED'
         fc.update()
+    drop_weapons(arm, clips)
     return clips, cursor[0]
+
+# fb/deaths (2026-12-24, user: "weapons dropped"): in every death the weapon leaves his hands and lands on the ground beside
+# the body. Per clip: (release frame, frames in the air, distance out from the hips, barrel turn from the body's line, arc).
+DROPS = {'die': (8, 10, .3, .6, .06), 'die_fwd': (9, 10, .28, -.5, .05), 'die_spin': (8, 11, .32, .9, .06), 'die_blast': (2, 18, .5, 1.3, .22),
+         'die_kneel': (10, 9, .26, .4, .04), 'die_prone': (5, 7, .2, .3, .015), 'die_burn': (5, 12, .3, -.8, .08), 'die_back': (4, 12, .34, .7, .1),
+         'die_knees': (12, 9, .27, -.4, .04), 'die_crumple': (8, 9, .25, .5, .04), 'die_tumble': (2, 16, .45, 1.1, .2),
+         'die_tumble_l': (2, 16, .45, -1.1, .2), 'die_thrown': (2, 16, .5, -1.2, .2)}
+LIE = {'pistol': .012, 'launcher': .045, 'flamer': .03}   # the weapon bone's height lying on its side (rig units)
+
+def drop_weapons(arm, clips):
+    """Rekeys the weapon bone every frame from the release on: a short arc from the hands to the ground beside the body, a
+    small bounce, then still. The hand targets (children of the weapon) are rekeyed to where the authored clip had them, so
+    the arms fall as before and the empty hands lie where the weapon was."""
+    scene = bpy.context.scene
+    pb = arm.pose.bones
+    W, GL, GR, H, HD = pb['weapon'], pb['grip.L'], pb['grip.R'], pb['hips'], pb['head']
+    lie = LIE.get(arm.get('se_weapon', 'rifle'), .022)
+    for name, start, count, loop in clips:
+        if name not in DROPS: continue
+        release, flight, dist, turn, arc = DROPS[name]
+        frames = list(range(start + release, start + count + 1))
+        rec = {}
+        for f in frames:
+            scene.frame_set(f)
+            rec[f] = (W.matrix.copy(), GL.matrix.copy(), GR.matrix.copy())
+        scene.frame_set(start + count)
+        hips, head = H.matrix.translation.copy(), HD.matrix.translation.copy()
+        axis = Vector((head.x - hips.x, head.y - hips.y, 0))
+        axis = axis.normalized() if axis.length > 1e-4 else Vector((0, 1, 0))
+        perp = Vector((axis.y, -axis.x, 0))
+        side = 1 if (rec[start + count][0].translation - hips).dot(perp) >= 0 else -1
+        target = Vector((hips.x, hips.y, 0)) + perp * side * dist + axis * .08
+        target.z = lie
+        yaw = math.atan2(axis.y, axis.x) + turn
+        by = Vector((math.cos(yaw), math.sin(yaw), 0))     # the barrel along the ground
+        bx = Vector((0, 0, 1 if side > 0 else -1))         # lying on its side
+        bz = bx.cross(by)
+        landed = Matrix((bx, by, bz)).transposed().to_4x4(); landed.translation = target
+        m0 = rec[frames[0]][0]
+        q0, q1, p0 = m0.to_quaternion(), landed.to_quaternion(), m0.translation.copy()
+        last = {}
+        for f in frames:
+            n = f - frames[0]
+            t = min(1.0, n / float(flight))
+            pos = p0.lerp(target, t)
+            pos.z += arc * 4 * t * (1 - t)
+            k = (n - flight) / 6.0
+            if 0 <= k < 1: pos.z += .012 * math.sin(k * math.pi) * (1 - k)   # one small bounce
+            m = q0.slerp(q1, ease(t)).to_matrix().to_4x4(); m.translation = pos
+            scene.frame_set(f)
+            for b, want in ((W, m), (GL, rec[f][1]), (GR, rec[f][2])):
+                prev = last.get(b.name, b.rotation_euler.copy())
+                b.matrix = want
+                bpy.context.view_layer.update()
+                e = b.rotation_euler.copy(); e.make_compatible(prev); b.rotation_euler = e
+                last[b.name] = e.copy()
+                b.keyframe_insert('location', frame=f); b.keyframe_insert('rotation_euler', frame=f)
 
 def action_fcurves(arm):
     """The armature action's F-curves (legacy actions, or Blender 4.4+ layered actions)."""
@@ -569,6 +708,17 @@ def main():
     if coll.name not in scene.collection.children: scene.collection.children.link(coll)
     for ob in list(coll.objects): bpy.data.objects.remove(ob, do_unlink=True)
     clips = []
+    # fb/deaths (2026-12-24): --anim-only rebakes SoldierAnim<r>.bytes alone (the rig and clips), leaving every mesh as committed
+    if '--anim-only' in argv:
+        for role in only:
+            arm = make_rig(coll, 'Rig_' + ROLES[role], WEAPON[role], (0, 0, 0))
+            clips, frames = animate(arm)
+            bake(arm, os.path.join(OUT, 'SoldierAnim%d.bytes' % role), clips, frames)
+            print('[se] %-14s animation only, %d frames, %d clips' % (ROLES[role], frames, len(clips)))
+            bpy.data.objects.remove(arm, do_unlink=True)
+        for name, start, count, loop in clips:
+            print('[se] clip %-13s %4d %3d %s' % (name, start, count, 'loop' if loop else 'once'))
+        return
     for i, role in enumerate(only):
         last = i == len(only) - 1
         arm, b, t, clips, frames, tris = build_role(role, coll, keep=last)

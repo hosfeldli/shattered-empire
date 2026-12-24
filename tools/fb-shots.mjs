@@ -60,6 +60,8 @@ for (const biome of biomes) {
   if (arg('scenario', '') === 'claim') args.push('-battle', 'fbclaim');
   // --scenario=veh (vehicles, 2026-12-22): every vehicle in a row, close from three sides, the row at four zooms, the aircraft followed (group 'veh', about 2 minutes)
   if (arg('scenario', '') === 'veh') args.push('-battle', 'fbveh');
+  // --scenario=deaths (fb/deaths, 2026-12-24): the 'fbveh' staging's rifle squads fight; falls through the body cam, then the bodies at six zooms (about 2 minutes)
+  if (arg('scenario', '') === 'deaths') args.push('-battle', 'fbveh', '-fb-only', 'deaths');
   // --scenario=mev (mapevents, 2026-12-22): a storm, a flood over a ford and a supply drop forced at once by a ford near your base
   // ('fbmev'); --scenario=mevoff stages the same scene without the events (the before frames). Group 'mev' (about 45 s)
   if (arg('scenario', '') === 'mev') args.push('-battle', 'fbmev');

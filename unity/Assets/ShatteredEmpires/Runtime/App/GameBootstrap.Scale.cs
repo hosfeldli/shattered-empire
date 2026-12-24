@@ -52,6 +52,13 @@ namespace SE.Runtime.App
             city.ActionRts = true; city.SetShowcaseRoads(null);
             scale = new StressScale(seed, civs);
             scale.Setup(session.World, perCiv, buildings);
+            // fb/deaths: -stress-bodies N lays N fallen round the first front (the body budget's cost at scale)
+            int seedBodies = opts.Int("stress-bodies", 0);
+            if (seedBodies > 0 && units != null)
+            {
+                int ft = scale.FrontTile(0);
+                units.SeedField(session.World.Grid.CenterX(ft), session.World.Grid.CenterZ(ft), 6f, seedBodies, time, session.World.Epoch, civs);
+            }
             session.Objectives.Clear();
             foreach (var s in scale.Sites) session.Objectives[s.Id] = s;
             city.SetObjectives(session.Objectives.Values);
@@ -107,6 +114,7 @@ namespace SE.Runtime.App
             if (scaleShotAt > 0 && time >= scaleShotAt)
             {
                 scaleShotAt = 0;
+                Debug.Log("SCALE bodies " + scaleShotSegment + ": " + (units != null ? units.CasualtyCount + " laid, " + units.BodiesDrawn + " drawn" : "-"));   // fb/deaths
                 System.IO.Directory.CreateDirectory(scaleShots);
                 ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(scaleShots, scaleShotSegment + ".png"));
             }

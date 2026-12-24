@@ -117,7 +117,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "walls" ? "fbwalls" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
+            string RunOf(string group) => group == "walls" ? "fbwalls" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -2403,6 +2403,81 @@ namespace SE.Runtime.App
                 }
                 yield return BcDrive("buggy", bcBuggy, new[] { new Vector2(0f, 1f), new Vector2(-1f, 1f), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -1f) }, new[] { 3, 3, 2, 4, 3 });   // short legs: the field past the row has ruins (a buggy driven into one stops there) and a long left turn swings it back into the parked row
                 yield return BcDrive("rifle", bcRifle, new[] { new Vector2(0f, 1f), new Vector2(1f, 0f) }, new[] { 5, 4 });
+                rts.PitchOverride = -1f;
+            }
+            // fb/deaths (2026-12-24): men falling through the body cam and the field after the fight ('fbveh' staging; only when
+            // asked for by name, -fb-only deaths). Our rifle squad on the enemy squad 1.7 ahead, seen through the body cam of one of the
+            // enemy men turned toward his mates: ten frames .1 s apart from each new body (deaths_cam_NN); then the tank's shells finish the squad and the bodies are framed close, at tactical, battle,
+            // operational, far and strategic zoom (deaths_field_*)
+            if (RunOf("deaths") == battleKey && only.Contains(",deaths,"))
+            {
+                int[] dScale = Ids("scale"), dVeh = Ids("veh");
+                var dTypes = fbStage?["vehTypes"] as JArray;
+                int dRifle = dScale.Length > 0 ? dScale[0] : 0, dFoe = fbStage?["rifleTarget"] != null ? (int)fbStage["rifleTarget"] : 0, dTank = 0;
+                for (int i = 0; i < dVeh.Length; i++) if (dTypes != null && i < dTypes.Count && (string)dTypes[i] == "tank") dTank = dVeh[i];
+                float dFace = fbStage?["yaw"] != null ? (float)fbStage["yaw"] : 0f;
+                float dFront = YawAlong(-Mathf.Sin(dFace), -Mathf.Cos(dFace));
+                yield return Settle(2f);
+                var foeAt = dFoe > 0 ? UnitAt(dFoe) : null;
+                void Engage(int who, int foe, string stance)
+                {
+                    if (who <= 0) return;
+                    net.Command(new JObject { ["c"] = "stance", ["units"] = new JArray(who), ["stance"] = stance }, r => { });
+                    if (stance == "aggressive") net.Command(new JObject { ["c"] = "attack", ["units"] = new JArray(who), ["target"] = foe }, r => Debug.Log("FB-SHOTS deaths attack " + who + ": " + r));
+                    else net.Command(new JObject { ["c"] = "hold", ["units"] = new JArray(who) }, r => { });
+                }
+                if (dRifle > 0 && dFoe > 0 && EnterBodyCam(dFoe))
+                {
+                    Engage(dRifle, dFoe, "aggressive");
+                    bodyCam.Look(95f, 6f);
+                    int seen = units.CasualtyCount, bursts = 0, frame = 0;
+                    for (float waited = 0; waited < 30f && bursts < 3 && UnitAt(dFoe).HasValue; )
+                    {
+                        bodyCam.Look(0f, 0f);   // keep the turned look
+                        if (units.CasualtyCount > seen)
+                        {
+                            seen = units.CasualtyCount; bursts++;
+                            for (int k = 0; k < 10; k++) { yield return Shot("deaths_cam_" + (frame++).ToString("00")); yield return Wait(.1f); waited += .15f; }
+                            Debug.Log("FB-SHOTS deaths cam burst " + bursts + " bodies " + units.CasualtyCount + " fps " + waitFps.ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
+                        }
+                        else { yield return Wait(.1f); waited += .1f; }
+                        foeAt = UnitAt(dFoe) ?? foeAt;
+                    }
+                    ToggleBodyCam(-1);
+                    yield return Wait(.6f);
+                }
+                Engage(dRifle, dFoe, "aggressive"); Engage(dTank, dFoe, "aggressive");
+                // the rest fall seen close from beside the squad (deaths_close_NN, ten frames .1 s apart from each new body)
+                {
+                    int seen = units.CasualtyCount, frame = 0, bursts = 0;
+                    for (float waited = 0; waited < 40f && dFoe > 0 && UnitAt(dFoe).HasValue; )
+                    {
+                        foeAt = UnitAt(dFoe) ?? foeAt;
+                        if (foeAt.HasValue) AimAt(foeAt.Value, .03f, .5f, dFront + 60f, 14f);
+                        if (units.CasualtyCount > seen && bursts < 4)
+                        {
+                            seen = units.CasualtyCount; bursts++;
+                            for (int k = 0; k < 10; k++) { yield return Shot("deaths_close_" + (frame++).ToString("00")); yield return Wait(.1f); waited += .15f; }
+                        }
+                        else { yield return Wait(.1f); waited += .1f; }
+                    }
+                }
+                Engage(dRifle, dFoe, "holdFire"); Engage(dTank, dFoe, "holdFire");
+                yield return Wait(4f);
+                Debug.Log("FB-SHOTS deaths bodies " + units.CasualtyCount + " foe " + (dFoe > 0 && UnitAt(dFoe).HasValue ? "alive" : "down"));
+                if (foeAt.HasValue)
+                {
+                    float[] dd = { .9f, 3f, 8f, 20f, 36f, 60f }, dp = { 24f, 34f, 42f, 52f, 58f, 62f };
+                    string[] dt = { "close", "tactical", "battle", "operational", "far", "strategic" };
+                    for (int v = 0; v < dd.Length; v++)
+                    {
+                        AimAt(foeAt.Value, .03f, dd[v], dFront - 30f, dp[v]);
+                        yield return Settle(1f);
+                        AimAt(foeAt.Value, .03f, dd[v], dFront - 30f, dp[v]);
+                        yield return Shot("deaths_field_" + dt[v]);
+                        Debug.Log("FB-SHOTS deaths field " + dt[v] + " fps " + waitFps.ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
+                    }
+                }
                 rts.PitchOverride = -1f;
             }
             // explosions lane (2026-12-22): every kind of blast framed mid-explosion, and a timed barrage (GameBootstrap.ExplosionShots.cs);
