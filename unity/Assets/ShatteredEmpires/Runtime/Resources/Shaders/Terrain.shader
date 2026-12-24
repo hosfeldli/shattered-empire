@@ -331,6 +331,9 @@ Shader "SE/Terrain"
                 // grassland proper for the new detail: green clearly over blue as well, so snow, tundra, rock and
                 // sand (whose biome colours are near grey or red-over-green) keep their own look
                 half lushland = saturate((i.color.g - i.color.b) * 10.0h - .4h) * saturate((i.color.g - i.color.r) * 20.0h + 1.0h);
+                // beach (2026-12-23): fading into sand (biome x, the beach and desert weight) the ground is no longer grassland:
+                // grass drawn over a half-sand colour took the soil patches and tussock shade and read as a dark brown strip
+                lushland *= 1.0h - smoothstep(.05h, .5h, (half)i.biome.x);
                 half3 albedo = palette * lerp(1.0h, clamp(grassLuma / .075h, .78h, 1.22h), nearDetail * .40h);
                 // Close views retain the photograph's fine organic colour rather than
                 // turning every blade into a high-contrast luminance pattern.
@@ -661,10 +664,11 @@ Shader "SE/Terrain"
                 half damp =smoothstep(.60h, .85h, m2) * vegetated * .5h;
                 // ground under falling rain is wet at once (regional rain, WeatherField); the server's wetness builds up slowly
                 half wet = saturate(max(max(max(_SE_Wetness, gf.b), SE_WeatherAt(wp.xz).g * .85h), wetBiome) + damp * .35h);
-                // shoreline: the wet band at the waterline (ChunkMeshJob.CoastShade): wet sand and mud, darker and glossy; rain
-                // wetness (above) and this band add up, so a shower darkens the whole beach and the band stays darkest
-                wet = max(wet, shoreWet);
-                albedo *= 1.0h - shoreWet * .22h;
+                // beach lane (2026-12-23): the wet band at the waterline is in the vertex colour now (ChunkMeshJob.CoastShade),
+                // on both sides of the drawn waterline. Darkened here, it stopped dead at the first vertex under the water
+                // (vertex alpha 0, no shoreWet), and the shallow bed beyond, seen through clear water, is pale sand: the
+                // band read as a dark, straight-sided strip along every wide beach, with the triangles' teeth on its water side.
+                // shoreWet still lends the wet sand its glint (below)
                 // surface weather (world: weather pass 2026-12-12, SEWeatherSurface.hlsl): wet darkening by porosity,
                 // puddles in level hollows with rain rings, lying snow; replaces the flat 18 % darkening
                 half3 swN = n;

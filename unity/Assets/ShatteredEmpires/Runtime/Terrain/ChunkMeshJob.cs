@@ -262,17 +262,35 @@ namespace SE.Runtime.Landscape
         /// </summary>
         float CoastShade(in TerrainView v, int tile, float x, float z, float y, ref float3 col, ref float4 bio)
         {
-            float s = v.CoastField(tile, x, z, out float level, out _, out _);
+            float s = v.CoastField(tile, x, z, out float level, out float rise, out _);
             if (level <= TerrainView.NoWater * .5f) return v.IsSea(tile) ? 0f : 1f;
             float h = y - level;
             float n1 = PNoise(x, z, .9f, 3.7f), n2 = PNoise(x, z, 2.6f, 9.1f);
             float3 sand = BeachColor() * (.94f + n2 * .12f);
-            if (h < 0f) { col = UnderwaterColor(h, n2, out bio); return 0f; }
+            // beach lane (2026-12-23): the wet band, a band of the smooth coast field round its zero line (the drawn waterline),
+            // on both sides of it: wet sand above the water, and the same darker sand under the shallow water, so the clear
+            // shallows show no pale strip beyond a dark one. It was a shader darkening of the drawn height's sign (h < .03 to
+            // .055 above the water, nothing under it): on a broad low beach the coast shaping holds the ground at its floor
+            // just over the water, so wet or dry was decided by millimetres of mesh height and ended at the first vertex under
+            // the water, a dark straight-sided strip with the triangles' teeth along it. Linear in the field (no narrow ramp
+            // per vertex), so it interpolates smoothly across the refined triangles.
+            float wet = math.saturate(1f - math.abs(s) / (.30f + .10f * n2));
+            float darken = 1f - .26f * wet;
+            if (h < 0f) { col = UnderwaterColor(h, n2, out bio) * darken; return 0f; }
             // (soft ramps: a weight that jumps within one triangle of the refined grid draws that triangle's straight edges)
             // (the ramps span two or more cells of the refined grid; Terrain.shader turns the soft weight into a crisp, frayed edge)
-            float beach = (1f - math.smoothstep(0f, .16f + .07f * n1, h)) * (1f - math.smoothstep(.2f, 1.2f, s + (n1 - .5f) * .35f));
-            float wet = 1f - math.smoothstep(.0f, .03f + .025f * n2, h);
-            col = math.lerp(col, sand, beach);
+            // beach (2026-12-23): the sand's inland edge is a contour of the smooth coast field. It was the drawn height over the
+            // water (h < .16): the ground there is the hex sectors' flat triangles, so the edge ran in straight segments, and the
+            // half-blended strip along it read as a dark sawtooth. The width the height test gave survives: the beach profile
+            // rises about (.10 + .55 rise) per unit of field (TerrainView.CoastGround), so the sand reaches the field value where
+            // the profile is .16 over the water: wide on a low coast, a thin strand under high land. rise is itself a smooth blur.
+            float edge = math.min(1.15f, (.16f + .07f * n1) / (.10f + .55f * math.min(rise, 2f)));
+            float beach = 1f - math.smoothstep(edge * .3f, edge, s + (n1 - .5f) * .35f * math.min(1f, edge * 1.5f));
+            // never on ground left well above the water (where the zone eases back to the hex heights): a soft, wide cap
+            beach *= 1f - math.smoothstep(.3f, .8f, h);
+            // and out before the inland hexes, which are never coast-shaded (exactly 0 on their edges: no cut there)
+            beach *= v.SmoothCoastZone(tile, x, z);
+            col = math.lerp(col, sand, beach) * darken;
             bio.x = math.max(bio.x, beach * .9f);
             bio.yz *= 1f - beach;
             bio.w *= 1f - math.max(beach * .6f, wet);
@@ -285,8 +303,10 @@ namespace SE.Runtime.Landscape
         {
             float3 sand = BeachColor() * (.94f + n2 * .12f);
             float shelf = math.smoothstep(0f, .14f, -h), deep = math.smoothstep(.08f, .55f, -h);
-            bio = new float4((1f - shelf) * .7f, 0, 0, 0);
-            return math.lerp(math.lerp(sand * new float3(.88f, .90f, .86f), BiomeColor(1), shelf), BiomeColor(0), deep);
+            bio = new float4((1f - shelf) * .9f, 0, 0, 0);   // beach lane: the beach's sand weight (.9) at the waterline
+            // (beach lane: the beach's own sand at the waterline, the cooler wet tint only a few centimetres down: no step there)
+            float3 bed = math.lerp(sand, sand * new float3(.88f, .90f, .86f), math.smoothstep(0f, .06f, -h));
+            return math.lerp(math.lerp(bed, BiomeColor(1), shelf), BiomeColor(0), deep);
         }
 
         /// <summary>A vertex of an open-water hex (sea or lake, no shore): the bed colour at its depth under the hex's water,
