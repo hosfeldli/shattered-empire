@@ -23,8 +23,10 @@ namespace SE.Runtime.Rendering
             IdleLook, IdleCheck, WalkAim, Dash, Retreat, Dive, Crawl, Reload, KneelFire, KneelReload,
             Prone, ProneFire, ProneReload, ToKneel, FromKneel, ToProne, FromProne, Cower, Flinch, Throw, Work,
             DieFwd, DieSpin, DieBlast, DieKneel, DieProne, DieBurn,
+            // fb/deaths (2026-12-24): knocked back, knees buckling, crumpling, thrown sideways (right / left) and forward by a blast
+            DieBack, DieKnees, DieCrumple, DieTumble, DieTumbleL, DieThrown,
         }
-        public const int ClipCount = (int)Clip.DieBurn + 1;
+        public const int ClipCount = (int)Clip.DieThrown + 1;
         public struct ClipInfo { public int Start, Count; public float Fps; public bool Loop; }
 
         public Mesh Mesh;
@@ -50,6 +52,7 @@ namespace SE.Runtime.Rendering
             "idle_look", "idle_check", "walk_aim", "dash", "retreat", "dive", "crawl", "reload", "kneel_fire", "kneel_reload",
             "prone", "prone_fire", "prone_reload", "to_kneel", "from_kneel", "to_prone", "from_prone", "cower", "flinch", "throw", "work",
             "die_fwd", "die_spin", "die_blast", "die_kneel", "die_prone", "die_burn",
+            "die_back", "die_knees", "die_crumple", "die_tumble", "die_tumble_l", "die_thrown",
         };
 
         // Fallback for a clip missing from the bake (ANIMATION.md §3), followed until a baked clip is found.
@@ -59,6 +62,7 @@ namespace SE.Runtime.Rendering
             Clip.Idle, Clip.Idle, Clip.Walk, Clip.Run, Clip.Run, Clip.Prone, Clip.Prone, Clip.Aim, Clip.Fire, Clip.Kneel,
             Clip.Kneel, Clip.Prone, Clip.Prone, Clip.Kneel, Clip.Aim, Clip.Prone, Clip.Aim, Clip.Kneel, Clip.Aim, Clip.Aim, Clip.Deploy,
             Clip.Die, Clip.Die, Clip.Die, Clip.Die, Clip.Die, Clip.DieFwd,
+            Clip.Die, Clip.DieFwd, Clip.DieFwd, Clip.DieBlast, Clip.DieBlast, Clip.DieFwd,
         };
 
         static readonly int UpperMaskId = Shader.PropertyToID("_SE_UpperMask");

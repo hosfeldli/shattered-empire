@@ -954,6 +954,7 @@ namespace SE.Runtime.App
             stallCity = Ms(ts); ts = Stopwatch.GetTimestamp();
             var cam = rts.Cam;
             float camX = SE.Runtime.Rendering.ViewLod.EyeOr(cam).x;   // the logical eye: the telephoto camera stands far back
+            units.CasualtyBudget = hordeState.IsMire ? 1500 : 3000;   // fb/deaths: a Mire match kills far more men; fewer bodies kept
             using (UnitsMarker.Auto()) units.Update(session.Units, world, session.CivColor, camX, rts.Focus, rts.Distance, time, dt, session.Structures);
             BodyCamEnd(dt);
             using (AnimateMarker.Auto()) city.Animate(time, session.Units.RenderTime, rts.Focus, rts.Distance, atmosphere.WindMap);
@@ -1326,6 +1327,7 @@ namespace SE.Runtime.App
                     case "impact":
                     {
                         var p = EventPoint(e, false, .01f);
+                        if (!e.Airburst) units.NoteBlast(p, e.Radius, time);   // fb/deaths: men it kills are thrown away from it
                         if (!Near(p, reach)) break;
                         if (e.Airburst && session.ActionRts && e.Weapon >= 0 && ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon], "") == "airburst") { }   // drawn by its 'flak' event (D)
                         else if (e.Airburst) { fx.AirBurst(p + new float3(0, IsAirTarget(e.Target) ? 0 : 1.6f, 0)); audioDirector?.Play("flak", p, 0.8f, 5f, 2, rts.Distance); }
@@ -1391,7 +1393,7 @@ namespace SE.Runtime.App
                         var p = EventPoint(e, false, 0);
                         p.y = world.GroundHeight(p.x, p.z);
                         var t = e.UnitType ?? "";
-                        units.NoteCasualty(e.Target, t, e.Owner, p, world.Epoch, time, e.DeathVariant);   // art: death clip by cause
+                        units.NoteCasualty(e.Target, t, e.Owner, p, world.Epoch, time, e.DeathVariant, e.Shooter > 0 || e.From >= 0 ? EventPoint(e, true, 0) : (float3?)null);   // art: death clip by cause; fb/deaths: away from the shooter
                         if (t.Contains("tank") || t.Contains("car") || t.Contains("truck") || t.Contains("buggy") || t.Contains("artillery") || t == "mech_infantry" || t == "exo_infantry" || t == "air_defense" || t == "missile_battery")
                         {
                             if (!session.ActionRts) fx.Wreck(p, UnityEngine.Random.value * 6.28f, 0.16f);

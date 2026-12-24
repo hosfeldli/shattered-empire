@@ -492,6 +492,7 @@ namespace SE.Runtime.Military
                 }
             }
             else Pass1Jobs(store, grid, time, dt);   // client phase 3: Burst job over the plain ground slots (UnitRenderer.Jobs.cs)
+            SquadLosses(store, world, time);   // fb/deaths: men a squad lost fall where they stood (UnitRenderer.Casualties.cs)
             long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
             PassTwo(store, world, structures, civColor, camX, focus, camDist, time, dt, t0, t1, grid, view, level, cullView, vehicleScale, markerScale,
                 eyeU, fullD2, vehicleD2, sparseD2, simpleFigures, cullMargin);
@@ -758,6 +759,7 @@ namespace SE.Runtime.Military
                         // Under fire: the squad goes to ground facing whoever is shooting at it, behind a friendly
                         // vehicle when one stands close by.
                         var threat = new float2(Mathf.Sin(yaw[s]), Mathf.Cos(yaw[s]));
+                        NoteMenPath(s, close);   // fb/deaths: which men a later loss removes
                         bool underFire = incoming.TryGetValue(u.Id, out var inc) && time - inc.time < 5f && time >= inc.time;
                         if (underFire && inc.shooter > 0 && store.SlotOf.TryGetValue(inc.shooter, out int shooterSlot) && shooterSlot < px.Length)
                         {
