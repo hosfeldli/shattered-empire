@@ -61,7 +61,7 @@ try {
       const ai = g.civs.filter((c) => c.team !== g.civs[0].team && c.alive);
       const bases = (team) => g.sites.filter((s) => s.slots && s.hq && s.owner >= 0 && g.civs[s.owner].team === team).length;
       samples.push({ m: i / 600, ratio: theirs > 0 ? mine / theirs : 99, mine: Math.round(mine), theirs: Math.round(theirs), bases: [bases(g.civs[0].team), g.sites.filter((s) => s.slots && s.hq && s.owner >= 0 && g.civs[s.owner].team !== g.civs[0].team).length],
-        level: ai.length ? ai.reduce((n, c) => n + (c.aiPlan?.adapt?.level ?? 1.5), 0) / ai.length : null, boost: ai.length ? ai.reduce((n, c) => n + (c.aiBoost || 0), 0) / ai.length : 0,
+        level: ai.length ? ai.reduce((n, c) => n + (c.aiPlan?.adapt?.level ?? 1.5), 0) / ai.length : null, boost: ai.length ? ai.reduce((n, c) => n + (c.aiPlan?.adapt?.boost || 0), 0) / ai.length : 0,
         income: [Math.round((g.civs[0].rates?.materials || 0) * 60), ai.length ? Math.round(ai.reduce((n, c) => n + (c.rates?.materials || 0), 0) / ai.length * 60) : 0], lost: [...lost], lostValue: [...lostValue] });
     }
   }

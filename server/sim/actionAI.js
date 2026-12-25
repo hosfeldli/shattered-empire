@@ -25,7 +25,9 @@ import { AIR_DIAG, AIR_WING, airPick, airWing, wingShort } from './actionAIAir.j
 import { wantFighter } from './actionAIFighters.js';
 import { COMP, ROLES, airThreat, airTilt, announce, answers, pictureCounts, updatePicture, weights } from './actionAIComposition.js';   // aicomp (2026-12-21): the answer to the enemy's army mix
 import { huntFirst, presumeBases, teamBias } from './actionAIWaves.js';   // 2026-12-19: late-game team offensives
-import { proxyEconomy } from './actionAIProxy.js';   // fb/aiplay (2026-12-25): the probes' human stand-ins (never set in play)
+import { proxyEconomy, proxySettles } from './actionAIProxy.js';
+import { fogBaseOf } from './fogBase.js';
+import { EARLY, ecoUpgrades, energyFlush, grabOutposts, settleEarly, waitingCity } from './actionAIEconomy.js';   // fb/aiplay (2026-12-25): the opening economy   // fb/aiplay (2026-12-25): the probes' human stand-ins (never set in play)
 import { perkValue } from './ruinPerks.js';   // fb/ruinperks: ruin perks in the expansion choice
 import { ENDGAME, decided, nearestOnward, stagingHome } from './endgame.js';   // fb/endgame (2026-12-24): a dominant AI finishes the match
 import { coalitionStep, frontIds, inPact, openFront, rankDistance, runFront } from './lateFronts.js';   // ffapace (2026-12-23): second fronts, objectives by ground route, rivals allying against a runaway leader
@@ -192,8 +194,13 @@ function buildArmy(game, civ, bases, own, observed, p, proxyReserve = null) {
   const highest = civ.age + 1, starved = energyBound(game, civ);
   // pacing (2026-12-22, pacing.js): from minute 10 a city held a minute without a headquarters is settled first, and an AI
   // banking energy it cannot spend builds Materials Processors where an outer base's list has an Energy Generator
-  const settle = settleFirst(game, civ, bases), settleReserve = settle ? settlementCost(game, civ, settle.claimRoad).materials : 0;
-  const rich = !starved && energyRich(game, civ) && keepsGenerators(game, civ, bases);
+  // fb/aiplay (actionAIEconomy.settleEarly): in the opening too, a captured city is settled before the next tier and new
+  // facilities (the user's second headquarters stood at minute 3, the AI's at minute 9-10)
+  const early = !settleFirst(game, civ, bases) && !p.script ? settleEarly(game, civ, bases, SETTLE_FIRST.from) : null;
+  const settle = settleFirst(game, civ, bases) || early, settleReserve = settle ? settlementCost(game, civ, settle.claimRoad).materials : 0;
+  // fb/aiplay: and from minute 4 while energy piles up (actionAIEconomy.energyFlush): every unit costs about three
+  // materials to one energy, and the AI sat on 1,000-3,000 energy with 100-300 materials through minutes 6-15
+  const rich = !starved && (energyRich(game, civ) || !p.script && energyFlush(game, civ)) && keepsGenerators(game, civ, bases);
   for (const s of bases) {
     const hq = headquarters(game, s);
     if (!hq?.done || proxyReserve != null) continue;   // fb/aiplay: a probe's human stand-in builds its own economy (actionAIProxy)
@@ -226,11 +233,16 @@ function buildArmy(game, civ, bases, own, observed, p, proxyReserve = null) {
       const type = build.find((t) => (wanted[t] = (wanted[t] || 0) + 1) > (have[t] || 0) && ACTION_BUILDINGS[t].tier <= highest &&
         (!ACTION_BUILDINGS[t].needs || facilities.some((b) => b.type === ACTION_BUILDINGS[t].needs && b.done)));
       // outposts build out only once the army floor is met: facilities everywhere and no troops loses wars
-      if (type && keepsReserve(civ, type, settleReserve) && (main || own.length >= armyFloor(game) * .6 && civ.res.materials >= ACTION_BUILDINGS[type].cost.materials + 60)) construct(game, civ, s, type);
+      // fb/aiplay: an opening settlement (settleEarly) does not hold back the first vehicle works (it waited seven minutes
+      // behind the third and fourth cities' prices); the airfield and the rest wait for the city
+      const firstOfKind = early && type === 'motor_works' && ![...game.buildings.values()].some((b) => b.owner === civ.id && b.type === type);
+      if (type && keepsReserve(civ, type, firstOfKind ? 0 : settleReserve) && (main || own.length >= armyFloor(game) * .6 && civ.res.materials >= ACTION_BUILDINGS[type].cost.materials + 60)) construct(game, civ, s, type);
     }
     // the next era waits for a city that has waited less than SETTLE_FIRST.era s beyond its minute (tuning runs: always
     // first, Tier III slipped from minute 19 to 25; never, the settlement bank bought it at minute 14)
-    const eraWaits = settle && s.tier === 2 && game.time - settle.claimedAt < SETTLE_FIRST.wait + SETTLE_FIRST.era && civ.res.materials - TIERS[s.tier].cost.materials < settleReserve;
+    // (fb/aiplay: not for an opening settlement: Tier II comes first, as the user plays it; waiting for the city kept the
+    // vehicle works out of reach to minute 8 and the army all rifle squads)
+    const eraWaits = settle && !early && s.tier === 2 && game.time - settle.claimedAt < SETTLE_FIRST.wait + SETTLE_FIRST.era && civ.res.materials - TIERS[s.tier].cost.materials < settleReserve;
     if (s.tier < 3 && !hq.project && game.time >= (s.tier === 1 ? 110 : 420) && !eraWaits && (main || !p.nuke?.saving && !openSlots(game, s).length && civ.res.materials > 780))
       advanceBase(game, civ, s);
   }
@@ -244,7 +256,13 @@ function buildArmy(game, civ, bases, own, observed, p, proxyReserve = null) {
   // on rifle squads and was still at Tier I at minute 12 with 700 energy banked, while a Relaxed AI teched at minute 5):
   // saving for a settlement or the next tier stops only while the army is badly short (under 70 % of its floor, or below
   // the floor in the first five minutes), not whenever it is a squad or two under it or a raid is being fought off
-  const pressed = belowFloor && (own.length < armyFloor(game) * (settle ? SETTLE_FIRST.floor : .7) || game.time < 300);
+  // fb/aiplay: an opening settlement (settleEarly) holds the troops back only while the army stands at EARLY.floor of its
+  // floor (holding everything back for the city price left the army at a dozen rifle squads from minute 2 to 9)
+  // and in the first five minutes the army is pressed (spends everything on troops) only while under EARLY.opening of its
+  // floor or defending: a dozen rifle squads by minute 3 cost the AI its Tier II and its processors, while the user
+  // fields four or five units and a tank at minute 5
+  const pressed = belowFloor && (own.length < armyFloor(game) * (early ? EARLY.floor : settle ? SETTLE_FIRST.floor : .7) ||
+    game.time < 300 && !early && (p.script || game.horde || p.state === 'Defending' || own.length < armyFloor(game) * EARLY.opening));
   // round 2 (blight-sim): in the co-op Blight modes the next tier comes before another settlement; the AI expanded all
   // game at tier I with 500 energy unspent, and infantry alone cannot hold wave 5
   const hordeCoop = !!game.horde && game.horde.mode !== 'versus' && game.horde.mode !== 'outbreak';
@@ -253,7 +271,11 @@ function buildArmy(game, civ, bases, own, observed, p, proxyReserve = null) {
   // any settlement it holds without one, not only while that settlement is its current target
   const unsettled = settle || bases.find((s) => !s.hq && !s.contested);
   const reserveForBase = !pressed && !!unsettled && !(hordeCoop && highest === 1 && game.time > 135);
-  const reserveForTier = !pressed && highest === 1 && game.time > 135 && !headquarters(game, bases[0])?.project;
+  // fb/aiplay: from minute 1 with six units (was 135 s and seven): before, the opening's materials all went on rifle squads
+  // (fifteen by minute 2) and Tier II came at minute 3-4; the user buys it at 2.5 and fields a tank at 4
+  const plainOpening = !!p.script || !!game.horde;   // (a probe's stand-in and the Blight modes keep the old opening)
+  const tierArmy = plainOpening ? 7 : EARLY.tierArmy;
+  const reserveForTier = !pressed && highest === 1 && game.time > (plainOpening ? 135 : EARLY.tierAt) && !headquarters(game, bases[0])?.project;
   // the settlement price includes the claim road planned at capture (ROADS_AND_CLAIMS.md)
   // AI_OPERATIONS.md: a stalemate's strategic programme banks the missile price (silo / missile) above the army floor
   // (also while defending: stalemates are full of raids, and spending the bank on each one kept the missile out of
@@ -266,7 +288,7 @@ function buildArmy(game, civ, bases, own, observed, p, proxyReserve = null) {
   const step = p.nuke?.saving && p.nuke.reserve;
   const materialsBanked = step && civ.res.materials >= (step.materials || 0) + 400 && own.length >= armyFloor(game) * .6;
   const nukeReserve = step && (own.length >= bankAt || materialsBanked) ? step : null;
-  const minimum = proxyReserve != null ? proxyReserve : nukeReserve ? nukeReserve.materials || 0 : pressed || defensive && belowFloor ? 0 : reserveForBase ? settlementCost(game, civ, unsettled.claimRoad).materials : reserveForTier && own.length >= 7 ? TIERS[1].cost.materials : 38;
+  const minimum = proxyReserve != null ? proxyReserve : nukeReserve ? nukeReserve.materials || 0 : pressed || defensive && belowFloor ? 0 : reserveForBase ? settlementCost(game, civ, unsettled.claimRoad).materials : reserveForTier && own.length >= tierArmy ? TIERS[1].cost.materials : 38;
   // 0.8.1 (difficulty separation): Relaxed keeps 160 materials and 50 energy unspent beyond its saving (it builds up more
   // slowly and leaves the player room; behaviour, not a hidden number)
   // R10: a side far ahead (adapt.ease) keeps some of its surplus unspent, so a lead grows more slowly
@@ -274,6 +296,7 @@ function buildArmy(game, civ, bases, own, observed, p, proxyReserve = null) {
   const slack = ease > 0 ? { materials: Math.round(160 * ease), energy: Math.round(50 * ease) } : null;
   const armorCount = own.filter((u) => ACTION_UNITS[u.type].move === 'tracked' || ACTION_UNITS[u.type].air && ACTION_UNITS[u.type].atk > 0).length;
   const needsArmor = highest >= 2 && armorCount < Math.max(3, own.length * .22);
+  const lineCap = !p.script && !game.horde && game.time < EARLY.quiet && !pressed && p.state !== 'Defending' && !defensive;
   // Urgent picks first (a minimum infantry screen, one scout, answers to enemy air and armour), then the
   // balanced composition (compositionPick): the AI used to fall through to rifle squads at every barracks and
   // spammed infantry; now each facility trains whatever its share of the target army is shortest of.
@@ -386,12 +409,19 @@ function buildArmy(game, civ, bases, own, observed, p, proxyReserve = null) {
       const d = ACTION_UNITS[key];
       if (!d || !trainsAt(b, key) || d.tier > highest) return false;
       if (needsArmor && b.type === 'barracks' && own.length > 8 && stock.materials < 215 + d.cost.materials) return false;
-      const energyReserve = nukeReserve ? nukeReserve.energy || 0 : reserveForBase ? 120 : reserveForTier && own.length >= 7 ? TIERS[1].cost.energy : 0;
+      // fb/aiplay: in a quiet opening at most EARLY.rifles line infantry; the rest is kept for Tier II, the cities and the
+      // first armour (fifteen rifle squads by minute 3 were 1,000 materials the user put into processors and a tank)
+      if (lineCap && (key === 'rifle_squad' || key === 'militia') && count('rifle_squad') + count('militia') >= EARLY.rifles) return false;
+      // (fb/aiplay: an opening settlement keeps its whole energy price: energy, not materials, held the city back to minute 10)
+      const energyReserve = nukeReserve ? nukeReserve.energy || 0 : reserveForBase ? (early ? settlementCost(game, civ, null).energy || 120 : 120) : reserveForTier && own.length >= tierArmy ? TIERS[1].cost.energy : 0;
       // balance pass 2026-11-18: the strategic bank holds energy only against units that cost energy, so troops that
       // need none keep coming while the missile's energy is saved (energy is what an AI runs short of)
       const energyOk = nukeReserve && !d.cost.energy || stock.energy - (d.cost.energy || 0) >= energyReserve;
       if (airSave && b.type !== 'airfield' && b.type !== 'advanced_lab' && !urgent.has(key) && (stock.materials - d.cost.materials < minimum + airSave.materials || (d.cost.energy || 0) && stock.energy - d.cost.energy < (airSave.energy || 0))) return false;
       if (slack && (stock.materials - d.cost.materials < minimum + slack.materials || (d.cost.energy || 0) && stock.energy - d.cost.energy < slack.energy)) return false;
+      // fb/aiplay: an army of rifle squads gets its first armour before an opening settlement's price is complete (the AI
+      // held fifteen rifle squads and a scout from minute 3 to 8 while it saved, and met the user's tanks with them)
+      if (early && needsArmor && b.type === 'motor_works' && ROLE_OF[key] === 'armour') return stock.materials - d.cost.materials >= 38 && canPay({ res: stock }, d.cost);
       return stock.materials - d.cost.materials >= minimum && energyOk && canPay({ res: stock }, d.cost);
     };
     // 2026-12-19: a wanted fighter jet waits while the wing's next airframe is a bomber (it would take the airfield's slot)
@@ -957,6 +987,9 @@ function developBases(game, civ, bases, own, p) {
       if (!demolish(game, civ, depots[0].id).error) { note(game, p, `Converting a Materials Processor at ${s.name} to energy.`); break; }
     }
   }
+  // fb/aiplay: processor and generator levels as soon as they pay (actionAIEconomy.ecoUpgrades; they waited for 70 % of
+  // the army floor, which an AI under any pressure rarely had), not while a city waits for its headquarters
+  if (!p.script && !game.horde && civ.age >= 1 && !waitingCity(game, civ, bases, p) && own.length >= armyFloor(game) * .45 && ecoUpgrades(game, civ, p)) return;
   if (own.length < armyFloor(game) * .7) return;
   if (civ.age >= 1) {
     if (!eager) upgradeEconomy();
@@ -964,7 +997,7 @@ function developBases(game, civ, bases, own, p) {
   // 2026-11-20 (BASE_MENU_REWORK.md §8): engineers, perimeter paths (anti-air answers enemy air), unit lines, the centre
   // turret, outposts and building levels, one purchase per pass
   // pacing (2026-12-22): a city waiting for its headquarters comes before the unit lines and the perimeter paths
-  const settle = settleFirst(game, civ, bases);
+  const settle = waitingCity(game, civ, bases, p);   // fb/aiplay: an opening settlement too
   if (!saving && (!settle || civ.res.materials > settlementCost(game, civ, settle.claimRoad).materials + 300)) aiUpgrades(game, civ, bases, own, p.observed || [], p);
   // (the New Base left the game 2026-11-20 and its replacement, the Outpost, fb/nooutpost 2026-12-24: the AI expands by
   // capturing settlements, the Expanding state)
@@ -1011,6 +1044,10 @@ function plan(game, civ) {
   const bases = game.sites.filter((s) => s.owner === civ.id && s.slots).sort((a, b) => b.tier - a.tier || a.id - b.id);
   const home = bases[0] || game.sites[civ.id];
   const known = [...civ.siteIntel.values()];
+  // fb/aiplay (2026-12-25): the map is not hidden information (fogBase: a player sees every site as it was at match start),
+  // so a site never seen counts as known in that state, rival start positions excepted; the AI expanded only to sites its
+  // scout had passed, a minute or more after a player could head for them
+  if (!game.horde && !p.script) { const fb = fogBaseOf(game); if (fb) for (const s of game.sites) if (s.start === undefined && !civ.siteIntel.has(s.id)) { const r = fb.sites.get(s.id); if (r) known.push(r); } }
   // 2026-12-23: an enemy repair drone is no threat to answer (no weapon): left out of the picture
   const enemy = [...game.units.values()].filter((u) => game.hostile(civ.id, u.owner) && game.sees(civ, u) && !ACTION_UNITS[u.type].drone);
   // W2: short strategic memory. Enemy air seen recently (decays to half in ~2.3 min) drives AA and fighter
@@ -1027,7 +1064,7 @@ function plan(game, civ) {
   // every five minutes (it out-grew Standard by settling its second base at minute 3-4)
   // Expansion tempo is the clearest difficulty axis in AI-vs-AI runs (Relaxed slow, the others whenever they can afford it)
   const tempo = null;   // (Relaxed's slow settling, SETTLE, retired with the single Adaptive difficulty, R9)
-  const settleOk = !tempo || game.time >= Math.max(tempo[0], (p.settledAt ?? -1e9) + tempo[1]);
+  const settleOk = (!tempo || game.time >= Math.max(tempo[0], (p.settledAt ?? -1e9) + tempo[1])) && (!p.script?.proxy || proxySettles(game, civ));
   for (const s of bases) if (!s.hq && settleOk && !establish(game, civ, s).error) { p.settledAt = game.time; break; }
   const grid = enemyGrid(enemy);
   // aimatch (2026-12-22): an early armoured push seen massing or coming (actionAIRush): alert, works on the approach
@@ -1044,6 +1081,12 @@ function plan(game, civ) {
   styleNotice(game, civ, p, enemy);   // aimatch: the player is told which way this commander leans, on first contact
   evacuateWounded(game, civ, owned, home, p);
   managePickets(game, civ, p, owned, enemy);
+  // fb/aiplay: in the opening, pairs of infantry take the free outposts near home in parallel (actionAIEconomy.grabOutposts)
+  if (!p.script && (p.grab || game.time < 600)) {
+    const held = reservedIds(game, p), troops = new Set(p.troops);
+    for (const g of p.grab || []) for (const id of g.ids) held.delete(id);
+    grabOutposts(game, civ, p, owned.filter((u) => !held.has(u.id) && !troops.has(u.id)), enemy, home, secureSite, moveGroup);
+  }
   if (!blightHold) regroupStragglers(game, civ, p, owned, bases);   // behaviour pass: lone idle units rejoin a base
   aiTactics(game, civ, owned, enemy, p);   // round 3: battle tactics by difficulty (actionAITactics.js)
   if (!blightHold) runFront(game, civ, p, owned, enemy, home);   // ffapace: a second front runs its own operation

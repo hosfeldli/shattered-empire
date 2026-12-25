@@ -24,6 +24,17 @@ export const PROXY = {
 };
 /** The proxy definition a seat plays (null for every real seat). */
 export const proxyOf = (civ) => PROXY[civ?.aiPlan?.script?.proxy] || null;
+// the strong proxy's cities by minute, as the user's (639edc: a second headquarters at minute 3, a third at 7.5, a fourth at
+// 24, a fifth at 34; the human seats' mean, 2.3 bases at minute 8 and 3 at minute 15): [from s, cities]
+const CITIES = [[0, 2], [420, 3], [1380, 4], [1980, 5], [2700, 6]];
+export function proxyCities(game) { let n = 1; for (const [t, c] of CITIES) if (game.time >= t) n = c; return n; }
+/** Whether a proxy seat may settle another city now (always for a real seat). */
+export function proxySettles(game, civ) {
+  if (civ.aiPlan?.script?.proxy !== 'strong') return true;
+  let held = 0;
+  for (const s of game.sites) if (s.owner === civ.id && s.hq) held++;
+  return held < proxyCities(game);
+}
 
 // the strong proxy's build lists (the user's order: processors and generators first, then the vehicle works)
 const MAIN = ['depot', 'power_plant', 'depot', 'motor_works', 'depot', 'barracks', 'heavy_weapons'];
@@ -55,7 +66,7 @@ export function proxyEconomy(game, civ, bases, own) {
   const cost = eco && ACTION_BUILDINGS[eco.type].levels?.cost[(eco.level || 1) - 1];
   if (cost && civ.res.materials > cost.materials + 40 && civ.res.energy > (cost.energy || 0) + 20) upgradeBuilding(game, civ, eco.id);
   // production keeps a settlement's price in hand, then the main base's next tier (a small screen first)
-  const unsettled = bases.find((s) => !s.hq && !s.contested);
+  const unsettled = proxySettles(game, civ) && bases.find((s) => !s.hq && !s.contested);
   if (own.length < 6) return 0;
   if (unsettled) return settlementCost(game, civ, unsettled.claimRoad).materials;
   const main = bases[0], hq = main && headquarters(game, main);
