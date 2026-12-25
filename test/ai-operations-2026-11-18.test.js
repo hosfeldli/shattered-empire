@@ -184,7 +184,10 @@ test('difficulty profiles: easy stays simple, harder AIs reach for strategic wea
 const SEEDS = [7, 11, 23, 5], MIN_PASSES = 24, MIN_RATE = .65;
 function captureCount(seed, minutes) {
   const g = create([{ human: false, difficulty: 'normal', personality: 'warlord' }, { human: false, difficulty: 'normal', personality: 'merchant' }], seed);
-  const inZone = new Map();
+  // fb/aiplay (2026-12-25): a unit stepping out of a small outpost zone and back in within 15 s is the same visit, not a
+  // new entry (the opening outpost pairs, actionAIEconomy.grabOutposts, jostle at the edge of a 0.9-radius zone while
+  // they capture it; counted as entries they read as walk-throughs)
+  const inZone = new Map(), leftAt = new Map();
   let passes = 0, captures = 0;
   for (let i = 1; i <= minutes * 60 * TICK_HZ && !g.over; i++) {
     g.tick(); g.outbox.length = 0;
@@ -195,8 +198,8 @@ function captureCount(seed, minutes) {
       for (const c of g.civs) {
         const k = c.id + ':' + s.id, eligible = s.owner !== c.id;
         const here = eligible && near.some((u) => u.owner === c.id && u.hp > 0 && !u.auto && ACTION_UNITS[u.type].capture);
-        if (here && !inZone.has(k)) { inZone.set(k, true); passes++; }
-        else if (!here && inZone.has(k)) { inZone.delete(k); if (s.owner === c.id) captures++; }
+        if (here && !inZone.has(k)) { inZone.set(k, true); if (!(g.time - (leftAt.get(k) ?? -1e9) <= 15)) passes++; }
+        else if (!here && inZone.has(k)) { inZone.delete(k); leftAt.set(k, g.time); if (s.owner === c.id) { captures++; leftAt.delete(k); } }
       }
     }
   }

@@ -100,6 +100,16 @@ test('far ahead of a struggling player: the ease builds up without fading late, 
   assert.ok(Math.abs(g.civs[0].rates.materials - plain * .75) < 1e-6, 'the production pass applies the handicap');
 });
 
+test('no boost or handicap when the lobby set seat income multipliers (the level still scales)', () => {
+  const g = create([ai, { human: true }]);
+  g.civs[1].income = 2;
+  at(g, 600);
+  const a = { level: ADAPTIVE.start };
+  for (let i = 0; i < 12; i++) step(g, a, 1000, 3000);
+  assert.equal(a.boost, 0);
+  assert.equal(a.level, A.HUMAN.max);
+});
+
 test('adaptStep: every 10 s against a human, every 20 s against AIs; a boost left over fades against AIs', () => {
   const g = create([ai, { human: true }]);
   const civ = g.civs[0], p = civ.aiPlan;

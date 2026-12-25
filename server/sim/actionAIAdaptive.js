@@ -199,7 +199,9 @@ export function humanStep(game, a, mine, theirs, band = 1) {
   else a.ease = Math.round(Math.min((a.prevEase || 0) + .1, clamp((lead - L.ease[0]) / (L.ease[1] - L.ease[0]))) * 100) / 100;
   a.prevEase = a.ease;
   // the catch-up boost behind, the handicap well ahead
-  const B = HUMAN.boost, target = B.max * clamp((projected - B.from) / (B.full - B.from)) - L.max * clamp((lead - L.from) / (L.full - L.from));
+  // none in a match whose lobby set seat income multipliers: a handicap the players chose is not evened out
+  const tuned = game.civs.some((c) => (c.income ?? 1) !== 1);
+  const B = HUMAN.boost, target = tuned ? 0 : B.max * clamp((projected - B.from) / (B.full - B.from)) - L.max * clamp((lead - L.from) / (L.full - L.from));
   const b = a.boost || 0;
   a.boost = Math.round((b + Math.max(-B.down, Math.min(B.up, target - b))) * 1000) / 1000;
 }

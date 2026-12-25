@@ -38,20 +38,34 @@ export function settleEarly(game, civ, bases, until) {
 }
 
 // most: pairs out at once; until: s (the opening); reach: from home; hold: s a pair may take; kinds in order of value
-export const GRAB = { most: 3, until: 540, reach: 30, hold: 110, every: 6, size: 2, kinds: { supply: 0, energy: 1, repair: 3, defense: 4, radar: 5 } };
+export const GRAB = { stay: 90, most: 3, until: 540, reach: 30, hold: 110, every: 6, size: 2, kinds: { supply: 0, energy: 1, repair: 3, defense: 4, radar: 5 } };
 /**
  * Small detachments that take the free outposts near home in parallel. `free`: the AI's units no other job holds;
  * `secure`: actionAIOps.secureSite. Returns the ids now out on a grab (kept out of other drafts through probeIds).
  */
 export function grabOutposts(game, civ, p, free, enemy, home, secure, moveGroup) {
   if (game.horde || !home) { p.grab = null; return; }
+  const open = (s) => s.owner !== civ.id && (s.owner < 0 || game.hostile(civ.id, s.owner));
+  const busy = new Set((p.grab || []).map((g) => g.site));
   const list = (p.grab || []).filter((g) => {
-    const site = game.siteById.get(g.site);
+    let site = game.siteById.get(g.site);
     const units = g.ids.map((id) => game.units.get(id)).filter((u) => u && u.owner === civ.id && u.hp > 0);
     g.ids = units.map((u) => u.id);
-    const done = !site || site.owner === civ.id || !units.length || game.time > g.until || (site.owner >= 0 && site.owner !== civ.id && !game.hostile(civ.id, site.owner));
+    const inside = (s) => units.some((u) => distance(u, s) <= s.radius);
+    // a pair that walks into another open outpost on its way takes that one first (instead of walking through it), and a
+    // pair in its outpost's zone stays until the capture is done (up to GRAB.stay s past its time)
+    if (site && units.length && !inside(site)) {
+      const on = game.sites.find((s) => s !== site && !s.slots && GRAB.kinds[s.kind] != null && !busy.has(s.id) && open(s) && inside(s));
+      if (on) { busy.delete(site.id); busy.add(on.id); g.site = on.id; site = on; g.orderAt = 0; }
+    }
+    g.last ??= g.until + GRAB.stay;
+    if (site && units.length && inside(site) && game.time > g.until - GRAB.every) g.until = Math.min(g.last, game.time + GRAB.every * 2);
+    const done = !site || site.owner === civ.id || !units.length || game.time > g.until || !open(site);
     if (done) return false;
-    if (game.time >= (g.orderAt || 0)) { g.orderAt = game.time + GRAB.every; secure(game, civ, g, units, site, enemy); }
+    // re-ordered every GRAB.every s, except while one of the pair already stands in the zone with no enemy near it
+    // (re-ordering it there stepped it in and out of the small outpost zone)
+    const settled = inside(site) && !enemy.some((e) => distance(e, site) < site.radius + 3);
+    if (game.time >= (g.orderAt || 0) && !settled) { g.orderAt = game.time + GRAB.every; secure(game, civ, g, units, site, enemy); }
     return true;
   });
   if (game.time < GRAB.until && list.length < GRAB.most && game.time >= (p.grabAt || 0)) {
