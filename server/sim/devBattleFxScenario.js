@@ -9,15 +9,18 @@
 // 'fbbattlefxcollapse' (sent mid-run by the capture) brings the damaged facility down with the ordinary rule
 // (loseBuilding), so the collapse is framed live.
 import { isWater, T } from './constants.js';
-import { distance, tileAt, wrapX } from './actionNavigation.js';
+import { distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
 import { ACTION_UNITS } from './actionDefinitions.js';
 import { fortifyBase } from './actionBases.js';
 import { stageRubble } from './devRubbleScenario.js';
+import { emit } from './combat.js';
 
 export function stageBattleFx(game, key) {
   if (key === 'fbbattlefxcollapse') {
     const b = game.buildings.get(game.fbBattleFxCollapse);
-    if (b) { b.hp = 0; game.loseBuilding(b); }
+    // loseBuilding alone leaves no event (a building shot down has its combat event; this one falls on cue), so it carries the
+    // event a demolition sends, which the client draws as the collapse
+    if (b) { emit(game, { k: 'demolish', a: b.tile, b: b.tile, bx: b.x, bz: b.z, t: b.id, ow: b.owner, ty: b.type }); b.hp = 0; game.loseBuilding(b); }
     return { reply: { t: 'ack', scenario: { name: key, fb: { collapsed: !!b } } } };
   }
   const me = game.civs[0], foe = game.civs.find((c) => c.id !== me.id && !c.isRebel && !c.horde) || game.civs[1];
@@ -46,11 +49,16 @@ export function stageBattleFx(game, key) {
   const cityHq = standing.find((b) => b.type === 'town');
   if (target) { target.hp = target.maxHp * .15; game.fbBattleFxCollapse = target.id; }
   if (cityHq) cityHq.hp = cityHq.maxHp * .3;
+  // the engineers would have them mended inside ten seconds: each holds a repair job that never gets anywhere, so the damage
+  // stays for the captures (rawJobsFor skips a building whose repair is under way)
+  for (const b of [target, cityHq, walls[2], walls[3]]) if (b) b.project = { kind: 'repair', total: 1e9, left: 1e9 };
   // the battle: the most open, flattest stretch 9-24 out from your base, on the side away from the wreck field
   const w = game.world, toward = fb.toward || { x: 1, z: 0 };
   const open = (p) => { const t = tileAt(p.x, p.z); return t >= 0 && !isWater(w.terr[t]) && !w.river[t] && !w.lake?.[t] && w.terr[t] !== T.FOREST && w.terr[t] !== T.MARSH && w.terr[t] < T.HILLS && !game.sites.some((s) => distance(s, p) < 3) && game.nav.canStand(p.x, p.z, ACTION_UNITS.tank); };
   let field = null, dir = { x: 1, z: 0 }, best = -Infinity;
-  for (let k = 0; k < 24; k++) for (let dist = 9; dist <= 24; dist += 2) {
+  // as far from the rival city as the open ground allows: past the longest gun's reach plus the block's half-length
+  // neither side shells the staged ruins and damage (2026-12-25: at 10 out the depot fell to your missiles in 5 ticks)
+  for (let k = 0; k < 24; k++) for (let dist = 9; dist <= 26; dist += 1) {
     const a = k * Math.PI / 12, d = { x: Math.cos(a), z: Math.sin(a) };
     const p = { x: wrapX(home.x + d.x * dist), z: home.z + d.z * dist };
     if (game.sites.some((s) => distance(s, p) < 6) || distance(p, fb.field) < 7 || distance(p, city) < 7) continue;
@@ -61,10 +69,14 @@ export function stageBattleFx(game, key) {
       n++;
       const e = w.elev[tileAt(q.x, q.z)]; lo = Math.min(lo, e); hi = Math.max(hi, e);
     }
-    const s = n - (n ? (hi - lo) * 12 : 0) - dist * .04;
+    if (n < 16) continue;
+    const s = n - (n ? (hi - lo) * 12 : 0) - dist * .04 + Math.min(distance(p, city), 18) * 2.5;
     if (s > best) { best = s; field = p; dir = d; }   // the lines face each other along the radial (yours nearer home)
   }
   if (!field) field = { x: wrapX(home.x - toward.x * 12), z: home.z - toward.z * 12 };
+  // the lines face along the way to the rival city with yours on the far side, so your guns are out of its reach (at 9 out
+  // the depot fell to your missiles in 5 ticks); theirs never fire on their own city
+  { const dx = dxBetween(field.x, city.x), dz = city.z - field.z, l = Math.hypot(dx, dz); if (l > .01) dir = { x: dx / l, z: dz / l }; }
   const at = (along, side) => ({ x: wrapX(field.x + dir.x * along - dir.z * side), z: field.z + dir.z * along + dir.x * side });
   const put = (civ, type, p, out) => { const u = game.spawn(civ, type, p, .05) || game.spawn(civ, type, p, .4) || game.spawn(civ, type, p, .9); if (u) out.push(u); return u; };
   const block = (civ, type, n, along, side, per, gap, out, back = 1) => {
