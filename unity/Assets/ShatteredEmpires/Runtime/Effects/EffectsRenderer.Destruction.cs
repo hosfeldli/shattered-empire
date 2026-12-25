@@ -104,6 +104,7 @@ namespace SE.Runtime.Effects
             }
             // what is left: a rubble spill beyond the walls, a scorched patch, fires in the wreckage, a smoke column
             SpillRubble(g, r, 26 + (int)(r * 48), false);   // R52: a heavier spill (was 14 + 26r)
+            CloseCollapse(g, r, floor);   // trailer pass 4: bldcollapse (close cameras only)
             Scorch(g, r * 1.5f);
             AddEmitter(g + new float3((R() - .5f) * r * .3f, .05f, (R() - .5f) * r * .3f), r * .55f, 60f + R() * 40f, EmitterSmoke);
             int fires = 1 + (r > .3f ? 1 : 0) + (r > .55f ? 1 : 0);
