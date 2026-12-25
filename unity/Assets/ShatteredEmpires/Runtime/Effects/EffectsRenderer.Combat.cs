@@ -204,6 +204,7 @@ namespace SE.Runtime.Effects
             var along = new float3(d.x / len, 0, d.z / len);
             var side = new float3(along.z, 0, -along.x);
             float tracerSize = TracerWidth(false);
+            float fs = FlashScale;   // trailer pass 3: the volley's flashes and dust read from the middle and wide zoom
             AddHeat(centre, .012f * shots);   // the battle haze builds over sustained small-arms fire too
             for (int k = 0; k < shots; k++)
             {
@@ -213,7 +214,7 @@ namespace SE.Runtime.Effects
                 var to = target + miss;
                 to.y = math.lerp(target.y, groundY, R() * .7f);
                 var dir = math.normalizesafe(to - from);
-                Emit(from + dir * .012f, float3.zero, .007f, 0, .04f, new float3(1f, .86f, .5f), new float3(1f, .45f, .12f), .9f, true, 1.4f, 0, 0, Streak, dir * .03f);
+                Emit(from + dir * .012f * fs, float3.zero, .007f * fs, 0, .04f, new float3(1f, .86f, .5f), new float3(1f, .45f, .12f), .9f, true, 1.4f, 0, 0, Streak, dir * .03f * fs);
                 float dist = math.length(to - from);
                 const float speed = 16f;
                 if (R() < .7f)
@@ -223,7 +224,7 @@ namespace SE.Runtime.Effects
                 {
                     emitDelay += dist / speed;
                     var ground = new float3(to.x, groundY + .006f, to.z);
-                    Emit(ground, new float3((R() - .5f) * .08f, .22f + R() * .2f, (R() - .5f) * .08f), .014f, .05f, .45f + R() * .3f,
+                    Emit(ground, new float3((R() - .5f) * .08f, .22f + R() * .2f, (R() - .5f) * .08f) * math.min(fs, 2.2f), .014f * math.min(fs, 2.2f), .05f * math.min(fs, 2.2f), .45f + R() * .3f,
                         new float3(.52f, .46f, .36f), new float3(.62f, .58f, .5f), .55f, false, 0, 2.2f, -.6f);
                 }
             }

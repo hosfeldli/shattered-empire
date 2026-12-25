@@ -62,6 +62,15 @@ namespace SE.Runtime.CameraControl
 
         /// <summary>Vertical field of view; bodycam2: wider (was 74), since the lens's barrel distortion magnifies the middle ~1.3x.</summary>
         public float Fov = 84f;
+        /// <summary>Trailer pass 3 (user: "a proper tank gunner's sight view with a reticle, the gun's recoil and blast"): the
+        /// tank's gunner's sight in place of its gun camera (V in the view, GameBootstrap.BodyCamControl.cs). Only a tank's
+        /// view shows it.</summary>
+        public bool GunnerSight;
+        /// <summary>The sight as shown 0..1, the gun's jolt just after it fires 0..1 and the turret's slewing (BodyCamPost).</summary>
+        public float SightView, SightJolt, SightSlew;
+        const float SightFov = 22f;
+        float sightNear;
+        float sightYawLast; bool sightHave;
         /// <summary>The mount's own attitude this frame (degrees, nose up and right-wing-down positive; for the capture logs).</summary>
         public float MountPitch, MountRoll;
         /// <summary>bodycam3: the shouldered camera's state this frame (capture logs).</summary>
@@ -168,7 +177,7 @@ namespace SE.Runtime.CameraControl
             rts.UserControl = false; rts.FollowTarget = null;
             Mode = State.Live; LiveTime = 0f; LostTime = 0f;
             Static = 1f; Black = 0f; Blur = .6f; Whiteout = 0f; Glitch = .6f; trauma = 0f; kicks = 0;
-            ownAt = -100f; firingLast = false; vehicleShot = false; headHave = false; OwnShots = 0;
+            ownAt = -100f; firingLast = false; vehicleShot = false; headHave = false; OwnShots = 0; SightView = SightJolt = SightSlew = 0f; sightHave = false;
             fresh = true; StaticBurst = true;
             eyeHeight = -1f;
             Exposure = 1.25f; exposureTarget = 1f;   // the sensor opens a little bright and settles
@@ -222,7 +231,7 @@ namespace SE.Runtime.CameraControl
                 else if (Category == 1)
                 {
                     bool gun = t.Contains("tank") || t == "field_gun" || t == "sp_artillery" || t == "mech_infantry";
-                    if (gun && t != "mech_infantry") { QueueKick(0f, 4.5f); trauma = Mathf.Min(1f, trauma + .55f); Blur = Mathf.Max(Blur, .55f); Exposure *= .8f; }
+                    if (gun && t != "mech_infantry") { QueueKick(0f, 4.5f); trauma = Mathf.Min(1f, trauma + .55f); Blur = Mathf.Max(Blur, .55f); Exposure *= .8f; SightJolt = 1f; }
                     else for (int k = 0; k < (t == "mech_infantry" ? 3 : 5); k++) QueueKick(k * (t == "mech_infantry" ? .16f : .09f), t == "mech_infantry" ? 1.5f : .7f);
                     vehicleShot = true; ownTarget = target; vehicleHeavy = gun && t != "mech_infantry";
                 }
@@ -302,8 +311,8 @@ namespace SE.Runtime.CameraControl
         void Place()
         {
             cam.transform.SetPositionAndRotation(eye, look);
-            cam.fieldOfView = Fov;
-            cam.nearClipPlane = Category == 2 ? .01f : Category == 0 ? .0012f : .0025f;   // bodycam2: his own rifle a hand's width from the lens
+            cam.fieldOfView = Mathf.Lerp(Fov, SightFov, SightView);
+            cam.nearClipPlane = Mathf.Lerp(Category == 2 ? .01f : Category == 0 ? .0012f : .0025f, Mathf.Max(.0025f, sightNear), SightView * SightView);   // bodycam2: his own rifle a hand's width from the lens
             cam.farClipPlane = 150f;
             ViewLod.Set(eye, 0f, false);
         }
@@ -551,6 +560,22 @@ namespace SE.Runtime.CameraControl
                     yaw = baseYaw;
                     // bodycam2: the mouse look turns the camera on its mount (about the mount's own up and right axes)
                     rot = mountRot * Quaternion.Euler(0f, LookYaw, 0f) * Quaternion.Euler(tilt + LookPitch + lagPitch + kickPitch, kickYaw, lagRoll) * Quaternion.Euler(vib + shakeRot);
+                    // trailer pass 3: the gunner's sight looks along the gun (no hatch tilt, no free look), and the narrow lens
+                    // takes the gun's jolt scaled down to what the optic shows: a hard shove up and back, then the settle
+                    bool sightOk = GunnerSight && (Kind == "Tank" || Kind == "AutoTank");
+                    SightView = Mathf.MoveTowards(SightView, sightOk ? 1f : 0f, udt * 5f);
+                    if (SightView > 0f)
+                    {
+                        float k = SightFov / Mathf.Max(20f, Fov);
+                        var sightRot = mountRot * Quaternion.Euler(lagPitch * k + kickPitch * k * 1.6f, kickYaw * k, lagRoll * .5f) * Quaternion.Euler(vib * k * 1.5f + shakeRot * k);
+                        rot = Quaternion.Slerp(rot, sightRot, SightView);
+                        // the sight's window, forward at the mantlet beside the gun
+                        at += mountRot * new Vector3(-.012f, .004f, .03f) * pov.Scale * SightView;
+                        sightNear = 1.05f * pov.Scale;   // and the near plane past the muzzle: the own gun never crosses the lens
+                    }
+                    float sy = Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg;
+                    SightSlew = sightHave ? Mathf.Clamp01(Mathf.Abs(Mathf.DeltaAngle(sightYawLast, sy)) / Mathf.Max(udt, 1e-3f) / 40f) : 0f;
+                    sightYawLast = sy; sightHave = true;
                 }
                 if (vehicleShot)
                 {
@@ -559,6 +584,7 @@ namespace SE.Runtime.CameraControl
                     OwnShots++; OwnShot?.Invoke(pov.Point + gf * (vehicleHeavy ? .06f : .03f), gf, ownTarget, vehicleHeavy);
                 }
                 Breath = Mathf.MoveTowards(Breath, air ? 0f : .1f, udt * .3f);
+                SightJolt = Mathf.Max(0f, SightJolt - udt * 2.2f);
             }
 
             // auto exposure (bodycam2): what the lens faces sets how bright the scene is: the sky and above all the sun

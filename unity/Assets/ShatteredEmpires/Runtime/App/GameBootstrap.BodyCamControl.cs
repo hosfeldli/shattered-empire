@@ -37,6 +37,8 @@ namespace SE.Runtime.App
         /// <summary>The capture tools' stand-in for the drive keys (x: D minus A, y: W minus S); zero: the keyboard.</summary>
         Vector2 bcSimDrive;
         float bcDriveClear = -1f;
+        // trailer pass 3: the capture rig's stand-in for the right mouse button (the tank gunner's sight)
+        bool bcSimSight;
         string bcDriveReply = "";   // the server's answer to the last drive order (capture logs)
 
         /// <summary>BodyCamBegin, every frame: the overlays, the cursor, the look and the drive keys.</summary>
@@ -73,6 +75,9 @@ namespace SE.Runtime.App
                 bcCursorOwned = false; bcCursorFree = false;
                 Cursor.lockState = CursorLockMode.None; Cursor.visible = true;
             }
+
+            // trailer pass 3: the right mouse button held looks through a tank's gunner's sight (BodyCam.GunnerSight)
+            bodyCam.GunnerSight = live && (bcSimSight || !reviewCapturing && Application.isFocused && InputFacade.RightHeld);
 
             // driving: one's own ground unit only (no new trust in the client: the server validates every order)
             int id = bodyCam.UnitId;
@@ -129,16 +134,28 @@ namespace SE.Runtime.App
                     bcDriving = false; bcDriveDir = Vector3.zero;
                     return;
                 }
+                // trailer pass 3: a full step (no wall in the way) also sends its direction, so the server lays it out from
+                // where the simulation has the vehicle; the vehicle drawn here trails that by the interpolation delay, and
+                // a step aimed from here ended at or behind the real vehicle (it braked and stopped between steps)
+                bool full = vehicle && clear >= reach - 1e-4f;
                 reach = clear;
                 bool turned = Vector3.Angle(dir, bcDriveDir) > 20f;
                 if (povNow && (!bcDriving || Time.unscaledTime - bcDriveAt >= (turned ? .15f : DriveInterval)))
                 {
                     var at = MapSpace.ToMap(pov.Point + dir * reach);
-                    net.Command(new JObject
+                    var order = new JObject
                     {
                         ["c"] = "move", ["units"] = new JArray(id), ["drive"] = true,
                         ["point"] = new JObject { ["x"] = session.World.Grid.BaseX(at.x), ["z"] = at.z },
-                    }, reply => bcDriveReply = reply == null ? "" : reply.T + " " + reply.Error + " " + reply.ErrorCode);
+                    };
+                    if (full)
+                    {
+                        var from = MapSpace.ToMap(pov.Point);
+                        float mdx = at.x - from.x, mdz = at.z - from.z;
+                        if (Mathf.Abs(mdx) < 2f && mdx * mdx + mdz * mdz > 1e-8f)   // not across the map's wrap seam
+                            order["dir"] = new JObject { ["x"] = mdx, ["z"] = mdz };
+                    }
+                    net.Command(order, reply => bcDriveReply = reply == null ? "" : reply.T + " " + reply.Error + " " + reply.ErrorCode);
                     bcDriveAt = Time.unscaledTime; bcDriveDir = dir; bcDriveUnit = id;
                 }
                 bcDriving = true;

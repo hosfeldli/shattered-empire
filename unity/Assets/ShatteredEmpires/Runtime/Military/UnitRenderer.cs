@@ -775,6 +775,7 @@ namespace SE.Runtime.Military
                             PushSquad(s, u.Id, kind, x, z, ground, yaw[s], moving, target > 0 || shotAge < 2.4f, shotAge, body, u.Motion.Equipment,
                                 (u.Flags & 256) != 0, underFire, threat, deployHint, AliveMen(s, u.Id, u.Hp), (u.Flags >> 17) & 7, (u.Flags >> 20) & 3, view);
                         else
+                            squadCheer = cheerCount > 0 && CheersAt(x, z, u.Owner, time);
                             AddSquad(s, u.Id, kind, p, yaw[s], close ? 2 : 1, moving, target > 0 || shotAge < 2.4f, time, dt, shotAge, body, ground, view, x, z, u.Motion.Equipment,
                                 (u.Flags & 256) != 0, underFire, threat, deployHint, AliveMen(s, u.Id, u.Hp), (u.Flags >> 17) & 7, (u.Flags >> 20) & 3);
                         if (close && droneTeam[s] && !moving) AddDroneCase(x, z, yaw[s], body, view);   // UnitRenderer.RepairDrone.cs
@@ -1012,6 +1013,12 @@ namespace SE.Runtime.Military
                     if (view.TrenchNearest(wt, wx, wz, out float sx, out float sz, out _, out _, out _, out _) < .3f) { wx = sx; wz = sz; }
                     fx = Mathf.Lerp(fx, wx, trenchBlend);
                     fz = Mathf.Lerp(fz, wz, trenchBlend);
+                    // trailer pass 3 (user: "a soldier in a dug trench, firing over the parapet"): a man manning the line stands
+                    // up on the fire step at the front wall (TrenchRenderer StepOuter/StepHeight), his head and rifle over the
+                    // parapet instead of below it (visual only: the server position is the trench tile either way)
+                    float onStep = trenchBlend * Mathf.SmoothStep(0f, 1f, trenchIn[slot]);
+                    math.sincos(trenchFacing, out float stepS, out float stepC);
+                    fx += stepS * FireStepOut * onStep; fz += stepC * FireStepOut * onStep;
                 }
                 int coverIndex = slot * MaxFigures + Mathf.Min(f, MaxFigures - 1);
                 if (chooseCover)
@@ -1072,7 +1079,7 @@ namespace SE.Runtime.Military
                 float stand = trench ? Mathf.SmoothStep(0f, 1f, drop) * trenchBlend : 0f;
                 bool hopping = trenchShift && drop > .02f && drop < .98f;
                 float hopLift = hopping ? Mathf.Sin(drop * Mathf.PI) * .012f : 0f;
-                var foot = new float3(fx, trench ? fy + bowl * (1f - stand) + .004f * stand + hopLift : Mathf.Max(fy, ground - 0.05f), fz);
+                var foot = new float3(fx, trench ? fy + bowl * (1f - stand) + (.004f + FireStepLift) * stand + hopLift : Mathf.Max(fy, ground - 0.05f), fz);
                 float figureFacing = stand > .5f ? trenchFacing + j * .25f : facing + j * .20f + settle * (Trait(seed, 44) - .5f) * 1.8f;   // at ease each man faces his own way
                 int pose = PoseAuto;
                 float poseTime = 0f;
@@ -1177,6 +1184,8 @@ namespace SE.Runtime.Military
         /// node): the nearest point, the direction along the line, the node's facing (enemy side) and how fully the
         /// squad stands in it. Only a finished cut counts (depth at full progress).
         /// </summary>
+        const float FireStepOut = .023f, FireStepLift = .016f;   // trailer pass 3: onto the fire step (TrenchRenderer: step .019-.030 out, .017 high)
+
         static unsafe bool TryTrenchFrame(TerrainView view, float x, float z, out float tx, out float tz, out float dirX, out float dirZ, out float facing, out float blend)
         {
             blend = 0;
@@ -1391,6 +1400,13 @@ namespace SE.Runtime.Military
                         float span = 9f + 6f * Trait(seed, 16);
                         float pick = Trait(seed * 7 + (int)(now / span), 17);
                         var c = pick < .6f ? SoldierRig.Clip.Idle : pick < .8f ? SoldierRig.Clip.IdleLook : SoldierRig.Clip.IdleCheck;
+                        // trailer pass 3: men at ease at a site their side has just taken cheer (each on his own phase and pace)
+                        if (squadCheer && rig.Has(SoldierRig.Clip.Cheer) && Trait(seed, 21) < .85f)
+                        {
+                            frame = rig.Frame(SoldierRig.Clip.Cheer, now * (.9f + Trait(seed, 22) * .25f) + Trait(seed, 23) * 3f);
+                            key = (int)SoldierRig.Clip.Cheer; look = 0f;
+                            break;
+                        }
                         frame = rig.Frame(c, now * (.85f + Trait(seed, 8) * .3f));
                         key = (int)rig.Resolve(c);
                         look = Mathf.Sin(now * (.05f + Trait(seed, 9) * .04f)) * .07f;

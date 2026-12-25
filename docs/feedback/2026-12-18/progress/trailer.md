@@ -45,3 +45,57 @@ The 0.14 trailer leans on body cam footage, so the body cam's sound had to come 
 - Cause of the jolts in the trailer captures: BodyCam.cs ran its springs, head sway and handheld noise on real time (Time.unscaledDeltaTime / unscaledTime), which Time.captureFramerate does not slow, so a frame-locked capture at ~6 fps ran every wobble about 6x fast. It now runs on the game clock (Time.timeScale is never changed in play, so players see the same timing), and BodyCamPost's grain clock too.
 - Real body cam faults fixed for players too: the head bone pose is low-passed (45 ms position, 70 ms rotation), the yaw follow is .13 s (was .06, so a path corner snapped the view), and the footfall nod is about half.
 - Why firing did not show: a rifle squad's volley is drawn spread over the squad (EffectsRenderer.Volley), never at the camera man's own rifle, so the first-person rifle kicked (the fire clip) with no flash. Now the wearer's shot waits for his fire clip's first frame (UnitRenderer.PovFiring) and EffectsRenderer.PovShot draws the flash, light, tracer, brass and smoke at his muzzle (weapon bone 13, flash hider at (.056, .765, .45) rig units), with the recoil kick in the same frame. Vehicles: PovShot adds the blast and dust ring at the gun.
+
+## Third pass (2026-12-24): smooth driving, weak beats, models and battle look
+
+### Vehicles drove in stop-and-go bursts (a game fault, not only the capture)
+- Cause: the body cam drive keys send a move order a short step ahead of the vehicle, aimed from the client's interpolated position. That position trails the server by the snapshot delay (about 0.6 s in a frame-locked capture, less but non-zero for players). Each step therefore ended level with or behind where the server had the vehicle, so the arrival braking in actionOrders stopped it, and the next order started it again.
+- Fix (`server/sim/actionGame.js`, `actionOrders.js`, `GameBootstrap.BodyCamControl.cs`): when the keys drive straight on, the client also sends the direction. The server lays the step out from its own position (`DRIVE_STEP` .5 ahead) and holds a run-on (`DRIVE_HOLD` .35 s) during which arrival braking allows for the distance still to come. A stop order clears it. In `test/action-bodycam-drive.test.js`, a lagged-view emulation (6 ticks) of the buggy, technical, armoured car and tank used to stall below half speed. It now holds above 95% of top speed. The vehicle still stops when the orders stop, and at once on a stop order.
+- Capture check: 480 frames of the autumn drive moved an average of 6.4 thousandths per frame with 210 frames stalled before the fix (`b_drive_aut2`), and 22.7 with 0 stalled after (`b_drive_aut4`, `b_drive_win3`).
+
+### Gunner's sight (`BodyCam.cs`, `BodyCamPost.cs`, `BodyCam.shader`)
+- In a tank, holding the right mouse button looks through the gunner's sight.
+  - The view is 22 degrees wide behind an illuminated reticle: a chevron, a stadia line with ticks and a range ladder.
+  - The lens is round and dark at the rim, with no fisheye distortion.
+  - The near plane sits past the muzzle, so the tank's own gun never crosses the glass.
+- When the main gun fires, the sight jolts and blurs. The recoil is scaled down to what a narrow optic shows.
+
+### Trench defenders stand on the fire step (`UnitRenderer.cs`, `UnitRenderer.Emit.cs`)
+- Men manning a finished trench step forward onto the front fire step (.023 out, .016 up). Their heads and rifles now clear the parapet, so the body cam looks and fires over it instead of into the bank. This is visual only.
+
+### Captures, walls and victory (`GameBootstrap.cs`, `EffectsRenderer.FlagRaise.cs`, `UnitRenderer.Cheer.cs`, `SoldierRig.cs`, `build_soldiers.py`)
+- When a site is captured, the side's flag runs up a new pole at the capture point over 4.5 s and waves (one instanced draw, up to 16 flags).
+- The capturing side's soldiers within 2.2 map units of the point cheer with their rifles up for 16 s, each man on his own beat. The cheer is a new 48-frame clip in the baked soldier rigs.
+- A hit of 30 damage or more on a city wall, gate or tower now brings down a short fall of dust and debris at the impact. Along with the wall's crack and break damage bands, the wall visibly crumbles in stages before the last hit drops it into rubble.
+
+### Battle look at distance (`EffectsRenderer.cs`, `EffectsRenderer.Combat.cs`, `EffectsRenderer.Tracks.cs`, `PerfFlags.cs`)
+- Muzzle flashes, volley flashes and their dust scale with the camera distance (up to 3.4x at the far zooms, with a glow past 1.6x). Heavy-gun smoke scales the same way, so firing lines read at the wide and middle zooms.
+- Tread marks no longer form a ladder of black rectangles. Each vehicle's marks chain from where its last mark ended, sit on the highest of three ground samples so bumps do not bury them, and are an earthy churned tone. On snow they are faint grey-blue ruts.
+- `-perf-off battlefx` restores the old flash sizes and track tint for A/B.
+
+### Models (`tools/blender`, rebuilt `.bytes` and atlases)
+- Scout buggy pintle gun: a detailed heavy machine gun (riveted receiver plates, top cover, sights, spade grips, perforated barrel jacket and a brass ammunition belt). It replaces the plain grey block and uses a new gunmetal `gun` material key.
+- Tank: the cupola has periscope hoods, a hinge, a handle, a locking wheel and a detailed machine gun. The barrel is smoother (28 segments), with a canvas mantlet cover, sleeve seams and latches.
+- The LOD1 and LOD2 models are unchanged in budget: the new detail is in LOD0, which is drawn close only.
+
+### FPS (stress scene: 8 civs, 8,000 units, 4,000 buildings; player built from this tree)
+Runs alternated off/on. The Unity editor was open, so the machine was not quiet.
+
+| run | far | middle | close |
+|---|---|---|---|
+| `-perf-off battlefx` (before) 1 | 28.9 | 14.6 | 39.0 |
+| on (after) 1 | 30.5 | 14.8 | 37.1 |
+| `-perf-off battlefx` (before) 2 | 29.8 | 13.9 | 32.8 |
+| on (after) 2 | 29.5 | 14.9 | 38.0 |
+
+The difference is within the noise. The middle segment's low frame rate is the existing cost of its instance count, the same off and on.
+
+### Release notes
+- Fixed vehicles driven from the body cam moving in stop-and-go bursts; they now drive smoothly and stop when you let go.
+- Tanks: hold the right mouse button in the body cam to look through the gunner's sight, with its reticle and the jolt of the main gun.
+- Soldiers manning a trench now stand on its fire step and fire over the parapet.
+- Capturing a site raises your flag there, and your soldiers nearby cheer.
+- City walls now crumble in stages under fire before they fall.
+- Muzzle flashes and gun smoke now read from the wider zooms.
+- Tread marks are now continuous earthy ruts (pale ruts in snow) instead of dark blocks.
+- More detailed models: the scout buggy's machine gun, the tank's cupola and gun barrel.

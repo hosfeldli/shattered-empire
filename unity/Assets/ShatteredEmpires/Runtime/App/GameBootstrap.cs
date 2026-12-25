@@ -1005,7 +1005,7 @@ namespace SE.Runtime.App
             atmosphere.Update(world, session.Weather, new float3(rts.Focus.x, rts.Focus.y, rts.Focus.z), rts.Distance, fx, time, dt);
             BodyCamPresent();
             Mark(7, ref tq);
-            fx.Wind = atmosphere.WindMap;
+            fx.Wind = atmosphere.WindMap; fx.GroundSnow = atmosphere.SnowCover;   // trailer pass 3: tread marks in snow
             if (fx.GroundAt == null) fx.GroundAt = world.GroundHeight;
             if (fx.TreesNear == null && terrain != null) fx.TreesNear = terrain.TreeCrowns;
             if (phase == Phase.Playing) RepairDroneFx(dt);   // 2026-12-23: welding sparks and launch sounds (GameBootstrap.RepairDrones.cs)
@@ -1097,6 +1097,7 @@ namespace SE.Runtime.App
         }
 
         static bool IsDefence(string type) => type == "bunker" || type == "guard_post" || type == "fort" || type == "aa_battery";
+        static bool IsWallPiece(string type) => type == "city_wall" || type == "city_gate" || type == "wall_tower";   // trailer pass 3
 
         void UpdateAudio(float dt)
         {
@@ -1160,6 +1161,9 @@ namespace SE.Runtime.App
                     case "capture":
                         var capturePoint = EventPoint(e, false, 0);
                         fx.Capture(capturePoint, session.CivColor(e.Owner).xyz);
+                        // trailer pass 3: the side's flag goes up a pole by the capture point and its men there cheer
+                        fx.FlagRaise(capturePoint, session.CivColor(e.Owner).xyz);
+                        units.NoteCapture(capturePoint.x, capturePoint.z, e.Owner, time);
                         audioDirector?.Play("capture", capturePoint, .75f, 8, 0, rts.Distance);
                         break;
                     case "fire":
@@ -1391,6 +1395,10 @@ namespace SE.Runtime.App
                         float collapseRadius = EffectsRenderer.BuildingRadius(knownBuilding ? struckBuilding.Type : null, .35f);
                         // R48: a hit is masonry dust and chips; a shell's or rocket's blast on the building comes with its own 'impact'
                         if (e.Outcome == "destroyed") fx.BuildingCollapse(p, collapseRadius); else fx.BulletStrike(p, false, true);
+                        // trailer pass 3 (user: "a wall that crumbles in stages, not in one step"): a shell's hit on a wall piece
+                        // brings a section of it down (a short dust fall at the hit) as its faces crack and its top breaks away
+                        // (CityRenderer.Walls.cs damage bands), before the last hit drops the piece into rubble
+                        if (e.Outcome != "destroyed" && knownBuilding && e.Damage >= 30 && IsWallPiece(struckBuilding.Type)) fx.BuildingCollapse(p, collapseRadius * .4f);
                         if (e.Outcome == "destroyed") audioDirector?.Collapse(p, collapseRadius, rts.Distance);   // world: crack, fall, settle
                         else audioDirector?.Strike(p, false, true, rts.Distance);
                         break;
@@ -1533,7 +1541,7 @@ namespace SE.Runtime.App
                         var position = new float3(xz.x, world.GroundHeight(xz.x, xz.y), xz.y);
                         if (!Near(position, 17)) continue;
                         fx.EngineTrail(position, new float3(unit.Motion.Vx, 0, unit.Motion.Vz), unit.Hp < 35, atmosphere.Rain < .35f);
-                        fx.TrackMark(position, new float3(unit.Motion.Vx, 0, unit.Motion.Vz), type.Contains("tank") || type.Contains("artillery") ? .16f : .12f, atmosphere.Wet);   // tracks and ruts (world pass)
+                        fx.TrackMark(unit.Id, position, new float3(unit.Motion.Vx, 0, unit.Motion.Vz), type.Contains("tank") || type.Contains("artillery") ? .16f : .12f, atmosphere.Wet);   // tracks and ruts (world pass)
                         budget++;
                     }
                 }

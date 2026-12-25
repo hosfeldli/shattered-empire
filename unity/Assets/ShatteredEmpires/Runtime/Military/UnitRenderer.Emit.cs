@@ -556,6 +556,10 @@ namespace SE.Runtime.Military
                         if (view.TrenchNearest(wt, wx, wz, out float tsx, out float tsz, out _, out _, out _, out _) < .3f) { wx = tsx; wz = tsz; }
                         fx = math.lerp(fx, wx, trenchBlend);
                         fz = math.lerp(fz, wz, trenchBlend);
+                        // trailer pass 3: up on the fire step at the front wall (as UnitRenderer.cs)
+                        float onStep = trenchBlend * math.smoothstep(0f, 1f, trenchIn[slot]);
+                        math.sincos(trenchFacing, out float stepS, out float stepC);
+                        fx += stepS * FireStepOut * onStep; fz += stepC * FireStepOut * onStep;
                     }
                     int coverIndex = slot * MaxFigures + math.min(f, MaxFigures - 1);
                     if (chooseCover)
@@ -656,7 +660,7 @@ namespace SE.Runtime.Military
                     float stand = trench ? math.smoothstep(0f, 1f, drop) * trenchBlend : 0f;
                     bool hopping = trenchShift && drop > .02f && drop < .98f;
                     float hopLift = hopping ? math.sin(drop * math.PI) * .012f : 0f;
-                    var foot = new float3(fx, trench ? fy + .004f * stand + hopLift : math.max(fy, ground - 0.05f), fz);
+                    var foot = new float3(fx, trench ? fy + (.004f + FireStepLift) * stand + hopLift : math.max(fy, ground - 0.05f), fz);
                     float figureFacing = stand > .5f ? trenchFacing + j * .25f : facing + j * .20f + settle * (TraitB(seed, 44) - .5f) * 1.8f;
                     int pose = PoseAuto;
                     if (!moving)

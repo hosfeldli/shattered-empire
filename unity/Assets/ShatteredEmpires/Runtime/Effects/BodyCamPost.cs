@@ -19,7 +19,7 @@ namespace SE.Runtime.Effects
     /// </summary>
     public sealed class BodyCamPost : System.IDisposable
     {
-        static readonly int ShockId = Shader.PropertyToID("_SE_BodyCam"), FeedId = Shader.PropertyToID("_SE_BodyCam2"), SunId = Shader.PropertyToID("_SE_BodyCam3");
+        static readonly int ShockId = Shader.PropertyToID("_SE_BodyCam"), FeedId = Shader.PropertyToID("_SE_BodyCam2"), SunId = Shader.PropertyToID("_SE_BodyCam3"), SightId = Shader.PropertyToID("_SE_BodyCam4");
         readonly BodyCam view;
         readonly Material material;
         readonly FootagePass pass;
@@ -46,6 +46,7 @@ namespace SE.Runtime.Effects
             material.SetVector(ShockId, new Vector4(view.Static, view.Black, view.Blur, view.Whiteout));
             material.SetVector(FeedId, new Vector4(view.Glitch, Time.time % 600f, Mathf.Max(.2f, view.Exposure), view.Shake));
             material.SetVector(SunId, new Vector4(view.SunView.x, view.SunView.y, view.Glare, view.SceneGain));
+            material.SetVector(SightId, new Vector4(view.SightView, view.SightJolt, view.SightSlew, 0f));   // trailer pass 3: the tank gunner's sight
         }
 
         void BeginCamera(ScriptableRenderContext context, Camera cam)

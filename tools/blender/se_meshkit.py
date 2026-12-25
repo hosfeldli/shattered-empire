@@ -48,6 +48,7 @@ PAL = {
     'skirt':  ((.80, .82, .76), ARMOR),   # vehicles lane: the atlas skirt tone (se_atlas), painted armour here
     'dark':   ((.22, .23, .22), ARMOR),   # unpainted dark fittings
     'steel':  ((.50, .53, .52), ARMOR),   # bare steel, tools
+    'gun':    ((.15, .155, .16), ARMOR),   # trailer pass 3: blackened gun steel (machine guns, barrels seen up close)
     'rubber': ((.15, .15, .15), RUBBER),
     'glass':  ((.30, .48, .58), GLASS),
     'optic':  ((.20, .60, .70), GLASS),
