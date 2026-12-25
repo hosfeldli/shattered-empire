@@ -47,6 +47,7 @@ Shader "SE/InstancedLit"
         // _SE_BodyCamFill its ambient fill (0 otherwise; a camera on a hull or a helmet shows shadowed faces close up)
         float _SE_FirstPerson;
         float _SE_BodyCamFill;
+        float _SE_Tactical;   // trailer pass 4: 0..1 the tactical-zoom team rim (-perf-off tactical)
         float _SE_Soldier2;   // trailer pass 4: close soldiers' material detail on (1) or off (-perf-off soldier2)
 
         // Skinned soldiers (tools/blender/build_soldiers.py): every vertex is rigid to one bone (uv0.x);
@@ -478,6 +479,14 @@ Shader "SE/InstancedLit"
                 {
                     color = color * max((half)_SE_UnitLift, 1.0h) + SRGBToLinear(saturate(albedo)) * SE_Ambient(n) * .3h + SE_UnitRim(n, viewDir, i.positionWS);
                     color = SE_UnitNightLift(color, SRGBToLinear(saturate(albedo)), n, viewDir);   // daynight: units read at night
+                    // trailer pass 4 tactical: a thin rim of the team's colour round troops and vehicles between combat and
+                    // tactical zoom, so a side reads without the rings and a squad stands off the grass as a silhouette
+                    UNITY_BRANCH if (_SE_Tactical > .01)
+                    {
+                        half rim = pow(1.0h - saturate(dot(n, viewDir)), 3.5h) * saturate(1.0h - n.y * 1.2h);   // the sides, not the deck
+                        half3 tc = SRGBToLinear(saturate(i.team.rgb)); tc = saturate((tc - min(tc.r, min(tc.g, tc.b)) * .85h) / max(max(tc.r, max(tc.g, tc.b)), .02h));   // the pure hue
+                        color += tc * rim * (half)(_SE_Tactical * .9) * (half)saturate(sun.shadowAttenuation * .5 + .6);
+                    }
                 }
                 // Tiny cutout geometry must never introduce invalid HDR values into the
                 // bloom pyramid. Vegetation is diffuse and cannot become an emissive flare.
