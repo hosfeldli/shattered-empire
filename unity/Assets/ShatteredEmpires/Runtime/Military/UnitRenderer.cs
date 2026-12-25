@@ -98,6 +98,13 @@ namespace SE.Runtime.Military
         public int Instances { get; private set; }
         /// <summary>Last frame's cost by phase (diagnostics and stall attribution).</summary>
         public double PositionsMs, BuildMs, UploadMs;
+        /// <summary>fb/midfps: last frame's unit cost split finer (diagnostics, the stress scene's "SCALE sub" line).</summary>
+        public static readonly string[] SubNames = { "pass1", "avoid", "prepass", "rigsq", "simplesq", "vehicle", "other", "emit", "icons", "glyphs", "casualties", "upload", "merged" };
+        public readonly double[] SubMs = new double[13];
+        const int SubPass1 = 0, SubAvoid = 1, SubPrepass = 2, SubRig = 3, SubSimple = 4, SubVehicle = 5, SubOther = 6, SubEmit = 7, SubIcons = 8, SubGlyphs = 9, SubCasualties = 10, SubUpload = 11, SubMerged = 12;
+        long subLast;
+        static readonly double SubTick = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        void SubMark(int k) { long now = System.Diagnostics.Stopwatch.GetTimestamp(); SubMs[k] += (now - subLast) * SubTick; subLast = now; }
         /// <summary>Units skipped this frame because they are outside the view (perf pass 2; PerfFlags.LegacyUnitCull turns it off).</summary>
         public int Culled { get; private set; }
         /// <summary>How far outside the view frustum (world units) a unit is still built: shadows and the screen edge.</summary>
@@ -134,8 +141,12 @@ namespace SE.Runtime.Military
         /// units tall: about 105 / eye distance pixels at 1080p, so beyond ~24 he is under 5 px and four simple figures
         /// read the same as twelve rigs. Ultra keeps the pre-phase-2 look (everything in view in full detail, all shadows).
         /// </summary>
+        /// <summary>The "Large battle detail" tier last applied (<see cref="ApplyBattleDetail"/>).</summary>
+        public int BattleTier { get; private set; } = 2;
+
         public void ApplyBattleDetail(int tier)
         {
+            BattleTier = tier;
             const float Inf = float.PositiveInfinity;
             switch (tier)
             {
@@ -144,6 +155,12 @@ namespace SE.Runtime.Military
                 case 2: FullDetailDistance = 24f; VehicleDetailDistance = 34f; SimpleFigures = 4; SparseFigureDistance = 60f; ShadowLodDistance = 34f; break;
                 default: FullDetailDistance = Inf; VehicleDetailDistance = Inf; SimpleFigures = 4; SparseFigureDistance = Inf; ShadowLodDistance = Inf; break;
             }
+            // fb/midfps (2026-12-25): the multi-part vehicles (80 track links a side pair, seven road wheels each probing the
+            // ground, turret, barrel, trim) cost ~35 us apiece on the main thread and ~2,000 triangles of links alone; past
+            // ~14 eye distance a tank is under ~15 px long and its merged LOD 1 (the same hull, tracks and wheels baked in one
+            // mesh, built by the Burst emitter) looks the same. Every combat and tactical zoom view stays within it.
+            // -perf-legacy vehiclelod keeps the old distances.
+            if (!PerfFlags.LegacyVehicleLod && tier <= 2) VehicleDetailDistance = tier <= 0 ? 10f : tier == 1 ? 12f : 14f;
             // client phase 3 (B9): where rigged figures switch to the art agent's LOD 1 / LOD 2 meshes (GPU-selected; the
             // array is shared by the soldier batches, so it is updated in place). ~10 px tall at 10 units, ~6 px at 18.
             SoldierLodDistances[0] = tier <= 0 ? 6f : tier == 1 ? 8f : tier == 2 ? 10f : 14f;
@@ -420,6 +437,7 @@ namespace SE.Runtime.Military
         public unsafe void Update(UnitStore store, WorldModel world, Func<int, float4> civColor, float camX, Vector3 focus, float camDist, float time, float dt, StructureStore structures = null)
         {
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            Array.Clear(SubMs, 0, SubMs.Length); subLast = t0;
             frameDt = Mathf.Clamp(dt, 0f, .1f);
             frameNo++;
             ConfigureBatches(!PerfFlags.LegacyUnitBounds);   // scale phase 2: tight bounds (set before Clear resets the tracking)
@@ -456,6 +474,7 @@ namespace SE.Runtime.Military
                 }
             }
             Ensure(store.SlotCount);
+            LastWallPieces = wallPieces.Count; LastFootprintTiles = footprints.Count;   // fb/midfps diagnostics
             frameTime = time;
             SetAirZoom(camDist, Camera.main);   // airhimars: aircraft draw-height compression for this zoom (UnitRenderer.Flight.cs)
             int level = camDist > StrategicDistance ? 0 : camDist > OperationalDistance ? 1 : 2;
@@ -493,6 +512,7 @@ namespace SE.Runtime.Military
             }
             else Pass1Jobs(store, grid, time, dt);   // client phase 3: Burst job over the plain ground slots (UnitRenderer.Jobs.cs)
             SquadLosses(store, world, time);   // fb/deaths: men a squad lost fall where they stood (UnitRenderer.Casualties.cs)
+            SubMark(SubPass1);
             long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
             PassTwo(store, world, structures, civColor, camX, focus, camDist, time, dt, t0, t1, grid, view, level, cullView, vehicleScale, markerScale,
                 eyeU, fullD2, vehicleD2, sparseD2, simpleFigures, cullMargin);
@@ -565,13 +585,17 @@ namespace SE.Runtime.Military
         {
             int drawn = 0;
             BuildAvoidance(store, focus, camDist, level);   // men step round vehicles, other squads and trees (UnitRenderer.Formation.cs)
+            SubMark(SubAvoid);
             // client phase 3 (B1, UnitRenderer.Emit.cs): cull and ground heights up front (Burst), simple instances queued for
             // the Burst emitter; -perf-legacy unitemit builds everything here as before
             emitting = !PerfFlags.LegacyUnitEmit;
             int visible = store.SlotCount;
             if (emitting) { BeginEmit(); visible = GroundPrepass(store, world, grid, view, camX, level, cullView, cullMargin, markerScale, camDist); }
+            SubMark(SubPrepass);
+            int subCat = SubOther;
             for (int it = 0; it < visible; it++)
             {
+                SubMark(subCat); subCat = SubOther;
                 int s = emitting ? visSlot[it] : it;
                 ref var u = ref store.Records[s];
                 if (!u.InUse || SE.Runtime.Horde.HordeTypes.Is(store.Types, u.TypeIndex)) continue;   // the Blight draws itself (HordeRenderer)
@@ -746,9 +770,30 @@ namespace SE.Runtime.Military
                 if (kind == Kind.Launcher) LauncherStep(s, u.Flags, moving);   // pod and stabilisers (UnitRenderer.Launcher.cs)
                 if (closeVehicle && kind != Kind.Infantry && kind != Kind.Mortar && kind != Kind.Exo && !IsAir(kind))
                 {
+                    subCat = SubVehicle;
+                    // fb/midfps: past VehicleSliceDistance rebuilt every 2nd frame and replayed between (UnitRenderer.Slicing.cs)
+                    int every = IsPov(s) ? 1 : VehicleEvery();
+                    if (SliceReplay(s, u.Id, p, 0, every)) continue;
+                    var slice = BeginSliceRecord(s, u.Id, every, out float sliceDt);
+                    float keepDt = frameDt;
+                    if (sliceDt >= 0f) frameDt = sliceDt;   // suspension and turret springs advance by the time since the last build
                     AddVehicle(kind, s, p, sc, body, team, shotAge, view, moving, u.Motion.Equipment, (int)((u.Flags >> 17) & 7));
                     if (kind == Kind.FieldGun) AddCrew(u.Id, p, yaw[s], 3, body, time, view, x, z);
+                    frameDt = keepDt;
+                    if (slice != null) EndSliceRecord(slice, p, 0);
                     continue;
+                }
+                // fb/midfps: a ground vehicle as its merged LOD or stand-in, past VehicleSliceDistance: rebuilt every 2nd frame
+                // and replayed between (UnitRenderer.Slicing.cs; key 1 keeps it apart from a detailed build of the same slot)
+                UnitSlice mergedSlice = null;
+                float mergedKeepDt = frameDt;
+                if (!IsFoot(kind) && !IsAir(kind))
+                {
+                    subCat = SubMerged;
+                    int every = IsPov(s) ? 1 : MergedEvery();
+                    if (SliceReplay(s, u.Id, p, 1, every)) continue;
+                    mergedSlice = BeginSliceRecord(s, u.Id, every, out float mergedDt);
+                    if (mergedDt >= 0f) frameDt = mergedDt;
                 }
                 switch (kind)
                 {
@@ -771,13 +816,31 @@ namespace SE.Runtime.Military
                         bool keepValid = keptArmor >= 0 && keptArmor < store.SlotCount && store.Records[keptArmor].InUse && coverBlend[s] > 0f && !moving;
                         coverArmor[s] = underFire && !moving && kind != Kind.Mortar ? FindCoverArmor(s, u.Owner, store, grid) : keepValid ? keptArmor : -1;
                         int deployHint = (u.Flags & DeployedFlag) != 0 ? 2 : (u.Flags & SettingUpFlag) != 0 ? 1 : 0;
+                        subCat = close ? SubRig : SubSimple;
                         if (emitting && !close)   // B1: simple figures built by the Burst emitter (UnitRenderer.Emit.cs SquadJob)
                             PushSquad(s, u.Id, kind, x, z, ground, yaw[s], moving, target > 0 || shotAge < 2.4f, shotAge, body, u.Motion.Equipment,
                                 (u.Flags & 256) != 0, underFire, threat, deployHint, AliveMen(s, u.Id, u.Hp), (u.Flags >> 17) & 7, (u.Flags >> 20) & 3, view);
-                        else
-                            squadCheer = cheerCount > 0 && CheersAt(x, z, u.Owner, time);
-                            AddSquad(s, u.Id, kind, p, yaw[s], close ? 2 : 1, moving, target > 0 || shotAge < 2.4f, time, dt, shotAge, body, ground, view, x, z, u.Motion.Equipment,
-                                (u.Flags & 256) != 0, underFire, threat, deployHint, AliveMen(s, u.Id, u.Hp), (u.Flags >> 17) & 7, (u.Flags >> 20) & 3);
+                        // fb/midfps: trailer pass 3 put the cheer test between this else and AddSquad, so every squad handed to the
+                        // Burst emitter was built a second time here (its simple figures drawn twice and its men's springs stepped
+                        // twice a frame); -perf-legacy squadtwice restores that for A/B timing
+                        if (!(emitting && !close) || PerfFlags.LegacySquadTwice)
+                        {
+                            int alive = AliveMen(s, u.Id, u.Hp);
+                            // fb/midfps: a distant rigged squad is rebuilt every 2nd / 3rd frame and replayed between (UnitRenderer.Slicing.cs)
+                            bool sliceable = close && u.Id != PovUnit && OrbitRange <= 0f && !(torsoOf[s] == Detail.Rifle && ((u.Motion.Equipment >> KitFlameShift) & 3) != 0);
+                            int every = sliceable ? SquadEvery() : 1;
+                            if (!SliceReplay(s, u.Id, p, alive, every))
+                            {
+                                var slice = BeginSliceRecord(s, u.Id, every, out float sliceDt);
+                                float keepDt = frameDt;
+                                if (sliceDt >= 0f) frameDt = sliceDt;   // the men advance by the time since their last build
+                                squadCheer = cheerCount > 0 && CheersAt(x, z, u.Owner, time);
+                                AddSquad(s, u.Id, kind, p, yaw[s], close ? 2 : 1, moving, target > 0 || shotAge < 2.4f, time, sliceDt >= 0f ? sliceDt : dt, shotAge, body, ground, view, x, z, u.Motion.Equipment,
+                                    (u.Flags & 256) != 0, underFire, threat, deployHint, alive, (u.Flags >> 17) & 7, (u.Flags >> 20) & 3);
+                                frameDt = keepDt;
+                                if (slice != null) EndSliceRecord(slice, p, alive);
+                            }
+                        }
                         if (close && droneTeam[s] && !moving) AddDroneCase(x, z, yaw[s], body, view);   // UnitRenderer.RepairDrone.cs
                         break;
                     }
@@ -846,18 +909,25 @@ namespace SE.Runtime.Military
                         break;
                 }
                 OperationalKit(kind, s, p, sc, u.Motion.Equipment, level);   // UnitRenderer.UpgradeKit.cs
+                if (mergedSlice != null) { frameDt = mergedKeepDt; EndSliceRecord(mergedSlice, p, 1); }
             }
-            if (emitting) { FinishEmit(view, time, dt); emitting = false; }   // B1: squads, sort, one append per batch half
+            SubMark(subCat);
+            if (emitting) { FinishTracks(); FinishEmit(view, time, dt); emitting = false; }   // fb/midfps: track links (UnitRenderer.Tracks.cs); B1: squads, sort, one append per batch half
+            SubMark(SubEmit);
             EndIcons();   // fb/readable: clusters into icons and count labels
+            SubMark(SubIcons);
             BuildingGlyphs(structures, world, civColor, camX, focus, camDist, time);   // §37 building-type cards (UnitRenderer.BuildingGlyphs.cs)
             RankBadges(structures, world, civColor, camX, focus, camDist);   // fb/readable: facility level badges (UnitRenderer.RankBadges.cs)
+            SubMark(SubGlyphs);
             DrawCasualties(time, world, focus, camDist);
+            SubMark(SubCasualties);
             long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
             foreach (var b in batches) b.Upload();
             foreach (var b in details) b.Upload();
             foreach (var b in soldiers) b?.Upload();
             UploadMerged();
             UploadReadability();
+            SubMark(SubUpload);
             long t3 = System.Diagnostics.Stopwatch.GetTimestamp();
             double f = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             PositionsMs = (t1 - t0) * f; BuildMs = (t2 - t1) * f; UploadMs = (t3 - t2) * f;
@@ -1564,7 +1634,13 @@ namespace SE.Runtime.Military
             if (tracked)
             {
                 // vehicles lane (2026-12-22): 40 shorter links a side (was 26 long plates: a toy track up close)
-                for (int side = -1; side <= 1; side += 2) for (int link = 0; link < TrackLinks; link++)
+                // fb/midfps: the same links placed by a Burst job (UnitRenderer.Tracks.cs); the loop below is the legacy path
+                if (TrackJobOn)
+                {
+                    float run = 1f / math.max(.01f, scale);
+                    PushTrack(at, rot, prop * scale, scale, (treadTravel[slot] - treadTurn[slot]) * run, (treadTravel[slot] + treadTurn[slot]) * run);
+                }
+                else for (int side = -1; side <= 1; side += 2) for (int link = 0; link < TrackLinks; link++)
                 {
                     float travel = (treadTravel[slot] + side * treadTurn[slot]) / math.max(.01f, scale);   // a pivot turns the tracks against each other (UnitRenderer.Vehicles.cs)
                     TrackPoint(link / (float)TrackLinks + travel / TrackLength(), out float ty, out float tz, out float tangentAngle);
@@ -2013,6 +2089,7 @@ namespace SE.Runtime.Military
             DisposeMerged();
             DisposeReadability();
             DisposeEmit();   // B1 (UnitRenderer.Emit.cs)
+            DisposeTracks();   // fb/midfps (UnitRenderer.Tracks.cs)
             foreach (var r in rigs) r?.Dispose();
         }
     }

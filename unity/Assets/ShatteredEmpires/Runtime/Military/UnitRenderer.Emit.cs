@@ -144,6 +144,7 @@ namespace SE.Runtime.Military
             if (primCount == prims.Length) Array.Resize(ref prims, Math.Max(256, prims.Length * 2));
             ref var p = ref prims[primCount++];
             p.Target = target; p.Quat = quat ? 1 : 0; p.Pos = unityPos; p.Yaw = unityYaw; p.Rot = q.value; p.Scale = s; p.Color = c;
+            primRecord?.NotePrim(p);   // fb/midfps: a sliced unit's build (UnitRenderer.Slicing.cs)
         }
 
         /// <summary>A model instance from a map position and map yaw: queued for the Burst emitter, or added at once (legacy).</summary>
