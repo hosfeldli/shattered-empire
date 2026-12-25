@@ -310,6 +310,7 @@ namespace SE.Runtime.Effects
                 }
             }
             Detonated?.Invoke(new BlastInfo { Point = p, Radius = D * .5f, Strength = k, Kind = c.Kind, Air = air });
+            if (!offView) BattleHaze = math.min(1.5f, BattleHaze + .05f * math.min(k, 2f));   // trailer pass 4 smokelight
             if (offView)
             {
                 EmitBlast(p + new float3(0, D * .4f, 0), new float3(0, .05f, 0) + Wind * .05f, D * 1.6f * boost, D * .5f, 5f + 3f * c.Smoke,

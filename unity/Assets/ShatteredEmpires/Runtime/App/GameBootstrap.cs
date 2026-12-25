@@ -971,6 +971,9 @@ namespace SE.Runtime.App
             // nothing changes past a distance of 2.5 (every tactical and strategic zoom)
             units.OrbitRange = !SE.Runtime.PerfFlags.OffSoldier2 && rts.Distance < 2.5f && rts.Cam != null ? Mathf.Lerp(.9f, .45f, Mathf.InverseLerp(.8f, 2.5f, rts.Distance)) + (rts.Cam.transform.position - MapSpace.ToUnity(rts.Focus)).magnitude * .5f : 0f;
             Shader.SetGlobalFloat(Soldier2Id, SE.Runtime.PerfFlags.OffSoldier2 ? 0f : 1f);
+            fx.SettleHaze(dt);
+            Shader.SetGlobalFloat(SmokeLightId, SE.Runtime.PerfFlags.OffSmokeLight ? 0f : 1f);
+            atmosphere.ShaftBoost = SE.Runtime.PerfFlags.OffSmokeLight ? 1f : 1f + .9f * Mathf.Min(1f, fx.BattleHaze);
             Shader.SetGlobalFloat(MireWetId, SE.Runtime.PerfFlags.OffMireWet ? 0f : 1f);
             if (units.OrbitRange > 0f) units.OrbitEye = Vector3.Lerp(rts.Cam.transform.position, MapSpace.ToUnity(rts.Focus), .5f);
             using (UnitsMarker.Auto()) units.Update(session.Units, world, session.CivColor, camX, rts.Focus, rts.Distance, time, dt, session.Structures);

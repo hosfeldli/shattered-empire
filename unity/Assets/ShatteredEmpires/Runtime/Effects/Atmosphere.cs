@@ -48,6 +48,8 @@ namespace SE.Runtime.Effects
         ShadowsMidtonesHighlights tones;
         DepthOfField dof;
         public float Glare = 1;
+        /// <summary>Trailer pass 4 smokelight: the sun shafts' strength times this (battle haze thickens the beams); 1 off.</summary>
+        public float ShaftBoost = 1f;
         public float Cloud, Rain, Storm, Fog, Wet;
         /// <summary>At the view, eased (weather pass 2026-12-12): Cold 0..1 (precipitation falls as snow above .5), lying
         /// SnowCover 0..1, and Gust 0..1 (slow eased gusting, stronger in storms; also _SE_Wind.w).</summary>
@@ -548,7 +550,7 @@ namespace SE.Runtime.Effects
             {
                 shafts ??= new SunShafts();
                 float elevation = Mathf.Asin(Mathf.Clamp(-sun.transform.forward.y, -1f, 1f)) * Mathf.Rad2Deg;
-                shafts.Draw(cam, DepthAvailable, .28f * BShafts[look] * T(TShafts) * Mathf.Clamp01(1f - overcast * 1.1f) * Dim * (1f - night) * (1f - .5f * gloom), elevation, camDistance, BShaftHaze[look]);
+                shafts.Draw(cam, DepthAvailable, .28f * ShaftBoost * BShafts[look] * T(TShafts) * Mathf.Clamp01(1f - overcast * 1.1f) * Dim * (1f - night) * (1f - .5f * gloom), elevation, camDistance, BShaftHaze[look]);
             }
             var windU = MapSpace.W(WindMap);
             // Cloud fields drift by an integrated offset (wind x time would jump whenever the wind changed);
