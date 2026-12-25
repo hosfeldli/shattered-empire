@@ -370,6 +370,7 @@ namespace SE.Runtime.Effects
                 // the ground scorched and torn: the merged battle-damage mask; big blasts also leave a charred decal
                 StampDamage(p, D * .55f, .3f * math.min(k, 1.6f), .2f * math.min(k, 1.6f));
                 if (D >= .45f) Scorch(p, D * .45f);
+                CloseBlast(p, floor, k, D, earth, dust, detail);   // trailer pass 4: blast2 (column, shock, crater fill; close cameras only)
             }
 
             // the smoke it leaves: sun-lit billows that hang low for 10 to 20 s, spreading and thinning as the wind carries them
