@@ -16,6 +16,13 @@ namespace SE.Runtime.Effects
         readonly RaisedFlag[] raisedFlags = new RaisedFlag[16];
         int raisedCount;
         InstanceBatch flagParts;
+        // trailer pass 4: the cloth (SE/FlagCloth: a grid bent into a wave in its vertex shader, the side's colours and emblem)
+        Mesh flagCloth; Material flagClothMat; MaterialPropertyBlock flagProps;
+        static readonly int FlagColorId = Shader.PropertyToID("_FlagColor"), FlagTimeId = Shader.PropertyToID("_FlagTime"),
+            FlagDroopId = Shader.PropertyToID("_FlagDroop"), FlagSizeId = Shader.PropertyToID("_FlagSize");
+        struct ClothDraw { public Matrix4x4 M; public float3 Color; public float Time, Droop; }
+        readonly ClothDraw[] clothDraws = new ClothDraw[16];
+        int clothCount;
         const float PoleHeight = .3f, FlagW = .11f, FlagH = .068f, RaiseTime = 4.5f;
         const int FlagPanels = 6;
 
@@ -33,6 +40,7 @@ namespace SE.Runtime.Effects
             if (raisedCount == 0 && flagParts == null) return;
             if (flagParts == null) flagParts = new InstanceBatch(MeshKit.Box, RenderResources.Instanced, 256) { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e4f) };
             flagParts.Clear();
+            clothCount = 0;
             var wind = math.normalizesafe(new float2(Wind.x, Wind.z), new float2(.8f, .6f));
             for (int i = 0; i < raisedCount; i++)
             {
@@ -52,6 +60,13 @@ namespace SE.Runtime.Effects
                 float t = f.Age * 5.2f, droop = math.lerp(.55f, .12f, math.saturate(f.Age / (RaiseTime + 1f)));
                 float baseYaw = math.atan2(wind.x, -wind.y);
                 float3 at = g + new float3(0, top - FlagH, 0) + new float3(0, 0, 0);
+                if (!PerfFlags.OffClothFlag && EnsureFlagCloth() && clothCount < clothDraws.Length)
+                {
+                    // trailer pass 4: the cloth flag, its hoist on the pole, flying downwind with a slow swing
+                    float yaw = baseYaw + math.sin(f.Age * .7f) * .18f;
+                    clothDraws[clothCount++] = new ClothDraw { M = Matrix4x4.TRS(at, (Quaternion)quaternion.RotateY(yaw), Vector3.one), Color = f.Color, Time = f.Age + i * 1.7f, Droop = droop };
+                    continue;
+                }
                 float seg = FlagW / FlagPanels, ang = baseYaw;
                 for (int k = 0; k < FlagPanels; k++)
                 {
@@ -66,8 +81,54 @@ namespace SE.Runtime.Effects
             flagParts.MarkDirty();
         }
 
-        void ClearFlagRaises() { raisedCount = 0; flagParts?.Clear(); flagParts?.MarkDirty(); }
-        void DrawFlagRaises(WrapImages images) => flagParts?.DrawImages(images);
-        void DisposeFlagRaises() { flagParts?.Dispose(); flagParts = null; }
+        void ClearFlagRaises() { raisedCount = 0; clothCount = 0; flagParts?.Clear(); flagParts?.MarkDirty(); }
+
+        void DrawFlagRaises(WrapImages images)
+        {
+            flagParts?.DrawImages(images);
+            if (clothCount == 0 || flagCloth == null) return;
+            var rp = new RenderParams(flagClothMat) { matProps = flagProps, shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On, receiveShadows = true, worldBounds = new Bounds(Vector3.zero, Vector3.one * 1e4f) };
+            for (int i = 0; i < clothCount; i++)
+            {
+                ref var c = ref clothDraws[i];
+                flagProps.SetColor(FlagColorId, new Color(c.Color.x, c.Color.y, c.Color.z, 1));
+                flagProps.SetFloat(FlagTimeId, c.Time);
+                flagProps.SetFloat(FlagDroopId, c.Droop);
+                flagProps.SetVector(FlagSizeId, new Vector4(FlagW, FlagH, 0, 0));
+                Graphics.RenderMesh(rp, flagCloth, 0, c.M);
+            }
+        }
+
+        /// <summary>The cloth's grid (24 x 12 cells, uv = position on the flag) and its material, made on first use.</summary>
+        bool EnsureFlagCloth()
+        {
+            if (flagCloth != null) return true;
+            var shader = Resources.Load<Shader>("Shaders/FlagCloth");
+            if (shader == null) return false;
+            flagClothMat = new Material(shader) { name = "SE Flag Cloth", hideFlags = HideFlags.DontSave };
+            flagProps = new MaterialPropertyBlock();
+            const int nx = 24, ny = 12;
+            var v = new Vector3[(nx + 1) * (ny + 1)]; var uv = new Vector2[v.Length]; var tri = new int[nx * ny * 6];
+            for (int y = 0, k = 0; y <= ny; y++)
+                for (int x = 0; x <= nx; x++, k++) { uv[k] = new Vector2(x / (float)nx, y / (float)ny); v[k] = new Vector3(uv[k].x * FlagW, uv[k].y * FlagH, 0); }
+            for (int y = 0, t = 0; y < ny; y++)
+                for (int x = 0; x < nx; x++)
+                {
+                    int a = y * (nx + 1) + x, b = a + 1, c = a + nx + 1, d = c + 1;
+                    tri[t++] = a; tri[t++] = c; tri[t++] = b; tri[t++] = b; tri[t++] = c; tri[t++] = d;
+                }
+            flagCloth = new Mesh { name = "SE Flag Cloth", vertices = v, uv = uv, triangles = tri, hideFlags = HideFlags.DontSave };
+            flagCloth.RecalculateNormals();
+            flagCloth.bounds = new Bounds(new Vector3(FlagW * .5f, FlagH * .3f, 0), new Vector3(FlagW * 1.4f, FlagH * 2f, FlagW * .6f));
+            return true;
+        }
+
+        void DisposeFlagRaises()
+        {
+            flagParts?.Dispose(); flagParts = null;
+            if (flagCloth != null) Object.Destroy(flagCloth);
+            if (flagClothMat != null) Object.Destroy(flagClothMat);
+            flagCloth = null; flagClothMat = null;
+        }
     }
 }
