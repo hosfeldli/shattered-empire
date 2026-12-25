@@ -522,6 +522,16 @@ namespace SE.Runtime.Effects
             if (whiteBalance != null) { whiteBalance.temperature.Override((BWarmth[look] + T(TWarmth)) * (1f - overcast * .5f) - 14f * night); whiteBalance.tint.Override(-9f * gloom * (1f - night)); }
             grading.postExposure.Override(Exposure + AcesExposure + flash * .8f + kick * .35f);
             grading.contrast.Override(Mathf.Lerp(8f, 4f, overcast) + AcesContrast + 6f * night);
+            // trailer pass 4 grade2 (user: "contrast, colour grading and bloom"): a firmer, richer grade (more contrast, a
+            // little more colour) and a lower bloom threshold so muzzle flashes, fires and blasts glow; day-night unchanged
+            if (!SE.Runtime.PerfFlags.OffGrade2)
+            {
+                grading.contrast.Override(grading.contrast.value + 7f);
+                grading.saturation.Override(grading.saturation.value + 6f);
+                bloom.threshold.Override(1.1f);
+                bloom.intensity.Override(bloom.intensity.value + .06f);
+            }
+            else bloom.threshold.Override(1.35f);
             if (liftGammaGain != null)
             {
                 liftGammaGain.lift.Override(Vector4.Lerp(BLift[look], new Vector4(1, 1, 1, 0), overcast * .5f));
