@@ -39,6 +39,8 @@ namespace SE.Runtime.App
         }
 
         public bool Has(string key) => values.ContainsKey(key);
+        /// <summary>Every option given (without its dashes).</summary>
+        public IEnumerable<string> Keys => values.Keys;
         /// <summary>Sets <paramref name="key"/> unless the command line gave it (e.g. -release-shots implies -mode observe).</summary>
         public void Default(string key, string value) { if (!values.ContainsKey(key)) values[key] = value; }
         public void Remove(string key) => values.Remove(key);

@@ -240,6 +240,7 @@ namespace SE.Runtime.UI
             var mode = UiKit.Segmented(items, current, SetWindowMode, null, 120);
             UiKit.SettingRow("Window mode", mode, c);
             UiKit.Text("Borderless fills the display without changing its resolution; windowed lasts for this session.", "se-settings-note", c);
+            UiKit.SettingRow("Play intro video on launch", UiKit.Switch(GameSettings.IntroVideo, v => GameSettings.IntroVideo = v), c);
         }
 
         static void SetWindowMode(string mode)
@@ -555,7 +556,7 @@ namespace SE.Runtime.UI
                     ApplyPreset(game, "high");
                     break;
                 case "Display":
-                    SetWindowMode("borderless");
+                    SetWindowMode("borderless"); GameSettings.IntroVideo = true;
                     break;
                 case "Audio":
                     var a = game?.Audio;

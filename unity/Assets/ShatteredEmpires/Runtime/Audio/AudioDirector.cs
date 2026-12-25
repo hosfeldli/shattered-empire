@@ -313,11 +313,28 @@ namespace SE.Runtime.Audio
         public void CinematicCity(float level, float3 position) { cinematicCityGain = Mathf.Clamp01(level); cinematicCityPoint = position; }
         public void CinematicDynamics(float intensity) { cinematicGain = Mathf.Clamp01(intensity); }
         public void StopCue(string key) { foreach (var voice in voices) if (voice.Key == key) { voice.Src.Stop(); voice.Until = 0; } }
+        /// <summary>
+        /// fb/intro (2026-12-25): while the boot intro plays, the title music waits (and no other score starts); releasing it
+        /// starts the menu theme from silence, so it fades in after the trailer's sound instead of under it.
+        /// </summary>
+        public bool ScoreHeld
+        {
+            get => scoreHeld;
+            set
+            {
+                if (scoreHeld == value) return;
+                scoreHeld = value;
+                if (!value && menuMusic) { menuMusic = false; MenuScore(true); }   // the theme the held menu asked for starts now
+            }
+        }
+        bool scoreHeld;
+
         public void MenuScore(bool on)
         {
+            if (on && scoreHeld) { menuMusic = true; return; }
             if (on && !menuMusic && scores.TryGetValue("menu", out var score))
             {
-                score.Stop(); score.clip = null;
+                score.Stop(); score.clip = null; score.volume = 0f;
                 // fb/titlescreen: the first title screen of a session opens on the menu theme; later visits pick from the playlist
                 if (!titleThemePlayed && RecordedAudio.Loops.TryGetValue("music_menu", out var theme))
                 { titleThemePlayed = true; lastTrack["menu"] = theme; score.clip = theme; score.time = 0; score.Play(); }
@@ -351,11 +368,11 @@ namespace SE.Runtime.Audio
             float riverDetail = Mathf.Pow(Mathf.Clamp01((14 - camDistance) / 11), 1.4f);
             Fade("river_close", localRiver ? riverDetail * riverNear * .52f * a : 0, dt);
             Fade("rain", rain * (.10f + close * .24f) * a, dt);
-            float score = cinematicMusic || menuMusic ? 0 : MusicVolume * Master * .30f;
+            float score = cinematicMusic || menuMusic || scoreHeld ? 0 : MusicVolume * Master * .30f;
             // The battle score rises with the fighting and falls back to the calm score after it.
             Score("calm", score * (1 - battleHeat), dt * .25f);
             Score("combat", score * Mathf.SmoothStep(0, 1, battleHeat * 1.3f), dt * .3f);
-            Score("menu", menuMusic && !cinematicMusic ? MusicVolume * Master * .58f : 0, dt * .4f);
+            Score("menu", menuMusic && !cinematicMusic && !scoreHeld ? MusicVolume * Master * .58f : 0, dt * .4f);
             Score("dread", cinematicMusic ? MusicVolume * Master * .55f * dread : 0, dt * .5f);
             urbanEcho = urbanNear;
             // Weather and war beds: heavy rain and storm wind take over from the light beds; at operational

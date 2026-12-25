@@ -38,6 +38,7 @@ namespace SE.Runtime.App
         public static string Start(int seed = 11, string key = "showcase", int port = DefaultPort)
         {
             if (!Application.isPlaying) return "enter Play Mode first (unity command editor.playmode start)";
+            IntroPlayer.SkipNow("showcase");
             var b = Boot;
             if (b == null) return "no GameBootstrap in the scene";
             string started = EnsureServer(port);
