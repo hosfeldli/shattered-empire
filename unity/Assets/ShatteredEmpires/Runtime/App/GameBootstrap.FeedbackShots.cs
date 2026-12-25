@@ -73,7 +73,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls" && battleKey != "fbrubble" && battleKey != "fbrubbleold") return false;
+            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;

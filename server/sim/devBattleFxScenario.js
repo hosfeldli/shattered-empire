@@ -52,9 +52,8 @@ export function stageBattleFx(game, key) {
   let field = null, dir = { x: 1, z: 0 }, best = -Infinity;
   for (let k = 0; k < 24; k++) for (let dist = 9; dist <= 24; dist += 2) {
     const a = k * Math.PI / 12, d = { x: Math.cos(a), z: Math.sin(a) };
-    if (d.x * toward.x + d.z * toward.z > .2) continue;
     const p = { x: wrapX(home.x + d.x * dist), z: home.z + d.z * dist };
-    if (game.sites.some((s) => distance(s, p) < 6) || distance(p, fb.field) < 9) continue;
+    if (game.sites.some((s) => distance(s, p) < 6) || distance(p, fb.field) < 7 || distance(p, city) < 7) continue;
     let n = 0, lo = Infinity, hi = -Infinity;
     for (let al = -6; al <= 6; al += 2) for (let sd = -6; sd <= 6; sd += 2) {
       const q = { x: wrapX(p.x + d.x * al - d.z * sd), z: p.z + d.z * al + d.x * sd };
@@ -63,7 +62,7 @@ export function stageBattleFx(game, key) {
       const e = w.elev[tileAt(q.x, q.z)]; lo = Math.min(lo, e); hi = Math.max(hi, e);
     }
     const s = n - (n ? (hi - lo) * 12 : 0) - dist * .04;
-    if (s > best) { best = s; field = p; dir = { x: -d.z, z: d.x }; }   // the lines face each other across the radial
+    if (s > best) { best = s; field = p; dir = d; }   // the lines face each other along the radial (yours nearer home)
   }
   if (!field) field = { x: wrapX(home.x - toward.x * 12), z: home.z - toward.z * 12 };
   const at = (along, side) => ({ x: wrapX(field.x + dir.x * along - dir.z * side), z: field.z + dir.z * along + dir.x * side });
