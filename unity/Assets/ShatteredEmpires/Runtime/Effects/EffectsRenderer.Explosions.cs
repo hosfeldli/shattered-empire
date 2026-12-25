@@ -403,6 +403,7 @@ namespace SE.Runtime.Effects
                     white, spray, .85f, 0f, 1.6f, -1.6f, 22f + R() * 14f, false, .5f, p.y);
             }
             if (offView) return;
+            CloseSplash(p, k, D, detail);   // trailer pass 4: splash (crown, wave rings, froth; close cameras only)
             int drops = (int)((10 + 10 * k) * detail);
             for (int i = 0; i < drops; i++)
             {
