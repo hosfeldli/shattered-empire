@@ -86,7 +86,7 @@ Notes:
 - From `Start`, the picture starts after about 4 to 5 s of black. Preparing takes 2 to 3 s during the boot frames, then it waits for smooth frames. Without the intro, the title appears at the same moment the video now starts.
 - The Settings toggle was not captured in a screenshot. It is a standard `UiKit.SettingRow` + `UiKit.Switch` under Display.
 
-`npm test`: see the lead report (server untouched).
+`npm test` (lane, once at the end): 930 passed, 1 skipped, 0 failed of 931, plus the load test 1/1. Server code is untouched.
 
 ## Release notes
 - The game now opens with the new trailer, full-screen before the title screen. Press any key, click or press a controller button to skip straight to the menu.
