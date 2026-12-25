@@ -135,6 +135,8 @@ namespace SE.Runtime.CameraControl
         float kickPitch, kickPitchV, kickYaw, kickYawV, kickBack, kickBackV;
         Quaternion adsRot = Quaternion.identity; bool adsHave;   // bodycam4: the shouldered eye's trailing rotation
         float eyeHeight = -1f, eyeHeightV;
+        /// <summary>Trailer pass 4: the view's sideways swing this frame, -1..1 (BodyCamPost's turn blur).</summary>
+        public float TurnBlur;
         float floorRise;   // trailer pass 4: how far the lens is held up over the Mire (CameraFloor)
         float stepPhaseLast; float lastSpeed;
         float trauma;
@@ -626,6 +628,13 @@ namespace SE.Runtime.CameraControl
                 }
                 else floorRise = Mathf.Lerp(floorRise, 0f, 1f - Mathf.Exp(-udt * 1.5f));
                 if (floorRise > 0f) at.y += floorRise;
+            }
+            // trailer pass 4 lens: how fast the view swings sideways (for the turn blur: -1..1, + to the right)
+            {
+                float dYaw = fresh ? 0f : Mathf.DeltaAngle(look.eulerAngles.y, rot.eulerAngles.y);
+                float want = Mathf.Clamp(dYaw / Mathf.Max(udt, 1e-3f) / 260f, -1f, 1f);
+                want = Mathf.Sign(want) * Mathf.Max(0f, Mathf.Abs(want) - .25f) / .75f;
+                TurnBlur = Mathf.Lerp(TurnBlur, want, 1f - Mathf.Exp(-udt / .05f));
             }
             eye = at; look = rot; fresh = false;
             units.PovEye = eye; units.PovEyeOk = true;   // bodycam2: the close figures' range (UnitRenderer.CloseSoldier.cs)
