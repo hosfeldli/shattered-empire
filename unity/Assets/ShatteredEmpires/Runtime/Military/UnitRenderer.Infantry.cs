@@ -142,7 +142,8 @@ namespace SE.Runtime.Military
         /// </summary>
         int BeginFigures(int slot, int figures)
         {
-            int known = figFrame[slot] == frameNo - 1 || figFrame[slot] == frameNo ? figKnown[slot] : 0;
+            // fb/midfps: a sliced squad (UnitRenderer.Slicing.cs) is built every 2nd or 3rd frame; its men stay known over the gap
+            int known = figFrame[slot] <= frameNo && frameNo - figFrame[slot] <= figGap ? figKnown[slot] : 0;
             figFrame[slot] = frameNo; figKnown[slot] = figures;
             return known;
         }
@@ -208,13 +209,20 @@ namespace SE.Runtime.Military
             }
             else
             {
-                float sdt = Mathf.Min(dt, .05f);
                 float w = 3.2f + 4.6f * t2;   // motion pass: a wider spread of reaction, so men start and stop on their own beats
-                relVx[i] += (w * w * (ox - relX[i]) - 2f * w * relVx[i]) * sdt;
-                relVz[i] += (w * w * (oz - relZ[i]) - 2f * w * relVz[i]) * sdt;
-                float rv = relVx[i] * relVx[i] + relVz[i] * relVz[i];
-                if (rv > 1.44f) { float c = 1.2f / Mathf.Sqrt(rv); relVx[i] *= c; relVz[i] *= c; }
-                relX[i] += relVx[i] * sdt; relZ[i] += relVz[i] * sdt;
+                // fb/midfps: a sliced squad (UnitRenderer.Slicing.cs) is built every 2nd / 3rd frame: its springs take the whole
+                // gap in steps of at most .05 s (one clamped step, as every frame, would leave its men lagging their places)
+                float left = figGap > 1 ? Mathf.Min(dt, .25f) : Mathf.Min(dt, .05f);
+                do
+                {
+                    float sdt = Mathf.Min(left, .05f);
+                    left -= sdt;
+                    relVx[i] += (w * w * (ox - relX[i]) - 2f * w * relVx[i]) * sdt;
+                    relVz[i] += (w * w * (oz - relZ[i]) - 2f * w * relVz[i]) * sdt;
+                    float rv = relVx[i] * relVx[i] + relVz[i] * relVz[i];
+                    if (rv > 1.44f) { float c = 1.2f / Mathf.Sqrt(rv); relVx[i] *= c; relVz[i] *= c; }
+                    relX[i] += relVx[i] * sdt; relZ[i] += relVz[i] * sdt;
+                } while (left > 1e-4f);
                 float ex = ox - relX[i], ez = oz - relZ[i];
                 if (ex * ex + ez * ez > .16f) { relX[i] = ox; relZ[i] = oz; relVx[i] = relVz[i] = 0; }
             }

@@ -993,9 +993,12 @@ namespace SE.Runtime.App
             Shader.SetGlobalFloat(TacticalId, SE.Runtime.PerfFlags.OffTactical ? 0f : Mathf.InverseLerp(1.2f, 4f, rts.Distance) * (1f - Mathf.InverseLerp(45f, 80f, rts.Distance)));
             Shader.SetGlobalFloat(MireWetId, SE.Runtime.PerfFlags.OffMireWet ? 0f : 1f);
             if (units.OrbitRange > 0f) units.OrbitEye = Vector3.Lerp(rts.Cam.transform.position, MapSpace.ToUnity(rts.Focus), .5f);
+            long tu = Stopwatch.GetTimestamp();
             using (UnitsMarker.Auto()) units.Update(session.Units, world, session.CivColor, camX, rts.Focus, rts.Distance, time, dt, session.Structures);
             BodyCamEnd(dt);
+            SplitMark(0, ref tu);
             using (AnimateMarker.Auto()) city.Animate(time, session.Units.RenderTime, rts.Focus, rts.Distance, atmosphere.WindMap);
+            SplitMark(1, ref tu);
             HudOverlayMarker.Begin();
             hud?.BadgeCounts(units.Badges, p => rts.ToScreen(new Vector3(p.x, p.y, p.z)));
             hud?.DrawObjectives(s =>
@@ -1016,6 +1019,7 @@ namespace SE.Runtime.App
                 return new Vector3(ux, world.GroundHeight(ux, up.y), up.y);
             }, time, rts.Distance);
             HudOverlayMarker.End();
+            SplitMark(2, ref tu);
             stallUnits = Ms(ts);
             Mark(6, ref tq);
             float weatherRate = phase == Phase.Playing ? session.Paused ? 0 : session.PlayRate : 1;
@@ -1074,6 +1078,14 @@ namespace SE.Runtime.App
         // split of the "draw" phase (perf pass 2): terrain, city, warzone, units, fx+overlay submission
         static readonly string[] DrawNames = { "terrain", "city", "warzone", "units", "fx" };
         readonly double[] drawMs = new double[5];
+        /// <summary>fb/midfps: the "units" phase split: units.Update (with the body cam), city.Animate, HUD overlays.</summary>
+        readonly double[] unitsSplitMs = new double[3];
+        void SplitMark(int k, ref long since)
+        {
+            long now = Stopwatch.GetTimestamp();
+            unitsSplitMs[k] = (now - since) * 1000.0 / Stopwatch.Frequency;
+            since = now;
+        }
         void DrawMark(int k, ref long since)
         {
             long now = Stopwatch.GetTimestamp();

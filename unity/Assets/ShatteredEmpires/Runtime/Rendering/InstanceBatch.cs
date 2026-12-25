@@ -57,6 +57,36 @@ namespace SE.Runtime.Rendering
     }
 
     /// <summary>
+    /// fb/midfps: a list of (batch, instance) pairs noted by <see cref="InstanceBatch.Add"/> while it is the
+    /// <see cref="InstanceBatch.Recorder"/>; <see cref="Replay"/> adds them again, moved by an offset.
+    /// </summary>
+    public sealed class InstanceRecorder
+    {
+        public InstanceBatch[] Batches = new InstanceBatch[32];
+        public InstanceData[] Data = new InstanceData[32];
+        public int Count;
+
+        public void Clear() => Count = 0;
+
+        public void Note(InstanceBatch b, in InstanceData d)
+        {
+            if (Count == Data.Length) { Array.Resize(ref Data, Count * 2); Array.Resize(ref Batches, Count * 2); }
+            Batches[Count] = b; Data[Count] = d; Count++;
+        }
+
+        /// <summary>Add every noted instance to its batch again, translated by <paramref name="offset"/> (Unity space).</summary>
+        public void Replay(float3 offset)
+        {
+            for (int i = 0; i < Count; i++)
+            {
+                var d = Data[i];
+                d.Row0.w += offset.x; d.Row1.w += offset.y; d.Row2.w += offset.z;
+                Batches[i].Add(d);
+            }
+        }
+    }
+
+    /// <summary>
     /// A procedurally instanced draw: one mesh, one material, a GPU buffer of instances uploaded only
     /// when the contents change, drawn with Graphics.RenderMeshPrimitives. Static batches keep base-image
     /// positions and are drawn at each world-wrap image that the camera can see.
@@ -210,8 +240,15 @@ namespace SE.Runtime.Rendering
             if (far != null) { far.AutoBounds = AutoBounds; far.Bounds = Bounds; far.Clear(); }
         }
 
+        /// <summary>
+        /// fb/midfps: while set (main thread only), every <see cref="Add"/> is also noted here with its batch, so a caller can
+        /// replay what one build step added on later frames (UnitRenderer.Slicing.cs: distant rigged squads).
+        /// </summary>
+        public static InstanceRecorder Recorder;
+
         public void Add(in InstanceData d)
         {
+            Recorder?.Note(this, d);
             var cut = ShadowCut;
             if (cut != null && cut.Enabled && Shadows != ShadowCastingMode.Off)
             {

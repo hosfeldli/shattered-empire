@@ -77,7 +77,10 @@ namespace SE.Runtime.App
             scaleTour = new CameraTour(session.World.Grid);
             if (warm > 0) scaleTour.Add("warmup", front, front, 80, 80, 0, warm);
             scaleTour.Add("far", front, front, 80, 80, 0, hold).Add("middle", front, front, 20, 20, 0, hold).Add("close", front, front, 2.5f, 2.5f, 0, hold);
-            scaleEnd = opts.Has("stress-quit") ? time + warm + hold * 3 + .5f : -1f;
+            // fb/midfps: -stress-tactical adds a tactical-zoom hold (6) after the three (before/after captures of the LOD bands)
+            bool tactical = opts.Has("stress-tactical");
+            if (tactical) scaleTour.Add("tactical", front, front, 6f, 6f, 0, hold);
+            scaleEnd = opts.Has("stress-quit") ? time + warm + hold * (tactical ? 4 : 3) + .5f : -1f;
             scaleShots = opts.Get("shots"); scaleShotSegment = null;
             ScaleSettleSeconds = opts.Float("stress-settle", ScaleSettleSeconds);
             ScaleStats.Reset();
@@ -117,7 +120,16 @@ namespace SE.Runtime.App
                 Debug.Log("SCALE bodies " + scaleShotSegment + ": " + (units != null ? units.CasualtyCount + " laid, " + units.BodiesDrawn + " drawn" : "-"));   // fb/deaths
                 System.IO.Directory.CreateDirectory(scaleShots);
                 ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(scaleShots, scaleShotSegment + ".png"));
+                // fb/midfps: -stress-ab-shots: the same moment again a few frames later with the mid-zoom LOD work switched
+                // off (-perf-legacy squadtwice,squadslice,vehiclelod), for before/after pairs of one scene
+                if (opts.Has("stress-ab-shots")) { scaleAbFrames = 6; SetMidFpsLegacy(true); }
             }
+            else if (scaleAbFrames > 0 && --scaleAbFrames == 0)
+            {
+                ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(scaleShots, scaleShotSegment + "_legacy.png"));
+                scaleAbRestore = 2;
+            }
+            else if (scaleAbRestore > 0 && --scaleAbRestore == 0) SetMidFpsLegacy(false);   // after the capture at the end of that frame
             if (scaleEnd > 0 && time >= scaleEnd)
             {
                 scaleEnd = -1f;
@@ -132,6 +144,14 @@ namespace SE.Runtime.App
         public static Func<Vector3?> StressFocus;
         float scaleEnd = -1f, scaleShotAt;
         string scaleShots, scaleShotSegment;
+        int scaleAbFrames, scaleAbRestore;
+
+        /// <summary>fb/midfps (-stress-ab-shots): switch the mid-zoom frame-rate work off (true) or back on.</summary>
+        void SetMidFpsLegacy(bool legacy)
+        {
+            SE.Runtime.PerfFlags.LegacySquadTwice = SE.Runtime.PerfFlags.LegacySquadSlice = SE.Runtime.PerfFlags.LegacyVehicleLod = legacy;
+            units.ApplyBattleDetail(units.BattleTier);
+        }
 
         /// <summary>Per-segment averages of the scale scene (also logged as "SCALE segment ..." when a segment ends).</summary>
         public static string ScaleReport => ScaleStats.Report();
@@ -239,7 +259,7 @@ namespace SE.Runtime.App
             {
                 public string Name; public int Frames; public float Start;
                 public double Wall, Main, Render, Gpu, Sim, Apply, Dirty, Calls, Batches, SetPass, Tris, Shadows, UnitsDrawn, UnitsCulled, Instances, CellsDrawn, CellsTotal, BView, Units, Buildings;
-                public readonly double[] Phase = new double[10], Draw = new double[5];
+                public readonly double[] Phase = new double[10], Draw = new double[5], Split = new double[3], Sub = new double[SE.Runtime.Military.UnitRenderer.SubNames.Length];
                 public readonly List<double> Frame = new List<double>();
             }
             static Seg cur;
@@ -309,6 +329,8 @@ namespace SE.Runtime.App
                 if (cur.Frames % 10 == 1) cur.BView += BuildingsInView(b) * 10;
                 for (int i = 0; i < 10; i++) cur.Phase[i] += b.phaseMs[i];
                 for (int i = 0; i < 5; i++) cur.Draw[i] += b.drawMs[i];
+                for (int i = 0; i < 3; i++) cur.Split[i] += b.unitsSplitMs[i];
+                for (int i = 0; i < cur.Sub.Length; i++) cur.Sub[i] += b.units.SubMs[i];
             }
 
             static void Finish()
@@ -330,6 +352,12 @@ namespace SE.Runtime.App
                 for (int i = 0; i < 5; i++) sb.Append(' ').Append(DrawNames[i]).Append(' ').Append((s.Draw[i] / n).ToString("0.00"));
                 done.Add(sb.ToString());
                 Debug.Log(sb.ToString());
+                // fb/midfps: the units phase split finer (units.Update / city.Animate / HUD overlays, then inside units.Update)
+                var sub = new StringBuilder();
+                sub.Append("SCALE sub ").Append(s.Name).Append(" | units phase: update ").Append((s.Split[0] / n).ToString("0.00"))
+                   .Append(" animate ").Append((s.Split[1] / n).ToString("0.00")).Append(" overlays ").Append((s.Split[2] / n).ToString("0.00")).Append(" | walls ").Append(SE.Runtime.Military.UnitRenderer.LastWallPieces).Append(" footprint tiles ").Append(SE.Runtime.Military.UnitRenderer.LastFootprintTiles).Append(" | update:");
+                for (int i = 0; i < s.Sub.Length; i++) sub.Append(' ').Append(SE.Runtime.Military.UnitRenderer.SubNames[i]).Append(' ').Append((s.Sub[i] / n).ToString("0.00"));
+                Debug.Log(sub.ToString());
             }
 
             public static string Report()

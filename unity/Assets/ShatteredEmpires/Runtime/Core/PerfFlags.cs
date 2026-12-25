@@ -43,6 +43,15 @@ namespace SE.Runtime
         public static bool LegacyUnitJobs;
         /// <summary>Client phase 3 (B1): unit pass 2 builds every instance on the main thread (ground heights, simple squad figures, hull + turret bodies and team rings; no Burst emission, UnitRenderer.Emit.cs).</summary>
         public static bool LegacyUnitEmit;
+        /// <summary>fb/midfps: every squad handed to the Burst emitter also built again on the main thread by AddSquad (the
+        /// trailer pass 3 regression: its simple figures drawn twice and its men stepped twice a frame).</summary>
+        public static bool LegacySquadTwice;
+        /// <summary>fb/midfps: every rigged squad rebuilt every frame (no every-2nd/3rd-frame rebuild of distant squads, UnitRenderer.Slicing.cs).</summary>
+        public static bool LegacySquadSlice;
+        /// <summary>fb/midfps: the old detailed-vehicle distances (34 on High: multi-part vehicles across the whole operational view).</summary>
+        public static bool LegacyVehicleLod;
+        /// <summary>fb/midfps: the detailed tracked vehicles' track links placed on the main thread (no Burst track job, UnitRenderer.Tracks.cs).</summary>
+        public static bool LegacyTrackJob;
 
         // ---- 2026-12-19 (feedback-pass verification: a frame-time regression to bisect). -perf-off a,b,...: each switch turns
         // one recent feature OFF (not a legacy path) so one build measures what it costs. All on in normal play.
@@ -254,6 +263,10 @@ namespace SE.Runtime
                 if (all || k == "cityregions") LegacyCityRegions = true;
                 if (all || k == "unitjobs") LegacyUnitJobs = true;
                 if (all || k == "unitemit") LegacyUnitEmit = true;
+                if (all || k == "squadtwice") LegacySquadTwice = true;
+                if (all || k == "squadslice") LegacySquadSlice = true;
+                if (all || k == "vehiclelod") LegacyVehicleLod = true;
+                if (all || k == "trackjob") LegacyTrackJob = true;
                 if (all || k == "decode") SE.Core.Protocol.ProtocolDecoder.LegacyDecode = true;
                 if (all || k == "snapbin")
                 {
@@ -269,7 +282,7 @@ namespace SE.Runtime
             (LegacyTrees ? "trees," : "") + (LegacyUnitCull ? "unitcull," : "") +
             (LegacyCompose ? "compose," : "") +
             (LegacyUnitBounds ? "unitbounds," : "") + (LegacyUnitLod ? "unitlod," : "") +
-            (LegacyTurrets ? "turrets," : "") + (LegacyUnitUi ? "unitui," : "") + (LegacyCascades ? "cascades," : "") + (LegacyGpuCull ? "gpucull," : "") + (LegacyCityRegions ? "cityregions," : "") + (LegacyUnitJobs ? "unitjobs," : "") + (LegacyUnitEmit ? "unitemit," : "") +
+            (LegacyTurrets ? "turrets," : "") + (LegacyUnitUi ? "unitui," : "") + (LegacyCascades ? "cascades," : "") + (LegacyGpuCull ? "gpucull," : "") + (LegacyCityRegions ? "cityregions," : "") + (LegacyUnitJobs ? "unitjobs," : "") + (LegacyUnitEmit ? "unitemit," : "") + (LegacySquadTwice ? "squadtwice," : "") + (LegacySquadSlice ? "squadslice," : "") + (LegacyVehicleLod ? "vehiclelod," : "") + (LegacyTrackJob ? "trackjob," : "") +
             (SE.Core.Protocol.ProtocolDecoder.LegacyDecode ? "decode," : "") + (SE.Net.GameConnection.LegacyNoBinary ? "snapbin," : "") +
             (DescribeOff().Length > 0 ? "off:" + DescribeOff() : "");
     }
