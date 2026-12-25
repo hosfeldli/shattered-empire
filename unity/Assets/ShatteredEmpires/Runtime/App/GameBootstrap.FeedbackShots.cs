@@ -73,7 +73,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls" && battleKey != "fbrubble" && battleKey != "fbrubbleold") return false;
+            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -117,7 +117,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
+            string RunOf(string group) => group == "battlefx" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -713,6 +713,95 @@ namespace SE.Runtime.App
                 if (fbStage?["breach"] is JObject)
                     yield return RubbleViews("breach", P(fbStage["breach"]), new[] { ("combat", 1.8f, 180f, 28f), ("tactical", 5.5f, 180f, -1f) });
                 yield return RubbleViews("battered", (rbField + rbHome) * .5f, new[] { ("operational", 13f, 10f, -1f) });
+                rts.PitchOverride = -1f;
+            }
+
+            // fb/battlefx (2026-12-25): the destruction and battle captures ('fbbattlefx'; server devBattleFxScenario.js;
+            // tools/fb-shots.mjs --scenario=battlefx). Fixed cameras (staged points, never unit positions) so a before build
+            // and an after build frame the same ground: the big battle as it opens, a scripted heavy barrage on the enemy
+            // line (the same effect entry points the event stream uses), the wreck field, the ruined city, damaged buildings,
+            // a live collapse (sent as 'fbbattlefxcollapse'), the wall breach, then the battlefield again two minutes on.
+            // Names bfx_<subject>_<zoom>; each shot logs its frame rate.
+            if (Want("battlefx"))
+            {
+                var bxHome = P(fbStage?["home"]);
+                var bxField = P(fbStage?["field"]);
+                var bxRuin = P(fbStage?["ruin"]);
+                var bxBattle = P(fbStage?["battle"]);
+                var bxTo = P(fbStage?["toward"]);
+                var bxDir = P(fbStage?["dir"]);
+                float bxYaw = YawAlong(bxTo.x, bxTo.z);
+                float bxAcross = YawAlong(-bxDir.z, bxDir.x) + 20f;
+                var bxTheirs = bxBattle + bxDir * 3.2f;
+                IEnumerator BxViews(string place, Vector3 at, float yaw, (string, float, float, float)[] views, float settle = 2f)
+                {
+                    foreach (var (name, d, yawOff, pitch) in views)
+                    {
+                        Cam(at, d, yaw + yawOff, pitch); yield return Settle(settle); Cam(at, d, yaw + yawOff, pitch);
+                        yield return Shot("bfx_" + place + "_" + name);
+                    }
+                }
+                var bxWorld = session.World;
+                int BxBiome(Vector3 s) { int t = g.TileAt(s.x, s.z); return t >= 0 && t < g.N ? bxWorld.Biome[t] : 2; }
+                yield return Wait(2f);
+                yield return BxViews("battle", bxBattle, bxAcross, new[] { ("tactical", 6f, 0f, -1f), ("combat", 2.6f, 0f, 34f), ("operational", 13f, 0f, -1f) }, 1.5f);
+                // the barrage: ten shells a second for eight seconds over the enemy line (seeded, so both builds see the same fall)
+                var rnd = new System.Random(7);
+                float bxT0 = Time.realtimeSinceStartup, nextShell = 0f;
+                var bxShots = new[] { (1.2f, "tactical", 6f, -1f), (3.4f, "combat", 2.8f, 34f), (5.6f, "operational", 13f, -1f) };
+                int bxShot = 0;
+                Cam(bxTheirs, 6f, bxAcross, -1f);
+                while (Time.realtimeSinceStartup - bxT0 < 8f)
+                {
+                    float el = Time.realtimeSinceStartup - bxT0;
+                    while (nextShell <= el)
+                    {
+                        nextShell += .1f;
+                        float a = (float)rnd.NextDouble() * 6.283f, rr = 2.6f * Mathf.Sqrt((float)rnd.NextDouble());
+                        var sp = bxTheirs + new Vector3(Mathf.Cos(a) * rr, 0, Mathf.Sin(a) * rr);
+                        bool heavy = rnd.NextDouble() < .55;
+                        PresentBlastImpact(heavy ? "howitzer" : "mortar", new Unity.Mathematics.float3(sp.x, bxWorld.GroundHeight(sp.x, sp.z), sp.z), .92f, BxBiome(sp), false);
+                    }
+                    if (bxShot < bxShots.Length && el >= bxShots[bxShot].Item1)
+                    {
+                        var (_, name, d, pitch) = bxShots[bxShot++];
+                        Cam(bxTheirs, d, bxAcross, pitch); yield return null; Cam(bxTheirs, d, bxAcross, pitch);
+                        Clean("bfx_barrage_" + name);
+                        if (bxShot < bxShots.Length) { var nx = bxShots[bxShot]; Cam(bxTheirs, nx.Item3, bxAcross, nx.Item4); }
+                    }
+                    yield return null;
+                }
+                yield return Wait(2.5f);
+                Cam(bxTheirs, 6f, bxAcross, -1f); yield return Wait(.5f); yield return Shot("bfx_barrage_after_tactical");
+                yield return BxViews("wreck", bxField, bxYaw, new[] { ("combat", 2.1f, 30f, 46f), ("tactical", 6f, 20f, -1f), ("operational", 13f, 20f, -1f) });
+                yield return BxViews("ruin", bxRuin, bxYaw, new[] { ("combat", 2.4f, 200f, 32f), ("tactical", 6.5f, 190f, -1f), ("operational", 13f, 190f, -1f) });
+                yield return BxViews("damaged", bxHome, bxYaw, new[] { ("combat", 3f, 200f, 30f), ("tactical", 5.5f, 170f, -1f) });
+                if (fbStage?["damaged"] is JArray bxDam && bxDam.Count > 1)
+                    yield return BxViews("damaged20", P(bxDam[1]), bxYaw, new[] { ("combat", 2f, 160f, 30f) });
+                if (fbStage?["cityHq"] is JObject)
+                    yield return BxViews("damagedhq", P(fbStage["cityHq"]), bxYaw, new[] { ("combat", 2.4f, 140f, 30f) });
+                if (fbStage?["breach"] is JObject)
+                    yield return BxViews("breach", P(fbStage["breach"]), bxYaw, new[] { ("combat", 1.8f, 180f, 28f), ("tactical", 5.5f, 180f, -1f) });
+                if (fbStage?["collapse"] is JObject)
+                {
+                    var cAt = P(fbStage["collapse"]);
+                    float cYaw = bxYaw + 150f;
+                    Cam(cAt, 2.6f, cYaw, 30f); yield return Settle(2.5f); Cam(cAt, 2.6f, cYaw, 30f);
+                    yield return Shot("bfx_collapse_0_before");
+                    bool fell = false; float cSent = Time.realtimeSinceStartup;
+                    net?.Command(new JObject { ["c"] = "sandbox", ["op"] = "scenario", ["key"] = "fbbattlefxcollapse" }, r => fell = true);
+                    while (!fell && Time.realtimeSinceStartup - cSent < 5f) yield return null;
+                    float c0 = Time.realtimeSinceStartup;
+                    foreach (var (t, name) in new[] { (.45f, "1_burst"), (1.3f, "2_debris"), (2.8f, "3_dust"), (6.5f, "4_settling"), (14f, "5_shell") })
+                    {
+                        while (Time.realtimeSinceStartup - c0 < t) yield return null;
+                        Cam(cAt, 2.6f, cYaw, 30f); yield return Shot("bfx_collapse_" + name);
+                    }
+                    Cam(cAt, 6f, cYaw, -1f); yield return Wait(1f); yield return Shot("bfx_collapse_6_tactical");
+                }
+                // the battlefield again, two minutes after it opened: bodies, wrecks, craters and smoke built up
+                while (Time.realtimeSinceStartup - bxT0 < 120f) yield return null;
+                yield return BxViews("aftermath", bxBattle, bxAcross, new[] { ("tactical", 6f, 0f, -1f), ("combat", 2.6f, 0f, 34f), ("operational", 13f, 0f, -1f) }, 1.5f);
                 rts.PitchOverride = -1f;
             }
 

@@ -84,6 +84,24 @@ namespace SE.Runtime.Effects
                 for (int k = 0; k < 3 + (int)(r * 4); k++)   // the cloud boiling up out of the fall
                     EmitBlast(g + new float3((R() - .5f) * r * .6f, r * (.3f + R() * .4f), (R() - .5f) * r * .6f), new float3((R() - .5f) * .06f, .14f + R() * .1f, (R() - .5f) * .06f) + Wind * .05f,
                         (.35f + R() * .15f) * (.5f + r) * boost, .2f * (.5f + r), 6f + R() * 4f, new float3(.46f, .44f, .4f), new float3(.62f, .6f, .57f), .62f, 0f, .5f, .035f, 26f + R() * 14f, false, .5f, floor);
+                // battlefx (2026-12-25): the wave above is a mid grey that vanished on paving; a pale masonry-dust surge rolls out
+                // wider and lower, and a tan column climbs out of the fall, so the collapse reads at tactical and operational zoom
+                if (!PerfFlags.OffRuinFx)
+                {
+                    int surge = 8 + (int)(r * 10);
+                    for (int k = 0; k < surge; k++)
+                    {
+                        float a = (k + R() * .6f) / surge * 6.283f;
+                        var dir = new float3(math.cos(a), 0, math.sin(a));
+                        float shade = .5f + R() * .08f;
+                        EmitBlast(g + dir * r * (.6f + R() * .3f) + new float3(0, .03f, 0), dir * (.55f + R() * .35f) * (.45f + r) + new float3(0, .015f, 0),
+                            (.22f + R() * .12f) * (.6f + r) * boost, .36f * (.6f + r), 4.5f + R() * 2.5f, new float3(shade, shade * .92f, shade * .8f), new float3(.68f, .64f, .57f), .85f, 0f,
+                            1.7f, .018f, 30f + R() * 18f, false, .5f, floor);
+                    }
+                    for (int k = 0; k < 2 + (int)(r * 3); k++)
+                        EmitBlast(g + new float3((R() - .5f) * r * .5f, r * (.5f + R() * .5f), (R() - .5f) * r * .5f), new float3((R() - .5f) * .05f, .2f + R() * .12f, (R() - .5f) * .05f) + Wind * .06f,
+                            (.4f + R() * .2f) * (.5f + r) * boost, .24f * (.5f + r), 8f + R() * 4f, new float3(.52f, .48f, .42f), new float3(.66f, .63f, .58f), .7f, 0f, .45f, .03f, 26f + R() * 14f, false, .5f, floor);
+                }
                 Detonated?.Invoke(new BlastInfo { Point = g, Radius = r, Strength = .5f + r, Kind = BlastKind.Building });
             }
             int ring = sprites ? 0 : 7 + (int)(r * 10);   // smoke pass: was 10 + 14r puffs living 3.5-6 s

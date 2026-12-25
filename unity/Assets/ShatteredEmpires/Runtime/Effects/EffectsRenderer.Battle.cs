@@ -73,7 +73,11 @@ namespace SE.Runtime.Effects
         {
             if (dt <= 0f) return;
             float cool = math.exp(-dt / HotCool);
-            float closeThin = math.saturate((ViewDistance - 6f) / 30f);
+            // battlefx (2026-12-25): the pall also hangs, thinner and lower, at tactical zoom (it was off below 6) so a long fight reads
+            // as a smoky field there too; -perf-off haze2 keeps the old fade
+            bool haze2 = !PerfFlags.OffHaze2;
+            float closeThin = haze2 ? math.saturate((ViewDistance - 2.5f) / 14f) : math.saturate((ViewDistance - 6f) / 30f);
+            float lowSize = haze2 ? math.lerp(.5f, 1f, math.saturate((ViewDistance - 4f) / 16f)) : 1f;
             for (int i = 0; i < hotCount; i++)
             {
                 ref var s = ref hotSpots[i];
@@ -90,7 +94,7 @@ namespace SE.Runtime.Effects
                 var at = new float3(s.Pos.x + math.cos(a) * d, s.Pos.y + .15f + R() * .25f, s.Pos.z + math.sin(a) * d);
                 if (GroundAt != null) at.y = GroundAt(at.x, at.z) + .12f + R() * .3f;
                 float shade = .52f + R() * .1f;
-                Emit(at, Wind * .12f + new float3((R() - .5f) * .05f, .015f, (R() - .5f) * .05f), .9f + R() * .6f, .25f, 12f + R() * 8f,
+                Emit(at, Wind * .12f + new float3((R() - .5f) * .05f, .015f, (R() - .5f) * .05f), (.9f + R() * .6f) * lowSize, .25f, 12f + R() * 8f,
                     new float3(shade, shade * .96f, shade * .9f), new float3(.68f, .66f, .62f), (.05f + .08f * k) * closeThin, false, 0, .15f, .002f);
             }
         }

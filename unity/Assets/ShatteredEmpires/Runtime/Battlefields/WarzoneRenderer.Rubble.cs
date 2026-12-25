@@ -24,6 +24,8 @@ namespace SE.Runtime.Battlefields
         public readonly List<float3> SmoulderingWrecks = new List<float3>();
         /// <summary>Heaps still settling (under a minute old): a low dust drift.</summary>
         public readonly List<float3> DustingRubble = new List<float3>();
+        /// <summary>fb/battlefx: a fallen building's heap in its first four minutes (xyz, heap radius): it smokes and drifts dust (EffectsRenderer.Plume).</summary>
+        public readonly List<float4> SmokingRubble = new List<float4>();
         /// <summary>The game clock of the last snapshot (set by the bootstrap before <see cref="Update"/>).</summary>
         public float ServerTime;
 
@@ -123,7 +125,7 @@ namespace SE.Runtime.Battlefields
             => scratch[(int)Part.RubbleConcrete + k].Add(InstanceData.TRS(MapSpace.W(mapPos), rot, new float3(width, height, width), new float4(color, 0)));
 
         /// <summary>One heap (n: its index on the tile, seeding the scatter).</summary>
-        void Heap(in RubbleRecord h, int n, List<float3> dusting)
+        void Heap(in RubbleRecord h, int n, List<float3> dusting, List<float4> smoking)
         {
             int kind = math.clamp(h.Kind, 0, 5), stage = DustStage(h);
             float r = math.max(.05f, h.R), m = math.saturate(h.M);
@@ -132,9 +134,12 @@ namespace SE.Runtime.Battlefields
             // the dust apron under it: pale and wide while fresh, then settling, then a faint rough patch (the passable-but-slow cue)
             float grow = stage == 0 ? 1.55f : stage == 1 ? 1.4f : 1.28f;
             float alpha = stage == 0 ? .74f : stage == 1 ? .6f : .46f;
-            var dust = kind == 1 ? new float3(.66f, .54f, .46f) : kind == 5 ? new float3(.5f, .44f, .36f) : kind == 4 ? new float3(.42f, .38f, .34f) : new float3(.7f, .67f, .61f);
+            // battlefx (2026-12-25): brick heaps read pinkish on grass; their dust is a greyer plaster-and-brick tan
+            bool ruinFx = !PerfFlags.OffRuinFx;
+            var dust = kind == 1 ? (ruinFx ? new float3(.58f, .53f, .47f) : new float3(.66f, .54f, .46f)) : kind == 5 ? new float3(.5f, .44f, .36f) : kind == 4 ? new float3(.42f, .38f, .34f) : new float3(.7f, .67f, .61f);
             PutScorch(new float3(h.X, y + .005f, h.Z), h.Yaw + seed, new float3(r * 2f * grow, 1f, r * 2f * grow * .9f), new float4(dust, alpha));
             if (stage == 0) dusting.Add(new float3(h.X, y + .03f, h.Z));
+            if (stage < 2 && kind != 4 && r > .16f) smoking.Add(new float4(h.X, y + .03f, h.Z, r));
             float weather = stage == 2 ? .9f : 1f;   // a settled heap takes the ground's grime
             var yawQ = quaternion.RotateY(MapSpace.Yaw(h.Yaw));
             if (kind == 4)
@@ -152,6 +157,8 @@ namespace SE.Runtime.Battlefields
                 int field = kind == 5 ? 1 : kind;
                 // brick reads as weathered brick and plaster, not a pink pillow; timber as charred wood
                 var tint = kind == 5 ? new float3(.62f, .54f, .46f) : kind == 1 ? new float3(.8f, .72f, .66f) : new float3(.95f);
+                // battlefx: brick heaps vary between grey plaster, sooted brick and dull brick, never one pink tone
+                if (ruinFx && kind == 1) tint = math.lerp(math.lerp(new float3(.7f, .67f, .63f), new float3(.72f, .6f, .52f), math.frac(seed * 3.7f)), new float3(.42f, .38f, .35f), stage == 0 ? .32f : .18f);
                 tint *= (.92f + seed * .14f) * weather;
                 // a big structure's heap is its ruin's spill: low aprons slumped out round the footprint (the ruin shell
                 // itself stands in the middle, drawn by the city); a small one (a wall piece, a field work) is one apron
