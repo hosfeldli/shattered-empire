@@ -38,6 +38,7 @@ namespace SE.Runtime.App
         enum Phase { Menu, Connecting, Playing, Stress }
 
         LaunchOptions opts;
+        static readonly int Soldier2Id = Shader.PropertyToID("_SE_Soldier2");   // trailer pass 4 (InstancedLit)
         static readonly int MireWetId = Shader.PropertyToID("_SE_MireWet"), SmokeLightId = Shader.PropertyToID("_SE_SmokeLight"), TacticalId = Shader.PropertyToID("_SE_Tactical");   // trailer pass 4 (MireSlick, MireCreature)
         Phase phase = Phase.Menu;
         ClientSession session;
@@ -966,6 +967,11 @@ namespace SE.Runtime.App
             var cam = rts.Cam;
             float camX = SE.Runtime.Rendering.ViewLod.EyeOr(cam).x;   // the logical eye: the telephoto camera stands far back
             units.CasualtyBudget = hordeState.IsMire ? 1500 : 3000;   // fb/deaths: a Mire match kills far more men; fewer bodies kept
+            // trailer pass 4: men right under a close command camera get the close figure (UnitRenderer.CloseSoldier.cs);
+            // nothing changes past a distance of 2.5 (every tactical and strategic zoom)
+            units.OrbitRange = !SE.Runtime.PerfFlags.OffSoldier2 && rts.Distance < 2.5f && rts.Cam != null ? Mathf.Lerp(.9f, .45f, Mathf.InverseLerp(.8f, 2.5f, rts.Distance)) + (rts.Cam.transform.position - MapSpace.ToUnity(rts.Focus)).magnitude * .5f : 0f;
+            Shader.SetGlobalFloat(Soldier2Id, SE.Runtime.PerfFlags.OffSoldier2 ? 0f : 1f);
+            if (units.OrbitRange > 0f) units.OrbitEye = Vector3.Lerp(rts.Cam.transform.position, MapSpace.ToUnity(rts.Focus), .5f);
             using (UnitsMarker.Auto()) units.Update(session.Units, world, session.CivColor, camX, rts.Focus, rts.Distance, time, dt, session.Structures);
             BodyCamEnd(dt);
             using (AnimateMarker.Auto()) city.Animate(time, session.Units.RenderTime, rts.Focus, rts.Distance, atmosphere.WindMap);

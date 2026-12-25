@@ -24,6 +24,12 @@ namespace SE.Runtime.Military
         /// <summary>The body cam's lens this frame and last (BodyCam.EndFrame), for the close figures' range.</summary>
         public Vector3 PovEye;
         public bool PovEyeOk;
+        /// <summary>trailer pass 4 (user: "close soldiers look toy-like"): the command camera's lens and the range round it
+        /// inside which men get the close figure too (GameBootstrap sets it each frame from the zoom; 0 = off, as at any
+        /// tactical or strategic zoom), at most <see cref="OrbitCloseMax"/> a frame. -perf-off soldier2 turns it off.</summary>
+        public Vector3 OrbitEye;
+        public float OrbitRange;
+        public const int OrbitCloseMax = 48;
 
         readonly InstanceBatch[] soldierClose = new InstanceBatch[9], soldierCloseTeam = new InstanceBatch[9], soldierArms = new InstanceBatch[9];
         // AddSquad: the figure being added is the camera's own man (draw his first-person cut, record his frame)
@@ -91,6 +97,22 @@ namespace SE.Runtime.Military
             {
                 float dx = at.x - PovEye.x, dy = at.y - PovEye.y, dz = at.z - PovEye.z;
                 if (dx * dx + dy * dy + dz * dz < CloseRange * CloseRange)
+                {
+                    soldierClose[role].Add(figure);
+                    if (soldierCloseTeam[role] != null)
+                    {
+                        var d = figure;
+                        d.Color = SoldierRig.Blend(figureTeam, frameA, frameB, weight, upper);
+                        soldierCloseTeam[role].Add(d);
+                    }
+                    closeCount++;
+                    return true;
+                }
+            }
+            else if (OrbitRange > 0f && closeCount < OrbitCloseMax && soldierClose[role] != null)
+            {
+                float dx = at.x - OrbitEye.x, dy = at.y - OrbitEye.y, dz = at.z - OrbitEye.z;
+                if (dx * dx + dy * dy + dz * dz < OrbitRange * OrbitRange)
                 {
                     soldierClose[role].Add(figure);
                     if (soldierCloseTeam[role] != null)

@@ -739,6 +739,15 @@ ROLE_KIT = {
 }
 
 
+HEAD_K, HAND_K = .91, .88   # trailer pass 4: head (with headgear) and hand scale
+
+
+def _shrink(objs, pivot, k):
+    for ob in objs:
+        if ob.type != 'MESH': continue
+        for v in ob.data.vertices: v.co = pivot + (v.co - pivot) * k
+
+
 def build(role, weapon_kind, weapon_at, el, wr, coll):
     """Builds role's parts into coll. el(s), wr(s) give the rig's rest elbow and wrist. Returns (body_parts, team_parts)."""
     COLL[0] = coll
@@ -746,13 +755,20 @@ def build(role, weapon_kind, weapon_at, el, wr, coll):
     hg, torso, back, face, bulk = ROLE_KIT[role]
     shell = body(bulk)
     fit = Fit(shell)
+    pre = set(coll.objects)
     head(face, glasses=face == 'skin' and hg not in ('exo',))
-    for sx in (-1, 1): hand(sx, el(sx), wr(sx))
+    head_objs = [o for o in coll.objects if o not in pre]
+    hand_objs = {}
+    for sx in (-1, 1):
+        pre = set(coll.objects)
+        hand(sx, el(sx), wr(sx))
+        hand_objs[sx] = [o for o in coll.objects if o not in pre]
     for sx in (-1, 1): boot(sx, 1.08 if role == 4 else 1.0)
     team_before = set(coll.objects)
     if hg in ('combat', 'bump', 'exo'): helmet(hg)
     elif hg == 'cap': cap()
     elif hg == 'hardhat': hardhat()
+    head_objs += [o for o in coll.objects if o not in team_before]
     if torso == 'carrier': carrier(fit, bulk)
     elif torso == 'carrier_sf': carrier(fit, bulk, 'sf')
     elif torso == 'carrier_light': carrier(fit, bulk, 'light')
@@ -782,6 +798,13 @@ def build(role, weapon_kind, weapon_at, el, wr, coll):
     dec = shell.modifiers.new('dec', 'DECIMATE'); dec.ratio = BODY_RATIO; dec.use_symmetry = True; dec.symmetry_axis = 'X'
     if back != 'none': pack(fit, back)
     weapon(weapon_kind, weapon_at)
+    # trailer pass 4 (user: "close soldiers look toy-like ... less chunky heads and hands"): the head with its headgear
+    # and the gloved hands come down to a man's proportions (head and helmet ~1/7.6 of his height, was ~1/7; hands 12 %
+    # smaller), scaled about the chin and the grip so the neck and the hold on the weapon stay where they were
+    _shrink(head_objs, Vector((0, .006, .806)), HEAD_K)
+    for sx in (-1, 1):
+        w, e = Vector(wr(sx)), Vector(el(sx))
+        _shrink(hand_objs[sx], w + (w - e).normalized() * .04, HAND_K)
     objs = [o for o in coll.objects if o not in before]
     team = [o for o in objs if all(m and m.get('se_key', '').startswith('team') for m in o.data.materials)]
     return [o for o in objs if o not in team], team

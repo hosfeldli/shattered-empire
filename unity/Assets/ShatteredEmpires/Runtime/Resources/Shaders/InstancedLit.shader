@@ -47,6 +47,7 @@ Shader "SE/InstancedLit"
         // _SE_BodyCamFill its ambient fill (0 otherwise; a camera on a hull or a helmet shows shadowed faces close up)
         float _SE_FirstPerson;
         float _SE_BodyCamFill;
+        float _SE_Soldier2;   // trailer pass 4: close soldiers' material detail on (1) or off (-perf-off soldier2)
 
         // Skinned soldiers (tools/blender/build_soldiers.py): every vertex is rigid to one bone (uv0.x);
         // _SE_AnimTex row f holds, per bone, the 3x4 skinning matrix of baked frame f in three texels.
@@ -380,6 +381,32 @@ Shader "SE/InstancedLit"
                     {
                         albedo *= (0.58h + surface.r * 0.53h) * (1.0h - surface.a * 0.15h);
                         n = SE_Relief(i.positionWS, n, surface.g, i.surface == 8u ? .00035h : .0015h);
+                    }
+                }
+                // trailer pass 4 (user: "close soldiers look toy-like"): within ~20 m of the lens a soldier's cloth takes the
+                // fabric photo at a finer weave with real relief and a dead-matte response, webbing and gloves alike; skin a soft
+                // sheen with a faint warmth; hard kit (helmet shells, plates) goes matte. Faded out by distance and skipped past it,
+                // so at tactical and strategic zoom it costs one branch.
+                UNITY_BRANCH if (_Skinned > .5 && _SE_Soldier2 > .5)
+                {
+                    float vd = distance(i.positionWS, _WorldSpaceCameraPos);
+                    half k = (half)saturate(1.4 - vd * 1.6);
+                    UNITY_BRANCH if (k > .001h)
+                    {
+                        if (i.surface == 8u)
+                        {
+                            half2 m2 = SE_UnitMaterial(i.materialPos * 2.6, i.materialNormal, 8u);
+                            albedo *= lerp(1.0h, .84h + m2.x * .36h, k);
+                            smoothness = lerp(smoothness, .02h + m2.y * .04h, k);
+                            n = SE_Relief(i.positionWS, n, m2.x, .00011h * k);
+                        }
+                        else if (i.surface == 13u)
+                        {
+                            smoothness = lerp(smoothness, .3h, k);
+                            albedo *= lerp(half3(1, 1, 1), half3(1.05h, .99h, .95h), k);
+                        }
+                        else if (i.surface == 6u) smoothness = lerp(smoothness, .07h, k);
+                        else if (i.surface == 7u) smoothness = lerp(smoothness, .05h, k);
                     }
                 }
                 bool vegetation = _Wind > .5;
