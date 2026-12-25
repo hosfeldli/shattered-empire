@@ -22,6 +22,11 @@ stem-*.json
 unity/Assets/ShatteredEmpires/Runtime/Resources/Workshop/
 unity/Assets/ShatteredEmpires/Runtime/Resources/Workshop.meta
 
+# Boot intro video (tools/make-intro-video.mjs): its AI Music free-tier soundtrack ships in builds shared among friends, never in the public source
+unity/Assets/StreamingAssets/Intro/
+unity/Assets/StreamingAssets/Intro.meta
+unity/Assets/StreamingAssets.meta
+
 # Unity scene-recovery autosaves
 unity/Assets/_Recovery/
 unity/Assets/_Recovery.meta

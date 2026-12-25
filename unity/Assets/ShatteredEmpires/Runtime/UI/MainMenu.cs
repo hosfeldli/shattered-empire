@@ -105,6 +105,9 @@ namespace SE.Runtime.UI
             if (on) OnSocialChanged();
         }
 
+        /// <summary>fb/intro: the frame eases in again (the boot intro covered its first entrance).</summary>
+        public void ReplayEntrance() => UiKit.Enter(frame);
+
         /// <summary>Pop one page. Leaving the lobby page leaves the lobby. False at the root (nothing to do).</summary>
         // ------------------------------------------------------------------ keyboard navigation (UI pass 2026-12-12)
         readonly List<UnityEngine.UIElements.Button> navButtons = new List<UnityEngine.UIElements.Button>(32);

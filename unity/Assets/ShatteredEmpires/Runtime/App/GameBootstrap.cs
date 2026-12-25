@@ -263,7 +263,13 @@ namespace SE.Runtime.App
             var mode = opts.Get("mode");
             if (mode == "stress") StartStress();
             else if (mode != "") StartMatch(mode, opts.Get("match"));
-            else ShowMenu("");
+            else
+            {
+                // fb/intro: the trailer covers the screen while the menu world and the title screen build behind it; the
+                // title music waits for the handoff (IntroPlayer decides, and logs, when it does not play)
+                if (hud != null && IntroPlayer.TryStart(opts, OnIntroHandoff) != null && audioDirector != null) audioDirector.ScoreHeld = true;
+                ShowMenu("");
+            }
             if (opts.Has("audio-probe")) StartCoroutine(AudioProbe());
             // a Steam invite accepted, "Join Game" in the friends list, or +connect_lobby: join that match
             SocialPlatform.Current.JoinRequested += code =>
@@ -283,6 +289,12 @@ namespace SE.Runtime.App
                 }
                 StartMatch("join", code);
             };
+        }
+
+        void OnIntroHandoff()
+        {
+            if (audioDirector != null) audioDirector.ScoreHeld = false;
+            if (phase == Phase.Menu) hud?.ReplayMenuEntrance();
         }
 
         public void ApplyUiScale(float scale)
@@ -366,6 +378,7 @@ namespace SE.Runtime.App
         public void StartMatch(string mode, string match)
         {
             if (string.IsNullOrEmpty(mode)) { ShowMenu(""); return; }
+            IntroPlayer.SkipNow("a match is starting");   // fb/intro: a Steam invite accepted during the intro
             EndMatchAudio();   // a new match starts from silence, whatever the last one was (GameBootstrap.Horde.cs)
             audioDirector?.MenuScore(false);
             serverUrl = LaunchOptions.ResolveServer(serverUrl, opts.Has("server") || Application.isEditor || Debug.isDebugBuild);

@@ -441,6 +441,9 @@ namespace SE.Runtime.UI
             if (on) ShowGame(false);
         }
 
+        /// <summary>fb/intro: the title screen's entrance again, as the boot intro uncovers it.</summary>
+        public void ReplayMenuEntrance() { if (MenuVisible) mainMenu.ReplayEntrance(); }
+
         /// <summary>A server 'room' message (match lobby) for the main menu's lobby page.</summary>
         public void ShowLobby(JObject room) => mainMenu.ShowLobby(room);
 
@@ -455,6 +458,7 @@ namespace SE.Runtime.UI
             Input.InputFacade.Typing = root.panel?.focusController?.focusedElement is TextField || SettingsView.Capturing;
             if (MenuVisible)
             {
+                if (App.IntroPlayer.Blocking) return;   // fb/intro: the key that skips the intro does nothing in the menu
                 if (Input.InputFacade.Pressed(KeyCode.Escape) && !SettingsView.Capturing) mainMenu.HandleEscape();
                 // keyboard navigation: the first Up / Down puts the focus on the menu's first (last) button; after that UI Toolkit's
                 // own navigation moves it and Enter presses it (MainMenu.NavigateFocus only acts while nothing in the menu is focused)

@@ -58,6 +58,8 @@ namespace SE.Runtime.App
         public static bool ShowDefenseRanges { get => B("defenseRanges", false); set => SetB("defenseRanges", value); }
         /// <summary>Share anonymous performance and gameplay diagnostics with the game server (ClientTelemetry, docs/TELEMETRY.md).</summary>
         public static bool ShareDiagnostics { get => B("shareDiagnostics", true); set => SetB("shareDiagnostics", value); }
+        /// <summary>fb/intro (2026-12-25): play the trailer before the title screen on launch (IntroPlayer; Settings › Display).</summary>
+        public static bool IntroVideo { get => B("introVideo", true); set => SetB("introVideo", value); }
 
         /// <summary>
         /// Team colours: 0 standard (you blue, allies teal, rivals red/orange/magenta/yellow/violet), 1 colourblind-safe
