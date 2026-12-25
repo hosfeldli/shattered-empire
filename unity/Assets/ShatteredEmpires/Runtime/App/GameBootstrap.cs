@@ -38,6 +38,7 @@ namespace SE.Runtime.App
         enum Phase { Menu, Connecting, Playing, Stress }
 
         LaunchOptions opts;
+        static readonly int MireWetId = Shader.PropertyToID("_SE_MireWet"), SmokeLightId = Shader.PropertyToID("_SE_SmokeLight"), TacticalId = Shader.PropertyToID("_SE_Tactical");   // trailer pass 4 (MireSlick, MireCreature)
         Phase phase = Phase.Menu;
         ClientSession session;
         GameConnection net;
@@ -914,6 +915,8 @@ namespace SE.Runtime.App
             // comfort settings: shake, flashes, edge pan, pan speed, weather, marker contrast
             rts.Shake = fx.Shake * GameSettings.ShakeScale;
             fx.ViewFocus = new float3(rts.Focus.x, rts.Focus.y, rts.Focus.z); fx.ViewDistance = rts.Distance;   // blasts shake by proximity to the view
+            fx.CloseView = (bodyCam != null && bodyCam.Active) || rts.Distance < 6f;   // trailer pass 4: close-camera effects (blast2, splash)
+            fx.CloseEye = bodyCam != null && bodyCam.Active ? (float3)bodyCam.EyeMap : fx.ViewFocus;
             if (GameSettings.ReducedMotion) fx.Flash = Mathf.Min(fx.Flash, 0.15f);
             rts.EdgePan = GameSettings.EdgePan;
             rts.PanSpeed = GameSettings.CameraSpeed;
@@ -1005,7 +1008,7 @@ namespace SE.Runtime.App
             atmosphere.Update(world, session.Weather, new float3(rts.Focus.x, rts.Focus.y, rts.Focus.z), rts.Distance, fx, time, dt);
             BodyCamPresent();
             Mark(7, ref tq);
-            fx.Wind = atmosphere.WindMap; fx.GroundSnow = atmosphere.SnowCover;   // trailer pass 3: tread marks in snow
+            fx.Wind = atmosphere.WindMap; fx.GroundSnow = atmosphere.SnowCover; fx.GroundWet = atmosphere.Wet;   // trailer pass 3: tread marks in snow
             if (fx.GroundAt == null) fx.GroundAt = world.GroundHeight;
             if (fx.TreesNear == null && terrain != null) fx.TreesNear = terrain.TreeCrowns;
             if (phase == Phase.Playing) RepairDroneFx(dt);   // 2026-12-23: welding sparks and launch sounds (GameBootstrap.RepairDrones.cs)
