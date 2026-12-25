@@ -134,6 +134,15 @@ scale-bench, 8 civs × 1,000 units, 4,000 buildings, 60 s after a 15 s warm-up, 
 
 Tick plus snapshots goes from 96.5 to 97.3 ms, about 0.8 %, which is inside run-to-run noise. Snapshot build costs about 0.6 ms more for the rubble rows. Wire size per player is unchanged at 40-41 KB/s. `scale-bench --verify`: 1,809 frames, 0 mismatches.
 
+Load test (`test/perf/load.test.js`: four 12-empire matches on 256×256 maps, with AI). Times are in ms.
+
+| | avg tick | tick p95 (four matches) | tick p99 (four matches) |
+|---|---|---|---|
+| control | 6.6 | 17.6 / 16.3 / 15.5 / 16.8 | 24.0 / 24.6 / 21.5 / 23.4 |
+| rubble | 6.6 | 18.2 / 18.1 / 17.7 / 17.2 | 23.9 / 24.2 / 21.2 / 24.0 |
+
+The average tick is the same. p95 is about 1 ms higher, which is near run-to-run noise. Both runs stay far inside the 100 ms budget.
+
 ### Client FPS (stress scene, 8 civs × 1000 units, 4000 buildings)
 
 Run in the order off, on, off, on. "off" is `-perf-off rubble`. 1920×1080; the user's two Unity editors were open in the background.

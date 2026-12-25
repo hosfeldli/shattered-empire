@@ -80,7 +80,7 @@ export function stageRubble(game, key) {
     ['tank', side(0, 0), { burn: 600 }],                  // still burning
     ['mech_infantry', side(.9, -.5), { burn: 0, out: game.time }],   // just burnt out, smouldering
     ['tank', side(-.9, -.3), { burn: 0, out: -1, cat: 1 }],  // cold, its turret thrown clear
-    ['colonist', side(-.3, 1), { burn: 0, out: -1 }],
+    ['technical', side(-.3, 1), { burn: 0, out: -1 }],
     ['tank', side(.8, .9), { burn: 0, out: -1 }],          // crushed into scrap after
     ['armored_car', side(-1, .8), { burn: 0, out: -1 }],   // crushed into scrap after
   ];

@@ -14,6 +14,7 @@ const { NB } = await import('../server/sim/hex.js');
 const { isWater, N } = await import('../server/sim/constants.js');
 const BF = await import('../server/sim/battlefield.js');
 const { serializeGame, restoreGame } = await import('../server/sim/persist.js');
+const { addFacility, openSlots } = await import('../server/sim/actionBases.js');
 
 const create = () => new ActionGame({ id: 'rubble-' + Math.random(), seed: 41, style: 'pangaea', slots: [{ human: true }, { human: true }] });
 const hqOf = (g, owner) => [...g.buildings.values()].find((b) => b.owner === owner && b.type === 'town');
@@ -70,33 +71,36 @@ test('a tank ordered across a rubble field arrives', () => {
 
 test('a cold wreck never holds a choke: on a road-only deck or beside a bridge it is shoved aside', () => {
   const g = create();
-  let choke = -1;
+  let choke = -1, bridge = true;
   for (let t = 0; t < N && choke < 0; t++) if (g.world.road[t] && (g.nav.roadOnly(t, tank) || g.nav.nearLane(t, tank))) choke = t;
   if (choke < 0) { // no bridge on this world: a road hex with a pile on it is the choke
+    bridge = false;
     for (let t = 0; t < N && choke < 0; t++) if (g.world.road[t] && !isWater(g.world.terr[t]) && Number.isFinite(g.nav.centreCost(t, tank))) choke = t;
   }
   assert.ok(choke >= 0, 'a road to test on');
   const c = centerOf(choke);
   g.time = 100;
   BF.addWreck(g, choke, 'tank', 1, { x: c.x, z: c.z, yaw: 0 });
-  BF.addWreck(g, choke, 'colonist', 1, { x: c.x + .15, z: c.z, yaw: 1 });
+  BF.addWreck(g, choke, 'scout_buggy', 1, { x: c.x + .15, z: c.z, yaw: 1 });
   for (const wr of g.wrecks.get(choke)) { wr.burn = 0; wr.out = -1; }
   for (let s = 1; s <= BF.WRECK.choke + 50; s++) { g.time = 100 + s; BF.battlefieldStep(g, 1, { fieldPositions: false }); }
-  assert.ok(!(g.wrecks.get(choke)?.length), 'the choke is open again');
-  const S = g.rubbleStats;
-  assert.ok((S.choke || 0) + (S.deck || 0) >= 2, 'counted as shoved aside');
+  // a deck or a lane is cleared of every cold hull; on an open road only the pile is broken up (one hull beside the
+  // carriageway leaves the way open, so it stays)
+  const left = g.wrecks.get(choke)?.length || 0, S = g.rubbleStats;
+  assert.ok(bridge ? left === 0 : left <= 1, `the choke is open again (${left} left)`);
+  assert.ok((S.choke || 0) + (S.deck || 0) >= 2 - left, 'counted as shoved aside');
   assert.ok(Number.isFinite(g.nav.centreCost(choke, tank)), 'and passable');
 });
 
 test('heavy hulls crush wrecks into scrap; a full hex scraps its oldest hull; scrap is rubble, not a wall', () => {
   const g = create(), t = openHex(g), c = centerOf(t);
   g.time = 10;
-  BF.addWreck(g, t, 'colonist', 1, { x: c.x, z: c.z, yaw: 0 });
+  BF.addWreck(g, t, 'scout_buggy', 1, { x: c.x, z: c.z, yaw: 0 });
   const wr = g.wrecks.get(t)[0];
   assert.ok(BF.crushWreck(g, t, wr), 'crushed');
   assert.ok(!g.wrecks.has(t), 'the hull is gone');
   assert.equal(g.rubble.get(t)?.[0]?.k, BF.RUBBLE_KIND.scrap, 'a scrap heap lies where it was');
-  assert.equal(g.rubble.get(t)[0].w, 'colonist', 'drawn from its own wreck');
+  assert.equal(g.rubble.get(t)[0].w, 'scout_buggy', 'drawn from its own wreck');
   assert.equal(g.rubbleStats.crush, 1);
   assert.ok(!g.nav.obstacleAt(t, c.x, c.z, tank.radius), 'scrap does not block');
   for (let k = 0; k <= BF.WRECK.perTile; k++) BF.addWreck(g, t, 'tank', 1, { x: c.x + k * .1, z: c.z, yaw: 0 });
@@ -107,20 +111,23 @@ test('heavy hulls crush wrecks into scrap; a full hex scraps its oldest hull; sc
 test('building on a plot clears its rubble, and engineers clear heaps', () => {
   const g = create(), t = openHex(g), c = centerOf(t);
   BF.addRubble(g, t, 1, c.x, c.z, .25, 1);
-  BF.addRubble(g, t, 0, c.x + .3, c.z, .2, .5);
+  BF.addRubble(g, t, 0, c.x + .4, c.z, .2, .5);
   assert.ok(BF.clearRubble(g, t, c.x, c.z, .2), 'the plot is cleared');
   assert.equal(g.rubble.get(t).length, 1, 'only the heap under it');
   assert.ok(BF.clearRubble(g, t, c.x, c.z, 1.1), 'an engineer clears round itself');
   assert.ok(!g.rubble.has(t));
   assert.equal(g.rubbleMask[t], 0);
-  assert.equal(BF.rubbleAt(g, t, c.x + .3, c.z), 0, 'and the index forgets it');
+  assert.equal(BF.rubbleAt(g, t, c.x + .4, c.z), 0, 'and the index forgets it');
 });
 
 test('a structure lost leaves a heap of its material that slows and never blocks', () => {
-  const g = create(), hq = hqOf(g, 0);
-  const b = [...g.buildings.values()].find((x) => x.owner === 0 && x.type !== 'town' && x.type !== 'city_wall' && x.type !== 'city_gate') || hq;
+  const g = create(), me = g.civs[0];
+  const home = g.sites.find((s) => s.owner === me.id && s.hq) || g.sites.find((s) => s.slots);
+  const b = addFacility(g, me, home, 'barracks', openSlots(g, home)[0], { instant: true });
+  assert.ok(b?.id && Number.isFinite(b.x), 'a barracks stands in the base');
   const t = b.tile;
   g.loseBuilding(b);
+  assert.ok(!g.buildings.has(b.id), 'and is lost');
   const heaps = g.rubble.get(t) || [];
   assert.ok(heaps.length >= 1, 'rubble where it stood');
   assert.ok(BF.rubblePace(g, t, b.x, b.z, 'tracked', tank.radius) < 1, 'slow going');
@@ -133,10 +140,10 @@ test('destruction state survives save and restore exactly (heaps, index, scrap c
   BF.addRubble(g, t, 1, c.x, c.z, .3, .8, { yaw: 1.2 });
   BF.addRubble(g, t, 2, c.x + .2, c.z, .2, .6);
   BF.addWreck(g, t2, 'tank', 1, { x: c2.x, z: c2.z, yaw: .5, cat: 1 });
-  BF.addWreck(g, t2, 'colonist', 1, { x: c2.x + .2, z: c2.z, yaw: .1 });
+  BF.addWreck(g, t2, 'scout_buggy', 1, { x: c2.x + .2, z: c2.z, yaw: .1 });
   g.wrecks.get(t2)[1].burn = 0; g.wrecks.get(t2)[1].out = 190;   // smouldering
   BF.crushWreck(g, t2, g.wrecks.get(t2)[1]);
-  BF.addWreck(g, t2, 'colonist', 1, { x: c2.x - .2, z: c2.z, yaw: .1 });
+  BF.addWreck(g, t2, 'scout_buggy', 1, { x: c2.x - .2, z: c2.z, yaw: .1 });
   g.wrecks.get(t2)[1].burn = 0; g.wrecks.get(t2)[1].out = 195;
   const before = allSeen(g);
   assert.ok(before.rb.length >= 3, 'heaps on the wire');

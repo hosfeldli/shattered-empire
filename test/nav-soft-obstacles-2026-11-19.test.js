@@ -72,7 +72,10 @@ test('two wrecks across each end of a single-lane bridge no longer close it: whe
     assert.deepEqual(res.missed, [], types.join(','));
     assert.equal(res.gaveUp, 0);
   }
-  assert.ok((g.navStats.stuck.wreckPass || 0) > 0, 'units pushed past the wrecks');
+  // fb/rubble: heavy hulls now crush the wrecks they press on, and a cold wreck in a choke is shoved aside, so the column
+  // may clear the deck without ever needing the wreck pass
+  const RS = g.rubbleStats || {};
+  assert.ok((g.navStats.stuck.wreckPass || 0) + (RS.crush || 0) + (RS.choke || 0) + (RS.deck || 0) > 0, 'units pushed past or cleared the wrecks');
 });
 
 test('vehicles parked on a bridge deck, own or hostile, do not block a crossing', () => {
