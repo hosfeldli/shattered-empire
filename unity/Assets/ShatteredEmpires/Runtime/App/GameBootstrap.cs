@@ -1556,6 +1556,7 @@ namespace SE.Runtime.App
                         var position = new float3(xz.x, world.GroundHeight(xz.x, xz.y), xz.y);
                         if (!Near(position, 17)) continue;
                         fx.EngineTrail(position, new float3(unit.Motion.Vx, 0, unit.Motion.Vz), unit.Hp < 35, atmosphere.Rain < .35f);
+                        fx.VehicleFx(position, new float3(unit.Motion.Vx, 0, unit.Motion.Vz), unit.Hp, atmosphere.Rain < .35f);   // trailer pass 4 vehfx
                         fx.TrackMark(unit.Id, position, new float3(unit.Motion.Vx, 0, unit.Motion.Vz), type.Contains("tank") || type.Contains("artillery") ? .16f : .12f, atmosphere.Wet);   // tracks and ruts (world pass)
                         budget++;
                     }
