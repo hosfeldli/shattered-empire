@@ -41,6 +41,9 @@ namespace SE.Runtime.Battlefields
         readonly InstanceBatch[] batches = new InstanceBatch[(int)Part.Count];
         readonly WorldModel world;
         readonly HashSet<int> trenchTiles = new HashSet<int>();
+        // battlefx (2026-12-25): shelled tiles whose craters get a charred bowl and an ejecta ring as ground decals, so a crater
+        // reads on paving and at tactical zoom (they were only terrain relief, flat on a city plaza); -perf-off craterfx drops them
+        readonly HashSet<int> craterTiles = new HashSet<int>();
         readonly Dictionary<int, TrenchRecord> byTile = new Dictionary<int, TrenchRecord>();
         public readonly List<float3> BurningWrecks = new List<float3>();
         int trenchRev = -1, bfRev = -1, geoRev = -1, structRev = -1, roadRev = int.MinValue;
@@ -151,6 +154,25 @@ namespace SE.Runtime.Battlefields
             => scratch[(int)part].Add(InstanceData.TRS(MapSpace.W(mapPos), MapSpace.Yaw(mapYaw), size, new float4(color, 0)));
 
         /// <summary>The soft scorch decal (rgb tint, a = opacity); the opaque disc fallback takes the tint only.</summary>
+        /// <summary>battlefx: each crater of the tile as two ground decals, a pale ejecta ring and the charred bowl inside it.</summary>
+        void CraterMarks(int tile)
+        {
+            int k = math.min(6, (int)world.ImpactCounts[tile]);
+            float cx = world.Grid.CenterX(tile), cz = world.Grid.CenterZ(tile);
+            bool paved = world.IsUrban(tile);
+            for (int i = 0; i < k; i++)
+            {
+                int at = tile * 24 + i * 4;
+                float x = cx + world.Impacts[at], z = cz + world.Impacts[at + 1], r = math.max(.05f, world.Impacts[at + 2]);
+                float seed = math.frac(math.sin(tile * 12.9898f + i * 78.233f) * 43758.547f);
+                float y = Surface(x, z);
+                // the throw: broken earth and dust round the lip, strongest on paving where nothing else marks the hit
+                PutScorch(new float3(x, y + .005f, z), seed * 6.283f, new float3(r * 2.7f, 1f, r * 2.35f), new float4(.4f, .36f, .31f, paved ? .5f : .3f));
+                // the bowl: blackened and wet-dark
+                PutScorch(new float3(x, y + .007f, z), seed * 4.1f + 1f, new float3(r * 1.55f, 1f, r * 1.4f), new float4(.09f, .08f, .07f, paved ? .82f : .58f));
+            }
+        }
+
         void PutScorch(float3 mapPos, float mapYaw, float3 size, float4 color)
             => scratch[(int)Part.Scorch].Add(InstanceData.TRS(MapSpace.W(mapPos), MapSpace.Yaw(mapYaw), size,
                 scorchMaterial != null ? color : new float4(color.xyz * .8f, 0)));
@@ -234,6 +256,7 @@ namespace SE.Runtime.Battlefields
             public readonly int[] Start = new int[(int)Part.Count + 1];   // Items[Start[p]..Start[p+1]) belong to part p
             public readonly List<float3> Burning = new List<float3>();
             public readonly List<float3> Smoulder = new List<float3>(), Dusting = new List<float3>();
+            public readonly List<float4> Smoking = new List<float4>();   // fb/battlefx: fresh ruins (xyz, heap radius)
         }
 
         /// <summary>Main-thread milliseconds per frame for rebuilding changed trench nodes and battlefield tiles (at least one item each frame).</summary>
@@ -280,7 +303,7 @@ namespace SE.Runtime.Battlefields
             {
                 // a new world: nothing cached survives
                 epochSeen = world.Epoch;
-                cells.Clear(); pendingCells.Clear(); BurningWrecks.Clear(); SmoulderingWrecks.Clear(); DustingRubble.Clear();
+                cells.Clear(); pendingCells.Clear(); BurningWrecks.Clear(); SmoulderingWrecks.Clear(); DustingRubble.Clear(); SmokingRubble.Clear();
                 foreach (var b in batches) b.Clear();
                 trenchRev = bfRev = geoRev = structRev = -1; roadRev = int.MinValue;
                 int n = world.Grid.N;
@@ -320,7 +343,7 @@ namespace SE.Runtime.Battlefields
         void ScanCells(BattlefieldState bf)
         {
             foreach (var l in wrecksByTile.Values) { l.Clear(); listPool.Push(l); }
-            wrecksByTile.Clear(); stageByTile.Clear();
+            wrecksByTile.Clear(); stageByTile.Clear(); craterTiles.Clear();
             wrecks = bf?.Wrecks ?? Array.Empty<WreckRecord>();
             int n = world.Grid.N;
             if (bf != null)
@@ -336,11 +359,15 @@ namespace SE.Runtime.Battlefields
                 foreach (var it in bf.Intensity)
                     if (it.Value >= 2f && it.Tile >= 0 && it.Tile < n && world.Known[it.Tile] != 0 && !trenchTiles.Contains(it.Tile)) stageByTile[it.Tile] = it.Value;
             }
+            if (bf != null && !PerfFlags.OffCraterFx && world.ImpactCounts.Length >= n && world.Impacts.Length >= n * 24)
+                foreach (var im in bf.Impacts)
+                    if (im.Tile >= 0 && im.Tile < n && world.Known[im.Tile] != 0 && world.ImpactCounts[im.Tile] > 0 && !trenchTiles.Contains(im.Tile)) craterTiles.Add(im.Tile);
             cellStamp++;
             int geoRevision = world.GeometryRevision;
             foreach (var kv in wrecksByTile) KeyCell(kv.Key, geoRevision);
             foreach (var kv in stageByTile) if (!wrecksByTile.ContainsKey(kv.Key)) KeyCell(kv.Key, geoRevision);
             foreach (var kv in rubbleByTile) if (!wrecksByTile.ContainsKey(kv.Key) && !stageByTile.ContainsKey(kv.Key)) KeyCell(kv.Key, geoRevision);
+            foreach (int t in craterTiles) if (!wrecksByTile.ContainsKey(t) && !stageByTile.ContainsKey(t) && !rubbleByTile.ContainsKey(t)) KeyCell(t, geoRevision);
             scratchTiles.Clear();
             foreach (var kv in cells) if (kv.Value.Stamp != cellStamp) scratchTiles.Add(kv.Key);
             foreach (int t in scratchTiles) { cells.Remove(t); assemble = true; }
@@ -358,6 +385,7 @@ namespace SE.Runtime.Battlefields
             h = Mix(h, (uint)tile); h = Mix(h, world.Known[tile]);
             h = Mix(h, (uint)((world.ActionLandscape ? 1 : 0) | (world.IsUrban(tile) ? 2 : 0)));
             h = MixF(h, stageByTile.TryGetValue(tile, out float stage) ? stage : 0f);
+            h = Mix(h, craterTiles.Contains(tile) ? 1u : 0u);
             if (wrecksByTile.TryGetValue(tile, out var l))
                 foreach (int i in l)
                 {
@@ -456,12 +484,13 @@ namespace SE.Runtime.Battlefields
         void BuildCell(int tile, Cell c)
         {
             for (int p = 0; p < scratch.Length; p++) { if (scratch[p] == null) scratch[p] = new List<InstanceData>(); scratch[p].Clear(); }
-            c.Burning.Clear(); c.Smoulder.Clear(); c.Dusting.Clear();
+            c.Burning.Clear(); c.Smoulder.Clear(); c.Dusting.Clear(); c.Smoking.Clear();
             if (stageByTile.TryGetValue(tile, out float stage)) NoMansLand(tile, stage);
             if (wrecksByTile.TryGetValue(tile, out var list))
                 for (int k = 0; k < list.Count; k++) Wreck(wrecks[list[k]], k, c.Burning, c.Smoulder);
             if (rubbleByTile.TryGetValue(tile, out var heaps))
-                for (int k = 0; k < heaps.Count; k++) Heap(rubbleRecs[heaps[k]], k, c.Dusting);
+                for (int k = 0; k < heaps.Count; k++) Heap(rubbleRecs[heaps[k]], k, c.Dusting, c.Smoking);
+            if (craterTiles.Contains(tile)) CraterMarks(tile);
             int total = 0;
             for (int p = 0; p < scratch.Length; p++) total += scratch[p].Count;
             if (c.Items.Length != total) c.Items = total == 0 ? Array.Empty<InstanceData>() : new InstanceData[total];
@@ -478,7 +507,7 @@ namespace SE.Runtime.Battlefields
         /// <summary>Joins every tile's arrays into the part batches (one memcpy per tile and part).</summary>
         void Assemble()
         {
-            BurningWrecks.Clear(); SmoulderingWrecks.Clear(); DustingRubble.Clear();
+            BurningWrecks.Clear(); SmoulderingWrecks.Clear(); DustingRubble.Clear(); SmokingRubble.Clear();
             const int parts = (int)Part.Count;
             int* total = stackalloc int[parts];
             int* at = stackalloc int[parts];
@@ -491,6 +520,7 @@ namespace SE.Runtime.Battlefields
                 if (c.Burning.Count > 0) BurningWrecks.AddRange(c.Burning);
                 if (c.Smoulder.Count > 0) SmoulderingWrecks.AddRange(c.Smoulder);
                 if (c.Dusting.Count > 0) DustingRubble.AddRange(c.Dusting);
+                if (c.Smoking.Count > 0) SmokingRubble.AddRange(c.Smoking);
             }
             for (int p = 0; p < parts; p++)
             {
@@ -539,7 +569,11 @@ namespace SE.Runtime.Battlefields
             var burnt = new float3(char0, char0 * .9f, char0 * .82f);
             // typed models carry their burnt palette (rust, soot, ash, surviving paint low down): only a light char tint
             // (env-art round 2: 40 % flattened the baked burn gradients to one brown)
-            if (useTyped) burnt = math.lerp(new float3(1f), burnt, .22f);
+            // fb/battlefx: a burnt hull reads burnt at tactical zoom: soot over the baked rust, darkest while it still burns
+            // (the light .22 tint left cold wrecks a clean toy brown); -perf-off wreckfx keeps the old tint
+            bool wfx = !PerfFlags.OffWreckFx;
+            if (wfx) { float sootK = w.Burning ? .3f : w.Smoulder ? .36f : .42f; burnt = math.lerp(burnt, new float3(sootK, sootK * .9f, sootK * .8f), .55f); }
+            if (useTyped) burnt = math.lerp(new float3(1f), burnt, wfx ? (w.Burning ? .68f : w.Smoulder ? .6f : .5f) : .22f);
             // a catastrophic kill threw the turret clear (no kill detail reaches the client: about one tank wreck in four);
             // the hull is then the turretless one with its open, burnt-out ring
             // fb/rubble: newer servers send the kill (flags bit 1), so the thrown turret matches the catastrophic kill seen
@@ -554,7 +588,14 @@ namespace SE.Runtime.Battlefields
                 PutQ(Part.WreckTurret, new float3(tx, Surface(tx, tz) - s * .01f, tz), quaternion.RotateY(MapSpace.Yaw(Hash(w.Tile, n + 29) * 6.283f)), new float3(s), burnt);
             }
             // the scorched patch it burned out on, and fragments thrown around it
-            PutScorch(new float3(x, y + .004f, z), wreckYaw, new float3(s * 1.9f, 1f, s * 2.3f), new float4(.26f, .22f, .17f, .78f));   // soft burnt earth, not a black blob
+            if (!wfx) PutScorch(new float3(x, y + .004f, z), wreckYaw, new float3(s * 1.9f, 1f, s * 2.3f), new float4(.26f, .22f, .17f, .78f));   // soft burnt earth, not a black blob
+            else
+            {
+                // fb/battlefx: the burnt earth the hull cooked out on, wider and darker, with a faint ash halo blown downwind of it
+                bool hot = w.Burning || w.Smoulder;
+                PutScorch(new float3(x, y + .004f, z), wreckYaw, new float3(s * 2.6f, 1f, s * 3.1f), hot ? new float4(.15f, .13f, .11f, .86f) : new float4(.2f, .17f, .14f, .8f));
+                PutScorch(new float3(x + s * .3f, y + .003f, z + s * .2f), wreckYaw + 1.3f, new float3(s * 4.2f, 1f, s * 3.6f), new float4(.34f, .32f, .29f, .34f));
+            }
             if (part == Part.GunWreck)
                 Put(Part.Plank, new float3(x + math.sin(wreckYaw) * .055f, y + .05f, z + math.cos(wreckYaw) * .055f), wreckYaw,
                     new float3(.014f, .014f, .26f), new float3(.20f, .20f, .18f));

@@ -1522,8 +1522,10 @@ namespace SE.Runtime.App
                         {
                             var hurtAt = hurt.Pos; hurtAt.x = world.Grid.NearX(hurtAt.x, rts.Focus.x);
                             if (!Near(hurtAt, reach)) break;
-                            if (hurt.Fire) fx.Fire(hurtAt + Jitter(.04f), hurt.Size);
-                            else fx.Smoke(hurtAt, atmosphere.WindMap, false, hurt.Size);
+                            // fb/battlefx: the breach pours a standing column (EffectsRenderer.Plumes.cs) instead of a thin puff
+                            if (hurt.Fire) { fx.Fire(hurtAt + Jitter(.04f), hurt.Size); fx.Plume(hurtAt + new float3(0, hurt.Size * .3f, 0), hurt.Size * .8f, EffectsRenderer.PlumeAsh); }
+                            else if (SE.Runtime.PerfFlags.OffPlumes) fx.Smoke(hurtAt, atmosphere.WindMap, false, hurt.Size);
+                            else fx.Plume(hurtAt, hurt.Size, EffectsRenderer.PlumeAsh);
                         }
                     if (b.Fire)
                     {
@@ -1543,9 +1545,11 @@ namespace SE.Runtime.App
                         fx.Smoke(sp, atmosphere.WindMap, s.Steam, s.Size);
                     }
                 }
-                foreach (var p in warzone.BurningWrecks) if (Near(p, reach)) fx.Fire(p, 0.15f);
+                foreach (var p in warzone.BurningWrecks) if (Near(p, reach)) fx.WreckBurn(p, math.frac(p.x * 13.17f + p.z * 7.71f));   // fb/battlefx: fuel fires and an oily column (Plumes.cs)
                 // fb/rubble: burnt-out wrecks smoulder a while (a thin grey thread), and fresh rubble drifts dust as it settles
-                foreach (var p in warzone.SmoulderingWrecks) if (UnityEngine.Random.value < .35f && Near(p, Mathf.Min(reach, 50f))) fx.Smoke(p, atmosphere.WindMap, false, .16f);
+                foreach (var p in warzone.SmoulderingWrecks) if (UnityEngine.Random.value < .35f && Near(p, Mathf.Min(reach, 50f))) { if (SE.Runtime.PerfFlags.OffPlumes) fx.Smoke(p, atmosphere.WindMap, false, .16f); else fx.Plume(p, .16f, EffectsRenderer.PlumeThread); }
+                // fb/battlefx: fresh ruins smoke and drift masonry dust for their first four minutes (WarzoneRenderer.Rubble.cs SmokingRubble)
+                if (!SE.Runtime.PerfFlags.OffPlumes) foreach (var p in warzone.SmokingRubble) if (UnityEngine.Random.value < .7f && Near(p.xyz, Mathf.Min(reach, 60f))) fx.Plume(p.xyz, p.w, EffectsRenderer.PlumeRuin, p.w > .3f ? 1f : .7f);
                 foreach (var p in warzone.DustingRubble) if (UnityEngine.Random.value < .3f && Near(p, Mathf.Min(reach, 45f))) fx.RubbleDust(p, atmosphere.WindMap, .3f);
                 if (rts.Distance < 32)
                 {

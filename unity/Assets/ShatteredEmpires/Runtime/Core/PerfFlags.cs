@@ -147,6 +147,19 @@ namespace SE.Runtime
         /// <summary>trailer pass 4: -perf-off tactical: no combat/tactical zoom readability: silhouettes, team tint, contact shadows.</summary>
         public static bool OffTactical;
 
+        /// <summary>fb/battlefx (2026-12-25): -perf-off plumes: no persistent smoke columns over burning wrecks, damaged buildings and
+        /// fresh ruins (EffectsRenderer.Plumes.cs); the old small fires and thin puffs.</summary>
+        public static bool OffPlumes;
+        /// <summary>fb/battlefx: -perf-off wreckfx: wrecks keep the old light char and small scorch (WarzoneRenderer.Wreck).</summary>
+        public static bool OffWreckFx;
+        /// <summary>fb/battlefx: -perf-off ruinfx: ruins and damaged buildings without the standing broken walls, frames and
+        /// burning breaches; rubble keeps its old tints.</summary>
+        public static bool OffRuinFx;
+        /// <summary>fb/battlefx: -perf-off haze2: the battle haze thinned away at tactical zoom as before (EffectsRenderer.Battle.cs).</summary>
+        public static bool OffHaze2;
+        /// <summary>fb/battlefx: -perf-off craterfx: no crater and scorch decals over the server's craters.</summary>
+        public static bool OffCraterFx;
+
         public static void ParseOff(string list)
         {
             if (string.IsNullOrEmpty(list)) return;
@@ -204,13 +217,18 @@ namespace SE.Runtime
                 if (k == "splash") OffSplash = true;
                 if (k == "grade2") OffGrade2 = true;
                 if (k == "tactical") OffTactical = true;
+                if (k == "plumes" || k == "destfx") OffPlumes = true;
+                if (k == "wreckfx" || k == "destfx") OffWreckFx = true;
+                if (k == "ruinfx" || k == "destfx") OffRuinFx = true;
+                if (k == "haze2" || k == "destfx") OffHaze2 = true;
+                if (k == "craterfx" || k == "destfx") OffCraterFx = true;
             }
         }
 
         public static string DescribeOff() =>
             (OffClouds ? "clouds," : "") + (OffShrubs ? "shrubs," : "") + (OffRocks ? "rocks," : "") + (OffDensity ? "density," : "") +
             (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "") + (OffMirePile ? "mirepile," : "") + (OffContact ? "contact," : "") + (OffFxLights ? "fxlights," : "") + (OffFireGlow ? "fireglow," : "") + (OffSsao ? "ssao," : "") + (OffAoFix ? "aofix," : "") + (OffDetailSoft ? "detailsoft," : "") + (OffTightCascade ? "tightcascade," : "") + (OffRoadFix ? "roadfix," : "") +
-            (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "") + (OffAirTerrain ? "airterrain," : "") + (OffBlightFx ? "blightfx," : "") + (OffMireAlign ? "mirealign," : "") + (OffCounters ? "counters," : "") + (OffMatchReport ? "matchreport," : "") + (OffTurretUi ? "turretui," : "") + (OffReadable ? "readable," : "") + (OffIconSmooth ? "iconsmooth," : "") + (OffExplosionFx ? "explosions," : "") + (OffBattleFx ? "battlefx," : "") + (OffBodycam ? "bodycam," : "") + (OffBodycamFx ? "bodycamfx," : "") + (OffFoliage2 ? "foliage2," : "") + (OffDeaths ? "deaths," : "") + (OffMaster ? "master," : "") + (OffCamFloor ? "camfloor," : "") + (OffSoldier2 ? "soldier2," : "") + (OffClothFlag ? "clothflag," : "") + (OffLensFx ? "lensfx," : "") + (OffSmokeLight ? "smokelight," : "") + (OffBlast2 ? "blast2," : "") + (OffGround2 ? "ground2," : "") + (OffVehFx ? "vehfx," : "") + (OffBldCollapse ? "bldcollapse," : "") + (OffRubble ? "rubble," : "") + (OffMireWet ? "mirewet," : "") + (OffSplash ? "splash," : "") + (OffGrade2 ? "grade2," : "") + (OffTactical ? "tactical," : "");
+            (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "") + (OffAirTerrain ? "airterrain," : "") + (OffBlightFx ? "blightfx," : "") + (OffMireAlign ? "mirealign," : "") + (OffCounters ? "counters," : "") + (OffMatchReport ? "matchreport," : "") + (OffTurretUi ? "turretui," : "") + (OffReadable ? "readable," : "") + (OffIconSmooth ? "iconsmooth," : "") + (OffExplosionFx ? "explosions," : "") + (OffBattleFx ? "battlefx," : "") + (OffBodycam ? "bodycam," : "") + (OffBodycamFx ? "bodycamfx," : "") + (OffFoliage2 ? "foliage2," : "") + (OffDeaths ? "deaths," : "") + (OffMaster ? "master," : "") + (OffCamFloor ? "camfloor," : "") + (OffSoldier2 ? "soldier2," : "") + (OffClothFlag ? "clothflag," : "") + (OffLensFx ? "lensfx," : "") + (OffSmokeLight ? "smokelight," : "") + (OffBlast2 ? "blast2," : "") + (OffGround2 ? "ground2," : "") + (OffVehFx ? "vehfx," : "") + (OffBldCollapse ? "bldcollapse," : "") + (OffRubble ? "rubble," : "") + (OffMireWet ? "mirewet," : "") + (OffSplash ? "splash," : "") + (OffGrade2 ? "grade2," : "") + (OffTactical ? "tactical," : "") + (OffPlumes ? "plumes," : "") + (OffWreckFx ? "wreckfx," : "") + (OffRuinFx ? "ruinfx," : "") + (OffHaze2 ? "haze2," : "") + (OffCraterFx ? "craterfx," : "");
 
         public static void Parse(string list)
         {

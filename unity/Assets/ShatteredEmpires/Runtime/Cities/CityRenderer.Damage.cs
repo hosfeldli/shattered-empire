@@ -187,6 +187,8 @@ namespace SE.Runtime.Cities
                 var top = World(lx, lz, height * .9f);
                 AddEmitter(b.Id, top, false, band == 2 ? .32f : .45f);
                 if (band >= 3) AddEmitter(b.Id, top + new float3(0, -.05f, 0), true, .26f);
+                // battlefx (2026-12-25): a badly damaged building (band 2) burns too, in the breach, so it reads as hit and not only dirty
+                else if (band == 2 && !PerfFlags.OffRuinFx) AddEmitter(b.Id, top + new float3(0, -.1f, 0), true, .16f);
             }
             if (band < 3) return;
 
