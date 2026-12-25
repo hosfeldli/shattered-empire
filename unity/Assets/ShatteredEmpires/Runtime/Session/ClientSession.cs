@@ -102,6 +102,8 @@ namespace SE.Runtime.Session
         public TrenchRecord[] Trenches = System.Array.Empty<TrenchRecord>();
         public RuinRecord[] Ruins = System.Array.Empty<RuinRecord>();
         public BattlefieldState Battlefield = new BattlefieldState();
+        /// <summary>fb/rubble: the game clock (seconds) of the last snapshot; rubble dust settles against it.</summary>
+        public float ServerTime;
         public WeatherState Weather;
         public int TrenchRevision, RuinRevision, BattlefieldRevision, WeatherRevision;
 
@@ -434,6 +436,7 @@ namespace SE.Runtime.Session
                 }
                 else KeyedGap();
             }
+            ServerTime = s.Time;
             if (sitesVersion >= 0) RederiveSites(s.Time);
             if (s.Pickups != null)
             { Pickups.Clear(); foreach (var pickup in s.Pickups) Pickups[pickup.Id] = pickup; }

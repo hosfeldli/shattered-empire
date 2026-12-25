@@ -3,10 +3,10 @@ import { REPAIR_DRONE } from './repairDrones.js';
 import { AA_DAMAGE, AA_WEAPONS, WEAPON_KEYS, WEAPONS, weaponVs as baseVs } from './weapons.js';
 import { ACTION_BUILDINGS, ACTION_UNITS, MISSILE_PROJECT, nukeFalloff, nukeFlight, OUTPOST_TYPES } from './actionDefinitions.js';
 import { disk } from './hex.js';
-import { addCrater, addIntensity, addSmoke, addWreck, scarCover, smokeAt } from './battlefield.js';
+import { addCrater, addIntensity, addSmoke, addWreck, rubbleCover, scarCover, smokeAt } from './battlefield.js';
 import { blastForest, blastTrees } from './shockwave.js';
 import { emit } from './combat.js';
-import { centerOf, distance, dxBetween, tileAt, trenchPosition, wrapX } from './actionNavigation.js';
+import { centerOf, distance, dxBetween, tileAt, touchesWreck, trenchPosition, wrapX, wreckHull } from './actionNavigation.js';
 import { budgetRoute, chase, DEFERRED, moveGroup, stanceOf, stopUnit } from './actionOrders.js';
 import { airStep, CITY_AA, cityHasAA, flakBurst, lineUpFire, linesUp, noseOn } from './actionAir.js';
 import { attackRuns } from './actionFlight.js';
@@ -103,6 +103,9 @@ function cover(game, target, source, indirect, weapon = null) {
   if (d.move === 'infantry' && game.ruins?.has(tile)) c = Math.max(c, .3);
   if (d.move === 'infantry') {
     c = Math.max(c, scarCover(game, tile));
+    // fb/rubble: a rubble heap to fight from, and a wreck's hull between the squad and a direct-fire shooter
+    if (game.rubbleCells?.[tile]) c = Math.max(c, rubbleCover(game, tile, target.x, target.z));
+    if (!indirect && source && game.wrecks?.size) c = Math.max(c, wreckShield(game, target, source));
     if (target.dug && !target.goal) c = Math.max(c, DIG.cover[target.dug]);   // R51: foxholes / a scrape line it dug itself
     const trench = trenchPosition(game, target, target.owner, .13);
     if (trench) { TRENCH_HELD = true; c = Math.max(c, trenchCover(trench, target, source, indirect, weapon)); }
@@ -125,6 +128,24 @@ function cover(game, target, source, indirect, weapon = null) {
   for (const s of game.sites) if (!s.slots && s.owner === target.owner && OUTPOST_TYPES[s.kind].cover && distance(s, target) <= s.radius + .45)
     c = Math.max(c, OUTPOST_TYPES[s.kind].cover);
   return c;
+}
+
+/**
+ * fb/rubble: infantry tucked in behind a wreck (within WRECK_SHIELD.reach of its hull, the hull toward the shooter) take
+ * WRECK_SHIELD.cover from direct fire. Reads the navigation's per-hex wreck lists (nothing per tick).
+ */
+export const WRECK_SHIELD = Object.freeze({ reach: .2, cover: .26, cos: .45 });
+function wreckShield(game, target, source) {
+  const near = game.nav.wrecksNear?.(target.tile);
+  if (!near) return 0;
+  const sx = dxBetween(target.x, source.x), sz = source.z - target.z, sl = Math.hypot(sx, sz) || 1;
+  for (let i = 0; i < near.length; i++) {
+    const w = near[i];
+    if (!touchesWreck(w, target.x, target.z, WRECK_SHIELD.reach)) continue;
+    const wx = dxBetween(target.x, w.x), wz = w.z - target.z, wl = Math.hypot(wx, wz) || 1;
+    if ((wx * sx + wz * sz) / (wl * sl) > WRECK_SHIELD.cos) return WRECK_SHIELD.cover;
+  }
+  return 0;
 }
 
 const SHIELD_NEAR = [];
@@ -226,7 +247,7 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
       const unit = game.units.get(source.id);
       if (unit) unit.kills++;
       const dv = deathVariant(d, profile, weapon, blast, damage, target.maxHp, ar);
-      if ((!d.air || target.z >= 0) && !d.drone) addWreck(game, tile, target.type, target.owner, { x: target.x, z: target.z, yaw: target.yaw, air: d.air, burn: WRECK_BURN[dv] });
+      if ((!d.air || target.z >= 0) && !d.drone) addWreck(game, tile, target.type, target.owner, { x: target.x, z: target.z, yaw: target.yaw, air: d.air, burn: WRECK_BURN[dv], cat: dv === DV.CATASTROPHIC ? 1 : 0 });
       emit(game, { k: 'kill', a: source.tile, b: tile, s: source.id, t: target.id, ow: target.owner, ty: target.type, bx: target.x, bz: target.z, dv });
     } else if ((damage >= 6 || ar === 1) && (game.tickN + target.id) % 3 === 0)
       emit(game, { k: 'hit', a: source.tile, b: tile, s: source.id, t: target.id, w: VID[weapon], d: damage, bx: target.x, bz: target.z, ar: ar || undefined });
@@ -736,6 +757,8 @@ function seekCover(game, u, target) {
     const a = k * Math.PI / 5, r = infantry ? .65 : .85;
     candidates.push({ x: anchor.x + Math.sin(a) * r, z: anchor.z + Math.cos(a) * r });
   }
+  // fb/rubble: infantry take to the rubble and wrecks nearby (a heap's middle, a hull's far side from the shooter)
+  if (infantry) coverSpots(game, u, target, def, candidates);
   // Infantry near a friendly tank tuck in on its far side from the shooter.
   if (infantry) for (const v of game.movers.query(u.x, u.z, 1.3, [])) {
     if (v.owner !== u.owner || v.hp <= 0 || !ARMOR(ACTION_UNITS[v.type])) continue;
@@ -755,6 +778,20 @@ function seekCover(game, u, target) {
   // It cannot permanently replace an operation with an unrelated cover order.
   u.tacticalResume = { goal: u.goal }; u.tacticalUntil = game.time + 9;
   u.goal = best; u.path = path; u.blocked = 0; u.coverAnchor = anchor;
+}
+
+/** fb/rubble: rubble heaps and wreck sides within reach of u, as seekCover candidates (at most 6). */
+function coverSpots(game, u, target, def, out) {
+  let n = 0;
+  const heaps = game.rubbleCells?.[u.tile];
+  if (heaps) for (let i = 0; i < heaps.length && n < 3; i++) { const h = heaps[i]; if (distance(u, h) < 1.3) { out.push({ x: h.x, z: h.z }); n++; } }
+  const wrecks = game.wrecks?.size ? game.nav.wrecksNear?.(u.tile) : null;
+  if (wrecks) for (let i = 0; i < wrecks.length && n < 6; i++) {
+    const w = wrecks[i];
+    if (distance(u, w) > 1.3) continue;
+    const dx = dxBetween(target.x, w.x), dz = w.z - target.z, l = Math.hypot(dx, dz) || 1, gap = wreckHull(w.type).hl + def.radius + .05;
+    out.push({ x: wrapX(w.x + dx / l * gap), z: w.z + dz / l * gap }); n++;
+  }
 }
 
 // Round 3 (balance and AI, 2026-12-13): AI focus fire by difficulty. An AI-owned shooter choosing its own target prefers a

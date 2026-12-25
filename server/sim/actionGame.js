@@ -3,7 +3,7 @@ import { DT, N, T } from './constants.js';
 import { ACTION_RULESET } from './rulesets.js';
 import { disk, diskOffsets, idx, inBounds, NB, qOf, rOf } from './hex.js';
 import { Scheduler } from './scheduler.js';
-import { addCrater, addSmoke, battlefieldSnapshot, battlefieldStep, rememberBattlefield, smokeAt } from './battlefield.js';
+import { addCrater, addRubble, addSmoke, battlefieldSnapshot, battlefieldStep, clearRubble, rememberBattlefield, RUBBLE_KIND, smokeAt } from './battlefield.js';
 import { bridgesFor } from './bridges.js';
 import { stageRoads } from './devRoadScenario.js';   // roads art 2026-12-13: dev 'roads' sandbox scenario (captures)
 import { stagePolish } from './devPolishScenario.js';   // polish-2 2026-12-13: dev 'polish' / 'polish_<station>' sandbox scenarios (captures)
@@ -45,6 +45,7 @@ import { makeUnit } from './unitShape.js';   // Scale Phase 3: one hidden class 
 import { razeWalls, rubbleWire, wallBreaches, wallRubble, wallTiles } from './cityWalls.js';   // fb/citywalls
 import { placeRocks, rocksWire } from './staticObstacles.js';   // fb/citywalls: large rocks block the ground
 import { stageWalls } from './devWallsScenario.js';   // fb/citywalls: the walls capture staging
+import { stageRubble } from './devRubbleScenario.js';   // fb/rubble: the destruction captures staging
 import { SOA_K } from '../snapBinary.js';
 import { recordStep } from './stepRate.js';   // Round 6: adaptive tick rate
 import { captureFogBase, fogBaseOf } from './fogBase.js';   // 0.8.1 Halo Wars fog: the match-start map for never-seen ground
@@ -61,7 +62,19 @@ const GAME_LATE = Object.freeze(['convoys', 'groupSpent', 'garrisonQueue', 'ener
   'visSources', 'visPasses', 'obstacleLists', 'snapShare', 'tileScans', 'wpqCache', 'wireIndex', 'allSeen', 'snapStrings', 'snapPool',
   'snapVerify', 'soaViewers', 'flatViewers', 'observer', 'horde', 'speedVote', 'pendingSpeed', 'resumeSpeed', 'sandbox', 'sandboxReveal', 'adaptive',
   'navSpan', 'stepLog', 'fogBase', 'supplyStage', 'mapEvents', 'cxSeen', 'cxSec', 'cxLeft', 'matchReport', 'reportStaged',
-  'rocks', 'staticObs', 'wallIx', 'wallsVer']);   // fb/citywalls
+  'rocks', 'staticObs', 'wallIx', 'wallsVer', 'rubbleStats']);   // fb/citywalls; fb/rubble
+// fb/rubble: what a structure leaves when it comes down (battlefield.js RUBBLE): kind by what it was built of
+const RUBBLE_OF = { town: RUBBLE_KIND.concrete, barracks: RUBBLE_KIND.brick, depot: RUBBLE_KIND.concrete, motor_works: RUBBLE_KIND.steel,
+  power_plant: RUBBLE_KIND.steel, heavy_weapons: RUBBLE_KIND.steel, missile_silo: RUBBLE_KIND.steel, aa_battery: RUBBLE_KIND.steel,
+  barricade: RUBBLE_KIND.timber, sandbags: RUBBLE_KIND.timber, guard_post: RUBBLE_KIND.timber, city_turret: RUBBLE_KIND.timber, watchtower: RUBBLE_KIND.timber };
+/** fb/rubble: the rubble apron a destroyed structure leaves round its plot (a wall piece: a heap in its gap). */
+export function structureRubble(game, b) {
+  const def = ACTION_BUILDINGS[b.type];
+  if (!def || b.done === false && !(b.progress > .5)) return;
+  if (b.wr !== undefined) { addRubble(game, b.tile, RUBBLE_KIND.wall, b.x, b.z, .24 + (b.wh || .2) * (b.wr || 3) * .35, .35, { yaw: b.wa || 0 }); return; }
+  const r = b.radius || def.radius || .3, small = def.field && r < .3;
+  addRubble(game, b.tile, RUBBLE_OF[b.type] ?? RUBBLE_KIND.concrete, b.x, b.z, small ? r * 1.1 + .04 : r * 1.05 + .06, small ? .4 : def.field ? .7 : 1, { yaw: b.yaw || 0 });
+}
 /** navStats with every counter the navigation and motion code keep (round 5: one hidden class; 0 reads as the old absent). */
 export function newNavStats() {
   return mutableCounters({ fullInvalidate: 0, localInvalidate: 0, roadInvalidate: 0, terrainInvalidate: 0, corridorKept: 0, corridorDropped: 0,
@@ -466,6 +479,7 @@ export class ActionGame extends Game {
    * ~1.7 across), so a large compound still frees everyone; deterministic.
    */
   clearFootprint(b) {
+    clearRubble(this, b.tile, b.x, b.z, Math.max(b.radius || .2, .2));   // fb/rubble: the plot is cleared of its rubble
     const reach = Math.max(b.radius, footprintReach(b.type)) + .30;
     const near = this.movers.query(b.x, b.z, reach + .30, []).filter((u) => u.hp > 0 && !u.inside && !ACTION_UNITS[u.type].air).sort((p, q) => p.id - q.id);
     for (const u of near) {
@@ -491,6 +505,7 @@ export class ActionGame extends Game {
     const site = this.siteById.get(b.site);
     if (b.slot && site) (site.history ??= {})[b.slot] = { type: b.type, owner: b.owner, at: this.time };
     this.removeBuilding(b);
+    structureRubble(this, b);   // fb/rubble: the heap it leaves (slow ground and cover, never a wall)
     // fb/citywalls: a destroyed wall piece is a breach (no ruin of its own: the client draws the rubble in the gap)
     if (b.wr !== undefined) {
       wallRubble(this, site, b);   // fb/citywalls2: a heap of concrete in the gap (drawn only)
@@ -511,6 +526,7 @@ export class ActionGame extends Game {
     for (const other of [...this.buildings.values()]) if (other.site === site.id && !ACTION_BUILDINGS[other.type].field) {
       if (other.slot) (site.history ??= {})[other.slot] = { type: other.type, owner: other.owner, at: this.time };
       this.removeBuilding(other);
+      structureRubble(this, other);   // fb/rubble
       this.addRuin(other.tile, other.type, other.owner, site.name);
     }
     razeWalls(this, site);   // fb/citywalls: the walls fall with the headquarters
@@ -1243,6 +1259,7 @@ export class ActionGame extends Game {
     if (key === 'fbruins') return stageRuins(this);   // ruins 2026-12-22: ruined cities of each kind, units for scale, damage bands on your base
     if (key === 'fbbridges') return stageBridges(this);   // worldart 2026-12-23: intact timber and paved bridges for the bridge captures
     if (key === 'fbroads') return stageCountryRoads(this);   // artaudit 2026-12-23: a country road network (paved, dirt, a river crossing) for the road captures
+    if (key === 'fbrubble' || key === 'fbrubbleold') return stageRubble(this, key);   // fb/rubble 2026-12-25: ruins, rubble, wrecks and a battered field
     if (typeof key === 'string' && key.startsWith('fbwalls')) return stageWalls(this, key);   // fb/citywalls 2026-12-23: the city walls captures
     if (key === 'fbart') return stageArt(this);   // artaudit 2026-12-23: every facility, field structure, infantry type and aircraft for the art audit
     if (key === 'fbridge') return stageRidge(this);   // fb/cleanup 2026-12-22: aircraft crossing high ground (the client's slow terrain following)

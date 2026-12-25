@@ -20,7 +20,7 @@ namespace SE.Runtime.Battlefields
     /// barbed-wire belts, shattered stumps and debris; destroyed vehicles stay where they fell.
     /// Cached per tile and rebuilt incrementally, a few tiles per frame, when trenches, battlefield or terrain change.
     /// </summary>
-    public sealed unsafe class WarzoneRenderer : IDisposable
+    public sealed unsafe partial class WarzoneRenderer : IDisposable
     {
         enum Part
         {
@@ -28,9 +28,11 @@ namespace SE.Runtime.Battlefields
             // typed wrecks (art round 2, tools/blender/build_props.py), each with a _lod1; empty when not authored
             WreckTank, WreckTurret, WreckApc, WreckTruck, WreckLight, WreckGun, WreckHeli, WreckJet,
             WreckTankHull,   // env-art round 2: the hull a turret was blown off (open, burnt-out ring), drawn with WreckTurret beside it
+            // fb/rubble (2026-12-25): the server's rubble heaps (tools/blender/build_town.py rubble_field / chunk), each with _lod1/_lod2
+            RubbleConcrete, RubbleBrick, RubbleWall, RubbleSteel, ChunkSlab, ChunkSheet, ChunkGirder, ChunkBeam, ChunkBrick,
             Count
         }
-        const int FirstTyped = (int)Part.WreckTank, TypedCount = (int)Part.Count - FirstTyped;
+        const int FirstTyped = (int)Part.WreckTank, TypedCount = (int)Part.WreckTankHull + 1 - FirstTyped;
         static readonly string[] TypedNames = { "Wreck_Tank", "Wreck_TankTurret", "Wreck_Apc", "Wreck_Truck", "Wreck_Light", "Wreck_Gun", "Wreck_Heli", "Wreck_Jet", "Wreck_TankHull" };
         readonly bool[] typedReady = new bool[TypedCount];
         /// <summary>Eye distance where a typed wreck drops to its _lod1 (GPU path).</summary>
@@ -67,10 +69,12 @@ namespace SE.Runtime.Battlefields
                 var lod = m != null ? ModelLibrary.Get(TypedNames[k] + "_lod1") : null;
                 typedLod[k] = lod;
             }
+            LoadRubble(meshes);
             for (int i = 0; i < batches.Length; i++)
                 batches[i] = new InstanceBatch(meshes[i], RenderResources.Instanced, 256) { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), GpuCull = true };   // client-perf: compute-culled (map-wide bounds)
             for (int k = 0; k < TypedCount; k++)
                 if (typedLod[k] != null) { batches[FirstTyped + k].Lods = new[] { typedLod[k] }; batches[FirstTyped + k].LodDistances = WreckLodDistances; }
+            SetupRubble();
             batches[(int)Part.Floor].Shadows = ShadowCastingMode.Off;
             batches[(int)Part.Plank].Shadows = ShadowCastingMode.Off;
             batches[(int)Part.Scorch].Shadows = ShadowCastingMode.Off;
@@ -229,6 +233,7 @@ namespace SE.Runtime.Battlefields
             public InstanceData[] Items = Array.Empty<InstanceData>();
             public readonly int[] Start = new int[(int)Part.Count + 1];   // Items[Start[p]..Start[p+1]) belong to part p
             public readonly List<float3> Burning = new List<float3>();
+            public readonly List<float3> Smoulder = new List<float3>(), Dusting = new List<float3>();
         }
 
         /// <summary>Main-thread milliseconds per frame for rebuilding changed trench nodes and battlefield tiles (at least one item each frame).</summary>
@@ -275,7 +280,7 @@ namespace SE.Runtime.Battlefields
             {
                 // a new world: nothing cached survives
                 epochSeen = world.Epoch;
-                cells.Clear(); pendingCells.Clear(); BurningWrecks.Clear();
+                cells.Clear(); pendingCells.Clear(); BurningWrecks.Clear(); SmoulderingWrecks.Clear(); DustingRubble.Clear();
                 foreach (var b in batches) b.Clear();
                 trenchRev = bfRev = geoRev = structRev = -1; roadRev = int.MinValue;
                 int n = world.Grid.N;
@@ -295,7 +300,7 @@ namespace SE.Runtime.Battlefields
                 }
                 keyTrenches = true;
             }
-            if (bfRev != bfRevision || geo) scanCells = true;
+            if (bfRev != bfRevision || geo || DustDue()) scanCells = true;
             trenchRev = trenchRevision; bfRev = bfRevision; geoRev = world.GeometryRevision; structRev = structureRevision; roadRev = roads;
             if (keyTrenches) { keyTrenches = false; Rebuilds++; Works.Build(trenches); }
             long w1 = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -327,6 +332,7 @@ namespace SE.Runtime.Battlefields
                     if (!wrecksByTile.TryGetValue(t, out var l)) wrecksByTile[t] = l = listPool.Count > 0 ? listPool.Pop() : new List<int>(4);
                     l.Add(i);
                 }
+                GroupRubble(bf, n);
                 foreach (var it in bf.Intensity)
                     if (it.Value >= 2f && it.Tile >= 0 && it.Tile < n && world.Known[it.Tile] != 0 && !trenchTiles.Contains(it.Tile)) stageByTile[it.Tile] = it.Value;
             }
@@ -334,6 +340,7 @@ namespace SE.Runtime.Battlefields
             int geoRevision = world.GeometryRevision;
             foreach (var kv in wrecksByTile) KeyCell(kv.Key, geoRevision);
             foreach (var kv in stageByTile) if (!wrecksByTile.ContainsKey(kv.Key)) KeyCell(kv.Key, geoRevision);
+            foreach (var kv in rubbleByTile) if (!wrecksByTile.ContainsKey(kv.Key) && !stageByTile.ContainsKey(kv.Key)) KeyCell(kv.Key, geoRevision);
             scratchTiles.Clear();
             foreach (var kv in cells) if (kv.Value.Stamp != cellStamp) scratchTiles.Add(kv.Key);
             foreach (int t in scratchTiles) { cells.Remove(t); assemble = true; }
@@ -356,9 +363,10 @@ namespace SE.Runtime.Battlefields
                 {
                     var w = wrecks[i];
                     h = Mix(h, (uint)(w.Type?.GetHashCode() ?? 0));
-                    h = Mix(h, (uint)((w.Burning ? 1 : 0) | (w.HasPosition ? 2 : 0)));
+                    h = Mix(h, (uint)((w.Burning ? 1 : 0) | (w.HasPosition ? 2 : 0) | (w.Smoulder ? 4 : 0) | (w.Thrown ? 8 : 0) | (w.HasFlags ? 16 : 0)));
                     if (w.HasPosition) { h = MixF(h, w.X); h = MixF(h, w.Z); h = MixF(h, w.Yaw); }
                 }
+            h = KeyRubble(h, tile);
             if (h == c.Key) { c.Pending = false; return; }
             c.PendingKey = h;
             if (!c.Pending) { c.Pending = true; pendingCells.Add(tile); }
@@ -448,10 +456,12 @@ namespace SE.Runtime.Battlefields
         void BuildCell(int tile, Cell c)
         {
             for (int p = 0; p < scratch.Length; p++) { if (scratch[p] == null) scratch[p] = new List<InstanceData>(); scratch[p].Clear(); }
-            c.Burning.Clear();
+            c.Burning.Clear(); c.Smoulder.Clear(); c.Dusting.Clear();
             if (stageByTile.TryGetValue(tile, out float stage)) NoMansLand(tile, stage);
             if (wrecksByTile.TryGetValue(tile, out var list))
-                for (int k = 0; k < list.Count; k++) Wreck(wrecks[list[k]], k, c.Burning);
+                for (int k = 0; k < list.Count; k++) Wreck(wrecks[list[k]], k, c.Burning, c.Smoulder);
+            if (rubbleByTile.TryGetValue(tile, out var heaps))
+                for (int k = 0; k < heaps.Count; k++) Heap(rubbleRecs[heaps[k]], k, c.Dusting);
             int total = 0;
             for (int p = 0; p < scratch.Length; p++) total += scratch[p].Count;
             if (c.Items.Length != total) c.Items = total == 0 ? Array.Empty<InstanceData>() : new InstanceData[total];
@@ -468,7 +478,7 @@ namespace SE.Runtime.Battlefields
         /// <summary>Joins every tile's arrays into the part batches (one memcpy per tile and part).</summary>
         void Assemble()
         {
-            BurningWrecks.Clear();
+            BurningWrecks.Clear(); SmoulderingWrecks.Clear(); DustingRubble.Clear();
             const int parts = (int)Part.Count;
             int* total = stackalloc int[parts];
             int* at = stackalloc int[parts];
@@ -479,6 +489,8 @@ namespace SE.Runtime.Battlefields
                 var start = c.Start;
                 for (int p = 0; p < parts; p++) total[p] += start[p + 1] - start[p];
                 if (c.Burning.Count > 0) BurningWrecks.AddRange(c.Burning);
+                if (c.Smoulder.Count > 0) SmoulderingWrecks.AddRange(c.Smoulder);
+                if (c.Dusting.Count > 0) DustingRubble.AddRange(c.Dusting);
             }
             for (int p = 0; p < parts; p++)
             {
@@ -508,7 +520,7 @@ namespace SE.Runtime.Battlefields
         }
 
         /// <summary>One wreck (n: its index among its tile's wrecks, which seeds its scatter and char).</summary>
-        void Wreck(in WreckRecord w, int n, List<float3> burning)
+        void Wreck(in WreckRecord w, int n, List<float3> burning, List<float3> smoulder)
         {
             var g = world.Grid;
             float x = w.HasPosition ? w.X : g.CenterX(w.Tile) + (Hash(w.Tile, n) - 0.5f) * 0.9f, z = w.HasPosition ? w.Z : g.CenterZ(w.Tile) + (Hash(n, w.Tile) - 0.5f) * 0.9f;
@@ -530,8 +542,9 @@ namespace SE.Runtime.Battlefields
             if (useTyped) burnt = math.lerp(new float3(1f), burnt, .22f);
             // a catastrophic kill threw the turret clear (no kill detail reaches the client: about one tank wreck in four);
             // the hull is then the turretless one with its open, burnt-out ring
+            // fb/rubble: newer servers send the kill (flags bit 1), so the thrown turret matches the catastrophic kill seen
             bool thrown = part == Part.WreckTank && typedReady[(int)Part.WreckTurret - FirstTyped] && (wreckType == "tank" || wreckType == "autonomous_tank")
-                && Hash(w.Tile * 5 + n, 21) < .25f;
+                && (w.HasFlags && !PerfFlags.OffRubble ? w.Thrown : Hash(w.Tile * 5 + n, 21) < .25f);
             var hullPart = thrown && typedReady[(int)Part.WreckTankHull - FirstTyped] ? Part.WreckTankHull : part;
             PlaceWreck(hullPart, air, x, z, wreckYaw, s, burnt, out float y);
             if (thrown)
@@ -556,6 +569,7 @@ namespace SE.Runtime.Battlefields
                 PutQ(Part.Debris, new float3(fx, Surface(fx, fz) + piece * .1f, fz), tumble, new float3(piece * 1.4f, piece * .35f, piece), useTyped ? new float3(.20f, .18f, .16f) : new float3(.30f, .28f, .25f));
             }
             if (w.Burning) burning.Add(new float3(x, y + 0.05f, z));
+            else if (w.Smoulder && !PerfFlags.OffRubble) smoulder.Add(new float3(x, y + 0.06f, z));
         }
 
         // ------------------------------------------------------------------ trenches

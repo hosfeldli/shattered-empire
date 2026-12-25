@@ -59,6 +59,21 @@ const where = (u) => {
   if (w.terr[t] === T.MARSH) return 'marsh';
   return 'open';
 };
+// fb/rubble: what destruction stands beside a stuck unit (first match wins): a wreck hull within .6 of its body, a rubble
+// heap (g.rubble, when the sim has it), a ruin on its hex or beside it, wall-breach rubble, a crater on its hex; else none
+const stuckDestr = {};
+let destrSec = 0;
+const destr = (u) => {
+  const ud = ACTION_UNITS[u.type], rr = ud.radius + .6;
+  const ring = (t) => { const out = [t]; for (let d = 0; d < 6; d++) { const n = NB[t * 6 + d]; if (n >= 0) out.push(n); } return out; };
+  const tiles = ring(u.tile);
+  for (const t of tiles) for (const w of g.wrecks?.get(t) || []) if (w.x != null && !w.air && Math.hypot(g.dx(u.x, w.x), w.z - u.z) < rr) return 'wreck';
+  if (g.rubble?.size) for (const t of tiles) for (const h of g.rubble.get(t) || []) if (Math.hypot(g.dx(u.x, h.x), h.z - u.z) < (h.r || .3) + rr) return 'rubble';
+  for (const t of tiles) if (g.ruins?.has(t)) return 'ruin';
+  for (const s of g.sites) if (s.wallRubble?.length && dist(u, s) < (s.wallR || 3) + 1) return 'breach';
+  if (g.craters?.has(u.tile)) return 'crater';
+  return 'none';
+};
 // citywalls3: what a unit stuck in a base court was doing (--trace lists them): whose base, inside or outside its wall,
 // where its goal lies, its order mode, path and blocking state, and what stands next to it
 const traces = [];
@@ -180,11 +195,12 @@ try {
         if (++ep.still === 8) {
           stuckEpisodes++; ep.stuck = true;
           const k = where(u); stuckWhere[k] = (stuckWhere[k] || 0) + 1;
+          const dk = destr(u); stuckDestr[dk] = (stuckDestr[dk] || 0) + 1; ep.destr = dk;
           let crowd = 0; for (const v of g.units.values()) if (v !== u && v.owner === u.owner && Math.abs(v.x - u.x) < 1.5 && Math.abs(v.z - u.z) < 1.5) crowd++;
-          if (traces.length < 150) traces.push({ where: k, ...trace(u, ep) });
+          if (traces.length < 150) traces.push({ where: k, destr: dk, ...trace(u, ep) });
           const key = u.tile; const s = stuckSpots.get(key) || { t: key, n: 0, crowd: 0, where: k, cls: {} }; s.n++; s.crowd += crowd; s.cls[ep.cls] = (s.cls[ep.cls] || 0) + 1; stuckSpots.set(key, s);
         }
-        if (ep.still >= 8) stuckSec++;
+        if (ep.still >= 8) { stuckSec++; if (ep.destr && ep.destr !== 'none') destrSec++; }
       } else { if (ep.still >= 8) stuckDur.push(ep.still); ep.still = 0; }
       if (ep.cls !== 'infantry' && u.blocked >= 30 && u.path[0]) {
         const want = Math.atan2(g.dx(u.x, u.path[0].x), u.path[0].z - u.z), e = Math.abs(Math.atan2(Math.sin(want - u.yaw), Math.cos(want - u.yaw)));
@@ -197,7 +213,7 @@ for (const ep of [...open.values()]) { open.delete(ep.id); out.open++; }
 tickHist.sort((x, y) => x - y);
 const spots = [...stuckSpots.values()].sort((x, y) => y.n - x.n).slice(0, 8).map((s) => ({ ...s, crowd: +(s.crowd / s.n).toFixed(1) }));
 parentPort.postMessage({ map: job.id + (job.horde ? ':horde' : ''), seed: job.seed, players: job.players, error, length: Math.round(g.time), over: !!g.over,
-  wall: Math.round((performance.now() - t0) / 1000), out, engOut, stuckDur, wedgedSec, byMode, done, stuckEpisodes, stuckSec, orderSec, stuckWhere, spots,
+  wall: Math.round((performance.now() - t0) / 1000), out, engOut, stuckDur, wedgedSec, byMode, done, stuckEpisodes, stuckSec, orderSec, stuckWhere, stuckDestr, destrSec, rubble: { stats: g.rubbleStats || null, heaps: g.rubbleCount || 0, wrecks: [...(g.wrecks?.values() || [])].reduce((n, l) => n + l.length, 0) }, spots,
   tick: { mean: tickMs / Math.max(1, ticks), p99: tickHist[Math.floor(tickHist.length * .99)] || 0, perK: tickMs / Math.max(1, unitTicks) * 1000, units: Math.round(unitTicks / Math.max(1, ticks)) },
   stuck: { ...(g.navStats?.stuck || {}) }, stops, traces,
   walls: { pieces: wallSeen.size, destroyed: [...wallSeen.keys()].filter((id) => !g.buildings.has(id)).length, sites: walledSites.size,
@@ -258,6 +274,10 @@ const dur = ok.flatMap((r) => r.stuckDur || []);
 lines.push(`Stuck episodes (8 s+), seconds held: n ${dur.length}, median ${med(dur) ?? '-'}, p90 ${q(dur, .9) ?? '-'}, max ${dur.length ? Math.max(...dur) : '-'}, total ${dur.reduce((a, b) => a + b, 0)}`);
 lines.push(`Vehicles held 3 s+ facing away from their way (wedged vehicle-seconds): ${ok.reduce((n, r) => n + (r.wedgedSec || 0), 0)}`);
 const where = {}; for (const r of ok) for (const [k, n] of Object.entries(r.stuckWhere)) where[k] = (where[k] || 0) + n;
+const RS = {}; let heaps = 0, wrecksLeft = 0; for (const r of ok) { heaps += r.rubble?.heaps || 0; wrecksLeft += r.rubble?.wrecks || 0; for (const [k, n] of Object.entries(r.rubble?.stats || {})) RS[k] = (RS[k] || 0) + n; }
+lines.push('', `Rubble at the end (sum of matches): heaps ${heaps}, wrecks standing ${wrecksLeft}; wrecks turned to scrap: ${Object.entries(RS).map(([k, n]) => `${k} ${n}`).join(', ') || '-'}`);
+const DS = {}; for (const r of ok) for (const [k, n] of Object.entries(r.stuckDestr || {})) DS[k] = (DS[k] || 0) + n;
+lines.push('', `Stuck episodes by destruction beside them: ${Object.entries(DS).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ')}; seconds held beside destruction ${ok.reduce((n, r) => n + (r.destrSec || 0), 0)}`);
 lines.push('', `Stuck episodes by place: ${Object.entries(where).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ')}`);
 const S = {}; for (const r of ok) for (const [k, n] of Object.entries(r.stuck || {})) S[k] = (S[k] || 0) + n;
 lines.push(`Stuck ladder: ${Object.entries(S).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ')}`);

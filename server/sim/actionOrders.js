@@ -3,7 +3,8 @@ import { droneFly } from './repairDrones.js';
 import { mutableCounters } from './lateFields.js';
 import { ACTION_UNITS } from './actionDefinitions.js';
 import { distance, dxBetween, hyp, HILL_PACE, OPEN_COST, SpatialIndex, tileAt, wrapX, trenchPosition } from './actionNavigation.js';
-import { addWear } from './battlefield.js';
+import { addWear, crushWreck, rubblePace } from './battlefield.js';
+import { touchesWreck } from './actionNavigation.js';   // fb/rubble: which hull a vehicle is pressed against
 import { flyAircraft } from './actionFlight.js';
 import { slotIn } from './stepRate.js';
 import { dist } from './hex.js';
@@ -34,7 +35,26 @@ const LANE_HOP_WIDE = .16, LANE_HOP_HELD = 4;   // 0.10.1: the wider hop out of 
 // column queued through it) never pushed through: wreckHeld counts only ticks held by a wreck alone, and the bodies
 // alone never cleared, so it waited 6-12 s for the stuck ladder's escape rung (prod save 8c65de: whole columns at a
 // bridge end). Held PUSH.both ticks by both, it passes both.
-export const PUSH = Object.freeze({ wreck: 25, wreckEarly: 3, units: 12, foes: 25, both: 40, pass: 1.5, goal: .9, cross: 80, crossPass: 3 });
+// fb/rubble: a tracked hull held by a wreck alone for PUSH.crush ticks crushes it flat (it becomes a scrap heap: slow ground,
+// never a wall); a wheeled one shoves a light wreck (not a tank's hull) aside after PUSH.shove ticks; infantry climb over a
+// wreck after PUSH.climb ticks (a wreck pass), instead of PUSH.wreck.
+export const PUSH = Object.freeze({ wreck: 25, wreckEarly: 3, units: 12, foes: 25, both: 40, pass: 1.5, goal: .9, cross: 80, crossPass: 3, crush: 3, shove: 8, climb: 6 });
+const HEAVY_HULL = (type) => { const t = String(type || ''); return t.includes('tank') || t === 'sp_artillery'; };
+/** fb/rubble: crush (tracked) or shove (wheeled, light hulls only) the wrecks a body of radius r at (x, z) touches. */
+function crushAt(game, x, z, r, tracked) {
+  const t = tileAt(x, z), near = game.nav.wrecksNear(t);
+  if (!near) return false;
+  let any = false;
+  for (const w of [...near]) {
+    if (!touchesWreck(w, x, z, r + .01) || !tracked && HEAVY_HULL(w.type)) continue;
+    const home = tileAt(w.x, w.z);
+    let done = crushWreck(game, home, w);
+    // (a wreck is listed under the hex its unit died on: its own centre's hex nearly always; else search the lists)
+    if (!done) for (const [k, list] of game.wrecks) if (list.includes(w)) { done = crushWreck(game, k, w); break; }
+    any ||= done;
+  }
+  return any;
+}
 // 2026-11-16: every ground unit moves ~30% slower than its definition speed (Rowen: 20-50% slower),
 // and terrain only nudges pace (roads +20%, rough ground at most -20%) so a unit type keeps a consistent speed.
 export const GROUND_PACE = .7;
@@ -993,6 +1013,7 @@ function unitMotion0(game, span) {
     else if (u.posture === 5 && mul > INFANTRY.pace.dive) mul = INFANTRY.pace.dive;
     if (mul !== 1) pace *= mul;
     if (!def.air && game.fireMask?.[u.tile]) pace *= FIRE.pace;   // R5: wading through a burning forest (wildfire.js FIRE.pace)
+    if (!def.air && game.rubbleCells?.[u.tile]) pace *= rubblePace(game, u.tile, u.x, u.z, def.move, def.radius);   // fb/rubble: picking through a heap
     const reversing = vehicle && u.reverse === true;
     if (reversing) pace *= .5;
     const backing = vehicle && !reversing && u.backUntil > game.time && !onDeck(game.nav, u.tile);   // a three-point turn out of a wedge (BACK); never on a bridge deck
@@ -1142,14 +1163,17 @@ function unitMotion0(game, span) {
       const held = u.blocked + ticks;
       // Scale Phase 2 (perf, exact): (px, pz) was the first point tested; its ground verdict under the unit's own wreck
       // rule (ground0) and its bodies verdict (bodies0, worked out when ground0 held) are reused, the rest asked as before
-      const wreckFree = wreckPass ? steerGround(px, pz, false) : ground0;
+      let wreckFree = wreckPass ? steerGround(px, pz, false) : ground0;
       const softFree = wreckFree || (wreckPass ? ground0 : steerGround(px, pz, true));
       const bodies = softFree && (ground0 ? bodies0 : steerUnits(px, pz));
       // ticks in a row held by a wreck alone (not by the crowd queueing beside one)
       u.wreckHeld = softFree && !wreckFree && bodies ? (u.wreckHeld || 0) + ticks : 0;
+      // fb/rubble: a tracked hull crushes the wreck it is pressed against; a wheeled one shoves a light wreck aside
+      if (!wreckFree && softFree && vehicle && (def.move === 'tracked' ? u.wreckHeld >= PUSH.crush : u.wreckHeld >= PUSH.shove) &&
+        crushAt(game, px, pz, def.radius, def.move === 'tracked')) { wreckFree = true; u.wreckHeld = 0; stuckStats(game).crush++; }
       if (softFree) {
         const passUnits = !bodies && held >= (foeNear(game, u, near, stepR * stepR) ? PUSH.foes : PUSH.units);
-        const passWreck = !wreckFree && (u.wreckHeld >= PUSH.wreck || u.wreckHeld >= PUSH.wreckEarly && !!u.path?.soft || passUnits && held >= PUSH.both);
+        const passWreck = !wreckFree && (u.wreckHeld >= PUSH.wreck || u.wreckHeld >= PUSH.wreckEarly && !!u.path?.soft || !vehicle && u.wreckHeld >= PUSH.climb || passUnits && held >= PUSH.both);
         if ((wreckFree || passWreck) && (bodies || passUnits)) {
           const S = stuckStats(game);
           if (passWreck) { u.wreckPassUntil = game.time + PUSH.pass; S.wreckPass++; }
@@ -1262,7 +1286,7 @@ export const STUCK = Object.freeze({ move: .5, slot: 12, near: 25, ghost: 30, re
   giveUp: 600, blockedReplans: 10, unstickRadius: .9, unstickCooldown: 300, closeRadius: 1.5, closeGain: .15, closeTicks: 60 });
 const stuckStats = (game) => (game.navStats ??= {}).stuck ??= mutableCounters({ ghost: 0, wedge: 0, invalidated: 0, replan: 0, replanFail: 0, altGoal: 0,
   escape: 0, unstick: 0, gaveUp: 0, arrivedNear: 0, repeat: 0, blockedCapped: 0, wreckPass: 0, pushPast: 0, crossPass: 0, coarse: 0, aheadClear: 0, blockedClear: 0,
-  localReplan: 0, slotSwap: 0, laneHop: 0, slide: 0 });   // round 5: every counter in the literal, mutable from the start (one hidden class)
+  localReplan: 0, slotSwap: 0, laneHop: 0, slide: 0, crush: 0 });   // round 5: every counter in the literal, mutable from the start (one hidden class)
 
 /**
  * NAV_BRIDGES (2026-11-18): a blocked unit's re-route checks its lines finely beside structures and wrecks too

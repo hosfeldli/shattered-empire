@@ -2,6 +2,7 @@ import { H, N, T, W, isWater } from './constants.js';
 import { lateFields } from './lateFields.js';
 import { NB, WRAP, center, dist, disk } from './hex.js';
 import { MinHeap } from './world.js';
+import { RUBBLE } from './battlefield.js';   // fb/rubble: rubble is a route price, never a wall
 import { readFileSync } from 'node:fs';
 import { wallDepth } from './wallShape.js';   // fb/citywalls: wall pieces are arcs
 import { staticBlocks, staticObstacles } from './staticObstacles.js';   // fb/citywalls: large rocks and settlement centres
@@ -1198,6 +1199,7 @@ export class ActionNavigation {
     const crowd = this.crowding(n, def);
     if (crowd >= 1) terrain *= 4; else if (crowd > 0) terrain *= 1 + crowd * 1.6;
     if (this.game.fireMask?.[n]) terrain *= fireAvoid(def);   // R5: routes keep out of a burning forest (wildfire.js)
+    { const rl = this.game.rubbleMask?.[n]; if (rl) terrain *= 1 + (RUBBLE.cost[def.move] || 0) * rl; }   // fb/rubble: heaps slow, routes prefer the clear way
     if (def.move !== 'infantry' && this.neck(t, n, def)) terrain += NECK_COST;
     return terrain;
   }
@@ -1380,7 +1382,10 @@ export class ActionNavigation {
             if (!Number.isFinite(this.centreCost(n, def)) || !this.edgeOk(n, t, def) || this.wallStep(n, t)) continue;
             if (enter !== enter) {
               enter = this.centreCost(t, def);
-              if (Number.isFinite(enter)) { const crowd = this.crowding(t, def); if (crowd >= 1) enter *= 4; else if (crowd > 0) enter *= 1 + crowd * 1.6; if (this.game.fireMask?.[t]) enter *= fireAvoid(def); }
+              if (Number.isFinite(enter)) {
+                const crowd = this.crowding(t, def); if (crowd >= 1) enter *= 4; else if (crowd > 0) enter *= 1 + crowd * 1.6; if (this.game.fireMask?.[t]) enter *= fireAvoid(def);
+                const rl = this.game.rubbleMask?.[t]; if (rl) enter *= 1 + (RUBBLE.cost[def.move] || 0) * rl;   // fb/rubble (as stepCost)
+              }
             }
             const terrain = enter;
             if (!Number.isFinite(terrain)) continue;

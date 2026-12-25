@@ -79,6 +79,11 @@ for (const biome of biomes) {
   if (arg('scenario', '') === 'razedold') args.push('-battle', 'fbrazedold', '-fb-only', 'razed');
   // --scenario=walls (fb/citywalls, 2026-12-23): your city's wall at each level, hostiles turned back at a gate, a breach, a large rock (group 'walls')
   if (arg('scenario', '') === 'walls') args.push('-battle', 'fbwalls', '-fb-only', 'walls');
+  // --scenario=rubble (fb/rubble, 2026-12-25): wrecks, scrap, ruins on rubble aprons, fresh dust, damage bands and a battered field
+  // (group 'rubble', about a minute); --scenario=rubbleold stages the rules before (no heaps, every hull standing) with
+  // --perf-off rubble on the client: the before frames
+  if (arg('scenario', '') === 'rubble') args.push('-battle', 'fbrubble', '-fb-only', 'rubble');
+  if (arg('scenario', '') === 'rubbleold') args.push('-battle', 'fbrubbleold', '-fb-only', 'rubble', '-perf-off', 'rubble');
   // --scenario=art (artaudit, 2026-12-23): every ring facility, field structure, infantry type and aircraft, settlements, point sites, a bridge (group 'art', about 4 minutes)
   if (arg('scenario', '') === 'art') args.push('-battle', 'fbart');
   // --scenario=roads (artaudit, 2026-12-23): the 'fbroads' staging (paved roads to the nearest cities, a dirt lane, a river

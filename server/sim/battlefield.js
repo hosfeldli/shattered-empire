@@ -5,14 +5,15 @@
 // (destruction pass 2026-11-18: within minutes, not the whole match; see docs/gameplay-overhaul/DESTRUCTION.md).
 import { book } from './ledger.js';
 import { N, UNITS, T, isWater } from './constants.js';
-import { disk } from './hex.js';
+import { disk, NB } from './hex.js';
 import { addFireHeat, craterHeat, FIRE, restoreWildfire, serializeWildfire, wildfireInit, wildfireSnapshot, wildfireStep } from './wildfire.js';
 
 // R52 (feedback 2026-12-18): battlefield damage takes RECOVERY_SCALE times longer to recover than in the destruction
 // pass of 2026-11-18 (craters, impact bowls, scorch, track wear, no man's land, wrecks, burnt ground; not smoke).
 export const RECOVERY_SCALE = 8;
 
-export function bfInit(g) { g.craters = new Map(); g.wrecks = new Map(); g.smoke = new Map(); g.intensity = new Map(); g.fieldPos = new Map(); g.impacts = new Map(); g.scorch = new Map(); g.wear = new Map(); g.scars = new Map(); g.bfVer = 0; g.wildfire = wildfireInit(); g.fireMask = new Uint8Array(N); }
+export function bfInit(g) { g.craters = new Map(); g.wrecks = new Map(); g.smoke = new Map(); g.intensity = new Map(); g.fieldPos = new Map(); g.impacts = new Map(); g.scorch = new Map(); g.wear = new Map(); g.scars = new Map(); g.bfVer = 0; g.wildfire = wildfireInit(); g.fireMask = new Uint8Array(N);
+  g.rubble = new Map(); g.rubbleMask = new Uint8Array(N); g.rubbleCells = new Array(N).fill(undefined); g.rubbleCount = 0; g.rubbleVer = 0; }
 
 // ---------------------------------------------------------------- battlefield intensity
 // Every shell, wreck and death adds intensity to the ground around it. Sustained fighting turns
@@ -49,7 +50,10 @@ export const FIELD_POS = { perCiv: 24, total: 120, cover: 0.12, after: 15, aband
 // for the whole map at once, so it needs nothing new in saves, is identical on every client, and changes
 // (re-sending the bf block and re-meshing the cratered terrain chunks) at most once per tick instead of a
 // trickle every second. Snapshots carry it as the 7th field of each 'm' row: percent of depth left (1..100).
-export const IMPACT = Object.freeze({ perTile: 6, total: 4500, hold: 60 * RECOVERY_SCALE, heal: 240 * RECOVERY_SCALE, tick: 30 });
+// fb/rubble (user: "keeping battlefields evolving"): a crater no longer fills in completely. It heals down to `rest` of its
+// depth (a shallow, weathered pock) and stays there, so a fought-over field keeps its shell holes all match; the records
+// are still bounded (perTile, total: the oldest hex goes first) and engineers still fill them (engineerClear).
+export const IMPACT = Object.freeze({ perTile: 6, total: 4500, hold: 60 * RECOVERY_SCALE, heal: 240 * RECOVERY_SCALE, tick: 30, rest: .3 });
 export const IMPACT_CLASSES = ['mortar', 'shell', 'bomb', 'missile', 'strategic'];
 /** The map-wide heal clock: game time rounded down to the heal tick. */
 export const healClock = (g) => Math.floor((g.time || 0) / IMPACT.tick) * IMPACT.tick;
@@ -57,11 +61,13 @@ export const healClock = (g) => Math.floor((g.time || 0) / IMPACT.tick) * IMPACT
 export function impactHeal(at, clock) {
   if (!Number.isFinite(at)) return 0;
   const age = clock - at;
-  return age <= IMPACT.hold ? 1 : Math.max(0, 1 - (age - IMPACT.hold) / IMPACT.heal);
+  return age <= IMPACT.hold ? 1 : Math.max(IMPACT.rest, 1 - (age - IMPACT.hold) / IMPACT.heal);
 }
 export const healWire = (at, clock) => Math.round(impactHeal(at, clock) * 100);
 // Wrecks rust away (or are towed off) after WRECK.life seconds; at most WRECK.total stand on the map.
-export const WRECK = Object.freeze({ life: 600 * RECOVERY_SCALE, perTile: 3, total: 900 });
+// fb/rubble: smoulder, seconds of thin smoke after the fire; choke, seconds a cold hull may hold a crossing, a bridge end, a
+// one-hex pass, a wall's gap or a pile on a road before the columns shove it aside (chokeStep)
+export const WRECK = Object.freeze({ life: 600 * RECOVERY_SCALE, perTile: 3, total: 900, smoulder: 150, choke: 20 });
 // Crater depth (the gameplay aggregate: cover and vehicle cost) softens one level every `every` seconds
 // after the last hit (crews patch roads faster). Three levels: a fully churned hex is passable in ~9 min.
 export const CRATER_HEAL = Object.freeze({ every: 180 * RECOVERY_SCALE, road: 90 * RECOVERY_SCALE });
@@ -165,9 +171,10 @@ export function addWreck(g, t, type, owner, position = null) {
   if (!def || def.civilian && def.move === 'infantry') return;
   if (def.move === 'infantry') return;
   const list = g.wrecks.get(t) || [];
-  if (list.length >= WRECK.perTile) list.shift();
+  // fb/rubble: a hex's oldest hull pushed out by a new one is shoved into a scrap heap, not removed
+  if (list.length >= WRECK.perTile) { const old = list[0]; if (Number.isFinite(old.x) && !old.air) scrapWreck(g, t, old, 'pile'); else list.shift(); }
   else if (countWrecks(g) >= WRECK.total) dropOldestWreck(g);
-  list.push({ type, owner, burn: def.air ? 25 : 45, at: g.time, ...(position || {}) });
+  list.push({ type, owner, burn: def.air ? 25 : 45, at: g.time, out: 0, cat: 0, ...(position || {}) });
   addIntensity(g, t, 4);
   g.wrecks.set(t, list); g.world.dirty.add(t); g.bfVer++;
   addSmoke(g, t, 0.55, 30);
@@ -181,6 +188,156 @@ function dropOldestWreck(g) {
   if (oldest < 0) return;
   const l = g.wrecks.get(oldest); l.shift(); if (!l.length) g.wrecks.delete(oldest);
   g.world.dirty.add(oldest); g.bfVer++;
+}
+
+// ---------------------------------------------------------------- rubble (fb/rubble, 2026-12-25)
+// User: "improve the destruction visuals and make it more playable and ease pathing while keeping battlefields evolving".
+// Rubble is ground, never a wall: heaps left where a structure came down (a facility's apron round its shell, a city wall's
+// breach) and where a vehicle wreck was crushed, shoved off a choke, pushed out of a pile or rusted down (scrap). Heaps stay
+// all match (bounded: perTile per hex, total on the map, oldest first) and are saved with the battlefield.
+//  - movement: a body inside a heap moves at RUBBLE.pace (by class, more for a heavier heap); routes pay RUBBLE.cost per
+//    level of the hex's g.rubbleMask (0..3) on the coarse step, so they prefer the clear way, but a heap never closes one;
+//  - cover: infantry in a heap fight from it (actionCombat.cover: RUBBLE.cover + coverMass x m);
+//  - drawn by the client from the battlefield wire's 'rb' rows (static per heap: [tile, kind, x, z, r, m, at, yaw, type]).
+// A heap: { k kind, x, z, r radius, m mass (0..1], at game time, yaw, w the wreck type for scrap }. Kinds (RUBBLE_KIND).
+export const RUBBLE = Object.freeze({ perTile: 8, total: 2400, pace: { infantry: 1, tracked: .94, wheeled: .85 },
+  cost: { infantry: 0, tracked: .03, wheeled: .1 }, cover: .12, coverMass: .06, reach: .06, clear: 6 });
+export const RUBBLE_KIND = Object.freeze({ concrete: 0, brick: 1, wall: 2, steel: 3, scrap: 4, timber: 5 });
+
+/** The level (0..3) a hex's own heaps give it: about one level per half of a heap's mass (a facility's apron is 2). */
+const rubbleLevel = (list) => { let m = 0; if (list) for (const h of list) m += h.m; return Math.min(3, Math.round(m * 2)); };
+
+/** Rebuild the heap lists round hex t (each list: the heaps on a hex and its six neighbours, for a body test there) and t's level. */
+function rubbleIndex(g, t) {
+  g.rubbleMask[t] = rubbleLevel(g.rubble.get(t));
+  for (let d = -1; d < 6; d++) {
+    const c = d < 0 ? t : NB[t * 6 + d];
+    if (c < 0) continue;
+    let cell;
+    for (let e = -1; e < 6; e++) {
+      const n = e < 0 ? c : NB[c * 6 + e];
+      const list = n >= 0 ? g.rubble.get(n) : undefined;
+      if (list) for (const h of list) (cell ??= []).push(h);
+    }
+    g.rubbleCells[c] = cell;
+  }
+}
+
+/** Add a heap on hex t. Returns it (null on water or off the map). */
+export function addRubble(g, t, k, x, z, r, m, extra = null) {
+  if (!g.rubble || t < 0 || t >= N || isWater(g.world.terr[t]) || !Number.isFinite(x) || !Number.isFinite(z)) return null;
+  const list = g.rubble.get(t) || [];
+  const h = { k, x: +x.toFixed(3), z: +z.toFixed(3), r: +Math.max(.08, Math.min(.8, r)).toFixed(3), m: +Math.max(.05, Math.min(1, m)).toFixed(2),
+    at: Math.round(g.time || 0), yaw: +(extra?.yaw || 0).toFixed(3), w: extra?.w || '' };
+  if (list.length >= RUBBLE.perTile) { list.shift(); g.rubbleCount--; }
+  list.push(h); g.rubble.set(t, list); g.rubbleCount++;
+  if (g.rubbleCount > RUBBLE.total) dropOldestRubble(g, t);
+  rubbleIndex(g, t);
+  g.rubbleVer++; g.bfVer++; g.world.dirty?.add(t);
+  return h;
+}
+function dropOldestRubble(g, keep) {
+  let tile = -1, at = Infinity;
+  for (const [t, l] of g.rubble) if (t !== keep && l.length && l[0].at < at) { at = l[0].at; tile = t; }
+  if (tile < 0) return;
+  const l = g.rubble.get(tile); l.shift(); g.rubbleCount--;
+  if (!l.length) g.rubble.delete(tile);
+  rubbleIndex(g, tile); g.world.dirty?.add(tile);
+}
+
+/** Clear the heaps whose centre lies within `reach` of (x, z) round hex t (a structure built on the plot: its crew clears it). */
+export function clearRubble(g, t, x, z, reach) {
+  if (!g.rubble?.size || t < 0) return false;
+  let changed = false;
+  for (let d = -1; d < 6; d++) {
+    const n = d < 0 ? t : NB[t * 6 + d];
+    const list = n >= 0 ? g.rubble.get(n) : undefined;
+    if (!list) continue;
+    const keep = list.filter((h) => Math.hypot(h.x - x, h.z - z) >= reach + h.r * .5);
+    if (keep.length === list.length) continue;
+    g.rubbleCount -= list.length - keep.length; changed = true;
+    if (keep.length) g.rubble.set(n, keep); else g.rubble.delete(n);
+    rubbleIndex(g, n); g.world.dirty?.add(n);
+  }
+  if (changed) { g.rubbleVer++; g.bfVer++; }
+  return changed;
+}
+
+/** The heaviest heap a body of radius `radius` at (x, z) on hex t stands in: its mass (0 when none). */
+export function rubbleAt(g, t, x, z, radius = 0) {
+  const cell = t >= 0 ? g.rubbleCells?.[t] : undefined;
+  if (!cell) return 0;
+  let m = 0;
+  for (let i = 0; i < cell.length; i++) {
+    const h = cell[i], dx = x - h.x, dz = z - h.z, rr = h.r + radius;
+    if (h.m > m && dx * dx + dz * dz < rr * rr) m = h.m;
+  }
+  return m;
+}
+/** Pace factor in rubble for a movement class (1 when clear). */
+export function rubblePace(g, t, x, z, move, radius) {
+  const m = rubbleAt(g, t, x, z, radius * .5);
+  if (!m) return 1;
+  const p = RUBBLE.pace[move] ?? 1;
+  return 1 - (1 - p) * Math.min(1, .45 + m * .55);
+}
+/** Coarse route price factor for rubble on hex t (1 when clear). */
+export const rubbleCost = (g, t, move) => { const l = g.rubbleMask?.[t]; return l ? 1 + (RUBBLE.cost[move] ?? 0) * l : 1; };
+/** Infantry cover in rubble at (x, z) (0 when clear). */
+export function rubbleCover(g, t, x, z) {
+  const m = rubbleAt(g, t, x, z, RUBBLE.reach);
+  return m ? RUBBLE.cover + RUBBLE.coverMass * m : 0;
+}
+
+/** A scrap heap's radius for a wreck of this type (about its hull's drawn half-length). */
+const scrapRadius = (type) => { const t = String(type || ''); return t.includes('tank') || t === 'sp_artillery' ? .17 : t === 'scout_buggy' || t === 'technical' ? .11 : .14; };
+/**
+ * fb/rubble: a wreck becomes a scrap heap where it lay: crushed by a heavy hull ('crush'), shoved aside off a choke
+ * ('choke'), pushed out of a full hex by a newer one ('pile') or rusted down ('rust'). On a deck (a bridge, a causeway: road-only
+ * ground for a tank) it is tipped over the side ('deck': nothing is left). Removes it from g.wrecks (the caller drops an empty
+ * list). Counted in g.rubbleStats.
+ */
+export function scrapWreck(g, t, wr, why) {
+  const list = g.wrecks.get(t), i = list ? list.indexOf(wr) : -1;
+  if (i < 0) return false;
+  list.splice(i, 1);
+  if (!list.length) g.wrecks.delete(t);
+  g.world.dirty?.add(t); g.bfVer++;
+  const S = g.rubbleStats ??= { crush: 0, choke: 0, pile: 0, rust: 0, deck: 0 };
+  S[why] = (S[why] || 0) + 1;
+  if (why !== 'deck' && Number.isFinite(wr.x) && !wr.air) addRubble(g, t, RUBBLE_KIND.scrap, wr.x, wr.z, scrapRadius(wr.type), why === 'rust' ? .35 : .45, { yaw: wr.yaw || 0, w: wr.type });
+  return true;
+}
+/** fb/rubble: a heavy hull crushes the wreck it is pressed against (actionOrders.unitMotion). */
+export function crushWreck(g, t, wr) { return scrapWreck(g, t, wr, 'crush'); }
+
+/**
+ * fb/rubble: a cold hull on a choke is shoved aside WRECK.choke seconds after its fire is out: on a deck or in a cutting
+ * (road-only ground for a tank: tipped over the side when there is a road, else scrap), beside one (a bridge end), in a
+ * one-hex pass (two or more neighbours a tank cannot enter), in a walled city's ring (a gate or a breach), or on a road
+ * hex holding a pile (two or more hulls). Which choke a hull is on is found once (wr.ck); action rules only (nav.nearLane).
+ */
+function chokeStep(g, t, list) {
+  const nav = g.nav, def = g.defs?.UNITS?.tank;
+  if (!def) return;
+  for (let k = list.length - 1; k >= 0; k--) {
+    const wr = list[k];
+    if (wr.burn > 0 || wr.air || !Number.isFinite(wr.x)) continue;
+    const since = wr.out > 0 ? wr.out : wr.at + 45;
+    if (g.time - since < WRECK.choke) continue;
+    if (wr.ck === undefined) wr.ck = chokeKind(g, nav, def, t, list.length, wr);
+    if (wr.ck) scrapWreck(g, t, wr, wr.ck === 2 ? 'deck' : 'choke');
+  }
+}
+function chokeKind(g, nav, def, t, n, wr) {
+  if (nav.roadOnly(t, def)) return g.world.road[t] ? 2 : 1;
+  if (nav.nearLane(t, def)) return 1;
+  let walls = 0;
+  for (let d = 0; d < 6; d++) { const m = NB[t * 6 + d]; if (m < 0 || !Number.isFinite(nav.centreCost(m, def))) walls++; }
+  if (walls >= 2) return 1;
+  if (n >= 2 && g.world.road[t]) return 1;
+  for (const s of g.sites || []) if (s.wallR && Math.abs(Math.hypot((g.dx ? g.dx(s.x, wr.x) : wr.x - s.x), wr.z - s.z) - s.wallR) < .7) return 1;
+  return 0;
 }
 
 export function addSmoke(g, t, density, seconds) {
@@ -214,8 +371,15 @@ export function scarCost(g, t, moveClass) {
 export function battlefieldStep(g, dt, { fieldPositions = true } = {}) {
   // smoke: burning wrecks and buildings keep it coming; otherwise it thins and clears
   for (const [t, list] of g.wrecks) {
-    for (const wr of list) if (wr.burn > 0) { wr.burn -= dt; addSmoke(g, t, 0.6, 6); addFireHeat(g, t, FIRE.wreck * dt); if (wr.burn <= 0) g.bfVer++; }
-    if (list.length && g.time - list[0].at > WRECK.life) { list.shift(); g.world.dirty.add(t); g.bfVer++; }
+    for (const wr of list) {
+      if (wr.burn > 0) { wr.burn -= dt; addSmoke(g, t, 0.6, 6); addFireHeat(g, t, FIRE.wreck * dt); if (wr.burn <= 0) { wr.out = g.time; g.bfVer++; } }
+      // fb/rubble: a burnt-out hull smoulders a while (the wire's burn state 2: the client draws a thin thread of smoke),
+      // then goes cold. Drawn only: no smoke screen (a server smoke here built up into a dense screen that hid the fight)
+      else if (wr.out > 0 && g.time - wr.out >= WRECK.smoulder) { wr.out = -1; g.bfVer++; }
+    }
+    // fb/rubble: an old hull rusts down into a scrap heap where it stood (it no longer vanishes: the ground keeps the story)
+    if (list.length && g.time - list[0].at > WRECK.life) scrapWreck(g, t, list[0], 'rust');
+    else if (list.length && typeof g.nav?.nearLane === 'function') chokeStep(g, t, list);
     if (!list.length) { g.wrecks.delete(t); g.bfVer++; }
   }
   for (const b of g.buildings.values()) if (b.fire > 0) { addSmoke(g, b.tile, 0.7, 6); addFireHeat(g, b.tile, FIRE.building * dt); }
@@ -268,7 +432,8 @@ export function impactStep(g) {
   for (const [t, list] of g.impacts) {
     let keep = 0;
     for (const m of list) if (impactHeal(m.at, clock) > 0) list[keep++] = m;
-    if (keep === list.length) { if (!changed) changed = list.some((m) => impactHeal(m.at, clock) < 1); continue; }
+    // (a row still filling in changes on this tick; one at rest, or fresh, does not)
+    if (keep === list.length) { if (!changed) changed = list.some((m) => { const age = clock - m.at; return age > IMPACT.hold && age < IMPACT.hold + IMPACT.heal * (1 - IMPACT.rest) + IMPACT.tick; }); continue; }
     g.impactCount = Math.max(0, (g.impactCount || 0) - (list.length - keep));
     list.length = keep; changed = true;
     if (!keep) g.impacts.delete(t);
@@ -317,6 +482,13 @@ export function engineerClear(g, u, dt) {
     if (wr && wr.length && wr[0].burn <= 0) { wr[0].clear = (wr[0].clear || 0) + dt; if (wr[0].clear >= 8) { wr.shift(); if (!wr.length) g.wrecks.delete(t); g.world.dirty.add(t); g.bfVer++; } return true; }
     const cr = g.craters.get(t);
     if (cr && civ.res.materials >= 1 * dt && (g.world.owner[t] === u.owner || g.world.road[t])) { cr.fill = (cr.fill || 0) + dt; civ.res.materials -= dt; book(civ, 'maintenance', 'materials', -dt); if (cr.fill >= 5) { cr.d -= 1; cr.fill = 0; forgetImpact(g, t, cr.d <= 0); if (cr.d <= 0) g.craters.delete(t); g.world.dirty.add(t); g.bfVer++; } return true; }
+    // fb/rubble: then the heaps on their own ground or a road, oldest first (a few seconds a heap, no cost: it is spoil)
+    const rb = g.rubble?.get(t);
+    if (rb?.length && (g.world.owner[t] === u.owner || g.world.road[t])) {
+      const h = rb[0]; h.clr = (h.clr || 0) + dt;
+      if (h.clr >= RUBBLE.clear) { rb.shift(); g.rubbleCount--; if (!rb.length) g.rubble.delete(t); rubbleIndex(g, t); g.rubbleVer++; g.bfVer++; g.world.dirty?.add(t); }
+      return true;
+    }
   }
   return false;
 }
@@ -346,15 +518,16 @@ export function concealBySmoke(g, civ, vis, allies) {
 // Old saves have no memory; they learn a tile again only when it is visible.
 export function rememberBattlefield(g, civ) {
   const memory = civ.battlefieldMemory || (civ.battlefieldMemory = new Map());
-  const candidates = new Set([...memory.keys(), ...g.craters.keys(), ...g.wrecks.keys(), ...g.intensity.keys()]);
+  const candidates = new Set([...memory.keys(), ...g.craters.keys(), ...g.wrecks.keys(), ...g.intensity.keys(), ...(g.rubble?.keys() || [])]);
   for (const t of candidates) {
     if (!civ.visible[t]) continue;
     const cr = g.craters.get(t);
     const wrecks = g.wrecks.get(t);
     const stage = g.intensity.get(t)?.st || 0;
-    if (!cr && !wrecks?.length && !stage && !g.scorch.has(t) && !g.wear.has(t)) { memory.delete(t); continue; }
+    const heaps = g.rubble?.get(t);
+    if (!cr && !wrecks?.length && !stage && !g.scorch.has(t) && !g.wear.has(t) && !heaps?.length) { memory.delete(t); continue; }
     memory.set(t, { crater: cr?.d || 0, intensity: stage,
-      wrecks: (wrecks || []).map(wreckWire),
+      wrecks: (wrecks || []).map(wreckWire), rb: heaps?.length ? heaps.map(rubbleWire) : undefined,
       impacts: (g.impacts.get(t) || []).map((m) => [m.c, m.x, m.z, m.s, m.seed, m.at]),
       scorch: Math.round((g.scorch.get(t)?.v || 0) * 10), wear: Math.round((g.wear.get(t)?.v || 0) * 10) });
   }
@@ -378,21 +551,28 @@ export function rememberBattlefield(g, civ) {
 }
 
 function wreckWire(wr) {
-  const row = [wr.type, wr.burn > 0 ? 1 : 0, wr.owner];
-  if (Number.isFinite(wr.x) && Number.isFinite(wr.z)) row.push(+wr.x.toFixed(3), +wr.z.toFixed(3), +(wr.yaw || 0).toFixed(3));
+  // burn state: 1 burning, 2 smouldering (fb/rubble: thin smoke for WRECK.smoulder seconds after the fire), 0 cold
+  const row = [wr.type, wr.burn > 0 ? 1 : wr.out > 0 ? 2 : 0, wr.owner];
+  // fb/rubble: 8th field, flags (1: a catastrophic kill, the turret thrown clear)
+  if (Number.isFinite(wr.x) && Number.isFinite(wr.z)) { row.push(+wr.x.toFixed(3), +wr.z.toFixed(3), +(wr.yaw || 0).toFixed(3)); if (wr.cat) row.push(1); }
   return row;
 }
 
+/** fb/rubble: a heap on the wire, after its tile: [kind, x, z, r, m, at, yaw, wreck type]. */
+function rubbleWire(h) { return [h.k, h.x, h.z, h.r, h.m, h.at, h.yaw, h.w]; }
+
 export function battlefieldSnapshot(g, vis, explored, memory = null, god = false) {
-  const c = [], w = [], s = [];
+  const c = [], w = [], s = [], rb = [];
   if (god || !memory) {
     for (const [t, cr] of g.craters) if (vis[t] || explored[t]) c.push([t, cr.d]);
     for (const [t, list] of g.wrecks) if (vis[t] || explored[t]) for (const wr of list) w.push([t, ...wreckWire(wr)]);
+    if (g.rubble) for (const [t, list] of g.rubble) if (vis[t] || explored[t]) for (const h of list) rb.push([t, ...rubbleWire(h)]);
   } else {
     for (const [t, known] of memory) {
       if (!explored[t] && !vis[t]) continue;
       if (known.crater > 0) c.push([t, known.crater]);
       for (const wr of known.wrecks || []) w.push([t, ...wr]);
+      for (const h of known.rb || []) rb.push([t, ...h]);
     }
   }
   // smoke is seen where we can see; a dense screen also at the edge of what we see (it hides what is in it)
@@ -434,12 +614,13 @@ export function battlefieldSnapshot(g, vis, explored, memory = null, god = false
   const hs = [];
   for (const [t, e] of g.scars) if (!g.intensity.has(t) && (vis[t] || (explored[t] && (god || !memory || memory.has(t))))) hs.push([t, Math.round(e.v * 10)]);
   const { fb, bn } = wildfireSnapshot(g, vis, explored);
-  return { c, w, s, i, fp, m, sc, wr, hs, fb, bn };
+  return { c, w, s, i, fp, m, sc, wr, hs, fb, bn, rb };
 }
 
 export function serializeBattlefield(g) {
   return { v: 2, craters: [...g.craters.entries()], wrecks: [...g.wrecks.entries()], smoke: [...g.smoke.entries()], intensity: [...g.intensity.entries()], fieldPos: [...g.fieldPos.entries()],
-    impacts: [...g.impacts.entries()], impactCount: g.impactCount || 0, scorch: [...g.scorch.entries()], wear: [...g.wear.entries()], scars: [...g.scars.entries()], wildfire: serializeWildfire(g) };
+    impacts: [...g.impacts.entries()], impactCount: g.impactCount || 0, scorch: [...g.scorch.entries()], wear: [...g.wear.entries()], scars: [...g.scars.entries()], wildfire: serializeWildfire(g),
+    rubble: [...(g.rubble || new Map()).entries()], rubbleStats: g.rubbleStats || undefined };   // fb/rubble
 }
 export function restoreBattlefield(g, d) {
   bfInit(g);
@@ -450,6 +631,9 @@ export function restoreBattlefield(g, d) {
   // through their aggregate depth and new impacts start recording from here on
   g.impacts = new Map(d.impacts || []); g.impactCount = 0; for (const l of g.impacts.values()) g.impactCount += l.length; g.scorch = new Map(d.scorch || []); g.wear = new Map(d.wear || []); g.scars = new Map(d.scars || []);
   restoreWildfire(g, d.wildfire);
+  // fb/rubble: the heaps and their indexes (older saves have none)
+  g.rubble = new Map(d.rubble || []); g.rubbleCount = 0; g.rubbleStats = d.rubbleStats || undefined;
+  for (const [t, l] of g.rubble) { g.rubbleCount += l.length; rubbleIndex(g, t); }
   // forest hexes that reached their clearing passes but were not processed before the save
   for (const [t, r] of g.wear) if ((r.h || 0) >= FOREST_CLEAR.passes && g.world?.terr[t] === T.FOREST) (g.forestPending ??= new Set()).add(t);
 }
