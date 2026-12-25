@@ -135,6 +135,7 @@ namespace SE.Runtime.CameraControl
         float kickPitch, kickPitchV, kickYaw, kickYawV, kickBack, kickBackV;
         Quaternion adsRot = Quaternion.identity; bool adsHave;   // bodycam4: the shouldered eye's trailing rotation
         float eyeHeight = -1f, eyeHeightV;
+        float floorRise;   // trailer pass 4: how far the lens is held up over the Mire (CameraFloor)
         float stepPhaseLast; float lastSpeed;
         float trauma;
         float exposureTarget = 1f;
@@ -613,6 +614,19 @@ namespace SE.Runtime.CameraControl
             Static = Mathf.Max(0f, Static - udt / .35f);
             Black = 0f;
 
+            // trailer pass 4 (user: "the mire shot clips below the mire"): the lens never goes under the Mire's heap; it rides
+            // up over the tide at once and settles back slowly (CameraFloor)
+            {
+                var mp = MapSpace.ToMap(at);
+                float top = CameraFloor.TopAt(mp.x, mp.z);
+                if (top > float.NegativeInfinity)
+                {
+                    float need = top - at.y;
+                    floorRise = need >= floorRise ? need : Mathf.Lerp(floorRise, need, 1f - Mathf.Exp(-udt * 1.5f));
+                }
+                else floorRise = Mathf.Lerp(floorRise, 0f, 1f - Mathf.Exp(-udt * 1.5f));
+                if (floorRise > 0f) at.y += floorRise;
+            }
             eye = at; look = rot; fresh = false;
             units.PovEye = eye; units.PovEyeOk = true;   // bodycam2: the close figures' range (UnitRenderer.CloseSoldier.cs)
             Place();

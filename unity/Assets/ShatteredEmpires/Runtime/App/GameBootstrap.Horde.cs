@@ -24,6 +24,7 @@ namespace SE.Runtime.App
         HordeMinimap hordeMinimap;
         MireSurface mireSurface;
         MireBodies mireBodies;
+        SE.Core.World.WorldModel camFloorWorld;   // trailer pass 4: the ground CameraFloor reads
         MireWorms mireWorms;                      // the Worm (boss waves of the Mire; mireWorm.js)
         MireObstacles mireObst;                   // what the Mire piles against (trees, walls, buildings; mirepile 2026-12-20)
         MireSpires mireSpires;                    // Spore Spires (the Mire's anti-air; mireSpires.js)
@@ -211,6 +212,13 @@ namespace SE.Runtime.App
             f.Ensure(world.Grid);
             mireSurface ??= new MireSurface();
             mireBodies ??= new MireBodies();
+            // trailer pass 4: the cameras keep above the heap (CameraFloor; RtsCamera, BodyCam)
+            camFloorWorld = world;
+            if (SE.Runtime.CameraControl.CameraFloor.Lift == null)
+            {
+                SE.Runtime.CameraControl.CameraFloor.Lift = (x, z) => mireBodies != null && hordeState != null && hordeState.Mire != null && hordeState.Mire.HasMass ? mireBodies.HeapTop(x, z, time) : 0f;
+                SE.Runtime.CameraControl.CameraFloor.Ground = (x, z) => camFloorWorld != null ? camFloorWorld.GroundHeight(x, z) : 0f;
+            }
             if (time >= mireQualityAt)
             {
                 mireQualityAt = time + 3f;
