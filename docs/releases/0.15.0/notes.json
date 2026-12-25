@@ -1,0 +1,124 @@
+{
+ "schema": 1,
+ "version": "0.15.0",
+ "date": "2026-12-25",
+ "title": "Shattered Empires 0.15.0",
+ "summary": "The body cam comes alive: it has sound, your soldier’s own shots flash and kick on screen, tanks get a gunner’s sight, and vehicles driven from it no longer stop and start. Battles read better at every zoom, with team-coloured rims at tactical zoom, bigger blasts, smoke lit by fire and vehicles that smoke and burn as they are hit. Captures raise a cloth flag while your men cheer, and close-up soldiers look more natural.",
+ "since": {
+  "version": "0.14.0",
+  "commit": "fbb0f53a"
+ },
+ "sections": [
+  {
+   "heading": "Highlights",
+   "category": "gameplay",
+   "blocks": [
+    {
+     "type": "image",
+     "image": "tactical-rims.jpg",
+     "caption": "At tactical zoom, troops and vehicles carry a thin rim of their side’s colour (right).",
+     "alt": "Before and after: a snowy battle at tactical zoom, with team-coloured rims on the units in the after image"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Fixed vehicles driven from the body cam moving in stop-and-go bursts; they now drive smoothly and stop when you let go.",
+      "Body cam firing now reads on screen: your own rifle flashes at the muzzle and lights the men around you, a tracer leaves the barrel, a brass case flies out, and the camera recoils with the rifle’s kick.",
+      "Tanks: hold the right mouse button in the body cam to look through the gunner’s sight, with its reticle and the jolt of the main gun.",
+      "Body cam view now has sound: your soldier’s breathing, footsteps on soil, snow or pavement, his own rifle up close, squad radio chatter and signal static.",
+      "At tactical zoom, troops and vehicles carry a thin rim of their side’s colour, so sides read without the selection rings."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Body cam",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "image",
+     "image": "gunner-sight.jpg",
+     "caption": "The tank gunner’s sight (right) instead of the commander’s hatch view.",
+     "alt": "Before and after: a tank hatch view, then a round gunner’s sight with an amber reticle"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "A tank’s body cam shot now throws up a muzzle blast, a shock of smoke and a ring of dust around the hull.",
+      "The body cam is steadier: the head camera no longer passes on the walk cycle’s jitter, turns ease in instead of snapping, footfalls nod the view less, and the handheld sway runs on the game clock.",
+      "Body cam lens: subtle edge focus, a smear on fast turns, lens dirt that catches explosions, and film grain. Turn it off in Settings > Camera > Body cam lens effects."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Battlefield",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "image",
+     "image": "battle-front.jpg",
+     "caption": "Muzzle flashes, gun smoke, burning wrecks and tread ruts now read from the wider zooms (right).",
+     "alt": "Before and after: a meadow battle, then a front of tanks and infantry with burning wrecks and ruts"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Soldiers manning a trench now stand on its fire step and fire over the parapet.",
+      "City walls now crumble in stages under fire before they fall.",
+      "Muzzle flashes and gun smoke now read from the wider zooms.",
+      "Tread marks are now continuous earthy ruts (pale ruts in snow) instead of dark blocks.",
+      "Fires light the smoke above them, and sun shafts thicken as battle haze builds.",
+      "Blasts near the camera throw a column of earth and a shock ring, and leave craters that fill with snow or water.",
+      "Shells landing in water nearby throw spray crowns and wave rings.",
+      "Infantry trample paths into mud and snow as they move.",
+      "Vehicles kick up dust at speed and smoke, then burn, as they take damage.",
+      "Buildings collapsing nearby shed big slabs and leave a dust pall.",
+      "A firmer colour grade; muzzle flashes, fires and blasts now glow."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Units and captures",
+   "category": "units",
+   "blocks": [
+    {
+     "type": "image",
+     "image": "victory-flag.jpg",
+     "caption": "Captures now raise a waving cloth flag while the men nearby cheer (right).",
+     "alt": "Before and after: soldiers gathered at a base, then soldiers cheering on rubble beneath a blue cloth flag"
+    },
+    {
+     "type": "image",
+     "image": "close-soldiers.jpg",
+     "caption": "Close-up soldiers with smaller heads and hands and more natural materials (right).",
+     "alt": "Before and after: soldiers in a snowy trench seen from the body cam"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Capturing a site raises your flag there, and your soldiers nearby cheer. The flag is waving cloth in your colour with an emblem.",
+      "Close-up soldiers look more natural: smaller heads and hands, real cloth weave, skin sheen and matte helmets, and full detail at the closest zoom.",
+      "More detailed models: the scout buggy’s machine gun, the tank’s cupola and gun barrel.",
+      "The Mire up close is wet, glossy tar with glowing embers. Struck creatures no longer flash pale."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Fixes",
+   "category": "fixes",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Fixed the camera dipping under the Mire’s surface. Neither the command camera nor the body cam can go below it now.",
+      "Fixed the body cam going black on foot when the game ran at a low frame rate."
+     ]
+    }
+   ]
+  }
+ ],
+ "fixes": []
+}
