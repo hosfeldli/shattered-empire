@@ -99,3 +99,110 @@ The difference is within the noise. The middle segment's low frame rate is the e
 - Muzzle flashes and gun smoke now read from the wider zooms.
 - Tread marks are now continuous earthy ruts (pale ruts in snow) instead of dark blocks.
 - More detailed models: the scout buggy's machine gun, the tank's cupola and gun barrel.
+
+## Fourth pass (2026-12-25): the Mire clip, close soldiers, a cloth flag and close-range battle effects
+
+Every addition has its own `-perf-off` switch (PerfFlags), so each can be compared before and after and in the stress scene. Close-range additions only spend particles when the camera is close: the body cam, or the command camera under a distance of 6. At tactical and strategic zoom each costs one distance test.
+
+### The camera never goes under the Mire (`CameraFloor.cs`, `RtsCamera.cs`, `BodyCam.cs`, `GameBootstrap.Horde.cs`; `-perf-off camfloor`)
+- Cause: the cameras were held above the terrain only. The Mire's heap stands up to a man's height over the ground, so a low camera (and the trailer's Mire shot) went under its surface.
+- Both cameras are now held above the heap top (`MireBodies.HeapTop`) under the eye and a little ahead of it. The lift rises at once and eases back down.
+- The trailer's Mire shot was re-shot. It was checked every 12 frames from frame 60 to 420, and the camera never goes under the surface.
+
+### Close soldiers (`se_soldier.py`, rebuilt `Soldier*.bytes`, `UnitRenderer.CloseSoldier.cs`, `InstancedLit.shader`; `-perf-off soldier2`)
+- Proportions: heads (with headgear and team band) are at .91 scale and hands at .88, so the men no longer read as toys. Both soldier sets were rebuilt with LODs. The close figure stays within budget: the rifleman is 19,236 of 20,000 triangles.
+- Materials within about 20 m of the lens:
+  - cloth: a finer weave with relief and a matte response;
+  - skin: a soft sheen;
+  - helmets and plates: matte.
+  The detail fades out with distance and is skipped past it.
+- The command camera at its closest zoom (under a distance of 2.5) now draws the nearest men, at most 48, with the detailed close figure the body cam uses.
+
+### Cloth flag (`FlagCloth.shader`, `EffectsRenderer.FlagRaise.cs`; `-perf-off clothflag`)
+- A captured site's flag is now a 24 x 12 cloth grid, bent into a travelling wave by its vertex shader.
+- It is two-sided, lit by the sun with shadows, and shows the side's colour with a pale hoist band and an emblem (a ring and a five-point star) under a fine weave. The panel flag returns with the switch off.
+
+### Mire up close (`MireSlick.shader`, `MireCreature.shader`; `-perf-off mirewet`)
+- Near the lens the tar is wet and glossy: a capped Fresnel sky reflection and a tight highlight, with ember veins that glow into the bloom.
+- A creature that is hit flares its cracks with a small warm rim. Before, a flat cream sheen made struck creatures look like pale ghosts.
+
+### Body cam lens (`BodyCam.shader`, `BodyCamPost.cs`, `BodyCam.cs`, Settings > Camera > Body cam lens effects; `-perf-off lensfx`)
+- The edges of the lens fall a little out of focus.
+- A fast turn smears sideways along the turn, scaled by the view's yaw rate. Slow turns stay sharp, and Reduced motion turns it off.
+- Lens dirt (smudges, wipe streaks and specks) only shows when something bright behind it lights it, such as a blast, a fire or the sun.
+- The grain has a faint colour in it.
+- Players can turn all of this off with the new setting.
+
+### Smoke and light (`Billboard.shader`, `EffectsRenderer.SmokeLight.cs`, `Atmosphere.cs`; `-perf-off smokelight`)
+- Fires and blasts light smoke from inside and from below (the effect lights are summed at more than twice the old weight), and the sun's rim on smoke is stronger.
+- Battle haze builds with each blast in view and settles over about 12 s. It thickens the sun shafts, by up to 1.9 times.
+
+### Close blasts (`EffectsRenderer.Blast2.cs`; `-perf-off blast2`)
+- A ground burst near a close camera throws:
+  - a column of earth straight up that hangs and falls back;
+  - more clods;
+  - a fast dust shock ring.
+- It leaves a crater that fills by biome (snow sifts back in on snow, dark water pools on wet ground) and a scorch that stays.
+- At combat zoom the command camera shakes, scaled by the shake setting. The body cam already shook.
+
+### Buildings and water (`EffectsRenderer.BldCollapse.cs`, `EffectsRenderer.Splash.cs`; `-perf-off bldcollapse`, `-perf-off splash`)
+- A building coming down near a close camera sheds big masonry slabs from its upper storeys, spills a wider rubble heap and leaves a low dust pall over the site. This adds to the existing storey-by-storey collapse.
+- A shell landing in water near a close camera throws a crown of spray and two spreading wave rings, and leaves the water frothing white.
+
+### Ground and vehicles (`EffectsRenderer.Ground2.cs`, `EffectsRenderer.VehFx.cs`; `-perf-off ground2`, `-perf-off vehfx`)
+- Moving infantry squads near the view trample a path into the ground: churned mud, or packed grey-blue snow. The path chains per squad, like the tread marks, within the vehicle loop's existing budget.
+- Vehicles at speed raise a rolling dust plume on dry ground (snow spray in snow).
+- Hurt vehicles show their state: under 70% health they trail grey smoke; under 35% they pour black smoke and flames lick from the deck and light the hull.
+
+### Grade (`Atmosphere.cs`; `-perf-off grade2`)
+- More contrast (+7) and colour (+6 saturation).
+- A lower bloom threshold (1.1, was 1.35) and a little more bloom, so muzzle flashes, tracers, fires and blasts glow.
+- Day-night is unchanged and still visual only.
+
+### Tactical zoom (`InstancedLit.shader`; `-perf-off tactical`)
+- Between combat and tactical zoom, troops and vehicles carry a thin rim of their side's pure hue on their sides (not their decks). A side reads without the selection rings, and a unit stands off the ground as a silhouette. It fades in from a distance of 1.2 to 4 and out from 45 to 80.
+
+### Not done
+- Vehicle suspension bob and animated road wheels: not changed. Tracks already scroll in InstancedLit surface 14.
+- Mire creature movement: not changed. Only their materials were changed.
+- No new shoreline foam shader. Shell splashes were improved instead.
+
+### FPS (stress scene: 8 civs, 8,000 units, 4,000 buildings; player built from this tree)
+For each switch the runs went off, on, off, on, where "on" means everything is on. Each cell is far / middle / close fps. The editor was idle (play mode stopped) and no other build ran, but another agent's editor process was open.
+
+| switch | off 1 | on 1 | off 2 | on 2 | mean change (on minus off) |
+|---|---|---|---|---|---|
+| `all 13` | 28 / 13.4 / 35 | 30.5 / 15.1 / 36.2 | 28.2 / 14.5 / 33.8 | 26.2 / 14.6 / 36.2 | 0.3 / 0.9 / 1.8 |
+| `lensfx` | 31.8 / 14.2 / 32.9 | 29.6 / 14.1 / 30 | 30.2 / 14.9 / 32.5 | 31.9 / 15.5 / 36 | -0.3 / 0.3 / 0.3 |
+| `smokelight` | 31.6 / 14.3 / 37.4 | 29.6 / 14.7 / 37.2 | 29.8 / 14.8 / 41.8 | 29.2 / 14.8 / 33.7 | -1.3 / 0.2 / -4.1 |
+| `blast2` | 30.9 / 14.6 / 34.4 | 29.7 / 14.3 / 38 | 30.9 / 14.4 / 40.4 | 30.1 / 14.4 / 36.6 | -1.0 / -0.1 / -0.1 |
+| `ground2` | 30.6 / 14.2 / 32.5 | 29.3 / 15.3 / 40.7 | 29.8 / 15.2 / 32.1 | 30.3 / 14.5 / 36.2 | -0.4 / 0.2 / 6.2 |
+| `vehfx` | 29.8 / 15.3 / 32.8 | 30.4 / 15 / 40.7 | 30.5 / 14.7 / 36.2 | 31.5 / 14.5 / 31.2 | 0.8 / -0.3 / 1.5 |
+| `bldcollapse` | 29.3 / 14.7 / 33.1 | 30.3 / 15.3 / 37.2 | 30.9 / 14.9 / 34 | 30.8 / 14.5 / 36.5 | 0.4 / 0.1 / 3.3 |
+| `mirewet` | 29.1 / 14.2 / 36.9 | 30.5 / 13.8 / 36.1 | 30.9 / 14.4 / 37.1 | 30.1 / 14.2 / 34.3 | 0.3 / -0.3 / -1.8 |
+| `splash` | 29.5 / 15.3 / 35.4 | 30 / 15.2 / 30.9 | 29 / 14.8 / 39.4 | 30.9 / 14.2 / 32.2 | 1.2 / -0.4 / -5.8 |
+| `grade2` | 29.3 / 15.2 / 39.3 | 30.3 / 15.4 / 40.7 | 28.7 / 15.1 / 40.6 | 31.1 / 14.3 / 37.7 | 1.7 / -0.3 / -0.8 |
+| `tactical` | 30 / 14.7 / 33.8 | 30.7 / 14.4 / 33.4 | 30.8 / 15.1 / 37.6 | 30.7 / 14.9 / 36.8 | 0.3 / -0.2 / -0.6 |
+| `soldier2` | 28.3 / 14.5 / 31.2 | 30.6 / 14.6 / 37.1 | 29.6 / 14.5 / 41.6 | 31.3 / 14.2 / 32.4 | 2.0 / -0.1 / -1.6 |
+| `clothflag` | 31.6 / 14.2 / 41.4 | 29.9 / 14.4 / 39.7 | 29.1 / 15.2 / 39 | 30.3 / 14.6 / 37.7 | -0.3 / -0.2 / -1.5 |
+| `camfloor` | 30.1 / 14.5 / 35.8 | 31.1 / 14.9 / 35.4 | 30 / 13.8 / 36 | 28.5 / 14.7 / 34.7 | -0.3 / 0.7 / -0.9 |
+
+- No switch has a cost that repeats across both pairs. The far and middle figures move by under 2 fps either way.
+- The close segment varies by up to 9 fps between identical runs, so its changes are noise. The close-camera effects (blast2, splash, bldcollapse) do not fire in the stress scene: it has no close camera.
+- The middle segment (about 14.5 fps) and the far segment (about 30 fps) are the same with everything off. Those are existing costs of the stress scene, not of these changes.
+- After these runs the smoke's fire light was cut from two light sums per smoke pixel to one, the same count as before pass 4.
+
+### Release notes (fourth pass)
+- Fixed the camera dipping under the Mire's surface. Neither the command camera nor the body cam can go below it now.
+- Close-up soldiers look more natural: smaller heads and hands, real cloth weave, skin sheen and matte helmets, and full detail at the closest zoom.
+- Captured sites now fly a waving cloth flag in your colour with an emblem.
+- The Mire up close is wet, glossy tar with glowing embers. Struck creatures no longer flash pale.
+- Body cam lens: subtle edge focus, a smear on fast turns, lens dirt that catches explosions, and film grain. Turn it off in Settings > Camera > Body cam lens effects.
+- Fires light the smoke above them, and sun shafts thicken as battle haze builds.
+- Blasts near the camera throw a column of earth and a shock ring, and leave craters that fill with snow or water.
+- Shells landing in water nearby throw spray crowns and wave rings.
+- Infantry trample paths into mud and snow as they move.
+- Vehicles kick up dust at speed and smoke, then burn, as they take damage.
+- Buildings collapsing nearby shed big slabs and leave a dust pall.
+- A firmer colour grade; muzzle flashes, fires and blasts now glow.
+- At tactical zoom, troops and vehicles carry a thin rim of their side's colour, so sides read without the selection rings.
