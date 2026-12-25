@@ -24,7 +24,13 @@ namespace SE.Core.Protocol
     }
 
     public struct CraterRecord { public int Tile; public float Depth; }
-    public struct WreckRecord { public int Tile, Owner; public string Type; public bool Burning, HasPosition; public float X, Z, Yaw; }
+    /// <summary>A wreck. Smoulder: burnt out, still smoking (fb/rubble, burn state 2); Thrown: a catastrophic kill threw the turret
+    /// clear (flags bit 1); HasFlags: the server sent the flags field (newer servers), else the client guesses the throw.</summary>
+    public struct WreckRecord { public int Tile, Owner; public string Type; public bool Burning, HasPosition, Smoulder, Thrown, HasFlags; public float X, Z, Yaw; }
+    /// <summary>A rubble heap (server battlefield.js RUBBLE, fb/rubble): kind 0 concrete, 1 brick and timber, 2 wall, 3 steel,
+    /// 4 vehicle scrap (Type: the wreck's unit type), 5 sandbags and timber. R its radius, M its mass (0..1), At the game time it
+    /// fell (seconds). Slow ground and cover on the server; never blocks.</summary>
+    public struct RubbleRecord { public int Tile, Kind, At; public float X, Z, R, M, Yaw; public string Type; }
     /// <summary>A crater. Heal: fraction of its depth left (server battlefield.js impactHeal; 1 fresh, falls toward 0 as it fills in).</summary>
     public struct ImpactRecord { public int Tile, Seed; public string Class; public float X, Z, Severity, Heal; }
     public struct TileValue { public int Tile; public float Value; }
@@ -44,6 +50,8 @@ namespace SE.Core.Protocol
         /// <summary>Wildfire (feedback 2026-12-18 R1): burning hexes (blaze 1..3) and burnt / felled ground.</summary>
         public TileValue[] Burning = Array.Empty<TileValue>();
         public BurntRecord[] Burnt = Array.Empty<BurntRecord>();
+        /// <summary>fb/rubble: rubble heaps ('rb').</summary>
+        public RubbleRecord[] Rubble = Array.Empty<RubbleRecord>();
     }
 
     /// <summary>
@@ -55,7 +63,7 @@ namespace SE.Core.Protocol
         public int Version;
         public BattlefieldState Updated = new BattlefieldState();
         public int[] CratersGone, WrecksGone, ImpactsGone, ScorchGone, WearGone, SmokeGone, IntensityGone;
-        public int[] BurningGone, BurntGone;
+        public int[] BurningGone, BurntGone, RubbleGone;
     }
 
     /// <summary>Rows grouped by tile, in the order the server listed them within a tile (crater stamping keeps the first six).</summary>
@@ -118,11 +126,12 @@ namespace SE.Core.Protocol
             smoke = new TileGroups<TileValue>(r => r.Tile), intensity = new TileGroups<TileValue>(r => r.Tile);
         readonly TileGroups<TileValue> burning = new TileGroups<TileValue>(r => r.Tile);
         readonly TileGroups<BurntRecord> burnt = new TileGroups<BurntRecord>(r => r.Tile);
+        readonly TileGroups<RubbleRecord> rubble = new TileGroups<RubbleRecord>(r => r.Tile);
 
         public void Clear()
         {
             craters.Clear(); wrecks.Clear(); impacts.Clear(); scorch.Clear(); wear.Clear(); smoke.Clear(); intensity.Clear();
-            burning.Clear(); burnt.Clear();
+            burning.Clear(); burnt.Clear(); rubble.Clear();
             Version = -1;
         }
 
@@ -130,7 +139,7 @@ namespace SE.Core.Protocol
         {
             craters.Reset(s.Craters); wrecks.Reset(s.Wrecks); impacts.Reset(s.Impacts);
             scorch.Reset(s.Scorch); wear.Reset(s.Wear); smoke.Reset(s.Smoke); intensity.Reset(s.Intensity);
-            burning.Reset(s.Burning); burnt.Reset(s.Burnt);
+            burning.Reset(s.Burning); burnt.Reset(s.Burnt); rubble.Reset(s.Rubble);
             Version = version;
         }
 
@@ -139,7 +148,7 @@ namespace SE.Core.Protocol
             var u = d.Updated;
             craters.Apply(u.Craters, d.CratersGone); wrecks.Apply(u.Wrecks, d.WrecksGone); impacts.Apply(u.Impacts, d.ImpactsGone);
             scorch.Apply(u.Scorch, d.ScorchGone); wear.Apply(u.Wear, d.WearGone); smoke.Apply(u.Smoke, d.SmokeGone); intensity.Apply(u.Intensity, d.IntensityGone);
-            burning.Apply(u.Burning, d.BurningGone); burnt.Apply(u.Burnt, d.BurntGone);
+            burning.Apply(u.Burning, d.BurningGone); burnt.Apply(u.Burnt, d.BurntGone); rubble.Apply(u.Rubble, d.RubbleGone);
             Version = d.Version;
         }
 
@@ -147,7 +156,7 @@ namespace SE.Core.Protocol
         {
             Craters = craters.ToArray(), Wrecks = wrecks.ToArray(), Impacts = impacts.ToArray(),
             Scorch = scorch.ToArray(), Wear = wear.ToArray(), Smoke = smoke.ToArray(), Intensity = intensity.ToArray(),
-            Burning = burning.ToArray(), Burnt = burnt.ToArray(),
+            Burning = burning.ToArray(), Burnt = burnt.ToArray(), Rubble = rubble.ToArray(),
         };
     }
 
@@ -258,8 +267,15 @@ namespace SE.Core.Protocol
             if (bf["c"] is JArray ca) foreach (var x in ca) if (x is JArray r && r.Count >= 2) c.Add(new CraterRecord { Tile = I(r[0], -1), Depth = ProtocolDecoder.Float(r[1]) });
             s.Craters = c.ToArray();
             var w = new List<WreckRecord>();
-            if (bf["w"] is JArray wa) foreach (var x in wa) if (x is JArray r && r.Count >= 2) w.Add(new WreckRecord { Tile = I(r[0], -1), Type = ProtocolDecoder.Str(r[1], ""), Burning = r.Count > 2 && I(r[2]) == 1, Owner = r.Count > 3 ? I(r[3], -1) : -1, HasPosition = r.Count >= 7, X = r.Count >= 7 ? ProtocolDecoder.Float(r[4]) : 0, Z = r.Count >= 7 ? ProtocolDecoder.Float(r[5]) : 0, Yaw = r.Count >= 7 ? ProtocolDecoder.Float(r[6]) : 0 });
+            if (bf["w"] is JArray wa) foreach (var x in wa) if (x is JArray r && r.Count >= 2) w.Add(new WreckRecord { Tile = I(r[0], -1), Type = ProtocolDecoder.Str(r[1], ""), Burning = r.Count > 2 && I(r[2]) == 1, Smoulder = r.Count > 2 && I(r[2]) == 2, Owner = r.Count > 3 ? I(r[3], -1) : -1, HasPosition = r.Count >= 7, X = r.Count >= 7 ? ProtocolDecoder.Float(r[4]) : 0, Z = r.Count >= 7 ? ProtocolDecoder.Float(r[5]) : 0, Yaw = r.Count >= 7 ? ProtocolDecoder.Float(r[6]) : 0,
+                HasFlags = true, Thrown = r.Count >= 8 && (I(r[7]) & 1) != 0 });
             s.Wrecks = w.ToArray();
+            // fb/rubble: [tile, kind, x, z, r, m, at, yaw, type]
+            var rb = new List<RubbleRecord>();
+            if (bf["rb"] is JArray ra) foreach (var x in ra) if (x is JArray r && r.Count >= 6)
+                rb.Add(new RubbleRecord { Tile = I(r[0], -1), Kind = I(r[1]), X = ProtocolDecoder.Float(r[2]), Z = ProtocolDecoder.Float(r[3]), R = ProtocolDecoder.Float(r[4]), M = ProtocolDecoder.Float(r[5]),
+                    At = r.Count > 6 ? I(r[6]) : 0, Yaw = r.Count > 7 ? ProtocolDecoder.Float(r[7]) : 0, Type = r.Count > 8 ? ProtocolDecoder.Str(r[8], "") : "" });
+            s.Rubble = rb.ToArray();
             var impacts = new List<ImpactRecord>();
             if (bf["m"] is JArray ma) foreach (var x in ma) if (x is JArray r && r.Count >= 6)
                 impacts.Add(new ImpactRecord { Tile = I(r[0], -1), Class = ProtocolDecoder.Str(r[1], "shell"), X = ProtocolDecoder.Float(r[2]), Z = ProtocolDecoder.Float(r[3]), Severity = ProtocolDecoder.Float(r[4]), Seed = I(r[5]),
@@ -287,7 +303,7 @@ namespace SE.Core.Protocol
                 Updated = Battlefield(bfd["u"] as JObject) ?? new BattlefieldState(),
                 CratersGone = Tiles(r?["c"]), WrecksGone = Tiles(r?["w"]), ImpactsGone = Tiles(r?["m"]),
                 ScorchGone = Tiles(r?["sc"]), WearGone = Tiles(r?["wr"]), SmokeGone = Tiles(r?["s"]), IntensityGone = Tiles(r?["i"]),
-                BurningGone = Tiles(r?["fb"]), BurntGone = Tiles(r?["bn"]),
+                BurningGone = Tiles(r?["fb"]), BurntGone = Tiles(r?["bn"]), RubbleGone = Tiles(r?["rb"]),
             };
         }
 

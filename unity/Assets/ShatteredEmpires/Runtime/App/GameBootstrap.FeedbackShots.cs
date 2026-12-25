@@ -73,7 +73,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls") return false;
+            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls" && battleKey != "fbrubble" && battleKey != "fbrubbleold") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -117,7 +117,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "walls" ? "fbwalls" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
+            string RunOf(string group) => group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -681,6 +681,38 @@ namespace SE.Runtime.App
                 while (!razedFixed && Time.realtimeSinceStartup < razedUntil) yield return null;
                 yield return Wait(3f);
                 yield return RazedViews("restored");
+                rts.PitchOverride = -1f;
+            }
+
+            // fb/rubble (2026-12-25): the destruction captures ('fbrubble', or 'fbrubbleold' for the rules before; server
+            // devRubbleScenario.js; tools/fb-shots.mjs --scenario=rubble / rubbleold). The fought-over field (burning, smouldering
+            // and cold hulls, two crushed into scrap, craters), the rival's destroyed city (ruins on settled rubble aprons), the
+            // facility you just lost (fresh dust), your damage bands, a breach when there are walls, the field later from above.
+            if (Want("rubble"))
+            {
+                var rbHome = P(fbStage?["home"]);
+                var rbField = P(fbStage?["field"]);
+                var rbRuin = P(fbStage?["ruin"]);
+                var rbLost = fbStage?["lost"] is JObject ? P(fbStage["lost"]) : rbHome;
+                var rbTo = P(fbStage?["toward"]);
+                float rbYaw = YawAlong(rbTo.x, rbTo.z);
+                IEnumerator RubbleViews(string place, Vector3 at, (string, float, float, float)[] views)
+                {
+                    foreach (var (name, d, yawOff, pitch) in views)
+                    {
+                        Cam(at, d, rbYaw + yawOff, pitch); yield return Settle(2.5f); Cam(at, d, rbYaw + yawOff, pitch);
+                        yield return Shot("rubble_" + place + "_" + name);
+                    }
+                }
+                yield return Wait(2f);
+                yield return RubbleViews("wreck", rbField, new[] { ("combat", 2.1f, 30f, 46f), ("low", 1.5f, 200f, 22f), ("tactical", 6f, 20f, -1f) });
+                yield return RubbleViews("ruins", rbRuin, new[] { ("combat", 2.4f, 200f, 32f), ("low", 1.6f, 150f, 16f), ("tactical", 6.5f, 190f, -1f) });
+                yield return RubbleViews("fresh", rbLost, new[] { ("combat", 2f, 160f, 32f), ("tactical", 6f, 180f, -1f) });
+                yield return RubbleViews("cue", rbLost, new[] { ("above", 1.7f, 170f, 62f) });
+                yield return RubbleViews("damage", rbHome, new[] { ("tactical", 5.5f, 170f, -1f), ("combat", 3f, 200f, 30f) });
+                if (fbStage?["breach"] is JObject)
+                    yield return RubbleViews("breach", P(fbStage["breach"]), new[] { ("combat", 1.8f, 180f, 28f), ("tactical", 5.5f, 180f, -1f) });
+                yield return RubbleViews("battered", (rbField + rbHome) * .5f, new[] { ("operational", 13f, 10f, -1f) });
                 rts.PitchOverride = -1f;
             }
 

@@ -35,6 +35,7 @@ import { NB, disk } from './hex.js';
 import { LIGHT_GROUND, TILE_X, TILE_Z, distance, dxBetween, tileAt, touchesBuilding, wrapX } from './actionNavigation.js';
 import { WALL_HALF, angleOff, onSpan, ringDistance, wallDepth } from './wallShape.js';
 import { makeBuilding } from './unitShape.js';
+import { clearRubble } from './battlefield.js';   // fb/rubble
 
 export const WALL_MARGIN = .62, WALL_MIN_R = 3.0, WALL_MAX_R = 3.6;
 const MAX_SPAN = 40 * Math.PI / 180, SAMPLES = 90, GATE_HALF = .28, ZONE = 1.8, GATE_MIN = .7;
@@ -204,6 +205,7 @@ export function wallBuilt(game, b) {
   // fb/citywalls2: the mended piece clears the rubble in its gap
   const site = game.siteById.get(b.site);
   if (site?.wallRubble) { site.wallRubble = site.wallRubble.filter((r) => !onSpan(b, r[0])); if (!site.wallRubble.length) site.wallRubble = undefined; }
+  clearRubble(game, b.tile, b.x, b.z, .3);   // fb/rubble: and the heap the broken piece left there
   // (a gate too: it is closed to hostiles in the navigation, fb/citywalls2)
   game.nav.invalidate(wallTiles(b), 'added');
   if (ACTION_BUILDINGS[b.type].passable) return;

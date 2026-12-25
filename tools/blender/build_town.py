@@ -532,11 +532,118 @@ def street_lamp(name, seed):
     return a
 
 
+# ------------------------------------------------------------------ rubble fields and loose pieces (fb/rubble, 2026-12-25)
+# User: "improve the destruction visuals". The server's rubble heaps (battlefield.js RUBBLE: slow ground and cover, never a
+# wall) are drawn by WarzoneRenderer.Rubble.cs from these: a LOW, wide apron (unit box, H about .16: a unit drives over it,
+# so it must read as rough ground, not a mound), one per material, and loose pieces scattered round its edge, each tinted
+# per instance. Materials: concrete slabs with rebar, brick and roof tile, steel (girders, pipe, corrugated sheet), the
+# wall's precast panels; pieces: a slab with rebar, a corrugated roof sheet, a steel I-girder, a charred beam, a brick clump.
+def i_girder(a, c, L, yaw, pitch, key='metal_r', k=.022):
+    """A steel I-beam of length L: web and two flanges (three rotated boxes)."""
+    m = Euler((0, -pitch, yaw), 'XYZ').to_matrix()
+    rbox(a, c, (L, k * .25, k), (0, -pitch, yaw), key)
+    for s in (-1, 1):
+        o = m @ Vector((0, 0, s * k * .5))
+        rbox(a, (c[0] + o.x, c[1] + o.y, c[2] + o.z), (L, k * .9, k * .18), (0, -pitch, yaw), key)
+
+
+def corrugated(a, c, w, d, euler, key='sheet_g', ribs=6):
+    """A roof sheet: a thin plate with raised ribs along it (so it reads as corrugated iron, not a tile)."""
+    rbox(a, c, (w, d, .004), euler, key)
+    if LOD[0] > 0: return
+    m = Euler(euler, 'XYZ').to_matrix()
+    for i in range(ribs):
+        off = m @ Vector((0, (i / (ribs - 1) - .5) * d * .9, .004))
+        rbox(a, (c[0] + off.x, c[1] + off.y, c[2] + off.z), (w, d * .05, .005), euler, key)
+
+
+def rubble_field(name, seed, flavour):
+    """A rubble apron: a low lumpy spread with broken pieces of one material lying on it (see the section note)."""
+    rnd = random.Random(seed)
+    H = .16
+    a = TownAsset(name, H, seed)
+    if flavour == 'concrete':
+        keys = ['conc', 'conc_d', 'rub_a', 'rub_b', 'conc', 'plaster2']
+        heap(a, 0, 0, .48, .44, .07, keys, 40, rnd, chunk=(.006, .014), mound_key='rub_b')
+        heap(a, .18, -.12, .2, .17, .11, keys, 14, rnd, chunk=(.006, .014), mound_key='rub_b')
+        for i in range(3):
+            cx, cy = (rnd.random() - .5) * .5, (rnd.random() - .5) * .5
+            w, d = .16 + rnd.random() * .1, .12 + rnd.random() * .08
+            tilt = (rnd.random() - .5) * .5
+            rbox(a, (cx, cy, .04 + i * .015), (w, d, .018), (tilt, (rnd.random() - .5) * .3, rnd.random() * 6.28), 'conc' if i % 2 else 'conc_d')
+            for k in range(3 if LOD[0] == 0 else 0):
+                ang = rnd.random() * math.tau; L = .04 + rnd.random() * .06
+                ex, ey = cx + math.cos(ang) * w * .45, cy + math.sin(ang) * d * .45
+                a.beam((ex, ey, .05), (ex + math.cos(ang) * L, ey + math.sin(ang) * L, .05 + (rnd.random() - .2) * .06), .003, 'rebar', segs=4)
+        corrugated(a, (-.24, .22, .06), .16, .12, (.25, -.2, 1.1), 'sheet_g')
+    elif flavour == 'brick':
+        keys = ['brk_red', 'brk_red', 'tile', 'plaster', 'rub_a', 'brk_dark', 'timber_c', 'tile_d']
+        heap(a, 0, 0, .48, .44, .08, keys, 50, rnd, chunk=(.005, .012), beams=6, beam_key='char', mound_key='rub_brick')
+        heap(a, -.2, .15, .18, .16, .12, keys, 14, rnd, chunk=(.005, .012), beams=2, beam_key='char', mound_key='rub_brick')
+        # a run of roof tiles on a broken rafter, slid off the roof
+        rbox(a, (.16, -.2, .05), (.22, .16, .012), (.3, .1, .6), 'tile')
+        rbox(a, (.18, -.16, .045), (.26, .02, .02), (0, .25, .62), 'char')
+        rbox(a, (-.28, -.2, .025), (.05, .05, .05), (.3, .2, .4), 'brk_dark')   # a fallen chimney pot
+    elif flavour == 'steel':
+        keys = ['conc_d', 'rub_b', 'metal_r', 'conc', 'rub_a', 'sheet_g']
+        heap(a, 0, 0, .48, .44, .06, keys, 34, rnd, chunk=(.006, .014), mound_key='rub_b')
+        for i in range(3):
+            i_girder(a, ((rnd.random() - .5) * .5, (rnd.random() - .5) * .5, .05), .3 + rnd.random() * .22, rnd.random() * 6.28, (rnd.random() - .5) * .3)
+        for i in range(2):
+            corrugated(a, ((rnd.random() - .5) * .5, (rnd.random() - .5) * .5, .05), .2, .14, ((rnd.random() - .5) * .6, (rnd.random() - .5) * .4, rnd.random() * 6.28),
+                       'metal_r' if i else 'sheet_g')
+        a.cyl((.02, .26, .03), 'x', .03, .03, .3, 'metal_r', segs=10 if LOD[0] == 0 else 6, bevel=0)   # a fallen duct or stack
+    else:   # 'wall': the ring wall's precast panels and posts, broken and fallen outward
+        keys = ['conc', 'conc_d', 'rub_a', 'conc', 'rub_b']
+        heap(a, 0, 0, .5, .3, .07, keys, 34, rnd, chunk=(.006, .015), mound_key='rub_b')
+        for i in range(3):
+            x = -.3 + i * .3 + (rnd.random() - .5) * .08
+            rbox(a, (x, (rnd.random() - .5) * .1, .05), (.24, .05, .16), (1.25 + (rnd.random() - .5) * .3, (rnd.random() - .5) * .3, (rnd.random() - .5) * .4), 'conc' if i % 2 else 'conc_d')
+            for k in range(2 if LOD[0] == 0 else 0):
+                a.beam((x + (k - .5) * .12, 0, .03), (x + (k - .5) * .14, .1 * (rnd.random() - .5), .1 + rnd.random() * .05), .003, 'rebar', segs=4)
+    return a
+
+
+def chunk(name, seed, kind):
+    """One loose piece (unit box, normalized by H), drawn several times round a heap at varied size and tint."""
+    rnd = random.Random(seed)
+    if kind == 'slab':
+        a = TownAsset(name, .3, seed)
+        rock(a, (0, 0, .1), (.9, .7, .2), (0, 0, 0), 'conc', seed=seed)
+        for k in range(4 if LOD[0] == 0 else 0):
+            ang = k * 1.7 + rnd.random(); a.beam((math.cos(ang) * .35, math.sin(ang) * .28, .12), (math.cos(ang) * .48, math.sin(ang) * .38, .14 + rnd.random() * .06), .005, 'rebar', segs=4)
+    elif kind == 'sheet':
+        a = TownAsset(name, .12, seed)
+        corrugated(a, (0, 0, .04), .95, .7, (.1, -.06, 0), 'sheet_g', ribs=8)
+    elif kind == 'girder':
+        a = TownAsset(name, .12, seed)
+        i_girder(a, (0, 0, .05), .95, 0, 0, 'metal_r', k=.09)
+    elif kind == 'beam':
+        a = TownAsset(name, .12, seed)
+        rbox(a, (0, 0, .05), (.95, .11, .09), (0, .04, 0), 'char')
+        rbox(a, (.3, .02, .1), (.2, .12, .02), (0, 0, .3), 'timber_c')
+    else:   # 'brick': a clump of bricks still mortared together, and a few loose
+        a = TownAsset(name, .35, seed)
+        rock(a, (0, 0, .14), (.7, .55, .28), (0, 0, .2), 'brk_red', seed=seed)
+        for k in range(3):
+            rock(a, ((rnd.random() - .5) * .7, (rnd.random() - .5) * .6, .05), (.22, .12, .1), (rnd.random(), rnd.random(), rnd.random() * 6), 'brk_dark', seed=seed + k)
+    return a
+
+
 KIT = [
     ('RubbleMound_A', lambda: rubble_mound('RubbleMound_A', 5, 'brick')),
     ('RubbleMound_B', lambda: rubble_mound('RubbleMound_B', 9, 'concrete')),
     ('StreetLamp_A', lambda: street_lamp('StreetLamp_A', 61)),
     ('RubbleMound_C', lambda: rubble_mound('RubbleMound_C', 13, 'timber')),
+    ('RubbleField_Concrete', lambda: rubble_field('RubbleField_Concrete', 71, 'concrete')),
+    ('RubbleField_Brick', lambda: rubble_field('RubbleField_Brick', 73, 'brick')),
+    ('RubbleField_Steel', lambda: rubble_field('RubbleField_Steel', 79, 'steel')),
+    ('RubbleField_Wall', lambda: rubble_field('RubbleField_Wall', 83, 'wall')),
+    ('Chunk_Slab', lambda: chunk('Chunk_Slab', 89, 'slab')),
+    ('Chunk_Sheet', lambda: chunk('Chunk_Sheet', 97, 'sheet')),
+    ('Chunk_Girder', lambda: chunk('Chunk_Girder', 101, 'girder')),
+    ('Chunk_Beam', lambda: chunk('Chunk_Beam', 103, 'beam')),
+    ('Chunk_Brick', lambda: chunk('Chunk_Brick', 107, 'brick')),
 ]
 # allruins (2026-12-23): nothing is mirrored any more (the _M variants went with the ruined houses, halls and frames)
 MIRRORED = set()

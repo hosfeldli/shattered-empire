@@ -52,6 +52,7 @@ namespace SE.Core.Stress
         readonly List<CombatEvent> pending = new List<CombatEvent>();
         readonly Dictionary<int, long> sentKey = new Dictionary<int, long>();
         readonly List<WreckRecord> wrecks = new List<WreckRecord>();
+        readonly List<RubbleRecord> rubble = new List<RubbleRecord>();   // fb/rubble
         readonly Dictionary<int, float> craters = new Dictionary<int, float>(), intensity = new Dictionary<int, float>();
         readonly List<int>[] byCiv;
         HexGrid g;
@@ -115,6 +116,17 @@ namespace SE.Core.Stress
                     for (int m = 0; m < size; m++) Spawn(c, gi, sx, sz);
                 }
             }
+            // fb/rubble: a battlefield late in a match: 150 settled heaps round each front (the server keeps at most 2400)
+            for (int k = 0; k < civs; k++)
+                for (int m = 0; m < 150; m++)
+                {
+                    double a = rng.NextDouble() * Math.PI * 2, r = 6 * Math.Sqrt(rng.NextDouble());
+                    float x = g.BaseX(frontX[k] + (float)(Math.Sin(a) * r)), z = frontZ[k] + (float)(Math.Cos(a) * r);
+                    int t = g.TileAt(x, z);
+                    if (t < 0) continue;
+                    rubble.Add(new RubbleRecord { Tile = t, Kind = rng.Next(0, 6) == 4 ? 0 : rng.Next(0, 6), X = x, Z = z, R = .1f + (float)rng.NextDouble() * .22f,
+                        M = .4f + (float)rng.NextDouble() * .6f, Yaw = (float)(rng.NextDouble() * 6.28), At = -1000 });
+                }
             for (int i = 0; i < model.Visible.Length; i++) model.Visible[i] = 0xff;
             model.ApplyVisibility(model.Visible);
             model.ApplyUrban(model.Urban);
@@ -374,7 +386,14 @@ namespace SE.Core.Stress
                     if (vehicle && to >= 0)
                     {
                         wrecks.Add(new WreckRecord { Tile = to, Owner = b.Owner, Type = b.Type, Burning = true, HasPosition = true, X = b.X, Z = b.Z, Yaw = b.Yaw });
-                        if (wrecks.Count > 400) wrecks.RemoveAt(0);   // the server's WRECK.total cap
+                        if (wrecks.Count > 400)
+                        {
+                            // the server's WRECK.total cap; fb/rubble: the oldest hull is pushed flat into scrap, as the server does
+                            var old = wrecks[0];
+                            wrecks.RemoveAt(0);
+                            rubble.Add(new RubbleRecord { Tile = old.Tile, Kind = 4, X = old.X, Z = old.Z, R = .14f, M = .45f, Yaw = old.Yaw, Type = old.Type, At = -1000 });
+                            if (rubble.Count > 2400) rubble.RemoveAt(0);
+                        }
                     }
                 }
             }
@@ -491,7 +510,7 @@ namespace SE.Core.Stress
                 var bf = new BattlefieldState();
                 var cl = new List<CraterRecord>(); foreach (var kv in craters) cl.Add(new CraterRecord { Tile = kv.Key, Depth = kv.Value });
                 var il = new List<TileValue>(); foreach (var kv in intensity) il.Add(new TileValue { Tile = kv.Key, Value = kv.Value });
-                bf.Craters = cl.ToArray(); bf.Intensity = il.ToArray(); bf.Wrecks = wrecks.ToArray();
+                bf.Craters = cl.ToArray(); bf.Intensity = il.ToArray(); bf.Wrecks = wrecks.ToArray(); bf.Rubble = rubble.ToArray();
                 msg.BattlefieldState = bf;
                 msg.Buildings = buildings.ToArray();
                 msg.Cities = cities.ToArray();

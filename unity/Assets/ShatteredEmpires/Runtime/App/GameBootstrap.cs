@@ -973,6 +973,7 @@ namespace SE.Runtime.App
             else if (phase == Phase.Playing && commander.PlacementTile >= 0) city.SetGhost(commander.Option, commander.PlacementTile, session.CivId, commander.PlacementLegal && (commander.PlacementSite == null || ProtocolDecoder.Bool(commander.PlacementSite["valid"], true)), commander.PlacementParcel);
             else city.ClearGhost();
             Mark(3, ref tq);
+            warzone.ServerTime = session.ServerTime;
             warzone.Update(session.Trenches, session.TrenchRevision, session.Battlefield, session.BattlefieldRevision, DefenceSignature(), ground.IsWasteland);
             Mark(4, ref tq);
             Mark(5, ref tq);
@@ -1543,6 +1544,9 @@ namespace SE.Runtime.App
                     }
                 }
                 foreach (var p in warzone.BurningWrecks) if (Near(p, reach)) fx.Fire(p, 0.15f);
+                // fb/rubble: burnt-out wrecks smoulder a while (a thin grey thread), and fresh rubble drifts dust as it settles
+                foreach (var p in warzone.SmoulderingWrecks) if (UnityEngine.Random.value < .35f && Near(p, Mathf.Min(reach, 50f))) fx.Smoke(p, atmosphere.WindMap, false, .16f);
+                foreach (var p in warzone.DustingRubble) if (UnityEngine.Random.value < .3f && Near(p, Mathf.Min(reach, 45f))) fx.RubbleDust(p, atmosphere.WindMap, .3f);
                 if (rts.Distance < 32)
                 {
                     int budget = 0, kicks = 0;

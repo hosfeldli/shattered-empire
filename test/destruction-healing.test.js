@@ -15,7 +15,7 @@ const all = (g) => { const v = new Uint8Array(g.world.terr.length).fill(1); retu
 const rows = (g, t) => all(g).m.filter((r) => r[0] === t);
 const at = (g, time) => { g.time = time; battlefieldStep(g, 1, { fieldPositions: false }); };
 
-test('impact records hold, heal on the map-wide clock, and are removed', () => {
+test('impact records hold, heal on the map-wide clock, and settle as shallow pocks', () => {
   const g = sandbox(), t = findArena(g);
   g.time = IMPACT.tick * 10;                       // on a tick boundary
   addCrater(g, t, 1, 'shell');
@@ -33,10 +33,15 @@ test('impact records hold, heal on the map-wide clock, and are removed', () => {
   const f = rows(g, t)[0][6];
   at(g, born + IMPACT.hold + IMPACT.heal / 2 + IMPACT.tick - 0.5);
   assert.equal(rows(g, t)[0][6], f, 'steps only on the heal tick');
+  // fb/rubble: a crater heals down to IMPACT.rest of its depth and stays (the field keeps its shell holes); still bounded
   at(g, born + IMPACT.hold + IMPACT.heal + IMPACT.tick);
-  assert.equal(rows(g, t).length, 0, 'healed impacts leave the wire');
-  assert.ok(!g.impacts.has(t), 'and are removed from the state');
-  assert.equal(g.impactCount, 0);
+  assert.equal(rows(g, t).length, 1, 'a settled pock stays on the wire');
+  assert.equal(rows(g, t)[0][6], Math.round(IMPACT.rest * 100), 'at its resting depth');
+  const v = g.bfVer;
+  at(g, born + IMPACT.hold + IMPACT.heal * 3);
+  assert.equal(rows(g, t)[0][6], Math.round(IMPACT.rest * 100), 'and does not move again');
+  assert.equal(g.bfVer, v, 'a field at rest resends nothing');
+  assert.equal(g.impactCount, 1);
 });
 
 test('crater depth (cover and cost) softens within minutes', () => {
@@ -62,7 +67,7 @@ test('heal state is exact across save and restore', () => {
   assert.equal(copy.impactCount, g.impactCount);
 });
 
-test('remembered craters heal on the same schedule outside sight and are forgotten', () => {
+test('remembered craters heal on the same schedule outside sight and rest there', () => {
   const g = sandbox(), civ = g.civs[0], t = findArena(g);
   civ.visible.fill(0); civ.explored.fill(0); civ.visible[t] = 1; civ.explored[t] = 1;
   g.time = 300;
@@ -74,9 +79,9 @@ test('remembered craters heal on the same schedule outside sight and are forgott
   g.time = 300 + IMPACT.hold + IMPACT.heal / 2;
   assert.equal(snap()[0][6], rows(g, t)[0][6], 'fogged crater heals like the real one');
   g.time = 300 + IMPACT.hold + IMPACT.heal + IMPACT.tick;
-  assert.equal(snap().length, 0, 'healed memory is not drawn');
+  assert.equal(snap()[0][6], Math.round(IMPACT.rest * 100), 'fogged pock rests like the real one');
   rememberBattlefield(g, civ);
-  assert.equal(civ.battlefieldMemory.get(t)?.impacts?.length || 0, 0, 'and is pruned from memory');
+  assert.equal(civ.battlefieldMemory.get(t)?.impacts?.length || 0, 1, 'and stays remembered');
 });
 
 test('the econ bf block is only resent when the heal clock steps', () => {

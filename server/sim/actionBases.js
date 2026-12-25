@@ -1,3 +1,4 @@
+import { clearRubble } from './battlefield.js';   // fb/rubble: engineers clear heaps with the wrecks
 import { N, T, isWater } from './constants.js';
 import { NB, disk, dist } from './hex.js';
 import { ABILITIES, ACTION_BUILDINGS, ACTION_RESOURCES, ACTION_UNITS, ACTION_UPGRADES, CITY_DEFENSES, DEFENSE_INFLUENCE, MISSILE_PROJECT, NEW_BASE_GAP, OUTPOST_TYPES, PERIMETER_POST, PLACEMENT, REMOVED_UPGRADES, TIERS } from './actionDefinitions.js';
@@ -1005,6 +1006,8 @@ function repairInfrastructure(game, civ, engineer) {
       game.world.touch(tile); game.bfVer++;
     }
   }
+  // fb/rubble: and the rubble heaps round them (spoil: no cost; heaps are never in the nav caches, only its route price)
+  clearRubble(game, engineer.tile, engineer.x, engineer.z, 1.1);
   if (changed) game.nav.invalidate(disk(engineer.tile, 1), 'removed');   // Pass 6: only the caches around the cleared wrecks
 }
 

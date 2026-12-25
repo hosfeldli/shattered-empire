@@ -435,6 +435,14 @@ namespace SE.Runtime.Effects
         /// Working industry: a chimney's soot (dark, thin, drifting downwind) or a cooling tower's
         /// steam (white, billowing, short-lived). Called a few times a second per stack.
         /// </summary>
+        /// <summary>fb/rubble: a low, pale dust drift off a fresh rubble heap (it hugs the ground and blows off downwind).</summary>
+        public void RubbleDust(float3 p, float3 windMap, float size)
+        {
+            float g = R() * 0.06f;
+            Emit(p + new float3(R() - 0.5f, 0, R() - 0.5f) * size * 0.8f, new float3(windMap.x * 0.35f, 0.06f + R() * 0.06f, windMap.z * 0.35f), size * 0.45f, size * 1.1f, 2.6f + R() * 1.4f,
+                new float3(0.66f + g, 0.62f + g, 0.55f + g), new float3(0.72f, 0.69f, 0.63f), 0.22f, false, 0, 0.5f, 0.02f);
+        }
+
         public void Smoke(float3 p, float3 windMap, bool steam, float size)
         {
             // smoke pass (2026-11-17): steam 2.2-3.3 s at .38 (was 3-4.5 s at .5); soot 3.5-4.9 s at .24 and a
