@@ -469,6 +469,19 @@ def animate(arm):
         bounce = .04 * math.exp(-u * 5) * abs(math.sin(u * math.pi * 3))
         return add(DEAD_FWD, root=((0, .85 + .06 * ease(u), bounce), (.05 * math.exp(-u * 4), 0, .1)))
     clip('die_thrown', 44, False, keyed(44, thrown, 1))
+    # trailer pass 3 (user: "the victors cheering"): a cheer after a capture. The rifle punched up overhead in both hands, the
+    # head thrown back, a bounce on the toes; two pumps a cycle, each man on his own phase (UnitRenderer: idle men at a site
+    # their side has just taken)
+    UP = ((-.03, -.07, .3), (.55, 0, .12))   # the rifle held up over the head, muzzle high
+    def cheer(t):
+        pump = .5 - .5 * math.cos(t * 2 * math.tau)           # 0 low .. 1 at the top of each punch
+        hop = max(0., math.sin(t * 2 * math.tau - .6)) ** 2     # up on the toes as the rifle goes up
+        w = .55 + .45 * pump
+        return P(root=((0, 0, .012 * hop), Z3), hips=((0, -.012 * (1 - hop), 0), (0, .05 * sin(t), 0)),
+                 chest=(-.1 - .06 * pump, .06 * sin(t), 0), head=(-.32 - .12 * pump, .1 * sin(t), 0),
+                 weapon=((UP[0][0], UP[0][1] * w, UP[0][2] * w - .05), (UP[1][0] * w, .08 * sin(t), UP[1][2])),
+                 fl=((-.012, .02, .01 * hop), Z3), fr=((.012, -.02, .01 * hop), Z3))
+    clip('cheer', 48, True, keyed(48, cheer, 2))
 
     for fc in action_fcurves(arm):
         for kp in fc.keyframe_points:

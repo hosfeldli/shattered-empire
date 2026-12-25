@@ -309,6 +309,7 @@ namespace SE.Runtime.UI
             UiKit.SettingRow("Pan speed", UiKit.SliderRow(GameSettings.CameraSpeed, 0.5f, 2f, v => v.ToString("0.0") + "×", v => GameSettings.CameraSpeed = v), c);
             UiKit.SettingRow("Screen shake", UiKit.Switch(GameSettings.ScreenShake, v => GameSettings.ScreenShake = v), c);
             UiKit.SettingRow("Reduced motion", UiKit.Switch(GameSettings.ReducedMotion, v => GameSettings.ReducedMotion = v), c);
+            UiKit.SettingRow("Body cam lens effects", UiKit.Switch(GameSettings.BodyCamLens, v => GameSettings.BodyCamLens = v), c);
             UiKit.Text("Weather intensity is in Graphics › Weather effects.", "se-settings-note", c);
         }
 

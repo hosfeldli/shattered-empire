@@ -1031,7 +1031,10 @@ function unitMotion0(game, span) {
     const wedged = wheeled && !backing && u.blocked >= BACK.held && headingError > BACK.err;
     const turnRate = def.air ? 3 : !vehicle ? 7 : wheeled ? Math.min(1.65, Math.max(wedged ? WEDGE_TURN : 0, .1 + u.speed / .22)) : .9;
     const corner = backing ? 1 : vehicle ? Math.max(wheeled ? .25 : headingError < ARC_ERR ? .2 : 0, Math.cos(headingError) ** 2 * (Math.cos(headingError) > 0 ? 1 : 0)) : 1;
-    const braking = vehicle && u.path.length === 1 && !backing ? Math.min(1, Math.sqrt(Math.max(.015, length) / .35)) : 1;
+    // trailer pass 3: a vehicle being driven (body cam drive steps still coming, u.driveUntil) brakes as if its step ran on
+    // for the rest of the hold, so it rolls on between steps instead of easing off for each step's end
+    const runOn = u.driveUntil > game.time ? (u.driveUntil - game.time) * pace : 0;
+    const braking = vehicle && u.path.length === 1 && !backing ? Math.min(1, Math.sqrt(Math.max(.015, length + runOn) / .35)) : 1;
     const targetSpeed = Math.min(followingSpeed,(u.target && u.mode === 'assault' && !def.air ? pace * .45 : pace) * corner * braking);
     u.speed += Math.max(-pace * dt * 3.0, Math.min(pace * dt * 1.7, targetSpeed - u.speed));
     // a man who drops flat stops at once (the braking above scales with the new, crawling pace: it slid on for seconds)

@@ -47,6 +47,8 @@ Shader "SE/InstancedLit"
         // _SE_BodyCamFill its ambient fill (0 otherwise; a camera on a hull or a helmet shows shadowed faces close up)
         float _SE_FirstPerson;
         float _SE_BodyCamFill;
+        float _SE_Tactical;   // trailer pass 4: 0..1 the tactical-zoom team rim (-perf-off tactical)
+        float _SE_Soldier2;   // trailer pass 4: close soldiers' material detail on (1) or off (-perf-off soldier2)
 
         // Skinned soldiers (tools/blender/build_soldiers.py): every vertex is rigid to one bone (uv0.x);
         // _SE_AnimTex row f holds, per bone, the 3x4 skinning matrix of baked frame f in three texels.
@@ -382,6 +384,32 @@ Shader "SE/InstancedLit"
                         n = SE_Relief(i.positionWS, n, surface.g, i.surface == 8u ? .00035h : .0015h);
                     }
                 }
+                // trailer pass 4 (user: "close soldiers look toy-like"): within ~20 m of the lens a soldier's cloth takes the
+                // fabric photo at a finer weave with real relief and a dead-matte response, webbing and gloves alike; skin a soft
+                // sheen with a faint warmth; hard kit (helmet shells, plates) goes matte. Faded out by distance and skipped past it,
+                // so at tactical and strategic zoom it costs one branch.
+                UNITY_BRANCH if (_Skinned > .5 && _SE_Soldier2 > .5)
+                {
+                    float vd = distance(i.positionWS, _WorldSpaceCameraPos);
+                    half k = (half)saturate(1.4 - vd * 1.6);
+                    UNITY_BRANCH if (k > .001h)
+                    {
+                        if (i.surface == 8u)
+                        {
+                            half2 m2 = SE_UnitMaterial(i.materialPos * 2.6, i.materialNormal, 8u);
+                            albedo *= lerp(1.0h, .84h + m2.x * .36h, k);
+                            smoothness = lerp(smoothness, .02h + m2.y * .04h, k);
+                            n = SE_Relief(i.positionWS, n, m2.x, .00011h * k);
+                        }
+                        else if (i.surface == 13u)
+                        {
+                            smoothness = lerp(smoothness, .3h, k);
+                            albedo *= lerp(half3(1, 1, 1), half3(1.05h, .99h, .95h), k);
+                        }
+                        else if (i.surface == 6u) smoothness = lerp(smoothness, .07h, k);
+                        else if (i.surface == 7u) smoothness = lerp(smoothness, .05h, k);
+                    }
+                }
                 bool vegetation = _Wind > .5;
                 if (vegetation) smoothness = 0;
                 // artaudit 2026-12-23: one lighting response and wear per material class for every world asset (SEMaterials.hlsl)
@@ -451,6 +479,14 @@ Shader "SE/InstancedLit"
                 {
                     color = color * max((half)_SE_UnitLift, 1.0h) + SRGBToLinear(saturate(albedo)) * SE_Ambient(n) * .3h + SE_UnitRim(n, viewDir, i.positionWS);
                     color = SE_UnitNightLift(color, SRGBToLinear(saturate(albedo)), n, viewDir);   // daynight: units read at night
+                    // trailer pass 4 tactical: a thin rim of the team's colour round troops and vehicles between combat and
+                    // tactical zoom, so a side reads without the rings and a squad stands off the grass as a silhouette
+                    UNITY_BRANCH if (_SE_Tactical > .01)
+                    {
+                        half rim = pow(1.0h - saturate(dot(n, viewDir)), 3.5h) * saturate(1.0h - n.y * 1.2h);   // the sides, not the deck
+                        half3 tc = SRGBToLinear(saturate(i.team.rgb)); tc = saturate((tc - min(tc.r, min(tc.g, tc.b)) * .85h) / max(max(tc.r, max(tc.g, tc.b)), .02h));   // the pure hue
+                        color += tc * rim * (half)(_SE_Tactical * .9) * (half)saturate(sun.shadowAttenuation * .5 + .6);
+                    }
                 }
                 // Tiny cutout geometry must never introduce invalid HDR values into the
                 // bloom pyramid. Vegetation is diffuse and cannot become an emissive flare.

@@ -49,6 +49,7 @@ SPEC = {
     'skirt':   dict(col='camo', surf='ARMOR', wear=1.3, grime=1.25, ao=.85, shade=.90),  # side skirts: darker, dirtier
     'dark':    dict(col=(.20, .20, .19), surf='ARMOR', wear=.5, grime=.6, ao=.7),
     'steel':   dict(col=STEEL, surf='ARMOR', wear=0, grime=.6, ao=.7),
+    'gun':     dict(col=(.12, .125, .13), surf='ARMOR', wear=.9, grime=.35, ao=.75),   # trailer pass 3: blackened gun steel, worn bright on the edges
     # 2026-12-13: tyres are dark grey dusty rubber (they read as black blocks), glass is dark tinted (the shader adds the
     # Fresnel sky reflection; the pale blue read as a solid block on canopies and windscreens)
     'rubber':  dict(col=(.19, .185, .17), surf='RUBBER', wear=0, grime=1.2, ao=.6),

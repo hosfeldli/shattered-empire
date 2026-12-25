@@ -33,6 +33,7 @@ Shader "SE/MireSlick"
         #include "SECommon.hlsl"
         #include "MireHeap.hlsl"
         float _Gloss, _EmberStrength;
+        float _SE_MireWet;   // trailer pass 4: the close-up wet tar and blooming embers on (1) or off (-perf-off mirewet)
         float4 _Ember;   // (mirepolish: the shell, crevice and thin-film colours are linear constants in the fragment)
 
         // a depth bias: the vertex moved toward the camera along its own view ray (it stays on the same pixel), by about
@@ -181,6 +182,27 @@ Shader "SE/MireSlick"
                 float pulse = .75 + .25 * sin(t * 2.1 + rnd * 17);
                 float ember = (eye * 1.6 + smoulder) * pulse;
                 color += (half3)_Ember.rgb * (half)(ember * _EmberStrength);
+                // trailer pass 4 (user: "the Mire up close: a wet, glossy tar surface with specular highlights, ember emissive
+                // that blooms"): within a few tens of metres of the lens the ichor is a wet mirror (the sky and the sun in a
+                // tight highlight, by Fresnel, strongest in the gaps and on the thin film), and hot seams open in the crevices
+                // and the eyes burn bright enough to bloom. Faded by distance and skipped past it.
+                UNITY_BRANCH if (_SE_MireWet > .5)
+                {
+                    float vd = distance(i.positionWS, _WorldSpaceCameraPos);
+                    half k = (half)saturate(1.6 - vd * .5);
+                    UNITY_BRANCH if (k > .001h)
+                    {
+                        half3 r = reflect(-viewDir, n);
+                        half fres = min(.3h, .04h + .96h * pow(1.0h - saturate(dot(n, viewDir)), 5.0h));   // capped: at a grazing lens the full sky turned the tar to chrome
+                        half wetK = (half)(saturate(.4 + .6 * (1 - body) + thin) * (1 - charred));
+                        half3 env = GlossyEnvironmentReflection(r, .14h, 1.0h);
+                        color += env * fres * wetK * k * .45h;
+                        color += SE_Specular(n, viewDir, sun, .95h, sun.shadowAttenuation) * wetK * k * .9h * half3(1.0h, .93h, .8h);
+                        float vein = pow(saturate(1 - c.x * 4.0), 4.0) * smoothstep(.7, .86, MireFbm(m * 3.1 + float2(t * .05, -t * .04)));
+                        float throb = 1.3 + .8 * sin(t * 3.3 + rnd * 11.0);
+                        color += (half3)_Ember.rgb * (half)((vein * throb + eye * 2.4) * k * (1 - charred));
+                    }
+                }
                 color += (half3)wem;
                 color = clamp(color, 0, 12.0h);
                 return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), 1);

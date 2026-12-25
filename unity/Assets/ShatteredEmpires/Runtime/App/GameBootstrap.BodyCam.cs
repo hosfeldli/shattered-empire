@@ -2,6 +2,7 @@ using SE.Runtime.CameraControl;
 using SE.Runtime.Effects;
 using SE.Runtime.Input;
 using SE.Runtime.UI;
+using SE.Runtime.Rendering;
 using UnityEngine;
 
 namespace SE.Runtime.App
@@ -26,7 +27,22 @@ namespace SE.Runtime.App
         {
             bodyCam = new BodyCam(rts);
             bodyCamPost = new BodyCamPost(bodyCam);
-            units.ShotNoted += (shooter, target) => bodyCam.OnShot(shooter, target, session.Units);
+            units.ShotNoted += (shooter, target) =>
+            {
+                bodyCam.OnShot(shooter, target, session.Units);
+                // trailer lane 2026-12-24: the wearer's own rifle by the ear (AudioDirector.BodyCam.cs)
+                if (shooter == bodyCam.UnitId && bodyCam.Mode == BodyCam.State.Live) audioDirector?.BodyCamShot(bodyCam.Category, bodyCam.UnitType);
+            };
+            // trailer lane 2026-12-24 (user: "there's no firing animation or muzzle shake or anything"): the wearer's own shot at
+            // his own muzzle: the flash and its light, the round's tracer, brass and smoke; a gun's blast throws up the dust
+            bodyCam.OwnShot = (muzzle, dir, target, heavy) =>
+            {
+                var world = session?.World; if (fx == null || world == null) return;
+                var m = (Unity.Mathematics.float3)MapSpace.ToMap(muzzle); var d = (Unity.Mathematics.float3)MapSpace.ToMap(dir);
+                var to = heavy ? m : m + d * 3f;
+                if (!heavy && target > 0 && units.TryGetPosition(session.Units, target, out var tp)) to = new Unity.Mathematics.float3(tp.x, world.GroundHeight(tp.x, tp.y) + .03f, tp.y);
+                fx.PovShot(m, d, to, heavy, world.GroundHeight(m.x, m.z));
+            };
             fx.Blast += bodyCam.OnBlast;
             Hud.BodyCamToggle = PerfFlags.OffBodycam ? null : (System.Action<int>)ToggleBodyCam;
             Hud.BodyCamUnit = () => bodyCam != null && bodyCam.Viewing ? bodyCam.UnitId : -1;
@@ -103,6 +119,9 @@ namespace SE.Runtime.App
                 // close mic: the world through a helmet microphone, dipping hard for a moment after a close blast
                 float deafen = bodyCam.Deafen * Mathf.Exp(-Mathf.Max(0f, Time.time - bodyCam.DeafenAt) / 1.6f);
                 audioDirector.CloseMic(bodyCam.Viewing, Mathf.Lerp(bodyCam.Category == 0 ? 7000f : 4200f, 700f, Mathf.Clamp01(deafen)));
+                // trailer lane 2026-12-24: his breathing, footfalls, kit, the squad radio and the signal's static (AudioDirector.BodyCam.cs)
+                audioDirector.BodyCam(bodyCam.Mode == BodyCam.State.Live, bodyCam.Category, bodyCam.Breath, bodyCam.Steps, bodyCam.StepStrength,
+                    bodyCam.StaticBurst, atmosphere != null ? atmosphere.SnowCover : 0f, Time.unscaledDeltaTime);
             }
             hud?.DrawBodyCam(bodyCam);
         }

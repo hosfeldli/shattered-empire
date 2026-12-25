@@ -294,17 +294,66 @@ def scout(save, name='Scout'):
     a.cyl((.06, -.02, .29), (0, 1, .25), .006, .006, .13, 'dark', segs=6, bevel=0)      # the passenger's carbine
     # ---- the pintle gun on the cage bar and its gunner standing behind the seats
     g = SC_GUN_Z
-    a.beam((0, -.13, .48), (0, -.13, g - .016), .007, 'dark', segs=5)
-    a.box((0, -.13, g - .014), (.04, .026, .012), 'dark', bevel=.002)                  # cradle
-    a.box((0, -.125, g), (.032, .10, .032), 'dark', bevel=.004)                        # receiver
-    a.box((0, -.115, g + .018), (.026, .06, .006), 'dark', bevel=.002)                 # feed cover
-    a.cyl((0, -.075, g + .002), 'y', .011, .011, .06, 'dark', segs=8)                  # barrel shroud
-    a.cyl((0, -.015, g + .002), 'y', .0062, .0062, .12, 'dark', segs=8, bevel=0)       # barrel
-    a.cyl((0, .105, g + .002), 'y', .009, .008, .022, 'dark', segs=8)                  # flash hider
-    a.beam((0, .07, g + .008), (0, .07, g + .022), .0025, 'dark', segs=5)              # front sight
-    a.box((-.034, -.12, g - .006), (.03, .05, .036), 'jerry', bevel=.004)              # ammo can
-    a.beam((-.02, -.11, g + .008), (-.01, -.115, g + .016), .004, 'steel', segs=5)     # belt
-    for x in (-.012, .012): a.beam((x, -.175, g), (x, -.195, g - .006), .0045, 'dark', segs=5)   # spade grips
+    # trailer pass 3 (user: "a proper model for the buggy's grey gun up close"): a heavy machine gun modelled for the
+    # gunner's own view, which looks straight down onto it: the pintle post and its cradle, a receiver of riveted side
+    # plates with the top cover, feed tray and hinge, the rear sight leaf, the charging handle, spade grips with the
+    # butterfly trigger, a perforated barrel jacket with its carrying handle, the barrel and a slotted flash hider, and
+    # the ammunition can feeding a belt of brass rounds into the left side. Gun steel is a blackened tone (gun), the
+    # wear on the edges a little lighter (steel).
+    a.beam((0, -.13, .44), (0, -.13, g - .02), .0075, 'dark', segs=8)                    # the pintle post
+    a.cyl((0, -.13, g - .03), 'z', .012, .011, .012, 'dark', segs=10)                     # its swivel collar
+    a.box((0, -.13, g - .017), (.044, .03, .008), 'dark', bevel=.002)                    # cradle
+    for s in (-1, 1): a.box((s * .019, -.13, g - .008), (.005, .028, .018), 'dark', bevel=.0015)   # cradle cheeks
+    # the receiver: side plates over a core, rivet rows, the top cover with its hinge and latch
+    a.box((0, -.128, g), (.026, .104, .026), 'gun', bevel=.0025)
+    for s in (-1, 1):
+        a.box((s * .0138, -.128, g), (.0016, .098, .022), 'gun', bevel=.0006)
+        for k in range(5): a.cyl((s * .0148, -.17 + k * .021, g + .006), 'x', .0013, .0013, .0012, 'steel', segs=6, bevel=0)
+        for k in range(5): a.cyl((s * .0148, -.17 + k * .021, g - .007), 'x', .0013, .0013, .0012, 'steel', segs=6, bevel=0)
+    a.box((0, -.122, g + .0145), (.024, .074, .004), 'gun', bevel=.0012, taper=(.94, .97))   # top cover
+    a.cyl((0, -.159, g + .0142), 'x', .0024, .0024, .026, 'steel', segs=8, bevel=0)      # its hinge pin
+    a.box((0, -.087, g + .0165), (.012, .006, .003), 'steel', bevel=.0008)              # cover latch
+    a.box((-.0155, -.104, g + .002), (.006, .03, .012), 'gun', bevel=.001)              # feed tray mouth (left)
+    # rear sight: a folding leaf with an aperture, on the cover's back
+    a.box((0, -.15, g + .019), (.012, .003, .004), 'gun', bevel=.0006)
+    a.box((0, -.15, g + .026), (.009, .0018, .011), 'steel', bevel=0)
+    a.cyl((0, -.15, g + .028), 'y', .0026, .0026, .002, 'dark', segs=8, bevel=0)
+    # the charging handle on the right and the back plate with spade grips and the butterfly trigger
+    a.beam((.014, -.115, g + .003), (.03, -.115, g + .003), .0022, 'steel', segs=6)
+    a.box((.031, -.115, g + .003), (.004, .01, .008), 'gun', bevel=.001)
+    a.box((0, -.181, g), (.03, .005, .03), 'gun', bevel=.0015)
+    for x in (-.013, .013):
+        a.beam((x, -.183, g), (x, -.2, g - .004), .0035, 'gun', segs=6)
+        a.limb((x, -.2, g - .004), (x * 1.05, -.205, g - .016), .0052, .0048, 'rubber', segs=8)   # rubber grips
+    a.box((0, -.187, g - .002), (.014, .004, .008), 'steel', bevel=.0008)               # butterfly trigger
+    # the barrel: trunnion block, a perforated jacket (rings and dark vent slots), carrying handle, barrel, flash hider
+    a.box((0, -.072, g + .001), (.022, .012, .022), 'gun', bevel=.0015)
+    a.cyl((0, -.066, g + .002), 'y', .0105, .0105, .07, 'gun', segs=14, bevel=.0008)
+    for k in range(6):
+        y = -.058 + k * .0105
+        for j in range(6):
+            ang = j / 6 * math.tau + .26
+            a.box((math.cos(ang) * .0104, y, g + .002 + math.sin(ang) * .0104), (.0032, .006, .0032), 'grille', bevel=0)
+    for y in (-.064, .003): a.cyl((0, y, g + .002), 'y', .0118, .0118, .004, 'steel', segs=14, bevel=0)
+    a.beam((0, -.05, g + .0125), (0, -.05, g + .024), .0018, 'steel', segs=5)
+    a.beam((0, -.022, g + .0125), (0, -.022, g + .024), .0018, 'steel', segs=5)
+    a.beam((0, -.051, g + .024), (0, -.021, g + .024), .0026, 'rubber', segs=6)           # carrying handle
+    a.cyl((0, .004, g + .002), 'y', .0058, .0058, .1, 'gun', segs=12, bevel=0)
+    a.cyl((0, .104, g + .002), 'y', .0082, .0082, .026, 'gun', segs=12, bevel=.0006)
+    for k in range(4): a.box((math.cos(k * math.pi / 2) * .0084, .111, g + .002 + math.sin(k * math.pi / 2) * .0084), (.002, .014, .002), 'grille', bevel=0)
+    a.beam((0, .088, g + .008), (0, .088, g + .021), .0022, 'gun', segs=5)               # front sight post
+    a.box((0, .088, g + .022), (.007, .003, .0025), 'gun', bevel=0)
+    # the ammunition can on its bracket at the left, and the belt: links and brass rounds curving up into the feed tray
+    a.box((-.042, -.118, g - .018), (.03, .056, .036), 'jerry', bevel=.003)
+    a.box((-.042, -.118, g + .0005), (.032, .058, .003), 'jerry', bevel=.001)            # lid
+    a.box((-.0575, -.118, g - .016), (.002, .03, .01), 'dark', bevel=0)                  # latch
+    a.box((-.042, -.118, g + .004), (.012, .02, .003), 'dark', bevel=.0008)              # handle
+    for k in range(7):
+        t = k / 6
+        x = -.034 + t * .016; z = g + .003 + math.sin(t * math.pi * .5) * .006
+        a.box((x, -.106, z), (.0045, .004, .003), 'dark', bevel=0)                       # link
+        a.cyl((x, -.115, z + .001), 'y', .0021, .0021, .019, 'brass', segs=6, bevel=0)   # round
+        a.cyl((x, -.096, z + .001), 'y', .0021, .0008, .006, 'brass', segs=6, bevel=0)   # its bullet
     for s in (-1, 1):
         a.limb((s * .03, -.22, .258), (s * .028, -.222, .33), .015, .017, 'cloth', segs=7)
         a.limb((s * .028, -.222, .33), (s * .03, -.22, .40), .017, .02, 'cloth', segs=7)

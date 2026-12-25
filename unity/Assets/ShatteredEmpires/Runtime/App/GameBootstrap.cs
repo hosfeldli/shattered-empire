@@ -38,6 +38,8 @@ namespace SE.Runtime.App
         enum Phase { Menu, Connecting, Playing, Stress }
 
         LaunchOptions opts;
+        static readonly int Soldier2Id = Shader.PropertyToID("_SE_Soldier2");   // trailer pass 4 (InstancedLit)
+        static readonly int MireWetId = Shader.PropertyToID("_SE_MireWet"), SmokeLightId = Shader.PropertyToID("_SE_SmokeLight"), TacticalId = Shader.PropertyToID("_SE_Tactical");   // trailer pass 4 (MireSlick, MireCreature)
         Phase phase = Phase.Menu;
         ClientSession session;
         GameConnection net;
@@ -914,6 +916,8 @@ namespace SE.Runtime.App
             // comfort settings: shake, flashes, edge pan, pan speed, weather, marker contrast
             rts.Shake = fx.Shake * GameSettings.ShakeScale;
             fx.ViewFocus = new float3(rts.Focus.x, rts.Focus.y, rts.Focus.z); fx.ViewDistance = rts.Distance;   // blasts shake by proximity to the view
+            fx.CloseView = (bodyCam != null && bodyCam.Active) || rts.Distance < 6f;   // trailer pass 4: close-camera effects (blast2, splash)
+            fx.CloseEye = bodyCam != null && bodyCam.Active ? (float3)bodyCam.EyeMap : fx.ViewFocus;
             if (GameSettings.ReducedMotion) fx.Flash = Mathf.Min(fx.Flash, 0.15f);
             rts.EdgePan = GameSettings.EdgePan;
             rts.PanSpeed = GameSettings.CameraSpeed;
@@ -963,6 +967,18 @@ namespace SE.Runtime.App
             var cam = rts.Cam;
             float camX = SE.Runtime.Rendering.ViewLod.EyeOr(cam).x;   // the logical eye: the telephoto camera stands far back
             units.CasualtyBudget = hordeState.IsMire ? 1500 : 3000;   // fb/deaths: a Mire match kills far more men; fewer bodies kept
+            // trailer pass 4: men right under a close command camera get the close figure (UnitRenderer.CloseSoldier.cs);
+            // nothing changes past a distance of 2.5 (every tactical and strategic zoom)
+            units.OrbitRange = !SE.Runtime.PerfFlags.OffSoldier2 && rts.Distance < 2.5f && rts.Cam != null ? Mathf.Lerp(.9f, .45f, Mathf.InverseLerp(.8f, 2.5f, rts.Distance)) + (rts.Cam.transform.position - MapSpace.ToUnity(rts.Focus)).magnitude * .5f : 0f;
+            Shader.SetGlobalFloat(Soldier2Id, SE.Runtime.PerfFlags.OffSoldier2 ? 0f : 1f);
+            // trailer pass 4: smoke lit by fires, shafts thickened by battle haze; the tactical-zoom readability ramp (the
+            // team rim on troops and vehicles, strongest between combat and tactical zoom, gone up close and at strategic)
+            fx.SettleHaze(dt);
+            Shader.SetGlobalFloat(SmokeLightId, SE.Runtime.PerfFlags.OffSmokeLight ? 0f : 1f);
+            atmosphere.ShaftBoost = SE.Runtime.PerfFlags.OffSmokeLight ? 1f : 1f + .9f * Mathf.Min(1f, fx.BattleHaze);
+            Shader.SetGlobalFloat(TacticalId, SE.Runtime.PerfFlags.OffTactical ? 0f : Mathf.InverseLerp(1.2f, 4f, rts.Distance) * (1f - Mathf.InverseLerp(45f, 80f, rts.Distance)));
+            Shader.SetGlobalFloat(MireWetId, SE.Runtime.PerfFlags.OffMireWet ? 0f : 1f);
+            if (units.OrbitRange > 0f) units.OrbitEye = Vector3.Lerp(rts.Cam.transform.position, MapSpace.ToUnity(rts.Focus), .5f);
             using (UnitsMarker.Auto()) units.Update(session.Units, world, session.CivColor, camX, rts.Focus, rts.Distance, time, dt, session.Structures);
             BodyCamEnd(dt);
             using (AnimateMarker.Auto()) city.Animate(time, session.Units.RenderTime, rts.Focus, rts.Distance, atmosphere.WindMap);
@@ -1005,7 +1021,7 @@ namespace SE.Runtime.App
             atmosphere.Update(world, session.Weather, new float3(rts.Focus.x, rts.Focus.y, rts.Focus.z), rts.Distance, fx, time, dt);
             BodyCamPresent();
             Mark(7, ref tq);
-            fx.Wind = atmosphere.WindMap;
+            fx.Wind = atmosphere.WindMap; fx.GroundSnow = atmosphere.SnowCover; fx.GroundWet = atmosphere.Wet;   // trailer pass 3: tread marks in snow
             if (fx.GroundAt == null) fx.GroundAt = world.GroundHeight;
             if (fx.TreesNear == null && terrain != null) fx.TreesNear = terrain.TreeCrowns;
             if (phase == Phase.Playing) RepairDroneFx(dt);   // 2026-12-23: welding sparks and launch sounds (GameBootstrap.RepairDrones.cs)
@@ -1097,6 +1113,7 @@ namespace SE.Runtime.App
         }
 
         static bool IsDefence(string type) => type == "bunker" || type == "guard_post" || type == "fort" || type == "aa_battery";
+        static bool IsWallPiece(string type) => type == "city_wall" || type == "city_gate" || type == "wall_tower";   // trailer pass 3
 
         void UpdateAudio(float dt)
         {
@@ -1160,6 +1177,9 @@ namespace SE.Runtime.App
                     case "capture":
                         var capturePoint = EventPoint(e, false, 0);
                         fx.Capture(capturePoint, session.CivColor(e.Owner).xyz);
+                        // trailer pass 3: the side's flag goes up a pole by the capture point and its men there cheer
+                        fx.FlagRaise(capturePoint, session.CivColor(e.Owner).xyz);
+                        units.NoteCapture(capturePoint.x, capturePoint.z, e.Owner, time);
                         audioDirector?.Play("capture", capturePoint, .75f, 8, 0, rts.Distance);
                         break;
                     case "fire":
@@ -1391,6 +1411,10 @@ namespace SE.Runtime.App
                         float collapseRadius = EffectsRenderer.BuildingRadius(knownBuilding ? struckBuilding.Type : null, .35f);
                         // R48: a hit is masonry dust and chips; a shell's or rocket's blast on the building comes with its own 'impact'
                         if (e.Outcome == "destroyed") fx.BuildingCollapse(p, collapseRadius); else fx.BulletStrike(p, false, true);
+                        // trailer pass 3 (user: "a wall that crumbles in stages, not in one step"): a shell's hit on a wall piece
+                        // brings a section of it down (a short dust fall at the hit) as its faces crack and its top breaks away
+                        // (CityRenderer.Walls.cs damage bands), before the last hit drops the piece into rubble
+                        if (e.Outcome != "destroyed" && knownBuilding && e.Damage >= 30 && IsWallPiece(struckBuilding.Type)) fx.BuildingCollapse(p, collapseRadius * .4f);
                         if (e.Outcome == "destroyed") audioDirector?.Collapse(p, collapseRadius, rts.Distance);   // world: crack, fall, settle
                         else audioDirector?.Strike(p, false, true, rts.Distance);
                         break;
@@ -1520,6 +1544,8 @@ namespace SE.Runtime.App
                             int suppression = (unit.Flags >> 20) & 3;
                             // R51: a squad dug in leaves its foxholes (EffectsRenderer.Foxholes.cs; stamped once per level and spot)
                             int dug = SE.Core.Units.UnitFlags.Dug(unit.Flags);
+                            // trailer pass 4 ground2: a squad on the move tramples a path
+                            if (unit.Motion.Present && budget < 24 && units.TryGetPosition(store, unit.Id, out var walk)) { var wp = new float3(walk.x, world.GroundHeight(walk.x, walk.y), walk.y); if (Near(wp, 12)) { fx.TrampleMark(unit.Id, wp, new float3(unit.Motion.Vx, 0, unit.Motion.Vz), atmosphere.Wet); budget++; } }
                             if (dug > 0 && units.TryGetPosition(store, unit.Id, out var hole) && Near(new float3(hole.x, 0, hole.y), 24)) fx.Foxholes(unit.Id, hole, dug, atmosphere.Wet);
                             if (suppression >= 2 && kicks < 12 && units.TryGetPosition(store, unit.Id, out var sq))
                             {
@@ -1533,7 +1559,8 @@ namespace SE.Runtime.App
                         var position = new float3(xz.x, world.GroundHeight(xz.x, xz.y), xz.y);
                         if (!Near(position, 17)) continue;
                         fx.EngineTrail(position, new float3(unit.Motion.Vx, 0, unit.Motion.Vz), unit.Hp < 35, atmosphere.Rain < .35f);
-                        fx.TrackMark(position, new float3(unit.Motion.Vx, 0, unit.Motion.Vz), type.Contains("tank") || type.Contains("artillery") ? .16f : .12f, atmosphere.Wet);   // tracks and ruts (world pass)
+                        fx.VehicleFx(position, new float3(unit.Motion.Vx, 0, unit.Motion.Vz), unit.Hp, atmosphere.Rain < .35f);   // trailer pass 4 vehfx
+                        fx.TrackMark(unit.Id, position, new float3(unit.Motion.Vx, 0, unit.Motion.Vz), type.Contains("tank") || type.Contains("artillery") ? .16f : .12f, atmosphere.Wet);   // tracks and ruts (world pass)
                         budget++;
                     }
                 }

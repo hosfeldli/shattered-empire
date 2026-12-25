@@ -90,6 +90,16 @@ namespace SE.Runtime.Audio
             Shot("ui_click", "ui_click"); Shot("ui_confirm", "ui_confirm", "confirm_01"); Shot("ui_denied", "ui_denied");
             Shot("ui_notify", "ui_notify"); Shot("ui_hover", "ui_hover");
             // the Blight's swarm (blightaudio 2026-12-20; tools/blight-swarm-audio.mjs, CC0 sources in Audio/SOURCES.md)
+            // body cam (trailer lane 2026-12-24, tools/bodycam-audio.mjs, synthesized): the wearer heard through his own microphone
+            Shot("bc_step_soil", "bc_step_soil_0", "bc_step_soil_1", "bc_step_soil_2", "bc_step_soil_3");
+            Shot("bc_step_snow", "bc_step_snow_0", "bc_step_snow_1", "bc_step_snow_2", "bc_step_snow_3");
+            Shot("bc_step_hard", "bc_step_hard_0", "bc_step_hard_1", "bc_step_hard_2", "bc_step_hard_3");
+            Shot("bc_radio", "bc_radio_0", "bc_radio_1", "bc_radio_2", "bc_radio_3");
+            Shot("bc_static", "bc_static_0", "bc_static_1");
+            Shot("bc_rifle_mech", "bc_rifle_mech_0", "bc_rifle_mech_1", "bc_rifle_mech_2");
+            Shot("bc_cloth", "bc_cloth_0", "bc_cloth_1");
+            Shot("bc_rifle_close", "rifle_01", "rifle_02");
+            Shot("bc_rifle_close_heavy", "rifle_03", "rifle_01");
             Shot("blight_chitter", "blight_chitter_0", "blight_chitter_1", "blight_chitter_2", "blight_chitter_3");
             Shot("blight_crunch", "blight_crunch_0", "blight_crunch_1", "blight_crunch_2", "blight_crunch_3");
             Shot("blight_worm_leap", "blight_worm_leap_0", "blight_worm_leap_1");
@@ -102,7 +112,7 @@ namespace SE.Runtime.Audio
                 ("city", "amb_city"), ("construction", "amb_construction"), ("river_close", "amb_river_close"), ("tracks", "tracks_detail"), ("fire", "amb_fire"),
                 ("dread", "amb_dread"), ("wind_high", "amb_wind_high"), ("storm", "amb_wind_storm"), ("rain_heavy", "amb_rain_heavy"),
                 ("fire_large", "amb_fire_large"), ("coast", "amb_coast"), ("stream", "amb_stream"),
-                ("blight_swarm_far", "blight_swarm_far"), ("blight_swarm_near", "blight_swarm_near") })
+                ("bc_breath_calm", "bc_breath_calm"), ("bc_breath_hard", "bc_breath_hard"), ("blight_swarm_far", "blight_swarm_far"), ("blight_swarm_near", "blight_swarm_near") })
             {
                 var clip = Clip(pair.Item2);
                 if (clip != null) Loops[pair.Item1] = clip;

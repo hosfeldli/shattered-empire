@@ -144,4 +144,13 @@ are set by the script (loops -20 and -25.5 LUFS integrated, one-shots peak-limit
 `mg_burst_01/02` layer the already credited Free Firearm Sound Library recordings into short,
 three-discharge bursts, filtered, faded and limited. Authoritative firing events trigger the bursts.
 
+## Body camera — synthesized (trailer, 2026-12-24)
+
+The `bc_*` clips in `Recorded/` are synthesized from scratch by `node tools/bodycam-audio.mjs [ffmpeg] [out-dir]` (seeded,
+deterministic; no recordings, so no licence applies): `bc_breath_calm` / `bc_breath_hard` (mono loops), footsteps on soil, snow
+and hard ground (`bc_step_soil|snow|hard_0..3`), squad radio chatter with squelch (`bc_radio_0..3`, wordless formant noise),
+signal static (`bc_static_0..1`), the rifle action and case tinks (`bc_rifle_mech_0..2`) and cloth rustle (`bc_cloth_0..1`).
+The body camera's close rifle shot (`bc_rifle_close`) reuses the credited `rifle_01..03` recordings, heard without the
+distance filter. AudioDirector.BodyCam.cs plays them while a body camera is live.
+
 Credits are available in the in-game Field Guide and Settings. No endorsement by the authors is implied.

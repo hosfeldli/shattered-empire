@@ -123,6 +123,7 @@ namespace SE.Runtime.CameraControl
 
         /// <summary>When set, the camera glides after this map point (a followed unit or formation); any manual pan stops following.</summary>
         public System.Func<Vector3?> FollowTarget;
+        float floorLift;   // trailer pass 4: the Mire heap the eye is held over (CameraFloor), eased down
         public bool Following => FollowTarget != null;
 
         // where the camera was before each jump (Backspace returns there)
@@ -282,6 +283,12 @@ namespace SE.Runtime.CameraControl
             if (world != null && world.Ready && Distance < 6f)
             {
                 float floor = world.GroundHeight(eye.x, -eye.z) + Mathf.Max(.025f, Distance * .08f);
+                // trailer pass 4: and never under the Mire's heap (CameraFloor): the lens rises over the tide at once and
+                // settles back slowly, sampled under the eye and a little ahead of it (the near plane reaches forward)
+                var ahead = eye + look * Vector3.forward * Mathf.Max(.02f, Cam.nearClipPlane * 3f);
+                float lift = Mathf.Max(CameraFloor.At(eye.x, -eye.z), CameraFloor.At(ahead.x, -ahead.z));
+                floorLift = lift >= floorLift ? lift : Mathf.Lerp(floorLift, lift, 1f - Mathf.Exp(-Mathf.Min(Time.unscaledDeltaTime, .1f) * 1.5f));
+                floor += floorLift;
                 if (eye.y < floor) eye.y = floor;
             }
             // Shake also turns the view a fraction of a degree (pitch, yaw, roll on separate noise tracks): a

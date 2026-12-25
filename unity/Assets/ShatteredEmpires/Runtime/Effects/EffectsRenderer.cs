@@ -331,17 +331,27 @@ namespace SE.Runtime.Effects
                 Emit(p + RandDir() * 0.04f, RandDir() * 0.05f, 0.1f, 0.22f, 4f + R() * 2f, new float3(0.14f, 0.14f, 0.15f), new float3(0.3f, 0.3f, 0.32f), 0.7f, false, 0, 0.8f, 0.01f);
         }
 
+        /// <summary>trailer pass 3 (user: "muzzle flashes and tracers visible at wide and middle zoom"): how much a gun's flash
+        /// and its smoke grow with the camera's distance, so a firing line twinkles at the middle zoom and a tank's shot
+        /// still blooms from the wide one (1 up close, where the flash is already a few pixels; ~3.4 at the wide zoom).
+        /// The same particles, bigger: no extra cost with the army's size.</summary>
+        internal float FlashScale => PerfFlags.OffBattleFx ? 1f : math.clamp(math.sqrt(ViewDistance / 4f), 1f, 3.4f);
+
         public void Muzzle(float3 p, bool heavy, float3 direction = default)
         {
             var forward = math.normalizesafe(direction,new float3(0,0,1));
             AddHeat(p, heavy ? .05f : .012f);
-            Emit(p + forward * (heavy ? .025f : .008f),float3.zero,heavy ? .022f : .008f,0,heavy ? .07f : .045f,
-                new float3(1,.79f,.37f),new float3(.85f,.24f,.035f),.95f,true,1.0f,0,0,Streak,forward * (heavy ? .15f : .055f));
+            float fs = FlashScale;
+            Emit(p + forward * (heavy ? .025f : .008f) * fs,float3.zero,(heavy ? .022f : .008f) * fs,0,heavy ? .07f : .045f,
+                new float3(1,.79f,.37f),new float3(.85f,.24f,.035f),.95f,true,1.0f,0,0,Streak,forward * (heavy ? .15f : .055f) * fs);
+            // trailer pass 3: from the middle zoom out, a short warm glow round the flash (a gun's blast reads at a glance)
+            if (fs > 1.6f) Emit(p + forward * .01f * fs, float3.zero, (heavy ? .024f : .009f) * fs, 0, heavy ? .09f : .05f,
+                new float3(1f, .72f, .36f), new float3(.9f, .3f, .06f), heavy ? .55f : .4f, true, 1.3f);
             // visual fidelity pass (0.8.0): heavy guns also bloom a short white-hot fireball at the muzzle, so a
             // cannon shot reads as a blast rather than a spark (one pooled particle, 60 ms)
             if (heavy) Emit(p + forward * .03f, forward * .25f, .028f, .32f, .06f, new float3(1f, .88f, .6f), new float3(1f, .45f, .12f), .9f, true, 1.8f, 4f);
             // smoke pass: the heavy-gun puff lives 1.1 s at .24 alpha (was 1.6 s at .35)
-            if (heavy) Emit(p, new float3(0, 0.1f, 0), 0.09f, 0.4f, 1.1f, new float3(0.5f, 0.5f, 0.48f), new float3(0.62f, 0.62f, 0.6f), 0.24f, false, 0, 1f, 0.05f);
+            if (heavy) Emit(p, new float3(0, 0.1f, 0), 0.09f * math.min(fs, 2f), 0.4f * math.min(fs, 2f), 1.1f + (fs - 1f) * .8f, new float3(0.5f, 0.5f, 0.48f), new float3(0.62f, 0.62f, 0.6f), 0.24f, false, 0, 1f, 0.05f);
         }
 
         /// <summary>A tracer or shell streak flying from a to b.</summary>
@@ -487,7 +497,7 @@ namespace SE.Runtime.Effects
         public void ClearPersistent()
         {
             craters.Clear(); wrecks.Clear(); ClearDecals(); missileBodies?.Clear(); missileBodies?.MarkDirty(); BeginShells(); EndShells();
-            ClearDestruction(); ClearTracks(); ClearFoxholes(); ClearDamage();
+            ClearDestruction(); ClearFlagRaises(); ClearTracks(); ClearFoxholes(); ClearDamage();
             alphaRing.Clear(); addRing.Clear();
             flightCount = waveCount = waveVertexCount = 0;
             mushroomCount = distortionCount = 0;
@@ -502,6 +512,7 @@ namespace SE.Runtime.Effects
         {
             viewPeriod = wrap ? period : 0f;
             UpdateFlights(dt * simulationRate);
+            UpdateFlagRaises(dt * simulationRate);   // trailer pass 3: a captured site's flag going up (EffectsRenderer.FlagRaise.cs)
             UpdateDestruction(dt * simulationRate);
             UpdateGroundWaves(dt * simulationRate);
             UpdateTerrainShocks(dt * simulationRate);
@@ -543,6 +554,7 @@ namespace SE.Runtime.Effects
             DrawDistortions(images);
             DrawMushrooms(images);   // the mushroom cloud volumes (EffectsRenderer.Mushroom)
             missileBodies?.DrawImages(images);
+            DrawFlagRaises(images);
             DrawShells(images);   // mortar bombs and howitzer shells in flight (EffectsRenderer.Shells.cs)
             var bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f);
             // shared particle uniforms: the wrap reference, the wind in Unity space, and the limits by Effects tier
@@ -561,7 +573,7 @@ namespace SE.Runtime.Effects
         {
             alphaRing.Dispose(); addRing.Dispose();
             craters.Dispose(); if (craterMaterial != null) UnityEngine.Object.Destroy(craterMaterial); if (craterTexture != null) UnityEngine.Object.Destroy(craterTexture); if (craterQuad != null) UnityEngine.Object.Destroy(craterQuad); wrecks.Dispose(); rubble.Dispose(); DisposeDecals(); DisposeDistortions(); DisposeTracks(); DisposeFoxholes();
-            missileBodies?.Dispose(); DisposeShells(); DisposeTerrainShocks(); DisposeMushrooms(); DisposeDamage(); DisposeWildfire(); DisposeFallingTrees(); DisposeBlightFx();
+            missileBodies?.Dispose(); DisposeShells(); DisposeTerrainShocks(); DisposeMushrooms(); DisposeDamage(); DisposeWildfire(); DisposeFallingTrees(); DisposeBlightFx(); DisposeFlagRaises();
             if (waveMesh != null) UnityEngine.Object.Destroy(waveMesh);
             if (waveMaterial != null) UnityEngine.Object.Destroy(waveMaterial);
 

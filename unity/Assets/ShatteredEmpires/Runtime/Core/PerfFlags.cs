@@ -104,6 +104,8 @@ namespace SE.Runtime
         public static bool OffIconSmooth;
         /// <summary>2026-12-22 (explosions): the old procedural blasts (no simulated fireball and smoke sprites, dirt plumes, calibre table or blast light budget; EffectsRenderer.Explosions).</summary>
         public static bool OffExplosionFx;
+        /// <summary>trailer pass 3: -perf-off battlefx: muzzle flashes, impact dust and gun smoke at their old fixed sizes (no zoom scaling).</summary>
+        public static bool OffBattleFx;
         /// <summary>Body cam 2026-12-23: no eye button or hotkey (the unit's point of view cannot be opened).</summary>
         public static bool OffBodycam;
         /// <summary>Body cam 2026-12-23: the view opens without its footage look (lens, grade, noise, static; BodyCamPost).</summary>
@@ -113,6 +115,34 @@ namespace SE.Runtime
         public static bool OffFoliage2;
         /// <summary>fb/deaths 2026-12-24: bodies as before (one per squad killed, 96 kept for 22 s, close zoom only): the A/B frame time.</summary>
         public static bool OffDeaths;
+
+        // trailer pass 4 (2026-12-25): each graphics addition has its own switch for before shots and A/B frame times
+        /// <summary>trailer pass 4: -perf-off camfloor: no cameras ride over the Mire heap (CameraFloor).</summary>
+        public static bool OffCamFloor;
+        /// <summary>trailer pass 4: -perf-off soldier2: no close soldiers: slimmer proportions, fabric/webbing/helmet materials and detail maps (CloseSoldier2).</summary>
+        public static bool OffSoldier2;
+        /// <summary>trailer pass 4: -perf-off clothflag: no the captured flag as cloth with an emblem (was waving boards).</summary>
+        public static bool OffClothFlag;
+        /// <summary>trailer pass 4: -perf-off lensfx: no body cam depth of field, turn blur, lens dirt and grain.</summary>
+        public static bool OffLensFx;
+        /// <summary>trailer pass 4: -perf-off smokelight: no light shafts in smoke and dust, rim-lit smoke, fire and blast light on the ground.</summary>
+        public static bool OffSmokeLight;
+        /// <summary>trailer pass 4: -perf-off blast2: no dirt column, shock ring, debris, near-camera shake, lasting scorch marks.</summary>
+        public static bool OffBlast2;
+        /// <summary>trailer pass 4: -perf-off ground2: no trampled snow, footprints, churned mud, craters filling with water or snow.</summary>
+        public static bool OffGround2;
+        /// <summary>trailer pass 4: -perf-off vehfx: no track scroll and suspension, dust trails, damage smoke and burning wrecks.</summary>
+        public static bool OffVehFx;
+        /// <summary>trailer pass 4: -perf-off bldcollapse: no buildings collapse in stages to rubble.</summary>
+        public static bool OffBldCollapse;
+        /// <summary>trailer pass 4: -perf-off mirewet: no the Mire close up: wet gloss, blooming embers, livelier creatures.</summary>
+        public static bool OffMireWet;
+        /// <summary>trailer pass 4: -perf-off splash: no shell splashes on water and shoreline foam.</summary>
+        public static bool OffSplash;
+        /// <summary>trailer pass 4: -perf-off grade2: no the shared contrast, colour and bloom grade.</summary>
+        public static bool OffGrade2;
+        /// <summary>trailer pass 4: -perf-off tactical: no combat/tactical zoom readability: silhouettes, team tint, contact shadows.</summary>
+        public static bool OffTactical;
 
         public static void ParseOff(string list)
         {
@@ -152,17 +182,31 @@ namespace SE.Runtime
                 if (k == "readable") OffReadable = true;
                 if (k == "iconsmooth") OffIconSmooth = true;
                 if (k == "explosions") OffExplosionFx = true;
+                if (k == "battlefx") OffBattleFx = true;
                 if (k == "bodycam") OffBodycam = true;
                 if (k == "bodycamfx") OffBodycamFx = true;
                 if (k == "foliage2") OffFoliage2 = true;
                 if (k == "deaths") OffDeaths = true;
+                if (k == "camfloor") OffCamFloor = true;
+                if (k == "soldier2") OffSoldier2 = true;
+                if (k == "clothflag") OffClothFlag = true;
+                if (k == "lensfx") OffLensFx = true;
+                if (k == "smokelight") OffSmokeLight = true;
+                if (k == "blast2") OffBlast2 = true;
+                if (k == "ground2") OffGround2 = true;
+                if (k == "vehfx") OffVehFx = true;
+                if (k == "bldcollapse") OffBldCollapse = true;
+                if (k == "mirewet") OffMireWet = true;
+                if (k == "splash") OffSplash = true;
+                if (k == "grade2") OffGrade2 = true;
+                if (k == "tactical") OffTactical = true;
             }
         }
 
         public static string DescribeOff() =>
             (OffClouds ? "clouds," : "") + (OffShrubs ? "shrubs," : "") + (OffRocks ? "rocks," : "") + (OffDensity ? "density," : "") +
             (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "") + (OffMirePile ? "mirepile," : "") + (OffContact ? "contact," : "") + (OffFxLights ? "fxlights," : "") + (OffFireGlow ? "fireglow," : "") + (OffSsao ? "ssao," : "") + (OffAoFix ? "aofix," : "") + (OffDetailSoft ? "detailsoft," : "") + (OffTightCascade ? "tightcascade," : "") + (OffRoadFix ? "roadfix," : "") +
-            (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "") + (OffAirTerrain ? "airterrain," : "") + (OffBlightFx ? "blightfx," : "") + (OffMireAlign ? "mirealign," : "") + (OffCounters ? "counters," : "") + (OffMatchReport ? "matchreport," : "") + (OffTurretUi ? "turretui," : "") + (OffReadable ? "readable," : "") + (OffIconSmooth ? "iconsmooth," : "") + (OffExplosionFx ? "explosions," : "") + (OffBodycam ? "bodycam," : "") + (OffBodycamFx ? "bodycamfx," : "") + (OffFoliage2 ? "foliage2," : "") + (OffDeaths ? "deaths," : "") + (OffMaster ? "master," : "");
+            (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "") + (OffAirTerrain ? "airterrain," : "") + (OffBlightFx ? "blightfx," : "") + (OffMireAlign ? "mirealign," : "") + (OffCounters ? "counters," : "") + (OffMatchReport ? "matchreport," : "") + (OffTurretUi ? "turretui," : "") + (OffReadable ? "readable," : "") + (OffIconSmooth ? "iconsmooth," : "") + (OffExplosionFx ? "explosions," : "") + (OffBattleFx ? "battlefx," : "") + (OffBodycam ? "bodycam," : "") + (OffBodycamFx ? "bodycamfx," : "") + (OffFoliage2 ? "foliage2," : "") + (OffDeaths ? "deaths," : "") + (OffMaster ? "master," : "") + (OffCamFloor ? "camfloor," : "") + (OffSoldier2 ? "soldier2," : "") + (OffClothFlag ? "clothflag," : "") + (OffLensFx ? "lensfx," : "") + (OffSmokeLight ? "smokelight," : "") + (OffBlast2 ? "blast2," : "") + (OffGround2 ? "ground2," : "") + (OffVehFx ? "vehfx," : "") + (OffBldCollapse ? "bldcollapse," : "") + (OffMireWet ? "mirewet," : "") + (OffSplash ? "splash," : "") + (OffGrade2 ? "grade2," : "") + (OffTactical ? "tactical," : "");
 
         public static void Parse(string list)
         {

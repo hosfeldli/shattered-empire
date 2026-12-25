@@ -244,11 +244,32 @@ def turret():
     for k in range(6):
         ang = (k / 6 + .08) * math.tau
         a.box((cx + math.cos(ang) * .061, cy + math.sin(ang) * .061, T_ROOF + .017), (.015, .015, .01), 'optic', bevel=0)
-    a.cyl((cx, cy, T_ROOF + .026), 'z', .052, .042, .012, 'paint2', segs=18, bevel=.003)
-    a.box((cx - .01, cy + .078, T_ROOF + .046), (.022, .06, .022), 'dark', bevel=.004)
-    a.cyl((cx - .01, cy + .105, T_ROOF + .049), 'y', .0055, .005, .11, 'dark', segs=8, bevel=0)
+    a.cyl((cx, cy, T_ROOF + .026), 'z', .052, .042, .012, 'paint2', segs=24, bevel=.003)
+    # trailer pass 3 (user: the cupola "reads as flat grey"): armoured hoods over the periscopes, the hatch's hinge, handle
+    # and locking wheel, and the heavy MG modelled (receiver, top cover, perforated jacket, barrel, flash hider, belt)
+    for k in range(6):
+        ang = (k / 6 + .08) * math.tau
+        a.box((cx + math.cos(ang) * .064, cy + math.sin(ang) * .064, T_ROOF + .0245), (.019, .019, .004), 'edge', bevel=.001)
+    a.cyl((cx - .036, cy, T_ROOF + .036), 'y', .0045, .0045, .03, 'dark', segs=8, bevel=0)               # hatch hinge
+    a.beam((cx + .012, cy - .012, T_ROOF + .039), (cx + .026, cy - .004, T_ROOF + .039), .0022, 'steel', segs=5)   # handle
+    a.cyl((cx, cy, T_ROOF + .038), 'z', .012, .012, .003, 'dark', segs=10, bevel=0)                     # locking wheel
+    gx, gy, gz = cx - .01, cy + .078, T_ROOF + .046
+    a.beam((gx, cy + .052, T_ROOF + .026), (gx, gy - .005, gz - .01), .0045, 'dark')                      # the mount arm
+    a.box((gx, gy - .004, gz - .009), (.018, .02, .006), 'dark', bevel=.0015)                             # cradle
+    a.box((gx, gy, gz), (.017, .052, .017), 'gun', bevel=.0018)                                            # receiver
+    a.box((gx, gy + .002, gz + .0095), (.015, .036, .003), 'gun', bevel=.0008)                             # top cover
+    for sx in (-1, 1): a.box((gx + sx * .009, gy, gz), (.0012, .046, .013), 'gun', bevel=.0004)          # side plates
+    a.beam((gx - .005, gy - .028, gz), (gx - .006, gy - .04, gz - .004), .0022, 'gun', segs=5)           # spade grips
+    a.beam((gx + .005, gy - .028, gz), (gx + .006, gy - .04, gz - .004), .0022, 'gun', segs=5)
+    a.cyl((gx, gy + .026, gz + .001), 'y', .0068, .0068, .036, 'gun', segs=12, bevel=.0005)                # barrel jacket
+    for k in range(4):
+        for j in range(5):
+            ang = j / 5 * math.tau + .3
+            a.box((gx + math.cos(ang) * .0067, gy + .031 + k * .007, gz + .001 + math.sin(ang) * .0067), (.0022, .0036, .0022), 'grille', bevel=0)
+    a.cyl((gx, gy + .062, gz + .001), 'y', .0036, .0034, .06, 'gun', segs=10, bevel=0)                    # barrel
+    a.cyl((gx, gy + .122, gz + .001), 'y', .0052, .005, .014, 'gun', segs=10, bevel=.0004)                 # flash hider
     a.box((cx + .022, cy + .074, T_ROOF + .04), (.019, .026, .019), 'jerry', bevel=.003)
-    a.beam((cx - .01, cy + .052, T_ROOF + .026), (cx - .01, cy + .07, T_ROOF + .044), .0045, 'dark')
+    for k in range(5): a.cyl((cx + .013 - k * .0028, cy + .074, gz + .002 + k * .0012), 'y', .0014, .0014, .011, 'brass', segs=5, bevel=0)
     # loader's hatch (left) and his machine gun on a pintle
     lx, ly = -.10, -.085
     a.cyl((lx, ly, T_ROOF), 'z', .056, .054, .012, 'edge', segs=18, bevel=.003)
@@ -365,8 +386,16 @@ def barrel():
     prof = [(0, 0), (.036, 0), (.036, .045), (.031, .055), (.025, .07), (r0, .085),
             (r0, .36), (re * .95, .38), (re, .40), (re, .49), (re * .95, .51), (r1 + .0008, .53),
             (r1, .70), (rm + .0012, L - .05), (rm + .0026, L - .045), (rm + .0026, L - .004), (rm + .001, L)]
-    a.lathe(prof, 'y', 'paint', segs=18)
-    a.lathe([(rm * .62, L - .001), (rm * .6, L - .05)], 'y', 'dark', segs=12)
+    a.lathe(prof, 'y', 'paint', segs=28)   # trailer pass 3: rounder (the gun camera looks along it from a hand's width away)
+    a.lathe([(rm * .62, L - .001), (rm * .6, L - .05)], 'y', 'dark', segs=14)
+    # trailer pass 3: a canvas mantlet cover gathered round the tube's root, and the sleeve's panel seams and latches
+    a.lathe([(.034, .225), (.036, .232), (.031, .24), (.033, .248), (.027, .256), (.0285, .262), (r0 + .002, .272), (r0 + .0005, .278)], 'y', 'canvas', segs=24)
+    for ang in (.62, math.pi - .62):
+        for y0, y1, rr in ((.09, .36, r0), (.53, .70, r1)):
+            a.box((math.cos(ang) * (rr + .0006), (y0 + y1) / 2, math.sin(ang) * (rr + .0006)), (.0018, y1 - y0, .0018), 'edge', bevel=0)
+    for t in (.12, .31, .58, .76):
+        rr = r0 if t < .5 else r1
+        a.box((0, t, -(rr + .0012)), (.006, .008, .003), 'dark', bevel=.0006)                          # sleeve latches underneath
     # thermal sleeve straps (thin, flush)
     for t, rr in ((.18, r0), (.27, r0), (.60, r1 + .0006), (.80, r1 - .001), (.93, rm + .0011)):
         a.lathe([(rr, t), (rr + .0016, t + .002), (rr + .0016, t + .008), (rr, t + .010)], 'y', 'dark', segs=18)

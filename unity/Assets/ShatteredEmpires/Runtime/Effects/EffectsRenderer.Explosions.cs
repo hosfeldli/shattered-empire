@@ -310,6 +310,7 @@ namespace SE.Runtime.Effects
                 }
             }
             Detonated?.Invoke(new BlastInfo { Point = p, Radius = D * .5f, Strength = k, Kind = c.Kind, Air = air });
+            if (!offView) BattleHaze = math.min(1.5f, BattleHaze + .05f * math.min(k, 2f));   // trailer pass 4 smokelight
             if (offView)
             {
                 EmitBlast(p + new float3(0, D * .4f, 0), new float3(0, .05f, 0) + Wind * .05f, D * 1.6f * boost, D * .5f, 5f + 3f * c.Smoke,
@@ -369,6 +370,7 @@ namespace SE.Runtime.Effects
                 // the ground scorched and torn: the merged battle-damage mask; big blasts also leave a charred decal
                 StampDamage(p, D * .55f, .3f * math.min(k, 1.6f), .2f * math.min(k, 1.6f));
                 if (D >= .45f) Scorch(p, D * .45f);
+                CloseBlast(p, floor, k, D, earth, dust, detail);   // trailer pass 4: blast2 (column, shock, crater fill; close cameras only)
             }
 
             // the smoke it leaves: sun-lit billows that hang low for 10 to 20 s, spreading and thinning as the wind carries them
@@ -401,6 +403,7 @@ namespace SE.Runtime.Effects
                     white, spray, .85f, 0f, 1.6f, -1.6f, 22f + R() * 14f, false, .5f, p.y);
             }
             if (offView) return;
+            CloseSplash(p, k, D, detail);   // trailer pass 4: splash (crown, wave rings, froth; close cameras only)
             int drops = (int)((10 + 10 * k) * detail);
             for (int i = 0; i < drops; i++)
             {

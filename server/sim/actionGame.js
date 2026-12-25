@@ -143,17 +143,30 @@ const NO_OBSTACLES = Object.freeze([]);
 // unit (faster ones are dropped, not queued). The client refreshes it while a key is held and sends stop on release.
 const DRIVE_REACH = .6, DRIVE_INTERVAL = .12;
 const DRIVE_AT = new WeakMap();   // unit -> game time of its last drive order (kept off the unit record)
-function driveOrder(game, group, p, stop) {
+// trailer pass 3 (2026-12-24): a drive step laid out from where the simulation has the vehicle. The client aims each step
+// from where it draws the vehicle, which trails the simulation by the snapshot interpolation delay (and by more at a
+// slow frame rate or a capture's slowed clock: 0.6 s, ~0.7 units for a scout buggy). A step aimed from there ended at or
+// behind the real vehicle, so it braked for the step's end, stopped and pulled away again on the next order: a buggy
+// drove in stop-and-go surges. A step not cut short by a wall (dir sent) is laid DRIVE_STEP along dir from the unit's
+// simulated position instead, and while drive orders keep coming (u.driveUntil, DRIVE_HOLD after the last) the vehicle
+// does not brake for the step's end (unitMotion). A step cut short by a wall keeps its exact point and brakes for it.
+const DRIVE_STEP = .5, DRIVE_HOLD = .35;
+export { DRIVE_STEP, DRIVE_HOLD };
+function driveOrder(game, group, p, stop, dir) {
   if (group.length !== 1) return { error: 'Drive one unit at a time.', code: 'drive_one' };
   const u = group[0];
   if (ACTION_UNITS[u.type].air || u.inside || u.hp <= 0) return { error: 'This unit cannot be driven.', code: 'drive_unit' };
-  if (stop) { u.orders.length = 0; stopUnit(game, u); return {}; }
+  if (stop) { u.orders.length = 0; u.driveUntil = 0; stopUnit(game, u); return {}; }
+  const dx = Number(dir?.x), dz = Number(dir?.z), dl = Math.hypot(dx, dz);
+  const lead = Number.isFinite(dl) && dl > 1e-6;
+  if (lead) p = { x: wrapX(u.x + dx / dl * DRIVE_STEP), z: u.z + dz / dl * DRIVE_STEP };
   if (!p) return { error: 'Choose a destination.', code: 'no_point' };
   if (distance(u, p) > DRIVE_REACH) return { error: 'Too far to drive in one step.', code: 'drive_far' };
   const last = DRIVE_AT.get(u);
   if (last != null && game.time - last < DRIVE_INTERVAL && game.time >= last) return { code: 'drive_rate' };
   DRIVE_AT.set(u, game.time);
   u.orders.length = 0; u.attack = null; u.pursuit = null;
+  u.driveUntil = lead ? game.time + DRIVE_HOLD : 0;
   return moveGroup(game, group, p, { mode: 'move' });
 }
 
@@ -1027,7 +1040,7 @@ export class ActionGame extends Game {
     const site = this.siteById.get(cmd.site) || this.siteById.get(this.buildings.get(cmd.id)?.site);
     switch (cmd.c) {
       case 'move': {
-        if (cmd.drive === true) return driveOrder(this, group, p, cmd.stop === true);
+        if (cmd.drive === true) return driveOrder(this, group, p, cmd.stop === true, cmd.dir);
         if (!p) return { error: 'Choose a destination.', code: 'no_point' };
         // VISION (2026-11-20): an order into undiscovered ground never says whether it can be reached (moveGroup opts.unknown)
         const unknown = !civ.explored[tileAt(p.x, p.z)];

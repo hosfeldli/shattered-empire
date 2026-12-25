@@ -64,6 +64,7 @@ Shader "SE/Billboard"
             float4 _SE_FxRing;          // x ring tail slot, y ring capacity
             float4 _SE_FxWrap;          // x camera x, y map period, z 1 on a wrapping map
             float4 _SE_FxWind;          // xyz wind (world)
+            float _SE_SmokeLight;       // trailer pass 4 smokelight: 1 fires light the smoke from inside and the sun rims it harder
             float4 _SE_FxLimits;        // x the largest screen height fraction a smoke puff may cover; y 1 = lit smoke with self-shadow
 
             // Displacement and velocity under drag k and constant acceleration a over time t (exact for v' = a - k v).
@@ -454,7 +455,7 @@ Shader "SE/Billboard"
                         float3 sun = normalize(_MainLightPosition.xyz);
                         float wrapped = pow(saturate(dot(nw, sun) * .5 + .5), 1.6);
                         float3 view = normalize(_WorldSpaceCameraPos - i.positionWS);
-                        float behind = pow(saturate(dot(-view, sun)), 6) * (1 - edge) * 2.2;     // forward scattering at thin edges
+                        float behind = pow(saturate(dot(-view, sun)), 6) * (1 - edge) * 2.2 * (1 + _SE_SmokeLight * .7);     // forward scattering at thin edges
                         // lit smoke (particle core, High/Ultra): self-shadowing. The billow density one step toward
                         // the sun, across the puff, darkens the side the light must cross first, so a column reads
                         // as a rounded volume with a sunlit flank instead of evenly shaded cut-outs
@@ -467,7 +468,7 @@ Shader "SE/Billboard"
                             self = lerp(.5, 1.08, saturate(.55 + (n - toward) * 2.4 - core * .3));
                         }
                         half3 light = SE_Ambient(nw) * .85 + _MainLightColor.rgb * (wrapped * .85 * self + behind) * (1 - SE_CloudShadow(i.positionWS));
-                        if (_SE_FxLightCount > 0) light += SE_FxLights(i.positionWS, nw) * .35h;   // lighting pass: fires and blasts light the smoke over them
+                        if (_SE_FxLightCount > 0) light += SE_FxLights(i.positionWS, _SE_SmokeLight > .5 ? normalize(nw - half3(0, .8, 0)) : nw) * (half)lerp(.35, 1.1, _SE_SmokeLight);   // trailer pass 4: lit from inside and below (one light sum, as before)   // lighting pass: fires and blasts light the smoke over them
                         color = i.color.rgb * clamp(light, .18, 1.6) * (.86 + (n - .5) * .28);
                         color = SE_SmokeNight(color, i.color.rgb, (half)(saturate(r * r * 1.15) * (.6 + .4 * fine)));
                     }

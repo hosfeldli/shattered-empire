@@ -22,6 +22,8 @@ namespace SE.Runtime.App
         /// <summary>Camera shake from nearby blasts.</summary>
         public static bool ScreenShake { get => B("shake", true); set => SetB("shake", value); }
         /// <summary>Reduced motion: no shake, no full-screen flashes, gentler camera glides.</summary>
+        /// <summary>Trailer pass 4: the body cam's lens (corner focus, turn blur, lens dirt, film grain).</summary>
+        public static bool BodyCamLens { get => B("bodycamLens", true); set => SetB("bodycamLens", value); }
         public static bool ReducedMotion { get => B("reducedMotion", false); set => SetB("reducedMotion", value); }
         /// <summary>How strongly weather is drawn (rain, cloud puffs, lightning flashes), 0–1.</summary>
         public static float WeatherIntensity { get => F("weather", 1f); set => SetF("weather", Mathf.Clamp01(value)); }
