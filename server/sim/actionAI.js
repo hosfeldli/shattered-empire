@@ -25,6 +25,7 @@ import { AIR_DIAG, AIR_WING, airPick, airWing, wingShort } from './actionAIAir.j
 import { wantFighter } from './actionAIFighters.js';
 import { COMP, ROLES, airThreat, airTilt, announce, answers, pictureCounts, updatePicture, weights } from './actionAIComposition.js';   // aicomp (2026-12-21): the answer to the enemy's army mix
 import { huntFirst, presumeBases, teamBias } from './actionAIWaves.js';   // 2026-12-19: late-game team offensives
+import { proxyEconomy } from './actionAIProxy.js';   // fb/aiplay (2026-12-25): the probes' human stand-ins (never set in play)
 import { perkValue } from './ruinPerks.js';   // fb/ruinperks: ruin perks in the expansion choice
 import { ENDGAME, decided, nearestOnward, stagingHome } from './endgame.js';   // fb/endgame (2026-12-24): a dominant AI finishes the match
 import { coalitionStep, frontIds, inPact, openFront, rankDistance, runFront } from './lateFronts.js';   // ffapace (2026-12-23): second fronts, objectives by ground route, rivals allying against a runaway leader
@@ -165,7 +166,7 @@ export function compositionPick(own, count, highest, personality, style = null, 
   };
 }
 
-function buildArmy(game, civ, bases, own, observed, p) {
+function buildArmy(game, civ, bases, own, observed, p, proxyReserve = null) {
   const byType = {};
   for (const u of own) byType[u.type] = (byType[u.type] || 0) + 1;
   const count = (type) => byType[type] || 0;
@@ -195,7 +196,7 @@ function buildArmy(game, civ, bases, own, observed, p) {
   const rich = !starved && energyRich(game, civ) && keepsGenerators(game, civ, bases);
   for (const s of bases) {
     const hq = headquarters(game, s);
-    if (!hq?.done) continue;
+    if (!hq?.done || proxyReserve != null) continue;   // fb/aiplay: a probe's human stand-in builds its own economy (actionAIProxy)
     const facilities = facilitiesAt(game, s);
     if (defensive && game.time > 150 && civ.res.materials > 460 && civ.res.energy > 135 && !hq.project)
       fortifyBase(game, civ, s);
@@ -265,7 +266,7 @@ function buildArmy(game, civ, bases, own, observed, p) {
   const step = p.nuke?.saving && p.nuke.reserve;
   const materialsBanked = step && civ.res.materials >= (step.materials || 0) + 400 && own.length >= armyFloor(game) * .6;
   const nukeReserve = step && (own.length >= bankAt || materialsBanked) ? step : null;
-  const minimum = nukeReserve ? nukeReserve.materials || 0 : pressed || defensive && belowFloor ? 0 : reserveForBase ? settlementCost(game, civ, unsettled.claimRoad).materials : reserveForTier && own.length >= 7 ? TIERS[1].cost.materials : 38;
+  const minimum = proxyReserve != null ? proxyReserve : nukeReserve ? nukeReserve.materials || 0 : pressed || defensive && belowFloor ? 0 : reserveForBase ? settlementCost(game, civ, unsettled.claimRoad).materials : reserveForTier && own.length >= 7 ? TIERS[1].cost.materials : 38;
   // 0.8.1 (difficulty separation): Relaxed keeps 160 materials and 50 energy unspent beyond its saving (it builds up more
   // slowly and leaves the player room; behaviour, not a hidden number)
   // R10: a side far ahead (adapt.ease) keeps some of its surplus unspent, so a lead grows more slowly
@@ -1032,7 +1033,7 @@ function plan(game, civ) {
   // aimatch (2026-12-22): an early armoured push seen massing or coming (actionAIRush): alert, works on the approach
   rushStep(game, civ, p, owned, bases, enemy, (s, toward) => braceAxis(game, civ, p, s, toward), (text) => note(game, p, text));
   if (stage === 0) strategicProgram(game, civ, p, owned, enemy, bases);
-  buildArmy(game, civ, bases, owned, enemy, p);
+  buildArmy(game, civ, bases, owned, enemy, p, p.script?.proxy ? proxyEconomy(game, civ, bases, owned) : null);
   if (stage === 0) developBases(game, civ, bases, owned, p);
   else aiWorks(game, civ, bases, owned, enemy, p);
   tacticalSupport(game, civ, owned, enemy);

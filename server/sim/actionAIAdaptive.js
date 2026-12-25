@@ -35,6 +35,7 @@ import { ADAPTIVE, aiLevel } from './constants.js';
 import { ACTION_UNITS } from './actionDefinitions.js';
 import { distance } from './actionNavigation.js';
 import { WAVES, tempo, teamPushing } from './actionAIWaves.js';
+import { proxyOf } from './actionAIProxy.js';   // fb/aiplay: the probes' human stand-ins (never set in play)
 import { lateClock, paceSiege } from './mapPace.js';   // aimatch (2026-12-22): per-map pacing   // 2026-12-19: late-game waves and team offensives
 
 export const ADAPT = {
@@ -90,7 +91,7 @@ export function styleFor(game, civ) {
   for (const k of keys) { if (r < w[k]) return k; r -= w[k]; }
   return 'combined';
 }
-export const styleOf = (civ) => STYLES[civ.aiPlan?.adapt?.style] || STYLES.combined;
+export const styleOf = (civ) => STYLES[proxyOf(civ)?.style || civ.aiPlan?.adapt?.style] || STYLES.combined;
 
 // ---------------------------------------------------------------- power and standing
 const unitValue = (d) => (d.cost?.materials || 0) + 1.5 * (d.cost?.energy || 0);
@@ -169,6 +170,8 @@ function setBeat(game, p, a, beat, until, why) {
 /** The army a push needs (the operation's minimum, the style's share of the army floor, more while easing off). */
 export function pushSize(game, civ, floor) {
   const a = civ.aiPlan.adapt, st = styleOf(civ);
+  const px = proxyOf(civ);
+  if (px) return px.pushAt;
   return Math.round(Math.max(13, floor * st.push * (1 + .3 * (a?.ease || 0))));
 }
 
@@ -198,6 +201,8 @@ export function adaptStep(game, civ, p, owned, floor) {
     a.level = Math.round((lv + Math.max(-ADAPT.step, Math.min(ADAPT.step, goal - lv))) * 1000) / 1000;
     const fade = Math.max(0, Math.min(1, (ADAPT.fade[1] - clock) / (ADAPT.fade[1] - ADAPT.fade[0])));
     a.ease = Math.round(Math.max(0, Math.min(1, (ratio - ADAPT.lead[0]) / (ADAPT.lead[1] - ADAPT.lead[0]))) * fade * 100) / 100;
+    const px = proxyOf(civ);
+    if (px) { a.level = px.level; a.ease = 0; }   // a stand-in plays at its own fixed level and never eases off
   }
   // ---- beats
   const st = styleOf(civ), now = p.state, end = p.pushEnd;
@@ -240,9 +245,11 @@ export function adaptStep(game, civ, p, owned, floor) {
 }
 
 /** The earliest push of the match: the style's opening (R10: first pushes at 8-11 minutes). */
-export function opening(game, civ, st = styleOf(civ)) { return st.opening; }
+export function opening(game, civ, st = styleOf(civ)) { return proxyOf(civ)?.opening ?? st.opening; }
 
 function breather(game, civ, a, st) {
+  const px = proxyOf(civ);
+  if (px) return px.breather;
   const [lo, hi] = st.breather;
   return (lo + (hash(Number(game.seed) || 0, civ.id * 31 + a.pushes) % 1000) / 1000 * (hi - lo)) * (1 + .8 * (a.ease || 0)) * (1 - .6 * tempo(game));   // late: shorter breathers between waves (actionAIWaves)
 }
