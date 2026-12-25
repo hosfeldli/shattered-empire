@@ -34,6 +34,7 @@ Shader "SE/MireCreature"
         float4 _MireVatInfo;
         float4 _MireClips[6];
         float _HordeTime, _Impostor, _Gloss;
+        float _SE_MireWet;   // trailer pass 4 (-perf-off mirewet)
         float4 _Ember;
 
         float3 MC_RotX(float3 p, float a) { float s, c; sincos(a, s, c); return float3(p.x, p.y * c - p.z * s, p.y * s + p.z * c); }
@@ -266,7 +267,17 @@ Shader "SE/MireCreature"
                 emis.g = min(emis.g, emis.r * .36h);
                 emis.b = min(emis.b, emis.r * .08h);
                 color += emis;
-                color += half3(1.0h, .55h, .22h) * i.fx.y * .6h;   // a hit: a brief warm sheen (3x pale washed the bodies out to cream)
+                // a hit: its cracks flare and a brief warm rim (trailer pass 4: the flat .6 sheen lit a dark body into a pale
+                // cream ghost at the lens; -perf-off mirewet keeps it)
+                if (_SE_MireWet > .5)
+                {
+                    color += (half3)_Ember.rgb * glow * i.fx.y * 2.5h + half3(1.0h, .45h, .15h) * i.fx.y * (.05h + rim * .3h);
+                    // close up: a wet chitin glint (a tight highlight over the broad one) and the eyes bright enough to bloom
+                    half kc = (half)saturate(1.6 - distance(i.positionWS, _WorldSpaceCameraPos) * .5);
+                    color += SE_Specular(n, viewDir, sun, .92h, sun.shadowAttenuation) * kc * .7h;
+                    color += (half3)_Ember.rgb * glow * kc * 1.6h * flicker;
+                }
+                else color += half3(1.0h, .55h, .22h) * i.fx.y * .6h;   // a hit: a brief warm sheen (3x pale washed the bodies out to cream)
                 if (any(isnan(color)) || any(isinf(color))) color = albedo;
                 color = clamp(color, 0, 12.0h);
                 return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), 1);
