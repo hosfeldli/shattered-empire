@@ -16,6 +16,8 @@ float4 _SE_MasterB[16];
 float4 _SE_MasterOn;
 
 #define SE_SURFACE_WOOD 15u
+// fb/fxweak (2026-12-25): broken brick rubble (WarzoneRenderer's brick aprons and clumps, a material override)
+#define SE_SURFACE_BRICKRUBBLE 16u
 
 bool SE_MasterApplies(uint kind)
 {
@@ -48,6 +50,42 @@ void SE_MasterWood(float3 materialPos, half3 materialNormal, inout half3 albedo,
     half streak = SE_MasterNoise(float2(along * 6.0, across * 180.0));
     albedo *= lerp(.80h, 1.06h, grain * .55h + streak * .45h);
     smoothness = lerp(.10h, .22h, streak);
+}
+
+// fb/fxweak (2026-12-25, user: "give brick rubble a proper brick texture or material instead of a tint"): broken brick
+// rubble (surface 16). A cellular pattern of fragments of fired brick in several tones (red, dark red-brown, orange),
+// with a few pale plaster lumps and sooted pieces, packed in grey-white mortar crumbs; each fragment carries a little
+// relief. Projected on the face's dominant axis in model space (world units), a fragment about .025 units (a few
+// bricks); it fades to the mean tone once a fragment is under two pixels. The model's baked shading is kept.
+void SE_BrickRubble(float3 materialPos, half3 materialNormal, inout half3 albedo, inout half smoothness, out half relief)
+{
+    float3 an = abs(materialNormal);
+    float2 uv = (an.y >= max(an.x, an.z) ? materialPos.xz : (an.x > an.z ? materialPos.zy : materialPos.xy)) * 40.0;
+    float2 i = floor(uv), f = frac(uv);
+    float d1 = 8.0, d2 = 8.0; float2 id = i;
+    [unroll] for (int y = -1; y <= 1; y++)
+    [unroll] for (int x = -1; x <= 1; x++)
+    {
+        float2 g = float2(x, y), c = i + g;
+        float2 h = frac(sin(float2(dot(c, float2(127.1, 311.7)), dot(c, float2(269.5, 183.3)))) * 43758.55);
+        float2 d = g + .12 + .76 * h - f;
+        float dd = dot(d, d);
+        if (dd < d1) { d2 = d1; d1 = dd; id = c; } else if (dd < d2) d2 = dd;
+    }
+    float edge = sqrt(d2) - sqrt(d1);
+    float k = frac(sin(dot(id, float2(12.9898, 78.233))) * 43758.55);
+    half3 piece = k < .34 ? half3(.60h, .29h, .20h) : k < .58 ? half3(.47h, .23h, .16h) : k < .76 ? half3(.68h, .40h, .26h)
+        : k < .88 ? half3(.66h, .62h, .56h) : half3(.21h, .18h, .16h);
+    piece *= (half)(.88 + .24 * frac(k * 7.31));
+    float w = fwidth(uv.x) + fwidth(uv.y);
+    half gap = (half)smoothstep(.05, .05 + .12 + w * .6, edge);
+    half3 col = lerp(half3(.56h, .53h, .48h), piece, gap);
+    half far = (half)saturate(w * 1.2 - .6);
+    col = lerp(col, half3(.55h, .36h, .27h), far);
+    half lum = dot(albedo, half3(.299h, .587h, .114h));
+    albedo = col * clamp(lum / .5h, .55h, 1.25h);
+    smoothness = lerp(.04h, .1h, gap * (1.0h - far));
+    relief = gap * (1.0h - far) * (half)(.6 + .4 * sqrt(d1));
 }
 
 // The shared response: smoothness into the class's range, the albedo held in its brightness band (a soft knee, hue

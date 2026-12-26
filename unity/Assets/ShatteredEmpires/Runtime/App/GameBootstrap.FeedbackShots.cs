@@ -117,7 +117,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "battlefx" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
+            string RunOf(string group) => group == "battlefx" || group == "fxweak" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -802,6 +802,114 @@ namespace SE.Runtime.App
                 // the battlefield again, two minutes after it opened: bodies, wrecks, craters and smoke built up
                 while (Time.realtimeSinceStartup - bxT0 < 120f) yield return null;
                 yield return BxViews("aftermath", bxBattle, bxAcross, new[] { ("tactical", 6f, 0f, -1f), ("combat", 2.6f, 0f, 34f), ("operational", 13f, 0f, -1f) }, 1.5f);
+                rts.PitchOverride = -1f;
+            }
+
+            // fb/fxweak (2026-12-25): the weak spots the battlefx pass left ('fbbattlefx' staging; tools/fb-shots.mjs
+            // --scenario=fxweak, group 'fxweak'): collapse dust on paving and on grass, craters on paving and grass, the
+            // two-piece wall breach in a reinforced wall, brick rubble and the dust under heaps, and the wreck field and
+            // battle aftermath at operational zoom. Fixed cameras on staged points; names fxw_<subject>_<zoom>.
+            if (Want("fxweak"))
+            {
+                var fwHome = P(fbStage?["home"]);
+                var fwField = P(fbStage?["field"]);
+                var fwRuin = P(fbStage?["ruin"]);
+                var fwBattle = P(fbStage?["battle"]);
+                var fwTo = P(fbStage?["toward"]);
+                var fwDir = P(fbStage?["dir"]);
+                float fwYaw = YawAlong(fwTo.x, fwTo.z);
+                float fwAcross = YawAlong(-fwDir.z, fwDir.x) + 20f;
+                var fwWorld = session.World;
+                IEnumerator FwViews(string place, Vector3 at, float yaw, (string, float, float, float)[] views, float settle = 2f)
+                {
+                    foreach (var (name, d, yawOff, pitch) in views)
+                    {
+                        Cam(at, d, yaw + yawOff, pitch); yield return Settle(settle); Cam(at, d, yaw + yawOff, pitch);
+                        yield return Shot("fxw_" + place + "_" + name);
+                    }
+                }
+                float fwT0 = Time.realtimeSinceStartup;
+                yield return Wait(2f);
+                // craters: the staged shell holes on the rival city's paving and in your yard, and the wreck field's on grass
+                if (fbStage?["pavedCity"] is JObject)
+                    yield return FwViews("crater_paved", P(fbStage["pavedCity"]), fwYaw, new[] { ("combat", 2.2f, 200f, 40f), ("tactical", 6f, 190f, -1f), ("operational", 13f, 190f, -1f) });
+                if (fbStage?["pavedYard"] is JObject)
+                    yield return FwViews("crater_yard", P(fbStage["pavedYard"]), fwYaw, new[] { ("combat", 2f, 160f, 40f), ("tactical", 6f, 170f, -1f) });
+                yield return FwViews("crater_grass", fwField, fwYaw, new[] { ("combat", 2.2f, 30f, 44f), ("tactical", 6f, 20f, -1f) });
+                // a live shelling on your yard's paving: the fresh marks as the shells land (client effects only)
+                if (fbStage?["pavedYard"] is JObject)
+                {
+                    var yard = P(fbStage["pavedYard"]);
+                    var rnd = new System.Random(11);
+                    float s0 = Time.realtimeSinceStartup, nextShell = 0f;
+                    Cam(yard, 2.4f, fwYaw + 160f, 40f);
+                    while (Time.realtimeSinceStartup - s0 < 3f)
+                    {
+                        float el = Time.realtimeSinceStartup - s0;
+                        while (nextShell <= el)
+                        {
+                            nextShell += .2f;
+                            float a = (float)rnd.NextDouble() * 6.283f, rr = .9f * Mathf.Sqrt((float)rnd.NextDouble());
+                            var sp = yard + new Vector3(Mathf.Cos(a) * rr, 0, Mathf.Sin(a) * rr);
+                            PresentBlastImpact(rnd.NextDouble() < .5 ? "howitzer" : "mortar", new Unity.Mathematics.float3(sp.x, fwWorld.GroundHeight(sp.x, sp.z), sp.z), .92f, 2, false);
+                        }
+                        yield return null;
+                    }
+                    yield return Wait(3f);
+                    Cam(yard, 2.4f, fwYaw + 160f, 40f); yield return Shot("fxw_shelled_yard_combat");
+                    Cam(yard, 6f, fwYaw + 170f, -1f); yield return Wait(.6f); yield return Shot("fxw_shelled_yard_tactical");
+                }
+                // the breach: two pieces of a reinforced wall blown out
+                if (fbStage?["breach"] is JObject)
+                {
+                    var br = P(fbStage["breach"]);
+                    float inward = YawAlong(fwHome.x - br.x, fwHome.z - br.z);
+                    yield return FwViews("breach", br, inward, new[] { ("combat", 1.8f, 180f, 30f), ("inside", 1.8f, 0f, 30f), ("low", 1.3f, 160f, 16f), ("tactical", 5.5f, 180f, -1f), ("operational", 13f, 180f, -1f) });
+                    // the gap's broken ends close: the shattered end of the standing wall, its rebar and the spill at its foot
+                    if (fbStage["breachEnds"] is JArray ends)
+                        for (int e = 0; e < ends.Count && e < 2; e++)
+                        {
+                            var ep = P(ends[e]);
+                            float toGap = YawAlong(br.x - ep.x, br.z - ep.z);
+                            yield return FwViews("breach_end" + e, ep, toGap, new[] { ("combat", 1.1f, 200f, 24f), ("low", .8f, 230f, 12f) });
+                        }
+                }
+                // brick rubble and the dust under heaps: the old ruins in the rival city (settled) and the barracks you just lost (fresh, on your base's paving)
+                yield return FwViews("brick_ruin", fwRuin, fwYaw, new[] { ("combat", 2f, 200f, 36f), ("tactical", 6f, 190f, -1f) });
+                if (fbStage?["lost"] is JObject)
+                    yield return FwViews("brick_fresh", P(fbStage["lost"]), fwYaw, new[] { ("combat", 2f, 160f, 36f), ("tactical", 6f, 180f, -1f) });
+                // the collapse on paving (the rival depot, brought down live) and a collapse's dust on open grass (client effect only)
+                IEnumerator Collapse(string place, Vector3 cAt, float cYaw, System.Action fall)
+                {
+                    Cam(cAt, 2.6f, cYaw, 30f); yield return Settle(2f); Cam(cAt, 2.6f, cYaw, 30f);
+                    yield return Shot("fxw_" + place + "_0_before");
+                    fall();
+                    float c0 = Time.realtimeSinceStartup;
+                    foreach (var (t, name, d, pitch) in new[] { (.45f, "1_burst", 2.6f, 30f), (1.3f, "2_debris", 2.6f, 30f), (2.8f, "3_dust", 2.6f, 30f), (4.2f, "4_tactical", 6f, -1f), (6f, "5_operational", 13f, -1f), (9f, "6_settling", 2.6f, 30f) })
+                    {
+                        while (Time.realtimeSinceStartup - c0 < t - .05f) { Cam(cAt, d, cYaw, pitch); yield return null; }
+                        Cam(cAt, d, cYaw, pitch); yield return Shot("fxw_" + place + "_" + name);
+                    }
+                }
+                if (fbStage?["collapse"] is JObject)
+                {
+                    bool sent = false;
+                    yield return Collapse("collapse_paved", P(fbStage["collapse"]), fwYaw + 150f, () =>
+                        net?.Command(new JObject { ["c"] = "sandbox", ["op"] = "scenario", ["key"] = "fbbattlefxcollapse" }, r => sent = true));
+                    Debug.Log("FB-SHOTS fxweak collapse acknowledged " + sent);
+                }
+                if (fbStage?["grass"] is JObject)
+                {
+                    var gAt = P(fbStage["grass"]);
+                    yield return Collapse("collapse_grass", gAt, fwYaw + 30f, () =>
+                        fx.BuildingCollapse(new Unity.Mathematics.float3(gAt.x, fwWorld.GroundHeight(gAt.x, gAt.z), gAt.z), .42f));
+                }
+                // the wreck field (mostly cold or smouldering hulls) and the battle two minutes on, from operational zoom
+                { float mw = 0f; foreach (var q in warzone.SmokeFields) mw = Mathf.Max(mw, q.w); Debug.Log("FB-SHOTS smoke fields " + warzone.SmokeFields.Count + " max weight " + mw); }
+                // a longer settle: a field's lasting smoke takes several seconds to climb into a column, as it would while you watch
+                yield return FwViews("wreck", fwField, fwYaw, new[] { ("tactical", 6f, 20f, -1f), ("operational", 13f, 20f, -1f), ("wide", 18f, 20f, -1f) }, 6f);
+                while (Time.realtimeSinceStartup - fwT0 < 150f) yield return null;
+                yield return FwViews("aftermath", fwBattle, fwAcross, new[] { ("tactical", 6f, 0f, -1f), ("combat", 2.6f, 0f, 34f), ("operational", 13f, 0f, -1f), ("wide", 18f, 0f, -1f) }, 1.5f);
                 rts.PitchOverride = -1f;
             }
 

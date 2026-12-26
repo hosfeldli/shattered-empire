@@ -41,6 +41,8 @@ namespace SE.Runtime.Cities
                     old.Headquarters != s.Headquarters || old.Operational != s.Operational || old.Memory != s.Memory || old.Slots?.Length != s.Slots?.Length
                     || old.Capacity != s.Capacity || old.DefenseLevel != s.DefenseLevel || old.RazedTier != s.RazedTier || RubbleSig(old) != RubbleSig(s))
                     dirty.Add(world.ChunkOf(s.Tile));
+                // fb/fxweak: a new or changed breach recomposes the wall pieces at its ends (their broken ends, CityRenderer.Walls.cs)
+                if (s.WallRubble != null && (!objectiveByTile.TryGetValue(s.Tile, out var was) || RubbleSig(was) != RubbleSig(s))) DirtyBreaches(s);
                 objectiveByTile[s.Tile] = s;
                 if (s.Parcels != null) foreach (var p in s.Parcels)
                 {

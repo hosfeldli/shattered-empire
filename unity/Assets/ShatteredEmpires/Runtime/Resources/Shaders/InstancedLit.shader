@@ -366,6 +366,8 @@ Shader "SE/InstancedLit"
                 }
                 // artaudit 2026-12-23: wood (surface 15, the master-material library) has procedural grain, no surface map layer
                 else if (i.surface == SE_SURFACE_WOOD) SE_MasterWood(i.materialPos, i.materialNormal, albedo, smoothness);
+                // fb/fxweak: broken brick rubble (surface 16, no surface map layer)
+                else if (i.surface == SE_SURFACE_BRICKRUBBLE) { half relief; SE_BrickRubble(i.materialPos, i.materialNormal, albedo, smoothness, relief); n = SE_Relief(i.positionWS, n, relief, .0006h); }
                 else if (i.surface != 0u)
                 {
                     half4 surface = SE_Surface(i.materialPos, i.materialNormal, i.surface);
@@ -413,7 +415,7 @@ Shader "SE/InstancedLit"
                 bool vegetation = _Wind > .5;
                 if (vegetation) smoothness = 0;
                 // artaudit 2026-12-23: one lighting response and wear per material class for every world asset (SEMaterials.hlsl)
-                else SE_MasterMaterial(i.surface, i.materialPos, i.positionWS, n, albedo, smoothness);
+                else SE_MasterMaterial(i.surface == SE_SURFACE_BRICKRUBBLE ? 2u : i.surface, i.materialPos, i.positionWS, n, albedo, smoothness);
                 half ember = 0;
                 UNITY_BRANCH if (vegetation && fireV.a > .01h)
                 {

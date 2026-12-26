@@ -30,6 +30,8 @@ namespace SE.Runtime.Battlefields
             WreckTankHull,   // env-art round 2: the hull a turret was blown off (open, burnt-out ring), drawn with WreckTurret beside it
             // fb/rubble (2026-12-25): the server's rubble heaps (tools/blender/build_town.py rubble_field / chunk), each with _lod1/_lod2
             RubbleConcrete, RubbleBrick, RubbleWall, RubbleSteel, ChunkSlab, ChunkSheet, ChunkGirder, ChunkBeam, ChunkBrick,
+            // fb/fxweak (2026-12-25): ground marks with their own textures, drawn under units (WarzoneRenderer.GroundMarks.cs)
+            CraterDecal, DustDecal,
             Count
         }
         const int FirstTyped = (int)Part.WreckTank, TypedCount = (int)Part.WreckTankHull + 1 - FirstTyped;
@@ -73,6 +75,7 @@ namespace SE.Runtime.Battlefields
                 typedLod[k] = lod;
             }
             LoadRubble(meshes);
+            LoadMarks(meshes);
             for (int i = 0; i < batches.Length; i++)
                 batches[i] = new InstanceBatch(meshes[i], RenderResources.Instanced, 256) { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), GpuCull = true };   // client-perf: compute-culled (map-wide bounds)
             for (int k = 0; k < TypedCount; k++)
@@ -98,6 +101,7 @@ namespace SE.Runtime.Battlefields
                 batches[(int)Part.Scorch].Dispose();
                 batches[(int)Part.Scorch] = new InstanceBatch(quad, scorchMaterial, 256)
                 { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), Shadows = ShadowCastingMode.Off, ReceiveShadows = true };
+                SetupMarks(decal, quad);
             }
         }
 
@@ -157,6 +161,7 @@ namespace SE.Runtime.Battlefields
         /// <summary>battlefx: each crater of the tile as two ground decals, a pale ejecta ring and the charred bowl inside it.</summary>
         void CraterMarks(int tile)
         {
+            if (marksReady) { CraterMarks2(tile); return; }
             int k = math.min(6, (int)world.ImpactCounts[tile]);
             float cx = world.Grid.CenterX(tile), cz = world.Grid.CenterZ(tile);
             bool paved = world.IsUrban(tile);
@@ -254,6 +259,7 @@ namespace SE.Runtime.Battlefields
             public bool Pending;
             public InstanceData[] Items = Array.Empty<InstanceData>();
             public readonly int[] Start = new int[(int)Part.Count + 1];   // Items[Start[p]..Start[p+1]) belong to part p
+            public float FieldWeight;   // fb/fxweak: what the fighting left here (GatherFields)
             public readonly List<float3> Burning = new List<float3>();
             public readonly List<float3> Smoulder = new List<float3>(), Dusting = new List<float3>();
             public readonly List<float4> Smoking = new List<float4>();   // fb/battlefx: fresh ruins (xyz, heap radius)
@@ -303,7 +309,7 @@ namespace SE.Runtime.Battlefields
             {
                 // a new world: nothing cached survives
                 epochSeen = world.Epoch;
-                cells.Clear(); pendingCells.Clear(); BurningWrecks.Clear(); SmoulderingWrecks.Clear(); DustingRubble.Clear(); SmokingRubble.Clear();
+                cells.Clear(); pendingCells.Clear(); BurningWrecks.Clear(); SmoulderingWrecks.Clear(); DustingRubble.Clear(); SmokingRubble.Clear(); SmokeFields.Clear();
                 foreach (var b in batches) b.Clear();
                 trenchRev = bfRev = geoRev = structRev = -1; roadRev = int.MinValue;
                 int n = world.Grid.N;
@@ -491,6 +497,7 @@ namespace SE.Runtime.Battlefields
             if (rubbleByTile.TryGetValue(tile, out var heaps))
                 for (int k = 0; k < heaps.Count; k++) Heap(rubbleRecs[heaps[k]], k, c.Dusting, c.Smoking);
             if (craterTiles.Contains(tile)) CraterMarks(tile);
+            c.FieldWeight = FieldWeight(tile, list, heaps);
             int total = 0;
             for (int p = 0; p < scratch.Length; p++) total += scratch[p].Count;
             if (c.Items.Length != total) c.Items = total == 0 ? Array.Empty<InstanceData>() : new InstanceData[total];
@@ -547,6 +554,7 @@ namespace SE.Runtime.Battlefields
                 batches[p].Count = total[p];
                 batches[p].MarkDirty();
             }
+            GatherFields();
         }
 
         /// <summary>One wreck (n: its index among its tile's wrecks, which seeds its scatter and char).</summary>
@@ -673,6 +681,6 @@ namespace SE.Runtime.Battlefields
 
         public void Draw(WrapImages images) { foreach (var b in batches) b.DrawImages(images); Works.Draw(images); }
 
-        public void Dispose() { Works.Dispose(); foreach (var b in batches) b.Dispose(); foreach (var mesh in ownedMeshes) UnityEngine.Object.Destroy(mesh); if (scorchMaterial != null) UnityEngine.Object.Destroy(scorchMaterial); if (scorchTexture != null) UnityEngine.Object.Destroy(scorchTexture); }
+        public void Dispose() { Works.Dispose(); foreach (var b in batches) b.Dispose(); foreach (var mesh in ownedMeshes) UnityEngine.Object.Destroy(mesh); if (scorchMaterial != null) UnityEngine.Object.Destroy(scorchMaterial); if (scorchTexture != null) UnityEngine.Object.Destroy(scorchTexture); DisposeMarks(); }
     }
 }

@@ -51,8 +51,27 @@ namespace SE.Runtime.Battlefields
             }
         }
 
+        /// <summary>fb/fxweak: broken brick rubble (InstancedLit surface 16: fragments of fired brick in several tones, mortar
+        /// and plaster crumbs between them, soot; SEMaterials.hlsl SE_BrickRubble) for the brick aprons and clumps.</summary>
+        Material brickMaterial;
+        bool brickReady;
+        public const int BrickRubbleSurface = 16;
+
         void SetupRubble()
         {
+            if (!PerfFlags.OffFxWeak && RenderResources.Instanced != null)
+            {
+                brickMaterial = new Material(RenderResources.Instanced) { name = "SE brick rubble" };
+                brickMaterial.SetFloat("_Surface", BrickRubbleSurface);
+                foreach (int k in new[] { 1, 8 })
+                {
+                    int p = (int)Part.RubbleConcrete + k;
+                    var mesh = batches[p].Mesh;
+                    batches[p].Dispose();
+                    batches[p] = new InstanceBatch(mesh, brickMaterial, 256) { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), GpuCull = true };
+                }
+                brickReady = rubbleReady[1];
+            }
             for (int k = 0; k < RubbleNames.Length; k++)
             {
                 int p = (int)Part.RubbleConcrete + k;
@@ -137,9 +156,14 @@ namespace SE.Runtime.Battlefields
             // battlefx (2026-12-25): brick heaps read pinkish on grass; their dust is a greyer plaster-and-brick tan
             bool ruinFx = !PerfFlags.OffRuinFx;
             var dust = kind == 1 ? (ruinFx ? new float3(.58f, .53f, .47f) : new float3(.66f, .54f, .46f)) : kind == 5 ? new float3(.5f, .44f, .36f) : kind == 4 ? new float3(.42f, .38f, .34f) : new float3(.7f, .67f, .61f);
-            PutScorch(new float3(h.X, y + .005f, h.Z), h.Yaw + seed, new float3(r * 2f * grow, 1f, r * 2f * grow * .9f), new float4(dust, alpha));
+            // fb/fxweak: the gritty warm dust decal, drawn under units and over a plaza (WarzoneRenderer.GroundMarks.cs)
+            if (marksReady) HeapDust(h.X, h.Z, h.Yaw + seed, r * 2f * grow, kind, stage);
+            else PutScorch(new float3(h.X, y + .005f, h.Z), h.Yaw + seed, new float3(r * 2f * grow, 1f, r * 2f * grow * .9f), new float4(dust, alpha));
             if (stage == 0) dusting.Add(new float3(h.X, y + .03f, h.Z));
-            if (stage < 2 && kind != 4 && r > .16f) smoking.Add(new float4(h.X, y + .03f, h.Z, r));
+            // fb/fxweak: a breached wall piece smokes and dusts too (its heap is small, under the old .16 cut)
+            if (stage < 2 && kind != 4 && (r > .16f || kind == 2 && marksReady)) smoking.Add(new float4(h.X, y + .03f, h.Z, math.max(r, .2f)));
+            // fb/fxweak: the blast that opened a wall leaves soot across the gap
+            if (kind == 2 && marksReady) PutScorch(new float3(h.X, y + .006f, h.Z), h.Yaw + 1.57f, new float3(r * 1.5f, 1f, r * 2.4f), new float4(.12f, .1f, .09f, stage == 2 ? .3f : .5f));
             float weather = stage == 2 ? .9f : 1f;   // a settled heap takes the ground's grime
             var yawQ = quaternion.RotateY(MapSpace.Yaw(h.Yaw));
             if (kind == 4)
@@ -159,6 +183,9 @@ namespace SE.Runtime.Battlefields
                 var tint = kind == 5 ? new float3(.62f, .54f, .46f) : kind == 1 ? new float3(.8f, .72f, .66f) : new float3(.95f);
                 // battlefx: brick heaps vary between grey plaster, sooted brick and dull brick, never one pink tone
                 if (ruinFx && kind == 1) tint = math.lerp(math.lerp(new float3(.7f, .67f, .63f), new float3(.72f, .6f, .52f), math.frac(seed * 3.7f)), new float3(.42f, .38f, .35f), stage == 0 ? .32f : .18f);
+                // fb/fxweak: the brick rubble material (InstancedLit surface 16) paints broken brick, mortar and plaster itself;
+                // the tint only shades it per heap, darker while the dust is fresh
+                if (brickReady && kind == 1) tint = new float3(.94f + seed * .1f) * (stage == 0 ? .86f : 1f);
                 tint *= (.92f + seed * .14f) * weather;
                 // a big structure's heap is its ruin's spill: low aprons slumped out round the footprint (the ruin shell
                 // itself stands in the middle, drawn by the city); a small one (a wall piece, a field work) is one apron
