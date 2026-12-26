@@ -373,7 +373,7 @@ Shader "SE/Billboard"
                     half4 fs = lerp(s0, s1, (half)fb);
                     float heat = saturate(fs.r * (1.05 + i.shape.w * .25));   // a2 shots: the bodies read dim and see-through
                     // fb/flames: hot at the root, cooling toward the tips, and a fast flicker per tongue
-                    if (look) heat = saturate(heat * lerp(1.15, .6, saturate(i.uv.y * 1.1)) * (.9 + .1 * sin(t * 23.0 + i.shape.z * 5.0)));
+                    if (look) heat = saturate(heat * lerp(1.12, .8, saturate(i.uv.y * 1.1)) * (.9 + .1 * sin(t * 23.0 + i.shape.z * 5.0)));
                     color = lerp(half3(.30, .025, .004), half3(.95, .26, .025), saturate(heat * 2.2));
                     color = lerp(color, half3(1, .58, .12), saturate(heat * 2.4 - .7));
                     color = lerp(color, half3(1, .9, .62), saturate(heat * 2.6 - 1.75));
@@ -386,9 +386,9 @@ Shader "SE/Billboard"
                     {
                         // the alpha-blended body: a solid flame mass whose thin, cool tips turn to soot and smoke, and no halo glow
                         // (the additive core carries the glow)
-                        half soot = (half)(saturate((i.uv.y - .42) * 1.9) * saturate(1 - heat * 2.4));
-                        color = lerp(color, half3(.07h, .05h, .04h), soot * .85h);
-                        a = saturate(fs.a * 1.3) * i.color.a * (1 - .35 * soot);
+                        half soot = (half)(saturate((i.uv.y - .6) * 2.2) * saturate(1 - heat * 2.6));
+                        color = lerp(color, half3(.07h, .05h, .04h), soot * .6h);
+                        a = saturate(fs.a * 1.35) * i.color.a * (1 - .25 * soot);
                     }
                     if (_SE_SoftParticles > .5)
                     {
@@ -447,7 +447,7 @@ Shader "SE/Billboard"
                         // and its outer edge tears into separate tufts
                         float lobe = fbm(float2(d.x * .8 + i.shape.z * 1.7, d.y * 1.3 - t * 4.3));
                         r = abs(d.x) * (.8 + (lobe - .5) * 1.1) + (roll - .5) * 1.15 + (fine - .5) * .55;
-                        body = (1 - smoothstep(.25, .95, r)) * smoothstep(.12, .42, fine + (1 - abs(d.x)) * .4);
+                        body = (1 - smoothstep(.3, 1.0, r)) * smoothstep(.05, .35, fine + (1 - abs(d.x)) * .5);
                     }
                     float ends = smoothstep(-1.0, -.55, d.y) * (1 - smoothstep(.55, 1.0, d.y));
                     a = body * ends * i.color.a;

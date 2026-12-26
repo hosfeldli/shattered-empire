@@ -1208,7 +1208,11 @@ export function stageFlames(game) {
     const list = game.wrecks?.get(t), wr = list?.[list.length - 1];
     if (wr) { wr.burn = 1e5; wrecks.push({ x: p.x, z: p.z }); }
   }
-  // two of your facilities on fire (one also at the damage band, so its breaches burn)
+  // two of your facilities on fire (one also at the damage band, so its breaches burn); the staged base has none, so build two
+  for (const type of ['barracks', 'depot']) {
+    const tile = openSlots(game, home)[0];
+    if (tile !== undefined) addFacility(game, me, home, type, tile, { instant: true });
+  }
   const burning = [];
   for (const b of game.buildings.values()) {
     if (burning.length >= 2) break;

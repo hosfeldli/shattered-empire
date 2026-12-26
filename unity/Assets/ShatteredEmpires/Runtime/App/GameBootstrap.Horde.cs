@@ -758,15 +758,17 @@ namespace SE.Runtime.App
             // Flame Squad, one stream from the squad's muzzle.
             int men = turret ? 0 : units.FlameTroopers(e.Shooter, time, wandBuf);
             // fb/flames: the stream ends at the weapon's reach (actionUnitUpgrades: turret 2.3, 2.7 from level II; troopers up to 2.4)
-            float flameReach = turret ? (session.Structures.Buildings.TryGetValue(e.Shooter, out var flameTurret) && flameTurret.Level >= 2 ? 2.85f : 2.45f) : 2.55f;
-            if (men == 0) fx.FlamerJet(turret ? muzzle : muzzle + new float3(0, -.02f, 0), target, turret ? flamerCone * .8f : flamerCone, turret ? 1.25f : 1.1f, true, flameReach);
+            // and a turret's projector throws a heavier jet than a trooper's wand, heavier at each level
+            int flameLevel = turret && session.Structures.Buildings.TryGetValue(e.Shooter, out var flameTurret) ? Mathf.Clamp(flameTurret.Level, 1, 3) : 0;
+            float flameReach = turret ? (flameLevel >= 2 ? 2.85f : 2.45f) : 2.55f, flameBulk = turret ? 1.1f + .15f * flameLevel : 1f;
+            if (men == 0) fx.FlamerJet(turret ? muzzle : muzzle + new float3(0, -.02f, 0), target, turret ? flamerCone * .8f : flamerCone, turret ? 1.25f : 1.1f, true, flameReach, flameBulk);
             for (int m = 0; m < men; m++)
             {
                 var foot = wandBuf[m].xyz;
                 var aim = math.normalizesafe(new float3(target.x - foot.x, 0, target.z - foot.z), new float3(0, 0, 1));
                 var wand = foot + aim * .028f + new float3(0, .03f, 0);
                 var at = target + new float3(aim.z, 0, -aim.x) * ((m - (men - 1) * .5f) * .07f);   // each man's stream lands beside the last
-                fx.FlamerJet(wand, at, flamerCone, 1.1f, m == 0, flameReach);
+                fx.FlamerJet(wand, at, flamerCone, 1.1f, m == 0, flameReach, m == 0 ? .85f : .7f);
             }
             if (!turret)
             {

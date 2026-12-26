@@ -151,10 +151,10 @@ namespace SE.Runtime.Effects
                 if (viewPeriod > 0f) { float k = viewPeriod * math.round(dx / viewPeriod); dx -= k; p.x -= k; }
                 if (dx * dx + dz * dz > reach2) continue;
                 float fade = math.saturate((spotUntil[i] - fxClock) / .4f);
-                float size = s.w * 2.6f;
+                float size = s.w * 2.2f;
                 p.y = GroundOr(p) + .015f;
                 float yaw = math.frac(math.sin(p.x * 12.9898f + p.z * 78.233f) * 43758.5453f) * 6.2832f;
-                fireGlow.Add(InstanceData.TRS(MapSpace.W(p), yaw, new float3(size, 1f, size), new float4(1f, .38f, .1f, .5f * fade)));
+                fireGlow.Add(InstanceData.TRS(MapSpace.W(p), yaw, new float3(size, 1f, size), new float4(1f, .38f, .1f, .32f * fade)));
             }
         }
 
@@ -190,8 +190,8 @@ namespace SE.Runtime.Effects
             float top = 0f;
             for (int k = 0; k < volumes; k++)
             {
-                var o = new float3(R() - .5f, 0, R() - .5f) * size * (k == 0 ? .35f : .8f);
-                float s = size * (k == 0 ? .5f + R() * .15f : .3f + R() * .18f) * (1f + far * .5f) * (detail ? 1f : 1.2f);
+                var o = new float3(R() - .5f, 0, R() - .5f) * size * (k == 0 ? .35f : .75f);
+                float s = size * (k == 0 ? .75f + R() * .2f : .45f + R() * .25f) * (1f + far * .5f) * (detail ? 1f : 1.25f);
                 var lean = new float3(Wind.x * .04f, .05f + R() * .06f, Wind.z * .04f);
                 FlameVolume(p + o + new float3(0, size * .04f, 0), s, .85f, lean, .42f + R() * .3f, close);
                 top = math.max(top, s * 1.3f);
@@ -213,8 +213,9 @@ namespace SE.Runtime.Effects
 
         /// <summary>A flamer volley: a jet from the nozzle <paramref name="from"/> toward <paramref name="to"/> lasting about
         /// <paramref name="seconds"/>, blooming to <paramref name="halfAngle"/> (radians), drawn no longer than
-        /// <paramref name="maxReach"/> (0: no limit).</summary>
-        public void FlamerJet(float3 from, float3 to, float halfAngle, float seconds = .9f, bool lead = true, float maxReach = 0f)
+        /// <paramref name="maxReach"/> (0: no limit); <paramref name="bulk"/> scales its body (a turret's projector throws more
+        /// fuel than a trooper's wand, and more at each level).</summary>
+        public void FlamerJet(float3 from, float3 to, float halfAngle, float seconds = .9f, bool lead = true, float maxReach = 0f, float bulk = 1f)
         {
             if (!FlameLook) { FlamerJetLegacy(from, to, halfAngle, seconds, lead); return; }
             var d = to - from;
@@ -268,7 +269,7 @@ namespace SE.Runtime.Effects
                     var mid = (a + b) * .5f;
                     var axis = (b - a) * 1.5f;
                     float um = (u0 + u1) * .5f;
-                    float width = (.012f + .03f * um + endW * um * um) * zs * (.55f + .45f * tail);
+                    float width = (.014f + .06f * um + endW * 1.25f * math.pow(um, 1.6f)) * bulk * zs * (.55f + .45f * tail);
                     float breakUp = 1f - .55f * math.smoothstep(.65f, 1f, um);
                     emitDelay = t0;
                     Emit(mid, new float3(0, .07f * um, 0), width, width * .9f * um, lapStep * 2.6f, math.lerp(FlameHot, FlameCore, (1f - um) * .35f), FlameDeep,
@@ -280,13 +281,13 @@ namespace SE.Runtime.Effects
                 }
                 // rolling fireballs: past the middle the fuel burns in billows that the air brakes hard; they swell and climb
                 // off the stream (never far past its end: the forward drift shrinks to nothing toward the target)
-                if ((k % (lead ? 2 : 4)) == 0)
+                if (lead || (k & 1) == 0)
                 {
-                    float u = .5f + R() * .45f;
+                    float u = .45f + R() * .5f;
                     emitDelay = t0 + flight * u;
                     var p0 = ArcPoint(from, launch, fall, flight * u) + side * (sway * len * u);
                     var v0 = dir * (speed * .6f * (1f - u)) + side * (R() - .5f) * speed * spread * .12f + new float3(Wind.x * .05f, .12f + R() * .1f, Wind.z * .05f);
-                    float s = (.035f + endW * .55f * u) * zs * (.8f + R() * .4f);
+                    float s = (.05f + endW * .9f * u) * bulk * zs * (.8f + R() * .4f);
                     if (rich) EmitFlipbookBody(p0, v0, s, s * 1.8f, .42f + R() * .22f, FlameHot, FlameDeep, .78f, .4f, 4f, .3f);
                     EmitFlipbook(p0, v0, s * .72f, s * 1.3f, .3f + R() * .15f, FlameCore, FlameHot, .85f, 1f, 4f, .3f);
                 }
@@ -303,7 +304,7 @@ namespace SE.Runtime.Effects
             if (!lead) return;
 
             var foot = new float3(to.x, groundTo, to.z);
-            FlameSpot(foot, (.08f + endW * .6f) * zs, seconds + flight + 1.4f);
+            FlameSpot(foot, (.08f + endW * .6f) * bulk * zs, seconds + flight + 1.4f);
             FlashLight(foot, .55f, .5f, .1f, seconds + flight, 1.2f, FireColor);   // a heat light that holds through the volley
             int pulses = Mathf.Max(3, (int)(7 * Intensity));
             for (int k = 0; k < pulses; k++)
@@ -314,7 +315,7 @@ namespace SE.Runtime.Effects
                 {
                     var at = foot + side * (R() - .5f) * endW * 1.7f + dir * (R() - .55f) * endW * .5f;
                     var lean = new float3(Wind.x * .04f, .16f + R() * .12f, Wind.z * .04f) + side * (R() - .5f) * .12f;
-                    FlameVolume(at, (.05f + R() * .04f + endW * .35f) * zs, 1f, lean, .4f + R() * .25f, near);
+                    FlameVolume(at, (.06f + R() * .05f + endW * .5f) * bulk * zs, 1f, lean, .4f + R() * .25f, near);
                 }
                 // simulated fireballs rolling up off the landing and turning to smoke (Medium and higher effects)
                 if (rich && !PerfFlags.OffExplosionFx && (k % 2) == 0)
@@ -322,7 +323,7 @@ namespace SE.Runtime.Effects
                     emitDelay = t0 + flight * .92f;
                     var at = to + side * (R() - .5f) * endW * 1.4f + dir * (R() - .6f) * endW * .5f + new float3(0, .02f, 0);
                     var v = new float3(Wind.x * .05f, .2f + R() * .15f, Wind.z * .05f) + side * (R() - .5f) * .2f + dir * .04f;
-                    EmitBlast(at, v, (.1f + endW * .8f) * zs * (.8f + R() * .4f), (.16f + endW) * zs, .6f + R() * .35f, new float3(.09f, .075f, .06f), new float3(.3f, .28f, .26f),
+                    EmitBlast(at, v, (.1f + endW * .8f) * bulk * zs * (.8f + R() * .4f), (.16f + endW) * bulk * zs, .6f + R() * .35f, new float3(.09f, .075f, .06f), new float3(.3f, .28f, .26f),
                         .9f, 2.2f, 1.2f, .12f, 3f + R() * 4f, false, .5f, groundTo - .02f);
                 }
                 // dark, oily smoke boiling off the end of the stream and drifting downwind
@@ -410,7 +411,7 @@ namespace SE.Runtime.Effects
         {
             if (!FlameLook) { BurningGroundLegacy(p, radius, strength); return; }
             float y = GroundOr(p);
-            FlameSpot(new float3(p.x, y, p.z), radius * (.45f + .4f * strength), .3f);
+            FlameSpot(new float3(p.x, y, p.z), radius * (.3f + .25f * strength), .3f);
             bool detail = FireDetail();
             int n = detail ? Mathf.Max(1, (int)((1.5f + radius * 3f) * strength * Intensity)) : 1;
             bool close = ViewDistance < 30f;
@@ -419,7 +420,7 @@ namespace SE.Runtime.Effects
                 float a = R() * 6.283f, r = radius * math.sqrt(R());
                 var at = new float3(p.x + math.cos(a) * r, y, p.z + math.sin(a) * r);
                 at.y = GroundAt != null ? GroundAt(at.x, at.z) : y;
-                float s = (.04f + R() * .04f) * (.6f + .4f * strength);
+                float s = (.05f + R() * .05f) * (.6f + .4f * strength);
                 FlameVolume(at, s, strength, new float3(Wind.x * .04f, .1f + R() * .08f, Wind.z * .04f), .34f + R() * .26f, close);
             }
             if (strength > .5f && R() < .06f) Distortion(new float3(p.x, y + .2f, p.z), radius * 1.2f, .5f, .25f * strength);
@@ -450,7 +451,7 @@ namespace SE.Runtime.Effects
                     // the crown fire: a layered volume in the canopy, its tips licking up past it
                     float a = R() * 6.283f, rr = cr * .55f * math.sqrt(R());
                     var at = new float3(t.x + math.cos(a) * rr, gy + h * (.2f + R() * .25f), t.y + math.sin(a) * rr);
-                    float s = h * (.16f + R() * .12f) * body;
+                    float s = h * (.24f + R() * .14f) * body;
                     spent += FlameVolume(at, s, level, lean, .6f + R() * .45f, close);
                     // and smoke rolling off it
                     if (close && level > .5f && R() < .2f)
@@ -463,7 +464,7 @@ namespace SE.Runtime.Effects
                     {
                         float a2 = R() * 6.283f, r2 = cr * (.2f + R() * .5f);
                         var f = new float3(t.x + math.cos(a2) * r2, gy, t.y + math.sin(a2) * r2);
-                        spent += FlameVolume(f, h * (.1f + R() * .08f) * body, level * .8f, lean * .8f, .45f + R() * .35f, close);
+                        spent += FlameVolume(f, h * (.14f + R() * .1f) * body, level * .8f, lean * .8f, .45f + R() * .35f, close);
                     }
                 }
             }
@@ -473,7 +474,7 @@ namespace SE.Runtime.Effects
                 float a = R() * 6.283f, r = .78f * math.sqrt(R());
                 var at = new float3(p.x + math.cos(a) * r, 0, p.z + math.sin(a) * r);
                 at.y = GroundAt != null ? GroundAt(at.x, at.z) : p.y;
-                float s = (.06f + R() * R() * .13f) * (.55f + .45f * level);
+                float s = (.08f + R() * R() * .15f) * (.55f + .45f * level);
                 var lean = new float3(Wind.x * (.05f + R() * .06f), .16f + R() * .16f, Wind.z * (.05f + R() * .06f));
                 spent += FlameVolume(at, s, level, lean, .35f + R() * .4f, close);
             }
