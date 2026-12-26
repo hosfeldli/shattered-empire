@@ -14,6 +14,7 @@ Shader "SE/InstancedLit"
         _SE_UpperMask ("Upper-body bone mask (skinned blends)", Float) = 0
         _ZTest ("ZTest (forward pass; 4 = LessEqual, 8 = Always for map markers)", Float) = 4
         _KeepLens ("Never fade at the body cam's lens (unit materials)", Float) = 0
+        _SE_Build ("Construction reveal (CityRenderer.Construction.cs build materials)", Float) = 0
     }
     SubShader
     {
@@ -43,6 +44,17 @@ Shader "SE/InstancedLit"
         float _Wind;
         TEXTURE2D(_LeavesTex); SAMPLER(sampler_LeavesTex);
         float _KeepLens;
+        // fb/construct (CityRenderer.Construction.cs): on the build copies of the city materials, an instance colour alpha of
+        // 1000 + raw * 128 + (clip + 2) carries a structure under construction: x the reveal height (clip, world y relative to
+        // the instance origin, -2..14) and y how raw it still is (0..1, raw concrete and timber forms over the paint)
+        float _SE_Build;
+        float2 SE_BuildDecode(uint id, inout float4 c)
+        {
+            if (_SE_Build < .5 || c.a < 999) return float2(1e9, 0);
+            float code = c.a - 1000, hi = floor(code / 16);
+            c.a = 0;
+            return float2(_Instances[SE_InstanceIndex(id)].row1.w + (code - hi * 16) - 2, saturate(hi / 8));
+        }
         // bodycam3 (2026-12-23, GameBootstrap.BodyCamControl): _SE_FirstPerson is 1 while the body cam is open, and
         // _SE_BodyCamFill its ambient fill (0 otherwise; a camera on a hull or a helmet shows shadowed faces close up)
         float _SE_FirstPerson;
@@ -230,6 +242,7 @@ Shader "SE/InstancedLit"
                 nointerpolation half4 team : TEXCOORD9;   // rgb team colour, a = atlas layer + 1 (0: no atlas)
                 nointerpolation float atlasTile : TEXCOORD10;   // tiling mode: tile index of a 4 x 4 grid, -1 = unique UVs
                 nointerpolation half4 fireI : TEXCOORD11;   // visfix: vegetation fire state at the instance's root (one per tree)
+                nointerpolation float2 build : TEXCOORD12;   // fb/construct: reveal height (world y), rawness (SE_BuildDecode)
             };
 
             Varyings vert(Attributes v, uint instanceID : SV_InstanceID)
@@ -245,6 +258,7 @@ Shader "SE/InstancedLit"
                 // the link pitch (.045), e.g. 7.2, to keep float precision.
                 float treadTravel = 0;
                 if (c.a <= -1) { treadTravel = -c.a - 1; c.a = 0; }
+                o.build = SE_BuildDecode(instanceID, c);
                 o.positionWS = p;
                 o.normalWS = n;
                 // visfix follow-up (2026-12-19): the fire state is read once per tree at its root. Sampled per pixel, the
@@ -306,11 +320,15 @@ Shader "SE/InstancedLit"
                 return o;
             }
 
-            half4 frag(Varyings i) : SV_Target
+            half4 frag(Varyings i, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC) : SV_Target
             {
                 SE_LensClip(i.positionWS, i.positionCS);
+                float buildBelow = i.build.x - i.positionWS.y;   // fb/construct: how far under the working edge (1e9 off)
+                clip(buildBelow);
                 float3 suppliedNormal = i.normalWS;
                 half3 n = suppliedNormal * rsqrt(max(dot(suppliedNormal, suppliedNormal), 1e-8));
+                bool buildInside = _SE_Build > .5 && !IS_FRONT_VFACE(face, true, false);
+                if (buildInside) n = -n;   // the inside of an unfinished wall
                 half3 albedo = i.color.rgb;
                 half photoVariation = 1.0h;
                 half smoothness = _Gloss;
@@ -416,6 +434,25 @@ Shader "SE/InstancedLit"
                 if (vegetation) smoothness = 0;
                 // artaudit 2026-12-23: one lighting response and wear per material class for every world asset (SEMaterials.hlsl)
                 else SE_MasterMaterial(i.surface == SE_SURFACE_BRICKRUBBLE ? 2u : i.surface, i.materialPos, i.positionWS, n, albedo, smoothness);
+                UNITY_BRANCH if (_SE_Build > .5 && i.build.x < 1e8)
+                {
+                    // fb/construct: raw structure under its paint, timber formwork boards at the working edge, a dark wet pour line
+                    // along it and dim, unfinished insides (CityRenderer.Construction.cs)
+                    half raw = (half)i.build.y;
+                    half grain = (half)(.92 + .08 * sin(i.positionWS.x * 900.0 + i.positionWS.z * 700.0 + sin(i.positionWS.y * 2100.0)));
+                    albedo = lerp(albedo, half3(.60h, .59h, .56h) * grain * (.85h + .15h * saturate(albedo.r + albedo.g)), raw * .6h);
+                    bool wall = abs(suppliedNormal.y) < .6 * length(suppliedNormal);
+                    if (raw > .01h && buildBelow < .022 && !wall) albedo *= .82h;   // the top of the pour: wet
+                    if (raw > .01h && buildBelow < .022 && wall)
+                    {
+                        float plank = frac(i.positionWS.y / .0055);
+                        half seam = (half)smoothstep(.0, .12, plank) * (half)(1 - smoothstep(.88, 1.0, plank));
+                        albedo = lerp(albedo, half3(.55h, .43h, .29h) * (.72h + .28h * seam) * grain, saturate(raw * 2.0h));
+                        smoothness = .05h;
+                    }
+                    if (buildBelow < .0025) albedo *= .55h;
+                    if (buildInside) albedo *= .4h;
+                }
                 half ember = 0;
                 UNITY_BRANCH if (vegetation && fireV.a > .01h)
                 {
@@ -510,15 +547,15 @@ Shader "SE/InstancedLit"
             #pragma fragment frag
             #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
             struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; float4 vcolor : COLOR; float2 uv : TEXCOORD0; float2 surface : TEXCOORD1; };
-            struct DepthVaryings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation uint surface : TEXCOORD1; };
+            struct DepthVaryings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation uint surface : TEXCOORD1; float3 positionWS : TEXCOORD2; nointerpolation float buildY : TEXCOORD3; };
             DepthVaryings vert(Attributes v, uint instanceID : SV_InstanceID)
             {
                 float3 p, n; float4 c; bool varOn; uint seed;
                 SE_Variant(instanceID, v.vcolor.a, v.positionOS, varOn, seed);
                 SE_InstanceTransform(instanceID, v.positionOS, v.normalOS, v.uv, p, n, c);
-                DepthVaryings o; o.positionCS = SE_ShadowPositionCS(p, n); o.uv = v.uv; o.surface = (uint)v.surface.x; return o;
+                DepthVaryings o; o.positionCS = SE_ShadowPositionCS(p, n); o.uv = v.uv; o.surface = (uint)v.surface.x; o.positionWS = p; o.buildY = SE_BuildDecode(instanceID, c).x; return o;
             }
-            half4 frag(DepthVaryings i) : SV_Target { if (i.surface == 12u) clip(SAMPLE_TEXTURE2D(_LeavesTex, sampler_LeavesTex, i.uv).a - .35h); return 0; }
+            half4 frag(DepthVaryings i) : SV_Target { clip(i.buildY - i.positionWS.y); if (i.surface == 12u) clip(SAMPLE_TEXTURE2D(_LeavesTex, sampler_LeavesTex, i.uv).a - .35h); return 0; }
             ENDHLSL
         }
 
@@ -532,15 +569,15 @@ Shader "SE/InstancedLit"
             #pragma vertex vert
             #pragma fragment frag
             struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; float4 vcolor : COLOR; float2 uv : TEXCOORD0; float2 surface : TEXCOORD1; };
-            struct DepthVaryings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation uint surface : TEXCOORD1; float3 positionWS : TEXCOORD2; };
+            struct DepthVaryings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation uint surface : TEXCOORD1; float3 positionWS : TEXCOORD2; nointerpolation float buildY : TEXCOORD3; };
             DepthVaryings vert(Attributes v, uint instanceID : SV_InstanceID)
             {
                 float3 p, n; float4 c; bool varOn; uint seed;
                 SE_Variant(instanceID, v.vcolor.a, v.positionOS, varOn, seed);
                 SE_InstanceTransform(instanceID, v.positionOS, v.normalOS, v.uv, p, n, c);
-                DepthVaryings o; o.positionCS = TransformWorldToHClip(p); o.uv = v.uv; o.surface = (uint)v.surface.x; o.positionWS = p; return o;
+                DepthVaryings o; o.positionCS = TransformWorldToHClip(p); o.uv = v.uv; o.surface = (uint)v.surface.x; o.positionWS = p; o.buildY = SE_BuildDecode(instanceID, c).x; return o;
             }
-            half4 frag(DepthVaryings i) : SV_Target { SE_LensClip(i.positionWS, i.positionCS); if (i.surface == 12u) clip(SAMPLE_TEXTURE2D(_LeavesTex, sampler_LeavesTex, i.uv).a - .35h); return 0; }
+            half4 frag(DepthVaryings i) : SV_Target { SE_LensClip(i.positionWS, i.positionCS); clip(i.buildY - i.positionWS.y); if (i.surface == 12u) clip(SAMPLE_TEXTURE2D(_LeavesTex, sampler_LeavesTex, i.uv).a - .35h); return 0; }
             ENDHLSL
         }
     }

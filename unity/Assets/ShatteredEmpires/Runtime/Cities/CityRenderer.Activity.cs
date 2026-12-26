@@ -25,6 +25,7 @@ namespace SE.Runtime.Cities
             AnimateTurrets(time);   // turret heads draw at every zoom, before the close-range cut below
             AnimateSiloDoors();     // so do the silo blast doors (CityRenderer.SiloDoors.cs)
             AnimateDefenceSlots(time, distance);   // fb/turrets: the empty defence slots' blue outlines (CityRenderer.DefenceSlots.cs)
+            UpdateConstruction(time, focus, distance);   // fb/construct: the staged building sites, every zoom (CityRenderer.Construction.cs)
             float windSpeed = math.clamp(math.length(wind), .1f, 3f);
             var direction = math.normalizesafe(new float2(wind.x, wind.z), new float2(1, .3f));
             float flagYaw = math.atan2(-direction.y, direction.x);
@@ -54,7 +55,7 @@ namespace SE.Runtime.Cities
                 float facing = b.HasYaw ? b.Yaw : 0;
                 math.sincos(facing, out float sn, out float cs);
                 float3 Local(float lx, float lz, float lift) => new float3(x + lx * cs + lz * sn, y + lift, z - lx * sn + lz * cs);
-                if (!b.Done && b.Progress > 0 && b.Progress < 100 && b.State != "paused")
+                if (!ConstructionOn && !b.Done && b.Progress > 0 && b.Progress < 100 && b.State != "paused")
                 {
                     // Slow crane slew and traveling load reflect an active project only.
                     if (b.Progress >= 25 && b.Progress <= 85)

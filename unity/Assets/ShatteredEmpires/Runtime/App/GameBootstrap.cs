@@ -1175,6 +1175,7 @@ namespace SE.Runtime.App
         }
 
         float fireAt;
+        float constructionFxAt;   // fb/construct: the next building-completion burst allowed
         void PresentEvents()
         {
             var world = session.World;
@@ -1506,6 +1507,30 @@ namespace SE.Runtime.App
                     if (Near(dustAt, reach)) fx.StageDust(dustAt, d.w);
                 }
                 city.StageDust.Clear();
+            }
+            // fb/construct: building sites (CityRenderer.Construction.cs): weld sparks and digging dust close up, and a structure's
+            // completion (the scaffold struck: dust rolls off the site and a flash in the owner's colour)
+            if (city.ConstructionFx.Count > 0)
+            {
+                foreach (var e in city.ConstructionFx)
+                {
+                    var at = new float3(world.Grid.NearX(e.At.x, rts.Focus.x), e.At.y, e.At.z);
+                    if (e.Kind >= 2)
+                    {
+                        // at most a few a second, and not from the operational view (a battle completes many at once)
+                        if (rts.Distance < 40f && Time.unscaledTime >= constructionFxAt && Near(at, Mathf.Min(reach, 45f)))
+                        {
+                            constructionFxAt = Time.unscaledTime + .3f;
+                            fx.StageDust(at, e.Radius); fx.UpgradeFlash(at, e.Radius, session.CivColor(e.Owner).xyz);
+                        }
+                    }
+                    else if (rts.Distance < 16f && Near(at, Mathf.Min(reach, 30f)))
+                    {
+                        if (e.Kind == 0) fx.WeldSparks(at, .55f);
+                        else fx.RubbleDust(at, atmosphere.WindMap, .1f);
+                    }
+                }
+                city.ConstructionFx.Clear();
             }
             // R23: an upgrade landing: a flash and settling scaffold dust over the new look
             if (session.Structures.Upgraded.Count > 0)

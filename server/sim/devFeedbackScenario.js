@@ -1159,3 +1159,82 @@ export function stageTurrets(game, key) {
     } },
   };
 }
+
+// ------------------------------------------------------------------ 'fbconstruct' (fb/construct, 2026-12-26)
+// Buildings going up, for the construction captures (user: "work on the construction graphics and visuals"). Your
+// headquarters at Tier III with base facilities under construction at fixed progress (10, 35, 60 and 85 %), one finished
+// facility in the middle of a level upgrade, one finished beside them for comparison, and one facility a few percent short
+// of done that completes about 40 s after staging (the finishing moment). Out on the field line: a turret, a bunker, an
+// AA battery and a guard post under construction. Progress is held still by a very long build time (the ordinary
+// construction step keeps running; no engineers are near, so field structures stand still too). The client
+// (GameBootstrap.FeedbackShots.cs, group 'construct') frames each at combat and tactical zoom and the base at operational zoom.
+export function stageConstruct(game) {
+  const me = game.civs[0];
+  game.units.clear(); game.movers.clear(); game.projectiles.clear();
+  me.age = Math.max(me.age, 3);
+  me.res = { materials: 9000, energy: 9000 };
+  const home = game.sites.find((s) => s.owner === me.id && s.hq) || game.sites.find((s) => s.slots);
+  if (!home) return { error: 'No base to stage on.' };
+  home.tier = Math.max(home.tier || 1, 3);
+  const hold = (b, p, seconds) => {
+    b.done = false; b.state = 'construction'; b.progress = p;
+    // the remaining work takes `seconds` at the base rate (1); otherwise practically forever
+    b.buildTime = seconds ? seconds / Math.max(1e-3, 1 - p) : 1e9;
+    b.hp = b.maxHp * (.34 + .66 * p);
+  };
+  const sites = [];
+  const plan = [['depot', .10], ['power_plant', .35], ['barracks', .60], ['motor_works', .85], ['heavy_weapons', 1], ['airfield', .97, 40], ['missile_silo', 1]];
+  for (const [type, p, seconds] of plan) {
+    let b = [...game.buildings.values()].find((x) => x.site === home.id && x.type === type);
+    if (!b) {
+      const tile = openSlots(game, home)[0];
+      if (tile === undefined) continue;
+      b = addFacility(game, me, home, type, tile, { instant: true });
+    }
+    if (!b?.id) continue;
+    if (p < 1) hold(b, p, seconds);
+    sites.push({ id: b.id, type, x: b.x, z: b.z, yaw: b.yaw || 0, progress: Math.round(p * 100), finisher: !!seconds });
+  }
+  // a finished facility in the middle of a level upgrade (the scaffold at its second quarter)
+  const upg = sites.find((s) => s.type === 'heavy_weapons');
+  if (upg) { const b = game.buildings.get(upg.id); b.project = { kind: 'level', level: 2, left: 6e8, total: 1e9 }; upg.upgrading = true; }
+  // the field line: defences under construction on open ground beside the base
+  const w = game.world;
+  const dry = (p) => { const t = tileAt(p.x, p.z); return t >= 0 && !isWater(w.terr[t]) && !w.river[t] && !w.lake?.[t] && w.terr[t] !== T.FOREST && w.terr[t] < T.MOUNTAIN; };
+  const elevAt = (x, z) => w.elev[tileAt(wrapX(x), z)] ?? 0;
+  const fieldPlan = [['turret', .45], ['bunker', .70], ['aa_battery', .20], ['guard_post', .90], ['turret', 1]];
+  const gap = 1.0, nF = fieldPlan.length;
+  const lineAt = (c, d, n) => { const pts = []; for (let i = 0; i < n; i++) { const o = (i - (n - 1) / 2) * gap; pts.push({ x: wrapX(c.x - d.z * o), z: c.z + d.x * o }); } return pts; };
+  let best = null, bestScore = Infinity;
+  for (let a = 0; a < 24; a++) for (const r of [4.5, 5.5, 6.5, 8, 9.5]) {
+    const ang = a / 24 * Math.PI * 2, d = { x: Math.cos(ang), z: Math.sin(ang) };
+    const c = { x: wrapX(home.x + d.x * r), z: home.z + d.z * r };
+    const pts = lineAt(c, d, nF);
+    if (!pts.every((p) => dry(p) && w.owner[tileAt(p.x, p.z)] === me.id)) continue;
+    const e = pts.map((p) => elevAt(p.x, p.z)), score = Math.max(...e) - Math.min(...e) + r * .004;
+    if (score < bestScore) { bestScore = score; best = { c, d }; }
+  }
+  if (!best) best = { c: { x: wrapX(home.x + 6), z: home.z }, d: { x: 1, z: 0 } };
+  const yaw = Math.atan2(best.d.x, best.d.z);
+  const field = [];
+  lineAt(best.c, best.d, nF).forEach((p, i) => {
+    const [type, prog] = fieldPlan[i], def = ACTION_BUILDINGS[type];
+    for (const r of [0, .25, .5, .8, 1.2]) for (let k = 0; k < (r ? 12 : 1); k++) {
+      const q = { x: wrapX(p.x + Math.sin(k * Math.PI / 6) * r), z: p.z + Math.cos(k * Math.PI / 6) * r };
+      if (siteRefusal(game, me, def, type, q, yaw, [])) continue;
+      const b = addFacility(game, me, null, type, tileAt(q.x, q.z), { instant: true, point: { x: q.x, z: q.z, yaw } });
+      if (!b?.id) continue;
+      if (prog < 1) hold(b, prog);
+      field.push({ id: b.id, type, x: b.x, z: b.z, yaw, progress: Math.round(prog * 100) });
+      return;
+    }
+  });
+  game.territoryDirty = true;
+  game.refreshVisibility();
+  return {
+    reply: { t: 'ack', scenario: {
+      name: 'fbconstruct', arena: home.tile, A: [], B: [],
+      fb: { home: { id: home.id, x: home.x, z: home.z }, field: best.c, row: { x: best.d.x, z: best.d.z }, yaw, sites, defences: field },
+    } },
+  };
+}

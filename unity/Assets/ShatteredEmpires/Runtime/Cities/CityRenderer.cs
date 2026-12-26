@@ -646,6 +646,7 @@ namespace SE.Runtime.Cities
             if (b.HasYaw) yaw = b.Yaw;
             // a defense near a road stands beside it, never on the carriageway
             if (b.HasPosition) { var side = RoadsidePosition(b, new float2(cx, cz)); cx = side.x; cz = side.y; }
+            if (capturing) { capX = cx; capZ = cz; capYaw = yaw; }   // fb/construct: where the site stands (CityRenderer.Construction.cs)
             var district = Districts.At(b.Tile);
             styleSeed = district?.Seed ?? seed;
             float4 civ = CivColor(b.Owner);
@@ -662,6 +663,7 @@ namespace SE.Runtime.Cities
             int era = Math.Max(0, Math.Min(4, b.Era >= 0 ? b.Era : Age));
             if (!b.Done)
             {
+                if (ConstructionOn) return;   // fb/construct: every site is drawn by the generic staged site (CityRenderer.Construction.cs)
                 if (!DefenseSite(b, cx, cz, yaw)) ComposeSite(b, cx, cz, yaw, seed);
                 return;
             }
@@ -1966,6 +1968,7 @@ namespace SE.Runtime.Cities
             DrawTurrets(images);
             DrawSiloDoors(images);   // CityRenderer.SiloDoors.cs
             DrawDefenceSlots(images);   // CityRenderer.DefenceSlots.cs
+            DrawConstruction(images);   // fb/construct: staged building sites (CityRenderer.Construction.cs)
         }
 
         void DisposeCell(Cell c)
@@ -1988,6 +1991,7 @@ namespace SE.Runtime.Cities
             DisposeTurrets();
             DisposeSiloDoors();
             DisposeDefenceSlots();
+            DisposeConstruction();
             Territory.Dispose();
         }
     }
