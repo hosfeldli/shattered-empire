@@ -44,6 +44,10 @@ namespace SE.Runtime.Rendering
         // the ground height under the masks (a coarse grid): crater quads drape on it, so every quad over a pixel lies on
         // the same surface and reads the masks at the same place (a flat quad at its own height read them a little off)
         const int HeightN = 65;
+        const float MinRedraw = .2f;
+        bool dirty;
+        float drawnAt;
+        float4 heightRect = new float4(float.NaN);
         readonly Texture2D heights;
         readonly float[] heightData = new float[HeightN * HeightN];
         readonly RenderTexture mask, mask2;
@@ -166,18 +170,21 @@ namespace SE.Runtime.Rendering
             var cam = images.Camera;
             if (cam == null) return;
             int total = 0;
-            bool changed = !drawn;
             for (int i = 0; i < sources.Count; i++)
             {
                 total += sources[i].Count;
-                if (seen[i] != sources[i].Version) { seen[i] = sources[i].Version; changed = true; }
+                if (seen[i] != sources[i].Version) { seen[i] = sources[i].Version; dirty = true; }
             }
+            bool changed = !drawn || dirty;
             if (total == 0) { if (changed) { drawn = true; ClearMask(); } return; }
             if (!ViewRect(cam, groundY, out float2 vmin, out float2 vmax)) return;
             float vside = math.cmax(vmax - vmin);
             bool covered = drawn && vmin.x >= rect.x && vmin.y >= rect.y && vmax.x <= rect.x + rect.z && vmax.y <= rect.y + rect.z
                 && (vside * Margin * 1.8f >= rect.z || rect.z <= MinSide * 1.01f);
             if (!changed && covered) return;
+            // new or fading craters alone redraw at most five times a second: a busy battle adds craters every frame, and a
+            // hole showing a few frames after its blast is hidden by the blast itself
+            if (covered && drawn && Time.unscaledTime - drawnAt < MinRedraw) return;
             if (!covered)
             {
                 float side = math.clamp(vside * Margin, MinSide, MaxSide);
@@ -197,11 +204,8 @@ namespace SE.Runtime.Rendering
             Graphics.ExecuteCommandBuffer(cmd);
         }
 
-        void Draw(WrapImages images, Func<float, float, float> groundY)
+        void FillHeights(WrapImages images, Func<float, float, float> groundY)
         {
-            drawn = true;
-            Redraws++;
-            float inv = 1f / rect.z;
             for (int y = 0; y < HeightN; y++)
                 for (int x = 0; x < HeightN; x++)
                 {
@@ -211,6 +215,17 @@ namespace SE.Runtime.Rendering
                 }
             heights.SetPixelData(heightData, 0);
             heights.Apply(false, false);
+        }
+
+        void Draw(WrapImages images, Func<float, float, float> groundY)
+        {
+            drawn = true;
+            dirty = false;
+            drawnAt = Time.unscaledTime;
+            Redraws++;
+            float inv = 1f / rect.z;
+            // the ground under the window only changes when the window moves
+            if (!heightRect.Equals(rect)) { heightRect = rect; FillHeights(images, groundY); }
             var r = new Vector4(rect.x, rect.y, inv, inv);
             cmd.Clear();
             cmd.SetRenderTarget(targets, mask);
