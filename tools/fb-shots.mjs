@@ -96,6 +96,10 @@ for (const biome of biomes) {
   // --scenario=construct (fb/construct, 2026-12-26): buildings going up ('fbconstruct'): your base expanding, a facility finishing, each
   // facility at 10/35/60/85 %, one in a level upgrade, and a turret, bunker, AA battery and guard post under construction (group 'construct', about 3 minutes)
   if (arg('scenario', '') === 'construct') args.push('-battle', 'fbconstruct', '-fb-only', 'construct');
+  // --scenario=flames (fb/flames, 2026-12-26): every fire in one staging ('fbflames'): the flamethrower turret at levels I-III,
+  // the flame troopers, a burning building and wreck, the forest fire and the burning base at mid zoom and at night (group
+  // 'flames', about 2 minutes). Before frames: --perf-off=flames
+  if (arg('scenario', '') === 'flames') args.push('-battle', 'fbflames', '-fb-only', 'flames');
   if (arg('scenario', '') === 'rubbleold') args.push('-battle', 'fbrubbleold', '-fb-only', 'rubble', '-perf-off', 'rubble');
   // --scenario=art (artaudit, 2026-12-23): every ring facility, field structure, infantry type and aircraft, settlements, point sites, a bridge (group 'art', about 4 minutes)
   if (arg('scenario', '') === 'art') args.push('-battle', 'fbart');

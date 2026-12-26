@@ -66,6 +66,8 @@ Shader "SE/Billboard"
             float4 _SE_FxWind;          // xyz wind (world)
             float _SE_SmokeLight;       // trailer pass 4 smokelight: 1 fires light the smoke from inside and the sun rims it harder
             float4 _SE_FxLimits;        // x the largest screen height fraction a smoke puff may cover; y 1 = lit smoke with self-shadow
+            float _SE_FlameLook;        // fb/flames: 1 layered flames (turbulent flipbook, cooling sooty tips, billowing ribbons); 0 the old look (-perf-off flames)
+            float _DstBlend;            // the material's blend: 1 (One) additive, 10 (OneMinusSrcAlpha) alpha blended
 
             // Displacement and velocity under drag k and constant acceleration a over time t (exact for v' = a - k v).
             void SE_DragMotion(float3 v0, float3 a, float k, float t, out float3 offset, out float3 vel)
@@ -356,11 +358,22 @@ Shader "SE/Billboard"
                     float fr = frac(t * rate / 64 + frac(i.shape.z * .61)) * 64;
                     float f0 = floor(fr), fb = fr - f0, f1 = fmod(f0 + 1, 64);
                     float2 uv = clamp(i.uv, .005, .995);
+                    bool look = _SE_FlameLook > .5, body = _DstBlend > 5;
+                    if (look)
+                    {
+                        // fb/flames: turbulence on top of the simulation: scrolling noise bends the tongue, more toward its tips,
+                        // so neighbouring tongues on the same frame never sway alike
+                        float2 nq = float2(i.uv.x * 2.3 + i.shape.z, i.uv.y * 1.7 - t * (2.2 + frac(i.shape.z * .29) * 1.4));
+                        float2 bend = float2(noise(nq), noise(nq + 7.3)) - .5;
+                        uv = clamp(uv + bend * float2(.15, .07) * i.uv.y, .005, .995);
+                    }
                     if (frac(i.shape.z * .173) > .5) uv.x = 1 - uv.x;
                     half4 s0 = SAMPLE_TEXTURE2D(_SE_FlameAtlas, sampler_SE_FlameAtlas, (float2(fmod(f0, 8), floor(f0 / 8)) + uv) / 8);
                     half4 s1 = SAMPLE_TEXTURE2D(_SE_FlameAtlas, sampler_SE_FlameAtlas, (float2(fmod(f1, 8), floor(f1 / 8)) + uv) / 8);
                     half4 fs = lerp(s0, s1, (half)fb);
                     float heat = saturate(fs.r * (1.05 + i.shape.w * .25));   // a2 shots: the bodies read dim and see-through
+                    // fb/flames: hot at the root, cooling toward the tips, and a fast flicker per tongue
+                    if (look) heat = saturate(heat * lerp(1.15, .6, saturate(i.uv.y * 1.1)) * (.9 + .1 * sin(t * 23.0 + i.shape.z * 5.0)));
                     color = lerp(half3(.30, .025, .004), half3(.95, .26, .025), saturate(heat * 2.2));
                     color = lerp(color, half3(1, .58, .12), saturate(heat * 2.4 - .7));
                     color = lerp(color, half3(1, .9, .62), saturate(heat * 2.6 - 1.75));
@@ -369,6 +382,14 @@ Shader "SE/Billboard"
                     half halo = fs.g * (1 - fs.a) * .22;
                     color = lerp(color, half3(1, .4, .08) * i.color.rgb, saturate(halo * 2));
                     a = saturate(fs.a * 1.45 + halo) * i.color.a;
+                    if (look && body)
+                    {
+                        // the alpha-blended body: a solid flame mass whose thin, cool tips turn to soot and smoke, and no halo glow
+                        // (the additive core carries the glow)
+                        half soot = (half)(saturate((i.uv.y - .42) * 1.9) * saturate(1 - heat * 2.4));
+                        color = lerp(color, half3(.07h, .05h, .04h), soot * .85h);
+                        a = saturate(fs.a * 1.3) * i.color.a * (1 - .35 * soot);
+                    }
                     if (_SE_SoftParticles > .5)
                     {
                         float2 suv = GetNormalizedScreenSpaceUV(i.positionCS);
@@ -420,10 +441,20 @@ Shader "SE/Billboard"
                     float fine = fbm(float2(d.x * 3.1 - i.shape.z, d.y * 4.7 - t * 11.0));
                     float r = abs(d.x) + (roll - .5) * .95 + (fine - .5) * .4;
                     float body = 1 - smoothstep(.35, 1.0, r);
+                    if (_SE_FlameLook > .5)
+                    {
+                        // fb/flames: billowing, not a tube: big slow lobes rolling down the stream swell and pinch its width,
+                        // and its outer edge tears into separate tufts
+                        float lobe = fbm(float2(d.x * .8 + i.shape.z * 1.7, d.y * 1.3 - t * 4.3));
+                        r = abs(d.x) * (.8 + (lobe - .5) * 1.1) + (roll - .5) * 1.15 + (fine - .5) * .55;
+                        body = (1 - smoothstep(.25, .95, r)) * smoothstep(.12, .42, fine + (1 - abs(d.x)) * .4);
+                    }
                     float ends = smoothstep(-1.0, -.55, d.y) * (1 - smoothstep(.55, 1.0, d.y));
                     a = body * ends * i.color.a;
                     half hot = (half)saturate(.95 - r * 2.2);
                     color = lerp(i.color.rgb, half3(1.0h, .88h, .55h), hot * hot * .85h) * (1 + i.shape.w);
+                    // the alpha-blended body's ragged outer fringe darkens toward soot (real fuel fire smokes at its edges)
+                    if (_SE_FlameLook > .5 && _DstBlend > 5) color = lerp(color, half3(.16h, .07h, .03h), (half)(saturate((r - .5) * 2.2) * .55));
                 }
                 else if (i.kind > 2.5)
                 {

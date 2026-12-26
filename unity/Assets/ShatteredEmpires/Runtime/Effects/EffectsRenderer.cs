@@ -371,7 +371,7 @@ namespace SE.Runtime.Effects
         /// <summary>Continuous fire on a burning building: flames, embers and a smoke column.</summary>
         public void Fire(float3 p, float size) => Fire(p, size, size < .2f);
 
-        void Fire(float3 p, float size, bool vehicle)
+        void FireLegacy(float3 p, float size, bool vehicle)
         {
             // a burning vehicle (the game's wreck fires are the small ones) now and then cooks off rounds or fuel
             if (vehicle && R() < .006f) SecondaryExplosion(p);
@@ -576,6 +576,7 @@ namespace SE.Runtime.Effects
             Shader.SetGlobalVector(FxWindId, new Vector4(w.x, w.y, w.z, 0));
             float tier = math.saturate((Intensity - .25f) / 1f);
             Shader.SetGlobalVector(FxLimitsId, new Vector4(math.lerp(.16f, .5f, tier), Intensity >= .9f ? 1 : 0, 0, 0));
+            SetFlameLook();   // fb/flames: Billboard.shader's layered flame shading, off with -perf-off flames
             alphaRing.Draw(RenderResources.AlphaBlend, fxClock, bounds);
             addRing.Draw(RenderResources.Additive, fxClock, bounds);
         }
