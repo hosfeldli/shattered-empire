@@ -368,7 +368,7 @@ namespace SE.Runtime.Cities
                     // drill yard in front of the hall (team-edged), three timber hurdles on it
                     var yard = LocalToMap(center, c.Yaw, .17f, .27f);
                     GroundRect(yard, c.Yaw, 0, 0, .36f, .20f, -.0016f, new float3(.55f, .50f, .40f) * c.Tint, Rendering.SurfaceKind.Soil);
-                    GroundRoundOutline(yard, c.Yaw, .36f, .20f, .03f, .014f, -.0010f, team * c.Tint, Rendering.SurfaceKind.Plain);
+                    GroundRoundOutline(yard, c.Yaw, .36f, .20f, .03f, .014f, -.0010f, (Scheme ? math.lerp(team, PaintWhite, .5f) : team) * c.Tint, Rendering.SurfaceKind.Plain);   // fb/baseground: half white
                     for (int k = 0; k < 3; k++)
                     {
                         float lx = .06f + k * .11f;
@@ -402,7 +402,7 @@ namespace SE.Runtime.Cities
                     // a proof tank on a turntable at the works' front: the product, at any zoom
                     var at = LocalToMap(center, c.Yaw, -.26f, .31f);
                     GroundSector(at, 0, .13f, 0, 2 * math.PI, -.0016f, new float3(.58f, .58f, .54f) * c.Tint, Rendering.SurfaceKind.Concrete, 12);
-                    GroundSector(at, .13f, .152f, 0, 2 * math.PI, -.0010f, team * c.Tint, Rendering.SurfaceKind.Plain, 12);
+                    GroundSector(at, .13f, .152f, 0, 2 * math.PI, -.0010f, (Scheme ? math.lerp(team, PaintWhite, .5f) : team) * c.Tint, Rendering.SurfaceKind.Plain, 12);
                     const float turn = .6f;
                     math.sincos(turn, out float ts, out float tc);
                     var hull = Olive * 1.05f;

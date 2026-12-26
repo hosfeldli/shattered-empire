@@ -65,7 +65,9 @@ namespace SE.Runtime.Cities
             for (int i = 0; i < count; i++) for (int k = 0; k < 20; k++)
                 loop.Add(Catmull(nodes[(i + count - 1) % count], nodes[i], nodes[(i + 1) % count], nodes[(i + 2) % count], k / 20f));
             loop.Add(loop[0]);
-            result.Add(new CompoundRoute { Points = loop.ToArray(), Closed = true });
+            // fb/baseground: in the compound scheme the base's own roads are one asphalt (CityRenderer.BaseGround.cs)
+            var tar = Scheme ? RoadAsphalt : new float3(.286f, .288f, .296f);
+            result.Add(new CompoundRoute { Points = loop.ToArray(), Closed = true, BaseColor = tar, EndColor = tar });
             // Docking causeways: concrete spurs from the ring road to each socket's threshold.
             for (int i = 0; i < count; i++)
             {
@@ -74,6 +76,11 @@ namespace SE.Runtime.Cities
                 var end = new float2(lots[i].X, lots[i].Z) + front * (depth * .5f - .02f);
                 var points = new float2[12];
                 for (int k = 0; k < points.Length; k++) points[k] = math.lerp(nodes[i], end, k / (float)(points.Length - 1));
+                // fb/baseground: the access road to a plot is asphalt with kerbed pavements like the ring road it leaves (it was a
+                // concrete causeway laid half across the ring road)
+                if (Scheme) result.Add(new CompoundRoute { Points = points, Width = .19f, EndWidth = .23f, Pavement = true, EndPavement = .022f,
+                    BaseColor = tar, EndColor = tar, Surface = SurfaceKind.Asphalt, Lot = lots[i].Id });
+                else
                 result.Add(new CompoundRoute { Points = points, Width = .19f, EndWidth = .24f, Pavement = false,
                     BaseColor = CausewayConcrete, EndColor = CausewayConcrete, Surface = SurfaceKind.Concrete, Lot = lots[i].Id });
             }
@@ -117,13 +124,13 @@ namespace SE.Runtime.Cities
                 var hub = origin + radial * clear;
                 var trunk = new float2[24];
                 for (int k = 0; k < trunk.Length; k++) trunk[k] = math.lerp(mouth, hub, k / (float)(trunk.Length - 1));
-                result.Add(new CompoundRoute { Points = trunk });
+                result.Add(new CompoundRoute { Points = trunk, BaseColor = tar, EndColor = tar });
                 // where the trunk leaves the ring road and where its approaches fork: a junction apron, so the
                 // mouths read as real intersections rather than lanes overlapping at a point
-                result.Add(new CompoundRoute { Points = new[] { mouth }, Apron = .17f });
+                result.Add(new CompoundRoute { Points = new[] { mouth }, Apron = .17f, BaseColor = tar });
                 bool countryApproach = !PerfFlags.OffRoadFix && entry.Value.Any(x => world.RoadClass(x.tile, x.direction) == 1);
                 // (a dirt lane starting at the hub needs the mouth too: the asphalt trunk would end square there)
-                if (entry.Value.Count > 1 || countryApproach) result.Add(new CompoundRoute { Points = new[] { hub }, Apron = .16f });
+                if (entry.Value.Count > 1 || countryApproach) result.Add(new CompoundRoute { Points = new[] { hub }, Apron = .16f, BaseColor = tar });
                 foreach (var anchor in entry.Value)
                 {
                     var end = RoadCurve.Mid(world, anchor.tile, anchor.direction);
@@ -159,7 +166,7 @@ namespace SE.Runtime.Cities
                         continue;
                     }
                     // country roads (class 1) arrive as kerbless lanes in their own surface colour; streets keep the verge
-                    result.Add(new CompoundRoute { Points = points, EndWidth = RoadCurve.Width(cls),
+                    result.Add(new CompoundRoute { Points = points, EndWidth = RoadCurve.Width(cls), BaseColor = tar,
                         EndPavement = Sidewalked(anchor.tile) && cls >= 2 ? .048f : 0, Pavement = cls >= 2,
                         EndColor = StreetColor(anchor.tile, -1, cls, false) });
                 }
@@ -197,6 +204,17 @@ namespace SE.Runtime.Cities
                 if (distance < best - 1e-6f) { best = distance; keep = k; }
             }
             return keep >= 0 && keep != d;
+        }
+
+        /// <summary>fb/baseground: how many of a lane's points one drawn segment spans, so segments run about .12 long (SE_BaseYard2
+        /// dashes the centre line once per drawn segment).</summary>
+        static int LaneStride(CompoundRoute route)
+        {
+            int n = route.Points.Length;
+            if (n < 3) return 1;
+            float length = 0;
+            for (int k = 0; k + 1 < n; k++) length += math.distance(route.Points[k], route.Points[k + 1]);
+            return Mathf.Clamp(Mathf.RoundToInt(.12f / math.max(1e-4f, length / (n - 1))), 1, 4);
         }
 
         static float RouteHalf(CompoundRoute route, float sample)

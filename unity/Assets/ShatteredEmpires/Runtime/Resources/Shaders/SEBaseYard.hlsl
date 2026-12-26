@@ -187,4 +187,140 @@ half3 SE_BaseYard(half3 albedo, float3 wp, uint surface, float2 uv, inout half h
     return c;
 }
 
+// fb/baseground 2026-12-26: one designed compound instead of a patchwork. CityRenderer adds bit 256 to the yard bits when
+// the scheme is on (PerfFlags.OffBaseGround off); the low kind then picks one of four materials, each with one tone
+// across the whole base:
+//   10 soil      compacted gravel hardstand between everything (the compound's field): aggregate speckle, darker compacted
+//                wheel tracks, damp patches; with the edge bit it thins out into trodden earth and fades (alpha) into the
+//                terrain's verge, so there is no hard rim where the base meets the land
+//   1  concrete  poured aprons (the HQ plaza, the plots): one tone, thin joints that fade before they read as a grid,
+//                broom finish, hairline cracks, oil where vehicles stand
+//   5  asphalt   the roads: even dark tone, aggregate, sealed cracks; with the lane bit worn white edge lines, a dashed
+//                centre line (one dash per drawn segment, uv0.y), polished wheel paths and a dark gutter at the kerb
+//   0  paint     stencilled markings, faded and chipped
+// _SE_YardLook (CityRenderer, once per change): x lying snow on the map's look (boreal), y damp (wetland).
+float4 _SE_YardLook;
+
+static const half3 SEY2_Paint = half3(.80h, .79h, .75h);
+static const half3 SEY2_Snow = half3(.84h, .86h, .89h);
+
+half3 SE_BaseYard2(half3 albedo, float3 wp, uint surface, float2 uv, inout half height, inout half gloss, inout half alpha)
+{
+    uint kind = surface & 15u;
+    bool lane = (surface & 32u) != 0u;
+    bool edge = (surface & 64u) != 0u;
+    float2 p = wp.xz;
+    float fw = max(max(fwidth(p.x), fwidth(p.y)), 1e-5);
+    half near = (half)saturate(.03 / fw);
+    float g = SEY_Fbm(p * .45 + 3.7);
+    half3 c = albedo;
+    half snowTo = 0;   // how much lying snow this pixel takes (scaled by the look's snow below)
+
+    if (kind == 10u)
+    {
+        // gravel hardstand: broad compaction tone, aggregate speckle that settles to its average far off, scattered stones
+        c *= (half)lerp(.92, 1.06, SEY_Fbm(p * .9 + 5.1));
+        float sp = SEY_Noise(p * 120.0), sp2 = SEY_Noise(p * 47.0 + 3.0);
+        c *= 1.0h + (half)((sp - .5) * .24 + (sp2 - .5) * .12) * near;
+        half stone = (half)smoothstep(.84, .92, SEY_Noise(p * 210.0 + 7.0)) * near;
+        c = lerp(c, c * 1.22h, stone * .6h);
+        // compacted wheel tracks across the hardstand in three headings, each in its own regions: darker and smoother
+        half3 w3 = half3(SEY_Noise(p * .38 + 1.0), SEY_Noise(p * .38 + 8.0), SEY_Noise(p * .38 + 15.0));
+        w3 = saturate((w3 - .5h) * 3.0h);
+        half track = SEY_Tyres(p * .7, float2(1, 0), fw) * w3.x + SEY_Tyres(p * .7, float2(.5, .866), fw) * w3.y + SEY_Tyres(p * .7, float2(-.5, .866), fw) * w3.z;
+        track = min(track, 1.0h);
+        c *= 1.0h - track * .13h;
+        // damp low patches, darker and a little browner (more of them on a wetland map)
+        half damp = (half)smoothstep(.60 - _SE_YardLook.y * .15, .78, SEY_Fbm(p * .7 + 21.0));
+        c = lerp(c, c * half3(.80h, .78h, .75h), damp * .55h);
+        height = .55h + (half)sp * .45h * near - track * .2h;
+        gloss = .04h + damp * .05h + track * .03h;
+        snowTo = (half)smoothstep(.50, .70, SEY_Fbm(p * 1.1 + 13.0)) * (1.0h - track * .7h);
+        if (edge)
+        {
+            // the hardstand's rim (uv0.x: 1 inside, 0 outside) thins into trodden earth, then the terrain shows through
+            float t = uv.x;
+            float cover = t + (SEY_Fbm(p * 1.6 + 2.0) - .5) * .55 + (SEY_Noise(p * 8.0) - .5) * .18;
+            c = lerp(c * half3(.84h, .81h, .76h), c, (half)smoothstep(.30, .72, cover));
+            alpha = (half)smoothstep(.16, .60, cover);
+            // loose stones kicked out past the rim
+            alpha = max(alpha, (half)(smoothstep(.86, .92, SEY_Noise(p * 95.0)) * smoothstep(.02, .30, cover)) * near);
+            snowTo = max(snowTo, (half)saturate(1.0 - t * 1.4));
+        }
+    }
+    else if (kind == 1u)
+    {
+        // concrete aprons: 5 m poured panels in one tone, joints thin and gone before they read as a grid far off
+        const float S = .26;
+        float2 q = p / S;
+        float2 cell = floor(q), f = frac(q);
+        float h = SEY_Hash(cell), h3 = SEY_Hash(cell + 77.1);
+        float edgeD = min(min(f.x, 1 - f.x), min(f.y, 1 - f.y)) * S;
+        c *= (half)(.975 + h * .05);
+        c *= 1.0h + (half)(SEY_Noise(p * 90.0) - .5) * .08h * near;                   // broom finish
+        c *= (half)lerp(.95, 1.0, smoothstep(0.0, .02, edgeD));                       // a little grime along the joints
+        half crack = SEY_Crack(p + h * 9.0, 6.3, .0009, fw) * (half)step(h3, .25) * near;
+        half joint = SEY_Line(edgeD, .0013, fw) * near;
+        c *= 1.0h - crack * .22h;
+        c = lerp(c, c * half3(.76h, .755h, .74h), joint);
+        height -= joint * .8h + crack * .5h;
+        // oil where vehicles stand, a few drips
+        float o = SEY_Fbm(p * 2.6 + 41.0);
+        half stain = (half)(smoothstep(.72, .84, o) * smoothstep(.40, .60, SEY_Noise(p * .7 + 3.0)));
+        half drip = (half)(smoothstep(.82, .88, SEY_Noise(p * 15.0 + 9.0)) * smoothstep(.45, .7, o)) * near;
+        c = lerp(c, lerp(c, SEY_Oil, .55h), stain * .45h + drip * .25h);
+        gloss = max(gloss, stain * .30h);
+        snowTo = (half)smoothstep(.0, .02, .02 - edgeD) * .5h + (half)smoothstep(.72, .86, SEY_Fbm(p * 1.1 + 13.0)) * .45h;
+    }
+    else if (kind == 5u)
+    {
+        // asphalt: an even dark tone with aggregate, sealed cracks and a few darker patches
+        c *= (half)lerp(.93, 1.06, SEY_Fbm(p * 1.6 + 6.0));
+        c *= 1.0h + (half)(SEY_Noise(p * 110.0) - .5) * .14h * near;
+        half crack = SEY_Crack(p, 4.7, .0010, fw) * (half)smoothstep(.55, .70, SEY_Noise(p * 2.3 + 11.0)) * near;
+        c = lerp(c, SEY_Oil, crack * .40h);
+        gloss = max(gloss, crack * .25h);
+        float2 pq = p / .37 + .61;
+        float2 pc = floor(pq), pf = frac(pq);
+        float2 lo = float2(SEY_Hash(pc + 1.7), SEY_Hash(pc + 2.9)) * .5, hi = lo + .2 + float2(SEY_Hash(pc + 3.1), SEY_Hash(pc + 4.3)) * .3;
+        half patch = (half)(step(SEY_Hash(pc + 8.8), .06) * step(lo.x, pf.x) * step(pf.x, hi.x) * step(lo.y, pf.y) * step(pf.y, hi.y));
+        c = lerp(c, c * .84h, patch * .8h);
+        height -= crack * .6h;
+        if (lane)
+        {
+            // uv0.x runs across the carriageway (0..1), uv0.y along the drawn segment
+            float x = uv.x, k = min(x, 1 - x);
+            float wheel = exp(-pow((x - .28) / .08, 2)) + exp(-pow((x - .72) / .08, 2));
+            c *= 1.0h - (half)wheel * .10h;
+            gloss = max(gloss, (half)wheel * .10h);
+            float fx = max(fwidth(x), 1e-5);
+            half chip = (half)smoothstep(.30, .40, SEY_Fbm(p * 14.0 + 2.0));
+            half edgeLine = SEY_Line(abs(k - .075), .018, fx) * chip;
+            half dash = (half)(step(.18, frac(uv.y)) * step(frac(uv.y), .62));
+            half centre = SEY_Line(abs(x - .5), .016, fx) * dash * chip;
+            c = lerp(c, SEY2_Paint * (half)(.88 + .14 * g), saturate(edgeLine + centre) * .85h);
+            half gutter = (half)smoothstep(.035, .0, k);
+            c *= 1.0h - gutter * .35h;
+            height += (edgeLine + centre) * .3h - gutter * .4h;
+            snowTo = (half)smoothstep(.14, .02, k);   // ploughed into banks along the kerbs
+        }
+        else snowTo = (half)smoothstep(.74, .88, SEY_Fbm(p * 1.1 + 13.0)) * .4h;
+    }
+    else if (kind == 0u)
+    {
+        // stencilled paint: faded a little toward the ground under it, chipped through
+        c = lerp(c, SEY_Bare, .18h);
+        half chip = (half)smoothstep(.34, .28, SEY_Fbm(p * 11.0 + 2.0)) * (half)(.4 + .6 * near);
+        c = lerp(c, SEY_Bare * (half)(.85 + .2 * SEY_Noise(p * 2.3 + 11.0)), chip * .8h);
+    }
+
+    // one shared, neutral weathering over every surface (no tan wash): broad darker and paler areas
+    c *= (half)lerp(.90, 1.03, g);
+    // lying snow on a snowy map: drifts over the gravel, banks along the roads, a dusting in the slab joints
+    half snow = (half)saturate(_SE_YardLook.x) * snowTo;
+    c = lerp(c, SEY2_Snow * (half)(.94 + .08 * g), snow);
+    gloss = lerp(gloss, .18h, snow);
+    return c;
+}
+
 #endif

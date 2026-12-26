@@ -59,6 +59,7 @@ Shader "SE/Terrain"
         TEXTURE2D(_SE_BaseGroundTex);
         float _SE_DetailSoft;   // grain fix (2026-12-22, Atmosphere): >1 biases the close photo layers one notch blurrier
         float4 _SE_TerritoryParams;
+        float4 _SE_YardLook;   // fb/baseground (CityRenderer.BaseGround.cs): w 1 while the compound scheme is on
         // bodycam2 (2026-12-23): 1 while a body cam is open (GameBootstrap.BodyCam.cs): the territory border line is not drawn
         float _SE_FirstPerson;
         // Ring of influence edge (TerritoryField, 2026-11-18): _SE_InfluenceTex r = signed distance to the edge of the local
@@ -598,6 +599,22 @@ Shader "SE/Terrain"
                         // base-art 2026-12-13: a held base's slab is the draped yard overlay (SEBaseYard.hlsl); paving here only showed as a
                         // pale ring round its ragged rim, so the verge stays dirt and gravel, a little more trodden toward the base
                         apronAlbedo = lerp(apronAlbedo, apronAlbedo * .90h, paved);
+                        // fb/baseground: the verge round a held base is driven over: tyre tracks in the trodden earth in a few
+                        // headings, each in its own stretch, and the gravel thrown out of the yard thinning out into it
+                        UNITY_BRANCH if (_SE_YardLook.w > .5 && keep > .6h)
+                        {
+                            half track = 0;
+                            [unroll] for (int tk = 0; tk < 3; tk++)
+                            {
+                                float2 td = tk == 0 ? float2(1, 0) : tk == 1 ? float2(.5, .866) : float2(-.5, .866);
+                                float2 tr = float2(dot(wp.xz, td), dot(wp.xz, float2(-td.y, td.x)));
+                                half ta = (half)SE_Noise(float2(tr.x * 1.1, tr.y * 26.0) + tk * 7.3);
+                                half tb = (half)SE_Noise(float2(tr.x * .6 + 3.0, tr.y * 8.0) + tk * 3.1);
+                                half region = saturate(((half)SE_Noise(wp.xz * .35 + tk * 11.0) - .45h) * 3.0h);
+                                track = max(track, smoothstep(.58h, .76h, ta) * smoothstep(.35h, .70h, tb) * region);
+                            }
+                            apronAlbedo = lerp(apronAlbedo, apronAlbedo * half3(.72h, .70h, .66h), track * .55h * nearDetail);
+                        }
                         // a darker trodden berm where the apron meets the land
                         half berm = saturate(apron * (1.0h - apron) * 4.0h);
                         albedo = lerp(albedo, apronAlbedo, apron) * (1.0h - berm * .10h);

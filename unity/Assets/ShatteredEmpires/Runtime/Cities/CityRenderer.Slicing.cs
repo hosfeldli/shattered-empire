@@ -431,7 +431,7 @@ namespace SE.Runtime.Cities
                 {
                     // under the carriageways (lift below 0), in the ring road's asphalt
                     var tone = restored ? route.BaseColor : math.lerp(route.BaseColor, new float3(.36f, .35f, .31f), .30f);
-                    GroundDisc(route.Points[0], route.Apron, float.NegativeInfinity, -.0006f, tone, restored ? Yard(SurfaceKind.Asphalt) : SurfaceKind.Asphalt);
+                    GroundDisc(route.Points[0], route.Apron, float.NegativeInfinity, -.0006f, tone, restored ? Yard2(SurfaceKind.Asphalt) : SurfaceKind.Asphalt);
                     continue;
                 }
                 if (!restored && route.Lot >= 0) { LotApron(route); if (ComposeOverBudget) yield return false; continue; }   // env-art
@@ -450,23 +450,27 @@ namespace SE.Runtime.Cities
                     }
                     continue;
                 }
-                for (int k = 0; k + 1 < route.Points.Length; k++)
+                // fb/baseground: a held base's lanes are drawn in segments of about .12 (one centre-line dash each, SE_BaseYard2)
+                int stride = Scheme && restored ? LaneStride(route) : 1;
+                for (int k = 0; k + 1 < route.Points.Length; k += stride)
                 {
-                    var a = route.Points[k]; var b = route.Points[k + 1]; var sa = RouteSide(route, k); var sb = RouteSide(route, k + 1);
-                    float ha = RouteHalf(route, k), hb = RouteHalf(route, k + 1), t = (k + .5f) / (route.Points.Length - 1);
+                    int k1 = Mathf.Min(k + stride, route.Points.Length - 1);
+                    var a = route.Points[k]; var b = route.Points[k1]; var sa = RouteSide(route, k); var sb = RouteSide(route, k1);
+                    float ha = RouteHalf(route, k), hb = RouteHalf(route, k1), t = (k + k1) * .5f / (route.Points.Length - 1);
                     var color = math.lerp(route.BaseColor, route.EndColor, math.smoothstep(.3f, 1, t));
                     if (!restored) color = math.lerp(color, new float3(.36f, .35f, .31f), route.Surface == SurfaceKind.Asphalt ? .30f : .55f);   // env-art: dusty, weathered lot aprons
                     // base-art 2026-12-13: a held base's lanes are weathered yard roads (kerbed causeways, worn asphalt)
-                    CompoundBand(a, b, sa, sb, -ha, ha, -hb, hb, 0, color, restored ? Yard(route.Surface, LaneBit) : route.Surface);
+                    CompoundBand(a, b, sa, sb, -ha, ha, -hb, hb, 0, color, restored ? Yard2(route.Surface, LaneBit) : route.Surface);
                     if (!restored && ha > .05f) StreetWear(a, b, sa, sb, math.min(ha, hb), 0);   // env-art: abandoned streets and aprons
                     if (ComposeOverBudget) yield return false;
                     if (!route.Pavement) continue;
                     float pavement = math.lerp(.05f, route.EndPavement, math.smoothstep(.65f, 1, t));
                     if (pavement < .003f) continue;
                     // base-art 2026-12-13: held-base verges are dirty kerb concrete, not the palest strip on the map
-                    var verge = restored ? new float3(.47f, .465f, .44f) : new float3(.55f, .56f, .52f);
-                    var kerb = restored ? new float3(.54f, .535f, .50f) : new float3(.63f, .64f, .59f);
-                    var vergeKind = restored ? Yard(SurfaceKind.Concrete) : SurfaceKind.Concrete;
+                    // fb/baseground: in the compound scheme the pavements are the aprons' concrete and the kerbs its kerb stone
+                    var verge = restored ? (Scheme ? ApronConcrete * .97f : new float3(.47f, .465f, .44f)) : new float3(.55f, .56f, .52f);
+                    var kerb = restored ? (Scheme ? KerbConcrete : new float3(.54f, .535f, .50f)) : new float3(.63f, .64f, .59f);
+                    var vergeKind = restored ? Yard2(SurfaceKind.Concrete) : SurfaceKind.Concrete;
                     for (int side = -1; side <= 1; side += 2)
                     {
                         var middle = (a + b + (sa * (ha + .025f) + sb * (hb + .025f)) * side) * .5f;
@@ -563,6 +567,10 @@ namespace SE.Runtime.Cities
             float glow = site.Memory ? 0f : 1f;
             float foundation = FoundationRadius(origin, lots);
 
+            // fb/baseground: the gravel hardstand and the plaza in the compound's one material scheme (CityRenderer.BaseGround.cs)
+            if (Scheme) BaseHardstand(site, origin, nodes, foundation, tier, team, glow, memory);
+            else
+            {
             // the shared round foundation, its kerb and a darker skirt where it meets the land
             // base-art 2026-12-13: weathered yard slab (SEBaseYard.hlsl) whose rim breaks up into gravel and dirt over the
             // terrain's verge instead of a kerbed disc ending in a hard circle
@@ -579,6 +587,7 @@ namespace SE.Runtime.Cities
             {
                 float a = k * math.PI * .25f + math.PI * .125f;
                 GroundLight(origin + Polar(a) * .87f, a, new float3(.026f, .010f, .026f), new float3(1f, .86f, .62f), .45f * glow);
+            }
             }
 
             if (ComposeOverBudget) yield return false;
@@ -604,11 +613,22 @@ namespace SE.Runtime.Cities
                 // 0.9.0: a troop producer stands turned round (doors outwards, server actionBases.exitsOutward); its pad's
                 // hazard threshold and the tier wall's gate follow the building's front, not the parcel's
                 bool outward = built && building.HasYaw && math.cos(building.Yaw - lot.Yaw) < 0;
+                if (Scheme)
+                {
+                    // fb/baseground: plots and spokes in the compound scheme (CityRenderer.BaseGround.cs)
+                    if (built) SocketPadV2(center, lot.Yaw, w, d, building.Type, memory, alt, outward);
+                    else if (open) OpenSocketV2(center, lot.Yaw, w, d, team, glow, memory, alt);
+                    else if (needs > 0) LockedSocketV2(center, lot.Yaw, w, d, needs, memory, alt);
+                    if (built || open) DockingSpoke(origin, nodes[i], hubY, team, built && building.Done, glow, memory);
+                }
+                else
+                {
                 if (built) SocketPad(center, lot.Yaw, w, d, building.Type, team, memory, alt, outward);
                 else if (open) OpenSocket(center, lot.Yaw, w, d, team, glow, memory, alt);
                 else if (needs > 0) LockedSocket(center, lot.Yaw, w, d, needs, memory, alt);
                 // (2026-11-19: the identity glyph moved off the causeway onto the building's roof, CityRenderer.FacilityIdentity.cs)
                 if (built || open) DockingArm(origin, nodes[i], hubY, team, built && building.Done, glow, memory);
+                }
                 // fb/baseclean (2026-12-24, user: "remove the barricades and the fake watch tower"): no tier walls behind the
                 // sockets (barrier blocks, T-wall runs, watch towers): the city wall is the only perimeter
                 if (ComposeOverBudget) yield return false;

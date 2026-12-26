@@ -45,6 +45,7 @@ namespace SE.Runtime.Cities
             h = Mix(h, site.Id); h = Mix(h, site.Tile); h = Mix(h, site.Owner); h = Mix(h, site.Tier); h = Mix(h, site.VisualTier);
             h = Mix(h, site.Capacity); h = Mix(h, site.DefenseLevel); h = Mix(h, site.Memory ? 1 : 0); h = Mix(h, site.Headquarters != 0 ? 1 : 0); h = Mix(h, site.RazedTier); h = Mix(h, RubbleSig(site));
             h = Mix(h, site.X); h = Mix(h, site.Z); h = Mix(h, site.Kind);
+            h = Mix(h, PerfFlags.OffBaseGround ? 1 : 0); h = Mix(h, UI.Minimap.BiomeLook);   // fb/baseground: the scheme and the map look's gravel
             // maturity only grew the settlement houses outside the compound (removed 2026-11-18); kept for the legacy A/B key
             if (PerfFlags.LegacyBaseKey) h = Mix(h, (long)Mathf.FloorToInt(site.Maturity));
             if (PerfFlags.LegacyBaseKey) h = Mix(h, world.RoadRevision);

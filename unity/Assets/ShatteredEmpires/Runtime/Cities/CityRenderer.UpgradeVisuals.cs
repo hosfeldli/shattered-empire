@@ -36,7 +36,8 @@ namespace SE.Runtime.Cities
             tier = Mathf.Clamp(Mathf.Max(tier, site.DefenseLevel), 1, 3);
             float apron = tier == 1 ? 0f : tier == 2 ? .26f : .40f;
             // the apron: packed gravel outside the slab, so a higher tier reads as a larger footprint
-            if (apron > 0) GroundBand(origin, foundation + .06f, foundation + .10f + apron, -.0054f, Gravel * memory, Yard(SurfaceKind.Concrete, EdgeBit));
+            // (fb/baseground: in the compound scheme the hardstand itself widens with the tier, CityRenderer.BaseGround.cs)
+            if (apron > 0 && !Scheme) GroundBand(origin, foundation + .06f, foundation + .10f + apron, -.0054f, Gravel * memory, Yard(SurfaceKind.Concrete, EdgeBit));
             // fb/citywalls: the wall is the server's (city_wall / city_gate pieces laid by the perimeter, CityRenderer.Walls.cs):
             // no perimeter, no wall
             WallRubble(site, origin, memory);   // fb/citywalls2: the rubble of destroyed wall pieces

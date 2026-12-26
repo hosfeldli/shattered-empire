@@ -321,11 +321,13 @@ namespace SE.Runtime.Cities
                     Sig(c, Part.Box, .10f, .12f, .21f, new float3(.66f, .04f, .02f), accent, 0, .4f * glow);
                     for (int k = 0; k < 4; k++) Sig(c, Part.Box, -.21f + k * .205f, .125f, 0, new float3(.022f, .22f, .022f), Hazard);
                     var pad = LocalToMap(center, c.Yaw, .20f, .30f);
-                    GroundRect(pad, c.Yaw, 0, 0, .40f, .22f, -.0016f, new float3(.46f, .47f, .46f) * c.Tint, SurfaceKind.Concrete);
-                    GroundRoundOutline(pad, c.Yaw, .40f, .22f, .03f, .018f, -.0010f, accent * c.Tint, SurfaceKind.Plain);
+                    if (Scheme) GroundRect(pad, c.Yaw, 0, 0, .40f, .22f, -.0016f, ApronConcrete * .95f * c.Tint, Yard2(SurfaceKind.Concrete));
+                    else GroundRect(pad, c.Yaw, 0, 0, .40f, .22f, -.0016f, new float3(.46f, .47f, .46f) * c.Tint, SurfaceKind.Concrete);
+                    var padPaint = Scheme ? math.lerp(accent, PaintWhite, .5f) : accent;   // fb/baseground: the accent half toward white paint
+                    GroundRoundOutline(pad, c.Yaw, .40f, .22f, .03f, .018f, -.0010f, padPaint * c.Tint, SurfaceKind.Plain);
                     for (int k = 0; k < 2; k++)
                         for (int s = -1; s <= 1; s += 2)
-                            GroundRect(LocalToMap(center, c.Yaw, .20f + s * .028f, .27f + k * .08f), c.Yaw - s * .8f, 0, 0, .016f, .085f, -.0009f, accent * c.Tint, SurfaceKind.Plain);
+                            GroundRect(LocalToMap(center, c.Yaw, .20f + s * .028f, .27f + k * .08f), c.Yaw - s * .8f, 0, 0, .016f, .085f, -.0009f, padPaint * c.Tint, SurfaceKind.Plain);
                     break;
                 }
                 case "heavy_weapons":
