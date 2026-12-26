@@ -1515,19 +1515,22 @@ namespace SE.Runtime.App
                 foreach (var e in city.ConstructionFx)
                 {
                     var at = new float3(world.Grid.NearX(e.At.x, rts.Focus.x), e.At.y, e.At.z);
-                    if (e.Kind >= 2)
+                    if (e.Kind == 2)
                     {
                         // at most a few a second, and not from the operational view (a battle completes many at once)
                         if (rts.Distance < 40f && Time.unscaledTime >= constructionFxAt && Near(at, Mathf.Min(reach, 45f)))
                         {
                             constructionFxAt = Time.unscaledTime + .3f;
                             fx.StageDust(at, e.Radius); fx.UpgradeFlash(at, e.Radius, session.CivColor(e.Owner).xyz);
+                            audioDirector?.Construction(2, at, rts.Distance);   // fixall: construction sounds
                         }
                     }
+                    else if (e.Kind >= 3) audioDirector?.Construction(e.Kind, at, rts.Distance);   // fixall: hammering, the crane
                     else if (rts.Distance < 16f && Near(at, Mathf.Min(reach, 30f)))
                     {
                         if (e.Kind == 0) fx.WeldSparks(at, .55f);
                         else fx.RubbleDust(at, atmosphere.WindMap, .1f);
+                        audioDirector?.Construction(e.Kind, at, rts.Distance);   // fixall: the welder, the excavator
                     }
                 }
                 city.ConstructionFx.Clear();

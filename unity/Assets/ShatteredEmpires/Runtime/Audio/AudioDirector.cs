@@ -65,6 +65,7 @@ namespace SE.Runtime.Audio
             RecordedAudio.Load();
             // world round 3: the crack, staged collapse and fire-crackle cues, synthesized where no recording exists
             AudioSynth.FillWorldCues(RecordedAudio.Shots, RecordedAudio.Loops);
+            AudioSynth.FillConstructionCues(RecordedAudio.Shots);   // fixall: building-site cues (AudioSynth.Construction.cs)
             root = new GameObject("SE Audio");
             cameraTransform = cam.transform;
             previousListener = cam.GetComponent<AudioListener>();
@@ -184,6 +185,23 @@ namespace SE.Runtime.Audio
             PlayVoice("distant_blast", mapPos, .7f, 120f, 2, camDistance, delay + 6.5f);   // the cloud's long roll
             duck = Mathf.Max(duck, 1f);
             return delay;
+        }
+
+        /// <summary>
+        /// fixall (2026-12-26): a building-site sound from the near sites (CityRenderer.Construction.cs ConstructionFx): kind 0
+        /// a welder, 1 the excavator digging, 2 a structure finished, 3 hammering, 4 a crane hoisting. Quiet, close-up only,
+        /// from the pooled voices at priority 0 (never stealing one), at most four site sounds at once.
+        /// </summary>
+        public void Construction(int kind, float3 mapPos, float camDistance)
+        {
+            if (camDistance > 30f) return;
+            int busy = 0;
+            foreach (var x in voices) if (x.Key != null && x.Src.isPlaying && x.Key.StartsWith("cn_", StringComparison.Ordinal)) busy++;
+            if (busy >= 4 && kind != 2) return;
+            if (Vector3.Distance(listener.position, MapSpace.W(mapPos)) > 12f + camDistance * .5f) return;
+            string name = kind == 0 ? "cn_weld" : kind == 1 ? "cn_dig" : kind == 2 ? "cn_done" : kind == 3 ? "cn_hammer" : "cn_crane";
+            float volume = kind == 0 ? .2f : kind == 1 ? .3f : kind == 2 ? .42f : kind == 3 ? .26f : .22f;
+            PlayVoice(name, mapPos, volume * (1f - Mathf.Clamp01((camDistance - 10f) / 20f) * .6f), 1.2f, 0, camDistance, 0);
         }
 
         /// <summary>The air-raid siren for an inbound strategic strike (nuke pass), played at the view focus.</summary>
