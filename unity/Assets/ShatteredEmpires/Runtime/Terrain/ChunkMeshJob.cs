@@ -138,7 +138,7 @@ namespace SE.Runtime.Landscape
                 case 1: return new float3(0.30f, 0.33f, 0.27f);   // shallow floor
                 case 2: return new float3(.46f, .50f, .37f);   // temperate grass
                 case 3: return new float3(.51f, .51f, .40f);   // dry meadow
-                case 4: return new float3(.36f, .42f, .31f);   // forest floor
+                case 4: return new float3(.44f, .48f, .34f);   // forest floor (fb/forestfloor: near the grass, a touch darker and yellower; was .36 .42 .31)
                 case 5: return new float3(0.72f, 0.62f, 0.42f);   // desert
                 case 6: return new float3(0.55f, 0.57f, 0.52f);   // tundra
                 case 7: return new float3(.39f, .45f, .36f);   // marsh
@@ -179,7 +179,7 @@ namespace SE.Runtime.Landscape
             else if (Look == BiomeLook.Boreal)
             {
                 w.y = b == 6 ? 1f : b == 3 ? .45f : b == 2 ? .3f : b == 8 ? .35f : 0f;
-                w.w = b == 6 ? 1f : b == 3 ? .78f : b == 8 ? .72f : b == 2 ? .58f : b == 9 ? .6f : b == 4 ? .4f : b == 7 ? .25f : 0f;
+                w.w = b == 6 ? 1f : b == 3 ? .78f : b == 8 ? .72f : b == 2 ? .58f : b == 9 ? .6f : b == 4 ? .55f : b == 7 ? .25f : 0f;   // fb/forestfloor: the woods hold snow like the open ground (was .4: a dark floor under the spruce)
             }
             else if (Look == BiomeLook.Highland) w.w = b == 9 ? .35f : 0f;
             return w;
@@ -471,20 +471,21 @@ namespace SE.Runtime.Landscape
         }
 
         /// <summary>R13: the biome look's ground palette (hex colour before shading): a rocky desert's gravel, ochre sand and red
-        /// rock; a boreal map's cold grey-green, pale snowfields and dark needle floor; autumn's olive-gold grass and leaf litter.</summary>
+        /// rock; a boreal map's cold grey-green, pale snowfields and needle floor; autumn's olive-gold grass and leaf litter. fb/forestfloor
+        /// (2026-12-26): every wood's floor sits close to its grass in value and hue (the trees mark the forest from high up).</summary>
         float3 LookGround(int b, float3 c)
         {
             switch (Look)
             {
                 case BiomeLook.Desert:
-                    return b == 2 ? new float3(.60f, .54f, .40f) : b == 3 ? new float3(.67f, .58f, .42f) : b == 4 ? new float3(.50f, .46f, .34f)
+                    return b == 2 ? new float3(.60f, .54f, .40f) : b == 3 ? new float3(.67f, .58f, .42f) : b == 4 ? new float3(.58f, .52f, .38f)
                         : b == 5 ? new float3(.76f, .62f, .42f) : b == 8 ? new float3(.60f, .50f, .38f) : b == 9 ? new float3(.56f, .46f, .38f)
                         : b == 7 ? new float3(.47f, .47f, .36f) : c;
                 case BiomeLook.Boreal:
-                    return b == 2 ? new float3(.44f, .48f, .41f) : b == 3 ? new float3(.54f, .55f, .50f) : b == 4 ? new float3(.30f, .34f, .29f)
+                    return b == 2 ? new float3(.44f, .48f, .41f) : b == 3 ? new float3(.54f, .55f, .50f) : b == 4 ? new float3(.42f, .46f, .38f)
                         : b == 6 ? new float3(.62f, .64f, .63f) : b == 8 ? new float3(.47f, .49f, .43f) : c;
                 case BiomeLook.Autumn:
-                    return b == 2 ? new float3(.49f, .50f, .36f) : b == 3 ? new float3(.55f, .52f, .38f) : b == 4 ? new float3(.40f, .37f, .27f)
+                    return b == 2 ? new float3(.49f, .50f, .36f) : b == 3 ? new float3(.55f, .52f, .38f) : b == 4 ? new float3(.48f, .48f, .34f)
                         : b == 8 ? new float3(.50f, .50f, .37f) : c;
                 default: return c;
             }
@@ -1484,7 +1485,7 @@ namespace SE.Runtime.Landscape
                             else if (Season == 1) gc = math.lerp(gc, new float3(.62f, .53f, .32f), .35f);
                             if (Look == BiomeLook.Boreal && (b == 6 || b == 3 || b == 8)) gc = math.lerp(gc, new float3(.58f, .56f, .42f), .40f);   // tundra straw
                             if (g2Bio.w > .3f) gc = math.lerp(gc, new float3(.62f, .58f, .46f), .65f);   // round 2b: dry stalks through lying snow, not the summer green under it
-                            if (dense) gc *= .80f;   // shaded forest floor
+                            if (dense) gc *= .92f;   // shaded forest floor (fb/forestfloor: gentler, was .80)
                             color = new float4(gc, g2Class + math.min(g2Flowers, .98f) * .5f);
                             scale = .85f + variation * .30f;
                         }
