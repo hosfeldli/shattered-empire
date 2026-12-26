@@ -325,6 +325,10 @@ namespace SE.Runtime.App
                     yield return View("forest_low", TileAt(ft), 1.4f, 60f, 12f);
                     yield return View("forest_tactical", TileAt(ft), 5f, 150f);
                     yield return View("forest_operational", TileAt(ft), 16f, 150f);
+                    // fb/forestfloor (2026-12-26, user: the forest ground cover is too dark against the grass when zoomed out):
+                    // the same wood's edge from far and strategic zoom
+                    yield return View("forest_far", TileAt(ft), 40f, 150f, -1f, 3f);
+                    yield return View("forest_strategic", TileAt(ft), 85f, 150f, -1f, 4f);
                 }
                 else Debug.Log("FB-SHOTS ref: no forest edge");
                 // trees2 (vehicles lane, 2026-12-23): units at a wood's edge (staged by stageRef), framed from the open ground
