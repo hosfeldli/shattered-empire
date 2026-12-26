@@ -93,6 +93,9 @@ for (const biome of biomes) {
   // --scenario=craters (fb/craters, 2026-12-26): the same staging, shell craters only: on paving, in your yard and on grass at three
   // zooms, a heavy shelling of your yard and of open grass (overlapping craters), the aftermath (group 'craters', about 2.5 minutes)
   if (arg('scenario', '') === 'craters') args.push('-battle', 'fbbattlefx', '-fb-only', 'craters');
+  // --scenario=construct (fb/construct, 2026-12-26): buildings going up ('fbconstruct'): your base expanding, a facility finishing, each
+  // facility at 10/35/60/85 %, one in a level upgrade, and a turret, bunker, AA battery and guard post under construction (group 'construct', about 3 minutes)
+  if (arg('scenario', '') === 'construct') args.push('-battle', 'fbconstruct', '-fb-only', 'construct');
   if (arg('scenario', '') === 'rubbleold') args.push('-battle', 'fbrubbleold', '-fb-only', 'rubble', '-perf-off', 'rubble');
   // --scenario=art (artaudit, 2026-12-23): every ring facility, field structure, infantry type and aircraft, settlements, point sites, a bridge (group 'art', about 4 minutes)
   if (arg('scenario', '') === 'art') args.push('-battle', 'fbart');
