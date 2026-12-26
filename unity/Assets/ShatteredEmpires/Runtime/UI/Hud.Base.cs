@@ -21,7 +21,7 @@ namespace SE.Runtime.UI
     /// <item>Building wheel: the top segment is building upgrades (era level, any techs the server offers), then
     /// training (green progress ring and queued count per unit), missiles. Outer arc: rally, reinforce,
     /// repair, demolish. Several buildings (or bases) selected share one roster and batch-queue across them.</item>
-    /// <item>Build wheel (B / dock button): trench, road, sandbags, watchtower, bunker, AT, AA, outpost, new base;
+    /// <item>Build wheel (B / dock button): trench, road, watchtower, bunker, AT, AA, outpost, new base;
     /// support emplacements on the outer arc. Placement is validated by the server (own territory; defenses also on neutral ground,
     /// at ×3 beyond the ring of influence), and
     /// the reason is shown at the cursor.</item>
@@ -370,7 +370,7 @@ namespace SE.Runtime.UI
         // SubjectKey cache: the key only changes with the selection or a snapshot, so it is rebuilt (and its
         // strings allocated) only then, not every frame
         string subjectCache = "";
-        int subjectSnap = -1, subjectPickup, subjectObjective, subjectCount = -1, subjectSum, subjectXor, subjectCiv;
+        int subjectSnap = -1, subjectPickup, subjectObjective, subjectCount = -1, subjectSum, subjectXor, subjectCiv, subjectDefSlot;
         bool subjectUnits;
 
         string SubjectKey()
@@ -379,10 +379,10 @@ namespace SE.Runtime.UI
             foreach (int id in commander.SelectedBuildings) { sum += id * -1640531535; xor ^= id; }
             bool anyUnits = units.Selected.Count > 0;
             if (subjectSnap == session.Snapshots && subjectPickup == commander.SelectedPickup && subjectObjective == commander.SelectedObjective
-                && subjectCount == commander.SelectedBuildings.Count && subjectSum == sum && subjectXor == xor && subjectUnits == anyUnits && subjectCiv == session.CivId)
+                && subjectCount == commander.SelectedBuildings.Count && subjectSum == sum && subjectXor == xor && subjectUnits == anyUnits && subjectCiv == session.CivId && subjectDefSlot == commander.SelectedDefenceSlot)
                 return subjectCache;
             subjectSnap = session.Snapshots; subjectPickup = commander.SelectedPickup; subjectObjective = commander.SelectedObjective;
-            subjectCount = commander.SelectedBuildings.Count; subjectSum = sum; subjectXor = xor; subjectUnits = anyUnits; subjectCiv = session.CivId;
+            subjectCount = commander.SelectedBuildings.Count; subjectSum = sum; subjectXor = xor; subjectUnits = anyUnits; subjectCiv = session.CivId; subjectDefSlot = commander.SelectedDefenceSlot;
             subjectCache = ComputeSubjectKey();
             return subjectCache;
         }
@@ -393,7 +393,11 @@ namespace SE.Runtime.UI
             if (commander.SelectedObjective != 0)
             {
                 if (session.Objectives.TryGetValue(commander.SelectedObjective, out var s) && s.IsBase && s.Owner == session.CivId)
+                {
+                    // fb/turrets: an empty defence slot clicked in the world opens the perimeter wheel on it
+                    if (commander.SelectedDefenceSlot > 0 && s.Operational) return "dslot:" + s.Id + ":" + commander.SelectedDefenceSlot;
                     return s.Headquarters == 0 ? "ruin:" + s.Id : s.Operational ? "base:" + s.Id : "rebuild:" + s.Id;
+                }
                 return "";
             }
             if (commander.SelectedBuildings.Count > 0)
@@ -423,6 +427,11 @@ namespace SE.Runtime.UI
             if (string.IsNullOrEmpty(subject) || session.Spectator) return;
             if (subject.StartsWith("base:") && int.TryParse(subject.Substring(5), out int baseId)) OpenBaseWheel(baseId);
             else if (subject.StartsWith("ruin:") && int.TryParse(subject.Substring(5), out int ruinId)) OpenRuinWheel(ruinId);
+            else if (subject.StartsWith("dslot:"))
+            {
+                var parts = subject.Split(':');
+                if (parts.Length == 3 && int.TryParse(parts[1], out int slotSite) && int.TryParse(parts[2], out int defSlot)) OpenPerimeterWheel(slotSite, 0, defSlot);
+            }
             else if (subject.StartsWith("bld:")) OpenBuildingWheel(ParseIds(subject.Substring(4)));
             else if (subject.StartsWith("prod:")) OpenProductionWheel(ParseIds(subject.Substring(5)));
             else if (subject == "unit" && App.GameSettings.OpenUnitWheelOnSelection) OpenUnitWheel(false);
@@ -1048,21 +1057,24 @@ namespace SE.Runtime.UI
             int siteId = site.Id;
             var def = Defs?["CITY_DEFENSES"];
             var upgrade = def?["upgrade"];
-            int count = site.DefenseCount;
-            var item = new RadialItem { Id = "perimeter", Icon = "sandbags", Angle = PerimeterAngle };
+            // fb/turrets (2026-12-26): the perimeter is the wall and the two gate turrets (defence slots 5 and 6); the four
+            // sandbag positions are gone, the other slots take a turret each (their blue outlines, SlotTurretItem)
+            int pieces = Mathf.Max(1, ProtocolDecoder.Int(def?["pieces"], 2));
+            int missing = GateTurretsMissing(siteId);
+            var item = new RadialItem { Id = "perimeter", Icon = "fortify", Angle = PerimeterAngle };
             item.Progress = () => PerimeterProject(HqOf(siteId).Project) ? HqOf(siteId).WorksPct / 100f : -1f;
-            if (count < 6 || site.WallBreaches > 0)
+            if (PerimeterWorkDue(site))
             {
-                int missing = Mathf.Clamp(6 - count, 0, 6);
                 item.Cost = new JObject
                 {
-                    ["materials"] = Mathf.CeilToInt(ProtocolDecoder.Float(def?["cost"]?["materials"], 240) * missing / 6f),
-                    ["energy"] = Mathf.CeilToInt(ProtocolDecoder.Float(def?["cost"]?["energy"], 60) * missing / 6f)
+                    ["materials"] = Mathf.CeilToInt(ProtocolDecoder.Float(def?["cost"]?["materials"], 200) * missing / pieces),
+                    ["energy"] = Mathf.CeilToInt(ProtocolDecoder.Float(def?["cost"]?["energy"], 50) * missing / pieces)
                 };
                 item.Seconds = ProtocolDecoder.Int(def?["time"], 25);
                 // fb/citywalls: the perimeter also lays the city wall (gates at the roads), and a rebuild mends its breaches
-                item.Title = count >= 6 ? $"Mend the walls ({site.WallBreaches} breach{(site.WallBreaches == 1 ? "" : "es")})" : count > 0 ? $"Rebuild perimeter ({count}/6)" : "Build city perimeter";
-                item.Detail = () => "Four sandbag positions and two machine-gun turrets around the base (each sandbag position can take a turret at Tier II), and a wall round the city with gates at its roads. Hostile troops cannot pass the wall or its gates and their direct fire cannot cross it; artillery, mortars, missiles and aircraft still can. Uses no sites.";
+                item.Title = missing >= pieces && site.Wall == 0 ? "Build city perimeter" : missing > 0 ? $"Rebuild gate turrets ({pieces - missing}/{pieces})"
+                    : site.Wall == 0 ? "Build the city wall" : $"Mend the walls ({site.WallBreaches} breach{(site.WallBreaches == 1 ? "" : "es")})";
+                item.Detail = () => "A wall round the city with gates at its roads, and a machine-gun turret on the defence slot beside each gate. Hostile troops cannot pass the wall or its gates and their direct fire cannot cross it; artillery, mortars, missiles and aircraft still can. The other defence slots (blue outlines round the base) take a turret each from a Tier II base. Uses no sites.";
                 item.Enabled = () => HqOf(siteId).Project == null;
                 item.Reason = () => PerimeterProject(HqOf(siteId).Project) ? $"Under construction · {HqOf(siteId).WorksPct}%" : HqOf(siteId).Project != null ? "The headquarters is busy" : null;
                 item.Click = _ => Send(new JObject { ["c"] = "baseDefenses", ["site"] = siteId }, "Construction started", r =>
@@ -1070,7 +1082,7 @@ namespace SE.Runtime.UI
                     // blocked or contested outer lots are skipped (the rest are built and paid for pro rata)
                     int skipped = ProtocolDecoder.Int(r.Raw?["skipped"]), placed = ProtocolDecoder.Int(r.Raw?["placed"]);
                     if (r.Error == null && skipped > 0)
-                        commander.Say($"Perimeter: {placed} positions started · {skipped} blocked lots skipped (add them later)", true, Time.unscaledTime);
+                        commander.Say($"Perimeter: {placed} gate turret{(placed == 1 ? "" : "s")} started · {skipped} blocked slot{(skipped == 1 ? "" : "s")} skipped (clear it and add the turret later)", true, Time.unscaledTime);
                 });
                 return item;
             }
@@ -1907,7 +1919,7 @@ namespace SE.Runtime.UI
         // 2026-11-20 (Ticket 3): the New Base option is gone; the artillery emplacement takes its segment
         // fb/nooutpost (2026-12-24, user: "remove the outpost from the game and replace its spot with field repair"): the
         // Outpost's segment is the Field Repair (repair_point), which leaves the outer arc
-        static readonly string[] BuildWheelOrder = { "trench", "road", "barricade", "guard_post", "bunker", "turret", "aa_battery", "repair_point", "artillery_post" };
+        static readonly string[] BuildWheelOrder = { "trench", "road", "guard_post", "bunker", "turret", "aa_battery", "repair_point", "artillery_post" };
         /// <summary>Support emplacements on the outer arc (any other field building the server adds joins them).</summary>
         static readonly string[] BuildWheelExtras = { "sensor_post" };   // artaudit 2026-12-23: barbed wire removed
 
@@ -1966,10 +1978,9 @@ namespace SE.Runtime.UI
             bool neutralGround = ProtocolDecoder.Bool(d?["defense"]) || ProtocolDecoder.Bool(d?["neutral"]);
             if (neutralGround && influence != null)
                 desc += $" Can also go on neutral ground; costs ×{ProtocolDecoder.Float(influence["factor"], 2):0.#} more than {ProtocolDecoder.Int(influence["reach"], 8)} hexes beyond your territory.";
-            // 2026-11-18 road rule: every defense but the sandbag barricade stands beside roads (a click on one snaps off it)
-            bool offRoad = !newBase && key != "barricade" && ProtocolDecoder.Bool(d?["defense"]);
+            // 2026-11-18 road rule: every defense stands beside roads (a click on one snaps off it; fb/turrets: the sandbag barricade that could block one is gone)
+            bool offRoad = !newBase && ProtocolDecoder.Bool(d?["defense"]);
             if (offRoad) desc += " Not on roads: a click on one places it beside the road.";
-            else if (key == "barricade") desc += " May block a road.";
             return new RadialItem
             {
                 Id = "build:" + key, Icon = newBase ? "new_base" : Icons.BuildingKind(key), Title = name,

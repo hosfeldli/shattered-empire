@@ -15,10 +15,12 @@ import { ActionNavigation, centerOf, distance, dxBetween, footprintReach, MoverI
 import { TargetIndex } from './targetIndex.js';
 import { baseStreets, buildActionMap, denseWire, markDenseForest } from './actionMap.js';
 import { deployLine, moveGroup, ownedUnits, reachQuery, STANCES, stanceOf, stopUnit, unitMotion } from './actionOrders.js';
-import { actionCombat, bombard, canEngage } from './actionCombat.js';
+import { actionCombat, bombard, canEngage, damageActionTarget } from './actionCombat.js';
+import { burnStep } from './flames.js';   // fb/turrets: burning infantry
+import { slotWire } from './defenceSlots.js';   // fb/turrets: the empty defence slots in the site record
 import { airWire, patrolCommand, returnToBase, airAttack, areaPatrol } from './actionAir.js';
 import {
-  addFacility, advanceBase, armyCapacity, cancelTraining, connectSiteRoads, construct, constructDefense, cancelConstruction, cancelProject, demolish, establish, fortifyBase, headquarters, sandbagTurret,
+  addFacility, advanceBase, armyCapacity, cancelTraining, connectSiteRoads, construct, constructDefense, cancelConstruction, cancelProject, demolish, establish, fortifyBase, headquarters, onRoad, slotTurret,
   missileCommand, openSlots, productionStep, repairFacility, startUpgrade, cancelUpgrade, train, trenchLine, trenchRoadMask, useAbility,
   cityAA, incomeStep, upgradeBuilding, upgradeDefenses, settlementCost,
   cancelProduction, clearQueue, pauseProduction, productionWire, setPriority, setRepeat, raiseBaseWalls,
@@ -64,7 +66,7 @@ const GAME_LATE = Object.freeze(['convoys', 'groupSpent', 'garrisonQueue', 'ener
   'visSources', 'visPasses', 'obstacleLists', 'snapShare', 'tileScans', 'wpqCache', 'wireIndex', 'allSeen', 'snapStrings', 'snapPool',
   'snapVerify', 'soaViewers', 'flatViewers', 'observer', 'horde', 'speedVote', 'pendingSpeed', 'resumeSpeed', 'sandbox', 'sandboxReveal', 'adaptive',
   'navSpan', 'stepLog', 'fogBase', 'supplyStage', 'mapEvents', 'cxSeen', 'cxSec', 'cxLeft', 'matchReport', 'reportStaged',
-  'rocks', 'staticObs', 'wallIx', 'wallsVer', 'rubbleStats']);   // fb/citywalls; fb/rubble
+  'rocks', 'staticObs', 'wallIx', 'wallsVer', 'rubbleStats', 'burns']);   // fb/citywalls; fb/rubble; fb/turrets (flames.setAlight)
 // fb/rubble: what a structure leaves when it comes down (battlefield.js RUBBLE): kind by what it was built of
 const RUBBLE_OF = { town: RUBBLE_KIND.concrete, barracks: RUBBLE_KIND.brick, depot: RUBBLE_KIND.concrete, motor_works: RUBBLE_KIND.steel,
   power_plant: RUBBLE_KIND.steel, heavy_weapons: RUBBLE_KIND.steel, missile_silo: RUBBLE_KIND.steel, aa_battery: RUBBLE_KIND.steel,
@@ -922,7 +924,8 @@ export class ActionGame extends Game {
     this.time = this.tickN * DT;
     if (!this.sched) this.sched = new Scheduler([
       { name: 'navigation', fn: () => unitMotion(this, this.navSpan ?? 1), budget: 15 },
-      { name: 'combat', fn: () => actionCombat(this), budget: 15 },
+      // fb/turrets: burning infantry (flames.burnStep) takes its burn once a second, after the shots
+      { name: 'combat', fn: () => { actionCombat(this); if (this.burns?.length && this.tickN % 10 === 4) burnStep(this, 1, damageActionTarget); }, budget: 15 },
       { name: 'capture', every: 2, fn: () => this.captureStep(DT * 2), budget: 4 },
       { name: 'garrison', every: 2, phase: 1, fn: () => garrisonStep(this), budget: 1 },
       { name: 'income', fn: () => incomeStep(this, DT), budget: 1 },
@@ -1229,7 +1232,7 @@ export class ActionGame extends Game {
       case 'engineerUpgrade': return engineerUpgrade(this, civ, site);
       case 'centreTurret': return centreTurret(this, civ, site);
       case 'perimeterUpgrade': return perimeterUpgrade(this, civ, cmd.id ?? cmd.building, cmd.path);
-      case 'perimeterTurret': return sandbagTurret(this, civ, cmd.id ?? cmd.building);   // a sandbag position rebuilt as a turret
+      case 'perimeterTurret': return slotTurret(this, civ, cmd.site, cmd.slot);   // fb/turrets: a turret on an empty defence slot
       case 'outpostBuild': return { error: 'Outposts have left the game.', code: 'removed' };   // fb/nooutpost 2026-12-24
       case 'upgradeDefenses': return upgradeDefenses(this, civ, site);
       case 'terrain': {
@@ -1522,6 +1525,14 @@ export class ActionGame extends Game {
   // Pass 7 (perf): own perimeter defences / base engineers of a site. Inside a batch of siteWire calls (wireIndex !==
   // undefined: refreshVisibility's site loop, a viewer's site list) one pass over the buildings and units counts every
   // site at once instead of a pass per site; outside a batch the direct count, as before. Same numbers either way.
+  /** fb/turrets: bitmask of a base's defence slots holding a piece (bit slot), from the batch index inside a batch. */
+  slotMask(site, owner) {
+    if (this.wireIndex !== undefined) return this.wireIx().ps.get(site + ':' + owner) || 0;
+    let m = 0;
+    for (const b of this.buildings.values()) if (b.site === site && b.owner === owner && b.perimeterSlot) m |= 1 << b.perimeterSlot;
+    return m;
+  }
+
   siteCount(kind, site, owner) {
     if (this.wireIndex === undefined) return kind === 'def' ? [...this.buildings.values()].filter((b) => b.site === site && b.owner === owner && b.perimeterSlot).length
       : [...this.units.values()].filter((u) => u.auto && u.home === site && u.owner === owner).length;
@@ -1537,10 +1548,11 @@ export class ActionGame extends Game {
   wireIx() {
     let ix = this.wireIndex;
     if (!ix) {
-      ix = this.wireIndex = { def: new Map(), eng: new Map(), slots: new Map(), aa: new Set() };
+      ix = this.wireIndex = { def: new Map(), eng: new Map(), slots: new Map(), aa: new Set(), ps: new Map() };
       for (const b of this.buildings.values()) {
         if (b.perimeterSlot) {
           const k = b.site + ':' + b.owner; ix.def.set(k, (ix.def.get(k) || 0) + 1);
+          ix.ps.set(k, (ix.ps.get(k) || 0) | 1 << b.perimeterSlot);   // fb/turrets: the defence slots taken
           if (b.done && b.path === 'aa' && (b.level || 1) >= 2) ix.aa.add(k);
         }
         if (b.slot) { let set = ix.slots.get(b.site); if (!set) ix.slots.set(b.site, set = new Set()); set.add(b.slot); }
@@ -1571,6 +1583,7 @@ export class ActionGame extends Game {
       by: live ? s.by : -1, capture: live ? round(s.progress / s.captureTime * 100, 1) : 0, contested: live && s.contested, decaying: live && !!s.decaying,
       hq: hq?.id || 0, operational: !!hq?.done, build: hq ? round(hq.progress * 100, 1) : 0, tier: s.tier,
       defenseCount: own ? this.siteCount('def', s.id, civ.id) : undefined,
+      dslots: own && s.slots && s.defSlots ? slotWire(this, s, this.slotMask(s.id, civ.id), onRoad) : undefined,   // fb/turrets: the empty defence slots
       slots: own && s.slots ? this.openSlotsWire(s) : undefined, capacity: s.slots ? Math.min(7, 3 + (s.tier - 1) * 2) : undefined,
       defenseLevel: s.slots ? s.defenseLevel || 1 : undefined,
       wall: s.slots && s.wall ? s.wall : undefined, wallBreaches: own && s.wall ? wallBreaches(this, s) : undefined,   // fb/citywalls

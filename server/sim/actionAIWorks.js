@@ -1,8 +1,8 @@
 // AI works (2026-11-18, docs/gameplay-overhaul/AI_WORKS.md): field defenses, trench lines and perimeter upgrades for
 // the action-mode AI. Called from actionAI.planActionAI every plan tick (aiWorks) and from its Defending branch
 // (aiEmergencyWorks). Every structure goes through the player commands (constructDefense, with a dry run first, and
-// trenchLine), so the server's placement rules apply unchanged: own or neutral ground, the road offset (only sandbag
-// barricades on roads), the 2-hex snap, the x3 ring-of-influence surcharge.
+// trenchLine), so the server's placement rules apply unchanged: own or neutral ground, the road offset (no structure on a
+// road), the 2-hex snap, the x3 ring-of-influence surcharge.
 //
 // Plan, per AI base:
 //  * Threat axes, cached per base (recomputed every AI_WORKS.recompute s, or when an attack comes from a new
@@ -10,8 +10,8 @@
 //    hostile territory nearby, clustered into 1-4 axes by difficulty. Along each axis the first chokepoint (a bridge,
 //    or a narrow neck of passable ground between water and mountains) within reach moves the anchor forward.
 //  * Defenses: a quota per axis (difficulty, phase, recent attacks) filled with a mix by era and by what the enemy
-//    fields (watchtowers and bunkers early, anti-armour emplacements against armour, an AA battery against air, a
-//    sandbag barricade on a road crossing the axis). Lost structures fall under quota and are rebuilt.
+//    fields (watchtowers and bunkers early, anti-armour emplacements against armour, an AA battery against air; fb/turrets: the
+//    sandbag barricade is gone). Lost structures fall under quota and are rebuilt.
 //  * Trenches: a short connected line across the main axis in front of each base, lines at forward outposts, and
 //    lines just behind a front that has stopped moving (sooner in the late game).
 //  * Upgrades: era levels of the AI's own field defenses, the base perimeter bought, rebuilt and upgraded.
@@ -20,9 +20,9 @@
 // above the reserves buildArmy saves for (a new base, the next era), and stops while the army is below 60% of its floor.
 // Deterministic: no randomness, ordered scans only; cost bounded (a works pass every few seconds, a few dry runs).
 import { T, W, H, isWater, aiLevel } from './constants.js';
-import { NB, disk, dist as hexDist, idx } from './hex.js';
+import { disk, dist as hexDist, idx } from './hex.js';
 import { ACTION_BUILDINGS, ACTION_UNITS, CITY_DEFENSES, TIERS } from './actionDefinitions.js';
-import { armyCapacity, constructDefense, fieldCost, fortifyBase, headquarters, openSlots, settlementCost, trenchLine, upgradeBuilding, raiseBaseWalls } from './actionBases.js';
+import { armyCapacity, constructDefense, fieldCost, fortifyBase, gateTurretsMissing, headquarters, openSlots, settlementCost, trenchLine, upgradeBuilding, raiseBaseWalls } from './actionBases.js';
 import { wallBreaches, wallWork } from './cityWalls.js';   // fb/citywalls: the AI mends and raises its walls
 import { WALLS } from './baseMenuDefs.js';
 import { aiArmyLimit } from './actionProduction.js';
@@ -87,7 +87,6 @@ const along = (o, a, d, side = 0) => ({ x: wrapX(o.x + Math.sin(a) * d + Math.co
 const isVehicle = (u) => ['wheeled', 'tracked'].includes(ACTION_UNITS[u.type]?.move) && !ACTION_UNITS[u.type]?.air;
 const armed = (b) => { const d = ACTION_BUILDINGS[b.type]; return !!d?.field && !!d.attack && !b.perimeterSlot; };
 const round2 = (v) => Math.round(v * 100) / 100;
-const isBarricade = (o) => o.type === 'barricade' && !o.perimeterSlot;
 const VEHICLES = [ACTION_UNITS.armored_car, ACTION_UNITS.tank];
 const onMountain = (game, p) => { const t = tileAt(p.x, p.z), terr = t < 0 ? -1 : game.world.terr[t]; return t < 0 || terr === T.MOUNTAIN || terr === T.PEAK || terr === T.LAVA; };
 /** A road hex that wheeled or tracked hulls can use only along the road (a bridge deck, a causeway, a cutting or a
@@ -95,17 +94,13 @@ const onMountain = (game, p) => { const t = tileAt(p.x, p.z), terr = t < 0 ? -1 
 const vehicleRoadOnly = (game, t) => t >= 0 && !!game.world.road[t] && !!game.nav?.roadOnly && VEHICLES.some((d) => game.nav.roadOnly(t, d));
 /**
  * 2026-11-19 (routing review: one AI barricade on a bridge deck failed 451 wheeled routes in 6 minutes): the AI never
- * puts a field structure on a road hex its vehicles can only cross along the road, and never a barricade on any road
- * hex or beside such a road-only hex. Barricades go beside the road (the player rules still allow them on roads).
+ * puts a field structure on a road hex its vehicles can only cross along the road. (fb/turrets 2026-12-26: the sandbag
+ * barricade, which alone could stand on a road, is retired; every other defense keeps off roads by the player rules.)
  */
 export function blocksVehicleRoad(game, type, point) {
   const t = tileAt(point.x, point.z);
   if (t < 0) return true;
-  if (vehicleRoadOnly(game, t)) return true;
-  if (type !== 'barricade') return false;
-  if (game.world.road[t]) return true;
-  for (let d = 0; d < 6; d++) if (vehicleRoadOnly(game, NB[t * 6 + d])) return true;
-  return false;
+  return vehicleRoadOnly(game, t);
 }
 
 function state(game, civ, p) {
@@ -364,17 +359,7 @@ function defendBase(game, civ, p, w, b, ctx, s, plan, main) {
       const spot = along(s, x.a, x.choke.d - .6);
       if (!fieldNear(game, civ, spot, 2.4).length) place(game, civ, w, b, ctx, era && w.armor >= 2 ? 'turret' : 'bunker', spot, x.a, { forward: true });
     }
-    // a sandbag barricade where a road crosses the axis (barricades may stand on roads)
-    // Stalemate pass (2026-11-19, TELEMETRY_ANALYSIS B6: barricades were the most-built structure, 358 in two matches):
-    // the count is taken over the 2-hex snap radius (the second one was snapped beyond the old 1.6 and never counted,
-    // so a new one went up every pass), a base keeps at most one per two armed structures standing there, and from
-    // minute 20 only the main base or a base attacked in the last 5 minutes adds any.
-    if (x.road != null && level >= 1 && minute >= 6 && (minute < 20 || main || recent)) {
-      const road = centerOf(x.road), bars = fieldNear(game, civ, road, 3.6, isBarricade);
-      const allowed = Math.max(1, Math.floor(total / 2)) + (attacked ? 1 : 0);
-      if (bars.length < (level >= 2 ? 2 : 1) && fieldNear(game, civ, s, 11, isBarricade).length < allowed)
-        for (const side of bars.length ? [-1.05, 1.05] : [1.05, -1.05]) if (place(game, civ, w, b, ctx, 'barricade', along(road, x.a, 0, side), x.a)) break;
-    }
+    // (fb/turrets 2026-12-26: the sandbag barricade on a road crossing the axis left the game with the barricade)
   }
   // one AA battery per base against enemy air, from era II
   if (era && (p.enemyAir || 0) >= 1.5 && (main || attacked) && !fieldNear(game, civ, s, 9, (o) => o.type === 'aa_battery').length && plan.axes[0])
@@ -528,15 +513,16 @@ function upgrade(game, civ, w, b, bases, own = []) {
   for (const s of bases) {
     const hq = headquarters(game, s);
     if (!hq?.done || hq.project || wantsAdvance(game, civ, s, s === bases[0])) continue;
-    const pieces = ownStructures(game, civ).filter((o) => o.site === s.id && o.perimeterSlot).length;
+    // fb/turrets: the City perimeter lays the two gate turrets (the sandbag positions are gone); missing: those it lacks
+    const missing = gateTurretsMissing(game, s), pieces = ownStructures(game, civ).filter((o) => o.site === s.id && o.perimeterSlot).length;
     // fb/citywalls: a breached wall is mended by the same perimeter rebuild (fortifyBase lays the missing pieces)
     // wallpace: a breach is mended at most once a minute per base (WALL_PACE.mend; under the enemy's feet it is not mended
     // at all: cityWalls.MEND_CLEAR)
     w.mendAt ??= {};
     const breaches = s.wall && game.time - (w.mendAt[s.id] ?? -1e9) >= WALL_PACE.mend ? wallBreaches(game, s) : 0;
-    if ((pieces < 6 || breaches > 0) && (b.level >= 2 || !pieces || breaches > 0 || w.attacks.some((r) => r.site === s.id && game.time - r.t < 300))) {
+    if ((missing > 0 || breaches > 0 || !s.wall) && (b.level >= 2 || !pieces || breaches > 0 || w.attacks.some((r) => r.site === s.id && game.time - r.t < 300))) {
       const wall = wallWork(game, civ, s, { preview: true }).cost;
-      const cost = { materials: Math.ceil(CITY_DEFENSES.cost.materials * (6 - pieces) / 6) + (wall.materials || 0), energy: Math.ceil(CITY_DEFENSES.cost.energy * (6 - pieces) / 6) };
+      const cost = { materials: Math.ceil(CITY_DEFENSES.cost.materials * missing / CITY_DEFENSES.pieces) + (wall.materials || 0), energy: Math.ceil(CITY_DEFENSES.cost.energy * missing / CITY_DEFENSES.pieces) };
       if (affordable(b, w, cost) && !fortifyBase(game, civ, s).error) { spend(b, w, cost); if (breaches) w.mendAt[s.id] = game.time; return; }
       continue;
     }

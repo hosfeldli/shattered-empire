@@ -36,7 +36,12 @@ namespace SE.Runtime.Cities
             // the slots of every earlier key keep their index (fb/cleanup 2026-12-22: the yard_* and decor_* base decorations were removed)
             "fort_t2", "fort_t3",
             // artaudit 2026-12-23: the barbed wire key ("wire", appended last) was removed with the wire line
+            // fb/turrets 2026-12-26: the perimeter turret's base emplacement (concrete pad and drum, no sandbags), appended last
+            "city_turret2",
         };
+
+        /// <summary>fb/turrets: perimeter turrets draw the base emplacement (Bld_city_turret2) and the Def_pt_* heads; -perf-off turret2: the old ones.</summary>
+        static bool Turret2 => !PerfFlags.OffTurret2 && HasStaged("city_turret2");
         const int StageCount = 4;
         static int ModelSlots => StagedKeys.Length * StageCount;
         static Mesh[] stagedHi, stagedLo;

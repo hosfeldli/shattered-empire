@@ -34,13 +34,13 @@ test('barbed wire cannot be built, and a wire line is refused', () => {
 test('an older save with barbed wire loads with it removed and refunded, deterministically', () => {
   const g = create(), civ = g.civs[0], site = home(g, civ);
   civ.res = { materials: 500, energy: 500 };
-  // stand-ins for an older save's wire: two field barricades beside the base, renamed to wire in the saved data
+  // stand-ins for an older save's wire: two watchtowers beside the base, renamed to wire in the saved data
   const spots = [];
   for (const t of site.claims || []) { if (spots.length >= 2) break; if (!g.tileB || g.tileB[t] < 0) spots.push(t); }
   const placed = [];
   for (const t of spots.length ? spots : [site.tile + 3, site.tile + 6]) {
     const p = centerOf(t);
-    const w = addFacility(g, civ, null, 'barricade', t, { instant: true, point: { x: p.x, z: p.z, yaw: 0 } });
+    const w = addFacility(g, civ, null, 'guard_post', t, { instant: true, point: { x: p.x, z: p.z, yaw: 0 } });
     if (w?.id) placed.push(w.id);
   }
   assert.ok(placed.length >= 1, 'stand-ins placed');

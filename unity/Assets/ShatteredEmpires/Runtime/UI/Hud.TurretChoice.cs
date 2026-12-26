@@ -11,20 +11,23 @@ namespace SE.Runtime.UI
     /// Turret choice pass (2026-12-23; the user: "Improve the turret choice and upgrade experience. There are sandbag
     /// placements that never become turrets but are clickable, which is confusing").
     /// <list type="bullet">
-    /// <item>A perimeter sandbag position opens the perimeter wheel with its own first wedge: build a turret here (cost,
-    /// time, and "Requires a Tier II base" until it can; server command perimeterTurret, RULESET.perimeterPost).</item>
+    /// <item>fb/turrets (2026-12-26): the sandbag positions are gone. An empty defence slot (a blue outline on the ground,
+    /// CityRenderer.DefenceSlots) opens the perimeter wheel with its own first wedge: build a turret here (cost, time, and
+    /// "Requires a Tier II base" until it can; server command perimeterTurret {site, slot}, RULESET.perimeterPost).</item>
     /// <item>The path choice cards name each path's role and what it counters, with its three levels, cost and build time.</item>
     /// <item>An upgrade shows what changes: the current level against the next (its new ability, health, damage, range).</item>
     /// <item>A field defense's era level shows the same current-against-next numbers.</item>
     /// </list>
     /// The visible change on the model is CityRenderer.UpgradeKit.cs (the head by path and level, its props, the level
-    /// badge and blast-block ring): a converted sandbag position becomes a turret model.
+    /// badge and blast-block ring).
     /// </summary>
     public sealed partial class Hud
     {
         /// <summary>Feedback captures (GameBootstrap.FeedbackShots 'turret'): open a building's wheel as a click would, hold one
         /// wedge hovered (null: none), enter a sub-ring by item id, close it.</summary>
         public void FbOpenBuilding(int id) => OpenBuildingWheel(new[] { id });
+        /// <summary>fb/turrets: open the perimeter wheel on an empty defence slot, as a click on its outline does.</summary>
+        public void FbOpenSlot(int site, int slot) => OpenPerimeterWheel(site, 0, slot);
         public void FbHover(string itemId) { if (wheel != null) wheel.FbHoverId = itemId; }
         public bool FbEnter(string itemId) => wheel != null && wheel.EnterItem(itemId);
         public void FbClose() { if (wheel != null) wheel.FbHoverId = null; CloseWheel(); }
@@ -75,51 +78,71 @@ namespace SE.Runtime.UI
             return sb.ToString();
         }
 
-        /// <summary>
-        /// The first wedge of the perimeter wheel opened from a sandbag position: build a turret on it. Disabled with the
-        /// reason (the base tier) until it can be; the server's own refusal (no room) shows if one comes back.
-        /// </summary>
-        RadialItem SandbagTurretItem(BuildingRecord bag, int siteId)
+        /// <summary>fb/turrets: the empty defence slot `slot` of a site (ObjectiveSite.DefenceSlots): position and state
+        /// (0 ready, 1 the base's tier is too low, 2 a road crosses it). False when the slot is not empty or not sent.</summary>
+        bool SlotAt(in ObjectiveSite site, int slot, out float x, out float z, out int state)
         {
-            int id = bag.Id, slot = bag.PerimeterSlot;
+            x = z = 0; state = -1;
+            var d = site.DefenceSlots;
+            if (d == null) return false;
+            for (int i = 0; i + 4 < d.Length; i += 5)
+                if ((int)d[i] == slot) { x = d[i + 1]; z = d[i + 2]; state = (int)d[i + 4]; return true; }
+            return false;
+        }
+
+        /// <summary>fb/turrets: the gate turrets (defence slots 5 and 6) the perimeter purchase lays and that are not standing.</summary>
+        int GateTurretsMissing(int siteId)
+        {
+            int have = 0;
+            foreach (var b in session.Structures.Buildings.Values)
+                if (b.City == siteId && b.Owner == session.CivId && b.Type == "city_turret" && (b.PerimeterSlot == 5 || b.PerimeterSlot == 6)) have++;
+            return Mathf.Max(0, 2 - have);
+        }
+
+        /// <summary>The perimeter purchase has something to do: a gate turret is missing, there is no wall or it is breached.</summary>
+        bool PerimeterWorkDue(in ObjectiveSite site) => GateTurretsMissing(site.Id) > 0 || site.Wall == 0 || site.WallBreaches > 0;
+
+        /// <summary>
+        /// fb/turrets (2026-12-26; the user: "clear blue outlines with a defense symbol on the ground of where to build"):
+        /// build a machine-gun turret on an empty defence slot (server command perimeterTurret, RULESET.perimeterPost). Disabled
+        /// with the reason (the base tier, a road) until it can be; the server's own refusal (no room, hostile troops) shows if one comes back.
+        /// </summary>
+        RadialItem SlotTurretItem(int siteId, int slot)
+        {
             var post = Defs?["RULESET"]?["perimeterPost"];
             int tier = ProtocolDecoder.Int(post?["tier"], 2);
-            BuildingRecord Now() => session.Structures.Buildings.TryGetValue(id, out var b) ? b : bag;
-            bool TierOk() => session.Objectives.TryGetValue(siteId, out var s) && s.Tier >= tier;
+            int State() => session.Objectives.TryGetValue(siteId, out var s) && SlotAt(s, slot, out _, out _, out int st) ? st : -1;
+            bool gate = slot >= 5;
             return new RadialItem
             {
-                Id = "sandbag:" + id, Icon = "guard_post", Title = $"Turret on sandbags {slot}", Confirm = true,
+                Id = "dslot:" + slot, Icon = "defense", Title = gate ? $"Gate turret on slot {slot}" : $"Turret on slot {slot}", Confirm = true,
                 Cost = post?["cost"], Seconds = ProtocolDecoder.Int(post?["time"], 22),
                 Detail = () => "Picks a path",   // short: the ring centre holds three lines (the full text is on the side card)
-                Info = () => "Replaces these sandbags with a machine-gun turret that then picks a path: anti-air, anti-infantry or anti-vehicle.\n"
-                    + "Every sandbag position can hold a turret from a Tier " + Tier(tier) + " base.\n"
+                Info = () => "A concrete machine-gun emplacement on this defence slot. Once built it picks a path:\n"
                     + string.Join("\n", (TurretPaths?.Properties() ?? Enumerable.Empty<JProperty>()).Select(p =>
-                        $"{ProtocolDecoder.Str(p.Value["name"], p.Name)}: {ProtocolDecoder.Str(p.Value["role"], "")}, counters {ProtocolDecoder.Str(p.Value["counters"], "?").ToLowerInvariant()}")),
-                Enabled = () => TierOk() && Now().Done && Now().Project == null,
+                        $"{ProtocolDecoder.Str(p.Value["name"], p.Name)}: {ProtocolDecoder.Str(p.Value["role"], "")}, counters {ProtocolDecoder.Str(p.Value["counters"], "?").ToLowerInvariant()}"))
+                    + "\nThe four outer slots open at a Tier " + Tier(tier) + " base; the two beside the gates come with the city perimeter.",
+                Enabled = () => State() == 0,
                 Reason = () =>
                 {
-                    if (!TierOk()) return $"Requires a Tier {Tier(tier)} base";
-                    if (!Now().Done) return "Still under construction";
-                    if (Now().Project != null) return "The position is busy";
-                    return "Click twice: the sandbags make way for the turret";
+                    int st = State();
+                    if (st < 0) return "A turret stands on this slot";
+                    if (st == 1) return $"Requires a Tier {Tier(gate ? 1 : tier)} base";
+                    if (st == 2) return "A road crosses this slot";
+                    return "Click twice: the turret goes up here";
                 },
-                Click = _ => { Send(new JObject { ["c"] = "perimeterTurret", ["id"] = id }, $"Turret going up on sandbag position {slot}"); CloseWheel(); },
+                Click = _ =>
+                {
+                    Send(new JObject { ["c"] = "perimeterTurret", ["site"] = siteId, ["slot"] = slot }, $"Turret going up on defence slot {slot}");
+                    CloseWheel();
+                },
             };
         }
 
-        /// <summary>The hover card's role line for a perimeter piece (null for anything else): a sandbag position says it takes a
-        /// turret (and when), a perimeter turret names its path's role and counters, or asks for a path.</summary>
+        /// <summary>The hover card's role line for a perimeter turret (null for anything else): its path's role and counters, or asks for a path.</summary>
         string PerimeterRole(in BuildingRecord b)
         {
-            if (b.PerimeterSlot <= 0 || SE.Runtime.PerfFlags.OffTurretUi) return null;
-            if (b.Type == "barricade")
-            {
-                if (b.Owner != session.CivId) return "Sandbag position · low cover for infantry";
-                int tier = ProtocolDecoder.Int(Defs?["RULESET"]?["perimeterPost"]?["tier"], 2);
-                bool ok = session.Objectives.TryGetValue(b.City, out var s) && s.Tier >= tier;
-                return ok ? "Sandbag position · click to build a turret on it" : $"Sandbag position · takes a turret at a Tier {Tier(tier)} base";
-            }
-            if (b.Type != "city_turret") return null;
+            if (b.PerimeterSlot <= 0 || SE.Runtime.PerfFlags.OffTurretUi || b.Type != "city_turret") return null;
             var p = string.IsNullOrEmpty(b.Path) ? null : TurretPaths?[b.Path];
             if (p == null) return b.Owner == session.CivId ? "Perimeter turret · click to choose its path" : "Perimeter turret · machine gun";
             return $"{ProtocolDecoder.Str(p["name"], b.Path)} turret · counters {ProtocolDecoder.Str(p["counters"], "?").ToLowerInvariant()}";

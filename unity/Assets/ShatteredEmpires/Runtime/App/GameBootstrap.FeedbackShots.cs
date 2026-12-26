@@ -1138,7 +1138,16 @@ namespace SE.Runtime.App
                 var home = P(fbStage?["home"]);
                 int IdOf(string k) => fbStage?[k]?["id"] != null ? (int)fbStage[k]["id"] : 0;
                 Cam(home, 6.5f, 35f, 38f); yield return Settle(3f); Cam(home, 6.5f, 35f, 38f); yield return Shot(tag + "base");
-                foreach (var k in new[] { "conv", "open", "ai3", "aa1", "bag" })
+                // fb/turrets: the base's defences at tactical zoom too, and the flamethrower turret (slot 5) burning the riflemen
+                // the staging walks at it (fb.hostile), three frames a moment apart
+                Cam(home, 14f, 35f); yield return Settle(1.5f); yield return Shot(tag + "base_tactical");
+                if (fbStage?["ai3"] != null && fbStage?["hostile"] is JArray foes && foes.Count > 0)
+                {
+                    var fl = P(fbStage["ai3"]);
+                    for (int f = 0; f < 3; f++) { Cam(fl, 2.6f, 35f, 34f); yield return Wait(.7f); yield return Shot(tag + "flame_" + f); }
+                    Cam(fl, 6f, 35f, 40f); yield return Wait(.5f); yield return Shot(tag + "flame_wide");
+                }
+                foreach (var k in new[] { "conv", "open", "ai3", "aa1", "bag", "empty4" })
                 {
                     if (fbStage?[k] == null) continue;
                     var at = P(fbStage[k]);
@@ -1155,7 +1164,18 @@ namespace SE.Runtime.App
                     yield return WindowShot(tag + name);
                     hud.FbClose(); yield return Wait(.3f);
                 }
-                yield return Ui("wheel_sandbag", IdOf("bag"), null, "sandbag:" + IdOf("bag"));
+                if (IdOf("bag") != 0) yield return Ui("wheel_sandbag", IdOf("bag"), null, "sandbag:" + IdOf("bag"));
+                else if (fbStage?["bag"]?["slot"] != null && hud != null)
+                {
+                    // fb/turrets: the perimeter wheel opened on an empty defence slot (a click on its blue outline)
+                    int slot = (int)fbStage["bag"]["slot"], site = (int)fbStage["bag"]["site"];
+                    var sp = P(fbStage["bag"]);
+                    Cam(home + (sp - home) * .5f, 7f, 35f, 45f); yield return Settle(1.5f);
+                    hud.FbOpenSlot(site, slot); yield return Wait(.6f);
+                    hud.FbHover("dslot:" + slot); yield return Wait(.8f);
+                    yield return WindowShot(tag + "wheel_slot");
+                    hud.FbClose(); yield return Wait(.3f);
+                }
                 yield return Ui("wheel_upgrade", IdOf("aa1"), null, "turret:" + IdOf("aa1"));
                 yield return Ui("wheel_paths", IdOf("open"), "turret:" + IdOf("open"), "path:av");
                 rts.PitchOverride = -1f;

@@ -9,7 +9,7 @@ import { isWater, N, T } from './constants.js';
 import { NB } from './hex.js';
 import { ACTION_BUILDINGS, ACTION_UNITS } from './actionDefinitions.js';
 import { centerOf, distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
-import { addFacility, fortifyBase, openSlots, sandbagTurret, setLevel, siteRefusal } from './actionBases.js';
+import { addFacility, fortifyBase, openSlots, setLevel, siteRefusal, slotTurret } from './actionBases.js';
 import { fuelOf, igniteTile } from './wildfire.js';
 import { KIT } from './baseMenuDefs.js';
 import { lineMods, setMods } from './actionUnitUpgrades.js';
@@ -437,7 +437,7 @@ export function stageMoves(game) {
   };
   const yawOut = Math.atan2(dir.x, dir.z);
   const works = [];
-  for (let i = -3; i <= 3; i++) { const b = built(i % 2 ? 'barricade' : 'bunker', at(5.5, i * 1.1), yawOut); if (b) works.push(b); }
+  for (let i = -3; i <= 3; i++) { const b = built(i % 2 ? 'guard_post' : 'bunker', at(5.5, i * 1.1), yawOut); if (b) works.push(b); }
   const depot = built('city_turret', at(3, -.6), yawOut);
   if (depot) works.push(depot);
   const line = [];
@@ -855,7 +855,7 @@ export function stageRidge(game) {
 // sites (energy, supply, radar, defense, repair). Everything is ordinary gameplay data; nothing changes a rule. The
 // client (GameBootstrap.FeedbackShots.cs, group 'art') frames each, plus a road bridge it finds itself.
 export const FB_ART_FACILITIES = ['depot', 'power_plant', 'barracks', 'motor_works', 'heavy_weapons', 'airfield', 'missile_silo'];
-export const FB_ART_FIELD = ['barricade', 'guard_post', 'bunker', 'turret', 'aa_battery', 'sensor_post', 'repair_point', 'artillery_post'];
+export const FB_ART_FIELD = ['guard_post', 'bunker', 'turret', 'aa_battery', 'sensor_post', 'repair_point', 'artillery_post'];
 export const FB_ART_INFANTRY = ['rifle_squad', 'militia', 'engineer', 'anti_armor', 'mortar_team', 'special_forces', 'exo_infantry'];
 export function stageArt(game) {
   const me = game.civs[0];
@@ -1112,10 +1112,11 @@ export function stageMapEvents(game, key) {
 // ------------------------------------------------------------------ 'fbturret' / 'fbturretoff' (mapevents lane, 2026-12-23)
 // The turret choice pass (user: "Improve the turret choice and upgrade experience. There are sandbag placements that never
 // become turrets but are clickable, which is confusing"). Your headquarters at Tier II with its perimeter built. In
-// 'fbturret' sandbag positions 1 and 3 have been rebuilt as turrets (perimeterTurret): position 1 on the anti-vehicle
-// path at level II, position 3 still choosing its path; turret 5 is anti-infantry III and turret 6 anti-air I.
-// 'fbturretoff' is the same base without the conversions (the before frames). The client (GameBootstrap.FeedbackShots.cs,
-// group 'turret') frames the base and each turret, and opens the perimeter wheel on a sandbag position and on two turrets.
+// 'fbturret' defence slots 1 and 3 hold turrets (fb/turrets 2026-12-26: perimeterTurret { site, slot }): slot 1 on the
+// anti-vehicle path at level II, slot 3 still choosing its path; turret 5 is the flamethrower III and turret 6 anti-air I,
+// with two hostile squads just outside turret 5 (the flame frames). 'fbturretoff' is the same base without them. The client
+// (GameBootstrap.FeedbackShots.cs, group 'turret') frames the base and each turret, and opens the wheel on an empty slot.
+const slotSpot = (site, slot) => { const p = site.defSlots?.p?.[slot - 1]; return p ? { id: 0, x: p[0], z: p[1], type: 'slot', slot, site: site.id } : null; };
 export function stageTurrets(game, key) {
   const me = game.civs[0];
   game.units.clear(); game.movers.clear(); game.projectiles.clear();
@@ -1132,9 +1133,21 @@ export function stageTurrets(game, key) {
   const pieces = () => [...game.buildings.values()].filter((b) => b.site === home.id && b.owner === me.id && b.perimeterSlot);
   for (const b of pieces()) finish(b);
   const at = (slot) => pieces().find((b) => b.perimeterSlot === slot);
-  if (key === 'fbturret') for (const slot of [1, 3]) { const bag = at(slot); if (bag) { const r = sandbagTurret(game, me, bag.id); if (r.id) finish(game.buildings.get(r.id)); } }
+  // fb/turrets: slots 1 and 3 hold turrets built on their empty defence slots; 2 and 4 stay empty (their blue outlines)
+  if (key === 'fbturret') for (const slot of [1, 3]) { const r = slotTurret(game, me, home.id, slot); if (r.id) finish(game.buildings.get(r.id)); }
   const path = (slot, p, level) => { const b = at(slot); if (b?.type !== 'city_turret') return; b.path = p; if (level > 1) setLevel(b, level); };
   path(1, 'av', 2); path(5, 'ai', 3); path(6, 'aa', 1);
+  // fb/turrets: hostile riflemen walking at the flamethrower turret (slot 5), inside its flame reach, so it fires at once
+  const foe = game.civs.find((c) => c.id !== me.id && !c.eliminated);
+  const flamer = at(5), hostile = [];
+  if (key === 'fbturret' && foe && flamer) {
+    const ox = flamer.x - home.x, oz = flamer.z - home.z, ol = Math.hypot(ox, oz) || 1;
+    for (const [along, side] of [[1.7, -.5], [2, .5]]) {
+      const p = { x: wrapX(flamer.x + ox / ol * along - oz / ol * side), z: flamer.z + oz / ol * along + ox / ol * side };
+      const u = game.spawn(foe, 'rifle_squad', p, .3) || game.spawn(foe, 'rifle_squad', p, .8);
+      if (u) { u.mode = 'guard'; hostile.push(u.id); }
+    }
+  }
   game.territoryDirty = true;
   game.refreshVisibility();
   const spot = (b) => b ? { id: b.id, x: b.x, z: b.z, type: b.type, slot: b.perimeterSlot } : null;
@@ -1142,7 +1155,7 @@ export function stageTurrets(game, key) {
     reply: { t: 'ack', scenario: {
       name: key, arena: home.tile, A: [], B: [],
       fb: { home: { id: home.id, x: home.x, z: home.z }, field: { x: home.x, z: home.z },
-        bag: spot(at(2)), conv: spot(at(1)), open: spot(at(3)), ai3: spot(at(5)), aa1: spot(at(6)) },
+        bag: spot(at(2)) || slotSpot(home, 2), conv: spot(at(1)), open: spot(at(3)), ai3: spot(at(5)), aa1: spot(at(6)), empty4: slotSpot(home, 4), hostile },
     } },
   };
 }

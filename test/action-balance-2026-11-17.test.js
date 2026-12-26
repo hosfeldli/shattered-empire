@@ -139,7 +139,7 @@ test('base perimeter defenses do not need every outer lot in sight', () => {
   const pieces = [...g.buildings.values()].filter((b) => b.site === s.id && b.perimeterSlot);
   assert.equal(pieces.length, r.placed);
   // fb/citywalls: plus the city wall the perimeter lays (a whole ring at level 1)
-  assert.equal(m - civ.res.materials, Math.ceil(CITY_DEFENSES.cost.materials * r.placed / 6) + (r.walls ? WALLS.ring.materials : 0), 'paid pro rata for the positions built');
+  assert.equal(m - civ.res.materials, Math.ceil(CITY_DEFENSES.cost.materials * r.placed / CITY_DEFENSES.pieces) + (r.walls ? WALLS.ring.materials : 0), 'paid pro rata for the positions built');
   // field defenses inside your own territory may be placed on fogged ground too
   const t = disk(s.tile, 3).find((k) => g.world.owner[k] === 0 && !g.command(0, { c: 'fieldPreview', type: 'guard_post', point: centerOf(k) }).error);
   assert.ok(t != null, 'a fogged own-territory spot accepts a watchtower');

@@ -34,8 +34,7 @@ namespace SE.Runtime.Cities
 
         static readonly Dictionary<string, DefenseKind> DefenseKinds = new Dictionary<string, DefenseKind>
         {
-            ["barricade"] = new DefenseKind { Body = Part.DefBarricade, Layout = "barricade" },
-            ["sandbags"] = new DefenseKind { Body = Part.DefBarricade, Layout = "barricade" },
+            // fb/turrets (2026-12-26): the sandbag barricade ("barricade" / "sandbags") is retired: old saves refund it (server persist.retireBuildings)
             ["guard_post"] = new DefenseKind { Body = Part.DefGuardPost, Layout = "guard_post", Ring = .25f },
             ["watchtower"] = new DefenseKind { Body = Part.DefGuardPost, Layout = "guard_post", Ring = .25f },
             ["bunker"] = new DefenseKind { Body = Part.DefBunker, Layout = "bunker", Ring = .43f },
@@ -73,9 +72,9 @@ namespace SE.Runtime.Cities
         readonly List<int> staleMounts = new List<int>();
         float turretClock = float.NaN;
 
-        /// <summary>Whether a structure type is kept off the carriageway: every field defense except the sandbag barricade.</summary>
+        /// <summary>Whether a structure type is kept off the carriageway: every field defense.</summary>
         static bool RoadsideDefense(string type)
-            => type != null && type != "barricade" && type != "sandbags" && DefenseKinds.ContainsKey(type);
+            => type != null && DefenseKinds.ContainsKey(type);
 
         /// <summary>How far a defense's body reaches from its centre (its plinth / blast ring), for the roadside offset.</summary>
         static float DefenseClearance(string type)
@@ -94,7 +93,6 @@ namespace SE.Runtime.Cities
         /// The server refuses or snaps defense placement on road tiles, so this is normally a few centimetres; it
         /// covers older saves and the half-streets that cross into a neighbouring hex. Deterministic: it depends only
         /// on the drawn roads (hex roads, built parcels and the published compound lanes) and the building id.
-        /// The sandbag barricade may sit on or across a road and is never moved.
         /// </summary>
         float2 RoadsidePosition(in BuildingRecord b, float2 p)
         {
@@ -158,7 +156,8 @@ namespace SE.Runtime.Cities
             float ground = DefenseDatum(cx, cz, kind.Ring > 0 ? kind.Ring * .55f : .2f);
             float memory = b.Memory ? .6f : 1f;
             // a staged-only kind: its stage s0 going up, not a raw concrete body
-            if (kind.StagedOnly && HasStaged(b.Type)) PutStaged(b.Type, 0, new float3(cx, ground, cz), yaw, new float3(1, math.max(.2f, prog), 1), new float3(1) * memory);
+            if (b.Type == "city_turret" && Turret2) PutStaged("city_turret2", 0, new float3(cx, ground, cz), yaw, new float3(1, math.max(.2f, prog), 1), new float3(1) * memory);   // fb/turrets
+            else if (kind.StagedOnly && HasStaged(b.Type)) PutStaged(b.Type, 0, new float3(cx, ground, cz), yaw, new float3(1, math.max(.2f, prog), 1), new float3(1) * memory);
             else Put(kind.Body, new float3(cx, ground, cz), yaw, new float3(1, math.max(.2f, prog), 1), new float3(.86f, .84f, .80f) * memory);
             // scaffold posts and a timber stack round the work, the team's survey tape on the posts
             float r = kind.Ring > 0 ? kind.Ring * .62f : .2f;
@@ -178,7 +177,9 @@ namespace SE.Runtime.Cities
         bool AuthoredDefense(in Ctx original, in BuildingRecord b)
         {
             if (!DefenseKinds.TryGetValue(b.Type, out var kind) || AuthoredMesh(kind.Body, null) == null) return false;
-            Layouts().TryGetValue(kind.Layout, out var layout);
+            // fb/turrets: the perimeter turret's base emplacement has its own layout records (plate, mark) and model
+            bool turret2 = b.Type == "city_turret" && Turret2;
+            Layouts().TryGetValue(turret2 ? "city_turret2" : kind.Layout, out var layout);
             var c = original;
             c.FixedGround = true;
             c.GroundY = DefenseDatum(c.X, c.Z, kind.Ring > 0 ? kind.Ring * .55f : .2f);
@@ -186,7 +187,7 @@ namespace SE.Runtime.Cities
             // the staged Blender body (intact / damaged / heavily damaged, CityRenderer.StagedModels.cs), else the single model
             // outpost 0.8.1: an outpost draws the model of its tier (level 1-3); its layout records stay the tier-1 ones
             bool outpost = b.Type == "fort" || b.Type == "outpost";
-            string staged = StagedKey(b.Type, outpost ? level : 1);
+            string staged = turret2 ? "city_turret2" : StagedKey(b.Type, outpost ? level : 1);
             if (staged != null) PutStaged(staged, c.Stage, new float3(c.X, c.GroundY, c.Z), c.Yaw, new float3(1), c.Tint);
             else if (!(kind.StagedOnly && staged != null)) Put(kind.Body, new float3(c.X, c.GroundY, c.Z), c.Yaw, new float3(1), c.Tint);
             math.sincos(c.Yaw, out float sn, out float cs);
@@ -209,7 +210,7 @@ namespace SE.Runtime.Cities
                     }
                 if (recording != null) foreach (var w in layout.Walls) if (!recording.Contains(w)) recording.Add(w);
             }
-            if (kind.Ring > 0 && level >= 2) BlastRing(c, kind.Ring, level, team);
+            if (kind.Ring > 0 && level >= 2 && !turret2) BlastRing(c, kind.Ring, level, team);   // fb/turrets: the new heads show the level
             // R23: a level badge beside the emplacement, scaffolding while its next level is being built
             if (!outpost && c.Stage < 2) LevelBadge(c, level, kind.Ring > 0 ? kind.Ring : .2f);
             if (b.Upgrading > 0 && !b.Memory) UpgradeScaffold(new float2(c.X, c.Z), c.Yaw, kind.Ring > 0 ? kind.Ring * .7f : .2f, kind.Ring > 0 ? .2f : .14f, b.Upgrading, team, 1f);

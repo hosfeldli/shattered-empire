@@ -24,6 +24,7 @@ namespace SE.Runtime.Cities
             activityBoxes.Clear(); activityRotors.Clear(); activityDishes.Clear();
             AnimateTurrets(time);   // turret heads draw at every zoom, before the close-range cut below
             AnimateSiloDoors();     // so do the silo blast doors (CityRenderer.SiloDoors.cs)
+            AnimateDefenceSlots(time, distance);   // fb/turrets: the empty defence slots' blue outlines (CityRenderer.DefenceSlots.cs)
             float windSpeed = math.clamp(math.length(wind), .1f, 3f);
             var direction = math.normalizesafe(new float2(wind.x, wind.z), new float2(1, .3f));
             float flagYaw = math.atan2(-direction.y, direction.x);

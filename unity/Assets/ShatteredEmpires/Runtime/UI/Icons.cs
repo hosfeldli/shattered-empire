@@ -621,6 +621,12 @@ namespace SE.Runtime.UI
                     Line(c, 0.07f, 0.42f, 0.48f, 0.94f, 0.42f);
                     Circle(c, 0.4f, 0.76f, 0.12f);
                     break;
+                // fb/turrets: the flamethrower turret path, a tongue of flame over a nozzle
+                case "flame":
+                    Poly(c, 0.5f, 0.08f, 0.66f, 0.3f, 0.72f, 0.5f, 0.64f, 0.66f, 0.5f, 0.72f, 0.36f, 0.66f, 0.28f, 0.5f, 0.34f, 0.3f, 0.44f, 0.4f);
+                    Poly(dark, 0.5f, 0.36f, 0.58f, 0.5f, 0.56f, 0.62f, 0.5f, 0.66f, 0.44f, 0.62f, 0.42f, 0.5f);
+                    Box(c, 0.4f, 0.76f, 0.6f, 0.9f);
+                    break;
                 case "aa": Line(c, 0.07f, 0.4f, 0.62f, 0.6f, 0.12f); Line(c, 0.07f, 0.52f, 0.62f, 0.72f, 0.16f); Box(c, 0.2f, 0.62f, 0.8f, 0.86f); break;
                 case "sensor":
                     ArcLine(c, 0.08f, 0.42f, 0.46f, 0.3f, 170f, 310f);
@@ -774,7 +780,6 @@ namespace SE.Runtime.UI
                 case "advanced_lab": return "lab";
                 case "missile_silo": return "silo";
                 case "town": return "hq";
-                case "barricade": return "sandbags";
                 case "guard_post": return "guard_post";
                 case "bunker": return "bunker";
                 case "turret": return "at_gun";

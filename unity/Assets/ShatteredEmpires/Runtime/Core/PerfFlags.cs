@@ -180,6 +180,10 @@ namespace SE.Runtime
         /// <summary>fb/baseground: one material scheme for a held base's ground (gravel hardstand, concrete aprons, marked asphalt roads,
         /// neutral plot markings, a soft edge into the land); off: the base-art yard as it was.</summary>
         public static bool OffBaseGround;
+        /// <summary>fb/turrets (2026-12-26): -perf-off defslots: no blue defence-slot outlines on the ground (CityRenderer.DefenceSlots.cs).
+        /// -perf-off turret2: the old turret models (sandbag-collared bodies, the 0.15.0 heads). -perf-off turretflame: no flame jets or
+        /// burning ground from flamethrower turrets (the server still deals the damage).</summary>
+        public static bool OffDefenceSlots, OffTurret2, OffTurretFlame;
 
         public static void ParseOff(string list)
         {
@@ -247,6 +251,9 @@ namespace SE.Runtime
                 if (k == "fieldsmoke") OffFieldSmoke = true;
                 if (k == "craters" || k == "fxweak") OffCraters = true;
                 if (k == "baseground") OffBaseGround = true;
+                if (k == "defslots" || k == "turrets") OffDefenceSlots = true;
+                if (k == "turret2" || k == "turrets") OffTurret2 = true;
+                if (k == "turretflame" || k == "turrets") OffTurretFlame = true;
             }
         }
 

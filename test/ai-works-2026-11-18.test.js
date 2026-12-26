@@ -1,6 +1,6 @@
 // AI works (2026-11-18, docs/gameplay-overhaul/AI_WORKS.md): the action-mode AI fortifies its bases along threat
-// axes, digs connected trench lines in front of them and on stalled fronts, keeps defenses off roads (barricades
-// excepted) and pays for it all from a bounded share of income without starving its army.
+// axes, digs connected trench lines in front of them and on stalled fronts, keeps defenses off roads (fb/turrets: no
+// exception now) and pays for it all from a bounded share of income without starving its army.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -84,12 +84,12 @@ test(`AI bases get defenses on their threat axes within ${MINUTES} minutes, at l
   assert.ok(dug >= 3, `the AIs dug ${dug} trench hexes in ${MINUTES} minutes (two matches)`);
 });
 
-test('defenses are placed off roads (sandbag barricades excepted)', () => {
+test('defenses are placed off roads', () => {
   const { g, placed } = match(true);
   let checked = 0;
   for (const [id, b] of placed) {
     const def = ACTION_BUILDINGS[b.type];
-    if (def.defense && b.type !== 'barricade') { assert.ok(!b.onRoad, `${b.type} ${id} was placed on a road`); checked++; }
+    if (def.defense) { assert.ok(!b.onRoad, `${b.type} ${id} was placed on a road`); checked++; }
   }
   // TRENCHES.md "Trenches and roads": a trench may cross a road hex as a covered crossing; the road stays (open to
   // vehicles) and only bridge or causeway decks are never dug
@@ -161,7 +161,7 @@ test('the AI fills its axes with defenses, beside roads, within its ring of infl
   assert.ok(armed.length >= AI_WORKS.perAxis[2], `defenses placed: ${armed.map((b) => b.type)}`);
   for (const b of fieldOf(g, civ.id)) {
     assert.equal(fieldCost(g, civ, b.type, b.tile).surcharge === 1 || b.type === 'bunker' || b.type === 'turret', true, 'only a forward chokepoint may pay the surcharge');
-    if (b.type !== 'barricade') assert.ok(!onRoad(g, b.x, b.z, ACTION_BUILDINGS[b.type].radius), `${b.type} on a road`);
+    assert.ok(!onRoad(g, b.x, b.z, ACTION_BUILDINGS[b.type].radius), `${b.type} on a road`);
     assert.ok(g.world.owner[b.tile] === civ.id || g.world.owner[b.tile] < 0, 'own or neutral ground');
   }
   // trench lines across the main axes: connected runs of a few hexes, on own or neutral ground

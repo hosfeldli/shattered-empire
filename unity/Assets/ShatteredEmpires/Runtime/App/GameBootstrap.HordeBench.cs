@@ -115,8 +115,9 @@ namespace SE.Runtime.App
                 }
                 case "flame":
                 {
-                    // a Flame Squad position at the focus burning a Crawler pack that comes at it across a barricade line
-                    // (the barricades are a client-only staging: building records the server never sent, re-added each frame; artaudit 2026-12-23: was barbed wire, removed)
+                    // a Flame Squad position at the focus burning a Crawler pack that comes at it across a line of bunkers
+                    // (a client-only staging: building records the server never sent, re-added each frame; artaudit 2026-12-23: was barbed wire,
+                    // fb/turrets 2026-12-26: was sandbag barricades, retired)
                     AddBenchPack(run, CreatureKind.Crawler, 40, run.Cx, run.Cz + 1.6f, Mathf.PI, .05f, 0f);
                     AddBenchPack(run, CreatureKind.Husk, 20, run.Cx + .7f, run.Cz + 2.2f, Mathf.PI, .04f, 0f);
                     var g = world.Grid;
@@ -126,7 +127,7 @@ namespace SE.Runtime.App
                         int tile = HexMath.TileAt(wx, wz, g.W, g.H, g.Wrap);
                         run.Staged.Add(new SE.Core.Protocol.BuildingRecord
                         {
-                            Id = 990001 + i, Owner = session.CivId, Tile = tile, Type = "barricade", Hp = i == 1 ? 55 : 100, Progress = i == 2 ? 45 : 100,
+                            Id = 990001 + i, Owner = session.CivId, Tile = tile, Type = "bunker", Hp = i == 1 ? 55 : 100, Progress = i == 2 ? 45 : 100,
                             Done = i != 2, Level = 1, Era = -1, HasPosition = true, X = wx, Z = wz, HasYaw = true, Yaw = 0f,
                         });
                     }
@@ -184,7 +185,7 @@ namespace SE.Runtime.App
             return "stopped";
         }
 
-        /// <summary>Take the flame scene's staged barricade records back out of the structure store.</summary>
+        /// <summary>Take the flame scene's staged bunker records back out of the structure store.</summary>
         void BenchClearStaged()
         {
             if (hordeBench == null || session?.World == null) return;
@@ -272,7 +273,7 @@ namespace SE.Runtime.App
                 }
                 case "flame":
                 {
-                    // the staged barricades (re-added if a building snapshot dropped it)
+                    // the staged bunkers (re-added if a building snapshot dropped it)
                     foreach (var w in b.Staged)
                         if (!session.Structures.Buildings.ContainsKey(w.Id)) { session.Structures.Buildings[w.Id] = w; session.DirtyCells.Add(world.ChunkOf(w.Tile)); }
                     // a volley every 1.1 s from the squad at the focus at the pack front: jet, burning ground, bodies lost

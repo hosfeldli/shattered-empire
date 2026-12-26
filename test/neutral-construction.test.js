@@ -107,10 +107,10 @@ test('placement refusals carry precise codes', () => {
   assert.equal(why(preview(g, 'guard_post', { x: p.x + .1, z: p.z })), 'blocked', 'overlapping another structure');
 });
 
-test('rotated footprints tolerate gentle slopes in proportion to their size', () => {
-  const b = ACTION_BUILDINGS.barricade;
-  const tolerance = PLACEMENT.slope.base + PLACEMENT.slope.perSpan * Math.hypot(b.width, b.depth) * .5;
-  assert.ok(tolerance > .15 && tolerance < .25, `sandbag wall tolerance ${tolerance}`);
+test('the sandbag barricade (the one rotated footprint) is retired (fb/turrets); pads stay clear of the largest facility', () => {
+  assert.equal(ACTION_BUILDINGS.barricade, undefined);
+  assert.ok(!Object.values(ACTION_BUILDINGS).some((d) => d.width && d.depth), 'no rotated footprint is left');
+  assert.ok(PLACEMENT.slope.base > 0);
   assert.ok(PLACEMENT.parcelMargin < .62 && PLACEMENT.parcelMargin >= .57, 'pads stay clear of the largest facility');
 });
 

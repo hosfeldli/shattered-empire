@@ -1,4 +1,4 @@
-// 2026-11-18: defenses (except the sandbag barricade) keep off roads and snap to the nearest valid hex centre within
+// 2026-11-18: defenses keep off roads (fb/turrets 2026-12-26: the sandbag barricade, once exempt, is retired) and snap to the nearest valid hex centre within
 // PLACEMENT.snapHexes (ties: lowest tile id); every refusal carries code + reason + text. CONSTRUCTION_DESIGN.md
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -29,14 +29,14 @@ function cleanPair(g) {
     for (let d = 0; d < 6; d++) {
       const n = NB[t * 6 + d];
       if (n < 0 || g.world.owner[n] !== 0 || roadTile(g, n)) continue;
-      const q = preview(g, 'barricade', centerOf(n)).reply?.placement;
+      const q = preview(g, 'guard_post', centerOf(n)).reply?.placement;
       if (q && !q.snapped) return [t, n];
     }
   }
   return null;
 }
 
-test('a bunker on a road snaps off it (nearest valid hex, lowest id on ties); the barricade may stay on the road', () => {
+test('a bunker on a road snaps off it (nearest valid hex, lowest id on ties); so does every defense now', () => {
   const g = create(), pair = cleanPair(g);
   assert.ok(pair, 'found clean ground');
   const [t, n] = pair;
@@ -61,9 +61,10 @@ test('a bunker on a road snaps off it (nearest valid hex, lowest id on ties); th
   assert.equal(g.buildings.get(ack.building).tile, first);
   const note = g.outbox.map(([, m]) => m).find((m) => m.t === 'note' && m.snapped);
   assert.ok(note && note.reason === 'road' && note.tile === first, 'snap notice');
-  // the barricade is exempt: on the road hex it stays where asked (no snap for the road)
-  const b = preview(g, 'barricade', centerOf(n)).reply?.placement;
-  assert.ok(b && b.tile === n && !b.snapped, 'barricade allowed on a road');
+  // no exception is left: a watchtower on the other road hex snaps off it too, and the retired barricade is refused
+  const b = preview(g, 'guard_post', centerOf(n)).reply?.placement;
+  assert.ok(b && b.snapped && b.reason === 'road' && !roadTile(g, b.tile), 'the watchtower snaps off the road');
+  assert.ok(preview(g, 'barricade', centerOf(n)).error, 'the sandbag barricade can no longer be built');
 });
 
 test('every placement refusal carries a code, a matching reason and text', () => {

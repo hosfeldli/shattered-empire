@@ -4,7 +4,7 @@
 //
 //  Building up
 //  - No perimeter, no wall. The City perimeter purchase (actionBases.fortifyBase) lays the wall ring at level 1, a barrier
-//    line (fb/citywalls2: every level is concrete), with its sandbag positions and turrets (those now stand just outside the wall). Levels 2 (reinforced walls, a
+//    line (fb/citywalls2: every level is concrete), with its gate turrets (they stand on the defence slots just outside the wall; fb/turrets: the sandbag positions are gone). Levels 2 (reinforced walls, a
 //    Tier II base) and 3 (concrete walls with gatehouses, a Tier III base) are headquarters projects (command
 //    raiseWalls). The level is site.wall (0 none); every piece carries it as b.level and its health from WALLS.levels.
 //  - The ring stands WALL_MARGIN outside the building ring (wallRadius) and is cut into pieces of at most MAX_SPAN:

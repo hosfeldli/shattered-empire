@@ -321,7 +321,7 @@ test('late game: a route to ground cut off for the class fails in O(1), and a fa
   g.nav.route = route;
 });
 
-test('road planning keeps off the hexes beside a field defense (barricades excepted) where a way round exists', () => {
+test('road planning keeps off the hexes beside a field defense where a way round exists', () => {
   const g = S.makeGame(sim, 3);
   g.sandbox = true;
   const area = S.paintArea(sim, g, sim.H - 30, 8, 14, 20);
@@ -337,6 +337,5 @@ test('road planning keeps off the hexes beside a field defense (barricades excep
   assert.ok(around && near(around) === 0, `the road goes round the bunker (${near(around)} hexes beside it)`);
   assert.ok(around.length <= straight.length + 4, 'by a reasonable detour');
   g.removeBuilding(bunker);
-  add('barricade');
-  assert.deepEqual(plan(), straight, 'a barricade does not push the road away');
+  assert.deepEqual(plan(), straight, 'gone again, the road runs straight');
 });

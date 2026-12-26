@@ -165,7 +165,7 @@ function armorShield(game, unit, source) {
 }
 
 // Structure armour (2026-11-17). Fortified defenses (`def.armor === 'fortified'`: bunkers, outposts, gun and AA
-// emplacements, towers, sandbags, headquarters) shrug off most small-arms fire and light explosives; demolition
+// emplacements, towers, headquarters) shrug off most small-arms fire and light explosives; demolition
 // is the job of tanks, field guns, artillery, missiles and aircraft. `kit` is the barracks kit (grenade, rocket).
 // Other structures (ring facilities, support posts) take full damage. Applied after the shooter's antiBuilding.
 export const FORTIFIED_VS = { smallArms: .35, autocannon: .6, flak: .5, mortar: .65, grenade: .4, rocket: .55 };
@@ -191,7 +191,7 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
   // cover is read once, before suppression: a squad holding a trench is pinned less (TRENCH.suppress), except by its counters
   const cv = d ? cover(game, target, source, indirect, weapon) : 0;
   const dug = TRENCH_HELD && !isFlame(weapon) && source.kit !== 'grenade' ? 1 - TRENCH.suppress : 1;
-  if (d?.move === 'infantry' && d.men > 1 && profile?.supp) suppress(target, game.time, profile.supp * (blast > 0 ? 1.5 : 1) * suppressMul(game, target, source) * dug);
+  if (d?.move === 'infantry' && d.men > 1 && profile?.supp && source.kit !== 'burn') suppress(target, game.time, profile.supp * (blast > 0 ? 1.5 : 1) * suppressMul(game, target, source) * dug);
   let mult = profile ? weaponVs(weapon, d || NOT_AIR) : 1;
   if (mult && target.mods) mult *= incoming(game, target, source, weapon, blast);   // armour by weapon class, foxholes, reactive armour, flares (R49)
   if (!mult) return;
@@ -727,7 +727,7 @@ export function fireAtgm(game, actor, def, target) {
     ax: actor.x, az: actor.z, bx: pick.x, bz: pick.z, tw: 1 });
 }
 
-// Troops under fire look for better cover nearby: trenches, forest, ruins, sandbags, or friendly armor
+// Troops under fire look for better cover nearby: trenches, forest, ruins or friendly armor
 // to crouch behind. Only units actually taking fire move, they only move for a clear gain, and each
 // squad re-evaluates at most every ~10-14 s, so engaged lines settle instead of shuffling.
 function seekCover(game, u, target) {

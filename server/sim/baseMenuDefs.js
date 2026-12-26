@@ -501,21 +501,31 @@ export const PERIMETER_PATHS = {
   aa: { name: 'Anti-air', weapon: 'flak', attack: 15, range: 4.2, vision: 7,
     levels: ['Flak guns: engage aircraft at long range', 'City air umbrella: the headquarters fires flak too', 'Search radar: detects hidden units and aircraft (5 hexes)'] },
   // 2026-11-20: the base perimeter turret now reaches 3.4 (was 2.6) with vision 7; the paths keep their margin over it
-  ai: { name: 'Anti-infantry', weapon: 'mg', attack: 16, range: 3.8, vision: 7,
-    levels: ['Twin machine guns: heavy suppression', 'Grenade launcher: blasts clustered infantry', 'Searchlight: detects hidden units (4 hexes), +0.6 range'] },
+  // fb/turrets (2026-12-26, user: "The anti-infantry upgrades should give it a flamethrower"): the anti-infantry path is
+  // the flamethrower turret. Its coaxial MG (attack 13, range 3.6: a little under the old twin MG's 16 / 3.8) holds the
+  // ground out to range; inside `flame[level - 1].reach` the flame projector fires its own burst every `cooldown` s
+  // (actionUnitUpgrades.turretFlame): `damage` on the target ('flamer': x.2 against vehicles, beats trenches) and .6 of it
+  // on up to six others in the cone (flames.flameCone), and infantry it hits burns for `burn.s` s at `burn.dps` (flames.
+  // setAlight; vehicles do not burn). From level 2 the napalm leaves the ground burning `scorch` s. Replaces the twin MG
+  // (level 1) and the grenade launcher (level 2); the level 3 searchlight stays.
+  ai: { name: 'Flamethrower', weapon: 'mg', attack: 13, range: 3.6, vision: 7,
+    levels: ['Flame projector: a flame cone (reach 2.3) that sets infantry alight, with a coaxial machine gun', 'Napalm tanks: a hotter, longer flame (reach 2.7) that leaves the ground burning', 'Searchlight: detects hidden units (4 hexes), +0.6 machine-gun range'],
+    flame: [{ reach: 2.3, damage: 14, cooldown: 2.2, burn: { dps: 3, s: 4 }, scorch: 0 },
+      { reach: 2.7, damage: 18, cooldown: 2, burn: { dps: 4, s: 5 }, scorch: 7 },
+      { reach: 2.7, damage: 18, cooldown: 2, burn: { dps: 4, s: 5 }, scorch: 7 }] },
   av: { name: 'Anti-vehicle', weapon: 'cannon', attack: 24, range: 4.0, vision: 7,
     levels: ['Anti-tank cannon', 'Sabot rounds: defeat reactive armour, pierce fortification', 'Guided missile launcher: an anti-armour missile (reach 4.4)'] },
 };
 // Each path's role and what it counters (the turret menu's choice cards; turret choice pass 2026-12-23).
 Object.assign(PERIMETER_PATHS.aa, { role: 'Air defence', counters: 'Helicopters, gunships, jets and drones' });
-Object.assign(PERIMETER_PATHS.ai, { role: 'Infantry killer', counters: 'Infantry squads, crews and light trucks' });
+Object.assign(PERIMETER_PATHS.ai, { role: 'Infantry killer', counters: 'Infantry squads, crews and dug-in trench lines (weak against armour)' });
 Object.assign(PERIMETER_PATHS.av, { role: 'Tank killer', counters: 'Tanks, armoured cars and other vehicles' });
 // What each level adds to a perimeter turret on any path, on top of the path's own line (actionBases.setLevel,
 // actionUpgrades.structureDamage / structureRange: the 'defense' building levels).
 export const PERIMETER_LEVEL_GAIN = { hp: .3, attack: .25, range: .35 };
-// A sandbag position (perimeter slots 1-4) can be rebuilt as a perimeter turret once its base is Tier II (turret choice
-// pass 2026-12-23; the user: sandbag placements "never become turrets but are clickable, which is confusing"). It then
-// chooses a path like the two built-in turrets. Command perimeterTurret { id } (actionBases.sandbagTurret).
+// A turret on an empty defence slot (fb/turrets 2026-12-26: the blue outlines round a base, defenceSlots.js; slots 1-4
+// once the base is Tier II, the gate slots 5-6 at any tier). It then chooses a path like the City perimeter's two gate
+// turrets. Command perimeterTurret { site, slot } (actionBases.slotTurret). (Was: a sandbag position rebuilt as a turret.)
 export const PERIMETER_POST = { tier: 2, cost: { materials: 110, energy: 30 }, time: 22 };
 export const PERIMETER_COST = [{ materials: 140, energy: 60 }, { materials: 240, energy: 120 }, { materials: 360, energy: 200 }];
 export const PERIMETER_TIME = [20, 28, 36];

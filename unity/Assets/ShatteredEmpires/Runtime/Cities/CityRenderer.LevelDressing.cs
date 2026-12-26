@@ -16,7 +16,7 @@ namespace SE.Runtime.Cities
     /// red beacon at a rear roof corner.</item>
     /// <item>Level 3+: a second mast with a dish, a row of floodlights along the front roof edge and a team banner on
     /// a pole at the front corner.</item>
-    /// <item>Level 4+: each further level adds a sandbagged gun pit (or crate stack) beside the building.</item>
+    /// <item>Level 4+: each further level adds a concrete gun pit beside the building.</item>
     /// </list>
     /// Masts, lights and banners go with heavy damage (stage 2); plating and bars stay. The headquarters is excluded:
     /// its tiers are separate models (town, town_t2, town_t3) with walls and flags of their own; field defenses
@@ -300,7 +300,8 @@ namespace SE.Runtime.Cities
             else Put(Part.Box, foot + new float3(0, h, 0), 0, new float3(.026f, .026f, .026f), new float3(1f, .16f, .1f), 2.6f * glow);
         }
 
-        /// <summary>Level 4 and up: a sandbagged pit or a crate stack per extra level, round the building's flanks.</summary>
+        /// <summary>Level 4 and up: a concrete gun pit per extra level, round the building's flanks (fb/turrets 2026-12-26: was a
+        /// ring of sandbags; base defences are concrete and steel now, like the buildings).</summary>
         void ExtraPits(in Ctx c, int level, float hx, float hz, System.Func<float, float, float, float3> map, float3 steel)
         {
             for (int k = 0; k < math.min(level - 3, 4); k++)
@@ -311,7 +312,7 @@ namespace SE.Runtime.Cities
                 for (int s = 0; s < 6; s++)
                 {
                     float a = s * math.PI / 3f;
-                    Put(Part.Sandbag, at + new float3(math.sin(a) * .08f, -.004f, math.cos(a) * .08f), c.Yaw + a + math.PI * .5f, new float3(.07f, .035f, .04f), new float3(.55f, .5f, .38f) * c.Tint);
+                    Put(Part.Concrete, at + new float3(math.sin(a) * .08f, -.002f, math.cos(a) * .08f), c.Yaw + a + math.PI * .5f, new float3(.085f, .03f, .022f), new float3(.62f, .61f, .58f) * c.Tint);
                 }
                 Put(Part.Box, at, c.Yaw, new float3(.05f, .05f, .05f), steel);
             }

@@ -88,7 +88,7 @@ namespace SE.Runtime.Session
                 // no hex within RULESET.placementSnap of the cursor passes (or for codes that never snap)
                 case "road":
                     if (IsNewBaseType(type)) return ReadableError(error, code);
-                    return "On a road, with no clear ground beside it · defenses go beside roads (sandbag barricades may block one)";
+                    return "On a road, with no clear ground beside it · defenses go beside roads";
                 case "forest": return "Dense forest · engineers can't reach it: build at its edge or clear it first";
                 case "funds": return "Not enough resources" + FundsShortfall(type, false) + " · structures are paid in full when placed";
                 case "tech": return "Needs a higher base tier";
@@ -191,8 +191,8 @@ namespace SE.Runtime.Session
         // The ghost stands where the structure will really go. The server's fieldPreview answer is authoritative: a
         // refusal the ground can resolve (road, slope, blocked, water, trench, pad, forest) is snapped to the nearest valid
         // hex centre within RULESET.placementSnap hexes (CONSTRUCTION_DESIGN.md, snap rule), and the answer carries
-        // `snapped`, `reason`, `tile`, `x`, `z`. Until it answers, a client mirror of the road rule (defenses other than the
-        // sandbag barricade keep off roads) moves the ghost beside the road at once. A snapped answer holds the ghost
+        // `snapped`, `reason`, `tile`, `x`, `z`. Until it answers, a client mirror of the road rule (every defense
+        // keeps off roads) moves the ghost beside the road at once. A snapped answer holds the ghost
         // (magnetic) while the cursor stays within FieldHold of where it asked, and the last answer's colour is kept while
         // a new one is in flight (no red flicker while moving).
 
@@ -335,11 +335,11 @@ namespace SE.Runtime.Session
             fieldAnswered = false; fieldPreviewType = null;
         }
 
-        /// <summary>True for structures the road rule keeps off roads: every defense but the sandbag barricade.</summary>
+        /// <summary>True for structures the road rule keeps off roads: every defense (fb/turrets: the sandbag barricade, the one exception, is gone).</summary>
         bool RoadRuleApplies(string type)
         {
             var def = session.Defs?["BUILDINGS"]?[type];
-            return def != null && type != "barricade" && ProtocolDecoder.Bool(def["defense"]) && !IsNewBaseType(type);
+            return def != null && ProtocolDecoder.Bool(def["defense"]) && !IsNewBaseType(type);
         }
 
         /// <summary>
@@ -474,8 +474,43 @@ namespace SE.Runtime.Session
                 SelectProduction(same); return true;
             }
             if (!cam.TryGround(mouse, out var point)) return false;
+            // fb/turrets: an empty defence slot (its blue outline) opens the perimeter wheel on it
+            if (NearestOwnDefenceSlot(point, out int slotSite, out int defSlot)) { SelectDefenceSlot(slotSite, defSlot); return true; }
             if (!NearestOwnParcel(point, out var choice, out var parcel)) return false;
             SelectRingSlot(choice.Id, parcel.Id); return true;
+        }
+
+        // ------------------------------------------------------------------ defence slots (fb/turrets 2026-12-26)
+        /// <summary>The selected empty defence slot (1..6) of the selected base, or 0. Kept in SelectedRingSlot as a negative
+        /// number, so every path that clears the pad selection clears it too.</summary>
+        public int SelectedDefenceSlot => SelectedRingSlot < 0 ? -SelectedRingSlot : 0;
+
+        /// <summary>Select an own base's empty defence slot: the Hud opens the perimeter wheel on it (subject "dslot:").</summary>
+        public void SelectDefenceSlot(int siteId, int slot)
+        {
+            SelectObjective(siteId);
+            SelectedRingSlot = -slot;
+            SelectionChanged?.Invoke();
+        }
+
+        /// <summary>The own base's empty defence slot whose outline holds the point (CityRenderer.DefenceSlots draws them the same size).</summary>
+        bool NearestOwnDefenceSlot(Vector3 point, out int siteId, out int slot)
+        {
+            siteId = slot = 0;
+            if (SE.Runtime.PerfFlags.OffDefenceSlots || session.Spectator) return false;
+            float reach = Mathf.Max(.95f, cam.Distance * .012f) * .55f, best = reach * reach;
+            foreach (var s in session.Objectives.Values)
+            {
+                var d = s.DefenceSlots;
+                if (d == null || s.Memory || s.Owner != session.CivId) continue;
+                for (int i = 0; i + 4 < d.Length; i += 5)
+                {
+                    float dx = session.World.Grid.DxWrap(point.x, d[i + 1]), dz = d[i + 2] - point.z, dd = dx * dx + dz * dz;
+                    if (dd >= best) continue;
+                    best = dd; siteId = s.Id; slot = (int)d[i];
+                }
+            }
+            return siteId != 0;
         }
 
         /// <summary>
@@ -524,8 +559,11 @@ namespace SE.Runtime.Session
         {
             hoverPadSite = hoverPadSlot = 0;
             hoverPadFrame = Time.frameCount;
+            SE.Runtime.Cities.CityRenderer.HoverSlotSite = SE.Runtime.Cities.CityRenderer.HoverSlot = -1;
             if (units.Selected.Count > 0) return 0;
             if (!cam.TryGround(InputFacade.MousePosition, out var point)) return 0;
+            // fb/turrets: an empty defence slot under the cursor brightens (CityRenderer.DefenceSlots)
+            if (NearestOwnDefenceSlot(point, out int slotSite, out int defSlot)) { SE.Runtime.Cities.CityRenderer.HoverSlotSite = slotSite; SE.Runtime.Cities.CityRenderer.HoverSlot = defSlot; return 0; }
             if (!NearestOwnParcel(point, out var site, out var parcel)) return 0;
             hoverPadSite = site.Id; hoverPadSlot = parcel.Id;
             return SelectedObjective == 0 || SelectedObjective == site.Id ? parcel.Id : 0;

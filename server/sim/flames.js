@@ -40,9 +40,14 @@ export function flameCone(game, actor, def, target, damage, hit) {
     if (along < cosCone - slack) continue;
     HITS.push(v);
   }
-  for (let i = 0; i < HITS.length; i++) hit(game, HITS[i], actor, damage * CONE_SHARE, def.weapon);
+  for (let i = 0; i < HITS.length; i++) {
+    hit(game, HITS[i], actor, damage * CONE_SHARE, def.weapon);
+    if (def.dot) setAlight(game, HITS[i], actor, def.dot.dps, def.dot.s);   // fb/turrets: the turret's flame sets them alight
+  }
   HITS.length = 0;
-  ignite(game, actor.owner, target.x, target.z, def.burn || w.burn || 6);   // R47: the Flamethrowers level sets the burn time
+  // fb/turrets: a turret's flame (def.scorch: seconds of burning ground, 0 none) leaves its ground fire in any match
+  if (def.scorch != null) { if (def.scorch > 0) scorch(game, actor.owner, target.x, target.z, def.scorch); }
+  else ignite(game, actor.owner, target.x, target.z, def.burn || w.burn || 6);   // R47: the Flamethrowers level sets the burn time
   // R1 (feedback 2026-12-18): flame in a forest heats it toward a wildfire (any match, not only the Blight's)
   addFireHeat(game, tileAt(target.x, target.z), FIRE.flamer);
 }
@@ -70,3 +75,42 @@ export function ignite(game, owner, x, z, seconds) {
 }
 
 void distance;
+
+// ---- burning (fb/turrets, 2026-12-26) -------------------------------------------------------------------------------
+// The perimeter turret's flamethrower path (PERIMETER_PATHS.ai.flame) sets the infantry it hits alight: damage over time
+// after the burst (vehicles and aircraft do not burn; the flame's vsArmor already makes it weak against hulls). One row
+// per burning unit in game.burns ([id, until, dps, owner, shooter], saved with the match, persist.js), renewed by a new
+// hit (the longer burn and the hotter flame), applied once a second (burnStep, from the combat task) as 'flamer' damage
+// without its suppression (source kit 'burn': damageActionTarget), so fire-retardant suits and trenches count as for any
+// flame. Deterministic: rows in the order they caught fire.
+
+/** Set an infantry unit alight: `dps` damage a second for `seconds`, credited to `actor`. */
+export function setAlight(game, v, actor, dps, seconds) {
+  if (!v?.isUnit || v.hp <= 0 || !(dps > 0) || !(seconds > 0)) return;
+  const d = ACTION_UNITS[v.type];
+  if (!d || d.air || d.move !== 'infantry' || d.cat === 'horde') return;
+  const rows = game.burns || (game.burns = []), until = r2(game.time + seconds);
+  for (const r of rows) if (r[0] === v.id) { r[1] = Math.max(r[1], until); r[2] = Math.max(r[2], dps); r[3] = actor.owner; r[4] = actor.id; return; }
+  rows.push([v.id, until, dps, actor.owner, actor.id]);
+}
+
+/** Once a second: every burning unit takes its burn (`hit` = actionCombat.damageActionTarget); out or dead rows go. */
+export function burnStep(game, dt, hit) {
+  const rows = game.burns;
+  if (!rows?.length) return;
+  let w = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i], u = game.units.get(r[0]);
+    if (!u || u.hp <= 0 || u.inside || game.time > r[1] + 1e-6) continue;
+    hit(game, u, { id: r[4], owner: r[3], x: u.x, z: u.z, isUnit: false, type: 'city_turret', kit: 'burn' }, r[2] * dt, 'flamer');
+    if (u.hp > 0 && game.time + 1e-6 < r[1]) rows[w++] = r;
+  }
+  rows.length = w;
+}
+
+/** Visual burning ground where a turret's napalm lands in a match without the Blight (the Blight's own rows: ignite). */
+export function scorch(game, owner, x, z, seconds) {
+  if (game.horde?.blaze) { ignite(game, owner, x, z, seconds); return; }
+  const tile = tileAt(x, z);
+  if (tile >= 0) emit(game, { k: 'blaze', a: tile, b: tile, bx: r3(x), bz: r3(z), r: .5, f: seconds, ow: owner });
+}

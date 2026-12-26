@@ -21,7 +21,7 @@
 //   - Falling back (breaking): a lane's local strength under 35 % of its peak this wave, with the Mire massed at the gate,
 //     breaks: its troops disengage to the nearest line a teammate holds (the human's first), else the base, and hold there
 //     for the rest of the wave instead of dying in place.
-//   - Field works (fortifyLanes): between waves, the gate works (fortifyGate: bunker, sandbags, turrets, then the
+//   - Field works (fortifyLanes): between waves, the gate works (fortifyGate: bunker, turrets, then the
 //     emplacements) at every lane of its sector that is open or opens within two waves (the coming wave's and a newly
 //     opened lane's first), plus a trench across each gate (a fire line the Mire must fill before it flows on). Lost
 //     works are rebuilt (the slots remember their structure).
@@ -236,9 +236,11 @@ function fallbackPoint(game, civ, owner, lane, home) {
  * stays for the army); a slot whose structure was lost is built again. Inside the ring of influence first: a slot
  * outside it steps back toward the base before it pays the surcharge.
  */
-// artaudit 2026-12-23: the wire in front of the barricades (blight round 2) is gone with barbed wire itself
-const GATE_WORKS = [['bunker', 0, 1.2], ['barricade', -1.7, 2.4], ['barricade', 1.7, 2.4], ['city_turret', -2.8, .2], ['city_turret', 2.8, .2],
-  ['turret', 0, -.6], ['bunker', -2.2, -1.6], ['bunker', 2.2, -1.6], ['barricade', 0, 3.4], ['artillery_post', 0, -4.5]];
+// artaudit 2026-12-23: the wire in front of the barricades (blight round 2) is gone with barbed wire itself; fb/turrets
+// 2026-12-26: and the sandbag barricades with the barricade: watchtowers stand where they stood (the cheap first works
+// of a bare gate: without them a seat short of money left its far gate empty, test/blight-ally 'ally AI')
+const GATE_WORKS = [['bunker', 0, 1.2], ['guard_post', -1.7, 2.4], ['guard_post', 1.7, 2.4], ['city_turret', -2.8, .2], ['city_turret', 2.8, .2],
+  ['turret', 0, -.6], ['bunker', -2.2, -1.6], ['bunker', 2.2, -1.6], ['artillery_post', 0, -4.5]];
 export function fortifyGate(game, civ, p, hold, reserve = 150, skip = false) {
   const yaw = Math.atan2(hold.ox, hold.oz);
   // behaviour pass (2026-12-19): each slot remembers the structure built for it (p.gateWorks, by gate and slot). A slot
@@ -298,11 +300,12 @@ export function fortifyLanes(game, civ, p, home, { per = 2, reserve = 150 } = {}
   let n = 0;
   for (const i of lanes) {
     const L = h.lanes[i], hold = laneHoldFor(L, home);
-    // a bare gate the coming wave uses: its first works before the army (a low reserve, the cheap barricades
-    // when the bunker is out of reach)
+    // a bare gate the coming wave uses: its first works before the army (a low reserve, the cheaper works first
+    // when the bunker is out of reach). fb/turrets: and an open gate with no works at all (rank 2), which the 60-material
+    // sandbag barricade used to cover even at the army's reserve; a watchtower or perimeter turret now (test/blight-ally)
     let near = 0;
-    if (rank(i) <= 1) for (const b of game.buildings.values()) if (b.owner === civ.id && ACTION_BUILDINGS[b.type]?.field && distance(b, hold) < 8) near++;
-    const bare = rank(i) <= 1 && near < 4;
+    if (rank(i) <= 2) for (const b of game.buildings.values()) if (b.owner === civ.id && ACTION_BUILDINGS[b.type]?.field && distance(b, hold) < 8) near++;
+    const bare = rank(i) <= 1 && near < 4 || rank(i) === 2 && near === 0;
     for (let k = 0; k < per - n; k++) { if (!fortifyGate(game, civ, p, hold, bare ? Math.min(reserve, 40) : reserve, bare)) break; n++; }
     if (n >= per) break;
     if (rank(i) <= 2 && gateTrench(game, civ, p, L, hold, reserve)) n++;

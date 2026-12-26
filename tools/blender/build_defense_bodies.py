@@ -465,6 +465,77 @@ def d_mg():
     return finish(a)
 
 
+
+# ------------------------------------------------------------------ 6b. perimeter turret, fb/turrets (2026-12-26)
+# The user: "improve the turret designs, they don't really match the game's design ... these turrets should connect with
+# the base and colors and themes naturally". The perimeter turret is a piece of the base now, not a field work: a
+# chamfered pad of the same apron concrete as the base yard (flush with it, a precast kerb round it), a battered
+# octagonal drum of the headquarters' cast concrete with four buttresses and a steel race ring, ready-use lockers and
+# a floodlight like the base's lamp posts. No sandbags. Team colour only in the small front plate and the door mark.
+# The head (tools/blender/build_turrets.py Def_pt_*) shows the path and level. Contract as city_turret: mount (0, 0, .08),
+# the same collision square, the front plate. Drawn unless -perf-off turret2 (CityRenderer.StagedModels StagedKey).
+TURRET2_PAD = [(-.205, -.245), (.205, -.245), (.245, -.205), (.245, .205), (.205, .245), (-.205, .245), (-.245, .205), (-.245, -.205)]
+
+
+def d_mg2():
+    a = Rec('Bld_city_turret2', 'city_turret2')
+    a.keep_detail_bevels = True
+    pad = TURRET2_PAD
+    a.prism(pad, 'z', -.04, .003, 'apron', bevel=.002, role='ground')                                 # the pad, flush with the yard
+    for k in range(8):                                                                                   # precast kerb round it
+        (x0, y0), (x1, y1) = pad[k], pad[(k + 1) % 8]
+        mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+        L = math.hypot(x1 - x0, y1 - y0); ang = math.atan2(x1 - x0, y1 - y0)
+        n = math.hypot(mx, my); ix, iy = -mx / n * .008, -my / n * .008
+        a.obox(mx + ix, my + iy, -.01, .011, .016, L + .004, ang, 'conc_hq2', bevel=.002, role='ground')
+    for s in (-1, 1):                                                                                    # expansion joints
+        a.box((s * .195, 0, .0034), (.09, .003, .001), 'conc_d', bevel=0, role='ground')
+        a.box((0, s * .195, .0034), (.003, .09, .001), 'conc_d', bevel=0, role='ground')
+    a.box((.165, .12, .0036), (.04, .03, .0012), 'grille', bevel=0, role='ground')                     # a drain grate
+    # the emplacement: a battered octagonal drum, coping, race ring
+    a.prism(polygon(0, 0, .148, 8, math.pi / 8), 'z', -.004, .058, 'conc_hq', bevel=.006, inset=(.9, .9), role='shell')
+    a.prism(polygon(0, 0, .142, 8, math.pi / 8), 'z', .058, .07, 'conc_hq2', bevel=.004, role='shell')
+    a.cyl((0, 0, .07), 'z', .088, .086, .01, 'gun', segs=18, bevel=0, role='detail')
+    for k in range(4):                                                                                   # buttresses on the diagonals
+        ang = math.pi / 4 + k * math.pi / 2
+        r = .138
+        a.prism([(math.sin(ang) * r + u * math.cos(ang) + v * math.sin(ang), math.cos(ang) * r - u * math.sin(ang) + v * math.cos(ang))
+                 for (u, v) in ((-.022, -.026), (.022, -.026), (.016, .03), (-.016, .03))], 'z', -.004, .046, 'conc_hq2', bevel=.003, role='shell')
+    # steel fittings: the rear door, an ammunition hatch, rungs up the side, the lifting eyes on the coping
+    rr = .148 * math.cos(math.pi / 8)
+    a.obox(0, -rr * .94, .004, .05, .05, .01, 0, 'door', bevel=.002, role='detail')
+    a.obox(0, -rr * .94 - .004, .05, .056, .056, .006, 0, 'conc_hq2', bevel=0, role='detail')         # lintel
+    a.obox(-rr * .67, rr * .67, .02, .04, .03, .008, math.pi / 4, 'door', bevel=.001, role='detail')   # ammunition hatch
+    for k in range(4): a.box((rr * .97, -.03, .012 + k * .012), (.004, .022, .002), 'gun', bevel=0, role='detail')
+    for k in range(4):
+        ang = k * math.pi / 2
+        a.cyl((math.sin(ang) * .118, math.cos(ang) * .118, .07), 'z', .005, .005, .006, 'gun', segs=6, bevel=0, role='detail')
+    # ready-use lockers at the rear corners of the pad, a cable trunk to the drum
+    for s in (-1, 1):
+        a.obox(s * .17, -.175, .003, .036, .05, .034, s * .2, 'olive', bevel=.003, role='detail')
+        a.obox(s * .17, -.175, .036, .04, .052, .036, s * .2, 'olive2', bevel=0, role='detail')
+        a.box((s * .17, -.157, .022), (.012, .002, .006), 'hazard', bevel=0, role='detail')
+    a.box((.0, -.19, .006), (.02, .07, .006), 'gun', bevel=0, role='detail')
+    # floodlight at the right rear corner, the base's lamp-post style
+    a.beam((.2, -.2, 0), (.2, -.2, .19), .0042, 'gun', segs=6, role='tall')
+    a.box((.2, -.2, .004), (.022, .022, .008), 'conc_hq2', bevel=.002, role='detail')
+    a.cyl((.2, -.188, .186), (0, .35, -.12), .013, .016, .022, 'gun', segs=10, bevel=0, role='detail')
+    a.cyl((.2, -.168, .18), (0, .35, -.12), .014, .014, .003, 'lamp', segs=10, bevel=0, role='glass')
+    # the team's marks: the front plate (rank bars, CityRenderer AuthoredDefense) and a painted stripe over the door
+    a.box((0, rr * .95, .034), (.07, .006, .03), 'conc_hq2', bevel=.002, role='detail')
+    a.plate(0, rr * .95 + .004, .034)
+    a.mark(0, -rr * .94 - .007, .062, .05, .01, .004)
+    a.blast_override = {1: [_B((.1, .09, .05), .07)], 2: [_B((.1, .09, .05), .1), _B((-.09, -.08, .06), .09)]}
+
+    def ruin(b):
+        b.new_pid(); b.heap(.02, .02, .14, .12, .045, ['conc_hq~1', 'rubble', 'conc_hq~2'], 9)
+        b.new_pid(); b.a.beam((.2, -.2, .01), (.05, -.1, .016), .0045, 'gun~2', segs=4)
+        dk_scorch(b, 0, .03, .13, .11)
+    a.ruin_extra = ruin
+    a.wall(0, 0, .26, .26)
+    a.mount(0, 0, .08)
+    return finish(a)
+
 # ------------------------------------------------------------------ 7. outpost (fort): a forward mini-base in three tiers
 # outpost agent 0.8.1 (user: "improve the outpost designs since they are supposed to be mini-bases"). The outpost's
 # level is its tier; each tier is its own model (Bld_fort = tier 1, Bld_fort_t2, Bld_fort_t3), drawn by the client by

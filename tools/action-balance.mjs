@@ -74,7 +74,8 @@ const sample = () => {
       pushes: c.aiPlan?.adapt?.pushes, won: c.aiPlan?.adapt?.won, lost: c.aiPlan?.adapt?.lost };
   });
   let field = 0; for (const b of g.buildings.values()) if (b.done !== false && ['barricade', 'trench', 'guard_post', 'bunker', 'city_turret', 'turret', 'outpost'].includes(b.type)) field++;
-  samples.push({ t: Math.round(g.time), civs, craters: g.craters?.size || 0, wrecks: g.wrecks?.size || 0, field });
+  const perim = { turrets: 0, sandbags: 0, aa: 0, ai: 0, av: 0, lv: 0 }; for (const b of g.buildings.values()) if (b.perimeterSlot && b.done !== false && g.siteById.get(b.site)?.owner === b.owner) { if (b.type === 'city_turret') { perim.turrets++; if (b.path) { perim[b.path]++; perim.lv += b.level || 1; } } else perim.sandbags++; }
+  samples.push({ t: Math.round(g.time), civs, craters: g.craters?.size || 0, wrecks: g.wrecks?.size || 0, field, perim });
 };
 const t0 = performance.now();
 const ticks = job.minutes * 600;

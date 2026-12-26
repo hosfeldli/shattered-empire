@@ -41,14 +41,14 @@ test('handover: a fallen ally\'s units, field works, stockpile, income share and
   const h = g.horde, [heir, fallen] = g.civs;
   assert.equal(heir.team, fallen.team, 'co-op seats share a team');
   // a field work of the fallen seat's, near its base
-  fallen.res.materials += 2000;
+  fallen.res.materials += 2000; fallen.res.energy += 500;   // fb/turrets: a watchtower (the retired barricade's stand-in) costs energy
   const home = g.sites.find((s) => s.owner === fallen.id && s.hq);
   let work = null;
   for (let r = 4; r < 12 && !work; r += 1) for (let a = 0; a < 12 && !work; a++) {
-    const res = constructDefense(g, fallen, 'barricade', { x: home.x + Math.cos(a) * r, z: home.z + Math.sin(a) * r });
-    if (!res.error) work = [...g.buildings.values()].find((b) => b.owner === fallen.id && b.type === 'barricade');
+    const res = constructDefense(g, fallen, 'guard_post', { x: home.x + Math.cos(a) * r, z: home.z + Math.sin(a) * r });
+    if (!res.error) work = [...g.buildings.values()].find((b) => b.owner === fallen.id && b.type === 'guard_post');
   }
-  assert.ok(work, 'a barricade was placed');
+  assert.ok(work, 'a watchtower was placed');
   h.allyInc[fallen.id] = [10, 4];   // its income average (materials, energy a second)
   h.dir.inc = 30;
   fallen.res.materials = 1000; fallen.res.energy = 500;

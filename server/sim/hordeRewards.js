@@ -6,7 +6,7 @@
 //   squad    Reinforcements: infantry squads at the headquarters, free (they still count against the army limit).
 //   armour   A vehicle group: technicals at Tier I, carriers, tanks and SP guns later.
 //   works    A turret section at the gate the next wave comes through (or the front toward the nearest hive): a bunker or
-//            emplacement with wire and sandbags, placed and paid by the server (built by the base engineers as usual).
+//            emplacement with a bunker or watchtower, placed and paid by the server (built by the base engineers as usual).
 //   upgrade  A weapon upgrade: the next level of a line of the unit type the player fields most, finished at once.
 //   barrage  An artillery charge: salvos from the headquarters onto the thickest mass in front of the player's line,
 //            fired on their own once the next wave reaches it (no friendly fire: they act on the Mire's field only).
@@ -39,7 +39,8 @@ export const REWARDS = {
   // by era (civ.age 0-2): what a reinforcement brings, in order, until its value is met (at least `min`, at most `max`)
   squad: { min: 2, max: 8, list: [['rifle_squad', 'rifle_squad', 'mortar_team'], ['rifle_squad', 'mortar_team', 'rifle_squad', 'anti_armor'], ['special_forces', 'rifle_squad', 'mortar_team', 'special_forces']] },
   armour: { min: 1, max: 5, list: [['technical', 'technical', 'scout_buggy'], ['mech_infantry', 'tank', 'sp_artillery'], ['tank', 'autonomous_tank', 'sp_artillery']] },
-  works: [['bunker', 'barricade', 'barricade'], ['turret', 'bunker', 'barricade'], ['artillery_post', 'turret', 'bunker']],   // artaudit 2026-12-23: barbed wire removed
+  // artaudit 2026-12-23: barbed wire removed; fb/turrets 2026-12-26: the sandbag barricades too (a watchtower in their place)
+  works: [['bunker', 'guard_post'], ['turret', 'bunker', 'guard_post'], ['artillery_post', 'turret', 'bunker']],
   barrage: { salvos: 3, perWaves: 10, maxSalvos: 6, shells: 6, gap: 4, radius: 1.5, spread: 2.2, damage: 520, reach: 26, flight: 2.4, mass: 30 },
   cache: { materials: .8, energy: .3 },
 };
@@ -135,7 +136,7 @@ export function drawOffer(game, h, c) {
   const pool = [];
   { const g = groupOf(REWARDS.squad, age, V); pool.push({ k: 'squad', n: g.length, t: 'Reinforcements', d: describeUnits(g) }); }
   { const g = groupOf(REWARDS.armour, age, V * (age ? 1.15 : .8)); pool.push({ k: 'armour', n: g.length, t: age ? 'Armoured group' : 'Vehicle group', d: describeUnits(g) }); }
-  { const w = REWARDS.works[age].filter((t) => ACTION_BUILDINGS[t] && ACTION_BUILDINGS[t].tier <= age + 1); pool.push({ k: 'works', n: w.length, t: 'Turret section', d: `${ACTION_BUILDINGS[w[0]].name}, wire and sandbags at your gate` }); }
+  { const w = REWARDS.works[age].filter((t) => ACTION_BUILDINGS[t] && ACTION_BUILDINGS[t].tier <= age + 1); pool.push({ k: 'works', n: w.length, t: 'Turret section', d: `${w.map((t) => ACTION_BUILDINGS[t].name).join(', ')} at your gate` }); }
   if (wave >= REWARDS.from.upgrade) {
     const u = upgradeTarget(game, c);
     if (u) pool.push({ k: 'upgrade', n: 1, t: 'Weapon upgrade', d: `${ACTION_UNITS[u[1]].name}: ${ACTION_UNITS[u[1]].upgrades[u[2]].name} ${['', 'I', 'II', 'III'][u[3]]}, ready at once` });

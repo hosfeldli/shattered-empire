@@ -98,6 +98,8 @@ namespace SE.Core.Protocol
         public string Name, Kind;
         public int[] Slots;
         public BaseParcel[] Parcels;
+        /// <summary>fb/turrets: own bases, the empty defence slots as (slot, x, z, yaw, state) runs; state 0 ready, 1 the base's tier is too low, 2 a road crosses it. Null when none.</summary>
+        public float[] DefenceSlots;
     }
     public struct BaseParcel { public int Tile, Id, Tier; public float X, Z, Yaw, Width, Depth; public string PreviousType; }
     /// <summary>A supply cache on the map: Amount left of Max; Collecting = units gathering at it now (5 a second each).</summary>
