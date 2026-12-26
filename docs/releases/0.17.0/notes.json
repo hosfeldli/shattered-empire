@@ -1,0 +1,175 @@
+{
+ "schema": 1,
+ "version": "0.17.0",
+ "date": "2026-12-27",
+ "title": "Shattered Empires 0.17.0",
+ "summary": "Bases get a full makeover: sandbags give way to blue defence slots and redesigned concrete turrets, including a new flamethrower path, the base ground is one cohesive compound, and buildings now visibly go up in stages with scaffolding and cranes. Fire, craters, rubble and forests all look better, and huge battles run 40–55% faster at mid zoom.",
+ "since": {
+  "version": "0.16.0",
+  "commit": "1f17c526"
+ },
+ "sections": [
+  {
+   "heading": "Highlights",
+   "category": "gameplay",
+   "blocks": [
+    {
+     "type": "image",
+     "image": "turrets.jpg",
+     "caption": "Redesigned turrets on their concrete emplacements: the anti-infantry path is now a flamethrower.",
+     "alt": "A concrete turret emplacement with a flamethrower head, fuel tanks and a floodlight in a base"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Sandbag defences are gone. Every base now shows blue defence slots on the ground outside its walls, each marked with a turret symbol. Click one to build a turret there; saves with sandbags are refunded.",
+      "The anti-infantry path is now a flamethrower. Its flame cone sets infantry alight with damage over time. From level II, napalm tanks give a longer, hotter flame that leaves the ground burning. It keeps a coaxial machine gun.",
+      "Buildings now go up in visible stages: the plot is graded and fenced, foundations are poured, a frame and scaffolding rise, then walls and roof fill in from the ground up, raw concrete first and paint last.",
+      "Infantry squads are now posed and animated on worker threads. With thousands of units, operational and tactical zoom run about 40–55% faster, and stay above 30 FPS in the 8,000-unit stress test."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Turrets and defence slots",
+   "category": "gameplay",
+   "blocks": [
+    {
+     "type": "image",
+     "image": "defence-slot.jpg",
+     "caption": "Empty defence slots show a blue ring with a turret symbol; click one to build there.",
+     "alt": "A blue defence slot ring with a shield and turret symbol on the ground outside a base wall"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Two slots beside the gates come with the City perimeter. The four corner slots open at a Tier II base. A slot under a road shows red, and a locked slot shows grey.",
+      "Perimeter turrets are redesigned as concrete and steel emplacements that match the base. Each has a paved pad, team-colour plates, lockers and a floodlight, and a new head for every path and level.",
+      "The anti-air path now has twin, then quad, flak guns. The anti-vehicle path goes from a shielded cannon to a closed turret, then adds a missile box.",
+      "The AI builds turrets on its defence slots and chooses their paths."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Construction",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "image",
+     "image": "construction.jpg",
+     "caption": "A building rising inside its scaffolding, with a tower crane and workers.",
+     "alt": "A building under construction with a steel frame, scaffolding, green netting and a tower crane"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Construction sites fit the building being built, at every size, with workers, welding sparks, an excavator, a mixer truck, material stacks and a tower crane on big buildings.",
+      "Turrets and other field defences go up in timber formwork lifts, and a turret's gun is craned onto its ring near the end.",
+      "Upgrades stand the building in scaffolding that rises with the upgrade.",
+      "When a building finishes, its scaffold comes down, dust rolls off the site and a flash in the owner's colour marks the moment."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Fire",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "image",
+     "image": "flames.jpg",
+     "caption": "The flamethrower turret's jet now billows and breaks into rolling fireballs at the end of its reach.",
+     "alt": "A concrete turret firing a wide, billowing flame jet across grass into a burning tree line"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Every fire in the game has a new layered look: a solid flame body with a white-hot core, licks of flame, embers, smoke rolling off the tips and a flickering heat glow on the ground and nearby walls.",
+      "The flamethrower turret's jet is no longer a thin beam. It widens and billows along its arc, breaks into rolling fireballs, lands in a lick of flame and stops at the turret's true reach. It is heavier at each level.",
+      "Flame troopers' streams billow the same way, and burning buildings, wrecks, napalm ground, forest fires and the Mire's fire line all share the new fire look."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Base ground",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "image",
+     "image": "base-ground.jpg",
+     "caption": "The base floor is now one compound: gravel yard, asphalt roads with markings and concrete aprons.",
+     "alt": "A base from above with a gravel yard, asphalt ring road with white lines and concrete building pads"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "The base floor is now one scheme: a compacted gravel hardstand with tyre tracks, concrete aprons with kerbs, and asphalt roads with white edge lines and dashed centre lines.",
+      "HQ spokes are now asphalt service lanes that join the ring road at junction boxes. Ring road, trunk roads and causeways share one asphalt.",
+      "Plot borders now use white lot lines and kerbs, with the team colour only as a faint accent. Open plots keep a bright outline and build cross.",
+      "The base edge now fades into the terrain through a worn gravel verge with loose stones and tyre tracks, instead of a hard line.",
+      "Base yards follow the biome: snow drifts in boreal and highland, damp patches in wetland, and the gravel tone matches the land."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Craters, rubble and ruins",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "image",
+     "image": "craters.jpg",
+     "caption": "Overlapping craters merge into one field of torn ground and broken slabs.",
+     "alt": "A shelled base yard with merged craters, broken concrete slabs and churned soil"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Shell craters are now shaded into the ground instead of stamped on it: lit lips, shadowed bowls, ragged soft edges, and no more black discs or smoky rings.",
+      "Overlapping craters merge into one continuous patch of torn ground, so a shelled area reads as a battlefield, not a sheet of stickers.",
+      "On paving, shells break the concrete into slabs with cracks, a dusty hole and broken pieces; on grass they churn soil, throw spoil and tear turf. Craters vary in size and fade toward shallow pocks as they age.",
+      "Destroyed wall sections now look broken: the standing wall either side ends in shattered, stepped concrete with bent rebar, and fallen panels and rubble spill through the gap.",
+      "Brick buildings now collapse into heaps of real brick, red, orange and sooty with mortar lines, instead of a flat pink mound. The dust around rubble now shows on city paving too.",
+      "A collapsing building now throws up warm, dark masonry dust over a low skirt of debris, so the collapse stands out on grey paving as well as on grass.",
+      "Wrecked hulls' smoke now widens as you zoom out, and a fought-over field keeps a smoke column you can see from operational zoom. It is visual only and never blocks sight."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Forests",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "image",
+     "image": "forests.jpg",
+     "caption": "Zoomed out, forests sit on the same grass as the fields around them.",
+     "alt": "A wide view of autumn woodland where the trees stand on ground matching the surrounding grass"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Forests no longer sit on dark green or brown ground when zoomed out: the forest floor now matches the surrounding grass, and the trees alone show where the woods are.",
+      "Up close, the ground under the trees gets a gentle leaf-litter tone that fades softly into the meadow, with no hard hex edge.",
+      "On snowy maps the woods now hold snow like the open fields around them, instead of showing as dark holes in the snowfield."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Performance",
+   "category": "performance",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Infantry posing moved to worker threads: in the 8,000-unit stress test, operational zoom went from about 27 to 37 FPS and tactical from 19 to 30. Soldiers look and move exactly as before."
+     ]
+    }
+   ]
+  }
+ ],
+ "fixes": []
+}
