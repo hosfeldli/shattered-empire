@@ -125,7 +125,7 @@ Shader "SE/CraterGround"
                 float broken = smoothstep(.03, .08, cellDepth) * (1 - inHole) * step(.25, CF_Hash(vr.zw + 5.1));
                 float gap = 1 - smoothstep(.012, .04 + .03 * (1 - fine), edge + (n3 - .5) * .02);
                 acc = Over(acc, half3(.26h, .25h, .23h), broken * gap * lerp(.28, .7, fine));
-                dirt *= lerp(1.0h, .84h, (half)saturate(m.g / .3));
+                dirt *= lerp(1.0h, .84h, (half)saturate(m.g / .3)) * lerp(.8h, 1.0h, (half)fine);   // a touch darker from afar so the hole still reads at tactical zoom
                 acc = Over(acc, dirt, gone);
                 // broken concrete lying in the hole: angular pieces, each tipped its own way
                 float4 vf = CF_Voronoi(xz * 26 + 3.1);
