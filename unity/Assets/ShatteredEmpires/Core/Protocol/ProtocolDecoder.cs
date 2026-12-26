@@ -487,6 +487,7 @@ namespace SE.Core.Protocol
                         RazedTier = Int(st["razed"]),
                         Slots = IntArray(st["slots"]),
                         Parcels = BaseParcels(st["parcels"]),
+                        DefenceSlots = st["dslots"] is JArray ? Floats(st["dslots"]) : null,
                         RingVersion = Int(st["ringVersion"]), DevelopedAt = Float(st["developedAt"]), Tenure = Float(st["tenure"]), Maturity = Float(st["maturity"]), VisualTier = Int(st["visualTier"], 1),
                         SettleMaterials = Int(st["settle"]?["materials"]), SettleEnergy = Int(st["settle"]?["energy"]), SettleRoad = Int(st["settle"]?["road"]),
                         SettleTo = Str(st["settle"]?["to"], ""),

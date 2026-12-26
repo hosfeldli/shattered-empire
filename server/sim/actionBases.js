@@ -14,6 +14,7 @@ import { makeBuilding } from './unitShape.js';   // 2026-11-20 (BASE_MENU_REWORK
 import { onEstablished, townIncome } from './ruinPerks.js';   // fb/ruinperks
 import { raiseWalls, wallBreaches, wallBuilt, wallRadius, wallsRaised, wallWork } from './cityWalls.js';   // fb/citywalls
 import { WALLS } from './actionDefinitions.js';   // fb/citywalls
+import { GATE_SLOTS, defenceSlots, slotBlock, slotPiece } from './defenceSlots.js';   // fb/turrets
 
 const ERA = [0, 1, 2, 4];
 export const canPay = (civ, cost) => ACTION_RESOURCES.every((key) => civ.res[key] >= (cost[key] || 0));
@@ -193,8 +194,8 @@ export const PLACEMENT_REASONS = {
   mountain: 'Mountains are impassable: nothing can be built on them.',   // HILLS_MOUNTAINS (2026-11-19)
   blocked: 'Something is in the way: choose clear ground.',
   enemy: 'Hostile troops contest the position.',
-  // 2026-11-18: defenses other than the sandbag barricade keep off roads (they are offset, never rerouted around)
-  road: 'Defenses cannot block a road: place it beside the road (sandbag barricades may go on roads).',
+  // 2026-11-18: defenses keep off roads (they are offset, never rerouted around; fb/turrets: the barricade exception left with it)
+  road: 'Defenses cannot block a road: place it beside the road.',
   forest: 'Dense forest: infantry engineers cannot reach it. Clear it with tanks first, or build at its edge.',
   funds: 'Insufficient materials or energy.',
   tech: 'This defense requires more advanced global technology.',
@@ -337,8 +338,8 @@ export function siteRefusal(game, civ, def, type, point, yaw, pending) {
     s.slots && s.owner >= 0 && s.hq && game.hostile(civ.id, s.owner) && distance(s, point) < P.hostileHq + def.radius)) return refuse('base');
   if (game.sites.some((s) => s.slots && s.parcels.some((p) => distance(p, point) < def.radius + P.parcelMargin))) return refuse('pad');
   if (game.fieldworks.has(tile)) return refuse('trench');
-  // 2026-11-18: every defense but the sandbag barricade keeps off roads (offset beside them, never rerouting them)
-  if (def.defense && type !== 'barricade' && onRoad(game, point.x, point.z, def.radius)) return refuse('road');
+  // 2026-11-18: every defense keeps off roads (offset beside them, never rerouting them)
+  if (def.defense && onRoad(game, point.x, point.z, def.radius)) return refuse('road');
   const ground = groundRefusal(game, point.x, point.z, def.radius);
   if (ground) return refuse(ground);
   if (def.width) {
@@ -395,7 +396,7 @@ export function setLevel(b, level) {
 export function upgradeBuilding(game, civ, id) {
   const b = game.buildings.get(id), def = b && ACTION_BUILDINGS[b.type];
   if (b?.owner !== civ.id || !b.done || !def.levels) return { error: 'Select a structure that can be upgraded.' };
-  if (b.perimeterSlot) return { error: b.type === 'city_turret' ? 'Open the perimeter turret to choose and deepen its path.' : `A sandbag position is upgraded by building a turret on it (Tier ${TIERS[PERIMETER_POST.tier - 1].label} base).`, code: 'perimeter' };
+  if (b.perimeterSlot) return { error: 'Open the perimeter turret to choose and deepen its path.', code: 'perimeter' };
   const next = (b.level || 1) + 1;
   if (next > def.levels.max) return { error: 'This structure is fully upgraded.' };
   if (civ.age + 1 < next) return { error: `Level ${next} requires Era ${TIERS[next - 1].label}.`, code: 'era' };
@@ -436,44 +437,31 @@ export function advanceBase(game, civ, site) {
   return {};
 }
 
+/**
+ * Command fortifyBase (the City perimeter): the wall ring (level 1) and the turrets on the gate slots (defence slots 5
+ * and 6, defenceSlots.js); a rebuild lays what is missing (a lost gate turret, the breaches) at the proportional price.
+ * fb/turrets (2026-12-26): it no longer lays the four sandbag positions; the other slots take a turret each
+ * (perimeterTurret). A slot that does not fit now (a road over it, hostile troops, something in the way) is skipped
+ * and can be built later; refused only when nothing fits.
+ */
 export function fortifyBase(game, civ, site) {
   const hq = headquarters(game, site);
   if (!site?.slots || site.owner !== civ.id || !hq?.done) return { error: 'Select an operational headquarters.' };
   if (hq.project) return { error: 'Finish the current headquarters project first.' };
-  const existing = [...game.buildings.values()].filter((b) => b.owner === civ.id && b.site === site.id && b.perimeterSlot);
-  const missing = Array.from({ length: 6 }, (_, i) => i + 1).filter((i) => !existing.some((b) => b.perimeterSlot === i));
+  const missing = GATE_SLOTS.filter((slot) => !slotPiece(game, site, slot));
   // fb/citywalls: the purchase lays the wall ring too (level 1), and a rebuild mends its breaches (cityWalls.wallWork)
-  const wall = wallWork(game, civ, site, { preview: true }), R = wallRadius(site);
+  const wall = wallWork(game, civ, site, { preview: true });
   // wallpace: breaches with hostile troops in them are not mended (cityWalls.MEND_CLEAR)
   if (!missing.length && !wall.pieces && wallBreaches(game, site)) return { error: 'Hostile troops stand in the breaches: drive them off before mending the wall.', code: 'contested' };
-  if (!missing.length && !wall.pieces) return { error: 'All six perimeter positions and the walls stand. Repair damaged defenses from their controls.' };
-  // 2026-11-17: your own base's perimeter lots need not be in sight (a fogged outer lot no longer blocks the
-  // purchase), and a lot that is blocked or contested is skipped: the positions that fit are built and paid for
-  // pro rata; the rest can be added later. Refused only when none fits.
-  const plans = [];
-  for (const slot of missing) {
-    const type = slot <= 4 ? 'barricade' : 'city_turret', def = ACTION_BUILDINGS[type];
-    const angle = hq.yaw + Math.PI / 8 + (slot <= 4 ? (slot - 1) * Math.PI / 2 : Math.PI / 4 + (slot - 5) * Math.PI);
-    let point;
-    // 2026-11-18: turrets keep off roads (barricades may stand on them); two wider bearings give them room
-    // fb/citywalls: the positions stand outside the wall ring (R + .45 .. R + 1.15; they were at 3.0 .. 3.7)
-    for (const offset of [0, .16, -.16, .32, -.32]) for (const radius of [R + .45, R + .8, R + 1.15]) {
-      const a = angle + offset, p = { x: site.x + Math.sin(a) * radius, z: site.z + Math.cos(a) * radius, yaw: a };
-      const tile = tileAt(p.x, p.z);
-      if (point || tile < 0 || game.hasEnemyAt({ ...p, radius: .7 }, civ.id) ||
-        plans.some((q) => distance(q.point, p) < def.radius + ACTION_BUILDINGS[q.type].radius + .15) ||
-        type !== 'barricade' && onRoad(game, p.x, p.z, def.radius) ||
-        !game.nav.canStand(p.x, p.z, { ...LIGHT_GROUND, radius: def.radius })) continue;
-      point = p;
-    }
-    if (point) plans.push({ type, point, slot });
-  }
-  if (!plans.length && !wall.pieces) return { error: 'Clear the outer perimeter lots before purchasing defenses.' };
-  const cost = Object.fromEntries(Object.entries(CITY_DEFENSES.cost).map(([key, value]) => [key, Math.ceil(value * plans.length / 6) + (wall.cost[key] || 0)]));
+  if (!missing.length && !wall.pieces) return { error: 'The gate turrets and the walls stand. Build turrets on the other defence slots, or repair damaged defenses from their controls.' };
+  const slots = defenceSlots(game, site, hq, onRoad);
+  const plans = missing.filter((slot) => !slotBlock(game, civ, site, slot, hq, onRoad)).map((slot) => ({ slot, point: { x: slots[slot - 1][0], z: slots[slot - 1][1], yaw: slots[slot - 1][2] } }));
+  if (!plans.length && !wall.pieces) return { error: 'Clear the defence slots beside the gates before purchasing defenses.' };
+  const cost = Object.fromEntries(Object.entries(CITY_DEFENSES.cost).map(([key, value]) => [key, Math.ceil(value * plans.length / CITY_DEFENSES.pieces) + (wall.cost[key] || 0)]));
   const error = affordable(civ, cost); if (error) return error;
   pay(civ, cost);
   for (const plan of plans) {
-    const b = addFacility(game, civ, site, plan.type, tileAt(plan.point.x, plan.point.z), { point: plan.point, duration: CITY_DEFENSES.time });
+    const b = addFacility(game, civ, site, 'city_turret', tileAt(plan.point.x, plan.point.z), { point: plan.point, duration: CITY_DEFENSES.time });
     b.perimeterSlot = plan.slot;
   }
   if (wall.pieces) wallWork(game, civ, site, { duration: CITY_DEFENSES.time });
@@ -481,58 +469,35 @@ export function fortifyBase(game, civ, site) {
   return { placed: plans.length, skipped: missing.length - plans.length, walls: wall.pieces };
 }
 
-/**
- * Where a turret on a perimeter sandbag position would stand: the position itself, or the nearest spot to it on the
- * perimeter ring (the bearing from the headquarters swung by up to .5 rad, the radius 2.6-4.0) that is off the road and
- * standable (sandbags may block a road, turrets never do; fortifyBase's rule). The sandbags themselves make way, so
- * they do not count as an obstacle. Null when there is none.
- */
-export function sandbagTurretSpot(game, b) {
-  const r = ACTION_BUILDINGS.city_turret.radius, site = game.siteById.get(b.site);
-  const ok = (x, z) => tileAt(x, z) >= 0 && !onRoad(game, x, z, r) && game.nav.canStand(x, z, { ...LIGHT_GROUND, radius: r }, b.id) &&
-    ![...game.buildings.values()].some((o) => o.id !== b.id && o.site === b.site && o.perimeterSlot && distance(o, { x, z }) < o.radius + r + .1);
-  if (ok(b.x, b.z)) return { x: b.x, z: b.z, yaw: b.yaw || 0 };
-  if (!site) return null;
-  const dx = dxBetween(site.x, b.x), dz = b.z - site.z, rad = Math.hypot(dx, dz), bearing = Math.atan2(dx, dz);
-  let best = null, bestD = Infinity;
-  for (const off of [.08, -.08, .16, -.16, .24, -.24, .32, -.32, .4, -.4, .5, -.5]) for (const dr of [0, .3, -.3, .6, -.4]) {
-    // fb/citywalls: outside the wall ring (was 2.6 .. 4.0)
-    const wr = wallRadius(site), a = bearing + off, rr = Math.min(wr + 1.3, Math.max(wr + .35, rad + dr));
-    const x = wrapX(site.x + Math.sin(a) * rr), z = site.z + Math.cos(a) * rr;
-    const d = distance(b, { x, z });
-    if (d < bestD && ok(x, z)) { best = { x, z, yaw: a }; bestD = d; }
-  }
-  return best;
-}
+/** The gate turrets (slots 5, 6) a base lacks: what a City perimeter rebuild would lay besides the breaches (the AI's price). */
+export const gateTurretsMissing = (game, site) => GATE_SLOTS.filter((slot) => !slotPiece(game, site, slot)).length;
 
-/** Why a perimeter sandbag position cannot take a turret now (null: it can). Shared by the command and the tests. */
-export function sandbagTurretBlock(game, civ, b) {
-  if (b?.owner !== civ.id || b.type !== 'barricade' || !b.perimeterSlot) return { error: 'Select one of your perimeter sandbag positions.' };
-  const site = game.siteById.get(b.site), hq = site && headquarters(game, site);
-  if (!hq?.done || site.owner !== civ.id) return { error: 'This base has no operational headquarters.', code: 'hq' };
-  if (!b.done) return { error: 'This sandbag position is still under construction.', code: 'busy' };
-  if ((site.tier || 1) < PERIMETER_POST.tier) return { error: `A turret here requires a Tier ${TIERS[PERIMETER_POST.tier - 1].label} base.`, code: 'tier' };
-  if (b.project || b.upg) return { error: 'This position already has a project underway.', code: 'busy' };
-  if (!sandbagTurretSpot(game, b)) return { error: 'No room for a turret here: clear the lot beside the road.', code: 'room' };
-  return null;
-}
+/** A base's defence slots (defenceSlots.js) for its current headquarters, worked out when missing. */
+export const baseSlots = (game, site) => defenceSlots(game, site, headquarters(game, site), onRoad);
+
+/** Why slot `slot` of `site` cannot take a turret now (null: it can): the command's checks (defenceSlots.slotBlock). */
+export const slotTurretBlock = (game, civ, site, slot) => slotBlock(game, civ, site, slot, headquarters(game, site), onRoad);
 
 /** fb/citywalls: command raiseWalls { site } (cityWalls.raiseWalls). */
 export function raiseBaseWalls(game, civ, site) { return raiseWalls(game, civ, site, headquarters, affordable, pay); }
 
-/** Command perimeterTurret { id }: rebuild a perimeter sandbag position (slots 1-4) as a perimeter turret, which then
- *  chooses its path like the two built-in turrets (turret choice pass 2026-12-23). */
-export function sandbagTurret(game, civ, id) {
-  const b = game.buildings.get(id), block = sandbagTurretBlock(game, civ, b);
+/**
+ * Command perimeterTurret { site, slot }: a perimeter turret on an empty defence slot of one of your bases (fb/turrets
+ * 2026-12-26: the slots shown as blue outlines; the gate slots at any base, the others from a Tier II base). It then
+ * chooses its path like any perimeter turret. An older client's { id } named a sandbag position, which no longer exists.
+ */
+export function slotTurret(game, civ, siteId, slot) {
+  const site = game.siteById.get(siteId);
+  if (!site) return { error: 'Sandbag positions have been removed: click an empty defence slot (a blue outline) to build a turret there.', code: 'slot' };
+  const block = slotTurretBlock(game, civ, site, slot);
   if (block) return block;
   const error = affordable(civ, PERIMETER_POST.cost);
   if (error) return error;
-  const site = game.siteById.get(b.site), point = sandbagTurretSpot(game, b), slot = b.perimeterSlot;
+  const p = site.defSlots.p[slot - 1], point = { x: p[0], z: p[1], yaw: p[2] };
   pay(civ, PERIMETER_POST.cost);
-  game.removeBuilding(b);
   const t = addFacility(game, civ, site, 'city_turret', tileAt(point.x, point.z), { point, duration: PERIMETER_POST.time });
   t.perimeterSlot = slot;
-  game.notify(civ.id, `${site.name}: a perimeter turret is going up on sandbag position ${slot}.`, { kind: 'building', tile: t.tile });
+  game.notify(civ.id, `${site.name}: a perimeter turret is going up on defence slot ${slot}.`, { kind: 'building', tile: t.tile });
   return { id: t.id };
 }
 
@@ -775,6 +740,8 @@ export function productionStep(game, dt) {
       }
       continue;
     }
+    // fb/turrets: an operational headquarters' defence slots, once its own streets are laid (defenceSlots.js)
+    if (b.type === 'town' && site && site.defSlots?.hq !== b.id && !game.roadProjects?.some((p) => p.claim === site.id)) defenceSlots(game, site, b, onRoad);
     // era levels: processors and generators produce +40% per level
     const output = def.levels?.effect === 'output' ? 1 + .4 * ((b.level || 1) - 1) : 1;
     if (def.materials) rates[b.owner].materials += def.materials * output;

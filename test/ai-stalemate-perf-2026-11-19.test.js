@@ -1,7 +1,7 @@
 // AI plan cost and stalemate pacing (2026-11-19, docs/gameplay-overhaul/AI_OPERATIONS.md "Plan cost and stalemate
 // pass"; docs/performance/TELEMETRY_ANALYSIS_2026-11-19.md B1, B6): the plan's perception index answers exactly what
 // the old list filters answered, a plan call routes nothing itself, the AI never blocks a road-only hex with a field
-// structure, barricades are capped, and the plan stays deterministic.
+// structure, builds no (retired) barricades, and the plan stays deterministic.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -47,7 +47,7 @@ test('needsOrder: a unit already on its way, queued for a route or in a firefigh
   assert.equal(needsOrder(g, u, { x: u.x + .5, z: u.z }), false);
 });
 
-test('AI structures never block a road-only hex; barricades stay off roads and beside road-only hexes', () => {
+test('AI structures never block a road-only hex', () => {
   const g = create();
   const w = g.world, tank = ACTION_UNITS.tank;
   // a road hex vehicles can only use along the road (a steep cutting or a river crossing), and a plain road hex
@@ -59,18 +59,12 @@ test('AI structures never block a road-only hex; barricades stay off roads and b
   w.road[only] = 1;
   for (let t = 0; t < w.road.length; t++) if (!g.nav.roadOnly(t, tank) && !g.nav.roadOnly(t, ACTION_UNITS.armored_car) && w.terr[t] > 1 &&
     [0, 1, 2, 3, 4, 5].every((d) => NB[t * 6 + d] < 0 || !w.road[NB[t * 6 + d]] && !g.nav.roadOnly(NB[t * 6 + d], tank))) { plain = t; break; }
-  assert.ok(blocksVehicleRoad(g, 'barricade', centerOf(only)), 'no barricade on a bridge deck or cutting');
   assert.ok(blocksVehicleRoad(g, 'bunker', centerOf(only)), 'no structure at all on a road-only hex');
-  const beside = [0, 1, 2, 3, 4, 5].map((d) => NB[only * 6 + d]).find((n) => n >= 0 && !w.road[n]);
-  if (beside != null) assert.ok(blocksVehicleRoad(g, 'barricade', centerOf(beside)), 'no barricade next to a road-only hex');
-  const was = w.road[plain];
-  w.road[plain] = 1;
-  assert.ok(blocksVehicleRoad(g, 'barricade', centerOf(plain)), 'AI barricades go beside roads, not on them');
-  w.road[plain] = was;
-  assert.ok(!blocksVehicleRoad(g, 'barricade', centerOf(plain)), 'open ground away from roads is fine');
+  assert.ok(blocksVehicleRoad(g, 'guard_post', centerOf(only)), 'no structure at all on a road-only hex');
+  assert.ok(!blocksVehicleRoad(g, 'bunker', centerOf(plain)), 'open ground away from roads is fine');
 });
 
-test('brutal AIs: no plan call routes, barricades are capped and placed off roads, the match is deterministic', { timeout: 600000 }, () => {
+test('brutal AIs: no plan call routes, no barricades (retired, fb/turrets), the match is deterministic', { timeout: 600000 }, () => {
   const run = () => {
     const g = create(7);
     let routes = 0, inPlan = false;
@@ -82,7 +76,7 @@ test('brutal AIs: no plan call routes, barricades are capped and placed off road
     for (let i = 1; i <= 14 * 600 && !g.over; i++) {
       g.tick(); g.outbox.length = 0;
       if (i % 50) continue;
-      for (const b of g.buildings.values()) if (b.type === 'barricade' && !b.perimeterSlot && !barricades.has(b.id)) barricades.set(b.id, { owner: b.owner, road: !!g.world.road[b.tile], site: b.tile });
+      for (const b of g.buildings.values()) if (b.type === 'barricade' && !barricades.has(b.id)) barricades.set(b.id, { owner: b.owner, road: !!g.world.road[b.tile], site: b.tile });
     }
     return { g, routes, barricades, hash: stateHash(g) };
   };
@@ -90,12 +84,8 @@ test('brutal AIs: no plan call routes, barricades are capped and placed off road
   // group orders are queued (game.groupJobs); only a stray single route (an attack order's chase, an engineer road)
   // may still be searched inside a plan call. Before this pass, about one route per plan call was searched in the call.
   assert.ok(a.routes <= 10, `${a.routes} routes searched inside plan calls`);
-  for (const [id, b] of a.barricades) assert.ok(!b.road, `AI barricade ${id} stands on a road hex`);
-  for (const c of a.g.civs) {
-    const armed = [...a.g.buildings.values()].filter((b) => b.owner === c.id && ACTION_BUILDINGS[b.type].field && ACTION_BUILDINGS[b.type].attack && !b.perimeterSlot).length;
-    const bars = [...a.g.buildings.values()].filter((b) => b.owner === c.id && b.type === 'barricade' && !b.perimeterSlot).length;
-    assert.ok(bars <= Math.max(2, armed + 2), `civ ${c.id}: ${bars} barricades against ${armed} armed structures`);
-  }
+  assert.equal(a.barricades.size, 0, 'the AI builds no sandbag barricades (retired)');
+  assert.ok(![...a.g.buildings.values()].some((b) => b.type === 'barricade'), 'no barricade anywhere');
   const b = run();
   assert.equal(a.hash, b.hash, 'same seed, same match');
   assert.ok(typeof planActionAI === 'function');

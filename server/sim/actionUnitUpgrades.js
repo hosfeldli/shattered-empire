@@ -13,7 +13,7 @@
 // camouflage and detection), movement (speedMul: terrain, sprint), squads (actionUpgrades crew),
 // aircraft fuel (actionAir.maxFuel) and this module's upgradeStep (passives and the scanning secondaries).
 import { droneTeamStep } from './repairDrones.js';
-import { ACTION_BUILDINGS, ACTION_UNITS, BUILDING_LEVEL, CENTRE_TURRET, PERIMETER_COST, PERIMETER_PATHS, PERIMETER_TIME,
+import { ACTION_BUILDINGS, ACTION_UNITS, BUILDING_LEVEL, CENTRE_TURRET, PERIMETER_COST, PERIMETER_LEVEL_GAIN, PERIMETER_PATHS, PERIMETER_TIME,
   TIERS, trainsAt } from './actionDefinitions.js';
 import { KIT, KIT_FLAME_SHIFT, KIT_TIER_SHIFT, MECH } from './baseMenuDefs.js';
 import { WEAPONS, WEAPON_KEYS } from './weapons.js';
@@ -23,7 +23,7 @@ import { addSmoke } from './battlefield.js';
 import { disk } from './hex.js';
 import { headquarters, setLevel } from './actionBases.js';
 import { damageActionTarget, fireAtgm } from './actionCombat.js';
-import { flameCone } from './flames.js';
+import { flameCone, setAlight } from './flames.js';
 import { menOf } from './actionUpgrades.js';
 import { unitHp } from './matchRules.js';   // Ticket 4: the match's unit health multiplier
 import { T } from './constants.js';
@@ -369,10 +369,7 @@ export function afterFire(game, actor, def, target) {
       actor.grenadeReady = game.time + 4;
       lob(game, actor, target, 'mortar', 16 + 6 * (actor.gun - 1), .5, 'gr', { kit: 'grenade' });
     }
-    if (actor.path === 'ai' && (actor.level || 1) >= 2 && (actor.grenadeReady || 0) <= game.time && tu?.move === 'infantry') {
-      actor.grenadeReady = game.time + 5;
-      lob(game, actor, target, 'mortar', 18, .55, 'gr', { kit: 'grenade' });
-    }
+    if (actor.path === 'ai') turretFlame(game, actor, target, range);   // fb/turrets: the flamethrower path (was the grenade launcher)
     if (actor.path === 'av' && (actor.level || 1) >= 3) fireAtgm(game, actor, AV_MISSILE, target);
   }
 }
@@ -392,6 +389,23 @@ function flameVolley(game, actor, def, target, f) {
   emit(game, { k: 'fire', a: actor.tile, b: target.tile, ax: actor.x, az: actor.z, bx: target.x, bz: target.z, s: actor.id, t: target.id, w: VID.flamer, fl: alive });
   damageActionTarget(game, target, actor, damage, 'flamer');
   flameCone(game, actor, { weapon: 'flamer', range: f.reach, burn: f.burn }, target, damage, damageActionTarget);
+}
+
+/**
+ * fb/turrets: a flamethrower turret's flame projector (PERIMETER_PATHS.ai.flame by level) on its own cooldown, at a ground
+ * target inside its reach: the burst on the target, the cone (flames.flameCone: others in it, burning ground from level 2)
+ * and the burn on infantry (flames.setAlight). Event: an ordinary 'fire' with w = the flamer from the turret (the client
+ * draws the jet from the head's nozzle). Damage grows with the turret's level like its main weapon (PERIMETER_LEVEL_GAIN).
+ */
+function turretFlame(game, actor, target, range) {
+  const level = Math.max(1, Math.min(3, actor.level || 1)), f = PERIMETER_PATHS.ai.flame[level - 1];
+  if ((actor.grenadeReady || 0) > game.time || range > f.reach + .15 || !actor.done) return;
+  actor.grenadeReady = game.time + f.cooldown;   // (the grenade launcher's cooldown field, now the flame's)
+  const damage = f.damage * (1 + PERIMETER_LEVEL_GAIN.attack * (level - 1));
+  emit(game, { k: 'fire', a: actor.tile, b: target.tile, ax: actor.x, az: actor.z, bx: target.x, bz: target.z, s: actor.id, t: target.id, w: VID.flamer, fl: 1 });
+  damageActionTarget(game, target, actor, damage, 'flamer');
+  setAlight(game, target, actor, f.burn.dps, f.burn.s);
+  flameCone(game, actor, { weapon: 'flamer', range: f.reach, dot: f.burn, scorch: f.scorch }, target, damage, damageActionTarget);
 }
 
 const PIERCE_NEAR = [];

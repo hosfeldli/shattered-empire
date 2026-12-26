@@ -1,5 +1,5 @@
 // Scale bench (SCALE Phase 1, 2026-11-20): an 8-civ free-for-all at N units per civ (default 8 x 1,000 = 8,000) and
-// ~B buildings (default 4,000: every claimable site's headquarters and facilities, the rest field defences, barricades
+// ~B buildings (default 4,000: every claimable site's headquarters and facilities, the rest field defences (watchtowers, bunkers
 // and posts), moving and fighting continuously on several fronts, with the live worker's per-interval work:
 //   * one tick per 100 ms interval (speed 1), every scheduler system timed, route() time attributed to the system that
 //     called it (scheduler.current);
@@ -99,8 +99,8 @@ async function run() {
   }
   // field structures: per civ, spread over its side of the map (rings 4..R around home and its sites), weighted
   // towards the fronts; tiles must be land, standable for a tank and not reserved by a site
-  const FIELD = [['barricade', 25], ['guard_post', 15], ['bunker', 12], ['turret', 12], ['city_turret', 10], ['aa_battery', 6], ['sensor_post', 6], ['repair_point', 5], ['artillery_post', 5], ['repair_point', 4]];
-  const fieldPick = () => { let r = rnd() * 100; for (const [t, w] of FIELD) { if ((r -= w) < 0) return t; } return 'barricade'; };
+  const FIELD = [['guard_post', 40], ['bunker', 12], ['turret', 12], ['city_turret', 10], ['aa_battery', 6], ['sensor_post', 6], ['repair_point', 5], ['artillery_post', 5], ['repair_point', 4]];
+  const fieldPick = () => { let r = rnd() * 100; for (const [t, w] of FIELD) { if ((r -= w) < 0) return t; } return 'guard_post'; };
   const tank = ACTION_UNITS.tank;
   const free = (t) => t >= 0 && t < N && !isWater(g.world.terr[t]) && g.tileB[t] < 0 && !g.reservedTiles.has(t);   // neighbours of a building may hold another (dense bases); canStand below keeps footprints apart
   const placeField = (civ, centre, rMin, rMax) => {

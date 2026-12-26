@@ -999,7 +999,7 @@ def pallet_stack(a, x, y, n=2, key='crate', tarp=False):
 # ================================================================== build
 makers = [lambda: headquarters(1), lambda: headquarters(2), lambda: headquarters(3), barracks, vehicle_works, heavy_weapons,
           airfield, generator, processor, lab, missile_silo,
-          d_barricade, d_guard_post, d_bunker, d_at, d_aa, d_mg, d_fort, lambda: d_fort(2), lambda: d_fort(3), d_sensor, d_artillery, d_repair]
+          d_barricade, d_guard_post, d_bunker, d_at, d_aa, d_mg, d_fort, lambda: d_fort(2), lambda: d_fort(3), d_sensor, d_artillery, d_repair, d_mg2]
 for m in makers: m()
 recs = [r for r in BUILT if not ONLY or r.name in ONLY or r.t in ONLY]
 

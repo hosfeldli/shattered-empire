@@ -371,7 +371,7 @@ function visualHeight(e) {
 const STRATEGIC_LIMIT = Math.max(4300, Math.round(N / 7));
 // route(): coarse re-searches around a corridor tile the fine stage could not thread, and that tile's weight factor
 const ROUTE_RETRIES = 2, AVOID_PENALTY = 8;
-// road planning: weight factor for a new road edge onto a hex on or beside a field defense (barricades excepted)
+// road planning: weight factor for a new road edge onto a hex on or beside a field defense
 const DEFENSE_ROAD_PENALTY = 4;
 // route(): fine local-grid nodes one route() may expand over all its attempts (NAV_BRIDGES.md, late game: a goal in a
 // pocket no corridor can thread cost three attempts x three local searches, up to ~7,500 nodes, and was asked again and
@@ -1015,12 +1015,12 @@ export class ActionNavigation {
     return v === 2;
   }
 
-  /** A standing field defense (not a barricade) on hex t or beside it (buildingCells register each building on its six neighbours too). */
+  /** A standing field defense on hex t or beside it (buildingCells register each building on its six neighbours too). */
   nearDefense(t) {
     const defs = this.game.defs?.BUILDINGS;
     for (const b of this.game.obstaclesAtTile(t)) {
       const d = defs?.[b.type];
-      if (d?.field && d.defense && b.type !== 'barricade' && b.state !== 'ruin') return true;
+      if (d?.field && d.defense && b.state !== 'ruin') return true;
     }
     return false;
   }
@@ -1893,7 +1893,7 @@ export class ActionNavigation {
             const m = NB[n * 6 + k];
             if (m >= 0 && m !== t && w.road[m] && !(t >= 0 && w.road[t] && this.roads.usable(t, m))) { weight *= 1.3; break; }
           }
-          // 2026-11-18 (user rule "defenses offset from roads, except the sandbag barricade"): a new road keeps off
+          // 2026-11-18 (user rule "defenses offset from roads"; fb/turrets: the sandbag barricade exception is gone): a new road keeps off
           // the hexes on or beside a field defense where a reasonable way round exists
           if (!this.roadEdge(t, n) && this.nearDefense(n)) weight *= DEFENSE_ROAD_PENALTY;
         } else if (this.roadEdge(t, n)) weight *= .94;

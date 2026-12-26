@@ -644,7 +644,7 @@ namespace SE.Runtime.Cities
             cx += (Hash(seed, 6) - 0.5f) * 0.06f; cz += (Hash(seed, 7) - 0.5f) * 0.06f;
             if (b.HasPosition) { cx = b.X; cz = b.Z; parcelScale = 1f; }
             if (b.HasYaw) yaw = b.Yaw;
-            // a defense near a road stands beside it, never on the carriageway (the barricade excepted)
+            // a defense near a road stands beside it, never on the carriageway
             if (b.HasPosition) { var side = RoadsidePosition(b, new float2(cx, cz)); cx = side.x; cz = side.y; }
             var district = Districts.At(b.Tile);
             styleSeed = district?.Seed ?? seed;
@@ -727,7 +727,6 @@ namespace SE.Runtime.Cities
                 case "comms_tower": LatticeMast(ctx); break;
                 case "guard_post": case "bunker": case "aa_battery": Defence(ctx, b.Type); break;
                 case "city_turret": PerimeterTurret(ctx); break;
-                case "barricade": FieldBarricades(ctx); break;
                 case "sensor_post": SensorPost(ctx); break;
                 case "artillery_post": ArtilleryPosition(ctx); break;
                 case "defense_works": if (b.HasPosition) FortificationWorks(ctx); else SupportFacility(ctx, 1); break;
@@ -1966,6 +1965,7 @@ namespace SE.Runtime.Cities
             activityRotors?.DrawImages(images); activityDishes?.DrawImages(images);
             DrawTurrets(images);
             DrawSiloDoors(images);   // CityRenderer.SiloDoors.cs
+            DrawDefenceSlots(images);   // CityRenderer.DefenceSlots.cs
         }
 
         void DisposeCell(Cell c)
@@ -1987,6 +1987,7 @@ namespace SE.Runtime.Cities
             activityRotors?.Dispose(); activityDishes?.Dispose();
             DisposeTurrets();
             DisposeSiloDoors();
+            DisposeDefenceSlots();
             Territory.Dispose();
         }
     }

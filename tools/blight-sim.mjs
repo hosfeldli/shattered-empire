@@ -47,7 +47,7 @@ const { ACTION_UNITS, ACTION_BUILDINGS } = await import(SIM + 'actionDefinitions
 
 // ---- the scripted turtle (--turtle) ----
 const TURTLE_TRAIN = { barracks: ['mortar_team', 'rifle_squad', 'rifle_squad'], motor_works: ['tank', 'mech_infantry'], heavy_weapons: ['sp_artillery'], advanced_lab: ['missile_battery', 'autonomous_tank'], airfield: ['helicopter'] };
-const RING = ['turret', 'bunker', 'wire', 'city_turret', 'wire', 'bunker', 'artillery_post', 'barricade'];
+const RING = ['turret', 'bunker', 'wire', 'city_turret', 'wire', 'bunker', 'artillery_post', 'guard_post'];
 function turtleStep(g, c, i) {
   const p = c.aiPlan;
   if (p) p.strikeReady = 1e12;   // no sorties

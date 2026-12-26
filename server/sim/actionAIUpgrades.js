@@ -3,9 +3,13 @@
 // One purchase per call, a reserve kept for production; deterministic (ordered scans only).
 import { ACTION_BUILDINGS, ACTION_UNITS, CENTRE_TURRET, PERIMETER_COST, PERIMETER_POST } from './actionDefinitions.js';
 import { ugOf } from './actionUnitUpgrades.js';
-import { headquarters, sandbagTurretBlock } from './actionBases.js';
+import { headquarters, slotTurretBlock } from './actionBases.js';
+import { DEFENCE_SLOTS, GATE_SLOTS } from './defenceSlots.js';   // fb/turrets
 import { airThreat, pictureCounts } from './actionAIComposition.js';   // aicomp (2026-12-21): the enemy mix the AI has seen
 
+// fb/turrets: the slots the AI fills, in order (the gate slots, then the corners), and how many turrets a base holds at most
+const SLOT_ORDER = [...GATE_SLOTS, ...Array.from({ length: DEFENCE_SLOTS }, (_, i) => i + 1).filter((k) => !GATE_SLOTS.includes(k))];
+const SLOT_TURRETS = 4;
 const has = (civ, cost, keep) => civ.res.materials >= (cost.materials || 0) + keep.materials && civ.res.energy >= (cost.energy || 0) + keep.energy;
 
 /**
@@ -55,13 +59,13 @@ export function aiUpgrades(game, civ, bases, own, observed, p) {
       if (cmd({ c: 'perimeterUpgrade', id: t.id, path: t.path || choosePath(p, observed, other) })) return 'perimeter';
     }
   }
-  // 2b. turret choice pass (2026-12-23): once every perimeter turret at a Tier II base has a path, rebuild one sandbag
-  // position as a turret, up to two per base (four perimeter turrets in all)
+  // 2b. defence slots (fb/turrets 2026-12-26; was the sandbag conversion of the turret choice pass): once every perimeter
+  // turret at a base has a path, a turret on its next empty slot (the gate slots first, then 1-4 at a Tier II base), up
+  // to SLOT_TURRETS per base. The gate turrets come with the City perimeter (actionAIWorks); a lost one is rebuilt here too.
   for (const s of bases) {
-    const turrets = mine.filter((b) => b.site === s.id && b.type === 'city_turret' && b.perimeterSlot);
-    if (turrets.length >= 4 || turrets.some((t) => !t.path || t.project || t.upg) || !has(civ, PERIMETER_POST.cost, keep)) continue;
-    const bag = mine.find((b) => b.site === s.id && b.type === 'barricade' && b.perimeterSlot && !sandbagTurretBlock(game, civ, b));
-    if (bag && cmd({ c: 'perimeterTurret', id: bag.id })) return 'perimeter';
+    const turrets = [...game.buildings.values()].filter((b) => b.site === s.id && b.owner === civ.id && b.type === 'city_turret' && b.perimeterSlot);
+    if (!turrets.length || turrets.length >= SLOT_TURRETS || turrets.some((t) => !t.done || !t.path || t.project || t.upg) || !has(civ, PERIMETER_POST.cost, keep)) continue;
+    for (const slot of SLOT_ORDER) if (!slotTurretBlock(game, civ, s, slot)) { if (cmd({ c: 'perimeterTurret', site: s.id, slot })) return 'perimeter'; break; }
   }
   // 3. R49: for the unit types it fields most, the line that answers what it faces (lineScore), at the building that made most
   const count = new Map(), maker = new Map(), need = needs(game, observed, p);

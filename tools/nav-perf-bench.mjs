@@ -295,10 +295,10 @@ async function child(job) {
           const f = ((k++ * .137) % .8) + .1, p = { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f }, t = tileAt(p.x, p.z);
           if (t >= 0) { g.world.elev[t] += .02; g.world.classify(t); g.world.touch(t); g.nav.invalidate(); }
         }
-        if (i % 50 === 25) {   // a barricade placed on the route (addFacility -> nav.invalidate + clearFootprint)
+        if (i % 50 === 25) {   // a watchtower placed on the route (addFacility -> nav.invalidate + clearFootprint)
           const f = ((k * .211) % .8) + .1, p = { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, yaw: k };
           const t = tileAt(p.x, p.z);
-          if (t >= 0 && g.nav.canStand(p.x, p.z, ACTION_UNITS.tank)) addFacility(g, g.civs[civB], null, 'barricade', t, { instant: true, point: p });
+          if (t >= 0 && g.nav.canStand(p.x, p.z, ACTION_UNITS.tank)) addFacility(g, g.civs[civB], null, 'guard_post', t, { instant: true, point: p });
         }
       };
     }

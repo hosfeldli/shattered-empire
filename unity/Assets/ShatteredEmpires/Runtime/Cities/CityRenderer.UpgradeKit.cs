@@ -30,6 +30,10 @@ namespace SE.Runtime.Cities
         static readonly string[] AaHeads = { "Def_aa_head1", "Def_aa_head2", "Def_aa_head3" };
         static readonly string[] MgHeads = { "Def_mg_head1", "Def_mg_head2", "Def_mg_head3" };
         static readonly string[] AtHeads = { "Def_at_head1", "Def_at_head2", "Def_at_head3" };
+        // fb/turrets (2026-12-26): the perimeter turret's own heads in the base's steel and concrete (tools/blender/build_turrets.py)
+        static readonly string[] PtAaHeads = { "Def_pt_aa1", "Def_pt_aa2", "Def_pt_aa3" };
+        static readonly string[] PtFlameHeads = { "Def_pt_fl1", "Def_pt_fl2", "Def_pt_fl3" };
+        static readonly string[] PtAvHeads = { "Def_pt_av1", "Def_pt_av2", "Def_pt_av3" };
 
         static string HeadAt(string[] heads, int level)
         {
@@ -44,7 +48,18 @@ namespace SE.Runtime.Cities
         void UpgradeMount(in BuildingRecord b, TurretMount m, int level)
         {
             m.Scale = 1f; m.Kit = 0;
-            if (b.Type == "city_turret")
+            if (b.Type == "city_turret" && Turret2 && ModelLibrary.Get("Def_pt_mg") != null)
+            {
+                // fb/turrets: one head per path and level, every prop modelled (fuel tanks, missile box); the AA radar still turns
+                switch (b.Path)
+                {
+                    case "aa": m.Head = HeadAt(PtAaHeads, level); m.Kind = TurretKind.AntiAir; if (level >= 3) m.Kit |= MountRadar; break;
+                    case "ai": m.Head = HeadAt(PtFlameHeads, level); m.Kind = TurretKind.MachineGun; break;
+                    case "av": m.Head = HeadAt(PtAvHeads, level); m.Kind = TurretKind.AntiTank; break;
+                    default: m.Head = "Def_pt_mg"; m.Kind = TurretKind.MachineGun; break;
+                }
+            }
+            else if (b.Type == "city_turret")
             {
                 switch (b.Path)
                 {

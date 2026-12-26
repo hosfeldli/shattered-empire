@@ -67,6 +67,7 @@ export function serializeGame(g) {
       territoryDirty: !!g.territoryDirty, groupJobs: g.groupJobs || [], nextGroupJob: g.nextGroupJob || 0,
       // Round 6 (adaptive tick rate, stepRate.js): the 2-tick steps taken so far (absent while every step was one tick)
       stepLog: g.stepLog?.length ? g.stepLog : undefined,
+      burns: g.burns?.length ? g.burns : undefined,   // fb/turrets: burning infantry (flames.setAlight)
       // Pass 3: convoy pace (actionOrders.unitMotion) reads last tick's lead distance; unsaved, a restored match drove
       // its convoys at a different speed on the first tick and diverged from the uninterrupted one (Infinity -> null)
       convoys: [...(g.convoys || new Map())].map(([id, c]) => [id, Number.isFinite(c.lead) ? c.lead : null, Number.isFinite(c.next) ? c.next : null, c.tick]),
@@ -180,6 +181,7 @@ export function restoreGame(data) {
     g.rebuildBuildingIndex();
     // fb/citywalls: the large rocks as placed at the match's start (an older save places them on its terrain now); the
     // wall index and the static obstacles are rebuilt from the restored buildings and sites
+    g.burns = data.action.burns?.length ? data.action.burns : undefined;   // fb/turrets
     g.rocks = data.action.rocks || placeRocks(g); g.staticObs = null; g.wallIx = null; g.wallsVer = (g.wallsVer || 0) + 1; g.nav.invalidate();
     migrateProduction(g);   // W1: pre-scheduler saves carry one FIFO `queue` per building
     // 2026-11-19: a removed troop upgrade in progress is abandoned and its cost (paid up front) refunded
@@ -284,7 +286,8 @@ function retireBuildings(g, retired) {
     const civ = g.civs[b.owner];
     if (!civ?.res) continue;
     const gone = REMOVED_BUILDINGS[b.type];
-    for (const [k, v] of Object.entries(gone.cost)) civ.res[k] = (civ.res[k] || 0) + v;
+    // fb/turrets: a perimeter sandbag position was part of the City perimeter purchase: its share of that price
+    for (const [k, v] of Object.entries(b.perimeterSlot && gone.perimeter || gone.cost)) civ.res[k] = (civ.res[k] || 0) + v;
     // fb/nooutpost: the tiers it had been raised to (and one being raised) are refunded with it
     for (let i = 0; i < (gone.levels?.length || 0); i++) if ((b.level || 1) > i + 1 || i + 1 === (b.level || 1) && b.project?.kind === 'level')
       for (const [k, v] of Object.entries(gone.levels[i])) civ.res[k] = (civ.res[k] || 0) + v;

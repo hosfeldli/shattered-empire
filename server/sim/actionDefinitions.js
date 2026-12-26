@@ -25,13 +25,14 @@ export const ACTION_BUILDINGS = {
   airfield: building('airfield', 'Airfield', 2, 360, 220, 38, { radius: .45, vision: 7, desc: 'Produces and services aircraft.' }),
   advanced_lab: building('advanced_lab', 'Advanced Systems Lab', 3, 450, 300, 42, { desc: 'Produces one-way drones, recon drones, autonomous tanks and missile batteries.' }),
   missile_silo: building('missile_silo', 'Strategic Missile Facility', 3, 680, 570, 60, { hp: 1250, radius: .5, needs: 'advanced_lab', desc: 'Produces limited strategic missiles in a headquarters ring site.' }),
-  barricade: building('bunker', 'Sandbag Barricade', 1, 20, 0, 4, { field: true, radius: .26, width: .50, depth: .34, lowCover: true, hp: 240, cover: .25, desc: 'Rotatable sandbags, wire and tank obstacles. Infantry can shelter and fire over the low wall. Q / E rotates before placement.' }),
+  // fb/turrets (2026-12-26, user: "Remove the sandbag defenses"): the Sandbag Barricade has left the game with the sandbag
+  // positions round the bases (those are empty defence slots now, defenceSlots.js); an older save's are refunded (REMOVED_BUILDINGS)
   // 2026-11-20 (user: "perimeter turrets need more range and line of sight"): range 2.6 -> 3.4 and vision 6 -> 7. At
   // 2.6 every rifle squad (2.79), armored car (2.79) and AT squad (3.25) outranged the base's own guns and shot them
   // from outside their reach; 3.4 outranges infantry and light vehicles, tanks (3.49) and artillery still outrange it
   // ("vulnerable to armor and artillery"). `tower`: a raised gun tower (eye .14 above its hex) that overlooks its own
   // base's facilities and defenses (actionCombat hitChance / nav.clearShot), so the ring covers the ground around it.
-  city_turret: building('guard_post', 'Perimeter Turret', 1, 85, 20, 20, { field: true, radius: .14, hp: 360, vision: 7, attack: 13, range: 3.4, tower: .14, weapon: 'mg', desc: 'A machine-gun tower on the base perimeter. It sees over its own base and outranges infantry; vulnerable to armor and artillery.' }),
+  city_turret: building('guard_post', 'Perimeter Turret', 1, 85, 20, 20, { field: true, radius: .14, hp: 360, vision: 7, attack: 13, range: 3.4, tower: .14, weapon: 'mg', desc: 'A concrete-and-steel machine-gun emplacement on one of the base\'s defence slots. It sees over its own base and outranges infantry; vulnerable to armor and artillery. Click it to choose its path: anti-air, flamethrower or anti-vehicle.' }),
   guard_post: building('guard_post', 'Watchtower', 1, 100, 15, 16, { field: true, radius: .18, vision: 6, attack: 10, range: 2.3, claims: 1,
     desc: 'A compact machine-gun watchtower. Claims the hexes around it as territory.' }),
   // 2026-11-18 (user: "longer bursts"): the bunker MG fires sustained bursts (actionCombat.fire, `burst`): `shots` rounds
@@ -64,7 +65,7 @@ export const ACTION_BUILDINGS = {
 // drag tool and wireField pace) has left the game; an older save's wire is dropped and refunded (REMOVED_BUILDINGS).
 for (const [key, def] of Object.entries(ACTION_BUILDINGS)) if (!def.weapon) def.weapon = BUILDING_WEAPON[key];
 // Fortified structures resist small arms and light explosives (actionCombat.structureArmour, 2026-11-17).
-for (const key of ['town', 'barricade', 'city_turret', 'guard_post', 'bunker', 'turret', 'aa_battery', 'artillery_post', 'missile_silo', 'city_wall', 'city_gate'])
+for (const key of ['town', 'city_turret', 'guard_post', 'bunker', 'turret', 'aa_battery', 'artillery_post', 'missile_silo', 'city_wall', 'city_gate'])
   ACTION_BUILDINGS[key].armor = 'fortified';
 // Ring of influence (2026-11-17). Defensive structures (`def.defense`: anything armed, plus barricades) may be
 // placed on your own territory or on neutral ground (never in another player's territory); every other build-wheel
@@ -109,8 +110,11 @@ for (const [key, garrison, firingSlots] of [['town', 4, 2], ['bunker', 2, 2], ['
   Object.assign(ACTION_BUILDINGS[key], { garrison, firingSlots });
 export const BASE_FACILITIES = Object.keys(ACTION_BUILDINGS).filter((key) => key !== 'town' && !ACTION_BUILDINGS[key].field);
 export const FIELD_FACILITIES = Object.keys(ACTION_BUILDINGS).filter((key) => ACTION_BUILDINGS[key].field && !ACTION_BUILDINGS[key].wall);
-export const CITY_DEFENSES = { name: 'City perimeter', cost: cost(240, 60), time: 25, pieces: 6,
-  desc: 'Constructs a barrier wall with gates round the base (it stops hostile troops and direct fire), four sandbag positions and two machine-gun turrets outside it. Uses no development sites. Missing positions can be rebuilt at proportional cost. Click a perimeter position for its upgrades: each turret chooses an anti-air, anti-infantry or anti-vehicle path.' };
+// fb/turrets (2026-12-26): the purchase lays the wall ring and the two gate turrets (defence slots 5 and 6). The four
+// sandbag positions it also laid are gone, and its price with them (240 / 60 for six pieces -> 200 / 50 for two); the
+// base's other defence slots take a turret each (command perimeterTurret, PERIMETER_POST).
+export const CITY_DEFENSES = { name: 'City perimeter', cost: cost(200, 50), time: 25, pieces: 2,
+  desc: 'Constructs a concrete wall with gates round the base (it stops hostile troops and direct fire) and two machine-gun turrets on the defence slots beside its gates. Uses no development sites. A lost turret or a breach is rebuilt at proportional cost. The other defence slots (blue outlines round your base) take a turret each from a Tier II base; every turret chooses an anti-air, flamethrower or anti-vehicle path.' };
 // 2026-11-20 (BASE_MENU_REWORK.md §6): the old perimeter upgrade (command `upgradeDefenses`, site.defenseLevel 2-3, every
 // piece hardened) is replaced by per-turret paths (PERIMETER_PATHS). What its levels cost, refunded to an older save.
 export const REMOVED_PERIMETER_LEVELS = [cost(260, 140), cost(420, 240)];
@@ -125,7 +129,7 @@ const LEVELS = {
 const levelCost = (def, f) => cost(Math.round(def.cost.materials * f / 5) * 5, Math.round((def.cost.energy || 0) * f / 5) * 5);
 for (const [key, def] of Object.entries(ACTION_BUILDINGS)) {
   const effect = ['depot', 'power_plant'].includes(key) ? 'output' : ['barracks', 'motor_works', 'heavy_weapons', 'airfield', 'advanced_lab'].includes(key) ? 'production'
-    : def.field && def.attack ? 'defense' : key === 'barricade' ? 'defense' : null;
+    : def.field && def.attack ? 'defense' : null;
   if (effect) def.levels = { max: 3, effect, desc: LEVELS[effect].desc, cost: effect === 'output' ? [levelCost(def, 1), levelCost(def, 1.6)] : [levelCost(def, .5), levelCost(def, .8)], time: [20, 30] };
   // 2026-11-20 (BASE_MENU_REWORK.md §4): a production building's level is its building upgrade, an expensive one: units
   // trained there leave with veterancy (rank 1 / 2) on top of the faster training
@@ -427,6 +431,10 @@ export const REMOVED_BUILDINGS = {
   armory: { name: 'Armory', cost: cost(240, 90) },   // 2026-11-20
   base_site: { name: 'New Base', cost: cost(1000) },   // 2026-11-20 (BASE_MENU_REWORK.md: outposts replace it)
   wire: { name: 'Barbed Wire', cost: cost(12, 0) },   // artaudit 2026-12-23 (user: remove the barbed wire line)
+  // fb/turrets 2026-12-26 (user: "Remove the sandbag defenses"): a field barricade is refunded at its price, a perimeter
+  // sandbag position (perimeterSlot 1-4) at its share of the old City perimeter purchase (240 / 60 for six pieces); its
+  // slot is an empty defence slot again (persist.retireBuildings)
+  barricade: { name: 'Sandbag Barricade', cost: cost(20, 0), perimeter: cost(40, 10), levels: [cost(10, 0), cost(15, 0)] },
   // fb/nooutpost 2026-12-24 (user: remove the outpost). keepRuins: 'fort' is also the ruin art of Military Installation
   // sites (RUIN_TYPES), so ruins and memories of that type stay; its tier upgrades are refunded too (persist.js)
   fort: { name: 'Outpost', cost: cost(300, 90), keepRuins: true, levels: [cost(200, 80), cost(320, 140)] },

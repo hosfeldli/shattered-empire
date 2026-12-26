@@ -195,7 +195,7 @@ test('an older save: moved units refunded, New Base and perimeter levels refunde
   const ds = data.action.sites.find((s) => s.id === site.id);
   ds.defenseLevel = 3;
   for (const b of data.buildings) if (b.site === site.id && b.perimeterSlot) { b.level = 3; b.maxHp *= 1.6; b.hp = b.maxHp; }
-  data.buildings.push({ ...data.buildings.find((b) => b.type === 'barricade'), id: 99999, type: 'base_site', perimeterSlot: undefined, site: 0 });
+  data.buildings.push({ ...data.buildings.find((b) => b.type === 'city_turret'), id: 99999, type: 'base_site', perimeterSlot: undefined, site: 0 });
   const before = { ...civ.res };
   const r = restoreGame(JSON.parse(JSON.stringify(data))), rc = r.civs[0];
   const lv = REMOVED_PERIMETER_LEVELS;

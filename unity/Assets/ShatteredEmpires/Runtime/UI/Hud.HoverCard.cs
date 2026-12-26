@@ -264,7 +264,6 @@ namespace SE.Runtime.UI
                 case "power_plant": return "Generates energy";
                 case "advanced_lab": return "Builds one-way drones, recon drones, autonomous tanks and missile batteries";
                 case "missile_silo": return "Strategic missiles";
-                case "barricade": case "sandbags": return "Low cover · infantry fire over it";
                 case "city_turret": return "MG turret · strong vs infantry, weak vs armor";
                 case "guard_post": case "watchtower": return "MG watchtower · spots and claims ground";
                 case "bunker": return "Bunker · holds against infantry and shellfire";

@@ -177,6 +177,10 @@ namespace SE.Runtime
         public static bool OffFieldSmoke;
         /// <summary>fb/craters: shell craters as one shared field of damaged ground (CraterField); off: the fxweak crater decals.</summary>
         public static bool OffCraters;
+        /// <summary>fb/turrets (2026-12-26): -perf-off defslots: no blue defence-slot outlines on the ground (CityRenderer.DefenceSlots.cs).
+        /// -perf-off turret2: the old turret models (sandbag-collared bodies, the 0.15.0 heads). -perf-off turretflame: no flame jets or
+        /// burning ground from flamethrower turrets (the server still deals the damage).</summary>
+        public static bool OffDefenceSlots, OffTurret2, OffTurretFlame;
 
         public static void ParseOff(string list)
         {
@@ -243,6 +247,9 @@ namespace SE.Runtime
                 if (k == "fxweak") { OffFxWeak = true; OffFieldSmoke = true; }
                 if (k == "fieldsmoke") OffFieldSmoke = true;
                 if (k == "craters" || k == "fxweak") OffCraters = true;
+                if (k == "defslots" || k == "turrets") OffDefenceSlots = true;
+                if (k == "turret2" || k == "turrets") OffTurret2 = true;
+                if (k == "turretflame" || k == "turrets") OffTurretFlame = true;
             }
         }
 

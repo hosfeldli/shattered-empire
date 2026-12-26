@@ -1,0 +1,160 @@
+using SE.Core;
+using SE.Runtime.Rendering;
+using Unity.Mathematics;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace SE.Runtime.Cities
+{
+    /// <summary>
+    /// fb/turrets (2026-12-26): the empty defence slots of the player's own bases, drawn on the ground as clear blue
+    /// outlines with a turret symbol (server defenceSlots.js; the site record's 'dslots', ObjectiveSite.DefenceSlots).
+    /// Clicking one (Commander.Selection, <see cref="PickDefenceSlot"/>) opens the perimeter wheel on it to build a turret.
+    /// Ready slots are bright blue and breathe slowly; slots the base's tier does not open yet are dim grey-blue; a slot a
+    /// road now crosses is a faint red. One instanced batch of SE/GroundDecal quads for the outlines and one for the
+    /// symbols, a few dozen instances at most: no allocation per frame. -perf-off defslots turns it off.
+    /// </summary>
+    public sealed unsafe partial class CityRenderer
+    {
+        InstanceBatch slotRings, slotIcons;
+        Material slotRingMat, slotIconMat;
+        Texture2D slotRingTex, slotIconTex;
+        bool slotInit;
+
+        /// <summary>The slot under the pointer (set by the Commander each frame): drawn brighter. -1 none.</summary>
+        public static int HoverSlotSite = -1, HoverSlot = -1;
+
+        void InitDefenceSlots()
+        {
+            slotInit = true;
+            var shader = Resources.Load<Shader>("Shaders/GroundDecal");
+            if (shader == null) return;
+            var quad = SE.Runtime.Effects.FadingMarks.Quad("SE defence slot quad");
+            slotRingTex = SlotTexture(false); slotIconTex = SlotTexture(true);
+            slotRingMat = new Material(shader) { name = "SE defence slot ring", enableInstancing = true, renderQueue = 2460 };
+            slotRingMat.SetTexture("_MainTex", slotRingTex);
+            slotIconMat = new Material(shader) { name = "SE defence slot icon", enableInstancing = true, renderQueue = 2461 };
+            slotIconMat.SetTexture("_MainTex", slotIconTex);
+            var bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f);
+            slotRings = new InstanceBatch(quad, slotRingMat, 32) { Bounds = bounds, Buffering = 2, Shadows = ShadowCastingMode.Off, ReceiveShadows = false };
+            slotIcons = new InstanceBatch(quad, slotIconMat, 32) { Bounds = bounds, Buffering = 2, Shadows = ShadowCastingMode.Off, ReceiveShadows = false };
+        }
+
+        /// <summary>
+        /// The outline: a crisp double ring with four corner brackets and a faint fill, like a placement marker. The
+        /// symbol: a turret seen from above (a round mount on a square pad, the barrel pointing out) inside a shield.
+        /// </summary>
+        static Texture2D SlotTexture(bool icon)
+        {
+            const int S = 256;
+            var t = new Texture2D(S, S, TextureFormat.RGBA32, true) { name = icon ? "SE defence slot icon" : "SE defence slot ring", wrapMode = TextureWrapMode.Clamp, anisoLevel = 4 };
+            var px = new Color32[S * S];
+            for (int y = 0; y < S; y++) for (int x = 0; x < S; x++)
+            {
+                float u = (x + .5f) / S - .5f, v = (y + .5f) / S - .5f, r = Mathf.Sqrt(u * u + v * v) * 2f;
+                float a;
+                if (!icon)
+                {
+                    float ring = Mathf.Clamp01(1f - Mathf.Abs(r - .9f) * 30f);
+                    float inner = Mathf.Clamp01(1f - Mathf.Abs(r - .78f) * 70f) * .55f;
+                    // corner brackets of a square just outside the ring
+                    float ax = Mathf.Abs(u), az = Mathf.Abs(v), edge = .47f;
+                    float bracket = 0f;
+                    if (ax > .3f && az > .3f)
+                        bracket = Mathf.Max(Mathf.Clamp01(1f - Mathf.Abs(ax - edge) * 90f) * (az > .36f ? 1f : 0f),
+                                            Mathf.Clamp01(1f - Mathf.Abs(az - edge) * 90f) * (ax > .36f ? 1f : 0f));
+                    float fill = r < .9f ? .14f : 0f;
+                    a = Mathf.Clamp01(Mathf.Max(Mathf.Max(ring, inner), Mathf.Max(bracket, fill)));
+                }
+                else
+                {
+                    // shield: flat top, straight sides, a point at the bottom (v negative is down in the texture)
+                    float sw = v > -.05f ? .3f : .3f * Mathf.Clamp01((v + .38f) / .33f);
+                    float sd = Mathf.Max(Mathf.Abs(u) - sw, Mathf.Max(v - .34f, -.38f - v));
+                    float outline = Mathf.Clamp01(1f - Mathf.Abs(sd + .02f) * 70f);
+                    float shieldFill = sd < -.02f ? .22f : 0f;
+                    // turret: a round mount and a barrel pointing up (outward)
+                    float mount = Mathf.Clamp01((.11f - Mathf.Sqrt(u * u + (v + .02f) * (v + .02f))) * 60f);
+                    float barrel = (Mathf.Abs(u) < .028f && v > 0f && v < .27f) ? 1f : 0f;
+                    float pad = Mathf.Clamp01(1f - Mathf.Abs(Mathf.Max(Mathf.Abs(u), Mathf.Abs(v + .02f)) - .17f) * 80f) * .8f;
+                    a = Mathf.Clamp01(Mathf.Max(Mathf.Max(outline, shieldFill), Mathf.Max(Mathf.Max(mount, barrel), pad)));
+                }
+                px[y * S + x] = new Color(1f, 1f, 1f, a);
+            }
+            t.SetPixels32(px);
+            t.Apply(true);
+            return t;
+        }
+
+        /// <summary>Per frame (from Animate): an outline and a symbol for every empty slot of the player's own bases.</summary>
+        void AnimateDefenceSlots(float time, float distance)
+        {
+            if (PerfFlags.OffDefenceSlots || !ActionRts) return;
+            if (!slotInit) InitDefenceSlots();
+            if (slotRings == null) return;
+            slotRings.Clear(); slotIcons.Clear();
+            // a slot is about a turret's pad across; from far out it grows so it still reads at tactical zoom
+            float size = math.max(.95f, distance * .012f);
+            foreach (var s in objectiveByTile.Values)
+            {
+                var d = s.DefenceSlots;
+                if (d == null || s.Memory) continue;
+                for (int i = 0; i + 4 < d.Length; i += 5)
+                {
+                    int slot = (int)d[i], state = (int)d[i + 4];
+                    float x = d[i + 1], z = d[i + 2], yaw = d[i + 3];
+                    bool hover = s.Id == HoverSlotSite && slot == HoverSlot;
+                    float4 col;
+                    if (state == 0)
+                    {
+                        float breathe = .82f + .18f * math.sin(time * 2.4f + slot * 1.1f);
+                        col = hover ? new float4(.7f, .92f, 1f, 1f) : new float4(.28f, .66f, 1f, breathe);
+                    }
+                    else if (state == 1) col = hover ? new float4(.62f, .72f, .86f, .85f) : new float4(.48f, .58f, .72f, .5f);
+                    else col = new float4(1f, .35f, .3f, .4f);
+                    var p = MapSpace.W(new float3(x, world.GroundHeight(x, z) + .025f, z));
+                    float k = hover ? size * 1.12f : size;
+                    slotRings.Add(InstanceData.TRS(p, time * (state == 0 ? .25f : 0f), new float3(k, 1, k), col));
+                    // the symbol faces out from the base, as the turret will
+                    slotIcons.Add(InstanceData.TRS(p, MapSpace.Yaw(yaw), new float3(k * .62f, 1, k * .62f), new float4(col.xyz, math.min(1f, col.w + .1f))));
+                }
+            }
+            slotRings.Upload(); slotIcons.Upload();
+        }
+
+        void DrawDefenceSlots(WrapImages images)
+        {
+            if (PerfFlags.OffDefenceSlots || slotRings == null || slotRings.Count == 0) return;
+            slotRings.DrawImages(images); slotIcons.DrawImages(images);
+        }
+
+        /// <summary>The player's empty defence slot nearest (x, z) within its outline, for a click or the hover: site id, slot and state.</summary>
+        public bool PickDefenceSlot(float x, float z, float distance, out int siteId, out int slot, out int state)
+        {
+            siteId = slot = state = -1;
+            if (PerfFlags.OffDefenceSlots || !ActionRts) return false;
+            float reach = math.max(.95f, distance * .012f) * .55f, best = reach * reach;
+            foreach (var s in objectiveByTile.Values)
+            {
+                var d = s.DefenceSlots;
+                if (d == null || s.Memory) continue;
+                for (int i = 0; i + 4 < d.Length; i += 5)
+                {
+                    float dx = world.Grid.DxWrap(x, d[i + 1]), dz = d[i + 2] - z, dd = dx * dx + dz * dz;
+                    if (dd >= best) continue;
+                    best = dd; siteId = s.Id; slot = (int)d[i]; state = (int)d[i + 4];
+                }
+            }
+            return siteId >= 0;
+        }
+
+        void DisposeDefenceSlots()
+        {
+            slotRings?.Dispose(); slotIcons?.Dispose();
+            if (slotRingMat != null) Object.Destroy(slotRingMat);
+            if (slotIconMat != null) Object.Destroy(slotIconMat);
+            if (slotRingTex != null) Object.Destroy(slotRingTex);
+            if (slotIconTex != null) Object.Destroy(slotIconTex);
+        }
+    }
+}

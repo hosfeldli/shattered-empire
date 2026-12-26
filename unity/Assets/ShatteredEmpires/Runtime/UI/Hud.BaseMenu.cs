@@ -418,7 +418,12 @@ namespace SE.Runtime.UI
         {
             var sb = new System.Text.StringBuilder();
             sb.Append(Age).Append('|');
-            if (session.Objectives.TryGetValue(siteId, out var s)) sb.Append(s.DefenseCount).Append(s.Tier).Append('|');
+            if (session.Objectives.TryGetValue(siteId, out var s))
+            {
+                sb.Append(s.DefenseCount).Append(s.Tier).Append(s.Wall).Append(s.WallBreaches).Append('|');
+                if (s.DefenceSlots != null) for (int i = 0; i + 4 < s.DefenceSlots.Length; i += 5) sb.Append((int)s.DefenceSlots[i]).Append((int)s.DefenceSlots[i + 4]).Append(';');
+                sb.Append('|');
+            }
             var hq = HqOf(siteId);
             sb.Append(hq.Gun).Append(UpgradeKey(hq)).Append('|');
             foreach (var b in session.Structures.Buildings.Values)
@@ -426,18 +431,20 @@ namespace SE.Runtime.UI
             return sb.ToString();
         }
 
-        void OpenPerimeterWheel(int siteId, int fromBuilding)
+        /// <summary>The perimeter wheel of a base: opened from one of its turrets (fromBuilding) or from an empty defence slot
+        /// clicked in the world (fromSlot, fb/turrets), whose build wedge comes first.</summary>
+        void OpenPerimeterWheel(int siteId, int fromBuilding, int fromSlot = 0)
         {
             if (!session.Objectives.TryGetValue(siteId, out var site)) return;
             CloseWheel();
-            wheelKind = "perimeter"; wheelSite = siteId; wheelBuildings = new[] { fromBuilding };
+            wheelKind = "perimeter"; wheelSite = siteId; wheelBuildings = new[] { fromBuilding }; wheelDefSlot = fromSlot;
             wheelStructure = PerimeterStructure(siteId); wheelStructureSnap = session.Snapshots;
             float x = site.X, z = site.Z;
             if (session.Structures.Buildings.TryGetValue(fromBuilding, out var from) && from.HasPosition) { x = from.X; z = from.Z; }
-            // turret choice pass (2026-12-23): a sandbag position says what it is and offers its turret first
-            bool bag = from.Type == "barricade" && from.PerimeterSlot > 0;
-            wheel.Open(bag ? $"Sandbag position {from.PerimeterSlot} · {site.Name}" : "Perimeter · " + site.Name, "sandbags", PerimeterItems(siteId, fromBuilding), WorldAnchor(x, z, .3f));
-            wheel.SubjectDetail = () => bag ? "Cover for infantry · it can hold a turret from a Tier II base" : "Each turret chooses one path: anti-air, anti-infantry or anti-vehicle";
+            bool slot = fromSlot > 0 && SlotAt(site, fromSlot, out x, out z, out _);
+            if (!slot) { x = from.HasPosition ? from.X : site.X; z = from.HasPosition ? from.Z : site.Z; }
+            wheel.Open(slot ? $"Defence slot {fromSlot} · {site.Name}" : "Perimeter · " + site.Name, slot ? "defense" : "fortify", PerimeterItems(siteId, fromBuilding, fromSlot), WorldAnchor(x, z, .3f));
+            wheel.SubjectDetail = () => slot ? "An empty defence slot · build a turret on it, then choose its path" : "Each turret chooses one path: anti-air, flamethrower or anti-vehicle";
         }
 
         void RefreshPerimeterWheel()
@@ -448,22 +455,34 @@ namespace SE.Runtime.UI
             string structure = PerimeterStructure(wheelSite);
             if (structure == wheelStructure) return;
             wheelStructure = structure;
-            if (wheel.Depth == 0) wheel.ReplaceRoot(PerimeterItems(wheelSite, wheelBuildings != null && wheelBuildings.Length > 0 ? wheelBuildings[0] : 0));
+            if (wheel.Depth == 0) wheel.ReplaceRoot(PerimeterItems(wheelSite, wheelBuildings != null && wheelBuildings.Length > 0 ? wheelBuildings[0] : 0, wheelDefSlot));
         }
 
-        List<RadialItem> PerimeterItems(int siteId, int fromBuilding = 0)
+        int wheelDefSlot;
+
+        List<RadialItem> PerimeterItems(int siteId, int fromBuilding = 0, int fromSlot = 0)
         {
             var list = new List<RadialItem>();
-            // opened from a sandbag position: its turret first (turret choice pass 2026-12-23)
-            if (!SE.Runtime.PerfFlags.OffTurretUi && session.Structures.Buildings.TryGetValue(fromBuilding, out var from) && from.Owner == session.CivId && from.Type == "barricade" && from.PerimeterSlot > 0)
-                list.Add(SandbagTurretItem(from, siteId));
+            // fb/turrets: the empty defence slots, the one clicked first (a turret on each, PERIMETER_POST)
+            if (session.Objectives.TryGetValue(siteId, out var slots) && slots.DefenceSlots != null)
+            {
+                var d = slots.DefenceSlots;
+                for (int pass = 0; pass < 2; pass++)
+                    for (int i = 0; i + 4 < d.Length; i += 5)
+                    {
+                        int n = (int)d[i];
+                        if ((n == fromSlot) != (pass == 0)) continue;
+                        if (pass == 1 && list.Count >= 3) break;   // the ring keeps room for the turrets: the rest are a click away on the ground
+                        list.Add(SlotTurretItem(siteId, n));
+                    }
+            }
             var turrets = session.Structures.Buildings.Values.Where(b => b.City == siteId && b.Owner == session.CivId && b.Type == "city_turret" && b.PerimeterSlot > 0)
                 .OrderBy(b => b.PerimeterSlot).ToArray();
             // opened from a turret: that turret first, numbered by its position
             foreach (var t in turrets.Where(x => x.Id == fromBuilding)) list.Add(TurretItem(t, t.PerimeterSlot));
             foreach (var t in turrets.Where(x => x.Id != fromBuilding)) list.Add(TurretItem(t, t.PerimeterSlot));
             list.Add(CentreTurretItem(siteId));
-            if (session.Objectives.TryGetValue(siteId, out var site) && (site.DefenseCount < 6 || site.WallBreaches > 0)) list.Add(PerimeterItem(site));
+            if (session.Objectives.TryGetValue(siteId, out var site) && PerimeterWorkDue(site)) list.Add(PerimeterItem(site));
             if (site.Wall > 0) list.Add(WallsItem(site));   // fb/citywalls
             return list;
         }
@@ -479,7 +498,7 @@ namespace SE.Runtime.UI
                 return new RadialItem
                 {
                     Id = "turret:" + id, Icon = "guard_post", Title = $"Turret {n} · choose a path",
-                    Detail = () => "A permanent choice for this turret: anti-air, anti-infantry or anti-vehicle (three levels deep)",
+                    Detail = () => "A permanent choice for this turret: anti-air, flamethrower (anti-infantry) or anti-vehicle (three levels deep)",
                     Info = () => string.Join("\n", (paths?.Properties() ?? Enumerable.Empty<JProperty>()).Select(p => $"{ProtocolDecoder.Str(p.Value["name"], p.Name)}: {ProtocolDecoder.Str(p.Value["role"], "")}, counters {ProtocolDecoder.Str(p.Value["counters"], "?").ToLowerInvariant()}")),
                     Enabled = () => Now().Done,
                     Reason = () => Now().Done ? null : "Still under construction",
@@ -494,7 +513,7 @@ namespace SE.Runtime.UI
                             var levels = p.Value["levels"] as JArray;
                             choices.Add(new RadialItem
                             {
-                                Id = "path:" + key, Icon = key == "aa" ? "aa" : key == "av" ? "at_gun" : "guard_post", Title = ProtocolDecoder.Str(p.Value["name"], key), Confirm = true,
+                                Id = "path:" + key, Icon = key == "aa" ? "aa" : key == "av" ? "at_gun" : key == "ai" ? "flame" : "guard_post", Title = ProtocolDecoder.Str(p.Value["name"], key), Confirm = true,
                                 Cost = costs?.ElementAtOrDefault(0), Seconds = ProtocolDecoder.Int(times?.ElementAtOrDefault(0)),
                                 Detail = () => $"{ProtocolDecoder.Str(p.Value["role"], "")} · counters {ProtocolDecoder.Str(p.Value["counters"], "?").ToLowerInvariant()}",
                                 Info = () => PathInfo(key),
@@ -512,7 +531,7 @@ namespace SE.Runtime.UI
             var lv = spec?["levels"] as JArray;
             return new RadialItem
             {
-                Id = "turret:" + id, Icon = path == "aa" ? "aa" : path == "av" ? "at_gun" : "guard_post",
+                Id = "turret:" + id, Icon = path == "aa" ? "aa" : path == "av" ? "at_gun" : path == "ai" ? "flame" : "guard_post",
                 Name = () => level >= 3 ? $"{ProtocolDecoder.Str(spec?["name"], path)} III · complete" : $"{ProtocolDecoder.Str(spec?["name"], path)} {UpgradeRoman[Mathf.Clamp(next, 1, 3)]}",
                 Caption = () => UpgradeRoman[Mathf.Clamp(Mathf.Max(1, Now().Level), 1, 3)],
                 Visible = () => Mathf.Max(1, Now().Level) < 3,   // a turret at level III offers nothing more
