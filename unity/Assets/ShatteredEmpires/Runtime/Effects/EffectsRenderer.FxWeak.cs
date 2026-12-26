@@ -85,7 +85,8 @@ namespace SE.Runtime.Effects
             float load = alphaRing.Window / (float)alphaRing.Capacity;
             if (load > .7f) return;
             // a billow every second or two per field, more for a bigger one
-            float rate = math.min(.42f, .12f + weight * .06f) * wide * (load > .5f ? .5f : 1f);
+            // far out each billow is drawn larger (zoomOut), so fewer of them: about a third at strategic zoom
+            float rate = math.min(.42f, .12f + weight * .06f) * wide * (1f - zoomOut * .65f) * (load > .5f ? .5f : 1f);
             if (R() > rate) return;
             float spread = .16f + math.min(weight, 6f) * .05f;
             float a = R() * 6.283f, dd = math.sqrt(R()) * spread;

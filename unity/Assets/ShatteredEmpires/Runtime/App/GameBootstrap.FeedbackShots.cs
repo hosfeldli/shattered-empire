@@ -905,7 +905,9 @@ namespace SE.Runtime.App
                         fx.BuildingCollapse(new Unity.Mathematics.float3(gAt.x, fwWorld.GroundHeight(gAt.x, gAt.z), gAt.z), .42f));
                 }
                 // the wreck field (mostly cold or smouldering hulls) and the battle two minutes on, from operational zoom
-                yield return FwViews("wreck", fwField, fwYaw, new[] { ("tactical", 6f, 20f, -1f), ("operational", 13f, 20f, -1f), ("wide", 18f, 20f, -1f) });
+                { float mw = 0f; foreach (var q in warzone.SmokeFields) mw = Mathf.Max(mw, q.w); Debug.Log("FB-SHOTS smoke fields " + warzone.SmokeFields.Count + " max weight " + mw); }
+                // a longer settle: a field's lasting smoke takes several seconds to climb into a column, as it would while you watch
+                yield return FwViews("wreck", fwField, fwYaw, new[] { ("tactical", 6f, 20f, -1f), ("operational", 13f, 20f, -1f), ("wide", 18f, 20f, -1f) }, 6f);
                 while (Time.realtimeSinceStartup - fwT0 < 150f) yield return null;
                 yield return FwViews("aftermath", fwBattle, fwAcross, new[] { ("tactical", 6f, 0f, -1f), ("combat", 2.6f, 0f, 34f), ("operational", 13f, 0f, -1f), ("wide", 18f, 0f, -1f) }, 1.5f);
                 rts.PitchOverride = -1f;

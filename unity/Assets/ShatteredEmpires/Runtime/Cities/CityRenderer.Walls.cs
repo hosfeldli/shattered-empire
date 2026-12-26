@@ -139,7 +139,7 @@ namespace SE.Runtime.Cities
                     float side = Hash(seed, k + 34) < .5f ? -1f : 1f;
                     var stub = at + Tan(a) * (side * chordW * .3f);
                     Put(Part.Concrete, new float3(stub.x, y + sh, stub.y), a + .05f, new float3(chordW * .35f, (h - sh) * .55f, t * .92f), face * .97f, Lift);
-                    Put(Part.Box, new float3(at.x, y + sh - .002f, at.y), a, new float3(chordW * .6f, .006f, t * .8f), Spall * memory, SpallLift);
+                    Put(Part.Box, new float3(at.x, y + sh - .002f, at.y), a, new float3(chordW * .6f, .006f, t * .8f), BreakFace * memory);   // fb/fxweak: dusty broken concrete, not the glaring spall white
                     for (int s = 0; s < 4; s++)
                     {
                         var bar = at + Tan(a) * ((s - 1.5f) * chordW * .17f) + Polar(a) * ((s % 2 == 0 ? .25f : -.25f) * t);

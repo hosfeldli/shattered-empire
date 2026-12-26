@@ -103,11 +103,11 @@ namespace SE.Runtime.Battlefields
                 float y = MarkY(x, z, r);
                 float fade = .6f + .4f * fresh;
                 // paving: a pale rim of pulverised concrete round a dark, broken hole; grass and soil: dark turned earth
-                var tone = paved ? new float3(.76f, .72f, .66f) : new float3(.52f, .44f, .34f);
+                var tone = paved ? new float3(.7f, .66f, .6f) : new float3(.5f, .42f, .32f);
                 float size = r * (paved ? 2.5f : 2.4f);
                 PutMark(Part.CraterDecal, new float3(x, y, z), seed * 6.283f, new float3(size, 1f, size * (.88f + seed * .2f)), new float4(tone, (paved ? .95f : .88f) * fade));
                 // the charred core: blast soot in the bottom of the hole
-                PutScorch(new float3(x, y + .001f, z), seed * 4.1f + 1f, new float3(r * .72f, 1f, r * .64f), new float4(.13f, .11f, .09f, (paved ? .5f : .38f) * fade));
+                PutScorch(new float3(x, y + .001f, z), seed * 4.1f + 1f, new float3(r * .72f, 1f, r * .64f), new float4(.14f, .12f, .1f, (paved ? .4f : .3f) * fade));
             }
         }
 
@@ -187,7 +187,7 @@ namespace SE.Runtime.Battlefields
                 {
                     float u = (x + .5f) / n * 2 - 1, v = (y + .5f) / n * 2 - 1;
                     float r = math.sqrt(u * u + v * v), ang = math.atan2(v, u);
-                    float wob = .05f * math.sin(ang * 5 + 1.1f) + .03f * math.sin(ang * 9 + 2.3f) + (Noise2(u * 6 + 9, v * 6 + 3) - .5f) * .08f;
+                    float wob = .025f * math.sin(ang * 3 + 1.1f) + .012f * math.sin(ang * 7 + 2.3f) + (Noise2(u * 5 + 9, v * 5 + 3) - .5f) * .07f;   // irregular, roughly round (no star lobes)
                     float bowl = .34f + wob, rim = .5f + wob * 1.2f;
                     float grain = Noise2(x * .35f, y * .35f), fine = Hash(x, y);
                     float shade, a;
@@ -195,14 +195,14 @@ namespace SE.Runtime.Battlefields
                     {
                         // the hole: darkest at the bottom, lumpy broken sides catching light toward the rim
                         float t = r / bowl;
-                        shade = math.lerp(.26f, .5f, t * t) * (.84f + grain * .32f);
+                        shade = math.lerp(.36f, .58f, t * t) * (.84f + grain * .32f);
                         a = 1f;
                     }
                     else if (r < rim)
                     {
                         // the lip: thrown ground and pulverised surface, pale and broken
                         float t = (r - bowl) / (rim - bowl);
-                        shade = math.lerp(.72f, .98f, math.sin(t * 3.1416f)) * (.86f + grain * .2f);
+                        shade = math.lerp(.7f, .86f, math.sin(t * 3.1416f)) * (.86f + grain * .2f);
                         a = .9f;
                     }
                     else
