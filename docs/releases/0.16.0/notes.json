@@ -1,0 +1,145 @@
+{
+ "schema": 1,
+ "version": "0.16.0",
+ "date": "2026-12-25",
+ "title": "Shattered Empires 0.16.0",
+ "summary": "The AI fights back: it expands as fast as you do, and if you pull ahead it ramps up within a minute or two. Destruction now shapes the battlefield: rubble slows units instead of blocking them, wrecks get cleared from chokepoints, and burning wrecks and buildings leave lasting smoke. The game opens with the new trailer, and the middle zoom runs about 2.5 times faster in huge battles.",
+ "since": {
+  "version": "0.15.0",
+  "commit": "fb64a67e"
+ },
+ "sections": [
+  {
+   "heading": "Highlights",
+   "category": "gameplay",
+   "blocks": [
+    {
+     "type": "image",
+     "image": "battle-aftermath.jpg",
+     "caption": "The aftermath of a tank battle: burning wrecks send up lasting smoke and the ground is charred and cratered.",
+     "alt": "A grassland battlefield from above, with burning tank wrecks, black smoke columns and craters"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Pull ahead of the AI and it now answers within a minute or two: it re-assesses every 10 s, climbs to a new Brutal level above Expert, stops easing off, and gets a catch-up income boost that fades once the match is even again.",
+      "AI opponents expand much faster: they settle captured cities in the opening, send infantry pairs to grab nearby outposts and buy processor upgrades early, so their income keeps pace with yours.",
+      "Destroyed buildings now leave rubble of what they were made of. Vehicles pick their way through it a little slower, and infantry fight from it. Rubble never blocks a road.",
+      "Burning wrecks and buildings now send up lasting smoke columns, oily black over fuel and ash grey over buildings, so a fought-over field stays smoky after the fighting stops.",
+      "The middle (operational) zoom on huge battles runs about 2.5 times faster."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Opening trailer",
+   "category": "interface",
+   "blocks": [
+    {
+     "type": "image",
+     "image": "intro.jpg",
+     "caption": "The trailer now plays when the game starts; press any key to skip.",
+     "alt": "A battlefield frame from the trailer with a small Press any key to skip hint in the corner"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "The game now opens with the new trailer, full-screen before the title screen. Press any key, click or press a controller button to skip straight to the menu.",
+      "The trailer follows your Master and Music volume, and the title music fades in after it ends.",
+      "Turn the opening trailer off under Settings › Display › \"Play intro video on launch\". The -no-intro launch option also skips it."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "AI",
+   "category": "ai",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "If you are struggling, the AI backs off gently: it eases off, attacks with bigger but rarer pushes, and its income drops by up to a third until you recover.",
+      "AI openings are better balanced: fewer rifle squads, earlier anti-tank and tanks, and spare energy gets spent."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Destruction and rubble",
+   "category": "gameplay",
+   "blocks": [
+    {
+     "type": "image",
+     "image": "burning-base.jpg",
+     "caption": "A battered base: damaged buildings burn in their breaches and ruins keep charred walls standing.",
+     "alt": "A circular base from above with a burning headquarters and several ruined buildings"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "A burnt-out wreck no longer blocks a bridge, a pass or a gap in a wall: crews shove it aside soon after the fire dies. Tanks crush wrecks they press against, and infantry climb over them.",
+      "Old wrecks now rust down into flattened scrap instead of vanishing. Craters fade to shallow pocks instead of disappearing, so a fought-over field keeps its scars all match.",
+      "Building on a ruined plot clears its rubble, and engineers clear rubble along with wrecks when they repair nearby.",
+      "Pale, dusty ground shows slow going; an upright hull shows a blocker.",
+      "Smouldering wrecks no longer build up dense smoke screens that hide units; their smoke is now just for looks."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Battlefield visuals",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "image",
+     "image": "collapse-dust.jpg",
+     "caption": "A collapsing building throws out a surge of masonry dust and debris.",
+     "alt": "A building collapsing on a paved base in a burst of fire, dust and debris"
+    },
+    {
+     "type": "image",
+     "image": "burnt-wreck.jpg",
+     "caption": "Destroyed tanks look burnt out, with spilt fuel burning beside them and an ash ring.",
+     "alt": "A burning tank wreck with its turret thrown clear on a scorched patch of paving"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Destroyed vehicles look burnt out: scorched hulls, spilt fuel burning beside them and an ash ring on the ground. A tank whose turret was blown off now always shows it thrown clear.",
+      "Badly damaged buildings now burn in their breaches, and facility ruins keep charred wall stubs standing, so they read as ruins from a distance.",
+      "A collapsing building now throws out a rolling surge of masonry dust and a dust column. Fresh rubble drifts dust as it settles.",
+      "New rubble art: low aprons of broken concrete, brick, precast wall panels and steel, with slabs, girders, roof sheets and beams strewn round them, in plaster grey, sooted and dull brick.",
+      "Shell craters get charred bowls and thrown earth that show on city paving. Battle haze now also hangs over long fights at tactical zoom."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Performance",
+   "category": "performance",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Middle (operational) zoom on huge battles runs about 2.5 times faster: tanks far from the camera use their one-mesh model sooner, and distant soldiers are re-posed every second or third frame.",
+      "Tank tracks are now placed on worker threads, so close and tactical views of tank battles run noticeably smoother."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Fixes",
+   "category": "fixes",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Fixed squads seen at mid and far zoom being built twice each frame, which drew their figures twice and cost frame rate in big battles.",
+      "Fixed cold wrecks jamming bridges, passes and wall gaps for long stretches of a match."
+     ]
+    }
+   ]
+  }
+ ],
+ "fixes": []
+}
