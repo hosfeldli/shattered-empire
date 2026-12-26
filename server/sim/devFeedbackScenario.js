@@ -1286,7 +1286,8 @@ export function stageConstruct(game) {
   const w = game.world;
   const dry = (p) => { const t = tileAt(p.x, p.z); return t >= 0 && !isWater(w.terr[t]) && !w.river[t] && !w.lake?.[t] && w.terr[t] !== T.FOREST && w.terr[t] < T.MOUNTAIN; };
   const elevAt = (x, z) => w.elev[tileAt(wrapX(x), z)] ?? 0;
-  const fieldPlan = [['turret', .45], ['bunker', .70], ['aa_battery', .20], ['guard_post', .90], ['turret', 1]];
+  // fixall: a turret at 87 % (its gun lowered on by crane, 80-94 %)
+  const fieldPlan = [['turret', .45], ['bunker', .70], ['aa_battery', .20], ['guard_post', .90], ['turret', .87], ['turret', 1]];
   const gap = 1.0, nF = fieldPlan.length;
   const lineAt = (c, d, n) => { const pts = []; for (let i = 0; i < n; i++) { const o = (i - (n - 1) / 2) * gap; pts.push({ x: wrapX(c.x - d.z * o), z: c.z + d.x * o }); } return pts; };
   let best = null, bestScore = Infinity;
@@ -1313,6 +1314,13 @@ export function stageConstruct(game) {
       return;
     }
   });
+  // fixall: perimeter turrets going up on the base's defence slots (the round drum in its formwork at 55 %, its gun craned on at 86 %)
+  for (const [slot, prog] of [[5, .55], [6, .86]]) {
+    const r = slotTurret(game, me, home.id, slot), b = r?.id && game.buildings.get(r.id);
+    if (!b) continue;
+    hold(b, prog);
+    field.push({ id: b.id, type: 'city_turret', x: b.x, z: b.z, yaw: b.yaw || 0, progress: Math.round(prog * 100) });
+  }
   game.territoryDirty = true;
   game.refreshVisibility();
   return {
