@@ -809,6 +809,10 @@ export function productionStep(game, dt) {
     // Ticket 4: the player's resource multiplier (matchRules.js; lobby seat income)
     if (civ.income != null && civ.income !== 1) { civ.rates.materials *= civ.income; civ.rates.energy *= civ.income; }
     if (war !== 1) { civ.rates.materials *= war; civ.rates.energy *= war; }
+    // fb/aiplay (2026-12-25): an Adaptive AI's catch-up boost against a human side far ahead of it, or its handicap when
+    // it is far ahead of one (actionAIAdaptive.HUMAN: +40 % to -35 %)
+    const boost = civ.aiPlan?.adapt?.boost;
+    if (boost) { civ.rates.materials *= 1 + boost; civ.rates.energy *= 1 + boost; }
     // blightally (2026-12-22): a fallen Blight teammate's income share (hordeAllies.hordeHandover)
     const be = game.horde?.bequest?.[civ.id];
     if (be) { civ.rates.materials += be.materials || 0; civ.rates.energy += be.energy || 0; }

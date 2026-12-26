@@ -35,6 +35,7 @@ import { ADAPTIVE, aiLevel } from './constants.js';
 import { ACTION_UNITS } from './actionDefinitions.js';
 import { distance } from './actionNavigation.js';
 import { WAVES, tempo, teamPushing } from './actionAIWaves.js';
+import { proxyOf } from './actionAIProxy.js';   // fb/aiplay: the probes' human stand-ins (never set in play)
 import { lateClock, paceSiege } from './mapPace.js';   // aimatch (2026-12-22): per-map pacing   // 2026-12-19: late-game waves and team offensives
 
 export const ADAPT = {
@@ -90,7 +91,7 @@ export function styleFor(game, civ) {
   for (const k of keys) { if (r < w[k]) return k; r -= w[k]; }
   return 'combined';
 }
-export const styleOf = (civ) => STYLES[civ.aiPlan?.adapt?.style] || STYLES.combined;
+export const styleOf = (civ) => STYLES[proxyOf(civ)?.style || civ.aiPlan?.adapt?.style] || STYLES.combined;
 
 // ---------------------------------------------------------------- power and standing
 const unitValue = (d) => (d.cost?.materials || 0) + 1.5 * (d.cost?.energy || 0);
@@ -122,6 +123,90 @@ function sides(game, civ, tp) {
   for (const [team, v] of tp) if (team !== civ.team && v > worst) worst = v;
   return [mine, worst];
 }
+
+// ---------------------------------------------------------------- against a human (fb/aiplay, 2026-12-25)
+// The user: "Make the AI play better, it's so easy to beat them, if the player is advancing quickly quickly scale their
+// difficulty to match". The band above re-measured every 20 s, moved at most .12 a step (Standard to Expert took four
+// minutes), stopped at Expert, and the AI eased off when the comparison put it ahead. Against a side with a human player
+// (humanRival), from the first measurement:
+//  - it measures every HUMAN.every s and looks ahead: the gap is the human side's power over its own, projected
+//    HUMAN.ahead s on along its trend over the last HUMAN.window s (a human pulling away is answered before the gap is
+//    wide: income and new bases count in the power at once, the army they pay for comes later);
+//  - the level climbs toward start + (gap - 1 - dead) x HUMAN.span, up to HUMAN.max (Brutal's planning), by up to
+//    HUMAN.up a step (Standard to Brutal in about a minute and a half), and comes down by HUMAN.down a step (a struggling
+//    player is not crushed by a sudden swing back);
+//  - it never eases off while the human side is level with it or gaining (the ease is for a lead over a human, and then
+//    builds up slowly);
+//  - when skill is not enough, a catch-up boost: its income is raised by up to HUMAN.boost.max (40 %) in proportion to
+//    the projected gap past HUMAN.boost.from, rising by HUMAN.boost.up a step and fading by HUMAN.boost.down a step
+//    (from the full boost to none in about three minutes) once the match is even. actionBases.productionStep applies it;
+//  - well ahead of a human side (a struggling player), the other way: the ease without its late fade and an income
+//    handicap of up to HUMAN.lead.max (35 %), both building up over a minute or more, and a level down to HUMAN.lead.min
+//    (below Standard) (HUMAN.lead).
+// Never in a Blight match (its difficulty is tuned separately) and never against AI-only sides (Watch AI Match).
+export const HUMAN = {
+  every: 10, window: 120, ahead: 90, span: 5.5, max: 4, up: .35, down: .05, dead: .08,
+  boost: { from: 1.2, full: 2.2, max: .4, up: .05, down: .02 },
+  // well ahead of the human side: the ease (bigger pushes, longer breathers, a surplus kept unspent) without the late fade,
+  // and an income handicap of up to `max` (25 %) from `from` to `full` times the human side's power, both building up slowly
+  lead: { ease: [1.25, 1.9], from: 1.25, full: 2, max: .35, low: [1.4, 2], min: .6 },
+};
+/** A seat played by a person (or a probe's stand-in for one, actionAIProxy). */
+export const humanSide = (civ) => !!civ && (!!civ.human || !!civ.aiPlan?.script?.human);
+/**
+ * The power of the strongest hostile team with a living human seat, or 0 (none, a Blight match, or this AI is itself a
+ * probe's stand-in).
+ */
+export function humanRival(game, civ, pw) {
+  if (game.horde || humanSide(civ)) return 0;
+  const teams = new Map();
+  let any = false;
+  for (const c of game.civs) {
+    if (!c.alive || c.horde || !game.hostile(civ.id, c.id)) continue;
+    teams.set(c.team, (teams.get(c.team) || 0) + pw[c.id]);
+    if (humanSide(c)) any = true;
+  }
+  if (!any) return 0;
+  let best = 0;
+  for (const c of game.civs) if (c.alive && !c.horde && humanSide(c) && game.hostile(civ.id, c.id)) best = Math.max(best, teams.get(c.team) || 0);
+  return best;
+}
+/** The human-facing level, ease and boost (see HUMAN). `mine`: own side's power, `theirs`: the human side's. */
+export function humanStep(game, a, mine, theirs, band = 1) {
+  const gap = theirs / Math.max(1, mine);
+  // the trend: ln gap over the last HUMAN.window s (a few samples, saved with the plan)
+  const hist = (a.gaps ??= []);
+  hist.push([Math.round(game.time), Math.round(Math.log(Math.max(.01, gap)) * 1000) / 1000]);
+  while (hist.length > 2 && game.time - hist[0][0] > HUMAN.window) hist.shift();
+  const [t0, g0] = hist[0], span = game.time - t0;
+  const slope = span >= 30 ? (Math.log(Math.max(.01, gap)) - g0) / span : 0;   // per s
+  const projected = slope > 0 ? gap * Math.exp(Math.min(.7, slope * HUMAN.ahead)) : gap;
+  a.gap = Math.round(projected * 100) / 100;
+  // the level: up fast behind, down gently ahead; late in a match the band still fades, but never below half
+  // level with the human side the level holds (it came down as soon as the gap closed, and the human pulled away again)
+  const past = projected - 1 - HUMAN.dead, lv = a.level ?? ADAPTIVE.start;
+  const want = past > 0 ? Math.max(lv, ADAPTIVE.start + past * HUMAN.span * Math.max(.5, band)) : gap > 1 - HUMAN.dead ? lv :
+    ADAPTIVE.start + Math.max(-1, gap - 1 + HUMAN.dead) * ADAPT.span * .6 * band;
+  // far ahead (HUMAN.lead.low), the bottom of the band drops below Standard toward HUMAN.lead.min
+  const lead0 = 1 / Math.max(.01, gap), low = HUMAN.lead.low;
+  const bottom = ADAPTIVE.min - (ADAPTIVE.min - HUMAN.lead.min) * Math.max(0, Math.min(1, (lead0 - low[0]) / (low[1] - low[0])));
+  const goal = Math.max(bottom, Math.min(HUMAN.max, want));
+  a.level = Math.round((lv + Math.max(-HUMAN.down, Math.min(HUMAN.up, goal - lv))) * 1000) / 1000;
+  // no easing off while the human side is level or gaining; well ahead of it, the ease builds up a step at a time and
+  // does not fade late (a struggling player is pressed slowly, not overrun)
+  const L = HUMAN.lead, lead = 1 / Math.max(.01, gap), clamp = (x) => Math.max(0, Math.min(1, x));
+  if (gap > .85 || slope > 1e-4) a.ease = 0;
+  else a.ease = Math.round(Math.min((a.prevEase || 0) + .1, clamp((lead - L.ease[0]) / (L.ease[1] - L.ease[0]))) * 100) / 100;
+  a.prevEase = a.ease;
+  // the catch-up boost behind, the handicap well ahead
+  // none in a match whose lobby set seat income multipliers: a handicap the players chose is not evened out
+  const tuned = game.civs.some((c) => (c.income ?? 1) !== 1);
+  const B = HUMAN.boost, target = tuned ? 0 : B.max * clamp((projected - B.from) / (B.full - B.from)) - L.max * clamp((lead - L.from) / (L.full - L.from));
+  const b = a.boost || 0;
+  a.boost = Math.round((b + Math.max(-B.down, Math.min(B.up, target - b))) * 1000) / 1000;
+}
+/** The income factor of an AI's catch-up boost (1 when none applies). */
+export const boostOf = (civ) => 1 + (civ?.aiPlan?.adapt?.boost || 0);
 
 const standingAt = new WeakMap();
 /**
@@ -169,6 +254,8 @@ function setBeat(game, p, a, beat, until, why) {
 /** The army a push needs (the operation's minimum, the style's share of the army floor, more while easing off). */
 export function pushSize(game, civ, floor) {
   const a = civ.aiPlan.adapt, st = styleOf(civ);
+  const px = proxyOf(civ);
+  if (px) return px.pushAt;
   return Math.round(Math.max(13, floor * st.push * (1 + .3 * (a?.ease || 0))));
 }
 
@@ -181,8 +268,9 @@ export function adaptStep(game, civ, p, owned, floor) {
   updateStanding(game);
   // ---- rubber band
   if (game.time >= a.evalAt) {
-    a.evalAt = game.time + ADAPT.every;
     const pw = powers(game), tp = teamPowers(game, pw), [mine, theirs] = sides(game, civ, tp);
+    const human = humanRival(game, civ, pw);
+    a.evalAt = game.time + (human ? HUMAN.every : ADAPT.every);
     const ratio = theirs > 0 ? mine / theirs : 1;   // no rival side (a co-op Blight match): nothing to adapt to
     a.ratio = Math.round(ratio * 100) / 100;
     // R10 verify (2026-12-19): the level moves toward a target set by how far behind or ahead the side is. It used to
@@ -195,9 +283,15 @@ export function adaptStep(game, civ, p, owned, floor) {
     const band = Math.max(0, Math.min(1, (ADAPT.band[1] - clock) / (ADAPT.band[1] - ADAPT.band[0])));
     const want = past <= 0 ? ADAPTIVE.start : ADAPTIVE.start + Math.sign(off) * past * ADAPT.span * (off < 0 ? .6 : 1) * band;
     const lv = a.level ?? ADAPTIVE.start, goal = Math.max(ADAPTIVE.min, Math.min(ADAPTIVE.max, want));
-    a.level = Math.round((lv + Math.max(-ADAPT.step, Math.min(ADAPT.step, goal - lv))) * 1000) / 1000;
+    if (human) a.level = lv;   // fb/aiplay: humanStep moves it instead
+    else a.level = Math.round((lv + Math.max(-ADAPT.step, Math.min(ADAPT.step, goal - lv))) * 1000) / 1000;
     const fade = Math.max(0, Math.min(1, (ADAPT.fade[1] - clock) / (ADAPT.fade[1] - ADAPT.fade[0])));
     a.ease = Math.round(Math.max(0, Math.min(1, (ratio - ADAPT.lead[0]) / (ADAPT.lead[1] - ADAPT.lead[0]))) * fade * 100) / 100;
+    // fb/aiplay: against a human side the level, the ease and the catch-up boost follow that side (humanStep)
+    if (human) humanStep(game, a, mine, human, band);
+    else if (a.boost) a.boost = Math.max(0, Math.round((a.boost - HUMAN.boost.down) * 1000) / 1000);
+    const px = proxyOf(civ);
+    if (px) { a.level = px.level; a.ease = 0; a.boost = 0; }   // a stand-in plays at its own fixed level and never eases off
   }
   // ---- beats
   const st = styleOf(civ), now = p.state, end = p.pushEnd;
@@ -240,9 +334,11 @@ export function adaptStep(game, civ, p, owned, floor) {
 }
 
 /** The earliest push of the match: the style's opening (R10: first pushes at 8-11 minutes). */
-export function opening(game, civ, st = styleOf(civ)) { return st.opening; }
+export function opening(game, civ, st = styleOf(civ)) { return proxyOf(civ)?.opening ?? st.opening; }
 
 function breather(game, civ, a, st) {
+  const px = proxyOf(civ);
+  if (px) return px.breather;
   const [lo, hi] = st.breather;
   return (lo + (hash(Number(game.seed) || 0, civ.id * 31 + a.pushes) % 1000) / 1000 * (hi - lo)) * (1 + .8 * (a.ease || 0)) * (1 - .6 * tempo(game));   // late: shorter breathers between waves (actionAIWaves)
 }
@@ -296,7 +392,8 @@ export function runProbe(game, civ, p, owned, enemy, home, target, moveGroup) {
 /** Unit ids a probe holds (kept out of operations and expansions). */
 // aimatch (2026-12-22): and the raider's raid party between pushes (actionAIStyles.raidParty)
 // ffapace (2026-12-23, lateFronts.js): and a second front's troops
-export const probeIds = (p) => [...(p.probe ? p.probe.ids : []), ...(p.party ? p.party.ids : []), ...(p.front ? p.front.ids : [])];
+// fb/aiplay (2026-12-25): and the opening's outpost grabs (actionAIEconomy.grabOutposts)
+export const probeIds = (p) => [...(p.probe ? p.probe.ids : []), ...(p.party ? p.party.ids : []), ...(p.front ? p.front.ids : []), ...(p.grab ? p.grab.flatMap((g) => g.ids) : [])];
 
 /** A short summary for diagnostics and the spectator inspector. */
 export function adaptReport(civ) {

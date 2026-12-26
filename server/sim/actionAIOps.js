@@ -429,8 +429,11 @@ export function managePickets(game, civ, p, owned, enemy) {
   if (p.guard && p.guard.until > game.time) for (const id of p.guard.ids) wounded.add(id);
   for (const id of p.probe?.ids || []) wounded.add(id);
   for (const id of p.hiveStrike?.ids || []) wounded.add(id);
+  // fb/aiplay: nor an opening outpost pair (actionAIEconomy.grabOutposts), whose outpost is not picketed either
+  for (const e of p.grab || []) for (const id of e.ids) wounded.add(id);
   for (const s of game.sites) {
     if (s.hq || s.owner === civ.id || allyClaim(game, civ, s.id)) continue;   // R54: allies' sites and captures
+    if ((p.grab || []).some((e) => e.site === s.id)) continue;
     // the operation's own objective is taken by the operation; raid targets by the raiders
     if (s.id === p.target || p.pickets.some((k) => k.site === s.id) || (p.op?.forces || []).some((f) => f.raid?.site === s.id)) continue;
     const mine = game.movers.query(s.x, s.z, 3.2, []).filter((u) => u.owner === civ.id && u.hp > 0 && !u.auto && capturer(u) &&
