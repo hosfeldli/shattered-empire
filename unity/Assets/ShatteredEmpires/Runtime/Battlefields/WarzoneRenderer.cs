@@ -679,7 +679,7 @@ namespace SE.Runtime.Battlefields
             }
         }
 
-        public void Draw(WrapImages images) { foreach (var b in batches) b.DrawImages(images); Works.Draw(images); }
+        public void Draw(WrapImages images) { RenderCraterField(images); foreach (var b in batches) b.DrawImages(images); Works.Draw(images); }
 
         public void Dispose() { Works.Dispose(); foreach (var b in batches) b.Dispose(); foreach (var mesh in ownedMeshes) UnityEngine.Object.Destroy(mesh); if (scorchMaterial != null) UnityEngine.Object.Destroy(scorchMaterial); if (scorchTexture != null) UnityEngine.Object.Destroy(scorchTexture); DisposeMarks(); }
     }

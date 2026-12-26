@@ -54,20 +54,35 @@ namespace SE.Runtime.Battlefields
             scorchMaterial.renderQueue = ScorchQueue;
             scorchMaterial.SetFloat("_ViewBias", .03f);
             scorchMaterial.SetFloat("_ViewBiasOrtho", .0012f);
-            craterDecalTexture = CraterTexture();
             dustDecalTexture = DustTexture();
-            craterDecalMaterial = MarkMaterial(decal, "SE crater decal", craterDecalTexture, CraterQueue);
             dustDecalMaterial = MarkMaterial(decal, "SE rubble dust decal", dustDecalTexture, DustQueue);
-            foreach (var (part, mat) in new[] { (Part.CraterDecal, craterDecalMaterial), (Part.DustDecal, dustDecalMaterial) })
+            // fb/craters: the craters join the shared crater field (one merged mask, shaded into the ground once per pixel)
+            craterField = CraterField.Acquire();
+            if (craterField == null)
+            {
+                craterDecalTexture = CraterTexture();
+                craterDecalMaterial = MarkMaterial(decal, "SE crater decal", craterDecalTexture, CraterQueue);
+            }
+            foreach (var (part, mat) in new[] { (Part.CraterDecal, craterField != null ? craterField.Ground : craterDecalMaterial), (Part.DustDecal, dustDecalMaterial) })
             {
                 batches[(int)part].Dispose();
-                batches[(int)part] = new InstanceBatch(quad, mat, 256) { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), Shadows = ShadowCastingMode.Off, ReceiveShadows = true };
+                batches[(int)part] = new InstanceBatch(craterField != null && part == Part.CraterDecal ? craterField.Quad : quad, mat, 256) { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), Shadows = ShadowCastingMode.Off, ReceiveShadows = true };
             }
+            craterField?.AddSource(batches[(int)Part.CraterDecal]);
             marksReady = true;
+        }
+
+        CraterField craterField;
+
+        /// <summary>fb/craters: brings the crater field's mask up to date before the batches draw.</summary>
+        void RenderCraterField(WrapImages images)
+        {
+            if (craterField != null) craterField.Render(images, (x, z) => world.View.GroundHeight(x, -z));
         }
 
         void DisposeMarks()
         {
+            if (craterField != null) { craterField.RemoveSource(batches[(int)Part.CraterDecal]); CraterField.Release(craterField); craterField = null; }
             if (craterDecalMaterial != null) Object.Destroy(craterDecalMaterial);
             if (dustDecalMaterial != null) Object.Destroy(dustDecalMaterial);
             if (craterDecalTexture != null) Object.Destroy(craterDecalTexture);
@@ -91,6 +106,7 @@ namespace SE.Runtime.Battlefields
         /// <summary>A crater: the textured hole (rim, rays, grit) in the ground's tone, a charred core in it.</summary>
         void CraterMarks2(int tile)
         {
+            if (craterField != null) { CraterMarks3(tile); return; }
             int k = math.min(6, (int)world.ImpactCounts[tile]);
             float cx = world.Grid.CenterX(tile), cz = world.Grid.CenterZ(tile);
             bool paved = world.IsUrban(tile);
@@ -108,6 +124,27 @@ namespace SE.Runtime.Battlefields
                 PutMark(Part.CraterDecal, new float3(x, y, z), seed * 6.283f, new float3(size, 1f, size * (.88f + seed * .2f)), new float4(tone, (paved ? .95f : .88f) * fade));
                 // the charred core: blast soot in the bottom of the hole
                 PutScorch(new float3(x, y + .001f, z), seed * 4.1f + 1f, new float3(r * .72f, 1f, r * .64f), new float4(.14f, .12f, .1f, (paved ? .4f : .3f) * fade));
+            }
+        }
+
+        /// <summary>
+        /// fb/craters: a crater as a crater-field quad (CraterField): no colour of its own, only where it is, how big, its seed
+        /// and how fresh (the server's healing). The field merges it with its neighbours and shades the ground once.
+        /// </summary>
+        void CraterMarks3(int tile)
+        {
+            int k = math.min(6, (int)world.ImpactCounts[tile]);
+            float cx = world.Grid.CenterX(tile), cz = world.Grid.CenterZ(tile);
+            for (int i = 0; i < k; i++)
+            {
+                int at = tile * 24 + i * 4;
+                float x = cx + world.Impacts[at], z = cz + world.Impacts[at + 1], r = math.max(.05f, world.Impacts[at + 2]);
+                float fresh = math.saturate(world.Impacts[at + 3] / math.max(1e-4f, r * SE.Core.World.TerrainView.ImpactDepthPerRadius));
+                float seed = math.frac(math.sin(tile * 12.9898f + i * 78.233f) * 43758.547f);
+                // the quad spans the churn, so it lies on the highest ground under it (plazas drape over the terrain)
+                float y = math.max(MarkY(x, z, r), MarkY(x, z, r * 2.4f));
+                float side = 2f * CraterField.Extent * r;
+                PutMark(Part.CraterDecal, new float3(x, y, z), seed * 6.283f, new float3(side, 1f, side), new float4(seed, fresh, 0f, 1f));
             }
         }
 

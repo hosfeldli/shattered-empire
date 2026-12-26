@@ -193,6 +193,7 @@ namespace SE.Runtime.Effects
             else craters = new FadingMarks(FadingMarks.NewBatch(MeshKit.Disc, RenderResources.Instanced, MaxCraters, false), MaxCraters, CraterHold, CraterFade, sink: true);
             wrecks = new FadingMarks(FadingMarks.NewBatch(MeshKit.Wreck, RenderResources.Instanced, MaxWrecks, true), MaxWrecks, WreckHold, WreckFade, sink: true);
             rubble = new FadingMarks(FadingMarks.NewBatch(MeshKit.Box, RenderResources.Instanced, MaxRubble, true), MaxRubble, RubbleHold, RubbleFade, sink: true);
+            SetupCraterField();   // fb/craters
         }
 
         float R() => (float)rng.NextDouble();
@@ -489,6 +490,7 @@ namespace SE.Runtime.Effects
             // world round 3: the churned ground itself goes into the battle-damage mask, where overlapping craters merge;
             // the decal keeps only the fresh dark bowl, lighter than before (stacked decals made black sheets)
             StampDamage(p, size * 1.4f, .55f, .12f);
+            if (FieldCrater(p, size)) return;   // fb/craters: into the shared crater field (EffectsRenderer.Craters.cs)
             var d = InstanceData.TRS(MapSpace.W(p) + new float3(0, 0.006f, 0), R() * 6.28f, new float3(size, 1, size * (0.8f + R() * 0.4f)) * MarkScale, MarkColor(new float3(0.27f, 0.22f, 0.16f), .5f));   // turned earth, not a black blob
             craters.Add(d, markClock);
         }
@@ -504,7 +506,7 @@ namespace SE.Runtime.Effects
 
         public void ClearPersistent()
         {
-            craters.Clear(); wrecks.Clear(); ClearDecals(); missileBodies?.Clear(); missileBodies?.MarkDirty(); BeginShells(); EndShells();
+            craters.Clear(); ClearFieldCraters(); wrecks.Clear(); ClearDecals(); missileBodies?.Clear(); missileBodies?.MarkDirty(); BeginShells(); EndShells();
             ClearDestruction(); ClearFlagRaises(); ClearTracks(); ClearFoxholes(); ClearDamage();
             alphaRing.Clear(); addRing.Clear();
             flightCount = waveCount = waveVertexCount = 0;
@@ -529,7 +531,7 @@ namespace SE.Runtime.Effects
             UpdateBattle(dt * simulationRate);   // battle heat and haze (EffectsRenderer.Battle.cs)
             UpdateDamage(dt * simulationRate, wrap);   // battle-damage mask (EffectsRenderer.Damage.cs)
             markClock += Mathf.Max(0f, dt * simulationRate);
-            craters.Refresh(markClock); wrecks.Refresh(markClock); rubble.Refresh(markClock); RefreshDecals(markClock); RefreshTracks(markClock); RefreshFoxholes(markClock); UpdateBlightFx();
+            craters.Refresh(markClock); RefreshFieldCraters(); wrecks.Refresh(markClock); rubble.Refresh(markClock); RefreshDecals(markClock); RefreshTracks(markClock); RefreshFoxholes(markClock); UpdateBlightFx();
             UpdateFlashes(dt);   // effect lights (EffectsRenderer.Lights.cs)
             Shake = Mathf.Max(0, Shake - dt * 1.6f);
             Flash = Mathf.Max(0, Flash - dt * 1.2f);
@@ -550,6 +552,7 @@ namespace SE.Runtime.Effects
             FlushLights();   // this frame's effect lights to the shaders (EffectsRenderer.Lights.cs)
             DrawFireGlow(images);   // the glowing ground under burning forest (EffectsRenderer.Wildfire.cs)
             craters.Draw(images);
+            DrawFieldCraters(images);   // fb/craters
             DrawDecals(images);
             DrawBlightFx(images);   // blightfx: the Mire's tar stains and the cracks over the Worm (EffectsRenderer.BlightFx.cs)
             DrawTracks(images);   // vehicle tracks (EffectsRenderer.Tracks.cs)
@@ -580,7 +583,7 @@ namespace SE.Runtime.Effects
         public void Dispose()
         {
             alphaRing.Dispose(); addRing.Dispose();
-            craters.Dispose(); if (craterMaterial != null) UnityEngine.Object.Destroy(craterMaterial); if (craterTexture != null) UnityEngine.Object.Destroy(craterTexture); if (craterQuad != null) UnityEngine.Object.Destroy(craterQuad); wrecks.Dispose(); rubble.Dispose(); DisposeDecals(); DisposeDistortions(); DisposeTracks(); DisposeFoxholes();
+            craters.Dispose(); DisposeFieldCraters(); if (craterMaterial != null) UnityEngine.Object.Destroy(craterMaterial); if (craterTexture != null) UnityEngine.Object.Destroy(craterTexture); if (craterQuad != null) UnityEngine.Object.Destroy(craterQuad); wrecks.Dispose(); rubble.Dispose(); DisposeDecals(); DisposeDistortions(); DisposeTracks(); DisposeFoxholes();
             missileBodies?.Dispose(); DisposeShells(); DisposeTerrainShocks(); DisposeMushrooms(); DisposeDamage(); DisposeWildfire(); DisposeFallingTrees(); DisposeBlightFx(); DisposeFlagRaises();
             if (waveMesh != null) UnityEngine.Object.Destroy(waveMesh);
             if (waveMaterial != null) UnityEngine.Object.Destroy(waveMaterial);

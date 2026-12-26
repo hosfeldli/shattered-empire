@@ -64,6 +64,8 @@ Shader "SE/GroundOverlay"
             Name "ForwardLit"
             Tags { "LightMode" = "UniversalForward" }
             ZWrite Off ZTest LEqual
+            // fb/craters: marks paved ground (plazas, streets, yards) for SE/CraterGround, which shades shell holes there as broken concrete
+            Stencil { Ref 16 WriteMask 16 Comp Always Pass Replace }
             HLSLPROGRAM
             #pragma target 4.5
             #pragma vertex vert

@@ -117,7 +117,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "battlefx" || group == "fxweak" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
+            string RunOf(string group) => group == "battlefx" || group == "fxweak" || group == "craters" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -914,6 +914,74 @@ namespace SE.Runtime.App
                 yield return FwViews("wreck", fwField, fwYaw, new[] { ("tactical", 6f, 20f, -1f), ("operational", 13f, 20f, -1f), ("wide", 18f, 20f, -1f) }, 6f);
                 while (Time.realtimeSinceStartup - fwT0 < 150f) yield return null;
                 yield return FwViews("aftermath", fwBattle, fwAcross, new[] { ("tactical", 6f, 0f, -1f), ("combat", 2.6f, 0f, 34f), ("operational", 13f, 0f, -1f), ("wide", 18f, 0f, -1f) }, 1.5f);
+                rts.PitchOverride = -1f;
+            }
+
+            // fb/craters (2026-12-26): shell craters only ('fbbattlefx' staging; tools/fb-shots.mjs --scenario=craters, group
+            // 'craters'): the staged holes on the rival city's paving, in your yard and on the wreck field's grass at combat,
+            // tactical and operational zoom, then a heavy live shelling of your yard and of open grass (many overlapping
+            // craters), then the battle's aftermath. Names crt_<subject>_<zoom>.
+            if (Want("craters"))
+            {
+                var ctField = P(fbStage?["field"]);
+                var ctBattle = P(fbStage?["battle"]);
+                var ctTo = P(fbStage?["toward"]);
+                var ctDir = P(fbStage?["dir"]);
+                float ctYaw = YawAlong(ctTo.x, ctTo.z);
+                float ctAcross = YawAlong(-ctDir.z, ctDir.x) + 20f;
+                var ctWorld = session.World;
+                IEnumerator CtViews(string place, Vector3 at, float yaw, (string, float, float, float)[] views, float settle = 2f)
+                {
+                    foreach (var (name, d, yawOff, pitch) in views)
+                    {
+                        Cam(at, d, yaw + yawOff, pitch); yield return Settle(settle); Cam(at, d, yaw + yawOff, pitch);
+                        yield return Shot("crt_" + place + "_" + name);
+                        Debug.Log("FB-SHOTS crt_" + place + "_" + name + " " + SE.Runtime.Rendering.CraterField.Describe());
+                    }
+                }
+                IEnumerator Shell(Vector3 at, float reach, float seconds, float every, int seed, float camD, float camYaw, float camPitch)
+                {
+                    var rnd = new System.Random(seed);
+                    float s0 = Time.realtimeSinceStartup, nextShell = 0f;
+                    Cam(at, camD, camYaw, camPitch);
+                    while (Time.realtimeSinceStartup - s0 < seconds)
+                    {
+                        float el = Time.realtimeSinceStartup - s0;
+                        while (nextShell <= el)
+                        {
+                            nextShell += every;
+                            float a = (float)rnd.NextDouble() * 6.283f, rr = reach * Mathf.Sqrt((float)rnd.NextDouble());
+                            var sp = at + new Vector3(Mathf.Cos(a) * rr, 0, Mathf.Sin(a) * rr);
+                            PresentBlastImpact(rnd.NextDouble() < .5 ? "howitzer" : "mortar", new Unity.Mathematics.float3(sp.x, ctWorld.GroundHeight(sp.x, sp.z), sp.z), .92f, 2, false);
+                        }
+                        yield return null;
+                    }
+                }
+                float ctT0 = Time.realtimeSinceStartup;
+                yield return Wait(2f);
+                var ctZooms = new[] { ("combat", 2.2f, 0f, 40f), ("tactical", 6f, -10f, -1f), ("operational", 13f, -10f, -1f) };
+                (string, float, float, float)[] Turn(float off) { var v = ((string, float, float, float)[])ctZooms.Clone(); for (int i = 0; i < v.Length; i++) v[i].Item3 += off; return v; }
+                if (fbStage?["pavedCity"] is JObject) yield return CtViews("crater_paved", P(fbStage["pavedCity"]), ctYaw, Turn(200f));
+                if (fbStage?["pavedYard"] is JObject) yield return CtViews("crater_yard", P(fbStage["pavedYard"]), ctYaw, Turn(160f));
+                yield return CtViews("crater_grass", ctField, ctYaw, Turn(30f));
+                // a heavy shelling of your yard's paving: about 45 shells in 6 s, most of them landing on each other
+                if (fbStage?["pavedYard"] is JObject)
+                {
+                    var yard = P(fbStage["pavedYard"]);
+                    yield return Shell(yard, 1.1f, 6f, .13f, 11, 2.4f, ctYaw + 160f, 40f);
+                    yield return Wait(12f);
+                    yield return CtViews("shelled_yard", yard, ctYaw, new[] { ("combat", 2.4f, 160f, 40f), ("close", 1.3f, 150f, 34f), ("tactical", 6f, 170f, -1f), ("operational", 13f, 170f, -1f) }, .8f);
+                }
+                // the same on open grass beside the wreck field
+                if (fbStage?["grass"] is JObject)
+                {
+                    var gr = P(fbStage["grass"]);
+                    yield return Shell(gr, 1.3f, 6f, .13f, 23, 2.6f, ctYaw + 30f, 40f);
+                    yield return Wait(12f);
+                    yield return CtViews("shelled_grass", gr, ctYaw, new[] { ("combat", 2.6f, 30f, 40f), ("close", 1.4f, 40f, 34f), ("tactical", 6f, 20f, -1f), ("operational", 13f, 20f, -1f) }, .8f);
+                }
+                while (Time.realtimeSinceStartup - ctT0 < 120f) yield return null;
+                yield return CtViews("aftermath", ctBattle, ctAcross, new[] { ("tactical", 6f, 0f, -1f), ("combat", 2.6f, 0f, 34f), ("operational", 13f, 0f, -1f) }, 1.5f);
                 rts.PitchOverride = -1f;
             }
 
