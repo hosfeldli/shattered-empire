@@ -860,6 +860,7 @@ namespace SE.Runtime.App
         {
             long t0 = Stopwatch.GetTimestamp();
             float dt = Mathf.Min(Time.captureDeltaTime > 0f ? Time.captureDeltaTime : Time.unscaledDeltaTime, 0.25f);   // frame-locked recording (trailer): game time follows the capture clock
+            if (rigAbStep > 0) dt = 0f;   // fb/squadjob: -stress-ab-rig holds the stress scene still for its paired captures (GameBootstrap.Scale.cs)
             time += dt;
             double lastFrameMs = Time.unscaledDeltaTime * 1000.0;
             int gcNow = System.GC.CollectionCount(0);
@@ -1050,21 +1051,19 @@ namespace SE.Runtime.App
             if (audioDirector != null) UpdateAudio(dt);
             images.Begin(cam, world.Grid.Period, world.Grid.Wrap);
             long td = Stopwatch.GetTimestamp();
-            terrain.Draw(images, cam.transform.position);
+            if ((gpuProbeSkip & 1) == 0) terrain.Draw(images, cam.transform.position);   // fb/squadjob: -stress-gpu-probe skips a category at a time
             DrawMark(0, ref td);
             shroud?.Draw(cam, phase == Phase.Playing && world.Ready, fog.Enabled, world.Grid.Wrap, new Vector2(atmosphere.WindMap.x, atmosphere.WindMap.z), dt, atmosphere.Dim);
             atmosphere.NeedsDepth = shroud != null && shroud.Active;
             Shader.SetGlobalFloat("_SE_SoftParticles", atmosphere.DepthAvailable ? 1 : 0);   // the shroud or ambient occlusion keeps the depth copy
-            city.Draw(images);
+            if ((gpuProbeSkip & 2) == 0) city.Draw(images);
             DrawMark(1, ref td);
-            warzone.Draw(images);
+            if ((gpuProbeSkip & 4) == 0) warzone.Draw(images);
             DrawMark(2, ref td);
-            units.Draw();
+            if ((gpuProbeSkip & 8) == 0) units.Draw();
             DrawHorde();
             DrawMark(3, ref td);
-            fx.Draw(images);
-            wildlife?.Draw(images);
-            weather.Draw();
+            if ((gpuProbeSkip & 16) == 0) { fx.Draw(images); wildlife?.Draw(images); weather.Draw(); }
             if (phase == Phase.Playing && !BodyCamViewing) commander.DrawOverlay(images, time);   // bodycam2: order lines, markers, rings and grids stay off in first person
             DrawMark(4, ref td);
             Mark(9, ref tq);

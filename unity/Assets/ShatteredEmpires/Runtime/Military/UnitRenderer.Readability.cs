@@ -112,7 +112,7 @@ namespace SE.Runtime.Military
         void UploadReadability() { foreach (var b in soldierTeam) b?.Upload(); UploadCloseSoldiers(); glyphs?.Upload(); UploadStanceRings(); UploadBadges(); UploadContactShadows(); UploadIcons(); }
         void DrawReadability()
         {
-            foreach (var b in soldierTeam) b?.Draw();
+            if ((ProbeSkip & 1) == 0) foreach (var b in soldierTeam) b?.Draw();
             DrawCloseSoldiers();
             if (!HideOverlays) { glyphs?.Draw(); DrawStanceRings(); DrawBadges(); }   // bodycam2: none in first person
             DrawContactShadows();

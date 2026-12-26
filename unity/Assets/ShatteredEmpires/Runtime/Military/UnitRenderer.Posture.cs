@@ -117,7 +117,7 @@ namespace SE.Runtime.Military
                 // a blast landed close: each man reacts on his own beat and in his own way
                 float delay = .05f + order * .3f;
                 if (since < delay) return pose;
-                float r = math.frac(math.sin(seed * 12.9898f + 51 * 78.233f) * 43758.5453f);
+                float r = TraitD(seed, 51);   // fb/squadjob: the double sine (Mono's math.sin(float)), so Burst picks the same
                 if (r < .4f) { poseTime = since - delay; return PoseDive; }   // hits the dirt
                 if (r < .75f) return moving ? PoseDash : PoseKneel;            // ducks low (a crouching run on the move)
                 flinchAge = since - delay;

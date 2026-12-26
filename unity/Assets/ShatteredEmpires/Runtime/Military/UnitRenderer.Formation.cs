@@ -20,7 +20,7 @@ namespace SE.Runtime.Military
         const float TrailStepSeconds = .25f;
         float[] trailYaw = new float[0], trailAt = new float[0];
 
-        static float TraitS(int seed, int k) => math.frac(math.sin(seed * 12.9898f + k * 78.233f) * 43758.5453f);
+        static float TraitS(int seed, int k) => TraitD(seed, k);   // fb/squadjob: the double sine (as Mono runs math.sin(float)), exact in Burst too
 
         /// <summary>
         /// Man f's place in the squad's frame (x: right, y: forward, map units at operational scale 1).

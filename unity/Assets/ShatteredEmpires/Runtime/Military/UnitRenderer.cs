@@ -99,9 +99,9 @@ namespace SE.Runtime.Military
         /// <summary>Last frame's cost by phase (diagnostics and stall attribution).</summary>
         public double PositionsMs, BuildMs, UploadMs;
         /// <summary>fb/midfps: last frame's unit cost split finer (diagnostics, the stress scene's "SCALE sub" line).</summary>
-        public static readonly string[] SubNames = { "pass1", "avoid", "prepass", "rigsq", "simplesq", "vehicle", "other", "emit", "icons", "glyphs", "casualties", "upload", "merged" };
-        public readonly double[] SubMs = new double[13];
-        const int SubPass1 = 0, SubAvoid = 1, SubPrepass = 2, SubRig = 3, SubSimple = 4, SubVehicle = 5, SubOther = 6, SubEmit = 7, SubIcons = 8, SubGlyphs = 9, SubCasualties = 10, SubUpload = 11, SubMerged = 12;
+        public static readonly string[] SubNames = { "pass1", "avoid", "prepass", "rigsq", "simplesq", "vehicle", "other", "emit", "icons", "glyphs", "casualties", "upload", "merged", "rigjob" };
+        public readonly double[] SubMs = new double[14];
+        const int SubPass1 = 0, SubAvoid = 1, SubPrepass = 2, SubRig = 3, SubSimple = 4, SubVehicle = 5, SubOther = 6, SubEmit = 7, SubIcons = 8, SubGlyphs = 9, SubCasualties = 10, SubUpload = 11, SubMerged = 12, SubRigJob = 13;
         long subLast;
         static readonly double SubTick = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         void SubMark(int k) { long now = System.Diagnostics.Stopwatch.GetTimestamp(); SubMs[k] += (now - subLast) * SubTick; subLast = now; }
@@ -591,6 +591,7 @@ namespace SE.Runtime.Military
             emitting = !PerfFlags.LegacyUnitEmit;
             int visible = store.SlotCount;
             if (emitting) { BeginEmit(); visible = GroundPrepass(store, world, grid, view, camX, level, cullView, cullMargin, markerScale, camDist); }
+            BeginRig(view);   // fb/squadjob: rigged squads for the Burst RigJob (UnitRenderer.RigJob.cs)
             SubMark(SubPrepass);
             int subCat = SubOther;
             for (int it = 0; it < visible; it++)
@@ -829,11 +830,22 @@ namespace SE.Runtime.Military
                             // fb/midfps: a distant rigged squad is rebuilt every 2nd / 3rd frame and replayed between (UnitRenderer.Slicing.cs)
                             bool sliceable = close && u.Id != PovUnit && OrbitRange <= 0f && !(torsoOf[s] == Detail.Rifle && ((u.Motion.Equipment >> KitFlameShift) & 3) != 0);
                             int every = sliceable ? SquadEvery() : 1;
-                            if (!SliceReplay(s, u.Id, p, alive, every))
+                            // fb/squadjob: the Burst RigJob builds (or replays) it unless it needs the managed path (UnitRenderer.RigJob.cs)
+                            if (close && RigJobFor(s, u.Id, p, u.Motion.Equipment))
+                            {
+                                if (!RigSliceReplay(s, u.Id, p, alive, every))
+                                {
+                                    ownerOfRig = u.Owner;
+                                    PushRig(s, u.Id, kind, p, yaw[s], moving, target > 0 || shotAge < 2.4f, time, dt, shotAge, body, x, z, u.Motion.Equipment,
+                                        (u.Flags & 256) != 0, underFire, threat, deployHint, alive, (u.Flags >> 17) & 7, (u.Flags >> 20) & 3, every, view);
+                                }
+                            }
+                            else if (!SliceReplay(s, u.Id, p, alive, every))
                             {
                                 var slice = BeginSliceRecord(s, u.Id, every, out float sliceDt);
                                 float keepDt = frameDt;
                                 if (sliceDt >= 0f) frameDt = sliceDt;   // the men advance by the time since their last build
+                                if (close) rigManaged++;   // fb/squadjob diagnostics
                                 squadCheer = cheerCount > 0 && CheersAt(x, z, u.Owner, time);
                                 AddSquad(s, u.Id, kind, p, yaw[s], close ? 2 : 1, moving, target > 0 || shotAge < 2.4f, time, sliceDt >= 0f ? sliceDt : dt, shotAge, body, ground, view, x, z, u.Motion.Equipment,
                                     (u.Flags & 256) != 0, underFire, threat, deployHint, alive, (u.Flags >> 17) & 7, (u.Flags >> 20) & 3);
@@ -912,8 +924,11 @@ namespace SE.Runtime.Military
                 if (mergedSlice != null) { frameDt = mergedKeepDt; EndSliceRecord(mergedSlice, p, 1); }
             }
             SubMark(subCat);
+            var rigJob = ScheduleRig(view, time);   // fb/squadjob: runs on the workers alongside the track and emitter jobs
             if (emitting) { FinishTracks(); FinishEmit(view, time, dt); emitting = false; }   // fb/midfps: track links (UnitRenderer.Tracks.cs); B1: squads, sort, one append per batch half
             SubMark(SubEmit);
+            FinishRig(rigJob);   // fb/squadjob: the rigged squads' output into their batches (UnitRenderer.RigJob.cs)
+            SubMark(SubRigJob);
             EndIcons();   // fb/readable: clusters into icons and count labels
             SubMark(SubIcons);
             BuildingGlyphs(structures, world, civColor, camX, focus, camDist, time);   // §37 building-type cards (UnitRenderer.BuildingGlyphs.cs)
@@ -1326,7 +1341,8 @@ namespace SE.Runtime.Military
         const float RigCycleUnit = .8f;
         const float WalkRunSwitch = .6f;   // rigStride above which a moving man runs (0.8.1: was .72)
 
-        static float Trait(int seed, int k) => math.frac(math.sin(seed * 12.9898f + k * 78.233f) * 43758.5453f);
+        // fb/squadjob: written as the double sine math.sin(float) already runs on Mono, so Burst code (RigJob) hashes the same
+        static float Trait(int seed, int k) => TraitD(seed, k);
 
         /// <summary>
         /// One soldier, as an individual. Stable per-man traits (seeded by squad and position): height
@@ -2062,12 +2078,23 @@ namespace SE.Runtime.Military
         /// rings, order pulses, role glyphs, badges, team pools, rank badges, icons) are not drawn in first person.</summary>
         public static bool HideOverlays;
 
+        /// <summary>fb/squadjob (-stress-gpu-probe, diagnostics only): 1 skips the rigged soldiers and their team overlays, 2 draws them without shadows.</summary>
+        public static int ProbeSkip;
+
         public void Draw()
         {
             for (int i = 0; i < batches.Length; i++)
                 if (!HideOverlays || (i != (int)Model.Ring && i != (int)Model.RingThin && i != (int)Model.Disc)) batches[i].Draw();
             foreach (var b in details) b.Draw();
-            foreach (var b in soldiers) b?.Draw();
+            if ((ProbeSkip & 1) == 0)
+                foreach (var b in soldiers)
+                {
+                    if (b == null) continue;
+                    var keep = b.Shadows;
+                    if ((ProbeSkip & 2) != 0) b.Shadows = ShadowCastingMode.Off;   // fb/squadjob GPU probe: rigged men without shadows
+                    b.Draw();
+                    b.Shadows = keep;
+                }
             DrawMerged();
             DrawReadability();
         }
@@ -2090,6 +2117,7 @@ namespace SE.Runtime.Military
             DisposeReadability();
             DisposeEmit();   // B1 (UnitRenderer.Emit.cs)
             DisposeTracks();   // fb/midfps (UnitRenderer.Tracks.cs)
+            DisposeRig();   // fb/squadjob (UnitRenderer.RigJob.cs)
             foreach (var r in rigs) r?.Dispose();
         }
     }
