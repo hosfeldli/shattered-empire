@@ -26,13 +26,16 @@ namespace SE.Runtime.Effects
     public sealed partial class EffectsRenderer
     {
         static readonly int FlameLookId = Shader.PropertyToID("_SE_FlameLook");
-        const int FireDetailBudget = 28, JetDetailBudget = 10, MaxFlameSpots = 128;
+        const int FireDetailBudget = 22, JetDetailBudget = 10, MaxFlameSpots = 128;
         int fireDetailLeft = FireDetailBudget, jetDetailLeft = JetDetailBudget;
         float fireBudgetAt, jetBudgetAt;
         // ground heat glow and fire lights under building, wreck, ground and jet fires: xyz map position, w radius; expiry (fxClock)
         readonly float4[] spotAt = new float4[MaxFlameSpots];
         readonly float[] spotUntil = new float[MaxFlameSpots];
         int spotCount;
+        const int MaxSpotLights = 8;
+        readonly float[] spotLightD2 = new float[MaxSpotLights];
+        readonly int[] spotLightIdx = new int[MaxSpotLights];
         static readonly float3 FlameSootFoot = new float3(.075f, .065f, .058f), FlameSootTop = new float3(.36f, .35f, .34f);
 
         /// <summary>The flame look is on (not -perf-off flames).</summary>
@@ -106,7 +109,7 @@ namespace SE.Runtime.Effects
         /// glow and a heat light (renewed in place by a fire that keeps burning).</summary>
         void FlameSpot(float3 p, float radius, float hold)
         {
-            if (!FlameLook || ViewDistance > 90f) return;
+            if (!FlameLook || ViewDistance > 60f) return;
             // a fire that keeps burning renews its spot: calls jittered round one building or wreck merge into one or two
             float until = fxClock + hold, merge = math.max(radius * .8f, .2f), near2 = merge * merge;
             int slot = -1, soonest = 0;
@@ -161,10 +164,24 @@ namespace SE.Runtime.Effects
         /// <summary>This frame's heat lights for the spots (EffectsRenderer.Lights.cs FlushLights), flickering.</summary>
         void SubmitFlameSpotLights()
         {
-            if (!FlameLook || spotCount == 0 || ViewDistance > 70f) return;
+            if (!FlameLook || spotCount == 0 || ViewDistance > 45f) return;
             float t = fxClock;
+            // only the few spots nearest the view focus light up (a city ablaze would otherwise fill the light budget and
+            // cost every lit pixel): a fixed insertion pick, no allocation
+            int lit = 0;
             for (int i = 0; i < spotCount; i++)
             {
+                float dx = spotAt[i].x - ViewFocus.x, dz = spotAt[i].z - ViewFocus.z;
+                if (viewPeriod > 0f) dx -= viewPeriod * math.round(dx / viewPeriod);
+                float d2 = dx * dx + dz * dz;
+                int j = lit < MaxSpotLights ? lit++ : MaxSpotLights;
+                if (j == MaxSpotLights) { if (d2 >= spotLightD2[MaxSpotLights - 1]) continue; j = MaxSpotLights - 1; }
+                while (j > 0 && spotLightD2[j - 1] > d2) { spotLightD2[j] = spotLightD2[j - 1]; spotLightIdx[j] = spotLightIdx[j - 1]; j--; }
+                spotLightD2[j] = d2; spotLightIdx[j] = i;
+            }
+            for (int n = 0; n < lit; n++)
+            {
+                int i = spotLightIdx[n];
                 var s = spotAt[i];
                 float fade = math.saturate((spotUntil[i] - t) / .4f);
                 float flicker = .8f + .12f * math.sin(t * 12.1f + i * 1.93f) + .08f * math.sin(t * 25.3f + i * 4.1f);
@@ -182,7 +199,8 @@ namespace SE.Runtime.Effects
             if (vehicle && R() < .006f) SecondaryExplosion(p);
             float groundY = GroundOr(p);
             FlameSpot(new float3(p.x, groundY, p.z), math.clamp(size * .8f, .05f, .5f), .45f);
-            bool detail = FireDetail();
+            // zoomed well out a fire is one volume and a plain smoke puff (the detail would be a few pixels)
+            bool detail = ViewDistance < 45f && FireDetail();
             bool close = ViewDistance < 30f;
             // far out a fire is fewer, bigger volumes (the same mass of flame on screen for fewer particles)
             float far = math.saturate((ViewDistance - 30f) / 60f);
@@ -207,7 +225,8 @@ namespace SE.Runtime.Effects
                 Emit(p + new float3(R() - 0.5f, 0.1f, R() - 0.5f) * size, ev, 0.004f, 0, 1.2f + R(), new float3(1f, 0.6f, 0.2f), new float3(0.8f, 0.2f, 0.05f), 1f, true, 2f, 0.3f, 0.2f, Streak, default, true);
             }
             // smoke rolling off the flame tips (fire-lit, greying as it climbs); light enough that many fires do not stack into a black sheet
-            if (detail || R() < .5f)
+            if (!detail) { if (R() < .4f) Emit(p + new float3(0, top + size * .2f, 0), Wind * .09f + new float3(0, .2f, 0), size * .3f, size * .5f, 1.8f + R(), FlameSootFoot, FlameSootTop, .18f, false, 0, .45f, .06f); }
+            else
                 FlameSoot(p + new float3((R() - .5f) * size * .3f, top + size * .2f, (R() - .5f) * size * .3f), size * .42f, .26f, groundY);
         }
 
@@ -274,20 +293,20 @@ namespace SE.Runtime.Effects
                     emitDelay = t0;
                     Emit(mid, new float3(0, .07f * um, 0), width, width * .9f * um, lapStep * 2.6f, math.lerp(FlameHot, FlameCore, (1f - um) * .35f), FlameDeep,
                         .9f * breakUp, false, .45f, 0, .05f * um, Ribbon, axis);
-                    if (rich && !far && i >= 2 && (k & 1) == 0)
+                    if (rich && !far && lead && i >= 2 && (k & 1) == 0)
                         Emit(mid, new float3(0, .05f * um, 0), width * 1.35f, width * um, lapStep * 3f, FlameHot, FlameDeep, .22f * breakUp, true, .7f, 0, .05f * um, Ribbon, axis);
                     if (um < .55f && (lead || (k & 1) == 0))
                         Emit(mid, float3.zero, width * .32f, 0, lapStep * 2.2f, FlameCore, FlameHot, .8f * (1f - um), true, 1.7f, 0, 0, Streak, axis);
                 }
                 // rolling fireballs: past the middle the fuel burns in billows that the air brakes hard; they swell and climb
                 // off the stream (never far past its end: the forward drift shrinks to nothing toward the target)
-                if (lead || (k & 1) == 0)
+                if ((k & (lead ? 1 : 3)) == 0)   // every other lap for the lead jet, every fourth for the squad's other wands
                 {
                     float u = .45f + R() * .5f;
                     emitDelay = t0 + flight * u;
                     var p0 = ArcPoint(from, launch, fall, flight * u) + side * (sway * len * u);
                     var v0 = dir * (speed * .6f * (1f - u)) + side * (R() - .5f) * speed * spread * .12f + new float3(Wind.x * .05f, .12f + R() * .1f, Wind.z * .05f);
-                    float s = (.05f + endW * .9f * u) * bulk * zs * (.8f + R() * .4f);
+                    float s = (.05f + endW * .9f * u) * bulk * zs * (.9f + R() * .45f);
                     if (rich) EmitFlipbookBody(p0, v0, s, s * 1.8f, .42f + R() * .22f, FlameHot, FlameDeep, .78f, .4f, 4f, .3f);
                     EmitFlipbook(p0, v0, s * .72f, s * 1.3f, .3f + R() * .15f, FlameCore, FlameHot, .85f, 1f, 4f, .3f);
                 }
