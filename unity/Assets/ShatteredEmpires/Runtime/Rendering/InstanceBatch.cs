@@ -203,6 +203,8 @@ namespace SE.Runtime.Rendering
         GraphicsBuffer[] buffers;
         int currentBuffer;
         GraphicsBuffer buffer;
+        /// <summary>fb/craters: the GPU instance buffer after <see cref="Upload"/> (null before the first upload of a non-empty batch).</summary>
+        public GraphicsBuffer CurrentBuffer => buffer;
         // created with the first upload (memory pass 8: three native blocks per batch, ~130 per empty city cell)
         MaterialPropertyBlock[] blocks;
         bool dirty;
@@ -482,11 +484,13 @@ namespace SE.Runtime.Rendering
         public float Period;
         public bool Wrap;
         public float CameraX;
+        /// <summary>fb/craters: the camera of this frame's <see cref="Begin"/>.</summary>
+        public Camera Camera;
         readonly Plane[] planes = new Plane[6];
 
         public void Begin(Camera cam, float period, bool wrap)
         {
-            Period = period; Wrap = wrap;
+            Period = period; Wrap = wrap; Camera = cam;
             CameraX = ViewLod.EyeOr(cam).x;   // the logical eye: the telephoto camera itself stands far back
             GeometryUtility.CalculateFrustumPlanes(cam, planes);
             GpuCulling.SetView(planes, ViewLod.EyeOr(cam));   // client phase 3: this frame's view for GPU-culled batches

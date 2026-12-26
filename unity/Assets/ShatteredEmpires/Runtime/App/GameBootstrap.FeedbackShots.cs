@@ -932,6 +932,7 @@ namespace SE.Runtime.App
                     {
                         Cam(at, d, yaw + yawOff, pitch); yield return Settle(settle); Cam(at, d, yaw + yawOff, pitch);
                         yield return Shot("crt_" + place + "_" + name);
+                        Debug.Log("FB-SHOTS crt_" + place + "_" + name + " " + SE.Runtime.Rendering.CraterField.Describe());
                     }
                 }
                 IEnumerator Shell(Vector3 at, float reach, float seconds, float every, int seed, float camD, float camYaw, float camPitch)
@@ -964,7 +965,7 @@ namespace SE.Runtime.App
                 {
                     var yard = P(fbStage["pavedYard"]);
                     yield return Shell(yard, 1.1f, 6f, .13f, 11, 2.4f, ctYaw + 160f, 40f);
-                    yield return Wait(3f);
+                    yield return Wait(12f);
                     yield return CtViews("shelled_yard", yard, ctYaw, new[] { ("combat", 2.4f, 160f, 40f), ("close", 1.3f, 150f, 34f), ("tactical", 6f, 170f, -1f), ("operational", 13f, 170f, -1f) }, .8f);
                 }
                 // the same on open grass beside the wreck field
@@ -972,7 +973,7 @@ namespace SE.Runtime.App
                 {
                     var gr = P(fbStage["grass"]);
                     yield return Shell(gr, 1.3f, 6f, .13f, 23, 2.6f, ctYaw + 30f, 40f);
-                    yield return Wait(3f);
+                    yield return Wait(12f);
                     yield return CtViews("shelled_grass", gr, ctYaw, new[] { ("combat", 2.6f, 30f, 40f), ("close", 1.4f, 40f, 34f), ("tactical", 6f, 20f, -1f), ("operational", 13f, 20f, -1f) }, .8f);
                 }
                 while (Time.realtimeSinceStartup - ctT0 < 120f) yield return null;

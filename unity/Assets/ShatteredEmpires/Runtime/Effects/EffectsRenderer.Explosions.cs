@@ -369,7 +369,7 @@ namespace SE.Runtime.Effects
                 if (k > .9f) Distortion(p, D * 3.4f, .5f, .5f);
                 // the ground scorched and torn: the merged battle-damage mask; big blasts also leave a charred decal
                 StampDamage(p, D * .55f, .3f * math.min(k, 1.6f), .2f * math.min(k, 1.6f));
-                if (D >= .45f) Scorch(p, D * .45f);
+                if (D >= .45f && !FieldCrater(p, D * .4f, .8f)) Scorch(p, D * .45f);   // fb/craters: a big blast's charred hole joins the crater field
                 CloseBlast(p, floor, k, D, earth, dust, detail);   // trailer pass 4: blast2 (column, shock, crater fill; close cameras only)
             }
 
