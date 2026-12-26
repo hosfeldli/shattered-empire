@@ -68,6 +68,7 @@ namespace SE.Runtime.Cities
         /// </summary>
         void UpgradeScaffold(float2 at, float yaw, float half, float height, int stage, float3 team, float memory)
         {
+            if (ConstructionOn) return;   // fb/construct: an upgrade's scaffold is the generic site's (CityRenderer.Construction.cs)
             stage = Mathf.Clamp(stage, 1, 4);
             math.sincos(yaw, out float sn, out float cs);
             var forward = new float2(sn, cs); var right = new float2(cs, -sn);

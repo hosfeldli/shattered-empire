@@ -96,6 +96,17 @@ namespace SE.Runtime.Rendering
         /// </summary>
         public static bool TryFootprint(Mesh mesh, out float[] tops) => footprints.TryGetValue(mesh, out tops);
 
+        /// <summary>Cells per side of a model's sampled height profile (<see cref="TryProfile"/>).</summary>
+        public const int ProfileGrid = 16;
+        static readonly Dictionary<Mesh, float[]> profiles = new Dictionary<Mesh, float[]>();
+        /// <summary>
+        /// fb/construct: a model's height profile, ProfileGrid x ProfileGrid cells over the bounds' x-z extent (x fastest), each
+        /// the highest local y of the surface sampled over it (float.MinValue: nothing). Unlike <see cref="TryFootprint"/>, which
+        /// gives every cell under a triangle's bounding box the triangle's top, the surface is sampled across each triangle, so a
+        /// berm's long slope or a ramp reads low at its foot (CityRenderer.Construction.cs fits its scaffold and shutters to it).
+        /// </summary>
+        public static bool TryProfile(Mesh mesh, out float[] tops) => profiles.TryGetValue(mesh, out tops);
+
         static void Footprint(Mesh mesh, Vector3[] p, int[] index)
         {
             const int G = FootprintGrid;
@@ -114,6 +125,26 @@ namespace SE.Runtime.Rendering
                 for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) if (top > tops[z * G + x]) tops[z * G + x] = top;
             }
             footprints[mesh] = tops;
+            // the sampled profile: points across each triangle (a barycentric lattice about a cell apart), each into its cell
+            const int P = ProfileGrid;
+            float px = P / Mathf.Max(1e-5f, b.size.x), pz = P / Mathf.Max(1e-5f, b.size.z), cellSize = Mathf.Max(b.size.x, b.size.z) / P;
+            var prof = new float[P * P];
+            for (int i = 0; i < prof.Length; i++) prof[i] = float.MinValue;
+            for (int t = 0; t < index.Length; t += 3)
+            {
+                Vector3 a = p[index[t]], c = p[index[t + 1]], d = p[index[t + 2]];
+                float span = Mathf.Max(Mathf.Max(Mathf.Abs(a.x - c.x) + Mathf.Abs(a.z - c.z), Mathf.Abs(c.x - d.x) + Mathf.Abs(c.z - d.z)), Mathf.Abs(d.x - a.x) + Mathf.Abs(d.z - a.z));
+                int n = Mathf.Clamp(Mathf.CeilToInt(span / Mathf.Max(1e-5f, cellSize)), 1, 12);
+                for (int u = 0; u <= n; u++)
+                    for (int v = 0; v <= n - u; v++)
+                    {
+                        float wu = (float)u / n, wv = (float)v / n;
+                        var q = a + (c - a) * wu + (d - a) * wv;
+                        int x = Mathf.Clamp((int)((q.x - b.min.x) * px), 0, P - 1), z = Mathf.Clamp((int)((q.z - b.min.z) * pz), 0, P - 1);
+                        if (q.y > prof[z * P + x]) prof[z * P + x] = q.y;
+                    }
+            }
+            profiles[mesh] = prof;
         }
 
         // ------------------------------------------------------------------ texture atlas (SEM2, 2026-12-12)
