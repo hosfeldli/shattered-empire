@@ -73,7 +73,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx") return false;
+            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls" && battleKey != "fbbase1" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -117,7 +117,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "battlefx" || group == "fxweak" || group == "craters" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
+            string RunOf(string group) => group == "battlefx" || group == "fxweak" || group == "craters" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "baseground" ? "fbbase1" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -1043,6 +1043,55 @@ namespace SE.Runtime.App
                 yield return Restage("fbwallsbreach");
                 if (fbStage?["breach"] is JObject) { var br = P(fbStage["breach"]); Cam(br, 2.6f, 60f, 30f); yield return Settle(1.5f); yield return Shot("walls_breach"); yield return Views("breach", br); }
                 if (fbStage?["rock"] is JObject) { var rk = P(fbStage["rock"]); Cam(rk, 1.6f, 40f, 28f); yield return Settle(2f); yield return Shot("rocks_close"); Cam(rk, 5f, 40f, -1f); yield return Settle(1f); yield return Shot("rocks_tactical"); }
+                rts.PitchOverride = -1f;
+            }
+
+            // fb/baseground (2026-12-26): the 'fbbase1' staging (server devBaseGroundScenario.js; tools/fb-shots.mjs --scenario=base,
+            // per --biomes). Your base at Tier I, II and III (restaged 'fbbase2', 'fbbase3'): the compound at operational and
+            // tactical zoom, the hub's ring road and spokes, a socket's pad and causeway, the edge where the base meets the land,
+            // an entrance road and a close look at the paving. Names bg_<biome>_l<tier>_<view>.
+            if (Want("baseground"))
+            {
+                string bgBiome = opts.Get("biome", "auto");
+                IEnumerator BgRestage(string key)
+                {
+                    bool done = false;
+                    net?.Command(new JObject { ["c"] = "sandbox", ["op"] = "scenario", ["key"] = key }, r => { if (r.Raw?["scenario"]?["fb"] is JObject f) fbStage = f; done = true; });
+                    float until = Time.realtimeSinceStartup + 10f;
+                    while (!done && Time.realtimeSinceStartup < until) yield return null;
+                    yield return Wait(2.5f);
+                }
+                IEnumerator BgViews(int tier)
+                {
+                    var home = P(fbStage?["home"]);
+                    var pad = fbStage?["pad"] is JObject ? P(fbStage["pad"]) : home + new Vector3(1.4f, 0, 0);
+                    var edge = fbStage?["edge"] is JObject ? P(fbStage["edge"]) : home + new Vector3(2.7f, 0, 0);
+                    var toPad = new Vector3(g.DxWrap(home.x, pad.x), 0, pad.z - home.z); toPad = toPad.sqrMagnitude > 1e-4f ? toPad.normalized : Vector3.right;
+                    var toEdge = new Vector3(g.DxWrap(home.x, edge.x), 0, edge.z - home.z); toEdge = toEdge.sqrMagnitude > 1e-4f ? toEdge.normalized : Vector3.right;
+                    float padYaw = YawAlong(toPad.x, toPad.z), edgeYaw = YawAlong(toEdge.x, toEdge.z);
+                    string tag = "bg_" + bgBiome + "_l" + tier + "_";
+                    Cam(home, 13f, 30f); yield return Settle(3f); Cam(home, 13f, 30f); yield return Shot(tag + "operational");
+                    Cam(home, 6.5f, 30f); yield return Settle(1.5f); yield return Shot(tag + "tactical");
+                    Cam(home + toPad * .95f, 2.2f, padYaw + 150f, 38f); yield return Settle(1f); yield return Shot(tag + "combat_hub");
+                    Cam(home + toPad * 1.15f, 2.0f, padYaw + 200f, 34f); yield return Settle(1f); yield return Shot(tag + "combat_pad");
+                    Cam(edge, 2.4f, edgeYaw + 160f, 32f); yield return Settle(1f); yield return Shot(tag + "combat_edge");
+                    Cam(home + toEdge * 1.6f, 1.15f, edgeYaw + 120f, 30f); yield return Settle(1f); yield return Shot(tag + "close");
+                    if (fbStage?["entry"] is JObject)
+                    {
+                        var entry = P(fbStage["entry"]);
+                        var toEntry = new Vector3(g.DxWrap(home.x, entry.x), 0, entry.z - home.z);
+                        var at = home + toEntry.normalized * 3.1f;
+                        float ey = YawAlong(toEntry.x, toEntry.z);
+                        Cam(at, 3.0f, ey + 140f, 34f); yield return Settle(1f); yield return Shot(tag + "entry");
+                    }
+                }
+                yield return BgViews(1);
+                yield return BgRestage("fbbase2"); yield return BgViews(2);
+                yield return BgRestage("fbbase3"); yield return BgViews(3);
+                Cam(P(fbStage?["home"]), 6.5f, 30f); yield return Wait(3f);
+                Debug.Log($"FB-SHOTS perf bg_{bgBiome} tactical: {waitFps:0.0} fps");
+                Cam(P(fbStage?["home"]), 13f, 30f); yield return Wait(3f);
+                Debug.Log($"FB-SHOTS perf bg_{bgBiome} operational: {waitFps:0.0} fps");
                 rts.PitchOverride = -1f;
             }
 

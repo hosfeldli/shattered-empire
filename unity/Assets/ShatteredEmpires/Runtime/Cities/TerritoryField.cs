@@ -284,7 +284,8 @@ namespace SE.Runtime.Cities
                     {
                         bool hq = s.hq;
                         int t = Mathf.Clamp(s.tier, 1, 3);
-                        float radius = hq ? 2.55f + .32f * (t - 1) : 2.35f;
+                        // fb/baseground: a held base's worn verge reaches out to its wall (the compound's hardstand fades into it)
+                        float radius = hq ? (PerfFlags.OffBaseGround ? 2.55f + .32f * (t - 1) : 2.95f + .28f * (t - 1)) : 2.35f;
                         float tierValue = hq ? t / 3f : 0f, keep = hq ? 1f : .3f;
                         float ox = s.x, oz = s.z;
                         Stamp(ox, oz, radius + .8f, (k, mx, mz) =>

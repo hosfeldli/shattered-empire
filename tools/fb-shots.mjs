@@ -43,7 +43,7 @@ server.stdout.resume(); server.stderr.resume();
 const stop = () => { try { server.kill(); } catch { /* gone */ } };
 process.on('exit', stop);
 await new Promise((res, rej) => { server.on('message', (m) => m?.t === 'listening' && res()); server.on('exit', (c) => rej(new Error('server exited ' + c))); setTimeout(res, 15000); });
-const biomes = arg('scenario', '') === 'ref' || arg('scenario', '') === 'roads' ? arg('biomes', 'temperate,autumn,boreal').split(',').filter(Boolean) : [null];
+const biomes = arg('scenario', '') === 'ref' || arg('scenario', '') === 'roads' || arg('scenario', '') === 'base' ? arg('biomes', 'temperate,autumn,boreal').split(',').filter(Boolean) : [null];
 let ok = true;
 for (const biome of biomes) {
   rmSync(join(out, 'fb_done.txt'), { force: true });
@@ -118,7 +118,10 @@ for (const biome of biomes) {
   // --scenario=icons (fb/icons, 2026-12-23): the same fight with --only=icons: zoom stills, still-camera frame sequences of a
   // moving army, a split and a merge, a slow zoom out, the icon-count flicker and the cost per zoom. Before: --perf-off=iconsmooth
   if (arg('scenario', '') === 'icons') args.push('-battle', 'fbreadable');
-  if (biome) args.push(...(arg('scenario', '') === 'roads' ? [] : ['-battle', 'fbref']), '-biome', biome);
+  // --scenario=base (fb/baseground, 2026-12-26): your base at Tier I, II and III ('fbbase1', restaged 'fbbase2' / 'fbbase3'): the compound's
+  // ground, roads, plots and edge at operational, tactical and combat zoom, per --biomes like ref (group 'baseground', about 1.5 minutes a biome)
+  if (arg('scenario', '') === 'base') args.push('-battle', 'fbbase1', '-fb-only', 'baseground');
+  if (biome) args.push(...(arg('scenario', '') === 'roads' || arg('scenario', '') === 'base' ? [] : ['-battle', 'fbref']), '-biome', biome);
   // --perf-off=a,b: feature switches (PerfFlags.ParseOff), e.g. mirepile for the Mire's piling off (a before shot)
   if (arg('perf-off', '')) args.push('-perf-off', arg('perf-off', ''));
   // --vsync=0 (foliage2, 2026-12-23): uncapped frames, so the FB-SHOTS perf lines measure cost rather than the display's refresh

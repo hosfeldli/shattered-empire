@@ -64,8 +64,11 @@ Shader "SE/GroundOverlay"
             Name "ForwardLit"
             Tags { "LightMode" = "UniversalForward" }
             ZWrite Off ZTest LEqual
-            // fb/craters: marks paved ground (plazas, streets, yards) for SE/CraterGround, which shades shell holes there as broken concrete
-            Stencil { Ref 16 WriteMask 16 Comp Always Pass Replace }
+            // fb/baseground: a held base's hardstand fades into the terrain at its rim (alpha); everything else is opaque (alpha 1)
+            Blend SrcAlpha OneMinusSrcAlpha
+            // fb/craters: marks paved ground (plazas, streets, yards) for SE/CraterGround, which shades shell holes there as broken
+            // concrete. fb/baseground: the PavedMark pass below does it instead, leaving a base's gravel hardstand unmarked
+            // (craters there are dug in earth); with -perf-off baseground no gravel is drawn and every pixel is marked as before.
             HLSLPROGRAM
             #pragma target 4.5
             #pragma vertex vert
@@ -119,9 +122,10 @@ Shader "SE/GroundOverlay"
                 half3 albedo = i.color.rgb;
                 half photoVariation = 1.0h;
                 half smoothness = _Gloss;
+                half alpha = 1.0h;
                 // base-art 2026-12-13: bits 16/32/64 flag a held base's yard surfaces (SEBaseYard.hlsl); the low bits are the kind
                 uint kind = i.surface & 15u;
-                if (i.surface >= 128u)
+                if ((i.surface & 128u) != 0u)
                 {
                     // roads art 2026-12-13: bit 128 flags a country road band (SERoads.hlsl); the low bits are the kind
                     half roadHeight = 1.0h, roadGloss = smoothness;
@@ -132,7 +136,9 @@ Shader "SE/GroundOverlay"
                 else if (i.surface >= 16u)
                 {
                     half yardHeight = 1.0h, yardGloss = smoothness;
-                    albedo = SE_BaseYard(albedo, i.positionWS, i.surface, i.uv, yardHeight, yardGloss);
+                    // fb/baseground: bit 256 (without the road bit 128) selects the compound's one material scheme
+                    if ((i.surface & 256u) != 0u) albedo = SE_BaseYard2(albedo, i.positionWS, i.surface, i.uv, yardHeight, yardGloss, alpha);
+                    else albedo = SE_BaseYard(albedo, i.positionWS, i.surface, i.uv, yardHeight, yardGloss);
                     smoothness = yardGloss;
                     n = SE_Relief(i.positionWS, n, yardHeight, .0009h);
                 }
@@ -140,6 +146,8 @@ Shader "SE/GroundOverlay"
                 {
                     half4 surface = SE_Surface(i.materialPos, n, kind);
                     smoothness = i.surface >= 16u ? smoothness : surface.b;
+                    if ((i.surface & 256u) != 0u && (i.surface & 128u) == 0u) { /* fb/baseground: the yard scheme carries its own detail */ }
+                    else
                     if (SE_HasPhoto(kind))
                     {
                         half3 photo = SE_Architecture(i.materialPos, n, kind);
@@ -162,7 +170,41 @@ Shader "SE/GroundOverlay"
                 color += sun.color * spec * _SE_Glare;
                 if (any(isnan(color)) || any(isinf(color))) color = SRGBToLinear(saturate(albedo)) * .35h;
                 color = clamp(color, 0, 12.0h);
-                return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), 1);
+                clip(alpha - .004h);
+                return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), alpha);
+            }
+            ENDHLSL
+        }
+
+        // fb/baseground: the paved mark for SE/CraterGround (stencil bit 16), drawn with the colour pass's pull toward the camera.
+        // Everything the overlay draws is paved except a held base's gravel hardstand (yard bit 16 + scheme bit 256, soil kind
+        // 10), where a crater is dug in earth like the land round it. The forward renderer draws UniversalForwardOnly after
+        // UniversalForward for the same object, so this costs one cheap extra pass over the overlay.
+        Pass
+        {
+            Name "PavedMark"
+            Tags { "LightMode" = "UniversalForwardOnly" }
+            ZWrite Off ZTest LEqual ColorMask 0
+            Stencil { Ref 16 WriteMask 16 Comp Always Pass Replace }
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex vert
+            #pragma fragment frag
+            struct Attributes { float3 positionOS : POSITION; float2 surface : TEXCOORD1; };
+            struct Varyings { float4 positionCS : SV_POSITION; nointerpolation uint surface : TEXCOORD0; };
+            Varyings vert(Attributes v, uint id : SV_InstanceID)
+            {
+                Varyings o;
+                float3 p = SE_OverlayWorld(id, v.positionOS);
+                float bias = _ViewBias + (unity_OrthoParams.w > .5 ? unity_OrthoParams.y * _ViewBiasOrtho : _SE_EyeOffset * .36 * _ViewBiasOrtho);
+                o.positionCS = TransformWorldToHClip(p + GetWorldSpaceNormalizeViewDir(p) * bias);
+                o.surface = (uint)v.surface.x;
+                return o;
+            }
+            half4 frag(Varyings i) : SV_Target
+            {
+                if ((i.surface & (16u | 128u | 256u)) == (16u | 256u) && (i.surface & 15u) == 10u) discard;
+                return 0;
             }
             ENDHLSL
         }

@@ -51,13 +51,13 @@ namespace SE.Runtime.Cities
         static float2 Polar(float angle) => new float2(math.sin(angle), math.cos(angle));
 
         /// <summary>A draped annulus in ONE radial ring (uv0.x runs 1 at r0 to 0 at r1): the foundation's ragged rim.</summary>
-        void GroundBand(float2 c, float r0, float r1, float lift, float3 color, SurfaceKind kind)
+        void GroundBand(float2 c, float r0, float r1, float lift, float3 color, SurfaceKind kind, int across = 1)
         {
             int segs = Mathf.Clamp(Mathf.CeilToInt(2 * math.PI * r1 / .14f), 12, 160);
             for (int s = 0; s < segs; s++)
             {
                 float ta = s * 2 * math.PI / segs, tb = (s + 1) * 2 * math.PI / segs;
-                RoadStrip(c, c, Polar(ta), Polar(tb), r0, r1, float.NegativeInfinity, lift, color, kind);
+                RoadStrip(c, c, Polar(ta), Polar(tb), r0, r1, float.NegativeInfinity, lift, color, kind, across);
             }
         }
 
