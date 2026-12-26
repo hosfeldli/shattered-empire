@@ -86,6 +86,10 @@ for (const biome of biomes) {
   // --scenario=battlefx (fb/battlefx, 2026-12-25): a big battle with a scripted barrage, the wreck field, ruins, damaged buildings,
   // a live collapse, the wall breach and the battle's aftermath at combat, tactical and operational zoom (group 'battlefx', about 4 minutes)
   if (arg('scenario', '') === 'battlefx') args.push('-battle', 'fbbattlefx', '-fb-only', 'battlefx');
+  // --scenario=fxweak (fb/fxweak, 2026-12-25): the same staging, framed on collapse dust (paving and grass), craters on paving
+  // and grass, the two-piece breach in a reinforced wall, brick rubble and the dust under heaps, and the wreck field and the
+  // battle's aftermath at operational and wide zoom (group 'fxweak', about 3 minutes); add --perf-off=fxweak for this pass off
+  if (arg('scenario', '') === 'fxweak') args.push('-battle', 'fbbattlefx', '-fb-only', 'fxweak');
   if (arg('scenario', '') === 'rubbleold') args.push('-battle', 'fbrubbleold', '-fb-only', 'rubble', '-perf-off', 'rubble');
   // --scenario=art (artaudit, 2026-12-23): every ring facility, field structure, infantry type and aircraft, settlements, point sites, a bridge (group 'art', about 4 minutes)
   if (arg('scenario', '') === 'art') args.push('-battle', 'fbart');

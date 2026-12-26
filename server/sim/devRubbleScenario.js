@@ -74,7 +74,9 @@ export function stageRubble(game, key) {
   const at = (p) => tileAt(p.x, p.z);
   for (let k = 0; k < 14; k++) {
     const a = k * 2.399, r = .25 + (k % 5) * .28, p = { x: wrapX(field.x + Math.cos(a) * r), z: field.z + Math.sin(a) * r };
-    const t = at(p); if (t >= 0) addCrater(game, t, 1 + (k % 3) * .6, k % 4 ? 'shell' : 'bomb', p);
+    // fb/fxweak: addCrater takes the hit's offset from its hex centre (actionCombat), not the map point: the map point put
+    // every staged crater far off its hex, so the field showed almost none
+    const t = at(p); if (t >= 0) { const c = centerOf(t); addCrater(game, t, 1 + (k % 3) * .6, k % 4 ? 'shell' : 'bomb', { x: dxBetween(c.x, p.x), z: p.z - c.z }); }
   }
   const hulls = [
     ['tank', side(0, 0), { burn: 600 }],                  // still burning
