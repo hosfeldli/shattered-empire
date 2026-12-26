@@ -675,26 +675,23 @@ Shader "SE/Terrain"
                 }
                 half woodland = saturate((i.color.g - i.color.r) * 7.0h);
                 albedo = lerp(albedo, earth * half3(.82h, .93h, .73h), woodland * nearDetail * .26h * (1.0h - apron));
-                // foliage round 2: the woods (ChunkMeshJob.WoodAt; foliage2 only). Under the trees the floor is shaded darker and
-                // mossier (more inside a wood and in its dense core); from the operational zoom out the canopy itself is laid
-                // over it, a lumpy mass of crowns in the wood's own colour (green, spruce blue-green, or the turned groves'
-                // gold, orange and red), so the big forests read as dark masses from the strategic camera while the open
-                // ground and routes between them keep their own colour. Burnt, felled and shelled woods lose it.
+                // foliage round 2: the woods (ChunkMeshJob.WoodAt; foliage2 only). fb/forestfloor (2026-12-26, user: "when really
+                // zoomed out the ground cover in forests is too high contrast to the grass ... it doesn't need to be dark green or
+                // brown"): the near-black canopy mass this laid over every wood from the operational zoom out (and the turned
+                // groves' brown and red) is gone, since the trees themselves mark the forest at every zoom (specks past the far
+                // band). What is left is a gentle leaf-litter floor close in: a little darker and yellower under the trees,
+                // more in a dense core, fading out by the operational zoom so from high up a wood's ground matches the grass
+                // around it. WoodAt's soft support blends it into the open ground (no hex outline). Burnt, felled and shelled
+                // woods lose it.
                 UNITY_BRANCH if (_Foliage2Ground > .5 && i.wood.r > .004h)
                 {
                     half fw = saturate(i.wood.r) * (1.0h - apron) * (1.0h - steep * .5h);
                     half gone = saturate((fireG.r + fireG.b) * 3.0h + scar * 1.2h);
-                    fw *= 1.0h - gone;
-                    albedo *= lerp(half3(1, 1, 1), half3(.78h, .84h, .72h) * (1.0h - (half)i.wood.g * .12h), fw);
-                    half4 cn = SAMPLE_TEXTURE2D_GRAD(_GroundDetail, sampler_GrassTex, xz * SE_PeriodScale(2.6) + float2(.29, .83), gdx * SE_PeriodScale(2.6), gdy * SE_PeriodScale(2.6));
-                    half crowns = cn.r * .7h + clump * .3h;
-                    half3 green = lerp(half3(.050h, .080h, .036h), half3(.030h, .052h, .040h), (half)i.wood.a);
-                    half pick = (half)SE_Noise(xz * .9 + 3.7);
-                    half3 turned = pick < .38h ? half3(.30h, .19h, .035h) : pick < .72h ? half3(.31h, .11h, .025h) : half3(.20h, .05h, .025h);
-                    half3 canopy = lerp(green, turned, saturate((half)i.wood.b)) * lerp(.62h, 1.30h, crowns) * (1.0h - (half)i.wood.g * .15h);
-                    canopy *= .92h + macro * .16h;
-                    half far = smoothstep(10.0h, 44.0h, (half)camDist) * smoothstep(.15h, .65h, fw);
-                    albedo = lerp(albedo, canopy, far * .88h);
+                    fw *= (1.0h - gone) * (1.0h - smoothstep(12.0h, 40.0h, (half)camDist));
+                    half3 litter = half3(.93h, .92h, .80h) * (1.0h - (half)i.wood.g * .05h);
+                    // leaf litter drifts in patches (the clump field), so the floor is not one flat tint
+                    litter = lerp(litter, litter * half3(1.04h, .98h, .88h), saturate(clump * 1.6h - .5h));
+                    albedo *= lerp(half3(1, 1, 1), litter, fw);
                 }
                 // blightatmo (2026-12-22): ground the Mire's slick has held goes grey and dead, ragged at its edge, and
                 // recovers once it is clear (Horde/MireCorruption.cs, SECommon SE_Corruption: one texture read, 0 outside the Blight)
