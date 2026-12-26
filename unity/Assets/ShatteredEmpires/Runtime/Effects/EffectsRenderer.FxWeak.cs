@@ -77,7 +77,8 @@ namespace SE.Runtime.Effects
         public void FieldSmoke(float3 p, float weight)
         {
             if (PerfFlags.OffFieldSmoke) return;
-            float wide = WideK;
+            // from tactical zoom (thin, high) to full strength at operational zoom, so the column has built by the time you pull out
+            float wide = math.saturate((ViewDistance - 3.5f) / 8f);
             if (wide <= .05f) return;
             BlastLod(p, out float zoomOut, out bool offView);
             if (offView) return;
@@ -95,7 +96,7 @@ namespace SE.Runtime.Effects
             float g = .2f + R() * .08f;
             float size = (.2f + math.min(weight, 6f) * .035f) * (1f + zoomOut) * (1f + wide * .5f);
             EmitBlast(at, Wind * .12f + new float3((R() - .5f) * .02f, .3f + R() * .08f, (R() - .5f) * .02f), size, size * 1.4f, 12f + R() * 5f,
-                new float3(g, g * .95f, g * .9f), new float3(.46f, .45f, .43f), (.44f + .05f * math.min(weight, 4f)) * wide, 0f, .22f, .04f,
+                new float3(g, g * .95f, g * .9f), new float3(.46f, .45f, .43f), (.5f + .06f * math.min(weight, 4f)) * (.35f + .65f * wide), 0f, .22f, .04f,
                 26f + R() * 14f, false, .5f, floor - .05f);
         }
     }

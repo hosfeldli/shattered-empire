@@ -216,7 +216,7 @@ namespace SE.Runtime.Cities
                 {
                     float sw = level == 1 ? .05f : TowerW[li], stump = (level == 1 ? h + .015f : TowerH[li]) * .38f;
                     Put(Part.Concrete, new float3(at.x, y, at.y), a + .08f, new float3(sw * .92f, stump, sw * .9f), stone * .9f, Lift);
-                    Put(Part.Box, new float3(at.x, y + stump - .002f, at.y), a + .08f, new float3(sw * .8f, .005f, sw * .78f), Spall * memory, SpallLift);
+                    Put(Part.Box, new float3(at.x, y + stump - .002f, at.y), a + .08f, new float3(sw * .8f, .005f, sw * .78f), BreakFace * memory);
                     for (int s = 0; s < 4; s++)
                     {
                         var bar = at + Tan(a) * ((s - 1.5f) * sw * .25f) + Polar(a) * ((s % 2 == 0 ? .25f : -.25f) * sw);
@@ -243,6 +243,8 @@ namespace SE.Runtime.Cities
         }
 
         static readonly float3 BreachSoot = new float3(.11f, .10f, .09f);
+        // a fresh break in a blown wall: rough, dusty grey (the clean spall white with its lift glared at combat zoom)
+        static readonly float3 BreakFace = new float3(.56f, .54f, .5f);
 
         static float AngleOff(float a, float b)
         {
@@ -299,7 +301,7 @@ namespace SE.Runtime.Cities
                 float hj = h * (j == 0 ? .85f : j == 1 ? .55f : .28f) * (.9f + .2f * Hash(seed, j + 1));
                 var c = at + tan * ((-.5f + (j + .5f) / 3f) * chordW * side);
                 Put(Part.Concrete, new float3(c.x, y, c.y), a + (Hash(seed, j + 4) - .5f) * .06f, new float3(third * 1.02f, hj, t * (1f - .07f * j)), face * (.97f - .03f * j), Lift);
-                Put(Part.Box, new float3(c.x, y + hj - .002f, c.y), a, new float3(third * .9f, .005f, t * .82f), Spall * memory, SpallLift);
+                Put(Part.Box, new float3(c.x, y + hj - .002f, c.y), a, new float3(third * .9f, .005f, t * .82f), BreakFace * memory);
                 // rebar out of the break, bent over toward the gap
                 for (int s = 0; s < 3; s++)
                 {
@@ -317,7 +319,7 @@ namespace SE.Runtime.Cities
             // the broken face at the gap: a rough fresh slab with bars standing straight out of it into the opening
             var end = at + tan * (chordW * .5f * side);
             float hEnd = h * .28f;
-            Put(Part.Box, new float3(end.x, y, end.y), a, new float3(.004f, hEnd, t * .9f), Spall * memory * .92f, SpallLift);
+            Put(Part.Box, new float3(end.x, y, end.y), a, new float3(.004f, hEnd, t * .9f), BreakFace * memory * .92f);
             for (int row = 0; row < 2; row++)
                 for (int s = -1; s <= 1; s += 2)
                 {

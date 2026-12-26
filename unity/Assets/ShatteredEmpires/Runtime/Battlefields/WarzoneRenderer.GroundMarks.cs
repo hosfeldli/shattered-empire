@@ -103,7 +103,7 @@ namespace SE.Runtime.Battlefields
                 float y = MarkY(x, z, r);
                 float fade = .6f + .4f * fresh;
                 // paving: a pale rim of pulverised concrete round a dark, broken hole; grass and soil: dark turned earth
-                var tone = paved ? new float3(.64f, .6f, .54f) : new float3(.5f, .42f, .32f);
+                var tone = paved ? new float3(.76f, .72f, .66f) : new float3(.52f, .44f, .34f);
                 float size = r * (paved ? 2.5f : 2.4f);
                 PutMark(Part.CraterDecal, new float3(x, y, z), seed * 6.283f, new float3(size, 1f, size * (.88f + seed * .2f)), new float4(tone, (paved ? .95f : .88f) * fade));
                 // the charred core: blast soot in the bottom of the hole
@@ -195,14 +195,14 @@ namespace SE.Runtime.Battlefields
                     {
                         // the hole: darkest at the bottom, lumpy broken sides catching light toward the rim
                         float t = r / bowl;
-                        shade = math.lerp(.34f, .6f, t * t) * (.84f + grain * .32f);
+                        shade = math.lerp(.26f, .5f, t * t) * (.84f + grain * .32f);
                         a = 1f;
                     }
                     else if (r < rim)
                     {
                         // the lip: thrown ground and pulverised surface, pale and broken
                         float t = (r - bowl) / (rim - bowl);
-                        shade = math.lerp(.66f, .8f, math.sin(t * 3.1416f)) * (.84f + grain * .24f);
+                        shade = math.lerp(.72f, .98f, math.sin(t * 3.1416f)) * (.86f + grain * .2f);
                         a = .9f;
                     }
                     else
