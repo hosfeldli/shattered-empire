@@ -120,7 +120,38 @@ namespace SE.Runtime.Cities
                 }
             }
             slotRings.Upload(); slotIcons.Upload();
+            SyncSlotClearings(time);
         }
+
+        /// <summary>
+        /// fixall (2026-12-26): no tree stands over a defence slot. Trees are client scatter, so the terrain keeps a disc
+        /// round each empty slot of your bases, and round every perimeter turret (so the trees do not grow back against it
+        /// once the slot is filled), free of trees and shrubs (TerrainRenderer.SetClearings). Checked once a second; the
+        /// terrain rebuilds chunks only when the set changes. No allocation unless it does.
+        /// </summary>
+        void SyncSlotClearings(float time)
+        {
+            if (clearTerrain == null || time < nextClearSync) return;
+            nextClearSync = time + 1f;
+            slotClearings.Clear();
+            foreach (var s in objectiveByTile.Values)
+            {
+                var d = s.DefenceSlots;
+                if (d == null || s.Memory) continue;
+                for (int i = 0; i + 4 < d.Length && slotClearings.Count < MaxClearings; i += 5) slotClearings.Add(new float3(d[i + 1], d[i + 2], SlotClearRadius));
+            }
+            foreach (var b in structures.Buildings.Values)
+                if (b.Type == "city_turret" && b.HasPosition && slotClearings.Count < MaxClearings) slotClearings.Add(new float3(b.X, b.Z, SlotClearRadius));
+            // and a field position being built: no ferns or shrubs growing up through its pit and formwork
+            foreach (var s in buildSites.Values)
+                if (s.Field && !s.Memory && slotClearings.Count < MaxClearings) slotClearings.Add(new float3(s.X, s.Z, math.max(s.HalfW, s.HalfD) * 1.15f + .05f));
+            clearTerrain.SetClearings(slotClearings);
+        }
+        const int MaxClearings = 256;
+        const float SlotClearRadius = .8f;   // the outline's radius (.48) plus a canopy
+        readonly System.Collections.Generic.List<float3> slotClearings = new System.Collections.Generic.List<float3>();
+        float nextClearSync;
+        Landscape.TerrainRenderer clearTerrain;
 
         void DrawDefenceSlots(WrapImages images)
         {
