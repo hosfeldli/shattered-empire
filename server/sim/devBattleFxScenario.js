@@ -54,6 +54,9 @@ export function stageBattleFx(game, key) {
     next.hp = 0; game.loseBuilding(next);
     walls = walls.filter((b) => b !== next);
     fb.breach = { x: wrapX(next.wcx + Math.sin(mid) * R), z: next.wcz + Math.cos(mid) * R };
+    // the gap's two broken ends (where the standing wall either side gives out), for close cameras on them
+    const sg = Math.sign(angleOff(gap0[0], next.wa)) || 1, at = (ang) => ({ x: wrapX(next.wcx + Math.sin(ang) * R), z: next.wcz + Math.cos(ang) * R });
+    fb.breachEnds = [at(gap0[0] - sg * gap0[1]), at(next.wa + sg * next.wh)];
     // the standing pieces whose end touches the gap
     const touches = (b) => [gap0, [next.wa, next.wh]].some(([a, h]) => Math.abs(Math.abs(angleOff(b.wa, a)) - (b.wh + h)) < .03);
     const ends = walls.filter(touches);

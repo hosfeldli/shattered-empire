@@ -481,7 +481,7 @@ namespace SE.Runtime.Cities
                 float yaw = a + (Hash(seed, k + 703) - .5f) * .9f;
                 var tilt = math.mul(quaternion.RotateY(MapSpace.Yaw(yaw)), math.mul(quaternion.RotateX(outward * (1.35f + .25f * Hash(seed, k + 704))), quaternion.RotateZ((Hash(seed, k + 705) - .5f) * .35f)));
                 float pw = .08f + .05f * Hash(seed, k + 706), ph = WallH[li] * (.55f + .3f * Hash(seed, k + 707));
-                PutRot(Part.Concrete, new float3(at.x, y - .002f, at.y), tilt, new float3(pw, ph, WallT[li] * .5f), BarrierConcrete * memory * (.84f + .12f * Hash(seed, k + 708)));
+                PutRot(Part.Concrete, new float3(at.x, y - .002f, at.y), tilt, new float3(pw, ph, WallT[li] * .5f), math.lerp(BarrierConcrete, new float3(.42f, .38f, .33f), .45f) * memory * (.8f + .14f * Hash(seed, k + 708)));   // dust- and soot-stained, not the clean wall face
                 // the panel's rebar torn out along its broken edge
                 for (int s = 0; s < 2; s++)
                 {

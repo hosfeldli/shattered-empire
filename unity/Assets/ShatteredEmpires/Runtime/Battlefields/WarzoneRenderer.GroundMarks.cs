@@ -103,11 +103,11 @@ namespace SE.Runtime.Battlefields
                 float y = MarkY(x, z, r);
                 float fade = .6f + .4f * fresh;
                 // paving: a pale rim of pulverised concrete round a dark, broken hole; grass and soil: dark turned earth
-                var tone = paved ? new float3(.66f, .63f, .58f) : new float3(.47f, .39f, .3f);
-                float size = r * (paved ? 3.1f : 2.9f);
+                var tone = paved ? new float3(.64f, .6f, .54f) : new float3(.5f, .42f, .32f);
+                float size = r * (paved ? 2.5f : 2.4f);
                 PutMark(Part.CraterDecal, new float3(x, y, z), seed * 6.283f, new float3(size, 1f, size * (.88f + seed * .2f)), new float4(tone, (paved ? .95f : .88f) * fade));
                 // the charred core: blast soot in the bottom of the hole
-                PutScorch(new float3(x, y + .001f, z), seed * 4.1f + 1f, new float3(r * 1.25f, 1f, r * 1.1f), new float4(.07f, .065f, .06f, (paved ? .8f : .6f) * fade));
+                PutScorch(new float3(x, y + .001f, z), seed * 4.1f + 1f, new float3(r * .72f, 1f, r * .64f), new float4(.13f, .11f, .09f, (paved ? .5f : .38f) * fade));
             }
         }
 
@@ -188,32 +188,32 @@ namespace SE.Runtime.Battlefields
                     float u = (x + .5f) / n * 2 - 1, v = (y + .5f) / n * 2 - 1;
                     float r = math.sqrt(u * u + v * v), ang = math.atan2(v, u);
                     float wob = .05f * math.sin(ang * 5 + 1.1f) + .03f * math.sin(ang * 9 + 2.3f) + (Noise2(u * 6 + 9, v * 6 + 3) - .5f) * .08f;
-                    float bowl = .3f + wob, rim = .47f + wob * 1.2f;
+                    float bowl = .34f + wob, rim = .5f + wob * 1.2f;
                     float grain = Noise2(x * .35f, y * .35f), fine = Hash(x, y);
                     float shade, a;
                     if (r < bowl)
                     {
                         // the hole: darkest at the bottom, lumpy broken sides catching light toward the rim
                         float t = r / bowl;
-                        shade = math.lerp(.16f, .42f, t * t) * (.8f + grain * .4f);
+                        shade = math.lerp(.34f, .6f, t * t) * (.84f + grain * .32f);
                         a = 1f;
                     }
                     else if (r < rim)
                     {
                         // the lip: thrown ground and pulverised surface, pale and broken
                         float t = (r - bowl) / (rim - bowl);
-                        shade = math.lerp(.75f, 1f, math.sin(t * 3.1416f)) * (.78f + grain * .3f);
-                        a = .95f;
+                        shade = math.lerp(.66f, .8f, math.sin(t * 3.1416f)) * (.84f + grain * .24f);
+                        a = .9f;
                     }
                     else
                     {
                         // ejecta: rays thrown out from the hole and grit scattered between them, thinning to the edge
                         float t = math.saturate((r - rim) / (1f - rim));
                         float rays = math.pow(math.max(0f, math.sin(ang * 7 + 0.6f) * .5f + math.sin(ang * 11 + 2.1f) * .5f), 3f);
-                        float speck = fine > .86f ? 1f : 0f;
-                        float cover = math.max(rays * (1 - t) * .85f, speck * (1 - t) * .9f);
-                        cover = math.max(cover, math.saturate(1 - t * 2.2f) * .55f * (.6f + grain * .6f));
-                        shade = (speck > 0 ? .35f : .7f) * (.8f + grain * .35f);
+                        float speck = fine > .965f ? 1f : 0f;
+                        float cover = math.max(rays * (1 - t) * .7f, speck * (1 - t) * .6f);
+                        cover = math.max(cover, math.saturate(1 - t * 2.4f) * .6f * (.6f + grain * .6f));
+                        shade = (speck > 0 ? .5f : .66f) * (.84f + grain * .3f);
                         a = cover * math.saturate((1f - r) * 6f);
                     }
                     byte s = (byte)(255 * math.saturate(shade));
@@ -240,7 +240,7 @@ namespace SE.Runtime.Battlefields
                     a *= .7f + .3f * mid;
                     float shade = (.78f + big * .2f) * (.86f + grain * .2f);
                     float fine = Hash(x + 311, y + 17);
-                    if (fine > .9f && r < edge) { shade *= .45f; a = math.max(a, .9f * math.saturate((edge - r) / .1f)); }   // grit and small debris
+                    if (fine > .97f && r < edge) { shade *= .6f; a = math.max(a, .75f * math.saturate((edge - r) / .1f)); }   // grit and small debris
                     byte s = (byte)(255 * math.saturate(shade));
                     px[y * n + x] = new Color32(s, s, s, (byte)(255 * math.saturate(a)));
                 }

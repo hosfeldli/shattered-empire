@@ -163,7 +163,7 @@ namespace SE.Runtime.Battlefields
             // fb/fxweak: a breached wall piece smokes and dusts too (its heap is small, under the old .16 cut)
             if (stage < 2 && kind != 4 && (r > .16f || kind == 2 && marksReady)) smoking.Add(new float4(h.X, y + .03f, h.Z, math.max(r, .2f)));
             // fb/fxweak: the blast that opened a wall leaves soot across the gap
-            if (kind == 2 && marksReady) PutScorch(new float3(h.X, y + .006f, h.Z), h.Yaw + 1.57f, new float3(r * 1.6f, 1f, r * 2.6f), new float4(.1f, .09f, .08f, stage == 2 ? .45f : .7f));
+            if (kind == 2 && marksReady) PutScorch(new float3(h.X, y + .006f, h.Z), h.Yaw + 1.57f, new float3(r * 1.5f, 1f, r * 2.4f), new float4(.12f, .1f, .09f, stage == 2 ? .3f : .5f));
             float weather = stage == 2 ? .9f : 1f;   // a settled heap takes the ground's grime
             var yawQ = quaternion.RotateY(MapSpace.Yaw(h.Yaw));
             if (kind == 4)

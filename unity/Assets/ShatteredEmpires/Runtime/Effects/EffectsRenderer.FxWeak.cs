@@ -34,7 +34,7 @@ namespace SE.Runtime.Effects
                 var dir = new float3(math.cos(a), 0, math.sin(a));
                 float s = .15f + R() * .06f;
                 EmitBlast(g + dir * r * (.35f + R() * .3f) + new float3(0, .015f, 0), dir * (.4f + R() * .3f) * (.45f + r) + new float3(0, .006f, 0),
-                    (.12f + R() * .07f) * (.6f + r) * boost, .22f * (.6f + r), 3.4f + R() * 2f, new float3(s, s * .86f, s * .7f), new float3(.38f, .32f, .25f), .95f, 0f,
+                    (.16f + R() * .08f) * (.6f + r) * boost, .3f * (.6f + r), 3.8f + R() * 2f, new float3(s, s * .86f, s * .7f), new float3(.38f, .32f, .25f), .95f, 0f,
                     2.1f, .004f, 22f + R() * 14f, false, .5f, floor);
             }
             // the surge: warm masonry dust rolling out wide and low, shadowed brown at its foot and lit tan on top
@@ -45,8 +45,8 @@ namespace SE.Runtime.Effects
                 var dir = new float3(math.cos(a), 0, math.sin(a));
                 bool low = (k & 1) == 0;
                 float s = low ? .26f + R() * .06f : .38f + R() * .07f;
-                EmitBlast(g + dir * r * (.55f + R() * .3f) + new float3(0, low ? .025f : .06f + r * .08f, 0), dir * (.55f + R() * .35f) * (.45f + r) + new float3(0, low ? .01f : .03f, 0),
-                    (.22f + R() * .12f) * (.6f + r) * boost, .34f * (.6f + r), 4.8f + R() * 2.5f, new float3(s, s * .84f, s * .66f), new float3(.56f, .48f, .37f), low ? .92f : .82f, 0f,
+                EmitBlast(g + dir * r * (.55f + R() * .3f) + new float3(0, low ? .025f : .06f + r * .08f, 0), dir * (.7f + R() * .4f) * (.45f + r) + new float3(0, low ? .01f : .03f, 0),
+                    (.28f + R() * .14f) * (.6f + r) * boost, .44f * (.6f + r), 5.2f + R() * 2.5f, new float3(s, s * .84f, s * .66f), new float3(.56f, .48f, .37f), low ? .92f : .82f, 0f,
                     1.7f, .016f, 30f + R() * 18f, false, .5f, floor);
             }
             // the column out of the fall: a dark, sooty core rising into warm dust
@@ -84,17 +84,18 @@ namespace SE.Runtime.Effects
             float load = alphaRing.Window / (float)alphaRing.Capacity;
             if (load > .7f) return;
             // a billow every second or two per field, more for a bigger one
-            float rate = math.min(.32f, .08f + weight * .05f) * wide * (load > .5f ? .5f : 1f);
+            float rate = math.min(.42f, .12f + weight * .06f) * wide * (load > .5f ? .5f : 1f);
             if (R() > rate) return;
-            float spread = .5f + math.min(weight, 6f) * .12f;
+            float spread = .16f + math.min(weight, 6f) * .05f;
             float a = R() * 6.283f, dd = math.sqrt(R()) * spread;
             float floor = GroundOr(p);
             // it starts above the units (a tank stands about .1 tall) and climbs, leaning downwind and spreading
-            var at = new float3(p.x + math.cos(a) * dd, floor + .3f + R() * .2f, p.z + math.sin(a) * dd);
-            float g = .26f + R() * .08f;
-            float size = (.35f + math.min(weight, 6f) * .05f) * (1f + zoomOut);
-            EmitBlast(at, Wind * .16f + new float3((R() - .5f) * .03f, .14f + R() * .06f, (R() - .5f) * .03f), size, size * 1.6f, 16f + R() * 8f,
-                new float3(g, g * .95f, g * .88f), new float3(.5f, .48f, .45f), (.28f + .04f * math.min(weight, 4f)) * wide, 0f, .2f, .03f,
+            // a column, not a pall: the billows rise fast out of a tight root and only spread as they climb and thin
+            var at = new float3(p.x + math.cos(a) * dd, floor + .26f + R() * .1f, p.z + math.sin(a) * dd);
+            float g = .2f + R() * .08f;
+            float size = (.2f + math.min(weight, 6f) * .035f) * (1f + zoomOut) * (1f + wide * .5f);
+            EmitBlast(at, Wind * .12f + new float3((R() - .5f) * .02f, .3f + R() * .08f, (R() - .5f) * .02f), size, size * 1.4f, 12f + R() * 5f,
+                new float3(g, g * .95f, g * .9f), new float3(.46f, .45f, .43f), (.44f + .05f * math.min(weight, 4f)) * wide, 0f, .22f, .04f,
                 26f + R() * 14f, false, .5f, floor - .05f);
         }
     }

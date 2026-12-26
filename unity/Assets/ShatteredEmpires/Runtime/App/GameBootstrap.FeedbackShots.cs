@@ -865,6 +865,14 @@ namespace SE.Runtime.App
                     var br = P(fbStage["breach"]);
                     float inward = YawAlong(fwHome.x - br.x, fwHome.z - br.z);
                     yield return FwViews("breach", br, inward, new[] { ("combat", 1.8f, 180f, 30f), ("inside", 1.8f, 0f, 30f), ("low", 1.3f, 160f, 16f), ("tactical", 5.5f, 180f, -1f), ("operational", 13f, 180f, -1f) });
+                    // the gap's broken ends close: the shattered end of the standing wall, its rebar and the spill at its foot
+                    if (fbStage["breachEnds"] is JArray ends)
+                        for (int e = 0; e < ends.Count && e < 2; e++)
+                        {
+                            var ep = P(ends[e]);
+                            float toGap = YawAlong(br.x - ep.x, br.z - ep.z);
+                            yield return FwViews("breach_end" + e, ep, toGap, new[] { ("combat", 1.1f, 200f, 24f), ("low", .8f, 230f, 12f) });
+                        }
                 }
                 // brick rubble and the dust under heaps: the old ruins in the rival city (settled) and the barracks you just lost (fresh, on your base's paving)
                 yield return FwViews("brick_ruin", fwRuin, fwYaw, new[] { ("combat", 2f, 200f, 36f), ("tactical", 6f, 190f, -1f) });
