@@ -105,6 +105,8 @@ namespace SE.Runtime.Cities
             float step = level == 3 ? .25f : .16f;
             int count = Mathf.Max(1, Mathf.CeilToInt(2f * half * r / step));
             float chordW = 2f * half * r / count;
+            // fb/fxweak: an end that meets a breach is broken off (BrokenEnd), not a clean panel and tower
+            bool brokenLo = BreachAt(b.WallSite, mid - half), brokenHi = BreachAt(b.WallSite, mid + half);
             for (int k = 0; k < count; k++)
             {
                 float a = mid - half + (k + .5f) / count * 2f * half;
@@ -114,6 +116,11 @@ namespace SE.Runtime.Cities
                 // fb/citywalls3: the panels in the towers' tone (they read darker and plainer before)
                 float tone = .95f + .05f * Hash(seed, k + 50);
                 float3 face = stone * tone;
+                if (k == 0 && brokenLo || k == count - 1 && brokenHi)
+                {
+                    BrokenEnd(origin, r, a, k == 0 ? -1f : 1f, chordW, h, t, y, face, li, seed + k * 13, memory);
+                    continue;
+                }
                 // heavy damage: chunks knocked out of the top with a stepped, broken edge, debris and bared rebar
                 float bite = band >= 2 && Hash(seed, k) < (band == 2 ? .3f : .5f) ? (band == 2 ? .4f : .65f) * (.7f + .3f * Hash(seed, k + 9)) : 0f;
                 float sh = h * (1f - bite);
@@ -204,6 +211,20 @@ namespace SE.Runtime.Cities
                 var at = origin + Polar(a) * r;
                 if (OverWater(at)) continue;
                 float y = Ground(at.x, at.y) - .012f;
+                // fb/fxweak: the tower or post at a breach went with the gap: a shattered stump with its rebar standing
+                if (e < 0 ? brokenLo : brokenHi)
+                {
+                    float sw = level == 1 ? .05f : TowerW[li], stump = (level == 1 ? h + .015f : TowerH[li]) * .38f;
+                    Put(Part.Concrete, new float3(at.x, y, at.y), a + .08f, new float3(sw * .92f, stump, sw * .9f), stone * .9f, Lift);
+                    Put(Part.Box, new float3(at.x, y + stump - .002f, at.y), a + .08f, new float3(sw * .8f, .005f, sw * .78f), Spall * memory, SpallLift);
+                    for (int s = 0; s < 4; s++)
+                    {
+                        var bar = at + Tan(a) * ((s - 1.5f) * sw * .25f) + Polar(a) * ((s % 2 == 0 ? .25f : -.25f) * sw);
+                        var lean = math.mul(quaternion.RotateY(MapSpace.Yaw(a) + (Hash(seed, e * 7 + s + 120) - .5f) * 2.6f), quaternion.RotateX(.15f + .45f * Hash(seed, e * 7 + s + 130)));
+                        PutRot(Part.Box, new float3(bar.x, y + stump - .004f, bar.y), lean, new float3(.0035f, .04f + .015f * li, .0035f), RebarRust * memory);
+                    }
+                    continue;
+                }
                 if (level == 1) { Put(Part.Concrete, new float3(at.x, y, at.y), a, new float3(.05f, h + .015f, t + .02f), stone * .92f, Lift); continue; }
                 float th = TowerH[li] * (band >= 3 ? .7f : 1f), tw = TowerW[li];
                 Put(Part.Concrete, new float3(at.x, y, at.y), a, new float3(tw, th, tw), stone * .95f, Lift);
@@ -218,6 +239,99 @@ namespace SE.Runtime.Cities
                     Put(Part.Box, new float3(at.x, y + th + .016f, at.y), a, new float3(.026f, .026f, .026f), team, .5f);
                 }
                 else Put(Part.Box, new float3(at.x, y + th + .016f, at.y), a, new float3(.02f, .02f, .02f), team, .3f);
+            }
+        }
+
+        static readonly float3 BreachSoot = new float3(.11f, .10f, .09f);
+
+        static float AngleOff(float a, float b)
+        {
+            float d = (b - a) % (2f * math.PI);
+            return d > math.PI ? d - 2f * math.PI : d < -math.PI ? d + 2f * math.PI : d;
+        }
+
+        /// <summary>fb/fxweak: the chunks holding the wall ends at each of a site's gaps, so their broken ends are drawn.</summary>
+        void DirtyBreaches(in ObjectiveSite s)
+        {
+            var arcs = s.WallRubble;
+            if (PerfFlags.OffFxWeak || arcs == null || s.WallR <= 0) return;
+            for (int i = 0; i + 1 < arcs.Length; i += 2)
+                for (int e = -1; e <= 1; e += 2)
+                    for (float d = -.12f; d <= .121f; d += .12f)
+                    {
+                        float a = arcs[i] + e * (arcs[i + 1] + d);
+                        float x = s.X + math.sin(a) * s.WallR, z = s.Z + math.cos(a) * s.WallR;
+                        int t = world.Grid.TileAt(x, z);
+                        if (t >= 0 && t < world.Grid.N) dirty.Add(world.ChunkOf(t));
+                    }
+        }
+
+        /// <summary>fb/fxweak: true when one of the site's rubble gaps (wall pieces destroyed) ends at bearing <paramref name="edge"/>.</summary>
+        bool BreachAt(int siteId, float edge)
+        {
+            if (PerfFlags.OffFxWeak) return false;
+            foreach (var s in objectiveByTile.Values)
+            {
+                if (s.Id != siteId) continue;
+                var arcs = s.WallRubble;
+                if (arcs == null) return false;
+                for (int i = 0; i + 1 < arcs.Length; i += 2)
+                    if (math.abs(AngleOff(arcs[i] - arcs[i + 1], edge)) < .02f || math.abs(AngleOff(arcs[i] + arcs[i + 1], edge)) < .02f) return true;
+                return false;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// fb/fxweak (2026-12-25, user: a breached wall "should show broken ends, rubble spilled through the gap, exposed rebar
+        /// or stone, dust and scorch"): the panel at a piece's end that meets a breach, broken off in steps down toward the gap
+        /// (fresh grey spall on each break, rebar standing out of the tops and out of the broken face into the gap, soot up both
+        /// faces, chunks at its foot). side: -1 when the gap lies toward lower bearings, +1 higher.
+        /// </summary>
+        void BrokenEnd(float2 origin, float r, float a, float side, float chordW, float h, float t, float y, float3 face, int li, int seed, float memory)
+        {
+            var tan = Tan(a);
+            var at = origin + Polar(a) * r;
+            float third = chordW / 3f;
+            for (int j = 0; j < 3; j++)
+            {
+                // j = 0 farthest from the gap: 85 %, 55 %, 28 % of the wall's height, ragged
+                float hj = h * (j == 0 ? .85f : j == 1 ? .55f : .28f) * (.9f + .2f * Hash(seed, j + 1));
+                var c = at + tan * ((-.5f + (j + .5f) / 3f) * chordW * side);
+                Put(Part.Concrete, new float3(c.x, y, c.y), a + (Hash(seed, j + 4) - .5f) * .06f, new float3(third * 1.02f, hj, t * (1f - .07f * j)), face * (.97f - .03f * j), Lift);
+                Put(Part.Box, new float3(c.x, y + hj - .002f, c.y), a, new float3(third * .9f, .005f, t * .82f), Spall * memory, SpallLift);
+                // rebar out of the break, bent over toward the gap
+                for (int s = 0; s < 3; s++)
+                {
+                    var bar = c + tan * ((s - 1f) * third * .3f) + Polar(a) * ((s % 2 == 0 ? .22f : -.22f) * t);
+                    var lean = math.mul(quaternion.RotateY(MapSpace.Yaw(a)), quaternion.RotateZ(-side * (.25f + .7f * Hash(seed, j * 5 + s + 20))));
+                    PutRot(Part.Box, new float3(bar.x, y + hj - .004f, bar.y), lean, new float3(.0035f, .03f + .025f * Hash(seed, j * 5 + s + 30) + .01f * li, .0035f), RebarRust * memory);
+                }
+                // soot blown up both faces from the blast that opened the gap
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    var f = c + Polar(a) * (s * (t * (1f - .07f * j) * .5f + .0018f));
+                    Put(Part.Box, new float3(f.x, y, f.y), a, new float3(third * 1.01f, hj * (.5f + .25f * j), .003f), math.lerp(BreachSoot, face, .25f + .1f * (2 - j)) * memory);
+                }
+            }
+            // the broken face at the gap: a rough fresh slab with bars standing straight out of it into the opening
+            var end = at + tan * (chordW * .5f * side);
+            float hEnd = h * .28f;
+            Put(Part.Box, new float3(end.x, y, end.y), a, new float3(.004f, hEnd, t * .9f), Spall * memory * .92f, SpallLift);
+            for (int row = 0; row < 2; row++)
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    float len = .03f + .03f * Hash(seed, row * 2 + s + 40);
+                    var bar = end + tan * (side * len * .5f) + Polar(a) * (s * t * .25f);
+                    var droop = math.mul(quaternion.RotateY(MapSpace.Yaw(a)), quaternion.RotateZ(side * (.1f + .35f * Hash(seed, row * 2 + s + 50))));
+                    PutRot(Part.Box, new float3(bar.x, y + hEnd * (.35f + .4f * row), bar.y), droop, new float3(len, .0035f, .0035f), RebarRust * memory);
+                }
+            // broken concrete fallen at its foot, into the gap and either side of the line
+            for (int i = 0; i < 4; i++)
+            {
+                var foot = end + tan * (side * (.015f + .07f * Hash(seed, i + 60))) + Polar(a) * ((Hash(seed, i + 61) - .5f) * (t + .1f));
+                Put(Hash(seed, i + 62) < .5f ? Part.CollapseB : Part.RubbleC, new float3(foot.x, Ground(foot.x, foot.y) - .008f, foot.y), a + Hash(seed, i + 63) * 6.28f,
+                    new float3(.05f + .04f * Hash(seed, i + 64), .025f + .012f * li, .045f + .03f * Hash(seed, i + 65)), RubbleConcrete * memory * (.88f + .12f * Hash(seed, i + 66)));
             }
         }
 
@@ -322,7 +436,7 @@ namespace SE.Runtime.Cities
                     if (OverWater(at)) continue;
                     float y = Ground(at.x, at.y) - .006f;
                     // dust: a pale, flat skirt under the heap
-                    if (k % 2 == 0) Put(Part.Box, new float3(at.x, y - .002f, at.y), a + Hash(seed, k + 200) * 3f, new float3(.15f, .004f, .12f + WallT[li]), new float3(.70f, .67f, .61f) * memory);
+                    if (k % 2 == 0) Put(Part.Box, new float3(at.x, y - .002f, at.y), a + Hash(seed, k + 200) * 3f, new float3(.15f, .004f, .12f + WallT[li]), (PerfFlags.OffFxWeak ? new float3(.70f, .67f, .61f) : new float3(.58f, .53f, .45f)) * memory);
                     // the heap itself
                     Put(Hash(seed, k + 300) < .5f ? Part.CollapseB : Part.RubbleC, new float3(at.x, y, at.y), a + Hash(seed, k + 301) * 6.28f,
                         new float3(.09f + .04f * Hash(seed, k + 302), .028f + .012f * li, .07f + .03f * Hash(seed, k + 303)), RubbleConcrete * memory * (.9f + .1f * Hash(seed, k + 304)));
@@ -342,6 +456,57 @@ namespace SE.Runtime.Cities
                             PutRot(Part.Box, new float3(bar.x, y + .01f, bar.y), lean, new float3(.004f, .05f, .004f), Rebar * memory);
                         }
                 }
+                if (!PerfFlags.OffFxWeak) BreachSpill(origin, r, mid, half, li, seed, memory);
+            }
+        }
+
+        /// <summary>
+        /// fb/fxweak: what a blown wall throws through its gap. Whole panels fallen flat or propped on the heap (mostly outward,
+        /// the way the blast pushed them), a fan of broken concrete spilled out both sides well past the wall's line, bars of
+        /// rebar out of the slabs, and a darker skirt of dust and grit under it all (the soot and settling dust are ground decals,
+        /// WarzoneRenderer's wall heap).
+        /// </summary>
+        void BreachSpill(float2 origin, float r, float mid, float half, int li, int seed, float memory)
+        {
+            float span = 2f * half * r;
+            int panels = Mathf.Max(2, Mathf.RoundToInt(span / .14f));
+            for (int k = 0; k < panels; k++)
+            {
+                float a = mid - half + (k + .2f + .6f * Hash(seed, k + 700)) / panels * 2f * half;
+                float outward = Hash(seed, k + 701) < .7f ? 1f : -1f;
+                var at = origin + Polar(a) * (r + outward * (.05f + .12f * Hash(seed, k + 702)));
+                if (OverWater(at)) continue;
+                float y = Ground(at.x, at.y);
+                // a panel: fallen flat (or propped on the heap), its face up, broken across
+                float yaw = a + (Hash(seed, k + 703) - .5f) * .9f;
+                var tilt = math.mul(quaternion.RotateY(MapSpace.Yaw(yaw)), math.mul(quaternion.RotateX(outward * (1.35f + .25f * Hash(seed, k + 704))), quaternion.RotateZ((Hash(seed, k + 705) - .5f) * .35f)));
+                float pw = .08f + .05f * Hash(seed, k + 706), ph = WallH[li] * (.55f + .3f * Hash(seed, k + 707));
+                PutRot(Part.Concrete, new float3(at.x, y - .002f, at.y), tilt, new float3(pw, ph, WallT[li] * .5f), BarrierConcrete * memory * (.84f + .12f * Hash(seed, k + 708)));
+                // the panel's rebar torn out along its broken edge
+                for (int s = 0; s < 2; s++)
+                {
+                    var bar = at + Polar(a) * (outward * ph * .8f) + Tan(a) * ((s - .5f) * pw * .6f);
+                    var lean = math.mul(quaternion.RotateY(MapSpace.Yaw(a + (Hash(seed, k * 3 + s + 710) - .5f) * 2f)), quaternion.RotateX(.6f + .6f * Hash(seed, k * 3 + s + 711)));
+                    PutRot(Part.Box, new float3(bar.x, y + .004f, bar.y), lean, new float3(.0035f, .035f + .02f * Hash(seed, k * 3 + s + 712), .0035f), RebarRust * memory);
+                }
+            }
+            // the spill: broken concrete fanned out through the gap, thicker in the middle and on the outside
+            int spill = Mathf.Max(6, Mathf.RoundToInt(span / .045f));
+            for (int k = 0; k < spill; k++)
+            {
+                float a = mid - half + Hash(seed, k + 800) * 2f * half;
+                float centre = 1f - math.abs(a - mid) / math.max(half, 1e-3f);
+                float reach = (.08f + .34f * Hash(seed, k + 801) * (.5f + .5f * centre)) * (Hash(seed, k + 802) < .68f ? 1f : -.7f);
+                var at = origin + Polar(a) * (r + reach);
+                if (OverWater(at)) continue;
+                float y = Ground(at.x, at.y) - .005f;
+                float s = .035f + .045f * Hash(seed, k + 803) * (1f - math.abs(reach) * 1.4f);
+                Put(Hash(seed, k + 804) < .5f ? Part.RubbleC : Part.CollapseB, new float3(at.x, y, at.y), Hash(seed, k + 805) * 6.28f,
+                    new float3(s * 1.2f, s * .45f + .008f * li, s), RubbleConcrete * memory * (.8f + .18f * Hash(seed, k + 806)));
+                // the dust and grit skirt the spill lies on: warm, darker than the paving, broken into patches
+                if (k % 3 == 0)
+                    Put(Part.Box, new float3(at.x, y - .001f, at.y), a + Hash(seed, k + 807) * 3f, new float3(.12f + .08f * Hash(seed, k + 808), .003f, .1f + .06f * Hash(seed, k + 809)),
+                        new float3(.5f, .45f, .38f) * memory);
             }
         }
     }

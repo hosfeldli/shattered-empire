@@ -46,7 +46,8 @@ namespace SE.Runtime.Effects
             // a billow every .35-.6 s per column (fewer zoomed far out, where each one is drawn larger)
             float rate = (kind == PlumeThread ? .26f : kind == PlumeRuin ? .3f : .42f) * (1f - zoomOut * .45f) * (load > .6f ? .5f : 1f);
             if (R() > rate) return;
-            float plume = 1f + zoomOut * 1.6f;
+            // fxweak: from tactical zoom out a column widens (a hull's thread most), so it still reads at operational zoom
+            float plume = 1f + zoomOut * 1.6f + WideK * (kind == PlumeThread ? 1f : kind == PlumeAsh ? .35f : .55f);
             float floor = GroundOr(p);
             float wob = (R() - .5f) * .04f;
             switch (kind)

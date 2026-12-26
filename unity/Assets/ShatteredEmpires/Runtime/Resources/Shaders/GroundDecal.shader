@@ -6,6 +6,8 @@ Shader "SE/GroundDecal"
     Properties
     {
         _MainTex ("Decal (RGBA)", 2D) = "white" {}
+        _ViewBias ("Pull toward the camera (world units)", Float) = 0.012
+        _ViewBiasOrtho ("Extra pull per unit of orthographic half-height", Float) = 0.0006
     }
     SubShader
     {
@@ -30,6 +32,7 @@ Shader "SE/GroundDecal"
             struct SEInstance { float4 row0, row1, row2, color; };
             StructuredBuffer<SEInstance> _Instances;
             float4 _SE_ImageOffset;
+            float _ViewBias, _ViewBiasOrtho;
             TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);
 
             struct Attributes { float3 positionOS : POSITION; float2 uv : TEXCOORD0; };
@@ -44,8 +47,9 @@ Shader "SE/GroundDecal"
                 // Pulled toward the eye along the view ray (screen position unchanged): a polygon offset alone is
                 // too small for the long orthographic match camera, and decals must also clear the draped road
                 // and pad overlays (SE/GroundOverlay) that sit a few millimetres above the terrain.
-                // (kept small: decals draw after units, so a large pull would paint over the feet of troops standing on them)
-                float bias = .012 + (unity_OrthoParams.w > .5 ? unity_OrthoParams.y * .0006 : _SE_EyeOffset * .36 * .0006);   // telephoto: as orthographic at that zoom
+                // (kept small: decals draw after units, so a large pull would paint over the feet of troops standing on them;
+                // fb/fxweak: the battlefield marks draw at Geometry-4, before units, and pull further, see WarzoneRenderer.GroundMarks)
+                float bias = _ViewBias + (unity_OrthoParams.w > .5 ? unity_OrthoParams.y * _ViewBiasOrtho : _SE_EyeOffset * .36 * _ViewBiasOrtho);   // telephoto: as orthographic at that zoom
                 o.positionCS = TransformWorldToHClip(o.positionWS + GetWorldSpaceNormalizeViewDir(o.positionWS) * bias);
                 o.uv = v.uv;
                 o.color = inst.color;

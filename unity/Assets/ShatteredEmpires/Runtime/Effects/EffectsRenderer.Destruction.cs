@@ -71,6 +71,10 @@ namespace SE.Runtime.Effects
             {
                 BlastLod(g, out float zoomOut, out _);
                 float boost = 1f + zoomOut * 1.3f;
+                // fxweak (2026-12-25): the warm, dark, debris-laden collapse dust (EffectsRenderer.FxWeak) replaces the grey wave,
+                // cloud and pale surge below (the same billow count)
+                if (!PerfFlags.OffFxWeak) CollapseDust(g, r, floor, boost);
+                else {
                 int wave = 6 + (int)(r * 9);
                 for (int k = 0; k < wave; k++)
                 {
@@ -101,6 +105,7 @@ namespace SE.Runtime.Effects
                     for (int k = 0; k < 2 + (int)(r * 3); k++)
                         EmitBlast(g + new float3((R() - .5f) * r * .5f, r * (.5f + R() * .5f), (R() - .5f) * r * .5f), new float3((R() - .5f) * .05f, .2f + R() * .12f, (R() - .5f) * .05f) + Wind * .06f,
                             (.4f + R() * .2f) * (.5f + r) * boost, .24f * (.5f + r), 8f + R() * 4f, new float3(.52f, .48f, .42f), new float3(.66f, .63f, .58f), .7f, 0f, .45f, .03f, 26f + R() * 14f, false, .5f, floor);
+                }
                 }
                 Detonated?.Invoke(new BlastInfo { Point = g, Radius = r, Strength = .5f + r, Kind = BlastKind.Building });
             }
@@ -341,7 +346,8 @@ namespace SE.Runtime.Effects
                 {
                     EmitBlast(g + new float3(math.cos(a) * r * .5f * R(), .05f + R() * r * .3f, math.sin(a) * r * .5f * R()),
                         new float3(math.cos(a) * .25f, .1f + R() * .12f, math.sin(a) * .25f) * (.5f + r), (.2f + R() * .1f) * (.5f + r), .28f * (.5f + r), 3.5f + R() * 3f,
-                        new float3(shade, shade * .95f, shade * .88f), new float3(.6f, .58f, .55f), .7f, 0f, .9f, .03f, 22f + R() * 14f, false, .5f, stage.Floor);
+                        PerfFlags.OffFxWeak ? new float3(shade, shade * .95f, shade * .88f) : new float3(shade * .78f, shade * .66f, shade * .52f),   // fxweak: warm, shadowed masonry dust
+                        PerfFlags.OffFxWeak ? new float3(.6f, .58f, .55f) : new float3(.56f, .48f, .38f), PerfFlags.OffFxWeak ? .7f : .82f, 0f, .9f, .03f, 22f + R() * 14f, false, .5f, stage.Floor);
                     continue;
                 }
                 Emit(g + new float3(math.cos(a) * r * .5f * R(), .03f + R() * r * .3f, math.sin(a) * r * .5f * R()),

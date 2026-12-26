@@ -1562,6 +1562,7 @@ namespace SE.Runtime.App
                 foreach (var p in warzone.SmoulderingWrecks) if (UnityEngine.Random.value < .35f && Near(p, Mathf.Min(reach, 50f))) { if (SE.Runtime.PerfFlags.OffPlumes) fx.Smoke(p, atmosphere.WindMap, false, .16f); else fx.Plume(p, .16f, EffectsRenderer.PlumeThread); }
                 // fb/battlefx: fresh ruins smoke and drift masonry dust for their first four minutes (WarzoneRenderer.Rubble.cs SmokingRubble)
                 if (!SE.Runtime.PerfFlags.OffPlumes) foreach (var p in warzone.SmokingRubble) if (UnityEngine.Random.value < .7f && Near(p.xyz, Mathf.Min(reach, 60f))) fx.Plume(p.xyz, p.w, EffectsRenderer.PlumeRuin, p.w > .3f ? 1f : .7f);
+                if (!SE.Runtime.PerfFlags.OffFieldSmoke) foreach (var sf in warzone.SmokeFields) if (Near(sf.xyz, Mathf.Min(reach, 60f))) fx.FieldSmoke(sf.xyz, sf.w);   // fb/fxweak: a fought-over area's lasting smoke (visual only)
                 foreach (var p in warzone.DustingRubble) if (UnityEngine.Random.value < .3f && Near(p, Mathf.Min(reach, 45f))) fx.RubbleDust(p, atmosphere.WindMap, .3f);
                 if (rts.Distance < 32)
                 {
