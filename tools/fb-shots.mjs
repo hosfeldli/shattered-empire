@@ -90,6 +90,9 @@ for (const biome of biomes) {
   // and grass, the two-piece breach in a reinforced wall, brick rubble and the dust under heaps, and the wreck field and the
   // battle's aftermath at operational and wide zoom (group 'fxweak', about 3 minutes); add --perf-off=fxweak for this pass off
   if (arg('scenario', '') === 'fxweak') args.push('-battle', 'fbbattlefx', '-fb-only', 'fxweak');
+  // --scenario=craters (fb/craters, 2026-12-26): the same staging, shell craters only: on paving, in your yard and on grass at three
+  // zooms, a heavy shelling of your yard and of open grass (overlapping craters), the aftermath (group 'craters', about 2.5 minutes)
+  if (arg('scenario', '') === 'craters') args.push('-battle', 'fbbattlefx', '-fb-only', 'craters');
   if (arg('scenario', '') === 'rubbleold') args.push('-battle', 'fbrubbleold', '-fb-only', 'rubble', '-perf-off', 'rubble');
   // --scenario=art (artaudit, 2026-12-23): every ring facility, field structure, infantry type and aircraft, settlements, point sites, a bridge (group 'art', about 4 minutes)
   if (arg('scenario', '') === 'art') args.push('-battle', 'fbart');
