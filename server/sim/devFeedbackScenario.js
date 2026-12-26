@@ -11,6 +11,7 @@ import { ACTION_BUILDINGS, ACTION_UNITS } from './actionDefinitions.js';
 import { centerOf, distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
 import { addFacility, fortifyBase, openSlots, setLevel, siteRefusal, slotTurret } from './actionBases.js';
 import { fuelOf, igniteTile } from './wildfire.js';
+import { addWreck } from './battlefield.js';   // fb/flames: burning wrecks in 'fbflames'
 import { KIT } from './baseMenuDefs.js';
 import { lineMods, setMods } from './actionUnitUpgrades.js';
 import { mirePour, mireState, mireTotal } from './mire.js';
@@ -1134,18 +1135,21 @@ export function stageTurrets(game, key) {
   for (const b of pieces()) finish(b);
   const at = (slot) => pieces().find((b) => b.perimeterSlot === slot);
   // fb/turrets: slots 1 and 3 hold turrets built on their empty defence slots; 2 and 4 stay empty (their blue outlines)
-  if (key === 'fbturret') for (const slot of [1, 3]) { const r = slotTurret(game, me, home.id, slot); if (r.id) finish(game.buildings.get(r.id)); }
+  const flames = key === 'fbflames';   // fb/flames: the flamethrower at levels I, II and III (slots 1, 3, 5), each with riflemen in reach
+  if (key === 'fbturret' || flames) for (const slot of [1, 3]) { const r = slotTurret(game, me, home.id, slot); if (r.id) finish(game.buildings.get(r.id)); }
   const path = (slot, p, level) => { const b = at(slot); if (b?.type !== 'city_turret') return; b.path = p; if (level > 1) setLevel(b, level); };
-  path(1, 'av', 2); path(5, 'ai', 3); path(6, 'aa', 1);
+  if (flames) { path(1, 'ai', 1); path(3, 'ai', 2); } else path(1, 'av', 2);
+  path(5, 'ai', 3); path(6, 'aa', 1);
   // fb/turrets: hostile riflemen walking at the flamethrower turret (slot 5), inside its flame reach, so it fires at once
   const foe = game.civs.find((c) => c.id !== me.id && !c.eliminated);
   const flamer = at(5), hostile = [];
-  if (key === 'fbturret' && foe && flamer) {
-    const ox = flamer.x - home.x, oz = flamer.z - home.z, ol = Math.hypot(ox, oz) || 1;
+  for (const fl of flames ? [at(1), at(3), flamer] : [flamer]) {
+    if (!(key === 'fbturret' || flames) || !foe || !fl) continue;
+    const ox = fl.x - home.x, oz = fl.z - home.z, ol = Math.hypot(ox, oz) || 1;
     for (const [along, side] of [[1.7, -.5], [2, .5]]) {
-      const p = { x: wrapX(flamer.x + ox / ol * along - oz / ol * side), z: flamer.z + oz / ol * along + ox / ol * side };
+      const p = { x: wrapX(fl.x + ox / ol * along - oz / ol * side), z: fl.z + oz / ol * along + ox / ol * side };
       const u = game.spawn(foe, 'rifle_squad', p, .3) || game.spawn(foe, 'rifle_squad', p, .8);
-      if (u) { u.mode = 'guard'; hostile.push(u.id); }
+      if (u) { u.mode = 'guard'; hostile.push(u.id); if (flames) { u.maxHp *= 40; u.hp = u.maxHp; u.stance = 'holdFire'; } }   // fbflames: they last the run
     }
   }
   game.territoryDirty = true;
@@ -1155,9 +1159,89 @@ export function stageTurrets(game, key) {
     reply: { t: 'ack', scenario: {
       name: key, arena: home.tile, A: [], B: [],
       fb: { home: { id: home.id, x: home.x, z: home.z }, field: { x: home.x, z: home.z },
-        bag: spot(at(2)) || slotSpot(home, 2), conv: spot(at(1)), open: spot(at(3)), ai3: spot(at(5)), aa1: spot(at(6)), empty4: slotSpot(home, 4), hostile },
+        bag: spot(at(2)) || slotSpot(home, 2), conv: spot(at(1)), open: spot(at(3)), ai3: spot(at(5)), aa1: spot(at(6)), empty4: slotSpot(home, 4), hostile,
+        ...(flames ? { ai1: spot(at(1)), ai2: spot(at(3)) } : {}) },
     } },
   };
+}
+
+// ------------------------------------------------------------------ 'fbflames' (fb/flames, 2026-12-26)
+// Every fire in one place for the flame captures (user: "fix the flames all around to look even better"; tools/fb-shots.mjs
+// --scenario=flames, client group 'flames'). The 'fbturret' base with the flamethrower at levels I, II and III (slots 1, 3, 5),
+// each burning two made-to-last hostile rifle squads that hold fire; two of your rifle squads with Flamethrowers III burning a
+// made-to-last enemy pair off the far side of the base; two of your facilities burning (one at the damage band); three
+// burning tank wrecks by the troopers; and the nearest forest set alight. Ordinary gameplay data, sandbox only.
+export function stageFlames(game) {
+  const staged = stageTurrets(game, 'fbflames');
+  if (staged.error) return staged;
+  const me = game.civs[0], foe = game.civs.find((c) => c.id !== me.id && !c.eliminated);
+  const home = game.sites.find((s) => s.owner === me.id && s.hq);
+  const fb = staged.reply.scenario.fb, w = game.world;
+  const dry = (p) => { const t = tileAt(p.x, p.z); return t >= 0 && !isWater(w.terr[t]) && !w.river[t] && !w.lake?.[t] && w.terr[t] !== T.FOREST && !game.buildingAtTile?.(t); };
+  // the troopers' field: dry open ground 5.5 out on the side away from the slot-5 flamer
+  const ai3 = fb.ai3 || { x: home.x + 1, z: home.z };
+  let base = Math.atan2(home.z - ai3.z, dxBetween(ai3.x, home.x)), field = null, dir = null;
+  for (let tries = 0; tries < 12 && !field; tries++) {
+    const a = base + (tries >> 1) * .45 * (tries & 1 ? -1 : 1), d = { x: Math.cos(a), z: Math.sin(a) };
+    const p = { x: wrapX(home.x + d.x * 5.5), z: home.z + d.z * 5.5 }, q = { x: wrapX(p.x + d.x * 2), z: p.z + d.z * 2 };
+    if (dry(p) && dry(q)) { field = p; dir = d; }
+  }
+  if (!field) { dir = { x: Math.cos(base), z: Math.sin(base) }; field = { x: wrapX(home.x + dir.x * 5.5), z: home.z + dir.z * 5.5 }; }
+  const at = (along, side = 0) => ({ x: wrapX(field.x + dir.x * along - dir.z * side), z: field.z + dir.z * along + dir.x * side });
+  const place = (civ, type, p) => { for (const r of [.05, .25, .5, .8]) { const u = game.spawn(civ, type, p, r); if (u) return u; } return null; };
+  const troopers = [], targets = [];
+  const rifle = ACTION_UNITS.rifle_squad, flameLine = rifle.upgrades?.findIndex((l) => l.kit & KIT.flame) ?? -1;
+  for (let i = 0; i < 2; i++) {
+    const t = foe && place(foe, 'rifle_squad', at(1.5, (i - .5) * 1.3));
+    if (t) { t.maxHp *= 40; t.hp = t.maxHp; t.mode = 'guard'; t.stance = 'holdFire'; targets.push(t); }
+    const u = place(me, 'rifle_squad', at(0, (i - .5) * 1.3));
+    if (u && flameLine >= 0) { const lv = [0, 0, 0, 0]; lv[flameLine] = 3; setMods(u, lineMods(rifle, lv)); }
+    if (u) troopers.push(u);
+  }
+  for (const [k, u] of troopers.entries()) { u.mode = 'guard'; u.attack = targets[k % Math.max(1, targets.length)]?.id ?? null; u.coverReady = 1e9; }
+  // burning wrecks beside the troopers (made to burn the whole run)
+  const wrecks = [];
+  for (const [along, side] of [[.4, 2.2], [1.1, 2.6], [.2, -2.4]]) {
+    const p = at(along, side), t = tileAt(p.x, p.z);
+    if (t < 0 || isWater(w.terr[t])) continue;
+    addWreck(game, t, 'tank', foe?.id ?? 1, { x: p.x, z: p.z, yaw: wrecks.length * 1.9 });
+    const list = game.wrecks?.get(t), wr = list?.[list.length - 1];
+    if (wr) { wr.burn = 1e5; wrecks.push({ x: p.x, z: p.z }); }
+  }
+  // two of your facilities on fire (one also at the damage band, so its breaches burn); the staged base has none, so build two
+  for (const type of ['barracks', 'depot']) {
+    const tile = openSlots(game, home)[0];
+    if (tile !== undefined) addFacility(game, me, home, type, tile, { instant: true });
+  }
+  const burning = [];
+  for (const b of game.buildings.values()) {
+    if (burning.length >= 2) break;
+    if (b.site !== home.id || b.owner !== me.id || !b.done || b.perimeterSlot || b.wr !== undefined || b.id === home.hq) continue;
+    b.fire = 1e5;
+    if (!burning.length) b.hp = Math.round(b.maxHp * .3);
+    burning.push({ id: b.id, x: b.x, z: b.z });
+  }
+  // the nearest stand of forest, alight over a few hexes
+  let fire = -1, best = Infinity;
+  for (let t = 0; t < N; t++) {
+    if (fuelOf(game, t) <= 0) continue;
+    const d = distance(centerOf(t), home);
+    if (d > 3 && d < best) { best = d; fire = t; }
+  }
+  const lit = [];
+  if (fire >= 0) {
+    const queue = [fire], seen = new Set(queue);
+    while (queue.length && lit.length < 8) {
+      const t = queue.shift();
+      if (igniteTile(game, t)) lit.push(t);
+      for (let d = 0; d < 6; d++) { const n = NB[t * 6 + d]; if (n >= 0 && !seen.has(n) && fuelOf(game, n) > 0) { seen.add(n); queue.push(n); } }
+    }
+  }
+  game.world.touch?.(home.tile);
+  game.refreshVisibility();
+  Object.assign(fb, { troopers: troopers.map((u) => u.id), targets: targets.map((u) => u.id), wrecks, burning, fire: fire >= 0 ? centerOf(fire) : null, lit: lit.length, flameField: field });
+  staged.reply.scenario.name = 'fbflames';
+  return staged;
 }
 
 // ------------------------------------------------------------------ 'fbconstruct' (fb/construct, 2026-12-26)

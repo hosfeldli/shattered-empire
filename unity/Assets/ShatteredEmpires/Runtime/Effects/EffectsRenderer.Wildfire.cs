@@ -99,7 +99,7 @@ namespace SE.Runtime.Effects
                 FireSmoke(firePos[i], fireLevel[i], far);
             }
             // flames, embers, shimmer and light: the hexes near the view, round-robin under the budget
-            int budget = (int)(FireFlameBudget * math.max(.35f, Intensity)), checkedN = 0;
+            int budget = (int)(ForestFlameBudget * math.max(.35f, Intensity)), checkedN = 0;   // fb/flames: EffectsRenderer.Flames.cs
             while (budget > 0 && checkedN < fireCount)
             {
                 int i = fireFlameCursor++ % fireCount;
@@ -155,7 +155,10 @@ namespace SE.Runtime.Effects
         /// brightest at its heart), strength by the blaze. Fades out with zoom: far out the terrain's ember cracks carry it.</summary>
         void DrawFireGlow(WrapImages images)
         {
-            if (fireCount == 0 || PerfFlags.OffWildfire || PerfFlags.OffFireGlow || ViewDistance > 90f) return;
+            // fb/flames: the batch also carries the heat glow under building, wreck, ground and jet fires (EffectsRenderer.Flames FlameSpot)
+            ExpireFlameSpots();
+            bool wild = fireCount > 0 && !PerfFlags.OffWildfire, spots = spotCount > 0 && FlameLook;
+            if ((!wild && !spots) || PerfFlags.OffFireGlow || ViewDistance > 90f) return;
             if (!fireGlowTried)
             {
                 fireGlowTried = true;
@@ -173,7 +176,7 @@ namespace SE.Runtime.Effects
             fireGlow.Clear();
             float reach = ViewDistance * 1.3f + 3f, reach2 = reach * reach;
             float zoomFade = 1f - math.saturate((ViewDistance - 55f) / 35f);
-            for (int i = 0; i < fireCount && fireGlow.Count < MaxFireGlow; i++)
+            for (int i = 0; wild && i < fireCount && fireGlow.Count < MaxFireGlow; i++)
             {
                 var p = firePos[i];
                 float dx = p.x - ViewFocus.x, dz = p.z - ViewFocus.z;
@@ -193,6 +196,7 @@ namespace SE.Runtime.Effects
                 fireGlow.Add(InstanceData.TRS(MapSpace.W(p), yaw, new float3(size, 1f, size),
                     new float4(1f, .36f, .09f, (.25f + level * .5f) * zoomFade)));
             }
+            if (spots) AddFlameSpotGlow(reach2);
             fireGlow.Upload();
             fireGlow.DrawImages(images);
         }
@@ -231,7 +235,7 @@ namespace SE.Runtime.Effects
         /// <summary>One hex of burning forest for one tick: returns how many particles it spent.</summary>
         readonly float4[] treeBuf = new float4[16];
 
-        int ForestFlames(float3 p, float level, bool close)
+        int ForestFlamesLegacy(float3 p, float level, bool close)
         {
             int spent = 0;
             // flame2 pass 2 (burning trees read as confetti: small tongues floating in front of black trees): a burning tree
@@ -399,7 +403,7 @@ namespace SE.Runtime.Effects
 
         void ClearWildfire()
         {
-            fireCount = 0; fireRevision = int.MinValue; fireLightCount = 0;
+            fireCount = 0; fireRevision = int.MinValue; fireLightCount = 0; spotCount = 0;
             fireGlow?.Clear();
         }
 

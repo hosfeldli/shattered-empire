@@ -122,6 +122,8 @@ namespace SE.Runtime.Effects
                 var at = new float3(p.x + math.cos(a) * r, y, p.z + math.sin(a) * r);
                 if (GroundAt != null) at.y = GroundAt(at.x, at.z);
                 float s = (.05f + R() * .05f) * (.7f + .6f * k) * scale;
+                // fb/flames: a layered flame volume (alpha body, half-strength core: many overlapping still must not wash the front out)
+                if (FlameLook) { FlameVolume(at + new float3(0, .01f, 0), s * 1.25f, k, new float3(Wind.x * .05f, .16f + R() * .12f, Wind.z * .05f), .35f + R() * .3f, false, .5f); continue; }
                 EmitFlipbook(at + new float3(0, .01f, 0), new float3(Wind.x * .05f, .16f + R() * .12f, Wind.z * .05f), s * 1.3f, -.01f, .35f + R() * .3f, FlameHot, FlameDeep, .7f, .35f, .5f, .03f);   // mirepolish: hot orange, not the pale core (many overlapping washed the front out)
             }
             if (R() < .7f)

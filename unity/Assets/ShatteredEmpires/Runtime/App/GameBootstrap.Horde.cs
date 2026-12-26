@@ -743,6 +743,8 @@ namespace SE.Runtime.App
         int blazeCount;
         float flamerCone = -1f;
         readonly float4[] wandBuf = new float4[3];   // flame2 pass 2: the volley's flame troopers (UnitRenderer.FlameTroopers)
+        // fb/flames: when each flamethrower turret last fired (the 'flames' captures wait for a fresh volley; a handful of turrets)
+        readonly System.Collections.Generic.Dictionary<int, float> turretFlameAt = new System.Collections.Generic.Dictionary<int, float>();
 
         /// <summary>A flamer volley ('fire' with weapon flamer): a jet over the cone from the squad toward its target.</summary>
         void Flamer(SE.Core.Protocol.CombatEvent e, float3 muzzle, float3 target)
@@ -755,21 +757,25 @@ namespace SE.Runtime.App
             // drawn up close); the first is the lead jet with the landing fire, smoke and splashes. Further out, or a
             // Flame Squad, one stream from the squad's muzzle.
             int men = turret ? 0 : units.FlameTroopers(e.Shooter, time, wandBuf);
-            if (men == 0) fx.FlamerJet(turret ? muzzle : muzzle + new float3(0, -.02f, 0), target, turret ? flamerCone * .8f : flamerCone, turret ? 1.25f : 1.1f);
+            // fb/flames: the stream ends at the weapon's reach (actionUnitUpgrades: turret 2.3, 2.7 from level II; troopers up to 2.4)
+            // and a turret's projector throws a heavier jet than a trooper's wand, heavier at each level
+            int flameLevel = turret && session.Structures.Buildings.TryGetValue(e.Shooter, out var flameTurret) ? Mathf.Clamp(flameTurret.Level, 1, 3) : 0;
+            float flameReach = turret ? (flameLevel >= 2 ? 2.85f : 2.45f) : 2.55f, flameBulk = turret ? 1.1f + .15f * flameLevel : 1f;
+            if (men == 0) fx.FlamerJet(turret ? muzzle : muzzle + new float3(0, -.02f, 0), target, turret ? flamerCone * .8f : flamerCone, turret ? 1.25f : 1.1f, true, flameReach, flameBulk);
             for (int m = 0; m < men; m++)
             {
                 var foot = wandBuf[m].xyz;
                 var aim = math.normalizesafe(new float3(target.x - foot.x, 0, target.z - foot.z), new float3(0, 0, 1));
                 var wand = foot + aim * .028f + new float3(0, .03f, 0);
                 var at = target + new float3(aim.z, 0, -aim.x) * ((m - (men - 1) * .5f) * .07f);   // each man's stream lands beside the last
-                fx.FlamerJet(wand, at, flamerCone, 1.1f, m == 0);
+                fx.FlamerJet(wand, at, flamerCone, 1.1f, m == 0, flameReach, m == 0 ? .85f : .7f);
             }
             if (!turret)
             {
                 units.NoteFlame(e.Shooter, time);   // flame2: its flame troopers swap the rifle for the wand (UnitRenderer.ManTorso)
                 units.NoteShot(e.Shooter, e.Target, time, new Vector2(target.x, target.z));
             }
-            else units.NoteShot(0, e.Target, time, null);
+            else { units.NoteShot(0, e.Target, time, null); if (fbShotsStarted) turretFlameAt[e.Shooter] = time; }
             audioDirector?.Play("flame", muzzle, .8f, 2.5f, 2, rts.Distance);
         }
 

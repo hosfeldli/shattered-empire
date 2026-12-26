@@ -24,7 +24,7 @@ namespace SE.Runtime.Effects
         /// One flamer volley: a jet from the nozzle <paramref name="from"/> toward <paramref name="to"/> lasting about
         /// <paramref name="seconds"/>, blooming to <paramref name="halfAngle"/> (radians) at its far end.
         /// </summary>
-        public void FlamerJet(float3 from, float3 to, float halfAngle, float seconds = .9f, bool lead = true)
+        void FlamerJetLegacy(float3 from, float3 to, float halfAngle, float seconds = .9f, bool lead = true)
         {
             var d = to - from;
             float drop = d.y;
@@ -187,7 +187,7 @@ namespace SE.Runtime.Effects
         static float3 ArcPoint(float3 from, float3 launch, float fall, float t) => from + launch * t + new float3(0, .5f * fall * t * t, 0);
 
         /// <summary>A patch of ground catching fire: a flare and a scorch mark (the burning itself is <see cref="BurningGround"/>).</summary>
-        public void Ignite(float3 p, float radius)
+        void IgniteLegacy(float3 p, float radius)
         {
             float y = GroundOr(p);
             var at = new float3(p.x, y, p.z);
@@ -203,7 +203,7 @@ namespace SE.Runtime.Effects
         /// Ground that is still burning (call a few times a second per burning patch): low, wide tongues of flame over the
         /// patch, embers, and a drifting smoke haze. <paramref name="strength"/> 0..1 fades it out as the fire dies.
         /// </summary>
-        public void BurningGround(float3 p, float radius, float strength)
+        void BurningGroundLegacy(float3 p, float radius, float strength)
         {
             float y = GroundOr(p);
             int n = Mathf.Max(1, (int)((2 + radius * 4f) * strength * Intensity));

@@ -83,5 +83,16 @@ namespace SE.Runtime.Effects
             Emit(mapPos, mapVel, size, grow, life, c0, c1, alpha, true, heat, drag, rise, Flame);
             emitFlipbook = false;
         }
+
+        /// <summary>fb/flames: an alpha-blended flipbook flame body (the smoke ring, drawn under the additive cores): it occludes
+        /// what is behind it, so a fire reads as a solid mass over bright daylight ground, and its tips cool to soot
+        /// (Billboard.shader, _SE_FlameLook).</summary>
+        void EmitFlipbookBody(float3 mapPos, float3 mapVel, float size, float grow, float life, float3 c0, float3 c1, float alpha, float heat, float drag, float rise)
+        {
+            EnsureFlameAtlas();
+            emitFlipbook = true;
+            Emit(mapPos, mapVel, size, grow, life, c0, c1, alpha, false, heat, drag, rise, Flame);
+            emitFlipbook = false;
+        }
     }
 }

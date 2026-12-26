@@ -73,7 +73,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls" && battleKey != "fbbase1" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx" && battleKey != "fbconstruct") return false;
+            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls" && battleKey != "fbbase1" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx" && battleKey != "fbconstruct" && battleKey != "fbflames") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -117,7 +117,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "construct" ? "fbconstruct" : group == "battlefx" || group == "fxweak" || group == "craters" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "baseground" ? "fbbase1" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
+            string RunOf(string group) => group == "flames" ? "fbflames" : group == "construct" ? "fbconstruct" : group == "battlefx" || group == "fxweak" || group == "craters" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "baseground" ? "fbbase1" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -1237,6 +1237,76 @@ namespace SE.Runtime.App
                 }
                 yield return Ui("wheel_upgrade", IdOf("aa1"), null, "turret:" + IdOf("aa1"));
                 yield return Ui("wheel_paths", IdOf("open"), "turret:" + IdOf("open"), "path:av");
+                rts.PitchOverride = -1f;
+            }
+            // fb/flames (2026-12-26): every fire in the 'fbflames' staging (tools/fb-shots.mjs --scenario=flames; before frames with
+            // --perf-off=flames): the flamethrower turret at levels I-III close up mid-volley, the flame troopers, a burning building,
+            // a burning wreck, the forest fire, and the base with all of them burning at mid and operational zoom (and at night)
+            if (Want("flames"))
+            {
+                var flHome = P(fbStage?["home"]);
+                var flFoes = new System.Collections.Generic.List<Vector3>();
+                if (fbStage?["hostile"] is JArray flHostile) foreach (var h in flHostile) { var hp = UnitAt((int)h); if (hp.HasValue) flFoes.Add(hp.Value); }
+                IEnumerator FreshTurret(int id) { float s0 = Time.realtimeSinceStartup; while ((!turretFlameAt.TryGetValue(id, out var ft) || time - ft > .12f) && Time.realtimeSinceStartup - s0 < 6f) yield return null; }
+                foreach (var key in new[] { "ai1", "ai2", "ai3" })
+                {
+                    if (!(fbStage?[key] is JObject tj)) continue;
+                    var tp = P(tj); int tid = (int)tj["id"];
+                    // the nearest staged hostile pair is this turret's: frame the gap, side-on to the jet
+                    var foeAt = tp; float bestD = float.MaxValue;
+                    foreach (var f in flFoes) { float dd = (f - tp).sqrMagnitude; if (dd < bestD) { bestD = dd; foeAt = f; } }
+                    var mid = (tp + foeAt) * .5f; var flJet = foeAt - tp;
+                    float side = YawAlong(-flJet.z, flJet.x);
+                    Cam(mid, 2.4f, side, 30f); yield return Settle(1.5f);
+                    yield return FreshTurret(tid); yield return Wait(.45f); Cam(mid, 2.4f, side, 30f); yield return Shot("flames_turret_" + key + "_side");
+                    yield return FreshTurret(tid); yield return Wait(.7f); Cam(tp, 2.1f, YawAlong(flJet.x, flJet.z) + 35f, 28f); yield return Shot("flames_turret_" + key + "_behind");
+                    if (key == "ai3") { yield return FreshTurret(tid); yield return Wait(.5f); Cam(mid, 5.5f, side, -1f); yield return Shot("flames_turret_ai3_tactical"); }
+                }
+                if (fbStage?["troopers"] is JArray flTroop && flTroop.Count > 0)
+                {
+                    int tg = fbStage?["targets"] is JArray flT && flT.Count > 0 ? (int)flT[0] : -1;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        int sq = (int)flTroop[k % flTroop.Count];
+                        var p = Between(sq, tg);
+                        if (p.HasValue) Cam(p.Value, k == 2 ? 3.6f : 2.2f, 60f + k * 70f, k == 2 ? 36f : 30f);
+                        yield return FreshVolley(sq); yield return Wait(.35f);
+                        if (p.HasValue) Cam(p.Value, k == 2 ? 3.6f : 2.2f, 60f + k * 70f, k == 2 ? 36f : 30f);
+                        yield return Shot("flames_troopers_" + k);
+                    }
+                }
+                if (fbStage?["burning"] is JArray flBurn && flBurn.Count > 0)
+                {
+                    var bp = P(flBurn[0]);
+                    Cam(bp, 2.2f, 200f, 30f); yield return Settle(2f); Cam(bp, 2.2f, 200f, 30f); yield return Shot("flames_building_close");
+                    Cam(bp, 5.5f, 200f, -1f); yield return Settle(1f); yield return Shot("flames_building_tactical");
+                }
+                if (fbStage?["wrecks"] is JArray flWreck && flWreck.Count > 0)
+                {
+                    var wp = P(flWreck[0]);
+                    Cam(wp, 1.5f, 140f, 32f); yield return Settle(2f); Cam(wp, 1.5f, 140f, 32f); yield return Shot("flames_wreck_close");
+                    Cam(wp, 4f, 140f, -1f); yield return Settle(1f); yield return Shot("flames_wreck_tactical");
+                }
+                if (fbStage?["fire"] is JObject flFire)
+                {
+                    var fp = P(flFire);
+                    Cam(fp, 2.2f, 20f, 30f); yield return Settle(2f); Cam(fp, 2.2f, 20f, 30f); yield return Shot("flames_wildfire_close");
+                    Cam(fp, 4.5f, -20f); yield return Settle(1.5f); yield return Shot("flames_wildfire_battle");
+                }
+                Cam(flHome, 9f, 30f, -1f); yield return Settle(2f); yield return Shot("flames_base_mid");
+                Cam(flHome, 15f, 30f, -1f); yield return Settle(1.5f); yield return Shot("flames_base_operational");
+                Debug.Log("FB-SHOTS perf flames_base fps " + waitFps.ToString("0.0") + " fx " + fx.Live + " lights " + fx.EffectLightsShown);
+                {
+                    int keepTod = atmosphere.TimeOfDay;
+                    atmosphere.TimeOfDay = 3; atmosphere.GameplayMood();
+                    Cam(flHome, 9f, 30f, -1f); yield return Settle(3f); yield return Shot("flames_base_night");
+                    if (fbStage?["ai3"] is JObject n3)
+                    {
+                        yield return FreshTurret((int)n3["id"]); yield return Wait(.45f);
+                        Cam(P(n3), 3f, 200f, 32f); yield return Shot("flames_turret_ai3_night");
+                    }
+                    atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
+                }
                 rts.PitchOverride = -1f;
             }
             if (Want("basewide"))
