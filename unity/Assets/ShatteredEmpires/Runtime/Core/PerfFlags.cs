@@ -52,6 +52,8 @@ namespace SE.Runtime
         public static bool LegacyVehicleLod;
         /// <summary>fb/midfps: the detailed tracked vehicles' track links placed on the main thread (no Burst track job, UnitRenderer.Tracks.cs).</summary>
         public static bool LegacyTrackJob;
+        /// <summary>fb/squadjob: build the rigged squads on the main thread (no Burst RigJob, UnitRenderer.RigJob.cs).</summary>
+        public static bool LegacyRigJob;
 
         // ---- 2026-12-19 (feedback-pass verification: a frame-time regression to bisect). -perf-off a,b,...: each switch turns
         // one recent feature OFF (not a legacy path) so one build measures what it costs. All on in normal play.
@@ -267,6 +269,7 @@ namespace SE.Runtime
                 if (all || k == "squadslice") LegacySquadSlice = true;
                 if (all || k == "vehiclelod") LegacyVehicleLod = true;
                 if (all || k == "trackjob") LegacyTrackJob = true;
+                if (all || k == "rigjob") LegacyRigJob = true;
                 if (all || k == "decode") SE.Core.Protocol.ProtocolDecoder.LegacyDecode = true;
                 if (all || k == "snapbin")
                 {
@@ -282,7 +285,7 @@ namespace SE.Runtime
             (LegacyTrees ? "trees," : "") + (LegacyUnitCull ? "unitcull," : "") +
             (LegacyCompose ? "compose," : "") +
             (LegacyUnitBounds ? "unitbounds," : "") + (LegacyUnitLod ? "unitlod," : "") +
-            (LegacyTurrets ? "turrets," : "") + (LegacyUnitUi ? "unitui," : "") + (LegacyCascades ? "cascades," : "") + (LegacyGpuCull ? "gpucull," : "") + (LegacyCityRegions ? "cityregions," : "") + (LegacyUnitJobs ? "unitjobs," : "") + (LegacyUnitEmit ? "unitemit," : "") + (LegacySquadTwice ? "squadtwice," : "") + (LegacySquadSlice ? "squadslice," : "") + (LegacyVehicleLod ? "vehiclelod," : "") + (LegacyTrackJob ? "trackjob," : "") +
+            (LegacyTurrets ? "turrets," : "") + (LegacyUnitUi ? "unitui," : "") + (LegacyCascades ? "cascades," : "") + (LegacyGpuCull ? "gpucull," : "") + (LegacyCityRegions ? "cityregions," : "") + (LegacyUnitJobs ? "unitjobs," : "") + (LegacyUnitEmit ? "unitemit," : "") + (LegacySquadTwice ? "squadtwice," : "") + (LegacySquadSlice ? "squadslice," : "") + (LegacyVehicleLod ? "vehiclelod," : "") + (LegacyTrackJob ? "trackjob," : "") + (LegacyRigJob ? "rigjob," : "") +
             (SE.Core.Protocol.ProtocolDecoder.LegacyDecode ? "decode," : "") + (SE.Net.GameConnection.LegacyNoBinary ? "snapbin," : "") +
             (DescribeOff().Length > 0 ? "off:" + DescribeOff() : "");
     }

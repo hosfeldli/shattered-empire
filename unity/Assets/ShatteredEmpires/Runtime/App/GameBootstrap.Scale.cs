@@ -112,6 +112,7 @@ namespace SE.Runtime.App
             }
             else scaleTour.Update(dt, rts, out segment);
             ScaleStats.Frame(this, segment, time);
+            if (opts.Has("stress-gpu-probe")) GpuProbeStep(segment);   // fb/squadjob
             // -shots DIR: one screenshot of the readout per segment, late in the hold
             if (!string.IsNullOrEmpty(scaleShots) && segment != scaleShotSegment) { scaleShotSegment = segment; scaleShotAt = time + opts.Float("stress-hold", 15f) * .8f; }
             if (scaleShotAt > 0 && time >= scaleShotAt)
@@ -123,6 +124,16 @@ namespace SE.Runtime.App
                 // fb/midfps: -stress-ab-shots: the same moment again a few frames later with the mid-zoom LOD work switched
                 // off (-perf-legacy squadtwice,squadslice,vehiclelod), for before/after pairs of one scene
                 if (opts.Has("stress-ab-shots")) { scaleAbFrames = 6; SetMidFpsLegacy(true); }
+                // fb/squadjob: -stress-ab-rig: time frozen (timeScale 0), the same frame drawn by the Burst RigJob and then by the
+                // managed squads (-perf-legacy rigjob): <segment>_rigjob.png / <segment>_rigmanaged.png should match pixel for pixel
+                else if (opts.Has("stress-ab-rig")) { rigAbStep = 1; rigAbFrames = 4; Time.timeScale = 0f; }
+            }
+            else if (rigAbStep > 0 && --rigAbFrames == 0)
+            {
+                if (rigAbStep == 1) { ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(scaleShots, scaleShotSegment + "_rigjob.png")); rigAbStep = 2; rigAbFrames = 2; }
+                else if (rigAbStep == 2) { SE.Runtime.PerfFlags.LegacyRigJob = true; rigAbStep = 3; rigAbFrames = 4; }
+                else if (rigAbStep == 3) { ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(scaleShots, scaleShotSegment + "_rigmanaged.png")); rigAbStep = 4; rigAbFrames = 2; }
+                else { SE.Runtime.PerfFlags.LegacyRigJob = false; Time.timeScale = 1f; rigAbStep = 0; }
             }
             else if (scaleAbFrames > 0 && --scaleAbFrames == 0)
             {
@@ -144,7 +155,51 @@ namespace SE.Runtime.App
         public static Func<Vector3?> StressFocus;
         float scaleEnd = -1f, scaleShotAt;
         string scaleShots, scaleShotSegment;
-        int scaleAbFrames, scaleAbRestore;
+        int scaleAbFrames, scaleAbRestore, rigAbStep, rigAbFrames;
+
+        // ------------------------------------------------------------------ fb/squadjob: -stress-gpu-probe
+        // At the middle, close and tactical holds, after the settle: one category at a time left undrawn (or its shadows off)
+        // for an equal window each, logging the mean GPU time and triangles of each window ("SCALE gpuprobe ..."). The
+        // segment's own SCALE line is not meaningful in a probe run. Diagnostics only.
+        int gpuProbeSkip, probeState = -1, probeN;
+        string probeSeg;
+        float probeStart;
+        double probeGpu, probeTris, probeMain;
+        Light[] probeSuns;
+        LightShadows[] probeSunShadows;
+        static readonly string[] ProbeNames = { "base", "noterrain", "nocity", "nowarzone", "nounits", "nosoldiers", "nosoldiershadow", "nofx", "nosunshadow", "base2" };
+
+        void GpuProbeStep(string segment)
+        {
+            if (segment != "middle" && segment != "close" && segment != "tactical") { if (probeState >= 0 && probeState < ProbeNames.Length) ProbeSet(-1); probeSeg = segment; return; }
+            if (segment != probeSeg) { probeSeg = segment; probeStart = time; ProbeSet(-1); }
+            float t = time - probeStart - 3.5f;
+            if (t < 0f) return;
+            float win = (opts.Float("stress-hold", 15f) - 4f) / ProbeNames.Length;
+            int state = (int)(t / win);
+            if (state != probeState)
+            {
+                if (probeState >= 0 && probeState < ProbeNames.Length && probeN > 0)
+                    Debug.Log($"SCALE gpuprobe {probeSeg} {ProbeNames[probeState]} gpu {probeGpu / probeN:0.0} main {probeMain / probeN:0.0} tris {probeTris / probeN / 1e6:0.00}M frames {probeN}");
+                ProbeSet(state < ProbeNames.Length ? state : ProbeNames.Length);
+                probeN = 0; probeGpu = probeTris = probeMain = 0;
+            }
+            if (state >= ProbeNames.Length || t - state * win < .45f) return;
+            probeGpu += ScaleStats.LastGpu; probeMain += ScaleStats.LastMain; probeTris += ScaleStats.Counter(3); probeN++;
+        }
+
+        void ProbeSet(int state)
+        {
+            probeState = state;
+            gpuProbeSkip = state switch { 1 => 1, 2 => 2, 3 => 4, 4 => 8, 7 => 16, _ => 0 };
+            SE.Runtime.Military.UnitRenderer.ProbeSkip = state == 5 ? 1 : state == 6 ? 2 : 0;
+            if (probeSuns == null)
+            {
+                probeSuns = System.Array.FindAll(FindObjectsByType<Light>(FindObjectsSortMode.None), l => l.type == LightType.Directional);
+                probeSunShadows = System.Array.ConvertAll(probeSuns, l => l.shadows);
+            }
+            for (int i = 0; i < probeSuns.Length; i++) if (probeSuns[i] != null) probeSuns[i].shadows = state == 8 ? LightShadows.None : probeSunShadows[i];
+        }
 
         /// <summary>fb/midfps (-stress-ab-shots): switch the mid-zoom frame-rate work off (true) or back on.</summary>
         void SetMidFpsLegacy(bool legacy)
@@ -258,7 +313,7 @@ namespace SE.Runtime.App
             sealed class Seg
             {
                 public string Name; public int Frames; public float Start;
-                public double Wall, Main, Render, Gpu, Sim, Apply, Dirty, Calls, Batches, SetPass, Tris, Shadows, UnitsDrawn, UnitsCulled, Instances, CellsDrawn, CellsTotal, BView, Units, Buildings;
+                public double Wall, Main, Render, Gpu, Sim, Apply, Dirty, Calls, Batches, SetPass, Tris, Shadows, UnitsDrawn, UnitsCulled, Instances, CellsDrawn, CellsTotal, BView, Units, Buildings, RigJob, RigReplay, RigManaged;
                 public readonly double[] Phase = new double[10], Draw = new double[5], Split = new double[3], Sub = new double[SE.Runtime.Military.UnitRenderer.SubNames.Length];
                 public readonly List<double> Frame = new List<double>();
             }
@@ -277,6 +332,9 @@ namespace SE.Runtime.App
             }
 
             public static long Counter(int k) => rec != null && rec[k].Valid ? rec[k].LastValue : -1;
+            /// <summary>fb/squadjob (GPU probe): the newest sample's GPU and main-thread frame times.</summary>
+            public static double LastGpu => gpuMs[(head - 1 + Ring) % Ring];
+            public static double LastMain => mainMs[(head - 1 + Ring) % Ring];
 
             /// <summary>Last-second window; also samples the frame if nothing else did this frame (non-stress F3 use).</summary>
             public static void Window(out double avg, out double p95, out double main, out double render, out double gpu, out double wait)
@@ -331,6 +389,7 @@ namespace SE.Runtime.App
                 for (int i = 0; i < 5; i++) cur.Draw[i] += b.drawMs[i];
                 for (int i = 0; i < 3; i++) cur.Split[i] += b.unitsSplitMs[i];
                 for (int i = 0; i < cur.Sub.Length; i++) cur.Sub[i] += b.units.SubMs[i];
+                cur.RigJob += SE.Runtime.Military.UnitRenderer.LastRigJob; cur.RigReplay += SE.Runtime.Military.UnitRenderer.LastRigReplay; cur.RigManaged += SE.Runtime.Military.UnitRenderer.LastRigManaged;   // fb/squadjob
             }
 
             static void Finish()
@@ -355,7 +414,8 @@ namespace SE.Runtime.App
                 // fb/midfps: the units phase split finer (units.Update / city.Animate / HUD overlays, then inside units.Update)
                 var sub = new StringBuilder();
                 sub.Append("SCALE sub ").Append(s.Name).Append(" | units phase: update ").Append((s.Split[0] / n).ToString("0.00"))
-                   .Append(" animate ").Append((s.Split[1] / n).ToString("0.00")).Append(" overlays ").Append((s.Split[2] / n).ToString("0.00")).Append(" | walls ").Append(SE.Runtime.Military.UnitRenderer.LastWallPieces).Append(" footprint tiles ").Append(SE.Runtime.Military.UnitRenderer.LastFootprintTiles).Append(" | update:");
+                   .Append(" animate ").Append((s.Split[1] / n).ToString("0.00")).Append(" overlays ").Append((s.Split[2] / n).ToString("0.00")).Append(" | walls ").Append(SE.Runtime.Military.UnitRenderer.LastWallPieces).Append(" footprint tiles ").Append(SE.Runtime.Military.UnitRenderer.LastFootprintTiles)
+                   .Append(" | rig squads job ").Append((s.RigJob / n).ToString("0")).Append(" replay ").Append((s.RigReplay / n).ToString("0")).Append(" managed ").Append((s.RigManaged / n).ToString("0")).Append(" | update:");
                 for (int i = 0; i < s.Sub.Length; i++) sub.Append(' ').Append(SE.Runtime.Military.UnitRenderer.SubNames[i]).Append(' ').Append((s.Sub[i] / n).ToString("0.00"));
                 Debug.Log(sub.ToString());
             }

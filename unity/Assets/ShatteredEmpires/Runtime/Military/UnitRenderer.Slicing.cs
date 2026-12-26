@@ -29,6 +29,11 @@ namespace SE.Runtime.Military
             // the track links it queued for the Burst track job (UnitRenderer.Tracks.cs)
             public TrackReq[] Tracks = new TrackReq[2];
             public int TrackCount;
+            // fb/squadjob: a rigged squad built by the Burst RigJob keeps its output here (UnitRenderer.RigJob.cs); -1 none yet
+            public bool Rig;
+            public InstanceData[] RigData;
+            public byte[] RigTarget;
+            public int RigCount = -1;
 
             public void NoteTrack(in TrackReq r)
             {
@@ -78,7 +83,7 @@ namespace SE.Runtime.Military
             if (every <= 1) return false;
             if (slices.Length <= slot) Array.Resize(ref slices, Math.Max(slot + 1, slices.Length * 2));
             var c = slices[slot] ??= new UnitSlice();
-            if (c.Id != id || c.Key != key || frameNo - c.Frame >= every || frameNo < c.Frame) return false;
+            if (c.Rig || c.Id != id || c.Key != key || frameNo - c.Frame >= every || frameNo < c.Frame) return false;
             var offset = MapSpace.W(mapPoint) - c.At;
             c.Rec.Replay(offset);
             for (int i = 0; emitting && i < c.PrimCount; i++)
@@ -115,6 +120,7 @@ namespace SE.Runtime.Military
             c.Frame = fresh ? frameNo - (slot % every) : frameNo;
             c.Time = frameTime;
             c.Rec.Clear(); c.PrimCount = 0; c.TrackCount = 0;
+            c.Rig = false;
             InstanceBatch.Recorder = c.Rec;
             primRecord = c;
             figGap = 4;   // a squad's men are the same men after a gap of up to three frames (BeginFigures)
