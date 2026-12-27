@@ -6,12 +6,12 @@
 // client's follow camera. Everything is ordinary gameplay data driven by the ordinary combat and wildfire code; nothing changes a
 // rule. The reply's `fb` map gives the client (GameBootstrap.FeedbackShots.cs) the ids and points to frame.
 import { isWater, N, T } from './constants.js';
-import { NB } from './hex.js';
+import { disk, NB } from './hex.js';
 import { ACTION_BUILDINGS, ACTION_UNITS } from './actionDefinitions.js';
 import { centerOf, distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
 import { addFacility, fortifyBase, openSlots, setLevel, siteRefusal, slotTurret } from './actionBases.js';
 import { fuelOf, igniteTile } from './wildfire.js';
-import { addWreck } from './battlefield.js';   // fb/flames: burning wrecks in 'fbflames'
+import { addCrater, addRubble, addWreck, RUBBLE_KIND } from './battlefield.js';   // fb/flames: burning wrecks in 'fbflames'
 import { KIT } from './baseMenuDefs.js';
 import { lineMods, setMods } from './actionUnitUpgrades.js';
 import { mirePour, mireState, mireTotal } from './mire.js';
@@ -780,6 +780,14 @@ export function stageRazed(game, key) {
   }
   const hq = [...game.buildings.values()].find((b) => b.site === s.id && b.type === 'town');
   if (hq) game.loseBuilding(hq);
+  // fixall: the battle that razed it left the compound shelled and strewn with rubble (cleared when it is re-founded)
+  let k = 0;
+  for (const t of disk(s.tile, 2)) {
+    const c = centerOf(t);
+    addCrater(game, t, 1 + (k % 2));
+    addRubble(game, t, RUBBLE_KIND.concrete, c.x + ((k * 37) % 7 - 3) * .06, c.z + ((k * 53) % 7 - 3) * .06, .3, .45);
+    k++;
+  }
   if (key === 'fbrazedold' && hq) {
     // the rule before 2026-12-23: the generated city ruin on the HQ tile, nothing to say the base was razed
     const r = game.ruins.get(hq.tile);
