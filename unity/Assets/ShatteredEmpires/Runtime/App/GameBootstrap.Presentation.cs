@@ -18,14 +18,18 @@ namespace SE.Runtime.App
             return new float3(x, session.World.GroundHeight(x, z) + lift + altitude, z);
         }
 
+        /// <summary>fb/jank: the bore axis (map space) of the gun WeaponMuzzle last fired from, when it was drawn (else zero).</summary>
+        float3 lastBore;
+
         float3 WeaponMuzzle(int id, float3 source, float3 target)
         {
+            lastBore = default;
             if (!session.ActionRts) return source;
             var dir = math.normalizesafe(new float3(target.x - source.x, 0, target.z - source.z));
             if (!session.Units.TryGet(id, out var u))
             {
                 // (workstream I) a defense's turret head slews onto what it fires at; tracers leave its barrel
-                if (city != null && city.TryMuzzle(id, target, out var muzzle)) { city.NoteShot(id, target, time); return muzzle; }
+                if (city != null && city.TryMuzzle(id, target, out var muzzle, out var cityBore)) { city.NoteShot(id, target, time); if (!PerfFlags.OffGunLay) lastBore = cityBore; return muzzle; }
                 return source + new float3(0, .13f, 0);
             }
             string type = session.Units.Types.Name(u.TypeIndex);
@@ -48,6 +52,11 @@ namespace SE.Runtime.App
                     : source + dir * .10f + new float3(0, .11f, 0);
             // vehicles lane (2026-12-22): the tank gun is 1.10 long (build_tank_atlas GUN_LENGTH, second pass), both tanks drawn
             // x1.1: (.17 + 1.10) x .235 x 1.1; the autonomous tank (.17 + .92) x .235 x 1.1 x 1.12
+            // fb/jank (2026-12-27): the SP gun and the tanks fire from their barrel tips as drawn (traversed, elevated, on the hull's
+            // tilt; UnitRenderer.GunLay.cs), along the bore; the fixed offsets below are the fallback when the gun was not drawn
+            if ((type == "sp_artillery" || type == "tank" || type == "autonomous_tank") && units != null
+                && units.TryGunMuzzle(session.Units, id, out var gunTip, out var bore)
+                && math.lengthsq(gunTip.xz - source.xz) < 1f) { lastBore = bore; return gunTip; }
             if (type == "tank") return source + dir * .33f + new float3(0, .045f, 0);
             if (type == "autonomous_tank") return source + dir * .315f + new float3(0, .04f, 0);
             float length = infantry ? .035f : type.Contains("tank") || type == "sp_artillery" ? .30f : type == "exo_infantry" ? .2f : .12f;

@@ -1,7 +1,7 @@
 import { DT, H, T, W } from './constants.js';
 import { droneFly } from './repairDrones.js';
 import { mutableCounters } from './lateFields.js';
-import { ACTION_UNITS } from './actionDefinitions.js';
+import { ACTION_BUILDINGS, ACTION_UNITS } from './actionDefinitions.js';
 import { distance, dxBetween, hyp, HILL_PACE, OPEN_COST, SpatialIndex, tileAt, wrapX, trenchPosition } from './actionNavigation.js';
 import { addWear, crushWreck, rubblePace } from './battlefield.js';
 import { touchesWreck } from './actionNavigation.js';   // fb/rubble: which hull a vehicle is pressed against
@@ -62,6 +62,8 @@ export const GROUND_PACE = .7;
 const TERRAIN_PACE = (c) => !Number.isFinite(c) || c >= 1 && c <= 1.1 ? 1 : 1 / Math.min(1.25, Math.max(.83, c));
 export const STANCES = ['aggressive', 'defensive', 'holdFire'];
 export const stanceOf = (u) => STANCES.includes(u.stance) ? u.stance : 'defensive';
+// fb/jank: a structure that shoots back (an attack-move halts for it; see unitMotion)
+const armedStructure = (b) => { const d = ACTION_BUILDINGS[b.type]; return !!d && (!!d.weapon || d.atk > 0 || d.range > 0); };
 const angleDelta = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 const turn = (from, to, max) => {
   const d = angleDelta(from, to), value = from + Math.max(-max, Math.min(max, d));
@@ -75,7 +77,7 @@ const turn = (from, to, max) => {
 //  hard / soft: the unit's own standing test at (ox, oz) with wrecks solid / soft, once worked out by canMoveXZ for
 //  this unit this tick (1 stands, 2 not; 0 unknown). The unit does not move, and no building, wreck or nav mode
 //  changes, between its tests, so the answer is the same each time canMove would ask it.
-const STEER = { game: null, nav: null, u: null, def: null, near: null, ghost: false, home: false, ox: 0, oz: 0, hard: 0, soft: 0, r2: Infinity, gates: false, gate: null };
+const STEER = { game: null, nav: null, u: null, def: null, near: null, ghost: false, home: false, ox: 0, oz: 0, hard: 0, soft: 0, r2: Infinity, gates: false, gate: null, blocker: null, last: 0, dt: 0 };
 
 /** Old unitsOk(x, z): no other unit's body is entered (or the step leaves it no deeper). */
 function steerUnits(x, z) {
@@ -89,8 +91,13 @@ function steerUnits(x, z) {
     if (dxBetween(ox, v.x) ** 2 + (v.z - oz) ** 2 > r2) continue;
     // allied() is a pure lookup, asked only where its answer is used
     const r = (def.radius + ACTION_UNITS[v.type].radius) * (home && game.allied(u.owner, v.owner) ? .5 : 1) + .016;
-    const after = dxBetween(x, v.x) ** 2 + (v.z - z) ** 2;
-    if (!(after >= r * r || after > dxBetween(ox, v.x) ** 2 + (v.z - oz) ** 2 + .000001)) return false;
+    // fb/jank: a unit still to move in this pass is tested where its own step will take it (its last velocity over this
+    // unit's step), so a follower is no longer refused by the man ahead only because it is moved first (unit order): the
+    // stop-start of a marching block (every other tick refused, then a catch-up step)
+    let vx = v.x, vz = v.z;
+    if (v.motionTo < S.last && v.goal && (v.vx !== 0 || v.vz !== 0)) { vx = wrapX(v.x + v.vx * S.dt); vz = v.z + v.vz * S.dt; }
+    const after = dxBetween(x, vx) ** 2 + (vz - z) ** 2;
+    if (!(after >= r * r || after > dxBetween(ox, vx) ** 2 + (vz - oz) ** 2 + .000001)) { S.blocker = v; return false; }
   }
   return true;
 }
@@ -136,6 +143,10 @@ function gateRefused(game, u, def, g) {
   const path = since > 4 ? game.nav.route(u, goal, def) : null;
   // (route() only answers a real way: through a gate closed to u it finds none)
   if (path?.length) { u.path = path; u.blocked = 0; u.navVer = game.nav.terrainVersion; return; }
+  // fb/jank: refused again within 4 s of a re-route that found a way (the unit only brushed the gate on its way round to
+  // a breach): it keeps to that way; it batters the gate only when a route attempt found none (a storm group's flank
+  // stopped to shoot at the gate beside the breach it was walking to)
+  if (since <= 4) return;
   if (inside && inside.site === g.site) {
     stopUnit(game, u);
     if (def.weapon && !def.defensiveOnly) { u.attack = g.id; u.mode = 'assault'; u.tacticalResume = { goal }; u.tacticalUntil = game.time + 120; }
@@ -214,7 +225,7 @@ const moveStats = (game) => (game.navStats ??= {}).moves ??= { started: 0, arriv
  * move order a unit begins (assign, a queued order taken up), gaveUp(game, u) of every stuck-ladder give-up and
  * stop(game, u, advance) of every halt of a unit with a goal (stopUnit).
  */
-export const PATH_DIAG = { on: false, start: null, gaveUp: null, stop: null };
+export const PATH_DIAG = { on: false, start: null, gaveUp: null, stop: null, held: null };
 
 function startOrder(game, u, order) {
   // 2026-11-20: a capture order (order.capture: the site id) holds the queue at the site until the capture is decided
@@ -278,6 +289,7 @@ export function stopUnit(game, u, advance = false) {
   u.convoy = 0;
   u.path = [];
   u.vx = u.vz = u.speed = 0;
+  u.settle = SETTLE.ticks;   // fb/jank: ease out of any body it stopped in (settleStep)
   if (advance && u.destinationFacing != null) {
     if (ACTION_UNITS[u.type].move === 'infantry') u.yaw = u.destinationFacing;
     else u.alignFacing = u.destinationFacing;
@@ -743,26 +755,34 @@ function deployLineBatched(game, group, points, opts) {
 // re-chase every 9 ticks per unit, and each attempt is up to five route searches: with many units facing an
 // unreachable target this was a standing repath storm that grew with the armies.
 const CHASE_BACKOFF = 40;
+// fb/jank (telemetry, match 96d292: 2,552 of 4,321 combat routes failed in one 10-minute block, almost all 'coarse'): a
+// target the coarse router cannot reach (behind walls, in a pocket, past the search bound) is not reached from any of
+// the stand-off spots round it either, and a target shuffling about by a metre reset the back-off. A hard failure
+// stops the spot loop, and backs off longer for a target that stays near where it failed.
+const CHASE_HARD_BACKOFF = 120, CHASE_HARD_NEAR2 = 9, CHASE_HARD_UNIT2 = 2.25;
+const HARD_FAILS = new Set(['coarse', 'cut', 'memo']);
 export function chase(game, u, target, range) {
   const d = ACTION_UNITS[u.type], len = distance(u, target);
   // inside a minimum range (def.minRange) the unit backs off: the stand-off spots below lie at range * .72 from the target
   if (len <= range * .90 && len >= (d.minRange || 0) && game.nav.clearShot(u, target)) return;
   const f = u.chaseFail;
   if (f && game.tickN - f.tick < CHASE_BACKOFF && (f.x - target.x) ** 2 + (f.z - target.z) ** 2 < 1 && (f.ux - u.x) ** 2 + (f.uz - u.z) ** 2 < 1) return;
+  if (f && f.hard && game.tickN - f.tick < CHASE_HARD_BACKOFF && (f.x - target.x) ** 2 + (f.z - target.z) ** 2 < CHASE_HARD_NEAR2 && (f.ux - u.x) ** 2 + (f.uz - u.z) ** 2 < CHASE_HARD_UNIT2) return;
   u.chaseFail = null;
   const a = Math.atan2(dxBetween(target.x, u.x), u.z - target.z);
   const angles = [0, .55, -.55, 1.08, -1.08];
+  let hard = false;
   for (const delta of angles) {
     const p = { x: wrapX(target.x + Math.sin(a + delta) * range * .72), z: target.z + Math.cos(a + delta) * range * .72 };
     const spot = game.nav.nearest(p, d, .50);
     if (!spot || !d.air && !game.nav.clearShot(spot, target)) continue;
     const path = budgetRoute(game, u, u, spot, d);
     if (path === DEFERRED) return DEFERRED;   // Pass 6: asked again on the unit's next chase turn
-    if (!path) continue;
+    if (!path) { if (!d.air && HARD_FAILS.has(game.nav.lastFail)) { hard = true; break; } continue; }
     startOrder(game, u, { goal: spot, mode: 'assault', path });
     return;
   }
-  u.chaseFail = { tick: game.tickN, x: target.x, z: target.z, ux: u.x, uz: u.z };
+  u.chaseFail = { tick: game.tickN, x: target.x, z: target.z, ux: u.x, uz: u.z, hard };
 }
 
 // Scale Phase 2, round 2: activity tiers. A ground unit cruising along its route in quiet country (no other side's unit
@@ -813,6 +833,11 @@ const ARC_ERR = 1.1;   // unitMotion: a tracked hull rolls round a corner below 
 // (a three-point turn): up to BACK.time at BACK.pace of its pace, nose swinging toward the way it wants to go, until it
 // faces within BACK.done of it. Not again within BACK.cooldown of the last back-out's end.
 const BACK = Object.freeze({ held: 6, err: .6, time: 1.8, pace: .5, done: .3, cooldown: 1.5, probe: .12 });
+// fb/jank: the lane look-ahead past touching (vehicle / on foot), the gap under which a follower eases off, the share of
+// its own pace an ally ahead must make to be followed (slower ones are passed), the swerve of a man on foot (rad)
+const FOLLOW = Object.freeze({ lookVehicle: .23, lookFoot: .16, tight: .10, useful: .7, swerveFoot: .5 });
+// fb/jank: an ally ahead moving on at least QUEUE.along (u/s) along the way is queued behind: steps of these fractions
+const QUEUE = Object.freeze({ along: .02, creep: [.5, .2] });
 const WEDGE_TURN = .6;   // rad/s: a wedged wheeled vehicle's shuffle-round turn (see unitMotion)
 function cruising(game, u) {
   // Scale Phase 3: convoy members cruise too (the convoy pace reads distances to the goal, not the tick rate)
@@ -876,6 +901,7 @@ function unitMotion0(game, span) {
     // aircraft fly their own flight model: banked turns and attack runs, smooth rotor flight (actionFlight.js)
     if (def.air) { if (def.drone) droneFly(game, u); else flyAircraft(game, u, def, stopUnit); continue; }   // repair drones: repairDrones.js
     if (!u.goal) {
+      if (u.settle > 0) settleStep(game, u, def, index, near, span);
       if (u.captureWait != null) captureWaitStep(game, u);
       if (u.alignFacing != null) { u.yaw = turn(u.yaw, u.alignFacing, DT * span * 1.25); if (Math.abs(angleDelta(u.yaw,u.alignFacing)) < .015) u.alignFacing = null; }
       u.vx = u.vz = u.speed = 0; nIdle++; continue;
@@ -886,8 +912,15 @@ function unitMotion0(game, span) {
     // they retarget once the target dies instead of packing up and walking into the enemy (mortars still re-lay).
     if (!def.air && (!u.tacticalResume || def.setup) && u.mode === 'assault') {
       const target = u.target && (game.units.get(u.target) || game.buildings.get(u.target));
+      // fb/jank (2026-12-27, "storm group slow to reach a breach, sometimes never"): an attack-moving unit halted for
+      // every target in range, buildings included, so the first men through a breach stopped in its mouth to shoot the
+      // depot beyond and the whole storm group piled up behind them, pushing through each other (probe: 0 of 4 assaults
+      // got 90% of the group inside the walls). It now halts only for what fights back (units, armed structures) and for
+      // a crew-served gun; an unarmed building is fired on while it walks on (the assault pace). A unit an ally behind it
+      // is pressing against (u.pressedUntil: queued behind it, held) walks on too instead of holding the gap.
       if (target && (game.time - u.lastCombat < 2.1 || def.setup && (u.setupUntil || u.deployed)) &&
-        distance(u, target) < def.range + (def.setup ? .45 : 0) && (game.sees(game.civs[u.owner], target) || def.setup && u.deployed)) { u.vx = u.vz = u.speed = 0; continue; }
+        distance(u, target) < def.range + (def.setup ? .45 : 0) && (game.sees(game.civs[u.owner], target) || def.setup && u.deployed) &&
+        (def.setup || !(u.pressedUntil > game.time) && (target.isUnit || armedStructure(target)))) { u.vx = u.vz = u.speed = 0; continue; }
       if (def.setupHold && u.deployed && game.time - u.lastCombat < def.setupHold) { u.vx = u.vz = u.speed = 0; continue; }
     }
     // R30: a deployed launcher (def.pack, the missile battery) stows its pod and raises its jacks before it drives off
@@ -966,35 +999,31 @@ function unitMotion0(game, span) {
     let desired = Math.atan2(dx, dz);
     const length = hyp(dx, dz);
     let followingSpeed = Infinity;
+    let laneFront = null, laneGap = 0, laneLat = 0, laneAlong = 0, laneLook = 0;   // fb/jank: the nearest body in the lane (below)
     const ghost = u.ghostUntil > game.time;
     let nearR = -1;   // Scale Phase 3: the radius of the query `near` holds (around the unit's start point), or -1
-    if (vehicle && !ghost) {
-      index.query(u.x,u.z,def.radius + .85,near); nearR = def.radius + .85;
+    // fb/jank (2026-12-27, follow and give way): every ground mover, infantry too, looks along its way for the nearest
+    // body in its lane (FOLLOW.look past touching). An ally ahead going the same way at a useful pace is followed (its speed
+    // along the lane, eased off when closer than FOLLOW.tight), so a column or a block marching together no longer runs
+    // into its own front rank, is refused, sidesteps and stops (measured: ~4 stop-starts a unit on a 13-hex march in open
+    // ground, and push-pasts through allies); anything else in the lane (an idle or held unit, one crossing or coming the
+    // other way, a hostile, a slow ally) is passed on the side away from it, starting before contact. Vehicles kept their
+    // swerve and their follow of vehicles; they now also follow infantry going their way at a useful pace instead of
+    // weaving round it. The side is chosen by where the body lies and kept while the avoid window lasts (it always started
+    // to the same side).
+    if (!ghost) {
+      const look = vehicle ? FOLLOW.lookVehicle : FOLLOW.lookFoot;
+      index.query(u.x,u.z,def.radius + look + .62,near); nearR = def.radius + look + .62;
       const sn = Math.sin(desired), cs = Math.cos(desired);
-      // Scale Phase 2 (perf, exact): near.find written as a loop (first match, same test), no closure per vehicle
-      let front;
+      // Scale Phase 2 (perf, exact): near.find written as a loop, no closure per unit; fb/jank: the nearest in the lane
+      let front = null, fGap = Infinity, fLat = 0;
       for (let i = 0; i < near.length; i++) {
         const v = near[i];
         if (v === u || v.hp <= 0) continue;
-        const x = dxBetween(u.x,v.x), z = v.z-u.z, gap = x*sn+z*cs;
-        if (gap > 0 && gap < def.radius+ACTION_UNITS[v.type].radius+.23 && Math.abs(x*cs-z*sn) < def.radius+ACTION_UNITS[v.type].radius+.03) { front = v; break; }
+        const rs = def.radius+ACTION_UNITS[v.type].radius, x = dxBetween(u.x,v.x), z = v.z-u.z, gap = x*sn+z*cs, lat = x*cs-z*sn;
+        if (gap > 0 && gap < rs+look && Math.abs(lat) < rs+.03 && gap - rs < fGap) { front = v; fGap = gap - rs; fLat = lat; }
       }
-      if (front) {
-        const sameDirection = (front.vx*sn+front.vz*cs) > .035;
-        if (sameDirection && game.allied(u.owner,front.owner) && ACTION_UNITS[front.type].move !== 'infantry') {
-          // match the vehicle ahead; only ease off when closer than a comfortable gap (no compounding slow-down down a column)
-          const x = dxBetween(u.x,front.x), z = front.z-u.z, gap = x*sn+z*cs, tight = gap < def.radius+ACTION_UNITS[front.type].radius+.10;
-          followingSpeed = Math.max(.015,hyp(front.vx,front.vz)*(tight ? .8 : 1));
-        }
-        // Vehicle motion (round 4): the swerve scales with how close and how central the blocker is (.2-1 of .70 rad)
-        // instead of all or nothing: an armoured car among allies weaved at +-90 deg/s on the full swerve
-        else {
-          const x = dxBetween(u.x,front.x), z = front.z-u.z, rs = def.radius+ACTION_UNITS[front.type].radius;
-          const close = 1 - (x*sn+z*cs)/(rs+.23), central = 1 - Math.abs(x*cs-z*sn)/(rs+.03);
-          const k = Math.min(1, Math.max(.2, close * .5 + central * .5));
-          u.avoidSide ||= 1; u.avoidUntil = game.time+.60; desired += .70*k*u.avoidSide;
-        }
-      } else if (u.avoidUntil > game.time) desired += .30*u.avoidSide*(u.avoidUntil-game.time)/.60;
+      if (front) { laneFront = front; laneGap = fGap; laneLat = fLat; laneAlong = front.vx*sn+front.vz*cs; laneLook = look; }
     }
     const c = game.nav.cost(u.tile, u.x, u.z, def);
     // HILLS_MOUNTAINS (2026-11-19): infantry climb hills at HILL_PACE off a road (a road keeps its own, faster pace)
@@ -1034,6 +1063,26 @@ function unitMotion0(game, span) {
       // (O(members x convoys) on these ticks) deleted nothing more.
       if (slotIn(phase, 200, span) && !convoySwept) { convoySwept = true; for (const [id, other] of convoys) if (phase - other.tick > 50) convoys.delete(id); }
     }
+    // fb/jank: follow or pass the body in the lane (found above), now the unit's own pace (terrain, convoy) is known: an
+    // ally going this way at FOLLOW.useful of that pace or better is followed, a slower one passed (a straggler closing up
+    // at its own speed no longer crawls behind the block's slowest)
+    if (laneFront) {
+      const fd = ACTION_UNITS[laneFront.type], rs = def.radius+fd.radius;
+      // infantry close to its own slot: the crowd there is the destination (the near-arrival rules), no swerve
+      const nearGoal = !vehicle && length < rs + .35;
+      if (game.allied(u.owner,laneFront.owner) && laneAlong > .035 && (vehicle && fd.move !== 'infantry' || laneAlong > FOLLOW.useful * pace)) {
+        // match the unit ahead; only ease off when closer than a comfortable gap (no compounding slow-down down a column)
+        followingSpeed = Math.max(.015, laneAlong * (laneGap < FOLLOW.tight ? .8 : 1));
+      }
+      // Vehicle motion (round 4): the swerve scales with how close and how central the blocker is (.2-1 of .70 rad)
+      // instead of all or nothing: an armoured car among allies weaved at +-90 deg/s on the full swerve
+      else if (!nearGoal) {
+        const close = 1 - (laneGap + rs)/(rs+laneLook), central = 1 - Math.abs(laneLat)/(rs+.03);
+        const k = Math.min(1, Math.max(.2, close * .5 + central * .5));
+        if (!(u.avoidUntil > game.time)) u.avoidSide = laneLat > 1e-4 ? -1 : laneLat < -1e-4 ? 1 : (u.avoidSide || (u.id & 1 ? 1 : -1));
+        u.avoidUntil = game.time+.60; desired += (vehicle ? .70 : FOLLOW.swerveFoot)*k*u.avoidSide;
+      }
+    } else if (!ghost && u.avoidUntil > game.time) desired += (vehicle ? .30 : FOLLOW.swerveFoot * .4)*u.avoidSide*(u.avoidUntil-game.time)/.60;
     // Motion pass (docs/art/MOTION.md, 2026-12-12): wheeled vehicles steer in arcs. Their yaw rate is capped by their speed
     // (no turning on the spot: ~5.5 m radius at speed) and they keep rolling through a hard corner (a creeping floor below);
     // tracked hulls keep pivoting
@@ -1082,7 +1131,7 @@ function unitMotion0(game, span) {
     const wreckPass = !def.air && u.wreckPassUntil > game.time;
     STEER.game = game; STEER.nav = nav; STEER.u = u; STEER.def = def; STEER.near = near; STEER.ghost = ghost;
     STEER.home = homeGround; STEER.ox = ox; STEER.oz = oz; STEER.hard = 0; STEER.soft = 0; STEER.r2 = stepR * stepR;
-    STEER.gate = null; STEER.gates = wix !== null && !def.air && wix.zoneA[u.tile] > 0;   // fb/citywalls
+    STEER.gate = null; STEER.blocker = null; STEER.last = last; STEER.dt = dt; STEER.gates = wix !== null && !def.air && wix.zoneA[u.tile] > 0;   // fb/citywalls
     game.nav.side = u.owner;   // fb/citywalls2: the step tests see the gates as this unit's side does
     const dir = vehicle ? (reversing || backing ? yaw + Math.PI : yaw) : desired;
     let nx = wrapX(ox + Math.sin(dir) * step), nz = oz + Math.cos(dir) * step;
@@ -1128,7 +1177,22 @@ function unitMotion0(game, span) {
       }
     }
     nSteps++;
-    if (!ok && !def.air) {
+    // fb/jank (queue, don't weave): held only by an ally ahead that is itself moving on along this unit's way (a column or
+    // a block slowing at its slots), the unit creeps on behind it at a fraction of its step, or waits, keeping its line:
+    // no sidestep out of the queue into its neighbours (the weave and facing flicks of a block at its slots), and no
+    // count toward push-past (it never ghosts through a moving ally)
+    let queued = false;
+    if (!ok && !def.air && ground0 && STEER.blocker && step > .0001) {
+      const bl = STEER.blocker, sd = Math.sin(dir), cd = Math.cos(dir);
+      if (bl.goal && game.allied(u.owner, bl.owner) && bl.vx * sd + bl.vz * cd > QUEUE.along && dxBetween(ox, bl.x) * sd + (bl.z - oz) * cd > 0) {
+        queued = true;
+        for (let k = 0; k < QUEUE.creep.length && !ok; k++) {
+          const cx = wrapX(ox + sd * step * QUEUE.creep[k]), cz = oz + cd * step * QUEUE.creep[k];
+          if (steerAllowed(cx, cz, wreckPass)) { nx = cx; nz = cz; ok = true; u.speed *= QUEUE.creep[k]; }
+        }
+      }
+    }
+    if (!ok && !def.air && !queued) {
       nSide++;
       const bias = u.id % 2 ? 1 : -1, back = reversing || backing ? Math.PI : 0;
       // Movement quality (2026-12-12): the sidestep that worked last tick is tried first (u.sideStep = its index + 1),
@@ -1159,7 +1223,7 @@ function unitMotion0(game, span) {
     }
     // Pass 5: no way round. Push through what holds the unit, if it is only wrecks and/or other units (never terrain or
     // structures), once it has been held long enough to have tried going round.
-    if (!ok && !def.air && step > .0001 && distance(u, u.goal) > PUSH.goal) {
+    if (!ok && !def.air && !queued && step > .0001 && distance(u, u.goal) > PUSH.goal) {
       const held = u.blocked + ticks;
       // Scale Phase 2 (perf, exact): (px, pz) was the first point tested; its ground verdict under the unit's own wreck
       // rule (ground0) and its bodies verdict (bodies0, worked out when ground0 held) are reused, the rest asked as before
@@ -1193,7 +1257,13 @@ function unitMotion0(game, span) {
     } else {
       u.vx = u.vz = 0;
       if (vehicle) u.speed = Math.max(0, u.speed - pace * dt * 3);
-      u.blocked += ticks; nBlocked++;   // ticks held (Round 6: tick-slot tests below over the ticks this step covers)
+      if (PATH_DIAG.on && PATH_DIAG.held) PATH_DIAG.held(game, u, STEER.blocker, ground0);
+      // fb/jank: an attack-moving ally standing to fire in this unit's way (a breach mouth, a street) is pressed on: it
+      // walks on (unitMotion's assault halt) for a moment instead of holding the gap for the whole group
+      const bl = STEER.blocker;
+      if (bl && !queued && bl.goal && bl.mode === 'assault' && bl.vx === 0 && bl.vz === 0 && game.allied(u.owner, bl.owner)) bl.pressedUntil = game.time + 1.5;
+      if (!queued) u.blocked += ticks;
+      nBlocked++;   // ticks held (Round 6: tick-slot tests below over the ticks this step covers)
       // Movement quality (2026-12-12): a blocked vehicle keeps its avoid side for 3 s (it reversed every 0.9 s and wove)
       if (vehicle && u.blocked % 30 < ticks) { u.avoidSide = -(u.avoidSide || 1); u.avoidUntil = game.time + .8; }
       // BACK: a back-out that hits something ends; a wheeled vehicle nosed into a wall with open ground behind starts one
@@ -1255,10 +1325,45 @@ function unitMotion0(game, span) {
     // the stuck watchdog counts ticks (STUCK): once per tick this step moved the unit through
     for (let k = 0; k < ticks && u.goal && !def.air; k++) stallCheck(game, u, def);
   }
-  STEER.game = STEER.nav = STEER.u = STEER.def = STEER.near = null;   // no reference kept past the tick
+  STEER.game = STEER.nav = STEER.u = STEER.def = STEER.near = STEER.blocker = null;   // no reference kept past the tick
   const S = game.navStats ??= {};
   S.motionIdle = (S.motionIdle || 0) + nIdle; S.motionSkip = (S.motionSkip || 0) + nSkip; S.motionSteps = (S.motionSteps || 0) + nSteps;
   S.motionSide = (S.motionSide || 0) + nSide; S.motionBlocked = (S.motionBlocked || 0) + nBlocked;
+}
+
+/**
+ * fb/jank (2026-12-27, "units drive through each other"): a unit that has just halted eases out of any other body it
+ * stands in, for up to SETTLE.ticks: it ended its move half-way through an ally (a push-past, the half clearance allowed
+ * on home ground, a slot it shared) and stood there for good, so a squad stood inside a tank, two tanks in one. Each tick
+ * it moves along the summed overlap (depth past SETTLE.gap of the two radii; its share by body size when the other one
+ * is moving or settling too, all of it against one that is not), at most SETTLE.rate a second, onto ground it can stand
+ * on. Stops at once when it touches nobody. One query a tick for a recently halted unit only; no allocation.
+ */
+export const SETTLE = Object.freeze({ ticks: 40, gap: .9, rate: .35, reach: .3 });
+function settleStep(game, u, def, index, near, span) {
+  u.settle -= span;
+  if (u.inside || u.deployed || u.setupUntil || def.air) { u.settle = 0; return; }
+  index.query(u.x, u.z, def.radius + SETTLE.reach, near);
+  let px = 0, pz = 0, any = false;
+  const mu = def.radius * def.radius;
+  for (let i = 0; i < near.length; i++) {
+    const v = near[i];
+    if (v === u || v.hp <= 0) continue;
+    const rv = ACTION_UNITS[v.type].radius, rs = (def.radius + rv) * SETTLE.gap;
+    const dx = dxBetween(v.x, u.x), dz = u.z - v.z, d2 = dx * dx + dz * dz;
+    if (d2 >= rs * rs) continue;
+    const d = Math.sqrt(d2), depth = rs - d, share = v.goal || v.settle > 0 ? rv * rv / (mu + rv * rv) : 1;
+    if (d > 1e-5) { px += dx / d * depth * share; pz += dz / d * depth * share; }
+    else { const a = (u.id * 2.39996) % (Math.PI * 2); px += Math.sin(a) * depth * share; pz += Math.cos(a) * depth * share; }
+    any = true;
+  }
+  if (!any) { u.settle = 0; return; }
+  const len = hyp(px, pz);
+  if (len < 1e-5) return;
+  const step = Math.min(len, SETTLE.rate * DT * span), nx = wrapX(u.x + px / len * step), nz = u.z + pz / len * step;
+  if (!game.nav.canMove(u, nx, nz, def)) return;
+  const ox = u.x, oz = u.z;
+  u.x = nx; u.z = nz; u.tile = tileAt(nx, nz); index.moved(u, ox, oz);
 }
 
 // Stuck recovery (directive §24/§25/§30, 2026-11-18). The old watchdog measured progress against the current

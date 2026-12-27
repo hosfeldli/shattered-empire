@@ -142,7 +142,7 @@ namespace SE.Runtime.UI
             bool gate = slot >= 5;
             return new RadialItem
             {
-                Id = "dslot:" + slot, Icon = "defense", Title = gate ? $"Gate turret on slot {slot}" : $"Turret on slot {slot}", Confirm = true,
+                Id = "dslot:" + slot, Icon = "defense", Title = gate ? $"Gate turret on slot {slot}" : $"Turret on slot {slot}",   // fb/jank: one click builds it (was Confirm: a second press)
                 Cost = post?["cost"], Seconds = ProtocolDecoder.Int(post?["time"], 22),
                 Detail = () => "Picks a path",   // short: the ring centre holds three lines (the full text is on the side card)
                 Info = () => "A concrete machine-gun emplacement on this defence slot. Once built it picks a path:\n"
@@ -154,9 +154,9 @@ namespace SE.Runtime.UI
                 {
                     int st = State();
                     if (st < 0) return "A turret stands on this slot";
-                    if (st == 1) return $"Requires a Tier {Tier(gate ? 1 : tier)} base";
+                    if (st == 1) return BaseLock(gate ? 1 : tier);
                     if (st == 2) return "A road crosses this slot";
-                    return "Click twice: the turret goes up here";
+                    return "Click: the turret goes up here";
                 },
                 Click = _ =>
                 {

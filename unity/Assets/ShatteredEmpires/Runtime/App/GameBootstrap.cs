@@ -930,6 +930,7 @@ namespace SE.Runtime.App
             // comfort settings: shake, flashes, edge pan, pan speed, weather, marker contrast
             rts.Shake = fx.Shake * GameSettings.ShakeScale;
             fx.ViewFocus = new float3(rts.Focus.x, rts.Focus.y, rts.Focus.z); fx.ViewDistance = rts.Distance;   // blasts shake by proximity to the view
+            if (atmosphere != null) fx.Gloom = atmosphere.Gloom;   // fb/jank: shell trails glow brighter at dusk and night
             fx.CloseView = (bodyCam != null && bodyCam.Active) || rts.Distance < 6f;   // trailer pass 4: close-camera effects (blast2, splash)
             fx.CloseEye = bodyCam != null && bodyCam.Active ? (float3)bodyCam.EyeMap : fx.ViewFocus;
             if (GameSettings.ReducedMotion) fx.Flash = Mathf.Min(fx.Flash, 0.15f);
@@ -1313,7 +1314,8 @@ namespace SE.Runtime.App
                         if (warheadLaunch) p = city != null && city.TrySiloShaftTop(e.Shooter, out var shaft) ? shaft
                             : e.HasOrigin ? new float3(e.Origin.X, world.GroundHeight(e.Origin.X, e.Origin.Z) + .45f, e.Origin.Z) : p;
                         string weapon = ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon], "cannon");
-                        if (weapon == "himars") { fbHimarsLaunch = Time.realtimeSinceStartup; fbHimarsShooter = e.Shooter; }   // visfix: -fb-shots frames its HIMARS shots on a launch
+                        if (weapon == "himars") { fbHimarsLaunch = Time.realtimeSinceStartup; fbHimarsShooter = e.Shooter; }
+                        if (fbStage != null) { fbArtyLaunch = Time.realtimeSinceStartup; fbArtyShooter = e.Shooter; fbArtyWeapon = weapon; }   // fb/jank: -fb-shots 'arty' frames from a launch   // visfix: -fb-shots frames its HIMARS shots on a launch
                         // airhimars: a HIMARS rocket leaves the next tube of its pod along the pod's axis (UnitRenderer.Launcher.cs)
                         float3 launchAxis = default;
                         if (weapon == "himars" && units != null && units.TryLauncherTube(session.Units, e.Shooter, out var tube, out launchAxis)) p = launchGround + tube;
@@ -1349,19 +1351,23 @@ namespace SE.Runtime.App
                         if (!e.Grenade && !rail && weapon != "missile" && weapon != "himars") fx.Muzzle(p, true, target-p);
                         // a structure's gun (the Artillery Emplacement's howitzer): a heavy shell and a bigger blast (2026-11-19)
                         bool emplacement = !session.Units.TryGet(e.Shooter, out _);
-                        if (emplacement && weapon == "howitzer") fx.ArtilleryBlast(p, target - p);
+                        // fb/jank: the howitzer's launch, out along the bore as drawn, much heavier (EffectsRenderer.Shells.cs HowitzerLaunch)
+                        bool heavyLaunch = weapon == "howitzer" && !PerfFlags.OffGunBlast;
+                        if (heavyLaunch) fx.HowitzerLaunch(p, lastBore, target, world.GroundHeight(p.x, p.z), emplacement);
+                        else if (emplacement && weapon == "howitzer") fx.ArtilleryBlast(p, target - p);
                         // a tank's main gun (2026-11-20 tank pass): a big muzzle blast, cyan-white on the autonomous tank
                         else if (weapon == "cannon" && session.Units.TryGet(e.Shooter, out var gunner) && session.Units.Types.Name(gunner.TypeIndex).Contains("tank"))
                             fx.TankGunBlast(p, target - p, session.Units.Types.Name(gunner.TypeIndex) == "autonomous_tank", ((gunner.Flags >> 17) & 7) == 6);   // world: hull-down (posture 6) dust only at the crest
                         // fb/flares: a missile the target's flares decoyed (server dc) closes on the aircraft, then swings onto the flares
                         if (e.Decoy && IsAirTarget(e.Target)) fx.DecoyedMissile(p, AirAim(e.Target, target), target, weapon, e.Flight);
-                        else fx.Projectile(e.Grenade ? p + new float3(0, .02f, 0) : p, target, weapon, e.Flight, emplacement, launchAxis, e.Delay, rail);
+                        else fx.Projectile(e.Grenade ? p + new float3(0, .02f, 0) : p, target, weapon, e.Flight, emplacement, weapon == "howitzer" ? lastBore : launchAxis, e.Delay, rail);
                         units.NoteShot(e.Shooter, e.Target, time, new Vector2(target.x, target.z));
                         audioDirector?.Play(weapon == "cannon" || weapon == "howitzer" || weapon == "atgun" || weapon == "fortgun" ? "cannon" : "launch", p, 0.9f, 5f, 2, rts.Distance, weapon == "himars" ? e.Delay : 0f);
                         // R29: mortars, field guns and SP guns throw a dust ring as they fire; their rounds whistle in over the
                         // last ~1.2 s of a long flight (AudioSynth.ShellWhistle), heard round the impact point
-                        if (!emplacement && (weapon == "mortar" || weapon == "howitzer" || weapon == "atgun"))
+                        if (!emplacement && !heavyLaunch && (weapon == "mortar" || weapon == "howitzer" || weapon == "atgun"))
                             fx.GunDustRing(p, target - p, weapon == "mortar", world.GroundHeight(p.x, p.z));
+                        if (heavyLaunch) audioDirector?.Play("rumble", p, .5f, 6f, 0, rts.Distance);   // the report's low thump
                         if ((weapon == "mortar" || weapon == "howitzer") && e.Flight > 1.4f)
                             audioDirector?.Play("whistle", target, .45f, 3f, 0, rts.Distance, e.Flight - 1.25f);
                         break;
@@ -1528,7 +1534,7 @@ namespace SE.Runtime.App
                         if (rts.Distance < 40f && Time.unscaledTime >= constructionFxAt && Near(at, Mathf.Min(reach, 45f)))
                         {
                             constructionFxAt = Time.unscaledTime + .3f;
-                            fx.StageDust(at, e.Radius); fx.UpgradeFlash(at, e.Radius, session.CivColor(e.Owner).xyz);
+                            fx.CompletionDust(at, e.Radius); fx.UpgradeFlash(at, e.Radius, session.CivColor(e.Owner).xyz);   // fb/jank: pale settling dust, not the destruction burst
                             audioDirector?.Construction(2, at, rts.Distance);   // fixall: construction sounds
                         }
                     }

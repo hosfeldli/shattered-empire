@@ -82,6 +82,37 @@ namespace SE.Runtime.Rendering
             return mesh;
         }
 
+        /// <summary>
+        /// fb/jank (2026-12-27): a model with every triangle that reaches past local z <paramref name="cutZ"/> left out (cached
+        /// apart from the whole model). The SP gun's merged turret LOD bakes its barrel at a fixed lay; cut off past the cabin's
+        /// face, the barrel is drawn as its own part and elevates. Null when the model is not authored.
+        /// </summary>
+        public static Mesh GetCut(string name, float cutZ)
+        {
+            string key = name + "#cut" + cutZ.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+            if (cache.TryGetValue(key, out var cached)) return cached;
+            Mesh mesh = null;
+            var asset = Resources.Load<TextAsset>("Models/" + name);
+            if (asset != null)
+            {
+                try { mesh = Decode(asset.bytes, name + " cut", cutZ); }
+                catch (Exception e) { Debug.LogWarning("Shattered Empires: model " + name + " unreadable (" + e.Message + ")"); }
+                Resources.UnloadAsset(asset);
+            }
+            cache[key] = mesh;
+            return mesh;
+        }
+
+        static int[] CutTriangles(Vector3[] positions, int[] index, float cutZ)
+        {
+            if (float.IsPositiveInfinity(cutZ)) return index;
+            var kept = new List<int>(index.Length);
+            for (int i = 0; i + 2 < index.Length; i += 3)
+                if (positions[index[i]].z <= cutZ && positions[index[i + 1]].z <= cutZ && positions[index[i + 2]].z <= cutZ)
+                { kept.Add(index[i]); kept.Add(index[i + 1]); kept.Add(index[i + 2]); }
+            return kept.ToArray();
+        }
+
         // ------------------------------------------------------------------ footprints (mirepile, 2026-12-20)
 
         /// <summary>Cells per side of a model's footprint grid (<see cref="TryFootprint"/>).</summary>
@@ -212,9 +243,9 @@ namespace SE.Runtime.Rendering
             Shader.SetGlobalTexture(AtlasId, atlas);
         }
 
-        static Mesh Decode(byte[] data, string name)
+        static Mesh Decode(byte[] data, string name, float cutZ = float.PositiveInfinity)
         {
-            if (data.Length >= 48 && data[0] == 'S' && data[1] == 'E' && data[2] == 'M' && data[3] == '2') return DecodeSem2(data, name);
+            if (data.Length >= 48 && data[0] == 'S' && data[1] == 'E' && data[2] == 'M' && data[3] == '2') return DecodeSem2(data, name, cutZ);
             if (data.Length < 12 || data[0] != 'S' || data[1] != 'E' || data[2] != 'M' || data[3] != '1') throw new FormatException("not an SEM1 mesh");
             int v = BitConverter.ToInt32(data, 4), n = BitConverter.ToInt32(data, 8);
             int expected = 12 + v * (12 + 12 + 4 + 4 + 8) + n * 4;
@@ -232,6 +263,7 @@ namespace SE.Runtime.Rendering
             // every SEM1 triangle arrives back-facing for Unity. With SE/InstancedLit's back-face culling the
             // outside was culled and the inside drawn: models read near-black (round HQ, vehicles, defenses).
             for (int i = 0; i < n; i += 3) { int t = index[i + 1]; index[i + 1] = index[i + 2]; index[i + 2] = t; }
+            index = CutTriangles(positions, index, cutZ);
             var mesh = new Mesh { name = name + " (Blender)", indexFormat = v > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
             mesh.SetVertices(positions); mesh.SetNormals(normals); mesh.SetColors(colors);
             mesh.SetUVs(0, uv); mesh.SetUVs(1, surfaces);
@@ -248,7 +280,7 @@ namespace SE.Runtime.Rendering
         /// vertex (u &lt; -0.5: this vertex keeps the vertex-colour path), then u32 indices. A missing layer degrades the whole
         /// model to its vertex colour (the exporter writes white there, so it shows as plain paint, never black).
         /// </summary>
-        static Mesh DecodeSem2(byte[] data, string name)
+        static Mesh DecodeSem2(byte[] data, string name, float cutZ = float.PositiveInfinity)
         {
             int v = BitConverter.ToInt32(data, 4), n = BitConverter.ToInt32(data, 8);
             int expected = 48 + v * (12 + 12 + 4 + 4 + 8 + 8) + n * 4;
@@ -271,7 +303,8 @@ namespace SE.Runtime.Rendering
                 if (layer >= 0 && uv2[i].x > -.5f) { surfaces[i].y = layer + 1; any = true; }
             }
             for (int i = 0; i < n; i++, o += 4) { int k = BitConverter.ToInt32(data, o); if ((uint)k >= (uint)v) throw new FormatException("index out of range"); index[i] = k; }
-            for (int i = 0; i < n; i += 3) { int t = index[i + 1]; index[i + 1] = index[i + 2]; index[i + 2] = t; }   // as SEM1
+            for (int i = 0; i < n; i += 3) { int t = index[i + 1]; index[i + 1] = index[i + 2]; index[i + 2] = t; }
+            index = CutTriangles(positions, index, cutZ);   // as SEM1
             var mesh = new Mesh { name = name + " (Blender, atlas " + layerName + ")", indexFormat = v > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
             mesh.SetVertices(positions); mesh.SetNormals(normals); mesh.SetColors(colors);
             mesh.SetUVs(0, uv); mesh.SetUVs(1, surfaces); mesh.SetUVs(2, uv2);

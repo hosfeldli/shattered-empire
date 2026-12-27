@@ -136,6 +136,27 @@ namespace SE.Runtime.Effects
         }
 
         /// <summary>
+        /// fb/jank (2026-12-27, trailer: "turret finishing construction gives a black puff"): a structure completed. The scaffold
+        /// is struck: a low ring of pale, sunlit dust rolls off the site and settles. It used <see cref="StageDust"/>, the
+        /// destruction-stage burst (grey masonry dust, a dark column, thrown chunks, a rubble spill and a shake), which read as a
+        /// black puff of smoke over a new turret.
+        /// </summary>
+        public void CompletionDust(float3 point, float r)
+        {
+            r = math.clamp(r, .12f, .7f);
+            float floor = GroundOr(point);
+            var g = new float3(point.x, floor, point.z);
+            int ring = 5 + (int)(r * 8);
+            for (int k = 0; k < ring; k++)
+            {
+                float a = k / (float)ring * 6.283f + R() * .5f;
+                float shade = .66f + R() * .08f;
+                Emit(g + new float3(math.cos(a) * r * .55f, .02f + R() * .03f, math.sin(a) * r * .55f), new float3(math.cos(a), .06f + R() * .08f, math.sin(a)) * (.16f + R() * .14f),
+                    (.05f + R() * .03f) * (.6f + r), .16f * (.6f + r), 1.4f + R() * .8f, new float3(shade, shade * .96f, shade * .88f), new float3(.74f, .72f, .67f), .32f, false, 0, 1.8f, .01f);
+            }
+        }
+
+        /// <summary>
         /// A building's model dropping to a worse destruction stage (CityRenderer.StageDust): a burst of masonry dust rolling
         /// out from its base and up its walls, a few chunks thrown and a small rubble spill, covering the mesh swap.
         /// r: the building's drawn radius (map units).

@@ -20,6 +20,10 @@ namespace SE.Runtime.UI
         static readonly string[] Defenses = { "guard_post", "bunker", "turret", "aa_battery", "sensor_post", "artillery_post", "repair_point" };   // fb/nooutpost: Field Repair in the Outpost's place
 
         static string Tier(int tier) => TierLabels[Mathf.Clamp(tier - 1, 0, 2)];
+        /// <summary>fb/jank (2026-12-27, trailer: "Requires Tier II" on a fresh base confused new players): what unlocks an
+        /// item gated on the empire's tier (the highest headquarters tier) and on this base's own tier, said as the action.</summary>
+        static string EraLock(int tier) => $"Unlocks when any headquarters reaches Tier {Tier(tier)}";
+        static string BaseLock(int tier) => $"Unlocks when this headquarters reaches Tier {Tier(tier)}";
 
         VisualElement objectiveLayer;
         bool layoutIsAction, layoutInitialized;

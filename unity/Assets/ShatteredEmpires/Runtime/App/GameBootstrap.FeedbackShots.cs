@@ -33,6 +33,7 @@ namespace SE.Runtime.App
         bool fbShotsStarted;
         JObject fbStage;
         float fbHimarsLaunch = -1f;   // the realtime of the last HIMARS launch the client presented (the "launch" event)
+        float fbArtyLaunch = -1f; int fbArtyShooter = -1; string fbArtyWeapon;   // fb/jank: the last gun launch presented (group 'arty')
         int fbHimarsShooter = -1;     // airhimars: and the battery that fired it
         float fbRailLaunch = -1f; int fbRailShooter = -1;   // fb/heli: the last round the client launched from an aircraft's rail, and its shooter
         // shots2 (2026-12-20): the Mire run ('fbmire'): the last Worm event (rise / impact / erupt / swat / die) and Spore
@@ -73,7 +74,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls" && battleKey != "fbbase1" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx" && battleKey != "fbconstruct" && battleKey != "fbflames") return false;
+            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls" && battleKey != "fbbase1" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx" && battleKey != "fbconstruct" && battleKey != "fbflames" && battleKey != "fbarty") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -117,7 +118,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "flames" ? "fbflames" : group == "construct" ? "fbconstruct" : group == "battlefx" || group == "fxweak" || group == "craters" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "baseground" ? "fbbase1" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
+            string RunOf(string group) => group == "arty" ? "fbarty" : group == "flames" ? "fbflames" : group == "construct" ? "fbconstruct" : group == "battlefx" || group == "fxweak" || group == "craters" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "baseground" ? "fbbase1" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -994,6 +995,58 @@ namespace SE.Runtime.App
             // facility in a level upgrade and the finished one beside them, and each defence on the field line (a turret at 45 %, a
             // bunker at 70, an AA battery at 20, a guard post at 90 and a finished turret), at combat and tactical zoom. Names
             // cons_<subject>_<zoom>.
+            // fb/jank (2026-12-27): the artillery ('fbarty', a firing line on a target group): an SP gun laying and firing close
+            // from the side and the rear quarter, the line at tactical zoom, the shells in flight over the target, each as a
+            // short frame sequence from a launch (arty_*_NN), plus the tank and field gun firing
+            if (Want("arty"))
+            {
+                int[] line = Ids("line");
+                var lineTypes = (fbStage?["lineTypes"] as JArray)?.ToObject<string[]>() ?? new string[0];
+                var arField = P(fbStage?["field"]); var arTarget = P(fbStage?["target"]);
+                float face = fbStage?["yaw"] != null ? (float)fbStage["yaw"] : 0f;
+                float front = YawAlong(-Mathf.Sin(face), -Mathf.Cos(face));
+                int Of(string type, int nth = 0) { for (int i = 0; i < line.Length && i < lineTypes.Length; i++) if (lineTypes[i] == type && nth-- == 0) return line[i]; return 0; }
+                IEnumerator FromLaunch(int shooter, string weapon, float giveUp)
+                {
+                    float seen = fbArtyShooter == shooter ? fbArtyLaunch : -2f, until = Time.realtimeSinceStartup + giveUp;
+                    while (!(fbArtyShooter == shooter && fbArtyLaunch != seen && fbArtyWeapon == weapon) && Time.realtimeSinceStartup < until) yield return null;
+                }
+                IEnumerator Sequence(string name, int frames, float every)
+                {
+                    for (int f = 0; f < frames; f++) { float t0 = Time.realtimeSinceStartup; yield return Shot(name + "_" + f.ToString("00")); while (Time.realtimeSinceStartup - t0 < every) yield return null; }
+                }
+                yield return Settle(4f);
+                int gun = Of("sp_artillery"), gun2 = Of("sp_artillery", 1), tank = Of("tank"), fieldGun = Of("field_gun"), mortar = Of("mortar_team");
+                var gp = gun > 0 ? UnitAt(gun) : null;
+                if (gp.HasValue)
+                {
+                    // laid at rest, then the lay for the target (the barrel elevated before its first round)
+                    AimAt(gp.Value, .1f, 1.3f, front - 90f, 8f); yield return Wait(.3f); yield return Shot("arty_sp_side_still");
+                    // close from the side: the launch (flash, smoke ring, dust kick, recoil) and the shell leaving along the bore
+                    AimAt(gp.Value, .1f, 1.6f, front - 90f, 8f);
+                    yield return FromLaunch(gun, "howitzer", 12f);
+                    yield return Sequence("arty_sp_side", 10, .06f);
+                    // the rear quarter, wider: the shell's climb and its trail
+                    AimAt(gp.Value + (arTarget - gp.Value) * .2f, .2f, 3.2f, front + 150f, 14f);
+                    yield return FromLaunch(gun2 > 0 ? gun2 : gun, "howitzer", 12f);
+                    yield return Sequence("arty_sp_rear", 14, .1f);
+                }
+                // the line at tactical zoom: launches readable, shells and trails across to the target
+                AimAt((arField + arTarget) * .5f, .1f, 7f, front - 70f, 34f);
+                yield return FromLaunch(gun, "howitzer", 12f);
+                yield return Sequence("arty_tactical", 16, .12f);
+                // the operational zoom: can the arcs still be tracked
+                AimAt((arField + arTarget) * .5f, .1f, 14f, front - 60f, 46f);
+                yield return FromLaunch(gun, "howitzer", 12f);
+                yield return Sequence("arty_operational", 10, .15f);
+                // the tank's main gun and the field gun (barrel-true muzzles), the mortar's lob
+                var tp = tank > 0 ? UnitAt(tank) : null;
+                if (tp.HasValue) { AimAt(tp.Value, .1f, 1.4f, front - 70f, 10f); yield return FromLaunch(tank, "cannon", 10f); yield return Sequence("arty_tank", 4, .05f); }
+                var fp = fieldGun > 0 ? UnitAt(fieldGun) : null;
+                if (fp.HasValue) { AimAt(fp.Value, .05f, 1.2f, front - 70f, 12f); yield return FromLaunch(fieldGun, "atgun", 10f); yield return Sequence("arty_fieldgun", 4, .05f); }
+                var mp = mortar > 0 ? UnitAt(mortar) : null;
+                if (mp.HasValue) { AimAt(mp.Value + (arTarget - mp.Value) * .3f, .2f, 3f, front - 80f, 14f); yield return FromLaunch(mortar, "mortar", 10f); yield return Sequence("arty_mortar", 10, .1f); }
+            }
             if (Want("construct"))
             {
                 var csHome = P(fbStage?["home"]);

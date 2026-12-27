@@ -263,9 +263,13 @@ namespace SE.Runtime.Cities
         }
 
         /// <summary>Where a defense's barrel ends when it fires at target (map space, x near the target).</summary>
-        public bool TryMuzzle(int shooter, float3 target, out float3 muzzle)
+        public bool TryMuzzle(int shooter, float3 target, out float3 muzzle) => TryMuzzle(shooter, target, out muzzle, out _);
+
+        /// <summary>fb/jank: as above, with the bore's direction for the Artillery Emplacement's howitzer (else zero), so its shell
+        /// leaves along the barrel (EffectsRenderer.LayAlongBore).</summary>
+        public bool TryMuzzle(int shooter, float3 target, out float3 muzzle, out float3 bore)
         {
-            muzzle = default;
+            muzzle = default; bore = default;
             if (!mounts.TryGetValue(shooter, out var m))
             {
                 // a bunker: the slit on the side facing the target (a demolished bunker's entry is dropped here)
@@ -292,6 +296,7 @@ namespace SE.Runtime.Cities
             }
             math.sincos(yaw, out float s, out float co);
             muzzle = m.Pivot + new float3(s * forward, up, co * forward);
+            if (m.Kind == TurretKind.Artillery) bore = math.normalize(new float3(s, .36f, co));   // the head's tube lays at atan .36 (build_defenses.py artillery_head)
             muzzle.x = world.Grid.NearX(muzzle.x, target.x);
             return true;
         }
