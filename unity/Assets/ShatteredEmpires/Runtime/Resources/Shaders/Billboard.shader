@@ -259,7 +259,9 @@ Shader "SE/Billboard"
                     // a flipbook tongue right in front of the lens shrinks (at the closest zoom it filled the frame as a column)
                     if (kind > 0.5 && p.shape.y > .5) q *= .45 + .55 * saturate(distance(centre, _WorldSpaceCameraPos) / 3.0);
                     float3 right = UNITY_MATRIX_V[0].xyz;
-                    float3 up = kind > 0.5 ? float3(0, 1, 0) : UNITY_MATRIX_V[1].xyz;
+                    // fb/jank (jank list 3): flames lean back toward the camera like the blast sprites do; standing bolt
+                    // upright, the high RTS view foreshortened burning HQs into flat sheets of flame cards
+                    float3 up = kind > 0.5 ? normalize(float3(0, 1, 0) + UNITY_MATRIX_V[1].xyz * .6) : UNITY_MATRIX_V[1].xyz;
                     world = centre + right * q.x + up * q.y;
                 }
                 o.positionWS = world;
