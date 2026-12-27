@@ -76,6 +76,14 @@ Shader "SE/Terrain"
             float2 u = f * f * (3.0 - 2.0 * f);
             return lerp(lerp(SE_Hash(i), SE_Hash(i + float2(1, 0)), u.x), lerp(SE_Hash(i + float2(0, 1)), SE_Hash(i + float2(1, 1)), u.x), u.y);
         }
+        // fixall (2026-12-27, burnt ground looked pixelated): value noise sits on a square lattice, so a sharp threshold of it
+        // (ash drifts, green shoots, coals) cuts square-cornered blocks. Two lattices, the second turned 37 degrees, averaged
+        // and stretched back to the same spread: round, organic blobs. Twice the cost, so only where it shows.
+        float SE_NoiseRound(float2 p)
+        {
+            float2 q = float2(p.x * .8 - p.y * .6, p.x * .6 + p.y * .8) * 1.07 + 17.3;
+            return saturate(.5 + (SE_Noise(p) + SE_Noise(q) - 1.0) * .72);
+        }
 
         // Shoreline lane (2026-12-22): height-based blending. At a transition the material whose surface stands higher wins
         // (grass tufts hold over sand, rock ledges over turf, sand in the hollows), over a soft band of the given depth, so
@@ -650,12 +658,20 @@ Shader "SE/Terrain"
                 // ragged at its edge; felled timber leaves dark forest litter; a burning hex glows with embers (added after
                 // lighting, below) under the flames EffectsRenderer.Wildfire draws.
                 half emberGlow = 0;
-                half4 fireG = (half4)SE_Fire(wp);
+                // fixall (burnt ground looked pixelated): the mask is one texel per hex and its odd rows sit half a hex over,
+                // so a straight lookup cut burnt ground into blocks and stair-steps. A four-tap tent over about a hex softens it
+                // everywhere (four lookups of a small texture), and inside fire ground a noise-warped tent makes the edge ragged
+                // and natural, blended in from the soft one so there is no seam where the branch starts
+                half4 fireG = (half4)((SE_Fire(wp + float3(.6, 0, .35)) + SE_Fire(wp + float3(-.6, 0, -.35)) + SE_Fire(wp + float3(-.35, 0, .6)) + SE_Fire(wp + float3(.35, 0, -.6))) * .25);
                 UNITY_BRANCH if (fireG.r + fireG.g + fireG.b > .004h)
                 {
+                    float2 fw = float2(SE_Noise(wp.xz * .9 + 1.7), SE_Noise(wp.xz * .9 - 3.1)) - .5;
+                    float3 fq = wp + float3(fw.x, 0, fw.y) * .9;
+                    half4 ragged = (half4)((SE_Fire(fq + float3(.55, 0, .32)) + SE_Fire(fq + float3(-.55, 0, -.32)) + SE_Fire(fq + float3(-.32, 0, .55)) + SE_Fire(fq + float3(.32, 0, -.55))) * .25);
+                    fireG = lerp(fireG, ragged, smoothstep(.004h, .06h, fireG.r + fireG.g + fireG.b));
                     // visfix 2026-12-19: scorched earth by stage (r: 1 fresh ash, .55 scrub, .2 young forest; GroundField)
-                    half an = (half)SE_Noise(wp.xz * 3.7 + 9.1) * .6h + (half)SE_Noise(wp.xz * 11.0 - 2.3) * .4h;
-                    half fine = (half)SE_Noise(wp.xz * 31.0 + 4.7);
+                    half an = (half)SE_NoiseRound(wp.xz * 3.7 + 9.1) * .6h + (half)SE_NoiseRound(wp.xz * 11.0 - 2.3) * .4h;
+                    half fine = (half)SE_NoiseRound(wp.xz * 31.0 + 4.7);
                     // a clear, ragged border where the fire stopped, with a band of singed, browned grass just outside it
                     half edgeN = (an - .5h) * .30h + (fine - .5h) * .08h;
                     half burnt = smoothstep(.13h, .27h, fireG.r + edgeN) * (1.0h - apron);
