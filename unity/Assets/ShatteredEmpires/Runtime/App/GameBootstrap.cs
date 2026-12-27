@@ -1383,7 +1383,6 @@ namespace SE.Runtime.App
                         var c = new float3(e.Destination.X, 0, e.Destination.Z);
                         c.y = session.World.GroundHeight(c.x, c.z);
                         fx.CleanSweep(c, e.Radius > 0 ? e.Radius : 2.6f);
-                        Debug.Log("clean sweep at " + c.x.ToString("0.0") + "," + c.z.ToString("0.0"));
                         break;
                     }
                     case "impact":
