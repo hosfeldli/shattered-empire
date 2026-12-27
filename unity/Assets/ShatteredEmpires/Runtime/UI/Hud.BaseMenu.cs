@@ -250,8 +250,8 @@ namespace SE.Runtime.UI
                     var r = Researching();
                     if (r.Id != 0) return $"Upgrading · {r.ResearchPct}%";
                     if (hosts().Length == 0) return engineers ? "Needs an operational headquarters" : "Train it here first (needs the building's tier)";
-                    if (Mathf.Max(c + 1, unitTier) > Age + 1) return $"Requires era {Tier(Mathf.Max(c + 1, unitTier))}";
-                    if (BaseTier() < c + 1) return $"Requires a Tier {Tier(c + 1)} base";
+                    if (Mathf.Max(c + 1, unitTier) > Age + 1) return EraLock(Mathf.Max(c + 1, unitTier));
+                    if (BaseTier() < c + 1) return BaseLock(c + 1);
                     if (hosts().All(b => b.ResearchKind != null)) return "The building is researching another upgrade";
                     return "Visible on the unit · applies to units trained here";
                 },
@@ -554,7 +554,7 @@ namespace SE.Runtime.UI
                 {
                     if (level >= 3) return "Fully upgraded";
                     if (Now().ResearchKind != null) return $"Upgrading · {Now().ResearchPct}%";
-                    if (next > Age + 1) return $"Requires era {Tier(next)}";
+                    if (next > Age + 1) return EraLock(next);
                     return null;
                 },
                 Progress = () => Now().ResearchKind == "path" ? Now().ResearchPct / 100f : -1f,
@@ -583,7 +583,7 @@ namespace SE.Runtime.UI
                     if (gun >= 3) return "Fully upgraded";
                     var h = HqOf(siteId);
                     if (h.ResearchKind == "gun") return $"Upgrading · {h.ResearchPct}%";
-                    if (session.Objectives.TryGetValue(siteId, out var s) && s.Tier < next) return $"Requires a Tier {Tier(next)} base";
+                    if (session.Objectives.TryGetValue(siteId, out var s) && s.Tier < next) return BaseLock(next);
                     if (h.ResearchKind != null) return "The headquarters is researching another upgrade";
                     return null;
                 },

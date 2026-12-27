@@ -41,7 +41,10 @@ namespace SE.Runtime.Military
                     float inner = wide == 1 ? .465f : .42f;
                     float band = .5f - inner;
                     stanceMeshes[0 * 2 + wide] = Dashes(wide == 1 ? 18 : 12, .62f, inner, .5f, "ring_dashed" + wide);
-                    stanceMeshes[2 * 2 + wide] = Dashes(wide == 1 ? 40 : 24, .34f, inner - band * .1f, .5f + band * .1f, "ring_dotted" + wide);
+                    // fb/jank (2026-12-27, trailer: "hold-fire/artillery stance rings show cog outlines that look odd at low angles"):
+                    // the dots were taller than the band (radially) and wider apart: teeth on a cog. Now small square dots on the
+                    // outer half of the band, closer together, read as a dotted line from any pitch
+                    stanceMeshes[2 * 2 + wide] = Dashes(wide == 1 ? 56 : 36, .46f, .5f - band * .55f, .5f, "ring_dotted" + wide);
                     // double: a slightly narrower outer band and a second band one band-width inside it
                     var mb = new MeshBuilder();
                     Arc(mb, 72, 1f, .5f - band * .75f, .5f);
