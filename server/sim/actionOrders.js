@@ -755,26 +755,34 @@ function deployLineBatched(game, group, points, opts) {
 // re-chase every 9 ticks per unit, and each attempt is up to five route searches: with many units facing an
 // unreachable target this was a standing repath storm that grew with the armies.
 const CHASE_BACKOFF = 40;
+// fb/jank (telemetry, match 96d292: 2,552 of 4,321 combat routes failed in one 10-minute block, almost all 'coarse'): a
+// target the coarse router cannot reach (behind walls, in a pocket, past the search bound) is not reached from any of
+// the stand-off spots round it either, and a target shuffling about by a metre reset the back-off. A hard failure
+// stops the spot loop, and backs off longer for a target that stays near where it failed.
+const CHASE_HARD_BACKOFF = 120, CHASE_HARD_NEAR2 = 9, CHASE_HARD_UNIT2 = 2.25;
+const HARD_FAILS = new Set(['coarse', 'cut', 'memo']);
 export function chase(game, u, target, range) {
   const d = ACTION_UNITS[u.type], len = distance(u, target);
   // inside a minimum range (def.minRange) the unit backs off: the stand-off spots below lie at range * .72 from the target
   if (len <= range * .90 && len >= (d.minRange || 0) && game.nav.clearShot(u, target)) return;
   const f = u.chaseFail;
   if (f && game.tickN - f.tick < CHASE_BACKOFF && (f.x - target.x) ** 2 + (f.z - target.z) ** 2 < 1 && (f.ux - u.x) ** 2 + (f.uz - u.z) ** 2 < 1) return;
+  if (f && f.hard && game.tickN - f.tick < CHASE_HARD_BACKOFF && (f.x - target.x) ** 2 + (f.z - target.z) ** 2 < CHASE_HARD_NEAR2 && (f.ux - u.x) ** 2 + (f.uz - u.z) ** 2 < CHASE_HARD_UNIT2) return;
   u.chaseFail = null;
   const a = Math.atan2(dxBetween(target.x, u.x), u.z - target.z);
   const angles = [0, .55, -.55, 1.08, -1.08];
+  let hard = false;
   for (const delta of angles) {
     const p = { x: wrapX(target.x + Math.sin(a + delta) * range * .72), z: target.z + Math.cos(a + delta) * range * .72 };
     const spot = game.nav.nearest(p, d, .50);
     if (!spot || !d.air && !game.nav.clearShot(spot, target)) continue;
     const path = budgetRoute(game, u, u, spot, d);
     if (path === DEFERRED) return DEFERRED;   // Pass 6: asked again on the unit's next chase turn
-    if (!path) continue;
+    if (!path) { if (!d.air && HARD_FAILS.has(game.nav.lastFail)) { hard = true; break; } continue; }
     startOrder(game, u, { goal: spot, mode: 'assault', path });
     return;
   }
-  u.chaseFail = { tick: game.tickN, x: target.x, z: target.z, ux: u.x, uz: u.z };
+  u.chaseFail = { tick: game.tickN, x: target.x, z: target.z, ux: u.x, uz: u.z, hard };
 }
 
 // Scale Phase 2, round 2: activity tiers. A ground unit cruising along its route in quiet country (no other side's unit

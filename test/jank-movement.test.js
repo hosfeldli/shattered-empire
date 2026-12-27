@@ -44,3 +44,24 @@ test('fbarty stages a firing line in range and the SP guns fire', () => {
   assert.ok(fired, 'an SP gun took a target');
   assert.ok(fb.targets.every((id) => g.units.get(id)?.hp >= before.get(id) * .85), 'targets kept alive');
 });
+
+test('a chase the coarse router cannot reach is not retried from every stand-off spot, nor every few seconds', async () => {
+  // telemetry, match 96d292: 2,552 of 4,321 combat routes failed in one 10-minute block, almost all 'coarse'
+  const { chase } = await import('../server/sim/actionOrders.js');
+  const g = fresh();
+  const me = g.civs[0], foe = g.civs[1];
+  const home = g.sites.find((s) => s.owner === me.id && s.hq);
+  g.units.clear(); g.movers.clear();
+  const u = g.spawn(me, 'rifle_squad', home, 2.4), t = g.spawn(foe, 'rifle_squad', home, 6);
+  assert.ok(u && t, 'two squads');
+  let calls = 0;
+  g.nav.route = () => { calls++; g.nav.lastFail = 'coarse'; return null; };
+  g.nav.mayRoute = () => true;
+  const tx = t.x, range = ACTION_UNITS.rifle_squad.range || 3;
+  for (let i = 0; i < 240; i++) {
+    g.tickN++;
+    t.x = tx + (i % 2 ? .8 : -.8);   // the target shuffles about inside its pocket
+    chase(g, u, t, range);
+  }
+  assert.ok(calls >= 1 && calls <= 4, `${calls} routes in 24 s of chasing an unreachable target`);
+});
