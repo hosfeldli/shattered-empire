@@ -111,8 +111,8 @@ Shader "SE/CraterGround"
                 acc = Over(acc, half3(.3h, .29h, .27h), m2.r * lerp(.25, .5, fine));
                 // fixall (craters faint on paving at tactical zoom): from afar, where the slab detail has faded, the blast's
                 // scorch round the hole carries it: a dark, ragged smudge that the fine relief replaces close up
-                float far = saturate((px - .003) * 120);   // 0 at combat zoom, 1 from tactical out (fine is still 1 there)
-                acc = Over(acc, half3(.19h, .17h, .15h), far * .68 * smoothstep(.04, .45, churn + (n1 - .5) * .2));
+                float far = saturate((distance(_WorldSpaceCameraPos.xyz, wp) - 4) / 6);   // 0 at combat zoom, 1 from tactical out (fine is still 1 there)
+                acc = Over(acc, half3(.19h, .17h, .15h), far * .78 * smoothstep(.02, .35, churn + (n1 - .5) * .2));
                 // slabs: each decides from the bowl under its own middle whether it is gone (the hole's edge follows the
                 // slab edges, crisp and jagged), broken and tipped, or whole
                 const float slabF = 9;

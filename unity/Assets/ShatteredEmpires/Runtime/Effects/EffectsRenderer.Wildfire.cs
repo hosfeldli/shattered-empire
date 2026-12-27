@@ -313,15 +313,11 @@ namespace SE.Runtime.Effects
                 float size = (1.25f + level * .45f) * (front ? 1.12f : 1f);
                 // the flat quad sits on the highest ground under it: at the centre height, faceted terrain rising inside the
                 // quad hid the glow there, and many overlapping glows clipped along the same facet lines into long straight edges
-                float h = .38f * size, y = GroundOr(p);
-                if (GroundAt != null)
-                    y = math.max(math.max(y, math.max(GroundAt(p.x + h, p.z), GroundAt(p.x - h, p.z))),
-                        math.max(GroundAt(p.x, p.z + h), GroundAt(p.x, p.z - h)));
-                p.y = y + .02f;
+                // fixall: laid on the slope (GlowOnGround), not level at the highest point (a level quad on a hillside floated
+                // over its downhill side and met the ground in a straight edge)
                 // a per-hex seed in the yaw: the shader's flicker and the texture's patches differ from hex to hex
                 float yaw = math.frac(math.sin(p.x * 12.9898f + p.z * 78.233f) * 43758.5453f) * 6.2832f;
-                fireGlow.Add(InstanceData.TRS(MapSpace.W(p), yaw, new float3(size, 1f, size),
-                    new float4(1f, .36f, .09f, (.25f + level * .5f) * zoomFade * (front ? 1.15f : .75f))));
+                fireGlow.Add(GlowOnGround(p, yaw, size, .035f, new float4(1f, .36f, .09f, (.25f + level * .5f) * zoomFade * (front ? 1.15f : .75f))));
             }
             if (spots) AddFlameSpotGlow(reach2);
             fireGlow.Upload();

@@ -124,7 +124,7 @@ namespace SE.Runtime.Effects
         // LongLife seconds) and a long ring (smoke, embers, dust). In one ring a 3 s smoke puff at the tail held up the slots of
         // every flame born after it, so a fire filled the ring with dead slots and evicted live smoke; split, each ring's window is
         // close to its live count (and fewer dead slots are drawn)
-        readonly ParticleRing alphaRing = new ParticleRing(8192), alphaLong = new ParticleRing(12288), addRing = new ParticleRing(6144), addLong = new ParticleRing(4096);
+        readonly ParticleRing alphaRing = new ParticleRing(8192), alphaLong = new ParticleRing(12288), addRing = new ParticleRing(8192), addLong = new ParticleRing(6144);
         const float LongLife = 1.1f;
         public int Budget => alphaRing.Capacity + alphaLong.Capacity + addRing.Capacity + addLong.Capacity;
         /// <summary>How full the alpha (smoke and dust) rings are, 0..1: the fuller of the two.</summary>
@@ -229,7 +229,9 @@ namespace SE.Runtime.Effects
                 Stretch = new float4(MapSpace.W(mapStretch), flags),
                 Ground = kind == BlastSprite ? BlastGround(floorY) : new float4(floorY, 0, 0, 0),   // the blast sprite's frame, ground and pivot (Explosions.cs)
             };
-            if (!(additive ? (life < LongLife ? addRing : addLong) : (life < LongLife ? alphaRing : alphaLong)).Write(g, born + life)) Skipped++;
+            // by when it dies, not its life: a particle born later in a sequence (emitDelay) holds its slot until then
+            bool brief = emitDelay + life < LongLife;
+            if (!(additive ? (brief ? addRing : addLong) : (brief ? alphaRing : alphaLong)).Write(g, born + life)) Skipped++;
         }
 
         /// <summary>Seconds after now that particles emitted next are born (0 = at once); set around a call, then reset.

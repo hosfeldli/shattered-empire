@@ -155,10 +155,30 @@ namespace SE.Runtime.Effects
                 if (dx * dx + dz * dz > reach2) continue;
                 float fade = math.saturate((spotUntil[i] - fxClock) / .4f);
                 float size = s.w * 2.2f;
-                p.y = GroundOr(p) + .015f;
                 float yaw = math.frac(math.sin(p.x * 12.9898f + p.z * 78.233f) * 43758.5453f) * 6.2832f;
-                fireGlow.Add(InstanceData.TRS(MapSpace.W(p), yaw, new float3(size, 1f, size), new float4(1f, .38f, .1f, .32f * fade)));
+                fireGlow.Add(GlowOnGround(p, yaw, size, .015f, new float4(1f, .38f, .1f, .32f * fade)));
             }
+        }
+
+        /// <summary>
+        /// fixall (a straight-edged glow where a jet lands on a slope): a ground glow quad laid on the slope under it, tilted to
+        /// the ground's mean normal over the quad and lifted to the higher of its centre and its sides, instead of a level quad
+        /// that cut into the hillside along a straight line.
+        /// </summary>
+        InstanceData GlowOnGround(float3 p, float yaw, float size, float lift, float4 color)
+        {
+            float c = GroundOr(p);
+            var q = quaternion.RotateY(yaw);
+            if (GroundAt != null)
+            {
+                float e = math.max(.06f, size * .35f);
+                float xa = GroundAt(p.x + e, p.z), xb = GroundAt(p.x - e, p.z), za = GroundAt(p.x, p.z + e), zb = GroundAt(p.x, p.z - e);
+                var n = math.normalize(new float3(-(xa - xb) / (2f * e), 1f, -(za - zb) / (2f * e)));
+                var nu = MapSpace.W(n);
+                q = math.mul((quaternion)Quaternion.FromToRotation(Vector3.up, new Vector3(nu.x, nu.y, nu.z)), q);
+                c = math.max(c, (xa + xb + za + zb) * .25f);   // a hollow or a crest: over the higher of the middle and the sides
+            }
+            return InstanceData.TRS(MapSpace.W(new float3(p.x, c + lift, p.z)), q, new float3(size, 1f, size), color);
         }
 
         /// <summary>This frame's heat lights for the spots (EffectsRenderer.Lights.cs FlushLights), flickering.</summary>

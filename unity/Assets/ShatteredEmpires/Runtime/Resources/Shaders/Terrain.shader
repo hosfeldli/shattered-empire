@@ -713,13 +713,14 @@ Shader "SE/Terrain"
                     // takes the canopy's texture instead: crowns and gaps as lighter and darker mottling round the same tone (no
                     // darker hue: the user turned the dark ground cover down), and a touch richer green, so a wood reads as
                     // woodland against the smooth grass
-                    half fo = saturate(i.wood.r * 1.6h) * (1.0h - apron) * (1.0h - gone) * smoothstep(45.0h, 110.0h, (half)camDist);
+                    half fo = saturate(i.wood.r * 2.4h) * (1.0h - apron) * (1.0h - gone) * smoothstep(35.0h, 90.0h, (half)camDist);
                     if (fo > .004h)
                     {
                         half cn = (half)SE_Noise(wp.xz * 2.6 + 3.3) * .6h + (half)SE_Noise(wp.xz * 6.1 - 1.9) * .4h;
+                        cn = smoothstep(.28h, .72h, cn);   // crowns and gaps, not a soft wash
                         half lumF = dot(albedo, half3(.30h, .59h, .11h));
-                        half3 rich = lerp(half3(lumF, lumF, lumF), albedo, 1.18h);
-                        albedo = lerp(albedo, rich * (1.0h + (cn - .5h) * .62h), fo);
+                        half3 rich = lerp(half3(lumF, lumF, lumF), albedo, 1.12h);
+                        albedo = lerp(albedo, rich * (1.0h + (cn - .5h) * .7h), fo);
                     }
                 }
                 // blightatmo (2026-12-22): ground the Mire's slick has held goes grey and dead, ragged at its edge, and
