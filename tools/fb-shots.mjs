@@ -100,6 +100,10 @@ for (const biome of biomes) {
   // the flame troopers, a burning building and wreck, the forest fire and the burning base at mid zoom and at night (group
   // 'flames', about 2 minutes). Before frames: --perf-off=flames
   if (arg('scenario', '') === 'flames') args.push('-battle', 'fbflames', '-fb-only', 'flames');
+  // --scenario=arty (fb/jank, 2026-12-27): a firing line (SP guns, mortar, tank, field gun) on a target group ('fbarty'): the SP
+  // gun laying and firing close, the line at tactical and operational zoom, shells in flight (group 'arty', about 2 minutes).
+  // Before frames: --perf-off=arty (the old fixed barrel lay, muzzle offsets, arcs, launch and no trail)
+  if (arg('scenario', '') === 'arty') args.push('-battle', 'fbarty', '-fb-only', 'arty');
   if (arg('scenario', '') === 'rubbleold') args.push('-battle', 'fbrubbleold', '-fb-only', 'rubble', '-perf-off', 'rubble');
   // --scenario=art (artaudit, 2026-12-23): every ring facility, field structure, infantry type and aircraft, settlements, point sites, a bridge (group 'art', about 4 minutes)
   if (arg('scenario', '') === 'art') args.push('-battle', 'fbart');

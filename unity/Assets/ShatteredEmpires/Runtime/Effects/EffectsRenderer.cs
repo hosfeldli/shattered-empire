@@ -457,13 +457,16 @@ namespace SE.Runtime.Effects
         {
             // smoke pass (2026-11-17): steam 2.2-3.3 s at .38 (was 3-4.5 s at .5); soot 3.5-4.9 s at .24 and a
             // slower spread (was 5-7 s at .32): about half the haze over working industry and smouldering ruins
+            // fb/jank (2026-12-27, trailer: "power-plant chimney smoke column hides the HQ"): the industry plumes are thinner and
+            // lean further downwind (a narrower start, less opacity, a stronger wind share), so a stack beside the headquarters
+            // no longer stands a solid column in front of it from the battle camera
             float g = R() * 0.08f;
             if (steam)
-                Emit(p + new float3(R() - 0.5f, 0, R() - 0.5f) * size * 0.4f, new float3(windMap.x * 0.25f, 0.35f + R() * 0.15f, windMap.z * 0.25f), size * 0.5f, size * 0.9f, 2.2f + R() * 1.1f,
-                    new float3(0.92f, 0.92f, 0.9f), new float3(0.85f, 0.86f, 0.88f), 0.38f, false, 0, 0.6f, 0.05f);
+                Emit(p + new float3(R() - 0.5f, 0, R() - 0.5f) * size * 0.3f, new float3(windMap.x * 0.4f, 0.36f + R() * 0.14f, windMap.z * 0.4f), size * 0.4f, size * 0.85f, 2f + R() * 1f,
+                    new float3(0.92f, 0.92f, 0.9f), new float3(0.85f, 0.86f, 0.88f), 0.27f, false, 0, 0.6f, 0.05f);
             else
-                Emit(p, new float3(windMap.x * 0.3f, 0.3f + R() * 0.1f, windMap.z * 0.3f), size * 0.25f, size * 0.55f, 3.5f + R() * 1.4f,
-                    new float3(0.22f + g, 0.21f + g, 0.20f + g), new float3(0.46f, 0.45f, 0.44f), 0.24f, false, 0, 0.3f, 0.04f);
+                Emit(p, new float3(windMap.x * 0.42f, 0.3f + R() * 0.1f, windMap.z * 0.42f), size * 0.22f, size * 0.5f, 3.2f + R() * 1.2f,
+                    new float3(0.22f + g, 0.21f + g, 0.20f + g), new float3(0.46f, 0.45f, 0.44f), 0.19f, false, 0, 0.3f, 0.04f);
         }
 
         // ------------------------------------------------------------------ weather

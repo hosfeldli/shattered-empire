@@ -57,6 +57,17 @@ namespace SE.Runtime.Military
                 var lod1 = ModelLibrary.Get(VLodNames[i] + "_lod1");
                 if (lod1 == null) continue;   // not authored (or unreadable): the old path draws this type
                 var lod2 = ModelLibrary.Get(VLodNames[i] + "_lod2");
+                if (i == (int)VLod.HowitzerTop && !PerfFlags.OffGunLay)
+                {
+                    // fb/jank: the SP gun's turret without its baked barrel (cut past the cabin face); the barrel is drawn as its
+                    // own part and lays for range (UnitRenderer.GunLay.cs)
+                    var cut1 = ModelLibrary.GetCut(VLodNames[i] + "_lod1", HowitzerCabinFace);
+                    if (cut1 != null)
+                    {
+                        lod1 = cut1; howitzerTopCut = true;
+                        if (lod2 != null) lod2 = ModelLibrary.GetCut(VLodNames[i] + "_lod2", HowitzerCabinFace) ?? lod2;
+                    }
+                }
                 bool trim = i == (int)VLod.TankTrim || i == (int)VLod.AutoTrim || i == (int)VLod.TankTrimBase || i == (int)VLod.TankTrimTop
                     || i == (int)VLod.AutoTrimBase || i == (int)VLod.AutoTrimTop;
                 merged[i] = new InstanceBatch(lod1, RenderResources.UnitInstanced, 64)
@@ -209,6 +220,9 @@ namespace SE.Runtime.Military
                 var paint = atlasSplit ? TeamMarking(team) : VehiclePaint(kind, body);
                 PutLod(baseLod, at, rot, size, paint);
                 PutLod(topLod, at, swivel, new float3(scale), paint);
+                // fb/jank: the SP gun's barrel lays for range out here too (its turret LOD is cut); the tanks' muzzles recorded
+                if (kind == Kind.SpGun ? howitzerTopCut : kind == Kind.Tank || kind == Kind.AutoTank)
+                    GunBarrel(kind, slot, at, swivel, scale, BarrelRecoil(kind, shotAge), paint, kind == Kind.SpGun);
                 if (trimBase != VLod.Count && (!atlasSplit || kind == Kind.AutoTank))
                 {
                     var trimColor = TankTrimColor(kind, team);

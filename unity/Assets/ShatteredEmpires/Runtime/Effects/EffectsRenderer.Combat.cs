@@ -30,6 +30,9 @@ namespace SE.Runtime.Effects
             // swings off onto the flares behind it (To) and bursts there (the server's 'impact' with o 'decoy')
             public bool Decoy;
             public float3 Bend;
+            // fb/jank (2026-12-27): a howitzer shell laid along its gun's bore: Bend is the correction that bends the parabola's
+            // start onto the bore (FlightPosition: + Bend t(1-t)^2, nothing at the target)
+            public bool Laid;
         }
         readonly Flight[] flights = new Flight[512];
         int flightCount;
@@ -66,7 +69,7 @@ namespace SE.Runtime.Effects
                 // a missile battery round climbs out, cruises and dives (MissileHeight); a strategic missile lofts high.
                 // R29 (2026-12-18): indirect fire flies a true parabola (FlightPosition) whose apex grows with range: the mortar
                 // a steep high-angle lob (~.6 x range), the howitzer a long arc (~.36 x range)
-                Arc = weapon == "grenade" ? .06f + distance * .22f : strategic ? math.min(13, distance * .48f) : himars ? math.min(7.5f, 2.4f + distance * .62f) : missile ? math.min(4.2f, .9f + distance * .36f) : weapon == "mortar" ? math.min(5f, .4f + distance * .6f) : weapon == "howitzer" ? math.min(4.4f, .3f + distance * .36f) : weapon == "bombs" ? .20f : .03f,
+                Arc = weapon == "howitzer" && !PerfFlags.OffGunLay ? HowitzerArc(from, to, launchAxis) : weapon == "grenade" ? .06f + distance * .22f : strategic ? math.min(13, distance * .48f) : himars ? math.min(7.5f, 2.4f + distance * .62f) : missile ? math.min(4.2f, .9f + distance * .36f) : weapon == "mortar" ? math.min(5f, .4f + distance * .6f) : weapon == "howitzer" ? math.min(4.4f, .3f + distance * .36f) : weapon == "bombs" ? .20f : .03f,
                 Rocket = weapon == "warhead" || missile || weapon == "rockets" || weapon == "aam" || weapon == "drone_strike" || weapon == "at_rocket",
                 Strategic = strategic,
                 Warhead = weapon == "warhead",
@@ -75,6 +78,7 @@ namespace SE.Runtime.Effects
                 Himars = himars, Dir = himars ? (math.lengthsq(launchAxis) > 1e-6f ? math.normalize(launchAxis) : DefaultLaunchAxis(from, to)) : default,
                 Age = himars ? -math.max(0f, delay) : 0f,
             };
+            if (weapon == "howitzer" && !PerfFlags.OffGunLay) LayAlongBore(ref flights[flightCount - 1], launchAxis);
             rail &= !himars && !strategic && math.lengthsq(launchAxis) > 1e-6f;
             if (rail)
             {

@@ -678,6 +678,7 @@ namespace SE.Runtime.Military
                 if (kind == Kind.Launcher) wantTurret = LauncherAim(s, u.Flags, moving, yaw[s], wantTurret, aimRange);
                 TurretSlew(s, kind, wantTurret, time, dt);
                 if (kind == Kind.Tank || kind == Kind.AutoTank) GunElevate(s, aimDy, aimRange, dt);   // bodycam2 (UnitRenderer.Vehicles.cs)
+                else if (kind == Kind.SpGun && !PerfFlags.OffGunLay) GunLay(s, aimRange, dt);   // fb/jank: the barrel lays for range (UnitRenderer.GunLay.cs)
                 if (kind == Kind.AirDefense) AirDefenseStep(s, aimSlot, aimRange);   // gun elevation (UnitRenderer.AirDefense.cs)
                 float4 team = civColor(u.Owner);
                 float hp = Mathf.Clamp01(u.Hp / 100f);
@@ -1726,16 +1727,13 @@ namespace SE.Runtime.Military
             else if (tracked)
             {
                 var swivel = math.mul(rot, quaternion.RotateY(facing - turret[slot]));
-                float y = kind == Kind.AutoTank ? .362f : kind == Kind.SpGun ? .455f : .420f;
                 const float k = 1f;
                 var ring = at;
                 details[(int)(kind == Kind.AutoTank ? Detail.RemoteTurret : kind == Kind.SpGun ? Detail.HowitzerTurret : Detail.Turret)].Add(InstanceData.TRS(ring, swivel, new float3(.8f, 1f, 1f) * (scale * k), paint));
                 if (tank) details[(int)(kind == Kind.AutoTank ? Detail.RemoteTrim : Detail.TurretTrim)].Add(InstanceData.TRS(ring, swivel, new float3(.8f, 1f, 1f) * (scale * k), trim));
                 // barrel recoil: a sharp run-back, then a slower return to battery
                 float recoil = BarrelRecoil(kind, shotAge);   // UnitRenderer.Recoil.cs (effects pass): longer stroke, artillery more
-                var pivot = ring + math.rotate(swivel, new float3(0, y, .17f - recoil) * (scale * k));
-                DetailPart(kind == Kind.SpGun ? Detail.HowitzerBarrel : kind == Kind.AutoTank ? Detail.AutoBarrel : Detail.Barrel, pivot,
-                    math.mul(swivel, quaternion.RotateX(kind == Kind.SpGun ? -.25f : -.02f - gunElev[slot])), scale * k, paint);
+                GunBarrel(kind, slot, ring, swivel, scale * k, recoil, paint, true);   // drawn, and its muzzle recorded (UnitRenderer.GunLay.cs)
             }
             // team markings: a pair of bold squares on the glacis, readable from the RTS camera
             var wear = new float4(TeamWear(team.xyz), .12f);
