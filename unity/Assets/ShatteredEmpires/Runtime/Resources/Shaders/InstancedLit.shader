@@ -482,12 +482,17 @@ Shader "SE/InstancedLit"
                 }
                 // surface weather (world: weather pass 2026-12-12, SEWeatherSurface.hlsl): rain-dark, glossier materials
                 // and snow on roofs, hulls and canopies; no puddles on models. Only where the regional weather is live.
-                if (_SE_WxParams.z > .5)
+                // trailer 0.17: never on the body cam man's own arms and weapon (within a hand's reach of the lens): snow
+                // settled the rifle into a white blob filling the bottom of the frame in winter
+                bool ownKit = _Skinned > .5 && _SE_FirstPerson > .5 && distance(i.positionWS, _WorldSpaceCameraPos) < .12;
+                if (_SE_WxParams.z > .5 && !ownKit)
                 {
                     half metal = i.surface == 6u || i.surface == 8u ? 1.0h : 0.0h;
                     SESurfaceWeather sw = SE_SurfaceWeather(albedo, n, i.positionWS, _SE_Wetness, vegetation ? .3h : lerp(.55h, .15h, metal), 0);
                     smoothness = max(smoothness, (half)sw.gloss * (vegetation ? .3h : 1.0h));
                 }
+                // trailer 0.17: his own rifle a darker gunmetal (the light grey kit read as a white toy filling the frame's foot)
+                if (ownKit) albedo *= .6h;
                 half3 color = SE_Shade(SRGBToLinear(saturate(albedo)) * photoVariation, i.positionWS, n, vegetation ? 0 : i.color.a * _SE_CityPower);
                 half3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));
                 Light sun = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
@@ -511,7 +516,10 @@ Shader "SE/InstancedLit"
                 // drawn that close) an extra fill and a soft key from above, so the receiver, optic and handguard read as forms
                 half nearFill = _Skinned > .5 && _SE_FirstPerson > .5 ? (half)(.55 * (1 - saturate((distance(i.positionWS, _WorldSpaceCameraPos) - .012) / .02))) : 0;
                 half fill = (half)_SE_BodyCamFill + nearFill;
-                if (fill > 0) color += SRGBToLinear(saturate(albedo)) * photoVariation * (SE_Ambient(n) * fill * (vegetation ? .4h : 1.0h) + nearFill * .35h * saturate(n.y * .5h + .5h));
+                // trailer 0.17: the fill's ambient capped, so under a bright winter sky over snow (ambient far above 1) the
+                // camera man's own rifle and the trench walls are not washed out to white; dusk and summer are untouched
+                half3 fillAmb = SE_Ambient(n); fillAmb *= min(1.0h, .45h / max(max(fillAmb.r, max(fillAmb.g, fillAmb.b)), .01h));
+                if (fill > 0) color += SRGBToLinear(saturate(albedo)) * photoVariation * (fillAmb * fill * (vegetation ? .4h : 1.0h) + (ownKit ? .5h : 1.0h) * nearFill * .35h * saturate(n.y * .5h + .5h));
                 // lighting pass (2026-12-22): units a touch brighter than the land, with a soft sky fill on the side away from
                 // the (now stronger) sun so a squad seen against the light still reads
                 if (i.surface == 6u || i.surface == 8u)
