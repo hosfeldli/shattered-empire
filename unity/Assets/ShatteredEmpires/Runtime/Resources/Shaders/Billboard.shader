@@ -334,7 +334,9 @@ Shader "SE/Billboard"
                     float2 suv = GetNormalizedScreenSpaceUV(i.positionCS);
                     float scene = LinearEyeDepth(SampleSceneDepth(suv), _ZBufferParams);
                     float here = LinearEyeDepth(i.positionCS.z, _ZBufferParams);
-                    a *= saturate((scene - here) / .08);
+                    // fixall: a free billow fades into the ground over a depth that grows with it (a fireball on a slope met
+                    // the ground in a straight line: a camera-facing card cuts a planar slope along one)
+                    a *= saturate((scene - here) / (i.blast.y < 1.5 ? clamp(i.blast.w * .6, .08, .3) : .08));
                 }
                 return half4(SE_MixFog(rgb, i.fogCoord, SE_SunScatter(i.positionWS)), saturate(a));
             }

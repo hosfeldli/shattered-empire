@@ -51,6 +51,21 @@ namespace SE.Runtime.Effects
         float[] smoulderLevel;
         HexGrid smoulderGrid;
         static readonly float3 SmokeFoot = new float3(.085f, .075f, .068f), SmokeTop = new float3(.40f, .39f, .38f);
+        // fixall (2026-12-26, "wildfire reads as separate per-tree flames"): the fire front. A burning hex beside forest that
+        // has not burnt yet is on the front: its outer edges carry a line of low ground fire, its trees a taller crown fire and
+        // its ground the brighter glow, while the hexes behind the front burn lower. Each cluster of burning hexes also sends
+        // up one tall smoke column (a plume) that reads from the operational and strategic zooms. Worked out when the burning
+        // set changes; no allocation after the arrays grow.
+        int[] fireTile = new int[64];
+        byte[] fireEdges = new byte[64];
+        float2[] fireOut = new float2[64];
+        readonly Dictionary<int, int> fireIndex = new Dictionary<int, int>(256);
+        HexGrid fireGrid;
+        const int MaxPlumes = 8;
+        const float PlumeCell = 6f;
+        readonly float4[] plumeAt = new float4[MaxPlumes];   // x, z the cluster's blaze-weighted centre; y its radius; w its weight (hexes x blaze)
+        readonly float4[] plumeSum = new float4[MaxPlumes];
+        int plumeCount;
 
         /// <summary>Burning hexes for the frame (battlefield 'fb'); cheap when the revision has not moved.</summary>
         public void SetWildfire(TileValue[] burning, int revision, HexGrid grid)
@@ -64,13 +79,66 @@ namespace SE.Runtime.Effects
                 int n = firePos.Length;
                 while (n < burning.Length) n *= 2;
                 firePos = new float3[n]; fireLevel = new float[n];
+                fireTile = new int[n]; fireEdges = new byte[n]; fireOut = new float2[n];
             }
             foreach (var b in burning)
             {
                 if (b.Tile < 0 || b.Tile >= grid.N) continue;
                 firePos[fireCount] = new float3(grid.CenterX(b.Tile), 0, grid.CenterZ(b.Tile));
                 fireLevel[fireCount] = math.saturate(b.Value / 3f);
+                fireTile[fireCount] = b.Tile;
                 fireCount++;
+            }
+            FireFront(grid);
+        }
+
+        /// <summary>Which edges of each burning hex face forest still to burn (the front), and the smoke plumes' clusters.</summary>
+        void FireFront(HexGrid grid)
+        {
+            fireGrid = grid;
+            fireIndex.Clear();
+            for (int i = 0; i < fireCount; i++) fireIndex[fireTile[i]] = i;
+            for (int i = 0; i < fireCount; i++)
+            {
+                int t = fireTile[i], edges = 0;
+                float ox = 0f, oz = 0f;
+                for (int d = 0; d < 6; d++)
+                {
+                    int n = grid.Neighbor(t, d);
+                    if (n < 0 || fireIndex.ContainsKey(n)) continue;
+                    // ground that burnt a moment ago is behind the fire, not ahead of it
+                    if (smoulderLevel != null && n < smoulderLevel.Length && smoulderLevel[n] > 0f) continue;
+                    edges |= 1 << d;
+                    ox += grid.DxWrap(grid.CenterX(t), grid.CenterX(n)); oz += grid.CenterZ(n) - grid.CenterZ(t);
+                }
+                fireEdges[i] = (byte)edges;
+                float l = math.sqrt(ox * ox + oz * oz);
+                fireOut[i] = l > 1e-3f ? new float2(ox / l, oz / l) : float2.zero;
+            }
+            // the plumes: burning hexes gathered round anchors PlumeCell apart (a far one joins the nearest when all are taken)
+            plumeCount = 0;
+            for (int i = 0; i < fireCount; i++)
+            {
+                float w = .3f + fireLevel[i];
+                var p = firePos[i];
+                int best = -1; float bestD = float.MaxValue;
+                for (int j = 0; j < plumeCount; j++)
+                {
+                    float dx = grid.DxWrap(plumeAt[j].x, p.x), dz = p.z - plumeAt[j].z, d2 = dx * dx + dz * dz;
+                    if (d2 < bestD) { bestD = d2; best = j; }
+                }
+                if ((best < 0 || bestD > PlumeCell * PlumeCell) && plumeCount < MaxPlumes)
+                {
+                    best = plumeCount++;
+                    plumeAt[best] = new float4(p.x, 0, p.z, 0); plumeSum[best] = float4.zero;
+                }
+                float ax = plumeAt[best].x + grid.DxWrap(plumeAt[best].x, p.x);   // the hex's image nearest the anchor
+                plumeSum[best] += new float4(ax * w, p.z * w, w, 1f);
+            }
+            for (int j = 0; j < plumeCount; j++)
+            {
+                var s = plumeSum[j];
+                plumeAt[j] = new float4(s.x / s.z, math.min(2.2f, .55f * math.sqrt(s.w)), s.y / s.z, s.z);
             }
         }
 
@@ -110,7 +178,63 @@ namespace SE.Runtime.Effects
                 float d = math.sqrt(dx * dx + dz * dz);
                 if (d > reach) continue;
                 p.y = GroundOr(p);
-                budget -= ForestFlames(p, fireLevel[i], d < ViewDistance * .6f);
+                bool front = fireEdges[i] != 0, near = d < ViewDistance * .6f;
+                // behind the front the stand burns lower (the mass of the fire is its leading edge)
+                budget -= ForestFlames(p, front ? fireLevel[i] : fireLevel[i] * .55f, near, front);
+                if (front && FlameLook) budget -= FrontFire(i, p, near);
+            }
+            FirePlumes();
+        }
+
+        /// <summary>The front's ground fire: low, wide flame along a burning hex's outer edges, leaning out over the forest it
+        /// is about to take. Returns the particles spent.</summary>
+        int FrontFire(int i, float3 p, bool close)
+        {
+            int edges = fireEdges[i], spent = 0, t = fireTile[i];
+            float level = fireLevel[i];
+            int n = level > .6f ? 3 : 2;
+            for (int k = 0; k < n; k++)
+            {
+                // a random outer edge (the hex is about 1 across its flats: the edge's middle is .87 from its centre)
+                int d = (int)(R() * 6f) % 6;
+                for (int s = 0; s < 6 && (edges & (1 << d)) == 0; s++) d = (d + 1) % 6;
+                int nb = fireGrid.Neighbor(t, d);
+                if (nb < 0) continue;
+                float ex = fireGrid.DxWrap(fireGrid.CenterX(t), fireGrid.CenterX(nb)), ez = fireGrid.CenterZ(nb) - fireGrid.CenterZ(t);
+                float el = math.max(1e-3f, math.sqrt(ex * ex + ez * ez));
+                ex /= el; ez /= el;
+                float along = (R() - .5f) * 1.05f, inset = .72f + R() * .2f;
+                var at = new float3(p.x + ex * inset - ez * along, 0, p.z + ez * inset + ex * along);
+                at.y = GroundOr(at);
+                float sz = (.13f + R() * .1f) * (.6f + .4f * level);
+                var lean = new float3(ex * .05f + Wind.x * .05f, .1f + R() * .08f, ez * .05f + Wind.z * .05f);
+                spent += FlameVolume(at, sz, level, lean, .45f + R() * .35f, close);
+            }
+            return spent;
+        }
+
+        /// <summary>One tall smoke column per cluster of burning hexes, rising and leaning downwind: dark at its foot, grey and
+        /// wide where it spreads. It carries the fire out to the strategic zoom, where the per-hex columns thin out; close up
+        /// (where the camera is inside it) it gives way to them.</summary>
+        void FirePlumes()
+        {
+            float show = math.saturate((ViewDistance - 6f) / 8f);
+            if (show <= 0f || plumeCount == 0) return;
+            float wide = math.saturate((ViewDistance - 20f) / 60f);
+            for (int j = 0; j < plumeCount; j++)
+            {
+                var c = plumeAt[j];
+                if (c.w < 1.2f) continue;   // a hex or two smouldering: the per-hex wisps are enough
+                float strength = math.saturate(c.w / 10f);
+                if (R() > (.16f + .3f * strength) * show) continue;
+                float a = R() * 6.283f, r = c.y * math.sqrt(R());
+                var at = new float3(c.x + math.cos(a) * r, 0, c.z + math.sin(a) * r);
+                at.y = GroundOr(at) + .5f + R() * .3f;
+                float g = R() * .05f, k = 1f + wide * .5f;
+                // a narrow, fast-rising column that spreads only high up (a broad dark mass over the fire cost fill and hid the map)
+                var v = Wind * (.2f + R() * .08f) + new float3((R() - .5f) * .04f, .65f + .25f * strength + R() * .12f, (R() - .5f) * .04f);
+                Emit(at, v, (.16f + .12f * strength) * k, (.5f + .5f * strength) * k, 6f + R() * 2.5f, SmokeFoot + g, SmokeTop + g,
+                    (.16f + .1f * strength) * (.75f + .25f * wide), false, 0, .15f, .06f);
             }
         }
 
@@ -183,18 +307,17 @@ namespace SE.Runtime.Effects
                 if (viewPeriod > 0f) { float k = viewPeriod * math.round(dx / viewPeriod); dx -= k; p.x -= k; }
                 if (dx * dx + dz * dz > reach2) continue;
                 float level = fireLevel[i];
-                float size = 1.25f + level * .45f;
+                // fixall: the front glows brightest, shifted out toward the forest it is taking; behind it the bed dims to embers
+                bool front = fireEdges[i] != 0;
+                if (front) { p.x += fireOut[i].x * .2f; p.z += fireOut[i].y * .2f; }
+                float size = (1.25f + level * .45f) * (front ? 1.12f : 1f);
                 // the flat quad sits on the highest ground under it: at the centre height, faceted terrain rising inside the
                 // quad hid the glow there, and many overlapping glows clipped along the same facet lines into long straight edges
-                float h = .38f * size, y = GroundOr(p);
-                if (GroundAt != null)
-                    y = math.max(math.max(y, math.max(GroundAt(p.x + h, p.z), GroundAt(p.x - h, p.z))),
-                        math.max(GroundAt(p.x, p.z + h), GroundAt(p.x, p.z - h)));
-                p.y = y + .02f;
+                // fixall: laid on the slope (GlowOnGround), not level at the highest point (a level quad on a hillside floated
+                // over its downhill side and met the ground in a straight edge)
                 // a per-hex seed in the yaw: the shader's flicker and the texture's patches differ from hex to hex
                 float yaw = math.frac(math.sin(p.x * 12.9898f + p.z * 78.233f) * 43758.5453f) * 6.2832f;
-                fireGlow.Add(InstanceData.TRS(MapSpace.W(p), yaw, new float3(size, 1f, size),
-                    new float4(1f, .36f, .09f, (.25f + level * .5f) * zoomFade)));
+                fireGlow.Add(GlowOnGround(p, yaw, size, .035f, new float4(1f, .36f, .09f, (.25f + level * .5f) * zoomFade * (front ? 1.15f : .75f))));
             }
             if (spots) AddFlameSpotGlow(reach2);
             fireGlow.Upload();

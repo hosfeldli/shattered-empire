@@ -91,7 +91,24 @@ namespace SE.Runtime.Landscape
         public Mesh.MeshDataArray Meshes;                 // 0 detailed ground, 1 coarse ground, 2 water
         [ReadOnly] public NativeArray<VertexAttributeDescriptor> Layout;   // TerrainVertex layout (Burst needs a native array)
         [ReadOnly] public NativeArray<byte> Blocked;       // chunk-local: no trees (towns, roads, buildings: bits 1, 2), no rocks (bit 4: sites)
-        const byte TreeBlockBits = 3, RockBlockBit = 4;
+        const byte TreeBlockBits = 3, RockBlockBit = 4, ClearBit = 8;
+        /// <summary>fixall: discs (x, z, radius) kept free of trees and shrubs, first ClearingCount used; Blocked bit 8 marks the hexes they reach.</summary>
+        [ReadOnly] public NativeArray<float3> Clearings;
+        public int ClearingCount;
+
+        bool InClearing(int i, float x, float z)
+        {
+            if (ClearingCount == 0) return false;
+            int lr = i / W - Cy * Cs, lq = i % W - Cx * Cs;
+            if (lr < 0 || lr >= Cs || lq < 0 || lq >= Cs || (Blocked[lr * Cs + lq] & ClearBit) == 0) return false;
+            for (int k = 0; k < ClearingCount; k++)
+            {
+                float3 c = Clearings[k];
+                float dx = HexMath.DxWrap(c.x, x, Period, WrapFlag != 0), dz = z - c.y;
+                if (dx * dx + dz * dz < c.z * c.z) return true;
+            }
+            return false;
+        }
         // chunk-local burnt / felled ground (TerrainRenderer.Growth, feedback 2026-12-18 R1/R15/R52): bits 0-1 stage, bit 2 burnt, bits 3-8 fall dir + 1
         [ReadOnly] public NativeArray<ushort> Growth;
         // chunk-local, read and extended (perf pass 2): tree / groundcover slots already destroyed by a crater or a
@@ -761,7 +778,7 @@ namespace SE.Runtime.Landscape
                 // the edge: half of them pushed out toward the hex border, where the wood meets the field
                 if (wooded < 6 && (t & 1) == 0) { float push = .35f + .5f * (u + w); u = math.min(u * (1f + push), .98f - w); }
                 float x = cx + u * HexMath.CornerX[k] + w * HexMath.CornerX[k2], z = cz + u * HexMath.CornerZ[k] + w * HexMath.CornerZ[k2];
-                if (OnChannel(i, x, z) || math.abs(v.DamageHeight(i, x, z)) > .01f || v.OnTrenchWorks(i, x, z)) continue;
+                if (OnChannel(i, x, z) || math.abs(v.DamageHeight(i, x, z)) > .01f || v.OnTrenchWorks(i, x, z) || InClearing(i, x, z)) continue;
                 float y = v.GroundHeight(x, z);
                 if (AtWater(v, i, y, .04f)) continue;
                 float g = Hash(i * 149 + t, Seed + 124);
@@ -776,7 +793,7 @@ namespace SE.Runtime.Landscape
 
         void PutShrub(in TerrainView v, int i, int slot, float x, float z, float g, float big, ref int understory)
         {
-            if (OnChannel(i, x, z) || math.abs(v.DamageHeight(i, x, z)) > .01f || v.OnTrenchWorks(i, x, z) || AtWater(v, i, v.GroundHeight(x, z), .045f)) return;
+            if (OnChannel(i, x, z) || math.abs(v.DamageHeight(i, x, z)) > .01f || v.OnTrenchWorks(i, x, z) || InClearing(i, x, z) || AtWater(v, i, v.GroundHeight(x, z), .045f)) return;
             float sc = (.13f + g * .11f) * big * (Look == BiomeLook.Desert ? .85f : 1f);
             Understory[understory++] = InstanceData.TRS(MapSpace.W(x, v.GroundHeight(x, z) - .004f, z), MapSpace.Yaw(g * 6.283f + slot), new float3(sc, sc * (.8f + g * .35f), sc), ShrubColor(i, slot, g, false));
         }
@@ -1376,7 +1393,7 @@ namespace SE.Runtime.Landscape
                         // a point inside the hex; in woods (R12) the best of a few candidates for the stand field, so trees
                         // gather in clumps with gaps between them and draw back from an open edge
                         TreePosition(i, t, b, cx, cz, out float x, out float z);
-                        if (OnChannel(i, x, z)) continue;   // keep river channels and their wet margins clear
+                        if (OnChannel(i, x, z) || InClearing(i, x, z)) continue;   // keep river channels and their wet margins clear (fixall: and defence slots)
                         uint treeBit = StickyScars != 0 && t < 32 ? 1u << t : 0u;
                         if ((TreeScars[lr * Cs + lq] & treeBit) != 0 && gStage != 1 && gStage != 2) continue;   // destroyed earlier (felled and burnt woods draw their remains): stays destroyed (perf pass 2)
                         float y = v.GroundHeight(x, z);

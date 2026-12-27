@@ -42,12 +42,14 @@ def mesh(name):
     if name in meshes: return meshes[name]
     data = open(os.path.join(src, name + '.bytes'), 'rb').read()
     v, n = struct.unpack_from('<II', data, 4)
-    o = 12
+    sem2 = data[:4] == b'SEM2'                        # SEM2 (se_atlas.py): a 48-byte header and a float2 atlas UV per vertex
+    o = 48 if sem2 else 12
     pos = [struct.unpack_from('<3f', data, o + i * 12) for i in range(v)]; o += v * 12
     o += v * 12
     col = [struct.unpack_from('<4B', data, o + i * 4) for i in range(v)]; o += v * 4
     surf = [struct.unpack_from('<f', data, o + i * 4)[0] for i in range(v)]; o += v * 4
     uvs = [struct.unpack_from('<2f', data, o + i * 8) for i in range(v)]; o += v * 8
+    if sem2: o += v * 8
     idx = struct.unpack_from('<%dI' % n, data, o)
     me = bpy.data.meshes.new(name)
     me.from_pydata([(p[0], p[2], p[1]) for p in pos], [], [(idx[i], idx[i + 1], idx[i + 2]) for i in range(0, n, 3)])

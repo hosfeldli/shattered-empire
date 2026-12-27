@@ -26,6 +26,8 @@ namespace SE.Runtime.Effects
         public readonly bool Sink;
         readonly InstanceData[] items;
         readonly float[] born;
+        readonly float[] gone;   // fixall: when a swept-away mark (ExpireNear) is fully gone (0: never swept)
+        const float SweepFade = 1.2f;
         readonly int capacity;
         int head, count;
         bool pending;
@@ -40,6 +42,7 @@ namespace SE.Runtime.Effects
             Hold = hold; Fade = Math.Max(.01f, fade); Sink = sink;
             items = new InstanceData[this.capacity];
             born = new float[this.capacity];
+            gone = new float[this.capacity];
             batch.Grow(this.capacity);
         }
 
@@ -49,7 +52,7 @@ namespace SE.Runtime.Effects
             int slot;
             if (count < capacity) slot = (head + count++) % capacity;
             else { slot = head; head = (head + 1) % capacity; }
-            items[slot] = d; born[slot] = now;
+            items[slot] = d; born[slot] = now; gone[slot] = 0f;
             pending = true;
         }
 
@@ -58,7 +61,7 @@ namespace SE.Runtime.Effects
         {
             float life = Hold + Fade;
             while (count > 0 && now - born[head] >= life) { head = (head + 1) % capacity; count--; pending = true; }
-            bool fading = count > 0 && now - born[head] > Hold;
+            bool fading = count > 0 && now - born[head] > Hold || sweeping > now;
             if (!pending && !fading) return;
             // new marks show at once; fading alone is advanced in steps
             if (!pending && now - refreshedAt < RefreshEvery) return;
@@ -69,8 +72,10 @@ namespace SE.Runtime.Effects
             {
                 int slot = (head + i) % capacity;
                 float age = now - born[slot];
-                if (age <= Hold) { Batch.Add(items[slot]); continue; }
-                float t = Mathf.SmoothStep(0f, 1f, (age - Hold) / Fade);
+                float swept = gone[slot] > 0f ? Mathf.Clamp01((gone[slot] - now) / SweepFade) : 1f;
+                if (swept <= 0f) continue;
+                if (age <= Hold && swept >= 1f) { Batch.Add(items[slot]); continue; }
+                float t = 1f - (1f - Mathf.SmoothStep(0f, 1f, Mathf.Max(0f, age - Hold) / Fade)) * swept;
                 var d = items[slot];
                 if (Sink)
                 {
@@ -87,6 +92,26 @@ namespace SE.Runtime.Effects
         }
 
         public void Clear() { head = count = 0; pending = false; Batch.Clear(); }
+
+        float sweeping = float.NegativeInfinity;
+
+        /// <summary>fixall: the marks within r of a map point (x, z) fade away over about a second (a base founded over them
+        /// clears its ground), the nearest first so it reads as a sweep outward.</summary>
+        public void ExpireNear(float x, float z, float r, float now)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                int slot = (head + i) % capacity;
+                var d = items[slot];
+                float dx = d.Row0.w - x, dz = -d.Row2.w - z, dd = math.sqrt(dx * dx + dz * dz);
+                if (dd > r) continue;
+                float end = now + .25f + dd / r * .9f + SweepFade;
+                if (gone[slot] <= 0f || gone[slot] > end) gone[slot] = end;
+            }
+            sweeping = now + 1.15f + SweepFade;
+            refreshedAt = float.NegativeInfinity;
+            pending = true;
+        }
 
         public void Draw(WrapImages images) => Batch.DrawImages(images);
 

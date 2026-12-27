@@ -562,6 +562,8 @@ namespace SE.Runtime.Session
             SE.Runtime.Cities.CityRenderer.HoverSlotSite = SE.Runtime.Cities.CityRenderer.HoverSlot = -1;
             if (units.Selected.Count > 0) return 0;
             if (!cam.TryGround(InputFacade.MousePosition, out var point)) return 0;
+            // fixall: the quiet slots brighten as the pointer comes near them (CityRenderer.DefenceSlots)
+            SE.Runtime.Cities.CityRenderer.PointerX = point.x; SE.Runtime.Cities.CityRenderer.PointerZ = point.z; SE.Runtime.Cities.CityRenderer.PointerFrame = Time.frameCount;
             // fb/turrets: an empty defence slot under the cursor brightens (CityRenderer.DefenceSlots)
             if (NearestOwnDefenceSlot(point, out int slotSite, out int defSlot)) { SE.Runtime.Cities.CityRenderer.HoverSlotSite = slotSite; SE.Runtime.Cities.CityRenderer.HoverSlot = defSlot; return 0; }
             if (!NearestOwnParcel(point, out var site, out var parcel)) return 0;

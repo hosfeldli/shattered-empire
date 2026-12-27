@@ -140,6 +140,7 @@ namespace SE.Runtime.Cities
         void UpdateCells(Vector3 cameraPos, Landscape.TerrainRenderer terrain)
         {
             if (!world.Ready) return;
+            clearTerrain = terrain;   // fixall: the defence slots' tree clearings (CityRenderer.DefenceSlots.cs)
             if (epoch != world.Epoch)
             {
                 epoch = world.Epoch;
@@ -621,31 +622,38 @@ namespace SE.Runtime.Cities
         void StreetPiece(int t, float2 p0, float2 c, float2 p2, int cls, bool broken, int na, int nb, int pieces, bool endPier = false)
             => StreetRibbon(t, p0, c, p2, cls, broken, na, nb, endPier);
 
-        void ComposeBuilding(in BuildingRecord b)
+        /// <summary>Where a building stands and how it faces: its parcel in the hex, or its own position (fixall: shared by
+        /// <see cref="ComposeBuilding"/> and the construction sites, which place themselves exactly before any capture).</summary>
+        void ParcelPose(in BuildingRecord b, out float cx, out float cz, out float yaw, out float scale)
         {
-            if (b.IsWall) { WallPiece(b); return; }   // fb/citywalls: a city wall piece follows its own arc (CityRenderer.Walls.cs)
             var g = world.Grid;
-            float cx = g.CenterX(b.Tile), cz = g.CenterZ(b.Tile);
+            cx = g.CenterX(b.Tile); cz = g.CenterZ(b.Tile);
             int seed = DistrictPlanner.StableHash(Seed, b.Slot > 0 ? b.Slot : b.HasPosition ? b.Tile : b.Id, b.Tile);
             // the parcel: the widest side of the hex free of streets. The building sits there, scaled to the
             // room it has, fronting the streets that pass along the other side (organic city design §6.1–6.2)
-            float yaw;
             if (world.Road[b.Tile] != 0)
             {
                 RoadCurve.Parcel(world, b.Tile, out var pdir, out float room);
-                parcelScale = Mathf.Lerp(0.68f, 1f, room);
+                scale = Mathf.Lerp(0.68f, 1f, room);
                 float offset = Mathf.Lerp(0.2f, 0.06f, room);
                 cx += pdir.x * offset; cz += pdir.y * offset;
                 yaw = Mathf.Atan2(-pdir.x, -pdir.y);
             }
-            else { parcelScale = 1f; yaw = Hash(seed, 3) * 6.283f; }
+            else { scale = 1f; yaw = Hash(seed, 3) * 6.283f; }
             // no two parcels sit exactly alike: a small offset and turn, so the hex grid doesn't show through
             yaw += (Hash(seed, 5) - 0.5f) * 0.18f;
             cx += (Hash(seed, 6) - 0.5f) * 0.06f; cz += (Hash(seed, 7) - 0.5f) * 0.06f;
-            if (b.HasPosition) { cx = b.X; cz = b.Z; parcelScale = 1f; }
+            if (b.HasPosition) { cx = b.X; cz = b.Z; scale = 1f; }
             if (b.HasYaw) yaw = b.Yaw;
             // a defense near a road stands beside it, never on the carriageway
             if (b.HasPosition) { var side = RoadsidePosition(b, new float2(cx, cz)); cx = side.x; cz = side.y; }
+        }
+
+        void ComposeBuilding(in BuildingRecord b)
+        {
+            if (b.IsWall) { WallPiece(b); return; }   // fb/citywalls: a city wall piece follows its own arc (CityRenderer.Walls.cs)
+            ParcelPose(b, out float cx, out float cz, out float yaw, out parcelScale);
+            int seed = DistrictPlanner.StableHash(Seed, b.Slot > 0 ? b.Slot : b.HasPosition ? b.Tile : b.Id, b.Tile);
             if (capturing) { capX = cx; capZ = cz; capYaw = yaw; }   // fb/construct: where the site stands (CityRenderer.Construction.cs)
             var district = Districts.At(b.Tile);
             styleSeed = district?.Seed ?? seed;

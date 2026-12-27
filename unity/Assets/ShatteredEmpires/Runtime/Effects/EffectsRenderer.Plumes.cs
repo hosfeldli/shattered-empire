@@ -41,7 +41,7 @@ namespace SE.Runtime.Effects
             if (PerfFlags.OffPlumes || vigour <= 0f) return;
             BlastLod(p, out float zoomOut, out bool offView);
             if (offView) return;
-            float load = alphaRing.Window / (float)alphaRing.Capacity;
+            float load = AlphaLoad;
             if (load > .85f) return;
             // a billow every .35-.6 s per column (fewer zoomed far out, where each one is drawn larger)
             float rate = (kind == PlumeThread ? .26f : kind == PlumeRuin ? .3f : .42f) * (1f - zoomOut * .45f) * (load > .6f ? .5f : 1f);

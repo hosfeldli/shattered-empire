@@ -443,8 +443,8 @@ namespace SE.Runtime.UI
             if (session.Structures.Buildings.TryGetValue(fromBuilding, out var from) && from.HasPosition) { x = from.X; z = from.Z; }
             bool slot = fromSlot > 0 && SlotAt(site, fromSlot, out x, out z, out _);
             if (!slot) { x = from.HasPosition ? from.X : site.X; z = from.HasPosition ? from.Z : site.Z; }
-            wheel.Open(slot ? $"Defence slot {fromSlot} · {site.Name}" : "Perimeter · " + site.Name, slot ? "defense" : "fortify", PerimeterItems(siteId, fromBuilding, fromSlot), WorldAnchor(x, z, .3f));
-            wheel.SubjectDetail = () => slot ? "An empty defence slot · build a turret on it, then choose its path" : "Each turret chooses one path: anti-air, flamethrower or anti-vehicle";
+            wheel.Open(slot ? $"Defence slot {fromSlot} · {site.Name}" : from.HasPosition && from.PerimeterSlot > 0 ? $"Turret {from.PerimeterSlot} · {site.Name}" : "Perimeter · " + site.Name, slot ? "defense" : "fortify", PerimeterItems(siteId, fromBuilding, fromSlot), WorldAnchor(x, z, .3f));
+            wheel.SubjectDetail = () => slot ? "An empty defence slot · build a turret on it, then choose its path" : "Each turret chooses one path: anti-air, flamethrower or anti-vehicle, three levels deep";
         }
 
         void RefreshPerimeterWheel()
@@ -463,6 +463,17 @@ namespace SE.Runtime.UI
         List<RadialItem> PerimeterItems(int siteId, int fromBuilding = 0, int fromSlot = 0)
         {
             var list = new List<RadialItem>();
+            // fixall (2026-12-27, the user: "When I click on a turret just show that one"): a slot or a turret clicked in the
+            // world offers only itself. The base's other slots and turrets are a click away on the ground; the centre turret,
+            // gate turrets and walls are on the base wheel.
+            if (fromSlot > 0) { list.Add(SlotTurretItem(siteId, fromSlot)); return list; }
+            if (fromBuilding > 0 && session.Structures.Buildings.TryGetValue(fromBuilding, out var own) && own.Type == "city_turret" && own.PerimeterSlot > 0)
+            {
+                var item = TurretItem(own, own.PerimeterSlot);
+                item.Visible = null;   // a turret at level III still shows itself, greyed: "Fully upgraded"
+                list.Add(item);
+                return list;
+            }
             // fb/turrets: the empty defence slots, the one clicked first (a turret on each, PERIMETER_POST)
             if (session.Objectives.TryGetValue(siteId, out var slots) && slots.DefenceSlots != null)
             {

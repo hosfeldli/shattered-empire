@@ -10,7 +10,7 @@ namespace SE.Runtime.Cities
     /// fb/turrets (2026-12-26): the empty defence slots of the player's own bases, drawn on the ground as clear blue
     /// outlines with a turret symbol (server defenceSlots.js; the site record's 'dslots', ObjectiveSite.DefenceSlots).
     /// Clicking one (Commander.Selection, <see cref="PickDefenceSlot"/>) opens the perimeter wheel on it to build a turret.
-    /// Ready slots are bright blue and breathe slowly; slots the base's tier does not open yet are dim grey-blue; a slot a
+    /// Ready slots are blue, quiet until they matter (AnimateDefenceSlots); slots the base's tier does not open yet are dim grey-blue; a slot a
     /// road now crosses is a faint red. One instanced batch of SE/GroundDecal quads for the outlines and one for the
     /// symbols, a few dozen instances at most: no allocation per frame. -perf-off defslots turns it off.
     /// </summary>
@@ -86,7 +86,22 @@ namespace SE.Runtime.Cities
             return t;
         }
 
-        /// <summary>Per frame (from Animate): an outline and a symbol for every empty slot of the player's own bases.</summary>
+        /// <summary>
+        /// fixall (2026-12-27): how loudly the slots draw, set each frame by the Hud (Hud.TurretChoice PublishSlotFocus) and the
+        /// Commander. SlotEmphasis: a base whose slots show in full (its wheel open or the base selected), 0 every base, -1 none.
+        /// SlotFocusSite/SlotFocus: one slot clicked, only it draws; SlotFocus 0 (a turret clicked) draws none; -1 no focus.
+        /// The pointer's ground point (map space), valid on the frame it was set.
+        /// </summary>
+        public static int SlotEmphasis = -1, SlotFocusSite = -1, SlotFocus = -1, PointerFrame = -10;
+        public static float PointerX, PointerZ;
+
+        /// <summary>
+        /// Per frame (from Animate): an outline and a symbol for the empty slots of the player's own bases. Quiet by default
+        /// (fixall 2026-12-27, the user: "clear but not so busy"): a ready slot is a faint, still blue mark and a locked or
+        /// road-blocked one is not drawn. Near the pointer, with the base's wheel or the build wheel open, or with the base
+        /// selected, they come up in full: ready slots bright and breathing, locked ones grey, blocked ones red. A slot clicked
+        /// shows alone; a turret clicked hides them all.
+        /// </summary>
         void AnimateDefenceSlots(float time, float distance)
         {
             if (PerfFlags.OffDefenceSlots || !ActionRts) return;
@@ -95,32 +110,99 @@ namespace SE.Runtime.Cities
             slotRings.Clear(); slotIcons.Clear();
             // a slot is about a turret's pad across; from far out it grows so it still reads at tactical zoom
             float size = math.max(.95f, distance * .012f);
+            bool pointer = PointerFrame >= Time.frameCount - 1;
+            int focusSite = SlotFocusSite, focus = SlotFocus, emphasis = SlotEmphasis;
+            float dt = math.min(.1f, math.max(0f, time - slotFadeTime));
+            slotFadeTime = time;
+            if (focus == 0) { System.Array.Clear(SlotFade, 0, SlotFade.Length); slotRings.Upload(); slotIcons.Upload(); SyncSlotClearings(time); return; }
+            // the clicked slot is gone (a turret is going up on it): its base's slots show in full instead
+            if (focus > 0 && !HasSlot(focusSite, focus)) { emphasis = focusSite; focus = -1; }
             foreach (var s in objectiveByTile.Values)
             {
                 var d = s.DefenceSlots;
                 if (d == null || s.Memory) continue;
+                if (focus > 0 && s.Id != focusSite) continue;
+                bool siteLoud = emphasis == 0 || emphasis == s.Id;
                 for (int i = 0; i + 4 < d.Length; i += 5)
                 {
                     int slot = (int)d[i], state = (int)d[i + 4];
+                    if (focus > 0 && slot != focus) continue;
                     float x = d[i + 1], z = d[i + 2], yaw = d[i + 3];
                     bool hover = s.Id == HoverSlotSite && slot == HoverSlot;
+                    float near = 0f;
+                    if (pointer)
+                    {
+                        float dx = world.Grid.DxWrap(PointerX, x), dz = z - PointerZ;
+                        near = 1f - math.smoothstep(size * 1.3f, size * 3.4f, math.sqrt(dx * dx + dz * dz));
+                    }
+                    float target = hover || focus > 0 || siteLoud ? 1f : near;
+                    // eased per slot so the marks rise and settle rather than pop (about a fifth of a second)
+                    int key = (s.Id * 8 + slot) & (SlotFade.Length - 1);
+                    float e = SlotFade[key] = math.lerp(SlotFade[key], target, 1f - math.exp(-dt * 12f));
                     float4 col;
                     if (state == 0)
                     {
                         float breathe = .82f + .18f * math.sin(time * 2.4f + slot * 1.1f);
-                        col = hover ? new float4(.7f, .92f, 1f, 1f) : new float4(.28f, .66f, 1f, breathe);
+                        col = hover ? new float4(.7f, .92f, 1f, 1f) : new float4(math.lerp(new float3(.5f, .7f, .9f), new float3(.28f, .66f, 1f), e), math.lerp(.26f, breathe, e));
                     }
-                    else if (state == 1) col = hover ? new float4(.62f, .72f, .86f, .85f) : new float4(.48f, .58f, .72f, .5f);
-                    else col = new float4(1f, .35f, .3f, .4f);
+                    else if (state == 1) col = hover ? new float4(.62f, .72f, .86f, .85f) : new float4(.48f, .58f, .72f, .5f * e);
+                    else col = new float4(1f, .35f, .3f, (hover ? .7f : .5f) * e);
+                    if (col.w < .03f) continue;
                     var p = MapSpace.W(new float3(x, world.GroundHeight(x, z) + .025f, z));
-                    float k = hover ? size * 1.12f : size;
-                    slotRings.Add(InstanceData.TRS(p, time * (state == 0 ? .25f : 0f), new float3(k, 1, k), col));
+                    float k = size * (hover ? 1.12f : math.lerp(.8f, 1f, e));
+                    float ring = state == 0 ? math.lerp(.55f, 1f, e) : 1f;   // a quiet slot is mostly its symbol
+                    slotRings.Add(InstanceData.TRS(p, 0f, new float3(k, 1, k), new float4(col.xyz, col.w * ring)));
                     // the symbol faces out from the base, as the turret will
                     slotIcons.Add(InstanceData.TRS(p, MapSpace.Yaw(yaw), new float3(k * .62f, 1, k * .62f), new float4(col.xyz, math.min(1f, col.w + .1f))));
                 }
             }
             slotRings.Upload(); slotIcons.Upload();
+            SyncSlotClearings(time);
         }
+
+        readonly float[] SlotFade = new float[1024];
+        float slotFadeTime;
+
+        bool HasSlot(int siteId, int slot)
+        {
+            foreach (var s in objectiveByTile.Values)
+            {
+                if (s.Id != siteId || s.DefenceSlots == null || s.Memory) continue;
+                var d = s.DefenceSlots;
+                for (int i = 0; i + 4 < d.Length; i += 5) if ((int)d[i] == slot) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// fixall (2026-12-26): no tree stands over a defence slot. Trees are client scatter, so the terrain keeps a disc
+        /// round each empty slot of your bases, and round every perimeter turret (so the trees do not grow back against it
+        /// once the slot is filled), free of trees and shrubs (TerrainRenderer.SetClearings). Checked once a second; the
+        /// terrain rebuilds chunks only when the set changes. No allocation unless it does.
+        /// </summary>
+        void SyncSlotClearings(float time)
+        {
+            if (clearTerrain == null || time < nextClearSync) return;
+            nextClearSync = time + 1f;
+            slotClearings.Clear();
+            foreach (var s in objectiveByTile.Values)
+            {
+                var d = s.DefenceSlots;
+                if (d == null || s.Memory) continue;
+                for (int i = 0; i + 4 < d.Length && slotClearings.Count < MaxClearings; i += 5) slotClearings.Add(new float3(d[i + 1], d[i + 2], SlotClearRadius));
+            }
+            foreach (var b in structures.Buildings.Values)
+                if (b.Type == "city_turret" && b.HasPosition && slotClearings.Count < MaxClearings) slotClearings.Add(new float3(b.X, b.Z, SlotClearRadius));
+            // and a field position being built: no ferns or shrubs growing up through its pit and formwork
+            foreach (var s in buildSites.Values)
+                if (s.Field && !s.Memory && slotClearings.Count < MaxClearings) slotClearings.Add(new float3(s.X, s.Z, math.max(s.HalfW, s.HalfD) * 1.15f + .05f));
+            clearTerrain.SetClearings(slotClearings);
+        }
+        const int MaxClearings = 256;
+        const float SlotClearRadius = .8f;   // the outline's radius (.48) plus a canopy
+        readonly System.Collections.Generic.List<float3> slotClearings = new System.Collections.Generic.List<float3>();
+        float nextClearSync;
+        Landscape.TerrainRenderer clearTerrain;
 
         void DrawDefenceSlots(WrapImages images)
         {

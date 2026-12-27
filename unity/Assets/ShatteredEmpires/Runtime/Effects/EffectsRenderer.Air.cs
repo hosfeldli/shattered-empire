@@ -30,7 +30,7 @@ namespace SE.Runtime.Effects
             // jet-black ball of smoke that thins to grey (blast sprites, EffectsRenderer.Explosions), not flat grey discs
             if (!PerfFlags.OffExplosionFx)
             {
-                int billows = alphaRing.Window > alphaRing.Capacity * 3 / 5 ? 1 : close ? 3 : 2;   // a big air fight: the dark core only
+                int billows = AlphaLoad > .6f ? 1 : close ? 3 : 2;   // a big air fight: the dark core only
                 EmitBlast(p, float3.zero, .16f * scale, .5f * scale, .34f, new float3(.1f, .08f, .07f), new float3(.2f, .18f, .16f), .95f, 2.8f, 2f, 0, 12f + R() * 4f, false, .5f, -1e6f);
                 for (int k = 0; k < billows; k++)
                 {
@@ -45,7 +45,7 @@ namespace SE.Runtime.Effects
             int puffs = close ? 3 : 2;
             // perf (2026-12-19): in a big air fight, once the smoke ring is 60% full each shell keeps only its dark core
             // puff (same 5-8 s life), so long-lived flak smoke never pushes out older battle smoke
-            if (alphaRing.Window > alphaRing.Capacity * 3 / 5) puffs = 1;
+            if (AlphaLoad > .6f) puffs = 1;
             for (int k = 0; k < puffs; k++)
             {
                 float g = k == 0 ? .1f + R() * .04f : .2f + R() * .06f;

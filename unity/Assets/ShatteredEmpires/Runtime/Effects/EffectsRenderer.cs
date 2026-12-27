@@ -120,8 +120,15 @@ namespace SE.Runtime.Effects
         }
 
         /// <summary>Smoke, dust and debris (alpha blended) and fire, sparks and tracers (additive): 12k + 4k, the old 16k budget.</summary>
-        readonly ParticleRing alphaRing = new ParticleRing(12288), addRing = new ParticleRing(8192);   // flame2 pass 2: additive 4096 -> 8192 (tree-borne wildfire flames)
-        public int Budget => alphaRing.Capacity + addRing.Capacity;
+        // fixall (2026-12-26, big fires recycled particles early): each blend has a short ring (flames, flashes, sparks: under
+        // LongLife seconds) and a long ring (smoke, embers, dust). In one ring a 3 s smoke puff at the tail held up the slots of
+        // every flame born after it, so a fire filled the ring with dead slots and evicted live smoke; split, each ring's window is
+        // close to its live count (and fewer dead slots are drawn)
+        readonly ParticleRing alphaRing = new ParticleRing(8192), alphaLong = new ParticleRing(12288), addRing = new ParticleRing(8192), addLong = new ParticleRing(6144);
+        const float LongLife = 1.1f;
+        public int Budget => alphaRing.Capacity + alphaLong.Capacity + addRing.Capacity + addLong.Capacity;
+        /// <summary>How full the alpha (smoke and dust) rings are, 0..1: the fuller of the two.</summary>
+        float AlphaLoad => math.max(alphaRing.Window / (float)alphaRing.Capacity, alphaLong.Window / (float)alphaLong.Capacity);
         /// <summary>The particle clock (seconds of real time) that the shader evaluates ages against.</summary>
         float fxClock;
         float camXNow, periodNow;
@@ -139,7 +146,7 @@ namespace SE.Runtime.Effects
         float markClock;
         readonly System.Random rng = new System.Random(5);
         /// <summary>Particles in flight: the rings' live windows (an upper bound; slots that died out of order count until the tail passes them).</summary>
-        public int Live => alphaRing.Window + addRing.Window;
+        public int Live => alphaRing.Window + alphaLong.Window + addRing.Window + addLong.Window;
         /// <summary>Particles that made an older one give way because a ring was full.</summary>
         public int Skipped { get; private set; }
         public float Intensity = 1f;
@@ -222,7 +229,9 @@ namespace SE.Runtime.Effects
                 Stretch = new float4(MapSpace.W(mapStretch), flags),
                 Ground = kind == BlastSprite ? BlastGround(floorY) : new float4(floorY, 0, 0, 0),   // the blast sprite's frame, ground and pivot (Explosions.cs)
             };
-            if (!(additive ? addRing : alphaRing).Write(g, born + life)) Skipped++;
+            // by when it dies, not its life: a particle born later in a sequence (emitDelay) holds its slot until then
+            bool brief = emitDelay + life < LongLife;
+            if (!(additive ? (brief ? addRing : addLong) : (brief ? alphaRing : alphaLong)).Write(g, born + life)) Skipped++;
         }
 
         /// <summary>Seconds after now that particles emitted next are born (0 = at once); set around a call, then reset.
@@ -508,7 +517,7 @@ namespace SE.Runtime.Effects
         {
             craters.Clear(); ClearFieldCraters(); wrecks.Clear(); ClearDecals(); missileBodies?.Clear(); missileBodies?.MarkDirty(); BeginShells(); EndShells();
             ClearDestruction(); ClearFlagRaises(); ClearTracks(); ClearFoxholes(); ClearDamage();
-            alphaRing.Clear(); addRing.Clear();
+            alphaRing.Clear(); alphaLong.Clear(); addRing.Clear(); addLong.Clear();
             flightCount = waveCount = waveVertexCount = 0;
             mushroomCount = distortionCount = 0;
             ClearTerrainShocks();
@@ -538,8 +547,8 @@ namespace SE.Runtime.Effects
             // particle core (world round 3): nothing is simulated here any more. The clock advances, finished
             // particles leave the rings' windows, and the vertex shader works out where every live one is.
             fxClock += Mathf.Max(0f, dt);
-            if (fxClock > 16384f) { alphaRing.Rebase(8192f); addRing.Rebase(8192f); fxClock -= 8192f; }
-            alphaRing.Retire(fxClock); addRing.Retire(fxClock);
+            if (fxClock > 16384f) { alphaRing.Rebase(8192f); alphaLong.Rebase(8192f); addRing.Rebase(8192f); addLong.Rebase(8192f); fxClock -= 8192f; }
+            alphaRing.Retire(fxClock); alphaLong.Retire(fxClock); addRing.Retire(fxClock); addLong.Retire(fxClock);
             camXNow = camX; periodNow = period; wrapNow = wrap;
             UpdateMushrooms(dt * simulationRate, camX, period, wrap);
             UpdateDistortions(dt);
@@ -577,13 +586,15 @@ namespace SE.Runtime.Effects
             float tier = math.saturate((Intensity - .25f) / 1f);
             Shader.SetGlobalVector(FxLimitsId, new Vector4(math.lerp(.16f, .5f, tier), Intensity >= .9f ? 1 : 0, 0, 0));
             SetFlameLook();   // fb/flames: Billboard.shader's layered flame shading, off with -perf-off flames
+            alphaLong.Draw(RenderResources.AlphaBlend, fxClock, bounds);   // smoke first: the flame bodies over it
             alphaRing.Draw(RenderResources.AlphaBlend, fxClock, bounds);
+            addLong.Draw(RenderResources.Additive, fxClock, bounds);
             addRing.Draw(RenderResources.Additive, fxClock, bounds);
         }
 
         public void Dispose()
         {
-            alphaRing.Dispose(); addRing.Dispose();
+            alphaRing.Dispose(); alphaLong.Dispose(); addRing.Dispose(); addLong.Dispose();
             craters.Dispose(); DisposeFieldCraters(); if (craterMaterial != null) UnityEngine.Object.Destroy(craterMaterial); if (craterTexture != null) UnityEngine.Object.Destroy(craterTexture); if (craterQuad != null) UnityEngine.Object.Destroy(craterQuad); wrecks.Dispose(); rubble.Dispose(); DisposeDecals(); DisposeDistortions(); DisposeTracks(); DisposeFoxholes();
             missileBodies?.Dispose(); DisposeShells(); DisposeTerrainShocks(); DisposeMushrooms(); DisposeDamage(); DisposeWildfire(); DisposeFallingTrees(); DisposeBlightFx(); DisposeFlagRaises();
             if (waveMesh != null) UnityEngine.Object.Destroy(waveMesh);

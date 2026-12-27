@@ -1,4 +1,4 @@
-import { clearRubble } from './battlefield.js';   // fb/rubble: engineers clear heaps with the wrecks
+import { clearBaseGround, clearRubble } from './battlefield.js';   // fb/rubble: engineers clear heaps with the wrecks
 import { N, T, isWater } from './constants.js';
 import { NB, disk, dist } from './hex.js';
 import { ABILITIES, ACTION_BUILDINGS, ACTION_RESOURCES, ACTION_UNITS, ACTION_UPGRADES, CITY_DEFENSES, DEFENSE_INFLUENCE, MISSILE_PROJECT, NEW_BASE_GAP, OUTPOST_TYPES, PERIMETER_POST, PLACEMENT, REMOVED_UPGRADES, TIERS } from './actionDefinitions.js';
@@ -29,6 +29,17 @@ export function openSlots(game, site) {
   const occupied = new Set([...game.buildings.values()].filter((b) => b.site === site.id && b.slot).map((b) => b.slot));
   return site.slots.slice(0, count).filter((id) => !occupied.has(id));
 }
+// fixall (2026-12-27): the compound a re-founded base clears, from its hub to the far corners of its ring of plots (~2.1 out)
+export const BASE_CLEAR_REACH = 2.8;
+/** The wrecked facilities a fallen base left on its plots (game.ruins, drawn as FacilityRuin) go with the rubble when it is
+ * re-founded, so its pads read as open plots again. A plot with a building on it keeps whatever it has. Returns the count. */
+export function clearPadRuins(game, site) {
+  if (!site.parcels) return 0;
+  const held = new Set([...game.buildings.values()].filter((b) => b.site === site.id && b.slot).map((b) => b.slot));
+  let n = 0;
+  for (const p of site.parcels) if (p.id && !held.has(p.id) && game.ruins.delete(p.tile)) { game.world.touch(p.tile); n++; }
+  return n;
+}
 export const facilitiesAt = (game, site) => [...game.buildings.values()].filter((b) => b.site === site.id && b.slot);
 export const hasFacility = (game, site, type) => facilitiesAt(game, site).some((b) => b.type === type && b.done);
 
@@ -52,6 +63,8 @@ export function addFacility(game, civ, site, type, tile, { instant = false, poin
     state: instant ? 'operational' : 'construction' });
   game.buildings.set(b.id, b);
   game.registerBuilding(b);
+  // fixall: a headquarters going up (a base founded or re-founded) clears its compound of rubble, craters, scorch and wrecks
+  if (type === 'town' && site && clearBaseGround(game, site.tile, site.x, site.z, BASE_CLEAR_REACH) + clearPadRuins(game, site) > 0) emit(game, { k: 'clean', b: site.tile, bx: +site.x.toFixed(3), bz: +site.z.toFixed(3), r: BASE_CLEAR_REACH });
   if (type === 'town') {
     site.hq = b.id;
     if (instant) {

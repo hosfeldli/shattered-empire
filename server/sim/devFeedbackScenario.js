@@ -6,12 +6,12 @@
 // client's follow camera. Everything is ordinary gameplay data driven by the ordinary combat and wildfire code; nothing changes a
 // rule. The reply's `fb` map gives the client (GameBootstrap.FeedbackShots.cs) the ids and points to frame.
 import { isWater, N, T } from './constants.js';
-import { NB } from './hex.js';
+import { disk, NB } from './hex.js';
 import { ACTION_BUILDINGS, ACTION_UNITS } from './actionDefinitions.js';
 import { centerOf, distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
 import { addFacility, fortifyBase, openSlots, setLevel, siteRefusal, slotTurret } from './actionBases.js';
 import { fuelOf, igniteTile } from './wildfire.js';
-import { addWreck } from './battlefield.js';   // fb/flames: burning wrecks in 'fbflames'
+import { addCrater, addRubble, addWreck, RUBBLE_KIND } from './battlefield.js';   // fb/flames: burning wrecks in 'fbflames'
 import { KIT } from './baseMenuDefs.js';
 import { lineMods, setMods } from './actionUnitUpgrades.js';
 import { mirePour, mireState, mireTotal } from './mire.js';
@@ -780,6 +780,14 @@ export function stageRazed(game, key) {
   }
   const hq = [...game.buildings.values()].find((b) => b.site === s.id && b.type === 'town');
   if (hq) game.loseBuilding(hq);
+  // fixall: the battle that razed it left the compound shelled and strewn with rubble (cleared when it is re-founded)
+  let k = 0;
+  for (const t of disk(s.tile, 2)) {
+    const c = centerOf(t);
+    addCrater(game, t, 1 + (k % 2));
+    addRubble(game, t, RUBBLE_KIND.concrete, c.x + ((k * 37) % 7 - 3) * .06, c.z + ((k * 53) % 7 - 3) * .06, .3, .45);
+    k++;
+  }
   if (key === 'fbrazedold' && hq) {
     // the rule before 2026-12-23: the generated city ruin on the HQ tile, nothing to say the base was razed
     const r = game.ruins.get(hq.tile);
@@ -1286,7 +1294,8 @@ export function stageConstruct(game) {
   const w = game.world;
   const dry = (p) => { const t = tileAt(p.x, p.z); return t >= 0 && !isWater(w.terr[t]) && !w.river[t] && !w.lake?.[t] && w.terr[t] !== T.FOREST && w.terr[t] < T.MOUNTAIN; };
   const elevAt = (x, z) => w.elev[tileAt(wrapX(x), z)] ?? 0;
-  const fieldPlan = [['turret', .45], ['bunker', .70], ['aa_battery', .20], ['guard_post', .90], ['turret', 1]];
+  // fixall: a turret at 87 % (its gun lowered on by crane, 80-94 %)
+  const fieldPlan = [['turret', .45], ['bunker', .70], ['aa_battery', .20], ['guard_post', .90], ['turret', .87], ['turret', 1]];
   const gap = 1.0, nF = fieldPlan.length;
   const lineAt = (c, d, n) => { const pts = []; for (let i = 0; i < n; i++) { const o = (i - (n - 1) / 2) * gap; pts.push({ x: wrapX(c.x - d.z * o), z: c.z + d.x * o }); } return pts; };
   let best = null, bestScore = Infinity;
@@ -1313,6 +1322,13 @@ export function stageConstruct(game) {
       return;
     }
   });
+  // fixall: perimeter turrets going up on the base's defence slots (the round drum in its formwork at 55 %, its gun craned on at 86 %)
+  for (const [slot, prog] of [[5, .55], [6, .86]]) {
+    const r = slotTurret(game, me, home.id, slot), b = r?.id && game.buildings.get(r.id);
+    if (!b) continue;
+    hold(b, prog);
+    field.push({ id: b.id, type: 'city_turret', x: b.x, z: b.z, yaw: b.yaw || 0, progress: Math.round(prog * 100) });
+  }
   game.territoryDirty = true;
   game.refreshVisibility();
   return {

@@ -637,3 +637,33 @@ export function restoreBattlefield(g, d) {
   // forest hexes that reached their clearing passes but were not processed before the save
   for (const [t, r] of g.wear) if ((r.h || 0) >= FOREST_CLEAR.passes && g.world?.terr[t] === T.FOREST) (g.forestPending ??= new Set()).add(t);
 }
+
+/**
+ * fixall (2026-12-27, user: "when a base is built restore the ground and remove the rubble"): a base founded or re-founded
+ * (its headquarters placed) clears its footprint: the rubble heaps, shell craters, scorch, scars, ground wear and wrecks
+ * within `reach` of its centre, so its plots read clearly again. Tiles in hex order (disk), deterministic. Returns the
+ * number of tiles changed (the client plays a clean-up sweep over the same circle).
+ */
+export function clearBaseGround(g, t, x, z, reach = 2.6) {
+  if (t < 0 || !g.craters) return 0;
+  let changed = 0;
+  for (const n of disk(t, 2)) {   // the compound and its ring of plots (hexes ~1.7 across)
+    if (n < 0) continue;
+    let hit = false;
+    const rb = g.rubble?.get(n);
+    if (rb) {
+      const keep = rb.filter((h) => Math.hypot(h.x - x, h.z - z) > reach);
+      if (keep.length !== rb.length) { g.rubbleCount -= rb.length - keep.length; if (keep.length) g.rubble.set(n, keep); else g.rubble.delete(n); rubbleIndex(g, n); g.rubbleVer++; hit = true; }
+    }
+    const wr = g.wrecks.get(n);
+    if (wr) {
+      const keep = wr.filter((w) => w.x === undefined || Math.hypot(w.x - x, w.z - z) > reach);
+      if (keep.length !== wr.length) { if (keep.length) g.wrecks.set(n, keep); else g.wrecks.delete(n); hit = true; }
+    }
+    for (const m of [g.craters, g.impacts, g.scorch, g.scars, g.wear]) if (m?.has(n)) { m.delete(n); hit = true; }
+    if (hit) { changed++; g.world.dirty?.add(n); }
+  }
+  if (changed) g.bfVer++;
+  return changed;
+}
+
