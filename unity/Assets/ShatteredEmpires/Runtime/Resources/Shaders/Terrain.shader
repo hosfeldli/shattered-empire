@@ -713,7 +713,7 @@ Shader "SE/Terrain"
                     // takes the canopy's texture instead: crowns and gaps as lighter and darker mottling round the same tone (no
                     // darker hue: the user turned the dark ground cover down), and a touch richer green, so a wood reads as
                     // woodland against the smooth grass
-                    half fo = saturate(i.wood.r * 2.4h) * (1.0h - apron) * (1.0h - gone) * smoothstep(35.0h, 90.0h, (half)camDist);
+                    half fo = saturate(i.wood.r * 2.4h) * (1.0h - apron) * (1.0h - gone) * smoothstep(55.0h, 100.0h, (half)camDist);   // overview only: no cost at the battle and middle zooms
                     if (fo > .004h)
                     {
                         half cn = (half)SE_Noise(wp.xz * 2.6 + 3.3) * .6h + (half)SE_Noise(wp.xz * 6.1 - 1.9) * .4h;
