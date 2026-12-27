@@ -1378,6 +1378,14 @@ namespace SE.Runtime.App
                         fx.RailCharge(p, target - p, e.Flight > 0 ? e.Flight : .6f);
                         break;
                     }
+                    case "clean":   // fixall: a base founded or re-founded clears its compound (server battlefield.clearBaseGround)
+                    {
+                        var c = new float3(e.Destination.X, 0, e.Destination.Z);
+                        c.y = session.World.GroundHeight(c.x, c.z);
+                        fx.CleanSweep(c, e.Radius > 0 ? e.Radius : 2.6f);
+                        Debug.Log("clean sweep at " + c.x.ToString("0.0") + "," + c.z.ToString("0.0"));
+                        break;
+                    }
                     case "impact":
                     {
                         var p = EventPoint(e, false, .01f);

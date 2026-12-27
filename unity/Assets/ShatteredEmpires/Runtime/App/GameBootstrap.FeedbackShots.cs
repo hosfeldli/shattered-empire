@@ -680,10 +680,13 @@ namespace SE.Runtime.App
                 }
                 yield return RazedViews("destroyed");
                 bool razedFixed = false;
+                // fixall: the clean-up as it happens (the base re-founded clears its compound: CleanSweep)
+                Cam(razedSite, 2.8f, razedToward + 200f, 34f); yield return Settle(1f);
                 net?.Command(new JObject { ["c"] = "sandbox", ["op"] = "scenario", ["key"] = "fbrazedfix" }, r => razedFixed = true);
                 float razedUntil = Time.realtimeSinceStartup + 10f;
                 while (!razedFixed && Time.realtimeSinceStartup < razedUntil) yield return null;
-                yield return Wait(3f);
+                for (int f = 0; f < 3; f++) { yield return Wait(.55f); yield return Shot("razed_sweep_" + f); }
+                yield return Wait(2f);
                 yield return RazedViews("restored");
                 rts.PitchOverride = -1f;
             }
@@ -1200,6 +1203,13 @@ namespace SE.Runtime.App
                 // fb/turrets: the base's defences at tactical zoom too, and the flamethrower turret (slot 5) burning the riflemen
                 // the staging walks at it (fb.hostile), three frames a moment apart
                 Cam(home, 14f, 35f); yield return Settle(1.5f); yield return Shot(tag + "base_tactical");
+                // fixall: the slots come up in full with the base selected (its wheel open), quiet otherwise
+                if (fbStage?["bag"]?["site"] != null && commander != null)
+                {
+                    Cam(home, 6.5f, 35f, 38f); commander.SelectObjective((int)fbStage["bag"]["site"]); yield return Wait(1f);
+                    yield return WindowShot(tag + "base_selected");
+                    commander.ClearSelection(); yield return Wait(.4f);
+                }
                 if (fbStage?["ai3"] != null && fbStage?["hostile"] is JArray foes && foes.Count > 0)
                 {
                     var fl = P(fbStage["ai3"]);
