@@ -1575,7 +1575,10 @@ namespace SE.Runtime.App
                         }
                     if (b.Fire)
                     {
-                        var p = b.HasPosition ? new float3(b.X, world.GroundHeight(b.X, b.Z) + .12f, b.Z) : TileCentre(b.Tile, .12f);
+                        // a city wall or gate burns at its foot: the generic .12 lift hung a row of flames in the air over a gateway
+                        // or a fallen section (fb/trailer2)
+                        float lift = b.WallRadius > 0f ? .015f : .12f;
+                        var p = b.HasPosition ? new float3(b.X, world.GroundHeight(b.X, b.Z) + lift, b.Z) : TileCentre(b.Tile, lift);
                         if (Near(p, reach)) fx.Fire(p + Jitter(0.25f), 0.35f);
                         continue;
                     }
