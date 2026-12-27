@@ -709,6 +709,18 @@ Shader "SE/Terrain"
                     // leaf litter drifts in patches (the clump field), so the floor is not one flat tint
                     litter = lerp(litter, litter * half3(1.04h, .98h, .88h), saturate(clump * 1.6h - .5h));
                     albedo *= lerp(half3(1, 1, 1), litter, fw);
+                    // fixall (forests faint at overview zoom): past the strategic zoom, where the trees are specks, a wood's ground
+                    // takes the canopy's texture instead: crowns and gaps as lighter and darker mottling round the same tone (no
+                    // darker hue: the user turned the dark ground cover down), and a touch richer green, so a wood reads as
+                    // woodland against the smooth grass
+                    half fo = saturate(i.wood.r * 1.6h) * (1.0h - apron) * (1.0h - gone) * smoothstep(45.0h, 110.0h, (half)camDist);
+                    if (fo > .004h)
+                    {
+                        half cn = (half)SE_Noise(wp.xz * 2.6 + 3.3) * .6h + (half)SE_Noise(wp.xz * 6.1 - 1.9) * .4h;
+                        half lumF = dot(albedo, half3(.30h, .59h, .11h));
+                        half3 rich = lerp(half3(lumF, lumF, lumF), albedo, 1.18h);
+                        albedo = lerp(albedo, rich * (1.0h + (cn - .5h) * .62h), fo);
+                    }
                 }
                 // blightatmo (2026-12-22): ground the Mire's slick has held goes grey and dead, ragged at its edge, and
                 // recovers once it is clear (Horde/MireCorruption.cs, SECommon SE_Corruption: one texture read, 0 outside the Blight)

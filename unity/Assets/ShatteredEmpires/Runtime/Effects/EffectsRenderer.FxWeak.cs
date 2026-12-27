@@ -82,7 +82,7 @@ namespace SE.Runtime.Effects
             if (wide <= .05f) return;
             BlastLod(p, out float zoomOut, out bool offView);
             if (offView) return;
-            float load = alphaRing.Window / (float)alphaRing.Capacity;
+            float load = AlphaLoad;
             if (load > .85f) return;   // as the plumes (a staged battle holds the ring near 75 %)
             // a billow every second or two per field, more for a bigger one
             // far out each billow is drawn larger (zoomOut), so fewer of them: about a third at strategic zoom

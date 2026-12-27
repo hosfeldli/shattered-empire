@@ -1292,6 +1292,9 @@ namespace SE.Runtime.App
                     var fp = P(flFire);
                     Cam(fp, 2.2f, 20f, 30f); yield return Settle(2f); Cam(fp, 2.2f, 20f, 30f); yield return Shot("flames_wildfire_close");
                     Cam(fp, 4.5f, -20f); yield return Settle(1.5f); yield return Shot("flames_wildfire_battle");
+                    // fixall: the front and its smoke column from the wider zooms
+                    Cam(fp, 12f, -20f, -1f); yield return Settle(3f); yield return Shot("flames_wildfire_operational");
+                    Cam(fp, 40f, -20f, -1f); yield return Settle(2f); yield return Shot("flames_wildfire_strategic");
                 }
                 Cam(flHome, 9f, 30f, -1f); yield return Settle(2f); yield return Shot("flames_base_mid");
                 Cam(flHome, 15f, 30f, -1f); yield return Settle(1.5f); yield return Shot("flames_base_operational");

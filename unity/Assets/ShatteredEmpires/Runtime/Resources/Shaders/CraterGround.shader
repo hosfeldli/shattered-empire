@@ -109,6 +109,10 @@ Shader "SE/CraterGround"
                 half3 dirt = lerp(half3(.54h, .5h, .44h), half3(.47h, .42h, .36h), (half)depthN) * lerp(.9h, 1.08h, (half)grain);
                 acc = Over(acc, half3(.62h, .6h, .56h), .1 * smoothstep(.05, .8, churn) * (.6 + .4 * n1));
                 acc = Over(acc, half3(.3h, .29h, .27h), m2.r * lerp(.25, .5, fine));
+                // fixall (craters faint on paving at tactical zoom): from afar, where the slab detail has faded, the blast's
+                // scorch round the hole carries it: a dark, ragged smudge that the fine relief replaces close up
+                float far = saturate((px - .003) * 120);   // 0 at combat zoom, 1 from tactical out (fine is still 1 there)
+                acc = Over(acc, half3(.19h, .17h, .15h), far * .68 * smoothstep(.04, .45, churn + (n1 - .5) * .2));
                 // slabs: each decides from the bowl under its own middle whether it is gone (the hole's edge follows the
                 // slab edges, crisp and jagged), broken and tipped, or whole
                 const float slabF = 9;
@@ -125,7 +129,7 @@ Shader "SE/CraterGround"
                 float broken = smoothstep(.03, .08, cellDepth) * (1 - inHole) * step(.25, CF_Hash(vr.zw + 5.1));
                 float gap = 1 - smoothstep(.012, .04 + .03 * (1 - fine), edge + (n3 - .5) * .02);
                 acc = Over(acc, half3(.26h, .25h, .23h), broken * gap * lerp(.28, .7, fine));
-                dirt *= lerp(1.0h, .84h, (half)saturate(m.g / .3)) * lerp(.8h, 1.0h, (half)fine);   // a touch darker from afar so the hole still reads at tactical zoom
+                dirt *= lerp(1.0h, .84h, (half)saturate(m.g / .3)) * lerp(1.0h, .6h, (half)far);   // darker from afar so the hole still reads at tactical zoom
                 acc = Over(acc, dirt, gone);
                 // broken concrete lying in the hole: angular pieces, each tipped its own way
                 float4 vf = CF_Voronoi(xz * 26 + 3.1);
@@ -135,7 +139,7 @@ Shader "SE/CraterGround"
                 float piece = gone * step(.75 - .4 * heap, fh) * smoothstep(.03, .06, vf.y - vf.x - .12 * CF_Hash(vf.zw + 9.9));
                 acc = Over(acc, concrete * lerp(.74h, 1.0h, (half)CF_Hash(vf.zw + 8.3)), piece * lerp(.35, .95, fine));
                 float tipped = piece;
-                acc = Over(acc, soot, m.a * .14 * (.4 + .6 * gone));
+                acc = Over(acc, soot, m.a * lerp(.14, .32, far) * (.4 + .6 * gone));
                 float hole = gone;
                 slope += (CF_Hash2(vr.zw + 1.3) - .5) * .45 * broken + (CF_Hash2(vf.zw + 4.4) - .5) * 1.3 * tipped * fine;
                 slope += dn * .004 * hole * fine;

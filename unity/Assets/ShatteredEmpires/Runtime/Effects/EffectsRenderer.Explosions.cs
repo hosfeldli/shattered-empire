@@ -253,7 +253,7 @@ namespace SE.Runtime.Effects
             // zoomed out, a blast's sprites grow so a battle still reads as blasts at strategic zoom (same particle count)
             float boost = 1f + zoomOut * 1.3f;
             // the rings near full (a huge barrage): drop the lingering smoke first, then the dust
-            float load = alphaRing.Window / (float)alphaRing.Capacity;
+            float load = AlphaLoad;
             // a barrage (many blasts a second, time constant 1 s) thins every blast in proportion past eight a second, so
             // overdraw stays bounded however many shells land
             blastRate = blastRate * math.exp(-math.max(fxClock - blastRateAt, 0f)) + 1f; blastRateAt = fxClock;

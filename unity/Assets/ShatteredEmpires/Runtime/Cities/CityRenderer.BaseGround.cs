@@ -116,8 +116,12 @@ namespace SE.Runtime.Cities
                 for (int s = -1; s <= 1; s += 2)
                     CompoundBand(a, b, side, side, s * Half, s * (Half + .007f), s * Half, s * (Half + .007f), .0055f, KerbConcrete * memory, Yard2(SurfaceKind.Concrete));
             }
-            // the junction box over the ring road's kerbs and pavements (no markings across it)
-            GroundDisc(node, .128f, float.NegativeInfinity, .0057f, asphalt * 1.07f, Yard2(SurfaceKind.Asphalt));
+            // the junction box over the ring road's kerbs and pavements (no markings across it). fixall: the crossing itself, in
+            // the roads' own asphalt: the access road's carriageway wide, across the ring road and its kerbs (a lighter disc
+            // wider than both roads read as a patch laid over the junction)
+            // (the spoke's own width on its inner half, the access road's on the outer)
+            GroundRect(node, yaw, 0, -.064f, 2 * (Half + .007f), .128f, .0057f, asphalt, Yard2(SurfaceKind.Asphalt));
+            GroundRect(node, yaw, 0, .064f, .19f, .128f, .0057f, asphalt, Yard2(SurfaceKind.Asphalt));
             // chevrons on the spoke, pointing out
             var paint = (live ? math.lerp(PaintWhite, team, .30f) : PaintWhite * .92f) * memory;
             for (int k = 0; k < 2; k++)
