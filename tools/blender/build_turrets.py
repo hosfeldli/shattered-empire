@@ -220,7 +220,7 @@ def pt_aa(level):
             a.cyl((x, -.03 * d[1], .075 - .03 * d[2]), d, .013, .013, .08, 'gun', segs=6, bevel=0)
             mz = (x, .01 + d[1] * .02, .075 + d[2] * .02)
             a.box((x, mz[1] - .012, mz[2] + .028), (.012, .022, .034), 'tsteel2', bevel=.002)   # clip magazine
-            gun_tube(a, (x, .02 + d[1] * .07, .075 + d[2] * .07), d, .21, .0072, .006, 'slot', segs=8)
+            gun_tube(a, (x, d[1] * .045, .075 + d[2] * .045), d, .235, .0072, .006, 'slot', segs=8)   # on the stub axis, seated in it (fixall)
     # the gunners' sight post and seat on the left, ready ammunition on the right
     a.cyl((-.06, -.04, .05), 'z', .004, .004, .05, 'gun', segs=4, bevel=0)
     a.box((-.06, -.035, .104), (.016, .024, .016), 'gun', bevel=.002)

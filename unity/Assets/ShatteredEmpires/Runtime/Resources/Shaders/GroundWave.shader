@@ -26,7 +26,9 @@ Shader "SE/GroundWave"
             {
                 half band = saturate(1 - abs(i.uv.y * 2 - 1)); band *= band;
                 half variation = .7 + .3 * sin(i.world.x * 41 + i.world.z * 27);
-                half3 color = SE_ApplyFog(SRGBToLinear(i.color.rgb) * (_SE_AmbientSky.rgb + .45), i.world, i.fog);
+                // fb/jank: lit by the sky and the sun's height like the ground under it (it was ambient + .45: a pale white band)
+                half3 lit = _SE_AmbientSky.rgb * .8 + _MainLightColor.rgb * saturate(normalize(_MainLightPosition.xyz).y) * .55;
+                half3 color = SE_ApplyFog(SRGBToLinear(i.color.rgb) * clamp(lit, .08, 1.0), i.world, i.fog);
                 return half4(color, i.color.a * band * variation * SE_Visibility(i.world));
             }
             ENDHLSL

@@ -253,7 +253,7 @@ namespace SE.Runtime.Effects
             // zoomed out, a blast's sprites grow so a battle still reads as blasts at strategic zoom (same particle count)
             float boost = 1f + zoomOut * 1.3f;
             // the rings near full (a huge barrage): drop the lingering smoke first, then the dust
-            float load = alphaRing.Window / (float)alphaRing.Capacity;
+            float load = AlphaLoad;
             // a barrage (many blasts a second, time constant 1 s) thins every blast in proportion past eight a second, so
             // overdraw stays bounded however many shells land
             blastRate = blastRate * math.exp(-math.max(fxClock - blastRateAt, 0f)) + 1f; blastRateAt = fxClock;
@@ -364,7 +364,7 @@ namespace SE.Runtime.Effects
                         3f + R() * 1.6f + D * 2.5f, math.lerp(dust, soot, .25f), dust * 1.05f, .66f, 0f, 2.2f, 0f, 24f + R() * 16f, true, .15f, floor - D * .05f);
                 }
                 // the shock: a flat ring tearing out along the ground, the ground wave and (big blasts) the air shimmer
-                Emit(p + new float3(0, .015f, 0), float3.zero, D * .3f, D * 9f, .32f, dust * 1.2f, dust, .5f, false, 0, 0, 0, Ring);
+                Emit(p + new float3(0, .015f, 0), float3.zero, D * .3f, D * 9f, .32f, dust * 1.05f, dust, .4f, false, 0, 0, 0, Ring);   // fb/jank: softer
                 if (k > .6f) GroundShock(p, D * 3.6f, .55f + D * .5f);
                 if (k > .9f) Distortion(p, D * 3.4f, .5f, .5f);
                 // the ground scorched and torn: the merged battle-damage mask; big blasts also leave a charred decal

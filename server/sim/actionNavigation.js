@@ -399,6 +399,7 @@ export const ROUTE_BUDGET = Object.freeze({ work: 12000, admit: 6, expire: 25 })
 // change every few ticks, and 259 of 310 field builds in a 15 s window rebuilt a field just dropped by one (the same
 // order's queued members, routed over the next ticks): ~7 % of tick time. Deterministic (tick counts).
 export const FLOW_STALE = 50;
+const SMOOTH_AHEAD = 10;   // fb/jank: fineRoute's string-pulling look-ahead (path points)
 // NAV_REDESIGN fallback(): how far (hexes) around an unreachable goal to look for the unit's own region, and how many
 // candidate spots to route to before giving up
 const NEAREST_RINGS = 24, NEAREST_TRIES = 3;
@@ -2176,7 +2177,7 @@ export class ActionNavigation {
     }
     points.push(to); tiles.push(coarse[coarse.length - 1]);
     const path = [];
-    let i = 0;
+    let i = 0, detoured = false;
     while (i < points.length - 1) {
       let j = Math.min(points.length - 1, i + 7);
       for (; j > i; j--) if (this.lineB(points[i], points[j], def)) break;
@@ -2189,13 +2190,34 @@ export class ActionNavigation {
         if (!detour) { detour = this.localRouteB(points[i], points[i + 1], def, 1400, 45, .18); skip = 1; }
         if (!detour) return { fail: tiles[i + 1] === tiles[0] && i + 2 < points.length ? tiles[i + 2] : tiles[i + 1], from: tiles[i] };
         path.push(...detour);
+        detoured = true;
         i += skip;
       } else {
         path.push(points[j]);
         i = j;
       }
     }
-    return { path };
+    return { path: detoured ? this.smoothPath(from, path, def) : path };
+  }
+
+  /**
+   * fb/jank (2026-12-27, "attack-move order lines zig-zag across the city plaza"): a local detour is the fine grid's
+   * 8-connected cell chain (.18-.24 apart), so a route through a court or a city kept its staircase: a zig-zag order line
+   * and units weaving cell to cell. The path is string-pulled: from each kept point, on to the furthest of the next
+   * SMOOTH_AHEAD points the unit can drive to in a straight line (the same line test the router uses), the scan ending
+   * at the first that fails. Only routes with a detour, a few line tests a point; the goal point is kept exactly.
+   */
+  smoothPath(from, path, def) {
+    if (path.length < 3) return path;
+    const out = [];
+    let a = from, i = 0;
+    while (i < path.length) {
+      let j = i;
+      for (let k = i + 1; k < path.length && k <= i + SMOOTH_AHEAD; k++) { if (this.line(a, path[k], def)) j = k; else break; }
+      out.push(path[j]); a = path[j]; i = j + 1;
+    }
+    if (path.soft) out.soft = true;
+    return out;
   }
 
   /**

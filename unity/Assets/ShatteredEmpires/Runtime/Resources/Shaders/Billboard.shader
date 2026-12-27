@@ -259,7 +259,9 @@ Shader "SE/Billboard"
                     // a flipbook tongue right in front of the lens shrinks (at the closest zoom it filled the frame as a column)
                     if (kind > 0.5 && p.shape.y > .5) q *= .45 + .55 * saturate(distance(centre, _WorldSpaceCameraPos) / 3.0);
                     float3 right = UNITY_MATRIX_V[0].xyz;
-                    float3 up = kind > 0.5 ? float3(0, 1, 0) : UNITY_MATRIX_V[1].xyz;
+                    // fb/jank (jank list 3): flames lean back toward the camera like the blast sprites do; standing bolt
+                    // upright, the high RTS view foreshortened burning HQs into flat sheets of flame cards
+                    float3 up = kind > 0.5 ? normalize(float3(0, 1, 0) + UNITY_MATRIX_V[1].xyz * .6) : UNITY_MATRIX_V[1].xyz;
                     world = centre + right * q.x + up * q.y;
                 }
                 o.positionWS = world;
@@ -334,7 +336,9 @@ Shader "SE/Billboard"
                     float2 suv = GetNormalizedScreenSpaceUV(i.positionCS);
                     float scene = LinearEyeDepth(SampleSceneDepth(suv), _ZBufferParams);
                     float here = LinearEyeDepth(i.positionCS.z, _ZBufferParams);
-                    a *= saturate((scene - here) / .08);
+                    // fixall: a free billow fades into the ground over a depth that grows with it (a fireball on a slope met
+                    // the ground in a straight line: a camera-facing card cuts a planar slope along one)
+                    a *= saturate((scene - here) / (i.blast.y < 1.5 ? clamp(i.blast.w * .6, .08, .3) : .08));
                 }
                 return half4(SE_MixFog(rgb, i.fogCoord, SE_SunScatter(i.positionWS)), saturate(a));
             }
@@ -431,6 +435,10 @@ Shader "SE/Billboard"
                     float n = noise(float2(atan2(d.y, d.x) * 6, t + i.shape.z));
                     a = (edge + trail) * (0.7 + 0.3 * n) * i.color.a;
                     color = i.color.rgb * (1 + i.shape.w);
+                    // fb/jank (2026-12-27): a dust ring is lit like the ground it skims (sky ambient and the sun's height), not
+                    // drawn at its raw colour: unlit, a pale dust ring read as a white disc on sunlit grass. Hot rings stay unlit.
+                    if (i.shape.w <= 0)
+                        color *= clamp(SE_Ambient(half3(0, 1, 0)) * .8 + _MainLightColor.rgb * saturate(normalize(_MainLightPosition.xyz).y) * .55, .08, 1.0);
                 }
                 else if (i.kind > 3.5 && i.kind < 4.5)
                 {

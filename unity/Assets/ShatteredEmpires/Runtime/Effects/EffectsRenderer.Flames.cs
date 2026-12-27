@@ -155,10 +155,30 @@ namespace SE.Runtime.Effects
                 if (dx * dx + dz * dz > reach2) continue;
                 float fade = math.saturate((spotUntil[i] - fxClock) / .4f);
                 float size = s.w * 2.2f;
-                p.y = GroundOr(p) + .015f;
                 float yaw = math.frac(math.sin(p.x * 12.9898f + p.z * 78.233f) * 43758.5453f) * 6.2832f;
-                fireGlow.Add(InstanceData.TRS(MapSpace.W(p), yaw, new float3(size, 1f, size), new float4(1f, .38f, .1f, .32f * fade)));
+                fireGlow.Add(GlowOnGround(p, yaw, size, .015f, new float4(1f, .38f, .1f, .32f * fade)));
             }
+        }
+
+        /// <summary>
+        /// fixall (a straight-edged glow where a jet lands on a slope): a ground glow quad laid on the slope under it, tilted to
+        /// the ground's mean normal over the quad and lifted to the higher of its centre and its sides, instead of a level quad
+        /// that cut into the hillside along a straight line.
+        /// </summary>
+        InstanceData GlowOnGround(float3 p, float yaw, float size, float lift, float4 color)
+        {
+            float c = GroundOr(p);
+            var q = quaternion.RotateY(yaw);
+            if (GroundAt != null)
+            {
+                float e = math.max(.06f, size * .35f);
+                float xa = GroundAt(p.x + e, p.z), xb = GroundAt(p.x - e, p.z), za = GroundAt(p.x, p.z + e), zb = GroundAt(p.x, p.z - e);
+                var n = math.normalize(new float3(-(xa - xb) / (2f * e), 1f, -(za - zb) / (2f * e)));
+                var nu = MapSpace.W(n);
+                q = math.mul((quaternion)Quaternion.FromToRotation(Vector3.up, new Vector3(nu.x, nu.y, nu.z)), q);
+                c = math.max(c, (xa + xb + za + zb) * .25f);   // a hollow or a crest: over the higher of the middle and the sides
+            }
+            return InstanceData.TRS(MapSpace.W(new float3(p.x, c + lift, p.z)), q, new float3(size, 1f, size), color);
         }
 
         /// <summary>This frame's heat lights for the spots (EffectsRenderer.Lights.cs FlushLights), flickering.</summary>
@@ -333,6 +353,7 @@ namespace SE.Runtime.Effects
                 emitDelay = t0 + flight * .95f;
                 {
                     var at = foot + side * (R() - .5f) * endW * 1.7f + dir * (R() - .55f) * endW * .5f;
+                    at.y = GroundOr(at);   // fixall: rooted on the slope where it lands, not at the target's height
                     var lean = new float3(Wind.x * .04f, .16f + R() * .12f, Wind.z * .04f) + side * (R() - .5f) * .12f;
                     FlameVolume(at, (.06f + R() * .05f + endW * .5f) * bulk * zs, 1f, lean, .4f + R() * .25f, near);
                 }
@@ -342,8 +363,14 @@ namespace SE.Runtime.Effects
                     emitDelay = t0 + flight * .92f;
                     var at = to + side * (R() - .5f) * endW * 1.4f + dir * (R() - .6f) * endW * .5f + new float3(0, .02f, 0);
                     var v = new float3(Wind.x * .05f, .2f + R() * .15f, Wind.z * .05f) + side * (R() - .5f) * .2f + dir * .04f;
-                    EmitBlast(at, v, (.1f + endW * .8f) * bulk * zs * (.8f + R() * .4f), (.16f + endW) * bulk * zs, .6f + R() * .35f, new float3(.09f, .075f, .06f), new float3(.3f, .28f, .26f),
-                        .9f, 2.2f, 1.2f, .12f, 3f + R() * 4f, false, .5f, groundTo - .02f);
+                    float bs = (.1f + endW * .8f) * bulk * zs * (.8f + R() * .4f);
+                    // fixall (a straight bottom edge on slopes): the billow's height fade is a level plane, so it sits under the
+                    // lowest ground the billow covers (not the target's foot, which cut it level across the downhill side), and the
+                    // billow rises clear of the highest (the uphill ground cut its foot in a straight line)
+                    SlopeUnder(at, bs * .6f, out float gLo, out float gHi);
+                    at.y = math.max(at.y, gHi + bs * .15f);
+                    EmitBlast(at, v, bs, (.16f + endW) * bulk * zs, .6f + R() * .35f, new float3(.09f, .075f, .06f), new float3(.3f, .28f, .26f),
+                        .9f, 2.2f, 1.2f, .12f, 3f + R() * 4f, false, .5f, math.min(groundTo, gLo) - .02f);
                 }
                 // dark, oily smoke boiling off the end of the stream and drifting downwind
                 if (k % 2 == 1)
@@ -404,6 +431,18 @@ namespace SE.Runtime.Effects
             if (R() < .35f) Scorch(foot, .12f + len * spread * .25f);   // bounded: the decal ring is shared with craters
         }
 
+        /// <summary>The lowest and highest ground within r of p (its centre and four points round it).</summary>
+        void SlopeUnder(float3 p, float r, out float lo, out float hi)
+        {
+            lo = hi = GroundOr(p);
+            if (GroundAt == null) return;
+            for (int k = 0; k < 4; k++)
+            {
+                float g = GroundAt(p.x + (k == 0 ? r : k == 1 ? -r : 0f), p.z + (k == 2 ? r : k == 3 ? -r : 0f));
+                lo = math.min(lo, g); hi = math.max(hi, g);
+            }
+        }
+
         /// <summary>A patch of ground catching fire: a burst of flame and a scorch mark (the burning itself is <see cref="BurningGround"/>).</summary>
         public void Ignite(float3 p, float radius)
         {
@@ -448,12 +487,12 @@ namespace SE.Runtime.Effects
         }
 
         /// <summary>One hex of burning forest for one tick (dispatch: the layered look, or the old one with -perf-off flames).</summary>
-        int ForestFlames(float3 p, float level, bool close) => FlameLook ? ForestFlamesLayered(p, level, close) : ForestFlamesLegacy(p, level, close);
+        int ForestFlames(float3 p, float level, bool close, bool front = false) => FlameLook ? ForestFlamesLayered(p, level, close, front) : ForestFlamesLegacy(p, level, close);
 
         /// <summary>The wildfire's flame budget per tick: the layered volumes cost about twice the old tongues each.</summary>
         int ForestFlameBudget => FlameLook ? 190 : FireFlameBudget;
 
-        int ForestFlamesLayered(float3 p, float level, bool close)
+        int ForestFlamesLayered(float3 p, float level, bool close, bool front = false)
         {
             int spent = 0;
             int trees = TreesNear != null ? TreesNear(p.x, p.z, .8f, treeBuf) : 0;
@@ -470,7 +509,8 @@ namespace SE.Runtime.Effects
                     // the crown fire: a layered volume in the canopy, its tips licking up past it
                     float a = R() * 6.283f, rr = cr * .55f * math.sqrt(R());
                     var at = new float3(t.x + math.cos(a) * rr, gy + h * (.2f + R() * .25f), t.y + math.sin(a) * rr);
-                    float s = h * (.24f + R() * .14f) * body;
+                    // fixall: on the front a strong blaze runs up the whole crown and licks above it
+                    float s = h * (.24f + R() * .14f) * body * (front && level > .5f ? 1.35f : 1f);
                     spent += FlameVolume(at, s, level, lean, .6f + R() * .45f, close);
                     // and smoke rolling off it
                     if (close && level > .5f && R() < .2f)

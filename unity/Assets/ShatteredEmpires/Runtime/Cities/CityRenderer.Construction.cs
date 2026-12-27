@@ -40,7 +40,7 @@ namespace SE.Runtime.Cities
         public static bool ConstructionOn => !SE.Runtime.PerfFlags.OffConstruct;
 
         /// <summary>A construction effect for the bootstrap to play (map position; kind 0 weld sparks, 1 a dust puff, 2 a structure
-        /// just completed, with its radius and owner).</summary>
+        /// just completed, with its radius and owner; fixall: 3 hammering and 4 a crane winch, sounds only).</summary>
         public struct BuildFx { public float3 At; public int Kind, Owner; public float Radius; }
         /// <summary>Construction effects, drained by the bootstrap each frame.</summary>
         public readonly List<BuildFx> ConstructionFx = new List<BuildFx>();
@@ -54,7 +54,22 @@ namespace SE.Runtime.Cities
         const int ItemCode = 1000, HeadCode = 1000000;
         const int Grid = 12;
         /// <summary>The graded pad's top over the floor (just over a paved plot's ground layer).</summary>
-        const float PadLift = .013f, FieldPadLift = .004f;
+        const float PadLift = .013f, FieldPadLift = .0018f;
+        /// <summary>fixall: the pit and the slab under the structure (and a strip round it) stand at the floor, not on the pad, so the
+        /// rising structure shows down to its foot (the pad used to hide its lowest .013, 0.3 m, until completion).</summary>
+        const float PitLift = .005f, PitStrip = .02f;   // the pit floor clears the base yard's paving (about .004 over the ground) by a hair
+        /// <summary>The scaffold: its gap from the face, depth, bay length and lift height.</summary>
+        const float ScafGap = .008f, ScafDepth = .8f * M, ScafBay = 2.5f * M, ScafLift = 2f * M;
+        /// <summary>fixall: a field position's outline in polar form round its centre, PolarA angles by PolarL heights.</summary>
+        const int PolarA = 48, PolarL = 16;
+
+        /// <summary>
+        /// fixall: one straight face of the structure's real footprint (the 12x12 occupancy mask, so an L-shaped or scattered
+        /// facility is scaffolded round its own blocks, not a rectangle round all of them). Side 0/1: the -z/+z face (runs
+        /// along x), 2/3: the -x/+x face; Face its coordinate, A0..B0 its extent along the face, A..B the scaffold's (out past
+        /// a convex corner, short of a concave one).
+        /// </summary>
+        struct Run { public int Side; public float Face, A0, B0, A, B; }
 
         sealed class BuildSite
         {
@@ -64,7 +79,7 @@ namespace SE.Runtime.Cities
             public int UpgradeStage;
             public float Target, Shown = -1f, GenShown = -2f;
             public int GenLod = -1, Lod = 2, Stamp;
-            public float DoneAt = -1f, NextFx, NextWeld;   // completion time (teardown), -1 while building
+            public float DoneAt = -1f, NextFx, NextWeld, NextHammer, NextCrane;   // completion time (teardown), -1 while building; sound and fx timers
             public bool ItemsGone;       // the cell (or its patch) now draws the finished structure itself
             public float X, Z, Yaw, Sn, Cs, Ox, Oz, HalfW, HalfD, Base, Top;
             public float3 Team;
@@ -74,6 +89,9 @@ namespace SE.Runtime.Cities
             public readonly List<float4> ItemBox = new List<float4>();   // per item: unity min y, max y (x, y)
             public readonly List<(int code, InstanceData data)> Static = new List<(int, InstanceData)>();
             public string Head; public float3 HeadPivot, HeadColor; public float HeadRest, HeadScale;
+            public readonly List<Run> Runs = new List<Run>();   // fixall: the footprint's faces (scaffold, ring beams, workers)
+            public float[] ROut, RIn;   // fixall: a field position's outline, outer and inner radius per angle and level (-1: none)
+            public float PolarTop;      // the height of the top level
             public float3 Local(float lx, float lz, float y) { lx += Ox; lz += Oz; return new float3(X + lx * Cs + lz * Sn, y, Z - lx * Sn + lz * Cs); }
             public float TopAt(float lx, float lz)
             {
@@ -220,21 +238,150 @@ namespace SE.Runtime.Cities
         /// <summary>Until the finished look is captured: the site placed from the record and the type's visual extent.</summary>
         void PlaceSiteApprox(BuildSite s, in BuildingRecord b)
         {
-            var g = world.Grid;
             s.Owner = b.Owner; s.Memory = b.Memory; s.Field = FieldType(b.Type); s.Era = b.Era >= 0 ? b.Era : Age;
             s.Seed = DistrictPlanner.StableHash(Seed, b.Id, b.Tile);
             s.Team = CivColor(b.Owner).xyz;
-            s.X = b.HasPosition ? b.X : g.CenterX(b.Tile); s.Z = b.HasPosition ? b.Z : g.CenterZ(b.Tile);
-            s.Yaw = b.HasYaw ? b.Yaw : 0f;
+            // fixall: the exact spot the building will stand on (its parcel in the hex, or its own position), as ComposeBuilding
+            // places it, so an unpositioned city building no longer jumps from the tile centre when its look is captured
+            ParcelPose(b, out s.X, out s.Z, out s.Yaw, out float scale);
             math.sincos(s.Yaw, out s.Sn, out s.Cs);
             s.Ox = s.Oz = 0;
             float r = VisualExtent(b.Type, out float h);
             if (r <= 0) { r = b.HasPosition ? .4f : .34f; h = .32f; }
+            if (!b.HasPosition) r *= scale;
             s.HalfW = s.HalfD = r * .62f;
             s.Base = b.HasPosition ? BuildingDatum(s.X, s.Z, s.Yaw) : Ground(s.X, s.Z) - .012f;
             s.Top = s.Base + math.min(h, .6f);
             for (int i = 0; i < s.Height.Length; i++) s.Height[i] = s.Top - s.Base;
+            s.ROut = s.RIn = null;
+            RectRuns(s);
             SiteClass(s);
+        }
+
+        /// <summary>The footprint's four faces when nothing finer is known (not captured yet, or no mask).</summary>
+        static void RectRuns(BuildSite s)
+        {
+            s.Runs.Clear();
+            float ext = ScafGap + ScafDepth;
+            for (int side = 0; side < 4; side++)
+            {
+                bool alongX = side < 2; float sgn = (side & 1) == 0 ? -1 : 1;
+                float half = alongX ? s.HalfW : s.HalfD;
+                s.Runs.Add(new Run { Side = side, Face = sgn * (alongX ? s.HalfD : s.HalfW), A0 = -half, B0 = half, A = alongX ? -half - ext : -half, B = alongX ? half + ext : half });
+            }
+        }
+
+        /// <summary>
+        /// fixall: the faces of the footprint from its occupancy mask (Grid x Grid over the bounds): each run of cells whose
+        /// neighbour outward is empty is one face. A face running along x reaches past a convex corner (to meet the side's
+        /// scaffold) and stops short of a concave one (where the other face's scaffold stands).
+        /// </summary>
+        static void MaskRuns(BuildSite s, bool[] mask)
+        {
+            s.Runs.Clear();
+            float cw = 2 * s.HalfW / Grid, cd = 2 * s.HalfD / Grid, ext = ScafGap + ScafDepth;
+            bool In(int i, int k) => i >= 0 && k >= 0 && i < Grid && k < Grid && mask[k * Grid + i];
+            for (int side = 0; side < 4; side++)
+            {
+                bool alongX = side < 2; int sgn = (side & 1) == 0 ? -1 : 1;
+                float span = alongX ? cw : cd, half = alongX ? s.HalfW : s.HalfD;
+                for (int line = 0; line < Grid; line++)
+                {
+                    float face = alongX ? -s.HalfD + (line + (sgn > 0 ? 1 : 0)) * cd : -s.HalfW + (line + (sgn > 0 ? 1 : 0)) * cw;
+                    int run0 = -1;
+                    for (int j = 0; j <= Grid; j++)
+                    {
+                        int i = alongX ? j : line, k = alongX ? line : j;
+                        bool isFace = j < Grid && In(i, k) && !In(alongX ? i : i + sgn, alongX ? k + sgn : k);
+                        if (isFace && run0 < 0) run0 = j;
+                        if (isFace || run0 < 0) continue;
+                        int j0 = run0, j1 = j - 1; run0 = -1;
+                        float a0 = -half + j0 * span, b0 = -half + (j1 + 1) * span, a = a0, b = b0;
+                        if (alongX)
+                        {
+                            a += In(j0 - 1, line) ? ext : -ext;
+                            b += In(j1 + 1, line) ? -ext : ext;
+                        }
+                        if (b - a < span * .5f) continue;
+                        s.Runs.Add(new Run { Side = side, Face = face, A0 = a0, B0 = b0, A = a, B = b });
+                    }
+                }
+            }
+            if (s.Runs.Count == 0) RectRuns(s);
+        }
+
+        /// <summary>The height of the structure just inside a face at a point along it (for the scaffold and the frame).</summary>
+        static float RunTop(BuildSite s, in Run r, float along)
+        {
+            bool alongX = r.Side < 2; float sgn = (r.Side & 1) == 0 ? -1 : 1;
+            float t = math.clamp(along, r.A0 + 1e-4f, r.B0 - 1e-4f);
+            float inX = s.HalfW / Grid, inZ = s.HalfD / Grid;
+            return alongX ? s.TopAt(t, r.Face - sgn * inZ) : s.TopAt(r.Face - sgn * inX, t);
+        }
+
+        /// <summary>
+        /// fixall: a field position's outline in polar form round its centre, from the fine occupancy grid: per angle and
+        /// height level the outermost and innermost radius where the structure stands at least that tall, interpolated to
+        /// the crossing and smoothed round the ring, so the formwork and footings follow round shapes cleanly (they followed
+        /// the 12x12 cells: octagons, steps and a cross where a gun ring met its pit).
+        /// </summary>
+        void MeasurePolar(BuildSite s, float R, float cell)
+        {
+            s.ROut ??= new float[PolarA * PolarL]; s.RIn ??= new float[PolarA * PolarL];
+            float top = s.Top - s.Base;
+            s.PolarTop = top;
+            float step = cell * .35f, reach = R * 1.42f;
+            int steps = math.max(2, (int)(reach / step));
+            for (int a = 0; a < PolarA; a++)
+            {
+                math.sincos(a * 2f * math.PI / PolarA, out float sn, out float cs);
+                for (int j = 0; j < PolarL; j++)
+                {
+                    float lv = (j + .5f) / PolarL * top;
+                    float rin = -1, rout = -1, prev = OccAt(s.Ox, s.Oz, R, cell);
+                    if (prev >= lv) rin = 0;
+                    for (int n = 1; n <= steps; n++)
+                    {
+                        float rr = n * step, h = OccAt(s.Ox + cs * rr, s.Oz + sn * rr, R, cell);
+                        if (h >= lv && prev < lv && rin < 0) rin = rr - step * math.saturate((h - lv) / math.max(1e-5f, h - prev));
+                        if (h < lv && prev >= lv) rout = rr - step * math.saturate((lv - h) / math.max(1e-5f, prev - h));
+                        prev = h;
+                    }
+                    if (prev >= lv) rout = reach;
+                    s.ROut[j * PolarA + a] = rout; s.RIn[j * PolarA + a] = rout < 0 ? -1 : rin;
+                }
+            }
+            // smooth round the ring (twice, 1-2-1), skipping angles with no outline
+            var tmp = polarTmp;
+            for (int pass = 0; pass < 2; pass++)
+                foreach (var arr in new[] { s.ROut, s.RIn })
+                    for (int j = 0; j < PolarL; j++)
+                    {
+                        for (int a = 0; a < PolarA; a++)
+                        {
+                            float c = arr[j * PolarA + a], l = arr[j * PolarA + (a + PolarA - 1) % PolarA], r = arr[j * PolarA + (a + 1) % PolarA];
+                            tmp[a] = c <= 0 || l <= 0 || r <= 0 ? c : (l + 2 * c + r) * .25f;
+                        }
+                        for (int a = 0; a < PolarA; a++) arr[j * PolarA + a] = tmp[a];
+                    }
+        }
+        readonly float[] polarTmp = new float[PolarA];
+
+        /// <summary>The fine occupancy grid (heights over the floor, the site's frame before its centre offset) at a point, bilinear.</summary>
+        float OccAt(float lx, float lz, float R, float cell)
+        {
+            float fx = (lx + R) / cell - .5f, fz = (lz + R) / cell - .5f;
+            int x0 = (int)math.floor(fx), z0 = (int)math.floor(fz);
+            float tx = fx - x0, tz = fz - z0;
+            float O(int x, int z) => x < 0 || z < 0 || x >= Occ || z >= Occ ? 0f : occ[z * Occ + x];
+            return math.lerp(math.lerp(O(x0, z0), O(x0 + 1, z0), tx), math.lerp(O(x0, z0 + 1), O(x0 + 1, z0 + 1), tx), tz);
+        }
+
+        /// <summary>The polar level for a height over the floor: the lowest level at or above it (-1 above the top).</summary>
+        static int PolarLevel(BuildSite s, float h)
+        {
+            if (s.PolarTop <= 0 || h > s.PolarTop) return -1;
+            return math.clamp((int)math.ceil(h / s.PolarTop * PolarL - .5f), 0, PolarL - 1);
         }
 
         static void SiteClass(BuildSite s)
@@ -410,10 +557,21 @@ namespace SE.Runtime.Cities
                     float az = s.Oz - s.HalfD + k * 2 * s.HalfD / Grid, bz = az + 2 * s.HalfD / Grid;
                     int x0 = math.clamp((int)math.floor((ax + R) / cell + .01f), 0, Occ - 1), x1 = math.clamp((int)math.floor((bx + R) / cell - .01f), 0, Occ - 1);
                     int z0 = math.clamp((int)math.floor((az + R) / cell + .01f), 0, Occ - 1), z1 = math.clamp((int)math.floor((bz + R) / cell - .01f), 0, Occ - 1);
-                    float h = 0;
-                    for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) h = math.max(h, occ[z * Occ + x]);
+                    float h = 0; int over = 0, all = 0;
+                    for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) { float o = occ[z * Occ + x]; h = math.max(h, o); all++; if (o >= thr) over++; }
                     s.Height[k * Grid + i] = h;
+                    footMask[k * Grid + i] = over >= math.max(1, all * .35f);   // fixall: the real footprint (by cover, not by the tallest cell)
                 }
+            // close one-cell gaps between blocks (a jog in a facade, a light well) so the faces stay long and straight
+            for (int k = 0; k < Grid; k++)
+                for (int i = 0; i < Grid; i++)
+                {
+                    if (footMask[k * Grid + i]) continue;
+                    bool lr = i > 0 && i < Grid - 1 && footMask[k * Grid + i - 1] && footMask[k * Grid + i + 1];
+                    bool ud = k > 0 && k < Grid - 1 && footMask[(k - 1) * Grid + i] && footMask[(k + 1) * Grid + i];
+                    if (lr || ud) footFill[k * Grid + i] = true;
+                }
+            for (int i = 0; i < footMask.Length; i++) { footMask[i] |= footFill[i]; footFill[i] = false; }
             // a thin mast or dish must not raise the whole scaffold: the site works to the bulk (cells above 1.5x the 75th
             // percentile are capped)
             var sorted = (float[])s.Height.Clone(); System.Array.Sort(sorted);
@@ -422,7 +580,10 @@ namespace SE.Runtime.Cities
             for (int i = 0; i < s.Height.Length; i++) { s.Height[i] = math.min(s.Height[i], upper * 1.5f); tallest = math.max(tallest, s.Height[i]); }
             s.Top = s.Base + math.max(tallest, .05f);
             SiteClass(s);
+            MaskRuns(s, footMask);
+            if (s.Field) MeasurePolar(s, R, cell); else s.ROut = s.RIn = null;
         }
+        readonly bool[] footMask = new bool[Grid * Grid], footFill = new bool[Grid * Grid];
 
         static int Span(float[] w, float total, float at)
         {
@@ -575,6 +736,16 @@ namespace SE.Runtime.Cities
             => gen.Static.Add((code, InstanceData.TRS(MapSpace.W(mapPos), MapSpace.Yaw(mapYaw), size, new float4(color * genTint, emission))));
         void S(Kit k, float3 mapPos, float mapYaw, float3 size, float3 color, float emission = 0f) => S((int)k, mapPos, mapYaw, size, color, emission);
 
+        /// <summary>fixall: a square beam of width w from map point a to b (a crane boom, a hoist line).</summary>
+        void SBeam(float3 a, float3 b, float w, float3 color)
+        {
+            float3 ua = MapSpace.W(a), d = MapSpace.W(b) - ua;
+            float len = math.length(d);
+            if (len < 1e-5f) return;
+            quaternion q = Quaternion.FromToRotation(Vector3.up, (Vector3)(d / len));
+            gen.Static.Add(((int)Kit.Box, InstanceData.TRS(ua, q, new float3(w, len, w), new float4(color * genTint, 0))));
+        }
+
         /// <summary>A box in the site frame: centre (lx, lz) on the floor y, size (sx, sy, sz) along the site axes.</summary>
         void SBox(Kit k, float lx, float lz, float y, float3 size, float3 color, float yawOff = 0f)
             => S(k, gen.Local(lx, lz, y), gen.Yaw + yawOff, size, color);
@@ -616,12 +787,20 @@ namespace SE.Runtime.Cities
                             }
                     }
                 }
-                else
+                else if (tear < .5f)
                 {
-                    if (tear < .5f) SBox(Kit.Soil, 0, 0, low, new float3(2 * (hw + margin) + .02f, y + PadLift - low, 2 * (hd + margin) + .02f), earth);
-                    if (p < .2f) SBox(Kit.Soil, 0, 0, low, new float3(2 * hw, y + PadLift + .0008f - low, 2 * hd), math.lerp(CnEarthDark, CnEarth * .8f, Ramp(p, .1f, .2f)));
+                    // fixall: the pad is a frame round the pit; the pit (the footprint and a working strip round it) is dug to the
+                    // floor, where the slab is poured and the structure rises, so the pad never hides the structure's foot
+                    float ow = hw + margin + .01f, od = hd + margin + .01f, iw = hw + PitStrip, id = hd + PitStrip;
+                    float padH = y + PadLift - low;
+                    SBox(Kit.Soil, 0, -(od + id) * .5f, low, new float3(2 * ow, padH, od - id), earth);
+                    SBox(Kit.Soil, 0, (od + id) * .5f, low, new float3(2 * ow, padH, od - id), earth);
+                    SBox(Kit.Soil, -(ow + iw) * .5f, 0, low, new float3(ow - iw, padH, 2 * id), earth);
+                    SBox(Kit.Soil, (ow + iw) * .5f, 0, low, new float3(ow - iw, padH, 2 * id), earth);
+                    SBox(Kit.Soil, 0, 0, low, new float3(2 * iw, y + PitLift - low, 2 * id), p < .2f ? math.lerp(CnEarthDark, CnEarth * .8f, Ramp(p, .1f, .2f)) : CnEarth * .8f);
                 }
-                y += s.Field ? FieldPadLift : PadLift;   // the site's ground-level work stands on the pad
+                float yPad = y + (s.Field ? FieldPadLift : PadLift);   // the plot's ground-level work outside the pit stands on the pad
+                y += s.Field ? FieldPadLift : PitLift;                 // inside it, on the pit floor
                 if (!far && p < .16f)
                 {
                     float stake = .05f;
@@ -641,7 +820,7 @@ namespace SE.Runtime.Cities
                 }
                 if (!far && p > .02f && p < .32f && !s.Small)
                     for (int k = 0; k < 2; k++)
-                        S(Kit.Spoil, s.Local(-hw * .5f + k * hw * .9f, -hd - margin * .55f, y - .004f), s.Yaw + math.PI * .5f, new float3(.1f * (.7f + hw), .1f * (.9f + .5f * k), .1f * (.7f + hw)), new float3(.9f, .86f, .8f));
+                        S(Kit.Spoil, s.Local(-hw * .5f + k * hw * .9f, -hd - margin * .55f, yPad - .004f), s.Yaw + math.PI * .5f, new float3(.1f * (.7f + hw), .1f * (.9f + .5f * k), .1f * (.7f + hw)), new float3(.9f, .86f, .8f));
                 if (!far && p >= .1f && p < .21f)
                 {
                     int nx = math.clamp((int)(2 * hw / .03f), 3, 14), nz = math.clamp((int)(2 * hd / .03f), 3, 14);
@@ -658,7 +837,23 @@ namespace SE.Runtime.Cities
                 {
                     float f = Ramp(p, .15f, .24f);
                     var wet = math.lerp(CnConcrete * .78f, CnConcrete, Ramp(p, .2f, .32f));
-                    if (!s.Field) SBox(Kit.Concrete, -hw + hw * f, 0, y - .001f, new float3(2 * hw * f, .011f, 2 * hd), wet);
+                    // fixall: a thin slab on the pit floor (its top just over the floor), the structure's foot rising out of it
+                    if (!s.Field) SBox(Kit.Concrete, -hw + hw * f, 0, y - .01f, new float3(2 * hw * f + .004f, .011f, 2 * hd + .004f), wet);
+                    else if (s.ROut != null)
+                    {
+                        // fixall: a field position's footings follow its round outline at the foot (polar wedges), poured round the ring
+                        for (int a = 0; a < PolarA; a++)
+                        {
+                            if ((a + .5f) / PolarA > f) break;
+                            float ro = s.ROut[a], ri = s.RIn[a];
+                            if (ro <= .005f) continue;
+                            if (ri < ro * .25f) ri = 0;
+                            float th = (a + .5f) * 2f * math.PI / PolarA;
+                            math.sincos(th, out float sn, out float cs);
+                            float mid = (ri + ro) * .5f, wid = 2f * math.PI * ro / PolarA * 1.12f + .002f;
+                            SBox(Kit.Concrete, cs * mid, sn * mid, y - .01f, new float3(ro - ri + .003f, .011f, wid), wet, -th);
+                        }
+                    }
                     else
                     {
                         // a field position's footings: poured under the structure only (a ring, a gun pit, a tower's base)
@@ -669,19 +864,58 @@ namespace SE.Runtime.Cities
                                 if (!Footing(s, i, k) || (i + .5f) / Grid > f) continue;
                                 int run = 1;   // one box per run of cells along the row
                                 while (i + run < Grid && Footing(s, i + run, k) && (i + run + .5f) / Grid <= f) run++;
-                                SBox(Kit.Concrete, -hw + (i + run * .5f) * cw, -hd + (k + .5f) * cd, y - .006f, new float3(cw * run + .002f, .011f, cd + .002f), wet);
+                                SBox(Kit.Concrete, -hw + (i + run * .5f) * cw, -hd + (k + .5f) * cd, y - .01f, new float3(cw * run + .002f, .011f, cd + .002f), wet);
                                 i += run - 1;
                             }
                     }
                 }
             }
             // ---- the frame: columns, ring beams and floor slabs over the footprint, rebar out of the column heads
-            if (!s.Upgrade) y -= s.Field ? FieldPadLift : PadLift;
+            if (!s.Upgrade) y -= s.Field ? FieldPadLift : PitLift;
             float reveal = s.Upgrade ? 1f : RevealOf(s, p), clipY = y + H * reveal;
             float frame = s.Upgrade ? 0f : Ramp(p, .24f, .52f);
-            if (s.Field && !s.Upgrade && !far && p >= .2f && p < .9f && H > .02f)
+            if (s.Field && !s.Upgrade && !far && p >= .2f && p < .9f && H > .02f && s.ROut != null)
             {
-                // a field defence goes up in formwork lifts: timber shutters round the outline of the part still rising (the cells
+                // fixall: a field defence goes up in formwork lifts that follow its outline at the pour (polar, round where it is
+                // round): a ring of timber shutters outside the part still rising and, round a pit or a gun well, one inside it.
+                // No shutter where the face slopes back within the lift (a berm, a glacis): earth is not cast, and a shutter there
+                // stood proud of the slope.
+                float rel = clipY - y, top = y + rel + .016f, bottom = math.max(y, clipY - .03f);
+                int j = PolarLevel(s, rel + .004f), jUp = PolarLevel(s, rel + .014f);
+                if (j >= 0)
+                    for (int a = 0; a < PolarA; a++)
+                    {
+                        int b = (a + 1) % PolarA;
+                        for (int inner = 0; inner < 2; inner++)
+                        {
+                            float[] arr = inner == 0 ? s.ROut : s.RIn;
+                            float ra = arr[j * PolarA + a], rb = arr[j * PolarA + b];
+                            float oa = s.ROut[j * PolarA + a], ob = s.ROut[j * PolarA + b];
+                            if (ra <= .004f || rb <= .004f || oa <= 0 || ob <= 0) continue;
+                            if (inner == 1 && (ra < oa * .3f || rb < ob * .3f || oa - ra < .015f)) continue;   // no well, or a sliver
+                            // the face's lean over the lift: outer faces narrow going up, inner ones widen
+                            if (jUp >= 0 && jUp != j)
+                            {
+                                float ua = s.ROut[jUp * PolarA + a], ia = s.RIn[jUp * PolarA + a];
+                                float lean = inner == 0 ? (ua <= 0 ? 1f : ra - ua) : (ia <= 0 ? 1f : ia - ra);
+                                if (lean > .008f) continue;
+                            }
+                            float off = inner == 0 ? .0025f : -.0025f;
+                            math.sincos(a * 2f * math.PI / PolarA, out float sa, out float ca);
+                            math.sincos(b * 2f * math.PI / PolarA, out float sb, out float cb);
+                            float ax = ca * (ra + off), az = sa * (ra + off), bx = cb * (rb + off), bz = sb * (rb + off);
+                            float dx = bx - ax, dz = bz - az, len = math.sqrt(dx * dx + dz * dz);
+                            if (len < 1e-4f) continue;
+                            // the lift's top: a little over the pour, but never over the structure's own top there
+                            float segTop = jUp < 0 || s.ROut[jUp * PolarA + a] <= 0 || s.ROut[jUp * PolarA + b] <= 0 ? math.min(top, y + math.min(s.PolarTop, rel + .008f) + .003f) : top;
+                            SBox(Kit.Box, (ax + bx) * .5f, (az + bz) * .5f, bottom, new float3(len + .0025f, segTop - bottom, .004f),
+                                CnTimber * (.9f + .2f * Hash(s.Seed + a, inner + 3)), math.atan2(-dz, dx));
+                        }
+                    }
+            }
+            else if (s.Field && !s.Upgrade && !far && p >= .2f && p < .9f && H > .02f)
+            {
+                // (not captured yet) a field defence goes up in formwork lifts: timber shutters round the outline of the part still rising (the cells
                 // of the height map taller than the pour), from just under the pour to a little over it
                 float rel = clipY - y;
                 float cw = 2 * hw / Grid, cd = 2 * hd / Grid;
@@ -732,21 +966,19 @@ namespace SE.Runtime.Cities
                 {
                     if (y + ly < clipY - .004f) continue;
                     // ring beams round the footprint, cross beams inside, a slab edge reading as a grey band
-                    float inset = .96f;
-                    for (int side = 0; side < 4; side++)
+                    // fixall: along the footprint's own faces (an L-shaped building's beams no longer cross its empty corner),
+                    // only where that part of the structure stands this tall; the slab's edge a grey band inside each
+                    foreach (var r in s.Runs)
                     {
-                        bool alongX = side < 2; float sgn = (side & 1) == 0 ? -1 : 1;
-                        SBox(Kit.Box, alongX ? 0 : sgn * hw, alongX ? sgn * hd : 0, y + ly - .012f, alongX ? new float3(2 * hw + thick, .012f, thick) : new float3(thick, .012f, 2 * hd + thick), col);
+                        bool alongX = r.Side < 2; float sgn = (r.Side & 1) == 0 ? -1 : 1;
+                        float c0 = (r.A0 + r.B0) * .5f, l0 = r.B0 - r.A0;
+                        if (RunTop(s, r, c0) < ly - .004f) continue;
+                        SBox(Kit.Box, alongX ? c0 : r.Face, alongX ? r.Face : c0, y + ly - .012f, alongX ? new float3(l0 + thick, .012f, thick) : new float3(thick, .012f, l0 + thick), col);
+                        if (RunTop(s, r, c0) <= ly + .02f) continue;
+                        float strip = math.min(.035f, (alongX ? hd : hw) * .3f);
+                        SBox(Kit.Concrete, alongX ? c0 : r.Face - sgn * strip * .5f, alongX ? r.Face - sgn * strip * .5f : c0, y + ly - .006f,
+                            alongX ? new float3(l0 * .97f, .006f, strip) : new float3(strip, .006f, math.max(.002f, l0 * .97f - 2 * strip)), CnConcrete * .95f);
                     }
-                    // the slab's edge only (a whole slab would hide the structure rising inside the frame)
-                    if (s.TopAt(0, 0) > ly + .02f)
-                        for (int side = 0; side < 4; side++)
-                        {
-                            bool alongX = side < 2; float sgn = (side & 1) == 0 ? -1 : 1;
-                            float strip = math.min(.035f, (alongX ? hd : hw) * .3f);
-                            SBox(Kit.Concrete, alongX ? 0 : sgn * (hw * inset - strip * .5f), alongX ? sgn * (hd * inset - strip * .5f) : 0, y + ly - .006f,
-                                alongX ? new float3(2 * hw * inset, .006f, strip) : new float3(strip, .006f, 2 * hd * inset - 2 * strip), CnConcrete * .95f);
-                        }
                 }
             }
             // ---- the structure itself, revealed from the ground up (raw at first, painted at the end)
@@ -763,7 +995,11 @@ namespace SE.Runtime.Cities
                     {
                         var (part, data) = s.Items[i];
                         if (s.ItemBox[i].x > clipY) continue;   // not begun
-                        data.Color = new float4(data.Color.xyz * genTint, 1000f + rawCode + math.clamp(clipY - data.Row1.w + 2f, 0f, 15.99f));
+                        // fixall: flat ground work (an apron, paving, a gravel ring) is laid at the end, whole: revealed at the working
+                        // edge it took the dark pour line along its whole length (the dark outline by the AA site)
+                        bool flat = s.ItemBox[i].y < s.Base + .012f;
+                        if (flat && p < .9f) continue;
+                        data.Color = new float4(data.Color.xyz * genTint, 1000f + rawCode + (flat ? 15.99f : math.clamp(clipY - data.Row1.w + 2f, 0f, 15.99f)));
                         gen.Static.Add((ItemCode + part * 2 + (part >= (int)Part.Count ? lo : 0), data));
                     }
                 }
@@ -779,7 +1015,20 @@ namespace SE.Runtime.Cities
                     float drop = (1f - Ease(Ramp(p, .8f, .94f))) * .22f;
                     var at = s.HeadPivot + new float3(0, drop, 0);
                     S(HeadCode + hi, at, s.HeadRest + (1f - Ramp(p, .8f, .94f)) * .8f, new float3(s.HeadScale), s.HeadColor);
-                    if (drop > .005f) S(Kit.Box, at + new float3(0, .04f, 0), 0, new float3(.0025f, .3f, .0025f), new float3(.25f));
+                    if (drop > .002f && p < .95f)
+                    {
+                        // fixall: a truck-mounted crane beside the position holds it on its line (it hung from the sky)
+                        float side = Hash(s.Seed, 47) < .5f ? -1f : 1f;
+                        var truck = Lg(s, side * (hw + margin + .07f), -hd * .3f);
+                        float tipY = at.y + .11f;   // just over the head on its line
+                        var tip = new float3(s.HeadPivot.x, tipY, s.HeadPivot.z);
+                        float tyaw = math.atan2(world.Grid.DxWrap(truck.x, tip.x), tip.z - truck.z);
+                        S(Kit.Truck, truck, tyaw + math.PI, new float3(WorldScale.Vehicle * .85f), new float3(.78f, .62f, .2f));
+                        var foot = truck + new float3(0, .035f, 0);
+                        SBeam(foot, tip, .011f, new float3(.82f, .66f, .18f));
+                        SBeam(new float3(tip.x, at.y + .045f, tip.z), tip, .0018f, new float3(.2f));
+                        SBeam(foot + new float3(0, -.005f, 0), math.lerp(foot, tip, .35f) + new float3(0, -.01f, 0), .006f, new float3(.4f));   // the ram
+                    }
                 }
             }
             // ---- scaffold round the bounds, bay by bay and lift by lift, a little ahead of the work; down from the top at the end
@@ -788,23 +1037,27 @@ namespace SE.Runtime.Cities
             float strike = s.Upgrade ? 0f : Ramp(p, .95f, 1f);
             if (scaffold > 0 && tear < 1f)
             {
-                const float bayLen = 2.5f * M, lift = 2f * M, depth = .8f * M, gap = .008f;
-                for (int side = 0; side < 4; side++)
+                const float bayLen = ScafBay, lift = ScafLift, depth = ScafDepth, gap = ScafGap;
+                // fixall: round the footprint's own faces (MaskRuns), so an L-shaped or scattered facility is scaffolded round
+                // its blocks, not in one rectangle round all of them
+                for (int ri = 0; ri < s.Runs.Count; ri++)
                 {
+                    var run = s.Runs[ri];
+                    int side = run.Side;
                     bool alongX = side < 2; float sgn = (side & 1) == 0 ? -1 : 1;
-                    float len = alongX ? 2 * (hw + gap + depth) : 2 * hd;
-                    float edge = alongX ? hd + gap : hw + gap;
+                    float len = run.B - run.A, mid = (run.A + run.B) * .5f;
+                    float edge = run.Face + sgn * gap;   // the inner edge of the bays (signed, in the site frame)
                     float yaw = s.Yaw + (alongX ? (sgn > 0 ? 0 : math.PI) : (sgn > 0 ? math.PI * .5f : -math.PI * .5f));
                     int n = math.max(1, (int)math.round(len / bayLen));
                     float bl = len / n;
                     if (s.Lod == 1)
                     {
-                        // middle distance: ledgers and decks per lift along the side, a standard every other bay
-                        float hgt1 = (alongX ? s.TopAt(0, sgn * hd * .9f) : s.TopAt(sgn * hw * .9f, 0));
+                        // middle distance: ledgers and decks per lift along the face, a standard every other bay
+                        float hgt1 = RunTop(s, run, mid);
                         if (hgt1 < .02f) hgt1 = H * .5f;
                         hgt1 = (hgt1 + .028f) * scaffold * (1f - strike) * (1f - Ease(tear));
                         int lifts1 = math.max(tear < .8f ? 1 : 0, (int)math.ceil(hgt1 / lift - .15f));
-                        float cx = alongX ? 0 : sgn * (edge + depth * .5f), cz = alongX ? sgn * (edge + depth * .5f) : 0;
+                        float cx = alongX ? mid : edge + sgn * depth * .5f, cz = alongX ? edge + sgn * depth * .5f : mid;
                         float ox = alongX ? 0 : sgn * depth * .5f, oz = alongX ? sgn * depth * .5f : 0;
                         for (int k = 1; k <= lifts1; k++)
                         {
@@ -814,30 +1067,29 @@ namespace SE.Runtime.Cities
                         }
                         for (int i = 0; i <= n; i += 2)
                         {
-                            float t = -len * .5f + i * bl;
+                            float t = run.A + i * bl;
                             SBox(Kit.Box, alongX ? t : cx + ox, alongX ? cz + oz : t, y, new float3(.003f, lifts1 * lift, .003f), new float3(.58f, .59f, .57f));
                         }
                         continue;
                     }
                     if (far)
                     {
-                        float hgt = (alongX ? s.TopAt(0, sgn * hd) : s.TopAt(sgn * hw, 0)) * scaffold * (1f - strike) * (1f - tear) + lift;
-                        SBox(Kit.Box, alongX ? 0 : sgn * (edge + depth * .5f), alongX ? sgn * (edge + depth * .5f) : 0, y, alongX ? new float3(len, hgt, depth) : new float3(depth, hgt, len), new float3(.52f, .52f, .5f));
+                        float hgt = RunTop(s, run, mid) * scaffold * (1f - strike) * (1f - tear) + lift;
+                        SBox(Kit.Box, alongX ? mid : edge + sgn * depth * .5f, alongX ? edge + sgn * depth * .5f : mid, y, alongX ? new float3(len, hgt, depth) : new float3(depth, hgt, len), new float3(.52f, .52f, .5f));
                         continue;
                     }
                     for (int i = 0; i < n; i++)
                     {
                         float t = -len * .5f + (i + .5f) * bl;
-                        float lx = alongX ? (sgn > 0 ? t : -t) : sgn * edge, lz = alongX ? sgn * edge : (sgn > 0 ? -t : t);
-                        float probeX = alongX ? math.clamp(lx, -hw, hw) : sgn * hw * .9f, probeZ = alongX ? sgn * hd * .9f : math.clamp(lz, -hd, hd);
-                        float local = s.TopAt(probeX, probeZ);
+                        float lx = alongX ? mid + (sgn > 0 ? t : -t) : edge, lz = alongX ? edge : mid + (sgn > 0 ? -t : t);
+                        float local = RunTop(s, run, alongX ? lx : lz);
                         if (local < .02f) local = H * .5f;
                         float want = (local + .028f) * scaffold;
                         want *= 1f - strike;
                         want *= 1f - Ease(tear);
                         int lifts = math.max(scaffold > 0 && tear < .8f ? 1 : 0, (int)math.ceil(want / lift - .15f));
-                        uint h = (uint)(s.Seed * 31 + side * 7 + i * 13);
-                        bool brace = (i + side) % 3 == 1;
+                        uint h = (uint)(s.Seed * 31 + ri * 7 + i * 13);
+                        bool brace = (i + ri) % 3 == 1;
                         for (int k = 0; k < lifts; k++)
                         {
                             var at = s.Local(lx, lz, y + k * lift);
@@ -914,7 +1166,9 @@ namespace SE.Runtime.Cities
             var p = s.Local(lx, lz, 0); p.y = Ground(p.x, p.z) - .003f;
             float m = Margin(s) + .01f;
             if (!s.Upgrade && s.DoneAt < 0 && math.abs(lx) <= s.HalfW + m && math.abs(lz) <= s.HalfD + m)
-                p.y = s.Field ? p.y + .003f + FieldPadLift : math.max(p.y, s.Base + PadLift - .001f);
+                p.y = s.Field ? p.y + .003f + FieldPadLift
+                    : math.abs(lx) <= s.HalfW + PitStrip && math.abs(lz) <= s.HalfD + PitStrip ? math.max(p.y, s.Base + PitLift - .0005f)   // fixall: in the pit
+                    : math.max(p.y, s.Base + PadLift - .001f);
             return p;
         }
 
@@ -963,6 +1217,8 @@ namespace SE.Runtime.Cities
                 D(Kit.Hook, hook, yaw, new float3(sj * M * 1.4f), CnWhite);
                 D(Kit.Box, hook + new float3(0, .03f * sj, 0), 0, new float3(.0018f, top.y + .03f - hook.y - .03f * sj, .0018f), new float3(.2f));
                 if (active && drop > .25f) D(Kit.Box, hook - new float3(0, .025f, 0), yaw + 1.2f, new float3(.012f, .008f, .1f), CnTimber);
+                // fixall: the winch now and then (a sound, CityRenderer.ConstructionFx kind 4)
+                if (active && time >= s.NextCrane) { s.NextCrane = time + 6f + Hash(s.Seed, (int)time) * 6f; ConstructionFx.Add(new BuildFx { At = top, Kind = 4 }); }
             }
             if (!active) return;
             // excavator: the house swings between the pit and the spoil
@@ -1012,12 +1268,16 @@ namespace SE.Runtime.Cities
                 }
                 if (onScaffold && !carrier)
                 {
-                    // on a scaffold deck at the working edge, facing the wall
-                    float edge = alongX ? hd + .008f + depth * .5f : hw + .008f + depth * .5f;
+                    // on a scaffold deck at the working edge, facing the wall (fixall: on one of the footprint's faces)
+                    var run = s.Runs.Count > 0 ? s.Runs[(int)(u * 997f) % s.Runs.Count] : default;
+                    if (s.Runs.Count > 0) { alongX = run.Side < 2; sgn = (run.Side & 1) == 0 ? -1 : 1; }
+                    float edge = s.Runs.Count > 0 ? run.Face + sgn * (.008f + depth * .5f) : sgn * ((alongX ? hd : hw) + .008f + depth * .5f);
+                    float along = s.Runs.Count > 0 ? (run.A0 + run.B0) * .5f + t * (run.B0 - run.A0) * .5f : t * (alongX ? hw : hd);
                     int k = math.max(0, (int)math.floor((clipY - y) / lift) - (s.Upgrade ? 1 : 0));
                     if (s.Upgrade) k = math.min(k, math.max(0, s.UpgradeStage - 1));
+                    if (s.Runs.Count > 0) k = math.min(k, math.max(0, (int)math.ceil((RunTop(s, run, along) + .028f) / lift - .15f) - 1));
                     deckY = y + k * lift + .004f;
-                    float lx = alongX ? t * hw : sgn * edge, lz = alongX ? sgn * edge : t * hd;
+                    float lx = alongX ? along : edge, lz = alongX ? edge : along;
                     at = s.Local(lx, lz, deckY);
                     yaw = s.Yaw + (alongX ? (sgn > 0 ? math.PI : 0) : (sgn > 0 ? -math.PI * .5f : math.PI * .5f));
                 }
@@ -1027,7 +1287,7 @@ namespace SE.Runtime.Cities
                     float edge = (alongX ? hd : hw) + (carrier ? .05f : .012f);
                     float lx = alongX ? t * hw : sgn * edge, lz = alongX ? sgn * edge : t * hd;
                     at = Lg(s, lx, lz);
-                    if (!s.Upgrade && p >= .15f && !carrier) at.y = math.max(at.y, y + .01f);
+                    if (!s.Upgrade && p >= .15f && !carrier) at.y = math.max(at.y, y + PitLift + .001f);
                     bool ahead = math.cos(time * .35f + wp) > 0;
                     yaw = carrier ? s.Yaw + (alongX ? (ahead ? math.PI * .5f : -math.PI * .5f) : (ahead ? 0f : math.PI))
                         : s.Yaw + (alongX ? (sgn > 0 ? math.PI : 0) : (sgn > 0 ? -math.PI * .5f : math.PI * .5f));
@@ -1041,6 +1301,8 @@ namespace SE.Runtime.Cities
                 {
                     bool up = math.frac(time * 1.6f + wp * .31f) < .55f;
                     D(up ? Kit.WorkerA : Kit.WorkerB, at, yaw, new float3(M), CnWhite);
+                    // fixall: hammering now and then (a sound, ConstructionFx kind 3)
+                    if (time >= s.NextHammer) { s.NextHammer = time + 1.6f + Hash(s.Seed + w, (int)(time * 3f)) * 2.4f; ConstructionFx.Add(new BuildFx { At = at, Kind = 3 }); }
                 }
             }
         }

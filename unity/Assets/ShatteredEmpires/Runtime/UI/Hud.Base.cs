@@ -233,6 +233,7 @@ namespace SE.Runtime.UI
         {
             if (commandLayer == null) return;
             bool active = commandUiShown && session.ActionRts && session.Ready && !MenuVisible;
+            PublishSlotFocus(active);
             if (!active)
             {
                 CloseWheel();
@@ -1107,7 +1108,7 @@ namespace SE.Runtime.UI
             item.Enabled = () => next <= Age + 1 && HqOf(siteId).Project == null;
             item.Reason = () =>
             {
-                if (next > Age + 1) return $"Requires era {Tier(next)}";
+                if (next > Age + 1) return EraLock(next);
                 var h = HqOf(siteId);
                 if (PerimeterProject(h.Project)) return $"Upgrading · {h.WorksPct}%";
                 return h.Project != null ? "The headquarters is busy" : null;
@@ -1143,7 +1144,7 @@ namespace SE.Runtime.UI
             item.Seconds = ProtocolDecoder.Int(next["time"], 30);
             item.Detail = () => $"Every piece of the wall rises to {Name(level + 1)} ({ProtocolDecoder.Int(next["hp"])} health each). Needs a Tier {Tier(tier)} base.";
             item.Enabled = () => site.Tier >= tier && HqOf(siteId).Project == null;
-            item.Reason = () => site.Tier < tier ? $"Requires a Tier {Tier(tier)} base" : HqOf(siteId).Project == "walls" ? $"Raising the walls · {HqOf(siteId).WorksPct}%" : HqOf(siteId).Project != null ? "The headquarters is busy" : null;
+            item.Reason = () => site.Tier < tier ? BaseLock(tier) : HqOf(siteId).Project == "walls" ? $"Raising the walls · {HqOf(siteId).WorksPct}%" : HqOf(siteId).Project != null ? "The headquarters is busy" : null;
             item.Click = _ => Send(new JObject { ["c"] = "raiseWalls", ["site"] = siteId }, "Raising the walls");
             return item;
         }
@@ -1236,7 +1237,7 @@ namespace SE.Runtime.UI
                 string needs = ProtocolDecoder.Str(d["needs"]);
                 string Lock()
                 {
-                    if (tier > Age + 1) return $"Requires Tier {Tier(tier)}";
+                    if (tier > Age + 1) return EraLock(tier);
                     if (!string.IsNullOrEmpty(needs) && !session.Structures.Buildings.Values.Any(b => b.City == siteId && b.Owner == session.CivId && b.Type == needs && b.Done))
                         return "Needs " + NameOf("BUILDINGS", needs) + " at this base";
                     if (!session.Objectives.TryGetValue(siteId, out var s) || s.Slots == null || Array.IndexOf(s.Slots, slot) < 0) return "Site taken";
@@ -1451,7 +1452,7 @@ namespace SE.Runtime.UI
                 Reason = () =>
                 {
                     if (current >= max) return "Maximum level";
-                    if (next > Age + 1) return $"Requires era {Tier(next)}";
+                    if (next > Age + 1) return EraLock(next);
                     var cur = OwnBuildings(candidates);
                     if (cur.Any(b => LevelProject(b.Project))) return $"Upgrading · {cur.First(b => LevelProject(b.Project)).WorksPct}% · right-click cancels (refunded)";
                     if (cur.All(b => !b.Done)) return "Still under construction";
@@ -1508,7 +1509,7 @@ namespace SE.Runtime.UI
                 Enabled = () => tier <= Age + 1 && Hosts().Length > 0,
                 Reason = () =>
                 {
-                    if (tier > Age + 1) return $"Requires Tier {Tier(tier)}";
+                    if (tier > Age + 1) return EraLock(tier);
                     var hosts = Hosts();
                     if (hosts.Length == 0) return "Needs " + NameOf("BUILDINGS", facility);
                     var s = SummarizeQueue(hosts, type);
@@ -1874,7 +1875,7 @@ namespace SE.Runtime.UI
                             return $"Researching · {ProtocolDecoder.Int(running["progress"])}%" + (CanCancelResearch ? " · Shift+right-click cancels (no refund)" : "");
                         string holder = Holder();
                         if (holder != null) return $"Locked · {lineName} path: {NameOf("TECHS", holder)} · one upgrade per unit class";
-                        if (tier > Age + 1) return $"Requires Tier {Tier(tier)}";
+                        if (tier > Age + 1) return EraLock(tier);
                         if (Host().Id == 0) return "Needs " + NameOf("BUILDINGS", at);
                         if (Host().Project != null) return "The facility is busy";
                         if (line != null) return $"Choose your {lineName.ToLowerInvariant()} path · click twice to confirm";
@@ -1988,7 +1989,7 @@ namespace SE.Runtime.UI
                 Detail = () => desc,
                 Info = () => StructureInfo(type),   // Hud.CombatInfo.cs: health, weapon, range, territory claimed
                 Enabled = () => Defs?["BUILDINGS"]?[type] != null && tier <= Age + 1,
-                Reason = () => Defs?["BUILDINGS"]?[type] == null ? "Not available on this server" : tier > Age + 1 ? $"Requires Tier {Tier(tier)}"
+                Reason = () => Defs?["BUILDINGS"]?[type] == null ? "Not available on this server" : tier > Age + 1 ? EraLock(tier)
                     : newBase ? "Inside your territory, on or beside a road"
                     : neutralGround ? "Your land or neutral ground · , . rotate · Shift places several" : "Inside your territory · , . rotate · Shift places several",
                 Click = _ => { CloseWheel(); commander.BeginFieldConstruction(type); },

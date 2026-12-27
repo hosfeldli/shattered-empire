@@ -33,7 +33,7 @@ namespace SE.Runtime.Effects
                 EmitDebris(p + new float3(0, .03f, 0), v, (.012f + R() * .016f) * (.6f + .5f * k), 1.6f + R(), earth * (.6f + R() * .5f), floor, -3.4f);
             }
             // the shock: a second, faster ring of dust skimming out over the ground
-            Emit(new float3(p.x, floor + .01f, p.z), float3.zero, D * .5f, D * 14f, .22f, dust * 1.25f, dust, .55f * c, false, 0, 0, 0, Ring);
+            Emit(new float3(p.x, floor + .01f, p.z), float3.zero, D * .5f, D * 14f, .22f, dust * 1.1f, dust, .42f * c, false, 0, 0, 0, Ring);   // fb/jank: softer (with the lit ring, no white disc)
             // the crater fills by biome: snow sifts back in (a pale mark), wet ground pools dark water; the scorch stays
             // fb/craters: the hole and its soot go into the shared crater field instead of two dark decals stacked per blast
             if (FieldCrater(p, D * .3f, .6f)) { if (ViewDistance < 6f) Shake = math.max(Shake, (.1f + .22f * math.min(k, 1.5f)) * c * c); return; }

@@ -49,6 +49,7 @@ namespace SE.Runtime.Effects
                 float u = math.pow(t, .7f);
                 return math.lerp(f.From, f.To, t) + Up * (4 * f.Arc * u * (1 - u));
             }
+            if (f.Laid) return math.lerp(f.From, f.To, t) + Up * (4 * f.Arc * t * (1 - t)) + f.Bend * (t * (1 - t) * (1 - t));
             return math.lerp(f.From, f.To, t) + Up * (4 * f.Arc * t * (1 - t));
         }
 

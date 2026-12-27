@@ -20,13 +20,13 @@ namespace SE.Runtime.Military
 
         /// <summary>Barrel run-back in model units (close detail tracked hulls).</summary>
         static float BarrelRecoil(Kind kind, float shotAge) => kind == Kind.SpGun
-            ? RecoilCurve(shotAge, 150f, 4.2f, 1.3f) * .30f      // howitzer: a long recoil stroke, slow counter-recoil
+            ? RecoilCurve(shotAge, 150f, 4.2f, 1.3f) * (PerfFlags.OffGunBlast ? .30f : .38f)   // howitzer: a long recoil stroke, slow counter-recoil (fb/jank: longer)
             : RecoilCurve(shotAge, 140f, 6.5f, .85f) * .25f;     // tank gun (2026-11-20: .21 -> .25, the heavier round)
 
         /// <summary>How hard a shot rocks the hull on its suspension (pitch/roll rate impulse).</summary>
         static float HullKick(Kind kind, bool tracked) => kind switch
         {
-            Kind.SpGun => 2.4f,
+            Kind.SpGun => PerfFlags.OffGunBlast ? 2.4f : 3.6f,   // fb/jank: the howitzer rocks its hull harder
             Kind.Tank or Kind.AutoTank => 2.0f,   // 2026-11-20: the heavier, slower main gun (was 1.5)
             Kind.Launcher => .9f,
             Kind.ArmoredCar or Kind.Technical => .12f,    // the gun truck's MG barely rocks it
@@ -41,7 +41,7 @@ namespace SE.Runtime.Military
         static float BodyRecoil(Kind kind, float shotAge) => kind switch
         {
             Kind.FieldGun => RecoilCurve(shotAge, 90f, 3.5f, 1.4f) * .07f,
-            Kind.SpGun => RecoilCurve(shotAge, 120f, 5f, 1f) * .025f,
+            Kind.SpGun => RecoilCurve(shotAge, 120f, 5f, 1f) * (PerfFlags.OffGunBlast ? .025f : .04f),
             Kind.Tank or Kind.AutoTank => RecoilCurve(shotAge, 120f, 7f, .7f) * .012f,
             Kind.Launcher => RecoilCurve(shotAge, 60f, 6f, .8f) * .015f,
             _ => 0f,

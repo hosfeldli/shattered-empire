@@ -250,8 +250,8 @@ namespace SE.Runtime.UI
                     var r = Researching();
                     if (r.Id != 0) return $"Upgrading · {r.ResearchPct}%";
                     if (hosts().Length == 0) return engineers ? "Needs an operational headquarters" : "Train it here first (needs the building's tier)";
-                    if (Mathf.Max(c + 1, unitTier) > Age + 1) return $"Requires era {Tier(Mathf.Max(c + 1, unitTier))}";
-                    if (BaseTier() < c + 1) return $"Requires a Tier {Tier(c + 1)} base";
+                    if (Mathf.Max(c + 1, unitTier) > Age + 1) return EraLock(Mathf.Max(c + 1, unitTier));
+                    if (BaseTier() < c + 1) return BaseLock(c + 1);
                     if (hosts().All(b => b.ResearchKind != null)) return "The building is researching another upgrade";
                     return "Visible on the unit · applies to units trained here";
                 },
@@ -443,8 +443,8 @@ namespace SE.Runtime.UI
             if (session.Structures.Buildings.TryGetValue(fromBuilding, out var from) && from.HasPosition) { x = from.X; z = from.Z; }
             bool slot = fromSlot > 0 && SlotAt(site, fromSlot, out x, out z, out _);
             if (!slot) { x = from.HasPosition ? from.X : site.X; z = from.HasPosition ? from.Z : site.Z; }
-            wheel.Open(slot ? $"Defence slot {fromSlot} · {site.Name}" : "Perimeter · " + site.Name, slot ? "defense" : "fortify", PerimeterItems(siteId, fromBuilding, fromSlot), WorldAnchor(x, z, .3f));
-            wheel.SubjectDetail = () => slot ? "An empty defence slot · build a turret on it, then choose its path" : "Each turret chooses one path: anti-air, flamethrower or anti-vehicle";
+            wheel.Open(slot ? $"Defence slot {fromSlot} · {site.Name}" : from.HasPosition && from.PerimeterSlot > 0 ? $"Turret {from.PerimeterSlot} · {site.Name}" : "Perimeter · " + site.Name, slot ? "defense" : "fortify", PerimeterItems(siteId, fromBuilding, fromSlot), WorldAnchor(x, z, .3f));
+            wheel.SubjectDetail = () => slot ? "An empty defence slot · build a turret on it, then choose its path" : "Each turret chooses one path: anti-air, flamethrower or anti-vehicle, three levels deep";
         }
 
         void RefreshPerimeterWheel()
@@ -463,6 +463,17 @@ namespace SE.Runtime.UI
         List<RadialItem> PerimeterItems(int siteId, int fromBuilding = 0, int fromSlot = 0)
         {
             var list = new List<RadialItem>();
+            // fixall (2026-12-27, the user: "When I click on a turret just show that one"): a slot or a turret clicked in the
+            // world offers only itself. The base's other slots and turrets are a click away on the ground; the centre turret,
+            // gate turrets and walls are on the base wheel.
+            if (fromSlot > 0) { list.Add(SlotTurretItem(siteId, fromSlot)); return list; }
+            if (fromBuilding > 0 && session.Structures.Buildings.TryGetValue(fromBuilding, out var own) && own.Type == "city_turret" && own.PerimeterSlot > 0)
+            {
+                var item = TurretItem(own, own.PerimeterSlot);
+                item.Visible = null;   // a turret at level III still shows itself, greyed: "Fully upgraded"
+                list.Add(item);
+                return list;
+            }
             // fb/turrets: the empty defence slots, the one clicked first (a turret on each, PERIMETER_POST)
             if (session.Objectives.TryGetValue(siteId, out var slots) && slots.DefenceSlots != null)
             {
@@ -543,7 +554,7 @@ namespace SE.Runtime.UI
                 {
                     if (level >= 3) return "Fully upgraded";
                     if (Now().ResearchKind != null) return $"Upgrading · {Now().ResearchPct}%";
-                    if (next > Age + 1) return $"Requires era {Tier(next)}";
+                    if (next > Age + 1) return EraLock(next);
                     return null;
                 },
                 Progress = () => Now().ResearchKind == "path" ? Now().ResearchPct / 100f : -1f,
@@ -572,7 +583,7 @@ namespace SE.Runtime.UI
                     if (gun >= 3) return "Fully upgraded";
                     var h = HqOf(siteId);
                     if (h.ResearchKind == "gun") return $"Upgrading · {h.ResearchPct}%";
-                    if (session.Objectives.TryGetValue(siteId, out var s) && s.Tier < next) return $"Requires a Tier {Tier(next)} base";
+                    if (session.Objectives.TryGetValue(siteId, out var s) && s.Tier < next) return BaseLock(next);
                     if (h.ResearchKind != null) return "The headquarters is researching another upgrade";
                     return null;
                 },

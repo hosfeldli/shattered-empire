@@ -45,6 +45,7 @@ namespace SE.Runtime.Landscape
             public NativeArray<int> Counts;
             public NativeArray<float> Bounds;
             public NativeArray<InstanceData> Rocks;   // R13
+            public NativeArray<Unity.Mathematics.float3> Clearings;   // fixall: tree-free discs (TerrainRenderer.SetClearings)
         }
 
         readonly WorldModel world;
@@ -239,7 +240,42 @@ namespace SE.Runtime.Landscape
         /// </summary>
         public void SetWasteland(int tile, bool wasteland) => SetBlockBit(tile, PerfFlags.LegacyTrees ? BlockCity : BlockWaste, wasteland);
 
-        const byte BlockCity = 1, BlockWaste = 2, BlockRock = 4;
+        const byte BlockCity = 1, BlockWaste = 2, BlockRock = 4, BlockClear = 8;
+
+        /// <summary>
+        /// fixall (2026-12-26): discs (x, z, radius in map units) where no tree or shrub grows: the empty defence slots of
+        /// your bases (CityRenderer.DefenceSlots), so a slot never sits under a canopy. A disc's hex and its six neighbours
+        /// carry bit 8 (BlockClear); the chunk job tests only trees in those hexes against the discs. Rebuilds the chunks
+        /// of old and new discs only when the set changes.
+        /// </summary>
+        public void SetClearings(List<Unity.Mathematics.float3> discs)
+        {
+            EnsureLayout();
+            if (discs.Count == clearings.Length)
+            {
+                bool same = true;
+                for (int k = 0; k < discs.Count && same; k++) same = Unity.Mathematics.math.all(discs[k] == clearings[k]);
+                if (same) return;
+            }
+            foreach (int t in clearTiles) { SetBlockBit(t, BlockClear, false); if (t >= 0 && t < Blocked.Length) chunks[world.ChunkOf(t)].Dirty = true; }
+            clearTiles.Clear();
+            clearings = discs.ToArray();
+            foreach (var d in clearings)
+            {
+                int t0 = world.Grid.TileAt(d.x, d.y);
+                if (t0 < 0 || t0 >= Blocked.Length) continue;
+                for (int k = -1; k < 6; k++)
+                {
+                    int t = k < 0 ? t0 : world.Grid.Neighbor(t0, k);
+                    if (t < 0 || t >= Blocked.Length || clearTiles.Contains(t)) continue;
+                    clearTiles.Add(t);
+                    SetBlockBit(t, BlockClear, true);
+                    chunks[world.ChunkOf(t)].Dirty = true;
+                }
+            }
+        }
+        Unity.Mathematics.float3[] clearings = new Unity.Mathematics.float3[0];
+        readonly List<int> clearTiles = new List<int>();
 
         void SetBlockBit(int tile, byte bit, bool on)
         {
@@ -409,7 +445,9 @@ namespace SE.Runtime.Landscape
                 Floor = new NativeArray<InstanceData>(cs * cs * 12, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
                 Rocks = new NativeArray<InstanceData>(cs * cs * 9, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
                 Bounds = new NativeArray<float>(6, Allocator.Persistent),
+                Clearings = new NativeArray<Unity.Mathematics.float3>(System.Math.Max(1, clearings.Length), Allocator.Persistent),
             };
+            for (int k = 0; k < clearings.Length; k++) p.Clearings[k] = clearings[k];
             for (int lr = 0; lr < cs; lr++)
                 for (int lq = 0; lq < cs; lq++)
                 {
@@ -435,6 +473,7 @@ namespace SE.Runtime.Landscape
                 Meshes = p.Meshes, Layout = layout, Blocked = p.Blocked, Growth = p.Growth, TreeScars = p.TreeScars, GrassScars = p.GrassScars, StickyScars = PerfFlags.LegacyTrees ? 0 : 1, TreesA = p.TreesA, TreesB = p.TreesB, Grass = p.Grass, Understory = p.Understory, Counts = p.Counts, BoundsOut = p.Bounds,
                 TreesC = p.TreesC, TreesD = p.TreesD, Species = SpeciesMask(), Floor = p.Floor,
                 Look = Look, Rocks = p.Rocks,   // R13
+                Clearings = p.Clearings, ClearingCount = clearings.Length,   // fixall: defence slots kept clear of trees
                 Grass2 = RenderResources.Grass2 ? 1 : 0, Foliage2 = RenderResources.Foliage2 ? 1 : 0,   // foliage2: grass patches
             };
             p.Handle = job.Schedule();
@@ -560,7 +599,7 @@ namespace SE.Runtime.Landscape
                 ChunksBuilt++;
             }
             else p.Meshes.Dispose();
-            p.Blocked.Dispose(); p.Growth.Dispose(); p.TreeScars.Dispose(); p.GrassScars.Dispose(); p.TreesA.Dispose(); p.TreesB.Dispose(); p.Grass.Dispose(); p.Understory.Dispose(); p.TreesC.Dispose(); p.TreesD.Dispose(); p.Floor.Dispose(); p.Counts.Dispose(); p.Bounds.Dispose();
+            p.Blocked.Dispose(); p.Growth.Dispose(); p.TreeScars.Dispose(); p.GrassScars.Dispose(); p.TreesA.Dispose(); p.TreesB.Dispose(); p.Grass.Dispose(); p.Understory.Dispose(); p.TreesC.Dispose(); p.TreesD.Dispose(); p.Floor.Dispose(); p.Counts.Dispose(); p.Bounds.Dispose(); p.Clearings.Dispose();
         }
 
         /// <summary>Bumped whenever a chunk's trees are rebuilt (TreePoints results may have changed).</summary>

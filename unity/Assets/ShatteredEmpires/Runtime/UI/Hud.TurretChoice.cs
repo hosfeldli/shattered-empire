@@ -32,6 +32,33 @@ namespace SE.Runtime.UI
         public bool FbEnter(string itemId) => wheel != null && wheel.EnterItem(itemId);
         public void FbClose() { if (wheel != null) wheel.FbHoverId = null; CloseWheel(); }
 
+        /// <summary>
+        /// fixall (2026-12-27, the user: "improve the turret building UI so that it's clear but not so busy ... When I click on a
+        /// turret just show that one"): tells CityRenderer.DefenceSlots how loudly to draw the empty slots this frame. A slot
+        /// clicked (or its wheel open): only that slot. A turret clicked: no slots at all, the turret's wheel is the subject.
+        /// The base wheel open, or the base selected: that base's slots in full, locked and road-blocked ones included. The
+        /// build wheel open: every base's. Otherwise the slots stay quiet and brighten only as the pointer comes near.
+        /// </summary>
+        void PublishSlotFocus(bool active)
+        {
+            int emphasis = -1, focusSite = -1, focusSlot = -1;
+            if (active && commander != null)
+            {
+                bool open = wheel != null && wheel.IsOpen;
+                if (commander.SelectedDefenceSlot > 0) { focusSite = commander.SelectedObjective; focusSlot = commander.SelectedDefenceSlot; }
+                else if (open && wheelKind == "perimeter") { focusSite = wheelSite; focusSlot = wheelDefSlot > 0 ? wheelDefSlot : 0; }
+                else if (open && wheelKind == "base") emphasis = wheelSite;
+                else if (open && wheelKind == "build") emphasis = 0;
+                else if (commander.SelectedObjective != 0) emphasis = commander.SelectedObjective;
+                else if (commander.SelectedBuildings.Count == 1)
+                    foreach (int id in commander.SelectedBuildings)
+                        if (session.Structures.Buildings.TryGetValue(id, out var b) && b.Type == "city_turret" && b.PerimeterSlot > 0) { focusSite = b.City; focusSlot = 0; }
+            }
+            SE.Runtime.Cities.CityRenderer.SlotEmphasis = emphasis;
+            SE.Runtime.Cities.CityRenderer.SlotFocusSite = focusSite;
+            SE.Runtime.Cities.CityRenderer.SlotFocus = focusSlot;
+        }
+
         JObject TurretPaths => Defs?["RULESET"]?["perimeterPaths"] as JObject;
 
         // what each level adds (server PERIMETER_LEVEL_GAIN; the defaults match it)
@@ -115,7 +142,7 @@ namespace SE.Runtime.UI
             bool gate = slot >= 5;
             return new RadialItem
             {
-                Id = "dslot:" + slot, Icon = "defense", Title = gate ? $"Gate turret on slot {slot}" : $"Turret on slot {slot}", Confirm = true,
+                Id = "dslot:" + slot, Icon = "defense", Title = gate ? $"Gate turret on slot {slot}" : $"Turret on slot {slot}",   // fb/jank: one click builds it (was Confirm: a second press)
                 Cost = post?["cost"], Seconds = ProtocolDecoder.Int(post?["time"], 22),
                 Detail = () => "Picks a path",   // short: the ring centre holds three lines (the full text is on the side card)
                 Info = () => "A concrete machine-gun emplacement on this defence slot. Once built it picks a path:\n"
@@ -127,9 +154,9 @@ namespace SE.Runtime.UI
                 {
                     int st = State();
                     if (st < 0) return "A turret stands on this slot";
-                    if (st == 1) return $"Requires a Tier {Tier(gate ? 1 : tier)} base";
+                    if (st == 1) return BaseLock(gate ? 1 : tier);
                     if (st == 2) return "A road crosses this slot";
-                    return "Click twice: the turret goes up here";
+                    return "Click: the turret goes up here";
                 },
                 Click = _ =>
                 {

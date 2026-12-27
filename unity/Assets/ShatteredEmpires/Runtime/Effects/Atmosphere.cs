@@ -166,6 +166,9 @@ namespace SE.Runtime.Effects
         /// <summary>The presets' weights (dawn, day, dusk, night) this frame: one-hot on the fixed time of day.</summary>
         readonly float[] W = { 0f, 1f, 0f, 0f };
         public bool CycleOn => biomeGrade && CycleTime >= 0f;
+        /// <summary>fb/jank: how dark the hour is, 0 by day to 1 at night (dusk and dawn part way; a Blight night wave too), for
+        /// effects that should glow brighter in the dark (shell trails).</summary>
+        public float Gloom => Mathf.Clamp01(math.max(W[3] + W[2] * .55f + W[0] * .35f, Night));
         float T(float[] tbl) => W[0] * tbl[0] + W[1] * tbl[1] + W[2] * tbl[2] + W[3] * tbl[3];
         Color TC(Color[] tbl) => tbl[0] * W[0] + tbl[1] * W[1] + tbl[2] * W[2] + tbl[3] * W[3];
         void OneHot(int t) { for (int i = 0; i < 4; i++) W[i] = i == t ? 1f : 0f; }

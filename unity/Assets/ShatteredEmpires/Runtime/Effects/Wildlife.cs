@@ -105,10 +105,16 @@ namespace SE.Runtime.Effects
             float fade = math.saturate((VisibleDistance - camDistance) / 12f);
             if (fade <= 0) return;
             float s = BirdSize * math.lerp(.9f, 1f, fade);
+            // fb/jank (2026-12-27, trailer: "bird flocks pass right in front of a close camera"): a bird closer to the eye than
+            // ~1.2 (about 30 m) is not drawn, and one shrinks away over the next .8 before that, so none fills a close frame
+            var cam = Camera.main;
+            float3 eye = cam != null ? (float3)cam.transform.position : new float3(1e9f);
             for (int i = 0; i < birds.Length; i++)
             {
                 ref var b = ref birds[i];
                 var world = MapSpace.W(b.Pos);
+                float near = math.saturate((math.distance(world, eye) - 1.2f) / .8f);
+                if (near <= 0f) continue;
                 var tint = new float4(1, 1, 1, 0);
                 if (b.Down)
                 {
@@ -116,14 +122,14 @@ namespace SE.Runtime.Effects
                     float yaw = b.Phase;
                     float peck = b.Peck < .25f ? math.sin(b.Peck / .25f * math.PI) : 0;
                     var rot = math.mul(quaternion.RotateY(MapSpace.Yaw(yaw)), quaternion.RotateX(peck * .5f));
-                    perch.Add(InstanceData.TRS(world + new float3(0, math.sin(math.saturate(b.Hop) * math.PI) * .008f, 0), rot, new float3(s * (i == birds.Length - 1 ? 1.6f : 1f)), tint));
+                    perch.Add(InstanceData.TRS(world + new float3(0, math.sin(math.saturate(b.Hop) * math.PI) * .008f, 0), rot, new float3(s * near * (i == birds.Length - 1 ? 1.6f : 1f)), tint));
                     continue;
                 }
                 float heading = math.atan2(b.Vel.x, b.Vel.z);
                 float climb = math.atan2(b.Vel.y, math.max(.05f, math.length(b.Vel.xz)));
                 var q = math.mul(quaternion.RotateY(MapSpace.Yaw(heading)), quaternion.RotateX(-climb * .6f));
                 bool wingsUp = b.Glide <= 0 && math.sin(b.Phase) > 0;
-                float scale = i == birds.Length - 1 ? s * 1.7f : s;   // the raptor is bigger
+                float scale = (i == birds.Length - 1 ? s * 1.7f : s) * near;   // the raptor is bigger
                 (wingsUp ? up : down).Add(InstanceData.TRS(world, q, new float3(scale), tint));
             }
         }
