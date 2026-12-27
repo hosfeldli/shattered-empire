@@ -233,6 +233,7 @@ namespace SE.Runtime.UI
         {
             if (commandLayer == null) return;
             bool active = commandUiShown && session.ActionRts && session.Ready && !MenuVisible;
+            PublishSlotFocus(active);
             if (!active)
             {
                 CloseWheel();
