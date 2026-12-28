@@ -2040,7 +2040,7 @@ namespace SE.Runtime.UI
                 JToken e = null;
                 if (infra?["qualities"] is JArray qs) foreach (var q in qs) if (ProtocolDecoder.Str(q["key"]) == k) e = q;
                 string name = ProtocolDecoder.Str(e?["name"], k == "dirt" ? "Dirt track" : k == "gravel" ? "Gravel road" : "Paved road");
-                string detail = ProtocolDecoder.Str(e?["desc"], "") + $" Speed ×{ProtocolDecoder.Float(e?["speed"], 1):0.0#} · click two points (auto-routes on easy grades) or drag a route · Enter builds · Shift chains.";
+                string detail = ProtocolDecoder.Str(e?["desc"], "") + $" Speed ×{ProtocolDecoder.Float(e?["speed"], 1):0.0#} · click two points (auto-routes on easy grades) or drag a route · Enter builds · Shift chains · per link, on your land or neutral ground; crossings use the bridge type last chosen.";
                 int cost = ProtocolDecoder.Int(e?["cost"], 15);
                 list.Add(new RadialItem
                 {
@@ -2048,7 +2048,7 @@ namespace SE.Runtime.UI
                     Cost = new JObject { ["materials"] = cost },
                     Detail = () => detail,
                     Enabled = () => Defs?["RULESET"]?["infrastructure"] != null || k == "paved",
-                    Reason = () => "Per link · your land or neutral ground · crossings use the bridge type last chosen",
+                    Reason = () => Defs?["RULESET"]?["infrastructure"] == null && k != "paved" ? "Road qualities are not available on this server" : null,
                     Click = _ => { CloseWheel(); commander.BeginInfrastructure("road:" + k); },
                 });
             }
@@ -2059,7 +2059,7 @@ namespace SE.Runtime.UI
                 if (infra?["bridges"] is JArray bs) foreach (var b in bs) if (ProtocolDecoder.Str(b["key"]) == k) e = b;
                 string name = ProtocolDecoder.Str(e?["name"], k == "foot" ? "Pontoon footbridge" : k == "trestle" ? "Timber trestle" : "Steel girder bridge");
                 string carries = CarriesText(e?["carries"]);
-                string detail = ProtocolDecoder.Str(e?["desc"], "") + $" {carries} · {ProtocolDecoder.Int(e?["hp"], 100)} HP · click a river to span it, or drag bank to bank.";
+                string detail = ProtocolDecoder.Str(e?["desc"], carries + ".") + $" {ProtocolDecoder.Int(e?["hp"], 100)} HP · per span segment · click a river to span it, or drag bank to bank.";
                 int cost = ProtocolDecoder.Int(e?["cost"], 40);
                 list.Add(new RadialItem
                 {
@@ -2067,7 +2067,7 @@ namespace SE.Runtime.UI
                     Cost = new JObject { ["materials"] = cost },
                     Detail = () => detail,
                     Enabled = () => Defs?["RULESET"]?["infrastructure"] != null,
-                    Reason = () => Defs?["RULESET"]?["infrastructure"] == null ? "Bridge types are not available on this server" : "Per span segment · " + carries,
+                    Reason = () => Defs?["RULESET"]?["infrastructure"] == null ? "Bridge types are not available on this server" : null,
                     Click = _ => { CloseWheel(); commander.BeginInfrastructure("bridge:" + k); },
                 });
             }

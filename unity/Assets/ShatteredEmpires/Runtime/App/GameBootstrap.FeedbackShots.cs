@@ -1779,9 +1779,11 @@ namespace SE.Runtime.App
             if (Want("infra"))
             {
                 var ih = P(fbStage?["home"]);
-                Cam(ih, 9f, 30f, 14f); yield return Settle(4f); Cam(ih, 9f, 30f, 14f); yield return Shot("infra_relief_low_a");
-                Cam(ih, 14f, 210f, 18f); yield return Settle(2f); yield return Shot("infra_relief_low_b");
-                Cam(ih, 30f, 120f); yield return Settle(2f); yield return Shot("infra_relief_operational");
+                // the relief on open ground past the levelled base apron (the same hex with the relief off)
+                var ir = fbStage?["relief"] is JObject iro ? P(iro) : ih;
+                Cam(ir, 9f, 30f, 14f); yield return Settle(4f); Cam(ir, 9f, 30f, 14f); yield return Shot("infra_relief_low_a");
+                Cam(ir, 14f, 210f, 18f); yield return Settle(2f); yield return Shot("infra_relief_low_b");
+                Cam(ir, 30f, 120f); yield return Settle(2f); yield return Shot("infra_relief_operational");
                 rts.PitchOverride = -1f;
                 foreach (var cls in new[] { "deep", "ford" })
                 {

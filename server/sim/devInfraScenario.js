@@ -4,7 +4,7 @@
 //    pontoon footbridge, a gravel road over a timber trestle, a paved road over a steel girder bridge;
 //  - one point on each road quality on dry land (roads), the deep river hex and the shallow ford hex nearest home with no
 //    road (deep, ford) and a dry start point and an unbridged far bank for the tool's road preview (preview).
-import { N, isWater } from './constants.js';
+import { N, W, isWater } from './constants.js';
 import { NB } from './hex.js';
 import { centerOf, distance } from './actionNavigation.js';
 import { stageRoads } from './devRoadScenario.js';
@@ -61,6 +61,18 @@ export function stageInfra(game) {
     const d = distance(centerOf(t), home);
     if (w.flow[t] >= RIVER_CLASS.deepFlow) { if (d < dd) { dd = d; deep = t; } } else if (d < fd) { fd = d; ford = t; }
   }
+  // the relief frames: land 21 hexes from home, past the levelled base apron (the same hex with the relief off: chosen by
+  // distance alone, so before / after frames show the same ground)
+  const mid = centerOf((N >> 1) + (W >> 1)), dx = mid.x - home.x, dz = mid.z - home.z, dl = Math.hypot(dx, dz) || 1;
+  // (turned 50 degrees off the centre line: the natural expansion and the centre's aprons sit on it)
+  const ca = Math.cos(.87), sa = Math.sin(.87), ux = (dx * ca - dz * sa) / dl, uz = (dx * sa + dz * ca) / dl;
+  const aim = { x: home.x + ux * 21, z: home.z + uz * 21 };
+  let relief = -1, rd = Infinity;
+  for (let t = 0; t < N; t++) {
+    if (w.terr[t] <= 1 || isWater(w.terr[t])) continue;   // (land only; rivers and slopes may differ with the relief off)
+    const c = centerOf(t), d = distance(c, aim);
+    if (d < rd) { rd = d; relief = t; }
+  }
   // the road preview: from a dry hex on home's side to the far bank of the deep river (or 8 hexes out)
   const preview = deep >= 0 ? { from: at(home.tile), to: at(deep) } : null;
   game.refreshVisibility();
@@ -68,5 +80,6 @@ export function stageInfra(game) {
   return { reply: { t: 'ack', scenario: { name: 'fbinfra', arena: home.tile, A: [], B: [], fb: {
     home: { id: home.id, x: home.x, z: home.z }, field: { x: home.x, z: home.z }, bridges, roads,
     deep: deep >= 0 ? at(deep) : null, ford: ford >= 0 ? at(ford) : null, preview,
+    relief: relief >= 0 ? at(relief) : null,
   } } } };
 }

@@ -135,6 +135,10 @@ test('roadBuild: quality and bridge type in the preview, the build and the snaps
   const cross = g.command(0, { c: 'roadBuild', points: [centerOf(p.area.at(p.row, p.col))], crossing: true, preview: true, bridge: 'trestle', quality: 'gravel' });
   assert.ok(!cross.error, cross.error);
   assert.ok(cross.reply.road.bridges > 0);
+  // laid straight across, bank to bank: every link joins neighbours and no end is moved onto another road
+  const links = cross.reply.road.positions;
+  assert.ok(links.every((e) => NB.slice(e.a * 6, e.a * 6 + 6).includes(e.b)), 'neighbouring hexes only');
+  assert.equal(links.filter((e) => !g.world.river[e.a] && !g.world.river[e.b]).length, 0, 'no dry-land detour');
   // a click away from any river is refused with its reason
   const dry = g.command(0, { c: 'roadBuild', points: [centerOf(p.area.at(2, 2))], crossing: true, preview: true });
   assert.equal(dry.code, 'crossing');

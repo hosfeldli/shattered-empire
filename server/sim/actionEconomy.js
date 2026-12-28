@@ -241,14 +241,15 @@ export function roadBuild(game, civ, points, preview = false, opts = {}) {
   }
   if (points.length < 2) return { error: 'Draw a road between two known locations.' };
   // snapping: an end within one hex of an existing road joins it (the stroke starts or ends on the road hex)
-  if (opts.snap !== false) {
+  // (a one-click crossing's ends are its banks already: never snapped, or a bank beside a bridge would move onto it)
+  if (opts.snap !== false && !opts.crossing) {
     for (const k of [0, points.length - 1]) {
       const t = tileAt(points[k].x, points[k].z);
       if (t < 0 || w.road[t]) continue;
       let best = -1, bd = Infinity;
       for (let d = 0; d < 6; d++) {
         const n = NB[t * 6 + d];
-        if (n < 0 || !w.road[n]) continue;
+        if (n < 0 || !w.road[n] || w.river[n]) continue;   // never onto a bridge's river hex
         const c = centerOf(n), dd = distance(c, points[k]);
         if (dd < bd && dd < 1.25) { bd = dd; best = n; }
       }
@@ -265,7 +266,8 @@ export function roadBuild(game, civ, points, preview = false, opts = {}) {
   for (let i = 1; i < points.length; i++) {
     const a = tileAt(points[i - 1].x, points[i - 1].z), b = tileAt(points[i].x, points[i].z);
     if (a < 0 || b < 0 || distance(points[i - 1], points[i]) > 42) return { error: 'Choose a shorter road route on the map.' };
-    const route = game.nav.strategic(a, b, HEAVY_GROUND, true);
+    // a crossing's hexes are neighbours in a line across the river: laid as they are, never routed round by the bank
+    const route = opts.crossing && a !== b ? [a, b] : game.nav.strategic(a, b, HEAVY_GROUND, true);
     if (!route) { why.route = (why.route || 0) + 1; continue; }
     for (let k = 1; k < route.length; k++) {
       const from = route[k - 1], to = route[k];

@@ -9,13 +9,14 @@
 //            cut = the ends lie in different regions (a choke or river; counted, not a failure);
 //            length = route length over the straight distance (mean, routes that exist)
 // Usage: node tools/infra-terrain-metrics.mjs [--seeds=3] [--layouts=auto,open,rivers,lanes] [--size=152] [--pairs=60]
-//        [--json=out.json]
+//        [--json=out.json] [--relief=1] (the relief scale of the after run)
 import { Worker } from 'node:worker_threads';
 import fs from 'node:fs';
 
 const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith(`--${k}=`)); return a ? a.slice(k.length + 3) : d; };
 const seeds = +arg('seeds', 3), size = +arg('size', 152), pairs = +arg('pairs', 60);
 const layouts = arg('layouts', 'auto,open,rivers,lanes').split(',');
+const AFTER = +arg('relief', 1);   // the relief scale of the after run (default 1)
 const SIM = new URL('../server/sim/', import.meta.url).href;
 
 const probe = `
@@ -87,7 +88,7 @@ const run = (job) => new Promise((resolve) => {
 const rows = [];
 for (const layout of layouts) for (let k = 0; k < seeds; k++) {
   const seed = 4100 + k * 7919;
-  for (const relief of [0, 1]) {
+  for (const relief of [0, AFTER]) {
     const r = await run({ size, players: 4, seed, layout, relief, pairs, label: { seed, layoutAsked: layout } });
     rows.push(r);
     const rt = r.routes ? Object.entries(r.routes).map(([n, v]) => `${n} ${v.ok}/${v.tried} fail ${v.failed} cut ${v.cut} len ${v.length}`).join(' · ') : r.error;
@@ -102,7 +103,7 @@ const sumUp = (relief) => {
   return { maps: rs.length, std: avg('reliefStd'), range: avg('range'), step: avg('meanStep'), readable: avg('readable'), worst: avg('worstStep'), blocked: avg('blockedWheeled'), hills: avg('hills'),
     routes: t.tried, failRate: +(t.failed / Math.max(1, t.tried)).toFixed(4), cutRate: +(t.cut / Math.max(1, t.tried)).toFixed(4), length: +(t.len / Math.max(1, t.n)).toFixed(3) };
 };
-const summary = { before: sumUp(0), after: sumUp(1) };
+const summary = { before: sumUp(0), after: sumUp(AFTER) };
 console.log('SUMMARY', JSON.stringify(summary));
 const json = arg('json', null);
 if (json) fs.writeFileSync(json, JSON.stringify({ summary, rows }, null, 1));
