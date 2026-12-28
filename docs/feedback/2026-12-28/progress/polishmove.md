@@ -65,6 +65,20 @@ drawn height when the whole selection is airborne). Jumps and manual panning unc
 **Verify**: select a gunship or a fighter, press the follow key: it stays centred while it flies and circles, the view
 orbits the aircraft itself, and panning still breaks the follow.
 
+## 5. Tank suspension bounce and road-wheel spin (jank 27): done
+**Cause**: both existed in code (`HullAttitude` springs, `wheelPhase` spin in `AddVehicle`) but never showed: the height
+field is smooth at a hull's length, so on the move nothing excited the springs (only acceleration and turns, and the
+heave clamp was -.004 .. .008); and the road wheel is a round dished disc with a ring of tiny bolts, so its spin
+reads as still.
+**Changed**: `UnitRenderer.Vehicles.cs` (`RideBump`: three fixed Perlin fields over the map push the pitch, roll and
+heave spring targets, scaled with speed, bumps passing at about the springs' own frequency at road pace; heave clamp
+widened to -.008 .. .012; applies to the close model and the merged LOD, which share `HullAttitude`), `UnitRenderer.cs`
+(`WheelBump`: each close-model road wheel rides its own bumps within the existing ±.027 travel; a dark hub bar on each
+outer wheel face, one `Model.Plate` instance a wheel, turns with the wheel). No GameObjects, three noise samples a
+vehicle and one per close wheel.
+**Verify**: drive a tank column cross-country at tactical and close zoom: hulls ride and rock gently, road wheels bob
+and visibly turn (and counter-turn on a pivot).
+
 ## Release notes
 ### Interface
 - Group order lines no longer cross in a tangle: units take the slots that keep their paths apart, march in lanes side by side instead of all funnelling onto one leader's line, and big selections draw thinner, cleaner route lines.
@@ -73,3 +87,5 @@ orbits the aircraft itself, and panning still breaks the follow.
 
 ### Fixes
 - Units ordered through a city gate as it falls now drive on into the city instead of stopping short at the wall, and orders re-plan through any wall or gate that opens on their way.
+### Visuals
+- Tanks and other vehicles now ride their suspension over rough ground, rocking and bouncing as they drive, and tank road wheels visibly turn as the tracks run.

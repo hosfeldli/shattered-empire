@@ -1693,13 +1693,21 @@ namespace SE.Runtime.Military
                     float z = gunTruck ? (a == 0 ? -CarAxle : CarAxle) : pickup ? (a == 0 ? TechAxleRear : TechAxleFront) : kind == Kind.Launcher ? LauncherAxles[a] : airDefense ? AdAxles[a] : tracked ? Mathf.Lerp(RoadWheelRear, RoadWheelFront, (float)a / (axles - 1)) : Mathf.Lerp(-.38f, .36f, (float)a / (axles - 1));
                     float sx = p.x + (side * axleWidth * prop.x * cs + z * prop.z * sn) * scale;
                     float sz = p.z + (-side * axleWidth * prop.x * sn + z * prop.z * cs) * scale;
-                    float response = Mathf.Clamp((view.GroundHeight(sx, sz) - p.y) / scale, -.027f, .027f);
+                    float response = Mathf.Clamp((view.GroundHeight(sx, sz) - p.y) / scale + (tracked ? WheelBump(slot, sx, sz) : 0f), -.027f, .027f);   // fb/polishmove: each road wheel rides its own bumps
                     float y = (tracked ? .022f + roadR : gunTruck ? CarWheelY : pickup ? TechWheelY : airDefense ? AdWheelY : .104f) + response;
                     var pivot = at + math.rotate(rot, new float3(side * axleWidth, y, z) * prop * scale);
                     float steer = !tracked && a >= axles - 1 ? Mathf.Clamp(-turnRate[slot] * .34f, -.49f, .49f)
                         : airDefense && a == axles - 2 ? Mathf.Clamp(-turnRate[slot] * .2f, -.3f, .3f) : 0;   // 8x8: the second axle steers less
                     var wheel = math.mul(rot, math.mul(quaternion.RotateY(steer), quaternion.RotateX((wheelPhase[slot] + (tracked ? side * treadTurn[slot] / .0247f : 0f)) / wheelScale)));
                     DetailPart(tracked ? Detail.RoadWheel : Detail.Wheel, pivot, wheel, scale * (tracked ? roadR / RoadWheelR7 : wheelScale), new float4(.71f, .73f, .70f, 0));
+                    // fb/polishmove (jank item 27: "road wheels don't turn"): they did, but a round dished wheel with a ring of
+                    // tiny bolts reads as still. A dark hub bar across each outer face turns with the wheel, so the spin shows.
+                    if (tracked)
+                    {
+                        float ws = scale * roadR / RoadWheelR7;
+                        var face = pivot + math.rotate(wheel, new float3(side * .0262f * ws, 0, 0));
+                        batches[(int)Model.Plate].Add(InstanceData.TRS(face, wheel, new float3(.0028f, RoadWheelR7 * 1.25f, RoadWheelR7 * .2f) * ws, new float4(.13f, .13f, .12f, 0)));
+                    }
                 }
             if (gunTruck)
             {
