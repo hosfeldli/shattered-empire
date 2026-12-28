@@ -297,6 +297,14 @@ namespace SE.Runtime.Military
             }
         }
 
+        /// <summary>fb/unitexit: how a unit of this type comes out of its facility (UnitStore.Emerge): 0 a vehicle (rolls out of a
+        /// bay), 1 on foot (files out of a door), 2 an aircraft (taxis out of the hangar).</summary>
+        public static int ExitClass(string type)
+        {
+            var k = Classify(type ?? "");
+            return IsAir(k) ? 2 : IsFoot(k) ? 1 : 0;
+        }
+
         static bool IsAir(Kind k) => k == Kind.Heli || k == Kind.Fighter || k == Kind.Bomber || k == Kind.Drone || k == Kind.Swarm || k == Kind.Jet || k == Kind.Quad;
         // Gun truck (armored car) layout, in step with tools/blender/build_military.py (CAR_* constants): wheel track,
         // axle offset, wheel centre height and wheel scale; the roof ring the weapon station turns on.
@@ -606,6 +614,7 @@ namespace SE.Runtime.Military
             {
                 SubMark(subCat); subCat = SubOther;
                 int s = emitting ? visSlot[it] : it;
+                exitFile = false;   // fb/unitexit: set for a squad filing out of a door (below)
                 ref var u = ref store.Records[s];
                 if (!u.InUse || SE.Runtime.Horde.HordeTypes.Is(store.Types, u.TypeIndex)) continue;   // the Blight draws itself (HordeRenderer)
                 // garrisoned squads are inside their structure (server flag 16384, actionGarrison.js): not drawn
@@ -650,7 +659,12 @@ namespace SE.Runtime.Military
                 // facing: along the path when moving; toward the last target when engaging
                 store.Heading(s, out float hx, out float hz);
                 bool moving = hx != 0 || hz != 0;
-                float wantHull = u.Motion.Present ? store.Facing(s) : moving ? Mathf.Atan2(hx, hz) : yaw[s];
+                // fb/unitexit: a unit rolling out of its facility faces the way it is drawn moving (out of the door, then on
+                // toward where the server has it) and counts as moving until it has caught up
+                float exHx = 0f, exHz = 0f;
+                bool exitRoll = store.EmergingCount > 0 && store.EmergeHeading(u.Id, out exHx, out exHz);
+                if (exitRoll) { hx = exHx; hz = exHz; moving = true; }
+                float wantHull = exitRoll ? Mathf.Atan2(hx, hz) : u.Motion.Present ? store.Facing(s) : moving ? Mathf.Atan2(hx, hz) : yaw[s];
                 float wantTurret = wantHull, aimRange = -1f, aimDy = 0f;
                 int aimSlot = -1;   // aamodel: the target's slot (the AA guns elevate toward an aircraft as drawn)
                 int target = u.Target;
@@ -776,7 +790,7 @@ namespace SE.Runtime.Military
                 }
                 // 2026-11-20 tank pass: both tanks are drawn larger (10% since the vehicles lane, 2026-12-22) (the server hitbox is unchanged)
                 float sc = vehicleScale * (kind == Kind.Tank || kind == Kind.AutoTank ? TankVisualScale : 1f);
-                attView = view; attPosture = (int)((u.Flags >> 17) & 7);   // hull attitude for the merged LOD (UnitRenderer.Vehicles.cs)
+                attView = view; attWorld = world; attPosture = (int)((u.Flags >> 17) & 7);   // hull attitude for the merged LOD (UnitRenderer.Vehicles.cs)
                 if (KitBegin(s, kind, p, sc, body, team, u.Motion.Equipment)) continue;   // upgrade kit hook (UnitRenderer.UpgradeKit.cs; never replaces the model since 2026-12-19)
                 if (kind == Kind.Launcher) LauncherStep(s, u.Flags, moving);   // pod and stabilisers (UnitRenderer.Launcher.cs)
                 if (closeVehicle && kind != Kind.Infantry && kind != Kind.Mortar && kind != Kind.Exo && !IsAir(kind))
@@ -828,20 +842,25 @@ namespace SE.Runtime.Military
                         coverArmor[s] = underFire && !moving && kind != Kind.Mortar ? FindCoverArmor(s, u.Owner, store, grid) : keepValid ? keptArmor : -1;
                         int deployHint = (u.Flags & DeployedFlag) != 0 ? 2 : (u.Flags & SettingUpFlag) != 0 ? 1 : 0;
                         subCat = close ? SubRig : SubSimple;
-                        if (emitting && !close)   // B1: simple figures built by the Burst emitter (UnitRenderer.Emit.cs SquadJob)
+                        // fb/unitexit: a squad filing out of a door is built on the managed path (AddSquad: the men in single
+                        // file, each drawn once he is through the doorway), not by the Burst emitter or rig job
+                        exitFile = store.ExitingCount > 0 && !PerfFlags.OffDoors && store.ExitDoor(u.Id, out exitDoorX, out exitDoorZ, out exitDirX, out exitDirZ, out _);
+                        if (exitFile) exitDoorX = grid.NearX(exitDoorX, x);
+                        bool viaEmitter = emitting && !close && !exitFile;
+                        if (viaEmitter)   // B1: simple figures built by the Burst emitter (UnitRenderer.Emit.cs SquadJob)
                             PushSquad(s, u.Id, kind, x, z, ground, yaw[s], moving, target > 0 || shotAge < 2.4f, shotAge, body, u.Motion.Equipment,
                                 (u.Flags & 256) != 0, underFire, threat, deployHint, AliveMen(s, u.Id, u.Hp), (u.Flags >> 17) & 7, (u.Flags >> 20) & 3, view);
                         // fb/midfps: trailer pass 3 put the cheer test between this else and AddSquad, so every squad handed to the
                         // Burst emitter was built a second time here (its simple figures drawn twice and its men's springs stepped
                         // twice a frame); -perf-legacy squadtwice restores that for A/B timing
-                        if (!(emitting && !close) || PerfFlags.LegacySquadTwice)
+                        if (!viaEmitter || PerfFlags.LegacySquadTwice)
                         {
                             int alive = AliveMen(s, u.Id, u.Hp);
                             // fb/midfps: a distant rigged squad is rebuilt every 2nd / 3rd frame and replayed between (UnitRenderer.Slicing.cs)
-                            bool sliceable = close && u.Id != PovUnit && OrbitRange <= 0f && !(torsoOf[s] == Detail.Rifle && ((u.Motion.Equipment >> KitFlameShift) & 3) != 0);
+                            bool sliceable = close && !exitFile && u.Id != PovUnit && OrbitRange <= 0f && !(torsoOf[s] == Detail.Rifle && ((u.Motion.Equipment >> KitFlameShift) & 3) != 0);
                             int every = sliceable ? SquadEvery() : 1;
                             // fb/squadjob: the Burst RigJob builds (or replays) it unless it needs the managed path (UnitRenderer.RigJob.cs)
-                            if (close && RigJobFor(s, u.Id, p, u.Motion.Equipment))
+                            if (close && !exitFile && RigJobFor(s, u.Id, p, u.Motion.Equipment))
                             {
                                 if (!RigSliceReplay(s, u.Id, p, alive, every))
                                 {
@@ -864,6 +883,7 @@ namespace SE.Runtime.Military
                             }
                         }
                         if (close && droneTeam[s] && !moving) AddDroneCase(x, z, yaw[s], body, view);   // UnitRenderer.RepairDrone.cs
+                        exitFile = false;
                         break;
                     }
                     case Kind.Tank:
@@ -1083,12 +1103,24 @@ namespace SE.Runtime.Military
             int nObs;
             fixed (int* ah = avoidHead, an = avoidNext) fixed (float* ar = avoidRadius, avx = avoidX, avz = avoidZ)
                 nObs = GatherObstacles(slot, sqX[slot], sqZ[slot], ah, an, ar, avx, avz, view.Period, view.Wrap != 0, obs);
+            // fb/unitexit (2026-12-28): a squad just trained files out of its barracks door one man at a time. The men stand in
+            // single file behind the squad's point (which leads them out, UnitStore.Emerge) and loosen into the squad's usual
+            // places once the last man is a few steps clear of the doorway; a man still behind the doorway (inside) is not
+            // drawn, so they appear through the door one after another.
+            float fileW = 0f, fileGap = level == 2 ? FileGap : FileGap * 1.25f;
+            if (exitFile)
+            {
+                float along = (HexMath.DxWrap(exitDoorX, x, view.Period, view.Wrap != 0)) * exitDirX + (z - exitDoorZ) * exitDirZ;
+                float tail = (figures - 1) * fileGap;
+                fileW = 1f - math.smoothstep(tail + .06f, tail + .4f, along);
+            }
             for (int f = 0; f < figures; f++)
             {
                 if (level == 2 && alive < full && Fallen(f, id, full, alive)) continue;   // a casualty: his place stays empty
                 // centred on the squad's position and sized to stand inside its fixed team ring (SquadRingReach): a loose
                 // file on the move, a ragged firing line when fighting, a knot at ease; every man wanders about his place
                 float2 o = SquadSlot(f, figures, id, spread[slot], settle, time, math.max(SquadRingReach, squadReach)) * (level == 2 ? 1f : 1.25f);
+                if (fileW > 0f) o = math.lerp(o, new float2(0f, -f * fileGap), fileW);   // fb/unitexit: single file out of the door
                 float j = (id * 7 + f * 13) % 17 / 17f - 0.5f;   // per-man facing spread (below)
                 if (mortar && setup > 0f) o = math.lerp(o, CrewSpot(f), setup);
                 // the men behind the centre turn where the squad turned (its heading when it was where they are)
@@ -1148,7 +1180,7 @@ namespace SE.Runtime.Military
                     float blend = Mathf.SmoothStep(0f, 1f, myCover);
                     fx = Mathf.Lerp(fx, gx, blend); fz = Mathf.Lerp(fz, gz, blend);
                 }
-                if (level == 2 && (footprints.Count > 0 || wallPieces.Count > 0 || view.ServerRocks != 0))
+                if (fileW <= 0f && level == 2 && (footprints.Count > 0 || wallPieces.Count > 0 || view.ServerRocks != 0))   // fb/unitexit: not while filing out of a building
                     for (int attempt = 0; attempt < 6 && FigureBlocked(world: view, x: fx, z: fz); attempt++)
                     {
                         // Slide toward the squad's own (server-legal) position first; then fan sideways.
@@ -1158,13 +1190,15 @@ namespace SE.Runtime.Military
                 // every man stands inside the squad's fixed team ring (cover dashes, trench places and the slide out of
                 // walls included): pulled straight in toward the centre if he would stand beyond it
                 {
-                    float rx = fx - x, rz = fz - z, r2 = rx * rx + rz * rz, reach = squadReach;
+                    float rx = fx - x, rz = fz - z, r2 = rx * rx + rz * rz, reach = fileW > 0f ? math.max(squadReach, math.lerp(squadReach, (figures - 1) * fileGap + .05f, fileW)) : squadReach;
                     if (r2 > reach * reach) { float k = reach / math.sqrt(r2); fx = x + rx * k; fz = z + rz * k; }
                     // and steps round a vehicle or another squad standing in his way (UnitRenderer.Formation.cs)
-                    if (nObs > 0 && trenchBlend < .5f) { float ax = fx - x, az = fz - z; AvoidObstacles(ref ax, ref az, obs, nObs, seed); fx = x + ax; fz = z + az; }
+                    if (nObs > 0 && trenchBlend < .5f && fileW <= 0f) { float ax = fx - x, az = fz - z; AvoidObstacles(ref ax, ref az, obs, nObs, seed); fx = x + ax; fz = z + az; }
                 }
                 // each man moves to that place on a spring of his own, on his own gait (UnitRenderer.Infantry.cs)
-                var gait = FollowFigure(slot, f, seed, known, x, z, ref fx, ref fz, squadReach, rigCycle, dt, time, out float rigStride, out float rigPhase);
+                var gait = FollowFigure(slot, f, seed, known, x, z, ref fx, ref fz, fileW > 0f ? math.max(squadReach, (figures - 1) * fileGap + .05f) : squadReach, rigCycle, dt, time, out float rigStride, out float rigPhase);
+                // fb/unitexit: still behind the doorway (inside the building): not drawn yet
+                if (fileW > 0f && HexMath.DxWrap(exitDoorX, fx, view.Period, view.Wrap != 0) * exitDirX + (fz - exitDoorZ) * exitDirZ < -.004f) continue;
                 float fy = level == 2 || trench ? view.GroundHeight(fx, fz) : ground;
                 // manning a trench: stood on its floor between the parapet and the parados, facing the enemy side. Each
                 // man drops in on his own beat with a little hop. 2026-11-18: the trench floor is the shared ground itself
@@ -1939,6 +1973,18 @@ namespace SE.Runtime.Military
                 return;
             }
             if (dt <= 0f) { px[s] = airX[s]; pz[s] = airZ[s]; return; }
+            // fb/unitexit: an aircraft coming out of its hangar follows the drawn roll-out (UnitStore emergence: out of the
+            // door, then closing on the server's track), nose along it and kept low until it is clear, then climbs away;
+            // dead-reckoning on the server velocity had it already flying off from the first frame
+            if (store.EmergingCount > 0 && !PerfFlags.OffDoors && store.EmergeHeading(store.Records[s].Id, out float ehx, out float ehz))
+            {
+                airX[s] = tx; airZ[s] = tz; airH[s] = Mathf.Atan2(ehx, ehz); flTurn[s] = 0f;
+                airBank[s] = Mathf.Lerp(airBank[s], 0f, 1f - Mathf.Exp(-dt * 6f));
+                airAlt[s] = Mathf.Lerp(airAlt[s], Mathf.Min(store.SmoothAltitude(s), .06f), 1f - Mathf.Exp(-dt * 4f));
+                speed[s] = Mathf.Lerp(speed[s], v, 1f - Mathf.Exp(-dt * 6f));
+                px[s] = airX[s]; pz[s] = airZ[s];
+                return;
+            }
             float px1 = airX[s] + vx * dt, pz1 = airZ[s] + vz * dt;
             float ex = grid.DxWrap(px1, tx), ez = tz - pz1;
             if (ex * ex + ez * ez > Mathf.Max(1.5f, v * 1.2f) * Mathf.Max(1.5f, v * 1.2f)) { airX[s] = tx; airZ[s] = tz; }   // teleported (respawn, long gap)

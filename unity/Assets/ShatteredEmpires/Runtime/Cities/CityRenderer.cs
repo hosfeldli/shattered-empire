@@ -340,7 +340,7 @@ namespace SE.Runtime.Cities
         /// <summary>Place a part at a map position with a map heading; converted to Unity space here only.</summary>
         void Put(Part part, float3 mapPos, float mapYaw, float3 size, float3 color, float emission = 0)
         {
-            if (part == Part.Car || part == Part.Truck) return;
+            if (part == Part.Car || part == Part.Truck || part == Part.CarWreck) return;   // fb/unitexit: no vehicle props (wrecks too)
             var p = MapSpace.W(mapPos);
             var data = InstanceData.TRS(p, MapSpace.Yaw(mapYaw), size, new float4(color, emission));
             current.Batches[(int)part].Add(data);
@@ -371,7 +371,7 @@ namespace SE.Runtime.Cities
         /// <summary>A part with a full rotation (toppled towers, listing ships), in Unity space.</summary>
         void PutRot(Part part, float3 mapPos, quaternion unityRotation, float3 size, float3 color)
         {
-            if (part == Part.Car || part == Part.Truck) return;
+            if (part == Part.Car || part == Part.Truck || part == Part.CarWreck) return;   // fb/unitexit
             var p = MapSpace.W(mapPos);
             var data = InstanceData.TRS(p, unityRotation, size, new float4(color, 0));
             current.Batches[(int)part].Add(data);
@@ -807,7 +807,9 @@ namespace SE.Runtime.Cities
         // place a module at local (lx, lz) of the hex in the building's frame, on the ground (sunk a little)
         void Module(in Ctx c, Part part, float lx, float lz, float3 size, float3 color, float yawOffset = 0, float lift = 0, float emission = 0)
         {
-            if (part == Part.Car || part == Part.Truck) return;
+            // fb/unitexit (2026-12-28, user: "remove the decoration vehicles around buildings, they look horrible"): parked
+            // cars and trucks were already dropped here; the burnt-out car wrecks in ruins and razed bases go too
+            if (part == Part.Car || part == Part.Truck || part == Part.CarWreck) return;
             if (part == Part.Box && size.y > .10f && size.x >= .11f && size.z >= .09f)
                 part = c.Kind switch
                 {
@@ -1988,6 +1990,7 @@ namespace SE.Runtime.Cities
             activityRotors?.DrawImages(images); activityDishes?.DrawImages(images);
             DrawTurrets(images);
             DrawSiloDoors(images);   // CityRenderer.SiloDoors.cs
+            DrawFacilityDoors(images); DrawGates(images);   // fb/unitexit (CityRenderer.FacilityDoors.cs, CityRenderer.Gates.cs)
             DrawDefenceSlots(images);   // CityRenderer.DefenceSlots.cs
             DrawConstruction(images);   // fb/construct: staged building sites (CityRenderer.Construction.cs)
         }
@@ -2011,6 +2014,7 @@ namespace SE.Runtime.Cities
             activityRotors?.Dispose(); activityDishes?.Dispose();
             DisposeTurrets();
             DisposeSiloDoors();
+            DisposeFacilityDoors(); DisposeGates();   // fb/unitexit
             DisposeDefenceSlots();
             DisposeConstruction();
             Territory.Dispose();

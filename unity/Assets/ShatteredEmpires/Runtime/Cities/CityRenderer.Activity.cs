@@ -24,6 +24,8 @@ namespace SE.Runtime.Cities
             activityBoxes.Clear(); activityRotors.Clear(); activityDishes.Clear();
             AnimateTurrets(time);   // turret heads draw at every zoom, before the close-range cut below
             AnimateSiloDoors();     // so do the silo blast doors (CityRenderer.SiloDoors.cs)
+            AnimateFacilityDoors(); // fb/unitexit: the production doors opening for a unit coming out (CityRenderer.FacilityDoors.cs)
+            AnimateGates(time);     // fb/unitexit: the wall gates opening for friendly units (CityRenderer.Gates.cs)
             AnimateDefenceSlots(time, distance);   // fb/turrets: the empty defence slots' blue outlines (CityRenderer.DefenceSlots.cs)
             UpdateConstruction(time, focus, distance);   // fb/construct: the staged building sites, every zoom (CityRenderer.Construction.cs)
             float windSpeed = math.clamp(math.length(wind), .1f, 3f);
