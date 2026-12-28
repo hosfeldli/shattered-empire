@@ -213,9 +213,11 @@ test('worker: spectator deltas, resync, reconnect and pace', { timeout: 60000 },
     msgs.length = 0;
     worker.postMessage({ t: 'obsWelcome', caps: ['action-rts', 'ring-cities-v1'], shared: ['action-rts', 'ring-cities-v1'] });
     const oldWelcome = await until(msgs, (m) => m.t === 'welcome');
-    await until(msgs, (m, i) => i > msgs.indexOf(oldWelcome) && m.t === 's');
-    await new Promise((r) => setTimeout(r, 800));
-    const snaps = msgs.slice(msgs.indexOf(oldWelcome) + 1).filter((m) => m.t === 's');   // (deltas sent before it are no fault)
+    // the snapshots after its welcome (deltas sent before it are no fault): the first three, however long a loaded
+    // machine takes to send them (an 800 ms window could hold fewer)
+    const after = () => msgs.slice(msgs.indexOf(oldWelcome) + 1).filter((m) => m.t === 's');
+    await until(msgs, () => after().length >= 3);
+    const snaps = after();
     assert.ok(snaps.length >= 3 && snaps.every((m) => m.d === undefined && m.sv === undefined && m.sd === undefined), 'no deltas for an old client');
     // speed: a cheap match accepts 8x; the ack carries the speed
     worker.postMessage({ t: 'obsCmd', rid: 9, cmd: { c: 'speed', speed: 8 } });

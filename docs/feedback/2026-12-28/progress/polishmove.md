@@ -152,6 +152,15 @@ as "the reconnect's snapshot" (`d: 1`). The old-spectator check below it had the
 in one flush, so the test waits for the welcome and takes the snapshots after it. The assertions are unchanged (still
 `d === undefined`, units present, no `d/sv/sd` for the old client, at least 3 snapshots).
 
+The old-client check also waited a fixed 800 ms for at least 3 snapshots, which a loaded machine can miss; it now waits
+for the first three after the welcome (same assertion, no wall-clock window).
+
+**Verify.** The :207 race is from reading the worker (it was not reproduced here: 13 runs of the old file under load
+failed only on the pace check). 10 runs of the new file under a full Unity build: 9 passed; 1 failed on the 8x speed
+ack. Two checks in this test stay wall-clock by design and fail when the machine is saturated: the effective pace at
+4x (old line 196, ) and the 8x acceptance (the worker refuses a speed its measured tick cost cannot keep).
+Making those deterministic needs an injected tick cost in the worker; not done.
+
 **Files.** test/spectator-delta-2026-11-19.test.js.
 
 ## Release notes
