@@ -15,6 +15,9 @@ namespace SE.Runtime.Horde
     /// build_mire_strains.py: MireBrute0/1, MireSpitter0/1 and their VATs), two levels of detail, one instanced draw per
     /// kind and level (SE/MireCreature, HordeBatch). The clips: 0 run, 1 wade (in the slick), 2 attack (timed to the
     /// server's windup), 3 rise (born), 4 slump (dead), 5 roar (idle). They stand on the heap where there is one.
+    /// fb/mire2: three more kinds (build_mire_strains2.py): the Bulwark (blight_bulwark, a broad plated mound that wards
+    /// the mass round it), the Delver (blight_delver, a segmented burrower that tunnels behind the wall and erupts) and
+    /// the Swarm (blight_swarm, a knot of winged things flying low over walls; drawn at <see cref="SwarmAlt"/>).
     ///
     /// Readable from the command view: a strain never draws smaller than <see cref="MinPixels"/> on screen (up to
     /// <see cref="MaxGrow"/>x its size) and its ember glow and the Spitter's sac stay bright, so a few big shapes read
@@ -22,11 +25,15 @@ namespace SE.Runtime.Horde
     /// </summary>
     public sealed class MireStrains : IDisposable
     {
-        public const int Max = 160, Brute = 0, Spitter = 1;
+        public const int Max = 220, Brute = 0, Spitter = 1, Bulwark = 2, Delver = 3, Swarm = 4, Kinds = 5;
         const float M = 1f / 25f;
-        public static float BruteScale = 2.9f, SpitterScale = 1.7f, MinPixels = 14f, MaxGrow = 2.5f;
+        public static float BruteScale = 2.9f, SpitterScale = 1.7f, MinPixels = 14f, MaxGrow = 2.5f, SwarmAlt = .3f;
+        /// <summary>Model scale per kind (server STRAIN_KINDS order).</summary>
+        static readonly float[] Scales = { 2.9f, 1.7f, 3.2f, 2.2f, 1.5f };
+        static readonly string[] TypeNames = { "blight_brute", "blight_spitter", "blight_bulwark", "blight_delver", "blight_swarm" };
+        static readonly string[] ModelNames = { "MireBrute", "MireSpitter", "MireBulwark", "MireDelver", "MireSwarm" };
         /// <summary>The server's windups (mireStrains.js STRAINS): the attack clip lands on the strike.</summary>
-        static readonly float[] Windup = { .9f, 1.1f };
+        static readonly float[] Windup = { .9f, 1.1f, 1f, .8f, .5f };
         public int Drawn;
 
         struct Body
@@ -39,21 +46,21 @@ namespace SE.Runtime.Horde
 
         static readonly int VatId = Shader.PropertyToID("_MireVat"), VatInfoId = Shader.PropertyToID("_MireVatInfo"), ClipsId = Shader.PropertyToID("_MireClips");
         static readonly int ImpostorId = Shader.PropertyToID("_Impostor");
-        readonly HordeBatch[] batches = new HordeBatch[4];        // kind * 2 + lod
-        readonly Material[] materials = new Material[4];
-        readonly Texture2D[] vats = new Texture2D[4];
-        readonly float[] clipLen = new float[2 * 6];              // seconds per clip at rate 1, per kind
+        readonly HordeBatch[] batches = new HordeBatch[Kinds * 2];        // kind * 2 + lod
+        readonly Material[] materials = new Material[Kinds * 2];
+        readonly Texture2D[] vats = new Texture2D[Kinds * 2];
+        readonly float[] clipLen = new float[Kinds * 6];              // seconds per clip at rate 1, per kind
+        readonly int[] typeOf = { -1, -1, -1, -1, -1 };
         readonly Plane[] planes = new Plane[6];
         bool ok;
         UnitTypes typesFor;
-        int bruteType = -1, spitterType = -1;
 
         public MireStrains()
         {
             var shader = Resources.Load<Shader>("Shaders/MireCreature");
             if (shader == null) { Debug.LogError("Shattered Empires: missing shader Shaders/MireCreature; the Mire's strains will not draw"); return; }
-            string[] names = { "MireBrute", "MireSpitter" };
-            for (int k = 0; k < 2; k++)
+            string[] names = ModelNames;
+            for (int k = 0; k < Kinds; k++)
             {
                 Mesh m0 = ModelLibrary.Get(names[k] + "0"), m1 = ModelLibrary.Get(names[k] + "1");
                 if (m0 == null && m1 == null) { Debug.LogWarning("Shattered Empires: " + names[k] + " models missing (tools/blender/build_mire_strains.py)"); continue; }
@@ -66,10 +73,10 @@ namespace SE.Runtime.Horde
                     var mesh = l == 0 ? m0 : m1;
                     vats[k * 2 + l] = LoadVat(names[k] + "Vat" + l, mesh.vertexCount, mat, l == 0 ? clipLen : null, k * 6);
                     materials[k * 2 + l] = mat;
-                    batches[k * 2 + l] = new HordeBatch(mesh, mat, 32, ShadowCastingMode.On);
+                    batches[k * 2 + l] = new HordeBatch(mesh, mat, 32, k == Swarm && l == 1 ? ShadowCastingMode.Off : ShadowCastingMode.On);
                 }
             }
-            ok = batches[0] != null || batches[2] != null;
+            for (int k = 0; k < Kinds; k++) ok |= batches[k * 2] != null;
         }
 
         /// <summary>Same layout as MireBodies' VATs ('MVT1'); the clip lengths (seconds at rate 1) go into `lens` from `at`.</summary>
@@ -114,8 +121,7 @@ namespace SE.Runtime.Horde
         {
             if (ReferenceEquals(types, typesFor)) return;
             typesFor = types;
-            bruteType = types != null ? types.IndexOf("blight_brute") : -1;
-            spitterType = types != null ? types.IndexOf("blight_spitter") : -1;
+            for (int k = 0; k < Kinds; k++) typeOf[k] = types != null ? types.IndexOf(TypeNames[k]) : -1;
         }
 
         /// <summary>Whether a unit type index is a strain (HordeRenderer leaves them to this).</summary>
@@ -123,7 +129,7 @@ namespace SE.Runtime.Horde
         {
             if (types == null || index < 0) return false;
             string n = types.Name(index);
-            return n == "blight_brute" || n == "blight_spitter";
+            return Array.IndexOf(TypeNames, n) >= 0;
         }
 
         int Find(int id)
@@ -147,7 +153,7 @@ namespace SE.Runtime.Horde
         public void NoteBorn(int id, int kind, float x, float z, float time)
         {
             int i = Find(id);
-            if (i < 0) i = Make(id, Mathf.Clamp(kind, 0, 1), x, z, 0f, time);
+            if (i < 0) i = Make(id, Mathf.Clamp(kind, 0, Kinds - 1), x, z, 0f, time);
             if (i >= 0) bodies[i].BornAt = time;
         }
 
@@ -162,7 +168,7 @@ namespace SE.Runtime.Horde
         public void NoteDeath(int id, int kind, float x, float z, float time)
         {
             int i = Find(id);
-            if (i < 0) i = Make(id, Mathf.Clamp(kind, 0, 1), x, z, 0f, time);
+            if (i < 0) i = Make(id, Mathf.Clamp(kind, 0, Kinds - 1), x, z, 0f, time);
             if (i >= 0 && bodies[i].DeadAt < 0) bodies[i].DeadAt = time;
         }
 
@@ -188,29 +194,33 @@ namespace SE.Runtime.Horde
             if (i < 0 || world == null || !world.Ready) return false;
             ref var b = ref bodies[i];
             float top = heap != null ? heap.HeapTop(b.X, b.Z, time) : 0f;
-            float h = (b.Kind == Brute ? BruteScale : SpitterScale) * M * (b.Kind == Brute ? 1.3f : 1.05f);
-            p = new float3(b.X + Mathf.Sin(b.Yaw) * h * .3f, world.GroundHeight(b.X, b.Z) + top * Sink(b.Kind) + h, b.Z + Mathf.Cos(b.Yaw) * h * .3f);
+            float h = Scales[b.Kind] * M * (b.Kind == Brute ? 1.3f : b.Kind == Bulwark ? .6f : b.Kind == Delver ? .4f : 1.05f);
+            float lift = b.Kind == Swarm ? SwarmAlt - h * .5f : top * Sink(b.Kind);
+            p = new float3(b.X + Mathf.Sin(b.Yaw) * h * .3f, world.GroundHeight(b.X, b.Z) + lift + h, b.Z + Mathf.Cos(b.Yaw) * h * .3f);
             return true;
         }
 
-        static float Sink(int kind) => kind == Brute ? .55f : .8f;   // how far up the heap a strain stands (the Brute wades in it)
+        static float Sink(int kind) => kind == Brute || kind == Bulwark ? .55f : kind == Delver ? .4f : .8f;   // how far up the heap a strain stands (the Brute wades in it)
 
-        public void Clear() { count = 0; for (int l = 0; l < 4; l++) batches[l]?.Clear(); }
+        public void Clear() { count = 0; for (int l = 0; l < Kinds * 2; l++) batches[l]?.Clear(); }
 
         public void Update(UnitStore store, WorldModel world, MireBodies heap, Camera cam, float camX, float time, float dt)
         {
             Drawn = 0;
-            for (int l = 0; l < 4; l++) batches[l]?.Clear();
+            for (int l = 0; l < Kinds * 2; l++) batches[l]?.Clear();
             if (!ok || store == null || world == null || !world.Ready || cam == null) return;
             Types(store.Types);
             // ---- the store: positions, speeds, headings of the living
-            if (bruteType >= 0 || spitterType >= 0)
+            bool any = false;
+            for (int k = 0; k < Kinds; k++) any |= typeOf[k] >= 0;
+            if (any)
             {
                 for (int s = 0; s < store.SlotCount; s++)
                 {
                     ref var u = ref store.Records[s];
                     if (!u.InUse) continue;
-                    int kind = u.TypeIndex == bruteType ? Brute : u.TypeIndex == spitterType ? Spitter : -1;
+                    int kind = -1;
+                    for (int k = 0; k < Kinds; k++) if (u.TypeIndex == typeOf[k]) { kind = k; break; }
                     if (kind < 0) continue;
                     store.Position(s, out float sx, out float sz);
                     float yaw = store.Facing(s);
@@ -223,7 +233,7 @@ namespace SE.Runtime.Horde
                     b.Speed = Mathf.Lerp(b.Speed, dt > 0 ? Mathf.Min(3f, moved / dt) : 0f, 1f - Mathf.Exp(-dt * 3f));
                     b.X = sx; b.Z = sz;
                     float turn = Mathf.DeltaAngle(b.Yaw * Mathf.Rad2Deg, yaw * Mathf.Rad2Deg) * Mathf.Deg2Rad;
-                    b.Yaw += turn * (1f - Mathf.Exp(-dt * (kind == Brute ? 3.5f : 6f)));
+                    b.Yaw += turn * (1f - Mathf.Exp(-dt * (kind == Brute || kind == Bulwark ? 3.5f : kind == Swarm ? 8f : 6f)));
                     b.Seen = time;
                 }
             }
@@ -249,9 +259,11 @@ namespace SE.Runtime.Horde
                 int kind = b.Kind;
                 if (batches[kind * 2] == null) continue;
                 float top = heap != null ? heap.HeapTop(b.X, b.Z, time) : 0f;
-                float baseScale = (kind == Brute ? BruteScale : SpitterScale) * M;
+                float baseScale = Scales[kind] * M;
                 float ground = world.GroundHeight(b.X, b.Z);
-                var feet = MapSpace.W(world.Grid.NearX(b.X, camX), ground + top * Sink(kind), b.Z);
+                // the Swarm flies (bobbing, and falls when it dies); the rest stand on the heap
+                float lift = kind == Swarm ? (b.DeadAt >= 0 ? SwarmAlt * Mathf.Clamp01(1f - (time - b.DeadAt) * 1.4f) : SwarmAlt + .03f * Mathf.Sin(time * 3.1f + b.Seed)) : top * Sink(kind);
+                var feet = MapSpace.W(world.Grid.NearX(b.X, camX), ground + lift, b.Z);
                 float dist = Mathf.Max(.01f, Vector3.Distance(eye, feet));
                 float px = (orthoPx > 0 ? orthoPx : pixK / dist) * baseScale / Mathf.Max(.2f, pxScale);
                 float scale = baseScale * Mathf.Clamp(MinPixels / Mathf.Max(.01f, px), 1f, MaxGrow);
@@ -260,13 +272,13 @@ namespace SE.Runtime.Horde
                 int lod = px >= 26f ? 0 : 1;
 
                 // ---- the clip
-                int clip; float start, rate, glow, agit = kind == Brute ? .12f : .2f, burn = 0f, sinkBy = 0f;
-                float wadeK = top > .015f ? 1f : 0f;
+                int clip; float start, rate, glow, agit = kind == Brute || kind == Bulwark ? .12f : kind == Swarm ? 0f : .2f, burn = 0f, sinkBy = 0f;
+                float wadeK = top > .015f && kind != Swarm ? 1f : 0f;
                 float windup = Windup[kind];
                 float attackLen = clipLen[kind * 6 + 2];
                 float aAge = time - b.AttackAt, bAge = time - b.BornAt;
                 // the Spitter's sac and the Brute's seams: bright enough to pick out from the command view
-                glow = kind == Spitter ? .9f + .25f * Mathf.Sin(time * 2.1f + b.Seed) : .55f;
+                glow = kind == Spitter ? .9f + .25f * Mathf.Sin(time * 2.1f + b.Seed) : kind == Swarm ? .8f + .3f * Mathf.Sin(time * 5f + b.Seed) : kind == Bulwark ? .7f : .55f;
                 if (b.DeadAt >= 0)
                 {
                     float dAge = time - b.DeadAt;
@@ -291,8 +303,8 @@ namespace SE.Runtime.Horde
                 else
                 {
                     bool moving = b.Speed > .06f;
-                    clip = moving ? (wadeK > 0 ? 1 : 0) : (kind == Brute ? 5 : 0);
-                    float want = moving ? Mathf.Clamp(b.Speed / (kind == Brute ? .55f : .65f), .5f, 1.7f) : kind == Brute ? .55f : .25f;
+                    clip = kind == Swarm ? 0 : moving ? (wadeK > 0 ? 1 : 0) : (kind == Spitter ? 0 : 5);
+                    float want = kind == Swarm ? 1.2f : moving ? Mathf.Clamp(b.Speed / (kind == Brute || kind == Bulwark ? .55f : .65f), .5f, 1.7f) : kind == Spitter ? .25f : .55f;
                     if (clip != (int)b.Clip) { b.Phase = 0f; b.Clip = clip; }
                     b.Rate = Mathf.Lerp(b.Rate, want, 1f - Mathf.Exp(-dt * 4f));
                     rate = b.Rate;
@@ -311,18 +323,18 @@ namespace SE.Runtime.Horde
                 batches[kind * 2 + lod].Add(inst, center, scale * 1.8f);
                 Drawn++;
             }
-            for (int l = 0; l < 4; l++) batches[l]?.Upload();
+            for (int l = 0; l < Kinds * 2; l++) batches[l]?.Upload();
         }
 
         public void Draw()
         {
             if (!ok) return;
-            for (int l = 0; l < 4; l++) batches[l]?.Draw();
+            for (int l = 0; l < Kinds * 2; l++) batches[l]?.Draw();
         }
 
         public void Dispose()
         {
-            for (int l = 0; l < 4; l++)
+            for (int l = 0; l < Kinds * 2; l++)
             {
                 batches[l]?.Dispose(); batches[l] = null;
                 if (materials[l] != null) UnityEngine.Object.Destroy(materials[l]);

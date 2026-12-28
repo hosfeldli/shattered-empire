@@ -2143,9 +2143,12 @@ namespace SE.Runtime.App
                 // fb/mire (2026-12-28): the strains (MireStrains): a Brute and a Spitter close up and at play zoom
                 if (Want("mirestrains") && mireStrains != null)
                 {
-                    for (int k = 0; k < 2; k++)
+                    // mire2: and the Bulwark, the Delver (once it has surfaced) and a Swarm (in the air)
+                    string[] strainNames = { "brute", "spitter", "bulwark", "delver", "swarm" };
+                    for (int k = 0; k < strainNames.Length; k++)
                     {
-                        string sn = k == 0 ? "brute" : "spitter";
+                        string sn = strainNames[k];
+                        if (k == MireStrains.Delver) for (int w = 0; w < 40 && !mireStrains.TryFirst(k, out _, out _); w++) yield return Wait(1f);   // it tunnels first
                         if (!mireStrains.TryFirst(k, out float sx, out float sz)) { Debug.Log("FB-SHOTS no " + sn); continue; }
                         AimAt(new Vector3(sx, 0, sz), .04f, .9f, yawOut + 160f, 20f); yield return Settle(1.2f);
                         if (mireStrains.TryFirst(k, out sx, out sz)) AimAt(new Vector3(sx, 0, sz), .04f, .9f, yawOut + 160f, 20f);

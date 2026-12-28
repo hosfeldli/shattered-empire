@@ -104,6 +104,26 @@ namespace SE.Runtime.Horde
         public bool Endless;
         /// <summary>blightatmo (server hordeDirector.nightFor, wire 'nt'): the next wave (between waves) or this one comes after dark.</summary>
         public bool NightNext;
+        /// <summary>mire2: the mutations (server mireMutations.js, bits in MutationNames order): this wave's, the next wave's
+        /// (announced through the breather) and the lobby's standing modifier; the digging Delvers (x, z, goal x, goal z,
+        /// rising, tenths left) and the flank's lane this wave (-1 none, 99 off a lane).</summary>
+        public int Mutations, MutationsNext, Modifier, FlankLane = -1;
+        public struct Dig { public float X, Z, GX, GZ; public bool Rising; public float Left; }
+        public readonly List<Dig> Digs = new List<Dig>();
+        public static readonly string[] MutationNames = { "Fast Tide", "Armoured Hides", "Night of the Swarm", "Acid Rain", "Splitting Dead", "Double Hives" };
+        public static readonly string[] MutationTexts =
+        {
+            "The Mire runs a third faster this wave.", "Creatures and strains come half again as tough.",
+            "Night falls and swarms fill the sky. Bring anti-aircraft guns and machine guns.", "Corrosive rain eats at every structure while the wave lasts. Keep engineers repairing.",
+            "Strains burst into three times the tar, and Brutes split in two when they fall.", "Every hive sends twice its strains, and the wave comes down every open approach.",
+        };
+        /// <summary>The names of a set of mutation bits, joined ("Fast Tide, Acid Rain"); empty for none.</summary>
+        public static string MutationList(int bits, string sep = ", ")
+        {
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < MutationNames.Length; i++) if ((bits & (1 << i)) != 0) { if (sb.Length > 0) sb.Append(sep); sb.Append(MutationNames[i]); }
+            return sb.ToString();
+        }
         public readonly List<VersusTeam> Teams = new List<VersusTeam>();
         /// <summary>The run's end (set with the 'over' phase): won, and how.</summary>
         public bool Won;
@@ -138,7 +158,7 @@ namespace SE.Runtime.Horde
         public void Reset()
         {
             Active = false; WaveNo = Phase = Countdown = Left = Live = Total = Score = Survived = 0;
-            Mode = FinalWave = HivesLeft = HeartHp = NextSize = RelievedOn = 0; ReliefIn = -1; Endless = false; NightNext = false; Tier = 1; HeartShield = -1; Teams.Clear(); Won = false; How = "";
+            Mode = FinalWave = HivesLeft = HeartHp = NextSize = RelievedOn = 0; ReliefIn = -1; Endless = false; NightNext = false; Mutations = MutationsNext = Modifier = 0; FlankLane = -1; Digs.Clear(); Tier = 1; HeartShield = -1; Teams.Clear(); Won = false; How = "";
             Hives.Clear(); Threats.Clear(); Burrows.Clear(); Elite.Clear(); hiveKey = ""; HiveRevision++; Lanes.Clear(); LaneRevision++;
             Mire.Clear(); IsMire = false; Worms.Clear(); Spires.Clear(); Moves.Clear();
             Rewards.Clear(); rewardKey = 0; RewardRevision++;
@@ -169,6 +189,14 @@ namespace SE.Runtime.Horde
             NextSize = ProtocolDecoder.Int(h["nx"]);
             Endless = ProtocolDecoder.Int(h["en"]) == 1;
             NightNext = ProtocolDecoder.Int(h["nt"]) == 1;
+            Mutations = MutationsNext = Modifier = 0;
+            if (h["mu"] is JArray mu && mu.Count >= 3) { Mutations = ProtocolDecoder.Int(mu[0]); MutationsNext = ProtocolDecoder.Int(mu[1]); Modifier = ProtocolDecoder.Int(mu[2]); }
+            FlankLane = h["fk"] != null ? ProtocolDecoder.Int(h["fk"]) : -1;
+            Digs.Clear();
+            if (h["sd"] is JArray sd)
+                foreach (var t in sd)
+                    if (t is JArray a && a.Count >= 6)
+                        Digs.Add(new Dig { X = ProtocolDecoder.Float(a[0]), Z = ProtocolDecoder.Float(a[1]), GX = ProtocolDecoder.Float(a[2]), GZ = ProtocolDecoder.Float(a[3]), Rising = ProtocolDecoder.Int(a[4]) == 1, Left = ProtocolDecoder.Int(a[5]) * .1f });
             RelievedOn = ProtocolDecoder.Int(h["rv"]);
             ReliefIn = h["rl"] != null ? ProtocolDecoder.Int(h["rl"]) : -1;
             if (h["won"] != null) { Won = ProtocolDecoder.Int(h["won"]) == 1; How = ProtocolDecoder.Str(h["how"]) ?? ""; }

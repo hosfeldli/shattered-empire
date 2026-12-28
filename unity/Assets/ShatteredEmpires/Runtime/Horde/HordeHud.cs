@@ -171,7 +171,7 @@ namespace SE.Runtime.Horde
         {
             int tone = ToneOf(color);
             int pri = tone == 0 ? (color.g < .22f ? 3 : 2) : 1;
-            kicker ??= tone == 0 ? "THE BLIGHT" : tone == 1 ? "WARNING" : "RESPITE";
+            kicker ??= tone == 0 ? SE.Runtime.UI.ModeNames.EnemyUpper : tone == 1 ? "WARNING" : "RESPITE";
             var toneColor = tone == 0 ? G.Danger : tone == 1 ? G.Ember : G.Rot;
             if (announceLive && pri < announcePri && time - announceAt < 1.6f)
             {
@@ -259,9 +259,19 @@ namespace SE.Runtime.Horde
                 Mix(LiveHives(s)); Mix(s.Hives.Count); Mix(s.HivesBurned);
                 Mix(s.Tier); Mix(s.LaneRevision); Mix(MyTeam); Mix(phaseLen);
                 Mix(s.NextSize); Mix(s.ReliefIn); Mix(s.RelievedOn); Mix(s.Endless ? 1 : 0);
+                Mix(s.Mutations); Mix(s.MutationsNext); Mix(s.Modifier); Mix(s.FlankLane);   // mire2
                 foreach (var t in s.Teams) { Mix(t.Team); Mix(t.Kills); Mix(t.Spite); Mix(t.Alive); }
                 return h;
             }
+        }
+
+        /// <summary>"Fast Tide: the Mire runs a third faster this wave." (two: their names, then the first's line).</summary>
+        static string MutationBrief(int bits)
+        {
+            int first = -1, n = 0;
+            for (int i = 0; i < HordeState.MutationNames.Length; i++) if ((bits & (1 << i)) != 0) { if (first < 0) first = i; n++; }
+            if (first < 0) return "";
+            return n == 1 ? HordeState.MutationNames[first] + ". " + HordeState.MutationTexts[first] : HordeState.MutationList(bits, " and ") + ". " + HordeState.MutationTexts[first];
         }
 
         void Rebuild(HordeState s)
@@ -293,7 +303,10 @@ namespace SE.Runtime.Horde
                 return;
             }
 
-            caption.text = $"BLIGHT · {(s.Endless ? "ENDLESS" : s.ModeName.ToUpperInvariant())} · {s.TierName.ToUpperInvariant()}";
+            // mire2: the mutations acting on this wave (and the standing modifier) in the caption
+            int acting = wave ? s.Mutations | s.Modifier : s.Modifier;
+            caption.text = $"{SE.Runtime.UI.ModeNames.ModeUpper} · {(s.Endless ? "ENDLESS" : s.ModeName.ToUpperInvariant())} · {s.TierName.ToUpperInvariant()}" +
+                (acting != 0 ? " · " + HordeState.MutationList(acting, " + ").ToUpperInvariant() : "");
             bool survival = s.Mode == HordeState.Survival;   // blightcore: Survival's last wave is the last stand, not The Tide
             captionRight.text = $"SCORE {s.Score:N0}   ·   {Clock(s.Survived)}";
             Show(waveSlot, true);
@@ -328,6 +341,10 @@ namespace SE.Runtime.Horde
 
             // the mode's objective (a Worm warning takes the line in the breather before it)
             if (!over && s.BossNext && s.Phase == HordeState.Breather && !final) SetObjective(G.Kind.Skull, G.Danger, "The Worm comes with the next wave: it leaps your lines and burrows under them. Shell the mound.");
+            // mire2: the next wave's mutation, through the whole breather, so the squad can prepare
+            else if (!over && s.Phase == HordeState.Breather && s.MutationsNext != 0) SetObjective(G.Kind.Skull, G.Danger, "Next wave mutated: " + MutationBrief(s.MutationsNext));
+            else if (!over && wave && s.Mutations != 0 && s.FlankLane < 0) SetObjective(G.Kind.Skull, G.Danger, MutationBrief(s.Mutations));
+            else if (!over && wave && s.FlankLane >= 0) SetObjective(G.Kind.Skull, G.Danger, "Part of the wave is coming round another way. Move a reserve to meet it.");
             else switch (s.Mode)
             {
                 case HordeState.Holdout:
@@ -747,7 +764,7 @@ namespace SE.Runtime.Horde
             if (run["kills"] is JObject kills)
             {
                 var parts = new List<string>();
-                foreach (var p in kills) parts.Add($"{(p.Key == "blight_mire" ? "Mire" : p.Key == "blight_worm" ? "Worm" : p.Key == "blight_spire" ? "Spore Spire" : p.Key == "blight_brute" ? "Brute" : p.Key == "blight_spitter" ? "Spitter" : HordeTypes.Name(HordeTypes.KindOf(p.Key)))}\u00a0{ProtocolDecoder.Int(p.Value):N0}");   // a name never parts from its number
+                foreach (var p in kills) parts.Add($"{(p.Key == "blight_mire" ? "Mire" : p.Key == "blight_worm" ? "Worm" : p.Key == "blight_spire" ? "Spore Spire" : p.Key == "blight_brute" ? "Brute" : p.Key == "blight_spitter" ? "Spitter" : p.Key == "blight_bulwark" ? "Bulwark" : p.Key == "blight_delver" ? "Delver" : p.Key == "blight_swarm" ? "Swarm" : HordeTypes.Name(HordeTypes.KindOf(p.Key)))}\u00a0{ProtocolDecoder.Int(p.Value):N0}");   // a name never parts from its number
                 if (parts.Count > 0) Txt("se-blight-end-kills", card).text = string.Join("   ·   ", parts);
             }
 
