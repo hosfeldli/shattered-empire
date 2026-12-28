@@ -11,7 +11,7 @@ import { GROUP_ROUTE } from './actionOrders.js';
 import { aiOrders, allyClaim, bridgeToward, canReach, cutOff, enemyGrid, moveGroup, knownDefences, leavePicket, managePickets, nearAny, needsOrder, picketIds, runOperation, secureSite,
   pointAlong, programmeHold, routeAlong, routeClasses, routeStaging, runRaid, strategicProgram } from './actionAIOps.js';
 import { aiEmergencyWorks, aiWorks, braceAxis } from './actionAIWorks.js';
-import { rushAnswer, rushGuns, rushHolds, rushStage, rushStep, rushWatch } from './actionAIRush.js';
+import { rushAnswer, rushGuns, rushHolds, rushStage, rushStep, rushWatch, counterBar, RUSH } from './actionAIRush.js';
 import { raidParty, styleNotice } from './actionAIStyles.js';
 import { CRUSH, RUIN_MOVE_ON, SETTLE_FIRST, energyRich, keepsGenerators, keepsReserve, materialsList, ruinMoveOn, settleFirst } from './pacing.js';   // pacing (2026-12-22): settle captured cities, energy-rich build lists
 import { lateClock } from './mapPace.js';   // aimatch (2026-12-22): per-map pacing (the late-game clock)   // aimatch (2026-12-22): recognisable match styles   // aimatch (2026-12-22): the answer to an early armoured push
@@ -19,7 +19,7 @@ import { blightFront, laneHold } from './horde.js';
 import { blightDefend, fortifyGate, fortifyLanes } from './actionAIBlight.js';   // blightally (2026-12-22): sectors, layered lines, fall-back, lane works   // Blight lane maps: where to hold for the coming wave (2026-12-13, blight maps)
 import { mireMoveReact } from './actionAIMireMoves.js';   // miremoves (2026-12-22): the counters to the Mire's moves   // Blight lane maps: where to hold for the coming wave (2026-12-13, blight maps)
 import { aiTactics, battleForce } from './actionAITactics.js';   // round 3 (2026-12-13): flanks, support for pinned squads, pull-backs
-import { ADAPT, adaptStep, opening as adaptiveOpening, powers, probeIds, pushAllowed, pushSize, runProbe, styleOf } from './actionAIAdaptive.js';   // R9/R20/R10 (2026-12-18)
+import { ADAPT, adaptStep, opening as adaptiveOpening, patient, powers, probeIds, pushAllowed, pushSize, runProbe, styleOf } from './actionAIAdaptive.js';   // R9/R20/R10 (2026-12-18)
 import { digConsolidation } from './actionAIWorks.js';
 import { AIR_DIAG, AIR_WING, airPick, airWing, wingShort } from './actionAIAir.js';   // R55 (2026-12-18): the air arm's budget and doctrine
 import { wantFighter } from './actionAIFighters.js';
@@ -1196,14 +1196,15 @@ function plan(game, civ) {
   // R10: the first push comes at 8-11 minutes (the style's opening), not at minute 4-5
   const opening = adaptiveOpening(game, civ);
   // R20: new attacks only in the push beat (after ADAPT.free, minute 35, the beats no longer hold an attack back)
-  const beatOk = pushAllowed(civ) || lateClock(game) > ADAPT.free;
+  // polishai: not while easing off against a passive human (actionAIAdaptive.patient): the beats keep holding pushes back
+  const beatOk = pushAllowed(civ) || lateClock(game) > ADAPT.free && !patient(game, civ);
   const clock = lateClock(game);   // aimatch: the closing bars run on the map's late-game clock (mapPace)
   const level = aiProfile(civ).skill.level || 0;
   // round 3 (timed push, Hard+): an attack just beaten off at home is answered at once while the attacker is weak, if
   // the army is still most of an attack force and at least the strongest force it has seen recently
   // aimatch: a repelled armoured push opens the counter-attack at any level (actionAIRush)
   // and a Turtler counter-attacks at any level (actionAIStyles)
-  const counterPush = (level >= 2 || styleOf(civ).counter || game.time < (p.rushCounterUntil ?? -1e9)) && game.time - (p.repelledAt ?? -1e9) < 45 && owned.length >= attackCount * .8 && sumForce(owned) >= (p.enemyPeak || 0) * .9;
+  const counterPush = (level >= 2 || styleOf(civ).counter || game.time < (p.rushCounterUntil ?? -1e9)) && game.time - (p.repelledAt ?? -1e9) < 45 && owned.length >= attackCount * .8 && sumForce(owned) >= (p.enemyPeak || 0) * counterBar(game, p);   // polishai: 1.25 while a tank column is massed
   // W2: closing out. From minute 12 with clear field superiority (a 24-strong army, 1.8x the strongest enemy force
   // seen recently), or past minute 16 with a 30-strong army, the AI stops expanding and commits to a Final Assault
   // on the weakest enemy headquarters, keeps feeding it reinforcements and stays on that target until it falls
@@ -1329,7 +1330,7 @@ function plan(game, civ) {
   if (!target) {
     if (expansion && !hunt && (!closing || !assailable || ended) && (bases.length < 3 || !canAssault || !enemyBases.length || closing || ended)) objective(game, p, bases.length ? 'Expanding' : 'Recovering', expansion.id);
     else if ((canAssault || closing) && enemyBases.length && !ended) // round 3: Relaxed never all-ins before it is closing (it breaks off a losing attack at 1.85x, not 2.4x)
-      objective(game, p, closing && assailable || enemyBases.length === 1 && owned.length >= 19 && level >= 1 ? 'Final Assault' : 'Attacking', enemyBases[0].id);
+      objective(game, p, closing && assailable || enemyBases.length === 1 && owned.length >= 19 && level >= 1 && (clock > RUSH.finalFrom || !!p.script?.proxy) ? 'Final Assault' : 'Attacking', enemyBases[0].id);   // polishai: not before minute 18
     else if (game.time > 40) objective(game, p, 'Preparing');
     target = known.find((s) => s.id === p.target) || enemyBases.find((s) => s.presumed && s.id === p.target);
   }

@@ -19,13 +19,17 @@
 //      it otherwise does only with three or more sides.
 import { distance } from './actionNavigation.js';
 
-export const ENDGAME = { real: 1500, lead: 2.5, left: 3, hold: 20, forward: true, onward: true, duel: true, march: true };
+// polishai (2026-12-28): or, at ENDGAME.crushing times the rival side's power, a rival with up to ENDGAME.most bases (the
+// compass_rose 4v4s: a last civ on 5 bases with a quarter of the leaders' power held out for 10-15 minutes)
+export const ENDGAME = { real: 1500, lead: 2.5, left: 3, hold: 20, forward: true, onward: true, duel: true, march: true, crushing: 3.5, most: 6 };
 
 /** True when `civ` (plan p) has the match won and is finishing a rival that holds at most ENDGAME.left bases. */
 export function decided(game, p, target, enemyBases) {
   if (!target || p.state !== 'Final Assault' || !p.crush || game.horde || game.time < ENDGAME.real) return false;
-  if (!((p.adapt?.ratio ?? 0) >= ENDGAME.lead)) return false;
-  return enemyBases.filter((s) => s.owner === target.owner && s.hq).length <= ENDGAME.left;
+  const ratio = p.adapt?.ratio ?? 0;
+  if (!(ratio >= ENDGAME.lead)) return false;
+  const left = enemyBases.filter((s) => s.owner === target.owner && s.hq).length;
+  return left <= ENDGAME.left || ratio >= ENDGAME.crushing && left <= ENDGAME.most;
 }
 
 /** The anchor the operation stages from: the AI's base nearest the objective, if nearer than its capital. */
@@ -41,4 +45,42 @@ export function nearestOnward(fallen, enemyBases) {
   const left = enemyBases.filter((s) => s.id !== fallen.id && s.hq);
   const own = left.filter((s) => s.owner === fallen.owner), pool = own.length ? own : left;
   return pool.sort((a, b) => distance(a, fallen) - distance(b, fallen) || a.id - b.id)[0] || null;
+}
+
+// ---------------------------------------------------------------- a beaten side concedes (polishai, 2026-12-28)
+// Jank list 34 ("1v1 matches drag on when the loser has many turreted bases") and the compass_rose 4v4s that ran to the
+// 75-minute cap: a side with no chance left held out behind its works for 5-11 minutes after the match was decided (the
+// strong-stand-in 1v1s: mean 4.9 min from a lasting 3:1 to the end, up to 11). A side made up only of AIs now concedes
+// once it is plainly beaten: from minute CONCEDE.real, its power (actionAIAdaptive.powers: army, income, bases) at most
+// CONCEDE.ratio of the strongest hostile side's and its headquarters at most CONCEDE.bases of that side's, both for
+// CONCEDE.hold s without a break. Its civs fall as if their last headquarters had (actionGame.checkVictory, civ.concede)
+// and the match ends as a 'Surrender' when no other rival is left. A side with a living human seat never concedes (a
+// person decides that), nor does any side in a Blight match or the tutorial. Turrets stay what they were: a side that
+// still holds a fair share of the map, or an army worth a quarter of the leader's, keeps fighting.
+export const CONCEDE = { real: 1500, ratio: .3, bases: .5, hold: 180 };
+/**
+ * Every 10 s (actionAIAdaptive.updateStanding): `pw` each civ's power, `tp` team -> power. Marks civ.concede on every civ
+ * of a beaten all-AI side and tells everyone; returns the number of civs that conceded this call.
+ */
+export function concedeStep(game, pw, tp, humanSide) {
+  if (game.horde || game.tutorial || game.sandbox || game.over || game.time < CONCEDE.real) return 0;
+  const hqs = new Map();
+  for (const s of game.sites) if (s.slots && s.hq && s.owner >= 0 && game.civs[s.owner]?.alive) { const t = game.civs[s.owner].team; hqs.set(t, (hqs.get(t) || 0) + 1); }
+  let fell = 0;
+  for (const [team, mine] of tp) {
+    const side = game.civs.filter((c) => c.alive && !c.horde && c.team === team);
+    if (!side.length || side.some((c) => humanSide(c) || !c.aiPlan)) continue;
+    let theirs = 0, lead = -1;
+    for (const [t, v] of tp) if (t !== team && v > theirs && side.some((c) => game.civs.some((o) => o.alive && o.team === t && game.hostile(c.id, o.id)))) { theirs = v; lead = t; }
+    const beaten = lead >= 0 && mine <= theirs * CONCEDE.ratio && (hqs.get(team) || 0) <= (hqs.get(lead) || 0) * CONCEDE.bases;
+    const p0 = side[0].aiPlan;
+    if (!beaten) { for (const c of side) c.aiPlan.concedeSince = undefined; continue; }
+    const since = p0.concedeSince ?? game.time;
+    for (const c of side) c.aiPlan.concedeSince = since;
+    if (game.time - since < CONCEDE.hold) continue;
+    for (const c of side) { c.concede = true; fell++; }
+    const names = side.map((c) => c.name || 'The enemy').join(', ');
+    game.notify(-1, `${names} ${side.length > 1 ? 'concede' : 'concedes'} the war: their last forces lay down their arms.`, { kind: 'fall' });
+  }
+  return fell;
 }

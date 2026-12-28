@@ -2,7 +2,7 @@ import { LEGACY_RULESET, nativeRules, validateRuleset, normalizeNativeCiv, nativ
 import { lateFields } from './lateFields.js';
 // round 5: civ fields set later in a match (makeCiv declares them mutable: one hidden class per civ all match). undefined
 // is not saved (JSON) and reads as absent; a restored civ is built by makeCiv too, so its key order (stateHash) is the same.
-const CIV_LATE = Object.freeze(['underAttackAt', 'buildingsLost', 'buildingsBuilt', 'bfHealAt', 'catchUp', 'evSeq', 'godTouches', 'godNav', 'urbanVer', 'wxVer', 'siegeShield']);
+const CIV_LATE = Object.freeze(['underAttackAt', 'buildingsLost', 'buildingsBuilt', 'bfHealAt', 'catchUp', 'evSeq', 'godTouches', 'godNav', 'urbanVer', 'wxVer', 'siegeShield', 'concede']);
 import { rivalIntel } from './rivals.js';
 // Authoritative match simulation. One Game per match; clients only send intents.
 import { Scheduler } from './scheduler.js';

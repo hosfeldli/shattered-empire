@@ -384,6 +384,10 @@ export function createProbe(game, { post, units: UNITS = {}, buildings: BUILDING
         materials: c.res?.materials, energy: c.res?.energy, income_materials: a.incM, income_energy: a.incE, spend_materials: Math.max(0, a.spM), spend_energy: Math.max(0, a.spE),
         units: n, army_value: value, buildings: bld, bases, produced: toCounts(a.produced), lost: toCounts(a.lost), kills: c.kills, casualties: c.casualties, ai_state: c.human ? undefined : c.aiPlan?.state,
         ai_plans: c.human || !c.aiPlan ? undefined : a.plans });
+      // polishai (2026-12-28): the Adaptive AI's standing once a minute (level, catch-up boost or handicap, ease, the
+      // human side's projected power gap, passivity, beat), so a reported match shows when and why the AI scaled
+      const ad = !c.human && c.alive ? c.aiPlan?.adapt : null;
+      if (ad) aiRow(c, 'adapt', { value: ad.level, details: { boost: ad.boost || 0, ease: ad.ease || 0, gap: ad.gap, ratio: ad.ratio, passive: ad.passive || 0, beat: ad.beat, style: ad.style } }, false);
     }
     player.clear();
     for (const st of ai.values()) st.rows = 0;
