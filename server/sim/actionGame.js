@@ -54,6 +54,7 @@ import { stageBaseGround } from './devBaseGroundScenario.js';   // fb/baseground
 import { stageRubble } from './devRubbleScenario.js';   // fb/rubble: the destruction captures staging
 import { stageBattleFx } from './devBattleFxScenario.js';   // fb/battlefx: the destruction and battle captures staging
 import { stageArty } from './devArtyScenario.js';   // fb/jank: the artillery captures staging
+import { stageUpgrades } from './devUpgradeScenario.js';   // fb/upgrade1: the upgrade captures staging
 import { SOA_K } from '../snapBinary.js';
 import { recordStep } from './stepRate.js';   // Round 6: adaptive tick rate
 import { captureFogBase, fogBaseOf } from './fogBase.js';   // 0.8.1 Halo Wars fog: the match-start map for never-seen ground
@@ -1269,6 +1270,7 @@ export class ActionGame extends Game {
     if (key === 'fbmoves') return stageMoves(this);   // miremoves 2026-12-22: the Mire's moves, forced in turn (needs objective 'horde')
     if (key === 'fbreward') return stageReward(this);   // blightally 2026-12-22: the breather reward picker (needs objective 'horde')
     if (key === 'fbclaim') return stageClaim(this);   // claimunseen 2026-12-20: a capture order on a never-seen site (fog on)
+    if (key === 'fbupgrades') return stageUpgrades(this);   // fb/upgrade1 2026-12-28: upgraded units under fire, the base and barracks wheels
     if (key === 'fbarty') return stageArty(this);   // fb/jank 2026-12-27: a firing line (SP guns, mortar, tank, field gun) on a target group
     if (key === 'fbveh') return stageVehicles(this);   // vehicles 2026-12-22: every vehicle in a row (the realism pass)
     if (key === 'fbref') return stageRef(this);   // shoreline 2026-12-22: the reference views for visual reviews (a quiet sandbox, units on the coast)

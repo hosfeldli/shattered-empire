@@ -74,7 +74,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls" && battleKey != "fbbase1" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx" && battleKey != "fbconstruct" && battleKey != "fbflames" && battleKey != "fbarty" && battleKey != "fbally") return false;
+            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls" && battleKey != "fbbase1" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx" && battleKey != "fbconstruct" && battleKey != "fbflames" && battleKey != "fbarty" && battleKey != "fbally" && battleKey != "fbupgrades") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -118,7 +118,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "allybuild" ? "fbally" : group == "arty" ? "fbarty" : group == "flames" ? "fbflames" : group == "construct" ? "fbconstruct" : group == "battlefx" || group == "fxweak" || group == "craters" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "baseground" ? "fbbase1" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
+            string RunOf(string group) => group == "upgrades" ? "fbupgrades" : group == "allybuild" ? "fbally" : group == "arty" ? "fbarty" : group == "flames" ? "fbflames" : group == "construct" ? "fbconstruct" : group == "battlefx" || group == "fxweak" || group == "craters" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "baseground" ? "fbbase1" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -1048,6 +1048,53 @@ namespace SE.Runtime.App
                 if (fp.HasValue) { AimAt(fp.Value, .05f, 1.2f, front - 70f, 12f); yield return FromLaunch(fieldGun, "atgun", 10f); yield return Sequence("arty_fieldgun", 4, .05f); }
                 var mp = mortar > 0 ? UnitAt(mortar) : null;
                 if (mp.HasValue) { AimAt(mp.Value + (arTarget - mp.Value) * .3f, .2f, 3f, front - 80f, 14f); yield return FromLaunch(mortar, "mortar", 10f); yield return Sequence("arty_mortar", 10, .1f); }
+            }
+            // fb/upgrade1 (2026-12-28): the upgrades on the battlefield ('fbupgrades', tools/fb-shots.mjs --scenario=upgrades): the
+            // upgraded line (each unit's kit), the tank and exo under rocket fire (reactive tiles, active protection), the smoke
+            // screens, the star shell, then the headquarters' wheel (each unit's one upgrade beside it) and the barracks' wheel
+            if (Want("upgrades"))
+            {
+                var ugField = P(fbStage?["field"]); var ugTarget = P(fbStage?["target"]); var ugHome = P(fbStage?["home"]);
+                float ugFace = fbStage?["yaw"] != null ? (float)fbStage["yaw"] : 0f;
+                float ugFront = YawAlong(-Mathf.Sin(ugFace), -Mathf.Cos(ugFace));
+                int UgId(string k) => fbStage?[k] != null ? (int)fbStage[k] : 0;
+                IEnumerator UgFrames(string name, int frames, float every)
+                {
+                    for (int f = 0; f < frames; f++) { float t0 = Time.realtimeSinceStartup; yield return Shot(name + "_" + f.ToString("00")); while (Time.realtimeSinceStartup - t0 < every) yield return null; }
+                }
+                yield return Settle(4f);
+                // the line from the side and from behind: the kit on each unit
+                AimAt(ugField, .1f, 3.4f, ugFront - 90f, 18f); yield return Wait(.6f); yield return Shot("ug_line_side");
+                AimAt(ugField + (ugTarget - ugField) * .3f, .1f, 5.5f, ugFront + 160f, 26f); yield return Wait(.6f); yield return Shot("ug_line_rear");
+                // the tank and the exo under the anti-armour squads' rockets: frames over a few seconds
+                var tp = UgId("tank") > 0 ? UnitAt(UgId("tank")) : null;
+                if (tp.HasValue) { AimAt(tp.Value, .08f, 1.5f, ugFront - 60f, 12f); yield return UgFrames("ug_tank", 14, .25f); }
+                var xp = UgId("exo") > 0 ? UnitAt(UgId("exo")) : null;
+                if (xp.HasValue) { AimAt(xp.Value, .08f, 1.5f, ugFront - 60f, 12f); yield return UgFrames("ug_exo", 14, .25f); }
+                // the smoke screens (the armoured car's and the mortar's on the target) and the star shell over the target
+                var cp = UgId("car") > 0 ? UnitAt(UgId("car")) : null;
+                if (cp.HasValue) { AimAt(cp.Value, .1f, 2.4f, ugFront - 80f, 20f); yield return UgFrames("ug_car_smoke", 8, .6f); }
+                AimAt(ugTarget, .1f, 3.6f, ugFront - 100f, 22f); yield return UgFrames("ug_target", 10, .6f);
+                AimAt(ugTarget, .4f, 6f, ugFront - 100f, 16f); yield return UgFrames("ug_star", 8, .8f);
+                AimAt((ugField + ugTarget) * .5f, .1f, 9f, ugFront - 70f, 40f); yield return Wait(.5f); yield return Shot("ug_tactical");
+                // the wheels: the headquarters (militia, scout buggy, technical and engineers, each upgrade beside its unit;
+                // the walls and the centre gun on the circle buttons) and the barracks (one upgrade done, one researching)
+                if (hud != null && UgId("site") != 0)
+                {
+                    Cam(ugHome, 7f, 35f, 45f); yield return Settle(1.5f);
+                    hud.FbOpenBase(UgId("site")); yield return Wait(.6f);
+                    hud.FbHover("ug:militia"); yield return Wait(.8f);
+                    yield return WindowShot("ug_wheel_hq");
+                    hud.FbClose(); yield return Wait(.3f);
+                }
+                if (hud != null && UgId("barracks") != 0)
+                {
+                    hud.FbOpenBuilding(UgId("barracks")); yield return Wait(.6f);
+                    hud.FbHover("ug:mortar_team"); yield return Wait(.8f);
+                    yield return WindowShot("ug_wheel_barracks");
+                    hud.FbClose(); yield return Wait(.3f);
+                }
+                rts.PitchOverride = -1f;
             }
             if (Want("construct"))
             {
