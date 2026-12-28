@@ -495,7 +495,7 @@ Shader "SE/InstancedLit"
                     if (_SE_PolishOff.z < .5 && sw.snow > .001h)
                     {
                         bool unitLike = _Skinned > .5 || i.team.a > .5;
-                        albedo = lerp(albedo, preWx, sw.snow * (unitLike ? .5h : 0h));
+                        albedo = lerp(albedo, preWx, sw.snow * (unitLike ? .5h : 0.0h));
                         albedo = lerp(albedo, albedo * half3(.84h, .88h, .95h), sw.snow);
                     }
                     smoothness = max(smoothness, (half)sw.gloss * (vegetation ? .3h : 1.0h));
