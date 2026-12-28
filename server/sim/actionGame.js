@@ -8,7 +8,7 @@ import { bridgesFor } from './bridges.js';
 import { stageRoads } from './devRoadScenario.js';   // roads art 2026-12-13: dev 'roads' sandbox scenario (captures)
 import { stagePolish } from './devPolishScenario.js';   // polish-2 2026-12-13: dev 'polish' / 'polish_<station>' sandbox scenarios (captures)
 import { stageFeedback, stageMire, stageFx, stageMoves, stageClaim, stageReward, stageRef, stageRidge, stageVehicles, stageRuins, stageRazed, stageMapEvents, stageTurrets, stageArt, stageConstruct, stageCountryRoads, stageBridges, stageFlames } from './devFeedbackScenario.js';   // 2026-12-19 perf lane: dev 'fbshots' sandbox scenario (captures)
-import { stageReport } from './devReportScenario.js';   // fb/matchreport 2026-12-22: counter markers and the end-of-match report (captures)
+import { stageRecap, stageReport } from './devReportScenario.js';   // fb/matchreport 2026-12-22: counter markers and the end-of-match report (captures)
 import { stageReadable } from './devReadableScenario.js';   // fb/readable 2026-12-23: a big mixed fight for the unit icon captures   // fb/matchreport 2026-12-22: counter markers and the end-of-match report (captures)
 import { actionDefinitions, ACTION_BUILDINGS, ACTION_UNITS, OUTPOST_TYPES } from './actionDefinitions.js';
 import { ActionNavigation, centerOf, distance, dxBetween, footprintReach, MoverIndex, SpatialIndex, tileAt, TILE_X, TILE_Z, wrapX } from './actionNavigation.js';
@@ -61,7 +61,8 @@ import { lateFields, mutableCounters } from './lateFields.js';   // round 5: one
 import { supplyStep } from './actionProduction.js';   // 2026-12-19: late-game supply growth (SUPPLY_GROWTH)
 import { mapEventsStep, mevWire, setupMapEvents } from './mapEvents.js';   // Round 4 (2026-12-22): storms, floods and supply drops
 import { mapEventsAI } from './actionAIEvents.js';   // ... and the AI's answers to them
-import { counterLine, noteBattle, reportStep, reportWire, tallyKill } from './matchReport.js';   // fb/matchreport: counters you can see, the match report
+import { counterLine, noteBattle, noteFall, reportStep, reportWire, tallyKill } from './matchReport.js';
+import { attachReplay, replayRound } from './matchReplay.js';   // fb/cinecam: the recap's real footage   // fb/matchreport: counters you can see, the match report
 
 const round = (n, f = 100) => Math.round(n * f) / f;
 // Scale Phase 2, round 5: the game object's late fields (declared in the constructor: one hidden class all match)
@@ -70,7 +71,7 @@ const GAME_LATE = Object.freeze(['convoys', 'groupSpent', 'garrisonQueue', 'ener
   'visSources', 'visPasses', 'obstacleLists', 'snapShare', 'tileScans', 'wpqCache', 'wireIndex', 'allSeen', 'snapStrings', 'snapPool',
   'snapVerify', 'soaViewers', 'flatViewers', 'observer', 'horde', 'speedVote', 'pendingSpeed', 'resumeSpeed', 'sandbox', 'sandboxReveal', 'adaptive',
   'navSpan', 'stepLog', 'fogBase', 'supplyStage', 'mapEvents', 'cxSeen', 'cxSec', 'cxLeft', 'matchReport', 'reportStaged',
-  'rocks', 'staticObs', 'wallIx', 'wallsVer', 'rubbleStats', 'burns', 'wallOpened', 'starShells']);   // fb/citywalls; fb/rubble; fb/turrets (flames.setAlight)
+  'rocks', 'staticObs', 'wallIx', 'wallsVer', 'rubbleStats', 'burns', 'wallOpened', 'starShells', 'replay']);   // fb/cinecam: matchReplay.js   // fb/citywalls; fb/rubble; fb/turrets (flames.setAlight)
 // fb/rubble: what a structure leaves when it comes down (battlefield.js RUBBLE): kind by what it was built of
 const RUBBLE_OF = { town: RUBBLE_KIND.concrete, barracks: RUBBLE_KIND.brick, depot: RUBBLE_KIND.concrete, motor_works: RUBBLE_KIND.steel,
   power_plant: RUBBLE_KIND.steel, heavy_weapons: RUBBLE_KIND.steel, missile_silo: RUBBLE_KIND.steel, aa_battery: RUBBLE_KIND.steel,
@@ -997,6 +998,7 @@ export class ActionGame extends Game {
       // blightally (2026-12-22): in the Blight modes a fallen player's units, field works and a share of its stockpile and
       // income pass to its teammates first (hordeAllies.js); what is left falls with it as before
       if (this.horde) hordeHandover(this, civ);
+      noteFall(this, civ, quit);   // fb/cinecam: the elimination in the match report's recap timeline (matchReport.js)
       civ.alive = false;
       for (const u of this.units.values()) if (u.owner === civ.id) { u.hp = 0; this.units.delete(u.id); }
       for (const b of [...this.buildings.values()]) if (b.owner === civ.id) this.loseBuilding(b);
@@ -1014,6 +1016,7 @@ export class ActionGame extends Game {
       else {
         this.over = true;
         this.winner = { civ: -1, name: 'Draw', how: 'Both sides lost command' };
+        this.revealAtEnd();   // fb/cinecam
         // the post-match summary shows the same table on a draw (REQUESTS.md, ui)
         this.outbox.push([-1, { t: 'over', winner: this.winner, stats: this.civs.filter((c) => !c.isRebel).map((c) => this.civSummary(c)), report: this.overReport() }]);
       }
@@ -1034,7 +1037,18 @@ export class ActionGame extends Game {
   }
 
   /** fb/matchreport: the end-of-match report for the game-over message (matchReport.reportWire; game.js endGame). */
-  overReport() { return reportWire(this); }
+  overReport() {
+    const wire = reportWire(this);
+    // fb/cinecam: the recap's beats get their footage; a failure only costs the footage (the recap films the final map)
+    try { attachReplay(this, wire); } catch { if (this.replay) this.replay.out = null; }
+    return wire;
+  }
+  /** fb/cinecam: once per snapshot round (Game.snapshots): the recap's footage (matchReplay.js). */
+  replayRound(share) { replayRound(this, share); }
+
+  /** fb/cinecam: the match is over; every side sees the whole map from the final snapshot on (the recap films every front). */
+  endGame(civ, how) { super.endGame(civ, how); if (this.over) this.revealAtEnd(); }
+  revealAtEnd() { for (const c of this.civs) { c.visible?.fill?.(1); c.detect?.fill?.(1); c.explored?.fill?.(1); } }
 
   civSummary(c) {
     const sites = this.sites.filter((s) => s.owner === c.id && headquarters(this, s)?.done).length;
@@ -1289,7 +1303,8 @@ export class ActionGame extends Game {
     if (key === 'fbart') return stageArt(this);   // artaudit 2026-12-23: every facility, field structure, infantry type and aircraft for the art audit
     if (key === 'fbridge') return stageRidge(this);   // fb/cleanup 2026-12-22: aircraft crossing high ground (the client's slow terrain following)
     if (key === 'fbreadable') return stageReadable(this);   // fb/readable 2026-12-23: a big mixed fight (unit icons, team rings, counter tags)
-    if (key === 'fbreport') return stageReport(this);   // fb/matchreport 2026-12-22: a counter battle, an adaptation notice, then the match report
+    if (key === 'fbreport') return stageReport(this);
+    if (key === 'fbrecap') return stageRecap(this);   // fb/cinecam 2026-12-28: three real fights, then the recap with its footage   // fb/matchreport 2026-12-22: a counter battle, an adaptation notice, then the match report
     const count = { rifles: 10, mixed: 20, armor: 18, artillery: 24, air: 24, strategic: 30, stronghold: 36, nuke: 30, large: 30, massive: 500, stress: 1000, tanks: 30, showcase: 36, review: 20, roads: 8 }[key];
     if (!Number.isInteger(count)) return { error: 'Unknown combat scenario.' };
     if (key === 'stronghold' || key === 'nuke') {   // 2026-12-13 'nuke': the same bases, the silo first and armed (nuke captures)

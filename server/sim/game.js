@@ -826,7 +826,11 @@ export class Game {
     // Scale Phase 2: within one call nothing in the simulation moves, so per-unit wire records can be built once and
     // shared by every viewer (ActionGame.unitSnapshot); the share lives only for this call
     this.snapShare = { list: null, bld: new Map() };   // list: ActionGame.snapList (round 4)
-    try { return this.snapshotsInner(onlyCiv, econFlag, skip); } finally { this.snapShare = null; }
+    try {
+      const out = this.snapshotsInner(onlyCiv, econFlag, skip);
+      if (onlyCiv === null) this.replayRound?.(this.snapShare);   // fb/cinecam: the recap's footage (matchReplay.js), before the table leaves
+      return out;
+    } finally { this.snapShare = null; }
   }
 
   snapshotsInner(onlyCiv, econFlag, skip) {
