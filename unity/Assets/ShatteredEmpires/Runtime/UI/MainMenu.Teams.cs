@@ -21,7 +21,8 @@ namespace SE.Runtime.UI
         static string TeamName(int team) => TeamNames[((team % TeamNames.Length) + TeamNames.Length) % TeamNames.Length];
         /// <summary>The squad's colour against the Mire (ember brass) and the Mire's own (rot green).</summary>
         static readonly Color SquadColor = new Color(.93f, .55f, .24f), MireColor = new Color(.45f, .62f, .30f);
-        static readonly (string id, string label)[] SquadOptions = { ("1v1", "Solo"), ("2v2", "2"), ("3v3", "3"), ("4v4", "4") };
+        // mire2: a player count, 1 to 8 (the user: "it should just be amount of player selections"); ids are the server formats
+        static readonly (string id, string label)[] SquadOptions = { ("1v1", "1"), ("2v2", "2"), ("3v3", "3"), ("4v4", "4"), ("ffa5", "5"), ("ffa6", "6"), ("ffa7", "7"), ("ffa8", "8") };
 
         VisualElement skirmishSquadRow;
         Segmented skirmishSquadSeg;
@@ -30,11 +31,11 @@ namespace SE.Runtime.UI
         static bool BlightCoop(string objective, MatchRulesOptions rules) => objective == "horde" && (rules?.BlightMode ?? "survival") != "versus";
         bool SkirmishCoop => BlightCoop(skirmish.Objective, skirmish.Rules);
 
-        /// <summary>The server's squad size against the Blight (matches.js hordeSeats): the team size, or an FFA's count; 1 to 4.</summary>
+        /// <summary>The server's squad size against the Blight (matches.js hordeSeats): the team size, or an FFA's count; 1 to 8.</summary>
         static int SquadOf(string format)
         {
             int ts = MapPreview.TeamSizeOf(format), seats = MapPreview.Seats(format);
-            return Mathf.Clamp(ts > 1 ? ts : seats > 2 ? seats : 1, 1, 4);
+            return Mathf.Clamp(ts > 1 ? ts : seats > 2 ? seats : 1, 1, 8);
         }
         /// <summary>The Blight's co-op drops the seats past the squad (server): left out of the map preview too.</summary>
         ulong SquadSpareMask()
@@ -45,7 +46,7 @@ namespace SE.Runtime.UI
             for (int s = squad; s < seats && s < 63; s++) mask |= 1UL << s;
             return mask;
         }
-        static string SquadFormat(int squad) => squad <= 1 ? "1v1" : $"{Mathf.Min(4, squad)}v{Mathf.Min(4, squad)}";
+        static string SquadFormat(int squad) => squad <= 1 ? "1v1" : squad <= 4 ? $"{squad}v{squad}" : $"ffa{Mathf.Min(8, squad)}";
 
         /// <summary>A side's card: the colour down its edge and as a swatch, its name and a short tag ("your team").</summary>
         static VisualElement TeamCard(VisualElement parent, Color color, string title, string tag, string cls = null)
@@ -66,7 +67,7 @@ namespace SE.Runtime.UI
         VisualElement MireCard(VisualElement parent, MatchRulesOptions rules, string note)
         {
             Line("against", "se-team-vs", parent);
-            var card = TeamCard(parent, MireColor, "The Mire", OptionLabel(BlightModeOptions, rules?.BlightMode ?? "survival") + " · " + OptionLabel(BlightDifficultyOptions, rules?.BlightDifficulty ?? "veteran"), "se-team-card--mire");
+            var card = TeamCard(parent, MireColor, ModeNames.Enemy, OptionLabel(BlightModeOptions, rules?.BlightMode ?? "survival") + " · " + OptionLabel(BlightDifficultyOptions, rules?.BlightDifficulty ?? "veteran"), "se-team-card--mire");
             Line(note, "se-team-card-note", card);
             return card;
         }
@@ -141,9 +142,9 @@ namespace SE.Runtime.UI
                     canRemove ? "Take this AI out of the squad" : "The squad needs at least one commander");
             }
             foreach (var ai in skirmish.Ais) ai.Closed = false;   // the server keeps the first seats of the squad and drops the rest
-            if (squad < 4)
+            if (squad < 8)
                 AddButton(card, watching ? "Add an AI commander" : "Add an AI ally", () => SetSkirmishFormat(SquadFormat(squad + 1)),
-                    "Another AI base beside yours, on your side (up to four in a squad)");
+                    "Another AI base beside yours, on your side (up to eight in a squad)");
             MireCard(skirmishAiList, skirmish.Rules, squad == 1 && !watching ? "You alone against every wave. Add an AI ally to share the walls."
                 : "Every seat above fights on one side. The Mire is the only enemy.");
             if (skirmishSides != null)

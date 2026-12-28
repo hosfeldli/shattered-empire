@@ -32,10 +32,32 @@ namespace SE.Runtime.UI
         };
         static readonly (string id, string text)[] BlightDifficultyHelp =
         {
-            ("veteran", "The standard Blight."),
+            ("veteran", "The standard Mire: it learns your defence and adapts, sending strains that break a static wall."),
             ("recruit", "Smaller, weaker waves and longer breathers, for learning and relaxed co-op. Score ×0.6."),
             ("nightmare", "Bigger, tougher waves, shorter breathers and more of the fallen rise again. Score ×1.5."),
             ("apocalypse", "Overwhelming hordes with little time between them. Score ×2.2."),
+        };
+        // mire2 (2026-12-28; server mireMutations.js): how often a wave comes mutated, and one mutation held for every wave
+        static readonly (string id, string label)[] BlightMutationOptions = { ("rolled", "Rolled"), ("every", "Every wave"), ("off", "Off") };
+        static readonly (string id, string text)[] BlightMutationHelp =
+        {
+            ("rolled", "From wave 4 a wave may come mutated, more often as the waves grow and always on every fifth. The next wave's mutation is announced in the breather."),
+            ("every", "Every wave from the second comes mutated, two at once on every fifth. For squads that want the Mire at its worst."),
+            ("off", "No mutations: every wave is the plain Mire."),
+        };
+        static readonly (string id, string label)[] BlightModifierOptions =
+        {
+            ("none", "None"), ("fast", "Fast"), ("hides", "Hides"), ("swarm", "Swarm"), ("acid", "Acid"), ("split", "Split"), ("hives", "Hives"),
+        };
+        static readonly (string id, string text)[] BlightModifierHelp =
+        {
+            ("none", "No standing modifier."),
+            ("fast", "Fast Tide, every wave: the Mire runs a third faster."),
+            ("hides", "Armoured Hides, every wave: creatures and strains are half again as tough."),
+            ("swarm", "Night of the Swarm, every wave from the 4th: three times the Swarms, in the dark. Bring anti-aircraft guns."),
+            ("acid", "Acid Rain, every wave: structures wear down while a wave lasts. Keep engineers repairing."),
+            ("split", "Splitting Dead, every wave: strains burst into more tar and Brutes split in two."),
+            ("hives", "Double Hives, every wave: twice the strains, down every open approach."),
         };
         static readonly (string id, string label)[] BlightOutbreakOptions = { ("off", "Off"), ("low", "Low"), ("high", "High") };
         static readonly (string id, string text)[] BlightOutbreakHelp =
@@ -64,17 +86,31 @@ namespace SE.Runtime.UI
             var outbreakRows = Box(null, box);
             string Cur(Func<MatchRulesOptions, string> field, string[] values) { var r = get(); return (r != null ? MatchRulesOptions.Choice(field(r), values) : null) ?? values[0]; }
 
-            Line("Blight mode", "se-menu-label", hordeRows);
+            Line("Difficulty", "se-menu-label se-mire-label", hordeRows);
+            Label difficultyHelp = null;
+            var difficulty = UiKit.Segmented(Options(BlightDifficultyOptions), Cur(r => r.BlightDifficulty, MatchRulesOptions.BlightDifficulties),
+                v => { set("blightDifficulty", MatchRulesOptions.Choice(v, MatchRulesOptions.BlightDifficulties)); difficultyHelp.text = HelpFor(BlightDifficultyHelp, v); }, hordeRows, 96);
+            difficulty.AddToClassList("se-mire-difficulty");
+            difficultyHelp = Line(HelpFor(BlightDifficultyHelp, difficulty.Value), "se-menu-help-line", hordeRows);
+
+            Line("Mode", "se-menu-label se-mire-label", hordeRows);
             Label modeHelp = null;
             var mode = UiKit.Segmented(Options(BlightModeOptions), Cur(r => r.BlightMode, MatchRulesOptions.BlightModes),
                 v => { set("blightMode", MatchRulesOptions.Choice(v, MatchRulesOptions.BlightModes)); modeHelp.text = HelpFor(BlightModeHelp, v); }, hordeRows, 76);   // five modes fit the 400-wide column
             modeHelp = Line(HelpFor(BlightModeHelp, mode.Value), "se-menu-help-line", hordeRows);
 
-            Line("Blight difficulty", "se-menu-label", hordeRows);
-            Label difficultyHelp = null;
-            var difficulty = UiKit.Segmented(Options(BlightDifficultyOptions), Cur(r => r.BlightDifficulty, MatchRulesOptions.BlightDifficulties),
-                v => { set("blightDifficulty", MatchRulesOptions.Choice(v, MatchRulesOptions.BlightDifficulties)); difficultyHelp.text = HelpFor(BlightDifficultyHelp, v); }, hordeRows, 96);
-            difficultyHelp = Line(HelpFor(BlightDifficultyHelp, difficulty.Value), "se-menu-help-line", hordeRows);
+
+            Line("Mutations", "se-menu-label se-mire-label", hordeRows);
+            Label mutationsHelp = null;
+            var mutations = UiKit.Segmented(Options(BlightMutationOptions), Cur(r => r.BlightMutations, MatchRulesOptions.BlightMutationChoices),
+                v => { set("blightMutations", MatchRulesOptions.Choice(v, MatchRulesOptions.BlightMutationChoices)); mutationsHelp.text = HelpFor(BlightMutationHelp, v); }, hordeRows, 128);
+            mutationsHelp = Line(HelpFor(BlightMutationHelp, mutations.Value), "se-menu-help-line", hordeRows);
+
+            Line("Standing modifier", "se-menu-label se-mire-label", hordeRows);
+            Label modifierHelp = null;
+            var modifier = UiKit.Segmented(Options(BlightModifierOptions), Cur(r => r.BlightModifier, MatchRulesOptions.BlightModifiers),
+                v => { set("blightModifier", MatchRulesOptions.Choice(v, MatchRulesOptions.BlightModifiers)); modifierHelp.text = HelpFor(BlightModifierHelp, v); }, hordeRows, 56);
+            modifierHelp = Line(HelpFor(BlightModifierHelp, modifier.Value), "se-menu-help-line", hordeRows);
 
             Line("Blight outbreak", "se-menu-label", outbreakRows);
             Label outbreakHelp = null;
@@ -104,6 +140,8 @@ namespace SE.Runtime.UI
                 outbreakRows.style.display = horde ? DisplayStyle.None : DisplayStyle.Flex;
                 mode.Value = Cur(r => r.BlightMode, MatchRulesOptions.BlightModes); modeHelp.text = HelpFor(BlightModeHelp, mode.Value);
                 difficulty.Value = Cur(r => r.BlightDifficulty, MatchRulesOptions.BlightDifficulties); difficultyHelp.text = HelpFor(BlightDifficultyHelp, difficulty.Value);
+                mutations.Value = Cur(r => r.BlightMutations, MatchRulesOptions.BlightMutationChoices); mutationsHelp.text = HelpFor(BlightMutationHelp, mutations.Value);
+                modifier.Value = Cur(r => r.BlightModifier, MatchRulesOptions.BlightModifiers); modifierHelp.text = HelpFor(BlightModifierHelp, modifier.Value);
                 outbreak.Value = Cur(r => r.BlightOutbreak, MatchRulesOptions.BlightOutbreaks); outbreakHelp.text = HelpFor(BlightOutbreakHelp, outbreak.Value);
                 events.Value = Cur(r => r.MapEvents, MatchRulesOptions.MapEventChoices); eventsHelp.text = HelpFor(MapEventHelp, events.Value);
             }
@@ -156,6 +194,8 @@ namespace SE.Runtime.UI
             else if (key == "blightDifficulty") rules.BlightDifficulty = value;
             else if (key == "blightOutbreak") rules.BlightOutbreak = value;
             else if (key == "mapEvents") rules.MapEvents = value;
+            else if (key == "blightMutations") rules.BlightMutations = value;
+            else if (key == "blightModifier") rules.BlightModifier = value;
         }
 
         /// <summary>The Blight pair that no longer applies after a victory change is cleared (local rules).</summary>
@@ -163,7 +203,7 @@ namespace SE.Runtime.UI
         {
             if (rules == null) return;
             if (objective == "horde") rules.BlightOutbreak = null;
-            else { rules.BlightMode = null; rules.BlightDifficulty = null; }
+            else { rules.BlightMode = null; rules.BlightDifficulty = null; rules.BlightMutations = null; rules.BlightModifier = null; }
         }
 
         /// <summary>Lobby host: one Blight rule to the server (null restores the default; the server merges it into the room's rules).</summary>
@@ -180,6 +220,8 @@ namespace SE.Runtime.UI
             {
                 if (current.BlightMode != null) o["blightMode"] = JValue.CreateNull();
                 if (current.BlightDifficulty != null) o["blightDifficulty"] = JValue.CreateNull();
+                if (current.BlightMutations != null) o["blightMutations"] = JValue.CreateNull();
+                if (current.BlightModifier != null) o["blightModifier"] = JValue.CreateNull();
             }
             if (o.Count > 0) game.SendLobby(LobbyMessages.Rules(o));
         }
@@ -191,7 +233,9 @@ namespace SE.Runtime.UI
             if (objective == "horde")
             {
                 string m = OptionLabel(BlightModeOptions, r.BlightMode ?? "survival"), d = OptionLabel(BlightDifficultyOptions, r.BlightDifficulty ?? "veteran");
-                return $"Blight: {m}, {d}";
+                string mu = r.BlightMutations == "off" ? ", no mutations" : r.BlightMutations == "every" ? ", mutations every wave" : "";
+                string md = r.BlightModifier != null ? ", " + OptionLabel(BlightModifierOptions, r.BlightModifier) + " every wave" : "";
+                return $"{ModeNames.Mode}: {m}, {d}{mu}{md}";
             }
             var outbreak = r.BlightOutbreak != null ? "Blight outbreak: " + OptionLabel(BlightOutbreakOptions, r.BlightOutbreak) : "";
             if (r.MapEvents == "off") outbreak = outbreak.Length > 0 ? outbreak + " · Map events: Off" : "Map events: Off";

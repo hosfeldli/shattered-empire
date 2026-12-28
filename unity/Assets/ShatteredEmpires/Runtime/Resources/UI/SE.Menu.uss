@@ -490,50 +490,55 @@
 .se-team-card .se-lobby-seat { margin-bottom: 2px; }
 
 /* ======================================================================================================
-   The Mire (MainMenu.Mire.cs): the Blight's pages as their own screen. Tar-dark panel, ember accents, bone text;
-   behind it the world sinks into murk and tar creeps in from the edges.
+   The Mire (MainMenu.Mire.cs; mire2 2026-12-28 restyle, the user: "the UI is so cheesy"): a field briefing, not a
+   horror poster. Dark olive-grey panel, bone text, one muted rust accent for what is chosen; plain capitals, no glow,
+   no italics, no animated tar. The world behind dims to a still vignette.
    ====================================================================================================== */
 .se-mire-backdrop { position: absolute; left: 0; top: 0; right: 0; bottom: 0; display: none; }
 .se-mire .se-mire-backdrop { display: flex; }
-.se-mire-shade { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: rgba(8, 14, 8, 0.46); }
-.se-mire-murk { position: absolute; left: 0; right: 0; bottom: 0; height: 70%; -unity-background-scale-mode: stretch-to-fill; -unity-background-image-tint-color: rgb(40, 70, 34); }
-.se-mire-swarm { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.se-mire-shade { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: rgba(6, 8, 7, 0.38); }
+.se-mire-murk { position: absolute; left: 0; right: 0; bottom: 0; height: 60%; -unity-background-scale-mode: stretch-to-fill; -unity-background-image-tint-color: rgb(18, 22, 18); }
 .se-mire.se-menu { background-color: rgba(0, 0, 0, 0); }
 
 .se-mire .se-menu-frame {
-    background-color: rgba(7, 10, 8, 0.94); border-color: rgba(120, 150, 90, 0.16);
-    border-left-width: 3px; border-left-color: rgb(206, 90, 38);
+    background-color: rgba(16, 19, 16, 0.95); border-color: rgba(190, 186, 160, 0.10);
+    border-left-width: 2px; border-left-color: rgb(150, 74, 44);
 }
-.se-mire .se-menu-page-title { color: rgb(226, 218, 194); letter-spacing: 2px; }
-.se-mire .se-menu-section { color: rgb(236, 116, 56); border-bottom-color: rgba(236, 116, 56, 0.28); letter-spacing: 4px; }
-.se-mire .se-menu-label, .se-mire .se-format-caption { color: rgb(198, 200, 176); }
-.se-mire .se-menu-help-line, .se-mire .se-menu-note, .se-mire .se-menu-version { color: rgba(170, 182, 152, 0.88); }
-.se-mire .se-segmented { background-color: rgba(14, 20, 15, 0.92); border-color: rgba(120, 150, 90, 0.2); }
-.se-mire .se-segment:hover { background-color: rgba(70, 34, 18, 0.9); }
-.se-mire .se-segment.selected { background-color: rgb(192, 76, 30); color: rgb(254, 238, 218); }
-.se-mire .se-segment.selected .se-segment-label { color: rgb(254, 238, 218); }
-.se-mire .se-btn { background-color: rgba(16, 22, 17, 0.94); border-color: rgba(120, 150, 90, 0.22); }
-.se-mire .se-btn:hover { background-color: rgba(52, 26, 14, 0.96); border-color: rgba(236, 116, 56, 0.75); }
-.se-mire .se-btn.primary { background-color: rgb(196, 78, 32); border-color: rgb(252, 150, 92); }
-.se-mire .se-btn.primary:hover { background-color: rgb(224, 98, 44); }
-.se-mire .se-btn.primary .se-btn-label { color: rgb(255, 240, 222); }
-.se-mire .se-ai-row { background-color: rgba(10, 16, 11, 0.7); }
-.se-mire .se-map-option.selected { border-color: rgb(236, 116, 56); background-color: rgba(236, 116, 56, 0.16); }
-.se-mire .se-map-option.selected .se-map-mode { color: rgb(244, 140, 80); }
-.se-mire .se-map-filter-option.selected { border-color: rgb(236, 116, 56); color: rgb(244, 140, 80); }
-.se-mire .se-menu-field .unity-base-text-field__input { background-color: rgba(10, 14, 11, 0.9); border-color: rgba(120, 150, 90, 0.2); }
+.se-mire .se-menu-page-title { color: rgb(222, 216, 196); letter-spacing: 3px; }
+.se-mire .se-menu-section { color: rgb(196, 188, 160); border-bottom-color: rgba(196, 188, 160, 0.16); letter-spacing: 3px; }
+.se-mire .se-menu-label, .se-mire .se-format-caption { color: rgb(190, 186, 166); }
+.se-mire .se-mire-label { color: rgb(208, 202, 180); letter-spacing: 1px; }
+.se-mire .se-menu-help-line, .se-mire .se-menu-note, .se-mire .se-menu-version { color: rgba(160, 160, 142, 0.9); }
+.se-mire .se-segmented { background-color: rgba(24, 28, 24, 0.95); border-color: rgba(190, 186, 160, 0.12); }
+.se-mire .se-segment:hover { background-color: rgba(58, 52, 42, 0.9); }
+.se-mire .se-segment.selected { background-color: rgb(132, 66, 40); color: rgb(240, 232, 214); }
+.se-mire .se-segment.selected .se-segment-label { color: rgb(240, 232, 214); }
+.se-mire .se-mire-difficulty .se-segment { height: 34px; }
+.se-mire .se-mire-difficulty .se-segment-label { -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); letter-spacing: 1px; }
+.se-mire .se-btn { background-color: rgba(26, 30, 26, 0.95); border-color: rgba(190, 186, 160, 0.14); }
+.se-mire .se-btn:hover { background-color: rgba(52, 46, 38, 0.96); border-color: rgba(176, 96, 60, 0.7); }
+.se-mire .se-btn.primary { background-color: rgb(140, 70, 42); border-color: rgb(176, 98, 64); }
+.se-mire .se-btn.primary:hover { background-color: rgb(160, 82, 50); }
+.se-mire .se-btn.primary .se-btn-label { color: rgb(244, 236, 220); }
+.se-mire .se-ai-row { background-color: rgba(24, 28, 24, 0.7); }
+.se-mire .se-map-option.selected { border-color: rgb(166, 88, 56); background-color: rgba(166, 88, 56, 0.14); }
+.se-mire .se-map-option.selected .se-map-mode { color: rgb(206, 128, 92); }
+.se-mire .se-map-filter-option.selected { border-color: rgb(166, 88, 56); color: rgb(206, 128, 92); }
+.se-mire .se-menu-field .unity-base-text-field__input { background-color: rgba(20, 24, 20, 0.92); border-color: rgba(190, 186, 160, 0.14); }
 
 .se-mire-hero {
-    flex-shrink: 0; margin: 0 0 8px 0; padding: 12px 16px 12px 16px; border-radius: 4px;
-    background-color: rgba(34, 12, 6, 0.62); border-width: 1px; border-color: rgba(236, 116, 56, 0.22); border-left-width: 3px; border-left-color: rgb(236, 116, 56);
+    flex-shrink: 0; margin: 0 0 10px 0; padding: 10px 14px 10px 14px; border-radius: 3px; display: flex;
+    background-color: rgba(30, 33, 28, 0.85); border-width: 1px; border-color: rgba(190, 186, 160, 0.12); border-left-width: 2px; border-left-color: rgb(150, 74, 44);
 }
+.se-mire-hero--lobby { display: none; margin: 0 0 8px 0; }
+.se-mire-hero-top { flex-direction: row; align-items: center; }
+.se-mire-back { height: 26px; min-width: 0; }
 .se-mire-title {
-    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 44px; height: 50px; letter-spacing: 18px; margin: 0; padding: 0;
-    color: rgb(232, 224, 200); white-space: nowrap; -unity-text-align: middle-left; text-shadow: 0 0 14px rgba(236, 96, 40, 0.85);
+    -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold"); font-size: 26px; height: 32px; letter-spacing: 6px; margin: 0; padding: 0;
+    color: rgb(226, 220, 200); white-space: nowrap; -unity-text-align: middle-left;
 }
-.se-mire-tagline { font-size: 14px; color: rgba(204, 200, 176, 0.9); -unity-font-style: italic; white-space: normal; margin: 4px 0 0 0; padding: 0; }
+.se-mire-tagline { font-size: 13px; color: rgba(186, 182, 162, 0.92); white-space: normal; margin: 4px 0 0 0; padding: 0; }
 .se-mire-threat {
-    font-size: 13px; color: rgb(244, 132, 70); letter-spacing: 2px; margin: 8px 0 0 0; padding: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font-size: 12px; color: rgb(204, 140, 104); letter-spacing: 2px; margin: 8px 0 0 0; padding: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     -unity-font: resource("Fonts/BarlowSemiCondensed-SemiBold");
 }
-.se-calm .se-mire-title { translate: 0 0; opacity: 1; }
