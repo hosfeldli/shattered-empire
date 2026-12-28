@@ -1305,8 +1305,6 @@ namespace SE.Runtime.App
                 {
                     Cam(home, 6.5f, 35f, 38f); commander.SelectObjective((int)fbStage["bag"]["site"]); yield return Wait(1f);
                     yield return WindowShot(tag + "base_selected");
-                    // fb/upgrade1: the base bar's path cards for the turret still choosing its path (slot 3)
-                    if (hud != null && IdOf("open") != 0 && hud.FbBarPaths(IdOf("open"))) { yield return Wait(.6f); yield return WindowShot(tag + "bar_paths"); }
                     commander.ClearSelection(); yield return Wait(.4f);
                 }
                 if (fbStage?["ai3"] != null && fbStage?["hostile"] is JArray foes && foes.Count > 0)

@@ -91,35 +91,19 @@ namespace SE.Runtime.UI
             bool any = layout.Top != null || g.Trainers.Length > 0;
             foreach (var r in layout.Right) any |= r != null;
             foreach (var l in layout.Left) any |= l != null;
+            foreach (var a in layout.Arc) any |= a != null;
             g.Root.style.display = any ? DisplayStyle.Flex : DisplayStyle.None;
             if (!any) return;
 
-            if (!layout.Pairs)
-            {
-                var heads = UiKit.El("se-grid-row se-grid-heads", g.Rows);
-                UiKit.Text(layout.LeftLabel.ToUpperInvariant(), "se-grid-head", heads);
-                UiKit.Text(layout.RightLabel.ToUpperInvariant(), "se-grid-head se-grid-head--right", heads);
-            }
+            var heads = UiKit.El("se-grid-row se-grid-heads", g.Rows);
+            UiKit.Text(layout.LeftLabel.ToUpperInvariant(), "se-grid-head", heads);
+            UiKit.Text(layout.RightLabel.ToUpperInvariant(), "se-grid-head se-grid-head--right", heads);
 
             // row 0: the structure's own upgrade · the production status
             var top = UiKit.El("se-grid-row", g.Rows);
             GridCell(g, top, layout.Top, true);
             if (g.Trainers.Length > 0) ProductionCell(g, top);
             else GridCell(g, top, null, false);
-            if (layout.Pairs)
-            {
-                // fb/upgrade1: a base's units two to a row (its upgrades and defences are on the base bar)
-                var list = new List<RadialItem>();
-                foreach (var r in layout.Right) if (r != null) list.Add(r);
-                for (int i = 0; i < list.Count; i += 2)
-                {
-                    var row = UiKit.El("se-grid-row", g.Rows);
-                    GridCell(g, row, list[i], true);
-                    GridCell(g, row, i + 1 < list.Count ? list[i + 1] : null, false);
-                }
-                g.SampleAt = 0f;
-                return;
-            }
             int rows = layout.Rows;
             while (rows > 0 && (rows > layout.Left.Count || layout.Left[rows - 1] == null) && (rows > layout.Right.Count || layout.Right[rows - 1] == null)) rows--;
             for (int i = 0; i < rows; i++)
@@ -127,6 +111,15 @@ namespace SE.Runtime.UI
                 var row = UiKit.El("se-grid-row", g.Rows);
                 GridCell(g, row, i < layout.Left.Count ? layout.Left[i] : null, true);   // fb/upgrade1: a unit's one upgrade
                 GridCell(g, row, i < layout.Right.Count ? layout.Right[i] : null, false);
+            }
+            // fb/upgrade1: the wheel's outer-arc commands (a base's walls and centre gun), two to a row under the units
+            var arc = new List<RadialItem>();
+            foreach (var a in layout.Arc) if (a != null) arc.Add(a);
+            for (int i = 0; i < arc.Count; i += 2)
+            {
+                var row = UiKit.El("se-grid-row", g.Rows);
+                GridCell(g, row, arc[i], true);
+                GridCell(g, row, i + 1 < arc.Count ? arc[i + 1] : null, false);
             }
             g.SampleAt = 0f;
         }

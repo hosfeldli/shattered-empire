@@ -15,7 +15,7 @@ namespace SE.Runtime.UI
     /// CityRenderer.DefenceSlots) opens the perimeter wheel with its own first wedge: build a turret here (cost, time, and
     /// "Requires a Tier II base" until it can; server command perimeterTurret {site, slot}, RULESET.perimeterPost).</item>
     /// <item>fb/upgrade1 (2026-12-28, the user: "Simplify the turret type selection and upgrade UI"): a new turret offers its
-    /// three paths at once, one click each (Hud.BaseMenu.cs PathChoices, and the base bar's path cards, Hud.BaseBar.cs); an
+    /// three paths at once, one click each (Hud.BaseMenu.cs PathChoices); an
     /// upgrade is one wedge with the next level's effect in a line.</item>
     /// <item>A field defense's era level shows the same current-against-next numbers.</item>
     /// </list>
@@ -153,6 +153,15 @@ namespace SE.Runtime.UI
             int max = ProtocolDecoder.Int(d["levels"]?["max"], 3);
             if (atk <= 0) return $"Now level {current}: health {Mathf.RoundToInt(hp * (1f + GainHp * (current - 1)))}" + (current < max ? $"\nNext level {current + 1}: health {Mathf.RoundToInt(hp * (1f + GainHp * current))}" : "");
             return $"Now level {current}: {DefenseStats(hp, atk, rng, current)}" + (current < max ? $"\nNext level {current + 1}: {DefenseStats(hp, atk, rng, current + 1)}" : "\nFully upgraded.");
+        }
+
+        /// <summary>fb/upgrade1: a turret path's icon (anti-air, anti-tank, flamethrower).</summary>
+        static string PathIcon(string key) => key == "aa" ? "aa" : key == "av" ? "at_gun" : key == "ai" ? "flame" : "guard_post";
+
+        /// <summary>fb/upgrade1: a path's level lines ("I: …", "II: …", "III: …") for its side card.</summary>
+        static IEnumerable<string> PathLevelLines(JArray levels)
+        {
+            for (int i = 0; i < levels.Count && i < 3; i++) yield return UpgradeRoman[i + 1] + ": " + (string)levels[i];
         }
     }
 }

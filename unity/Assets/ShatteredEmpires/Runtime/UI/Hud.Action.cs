@@ -377,8 +377,8 @@ namespace SE.Runtime.UI
             CardBar(() => session.Structures.Buildings.TryGetValue(hqId, out var hq) ? hq.Project != null ? hq.WorksPct : hq.Hp : 0,
                 () => session.Structures.Buildings.TryGetValue(hqId, out var hq) ? hq.Project == "tier" ? $"Upgrading {hq.WorksPct}%" : hq.Project == "perimeter" ? $"Perimeter {hq.WorksPct}%" : $"Condition {hq.Hp}%" : "",
                 () => session.Structures.Buildings.TryGetValue(hqId, out var hq) && hq.Project == null ? HealthColor(hq.Hp) : UiKit.Token("good"));
-            // the headquarters' commands: the tier upgrade, production and the units (its upgrades and defences: the base bar, Hud.BaseBar.cs)
-            CommandGrid(() => session.Objectives.TryGetValue(siteId, out var s) && s.Operational ? BaseCardLayout(s) : null,
+            // the headquarters' commands, laid out like its wheel (tier upgrade, units and their upgrades, engineers, perimeter)
+            CommandGrid(() => session.Objectives.TryGetValue(siteId, out var s) && s.Operational ? BaseLayout(s) : null,
                 () => session.Objectives.TryGetValue(siteId, out var s) ? BaseStructure(s) : "", hqId != 0 ? new[] { hqId } : Array.Empty<int>());
         }
 
@@ -489,7 +489,7 @@ namespace SE.Runtime.UI
             {
                 int siteId = first.City;
                 if (session.Objectives.TryGetValue(siteId, out var hqSite) && hqSite.Operational)
-                    CommandGrid(() => session.Objectives.TryGetValue(siteId, out var s) && s.Operational ? BaseCardLayout(s) : null,
+                    CommandGrid(() => session.Objectives.TryGetValue(siteId, out var s) && s.Operational ? BaseLayout(s) : null,
                         () => session.Objectives.TryGetValue(siteId, out var s) ? BaseStructure(s) : "", trainerIds);
                 return;
             }

@@ -48,9 +48,12 @@ namespace SE.Runtime.UI
             public readonly List<RadialItem> Spare = new List<RadialItem>();
             /// <summary>Hidden items the wheel still needs (the base's pad entry).</summary>
             public readonly List<RadialItem> Hidden = new List<RadialItem>();
+            /// <summary>
+            /// fb/upgrade1: commands on the wheel's outer arc (the circle buttons under the ring: a base's walls and centre
+            /// gun), so the ring keeps every unit beside its one upgrade. The panel shows them as the grid's last row.
+            /// </summary>
+            public readonly List<RadialItem> Arc = new List<RadialItem>();
             public int Rows => Mathf.Max(Left.Count, Right.Count);
-            /// <summary>fb/upgrade1: the panel's grid lays the right column out two to a row (no left column: a base's upgrades and defences are on the base bar).</summary>
-            public bool Pairs;
 
             /// <summary>A unit row: <paramref name="unit"/> on the right, its one upgrade (fb/upgrade1) on the left.</summary>
             public void UnitRow(RadialItem unit, RadialItem upgrade)
@@ -130,40 +133,27 @@ namespace SE.Runtime.UI
             int siteId = site.Id;
             var hq = HqOf(siteId);
             int[] host = hq.Id != 0 ? new[] { hq.Id } : Array.Empty<int>();
-            // 2026-12-19: with the technical the two columns outgrow the eight side segments, so the unit upgrades and the
-            // perimeter share the Upgrades sub-ring (WheelItems)
-            var layout = new CommandLayout { LeftLabel = "Upgrades · perimeter" };
+            // fb/upgrade1 (2026-12-28; the user: "keep it in the circle, where the upgrade icon was previously, but now it
+            // just does the upgrade"): four unit rows, each unit's one upgrade beside it on the left (one click buys it). The
+            // walls and the centre gun moved to the circle buttons under the ring (Arc), so there is no Upgrades sub-ring.
+            var layout = new CommandLayout();
             // the tier upgrade disappears once the base is fully upgraded
             if (site.Tier < 3) layout.Top = BaseUpgrade(site);
-            // rows militia, scout buggy, technical (2026-12-19), engineers (their upgrade is bought here), centre turret
+            // rows militia, scout buggy, technical (2026-12-19), engineers (their upgrade is bought here)
             foreach (string type in TrainList(hq.Id != 0 ? hq.Type : "town", "militia", "scout_buggy", "technical"))
                 layout.UnitRow(TrainItem(type, host), UnitUpgradeItem(type, host));
             layout.UnitRow(EngineersItem(siteId, 0f), UnitUpgradeItem("engineer", host, siteId));
-            // the perimeter is built here (and upgraded by clicking it); the centre turret beside it
-            layout.Right.Add(hq.Id != 0 ? CentreTurretItem(siteId) : null);
-            // fb/allybuild (A1): shown whenever the perimeter has work to do. It was hidden once six perimeter pieces stood
-            // (DefenseCount < 6), so a base whose six defence slots all held turrets but had no wall (Tier II+) had no way to build one
-            layout.Left.Add(PerimeterWorkDue(site) ? PerimeterItem(site) : null);
-            if (site.Wall > 0) layout.Left.Add(WallsItem(site));   // fb/citywalls: the walls raised a level
+            // fb/allybuild (A1): the perimeter entry shows whenever it has work to do. It was hidden once six perimeter pieces
+            // stood (DefenseCount < 6), so a base whose six defence slots all held turrets but had no wall (Tier II+) had no
+            // way to build one. With nothing to build, the walls' raise (fb/citywalls) takes its button.
+            layout.Arc.Add(PerimeterWorkDue(site) ? PerimeterItem(site) : site.Wall > 0 ? WallsItem(site) : null);
+            if (hq.Id != 0) layout.Arc.Add(CentreTurretItem(siteId));
+            foreach (var a in layout.Arc) if (a != null) a.Angle = null;
             layout.Hidden.Add(PadEntryItem(siteId));
             return layout;
         }
 
         List<RadialItem> BaseMenuItems(ObjectiveSite site) => WheelItems(BaseLayout(site));
-
-        /// <summary>
-        /// fb/upgrade1: the selection panel's grid for a base. Its upgrades, walls, turrets and centre gun are on the base bar
-        /// (Hud.BaseBar.cs), so the panel keeps the tier upgrade, production and the units, two to a row. The units keep the
-        /// wheel's places and digits (the wheel lays the full layout out with the units clockwise from 40°, as this one does).
-        /// </summary>
-        CommandLayout BaseCardLayout(ObjectiveSite site)
-        {
-            var layout = BaseLayout(site);
-            for (int i = 0; i < layout.Left.Count; i++) layout.Left[i] = null;
-            for (int i = 0; i < layout.Right.Count; i++) if (layout.Right[i]?.Id == "centre") layout.Right[i] = null;
-            layout.Pairs = true;
-            return layout;
-        }
 
         /// <summary>A building type's trained units in definition order (the fallback when the definitions are missing).</summary>
         string[] TrainList(string buildingType, params string[] fallback) =>
@@ -195,10 +185,10 @@ namespace SE.Runtime.UI
         /// fb/upgrade1 (2026-12-28, docs/balance/UPGRADES.md; the user: "each unit only has 1 upgrade that has a single
         /// level"): a unit's one upgrade (Defs UNITS[type].upgrade), bought on the buildings <paramref name="ids"/> that
         /// train it (the engineers: the headquarters of <paramref name="siteId"/>). Bought per building, it applies to what
-        /// that building trains and to the living units it made. A click buys it on every free selected building, or on the
-        /// first free one only when <paramref name="one"/> (the base bar). Null when the unit has no upgrade.
+        /// that building trains and to the living units it made. One click buys it (no sub-menu) on every free selected
+        /// building. The tooltip is the one line of what it does. Null when the unit has no upgrade.
         /// </summary>
-        RadialItem UnitUpgradeItem(string type, int[] ids, int siteId = 0, bool one = false)
+        RadialItem UnitUpgradeItem(string type, int[] ids, int siteId = 0)
         {
             if (!(Defs?["UNITS"]?[type]?["upgrade"] is JObject spec)) return null;
             string facility = type == "engineer" ? "town" : "unit:" + type;
@@ -221,7 +211,7 @@ namespace SE.Runtime.UI
                 Id = "ug:" + type, Icon = LineIcon(ProtocolDecoder.Str(spec["key"], ""), type), Title = name,
                 Cost = spec["cost"], Seconds = ProtocolDecoder.Int(spec["time"]),
                 Done = Owned,
-                Detail = () => $"{unitName}: {desc}",
+                Detail = () => desc,
                 Enabled = () => !Owned() && unitTier <= Age + 1 && AnyFree(),
                 Reason = () =>
                 {
@@ -231,7 +221,7 @@ namespace SE.Runtime.UI
                     if (Hosts().Length == 0) return engineers ? "Needs an operational headquarters" : "Build what trains it first";
                     if (unitTier > Age + 1) return EraLock(unitTier);
                     if (!AnyFree()) return "Busy with another upgrade";
-                    return engineers ? "Every engineer of this base" : Hosts().Length > 1 && !one ? $"On {Hosts().Length} buildings" : null;
+                    return null;
                 },
                 Progress = () => { var r = Researching(); return r.Id != 0 ? r.ResearchPct / 100f : -1f; },
                 Click = _ =>
@@ -240,7 +230,6 @@ namespace SE.Runtime.UI
                     {
                         if (!Free(b)) continue;
                         Send(new JObject { ["c"] = "unitUpgrade", ["id"] = b.Id, ["unit"] = type }, $"{unitName}: {name} started");
-                        if (one) break;
                     }
                 },
             };
