@@ -334,6 +334,24 @@ namespace SE.Runtime.Battlefields
                 string def = defenceAt(nb);
                 h = Mix(h, (uint)(def?.GetHashCode() ?? 0)); h = Mix(h, (uint)buildingOwnerAt(nb));
             }
+            // fb/lateperf: the ground within three hexes is cached per node and re-hashed only where WorldModel stamped a
+            // change (the late-game cost was this 7x7 box re-hashed for every node on every crater: 10-20 ms a frame)
+            if (!groundKeys.TryGetValue(tile, out var ground)) groundKeys[tile] = ground = GroundKey(tile);
+            h = Mix(h, (uint)ground.hash); h = Mix(h, (uint)(ground.hash >> 32));
+            // roads near the node: its crossings and stubs follow the streets actually drawn
+            if (ground.road) h = Mix(h, (uint)roads);
+            return h;
+        }
+
+        /// <summary>fb/lateperf: per node, the hash of the ground within three hexes (and whether a road crosses it).</summary>
+        readonly Dictionary<int, (ulong hash, bool road)> groundKeys = new Dictionary<int, (ulong hash, bool road)>();
+        readonly List<int> geoChanged = new List<int>();
+        int geoSeen = int.MinValue, roadsSeen = int.MinValue;
+
+        (ulong hash, bool road) GroundKey(int tile)
+        {
+            var g = world.Grid;
+            ulong h = 1469598103934665603UL;
             bool road = false;
             int row = tile / g.W, column = tile % g.W;
             for (int r = row - 3; r <= row + 3; r++)
@@ -354,9 +372,37 @@ namespace SE.Runtime.Battlefields
                     if (c < world.Road.Length && world.Road[c] != 0) road = true;
                 }
             }
-            // roads near the node: its crossings and stubs follow the streets actually drawn
-            if (road) h = Mix(h, (uint)roads);
-            return h;
+            return (h, road);
+        }
+
+        /// <summary>fb/lateperf: drop the cached ground hash of every node within three hexes of a hex whose geometry changed
+        /// since the last <see cref="Build"/> (the same box <see cref="GroundKey"/> reads, so the test is symmetric).
+        /// Roads are not cached: their flag is re-read with the box, and a road change bumps the layout revision.</summary>
+        void InvalidateGround()
+        {
+            var g = world.Grid;
+            int rev = world.GeometryRevision;
+            if (geoSeen == rev) return;
+            int since = geoSeen;
+            geoSeen = rev;
+            if (groundKeys.Count == 0) return;
+            if (since == int.MinValue || world.GeometryStamp.Length != g.N) { groundKeys.Clear(); return; }
+            world.GeometryChangedSince(since, geoChanged);
+            if (geoChanged.Count > g.N / 8) { groundKeys.Clear(); return; }
+            foreach (int c in geoChanged)
+            {
+                int row = c / g.W, column = c % g.W;
+                for (int r = row - 3; r <= row + 3; r++)
+                {
+                    if (r < 0 || r >= g.H) continue;
+                    for (int q0 = column - 3; q0 <= column + 3; q0++)
+                    {
+                        int q = g.Wrap ? HexMath.PosMod(q0, g.W) : q0;
+                        if (q < 0 || q >= g.W) continue;
+                        groundKeys.Remove(r * g.W + q);
+                    }
+                }
+            }
         }
 
         /// <summary>
@@ -376,10 +422,13 @@ namespace SE.Runtime.Battlefields
                 groupNodes.Clear(); dirtyChunks.Clear();
                 foreach (var c in chunks.Values) DestroyChunk(c);
                 chunks.Clear();
+                groundKeys.Clear(); geoSeen = int.MinValue;
             }
             byTile.Clear();
             foreach (var t in trenches) if (t.Tile >= 0 && t.Tile < g.N) byTile[t.Tile] = t;
             int roads = world.LayoutRevision * 7919 + RoadCurve.LaneRevision;
+            if (roads != roadsSeen) { roadsSeen = roads; groundKeys.Clear(); }   // the cached road flags follow the layout
+            InvalidateGround();
             stamp++;
             foreach (var kv in byTile)
             {
@@ -394,7 +443,7 @@ namespace SE.Runtime.Battlefields
             }
             stale.Clear();
             foreach (var kv in nodes) if (kv.Value.Stamp != stamp) stale.Add(kv.Key);
-            foreach (int tile in stale) { int group = nodes[tile].Chunk; dirtyChunks.Add(group); Leave(group, tile); nodes.Remove(tile); pending.Remove(tile); }
+            foreach (int tile in stale) { int group = nodes[tile].Chunk; dirtyChunks.Add(group); Leave(group, tile); nodes.Remove(tile); pending.Remove(tile); groundKeys.Remove(tile); }
             if (stale.Count > 0) detailsDirty = true;
         }
 

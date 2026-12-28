@@ -78,6 +78,13 @@ namespace SE.Core.World
         public float[] Impacts = Array.Empty<float>();
         public byte[] ImpactCounts = Array.Empty<byte>();
         public float[] TrenchGeometry = Array.Empty<float>();
+        /// <summary>
+        /// fb/lateperf (2026-12-27): per hex, the <see cref="GeometryRevision"/> at which its geometry inputs (height, water, flags,
+        /// biome, known, craters, trench geometry, pads) last changed, so a renderer keyed on a neighbourhood re-keys only what
+        /// lies near the hexes changed since it last looked (<see cref="GeometryChangedSince"/>) instead of everything on
+        /// every crater. Never read by the terrain jobs.
+        /// </summary>
+        public int[] GeometryStamp = Array.Empty<int>();
         /// <summary>Building pads, TerrainView.PadSlots x [local x, local z, radius, height] per hex (see TerrainView.Pads).</summary>
         public float[] PadGeometry = Array.Empty<float>();
         readonly HashSet<int> padTiles = new HashSet<int>();
@@ -130,6 +137,7 @@ namespace SE.Core.World
                 waterBefore = new float[n]; heightBefore = new float[n];
                 Impacts = new float[n * 24]; ImpactCounts = new byte[n];
                 TrenchGeometry = new float[n * 4];
+                GeometryStamp = new int[n];
                 PadGeometry = new float[n * TerrainView.PadSlots * 4];
                 Terrain = new byte[n];
                 Owner = new int[n];
@@ -152,6 +160,7 @@ namespace SE.Core.World
                 Array.Clear(Visible, 0, Visible.Length); Array.Clear(Seen, 0, Seen.Length); Array.Clear(Urban, 0, Urban.Length);
                 Array.Clear(Impacts, 0, Impacts.Length); Array.Clear(ImpactCounts, 0, ImpactCounts.Length);
                 Array.Clear(TrenchGeometry, 0, TrenchGeometry.Length);
+                Array.Clear(GeometryStamp, 0, GeometryStamp.Length);
                 Array.Clear(PadGeometry, 0, PadGeometry.Length);
                 Array.Clear(Rocks, 0, Rocks.Length); view.ServerRocks = 0;   // fb/citywalls
             }
@@ -249,6 +258,7 @@ namespace SE.Core.World
                 if (TrenchGeometry[i] == x && TrenchGeometry[i + 1] == z && TrenchGeometry[i + 2] == facing && TrenchGeometry[i + 3] == depth) continue;
                 if (!changed) { beforeChange?.Invoke(); changed = true; }
                 TrenchGeometry[i] = x; TrenchGeometry[i + 1] = z; TrenchGeometry[i + 2] = facing; TrenchGeometry[i + 3] = depth;
+                GeometryStamp[tile] = GeometryRevision + 1;
                 chunks.Add(ChunkOf(tile)); cells.Add(ChunkOf(tile));
                 for (int d = 0; d < 6; d++) { int n = Grid.Nb[tile * 6 + d]; if (n >= 0) { chunks.Add(ChunkOf(n)); cells.Add(ChunkOf(n)); } }
             }
@@ -313,6 +323,7 @@ namespace SE.Core.World
                 if (same) continue;
                 if (!changed) { beforeChange?.Invoke(); changed = true; }
                 Array.Copy(padValues, 0, PadGeometry, offset, Stride);
+                GeometryStamp[tile] = GeometryRevision + 1;
                 chunks.Add(ChunkOf(tile)); cells.Add(ChunkOf(tile));
             }
             if (changed) GeometryRevision++;
@@ -360,12 +371,21 @@ namespace SE.Core.World
                 if (same) continue;
                 if (!changed) { beforeChange?.Invoke(); changed = true; }
                 ImpactCounts[tile] = (byte)count;
+                GeometryStamp[tile] = GeometryRevision + 1;
                 Array.Copy(values, 0, Impacts, offset, 24);
                 chunks.Add(ChunkOf(tile)); cells.Add(ChunkOf(tile));
                 for (int d = 0; d < 6; d++) { int n = Grid.Nb[tile * 6 + d]; if (n >= 0) { chunks.Add(ChunkOf(n)); cells.Add(ChunkOf(n)); } }
             }
             impactTiles.Clear(); impactTiles.UnionWith(next.Keys);
             if (changed) GeometryRevision++;
+        }
+
+        /// <summary>fb/lateperf: the hexes whose geometry changed after revision <paramref name="revision"/> (see <see cref="GeometryStamp"/>).</summary>
+        public void GeometryChangedSince(int revision, List<int> tiles)
+        {
+            tiles.Clear();
+            var s = GeometryStamp;
+            for (int i = 0; i < s.Length; i++) if (s[i] > revision) tiles.Add(i);
         }
 
         public float Elevation(int i) => Geo[i * GeoStride] / 127.5f - 1f;
@@ -411,6 +431,7 @@ namespace SE.Core.World
                 Array.Clear(Known, 0, Known.Length);
                 Array.Clear(Height, 0, Height.Length);
                 for (int c = 0; c < ChunksW * ChunksH; c++) touched.Add(c);
+                for (int t = 0; t < GeometryStamp.Length; t++) GeometryStamp[t] = GeometryRevision + 1;
             }
             int w = Grid.W;
             bool heightChanged = m.Full && !keepExisting;
@@ -438,6 +459,7 @@ namespace SE.Core.World
                     if (Known[i] == 0 || Height[i] != y) heightChanged = true;
                     Height[i] = y;
                     Known[i] = 1;
+                    GeometryStamp[i] = GeometryRevision + 1;
                     k++;
                     touched.Add(ChunkOf(i));
                     for (int d = 0; d < 6; d++)
@@ -458,8 +480,11 @@ namespace SE.Core.World
                 // Discovering an upstream part of a lake can change its common level.
                 // Refresh existing banks too, so an old water mesh cannot leave a seam.
                 heightChanged = true; touched.Add(ChunkOf(tile));
+                GeometryStamp[tile] = GeometryRevision + 1;
                 for (int d = 0; d < 6; d++) { int n = Grid.Nb[tile * 6 + d]; if (n >= 0) touched.Add(ChunkOf(n)); }
             }
+            // without the basin watch a lake's shared level may move anywhere along it: stamp every lake hex
+            else if (heightChanged) for (int tile = 0; tile < Grid.N; tile++) if (Known[tile] != 0 && IsLake(tile)) GeometryStamp[tile] = GeometryRevision + 1;
             if (heightChanged) GeometryRevision++;
             return touched;
         }
