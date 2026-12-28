@@ -31,10 +31,8 @@ namespace SE.Runtime
         public static bool LegacyRoadLanes;
         /// <summary>fb/lateperf2: rigged soldier batches under 256 figures draw every figure at its full mesh again (no GPU LOD). <c>-perf-legacy soldierlod</c>.</summary>
         public static bool LegacySoldierLod;
-        /// <summary>fb/lateperf2: map-wide compute-culled batches take the GPU path only from 256 instances again (InstanceBatch). <c>-perf-legacy shadows2</c>.</summary>
+        /// <summary>fb/lateperf2: the late-game shadow work as before (UnitRenderer, TerrainRenderer, GameBootstrap). <c>-perf-legacy shadows2</c>.</summary>
         public static bool LegacyShadows2;
-        /// <summary>fb/lateperf2: staged facility models load on first use again, not ahead (CityRenderer.StagedModels.cs). <c>-perf-legacy modelwarm</c>.</summary>
-        public static bool LegacyModelWarm;
         /// <summary>Pass 2: compose each dirty city cell start to finish in one frame, coupled base cells together (no time slicing, CityRenderer.Slicing.cs).</summary>
         public static bool LegacyCompose;
         /// <summary>Scale phase 2: unit batches keep the fixed 1e5 bounds (drawn by the camera and every shadow cascade wherever they are).</summary>
@@ -315,7 +313,6 @@ namespace SE.Runtime
                 if (all || k == "roadlanes") LegacyRoadLanes = true;
                 if (all || k == "soldierlod") LegacySoldierLod = true;
                 if (all || k == "shadows2") LegacyShadows2 = true;
-                if (all || k == "modelwarm") LegacyModelWarm = true;
                 if (all || k == "compose") LegacyCompose = true;
                 if (all || k == "unitbounds") LegacyUnitBounds = true;
                 if (all || k == "unitlod") LegacyUnitLod = true;
@@ -344,7 +341,7 @@ namespace SE.Runtime
             (LegacyGeometry ? "geometry," : "") + (LegacyStreets ? "streets," : "") + (LegacySpoil ? "spoil," : "") +
             (LegacyTerritory ? "territory," : "") + (LegacyBaseKey ? "basekey," : "") +
             (LegacyTrees ? "trees," : "") + (LegacyUnitCull ? "unitcull," : "") + (LegacyBodyShadows ? "bodyshadows," : "") + (LegacyTrenchPump ? "trenchpump," : "") +
-            (LegacyRoadLanes ? "roadlanes," : "") + (LegacySoldierLod ? "soldierlod," : "") + (LegacyShadows2 ? "shadows2," : "") + (LegacyModelWarm ? "modelwarm," : "") +
+            (LegacyRoadLanes ? "roadlanes," : "") + (LegacySoldierLod ? "soldierlod," : "") + (LegacyShadows2 ? "shadows2," : "") +
             (LegacyCompose ? "compose," : "") +
             (LegacyUnitBounds ? "unitbounds," : "") + (LegacyUnitLod ? "unitlod," : "") +
             (LegacyTurrets ? "turrets," : "") + (LegacyUnitUi ? "unitui," : "") + (LegacyCascades ? "cascades," : "") + (LegacyGpuCull ? "gpucull," : "") + (LegacyCityRegions ? "cityregions," : "") + (LegacyUnitJobs ? "unitjobs," : "") + (LegacyUnitEmit ? "unitemit," : "") + (LegacySquadTwice ? "squadtwice," : "") + (LegacySquadSlice ? "squadslice," : "") + (LegacyVehicleLod ? "vehiclelod," : "") + (LegacyTrackJob ? "trackjob," : "") + (LegacyRigJob ? "rigjob," : "") +

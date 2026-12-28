@@ -82,7 +82,6 @@ namespace SE.Runtime.Cities
             UpdateCells(cameraPos, terrain);
             long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
             UpdatePatches();
-            PrewarmStaged();   // fb/lateperf2 (CityRenderer.StagedModels.cs)
             long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
             double k = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             FrameParts[2] = (t1 - t0) * k; FrameParts[3] = (t2 - t1) * k;
