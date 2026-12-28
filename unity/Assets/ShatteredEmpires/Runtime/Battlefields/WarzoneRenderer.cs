@@ -295,6 +295,9 @@ namespace SE.Runtime.Battlefields
         /// <summary>Diagnostics: ms of the last re-key pass over the battlefield tiles.</summary>
         public double LastScanMs;
         public int CellsPending => pendingCells.Count;
+        /// <summary>fb/lateperf diagnostics: battlefield cells held, and instances in every part batch.</summary>
+        public int CellCount => cells.Count;
+        public int InstanceTotal { get { int n = 0; foreach (var b in batches) n += b.Count; return n; } }
 
         static ulong Mix(ulong h, uint v) { unchecked { h ^= v; h *= 1099511628211UL; return h; } }
         static ulong MixF(ulong h, float v) => Mix(h, (uint)BitConverter.SingleToInt32Bits(v));

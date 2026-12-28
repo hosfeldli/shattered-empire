@@ -556,7 +556,7 @@ namespace SE.Runtime.Effects
             UpdateDepthOfField(camDistance, eyeOffset);
             UpdateAmbientOcclusion(camDistance, eyeOffset);
             // sun shafts (world round 3, Ultra): beams through cloud gaps and past ridges and buildings in the low views
-            if (shaftsAllowed && sun != null)
+            if (shaftsAllowed && sun != null && !SE.Runtime.PerfFlags.OffShafts)
             {
                 shafts ??= new SunShafts();
                 float elevation = Mathf.Asin(Mathf.Clamp(-sun.transform.forward.y, -1f, 1f)) * Mathf.Rad2Deg;
@@ -697,7 +697,7 @@ namespace SE.Runtime.Effects
             shaftsAllowed = UltraPreset = SE.Runtime.App.GameSettings.GraphicsPreset == "ultra";
             aoApplied = -1;   // re-apply the tier on the next update
             var light = sun != null ? sun.GetUniversalAdditionalLightData() : null;
-            if (light != null) light.softShadowQuality = shadowTier >= 3 ? SoftShadowQuality.High : SoftShadowQuality.UsePipelineSettings;
+            if (light != null) light.softShadowQuality = shadowTier >= 3 && !SE.Runtime.PerfFlags.OffSoftHigh ? SoftShadowQuality.High : SoftShadowQuality.UsePipelineSettings;
         }
 
         void UpdateDepthOfField(float camDistance, float eyeOffset)

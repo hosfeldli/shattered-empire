@@ -154,6 +154,7 @@ namespace SE.Runtime.App
                 rts.FocusTile(BusiestTile(), 30f);
                 yield return new WaitForSecondsRealtime(1.5f);
                 yield return Measure("static", window, outPath, null);
+                if (opts.Has("perf-probe")) yield return SoakProbe(outPath);   // fb/lateperf: GPU and triangle cost per draw category
                 // pan: a steady sweep across the map at the same zoom (the scroll lag report)
                 var g = session.World.Grid;
                 float dir = (n++ & 1) == 0 ? 1f : -1f, vx = g.Period / (window * 1.2f) * dir;
@@ -163,6 +164,38 @@ namespace SE.Runtime.App
             Write(outPath, new JObject { ["kind"] = "end", ["realMinutes"] = (Time.realtimeSinceStartup - started) / 60f }, false);
             recShadowCasters.Dispose(); recGc.Dispose(); recBatches.Dispose(); recSetPass.Dispose(); recDraws.Dispose(); recTris.Dispose(); recUsed.Dispose(); recGfx.Dispose(); recGcReserved.Dispose();
             if (!Application.isEditor) Application.Quit();
+        }
+
+        /// <summary>
+        /// fb/lateperf (2026-12-27): -perf-probe: after each static window, one category at a time left undrawn (terrain with its
+        /// trees, city, warzone, units, effects) or the sun's shadows off, ~1.2 s each, as in -stress-gpu-probe; one "probe" line
+        /// with the mean GPU, CPU, render-thread and main-thread ms, triangles and draw calls of each. Diagnostics only.
+        /// </summary>
+        System.Collections.IEnumerator SoakProbe(string outPath)
+        {
+            var j = new JObject { ["kind"] = "probe", ["matchTime"] = R(session.Units.NewestTime), ["units"] = session.Units.Count, ["buildings"] = session.Structures.Buildings.Count };
+            int[] states = { 0, 1, 2, 3, 4, 7, 8, 0 };
+            for (int k = 0; k < states.Length; k++)
+            {
+                ProbeSet(states[k]);
+                yield return new WaitForSecondsRealtime(.35f);
+                double gpu = 0, cpu = 0, rend = 0, main = 0, tris = 0, draws = 0; int n = 0, timed = 0;
+                float end = Time.realtimeSinceStartup + 1.2f;
+                while (Time.realtimeSinceStartup < end)
+                {
+                    yield return null;
+                    FrameTimingManager.CaptureFrameTimings();
+                    if (FrameTimingManager.GetLatestTimings(1, soakTimings) > 0)
+                    { gpu += soakTimings[0].gpuFrameTime; cpu += soakTimings[0].cpuFrameTime; rend += soakTimings[0].cpuRenderThreadFrameTime; main += soakTimings[0].cpuMainThreadFrameTime; timed++; }
+                    if (recTris.Valid) tris += recTris.LastValue;
+                    if (recDraws.Valid) draws += recDraws.LastValue;
+                    n++;
+                }
+                n = Mathf.Max(1, n); timed = Mathf.Max(1, timed);
+                j[k + "_" + ProbeNames[states[k]]] = new JArray(R(gpu / timed), R(cpu / timed), R(rend / timed), R(main / timed), R(tris / n / 1e6), R(draws / n));
+            }
+            ProbeSet(-1);
+            Write(outPath, j, false);
         }
 
         System.Collections.IEnumerator Measure(string label, float seconds, string outPath, System.Action perFrame)
@@ -243,6 +276,7 @@ namespace SE.Runtime.App
                 ["treesDrawn"] = R(w.TreesDrawn / f), ["treeShadows"] = R(w.TreeShadows / f),
                 ["treeRefills"] = terrain.TreeRefills - w.Refills0, ["treeChurn"] = terrain.TreeChurn - w.Churn0, ["treesRegrown"] = terrain.TreesRegrown - w.Regrown0,
             };
+            j["works"] = new JArray(warzone.Works.Pending, warzone.Works.GroupsPending, warzone.Works.Vertices, warzone.Works.NodesBuilt, warzone.Works.NodesReplayed, warzone.CellCount, warzone.CellsPending, warzone.InstanceTotal);   // fb/lateperf
             j["unitInstances"] = R(w.UnitInstances / f); j["unitsDrawn"] = R(w.UnitsDrawn / f); j["unitsCulled"] = R(w.UnitsCulled / f);
             j["shadowCasters"] = R(w.ShadowCasters / f); j["zoom"] = R(rts.Distance);
             Write(outPath, j, false);
