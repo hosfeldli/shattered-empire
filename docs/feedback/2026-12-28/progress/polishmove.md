@@ -140,6 +140,20 @@ a frame in the editor; compiled out of players. The shared shader file is not to
 
 **Files.** SoldierRig.cs, UnitRenderer.cs.
 
+## 10. Flaky test: spectator-delta-2026-11-19.test.js:207
+
+**Cause.** After `msgs.length = 0` the test sends a second `obsWelcome` and takes the first snapshot it sees as the
+reconnect's full set (`again.d === undefined`). The worker keeps ticking: a delta its old encoder posted before it read
+the welcome is already queued on the main thread's port, is delivered after the synchronous clear, and is then taken
+as "the reconnect's snapshot" (`d: 1`). The old-spectator check below it had the same race (a queued delta counted as
+"a delta for an old client").
+
+**Changed.** Both checks now anchor on the worker's own ordering: it sends the welcome and then the new encoder's full set
+in one flush, so the test waits for the welcome and takes the snapshots after it. The assertions are unchanged (still
+`d === undefined`, units present, no `d/sv/sd` for the old client, at least 3 snapshots).
+
+**Files.** test/spectator-delta-2026-11-19.test.js.
+
 ## Release notes
 ### Interface
 - Group order lines no longer cross in a tangle: units take the slots that keep their paths apart, march in lanes side by side instead of all funnelling onto one leader's line, and big selections draw thinner, cleaner route lines.
