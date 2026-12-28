@@ -82,6 +82,15 @@ namespace SE.Runtime.Session
             UpdateLegs(now);
             // 2026-11-20 (Ticket 2: the links between Shift waypoints were too thin to see): about twice the old width
             float width = Mathf.Max(.03f, cam.Distance * .0022f);
+            // fb/polishmove (trailer s10_storm3: a 13-unit storm's routes read as a tangle of thick slabs): a group's
+            // routes are drawn thinner and fainter the larger it is, segments shared by several members (followers on
+            // a leader's route, the lanes through a gate) are drawn once, and a routed member's route is not joined to
+            // the clicked point by a dashed spoke when it already ends at that member's own slot round it
+            int groupN = units.Selected.Count;
+            float groupScale = groupN <= 2 ? 1f : Mathf.Clamp(1.6f / Mathf.Sqrt(groupN), .42f, 1f);
+            float groupAlpha = groupN <= 2 ? 1f : Mathf.Lerp(1f, .55f, Mathf.Clamp01((groupN - 2) / 14f));
+            float slotSpread = .45f * Mathf.Sqrt(Mathf.Max(1, groupN)) + .6f;
+            width *= groupScale;
             var camT = Camera.main != null ? Camera.main.transform : null;
             // the screen's up and right on the ground, in map space (map z is Unity -z)
             float2 up = camT != null ? math.normalizesafe(new float2(camT.forward.x, -camT.forward.z), new float2(0, 1)) : new float2(0, 1);
@@ -97,14 +106,17 @@ namespace SE.Runtime.Session
                 var headColor = head >= 0 ? LegColor(list[head].Kind) : LegColor(LegMove);
                 // the current leg: the server's planned route (at most 16 units' routes, as before)
                 float2 from = new float2(at.x, at.y);
+                bool routedHere = false;
                 if (drawnPaths < 16 && session.Units.WorldPaths.TryGetValue(id, out var path) && path.Length > 0)
                 {
                     drawnPaths++;
-                    var c = headColor * .8f; c.w = headColor.w;
+                    routedHere = true;
+                    var c = headColor * .8f; c.w = headColor.w * groupAlpha;
                     for (int j = 0; j < Mathf.Min(18, path.Length); j++)
                     {
                         var b = new float2(path[j].X, path[j].Z);
-                        RouteSegment(from, b, c, width, 0f);
+                        // the first leg (from the unit itself) is always drawn; later legs once per frame
+                        if (j == 0 || legDrawn.Add(SegmentKey(from, b))) RouteSegment(from, b, c, width, 0f);
                         from = b;
                     }
                 }
@@ -127,7 +139,8 @@ namespace SE.Runtime.Session
                     // the route already leads to the head waypoint: connect only if it stops short (still planning)
                     float gap = math.length(new float2(g.DxWrap(from.x, to.x), to.y - from.y));
                     long key = SegmentKey(from, to);
-                    if (gap > .3f && (first || legDrawn.Add(key))) RouteSegment(from, to, col, width * .85f * fade, .3f);
+                    bool atOwnSlot = first && routedHere && groupN > 1 && !onTarget && gap < slotSpread;
+                    if (gap > .3f && !atOwnSlot && (first || legDrawn.Add(key))) RouteSegment(from, to, col, width * .85f * fade, .3f);
                     first = false;
                     if (!onTarget && legDrawn.Add(SegmentKey(to, to))) WaypointMarker(to, i - Mathf.Max(0, head) + 1, col, fade, leg.DoneAt > 0, up, right);
                     from = to;
