@@ -73,9 +73,13 @@ updated upgrade system."
   - The Build · Terrain dock steps up above the bar while it shows. The wheels keep clear of it.
 - The selection panel for a base keeps the tier upgrade, production and the units (two to a row, same wheel digits);
   its upgrades and perimeter column moved to the bar (`BaseCardLayout`, `CommandLayout.Pairs`).
-- The walls tile uses `PerimeterWorkDue` (no wall, a breach or a missing gate turret), so a Tier III base with every
-  slot built still offers its walls on the bar. (The allybuild lane owns the tier-3 walls bug on the wheel; the
-  wheel's `BaseLayout` condition is unchanged here.)
+- **Rule kept from allybuild (tier-3 walls fix)**: the walls tile is the city wall entry whenever
+  `PerimeterWorkDue(site)` is true (wall missing or breached, or a gate turret missing), however many slot turrets
+  stand; otherwise it raises the walls a level. allybuild's own fix of the wheel (`BaseLayout`) is merged in.
+- **Ally's base (allybuild, merged)**: selecting a teammate's operational base shows the same bar with the head
+  "ALLY'S BASE · DEFENCES" and no upgrades: their city wall (`AllyWallItem`, priced: you pay, the wall is theirs), a
+  turret for each empty slot (`SlotTurretItem`, yours: you choose its path and upgrade it on the bar), their own
+  turrets shown with their path and level (theirs to change). The ally's-base wheel (`Hud.AllyBase.cs`) still opens too.
 - Hooks: `Hud.Base.cs` (BuildBaseBar / UpdateBaseBar / HideBaseBar, three lines), `Hud.Action.cs` (the base card's grid),
   `GameBootstrap.FeedbackShots.cs` ('turret' group: `turret_after_bar_paths`).
 
@@ -88,10 +92,9 @@ updated upgrade system."
 - `server/sim/persist.js`: the upgrade migration block.
 - `Hud.Base.cs` (3 hook lines), `Hud.Action.cs` (2 lines), `Hud.BaseMenu.cs`, `Hud.CommandGrid.cs`, `Hud.TurretChoice.cs`,
   `RadialMenu.cs`, `Messages.cs`, `FieldGuide.cs`, `SE.Command.uss`, `GameBootstrap.FeedbackShots.cs`.
-- **allybuild** (allies building in each other's territory, tier-3 walls bug) touches slot/placement logic and may add
-  an ally's-base state to the perimeter UI: the bar is shown by `Hud.BaseBar.cs BaseBarSite()` (own bases only); an
-  ally's base can be added there. Placement rules were not changed here. If allybuild changes `PerimeterItems`,
-  `SlotTurretItem` or `BaseLayout`, expect small conflicts in `Hud.BaseMenu.cs` / `Hud.TurretChoice.cs`.
+- **allybuild**: feature/unity-client (01253c15, allybuild merged) is merged into this branch (clean merge); the bar
+  uses its `IsAllyBase`, `AllyWallItem`, `WallWorkCost` and `GateTurretsMissing` (counts teammates' gate turrets).
+  Placement rules were not changed here.
 - Protocol version not bumped (only value shapes the decoder already reads); `UNITS[type].upgrades` is now
   `UNITS[type].upgrade` (old clients show no unit upgrades against this server).
 - Stale tools (not tests): `tools/air-answer-duel.mjs`, `tools/ruin-perk-sims.mjs`, `tools/ai-behaviour-probe.mjs` refer to
@@ -106,6 +109,8 @@ updated upgrade system."
 5. Trench tile starts the trench tool; Escape returns with the base still selected.
 6. Click a new turret in the world: its three paths at once on the wheel, one click.
 7. Select a barracks: the panel's left column has one upgrade per unit (no strip of four).
+8. In a team match select a teammate's base: the bar reads "ALLY'S BASE · DEFENCES" with their wall (priced) and a
+   Build tile on each empty slot; their own turrets show their path, greyed.
 
 ## Release notes
 **Gameplay**
@@ -116,7 +121,7 @@ updated upgrade system."
 - AI factions buy the engineers' upgrade early, then the one upgrade of each unit type they field in numbers.
 
 **Interface**
-- Selecting a base opens a bar at the bottom of the screen: its unit upgrades on the left, its defences on the right (walls and gates, gate turrets, centre gun, trenches and the four defence slots).
+- Selecting a base opens a bar at the bottom of the screen: its unit upgrades on the left, its defences on the right (walls and gates, gate turrets, centre gun, trenches and the four defence slots). A teammate's base shows its wall and empty slots there for you to build.
 - Turrets: a new turret offers its three paths at once, one click each; an upgrade is a single click with the next level's effect in one line.
 - The base's selection panel is shorter: tier upgrade, production and units; upgrades and defences moved to the bottom bar.
 

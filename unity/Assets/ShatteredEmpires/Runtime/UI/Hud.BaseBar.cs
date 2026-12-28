@@ -41,6 +41,7 @@ namespace SE.Runtime.UI
         }
 
         VisualElement baseBar, bbUpgradeTiles, bbTopRow, bbSlotRow, bbUpgradeSection, bbPop;
+        Label bbDefenceHead;
         readonly List<BarTile> bbTiles = new List<BarTile>();
         int bbSite, bbKeySnap = -1, bbPopTurret;
         string bbKey;
@@ -56,7 +57,7 @@ namespace SE.Runtime.UI
             bbUpgradeTiles = UiKit.El("se-bb-tiles se-bb-tiles--upgrades", bbUpgradeSection);
             UiKit.El("se-bb-divider", baseBar);
             var defences = UiKit.El("se-bb-section", baseBar);
-            UiKit.Text("DEFENCES", "se-bb-head", defences);
+            bbDefenceHead = UiKit.Text("DEFENCES", "se-bb-head", defences);
             bbTopRow = UiKit.El("se-bb-tiles", defences);
             bbSlotRow = UiKit.El("se-bb-tiles", defences);
             bbPop = UiKit.Fx(UiKit.El("se-bb-pop", root), "se-fx--cup");
@@ -64,7 +65,8 @@ namespace SE.Runtime.UI
             RegisterWheelKeepOut(bbPop);
         }
 
-        /// <summary>The own operational base the bar is for (0: none): the selected base, or the base of the selected headquarters or perimeter turret.</summary>
+        /// <summary>The operational base the bar is for (0: none): the selected base (yours, or fb/allybuild a teammate's), or the base of
+        /// the selected headquarters or perimeter turret of yours.</summary>
         int BaseBarSite()
         {
             if (session.Spectator || commander.Current != Commander.Mode.Select) return 0;
@@ -72,7 +74,7 @@ namespace SE.Runtime.UI
             if (id == 0 && commander.SelectedBuildings.Count == 1 && units.Selected.Count == 0)
                 foreach (int b in commander.SelectedBuildings)
                     if (session.Structures.Buildings.TryGetValue(b, out var r) && r.Owner == session.CivId && (r.Type == "town" || r.Type == "city_turret" && r.PerimeterSlot > 0)) id = r.City;
-            if (id == 0 || !session.Objectives.TryGetValue(id, out var s) || !s.IsBase || s.Owner != session.CivId || !s.Operational) return 0;
+            if (id == 0 || !session.Objectives.TryGetValue(id, out var s) || !s.IsBase || !s.Operational || s.Owner != session.CivId && !IsAllyBase(s)) return 0;
             return id;
         }
 
@@ -124,6 +126,10 @@ namespace SE.Runtime.UI
         {
             var sb = new System.Text.StringBuilder(PerimeterStructure(siteId));
             sb.Append('#');
+            // every turret of the base, a teammate's too (PerimeterStructure lists yours)
+            foreach (var b in session.Structures.Buildings.Values)
+                if (b.City == siteId && b.Type == "city_turret" && b.PerimeterSlot > 0) sb.Append(b.Id).Append(b.Owner).Append(b.Path).Append(b.Level).Append(b.Done ? 'd' : 'u').Append(';');
+            sb.Append('#');
             foreach (var b in session.Structures.Buildings.Values)
                 if (b.City == siteId && b.Owner == session.CivId && b.Done && Defs?["BUILDINGS"]?[b.Type]?["trains"] is JArray) sb.Append(b.Id).Append(':').Append(b.Level).Append(',');
             return sb.ToString();
@@ -137,6 +143,8 @@ namespace SE.Runtime.UI
             bbSampleAt = 0f;
             if (!session.Objectives.TryGetValue(siteId, out var site)) return;
             var hq = HqOf(siteId);
+            bool ally = site.Owner != session.CivId;
+            bbDefenceHead.text = ally ? "ALLY'S BASE · DEFENCES" : "DEFENCES";
             // upgrades: every unit this base's finished trainers make (the headquarters' first, then the engineers, then the rest by building)
             var trainers = new List<BuildingRecord>();
             foreach (var b in session.Structures.Buildings.Values)
@@ -167,6 +175,15 @@ namespace SE.Runtime.UI
             bbUpgradeSection.style.display = shown > 0 ? DisplayStyle.Flex : DisplayStyle.None;
             baseBar.Q(className: "se-bb-divider").style.display = shown > 0 ? DisplayStyle.Flex : DisplayStyle.None;
 
+            if (ally)
+            {
+                // fb/allybuild: a teammate's base: its city wall (you pay, the wall is theirs) and a turret on each empty slot (yours)
+                BarTileFor(bbTopRow, AllyWallItem(siteId), "fortify", () =>
+                    !session.Objectives.TryGetValue(siteId, out var s) ? "Walls" : s.Wall == 0 ? "Walls" : s.WallBreaches > 0 ? "Mend" : "Walls " + UpgradeRoman[Mathf.Clamp(s.Wall, 1, 3)]);
+                for (int n = 5; n <= 6; n++) SlotTile(bbTopRow, site, n);
+                for (int n = 1; n <= 4; n++) SlotTile(bbSlotRow, site, n);
+                return;
+            }
             // defences, top row: walls and gates · gate turrets 5 and 6 · centre gun · trench
             var walls = PerimeterWorkDue(site) ? PerimeterItem(site) : WallsItem(site);
             int wallLevel = Mathf.Max(1, site.Wall);
@@ -191,9 +208,22 @@ namespace SE.Runtime.UI
             int siteId = site.Id;
             BuildingRecord turret = default;
             foreach (var b in session.Structures.Buildings.Values)
-                if (b.City == siteId && b.Owner == session.CivId && b.Type == "city_turret" && b.PerimeterSlot == n) { turret = b; break; }
+                if (b.City == siteId && b.Type == "city_turret" && b.PerimeterSlot == n && (b.Owner == session.CivId || b.Owner >= 0 && !session.IsHostile(b.Owner))) { turret = b; break; }
             BarTile tile;
-            if (turret.Id != 0 && string.IsNullOrEmpty(turret.Path))
+            if (turret.Id != 0 && turret.Owner != session.CivId)
+            {
+                // fb/allybuild: a teammate's turret on this slot: shown, theirs to choose and upgrade
+                string word = string.IsNullOrEmpty(turret.Path) ? "Ally" : PathWord(turret.Path) + " " + UpgradeRoman[Mathf.Clamp(Mathf.Max(1, turret.Level), 1, 3)];
+                var item = new RadialItem
+                {
+                    Id = "bbally:" + turret.Id, Icon = string.IsNullOrEmpty(turret.Path) ? "guard_post" : PathIcon(turret.Path), Title = $"Turret {n} · {FactionName(turret.Owner)}'s",
+                    Enabled = () => false,
+                    Done = () => true,
+                    Reason = () => "Your ally's turret",
+                };
+                tile = BarTileFor(row, item, item.Icon, () => word);
+            }
+            else if (turret.Id != 0 && string.IsNullOrEmpty(turret.Path))
             {
                 int id = turret.Id;
                 BuildingRecord Now() => session.Structures.Buildings.TryGetValue(id, out var r) ? r : default;
