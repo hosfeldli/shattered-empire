@@ -138,6 +138,7 @@ namespace SE.Runtime.UI
             commander.SelectionChanged += () => selectionEvent = true;
             commander.Refused += FlashForRefusal;
             BuildToolChip();
+            BuildBaseBar();   // fb/upgrade1: the base's upgrades and defences at the bottom (Hud.BaseBar.cs)
             // §12 pad hover: what the pad under the cursor holds and what a click does (follows the cursor by translate)
             padHint = UiKit.Text("", "se-cmd-cursor-reason", root);
             padHint.pickingMode = PickingMode.Ignore;
@@ -238,6 +239,7 @@ namespace SE.Runtime.UI
             {
                 CloseWheel();
                 if (toolChip != null) UiKit.Hide(toolChip);
+                HideBaseBar();
                 if (cursorReason != null) UiKit.Hide(cursorReason);
                 if (padHintShown) { padHintShown = false; padHint.style.display = DisplayStyle.None; }
                 commander.SuppressGroupKeys = false;
@@ -277,6 +279,7 @@ namespace SE.Runtime.UI
             wheel.Pointer = pointer;
             wheel.Tick(time, safe, minimapCentre, MinimapRadius);
             UpdateToolChip(pointer);
+            UpdateBaseBar(pointer);
             UpdatePadHint(pointer, mouse);
             commander.SuppressGroupKeys = CommandUiCapturesDigits;
             if (!(wheel.IsOpen && wheelKind == "base")) commander.HoverRingSlot = 0;

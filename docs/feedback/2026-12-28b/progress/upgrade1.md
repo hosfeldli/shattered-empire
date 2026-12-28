@@ -1,0 +1,124 @@
+# fb/upgrade1: one upgrade per unit, simpler turret UI, base bar (2026-12-28b)
+
+Lane **upgrade1**, branch `fb/upgrade1` from 0511a9a1 (worktree `D:/Projects/se_scratch/fb/polishmove`, historical name).
+Brief: `D:/Projects/se_scratch/fb/BRIEF-1228b.md`. Evidence (before/after shots) in `D:/Projects/se_scratch/fb/upgrade1_shots/`.
+
+## U1. One upgrade per unit, single level: done
+The user: "Change the upgrade system so that each unit only has 1 upgrade that has a single level."
+
+**Server**
+- `server/sim/baseMenuDefs.js`: R49's `UNIT_UPGRADE_LINES` (4 lines × 3 levels per unit, `line()`, `TIER_PRICE`, the
+  level tables) replaced by `UNIT_UPGRADES`: one `{ key, name, kit, desc, mech, w }` per unit (24 units, engineers
+  included). Cost `unitUpgradeCost(unitCost, w)` = 1.25 × the unit's cost (× weight, at least 40 Materials); time
+  `UPGRADE_TIME` 30 / 40 / 50 s by unit tier. Every pick and why is in `docs/balance/UPGRADES.md`; the strongest R49
+  line of each unit at roughly its level-III strength, so balance stays near the old fully upgraded level.
+- `server/sim/actionDefinitions.js`: `d.upgrade = { key, name, desc, kit, cost, time, mech }` (was `d.upgrades`, an array
+  of lines). Sent to the client in the defs as before.
+- `server/sim/actionUnitUpgrades.js`: research without lines or levels. `unitUpgrade(game, civ, id, unit)` (refusals:
+  not trained here, `max` when owned, `era`, busy, funds); `b.ug[unit] = 1`; `ugLevel(b, unit)`; `upgradeMods(d)` builds a
+  unit's mods (the kit word's look bits stamped 3, "full", so the client's kit visuals read as before). The engineers'
+  upgrade (Power Tools) is bought at the headquarters with the same command; `engineerUpgrade` still answers. All the
+  mechanic hooks (fireMul, afterFire, incoming, salvo, grenade, flame, atgm, bay …) are untouched.
+- `server/sim/actionGame.js`: the command passes `{ id, unit }` (a `line` is ignored); econ `rs` is `[kind, key, level, pct]`.
+- `server/sim/actionAIUpgrades.js`: the AI buys the engineers' upgrade at its first two bases, then the upgrade of each
+  unit type it fields three or more of (scored by count and how well the upgrade answers its need), at the building
+  that made most of them.
+- `server/sim/hordeRewards.js`: the Blight "Weapon upgrade" reward grants the fielded unit's one upgrade at once.
+- `server/sim/persist.js`: old saves' `ug` arrays become 1 (any level owned) or 0, research in progress keeps going as
+  the single upgrade, the R47 flame_squad migration uses `upgradeMods`.
+- `server/sim/devFeedbackScenario.js`, `devReadableScenario.js`: stagings use the single upgrade.
+- Tests updated: base-menu-rework-2026-11-20, readable-upgrade-sync-2026-12-23, airwing-2026-12-19,
+  repair-drone-team-2026-12-23, airhimars-2026-12-20, horde-packs, ruinperks-2026-12-22.
+- Flame troopers (R47) stay: the rifle squad's one upgrade is Flamethrowers (three men carry projectors, reach 2.4).
+
+**Client**
+- `Hud.BaseMenu.cs`: `UnitUpgradeItem` (one tile/wedge per unit: name, one-line effect, cost, time, Complete once
+  owned; id `ug:<unit>` so the grid shows the unit with the upgrade mark) replaces `UnitUpgradeGroup` / `UpgradeLineItem`
+  / `UpgradeLineText`. `CommandLayout.UnitRow(unit, upgrade)` (no `Lines`).
+- `Hud.CommandGrid.cs`: the four-line strip with level pips (`LineStrip`, mini tiles) is gone; `SE.Command.uss` its styles.
+- `RadialMenu.cs` (`RadialItem.Pips` removed), `Messages.cs` (the per-line `UnitUpgrade(unit, line)` removed; comments),
+  `Hud.CombatInfo.cs` (cache), `FieldGuide.cs` (base and production texts).
+- The decoder already reads `ug[unit]` as a bare number and `rs` with four parts: protocol version not bumped.
+
+**Decision for the user**: the rifle squad's Grenades line is gone with the other R49 lines (its one upgrade is
+Flamethrowers). Grenades remain on militia (Rifle Grenades) and mechanised infantry (Firing Ports). An "Assault Kit"
+(grenades + smoke) for riflemen instead of flamethrowers is the alternative (UPGRADES.md).
+
+## U2. Simpler turret type choice and turret upgrade: done
+The user: "Simplify the turret type selection and upgrade UI."
+- A new turret clicked in the world offers its three paths straight away (was: one wedge, enter its ring, then click a
+  path twice). One click picks it; the wedge says what it beats ("Beats aircraft"); its three levels are on the side
+  card. `Hud.BaseMenu.cs` `PathChoices`, `PerimeterItems`.
+- On the base bar (U3) a new turret's tile shows "Path?" and opens three path cards above it (icon, name, "vs …"); one
+  click chooses (`Hud.BaseBar.cs` path cards).
+- A turret's upgrade is one wedge: "Upgrade to Anti-air II" with the next level's effect in one line; the side card of
+  health/damage/range numbers is gone (`PathInfo`, `TurretUpgradeInfo` removed from `Hud.TurretChoice.cs`).
+- The empty slot's wedge: "Then choose its path: anti-air, flamethrower or anti-tank" (no side card).
+- Kept: one-click slot turrets (a10755db), "click a turret and show just that one" (6cbbce6c), the predicted turret
+  ghost (a0e0ab62).
+
+## U3. Base perimeter bar at the bottom, upgrades to its left: done
+The user: "Make the base perimeter UI easier, just put it at the bottom and put the upgrades to the left with the
+updated upgrade system."
+- New `Hud.BaseBar.cs` (+ styles in `SE.Command.uss`): a bar at the bottom centre while an own operational base is
+  selected (or its headquarters, or one of its perimeter turrets).
+  - **Upgrades** (left): one icon per unit the base's finished buildings train (headquarters first, the engineers, then
+    the barracks, factory …), with the upgrade mark; lit when it can be bought, a progress line while it researches, a
+    tick once every building here has it; locked ones dim with a lock. Name, effect, cost and why it is locked in the
+    tooltip. A click buys it at the first free building of the base that trains the unit.
+  - **Defences** (right), top row: walls and gates (build, mend, raise a level), gate turrets 5 and 6, the centre gun,
+    Trench (starts the trench tool). Second row: the outer defence slots 1–4. An empty slot builds a turret in one click;
+    a new turret asks for its path; a turret with a path upgrades in one click. A word under each icon (Walls II,
+    Build, Path?, AT II, Gun I, Trench), the slot number in the corner.
+  - The Build · Terrain dock steps up above the bar while it shows. The wheels keep clear of it.
+- The selection panel for a base keeps the tier upgrade, production and the units (two to a row, same wheel digits);
+  its upgrades and perimeter column moved to the bar (`BaseCardLayout`, `CommandLayout.Pairs`).
+- The walls tile uses `PerimeterWorkDue` (no wall, a breach or a missing gate turret), so a Tier III base with every
+  slot built still offers its walls on the bar. (The allybuild lane owns the tier-3 walls bug on the wheel; the
+  wheel's `BaseLayout` condition is unchanged here.)
+- Hooks: `Hud.Base.cs` (BuildBaseBar / UpdateBaseBar / HideBaseBar, three lines), `Hud.Action.cs` (the base card's grid),
+  `GameBootstrap.FeedbackShots.cs` ('turret' group: `turret_after_bar_paths`).
+
+## Merge notes (shared files)
+- `server/sim/actionDefinitions.js`: the unit-upgrade loop and its import (localised).
+- `server/sim/actionGame.js`: the `unitUpgrade` case line and the `rs` wire line.
+- `server/sim/hordeRewards.js`: the upgrade reward (`upgradeTarget`, the offer text, the grant). **mire** lane also
+  edits this file (removing weak rewards): expect a conflict around the reward pool; keep both (if mire removes the
+  upgrade reward, drop `upgradeTarget` and the `ugLevel` import).
+- `server/sim/persist.js`: the upgrade migration block.
+- `Hud.Base.cs` (3 hook lines), `Hud.Action.cs` (2 lines), `Hud.BaseMenu.cs`, `Hud.CommandGrid.cs`, `Hud.TurretChoice.cs`,
+  `RadialMenu.cs`, `Messages.cs`, `FieldGuide.cs`, `SE.Command.uss`, `GameBootstrap.FeedbackShots.cs`.
+- **allybuild** (allies building in each other's territory, tier-3 walls bug) touches slot/placement logic and may add
+  an ally's-base state to the perimeter UI: the bar is shown by `Hud.BaseBar.cs BaseBarSite()` (own bases only); an
+  ally's base can be added there. Placement rules were not changed here. If allybuild changes `PerimeterItems`,
+  `SlotTurretItem` or `BaseLayout`, expect small conflicts in `Hud.BaseMenu.cs` / `Hud.TurretChoice.cs`.
+- Protocol version not bumped (only value shapes the decoder already reads); `UNITS[type].upgrades` is now
+  `UNITS[type].upgrade` (old clients show no unit upgrades against this server).
+- Stale tools (not tests): `tools/air-answer-duel.mjs`, `tools/ruin-perk-sims.mjs`, `tools/ai-behaviour-probe.mjs` refer to
+  removed R49 lines.
+
+## Play Mode checks
+1. Select your headquarters: the bar appears at the bottom centre (Upgrades | Defences), the dock steps up over it.
+2. Click the militia upgrade icon with funds: it researches (progress line), then ticks; living militia of that base gain it.
+3. Click an empty defence slot tile: the turret ghost stamps at once. When it is built its tile says "Path?": click it,
+   pick a path card: done in two clicks. Click the turret tile again: it upgrades a level.
+4. Walls tile: Walls → Walls II/III (Tier II/III), "Mend" after a breach.
+5. Trench tile starts the trench tool; Escape returns with the base still selected.
+6. Click a new turret in the world: its three paths at once on the wheel, one click.
+7. Select a barracks: the panel's left column has one upgrade per unit (no strip of four).
+
+## Release notes
+**Gameplay**
+- Every unit now has one upgrade with a single level instead of four lines of three: Flamethrowers for riflemen, Reactive Armour for tanks, Proximity Fuzes for air defence and so on. Each is strong, costs about one and a quarter units and takes 30–50 s.
+- The engineers' upgrade is Power Tools (they build and repair twice as fast), bought at the headquarters.
+
+**AI**
+- AI factions buy the engineers' upgrade early, then the one upgrade of each unit type they field in numbers.
+
+**Interface**
+- Selecting a base opens a bar at the bottom of the screen: its unit upgrades on the left, its defences on the right (walls and gates, gate turrets, centre gun, trenches and the four defence slots).
+- Turrets: a new turret offers its three paths at once, one click each; an upgrade is a single click with the next level's effect in one line.
+- The base's selection panel is shorter: tier upgrade, production and units; upgrades and defences moved to the bottom bar.
+
+**Fixes**
+- A base with every defence slot built still offers to build or mend its walls (on the bottom bar).
