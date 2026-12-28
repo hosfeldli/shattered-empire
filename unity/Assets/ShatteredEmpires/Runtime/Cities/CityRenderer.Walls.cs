@@ -353,7 +353,10 @@ namespace SE.Runtime.Cities
                 Put(Part.Concrete, new float3(at.x, y + pierH, at.y), a, new float3(pierW * 1.15f, .016f, pierW * 1.15f), stone * .86f, Lift);
                 Put(Part.Box, new float3(at.x, y + pierH + .016f, at.y), a, new float3(.022f, .022f, .022f), team, .5f);
                 // fb/citywalls3: a steel gate leaf hinged on the pier and swung open against the inside of the wall: a frame
-                // of rails and stiles with bars between (a flat sheet read as more wall), lighter steel, every level
+                // of rails and stiles with bars between (a flat sheet read as more wall), lighter steel, every level.
+                // fb/unitexit: the leaves are drawn every frame now, sliding shut and open (CityRenderer.Gates.cs); composed
+                // here only with -perf-off gates
+                if (PerfFlags.OffGates)
                 {
                     float leaf = math.min(half * r * .8f, .3f), lh = pierH * (li == 0 ? .62f : .72f);
                     var along = origin + Polar(a + e * (pierW * .5f + leaf * .5f) / r) * (r - WallT[li] * .5f - .014f);
