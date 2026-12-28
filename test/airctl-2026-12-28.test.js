@@ -10,6 +10,7 @@ globalThis.SE_MAP_SIZE = 64;
 globalThis.SE_WRAP = false;
 const { ActionGame } = await import('../server/sim/actionGame.js');
 const { distance } = await import('../server/sim/actionNavigation.js');
+const { ACTION_UNITS } = await import('../server/sim/actionDefinitions.js');
 const { AIR, AIR_MISSIONS } = await import('../server/sim/actionAir.js');
 const mapEvents = await import('../server/sim/mapEvents.js');
 const { mevWire, forceMapEvent, launchEvent, MEV_KIND, setupMapEvents, mapEventsStep } = mapEvents;
@@ -23,12 +24,13 @@ function run(g, ticks, each) {
 function setup() {
   const g = create(), hq = hqOf(g, 0), enemy = hqOf(g, 1);
   const mid = { x: hq.x + (enemy.x - hq.x) * .3, z: hq.z + (enemy.z - hq.z) * .3 };
-  const spot = g.nav.nearest(mid, { move: 'tracked' }, 3) || mid;
-  return { g, hq, enemy, spot };
+  const spot = g.nav.nearest(mid, ACTION_UNITS.tank, 3) || mid;
+  const far = g.nav.nearest({ x: hq.x + (enemy.x - hq.x) * .55, z: hq.z + (enemy.z - hq.z) * .55 }, ACTION_UNITS.tank, 4);
+  return { g, hq, enemy, spot, far };
 }
 
 test('escort: aircraft follow a friendly ground unit as it moves, and the snapshot names it', () => {
-  const { g, hq, spot } = setup();
+  const { g, hq, spot, far } = setup();
   const tank = g.spawn(g.civs[0], 'tank', spot, 1.2);
   const heli = g.spawn(g.civs[0], 'helicopter', hq, 1.2), jet = g.spawn(g.civs[0], 'fighter', hq, 1.2);
   const r = g.command(0, { c: 'airMission', mission: 'escort', units: [heli.id, jet.id], target: tank.id });
@@ -42,8 +44,9 @@ test('escort: aircraft follow a friendly ground unit as it moves, and the snapsh
   assert.equal(air[2], Math.round(AIR.escortRadius * 10), 'the escort radius x 10');
   // the tank drives off; the escort comes with it
   run(g, 120);
-  const away = g.nav.nearest({ x: tank.x + (hq.x - tank.x) * -.6 + 6, z: tank.z + 5 }, { move: 'tracked' }, 4);
+  const away = far;
   assert.ok(away, 'somewhere to drive');
+  const start = { x: tank.x, z: tank.z };
   g.command(0, { c: 'move', units: [tank.id], point: away });
   let near = 0, samples = 0;
   run(g, 500, (i) => {
@@ -51,17 +54,18 @@ test('escort: aircraft follow a friendly ground unit as it moves, and the snapsh
     assert.ok(distance(heli.airOrder.point, tank) < 1.5 || heli.airOrder.kind !== 'escort' || heli.grounded || heli.airOrder.kind === 'return');
   });
   assert.equal(heli.airOrder?.kind === 'escort' || heli.airOrder?.kind === 'return' || heli.grounded, true, `still escorting (${heli.airOrder?.kind})`);
+  assert.ok(distance(start, tank) > 4, `the tank drove off (${distance(start, tank).toFixed(1)})`);
   assert.ok(near >= samples * .6, `the helicopter stays over the tank (${near}/${samples} samples within 4.5)`);
   assert.ok(distance(jet.airOrder?.point || jet, tank) < 1.5 || jet.airOrder?.kind === 'return', 'the jet orbits round the tank');
 });
 
 test('escort: picks the friendly ground unit under the click, refuses without one, and one-way drones cannot escort', () => {
-  const { g, hq, spot } = setup();
+  const { g, hq, spot, far } = setup();
   const squad = g.spawn(g.civs[0], 'rifle_squad', spot, 1.2);
   const heli = g.spawn(g.civs[0], 'helicopter', hq, 1.2);
   const r = g.command(0, { c: 'airMission', mission: 'escort', units: [heli.id], point: { x: squad.x + .3, z: squad.z } });
   assert.equal(r.target, squad.id, 'the nearest friendly ground unit to the point');
-  const empty = g.nav.nearest({ x: spot.x + 9, z: spot.z - 9 }, { move: 'infantry' }, 4);
+  const empty = far;
   const none = g.command(0, { c: 'airMission', mission: 'escort', units: [heli.id], point: empty });
   assert.equal(none.code, 'no_target');
   const foe = g.spawn(g.civs[1], 'rifle_squad', empty, 1.2);
