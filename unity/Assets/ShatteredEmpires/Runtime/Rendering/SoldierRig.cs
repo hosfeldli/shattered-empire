@@ -160,6 +160,25 @@ namespace SE.Runtime.Rendering
             Material.SetFloat(UpperMaskId, UpperMask);   // an exact integer below 2^24
         }
 
+#if UNITY_EDITOR
+        static readonly int SkinnedId = Shader.PropertyToID("_Skinned"), AnimTexId = Shader.PropertyToID("_SE_AnimTex");
+
+        /// <summary>
+        /// fb/polishmove (2026-12-28, editor only): re-importing InstancedLit.shader during Play broke the soldiers until
+        /// Play restarted. A runtime material's values can be rebuilt from the shader's Properties block on re-import, which
+        /// loses the undeclared bone texture and resets _Skinned and the mask: without them the skinning reads nothing. Put
+        /// them back when they are gone (three property reads per role a frame; compiled out of players).
+        /// </summary>
+        public void EditorReassert()
+        {
+            if (Material == null || Animation == null) return;
+            if (Material.GetTexture(AnimTexId) == Animation && Material.GetFloat(SkinnedId) > .5f) return;
+            Material.SetFloat(SkinnedId, 1);
+            Material.SetTexture(AnimTexId, Animation);
+            Material.SetFloat(UpperMaskId, UpperMask);
+        }
+#endif
+
         /// <summary>bodycam2: deform bone b's skinning matrix (rest to posed, rig units, Unity space) at a fractional frame.</summary>
         public Matrix4x4 BoneMatrix(int b, float frame)
         {

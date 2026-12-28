@@ -127,6 +127,19 @@ the squad's centre .04 up and climbed at its parabola's angle, not along the tub
 **Files.** ModelLibrary.cs, MilitaryMeshes.cs, UnitRenderer.cs, UnitRenderer.GunLay.cs, GameBootstrap.cs,
 GameBootstrap.Presentation.cs, EffectsRenderer.Combat.cs, EffectsRenderer.Shells.cs.
 
+## 9. Editor only: re-importing a shader during Play broke the soldiers' materials
+
+**Cause (by reading; see Verify).** Each soldier role's material is a runtime copy of `RenderResources.Instanced` with
+`_Skinned = 1`, the bone texture `_SE_AnimTex` (not in the shader's Properties block) and `_SE_UpperMask`. Re-importing
+InstancedLit.shader rebuilds the material's values from the Properties block, which drops the undeclared texture and
+resets the two floats. With no bone texture the skinning reads nothing, so the soldiers stay broken until Play restarts.
+
+**Changed.** `SoldierRig.EditorReassert()` (inside `#if UNITY_EDITOR`), called once a frame from `UnitRenderer.Draw`:
+when the material has lost the bone texture or `_Skinned`, it sets all three again. Three property reads per role
+a frame in the editor; compiled out of players. The shared shader file is not touched.
+
+**Files.** SoldierRig.cs, UnitRenderer.cs.
+
 ## Release notes
 ### Interface
 - Group order lines no longer cross in a tangle: units take the slots that keep their paths apart, march in lanes side by side instead of all funnelling onto one leader's line, and big selections draw thinner, cleaner route lines.

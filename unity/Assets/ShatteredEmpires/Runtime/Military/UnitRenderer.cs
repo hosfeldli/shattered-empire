@@ -2093,6 +2093,9 @@ namespace SE.Runtime.Military
 
         public void Draw()
         {
+#if UNITY_EDITOR
+            foreach (var rig in rigs) rig?.EditorReassert();   // fb/polishmove: a shader re-import during Play (SoldierRig.EditorReassert)
+#endif
             for (int i = 0; i < batches.Length; i++)
                 if (!HideOverlays || (i != (int)Model.Ring && i != (int)Model.RingThin && i != (int)Model.Disc)) batches[i].Draw();
             foreach (var b in details) b.Draw();
