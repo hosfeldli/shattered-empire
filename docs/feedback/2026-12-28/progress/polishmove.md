@@ -43,8 +43,21 @@ gate nearest them falls in that same tick; before: 0 of 4 seeds got 90% of the g
 **Evidence**: gatefall tIn90 (90% inside the ring) 999 (never, 4 of 4 seeds) → 25.0 s (4 of 4).
 **Verify**: storm a walled AI city, order tanks to its court just as artillery drops the gate: they drive in.
 
+## 3. One-click turret delay: done (client prediction)
+**Cause**: the server applies perimeterTurret synchronously, but only when the command is worked at its next tick; the
+site then reaches the client with the next snapshot (a tick, the network and the decode: about 15 frames). The slot also
+left the empty-slot list a moment before its site arrived, so nothing showed in between.
+**Changed**: `CityRenderer.DefenceSlots.cs` (`PredictTurret` / `CancelTurretPrediction` / `DrawTurretGhost`) and
+`Hud.TurretChoice.cs` (the slot item's click). The slot is drawn as a site going up from the next frame (a warm stamp
+ring closing onto the pad and a lit symbol) until the turret's own record arrives at that spot, the server refuses, or
+4 s pass. Two instances in the existing slot batches; no allocation.
+**Verify**: click an empty defence slot's turret item: the warm ring stamps down at once and hands over to the
+construction site; a refused order (hostile troops near) drops the ghost with the toast.
+
 ## Release notes
 ### Interface
 - Group order lines no longer cross in a tangle: units take the slots that keep their paths apart, march in lanes side by side instead of all funnelling onto one leader's line, and big selections draw thinner, cleaner route lines.
+- Ordering a turret on a defence slot now marks the site the instant you click, instead of a moment later when the server's reply arrives.
+
 ### Fixes
 - Units ordered through a city gate as it falls now drive on into the city instead of stopping short at the wall, and orders re-plan through any wall or gate that opens on their way.

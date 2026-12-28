@@ -160,7 +160,10 @@ namespace SE.Runtime.UI
                 },
                 Click = _ =>
                 {
-                    Send(new JObject { ["c"] = "perimeterTurret", ["site"] = siteId, ["slot"] = slot }, $"Turret going up on defence slot {slot}");
+                    // fb/polishmove: the site shows at once (a predicted ghost), not a server tick and a snapshot later
+                    SE.Runtime.Cities.CityRenderer.PredictTurret(siteId, slot);
+                    Send(new JObject { ["c"] = "perimeterTurret", ["site"] = siteId, ["slot"] = slot }, $"Turret going up on defence slot {slot}",
+                        r => { if (r.Error != null) SE.Runtime.Cities.CityRenderer.CancelTurretPrediction(siteId, slot); });
                     CloseWheel();
                 },
             };
