@@ -45,6 +45,12 @@ namespace SE.Runtime.UI
                 }).StartingIn(3500).Every(500).Until(() => !postMatchPending);
                 return;
             }
+            // fb/cinecam: a spectator's match plays its recap first (Settings › Camera), then the summary
+            if (session.Spectator && App.GameSettings.RecapAutoplay && RecapPlay != null && overReport?["recap"] is JObject autoRecap)
+            {
+                root.schedule.Execute(() => { if (!MenuVisible && session.Ready) RecapPlay(autoRecap, overReport, ShowPostMatch); else ShowPostMatch(); }).StartingIn(3500);
+                return;
+            }
             root.schedule.Execute(ShowPostMatch).StartingIn(3500);
         };
         bool postMatchPending;
@@ -156,6 +162,9 @@ namespace SE.Runtime.UI
             }
 
             var buttons = El("se-post-buttons", frame);
+            // fb/cinecam: the director's cut of the match, filmed over the battlefield as it was left (GameBootstrap.Recap.cs)
+            if (RecapPlay != null && overReport?["recap"] is JObject recap)
+                UiKit.Button("Watch the match recap", () => { UiKit.HideAndRemove(postMatch); RecapPlay(recap, overReport, ShowPostMatch); }, buttons, "camera", "se-post-button");
             UiKit.Button("Keep watching", () => UiKit.HideAndRemove(postMatch), buttons, null, "se-post-button");
             UiKit.Button("Main menu", () => { UiKit.HideAndRemove(postMatch); game.StartMatch("", ""); }, buttons, "back", "se-post-button primary");
             UiKit.Show(postMatch);

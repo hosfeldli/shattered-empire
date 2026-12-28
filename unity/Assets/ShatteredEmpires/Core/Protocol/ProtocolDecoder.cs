@@ -141,6 +141,23 @@ namespace SE.Core.Protocol
         }
 
         // ------------------------------------------------------------------ helpers
+        /// <summary>One combat event of a snapshot's 'ev' list (also the match recap's footage, fb/cinecam).</summary>
+        public static CombatEvent Event(JObject e) => new CombatEvent
+            {
+                Kind = Str(e["k"], ""), Outcome = Str(e["o"]), UnitType = Str(e["ty"]), Seq = Int(e["i"]),
+                From = Int(e["a"], -1), To = Int(e["b"], -1), Shooter = Int(e["s"], -1), Target = Int(e["t"], -1),
+                Weapon = Int(e["w"], -1), Damage = Int(e["d"]), Owner = Int(e["ow"], -1), Flight = Float(e["f"]), Delay = Float(e["dl"]),
+                Radius = Float(e["r"]), Airburst = Int(e["ab"]) == 1, Half = Int(e["h"]) == 1,
+                HasOrigin = e["ax"] != null && e["az"] != null, HasDestination = e["bx"] != null && e["bz"] != null,
+                Origin = new WorldPoint(Float(e["ax"]), Float(e["az"])), Destination = new WorldPoint(Float(e["bx"]), Float(e["bz"])),
+                Amount = Int(e["amount"]), Resource = Str(e["resource"]),
+                Altitude = Float(e["y"]), Bursts = Floats(e["p"]),
+                Grenade = Int(e["gr"]) == 1, Rocket = Int(e["rk"]) == 1, Marksman = Int(e["mk"]) == 1, Armoured = Int(e["ar"]) == 1,
+                BurstRound = Int(e["bu"]), Tow = Int(e["tw"]) == 1, Decoy = Int(e["dc"]) == 1, Heading = Float(e["h"]),
+                ArmourResult = Int(e["ar"]), DeathVariant = Int(e["dv"]),
+                Reactive = Int(e["ra"]),   // fb/upgrade1
+            };
+
         public static int Int(JToken t, int def = 0)
         {
             if (t == null) return def;
@@ -367,21 +384,7 @@ namespace SE.Core.Protocol
                 {
                     var e = ea[k] as JObject;
                     if (e == null) continue;
-                    s.Events[k] = new CombatEvent
-                    {
-                        Kind = Str(e["k"], ""), Outcome = Str(e["o"]), UnitType = Str(e["ty"]), Seq = Int(e["i"]),
-                        From = Int(e["a"], -1), To = Int(e["b"], -1), Shooter = Int(e["s"], -1), Target = Int(e["t"], -1),
-                        Weapon = Int(e["w"], -1), Damage = Int(e["d"]), Owner = Int(e["ow"], -1), Flight = Float(e["f"]), Delay = Float(e["dl"]),
-                        Radius = Float(e["r"]), Airburst = Int(e["ab"]) == 1, Half = Int(e["h"]) == 1,
-                        HasOrigin = e["ax"] != null && e["az"] != null, HasDestination = e["bx"] != null && e["bz"] != null,
-                        Origin = new WorldPoint(Float(e["ax"]), Float(e["az"])), Destination = new WorldPoint(Float(e["bx"]), Float(e["bz"])),
-                        Amount = Int(e["amount"]), Resource = Str(e["resource"]),
-                        Altitude = Float(e["y"]), Bursts = Floats(e["p"]),
-                        Grenade = Int(e["gr"]) == 1, Rocket = Int(e["rk"]) == 1, Marksman = Int(e["mk"]) == 1, Armoured = Int(e["ar"]) == 1,
-                        BurstRound = Int(e["bu"]), Tow = Int(e["tw"]) == 1, Decoy = Int(e["dc"]) == 1, Heading = Float(e["h"]),
-                        ArmourResult = Int(e["ar"]), DeathVariant = Int(e["dv"]),
-                        Reactive = Int(e["ra"]),   // fb/upgrade1
-                    };
+                    s.Events[k] = Event(e);
                 }
             }
             s.Weather = o["wx"] as JObject;

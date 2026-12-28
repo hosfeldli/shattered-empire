@@ -19,7 +19,15 @@ namespace SE.Runtime.Session
     public sealed class ClientSession
     {
         public readonly WorldModel World = new WorldModel();
-        public readonly UnitStore Units = new UnitStore(new UnitTypes());
+        /// <summary>The units drawn: the live store, or during the match recap's footage a replay store (fb/cinecam,
+        /// <see cref="SetReplayUnits"/>). Snapshots always go to <see cref="LiveUnits"/>.</summary>
+        public UnitStore Units => replayUnits ?? LiveUnits;
+        public readonly UnitStore LiveUnits = new UnitStore(new UnitTypes());
+        UnitStore replayUnits;
+        /// <summary>fb/cinecam: the recap is playing recorded footage (its units drawn, live events held back).</summary>
+        public bool Replaying => replayUnits != null;
+        /// <summary>fb/cinecam: draw <paramref name="store"/> in place of the live units (null: back to them).</summary>
+        public void SetReplayUnits(UnitStore store) { replayUnits = store; Events.Clear(); }
         public readonly StructureStore Structures = new StructureStore();
         public GameConnection Net;
 
@@ -153,7 +161,7 @@ namespace SE.Runtime.Session
         /// </summary>
         public void LocalNote(string text, string level, int tile, string kind = "weather")
         {
-            Notes.Add((Units.RenderTime, text, level));
+            Notes.Add((LiveUnits.RenderTime, text, level));
             NoteMeta.Add(new NoteInfo { Tile = tile, Kind = kind });
             if (tile >= 0 && (level == "critical" || level == "major")) LastAlertTile = tile;
             NotesTotal++;
@@ -372,7 +380,8 @@ namespace SE.Runtime.Session
             World.Reset(w.W, w.H, w.Wrap);
             World.SetDense(w.Dense);   // §30 dense forest (welcome world.dense)
             World.SetRocks(w.Rocks);   // fb/citywalls: the large rocks (welcome world.rocks)
-            Units.Reset(World.Grid);
+            replayUnits = null;
+            LiveUnits.Reset(World.Grid);
             Structures.Clear();
             Events.Clear();
             DirtyChunks.Clear(); DirtyCells.Clear();
@@ -402,7 +411,7 @@ namespace SE.Runtime.Session
                 BeforeGeometryChange?.Invoke();
                 deferredGeometry.Clear();   // the server re-sends the view after a reset
                 World.Reset(World.Grid.W, World.Grid.H, World.Grid.Wrap);
-                Units.Reset(World.Grid);
+                LiveUnits.Reset(World.Grid);
                 Structures.Clear();
                 ResetKeyed();
             }
@@ -418,7 +427,7 @@ namespace SE.Runtime.Session
             if (s.Tiles != null) World.ApplyTiles(s.Tiles, null, DirtyCells);
             if (s.Visibility != null) World.ApplyVisibility(s.Visibility);
             if (s.Urban != null) World.ApplyUrban(s.Urban, DirtyCells);
-            Units.Apply(s);
+            LiveUnits.Apply(s);
             if (s.Objectives != null)
             {
                 Objectives.Clear();
@@ -440,7 +449,7 @@ namespace SE.Runtime.Session
             if (sitesVersion >= 0) RederiveSites(s.Time);
             if (s.Pickups != null)
             { Pickups.Clear(); foreach (var pickup in s.Pickups) Pickups[pickup.Id] = pickup; }
-            if (s.Events != null) Events.AddRange(s.Events);
+            if (s.Events != null && !Replaying) Events.AddRange(s.Events);   // fb/cinecam: the recap's footage brings its own
             if (s.WeatherState != null) { Weather = s.WeatherState; WeatherRevision++; }
             PartEnd(1);
             if (s.HasEcon)

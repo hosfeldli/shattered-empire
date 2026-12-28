@@ -32,7 +32,7 @@ namespace SE.Runtime.App
         static IntroPlayer current;
 
         // launch options that mean an automated or developer run: the intro never holds those up
-        static readonly string[] AutomationKeys = { "no-ui", "perf", "review", "release-shots", "fb-shots", "fb-only", "shots", "audio-probe", "battle", "bench", "whats-new" };
+        static readonly string[] AutomationKeys = { "no-ui", "perf", "review", "release-shots", "fb-shots", "fb-only", "shots", "audio-probe", "battle", "bench", "whats-new", "cine-shots" };
         static readonly string[] AutomationPrefixes = { "perf-", "stress-", "review-", "release-shots", "fb-", "showcase" };
 
         /// <summary>Why the intro should not play on this launch, or null when it should.</summary>

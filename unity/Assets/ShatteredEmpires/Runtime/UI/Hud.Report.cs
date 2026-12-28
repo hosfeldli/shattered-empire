@@ -213,6 +213,8 @@ namespace SE.Runtime.UI
             public readonly List<float> MireMoves = new List<float>();
             public float[] Mire;
             public float Step = 10f, End = 1f, Max = 1f;
+            /// <summary>fb/cinecam: the recap's chapter cards draw the curves only up to this match time (negative: all), with a cursor there.</summary>
+            public float Until = -1f;
             const float Top = 22f, Bottom = 14f;
 
             public ReportChart()
@@ -275,6 +277,8 @@ namespace SE.Runtime.UI
                     int n = v.Length;
                     Vector2 At(int i) => n == 1 ? new Vector2(i == 0 ? r.xMin : r.xMax, Y(v[0])) : new Vector2(X(TimeOf(i, n)), Y(v[i]));
                     int count = n == 1 ? 2 : n;
+                    if (Until >= 0f && n > 1) while (count > 1 && TimeOf(count - 1, n) > Until + Step * .5f) count--;
+                    if (count < 2) continue;
                     if (s.you)
                     {
                         p.fillColor = new Color(s.color.r, s.color.g, s.color.b, .12f);
@@ -287,6 +291,13 @@ namespace SE.Runtime.UI
                     p.BeginPath(); p.MoveTo(At(0));
                     for (int i = 1; i < count; i++) p.LineTo(At(i));
                     p.Stroke();
+                }
+                // fb/cinecam: the recap's cursor at the chapter's end
+                if (Until >= 0f && Until < End)
+                {
+                    float cx = X(Until);
+                    p.strokeColor = new Color(.89f, .71f, .38f, .7f); p.lineWidth = 1.4f;
+                    p.BeginPath(); p.MoveTo(new Vector2(cx, y0)); p.LineTo(new Vector2(cx, y1)); p.Stroke();
                 }
                 // the Mire's big moves: small marks on the top lane
                 p.fillColor = new Color(.70f, .84f, .46f, .85f);
