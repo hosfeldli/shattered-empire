@@ -7,6 +7,7 @@ import { addCrater, addRubble, addSmoke, battlefieldSnapshot, battlefieldStep, c
 import { bridgesFor } from './bridges.js';
 import { stageRoads } from './devRoadScenario.js';   // roads art 2026-12-13: dev 'roads' sandbox scenario (captures)
 import { stagePolish } from './devPolishScenario.js';   // polish-2 2026-12-13: dev 'polish' / 'polish_<station>' sandbox scenarios (captures)
+import { stageInfra } from './devInfraScenario.js';   // fb/infra: the 'fbinfra' capture staging
 import { stageFeedback, stageMire, stageFx, stageMoves, stageClaim, stageReward, stageRef, stageRidge, stageVehicles, stageRuins, stageRazed, stageMapEvents, stageTurrets, stageArt, stageConstruct, stageCountryRoads, stageBridges, stageFlames } from './devFeedbackScenario.js';   // 2026-12-19 perf lane: dev 'fbshots' sandbox scenario (captures)
 import { stageDefences } from './devDefencesScenario.js';   // fb/buildfeel 2026-12-28: every defence for the defence captures (SE_FB_DEFENCES=1)
 import { stageRecap, stageReport } from './devReportScenario.js';   // fb/matchreport 2026-12-22: counter markers and the end-of-match report (captures)
@@ -1182,7 +1183,9 @@ export class ActionGame extends Game {
       case 'roadBuild': {
         const stroke = (Array.isArray(cmd.points) ? cmd.points : []).slice(0, 96);
         const samples = stroke.length <= 12 ? stroke : Array.from({ length: 12 }, (_, i) => stroke[Math.round(i * (stroke.length - 1) / 11)]);
-        return roadBuild(this, civ, samples.map((v) => this.point(v)).filter(Boolean), cmd.preview === true);
+        // fb/infra: the Infrastructure tool's road quality, bridge type and one-click river crossing
+        return roadBuild(this, civ, samples.map((v) => this.point(v)).filter(Boolean), cmd.preview === true,
+          { quality: cmd.quality, bridge: cmd.bridge, crossing: cmd.crossing === true, snap: cmd.snap !== false });
       }
       case 'trenchWorld': {
         const points = (Array.isArray(cmd.points) ? cmd.points : []).slice(0, 72).map((v) => this.point(v)).filter(Boolean);
@@ -1306,6 +1309,7 @@ export class ActionGame extends Game {
     if (key === 'fbturret' || key === 'fbturretoff') return stageTurrets(this, key);   // mapevents 2026-12-23: the turret choice pass
     if (key === 'fbrazed' || key === 'fbrazedold' || key === 'fbrazedfix') return stageRazed(this, key);   // destroyedbase 2026-12-23: a destroyed base (before / after / restored)
     if (key === 'fbruins') return stageRuins(this);   // ruins 2026-12-22: ruined cities of each kind, units for scale, damage bands on your base
+    if (key === 'fbinfra') return stageInfra(this);   // fb/infra 2026-12-28: each road quality and bridge type, the river classes
     if (key === 'fbbridges') return stageBridges(this);   // worldart 2026-12-23: intact timber and paved bridges for the bridge captures
     if (key === 'fbroads') return stageCountryRoads(this);   // artaudit 2026-12-23: a country road network (paved, dirt, a river crossing) for the road captures
     if (key === 'fbrubble' || key === 'fbrubbleold') return stageRubble(this, key);   // fb/rubble 2026-12-25: ruins, rubble, wrecks and a battered field
@@ -1767,7 +1771,8 @@ export class ActionGame extends Game {
     // B: player construction projects the engineers are working through (roads and terrain works)
     const projects = this.roadProjects.filter((p) => !p.auto && (god || p.owner === civ.id)).map((p) => ({ id: p.id || 0, o: p.owner,
       kind: p.kind === 'terrain' ? 'terrain' : 'road', op: p.op, t: p.tile, tiles: p.kind === 'terrain' ? p.tiles : undefined,
-      edges: p.kind === 'terrain' ? undefined : p.edges.map((e) => [e.a, e.b]), p: round((1 - p.left / (p.total || p.left || 1)) * 100, 1) }));
+      edges: p.kind === 'terrain' ? undefined : p.edges.map((e) => [e.a, e.b]), p: round((1 - p.left / (p.total || p.left || 1)) * 100, 1),
+      q: p.quality, bk: p.bridgeKind }));   // fb/infra: the project's road quality and bridge type (the construction ghost)
     return { econ, buildings, cities, civs, ruins, bridges: bridgesFor(this, civ, vis), ms, fz, projects, mev: mevWire(this),   // mev: map events (mapEvents.js)
       bf: battlefieldSnapshot(this, vis, view.explored, civ.battlefieldMemory, god),
       ...(god && civ.aiPlan ? { actionPlan: civ.aiPlan } : {}) };

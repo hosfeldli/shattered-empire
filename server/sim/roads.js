@@ -4,6 +4,7 @@ import { nativeRules, tempo } from './rulesets.js';
 // Damage hits individual segments; ruined segments persist until repaired.
 import { N, T, ROAD_TYPES, BRIDGE_MULT, isWater } from './constants.js';
 import { NB, dist, toCube, idx } from './hex.js';
+import { bridgeDamageScale } from './infrastructure.js';
 
 const key = (a, b) => (a < b ? a * N + b : b * N + a);
 
@@ -24,7 +25,17 @@ export class RoadNet {
     const k = key(a, b);
     const e = this.edges.get(k);
     if (e) { e.type = Math.max(e.type, type); e.cond = cond; }
-    else this.edges.set(k, { a: Math.min(a, b), b: Math.max(a, b), type, cond });
+    else this.edges.set(k, { a: Math.min(a, b), b: Math.max(a, b), type, cond, bridge: 0 });
+    this.refresh(a); this.refresh(b);
+  }
+
+  // fb/infra: lay an edge exactly as asked (the Infrastructure tool's road quality and bridge type; set() keeps the larger
+  // legacy type id, which would rank gravel (5) above paved (2))
+  put(a, b, type, cond = 100, bridge = 0) {
+    const k = key(a, b);
+    const e = this.edges.get(k);
+    if (e) { e.type = type; e.cond = cond; e.bridge = bridge; }
+    else this.edges.set(k, { a: Math.min(a, b), b: Math.max(a, b), type, cond, bridge });
     this.refresh(a); this.refresh(b);
   }
 
@@ -43,12 +54,15 @@ export class RoadNet {
       const n = NB[t * 6 + d]; if (n < 0) continue;
       const e = this.edges.get(key(t, n)); if (!e) continue;
       p |= ((e.type & 7) | (e.cond <= 0 ? 8 : 0) | (e.cond > 0 && e.cond < 50 ? 0 : 0)) << (d * 4);
+      // fb/infra: bits 24-25 the hex's bridge type (1 footbridge, 2 trestle, 3 girder; 0 an automatic road's bridge)
+      if (e.bridge && ((p >>> 24) & 3) < e.bridge) p = (p & 0xffffff) | (e.bridge << 24);
     }
     return p;
   }
 
   damage(a, b, amount) {
     const e = this.edges.get(key(a, b)); if (!e || e.cond <= 0) return false;
+    if (e.bridge) amount *= bridgeDamageScale(e.bridge);   // fb/infra: a footbridge or trestle has less HP than a girder
     e.cond = Math.max(0, e.cond - amount);
     this.refresh(a); this.refresh(b);
     return e.cond === 0;
@@ -195,8 +209,8 @@ export class RoadNet {
     return this.projects.filter((p) => p.owner === civId).map((p) => ({ id: p.id, type: p.type, bridge: p.bridge ? 1 : undefined, status: p.done ? (p.blockedCount ? 'blocked' : 'complete') : p.status, done: p.i, total: p.segs.length, tiles: p.segs.slice(p.i).flatMap((s, k) => (k === 0 ? [s.a, s.b] : [s.b])), by: p.by, blocked: p.segs.filter((s) => s.blocked).slice(0, 20).map((s) => [s.a, s.b, s.blocked]), ...(p.paid && p.segs[p.i] ? { seg: [p.segs[p.i].a, p.segs[p.i].b], prog: Math.round(100 * (1 - Math.max(0, p.t) / (p.total || 1))) } : {}) }));
   }
 
-  serialize() { return { edges: [...this.edges.values()].map((e) => [e.a, e.b, e.type, Math.round(e.cond)]), projects: this.projects, nextPid: this.nextPid }; }
-  load(o) { this.edges.clear(); for (const [a, b, type, cond] of o.edges) this.edges.set(key(a, b), { a, b, type, cond }); this.projects = o.projects; this.nextPid = o.nextPid; }
+  serialize() { return { edges: [...this.edges.values()].map((e) => [e.a, e.b, e.type, Math.round(e.cond), e.bridge | 0]), projects: this.projects, nextPid: this.nextPid }; }
+  load(o) { this.edges.clear(); for (const [a, b, type, cond, bridge = 0] of o.edges) this.edges.set(key(a, b), { a, b, type, cond, bridge }); this.projects = o.projects; this.nextPid = o.nextPid; }
 }
 
 export function riverSize(w, t) { return w.river[t] ? Math.min(4, Math.floor(Math.log2(Math.max(1, w.flow[t] / 42))) + 1) : 0; }

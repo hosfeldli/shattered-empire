@@ -1,6 +1,7 @@
 import { BUILDINGS, UNITS } from './constants.js';
 import { BUILDING_WEAPON, UNIT_WEAPON } from './weapons.js';
 import { HILL_PACE, MAX_GRADIENT, MAX_SLOPE_DEG } from './actionNavigation.js';
+import { INFRASTRUCTURE } from './infrastructure.js';   // fb/infra: road qualities and bridge types (RULESET.infrastructure)
 import { BUILDING_LEVEL, CENTRE_TURRET, ENGINEER_UPGRADES, ENGINEERS_BY_TIER, KIT, PERIMETER_COST, PERIMETER_LEVEL_GAIN, PERIMETER_PATHS, PERIMETER_POST, PERIMETER_TIME, UNIT_UPGRADES, UPGRADE_TIME,
   unitUpgradeCost, WALLS } from './baseMenuDefs.js';
 export { WALLS } from './baseMenuDefs.js';   // fb/citywalls
@@ -552,7 +553,7 @@ export function actionDefinitions(base) {
       // command); production runs in the order queued
       baseMenu: 2, repairButtons: false, productionOrder: 'queued', engineerUpgrades: ENGINEER_UPGRADES, perimeterPaths: PERIMETER_PATHS,
       perimeterCost: PERIMETER_COST, perimeterTime: PERIMETER_TIME, perimeterPost: PERIMETER_POST, perimeterGain: PERIMETER_LEVEL_GAIN, centreTurret: CENTRE_TURRET, kit: KIT,
-      terrain: TERRAIN_WORKS, influence: DEFENSE_INFLUENCE, capture: CAPTURE, garrison: GARRISON,
+      terrain: TERRAIN_WORKS, influence: DEFENSE_INFLUENCE, capture: CAPTURE, garrison: GARRISON, infrastructure: INFRASTRUCTURE,
       // 2026-11-19 (client hover card: "slopes needed for pathfinding"): steepest climbable gradient (rise over run) per
       // movement class, wide-river flow, and who wades; read live from the navigation so the card never goes stale
       mobility: { maxGradient: { ...MAX_GRADIENT }, wadeInfantry: true, wideRiverNeedsBridge: ['wheeled', 'tracked'],

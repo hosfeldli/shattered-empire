@@ -36,11 +36,12 @@ function crossing(w, t, reach) {
 
 // worldart 2026-12-23: `kinds` ([road type, condition] per further crossing) lets the bridge captures ('fbbridges') lay
 // intact timber and paved crossings instead of the damaged and destroyed ones.
-export function stageRoads(game, center, kinds = [[1, 30], [2, 0], [4, 100]]) {
+// fb/infra: `accept` (optional) limits the river hexes considered (the 'fbinfra' staging bridges deep rivers).
+export function stageRoads(game, center, kinds = [[1, 30], [2, 0], [4, 100]], accept = null) {
   const w = game.world;
   // river hexes near the centre, nearest first, whose crossing reaches dry land within 4 hexes on both sides
   const rivers = [];
-  for (let t = 0; t < N; t++) if (w.river[t] && !isWater(w.terr[t])) rivers.push(t);
+  for (let t = 0; t < N; t++) if (w.river[t] && !isWater(w.terr[t]) && (!accept || accept(t))) rivers.push(t);
   rivers.sort((a, b) => distance(centerOf(a), center) - distance(centerOf(b), center));
   let main = null, at = -1;
   for (const t of rivers.slice(0, 400)) { const c = crossing(w, t, 4); if (c) { main = c; at = t; break; } }

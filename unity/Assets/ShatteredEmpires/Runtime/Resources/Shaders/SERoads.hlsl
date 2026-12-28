@@ -10,7 +10,7 @@
 //   512 ruined: a stretch the server reports destroyed (road edge cond 0), cratered and broken up;
 //   1024 disc: a junction patch, where uv0.x is a radial ramp (1 at the centre, 0 at the rim): a = 1 - uv.x, no ruts;
 //   2048 deck: a bridge deck (timber planks on a dirt road's bridge; on a paved one asphalt with an expansion joint).
-// The low four bits stay the SurfaceKind: 10 soil (dirt and gravel tracks), 5 asphalt (paved roads), 0 paint.
+// The low four bits stay the SurfaceKind: 10 soil (dirt tracks), 11 rock (fb/infra: gravel roads), 5 asphalt (paved roads), 0 paint.
 // Everything is procedural in world space (ALU plus the shared battle-damage and ground-state maps): rutted dirt with a
 // grassy crown, puddles and loose stones; oxidised, cracked and patched asphalt with polished wheel paths, potholes and
 // crumbling edges; grass verges; damp ditches; shell damage from the battle mask (churn breaks the surface into slabs
@@ -251,6 +251,22 @@ half3 SE_Road(half3 albedo, float3 wp, uint surface, float2 uv, inout half heigh
             gloss = lerp(gloss, wet * .5h, broken);
             if (ruined && SEY_Noise(p * 11.0) * .7 + slab.y * .3 < churn * .45) clip(-1);
         }
+    }
+    else if (kind == 11u)
+    {
+        // fb/infra: a gravel road (the Infrastructure tool's middle quality, surface kind Rock): a graded, cambered bed of
+        // crushed stone, no ruts and no grassy crown, a clean edge settling into the verge
+        float2 st = SER_Cells(p * 110.0);
+        half stone = (half)(1.0 - smoothstep(.10, .24, st.x)) * (half)near;
+        col *= (half)(.90 + .16 * SEY_Noise(p * 9.0) + .20 * (fine - .5) * near);
+        col = lerp(col, SER_Gravel * (half)(.85 + .4 * st.y), stone * .6h);
+        height = (half)(1.0 - c * c * .4) + stone * .3h;
+        float wob = SER_TrackWobble(p) * .4;
+        if (!disc && e > .93 + wob) clip(-1);
+        col = lerp(col, col * half3(.84h, .84h, .78h), (half)smoothstep(.70, .93 + wob, e) * .5h);
+        col = lerp(col, SER_Mud * (half)(.75 + .5 * SEY_Noise(p * 25.0)), churn * .7h);
+        height -= churn * (half)SEY_Noise(p * 20.0) * .8h;
+        if (ruined && SER_DirtHole(p, 1.0, churn, true)) clip(-1);
     }
     else
     {

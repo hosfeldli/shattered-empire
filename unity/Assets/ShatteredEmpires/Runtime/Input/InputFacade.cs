@@ -77,7 +77,7 @@ namespace SE.Runtime.Input
             new ActionDef { Id = "commands", Label = "Unit command wheel (optional)", Default = KeyCode.C },
             new ActionDef { Id = "upgrade_base", Label = "Upgrade base tier (base wheel open)", Default = KeyCode.U },
             new ActionDef { Id = "build", Label = "Build wheel", Default = KeyCode.B },
-            new ActionDef { Id = "terrain", Label = "Terrain wheel", Default = KeyCode.T },
+            new ActionDef { Id = "terrain", Label = "Infrastructure wheel", Default = KeyCode.T },
             new ActionDef { Id = "brush_smaller", Label = "Terrain brush: smaller (while painting terrain)", Default = KeyCode.LeftBracket },
             new ActionDef { Id = "brush_larger", Label = "Terrain brush: larger (while painting terrain)", Default = KeyCode.RightBracket },
             new ActionDef { Id = "minimap_zoom", Label = "Minimap: zoom", Default = KeyCode.Z },

@@ -389,7 +389,7 @@ namespace SE.Runtime.Session
         /// <summary>After a stroke is sent: Shift keeps the tool (only the stroke resets), otherwise the tool ends.</summary>
         static bool KeepToolAfterStroke => InputFacade.Shift;
 
-        struct StrokePart { public float Ax, Az, Bx, Bz, Face; public bool Ok, Segment; }
+        struct StrokePart { public float Ax, Az, Bx, Bz, Face; public bool Ok, Segment; public int Bridge; }   // fb/infra: Bridge = the span's bridge type id
         StrokePart[] strokeParts = new StrokePart[64];
         int strokePartCount, strokeAccepted;
         string lineHint = "";
@@ -413,7 +413,7 @@ namespace SE.Runtime.Session
                 if (strokeParts.Length < strokePartCount + parts.Count) System.Array.Resize(ref strokeParts, Mathf.NextPowerOfTwo(strokePartCount + parts.Count));
                 foreach (var p in parts)
                     strokeParts[strokePartCount++] = road
-                        ? new StrokePart { Ax = ProtocolDecoder.Float(p["from"]?["x"]), Az = ProtocolDecoder.Float(p["from"]?["z"]), Bx = ProtocolDecoder.Float(p["to"]?["x"]), Bz = ProtocolDecoder.Float(p["to"]?["z"]), Ok = pass == 0, Segment = true }
+                        ? new StrokePart { Ax = ProtocolDecoder.Float(p["from"]?["x"]), Az = ProtocolDecoder.Float(p["from"]?["z"]), Bx = ProtocolDecoder.Float(p["to"]?["x"]), Bz = ProtocolDecoder.Float(p["to"]?["z"]), Ok = pass == 0, Segment = true, Bridge = ProtocolDecoder.Int(p["bridge"]) }
                         : new StrokePart { Ax = ProtocolDecoder.Float(p["x"]), Az = ProtocolDecoder.Float(p["z"]), Face = ProtocolDecoder.Float(p["facing"]), Ok = pass == 0 };
             }
         }
@@ -424,6 +424,7 @@ namespace SE.Runtime.Session
             worldStroke.Clear(); trenchToken++; trenchReverse = false;
             SetStrokePreview(null, false);
             StrokePreviewReason = null; StrokePreviewSkipped = 0;
+            ResetInfra();   // fb/infra: the two-click anchor and the preview's extras (Commander.Infrastructure.cs)
         }
 
         /// <summary>Road / trench list prices per accepted link or hex (the server's roadBuild / trenchLine).</summary>
@@ -436,6 +437,7 @@ namespace SE.Runtime.Session
         public string StrokeChipText()
         {
             bool road = Current == Mode.Road;
+            if (road && session.ActionRts) return InfraChipText();   // fb/infra: the Infrastructure tool's chip (Commander.Infrastructure.cs)
             int unit = road ? RoadLinkPrice : TrenchHexPrice;
             string per = road ? "link" : "segment";
             var plan = actionTrenchPreview;
@@ -664,7 +666,8 @@ namespace SE.Runtime.Session
             // BuildFieldPreview in Commander.FieldPreview.cs)
             if (lineDrag) { }
             else if (Current == Mode.Trench && dragging && worldStroke.Count >= 2) { }
-            else if (Current == Mode.Trench || Current == Mode.Road)
+            else if (Current == Mode.Road) DrawInfraGhost();   // fb/infra: the road / bridge ghost (Commander.Infrastructure.cs)
+            else if (Current == Mode.Trench)
             {
                 for (int k = 1; k < worldStroke.Count; k++) Line(worldStroke[k - 1], worldStroke[k], Amber, .028f);
                 // accepted parts green, skipped parts red (they are left out when the stroke is committed); parsed once per reply

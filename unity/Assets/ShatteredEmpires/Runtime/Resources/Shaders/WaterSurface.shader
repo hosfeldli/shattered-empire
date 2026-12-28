@@ -168,7 +168,10 @@ Shader "SE/WaterSurface"
                     slope += (float2)WaveSlope(wc) * .32 * nearDetail;
                 }
                 slope *= swell * lerp(1.0, .4, smoothstep(25.0, 150.0, viewDistance));
-                slope *= lerp(1.0, .55, river);   // rivers: smoother, the flow reads in the scrolling
+                // fb/infra (item 2): ChunkMeshJob marks a river's class in green: 1 a shallow ford (choppy, rippled over its
+                // gravel bed), 0 a deep river (a smoother, faster, glassy pull)
+                half ford = river * i.color.g, deepRiver = river * (1.0h - i.color.g);
+                slope *= lerp(1.0, .55, river) * (1.0 + ford * 1.25) * (1.0 - deepRiver * .15);   // rivers: smoother, the flow reads in the scrolling
                 // weather (world pass 2026-12-12): gusts and storms roughen the water; gust fronts run downwind as darker
                 // cat's-paws; rain rings where it is raining
                 half4 wx = SE_WeatherAt(p);
@@ -187,6 +190,11 @@ Shader "SE/WaterSurface"
                 body = lerp(body, half3(.048h, .070h, .058h), river * .45h);   // silty running water
                 half opacity = lerp(.16h, .965h, (half)(1.0 - exp(-physicalDepth * 8.0)));
                 opacity = lerp(opacity, max(opacity, .55h + depthK * .4h), river);
+                // fb/infra: a ford is pale and clear (its pebbled bed shows through); a deep river dark and opaque
+                body = lerp(body, half3(.17h, .29h, .26h), ford * .85h);
+                opacity = lerp(opacity, .34h + depthK * .22h, ford);
+                body = lerp(body, half3(.008h, .024h, .040h), deepRiver * .75h);
+                opacity = lerp(opacity, max(opacity, .95h), deepRiver);
                 // artaudit 2026-12-23: open sea (the depth's .9 cap) is opaque, as the ocean beyond the map is, so the map's edge
                 // shows no tone step where the two meet (the 3.5% of sea floor showing through was all that differed)
                 opacity = lerp(opacity, 1.0h, (half)smoothstep(.6, .88, physicalDepth) * (1.0h - river));
@@ -244,6 +252,9 @@ Shader "SE/WaterSurface"
                     foamCover = river > .5h ? coverage : smoothstep(0.0h, .0025h, (half)physicalDepth);
                 }
                 shoreFoam *= lerp(1.0h, .35h, river);
+                // fb/infra: a ford breaks into white riffles over its gravel; a deep river shows thin streaks drawn downstream
+                shoreFoam = max(shoreFoam, ford * smoothstep(.58h, .86h, foamField) * .6h);
+                shoreFoam = max(shoreFoam, deepRiver * smoothstep(.86h, .97h, (half)(wa.a * .6 + wb.a * .4)) * .28h);
                 // whitecaps: broken foam on the crests in strong wind and storms (open water, not rivers)
                 // (sparse: broken streaks on the crests, never a white sheet, even in a gale)
                 half crest = smoothstep(.70h, .92h, foamField * .6h + wa.a * .25h + paw * .25h);

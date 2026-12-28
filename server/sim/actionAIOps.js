@@ -498,25 +498,31 @@ export function corridors(game, civ, p, home, target, count) {
  * strategic reserve plus 120), then the order; a refusal backs off 90 s, 180 s, ... up to 8 min; an ordered road is
  * not re-planned for 10 minutes. One map-wide search per call, so this runs only when a crossing is needed.
  */
-export function bridgeToward(game, civ, p, from, to, key) {
+/** fb/infra: the bridge type cut-off vehicles need: a girder bridge for tanks and other tracked hulls (or when unknown),
+ * otherwise the cheaper timber trestle (wheeled vehicles). Infantry swim, so the AI never needs a footbridge. */
+export const aiBridgeKind = (units) => (!units || !units.length || units.some((u) => ACTION_UNITS[u.type]?.move === 'tracked') ? 'girder' : 'trestle');
+
+export function bridgeToward(game, civ, p, from, to, key, units = null) {
+  // the road itself is paved (the AI's links carry its whole army)
+  const bridge = aiBridgeKind(units);
   const route = engineersApi.roadRouteBetween || basesApi.roadRouteBetween;
   if (typeof route !== 'function') return null;
   const roads = p.roads ??= {};
   const r = roads[key] ??= { tries: 0, next: 0 };
   if (r.ok && game.time - r.at < 600 || game.time < r.next) return r;
   const backoff = (code) => { r.ok = false; r.error = code; r.tries++; r.next = game.time + Math.min(480, 45 * 2 ** r.tries); return r; };
-  let plan = route(game, civ, from, to, { preview: true });
+  let plan = route(game, civ, from, to, { preview: true, bridge });
   // the far end may lie in hostile, unseen or other players' ground: then bridge as far as the rules allow (60 %, 35 %)
   const far = to;
   for (const f of [.6, .35]) {
     if (!plan?.error || !['territory', 'hostile', 'hidden', 'length', 'foundation', 'blocked'].includes(plan.code)) break;
     to = game.lerpPoint(from, far, f);
-    plan = route(game, civ, from, to, { preview: true });
+    plan = route(game, civ, from, to, { preview: true, bridge });
   }
   if (plan?.error) return backoff(plan.code);
   const reserve = (p.nuke?.saving && p.nuke.reserve?.materials) || 0;
   if (civ.res.materials - (plan.cost?.materials || 0) < reserve + 120) { r.error = 'funds'; r.next = game.time + 30; return r; }
-  const done = route(game, civ, from, to);
+  const done = route(game, civ, from, to, { bridge });
   if (done?.error) return backoff(done.code);
   r.ok = true; r.at = game.time; r.tries = 0; r.error = null;
   if (done.bridges) note(game, p, `Engineers ordered to bridge the river (${done.bridges} bridge segment${done.bridges > 1 ? 's' : ''}).`);
@@ -868,7 +874,7 @@ export function runOperation(game, civ, p, owned, enemy, home, target) {
   const rally = assault[0]?.rally || target;
   const cut = pool.filter((u) => !isAir(u) && ACTION_UNITS[u.type].move !== 'infantry' && !canReach(game, u, rally));
   if (cut.length) {
-    const road = bridgeToward(game, civ, p, home, rally, 'op:' + target.id);
+    const road = bridgeToward(game, civ, p, home, rally, 'op:' + target.id, cut);
     if (!op.riverNoted) { op.riverNoted = true; note(game, p, `${cut.length} vehicles cannot cross the river; infantry lead the attack.`); }
     op.cutOff = road?.ok ? 'road' : 'waiting';
   } else if (op.cutOff) {

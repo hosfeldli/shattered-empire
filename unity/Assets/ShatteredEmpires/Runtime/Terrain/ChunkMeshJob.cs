@@ -1596,7 +1596,12 @@ namespace SE.Runtime.Landscape
                         int d = (Geo[i * 6 + 5] & 7) - 1;
                         int nb = Nb[i * 6 + d];
                         bool stream = (GeoFlags[i] & 1) == 0;
-                        float half = ChannelWidth(i), endHalf = IsChannel(nb) ? ChannelWidth(nb) : half;
+                        // fb/infra (item 2): the server's river class (geo byte 5 bit 3): a deep river (vehicles need a bridge)
+                        // is dark, fast and steep-banked; a shallow river (a ford for every unit) is pale and rippled over a
+                        // gravel bed, with gravel bars along its banks, and a little wider
+                        bool deep = !stream && (Geo[i * 6 + 5] & 8) != 0;
+                        float widen = stream || deep ? 1f : 1.12f;
+                        float half = ChannelWidth(i) * widen, endHalf = IsChannel(nb) ? ChannelWidth(nb) * widen : half;
                         ChannelSpline(i, cx, out var from, out var to, out var startTangent, out var endTangent);
                         bool source = !HasChannelUpstream(i);
                         bool fadeEnd = !IsChannel(nb) && !(nb >= 0 && Known[nb] != 0 && (v.IsLake(nb) || v.IsSea(nb)));
@@ -1605,10 +1610,11 @@ namespace SE.Runtime.Landscape
                         byte* coveredByLake = stackalloc byte[13];
                         // a channel: banks at the shoreline (depth 0, so they fade into the ground) and
                         // a deeper middle; r = 1 marks running water (silty colour, little foam)
-                        var bank = Pack(new float3(1, 1, 1), 0);
-                        // deep rivers (flow bucket 2+, about the server's vehicle ford limit) read darker in the middle
-                        var mid = Pack(new float3(1, 1, 1), stream ? 0.18f : (Geo[i * 6 + 4] >> 4) >= 2 ? 0.56f : 0.42f);
-                        float flowSpeed = stream ? .55f : math.min(1f, .55f + (Geo[i * 6 + 4] >> 4) * .12f);
+                        // (green 0 marks a deep river for WaterSurface.shader, green 1 a shallow ford)
+                        float cls = deep ? 0f : 1f;
+                        var bank = Pack(new float3(1, cls, 1), 0);
+                        var mid = Pack(new float3(1, cls, 1), stream ? 0.18f : deep ? 0.80f : 0.24f);
+                        float flowSpeed = stream ? .55f : deep ? math.min(1.25f, .9f + (Geo[i * 6 + 4] >> 4) * .1f) : .5f;
                         for (int s = 0; s <= 12; s++)
                         {
                             float t = s / 12f;
@@ -1645,15 +1651,16 @@ namespace SE.Runtime.Landscape
                             for (int shoreSide = -1; shoreSide <= 1; shoreSide += 2)
                                 for (int edge = 0; edge < 2; edge++)
                                 {
-                                    var margin = p + side * shoreSide * (edge == 0 ? .73f : 1.38f);
+                                    // fb/infra: a ford's broad gravel bars, a deep river's narrow, steep, dark banks
+                                    var margin = p + side * shoreSide * (edge == 0 ? (deep ? .80f : stream ? .73f : .95f) : (deep ? 1.28f : stream ? 1.38f : 1.78f));
                                     float gy = v.GroundHeight(margin.x, margin.y) + .0015f;
                                     var pos = new float3(margin.x - OriginX, gy, -margin.y);
                                     int cell = HexMath.TileAt(margin.x, margin.y, W, H, WrapFlag != 0);
                                     int dryCell = cell >= 0 && Known[cell] != 0 ? cell : i;
                                     BlurAttrs(v, dryCell, margin.x, margin.y, out var dry, out var dryBio);   // shoreline: the same blended ground as beside it
-                                    var tint = edge == 0 ? new float3(.40f, .38f, .32f) : dry;
-                                    // the inner margin is wet earth (Terrain.shader wet band); the outer one dry ground
-                                    hv[vh++] = new TerrainVertex { Position = pos, Normal = Normal(v, margin.x, margin.y), Color = Pack(tint, edge == 0 ? .62f : 1f), Biome = edge == 0 ? default : PackBiome(dryBio) };
+                                    var tint = edge == 0 ? (deep ? new float3(.17f, .15f, .12f) : stream ? new float3(.40f, .38f, .32f) : new float3(.64f, .61f, .53f)) : dry;
+                                    // the inner margin is wet earth (Terrain.shader wet band), on a ford pale dry gravel; the outer one dry ground
+                                    hv[vh++] = new TerrainVertex { Position = pos, Normal = Normal(v, margin.x, margin.y), Color = Pack(tint, edge == 0 ? (deep ? .85f : stream ? .62f : .96f) : 1f), Biome = edge == 0 ? default : PackBiome(dryBio) };
                                     bmin = math.min(bmin, pos); bmax = math.max(bmax, pos);
                                 }
                         }

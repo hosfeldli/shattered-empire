@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 
 globalThis.SE_MAP_SIZE = 104;
 globalThis.SE_WRAP = false;
+globalThis.SE_RELIEF = 0;   // fb/infra: seed-tuned Mire scenarios (hive spots, open ground by the map edge) keep the ground without the relief pass
 const { ActionGame } = await import('../server/sim/actionGame.js');
 const { serializeGame, restoreGame, stateHash } = await import('../server/sim/persist.js');
 const { tileAt } = await import('../server/sim/actionNavigation.js');

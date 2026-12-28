@@ -27,6 +27,7 @@
 import { W, H, N } from './constants.js';
 import { NB, qOf, rOf } from './hex.js';
 import { fbm, hash2 } from './rng.js';
+import { MinHeap } from './world.js';
 import { SKETCH_GEN, climateOf, forestLevelOf, reliefOf, waterOf } from './sketchMaps.js';
 
 export const LAYOUTS = Object.freeze(['open', 'lanes', 'canyons', 'highlands', 'rivers', 'lakes', 'islands']);
@@ -41,6 +42,20 @@ const SQ3 = Math.sqrt(3);
 const CX = SQ3 * (W - .5) / 2, CZ = 1.5 * (H - 1) / 2;
 /** Test hook: scales the forest masses (0 turns them off, for before / after measurements). */
 export const MASS_SCALE = +(globalThis.SE_FOREST_MASS ?? globalThis.process?.env?.SE_FOREST_MASS ?? 1);
+/**
+ * fb/infra 2026-12-28 (user: "make the default map generator have more interesting ground level height changes"): the open
+ * ground's relief, in sector space like every macro feature (every seat gets the same ground). Four fields over the base
+ * swells: rolling hills, ridgelines (a ridged field, only where a coarse mask allows), terraces (a broad field stepped into
+ * level shelves with short escarpments, so low plateaus and benches read from the camera) and dales (broad, gentle
+ * depressions that drain into the valleys). The relief never lifts lowland into the hills class (it tops out in a level
+ * plateau just under it) nor sinks it toward the water, fades out where the layout shaped the ground (ridges, passes,
+ * cliffs, valleys, lake shores), and every slope it makes stays well inside the wheeled climb limit (a limiter pass after
+ * erosion, RELIEF_GRADE). The aprons (starts, expansions, the centre) are levelled after it, as before.
+ * Test hook: SE_RELIEF scales it (0 turns it off, the generator as it was: before / after measurements).
+ */
+export const RELIEF_SCALE = +(globalThis.SE_RELIEF ?? globalThis.process?.env?.SE_RELIEF ?? 1);
+/** The steepest step (elevation per hex) the relief may leave between two lowland hexes: about 80 % of the wheeled limit. */
+export const RELIEF_GRADE = .135;
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
@@ -74,6 +89,7 @@ export function generateProcedural(w, nCivs, rawGen = null) {
   const passW = layout === 'canyons' ? (n >= 6 ? 5 : 3.4) : 6;
   const r0 = n === 2 ? R * .17 : R * .3;                 // where the boundary spines start (the centre stays open)
   const elev = w.elev, moist = w.moist, temp = w.temp;
+  const reliefAdded = RELIEF_SCALE > 0 ? new Float32Array(N) : null;   // fb/infra: what the relief added per hex (the pit guard)
   const sSeed = seed + 4021;                             // sector-space noise
   const wSeed = seed + 9127;                             // world-space detail noise
 
@@ -120,6 +136,7 @@ export function generateProcedural(w, nCivs, rawGen = null) {
     const copse = Math.hypot(a - Ea, b - 13);
     if (copse < 7) m += .26 * smooth(1 - copse / 7);
 
+    const eLow = e;   // fb/infra: the ground before the layout shaped it (the relief fades where the layout changed it)
     // ---- the layout
     if (layout === 'lanes' || layout === 'canyons') {
       if (ab > r0 && ab < R * .95) {
@@ -178,6 +195,22 @@ export function generateProcedural(w, nCivs, rawGen = null) {
       m += (fbm(a / 9, b / 9, sSeed + 9, 3) - .5) * .18;
     }
 
+    // fb/infra: the open ground's relief (RELIEF_SCALE)
+    if (RELIEF_SCALE > 0 && layout !== 'islands') {
+      const k = RELIEF_SCALE * Math.min(1.5, rk);
+      // (fbm sits mostly within .5 +- .15: each field is scaled from that spread)
+      const roll = (fbm(a / 7.5, b / 7.5, sSeed + 21, 3) - .5) * .5;
+      // ridgelines: narrow crests where a broad field crosses its middle value, only where a coarse mask allows
+      const rn = fbm(a / 13, b / 13, sSeed + 22, 3);
+      const ridge = .14 * smooth(1 - Math.abs(rn - .5) / .05) * smooth((fbm(a / 21, b / 21, sSeed + 23, 2) - .47) / .1);
+      // terraces: level shelves a step (.07) apart, each ending in a short escarpment
+      const tf = (fbm(a / 17, b / 17, sSeed + 24, 3) - .5) * 11, step = Math.floor(tf), fr = tf - step;
+      const terrace = (step + smooth((fr - .86) / .14) + .4) * .07;   // (+.4: the floor of a centred field averages -.4 steps)
+      const dale = -.08 * smooth((fbm(a / 15, b / 15, sSeed + 25, 2) - .55) / .1);
+      const shaped = Math.abs(e - eLow);
+      const rel = (roll + ridge + terrace + dale + .004) * k * (1 - smooth(shaped / .08));
+      if (e < .34 && e > .02) { const e0 = e; e = clamp(e + rel, Math.min(e, .05), Math.max(e, .335)); reliefAdded[i] = e - e0 || 1e-6; }
+    }
     // the planned aprons: the start, its natural expansion and the centre stand on level, dry, open ground
     if (dA < 15) { e = e + (.15 - e) * smooth(1 - (dA - 9) / 6); if (dA < 10) m = Math.min(m, .44); }
     if (dE < 10) { e = e + (.15 - e) * smooth(1 - (dE - 6) / 4); if (dE < 7) m = Math.min(m, .45); }
@@ -213,6 +246,8 @@ export function generateProcedural(w, nCivs, rawGen = null) {
     }
     for (let i = 0; i < N; i++) elev[i] += delta[i];
   }
+  // fb/infra: the relief's slopes stay inside the wheeled climb limit (two lowland hexes, both under the hills class)
+  if (RELIEF_SCALE > 0) { limitLowlandGrade(elev, RELIEF_GRADE); guardReliefPits(elev, reliefAdded, .6 * .045 / (water.lake || 1)); }
   const nonSea = countLand(elev);
   w.noRivers = !gen.rivers || water.dry; w.noLakes = !gen.lakes || water.dry;
   w.flowScale = water.flow / Math.min(5, Math.max(1, nonSea / 2600)) * (layout === 'rivers' ? 1.25 : 1);
@@ -223,6 +258,7 @@ export function generateProcedural(w, nCivs, rawGen = null) {
     if (e <= .02 || e > .5 || w.flow[i] < 14) continue;
     elev[i] = Math.max(.02, e - Math.min(.07, .011 * Math.log2(1 + w.flow[i] / 14)));
   }
+  if (RELIEF_SCALE > 0) guardReliefPits(elev, reliefAdded, .6 * .045 / (water.lake || 1));   // fb/infra: and again once the valleys are carved
 
   // ---- the plan, in world coordinates; the aprons are levelled again after erosion
   const at = (k, aa, bb) => {
@@ -254,6 +290,7 @@ export function generateProcedural(w, nCivs, rawGen = null) {
   for (const p of expansions) level(p, 6.5, 10, .15);
   if (layout !== 'highlands') level({ x: CX, z: CZ }, 7, 12, .16);
 
+  if (RELIEF_SCALE > 0) guardReliefPits(elev, reliefAdded, .6 * .045 / (water.lake || 1));   // fb/infra: and once the aprons are level
   // ---- climate (biome), hydrology, classes
   for (let i = 0; i < N; i++) {
     const q = qOf(i), r = rOf(i);
@@ -278,6 +315,70 @@ function segDist(px, pz, ax, az, bx, bz) {
   const dx = bx - ax, dz = bz - az, l = dx * dx + dz * dz || 1;
   const t = clamp(((px - ax) * dx + (pz - az) * dz) / l, 0, 1);
   return Math.hypot(px - ax - dx * t, pz - az - dz * t);
+}
+
+/** Pull apart-lying lowland neighbours together until no step between two lowland hexes exceeds `grade` (a few sweeps). */
+function limitLowlandGrade(elev, grade) {
+  const low = (v) => v > .02 && v < .34;
+  for (let pass = 0; pass < 6; pass++) {
+    let moved = 0;
+    for (let i = 0; i < N; i++) {
+      if (!low(elev[i])) continue;
+      for (let k = 0; k < 3; k++) {
+        const j = NB[i * 6 + k];
+        if (j < 0 || !low(elev[j])) continue;
+        const d = elev[i] - elev[j];
+        if (Math.abs(d) <= grade) continue;
+        const mv = (Math.abs(d) - grade) * .5 * Math.sign(d);
+        elev[i] -= mv; elev[j] += mv; moved++;
+      }
+    }
+    if (!moved) break;
+  }
+}
+
+/** Water depth a depression would hold (priority flood from the sea and the map edge): filled level minus the ground. */
+function pitDepth(elev) {
+  const filled = new Float32Array(N), done = new Uint8Array(N), heap = new MinHeap();
+  for (let i = 0; i < N; i++) {
+    const q = qOf(i), r = rOf(i);
+    if (elev[i] < 0 || q === 0 || r === 0 || q === W - 1 || r === H - 1) { filled[i] = elev[i]; done[i] = 1; heap.push(i, elev[i]); }
+  }
+  while (heap.size) {
+    const i = heap.pop();
+    for (let k = 0; k < 6; k++) {
+      const n = NB[i * 6 + k]; if (n < 0 || done[n]) continue;
+      done[n] = 1; filled[n] = Math.max(elev[n], filled[i] + 1e-5); heap.push(n, filled[n]);
+    }
+  }
+  for (let i = 0; i < N; i++) filled[i] -= elev[i];
+  return filled;
+}
+
+/**
+ * fb/infra: the relief must not drown the open ground. A dale or a terrace basin is a closed hollow; deeper than the
+ * hydrology's lake threshold (.045) it would become a lake, a new obstacle on the approaches. Hollows the relief deepened
+ * are raised until they hold at most .03 (a dip, not a lake), never above the ground the layout itself painted there.
+ */
+function guardReliefPits(elev, added, hold = .03) {
+  // the hollows the ground had without the relief keep their depth (their lakes are the layout's)
+  // (measured once, on the first call: the painted ground less the relief; the carve and the aprons come later)
+  let before = guardReliefPits.before;
+  if (!before || before.length !== N || guardReliefPits.seedOf !== added) {
+    const plain = new Float32Array(N);
+    for (let i = 0; i < N; i++) plain[i] = elev[i] - added[i];
+    before = guardReliefPits.before = pitDepth(plain); guardReliefPits.seedOf = added;
+  }
+  for (let pass = 0; pass < 3; pass++) {
+    const depth = pitDepth(elev);
+    let raised = 0;
+    for (let i = 0; i < N; i++) {
+      if (elev[i] < 0) continue;
+      const lift = depth[i] - Math.max(hold, before[i]);
+      if (lift > 1e-4) { elev[i] += lift; raised++; }
+    }
+    if (!raised) break;
+  }
 }
 
 function countLand(elev) { let n = 0; for (let i = 0; i < N; i++) if (elev[i] >= 0) n++; return n; }

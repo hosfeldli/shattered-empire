@@ -27,7 +27,8 @@ namespace SE.Runtime.Cities
         public static bool[] Occupied = Array.Empty<bool>();
         public static bool Built(int t) => t >= 0 && t < Occupied.Length && Occupied[t];
 
-        public static float Width(int cls) => cls == 1 ? .115f : cls == 2 ? .235f : cls == 3 ? .34f : .09f;
+        // fb/infra: class 5 is the Infrastructure tool's gravel road (server infrastructure.js), between the dirt track and paved
+        public static float Width(int cls) => cls == 1 ? .115f : cls == 2 ? .235f : cls == 3 ? .34f : cls == 5 ? .185f : .09f;
 
         static float H(int a, int b) => CityRenderer.Hash(a, b);
 

@@ -6,7 +6,7 @@ import { centerOf, distance, HEAVY_GROUND, LIGHT_GROUND, structureOnSegment, til
 import { moveGroup, stopUnit } from './actionOrders.js';
 import { emit } from './combat.js';
 import { applyTerrain, engineerStep as baseEngineers } from './actionEngineers.js';
-import { roadEdgesCost } from './actionMap.js';
+import { BRIDGE_BY_ID, bridgeOf, bridgeSegment, crossingAt, edgePrice, edgeServes, qualityOf, roadLevel } from './infrastructure.js';   // fb/infra
 
 // Supply caches on the map (game.materialCaches: the name predates energy caches, which share the map since
 // 2026-11-19). A record: { id, x, z, tile, resource: 'materials' | 'energy', amount (left), max, active, replenishes,
@@ -229,8 +229,33 @@ const ROAD_SKIP = {
  * kept; edges that cannot (not visible, outside your territory, in a base foundation, through a building, a
  * hostile compound) are skipped and listed in `skipped` ({ from, to, why }). Refused only when nothing remains.
  */
-export function roadBuild(game, civ, points, preview = false) {
+export function roadBuild(game, civ, points, preview = false, opts = {}) {
+  // fb/infra: the Infrastructure tool's road quality and bridge type (defaults: paved road, girder bridge, as before)
+  const quality = qualityOf(opts.quality), bridgeKind = bridgeOf(opts.bridge);
+  const w = game.world;
+  // a one-click crossing (bridge mode): the shortest way across the river nearest the point, bank to bank
+  if (opts.crossing && points.length >= 1) {
+    const across = crossingAt(w, NB, tileAt, centerOf, points[points.length - 1], 5);
+    if (!across) return { error: 'No river crossing there: click on a river, or draw the bridge from bank to bank.', code: 'crossing' };
+    points = across.map(centerOf);
+  }
   if (points.length < 2) return { error: 'Draw a road between two known locations.' };
+  // snapping: an end within one hex of an existing road joins it (the stroke starts or ends on the road hex)
+  // (a one-click crossing's ends are its banks already: never snapped, or a bank beside a bridge would move onto it)
+  if (opts.snap !== false && !opts.crossing) {
+    for (const k of [0, points.length - 1]) {
+      const t = tileAt(points[k].x, points[k].z);
+      if (t < 0 || w.road[t]) continue;
+      let best = -1, bd = Infinity;
+      for (let d = 0; d < 6; d++) {
+        const n = NB[t * 6 + d];
+        if (n < 0 || !w.road[n] || w.river[n]) continue;   // never onto a bridge's river hex
+        const c = centerOf(n), dd = distance(c, points[k]);
+        if (dd < bd && dd < 1.25) { bd = dd; best = n; }
+      }
+      if (best >= 0) points[k] = centerOf(best);
+    }
+  }
   const edges = new Map(), skipped = [], why = {}, labels = {};
   let seenTiles = 0;
   const skip = (from, to, code, label) => {
@@ -241,7 +266,8 @@ export function roadBuild(game, civ, points, preview = false) {
   for (let i = 1; i < points.length; i++) {
     const a = tileAt(points[i - 1].x, points[i - 1].z), b = tileAt(points[i].x, points[i].z);
     if (a < 0 || b < 0 || distance(points[i - 1], points[i]) > 42) return { error: 'Choose a shorter road route on the map.' };
-    const route = game.nav.strategic(a, b, HEAVY_GROUND, true);
+    // a crossing's hexes are neighbours in a line across the river: laid as they are, never routed round by the bank
+    const route = opts.crossing && a !== b ? [a, b] : game.nav.strategic(a, b, HEAVY_GROUND, true);
     if (!route) { why.route = (why.route || 0) + 1; continue; }
     for (let k = 1; k < route.length; k++) {
       const from = route[k - 1], to = route[k];
@@ -252,7 +278,7 @@ export function roadBuild(game, civ, points, preview = false) {
       const foreign = (t) => game.world.owner[t] >= 0 && game.world.owner[t] !== civ.id;
       if (foreign(from) || foreign(to)) { skip(from, to, 'territory'); continue; }
       if (game.sites.some((s) => s.hq && game.hostile(civ.id, s.owner) && (distance(s, centerOf(from)) < 2.7 || distance(s, centerOf(to)) < 2.7))) { skip(from, to, 'hostile'); continue; }
-      const existing = game.roads.usable(from, to); if (existing?.type >= 2 && existing.cond >= 95) continue;
+      const existing = game.roads.usable(from, to); if (edgeServes(w, from, to, existing, quality, bridgeKind)) continue;
       const foundation = crossesFoundation(game, from, to);
       if (foundation) {
         if (existing) continue;   // a hub spoke already serves the base: the route joins it, nothing is laid inside
@@ -263,7 +289,7 @@ export function roadBuild(game, civ, points, preview = false) {
       const wall = structureOnSegment(game, centerOf(from), centerOf(to), .16, { outposts: false });
       if (wall) { skip(from, to, 'blocked', `The road route runs through ${wall.label}: draw it around the structure.`); continue; }
       if (game.roadProjects.some((p) => p.edges?.some((e) => e.a === from && e.b === to || e.a === to && e.b === from))) continue;
-      edges.set(key, { a: from, b: to });
+      edges.set(key, { a: from, b: to, type: quality.type, bridge: bridgeSegment(w, from, to) ? bridgeKind.id : 0 });
       if (++seenTiles > 120) return { error: 'Draw the road in shorter sections.' };
     }
   }
@@ -274,19 +300,24 @@ export function roadBuild(game, civ, points, preview = false) {
     // a preview still carries the skipped edges so the client can draw them red under the refusal
     return preview ? { ...refusal, reply: { t: 'ack', ...refusal, road: { positions: [], skipped, cost: { materials: 0 }, seconds: 0 } } } : refusal;
   }
-  // NAV_BRIDGES.md: bridge segments (an end on a river hex) cost ROAD_BRIDGE_COST, the rest ROAD_EDGE_COST
-  const cost = roadEdgesCost(game.world, edges.values());
-  const positions = [...edges.values()].map((e) => ({ ...e, from: centerOf(e.a), to: centerOf(e.b) }));
-  const seconds = Math.max(3, Math.min(14, edges.size * 1.1));
-  if (preview) return { reply: { t: 'ack', road: { positions, skipped, cost: { materials: cost }, seconds } } };
+  // NAV_BRIDGES.md / fb/infra: each edge is priced by its road quality, a bridge segment (an end on a river hex) by its
+  // bridge type (paved + girder: ROAD_EDGE_COST 15 and ROAD_BRIDGE_COST 40, as before)
+  let cost = 0, work = 0, bridges = 0;
+  for (const e of edges.values()) { const pr = edgePrice(w, e.a, e.b, quality, bridgeKind); cost += pr.cost; work += pr.time; if (pr.bridge) bridges++; }
+  const positions = [...edges.values()].map((e) => ({ ...e, from: centerOf(e.a), to: centerOf(e.b), ...(e.bridge && { bridge: e.bridge }) }));
+  const seconds = Math.max(3, Math.min(20, work * 1.1));
+  // the reply also says where the stroke snapped and how steep it runs (the client's ghost and chip)
+  const grade = positions.length ? Math.max(...positions.map((e) => Math.abs(game.nav.gradeBetween?.(e.a, e.b) ?? 0))) : 0;
+  const info = { quality: quality.key, bridgeKind: bridgeKind.key, bridges, grade: Math.round(grade * 100) / 100, ends: [points[0], points[points.length - 1]] };
+  if (preview) return { reply: { t: 'ack', road: { positions, skipped, cost: { materials: cost }, seconds, ...info } } };
   if (!edges.size) return { error: 'That route already has an operational paved road or construction in progress.' };
   if (civ.res.materials < cost) return { error: `Road construction requires ${cost} Materials.` };
   // review S: the project limit is per player, not shared by every player
   if (game.roadProjects.filter((p) => !p.auto && p.owner === civ.id && p.kind !== 'terrain').length >= 24) return { error: 'Finish an existing road project first.' };
   civ.res.materials -= cost;
   // built by the base engineers, edge by edge (actionEngineers.js)
-  game.roadProjects.push({ id: game.id_(), owner: civ.id, edges: [...edges.values()], left: seconds, total: seconds });
-  return { edges: edges.size, skipped: skipped.length, cost: { materials: cost } };
+  game.roadProjects.push({ id: game.id_(), owner: civ.id, edges: [...edges.values()], left: seconds, total: seconds, quality: quality.key, bridgeKind: bridges ? bridgeKind.key : undefined });
+  return { edges: edges.size, skipped: skipped.length, cost: { materials: cost }, bridges, quality: quality.key, bridgeKind: bridgeKind.key };
 }
 
 export function fieldEconomyStep(game, dt) {
@@ -300,7 +331,15 @@ export function fieldEconomyStep(game, dt) {
       game.notify(p.owner, p.label || 'Terrain works complete.', { kind: 'build', tile: p.tile });
       continue;
     }
-    for (const e of p.edges) game.roads.set(e.a, e.b, 2);
+    // fb/infra: a player's edge carries its road quality and bridge type; automatic links (no type) stay paved girders.
+    // An edge already better than the new one keeps its quality (a dirt track drawn over a paved road changes nothing).
+    for (const e of p.edges) {
+      if (!e.type) { game.roads.set(e.a, e.b, 2); continue; }
+      const old = game.roads.get(e.a, e.b), bridge = bridgeSegment(game.world, e.a, e.b);
+      const type = old && old.cond > 0 && roadLevel(old.type) > roadLevel(e.type) ? old.type : e.type;
+      const kind = bridge ? (old && old.cond > 0 && BRIDGE_BY_ID[old.bridge | 0].level > BRIDGE_BY_ID[e.bridge | 0].level ? old.bridge | 0 : e.bridge | 0) : 0;
+      game.roads.put(e.a, e.b, type, 100, kind);
+    }
     // a finished road crossing a trench keeps it (2026-11-18): the trench hex becomes a covered crossing (plates
     // carry the road over the slot, TRENCHES.md); trenches never affect movement. The trench records' road masks
     // change with the road, so the works are re-sent.

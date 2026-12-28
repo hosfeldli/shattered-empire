@@ -20,7 +20,7 @@ namespace SE.Runtime.Cities
         // and rails take their damaged models; a destroyed crossing (road edge cond 0, RoadBroken) loses the middle of
         // the span, which lies in the river as a collapsed heap, its neighbours left broken.
 
-        enum BridgeStyle { Timber, Stone, Steel, Truss }
+        enum BridgeStyle { Timber, Stone, Steel, Truss, Pontoon }
 
         /// <summary>Model sizes at reference (build_bridges.py REF_W, REF_L, ABUT_L): bays and rails are scaled to fit.</summary>
         const float BridgeRefW = .275f, BridgeRefL = .2f, BridgeAbutL = .09f;
@@ -37,8 +37,13 @@ namespace SE.Runtime.Cities
         static bool? bridgeKitCache;
         static bool BridgeKit => bridgeKitCache ??= ModelLibrary.Get("BridgeStone_Bay") != null;
 
-        static BridgeStyle StyleOfBridge(int cls, float deck)
+        static BridgeStyle StyleOfBridge(int cls, float deck, int kind = 0)
         {
+            // fb/infra: a bridge built with the Infrastructure tool shows its type (server roads.js bridge, WorldModel.BridgeKind):
+            // a pontoon footbridge on floats, a timber trestle, a steel girder bridge on concrete piers
+            if (kind == 1) return BridgeStyle.Pontoon;
+            if (kind == 2) return BridgeStyle.Timber;
+            if (kind == 3) return BridgeStyle.Steel;
             if (cls == 1) return BridgeStyle.Timber;
             if (cls == 4) return BridgeStyle.Truss;
             // one crossing shares one deck level (RoadCurve.SpanLevel), so every piece of it picks the same type
@@ -83,7 +88,10 @@ namespace SE.Runtime.Cities
         void BridgeStructure(int tile, int na, int cls, float deck, float half, bool broken, bool damaged, bool endPier)
         {
             if (!BridgeKit) return;
-            var style = StyleOfBridge(cls, deck);
+            int kind = world.BridgeKind(tile);
+            if (kind == 0 && na >= 0) kind = world.BridgeKind(na);
+            var style = StyleOfBridge(cls, deck, kind);
+            if (style == BridgeStyle.Pontoon) { PontoonStructure(tile, deck, half, broken); return; }
             float width = (half + .02f) * 2f / BridgeRefW;
             float bayTarget = BridgeBayLength(style);
             float tone = .92f + Hash((int)math.round(deck * 400f), 31) * .14f;
@@ -188,6 +196,49 @@ namespace SE.Runtime.Cities
             float yaw = math.atan2(dir.x, dir.y);
             float top = RoadCurve.Height(world, deck, at.x, at.y) - .002f;
             if ((DebugHideBridge & 16) == 0) Put(AbutPart(style), new float3(at.x, top, at.y), yaw, new float3(width, 1f, 1f), color * .97f);
+        }
+
+        /// <summary>
+        /// fb/infra: a pontoon footbridge (the Infrastructure tool's infantry-only crossing): a narrow plank walk on a row of
+        /// dark steel floats moored at the waterline, rope rails on short posts, a timber landing ramp at each bank. Built
+        /// from the shared primitives (no kit model), on the same span steps as the kit bridges; a destroyed one loses the
+        /// floats over its gap.
+        /// </summary>
+        void PontoonStructure(int tile, float deck, float half, bool broken)
+        {
+            var floatColor = new float3(.20f, .23f, .22f);
+            var plank = new float3(.47f, .37f, .25f);
+            var rope = new float3(.62f, .55f, .40f);
+            float walk = math.min(half, .07f);
+            for (int s = 0; s < 12; s++)
+            {
+                if (!bridgeSpan[s]) continue;
+                if (broken && BrokenStep(s)) continue;
+                var a = bridgePoint[s]; var b = bridgePoint[s + 1];
+                var mid = (a + b) * .5f; var dir = b - a;
+                float len = math.length(dir);
+                if (len < 1e-4f) continue;
+                float yaw = math.atan2(dir.x, dir.y);
+                var side = new float2(dir.y, -dir.x) / len;
+                float top = RoadCurve.Height(world, deck, mid.x, mid.y);
+                float water = OverWater(mid) ? math.max(Ground(mid.x, mid.y), top - BridgeClearance) : Ground(mid.x, mid.y);
+                // a float under every other step (a boat hull across the walk), the walk's planks on it
+                if (s % 2 == 0 && OverWater(mid))
+                    Put(Part.Box, new float3(mid.x, water - .012f, mid.y), yaw, new float3(walk * 3.1f, .032f, len * .78f), floatColor);
+                float deckY = math.max(water + .02f, top - .03f);
+                Put(Part.Box, new float3(mid.x, deckY - .008f, mid.y), yaw, new float3(walk * 2f, .01f, len * 1.04f), plank);
+                // stringers from the floats up to the walk where the banks hold it high
+                if (deckY - water > .03f && s % 2 == 0)
+                    for (int k = -1; k <= 1; k += 2)
+                        Put(Part.Box, new float3(mid.x + side.x * walk * k, water, mid.y + side.y * walk * k), yaw, new float3(.008f, deckY - water, .008f), plank * .8f);
+                // rope rails on posts
+                for (int k = -1; k <= 1; k += 2)
+                {
+                    var px = mid + side * walk * 1.05f * k;
+                    Put(Part.Box, new float3(px.x, deckY + .028f, px.y), yaw, new float3(.0035f, .0035f, len * 1.02f), rope);
+                    if (s % 2 == 0) Put(Part.Box, new float3(px.x, deckY - .002f, px.y), yaw, new float3(.006f, .034f, .006f), plank * .85f);
+                }
+            }
         }
 
         /// <summary>The most a straight bay may stray from the curved deck's centre line (map units).</summary>

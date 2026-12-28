@@ -200,7 +200,7 @@ namespace SE.Runtime.Session
                 case Mode.Select: if (!AirPatrolInput(time, pointerOverUi)) SelectMode(time, mouse, pointerOverUi); break;   // Commander.Air.cs (D)
                 case Mode.Place: if (session.ActionRts) PlaceBase(time, pointerOverUi); else PlaceMode(time, pointerOverUi); break;
                 case Mode.Trench: if (session.ActionRts) DrawActionTrench(time, pointerOverUi); else DrawMode(time, pointerOverUi); break;
-                case Mode.Road: if (session.ActionRts) DrawActionTrench(time, pointerOverUi); else DrawMode(time, pointerOverUi); break;
+                case Mode.Road: if (session.ActionRts) DrawInfrastructure(time, pointerOverUi); else DrawMode(time, pointerOverUi); break;   // fb/infra
                 case Mode.Bridge: DrawMode(time, pointerOverUi); break;
                 case Mode.Target: if (TerrainBrushActive) TerrainBrushMode(time, pointerOverUi); else PointMode(time, pointerOverUi); break;   // terrain works paint (Commander.Terrain.cs)
                 case Mode.Growth: case Mode.Rally: PointMode(time, pointerOverUi); break;

@@ -1378,7 +1378,8 @@ function plan(game, civ) {
   } else {
     // Expanding: hold the zone until it flips (R7: progress decays as soon as nobody stands in it). Vehicles cut off by
     // an unbridged river stay behind (infantry wade and take it); the engineers are ordered to bridge it meanwhile.
-    if (cutOff(game, group, target).length) bridgeToward(game, civ, p, home, target, 'site:' + target.id);
+    const cutUnits = cutOff(game, group, target);
+    if (cutUnits.length) bridgeToward(game, civ, p, home, target, 'site:' + target.id, cutUnits);   // fb/infra: the bridge type they need
     const result = secureSite(game, civ, p, marchTogether(game, civ, p, group, target, bases), target, enemy);   // AI follow-up: batches march together
     if (result.holders && !result.contested && live(game, target)?.owner !== civ.id) p.progressAt = game.time;
     else if ((p.capture?.progressAt ?? 0) > p.progressAt) p.progressAt = p.capture.progressAt;
