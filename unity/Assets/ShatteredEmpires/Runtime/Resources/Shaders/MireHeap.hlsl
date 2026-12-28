@@ -479,7 +479,9 @@ float4 MireTar(float2 p, float t, float agit, float2 flow, out float glow, out f
     fold = fold * fold;                                  // narrow ropes, broad troughs
     float2 dph = fd * k + wn.yz * .31 * 5.0;
     float2 gf = (.5 + .5 * sf) * cf * dph;               // d(fold)/dp
-    float foldK = .32 * keep * (.55 + .45 * saturate(fs * 2.5 + .3));
+    // in patches where the swell is high, and gone before they shrink to a few pixels (at command view a whole field of
+    // warped ropes read as fingerprint contours, mire2 screenshot review)
+    float foldK = .2 * saturate(1.15 - px * 2.6) * saturate(sw.x * 1.8 - .25) * (.55 + .45 * saturate(fs * 2.5 + .3));
     h += fold * foldK; g += gf * foldK;
     // bubbles in 2.4 m cells: one swells for most of its cycle, pops, and its ring spreads and fades
     float2 q = p / 2.4, ip = floor(q);

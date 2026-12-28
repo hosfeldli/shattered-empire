@@ -232,7 +232,7 @@ Shader "SE/MireSlick"
                 // a faint oil film: thickness bands tint the sky's reflection at grazing angles
                 half nvT = saturate(dot(n, viewDir));
                 half3 film = (half3)(.5 + .5 * cos(6.2832 * (clump * 1.7 + c.x * .6 + float3(0, .33, .67))));
-                color += film * (half)(pow(1 - nvT, 3.0) * .05 * (1 - charred) * (1 - thin * .5));
+                color += film * (half)(pow(1 - nvT, 3.0) * .018 * (1 - charred) * (1 - thin * .5));
                 // mirepolish: wet. The ichor between the bodies and the thin film catch the sun: a broad sheen over the
                 // clumps' sunward faces and sharp glints, brightest on the wet edge; none on the charred
                 half wet = (half)(saturate(.3 + .4 * (1 - body) + .55 * thin) * (1 - charred));

@@ -307,7 +307,9 @@ export function stageMire(game) {
     if (k % 40 === 20) mirePour(game, h, spireP.x, spireP.z, 500, 1.6);
     // fb/mire: three Brutes and two Spitters in the tide (born at its far side, they walk in with it)
     // mire2: and a Bulwark, a Delver (it tunnels toward the base) and two Swarms
-    if (k % 50 === 5 && t < 900) {
+    // by the clock, not the tick number: a live match's task may not see every tick (mire2: no strain came on an odd tick)
+    if (t - (task.strainAt ?? -99) >= 5 && t < 900) {
+      task.strainAt = t;
       const list = strainState(h).list, n = (kk) => list.filter((x) => x.k === kk).length;
       const want = [3 - n('brute'), 2 - n('spitter'), 1 - n('bulwark'), 1 - n('delver'), 2 - n('swarm')].map((v) => (v > 0 ? 1 : 0));
       if (want.some((v) => v)) { const p = at(11, (k % 3 - 1) * 1.2); strainsSpawn(game, h, { x: p.x, z: p.z, st: want }); }
@@ -324,8 +326,7 @@ export function stageMire(game) {
     for (const b of game.buildings.values()) if (b.owner === me.id && b.hp < b.maxHp * .7) b.hp = b.maxHp * .7;
     for (const wv of h.worms) { const u = wv.uid && game.units.get(wv.uid); if (u && u.hp < u.maxHp * .6) u.hp = u.maxHp * .6; }
   } };
-  const tasks = game.sched?.tasks;
-  if (tasks && !tasks.some((x) => x.name === 'fbstage')) { const i = tasks.findIndex((x) => x.name === 'horde'); tasks.splice(i < 0 ? tasks.length : i, 0, task); }
+  addDevTask(game, task);   // mire2: also before the scheduler exists (the live match stages before its first tick)
   game.refreshVisibility();
   return {
     reply: { t: 'ack', scenario: {

@@ -2149,9 +2149,16 @@ namespace SE.Runtime.App
                     {
                         string sn = strainNames[k];
                         if (k == SE.Runtime.Horde.MireStrains.Delver) for (int wt = 0; wt < 40 && !mireStrains.TryFirst(k, out _, out _); wt++) yield return Wait(1f);   // it tunnels first
-                        if (!mireStrains.TryFirst(k, out float sx, out float sz)) { Debug.Log("FB-SHOTS no " + sn); continue; }
-                        AimAt(new Vector3(sx, 0, sz), .04f, .9f, yawOut + 160f, 20f); yield return Settle(1.2f);
-                        if (mireStrains.TryFirst(k, out sx, out sz)) AimAt(new Vector3(sx, 0, sz), .04f, .9f, yawOut + 160f, 20f);
+                        for (int wt = 0; wt < 15 && !mireStrains.TryFirst(k, out _, out _); wt++) yield return Wait(1f);
+                        if (!mireStrains.TryFirst(k, out float sx, out float sz))
+                        {
+                            int inStore = 0; var st = session.Units;
+                            for (int s2 = 0; s2 < st.SlotCount; s2++) if (st.Records[s2].InUse && st.Types.Name(st.Records[s2].TypeIndex) == "blight_" + sn) inStore++;
+                            Debug.Log("FB-SHOTS no " + sn + " (in the store " + inStore + ", drawn " + mireStrains.Drawn + ")"); continue;
+                        }
+                        float closeD = k == SE.Runtime.Horde.MireStrains.Swarm ? 1.7f : .9f;   // the swarm flies: back off to keep it in frame
+                        AimAt(new Vector3(sx, 0, sz), .04f, closeD, yawOut + 160f, 20f); yield return Settle(1.2f);
+                        if (mireStrains.TryFirst(k, out sx, out sz)) AimAt(new Vector3(sx, 0, sz), .04f, closeD, yawOut + 160f, 20f);
                         yield return Shot("mire_strain_" + sn + "_close");
                         AimAt(new Vector3(sx, 0, sz), .04f, 3.2f, yawOut + 150f, 34f); yield return Settle(1f); yield return Shot("mire_strain_" + sn + "_tactical");
                     }
