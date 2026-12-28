@@ -651,6 +651,13 @@ namespace SE.Runtime.Cities
 
         void ComposeBuilding(in BuildingRecord b)
         {
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            ComposeBuildingCore(b);
+            NoteSlow(b.IsWall ? "wall" : b.Type ?? "?", (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);   // fb/lateperf2 diagnostics
+        }
+
+        void ComposeBuildingCore(in BuildingRecord b)
+        {
             if (b.IsWall) { WallPiece(b); return; }   // fb/citywalls: a city wall piece follows its own arc (CityRenderer.Walls.cs)
             ParcelPose(b, out float cx, out float cz, out float yaw, out parcelScale);
             int seed = DistrictPlanner.StableHash(Seed, b.Slot > 0 ? b.Slot : b.HasPosition ? b.Tile : b.Id, b.Tile);

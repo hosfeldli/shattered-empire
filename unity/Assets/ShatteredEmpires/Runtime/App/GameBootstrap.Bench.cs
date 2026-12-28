@@ -372,6 +372,7 @@ namespace SE.Runtime.App
                 ["allocKb"] = R(lastFrameAlloc / 1024.0), ["monoKb"] = R(lastFrameMono / 1024.0), ["heapMb"] = UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong() >> 20,
                 ["slice"] = city.LastSliceFrame == Time.frameCount - 1 ? new JArray(R(city.LastSliceMs), R(city.LastStepMs), city.LastStepGc) : null, ["units"] = new JArray(R(units.PositionsMs), R(units.BuildMs), R(units.UploadMs)),
                 ["cityParts"] = new JArray(R(city.FrameParts[0]), R(city.FrameParts[1]), R(city.FrameParts[2]), R(city.FrameParts[3]), R(city.FrameParts[4])),
+                ["citySlow"] = city.SlowFrame == Time.frameCount - 1 ? new JArray(city.SlowWhat, R(city.SlowMs)) : null,
             };
             { var us = new JArray(); foreach (var v in units.SubMs) us.Add(R(v)); j["unitSub"] = us; }   // UnitRenderer.SubNames
             FrameTimingManager.CaptureFrameTimings();
