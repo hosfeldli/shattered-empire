@@ -51,14 +51,14 @@ test('rosters: four units at the airfield and at the lab; the strike swarm is go
   assert.ok(WEAPONS.drone_strike && WEAPON_KEYS.indexOf('drone_strike') >= 0, 'the weapon profile stays: event weapon indices are stable');
   assert.equal(ACTION_UNITS.recon_drone.facility, 'advanced_lab');
   assert.equal(ACTION_UNITS.recon_drone.tier, 3);
-  assert.equal(ACTION_UNITS.recon_drone.upgrades.length, 4);
+  assert.equal(ACTION_UNITS.recon_drone.upgrade.key, 'thermal');   // fb/upgrade1: one upgrade per unit
   const j = ACTION_UNITS.jet_fighter;
   assert.equal(j.name, 'Fighter Jet');
   assert.equal(ACTION_UNITS.fighter.name, 'Warthog', 'the Warthog keeps the id fighter');
   assert.equal(j.weapon, 'aam');
   assert.equal(j.ability, 'patrol');
-  assert.equal(j.upgrades.length, 4);
-  for (const l of j.upgrades) assert.equal(l.tiers.length, 3);
+  assert.equal(j.upgrade.key, 'flares');   // fb/upgrade1: flares (was Missile Racks, a plain stat)
+  assert.equal(j.upgrade.mech.flares.cooldown, 10, 'a decoy every 10 s');
   assert.ok(j.speed > Math.max(...['fighter', 'bomber', 'helicopter', 'oneway_drone'].map((t) => ACTION_UNITS[t].speed)), 'the fastest aircraft');
   assert.ok(!j.capture, 'aircraft do not capture');
 });

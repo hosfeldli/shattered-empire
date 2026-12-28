@@ -53,6 +53,7 @@ import { stageBaseGround } from './devBaseGroundScenario.js';   // fb/baseground
 import { stageRubble } from './devRubbleScenario.js';   // fb/rubble: the destruction captures staging
 import { stageBattleFx } from './devBattleFxScenario.js';   // fb/battlefx: the destruction and battle captures staging
 import { stageArty } from './devArtyScenario.js';   // fb/jank: the artillery captures staging
+import { stageUpgrades } from './devUpgradeScenario.js';   // fb/upgrade1: the upgrade captures staging
 import { SOA_K } from '../snapBinary.js';
 import { recordStep } from './stepRate.js';   // Round 6: adaptive tick rate
 import { captureFogBase, fogBaseOf } from './fogBase.js';   // 0.8.1 Halo Wars fog: the match-start map for never-seen ground
@@ -69,7 +70,7 @@ const GAME_LATE = Object.freeze(['convoys', 'groupSpent', 'garrisonQueue', 'ener
   'visSources', 'visPasses', 'obstacleLists', 'snapShare', 'tileScans', 'wpqCache', 'wireIndex', 'allSeen', 'snapStrings', 'snapPool',
   'snapVerify', 'soaViewers', 'flatViewers', 'observer', 'horde', 'speedVote', 'pendingSpeed', 'resumeSpeed', 'sandbox', 'sandboxReveal', 'adaptive',
   'navSpan', 'stepLog', 'fogBase', 'supplyStage', 'mapEvents', 'cxSeen', 'cxSec', 'cxLeft', 'matchReport', 'reportStaged',
-  'rocks', 'staticObs', 'wallIx', 'wallsVer', 'rubbleStats', 'burns', 'wallOpened']);   // fb/citywalls; fb/rubble; fb/turrets (flames.setAlight)
+  'rocks', 'staticObs', 'wallIx', 'wallsVer', 'rubbleStats', 'burns', 'wallOpened', 'starShells']);   // fb/citywalls; fb/rubble; fb/turrets (flames.setAlight)
 // fb/rubble: what a structure leaves when it comes down (battlefield.js RUBBLE): kind by what it was built of
 const RUBBLE_OF = { town: RUBBLE_KIND.concrete, barracks: RUBBLE_KIND.brick, depot: RUBBLE_KIND.concrete, motor_works: RUBBLE_KIND.steel,
   power_plant: RUBBLE_KIND.steel, heavy_weapons: RUBBLE_KIND.steel, missile_silo: RUBBLE_KIND.steel, aa_battery: RUBBLE_KIND.steel,
@@ -810,6 +811,13 @@ export class ActionGame extends Game {
       const radar = !s.slots && OUTPOST_TYPES[s.kind].vision;
       this.visStamp(s, states.get(team), this.fogTiles(s, radar || (s.slots ? 3.8 : 2.5)), radar ? this.fogTiles(s, radar) : null, recs, gen);
     }
+    // fb/upgrade1: a star shell's light (actionUnitUpgrades.shellBurst) sees and detects round its point for its team
+    if (this.starShells?.length) for (const f of this.starShells) {
+      const team = this.civs[f.owner]?.team;
+      if (!teams.get(team)) continue;
+      const tiles = this.fogTiles(f, f.r);
+      this.visStamp(f, states.get(team), tiles, tiles, recs, gen);
+    }
     for (const [source, r] of recs) if (r.gen !== gen) { visTake(r); recs.delete(source); }
     // what each living civ sees; the snapshot scan may use a team's turned-on list only where nothing below overrides it
     const viewOf = this.visViewOf ??= new Map();
@@ -1233,7 +1241,7 @@ export class ActionGame extends Game {
         return dispatched ? { dispatched } : { error: 'Selected aircraft cannot perform that mission.', code: 'cannot_engage' };
       }
       case 'upgradeBuilding': return upgradeBuilding(this, civ, cmd.id);
-      case 'unitUpgrade': return unitUpgrade(this, civ, cmd.id ?? cmd.building, cmd.unit ?? cmd.type, cmd.line ?? 0);   // R49: line 0-3
+      case 'unitUpgrade': return unitUpgrade(this, civ, cmd.id ?? cmd.building, cmd.unit ?? cmd.type);   // fb/upgrade1: one upgrade per unit
       case 'engineerUpgrade': return engineerUpgrade(this, civ, site);
       case 'centreTurret': return centreTurret(this, civ, site);
       case 'perimeterUpgrade': return perimeterUpgrade(this, civ, cmd.id ?? cmd.building, cmd.path);
@@ -1261,6 +1269,7 @@ export class ActionGame extends Game {
     if (key === 'fbmoves') return stageMoves(this);   // miremoves 2026-12-22: the Mire's moves, forced in turn (needs objective 'horde')
     if (key === 'fbreward') return stageReward(this);   // blightally 2026-12-22: the breather reward picker (needs objective 'horde')
     if (key === 'fbclaim') return stageClaim(this);   // claimunseen 2026-12-20: a capture order on a never-seen site (fog on)
+    if (key === 'fbupgrades') return stageUpgrades(this);   // fb/upgrade1 2026-12-28: upgraded units under fire, the base and barracks wheels
     if (key === 'fbarty') return stageArty(this);   // fb/jank 2026-12-27: a firing line (SP guns, mortar, tank, field gun) on a target group
     if (key === 'fbveh') return stageVehicles(this);   // vehicles 2026-12-22: every vehicle in a row (the realism pass)
     if (key === 'fbref') return stageRef(this);   // shoreline 2026-12-22: the reference views for visual reviews (a quiet sandbox, units on the coast)
@@ -1690,7 +1699,7 @@ export class ActionGame extends Game {
         ...(own ? { c: b.site, s: 1, ...(ACTION_BUILDINGS[b.type].trains ? productionWire(this, b) : { q: [], tr: 0 }),
           wk: p ? [p.kind === 'repair' ? 'r' : 'u', round((1 - p.left / p.total) * 100, 1)] : undefined, project: p?.kind,
           mi: b.missiles, rp: b.repeat, rg: b.rallyGroup, ra: b.rally ? [round(b.rally.x), round(b.rally.z), b.rallyMode === 'move' ? 0 : 1] : undefined, rc: 0,   // 2026-11-20: no repair buttons (engineers repair automatically)
-          ug: b.ug, rs: b.upg ? [b.upg.kind, b.upg.key, b.upg.level, round((1 - b.upg.left / b.upg.total) * 100, 1), b.upg.line | 0] : undefined, qo: b.order?.length ? b.order.slice(0, 20) : undefined,
+          ug: b.ug, rs: b.upg ? [b.upg.kind, b.upg.key, b.upg.level, round((1 - b.upg.left / b.upg.total) * 100, 1)] : undefined, qo: b.order?.length ? b.order.slice(0, 20) : undefined,
           // W4 garrison: occupant unit ids in entry order (the first def.firingSlots fire) and the exit rally point
           gar: garrisonWire(this, b), ge: b.exitRally ? [round(b.exitRally.x), round(b.exitRally.z)] : undefined } : {}),
         // R23: a structural upgrade under way, seen by everyone (the scaffold rises in quarters): 1..4, else omitted

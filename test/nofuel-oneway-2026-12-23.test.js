@@ -1,5 +1,5 @@
 // 2026-12-23 (the user: "remove the fuel system from the suicide drones"): one-way strike drones never burn fuel,
-// never turn for home or limp dry, show no fuel row, and their 4th upgrade line is Reinforced Airframe (was Fuel Cells).
+// never turn for home or limp dry, show no fuel row, and no fuel upgrade (fb/upgrade1: their one upgrade is Thermobaric Warhead).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -34,13 +34,12 @@ test('other aircraft still burn fuel', () => {
   assert.ok(h.fuel < 102);
 });
 
-test('the one-way drone has 4 upgrade lines and none of them is fuel', () => {
-  const src = JSON.stringify(Object.values(menu).find((v) => v && typeof v === 'object' && v.oneway_drone)?.oneway_drone ?? null);
-  assert.ok(src && src !== 'null', 'found the one-way drone lines');
-  const lines = JSON.parse(src);
-  assert.equal(lines.length, 4);
-  assert.ok(!src.includes('"fuel"'), 'no fuel upgrade');
-  assert.ok(src.includes('Reinforced Airframe'));
+test('the one-way drone has one upgrade and it is not fuel (fb/upgrade1)', () => {
+  const spec = menu.UNIT_UPGRADES.oneway_drone;
+  assert.ok(spec, 'found the one-way drone upgrade');
+  const src = JSON.stringify(spec);
+  assert.ok(!src.includes('"fuel"') && !/fuel/i.test(spec.name), 'no fuel upgrade');
+  assert.equal(spec.key, 'cluster');   // fb/upgrade1: the Cluster Warhead (was Thermobaric, a plain stat)
 });
 
 // 2026-12-23: actionAir checked d.oneWay, which no action unit sets (they carry kamikaze); both orders below were dead

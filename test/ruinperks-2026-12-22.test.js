@@ -13,7 +13,7 @@ const { ACTION_UNITS, RUIN_TYPES } = await import('../server/sim/actionDefinitio
 const { addFacility, openSlots } = await import('../server/sim/actionBases.js');
 const { productionCapacity, eraLimit } = await import('../server/sim/actionProduction.js');
 const { RUIN_PERKS, perkCount, perkValue, transitPace, onEstablished } = await import('../server/sim/ruinPerks.js');
-const { lineMods, setMods, upgradeStep } = await import('../server/sim/actionUnitUpgrades.js');
+const { setMods, upgradeStep } = await import('../server/sim/actionUnitUpgrades.js');
 const { aiUpgrades } = await import('../server/sim/actionAIUpgrades.js');
 const { tileAt } = await import('../server/sim/actionNavigation.js');
 const { TICK_HZ } = await import('../server/sim/constants.js');
@@ -92,11 +92,11 @@ test('research: unit upgrades research 35% faster everywhere while held', () => 
   civ.res = { materials: 1e5, energy: 1e5 };
   const home = g.sites.find((s) => s.owner === 0 && s.hq);
   const b = addFacility(g, civ, home, 'barracks', openSlots(g, home)[0], { instant: true });
-  assert.ok(!g.command(0, { c: 'unitUpgrade', id: b.id, unit: 'rifle_squad', line: 1 }).error);
+  assert.ok(!g.command(0, { c: 'unitUpgrade', id: b.id, unit: 'rifle_squad' }).error);
   const plain = b.upg.total;
   b.upg = null;
   hold(g, 'research');
-  assert.ok(!g.command(0, { c: 'unitUpgrade', id: b.id, unit: 'rifle_squad', line: 2 }).error);
+  assert.ok(!g.command(0, { c: 'unitUpgrade', id: b.id, unit: 'anti_armor' }).error);
   assert.ok(Math.abs(b.upg.total - plain * .65) < 1e-9, `${b.upg.total} vs ${plain}`);
 });
 

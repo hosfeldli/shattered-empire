@@ -67,7 +67,7 @@ namespace SE.Runtime.UI
             if (ReferenceEquals(defs, cachedDefs)) return;
             cachedDefs = defs;
             armourText.Clear(); countersText.Clear(); statsText.Clear();
-            structureInfoText.Clear(); tierUnlockText.Clear(); unitInfoText.Clear(); upgradeLineText.Clear();
+            structureInfoText.Clear(); tierUnlockText.Clear(); unitInfoText.Clear();
         }
 
         /// <summary>"Armour: front 15 · side 9 · rear 6 — flank it" for vehicles, or null.</summary>

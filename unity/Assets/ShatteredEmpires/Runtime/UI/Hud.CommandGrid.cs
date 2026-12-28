@@ -40,9 +40,6 @@ namespace SE.Runtime.UI
             public string ProgressSub;   // "Training 40%", built only when the percent changes
             public bool ActiveShown, ArmedShown;
             public string NameShown, SubShown, StatusShown, TipShown;
-            /// <summary>R49: an upgrade line's three level pips (mini tiles only).</summary>
-            public VisualElement[] Pips;
-            public int PipsShown = -1;
         }
 
         sealed class CommandGridState
@@ -94,6 +91,7 @@ namespace SE.Runtime.UI
             bool any = layout.Top != null || g.Trainers.Length > 0;
             foreach (var r in layout.Right) any |= r != null;
             foreach (var l in layout.Left) any |= l != null;
+            foreach (var a in layout.Arc) any |= a != null;
             g.Root.style.display = any ? DisplayStyle.Flex : DisplayStyle.None;
             if (!any) return;
 
@@ -111,33 +109,29 @@ namespace SE.Runtime.UI
             for (int i = 0; i < rows; i++)
             {
                 var row = UiKit.El("se-grid-row", g.Rows);
-                var lines = i < layout.Lines.Count ? layout.Lines[i] : null;
-                if (lines != null) LineStrip(g, row, lines);   // R49: a unit's four upgrade lines with level pips
-                else GridCell(g, row, i < layout.Left.Count ? layout.Left[i] : null, true);
+                GridCell(g, row, i < layout.Left.Count ? layout.Left[i] : null, true);   // fb/upgrade1: a unit's one upgrade
                 GridCell(g, row, i < layout.Right.Count ? layout.Right[i] : null, false);
+            }
+            // fb/upgrade1: the wheel's outer-arc commands (a base's walls and centre gun), two to a row under the units
+            var arc = new List<RadialItem>();
+            foreach (var a in layout.Arc) if (a != null) arc.Add(a);
+            for (int i = 0; i < arc.Count; i += 2)
+            {
+                var row = UiKit.El("se-grid-row", g.Rows);
+                GridCell(g, row, arc[i], true);
+                GridCell(g, row, i + 1 < arc.Count ? arc[i + 1] : null, false);
             }
             g.SampleAt = 0f;
         }
 
-        /// <summary>
-        /// R49 (2026-12-18): the left cell of a unit row: its four upgrade lines as mini tiles (the line's icon, three level
-        /// pips, the research bar; name, effect, cost and why it is locked in the tooltip), so the left column reads as a
-        /// 4×4 grid of unit rows × upgrade columns.
-        /// </summary>
-        void LineStrip(CommandGridState g, VisualElement row, RadialItem[] lines)
+        /// <summary>One tile (or an empty slot that keeps the row's place).</summary>
+        void GridCell(CommandGridState g, VisualElement row, RadialItem item, bool left)
         {
-            var strip = UiKit.El("se-tile-strip", row);
-            for (int k = 0; k < 4; k++) GridCell(g, strip, k < lines.Length ? lines[k] : null, true, true);
-        }
-
-        /// <summary>One tile (or an empty slot that keeps the row's place); <paramref name="mini"/>: an upgrade line's tile in a <see cref="LineStrip"/>.</summary>
-        void GridCell(CommandGridState g, VisualElement row, RadialItem item, bool left, bool mini = false)
-        {
-            var root = UiKit.El("se-tile " + (mini ? "se-tile--mini" : left ? "se-tile--left" : "se-tile--right"), row);
+            var root = UiKit.El("se-tile " + (left ? "se-tile--left" : "se-tile--right"), row);
             if (item == null) { root.AddToClassList("se-tile--empty"); root.pickingMode = PickingMode.Ignore; return; }
             var t = new GridTile { Root = root, Item = item };
             var box = UiKit.El("se-tile-iconbox", root);
-            // a unit's upgrade line shows the unit it improves, with a brass upgrade mark (reads as "rifle squad, upgraded")
+            // a unit's upgrade shows the unit it improves, with a brass upgrade mark (reads as "rifle squad, upgraded")
             bool unitUpgrade = item.Id != null && item.Id.StartsWith("ug:");
             t.Icon = new IconElement(unitUpgrade ? item.Id.Substring(3) : item.Icon ?? "", "se-tile-icon");
             box.Add(t.Icon);
@@ -169,13 +163,6 @@ namespace SE.Runtime.UI
             t.Count = UiKit.Text("", "se-tile-count", root);
             t.Count.style.display = DisplayStyle.None;
             t.Key = UiKit.Text("", "se-tile-key", root);
-            if (mini)
-            {
-                var pips = UiKit.El("se-tile-pips", root);
-                pips.pickingMode = PickingMode.Ignore;
-                t.Pips = new VisualElement[3];
-                for (int p = 0; p < 3; p++) t.Pips[p] = UiKit.El("se-tile-pip", pips);
-            }
             t.Bar = UiKit.El("se-tile-bar", root);
             t.Bar.pickingMode = PickingMode.Ignore;
             t.Fill = UiKit.El("se-tile-bar-fill", t.Bar);
@@ -292,12 +279,7 @@ namespace SE.Runtime.UI
                 t.MaterialsValue.EnableInClassList("se-tile-cost--short", (shortMask & 1) != 0);
                 t.EnergyValue.EnableInClassList("se-tile-cost--short", (shortMask & 2) != 0);
             }
-            t.Icon.Level = t.Pips != null ? 0 : item.Level?.Invoke() ?? 0;   // a building's rank chevrons (base agent, 0.9.0)
-            if (t.Pips != null)
-            {
-                int pips = item.Pips?.Invoke() ?? 0;
-                if (pips != t.PipsShown) { t.PipsShown = pips; for (int p = 0; p < t.Pips.Length; p++) t.Pips[p].EnableInClassList("se-tile-pip--on", p < pips); }
-            }
+            t.Icon.Level = item.Level?.Invoke() ?? 0;   // a building's rank chevrons (base agent, 0.9.0)
             string name = item.TitleText;
             if (name != t.NameShown) { t.NameShown = name; t.Name.text = name; }
             int badge = item.Badge?.Invoke() ?? 0;

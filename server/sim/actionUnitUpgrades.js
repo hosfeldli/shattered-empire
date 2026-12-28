@@ -1,17 +1,17 @@
-// Per-building upgrades (2026-11-20, docs/gameplay-overhaul/BASE_MENU_REWORK.md, Ticket 3; R49 2026-12-18,
-// docs/balance/UPGRADES.md: four lines per unit).
+// Per-building upgrades (2026-11-20, docs/gameplay-overhaul/BASE_MENU_REWORK.md, Ticket 3; fb/upgrade1 2026-12-28,
+// docs/balance/UPGRADES.md: one upgrade per unit with one level; it was R49's four lines of three levels).
 //
-// Commands: unitUpgrade { id, unit, line } (line 0-3 of a unit, next level, at the building that trains it; the base's
-// engineers at its headquarters), centreTurret { site }, perimeterUpgrade { id, path? } (a perimeter turret: choose its
-// path, then deepen it). One research project per building at a time (b.upg = { kind, key, level, left, total, line }),
-// alongside its production and its b.project. Everything is deterministic: no RNG, ordered scans only.
+// Commands: unitUpgrade { id, unit } (the unit's upgrade at the building that trains it; the base's engineers at its
+// headquarters), centreTurret { site }, perimeterUpgrade { id, path? } (a perimeter turret: choose its path, then deepen
+// it). One research project per building at a time (b.upg = { kind, key, level, left, total }), alongside its production
+// and its b.project. Everything is deterministic: no RNG, ordered scans only.
 //
-// Units carry what their building gave them: u.src (the building id) and u.mods (the merged mechanics of the four lines
-// at their levels, and the kit bits the client draws: unit record extra[7]). A completed level restamps the living units
-// that building made. The mechanics hook into combat (actionCombat: fireMul, afterFire, incoming, blastRadius, salvoExtra,
-// rofMul, suppressMul, afterHit, the range bonus, coax and ATGM secondaries), sight (actionGame.sees / revealSource:
-// camouflage and detection), movement (speedMul: terrain, sprint), squads (actionUpgrades crew),
-// aircraft fuel (actionAir.maxFuel) and this module's upgradeStep (passives and the scanning secondaries).
+// Units carry what their building gave them: u.src (the building id) and u.mods (the upgrade's mechanics and the kit bits
+// the client draws: unit record extra[7]). A finished upgrade restamps the living units that building made. The mechanics
+// hook into combat (actionCombat: fireMul, afterFire, incoming, blastRadius, salvoExtra, rofMul, suppressMul, afterHit,
+// the range bonus, coax and ATGM secondaries), sight (actionGame.sees / revealSource: camouflage and detection), movement
+// (speedMul), squads (actionUpgrades crew), aircraft fuel (actionAir.maxFuel) and this module's upgradeStep (passives and
+// the scanning secondaries). The hooks are generic: a mechanic no upgrade grants today costs nothing and stays available.
 import { droneTeamStep } from './repairDrones.js';
 import { ACTION_BUILDINGS, ACTION_UNITS, BUILDING_LEVEL, CENTRE_TURRET, PERIMETER_COST, PERIMETER_LEVEL_GAIN, PERIMETER_PATHS, PERIMETER_TIME,
   TIERS, trainsAt } from './actionDefinitions.js';
@@ -23,7 +23,7 @@ import { addSmoke } from './battlefield.js';
 import { disk } from './hex.js';
 import { headquarters, setLevel } from './actionBases.js';
 import { damageActionTarget, fireAtgm } from './actionCombat.js';
-import { flameCone, setAlight } from './flames.js';
+import { flameCone, scorch, setAlight } from './flames.js';
 import { menOf } from './actionUpgrades.js';
 import { unitHp } from './matchRules.js';   // Ticket 4: the match's unit health multiplier
 import { T } from './constants.js';
@@ -40,52 +40,43 @@ const ROCKET = new Set(['rockets', 'atgun', 'missile', 'drone_strike', 'warhead'
 const DRONES = new Set(['oneway_drone', 'recon_drone']);
 const unitDef = (o) => o?.isUnit ? ACTION_UNITS[o.type] : null;
 const armoured = (v) => { const d = unitDef(v); return d ? !d.air && (d.move === 'tracked' || d.move === 'wheeled') : ACTION_BUILDINGS[v?.type]?.armor === 'fortified'; };
-const ROMAN = ['', 'I', 'II', 'III'];
 
-function begin(b, kind, key, level, time, line = 0) { b.upg = { kind, key, level, left: time, total: time, line }; }
+function begin(b, kind, key, level, time) { b.upg = { kind, key, level, left: time, total: time }; }
 const busy = (b) => b.upg ? { error: 'This building is already researching an upgrade.', code: 'busy' } : null;
 
-/** The four line levels of `unit` at building b (an older save's single number is line 0 at that level). */
-export function ugOf(b, unit) {
+/** 1 when building b has the upgrade of `unit` (an older save's R49 levels: any level of any line counts), else 0. */
+export function ugLevel(b, unit) {
   const v = b?.ug?.[unit];
-  if (Array.isArray(v)) return v;
-  return [v | 0, 0, 0, 0];
+  return (Array.isArray(v) ? v.some((x) => (x | 0) > 0) : (v | 0) > 0) ? 1 : 0;
 }
-/** The level of line `line` of `unit` at building b. */
-export const ugLevel = (b, unit, line) => ugOf(b, unit)[line] | 0;
 
 // ---- commands --------------------------------------------------------------------------------------------------
 
 /**
- * Command unitUpgrade { id, unit, line }: the next level of line `line` (0-3) of `unit` at building `id`: a building that
- * trains the unit, or a headquarters for its base's engineers.
+ * Command unitUpgrade { id, unit }: the upgrade of `unit` at building `id`: a building that trains the unit, or a
+ * headquarters for its base's engineers. (An older client's `line` is ignored.)
  */
-export function unitUpgrade(game, civ, id, unit, line = 0) {
+export function unitUpgrade(game, civ, id, unit) {
   const b = game.buildings.get(id), d = Object.hasOwn(ACTION_UNITS, unit) ? ACTION_UNITS[unit] : null;
   if (b?.owner !== civ.id || !b.done) return { error: 'Select one of your operational buildings.' };
-  const k = Number.isInteger(line) ? line : Number.parseInt(line, 10) || 0;
-  const spec = d?.upgrades?.[k];
+  const spec = d?.upgrade;
   const engineers = unit === 'engineer' && b.type === 'town';
   if (!spec || !engineers && !ACTION_BUILDINGS[b.type]?.trains?.includes(unit)) return { error: 'This building has no such upgrade for that unit.', code: 'unit' };
   if (!engineers && !trainsAt(b, unit)) return { error: `Requires outpost tier ${ACTION_BUILDINGS[b.type].trainsAt[unit]}.`, code: 'tier' };
-  const level = ugLevel(b, unit, k) + 1;
-  if (level > 3) return { error: `${spec.name} is fully upgraded here.`, code: 'max' };
-  const era = Math.max(level, d.tier);
-  if (civ.age + 1 < era) return { error: `${spec.name} ${ROMAN[level]} requires Era ${TIERS[era - 1].label}.`, code: 'era' };
-  if (engineers && (game.siteById.get(b.site)?.tier || 1) < level) return { error: `${spec.name} ${ROMAN[level]} requires a Tier ${TIERS[level - 1].label} base.`, code: 'tier' };
-  const tier = spec.tiers[level - 1];
+  if (ugLevel(b, unit)) return { error: `${spec.name} is already researched here.`, code: 'max' };
+  if (civ.age + 1 < d.tier) return { error: `${spec.name} requires Era ${TIERS[d.tier - 1].label}.`, code: 'era' };
   if (busy(b)) return busy(b);
-  if (!canPay(civ, tier.cost)) return funds;
-  pay(civ, tier.cost);
-  begin(b, 'unit', unit, level, tier.time * researchFactor(game, civ.id), k);   // fb/ruinperks: a research complex held
-  return { reply: { t: 'ack', upgrade: { unit, line: k, tier: level } } };
+  if (!canPay(civ, spec.cost)) return funds;
+  pay(civ, spec.cost);
+  begin(b, 'unit', unit, 1, spec.time * researchFactor(game, civ.id));   // fb/ruinperks: a research complex held
+  return { reply: { t: 'ack', upgrade: { unit } } };
 }
 
-/** Command engineerUpgrade { site } (R49: the engineers' first line at the base's headquarters; kept for old clients). */
+/** Command engineerUpgrade { site } (the engineers' upgrade at the base's headquarters; kept for old clients). */
 export function engineerUpgrade(game, civ, site) {
   const hq = headquarters(game, site);
   if (!site?.slots || site.owner !== civ.id || !hq?.done) return { error: 'Select an operational headquarters.' };
-  return unitUpgrade(game, civ, hq.id, 'engineer', 0);
+  return unitUpgrade(game, civ, hq.id, 'engineer');
 }
 
 /** Command centreTurret { site }: the headquarters' centre turret, next level (level n needs base tier n). */
@@ -127,21 +118,16 @@ export function researchStep(game, civ, b, dt) {
   r.left = Math.max(0, r.left - dt);
   if (r.left > 1e-4) return;
   b.upg = null;
-  if (r.kind === 'unit') {
-    const levels = [...ugOf(b, r.key)];
-    levels[r.line | 0] = Math.max(levels[r.line | 0] | 0, r.level);
-    (b.ug ??= {})[r.key] = levels;
-    if (r.key === 'engineer') {
+  if (r.kind === 'unit' || r.kind === 'engineer') {   // ('engineer': a research started before R49, an older save)
+    const unit = r.kind === 'engineer' ? 'engineer' : r.key;
+    (b.ug ??= {})[unit] = 1;
+    if (unit === 'engineer') {
       const site = game.siteById.get(b.site);
-      if (site) site.engLevel = Math.max(...levels);   // the panel's caption (engineerWire)
+      if (site) site.engLevel = 1;   // the panel's caption (engineerWire)
       for (const u of game.units.values()) if (u.auto && u.home === b.site && u.owner === b.owner) stampEngineer(game, u, site);
-    } else for (const u of game.units.values()) if (u.src === b.id && u.type === r.key && u.owner === b.owner && u.hp > 0) stampUnit(game, u, b);   // fb/readable: not a unit that changed hands
-    const spec = ACTION_UNITS[r.key].upgrades[r.line | 0];
-    game.notify(civ.id, `${ACTION_UNITS[r.key].name}: ${spec.name} ${ROMAN[r.level]} ready at the ${ACTION_BUILDINGS[b.type].name}.`, { kind: 'tech', tile: b.tile });
-  } else if (r.kind === 'engineer') {   // a research started before R49 (an older save)
-    (b.ug ??= {}).engineer = [Math.max(ugLevel(b, 'engineer', 0), r.level), ...ugOf(b, 'engineer').slice(1)];
-    const site = game.siteById.get(b.site);
-    for (const u of game.units.values()) if (u.auto && u.home === b.site && u.owner === b.owner) stampEngineer(game, u, site);
+    } else for (const u of game.units.values()) if (u.src === b.id && u.type === unit && u.owner === b.owner && u.hp > 0) stampUnit(game, u, b);   // fb/readable: not a unit that changed hands
+    const spec = ACTION_UNITS[unit]?.upgrade;
+    if (spec) game.notify(civ.id, `${ACTION_UNITS[unit].name}: ${spec.name} ready at the ${ACTION_BUILDINGS[b.type].name}.`, { kind: 'tech', tile: b.tile });
   } else if (r.kind === 'gun') {
     b.gun = r.level;
     game.notify(civ.id, `Centre turret: ${CENTRE_TURRET.levels[r.level - 1].name}.`, { kind: 'tech', tile: b.tile });
@@ -155,43 +141,18 @@ export function researchStep(game, civ, b, dt) {
 
 // ---- unit stamps -----------------------------------------------------------------------------------------------
 
-// how two lines' values for one key combine (a unit's lines are designed with distinct keys; this keeps a clash sane)
-const MUL = new Set(['rof', 'hp', 'speed', 'fuel', 'setup', 'minRange', 'supp', 'suppOut', 'blast', 'build', 'trench', 'fieldBuild']);
-const ADD = new Set(['range', 'vision', 'extra']);
-const FACTORS = new Set(['res', 'vs', 'terr']);
-const SKIP = new Set(['tier', 'cost', 'time', 'd']);
-
 /**
- * The merged mechanics of a unit's four lines at `levels` (null when none is bought): every level's keys (MUL multiply,
- * ADD add, res/vs/terr multiply per class, secondaries and passives as given, the rest the larger), and the kit word:
- * the lines' kit bits, bits 24-25 the highest level, bits 2-3 the squad's flame troopers.
+ * The mechanics of a unit's upgrade (null when it has none): a copy of the upgrade's mechanics, the kit word (the
+ * upgrade's kit bit; bits 24-25 the kit's look, 3: full, since the one upgrade is the old line at its top level; bits 2-3
+ * the squad's flame troopers) and tier 1.
  */
-export function lineMods(d, levels) {
-  if (!d?.upgrades || !levels) return null;
-  let mods = null, top = 0, flame = 0;
-  for (let i = 0; i < d.upgrades.length; i++) {
-    const lv = Math.min(3, levels[i] | 0);
-    if (!lv) continue;
-    const line = d.upgrades[i], spec = line.tiers[lv - 1];
-    mods ??= { kit: 0, tier: 0 };
-    top = Math.max(top, lv);
-    mods.kit |= line.kit;
-    for (const k in spec) {
-      if (SKIP.has(k)) continue;
-      const v = spec[k], had = mods[k];
-      if (FACTORS.has(k)) { const o = mods[k] = { ...(had || {}) }; for (const c in v) o[c] = (o[c] ?? 1) * v[c]; }
-      else if (typeof v === 'object') mods[k] = { ...v };
-      else if (had === undefined) mods[k] = v;
-      else if (MUL.has(k)) mods[k] = had * v;
-      else if (ADD.has(k)) mods[k] = had + v;
-      else if (k === 'crew') mods[k] = Math.min(had, v);
-      else mods[k] = Math.max(had, v);
-    }
-    if (spec.flame && line.kit & KIT.flame) flame = Math.min(3, spec.flame.men);
-  }
-  if (!mods) return null;
-  mods.tier = top;
-  mods.kit |= top << KIT_TIER_SHIFT | flame << KIT_FLAME_SHIFT;
+export function upgradeMods(d) {
+  const spec = d?.upgrade;
+  if (!spec) return null;
+  const mods = { kit: 0, tier: 1 };
+  for (const k in spec.mech) { const v = spec.mech[k]; mods[k] = v && typeof v === 'object' ? { ...v } : v; }
+  const flame = spec.mech.flame && spec.kit & KIT.flame ? Math.min(3, spec.mech.flame.men) : 0;
+  mods.kit = spec.kit | 3 << KIT_TIER_SHIFT | flame << KIT_FLAME_SHIFT;
   return mods;
 }
 
@@ -211,11 +172,11 @@ export function setMods(u, mods) {
 /** Veterancy rank a production building's level gives the units it trains (BUILDING_LEVEL.rank). */
 export const levelRank = (b) => ACTION_BUILDINGS[b?.type]?.levels?.effect === 'production' ? BUILDING_LEVEL.rank[Math.max(0, Math.min(2, (b.level || 1) - 1))] : 0;
 
-/** A unit that left building b: its source, its lines' mods and the building's veterancy. */
+/** A unit that left building b: its source, its upgrade's mods (when b has it) and the building's veterancy. */
 export function stampUnit(game, u, b) {
   const d = ACTION_UNITS[u.type];
   u.src = b.id;
-  setMods(u, d?.upgrades ? lineMods(d, ugOf(b, u.type)) : null);
+  setMods(u, ugLevel(b, u.type) ? upgradeMods(d) : null);
   const rank = levelRank(b);
   if (rank) u.kills = Math.max(u.kills || 0, rank * 4);
 }
@@ -227,10 +188,10 @@ export function promoteUnits(game, b) {
   for (const u of game.units.values()) if (u.src === b.id && u.owner === b.owner && u.hp > 0) u.kills = Math.max(u.kills || 0, rank * 4);
 }
 
-/** A base engineer: the engineer lines bought at its base's headquarters (an outpost engineer: none). */
+/** A base engineer: the engineers' upgrade when its base's headquarters has it (none otherwise). */
 export function stampEngineer(game, u, site) {
   const hq = site?.slots ? headquarters(game, site) : null;
-  setMods(u, hq ? lineMods(ACTION_UNITS.engineer, ugOf(hq, 'engineer')) : null);
+  setMods(u, hq && ugLevel(hq, 'engineer') ? upgradeMods(ACTION_UNITS.engineer) : null);
 }
 
 /** The kit bits of a unit for the client (unit record extra[7]). */
@@ -376,6 +337,18 @@ export function afterFire(game, actor, def, target) {
     }
     if (m.atgm && !def.atgm) fireAtgm(game, actor, m, target);
     if (m.pierce) pierce(game, actor, def, target, m.pierce);
+    // fb/upgrade1: the mortar's smoke round (its cooldown in smokeReady: a mortar has no dischargers) and the SP gun's star
+    // shell (in samReady: it carries no SAM). Both fly as a shell of no damage and burst over the target (shellBurst).
+    const ss = m.smokeShell;
+    if (ss && (actor.smokeReady || 0) <= game.time) {
+      actor.smokeReady = game.time + ss.cooldown;
+      lob(game, actor, target, 'mortar', 0, 0, 'ss', { kit: 'smoke', ss: ss.seconds, sw: ss.wide ? 1 : 0 });
+    }
+    const st = m.star;
+    if (st && (actor.samReady || 0) <= game.time) {
+      actor.samReady = game.time + st.cooldown;
+      lob(game, actor, target, 'howitzer', 0, 0, 'st', { kit: 'star', ss: st.seconds, sr: st.radius });
+    }
   }
   if (!actor.isUnit) {
     if (actor.type === 'town' && (actor.gun || 0) >= 1 && (actor.grenadeReady || 0) <= game.time && tu?.move === 'infantry') {
@@ -473,11 +446,18 @@ export function incoming(game, target, source, weapon, blast = 0) {
     if (r.flame && (w?.flame || weapon?.startsWith?.('flame'))) f *= r.flame;
   }
   if (m.dig && dug(game, target)) f *= isBlast ? m.dig.blast : SMALL.has(weapon) ? m.dig.small : 1;
+  // fb/upgrade1: active protection shoots the next rocket or missile down (its cooldown in reactiveReady: no unit has both)
+  if (m.aps && ROCKET.has(weapon) && (target.reactiveReady || 0) <= game.time) {
+    target.reactiveReady = game.time + m.aps.cooldown;
+    emit(game, { k: 'hit', a: source?.tile ?? target.tile, b: target.tile, s: source?.id || 0, t: target.id, w: VID[weapon], d: 0, bx: target.x, bz: target.z, ar: 1, ra: 2 });
+    return 0;
+  }
   if (m.reactive && AT.has(weapon) && (target.reactiveReady || 0) <= game.time) {
     const by = shooterOf(game, source);
     if (by?.mods?.tandem || by?.path === 'av' && (by.level || 1) >= 2) return f;   // tandem warheads and sabot defeat the tiles
     target.reactiveReady = game.time + m.reactive.cooldown;
-    emit(game, { k: 'hit', a: source?.tile ?? target.tile, b: target.tile, s: source?.id || 0, t: target.id, w: VID[weapon], d: 0, bx: target.x, bz: target.z, ar: 1 });
+    // ra 1: the client blows a tile off the hull (fb/upgrade1)
+    emit(game, { k: 'hit', a: source?.tile ?? target.tile, b: target.tile, s: source?.id || 0, t: target.id, w: VID[weapon], d: 0, bx: target.x, bz: target.z, ar: 1, ra: 1 });
     return f * (1 - m.reactive.cut);
   }
   if (m.flares && isAir && (target.flareReady || 0) <= game.time) {
@@ -528,7 +508,63 @@ export function afterHit(game, target) {
   const t = tileAt(target.x, target.z);
   if (t < 0) return;
   for (const n of s.wide ? disk(t, 1) : [t]) if (n >= 0) addSmoke(game, n, .85, s.seconds);
-  emit(game, { k: 'smoke', a: t, b: t, s: target.id, t: target.id, bx: target.x, bz: target.z });
+  // f: seconds, r: 1 for a wide screen (fb/upgrade1: the client draws the screen for as long as it stands)
+  emit(game, { k: 'smoke', a: t, b: t, s: target.id, t: target.id, bx: target.x, bz: target.z, f: s.seconds, r: s.wide ? 1 : 0 });
+}
+
+// ---- fb/upgrade1: shells and bombs that do more than burst ------------------------------------------------------------
+const r3 = (n) => Math.round(n * 1000) / 1000;
+/**
+ * A smoke round or a star shell reached its target (actionCombat.resolveProjectiles; it deals no damage). Smoke: a screen
+ * over the hex (and its ring when wide) for p.ss seconds; event 'smoke' as the dischargers'. Star shell: a light over the
+ * point (game.starShells, stamped as a vision and detection source of the shooter's team by refreshVisibility until it
+ * burns out); event 'star' {f: seconds, r: radius}.
+ */
+export function shellBurst(game, p, at, t) {
+  if (p.kit === 'smoke') {
+    for (const n of p.sw ? disk(t, 1) : [t]) if (n >= 0) addSmoke(game, n, .85, p.ss || 10);
+    emit(game, { k: 'smoke', a: t, b: t, s: p.shooter, t: 0, bx: r3(at.x), bz: r3(at.z), f: p.ss || 10, r: p.sw ? 1 : 0 });
+    return;
+  }
+  const list = game.starShells || (game.starShells = []);
+  list.push({ owner: p.owner, x: at.x, z: at.z, tile: t, r: p.sr || 3, until: game.time + (p.ss || 12) });
+  // gl: a flare in the sky is seen from far off (and its own side sees the point before the next visibility pass)
+  emit(game, { k: 'star', a: t, b: t, s: p.shooter, t: 0, bx: r3(at.x), bz: r3(at.z), f: p.ss || 12, r: p.sr || 3, ow: p.owner, gl: 1 });
+}
+
+const NAPALM_NEAR = [];
+/**
+ * After a bomb from a bomber with Incendiary Bombs (p.napalm) or a one-way drone with a Cluster Warhead (p.cluster) burst
+ * (actionCombat.bombard tags the projectile). Napalm: hostile infantry in the blast burn (flames.setAlight) and the ground
+ * burns (flames.scorch). Cluster: n bomblets scatter round the point and burst a moment later as small blasts.
+ */
+export function bombAfter(game, p, at, t) {
+  const n = p.napalm;
+  if (n) {
+    const by = { id: p.shooter, owner: p.owner };
+    for (const v of game.targets.query(at.x, at.z, p.radius + .6, NAPALM_NEAR))
+      if (v.isUnit && v.hp > 0 && game.hostile(p.owner, v.owner) && distance(at, v) <= p.radius + (v.radius || 0)) setAlight(game, v, by, n.dps, n.seconds);
+    scorch(game, p.owner, at.x, at.z, n.ground);
+  }
+  const c = p.cluster;
+  if (!c) return;
+  for (let k = 0; k < c.n; k++) {
+    const a = k * 6.2832 / c.n + (p.id % 7) * .45;
+    const x = wrapX(at.x + Math.cos(a) * c.spread), z = at.z + Math.sin(a) * c.spread, to = tileAt(x, z);
+    if (to < 0) continue;
+    const id = game.id_(), flight = .22 + k * .05;
+    game.projectiles.set(id, { id, owner: p.owner, shooter: p.shooter, from: t, ax: at.x, az: at.z, to, x, z, weapon: 'mortar', damage: c.damage,
+      radius: c.radius, arrive: game.time + flight, target: 0, air: false, small: true, kit: 'grenade' });
+    emit(game, { k: 'launch', a: t, b: to, s: p.shooter, t: 0, w: VID.mortar, f: r3(flight), ax: r3(at.x), az: r3(at.z), bx: r3(x), bz: r3(z), gr: 1 });
+  }
+}
+
+/** Burnt-out star shells leave the list (in place; upgradeStep). */
+function starStep(game) {
+  const list = game.starShells;
+  let w = 0;
+  for (let i = 0; i < list.length; i++) if (list[i].until > game.time) list[w++] = list[i];
+  list.length = w;
 }
 
 // ---- mechanics: sight and movement -------------------------------------------------------------------------------
@@ -574,6 +610,7 @@ const AURA_NEAR = [], SCAN_NEAR = [];
  * team's launches, and the scanning secondaries: aircraft rockets, the marksman's aimed shot, the SAM launcher.
  */
 export function upgradeStep(game, dt) {
+  if (game.starShells?.length) starStep(game);
   for (const u of game.units.values()) {
     if (u.hp <= 0) continue;
     const d = ACTION_UNITS[u.type], m = u.mods;

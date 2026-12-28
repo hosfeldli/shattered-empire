@@ -1384,6 +1384,18 @@ namespace SE.Runtime.App
                     }
                     case "flak": PresentFlak(e); break;   // GameBootstrap.Air.cs (D)
                     case "flare": PresentFlares(e); break;   // R50: decoy flares (GameBootstrap.Air.cs)
+                    case "smoke":   // fb/upgrade1: smoke dischargers and smoke rounds (server afterHit / shellBurst): the screen for its f seconds
+                    {
+                        var p = EventPoint(e, false, 0f);
+                        if (Near(p, reach)) fx.SmokeScreen(p, e.Flight > 0 ? e.Flight : 10f, e.Radius > 0);
+                        break;
+                    }
+                    case "star":   // fb/upgrade1: an SP gun's star shell lights its target area (server shellBurst)
+                    {
+                        var p = EventPoint(e, false, 0f);
+                        if (Near(p, Mathf.Max(reach, 40f))) fx.StarShell(p, e.Flight > 0 ? e.Flight : 12f, e.Radius > 0 ? e.Radius : 3f);
+                        break;
+                    }
                     case "strafe": PresentStrafe(e); break;   // the Warthog's gun runs (GameBootstrap.GunRun.cs)
                     case "charge":   // R42: a railgun charging (server def.charge): the glow gathers at the muzzle
                     {
@@ -1425,7 +1437,13 @@ namespace SE.Runtime.App
                         bool armour = struckType.Contains("tank") || struckType.Contains("car") || struckType.Contains("truck") || struckType.Contains("artillery")
                             || struckType == "mech_infantry" || struckType == "air_defense" || struckType == "missile_battery" || struckType == "exo_infantry";
                         // armour results on vehicles (server 'ar', world pass 2026-12-12): 1 bounced, 2 frontal, 3 side/rear penetration
-                        if (armour && e.ArmourResult > 0)
+                        // fb/upgrade1: a reactive tile blowing off (ra 1) or active protection shooting a rocket down (ra 2)
+                        if (e.Reactive > 0)
+                        {
+                            var ap = EventPoint(e, false, .05f);
+                            if (Near(ap, reach)) { var from = EventPoint(e, true, .05f); if (e.Reactive == 1) fx.ReactivePop(ap, from); else fx.ApsIntercept(ap, from); }
+                        }
+                        else if (armour && e.ArmourResult > 0)
                         {
                             var ap = EventPoint(e, false, .035f);
                             if (Near(ap, reach))
