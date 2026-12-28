@@ -509,6 +509,12 @@
 .se-mire .se-menu-label, .se-mire .se-format-caption { color: rgb(190, 186, 166); }
 .se-mire .se-mire-label { color: rgb(208, 202, 180); letter-spacing: 1px; }
 .se-mire .se-menu-help-line, .se-mire .se-menu-note, .se-mire .se-menu-version { color: rgba(160, 160, 142, 0.9); }
+.se-mire .se-menu-blight .se-menu-help-line { height: auto; white-space: normal; margin-bottom: 4px; }   /* the whole rule, not an ellipsis (mire2) */
+.se-mire-lobby-threat { margin-top: 10px; }
+.se-mire-lobby-threat .se-menu-blight { margin: 0; }
+.se-mire .se-mire-modifier .se-segment-label { font-size: 13px; margin: 0; padding: 0; text-overflow: clip; }
+.se-mire-lobby-threat .se-mire-rules { flex-direction: row; flex-wrap: wrap; }
+.se-mire-lobby-threat .se-mire-rule { width: 50%; padding-right: 10px; }
 .se-mire .se-segmented { background-color: rgba(24, 28, 24, 0.95); border-color: rgba(190, 186, 160, 0.12); }
 .se-mire .se-segment:hover { background-color: rgba(58, 52, 42, 0.9); }
 .se-mire .se-segment.selected { background-color: rgb(132, 66, 40); color: rgb(240, 232, 214); }

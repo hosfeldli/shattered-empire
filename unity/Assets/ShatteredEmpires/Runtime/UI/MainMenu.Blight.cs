@@ -79,38 +79,41 @@ namespace SE.Runtime.UI
         /// <paramref name="get"/> the current rules; <paramref name="set"/> receives a rule key and its value (null restores
         /// the default). Returns a refresh action that re-reads both and moves the highlights (victory change, lobby update).
         /// </summary>
-        Action BlightOptions(VisualElement parent, Func<string> objective, Func<MatchRulesOptions> get, Action<string, string> set, Func<bool> laneMap = null)
+        Action BlightOptions(VisualElement parent, Func<string> objective, Func<MatchRulesOptions> get, Action<string, string> set, Func<bool> laneMap = null, int part = 0)
         {
             var box = Box("se-menu-blight", parent);
-            var hordeRows = Box(null, box);
+            var hordeRows = Box("se-mire-rules", box);
+            VisualElement Rule() => Box("se-mire-rule", hordeRows);   // one setting with its help (a 2x2 grid in the lobby's Mire head)
+            var rDifficulty = Rule(); var rMode = Rule(); var rMutations = Rule(); var rModifier = Rule();
             var outbreakRows = Box(null, box);
             string Cur(Func<MatchRulesOptions, string> field, string[] values) { var r = get(); return (r != null ? MatchRulesOptions.Choice(field(r), values) : null) ?? values[0]; }
 
-            Line("Difficulty", "se-menu-label se-mire-label", hordeRows);
+            Line("Difficulty", "se-menu-label se-mire-label", rDifficulty);
             Label difficultyHelp = null;
             var difficulty = UiKit.Segmented(Options(BlightDifficultyOptions), Cur(r => r.BlightDifficulty, MatchRulesOptions.BlightDifficulties),
-                v => { set("blightDifficulty", MatchRulesOptions.Choice(v, MatchRulesOptions.BlightDifficulties)); difficultyHelp.text = HelpFor(BlightDifficultyHelp, v); }, hordeRows, 96);
+                v => { set("blightDifficulty", MatchRulesOptions.Choice(v, MatchRulesOptions.BlightDifficulties)); difficultyHelp.text = HelpFor(BlightDifficultyHelp, v); }, rDifficulty, 96);
             difficulty.AddToClassList("se-mire-difficulty");
-            difficultyHelp = Line(HelpFor(BlightDifficultyHelp, difficulty.Value), "se-menu-help-line", hordeRows);
+            difficultyHelp = Line(HelpFor(BlightDifficultyHelp, difficulty.Value), "se-menu-help-line", rDifficulty);
 
-            Line("Mode", "se-menu-label se-mire-label", hordeRows);
+            Line("Mode", "se-menu-label se-mire-label", rMode);
             Label modeHelp = null;
             var mode = UiKit.Segmented(Options(BlightModeOptions), Cur(r => r.BlightMode, MatchRulesOptions.BlightModes),
-                v => { set("blightMode", MatchRulesOptions.Choice(v, MatchRulesOptions.BlightModes)); modeHelp.text = HelpFor(BlightModeHelp, v); }, hordeRows, 76);   // five modes fit the 400-wide column
-            modeHelp = Line(HelpFor(BlightModeHelp, mode.Value), "se-menu-help-line", hordeRows);
+                v => { set("blightMode", MatchRulesOptions.Choice(v, MatchRulesOptions.BlightModes)); modeHelp.text = HelpFor(BlightModeHelp, v); }, rMode, 76);   // five modes fit the 400-wide column
+            modeHelp = Line(HelpFor(BlightModeHelp, mode.Value), "se-menu-help-line", rMode);
 
 
-            Line("Mutations", "se-menu-label se-mire-label", hordeRows);
+            Line("Mutations", "se-menu-label se-mire-label", rMutations);
             Label mutationsHelp = null;
             var mutations = UiKit.Segmented(Options(BlightMutationOptions), Cur(r => r.BlightMutations, MatchRulesOptions.BlightMutationChoices),
-                v => { set("blightMutations", MatchRulesOptions.Choice(v, MatchRulesOptions.BlightMutationChoices)); mutationsHelp.text = HelpFor(BlightMutationHelp, v); }, hordeRows, 128);
-            mutationsHelp = Line(HelpFor(BlightMutationHelp, mutations.Value), "se-menu-help-line", hordeRows);
+                v => { set("blightMutations", MatchRulesOptions.Choice(v, MatchRulesOptions.BlightMutationChoices)); mutationsHelp.text = HelpFor(BlightMutationHelp, v); }, rMutations, 120);
+            mutationsHelp = Line(HelpFor(BlightMutationHelp, mutations.Value), "se-menu-help-line", rMutations);
 
-            Line("Standing modifier", "se-menu-label se-mire-label", hordeRows);
+            Line("Standing modifier", "se-menu-label se-mire-label", rModifier);
             Label modifierHelp = null;
             var modifier = UiKit.Segmented(Options(BlightModifierOptions), Cur(r => r.BlightModifier, MatchRulesOptions.BlightModifiers),
-                v => { set("blightModifier", MatchRulesOptions.Choice(v, MatchRulesOptions.BlightModifiers)); modifierHelp.text = HelpFor(BlightModifierHelp, v); }, hordeRows, 56);
-            modifierHelp = Line(HelpFor(BlightModifierHelp, modifier.Value), "se-menu-help-line", hordeRows);
+                v => { set("blightModifier", MatchRulesOptions.Choice(v, MatchRulesOptions.BlightModifiers)); modifierHelp.text = HelpFor(BlightModifierHelp, v); }, rModifier, 54);
+            modifier.AddToClassList("se-mire-modifier");   // seven short words in a 380-wide row
+            modifierHelp = Line(HelpFor(BlightModifierHelp, modifier.Value), "se-menu-help-line", rModifier);
 
             Line("Blight outbreak", "se-menu-label", outbreakRows);
             Label outbreakHelp = null;
@@ -136,8 +139,9 @@ namespace SE.Runtime.UI
                     versus.tooltip = lanes ? "Unavailable: this map is played co-op against the Blight (Survival, Holdout or Purge)" : null;
                 }
                 if (lanes && horde && Cur(r => r.BlightMode, MatchRulesOptions.BlightModes) == "versus") set("blightMode", null);
-                hordeRows.style.display = horde ? DisplayStyle.Flex : DisplayStyle.None;
-                outbreakRows.style.display = horde ? DisplayStyle.None : DisplayStyle.Flex;
+                // part 1: the Mire's threat rows only (the lobby's Mire head), 2: the outbreak rows only (mire2)
+                hordeRows.style.display = horde && part != 2 ? DisplayStyle.Flex : DisplayStyle.None;
+                outbreakRows.style.display = !horde && part != 1 ? DisplayStyle.Flex : DisplayStyle.None;
                 mode.Value = Cur(r => r.BlightMode, MatchRulesOptions.BlightModes); modeHelp.text = HelpFor(BlightModeHelp, mode.Value);
                 difficulty.Value = Cur(r => r.BlightDifficulty, MatchRulesOptions.BlightDifficulties); difficultyHelp.text = HelpFor(BlightDifficultyHelp, difficulty.Value);
                 mutations.Value = Cur(r => r.BlightMutations, MatchRulesOptions.BlightMutationChoices); mutationsHelp.text = HelpFor(BlightMutationHelp, mutations.Value);

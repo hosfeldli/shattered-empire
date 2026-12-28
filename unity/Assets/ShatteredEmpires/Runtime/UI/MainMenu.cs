@@ -1200,7 +1200,8 @@ namespace SE.Runtime.UI
         FormatPicker lobbyFormatSeg;
         // mire2: against the Mire (co-op) the lobby picks a player count, not teams; its head names the threat as set
         Segmented lobbyPlayersSeg;
-        VisualElement lobbyMireHead;
+        VisualElement lobbyMireHead, lobbyThreatBox;
+        Action lobbyThreatRefresh;
         Label lobbyMireThreat;
         static readonly (string id, string label)[] LobbyPlayerOptions = { ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"), ("7", "7"), ("8", "8") };
         /// <summary>A co-op lobby of <paramref name="n"/> seats as a server format (every seat is the squad: matches.js).</summary>
@@ -1233,6 +1234,10 @@ namespace SE.Runtime.UI
             lobbyMireHead = Box("se-mire-hero se-mire-hero--lobby", p.Content);
             Line(ModeNames.EnemyUpper, "se-mire-title", lobbyMireHead);
             lobbyMireThreat = Line("", "se-mire-threat", lobbyMireHead);
+            // the host sets the threat right here, first thing in the room (mire2: difficulty in the lobby)
+            lobbyThreatBox = Box("se-mire-lobby-threat", lobbyMireHead);
+            lobbyThreatRefresh = BlightOptions(lobbyThreatBox, () => lobby?.Objective ?? "domination", () => MatchRulesOptions.FromJson(lobby?.Rules), SendBlightRule,
+                () => FindMap(lobby?.Map)?.HordeOnly == true, 1);
 
             // format: the host picks it; everyone else sees it (against the Mire: how many players)
             lobbyFormatRow = Box("se-lobby-format-row", p.Content);
@@ -1278,7 +1283,7 @@ namespace SE.Runtime.UI
             }, lobbyRulesHost, 99);   // four victory options (Blight added) in the formats row width
             // Blight mode and difficulty, or an outbreak (MainMenu.Blight.cs); the room's update moves the highlights
             lobbyBlightRefresh = BlightOptions(lobbyRulesHost, () => lobby?.Objective ?? "domination", () => MatchRulesOptions.FromJson(lobby?.Rules), SendBlightRule,
-                () => FindMap(lobby?.Map)?.HordeOnly == true);
+                () => FindMap(lobby?.Map)?.HordeOnly == true, 2);   // the Mire's own rows sit in its head above
             Line("Starting resources", "se-menu-label", lobbyRulesHost);
             lobbyResSeg = UiKit.Segmented(Options(StartResOptions), "standard", v => game.SendLobby(LobbyMessages.Option("startRes", v)), lobbyRulesHost, 99);
             lobbyRulesEditorHost = Box("se-lobby-rules-custom", lobbyRulesHost);   // Ticket 4 (MainMenu.Rules.cs)
@@ -1388,6 +1393,7 @@ namespace SE.Runtime.UI
             if (formatCaption != null) formatCaption.text = mireCoop ? "Players" : "Format";
             lobbyMireHead.style.display = r != null && r.Objective == "horde" ? DisplayStyle.Flex : DisplayStyle.None;
             if (r != null && r.Objective == "horde") lobbyMireThreat.text = MireThreat(lobbyRuleSet);
+            lobbyThreatBox.style.display = isHost ? DisplayStyle.Flex : DisplayStyle.None;   // the rest read the threat line
             lobbyFormatLabel.text = isHost ? "" : mireCoop ? $"{lobbyPlayers} players against {ModeNames.EnemyLower}" : MapPreview.FormatLabel(format) + (r != null && r.Teams > 2 ? " · free for all" : "");
             lobbyFormatLabel.style.display = isHost ? DisplayStyle.None : DisplayStyle.Flex;
 
@@ -1456,6 +1462,7 @@ namespace SE.Runtime.UI
                 lobbyGenRefresh?.Invoke();
                 lobbyLookRefresh?.Invoke();
                 lobbyBlightRefresh?.Invoke();
+                lobbyThreatRefresh?.Invoke();
             }
             var roomRules = r == null ? null : MatchRulesOptions.FromJson(r.Rules);
             string customRules = roomRules == null ? "" : roomRules.Summary();   // Ticket 4
