@@ -26,6 +26,7 @@ import {
   cancelProduction, clearQueue, pauseProduction, productionWire, setPriority, setRepeat, raiseBaseWalls,
 } from './actionBases.js';
 import { planActionAI } from './actionAI.js';
+import { scaleWire } from './actionAIAdaptive.js';   // polishai (2026-12-28): the rival AI's catch-up boost for the HUD
 import { collectOrder, fieldEconomyStep, roadBuild, seedMaterialCaches, visibleCaches } from './actionEconomy.js';
 import { staffBase, terrainOrder } from './actionEngineers.js';
 import { menOf } from './actionUpgrades.js';
@@ -1707,6 +1708,8 @@ export class ActionGame extends Game {
       groups: [...civ.groups.values()].map((g) => ({ id: g.id, units: g.units.filter((id) => this.units.has(id)) })),
       // W4 / R6: the open multiplayer speed vote (speedVote.js, MULTIPLAYER_RULES.md), absent when none is open
       speedVote: voteWire(this),
+      // polishai: the hostile AI's catch-up boost (+) or handicap (-) in percent, absent when none ({ b, n })
+      aiScale: scaleWire(this, civ),
     };
     const civs = this.civs.map((c) => ({ id: c.id, name: c.name, color: c.color, team: c.team, alive: c.alive, human: c.human,
       ...(c.id === civ.id || god ? { age: c.age, summary: this.civSummary(c), posture: c.aiPlan?.state } : {}) }));

@@ -155,6 +155,12 @@ export const HUMAN = {
   // map's late-game clock (minutes 30-45). Kept up all match, it held a beaten AI level with a human 1.3-1.7x ahead:
   // 6 of 8 strong-stand-in 1v1s that reached the 60-minute cap had the stand-in ahead and the AI on a +6-28 % boost
   late: [1800, 2700],
+  // polishai (2026-12-28, jank list 35: "passive players almost always lose"): against a passive human side (none of the
+  // AI side's structures hit for `quiet` s: 0 at the first, full at the second) the handicap starts sooner and goes deeper
+  // (lead.from - from, lead.full - full, lead.max + max), the ease and the lower level start sooner (ease, low: shifts of
+  // the two thresholds), and late in the match the beats keep holding pushes back (patient). A strike on the AI side's
+  // structures ends it at once (the handicap then unwinds at boost.up a step, from the deepest in about 100 s)
+  passive: { quiet: [300, 540], from: .2, full: .5, max: .15, ease: [.2, .4], low: [.25, .4], up: .1 },
 };
 /** A seat played by a person (or a probe's stand-in for one, actionAIProxy). */
 export const humanSide = (civ) => !!civ && (!!civ.human || !!civ.aiPlan?.script?.human);
@@ -177,7 +183,8 @@ export function humanRival(game, civ, pw) {
   return best;
 }
 /** The human-facing level, ease and boost (see HUMAN). `mine`: own side's power, `theirs`: the human side's. */
-export function humanStep(game, a, mine, theirs, band = 1) {
+export function humanStep(game, a, mine, theirs, band = 1, passive = 0) {
+  const pv = Math.max(0, Math.min(1, passive)), PV = HUMAN.passive;   // polishai: 0 = the old behaviour
   const gap = theirs / Math.max(1, mine);
   // the trend: ln gap over the last HUMAN.window s (a few samples, saved with the plan)
   const hist = (a.gaps ??= []);
@@ -193,24 +200,71 @@ export function humanStep(game, a, mine, theirs, band = 1) {
   const want = past > 0 ? Math.max(lv, ADAPTIVE.start + past * HUMAN.span * Math.max(.5, band)) : gap > 1 - HUMAN.dead ? lv :
     ADAPTIVE.start + Math.max(-1, gap - 1 + HUMAN.dead) * ADAPT.span * .6 * band;
   // far ahead (HUMAN.lead.low), the bottom of the band drops below Standard toward HUMAN.lead.min
-  const lead0 = 1 / Math.max(.01, gap), low = HUMAN.lead.low;
+  const lead0 = 1 / Math.max(.01, gap), low = [HUMAN.lead.low[0] - PV.low[0] * pv, HUMAN.lead.low[1] - PV.low[1] * pv];
   const bottom = ADAPTIVE.min - (ADAPTIVE.min - HUMAN.lead.min) * Math.max(0, Math.min(1, (lead0 - low[0]) / (low[1] - low[0])));
   const goal = Math.max(bottom, Math.min(HUMAN.max, want));
   a.level = Math.round((lv + Math.max(-HUMAN.down, Math.min(HUMAN.up, goal - lv))) * 1000) / 1000;
   // no easing off while the human side is level or gaining; well ahead of it, the ease builds up a step at a time and
   // does not fade late (a struggling player is pressed slowly, not overrun)
   const L = HUMAN.lead, lead = 1 / Math.max(.01, gap), clamp = (x) => Math.max(0, Math.min(1, x));
-  if (gap > .85 || slope > 1e-4) a.ease = 0;
-  else a.ease = Math.round(Math.min((a.prevEase || 0) + .1, clamp((lead - L.ease[0]) / (L.ease[1] - L.ease[0]))) * 100) / 100;
+  const e0 = L.ease[0] - PV.ease[0] * pv, e1 = L.ease[1] - PV.ease[1] * pv;
+  if (gap > .85 + .1 * pv || slope > 1e-4 * (1 + 4 * pv)) a.ease = 0;
+  else a.ease = Math.round(Math.min((a.prevEase || 0) + .1, clamp((lead - e0) / (e1 - e0))) * 100) / 100;
   a.prevEase = a.ease;
   // the catch-up boost behind, the handicap well ahead
   // none in a match whose lobby set seat income multipliers: a handicap the players chose is not evened out
   const tuned = game.civs.some((c) => (c.income ?? 1) !== 1);
   // polishai: the boost fades late (HUMAN.late), so whoever leads by then can close the match out
   const lateK = clamp((HUMAN.late[1] - lateClock(game)) / (HUMAN.late[1] - HUMAN.late[0]));
-  const B = HUMAN.boost, target = tuned ? 0 : B.max * clamp((projected - B.from) / (B.full - B.from)) * lateK - L.max * clamp((lead - L.from) / (L.full - L.from));
+  const lFrom = L.from - PV.from * pv, lFull = L.full - PV.full * pv, lMax = L.max + PV.max * pv;
+  const B = HUMAN.boost, target = tuned ? 0 : B.max * clamp((projected - B.from) / (B.full - B.from)) * lateK - lMax * clamp((lead - lFrom) / (lFull - lFrom));
   const b = a.boost || 0;
   a.boost = Math.round((b + Math.max(-B.down, Math.min(B.up, target - b))) * 1000) / 1000;
+}
+/** polishai: whether a living human seat (other than this civ) plays on the civ's team. */
+export const carried = (game, civ) => game.civs.some((c) => c.alive && c.id !== civ.id && c.team === civ.team && humanSide(c));
+/**
+ * polishai: how passive the human side has been (0..1, HUMAN.passive.quiet): the time since any structure of this AI's
+ * side was last hit (civ.underAttackAt). Rises by at most HUMAN.passive.up a measurement, drops at once on a strike.
+ */
+export function passiveOf(game, civ, a) {
+  let struck = 0;
+  for (const c of game.civs) if (c.alive && !c.horde && c.team === civ.team && !humanSide(c)) struck = Math.max(struck, c.underAttackAt ?? 0);
+  const q = HUMAN.passive.quiet, want = Math.max(0, Math.min(1, (game.time - struck - q[0]) / (q[1] - q[0])));
+  const was = a.passive || 0;
+  return Math.round((want <= was ? want : Math.min(want, was + HUMAN.passive.up)) * 100) / 100;
+}
+/**
+ * polishai (jank list 35: "the catch-up boost isn't shown"): the human seats facing this AI are told when its catch-up
+ * boost or its handicap starts, grows by 20 points or more (at most every SCALE_TELL.every s) and ends. The HUD shows the
+ * standing figure (scaleWire).
+ */
+export const SCALE_TELL = { every: 180 };
+function scaleNotice(game, civ, a) {
+  const b = a.boost || 0, step = b >= .1 ? Math.floor(b * 10 + 1e-6) : b <= -.1 ? -Math.floor(-b * 10 + 1e-6) : 0, told = a.told || 0;
+  if (step === told) return;
+  const flip = Math.sign(step) !== Math.sign(told);
+  if (!flip && Math.abs(step) < Math.abs(told)) { a.told = step; return; }   // shrinking: judged from here
+  if (!flip && (Math.abs(step - told) < 2 || game.time - (a.toldAt ?? -1e9) < SCALE_TELL.every)) return;
+  a.told = step; a.toldAt = game.time;
+  const name = civ.name || 'The enemy', pct = Math.round(Math.abs(b) * 100);
+  const text = step > 0 ? (told > 0 ? `${name} digs deeper into its reserves: +${pct}% income while your side leads.` : `${name} is drawing on its reserves: +${pct}% income while your side leads.`)
+    : step < 0 ? `${name} is easing off while you recover: ${pct}% less income${(a.passive || 0) >= .5 ? ' while you hold back' : ''}.`
+    : `${name} is back on its normal income.`;
+  for (const c of game.civs) if (c.alive && c.human && game.hostile(civ.id, c.id)) game.notify(c.id, text, { kind: 'war', level: 'info' });
+}
+/**
+ * polishai: the HUD figure for a viewer (snapshot econ.aiScale): the hostile AI with the largest catch-up boost or
+ * handicap, as { b: percent (negative for a handicap), n: its name }, or undefined when none is past 5 %.
+ */
+export function scaleWire(game, viewer) {
+  let best = null;
+  for (const c of game.civs) {
+    const b = c.aiPlan?.adapt?.boost || 0;
+    if (!c.alive || c.human || c.horde || !viewer || !game.hostile(viewer.id, c.id) || Math.abs(b) < .05) continue;
+    if (!best || Math.abs(b) > Math.abs(best.b)) best = { b, n: c.name };
+  }
+  return best ? { b: Math.round(best.b * 100), n: best.n } : undefined;
 }
 /** The income factor of an AI's catch-up boost (1 when none applies). */
 export const boostOf = (civ) => 1 + (civ?.aiPlan?.adapt?.boost || 0);
@@ -296,10 +350,16 @@ export function adaptStep(game, civ, p, owned, floor) {
     const fade = Math.max(0, Math.min(1, (ADAPT.fade[1] - clock) / (ADAPT.fade[1] - ADAPT.fade[0])));
     a.ease = Math.round(Math.max(0, Math.min(1, (ratio - ADAPT.lead[0]) / (ADAPT.lead[1] - ADAPT.lead[0]))) * fade * 100) / 100;
     // fb/aiplay: against a human side the level, the ease and the catch-up boost follow that side (humanStep)
-    if (human) humanStep(game, a, mine, human, band);
+    // polishai (2026-12-28): with how passive the human side has been (passiveOf), and the human side told when the boost
+    // or the handicap starts, grows or ends (scaleNotice)
+    if (human) { a.passive = passiveOf(game, civ, a); humanStep(game, a, mine, human, band, a.passive); }
     else if (a.boost) a.boost = Math.max(0, Math.round((a.boost - HUMAN.boost.down) * 1000) / 1000);
+    // polishai: an AI on a human's team never eases off or drops below the start of the band for being ahead: the lead
+    // was its human teammate's (match 96d292: the human's AI ally eased off behind the human's army and was overrun)
+    if (!human && carried(game, civ)) { a.ease = 0; a.level = Math.max(a.level, ADAPTIVE.start); }
     const px = proxyOf(civ);
     if (px) { a.level = px.level; a.ease = 0; a.boost = 0; }   // a stand-in plays at its own fixed level and never eases off
+    else if (human) scaleNotice(game, civ, a);
   }
   // ---- beats
   const st = styleOf(civ), now = p.state, end = p.pushEnd;
@@ -351,6 +411,8 @@ function breather(game, civ, a, st) {
   return (lo + (hash(Number(game.seed) || 0, civ.id * 31 + a.pushes) % 1000) / 1000 * (hi - lo)) * (1 + .8 * (a.ease || 0)) * (1 - .6 * tempo(game));   // late: shorter breathers between waves (actionAIWaves)
 }
 
+/** polishai: easing off against a passive human side (HUMAN.passive): late in the match the beats still hold pushes back. */
+export const patient = (civ) => { const a = civ.aiPlan?.adapt; return !!a && (a.passive || 0) >= .5 && (a.ease || 0) >= .3; };
 /** Whether the beat allows the AI to launch a new attack now (defence, counter-pushes and expansion are never held). */
 export function pushAllowed(civ) {
   const a = civ.aiPlan?.adapt;
@@ -410,4 +472,4 @@ export function adaptReport(civ) {
   return { level: Math.round(aiLevel(civ) * 100) / 100, style: STYLES[a.style]?.name || a.style, beat: a.beat, ratio: a.ratio, ease: a.ease, pushes: a.pushes, won: a.won, lost: a.lost,
     raids: a.raids || 0, counters: a.counters || 0 };
 }
-export const _test = { hash, BEATS };
+export const _test = { hash, BEATS, scaleNotice };

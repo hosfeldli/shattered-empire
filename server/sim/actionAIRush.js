@@ -36,6 +36,13 @@ export const RUSH = {
   watchEvery: 140,         // s between watches
   stage: 4.5,              // the fall-back line: this far out from the threatened base toward the column
   near: 34,                // a column seen within this of a base falls the army back
+  // polishai (2026-12-28, jank list 35: "an early tank rush still wins some 1v1s"). Traced on mirefen_gap seed 3 against
+  // the strong stand-in (won at 17.8 min): two tanks of the column died at a base at minute 10, the alert ended as
+  // "repelled" while eight tanks and nine anti-tank squads stood intact, the counter-attack went in as a Final Assault
+  // (a rival with one known base) at 21 units against 31, was only broken off at 2.4x and lost the AI its army.
+  spent: 2,                // the alert ends as repelled only when at most this many of the column's armour is still in sight
+  counterOdds: 1.25,       // the counter-attack while a column is massed in the picture: own force over the strongest seen
+  finalFrom: 1080,         // s: before this, an attack on a rival with one known base is an Attacking push, not a Final Assault
 };
 export const ARMOUR = ['tank', 'exo_infantry', 'mech_infantry', 'autonomous_tank'];
 const AT = { anti_armor: 1, field_gun: 1, autonomous_tank: .6, tank: .5 };
@@ -83,7 +90,9 @@ export function rushStep(game, civ, p, own, bases, enemy, brace, note) {
     if (massed) r.until = Math.max(r.until, game.time + RUSH.hold);
     // the column broke on the defences: most of the armour the AI saw of it near its bases is dead (it watched it die)
     const dead = r.ids.filter((id) => !game.units.has(id)).length;
-    if (r.fought && dead >= Math.max(2, r.ids.length * (1 - RUSH.repelled))) {
+    // polishai: and the rest of the column is no longer in sight (RUSH.spent): a few tanks lost at a base are not the push
+    const left = enemy.reduce((n, u) => n + (u.owner === r.owner && ARMOUR.includes(u.type) ? 1 : 0), 0);
+    if (r.fought && dead >= Math.max(2, r.ids.length * (1 - RUSH.repelled)) && left <= RUSH.spent) {
       r.until = game.time; r.repelled = true;
       p.repelledAt = game.time; p.rushCounterUntil = game.time + RUSH.counter;
       p.rushRepelled = (p.rushRepelled || 0) + 1;
@@ -118,6 +127,16 @@ export function rushStep(game, civ, p, own, bases, enemy, brace, note) {
 export function rushAnswer(game, p, own, trainable) {
   if (!rushShort(game, p, own)) return [];
   return ['anti_armor', 'field_gun'].filter((t) => trainable(t));
+}
+/**
+ * polishai: the force a counter-attack needs over the strongest enemy force seen recently (actionAI counterPush): .9
+ * normally, RUSH.counterOdds while an armour mass stands in the picture in the early window (a column that lost a few
+ * tanks at a base is still there to meet the counter-attack in the open).
+ */
+export function counterBar(game, p) {
+  if (game.horde || p.script || game.time > RUSH.window[1]) return .9;
+  const seen = armourSeen(p);
+  return seen.armour >= RUSH.value && seen.share >= RUSH.share ? RUSH.counterOdds : .9;
 }
 /** Whether to bring the Heavy Weapons Works (field guns) forward. */
 export const rushGuns = (game, p) => rushOn(game, p);

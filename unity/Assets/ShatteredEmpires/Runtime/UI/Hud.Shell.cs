@@ -91,6 +91,12 @@ namespace SE.Runtime.UI
             clockText.pickingMode = PickingMode.Ignore;
             dayDial = new DayDial();   // daynight: the time of day beside the clock (hidden with the cycle off)
             clock.Add(dayDial);
+            // polishai (2026-12-28): a rival AI's catch-up boost or handicap beside the clock (econ aiScale; the notices say why)
+            aiScaleText = L("", "se-clock-text", clock);
+            aiScaleText.pickingMode = PickingMode.Ignore;
+            aiScaleText.style.fontSize = 12;
+            aiScaleText.style.marginLeft = 8;
+            aiScaleText.style.display = DisplayStyle.None;
             clock.style.display = DisplayStyle.None;
 
             focusPill = UiKit.Fx(L("", "se-status-pill", topbar), "se-fx--cdown");
@@ -401,7 +407,29 @@ namespace SE.Runtime.UI
             if (focusPill.text != status) focusPill.text = status;
             focusPill.EnableInClassList("se-status--bad", recovery > 0);
             UiKit.SetShown(focusPill, status.Length > 0);
+            UpdateAiScale();
             UpdateDominance();
+        }
+
+        // ------------------------------------------------------------------ rival AI scaling (polishai, 2026-12-28)
+        Label aiScaleText;
+        int shownAiScale = int.MinValue;
+
+        /// <summary>
+        /// The hostile Adaptive AI's catch-up boost (+, amber: your side leads) or handicap (-, green: it eases off while you
+        /// recover) in percent of its income, from econ <c>aiScale:{b, n}</c> (server actionAIAdaptive.scaleWire). Hidden when
+        /// none applies; the match notices say when it starts and ends and why.
+        /// </summary>
+        void UpdateAiScale()
+        {
+            if (aiScaleText == null) return;
+            var scale = Econ?["aiScale"];
+            int b = scale == null || session.Spectator ? 0 : ProtocolDecoder.Int(scale["b"]);
+            if (b == shownAiScale) return;
+            shownAiScale = b;
+            aiScaleText.text = b > 0 ? $"AI +{b}%" : b < 0 ? $"AI -{-b}%" : "";
+            aiScaleText.style.color = b > 0 ? UiKit.Token("warn") : UiKit.Token("good");
+            aiScaleText.style.display = b != 0 ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         // ------------------------------------------------------------------ decisive domination (W2-S server rule)

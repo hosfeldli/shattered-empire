@@ -158,7 +158,7 @@ export const TABLES = {
   ai_decisions: {
     source: 'server', description: 'AI choices: objectives, operations, task forces, defences, trenches, notes with reasons.',
     fields: [
-      f('sim_time_s', 'FLOAT64', 'match clock'), f('kind', 'STRING', 'objective, operation_start, operation_end, task_force, defense, trench, note'),
+      f('sim_time_s', 'FLOAT64', 'match clock'), f('kind', 'STRING', 'objective, operation_start, operation_end, task_force, defense, trench, note, adapt (once a minute: level in value, boost/ease/gap/passive in details)'),
       f('state', 'STRING', 'objective state after'), f('prev_state', 'STRING', 'state before'), f('target_site', 'INT64', 'objective site id'), f('target_name', 'STRING', 'objective site name'),
       f('outcome', 'STRING', 'operation outcome'), f('text', 'STRING', 'the AI note (its reason)'), f('type', 'STRING', 'building type'), f('value', 'FLOAT64', 'units, hexes, seconds...'),
       f('ai_difficulty', 'STRING', 'difficulty'), f('ai_personality', 'STRING', 'personality'), f('details', 'STRING', 'JSON'),
