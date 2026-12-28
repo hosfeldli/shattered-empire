@@ -148,10 +148,10 @@ namespace SE.Runtime.Cities
         void GateLeaves(in GateState g)
         {
             int li = g.Level - 1;
-            float pierH = li == 0 ? .11f : li == 1 ? .16f : .25f, pierW = li == 0 ? .065f : li == 1 ? .085f : .125f;
+            float pierH = GatePierH(li), pierW = GatePierW(li);   // fb/defpass2: the gate towers' size (CityRenderer.Walls2.cs)
             float lh = pierH * (li == 0 ? .62f : .72f);
             float leaf = g.Half * g.R - pierW * .5f + .006f;   // each covers its half of the mouth, overlapping at the middle
-            float inner = g.R - math.max(pierW, WallT[li]) * .5f - .01f;   // clear of the piers as it slides behind them
+            float inner = g.R - math.max(pierW, WallThick(li)) * .5f - .01f;   // clear of the piers as it slides behind them
             float slide = math.smoothstep(0f, 1f, g.Open);
             var gs = GateSteel * g.Memory;
             for (int e = -1; e <= 1; e += 2)
@@ -166,6 +166,12 @@ namespace SE.Runtime.Cities
                 gateLeaves.Add(InstanceData.TRS(MapSpace.W(new float3(along.x, gy + .008f, along.y)), yaw, new float3(leaf, .012f, .01f), new float4(gs, 0)));
                 gateLeaves.Add(InstanceData.TRS(MapSpace.W(new float3(along.x, gy + lh - .012f, along.y)), yaw, new float3(leaf, .012f, .01f), new float4(gs, 0)));
                 gateLeaves.Add(InstanceData.TRS(MapSpace.W(new float3(along.x, gy + lh * .5f, along.y)), yaw, new float3(leaf, .007f, .008f), new float4(gs * .9f, 0)));
+                // fb/defpass2: a steel plate behind the bars and a hazard band across it, so a shut gate reads as shut
+                if (Walls2)
+                {
+                    gateLeaves.Add(InstanceData.TRS(MapSpace.W(new float3(along.x, gy + .012f, along.y)), yaw, new float3(leaf * .98f, lh - .02f, .004f), new float4(gs * .62f, 0)));
+                    gateLeaves.Add(InstanceData.TRS(MapSpace.W(new float3(along.x, gy + lh * .3f, along.y)), yaw, new float3(leaf * .99f, .014f, .012f), new float4(HazardYellow * g.Memory, .1f)));
+                }
                 int bars = math.max(4, (int)(leaf / .045f));
                 var tan = Tan(a);
                 for (int bar = 0; bar <= bars; bar++)
