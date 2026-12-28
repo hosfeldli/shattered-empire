@@ -534,7 +534,7 @@ namespace SE.Runtime.App
             terrain.SetSeed(session.Welcome.Seed);
             // Ticket 4: a custom map's tree season and height (server defs.MAP_STYLE; summer, standard height elsewhere)
             var mapStyle = session.Welcome.Defs?["MAP_STYLE"];
-            string season = ProtocolDecoder.Str(mapStyle?["season"], "summer");
+            string season = opts.Get("season", ProtocolDecoder.Str(mapStyle?["season"], "summer"));   // fb/polishfx: -season for captures (visual only)
             // R13: and every map's biome look (an 'auto' biome is resolved from the seed on the server)
             int biomeLook = SE.Runtime.Landscape.BiomeLook.Parse(ProtocolDecoder.Str(mapStyle?["biome"], "temperate"));
             SE.Runtime.UI.Minimap.BiomeLook = biomeLook;
@@ -544,6 +544,7 @@ namespace SE.Runtime.App
             ReadDayCycle(session.Welcome.Defs?["DAY_CYCLE"]);   // daynight: the server's cycle (none in Blight matches)
             DayNightFrame();
             terrain.SetMapStyle(season == "autumn" ? 1 : season == "winter" ? 2 : season == "spring" ? 3 : 0, ProtocolDecoder.Float(mapStyle?["treeHeight"], 1f), biomeLook);
+            atmosphere.Season = season == "autumn" ? 1 : season == "winter" ? 2 : season == "spring" ? 3 : 0;   // fb/polishfx: the clear spring and winter grades
             city.Seed = session.Welcome.Seed;
             city.ActionRts = session.ActionRts;
             city.SetShowcaseRoads(null);
