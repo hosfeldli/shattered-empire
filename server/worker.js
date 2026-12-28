@@ -227,7 +227,10 @@ const timer = setInterval(() => {
     // n is 0 once the match is over (nothing ticks): no per-tick figure then ("avg tick Infinityms" at match end)
     if (n > 0) { const dt = (performance.now() - t0) / n; tickMs = tickMs * 0.98 + dt * 0.02; maxMs = Math.max(maxMs, dt); ticks += n; }
     if (game.time >= nextSave) { nextSave = game.time + autosaveEvery(); const time = game.time; saveAsync((buf) => post({ t: 'autosave', buf, time })); }
-    if (game.over && !overSent) { overSent = true; const winner = game.winner; saveAsync((buf) => post({ t: 'over', winner, buf })); }
+    if (game.over && !overSent) {
+      // fb/cinecam: the recap's footage (matchReplay.js) goes to the match manager now, which serves it after the match
+      if (game.replay?.out?.length) { post({ t: 'replay', list: game.replay.out }); game.replay.out = null; }
+      overSent = true; const winner = game.winner; saveAsync((buf) => post({ t: 'over', winner, buf })); }
   } catch (e) {
     post({ t: 'error', error: String(e && e.stack || e) });
   }

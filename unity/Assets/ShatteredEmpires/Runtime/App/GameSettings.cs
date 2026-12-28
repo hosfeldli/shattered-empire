@@ -24,6 +24,10 @@ namespace SE.Runtime.App
         /// <summary>Reduced motion: no shake, no full-screen flashes, gentler camera glides.</summary>
         /// <summary>Trailer pass 4: the body cam's lens (corner focus, turn blur, lens dirt, film grain).</summary>
         public static bool BodyCamLens { get => B("bodycamLens", true); set => SetB("bodycamLens", value); }
+        /// <summary>fb/cinecam: the battle camera's small captions ("Ashfall assaults Signal Point").</summary>
+        public static bool BattleCamCaptions { get => B("battleCamCaptions", true); set => SetB("battleCamCaptions", value); }
+        /// <summary>fb/cinecam: a spectated match plays its recap on its own when it ends (players start it from the summary).</summary>
+        public static bool RecapAutoplay { get => B("recapAutoplay", true); set => SetB("recapAutoplay", value); }
         public static bool ReducedMotion { get => B("reducedMotion", false); set => SetB("reducedMotion", value); }
         /// <summary>How strongly weather is drawn (rain, cloud puffs, lightning flashes), 0–1.</summary>
         public static float WeatherIntensity { get => F("weather", 1f); set => SetF("weather", Mathf.Clamp01(value)); }

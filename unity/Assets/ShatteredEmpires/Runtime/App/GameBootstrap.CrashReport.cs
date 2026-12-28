@@ -10,7 +10,7 @@ namespace SE.Runtime.App
         string crashMode = "";
 
         bool AutomatedRun => opts.Has("perf") || opts.Has("perf-soak") || opts.Has("review") || opts.Has("fb-shots") || opts.Has("release-shots")
-            || opts.Has("audio-probe") || opts.Get("mode") == "stress";
+            || opts.Has("audio-probe") || opts.Has("cine-shots") || opts.Get("mode") == "stress";
 
         void CrashReportStart() => CrashReporter.Begin(opts, serverUrl, this, AutomatedRun);
 

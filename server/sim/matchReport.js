@@ -26,6 +26,9 @@ import { WEAPONS, AA_WEAPONS, AA_DAMAGE, weaponVs } from './weapons.js';
 import { SMALL_ARMS } from './actionUpgrades.js';
 import { COUNTER_UNITS, COUNTER_WIN } from './counterTable.js';
 import { emit } from './combat.js';
+import { WEAPON_KEYS } from './weapons.js';
+import { centerOf, distance } from './actionNavigation.js';
+import { directRecap } from './matchRecap.js';   // fb/cinecam: the end-of-match recap's director
 
 // (actionAIComposition's unitValue and edge, repeated here: importing the AI from combat would close an import cycle)
 const unitValue = (t) => { const d = ACTION_UNITS[t], c = d?.cost || {}; return ((c.materials || 0) + 2 * (c.energy || 0)) / (d?.batch || 1); };
@@ -33,7 +36,13 @@ const IDX = Object.fromEntries(COUNTER_UNITS.map((t, i) => [t, i]));
 const edge = (a, b) => { const i = IDX[a], j = IDX[b]; return i == null || j == null ? 0 : (COUNTER_WIN[i][j] - COUNTER_WIN[j][i]) / 100; };
 
 export const CX = { effective: 1.45, resisted: .4, per: 2, budget: 30 };
-export const REPORT = { step: 10, cap: 120, battles: 24, captures: 80, moves: 48, waves: 120, mire: 60, wireMoves: 10, every: 2 };
+export const REPORT = { step: 10, cap: 120, battles: 24, captures: 80, moves: 48, waves: 120, mire: 60, wireMoves: 10, every: 2,
+  // fb/cinecam (the recap's timeline): eliminations kept, heavy strikes kept, the window strikes are counted over (s), the
+  // heavy impacts in one coarse cell (strikeCell hexes) that make a strike
+  falls: 16, strikes: 24, strikeWindow: 20, strikeMin: 8, strikeCell: 6 };
+// heavy indirect and air-delivered weapons whose impacts make a strike (fb/cinecam)
+const STRIKE_WEAPONS = new Set(['howitzer', 'himars', 'bombs', 'missile', 'rockets', 'mortar', 'drone_strike']);
+const STRIKE_IDX = new Set(WEAPON_KEYS.map((k, i) => STRIKE_WEAPONS.has(k) ? i : -1).filter((i) => i >= 0));
 
 // ------------------------------------------------------------------ counter markers
 
@@ -131,8 +140,10 @@ export function counterLine(battle, side) {
 // ------------------------------------------------------------------ the report
 
 export function reportState(g) {
-  return g.matchReport ??= { v: 1, step: REPORT.step, army: {}, mire: [], n: 0, battles: [], caps: [], moves: [], waves: [], mm: [],
-    ai: {}, told: {}, wave: 0, mvSeq: 0, pollAt: 0 };
+  return g.matchReport ??= { v: 2, step: REPORT.step, army: {}, econ: {}, mire: [], n: 0, battles: [], caps: [], moves: [], waves: [], mm: [],
+    ai: {}, told: {}, wave: 0, mvSeq: 0, pollAt: 0,
+    // fb/cinecam: the recap's timeline (first contact, eliminations, strikes) and the event-stream cursor the strikes read from
+    first: null, falls: [], strikes: [], evSeq: g.eventSeq || 0, sw: null, swAt: 0 };
 }
 
 const sides = (g) => g.civs.filter((c) => !c.isRebel && !c.horde);
@@ -145,11 +156,15 @@ function sample(g, rep) {
     if (u.owner >= 0 && u.owner < vals.length) vals[u.owner] += unitValue(u.type);
   }
   for (const c of sides(g)) (rep.army[c.id] ??= new Array(rep.n).fill(0)).push(Math.round(vals[c.id]));
+  // fb/cinecam: every side's income (materials + 2 x energy a minute) on the same axis: the recap's economy curve
+  const econ = rep.econ ??= {};
+  for (const c of sides(g)) (econ[c.id] ??= new Array(rep.n).fill(0)).push(c.alive ? Math.round(((c.rates?.materials || 0) + 2 * (c.rates?.energy || 0)) * 60) : 0);
   if (g.horde) rep.mire.push(Math.round(g.horde.count || 0));
   rep.n++;
   if (rep.n >= REPORT.cap) {
     const half = (a) => { const out = []; for (let i = 0; i < a.length; i += 2) out.push(i + 1 < a.length ? Math.round((a[i] + a[i + 1]) / 2) : a[i]); return out; };
     for (const k of Object.keys(rep.army)) rep.army[k] = half(rep.army[k]);
+    for (const k of Object.keys(rep.econ || {})) rep.econ[k] = half(rep.econ[k]);
     if (rep.mire.length) rep.mire = half(rep.mire);
     rep.n = Math.ceil(rep.n / 2);
     rep.step *= 2;
@@ -165,21 +180,24 @@ function capList(list, cap, weight) {
   }
 }
 
-function addMove(g, rep, civ, w, text) {
+function addMove(g, rep, civ, w, text, tile = -1) {
   const t = Math.round(g.time);
   if (rep.moves.some((m) => m.c === civ.id && m.x === text && t - m.t < 600)) return;
-  rep.moves.push({ t, c: civ.id, w, x: text });
+  rep.moves.push({ t, c: civ.id, w, x: text, k: tile });   // k (fb/cinecam): the target site's hex, where the recap films it; -1 none
   capList(rep.moves, REPORT.moves, (m) => m.w * 1e6 + m.t);
 }
 
 const NOTE_MOVES = [
-  [/^(\d+)-axis assault on (.+)\.$/, 4, (m) => `${m[1]}-axis assault on ${m[2]}`],
-  [/^Strategic strike on (.+)\.$/, 5, (m) => `Strategic strike on ${m[1]}`],
-  [/^Massed (.+) seen: shifting production to (.+)\.$/, 2, (m) => `Countered massed ${m[1]} with ${answerPlural(m[2])}`],
-  [/^Artillery preparation on (.+)\.$/, 2, (m) => `Artillery preparation on ${m[1]}`],
-  [/^Strategic Missile Facility under construction/, 3, () => 'Began a strategic missile programme'],
-  [/^Raiders sent to (.+)\.$/, 1, (m) => `Raided ${m[1]}`],
-];
+  [/^(\d+)-axis assault on (.+)\.$/, 4, (m) => `${m[1]}-axis assault on ${m[2]}`, 2],
+  [/^Strategic strike on (.+)\.$/, 5, (m) => `Strategic strike on ${m[1]}`, 1],
+  [/^Massed (.+) seen: shifting production to (.+)\.$/, 2, (m) => `Countered massed ${m[1]} with ${answerPlural(m[2])}`, 0],
+  [/^Artillery preparation on (.+)\.$/, 2, (m) => `Artillery preparation on ${m[1]}`, 1],
+  [/^Strategic Missile Facility under construction/, 3, () => 'Began a strategic missile programme', 0],
+  [/^Raiders sent to (.+)\.$/, 1, (m) => `Raided ${m[1]}`, 1],
+];   // [pattern, weight, text, the group naming the target site (0: none; fb/cinecam)]
+
+/** fb/cinecam: the hex of the site of this name, or -1. */
+const siteTile = (g, name) => { if (!name) return -1; const s = g.sites?.find((x) => x.name === name); return s ? s.tile : -1; };
 const STATE_MOVES = { 'Final Assault': [5, (s) => `Final assault on ${s}`], Attacking: [3, (s) => `Attacked ${s}`], Defending: [2, (s) => `Fell back to defend ${s}`] };
 
 let NAME_TYPE = null;
@@ -199,14 +217,14 @@ function pollAI(g, rep) {
     if (p.state !== st.s || p.target !== st.tg) {
       st.s = p.state; st.tg = p.target;
       const mv = STATE_MOVES[p.state], site = g.siteById?.get(p.target)?.name;
-      if (mv && site) addMove(g, rep, civ, mv[0], mv[1](site));
+      if (mv && site) addMove(g, rep, civ, mv[0], mv[1](site), g.siteById.get(p.target)?.tile ?? -1);
     }
     // plan notes (newest first) since the last poll
     const notes = p.notes || [];
     let newest = st.nt;
     for (let i = 0; i < notes.length && notes[i].time > st.nt; i++) {
       newest = Math.max(newest, notes[i].time);
-      for (const [re, w, text] of NOTE_MOVES) { const m = re.exec(notes[i].text); if (m) { addMove(g, rep, civ, w, text(m)); break; } }
+      for (const [re, w, text, at] of NOTE_MOVES) { const m = re.exec(notes[i].text); if (m) { addMove(g, rep, civ, w, text(m), at ? siteTile(g, m[at]) : -1); break; } }
     }
     st.nt = newest;
     // the composition response told a human side it is answering its army: a short notice of its own
@@ -246,6 +264,80 @@ export function reportStep(g) {
   const rep = reportState(g);
   while (g.time >= rep.n * rep.step) sample(g, rep);
   if (g.time >= rep.pollAt) { rep.pollAt = g.time + REPORT.every; pollAI(g, rep); pollHorde(g, rep); }
+  scanStrikes(g, rep);
+}
+
+/**
+ * fb/cinecam: heavy strikes for the recap, read once a second from the event stream since the last read (no hook in the
+ * combat code). Each heavy indirect or air-delivered impact counts in a coarse cell (REPORT.strikeCell hexes) for
+ * REPORT.strikeWindow s; a cell with strikeMin impacts or more becomes a strike { t, k (hex), w (dominant weapon), n,
+ * v (the side struck most), c -1 }. A strategic warhead ('mimpact') is always one { w: 'warhead', c: its owner }.
+ * Bounded: one small map per window (256 cells at most), the REPORT.strikes heaviest kept. The window is plain objects
+ * (integer keys), so a save restores it exactly and a restored match records the same strikes.
+ */
+function scanStrikes(g, rep) {
+  const ev = g.events;
+  rep.falls ??= []; rep.strikes ??= []; rep.econ ??= {};
+  if (ev?.length) readStrikes(g, rep, ev);
+  // the window closes on the clock alone (a restored match with no events yet keeps the same cadence)
+  if (g.time >= rep.swAt) closeStrikes(g, rep);
+}
+
+/** The heavy impacts since the last read, counted into the window's cells. */
+function readStrikes(g, rep, ev) {
+  let lo = 0, hi = ev.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (ev[m].i <= rep.evSeq) lo = m + 1; else hi = m; }
+  for (let k = lo; k < ev.length; k++) {
+    const e = ev[k];
+    if (e.k === 'mimpact') {
+      if (!e.h && e.b >= 0) addStrike(rep, { t: Math.round(g.time), k: e.b, w: 'warhead', n: 1, c: e.o ?? -1, v: -1 });
+      continue;
+    }
+    if (e.k !== 'impact' || !STRIKE_IDX.has(e.w) || !(e.b >= 0) || e.bx == null || e.bz == null) continue;
+    const key = Math.floor(e.bx / REPORT.strikeCell) * 4096 + Math.floor(e.bz / REPORT.strikeCell);
+    const sw = rep.sw ??= { cells: {}, size: 0 };
+    let c = sw.cells[key];
+    if (!c) { if (sw.size >= 256) continue; c = sw.cells[key] = { n: 0, k: e.b, w: {}, v: {} }; sw.size++; }
+    c.n++;
+    c.w[e.w] = (c.w[e.w] || 0) + 1;
+    const victim = e.t != null ? (g.units.get(e.t) ?? g.buildings?.get(e.t)) : null;
+    if (victim && victim.owner >= 0) c.v[victim.owner] = (c.v[victim.owner] || 0) + 1;
+  }
+  rep.evSeq = ev[ev.length - 1].i;
+}
+
+function closeStrikes(g, rep) {
+  rep.swAt = g.time + REPORT.strikeWindow;
+  if (!rep.sw) return;
+  const top = (m) => { let best = -1, n = -1; for (const key in m) if (m[key] > n) { n = m[key]; best = +key; } return best; };
+  for (const key in rep.sw.cells) {
+    const c = rep.sw.cells[key];
+    if (c.n >= REPORT.strikeMin) addStrike(rep, { t: Math.round(g.time - REPORT.strikeWindow * .5), k: c.k, w: WEAPON_KEYS[top(c.w)] || 'howitzer', n: c.n, c: -1, v: top(c.v) });
+  }
+  rep.sw = null;
+}
+
+function addStrike(rep, s) {
+  // the same weapon on the same place within a minute: one longer strike
+  const same = rep.strikes.find((x) => x.w === s.w && x.k === s.k && s.t - x.t <= 60);
+  if (same) { same.n += s.n; return; }
+  rep.strikes.push(s);
+  capList(rep.strikes, REPORT.strikes, (x) => (x.w === 'warhead' ? 1e9 : 0) + x.n * 1e4 + x.t / 1e4);
+}
+
+/**
+ * fb/cinecam: a side was eliminated (actionGame.checkVictory, before its bases are cleared): when, where its last base
+ * stood, whether it conceded (q) and who last took a site from it (by), for the recap.
+ */
+export function noteFall(g, civ, quit) {
+  if (g.sandbox && !g.reportStaged) return;
+  const rep = reportState(g);
+  if (rep.falls.some((f) => f.c === civ.id)) return;
+  const base = g.sites.find((s) => s.owner === civ.id && s.hq) || g.sites.find((s) => s.owner === civ.id && s.slots) || g.sites.find((s) => s.owner === civ.id);
+  let last = null;
+  for (let i = rep.caps.length - 1; i >= 0; i--) if (rep.caps[i].p === civ.id) { last = rep.caps[i]; break; }
+  rep.falls.push({ t: Math.round(g.time), c: civ.id, k: base?.tile ?? last?.k ?? -1, q: quit ? 1 : 0, by: last ? last.o : -1 });
+  if (rep.falls.length > REPORT.falls) rep.falls.shift();
 }
 
 /** From engagementReports: a reported engagement, merged with one at the same place a moment before. */
@@ -253,8 +345,11 @@ export function noteBattle(g, b) {
   if (g.sandbox && !g.reportStaged) return;
   const rep = reportState(g);
   const same = rep.battles.find((r) => r.n === b.name && r.e >= b.from - 45);
-  const r = same || { t: Math.round(b.from), e: 0, n: b.name, o: [], l: {}, d: 0, tile: b.tile };
+  // so (fb/cinecam): who held the battle's site when it was first reported, so who was attacking
+  const r = same || { t: Math.round(b.from), e: 0, n: b.name, o: [], l: {}, d: 0, tile: b.tile, so: g.sites?.find((s) => s.name === b.name)?.owner ?? -1 };
   if (!same) rep.battles.push(r);
+  // fb/cinecam: first contact, the earliest reported fighting (kept even when its battle is capped away)
+  if (!rep.first || b.from < rep.first.t) rep.first = { t: Math.round(b.from), k: b.tile, o: [...b.owners], n: b.name };
   r.e = Math.round(Math.max(r.e, b.last)); r.t = Math.min(r.t, Math.round(b.from)); r.d = Math.round(r.d + b.damage);
   for (const o of b.owners) if (!r.o.includes(o)) r.o.push(o);
   for (const [o, n] of Object.entries(b.losses || {})) r.l[o] = (r.l[o] || 0) + n;
@@ -267,7 +362,7 @@ export function noteCapture(g, site, prev) {
   if (g.sandbox && !g.reportStaged) return;
   if (!site.slots && prev < 0) return;
   const rep = reportState(g);
-  rep.caps.push({ t: Math.round(g.time), o: site.owner, p: prev, n: site.name, b: site.slots ? 1 : 0 });
+  rep.caps.push({ t: Math.round(g.time), o: site.owner, p: prev, n: site.name, b: site.slots ? 1 : 0, k: site.tile ?? -1 });
   capList(rep.caps, REPORT.captures, (c) => c.b * 1e7 + (c.p >= 0 ? 5e6 : 0) + c.t);
 }
 
@@ -276,8 +371,11 @@ export function reportWire(g) {
   const rep = g.matchReport;
   if (!rep) return undefined;
   const end = Math.round(Math.max(g.time, (rep.n - 1) * rep.step));   // (the later only in a staged capture: devReportScenario.js)
-  const army = [];
+  const army = [], econ = [];
   for (const c of sides(g)) army.push({ c: c.id, v: (rep.army[c.id] || []).slice() });
+  // fb/cinecam: every side's income on the same axis, with its own last point
+  for (const c of sides(g)) econ.push({ c: c.id, v: (rep.econ?.[c.id] || []).slice() });
+  if (!g.reportStaged) for (const e of econ) { const c = g.civs[e.c]; e.v.push(c?.alive ? Math.round(((c.rates?.materials || 0) + 2 * (c.rates?.energy || 0)) * 60) : 0); }
   // the last point: the armies as they stand at the end
   const tail = new Float64Array(g.civs.length);
   for (const u of g.units.values()) { const d = ACTION_UNITS[u.type]; if (d && d.cat !== 'horde' && d.cat !== 'support' && u.hp > 0 && u.owner >= 0 && u.owner < tail.length) tail[u.owner] += unitValue(u.type); }
@@ -294,10 +392,33 @@ export function reportWire(g) {
     moves.push(pool.splice(k, 1)[0]);
   }
   moves.sort((a, b) => a.t - b.t);
-  return {
-    v: 1, step: rep.step, end, army,
+  const wire = {
+    v: 2, step: rep.step, end, army, econ,
     ...(g.horde ? { mire: [...rep.mire, Math.round(g.horde.count || 0)], waves: rep.waves, mm: rep.mm, mc: g.horde.civ } : {}),
-    battles: [...rep.battles].sort((a, b) => a.t - b.t).map((r) => ({ t: r.t, e: r.e, n: r.n, o: r.o, l: r.l, s: Math.round(battleSize(r) / 400) })),
+    battles: [...rep.battles].sort((a, b) => a.t - b.t).map((r) => ({ t: r.t, e: r.e, n: r.n, o: r.o, l: r.l, s: Math.round(battleSize(r) / 400), k: r.tile ?? -1, so: r.so ?? -1 })),
     caps: rep.caps, moves,
+    // fb/cinecam: the recap's timeline (first contact, eliminations, heavy strikes)
+    first: rep.first || null, falls: rep.falls || [], strikes: [...(rep.strikes || [])].sort((a, b) => a.t - b.t),
   };
+  // fb/cinecam: the director's cut of the match (matchRecap.js), from the report and every AI intent with a place
+  // (the card above shows only the top ten moves); a failure only costs the recap, never the game-over message
+  try { wire.recap = directRecap(wire, recapContext(g), (rep.moves || []).filter((m) => m.k >= 0)); }
+  catch (e) { wire.recap = null; }
+  return wire;
+}
+
+/** fb/cinecam: the names, teams and result the recap director reads (plain data, so directRecap stays a pure function). */
+function recapContext(g) {
+  const names = {}, teams = {};
+  for (const c of g.civs) { names[c.id] = c.name || `Side ${c.id + 1}`; teams[c.id] = c.team ?? c.id; }
+  // the nearest named site to a hex: where a strike or a fall is said to be
+  const named = (g.sites || []).filter((s) => s.name);
+  const placeOf = (tile) => {
+    if (!(tile >= 0) || !named.length) return null;
+    const p = centerOf(tile);
+    let best = null, d = Infinity;
+    for (const s of named) { const e = distance(p, s); if (e < d) { d = e; best = s; } }
+    return best?.name || null;
+  };
+  return { names, teams, winner: g.winner || null, horde: g.horde ? { civ: g.horde.civ } : null, placeOf };
 }

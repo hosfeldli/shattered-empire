@@ -518,6 +518,8 @@ namespace SE.Runtime.UI
                 case "pointer": Poly(c, 0.18f, 0.2f, 0.82f, 0.2f, 0.5f, 0.86f); break;   // tutorial pointer (down)
                 // ---------------------------------------------------- shell controls
                 case "pause": Box(c, 0.26f, 0.18f, 0.42f, 0.82f); Box(c, 0.58f, 0.18f, 0.74f, 0.82f); break;
+                // fb/cinecam: the battle camera (a film camera: two reels over the body, the lens to the right)
+                case "camera": Circle(c, 0.30f, 0.30f, 0.12f); Circle(c, 0.56f, 0.30f, 0.12f); Box(c, 0.14f, 0.46f, 0.68f, 0.80f); Poly(c, 0.68f, 0.56f, 0.88f, 0.44f, 0.88f, 0.82f, 0.68f, 0.70f); break;
                 // bodycam (2026-12-23): the unit's own view (an eye: lids, iris, a glint)
                 case "eye":
                     ArcLine(c, 0.075f, 0.5f, 0.86f, 0.5f, 225f, 315f);

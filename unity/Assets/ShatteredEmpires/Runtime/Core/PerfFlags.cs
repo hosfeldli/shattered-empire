@@ -136,6 +136,8 @@ namespace SE.Runtime
         public static bool OffBodycam;
         /// <summary>Body cam 2026-12-23: the view opens without its footage look (lens, grade, noise, static; BodyCamPost).</summary>
         public static bool OffBodycamFx;
+        /// <summary>fb/cinecam 2026-12-28: -perf-off battlecam: no battle camera, no interest field and no match recap.</summary>
+        public static bool OffBattleCam;
         /// <summary>Foliage2 2026-12-23: the first-generation vegetation (build_trees.py / build_shrubs.py models and FoliageAtlas, the old
         /// grass tufts on InstancedLit): before shots and the A/B frame time of the new trees, shrubs and grass.</summary>
         public static bool OffFoliage2;
@@ -266,6 +268,7 @@ namespace SE.Runtime
                 if (k == "battlefx") OffBattleFx = true;
                 if (k == "bodycam") OffBodycam = true;
                 if (k == "bodycamfx") OffBodycamFx = true;
+                if (k == "battlecam") OffBattleCam = true;
                 if (k == "foliage2") OffFoliage2 = true;
                 if (k == "deaths") OffDeaths = true;
                 if (k == "camfloor") OffCamFloor = true;

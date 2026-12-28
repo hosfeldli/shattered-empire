@@ -62,6 +62,7 @@ namespace SE.Runtime.Input
             new ActionDef { Id = "air_patrol", Label = "Aircraft: patrol, then drag an area (Shift-click waypoints for a route; pauses when no aircraft selected)", Default = KeyCode.P },
             new ActionDef { Id = "follow", Label = "Follow selection with the camera", Default = KeyCode.G },
             new ActionDef { Id = "bodycam", Label = "Body cam: see through the selected unit's eyes (again to leave)", Default = KeyCode.V, Wasd = KeyCode.N },
+            new ActionDef { Id = "battlecam", Label = "Battle camera: follow the fighting across the map (any key or click takes command again)", Default = KeyCode.F9 },
             new ActionDef { Id = "flip", Label = "Flip battle-line facing (while drawing)", Default = KeyCode.F },
             new ActionDef { Id = "back", Label = "Camera: back to previous view", Default = KeyCode.Backspace },
             new ActionDef { Id = "alert", Label = "Camera: jump to latest alert (press again for the one before)", Default = KeyCode.Space },
@@ -105,11 +106,13 @@ namespace SE.Runtime.Input
         // 2026-12-23 (v8): select the selected units' types on screen (Arrow Q / WASD Y).
         // 2026-12-28 (v9, qamove): Q is select_type in both schemes (WASD select-on-screen moves to Y).
         // 2026-12-28 (v10, airctl): select the air wing / split air and ground (J).
-        const int BindingVersion = 10;
+        // 2026-12-28 (v11, fb/cinecam): the battle camera (F9).
+        const int BindingVersion = 11;
         static readonly string[] V6Actions = { "camera_1", "camera_2", "camera_3", "camera_4", "idle_units", "event_log", "toggle_hud" };
         static readonly string[] V7Actions = { "diagnostics" };
         static readonly string[] V8Actions = { "select_type" };
         static readonly string[] V9Actions = { "select_air" };
+        static readonly string[] V11Actions = { "battlecam" };
         static bool migrated;
         static void Migrate()
         {
@@ -132,6 +135,7 @@ namespace SE.Runtime.Input
             PinNewActions(V7Actions, SE.Runtime.App.GameSettings.WasdCameraKeys);
             PinNewActions(V8Actions, SE.Runtime.App.GameSettings.WasdCameraKeys);
             if (saved < 9) UnpinSelectType();
+            PinNewActions(V11Actions, SE.Runtime.App.GameSettings.WasdCameraKeys);
             PinNewActions(V9Actions, SE.Runtime.App.GameSettings.WasdCameraKeys);
             PlayerPrefs.SetInt("se.keys.version", BindingVersion);
             PlayerPrefs.Save();
@@ -392,6 +396,8 @@ namespace SE.Runtime.Input
         public static bool Ctrl => !Typing && K != null && (K.leftCtrlKey.isPressed || K.rightCtrlKey.isPressed);
         public static bool Alt => !Typing && K != null && (K.leftAltKey.isPressed || K.rightAltKey.isPressed);
         static bool HeldRaw(KeyCode k) => K != null && Map(k) is Key key && key != Key.None && K[key].isPressed;
+        /// <summary>fb/cinecam: any key pressed this frame (not while typing).</summary>
+        public static bool AnyKeyDown => !Typing && K != null && K.anyKey.wasPressedThisFrame;
         static bool PressedRaw(KeyCode k) => K != null && Map(k) is Key key && key != Key.None && K[key].wasPressedThisFrame;
 
         static readonly Dictionary<KeyCode, Key> map = new Dictionary<KeyCode, Key>();
@@ -435,6 +441,7 @@ namespace SE.Runtime.Input
         public static bool Ctrl => !Typing && (UnityEngine.Input.GetKey(KeyCode.LeftControl) || UnityEngine.Input.GetKey(KeyCode.RightControl));
         public static bool Alt => !Typing && (UnityEngine.Input.GetKey(KeyCode.LeftAlt) || UnityEngine.Input.GetKey(KeyCode.RightAlt));
         static bool HeldRaw(KeyCode k) => UnityEngine.Input.GetKey(k);
+        public static bool AnyKeyDown => !Typing && UnityEngine.Input.anyKeyDown;
         static bool PressedRaw(KeyCode k) => UnityEngine.Input.GetKeyDown(k);
 #endif
     }

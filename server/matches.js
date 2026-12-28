@@ -386,6 +386,7 @@ export class MatchManager {
       case 'stats': m.stats = msg; if (msg.avg > 50) this.log.warn?.(`match ${m.id} avg tick ${msg.avg}ms (max ${msg.max}ms); slowest: ${slowest(msg.systems).map((x) => `${x.system} p95 ${x.p95}ms`).join(', ')}`); break;
       case 'autosave': this.persist(m, msg.buf); break;
       case 'saved': this.persist(m, msg.buf).then(() => { const r = m.saveWaiters?.shift(); if (r) r(); }); break;
+      case 'replay': m.replay = Array.isArray(msg.list) ? msg.list : null; break;   // fb/cinecam: the recap's footage, served after the match (serveReplay)
       case 'over': m.status = 'over'; m.overAt = Date.now(); this.persist(m, msg.buf); setTimeout(() => this.stopWorker(m), 5000); break;
       case 'error': this.log.error?.(`match ${m.id} sim error`, msg.error); break;
       default: break;
@@ -586,6 +587,7 @@ export class MatchManager {
       }
       case 'leave': { if (!this.leaveLobby(ws)) throw new Error('Not in a match lobby'); return; }
       case 'cmd': {
+        if (msg.cmd?.c === 'replay') { this.serveReplay(ws, ctx.match, msg); return; }   // fb/cinecam
         const m = ctx.match; if (!m || !m.worker || !ctx.slot || (ctx.slot.civId == null && !ctx.slot.spectator)) throw new Error('Not in a running match');
         m.lastActive = Date.now();
         if (ctx.slot.spectator) this.toWorker(m, { t: 'obsCmd', cmd: msg.cmd || {}, rid: msg.rid });
@@ -593,6 +595,7 @@ export class MatchManager {
         return;
       }
       case 'obsCmd': {
+        if (msg.cmd?.c === 'replay') { this.serveReplay(ws, ctx.match, msg); return; }   // fb/cinecam
         // spectators' commands (follow, fog, match speed) in their own envelope; the worker validates them
         const m = ctx.match; if (!m || !m.worker || !ctx.slot?.spectator) throw new Error('Not spectating a running match');
         m.lastActive = Date.now();
@@ -850,6 +853,21 @@ export class MatchManager {
     slot.ws = ws; ws.ctx = { ...ws.ctx, match: m, slot };
     m.lastActive = Date.now();
     this.send(ws, { t: 'joined', match: m.id, token: slot.token, status: m.status, mode: m.mode, mapSize: m.mapSize, spectator: !!slot.spectator });
+  }
+
+  /**
+   * fb/cinecam: one window of the recap's footage (server/sim/matchReplay.js), by index, to a player or spectator of the
+   * match once it is over (never during it: the footage is unfiltered by fog). The worker hands the encoded windows over
+   * with the game-over message; they go with the match when it is retired.
+   */
+  serveReplay(ws, m, msg) {
+    const rid = msg.rid ?? null;
+    // (the worker posts the footage only once the match is over, just before the game-over save)
+    if (!m || !m.replay && m.status !== 'over') return this.send(ws, { t: 'ack', rid, error: 'The recap footage is available once the match is over.', code: 'replay_not_over' });
+    const w = msg.cmd?.w | 0, str = m.replay?.[w];
+    if (!m.replay) return this.send(ws, { t: 'ack', rid, error: 'The recap footage is not ready yet.', code: 'replay_pending' });
+    if (typeof str !== 'string') return this.send(ws, { t: 'ack', rid, error: 'No such recap footage.', code: 'replay_missing' });
+    if (ws && ws.readyState === 1) { try { ws.send('{"t":"ack","rid":' + JSON.stringify(rid) + ',"replay":' + str + '}'); } catch { /* closing */ } }
   }
 
   stopWorker(m) { if (m.worker) { const w = m.worker; m.worker = null; w.terminate(); } }
