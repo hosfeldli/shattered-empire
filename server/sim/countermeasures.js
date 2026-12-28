@@ -17,9 +17,9 @@ import { emit } from './combat.js';
 // charges: salvos a sortie; cooldown: seconds between salvos; spoof: chance a salvo fools the missile it answers.
 export const CM = {
   basic: { charges: 3, cooldown: 4, spoof: .5 },
-  // per airframe (the slow helicopter and the bomber carry a little more, the Warthog flies into the guns)
+  // per airframe (the slow helicopter carries a little more; the bomber, a big target, fools fewer, the Warthog flies into the guns)
   helicopter: { charges: 4, cooldown: 4, spoof: .5 },
-  bomber: { charges: 4, cooldown: 4, spoof: .5 },
+  bomber: { charges: 3, cooldown: 4, spoof: .45 },
   fighter: { charges: 3, cooldown: 4, spoof: .45 },
   jet_fighter: { charges: 3, cooldown: 4, spoof: .5 },
   // the fighter jet's Flares upgrade (mods.flares: its own cooldown, charges and spoof override these)

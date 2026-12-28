@@ -144,9 +144,9 @@ WEAPONS.railgun.vsLight = .45;
 // .projectile) that tracks its aircraft and is answered at launch by the aircraft's countermeasures (countermeasures.js:
 // flares against infrared seekers, chaff against radar): a fooled missile veers onto the decoys and bursts harmlessly.
 // They engage aircraft only (the AA vehicle's flak no longer shoots at the ground; it was weak there anyway, groundMul .35).
-// Slower: the vehicle fires every 2.4 s (was 1.2), the battery every 3 s (was 1.6). Damage per hit: AA_DAMAGE above.
+// Slower: the vehicle fires every 1.8 s (was 1.2; 2.4 let a lone helicopter beat AA at equal value in tools/counter-matrix), the battery every 3 s (was 1.6). Damage per hit: AA_DAMAGE above.
 // `seeker` picks the decoy an aircraft answers with (client: flares or a chaff cloud); `aaMissile` marks the small AA round.
-Object.assign(WEAPONS.flak, { name: 'AA missiles', mode: 'projectile', cooldown: 2.4, burst: 1, flight: .28, blast: 0, supp: 0, he: .2,
+Object.assign(WEAPONS.flak, { name: 'AA missiles', mode: 'projectile', cooldown: 1.8, burst: 1, flight: .28, blast: 0, supp: 0, he: .2,
   impact: 'missile', guided: true, targets: ['air'], seeker: 'ir', aaMissile: true });
 Object.assign(WEAPONS.airburst, { name: 'SAM missiles', cooldown: 3, burst: 1, flight: .3, impact: 'missile', guided: true, airburst: false,
   seeker: 'radar', aaMissile: true });

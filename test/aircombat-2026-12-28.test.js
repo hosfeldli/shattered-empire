@@ -35,7 +35,7 @@ test('every AA weapon is a small, fast guided missile that only engages aircraft
     assert.ok(w.flight <= .3, `${k}: fast (${w.flight} s base flight)`);
     assert.ok(!w.airburst, `${k}: no flak airburst any more`);
   }
-  assert.ok(WEAPONS.flak.cooldown >= 2.4 && WEAPONS.airburst.cooldown >= 3, 'fires slower (was 1.2 and 1.6 s)');
+  assert.ok(WEAPONS.flak.cooldown >= 1.8 && WEAPONS.airburst.cooldown >= 3, 'fires slower (was 1.2 and 1.6 s)');
   assert.equal(WEAPONS.flak.seeker, 'ir'); assert.equal(WEAPONS.airburst.seeker, 'radar');
   assert.ok(AA_DAMAGE < 1 / 3, 'and hits a little lighter');
 });
@@ -57,7 +57,7 @@ test('a mobile air defense launches missiles at a helicopter (launch events, no 
   } for (const e of ev) if (e.k === 'hit' && e.t === tank.id && e.s === aa.id) hits.push(e); });
   assert.ok(launches.length >= 3, `missiles launched (${launches.length})`);
   for (const l of launches) { assert.equal(l.w, W('flak')); assert.equal(l.t, heli.id, 'at the helicopter'); assert.ok(l.f < .9, `a fast flight (${l.f})`); }
-  for (let i = 1; i < launches.length; i++) assert.ok(launches[i].n - launches[i - 1].n >= 23, 'one missile per 2.4 s');
+  for (let i = 1; i < launches.length; i++) assert.ok(launches[i].n - launches[i - 1].n >= 17, 'one missile per 1.8 s');
   assert.equal(flak.length, 0, 'no flak volleys or gunfire');
   assert.equal(hits.length, 0, 'it never fires at the tank');
   assert.ok(heli.hp < heli.maxHp, 'the missiles that saw through the decoys hit');
