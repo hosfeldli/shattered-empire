@@ -365,6 +365,9 @@ namespace SE.Runtime.Effects
             SE.Runtime.Rendering.MasterMaterials.Bind();   // artaudit 2026-12-23: the master-material response (after -perf-off is read)
             // roads pass (2026-12-23): the open-country dirt tracks in their worn look (SERoads.hlsl; 1: the old look)
             Shader.SetGlobalFloat("_SE_RoadsOld", SE.Runtime.PerfFlags.OffRoadFix ? 1f : 0f);
+            // fb/polishfx (2026-12-28): the shader side of its kill switches (SECommon _SE_PolishOff)
+            Shader.SetGlobalVector("_SE_PolishOff", new Vector4(SE.Runtime.PerfFlags.OffMireLight ? 1f : 0f, SE.Runtime.PerfFlags.OffFoam ? 1f : 0f,
+                SE.Runtime.PerfFlags.OffWinterTone ? 1f : 0f, SE.Runtime.PerfFlags.OffFlameCards ? 1f : 0f));
             sky = new Material(Resources.Load<Shader>("Shaders/Sky")) { name = "SE Sky" };
             RenderSettings.skybox = sky;
             cam.clearFlags = CameraClearFlags.Skybox;
