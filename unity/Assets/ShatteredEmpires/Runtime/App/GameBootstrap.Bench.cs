@@ -360,7 +360,7 @@ namespace SE.Runtime.App
         /// line with where its time went (our phases, network apply, HUD, the rest of the engine) and any collection in it.</summary>
         void SoakHitch(double frameMs, int gcs)
         {
-            if (soak == null || frameMs < 100 || lastMainMs < 0 || hitchesLogged > 400) return;
+            if (soak == null || frameMs < 100 || lastMainMs < 0 || hitchesLogged > 1500) return;
             hitchesLogged++;
             var ph = new JObject();
             for (int k = 0; k < 10; k++) ph[PhaseNames[k]] = new JArray(R(phaseMs[k]), R(phaseAllocB[k] / 1024.0), R(phaseMonoB[k] / 1024.0), phaseGc[k]);
