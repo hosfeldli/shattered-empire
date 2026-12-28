@@ -75,7 +75,7 @@ namespace SE.Runtime.Session
                     if (!string.IsNullOrEmpty(error) && error.IndexOf("rotated footprint", StringComparison.OrdinalIgnoreCase) >= 0)
                         return "The rotated footprint crosses into another player's territory · rotate or move it";
                     return NeutralGroundAllowed(type) ? "A rival's territory · build on your own or a teammate's land, or neutral ground" : "Outside your territory · this goes on your own land only";
-                case "ally": return "In your ally's way · keep clear of its wall line, defence slots and roads";   // fb/allybuild
+                case "ally": return "Inside your ally's base · build on its land outside the wall line, clear of its roads";   // fb/allybuild
                 case "base": return "Too close to a base · keep its command zone and approaches clear";
                 case "pad": return "On a base building pad · keep the pads clear";
                 case "trench": return "A trench already runs here";
@@ -503,8 +503,7 @@ namespace SE.Runtime.Session
             foreach (var s in session.Objectives.Values)
             {
                 var d = s.DefenceSlots;
-                // fb/allybuild: a teammate's base too (the server sends its empty slots to its teammates)
-                if (d == null || s.Memory || s.Owner < 0 || s.Owner != session.CivId && session.IsHostile(s.Owner)) continue;
+                if (d == null || s.Memory || s.Owner != session.CivId) continue;
                 for (int i = 0; i + 4 < d.Length; i += 5)
                 {
                     float dx = session.World.Grid.DxWrap(point.x, d[i + 1]), dz = d[i + 2] - point.z, dd = dx * dx + dz * dz;

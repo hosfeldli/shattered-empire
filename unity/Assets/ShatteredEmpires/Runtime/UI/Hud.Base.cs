@@ -399,9 +399,6 @@ namespace SE.Runtime.UI
                     if (commander.SelectedDefenceSlot > 0 && s.Operational) return "dslot:" + s.Id + ":" + commander.SelectedDefenceSlot;
                     return s.Headquarters == 0 ? "ruin:" + s.Id : s.Operational ? "base:" + s.Id : "rebuild:" + s.Id;
                 }
-                // fb/allybuild: a teammate's operational base: its empty slot clicked, or the ally's-base wheel (Hud.AllyBase.cs)
-                if (session.Objectives.TryGetValue(commander.SelectedObjective, out var ally) && ally.Operational && IsAllyBase(ally))
-                    return commander.SelectedDefenceSlot > 0 ? "dslot:" + ally.Id + ":" + commander.SelectedDefenceSlot : "ally:" + ally.Id;
                 return "";
             }
             if (commander.SelectedBuildings.Count > 0)
@@ -431,7 +428,6 @@ namespace SE.Runtime.UI
             if (string.IsNullOrEmpty(subject) || session.Spectator) return;
             if (subject.StartsWith("base:") && int.TryParse(subject.Substring(5), out int baseId)) OpenBaseWheel(baseId);
             else if (subject.StartsWith("ruin:") && int.TryParse(subject.Substring(5), out int ruinId)) OpenRuinWheel(ruinId);
-            else if (subject.StartsWith("ally:") && int.TryParse(subject.Substring(5), out int allyId)) OpenAllyBaseWheel(allyId);   // fb/allybuild
             else if (subject.StartsWith("dslot:"))
             {
                 var parts = subject.Split(':');
@@ -1053,6 +1049,25 @@ namespace SE.Runtime.UI
                 RightClickWith = _ => { var h = HqOf(siteId); if (h.Project == "tier") CancelProject(h.Id, "Tier upgrade cancelled"); },
             };
         }
+
+        /// <summary>
+        /// fb/allybuild (A1): the price of the city wall work a base needs (server cityWalls.wallWork): the whole level-1 ring
+        /// (WALLS.ring) when it has none, else ring × level × the breached share of its pieces. An estimate; the server charges.
+        /// </summary>
+        JToken WallWorkCost(in ObjectiveSite site)
+        {
+            float ring = ProtocolDecoder.Float(Defs?["WALLS"]?["ring"]?["materials"], 120);
+            if (site.Wall == 0) return new JObject { ["materials"] = Mathf.CeilToInt(ring) };
+            if (site.WallBreaches <= 0) return null;
+            int standing = 0;
+            foreach (var b in session.Structures.Buildings.Values)
+                if (b.City == site.Id && (b.Type == "city_wall" || b.Type == "city_gate")) standing++;
+            float share = site.WallBreaches / (float)Mathf.Max(1, standing + site.WallBreaches);
+            return new JObject { ["materials"] = Mathf.CeilToInt(ring * site.Wall * share) };
+        }
+
+        /// <summary>Capture hook (GameBootstrap.FeedbackShots group 'allybuild'): your own base wheel.</summary>
+        public void FbOpenBase(int siteId) => OpenBaseWheel(siteId);
 
         static bool PerimeterProject(string project) => project == "perimeter" || project == "defenses" || project == "upgradeDefenses" || project == "defenseUpgrade";
 

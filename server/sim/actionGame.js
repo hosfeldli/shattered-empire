@@ -18,7 +18,6 @@ import { deployLine, moveGroup, ownedUnits, reachQuery, STANCES, stanceOf, stopU
 import { actionCombat, bombard, canEngage, damageActionTarget } from './actionCombat.js';
 import { burnStep } from './flames.js';   // fb/turrets: burning infantry
 import { slotWire } from './defenceSlots.js';   // fb/turrets: the empty defence slots in the site record
-import { allyBuilder } from './allyBuild.js';   // fb/allybuild: a teammate's base shows its empty slots and walls
 import { airWire, patrolCommand, returnToBase, airAttack, areaPatrol } from './actionAir.js';
 import {
   addFacility, advanceBase, armyCapacity, cancelTraining, connectSiteRoads, construct, constructDefense, cancelConstruction, cancelProject, demolish, establish, fortifyBase, headquarters, onRoad, slotTurret,
@@ -33,7 +32,7 @@ import { staffBase, terrainOrder } from './actionEngineers.js';
 import { menOf } from './actionUpgrades.js';
 // 2026-11-20 base menu rework (BASE_MENU_REWORK.md): per-building upgrades, their sight mechanics, outpost plots
 import { behaviourBits } from './behaviour.js';
-import { centreTurret, concealed, detectRadius, engineerUpgrade, kitBits, perimeterUpgrade, unitUpgrade, visionBonus } from './actionUnitUpgrades.js';
+import { centreTurret, concealed, detectRadius, engineerUpgrade, kitBits, perimeterUpgrade, unitUpgrade, visionBonus, coversBase } from './actionUnitUpgrades.js';
 import { engineerWire } from './actionEngineers.js';
 import { emit } from './combat.js';
 import { captureStep } from './actionCapture.js';
@@ -1543,13 +1542,6 @@ export class ActionGame extends Game {
     return m;
   }
 
-  /** fb/allybuild: a base's slots holding a piece of its owner or of a teammate who built there (defenceSlots.slotPiece). */
-  slotMaskTeam(s) {
-    let m = this.slotMask(s.id, s.owner);
-    for (const c of this.civs) if (c.id !== s.owner && this.allied(c.id, s.owner)) m |= this.slotMask(s.id, c.id);
-    return m;
-  }
-
   siteCount(kind, site, owner) {
     if (this.wireIndex === undefined) return kind === 'def' ? [...this.buildings.values()].filter((b) => b.site === site && b.owner === owner && b.perimeterSlot).length
       : [...this.units.values()].filter((u) => u.auto && u.home === site && u.owner === owner).length;
@@ -1565,13 +1557,14 @@ export class ActionGame extends Game {
   wireIx() {
     let ix = this.wireIndex;
     if (!ix) {
-      ix = this.wireIndex = { def: new Map(), eng: new Map(), slots: new Map(), aa: new Set(), ps: new Map() };
+      ix = this.wireIndex = { def: new Map(), eng: new Map(), slots: new Map(), aa: new Set(), ps: new Map(), aaField: [] };
       for (const b of this.buildings.values()) {
         if (b.perimeterSlot) {
           const k = b.site + ':' + b.owner; ix.def.set(k, (ix.def.get(k) || 0) + 1);
           ix.ps.set(k, (ix.ps.get(k) || 0) | 1 << b.perimeterSlot);   // fb/turrets: the defence slots taken
           if (b.done && b.path === 'aa' && (b.level || 1) >= 2) ix.aa.add(k);
         }
+        if (b.type === 'aa_battery') ix.aaField.push(b);   // fb/allybuild: AA Batteries that may cover a base (coversBase)
         if (b.slot) { let set = ix.slots.get(b.site); if (!set) ix.slots.set(b.site, set = new Set()); set.add(b.slot); }
       }
       for (const u of this.units.values()) if (u.auto) { const k = u.home + ':' + u.owner; ix.eng.set(k, (ix.eng.get(k) || 0) + 1); }
@@ -1590,20 +1583,21 @@ export class ActionGame extends Game {
   airCoverWire(s) {
     if (this.wireIndex === undefined) return cityAA(s, this);
     if ((headquarters(this, s)?.gun || 0) >= 2) return true;
-    return this.wireIx().aa.has(s.id + ':' + s.owner);
+    const ix = this.wireIx();
+    return ix.aa.has(s.id + ':' + s.owner) || ix.aaField.some((o) => coversBase(this, o, s));   // fb/allybuild
   }
 
   siteWire(s, civ, live, god = false) {
     const hq = headquarters(this, s);
-    const own = s.owner === civ.id, ally = !own && live && !!s.slots && allyBuilder(this, civ, s.owner);   // fb/allybuild
+    const own = s.owner === civ.id;
     return { id: s.id, tile: s.tile, x: s.x, z: s.z, name: s.name, kind: s.kind, base: !!s.slots, radius: s.radius, owner: s.owner,
       by: live ? s.by : -1, capture: live ? round(s.progress / s.captureTime * 100, 1) : 0, contested: live && s.contested, decaying: live && !!s.decaying,
       hq: hq?.id || 0, operational: !!hq?.done, build: hq ? round(hq.progress * 100, 1) : 0, tier: s.tier,
       defenseCount: own ? this.siteCount('def', s.id, civ.id) : undefined,
-      dslots: (own || ally) && s.slots && s.defSlots ? slotWire(this, s, this.slotMaskTeam(s), onRoad) : undefined,   // fb/turrets: the empty defence slots (fb/allybuild: a teammate's too)
+      dslots: own && s.slots && s.defSlots ? slotWire(this, s, this.slotMask(s.id, civ.id), onRoad) : undefined,   // fb/turrets: the empty defence slots
       slots: own && s.slots ? this.openSlotsWire(s) : undefined, capacity: s.slots ? Math.min(7, 3 + (s.tier - 1) * 2) : undefined,
       defenseLevel: s.slots ? s.defenseLevel || 1 : undefined,
-      wall: s.slots && s.wall ? s.wall : undefined, wallBreaches: (own || ally) && s.wall ? wallBreaches(this, s) : undefined,   // fb/citywalls
+      wall: s.slots && s.wall ? s.wall : undefined, wallBreaches: own && s.wall ? wallBreaches(this, s) : undefined,   // fb/citywalls
       aa: s.slots && this.airCoverWire(s) ? 1 : undefined, founded: s.founded ? 1 : undefined,
       engineers: own && s.slots ? this.siteCount('eng', s.id, s.owner) : undefined,
       ...(own && s.slots ? engineerWire(this, s) : {}),   // engQuota, engLevel, engNext (BASE_MENU_REWORK.md §5)

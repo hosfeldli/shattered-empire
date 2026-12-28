@@ -256,13 +256,26 @@ export function structureReach(b) {
   return 0;
 }
 
-/** True when a base has its anti-aircraft umbrella: an anti-air perimeter turret at level 2+, or the centre turret's airburst fuze. */
+/** True when a base has its anti-aircraft umbrella: an anti-air perimeter turret at level 2+, or the centre turret's airburst fuze
+ *  (fb/allybuild: or a finished AA Battery of its owner or a teammate beside it, coversBase). */
 export function baseAirCover(game, site, hq = headquarters(game, site)) {
   if (!site) return false;
   if ((hq?.gun || 0) >= 2) return true;
-  for (const o of game.buildings.values()) if (o.site === site.id && o.perimeterSlot && o.done && o.path === 'aa' && (o.level || 1) >= 2 && o.owner === site.owner) return true;
+  for (const o of game.buildings.values()) {
+    if (o.site === site.id && o.perimeterSlot && o.done && o.path === 'aa' && (o.level || 1) >= 2 && o.owner === site.owner) return true;
+    if (coversBase(game, o, site)) return true;
+  }
   return false;
 }
+
+/**
+ * fb/allybuild (2026-12-28; the user: a teammate's defences "should count towards your cover"): a finished AA Battery of the
+ * base's owner or of a teammate (never the Blight's) within BASE_AA_REACH of the base centre (its wall line stands 3-3.6 out),
+ * gives the base its anti-aircraft umbrella like an anti-air perimeter turret.
+ */
+export const BASE_AA_REACH = 6;
+export const coversBase = (game, o, site) => o.type === 'aa_battery' && o.done && o.hp > 0 && site.owner >= 0 && o.owner >= 0
+  && game.allied(o.owner, site.owner) && !game.civs[o.owner]?.horde && distance(o, site) < BASE_AA_REACH;
 
 // ---- mechanics: combat hooks (actionCombat) ----------------------------------------------------------------------
 

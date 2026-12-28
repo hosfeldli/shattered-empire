@@ -122,7 +122,7 @@ namespace SE.Runtime.UI
         {
             int have = 0;
             foreach (var b in session.Structures.Buildings.Values)
-                if (b.City == siteId && (b.Owner == session.CivId || b.Owner >= 0 && !session.IsHostile(b.Owner)) && b.Type == "city_turret" && (b.PerimeterSlot == 5 || b.PerimeterSlot == 6)) have++;   // fb/allybuild: a teammate's gate turret counts (server slotPiece)
+                if (b.City == siteId && b.Owner == session.CivId && b.Type == "city_turret" && (b.PerimeterSlot == 5 || b.PerimeterSlot == 6)) have++;
             return Mathf.Max(0, 2 - have);
         }
 

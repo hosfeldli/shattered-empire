@@ -347,13 +347,16 @@ namespace SE.Runtime.Input
         public static bool IsBodyCamKey(KeyCode k) => k == KeyCode.W || k == KeyCode.A || k == KeyCode.S || k == KeyCode.D || k == KeyCode.LeftAlt
             || k == KeyCode.UpArrow || k == KeyCode.DownArrow || k == KeyCode.LeftArrow || k == KeyCode.RightArrow;
         /// <summary>The body cam's controls: a key held or pressed even while they claim it (not while typing).</summary>
+        /// <summary>fb/allybuild: the capture runs (GameBootstrap.FeedbackShots) put the pointer here (a placement ghost); null otherwise.</summary>
+        public static Vector2? FbMouse;
+
         public static bool BodyCamHeld(KeyCode k) => !Typing && HeldRaw(k);
         public static bool BodyCamPressed(KeyCode k) => !Typing && PressedRaw(k);
 
 #if SE_INPUT_SYSTEM && ENABLE_INPUT_SYSTEM
         static Keyboard K => Keyboard.current;
         static Mouse M => Mouse.current;
-        public static Vector2 MousePosition => M != null ? M.position.ReadValue() : Vector2.zero;
+        public static Vector2 MousePosition => FbMouse ?? (M != null ? M.position.ReadValue() : Vector2.zero);
         // Input System 1.8+ reports one wheel notch as 1 (UniformAcrossAllPlatforms); older versions and raw
         // Windows deltas report 120. Either way one notch is 1 here.
         public static float Scroll { get { if (M == null) return 0f; float y = M.scroll.ReadValue().y; return Mathf.Abs(y) > 10f ? y / 120f : y; } }
@@ -398,7 +401,7 @@ namespace SE.Runtime.Input
             return key;
         }
 #else
-        public static Vector2 MousePosition => UnityEngine.Input.mousePosition;
+        public static Vector2 MousePosition => FbMouse ?? (Vector2)UnityEngine.Input.mousePosition;
         public static float Scroll => UnityEngine.Input.mouseScrollDelta.y;
         public static bool LeftDown => UnityEngine.Input.GetMouseButtonDown(0);
         public static bool LeftHeld => UnityEngine.Input.GetMouseButton(0);

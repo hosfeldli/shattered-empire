@@ -1164,34 +1164,35 @@ namespace SE.Runtime.App
             }
 
             // fb/allybuild (2026-12-28): the 'fbally' staging (server devAllyScenario.js; tools/fb-shots.mjs --scenario=ally). A2: your
-            // teammate's base with the wall you paid for, your turret on its slot 5 and your bunker on its land; its wheel (ally_wheel_*)
-            // and the one-slot wheel on an empty slot of it. A1: your Tier III base, six slot turrets and no wall: its wheel's
-            // Upgrades · perimeter ring with "Build the city wall" (a1_tier3_wall_entry).
+            // teammate's base with its own wall; your AA Battery (its anti-aircraft cover), bunker, anti-armour emplacement and trench
+            // on its land outside the wall line; the base selected (no wheel: it is the ally's); a bunker ghost inside it (refused) and
+            // outside it (allowed). A1: your Tier III base, six slot turrets and no wall: its wheel's City perimeter "Build the city wall".
             if (Want("allybuild"))
             {
                 var abHome = P(fbStage?["home"]); var abAlly = P(fbStage?["ally"]);
                 int abAllyId = fbStage?["ally"]?["id"] != null ? (int)fbStage["ally"]["id"] : 0, abHomeId = fbStage?["home"]?["id"] != null ? (int)fbStage["home"]["id"] : 0;
                 Debug.Log("FB-SHOTS allybuild staged " + fbStage);
-                Cam(abAlly, 7f, 35f, 40f); yield return Settle(3f); Cam(abAlly, 7f, 35f, 40f); yield return Shot("ally_base_tactical");
-                if (fbStage?["turret"] is JObject abT) { var tp = P(abT); Cam(tp, 1.8f, 35f, 30f); yield return Settle(1.5f); Cam(tp, 1.8f, 35f, 30f); yield return Shot("ally_turret_close"); }
-                if (fbStage?["bunker"] is JObject abB) { var bp = P(abB); Cam(bp, 1.9f, 35f, 30f); yield return Settle(1.5f); Cam(bp, 1.9f, 35f, 30f); yield return Shot("ally_bunker_close"); }
-                if (hud != null && abAllyId != 0)
+                Cam(abAlly, 7.5f, 35f, 40f); yield return Settle(3f); Cam(abAlly, 7.5f, 35f, 40f); yield return Shot("ally_base_tactical");
+                foreach (var k in new[] { "aa", "bunker", "turret" })
+                    if (fbStage?[k] is JObject abX) { var xp = P(abX); Cam(xp, 2f, 35f, 30f); yield return Settle(1.5f); Cam(xp, 2f, 35f, 30f); yield return Shot("ally_" + k + "_close"); }
+                if (hud != null && commander != null && abAllyId != 0)
                 {
                     Cam(abAlly, 7f, 35f, 45f); yield return Settle(1.5f);
-                    if (commander != null) commander.SelectObjective(abAllyId);
-                    yield return Wait(.8f);
-                    hud.FbOpenAllyBase(abAllyId); yield return Wait(.6f);
-                    hud.FbHover("allywall"); yield return Wait(.8f); yield return WindowShot("ally_wheel_wall");
-                    int abSlot = fbStage?["slot"]?["slot"] != null ? (int)fbStage["slot"]["slot"] : 1;
-                    hud.FbHover("dslot:" + abSlot); yield return Wait(.6f); yield return WindowShot("ally_wheel_slots");
-                    hud.FbClose(); if (commander != null) commander.ClearSelection(); yield return Wait(.4f);
-                    if (fbStage?["slot"] is JObject abS)
+                    commander.SelectObjective(abAllyId); yield return Wait(1f); yield return WindowShot("ally_base_selected");
+                    commander.ClearSelection(); yield return Wait(.4f);
+                    // a bunker ghost inside the ally's base (refused), then on its land outside the wall (allowed)
+                    foreach (var (k, shot) in new[] { ("inside", "ally_ghost_inside"), ("free", "ally_ghost_outside") })
                     {
-                        var sp = P(abS);
-                        Cam(abAlly + (sp - abAlly) * .5f, 6f, 35f, 45f); yield return Settle(1.2f);
-                        hud.FbOpenSlot((int)abS["site"], (int)abS["slot"]); yield return Wait(.6f);
-                        hud.FbHover("dslot:" + (int)abS["slot"]); yield return Wait(.8f); yield return WindowShot("ally_wheel_one_slot");
-                        hud.FbClose(); yield return Wait(.3f);
+                        if (!(fbStage?[k] is JObject gp)) continue;
+                        var gw = P(gp); gw.y = session.World.GroundHeight(gw.x, gw.z);
+                        Cam(abAlly + (gw - abAlly) * .5f, 6f, 35f, 45f); yield return Settle(1f);
+                        commander.BeginFieldConstruction("bunker");
+                        var sp = rts.ToScreen(gw);   // map space (RtsCamera.ToScreen)
+                        global::SE.Runtime.Input.InputFacade.FbMouse = new Vector2(sp.x, sp.y);
+                        // the commander is not updated while capturing (GameBootstrap): drive its placement preview here
+                        for (float until = Time.realtimeSinceStartup + 2f; Time.realtimeSinceStartup < until;) { commander.Update(Time.unscaledTime, false); yield return null; }
+                        yield return WindowShot(shot);
+                        commander.Cancel(); global::SE.Runtime.Input.InputFacade.FbMouse = null; yield return Wait(.4f);
                     }
                 }
                 if (hud != null && abHomeId != 0)
