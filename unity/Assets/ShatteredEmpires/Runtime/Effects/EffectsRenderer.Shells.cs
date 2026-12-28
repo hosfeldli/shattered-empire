@@ -46,13 +46,14 @@ namespace SE.Runtime.Effects
         public static float HowitzerLay(float range) => math.clamp(.6f + range * .055f, .6f, 1f);
 
         /// <summary>Whether a bore axis can carry a shell toward the target: pointing up and within ~60 deg of it in heading.</summary>
-        static bool BoreUsable(float3 from, float3 to, float3 axis, out float tan)
+        /// <param name="flat">fb/polishmove: a direct-fire round (the towed gun's): its bore may lie level or point a little down</param>
+        static bool BoreUsable(float3 from, float3 to, float3 axis, out float tan, bool flat = false)
         {
             tan = 0f;
             float ah = math.length(axis.xz);
             var d = to.xz - from.xz;
             float dh = math.length(d);
-            if (ah < .05f || axis.y < .05f || dh < .05f || math.dot(axis.xz / ah, d / dh) < .5f) return false;
+            if (ah < .05f || axis.y < (flat ? -.3f : .05f) || dh < .05f || math.dot(axis.xz / ah, d / dh) < .5f) return false;
             tan = axis.y / ah;
             return true;
         }
@@ -73,9 +74,9 @@ namespace SE.Runtime.Effects
         /// vanishes, with its slope, at the target (FlightPosition: + Bend t(1-t)^2), so a turret still swinging or a hull on a
         /// slope never shows the round leaving sideways out of the barrel; the shell still lands where the server says.
         /// </summary>
-        static void LayAlongBore(ref Flight f, float3 axis)
+        static void LayAlongBore(ref Flight f, float3 axis, bool flat = false)
         {
-            if (!BoreUsable(f.From, f.To, axis, out _)) return;
+            if (!BoreUsable(f.From, f.To, axis, out _, flat)) return;
             var v0 = f.To - f.From + Up * (4f * f.Arc);
             f.Bend = math.normalize(axis) * math.length(v0) - v0;
             f.Laid = true;

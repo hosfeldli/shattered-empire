@@ -27,6 +27,25 @@ namespace SE.Runtime.Rendering
         public static Mesh RepairDrone, RepairRotor, DroneCase;
         public static Mesh Jet;   // 2026-12-19: the fighter jet (unit jet_fighter; tools/blender/build_military.py jet_fighter)
         public static Mesh Carrier, Scout, ArmoredCar, CargoTruck, RocketTruck, AirDefense, FieldGun, Mortar, ReconDrone, StrikeDrone;
+        /// <summary>
+        /// fb/polishmove (2026-12-28): the authored towed field gun split in two (ModelLibrary.GetSplit): the elevating mass
+        /// (tube, breech, recuperators, muzzle brake) and the carriage (trails, wheels, shield). Both null when the model is
+        /// missing or does not split (the whole FieldGun is drawn, as before).
+        /// </summary>
+        public static Mesh FieldGunCarriage, FieldGunTube;
+        /// <summary>The field gun's trunnion (model units, Unity axes) and its bore's baked lay (rad): build_support.py field_gun,
+        /// trunnion (0, -.05, .30) Blender, elevation direction (0, 1, .11).</summary>
+        public static readonly Vector3 FieldGunTrunnion = new Vector3(0, .30f, -.05f);
+        public const float FieldGunBakedLay = .1096f;   // atan(.11)
+        /// <summary>The muzzle brake's face along the bore from the trunnion (model units).</summary>
+        public const float FieldGunMuzzle = .834f;
+
+        static bool FieldGunElevating(Vector3 p)
+        {
+            if (Mathf.Abs(p.x) > .05f || p.z < -.18f) return false;
+            float dy = p.y - FieldGunTrunnion.y, dz = p.z - FieldGunTrunnion.z;
+            return Mathf.Abs(dy * Mathf.Cos(FieldGunBakedLay) - dz * Mathf.Sin(FieldGunBakedLay)) <= .13f;   // off the bore line
+        }
         public static Mesh Fighter, Bomber, Helicopter, Rotor, Wheel, RoadWheel, CivilianCar;
         public static Mesh[] Torsos;
         public static Mesh Thigh, Shin, UpperArm, Forearm;
@@ -129,6 +148,9 @@ namespace SE.Runtime.Rendering
             Ifv = ModelLibrary.Or("Ifv", Ifv); IfvTurret = ModelLibrary.Or("IfvTurret", IfvTurret);
             // art round 2 (2026-12-12, tools/blender/build_support.py): the last code-built vehicles, same pivots as below
             Scout = ModelLibrary.Or("Scout", Scout); FieldGun = ModelLibrary.Or("FieldGun", FieldGun); Mortar = ModelLibrary.Or("Mortar", Mortar);
+            FieldGunTube = ModelLibrary.GetSplit("FieldGun", "tube", FieldGunElevating, true);
+            FieldGunCarriage = FieldGunTube != null ? ModelLibrary.GetSplit("FieldGun", "tube", FieldGunElevating, false) : null;
+            if (FieldGunCarriage == null) FieldGunTube = null;
             Technical = ModelLibrary.Or("Technical", Scout); TechnicalMount = ModelLibrary.Or("TechnicalMount", ArmoredCarMount);   // 2026-12-19; fallbacks: the scout, the gun truck's mount
             Jet = ModelLibrary.Or("Jet", Fighter);   // 2026-12-19: the fighter jet; fallback: the Warthog airframe
             ReconDrone = ModelLibrary.Or("ReconDrone", ReconDrone); StrikeDrone = ModelLibrary.Or("StrikeDrone", StrikeDrone);

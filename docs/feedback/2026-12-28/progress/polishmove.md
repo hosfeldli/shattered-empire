@@ -103,6 +103,30 @@ A preview port renders the same signal to WAV: `polishmove_shots/audio/cheer-pre
 **Verify**: capture a site with infantry near it at battle zoom: the chord, then the cheer from the site. Listen for
 whether the synth reads as men cheering; if not, drop a CC0 crowd recording in as `cheer_01.ogg`.
 
+## 8. Towed field guns and mortars: barrel lay and bore-true launch
+
+**Cause.** Only the SP gun and the tanks drew a laid barrel and recorded a muzzle (fb/jank). The towed field gun is one baked
+mesh with its tube at a fixed ~6 deg, and its round left a generic point .12 ahead of the unit; the mortar bomb left
+the squad's centre .04 up and climbed at its parabola's angle, not along the tube.
+
+**Changed.**
+- `ModelLibrary.GetSplit`: splits an authored model by connected pieces (vertices welded by position) with a vertex test.
+  The field gun's tube, breech, recuperators and muzzle brake (every piece within .13 of the bore line, |x| < .05) become
+  `MilitaryMeshes.FieldGunTube`; the rest (`FieldGunCarriage`: trails, wheels, shield, elevating gear) stays. Checked on
+  FieldGun.bytes offline: 7 whole pieces, 652 triangles; the shield and the elevating arc are not cut.
+- `UnitRenderer.FieldGunLay`: the tube elevates about the trunnion (0, .30, -.05) to the flat round's launch angle
+  (height difference + its .03 apex over the range), ~17 deg/s, back to the travel lay with nothing to aim at; drawn as
+  two parts (`Detail.FieldGunCarriage/FieldGunTube`, no new materials); muzzle tip and bore recorded for `TryGunMuzzle`.
+- `TryMortarMuzzle`: the set-up tube's muzzle (from the model: tip (0, .581, .207) x .09, bore 62 deg up the facing).
+  The mortar tube is .09 scale and its tube is welded to the bipod in the model, so it keeps its fixed lay (it already
+  raises before firing); only the launch is bore-true.
+- `WeaponMuzzle` uses them for `field_gun` and `mortar_team`; `Projectile` lays mortar bombs (and, with a flat-bore
+  allowance, field-gun rounds) along the bore (`LayAlongBore`), still landing where the server says.
+- `-perf-off gunlay` restores everything (whole mesh, old offsets).
+
+**Files.** ModelLibrary.cs, MilitaryMeshes.cs, UnitRenderer.cs, UnitRenderer.GunLay.cs, GameBootstrap.cs,
+GameBootstrap.Presentation.cs, EffectsRenderer.Combat.cs, EffectsRenderer.Shells.cs.
+
 ## Release notes
 ### Interface
 - Group order lines no longer cross in a tangle: units take the slots that keep their paths apart, march in lanes side by side instead of all funnelling onto one leader's line, and big selections draw thinner, cleaner route lines.
@@ -113,6 +137,8 @@ whether the synth reads as men cheering; if not, drop a CC0 crowd recording in a
 - Units ordered through a city gate as it falls now drive on into the city instead of stopping short at the wall, and orders re-plan through any wall or gate that opens on their way.
 ### Visuals
 - Tanks and other vehicles now ride their suspension over rough ground, rocking and bouncing as they drive, and tank road wheels visibly turn as the tracks run.
+- Towed field guns now lay their barrel onto the target before firing and the round leaves along it; mortar bombs leave the tube's muzzle along the tube instead of from the middle of the crew.
+
 ### Blight
 - Mire creatures move with more life: they surge forward in lunges instead of gliding, some crawl low along the ground, and bodies in the dense tar dive under and burst back out of the surface.
 ### Gameplay

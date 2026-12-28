@@ -78,7 +78,8 @@ namespace SE.Runtime.Effects
                 Himars = himars, Dir = himars ? (math.lengthsq(launchAxis) > 1e-6f ? math.normalize(launchAxis) : DefaultLaunchAxis(from, to)) : default,
                 Age = himars ? -math.max(0f, delay) : 0f,
             };
-            if (weapon == "howitzer" && !PerfFlags.OffGunLay) LayAlongBore(ref flights[flightCount - 1], launchAxis);
+            if ((weapon == "howitzer" || weapon == "mortar") && !PerfFlags.OffGunLay) LayAlongBore(ref flights[flightCount - 1], launchAxis);
+            else if (weapon == "atgun" && !PerfFlags.OffGunLay) LayAlongBore(ref flights[flightCount - 1], launchAxis, true);   // fb/polishmove: the towed gun's flat round
             rail &= !himars && !strategic && math.lengthsq(launchAxis) > 1e-6f;
             if (rail)
             {

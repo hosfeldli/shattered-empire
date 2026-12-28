@@ -34,6 +34,7 @@ namespace SE.Runtime.Military
             FlameRifle,   // flame2 2026-12-20: a flame trooper between flamer volleys, rifle in hand and the wand on his pack (rig role 8)
             AirDefenseTurret, AirDefenseGuns, AirDefenseRadar,   // aamodel 2026-12-20: the AA gun's turret, twin guns and search radar (UnitRenderer.AirDefense.cs)
             RepairDrone, RepairRotor, DroneCase,   // 2026-12-23: the repair drone team's quadcopter, its propeller and the launch case (UnitRenderer.RepairDrone.cs)
+            FieldGunCarriage, FieldGunTube,   // fb/polishmove 2026-12-28: the towed gun's carriage and its elevating tube (UnitRenderer.GunLay.cs)
             Count
         }
 
@@ -235,6 +236,7 @@ namespace SE.Runtime.Military
                 MilitaryMeshes.Torsos[0],   // FlameRifle: the procedural fallback is the rifleman's
                 MilitaryMeshes.AirDefenseTurret, MilitaryMeshes.AirDefenseGuns, MilitaryMeshes.AirDefenseRadar,
                 MilitaryMeshes.RepairDrone, MilitaryMeshes.RepairRotor, MilitaryMeshes.DroneCase,
+                MilitaryMeshes.FieldGunCarriage ?? MilitaryMeshes.FieldGun, MilitaryMeshes.FieldGunTube ?? MilitaryMeshes.FieldGun,
             };
             for (int i = 0; i < detailed.Length; i++)
                 details[i] = new InstanceBatch(detailed[i], RenderResources.UnitInstanced, 64)
@@ -654,7 +656,7 @@ namespace SE.Runtime.Military
                     if (tx * tx + tz * tz > 1e-6f)
                     {
                         wantTurret = Mathf.Atan2(tx, tz); aimRange = Mathf.Sqrt(tx * tx + tz * tz); aimSlot = ts;
-                        if (kind == Kind.Tank || kind == Kind.AutoTank) aimDy = view.GroundHeight(px[ts], pz[ts]) - ground;   // bodycam2: the gun elevates to it
+                        if (kind == Kind.Tank || kind == Kind.AutoTank || kind == Kind.FieldGun) aimDy = view.GroundHeight(px[ts], pz[ts]) - ground;   // bodycam2: the gun elevates to it
                         if (!moving && !HasTurret(kind)) wantHull = wantTurret;   // guns, infantry and cars turn bodily
                     }
                 }
@@ -662,7 +664,7 @@ namespace SE.Runtime.Military
                 {
                     var aim = shot.point.Value;
                     wantTurret = Mathf.Atan2(grid.DxWrap(x, aim.x), aim.y - z); aimRange = new Vector2(grid.DxWrap(x, aim.x), aim.y - z).magnitude;
-                    if (kind == Kind.Tank || kind == Kind.AutoTank) aimDy = view.GroundHeight(aim.x, aim.y) - ground;
+                    if (kind == Kind.Tank || kind == Kind.AutoTank || kind == Kind.FieldGun) aimDy = view.GroundHeight(aim.x, aim.y) - ground;
                     if (!moving && !HasTurret(kind)) wantHull = wantTurret;
                 }
                 float previousFacing = yaw[s];
@@ -679,6 +681,7 @@ namespace SE.Runtime.Military
                 TurretSlew(s, kind, wantTurret, time, dt);
                 if (kind == Kind.Tank || kind == Kind.AutoTank) GunElevate(s, aimDy, aimRange, dt);   // bodycam2 (UnitRenderer.Vehicles.cs)
                 else if (kind == Kind.SpGun && !PerfFlags.OffGunLay) GunLay(s, aimRange, dt);   // fb/jank: the barrel lays for range (UnitRenderer.GunLay.cs)
+                else if (kind == Kind.FieldGun && !PerfFlags.OffGunLay) FieldGunLay(s, aimDy, aimRange, dt);   // fb/polishmove: the towed gun too
                 if (kind == Kind.AirDefense) AirDefenseStep(s, aimSlot, aimRange);   // gun elevation (UnitRenderer.AirDefense.cs)
                 float4 team = civColor(u.Owner);
                 float hp = Mathf.Clamp01(u.Hp / 100f);
@@ -1643,7 +1646,8 @@ namespace SE.Runtime.Military
             // colour, which only reaches the atlas's marking texels; no trim overlays or glacis plates
             bool atlas = AtlasVehicle(kind);
             if (atlas) { paint = TeamMarking(team); tank = kind == Kind.AutoTank; }   // the autonomous tank keeps its emissive light strips
-            details[(int)model].Add(InstanceData.TRS(at, rot, prop * scale, paint));
+            if (kind == Kind.FieldGun && FieldGunSplit) FieldGunParts(slot, at, rot, scale, paint);   // fb/polishmove: carriage and laid tube (UnitRenderer.GunLay.cs)
+            else details[(int)model].Add(InstanceData.TRS(at, rot, prop * scale, paint));
             VehicleKit(kind, slot, at, rot, scale, equipment, true);   // upgrade kit (UnitRenderer.UpgradeKit.cs)
             if (tank) details[(int)(kind == Kind.AutoTank ? Detail.AutoTrim : Detail.TankTrim)].Add(InstanceData.TRS(at, rot, prop * scale, trim));
             if (kind == Kind.FieldGun) return;

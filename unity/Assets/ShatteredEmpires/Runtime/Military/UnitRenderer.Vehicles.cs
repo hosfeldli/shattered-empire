@@ -89,7 +89,6 @@ namespace SE.Runtime.Military
             gunElev[s] = Mathf.MoveTowards(gunElev[s], want, .19f * Mathf.Max(dt, 0f));
         }
 
-        /// <summary>The hull's rotation (Unity space) this frame and its heave (map units, added to the ground height).</summary>
         /// <summary>fb/polishmove: the rough-ground ride under a moving vehicle at p: pitch, roll and heave bumps in -.5 .. .5
         /// scaled by its speed (0 standing). Fixed fields over the map, so two hulls on the same track ride the same bumps.</summary>
         float RideBump(int slot, float3 p, out float roll, out float heave)
@@ -105,6 +104,7 @@ namespace SE.Runtime.Military
         float WheelBump(int slot, float sx, float sz) =>
             (Mathf.PerlinNoise(sx * 5.3f + 7.7f, sz * 5.3f + 2.9f) - .5f) * .016f * Mathf.Clamp01(Mathf.Abs(speed[slot]) / .45f);
 
+        /// <summary>The hull's rotation (Unity space) this frame and its heave (map units, added to the ground height).</summary>
         quaternion HullAttitude(Kind kind, int slot, float3 p, float scale, float shotAge, SE.Core.World.TerrainView view, bool moving, int posture, out float heave)
         {
             if (attitudeFrame[slot] == frameNo) { heave = attitudeHeave[slot]; return attitudeRot[slot]; }

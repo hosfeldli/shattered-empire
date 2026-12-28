@@ -95,12 +95,64 @@ namespace SE.Runtime.Rendering
             var asset = Resources.Load<TextAsset>("Models/" + name);
             if (asset != null)
             {
-                try { mesh = Decode(asset.bytes, name + " cut", cutZ); }
+                try { mesh = Decode(asset.bytes, name + " cut", (p, i) => CutTriangles(p, i, cutZ)); }
                 catch (Exception e) { Debug.LogWarning("Shattered Empires: model " + name + " unreadable (" + e.Message + ")"); }
                 Resources.UnloadAsset(asset);
             }
             cache[key] = mesh;
             return mesh;
+        }
+
+        /// <summary>
+        /// fb/polishmove (2026-12-28): one part of a model, split by its connected pieces (triangles sharing a vertex
+        /// position): a piece belongs to the part when every one of its vertices passes <paramref name="inPart"/>; with
+        /// <paramref name="part"/> false, the rest of the model. The towed field gun's tube, breech and recuperators are drawn
+        /// apart from its carriage this way so the gun can elevate. Cached under <paramref name="tag"/>; null when the model is
+        /// not authored or the part is empty.
+        /// </summary>
+        public static Mesh GetSplit(string name, string tag, Func<Vector3, bool> inPart, bool part)
+        {
+            string key = name + "#" + tag + (part ? "+" : "-");
+            if (cache.TryGetValue(key, out var cached)) return cached;
+            Mesh mesh = null;
+            var asset = Resources.Load<TextAsset>("Models/" + name);
+            if (asset != null)
+            {
+                try { mesh = Decode(asset.bytes, name + " " + tag + (part ? "" : " rest"), (p, i) => SplitTriangles(p, i, inPart, part)); }
+                catch (Exception e) { Debug.LogWarning("Shattered Empires: model " + name + " unreadable (" + e.Message + ")"); }
+                Resources.UnloadAsset(asset);
+                if (mesh != null && mesh.GetIndexCount(0) == 0) mesh = null;
+            }
+            cache[key] = mesh;
+            return mesh;
+        }
+
+        static int[] SplitTriangles(Vector3[] positions, int[] index, Func<Vector3, bool> inPart, bool part)
+        {
+            // weld by position (the exporter splits vertices at hard edges), then union the triangles' corners
+            var weld = new Dictionary<Vector3Int, int>();
+            var root = new int[positions.Length];
+            var parent = new List<int>();
+            for (int i = 0; i < positions.Length; i++)
+            {
+                var q = Vector3Int.RoundToInt(positions[i] * 2000f);
+                if (!weld.TryGetValue(q, out int w)) { w = parent.Count; weld[q] = w; parent.Add(w); }
+                root[i] = w;
+            }
+            int Find(int x) { while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
+            for (int i = 0; i + 2 < index.Length; i += 3)
+            {
+                int a = Find(root[index[i]]);
+                parent[Find(root[index[i + 1]])] = a;
+                parent[Find(root[index[i + 2]])] = a;
+            }
+            var outside = new HashSet<int>();
+            for (int i = 0; i < positions.Length; i++) if (!inPart(positions[i])) outside.Add(Find(root[i]));
+            var kept = new List<int>(index.Length);
+            for (int i = 0; i + 2 < index.Length; i += 3)
+                if (outside.Contains(Find(root[index[i]])) != part)
+                { kept.Add(index[i]); kept.Add(index[i + 1]); kept.Add(index[i + 2]); }
+            return kept.ToArray();
         }
 
         static int[] CutTriangles(Vector3[] positions, int[] index, float cutZ)
@@ -243,9 +295,9 @@ namespace SE.Runtime.Rendering
             Shader.SetGlobalTexture(AtlasId, atlas);
         }
 
-        static Mesh Decode(byte[] data, string name, float cutZ = float.PositiveInfinity)
+        static Mesh Decode(byte[] data, string name, Func<Vector3[], int[], int[]> filter = null)
         {
-            if (data.Length >= 48 && data[0] == 'S' && data[1] == 'E' && data[2] == 'M' && data[3] == '2') return DecodeSem2(data, name, cutZ);
+            if (data.Length >= 48 && data[0] == 'S' && data[1] == 'E' && data[2] == 'M' && data[3] == '2') return DecodeSem2(data, name, filter);
             if (data.Length < 12 || data[0] != 'S' || data[1] != 'E' || data[2] != 'M' || data[3] != '1') throw new FormatException("not an SEM1 mesh");
             int v = BitConverter.ToInt32(data, 4), n = BitConverter.ToInt32(data, 8);
             int expected = 12 + v * (12 + 12 + 4 + 4 + 8) + n * 4;
@@ -263,7 +315,7 @@ namespace SE.Runtime.Rendering
             // every SEM1 triangle arrives back-facing for Unity. With SE/InstancedLit's back-face culling the
             // outside was culled and the inside drawn: models read near-black (round HQ, vehicles, defenses).
             for (int i = 0; i < n; i += 3) { int t = index[i + 1]; index[i + 1] = index[i + 2]; index[i + 2] = t; }
-            index = CutTriangles(positions, index, cutZ);
+            if (filter != null) index = filter(positions, index);
             var mesh = new Mesh { name = name + " (Blender)", indexFormat = v > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
             mesh.SetVertices(positions); mesh.SetNormals(normals); mesh.SetColors(colors);
             mesh.SetUVs(0, uv); mesh.SetUVs(1, surfaces);
@@ -280,7 +332,7 @@ namespace SE.Runtime.Rendering
         /// vertex (u &lt; -0.5: this vertex keeps the vertex-colour path), then u32 indices. A missing layer degrades the whole
         /// model to its vertex colour (the exporter writes white there, so it shows as plain paint, never black).
         /// </summary>
-        static Mesh DecodeSem2(byte[] data, string name, float cutZ = float.PositiveInfinity)
+        static Mesh DecodeSem2(byte[] data, string name, Func<Vector3[], int[], int[]> filter = null)
         {
             int v = BitConverter.ToInt32(data, 4), n = BitConverter.ToInt32(data, 8);
             int expected = 48 + v * (12 + 12 + 4 + 4 + 8 + 8) + n * 4;
@@ -304,7 +356,7 @@ namespace SE.Runtime.Rendering
             }
             for (int i = 0; i < n; i++, o += 4) { int k = BitConverter.ToInt32(data, o); if ((uint)k >= (uint)v) throw new FormatException("index out of range"); index[i] = k; }
             for (int i = 0; i < n; i += 3) { int t = index[i + 1]; index[i + 1] = index[i + 2]; index[i + 2] = t; }
-            index = CutTriangles(positions, index, cutZ);   // as SEM1
+            if (filter != null) index = filter(positions, index);   // as SEM1
             var mesh = new Mesh { name = name + " (Blender, atlas " + layerName + ")", indexFormat = v > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
             mesh.SetVertices(positions); mesh.SetNormals(normals); mesh.SetColors(colors);
             mesh.SetUVs(0, uv); mesh.SetUVs(1, surfaces); mesh.SetUVs(2, uv2);
