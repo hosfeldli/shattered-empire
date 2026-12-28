@@ -346,19 +346,14 @@ namespace SE.Runtime.Cities
                 }
                 case "airfield":
                 {
-                    // threshold bars at both runway ends, accent edge lights and a parked jet on the apron
+                    // threshold bars at both runway ends and accent edge lights (fb/unitexit: no parked jet)
                     for (int end = -1; end <= 1; end += 2)
                         for (int k = 0; k < 4; k++)
                             Sig(c, Part.Box, .11f + end * .46f, .19f + (k - 1.5f) * .045f, .002f, new float3(.07f, .004f, .026f), new float3(.95f, .95f, .92f), 0, .15f * glow);
                     for (int k = 0; k < 6; k++)
                         for (int s = -1; s <= 1; s += 2)
                             Sig(c, Part.Box, -.36f + k * .19f, .19f + s * .125f, .002f, new float3(.018f, .014f, .018f), accent, 0, .9f * glow);
-                    var hull = new float3(.66f, .68f, .70f);
-                    Sig(c, Part.Box, .20f, -.03f, .02f, new float3(.26f, .035f, .04f), hull);                      // fuselage along x
-                    Sig(c, Part.Box, .17f, -.03f, .03f, new float3(.07f, .012f, .26f), hull * .95f);               // wings
-                    Sig(c, Part.Box, .31f, -.03f, .03f, new float3(.04f, .01f, .11f), hull * .95f);                // tailplane
-                    Sig(c, Part.Box, .315f, -.03f, .045f, new float3(.04f, .055f, .01f), accent, 0, .3f * glow);   // fin in the accent
-                    Sig(c, Part.Box, .08f, -.03f, .045f, new float3(.04f, .015f, .03f), new float3(.25f, .35f, .40f));   // canopy
+                    // fb/unitexit (2026-12-28, user: "remove the decoration vehicles around buildings"): no parked jet on the apron
                     break;
                 }
                 case "advanced_lab":

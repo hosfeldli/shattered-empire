@@ -485,7 +485,7 @@ EAVE_HALL, EAVE_2ST, EAVE_1ST = .28, .24, .13
 def barracks():
     """R44: an infantry depot. A two-storey brick barrack block under an olive-green gable (chimneys, ridge vents, a porch
     with steps, the emblem on the front slope), a corrugated Nissen mess hall turned across with its kitchen flue, a water
-    tower behind, and in front a trodden drill yard with faded lines, hurdles, a sandbagged range and a scout car."""
+    tower behind, and in front a trodden drill yard with faded lines, hurdles, a sandbagged range (fb/unitexit: no scout car)."""
     t = 'barracks'; a = Rec('Bld_' + t, t)
     plinth(a, 0, -.08, 1.0, .9)
     cx, cy, w, d = -.17, -.21, .60, .38                                   # the barrack block
@@ -524,7 +524,7 @@ def barracks():
         a.box((x, .17, .048), (.066, .008, .008), 'timber', bevel=0)
     sandbags(a, .30, .37, .25)
     for k in range(3): a.box((.22 + k * .08, .405, .05), (.03, .006, .04), 'timber', bevel=0)   # range targets
-    jeep(a, .04, .29, 1.3, k=1.6)
+    # fb/unitexit 2026-12-28 (user: "remove the decoration vehicles around buildings, they look horrible"): no scout car in the yard
     drums(a, .2, -.17, 3)
     camo_net(a, .2, -.36, .14, .1, .09)
     crates(a, .16, -.36, 2)
@@ -539,8 +539,8 @@ def barracks():
     return finish(a)
 
 def vehicle_works():
-    """R44: a vehicle assembly hall. One corrugated hall under twin gables with a .28 eave and two tank-sized bays (one open
-    on a tank rolling out at its in-game size, one shut), side glazing and ridge lights; a two-storey brick office; and on
+    """R44: a vehicle assembly hall. One corrugated hall under twin gables with a .28 eave and two tank-sized bays (fb/unitexit: both
+    shut; the client rolls one up for a new vehicle), side glazing and ridge lights; a two-storey brick office; and on
     the front apron an overhead gantry crane lifting a power pack, oil stains, a spare-track rack, tyres and drums."""
     t = 'motor_works'; a = Rec('Bld_' + t, t)
     plinth(a, 0, -.08, 1.04, .9)
@@ -560,12 +560,10 @@ def vehicle_works():
         a.cyl((x, -.39, z - .01), 'z', .022, .02, .388 - z, 'sidingd', segs=10, bevel=0)
     side_windows(a, -.10, -.2, .80, .58, .12, 1, .13, 6, ('left',), 'glassb')
     for j in range(4): a.box((-.504, -.44 + j * .14, .07), (.006, .03, .1), 'rust', bevel=0, role='detail')
-    # the bays: left shut, right open on a tank rolling out (both sized for the tank the hall builds)
+    # the bays, both sized for the tank the hall builds. fb/unitexit 2026-12-28 (user: "remove the decoration vehicles around buildings, they look horrible"): both shut (the right one stood open on a
+    # tank on show); the client rolls the door a new vehicle comes out of up and down (CityRenderer.FacilityDoors.cs)
     roller_door(a, -.30, y1, .30, .23)
-    a.box((.10, y1 - .002, .12), (.30, .012, .24), 'interior', bevel=0, role='detail')
-    for s in (-1, 1): a.box((.10 + s * .158, y1 + .006, .125), (.016, .016, .25), 'hazard', bevel=0)
-    a.box((.10, y1 + .006, .252), (.33, .016, .02), 'hazard', bevel=0)
-    tank(a, .10, .17, 0., UNIT_K)
+    roller_door(a, .10, y1, .30, .23)
     for x in (-.30, .10): a.accent(x, y1 + .017, .262, .2, .012, .012, .4)
     # the office: artaudit 2026-12-23: three storeys (it stood as a two-storey hut beside the hall), a stair tower with
     # a glazed slot, a plinth course and a canopy over the door; flat roof, the emblem
@@ -652,13 +650,10 @@ def heavy_weapons():
     a.box((.14, .23, .27), (.06, .06, .025), 'dark', bevel=.003)
     a.beam((.14, .23, .258), (.14, .23, .15), .002, 'steel', segs=4)
     a.cyl((.02, .23, .14), 'x', .017, .013, .24, 'gun', segs=10, bevel=0)                 # barrel on the hook
-    # test pad and howitzer (in-game size)
+    # the test pad
     pad(a, .12, .3, .66, .3, 'tarmac')
     a.cyl((-.32, .29, .012), 'z', .13, .13, .008, 'concrete2', segs=20, bevel=0, role='ground')
-    a.obox(-.32, .28, .012, .075, .12, .18, 0, 'olive', bevel=.006)
-    a.obox(-.32, .30, .075, .1, .07, .08, 0, 'olive', bevel=.004)
-    a.cyl((-.32, .33, .085), (0, 1, .5), .016, .012, .27, 'gun', segs=8, bevel=0)
-    for s in (-1, 1): a.beam((-.32 + s * .04, .2, .025), (-.32 + s * .1, .1, .008), .008, 'olive', segs=6)
+    # fb/unitexit 2026-12-28 (user: "remove the decoration vehicles around buildings, they look horrible"): the test pad stands empty (a howitzer sat on it)
     for k in range(3): a.box((.42, .4 - k * .045, .02), (.08, .035, .04), 'crate', bevel=.003)
     a.wall(.12, -.18, .69, .48); a.wall(-.39, -.2, .22, .38); a.wall(.4875, -.26, .065, .24)
     a.mark(.12, .062, .25, .3, .03, .006)
@@ -712,11 +707,8 @@ def airfield():
     for k in range(2): a.cyl((-.30 + k * .065, -.47, .03), 'x', .025, .025, .06, 'white', segs=12, bevel=0)
     a.beam((.47, .02, 0), (.47, .02, .22), .005, 'steel', segs=6)
     for k in range(3): a.cyl((.47 + k * .04, .02, .2), 'x', .02 - k * .004, .016 - k * .004, .04, 'hazard' if k % 2 == 0 else 'white', segs=8, bevel=0)
-    jet(a, .1, -.03, math.pi / 2 + .25, k=1.15)                                     # R44: the in-game fighter's size
-    # an earth revetment round the parked jet (sandbag-topped berms, open to the runway) and a netted store by the tower
-    for (x0, x1, y0, y1) in ((-.10, -.06, -.12, .06), (.26, .30, -.12, .06)):
-        a.prism([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 'z', 0, .06, 'earth', bevel=.008, inset=(.55, .92))
-        bag_line(a, (x0 + x1) / 2, y0 + .02, (x0 + x1) / 2, y1 - .02, rows=1, bag=.04, z0=.05)
+    # fb/unitexit 2026-12-28 (user: "remove the decoration vehicles around buildings, they look horrible"): no parked jet on the apron, nor the revetment round it
+    # (the new aircraft taxi out of the hangar across it); a netted store by the tower
     oil(a, .12, -.02, .08, .05, .4)
     camo_net(a, -.25, -.21, .1, .07, .07)
     drums(a, -.27, -.34, 3)
@@ -840,7 +832,7 @@ def processor():
     a.prism([(.31, .11), (.47, .11), (.47, .29), (.31, .29)], 'z', .19, .30, 'rust', bevel=.004, inset=(1, 1))
     a.prism([(.37, .18), (.41, .18), (.41, .22), (.37, .22)], 'z', .125, .19, 'rust', bevel=0, inset=(3.5, 3.5))
     a.box((.39, .2, .31), (.18, .2, .014), 'roof_dep', bevel=.002)
-    cargo_truck(a, .39, .2, 0., k=1.5)
+    # fb/unitexit 2026-12-28 (user: "remove the decoration vehicles around buildings, they look horrible"): the loadout bay stands empty (a cargo truck stood under the chute)
     # fuel farm: two horizontal tanks on saddles in a low bund, a fill stand; an ore heap by the hopper
     a.box((.03, .36, .015), (.30, .15, .004), 'concrete2', bevel=0, role='ground')
     for (x0, y0, x1, y1) in ((-.12, .285, .18, .295), (-.12, .425, .18, .435), (-.12, .285, -.11, .435), (.17, .285, .18, .435)):
@@ -888,6 +880,9 @@ def lab():
     a.cyl((.33, .27, 0), 'z', .04, .03, .12, 'concrete2', segs=12, bevel=0)
     dish(a, .33, .27, .16, .1, (-.3, .5, 1))
     pad(a, .06, .31, .4, .22, 'tarmac')
+    # fb/unitexit 2026-12-28: a vehicle door in the institute's front (the server's FACILITY_DOORS advanced_lab), under the
+    # glass band; the client rolls it up when a vehicle comes out
+    roller_door(a, .22, .005, .24, .12)
     a.wall(.22, -.23, .43, .47); a.wall(-.30, -.19, .34, .56)
     a.mark(.22, .007, .27, .14, .03, .006)
     a.flag(.42, .29, .42)
