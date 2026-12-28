@@ -218,7 +218,8 @@ namespace SE.Runtime.UI
                 int level = Mathf.Max(1, turret.Level);
                 tile = BarTileFor(row, item, item.Icon, () => word + " " + UpgradeRoman[Mathf.Clamp(level, 1, 3)]);
             }
-            else if (SlotAt(site, n, out _, out _, out _)) tile = BarTileFor(row, SlotTurretItem(siteId, n), "defense", () => "Build");
+            // a gate slot is built with the walls (the Walls tile) unless it stands ready on its own (a lost gate turret)
+            else if (SlotAt(site, n, out _, out _, out int slotState) && (n < 5 || slotState == 0)) tile = BarTileFor(row, SlotTurretItem(siteId, n), "defense", () => "Build");
             else
             {
                 bool gate = n >= 5;
@@ -228,7 +229,7 @@ namespace SE.Runtime.UI
                     Enabled = () => false,
                     Reason = () => gate ? "Comes with the walls" : "Not available here",
                 };
-                tile = BarTileFor(row, item, "defense", () => "—");
+                tile = BarTileFor(row, item, "defense", () => gate ? "Gate" : "—");
             }
             tile.Num.text = n.ToString();
             tile.Num.style.display = DisplayStyle.Flex;
