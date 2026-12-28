@@ -536,7 +536,7 @@ namespace SE.Runtime.Effects
             sky.SetFloat(FlashId, flash * 0.6f);
             grading.saturation.Override(Mathf.Lerp(-5f, -15f, overcast) + BSaturation[look] + T(TSaturation) + AcesSaturation - 10f * gloom - 18f * night);
             if (whiteBalance != null) { whiteBalance.temperature.Override((BWarmth[look] + T(TWarmth)) * (1f - overcast * .5f) - 14f * night); whiteBalance.tint.Override(-9f * gloom * (1f - night)); }
-            grading.postExposure.Override(Exposure + AcesExposure + flash * .8f + kick * .35f - .16f * winterK);
+            grading.postExposure.Override(Exposure + AcesExposure + flash * .8f + kick * .35f - .22f * winterK);
             grading.contrast.Override(Mathf.Lerp(8f, 4f, overcast) + AcesContrast + 6f * night + 6f * winterK + 4f * springK);
             if (springK > 0f || winterK > 0f) grading.saturation.Override(grading.saturation.value + 5f * springK + 6f * winterK);
             // trailer pass 4 grade2 (user: "contrast, colour grading and bloom"): a firmer, richer grade (more contrast, a

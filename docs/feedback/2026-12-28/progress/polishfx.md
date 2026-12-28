@@ -39,10 +39,10 @@ new `snowclear` mode: lying snow under a clear sky).
    landing fire, smoke and splatter reached past it. All now stay inside the end.
 7. Clear spring days (no cloud, fog, rain, Blight air or night): half the standing haze, 60% less valley mist, 55% less
    fair-weather cloud floor, fog 25% further out, a bluer horizon, +4 contrast and +5 saturation.
-8. Winter (map season or lying snow): exposure −.16, contrast +6, saturation +6, haze −20%; snow on models a cooler
+8. Winter (map season or lying snow): exposure −.22, contrast +6, saturation +6, haze −20%; snow on models a cooler
    white, units hold half as much.
 9. The foam band's alpha was multiplied by the water body's coverage, which is near zero at the waterline. It now has its
-   own coverage, a slightly wider band and a gentler threshold, at a subtle .7 strength.
+   own coverage, a slightly wider band and a gentler threshold, at a subtle .55 strength (toned down after the first captures).
 10. Woodland-floor grass patches (ferns) skipped the clearing check trees and shrubs used.
 
 ## Release notes

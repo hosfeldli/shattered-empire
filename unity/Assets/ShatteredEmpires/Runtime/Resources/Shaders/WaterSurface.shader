@@ -238,9 +238,9 @@ Shader "SE/WaterSurface"
                 half foamCover = coverage;
                 if (foamFix)
                 {
-                    half band2 = (1.0h - smoothstep(0.0h, .016h + edgeNoise * .014h + (half)smoothstep(30.0, 140.0, viewDistance) * .03h, (half)physicalDepth))
-                        * (1.0h - smoothstep(foamWidth * 3.0h, foamWidth * 6.0h, shoreDist));
-                    shoreFoam = saturate((band2 * .95h + wavelets * .5h) * smoothstep(.22h, .55h, foamField + band2 * .3h));
+                    half band2 = (1.0h - smoothstep(0.0h, .010h + edgeNoise * .010h + (half)smoothstep(30.0, 140.0, viewDistance) * .025h, (half)physicalDepth))
+                        * (1.0h - smoothstep(foamWidth * 2.5h, foamWidth * 5.0h, shoreDist));
+                    shoreFoam = saturate((band2 * .8h + wavelets * .4h) * smoothstep(.28h, .6h, foamField + band2 * .25h));
                     foamCover = river > .5h ? coverage : smoothstep(0.0h, .0025h, (half)physicalDepth);
                 }
                 shoreFoam *= lerp(1.0h, .35h, river);
@@ -256,7 +256,7 @@ Shader "SE/WaterSurface"
                 // compose: the body at its opacity, the sky reflection and glitter over it (also on the clear shallows)
                 half reflectK = fresnel * (1.0h - foam);
                 half alphaBody = opacity * coverage;
-                half alpha = saturate(alphaBody + reflectK + spec * .5h + foam * (foamFix ? .7h : .9h) * foamCover);
+                half alpha = saturate(alphaBody + reflectK + spec * .5h + foam * (foamFix ? .55h : .9h) * foamCover);
                 half3 rgb = color * alphaBody + sky * reflectK + sun.color * (spec + sparkle) * _SE_Glare;
                 rgb = lerp(rgb / max(alpha, 1e-3h), foamColor, foam * .85h);
                 rgb *= 1.0h - paw * rough * .12h;   // cat's-paws darken the surface where the gust hits
