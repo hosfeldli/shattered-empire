@@ -52,7 +52,7 @@ import { offerRewards, rewardsWire, settleRewards } from './hordeRewards.js';
 // fb/mire (2026-12-28): the Mire's strains (mireStrains.js): Brutes and Spitters born at the hives, walking with the tide
 import { STRAIN_KINDS, strainHooks, strainStep, strainsFor, strainsLeft, strainsSpawn, strainsWire, strainWorth } from './mireStrains.js';
 // mire2 (2026-12-28): the waves' mutations (mireMutations.js), rolled at the breather and announced through it
-import { EFFECT, MUT, MUTATIONS, mutationStep, mutationsFor, mutNames, mutOn } from './mireMutations.js';
+import { EFFECT, MUT, MUTATIONS, mutCount, mutationStep, mutationsFor, mutNames, mutOn } from './mireMutations.js';
 
 export { HORDE_OBJECTIVE, isHordeType, PROFILE };
 const HORDE_TEAM = 11;
@@ -195,7 +195,7 @@ function pickLanes(game, h, wave) {
   const open = [];
   for (let i = 0; i < h.lanes.length; i++) if (h.lanes[i].opens <= wave) open.push(i);
   if (!open.length) return h.lanes.length ? [0] : [];
-  // mire2: Double Hives (the next wave's mutation, or the standing modifier) comes down every open approach
+  // mire2: Swollen Hives (the next wave's mutation, or the standing modifier) comes down every open approach
   const tide = h.final > 0 && wave >= h.final || !!(((h.mu | 0) | (h.mod | 0)) & MUT.hives);
   const want = tide ? open.length : Math.min(open.length, Math.max(h.mode === 'versus' ? h.teams.length : 1, 1 + Math.floor((wave - 1) / 5)));
   const fresh = open.filter((i) => h.lanes[i].opens === wave && wave > 1);
@@ -543,6 +543,9 @@ function startWave(game, h, time) {
   if (directed(h) && fronts.length === 1) {
     const curve = mireCount(h.wave, planPlayers(game, h), budgetMul);
     sized = directorSize(game, h, curve, h.wave, runMinutes(h, time), diff, tide);
+    // mire2: a mutated wave trades some of its mass for the twist (the director learns from what was fielded)
+    const nm = mutCount(h.mc);
+    if (nm) { sized = Math.max(20, Math.round(sized * Math.pow(EFFECT.mass, nm))); h.dir.n0 = sized; }
     h.bm = bountyScale(curve, sized);
     h.dir.nx = 0;
   }

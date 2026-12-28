@@ -110,12 +110,12 @@ namespace SE.Runtime.Horde
         public int Mutations, MutationsNext, Modifier, FlankLane = -1;
         public struct Dig { public float X, Z, GX, GZ; public bool Rising; public float Left; }
         public readonly List<Dig> Digs = new List<Dig>();
-        public static readonly string[] MutationNames = { "Fast Tide", "Armoured Hides", "Night of the Swarm", "Acid Rain", "Splitting Dead", "Double Hives" };
+        public static readonly string[] MutationNames = { "Fast Tide", "Armoured Hides", "Night of the Swarm", "Acid Rain", "Splitting Dead", "Swollen Hives" };
         public static readonly string[] MutationTexts =
         {
-            "The Mire runs a third faster this wave.", "Creatures and strains come half again as tough.",
+            "The Mire runs a fifth faster this wave.", "Creatures and strains come a third tougher.",
             "Night falls and swarms fill the sky. Bring anti-aircraft guns and machine guns.", "Corrosive rain eats at every structure while the wave lasts. Keep engineers repairing.",
-            "Strains burst into three times the tar, and Brutes split in two when they fall.", "Every hive sends twice its strains, and the wave comes down every open approach.",
+            "Strains burst into three times the tar, and Brutes split in two when they fall.", "Every hive sends a quarter more strains, and the wave comes down every open approach.",
         };
         /// <summary>The names of a set of mutation bits, joined ("Fast Tide, Acid Rain"); empty for none.</summary>
         public static string MutationList(int bits, string sep = ", ")

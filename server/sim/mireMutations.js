@@ -7,18 +7,18 @@
 // also make one mutation a standing modifier of every wave (rules.blightModifier), and set how often they roll
 // (rules.blightMutations: rolled, off, every wave).
 //
-//   fast   Fast Tide            the Mire and its strains move a third faster (h.mSpeed)
-//   hides  Armoured Hides       creatures and strains are 45 % tougher (h.mHp)
+//   fast   Fast Tide            the Mire and its strains move a fifth faster (h.mSpeed)
+//   hides  Armoured Hides       creatures and strains are 35 % tougher (h.mHp)
 //   swarm  Night of the Swarm   the wave comes after dark with three times the swarms, from wave 4 (mireStrains.strainsFor)
 //   acid   Acid Rain            corrosive rain eats every player structure during the wave (mutationStep), never below a
 //                               floor of its health: it wears a static defence down, engineers keep it standing
 //   split  Splitting Dead       strains burst into three times the tar; a Brute splits into two half Brutes (mireStrains.died)
-//   hives  Double Hives         every hive sends twice its strains, and the wave comes down every open approach
+//   hives  Swollen Hives        every hive sends a quarter more strains (EFFECT.hives), and the wave comes down every open approach
 //                               (horde.js pickLanes)
 //
 // Fast Tide can come from wave 2 (with 'every'), the rest later (their `from`). Rolled (Veteran): none before wave 4; none on the breather wave after a surge (wave % 5 === 1); a chance that grows with
 // the wave (CHANCE.base + perWave x wave, at most CHANCE.max) x the tier; always one on a surge, two on a surge from wave
-// 15 and on the finale. 'every': one each wave from wave 2 (two on a surge). The kinds are taken in hash order among
+// 20 and on the finale. 'every': one each wave from wave 2 (two on a surge). The kinds are taken in hash order among
 // those whose `from` has come, without the standing modifier or a repeat of the last wave's.
 //
 // State: h.mu (bits of the next wave's, decided at the breather), h.mc (bits of the current wave's, from startWave),
@@ -28,18 +28,19 @@
 import { hash2 } from './rng.js';
 
 export const MUTATIONS = [
-  { key: 'fast', name: 'Fast Tide', from: 2, text: 'The Mire runs a third faster this wave.' },
-  { key: 'hides', name: 'Armoured Hides', from: 5, text: 'Creatures and strains come half again as tough.' },
+  { key: 'fast', name: 'Fast Tide', from: 2, text: 'The Mire runs a fifth faster this wave.' },
+  { key: 'hides', name: 'Armoured Hides', from: 5, text: 'Creatures and strains come a third tougher.' },
   { key: 'swarm', name: 'Night of the Swarm', from: 6, text: 'Night falls and swarms fill the sky. Bring anti-aircraft guns and machine guns.' },
   { key: 'acid', name: 'Acid Rain', from: 6, text: 'Corrosive rain eats at every structure while the wave lasts. Keep engineers repairing.' },
   { key: 'split', name: 'Splitting Dead', from: 5, text: 'Strains burst into three times the tar, and Brutes split in two when they fall.' },
-  { key: 'hives', name: 'Double Hives', from: 8, text: 'Every hive sends twice its strains, and the wave comes down every open approach.' },
+  { key: 'hives', name: 'Swollen Hives', from: 12, text: 'Every hive sends a quarter more strains, and the wave comes down every open approach.' },
 ];
 export const MUT = Object.fromEntries(MUTATIONS.map((m, i) => [m.key, 1 << i]));
 export const MUT_KEYS = MUTATIONS.map((m) => m.key);
-const CHANCE = { base: .3, perWave: .015, max: .8, tier: { recruit: .5, veteran: 1, nightmare: 1.15, apocalypse: 1.3 } };
+const CHANCE = { base: .2, perWave: .015, max: .7, tier: { recruit: .5, veteran: 1, nightmare: 1.15, apocalypse: 1.3 } };
 export const ACID = { perSecond: .0022, floor: .25 };   // share of max health a second; never below floor
-export const EFFECT = { fast: 1.3, hides: 1.45 };
+// mass: a mutated wave brings this share of the director's creatures per mutation (the twist replaces some of the mass)
+export const EFFECT = { fast: 1.2, hides: 1.35, hives: 1.25, mass: .85 };
 
 /** Whether mutation `bit` acts on the current wave (rolled for it, or the lobby's standing modifier). */
 export const mutOn = (h, bit) => !!h && (((h.mc | 0) | (h.mod | 0)) & bit) !== 0;
@@ -47,6 +48,8 @@ export const mutOn = (h, bit) => !!h && (((h.mc | 0) | (h.mod | 0)) & bit) !== 0
 /** The bits of a list of keys; the keys of bits. */
 export const mutBits = (keys) => keys.reduce((b, k) => b | (MUT[k] || 0), 0);
 export const mutKeys = (bits) => MUT_KEYS.filter((k) => bits & MUT[k]);
+/** How many mutations a set of bits holds. */
+export const mutCount = (bits) => { let n = 0; for (let b = bits | 0; b; b &= b - 1) n++; return n; };
 export const mutNames = (bits) => MUTATIONS.filter((m) => bits & MUT[m.key]).map((m) => m.name);
 
 /**
@@ -61,7 +64,7 @@ export function mutationsFor(wave, diffKey, how = 'rolled', standing = 0, last =
   if (how === 'every') n = wave >= 2 ? (surge || finale ? 2 : 1) : 0;
   else {
     if (wave < 4 || wave % 5 === 1 && !finale) return 0;
-    if (finale || surge && wave >= 15) n = 2;
+    if (finale || surge && wave >= 20) n = 2;
     else if (surge) n = 1;
     else {
       const p = Math.min(CHANCE.max, (CHANCE.base + CHANCE.perWave * wave) * (CHANCE.tier[diffKey] ?? 1));

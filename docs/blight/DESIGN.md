@@ -418,8 +418,8 @@ at its ceiling, and mass alone cannot hurt a wall it never reaches.
 - **Swarm** (from wave 6): a low flier over walls straight at gun crews and soft buildings; small arms barely hurt it
   (the low-air rules: AA, autocannons, heavy machine guns do).
 - **Mutations** (mireMutations.js): one wave's twist, rolled at the breather (a hash of the seed and the wave), announced
-  through it (HUD, notice, wire `mu`): Fast Tide (x1.3 speed), Armoured Hides (x1.45 health), Night of the Swarm (night,
+  through it (HUD, notice, wire `mu`): Fast Tide (x1.2 speed), Armoured Hides (x1.35 health), Night of the Swarm (night,
   x3 swarms), Acid Rain (structures lose .22 % of their health a second, never below a quarter; engineers repair it),
-  Splitting Dead (x3 spill, Brutes split into two half Brutes), Double Hives (x2 strains, every open lane). Rules:
+  Splitting Dead (x3 spill, Brutes split into two half Brutes), Swollen Hives (x1.25 strains, every open lane). Rules:
   `blightMutations` rolled / off / every, `blightModifier` one held every wave.
 - Squads go up to eight seats (matches.js hordeSeats); the AI ally's gate works include an AA battery.

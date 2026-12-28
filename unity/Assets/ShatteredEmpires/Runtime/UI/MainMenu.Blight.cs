@@ -52,12 +52,12 @@ namespace SE.Runtime.UI
         static readonly (string id, string text)[] BlightModifierHelp =
         {
             ("none", "No standing modifier."),
-            ("fast", "Fast Tide, every wave: the Mire runs a third faster."),
-            ("hides", "Armoured Hides, every wave: creatures and strains are half again as tough."),
+            ("fast", "Fast Tide, every wave: the Mire runs a fifth faster."),
+            ("hides", "Armoured Hides, every wave: creatures and strains are a third tougher."),
             ("swarm", "Night of the Swarm, every wave from the 4th: three times the Swarms, in the dark. Bring anti-aircraft guns."),
             ("acid", "Acid Rain, every wave: structures wear down while a wave lasts. Keep engineers repairing."),
             ("split", "Splitting Dead, every wave: strains burst into more tar and Brutes split in two."),
-            ("hives", "Double Hives, every wave: twice the strains, down every open approach."),
+            ("hives", "Swollen Hives, every wave: a quarter more strains, down every open approach."),
         };
         static readonly (string id, string label)[] BlightOutbreakOptions = { ("off", "Off"), ("low", "Low"), ("high", "High") };
         static readonly (string id, string text)[] BlightOutbreakHelp =

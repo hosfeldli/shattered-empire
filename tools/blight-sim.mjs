@@ -95,7 +95,8 @@ function runOne(mode, tier, SEED) {
   const versus = mode === 'versus', outbreak = mode === 'outbreak';
   const players = versus ? Math.max(2, PLAYERS) : PLAYERS;
   const slots = Array.from({ length: players }, (_, i) => ({ human: false, difficulty: AI, personality: ['builder', 'warlord', 'merchant'][(i + SEED) % 3] }));
-  const rules = outbreak ? { blightOutbreak: OUTBREAK } : { blightMode: mode, blightDifficulty: tier };
+  // mire2: --mutations rolled|off|every, --modifier <kind> (the lobby's Mire rules)
+  const rules = outbreak ? { blightOutbreak: OUTBREAK } : { blightMode: mode, blightDifficulty: tier, ...(arg('mutations', '') && { blightMutations: arg('mutations', '') }), ...(arg('modifier', '') && { blightModifier: arg('modifier', '') }) };
   const g = new ActionGame({ id: `blight-${mode}-${tier}`, seed: SEED, style: 'pangaea', objective: outbreak ? 'domination' : 'horde',
     teamSize: versus ? Math.max(1, players / 2) : outbreak ? 1 : players, slots, rules, ...(MAP && { map: MAP }) });
   const h = g.horde;

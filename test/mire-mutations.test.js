@@ -87,16 +87,16 @@ test('the lobby rules: blightMutations and blightModifier are named choices; the
   const base = create(5), hb = base.horde;
   step(base, 3); quiet(base);
   startAt(base, 3);
-  assert.ok(h.mHp > hb.mHp * 1.4, `armoured hides on wave 3 too: ${h.mHp} vs ${hb.mHp}`);
+  assert.ok(h.mHp > hb.mHp * (M.EFFECT.hides - .02), `armoured hides on wave 3 too: ${h.mHp} vs ${hb.mHp}`);
 });
 
 test('fast tide and armoured hides change the wave; night of the swarm brings the night and three times the swarms', () => {
   const g = create(), h = g.horde, b = create(), hb = b.horde;
   step(g, 3); step(b, 3);
   startAt(g, 8, M.MUT.fast | M.MUT.hides); startAt(b, 8, 0);
-  assert.ok(Math.abs(h.mSpeed / hb.mSpeed - M.EFFECT.fast) < .01, 'a third faster');
+  assert.ok(Math.abs(h.mSpeed / hb.mSpeed - M.EFFECT.fast) < .01, 'faster');
   assert.ok(Math.abs(h.mHp / hb.mHp - M.EFFECT.hides) < .01, 'tougher');
-  assert.ok(S.strainHp(h, 'brute', 8) > S.strainHp(hb, 'brute', 8) * 1.4, 'the strains too');
+  assert.ok(S.strainHp(h, 'brute', 8) > S.strainHp(hb, 'brute', 8) * (M.EFFECT.hides - .02), 'the strains too');
   assert.equal(h.mc, M.MUT.fast | M.MUT.hides, 'this wave\'s mutations');
   // the swarm night: planned at the breather, night with it; three times the swarms
   const s = create(), hs = s.horde;
@@ -118,7 +118,7 @@ test('double hives: twice the strains, and the wave comes down every open approa
   const plain = S.strainsFor(h, 12, 2);
   h.mc = M.MUT.hives;
   const doubled = S.strainsFor(h, 12, 2);
-  for (const k of ['brute', 'spitter', 'bulwark']) assert.ok(doubled[KI[k]] >= Math.min(plain[KI[k]] * 2, S.STRAINS[k].max), `${k} ${doubled[KI[k]]} vs ${plain[KI[k]]}`);
+  for (const k of ['brute', 'spitter', 'bulwark']) assert.ok(doubled[KI[k]] >= Math.min(Math.ceil(plain[KI[k]] * M.EFFECT.hives), S.STRAINS[k].max), `${k} ${doubled[KI[k]]} vs ${plain[KI[k]]}`);
   const lane = new ActionGame({ id: 'lanes', seed: 3, objective: 'horde', map: 'last_bastion', slots: [{ human: true }, { human: false, difficulty: 'brutal' }], hordePrep: 9999 });
   const hl = lane.horde;
   assert.ok(hl.lanes.length >= 2, 'a lane map');

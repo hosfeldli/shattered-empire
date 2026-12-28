@@ -56,7 +56,7 @@ import { ACTION_BUILDINGS, ACTION_UNITS } from './actionDefinitions.js';
 import { dxBetween, tileAt, wrapX, TILE_X, TILE_Z } from './actionNavigation.js';
 import { emit } from './combat.js';
 import { MIRE, isMire, mirePour, mireState } from './mire.js';
-import { MUT, mutOn } from './mireMutations.js';
+import { EFFECT, MUT, mutOn } from './mireMutations.js';
 
 export const STRAIN_KINDS = ['brute', 'spitter', 'bulwark', 'delver', 'swarm'];
 export const STRAIN_TYPES = { brute: 'blight_brute', spitter: 'blight_spitter', bulwark: 'blight_bulwark', delver: 'blight_delver', swarm: 'blight_swarm' };
@@ -125,7 +125,7 @@ const gradeOf = (h) => Math.max(0, h?.dir?.sg || 0);
 /**
  * How many of each strain a wave brings from `nests` living hives (and the Heart): one entry per STRAIN_KINDS. None
  * before a strain's wave; one more a nest each `every` waves and `sg` more per siege grade; never more than `max`
- * (+ the grade) alive with those already in the field. The wave's mutations: Double Hives doubles them, Night of the
+ * (+ the grade) alive with those already in the field. The wave's mutations: Swollen Hives doubles them, Night of the
  * Swarm brings three times the swarms (and from wave 4).
  */
 export function strainsFor(h, wave, nests) {
@@ -138,7 +138,7 @@ export function strainsFor(h, wave, nests) {
     const from = k === 'swarm' && swarmed ? Math.min(S.from, 4) : S.from;
     if (wave < from || nests <= 0) return 0;
     let want = nests * (S.perHive + Math.floor((wave - from) / S.every)) + Math.floor(grade * S.sg);
-    if (doubled) want *= 2;
+    if (doubled) want = Math.ceil(want * EFFECT.hives);
     if (k === 'swarm' && swarmed) want *= 3;
     const cap = S.max + grade + (k === 'swarm' && swarmed ? S.max : 0);
     return Math.max(0, Math.min(want, cap - alive[k]));
