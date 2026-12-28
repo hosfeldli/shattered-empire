@@ -158,10 +158,51 @@ for the first three after the welcome (same assertion, no wall-clock window).
 **Verify.** The :207 race is from reading the worker (it was not reproduced here: 13 runs of the old file under load
 failed only on the pace check). 10 runs of the new file under a full Unity build: 9 passed; 1 failed on the 8x speed
 ack. Two checks in this test stay wall-clock by design and fail when the machine is saturated: the effective pace at
-4x (old line 196, ) and the 8x acceptance (the worker refuses a speed its measured tick cost cannot keep).
+4x (old line 196, `pace > 1.5`) and the 8x acceptance (the worker refuses a speed its measured tick cost cannot keep).
 Making those deterministic needs an injected tick cost in the worker; not done.
 
 **Files.** test/spectator-delta-2026-11-19.test.js.
+
+## Verification pass (end of lane)
+
+**Unity.** Windows player built from this worktree (`D:/Projects/se_scratch/fb/polishmove_player/`, log
+`polishmove_shots/build1.log`): exit 0, no C# errors, no shader errors. Fresh Library (cache server on); Workshop
+content copied in from another lane (git-ignored, not committed).
+
+**npm test** (`polishmove_shots/npmtest.log`): 956 tests, 947 pass, 5 fail, 3 cancelled, 1 skipped. Every failure is
+`Cannot find package 'ws'`: this worktree's `node_modules` junction points at the main checkout's `node_modules`,
+which was empty during the run. With the junction pointed at a copy that has `ws` (and put back afterwards) the 8
+affected files pass: 19/19 (`npmtest-rerun.log`). `test:load` failed twice on the average tick (64.8 ms, then 50.4 ms
+against the 40 ms bound). Both runs shared the machine with this lane's Unity build, then with three other lanes'
+players and two editors. The test runs the classic `Game` (`server/sim/game.js`), which this lane does not change.
+It needs a rerun on a quiet machine.
+
+**move-scenarios** (default seeds, 4 maps; before = 9eb12bf5's server/sim via `--sim`; `polishmove_shots/move-*.txt`,
+table in `move-compare.md`):
+
+| scenario | t90 s | tAll s (misses) | stop-starts | overlap | slot crossings | path ratio |
+|---|---|---|---|---|---|---|
+| open | 54.8 → 41.9 | 59.3 → 44.3 | 215 → 47 | 212 → 207 | 62 → 11 | 1.05 → 1.03 |
+| angled | 43.5 → 37.5 | 759 (3) → 41.5 (0) | 61 → 72 | 370 → 239 | 153 → 4 | 1.02 → 1.03 |
+| court | 39.9 → 39.6 | 44.7 → 40.7 | 29 → 4 | 1191 → 505 | 30 → 4 | 1.17 → 1.34 |
+| breach | 278 (1 miss) → 36.5 | 999 (4) → 758 (3) | 162 → 123 | 5372 → 5071 | 116 → 79 | 1.20 → 1.15 |
+| assault (tIn90) | 38.8 → 37.7 | — | 1000 → 954 | 6349 → 5945 | 132 → 92 | 1.18 → 1.15 |
+| river | 28.5 → 28.3 | 30.8 → 32.1 | 22 → 35 | 33 → 158 | 20 → 0 | 1.00 → 1.03 |
+| rubble | 47.5 → 45.4 | 52.9 → 50.1 | 173 → 165 | 234 → 405 | 60 → 9 | 1.14 → 1.23 |
+| gatefall (tIn90) | 999 (4 misses) → 25.0 (0) | — | 56 → 225 | 650 → 1124 | 16 → 25 | — |
+
+Worse: river and rubble overlap (lanes put neighbours side by side through the narrow parts), court and rubble path
+ratio (a lane beside the leader is a little longer than the leader's own line), and gatefall stop-starts and overlap,
+because those units now move into the opened ring at all. With 16 runs (4 seeds x 4 maps) gatefall goes from
+16/16 failing to 0/16, tIn90 25.6 s (`move-after-16runs.txt`, `move-before-gatefall-16runs.txt`). msTick is
+lower or equal everywhere, but the machine load changed between runs, so it shows no measurable cost and no saving.
+
+**Captures** (`polishmove_shots/`, picks in `picks/`): route plots before|after (item 1), trailer frames of the tangle
+(before), the cheer's spectrogram (item 7), the field gun split at travel, level and raised lay (offline render of
+the shipped model with the shipped split rule, item 8), and a mortar launch with and without `-perf-off gunlay`
+(`fb-shots --scenario=arty --seed=7`). The arty staging hid the field gun in brush on seed 7, and on seed 3 the gun
+was gone before its frames, so there is no in-game field-gun close-up. Items 3, 4, 5, 6 and 9 have no captures; they
+are listed under each item's Verify.
 
 ## Release notes
 ### Interface
