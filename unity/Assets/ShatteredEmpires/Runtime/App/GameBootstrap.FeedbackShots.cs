@@ -2091,6 +2091,20 @@ namespace SE.Runtime.App
                     AimAt(at, .2f, 5f, yawOut + 150f, 34f); yield return Settle(2f); yield return Shot("mire_hive_1");
                     rts.PitchOverride = -1f;
                 }
+                // fb/mire (2026-12-28): the strains (MireStrains): a Brute and a Spitter close up and at play zoom
+                if (Want("mirestrains") && mireStrains != null)
+                {
+                    for (int k = 0; k < 2; k++)
+                    {
+                        string sn = k == 0 ? "brute" : "spitter";
+                        if (!mireStrains.TryFirst(k, out float sx, out float sz)) { Debug.Log("FB-SHOTS no " + sn); continue; }
+                        AimAt(new Vector3(sx, 0, sz), .04f, .9f, yawOut + 160f, 20f); yield return Settle(1.2f);
+                        if (mireStrains.TryFirst(k, out sx, out sz)) AimAt(new Vector3(sx, 0, sz), .04f, .9f, yawOut + 160f, 20f);
+                        yield return Shot("mire_strain_" + sn + "_close");
+                        AimAt(new Vector3(sx, 0, sz), .04f, 3.2f, yawOut + 150f, 34f); yield return Settle(1f); yield return Shot("mire_strain_" + sn + "_tactical");
+                    }
+                    rts.PitchOverride = -1f;
+                }
                 // blightatmo (2026-12-22): the Blight's weather in the staged wave (the sky low over the tide, spore haze), a big
                 // wave's arrival and a night wave (both forced: the staging holds one long wave), then the corruption of the land
                 if (Want("mireatmo"))

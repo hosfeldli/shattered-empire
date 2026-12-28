@@ -19,6 +19,7 @@ import { wormMass, wormPlan } from './mireWorm.js';
 import { constructDefense } from './actionBases.js';
 import { movesForce, movesState } from './mireMoves.js';
 import { offerRewards } from './hordeRewards.js';
+import { strainState, strainsSpawn } from './mireStrains.js';   // fb/mire: strains in the 'fbmire' tide
 import { stageRoads } from './devRoadScenario.js';   // worldart: the bridge captures reuse its river crossings
 import { forceMapEvent, MEV_KIND } from './mapEvents.js';   // mapevents lane: 'fbmev' staging
 import { connect } from './actionMap.js';   // artaudit: 'fbroads' staging
@@ -299,8 +300,13 @@ export function stageMire(game) {
   const t0 = game.time;
   const task = { name: 'fbstage', every: 1, phase: 0, budget: 5, deferrable: false, fn: () => {
     const t = game.time - t0, k = game.tickN;
-    if (k % 20 === 0 && t < 300) mirePour(game, h, tide.x, tide.z, 1200, 2);
+    if (k % 20 === 0 && t < 600) mirePour(game, h, tide.x, tide.z, 1200, 2);   // fb/mire: 600 s (was 300): the later groups keep a tide
     if (k % 40 === 20) mirePour(game, h, spireP.x, spireP.z, 500, 1.6);
+    // fb/mire: three Brutes and two Spitters in the tide (born at its far side, they walk in with it)
+    if (k % 50 === 5 && t < 900) {
+      const list = strainState(h).list, nb = list.filter((x) => x.k === 'brute').length, ns = list.length - nb;
+      if (nb < 3 || ns < 2) { const p = at(11, (k % 3 - 1) * 1.2); strainsSpawn(game, h, { x: p.x, z: p.z, st: [nb < 3 ? 1 : 0, ns < 2 ? 1 : 0] }); }
+    }
     if (k % 30 === 10 && !h.worms.length) { mirePour(game, h, wormP.x, wormP.z, wormMass() + 300, 2); wormPlan(game, h, [{ x: wormP.x, z: wormP.z }], game.time + 2); }
     for (const u of line) if (game.units.get(u.id) === u) u.hp = Math.max(u.hp, u.maxHp * .8);
     helis.forEach((u, i) => {

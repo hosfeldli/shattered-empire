@@ -279,16 +279,12 @@ co-op modes, not Outbreak). When a seat falls and a teammate still lives:
 - `h.handovers` records each handover.
 
 **Breather rewards** (`server/sim/hordeRewards.js`; Survival, Endless, Holdout, Purge; not Versus or an Outbreak):
-- **The offer.** At each breather every living seat gets three options. They are drawn from a pool by a hash of the
-  match seed, the wave and the seat (never the match RNG). The value is 220 + 42 a wave in materials at list price ×
-  the tier (1.15 / 1 / .9 / .85):
-  - **Reinforcements**: infantry of the seat's era;
-  - **Armoured group** (a vehicle group in Tier I);
-  - **Turret section**: a bunker or turret with wire and barricades at the seat's gate, placed free for the engineers to
-    build;
-  - **Weapon upgrade**: the next tier of a weapon line the seat fields, ready at once (from wave 3);
-  - **Artillery barrage**: 3 salvos + 1 every 10 waves (at most 6), of 6 shells each. They fall on the largest mass of
-    creatures near the seat's line once the wave comes (from wave 4);
+- **The offer.** At each breather every living seat gets the same three options (fb/mire 2026-12-28; the user: "remove
+  the rewards like turrets and artillery barrages that aren't very good": the turret section, the weapon upgrade and the
+  artillery barrage are gone; old saves' pending barrages are dropped). The value is 220 + 42 a wave in materials at list
+  price × the tier (1.15 / 1 / .9 / .85):
+  - **Reinforcements**: infantry of the seat's era, at its headquarters;
+  - **Armoured group** (a vehicle group in Tier I), at its headquarters;
   - **Supply cache**: materials and energy.
 - **The pick.** The command is `blightPick { i }`. It is validated:
   - `unavailable`: no reward in this mode;
@@ -296,10 +292,10 @@ co-op modes, not Outbreak). When a seat falls and a teammate still lives:
   - `picked`: the seat has already chosen;
   - `closed`: the wave has begun;
   - `invalid`: a bad index.
-  The server applies the pick. An AI seat picks at once: reinforcements when short of its limit, works when its line is
-  bare, a cache when poor, barrages more as the waves grow. An offer still open when the wave starts is settled with the
+  The server applies the pick. An AI seat picks at once: reinforcements when short of its limit (vehicles later in the
+  match), a cache when poor or at its limit. An offer still open when the wave starts is settled with the
   AI's choice ("Reward chosen for you").
-- **Saving.** Offers, picks, pending barrages and shells in flight are saved with the horde state. Rewards need no
+- **Saving.** Offers and picks are saved with the horde state. Rewards need no
   director rule: the units and works they bring count in its strength, and their losses in its measure.
 - **The wire.** `rw: [[civ, wave, picked, [kind, n, title, detail] × 3], …]` between waves.
 - **The client** (`HordeHud.Rewards.cs`). Three compact cards under the Blight panel during the breather. Choose with a
@@ -376,3 +372,27 @@ the Worm was only a target for the 3-5 s of each arc.
   `h.moves` hook (`actionAIBlight.blightThreat`) is not touched.
 - **Cost.** One pass over the buildings and units per leap and per burrow (as before), and one pass over the buildings for
   the headquarters clearance before wave 15.
+
+## 13. Strains, beats and the rot's pushback (2026-12-28, fb/mire)
+
+The user: "Do a full overhaul on the mire visuals and gameplay". The Mire stays one density field; three things give it
+readable threats, counters and a reason to go for the nests (`server/sim/mireStrains.js`, `horde.js`).
+
+- **Strains.** Discrete Blight units (`blight_brute`, `blight_spitter`; `role: 'strain'`), born at the hives with the
+  wave's beats and walking with the tide along the Mire's flow fields. Per wave: hives × (1 + one per `every` waves past
+  `from`), capped alive (STRAINS). Their worth is taken from the hive groups' creatures (never below 20).
+  - **Brute** (from wave 3): 420 hp, slow, `hide` .4 (small arms do 40 %; AT weapons in full). Rears (`windup` ty
+    `slam`, .9 s, a ring on the aim point), then smashes everything in .9 for 40 (× 3.4 against structures). On death it
+    bursts back into 30 creatures.
+  - **Spitter** (from wave 5): 150 hp, holds in the slick 6.5 out and lobs a glob (`windup` ty `spit` 1.1 s, a reticle;
+    `sglob` in flight 1.5 s; `sland`): 28 in .85 and 14 creatures of live tar where it lands; the ground burns a while.
+  - Both pace faster over their hive's rot like the mass. Kills score as Blight kills (`hordePacks.credit`), with bounty.
+- **Beats.** From wave 3 each wave's groups come as a vanguard (20 %), the main body (72 % of the wave's window in, Brutes
+  leading) and the crest (`BEATS`); `beat` events mark the main body and the crest (the client's horn and banner).
+- **Pushback.** Two or more armed ground units inside a hive's rot for 4 s shrink it one ring (`ROT_PUSH`; `recede` ty
+  `push`); it regrows a ring per `blightRadius.grow` seconds as before. The Mire moves 1.25× faster over rot
+  (`MIRE.rot`), so pushing the rot back slows the tide, and burning the hive ends it.
+- **The client.** `MireStrains.cs` draws them (Blender models MireBrute0/1, MireSpitter0/1 with VATs:
+  run, wade, attack, rise, slump, roar), never under 12 px tall; the slick (SE/MireSlick) shows the advancing front as a
+  molten lip, ground being lost as a dry crust, and flow streaks along the Mire's direction.
+- **Cost.** Strains are at most 18 alive; their step is O(strains) plus a half-second staggered target query each.

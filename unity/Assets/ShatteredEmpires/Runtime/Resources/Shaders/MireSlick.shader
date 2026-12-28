@@ -48,6 +48,35 @@ Shader "SE/MireSlick"
             return p + toCam / max(d, 1e-3) * min(.004 + d * .0009, .12);
         }
 
+        // fb/mire (2026-12-28; the user: "a full overhaul on the mire visuals"): the front. Per hex the change in creatures between
+        // the two field targets (gaining: the mass advances there; losing: it is pushed back or burnt) and the flow direction
+        // (meta bits 0-2, NB order; 6 holding), blended over the hex lattice like MireField. Visual only (no CPU twin).
+        static const float2 MIRE_DIRS[6] = { float2(1, 0), float2(.5, -.8660254), float2(-.5, -.8660254), float2(-1, 0), float2(-.5, .8660254), float2(.5, .8660254) };
+        float3 MireFrontHex(int q, int r)
+        {
+            int w = (int)_MireGrid.x, h = (int)_MireGrid.y;
+            if (r < 0 || r >= h) return 0;
+            if (_MireGrid.w > .5) q = ((q % w) + w) % w;
+            else if (q < 0 || q >= w) return 0;
+            float4 a = LOAD_TEXTURE2D_LOD(_MirePrev, int2(q, r), 0);
+            float4 b = LOAD_TEXTURE2D_LOD(_MireNext, int2(q, r), 0);
+            float k = _MireParams.y;
+            float ma = a.r * a.r * k, mb = b.r * b.r * k;
+            uint dir = ((uint)round(b.b * 255.0)) & 7u;
+            float2 fl = dir < 6u ? MIRE_DIRS[dir] * saturate(mb / max(1, _MireParams.x)) : 0;
+            return float3(mb - ma, fl);
+        }
+        float3 MireFront(float2 m)
+        {
+            float r = m.y / 1.5;
+            float qa = m.x / 1.7320508 - r * .5;
+            float a0 = floor(qa), b0 = floor(r), fa = qa - a0, fb = r - b0;
+            int ia = (int)a0, ib = (int)b0;
+            if (fa + fb < 1)
+                return MireFrontHex(MireOffsetQ(ia, ib), ib) * (1 - fa - fb) + MireFrontHex(MireOffsetQ(ia + 1, ib), ib) * fa + MireFrontHex(MireOffsetQ(ia, ib + 1), ib + 1) * fb;
+            return MireFrontHex(MireOffsetQ(ia + 1, ib + 1), ib + 1) * (fa + fb - 1) + MireFrontHex(MireOffsetQ(ia + 1, ib), ib) * (1 - fb) + MireFrontHex(MireOffsetQ(ia, ib + 1), ib + 1) * (1 - fa);
+        }
+
         struct SlickOut { float3 positionWS; float3 normalWS; float2 map; float fused; float mass; float pile; float heap; };
 
         // normals: forward differences (3 heap evaluations, not 5) and only for the lit pass; the depth and shadow passes
@@ -96,6 +125,7 @@ Shader "SE/MireSlick"
                 float4 data : TEXCOORD2;     // map x, map z, fused, mass
                 float fogCoord : TEXCOORD3;
                 float2 pile : TEXCOORD4;     // x the hexes' heap (metres), y the drawn heap's height above the ground (metres)
+                float3 front : TEXCOORD5;    // fb/mire: x creatures gained since the last target (lost < 0), yz the flow (map)
             };
 
             Varyings vert(Attributes v)
@@ -106,6 +136,7 @@ Shader "SE/MireSlick"
                 o.positionWS = s.positionWS; o.normalWS = s.normalWS;
                 o.data = float4(s.map, s.fused, s.mass);
                 o.pile = float2(s.pile, s.heap);
+                o.front = s.fused > .01 ? MireFront(s.map) : 0;
                 o.positionCS = TransformWorldToHClip(SlickPull(s.positionWS));
                 o.fogCoord = ComputeFogFactor(o.positionCS.z);
                 return o;
@@ -145,6 +176,20 @@ Shader "SE/MireSlick"
                 float body = smoothstep(.08, .2, c.x);
                 // thin: near the edge of the mass and where it is sparse, the film is lighter (a thin wet skin over the ground)
                 float thin = max(1 - saturate(edgeD * 3.2), (1 - saturate(dens * 2.2)) * .65);
+                // fb/mire: the front. Advancing ground burns along a molten lip, ground the mass is losing dries to a pale crust
+                // (troops pushing it back, fire), and the mass streams in drifting streaks along its flow, all readable from the
+                // command view (sized in map units, not metres)
+                float camD = distance(i.positionWS, _WorldSpaceCameraPos);
+                float grow = saturate(i.front.x / max(1, _MireParams.x * .2)), shrink = saturate(-i.front.x / max(1, _MireParams.x * .2));
+                float lip = 1 - saturate(edgeD * lerp(7.0, 2.2, saturate(camD * .035)));
+                float2 fl = i.front.yz; float fs = length(fl);
+                float streak = 0;
+                if (fs > .04)
+                {
+                    float2 fd = fl / fs;
+                    float2 q = float2(dot(m, fd), dot(m, float2(-fd.y, fd.x)));
+                    streak = (MireNoise(float2(q.x * 1.3 - t * .42, q.y * 5.5)) - .5) * saturate(fs * 1.6) * saturate(i.data.z * 2);
+                }
                 // colour: oily, dark brown-green chitin (linear), each shell and clump a little different, never black;
                 // crevices darker; far, the average
                 // units-and-effects 2026-12-23 (after2: still near-black at operational zoom): shell and film 1.5x, crevices 1.6x
@@ -155,6 +200,8 @@ Shader "SE/MireSlick"
                 // some clumps redder, some greener (bodies of a few kinds packed together)
                 albedo *= lerp(half3(1.12h, .94h, .82h), half3(.92h, 1.04h, 1.0h), (half)smoothstep(.3, .7, n1.x));
                 albedo = lerp(albedo, thinC, (half)(thin * .7));
+                albedo *= (half)(1 + streak * .8);
+                albedo = lerp(albedo, half3(.15h, .13h, .1h), (half)(lip * shrink * .75));   // fb/mire: the dried, receding rim
                 // blightfx (2026-12-22): scorched slick (napalm, flamers, burnt ground) is charred black with embers in its
                 // cracks while fresh; hit flashes show which weapons land where (MireHeap.hlsl MireWoundShade)
                 float3 wem = 0; float steam = 0, charred = 0;
@@ -213,6 +260,11 @@ Shader "SE/MireSlick"
                         color += (half3)_Ember.rgb * (half)((vein * throb + eye * 2.4) * k * (1 - charred));
                     }
                 }
+                // fb/mire: the advancing lip, hotter where it gains fastest, pulsing forward along the flow
+                // in the gaps between the shells up close (embers through the crust), the whole band far out where the shells have faded
+                float fronting = lip * lip * (.2 + .95 * grow) * lerp(1, .25 + .75 * (1 - body), c.w) * (1 - shrink) * (1 - charred);
+                float lipPulse = .7 + .3 * sin(t * 3.6 - dot(m, fs > .04 ? fl / fs : float2(0, 0)) * 7);
+                color += (half3)_Ember.rgb * (half)(fronting * lipPulse * _EmberStrength);
                 color += (half3)wem;
                 color = clamp(color, 0, 12.0h);
                 return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), 1);

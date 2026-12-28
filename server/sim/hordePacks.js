@@ -87,6 +87,8 @@ export function hordeHit(game, u, source) {
   // wormdeath (2026-12-22): the Worm shot down above ground scores its boss kill here, like one killed under the ground
   // (mireWorm.js creditWorm); its unit is no pack, so before this only the mound and fire deaths counted
   if (u.type === 'blight_worm') { if (u.hp <= 0) credit(game, h, u, 1, source ? source.owner : -1, true); return; }
+  // fb/mire (2026-12-28): a strain (mireStrains.js: Brute, Spitter) is one creature: its death scores and pays its bounty
+  if (c?.role === 'strain') { if (u.hp <= 0) credit(game, h, u, 1, source ? source.owner : -1, true); return; }
   if (!c?.pack || !u.n) return;
   const left = bodiesOf(u);
   const k = u.n - left;

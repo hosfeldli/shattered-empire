@@ -62,10 +62,7 @@ namespace SE.Runtime.Horde
         {
             HordeState.RewardSquad => (G.Kind.Mass, G.Bone),
             HordeState.RewardArmour => (G.Kind.Mass, G.Amber),
-            HordeState.RewardWorks => (G.Kind.Gate, G.Amber),
-            HordeState.RewardUpgrade => (G.Kind.Trophy, G.Rot),
-            HordeState.RewardBarrage => (G.Kind.Warn, G.Ember),
-            _ => (G.Kind.Hive, G.Rot),
+            _ => (G.Kind.Hive, G.Rot),   // RewardCache
         };
 
         void ChooseReward(int i)

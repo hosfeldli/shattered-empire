@@ -87,7 +87,7 @@ namespace SE.Runtime.Horde
             switch (ability)
             {
                 case "slam": case "swell": case "shriek": shape = Shape.Ring; break;
-                case "pounce": shape = Shape.Reticle; break;
+                case "pounce": case "spit": shape = Shape.Reticle; break;   // spit: a Mire Spitter's glob (fb/mire)
                 case "charge": shape = Shape.Lane; break;
                 case "climb": shape = Shape.Scuff; break;
                 default: return;

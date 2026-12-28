@@ -310,7 +310,8 @@ namespace SE.Runtime.Horde
                 Array.Resize(ref kindByType, Math.Max(index + 1, old * 2));
                 for (int i = old; i < kindByType.Length; i++) kindByType[i] = (CreatureKind)255;
             }
-            if ((int)kindByType[index] == 255) kindByType[index] = HordeTypes.KindOf(store.Types.Name(index));
+            // fb/mire (2026-12-28): the strains (blight_brute, blight_spitter: the old pack Spitter's name) are MireStrains'
+            if ((int)kindByType[index] == 255) kindByType[index] = MireStrains.Is(store.Types, index) ? CreatureKind.None : HordeTypes.KindOf(store.Types.Name(index));
             return kindByType[index];
         }
 

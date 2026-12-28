@@ -39,6 +39,12 @@ export const CREATURES = {
   // Its unit (hp, damage set by mireSpires.js) never moves or strikes the ground; it lobs globs at low aircraft. Never planned.
   blight_spire: { name: 'Spore Spire', glyph: 'SR', role: 'spire', hp: 200, dmg: 22, cd: 3.6, speed: 0, radius: .3, reach: 0, vsB: 0, points: 6, aggro: 0, vision: 6,
     desc: 'A tall stalk of tar rooted in the slick, ringed with glowing bands. It lobs burning globs at low aircraft. Ground fire and shells bring it down; burning the slick under it kills it.' },
+  // the strains (fb/mire, 2026-12-28; server mireStrains.js): born at the hives, walking with the tide. hp / dmg here are for the
+  // hover card; mireStrains.js STRAINS sets them per wave. `hide`: small arms hit it at this share (actionCombat), AT in full.
+  blight_brute: { name: 'Mire Brute', glyph: 'BR', role: 'strain', hp: 420, dmg: 40, cd: 2.6, speed: .78, radius: .3, reach: 1.1, vsB: 3.4, points: 12, aggro: 0, vision: 4,
+    hide: .4, bounty: 3, desc: 'A hulking mass of tar three times a creature\'s height, walking with the tide. It rears and smashes walls and guns. Small arms barely scratch it: bring anti-tank weapons and tanks.' },
+  blight_spitter: { name: 'Mire Spitter', glyph: 'SP', role: 'strain', hp: 150, dmg: 28, cd: 5.2, speed: .9, radius: .22, reach: 6.5, vsB: 1, points: 6, aggro: 0, vision: 7,
+    bounty: 1.5, desc: 'A lean tar thing with a glowing sac that hangs back in the slick and lobs burning tar over it at your troops. The tar lands alive. Outrange it with artillery or mortars, or move off the marked ground.' },
   blight_heart: { name: 'Heart of the Blight', glyph: 'HT', role: 'heart', hp: 6000, dmg: 0, cd: 99, speed: 0, radius: .8, reach: 0, vsB: 0, points: 0, aggro: 0, vision: 7,
     shield: .25, desc: 'The root of the infection. While any hive still beats it shrugs off most harm. Burn the hives, then burn it.' },
   blight_hive: { name: 'Blight Hive', glyph: 'HV', role: 'hive', hp: 900, dmg: 0, cd: 99, speed: 0, radius: .5, reach: 0, vsB: 0, points: 0, aggro: 0, vision: 5.5,
@@ -58,6 +64,7 @@ for (const [key, c] of Object.entries(CREATURES)) {
     cost: { materials: 0, energy: 0 }, capacity: 0, time: 0, hp: c.hp, atk: c.dmg, def: 0, vision: c.vision, speed: c.speed,
     range: Math.max(.3, c.reach), radius: c.radius, weapon: null, antiBuilding: c.vsB, capture: false, desc: c.desc,
     ...(c.pack && { pack: true, packMax: c.pack.max }),
+    ...(c.hide && { hide: c.hide }),
   };
 }
 

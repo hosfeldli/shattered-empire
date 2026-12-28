@@ -9,6 +9,7 @@
 //
 //   node tools/mire-bench.mjs [--map hollow_vale] [--bodies 100000] [--players 2] [--seconds 60] [--warm 20] [--seed 3]
 //        [--army 0] [--worms 1] [--json out.json]
+// --strains N (fb/mire 2026-12-28): N strains (mireStrains.js; Brutes and Spitters alternately) born at the sources at the start
 // --worms: worms (mireWorm.js, the boss waves' Worm) gathering at the first sources from the start (0: none)
 // Run it at 10000, 50000 and 100000 (the HordeBench scenes; the client side is HordeBench.Mire in the Unity client).
 import { performance } from 'node:perf_hooks';
@@ -16,7 +17,7 @@ import zlib from 'node:zlib';
 
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : d; };
 const MAP = arg('map', 'hollow_vale'), BODIES = +arg('bodies', 100000), PLAYERS = +arg('players', 2);
-const SECONDS = +arg('seconds', 60), WARM = +arg('warm', 20), SEED = +arg('seed', 3), ARMY = +arg('army', 0), WORMS = +arg('worms', 1), JSON_OUT = arg('json', '');
+const SECONDS = +arg('seconds', 60), WARM = +arg('warm', 20), SEED = +arg('seed', 3), ARMY = +arg('army', 0), WORMS = +arg('worms', 1), JSON_OUT = arg('json', ''), STRAINS = +arg('strains', 0);
 const { MAPS_BY_ID } = await import('../server/sim/mapCatalog.js');
 globalThis.SE_MAP_SIZE = MAPS_BY_ID[MAP].size; globalThis.SE_WRAP = false;
 const SIM = '../server/sim/';
@@ -70,6 +71,10 @@ const srcs = h.lanes.length ? h.lanes.map((L) => ({ x: L.x, z: L.z })) : [{ x: g
 const per = Math.ceil(BODIES / srcs.length);
 for (const s of srcs) for (let left = per; left > 0; left -= 2000) mirePour(g, h, s.x, s.z, Math.min(2000, left), 2);
 // the Worm: its mass pours with the rest and it gathers there
+if (STRAINS > 0) {
+  const { strainsSpawn } = await import(SIM + 'mireStrains.js');
+  for (let k = 0; k < STRAINS; k++) { const s = srcs[k % srcs.length]; strainsSpawn(g, h, { x: s.x, z: s.z, st: k % 2 ? [0, 1] : [1, 0] }); }
+}
 for (let k = 0; k < WORMS; k++) { const s = srcs[k % srcs.length]; mirePour(g, h, s.x, s.z, wormMass(), 2); wormPlan(g, h, [{ x: s.x, z: s.z }], g.time); }
 h.wave = 1; h.phase = 'wave'; h.waveStart = g.time; h.waveLimit = 1e9; h.waveTotal = Math.round(mireTotal(h)); h.clockAt = g.time;
 
