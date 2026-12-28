@@ -474,6 +474,7 @@ namespace SE.Runtime.Landscape
                 TreesC = p.TreesC, TreesD = p.TreesD, Species = SpeciesMask(), Floor = p.Floor,
                 Look = Look, Rocks = p.Rocks,   // R13
                 Clearings = p.Clearings, ClearingCount = clearings.Length,   // fixall: defence slots kept clear of trees
+                ClearFerns = PerfFlags.OffSiteFerns ? 0 : 1,   // fb/polishfx: and of ferns
                 Grass2 = RenderResources.Grass2 ? 1 : 0, Foliage2 = RenderResources.Foliage2 ? 1 : 0,   // foliage2: grass patches
             };
             p.Handle = job.Schedule();
