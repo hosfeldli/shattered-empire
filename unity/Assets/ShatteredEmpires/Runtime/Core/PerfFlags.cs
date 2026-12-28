@@ -23,6 +23,8 @@ namespace SE.Runtime
         public static bool LegacyTrees;
         /// <summary>Pass 2: build every unit's detailed model and figures across the whole map, not just those in view (UnitRenderer).</summary>
         public static bool LegacyUnitCull;
+        /// <summary>fb/lateperf: bodies at rest cast shadows again (UnitRenderer.Casualties.cs). <c>-perf-legacy bodyshadows</c>.</summary>
+        public static bool LegacyBodyShadows;
         /// <summary>Pass 2: compose each dirty city cell start to finish in one frame, coupled base cells together (no time slicing, CityRenderer.Slicing.cs).</summary>
         public static bool LegacyCompose;
         /// <summary>Scale phase 2: unit batches keep the fixed 1e5 bounds (drawn by the camera and every shadow cascade wherever they are).</summary>
@@ -290,6 +292,7 @@ namespace SE.Runtime
                 if (all || k == "basekey") LegacyBaseKey = true;
                 if (all || k == "trees") LegacyTrees = true;
                 if (all || k == "unitcull") LegacyUnitCull = true;
+                if (all || k == "bodyshadows") LegacyBodyShadows = true;
                 if (all || k == "compose") LegacyCompose = true;
                 if (all || k == "unitbounds") LegacyUnitBounds = true;
                 if (all || k == "unitlod") LegacyUnitLod = true;
@@ -317,7 +320,7 @@ namespace SE.Runtime
         public static string Describe() =>
             (LegacyGeometry ? "geometry," : "") + (LegacyStreets ? "streets," : "") + (LegacySpoil ? "spoil," : "") +
             (LegacyTerritory ? "territory," : "") + (LegacyBaseKey ? "basekey," : "") +
-            (LegacyTrees ? "trees," : "") + (LegacyUnitCull ? "unitcull," : "") +
+            (LegacyTrees ? "trees," : "") + (LegacyUnitCull ? "unitcull," : "") + (LegacyBodyShadows ? "bodyshadows," : "") +
             (LegacyCompose ? "compose," : "") +
             (LegacyUnitBounds ? "unitbounds," : "") + (LegacyUnitLod ? "unitlod," : "") +
             (LegacyTurrets ? "turrets," : "") + (LegacyUnitUi ? "unitui," : "") + (LegacyCascades ? "cascades," : "") + (LegacyGpuCull ? "gpucull," : "") + (LegacyCityRegions ? "cityregions," : "") + (LegacyUnitJobs ? "unitjobs," : "") + (LegacyUnitEmit ? "unitemit," : "") + (LegacySquadTwice ? "squadtwice," : "") + (LegacySquadSlice ? "squadslice," : "") + (LegacyVehicleLod ? "vehiclelod," : "") + (LegacyTrackJob ? "trackjob," : "") + (LegacyRigJob ? "rigjob," : "") +

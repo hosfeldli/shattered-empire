@@ -292,6 +292,9 @@ namespace SE.Runtime.Military
 
         static float TurnTo(float from, float to, float t) => from + Mathf.DeltaAngle(from * Mathf.Rad2Deg, to * Mathf.Rad2Deg) * Mathf.Deg2Rad * t;
 
+        /// <summary>fb/lateperf: set while <see cref="DrawCasualties"/> places a settled body (no shadow, see there).</summary>
+        bool bodyAtRest;
+
         void DrawCasualties(float time, WorldModel world, Vector3 focus, float distance)
         {
             BodiesDrawn = 0;
@@ -335,11 +338,15 @@ namespace SE.Runtime.Military
                 var clip = (SoldierRig.Clip)c.Clip;
                 float age = life * c.Rate, dur = rig.Duration(clip);
                 bool settled = age > dur + .05f, still = age > dur + 2.05f && sink <= 0f;
+                // fb/lateperf (2026-12-27): a body at rest lies flat, its shadow hidden under itself, so it goes to the batch's
+                // no-shadow half: late game the thousands of bodies drew again into every shadow cascade (the units' share
+                // of the triangles grew tenfold over a long match)
+                bodyAtRest = settled && !PerfFlags.LegacyBodyShadows;
                 if (still && c.InstOk && c.InstX == drawX && ((frameNo + c.Serial) & 127) != 0)
                 {
                     figureTeam = c.Team;
                     if (tactical) PlaceRigged(role, c.Inst, c.InstPos, c.Rot, new float3(scale, scale * c.Scale, scale), c.InstFrame, 0f, 0f, false);
-                    else soldiers[role].Add(c.Inst);
+                    else (bodyAtRest ? soldiers[role].FarHalf() : soldiers[role]).Add(c.Inst);
                     continue;
                 }
                 float y;
@@ -375,8 +382,9 @@ namespace SE.Runtime.Military
                 if (still && settled) { c.Inst = fallen; c.InstPos = at; c.InstFrame = frameA; c.InstX = drawX; c.InstOk = true; }
                 figureTeam = c.Team;
                 if (tactical) PlaceRigged(role, fallen, at, bodyRot, scale3, frameA, frameB, weight, upper);
-                else soldiers[role].Add(fallen);   // operational zoom: the body alone (the team gear is a pixel there)
+                else (bodyAtRest ? soldiers[role].FarHalf() : soldiers[role]).Add(fallen);   // operational zoom: the body alone (the team gear is a pixel there)
             }
+            bodyAtRest = false;
         }
 
         /// <summary>No baked rig: the knees give first, then the body topples (accelerating, like a falling weight) backward

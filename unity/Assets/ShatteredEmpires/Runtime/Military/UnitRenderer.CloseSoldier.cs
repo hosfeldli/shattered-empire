@@ -125,7 +125,7 @@ namespace SE.Runtime.Military
                     return true;
                 }
             }
-            soldiers[role].Add(figure);
+            (bodyAtRest ? soldiers[role].FarHalf() : soldiers[role]).Add(figure);   // fb/lateperf: a body at rest casts no shadow
             AddTeamGear(role, figure, frameA, frameB, weight, upper);   // helmet and shoulders in the team colour
             return true;
         }
