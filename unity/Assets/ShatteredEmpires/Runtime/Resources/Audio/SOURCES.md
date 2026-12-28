@@ -154,3 +154,9 @@ The body camera's close rifle shot (`bc_rifle_close`) reuses the credited `rifle
 distance filter. AudioDirector.BodyCam.cs plays them while a body camera is live.
 
 Credits are available in the in-game Field Guide and Settings. No endorsement by the authors is implied.
+
+## Capture cheer — synthesized at start-up (fb/polishmove, 2026-12-28)
+
+The `cheer` cue (a squad's "hur-RAH!" when its side takes a site) has no recording: `AudioSynth.Cheer` builds it at start-up
+from formant-filtered pulse trains and noise (original, no licence). A recording named `cheer_01` / `cheer_02` in
+`Recorded/` (or the ingested Workshop library) replaces it; any added recording must be CC0 or similarly free and credited here.

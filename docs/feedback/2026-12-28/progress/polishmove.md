@@ -93,6 +93,16 @@ VAT's `wade` clip was never used, and in the heap the "shoving" quarter just ran
 **Verify**: a Blight match at close and battle zoom: thin streams surge in waves rather than glide, crawlers mixed
 in, and dense heaps churn with bodies porpoising through the slick.
 
+## 7. Capture cheer (jank 29): done (synthesized)
+**Changed**: new `Runtime/Audio/AudioSynth.Cheer.cs` (a squad's "hur-RAH!": 13-15 formant-synthesized voices entering
+raggedly, pitch thrown up on the shout, a couple whooping on, a breath/scuffle bed and a short open-ground echo; ~2.8 s,
+two variants, built at start-up), `RecordedAudio.cs` (cue `cheer`: a `cheer_01`/`cheer_02` recording when one is added,
+else the synth), `GameBootstrap.cs` (the capture event plays it 0.3 s after the capture chord, positional, so the flag
+rising and the men's cheer animation are heard too), `Resources/Audio/SOURCES.md` (provenance: original, no licence).
+A preview port renders the same signal to WAV: `polishmove_shots/audio/cheer-preview.mjs` (`cheer0.wav`, `cheer1.wav`).
+**Verify**: capture a site with infantry near it at battle zoom: the chord, then the cheer from the site. Listen for
+whether the synth reads as men cheering; if not, drop a CC0 crowd recording in as `cheer_01.ogg`.
+
 ## Release notes
 ### Interface
 - Group order lines no longer cross in a tangle: units take the slots that keep their paths apart, march in lanes side by side instead of all funnelling onto one leader's line, and big selections draw thinner, cleaner route lines.
@@ -105,3 +115,5 @@ in, and dense heaps churn with bodies porpoising through the slick.
 - Tanks and other vehicles now ride their suspension over rough ground, rocking and bouncing as they drive, and tank road wheels visibly turn as the tracks run.
 ### Blight
 - Mire creatures move with more life: they surge forward in lunges instead of gliding, some crawl low along the ground, and bodies in the dense tar dive under and burst back out of the surface.
+### Gameplay
+- Taking a site now sounds like a victory: the troops there raise a cheer as their flag goes up.

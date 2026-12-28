@@ -1208,6 +1208,7 @@ namespace SE.Runtime.App
                         fx.FlagRaise(capturePoint, session.CivColor(e.Owner).xyz);
                         units.NoteCapture(capturePoint.x, capturePoint.z, e.Owner, time);
                         audioDirector?.Play("capture", capturePoint, .75f, 8, 0, rts.Distance);
+                        audioDirector?.Play("cheer", capturePoint, .8f, 6, 1, rts.Distance, .3f);   // fb/polishmove (jank 29): and they cheer
                         break;
                     case "fire":
                     {
