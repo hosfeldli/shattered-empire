@@ -160,6 +160,7 @@ test('New Skirmish / Watch AI: the format sets the co-op squad (1v1 solo, 2v2 on
   assert.equal(seats('ai', '2v2'), 'HA');
   assert.equal(seats('ai', '4v4'), 'HAAA');
   assert.equal(seats('ai', 'ffa3'), 'HAA');
+  assert.equal(seats('ai', 'ffa6'), 'HAAAAA');   // mire2: a player count up to eight
   assert.equal(seats('observe', '2v2'), 'AA');
   assert.equal(mm.create({ mode: 'ai', format: '1v1', ruleset: 'action-v2', objective: 'horde', name: 'T' }).objective, 'horde');
 });

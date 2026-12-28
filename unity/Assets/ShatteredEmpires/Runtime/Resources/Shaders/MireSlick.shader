@@ -13,6 +13,10 @@
 // an oily dark brown-green (never black), clumps of bodies a few metres across bend the normal and shade their gaps at every
 // zoom, the gaps between the mounds of a tall heap are occluded, thin film at the edge is lighter, and the ichor between the
 // bodies catches the sun in a subtle wet sheen and glints.
+// 2026-12-28 (mire2; the user: "living, glossy, viscous", not leaf shells): the shells are gone. The surface is thick tar
+// (MireHeap.hlsl MireTar): heaving swells, ropy folds creeping along the flow, bubbles that swell and pop with a breath of
+// ember; glossy (a tight sun highlight and the sky by Fresnel), a faint oil-film sheen at grazing angles, a raised wet
+// bead along the edge, and the value lifted off black. The close-up reflection and veins stay behind _SE_MireWet.
 //   field texel: r = q (mass: creatures = (q/255)^2 x cap x layers), g = pile (decimetres), b = meta (bits 0-2 flow, 3 burning,
 //   4 on a structure, 5 trench)
 //   _MireGrid = (W, H, period, wrap)   _MireParams = (fuse, cap x layers, time, cap)
@@ -20,7 +24,7 @@ Shader "SE/MireSlick"
 {
     Properties
     {
-        _Gloss ("Chitin gloss", Range(0, 1)) = .5
+        _Gloss ("Tar gloss", Range(0, 1)) = .86
         _Ember ("Ember colour", Color) = (1, .34, .07, 1)
         _EmberStrength ("Ember strength", Float) = 1.1
     }
@@ -154,7 +158,7 @@ Shader "SE/MireSlick"
                 float agit = saturate(.45 + dens * .8);
                 // the bodies: two layers of crawling shells over dark crevices (metres)
                 float eye, rnd;
-                float4 c = MireCarpet(m / MIRE_M, t, agit, eye, rnd);
+                float4 c = MireTar(m / MIRE_M, t, agit, i.front.yz, eye, rnd);   // mire2: tar, not shells
                 half3 n = normalize((float3)i.normalWS);
                 // mirepolish (2026-12-23; the coordinator: "almost pure black over large areas ... a black hole in the map"):
                 // value structure that holds at every zoom. Clumps of bodies a few metres across (two octaves drifting and
@@ -171,9 +175,9 @@ Shader "SE/MireSlick"
                 float2 cg = (n1.yz * 6.3 * .62 + n2.yz * 14.9 * .38 * k2) * (1.5 * MIRE_M) * lumpK;   // rise per world unit (clumps ~1.5 m)
                 n = normalize(n + half3(-cg.x, 0, cg.y));
                 // the shells' slopes on the heap's normal (map z is Unity -z)
-                float3 tn = float3(-c.y, 0, c.z) * .8;
+                float3 tn = float3(-c.y, 0, c.z) * .55;   // the tar's swells, folds and bubbles (map z is Unity -z)
                 n = normalize(n + (half3)tn);
-                float body = smoothstep(.08, .2, c.x);
+                float body = smoothstep(.25, .75, c.x);   // crests (folds, domes) against troughs
                 // thin: near the edge of the mass and where it is sparse, the film is lighter (a thin wet skin over the ground)
                 float thin = max(1 - saturate(edgeD * 3.2), (1 - saturate(dens * 2.2)) * .65);
                 // fb/mire: the front. Advancing ground burns along a molten lip, ground the mass is losing dries to a pale crust
@@ -193,10 +197,12 @@ Shader "SE/MireSlick"
                 // colour: oily, dark brown-green chitin (linear), each shell and clump a little different, never black;
                 // crevices darker; far, the average
                 // units-and-effects 2026-12-23 (after2: still near-black at operational zoom): shell and film 1.5x, crevices 1.6x
-                half3 shellC = half3(.084h, .073h, .039h), creviceC = half3(.021h, .018h, .010h), thinC = half3(.12h, .10h, .058h);
-                half3 shell = shellC * (half)(.72 + .56 * rnd) * (half)(.8 + .4 * clump);
+                // mire2: tar. Dark warm brown-black on the crests, deeper in the troughs, a thin film lighter and olive at the
+                // edge; never black (the gloss carries the form)
+                half3 shellC = half3(.062h, .052h, .040h), creviceC = half3(.030h, .025h, .019h), thinC = half3(.11h, .095h, .062h);
+                half3 shell = shellC * (half)(.9 + .2 * rnd) * (half)(.85 + .3 * clump);
                 half3 albedo = lerp(creviceC, shell, (half)body);
-                albedo = lerp(shellC * .8h + creviceC * .2h, albedo, (half)c.w) * (half)(.85 + .3 * clump);
+                albedo = lerp(shellC * .7h + creviceC * .3h, albedo, (half)c.w) * (half)(.9 + .2 * clump);
                 // some clumps redder, some greener (bodies of a few kinds packed together)
                 albedo *= lerp(half3(1.12h, .94h, .82h), half3(.92h, 1.04h, 1.0h), (half)smoothstep(.3, .7, n1.x));
                 albedo = lerp(albedo, thinC, (half)(thin * .7));
@@ -210,7 +216,7 @@ Shader "SE/MireSlick"
                 eye *= 1 - charred;
                 // occlusion: in the gaps between clumps, between the mounds where the heap is tall, under the shells
                 float valley = MireLump(m, t);
-                half ao = (half)(lerp(.55, 1.0, body) * lerp(1, .5 + .5 * smoothstep(.2, .75, clump), lumpK)
+                half ao = (half)(lerp(.78, 1.0, body) * lerp(1, .6 + .4 * smoothstep(.2, .75, clump), lumpK)
                     * lerp(1, .62 + .38 * smoothstep(.25, .8, valley), saturate(i.pile.y / 4.5)));
                 // far, where the shells have faded to their average, the gaps they shade are sub-pixel: most of the occlusion
                 // goes with them (stacked, it turned the far mass into a black hole)
@@ -218,8 +224,15 @@ Shader "SE/MireSlick"
                 half3 color = SE_Shade(albedo, i.positionWS, n, 0) * ao;
                 half3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));
                 Light sun = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
-                // a dull chitin sheen on the shells' tops
-                color += SE_Specular(n, viewDir, sun, (half)_Gloss, sun.shadowAttenuation) * (half)(.35 * body * c.w * (1 - charred));
+                // mire2: glossy tar: a tight sun highlight over the whole surface (crests brightest), and a broad one
+                color += SE_Specular(n, viewDir, sun, (half)_Gloss, sun.shadowAttenuation) * (half)(.75 * (.55 + .45 * body) * (1 - charred));
+                // the wet bead along the edge: a raised meniscus catches a line of light (sized to stay a few pixels at any zoom)
+                float bead = saturate(edgeD * lerp(26.0, 7.0, saturate(camD * .035))) * (1 - saturate((edgeD - lerp(.05, .2, saturate(camD * .035))) * lerp(30.0, 8.0, saturate(camD * .035))));
+                color += SE_Specular(normalize(n + half3(0, .6h, 0)), viewDir, sun, .7h, sun.shadowAttenuation) * (half)(bead * .9 * (1 - charred)) + (half3)thinC * (half)(bead * .35);
+                // a faint oil film: thickness bands tint the sky's reflection at grazing angles
+                half nvT = saturate(dot(n, viewDir));
+                half3 film = (half3)(.5 + .5 * cos(6.2832 * (clump * 1.7 + c.x * .6 + float3(0, .33, .67))));
+                color += film * (half)(pow(1 - nvT, 3.0) * .018 * (1 - charred) * (1 - thin * .5));
                 // mirepolish: wet. The ichor between the bodies and the thin film catch the sun: a broad sheen over the
                 // clumps' sunward faces and sharp glints, brightest on the wet edge; none on the charred
                 half wet = (half)(saturate(.3 + .4 * (1 - body) + .55 * thin) * (1 - charred));
@@ -230,7 +243,7 @@ Shader "SE/MireSlick"
                 float open = smoothstep(.55, .75, MireFbm(m * .7 + float2(-t * .012, t * .01)));
                 float smoulder = pow(saturate(1 - c.x * 2.2), 4) * open * saturate(compress) * .07 * c.w;
                 float pulse = .75 + .25 * sin(t * 2.1 + rnd * 17);
-                float ember = (eye * 1.6 + smoulder) * pulse;
+                float ember = (eye * 2.2 + smoulder) * pulse;   // mire2: eye = a bubble popping
                 color += (half3)_Ember.rgb * (half)(ember * _EmberStrength);
                 // fb/trailer2 (the Mire reveal: "plain and confusing"): from a distance the eyes are sub-pixel and the heap read as a
                 // brown carpet; a dense, compressed heap now shows dim molten seams along its open crevices that fade in past a

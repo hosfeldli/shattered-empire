@@ -62,6 +62,10 @@ namespace SE.Runtime.UI
         public static readonly string[] BlightOutbreaks = { "off", "low", "high" };
         /// <summary>Map events (2026-12-22, server matchRules.js mapEvents; mapEvents.js): storm fronts that ground aircraft, from minute 10. Null is On.</summary>
         public string MapEvents;
+        /// <summary>mire2 (server matchRules.js): how often the Mire's wave mutations roll, and one held for every wave.</summary>
+        public string BlightMutations, BlightModifier;
+        public static readonly string[] BlightMutationChoices = { "rolled", "off", "every" };
+        public static readonly string[] BlightModifiers = { "none", "fast", "hides", "swarm", "acid", "split", "hives" };
         public static readonly string[] MapEventChoices = { "on", "off" };
 
         /// <summary>The value when it is one of <paramref name="values"/> and not the default (the first); else null.</summary>
@@ -94,6 +98,8 @@ namespace SE.Runtime.UI
             Pick("blightDifficulty", BlightDifficulty, BlightDifficulties);
             Pick("blightOutbreak", BlightOutbreak, BlightOutbreaks);
             Pick("mapEvents", MapEvents, MapEventChoices);
+            Pick("blightMutations", BlightMutations, BlightMutationChoices);
+            Pick("blightModifier", BlightModifier, BlightModifiers);
             return o;
         }
 
@@ -111,6 +117,8 @@ namespace SE.Runtime.UI
             r.BlightDifficulty = S("blightDifficulty", BlightDifficulties);
             r.BlightOutbreak = S("blightOutbreak", BlightOutbreaks);
             r.MapEvents = S("mapEvents", MapEventChoices);
+            r.BlightMutations = S("blightMutations", BlightMutationChoices);
+            r.BlightModifier = S("blightModifier", BlightModifiers);
             return r;
         }
 

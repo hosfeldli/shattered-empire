@@ -19,7 +19,8 @@ import { wormMass, wormPlan } from './mireWorm.js';
 import { constructDefense } from './actionBases.js';
 import { movesForce, movesState } from './mireMoves.js';
 import { offerRewards } from './hordeRewards.js';
-import { strainState, strainsSpawn } from './mireStrains.js';   // fb/mire: strains in the 'fbmire' tide
+import { strainState, strainsSpawn } from './mireStrains.js';
+import { MUT } from './mireMutations.js';   // mire2   // fb/mire: strains in the 'fbmire' tide
 import { stageRoads } from './devRoadScenario.js';   // worldart: the bridge captures reuse its river crossings
 import { forceMapEvent, MEV_KIND } from './mapEvents.js';   // mapevents lane: 'fbmev' staging
 import { connect } from './actionMap.js';   // artaudit: 'fbroads' staging
@@ -287,6 +288,7 @@ export function stageMire(game) {
   mirePour(game, h, spireP.x, spireP.z, 2600, 1.6);
   h.worms ??= [];
   wormPlan(game, h, [{ x: wormP.x, z: wormP.z }], game.time + 4);
+  h.mc = MUT.hides | MUT.acid;   // mire2: a mutated wave, for the HUD and its captures
   h.wave = Math.max(h.wave, 5); h.phase = 'wave'; h.waveStart = game.time; h.waveLimit = 1e9; h.waveTotal = Math.round(mireTotal(h)); h.clockAt = game.time;
 
   // helicopters held low over the spire pool (a spire grows within two hexes of an aircraft over thick slick)
@@ -304,9 +306,13 @@ export function stageMire(game) {
     if (k % 20 === 0 && t < 600) mirePour(game, h, tide.x, tide.z, 1200, 2);   // fb/mire: 600 s (was 300): the later groups keep a tide
     if (k % 40 === 20) mirePour(game, h, spireP.x, spireP.z, 500, 1.6);
     // fb/mire: three Brutes and two Spitters in the tide (born at its far side, they walk in with it)
-    if (k % 50 === 5 && t < 900) {
-      const list = strainState(h).list, nb = list.filter((x) => x.k === 'brute').length, ns = list.length - nb;
-      if (nb < 3 || ns < 2) { const p = at(11, (k % 3 - 1) * 1.2); strainsSpawn(game, h, { x: p.x, z: p.z, st: [nb < 3 ? 1 : 0, ns < 2 ? 1 : 0] }); }
+    // mire2: and a Bulwark, a Delver (it tunnels toward the base) and two Swarms
+    // by the clock, not the tick number: a live match's task may not see every tick (mire2: no strain came on an odd tick)
+    if (t - (task.strainAt ?? -99) >= 5 && t < 900) {
+      task.strainAt = t;
+      const list = strainState(h).list, n = (kk) => list.filter((x) => x.k === kk).length;
+      const want = [3 - n('brute'), 2 - n('spitter'), 1 - n('bulwark'), 1 - n('delver'), 2 - n('swarm')].map((v) => (v > 0 ? 1 : 0));
+      if (want.some((v) => v)) { const p = at(11, (k % 3 - 1) * 1.2); strainsSpawn(game, h, { x: p.x, z: p.z, st: want }); }
     }
     if (k % 30 === 10 && !h.worms.length) { mirePour(game, h, wormP.x, wormP.z, wormMass() + 300, 2); wormPlan(game, h, [{ x: wormP.x, z: wormP.z }], game.time + 2); }
     for (const u of line) if (game.units.get(u.id) === u) u.hp = Math.max(u.hp, u.maxHp * .8);
@@ -320,8 +326,7 @@ export function stageMire(game) {
     for (const b of game.buildings.values()) if (b.owner === me.id && b.hp < b.maxHp * .7) b.hp = b.maxHp * .7;
     for (const wv of h.worms) { const u = wv.uid && game.units.get(wv.uid); if (u && u.hp < u.maxHp * .6) u.hp = u.maxHp * .6; }
   } };
-  const tasks = game.sched?.tasks;
-  if (tasks && !tasks.some((x) => x.name === 'fbstage')) { const i = tasks.findIndex((x) => x.name === 'horde'); tasks.splice(i < 0 ? tasks.length : i, 0, task); }
+  addDevTask(game, task);   // mire2: also before the scheduler exists (the live match stages before its first tick)
   game.refreshVisibility();
   return {
     reply: { t: 'ack', scenario: {

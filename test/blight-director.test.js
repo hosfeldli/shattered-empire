@@ -56,7 +56,8 @@ test('director: it learns: a wave that cost nothing brings a bigger one, a blood
   d.lossV = 0; d.dmgV = 0;
   size();
   const cheap = d.c;
-  assert.ok(Math.abs(cheap - .3 * D.DIRECTOR.up) < .01, `untouched: x${D.DIRECTOR.up} (${cheap})`);
+  // mire2: a wave that cost almost nothing (under a quarter of the target) grows faster: upFast
+  assert.ok(Math.abs(cheap - .3 * D.DIRECTOR.upFast) < .01, `untouched: x${D.DIRECTOR.upFast} (${cheap})`);
   d.lossV = 5000; d.dmgV = 5000;   // half the defence lost
   size();
   assert.ok(Math.abs(d.c - .3 * D.DIRECTOR.down) < .01, `bloody: x${D.DIRECTOR.down} (${d.c})`);

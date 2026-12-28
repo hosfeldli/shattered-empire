@@ -28,6 +28,8 @@ namespace SE.Runtime.App
         MireWorms mireWorms;                      // the Worm (boss waves of the Mire; mireWorm.js)
         MireObstacles mireObst;                   // what the Mire piles against (trees, walls, buildings; mirepile 2026-12-20)
         MireSpires mireSpires;                    // Spore Spires (the Mire's anti-air; mireSpires.js)
+        bool delverWarned, swarmWarned;
+        float digTrailAt;            // mire2: the first Delver tremor and Swarm bite are explained once a match
         MireStrains mireStrains;                  // fb/mire: the Brutes and Spitters (mireStrains.js)
         bool spireWarned;                         // the first spire of a match is announced
         int movesAnnounced;                       // the Mire's moves (miremoves): the kinds whose first appearance was announced (bits)
@@ -71,7 +73,7 @@ namespace SE.Runtime.App
             hordeState.Reset(); hordeWave = hordePhase = -1; blazeCount = 0; hordeOver = false; chitterAt = 0;
             hordeRenderer?.Clear(); hordeTelegraphs?.Clear(); mireSurface?.Clear(); mireBodies?.Clear(); mireBodies?.ForgetGround(); mireWorms?.Clear(); mireSpires?.Clear(); mireStrains?.Clear();
             mireWounds?.Clear(); MireWounds.ClearGlobals(); mireWoundRev = -1; mireHuskAcc = 0;   // blightfx
-            spireWarned = false; movesAnnounced = 0;
+            spireWarned = false; movesAnnounced = 0; delverWarned = swarmWarned = false;
             MireMoves.SetGlobals(default);   // no move lifts the slick of the next match (or the bench)
             hordeAudio?.Reset();
             ResetBlightAtmo();   // blightatmo: no corruption, flares or Blight sky carried into the next match
@@ -264,6 +266,13 @@ namespace SE.Runtime.App
             // fb/mire: the strains, standing on the heap the bodies just built
             mireStrains ??= new MireStrains();
             mireStrains.Update(session.Units, world, mireBodies, rts.Cam, camX, time, dt);
+            // mire2: a digging Delver's tremor trail, a scuff in the ground every .4 s where it passes under (a few at most)
+            if (hordeState.Digs.Count > 0 && time - digTrailAt > .4f)
+            {
+                digTrailAt = time;
+                foreach (var d in hordeState.Digs)
+                    if (!d.Rising) hordeTelegraphs.Begin("climb", d.X, d.Z, d.X, d.Z, .32f, 1.4f, time);
+            }
             // Spore Spires: built on the first one, then idle (no work) while there are none
             if (hordeState.Spires.Count > 0 || (mireSpires != null && mireSpires.Count > 0))
             {
@@ -303,12 +312,13 @@ namespace SE.Runtime.App
                     string sub = fifth ? big : s.WaveNo == 1 ? "They are coming. Hold the line." : $"{s.Total} of them. Hold the line.";
                     if (via.Length > 0) sub = fifth ? $"The Worm comes through {via}." : $"{s.Total} of them, through {via}.";
                     if (s.NightNext) sub += " They come in the dark.";   // blightatmo: a night wave
+                    if (s.Mutations != 0) sub += " Mutated: " + HordeState.MutationList(s.Mutations) + ".";   // mire2
                     hordeHud?.Announce(s.FinalWave > 0 ? $"WAVE {s.WaveNo} / {s.FinalWave}" : $"WAVE {s.WaveNo}", sub, new Color(.92f, .28f, .2f), time, fifth ? "THE WORM" : "THE BLIGHT ATTACKS");
                 }
             }
             else if (s.Phase == HordeState.Breather && hordePhase == HordeState.Wave)
             {
-                hordeHud?.Announce($"WAVE {s.WaveNo} SURVIVED", "Supplies dropped. Rebuild before the next one.", new Color(.72f, .86f, .3f), time, "WAVE CLEARED");
+                hordeHud?.Announce($"WAVE {s.WaveNo} SURVIVED", s.MutationsNext != 0 ? "Supplies dropped. The next wave comes mutated: " + HordeState.MutationList(s.MutationsNext) + "." : "Supplies dropped. Rebuild before the next one.", new Color(.72f, .86f, .3f), time, "WAVE CLEARED");
                 audioDirector?.Ui("confirm", .6f);
             }
             hordeWave = s.WaveNo; hordePhase = s.Phase;
@@ -599,6 +609,46 @@ namespace SE.Runtime.App
                             if (e.Flight > 0) mireBodies?.NoteThrow(world, p.x, p.z, 1f, Mathf.RoundToInt(e.Flight), time);   // a Brute bursts into creatures
                             audioDirector?.Play("blight_wet", p, 1f, 6f, 3, rts.Distance);
                         }
+                        // ---- mire2: the Delver's tunnel (dig: it goes under toward a rear building at A; rise: the ground
+                        // shakes at B for Flight seconds; erupt: it breaks out), and a half Brute split from a dead one
+                        else if (e.UnitType == "dig")
+                        {
+                            if (near) { fx.BlightEruption(p, .5f); fx.BlightSpores(p, .6f); }
+                            audioDirector?.Play("blight_burst", p, .7f, 6f, 2, rts.Distance);
+                        }
+                        else if (e.UnitType == "rise")
+                        {
+                            float rf = e.Flight > 0 ? e.Flight : 2.6f;
+                            hordeTelegraphs.Begin("slam", p.x, p.z, p.x, p.z, 1.1f, rf, time);   // the ring where it will break out
+                            if (near) { fx.BlightSpores(p, 1.2f); fx.Shake = Mathf.Max(fx.Shake, GameSettings.ReducedMotion ? .02f : .08f * Mathf.Clamp01(18f / Mathf.Max(1f, rts.Distance))); }
+                            if (hud?.Map != null && e.To >= 0) hud.Map.Ping(e.To);
+                            audioDirector?.Play("blight_rise", p, 1f, 10f, 3, rts.Distance);
+                            if (!delverWarned) { delverWarned = true; hordeHud?.Announce("DELVER", "Something is tunnelling under your line. Hold a reserve behind the wall.", new Color(.95f, .55f, .15f), time, "TREMOR"); }
+                        }
+                        else if (e.UnitType == "erupt")
+                        {
+                            mireStrains ??= new MireStrains();
+                            mireStrains.NoteBorn(e.Shooter, MireStrains.Delver, p.x, p.z, time);
+                            if (near) { fx.BlightEruption(p, 1.3f); fx.BlightSlam(p, 1f); fx.BlightSpores(p, 1.4f); fx.Shake = Mathf.Max(fx.Shake, GameSettings.ReducedMotion ? .03f : .16f * Mathf.Clamp01(18f / Mathf.Max(1f, rts.Distance))); }
+                            audioDirector?.Play("blight_slam", p, 1f, 8f, 3, rts.Distance);
+                        }
+                        else if (e.UnitType == "split")
+                        {
+                            mireStrains ??= new MireStrains();
+                            mireStrains.NoteBorn(e.Shooter, MireStrains.Brute, p.x, p.z, time);
+                            if (near) fx.BlightEruption(p, .8f);
+                        }
+                        break;
+                    case "swarm":
+                        // mire2: a Swarm biting (every couple of seconds while it eats); the first time, what it is and its counter
+                        if (near && UnityEngine.Random.value < .5f) audioDirector?.Play("blight_chitter", p, .8f, 4f, 2, rts.Distance);
+                        if (!swarmWarned) { swarmWarned = true; hordeHud?.Announce("SWARM", "Fliers are over your wall. Anti-aircraft guns, autocannons and machine guns bring them down.", new Color(.95f, .55f, .15f), time, "LOW AIR"); }
+                        break;
+                    case "flank":
+                        // mire2: part of the wave comes round another way (the minimap pings it; the notice names the place)
+                        if (hud?.Map != null && e.To >= 0) hud.Map.Ping(e.To);
+                        hordeAudio?.Horn(.5f);
+                        hordeHud?.Announce("FLANK", "Part of the wave is coming round another way. Move a reserve to meet it.", new Color(.95f, .55f, .15f), time, "THE MIRE MOVES");
                         break;
                     case "beat":
                         // the wave's beats (horde.js BEATS): the vanguard probes, the main body, the crest

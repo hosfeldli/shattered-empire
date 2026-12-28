@@ -35,6 +35,16 @@ export const DIRECTOR = {
   c0: .55,                 // creatures per unit of strength at the start (learned from there)
   cMin: .05, cMax: 60,
   up: 1.15, down: .8, gain: .4,
+  // mire2 (2026-12-28; the user: "it's impossible to lose once you survive the 2nd round"): the 0.18.0 run 2c5273 (Hollow
+  // Vale, Veteran, two humans) lost a few rifle squads every five minutes from minute 10 to the relief at minute 67 while
+  // killing 550,000 creatures and banking 112,000 materials. A wall that loses nothing caps the director at its ceiling
+  // (more mass only dies at the wall) and its learning crawled at x1.15 a wave. Now:
+  //  - a cycle that cost the defence under upFastBelow of its target moves c by upFast (x1.3), not up;
+  //  - the siege grade sg (0..sgMax) rises one a wave the defence loses under sgUp of its target (from wave sgFrom) and falls
+  //    one when it loses over sgDown of it: each grade brings more strains against the static defence (mireStrains.js:
+  //    brutes, bulwarks, delvers, swarms), a bigger flank (horde.js FLANK) and lifts the ceiling by ceilPerGrade;
+  upFast: 1.3, upFastBelow: .25,
+  sgUp: .35, sgDown: 1.4, sgFrom: 3, sgMax: 10, ceilPerGrade: .12,
   floor: .55,              // the wave curve's share a wave never goes under (x the time pressure; floorEarly at wave 1,
   floorEarly: .3,          // rising to `floor` by wave floorRamp: an early defence that bleeds gets room to stand)
   floorRamp: 12,
@@ -57,7 +67,7 @@ export const directed = (h) => !!h && h.mode !== 'versus' && h.mode !== 'outbrea
 
 /** The director's saved state (h.dir). */
 export function directorState(h) {
-  return h.dir ??= { c: DIRECTOR.c0, inc: 0, incAt: -1, p0: 0, n0: 0, tgt: 0, ph: 1, lossV: 0, dmgV: 0, nx: 0, last: null, log: [] };
+  return h.dir ??= { c: DIRECTOR.c0, inc: 0, incAt: -1, p0: 0, n0: 0, tgt: 0, ph: 1, lossV: 0, dmgV: 0, nx: 0, last: null, log: [], sg: 0 };
 }
 
 const val = (cost) => (cost?.materials || 0) + (cost?.energy || 0);
@@ -148,24 +158,28 @@ export function directorSize(game, h, curve, wave, minutes, diff, finale = false
   let lost = 0, f = 1;
   if (learn) {
     lost = (d.lossV + D.damageWeight * Math.max(0, d.dmgV - d.lossV)) / d.p0;
-    f = Math.min(D.up, Math.max(D.down, Math.pow(d.tgt / Math.max(lost, 1e-4), D.gain)));
+    f = Math.min(lost < d.tgt * D.upFastBelow ? D.upFast : D.up, Math.max(D.down, Math.pow(d.tgt / Math.max(lost, 1e-4), D.gain)));
     const used = d.n0 / Math.max(1, d.p0 * d.ph);   // the coefficient the last wave really fielded (floor and ceiling included)
     c = Math.min(D.cMax, Math.max(D.cMin, used * f));
   }
+  // mire2: the siege grade (committed waves only; the preview reads the grade as it stands)
+  let sg = d.sg || 0;
+  if (learn && wave - 1 >= D.sgFrom) sg = lost < d.tgt * D.sgUp ? Math.min(D.sgMax, sg + 1) : lost > d.tgt * D.sgDown ? Math.max(0, sg - 1) : sg;
   const ph = phaseOf(wave, finale);
   // the floor takes the phase only downward (a weak defence is not hit by a surge it cannot meet); the ceiling all of it
-  const lo = curve * floorOf(wave) * Math.min(1, ph) * timePressure(minutes), hi = Math.min(D.absMax, Math.max(lo, curve * ceilingOf(wave) * ph));
+  const lo = curve * floorOf(wave) * Math.min(1, ph) * timePressure(minutes), hi = Math.min(D.absMax, Math.max(lo, curve * ceilingOf(wave) * (1 + D.ceilPerGrade * sg) * ph));
   const want = c * Math.max(1, s.total) * ph;
   const n = Math.max(20, Math.round(Math.min(hi, Math.max(lo, want))));
   if (!commit) return n;
   if (learn) {
-    d.log.push([wave - 1, Math.round(d.p0), d.n0, r3(lost), r3(d.tgt), r3(f)]);
+    d.log.push([wave - 1, Math.round(d.p0), d.n0, r3(lost), r3(d.tgt), r3(f), sg]);
     if (d.log.length > 12) d.log.shift();
   }
+  d.sg = sg;
   d.c = r3(c); d.p0 = s.total; d.n0 = n; d.ph = r3(ph);
   d.tgt = r3(targetPressure(wave, minutes, diff) * Math.pow(ph, 1.5));
   d.lossV = 0; d.dmgV = 0;
-  d.last = { wave, curve: Math.round(curve), n, p: s.total, army: s.army, works: s.works, structs: s.structs, income: s.income, tgt: d.tgt };
+  d.last = { wave, curve: Math.round(curve), n, p: s.total, army: s.army, works: s.works, structs: s.structs, income: s.income, tgt: d.tgt, sg };
   return n;
 }
 

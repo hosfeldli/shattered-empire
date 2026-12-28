@@ -50,7 +50,9 @@ import { hash2 } from './rng.js';
 import { alliesSample } from './hordeAllies.js';
 import { offerRewards, rewardsWire, settleRewards } from './hordeRewards.js';
 // fb/mire (2026-12-28): the Mire's strains (mireStrains.js): Brutes and Spitters born at the hives, walking with the tide
-import { STRAIN_KINDS, strainHooks, strainStep, strainsFor, strainsLeft, strainsSpawn, strainWorth } from './mireStrains.js';
+import { STRAIN_KINDS, strainHooks, strainStep, strainsFor, strainsLeft, strainsSpawn, strainsWire, strainWorth } from './mireStrains.js';
+// mire2 (2026-12-28): the waves' mutations (mireMutations.js), rolled at the breather and announced through it
+import { EFFECT, MUT, MUTATIONS, mutCount, mutationStep, mutationsFor, mutNames, mutOn } from './mireMutations.js';
 
 export { HORDE_OBJECTIVE, isHordeType, PROFILE };
 const HORDE_TEAM = 11;
@@ -131,6 +133,9 @@ export function setupHorde(game, options = {}) {
     st: null,   // fb/mire (2026-12-28): the strains (mireStrains.js)
     beat: 0,    // fb/mire: the wave's beats announced so far (1 the main body, 2 the crest: spawnGroups)
     pushTold: 0,   // fb/mire: the rot pushback was explained (hiveStep)
+    // mire2 (2026-12-28): the mutations (mireMutations.js): the next wave's (mu), the current wave's (mc), the lobby's
+    // standing modifier (mod) and how they roll (mrule); the flank (horde.js startWave): its lane this wave (fk), told
+    mu: 0, mc: 0, mod: MUT[rules.blightModifier] || 0, mrule: ['rolled', 'off', 'every'].includes(rules.blightMutations) ? rules.blightMutations : 'rolled', fk: -1, fkTold: 0, acidAt: 0,
   };
   const h = game.horde;
   directorState(h);
@@ -190,7 +195,8 @@ function pickLanes(game, h, wave) {
   const open = [];
   for (let i = 0; i < h.lanes.length; i++) if (h.lanes[i].opens <= wave) open.push(i);
   if (!open.length) return h.lanes.length ? [0] : [];
-  const tide = h.final > 0 && wave >= h.final;
+  // mire2: Swollen Hives (the next wave's mutation, or the standing modifier) comes down every open approach
+  const tide = h.final > 0 && wave >= h.final || !!(((h.mu | 0) | (h.mod | 0)) & MUT.hives);
   const want = tide ? open.length : Math.min(open.length, Math.max(h.mode === 'versus' ? h.teams.length : 1, 1 + Math.floor((wave - 1) / 5)));
   const fresh = open.filter((i) => h.lanes[i].opens === wave && wave > 1);
   const rest = open.filter((i) => !fresh.includes(i));
@@ -295,7 +301,7 @@ export function blightFront(game, home) {
 
 const b64 = (a) => Buffer.from(a.buffer, a.byteOffset, a.byteLength).toString('base64');
 const fromB64 = (s) => { const buf = Buffer.from(s, 'base64'); const out = new Uint8Array(buf.byteLength); out.set(buf); return out; };
-const TRANSIENT = new Set(['blight', 'blightKey', 'live', 'count', 'wire', 'wireTick', 'wireEcon', 'packs', 'fireT', 'fireN', 'fireKey', 'fb', 'm', 'moves']);   // slowNow is saved: it gathers over a half second (slowedStep)
+const TRANSIENT = new Set(['blight', 'blightKey', 'live', 'count', 'wire', 'wireTick', 'wireEcon', 'packs', 'fireT', 'fireN', 'fireKey', 'fb', 'm', 'moves', 'ward']);   // mire2: ward (the bulwarks' positions, mireStrains.js)   // slowNow is saved: it gathers over a half second (slowedStep)
 
 export function serializeHorde(game) {
   const h = game.horde;
@@ -415,6 +421,7 @@ export function hordeStep(game) {
   wormStep(game, h);              // the Worm: gathers, leaps, splashes, burrows (mireWorm.js)
   spireStep(game, h);             // Spore Spires: grow under aircraft, lob globs at them (mireSpires.js)
   strainStep(game, h);            // the strains: Brutes smash the line, Spitters lob tar over it (mireStrains.js)
+  mutationStep(game, h);          // mire2: the wave's mutations (acid rain: mireMutations.js)
   slowedStep(game, h);
   recount(h);
   if (h.count > h.stats.peak) h.stats.peak = h.count;
@@ -451,7 +458,7 @@ function phaseStep(game, h, time) {
       const next = h.wave + 1, fin = h.final && next === h.final, relief = fin && h.mode === 'survival';
       const via = h.next.length ? ` It comes through ${laneNames(h, h.next)}.` : '';
       const text = relief ? `The last stand begins in 10 seconds. Hold for ${Math.round(BLIGHT_MODES.survival.reliefSeconds / 60)} minutes and the relief column reaches you.${via}`
-        : fin ? `The Tide comes in 10 seconds. Hold this last wave and the line is yours.${via}` : `Wave ${next}${h.final ? ` of ${h.final}` : ''} in 10 seconds.${via}${h.night ? ' Night is falling.' : ''}`;
+        : fin ? `The Tide comes in 10 seconds. Hold this last wave and the line is yours.${via}` : `Wave ${next}${h.final ? ` of ${h.final}` : ''} in 10 seconds.${via}${h.night ? ' Night is falling.' : ''}${mutNames((h.mu | 0) | (h.mod | 0)).map((n) => ` ${n}.`).join('')}`;
       const gate = h.next.length ? h.lanes[h.next[0]] : null, tile = gate ? tileAt(gate.gx, gate.gz) : undefined;
       for (const c of livePlayers(game)) game.notify(c.id, text, { kind: 'warning', level: 'major', title: relief ? 'The last stand' : fin ? 'The Tide' : 'The Blight stirs', ...(tile >= 0 && { tile }) });
     }
@@ -513,6 +520,10 @@ function startWave(game, h, time) {
   // blightcore: in the co-op modes a hard tier's health and damage ease in with its budget (budgetOf: full from TIER_RAMP)
   const ease = (m) => (directed(h) && m > 1 ? 1 + (m - 1) * Math.min(1, h.wave / TIER_RAMP) : m);
   h.mHp = r3(sc.hp * ease(diff.hp)); h.mDmg = r3(sc.dmg * ease(diff.dmg)); h.mSpeed = r3(sc.speed);
+  // mire2: the mutations rolled for this wave at the breather (and the lobby's standing modifier) act from now on
+  h.mc = h.mu | 0; h.mu = 0; h.fk = -1; h.fkTold = 0;
+  if (mutOn(h, MUT.fast)) h.mSpeed = r3(h.mSpeed * EFFECT.fast);
+  if (mutOn(h, MUT.hides)) h.mHp = r3(h.mHp * EFFECT.hides);
   let budgetMul = budgetOf(game, h, h.wave);
   // blightcore: the co-op modes' waves run to a shorter limit (HORDE.directedWave: the director's waves are sized to the
   // defence, and the run to the relief wave should take about an hour)
@@ -532,6 +543,9 @@ function startWave(game, h, time) {
   if (directed(h) && fronts.length === 1) {
     const curve = mireCount(h.wave, planPlayers(game, h), budgetMul);
     sized = directorSize(game, h, curve, h.wave, runMinutes(h, time), diff, tide);
+    // mire2: a mutated wave trades some of its mass for the twist (the director learns from what was fielded)
+    const nm = mutCount(h.mc);
+    if (nm) { sized = Math.max(20, Math.round(sized * Math.pow(EFFECT.mass, nm))); h.dir.n0 = sized; }
     h.bm = bountyScale(curve, sized);
     h.dir.nx = 0;
   }
@@ -567,6 +581,7 @@ function startWave(game, h, time) {
       groups.push({ at: r2(time + at), kind: s.hive ? 'hive' : 'edge', hive: s.hive || 0, x: s.x, z: s.z, lane: g % lanes, ln: s.ln ?? -1, team: front.team, units: beats ? roster.slice(Math.floor(g * roster.length / count), Math.floor((g + 1) * roster.length / count)) : roster.slice(g * size, (g + 1) * size), beat });
     }
     strainsPlan(h, groups, g0);
+    if (fronts.length === 1) flankPlan(game, h, groups, g0, src);   // mire2: part of the main body comes round another way
     // a surge wave brings the Worm (wormCount; The Tide two more): its mass pours out with the wave and it gathers there (mireWorm.js)
     const worms = Math.round((wormCount(h.wave) + (relief ? BLIGHT_MODES.survival.reliefWorms : tide ? BLIGHT_MODES.holdout.tideWorms : 0)) * (front.share < 1 ? Math.max(.5, front.share) : 1));
     for (let b = 0; b < worms; b++) {
@@ -595,11 +610,13 @@ function startWave(game, h, time) {
   const bosses = groups.filter((g) => g.boss).length;
   const boss = bosses ? `, ${bosses === 1 ? 'The Worm' : `${bosses} Worms`}` : '';
   // fb/mire: the strains the hives send with it (strainsPlan)
-  let brutes = 0, spitters = 0;
-  for (const g of groups) if (g.st) { brutes += g.st[0] || 0; spitters += g.st[1] || 0; }
-  const strains = (brutes ? `, ${brutes} Brute${brutes === 1 ? '' : 's'}` : '') + (spitters ? `, ${spitters} Spitter${spitters === 1 ? '' : 's'}` : '');
+  const counts = STRAIN_KINDS.map(() => 0);
+  for (const g of groups) if (g.st) for (let k = 0; k < counts.length; k++) counts[k] += g.st[k] || 0;
+  const STRAIN_NAMES = ['Brute', 'Spitter', 'Bulwark', 'Delver', 'Swarm'];
+  const strains = counts.map((n, k) => (n ? `, ${n} ${STRAIN_NAMES[k]}${n === 1 ? '' : k === 4 ? 's' : 's'}` : '')).join('');
   h.beat = 0;
-  const text = `${head}: ${h.waveTotal.toLocaleString('en-US')} creatures${boss}${strains}${where ? h.lanes.length ? ` through ${where}` : ` from the ${where}` : ''}.`;
+  const muts = mutNames((h.mc | 0) | (h.mod | 0));
+  const text = `${head}: ${h.waveTotal.toLocaleString('en-US')} creatures${boss}${strains}${where ? h.lanes.length ? ` through ${where}` : ` from the ${where}` : ''}.${muts.length ? ` Mutation: ${muts.join(', ')}.` : ''}`;
   if (h.mode === 'outbreak') {
     for (const c of live) game.notify(c.id, `The Blight is on the move${where ? ` from the ${where}` : ''}.`, { kind: 'warning', level: 'major', title: 'Blight outbreak' });
   } else {
@@ -666,6 +683,7 @@ function endWave(game, h, time, cleared) {
   else if (h.final && h.wave >= h.final && cleared) { finish(game, h, true, `Held the line through The Tide (${h.final} waves)`); return; }
   h.phase = 'breather';
   planNight(game, h);   // blightatmo: whether the next wave comes after dark (decided now: the breather shows it coming)
+  planMutations(game, h);   // mire2: the next wave's mutations (decided now: the breather announces them)
   // comeback: a squad that bled last wave gets a longer breather and a bigger drop
   const regroup = h.mode !== 'outbreak' && lost >= REGROUP_LOSSES * Math.max(1, live.length * .75);
   const breather = h.mode === 'outbreak' ? BLIGHT_MODES.outbreak[h.outbreak].cycle * .2 : breatherSeconds(h.wave) * diff.breather + (regroup ? 15 : 0);
@@ -681,7 +699,8 @@ function endWave(game, h, time, cleared) {
     const via = h.next.length ? ` It will come through ${laneNames(h, h.next)}.` : '';
     // the director's read of the next wave (its size with the defence as it stands now)
     const nx = directed(h) ? h.dir.nx = previewNext(game, h, time) : 0;
-    const size = (nx ? ` Next wave: about ${nx.toLocaleString('en-US')} creatures in ${Math.round(breather)} s.` : ` Next wave in ${Math.round(breather)} s.`) + (h.night ? ' It comes after dark.' : '');
+    const size = (nx ? ` Next wave: about ${nx.toLocaleString('en-US')} creatures in ${Math.round(breather)} s.` : ` Next wave in ${Math.round(breather)} s.`) + (h.night ? ' It comes after dark.' : '')
+      + MUTATIONS.filter((m) => h.mu & MUT[m.key]).map((m) => ` Mutation: ${m.name}. ${m.text}`).join('');
     for (const c of live) {
       c.res.materials += mats; c.res.energy += energy;
       game.notify(c.id, `${cleared ? `Wave ${h.wave} cleared.` : `Wave ${h.wave} is thinning out.`}${regroup ? ' Regroup: a heavier drop and more time.' : ''} Supply drop: +${mats} materials, +${energy} energy.${size}${via}`,
@@ -715,6 +734,56 @@ function endWave(game, h, time, cleared) {
 function planNight(game, h) {
   const next = h.wave + 1, frac = hash2(next * 197 + 5, 23, ((game.seed ?? 1) | 0) ^ 0x6e1a7c3b);
   h.night = directed(h) && nightFor(next, h.diff, h.final > 0 && next >= h.final, h.night === 1, frac) ? 1 : 0;
+}
+
+/**
+ * mire2 (2026-12-28): the next wave's mutations (mireMutations.mutationsFor: a hash of the seed and the wave), co-op modes
+ * only. Night of the Swarm brings the night with it.
+ */
+function planMutations(game, h) {
+  const next = h.wave + 1;
+  h.mu = directed(h) ? mutationsFor(next, h.diff, h.mrule || 'rolled', h.mod | 0, h.mc | 0, h.final > 0 && next >= h.final, game.seed ?? 1) : 0;
+  if (directed(h) && ((h.mu | h.mod) & MUT.swarm)) h.night = 1;
+}
+
+/**
+ * mire2 (2026-12-28; the user: "it's impossible to lose once you survive the 2nd round"): the flank. The squad fortifies
+ * the approach a wave is announced on; from FLANK.from (not on the breather wave after a surge) part of the main body
+ * comes round another way instead: on a lane map another open lane the wave was not announced on, elsewhere a point
+ * swung 100-130 degrees round the defence from the main source at the same distance. It is told when it rises (the
+ * 'flank' event, a notice with its place), so a mobile reserve has the time it takes to cross. The share grows with the
+ * director's siege grade (a defence that loses nothing is flanked harder). Deterministic: hashes of the seed and the wave.
+ */
+export const FLANK = { from: 4, share: .22, perGrade: .03, max: .45 };
+function flankPlan(game, h, groups, g0, src) {
+  const wave = h.wave;
+  if (wave < FLANK.from || wave % 5 === 1 || !directed(h)) return;
+  const pick = hash2(wave * 53 + 11, 29, ((game.seed ?? 1) | 0) ^ 0x1f3a5c7e);
+  let fx = 0, fz = 0, ln = -1;
+  if (h.lanes.length) {
+    const open = [];
+    for (let i = 0; i < h.lanes.length; i++) if (h.lanes[i].opens <= wave && !h.cur.includes(i)) open.push(i);
+    if (!open.length) return;
+    ln = open[Math.floor(pick * open.length) % open.length];
+    fx = h.lanes[ln].x; fz = h.lanes[ln].z;
+  } else {
+    const s0 = src[0];
+    if (!s0) return;
+    const dx = dxBetween(h.cx, s0.x), dz = s0.z - h.cz, R = Math.max(18, Math.min(34, Math.hypot(dx, dz)));
+    const a = Math.atan2(dx, dz) + (pick < .5 ? -1 : 1) * (1.75 + .5 * pick);
+    fx = r2(wrapX(h.cx + Math.sin(a) * R)); fz = r2(h.cz + Math.cos(a) * R);
+    if (tileAt(fx, fz) < 0 || !clearOfPlayers(game, h, fx, fz)) return;
+  }
+  const share = Math.min(FLANK.max, FLANK.share + FLANK.perGrade * Math.max(0, h.dir?.sg || 0));
+  let total = 0, moved = 0;
+  for (let i = g0; i < groups.length; i++) total += rosterBodies(groups[i].units);
+  for (let i = g0; i < groups.length && moved < total * share; i++) {
+    const g = groups[i];
+    if (g.beat !== 1 || g.st || g.boss) continue;
+    g.x = fx; g.z = fz; g.kind = 'edge'; g.hive = 0; g.ln = ln; g.flank = 1;
+    moved += rosterBodies(g.units);
+  }
+  if (moved > 0) h.fk = ln >= 0 ? ln : 99;
 }
 
 /** Where a wave comes from: the hives, or (with every hive burned) the far ground they would grow on. */
@@ -786,6 +855,14 @@ function spawnGroups(game, h, time) {
       // fb/mire: the wave's beats (beatOf): the main body and the crest announce themselves as they rise
       if (g.beat > h.beat && g.beat > 0) { h.beat = g.beat; emit(game, { k: 'horde', o: 'beat', a: tile, b: tile, bx: r3(g.x), bz: r3(g.z), d: g.beat }); }
       strainsSpawn(game, h, g);   // the strains it carries step out of the pool (mireStrains.js)
+      // mire2: the flank is told as it rises (where; the minimap pings the spot)
+      if (g.flank && !h.fkTold) {
+        h.fkTold = 1;
+        emit(game, { k: 'horde', o: 'flank', a: tile, b: tile, bx: r3(g.x), bz: r3(g.z), d: g.ln });
+        const name = g.ln >= 0 ? h.lanes[g.ln]?.name : '';
+        for (const c of livePlayers(game)) if (g.team < 0 || c.team === g.team)
+          game.notify(c.id, `Part of the Mire is coming round${name ? ` through ${name}` : ' on your flank'}. Move a reserve to meet it.`, { kind: 'warning', level: 'critical', title: 'Flank', ...(tile >= 0 && { tile }) });
+      }
     }
     if (!g.units.length) { h.groups.splice(i, 1); i--; }
   }
@@ -832,11 +909,12 @@ function strainsPlan(h, groups, g0) {
   if (!hiveGroups.length) return;
   const want = strainsFor(h, h.wave, nests.size);
   for (let ki = 0; ki < STRAIN_KINDS.length; ki++) {
-    const pool = hiveGroups.filter((g) => (ki === 0 ? g.beat >= 1 : g.beat === 1));
+    // breakers and shields (brutes, bulwarks) with the main body and the crest; the rest with the main body
+    const pool = hiveGroups.filter((g) => (ki === 0 || ki === 2 ? g.beat >= 1 : g.beat === 1));
     const list = pool.length ? pool : hiveGroups;
     for (let k = 0; k < want[ki]; k++) {
       const g = list[k % list.length];
-      (g.st ??= [0, 0])[ki]++;
+      (g.st ??= STRAIN_KINDS.map(() => 0))[ki]++;
       // its worth off the group's mass (never below a token stream)
       let worth = strainWorth(STRAIN_KINDS[ki]);
       for (const e of g.units) { const take = Math.min(worth, Math.max(0, e[1] - 20)); e[1] -= take; worth -= take; if (worth <= 0) break; }
@@ -1296,6 +1374,11 @@ function wireOf(game, h, econ, full) {
   if (h.phase !== 'wave' && h.dir?.nx) out.nx = h.dir.nx;
   if (h.endless) out.en = 1;
   if (h.night) out.nt = 1;   // blightatmo: the next wave (between waves) or this one comes after dark
+  // mire2: the mutations [this wave's, the next wave's, the standing modifier] (bits: mireMutations.MUTATIONS order),
+  // the digging delvers (mireStrains.strainsWire) and the flank's lane this wave (99: off a lane)
+  if (h.mc || h.mu || h.mod) out.mu = [h.mc | 0, h.mu | 0, h.mod | 0];
+  { const sd = strainsWire(game, h); if (sd) out.sd = sd; }
+  if (h.phase === 'wave' && h.fk >= 0 && h.fkTold) out.fk = h.fk;
   // blightally: the open breather rewards (every seat's; the client shows its own): hordeRewards.rewardsWire
   { const rw = rewardsWire(h); if (rw) out.rw = rw; }
   if (h.relieved) out.rv = h.relieved;

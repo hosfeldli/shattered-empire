@@ -76,6 +76,21 @@ export function packHit(u, weapon, damage, blast) {
 }
 
 /**
+ * mire2 (2026-12-28; mireStrains.js): the share of a hit a Mire knot takes: WARD_MUL within WARD_R of a living Mire
+ * Bulwark (h.ward: their positions this tick), else 1. actionCombat.damageActionTarget scales a pack's hit by it. O(bulwarks).
+ */
+const WARD_R = 2.6, WARD_MUL = .4;
+export function hordeWard(game, u) {
+  const w = game.horde?.ward;
+  if (!w || !w.length) return 1;
+  for (let i = 0; i + 1 < w.length; i += 2) {
+    const dx = Math.abs(u.x - w[i]), dz = u.z - w[i + 1];
+    if (dx < WARD_R && dz < WARD_R && dz > -WARD_R && dx * dx + dz * dz < WARD_R * WARD_R) return WARD_MUL;
+  }
+  return 1;
+}
+
+/**
  * After a Blight unit lost health (actionCombat.damageActionTarget, any weapon): a knot's bodies it lost are counted,
  * scored and paid for (the kill bounty to whoever made the kill). A knot keeps its block's footprint. Nests have no
  * bodies (noteDeaths handles a burned one). The caller handles the unit's own death (it counts one kill already).

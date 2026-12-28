@@ -113,7 +113,7 @@ namespace SE.Runtime.UI
             primary ??= quick;
             var mp = TitleItem("multiplayer", "Multiplayer", "Host a lobby, join a friend or browse public games", () => Go("multiplayer"), list, "Host", "invite", HostLobby, out _);
             mp.tooltip = "Play with friends: lobbies, Steam invites, match codes and the public lobby list";
-            var blight = TitleItem("blight", "Blight", "", () => Launch("blight"), list, "Set up", "settings", () => Go("blight"), out blightCaption);
+            var blight = TitleItem("blight", ModeNames.Mode, "", () => Launch("blight"), list, "Set up", "settings", () => Go("blight"), out blightCaption);
             blight.tooltip = "Hold out against the Mire's waves (co-op, or solo with an AI ally); Set up picks the mode and difficulty";
             var watch = TitleItem("observer", "Watch AI Match", "", () => Launch("watch"), list, "Set up", "settings", () => Go("watch"), out watchCaption);
             watch.tooltip = "AI nations fight it out while you spectate; Set up picks the nations, map and speed";
@@ -219,7 +219,8 @@ namespace SE.Runtime.UI
             if (kind == "blight")
             {
                 string mode = OptionLabel(BlightModeOptions, s.Rules?.BlightMode ?? "survival"), diff = OptionLabel(BlightDifficultyOptions, s.Rules?.BlightDifficulty ?? "veteran");
-                string squad = format == "1v1" ? "Solo" : MapPreview.TeamSizeOf(format) == 2 ? "With an AI ally" : MapPreview.FormatLabel(format);
+                int count = SquadOf(format);   // mire2: a player count
+                string squad = count == 1 ? "Solo" : count + " players";
                 return $"{mode} · {diff} · {squad} · {map}";
             }
             if (kind == "watch")

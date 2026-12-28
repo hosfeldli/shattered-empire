@@ -396,3 +396,30 @@ readable threats, counters and a reason to go for the nests (`server/sim/mireStr
   run, wade, attack, rise, slump, roar), never under 12 px tall; the slick (SE/MireSlick) shows the advancing front as a
   molten lip, ground being lost as a dry crust, and flow streaks along the Mire's direction.
 - **Cost.** Strains are at most 18 alive; their step is O(strains) plus a half-second staggered target query each.
+
+## 14. The siege grade, the flank, three strains against a static wall, and mutations (2026-12-28, mire2)
+
+The user: "look at the current strategy it's impossible to lose once you survive the 2nd round." Telemetry agreed: match
+2c5273 (0.18.0, hollow_vale, two humans, Veteran) was relieved on wave 30 after 67 minutes with almost no losses, 550k
+kills and 112k materials banked. A turret wall killed the mass for free: the director learned at x1.15 a wave and capped
+at its ceiling, and mass alone cannot hurt a wall it never reaches.
+
+- **Siege grade** (hordeDirector.js `sg`, 0 to 10): +1 after a committed wave whose losses were under a third of the
+  target pressure, -1 (faster) after a bloody one. The ceiling grows 12 % a grade; a wave that cost under a quarter of the
+  target grows the next by x1.3 (upFast) instead of x1.15. The grade adds strains (`sg` extras per kind) and widens the flank.
+- **Flank** (horde.js `flankPlan`, from wave 4): a share of the main body (22 %, +3 % a grade, at most 45 %) comes down
+  another open lane, or on an open map 100 to 130 degrees round the base; announced as it rises ('flank' event, a notice,
+  the minimap ping), so a mobile reserve has time to meet it.
+- **Bulwark** (from wave 6): a broad plated mound; knots of the Mire within 2.6 of it take 40 % of every hit
+  (hordePacks.hordeWard). Kill it first: anti-tank, tanks, artillery.
+- **Delver** (from wave 7): tunnels (no unit, the wire's `sd` and a tremor trail) toward the most valuable structure behind
+  the line, trembles for 2.6 s ('rise': a ring where it will break out), erupts with a pool of the Mire and breaks like a
+  Brute. Infantry waiting on the spot stun it for 2.5 s.
+- **Swarm** (from wave 6): a low flier over walls straight at gun crews and soft buildings; small arms barely hurt it
+  (the low-air rules: AA, autocannons, heavy machine guns do).
+- **Mutations** (mireMutations.js): one wave's twist, rolled at the breather (a hash of the seed and the wave), announced
+  through it (HUD, notice, wire `mu`): Fast Tide (x1.2 speed), Armoured Hides (x1.35 health), Night of the Swarm (night,
+  x3 swarms), Acid Rain (structures lose .22 % of their health a second, never below a quarter; engineers repair it),
+  Splitting Dead (x3 spill, Brutes split into two half Brutes), Swollen Hives (x1.25 strains, every open lane). Rules:
+  `blightMutations` rolled / off / every, `blightModifier` one held every wave.
+- Squads go up to eight seats (matches.js hordeSeats); the AI ally's gate works include an AA battery.
