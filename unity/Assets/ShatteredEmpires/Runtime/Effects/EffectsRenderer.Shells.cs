@@ -171,7 +171,9 @@ namespace SE.Runtime.Effects
             float s = math.min(FlashScale, 2.4f) * (emplacement ? 1.2f : 1f);
             var hot = new float3(1f, .88f, .52f); var cool = new float3(1f, .42f, .08f);
             // flash: a long streak along the bore, a fat core and a short cone of burning gas
-            Emit(muzzle + aim * .07f * s, float3.zero, .055f * s, 0, .11f, hot, cool, 1f, true, 1.9f, 0, 0, Streak, aim * .5f * s);
+            // fb/polishfx: the streak a little shorter and thinner (up close it read as a thick white beam leaving the gun)
+            if (PerfFlags.OffArtyFlash) Emit(muzzle + aim * .07f * s, float3.zero, .055f * s, 0, .11f, hot, cool, 1f, true, 1.9f, 0, 0, Streak, aim * .5f * s);
+            else Emit(muzzle + aim * .06f * s, float3.zero, .04f * s, 0, .09f, hot, cool, .95f, true, 1.6f, 0, 0, Streak, aim * .34f * s);
             Emit(muzzle + aim * .04f * s, float3.zero, .10f * s, .3f * s, .1f, hot, cool, .95f, true, 1.5f);
             for (int k = 0; k < 5; k++)
                 Emit(muzzle + aim * .05f, aim * (1.3f + R()) * s + RandDir() * .25f, .026f * s, .05f, .13f, hot, cool, .9f, true, 1.6f, 3f);
@@ -205,7 +207,11 @@ namespace SE.Runtime.Effects
                 EmitCore(ground + forward * .06f, (forward * (.4f + R() * .4f) + RandDir() * .3f + new float3(0, .5f, 0)) * s, .006f * s, 0, .6f,
                     new float3(.3f, .27f, .22f), new float3(.3f, .27f, .22f), .9f, false, 0, .4f, -.9f, Puff, default, false, groundY, false);
             Emit(ground + forward * .12f * s, Wind * .08f + forward * .05f, .14f * s, .45f * s, 3.2f, dust * 1.1f, new float3(.66f, .62f, .55f), .18f, false, 0, 1f, .008f);
-            FlashLight(muzzle, emplacement ? 1.3f : 1.1f);
+            // fb/polishfx (2026-12-28): the launch light lit the whole close scene for a frame (intensity 4, reach 2.3, gone in
+            // a few frames): now half the strength, under half the reach, raised a little above the muzzle (so the ground under
+            // the gun is not burnt white) and fading smoothly over a third of a second. -perf-off artyflash: as before
+            if (PerfFlags.OffArtyFlash) FlashLight(muzzle, emplacement ? 1.3f : 1.1f);
+            else FlashLight(muzzle + aim * .04f, emplacement ? 2.1f : 1.8f, emplacement ? 1.2f : 1.0f, .2f, .34f, 8.5f, FlashColor);
             ShakeAt(muzzle, emplacement ? .07f : .055f);
         }
 
