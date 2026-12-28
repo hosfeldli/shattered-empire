@@ -34,6 +34,9 @@ export const RULE_CHOICES = Object.freeze({
   blightMode: { values: ['survival', 'holdout', 'purge', 'versus', 'endless'], name: 'Blight mode' },   // endless: Survival past the relief wave (blightcore)
   blightDifficulty: { values: ['veteran', 'recruit', 'nightmare', 'apocalypse'], name: 'Blight difficulty' },
   blightOutbreak: { values: ['off', 'low', 'high'], name: 'Blight outbreak' },
+  // mire2 (2026-12-28; mireMutations.js): how often a wave mutates, and one mutation standing on every wave
+  blightMutations: { values: ['rolled', 'off', 'every'], name: 'Blight mutations' },
+  blightModifier: { values: ['none', 'fast', 'hides', 'swarm', 'acid', 'split', 'hives'], name: 'Blight modifier' },
   // Round 4 (2026-12-22): storms, floods and supply drops from minute 10 (mapEvents.js); never in the Blight modes
   mapEvents: { values: ['on', 'off'], name: 'Map events' },
 });

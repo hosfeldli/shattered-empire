@@ -101,7 +101,7 @@ export const ARMORED = new Set(['wheeled', 'tracked']);
 //   targetDef.air with alt 'low' (helicopters, drones, the Warthog) or 'high' (bombers)
 export function weaponVs(wk, targetDef) {
   const w = WEAPONS[wk]; if (!w || !targetDef) return 0;
-  if (targetDef.air) {
+  if (targetDef.air || targetDef.lowair) {   // mire2: the Mire Swarm (hordeDefs lowair) is a low flier to every weapon
     if (w.targets.includes('air')) return w.airMul || 1;
     if (w.targets.includes('lowair') && targetDef.alt !== 'high') return w.airMul || 1;
     return 0;

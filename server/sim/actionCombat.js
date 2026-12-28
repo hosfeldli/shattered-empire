@@ -19,7 +19,7 @@ import { afterFire, afterHit, blastRadius, bombAfter, fireMul, shellBurst, incom
 import { behaviourStep } from './behaviour.js';
 import { DIG, onBlastNear, postureDefence } from './infantryBehaviour.js';
 import { armourFacing, armourResult, faceTarget } from './vehicleBehaviour.js';
-import { hordeHit, packHit } from './hordePacks.js';   // Blight packs (2026-12-14, docs/blight/HORDE_PACKS.md)
+import { hordeHit, hordeWard, packHit } from './hordePacks.js';   // Blight packs (2026-12-14, docs/blight/HORDE_PACKS.md)
 import { MIRE_TYPE, mireBlast } from './mire.js';   // the Mire (R7): blasts act on the horde's density field
 import { wormBlast } from './mireWorm.js';   // the Worm: a blast on its mound reaches it under the ground
 import { flameCone } from './flames.js';
@@ -36,7 +36,7 @@ const NOT_AIR = Object.freeze({ air: false });   // Scale Phase 2 (perf, exact):
 // beat helicopters 12/12 at equal cost; small arms now only harass them. Machine guns keep .3 (vehicle MGs still bite).
 export const SMALL_ARMS_VS_LOWAIR = { carbine: .04, rifle: .05, smg_team: .06, mg: .3, mg_light: .15, pistol: 0 };
 // 2026-12-23: a repair drone (def.drone) is slow, low and unarmoured: small arms hit it at REPAIR_DRONE.smallArms
-const weaponVs = (wk, d) => baseVs(wk, d) || (d?.air && d.alt !== 'high' ? (d.drone && wk in SMALL_ARMS_VS_LOWAIR ? REPAIR_DRONE.smallArms : SMALL_ARMS_VS_LOWAIR[wk] || 0) : 0);
+const weaponVs = (wk, d) => baseVs(wk, d) || ((d?.air || d?.lowair) && d.alt !== 'high' ? (d.drone && wk in SMALL_ARMS_VS_LOWAIR ? REPAIR_DRONE.smallArms : SMALL_ARMS_VS_LOWAIR[wk] || 0) : 0);
 
 function attackRange(game, actor, def, target) {
   const enemy = unitOf(target);
@@ -231,7 +231,7 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
     damage = squadHit(game, target, d, weapon, damage, blast, !!(shooter && ACTION_UNITS[shooter.type]?.vsInfantry) && (!blast || target.id === BLAST_AIM));
   }
   // a Blight pack loses bodies one at a time, a hit killing at most its weapon's limit (hordePacks.packHit)
-  if (d?.pack === true && damage > 0) damage = packHit(target, weapon, damage, blast);
+  if (d?.pack === true && damage > 0) damage = packHit(target, weapon, damage * hordeWard(game, target), blast);   // mire2: a Bulwark wards the mass
   if (damage <= 0) { target.lastCombat = game.time; return; }
   target.hp = Math.max(0, target.hp - damage);
   target.lastCombat = game.time;

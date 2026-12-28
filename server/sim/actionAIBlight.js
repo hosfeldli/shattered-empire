@@ -240,7 +240,8 @@ function fallbackPoint(game, civ, owner, lane, home) {
 // 2026-12-26: and the sandbag barricades with the barricade: watchtowers stand where they stood (the cheap first works
 // of a bare gate: without them a seat short of money left its far gate empty, test/blight-ally 'ally AI')
 const GATE_WORKS = [['bunker', 0, 1.2], ['guard_post', -1.7, 2.4], ['guard_post', 1.7, 2.4], ['city_turret', -2.8, .2], ['city_turret', 2.8, .2],
-  ['turret', 0, -.6], ['bunker', -2.2, -1.6], ['bunker', 2.2, -1.6], ['artillery_post', 0, -4.5]];
+  ['turret', 0, -.6], ['bunker', -2.2, -1.6], ['bunker', 2.2, -1.6], ['artillery_post', 0, -4.5],
+  ['aa_battery', 2, -3.6]];   // mire2 (2026-12-28): the Mire Swarm flies over the line (mireStrains.js); an AA battery behind it
 export function fortifyGate(game, civ, p, hold, reserve = 150, skip = false) {
   const yaw = Math.atan2(hold.ox, hold.oz);
   // behaviour pass (2026-12-19): each slot remembers the structure built for it (p.gateWorks, by gate and slot). A slot

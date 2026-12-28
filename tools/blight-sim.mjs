@@ -47,7 +47,8 @@ const { ACTION_UNITS, ACTION_BUILDINGS } = await import(SIM + 'actionDefinitions
 
 // ---- the scripted turtle (--turtle) ----
 const TURTLE_TRAIN = { barracks: ['mortar_team', 'rifle_squad', 'rifle_squad'], motor_works: ['tank', 'mech_infantry'], heavy_weapons: ['sp_artillery'], advanced_lab: ['missile_battery', 'autonomous_tank'], airfield: ['helicopter'] };
-const RING = ['turret', 'bunker', 'wire', 'city_turret', 'wire', 'bunker', 'artillery_post', 'guard_post'];
+// mire2 (2026-12-28): an AA battery in the ring too (a human answers the Mire Swarm with AA)
+const RING = ['turret', 'bunker', 'wire', 'city_turret', 'wire', 'bunker', 'artillery_post', 'guard_post', 'aa_battery'];
 function turtleStep(g, c, i) {
   const p = c.aiPlan;
   if (p) p.strikeReady = 1e12;   // no sorties
@@ -227,9 +228,9 @@ function runOne(mode, tier, SEED) {
     if (h.wave !== lastWave || g.over) {
       const cs = census();
       if (lastWave) waves.push({ wave: lastWave, min: r2(waveAt / 60), seconds: r2(g.time - waveAt), size: lastWaveSize, lost: waveLost, lostV: Math.round(waveLostV),
-        killed: h.stats.killed - killedAt, army: cs.army, units: cs.units, p: lastP, tgt: lastTgt, mv: (h.mv?.seq || 0) - movesAt });
+        killed: h.stats.killed - killedAt, army: cs.army, units: cs.units, p: lastP, tgt: lastTgt, mv: (h.mv?.seq || 0) - movesAt, sg: lastSg, mu: lastMu });
       waveLost = 0; waveLostV = 0; killedAt = h.stats.killed; movesAt = h.mv?.seq || 0;
-      lastWave = h.wave; waveAt = g.time; lastWaveSize = h.waveTotal; lastP = h.dir?.last?.p ?? 0; lastTgt = h.dir?.last?.tgt ?? 0;
+      lastWave = h.wave; waveAt = g.time; lastWaveSize = h.waveTotal; lastP = h.dir?.last?.p ?? 0; lastTgt = h.dir?.last?.tgt ?? 0; lastSg = h.dir?.sg ?? 0; lastMu = h.mc | 0;
       if (g.over) break;
     }
   }
@@ -253,7 +254,7 @@ function runOne(mode, tier, SEED) {
     waves,
   };
 }
-let lastWaveSize = 0, lastP = 0, lastTgt = 0;
+let lastWaveSize = 0, lastP = 0, lastTgt = 0, lastSg = 0, lastMu = 0;
 // the Mire's moves: per kind { fired, landed, beaten, cost } (the live ones' cost included)
 function movesRecord(h) {
   const out = {};
@@ -269,6 +270,8 @@ for (const seed of SEEDS) for (const mode of MODES) for (const tier of mode === 
   r.wallSeconds = r2((performance.now() - t0) / 1000);
   results.push(r);
   if (JSON_OUT) { const fs = await import('node:fs'); fs.writeFileSync(JSON_OUT, JSON.stringify(results, null, 2)); }
+  // mire2: --waves prints each wave (size, the defence's strength, value lost / share of it, kills, army, siege grade, mutations)
+  if (process.argv.includes('--waves')) for (const w of r.waves) console.log(`    w${String(w.wave).padStart(2)} ${String(w.min).padStart(6)}m size ${String(w.size).padStart(6)} P ${String(w.p).padStart(6)} lost ${String(w.lost).padStart(3)} / ${String(w.lostV).padStart(5)} (${w.p ? (100 * w.lostV / w.p).toFixed(1) : '-'} %) tgt ${(100 * (w.tgt || 0)).toFixed(1)} % killed ${String(w.killed).padStart(6)} army ${String(w.army).padStart(4)} sg ${w.sg ?? '-'} mu ${w.mu ?? '-'}`);
   console.log(`seed ${seed} ${mode.padEnd(9)} ${String(r.tier).padEnd(10)} ${r.outcome.padEnd(12)} wave ${String(r.wave).padStart(3)}${r.final ? '/' + r.final : ''}  ${r.minutes} min  peak ${r.peak}/${r.cap}  killed ${r.killed}  lost ${r.lost}  k/l ${r.kd}  army peak ${r.peakArmy} (${r.peakUnits} units)  hives burned ${r.hivesBurned}  ` +
     `field ${r.fieldMs.median}/${r.fieldMs.p95} ms  creatures ${r.creatureMs.median}/${r.creatureMs.p95} ms  tick ${r.tickMs.median}/${r.tickMs.p99} ms  (${r.wallSeconds} s)` +
     `  spawns ${r.spawns} clear ${r.clear} behind ${r.behind}${Object.keys(r.perLane).length ? ' lanes ' + JSON.stringify(r.perLane) : ''}` +

@@ -45,6 +45,14 @@ export const CREATURES = {
     hide: .4, bounty: 3, desc: 'A hulking mass of tar three times a creature\'s height, walking with the tide. It rears and smashes walls and guns. Small arms barely scratch it: bring anti-tank weapons and tanks.' },
   blight_spitter: { name: 'Mire Spitter', glyph: 'SP', role: 'strain', hp: 150, dmg: 28, cd: 5.2, speed: .9, radius: .22, reach: 6.5, vsB: 1, points: 6, aggro: 0, vision: 7,
     bounty: 1.5, desc: 'A lean tar thing with a glowing sac that hangs back in the slick and lobs burning tar over it at your troops. The tar lands alive. Outrange it with artillery or mortars, or move off the marked ground.' },
+  // mire2 (2026-12-28; mireStrains.js): the Bulwark (the shield), the Delver (the tunneller), the Swarm (the fliers: lowair,
+  // so only anti-aircraft fire, autocannons and machine guns hit it well: weapons.weaponVs)
+  blight_bulwark: { name: 'Mire Bulwark', glyph: 'BW', role: 'strain', hp: 950, dmg: 0, cd: 99, speed: .58, radius: .34, reach: .2, vsB: 0, points: 16, aggro: 0, vision: 4,
+    hide: .25, bounty: 4, desc: 'A slow mound of plated tar that leads the tide. The mass round it is shielded from your fire while it lives. Kill it first with anti-tank guns, artillery and tanks; fire still burns what it shields.' },
+  blight_delver: { name: 'Mire Delver', glyph: 'DV', role: 'strain', hp: 340, dmg: 32, cd: 2.4, speed: .85, radius: .26, reach: 1.1, vsB: 3, points: 10, aggro: 0, vision: 4,
+    hide: .5, bounty: 2.5, desc: 'A burrowing tar thing that tunnels under your line and surfaces beside your guns and factories with a pool of the Mire. Watch for its mound and keep a reserve inside the walls.' },
+  blight_swarm: { name: 'Mire Swarm', glyph: 'SW', role: 'strain', hp: 150, dmg: 7, cd: .5, speed: 1.7, radius: .3, reach: .95, vsB: 1.5, points: 6, aggro: 0, vision: 7,
+    lowair: true, bounty: 1.5, desc: 'A cloud of winged tar that flies straight over your walls at your guns and factories. Anti-aircraft guns, flak, autocannons and machine guns bring it down.' },
   blight_heart: { name: 'Heart of the Blight', glyph: 'HT', role: 'heart', hp: 6000, dmg: 0, cd: 99, speed: 0, radius: .8, reach: 0, vsB: 0, points: 0, aggro: 0, vision: 7,
     shield: .25, desc: 'The root of the infection. While any hive still beats it shrugs off most harm. Burn the hives, then burn it.' },
   blight_hive: { name: 'Blight Hive', glyph: 'HV', role: 'hive', hp: 900, dmg: 0, cd: 99, speed: 0, radius: .5, reach: 0, vsB: 0, points: 0, aggro: 0, vision: 5.5,
@@ -65,6 +73,7 @@ for (const [key, c] of Object.entries(CREATURES)) {
     range: Math.max(.3, c.reach), radius: c.radius, weapon: null, antiBuilding: c.vsB, capture: false, desc: c.desc,
     ...(c.pack && { pack: true, packMax: c.pack.max }),
     ...(c.hide && { hide: c.hide }),
+    ...(c.lowair && { lowair: true, alt: 'low' }),   // mire2: the Swarm is a low flier to every weapon (weapons.weaponVs)
   };
 }
 

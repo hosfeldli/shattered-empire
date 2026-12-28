@@ -43,8 +43,8 @@ const quiet = (g) => { for (const gr of g.horde.groups) gr.at = g.time + 1e6; };
 
 test('strainsFor: none before a strain\'s wave or without a nest; more with nests and waves; never past the cap', () => {
   const g = create(), h = g.horde;
-  assert.deepEqual(S.strainsFor(h, 2, 3), [0, 0], 'none before wave 3');
-  assert.deepEqual(S.strainsFor(h, 9, 0), [0, 0], 'no nest, no strains');
+  assert.deepEqual(S.strainsFor(h, 2, 3), [0, 0, 0, 0, 0], 'none before wave 3');
+  assert.deepEqual(S.strainsFor(h, 9, 0), [0, 0, 0, 0, 0], 'no nest, no strains');
   const [b3, s3] = S.strainsFor(h, 3, 1);
   assert.equal(b3, 1); assert.equal(s3, 0, 'spitters from wave 5');
   assert.ok(S.strainsFor(h, 12, 3)[0] > S.strainsFor(h, 4, 3)[0], 'more brutes later');
@@ -76,6 +76,7 @@ test('a wave brings strains from its hives only, says so, takes their worth off 
   const carried = h.groups.filter((gr) => gr.st);
   assert.ok(carried.length > 0, 'some groups carry strains');
   assert.ok(carried.every((gr) => gr.hive > 0), 'only groups that rose at a hive');
+  const carried0 = carried.map((gr) => gr.st.slice());
   const brutes = carried.reduce((n, gr) => n + gr.st[0], 0), spitters = carried.reduce((n, gr) => n + gr.st[1], 0);
   assert.ok(brutes > 0 && spitters > 0, 'brutes and spitters on wave 7');
   assert.ok(notes.some((t) => /Wave 7\b.*Brute/.test(t)), 'the wave notice names them');
@@ -84,7 +85,10 @@ test('a wave brings strains from its hives only, says so, takes their worth off 
   const e0 = g.eventSeq;
   for (let i = 0; i < 900 && (h.groups.some((gr) => gr.st) || !events(g, e0, 'beat').some((e) => e.d === 2)); i++) step(g);
   assert.ok(!h.groups.some((gr) => gr.st), 'all strains born');
-  assert.equal(events(g, e0, 'strain').filter((e) => e.ty === 'born').length, brutes + spitters);
+  // mire2: every strain that walks out is born ('born'); a delver digs in instead ('dig' or, with nothing to dig to, walks)
+  const all = carried0.reduce((n, st) => n + st.reduce((a, b) => a + b, 0), 0), delvers = carried0.reduce((n, st) => n + (st[3] || 0), 0);
+  const born = events(g, e0, 'strain').filter((e) => e.ty === 'born').length, dug = events(g, e0, 'strain').filter((e) => e.ty === 'dig').length;
+  assert.ok(born >= all - delvers && born + dug <= all, `born ${born}, dug ${dug} of ${all}`);
   assert.ok(notes.some((t) => t.includes('anti-tank')) && notes.some((t) => t.includes('Outrange')), 'each strain names its counter');
   const beatsSeen = events(g, e0, 'beat').map((e) => e.d);
   assert.deepEqual(beatsSeen, [1, 2], 'the main body, then the crest');

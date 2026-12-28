@@ -37,8 +37,9 @@ function checkDifficulty(d, who = '') {
 const AI_PERSONALITIES = ['warlord', 'merchant', 'builder'];
 // Lobby game options (host, New Skirmish): victory, starting resources and a random world's style and size.
 const OBJECTIVES = ['domination', 'control', 'operation', 'horde'];   // 'horde': BLIGHT survival (sim/horde.js)
-// BLIGHT survival: co-op seats from a format (its team size, or an FFA's player count; at most 4), else what was asked
-const hordeSeats = (fmt, n) => Math.min(4, fmt ? (fmt.teamSize > 1 ? fmt.teamSize : fmt.teams > 2 ? fmt.teams : 1) : n);
+// BLIGHT survival: co-op seats from a format (its team size, or an FFA's player count; at most 8: mire2, the Mire's
+// setup picks a player count, 1 to 8), else what was asked
+const hordeSeats = (fmt, n) => Math.min(8, fmt ? (fmt.teamSize > 1 ? fmt.teamSize : fmt.teams > 2 ? fmt.teams : 1) : n);
 const START_RESOURCES = ['low', 'standard', 'high', 'max'];   // amounts: actionGame.js START_RES
 const STYLES = ['continents', 'pangaea', 'archipelago', 'inlandSea'];
 // a catalog map takes any number of players from 2 up to its starts (actionMap.assignStarts)
