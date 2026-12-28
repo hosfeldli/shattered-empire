@@ -527,9 +527,9 @@ namespace SE.Runtime.UI
                     Id = "path:" + key, Icon = PathIcon(key), Title = name,
                     Cost = costs?.ElementAtOrDefault(0), Seconds = ProtocolDecoder.Int(times?.ElementAtOrDefault(0)),
                     Detail = () => "Beats " + ProtocolDecoder.Str(p.Value["counters"], "?").ToLowerInvariant(),
-                    Info = () => levels == null ? null : string.Join("\n", PathLevelLines(levels)),
+                    Info = () => (levels == null ? "" : string.Join("\n", PathLevelLines(levels)) + "\n") + "The path is permanent for this turret",
                     Enabled = () => Now().ResearchKind == null && Now().Done,
-                    Reason = () => !Now().Done ? "Still under construction" : Now().ResearchKind != null ? $"Upgrading · {Now().ResearchPct}%" : "Permanent for this turret",
+                    Reason = () => !Now().Done ? "Still under construction" : Now().ResearchKind != null ? $"Upgrading · {Now().ResearchPct}%" : null,
                     Click = _ => { Send(new JObject { ["c"] = "perimeterUpgrade", ["id"] = id, ["path"] = key }, name + " path chosen"); CloseWheel(); },
                 });
             }

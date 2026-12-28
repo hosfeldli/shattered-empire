@@ -394,8 +394,10 @@ namespace SE.Runtime.UI
                 var card = UiKit.El("se-bb-card", bbPop);
                 card.Add(new IconElement(PathIcon(key), "se-bb-card-icon"));
                 UiKit.Text(name, "se-bb-card-name", card).pickingMode = PickingMode.Ignore;
-                UiKit.Text("vs " + ProtocolDecoder.Str(p.Value["counters"], "?").ToLowerInvariant(), "se-bb-card-sub", card).pickingMode = PickingMode.Ignore;
-                card.tooltip = $"{name}: {ProtocolDecoder.Str(p.Value["role"], "")}" + (p.Value["levels"] is JArray lv && lv.Count > 0 ? "\n" + string.Join("\n", PathLevelLines(lv)) : "")
+                // the first thing it beats ("vs helicopters"): the full list is on the tooltip
+                string counters = ProtocolDecoder.Str(p.Value["counters"], "?");
+                UiKit.Text("vs " + counters.Split(',')[0].Trim().ToLowerInvariant(), "se-bb-card-sub", card).pickingMode = PickingMode.Ignore;
+                card.tooltip = $"{name}: {ProtocolDecoder.Str(p.Value["role"], "")} · beats {counters.ToLowerInvariant()}" + (p.Value["levels"] is JArray lv && lv.Count > 0 ? "\n" + string.Join("\n", PathLevelLines(lv)) : "")
                     + (cost is JObject ? "\n" + CmdCostText(cost) + (seconds > 0 ? $" · {seconds} s" : "") : "");
                 card.RegisterCallback<PointerDownEvent>(ev =>
                 {
@@ -406,12 +408,13 @@ namespace SE.Runtime.UI
                     ClosePathCards();
                 });
             }
-            // above the tile that opened them, centred on it (panel units)
+            // above the bar, centred on the tile that opened them (panel units), over the dock
             var at = from.Root.worldBound;
             float height = root.layout.height;
             if (float.IsNaN(height) || height <= 0) height = 1080f;
             bbPop.style.left = at.center.x;
-            bbPop.style.bottom = height - at.yMin + 10f;
+            bbPop.style.bottom = height - baseBar.worldBound.yMin + 8f;
+            bbPop.BringToFront();
             UiKit.Show(bbPop);
         }
 
