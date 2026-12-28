@@ -1,148 +1,169 @@
-# fb/upgrade1: one upgrade per unit, simpler turret UI, base bar (2026-12-28b)
+# fb/upgrade1: one upgrade per unit (unique and visible), simpler turret UI, one-click upgrades in the wheel (2026-12-28b)
 
 Lane **upgrade1**, branch `fb/upgrade1` from 0511a9a1 (worktree `D:/Projects/se_scratch/fb/polishmove`, historical name).
 Brief: `D:/Projects/se_scratch/fb/BRIEF-1228b.md`. Evidence (before/after shots) in `D:/Projects/se_scratch/fb/upgrade1_shots/`.
 
-## U1. One upgrade per unit, single level: done
+## The upgrade picks and why
+The user: "Pick unique and visually apparent upgrades that can change gameplay and are useful." Each unit's one upgrade
+gives it something new to do (or changes what it counters), never a plain +X%, and shows on the battlefield: its kit on
+the model, its own effect, or both. No two units share one. Numbers: `docs/balance/UPGRADES.md`.
+
+| Unit | Upgrade | What changes in play | What you see | Why this one |
+|---|---|---|---|---|
+| Militia | **Foxholes** | Hold still 4 s and they dig in: half damage from bullets, 40% less from blasts, hard to pin | a spade on each pack | Militia hold the base; this makes them the cheap line that will not break. (Rifle Grenades moved to the technical) |
+| Scout Buggy | **Recoilless Rifle** | An anti-tank round every 8 s (50 damage, reach 3.2) | the rifle on the roll bar, its round | The scout can now kill light armour and raid. Detection stays the recon drone's job |
+| Technical | **Grenade Launcher** | Three grenades every 6 s, into trenches and bunkers | the launcher on the cab, the lobbed grenades | The infantry raider gets an answer to dug-in squads (was a stat-only Heavy Gun) |
+| Engineers | **Power Tools** | Build, dig and repair twice as fast | nothing new on the model (faster building) | Kept: speed is the engineers' whole job; the one exception to "visible" |
+| Rifle Squad | **Flamethrowers** | Three men carry flamers: a flame cone, burning ground, the Blight will not cross | flamer soldiers, the flames | Kept (R47) |
+| Anti-Armour Squad | **Ghillie Ambush** | Hidden after 4 s still and silent; first volley from hiding +50% | ghillie netting; the squad fades from view | AT teams become tank ambushers; armour has to scout first (was Tandem Warheads, a stat) |
+| Mortar Team | **Smoke Rounds** | Every 20 s a smoke round: a 12 s screen over the target; those in it are blind and cannot shoot out | ammo crates by the tube, the smoke screen | The mortar can blind a strongpoint for an assault (was Heavy Bombs, a stat) |
+| Special Forces | **Demolition Charges** | A satchel charge every 12 s at a structure or vehicle | grenades on the belt, the charge | Kept |
+| Armoured Car | **Smoke Dischargers** | Below 80% health it pops a smoke screen round itself (every 25 s) | dischargers on the hull, the screen | The raider can break contact and escape (was a stat-only HMG) |
+| Mechanised Infantry | **Firing Ports** | The squad inside fights from the carrier (MG and a grenade) | gunfire and grenades from the carrier | Kept: a behaviour, not a stat |
+| Exo (IFV) | **Active Protection** | Shoots down the next rocket, missile or anti-tank shell every 10 s | a sensor box on the turret, the counter-charge, the warhead bursting short | AT squads stop being a hard counter (was Twin Missiles) |
+| Tank | **Reactive Armour** | Tiles cut the next anti-armour hit by 70% (every 8 s) | tiles on the hull, a tile blowing off | Kept; now visibly pops (the user's example) |
+| Field Gun | **HE Shells** | Every round bursts: the anti-tank gun hits squads round its target | the bursts | Dual-purpose gun (was Sabot Rounds, a stat) |
+| SP Gun | **Star Shells** | Every 20 s a star shell lights 3 hexes round its target for 12 s: your side sees everything there, hidden units too | a flare drifting down under its parachute, the lit ground | Artillery spots for itself and the army (the user's example "a spotter flare"; was Autoloader) |
+| Air Defence | **SAM Launcher** | A guided missile at aircraft out to 7 (past its flak) every 8 s | SAM tubes, the launch | Jets meet it before they reach the flak (was Proximity Fuzes, a stat) |
+| Repair Drone Team | **Drone Bay** | Three drones aloft, faster relaunch | three drones in the air | Kept |
+| Helicopter | **Anti-tank Missiles** | An ATGM beside its rockets | rails, the missile | Kept (turns it into a tank hunter) |
+| Warthog | **Hardpoint Rockets** | A rocket at armour on its gun runs | rocket pods, the rockets | Kept |
+| Fighter Jet | **Flares** | Decoys the next missile or AA hit every 10 s | dispensers, the flares | Survives SAMs and other jets (was Missile Racks, a stat) |
+| Bomber | **Incendiary Bombs** | Bombs set the infantry they catch alight and leave the ground burning | the fires | An area-denial bomber against infantry (was Countermeasures; flares went to the jet) |
+| One-Way Drone | **Cluster Warhead** | Bursts into four bomblets round its target | a bigger warhead, the bomblets | The anti-armour drone gets an anti-squad use (was Thermobaric, a stat) |
+| Recon Drone | **Thermal Camera** | Detects hidden units within 6, sees further | a sensor ball | Kept: the counter to the new ghillie and foxholes |
+| Autonomous Tank | **Over-penetration** | Each slug also hits the next enemy behind its target for 60% | the hit behind the target | Punishes columns and blobs (was Capacitor Banks, a stat) |
+| Missile Battery | **Close-in Guidance** | No dead zone (fires at targets right up close), one more missile a salvo | two extra launch tubes | It can defend itself when rushed (was Extra Salvo, a stat) |
+
+## U1. One upgrade per unit, single level: done (picks revised)
 The user: "Change the upgrade system so that each unit only has 1 upgrade that has a single level."
 
 **Server**
-- `server/sim/baseMenuDefs.js`: R49's `UNIT_UPGRADE_LINES` (4 lines × 3 levels per unit, `line()`, `TIER_PRICE`, the
-  level tables) replaced by `UNIT_UPGRADES`: one `{ key, name, kit, desc, mech, w }` per unit (24 units, engineers
-  included). Cost `unitUpgradeCost(unitCost, w)` = 1.25 × the unit's cost (× weight, at least 40 Materials); time
-  `UPGRADE_TIME` 30 / 40 / 50 s by unit tier. Every pick and why is in `docs/balance/UPGRADES.md`; the strongest R49
-  line of each unit at roughly its level-III strength, so balance stays near the old fully upgraded level.
-- `server/sim/actionDefinitions.js`: `d.upgrade = { key, name, desc, kit, cost, time, mech }` (was `d.upgrades`, an array
-  of lines). Sent to the client in the defs as before.
-- `server/sim/actionUnitUpgrades.js`: research without lines or levels. `unitUpgrade(game, civ, id, unit)` (refusals:
-  not trained here, `max` when owned, `era`, busy, funds); `b.ug[unit] = 1`; `ugLevel(b, unit)`; `upgradeMods(d)` builds a
-  unit's mods (the kit word's look bits stamped 3, "full", so the client's kit visuals read as before). The engineers'
-  upgrade (Power Tools) is bought at the headquarters with the same command; `engineerUpgrade` still answers. All the
-  mechanic hooks (fireMul, afterFire, incoming, salvo, grenade, flame, atgm, bay …) are untouched.
-- `server/sim/actionGame.js`: the command passes `{ id, unit }` (a `line` is ignored); econ `rs` is `[kind, key, level, pct]`.
-- `server/sim/actionAIUpgrades.js`: the AI buys the engineers' upgrade at its first two bases, then the upgrade of each
-  unit type it fields three or more of (scored by count and how well the upgrade answers its need), at the building
-  that made most of them.
+- `server/sim/baseMenuDefs.js`: R49's `UNIT_UPGRADE_LINES` (4 lines × 3 levels per unit) replaced by `UNIT_UPGRADES`:
+  one `{ key, name, kit, desc, mech, w }` per unit (24, engineers included), the picks above. Cost
+  `unitUpgradeCost(unitCost, w)` = 1.25 × the unit's cost (× weight, at least 40 Materials); time 30 / 40 / 50 s by tier.
+- `server/sim/actionDefinitions.js`: `d.upgrade = { key, name, desc, kit, cost, time, mech }` (was `d.upgrades`).
+- `server/sim/actionUnitUpgrades.js`: research without lines or levels (`unitUpgrade`, `ugLevel`, `upgradeMods`). New
+  mechanics: `smokeShell` and `star` (afterFire lobs a no-damage shell; `shellBurst` lays the smoke or puts a star shell
+  light in `game.starShells`), `aps` (in `incoming`: the next rocket or missile does nothing, event `hit` `ra: 2`),
+  `napalm` and `cluster` (`bombAfter`: burning infantry and ground, four bomblets). The reactive armour's hit event gains
+  `ra: 1`; the `smoke` event gains `f` (seconds) and `r` (wide). Cooldowns reuse existing unit fields (`smokeReady` for the
+  mortar, `samReady` for the SP gun, `reactiveReady` for the exo): no new unit keys.
+- `server/sim/actionCombat.js` (shared, three small edits): `resolveProjectiles` hands smoke rounds and star shells to
+  `shellBurst` and tagged bombs to `bombAfter`; `projectile()` returns the projectile; `bombard` tags its bombs.
+- `server/sim/actionGame.js`: `starShells` in `GAME_LATE`; `refreshVisibility` stamps each star shell as a vision and
+  detection source of its team (through the existing `visStamp` records: taken off when it burns out); the
+  `fbupgrades` staging. `persist.js` saves `starShells`.
+- `server/sim/actionAIUpgrades.js`: `upgradeScore` knows the new mechanics.
 - `server/sim/hordeRewards.js`: the Blight "Weapon upgrade" reward grants the fielded unit's one upgrade at once.
-- `server/sim/persist.js`: old saves' `ug` arrays become 1 (any level owned) or 0, research in progress keeps going as
-  the single upgrade, the R47 flame_squad migration uses `upgradeMods`.
-- `server/sim/devFeedbackScenario.js`, `devReadableScenario.js`: stagings use the single upgrade.
-- Tests updated: base-menu-rework-2026-11-20, readable-upgrade-sync-2026-12-23, airwing-2026-12-19,
-  repair-drone-team-2026-12-23, airhimars-2026-12-20, horde-packs, ruinperks-2026-12-22.
-- Flame troopers (R47) stay: the rifle squad's one upgrade is Flamethrowers (three men carry projectors, reach 2.4).
+- `server/sim/devUpgradeScenario.js` (new): the `fbupgrades` capture staging.
+- Tests: `test/upgrade-picks-2026-12-28.test.js` (new: each upgrade unique and shown; smoke rounds; star shells see,
+  detect, save and burn out; active protection; incendiary bombs; cluster bomblets), and updated base-menu-rework,
+  readable-upgrade-sync, airwing (jet: Flares), nofuel-oneway (Cluster Warhead), repair-drone-team, airhimars,
+  horde-packs, ruinperks.
 
 **Client**
-- `Hud.BaseMenu.cs`: `UnitUpgradeItem` (one tile/wedge per unit: name, one-line effect, cost, time, Complete once
-  owned; id `ug:<unit>` so the grid shows the unit with the upgrade mark) replaces `UnitUpgradeGroup` / `UpgradeLineItem`
-  / `UpgradeLineText`. `CommandLayout.UnitRow(unit, upgrade)` (no `Lines`).
-- `Hud.CommandGrid.cs`: the four-line strip with level pips (`LineStrip`, mini tiles) is gone; `SE.Command.uss` its styles.
-- `RadialMenu.cs` (`RadialItem.Pips` removed), `Messages.cs` (the per-line `UnitUpgrade(unit, line)` removed; comments),
-  `Hud.CombatInfo.cs` (cache), `FieldGuide.cs` (base and production texts).
-- The decoder already reads `ug[unit]` as a bare number and `rs` with four parts: protocol version not bumped.
+- `Hud.BaseMenu.cs`: `UnitUpgradeItem` (one wedge per unit: icon, name, cost and time, progress while it researches, a
+  tick once owned, the reason when it cannot be bought: "Build what trains it first", the era, "Busy with another
+  upgrade"; the tooltip is its one line). `LineIcon` knows the new keys.
+- `EffectsRenderer.Upgrades.cs`: `ReactivePop` (a tile blowing off: flash, sparks, fragments, a brief light),
+  `ApsIntercept` (the counter-charge and the warhead bursting short), `SmokeScreen` (white billows that hold for the
+  screen's seconds, in relays; the armoured car's smoke was never drawn before), `StarShell` (a flare drifting down with
+  its halo and a warm pool on the ground; particles only, no long-lived light). `GameBootstrap.cs`: `smoke`, `star` and
+  the `ra` hits. `Messages.cs` / `ProtocolDecoder.cs`: `CombatEvent.Reactive` (`ra`, added at the end).
+- Kits: every new pick uses kit the client already draws (spade, recoilless rifle, grenade launcher, ghillie, mortar
+  crates, smoke dischargers, IFV sight, SAM tubes, jet flare dispensers, the bigger drone warhead, extra launch tubes).
+- `RadialMenu.cs` (`Pips` removed), `Hud.CommandGrid.cs` (the R49 strip removed), `Hud.CombatInfo.cs`, `FieldGuide.cs`.
 
-**Decision for the user**: the rifle squad's Grenades line is gone with the other R49 lines (its one upgrade is
-Flamethrowers). Grenades remain on militia (Rifle Grenades) and mechanised infantry (Firing Ports). An "Assault Kit"
-(grenades + smoke) for riflemen instead of flamethrowers is the alternative (UPGRADES.md).
+**Decision for the user**: the rifle squad keeps Flamethrowers (R47); grenades are on the technical and the carrier.
 
 ## U2. Simpler turret type choice and turret upgrade: done
 The user: "Simplify the turret type selection and upgrade UI."
 - A new turret clicked in the world offers its three paths straight away (was: one wedge, enter its ring, then click a
-  path twice). One click picks it; the wedge says what it beats ("Beats aircraft"); its three levels are on the side
-  card. `Hud.BaseMenu.cs` `PathChoices`, `PerimeterItems`.
-- On the base bar (U3) a new turret's tile shows "Path?" and opens three path cards above it (icon, name, "vs …"); one
-  click chooses (`Hud.BaseBar.cs` path cards).
+  path twice). One click picks it; the wedge says what it beats ("Beats aircraft"); its levels are on the side card with
+  "The path is permanent for this turret". `Hud.BaseMenu.cs` `PathChoices`, `PerimeterItems`.
 - A turret's upgrade is one wedge: "Upgrade to Anti-air II" with the next level's effect in one line; the side card of
   health/damage/range numbers is gone (`PathInfo`, `TurretUpgradeInfo` removed from `Hud.TurretChoice.cs`).
 - The empty slot's wedge: "Then choose its path: anti-air, flamethrower or anti-tank" (no side card).
-- Kept: one-click slot turrets (a10755db), "click a turret and show just that one" (6cbbce6c), the predicted turret
-  ghost (a0e0ab62).
+- Kept: one-click slot turrets (a10755db), "click a turret and show just that one" (6cbbce6c), the turret ghost (a0e0ab62).
 
-## U3. Base perimeter bar at the bottom, upgrades to its left: done
-The user: "Make the base perimeter UI easier, just put it at the bottom and put the upgrades to the left with the
-updated upgrade system."
-- New `Hud.BaseBar.cs` (+ styles in `SE.Command.uss`): a bar at the bottom centre while an own operational base is
-  selected (or its headquarters, or one of its perimeter turrets).
-  - **Upgrades** (left): one icon per unit the base's finished buildings train (headquarters first, the engineers, then
-    the barracks, factory …), with the upgrade mark; lit when it can be bought, a progress line while it researches, a
-    tick once every building here has it; locked ones dim with a lock. Name, effect, cost and why it is locked in the
-    tooltip. A click buys it at the first free building of the base that trains the unit.
-  - **Defences** (right), top row: walls and gates (build, mend, raise a level), gate turrets 5 and 6, the centre gun,
-    Trench (starts the trench tool). Second row: the outer defence slots 1–4. An empty slot builds a turret in one click;
-    a new turret asks for its path; a turret with a path upgrades in one click. A word under each icon (Walls II,
-    Build, Path?, AT II, Gun I, Trench), the slot number in the corner.
-  - The Build · Terrain dock steps up above the bar while it shows. The wheels keep clear of it.
-- The selection panel for a base keeps the tier upgrade, production and the units (two to a row, same wheel digits);
-  its upgrades and perimeter column moved to the bar (`BaseCardLayout`, `CommandLayout.Pairs`).
-- **Rule kept from allybuild (tier-3 walls fix)**: the walls tile is the city wall entry whenever
-  `PerimeterWorkDue(site)` is true (wall missing or breached, or a gate turret missing), however many slot turrets
-  stand; otherwise it raises the walls a level. allybuild's own fix of the wheel (`BaseLayout`) is merged in.
-- **Ally's base (allybuild, merged)**: selecting a teammate's operational base shows the same bar with the head
-  "ALLY'S BASE · DEFENCES" and no upgrades: their city wall (`AllyWallItem`, priced: you pay, the wall is theirs), a
-  turret for each empty slot (`SlotTurretItem`, yours: you choose its path and upgrade it on the bar), their own
-  turrets shown with their path and level (theirs to change). The ally's-base wheel (`Hud.AllyBase.cs`) still opens too.
-- Hooks: `Hud.Base.cs` (BuildBaseBar / UpdateBaseBar / HideBaseBar, three lines), `Hud.Action.cs` (the base card's grid),
-  `GameBootstrap.FeedbackShots.cs` ('turret' group: `turret_after_bar_paths`).
+## U3. Upgrades in the circle, one click: done (the bottom bar is reverted)
+The user first asked for the perimeter UI at the bottom with the upgrades to the left, then: "No, keep it in the circle,
+where the upgrade icon was previously, but now it just does the upgrade instead of opening another menu."
+- The bottom base bar (`Hud.BaseBar.cs`, its styles and hooks) is gone; the selection panel's base card is back to the
+  wheel's layout.
+- **Headquarters wheel**: tier upgrade on top; militia, scout buggy, technical and engineers down the right; each one's
+  upgrade beside it on the left (320°, 280°, 240°, 200°), where the Upgrades sub-menu's icon was. One click starts the
+  upgrade; there is no sub-menu any more. The walls (build / rebuild / mend while the perimeter has work, else raise a
+  level) and the centre gun moved to the circle buttons under the ring (with this base's production, the rally point
+  and every base's production), and to the last row of the selection panel's grid (`CommandLayout.Arc`).
+- **Production buildings**: unchanged layout: each unit with its one upgrade just to its left, one click.
+- **Wall-entry rule kept (allybuild's tier-3 fix)**: the wall button shows whenever `PerimeterWorkDue(site)` (wall
+  missing or breached, or a gate turret missing), however many slot turrets stand.
+- **No building in a teammate's base** (the user, via allybuild): nothing here builds on the ally items; the bar's ally
+  branch went with the bar. allybuild removes its own ally wall and slot items.
 
 ## Merge notes (shared files)
-- `server/sim/actionDefinitions.js`: the unit-upgrade loop and its import (localised).
-- `server/sim/actionGame.js`: the `unitUpgrade` case line and the `rs` wire line.
-- `server/sim/hordeRewards.js`: the upgrade reward (`upgradeTarget`, the offer text, the grant). **mire** lane also
-  edits this file (removing weak rewards): expect a conflict around the reward pool; keep both (if mire removes the
-  upgrade reward, drop `upgradeTarget` and the `ugLevel` import).
-- `server/sim/persist.js`: the upgrade migration block.
-- `Hud.Base.cs` (3 hook lines), `Hud.Action.cs` (2 lines), `Hud.BaseMenu.cs`, `Hud.CommandGrid.cs`, `Hud.TurretChoice.cs`,
-  `RadialMenu.cs`, `Messages.cs`, `FieldGuide.cs`, `SE.Command.uss`, `GameBootstrap.FeedbackShots.cs`.
-- **allybuild**: feature/unity-client (01253c15, allybuild merged) is merged into this branch (clean merge); the bar
-  uses its `IsAllyBase`, `AllyWallItem`, `WallWorkCost` and `GateTurretsMissing` (counts teammates' gate turrets).
-  Placement rules were not changed here.
-- Protocol version not bumped (only value shapes the decoder already reads); `UNITS[type].upgrades` is now
-  `UNITS[type].upgrade` (old clients show no unit upgrades against this server).
+- `server/sim/actionCombat.js`: three localised hooks (import line, `resolveProjectiles` two lines, `projectile` return,
+  `bombard` tag). `server/sim/actionGame.js`: `GAME_LATE` + `starShells`, the star-shell loop in `refreshVisibility`,
+  the `fbupgrades` import and case. `persist.js`: two lines. `actionDefinitions.js`: the unit-upgrade loop.
+- `server/sim/hordeRewards.js`: the upgrade reward. **mire** lane also edits this file (removing weak rewards): keep
+  both; if mire removes the upgrade reward, drop `upgradeTarget` and the `ugLevel` import.
+- `Hud.Base.cs` (the outer arc and the structure key, a few lines), `Hud.BaseMenu.cs`, `Hud.CommandGrid.cs`,
+  `Hud.TurretChoice.cs`, `RadialMenu.cs`, `Messages.cs` (field at the end of `CombatEvent`), `ProtocolDecoder.cs` (one
+  line), `GameBootstrap.cs` (two event cases), `GameBootstrap.FeedbackShots.cs` (the `upgrades` group, `fbupgrades` in
+  the two key lists), `FieldGuide.cs`, `SE.Command.uss` (the R49 strip styles removed), `tools/fb-shots.mjs`.
+- **allybuild**: feature/unity-client at 01253c15 is merged in (9933193c). The `upgrades` capture uses allybuild's
+  `Hud.FbOpenBase` (Hud.AllyBase.cs): if allybuild's removal deletes it, move it to Hud.TurretChoice.cs.
+  `Hud.AllyBase.cs` and `GateTurretsMissing` are untouched here.
+- Protocol: new event keys only (`ra` on hits; `f`, `r` on smoke; the `star` event), all optional: older clients ignore
+  them; version not bumped. `UNITS[type].upgrades` is now `UNITS[type].upgrade`.
 - Stale tools (not tests): `tools/air-answer-duel.mjs`, `tools/ruin-perk-sims.mjs`, `tools/ai-behaviour-probe.mjs` refer to
   removed R49 lines.
 
 ## Play Mode checks
-1. Select your headquarters: the bar appears at the bottom centre (Upgrades | Defences), the dock steps up over it.
-2. Click the militia upgrade icon with funds: it researches (progress line), then ticks; living militia of that base gain it.
-3. Click an empty defence slot tile: the turret ghost stamps at once. When it is built its tile says "Path?": click it,
-   pick a path card: done in two clicks. Click the turret tile again: it upgrades a level.
-4. Walls tile: Walls → Walls II/III (Tier II/III), "Mend" after a breach.
-5. Trench tile starts the trench tool; Escape returns with the base still selected.
-6. Click a new turret in the world: its three paths at once on the wheel, one click.
-7. Select a barracks: the panel's left column has one upgrade per unit (no strip of four).
-8. In a team match select a teammate's base: the bar reads "ALLY'S BASE · DEFENCES" with their wall (priced) and a
-   Build tile on each empty slot; their own turrets show their path, greyed.
+1. Click your headquarters: the wheel shows militia, scout buggy, technical and engineers on the right and their
+   upgrades beside them on the left; no "Upgrades" segment. Hover one: name, cost, time and its one line.
+2. Click the militia upgrade with funds: it starts at once (no sub-menu), shows its progress, then a tick; the living
+   militia of that base gain the spade and dig in when they halt.
+3. The circle buttons under the ring: the walls (build / mend while due; raise a level otherwise) and the centre gun,
+   then production, rally and all production. A Tier III base with all six slot turrets and no wall still shows the wall.
+4. Click a new turret in the world: its three paths at once, one click. Click it again: "Upgrade to … II", one click.
+5. A barracks: each unit with its upgrade to its left; buy Smoke Rounds and watch a mortar screen its target.
+6. Tank with Reactive Armour under rocket fire: a tile blows off; an exo with Active Protection: the rocket bursts short.
+7. An SP gun with Star Shells: a flare drifts down over its target and hidden units there show.
+8. An armoured car with Smoke Dischargers: below 80% health a screen blooms round it.
 
 ## Release notes
 **Gameplay**
-- Every unit now has one upgrade with a single level instead of four lines of three: Flamethrowers for riflemen, Reactive Armour for tanks, Proximity Fuzes for air defence and so on. Each is strong, costs about one and a quarter units and takes 30–50 s.
+- Every unit now has one single-level upgrade that changes how it plays: smoke rounds for mortars, star shells for SP guns, active protection for the exo, foxholes for militia, a recoilless rifle for scout buggies, incendiary bombs and more.
+- New upgrade effects you can see: reactive tiles blow off tanks, smoke screens bloom round armoured cars and over mortar targets, star shells drift down over the battlefield.
 - The engineers' upgrade is Power Tools (they build and repair twice as fast), bought at the headquarters.
 
 **AI**
 - AI factions buy the engineers' upgrade early, then the one upgrade of each unit type they field in numbers.
 
 **Interface**
-- Selecting a base opens a bar at the bottom of the screen: its unit upgrades on the left, its defences on the right (walls and gates, gate turrets, centre gun, trenches and the four defence slots). A teammate's base shows its wall and empty slots there for you to build.
+- The base wheel: each unit's upgrade sits right beside it and one click starts it; no more Upgrades sub-menu. The walls and centre gun moved to the circle buttons under the wheel.
 - Turrets: a new turret offers its three paths at once, one click each; an upgrade is a single click with the next level's effect in one line.
-- The base's selection panel is shorter: tier upgrade, production and units; upgrades and defences moved to the bottom bar.
 
 **Fixes**
-- A base with every defence slot built still offers to build or mend its walls (on the bottom bar).
+- The armoured car's smoke dischargers now show their smoke screen.
 
 ## Verification
-- Tests: the upgrade-related files (51 tests) pass; full `npm test`: 980 tests, 1 failure (`nofuel-oneway`: still
-  expected four R49 lines; updated to the one upgrade, passes), `test:load` passes.
-- C# checked with csc against Unity's own compile response files, then the Windows player build:
-  `D:/Projects/se_scratch/fb/player_upgrade1/` (0 errors).
-- Shots (1920×1080, `tools/fb-shots.mjs --scenario=turret`; before: player b9dc58d3 with the 0511a9a1 server):
-  `D:/Projects/se_scratch/fb/upgrade1_shots/before/turret_after_*.png` against `.../after2/turret_after_*.png`
-  (base_selected: the bar and the shorter panel; bar_paths: the path cards; wheel_paths; wheel_upgrade; wheel_slot).
-  The before files carry the scenario's own "after" tag.
+- Upgrade test set (upgrade-picks-2026-12-28, base-menu-rework, readable-upgrade-sync, airwing, repair-drone-team, airhimars, horde-packs, ruinperks, nofuel-oneway): 60/60 pass.
+- Full `npm test` at 3dd861e3: 985 tests, 984 pass, 0 fail, 1 skipped; `test:load` 1/1 pass.
+- C# compile check (csc over SE.Core and SE.Runtime): 0 errors.
+- Unity player build 3dd861e (cache server on): exit 0, 0 `error CS`, in `D:/Projects/se_scratch/fb/player_upgrade1/`.
+- Screenshots, 1920×1080: before `D:/Projects/se_scratch/fb/upgrade1_shots/before/` (0511a9a1); after `D:/Projects/se_scratch/fb/upgrade1_shots/after3turret/` (turret scenario) and `D:/Projects/se_scratch/fb/upgrade1_shots/after3/` (upgrades scenario). `turret_after_base_selected`: the cluttered 4×4 upgrade icon strip is gone, each upgrade is one named row. `ug_wheel_hq` / `ug_wheel_barracks`: each unit's upgrade sits on the wheel beside the unit and buys in one click (the reason shows when it can't, such as "Busy with another upgrade"). `ug_tank_*`: reactive armour bricks are visible on the tank.
+- Not captured well: the fbupgrades staging falls back to a cliff by a lake near the HQ on seed 3, so the smoke-screen, star-shell and APS frames show mostly terrain. These effects are covered by the server tests (events fire: smoke 4, star 4, hit with `ra` set 5 in the staging run) but are not shown on screen. Bomber napalm/cluster and jet flares are not staged.
 
 ## Proposals for the user (not done; approve any you like)
-1. Shift-click an upgrade tile on the bar to buy it at every base that trains that unit.
-2. A brief pulse on the bar tile and on the units when an upgrade finishes (today: a toast only).
-3. Name the unit's upgrade on its hover card and selection panel ("Rifle Squad · Flamethrowers").
-4. A new turret suggests the path the base lacks (no anti-air yet → Anti-air first on the cards).
-5. The same bottom bar for a production building (its units' upgrades), so upgrades are always in one place.
-6. Rifle squad: keep Flamethrowers, or an "Assault Kit" (grenades + smoke) instead (see U1 decision).
-7. The base panel's ruin perk line is cut off at the right edge ("…build 15% fa"): wrap it to two lines.
+1. Shift-click a unit's upgrade to buy it at every building that trains that unit (today: the selected buildings).
+2. A short pulse on the unit icons when an upgrade finishes (today: a toast only).
+3. Name the unit's upgrade on its hover card ("Mortar Team · Smoke Rounds").
+4. A new turret suggests the path the base lacks (no anti-air yet → Anti-air first).
+5. Engineers' upgrade: something visible (e.g. a field repair kit that also mends vehicles near them) instead of speed.
+6. Rifle squad: keep Flamethrowers, or an "Assault Kit" (grenades + smoke).
+7. Star shells at night could add a real light (today: glow particles only, to keep the light budget).
+8. The base panel's ruin perk line is cut off at the right edge ("…build 15% fa"): wrap it to two lines.
