@@ -1261,22 +1261,18 @@ namespace SE.Runtime.App
             // lines log each aircraft's drawn height over the ground under it.
             // mapevents (2026-12-22): the 'fbmev' staging (server stageMapEvents; tools/fb-shots.mjs --scenario=mev, and
             // --scenario=mevoff for the same scene without events). Shots are named mev_after_* / mev_before_*: the warnings with
-            // the interface (banner, minimap marks), the ford as the water rises and once it is flooded with the column turning
-            // away, the supply crate and its smoke with your squads claiming it, and the storm at operational and strategic zoom.
+            // the interface (banner, minimap marks) and the storm at operational and strategic zoom. (The flood and the supply
+            // drop were removed 2026-12-28, and their shots with them.)
             if (Want("mev"))
             {
                 string tag = battleKey == "fbmev" ? "mev_after_" : "mev_before_";
-                var ford = P(fbStage?["ford"]); var drop = P(fbStage?["drop"]); var from = P(fbStage?["from"]);
+                var ford = P(fbStage?["ford"]); var from = P(fbStage?["from"]);
                 var fdir = fbStage?["dir"] is JObject fd ? new Vector2((float)fd["x"], (float)fd["z"]) : new Vector2(1f, 0f);
                 float across = YawAlong(-fdir.y, fdir.x), along = YawAlong(fdir.x, fdir.y);
                 float t0 = Time.realtimeSinceStartup;
                 IEnumerator At(float s) { while (Time.realtimeSinceStartup - t0 < s) yield return null; }
                 Cam(ford, 16f, along + 25f); yield return At(2.5f); Cam(ford, 16f, along + 25f);
                 yield return WindowShot(tag + "warn_ui");
-                Cam(ford, 5f, across, 30f); yield return At(4.5f); Cam(ford, 5f, across, 30f); yield return Shot(tag + "ford_rising");
-                Cam(drop, 4f, along + 40f, 32f); yield return At(7f); Cam(drop, 4f, along + 40f, 32f); yield return Shot(tag + "drop_warn");
-                Cam(ford, 5f, across, 30f); yield return At(13f); Cam(ford, 5f, across, 30f); yield return Shot(tag + "ford_flooded");
-                Cam(drop, 3.6f, along + 40f, 30f); yield return At(16f); Cam(drop, 3.6f, along + 40f, 30f); yield return Shot(tag + "drop_crate");
                 Cam(ford, 16f, along + 25f); yield return At(19f); Cam(ford, 16f, along + 25f); yield return WindowShot(tag + "live_ui");
                 Cam(ford, 22f, along); yield return Settle(1f); yield return Shot(tag + "storm_op");
                 Cam(ford, 70f, along); yield return Settle(1.5f); yield return Shot(tag + "storm_far");

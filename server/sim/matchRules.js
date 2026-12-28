@@ -34,7 +34,8 @@ export const RULE_CHOICES = Object.freeze({
   blightMode: { values: ['survival', 'holdout', 'purge', 'versus', 'endless'], name: 'Blight mode' },   // endless: Survival past the relief wave (blightcore)
   blightDifficulty: { values: ['veteran', 'recruit', 'nightmare', 'apocalypse'], name: 'Blight difficulty' },
   blightOutbreak: { values: ['off', 'low', 'high'], name: 'Blight outbreak' },
-  // Round 4 (2026-12-22): storms, floods and supply drops from minute 10 (mapEvents.js); never in the Blight modes
+  // Round 4 (2026-12-22): storms that ground aircraft, from minute 10 (mapEvents.js); never in the Blight modes. (Floods
+  // and supply drops were removed 2026-12-28.)
   mapEvents: { values: ['on', 'off'], name: 'Map events' },
 });
 const MULTIPLIERS = ['unitSpeed', 'unitRange', 'unitHealth'];

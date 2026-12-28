@@ -59,7 +59,7 @@ import { recordStep } from './stepRate.js';   // Round 6: adaptive tick rate
 import { captureFogBase, fogBaseOf } from './fogBase.js';   // 0.8.1 Halo Wars fog: the match-start map for never-seen ground
 import { lateFields, mutableCounters } from './lateFields.js';   // round 5: one hidden class for the game, nav, civs   // Scale Phase 2, round 5: the snapshot thread's unit table layout
 import { supplyStep } from './actionProduction.js';   // 2026-12-19: late-game supply growth (SUPPLY_GROWTH)
-import { mapEventsStep, mevWire, setupMapEvents } from './mapEvents.js';   // Round 4 (2026-12-22): storms, floods and supply drops
+import { mapEventsStep, mevWire, setupMapEvents } from './mapEvents.js';   // Round 4 (2026-12-22): storms (floods and supply drops removed 2026-12-28)
 import { mapEventsAI } from './actionAIEvents.js';   // ... and the AI's answers to them
 import { counterLine, noteBattle, reportStep, reportWire, tallyKill } from './matchReport.js';   // fb/matchreport: counters you can see, the match report
 
@@ -968,7 +968,7 @@ export class ActionGame extends Game {
     if (!tm) { planActionAI(this, next); mapEventsAI(this, next); return; }
     const t0 = performance.now();
     planActionAI(this, next);
-    mapEventsAI(this, next);   // Round 4: storms, floods and supply drops (actionAIEvents.js)
+    mapEventsAI(this, next);   // Round 4: storms (actionAIEvents.js)
     tm.aiPlan(next.id, performance.now() - t0);
   }
 
@@ -1265,7 +1265,7 @@ export class ActionGame extends Game {
     if (key === 'fbarty') return stageArty(this);   // fb/jank 2026-12-27: a firing line (SP guns, mortar, tank, field gun) on a target group
     if (key === 'fbveh') return stageVehicles(this);   // vehicles 2026-12-22: every vehicle in a row (the realism pass)
     if (key === 'fbref') return stageRef(this);   // shoreline 2026-12-22: the reference views for visual reviews (a quiet sandbox, units on the coast)
-    if (key === 'fbmev' || key === 'fbmevoff') return stageMapEvents(this, key);   // mapevents 2026-12-22: a storm, a flood and a supply drop (or the scene without them)
+    if (key === 'fbmev' || key === 'fbmevoff') return stageMapEvents(this, key);   // mapevents 2026-12-22: a storm (or the scene without it)
     if (key === 'fbturret' || key === 'fbturretoff') return stageTurrets(this, key);   // mapevents 2026-12-23: the turret choice pass
     if (key === 'fbrazed' || key === 'fbrazedold' || key === 'fbrazedfix') return stageRazed(this, key);   // destroyedbase 2026-12-23: a destroyed base (before / after / restored)
     if (key === 'fbruins') return stageRuins(this);   // ruins 2026-12-22: ruined cities of each kind, units for scale, damage bands on your base

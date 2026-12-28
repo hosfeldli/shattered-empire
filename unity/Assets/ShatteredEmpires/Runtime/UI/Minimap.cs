@@ -119,7 +119,7 @@ namespace SE.Runtime.UI
         /// Returns true while it animates (the marks layer is then repainted every frame).
         /// </summary>
         public Func<Painter2D, float, bool> Overlay;
-        /// <summary>Map events (2026-12-22, GameBootstrap.MapEvents.cs): storms, floods and supply drops, drawn after <see cref="Overlay"/> the same way.</summary>
+        /// <summary>Map events (2026-12-22, GameBootstrap.MapEvents.cs): storm fronts, drawn after <see cref="Overlay"/> the same way.</summary>
         public Func<Painter2D, float, bool> EventsOverlay;
         /// <summary>Marks-layer units per world unit (map events: a storm's radius on the disc).</summary>
         public float MapScale => scale;

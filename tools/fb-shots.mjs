@@ -63,7 +63,7 @@ for (const biome of biomes) {
   if (arg('scenario', '') === 'veh') args.push('-battle', 'fbveh');
   // --scenario=deaths (fb/deaths, 2026-12-24): the 'fbveh' staging's rifle squads fight; falls through the body cam, then the bodies at six zooms (about 2 minutes)
   if (arg('scenario', '') === 'deaths') args.push('-battle', 'fbveh', '-fb-only', 'deaths');
-  // --scenario=mev (mapevents, 2026-12-22): a storm, a flood over a ford and a supply drop forced at once by a ford near your base
+  // --scenario=mev (mapevents, 2026-12-22): a storm forced over a ford near your base (floods and supply drops removed 2026-12-28)
   // ('fbmev'); --scenario=mevoff stages the same scene without the events (the before frames). Group 'mev' (about 45 s)
   if (arg('scenario', '') === 'mev') args.push('-battle', 'fbmev');
   if (arg('scenario', '') === 'mevoff') args.push('-battle', 'fbmevoff');

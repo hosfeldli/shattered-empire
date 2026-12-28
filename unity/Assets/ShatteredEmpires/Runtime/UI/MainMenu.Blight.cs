@@ -48,8 +48,8 @@ namespace SE.Runtime.UI
         static readonly (string id, string label)[] MapEventOptions = { ("on", "On"), ("off", "Off") };
         static readonly (string id, string text)[] MapEventHelp =
         {
-            ("on", "From minute 10, now and then: storms that ground aircraft, floods that close a river crossing, supply drops on contested ground. Each is announced ahead."),
-            ("off", "No storms, floods or supply drops: the map stays as it is."),
+            ("on", "From minute 10, now and then: a storm front that grounds aircraft under it for about two minutes. Each is announced ahead."),
+            ("off", "No storm fronts: aircraft can always fly."),
         };
 
         /// <summary>

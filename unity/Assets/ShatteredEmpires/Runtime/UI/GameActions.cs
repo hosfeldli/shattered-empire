@@ -60,7 +60,7 @@ namespace SE.Runtime.UI
         public static readonly string[] BlightModes = { "survival", "holdout", "purge", "versus", "endless" };   // endless: Survival past the relief wave (blightcore)
         public static readonly string[] BlightDifficulties = { "veteran", "recruit", "nightmare", "apocalypse" };
         public static readonly string[] BlightOutbreaks = { "off", "low", "high" };
-        /// <summary>Map events (2026-12-22, server matchRules.js mapEvents; mapEvents.js): storms, floods and supply drops from minute 10. Null is On.</summary>
+        /// <summary>Map events (2026-12-22, server matchRules.js mapEvents; mapEvents.js): storm fronts that ground aircraft, from minute 10. Null is On.</summary>
         public string MapEvents;
         public static readonly string[] MapEventChoices = { "on", "off" };
 
