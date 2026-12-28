@@ -14,8 +14,9 @@ namespace SE.Runtime.UI
     /// <item>fb/turrets (2026-12-26): the sandbag positions are gone. An empty defence slot (a blue outline on the ground,
     /// CityRenderer.DefenceSlots) opens the perimeter wheel with its own first wedge: build a turret here (cost, time, and
     /// "Requires a Tier II base" until it can; server command perimeterTurret {site, slot}, RULESET.perimeterPost).</item>
-    /// <item>The path choice cards name each path's role and what it counters, with its three levels, cost and build time.</item>
-    /// <item>An upgrade shows what changes: the current level against the next (its new ability, health, damage, range).</item>
+    /// <item>fb/upgrade1 (2026-12-28, the user: "Simplify the turret type selection and upgrade UI"): a new turret offers its
+    /// three paths at once, one click each (Hud.BaseMenu.cs PathChoices, and the base bar's path cards, Hud.BaseBar.cs); an
+    /// upgrade is one wedge with the next level's effect in a line.</item>
     /// <item>A field defense's era level shows the same current-against-next numbers.</item>
     /// </list>
     /// The visible change on the model is CityRenderer.UpgradeKit.cs (the head by path and level, its props, the level
@@ -73,38 +74,6 @@ namespace SE.Runtime.UI
             return $"health {Mathf.RoundToInt(hp * (1f + GainHp * l))} · damage {attack * (1f + GainAttack * l):0.#} · range {range + GainRange * l:0.0#}";
         }
 
-        /// <summary>The side card of a path choice: role, what it counters, its stats and its three levels.</summary>
-        string PathInfo(string key)
-        {
-            var p = TurretPaths?[key];
-            if (p == null || SE.Runtime.PerfFlags.OffTurretUi) return null;
-            var sb = new StringBuilder();
-            sb.Append(ProtocolDecoder.Str(p["role"], "")).Append(" · counters ").Append(ProtocolDecoder.Str(p["counters"], "?").ToLowerInvariant()).Append('\n');
-            int hp = ProtocolDecoder.Int(Defs?["BUILDINGS"]?["city_turret"]?["hp"], 360);
-            sb.Append("Level I: ").Append(DefenseStats(hp, ProtocolDecoder.Float(p["attack"]), ProtocolDecoder.Float(p["range"]), 1)).Append('\n');
-            var levels = p["levels"] as JArray;
-            if (levels != null) for (int i = 0; i < levels.Count; i++) sb.Append(UpgradeRoman[i + 1]).Append(": ").Append((string)levels[i]).Append('\n');
-            sb.Append("The path is permanent; levels II and III need eras II and III.");
-            return sb.ToString();
-        }
-
-        /// <summary>The side card of a turret upgrade: what it is now and what the next level gives.</summary>
-        string TurretUpgradeInfo(string path, int level)
-        {
-            var p = TurretPaths?[path];
-            if (p == null || SE.Runtime.PerfFlags.OffTurretUi) return null;
-            var levels = p["levels"] as JArray;
-            int hp = ProtocolDecoder.Int(Defs?["BUILDINGS"]?["city_turret"]?["hp"], 360);
-            float atk = ProtocolDecoder.Float(p["attack"]), rng = ProtocolDecoder.Float(p["range"]);
-            var sb = new StringBuilder();
-            sb.Append(ProtocolDecoder.Str(p["role"], "")).Append(" · counters ").Append(ProtocolDecoder.Str(p["counters"], "?").ToLowerInvariant()).Append('\n');
-            sb.Append("Now ").Append(UpgradeRoman[Mathf.Clamp(level, 1, 3)]).Append(": ").Append(DefenseStats(hp, atk, rng, level)).Append('\n');
-            if (level >= 3) { sb.Append("Fully upgraded."); return sb.ToString(); }
-            sb.Append("Next ").Append(UpgradeRoman[level + 1]).Append(": ").Append((string)levels?.ElementAtOrDefault(level) ?? "").Append('\n');
-            sb.Append("   ").Append(DefenseStats(hp, atk, rng, level + 1));
-            return sb.ToString();
-        }
-
         /// <summary>fb/turrets: the empty defence slot `slot` of a site (ObjectiveSite.DefenceSlots): position and state
         /// (0 ready, 1 the base's tier is too low, 2 a road crosses it). False when the slot is not empty or not sent.</summary>
         bool SlotAt(in ObjectiveSite site, int slot, out float x, out float z, out int state)
@@ -144,11 +113,7 @@ namespace SE.Runtime.UI
             {
                 Id = "dslot:" + slot, Icon = "defense", Title = gate ? $"Gate turret on slot {slot}" : $"Turret on slot {slot}",   // fb/jank: one click builds it (was Confirm: a second press)
                 Cost = post?["cost"], Seconds = ProtocolDecoder.Int(post?["time"], 22),
-                Detail = () => "Picks a path",   // short: the ring centre holds three lines (the full text is on the side card)
-                Info = () => "A concrete machine-gun emplacement on this defence slot. Once built it picks a path:\n"
-                    + string.Join("\n", (TurretPaths?.Properties() ?? Enumerable.Empty<JProperty>()).Select(p =>
-                        $"{ProtocolDecoder.Str(p.Value["name"], p.Name)}: {ProtocolDecoder.Str(p.Value["role"], "")}, counters {ProtocolDecoder.Str(p.Value["counters"], "?").ToLowerInvariant()}"))
-                    + "\nThe four outer slots open at a Tier " + Tier(tier) + " base; the two beside the gates come with the city perimeter.",
+                Detail = () => "Then choose its path: anti-air, flamethrower or anti-tank",   // fb/upgrade1: no side card
                 Enabled = () => State() == 0,
                 Reason = () =>
                 {

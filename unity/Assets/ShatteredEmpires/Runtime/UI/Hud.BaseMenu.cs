@@ -402,7 +402,7 @@ namespace SE.Runtime.UI
             bool slot = fromSlot > 0 && SlotAt(site, fromSlot, out x, out z, out _);
             if (!slot) { x = from.HasPosition ? from.X : site.X; z = from.HasPosition ? from.Z : site.Z; }
             wheel.Open(slot ? $"Defence slot {fromSlot} · {site.Name}" : from.HasPosition && from.PerimeterSlot > 0 ? $"Turret {from.PerimeterSlot} · {site.Name}" : "Perimeter · " + site.Name, slot ? "defense" : "fortify", PerimeterItems(siteId, fromBuilding, fromSlot), WorldAnchor(x, z, .3f));
-            wheel.SubjectDetail = () => slot ? "An empty defence slot · build a turret on it, then choose its path" : "Each turret chooses one path: anti-air, flamethrower or anti-vehicle, three levels deep";
+            wheel.SubjectDetail = () => slot ? "Build a turret here" : from.HasPosition && from.Type == "city_turret" && string.IsNullOrEmpty(from.Path) && from.Done ? "Choose this turret's path" : "Upgrade this turret";
         }
 
         void RefreshPerimeterWheel()
@@ -427,6 +427,8 @@ namespace SE.Runtime.UI
             if (fromSlot > 0) { list.Add(SlotTurretItem(siteId, fromSlot)); return list; }
             if (fromBuilding > 0 && session.Structures.Buildings.TryGetValue(fromBuilding, out var own) && own.Type == "city_turret" && own.PerimeterSlot > 0)
             {
+                // fb/upgrade1 (U2): a finished turret without a path offers its three paths straight away
+                if (string.IsNullOrEmpty(own.Path) && own.Done) return PathChoices(own);
                 var item = TurretItem(own, own.PerimeterSlot);
                 item.Visible = null;   // a turret at level III still shows itself, greyed: "Fully upgraded"
                 list.Add(item);
@@ -467,46 +469,26 @@ namespace SE.Runtime.UI
                 return new RadialItem
                 {
                     Id = "turret:" + id, Icon = "guard_post", Title = $"Turret {n} · choose a path",
-                    Detail = () => "A permanent choice for this turret: anti-air, flamethrower (anti-infantry) or anti-vehicle (three levels deep)",
-                    Info = () => string.Join("\n", (paths?.Properties() ?? Enumerable.Empty<JProperty>()).Select(p => $"{ProtocolDecoder.Str(p.Value["name"], p.Name)}: {ProtocolDecoder.Str(p.Value["role"], "")}, counters {ProtocolDecoder.Str(p.Value["counters"], "?").ToLowerInvariant()}")),
+                    Detail = () => "Anti-air, flamethrower or anti-tank",
                     Enabled = () => Now().Done,
                     Reason = () => Now().Done ? null : "Still under construction",
                     Progress = () => Now().ResearchKind == "path" ? Now().ResearchPct / 100f : -1f,
-                    Children = () =>
-                    {
-                        var choices = new List<RadialItem>();
-                        if (paths == null) return choices;
-                        foreach (var p in paths.Properties())
-                        {
-                            string key = p.Name;
-                            var levels = p.Value["levels"] as JArray;
-                            choices.Add(new RadialItem
-                            {
-                                Id = "path:" + key, Icon = key == "aa" ? "aa" : key == "av" ? "at_gun" : key == "ai" ? "flame" : "guard_post", Title = ProtocolDecoder.Str(p.Value["name"], key), Confirm = true,
-                                Cost = costs?.ElementAtOrDefault(0), Seconds = ProtocolDecoder.Int(times?.ElementAtOrDefault(0)),
-                                Detail = () => $"{ProtocolDecoder.Str(p.Value["role"], "")} · counters {ProtocolDecoder.Str(p.Value["counters"], "?").ToLowerInvariant()}",
-                                Info = () => PathInfo(key),
-                                Enabled = () => Now().ResearchKind == null && Now().Done,
-                                Reason = () => Now().ResearchKind != null ? $"Upgrading · {Now().ResearchPct}%" : "Click twice: the path is permanent",
-                                Click = _ => { Send(new JObject { ["c"] = "perimeterUpgrade", ["id"] = id, ["path"] = key }, ProtocolDecoder.Str(p.Value["name"], key) + " path chosen"); wheel.Back(); },
-                            });
-                        }
-                        return choices;
-                    },
+                    Children = () => PathChoices(t),
                 };
             string path = t.Path;
             var spec = paths?[path];
             int level = Mathf.Max(1, t.Level), next = level + 1;
             var lv = spec?["levels"] as JArray;
+            string pathName = ProtocolDecoder.Str(spec?["name"], path);
+            // fb/upgrade1 (U2): one obvious action, the next level's effect in a line (the side card of numbers is gone)
             return new RadialItem
             {
-                Id = "turret:" + id, Icon = path == "aa" ? "aa" : path == "av" ? "at_gun" : path == "ai" ? "flame" : "guard_post",
-                Name = () => level >= 3 ? $"{ProtocolDecoder.Str(spec?["name"], path)} III · complete" : $"{ProtocolDecoder.Str(spec?["name"], path)} {UpgradeRoman[Mathf.Clamp(next, 1, 3)]}",
+                Id = "turret:" + id, Icon = PathIcon(path),
+                Name = () => level >= 3 ? $"{pathName} III · complete" : $"Upgrade to {pathName} {UpgradeRoman[Mathf.Clamp(next, 1, 3)]}",
                 Caption = () => UpgradeRoman[Mathf.Clamp(Mathf.Max(1, Now().Level), 1, 3)],
                 Visible = () => Mathf.Max(1, Now().Level) < 3,   // a turret at level III offers nothing more
                 Cost = level < 3 ? costs?.ElementAtOrDefault(next - 1) : null, Seconds = level < 3 ? ProtocolDecoder.Int(times?.ElementAtOrDefault(next - 1)) : 0,
-                Detail = () => $"Turret {n} · " + (level < 3 ? $"{UpgradeRoman[level]} → {UpgradeRoman[next]}: " + ((string)lv?.ElementAtOrDefault(next - 1) ?? "") : string.Join(" · ", (lv ?? new JArray()).Select(l => (string)l))),
-                Info = () => TurretUpgradeInfo(path, Mathf.Max(1, Now().Level)),
+                Detail = () => level < 3 ? (string)lv?.ElementAtOrDefault(next - 1) ?? "" : "Every level owned",
                 Enabled = () => level < 3 && next <= Age + 1 && Now().ResearchKind == null,
                 Reason = () =>
                 {
@@ -520,6 +502,36 @@ namespace SE.Runtime.UI
             };
         }
 
+        /// <summary>
+        /// fb/upgrade1 (U2; the user: "Simplify the turret type selection"): a new turret's three paths, one click each (was
+        /// enter a sub-ring, then click twice). The wedge names the path and what it beats; its levels are on its tooltip.
+        /// </summary>
+        List<RadialItem> PathChoices(BuildingRecord t)
+        {
+            int id = t.Id;
+            var choices = new List<RadialItem>();
+            var paths = Defs?["RULESET"]?["perimeterPaths"] as JObject;
+            if (paths == null) return choices;
+            var costs = Defs?["RULESET"]?["perimeterCost"] as JArray;
+            var times = Defs?["RULESET"]?["perimeterTime"] as JArray;
+            BuildingRecord Now() => session.Structures.Buildings.TryGetValue(id, out var b) ? b : t;
+            foreach (var p in paths.Properties())
+            {
+                string key = p.Name, name = ProtocolDecoder.Str(p.Value["name"], key);
+                var levels = p.Value["levels"] as JArray;
+                choices.Add(new RadialItem
+                {
+                    Id = "path:" + key, Icon = PathIcon(key), Title = name,
+                    Cost = costs?.ElementAtOrDefault(0), Seconds = ProtocolDecoder.Int(times?.ElementAtOrDefault(0)),
+                    Detail = () => "Beats " + ProtocolDecoder.Str(p.Value["counters"], "?").ToLowerInvariant(),
+                    Info = () => levels == null ? null : string.Join("\n", PathLevelLines(levels)),
+                    Enabled = () => Now().ResearchKind == null && Now().Done,
+                    Reason = () => !Now().Done ? "Still under construction" : Now().ResearchKind != null ? $"Upgrading · {Now().ResearchPct}%" : "Permanent for this turret",
+                    Click = _ => { Send(new JObject { ["c"] = "perimeterUpgrade", ["id"] = id, ["path"] = key }, name + " path chosen"); CloseWheel(); },
+                });
+            }
+            return choices;
+        }
         RadialItem CentreTurretItem(int siteId)
         {
             var spec = Defs?["RULESET"]?["centreTurret"];
